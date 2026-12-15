@@ -243,9 +243,8 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'regler_lecture_factures_moteur', // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078 : les contacts d'un fournisseur, gestes d'une personne
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
-  'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2)
+  'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
   'affecter_facture']); // 100 (AF1) : affecter une facture (chantier, Stock, catégorie), geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
-// 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.

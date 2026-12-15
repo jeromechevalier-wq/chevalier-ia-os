@@ -19,8 +19,8 @@ begin
     raise exception 'La fiche est décidée ou corrigée à la main : rien n''est remis';
   end if;
   -- 100 (AF1) : des lignes affectées une par une (chantier, Stock, partage ou catégorie sur une ligne) ne se remplacent plus (remplacer_lignes_facture le refuserait aussi,
-  -- lignes_affectees_a_la_main) : on le dit AVANT d'ajouter le scan. Base sans 100 : rien à vérifier.
-  if to_regprocedure('public.facture_a_lignes_affectees(uuid)') is not null
+  -- lignes_affectees_a_la_main) : on le dit AVANT d'ajouter le scan. Base sans 100 (ou après 100-revenir.sql : repère affectation_achats() absent) : rien à vérifier.
+  if to_regprocedure('public.affectation_achats()') is not null
      and public.facture_a_lignes_affectees((select facture_id from public.factures_scans where id = (select fond_id from retour_fond))) then
     raise exception 'Des lignes de cette fiche ont été affectées une par une : remets-les sur « Comme au-dessus » d''abord ; rien n''est remis';
   end if;

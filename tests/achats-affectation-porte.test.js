@@ -9,7 +9,7 @@ import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/s
 import {
   creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, ACTIONS_ACHATSBASE_REFUSEES_A_BLANC, reponseAffectation, REFUS_AFFECTATION,
 } from '../functions/src/base/achats-base.js';
-import { REFUS_RELECTURE } from '../functions/src/base/relecture-facture.js';
+import { REFUS_RELECTURE, relireFacture } from '../functions/src/base/relecture-facture.js';
 import { REFUS_FOND } from '../functions/src/base/relecture-fond.js';
 import { MESSAGES_CORRECTION } from '../functions/src/base/achats-correction.js';
 import {
@@ -174,6 +174,42 @@ describe('AF1 lectures et refus de relecture', () => {
     assert.match(lire('functions/src/base/relecture-fond.js'), /lignes_affectees_a_la_main: 'affectee_a_la_main'/);
     assert.match(lire('functions/src/base/relecture-facture.js'), /lignes_affectees_a_la_main: 'affectee'/);
     assert.match(lire('functions/src/base/lecture-courrier.js'), /lignes_affectees_a_la_main/);
+  });
+});
+
+describe('AF1 relire une facture dont des lignes sont affectées une par une', () => {
+  // Une vraie relecture (relireFacture) qui REMPLACE les lignes : les lignes enregistrées (50 €) ne font pas le HT (100 €), la nouvelle lecture par code (100 €) le fait.
+  // La base refuse le remplacement (lignes_affectees_a_la_main) : refus 409 nommé, la transaction entière est annulée (aucun journal écrit).
+  const SCAN = { id: '00000000-0000-4000-8000-0000000000d1', fichier_path: 'f.pdf', numero: 'F-1', date_facture: '2026-12-01', fournisseur: 'Fournisseur A', montant_ht: 100,
+    montant_tva: 20, montant_ttc: 120, type_document: 'facture', extraction: { fournisseur: { siren: '830825741' }, lignes_lues: [50] } };
+  const LU = { ok: true, scan: { numero: 'F-1', date_facture: '2026-12-01', fournisseur: 'Fournisseur A', montant_ht: 100, montant_tva: 20, montant_ttc: 120, type_document: 'facture',
+    extraction: { lecture: 'code', fournisseur: { siren: '830825741' }, lignes_lues: [100] } }, lignes: [{ montant_ht: 100 }] };
+  const relire = (detail) => {
+    const sqls = [];
+    const cx = {
+      async interroger(sql) {
+        sqls.push(sql);
+        if (sql.includes('to_regprocedure')) return { rows: [{ ok: true }] };
+        if (sql.includes('from public.factures_identite i cross join')) return { rows: [{ archivee: false, statut: 'a_valider', corrigee: false, ligne_ajoutee: false, cles_a_jour: true }] };
+        if (sql.includes('from public.factures_scans s where s.facture_id')) return { rows: [SCAN] };
+        if (sql.includes('from public.lignes_facture l')) return { rows: [{ position: 1, montant_ht: 50 }] };
+        if (sql.startsWith('insert into public.factures_scans')) return { rows: [{ id: '00000000-0000-4000-8000-0000000000d2', bons: 0 }] };
+        if (sql.includes('relecture_remplacer_lignes')) throw Object.assign(new Error('texte interne de pg'), { code: 'P0001', detail });
+        return { rows: [] };
+      },
+    };
+    const p = relireFacture({ lireFacture: async () => LU, acces: { dansTransaction: async (_c, _r, _l, f) => f(cx) }, robot: {}, config: CONFIG, factureId: F, qui: 'lea@exemple.fr',
+      stockage: { lire: async () => ({ contenu: [1] }) }, espace: null });
+    return { p, sqls };
+  };
+  test('AF1.N15 relireFacture : le remplacement refusé par la base (lignes_affectees_a_la_main) devient un refus 409 nommé, sans journal', async () => {
+    const { p, sqls } = relire('lignes_affectees_a_la_main');
+    await assert.rejects(p, (e) => e.statut === 409 && e.code === 'lignes_affectees_a_la_main' && e.message === MESSAGES_AFFECTATION.lignes_affectees_a_la_main);
+    assert.ok(sqls.some((q) => q.includes('relecture_remplacer_lignes')), 'le remplacement a bien été tenté');
+    assert.ok(!sqls.some((q) => q.includes('journaliser_modification')), 'aucun journal');
+  });
+  test('AF1.N15 relireFacture : « corrigées à la main » garde son propre refus (rien de changé)', async () => {
+    await assert.rejects(relire('lignes_corrigees_a_la_main').p, (e) => e.statut === 409 && e.code === 'facture_corrigee');
   });
 });
 

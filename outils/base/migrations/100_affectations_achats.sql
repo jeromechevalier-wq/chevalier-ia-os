@@ -253,17 +253,19 @@ set search_path = public, pg_temp as $$
 $$;
 
 -- ------------------------------------------------------------------ 5. Les réponses en vigueur
--- La facture a-t-elle une réponse de LIGNE en vigueur (la dernière ligne d'un endroit « ligne » n'est pas « Comme au-dessus ») ? Lu par remplacer_lignes_facture et par
--- le déclencheur jumeau des lignes lues (droits de l'appelant : les robots de lecture lisent la table).
+-- La facture a-t-elle une réponse de LIGNE en vigueur (la dernière ligne d'un endroit « ligne » n'est pas « Comme au-dessus ») sur une ligne ENCORE EN COURS ? Lu par
+-- remplacer_lignes_facture et par le déclencheur jumeau des lignes lues (droits de l'appelant : les robots de lecture lisent la table). Une réponse posée sur une ligne
+-- déjà archivée (réponse orpheline) ne bloque plus rien.
 create or replace function public.facture_a_lignes_affectees(p_facture_id uuid) returns boolean
 language sql
 set search_path = public, pg_temp as $$
   select exists (
-    select 1 from (select distinct on (a.question, a.ligne_id) a.reponse
+    select 1 from (select distinct on (a.question, a.ligne_id) a.reponse, a.ligne_id
                      from public.affectations_achats a
                     where a.facture_id = p_facture_id and a.niveau = 'ligne'
                     order by a.question, a.ligne_id, a.ordre desc) x
-     where x.reponse <> 'comme_au_dessus')
+     where x.reponse <> 'comme_au_dessus'
+       and exists (select 1 from public.lignes_facture_lues l where l.id = x.ligne_id and l.facture_id = p_facture_id and l.archive_le is null))
 $$;
 
 -- ------------------------------------------------------------------ 6. Les vues de lecture
@@ -289,8 +291,11 @@ comment on view public.v_affectation_endroits is 'La réponse courante de chaque
 --   « ligne » : chaque ligne de facture en cours (sans les lignes vides) ;
 --   « toute_la_facture » : une facture SANS ligne (non vide) a une rangée pour son montant HT d'en-tête (vide s'il n'est pas lu) ;
 --   « reste » : une facture AVEC lignes dont le montant HT d'en-tête diffère de la somme des lignes a une rangée « reste non réparti » (en-tête − somme des lignes).
---   Ces deux dernières portent la réponse de toute la facture. Les montants sont rangés comme l'en-tête et les lignes (positifs pour un avoir) : type_document dit
---   « avoir », et le signe s'applique comme dans les vues de chiffres (036 : un avoir compte en moins).
+--   Ces deux dernières portent la réponse de toute la facture. Le reste = en-tête − somme des lignes ARRONDIES au centime (la somme exacte des parts des lignes).
+--   SIGNE : les montants sont rangés au signe de l'en-tête (positif, 004), type_document dit « avoir » et le signe s'applique comme dans les vues de chiffres (036 : un
+--   avoir compte en moins). Un AVOIR dont les lignes sont lues en négatif (somme des lignes < 0) : lignes et parts sont ramenées au signe de l'en-tête (× −1).
+-- bon_numero d'une ligne : le bon FIGÉ dont une réponse courante couvre la ligne (« Où », sinon « Quoi ») ; vide si aucune réponse de bon ne la couvre (l'écran, AF3,
+-- groupe les lignes par bon de son côté).
 -- « Où » d'une ligne : sa réponse (hors « Comme au-dessus »), sinon celle de son bon (bon FIGÉ : la ligne est dans les lignes_du_bon de la réponse courante du bon), sinon celle
 -- de toute la facture posée par une personne ; sinon (rien de posé, ou la dernière réponse de la facture est la copie du cadre « Chantier ») le chantier du cadre lu EN
 -- DIRECT (factures_identite.chantier_id ; vide = « à choisir »). Une ligne partagée (quantités) donne une rangée par part ; si sa quantité ne fait plus la somme du
@@ -322,15 +327,19 @@ select i.espace_id, i.id as facture_id, z.rangee, z.ligne_id, z."position", z.bo
            case k.vient when 'facture' then f.fo ->> 'reponse' when 'cadre_chantier' then 'chantier' else 'a_choisir' end as reponse,
            case k.vient when 'facture' then (f.fo ->> 'chantier_id')::uuid when 'cadre_chantier' then i.chantier_id end as chantier_id,
            case when k.vient in ('facture', 'cadre_chantier') then (f.fo ->> 'ordre')::bigint end as ordre,
-           f.fq ->> 'categorie' as categorie, case when f.fq is not null then 'facture' else 'rien' end as categorie_vient_de
+           case when f.fq ->> 'reponse' = 'categorie' then f.fq ->> 'categorie' end as categorie,
+           case when f.fq ->> 'reponse' = 'categorie' then 'facture' else 'rien' end as categorie_vient_de
       from (select case when f.fo is not null and f.fo ->> 'origine' = 'personne' then 'facture'
                         when i.chantier_id is not null then 'cadre_chantier' else 'rien' end as vient) k
   ) h
-  cross join lateral (   -- Les lignes en cours non vides : combien, et leur somme
-    select count(*)::integer as n, sum(l.montant_ht) as somme from public.lignes_facture_detail l where l.facture_id = i.id and not l.ligne_vide
+  cross join lateral (   -- Les lignes en cours non vides : combien, le signe (avoir lu en négatif : × −1), et la somme des montants ARRONDIS au centime, au signe de l'en-tête
+    select y.n, y.sgn, y.sgn * y.somme_arr as somme
+      from (select count(*)::integer as n, sum(round(l.montant_ht, 2)) as somme_arr,
+                   case when f.type_document = 'avoir' and sum(l.montant_ht) < 0 then -1 else 1 end::numeric as sgn
+              from public.lignes_facture_detail l where l.facture_id = i.id and not l.ligne_vide) y
   ) lg
   cross join lateral (
-    select 'ligne'::text as rangee, l.id as ligne_id, l."position", coalesce(bo.v ->> 'bon_numero', bq.v ->> 'bon_numero') as bon_numero, l.montant_ht, l.quantite,
+    select 'ligne'::text as rangee, l.id as ligne_id, l."position", coalesce(bo.v ->> 'bon_numero', bq.v ->> 'bon_numero') as bon_numero, lg.sgn * l.montant_ht as montant_ht, l.quantite,
            p.ou, p.chantier_id, p.part_quantite, p.part_montant_ht, r.ou_vient_de, r.ou_ordre, r.a_revoir as partage_a_revoir,
            q.categorie, q.categorie_vient_de, p.utile as categorie_utile
       from public.lignes_facture_detail l
@@ -358,8 +367,8 @@ select i.espace_id, i.id as facture_id, z.rangee, z.ligne_id, z."position", z.bo
       cross join lateral (   -- Les parts : une seule (toute la ligne), ou le partage de la ligne en quantités
         select x.ou, x.chantier_id, x.part_quantite,
                case when l.montant_ht is null then null
-                    when x.dernier then round(l.montant_ht, 2) - coalesce(sum(round(l.montant_ht * x.fraction, 2)) over (order by x.ord rows between unbounded preceding and 1 preceding), 0)
-                    else round(l.montant_ht * x.fraction, 2) end as part_montant_ht,
+                    when x.dernier then round(lg.sgn * l.montant_ht, 2) - coalesce(sum(round(lg.sgn * l.montant_ht * x.fraction, 2)) over (order by x.ord rows between unbounded preceding and 1 preceding), 0)
+                    else round(lg.sgn * l.montant_ht * x.fraction, 2) end as part_montant_ht,
                bool_or(x.ou <> 'aucun') over () as utile
           from (
             select e.ord, e.v ->> 'ou' as ou, nullif(e.v ->> 'chantier_id', '')::uuid as chantier_id, (e.v ->> 'quantite')::numeric as part_quantite,
@@ -471,8 +480,17 @@ begin
     raise exception 'Cette réponse n''est pas permise à cet endroit' using errcode = 'P0001', detail = 'reponse_interdite';
   end if;
 
-  -- L'endroit existe encore. Un bon : les lignes en cours qu'il couvre maintenant (rangées avec la réponse).
-  if p_niveau = 'bon' then
+  -- La réponse courante de cet endroit (lue AVANT de vérifier qu'il existe : une réponse orpheline se remet sur « Comme au-dessus »).
+  select a.ordre, a.reponse, a.chantier_id, a.categorie, a.parts, a.lignes_du_bon into v_cur from public.affectations_achats a
+   where a.facture_id = p_facture_id and a.question = p_question and a.niveau = p_niveau
+     and a.bon_numero is not distinct from v_bon and a.ligne_id is not distinct from (case when p_niveau = 'ligne' then p_ligne_id end)
+   order by a.ordre desc limit 1;
+
+  -- L'endroit existe encore. Un bon : les lignes en cours qu'il couvre maintenant (rangées avec la réponse). Exception : « Comme au-dessus » sur un endroit qui a une
+  -- réponse courante passe même s'il n'existe plus (réponse orpheline, visible dans v_affectation_endroits) ; un bon garde alors les lignes de sa réponse courante.
+  if p_niveau = 'bon' and p_reponse = 'comme_au_dessus' and v_cur.ordre is not null then
+    v_lignes := v_cur.lignes_du_bon;
+  elsif p_niveau = 'bon' then
     select array_agg(l.id order by l."position") into v_lignes
       from public.lignes_facture_detail l
      where l.facture_id = p_facture_id and not l.ajoutee_a_la_main
@@ -483,16 +501,12 @@ begin
   end if;
   if p_niveau = 'ligne' then
     select l.quantite into v_quantite from public.lignes_facture_detail l where l.id = p_ligne_id and l.facture_id = p_facture_id;
-    if not found then
+    if not found and not (p_reponse = 'comme_au_dessus' and v_cur.ordre is not null) then
       raise exception 'Cette ligne n''existe plus : recharge la page' using errcode = 'P0001', detail = 'ligne_inconnue';
     end if;
   end if;
 
   -- « A changé » : la dernière réponse de cet endroit n'est plus celle que l'appelant a lue ; ou le cadre « Chantier » a changé (toute la facture, « Où »).
-  select a.ordre, a.reponse, a.chantier_id, a.categorie, a.parts, a.lignes_du_bon into v_cur from public.affectations_achats a
-   where a.facture_id = p_facture_id and a.question = p_question and a.niveau = p_niveau
-     and a.bon_numero is not distinct from v_bon and a.ligne_id is not distinct from (case when p_niveau = 'ligne' then p_ligne_id end)
-   order by a.ordre desc limit 1;
   if v_cur.ordre is distinct from p_ordre_vu or (p_niveau = 'facture' and p_question = 'ou' and v_i.chantier_id is distinct from p_chantier_id_vu) then
     raise exception 'Cette facture vient de changer : recharge la page' using errcode = 'P0001', detail = 'a_change';
   end if;
@@ -562,7 +576,7 @@ begin
   v_propre := v_cur.ordre is not null and v_cur.reponse <> 'comme_au_dessus';
   if (v_cur.ordre is not null and v_cur.reponse = p_reponse and v_cur.chantier_id is not distinct from p_chantier_id and v_cur.categorie is not distinct from p_categorie
       and v_cur.parts is not distinct from v_parts and v_cur.lignes_du_bon is not distinct from v_lignes)
-     or (p_reponse = 'comme_au_dessus' and not v_propre and v_cur.lignes_du_bon is not distinct from v_lignes) then
+     or (p_reponse = 'comme_au_dessus' and not v_propre and (v_cur.ordre is null or v_cur.lignes_du_bon is not distinct from v_lignes)) then
     return jsonb_build_object('resultat', 'deja_pose', 'ordre', v_cur.ordre, 'reponse', coalesce(v_cur.reponse, p_reponse));
   end if;
   -- « Même valeur qu'au-dessus = pas d'exception » (bon et ligne) : sans réponse propre, rien n'est écrit ; avec une réponse propre, on écrit « Comme au-dessus ».
@@ -589,8 +603,9 @@ begin
     perform set_config('app.affectation_fonction', '', true);
     raise;
   end;
-  -- Journal lisible (action « modification » : la liste fermée des actions de 009 n'a pas de mot « affectation »).
-  perform public.journaliser_modification('affectations_achats', p_facture_id, 'modification', v_qui, p_qui_id,
+  -- Journal lisible, UNE ligne par geste, rangée sur la FACTURE (table « factures », la fiche : c'est elle qu'on relit) ; action « modification » (la liste fermée des
+  -- actions de 009 n'a pas de mot « affectation »). Le socle note en plus la ligne ajoutée dans affectations_achats (zz_socle_journal).
+  perform public.journaliser_modification('factures', p_facture_id, 'modification', v_qui, p_qui_id,
     jsonb_build_object('question', p_question, 'niveau', p_niveau, 'bon_numero', v_bon, 'ligne_id', case when p_niveau = 'ligne' then p_ligne_id end,
                        'reponse', v_cur.reponse, 'chantier_id', v_cur.chantier_id, 'categorie', v_cur.categorie, 'parts', v_cur.parts),
     jsonb_build_object('question', p_question, 'niveau', p_niveau, 'bon_numero', v_bon, 'ligne_id', case when p_niveau = 'ligne' then p_ligne_id end,

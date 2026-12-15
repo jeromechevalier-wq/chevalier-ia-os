@@ -84,6 +84,7 @@ describe('RF-1 : relire UNE facture à fond', () => {
     const cas = [
       ['introuvable', { fiche: null }, lu()], ['archivee', { fiche: { archivee: true } }, lu()], ['decidee', { fiche: { statut: 'acceptee' } }, lu()],
       ['rouverte', { fiche: { decidee_un_jour: true } }, lu()], ['corrigee', { fiche: { corrigee: true } }, lu()], ['ligne_ajoutee', { fiche: { ligne_ajoutee: true } }, lu()],
+      ['affectee_a_la_main', { fiche: { affectee: true } }, lu()], // AF1 (migration 100) : refus gratuit, avant tout appel payant
       ['deja_relue', { fiche: { deja_relue: true } }, lu()], ['lecture_en_attente', { fiche: { lecture_en_attente: true } }, lu()],
       ['pas_lue', { scan: scanAffiche({ extraction_erreur: 'x' }) }, lu()], ['fichier', { scan: scanAffiche({ fichier_path: null }) }, lu()],
       ['pas_installee', { installee: false }, lu()],
@@ -93,6 +94,27 @@ describe('RF-1 : relire UNE facture à fond', () => {
       await refuse(base, lecture, raison);
       if (base.j.couts) assert.equal(base.j.couts.length, 0, `${raison} : aucun appel payant avant les contrôles`);
     }
+  });
+
+  test('R2 AF1 lignes affectées une par une : refus « affectee_a_la_main » AVANT la lecture (0 appel, 0 coût) ; la fiche n’est lue avec la fonction que si 100 est installée', async () => {
+    let appels = 0;
+    const b = fausseBase({ fiche: { affectee: true } });
+    await assert.rejects(relireAFond({ lireFacture: async () => { appels += 1; return lu(); }, acces: b.acces, robot: ROBOT, config: CONFIG, factureId: F, version: 1,
+      stockage: fichierOk, identite: IDENTITE, client: {}, modele: 'm', modeleSecours: 's' }), (e) => e.raison === 'affectee_a_la_main' && e.statut === 409);
+    assert.equal(appels, 0, 'aucun appel à l’IA');
+    assert.equal(b.j.couts.length, 0, 'aucun coût');
+    assert.equal(b.j.ecrites, 0);
+    const vues = [];
+    for (const installee of [true, false]) {
+      const acces = { dansTransaction: async (c, r, l, t) => t({ interroger: async (sql) => {
+        if (/to_regprocedure/.test(sql)) return { rows: [{ ok: sql.includes('facture_a_lignes_affectees') ? installee : true }] };
+        if (/from public.factures_identite i where i.id/.test(sql)) { vues.push(sql.includes('facture_a_lignes_affectees(i.id)')); return { rows: [] }; }
+        return { rows: [] };
+      } }) };
+      await assert.rejects(relireAFond({ lireFacture: async () => lu(), acces, robot: ROBOT, config: CONFIG, factureId: F, version: 1, stockage: fichierOk, identite: IDENTITE,
+        client: {}, modele: 'm', modeleSecours: 's' }));
+    }
+    assert.deepEqual(vues, [true, false], 'base sans 100 : la fonction n’est jamais nommée');
   });
 
   test('R3 la nouvelle lecture est refusée si elle change quoi que ce soit en silence (raison nommée, appels comptés)', async () => {

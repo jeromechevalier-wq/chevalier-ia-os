@@ -262,6 +262,8 @@ begin
   select a.cree_par, a.par_ou, a.origine, a.ordre, a.espace_id into x from public.affectations_achats a where a.facture_id = v_f;
   perform pg_temp.egal(x.cree_par || '|' || x.par_ou || '|' || x.origine || '|' || x.espace_id, 'alice@exemple.test|ecran|personne|espace-a', 'AF1.1 : qui, par où, origine, espace posés par la base');
   perform pg_temp.egal((r ->> 'ordre')::bigint, x.ordre, 'AF1.1 : l''ordre rendu est celui de la ligne');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications j where j.table_nom = 'factures' and j.enregistrement_id = v_f and j.action = 'modification'
+                          and j.qui = 'alice@exemple.test' and j.apres ->> 'reponse' = 'chantier'), 1, 'AF1.1 : UNE ligne de journal lisible, rangée sur la facture');
   for l in 1..5 loop
     perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_f, l)), 'facture:chantier:X', 'AF1.1 : ligne ' || l);
   end loop;
@@ -446,7 +448,7 @@ begin
   perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_f, 4)) || ' / ' || pg_temp.ou(pg_temp.lig(v_f, 5)) || ' / ' || pg_temp.ou(pg_temp.lig(v_f, 3)),
                        'facture:a_choisir:- / facture:a_choisir:- / ligne:aucun:-', 'AF1.11 : à choisir sur toute la facture');
   perform pg_temp.aff(v_f, 'quoi', 'facture', null, null, 'a_choisir');
-  perform pg_temp.egal(pg_temp.cat(pg_temp.lig(v_f, 5)), 'facture:-', 'AF1.11 : « quoi » à choisir');
+  perform pg_temp.egal(pg_temp.cat(pg_temp.lig(v_f, 5)), 'rien:-', 'AF1.11 : « quoi » à choisir : rien de choisi (categorie_vient_de = rien)');
   -- On remet X sur toute la facture pour la suite.
   perform pg_temp.aff(v_f, 'ou', 'facture', null, null, 'chantier', pg_temp.id('X'));
 end $$;
@@ -597,6 +599,15 @@ begin
                        'AF1.16 : la réponse du bon reste, marquée « n''existe plus »');
   perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_m, 3)), 'rien:a_choisir:-', 'AF1.16 : elle ne s''applique plus à aucune ligne');
   perform pg_temp.egal(pg_temp.detail_de(pg_temp.aff_sql(v_m, 'ou', 'bon', 'BL-2', null, 'aucun')), 'bon_inconnu', 'AF1.16 : on ne pose plus rien sur un bon disparu');
+  -- … sauf « Comme au-dessus » (la réponse orpheline se retire) : écrit, avec les lignes de la réponse courante ; l'endroit reste « n'existe plus ».
+  perform pg_temp.egal(pg_temp.aff(v_m, 'ou', 'bon', 'BL-2', null, 'comme_au_dessus') ->> 'resultat', 'ecrit', 'AF1.16 : « Comme au-dessus » sur un bon disparu : écrit');
+  perform pg_temp.egal((select e.reponse || ':' || e.endroit_existe::text || ':' || cardinality(e.lignes_du_bon) from public.v_affectation_endroits e where e.facture_id = v_m and e.niveau = 'bon'),
+                       'comme_au_dessus:false:1', 'AF1.16 : la réponse orpheline est retirée (lignes de la réponse d''avant gardées)');
+  perform pg_temp.egal(pg_temp.aff(v_m, 'ou', 'bon', 'BL-2', null, 'comme_au_dessus') ->> 'resultat', 'deja_pose', 'AF1.16 : une seconde fois : rien');
+  -- Une ligne archivée dont la réponse courante est « Comme au-dessus » (facture K, relue en AF1.13) : « Comme au-dessus » ne dit pas « ligne inconnue », rien n'est écrit.
+  perform pg_temp.egal(pg_temp.aff(pg_temp.id('K'), 'ou', 'ligne', null,
+                         (select a.ligne_id from public.affectations_achats a where a.facture_id = pg_temp.id('K') and a.niveau = 'ligne' order by a.ordre limit 1), 'comme_au_dessus') ->> 'resultat',
+                       'deja_pose', 'AF1.16 : ligne orpheline, « Comme au-dessus » : déjà posé');
   -- Numéro de bon présent deux fois sur la facture : UN bon, qui couvre ses deux plages.
   v_n := pg_temp.fa('N', jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100), pg_temp.lg('Gravier', 1, 50)),
                     jsonb_build_array(pg_temp.bon('BL-1', 1, 1), pg_temp.bon('BL-2', 2, 2), pg_temp.bon('BL-1', 3, 3)));
@@ -604,6 +615,9 @@ begin
   perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_n, 1)) || ' / ' || pg_temp.ou(pg_temp.lig(v_n, 2)) || ' / ' || pg_temp.ou(pg_temp.lig(v_n, 3)),
                        'bon:chantier:X / rien:a_choisir:- / bon:chantier:X', 'AF1.16 : numéro en double = un bon, deux plages');
   perform pg_temp.egal((select count(*)::int from public.v_affectation_endroits e where e.facture_id = v_n), 1, 'AF1.16 : numéro en double : une seule réponse');
+  -- « Comme au-dessus » sur un bon qui n'a jamais eu de réponse : rien n'est écrit.
+  perform pg_temp.egal(pg_temp.aff(v_n, 'ou', 'bon', 'BL-2', null, 'comme_au_dessus') ->> 'resultat', 'deja_pose', 'AF1.16 : « Comme au-dessus » sur un bon sans réponse : rien');
+  perform pg_temp.egal((select count(*)::int from public.v_affectation_endroits e where e.facture_id = v_n), 1, 'AF1.16 : (toujours une seule réponse)');
   -- Bons qui se chevauchent : une ligne n'appartient qu'au PREMIER bon qui la contient.
   v_o := pg_temp.fa('O', jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100), pg_temp.lg('Gravier', 1, 50)),
                     jsonb_build_array(pg_temp.bon('BL-1', 1, 2), pg_temp.bon('BL-2', 2, 3)));
@@ -655,6 +669,44 @@ begin
                        'toute_la_facture:100.00:avoir', 'AF2-prép : un avoir garde le montant de son en-tête et dit « avoir » (le signe se pose comme 036)');
   perform pg_temp.egal((select count(*)::int from public.v_affectation_lignes v where v.facture_id = pg_temp.id('F') and v.rangee <> 'ligne'), 0, 'AF2-prép : lignes = en-tête : pas de reste');
 end $$;
+-- Un avoir dont les lignes sont lues en NÉGATIF (en-tête 100, lignes −60 et −40) : lignes et parts ramenées au signe de l'en-tête, pas de reste ; une ligne sur un autre chantier.
+do $$
+declare v_av uuid := pg_temp.fa('AVN', jsonb_build_array(pg_temp.lg('Ciment', 1, -60), pg_temp.lg('Sable', 2, -40)), null, 100, 'avoir');
+begin
+  perform pg_temp.aff(v_av, 'ou', 'facture', null, null, 'chantier', pg_temp.id('X'));
+  perform pg_temp.aff(v_av, 'ou', 'ligne', null, pg_temp.lig(v_av, 2), 'chantier', pg_temp.id('Y'));
+  perform pg_temp.egal((select string_agg(v.rangee || ':' || v.montant_ht || ':' || v.part_montant_ht || ':' || split_part(p.nom, '/', 2), ' ' order by v."position")
+                          from public.v_affectation_lignes v left join p100 p on p.id = v.chantier_id where v.facture_id = v_av),
+                       'ligne:60:60.00:X ligne:40:40.00:Y', 'AF2-prép : avoir à lignes négatives : ramenées au signe de l''en-tête, pas de reste de 200');
+  -- Partagée : les parts aussi.
+  perform pg_temp.aff(v_av, 'ou', 'ligne', null, pg_temp.lig(v_av, 2), 'partage', null, null, jsonb_build_array(pg_temp.part('chantier', pg_temp.id('A'), 1), pg_temp.part('stock', null, 1)));
+  perform pg_temp.egal((select string_agg(v.part_montant_ht::text, ' ' order by v.part_montant_ht) from public.v_affectation_lignes v where v.ligne_id = pg_temp.lig(v_av, 2)),
+                       '20.00 20.00', 'AF2-prép : avoir à lignes négatives : les parts au signe de l''en-tête');
+end $$;
+-- Le reste = en-tête − somme des lignes ARRONDIES (10,005 + 20,004 → 10,01 + 20,00 = 30,01).
+do $$
+declare v_d uuid := pg_temp.fa('DEC', jsonb_build_array(pg_temp.lg('Vis', 3, 10.005), pg_temp.lg('Clou', 1, 20.004)), null, 30.02);
+begin
+  perform pg_temp.egal((select string_agg(v.rangee || ':' || v.part_montant_ht, ' ' order by v.rangee, v.part_montant_ht) from public.v_affectation_lignes v where v.facture_id = v_d),
+                       'ligne:10.01 ligne:20.00 reste:0.01', 'AF2-prép : reste = en-tête − somme des lignes arrondies');
+end $$;
+-- Parité « rien posé = mêmes chiffres » : pour chaque facture sans aucune réponse (avoir à lignes négatives et ligne à 3 décimales compris), la somme des parts par
+-- chantier redonne exactement (montant HT de la facture, son chantier).
+do $$
+declare v_k int;
+begin
+  perform pg_temp.fa('AVN2', jsonb_build_array(pg_temp.lg('Ciment', 1, -60), pg_temp.lg('Sable', 1, -40.004)), null, 100, 'avoir');
+  perform pg_temp.fa('DEC2', jsonb_build_array(pg_temp.lg('Vis', 3, 10.005), pg_temp.lg('Clou', 1, 20.004)));
+  select count(*) into v_k
+    from public.factures f
+   where f.montant_ht is not null and not exists (select 1 from public.affectations_achats a where a.facture_id = f.id)
+     and (select coalesce(jsonb_agg(jsonb_build_array(x.chantier_id, x.s) order by x.chantier_id), '[]')
+            from (select v.chantier_id, sum(v.part_montant_ht) as s from public.v_affectation_lignes v where v.facture_id = f.id group by v.chantier_id) x)
+         is distinct from jsonb_build_array(jsonb_build_array(f.chantier_id, f.montant_ht));
+  perform pg_temp.egal(v_k, 0, 'AF2-prép : rien posé = mêmes chiffres que la facture (montant HT et chantier)');
+  perform pg_temp.egal((select count(*)::int from public.factures f where not exists (select 1 from public.affectations_achats a where a.facture_id = f.id)) >= 8, true,
+                       'AF2-prép : (assez de factures sans réponse pour prouver quelque chose)');
+end $$;
 
 -- ------------------------------------------------------------------ AF1.14 : isolement des espaces
 do $$
@@ -688,4 +740,52 @@ begin
          (select md5(coalesce(c.relacl::text, '')) from pg_class c where c.oid = 'public.affectations_achats'::regclass) as droits into x;
   perform pg_temp.egal(row(x.donnees, x.contraintes, x.declencheurs, x.droits)::text, (select row(e.donnees, e.contraintes, e.declencheurs, e.droits)::text from empreinte_avant e),
                        'AF1.14 : la migration rejouée ne change rien');
+end $$;
+
+-- ------------------------------------------------------------------ Retour arrière (scripts/100-revenir.sql), puis 100 rejouée : rien n'est perdu
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare v_rv uuid := pg_temp.fa('RV', jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100)));
+begin
+  perform pg_temp.aff(v_rv, 'ou', 'ligne', null, pg_temp.lig(v_rv, 1), 'stock');
+  perform pg_temp.egal(public.facture_a_lignes_affectees(v_rv), true, 'Retour arrière : (préparation : une ligne affectée)');
+end $$;
+reset role;
+create temp table avant_revenir_100 as select count(*)::bigint as n, md5(string_agg(a.id::text, ',' order by a.ordre)) as ids from public.affectations_achats a;
+grant select on avant_revenir_100 to public;
+\ir ../scripts/100-revenir.sql
+do $$
+begin
+  perform pg_temp.egal(to_regprocedure('public.affectation_achats()') is null, true, 'Retour arrière : le repère est retiré (le serveur dit « pas installée »)');
+  perform pg_temp.egal((select count(*)::int from pg_trigger t where t.tgname in ('ac_lignes_affectees_garde', 'zy_affectation_miroir_chantier') and not t.tgisinternal), 0,
+                       'Retour arrière : les déclencheurs jumeau et miroir sont retirés');
+  perform pg_temp.egal(has_table_privilege('porte', 'public.affectations_achats', 'select') or has_table_privilege('porte', 'public.v_affectation_lignes', 'select')
+                       or has_function_privilege('porte', 'public.affecter_facture(uuid, text, text, text, uuid, integer, text, uuid, text, jsonb, bigint, uuid, text, uuid)', 'execute'), false,
+                       'Retour arrière : la porte n''a plus aucun droit');
+  perform pg_temp.egal((select count(*) from public.affectations_achats), (select n from avant_revenir_100), 'Retour arrière : aucune ligne perdue');
+  perform pg_temp.egal((select md5(string_agg(a.id::text, ',' order by a.ordre)) from public.affectations_achats a), (select ids from avant_revenir_100), 'Retour arrière : les mêmes lignes');
+end $$;
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+begin
+  perform pg_temp.robot('n8n');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', pg_temp.id('RV'),
+                         jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100)))), 'ok', 'Retour arrière : remplacer_lignes_facture repasse sur une facture affectée (075)');
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');
+end $$;
+reset role;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+\ir ../migrations/100_affectations_achats.sql
+do $$
+begin
+  perform pg_temp.egal(to_regprocedure('public.affectation_achats()') is not null, true, 'Retour arrière puis 100 : le repère revient');
+  perform pg_temp.egal((select count(*)::int from pg_trigger t where t.tgname in ('ac_lignes_affectees_garde', 'zy_affectation_miroir_chantier') and not t.tgisinternal), 2,
+                       'Retour arrière puis 100 : les deux déclencheurs reviennent');
+  perform pg_temp.egal(has_function_privilege('porte', 'public.affecter_facture(uuid, text, text, text, uuid, integer, text, uuid, text, jsonb, bigint, uuid, text, uuid)', 'execute')
+                       and has_table_privilege('porte', 'public.v_affectation_lignes', 'select'), true, 'Retour arrière puis 100 : la porte retrouve ses droits');
+  perform pg_temp.egal((select count(*) from public.affectations_achats), (select n from avant_revenir_100), 'Retour arrière puis 100 : toujours aucune ligne perdue');
+  -- Les lignes de RV ont été remplacées : la réponse de la ligne d'avant est orpheline et ne bloque plus rien.
+  perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('RV')), false, 'Retour arrière puis 100 : une réponse sur une ligne archivée ne bloque plus');
 end $$;

@@ -62,13 +62,17 @@ export const refusFond = (raison, appels = 0) => {
 };
 
 const SQL_INSTALLEE = 'select to_regprocedure(\'public.relecture_fond()\') is not null as ok';
-const SQL_FICHE = 'select i.archive_le is not null as archivee, public.statut_de_facture(i.id) as statut, i.fournisseur_siren, i.numero_normalise, '
+const SQL_AFFECTATION_INSTALLEE = 'select to_regprocedure(\'public.facture_a_lignes_affectees(uuid)\') is not null as ok';
+const sqlFiche = (af1) => 'select i.archive_le is not null as archivee, public.statut_de_facture(i.id) as statut, i.fournisseur_siren, i.numero_normalise, '
   + 'public.facture_a_corrections_en_vigueur(i.id) as corrigee, '
   + 'exists (select 1 from public.factures_corrections c where c.facture_id = i.id and c.archive_le is null and c.genre = \'ajout_ligne\') as ligne_ajoutee, '
   + 'exists (select 1 from public.factures_decisions d where d.facture_id = i.id) as decidee_un_jour, '
   + 'exists (select 1 from public.factures_scans c where c.facture_id = i.id and c.source_nom = \'courriel:courrier\' and not exists '
   + '(select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = c.id::text)) as lecture_en_attente, '
-  + 'exists (select 1 from public.factures_scans f where f.facture_id = i.id and f.source_nom = \'relecture:fond\' and f.source_ref = $2) as deja_relue '
+  + 'exists (select 1 from public.factures_scans f where f.facture_id = i.id and f.source_nom = \'relecture:fond\' and f.source_ref = $2) as deja_relue, '
+  // AF1 (migration 100) : des lignes affectées une par une ne se remplacent plus ; refus GRATUIT ici, avant tout appel payant. Base sans 100 : « faux » (la fonction
+  // n'est jamais nommée : PostgreSQL refuserait la requête entière, même dans un « case »).
+  + `${af1 ? 'public.facture_a_lignes_affectees(i.id)' : 'false'} as affectee `
   + 'from public.factures_identite i where i.id = $1';
 const SQL_SCAN_AFFICHE = 'select s.id, s.fichier_path, s.numero, s.date_facture, s.fournisseur, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction, s.extraction_erreur, '
   + 's.fournisseur_siren, s.iban_normalise, s.piece_jointe from public.factures_scans s where s.facture_id = $1 order by s.rang desc limit 1';
@@ -135,13 +139,15 @@ export async function relireAFond({
 
   // 1. Avant tout appel payant : transaction en LECTURE SEULE.
   const lire = async (cx) => {
-    const f = (await cx.interroger(SQL_FICHE, [factureId, reference])).rows[0];
+    const af1 = (await cx.interroger(SQL_AFFECTATION_INSTALLEE)).rows[0]?.ok === true;
+    const f = (await cx.interroger(sqlFiche(af1), [factureId, reference])).rows[0];
     if (!f) throw refusFond('introuvable');
     if (f.archivee) throw refusFond('archivee');
     if (f.statut !== 'a_valider') throw refusFond('decidee');
     if (f.decidee_un_jour) throw refusFond('rouverte');
     if (f.ligne_ajoutee) throw refusFond('ligne_ajoutee');
     if (f.corrigee) throw refusFond('corrigee');
+    if (f.affectee) throw refusFond('affectee_a_la_main');
     if (f.deja_relue) throw refusFond('deja_relue');
     if (f.lecture_en_attente) throw refusFond('lecture_en_attente');
     const scan = (await cx.interroger(SQL_SCAN_AFFICHE, [factureId])).rows[0];
