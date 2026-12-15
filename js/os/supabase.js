@@ -9,6 +9,16 @@ import { estConnexionSupabase, PREFIXE_PORTE_SITE } from './base-reglages.js';
 export const TAILLE_PAGE = 1000;
 export const PAGES_MAX = 20;
 
+/**
+ * PERF1 · P4 (15/12/2026) : au plus 3 lectures (GET) en vol en même temps, comme les 3 connexions par instance de la porte (`CONNEXIONS_MAX`, côté serveur) :
+ * une rafale de 20 lectures à l'ouverture d'un onglet faisait attendre la porte jusqu'à son refus (503 à 8 s). Les lectures en trop attendent leur tour ICI, dans le
+ * navigateur. La file est posée au niveau du MODULE (et non du client : `clientBase()` fabrique un client neuf à chaque appel), une file par réseau.
+ * Jamais pour les POST (actions, fonctions, tickets, liens de PDF) : ils partent tout de suite.
+ */
+export const LECTURES_SIMULTANEES_MAX = 3;
+/** Une lecture qui ne répond pas rend sa place au bout de ce délai (elle continue, mais ne bloque plus la file) : une panne de réseau ne fige jamais l'écran. */
+export const DELAI_PLACE_LECTURE_MS = 20000;
+
 export const MESSAGE_RECONNEXION = 'Reconnecte-toi : ton accès à la base n’est pas à jour. Déconnecte-toi puis reconnecte-toi ; si cela ne suffit pas, ton compte n’a pas encore reçu l’accès.';
 export const MESSAGE_MODE_TEST = 'Mode test : aucun appel réseau réel.';
 
@@ -62,11 +72,99 @@ export async function lireJsonDuSite(adresse, { fetchImpl = (...a) => globalThis
   } catch { return null; }
 }
 
+// ---------------------------------------------------------------- file des lectures et lectures identiques (PERF1 · P4)
+/** Files par réseau : `null` (le réseau du navigateur) ou la fonction donnée (tests, faux réseau des émulateurs). */
+const files = new Map();
+const numerosReseau = new WeakMap();
+let prochainNumeroReseau = 1;
+/** Lectures identiques en vol : clé → { promesse, partagee }. */
+const enVol = new Map();
+/**
+ * Génération des écritures : augmentée au DÉBUT et à la FIN de chaque écriture (POST, ou geste enveloppé par `pendantUneEcriture`). Elle fait partie de la clé d'une
+ * lecture : une lecture partie avant (ou pendant) une écriture n'est donc jamais rendue à une lecture demandée après elle (`relireJusquaVoir` relit vraiment).
+ */
+let generationEcritures = 0;
+
+function cleReseau(fetchImpl) {
+  if (typeof fetchImpl !== 'function') return 'navigateur';
+  if (!numerosReseau.has(fetchImpl)) numerosReseau.set(fetchImpl, prochainNumeroReseau++);
+  return `r${numerosReseau.get(fetchImpl)}`;
+}
+
+function fileDe(cle) {
+  if (!files.has(cle)) files.set(cle, { enCours: 0, attente: [] });
+  return files.get(cle);
+}
+
+/** Lance `tache` quand une place est libre (au plus LECTURES_SIMULTANEES_MAX en vol dans cette file). L'attente compte dans les délais des appelants (compteurs du menu : 10 s). */
+function dansLaFile(cle, tache) {
+  const file = fileDe(cle);
+  return new Promise((ok, ko) => {
+    file.attente.push({ tache, ok, ko });
+    servir(file);
+  });
+}
+
+function servir(file) {
+  while (file.enCours < LECTURES_SIMULTANEES_MAX && file.attente.length) {
+    const { tache, ok, ko } = file.attente.shift();
+    file.enCours += 1;
+    let rendue = false;
+    let minuteur = null;
+    const rendre = () => {
+      if (rendue) return;
+      rendue = true;
+      if (minuteur !== null) clearTimeout(minuteur);
+      file.enCours -= 1;
+      servir(file);
+    };
+    minuteur = setTimeout(rendre, DELAI_PLACE_LECTURE_MS);
+    Promise.resolve().then(tache).then(ok, ko).finally(rendre);
+  }
+}
+
+/**
+ * Une lecture : jointe à une lecture IDENTIQUE déjà en vol (même réseau, même adresse, mêmes en-têtes, même badge, même génération d'écritures), sinon mise dans la file.
+ * Chaque appelant reçoit sa propre copie du résultat quand la lecture est partagée (un écran qui modifie ses lignes ne touche pas celles d'un autre).
+ */
+async function lectureCommune(cleFile, cleLecture, tache) {
+  const cle = `${cleFile}|${generationEcritures}|${cleLecture}`;
+  let entree = enVol.get(cle);
+  if (entree) entree.partagee = true;
+  else {
+    entree = { partagee: false, promesse: null };
+    entree.promesse = dansLaFile(cleFile, tache).finally(() => { if (enVol.get(cle) === entree) enVol.delete(cle); });
+    enVol.set(cle, entree);
+  }
+  const r = await entree.promesse;
+  return entree.partagee ? structuredClone(r) : r;
+}
+
+/**
+ * Enveloppe un geste qui ÉCRIT sans passer par un POST de ce fichier (les appels à n8n de actions-metier.js) : la génération des écritures change avant et après,
+ * pour que les lectures parties avant ne soient jamais réutilisées après lui.
+ */
+export function pendantUneEcriture(geste) {
+  return async (...args) => {
+    generationEcritures += 1;
+    try { return await geste(...args); } finally { generationEcritures += 1; }
+  };
+}
+
+/** État de la file (tests et repères de performance) : lectures en vol et en attente, toutes files confondues. */
+export function etatLectures() {
+  let enCours = 0;
+  let enAttente = 0;
+  for (const f of files.values()) { enCours += f.enCours; enAttente += f.attente.length; }
+  return { enCours, enAttente, identiquesEnVol: enVol.size };
+}
+
 /** @param {{ lireConnexion: () => object, obtenirBadge: (forcer?: boolean) => Promise<{ jeton: string, claims?: object }>, fetchImpl?: Function, modeEmulateurs?: boolean }} dep */
 export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulateurs = false }) {
   if (typeof lireConnexion !== 'function' || typeof obtenirBadge !== 'function') throw new Error('creerClient : lireConnexion et obtenirBadge sont obligatoires.');
   // Mode émulateurs : aucun appel réseau réel, sauf si un faux réseau est donné explicitement.
   const reseau = fetchImpl || (modeEmulateurs ? null : (...a) => globalThis.fetch(...a));
+  const cleFile = cleReseau(fetchImpl);
 
   function connexion() {
     const c = lireConnexion(); // lève « Connexion à la base non réglée »
@@ -98,6 +196,15 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     const url = new URL(`${racine}${chemin}`, origine);
     if (url.origin !== origine) throw new ErreurBase('Chemin refusé.', 'refus');
     if (requete) for (const [k, v] of requete) url.searchParams.append(k, v);
+    const envoyer = () => envoi(methode, url, cle, jeton, corps, en);
+    // Lecture : file de 3 et lectures identiques partagées. Écriture : tout de suite, et la génération change avant et après (une lecture d'avant n'est plus réutilisée).
+    if (methode === 'GET' && corps === undefined) return lectureCommune(cleFile, JSON.stringify([url.toString(), cle, jeton, en]), envoyer);
+    generationEcritures += 1;
+    try { return await envoyer(); } finally { generationEcritures += 1; }
+  }
+
+  /** L'envoi lui-même et la lecture de la réponse (une lecture garde sa place dans la file jusqu'à la réponse lue). */
+  async function envoi(methode, url, cle, jeton, corps, en) {
     let rep;
     try {
       rep = await reseau(url.toString(), { method: methode, redirect: 'error', headers: { apikey: cle, Authorization: `Bearer ${jeton}`, Accept: 'application/json', ...(corps === undefined ? {} : { 'Content-Type': 'application/json' }), ...en }, ...(corps === undefined ? {} : { body: JSON.stringify(corps) }) });
@@ -150,11 +257,17 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     const lignes = [];
     let pages = 0;
     let plein = false;
-    let totalConnu = null; // total annoncé à la 1re page (seule page où on le demande) ; retenu pour décider d'arrêter les suivantes
+    let totalConnu = null; // total annoncé (1re page d'une base Supabase, dernière page permise) ; retenu pour décider d'arrêter les suivantes
     while (pages < pagesMax) {
       // Sans tri, deux pages pourraient se chevaucher ou laisser des trous : on refuse de lire une 2e page.
       if (pages >= 1 && cles.length === 0) throw new ErreurBase('Lecture sur plusieurs pages sans tri : refusée.', 'refus');
-      const r = await appel('GET', `/rest/v1/${table}`, { entetes: pages === 0 ? { Prefer: 'count=exact' } : {}, requete: [...requete, ['limit', String(tailleLot)], ['offset', String(pages * tailleLot)]] });
+      // PERF1 · P4 : le comptage (`count=exact`) fait lancer la vue DEUX fois par la porte (lecture puis comptage). Il ne sert qu'à savoir s'il reste des pages :
+      // derrière la porte, une page rend jusqu'à 1 000 lignes (le plafond de la porte, LIMITE_MAX, est celui de TAILLE_PAGE), donc « page non pleine = fin » suffit.
+      // Il n'est gardé que (1) à la 1re page d'une base Supabase, dont le plafond par page est réglé chez elle (il pourrait être plus petit : sans total, une liste
+      // serait coupée en silence), et (2) à la DERNIÈRE page permise d'une lecture de plusieurs pages, pour dire « liste complète » plutôt que « peut-être incomplète »
+      // quand elle tombe pile sur le plafond (cas rare : 20 pages pleines).
+      const compte = (pages === 0 && estSupabase()) || (pages > 0 && pages === pagesMax - 1);
+      const r = await appel('GET', `/rest/v1/${table}`, { entetes: compte ? { Prefer: 'count=exact' } : {}, requete: [...requete, ['limit', String(tailleLot)], ['offset', String(pages * tailleLot)]] });
       if (!Array.isArray(r.corps)) throw new ErreurBase('Réponse inattendue de la base.', 'reponse');
       lignes.push(...r.corps);
       pages += 1;

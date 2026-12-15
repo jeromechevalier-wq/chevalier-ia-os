@@ -80,7 +80,9 @@ test('P3.1 sur tableau/hausses, le menu ne relit pas v_hausses_a_traiter : la vu
   await expect(page.locator('[data-role="a-traiter"]')).toHaveText('À décider2');
   await expect(compteurMenu(page)).toBeVisible();
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(0);
-  await expect.poll(() => lectures(page, 'v_hausses_a_traiter')).toBe(2);
+  // PERF1 · P4 (15/12/2026) : les deux lectures sont identiques ; lancées ensemble, la 2e rejoint la 1re encore en vol (js/os/supabase.js) : 1 ou 2 demandes selon le moment, jamais plus.
+  await expect.poll(() => lectures(page, 'v_hausses_a_traiter')).toBeGreaterThanOrEqual(1);
+  expect(await lectures(page, 'v_hausses_a_traiter')).toBeLessThanOrEqual(2);
 });
 
 test('P3.5a rechargement sur tableau/hausses : le menu dit le même nombre que la pastille « À décider »', async ({ page }) => {
