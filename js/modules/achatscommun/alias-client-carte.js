@@ -29,7 +29,9 @@ const lireLegale = async () => (await import('../../os/identite-legale-donnees.j
 
 /** Ajoute la carte à `page` (tous les comptes ; boutons seulement si la porte dit « peut modifier »). `lecture` : compte lecteur (aucun bouton). Rend la section. */
 export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte = porte, lireIdentite = lireLegale } = {}) {
-  let liste = nomsDe(identiteEcranBrut()?.alias);
+  let brut = identiteEcranBrut()?.alias;   // la liste telle qu'elle est rangée : le compteur et le plafond de 10 la comptent ENTIÈRE, comme le serveur (relecture Fable 6)
+  let liste = nomsDe(brut);
+  const nombre = () => (Array.isArray(brut) ? brut.length : 0);
   let peut = false;
   let edition = null; // null | { mode: 'ajout' } | { mode: 'modif', index } | { mode: 'retrait', index }
   let saisie = '';
@@ -41,7 +43,8 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
   const siren = caseLegale('siren');
   const compteur = h('p', { class: 'alias-sous-titre', dataset: { role: 'alias-compteur' } });
   const zoneListe = h('div', { class: 'alias-liste', dataset: { role: 'alias-liste' } });
-  const sec = h('section', { class: 'carte-section', id: ID_SECTION_ALIAS },
+  // Raccourci court (« Noms du client ») : avec le titre entier, les quatre pastilles de Réglages > Achats passaient sur deux lignes à 1280 px (relecture Fable 5).
+  const sec = h('section', { class: 'carte-section', id: ID_SECTION_ALIAS, dataset: { raccourciTitre: 'Noms du client' } },
     h('h2', {}, icone('building-2', { taille: 18 }), TITRE_ALIAS),
     h('p', { class: 'aide' }, AIDE_ALIAS),
     h('p', { class: 'alias-sous-titre' }, 'Nom légal (lu dans Mon espace)'),
@@ -70,6 +73,7 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
       const r = await lirePorte(action, corps);
       if (!Array.isArray(r?.alias)) throw Object.assign(new Error('réponse sans liste'), { codeServeur: null });
       remplacerAliasEcran(r.alias);
+      brut = r.alias;
       liste = nomsDe(r.alias);
       fermer();
     } catch (e) {
@@ -105,7 +109,7 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
       erreur ? h('p', { class: 'alias-erreur', role: 'alert', dataset: { role: 'alias-erreur' } }, erreur) : null,
       h('p', { class: 'aide' }, AIDE_SAISIE_ALIAS),
       h('div', { class: 'groupe-boutons' }, bouton,
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'annuler-alias' }, onclick: fermer }, 'Annuler')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'annuler-alias' }, disabled: envoi, onclick: fermer }, 'Annuler')));
     queueMicrotask(() => { if (champ.isConnected) { champ.focus(); champ.setSelectionRange(champ.value.length, champ.value.length); } });
     return bloc;
   }
@@ -117,19 +121,21 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
       erreur ? h('p', { class: 'alias-erreur', role: 'alert', dataset: { role: 'alias-erreur' } }, erreur) : null,
       h('div', { class: 'groupe-boutons' },
         h('button', { type: 'button', class: 'bouton alias-bouton-retirer', dataset: { action: 'confirmer-retrait-alias' }, disabled: envoi, onclick: () => envoyer('alias_client_retirer', { nom }) }, 'Retirer'),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'annuler-alias' }, onclick: fermer }, 'Annuler')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'annuler-alias' }, disabled: envoi, onclick: fermer }, 'Annuler')));
   }
 
   function ligne(nom, index) {
-    const boutons = peut && !lecture && !edition ? [
-      h('button', { type: 'button', class: 'bouton-icone', title: 'Modifier', 'aria-label': `Modifier « ${nom} »`, dataset: { action: 'modifier-alias' }, onclick: () => ouvrir({ mode: 'modif', index }) }, icone('pencil', { taille: 16 })),
-      h('button', { type: 'button', class: 'bouton-icone', title: 'Retirer', 'aria-label': `Retirer « ${nom} »`, dataset: { action: 'retirer-alias' }, onclick: () => ouvrir({ mode: 'retrait', index }) }, icone('trash-2', { taille: 16 })),
+    // Dessin, pages 4A et 5 : le crayon et la corbeille restent sur les AUTRES lignes pendant une saisie ou une confirmation ; un clic ferme ce qui est ouvert et ouvre le nouveau geste
+    // (grisés seulement pendant un envoi).
+    const boutons = peut && !lecture ? [
+      h('button', { type: 'button', class: 'bouton-icone', title: 'Modifier', 'aria-label': `Modifier « ${nom} »`, disabled: envoi, dataset: { action: 'modifier-alias' }, onclick: () => ouvrir({ mode: 'modif', index }) }, icone('pencil', { taille: 16 })),
+      h('button', { type: 'button', class: 'bouton-icone', title: 'Retirer', 'aria-label': `Retirer « ${nom} »`, disabled: envoi, dataset: { action: 'retirer-alias' }, onclick: () => ouvrir({ mode: 'retrait', index }) }, icone('trash-2', { taille: 16 })),
     ] : [];
     return h('div', { class: 'alias-ligne', dataset: { role: 'alias' } }, h('span', { class: 'alias-nom' }, nom), boutons.length ? h('span', { class: 'alias-gestes' }, ...boutons) : null);
   }
 
   function dessiner() {
-    compteur.textContent = `Autres noms (${liste.length} sur ${ALIAS_MAX})`;
+    compteur.textContent = `Autres noms (${nombre()} sur ${ALIAS_MAX})`;
     const enfants = [];
     if (!liste.length) enfants.push(h('p', { class: 'alias-vide', dataset: { role: 'alias-vide' } }, TEXTE_AUCUN_ALIAS));
     liste.forEach((nom, i) => {
@@ -138,10 +144,11 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
       else enfants.push(ligne(nom, i));
     });
     if (edition?.mode === 'ajout') enfants.push(formulaire());
-    if (peut && !lecture && !edition) {
-      const plein = liste.length >= ALIAS_MAX;
+    // « + Ajouter » caché seulement pendant un ajout ou une modification (dessin, page 4A) ; il reste pendant la confirmation d'un retrait (page 5).
+    if (peut && !lecture && edition?.mode !== 'ajout' && edition?.mode !== 'modif') {
+      const plein = nombre() >= ALIAS_MAX;
       enfants.push(h('div', { class: 'alias-ajouter' },
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-alias' }, disabled: plein, onclick: () => ouvrir({ mode: 'ajout' }) }, '+ Ajouter un autre nom'),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-alias' }, disabled: plein || envoi, onclick: () => ouvrir({ mode: 'ajout' }) }, '+ Ajouter un autre nom'),
         plein ? h('span', { class: 'aide', dataset: { role: 'alias-maximum' } }, TEXTES_ALIAS.alias_trop_nombreux) : null));
     }
     zoneListe.replaceChildren(...enfants);

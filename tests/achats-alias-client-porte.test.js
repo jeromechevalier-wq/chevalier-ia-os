@@ -171,6 +171,14 @@ describe('AL.11 droits au serveur : voie de l\'écran ET titulaire ou compte de 
     }
     assert.equal(Object.hasOwn(service().s, 'actionsABlanc'), false);
   });
+  test('AL.11 le refus de la personne (403) passe avant le contenu de la demande (400) : clé inconnue, nom trop long ou essai à blanc d\'un compte non titulaire', async () => {
+    const { s, fs } = service();
+    await assert.rejects(s.executer(ECRAN(AUTRE), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SUD', email: JEROME }), refuse(403, 'alias_reserve'));
+    await assert.rejects(s.executer(ECRAN(AUTRE), { action: ACTION_AJOUTER_ALIAS, nom: 'E'.repeat(121) }), refuse(403, 'alias_reserve'));
+    await assert.rejects(s.executer({ ...ECRAN(AUTRE), aBlanc: true }, { action: ACTION_RETIRER_ALIAS, nom: 'STE EXEMPLE 04' }), refuse(403, 'alias_reserve'));
+    await assert.rejects(s.executer({ voie: 'n8n', email: JEROME }, { action: ACTION_LIRE_ALIAS, voie: 'navigateur' }), refuse(403, 'voie_refusee'));
+    assert.equal(fs.lots.length + fs.lectures(), 0);
+  });
   test('AL.11 clé inconnue ou action inconnue : 400 demande_invalide', async () => {
     const { s, fs } = service();
     await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SUD', email: JEROME }), refuse(400, 'demande_invalide'));

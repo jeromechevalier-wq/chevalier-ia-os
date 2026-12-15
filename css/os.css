@@ -479,6 +479,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 #reglages-alias-client .alias-saisie .aide, #reglages-alias-client .alias-erreur { margin: 0; }
 #reglages-alias-client .alias-champ:focus { border-color: var(--accent); }
 #reglages-alias-client .alias-champ-erreur, #reglages-alias-client .alias-champ-erreur:focus { border-color: var(--retard); }
+#reglages-alias-client .alias-champ-erreur:focus { box-shadow: 0 0 0 3px color-mix(in srgb, var(--retard) 33%, transparent); } /* focus d'un champ en erreur : halo rouge net, pas le halo jaune habituel */
 #reglages-alias-client .alias-erreur { color: var(--retard); font-size: var(--fs-menu); }
 #reglages-alias-client .alias-retrait { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--retard); border-radius: var(--rayon-petit); background: var(--retard-fond); }
 #reglages-alias-client .alias-question { margin: 0; font-weight: var(--poids-moyen); }

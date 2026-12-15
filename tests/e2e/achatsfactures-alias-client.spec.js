@@ -64,18 +64,28 @@ test('AL.1 @smoke place : juste avant « Lecture des factures », après « Sauv
   await ouvrir(page);
   await expect(carte(page).locator('h2')).toHaveText('Noms du client sur les factures');
   await expect(carte(page).locator('h2 svg')).toHaveCount(1);
-  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms du client sur les factures', 'Lecture des factures']);
+  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms du client', 'Lecture des factures']);
   const ordre = await page.locator('.reglages-sections').evaluate((z) => [...z.children].map((e) => e.id || e.tagName));
   const i = ordre.indexOf('reglages-alias-client');
   expect(ordre[i + 1]).toBe('reglages-lecture-factures');
   expect(ordre.indexOf('reglages-sauvegardes-separees')).toBeLessThan(i);
   expect(ordre.filter((x) => ['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-sauvegardes-separees', 'reglages-alias-client', 'reglages-lecture-factures'].includes(x)))
     .toEqual(['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-sauvegardes-separees', 'reglages-alias-client', 'reglages-lecture-factures']);
-  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms du client sur les factures', 'Lecture des factures']);
+  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms du client', 'Lecture des factures']);
   await expect(page.getByText('Réglages du module · Achats', { exact: true })).toBeVisible();
   await attendreDroits(page);
   await expect(carte(page).locator('[data-action="modifier-alias"]')).toHaveCount(2);
   await capturer(page, info, 'C1-carte-remplie');
+});
+
+test('AL.1 raccourcis à 1280 px réels : les quatre pastilles tiennent sur UNE ligne', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await ouvrir(page);
+  const pastilles = page.locator('.reglages-raccourcis .reglages-raccourci');
+  await expect(pastilles).toHaveCount(4);
+  const hauts = await pastilles.evaluateAll((l) => l.map((b) => Math.round(b.getBoundingClientRect().top)));
+  await page.locator('.reglages-raccourcis').screenshot({ path: `${DOSSIER}C9-raccourcis-1280-${info.project.name}.png` });
+  expect(new Set(hauts).size, `hauteurs des pastilles : ${hauts.join(', ')}`).toBe(1);
 });
 
 test('AL.2 contenu : textes exacts, nom légal en lecture seule, SIREN par groupes de 3, lien vers Mon espace, une ligne par nom', async ({ page }) => {
@@ -129,7 +139,7 @@ test('AL.4 cas vide : « Aucun autre nom déclaré. », « + Ajouter un autre no
   await capturer(page, info, 'C2-cas-vide');
 });
 
-test('AL.5 ajouter : champ DANS la carte, aide exacte, « + Ajouter » caché pendant la saisie ; Entrée enregistre, Échap annule', async ({ page }, info) => {
+test('AL.5 ajouter : champ DANS la carte, aide exacte, « + Ajouter » caché pendant la saisie, crayon et corbeille restent sur les lignes (dessin 4A) ; Entrée enregistre, Échap annule', async ({ page }, info) => {
   await ouvrir(page);
   await attendreDroits(page);
   await ajouter(page).click();
@@ -139,7 +149,8 @@ test('AL.5 ajouter : champ DANS la carte, aide exacte, « + Ajouter » caché pe
   await expect(enregistrer(page)).toHaveText('✓ Enregistrer');
   await expect(carte(page).locator('[data-role="alias-saisie"] [data-action="annuler-alias"]')).toHaveText('Annuler');
   await expect(ajouter(page)).toHaveCount(0);
-  await expect(carte(page).locator('[data-action="modifier-alias"]')).toHaveCount(0); // un seul champ ouvert à la fois
+  await expect(carte(page).locator('[data-action="modifier-alias"]')).toHaveCount(2); // dessin, page 4A : les lignes gardent leurs gestes
+  await expect(carte(page).locator('[data-action="retirer-alias"]')).toHaveCount(2);
   await champ(page).fill('EXEMPLE SUD');
   await capturer(page, info, 'C5-champ-ouvert');
   await champ(page).press('Escape');
@@ -153,6 +164,23 @@ test('AL.5 ajouter : champ DANS la carte, aide exacte, « + Ajouter » caché pe
   await expect(champ(page)).toHaveCount(0);
   await expect(ajouter(page)).toBeVisible();
   expect(await ecritures(page)).toEqual([{ chemin: '/action/alias_client_ajouter', corps: { nom: '  EXEMPLE   SUD ' } }]);
+});
+
+test('AL.5 un geste sur une autre ligne ferme ce qui est ouvert et ouvre le nouveau (un seul champ à la fois) ; rien n\'est envoyé', async ({ page }) => {
+  await ouvrir(page);
+  await attendreDroits(page);
+  await ajouter(page).click();
+  await champ(page).fill('EXEMPLE SUD');
+  await lignes(page).nth(1).locator('[data-action="modifier-alias"]').click();   // ajout en cours → modification de la 2e ligne
+  await expect(carte(page).locator('[data-role="alias-saisie"]')).toHaveCount(1);
+  await expect(champ(page)).toHaveValue('EXEMPLE MANOSQUE');
+  await expect(ajouter(page)).toHaveCount(0);
+  await lignes(page).first().locator('[data-action="retirer-alias"]').click();   // modification en cours → confirmation du retrait de la 1re ligne
+  await expect(champ(page)).toHaveCount(0);
+  await expect(carte(page).locator('[data-role="alias-retrait"] .alias-question')).toHaveText('Retirer « STE EXEMPLE 04 » ?');
+  await expect(lignes(page).locator('.alias-nom')).toHaveText(['EXEMPLE MANOSQUE']);
+  await expect(ajouter(page)).toBeVisible();                                       // dessin, page 5 : « + Ajouter » reste pendant la confirmation
+  expect(await ecritures(page)).toEqual([]);
 });
 
 test('AL.6 les quatre erreurs : textes exacts, champ rouge, rien d\'enregistré, saisie gardée ; C vient du serveur', async ({ page }, info) => {
@@ -207,6 +235,8 @@ test('AL.8 retirer : confirmation DANS la carte ; Annuler n\'envoie rien ; Retir
   await expect(cadre.locator('.alias-question')).toHaveText('Retirer « STE EXEMPLE 04 » ?');
   await expect(cadre.locator('button')).toHaveText(['Retirer', 'Annuler']);
   await expect(page.locator('.fenetre, dialog[open]')).toHaveCount(0);
+  await expect(lignes(page).locator('[data-action="modifier-alias"]')).toHaveCount(1);   // dessin, page 5 : l'autre ligne garde ses gestes
+  await expect(ajouter(page)).toBeVisible();
   await capturer(page, info, 'C7-confirmation-retrait');
   await cadre.locator('[data-action="annuler-alias"]').click();
   await expect(lignes(page)).toHaveCount(2);
@@ -227,6 +257,14 @@ test('AL.9 dix noms : « + Ajouter » grisé, suivi de la phrase du maximum', as
   await capturer(page, info, 'C4-dix-noms');
 });
 
+test('AL.9 le compteur et le plafond comptent la liste BRUTE, comme le serveur : 9 noms + 1 entrée mal formée = « 10 sur 10 », « + Ajouter » grisé', async ({ page }) => {
+  await ouvrir(page, { alias: [...Array.from({ length: 9 }, (_, i) => `EXEMPLE NUMERO ${i + 1}`), 42] });
+  await attendreDroits(page);
+  await expect(lignes(page)).toHaveCount(9);
+  await expect(carte(page).locator('[data-role="alias-compteur"]')).toHaveText('Autres noms (10 sur 10)');
+  await expect(ajouter(page)).toBeDisabled();
+});
+
 async function sansBouton(page) {
   await attendreDroits(page);
   await expect(lignes(page).locator('.alias-nom')).toHaveText(DEUX);
@@ -245,6 +283,26 @@ test('AL.10 compte non titulaire (porte : peut_modifier faux) : liste et nom lé
 test('AL.10 porte absente (fonctions pas encore republiées) : liste et nom légal, sans aucun bouton', async ({ page }) => {
   await ouvrir(page, { porte: 'absente' });
   await sansBouton(page);
+});
+
+test('AL.10 compte lecteur (`lecture`) : la carte sans aucun bouton et AUCUNE question à la porte alias_client_*', async ({ page }) => {
+  await ouvrir(page);
+  await attendreDroits(page);
+  const r = await page.evaluate(async () => {
+    const avant = window.__appels.length;
+    const { reglagesAliasClient } = await import('/js/modules/achatscommun/alias-client-carte.js');
+    const zone = document.createElement('div');
+    zone.id = 'zone-lecteur';
+    document.body.append(zone);
+    const sec = reglagesAliasClient(zone, { lecture: true });
+    await new Promise((f) => setTimeout(f, 400));
+    return {
+      appels: window.__appels.slice(avant).map((a) => a.chemin),
+      boutons: sec.querySelectorAll('[data-action="modifier-alias"], [data-action="retirer-alias"], [data-action="ajouter-alias"]').length,
+      noms: [...sec.querySelectorAll('[data-role="alias"] .alias-nom')].map((n) => n.textContent),
+    };
+  });
+  expect(r).toEqual({ appels: [], boutons: 0, noms: DEUX });
 });
 
 test('AL.13 effet immédiat : sans recharger, la mémoire de l\'écran et l\'identité des contrôles voient le nouveau nom ; après le retrait, plus vert', async ({ page }) => {

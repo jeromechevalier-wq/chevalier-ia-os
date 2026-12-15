@@ -5,7 +5,7 @@
 // Stockage inchangé : le champ `identite_destinataire.alias` de reglages_maison/ecran (Firestore), lu par le contrôle « Destinataire » (PR 1126). Aucune ligne de la base n'est écrite.
 // La règle de saisie est celle de l'écran, écrite une fois : js/modules/achatscommun/alias-saisie.js (copie functions/partage/achats-alias-saisie.js).
 //
-// Droits (décisions de Jérôme du 15/12/2026 ; « titulaire » = comptes_jerome_seul de la fiche de la maison, à faire confirmer) : ÉCRIRE et `peut_modifier` = voie de l'écran
+// Droits (décisions de Jérôme du 15/12/2026 ; « titulaire » = comptes_jerome_seul de la fiche de la maison, décision 7) : ÉCRIRE et `peut_modifier` = voie de l'écran
 // ET e-mail (remis par la porte, jamais lu dans le corps) dans `comptesTitulaires` OU `comptesJerome`, casse et espaces ignorés. Fiche illisible : liste vide (refus), le compte
 // de `comptesJerome` passe encore. Le serveur ne connaît ni « éditeur » ni « lecteur » : un lecteur est un compte autorisé non titulaire (refusé). L'e-mail VÉRIFIÉ est contrôlé
 // par la porte, avant ce service. Aucun essai à blanc (aucune action dans `actionsABlanc`).
@@ -179,7 +179,10 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
     const action = ACTIONS_ALIAS.includes(d.action) ? d.action : null;
     const noter = (statut, code) => journal({ action: action ?? 'alias_client', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
     try {
-      if (!action || !objetSimple(demande) || Object.keys(d).some((k) => !CLES[action].includes(k))) throw refus(400, 'demande_invalide');
+      if (!action) throw refus(400, 'demande_invalide');
+      // Relecture Fable (6) : le refus de la personne (403) passe AVANT le contenu de la demande (400) : un compte non autorisé n'apprend rien des règles.
+      if (action === ACTION_LIRE_ALIAS) { if (appelant?.voie !== 'navigateur') throw refus(403, 'voie_refusee'); } else await exigerEcriture(appelant);
+      if (!objetSimple(demande) || Object.keys(d).some((k) => !CLES[action].includes(k))) throw refus(400, 'demande_invalide');
       if (appelant?.aBlanc === true) throw refus(400, 'demande_invalide');
       const r = action === ACTION_LIRE_ALIAS ? await lire(appelant)
         : action === ACTION_AJOUTER_ALIAS ? await ajouter(appelant, d)
