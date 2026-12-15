@@ -3,6 +3,7 @@
 // le fichier rendu est celui du bouton « Excel » (lecture seule, même état), le nom `AAAA-MM-JJ tresorerie.xlsx`, le résultat noté par une liste fermée, le contrôle des 36 heures,
 // le journal sans montant ni nom. Données INVENTÉES (exemple.test, « Société A », 100 / 1 000 €). Préfixe T-PR8.S.
 import { test, describe } from 'node:test';
+import { PHRASE_ROTATION } from '../functions/src/base/tresorerie-sauvegarde-rotation.js';
 import assert from 'node:assert/strict';
 import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
@@ -318,7 +319,8 @@ describe('T-PR8.S4 la porte HTTP et le badge du robot', () => {
     const p = porte();
     const r = await appeler(p, 'POST', '/action/tresorerie_lire_copie', { entetes: NAV, corps: {} });
     assert.equal(r.statut, 200);
-    assert.deepEqual(r.json(), { ok: true, derniere: { jour: '2026-12-14', quand: '2026-12-14 02:10' }, echec: null, nb_copies: 3 });
+    // T1b : la réponse dit aussi le dossier des copies (null : réglage absent dans cet essai) et la phrase de rotation, écrite par le serveur.
+    assert.deepEqual(r.json(), { ok: true, derniere: { jour: '2026-12-14', quand: '2026-12-14 02:10' }, echec: null, nb_copies: 3, dossier: null, rotation: PHRASE_ROTATION });
     assert.ok(p.base.sqls().includes(SQL_COPIE));
     assert.ok(p.base.sqls().includes('begin read only'));
   });

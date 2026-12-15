@@ -125,12 +125,14 @@ export async function poserFauxTresorerie(page, options = {}) {
   const fc = fabriquerClasseurTresorerie({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui, complements: complementsDepuis(options.sauvegarde ?? SAUVEGARDE()) });
   const excelComplet = { nom: nomFichierSauvegarde(aujourdhui), mime: TYPE_XLSX, contenu: fc.octets.toString('base64'), nb_mois: fc.mois };
   // PR 9 : l'aperçu de l'e-mail du lundi, fabriqué par le VRAI code du serveur (mêmes phrases que la porte).
-  const c = construireCourriel({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui, lien: '' });
+  // T1b : `sauvegardeApercu` = l'état de la copie de nuit ({ lien, derniere_jour, lue } ou null) ; absent : l'aperçu n'en dit rien (comme avant).
+  const c = construireCourriel({ lignes, prevision: options.prevision ?? previsionDe(lignes, { saisie: options.saisieExcel ?? null, aujourdhui }), aujourdhui, lien: '', sauvegarde: options.sauvegardeApercu });
   const apercuCourriel = {
     ok: true, objet: c.objet, aujourdhui: c.aujourdhui,
     rubriques: c.rubriques.map((r) => ({ id: r.id, entete: enteteRubrique(r), vide: r.vide, nb: r.nb, lignes: r.lignes.map((l) => ({ libelle: libelleLigne(l, r.id), montant: montantLigne(l.montant), montant_absent: l.montant === null })) })),
     delegation: c.delegation.nb > 0 ? phraseDelegation(c.delegation) : null,
     solde: { saisi: c.solde.saisi, phrases: phrasesSolde(c.solde) },
+    sauvegarde: c.sauvegarde,
   };
   const mois = construireTableau(lignes, { aujourdhui }).onglets.map((o) => o.mois);
   for (const m of mois) if (!(options.sansMois ?? []).includes(m)) reponses[`${m}|mois`] = construireTableau(lignes, { aujourdhui, mois: m });
