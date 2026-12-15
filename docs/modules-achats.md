@@ -336,12 +336,12 @@ Premier morceau de l'« étoile IA » : une table commune `reglages_ia` (migrati
 - **Qui peut quoi** : lire, tout le monde (écran, assistants, n8n). Écrire : une personne à l'écran. Passer en `auto` : l'écran seulement, jamais un assistant. Un assistant (profil écriture ou complet) peut seulement baisser (auto, puis manuel, puis sans IA), et seulement si le module le déclare. n8n n'écrit jamais ; sa lecture passe par la voie du serveur `robot_regles` (acteur `robot:regles`, rôle `porte`, sans entrée HTTP).
 - **Modules déclarés** : seul `achatsfactures` pour l'instant ; un module non déclaré (le Courrier) est refusé.
 - **Changement simultané** : chaque écriture porte le réglage qu'elle croyait voir (`mode_attendu`) ; s'il a changé entre-temps, la réponse est « a changé ». Un verrou par clé met deux personnes au même instant l'une après l'autre.
-- **Assistant (MCP)** : un outil en lecture seule, `lire_reglages_ia` (39 outils pour les Achats avec les deux outils de suggestions de l'IA ci-dessous et les deux outils de mesure des écarts de lecture de la section suivante), aucun outil d'écriture.
+- **Assistant (MCP)** : un outil en lecture seule, `lire_reglages_ia` (45 outils pour les Achats avec les deux outils de suggestions de l'IA ci-dessous, les deux outils de mesure des écarts de lecture de la section suivante et les six outils du registre des erreurs connues, plus bas), aucun outil d'écriture.
 - **Limite connue** : le serveur ne connaît pas le rôle d'une personne (la liste des comptes de la maison est une liste d'adresses sans rôle) ; l'écran grisera l'étoile pour un lecteur (PR suivante).
 - **Sans la migration** : `regles_lire` répond « non installé », `regles_regler` refuse ; rien ne plante.
 - **Absent chez les clients** : le dossier `functions/src/base/` (porte de la base d'une maison) n'existe pas dans `functions-plateforme`.
 
-## La mesure des écarts de la lecture de l'IA (PR R-A, 14/12/2026, migration 091 pas encore installée)
+## La mesure des écarts de la lecture de l'IA (PR R-A, 14/12/2026, migration 091 installée le 14/12)
 
 Socle de la boucle « où l'IA se trompe » : ce que l'IA a lu, ce que la personne a mis à la place, et un taux d'erreur par champ. Aucun écran en R-A.
 
@@ -352,6 +352,18 @@ Socle de la boucle « où l'IA se trompe » : ce que l'IA a lu, ce que la person
 - **Assistant (MCP)** : deux outils, `lire_ecarts_lecture` (lecture seule, Jérôme seul) et `changer_cause_ecart_lecture` (profils écriture et complet).
 - **Absent chez les clients** (pas de Cloud SQL). **Sans la migration** : la lecture répond « non installé », l'écriture refuse ; rien ne plante.
 - **Volume** : `outils/base/scripts/091-volume.sql` (hors coche des tests).
+
+## Le registre des erreurs connues de la lecture de l'IA (PR R-B2, 15/12/2026, migration 092 : voir `.github/A-FAIRE.md`)
+
+Une erreur connue (E1, E2…) = un type de lecture + un champ (+ un fournisseur facultatif) ; ses gestes (correctif noté, réapparue, rouverte, classée sans suite) sont gardés pour toujours. Aucun écran en R-B2 (R-C).
+
+- **Six portes** (`functions/src/base/erreurs-connues.js`, préfixe `erreurs_`) : `erreurs_lire` (liste ou fiche), `erreurs_creer`, `erreurs_rattacher` (rattacher ou retirer un écart), `erreurs_noter_correctif`, `erreurs_classer_sans_suite`, `erreurs_rouvrir`. Écran seulement par la porte HTTP (jamais n8n ni un robot). Une erreur se désigne par son numéro.
+- **Tout est réservé au compte de Jérôme**, lecture et écriture, contrôlé côté serveur à chaque appel AVANT la validation, la configuration et la base (écran et assistant). Écrire par un assistant demande le profil écriture ou complet. Écart à la spec : créer et rattacher étaient prévus pour toute personne qui écrit.
+- **Statut calculé** par la base (ouverte ●, corrigée ✓, réapparue ▲, classée sans suite –) ; les CYCLES sont construits par le serveur (`erreurs-connues-cycles.js`, fonction pure). Un retour = un écart « L'IA s'est trompée » lu le jour de la mise en ligne du correctif (après la note) ou après.
+- **Alerte** : toute lecture et toute réponse de rattachement ou de correctif porte `alerte` { nombre, numeros, message } ; aucun e-mail. Chaque écriture rattrape la trace de réapparition dans la même transaction (verrou de l'erreur, puis de l'écart).
+- **Date de mise en ligne** : le jour où le correctif tourne en production, pas celui de la fusion. Re-noter un correctif à la date d'un correctif déjà démenti par une réapparition est refusé (`erreur_date_identique`).
+- **Assistant (MCP)** : six outils (`lire_erreurs_connues`, `creer_erreur_connue`, `rattacher_ecart_erreur`, `noter_correctif_erreur`, `classer_erreur_sans_suite`, `rouvrir_erreur`). Les deux serveurs d'essai (`porte-serveur-test.js`) ne bloquent pas ces noms en lecture directe : seuls les droits de la base les protègent là.
+- **Absent chez les clients** (pas de Cloud SQL). **Sans la migration 092** : la lecture répond « non installé », l'écriture 503 ; rien ne plante.
 
 ## Suggestions de l'IA par le serveur (PR A, 13/12/2026)
 

@@ -573,7 +573,7 @@ describe('RA17 la porte HTTP : branchement, n8n refusé, noms jamais lisibles en
     for (const f of parcourir(new URL('../functions-plateforme', import.meta.url).pathname)) assert.doesNotMatch(readFileSync(f, 'utf8'), /ecarts-lecture/, f);
     const racine = new URL('../functions/src', import.meta.url).pathname;
     const citent = parcourir(racine).filter((f) => /ecarts-lecture/.test(readFileSync(f, 'utf8'))).map((f) => f.slice(racine.length + 1)).sort();
-    assert.deepEqual(citent, ['base/assistant-achats.js', 'base/ecarts-lecture.js', 'index.js']);
+    assert.deepEqual(citent, ['base/assistant-achats.js', 'base/ecarts-lecture.js', 'base/erreurs-connues.js', 'index.js']);
     const index = readFileSync(`${racine}/index.js`, 'utf8');
     assert.match(index, /servicesEcran: \[[^\]]*serviceEcartsPorte/);
     assert.match(index, /comptesJerome: COMPTES_BASE/);

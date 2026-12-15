@@ -290,6 +290,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'choisir_nature_article_achat', 'lire_suggestions_articles_achat', 'lancer_suggestions_articles_achat', 'lire_reglages_ia',
       // 091 (R-A) : la mesure des écarts de lecture de l'IA (deux outils).
       'lire_ecarts_lecture', 'changer_cause_ecart_lecture',
+      // 092 (R-B2) : le registre des erreurs connues de la lecture de l'IA (six outils, Jérôme seul).
+      'lire_erreurs_connues', 'creer_erreur_connue', 'rattacher_ecart_erreur', 'noter_correctif_erreur', 'classer_erreur_sans_suite', 'rouvrir_erreur',
       // 078 (N1) : les contacts d'un fournisseur, ajoutés à la fin.
       'lister_contacts_fournisseur_achat', 'ajouter_contact_fournisseur_achat', 'modifier_contact_fournisseur_achat', 'retirer_contact_fournisseur_achat',
       // 079 (N2) : noter un appel, annuler un contact, ajoutés à la fin.
