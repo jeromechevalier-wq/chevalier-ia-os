@@ -4,7 +4,7 @@
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
+import { lireIbansReconnusDuFournisseur, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe } from './controles.js';
 import { marquerAttenteLecture } from './logique.js';
@@ -166,6 +166,9 @@ export function creerDonneesExaminer({ client, actions }) {
     return r.lignes[0] ?? null;
   }
 
+  /** A2-2 : les IBAN reconnus du fournisseur de cette facture (SIREN affiché, sinon n° de TVA de l'UE), dans la forme du contrôle ; [] si aucun, vue absente ou lecture en échec (jamais d'erreur levée). */
+  const listerIbansReconnus = (cle) => lireIbansReconnusDuFournisseur(valeur(client), cle);
+
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
   const listerEssais = () => lireEssais(valeur(client));
   /** A64 : la facture est-elle une facture de test ? Map (vide si non) lue dans v_factures_test, ou null (036 pas installée, Supabase, échec : on ne sait pas). */
@@ -200,7 +203,7 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+  return { lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

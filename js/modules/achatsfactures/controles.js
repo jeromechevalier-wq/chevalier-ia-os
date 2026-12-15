@@ -499,6 +499,16 @@ export function normaliserIban(v) {
   return n || null;
 }
 
+/**
+ * IBAN masqué (« FR76 •••• 0189 ») : on ne montre jamais l'IBAN entier dans une liste ou une alerte. A2-2 (15/12/2026) : DÉPLACÉ ici (une seule définition) depuis
+ * achatscommun/fiche-fournisseur-logique.js, qui le ré-exporte : ce fichier est copié au serveur et n'a le droit d'importer que logique.js (scripts/preparer-fonctions.js).
+ */
+export function masquerIban(iban) {
+  const n = normaliserIban(iban);
+  if (!n) return '—';
+  return n.length < 9 ? n : `${n.slice(0, 4)} •••• ${n.slice(-4)}`;
+}
+
 /** Reste de la division par 97 du nombre formé en déplaçant les 4 premiers caractères à la fin (lettres = 10 à 35). */
 function mod97(iban) {
   const r = iban.slice(4) + iban.slice(0, 4);
@@ -570,8 +580,54 @@ const estAvoirDocIban = (x) => x?.type_document === 'avoir';
 /** Deux lignes de la base qui sont le même document : même n° normalisé, ou (sans n° commun) même date de facture et même TTC. */
 const memeDocument = (x, y) => (!!x.numero_normalise && x.numero_normalise === y.numero_normalise)
   || (x.date_facture != null && x.montant_ttc != null && x.date_facture === y.date_facture && Number(x.montant_ttc) === Number(y.montant_ttc));
-/** `memeFournisseur` : les autres factures du même SIREN, ou, pour un fournisseur de l'UE sans SIREN, du même n° de TVA (null = lecture impossible). Sans lecture, sans SIRET, sans IBAN ou avec un IBAN masqué : gris, sans alerte. */
-export function controleIban(f, memeFournisseur = []) {
+// ---------- IBAN reconnu par une personne (A2-2, 15/12/2026) : option interne du contrôle, rien d'autre ne change ----------
+/** Phrase du vert « reconnu » : SANS personne (fonction pure copiée au serveur) ; l'écran ajoute « par … » avec les mêmes mots que les autres écrans (A2-3). */
+export const phraseIbanReconnu = (quand) => `IBAN reconnu le ${dateFr(quand)}`;
+/** Une ligne de la vue v_ibans_reconnus → la forme que le contrôle reçoit : { id, iban, reconnu_le, reconnu_par, par_ou } (+ facture_id, gardé pour juger la facture d'origine). */
+export const ibanReconnuDeLigne = (l) => ({ id: l.id, iban: normaliserIban(l.iban_normalise), reconnu_le: l.cree_le ?? null, reconnu_par: l.cree_par ?? null, par_ou: l.par_ou ?? null, facture_id: l.facture_id ?? null });
+/** Clé d'un fournisseur pour les reconnaissances : son SIREN (AFFICHÉ : après la correction à la main), sinon `tva:` + son n° de TVA de l'UE ; null si aucune. Un IBAN reconnu pour X ne l'est jamais pour Y. */
+export function cleReconnaissance(f) {
+  const siren = f?.fournisseur_siren ?? sirenDe(f?.extraction);
+  if (siren) return siren;
+  const ue = tvaUeDe(f?.extraction);
+  return ue ? `tva:${ue}` : null;
+}
+/** Clé d'une ligne de la vue : le SIREN, sinon `tva:` + le n° de TVA de l'UE. */
+export const cleDeLigneReconnue = (l) => (l?.fournisseur_siren ? String(l.fournisseur_siren) : l?.fournisseur_tva_ue ? `tva:${l.fournisseur_tva_ue}` : null);
+/**
+ * Les reconnaissances encore valables : une reconnaissance dont la facture d'origine est REFUSÉE ou de TEST est ignorée (I1 de la relecture de la PR 1142 : refuser la facture défait la
+ * confiance qu'elle avait donnée). `origines` : Map(identifiant de la facture d'origine → { statut, test }) ; une origine inconnue (autre espace, illisible) est ignorée aussi (côté sûr :
+ * l'alerte reste) ; `origines` null (lecture impossible) : aucune reconnaissance, comportement d'avant.
+ */
+export function reconnusValables(lignes, origines) {
+  if (!Array.isArray(lignes) || !origines || typeof origines.get !== 'function') return [];
+  return lignes.filter((l) => { const o = origines.get(l.facture_id); return !!o && o.statut !== 'refusee' && o.test !== true; });
+}
+/** Index des reconnaissances par clé de fournisseur : Map(clé → [forme du contrôle]). Une seule lecture pour toute une liste, jamais de boucle n × n. */
+export function indexerIbansReconnus(lignes) {
+  const index = new Map();
+  for (const l of Array.isArray(lignes) ? lignes : []) {
+    const cle = cleDeLigneReconnue(l);
+    if (!cle || !normaliserIban(l.iban_normalise)) continue;
+    if (!index.has(cle)) index.set(cle, []);
+    index.get(cle).push(ibanReconnuDeLigne(l));
+  }
+  return index;
+}
+/** Les reconnaissances du fournisseur de cette facture (liste vide : aucune, ou facture sans clé). */
+export const ibansReconnusDe = (index, f) => { const cle = cleReconnaissance(f); return cle && index?.get ? (index.get(cle) ?? []) : []; };
+
+/**
+ * `memeFournisseur` : les autres factures du même SIREN, ou, pour un fournisseur de l'UE sans SIREN, du même n° de TVA (null = lecture impossible). Sans lecture, sans SIRET, sans IBAN ou avec un IBAN masqué : gris, sans alerte.
+ * A2-2 : `options.ibansReconnus` ([{ id, iban, reconnu_le, reconnu_par, par_ou }], les reconnaissances de CE fournisseur, vide par défaut : mêmes résultats qu'avant) ; ordre : gris et clé fausse inchangés ;
+ * ≥ 2 factures acceptées avec cet IBAN : vert « déjà utilisé » inchangé ; sinon IBAN reconnu : vert « IBAN reconnu le JJ/MM/AAAA » (même sans historique lisible) ; sinon la suite d'avant.
+ * `phrase` reste la constante d'avant ; le détail est dans des champs à part, que l'écran met en forme (ibanHabituelMasque, ibanFactureMasque, nbFacturesMemeIban, reconnaissable, reconnuLe…).
+ */
+export function controleIban(f, memeFournisseur = [], options = {}) {
+  const c = controleIbanSansMarque(f, memeFournisseur, options ?? {});
+  return c.reconnaissable === true ? c : { ...c, reconnaissable: false };
+}
+function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
   const base = { id: 'iban', titre: 'IBAN' };
   const iban = ibanFacture(f);
   if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
@@ -581,13 +637,17 @@ export function controleIban(f, memeFournisseur = []) {
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   const ue = siren ? null : tvaUeDe(f.extraction);
   if (!siren && !ue) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
-  if (memeFournisseur === null) return { ...base, etat: 'indisponible', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
+  // Reconnu par une personne pour CE fournisseur (le plus récent si plusieurs) : un vert, jamais un avertissement, jamais un blocage.
+  const reconnu = (Array.isArray(ibansReconnus) ? ibansReconnus : []).filter((r) => r && normaliserIban(r.iban) === iban)
+    .sort((a, b) => (Date.parse(b.reconnu_le) || 0) - (Date.parse(a.reconnu_le) || 0))[0] ?? null; // plus récent d'abord (texte ou objet Date)
+  const vertReconnu = () => ({ ...base, etat: 'ok', phrase: phraseIbanReconnu(reconnu.reconnu_le), reconnuLe: reconnu.reconnu_le ?? null, reconnuPar: reconnu.reconnu_par ?? null, parOu: reconnu.par_ou ?? null, reconnaissanceId: reconnu.id ?? null });
+  if (memeFournisseur === null) return reconnu ? vertReconnu() : { ...base, etat: 'indisponible', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
   // Seules les factures ACCEPTÉES comptent (une facture refusée ou à valider n'apprend rien ; une facture acceptée puis archivée compte encore, l'archivage est un simple rangement) ;
   // comparaison sur l'IBAN normalisé (espaces, casse). Le « 2 » compte des factures DISTINCTES : ni avoir, ni facture de test, et une copie (même n° normalisé, ou même date et même TTC) ne compte qu'une fois.
   const compte = (a) => a.statut === 'acceptee' && !estAvoirDocIban(a) && a.test !== true;
   const acceptees = memeFournisseur.filter((a) => a.id !== f.id && compte(a) && (!ue || a.tva_ue === undefined || a.tva_ue === ue));
   const utiles = acceptees.map((a) => ({ a, iban: normaliserIban(a.iban_normalise) })).filter((x) => !!x.iban && !ibanMasque(x.iban) && !ibanPartiel(x.iban));
-  if (utiles.length === 0) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
+  if (utiles.length === 0) return reconnu ? vertReconnu() : { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_RIEN_A_COMPARER };
   const distinctes = (liste) => {
     const gardees = [];
     for (const { a } of liste) if (!gardees.some((g) => memeDocument(g, a))) gardees.push(a);
@@ -596,12 +656,26 @@ export function controleIban(f, memeFournisseur = []) {
   const nombre = distinctes(utiles.filter((x) => x.iban === iban));
   const soi = f.statut === 'acceptee' && compte(f);
   if (nombre >= IBAN_CONNU_A_PARTIR_DE) return { ...base, etat: 'ok', phrase: phraseIbanConnu(nombre, soi) };
+  if (reconnu) return vertReconnu();
+  // Les deux états orange « différent » : le détail est rangé à part (la phrase ne change pas) et le geste « Je reconnais ce nouvel IBAN » est possible.
+  const detail = () => {
+    // « Habituel » = le plus fréquent parmi les factures acceptées (documents distincts), à égalité le plus récent par date de facture.
+    const parIban = new Map();
+    for (const x of utiles) { if (!parIban.has(x.iban)) parIban.set(x.iban, []); parIban.get(x.iban).push(x); }
+    const habituel = [...parIban.entries()].map(([i, l]) => ({ i, n: distinctes(l), d: l.map((x) => String(x.a.date_facture ?? '')).sort().pop() ?? '' }))
+      .sort((p, q) => q.n - p.n || q.d.localeCompare(p.d))[0];
+    // Nombre de factures acceptées avec un IBAN : documents distincts, hors avoir, SANS le critère « test » (non calculable à l'écran : le même nombre des deux côtés).
+    const sansTest = (i) => distinctes(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee' && !estAvoirDocIban(a) && normaliserIban(a.iban_normalise) === i && (!ue || a.tva_ue === undefined || a.tva_ue === ue)).map((a) => ({ a })));
+    // Le geste n'est jamais ouvert sur une facture refusée, de test ou un avoir (la base le refuserait : facture_refusee, facture_de_test, facture_avoir).
+    const geste = f.statut !== 'refusee' && f.test !== true && !estAvoirDocIban(f);
+    return { reconnaissable: geste, ibanHabituelMasque: masquerIban(habituel?.i), ibanFactureMasque: masquerIban(iban), nbFacturesMemeIban: sansTest(iban), nbFacturesIbanHabituel: habituel ? sansTest(habituel.i) : 0 };
+  };
   if (nombre === 1) {
     const autreConnu = [...new Set(utiles.map((x) => x.iban))].some((i) => i !== iban && distinctes(utiles.filter((x) => x.iban === i)) >= IBAN_CONNU_A_PARTIR_DE);
-    if (autreConnu) return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT_VU_UNE_FOIS };
+    if (autreConnu) return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT_VU_UNE_FOIS, ...detail() };
     return { ...base, etat: 'indisponible', phrase: soi ? PHRASE_IBAN_VU_UNE_FOIS_SOI : PHRASE_IBAN_VU_UNE_FOIS, bulle: BULLE_IBAN_VU_UNE_FOIS };
   }
-  return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT };
+  return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT, ...detail() };
 }
 
 // ---------- 9. Lignes ----------
@@ -656,7 +730,7 @@ export function problemeLecture(f) {
 /** Les six vérifications actives (plus le « Doublon probable (même contenu) » quand l'appelant donne `contenu`, voir `controleDoublonContenu` : { lignes, lignesVoisines } ; sans `contenu`, rien de plus) (« Doublon » et « IBAN » ont besoin des autres factures du même fournisseur, null si leur lecture a échoué ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
  *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié).
  *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret). */
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined } = {}) {
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [] } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   if (documentNonFacture(f, lignes)) return [controleNonFacture()];
   const x = f.extraction_erreur ? null : f.extraction;
@@ -665,7 +739,7 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
-  const iban = controleIban(e, memeFournisseur);
+  const iban = controleIban(e, memeFournisseur, { ibansReconnus });
   const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
   return [...lues, doublon, ...contenuCtl, probleme ? { ...iban, phrase: probleme } : iban, controleLignes(f, lignes)];
 }

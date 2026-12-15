@@ -268,7 +268,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controle = lirePrixSur(dn, f);
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl] = await Promise.allSettled([
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
@@ -277,7 +277,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       f.statut === 'a_valider' && !repriseFaite && typeof dn.lireReprise === 'function' ? dn.lireReprise(f.id) : Promise.resolve(null), chargerIdentiteEspace(),
       typeof dn.lireNomsCourts === 'function' ? dn.lireNomsCourts() : Promise.resolve(null),
       typeof dn.lireCorrectionsFacture === 'function' && etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null),
-      typeof dn.lireNaturesLignes === 'function' ? dn.lireNaturesLignes(f.id) : Promise.resolve(null)]);
+      typeof dn.lireNaturesLignes === 'function' ? dn.lireNaturesLignes(f.id) : Promise.resolve(null),
+      // A2-2 : les IBAN reconnus de CE fournisseur (SIREN affiché, sinon TVA de l'UE) ; absents ou illisibles : liste vide, le contrôle d'avant.
+      typeof dn.listerIbansReconnus === 'function' ? dn.listerIbansReconnus(siren ? { siren } : tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : null) : Promise.resolve([])]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -296,7 +298,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const contenu = await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
     if (!vivant || n !== numeroLecture) return;
-    d = { f, contenu, correction, toutesLignes, natures: val(nl) instanceof Map ? val(nl) : new Map(), lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc) };
+    d = { f, contenu, correction, toutesLignes, natures: val(nl) instanceof Map ? val(nl) : new Map(), lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)) ? val(ir) : [] };
     d.f = nommer(d.f);
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
@@ -400,7 +402,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
   // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 

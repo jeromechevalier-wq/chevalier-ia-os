@@ -34,6 +34,7 @@
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_N8N, exigerEssaiABlanc, refusEssaiABlancImpossible } from './porte-base.js';
 import { ErreurPorte, sqlRpc, resultatRpc } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
+import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
 import {
   DEFINITIONS_CORRECTION, MESSAGES_CORRECTION, VOIES_CORRECTION, DETAILS_PAS_INSTALLE, phraseOuCliquer, phraseLigneSansDesignation, reponseCorrection,
 } from './achats-correction.js';
@@ -65,6 +66,10 @@ export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
 export const MESSAGE_PERSONNE = 'Ce geste demande une personne.';
 /** 044 : la période des Achats. */
 export const MESSAGE_PERIODE_INCONNUE = 'Période inconnue : 12 ou 24 mois.';
+/** 093 (A2-2) : reconnaître ou retirer un IBAN reconnu : par le bouton de l'écran des factures, jamais par n8n ni par un assistant. */
+export const MESSAGE_IBAN_PAR_ECRAN = 'Un IBAN se reconnaît (et se retire) seulement avec le bouton de l’écran des factures, par une personne.';
+/** 093 : la base de cette maison n'a pas encore les IBAN reconnus. */
+export const MESSAGE_IBANS_RECONNUS_PAS_INSTALLES = 'Les IBAN reconnus ne sont pas encore installés dans la base de cette maison.';
 export const MESSAGE_REGLAGE_PAR_ECRAN = 'La période des achats se règle seulement depuis l’écran Réglages des Achats.';
 // A17 (migration 020) : une clé métier sous cadenas (SIRET d'une agence déjà rempli, article du fournisseur, SIREN connu). La colonne (hint de la base) n'est jamais montrée.
 export const MESSAGE_CLE_FIGEE = 'Ce champ ne change plus après sa création.';
@@ -418,6 +423,20 @@ const DEFINITIONS = Object.freeze({
     fonction: 'regler_lecture_factures_moteur', personne: true, ecranSeulement: true,
     cles: Object.freeze({ moteur: 'moteur_lecture' }), args: (d) => ({ p_moteur: d.moteur }),
   }),
+  // 093 (A2-2, 15/12/2026) : « Je reconnais ce nouvel IBAN » et son retrait. Écran SEULEMENT (`ecranSeulement` : n8n, assistants, robots refusés AVANT la base ; la base le refait :
+  // app.par_ou = 'ecran' et la personne de la session). Aucun IBAN ni SIREN dans la demande (une clé inconnue du corps est refusée, 400 demande_invalide) : l'étape `preparer`
+  // (ibans-reconnus.js) lit la facture, vérifie que l'IBAN est complet (clé modulo 97 comprise) et calcule la clé du fournisseur dans la MÊME transaction ; la base relit l'IBAN
+  // elle-même. Pas d'outil MCP en V1 (décision prise seul : un texte piégé lu sur un document ne doit pas pouvoir reconnaître un IBAN). Base sans 093 : « pas encore installés ».
+  reconnaitre_iban: Object.freeze({
+    fonction: 'reconnaitre_iban', personne: true, ecranSeulement: true, messageEcran: MESSAGE_IBAN_PAR_ECRAN, pasInstalle: MESSAGE_IBANS_RECONNUS_PAS_INSTALLES,
+    cles: Object.freeze({ facture_id: 'uuid' }), preparer: preparerReconnaissance,
+    rend: Object.freeze({ iban_reconnu_id: ['id', 'uuid'], deja_reconnu: ['deja_reconnu', 'booleen'] }),
+    args: (d, { retirer, ...prepare }) => ({ p_facture_id: d.facture_id, ...prepare }), // `retirer` (I1 de la PR 1143) : joué avant, par la boucle de la transaction
+  }),
+  retirer_iban_reconnu: Object.freeze({
+    fonction: 'retirer_iban_reconnu', personne: true, ecranSeulement: true, messageEcran: MESSAGE_IBAN_PAR_ECRAN, pasInstalle: MESSAGE_IBANS_RECONNUS_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid' }), rend: 'iban_reconnu_id', args: (d) => ({ p_id: d.id }),
+  }),
   // 074 et 075 (M16) : corriger ce qui a été lu. Voies, formes et réponses : base/achats-correction.js.
   ...DEFINITIONS_CORRECTION,
   // 078 (fiche fournisseur, N1) : plusieurs contacts par fournisseur (nom, téléphone, e-mail ; un « principal »). Une personne seulement (écran ou assistant), jamais n8n.
@@ -566,6 +585,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2)
+  'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
 export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
@@ -604,8 +624,31 @@ export const MESSAGES_CONTACTS = Object.freeze({
   contact_par_bouton: [409, 'Un contact se saisit sur la fiche du fournisseur.'],
   cle_metier_figee: [409, 'Un contact ne change pas de fournisseur.'],
 });
+/**
+ * 093 (A2-2) : TOUS les refus de reconnaître ou de retirer un IBAN reconnu, une phrase chacun (ceux de la base, ceux de l'étape `preparer` : iban_non_reconnaissable et
+ * fournisseur_non_identifie sont aussi ceux de la base). Aucun code montré ; aucun IBAN ni SIREN dans une phrase.
+ */
+export const MESSAGES_IBAN_RECONNU = Object.freeze({
+  voie_refusee: [403, MESSAGE_IBAN_PAR_ECRAN],
+  personne_obligatoire: [403, MESSAGE_PERSONNE],
+  facture_introuvable: [404, 'Facture introuvable : recharge la page.'],
+  facture_refusee: [409, 'Une facture refusée ne sert pas à reconnaître un IBAN.'],
+  facture_de_test: [409, 'Une facture de test ne sert pas à reconnaître un IBAN.'],
+  facture_avoir: [409, 'Un avoir ne sert pas à reconnaître un IBAN.'],
+  iban_non_reconnaissable: [409, 'Cette facture n’a pas d’IBAN complet à reconnaître (IBAN absent, masqué, coupé ou à clé de contrôle incorrecte).'],
+  fournisseur_non_identifie: [409, 'Le fournisseur de cette facture n’est pas identifié (ni SIREN ni numéro de TVA de l’UE) : corrige son numéro avant de reconnaître l’IBAN.'],
+  cle_fournisseur_invalide: [400, 'Le numéro du fournisseur de cette facture n’est pas valide : corrige-le avant de reconnaître l’IBAN.'],
+  cle_fournisseur_differente: [409, 'Le SIREN de cette facture a changé : recharge la page.'],
+  introuvable: [404, 'Cet IBAN reconnu n’existe plus : recharge la page.'],
+  deja_retire: [409, 'Cet IBAN reconnu est déjà retiré : recharge la page.'],
+  iban_hors_fonction: [403, 'Un IBAN se reconnaît seulement avec le bouton de l’écran des factures.'],
+  iban_retrait_seul: [403, 'Un IBAN reconnu se retire seulement avec le bouton de l’écran des factures.'],
+  cle_metier_figee: [409, 'Un IBAN reconnu ne change jamais : retire-le puis reconnais-le de nouveau.'],
+});
 /** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
 const DETAILS_PAR_ACTION = Object.freeze({
+  reconnaitre_iban: MESSAGES_IBAN_RECONNU,
+  retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
   modifier_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
   // A1 : codes déjà dans la carte commune avec une autre phrase ; ici la phrase que n8n rendait pour ce geste.
@@ -897,7 +940,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     if (malForme) refuser(new ErreurPorte(malForme.statut, malForme.code, malForme.message));
     // Les gestes d'une personne (IBAN, décisions, rapprochements) : jamais par n8n (la base exige un e-mail dans confirme_par, decide_par, valide_par…).
     // 044 : un réglage de l'écran (la période des Achats) : jamais par n8n ni par un assistant, avant la base.
-    if (def.ecranSeulement && appelant.voie !== 'navigateur') refuser(new ErreurPorte(403, 'reglage_par_ecran', MESSAGE_REGLAGE_PAR_ECRAN));
+    if (def.ecranSeulement && appelant.voie !== 'navigateur') refuser(new ErreurPorte(403, 'reglage_par_ecran', def.messageEcran ?? MESSAGE_REGLAGE_PAR_ECRAN));
     if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
     // A66 : une clé facultative pour la forme ('uuid?') mais obligatoire pour l'action : refus avec son propre code, avant la base.
     if (def.obligatoires) {
@@ -956,7 +999,20 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     try {
       rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, def.lectureSeule === true, async (cx, cat) => {
         const parQui = def.sansQui ? {} : { p_qui: qui };
-        const r = sqlRpc(def.fonction, { ...def.args(d), ...parQui }, cat);
+        // 093 : une étape `preparer(lire, d)` (lire la facture, calculer la clé du fournisseur) AVANT la fonction, dans la MÊME transaction. Fonction absente (base sans 093) : « pas encore installé »,
+        // regardé dans le catalogue AVANT toute lecture (une lecture qui échoue dans une transaction ferait échouer les suivantes).
+        let prepare;
+        if (def.preparer) {
+          if (!cat.fonctions.has(def.fonction)) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
+          prepare = await def.preparer(lecteurPreparation(cx, cat), d);
+        }
+        // I1 (PR 1143) : une reconnaissance abandonnée (facture d'origine refusée, de test ou introuvable) est retirée avant de reconnaître de nouveau, dans la MÊME transaction (même personne).
+        for (const idRetire of prepare?.retirer ?? []) {
+          if (!cat.fonctions.has('retirer_iban_reconnu')) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
+          const rr = sqlRpc('retirer_iban_reconnu', { p_id: idRetire, ...parQui }, cat);
+          await cx.interroger(rr.sql, rr.valeurs);
+        }
+        const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
         return def.rend || def.rendCorrection || def.rendAppel ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });

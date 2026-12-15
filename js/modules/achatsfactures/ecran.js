@@ -17,7 +17,7 @@ import { CLE_COMPTEUR_FACTURES, ROUTE_LISTE, criteresDuFiltre, filtreEncorePose,
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
 import { enteteListe, barreListe, basculeVues, boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
-import { creerDonnees } from './donnees.js';
+import { creerDonnees, originesDeLaListe } from './donnees.js';
 import {
   VUES_FACTURES, appliquerVue, vueParId, vueLisible, adresseDeVue, phraseFactures, BULLES_CASES, MOT_CONTROLES_INCONNUS, bulleChantier, bulleDecision, BULLE_VUE_ILLISIBLE, MOTS_EFFACER,
 } from './vues.js';
@@ -32,6 +32,7 @@ import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe, entonnoir
 import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonnerAvecFavoris, GENRE_CHANTIER, GENRE_ENTREPRISE } from './favoris.js';
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
+import { indexerIbansReconnus, reconnusValables } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { modeTestAllume } from '../../os/mode-test.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
@@ -254,9 +255,10 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     }
     if (!vivant || numero !== numeroLecture) return;
     // « Même contenu » : les lignes de quelques factures seulement (celles qui ont une voisine de même total), lues en même temps que le reste ; absent ou en échec : contrôle gris, jamais vert.
-    const [nb, fa, es, qui, ct] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
+    const [nb, fa, es, qui, ct, ir] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
       typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace(),
-      lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete })]);
+      lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }),
+      typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([])]);
     if (!vivant || numero !== numeroLecture) return;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
@@ -266,7 +268,9 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     lecture = 'ok'; peutEtreAncienne = false;
     essais = es.status === 'fulfilled' ? es.value : null;
     // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null);
+    // A2-2 : les IBAN reconnus (lus UNE fois pour l'espace, jugés avec les statuts de la liste déjà chargée) ; lecture en échec ou vue absente : aucun, comme avant.
+    const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(toutes)));
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus);
     favorisDispo = fa.status === 'fulfilled';
     if (favorisDispo) favoris.charger(fa.value);
     const aExaminer = nombreAExaminer(toutes, complete);

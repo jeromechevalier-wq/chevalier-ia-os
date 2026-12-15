@@ -165,6 +165,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 090 (SIA, 13/12/2026) : la nature des articles (frais, charge : seulement ceux-là sont lus, jamais toute la table) et la raison et la confiance des suggestions de l'IA, en lecture de secours
   // (base sans 090 : l'écran marche comme avant). Les tables suggestions_ia_* ne sont JAMAIS lues en direct (l'état d'une passe passe par l'action suggestions_articles).
   'v_articles_nature', 'v_suggestions_ia_raisons',
+  // A2-2 (15/12/2026, migration 093) : les IBAN reconnus encore valables (une ligne par fournisseur et IBAN), lus par les contrôles de l'écran. SEULE la vue est lue : la table ibans_reconnus
+  // n'entre dans AUCUNE liste (ni lecture, ni écriture générique) ; les écritures passent par les deux portes reconnaitre_iban et retirer_iban_reconnu.
+  'v_ibans_reconnus',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -199,7 +202,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // 078 : les contacts d'un fournisseur (lister_contacts_fournisseur_achat).
   'v_contacts_fournisseur',
   // 090 (SIA) : la nature des articles (lire_facture_achat dit la nature de chaque ligne ; les lignes sont lues par lignes_facture, déjà ouverte).
-  'v_articles_nature']);
+  'v_articles_nature',
+  // A2-2 (15/12/2026, migration 093) : les IBAN reconnus, pour que lire_facture_achat et valider_facture_achat jugent l'IBAN comme l'écran (sinon : vert à l'écran, orange chez l'assistant).
+  'v_ibans_reconnus']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
@@ -231,7 +236,8 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables', // 074 et 075 (M16) : corriger ce qui a été lu, une personne seulement
   'regler_lecture_factures_moteur', // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078 : les contacts d'un fournisseur, gestes d'une personne
-  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes']); // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
+  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
+  'reconnaitre_iban', 'retirer_iban_reconnu']); // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.

@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, tvaUeDe, candidatsContenu, cleNomFournisseur } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe } from './controles.js';
 import { TEXTES_NON_FACTURE } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
@@ -101,8 +101,9 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `identite` : identité de l'espace pour le contrôle « Destinataire » (null = non vérifié, voir controles.js).
  *  `lignesContenu` : Map(identifiant → lignes lues) des factures de `idsAComparerContenu(toutes)`, ou null (lecture échouée) ; absent : pas de contrôle « même contenu » (comme avant).
  *  `essais` (A41) : { sirens: Set } des fournisseurs d'essai (achatscommun/essai.js), ou null (depuis le 12/12/2026 le contrôle SIRET ne consulte plus l'annuaire : sans effet sur lui).
+ *  `ibansReconnus` (A2-2) : l'index des IBAN reconnus (Map clé du fournisseur → reconnaissances, `indexerIbansReconnus`), ou null : même contrôle qu'avant. Une reconnaissance ne change aucune pastille (le vert n'ajoute rien).
  */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined) {
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
   const index = indexerFournisseurs(toutes);
@@ -117,7 +118,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       let raison = 'illisible';
       if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       if (siren || tvaUeDe(f.extraction)) memes = voisines;
-      const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais) };
+      const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f) };
       // « Même contenu » : seulement quand l'écran a lu les lignes à comparer (`lignesContenu` : Map(identifiant → lignes), ou null si leur lecture a échoué : le contrôle est alors gris).
       if (lignesContenu !== undefined) options.contenu = { lignes: lignesContenu?.get(f.id) ?? [], lignesVoisines: lignesContenu, voisines, raison };
       if (nombreLignes === null) {

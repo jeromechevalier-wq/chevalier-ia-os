@@ -6,13 +6,14 @@
 // Écart avec l'appli d'origine : elle lisait les factures AVEC leurs jointures (`chantiers(nom)`, `etablissements_fournisseur(siret)`) ; le client de la base ne lit que des colonnes nommées
 // d'une seule table : les chantiers et les agences sont lus à part, puis rattachés ici (même résultat : `f.chantiers = { nom }`, `f.etablissements_fournisseur = { siret }`).
 // De même, « combien de lignes par facture à valider » se lit sur `lignes_facture` filtrée par identifiants (par paquets), sans la jointure `factures!inner(statut)`.
-import { avecSirenAffiche } from './controles.js';
+import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './controles.js';
 import { favorisDeReponse } from './favoris.js';
 import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
+import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { marquerAttenteLecture } from './logique.js';
 
 export const TABLE_FACTURES = 'factures';
@@ -180,6 +181,8 @@ export function creerDonnees({ client, actions }) {
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (027 pas installée, Supabase, lecture en échec : aucun). */
   const chargerEssais = () => lireEssais(valeur(client));
+  /** A2-2 : les lignes de v_ibans_reconnus de l'espace (une seule lecture pour toute la liste) ; [] si la vue est absente ou illisible. */
+  const chargerIbansReconnus = () => lireIbansReconnusEspace(valeur(client));
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
     return favorisDeReponse(await valeur(client).appeler('lister_favoris_os', {}));
@@ -228,5 +231,54 @@ export function creerDonnees({ client, actions }) {
     return { ids: appliquerVue(r.lignes, vueParId('a-controler')).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
 }
+
+// ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait
+// l'objet de A2-3. Même règle partout : une reconnaissance dont la facture d'origine est REFUSÉE ou de TEST est ignorée (I1 de la relecture de la PR 1142) ; la clé du fournisseur est
+// son SIREN affiché (correction à la main comprise), sinon son n° de TVA de l'UE.
+// Base sans la vue (093 pas installée), Supabase, refus ou lecture coupée : liste vide, comportement d'avant, jamais une erreur levée. Écriture : jamais ici (les deux portes
+// reconnaitre_iban et retirer_iban_reconnu sont appelées par l'écran, A2-3). Le serveur (functions/src/base/assistant-achats.js) lit la même vue avec les mêmes règles.
+export const VUE_IBANS_RECONNUS = 'v_ibans_reconnus';
+export const COLONNES_VUE_RECONNUS = ['id', 'fournisseur_siren', 'fournisseur_tva_ue', 'iban_normalise', 'facture_id', 'cree_le', 'cree_par', 'par_ou'];
+const PAQUET = 100;
+
+/** Les lignes brutes de la vue pour tout l'espace, ou pour UN fournisseur (`cle` : { siren } ou { tvaUe }) ; [] si la lecture est impossible ou coupée (jamais d'erreur levée). */
+export async function lireLignesReconnues(c, cle = null) {
+  if (!c || estBaseSupabase(c)) return [];
+  try {
+    const filtres = cle?.siren ? [['fournisseur_siren', 'eq', cle.siren]] : cle?.tvaUe ? [['fournisseur_tva_ue', 'eq', cle.tvaUe]] : [];
+    const r = await c.lire(VUE_IBANS_RECONNUS, { colonnes: COLONNES_VUE_RECONNUS, filtres, tri: ['id'] });
+    return r.tronque ? [] : r.lignes;
+  } catch { return []; }
+}
+
+/** Statut et « test » des factures d'origine des lignes : Map(identifiant → { statut, test }), ou null si la lecture échoue. */
+async function lireOrigines(c, lignes) {
+  const ids = [...new Set(lignes.map((l) => l.facture_id).filter(Boolean))];
+  try {
+    const origines = new Map();
+    for (let i = 0; i < ids.length; i += PAQUET) {
+      const r = await c.lire('factures', { colonnes: ['id', 'statut'], filtres: [['id', 'in', ids.slice(i, i + PAQUET)]], tri: ['id'] });
+      if (r.tronque) return null;
+      for (const f of r.lignes) origines.set(f.id, { statut: f.statut, test: false });
+    }
+    const tests = await lireFacturesTest(c); // null : vue des tests absente, on ne sait pas : aucune origine n'est alors marquée « test »
+    if (tests) for (const [id, o] of origines) if (tests.has(id)) o.test = true;
+    return origines;
+  } catch { return null; }
+}
+
+/** Les reconnaissances valables d'UN fournisseur (clé : { siren } ou { tvaUe }), dans la forme du contrôle ([{ id, iban, reconnu_le, reconnu_par, par_ou }]) ; [] sans clé. */
+export async function lireIbansReconnusDuFournisseur(c, cle) {
+  if (!cle?.siren && !cle?.tvaUe) return [];
+  const lignes = await lireLignesReconnues(c, cle);
+  if (!lignes.length) return [];
+  return reconnusValables(lignes, await lireOrigines(c, lignes)).map(ibanReconnuDeLigne);
+}
+
+/** Les lignes brutes de tout l'espace (la liste en calcule l'index avec les statuts qu'elle a déjà : `originesDeLaListe`). */
+export const lireIbansReconnusEspace = (c) => lireLignesReconnues(c, null);
+
+/** Les factures d'origine, lues dans la liste déjà chargée (aucune lecture de plus) : Map(identifiant → { statut, test }). */
+export const originesDeLaListe = (toutes) => new Map((toutes ?? []).map((f) => [f.id, { statut: f.statut, test: f.test === true }]));
