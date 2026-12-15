@@ -4,7 +4,7 @@
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { lireIbansReconnusDuFournisseur, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
+import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe } from './controles.js';
 import { marquerAttenteLecture } from './logique.js';
@@ -168,6 +168,8 @@ export function creerDonneesExaminer({ client, actions }) {
 
   /** A2-2 : les IBAN reconnus du fournisseur de cette facture (SIREN affiché, sinon n° de TVA de l'UE), dans la forme du contrôle ; [] si aucun, vue absente ou lecture en échec (jamais d'erreur levée). */
   const listerIbansReconnus = (cle) => lireIbansReconnusDuFournisseur(valeur(client), cle);
+  /** A2-3 : la même lecture, plus `lisible` (la vue a été lue sur une base qui la porte) : sans elle, aucun bouton « Je reconnais ce nouvel IBAN ». */
+  const lireIbansReconnusAvecEtat = (cle) => lireIbansReconnusEtat(valeur(client), cle);
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
   const listerEssais = () => lireEssais(valeur(client));
@@ -185,6 +187,9 @@ export function creerDonneesExaminer({ client, actions }) {
   const creerChantier = (champs) => valeur(actions).appelerActionMetier('creer_chantier', corpsCreationChantier(champs));
   const archiver = (id) => valeur(actions).appelerActionMetier('archiver', { facture_id: id });
   const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
+  /** A2-3 : « Je reconnais ce nouvel IBAN » (la facture seule : aucun IBAN dans le corps) et son retrait (identifiant de la reconnaissance). */
+  const reconnaitreIban = (id) => valeur(actions).appelerActionMetier('reconnaitre_iban', { facture_id: id });
+  const retirerIbanReconnu = (reconnaissanceId) => valeur(actions).appelerActionMetier('retirer_iban_reconnu', { id: reconnaissanceId });
   const rouvrir = (id, motif) => valeur(actions).appelerActionMetier('rouvrir', corpsRouverture(id, motif));
   const relier = (id, chantierId) => valeur(actions).appelerActionMetier('relier_chantier', corpsLiaison(id, chantierId));
   // A32 : changer le chantier d'une facture déjà reliée (porte seulement : une base Supabase ne l'a pas, l'écran grise le bouton).
@@ -203,7 +208,7 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
     changerChantier, estSupabase, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

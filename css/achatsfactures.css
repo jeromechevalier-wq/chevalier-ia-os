@@ -104,6 +104,14 @@ html body .examiner-bloc .tableau-lignes td.case-nombre[data-libelle='Qté'] { w
 .controle-icone { flex: none; display: inline-flex; margin-top: 1px; }
 .controle-texte { display: flex; flex-wrap: wrap; column-gap: var(--esp-1); min-width: 0; }
 .controle-phrase { flex-basis: 100%; color: var(--texte2); font-size: var(--fs-menu); overflow-wrap: anywhere; }
+/* A2-3 (15/12/2026) : détail de la ligne « IBAN » (les deux IBAN masqués, le bouton « Je reconnais ce nouvel IBAN », puis le lien « Ne plus reconnaître cet IBAN »). Couleurs : variables seulement (clair et sombre). */
+.controle-iban-detail { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); margin-top: var(--esp-2); min-width: 0; color: var(--texte); }
+.controle-iban-ligne { margin: 0; overflow-wrap: anywhere; }
+.controle-phrase [data-role="iban-reconnu-phrase"] { color: var(--texte); font-size: var(--fs-texte); } /* « IBAN reconnu le … par … » : même texte courant que le détail d'avant le clic (dessin bloc 3) */
+.controle-iban-erreur { margin: 0; font-size: var(--fs-menu); }
+.lien-iban { padding: 0; border: 0; background: none; color: var(--texte2); font: inherit; font-size: var(--fs-menu); text-decoration: underline; cursor: pointer; text-align: left; }
+.lien-iban:hover, .lien-iban:focus-visible { color: var(--texte); }
+.lien-iban:disabled { cursor: default; opacity: .6; }
 .controle-ok .controle-icone { color: var(--succes); }
 .controle-alerte .controle-icone { color: var(--attention); }
 .controle-anomalie .controle-icone { color: var(--retard); }

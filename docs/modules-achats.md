@@ -263,10 +263,21 @@ Décision de Jérôme du 12/12/2026 (« les virements ne sont pas faits avec not
 
 ## « Je reconnais ce nouvel IBAN » : le serveur (PR A2-2, 15/12/2026, migration 093 installée)
 
-Rien de visible à l'écran dans cette PR (le bouton vient avec A2-3). Ce qui existe :
+Rien de visible à l'écran dans cette PR (le bouton vient avec A2-3, voir la section suivante). Ce qui existe :
 - **Le contrôle** (`controleIban`, option interne `ibansReconnus`, jamais une 6e position) : l'ordre est « gris et clé fausse » (inchangés), puis « ≥ 2 acceptées » (vert « déjà utilisé »), puis **IBAN reconnu pour CE fournisseur** (vert « IBAN reconnu le JJ/MM/AAAA », même sans historique), puis la suite d'avant. Les phrases restent des constantes ; le détail (IBAN masqués, nombres de factures, `reconnaissable`, origine de la reconnaissance) est dans des champs à part. Une reconnaissance dont la facture d'origine est refusée ou de test est ignorée.
 - **Deux portes, écran seulement** (`reconnaitre_iban`, `retirer_iban_reconnu`, dans `functions/src/base/achats-base.js`) : la personne est l'adresse vérifiée, l'IBAN et le SIREN ne viennent jamais de la demande (l'étape `preparer` les relit en base : SIREN affiché, sinon n° de TVA d'un fournisseur de l'UE ; un fournisseur français sans SIREN lu n'est pas identifié, le geste n'est pas proposé ; une reconnaissance abandonnée, dont la facture d'origine est refusée ou de test, est retirée puis refaite dans la même transaction). Refusées à n8n, aux assistants et aux robots ; **aucun outil MCP en V1** (45 outils). Base non installée : « pas encore installés ».
 - **Lecture** : seule la vue `v_ibans_reconnus` est lue (navigateur et assistant) ; la table n'est dans aucune liste de la porte.
+
+## « Je reconnais ce nouvel IBAN » : l'écran (PR A2-3, 15/12/2026)
+
+Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achatsfactures/iban-reconnu.js`, branché dans `examiner.js` ; dessin validé le 15/12/2026). L'écran ne calcule rien : il met en forme les champs de `controleIban`.
+- **Avant le clic** : l'avertissement orange d'avant, puis « Sur cette facture : FR76 •••• •••• •••• 4821 », « Habituel : … , sur N factures acceptées » (jamais un IBAN en entier) et UN bouton « Je reconnais ce nouvel IBAN ».
+- **Le clic** appelle `reconnaitre_iban` avec la facture seule (aucun IBAN dans le corps), puis relit la page en silence : la ligne passe au vert « IBAN reconnu le JJ/MM/AAAA par toi » (ou « par <début de l'adresse> », même mot que les autres écrans), sans remonter la page. Un seul appel à la fois (bouton éteint, « Enregistrement… »).
+- **Lien discret « Ne plus reconnaître cet IBAN »** sur TOUTE facture verte par reconnaissance (`retirer_iban_reconnu`, avec l'identifiant de la reconnaissance) : la reconnaissance est unique par fournisseur et par IBAN, la retirer remet l'orange partout.
+- **Erreur** (refus de la porte ou réseau) : une phrase sobre sous le bouton, le bouton redevient actif, l'avertissement reste orange.
+- **Donnée manquante** : une date ou une personne illisible devient « – ⓘ » avec sa bulle.
+- **Pas de bouton ni de lien** si la vue n'a pas pu être lue (base Supabase, migration 093 pas installée, lecture coupée : `lireIbansReconnusEtat(...).lisible`), ni sur les cas sans bouton d'avant (IBAN vide, masqué, partiel, clé fausse, SIRET non lu, rien à comparer, vu une seule fois, déjà connu). « Accepter » reste actif avant et après ; la synthèse ne compte plus l'IBAN reconnu comme avertissement.
+- Tests : `tests/e2e/achatsfactures-iban-reconnu.spec.js` (A23.1 à A23.10) et `tests/achatsfactures-iban-reconnu-ecran.test.js`.
 
 ## Ce qui n'est PAS fait
 

@@ -38,6 +38,7 @@ import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, 
 import { phraseNature } from '../achatscommun/nature-ligne.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { creerCorrections } from './corrections.js';
+import { dessinIban, messageRefusIban } from './iban-reconnu.js';
 import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } from './corrections-logique.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
@@ -163,6 +164,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let lettres = new Map();
   let moi = '';
   let erreurPrix = '';
+  // A2-3 : « Je reconnais ce nouvel IBAN » / « Ne plus reconnaître cet IBAN » : un seul appel à la fois (bouton éteint), le message d'un refus sous le bouton.
+  let ibanEnCours = false;
+  let ibanErreur = '';
   // R4, R5 (02/12/2026) : `numeroControle` : le dernier contrôle du prix LANCÉ (c'est lui qui fait foi, même si une relecture plus récente de la facture a échoué avant de
   // lancer le sien) ; `prixEnCours` : le premier contrôle de la page tourne encore (une seule ligne le dit : « Contrôle du prix en cours… » ; N3-A : plus de place réservée pour un bandeau entier).
   let numeroControle = 0;
@@ -279,7 +283,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       typeof dn.lireCorrectionsFacture === 'function' && etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null),
       typeof dn.lireNaturesLignes === 'function' ? dn.lireNaturesLignes(f.id) : Promise.resolve(null),
       // A2-2 : les IBAN reconnus de CE fournisseur (SIREN affiché, sinon TVA de l'UE) ; absents ou illisibles : liste vide, le contrôle d'avant.
-      typeof dn.listerIbansReconnus === 'function' ? dn.listerIbansReconnus(siren ? { siren } : tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : null) : Promise.resolve([])]);
+      // A2-3 : la même lecture, avec `lisible` (la vue a été lue sur une base qui la porte) : sans elle, aucun bouton.
+      typeof dn.lireIbansReconnusAvecEtat === 'function' ? dn.lireIbansReconnusAvecEtat(siren ? { siren } : tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : null)
+        : typeof dn.listerIbansReconnus === 'function' ? dn.listerIbansReconnus(siren ? { siren } : tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : null).then((liste) => ({ liste, lisible: false })) : Promise.resolve({ liste: [], lisible: false })]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -298,8 +304,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const contenu = await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
     if (!vivant || n !== numeroLecture) return;
-    d = { f, contenu, correction, toutesLignes, natures: val(nl) instanceof Map ? val(nl) : new Map(), lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)) ? val(ir) : [] };
+    d = { f, contenu, correction, toutesLignes, natures: val(nl) instanceof Map ? val(nl) : new Map(), lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true };
     d.f = nommer(d.f);
+    // A2-3 : « par toi » (l'adresse de la personne connectée) ; une lecture qui échoue laisse `moi` vide (le texte dit alors « par <début de l'adresse> »).
+    if (!moi && d.ibansReconnus.length) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { moi = ''; } if (!vivant || n !== numeroLecture) return; }
     lecture = 'ok'; peutEtreAncienne = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
     if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) { choixAgence = null; agenceReprise = false; }
@@ -503,14 +511,37 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), blNonReleve, corps, lignes === null ? null : corrections.sousLeTableau());
   }
 
+  /** A2-3 : le clic « Je reconnais ce nouvel IBAN » : la facture seule part à la porte ; puis relecture SILENCIEUSE (la ligne passe au vert, la page ne remonte pas). Un refus : sa phrase sous le bouton, l'avertissement reste orange. */
+  async function geste(ecrire) {
+    if (ibanEnCours || !d || etatAcces !== 'connecte') return;
+    ibanEnCours = true; ibanErreur = ''; rendre();
+    try { await ecrire(); } catch (e) {
+      ibanEnCours = false; ibanErreur = messageRefusIban(e);
+      if (!vivant) return;
+      if (e?.code === 'facture_introuvable') { await charger(true); return; }
+      rendre(); return;
+    }
+    ibanEnCours = false;
+    if (vivant) await charger(true);
+  }
+  const reconnaitreIban = () => geste(() => donnees().reconnaitreIban(d.f.id));
+  const retirerIbanReconnu = () => {
+    const id = controlesDe().find((x) => x.id === 'iban')?.reconnaissanceId;
+    return id ? geste(() => donnees().retirerIbanReconnu(id)) : undefined;
+  };
+
   function blocControles(tous) {
     // Facture déjà acceptée ou refusée : les mêmes contrôles, sans les conseils « avant d’accepter » (correction du 28/11/2026).
     const decidee = d.f.statut !== 'a_valider';
     const controles = decidee ? controlesApresDecision(tous) : tous;
-    const ligne = (c) => h('li', { class: `controle controle-${c.etat}`, dataset: { controle: c.id, etat: c.etat } },
-      h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(ICONE_ETAT[c.etat] ?? 'info', { taille: 18 })),
-      h('span', { class: 'controle-texte' }, h('b', {}, c.titre), h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null,
-        c.autreFactureId ? [' ', h('a', { href: lien(`achatsfactures/examiner/${c.autreFactureId}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null)));
+    const ligne = (c) => {
+      // A2-3 : seule la ligne « IBAN » ajoute son détail et son geste (dessin validé du 15/12/2026) ; décidée ou non, la facture montre le même détail.
+      const iban = dessinIban(c, { lisible: d.reconnaissanceLisible === true, moi, enCours: ibanEnCours, erreur: ibanErreur }, { reconnaitre: reconnaitreIban, retirer: retirerIbanReconnu });
+      return h('li', { class: `controle controle-${c.etat}`, dataset: { controle: c.id, etat: c.etat } },
+        h('span', { class: 'controle-icone', 'aria-hidden': 'true' }, icone(ICONE_ETAT[c.etat] ?? 'info', { taille: 18 })),
+        h('span', { class: 'controle-texte' }, h('b', {}, c.titre), h('span', { class: 'controle-etat' }, ` · ${TEXTE_ETAT[c.etat] ?? c.etat}`), h('span', { class: 'controle-phrase' }, iban.phrase ?? c.phrase, c.bulle ? [' ', iconeInfo(c.bulle, c.titre)] : null,
+          c.autreFactureId ? [' ', h('a', { href: lien(`achatsfactures/examiner/${c.autreFactureId}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null), iban.detail));
+    };
     return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'controles' }, id: 'nos-controles' },
       h('h2', {}, 'Nos contrôles'), h('p', { class: 'aide', dataset: { role: 'synthese' } }, synthese(controles, decidee)),
       h('ul', { class: 'liste-controles' }, controles.map(ligne), corrections.controlesEnPlus()),

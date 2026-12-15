@@ -221,6 +221,9 @@ export function creerDonnees({ client, actions }) {
   const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
   /** A64 : marquer (`test` vrai) ou démarquer une facture de test, par la porte (actions-metier : marquer_test_facture / demarquer_test_facture). */
   const marquerTest = (id, test) => valeur(actions).appelerActionMetier(test ? 'marquer_test_facture' : 'demarquer_test_facture', { facture_id: id });
+  /** A2-3 : « Je reconnais ce nouvel IBAN » (la facture seule : aucun IBAN dans le corps, la base le lit elle-même) et son retrait (l'identifiant de la reconnaissance). */
+  const reconnaitreIban = (id) => valeur(actions).appelerActionMetier('reconnaitre_iban', { facture_id: id });
+  const retirerIbanReconnu = (reconnaissanceId) => valeur(actions).appelerActionMetier('retirer_iban_reconnu', { id: reconnaissanceId });
 
   /**
    * Pile « Valider à la suite » : les factures « à valider » non archivées, de la plus ancienne à la plus récente (date d'arrivée).
@@ -231,7 +234,7 @@ export function creerDonnees({ client, actions }) {
     return { ids: appliquerVue(r.lignes, vueParId('a-controler')).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest, reconnaitreIban, retirerIbanReconnu };
 }
 
 // ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait
@@ -271,10 +274,24 @@ async function lireOrigines(c, lignes) {
 
 /** Les reconnaissances valables d'UN fournisseur (clé : { siren } ou { tvaUe }), dans la forme du contrôle ([{ id, iban, reconnu_le, reconnu_par, par_ou }]) ; [] sans clé. */
 export async function lireIbansReconnusDuFournisseur(c, cle) {
-  if (!cle?.siren && !cle?.tvaUe) return [];
-  const lignes = await lireLignesReconnues(c, cle);
-  if (!lignes.length) return [];
-  return reconnusValables(lignes, await lireOrigines(c, lignes)).map(ibanReconnuDeLigne);
+  return (await lireIbansReconnusEtat(c, cle)).liste;
+}
+
+/**
+ * Comme `lireIbansReconnusDuFournisseur`, plus `lisible` (A2-3) : la vue a été lue sans erreur, sur une base qui sait la porter. Le bouton « Je reconnais ce nouvel IBAN » et son lien inverse ne
+ * s'affichent que si `lisible` est vrai : base Supabase, vue absente (093 pas installée), refus ou lecture coupée → le contrôle reste celui d'avant, sans bouton. Sans clé de fournisseur : rien à lire.
+ */
+export async function lireIbansReconnusEtat(c, cle) {
+  if (!c || estBaseSupabase(c)) return { liste: [], lisible: false };
+  if (!cle?.siren && !cle?.tvaUe) return { liste: [], lisible: true };
+  try {
+    const filtres = cle.siren ? [['fournisseur_siren', 'eq', cle.siren]] : [['fournisseur_tva_ue', 'eq', cle.tvaUe]];
+    const r = await c.lire(VUE_IBANS_RECONNUS, { colonnes: COLONNES_VUE_RECONNUS, filtres, tri: ['id'] });
+    if (r.tronque) return { liste: [], lisible: false };
+    if (!r.lignes.length) return { liste: [], lisible: true };
+    const origines = await lireOrigines(c, r.lignes);
+    return { liste: reconnusValables(r.lignes, origines).map(ibanReconnuDeLigne), lisible: origines !== null };
+  } catch { return { liste: [], lisible: false }; }
 }
 
 /** Les lignes brutes de tout l'espace (la liste en calcule l'index avec les statuts qu'elle a déjà : `originesDeLaListe`). */
