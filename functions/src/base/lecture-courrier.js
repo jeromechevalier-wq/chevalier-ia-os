@@ -20,7 +20,8 @@
 // réponse illisible) écrit tout de suite un scan « lecture:courrier » avec extraction_erreur : Factures garde son texte actuel (7b.2).
 // Sans base, sans les tables ou le rôle de la 058 (migration pas encore appliquée), sans modèle choisi, ou sans scan : la routine finit SANS erreur, une ligne de journal « lecture : rien à lire » (7b.16).
 // Jamais : `courrier_trier` ni `achats_recevoir_piece_courrier` n'appellent la lecture (7b.13) ; aucun secret ni texte de facture dans le journal.
-import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE, refusEssaiABlancImpossible } from './porte-base.js';
+import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE, UTILISATEUR_ROBOT_REGLES, refusEssaiABlancImpossible } from './porte-base.js';
+import { SQL_CASES_INSTALLEES, SQL_RATTRAPER_CASES } from './cases-arrivee.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -164,6 +165,9 @@ function traduire(e) {
  *  - comptesRelecture : les comptes qui peuvent demander `relire: true` (base/relecture-facture.js) ; vide (défaut) = personne.
  * Rend `{ executer(appelant, demande), actions, routine(options), traiter, ... }`.
  */
+/** R1 : au plus tant de factures reçoivent leurs cases par passage de la routine (les plus anciennes d'abord). */
+export const RATTRAPAGE_CASES_PAR_PASSAGE = 200;
+
 export function creerServiceLecture({
   lireConfiguration, ouvrirConnexion, stockage, lireSecret, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES,
   creerClient = ({ cle }) => creerClientIA({ cle }), maintenant = Date.now, journal = () => {}, lireIdentite = null, chercherEntreprise = null,
@@ -534,6 +538,21 @@ export function creerServiceLecture({
   let vusLimite = { cle: '', ids: new Set() };
 
   /**
+   * R1 (migration 104) : la PASSE DE RATTRAPAGE des cases attendues. Les factures « à valider » sans aucune ligne de cases (arrivées par n8n, par un ancien chemin, ou avant le moteur)
+   * reçoivent leurs lignes (valeur nulle, jamais une validation inventée) ; jamais une facture acceptée ou refusée (la base le garantit). Voie du robot des règles (rôle porte,
+   * `robot:regles`). Ne fait jamais échouer la routine : sans la migration 104, ou en cas d'erreur, rien (le passage suivant réessaie). Une ligne de journal seulement si des cases ont été posées.
+   */
+  async function rattraperCases(config, debut) {
+    try {
+      const n = await acces.dansTransaction(config, { voie: 'robot_regles', utilisateur: UTILISATEUR_ROBOT_REGLES }, false, async (cx) => {
+        if (!(await cx.interroger(SQL_CASES_INSTALLEES)).rows[0]?.installe) return 0;
+        return Number((await cx.interroger(SQL_RATTRAPER_CASES, [RATTRAPAGE_CASES_PAR_PASSAGE])).rows[0]?.n ?? 0);
+      });
+      if (n > 0) journal({ action: 'rattrapage_cases', statut: 'ok', code: 'cases_posees', nombre: n, dureeMs: maintenant() - debut });
+    } catch { /* jamais bloquant : le passage suivant réessaie */ }
+  }
+
+  /**
    * LA ROUTINE (toutes les 2 minutes). Rend un bilan { lus, ... } et journalise UNE ligne : « lecture : rien à lire » quand il n'y avait rien à faire (sans base, sans les tables de la 058, sans
    * modèle choisi, sans scan). Ne lève que pour une panne inattendue de la lecture de la liste (l'ordonnanceur la voit) ; un scan qui échoue est compté et isolé (une transaction par scan).
    */
@@ -543,6 +562,7 @@ export function creerServiceLecture({
     const rien = (motif) => { journal({ action: 'lecture_planifiee', statut: 'ok', code: 'rien_a_lire', message: 'lecture : rien à lire', motif, dureeMs: maintenant() - debut }); return { ...bilan, rien: true, motif }; };
     let config;
     try { config = await lireConfiguration(); } catch (e) { return rien(e instanceof ConfigurationAbsente ? 'pas_branchee' : 'configuration_illisible'); }
+    await rattraperCases(config, debut);
     if (!modeleChoisi()) return rien('modele_non_choisi');
     const cleLimite = `${jourDeParis(maintenant())}-${await limiteDuJour()}`;
     if (vusLimite.cle !== cleLimite) vusLimite = { cle: cleLimite, ids: new Set() };

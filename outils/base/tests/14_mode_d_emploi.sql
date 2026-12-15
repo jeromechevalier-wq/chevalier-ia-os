@@ -400,6 +400,26 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 104 : une marque « Traitée » (ordre en bloc), écrite comme la fonction du bloc (l'écran, une personne) sur une facture acceptée SANS cases (les propositions et validations
+-- ont déjà leurs lignes : cases posées à l'acceptation de peupler) ; données inventées.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_f uuid;
+begin
+  select i.id into v_f from public.factures_identite i
+   where public.statut_facture_ia(i.id) = 'acceptee'
+     and not exists (select 1 from public.propositions_ia p where p.objet_type = 'facture' and p.objet_cle = i.id::text)
+   order by i.id limit 1;
+  if v_f is null then raise exception '104 : aucune facture acceptée sans cases dans peupler'; end if;
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  insert into public.marques_traitee_ia (facture_id, action, lot_id, motif) values (v_f, 'poser', gen_random_uuid(), 'Ordre en bloc du mode d''emploi');
+  -- Les cases d'une facture « à valider » (propositions_ia) et la validation de sa case chantier (validations_ia), par LA FONCTION de la porte, comme l'écran.
+  select i.id into v_f from public.factures_identite i where public.statut_facture_ia(i.id) = 'a_valider' order by i.id limit 1;
+  if v_f is null then raise exception '104 : aucune facture à valider dans peupler'; end if;
+  perform public.valider_cases_ia(v_f, '[{"case_code": "chantier", "valeur": "aucun"}]'::jsonb);
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 097 : une note d'article interne, écrite PAR LA FONCTION (le cadenas refuse toute écriture directe), sur l'article de référence de peupler ; une personne, données inventées.
 do $$
 declare v_qui text := coalesce(current_setting('app.utilisateur', true), '');

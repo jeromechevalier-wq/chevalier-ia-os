@@ -12,6 +12,7 @@ import { SOURCE_NOM_COURRIER } from './achats-pont-courrier.js';
 import { factureDuMemeFichier } from './facture-meme-fichier.js';
 import { nomSecretLecture } from './lecture-courrier.js';
 import { limiteValide } from './lecture-limite.js';
+import { assurerCasesFacture } from './cases-arrivee.js';
 
 export const ACTION_AJOUTER_FACTURE = 'achats_ajouter_facture';
 export const ORIGINE_AJOUT_DIRECT = '00000000-0000-0000-0000-000000000000';
@@ -147,6 +148,8 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
         if (deja) return doublon(deja);
         // « lecture non branchée » : le même repère que Courrier ; la routine ajoute ensuite le scan lu.
         const s = (await cx.interroger(SQL_AJOUT, [SOURCE_NOM_COURRIER, ref, relatif, nomPropre(nom), 'lecture non branchée'])).rows[0];
+        // R1 (migration 104) : les cases attendues de la facture, dans la même transaction ; l'ajout n'échoue jamais pour cela (rattrapage par la routine de lecture).
+        await assurerCasesFacture(cx, s.facture_id, 'arrivee');
         return { etat: 'ajoutee', factureId: s.facture_id };
       });
     } catch (e) {

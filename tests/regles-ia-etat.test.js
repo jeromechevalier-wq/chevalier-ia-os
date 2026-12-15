@@ -1,0 +1,135 @@
+// Moteur de règles, PR R1 : l'ÉTAT AFFICHÉ d'une facture (js/modules/achatsfactures/etat-ia.js, une seule définition), sa lecture par l'assistant (lister_factures_achat,
+// lire_facture_achat : `etatAffiche` EN PLUS de `statut`, les cases), le repli sans la migration 104, la phrase « N sur M ». Faux PostgreSQL en mémoire (tests/_achats-essai.js).
+// Données INVENTÉES (exemple.test). Les critères de la base (cases figées, validations, ordre en bloc, droits) sont dans outils/base/tests/R1_etat_factures.sql et outils/base/tester-porte.mjs.
+// Chaque test commence par le numéro du critère du brief R1.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { etatAffiche, phraseFiabilite, etiquetteCase, LIBELLE_STATUT_REPLI, ETATS_IA, FIABILITE_VIDE } from '../js/modules/achatsfactures/etat-ia.js';
+import { LIBELLE_STATUT } from '../js/modules/achatsfactures/logique.js';
+import { service, fausseBase, donneesDeBase, EMAIL, F1, F2, F3 } from './_achats-essai.js';
+import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
+
+const e = (statut, attendues, decidees, marquee = false) => ({ statut, cases_attendues: attendues, cases_decidees: decidees, marquee_traitee: marquee });
+const COLONNES_IA = Object.freeze({
+  factures_etat_ia: ['facture_id', 'statut', 'cases_attendues', 'cases_decidees', 'marquee_traitee'],
+  factures_cases_ia: ['facture_id', 'case_code', 'valeur_proposee', 'pause_raison', 'valeur_courante', 'decidee', 'origine', 'valide_par', 'valide_le'],
+});
+
+describe('R1 : etatAffiche, une seule définition', () => {
+  test('R1.1 à valider : sans case décidée À traiter, une sur deux En cours, toutes Traitée', () => {
+    assert.equal(etatAffiche(e('a_valider', 2, 0)), 'À traiter');
+    assert.equal(etatAffiche(e('a_valider', 2, 1)), 'En cours');
+    assert.equal(etatAffiche(e('a_valider', 2, 2)), 'Traitée');
+  });
+  test('R1.2 « aucun chantier » validé compte comme décidé (la vue le compte ; la fonction suit le nombre)', () => {
+    assert.equal(etatAffiche(e('a_valider', 2, 1)), 'En cours');
+  });
+  test('R1.3 refusée = Rejetée quel que soit l’avancement', () => {
+    for (const [a, d] of [[0, 0], [2, 0], [2, 1], [2, 2], [3, 3]]) assert.equal(etatAffiche(e('refusee', a, d)), 'Rejetée');
+    assert.equal(etatAffiche(e('refusee', 0, 0, true)), 'Rejetée');
+  });
+  test('R1.4 acceptée sans ligne : non marquée À traiter, marquée Traitée ; avec ses lignes : le calcul normal', () => {
+    assert.equal(etatAffiche(e('acceptee', 0, 0)), 'À traiter');
+    assert.equal(etatAffiche(e('acceptee', 0, 0, true)), 'Traitée');
+    assert.equal(etatAffiche(e('acceptee', 2, 2)), 'Traitée');
+    assert.equal(etatAffiche(e('acceptee', 3, 2)), 'En cours');
+    assert.equal(etatAffiche(e('a_valider', 0, 0, true)), 'À traiter', 'une marque ne compte que pour une facture acceptée');
+  });
+  test('R1.19 la case BL compte quand elle est attendue (3 cases), pas sinon (2 cases)', () => {
+    assert.equal(etatAffiche(e('a_valider', 3, 2)), 'En cours');
+    assert.equal(etatAffiche(e('a_valider', 3, 3)), 'Traitée');
+  });
+  test('R1.14 les nombres de la base arrivent parfois en texte (bigint) : même mot', () => {
+    assert.equal(etatAffiche({ statut: 'a_valider', cases_attendues: '2', cases_decidees: '1', marquee_traitee: false }), 'En cours');
+  });
+  test('R1.15 repli sans les tables (ou ligne absente) : le mot d’aujourd’hui, identique à LIBELLE_STATUT de l’écran, aucun plantage', () => {
+    assert.deepEqual({ ...LIBELLE_STATUT_REPLI }, { ...LIBELLE_STATUT });
+    assert.equal(etatAffiche(null, { installe: false, statut: 'a_valider' }), 'À valider');
+    assert.equal(etatAffiche(e('acceptee', 2, 2), { installe: false }), 'Acceptée');
+    assert.equal(etatAffiche(undefined, { statut: 'refusee' }), 'Refusée');
+    assert.equal(etatAffiche({ statut: 'a_valider' }), 'À valider', 'nombres absents : repli');
+    assert.equal(etatAffiche(null), '–');
+    assert.deepEqual([...ETATS_IA], ['À traiter', 'En cours', 'Traitée', 'Rejetée']);
+  });
+  test('R1.14 le fichier partagé est pur (aucun import) et copié pour le serveur par preparer-fonctions', () => {
+    const texte = readFileSync(new URL('../js/modules/achatsfactures/etat-ia.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(texte, /^\s*import\s/m);
+    assert.match(readFileSync(new URL('../scripts/preparer-fonctions.js', import.meta.url), 'utf8'), /\['etat-ia\.js', 'achats-etat-ia\.js'\]/);
+  });
+  test('R1.14 la règle SQL des tests de la base (pg_temp.mot) dit la même chose que etatAffiche (mêmes cas, même ordre)', () => {
+    const sql = readFileSync(new URL('../outils/base/tests/R1_etat_factures.sql', import.meta.url), 'utf8');
+    const corps = sql.slice(sql.indexOf('create or replace function pg_temp.mot'), sql.indexOf('create or replace function pg_temp.nb'));
+    const mots = [...corps.matchAll(/then '([^']+)'|else '([^']+)'/g)].map((m) => m[1] ?? m[2]);
+    assert.deepEqual(mots, ['Rejetée', 'Traitée', 'À traiter', 'En cours', 'Traitée']);
+  });
+});
+
+describe('R1.13 « N suggestions validées sur les M dernières »', () => {
+  test('R1.13 17 sur 20, 2 sur 2, aucune jugée : rien (« – ⓘ » à l’écran)', () => {
+    assert.equal(phraseFiabilite({ validees: 17, jugees: 20 }), '17 suggestions validées sur les 20 dernières');
+    assert.equal(phraseFiabilite({ validees: 2, jugees: 2 }), '2 suggestions validées sur les 2 dernières');
+    assert.equal(phraseFiabilite({ validees: 1, jugees: 1 }), '1 suggestion validée sur la dernière');
+    assert.equal(phraseFiabilite({ validees: 0, jugees: 0 }), null);
+    assert.equal(phraseFiabilite(null), null);
+    assert.equal(phraseFiabilite({ validees: 3, jugees: 2 }), null, 'des nombres incohérents ne s’affichent pas');
+    assert.ok(FIABILITE_VIDE.length > 10);
+  });
+});
+
+describe('R1 : l’étiquette d’une case', () => {
+  test('R1.5 (lecture) à valider, validée automatiquement, validée par la personne ; personne partie : « – » avec l’explication', () => {
+    assert.deepEqual(etiquetteCase({ decidee: false }), { texte: 'à valider' });
+    assert.deepEqual(etiquetteCase({ decidee: true, origine: 'ia_auto', valide_par: 'robot:regles' }), { texte: 'validée automatiquement' });
+    assert.deepEqual(etiquetteCase({ decidee: true, origine: 'personne', valide_par: 'bob@exemple.test' }), { texte: 'validée par bob@exemple.test' });
+    assert.deepEqual(etiquetteCase({ decidee: true, origine: 'decision', valide_par: 'bob@exemple.test' }, () => false),
+      { texte: 'validée par –', explication: 'Cette personne n\'est plus dans l\'espace' });
+  });
+});
+
+describe('R1.14 et R1.15 : lister_factures_achat et lire_facture_achat rendent etatAffiche en plus de statut', () => {
+  const avecIa = () => {
+    const d = donneesDeBase();
+    d.factures_etat_ia = [
+      { facture_id: F1, statut: 'a_valider', cases_attendues: 2, cases_decidees: 1, marquee_traitee: false },
+      { facture_id: F2, statut: 'acceptee', cases_attendues: 0, cases_decidees: 0, marquee_traitee: true },
+      { facture_id: F3, statut: 'refusee', cases_attendues: 2, cases_decidees: 0, marquee_traitee: false },
+    ];
+    d.factures_cases_ia = [
+      { facture_id: F1, case_code: 'agence', valeur_proposee: null, pause_raison: null, valeur_courante: null, decidee: false, origine: null, valide_par: null, valide_le: null },
+      { facture_id: F1, case_code: 'chantier', valeur_proposee: null, pause_raison: null, valeur_courante: 'aucun', decidee: true, origine: 'personne', valide_par: 'parti@exemple.test', valide_le: '2026-12-15T10:00:00Z' },
+    ];
+    return fausseBase({ donnees: d, colonnesEnPlus: COLONNES_IA });
+  };
+  test('R1.14 avec la migration 104 : En cours, Traitée (marquée), Rejetée ; statut inchangé', async () => {
+    const s = service({ base: avecIa() });
+    const liste = await s.s.listerFactures({ email: EMAIL, archivees: false });
+    const tout = [...liste.factures, ...(await s.s.listerFactures({ email: EMAIL, archivees: true })).factures];
+    const parId = new Map(tout.map((f) => [f.id, f]));
+    assert.equal(parId.get(F1).etatAffiche, 'En cours');
+    assert.equal(parId.get(F1).statut, 'a_valider');
+    assert.equal(parId.get(F2).etatAffiche, 'Traitée');
+    assert.equal(parId.get(F2).statut, 'acceptee');
+    assert.equal(parId.get(F3).etatAffiche, 'Rejetée');
+    const lue = await s.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.equal(lue.facture.etatAffiche, 'En cours');
+    assert.equal(lue.facture.statut, 'a_valider');
+    assert.deepEqual(lue.cases.map((c) => [c.case, c.valeur, c.etiquette]), [['agence', '–', 'à valider'], ['chantier', 'aucun', 'validée par –']]);
+    assert.equal(lue.cases[0].valeurExplication, 'Aucune valeur proposée ni choisie', 'une case vide dit pourquoi');
+    assert.equal(lue.cases[1].explication, 'Cette personne n\'est plus dans l\'espace');
+  });
+  test('R1.15 sans la migration 104 : etatAffiche = le mot d’aujourd’hui, aucune case, vues jamais lues', async () => {
+    const s = service({ base: fausseBase() });
+    const liste = await s.s.listerFactures({ email: EMAIL });
+    assert.ok(liste.factures.length > 0);
+    for (const f of liste.factures) assert.equal(f.etatAffiche, LIBELLE_STATUT[f.statut]);
+    const lue = await s.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.equal(lue.facture.etatAffiche, 'À valider');
+    assert.equal('cases' in lue, false);
+    assert.ok(!s.base.tablesLues().includes('factures_etat_ia') && !s.base.tablesLues().includes('factures_cases_ia'));
+  });
+  test('R1.16 les vues sont ouvertes à la lecture (écran et assistant) ; les trois tables jamais', () => {
+    for (const v of ['factures_etat_ia', 'factures_cases_ia']) { assert.ok(LECTURES_NAVIGATEUR.includes(v)); assert.ok(LECTURES_ASSISTANT.includes(v)); }
+    for (const t of ['propositions_ia', 'validations_ia', 'marques_traitee_ia']) { assert.ok(!LECTURES_NAVIGATEUR.includes(t)); assert.ok(!LECTURES_ASSISTANT.includes(t)); }
+  });
+});

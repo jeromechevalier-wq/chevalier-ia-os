@@ -28,6 +28,8 @@ import { creerRoutineFond } from './base/relecture-fond-routine.js';
 import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerServiceRegles } from './base/regles-ia.js';
+import { creerServiceReglesCases } from './base/regles-ia-cases.js';
+import { creerServiceReglesBloc } from './base/regles-ia-bloc.js';
 import { creerServiceEcarts } from './base/ecarts-lecture.js';
 import { creerServiceAliasClient } from './base/alias-client.js';
 import { creerServiceErreurs } from './base/erreurs-connues.js';
@@ -284,6 +286,24 @@ const serviceAliasPorte = creerServiceAliasClient({
   comptesJerome: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'alias_client', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
+// Moteur de règles, PR R1 (migration 104) : la validation des cases d'une facture (`regles_cases_*` : valider une case, plusieurs cases, « N sur M »), écran seulement par la porte ;
+// les assistants appellent le même service par base/assistant-achats.js ; n8n : jamais. Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
+const serviceReglesCasesPorte = creerServiceReglesCases({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'regles_cases', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
+// L'ordre en bloc « Traitée » des anciennes factures acceptées (`regles_bloc_marquer`, `regles_bloc_annuler`) : écran seulement, Jérôme seul (comptes_jerome_seul de la fiche de la
+// maison ou COMPTES_BASE), contrôlé ICI avant la base ; essai à blanc obligatoire (le compte de Jérôme seul, secret de la porte avec `essai_a_blanc: true`). Construit, jamais lancé
+// sans son ordre. Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
+const serviceReglesBlocPorte = creerServiceReglesBloc({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  comptesTitulaires: comptesJeromeSeul,
+  comptesJerome: COMPTES_BASE,
+  comptesEssaiABlanc: COMPTES_BASE,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'regles_bloc', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour
 // et noter le résultat de la copie (réussie / échouée + une cause d'une liste fermée). Le connecteur qui dépose le fichier chez le client reste à construire (n8n, plus tard) : il n'écrit jamais dans la base. Le contrôle
 // des 36 heures (fonction planifiée plus bas) écrit une ligne de journal en ERREUR si la copie manque ; l'alerte e-mail est une alerte de journal (scripts/maison/alerte-copie-tresorerie.js, à lancer avec l'accord de Jérôme).
@@ -473,7 +493,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceAliasPorte],
+    servicesEcran: [serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceAliasPorte, serviceReglesCasesPorte, serviceReglesBlocPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
