@@ -40,6 +40,11 @@ export const defaireGroupe = (articleReferenceId, articleFournisseurIds) => appe
 /** Renomme un article de référence (même identifiant : les articles déjà liés suivent). Refus « nom_deja_pris » (code de l'erreur) si une autre référence porte ce nom. */
 export const renommerReference = (articleReferenceId, nom) => appeler('renommer_reference', corpsRenommage(articleReferenceId, nom));
 
+/** C3-2a (097) : AJOUTE une note à un article interne (une note n'est jamais réécrite) ; la date et l'auteur sont posés par la base. Base sans 097 : refus « pas_installe » ; Supabase : « non_disponible ». */
+export const ajouterNoteArticle = (articleReferenceId, texte) => appeler('ajouter_note_article_reference', { article_reference_id: articleReferenceId, texte });
+/** C3-2a (097) : change l'unité de référence d'un article interne (seul chemin : la fonction de la base ; elle ne touche ni coefficients ni unités lues sur les factures). */
+export const changerUniteReference = (articleReferenceId, uniteReference) => appeler('changer_unite_reference', { id: articleReferenceId, unite_reference: uniteReference });
+
 /** L'IA propose des GROUPES d'au moins 2 articles (jamais validés). Base Supabase : le webhook n8n d'avant (peut durer plusieurs minutes). */
 export async function demanderSuggestions() {
   await connexionPrete();

@@ -208,6 +208,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // + 078 (N1)
       'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // + 079 (N2)
       'reconnaitre_iban', 'retirer_iban_reconnu', // + 093 (A2-2 : les deux portes, sans bouton avant A2-3)
+      'ajouter_note_article_reference', 'changer_unite_reference', // + 097 (C3-2a : notes et unité de la fiche d'un article interne)
     ]); // + 052 + 053 (voir AN-A1)
   });
 

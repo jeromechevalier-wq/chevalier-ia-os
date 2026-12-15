@@ -93,6 +93,7 @@ export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetr
       fournisseurId: x.article.fournisseur_id ?? null, nomCourt: x.article.nom_court ?? null, designationAffichee: x.designationAffichee ?? x.article.designation, fournisseurAffiche: x.fournisseurAffiche ?? x.fournisseur, reference: x.article.reference ?? null, unite: x.article.unite ?? null,
       coefficient: x.rapprochement.coefficient, prixNet: net(x) ?? null, prix: p, ecart, moinsCher, depense: siennes.length ? n2(siennes.reduce((t, y) => t + y.montant_ht, 0)) : null,
       enTrop, quantite: siennes.reduce((t, y) => t + quantiteRef(y, x.rapprochement.coefficient), 0),
+      valideLe: x.rapprochement.valide_le ?? null, // C3-2a : un lien validé avant le dernier changement d'unité est marqué sur la fiche
     };
   }).sort((a, b) => a.rang - b.rang);
   const unite = reference.unite_reference ?? '';

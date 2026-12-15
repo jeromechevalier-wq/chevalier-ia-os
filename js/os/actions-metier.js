@@ -91,6 +91,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   noter_appel_fournisseur: 'noter_appel_fournisseur', noter_contacts_groupes: 'noter_contacts_groupes', annuler_contacts_groupes: 'annuler_contacts_groupes',
   // 093 (A2-2) : reconnaître un IBAN, ou retirer cette reconnaissance (n'existent que par la porte, écran seulement : aucun bouton dans cette PR, il arrive avec A2-3).
   reconnaitre_iban: 'reconnaitre_iban', retirer_iban_reconnu: 'retirer_iban_reconnu',
+  // 097 (C3-2a) : les notes d'un article interne et le changement de son unité de référence (n'existent que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  ajouter_note_article_reference: 'ajouter_note_article_reference', changer_unite_reference: 'changer_unite_reference',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas). */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -103,7 +105,8 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
-  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu']);
+  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu',
+  'ajouter_note_article_reference', 'changer_unite_reference']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).
