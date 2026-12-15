@@ -10,8 +10,10 @@
 --      (la fonction immuable a changé). Une contrainte déjà valide se revalide sans rien relire ; une contrainte restée « not valid » (des lignes d'avant 009 hors liste) le reste,
 --      avec un avis, comme le fait poser_contrainte_liste (009) : décision prise seul, l'élargissement de la liste ne peut pas rendre une ligne invalide.
 --
--- Rejouable. APRÈS un rejeu de 009, 014 ou 017 : rejouer 095 (009 remet l'ancienne liste ; une ligne en « planche » ferait alors passer la contrainte en « not valid »,
--- avec un avis, jusqu'au rejeu de 095). Aucune ligne n'est lue ni écrite. Retour arrière : scripts/095-revenir.sql (refuse s'il existe une ligne en « planche »).
+-- Rejouable. APRÈS un rejeu de 009 : rejouer 095 (009 est la seule à réécrire liste_unites ; elle remet l'ancienne liste, et une ligne en « planche » ferait alors passer
+-- la contrainte en « not valid », avec un avis, jusqu'au rejeu de 095). Aucune ligne n'est lue ni écrite.
+-- CONTRÔLE APRÈS L'INSTALLATION (un avis « reste not valid » ne bloque pas) : les trois lignes doivent être à vrai, sinon regarder les lignes hors liste avant de continuer :
+--   select conname, convalidated from pg_constraint where conname in ('articles_reference_unite_liste', 'articles_vente_unite_liste', 'devis_lignes_unite_liste'); Retour arrière : scripts/095-revenir.sql (refuse s'il existe une ligne en « planche »).
 -- Prouvée par les tests 10 (C2.1), 95 (C2.2, C2.3 : rejouée deux fois avec un article « planche » déjà là), 51 et 56 (rejeu complet).
 
 create or replace function public.liste_unites() returns text[]

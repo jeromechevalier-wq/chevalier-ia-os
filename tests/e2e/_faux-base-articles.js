@@ -46,9 +46,10 @@ export const DONNEES = () => ({
  *  `retardsLecture` : { table: ms | 'tenue' } : chaque lecture de cette table ou vue répond après ce délai, ou ('tenue') attend `window.__liberer(table)`
  *  (ex. la vue lente du « Poids € ») ;
  *  `email` (040) : l'adresse de la personne connectée (badge) : un refus fait par elle se lit « Refusé par toi ».
- *  `unites` (C2) : la liste rendue par la fonction liste_unites (défaut : LISTE_UNITES), ou 'panne' (la lecture échoue : repli sur le champ texte). */
-export async function installerFausseBase(page, { ancienne = true, tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0, retardsLecture = {}, email = 'lea@exemple.test', ia = {}, unites = LISTE_UNITES } = {}) {
-  await page.addInitScript(({ anc, unites: listeUnites, uniteBase, ia: iaOptions, tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl, email: moi }) => {
+ *  `unites` (C2) : la liste rendue par la fonction liste_unites (défaut : LISTE_UNITES), ou 'panne' (la lecture échoue : repli sur le champ texte) ;
+ *  `retardUnites` (C2) : la liste répond après ce délai (ms). */
+export async function installerFausseBase(page, { ancienne = true, tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0, retardsLecture = {}, email = 'lea@exemple.test', ia = {}, unites = LISTE_UNITES, retardUnites = 0 } = {}) {
+  await page.addInitScript(({ anc, unites: listeUnites, retardUnites: attenteUnites, uniteBase, ia: iaOptions, tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl, email: moi }) => {
     const tables = JSON.parse(JSON.stringify(t0));
     const etat = { pannes: new Set(p0), pannesUneFois: new Set(u0), refus: r0, appels: [], lectures: [] };
     if (anc) { window.__articlesAncienne = true; window.__rapprochementAncien = true; } // 05/12/2026 (onglets à deux niveaux) : par défaut, l'ANCIENNE façon (fenêtres) ; `ancienne: false` : les onglets (a-grouper-onglets.spec.js)
@@ -95,8 +96,12 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
         tables.v_reglages_achats = [{ periode_mois: c.periode_mois }]; return { ok: true };
       },
       creer_article_reference: (c) => {
-        // C2 : comme la contrainte de la base (traduite par la porte en 400 unite_inconnue).
-        if (!uniteBase.includes(c.unite_reference)) return { statut: 400, corps: { erreur: 'Unité inconnue : choisis-la dans la liste.', code: 'unite_inconnue' } };
+        // C2 : comme la contrainte de la base, traduite par la porte en 400 { code: 'unite_inconnue', message } (relecture Fable de la PR 1150 : la forme de la porte ;
+        // `erreur` reste pour le chemin webhook de ce faux, qui lit ce champ).
+        if (!uniteBase.includes(c.unite_reference)) {
+          const message = 'Unité inconnue : choisis-la dans la liste.';
+          return { statut: 400, corps: { code: 'unite_inconnue', message, erreur: message } };
+        }
         const deja = tables.articles_reference.find((r) => r.nom.toLowerCase() === c.nom.toLowerCase());
         if (deja) return { ok: true, article_reference_id: deja.id };
         const id = `r${suite += 1}`; tables.articles_reference.push({ id, nom: c.nom, unite_reference: c.unite_reference, actif: true }); return { ok: true, article_reference_id: id };
@@ -196,7 +201,7 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
       const u = new URL(url);
       const preference = window.__fauxPreferences?.traiter(u, init);
       if (preference) return preference;
-      if (u.pathname === '/rest/v1/rpc/liste_unites') { window.__lecturesUnites = (window.__lecturesUnites ?? 0) + 1; return listeUnites === 'panne' ? rep(500, { message: 'panne' }) : rep(200, listeUnites); }
+      if (u.pathname === '/rest/v1/rpc/liste_unites') { window.__lecturesUnites = (window.__lecturesUnites ?? 0) + 1; if (attenteUnites) await new Promise((ok) => { setTimeout(ok, attenteUnites); }); return listeUnites === 'panne' ? rep(500, { message: 'panne' }) : rep(200, listeUnites); }
       if (u.pathname.startsWith('/rest/v1/rpc/')) return u.pathname.endsWith('demander_ticket_n8n') ? rep(200, `ticket-${ticket += 1}`) : rep(200, []);
       if (u.pathname.startsWith('/rest/v1/')) {
         const nom = u.pathname.replace('/rest/v1/', '');
@@ -247,7 +252,7 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
           return rep(200, { ok: true });
         }
         const r = executer(nomAction, { ...c, __porte: true });
-        return r.statut ? rep(r.statut, { code: r.corps.code, message: r.corps.erreur }) : rep(200, r);
+        return r.statut ? rep(r.statut, { code: r.corps.code, message: r.corps.message ?? r.corps.erreur }) : rep(200, r);
       }
       // Webhooks (n8n) : le corps est l'action et ses champs.
       const corps = JSON.parse(init.body);
@@ -264,5 +269,5 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
       return r.statut ? rep(r.statut, r.corps) : rep(200, r);
     };
     window.__accesBase = { jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', email: moi }, fetchImpl };
-  }, { anc: ancienne, unites, uniteBase: LISTE_UNITES, ia, tables, pannes, pannesUneFois, refus, delaiIA, retard: retardEcriture, retardsLecture, email });
+  }, { anc: ancienne, unites, retardUnites, uniteBase: LISTE_UNITES, ia, tables, pannes, pannesUneFois, refus, delaiIA, retard: retardEcriture, retardsLecture, email });
 }

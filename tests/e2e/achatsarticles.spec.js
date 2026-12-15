@@ -1895,7 +1895,7 @@ test('1 2 3 4 5 6 groupe de 3 : « Groupe : <article interne> », une couleur et
   // « Le moins cher » et la bande « Écart » suivent la case « Dernier » : B (10 €) est le moins cher, A et C plus chers (C : 12,50 €).
   await expect(carteFenetre(page, 'a2')).toContainText('Le moins cher');
   await expect(carteFenetre(page, 'a1')).not.toContainText('Le moins cher');
-  await expect(fenetre(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par u, soit 25,0 %');
+  await expect(fenetre(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par unité, soit 25,0 %');
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
   // Q3 : la courbe est celle de la fiche d'un article, en euros à l'unité (premier → dernier prix de chaque lettre dans sa note).
   await expect(fenetre(page).locator('[data-role="premier-dernier-lettre"][data-lettre="B"]')).toContainText(/9,00\s€\s→\s10,00\s€/);
@@ -1913,7 +1913,7 @@ test('7 8 fenêtre : le tableau commun avec la fiche, puis la courbe EN DESSOUS 
   const liste = await fenetre(page).locator('.dg-lignes').boundingBox(), courbe = await courbeFenetre(page).boundingBox();
   expect(courbe.y).toBeGreaterThanOrEqual(liste.y + liste.height - 2);
   await expect(fenetre(page).locator('[data-role="assoc-nom"]')).toHaveValue('Planche sapin 27');
-  await expect(fenetre(page)).toContainText('Unité : u.');
+  await expect(fenetre(page)).toContainText('Unité : unité.');
   await expect(fenetre(page).locator('[data-role="assoc-coef"]')).toHaveCount(3);
   await expect(page.locator('[data-action="assoc-retour"]')).toHaveText('Annuler');
   await expect(enregistrer(page)).toHaveText('Enregistrer');
@@ -2034,7 +2034,7 @@ test('C9-2 surcoût sur un an au même volume du groupe lu dans la base (somme d
   await ouvrirGroupe(page);
   await courbePrete(page);
   await expect(fenetre(page).locator('[data-role="surcout-groupe-texte"]')).toHaveText('Surcoût sur un an au même volume : ≈ 130 €'); // 120 + 14,6 de la base, arrondi comme Prix et hausses
-  await expect(bande(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par u, soit 25,0 %');
+  await expect(bande(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par unité, soit 25,0 %');
   await montrer(page, bande(page));
   await capturer(page, info, 'C9-2-surcout');
   // Décocher un article : la base compare encore tout le groupe : C12 (G1), la ligne reste et dit « se calculera après « Enregistrer » » ; recocher remet le montant.
@@ -2120,7 +2120,7 @@ test('C9-4 (Q3 du 06/12/2026) la courbe est celle de la fiche d’un article : e
   const bloc = fenetre(page).locator('[data-role="courbe-prix"]');
   const icone = bloc.locator('[data-role="bloc-info"] [data-role="info"]');
   await expect(icone).toBeVisible();
-  await expect(icone).toHaveAttribute('aria-label', /Le prix de chaque fournisseur en euros par u/);
+  await expect(icone).toHaveAttribute('aria-label', /Le prix de chaque fournisseur en euros par unité/);
   await expect(bloc).toHaveAttribute('data-ouvert', '1');
   await bloc.locator('[data-action="basculer-bloc"]').click();
   await expect(bloc).toHaveAttribute('data-ouvert', '0');
@@ -2375,7 +2375,7 @@ async function ouvrirC12(page, x) {
 
 test('CS-21 fenêtre « Groupe » (Q54, décision de Jérôme du 01/12) : sous l’écart, la bande montre tout de suite les deux montants arrondis comme la carte, le détail par lettre, puis le ⓘ ; pas de détail avant le clic', async ({ page }, info) => {
   await ouvrirC12(page);
-  await expect(bande(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par u, soit 25,0 %');
+  await expect(bande(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par unité, soit 25,0 %');
   await expect(montantsBande(page)).toBeVisible();
   await expect(texteSurcout(page)).toBeHidden();
   expect(await texteUn(montantsBande(page).locator('.cs-montants-titre'))).toBe('Surcoût de l’article interne sur un an au même volume :');

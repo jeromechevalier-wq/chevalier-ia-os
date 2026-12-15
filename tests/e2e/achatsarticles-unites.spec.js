@@ -58,6 +58,9 @@ test('C2.9 unité lue hors liste : « Choisis une unité », « Enregistrer » g
   await menu.selectOption('m');
   await expect(page.locator('.dialogue-association')).not.toContainText('Choisis l’unité dans la liste.');
   await expect(page.locator('.dialogue-association')).toContainText('Unité : m.');
+  // Point 8 de la relecture : le mot du menu partout dans la fenêtre (« ml », jamais « m » pour ml).
+  await menu.selectOption('ml');
+  await expect(page.locator('.dialogue-association')).toContainText('Unité : ml.');
 });
 
 test('C2.10 une seule unité lue, « MTR », hors de la liste : le menu s’affiche sans choix (avant : aucun champ, « MTR » partait)', async ({ page }, info) => {
@@ -72,7 +75,7 @@ test('C2.10 une seule unité lue, « MTR », hors de la liste : le menu s’affi
 test('C2.10 plusieurs articles en « PCE » : pas de champ, l’unité « u » part (le code, jamais « PCE »)', async ({ page }) => {
   await ouvrirFenetre(page, { a3: 'PCE', a4: 'pce' });
   await expect(champUnite(page)).toBeHidden();
-  await expect(page.locator('.dialogue-association')).toContainText('Unité : u.');
+  await expect(page.locator('.dialogue-association')).toContainText('Unité : unité.');
   await page.locator('[data-role="assoc-coef"]').nth(0).fill('1');
   await page.locator('[data-role="assoc-coef"]').nth(1).fill('1');
   await enregistrer(page).click();
@@ -106,4 +109,12 @@ test('C2.13 liste des unités illisible : le champ texte d’avant et la ligne d
   await enregistrer(page).click();
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   expect(await creations(page)).toEqual(['sac']);
+});
+
+test('C2.9 liste des unités lente : à son arrivée, « Coef. » suit la même règle que si elle était déjà lue (« MTR » hors liste : pas de 1 pré-rempli)', async ({ page }) => {
+  await ouvrirFenetre(page, { a3: 'MTR', a4: 'kg' }, { retardUnites: 6000 });
+  await expect(page.locator('[data-role="assoc-coef"]').nth(0)).toHaveValue('1'); // liste pas encore là : l'unité lue « MTR » pré-remplit, comme avant
+  await expect(champUnite(page)).toHaveValue('', { timeout: 12000 });
+  await expect(page.locator('[data-role="assoc-coef"]').nth(0)).toHaveValue('');
+  await expect(enregistrer(page)).toBeDisabled();
 });

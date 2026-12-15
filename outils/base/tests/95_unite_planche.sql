@@ -52,12 +52,16 @@ create temp table planche_95 as select public.creer_article_reference('Planche d
 grant select on planche_95 to public;
 reset role;
 
--- Le retour arrière REFUSE maintenant (une ligne en planche) : son erreur est attendue, la transaction est annulée, la liste garde planche.
-begin;
+-- Le retour arrière REFUSE maintenant (une ligne en planche) : joué SANS transaction (relecture Fable de la PR 1150), son message est attendu et la liste garde planche
+-- (le contrôle et le remplacement de la fonction sont dans le même bloc : rien n'est à moitié fait).
 \set ON_ERROR_STOP 0
 \ir ../scripts/095-revenir.sql
 \set ON_ERROR_STOP 1
-rollback;
+select (:'LAST_ERROR_MESSAGE' like '095-revenir : refusé%') as revenir_refuse_95 \gset
+\if :revenir_refuse_95
+\else
+do $$ begin raise exception 'C2.3 : 095-revenir.sql aurait dû refuser (une ligne en planche)'; end $$;
+\endif
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 do $$
 begin
