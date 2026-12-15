@@ -14,6 +14,7 @@ import { reglagesExportArticles, fichierArticles } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { reglagesPeriodeAchats } from '../achatscommun/reglage-periode.js';
 import { adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { memoireArticles } from './memoire.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -104,5 +105,5 @@ export function afficher(conteneur, segs, ctx = {}) {
   return quitter;
 }
 
-/** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); }
+/** Arrêt du module (index.js, `arreter` : déconnexion, changement d'espace) : l'écran monté, et la mémoire des onglets (PERF1 · P1) est vidée. */
+export function arreterEcrans() { quitter(); memoireArticles.vider(); }

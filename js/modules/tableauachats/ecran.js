@@ -7,9 +7,13 @@ import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_HAUSSES, ROUTE_TABLEAU } from './compteur-hausses.js';
 import { lirePeriodeAchats, recompterNegociations } from '../achatscommun/periode-base.js';
 import { verifierAcces } from '../../os/acces-base.js';
+import { memoireTableau } from './memoire.js';
+/** PERF1 · P1 : le texte du rond pendant la lecture des prix (même texte que l'onglet « Prix » et la courbe des fiches). */
+const TEXTE_CHARGEMENT_PRIX = 'Chargement des prix…';
+import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
-import { lireDonnees, lirePrix, lirePoids, lireCalculsPrix, lireFournisseurs, compterHaussesATraiter, lireNegociationsPourCartes } from './donnees.js';
+import { cleBaseTableau, lireDonnees, lirePrix, lirePoids, lireCalculsPrix, lireFournisseurs, compterHaussesATraiter, lireNegociationsPourCartes } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
 import { FILTRES_PAR_ONGLET, STATUT_A_VALIDER, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFactures, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, texteHorsPeriode, valeursDistinctes } from './filtrage.js';
 import { exporterFichier } from './export.js';
@@ -60,7 +64,13 @@ const blocErreur = (texte, reessayer) => h('div', { class: 'etat-vide carte-sect
  * `vues` (PR P9) : { aVues, vueId, surHausses, avis, etatDepart, surEtat } allume la page à vues de « Prix et hausses » (bouton « Vue ▾ », phrase, état gardé) ; null = l'écran d'avant, à l'identique.
  * `lireLesCalculs` (C12, suite de la PR 892) : le calcul du surcoût en deux montants (vue 047), lu APRÈS l'affichage des prix ; ne lève jamais (null en échec).
  */
-export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations, surPremierNombre = null, vues = null } = {}) {
+export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireLesPrix = lirePrix, lireLePoids = lirePoids, lireLesCalculs = lireCalculsPrix, lireLesFournisseurs = lireFournisseurs, verifier = verifierAcces, chargerEcharts, hausses = false, lireLaPeriode = lirePeriodeAchats, compterATraiter = compterHaussesATraiter, lireLesNegociations = lireNegociationsPourCartes, compterLesNegociations = recompterNegociations, surPremierNombre = null, vues = null, memoireOnglets = memoireTableau } = {}) {
+  // PERF1 · P1 : la page « Prix en hausse » garde son dernier état lu (mémoire du module) : au retour dans l'onglet, il s'affiche tout de suite et les prix sont relus en arrière-plan.
+  // Le tableau de bord (sans `hausses`) garde son chargement d'avant.
+  const cleMemoire = () => (hausses ? cleInstantane({ cleBase: cleBaseTableau }, 'prix-en-hausse') : null);
+  const instantane = hausses ? memoireOnglets?.retrouver(cleMemoire()) ?? null : null;
+  let luA = null;
+  let relectureRatee = false; // la relecture d'arrière-plan des prix a échoué : le dernier état reste, avec son heure
   const page = h('div', { class: 'page page-liste page-tableauachats', dataset: { module: 'achats' } });
   vider(conteneur);
   conteneur.append(page);
@@ -179,6 +189,33 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   const surTouche = (e) => { if (e.key === 'Escape' && plein) basculerPlein(false); };
   document.addEventListener('keydown', surTouche);
 
+  /** Range le dernier état lu dans la mémoire du module (PERF1 · P1) : les prix (avec leurs calculs et négociations posés dessus), les factures et le « Poids € ». */
+  function garderInstantane() {
+    if (!hausses || !prix.donnees) return;
+    memoireOnglets?.garder(cleMemoire(), { prix: prix.donnees, donnees, poids: poids.etat === 'ok' || poids.etat === 'absent' ? poids : null });
+  }
+  /** PERF1 · P1 : l'instantané se dessine tout de suite (la période de la session est déjà connue), puis l'accès, la période et les prix sont relus en arrière-plan. */
+  async function demarrerDepuisInstantane(v) {
+    prix = { donnees: v.prix, erreur: null, chargement: false }; prixDemande = true;
+    if (v.donnees) donnees = v.donnees;
+    if (v.poids) { poids = v.poids; poidsDemande = true; }
+    luA = instantane.quand;
+    memoire = memoireParDefaut();
+    pret = true;
+    remplir(corps, liste ? null : barre, zone);
+    majExport();
+    choisir(onglet, true);
+    rendrePremierNombre(v.prix?.aTraiter ? v.prix.aTraiter.size : null);
+    let etat = 'illisible';
+    try { etat = (await verifier(false)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
+    if (!vivant) return;
+    if (etat !== 'connecte') { memoireOnglets?.oublier(cleMemoire()); pret = false; remplir(corps, h('p', { class: 'aide' }, AIDE), carteAcces(etat, (f) => demarrer(f))); return; }
+    await lireLaPeriode();
+    if (!vivant) return;
+    await chargerLesPrix({ arrierePlan: true });
+    if (vivant) lancerCharger();
+  }
+
   // ---- lectures
   async function demarrer(forcer = false) {
     remplir(corps, chargement(TEXTE_CHARGEMENT));
@@ -186,6 +223,7 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     if (etat !== 'connecte') { rendrePremierNombre(null); remplir(corps, h('p', { class: 'aide' }, AIDE), carteAcces(etat, (f) => demarrer(f))); return; }
+    if (hausses) remplir(corps, chargement(TEXTE_CHARGEMENT_PRIX)); // PERF1 · P1 : l'accès est vérifié, le rond dit maintenant ce qu'il lit
     // Plan C8 : la période de l'espace est lue AVANT le premier affichage (le filtre Période de « Prix et hausses » et la courbe en dépendent). Ne lève jamais (12 sans la vue).
     // Étape 3 (c) : elle part en même temps que la lecture de l'onglet de départ (les prix pour tableau/hausses, sinon les factures) ; rien ne se dessine avant les deux (`pret`).
     const periode = lireLaPeriode();
@@ -217,7 +255,7 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     const n = ++numero;
     enCours = true; erreur = null;
     majBarre(); if (ONGLETS_FACTURES.includes(onglet)) majContenu(); // l'onglet des prix ne se redessine pas (une carte ouverte, le focus et les graphiques restent)
-    try { const d = await lire(); if (!vivant || n !== numero) return; donnees = d; } catch (e) {
+    try { const d = await lire(); if (!vivant || n !== numero) return; donnees = d; garderInstantane(); } catch (e) {
       if (!vivant || n !== numero) return;
       erreur = e?.code === 'reconnexion' ? 'reconnexion' : 'lecture';
       console.warn('Tableau de bord : lecture impossible', e?.code ?? e?.message);
@@ -225,12 +263,28 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     enCours = false;
     majBarre(); majFiltres(); if (ONGLETS_FACTURES.includes(onglet)) majContenu(); // sur Prix, Lignes ou Fournisseurs : seulement la barre et les filtres (la liste des chantiers)
   }
-  async function chargerLesPrix() {
+  /** `arrierePlan` (PERF1 · P1) : relecture d'un instantané déjà affiché : rien ne se redessine pendant la lecture, ni après si les prix n'ont pas changé. */
+  async function chargerLesPrix({ arrierePlan = false } = {}) {
     const n = ++numeroPrix;
     prix = { ...prix, erreur: null, chargement: true };
-    majBarre(); if (onglet === 'prix' || onglet === 'lignes' || onglet === 'fournisseurs') majContenu();
+    majBarre(); if (!arrierePlan && (onglet === 'prix' || onglet === 'lignes' || onglet === 'fournisseurs')) majContenu();
     try {
-      const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant) { rendrePremierNombre(null); return; } if (n !== numeroPrix) return; prix = { donnees: d, erreur: null, chargement: false };
+      const [d] = await Promise.all([lireLesPrix(), chargerMoi()]); if (!vivant) { rendrePremierNombre(null); return; } if (n !== numeroPrix) return;
+      luA = Date.now();
+      const ancien = prix.donnees;
+      if (arrierePlan && !relectureRatee && ancien && memesDonnees({ ...ancien, calculs: undefined, negociations: undefined }, d)) {
+        // Mêmes prix : l'affichage reste tel quel ; les négociations et le calcul du surcoût sont relus sur place (seules leurs zones se redessinent).
+        prix = { donnees: ancien, erreur: null, chargement: false };
+        if (ancien.aTraiter) annoncerCompteur(CLE_COMPTEUR_HAUSSES, ancien.aTraiter.size);
+        garderInstantane();
+        majBarre();
+        void chargerLesNegociations(ancien);
+        void chargerLesCalculs(ancien);
+        return;
+      }
+      relectureRatee = false;
+      prix = { donnees: d, erreur: null, chargement: false };
+      garderInstantane();
       rendrePremierNombre(d?.aTraiter ? d.aTraiter.size : null); // étape 3 : le menu reprend ce nombre (null : il recompte lui-même)
       if (d?.aTraiter) annoncerCompteur(CLE_COMPTEUR_HAUSSES, d.aTraiter.size); // plan C8 : le menu dit le même nombre que la pastille « À décider » (même vue)
       if (poidsVoulu && !poidsDemande) chargerLePoids(); // A87 : le « Poids € » (vue lente) ne part qu'une fois les prix lus
@@ -241,7 +295,9 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
       if (n !== numeroPrix) return;
       console.warn('Tableau de bord : prix illisibles', e?.code ?? e?.message);
       rendrePremierNombre(null); // lecture ratée : le menu recompte lui-même (filet)
-      prix = { donnees: prix.donnees, erreur: e?.code === 'reconnexion' ? 'reconnexion' : 'lecture', chargement: false };
+      if (e?.code === 'reconnexion') memoireOnglets?.oublier(cleMemoire());
+      if (arrierePlan && prix.donnees && e?.code !== 'reconnexion') relectureRatee = true;
+      prix = { donnees: e?.code === 'reconnexion' && arrierePlan ? null : prix.donnees, erreur: e?.code === 'reconnexion' ? 'reconnexion' : 'lecture', chargement: false };
     }
     majBarre(); majFiltres(); majContenu();
     apresPremierAffichagePrix();
@@ -257,7 +313,9 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     let c = null;
     try { c = await lireLesCalculs(); } catch (e) { console.warn('Prix et hausses : calcul du surcoût en deux montants indisponible', e?.code ?? e?.message); c = null; }
     if (!vivant || prix.donnees !== d) return;
+    if (c === null && d.calculs) return; // PERF1 · P1 : une relecture ratée garde le calcul déjà affiché
     d.calculs = c ?? null;
+    garderInstantane();
     if (onglet === 'prix' && surCalculs) surCalculs();
   }
   /**
@@ -280,6 +338,7 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     const r = await lireLePoids();
     if (!vivant) return;
     poids = { etat: r.etat, classes: r.classes, tronque: Boolean(r.tronque) };
+    garderInstantane();
     if (onglet === 'prix' && surPoids) surPoids();
   }
   async function chargerLesFournisseurs() {
@@ -367,7 +426,7 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
     if (s.erreur && !s.donnees) return blocErreur(TEXTE_ERREUR[nom], relire);
     if (!s.donnees) return chargement(onglet === 'lignes' ? 'Chargement des lignes d’achat…' : onglet === 'prix' ? 'Chargement des prix…' : onglet === 'fournisseurs' ? 'Chargement des fournisseurs…' : 'Chargement des tableaux…');
     const avis = [];
-    if (s.erreur) avis.push(alerte('L’actualisation a échoué : les chiffres affichés datent de la lecture précédente.'));
+    if (s.erreur) avis.push(alerte(s === prix && relectureRatee ? texteRelectureImpossible(luA) : 'L’actualisation a échoué : les chiffres affichés datent de la lecture précédente.'));
     if (s.donnees.message) avis.push(h('p', { class: 'ta-alerte', role: 'status', dataset: { role: 'plafond' } }, s.donnees.message));
     // Fournisseurs lit aussi les lignes de prix : si cette lecture a touché le plafond, on le dit aussi (une seule fois si c'est le même message).
     if (onglet === 'fournisseurs' && prix.donnees && prix.donnees.message && prix.donnees.message !== s.donnees.message) avis.push(h('p', { class: 'ta-alerte', role: 'status', dataset: { role: 'plafond-prix' } }, prix.donnees.message));
@@ -392,7 +451,7 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
   const surSysteme = () => { if (donnees || prix.donnees || fourn.donnees) majContenu(); };
   systemeSombre?.addEventListener?.('change', surSysteme);
 
-  demarrer();
+  if (instantane?.valeur?.prix) void demarrerDepuisInstantane(instantane.valeur); else demarrer();
   return () => {
     vivant = false;
     rendrePremierNombre(null); // écran quitté avant la fin : le menu recompte lui-même

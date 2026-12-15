@@ -86,6 +86,17 @@ const enVol = new Map();
  */
 let generationEcritures = 0;
 
+/**
+ * PERF1 · P1 : les POST qui ne sont PAS des écritures (fonctions de lecture, préférences d’affichage de la personne, demande de ticket, liens de PDF, actions de lecture de la porte, demandes d'« état ») :
+ * ils ne vident pas les instantanés des écrans. En cas de doute, un POST compte comme une écriture (l'écran relit : jamais d'état périmé montré pour rien).
+ */
+const POST_DE_LECTURE = [/^\/rest\/v1\/rpc\/(lister_|liste_|demander_ticket_|enregistrer_preference_|retirer_preference_)/, /^\/storage\//, /^\/action\/(rechercher_|compteurs_|[a-z0-9]+_(lire|apercu|exporter)_|[a-z0-9]+_reprise_(lire|apercu))/];
+export function estEcriture(chemin, corps) {
+  if (POST_DE_LECTURE.some((r) => r.test(String(chemin)))) return false;
+  if (corps && typeof corps === 'object' && (corps.etat === true || corps.etape === 'etat')) return false;
+  return true;
+}
+
 function cleReseau(fetchImpl) {
   if (typeof fetchImpl !== 'function') return 'navigateur';
   if (!numerosReseau.has(fetchImpl)) numerosReseau.set(fetchImpl, prochainNumeroReseau++);
@@ -154,8 +165,24 @@ async function lectureCommune(cleFile, cleLecture, tache) {
 export function pendantUneEcriture(geste) {
   return async (...args) => {
     generationEcritures += 1;
-    try { return await geste(...args); } finally { generationEcritures += 1; }
+    try { return await geste(...args); } finally { generationEcritures += 1; annoncerEcriture(); }
   };
+}
+
+/**
+ * PERF1 · P1 : signal « une écriture vient de se terminer » (réussie ou non : une écriture en échec a pu écrire une partie). Les mémoires des écrans des Achats
+ * (js/modules/achatscommun/instantanes.js) s'y abonnent et oublient leurs instantanés : un écran rouvert après une écriture relit ses données au lieu de montrer l'ancien état.
+ * Aucune donnée n'y passe. Un écouteur en panne n'empêche pas les autres.
+ */
+const ecouteursEcriture = new Set();
+function annoncerEcriture() {
+  for (const f of [...ecouteursEcriture]) { try { f(); } catch { /* un écouteur en panne n'empêche pas les autres */ } }
+}
+/** S'abonne au signal des écritures ; rend la fonction pour se désabonner. */
+export function surEcritureFaite(f) {
+  if (typeof f !== 'function') return () => {};
+  ecouteursEcriture.add(f);
+  return () => { ecouteursEcriture.delete(f); };
 }
 
 /** État de la file (tests et repères de performance) : lectures en vol et en attente, toutes files confondues. */
@@ -207,7 +234,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     // Lecture : file de 3 et lectures identiques partagées. Écriture : tout de suite, et la génération change avant et après (une lecture d'avant n'est plus réutilisée).
     if (methode === 'GET' && corps === undefined) return lectureCommune(cleFile, JSON.stringify([url.toString(), cle, jeton, en]), envoyer);
     generationEcritures += 1;
-    try { return await envoyer(); } finally { generationEcritures += 1; }
+    try { return await envoyer(); } finally { generationEcritures += 1; if (estEcriture(chemin, corps)) annoncerEcriture(); }
   }
 
   /** L'envoi lui-même et la lecture de la réponse (une lecture garde sa place dans la file jusqu'à la réponse lue). */

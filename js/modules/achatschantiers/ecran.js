@@ -11,6 +11,8 @@ import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
+import { memoireChantiers } from './memoire.js';
+import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { enteteListe, barreListe, basculeVues } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
@@ -116,8 +118,14 @@ function criteresDepart(etat) {
  * `seul` : identifiant d'un chantier (adresse « achatschantiers/liste/<id> », ouverte par une petite maison du village de l'accueil) : l'écran ne montre que lui,
  * archivé ou non, quelle que soit la vue, avec une pastille « Chantier : … » dont la croix ramène à la liste complète. Absent de la liste : un état vide calme.
  */
-export function rendreEcran(conteneur, { seul = null, poste = null } = {}) {
+export function rendreEcran(conteneur, { seul = null, poste = null, memoire = memoireChantiers } = {}) {
   let vivant = true;
+  // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
+  const cleMemoire = () => cleInstantane(clientBase(), 'chantiers-liste');
+  const instantane = memoire?.retrouver(cleMemoire()) ?? null;
+  let luA = null;
+  let relectureRatee = false;
+  let favorisLus = null;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
   let chantiers = [];
   let chiffres = null; // Map (identifiant -> ligne de la vue des chiffres) ; null = lecture impossible
@@ -175,35 +183,42 @@ export function rendreEcran(conteneur, { seul = null, poste = null } = {}) {
   const montrerErreurAction = (message) => { erreurAction.textContent = message ?? ''; erreurAction.hidden = !message; };
 
   // ------------------------------------------------------------ lecture
-  async function verifier(forcer = false) {
-    etatAcces = 'chargement'; lecture = 'chargement'; rendre();
+  async function verifier(forcer = false, enArrierePlan = false) {
+    // PERF1 · P1 : avec un instantané, la liste est déjà affichée : ni rond ni texte de chargement, la lecture se fait en arrière-plan.
+    if (!enArrierePlan) { etatAcces = 'chargement'; lecture = 'chargement'; rendre(); }
     let etat = 'illisible';
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     etatAcces = etat;
-    if (etat === 'connecte') await charger(false); else rendre();
+    if (etat === 'connecte') await charger(enArrierePlan, enArrierePlan); else { memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); }
   }
 
   /** Lit les chantiers (obligatoire), puis les chiffres du budget et les favoris (facultatifs : leur échec ne bloque pas la liste). `silencieux` : relecture après une écriture (pas d'écran de chargement). */
-  async function charger(silencieux) {
+  async function charger(silencieux, arrierePlan = false) {
     const numero = ++numeroLecture; // une lecture plus récente rend celle-ci caduque : sa réponse tardive est ignorée
     if (!silencieux) { lecture = 'chargement'; rendre(); }
     const d = donnees();
     const [c, ch, fa] = await Promise.allSettled([d.chargerChantiers(), d.chargerChiffres(), d.chargerFavoris()]);
     if (!vivant || numero !== numeroLecture) return;
+    const avant = arrierePlan ? [chantiers, chiffres, favorisDispo, favorisLus, avertissement] : null;
+    const etaitRatee = relectureRatee;
     if (c.status === 'fulfilled') {
       chantiers = c.value.chantiers; lecture = 'ok';
       avertissement = c.value.tronque ? c.value.message : '';
+      luA = Date.now(); relectureRatee = false;
     } else if (c.reason?.code === 'reconnexion') {
-      etatAcces = 'reconnexion'; rendre(); return;
+      etatAcces = 'reconnexion'; memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); return;
     } else if (!silencieux) {
       console.warn('Chantiers : lecture impossible', c.reason?.code ?? c.reason?.message);
       lecture = 'erreur';
-    }
+    } else if (arrierePlan) relectureRatee = true; // PERF1 · P1 : relecture d'arrière-plan ratée : le dernier état reste, avec son heure
     // Relecture silencieuse (après une écriture) : si la vue des chiffres ou les favoris échouent, on garde ce qui était déjà affiché.
     if (ch.status === 'fulfilled') chiffres = ch.value.chiffres; else if (!silencieux) chiffres = null;
     if (ch.status === 'fulfilled' && ch.value.tronque) avertissement = avertissement || ch.value.message;
-    if (fa.status === 'fulfilled') { favorisDispo = true; favoris.charger(fa.value); } else if (!silencieux) favorisDispo = false;
+    if (fa.status === 'fulfilled') { favorisDispo = true; favorisLus = fa.value; favoris.charger(fa.value); } else if (!silencieux) { favorisDispo = false; favorisLus = null; }
+    if (lecture === 'ok' && c.status === 'fulfilled') memoire?.garder(cleMemoire(), { chantiers, chiffres, favorisDispo, favorisLus, avertissement });
+    // PERF1 · P1 : une relecture d'arrière-plan qui rend les mêmes données ne redessine rien (aucun clignotement).
+    if (avant && !etaitRatee && !relectureRatee && memesDonnees(avant, [chantiers, chiffres, favorisDispo, favorisLus, avertissement])) return;
     rendre();
   }
 
@@ -322,8 +337,8 @@ export function rendreEcran(conteneur, { seul = null, poste = null } = {}) {
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     boutonNouveau.disabled = !pret;
     barre.element.hidden = !(pret && chantiers.length > 0);
-    avis.hidden = !(pret && avertissement) && !(pret && !favorisDispo);
-    avis.textContent = !pret ? '' : [avertissement, favorisDispo ? '' : 'Les favoris ne sont pas disponibles pour l’instant.'].filter(Boolean).join(' ');
+    avis.hidden = !(pret && avertissement) && !(pret && !favorisDispo) && !(pret && relectureRatee);
+    avis.textContent = !pret ? '' : [relectureRatee ? texteRelectureImpossible(luA) : '', avertissement, favorisDispo ? '' : 'Les favoris ne sont pas disponibles pour l’instant.'].filter(Boolean).join(' ');
     remplir(compteur, '');
     if (etatAcces === 'chargement' || (etatAcces === 'connecte' && lecture === 'chargement')) { remplir(zone, chargement()); boutonExport.disabled = true; return; }
     if (etatAcces !== 'connecte') { dessinerEtatAcces(zone, etatAcces, (forcer) => verifier(forcer)); boutonExport.disabled = true; return; }
@@ -442,7 +457,15 @@ export function rendreEcran(conteneur, { seul = null, poste = null } = {}) {
   let imageDefilement = 0;
   const surDefilement = () => { if (!poste || imageDefilement) return; imageDefilement = requestAnimationFrame(() => { imageDefilement = 0; if (vivant) garderEtat(true); }); };
   if (poste) conteneur.addEventListener('scroll', surDefilement, { passive: true });
-  rendre();
-  void verifier(false);
+  // PERF1 · P1 : l'instantané (s'il y en a un) remet tout de suite la liste de la visite d'avant, dessinée juste après le montage (après la remise à zéro du défilement
+  // faite par ecrans.js, pour que la position gardée soit reprise) ; elle est relue en arrière-plan.
+  if (instantane?.valeur) {
+    const v = instantane.valeur;
+    chantiers = v.chantiers ?? []; chiffres = v.chiffres ?? null; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null; avertissement = v.avertissement ?? '';
+    if (favorisDispo && favorisLus) favoris.charger(favorisLus);
+    etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand;
+    queueMicrotask(() => { if (vivant) rendre(); });
+  } else rendre();
+  void verifier(false, !!instantane?.valeur);
   return () => { vivant = false; arreterFavoris(); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
 }

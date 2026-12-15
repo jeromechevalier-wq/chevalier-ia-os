@@ -18,6 +18,11 @@ import { lireContestations, lireTousResultatsContestations } from '../achatscomm
 export * from './colonnes.js';
 
 /** Factures (sans les refusées archivées) et chantiers. Renvoie { factures, chantiers, tronque, message }. Lève l'erreur de la couche d'accès. */
+/** PERF1 · P1 : la clé de la base visée (adresse et espace, jamais de secret) pour la mémoire de l'écran ; null si la base n'est pas réglée (rien n'est gardé). */
+export function cleBaseTableau() {
+  try { const c = clientBase(); return c.cleBase(); } catch { return null; }
+}
+
 export async function lireDonnees() {
   await connexionPrete();
   const base = clientBase();

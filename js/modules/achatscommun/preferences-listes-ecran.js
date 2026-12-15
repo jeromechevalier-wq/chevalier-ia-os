@@ -23,11 +23,14 @@ const RELECTURES_MAX = 5;
  *  `vueFournie()` : la vue fournie en cours { id, colonnes? (ses colonnes par défaut) }.
  * `ecouter(f)` : `f(quoi)` est appelée quand l'écran doit se redessiner (`quoi` : 'colonnes', 'vues' ou 'vue-retiree').
  */
-export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFournis = [], lireEtat, raisonIllisible = '', client = clientBase, pageDeDepart = null, colonneTriee = () => null, vueFournie }) {
-  let choixListe = null; // l'ancien choix de colonnes commun à toutes les vues (clé « defaut »), ou null
-  let parVue = {}; // les choix de colonnes de chaque vue fournie (même clé « defaut »)
-  let brut = null; // le contenu de la clé « defaut » tel que lu (recopié à l'écriture)
-  let vues = []; // les vues de la personne
+export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFournis = [], lireEtat, raisonIllisible = '', client = clientBase, pageDeDepart = null, colonneTriee = () => null, vueFournie, depart = null }) {
+  // PERF1 · P1 : `depart` = les préférences déjà lues à la visite d'avant (instantané de l'écran) : les colonnes et « Mes vues » s'affichent tout de suite ; la lecture
+  // (`charger`) a quand même lieu et remplace ces valeurs. Une écriture attend toujours une lecture réussie de CETTE visite (règle de sûreté ci-dessus).
+  const dep = depart && typeof depart === 'object' ? depart : null;
+  let choixListe = dep?.choixListe ?? null; // l'ancien choix de colonnes commun à toutes les vues (clé « defaut »), ou null
+  let parVue = dep?.parVue ?? {}; // les choix de colonnes de chaque vue fournie (même clé « defaut »)
+  let brut = dep?.brut ?? null; // le contenu de la clé « defaut » tel que lu (recopié à l'écriture)
+  let vues = Array.isArray(dep?.vues) ? dep.vues : []; // les vues de la personne
   let active = null; // la vue de la personne affichée, ou null (une vue fournie)
   let lecture = 'attente'; // attente | lecture | ok | erreur
   let lectureEnCours = null; // la promesse de la lecture en cours (une seule à la fois)
@@ -191,5 +194,7 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
     ecouter: (f) => { ecouteur = typeof f === 'function' ? f : () => {}; },
     charger: (forcer = false) => { void charger(forcer); }, enregistrerNouvelle, retirer,
     arreter: () => { vivant = false; },
+    /** PERF1 · P1 : ce qui a été lu (pour l'instantané de l'écran), ou null tant que la lecture n'a pas réussi. */
+    instantane: () => (lecture === 'ok' ? { choixListe, parVue, brut, vues } : null),
   };
 }

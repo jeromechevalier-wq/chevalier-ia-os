@@ -15,6 +15,8 @@ import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_FACTURES, ROUTE_LISTE, criteresDuFiltre, filtreEncorePose, nombreAExaminer } from './compteur-menu.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
+import { memoireFactures } from './memoire.js';
+import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { enteteListe, barreListe, basculeVues, boutonVue, phraseListe } from '../crm/barre-liste.js';
 import { texteAcces } from '../achatscommun/etat.js';
 import { creerDonnees, originesDeLaListe } from './donnees.js';
@@ -171,10 +173,16 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
  * `vues` (PR P2, page facture-dev ; P6 : la liste elle-même) : { vueId, etatDepart = null, surEtat = null, avis = null, aVues, ouvrirLigne = null } allume le mode « vues » : le titre est le bouton « Vue ▾ », la phrase remplace le compteur,
  * pas de Kanban ni de pastilles de filtres. `etatDepart` redessine l'écran à l'identique (objet d'état O1) ; `surEtat(etat)` reçoit l'état après chaque geste ; `avis` : une ligne d'avis ;
  * `aVues` : l'interrupteur de la page à vues (adresses canoniques, vues.js) ; `ouvrirLigne(f, { fichesLues })` : ce que fait l'ouverture d'une ligne. `vues = null` : l'écran d'avant. */
-export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
+export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = memoireFactures } = {}) {
   const dev = vues !== null;
   const depart = dev && vues.etatDepart && etatValide(vues.etatDepart) ? vues.etatDepart : null;
   let vivant = true;
+  // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
+  const cleMemoire = () => cleInstantane(clientBase(), 'factures-liste');
+  const instantane = memoire?.retrouver(cleMemoire()) ?? null;
+  let luA = null;
+  let relectureRatee = false; // la relecture d'arrière-plan a échoué : le dernier état reste, avec son heure
+  let favorisLus = null;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
   let toutes = [];
   let complete = true;
@@ -198,7 +206,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
   const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
   // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne (lecture facultative, la liste ne l'attend pas).
-  const prefs = dev ? creerPreferencesListe({ typeListe: 'facture', colonnes: COLONNES, etatValide, nomsFournis: VUES_FACTURES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie: () => vueParId(vueId) }) : null;
+  const prefs = dev ? creerPreferencesListe({ typeListe: 'facture', colonnes: COLONNES, etatValide, nomsFournis: VUES_FACTURES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie: () => vueParId(vueId), depart: instantane?.valeur?.prefs ?? null }) : null;
 
   const compteur = dev ? h('div', { class: 'zone-phrase', 'aria-live': 'polite' }) : h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
   const zoneTitre = dev ? h('div', { class: 'zone-titre-vue' }) : null;
@@ -230,25 +238,32 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   const majChampRecherche = () => { if (barre.champ.value !== criteres.recherche) barre.champ.value = criteres.recherche; };
 
   // ------------------------------------------------------------ lecture
-  async function verifier(forcer = false) {
-    etatAcces = 'chargement'; lecture = 'chargement'; rendre();
+  async function verifier(forcer = false, enArrierePlan = false) {
+    // PERF1 · P1 : avec un instantané, la liste est déjà affichée : ni rond ni texte de chargement, la lecture se fait en arrière-plan.
+    if (!enArrierePlan) { etatAcces = 'chargement'; lecture = 'chargement'; rendre(); }
     let etat = 'illisible';
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     etatAcces = etat;
-    if (etat === 'connecte') { void prefs?.charger(); await charger(false); } else rendre();
+    if (etat === 'connecte') { void prefs?.charger(); await charger(enArrierePlan, enArrierePlan); } else { memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); }
+  }
+
+  /** Range le dernier état lu de la liste dans la mémoire du module (PERF1 · P1). */
+  function garderInstantane() {
+    memoire?.garder(cleMemoire(), { toutes, complete, analysesLues, messageLecture, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus, prefs: prefs?.instantane() ?? null });
   }
 
   /** Lit les factures (obligatoire), puis le nombre de lignes et les favoris (facultatifs : leur échec ne bloque pas la liste). `silencieux` : relecture après une écriture. */
-  async function charger(silencieux) {
+  async function charger(silencieux, arrierePlan = false) {
     const numero = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
     const d = donnees();
     let lue;
     try { lue = await d.chargerFactures(); } catch (e) {
       if (!vivant || numero !== numeroLecture) return;
-      if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; rendre(); return; }
+      if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; memoire?.oublier(cleMemoire()); relectureRatee = false; rendre(); return; }
       console.warn('Factures : lecture impossible', e?.code ?? e?.message);
+      if (silencieux && arrierePlan) { relectureRatee = true; rendre(); return; } // PERF1 · P1 : relecture d'arrière-plan ratée : le dernier état reste, avec son heure
       if (silencieux) { peutEtreAncienne = true; rendre(); return; } // on garde ce qui était affiché, avec un avis
       lecture = 'erreur'; rendre();
       return;
@@ -260,6 +275,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
       lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }),
       typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([])]);
     if (!vivant || numero !== numeroLecture) return;
+    const avant = arrierePlan ? JSON.stringify([toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus]) : null;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
     testsLus = lue.testsLus === true;
     limiteLecture = lue.limiteLecture ?? null;
@@ -272,9 +288,15 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(toutes)));
     pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus);
     favorisDispo = fa.status === 'fulfilled';
+    favorisLus = favorisDispo ? fa.value : null;
     if (favorisDispo) favoris.charger(fa.value);
+    const etaitRatee = relectureRatee;
+    luA = Date.now(); relectureRatee = false;
+    garderInstantane();
     const aExaminer = nombreAExaminer(toutes, complete);
     if (aExaminer !== null) annoncerCompteur(CLE_COMPTEUR_FACTURES, aExaminer); // le compteur du menu suit la liste lue (A21), sans nouvelle lecture
+    // PERF1 · P1 : une relecture d'arrière-plan qui rend les mêmes données ne redessine rien (aucun clignotement).
+    if (!etaitRatee && avant !== null && memesDonnees(avant, JSON.stringify([toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus]))) return;
     rendre();
   }
 
@@ -482,6 +504,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
     if (pret && limiteLecture) mots.push(texteBandeauLimite(limiteLecture.limite, limiteLecture.nombre));
     if (pret && !analysesLues) mots.push(MESSAGE_ANALYSES_NON_LUES);
     if (pret && peutEtreAncienne) mots.push(MESSAGE_PEUT_ETRE_ANCIENNE);
+    if (pret && relectureRatee && !peutEtreAncienne) mots.push(texteRelectureImpossible(luA));
     if (pret && !favorisDispo) mots.push('Les favoris ne sont pas disponibles pour l’instant.');
     avis.hidden = mots.length === 0;
     avis.textContent = mots.join(' ');
@@ -637,7 +660,16 @@ export function rendreEcran(conteneur, { filtre = null, vues = null } = {}) {
   // PR P8 : les préférences arrivées (ou changées) redessinent le titre et le tableau ; la liste ne les a pas attendues.
   prefs?.ecouter(() => { if (!vivant) return; majTitre(); rendre(); });
   if (dev) majTitre();
+  // PERF1 · P1 : l'instantané (s'il y en a un) remet tout de suite la liste de la visite d'avant ; elle est relue en arrière-plan.
+  if (instantane?.valeur) {
+    const v = instantane.valeur;
+    toutes = v.toutes ?? []; complete = v.complete !== false; analysesLues = v.analysesLues !== false; messageLecture = v.messageLecture ?? ''; testsLus = v.testsLus === true;
+    limiteLecture = v.limiteLecture ?? null; fichesLues = v.fichesLues === true; essais = v.essais ?? null; pastilles = v.pastilles ?? {}; favorisDispo = v.favorisDispo === true; favorisLus = v.favorisLus ?? null;
+    if (favorisDispo && favorisLus) favoris.charger(favorisLus);
+    if (!testsLus && criteres.tests) criteres = { ...criteres, tests: '' };
+    etatAcces = 'connecte'; lecture = 'ok'; luA = instantane.quand;
+  }
   rendre();
-  void verifier(false);
+  void verifier(false, !!instantane?.valeur);
   return () => { vivant = false; arreterFavoris(); prefs?.arreter(); };
 }

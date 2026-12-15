@@ -21,6 +21,9 @@ import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
 import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
+import { memoireArticles } from './memoire.js';
+import { cleBaseArticles } from './donnees.js';
+import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { barreListe, enteteListe, boutonVue } from '../crm/barre-liste.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { BULLE_VUE_ILLISIBLE } from '../achatscommun/vues-communes.js';
@@ -133,8 +136,11 @@ export function departGarde(etat) {
 /** `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) : un clic de ligne d'un article groupé ouvre l'ONGLET de l'article ; sans lui, la fenêtre « Groupe » comme avant (repli). Il garde aussi la recherche, les filtres, le tri et le défilement de la liste (`poste.garder`).
  *  `ouvrirGroupe` : identifiant d'un article interne (adresse `achatsarticles/liste/groupe/<id>`, « Modifier » de la fiche) : la fenêtre « Groupe » s'ouvre dès la première lecture, puis l'adresse redevient celle de la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireTousLesSurcouts = lireTousSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesHausses = lireDetailsHausse, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireTousLesSurcouts = lireTousSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesHausses = lireDetailsHausse, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true, memoire = memoireArticles } = {}) {
   let vivant = true;
+  // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
+  const cleMemoire = () => cleInstantane({ cleBase: cleBaseArticles }, 'articles-liste');
+  const instantane = memoire?.retrouver(cleMemoire()) ?? null;
   // C2 : la liste des unités de la base (menu « Unité de l'article interne » de la fenêtre d'un groupe), lue une fois par ouverture de l'écran, dès son ouverture
   // (une petite fonction de la base) : la fenêtre la trouve déjà lue. Un échec se retente à la fenêtre suivante.
   const obtenirUnites = chargeurUnitesBase();
@@ -170,7 +176,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     let r;
     try { r = await lireTousLesSurcouts(); } catch { r = 'panne'; }
     if (!vivant || mien !== numeroSurcouts) return;
+    if (silencieux && surcoutsLus instanceof Map && !(r instanceof Map) && r !== 'trop') return; // PERF1 · P1 : une relecture ratée garde les surcoûts affichés
     surcoutsLus = r instanceof Map ? r : (r === 'trop' ? 'trop' : 'panne');
+    garderInstantane();
     maj();
   }
   // ---------------------------------------------------------------- état
@@ -240,11 +248,13 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     let r = null;
     try { r = await lireLesStatuts(); } catch (e) { console.warn('Articles : négociations indisponibles', e?.code ?? e?.message); }
     if (!vivant || mien !== numeroStatuts) return;
+    if (r === null && statuts instanceof Map) return; // PERF1 · P1 : une relecture ratée garde les négociations affichées (« Réessayer » seulement sans rien à montrer)
     statuts = statutsParArticle(r ?? null);
     if (lectureHausses && statuts instanceof Map) void lancerHausses();
+    garderInstantane();
     maj();
   }
-  const prefs = creerPreferencesListe({ typeListe: TYPE_LISTE, colonnes: COLONNES_ARTICLES, etatValide, nomsFournis: VUES_ARTICLES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE,
+  const prefs = creerPreferencesListe({ typeListe: TYPE_LISTE, colonnes: COLONNES_ARTICLES, etatValide, nomsFournis: VUES_ARTICLES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, depart: instantane?.valeur?.prefs ?? null,
     colonneTriee: () => COLONNES_ARTICLES.find((c) => c.tri === tri.critere)?.id ?? null, vueFournie: () => vueArticles(vueId) });
   const colonnesAffichees = () => prefs.ids().map((id) => COLONNES_ARTICLES.find((c) => c.id === id)).filter(Boolean);
   const etatCourant = () => ({ typeListe: TYPE_LISTE, vue: vueId, filtresAjoutes: filtresDeVue(criteres), recherche: criteres.recherche, tri: { critere: tri.critere, sens: tri.sens }, page: null, ligneOuverte: null });
@@ -317,6 +327,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const blocErreurAction = h('p', { class: 'erreur', role: 'alert', hidden: true });
   const blocTronque = h('p', { class: 'erreur', role: 'alert', hidden: true }, TEXTE_TRONQUE);
   const zoneEtat = h('div', { dataset: { role: 'zone-etat' } });
+  // PERF1 · P1 : la relecture d'arrière-plan a échoué ; le dernier état lu reste affiché, avec son heure.
+  const blocRelecture = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'relecture-impossible' } });
   const zoneVide = h('div', { class: 'etat-vide carte-section', role: 'status', hidden: true });
   const zoneTableau = h('div', { class: 'zone-affaires' });
   const barreAction = h('div', { class: 'barre-action-articles', role: 'region', 'aria-label': 'Articles cochés', hidden: true });
@@ -341,7 +353,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const zoneContenu = h('div', { dataset: { role: 'zone-contenu' }, hidden: true }, barre.element, blocSurcouts, zoneStatuts, zoneVide, zoneTableau, barreAction);
 
   page.append(entete,
-    blocSuggestions, blocIA, blocErreurAction, blocTronque, zoneEtat, zoneContenu);
+    blocSuggestions, blocIA, blocErreurAction, blocTronque, blocRelecture, zoneEtat, zoneContenu);
   vider(conteneur);
   conteneur.append(page);
 
@@ -350,6 +362,24 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const liste = () => (donnees ? listeDe(donnees) : []);
   // 040 : l'adresse de la personne connectée (« Refusé par toi ») ; vide tant qu'elle n'est pas lue (la pastille dit alors le prénom).
   let moi = '';
+  // PERF1 · P1 : l'instantané (s'il y en a un) remet tout de suite la liste, le « Poids € », les surcoûts et les négociations de la visite d'avant.
+  let luA = null; // heure de la dernière lecture réussie de la liste
+  function garderInstantane() {
+    if (!donnees || !memoire) return;
+    memoire.garder(cleMemoire(), { donnees, poidsEtat: poidsEtat === 'ok' || poidsEtat === 'absent' ? poidsEtat : null, poidsLu, surcoutsLus: surcoutsLus instanceof Map || surcoutsLus === 'trop' ? surcoutsLus : undefined,
+      statuts: statuts instanceof Map ? statuts : undefined, moi, prefs: prefs.instantane() });
+  }
+  function montrerRelecture(ratee) {
+    blocRelecture.hidden = !ratee || !donnees;
+    blocRelecture.textContent = ratee && donnees ? texteRelectureImpossible(luA) : '';
+  }
+  if (instantane) {
+    const v = instantane.valeur;
+    donnees = v.donnees; poidsEtat = v.poidsEtat; poidsLu = v.poidsLu ?? poidsLu; surcoutsLus = v.surcoutsLus; statuts = v.statuts; moi = v.moi ?? '';
+    luA = instantane.quand;
+    chargement = false;
+    poserDepart();
+  }
   // 040 : les refus en cours de la lecture, pour la pastille « Refusé par … » et la fenêtre Association. Les noms des membres de l'espace ne sont pas lus
   // ici (module à un seul compte, sans identifiant d'espace) : le prénom vient de l'adresse (prenomDe, repli b).
   const contexteRefus = () => ({ parArticle: refusParArticle(donnees?.refus), moi, membres: null, references: donnees?.references ?? [] });
@@ -869,18 +899,24 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!silencieux && numeroSurcouts === 0) void chargerSurcouts();
     if (!silencieux && numeroStatuts === 0) void chargerStatuts(); // une seule fois ; ensuite seulement par « Réessayer »
     let reconnexion = false;
+    let pareil = false; // PERF1 · P1 : une relecture qui rend les mêmes données ne redessine rien (aucun clignotement)
     try {
-      const lues = await lire(); if (mien !== numeroLecture || !vivant) return; donnees = lues; erreur = null;
+      const lues = await lire(); if (mien !== numeroLecture || !vivant) return;
+      pareil = silencieux && !erreur && !chargement && memesDonnees(lues, donnees);
+      if (!pareil) donnees = lues;
+      erreur = null; luA = Date.now(); montrerRelecture(false);
       if (selection.length > 0) { const connus = new Set((lues.articles ?? []).map((a) => String(a.id))); selection = selection.filter((i) => connus.has(String(i))); } // un article disparu ne reste pas coché
       poserDepart();
+      garderInstantane();
     } catch (e) {
       if (mien !== numeroLecture || !vivant) return;
       if (e?.code === 'reconnexion') reconnexion = true;
       else if (!silencieux) erreur = messageLecture(e);
+      else montrerRelecture(true); // relecture d'arrière-plan ratée : le dernier état reste, avec son heure
     }
     chargement = false;
-    if (reconnexion) { donnees = null; carteEtat(zoneEtat, 'reconnexion', demarrer); }
-    maj();
+    if (reconnexion) { donnees = null; memoire?.oublier(cleMemoire()); montrerRelecture(false); carteEtat(zoneEtat, 'reconnexion', demarrer); }
+    if (!pareil) maj();
     if (silencieux && !reconnexion) { void chargerStatuts(); void chargerSurcouts(true); } // relecture après une écriture : les surcoûts suivent (anciens chiffres gardés pendant la lecture)
   }
 
@@ -911,6 +947,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     poidsLu = { poids: etat === 'ok' ? r.poids : null, tronque: !!r?.tronque };
     poidsEtat = etat;
     poserDepart();
+    garderInstantane();
     maj();
   }
 
@@ -925,11 +962,12 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     try {
       const lues = await relireJusquaVoir(lire, ecrit, { encore: () => vivant && mien === numeroLecture });
       if (!lues || mien !== numeroLecture || !vivant) return;
-      donnees = lues; erreur = null;
+      donnees = lues; erreur = null; luA = Date.now(); montrerRelecture(false);
+      garderInstantane();
     } catch (e) {
       if (mien !== numeroLecture || !vivant) return;
       // Relecture impossible : l'état confirmé reste affiché (la lecture suivante remettra tout à jour).
-      if (e?.code === 'reconnexion') { donnees = null; chargement = false; carteEtat(zoneEtat, 'reconnexion', demarrer); maj(); return; }
+      if (e?.code === 'reconnexion') { donnees = null; memoire?.oublier(cleMemoire()); montrerRelecture(false); chargement = false; carteEtat(zoneEtat, 'reconnexion', demarrer); maj(); return; }
       console.warn('Articles : relecture impossible après une écriture', e?.code ?? e?.message);
     }
     chargement = false;
@@ -1188,17 +1226,20 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
 
   // ---------------------------------------------------------------- démarrage : l'accès à la base d'abord, puis la lecture
   async function demarrer(forcer = false) {
-    remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
+    // PERF1 · P1 : avec un instantané, la liste est déjà affichée : ni rond ni texte de chargement, la lecture se fait en arrière-plan.
+    const enArrierePlan = !!donnees && !forcer;
+    if (!enArrierePlan) remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
     let etat = 'illisible';
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
-    if (etat !== 'connecte') { chargement = false; carteEtat(zoneEtat, etat, demarrer); maj(); return; }
+    if (etat !== 'connecte') { chargement = false; donnees = null; memoire?.oublier(cleMemoire()); montrerRelecture(false); carteEtat(zoneEtat, etat, demarrer); maj(); return; }
     // 040 : qui est connecté (« Refusé par toi »), lu AVANT la liste (le badge vient d'être vérifié) : aucun nouvel affichage après coup, qui
     // gênerait une fenêtre déjà ouverte. Sans badge lisible : rien (la pastille dit alors le prénom tiré de l'adresse).
     try { moi = String((await obtenirBadge())?.claims?.email ?? ''); } catch { moi = ''; }
     if (!vivant) return;
     prefs.charger();
-    await charger();
+    if (enArrierePlan && poidsEtat !== 'ok' && poidsEtat !== 'absent') void chargerPoids();
+    await charger(enArrierePlan);
     // « Modifier » de la fiche d'un article : la fenêtre « Groupe » s'ouvre dès que la liste est lue, puis l'adresse redevient celle de la liste (jamais un onglet piégé sur l'adresse de passage).
     if (ouvrirGroupe !== null && vivant) {
       const ref = ouvrirGroupe;
@@ -1220,6 +1261,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     maj();
   });
   majTitre();
+  // PERF1 · P1 : l'instantané se dessine juste après le montage (après la remise à zéro du défilement faite par ecrans.js, pour que la position gardée soit reprise).
+  if (instantane) queueMicrotask(() => { if (vivant) maj(); });
   void demarrer(false).then(() => verifierPasseEnCours());
   // La position de défilement est gardée dans l'onglet (au plus une fois par image) pour être reprise au retour.
   let imageDefilement = 0;

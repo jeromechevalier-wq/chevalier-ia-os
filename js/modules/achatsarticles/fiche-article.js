@@ -12,6 +12,9 @@ import { h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/u
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { lien, naviguer } from '../../os/router.js';
 import { verifierAcces, obtenirBadge } from '../../os/acces-base.js';
+import { memoireArticles } from './memoire.js';
+import { cleBaseArticles } from './donnees.js';
+import { cleInstantane, memesDonnees, texteRelectureImpossible } from '../achatscommun/instantanes.js';
 import { creerFiche } from '../achatscommun/fiche.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
@@ -91,9 +94,13 @@ const membreSeul = (x) => ({
  * Monte la fiche, l'article lu ou l'article seul. `mode` : 'fiche' | 'lu' | 'seul' ; `articleId` : l'article du fournisseur (modes 'lu' et 'seul' ; en 'seul', `refId` est ce même identifiant). `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, les
  * lignes ne s'ouvrent pas en sous-onglets). Renvoie la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). `charger` se remplace dans les tests.
  */
-function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = mode === 'seul' ? chargerSeul : chargerFiche, lireEtats = lireEtatsArticles }) {
+function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = mode === 'seul' ? chargerSeul : chargerFiche, lireEtats = lireEtatsArticles, memoire = memoireArticles }) {
   const id = String(refId);
   let vivant = true;
+  // PERF1 · P1 : le dernier état lu de cette fiche (mémoire du module), montré tout de suite au retour dans l'onglet, puis relu en arrière-plan.
+  const cleMemoire = () => cleInstantane({ cleBase: cleBaseArticles }, `articles-${mode}-${id}-${articleId ?? ''}`);
+  const instantane = memoire?.retrouver(cleMemoire()) ?? null;
+  let luA = null;
   let etat = 'chargement'; // chargement | acces | erreur | introuvable | ok
   let etatAcces = 'chargement';
   let lu = null; // { liste, lignes, surcouts }
@@ -146,7 +153,10 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     return bloc.element;
   }
   const corps = h('div', { class: mode === 'fiche' ? 'fiche-article' : 'fiche-article article-lu', dataset: { role: mode === 'fiche' ? 'fiche-article-corps' : 'article-lu-corps' } });
-  conteneur.replaceChildren(h('div', { class: 'page page-fiche-article', dataset: { role: mode === 'fiche' ? 'onglet-article' : mode === 'seul' ? 'onglet-article-seul' : 'onglet-article-lu', module: 'achats' } }, corps));
+  // PERF1 · P1 : la relecture d'arrière-plan a échoué ; la fiche lue reste affichée, avec son heure.
+  const blocRelecture = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'relecture-impossible' } });
+  const montrerRelecture = (ratee) => { blocRelecture.hidden = !ratee; blocRelecture.textContent = ratee ? texteRelectureImpossible(luA) : ''; };
+  conteneur.replaceChildren(h('div', { class: 'page page-fiche-article', dataset: { role: mode === 'fiche' ? 'onglet-article' : mode === 'seul' ? 'onglet-article-seul' : 'onglet-article-lu', module: 'achats' } }, blocRelecture, corps));
   const sousOngletsPossibles = () => Boolean(poste?.ouvrirOnglet) && ongletsPossibles();
 
   /** Donne à l'onglet du haut le vrai nom de l'article interne (une seule fois par nom) ; au sous-onglet, son titre (« A · désignation »). Une erreur de la coque ne gêne jamais l'écran. */
@@ -163,17 +173,30 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     try { acces = (await verifierAcces(false)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant || numero !== numeroLecture) return;
     etatAcces = acces;
-    if (acces !== 'connecte') { etat = 'acces'; dessiner(); return; }
+    if (acces !== 'connecte') { etat = 'acces'; memoire?.oublier(cleMemoire()); montrerRelecture(false); dessiner(); return; }
+    let recu;
     try {
-      lu = await chargerDonnees(id);
+      recu = await chargerDonnees(id);
     } catch (e) {
       if (!vivant || numero !== numeroLecture) return;
-      if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; etat = 'acces'; dessiner(); return; }
+      if (e?.code === 'reconnexion') { etatAcces = 'reconnexion'; etat = 'acces'; memoire?.oublier(cleMemoire()); montrerRelecture(false); dessiner(); return; }
       console.warn('Fiche article : lecture impossible', e?.code ?? e?.message);
-      if (!silencieux || modele === null) { etat = 'erreur'; dessiner(); }
+      if (!silencieux || modele === null) { etat = 'erreur'; dessiner(); } else montrerRelecture(true); // relecture ratée : la fiche lue reste, avec son heure
       return;
     }
     if (!vivant || numero !== numeroLecture) return;
+    luA = Date.now(); montrerRelecture(false);
+    // PERF1 · P1 : une relecture qui rend les mêmes données ne redessine rien (aucun clignotement) ; seuls les états des fournisseurs sont relus.
+    if (silencieux && etat === 'ok' && memesDonnees(recu, lu)) { garderInstantane(); if (modele && mode === 'fiche') void chargerEtats(); return; }
+    lu = recu;
+    appliquer(silencieux);
+  }
+
+  /** Range le dernier état lu de la fiche dans la mémoire du module (PERF1 · P1). */
+  function garderInstantane() { if (lu && etat === 'ok') memoire?.garder(cleMemoire(), { lu, etats }); }
+
+  /** Calcule la fiche à partir de `lu` et la dessine. */
+  function appliquer(silencieux) {
     if (silencieux) zoneDecision = null; // les articles ont changé (nom court, coefficient, rapprochement) : la décision est relue
     if (mode === 'seul') {
       // Rapproché (lien VALIDÉ) pendant que l'onglet était ouvert : l'onglet devient celui de l'article interne. Une simple suggestion ne change rien.
@@ -181,11 +204,13 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       if (x?.rapprochement?.valide_le && x.reference && versArticleInterne(x)) return;
       modele = x ? { nom: x.designationAffichee ?? x.article.designation, membres: [membreSeul(x)] } : null;
       etat = modele ? 'ok' : 'introuvable';
+      garderInstantane();
       dessiner();
       return;
     }
     modele = modeleFiche({ liste: lu.liste, refId: id, lignes: lu.lignes ?? [], surcouts: lu.surcouts, fenetre: fenetrePeriode(), periodeMois: periodeAchats(), automatiques: lu.automatiques });
     etat = modele ? 'ok' : 'introuvable';
+    garderInstantane();
     dessiner();
     if (modele && mode === 'fiche') void chargerEtats();
   }
@@ -209,6 +234,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       if (e?.code !== 'reconnexion') console.warn('Fiche article : états illisibles', e?.code ?? e?.message); }
     if (!vivant || numero !== numeroEtats || !r) return;
     etats = r;
+    garderInstantane();
     if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp());
   }
 
@@ -538,8 +564,15 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     if (mode === 'fiche') dessinerFiche(); else dessinerLu();
   }
 
-  dessiner();
-  void charger(false);
+  // PERF1 · P1 : avec un instantané, la fiche de la visite d'avant s'affiche tout de suite (aucun rond) ; elle est relue en arrière-plan.
+  if (instantane?.valeur?.lu) {
+    lu = instantane.valeur.lu; etats = instantane.valeur.etats ?? null; luA = instantane.quand; etatAcces = 'connecte';
+    appliquer(false);
+    void charger(true);
+  } else {
+    dessiner();
+    void charger(false);
+  }
   // Rang 4 : le sous-onglet « Rapprochement » (ou la liste) a écrit : la fiche se relit en silence (son compteur d'articles reliés change).
   const arretModifies = surArticlesModifies(() => { if (vivant) void charger(true); });
   return () => { vivant = false; arretModifies(); courbe?.liberer(); };
