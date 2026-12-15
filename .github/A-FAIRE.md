@@ -728,3 +728,6 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 - **Ancienne jointure de l'outil extérieur** : `v_cout_ia_par_facture` et `v_td_ia_appels` relient encore les coûts aux factures par le message du courriel (ancien circuit). À faire plus tard : les relier aussi par `cle_fiche` et `lecture_ref` (une PR à part, l'outil extérieur les lit).
 - **« Corrections » en bloc repliable commun** : l'historique des corrections (M16, `corrections.js`) est encore un `<details>` à lui ; le passer sur `creerBlocRepliable` comme « Historique » (une PR d'interface à part).
 - **Absent chez les clients** : rien à brancher dans `functions-plateforme/` (Achats seulement dans les maisons).
+
+## Vue légère des négociations (PERF1 · P3, 15/12/2026, migration 106 pas encore installée)
+- **Installer 106** (`v_negociations_etats`) : base d'essai d'abord, puis l'espace pilote avec l'accord de Jérôme (sauvegarde, répétition à blanc, une transaction ; après tout rejeu de 007, rejouer 106). Avant cela, l'écran relit `v_negociations` (même chiffre, mêmes statuts). Mesure avant / après à noter (`explain analyze` de `v_negociations` et de `v_negociations_etats`), le gain arrive au rechargement de la page.

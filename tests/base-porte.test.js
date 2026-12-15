@@ -354,6 +354,7 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(LECTURES_ASSISTANT.includes('v_discussions'), '052 : v_discussions est lue par lister_negociations_achat (PR 3b)');
     assert.ok(!LECTURES_ASSISTANT.includes('v_discussions_resultats'), '052 : v_discussions_resultats : jamais pour l’assistant');
     assert.ok(!LECTURES_NAVIGATEUR.includes('resultats_decisions') && !LECTURES_ASSISTANT.includes('resultats_decisions'), '048 : la table des résultats, jamais lue en direct');
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_negociations_etats') && !LECTURES_ASSISTANT.includes('v_negociations_etats'), '106 : la vue légère des négociations, lue par l’écran, jamais par l’assistant');
   });
   test('3.1c chaque table de la liste blanche est bien lue par un écran (nom écrit entre guillemets dans js/modules/achats… ou tableauachats)', async () => {
     const { readdirSync } = await import('node:fs');

@@ -113,7 +113,7 @@ export async function poserBase(page, modes = {}) {
         const vue = u.pathname.replace('/rest/v1/', '');
         const debut = Number(u.searchParams.get('offset') || 0);
         const lot = Number(u.searchParams.get('limit') || 1000);
-        if (window.__mode.panneNegociations && (vue === 'v_negociations' || vue === 'v_discussions')) return rep(400, { message: 'panne simulée' });
+        if (window.__mode.panneNegociations && (vue === 'v_negociations' || vue === 'v_negociations_etats' || vue === 'v_discussions')) return rep(400, { message: 'panne simulée' });
         if (window.__mode.panne) return rep(500, { message: 'panne simulée' });
         if (window.__mode.pannePrix && vue.startsWith('v_td_prix')) return rep(500, { message: 'panne simulée' });
         if (window.__mode.panneRapprochements && vue === 'rapprochements_articles') return rep(500, { message: 'panne simulée' });
@@ -143,9 +143,10 @@ export async function poserBase(page, modes = {}) {
           return rep(200, l8, { 'Content-Range': l8.length ? `0-${l8.length - 1}/${l8.length}` : '*/0' });
         }
         // Négociations : v_negociations et v_discussions (états). `null` = vue absente (404). Lentes : la réponse attend window.__libererNegociations().
-        if (vue === 'v_negociations' || vue === 'v_negociations_a_traiter' || vue === 'v_discussions' || vue === 'v_discussions_resultats' || vue === 'v_discussions_suivi') {
-          if (window.__mode.negociationsLentes && (vue === 'v_negociations' || vue === 'v_discussions')) await new Promise((r) => { (window.__attentesNeg ??= []).push(r); window.__libererNegociations = () => { window.__mode.negociationsLentes = false; window.__attentesNeg.splice(0).forEach((f) => f()); }; });
-          const liste = vue === 'v_negociations' || vue === 'v_negociations_a_traiter' ? window.__mode.negociations : vue === 'v_discussions' || vue === 'v_discussions_resultats' ? window.__mode.discussions : [];
+        // 106 (P3) : la vue légère v_negociations_etats rend les mêmes lignes que v_negociations, avec les mêmes pannes et la même lenteur.
+        if (vue === 'v_negociations' || vue === 'v_negociations_etats' || vue === 'v_negociations_a_traiter' || vue === 'v_discussions' || vue === 'v_discussions_resultats' || vue === 'v_discussions_suivi') {
+          if (window.__mode.negociationsLentes && (vue === 'v_negociations' || vue === 'v_negociations_etats' || vue === 'v_discussions')) await new Promise((r) => { (window.__attentesNeg ??= []).push(r); window.__libererNegociations = () => { window.__mode.negociationsLentes = false; window.__attentesNeg.splice(0).forEach((f) => f()); }; });
+          const liste = vue === 'v_negociations' || vue === 'v_negociations_etats' || vue === 'v_negociations_a_traiter' ? window.__mode.negociations : vue === 'v_discussions' || vue === 'v_discussions_resultats' ? window.__mode.discussions : [];
           if (!liste) return rep(404, { code: '42P01', message: 'relation inconnue' });
           const lignesN = vue === 'v_negociations_a_traiter' ? liste.filter((x) => x.etat === 'a_negocier').map((x) => ({ decision_id: x.decision_id })) : vue === 'v_discussions_resultats' ? [] : liste;
           const partN = lignesN.slice(debut, debut + lot);
