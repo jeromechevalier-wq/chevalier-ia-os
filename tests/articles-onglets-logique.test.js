@@ -275,8 +275,9 @@ describe('verrous de code', () => {
   });
   test('aucune écriture dans la fiche : seulement des lectures (donnees.js), aucune porte, aucun appel direct à la base', () => {
     for (const f of ['js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/fiche-article-logique.js']) {
-      // 062 et A14 : les SEULES écritures de la fiche sont la ligne « Nom court » (modifierNomCourtArticle) et, sur l'article seul, l'oubli d'un refus (oublierRefus) ; aucune autre action n'est importée.
-      const t = sansComm(lire(f)).replace("import { modifierNomCourtArticle, oublierRefus } from './actions.js';", '');
+      // 062 et A14 : les SEULES écritures de la fiche sont la ligne « Nom court » (modifierNomCourtArticle) et, sur l'article seul, l'oubli d'un refus (oublierRefus) ;
+      // C3-2a : + les crayons du nom (renommerReference) et de l'unité de référence (changerUniteReference) ; les notes s'écrivent dans notes-article.js. Aucune autre action n'est importée.
+      const t = sansComm(lire(f)).replace("import { changerUniteReference, modifierNomCourtArticle, oublierRefus, renommerReference } from './actions.js';", '');
       assert.doesNotMatch(t, /\.ecrire\(|\/action\/|fetch\(|appelerPorte|\.rpc\(|from '\.\/actions\.js'/, f);
     }
   });
