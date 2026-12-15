@@ -247,7 +247,7 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
         h('td', { dataset: { libelle: 'Date' } }, formater(l.date_prix, 'date')), h('td', { dataset: { libelle: 'Agence' } }, agenceDe(l)),
         h('td', { class: 'ta-droite', dataset: { libelle: 'Quantité' } }, `${formater(l.quantite, 'decimal2')}${l.unite ? ` ${l.unite}` : ''}`),
         // Plan C8 (point 4) : une seule colonne « Prix » (avec son unité) quand aucun prix n'est converti ; sinon « Prix payé » et « Prix au … » (C3-2b).
-        h('td', { class: 'ta-droite', dataset: { libelle: deuxPrix ? 'Prix payé' : 'Prix' } }, deuxPrix ? formater(l.montant_ht / l.quantite, 'prix') : prixAvecUnite(l.montant_ht / l.quantite, l.unite, { libelle: 'Prix' })),
+        h('td', { class: 'ta-droite', dataset: { libelle: deuxPrix ? 'Prix payé' : 'Prix' } }, prixAvecUnite(l.montant_ht / l.quantite, l.unite, { libelle: deuxPrix ? 'Prix payé' : 'Prix' })),
         deuxPrix ? h('td', { class: 'ta-droite', dataset: { libelle: prixAu } }, prixAvecUnite(l.prix_unite_reference, l.unite_reference, { libelle: prixAu })) : null,
         h('td', { dataset: { libelle: 'Chantier' } }, chantierDe(l)), h('td', { dataset: { libelle: 'Facture' } }, l.numero || 'Sans numéro')))))),
     h('p', { class: 'ta-rappel' }, h('button', { type: 'button', class: 'ta-fb-bouton', onclick: surFermer }, 'Fermer le détail')));
@@ -737,7 +737,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     d.dessiner();
     detailOuvert = d;
   }
-  remplir(racine, incomplet, zoneAvisPoids, enListe(carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article fournisseur sans article interne garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un article interne : moyenne des variations de ses articles, pondérée par leur dépense). ${liste ? 'Clique sur une ligne pour ouvrir l’article : courbe, achats et décision, sur' : 'Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur'} les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine', apres: zoneBoutonVue },
+  remplir(racine, incomplet, zoneAvisPoids, enListe(carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article fournisseur sans article interne garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix payé de la période choisie ; la variation les compare (pour un article interne : moyenne des variations de ses articles, pondérée par leur dépense). ${liste ? 'Clique sur une ligne pour ouvrir l’article : courbe, achats et décision, sur' : 'Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur'} les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine', apres: zoneBoutonVue },
     ...(vues ? [avisVue, zonePhrase, avisRelecture] : [h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles fournisseurs sans article interne), dont ${nbHausses} en hausse.`), avisRelecture]), zoneOutils,
     corps, zoneDessous)));
   dessinPret = true;

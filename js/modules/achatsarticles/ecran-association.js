@@ -21,7 +21,7 @@ import { h, icone, iconeInfo, dialogue, toast, valeurManquante } from '../../os/
 import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 import {
   confirmationPrete, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS,
-  verifierNomReferenceGroupe, verifierNouvelleReference, pourcentFr, coefficientFr,
+  verifierNomReferenceGroupe, verifierNouvelleReference, pourcentFr,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
 import {
@@ -42,7 +42,7 @@ import { BULLES_CHIFFRES, varCouleur, zoneCourbe } from '../achatscommun/courbe-
 import { BULLES_FICHE_ARTICLE as BULLES_TABLEAU } from './fiche-article-logique.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, contenuPrixPaye, ecartDe, enTeteComparaison, enTropDe, iconeInfoComparaison, tableauComparaison } from './tableau-groupe.js';
-import { TEXTE_CONTENU_INVALIDE, coefficientDepuisContenu, libellePrixAu, lireContenuSaisi, texteContenu } from './contenu.js';
+import { TEXTE_CONTENU_INVALIDE, coefficientSaisiFenetre, libellePrixAu, texteContenu } from './contenu.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { lettresDuGroupe } from '../achatscommun/lettres.js';
 import { RAISONS_SURCOUT, lireCalcul, moisLibelle, phraseCalcul } from '../achatscommun/calcul-surcout.js';
@@ -228,11 +228,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   /** Le coefficient (texte) d'un contenu tapé : le départ tel quel s'il n'a pas changé ; 1 ÷ contenu (règle de C4) ; vide si rien n'est tapé ; « ? » (refusé) si la saisie est fausse. */
   function coefficientDeSaisie(id, texte) {
     const d = departs.get(id);
-    if (d && d.texte !== '' && String(texte).trim() === d.texte.trim()) return d.coefficient;
-    if (String(texte).trim() === '') return '';
-    const lu = lireContenuSaisi(texte);
-    const k = lu.erreur ? null : coefficientDepuisContenu(lu.valeur);
-    return k === null ? '?' : coefficientFr(k);
+    return coefficientSaisiFenetre(d?.coefficient ?? '', texte); // LA règle d'envoi, la même que le crayon de la fiche (contenu.js)
   }
   const majSaisie = (id, morceau) => { erreur = null; info = null; confirmer = false; saisies = { ...saisies, [id]: { ...(saisies[id] ?? { coche: true, coefficient: '' }), ...morceau } }; actualiser(); };
   for (const x of photo) {

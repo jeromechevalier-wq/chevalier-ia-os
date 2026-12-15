@@ -13,7 +13,7 @@ export const TEXTE_RIEN_A_EXPORTER = 'Rien à exporter';
 const date = (v) => (v ? formater(v, 'date') : '');
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 /** C3-2b : le contenu d'un coefficient (1 ÷ coefficient, 4 décimales) : la MÊME règle que contenuAffiche (achatsarticles/contenu.js ; un test compare les deux). */
-export const contenuCsv = (c) => (typeof c === 'number' && Number.isFinite(c) && c > 0 ? Math.round((1 / c) * 10000) / 10000 : null);
+export const contenuCsv = (c) => { if (!(typeof c === 'number' && Number.isFinite(c) && c > 0)) return null; const v = 1 / c; return v >= 1 ? Math.round(v * 10000) / 10000 : Number(v.toPrecision(4)); };
 
 /** Descriptions des fichiers : { nom, entetes, lignes } (un fichier par tableau affiché). */
 export const fichierFactures = (factures) => ({

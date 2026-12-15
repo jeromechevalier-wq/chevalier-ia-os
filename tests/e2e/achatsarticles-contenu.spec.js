@@ -91,6 +91,21 @@ test('C3b.3 ouvrir le crayon et enregistrer sans rien toucher : aucun appel (fic
   expect(await appels(page)).toEqual([]);
 });
 
+test('C3b.12 crayon du contenu : le lien a changé ailleurs avant l’écriture : rien n’est écrit, le message le dit, la fiche se relit ; une fraction « 35/25 » est acceptée', async ({ page }) => {
+  await demarrer(page);
+  await rangee(page, 'a8').locator('[data-action="modifier-contenu"]').click();
+  const champ = fiche(page).locator('[data-champ="contenu"]');
+  await champ.fill('35/25');
+  await champ.press('Enter');
+  await expect(page.locator('[data-role="confirmation-contenu"]')).toBeVisible();
+  await page.evaluate(() => { window.__base.tables.rapprochements_articles.find((x) => x.article_fournisseur_id === 'a8').coefficient = 0.5; }); // quelqu'un d'autre l'a changé
+  await page.getByRole('button', { name: 'Oui, changer le contenu' }).click();
+  await expect(fiche(page).locator('[data-erreur="contenu"]')).toHaveText('Cet article a changé depuis l’ouverture de la fiche (quelqu’un d’autre l’a modifié). Rien n’a été enregistré : la fiche se relit, vérifie le contenu puis recommence.');
+  expect((await appels(page)).filter((a) => a.action === 'valider_rapprochement')).toEqual([]);
+  await fiche(page).locator('[data-action="annuler-contenu"]').click();
+  await expect(rangee(page, 'a8').locator('[data-role="contenu-valeur"]')).toHaveText('2 m²'); // la fiche relue montre le contenu d'ailleurs
+});
+
 test('C3b.5 saisie invalide (0, -2, « abc », vide, 1e7) : le message exact, rien n’est envoyé', async ({ page }) => {
   await demarrer(page);
   await rangee(page, 'a8').locator('[data-action="modifier-contenu"]').click();

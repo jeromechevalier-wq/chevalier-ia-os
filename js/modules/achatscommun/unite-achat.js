@@ -41,7 +41,9 @@ export const libelleUniteMenu = (code) => (code === 'ml' ? 'ml' : libelleUniteAc
 
 // C3-2b (15/12/2026) : l'en-tête du prix RAMENÉ (fiche d'un article interne, fenêtre « Groupe », Prix et hausses). Les unités de la base (002, C2) dont le mot est féminin, et les trois cas à part (u, t, h). Une unité hors de la liste : « Prix par <mot> » (jamais un genre deviné).
 const FEMININS = new Set(['palette', 'boite', 'plaque', 'planche', 'barre', 'botte', 'cartouche', 'paire']);
-const MASCULINS = new Set(['m', 'ml', 'm2', 'm3', 'cm', 'mm', 'km', 'kg', 'g', 'l', 'cl', 'sac', 'rouleau', 'lot', 'forfait', 'jour', 'ens', 'paquet', 'carton', 'seau', 'bidon', 'pot', 'tube', 'kit']);
+const MASCULINS = new Set(['m', 'ml', 'm2', 'm3', 'cm', 'mm', 'km', 'kg', 'g', 'l', 'cl', 'sac', 'rouleau', 'lot', 'forfait', 'jour', 'paquet', 'carton', 'seau', 'bidon', 'pot', 'tube', 'kit']);
+/** Les codes abrégés du menu qui ne se lisent pas dans une phrase : « ens » → « Prix par ensemble » (relecture Fable de C3-2b). */
+const MOTS_LISIBLES = Object.freeze({ ens: 'ensemble' });
 /** L'en-tête de la colonne du prix ramené : « Prix au m² », « Prix à l’unité », « Prix à la tonne », « Prix à la palette », « Prix par <mot> ». */
 export function libellePrixAu(unite) {
   const code = String(unite ?? '').trim();
@@ -49,8 +51,9 @@ export function libellePrixAu(unite) {
   if (cle === 'u') return 'Prix à l’unité';
   if (cle === 't') return 'Prix à la tonne';
   if (cle === 'h') return 'Prix à l’heure';
-  const mot = libelleUniteMenu(code);
+  const mot = MOTS_LISIBLES[cle] ?? libelleUniteMenu(code);
   if (!mot) return 'Prix ramené';
+  if (MOTS_LISIBLES[cle]) return `Prix par ${mot}`;
   if (FEMININS.has(cle)) return `Prix à la ${mot}`;
   if (MASCULINS.has(cle)) return `Prix au ${mot}`;
   return `Prix par ${mot}`;

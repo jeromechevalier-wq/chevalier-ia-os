@@ -24,7 +24,7 @@ import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { lignePremierDernier, texteInfoCourbe, contenuContenu, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, contenuPrixPaye, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
-import { BOUTON_CONFIRMATION_CONTENU, PHRASES_CONFIRMATION_CONTENU, TITRE_CONFIRMATION_CONTENU, coefficientAEnvoyer, deuxPrix, libellePrixAu, lireContenuSaisi, texteContenu } from './contenu.js';
+import { BOUTON_CONFIRMATION_CONTENU, PHRASES_CONFIRMATION_CONTENU, TEXTE_CONTENU_PERIME, TEXTE_CONTENU_RELECTURE, TITRE_CONFIRMATION_CONTENU, coefficientAEnvoyer, contenuInchange, deuxPrix, libellePrixAu, lienContenuChange, lireContenuSaisi, texteContenu } from './contenu.js';
 import { premierDernier } from './comparaison-groupe-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
@@ -85,6 +85,12 @@ export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, 
   return { liste, lignes, surcouts, calculs, automatiques };
 }
 
+/** C3-2b (relecture Fable) : relit le lien d'UN article (même lecture que la liste et la fenêtre « Groupe ») juste avant d'écrire son contenu ; null s'il n'est plus là. */
+export async function relireLienArticle(articleId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }) } = {}) {
+  const d = await lire();
+  return construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), null).find((y) => String(y.article.id) === String(articleId)) ?? null;
+}
+
 /** Lecture d'un article SEUL : la liste (sa ligne, ses refus) puis ses lignes d'achat ; des achats illisibles ne bloquent pas la fiche. `moi` : l'adresse connectée (« Refusé par toi »). */
 export async function chargerSeul(articleId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }), lireLignes = lireLignesFiche, badge = obtenirBadge } = {}) {
   const d = await lire();
@@ -107,7 +113,7 @@ const membreSeul = (x) => ({
  * Monte la fiche, l'article lu ou l'article seul. `mode` : 'fiche' | 'lu' | 'seul' ; `articleId` : l'article du fournisseur (modes 'lu' et 'seul' ; en 'seul', `refId` est ce même identifiant). `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, les
  * lignes ne s'ouvrent pas en sous-onglets). Renvoie la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). `charger` se remplace dans les tests.
  */
-function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = mode === 'seul' ? chargerSeul : chargerFiche, lireEtats = lireEtatsArticles, memoire = memoireArticles, lireImpact = lireImpactUnite }) {
+function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = mode === 'seul' ? chargerSeul : chargerFiche, lireEtats = lireEtatsArticles, memoire = memoireArticles, lireImpact = lireImpactUnite, relireLien = relireLienArticle }) {
   const id = String(refId);
   let vivant = true;
   // PERF1 · P1 : le dernier état lu de cette fiche (mémoire du module), montré tout de suite au retour dans l'onglet, puis relu en arrière-plan.
@@ -500,10 +506,10 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       const montrer = (m) => { erreur.textContent = m ?? ''; erreur.hidden = !m; };
       const enregistrer = async () => {
         if (occupe) return;
-        if (champ.value.trim() === texteOrigine.trim()) { fermer(); return; } // sans changement : aucun appel
+        if (contenuInchange(r.coefficient, champ.value)) { fermer(); return; } // sans changement (comparé EN NOMBRE) : aucun appel
         const lu2 = lireContenuSaisi(champ.value);
         if (lu2.erreur) { montrer(lu2.erreur); champ.focus(); return; }
-        const coefficient = coefficientAEnvoyer({ coefficientOrigine: r.coefficient, texteOrigine, texteSaisi: champ.value });
+        const coefficient = coefficientAEnvoyer({ coefficientOrigine: r.coefficient, texteSaisi: champ.value }); // la même règle que la fenêtre « Groupe »
         if (coefficient === null) { montrer(lireContenuSaisi('').erreur); return; }
         occupe = true; champ.disabled = true; montrer(null);
         const libere = () => { occupe = false; champ.disabled = false; };
@@ -515,6 +521,11 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
           });
           if (!vivant) return;
           if (oui !== true) { libere(); champ.focus(); return; }
+          // Avant d'écrire : le lien relu (article interne, contenu, unité) doit être celui qu'on a vu, sinon rien n'est écrit et la fiche se relit.
+          let relu;
+          try { relu = await relireLien(r.id); } catch { if (!vivant) return; libere(); montrer(TEXTE_CONTENU_RELECTURE); champ.focus(); return; }
+          if (!vivant) return;
+          if (lienContenuChange(relu, { refId: id, coefficient: r.coefficient, unite: modele.unite })) { libere(); montrer(TEXTE_CONTENU_PERIME); annoncerArticlesModifies(); return; }
           await validerRapprochement(r.id, id, coefficient);
           if (!vivant) return;
           libere(); r.coefficient = coefficient;

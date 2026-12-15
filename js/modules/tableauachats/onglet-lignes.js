@@ -47,7 +47,7 @@ const AIDE_VUES = {
   reference: 'Les lignes rapprochées (validées ou automatiques) sont réunies sous leur article interne, tous fournisseurs et agences ensemble. Prix = prix payé au fournisseur divisé par son contenu, ramené à l’unité de référence ; un article sans contenu n’a pas de prix. Écart = (plus haut − plus bas) / plus bas, avec au moins deux prix. « Sans référence » réunit tous les achats sans article interne : il n’a pas de prix et n’est pas dans le graphique.',
 };
 const TITRES_VUES = { article: 'Dépense par article', chantier: 'Dépense par chantier', fournisseur: 'Dépense par fournisseur', mois: 'Dépense par mois', reference: 'Dépense par article interne' };
-const AIDE = 'Les lignes des factures acceptées qui ont une quantité et un montant positifs : les avoirs, les remises et les lignes sans quantité n’y sont pas, donc le total peut être différent du total de tes factures. Prix net = montant de la ligne divisé par la quantité. La Période et le Chantier se choisissent dans les filtres du haut.';
+const AIDE = 'Les lignes des factures acceptées qui ont une quantité et un montant positifs : les avoirs, les remises et les lignes sans quantité n’y sont pas, donc le total peut être différent du total de tes factures. Prix payé = montant de la ligne divisé par la quantité. La Période et le Chantier se choisissent dans les filtres du haut.';
 const choix = (f, id) => { const v = f[id]; return v && v.type === 'liste' ? v.choix : []; };
 
 export function rendreLignes(ctx, donnees, filtres) {

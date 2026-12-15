@@ -728,3 +728,6 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 - **Ancienne jointure de l'outil extérieur** : `v_cout_ia_par_facture` et `v_td_ia_appels` relient encore les coûts aux factures par le message du courriel (ancien circuit). À faire plus tard : les relier aussi par `cle_fiche` et `lecture_ref` (une PR à part, l'outil extérieur les lit).
 - **« Corrections » en bloc repliable commun** : l'historique des corrections (M16, `corrections.js`) est encore un `<details>` à lui ; le passer sur `creerBlocRepliable` comme « Historique » (une PR d'interface à part).
 - **Absent chez les clients** : rien à brancher dans `functions-plateforme/` (Achats seulement dans les maisons).
+
+## Articles : ménage du code mort du coefficient (après C3-2b, 15/12/2026)
+- **PR de ménage** : textes « coefficient » qui ne s'affichent plus depuis C3-2b (messages de `verifierCoefficient` dans `achatsarticles/logique.js`, `phraseApercu`, `coefficientDepuisAide`, `messageCorrectionFaite`, `phraseResumeFenetre`, `messageLignesModifiees`, `preparerEnvoi` de `selection.js`) : vérifier chaque appel (`grep`), retirer ce qui n'est plus appelé ou le passer en « contenu », tests du module à l'appui.

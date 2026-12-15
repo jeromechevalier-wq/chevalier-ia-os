@@ -6,11 +6,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
-  BULLE_CONTENU_INCONNU, PHRASES_CONFIRMATION_CONTENU, TEXTE_CONTENU_INVALIDE, coefficientAEnvoyer, coefficientDepuisContenu, contenuAffiche, deuxPrix, libellePrixAu, lireContenuSaisi, texteContenu,
+  BULLE_CONTENU_INCONNU, PHRASES_CONFIRMATION_CONTENU, TEXTE_CONTENU_INVALIDE, coefficientAEnvoyer, coefficientDepuisContenu, coefficientSaisiFenetre, contenuAffiche, contenuInchange, deuxPrix, libellePrixAu, lienContenuChange, lireContenuSaisi, texteContenu,
 } from '../js/modules/achatsarticles/contenu.js';
 import { coefficientDepuisContenu as coefficientC4 } from '../functions/src/base/suggestions-articles-consigne.js';
 import { modeleFiche } from '../js/modules/achatsarticles/fiche-article-logique.js';
-import { construireListe, statistiquesLignes, verifierCoefficient } from '../js/modules/achatsarticles/logique.js';
+import { construireListe, prixRamene, statistiquesLignes, verifierCoefficient } from '../js/modules/achatsarticles/logique.js';
 import { contenuCsv, fichierDecisionsHausses, fichierLignesAchat } from '../js/modules/tableauachats/csv.js';
 import { ENTETES, ligneCsv } from '../js/modules/achatsarticles/export.js';
 
@@ -34,9 +34,23 @@ function groupe(coefs = { a1: 0.628, a2: 0.472, a3: 0.943 }, surcouts = { a1: 50
 }
 
 describe('C3-2b le contenu à la place du coefficient', () => {
+  test('C3b.12 crayon de la fiche : le lien relu doit être celui qu’on a vu (article interne, contenu, unité), sinon rien n’est écrit', () => {
+    const relu = (refId, coefficient, unite) => ({ reference: { id: refId, unite_reference: unite }, rapprochement: { coefficient } });
+    const avant = { refId: 'r1', coefficient: 0.628, unite: 'm2' };
+    assert.equal(lienContenuChange(relu('r1', 0.628, 'm2'), avant), false);
+    assert.equal(lienContenuChange(relu('r1', 0.628, 'M2 '), avant), false);
+    assert.equal(lienContenuChange(relu('r2', 0.628, 'm2'), avant), true);
+    assert.equal(lienContenuChange(relu('r1', 0.5, 'm2'), avant), true);
+    assert.equal(lienContenuChange(relu('r1', 0.628, 'kg'), avant), true);
+    assert.equal(lienContenuChange(null, avant), true);
+  });
+
   test('C3b.2 contenu tapé 1,59 : coefficient envoyé 0.628931 ; prix au m² de 15,19 € la plaque = 9,55 €', () => {
-    assert.equal(coefficientAEnvoyer({ coefficientOrigine: 1, texteOrigine: '1', texteSaisi: '1,59' }), 0.628931);
-    assert.equal(Math.round(15.19 * 0.628931 * 100) / 100, 9.55);
+    assert.equal(coefficientAEnvoyer({ coefficientOrigine: 1, texteSaisi: '1,59' }), 0.628931);
+    assert.equal(Math.round(prixRamene(15.19, coefficientAEnvoyer({ coefficientOrigine: 1, texteSaisi: '1,59' })) * 100) / 100, 9.55); // la vraie fonction du prix ramené
+    // La fiche du groupe ramène aussi le prix payé par ce coefficient : 100 € la plaque → 62,89 € le m².
+    const m = modeleFiche(groupe({ a1: 0.628931, a2: 1, a3: 1 }, {}));
+    assert.equal(Math.round(m.membres.find((r) => r.id === 'a1').prix * 100) / 100, 62.89);
     assert.deepEqual(PHRASES_CONFIRMATION_CONTENU, ['Ça change les prix de tout l’historique de cet article.', 'La décision de hausse de cet article sera à reprendre.']);
     assert.equal(texteContenu(0.628931), '1,59');
   });
@@ -45,10 +59,21 @@ describe('C3-2b le contenu à la place du coefficient', () => {
     const cas = [[0.628, '1,5924'], [0.472, '2,1186'], [0.943, '1,0604'], [0.0285714, '35']];
     for (const [c, affiche] of cas) {
       assert.equal(texteContenu(c), affiche);
-      assert.equal(coefficientAEnvoyer({ coefficientOrigine: c, texteOrigine: texteContenu(c), texteSaisi: texteContenu(c) }), c);
-      assert.equal(coefficientAEnvoyer({ coefficientOrigine: c, texteOrigine: texteContenu(c), texteSaisi: ` ${texteContenu(c)} ` }), c); // blancs du bord ignorés
+      assert.equal(coefficientAEnvoyer({ coefficientOrigine: c, texteSaisi: texteContenu(c) }), c);
+      assert.equal(coefficientAEnvoyer({ coefficientOrigine: c, texteSaisi: ` ${texteContenu(c)} ` }), c); // blancs du bord ignorés
+      assert.equal(coefficientAEnvoyer({ coefficientOrigine: c, texteSaisi: texteContenu(c).includes(',') ? `${texteContenu(c).replace(',', '.')}0` : `${texteContenu(c)}.0` }), c); // comparé EN NOMBRE (C3b.4, relecture Fable)
+      assert.equal(contenuInchange(c, texteContenu(c).replace(',', '.')), true);
+      // Chemin de la fenêtre « Groupe » : le texte du coefficient de départ revient tel quel.
+      assert.equal(coefficientSaisiFenetre(String(c).replace('.', ','), texteContenu(c)), String(c).replace('.', ','));
     }
     assert.equal(contenuAffiche(0.628), 1.5924);
+    // 4 décimales au-dessus de 1, 4 chiffres significatifs en dessous : un coefficient de 25 000 ne donne jamais 0.
+    assert.equal(contenuAffiche(1 / 4000), 4000);
+    assert.equal(contenuAffiche(4000), 0.00025);
+    assert.equal(contenuAffiche(25000), 0.00004);
+    assert.equal(texteContenu(25000), '0,00004');
+    assert.equal(texteContenu(1 / 25000), '25000');
+    for (const c of [4000, 25000, 3, 7]) assert.equal(coefficientAEnvoyer({ coefficientOrigine: c, texteSaisi: texteContenu(c) }), c);
     assert.equal(contenuAffiche('0.5'), 2);
     for (const faux of [0, -1, null, undefined, NaN, 'abc']) assert.equal(contenuAffiche(faux), null);
   });
@@ -57,11 +82,18 @@ describe('C3-2b le contenu à la place du coefficient', () => {
     assert.equal(TEXTE_CONTENU_INVALIDE, 'Indique un nombre plus grand que 0 (par exemple 1,59).');
     for (const t of ['0', '-2', 'abc', '', '   ', '1e7', '1,5,9', '0x10']) {
       assert.deepEqual(lireContenuSaisi(t), { erreur: TEXTE_CONTENU_INVALIDE }, t);
-      assert.equal(coefficientAEnvoyer({ coefficientOrigine: 1, texteOrigine: '1', texteSaisi: t }), null, t);
+      assert.equal(coefficientAEnvoyer({ coefficientOrigine: 1, texteSaisi: t }), null, t);
+      assert.equal(coefficientSaisiFenetre('1', t), t.trim() === '' ? '' : '?', t);
     }
     assert.deepEqual(lireContenuSaisi('1,59'), { valeur: 1.59 });
     assert.deepEqual(lireContenuSaisi('1.59'), { valeur: 1.59 });
     assert.deepEqual(lireContenuSaisi('35'), { valeur: 35 });
+    // Fraction (comme le champ « Coef. » d'avant : la fonction n'est pas perdue).
+    assert.deepEqual(lireContenuSaisi('35/25'), { valeur: 1.4 });
+    assert.deepEqual(lireContenuSaisi('3/4'), { valeur: 0.75 });
+    assert.equal(coefficientAEnvoyer({ coefficientOrigine: 1, texteSaisi: '35/25' }), Number((1 / 1.4).toPrecision(6)));
+    assert.equal(coefficientSaisiFenetre('1', '3/4'), '1,33333');
+    for (const t of ['3/0', '1/2/3', 'a/2']) assert.deepEqual(lireContenuSaisi(t), { erreur: TEXTE_CONTENU_INVALIDE }, t);
   });
 
   test('C3b.6 la règle est celle de C4 (functions/src/base/suggestions-articles-consigne.js) sur toute la liste', () => {
@@ -85,6 +117,7 @@ describe('C3-2b le contenu à la place du coefficient', () => {
     assert.equal(libellePrixAu('boite'), 'Prix à la boîte');
     assert.equal(libellePrixAu('planche'), 'Prix à la planche');
     assert.equal(libellePrixAu('zorglub'), 'Prix par zorglub');
+    assert.equal(libellePrixAu('ens'), 'Prix par ensemble'); // le mot lisible, jamais le code « ens »
   });
 
   test('C3b.7 contenu inconnu (faux membre) : la ligne reste, sans prix ramené ni surcoût ; les autres se comparent justes', () => {
@@ -127,7 +160,7 @@ describe('C3-2b le contenu à la place du coefficient', () => {
     assert.equal(d.entetes[i + 1], 'Contenu (en unité de référence)');
     assert.equal(d.lignes[0][i], 0.5);
     assert.equal(d.lignes[0][i + 1], 2);
-    for (const c of [0.628, 0.0285714, 1, 0, -1, null, NaN]) assert.equal(contenuCsv(c), contenuAffiche(c), String(c)); // même règle que l'écran
+    for (const c of [0.628, 0.0285714, 1, 4000, 25000, 1 / 4000, 1 / 25000, 0, -1, null, NaN]) assert.equal(contenuCsv(c), contenuAffiche(c), String(c)); // même règle que l'écran
   });
 
   test('C3b.9 aucun « Coef. » ni « Prix net » écrit à l’écran par les fichiers touchés', () => {
@@ -135,7 +168,8 @@ describe('C3-2b le contenu à la place du coefficient', () => {
       'js/modules/tableauachats/onglet-prix.js', 'js/modules/tableauachats/onglet-lignes.js'];
     for (const f of fichiers) {
       const t = sansComm(lire(f));
-      assert.doesNotMatch(t, /'Coef\.'|· coef |'Prix net'|'Prix en unité de référence'/, f);
+      assert.doesNotMatch(t, /'Coef\.'|· coef |'Prix en unité de référence'/, f);
+      assert.doesNotMatch(t, /Prix net(?! HT)/i, f); // aussi dans les aides et les phrases
     }
     assert.doesNotMatch(sansComm(lire('js/modules/achatsarticles/contenu.js')), /\b(Jérôme|Jerome|Charles|Ingrid|Sandrine)\b/);
   });
