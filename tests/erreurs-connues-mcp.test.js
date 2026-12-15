@@ -93,12 +93,12 @@ describe('RBJ9 les six outils sont au catalogue', () => {
     assert.match(r.avertissement, /DONNÉES/);
     assert.equal(r.installe, true);
     assert.equal(r.alerte.nombre, 0);
-    for (const o of SIX) for (const m of [o.description, ...Object.values(o.schema).map((z) => z.description ?? '')]) assert.doesNotMatch(m, /prénom|@exemple/i);
+    for (const o of SIX) for (const m of [o.description, ...Object.values(o.schema).map((z) => z.description ?? '')]) assert.doesNotMatch(m, /@|exemple\.test/i);
   });
   test('RBJ9 Jérôme passe avec chaque voie d\'assistant ; les écritures écrivent avec « par où » de l\'assistant et son e-mail ; chez un client (service pas branché) : « pas branché »', async () => {
     const ecrites = [];
     const e = service({ base: baseErreurs({ ecrites }), comptes: [JEROME] });
-    for (const acteur of ['claude-ai-essai', 'chatgpt-essai', undefined]) for (const o of SIX) assert.ok((await o.executer(contexte(e.s, o.nom, { acteur }))).numero !== undefined || o === lire_erreurs_connues, `${acteur} ${o.nom}`);
+    for (const acteur of ['claude-ai-essai', 'chatgpt-essai', undefined]) for (const o of SIX) { const r = await o.executer(contexte(e.s, o.nom, { acteur })); assert.ok(o === lire_erreurs_connues ? r.installe === true : r.numero !== undefined, `${acteur} ${o.nom}`); }
     const posee = e.base.journal.filter((j) => j.sql.startsWith("select set_config('app.espace_id'")).at(-1).valeurs;
     assert.deepEqual([posee[1]], [JEROME]);
     assert.ok(ecrites.some(([k]) => k === 'rattachement') && ecrites.some(([k]) => k === 'geste') && ecrites.some(([k]) => k === 'erreur'));

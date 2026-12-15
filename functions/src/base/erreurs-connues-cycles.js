@@ -7,8 +7,8 @@ import { MESSAGES } from './erreurs-connues-sql.js';
 const manquant = (raison) => ({ valeur: null, raison, message: MESSAGES[raison] });
 
 /**
- * @param {{ detectee_le: string, gestes: Array<{geste: string, cycle: number, jour?: string, correctif_type?: string, correctif_ref?: string|null, description?: string|null, mis_en_ligne_le?: string|null}>,
- *           cas: Array<{ lu_jour: string|null, compte_dans_taux: boolean, est_retour?: boolean }> }} entree  gestes DANS L'ORDRE du journal
+ * @param {{ detectee_le: string, gestes: Array<{geste: string, cycle: number, jour?: string, quand?: Date|string, correctif_type?: string, correctif_ref?: string|null, description?: string|null, mis_en_ligne_le?: string|null}>,
+ *           cas: Array<{ lu_jour: string|null, lu_le?: Date|string|null, compte_dans_taux: boolean }> }} entree  gestes DANS L'ORDRE du journal
  * @returns une ligne par cycle (1 + nombre de gestes `reapparue`) : cycle, debut_le, correctif (le DERNIER du cycle, ou « donnée manquante »), mis_en_ligne_le (texte ou « donnée manquante »),
  *          retire (vrai si une réouverture suit ce correctif), reapparue_le (le geste qui ouvre le cycle suivant ; null pour le dernier), nb_cas_reapparus (nombre ou « donnée manquante »).
  */
@@ -26,25 +26,31 @@ export function construireCycles({ detectee_le: detectee, gestes = [], cas = [] 
     lignes.push({
       cycle: k,
       debut_le: k === 1 ? detectee : (ouvre?.jour ?? null),
-      correctif: note ? { type: note.g.correctif_type ?? null, ref: note.g.correctif_ref ?? null, description: note.g.description ?? null } : manquant('correctif_non_note'),
-      mis_en_ligne_le: note?.g.mis_en_ligne_le ?? manquant('cycle_sans_date'),
+      correctif: note ? { type: note.g.correctif_type ?? null, ref: note.g.correctif_ref ?? null, description: note.g.description ?? null } : manquant(k === 1 ? 'correctif_non_note' : 'correctif_non_note_cycle'),
+      mis_en_ligne_le: note ? (note.g.mis_en_ligne_le ?? manquant('cycle_sans_date')) : manquant('cycle_sans_correctif'),
       retire,
       reapparue_le: ferme?.jour ?? null,
       nb_cas_reapparus: null,
       _debut: note?.g.mis_en_ligne_le ?? null,
-      _retire: retire,
+      _note: note ? note.g.quand ?? null : null,
+      _sansNote: note === null,
     });
   }
-  // Le comptage : les cas qui comptent, lus à partir du jour de mise en ligne du cycle et AVANT celui du cycle suivant (fenêtres sans recouvrement). Un cycle sans date ne compte rien.
-  // Le DERNIER cycle, quand son correctif est en vigueur, reprend la définition de la vue (est_retour) : le nombre rendu est celui qui fait le statut.
+  // Le comptage, MÊME règle que la vue des cas : un écart qui compte est un retour s'il est lu APRÈS le jour de mise en ligne, ou CE jour-là mais après la note du correctif (lu_le >= note_le).
+  // Fenêtres sans recouvrement : avant le jour de mise en ligne du cycle suivant. Un cycle sans date (ou sans correctif) ne compte rien.
   const retenus = cas.filter((c) => c.compte_dans_taux === true && typeof c.lu_jour === 'string' && c.lu_jour.length > 0);
+  const instant = (v) => { const t = new Date(v ?? NaN).getTime(); return Number.isNaN(t) ? null : t; };
   lignes.forEach((l, i) => {
-    if (l._debut === null) { l.nb_cas_reapparus = manquant('cycle_sans_date'); return; }
+    if (l._debut === null) { l.nb_cas_reapparus = manquant(l._sansNote ? 'cycle_sans_correctif' : 'cycle_sans_date'); return; }
     const suivant = lignes[i + 1]?._debut ?? null;
-    const dernier = i === lignes.length - 1;
-    l.nb_cas_reapparus = dernier && !l._retire && cas.some((c) => typeof c.est_retour === 'boolean')
-      ? cas.filter((c) => c.est_retour === true).length
-      : retenus.filter((c) => c.lu_jour >= l._debut && (suivant === null || c.lu_jour < suivant)).length;
+    const noteLe = instant(l._note);
+    l.nb_cas_reapparus = retenus.filter((c) => {
+      if (suivant !== null && c.lu_jour >= suivant) return false;
+      if (c.lu_jour > l._debut) return true;
+      if (c.lu_jour < l._debut) return false;
+      const lu = instant(c.lu_le);
+      return lu !== null && noteLe !== null && lu >= noteLe;
+    }).length;
   });
-  return lignes.map(({ _debut, _retire, ...l }) => l);
+  return lignes.map(({ _debut, _note, _sansNote, ...l }) => l);
 }

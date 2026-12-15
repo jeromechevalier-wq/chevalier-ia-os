@@ -25,7 +25,7 @@ export const MESSAGES = Object.freeze({
   conflit: 'Cette opération entre en conflit avec une autre : relis l\'erreur et réessaie.',
   erreur_classee: 'Cette erreur est classée sans suite : rouvre-la d\'abord.',
   erreur_date_anterieure: 'La date de mise en ligne précède celle du correctif du cycle précédent.',
-  erreur_date_identique: 'Cette erreur est déjà réapparue après un correctif mis en ligne à cette même date : donne la date réelle du nouveau correctif.',
+  erreur_date_deja_dementie: 'Un écart déjà rattaché a été lu après cette date : cette mise en ligne serait aussitôt démentie. Donne la date réelle du nouveau correctif.',
   erreur_rien_a_rouvrir: 'Rien à rouvrir : aucun correctif n\'est en vigueur et l\'erreur n\'est pas classée.',
   erreur_deja_classee: 'Cette erreur est déjà classée sans suite.',
   erreur_reapparition_injustifiee: 'Cette erreur n\'est pas réapparue, ou sa réapparition est déjà notée.',
@@ -40,6 +40,8 @@ export const MESSAGES = Object.freeze({
   tous_les_fournisseurs: 'Tous les fournisseurs',
   // Les textes « donnée manquante » (voir le brief, §5.3).
   correctif_non_note: 'Aucun correctif noté pour cette erreur.',
+  correctif_non_note_cycle: 'Aucun correctif noté pour ce cycle (celui du cycle précédent a été démenti).',
+  cycle_sans_correctif: 'Pas de correctif noté pour ce cycle : les retours ne peuvent pas être comptés.',
   mise_en_ligne_inconnue: 'Date de mise en ligne non notée : l\'erreur reste ouverte tant qu\'elle n\'est pas connue.',
   date_de_lecture_inconnue: 'Date de lecture inconnue : cet écart ne peut pas être compté comme un retour de l\'erreur.',
   cycle_sans_date: 'Pas de date de mise en ligne pour ce cycle : les retours ne peuvent pas être comptés.',
@@ -68,12 +70,14 @@ export const SQL_GESTES = `select j.geste, j.cycle, j.cree_par as par, j.cree_le
        j.correctif_type, j.correctif_ref, to_char(j.mis_en_ligne_le, 'YYYY-MM-DD') as mis_en_ligne_le, j.description
   from public.erreurs_connues_journal j where j.erreur_id = $1::uuid order by j.ordre`;
 /** Les cas rattachés (200 au plus) : les plus récemment lus d'abord. Pas de valeur lue (elles sont dans la lecture des écarts). */
-export const SQL_CAS = `select x.ecart_id::text as ecart_id, x.source_ecart, x.objet_id, x.champ, to_char(x.lu_jour, 'YYYY-MM-DD') as lu_jour, x.cause, x.en_vigueur, x.compte_dans_taux,
+export const SQL_CAS = `select x.ecart_id::text as ecart_id, x.source_ecart, x.objet_id, x.champ, to_char(x.lu_jour, 'YYYY-MM-DD') as lu_jour, x.lu_le, x.cause, x.en_vigueur, x.compte_dans_taux,
        x.raison_non_comptee, x.est_retour, x.ecart_present
   from public.v_erreurs_connues_cas x where x.erreur_id = $1::uuid order by x.lu_le desc nulls last, x.ecart_id limit 200`;
 /** Le jour de mise en ligne le plus tardif des correctifs des cycles PRÉCÉDENTS (texte) : sert à refuser un correctif « identique » à celui d'une réapparition. */
 export const SQL_DATE_PRECEDENTE = `select to_char(max(j.mis_en_ligne_le), 'YYYY-MM-DD') as precedente from public.erreurs_connues_journal j
  where j.erreur_id = $1::uuid and j.geste = 'correctif_note' and j.cycle < $2`;
+/** Existe-t-il un écart qui compte, lu à un jour STRICTEMENT postérieur à la date donnée ? (refus d'une date de correctif aussitôt démentie) */
+export const SQL_CAS_APRES = `select 1 as existe from public.v_erreurs_connues_cas x where x.erreur_id = $1::uuid and x.compte_dans_taux and x.lu_jour > $2::date limit 1`;
 /** Le rattachement courant d'un écart (la dernière ligne d'origine main). */
 export const SQL_RATTACHEMENT_COURANT = `select r.erreur_id::text as erreur_id, r.retire from public.erreurs_connues_ecarts r
  where r.source_ecart = $1 and r.ecart_id = $2::uuid and r.origine = 'main' order by r.ordre desc limit 1`;

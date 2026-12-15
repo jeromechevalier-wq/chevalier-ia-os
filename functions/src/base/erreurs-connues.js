@@ -7,7 +7,7 @@
 // Le serveur ne distingue pas éditeur et lecteur d'une maison (rôles dans le navigateur seulement) : seul le profil `lecture` d'un assistant est refusé pour écrire. n8n et les robots : JAMAIS.
 // Verrous : chaque écriture prend le verrou de l'ERREUR d'abord (même clé que la base), puis celui de l'écart (rattachement) : toujours dans cet ordre, UN seul rattachement par transaction
 // (deux transactions en ordre inverse pourraient sinon s'interbloquer). Le rattrapage `erreurs_constater_reapparition` ne s'appelle que par l'écran ou un assistant, avec une personne.
-// Limite connue fermée ici : re-noter un correctif à la même date que celui d'une réapparition gonflerait `nb_recidives` ; refusé (409 `erreur_date_identique`).
+// Limite connue fermée ici : une date de correctif aussitôt démentie par un écart déjà lu à un jour strictement postérieur gonflerait `nb_recidives` ; refusée (409 `erreur_date_deja_dementie`).
 // Sans les tables installées (092 pas encore jouée) : rien ne plante, la lecture dit « non installé », l'écriture répond 503.
 // Le dossier `base/` n'existe pas chez les clients (functions-plateforme) : ce service n'y est pas branché.
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
@@ -16,7 +16,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { DECLARATIONS } from './ecarts-lecture-declarations.js';
 import { construireCycles } from './erreurs-connues-cycles.js';
 import {
-  MESSAGES, STATUTS, LISTE_STATUTS, SQL_INSTALLE, SQL_VERROU, SQL_ID_PAR_NUMERO, SQL_ETAT_TOUS, SQL_ETAT_PAR_NUMERO, SQL_ETAT_PAR_ID, SQL_ALERTE, SQL_GESTES, SQL_CAS, SQL_DATE_PRECEDENTE,
+  MESSAGES, STATUTS, LISTE_STATUTS, SQL_INSTALLE, SQL_VERROU, SQL_ID_PAR_NUMERO, SQL_ETAT_TOUS, SQL_ETAT_PAR_NUMERO, SQL_ETAT_PAR_ID, SQL_ALERTE, SQL_GESTES, SQL_CAS, SQL_CAS_APRES, SQL_DATE_PRECEDENTE,
   SQL_RATTACHEMENT_COURANT, SQL_AJOUT_ERREUR, SQL_AJOUT_GESTE, SQL_AJOUT_RATTACHEMENT, SQL_CONSTATER,
 } from './erreurs-connues-sql.js';
 
@@ -293,7 +293,8 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
       if (jour) {
         const precedente = (await cx.interroger(SQL_DATE_PRECEDENTE, [id, courant.cycle_courant])).rows[0]?.precedente ?? null;
         if (precedente && jour < precedente) throw refus(409, 'erreur_date_anterieure');
-        if (precedente && jour === precedente) throw refus(409, 'erreur_date_identique');   // la limite fermée : pas de nouveau geste « réapparue » pour une date déjà démentie
+        // La limite fermée (aligné sur la base) : refusé seulement si un écart qui compte a été lu à un jour STRICTEMENT postérieur : il redeviendrait aussitôt un retour (fausse récidive).
+        if (precedente && (await cx.interroger(SQL_CAS_APRES, [id, jour])).rows.length) throw refus(409, 'erreur_date_deja_dementie');
       }
       await cx.interroger(SQL_AJOUT_GESTE, [id, 'correctif_note', args.correctif_type, args.correctif_ref ?? null, args.description, jour]);
       return jour && jour < avant.detectee_le ? { avertissement: MESSAGES.avertissement_date_avant_detection } : {};
@@ -305,6 +306,7 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
     if (!numeroValide(args.numero) || !descriptionOk(args.description)) throw refus(400, 'demande_invalide');
     return surErreur(appelant, args, async (cx, { id, avant }) => {
       if (avant?.statut === 'classee_sans_suite') return { inchange: true };
+      await cx.interroger(SQL_CONSTATER, [id]);   // d'abord la trace d'une réapparition en retard : après le geste, le statut n'est plus « réapparue » et elle serait perdue
       await cx.interroger(SQL_AJOUT_GESTE, [id, 'classee_sans_suite', null, null, args.description ?? null, null]);
       return {};
     });
@@ -315,6 +317,7 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
     if (!numeroValide(args.numero) || !descriptionOk(args.description)) throw refus(400, 'demande_invalide');
     return surErreur(appelant, args, async (cx, { id, avant }) => {
       if (avant?.statut !== 'classee_sans_suite' && !avant?.correctif_ordre) throw refus(409, 'erreur_rien_a_rouvrir');
+      await cx.interroger(SQL_CONSTATER, [id]);   // idem : la trace avant que le correctif ne soit retiré
       await cx.interroger(SQL_AJOUT_GESTE, [id, 'rouverte', null, null, args.description ?? null, null]);
       return {};
     });

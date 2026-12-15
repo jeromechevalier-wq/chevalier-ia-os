@@ -535,7 +535,7 @@ export const changer_cause_ecart_lecture = {
     precision: z.string().min(1).max(200).optional().describe('Une précision, seulement avec la cause « autre » (200 caractères au plus).'),
     causeAttendue: z.enum(['ia_trompee', 'autre']).describe('La cause actuelle telle que tu la vois.'),
   },
-  executer: (contexte) => service(contexte).changerCauseEcartLecture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).changerCauseEcartLecture({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
 
 /**
@@ -572,28 +572,28 @@ export const creer_erreur_connue = {
     entiteId: z.string().min(1).max(80).optional().describe('Facultatif : le fournisseur visé (son identifiant) ; absent = tous.'),
     detecteeLe: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Le jour de détection (AAAA-MM-JJ).'),
   },
-  executer: (contexte) => service(contexte).creerErreurConnue({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).creerErreurConnue({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
 
 export const rattacher_ecart_erreur = {
   nom: 'rattacher_ecart_erreur',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Rattache un écart (une correction faite par une personne sur ce que l'IA avait lu) à une erreur connue, ou le RETIRE (retirer = vrai). ${RESERVE_JEROME} Un écart n'a qu'un motif à la fois ; le type de lecture et le champ doivent être ceux de l'erreur (et le fournisseur, si l'erreur en vise un). Où trouver ecartId : \`ecart_id\` de lire_ecarts_lecture (vue liste, avec champ et entiteId pour les écarts candidats), ou \`correctionId\` de lire_corrections_achat avec sourceEcart = factures_corrections. Attention : retirer un écart rattaché ailleurs ne le rend pas à son ancien motif. Rattacher peut faire passer l'erreur à « réapparue » : la réponse porte alors \`reapparitionConstatee\` et \`alerte\`. ${NON_ANNULABLE}`,
+  description: `Rattache un écart (une correction faite par une personne sur ce que l'IA avait lu) à une erreur connue, ou le RETIRE (retirer = vrai). ${RESERVE_JEROME} Un écart n'a qu'un motif à la fois ; le type de lecture et le champ doivent être ceux de l'erreur (et le fournisseur, si l'erreur en vise un). Où trouver ecartId : \`ecart_id\` de lire_ecarts_lecture (vue liste, avec champ et entiteId pour les écarts candidats), ou \`correctionId\` de lire_corrections_achat avec sourceEcart = factures_corrections. Attention : retirer un écart rattaché ailleurs ne le rend pas à son ancien motif. Rattacher peut faire passer l'erreur à « réapparue » : la réponse porte alors \`reapparition_constatee\` et \`alerte\`. ${NON_ANNULABLE}`,
   schema: {
     numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
     sourceEcart: z.enum(['ecarts_lecture', 'factures_corrections']).describe('D\'où vient l\'écart.'),
     ecartId: uuid.describe('L\'identifiant de l\'écart.'),
     retirer: z.boolean().optional().describe('Vrai : retire ce rattachement (défaut faux).'),
   },
-  executer: (contexte) => service(contexte).rattacherEcartErreur({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).rattacherEcartErreur({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
 
 export const noter_correctif_erreur = {
   nom: 'noter_correctif_erreur',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Note le correctif d'une erreur connue. La date de mise en ligne (misEnLigneLe, AAAA-MM-JJ) est le jour où le correctif tourne en PRODUCTION, pas celui de la fusion ; un écart lu ce jour-là ou après compte comme un retour ; une date fausse peut écrire une réapparition qui ne s'efface pas : lis la fiche (lire_erreurs_connues, vue fiche) AVANT et fais confirmer la date à la personne. Sans date : accepté, l'erreur reste ouverte. Une seconde note dans le même cycle remplace la première (le journal garde les deux). ${RESERVE_JEROME} correctifType : code, regle_livre ou autre ; correctifRef : facultatif (80 caractères) ; description : 1 à 300 caractères. ${NON_ANNULABLE}`,
+  description: `Note le correctif d'une erreur connue. La date de mise en ligne (misEnLigneLe, AAAA-MM-JJ) est le jour où le correctif tourne en PRODUCTION, pas celui de la fusion ; un écart lu après ce jour, ou ce jour-là après la note, compte comme un retour ; une date fausse peut écrire une réapparition qui ne s'efface pas : lis la fiche (lire_erreurs_connues, vue fiche) AVANT et fais confirmer la date à la personne. Sans date : accepté, l'erreur reste ouverte. reapparition_constatee vrai peut venir du rattrapage d'une réapparition de l'ANCIEN correctif, faite juste avant la note. Une seconde note dans le même cycle remplace la première (le journal garde les deux). ${RESERVE_JEROME} correctifType : code, regle_livre ou autre ; correctifRef : facultatif (80 caractères) ; description : 1 à 300 caractères. ${NON_ANNULABLE}`,
   schema: {
     numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
     correctifType: z.enum(['code', 'regle_livre', 'autre']).describe('Le genre de correctif.'),
@@ -601,7 +601,7 @@ export const noter_correctif_erreur = {
     description: z.string().min(1).max(300).describe('Ce qui a été corrigé (1 à 300 caractères).'),
     misEnLigneLe: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Le jour de mise en ligne en production (AAAA-MM-JJ), à faire confirmer.'),
   },
-  executer: (contexte) => service(contexte).noterCorrectifErreur({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).noterCorrectifErreur({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
 
 export const classer_erreur_sans_suite = {
@@ -613,7 +613,7 @@ export const classer_erreur_sans_suite = {
     numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
     description: z.string().min(1).max(300).optional().describe('Facultatif : pourquoi.'),
   },
-  executer: (contexte) => service(contexte).classerErreurSansSuite({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).classerErreurSansSuite({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
 
 export const rouvrir_erreur = {
@@ -625,7 +625,7 @@ export const rouvrir_erreur = {
     numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
     description: z.string().min(1).max(300).optional().describe('Facultatif : pourquoi.'),
   },
-  executer: (contexte) => service(contexte).rouvrirErreur({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).rouvrirErreur({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
 
 /**

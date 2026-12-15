@@ -46,7 +46,7 @@ const ligne = (sur = {}) => ({
  * Faux `pg` : l'état des erreurs est fixé par l'essai (et peut changer après un geste, par `apres`). Une requête inattendue LÈVE une erreur.
  * `erreurSur` : un morceau de SQL dont la requête échoue avec `erreur`.
  */
-function fausseBase({ installe = true, etats = [ligne()], gestes = [], cas = [], precedente = null, courant = null, noms = [], constat = false, apres = () => {}, erreurSur = null, erreur = null } = {}) {
+function fausseBase({ installe = true, etats = [ligne()], gestes = [], cas = [], precedente = null, courant = null, noms = [], constat = false, apres = [], apres_ = () => {}, erreurSur = null, erreur = null } = {}) {
   const journal = [];
   const ecrits = { erreurs: [], gestes: [], rattachements: [], constats: [] };
   const ouvrir = async () => ({
@@ -65,11 +65,12 @@ function fausseBase({ installe = true, etats = [ligne()], gestes = [], cas = [],
       if (sql === SQL.SQL_GESTES) return { rows: gestes };
       if (sql === SQL.SQL_CAS) return { rows: cas };
       if (sql === SQL.SQL_DATE_PRECEDENTE) return { rows: [{ precedente }] };
+      if (sql === SQL.SQL_CAS_APRES) return { rows: apres };
       if (sql === SQL.SQL_RATTACHEMENT_COURANT) return { rows: courant ? [courant] : [] };
       if (sql === SQL_NOMS_FOURNISSEURS) return { rows: noms };
       if (sql === SQL.SQL_AJOUT_ERREUR) { ecrits.erreurs.push(valeurs); return { rows: [{ erreur_id: ID2, numero: etats.length + 1 }] }; }
-      if (sql === SQL.SQL_AJOUT_GESTE) { ecrits.gestes.push(valeurs); apres('geste', valeurs, etats); return { rows: [] }; }
-      if (sql === SQL.SQL_AJOUT_RATTACHEMENT) { ecrits.rattachements.push(valeurs); apres('rattachement', valeurs, etats); return { rows: [] }; }
+      if (sql === SQL.SQL_AJOUT_GESTE) { ecrits.gestes.push(valeurs); apres_('geste', valeurs, etats); return { rows: [] }; }
+      if (sql === SQL.SQL_AJOUT_RATTACHEMENT) { ecrits.rattachements.push(valeurs); apres_('rattachement', valeurs, etats); return { rows: [] }; }
       if (sql === SQL.SQL_CONSTATER) { ecrits.constats.push(valeurs[0]); return { rows: [{ ecrit: constat }] }; }
       throw new Error(`requête inattendue : ${sql}`);
     },
@@ -216,22 +217,29 @@ describe('RBJ2 validation des six portes (après l\'identité)', () => {
       await assert.rejects(q.s.classerSansSuite(ECRAN, { numero: 1 }), (e) => { assert.deepEqual([e.statut, e.code], [statut, attendu]); return true; });
     }
   });
-  test('RBJ2 la LIMITE de la relecture : re-noter un correctif à la date d\'une réapparition est refusé (aucun nouveau geste) ; une date antérieure aussi ; une date postérieure passe', async () => {
+  test('RBJ2 la LIMITE (alignée sur la base) : une date n\'est refusée que si un écart qui compte a été lu à un jour STRICTEMENT postérieur ; un second correctif le même jour passe ; une date antérieure est refusée', async () => {
     const reap = ligne({ statut: 'reapparue', cycle_courant: 2, nb_recidives: 1, correctif_ordre: '5', correctif_type: 'code', correctif_description: 'Essai', mis_en_ligne_le: '2026-12-05', nb_cas: 3, nb_cas_apres_correctif: 3 });
     const base = (sur = {}) => fausseBase({ etats: [reap], precedente: '2026-12-05', ...sur });
-    const identique = service({ base: base() });
-    await assert.rejects(identique.s.noterCorrectif(ECRAN, { numero: 1, correctif_type: 'code', description: 'Même correctif', mis_en_ligne_le: '2026-12-05' }), refuse(409, 'erreur_date_identique'));
-    assert.equal(identique.base.ecrits.gestes.length, 0);
-    assert.ok(identique.base.sqls().includes('rollback'));
+    const demande = (jour) => ({ numero: 1, correctif_type: 'code', description: 'Même correctif', mis_en_ligne_le: jour });
+    const dementi = service({ base: base({ apres: [{ existe: 1 }] }) });
+    await assert.rejects(dementi.s.noterCorrectif(ECRAN, demande('2026-12-05')), refuse(409, 'erreur_date_deja_dementie'));
+    assert.equal(dementi.base.ecrits.gestes.length, 0);
+    assert.ok(dementi.base.sqls().includes('rollback'));
+    assert.deepEqual(dementi.base.journal.find((j) => j.sql === SQL.SQL_CAS_APRES).valeurs, [ID1, '2026-12-05']);
+    const memeJour = service({ base: base() });   // aucun écart lu après : le second correctif du même jour est accepté
+    await memeJour.s.noterCorrectif(ECRAN, demande('2026-12-05'));
+    assert.equal(memeJour.base.ecrits.gestes.length, 1);
     const avant = service({ base: base() });
-    await assert.rejects(avant.s.noterCorrectif(ECRAN, { numero: 1, correctif_type: 'code', description: 'x', mis_en_ligne_le: '2026-12-04' }), refuse(409, 'erreur_date_anterieure'));
+    await assert.rejects(avant.s.noterCorrectif(ECRAN, demande('2026-12-04')), refuse(409, 'erreur_date_anterieure'));
     const apres = service({ base: base() });
-    const r = await apres.s.noterCorrectif(ECRAN, { numero: 1, correctif_type: 'code', description: 'Nouveau correctif', mis_en_ligne_le: '2026-12-12' });
+    await apres.s.noterCorrectif(ECRAN, demande('2026-12-12'));
     assert.equal(apres.base.ecrits.gestes.length, 1);
-    assert.equal(r.numero, 1);
     const sansDate = service({ base: base() });
     await sansDate.s.noterCorrectif(ECRAN, { numero: 1, correctif_type: 'autre', description: 'Date pas encore connue' });
     assert.deepEqual(sansDate.base.ecrits.gestes[0].slice(-1), [null]);
+    const premier = service({ base: fausseBase({ etats: [ligne()], apres: [{ existe: 1 }] }) });   // pas de correctif précédent : la requête n'est même pas posée
+    await premier.s.noterCorrectif(ECRAN, demande('2026-12-05'));
+    assert.equal(premier.base.sqls().includes(SQL.SQL_CAS_APRES), false);
   });
   test('RBJ2 une date de mise en ligne avant la détection : acceptée avec l\'avertissement ; sinon aucun avertissement', async () => {
     const p = service({ base: fausseBase({ etats: [ligne({ detectee_le: '2026-12-10' })] }) });
@@ -283,9 +291,22 @@ describe('RBJ3 verrou et constat, une seule transaction', () => {
     const geste = q.indexOf(SQL.SQL_AJOUT_GESTE);
     assert.ok(q.indexOf(SQL.SQL_CONSTATER) < geste && geste < q.lastIndexOf(SQL.SQL_CONSTATER));
   });
+  test('RBJ3 classer et rouvrir une erreur « réapparue » dont la trace est en retard : le constat est appelé AVANT le geste (après, le statut a changé et la trace serait perdue)', async () => {
+    const reap = ligne({ statut: 'reapparue', cycle_courant: 2, nb_recidives: 0, correctif_ordre: '5', correctif_type: 'code', correctif_description: 'x', mis_en_ligne_le: '2026-12-05' });
+    for (const [action, demande] of [[ACTION_CLASSER, { numero: 1 }], [ACTION_ROUVRIR, { numero: 1 }]]) {
+      const p = service({ base: fausseBase({ etats: [reap] }) });
+      await p.s.executer(ECRAN, { action, ...demande });
+      const q = p.base.sqls();
+      assert.ok(q.indexOf(SQL.SQL_CONSTATER) < q.indexOf(SQL.SQL_AJOUT_GESTE), action);
+      assert.ok(q.indexOf(SQL.SQL_CONSTATER) > q.indexOf(SQL.SQL_VERROU), action);
+    }
+    const deja = service({ base: fausseBase({ etats: [ligne({ statut: 'classee_sans_suite' })] }) });
+    await deja.s.classerSansSuite(ECRAN, { numero: 1 });
+    assert.equal(deja.base.ecrits.constats.length, 0);   // « inchangé » : rien d'écrit, rien de constaté
+  });
   test('RBJ3 reapparition_constatee : vrai quand le nombre de réapparitions a augmenté pendant le geste ; faux sinon ; la réponse porte l\'alerte', async () => {
     const monte = (quoi, valeurs, etats) => { etats[0] = { ...etats[0], statut: 'reapparue', nb_recidives: 1, cycle_courant: 2, correctif_ordre: '4', mis_en_ligne_le: '2026-12-05', correctif_type: 'code', correctif_description: 'x' }; };
-    const p = service({ base: fausseBase({ apres: monte }) });
+    const p = service({ base: fausseBase({ apres_: monte }) });
     const r = await p.s.rattacher(ECRAN, DEMANDES_VALIDES[ACTION_RATTACHER]);
     assert.equal(r.reapparition_constatee, true);
     assert.deepEqual([r.statut.code, r.alerte.nombre, r.alerte.numeros], ['reapparue', 1, [1]]);
@@ -376,12 +397,22 @@ describe('RBJ5 construireCycles (fonction pure)', () => {
     assert.deepEqual(sansCorrectif.map((x) => [x.cycle, x.debut_le, x.reapparue_le]), [[1, '2026-12-01', null]]);
     assert.equal(sansCorrectif[0].correctif.raison, 'correctif_non_note');
   });
-  test('RBJ5 le dernier cycle reprend la définition de la vue (est_retour) : le nombre rendu est celui qui fait le statut ; un écart sans date de lecture ne compte pas', () => {
-    const c = construireCycles({
-      detectee_le: '2026-12-01', gestes: [g('correctif_note', 1, '2026-12-02', { correctif_type: 'code', description: 'a', mis_en_ligne_le: '2026-12-05' })],
-      cas: [cas('2026-12-05', { est_retour: false }), cas('2026-12-06', { est_retour: true }), cas(null, { est_retour: false })],
-    });
-    assert.equal(c[0].nb_cas_reapparus, 1);
+  test('RBJ5 MÊME règle que la vue : un écart lu le jour de la mise en ligne ne compte que s\'il est lu APRÈS la note ; plus de cas particulier pour le dernier cycle', () => {
+    const entree = {
+      detectee_le: '2026-12-01', gestes: [g('correctif_note', 1, '2026-12-05', { correctif_type: 'code', description: 'a', mis_en_ligne_le: '2026-12-05', quand: '2026-12-05T15:00:00Z' })],
+      cas: [cas('2026-12-05', { lu_le: '2026-12-05T09:00:00Z' }), cas('2026-12-05', { lu_le: '2026-12-05T15:00:00Z' }), cas('2026-12-05'), cas('2026-12-06', { lu_le: '2026-12-06T08:00:00Z' }), cas(null), cas('2026-12-07', { compte_dans_taux: false })],
+    };
+    assert.equal(construireCycles(entree)[0].nb_cas_reapparus, 2);   // 05/12 lu à 15 h (pas avant la note, pas sans heure) + 06/12 : comme la vue
+    const vide = construireCycles({ ...entree, cas: [cas('2026-12-05', { lu_le: '2026-12-05T09:00:00Z' })] });
+    assert.equal(vide[0].nb_cas_reapparus, 0);
+  });
+  test('RBJ5 cycle ouvert par une réapparition, sans nouveau correctif : des textes propres au cycle (pas « cette erreur »)', () => {
+    const c = construireCycles({ detectee_le: '2026-12-01', gestes: [g('correctif_note', 1, '2026-12-02', { correctif_type: 'code', description: 'a', mis_en_ligne_le: '2026-12-03' }), g('reapparue', 2, '2026-12-06')], cas: [cas('2026-12-05')] });
+    assert.deepEqual(c[1].correctif.raison, 'correctif_non_note_cycle');
+    assert.match(c[1].correctif.message, /ce cycle/);
+    assert.equal(c[1].mis_en_ligne_le.raison, 'cycle_sans_correctif');
+    assert.equal(c[1].nb_cas_reapparus.raison, 'cycle_sans_correctif');
+    assert.equal(c[0].nb_cas_reapparus, 1);   // le cycle démenti garde SON nombre, égal à celui de la vue
   });
 });
 
