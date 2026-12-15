@@ -1,12 +1,12 @@
 // Brique A (15/12/2026, migration 105) : l'« Historique » d'une facture. Les mots et les calculs (historique-facture-logique.js), le repère du serveur (lien coût ↔ lecture),
-// l'assistant (lire_facture_achat : mêmes phrases que l'écran, cas absent et panne), les listes de la porte. Un test par critère, nom commençant par son numéro (A.6, A.7, A.12, A.15).
+// l'assistant (lire_facture_achat : mêmes phrases que l'écran, cas absent et panne), les listes de la porte. Un test par critère, nom commençant par son numéro du brief (A.4 à A.15).
 // Données fictives (exemple.test, modèles « exemple/… ») : aucune donnée réelle. Le SQL est testé par outils/base/tests/105_historique_facture.sql, le vrai code de lecture par tester-lecture.mjs (A.4, A.5).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as L from '../js/modules/achatsfactures/historique-facture-logique.js';
-import { lienCoutsInstalle, oublierLienCouts, SQL_HISTORIQUE_INSTALLE } from '../functions/src/base/historique-facture.js';
+import { lienCoutsInstalle, oublierLienCouts, ajouterCout, SQL_HISTORIQUE_INSTALLE } from '../functions/src/base/historique-facture.js';
 import { LECTURES_ASSISTANT, LECTURES_NAVIGATEUR } from '../functions/src/base/porte-base.js';
 import { lire_facture_achat } from '../functions/src/mcp/outils/achats.js';
 import { service, fausseBase, donneesDeBase, F1, EMAIL } from './_achats-essai.js';
@@ -17,7 +17,7 @@ const arrivee = (o = {}) => ev({ genre: 'arrivee', chemin: 'courriel', modeles: 
 const tot = (o = {}) => ({ facture_id: F1, cout_eur: '0.03', nb_appels: 2, nb_appels_sans_cout: 0, cout_non_relie_eur: '0', cout_ancien_circuit_eur: '0', nb_factures_meme_courriel: null, ...o });
 
 describe('Brique A : les mots et les calculs (écran et assistant)', () => {
-  test('A.9 le coût : « 0,03 € », sous le centime « moins de 0,01 € », zéro « 0 € », inconnu : rien (l’écran met « – ⓘ »)', () => {
+  test('A.11 le coût : « 0,03 € », sous le centime « moins de 0,01 € », zéro « 0 € », inconnu : rien (l’écran met « – ⓘ »)', () => {
     assert.equal(L.coutIa(0.03), '0,03 €');
     assert.equal(L.coutIa('0.012'), '0,01 €');
     assert.equal(L.coutIa(0.003), 'moins de 0,01 €');
@@ -25,14 +25,14 @@ describe('Brique A : les mots et les calculs (écran et assistant)', () => {
     assert.equal(L.coutIa(null), null);
     assert.equal(L.coutIa(''), null);
   });
-  test('A.9 la date : heure de Paris, « JJ/MM HH:MM » cette année, « JJ/MM/AA HH:MM » sinon, date complète au survol', () => {
+  test('A.11 la date : heure de Paris, « JJ/MM HH:MM » cette année, « JJ/MM/AA HH:MM » sinon, date complète au survol', () => {
     const maintenant = new Date('2026-12-15T10:00:00Z');
     assert.deepEqual(L.dateHistorique('2026-12-14T17:41:00Z', maintenant), { court: '14/12 18:41', complet: '14/12/2026 à 18:41' });
     assert.equal(L.dateHistorique('2025-07-01T08:05:00Z', maintenant).court, '01/07/25 10:05');
     assert.equal(L.dateHistorique(null), null);
     assert.equal(L.dateHistorique('pas une date'), null);
   });
-  test('A.9 la raison d’un échec : une phrase de la table, le texte brut jamais affiché ; inconnue : null (« en échec » + ⓘ)', () => {
+  test('A.11 la raison d’un échec : une phrase de la table, le texte brut jamais affiché ; inconnue : null (« en échec » + ⓘ)', () => {
     assert.equal(L.phraseRaison('Lecture impossible : la réponse de l\'IA est illisible.'), 'la réponse de l’IA était illisible');
     assert.equal(L.phraseRaison('Lecture impossible : fichier inconnu (.xyz).'), L.PHRASE_FORMAT_NON_LU);
     assert.equal(L.phraseRaison('erreur 500 interne'), null);
@@ -42,7 +42,7 @@ describe('Brique A : les mots et les calculs (écran et assistant)', () => {
     const l2 = L.ligneHistorique(L.evenementsHistorique([ev({ resultat: 'echec', raison: 'Lecture impossible : la réponse de l\'IA est illisible.' })])[0]);
     assert.equal(l2.suite, ' (la réponse de l’IA était illisible)');
   });
-  test('A.9 chaque genre a sa phrase ; arrivée par courriel, par dépôt, chemin inconnu (M4)', () => {
+  test('A.11 chaque genre a sa phrase ; arrivée par courriel, par dépôt, chemin inconnu (M4)', () => {
     const lignes = (o) => L.ligneHistorique(L.evenementsHistorique([o])[0]);
     assert.equal(lignes(arrivee()).texte, 'Arrivée par courriel');
     assert.equal(lignes(arrivee({ chemin: 'depot' })).texte, 'Arrivée par dépôt du fichier');
@@ -62,13 +62,18 @@ describe('Brique A : les mots et les calculs (écran et assistant)', () => {
   test('A.10 donnée manquante : M1 non relié, M2 modèle, M3 prix inconnu ou partiel (« au moins »), M8 document suivant, M9 « compté dans le total »', () => {
     const l = (o, opt) => L.ligneHistorique(L.evenementsHistorique([o])[0], opt);
     assert.equal(l(ev({ cout_relie: false, cout_eur: null, nb_appels: 0 })).cout.manque, L.BULLE_COUT_NON_RELIE);
-    assert.equal(l(ev({ modeles: null })).bulleSousLigne, L.BULLE_MODELE_ANCIEN);
+    assert.equal(l(ev({ modeles: null })).bulleSousLigne, L.BULLE_MODELE_ANCIEN, 'M2 : lecture reliée sans modèle noté');
+    assert.equal(l(ev({ modeles: null, cout_relie: false, cout_eur: null, nb_appels: 0 })).bulleSousLigne, L.BULLE_MODELE_NON_RELIE, 'M2 : lecture non reliée');
+    assert.equal(L.BULLE_COUT_NON_RELIE, 'Aucun coût n’est relié à cette lecture : elle date d’avant le suivi lecture par lecture, ou l’IA n’a pas été appelée.');
     assert.equal(l(ev({ nb_appels: 2, nb_appels_sans_cout: 2, cout_eur: '0' })).cout.manque, L.BULLE_PRIX_INCONNU);
     assert.deepEqual(l(ev({ nb_appels: 3, nb_appels_sans_cout: 1, cout_eur: '0.032' })).cout, { auMoins: 'au moins 0,03 €', bulle: 'Le prix de 1 appel n’est pas connu.' });
     assert.equal(l(ev({ cout_relie: false, document_suivant: true, cout_eur: null, nb_appels: 0 })).cout.manque, L.BULLE_DOCUMENT_SUIVANT);
     assert.deepEqual(l(ev({ cout_relie: false, cout_eur: null, nb_appels: 0 }), { toutNonRelie: true }).cout, { gris: 'compté dans le total' });
+    // M9 : un seul ⓘ (celui du total) : ni la ligne ni la sous-ligne Modèle n'ont de bulle.
+    const m9 = l(ev({ cout_relie: false, cout_eur: null, nb_appels: 0, modeles: null }), { toutNonRelie: true });
+    assert.equal(m9.sousLigne, 'Modèle : –'); assert.equal(m9.bulleSousLigne, undefined); assert.equal(m9.cout.manque, undefined);
   });
-  test('A.11 le total : nombre de lectures payées (essais ratés compris), le coût total, une seule bulle (M9, M10, M6, M5, M3)', () => {
+  test('A.9 le total : nombre de lectures payées (essais ratés compris), le coût total, une seule bulle (M9, M10, M6, M5, M3)', () => {
     const evs = L.evenementsHistorique([arrivee(), ev({ resultat: 'echec', rang: 2 }), ev({ rang: 3 }), ev({ resultat: 'par_code', nb_appels: 0, cout_eur: '0', rang: 4 }), ev({ genre: 'essai_sans_resultat', resultat: 'sans_resultat', rang: 5 })]);
     const t = L.totalHistorique(evs, tot());
     assert.equal(t.nbLecturesIa, 3, 'échec, lue, essai sans résultat ; pas la lecture par notre code ni l’arrivée');
@@ -96,7 +101,7 @@ describe('Brique A : les mots et les calculs (écran et assistant)', () => {
     const evs = L.evenementsHistorique([arrivee({ quand: '2026-12-14T17:41:00Z', rang: 1 }), ev({ quand: '2026-12-14T17:41:00Z', rang: 2 }), ev({ quand: '2026-12-14T19:00:00Z', rang: 3 })]);
     assert.deepEqual(evs.map((e) => e.rang), [3, 2, 1]);
   });
-  test('A.9 décisions du 15/12 : aucun texte affiché ne dit « Frais » ni « Charge », aucun prénom', () => {
+  test('A.14 décisions du 15/12 : aucun texte affiché ne dit « Frais » ni « Charge », aucun prénom', () => {
     const textes = Object.values(L).filter((v) => typeof v === 'string').join(' ') + JSON.stringify(L.PHRASES_RAISONS);
     assert.doesNotMatch(textes, /\bFrais\b|\bCharge\b/);
   });
@@ -122,9 +127,28 @@ describe('Brique A : le serveur (repère et listes de la porte)', () => {
     for (const f of ['functions/src/base/lecture-courrier.js', 'functions/src/base/relecture-fond.js']) {
       const t = lire(f);
       assert.match(t, /lienCoutsInstalle\(cx, config\)/, f);
-      assert.match(t, /SQL_COUT_LIE : SQL_COUT/, f);
+      assert.match(t, /ajouterCout\(cx, config, \{ sqlLie: SQL_COUT_LIE, sqlSansLien: SQL_COUT/, f);
       assert.match(t, /const SQL_COUT = 'insert into public\.couts_ia \(courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref\) '/, f);
     }
+  });
+  test('A.5 erreur 42703 (colonne absente malgré le repère) : le « oui » est oublié, l’ajout est refait SANS lien sous un point de reprise ; toute autre erreur remonte', async () => {
+    oublierLienCouts();
+    const config = { instance: 'p:r:i', base: 'b42703' };
+    assert.equal(await lienCoutsInstalle({ interroger: async () => ({ rows: [{ ok: true }] }) }, config), true);
+    const vu = [];
+    const cx = { interroger: async (sql, v) => { vu.push([sql, v]); if (sql === 'LIE') throw Object.assign(new Error('colonne absente'), { code: '42703' }); return { rows: [] }; } };
+    await ajouterCout(cx, config, { sqlLie: 'LIE', sqlSansLien: 'SANS', valeurs: [1, 2], lien: 'x/1' });
+    assert.deepEqual(vu.map(([q]) => q), ['savepoint cout_lie', 'LIE', 'rollback to savepoint cout_lie', 'SANS']);
+    assert.deepEqual(vu[1][1], [1, 2, 'x/1']); assert.deepEqual(vu[3][1], [1, 2]);
+    let relu = 0;
+    assert.equal(await lienCoutsInstalle({ interroger: async () => { relu++; return { rows: [{ ok: false }] }; } }, config), false, 'le « oui » a été oublié : la base est reinterrogée');
+    assert.equal(relu, 1);
+    const autre = { interroger: async (sql) => { if (sql === 'LIE') throw Object.assign(new Error('autre'), { code: '23514' }); return { rows: [] }; } };
+    await assert.rejects(ajouterCout(autre, config, { sqlLie: 'LIE', sqlSansLien: 'SANS', valeurs: [], lien: 'x/1' }), /autre/);
+    const sansLien = [];
+    await ajouterCout({ interroger: async (sql, v) => { sansLien.push([sql, v]); return { rows: [] }; } }, config, { sqlLie: 'LIE', sqlSansLien: 'SANS', valeurs: [3], lien: null });
+    assert.deepEqual(sansLien, [['SANS', [3]]], 'sans lien : l’ajout d’avant, sans point de reprise');
+    oublierLienCouts();
   });
   test('A.6 la porte : les deux vues ouvertes à l’écran et à l’assistant ; couts_ia et factures_scans jamais ouvertes en direct', () => {
     for (const v of ['v_historique_facture', 'v_historique_facture_total']) { assert.ok(LECTURES_NAVIGATEUR.includes(v), v); assert.ok(LECTURES_ASSISTANT.includes(v), v); }
@@ -158,30 +182,51 @@ describe('Brique A : l’assistant (lire_facture_achat)', () => {
     assert.ok(r.controles.length > 0, 'le reste de la réponse est là');
     assert.match(lire_facture_achat.description, /historique/);
   });
-  test('A.7 donnée manquante chez l’assistant : « – » et la raison, jamais un 0 inventé', async () => {
+  test('A.7 donnée manquante chez l’assistant : « – » et la raison (M1, M2 non relié), jamais un 0 inventé', async () => {
     const donnees = donneesDeBase();
-    donnees.v_historique_facture = [arrivee({ chemin: null }), ev({ cout_relie: false, cout_eur: null, nb_appels: 0, modeles: null })];
-    donnees.v_historique_facture_total = [tot({ cout_non_relie_eur: '0.03' })];
+    // Une lecture reliée (avec appels) et une lecture ancienne non reliée : ce n'est pas le cas M9.
+    donnees.v_historique_facture = [arrivee(), ev({ rang: 3, quand: '2026-12-14T18:00:00Z' }), ev({ cout_relie: false, cout_eur: null, nb_appels: 0, modeles: null })];
+    donnees.v_historique_facture_total = [tot({ cout_non_relie_eur: '0.01' })];
     const { r } = await executer({ donnees, colonnesEnPlus: VUES });
-    const lecture = r.historique.evenements.find((e) => e.genre === 'lecture');
-    assert.equal(lecture.coutEur, null);
-    assert.equal(lecture.cout, 'compté dans le total');
-    assert.match(lecture.pourquoi, /ancien circuit/);
+    const ancienne = r.historique.evenements.find((e) => e.genre === 'lecture' && !e.coutRelie);
+    assert.equal(ancienne.coutEur, null);
+    assert.equal(ancienne.cout, '–');
+    assert.equal(ancienne.pourquoi, `${L.BULLE_COUT_NON_RELIE} ${L.BULLE_MODELE_NON_RELIE}`);
+    assert.equal(r.historique.total.toutNonRelie, false);
+    assert.equal(r.historique.total.coutNonRelieEur, 0.01);
+  });
+  test('A.15 facture d’avant la migration chez l’assistant : « compté dans le total », aucune raison par ligne, une seule (M9) au total, toutNonRelie: true et les chiffres du total', async () => {
+    const donnees = donneesDeBase();
+    donnees.v_historique_facture = [arrivee({ chemin: null }), ev({ cout_relie: false, cout_eur: null, nb_appels: 0, modeles: null }),
+      ev({ genre: 'relecture_fond', cout_relie: false, cout_eur: null, nb_appels: 0, modeles: null, rang: 3, quand: '2026-12-14T18:00:00Z' })];
+    donnees.v_historique_facture_total = [tot({ cout_non_relie_eur: '0.03', nb_appels: 4 })];
+    const { r } = await executer({ donnees, colonnesEnPlus: VUES });
+    const lectures = r.historique.evenements.filter((e) => e.genre !== 'arrivee');
+    assert.equal(lectures.length, 2);
+    for (const e of lectures) { assert.equal(e.cout, 'compté dans le total'); assert.equal(e.pourquoi, undefined); assert.equal(e.modeleTexte, 'Modèle : –'); }
     assert.equal(r.historique.total.pourquoi, L.BULLE_TOUT_NON_RELIE);
+    assert.deepEqual(
+      { toutNonRelie: r.historique.total.toutNonRelie, coutEur: r.historique.total.coutEur, coutNonRelieEur: r.historique.total.coutNonRelieEur, nbAppelsSansCout: r.historique.total.nbAppelsSansCout,
+        coutAncienCircuitEur: r.historique.total.coutAncienCircuitEur, nbFacturesMemeCourriel: r.historique.total.nbFacturesMemeCourriel, texte: r.historique.total.texte },
+      { toutNonRelie: true, coutEur: 0.03, coutNonRelieEur: 0.03, nbAppelsSansCout: 0, coutAncienCircuitEur: 0, nbFacturesMemeCourriel: null, texte: '2 lectures par l’IA' });
   });
-  test('A.15 base sans 105 : etat « absent » et sa phrase, aucune requête sur les vues ; le reste de la réponse ne change pas', async () => {
-    const { r, base } = await executer({});
-    assert.deepEqual(r.historique, { etat: 'absent', message: L.PHRASE_HISTORIQUE_FACTURE_ABSENT });
-    assert.ok(base.tablesLues().length > 0);
-    assert.ok(!base.tablesLues().some((t) => t.startsWith('v_historique_facture')), 'vue absente du catalogue : jamais interrogée');
-    assert.ok(r.controles.length > 0);
-  });
-  test('A.15 panne de lecture : etat « panne », retour au point de reprise, le reste de la réponse est rendu', async () => {
+  const sansHistorique = ({ historique, ...reste }) => reste;
+  test('A.7 base sans 105 et panne de lecture : etat « absent » / « panne », et le reste de la réponse IDENTIQUE à celui d’une base avec les vues (comparaison profonde)', async () => {
+    const avecVues = donneesDeBase();
+    avecVues.v_historique_facture = [arrivee(), ev()];
+    avecVues.v_historique_facture_total = [tot()];
+    const { r: rAvec } = await executer({ donnees: avecVues, colonnesEnPlus: VUES });
+    const { r: rSans, base } = await executer({ donnees: donneesDeBase() });
     const vu = [];
-    const { r } = await executer({ donnees: donneesDeBase(), colonnesEnPlus: VUES, panne: (sql) => { vu.push(sql); if (sql.includes('"v_historique_facture"')) throw new Error('panne (essai)'); return null; } });
-    assert.deepEqual(r.historique, { etat: 'panne', message: L.PHRASE_HISTORIQUE_FACTURE_PANNE });
+    const { r: rPanne } = await executer({ donnees: avecVues, colonnesEnPlus: VUES, panne: (sql) => { vu.push(sql); if (sql.includes('"v_historique_facture"')) throw new Error('panne (essai)'); return null; } });
+    assert.equal(rAvec.historique.evenements.length, 2);
+    assert.deepEqual(rSans.historique, { etat: 'absent', message: L.PHRASE_HISTORIQUE_FACTURE_ABSENT });
+    assert.ok(!base.tablesLues().some((t) => t.startsWith('v_historique_facture')), 'vue absente du catalogue : jamais interrogée');
+    assert.deepEqual(rPanne.historique, { etat: 'panne', message: L.PHRASE_HISTORIQUE_FACTURE_PANNE });
     assert.ok(vu.includes('savepoint historique_facture'));
     assert.ok(vu.includes('rollback to savepoint historique_facture'));
-    assert.ok(r.controles.length > 0);
+    assert.ok(rAvec.controles.length > 0);
+    assert.deepEqual(sansHistorique(rSans), sansHistorique(rAvec), 'base sans 105 : le reste identique');
+    assert.deepEqual(sansHistorique(rPanne), sansHistorique(rAvec), 'panne : le reste identique');
   });
 });

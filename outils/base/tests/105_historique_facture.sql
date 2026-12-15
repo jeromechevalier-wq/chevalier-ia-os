@@ -145,7 +145,6 @@ begin
   select string_agg(genre || ':' || coalesce(resultat, '-') || ':' || rang, ' ' order by quand desc, rang desc) into v_ordre from pg_temp.ev(f);
   perform pg_temp.egal(v_ordre, 'relecture_code:par_code:7 essai_sans_resultat:sans_resultat_fond:6 relecture_fond:lue:5 essai_sans_resultat:sans_resultat:4 lecture:lue:3 lecture:echec:2 arrivee:-:1',
     'A.2 (k) : ordre et rang');
-  perform pg_temp.egal((select string_agg(genre || rang, ' ' order by quand desc, rang desc) from pg_temp.ev(f)), (select string_agg(genre || rang, ' ' order by quand desc, rang desc) from pg_temp.ev(f)), 'A.2 (k) : relu, même ordre');
   -- (a) la lecture à trois appels.
   select * into r from pg_temp.ev(f) where genre = 'lecture' and resultat = 'lue';
   perform pg_temp.egal(r.cout_eur, 0.032::numeric, 'A.2 (a) : somme des prix connus');
@@ -352,6 +351,14 @@ end $$;
 -- ------------------------------------------------------------------ A.1 : le retour arrière retire SEULEMENT les droits de porte ; 105 rejouée les remet
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
+-- Avant le retour arrière : le compte et l'empreinte des liens, notés dans t105, comparés après.
+insert into t105 (nom, txt)
+select 'liens-avant', count(*)::text || ':' || coalesce(md5(string_agg(id::text || '=' || lecture_ref, ',' order by id)), '')
+  from public.couts_ia where lecture_ref is not null
+on conflict (nom) do update set txt = excluded.txt;
+do $$ begin
+  if split_part(pg_temp.txt('liens-avant'), ':', 1)::int = 0 then raise exception 'A.1 : aucun lien à comparer avant le retour arrière (le test ne prouverait rien)'; end if;
+end $$;
 \ir ../scripts/105-revenir.sql
 \ir aides.inc
 do $$
@@ -361,7 +368,8 @@ begin
   perform pg_temp.egal(has_function_privilege('robot_lecture', 'public.historique_facture()', 'execute'), true, 'A.1 : revenir ne touche pas robot_lecture');
   perform pg_temp.egal(to_regprocedure('public.historique_facture()') is not null and to_regclass('public.v_historique_facture') is not null and to_regclass('public.v_historique_facture_total') is not null, true, 'A.1 : revenir ne retire ni la fonction ni les vues');
   perform pg_temp.egal((select count(*)::int from information_schema.columns where table_schema = 'public' and table_name = 'couts_ia' and column_name = 'lecture_ref'), 1, 'A.1 : revenir ne retire pas la colonne');
-  perform pg_temp.egal((select count(*)::int from public.couts_ia where lecture_ref is not null), (select count(*)::int from public.couts_ia where lecture_ref is not null), 'A.1 : aucune ligne touchée');
+  perform pg_temp.egal((select count(*)::text || ':' || coalesce(md5(string_agg(id::text || '=' || lecture_ref, ',' order by id)), '') from public.couts_ia where lecture_ref is not null),
+                       pg_temp.txt('liens-avant'), 'A.1 : aucune ligne touchée (compte et empreinte des liens identiques)');
 end $$;
 \ir ../migrations/105_historique_facture.sql
 \ir aides.inc

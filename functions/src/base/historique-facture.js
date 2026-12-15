@@ -11,7 +11,11 @@ export const SQL_HISTORIQUE_INSTALLE = 'select to_regprocedure(\'public.historiq
 const installees = new Set();
 const cleBase = (config) => `${config?.instance ?? ''}|${config?.base ?? ''}`;
 
-/** Vrai si la base porte le lien coût ↔ lecture (105). `cx` : la transaction en cours (celle des coûts). Ne lève jamais : un doute vaut « non » (l'ajout se fait comme avant). */
+/**
+ * Vrai si la base porte le lien coût ↔ lecture (105). `cx` : la transaction en cours (celle des coûts) ; la question est posée à la base par `to_regprocedure`, qui marche pour tout rôle
+ * (robot_lecture n'a sur couts_ia que des droits par colonnes : le catalogue de la porte ne servirait pas). Ne lève jamais : un doute vaut « non » (l'ajout se fait comme avant) ;
+ * seul le « oui » est gardé, par base (instance|base) ; il est oublié si l'ajout lié échoue faute de colonne (ajouterCout).
+ */
 export async function lienCoutsInstalle(cx, config) {
   const cle = cleBase(config);
   if (installees.has(cle)) return true;
@@ -19,6 +23,25 @@ export async function lienCoutsInstalle(cx, config) {
   try { oui = (await cx.interroger(SQL_HISTORIQUE_INSTALLE)).rows?.[0]?.ok === true; } catch { oui = false; }
   if (oui) installees.add(cle);
   return oui;
+}
+/**
+ * Ajoute UNE ligne de coût : avec le lien (`sqlLie`, valeurs + lien) quand `lien` est donné, sinon l'ajout d'avant (`sqlSansLien`). Si la base refuse l'ajout lié faute de colonne
+ * (42703 : repère vu mais colonne absente, ou retour arrière à la main), le « oui » est oublié et l'ajout est refait SANS lien, sous un point de reprise : la transaction reste utilisable
+ * et le coût n'est jamais perdu. Toute autre erreur remonte telle quelle.
+ */
+export async function ajouterCout(cx, config, { sqlLie, sqlSansLien, valeurs, lien }) {
+  if (!lien) return cx.interroger(sqlSansLien, valeurs);
+  await cx.interroger('savepoint cout_lie');
+  try {
+    const r = await cx.interroger(sqlLie, [...valeurs, lien]);
+    await cx.interroger('release savepoint cout_lie');
+    return r;
+  } catch (e) {
+    if (e?.code !== '42703') throw e;
+    await cx.interroger('rollback to savepoint cout_lie');
+    installees.delete(cleBase(config));
+    return cx.interroger(sqlSansLien, valeurs);
+  }
 }
 /** Pour les tests seulement : oublie les « oui » gardés. */
 export const oublierLienCouts = () => installees.clear();

@@ -267,10 +267,13 @@ function historiqueRendu(h) {
       ...((c?.manque || c?.bulle || l.bulleResultat || l.bulleSousLigne) ? { pourquoi: [c?.manque ?? c?.bulle, l.bulleResultat, l.bulleSousLigne].filter(Boolean).join(' ') } : {}),
     };
   });
+  // Les chiffres du total en clair (pour que l'assistant explique un « au moins » ou un coût non réparti), en plus de la phrase de l'écran.
+  const chiffres = { coutEur: h.total.coutEur, nbLecturesIa: h.total.nbLecturesIa, nbAppelsSansCout: h.total.nbAppelsSansCout, coutNonRelieEur: h.total.coutNonRelieEur,
+    coutAncienCircuitEur: h.total.coutAncienCircuitEur, nbFacturesMemeCourriel: h.total.nbFacturesMemeCourriel, toutNonRelie: h.total.toutNonRelie };
   return {
     evenements,
-    total: total ? { texte: total.texte, cout: total.valeur ?? '–', ...(total.bulle ? { pourquoi: total.bulle } : {}), coutEur: h.total.coutEur, nbLecturesIa: h.total.nbLecturesIa }
-      : { texte: PHRASE_AUCUNE_LECTURE, cout: null, coutEur: h.total.coutEur, nbLecturesIa: 0 },
+    total: total ? { texte: total.texte, cout: total.valeur ?? '–', ...(total.bulle ? { pourquoi: total.bulle } : {}), ...chiffres }
+      : { texte: PHRASE_AUCUNE_LECTURE, cout: null, ...chiffres },
   };
 }
 async function lireDepassementsPrix(lire, factureId) {

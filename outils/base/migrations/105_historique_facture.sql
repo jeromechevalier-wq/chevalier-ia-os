@@ -1,6 +1,6 @@
 -- 105 : l'HISTORIQUE d'une facture (PR « brique A » de la spec des factures, 15/12/2026) : l'arrivée, chaque lecture (jour, heure, modèle d'IA, par notre code ou complétée par l'IA,
 -- lue ou en échec avec sa raison, coût en euros) et le total d'argent. Lecture seule : aucune écriture nouvelle, aucune ligne existante réécrite.
--- PLAN : PAS ENCORE INSTALLÉE. Installation SEULE, par son fichier, sur une base qui a 003, 004, 050, 054 (robot_courrier) et 058 (robot_lecture). Elle NE demande NI 069, NI 070, NI 089, NI 091 à 093
+-- PLAN : PAS ENCORE INSTALLÉE. Installation SEULE, par son fichier, sur une base qui a 001 et 007 (socle), 003, 004, 013 (mode d'emploi), 050, 054 (robot_courrier) et 058 (robot_lecture). Elle NE demande NI 069, NI 070, NI 089, NI 091 à 093
 -- (les branches qui lisent « relecture:fond » ou « relecture:facture » marchent sans aucune ligne). Sauvegarde avant, répétition à blanc, une transaction, accord de Jérôme, chaque espace.
 -- APRÈS UN REJEU DE 007 (droits des robots), REJOUER 105 : 007 redonne select sur les deux vues à n8n et aux indicateurs, et execute sur la fonction repère à n8n et aux indicateurs ; les « revoke » de 105 le reprennent.
 --
@@ -28,7 +28,7 @@ do $$ begin
      or to_regprocedure('public.preparer_espaces()') is null
      or not exists (select 1 from pg_roles where rolname = 'porte') or not exists (select 1 from pg_roles where rolname = 'robot_courrier')
      or not exists (select 1 from pg_roles where rolname = 'robot_lecture') then
-    raise exception '105 demande les migrations 003 (couts_ia), 004 (factures), 013 (mode d''emploi), 050 (espaces) et les rôles robot_courrier (054) et robot_lecture (058)';
+    raise exception '105 demande les migrations 001 et 007 (socle), 003 (couts_ia), 004 (factures), 013 (mode d''emploi), 050 (espaces) et les rôles robot_courrier (054) et robot_lecture (058)';
   end if;
 end $$;
 
@@ -87,7 +87,7 @@ select e.espace_id, e.facture_id, e.quand, e.genre, e.chemin, e.modeles, e.resul
               when s.extraction_erreur is null and s.extraction ->> 'lecture' in ('code', 'xml') and not f.a_des_couts then 0::numeric end,
          c.nb, c.nb_sans,
          coalesce(s.source_nom = 'relecture:facture' or c.nb > 0
-          or (s.source_nom not in ('relecture:fond', 'relecture:facture') and s.extraction_erreur is null and s.extraction ->> 'lecture' in ('code', 'xml') and not f.a_des_couts), false),
+          or (s.source_nom is distinct from 'relecture:fond' and s.source_nom is distinct from 'relecture:facture' and s.extraction_erreur is null and s.extraction ->> 'lecture' in ('code', 'xml') and not f.a_des_couts), false),
          coalesce(s.source_ref ~ '^[0-9a-f-]{36}/[0-9]+/[0-9]+$', false),
          s.id::text
     from public.factures_scans s

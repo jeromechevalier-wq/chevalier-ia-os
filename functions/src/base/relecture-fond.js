@@ -12,7 +12,7 @@ import { nomPourNommer } from '../securite/nom-espace.js';
 import { ErreurIaTransitoire } from './lecture-factures/moteur.js';
 import { centimes, memeMontant, faitLeHT, memeFournisseur, canonique } from './relecture-facture.js';
 import { controleTotaux, controleSiret, controleDestinataire, luhnValide, numeroNormalise } from '../../partage/achats-controles.js';
-import { lienCoutsInstalle } from './historique-facture.js';
+import { lienCoutsInstalle, ajouterCout } from './historique-facture.js';
 
 export const WORKFLOW_COUT = 'relecture-fond';
 export const SOURCE_FOND = 'relecture:fond';
@@ -181,7 +181,7 @@ export async function relireAFond({
       for (const a of aNoter) {
         const valeurs = [factureId, avant.scan.piece_jointe ?? null, a.etape, declencheur, null, a.modele, a.jetons_entree, a.jetons_sortie,
           `${nomPourNommer(String(config.espace)) ?? config.espace} - achats`, a.cout_eur, a.taux_usd_eur, a.date_taux, a.id ?? `${reference}/${a.etape}`];
-        await cx.interroger(lie ? SQL_COUT_LIE : SQL_COUT, lie ? [...valeurs, reference] : valeurs);
+        await ajouterCout(cx, config, { sqlLie: SQL_COUT_LIE, sqlSansLien: SQL_COUT, valeurs, lien: lie ? reference : null });
       }
     }).catch((e) => { if (e?.code !== '23505') throw e; });
     notes = appels.length;

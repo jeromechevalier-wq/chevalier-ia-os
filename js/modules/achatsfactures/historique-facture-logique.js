@@ -14,8 +14,10 @@ export const PHRASE_HISTORIQUE_FACTURE_ABSENT = 'L’historique de la facture n�
 export const PHRASE_HISTORIQUE_FACTURE_PANNE = 'L’historique de la facture n’a pas pu être lu : recharge la page.';
 
 // ------------------------------------------------------------------ donnée manquante : les bulles (« – ⓘ »)
-export const BULLE_COUT_NON_RELIE = 'Coût non relié à cette lecture : elle a été faite avant que le coût soit noté lecture par lecture. Il compte dans le total s’il est connu.';   // M1
+export const BULLE_COUT_NON_RELIE = 'Aucun coût n’est relié à cette lecture : elle date d’avant le suivi lecture par lecture, ou l’IA n’a pas été appelée.';   // M1
 export const BULLE_MODELE_ANCIEN = 'Le modèle n’était pas noté par l’ancien circuit de lecture.';   // M2
+export const BULLE_MODELE_NON_RELIE = 'Le modèle n’est pas relié à cette lecture (lecture ancienne).';   // M2, lecture sans lien
+export const MODELE_SANS_BULLE = 'Modèle : –';   // M9 : la bulle du total dit déjà la cause (un seul ⓘ)
 export const BULLE_PRIX_INCONNU = 'Le prix de cet appel n’est pas connu.';   // M3 (tous les appels)
 export const bullePrixPartiel = (n) => `Le prix de ${n} appel${n > 1 ? 's' : ''} n’est pas connu.`;   // M3 (une partie)
 export const BULLE_CHEMIN_INCONNU = 'Le chemin d’arrivée n’a pas été noté pour cette facture (facture ancienne).';   // M4
@@ -123,7 +125,9 @@ export function ligneHistorique(e, { toutNonRelie = false } = {}) {
   }
   const modele = () => {
     const t = texteModeles(e.modeles);
-    return t ? { sousLigne: t } : { bulleSousLigne: BULLE_MODELE_ANCIEN };
+    if (t) return { sousLigne: t };
+    if (toutNonRelie) return { sousLigne: MODELE_SANS_BULLE };
+    return { bulleSousLigne: e.coutRelie ? BULLE_MODELE_ANCIEN : BULLE_MODELE_NON_RELIE };
   };
   const cout = () => {
     if (!e.coutRelie) {

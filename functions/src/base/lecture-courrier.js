@@ -32,7 +32,7 @@ import { relireFacture } from './relecture-facture.js';
 import { LECTURES_IA_PAR_JOUR, MESSAGE_ALERTE_LIMITE, limiteValide, jourDeParis } from './lecture-limite.js';
 import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { randomUUID } from 'node:crypto';
-import { lienCoutsInstalle } from './historique-facture.js';
+import { lienCoutsInstalle, ajouterCout } from './historique-facture.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -294,7 +294,7 @@ export function creerServiceLecture({
     for (const [i, a] of appels.entries()) {
       const valeurs = [scan.facture_id, scan.piece_jointe, a.etape, declencheur, i === appels.length - 1 ? nbElements : null, a.modele, a.jetons_entree, a.jetons_sortie,
         `${nomPourNommer(String(config.espace)) ?? config.espace} - achats`, a.cout_eur, a.taux_usd_eur, a.date_taux, a.id ?? `${scan.id}/${essai}/${a.etape}${reprise ? `/r${reprise}` : ''}`];
-      await cx.interroger(lien ? SQL_COUT_LIE : SQL_COUT, lien ? [...valeurs, lien] : valeurs);
+      await ajouterCout(cx, config, { sqlLie: SQL_COUT_LIE, sqlSansLien: SQL_COUT, valeurs, lien });
     }
   }
 

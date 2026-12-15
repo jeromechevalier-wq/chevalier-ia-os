@@ -132,7 +132,7 @@ test('A.9 chaque ligne : la date, ce qui s’est passé, le modèle et le coût 
   await capturer(page, 'A9-ouvert');
 });
 
-test('A.10 donnée manquante : « – ⓘ » avec sa raison (coût non relié, modèle non noté, chemin inconnu, prix partiel « au moins »)', async ({ page }) => {
+test('A.10 donnée manquante : « – ⓘ » avec sa raison (M1 coût non relié, M2 modèle, M4 chemin inconnu, M3 prix partiel « au moins », M6 au total)', async ({ page }) => {
   await ouvrir(page, {
     evenements: [arrivee({ chemin: null }), ev({ cout_relie: false, cout_eur: null, nb_appels: 0, modeles: null, rang: 2 }),
       ev({ quand: `${annee}-03-15T09:00:00Z`, rang: 3, nb_appels: 3, nb_appels_sans_cout: 1, cout_eur: 0.032 })],
@@ -143,23 +143,62 @@ test('A.10 donnée manquante : « – ⓘ » avec sa raison (coût non relié, m
   await expect(lignes.nth(0).locator('[data-role="historique-cout"]')).toContainText(/au moins 0,03\s€/);
   await expect(lignes.nth(0).locator('[data-role="historique-cout"] [data-role="info"]')).toHaveAttribute('aria-label', /Le prix de 1 appel n’est pas connu/);
   await expect(lignes.nth(1).locator('[data-role="historique-cout"] [data-role="donnee-manquante"]')).toBeVisible();
-  await expect(lignes.nth(1).locator('[data-role="historique-cout"] [data-role="info"]')).toHaveAttribute('aria-label', /Coût non relié à cette lecture/);
-  await expect(lignes.nth(1).locator('[data-role="historique-modele"] [data-role="info"]')).toHaveAttribute('aria-label', /ancien circuit/);
+  await expect(lignes.nth(1).locator('[data-role="historique-cout"] [data-role="info"]')).toHaveAttribute('aria-label', /Aucun coût n’est relié à cette lecture : elle date d’avant le suivi lecture par lecture, ou l’IA n’a pas été appelée\./);
+  await expect(lignes.nth(1).locator('[data-role="historique-modele"] [data-role="info"]')).toHaveAttribute('aria-label', /Le modèle n’est pas relié à cette lecture \(lecture ancienne\)/);
   await expect(lignes.nth(2).locator('[data-role="donnee-manquante"] [data-role="info"]')).toHaveAttribute('aria-label', /chemin d’arrivée n’a pas été noté/);
   await expect(bloc(page).locator('[data-role="historique-total"] [data-role="info"]')).toHaveAttribute('aria-label', /Comprend 0,05\s€ d’appels à l’IA/);
   await expect(bloc(page).locator('[data-role="historique-total"]')).toContainText(/au moins 0,08\s€/);
   await capturer(page, 'A10-donnee-manquante');
 });
 
-test('A.11 facture d’avant la migration : chaque lecture dit « compté dans le total », le total porte UN ⓘ', async ({ page }) => {
-  await ouvrir(page, { evenements: [arrivee(), ev({ cout_relie: false, cout_eur: null, nb_appels: 0, rang: 2 }), ev({ genre: 'relecture_fond', cout_relie: false, cout_eur: null, nb_appels: 0, quand: `${annee}-03-16T09:00:00Z`, rang: 3 })],
+test('A.15 facture d’avant la migration : chaque lecture dit « compté dans le total », « Modèle : – » sans bulle, UN seul ⓘ dans tout le bloc (M9)', async ({ page }) => {
+  await ouvrir(page, { evenements: [arrivee(), ev({ cout_relie: false, cout_eur: null, nb_appels: 0, modeles: null, rang: 2 }),
+    ev({ genre: 'relecture_fond', cout_relie: false, cout_eur: null, nb_appels: 0, modeles: null, quand: `${annee}-03-16T09:00:00Z`, rang: 3 })],
     total: [tot({ cout_non_relie_eur: 0.03 })] });
   await deplier(page);
   await expect(bloc(page).locator('[data-role="historique-compte-dans-total"]')).toHaveCount(2);
   await expect(bloc(page).locator('[data-role="historique-compte-dans-total"]').first()).toHaveText('compté dans le total');
-  await expect(bloc(page).locator('[data-role="historique-total"] [data-role="info"]')).toHaveCount(1);
+  // Une cause, un seul ⓘ : compté sur TOUT le bloc (lignes, sous-lignes Modèle, total).
+  await expect(bloc(page).locator('[data-role="info"]')).toHaveCount(1);
   await expect(bloc(page).locator('[data-role="historique-total"] [data-role="info"]')).toHaveAttribute('aria-label', /pas réparti entre elles/);
-  await capturer(page, 'A11-ancienne');
+  await expect(bloc(page).locator('[data-role="historique-modele"]').first()).toHaveText('Modèle : –');
+  await capturer(page, 'A15-ancienne');
+});
+
+test('A.10 donnée manquante (suite) : M7 raison d’échec inconnue, M8 document suivant d’un PDF, M10 courriel partagé au total', async ({ page }) => {
+  await ouvrir(page, {
+    evenements: [arrivee(), ev({ resultat: 'echec', raison: 'erreur 500 interne', rang: 2 }),
+      ev({ cout_relie: false, document_suivant: true, cout_eur: null, nb_appels: 0, quand: `${annee}-03-15T09:00:00Z`, rang: 3 })],
+    total: [tot({ cout_eur: 0.03, cout_non_relie_eur: 0.02, cout_ancien_circuit_eur: 0.02, nb_factures_meme_courriel: 2 })],
+  });
+  await deplier(page);
+  const lignes = bloc(page).locator('[data-role="historique-ligne"]');
+  await expect(lignes.nth(0).locator('[data-role="historique-cout"] [data-role="info"]')).toHaveAttribute('aria-label', /vient d’un PDF de plusieurs factures/);
+  await expect(lignes.nth(1)).toContainText('Lecture par l’IA : en échec');
+  await expect(lignes.nth(1)).not.toContainText('erreur 500');
+  await expect(lignes.nth(1).locator('.historique-facture-texte [data-role="info"]')).toHaveAttribute('aria-label', /La raison de l’échec n’a pas été notée en clair/);
+  await expect(bloc(page).locator('[data-role="historique-total"] [data-role="info"]')).toHaveCount(1);
+  await expect(bloc(page).locator('[data-role="historique-total"] [data-role="info"]')).toHaveAttribute('aria-label', /Comprend 0,02\s€ de lecture du courriel entier, partagé avec 2 factures/);
+});
+
+test('A.10 donnée manquante : M5 aucun prix connu au total → « – ⓘ » dans le total et dans le résumé', async ({ page }) => {
+  await ouvrir(page, { evenements: [arrivee(), ev({ nb_appels: 2, nb_appels_sans_cout: 2, cout_eur: null })], total: [tot({ cout_eur: null, nb_appels_sans_cout: 2 })] });
+  await expect(bloc(page).locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toBeVisible();
+  await deplier(page);
+  const total = bloc(page).locator('[data-role="historique-total"]');
+  await expect(total.locator('[data-role="donnee-manquante"]')).toBeVisible();
+  await expect(total.locator('[data-role="info"]')).toHaveAttribute('aria-label', /Aucun coût connu pour cette facture/);
+  await expect(total).not.toContainText(/0,00|NaN/);
+});
+
+test('A.14 un profil qui n’est pas administrateur voit le coût : l’écran ne lit aucun rôle, un badge de simple membre de l’espace suffit', async ({ page }) => {
+  await ouvrir(page, DESSIN);
+  // Le badge du faux réseau est celui d'un simple membre (role « authenticated », aucune marque d'administration).
+  const claims = await page.evaluate(() => window.__accesBase.claims);
+  expect(Object.keys(claims).sort()).toEqual(['espace_base', 'role']);
+  await expect(bloc(page).locator('[data-role="bloc-resume"]')).toHaveText(/0,03\s€/);
+  await deplier(page);
+  await expect(bloc(page).locator('[data-role="historique-ligne"]').nth(0).locator('[data-role="historique-cout"]')).toHaveText(/0,02\s€/);
 });
 
 test('A.12 cas vide : l’arrivée seule, « Aucune lecture par l’IA pour l’instant. », résumé « Aucune lecture »', async ({ page }) => {
@@ -173,20 +212,20 @@ test('A.12 cas vide : l’arrivée seule, « Aucune lecture par l’IA pour l’
   await capturer(page, 'A12-vide');
 });
 
-test('A.13 base sans la migration : le bloc le dit, le résumé est « – ⓘ » ; la fiche s’affiche normalement', async ({ page }) => {
+test('A.12 cas d’erreur, base sans la migration : le bloc le dit, le résumé est « – ⓘ » ; la fiche s’affiche normalement', async ({ page }) => {
   await ouvrir(page, { absent: true });
   await expect(bloc(page).locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toBeVisible();
   await deplier(page);
   await expect(bloc(page).locator('[data-role="historique-absent"]')).toHaveText('L’historique de la facture n’est pas encore installé dans la base de cette maison.');
   await expect(page.locator('[data-bloc="champs"]')).toBeVisible();
   await expect(page.locator('[data-bloc="lignes"]')).toBeVisible();
-  await capturer(page, 'A13-absent');
+  await capturer(page, 'A12-absent');
 });
 
-test('A.14 panne de lecture : « recharge la page », la fiche s’affiche normalement', async ({ page }) => {
+test('A.12 cas d’erreur, panne de lecture : « recharge la page », la fiche s’affiche normalement', async ({ page }) => {
   await ouvrir(page, { panne: true });
   await deplier(page);
   await expect(bloc(page).locator('[data-role="historique-panne"]')).toHaveText('L’historique de la facture n’a pas pu être lu : recharge la page.');
   await expect(page.locator('[data-bloc="champs"]')).toBeVisible();
-  await capturer(page, 'A14-panne');
+  await capturer(page, 'A12-panne');
 });
