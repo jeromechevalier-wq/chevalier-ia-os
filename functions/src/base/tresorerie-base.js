@@ -212,8 +212,8 @@ export const SQL_REPETITIONS = 'select r.id::text as id, r.societe_id::text as s
 
 // ————— T1a : la SAUVEGARDE COMPLÈTE (bouton « Sauvegarde » des Réglages ; la copie de nuit, T1b, la réutilisera telle quelle) —————
 // Des lectures PROPRES à la sauvegarde (celles de l'écran sont bornées pour une fenêtre, pas pour un fichier). Chacune lit UNE ligne de plus que sa borne : on sait ainsi s'il y en a davantage, et
-// l'onglet le dit en première ligne (« Seulement les N plus récents… »), jamais une coupe silencieuse. Du plus récent au plus ancien : au-delà de la borne, on garde les plus récents.
-export const SAUVEGARDE_MAX = Object.freeze({ retirees: 20_000, historique: 50_000, societes: 5_000, repetitions: 2_000, soldes: 20_000 });
+// l'onglet le dit en première ligne (« Seulement les 5 000 … les plus récentes »), jamais une coupe silencieuse. Du plus récent au plus ancien : au-delà de la borne, on garde les plus récents.
+export const SAUVEGARDE_MAX = Object.freeze({ retirees: 5_000, historique: 5_000, societes: 5_000, repetitions: 5_000, soldes: 5_000 });
 const PARIS = (col, forme) => `to_char(${col} at time zone 'Europe/Paris', '${forme}')`;
 export const SQL_SAUVEGARDE_RETIREES = `select coalesce(s.nom, f.fournisseur) as nom, coalesce(l.numero, f.numero) as numero, coalesce(l.date_piece, f.date_facture)::text as date_piece, `
   + `coalesce(l.montant_ttc, f.montant_ttc)::text as montant, (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) as signe, `
@@ -241,10 +241,12 @@ export const SQL_SAUVEGARDE_SOLDES = `select o.date_solde::text as date_solde, o
   + `from public.tresorerie_soldes o order by o.ordre desc limit ${SAUVEGARDE_MAX.soldes + 1}`;
 /**
  * Les deux règles de lecture de la migration 099 sont-elles en place ? Sans elles, le robot de copie lirait 0 ligne d'historique SANS erreur (règle restrictive) : la sauvegarde serait
- * incomplète en silence. On le vérifie AVANT toute lecture ; une seule réponse attendue : 2.
+ * incomplète en silence. On le vérifie AVANT toute lecture ; une seule réponse attendue : 6 (les quatre règles de 085 et les deux de 099).
  */
-export const SQL_SAUVEGARDE_INSTALLEE = "select count(*)::int as n from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert' "
-  + "and tablename in ('tresorerie_historique', 'tresorerie_repetitions') and qual like '%tresorerie_acces_copie%'";
+export const SQL_SAUVEGARDE_INSTALLEE = "select count(*)::int as n from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert' and qual like '%tresorerie_acces_copie%' "
+  + "and tablename in ('tresorerie_societes', 'tresorerie_soldes', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_historique', 'tresorerie_repetitions')";
+/** Les six règles de lecture qui portent le robot de copie : quatre de 085, deux de 099 (un rejeu de 084 les retire toutes ; il faut rejouer 085 puis 099). */
+export const SAUVEGARDE_REGLES_ATTENDUES = 6;
 export const LECTURES_SAUVEGARDE = Object.freeze([
   ['retirees', SQL_SAUVEGARDE_RETIREES], ['historique', SQL_SAUVEGARDE_HISTORIQUE], ['societes', SQL_SAUVEGARDE_SOCIETES], ['repetitions', SQL_SAUVEGARDE_REPETITIONS], ['soldes', SQL_SAUVEGARDE_SOLDES],
 ]);
@@ -268,7 +270,7 @@ export async function lireDonneesExcel(cx) {
  */
 export async function lireDonneesSauvegarde(cx) {
   const installee = (await cx.interroger(SQL_SAUVEGARDE_INSTALLEE)).rows[0]?.n;
-  if (Number(installee) !== 2) throw refus(503, 'sauvegarde_pas_installee');
+  if (Number(installee) !== SAUVEGARDE_REGLES_ATTENDUES) throw refus(503, 'sauvegarde_pas_installee');
   const lu = await lireDonneesExcel(cx);
   const complements = {};
   for (const [cle, sql] of LECTURES_SAUVEGARDE) complements[cle] = (await cx.interroger(sql)).rows;
@@ -301,11 +303,13 @@ export function complementsDepuis(c) {
 export function fabriquerExcelDepuis(lu, { journalerErreur = () => {}, complet = false } = {}) {
   if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
   if (lu.rows.length > LIGNES_MAX || lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');
+  // Sauvegarde complète demandée sans les compléments lus : jamais un fichier « complet » qui n'en aurait que la moitié.
+  if (complet === true && (lu.complements === null || typeof lu.complements !== 'object')) throw refus(500, 'erreur_base');
   let fichier;
   try {
     const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
     // T1a : `complet` = la sauvegarde complète (les cinq onglets de plus) ; sinon EXACTEMENT le fichier d'avant (mêmes octets : le bouton « Excel » du tableau et la pièce jointe du lundi).
-    const complements = complet ? complementsDepuis(lu.complements ?? {}) : undefined;
+    const complements = complet ? complementsDepuis(lu.complements) : undefined;
     fichier = fabriquerClasseurTresorerie({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lignesMax: LIGNES_EXCEL_MAX, ...(complements ? { complements } : {}) });   // le compte des lignes PLACÉES (une facture coupée en parts compte plusieurs fois) se fait avant de fabriquer
   } catch (e) {
     if (e?.code === 'trop_de_lignes') throw refus(500, 'trop_de_lignes');

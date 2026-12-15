@@ -185,12 +185,12 @@ export function phraseConfirmation(e, action, saisie = {}) {
 
 // ————— Historique —————
 const PAR_OU = Object.freeze({ ecran: 'à l’écran', assistant: 'par l’assistant', migration: 'à l’installation', base: 'par la base' });
-/** « ecran » → « à l’écran », « robot:routine » → « automatique ». */
+/** « ecran » → « à l’écran », « robot:routine » et « n8n… » → « automatique » (même mot que la sauvegarde complète). */
 export function libellePar(parOu) {
   if (!parOu) return '';
   if (Object.hasOwn(PAR_OU, parOu)) return PAR_OU[parOu];
   if (String(parOu).startsWith('robot:')) return 'automatique';
-  if (String(parOu).startsWith('n8n')) return 'par n8n';
+  if (String(parOu).startsWith('n8n')) return 'automatique';
   return '';
 }
 /** « 2026-12-15 10:30 » (heure de Paris, rendue par le serveur) → « 15/12/26 10:30 ». */

@@ -13,7 +13,7 @@ import { cellule } from '../functions/src/excel-commun/feuille.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 import {
   enCentimes, creerServiceTresorerie, lireDonneesSauvegarde, complementsDepuis, SQL_ACCES, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_SAUVEGARDE_INSTALLEE, SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE,
-  SQL_SAUVEGARDE_SOCIETES, SQL_SAUVEGARDE_REPETITIONS, SQL_SAUVEGARDE_SOLDES, SQL_RETIREES, SQL_HISTORIQUE, SAUVEGARDE_MAX, MESSAGES_TRESORERIE,
+  SQL_SAUVEGARDE_SOCIETES, SQL_SAUVEGARDE_REPETITIONS, SQL_SAUVEGARDE_SOLDES, SQL_RETIREES, SQL_HISTORIQUE, SAUVEGARDE_MAX, MESSAGES_TRESORERIE, SAUVEGARDE_REGLES_ATTENDUES, fabriquerExcelDepuis,
 } from '../functions/src/base/tresorerie-base.js';
 import {
   fabriquerClasseurTresorerie, texteChangement, ONGLETS_SAUVEGARDE, TEXTES_SAUVEGARDE, ACTIONS_EN_CLAIR, parOuEnClair, nomFichierSauvegarde, nomFichierExcel,
@@ -132,7 +132,7 @@ describe('T1.X1 le classeur complet', () => {
     const actions = [...derniere.matchAll(/''([a-z_]+)''/g)].map((m) => m[1]);
     assert.ok(actions.length >= 26);
     for (const a of actions) assert.ok(Object.hasOwn(ACTIONS_EN_CLAIR, a), a);
-    assert.equal(parOuEnClair('n8n:pont#3'), 'par n8n');
+    assert.equal(parOuEnClair('n8n:pont#3'), 'automatique', 'n8n est une voie automatique comme les robots');
     assert.equal(parOuEnClair('assistant:claude'), 'par l’assistant');
     assert.equal(parOuEnClair('autre_voie'), 'autre_voie');
   });
@@ -167,19 +167,22 @@ describe('T1.X4 au-delà des bornes', () => {
       societes: fois(SAUVEGARDE_MAX.societes + 1, b.societes[0]), repetitions: fois(SAUVEGARDE_MAX.repetitions + 1, b.repetitions[0]), soldes: fois(SAUVEGARDE_MAX.soldes, b.soldes[0]),
     };
     const c = complementsDepuis(brut);
-    assert.equal(c.retirees.lignes.length, 20_000);
-    assert.equal(c.historique.lignes.length, 50_000);
+    assert.deepEqual(Object.values(SAUVEGARDE_MAX), [5_000, 5_000, 5_000, 5_000, 5_000], 'cinq bornes de 5 000 (mémoire de la fonction)');
+    assert.equal(c.retirees.lignes.length, 5_000);
+    assert.equal(c.historique.lignes.length, 5_000);
     assert.equal(c.soldes.tronque, false);
     const f = fabriquerClasseurTresorerie({ lignes: [], prevision: PREVISION(), aujourdhui: AUJ, complements: c });
     const cases = premieresCases(f.octets).slice(-5);
-    const phrase = (n) => `Seulement les ${n} plus récents : le reste est dans l’application`;
-    assert.deepEqual(cases.map((x) => x.a1), [phrase(20000), phrase(50000), phrase(5000), phrase(2000), 'Trésorerie : Soldes saisis']);
+    const phrase = (quoi) => `Seulement les 5\u00a0000\u00a0${quoi} : le reste est dans l’application`;
+    assert.deepEqual(cases.map((x) => x.a1), [phrase('lignes retirées les plus récentes'), phrase('changements les plus récents'), phrase('sociétés les plus récentes'),
+      phrase('dépenses qui reviennent les plus récentes'), 'Trésorerie : Soldes saisis']);
     assert.equal(cases[0].a2, 'Trésorerie : Retirées', 'le titre passe en deuxième ligne');
     assert.ok(f.octets.length < 12 * 1024 * 1024, `le fichier aux bornes tient sous 12 Mo (${f.octets.length} octets)`);
-    assert.equal(TEXTES_SAUVEGARDE.tronque(7), 'Seulement les 7 plus récents : le reste est dans l’application');
+    assert.equal(TEXTES_SAUVEGARDE.tronque('soldes', 7), 'Seulement les 7\u00a0soldes saisis les plus récents : le reste est dans l’application');
+    assert.equal(TEXTES_SAUVEGARDE.tronque('historique', 12345), 'Seulement les 12\u00a0345\u00a0changements les plus récents : le reste est dans l’application');
   });
   test('T1.X4 chaque lecture demande UNE ligne de plus que sa borne, du plus récent au plus ancien', () => {
-    for (const [sql, max] of [[SQL_SAUVEGARDE_RETIREES, 20_000], [SQL_SAUVEGARDE_HISTORIQUE, 50_000], [SQL_SAUVEGARDE_SOCIETES, 5_000], [SQL_SAUVEGARDE_REPETITIONS, 2_000], [SQL_SAUVEGARDE_SOLDES, 20_000]]) {
+    for (const [sql, max] of [[SQL_SAUVEGARDE_RETIREES, 5_000], [SQL_SAUVEGARDE_HISTORIQUE, 5_000], [SQL_SAUVEGARDE_SOCIETES, 5_000], [SQL_SAUVEGARDE_REPETITIONS, 5_000], [SQL_SAUVEGARDE_SOLDES, 5_000]]) {
       assert.match(sql, new RegExp(`limit ${max + 1}$`), sql);
       assert.match(sql, /order by [a-z._]+ desc/, sql);
       assert.doesNotMatch(sql, /\b(insert|update|delete|truncate|drop|alter)\b/i);
@@ -207,6 +210,11 @@ describe('T1.X5 « Avant / Après » lisibles', () => {
     assert.equal(texteChangement([{ date_saisie: '2027-01-15', montant: 50 }, { date_saisie: '2027-02-15', montant: 50 }]), '1) date à payer : 15/01/2027 ; montant : 50 € | 2) date à payer : 15/02/2027 ; montant : 50 €');
     assert.equal(texteChangement(null), '–');
     assert.equal(texteChangement({}), '–');
+    assert.equal(texteChangement({ id: 'a1', societe_id: 'b2', fournisseur_id: 'c3', echeance_id: 'd4', urgent: true }), 'urgent : oui', 'les identifiants ne sont pas écrits');
+    assert.equal(texteChangement({ id: 'a1' }), '–');
+    assert.equal(texteChangement({ numero: '2026-01-02', date_piece: '2026-01-02' }), 'numéro : 2026-01-02 ; date de la facture : 02/01/2026', 'seules les clés de date sont lues comme des dates');
+    assert.equal(texteChangement({ archive: true, coche_le: '2026-12-01', coche_par: 'alice@exemple.test', ligne: 3, origine: 'achats', lot: 2 }),
+      'archivée : oui ; cochée le : 01/12/2026 ; cochée par : alice@exemple.test ; ligne : 3 ; origine : achats ; lot : 2');
     const o = ouvrir(complet().octets).feuille('Historique');
     assert.equal(o.texte('G5'), 'date à payer : 15/01/2027 ; urgent : non');
     assert.equal(o.texte('H5'), 'date à payer : 20/01/2027 ; montant : 1 000,50 € ; cle_mystere : x');
@@ -222,7 +230,7 @@ describe('T1.X5 « Avant / Après » lisibles', () => {
 const CONFIG = validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'chevalier_ia_essai_db', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: 'espace-essai', bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: ['https://site-essai.web.app'] }));
 const ADRESSE = 'alice@exemple.test';
 const BRUT_SQL = () => { const b = BRUT(); return new Map([[SQL_SAUVEGARDE_RETIREES, b.retirees], [SQL_SAUVEGARDE_HISTORIQUE, b.historique], [SQL_SAUVEGARDE_SOCIETES, b.societes], [SQL_SAUVEGARDE_REPETITIONS, b.repetitions], [SQL_SAUVEGARDE_SOLDES, b.soldes]]); };
-function fausseBase({ regles = 2 } = {}) {
+function fausseBase({ regles = SAUVEGARDE_REGLES_ATTENDUES } = {}) {
   const journal = [];
   const lectures = BRUT_SQL();
   const ouvrir = async () => ({
@@ -257,8 +265,8 @@ describe('T1.X6 lireDonneesSauvegarde', () => {
     assert.deepEqual(p.base.metier(), [SQL_SAUVEGARDE_INSTALLEE, SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES,
       SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE, SQL_SAUVEGARDE_SOCIETES, SQL_SAUVEGARDE_REPETITIONS, SQL_SAUVEGARDE_SOLDES]);
   });
-  for (const regles of [0, 1, 3]) {
-    test(`T1.X6 règles de 099 absentes (compte = ${regles}) → « sauvegarde_pas_installee », aucune autre lecture faite`, async () => {
+  for (const regles of [0, 2, 4, 5, 7]) {
+    test(`T1.X6 règles incomplètes (compte = ${regles}) → « sauvegarde_pas_installee », aucune autre lecture faite`, async () => {
       const p = service(fausseBase({ regles }));
       await assert.rejects(exporter(p, { complet: true }), (e) => e.code === 'sauvegarde_pas_installee' && e.statut === 503 && e.message === MESSAGES_TRESORERIE.sauvegarde_pas_installee);
       assert.deepEqual(p.base.metier(), [SQL_SAUVEGARDE_INSTALLEE]);
@@ -272,9 +280,15 @@ describe('T1.X6 lireDonneesSauvegarde', () => {
     assert.deepEqual(Object.keys(lu.complements), ['retirees', 'historique', 'societes', 'repetitions', 'soldes']);
     assert.equal(base.journal[0], SQL_SAUVEGARDE_INSTALLEE);
   });
-  test('T1.X6 la vérification de 099 lit pg_policies : les deux tables, la règle tresorerie_acces_ouvert, le robot de copie', () => {
-    assert.match(SQL_SAUVEGARDE_INSTALLEE, /from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert'/);
-    assert.match(SQL_SAUVEGARDE_INSTALLEE, /tablename in \('tresorerie_historique', 'tresorerie_repetitions'\) and qual like '%tresorerie_acces_copie%'/);
+  test('T1.X6 la vérification lit pg_policies : les SIX tables (quatre de 085, deux de 099), la règle tresorerie_acces_ouvert, le robot de copie ; 6 attendu', () => {
+    assert.equal(SAUVEGARDE_REGLES_ATTENDUES, 6);
+    assert.match(SQL_SAUVEGARDE_INSTALLEE, /from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert' and qual like '%tresorerie_acces_copie%'/);
+    assert.match(SQL_SAUVEGARDE_INSTALLEE, /tablename in \('tresorerie_societes', 'tresorerie_soldes', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_historique', 'tresorerie_repetitions'\)/);
+  });
+  test('T1.X6 `complet` demandé sans les compléments lus : erreur_base, jamais un fichier « complet » à moitié', () => {
+    const lu = { aujourdhui: AUJ, rows: [], resume: RESUME, semaines: SEMAINES, lignes: [] };
+    assert.throws(() => fabriquerExcelDepuis(lu, { complet: true }), (e) => e.code === 'erreur_base' && e.statut === 500);
+    assert.equal(fabriquerExcelDepuis(lu).nom, nomFichierExcel(AUJ), 'sans `complet`, le fichier d\'avant');
   });
 });
 

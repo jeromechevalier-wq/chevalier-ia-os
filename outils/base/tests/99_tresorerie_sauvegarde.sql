@@ -28,10 +28,10 @@ begin
   end;
   return 'lignes:' || coalesce(v_n::text, 'null');
 end $$;
--- Les deux règles de lecture de 099 sont-elles en place ? (la même question que le serveur pose avant la sauvegarde complète, tresorerie-base.js SQL_SAUVEGARDE_INSTALLEE)
+-- Les SIX règles de lecture avec le robot (quatre de 085, deux de 099) sont-elles en place ? (la même question que le serveur pose avant la sauvegarde complète, tresorerie-base.js SQL_SAUVEGARDE_INSTALLEE)
 create or replace function pg_temp.regles_099() returns integer language sql as $$
-  select count(*)::int from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert'
-     and tablename in ('tresorerie_historique', 'tresorerie_repetitions') and qual like '%tresorerie_acces_copie%' $$;
+  select count(*)::int from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert' and qual like '%tresorerie_acces_copie%'
+     and tablename in ('tresorerie_societes', 'tresorerie_soldes', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_historique', 'tresorerie_repetitions') $$;
 create or replace function pg_temp.texte_regles() returns text language sql as $$
   select string_agg(tablename || '|' || coalesce(qual, '') || '|' || coalesce(with_check, '') || '|' || permissive || '|' || cmd, E'\n' order by tablename)
     from pg_policies where schemaname = 'public' and tablename in ('tresorerie_historique', 'tresorerie_repetitions') $$;
@@ -113,6 +113,17 @@ begin
   perform pg_temp.doit_echouer('delete from public.tresorerie_repetitions', null);
   perform pg_temp.doit_echouer('select public.tresorerie_arreter_repetition((select id from public.tresorerie_repetitions limit 1))', 'acces_refuse');
 end $$;
+-- Même avec le drapeau de la porte du module posé (il lève la garde des déclencheurs), c'est la RÈGLE de sécurité par ligne qui refuse : 42501, sur les deux tables.
+do $$
+begin
+  perform public.tresorerie_entrer_copie();
+  perform set_config('app.tresorerie_porte', '1', true);
+  perform pg_temp.egal(pg_temp.essai('update public.tresorerie_historique set qui = ''robot:copie'''), 'erreur:42501', 'T1.B2 : drapeau posé, la règle refuse la modification de l''historique (42501)');
+  perform pg_temp.egal(pg_temp.essai('insert into public.tresorerie_historique (action, qui, quand) values (''solde'', ''robot:copie'', now())'), 'erreur:42501', 'T1.B2 : drapeau posé, la règle refuse l''ajout dans l''historique (42501)');
+  perform pg_temp.egal(pg_temp.essai('update public.tresorerie_repetitions set jour = 2'), 'erreur:42501', 'T1.B2 : drapeau posé, la règle refuse la modification d''une dépense qui revient (42501)');
+  perform pg_temp.egal(pg_temp.essai('insert into public.tresorerie_repetitions (societe_id, periodicite, jour, montant) select societe_id, ''mois'', 1, 100 from public.tresorerie_repetitions limit 1'), 'erreur:42501',
+    'T1.B2 : drapeau posé, la règle refuse l''ajout d''une dépense qui revient (42501)');
+end $$;
 reset role;
 do $$
 begin
@@ -164,7 +175,7 @@ end $$;
 -- ------------------------------------------------------------------ T1.B4 : les deux règles portent le robot de copie ; la règle d'écriture ne le porte pas ; rejeu sans effet ; refus sans 085
 do $$
 begin
-  perform pg_temp.egal(pg_temp.regles_099(), 2, 'T1.B4 : les deux règles de lecture contiennent tresorerie_acces_copie');
+  perform pg_temp.egal(pg_temp.regles_099(), 6, 'T1.B4 : les six règles de lecture contiennent tresorerie_acces_copie (quatre de 085, deux de 099)');
   perform pg_temp.egal((select count(*)::int from pg_policies where schemaname = 'public' and tablename in ('tresorerie_historique', 'tresorerie_repetitions')
                           and with_check like '%tresorerie_acces_copie%'), 0, 'T1.B4 : aucune règle d''ÉCRITURE ne contient le robot de copie');
   perform pg_temp.egal((select count(*)::int from pg_policies where schemaname = 'public' and tablename in ('tresorerie_historique', 'tresorerie_repetitions')
@@ -181,14 +192,14 @@ do $$ begin perform public.tresorerie_entrer_copie(); perform pg_temp.egal((sele
 reset role;
 -- Sans 085 : la fonction du robot est cachée le temps de l'essai ; la migration s'arrête avec son message et NE CHANGE RIEN. (Une seule erreur attendue : ON_ERROR_STOP est coupé pour ce seul fichier.)
 \ir ../scripts/099-revenir.sql
-select pg_temp.egal(pg_temp.regles_099(), 0, 'T1.B4 : le retour arrière repose les règles de 084, sans le robot');
+select pg_temp.egal(pg_temp.regles_099(), 4, 'T1.B4 : le retour arrière repose les deux règles de 084, sans le robot (restent les quatre de 085)');
 alter function public.tresorerie_acces_copie() rename to tresorerie_acces_copie_cachee_t99;
 \set ON_ERROR_STOP 0
 \ir ../migrations/099_tresorerie_sauvegarde.sql
 \set ON_ERROR_STOP 1
 select pg_temp.egal(strpos(:'LAST_ERROR_MESSAGE', '099 demande la migration 085') > 0, true, 'T1.B4 : sans 085, la migration s''arrête avec une erreur claire');
 alter function public.tresorerie_acces_copie_cachee_t99() rename to tresorerie_acces_copie;
-select pg_temp.egal(pg_temp.regles_099(), 0, 'T1.B4 : sans 085, aucune règle n''a été changée');
+select pg_temp.egal(pg_temp.regles_099(), 4, 'T1.B4 : sans 085, aucune règle n''a été changée');
 -- Retour arrière : le robot ne lit plus (mais l'écran, oui) ; rejouer 099 remet tout.
 set role porte;
 select pg_temp.copie('espace-a');
@@ -206,6 +217,8 @@ select pg_temp.egal(pg_temp.texte_regles(), (select texte from t99_regles where 
 
 -- ------------------------------------------------------------------ T1.B5 : un rejeu de 084 (qui repose les règles sans le robot) puis de 099 : le test 85 passe dans les deux états
 \ir ../migrations/084_tresorerie_societes_repetitions.sql
-select pg_temp.egal(pg_temp.regles_099(), 0, 'T1.B5 : un rejeu de 084 retire le robot des deux règles (d''où « à rejouer après 084 »)');
+select pg_temp.egal(pg_temp.regles_099(), 2, 'T1.B5 : un rejeu de 084 retire le robot de quatre règles (lignes, échéances, historique, dépenses qui reviennent) : restent sociétés et soldes (d''où « à rejouer après 084, puis 085 »)');
 \ir ../migrations/099_tresorerie_sauvegarde.sql
-select pg_temp.egal(pg_temp.regles_099(), 2, 'T1.B5 : rejouée ensuite, 099 remet le robot dans les deux règles');
+select pg_temp.egal(pg_temp.regles_099(), 4, 'T1.B5 : 099 seule ne remet que ses deux règles : le compte n''est pas 6 (lignes et échéances fermées au robot), le serveur refuserait la sauvegarde (jamais incomplète en silence)');
+\ir ../migrations/085_tresorerie_copie.sql
+select pg_temp.egal(pg_temp.regles_099(), 6, 'T1.B5 : 085 rejouée ensuite : les six règles portent le robot');

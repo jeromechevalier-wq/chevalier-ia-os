@@ -64,6 +64,14 @@ begin
   perform public.tresorerie_ajouter_ligne(s, 'B-1', pg_temp.aujourdhui(), 100, false, pg_temp.aujourdhui() + 10, null, false);
 end $$;
 
+-- Une dépense qui revient dans l'espace a, déjà ARRÊTÉE (aucune ligne créée, les comptes plus bas ne bougent pas) : posée par une personne de la liste, rôle porte (la règle d'écriture la
+-- laisse passer ; le propriétaire n'est pas superutilisateur comme Cloud SQL), pour que la lecture du robot ait une vraie attente.
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+select set_config('app.tresorerie_porte', '1', false);
+insert into public.tresorerie_repetitions (societe_id, periodicite, jour, montant, avoir, prochaine_le, arretee_le)
+  values ((select id from t85 where cle = 'societe'), 'mois', 15, 100, false, null, now());
+select set_config('app.tresorerie_porte', '', false);
+
 -- ------------------------------------------------------------------ T-PR8.B1 : la voie « robot:copie » existe (par où, qui) et les listes fermées l'acceptent
 reset role;
 do $$
@@ -126,14 +134,16 @@ begin
   perform pg_temp.egal((select count(*)::int from public.tresorerie_soldes), 1, 'T-PR8.B3 : le robot lit les soldes de son espace');
   -- L'historique et les dépenses qui reviennent : FERMÉS au robot avant la migration 099, LUS (en lecture seule) après elle (sauvegarde complète, T1a). Le test passe dans les deux cas ;
   -- l'écriture reste refusée dans les deux cas (plus bas : l'insert dans l'historique). Les preuves détaillées de 099 sont dans 99_tresorerie_sauvegarde.sql.
-  if (select count(*) from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert'
-        and tablename in ('tresorerie_historique', 'tresorerie_repetitions') and qual like '%tresorerie_acces_copie%') = 2 then
-    perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_historique') <> 'lignes:0', true, 'T-PR8.B3 : après 099, le robot lit l''historique de son espace');
+  if (select count(*) from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert' and qual like '%tresorerie_acces_copie%'
+        and tablename in ('tresorerie_societes', 'tresorerie_soldes', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_historique', 'tresorerie_repetitions')) = 6 then
+    perform pg_temp.egal((select v like 'lignes:%' and v <> 'lignes:0' from (select pg_temp.essai('select count(*) from public.tresorerie_historique') as v) x), true,
+      'T-PR8.B3 : après 099, le robot lit l''historique de son espace (des lignes, jamais une erreur)');
     perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_historique where espace_id <> ''espace-a'''), 'lignes:0', 'T-PR8.B3 : après 099, rien d''un autre espace');
+    perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_repetitions'), 'lignes:1', 'T-PR8.B3 : après 099, le robot lit la dépense qui revient de son espace (une)');
   else
     perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_historique'), 'lignes:0', 'T-PR8.B3 : l''historique lui reste fermé (aucune ligne)');
+    perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_repetitions'), 'lignes:0', 'T-PR8.B3 : avant 099, les dépenses qui reviennent lui restent fermées');
   end if;
-  perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_repetitions'), 'lignes:0', 'T-PR8.B3 : aucune dépense qui revient visible (fermées avant 099, aucune dans cet espace après)');
   perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_reglages'), 'lignes:0', 'T-PR8.B3 : le jour J lui reste fermé');
   -- La liste des personnes autorisées est lisible par le rôle « porte » de l'espace avant toute vérification (la fonction d'accès de l'écran la lit avec ce même rôle, 082) : le robot en voit seulement celle de SON espace, rien de plus.
   perform pg_temp.egal(pg_temp.essai('select count(*) from public.tresorerie_acces'), 'lignes:1', 'T-PR8.B3 : il ne voit que la liste de son espace (une personne), comme tout rôle porte');

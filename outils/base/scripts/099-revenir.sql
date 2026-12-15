@@ -4,6 +4,7 @@
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$
 begin
+  perform set_config('lock_timeout', '5s', true);
   drop policy if exists tresorerie_acces_ouvert on public.tresorerie_repetitions;
   create policy tresorerie_acces_ouvert on public.tresorerie_repetitions as restrictive for all to public
     using (public.tresorerie_acces_ouvert()) with check (public.tresorerie_acces_ouvert());

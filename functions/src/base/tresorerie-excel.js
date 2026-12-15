@@ -286,10 +286,15 @@ function ongletPrevision(prevision, { st, aujourdhui }) {
 
 // ————— T1a : les cinq onglets de la sauvegarde complète (après la Prévision) —————
 export const ONGLETS_SAUVEGARDE = Object.freeze({ retirees: 'Retirées', historique: 'Historique', societes: 'Sociétés', repetitions: 'Dépenses qui reviennent', soldes: 'Soldes saisis' });
+/** 5000 → « 5 000 » (espace insécable entre les milliers : le nombre ne se coupe jamais en fin de ligne). */
+const milliers = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
 export const TEXTES_SAUVEGARDE = Object.freeze({
   vide: Object.freeze({ retirees: 'Aucune ligne retirée', historique: 'Aucun changement', societes: 'Aucune société', repetitions: 'Aucune dépense qui revient', soldes: 'Aucun solde saisi' }),
-  /** La PREMIÈRE ligne d'un onglet coupé à sa borne (N en chiffres) : jamais une coupe silencieuse. */
-  tronque: (n) => `Seulement les ${n} plus récents : le reste est dans l’application`,
+  /** Ce que compte la phrase de borne, onglet par onglet (un mot juste, accordé). */
+  quoi: Object.freeze({ retirees: 'lignes retirées les plus récentes', historique: 'changements les plus récents', societes: 'sociétés les plus récentes',
+    repetitions: 'dépenses qui reviennent les plus récentes', soldes: 'soldes saisis les plus récents' }),
+  /** La PREMIÈRE ligne d'un onglet coupé à sa borne : « Seulement les 5 000 changements les plus récents : … » (espaces insécables) ; jamais une coupe silencieuse. */
+  tronque: (cle, n) => `Seulement les ${milliers(n)}\u00a0${TEXTES_SAUVEGARDE.quoi[cle]} : le reste est dans l’application`,
   oui: 'oui', non: 'non', vide_valeur: 'vide',
 });
 export const COLONNES_SAUVEGARDE = Object.freeze({
@@ -308,22 +313,26 @@ export const ACTIONS_EN_CLAIR = Object.freeze({
   fusionner_societes: 'sociétés réunies', modifier_repetition: 'dépense qui revient modifiée', generer_ligne: 'ligne créée à l’avance par une dépense qui revient', reprise: 'reprise du classeur',
 });
 const PAR_OU_EN_CLAIR = Object.freeze({ ecran: 'à l’écran', assistant: 'par l’assistant', 'assistant:claude': 'par l’assistant', 'assistant:chatgpt': 'par l’assistant', migration: 'à l’installation', base: 'par la base' });
-/** « ecran » → « à l’écran » ; « robot:… » → « automatique » ; « n8n… » → « par n8n » ; inconnu : écrit tel quel. */
+/** « ecran » → « à l’écran » ; « robot:… » et « n8n… » → « automatique » ; inconnu : écrit tel quel. */
 export function parOuEnClair(p) {
   if (!p) return '';
   if (Object.hasOwn(PAR_OU_EN_CLAIR, p)) return PAR_OU_EN_CLAIR[p];
   if (String(p).startsWith('robot:')) return 'automatique';
-  if (String(p).startsWith('n8n')) return 'par n8n';
+  if (String(p).startsWith('n8n')) return 'automatique';
   return String(p);
 }
 export const actionEnClair = (a) => (a && Object.hasOwn(ACTIONS_EN_CLAIR, a) ? ACTIONS_EN_CLAIR[a] : String(a ?? ''));
 export const NOMS_CHAMPS_EN_CLAIR = Object.freeze({
-  montant_ttc: 'montant', montant: 'montant', montant_prochain: 'prochain montant', montant_piece: 'montant de la facture', numero: 'numéro', date_piece: 'date de la facture', societe_id: 'société',
-  societe: 'société', nom: 'nom', sens: 'sens', famille: 'famille', salaires: 'salaires', fournisseur_id: 'fournisseur des Achats', avoir: 'avoir', date_echeance: 'échéance', date_saisie: 'date à payer',
+  montant_ttc: 'montant', montant: 'montant', montant_prochain: 'prochain montant', montant_piece: 'montant de la facture', numero: 'numéro', date_piece: 'date de la facture',
+  societe: 'société', nom: 'nom', sens: 'sens', famille: 'famille', salaires: 'salaires', avoir: 'avoir', date_echeance: 'échéance', date_saisie: 'date à payer',
   date_lue: 'date lue', regle_le: 'payée le', moyen: 'moyen', urgent: 'urgent', a_confirmer: 'montant à confirmer', delegation: 'délégation', delegation_payee_le: 'payée par le client le',
   commentaire_retrait: 'raison du retrait', retrait_auto: 'retirée automatiquement', pont_fige: 'figée par une personne', periodicite: 'revient', jour: 'jour', prochaine_le: 'prochaine ligne le',
-  arretee_le: 'arrêtée le', archive_le: 'archivée le', depart_le: 'jour de départ', date_solde: 'date du solde', rang: 'part', echeance_id: 'échéance', facture_id: 'facture des Achats', id: 'identifiant',
+  arretee_le: 'arrêtée le', archive_le: 'archivée le', depart_le: 'jour de départ', date_solde: 'date du solde', rang: 'part', archive: 'archivée', coche_le: 'cochée le', coche_par: 'cochée par', ligne: 'ligne', origine: 'origine', lot: 'lot',
 });
+/** Les identifiants techniques (« id », « …_id ») ne disent rien à une personne : ils ne sont pas écrits dans « Avant / Après ». */
+const estIdentifiant = (k) => k === 'id' || k.endsWith('_id');
+/** Seules les clés de DATE voient « AAAA-MM-JJ » écrit en JJ/MM/AAAA (un numéro de facture qui ressemble à une date reste tel quel). */
+const estCleDate = (k) => k.startsWith('date') || k.endsWith('_le');
 const MOYENS_EN_CLAIR = Object.freeze({ virement: 'virement', prelevement: 'prélèvement', cb: 'carte bancaire', cheque: 'chèque', traite: 'lettre de change' });
 const SENS_EN_CLAIR = Object.freeze({ client: 'client', fournisseur: 'fournisseur' });
 const FAMILLES_EN_CLAIR = Object.freeze({ normal: 'normale', cotisations: 'cotisations', tva: 'TVA' });
@@ -359,7 +368,7 @@ function valeurEnClair(cle, v) {
   if (CLES_MONTANT.has(cle)) { const e = montantEnClair(v); if (e !== null) return e; }
   if (Array.isArray(v) || typeof v === 'object') return `(${texteChangement(v)})`;
   if (typeof v === 'string') {
-    if (JOUR.test(v)) return dateLongue(v);
+    if (JOUR.test(v) && estCleDate(cle)) return dateLongue(v);
     const h = horodatageLong(v);
     if (h) return h;
     if (cle === 'moyen') return enClair(MOYENS_EN_CLAIR, v);
@@ -378,7 +387,7 @@ export function texteChangement(json) {
   if (json === null || json === undefined) return '–';
   if (Array.isArray(json)) return json.length ? json.map((x, i) => `${i + 1}) ${x !== null && typeof x === 'object' && !Array.isArray(x) ? texteChangement(x) : valeurEnClair('', x)}`).join(' | ') : '–';
   if (typeof json !== 'object') return valeurEnClair('', json);
-  const champs = Object.keys(json);
+  const champs = Object.keys(json).filter((k) => !estIdentifiant(k));
   if (!champs.length) return '–';
   return champs.map((k) => `${Object.hasOwn(NOMS_CHAMPS_EN_CLAIR, k) ? NOMS_CHAMPS_EN_CLAIR[k] : k} : ${valeurEnClair(k, json[k])}`).join(' ; ');
 }
@@ -387,7 +396,7 @@ export function texteChangement(json) {
 function ongletSauvegarde(cle, bloc, { st, aujourdhui, largeurs, cases }) {
   const entete = st.xf({ police: 'entete', fond: 'entete', bord: true });
   const lignes = [];
-  if (bloc.tronque) lignes.push([cTexte(TEXTES_SAUVEGARDE.tronque(bloc.max), st.xf({ police: 'gras' }))]);
+  if (bloc.tronque) lignes.push([cTexte(TEXTES_SAUVEGARDE.tronque(cle, bloc.max), st.xf({ police: 'gras' }))]);
   lignes.push([cTexte(`Trésorerie : ${ONGLETS_SAUVEGARDE[cle]}`, st.xf({ police: 'titre' }))]);
   lignes.push([cTexte(`Fichier fabriqué par l’application le ${dateCourte(aujourdhui)}. ${TEXTES.note}`, st.xf({ police: 'note' }))]);
   lignes.push([]);
