@@ -453,3 +453,13 @@ Les factures déjà dans « À valider » peuvent être **relues à fond avec le
 - **Refus de la base** : la porte traduit le refus de la contrainte en « Unité inconnue : choisis-la dans la liste. » (400 `unite_inconnue`), au lieu de « la base a un souci ». Les autres refus de contraintes restent une erreur de la base.
 - **Liste illisible** (panne) : le champ texte d'avant et la ligne « La liste des unités n'a pas pu être lue : écris l'unité (par exemple sac, kg, m2 ou u). » ; rien n'est bloqué, la base juge l'unité tapée.
 - Tests : `tests/achatsarticles-unites.test.js`, `tests/e2e/achatsarticles-unites.spec.js`, `tests/e2e/achatsfactures-appli.spec.js` (C2.11), `outils/base/tests/95_unite_planche.sql`, `tester-porte.mjs` (C2.7).
+
+## Notes d'un article interne et unité de référence modifiable (chantier C3, PR C3-1, 15/12/2026, migration 097 pas encore installée)
+
+- **Base et serveur seulement** : les écrans (crayons de la fiche de l'article interne) viennent avec C3-2a.
+- **Notes** : table `notes_articles_reference`. Une note = un texte de 1 à 2 000 caractères (retours à la ligne gardés), avec sa date et son auteur (posés par la base). Une note n'est jamais réécrite : le crayon AJOUTE une note. Action de la porte `ajouter_note_article_reference` { article_reference_id, texte } (une personne : écran ou assistant, jamais n8n) ; la table est lisible par l'écran.
+- **Unité de référence** : le cadenas A18 (« se choisit à la création ») est levé par Jérôme (15/12/2026). L'unité se change seulement par l'action `changer_unite_reference` { id, unite_reference } (une personne), jamais par une écriture directe. Elle ne change JAMAIS l'unité lue sur les factures ni les coefficients.
+- **Refusé** : une unité hors liste (« Unité inconnue : choisis-la dans la liste. ») ; un article interne relié à un article du catalogue de vente (« Cet article interne est relié à un article du Catalogue de vente (module Devis) : retire d’abord le lien dans le module Devis. »).
+- **Avant de confirmer** (écran C3-2a) : la fonction `unite_reference_impact` (ouverte au navigateur par `/rpc`) donne le nombre d'articles reliés, de suggestions de l'IA en attente, de liens de vente, de décisions de hausse en cours prises avec un coefficient de cet article (prix figés dans l'unité d'avant), et la date du dernier changement d'unité (aussi dans la colonne `unite_changee_le` de l'article interne) : un lien validé avant cette date a un « coefficient d'avant le changement d'unité ».
+- **Base sans 097** : les deux actions répondent « Pas disponible sur cette base pour l’instant (mise à jour à installer). ».
+- Tests : `tests/achatsarticles-notes-unite.test.js`, `outils/base/tests/97_notes_unite_reference.sql`, `tester-porte.mjs` (C3-1.9).

@@ -400,6 +400,14 @@ begin
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
+-- 097 : une note d'article interne, écrite PAR LA FONCTION (le cadenas refuse toute écriture directe), sur l'article de référence de peupler ; une personne, données inventées.
+do $$
+declare v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform public.ajouter_note_article_reference((select reference_id from ids_a), 'Note d''essai du mode d''emploi', 'alice@exemple.test');
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
 
