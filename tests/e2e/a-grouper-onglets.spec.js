@@ -61,10 +61,20 @@ async function demarrer(page, { route = 'achatsarticles/liste/suggestions', anci
   await installerFausseBase(page, { ancienne, tables: TABLES(), ...options });
   await connecter(page, undefined, { route });
 }
-const attendreListe = (page) => expect(ligne(page, 'a1')).toBeVisible();
+// PR 1137 (14/12/2026, décision Q2 du 06/12) : les suggestions de l'IA sont rangées sous leur article interne (ligne parent repliée) ; le clic sur une sous-ligne suggestion ouvre l'article LU,
+// le Rapprochement s'ouvre par la ligne parent (sa pastille « ✨ N suggestions »). a1, a2, a3 sont sous le parent r1, a4 et a5 sous r2.
+const parentGroupe = (page, ref) => page.locator(`tr.ligne-association[data-association="${ref}"]`);
+const ouvrirParParent = (page, ref) => parentGroupe(page, ref).locator('.pastilles-ligne > button').first().click();
+/** Une sous-ligne suggestion (repliée sous son parent) : on déplie, elle se voit et dit « À valider ». */
+async function voirSuggestion(page, id) {
+  await deplierTout(page);
+  await expect(ligne(page, id)).toBeVisible();
+  await expect(ligne(page, id)).toContainText('À valider');
+}
+const attendreListe = (page) => expect(parentGroupe(page, 'r1')).toBeVisible();
 async function ouvrirSuggestion(page) {
   await attendreListe(page);
-  await ligne(page, 'a1').locator('td').nth(2).click();
+  await ouvrirParParent(page, 'r1');
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
 }
 /** Coche deux articles libres et clique « Rapprocher ces 2 articles ». */
@@ -80,7 +90,7 @@ test('C1 le rapprochement ouvre son onglet, un seul par groupe d’articles ; la
   await demarrer(page);
   await attendreListe(page);
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('ciment');
-  await ligne(page, 'a1').locator('td').nth(2).click();
+  await ouvrirParParent(page, 'r1');
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toHaveText('Nouvel article interne');
   expect((await noms(page)).length).toBe(1); // la liste est une page : seul l'onglet « Nouvel article interne »
   await expect(actif(page)).toContainText('Nouvel');
@@ -93,7 +103,7 @@ test('C1 le rapprochement ouvre son onglet, un seul par groupe d’articles ; la
   await ongletListe(page).click();
   await attendreListe(page);
   await expect(page.getByRole('searchbox', { name: 'Rechercher un article' })).toHaveValue('ciment');
-  await ligne(page, 'a2').locator('td').nth(2).click();
+  await ouvrirParParent(page, 'r1'); // le même groupe d'articles (a1, a2, a3) rouvre le MÊME onglet
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toBeVisible();
   await expect(ongletNouveau(page)).toHaveCount(1);
   expect((await noms(page)).length).toBe(1);
@@ -134,7 +144,7 @@ test('C1 adresse ouverte à froid sur « Nouvel article » : aucun onglet piég�
   await expect(page.locator(`${PAGE} [data-role="rapprochement-titre"]`)).toBeVisible();
   await annuler(page).click();
   await expect(page.locator(PAGE)).toHaveCount(0);
-  await expect(ligne(page, 'a1')).toBeVisible();
+  await voirSuggestion(page, 'a1');
   await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste/suggestions'); // la PAGE « Articles à rapprocher », sans onglet de liste
   expect(await noms(page)).toEqual([]);
 });
@@ -184,7 +194,7 @@ test('C3 « Annuler » ferme l’onglet sans rien écrire et sans refuser la sug
   await expect(page.locator(PAGE)).toHaveCount(0);
   await attendreListe(page);
   expect(await appels(page)).toEqual([]); // aucune écriture, aucun refus
-  await expect(ligne(page, 'a1')).toContainText(/suggestion|Suggestion|À valider|à valider/);
+  await voirSuggestion(page, 'a1');
   expect(await noms(page)).toHaveLength(0); // « Nouvel article interne » est fermé, la liste s'affiche en page (B1, 06/12/2026)
 });
 
@@ -228,8 +238,7 @@ test('C5 « Refuser la suggestion » : confirmation, refus, puis 8 secondes pour
   expect((await appels(page)).filter((a) => a === 'refuser_suggestion')).toHaveLength(3);
   await page.locator('#toasts [data-action="toast-action"]').click();
   await expect.poll(async () => (await appels(page)).filter((a) => a === 'annuler_refus_suggestion').length).toBe(3);
-  await expect(ligne(page, 'a1')).toBeVisible();
-  await expect(ligne(page, 'a1')).toContainText(/suggestion|Suggestion|À valider|à valider/);
+  await voirSuggestion(page, 'a1');
 });
 
 test('C6 rapprochement disparu : « Ce rapprochement n’existe plus » et retour à la liste ; écriture en échec : message dans l’onglet, rien de perdu, l’onglet reste', async ({ page }) => {
@@ -252,7 +261,7 @@ test('C6 écriture refusée par le serveur : le message est dit dans l’onglet,
   await capture(page, 'C6-cas-erreur-ordinateur', 1500);
   await annuler(page).click();
   await attendreListe(page);
-  await expect(ligne(page, 'a2')).toBeVisible();
+  await voirSuggestion(page, 'a2');
 });
 
 test('C7 repli : avec l’ancienne façon, la fenêtre « Association » s’ouvre comme avant (corps partagé : « Ranger dans » et l’alerte), liste/suggestions inchangée', async ({ page }) => {
@@ -272,7 +281,7 @@ test('C7 repli : avec l’ancienne façon, la fenêtre « Association » s’ouv
   await expect(fenetre).toHaveCount(0);
   // liste/suggestions : le filtre est posé comme avant
   await page.evaluate(() => { location.hash = '#/achatsarticles/liste/suggestions'; });
-  await expect(ligne(page, 'a1')).toBeVisible();
+  await voirSuggestion(page, 'a1');
   await expect(ligne(page, 'a6')).toHaveCount(0);
 });
 
@@ -317,7 +326,7 @@ test('C9 décocher 1 article sur 3 puis « Enregistrer » : 2 rapprochés + 1 re
   await annulerRefus.click();
   await expect.poll(async () => (await appels(page)).filter((x) => x === 'annuler_refus_suggestion').length).toBe(1);
   await ongletListe(page).click();
-  await expect(ligne(page, 'a3')).toBeVisible();
+  await voirSuggestion(page, 'a3');
 });
 
 test('C9 « Enregistrer » depuis le sous-onglet d’un article qui existe : UN appel, le sous-onglet « Rapprochement » disparaît, la fiche est active, un seul message', async ({ page }) => {
