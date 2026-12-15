@@ -38,6 +38,7 @@ import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, 
 import { phraseNature } from '../achatscommun/nature-ligne.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { creerCorrections } from './corrections.js';
+import { creerHistoriqueFacture } from './historique-facture.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
 import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } from './corrections-logique.js';
 
@@ -192,6 +193,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // SIREN ou SIRET corrigé : une agence qui n'avait été que devinée est proposée de nouveau, d'après le numéro corrigé.
     surSirenCorrige: () => { if (agenceDevinee) { choixAgence = null; agenceDevinee = false; } },
   });
+  // Brique A (105) : le bloc « Historique » (arrivée, lectures de l'IA, modèle, coût), lu à part de la facture : une panne ne bloque jamais la fiche.
+  const historique = creerHistoriqueFacture({ client: () => clientBase() });
   // Courrier V1, PR 8 (critère 8.9) : le navigateur « ‹ N sur M › » est le SEUL ajout de cet écran (option `navigateur` : lecture de la liste des factures à valider, navigateur.js).
   // Il est lu une fois, après l'affichage de la facture (jamais avant), et une lecture en échec n'ajoute rien.
   let navFactures = null;
@@ -265,6 +268,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     if (!vivant || n !== numeroLecture) return;
     if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
+    void historique.charger(f.id, { silencieux });
     // R4 : le contrôle du prix part tout de suite (il ne lève jamais). Première lecture de la page : rien de l'ancienne lecture n'est montré, une ligne
     // dit que le contrôle tourne ; relecture silencieuse : le bandeau déjà affiché reste jusqu'au nouveau.
     const c = ++numeroControle;
@@ -938,7 +942,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const probleme = problemeLecture(f);
     return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
       ligneDeLecture(f, probleme),
-      blocDecision(), blocChamps(f), blocLignes(), blocControles(controles), corrections.historique());
+      blocDecision(), blocChamps(f), blocLignes(), blocControles(controles), corrections.historique(), historique.element);
   }
 
   let observateurLargeur = null;

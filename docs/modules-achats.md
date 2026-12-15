@@ -296,6 +296,14 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 - **Pas encore** : les vues de prix par ligne, le filtre « Chantier » des onglets de prix et de la liste des factures, l'outil de l'assistant (AF3, AF6).
 - Tests : `outils/base/tests/AF2_chiffres_par_parts.sql`, `tests/achats-chiffres-parts.test.js`, e2e `chantiers-onglets.spec.js` et `tableauachats.spec.js` (AF2.19, AF2.20).
 
+## Historique d'une facture : lectures de l'IA et coût (brique A, 15/12/2026, migration 105 pas encore installée)
+
+- **Ce que voit la personne** : sur la fiche d'une facture, sous « Corrections », un bloc repliable « Historique » (replié par défaut, état retenu pour toutes les fiches) : l'arrivée (par courriel ou par dépôt du fichier), chaque lecture (par l'IA, par notre code, relecture à fond, essai payé sans résultat), son résultat, le ou les modèles et le coût de CETTE lecture, puis une ligne de total « N lectures par l'IA ». Une donnée manquante s'écrit « – ⓘ » avec sa raison (lecture d'avant la migration, ancien circuit, prix non donné, document suivant d'un PDF).
+- **D'où viennent les chiffres** : `v_historique_facture` et `v_historique_facture_total` (lecture seule, porte). Le lien entre un coût et sa lecture est `couts_ia.lecture_ref`, écrit par le serveur pour les nouvelles lectures (lecture de Courrier et relecture à fond) ; le serveur teste d'abord le repère `historique_facture()` : base sans 105, les coûts s'écrivent comme avant. Les lignes d'avant ne sont jamais réécrites : leur coût compte dans le total, sans être réparti.
+- **L'assistant** : `lire_facture_achat` rend `historique` (mêmes phrases que l'écran, fichier commun `historique-facture-logique.js`), ou un état « absent » / « panne » avec sa phrase.
+- **Cas vide** : « Aucune lecture par l'IA pour l'instant. » ; **base sans 105** : « L'historique de la facture n'est pas encore installé dans la base de cette maison. » ; **panne** : « L'historique de la facture n'a pas pu être lu : recharge la page. » La fiche s'affiche toujours.
+- **Absent chez les clients** : rien à brancher dans `functions-plateforme/` (le module Achats ne vit que dans les maisons, `functions/`).
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :
