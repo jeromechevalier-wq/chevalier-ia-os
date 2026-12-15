@@ -306,6 +306,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!vivant || n !== numeroLecture) return;
     d = { f, contenu, correction, toutesLignes, natures: val(nl) instanceof Map ? val(nl) : new Map(), lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true };
     d.f = nommer(d.f);
+    ibanErreur = ''; // la ligne a été relue : l'ancien message ne vaut plus
     // A2-3 : « par toi » (l'adresse de la personne connectée) ; une lecture qui échoue laisse `moi` vide (le texte dit alors « par <début de l'adresse> »).
     if (!moi && d.ibansReconnus.length) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { moi = ''; } if (!vivant || n !== numeroLecture) return; }
     lecture = 'ok'; peutEtreAncienne = false;
@@ -512,13 +513,14 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   /** A2-3 : le clic « Je reconnais ce nouvel IBAN » : la facture seule part à la porte ; puis relecture SILENCIEUSE (la ligne passe au vert, la page ne remonte pas). Un refus : sa phrase sous le bouton, l'avertissement reste orange. */
+  const CODES_IBAN_A_RELIRE = new Set(['facture_introuvable', 'deja_retire', 'cle_fournisseur_differente']);
   async function geste(ecrire) {
     if (ibanEnCours || !d || etatAcces !== 'connecte') return;
     ibanEnCours = true; ibanErreur = ''; rendre();
     try { await ecrire(); } catch (e) {
       ibanEnCours = false; ibanErreur = messageRefusIban(e);
       if (!vivant) return;
-      if (e?.code === 'facture_introuvable') { await charger(true); return; }
+      if (CODES_IBAN_A_RELIRE.has(e?.code)) { ibanErreur = ''; await charger(true); return; } // le serveur dit « recharge la page »
       rendre(); return;
     }
     ibanEnCours = false;

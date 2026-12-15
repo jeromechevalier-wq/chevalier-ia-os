@@ -57,6 +57,7 @@ describe('A23.1 et A23.6 mise en forme et refus', () => {
   test('l’IBAN masqué du contrôle prend la forme du dessin ; une valeur absente donne null (la case montre « – ⓘ »)', () => {
     assert.equal(afficherIbanMasque('FR76 •••• 0189'), 'FR76 •••• •••• •••• 0189');
     assert.equal(afficherIbanMasque('—'), null);
+    assert.equal(afficherIbanMasque('FR7630006000011234567890189'), null); // jamais une valeur non masquée telle quelle
     assert.equal(afficherIbanMasque(undefined), null);
   });
   test('les codes de refus de la porte ont leur phrase ; tout le reste : la phrase par défaut', () => {

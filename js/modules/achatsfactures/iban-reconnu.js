@@ -16,6 +16,7 @@ export const LIBELLE_NE_PLUS_RECONNAITRE = 'Ne plus reconnaître cet IBAN';
 export const ERREUR_PAR_DEFAUT = 'Impossible d’enregistrer. Réessaie.';
 export const BULLE_DATE_RECONNUE = 'La date de cette reconnaissance n’a pas pu être lue.';
 export const BULLE_PERSONNE_RECONNUE = 'La personne qui a reconnu cet IBAN n’est pas connue.';
+export const BULLE_IBAN_FACTURE = 'L’IBAN de cette facture n’a pas pu être affiché en toute sécurité : compare avec le PDF.';
 export const BULLE_IBAN_HABITUEL = 'Aucun IBAN habituel n’a pu être lu sur les factures déjà acceptées de ce fournisseur.';
 
 /** Les phrases de refus de la porte (le code vient du serveur) ; tout autre cas (réseau, refus inconnu) : la phrase par défaut. */
@@ -28,12 +29,11 @@ export const MESSAGES_REFUS = Object.freeze({
 });
 export const messageRefusIban = (e) => MESSAGES_REFUS[e?.code] ?? ERREUR_PAR_DEFAUT;
 
-/** « FR76 •••• 4821 » (forme du contrôle) → « FR76 •••• •••• •••• 4821 » (forme du dessin). Un IBAN jamais écrit en entier. Valeur absente : null. */
+/** « FR76 •••• 4821 » (forme du contrôle) → « FR76 •••• •••• •••• 4821 » (forme du dessin). Un IBAN jamais écrit en entier. Valeur absente ou de forme inattendue : null. */
 export function afficherIbanMasque(masque) {
   const m = /^(\S{4}) •••• (\S{4})$/.exec(String(masque ?? '').trim());
   if (m) return `${m[1]} •••• •••• •••• ${m[2]}`;
-  const v = String(masque ?? '').trim();
-  return v && v !== '—' ? v : null;
+  return null; // une valeur qui n'a pas la forme masquée n'est jamais montrée telle quelle : « – ⓘ »
 }
 const factures = (n) => `${n} facture${n > 1 ? 's' : ''} acceptée${n > 1 ? 's' : ''}`;
 
@@ -44,7 +44,7 @@ export function lignesDetail(c) {
   const dejaVu = Number(c.nbFacturesMemeIban) > 0 ? `, déjà vu sur ${factures(Number(c.nbFacturesMemeIban))}` : '';
   const nbHabituel = Number(c.nbFacturesIbanHabituel) > 0 ? `, sur ${factures(Number(c.nbFacturesIbanHabituel))}` : '';
   return [
-    h('p', { class: 'controle-iban-ligne', dataset: { role: 'iban-facture' } }, 'Sur cette facture : ', sur ?? valeurManquante(BULLE_IBAN_HABITUEL, 'IBAN de cette facture'), sur ? dejaVu : ''),
+    h('p', { class: 'controle-iban-ligne', dataset: { role: 'iban-facture' } }, 'Sur cette facture : ', sur ?? valeurManquante(BULLE_IBAN_FACTURE, 'IBAN de cette facture'), sur ? dejaVu : ''),
     h('p', { class: 'controle-iban-ligne', dataset: { role: 'iban-habituel' } }, 'Habituel : ', habituel ?? valeurManquante(BULLE_IBAN_HABITUEL, 'IBAN habituel'), habituel ? nbHabituel : ''),
   ];
 }

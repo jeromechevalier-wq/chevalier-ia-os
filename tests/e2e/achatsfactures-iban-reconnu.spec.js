@@ -346,14 +346,12 @@ test('A23.5 aucun bouton (ni lien) quand il n’y a rien à reconnaître : IBAN 
   ];
   const ajouts = jeux.flatMap(([nom, iban, hist, o]) => cas(nom, iban, hist, o));
   await ouvrirExaminer(page, 'a1', { ajouts, ibansReconnus: [] });
+  const ETAT_ATTENDU = { vide: 'indisponible', masque: 'indisponible', partiel: 'indisponible', cle: 'alerte', sanssiret: 'indisponible', rien: 'indisponible', uneseule: 'indisponible', connu: 'ok' };
   for (const [nom] of jeux) {
     await aller(page, nom);
     await expect(ligneIban(page)).toBeVisible();
     await expect(ligneIban(page).locator('[data-action="reconnaitre-iban"], [data-action="ne-plus-reconnaitre-iban"], [data-role="iban-geste"]'), `cas « ${nom} »`).toHaveCount(0);
-    await expect(ligneIban(page), `cas « ${nom} »`).not.toHaveAttribute('data-etat', 'alerte').catch(async () => {
-      // seule la clé fausse reste orange (information d'avant, sans bouton) : le bouton, lui, est absent
-      expect(nom).toBe('cle');
-    });
+    await expect(ligneIban(page), `cas « ${nom} »`).toHaveAttribute('data-etat', ETAT_ATTENDU[nom]);
   }
   await aller(page, 'connu');
   await expect(ligneIban(page)).toHaveAttribute('data-etat', 'ok');
