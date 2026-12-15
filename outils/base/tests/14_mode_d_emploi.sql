@@ -354,12 +354,16 @@ begin
 end $$;
 -- 091 : un écart de lecture et sa cause (écrits comme le service : par l'écran, une personne ; données inventées), puis la voie et la personne d'avant sont remises.
 do $$
-declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_e uuid;
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_e uuid; v_x uuid;
 begin
   perform set_config('app.par_ou', 'ecran', false);
   perform set_config('app.utilisateur', 'alice@exemple.test', false);
   insert into public.ecarts_lecture (type_lecture, objet_type, objet_id, champ, valeur_lue_brute, valeur_humaine, lu_le) values ('facture_achat', 'facture', 'f-mode-emploi', 'montant_ttc', '100', '120', now() - interval '1 day') returning id into v_e;
   insert into public.ecarts_causes (source_ecart, ecart_id, cause) values ('ecarts_lecture', v_e, 'autre');
+  -- 092 : une erreur connue, un geste de son journal et le rattachement de l'écart ci-dessus (dans le même bloc, pour réutiliser l'écart), écrits comme le service (écran, une personne ; données inventées).
+  insert into public.erreurs_connues (libelle, type_lecture, champ) values ('Erreur du mode d''emploi', 'facture_achat', 'montant_ttc') returning id into v_x;
+  insert into public.erreurs_connues_journal (erreur_id, geste, correctif_type, description) values (v_x, 'correctif_note', 'autre', 'Correctif d''essai du mode d''emploi');
+  insert into public.erreurs_connues_ecarts (erreur_id, source_ecart, ecart_id, origine) values (v_x, 'ecarts_lecture', v_e, 'main');
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
