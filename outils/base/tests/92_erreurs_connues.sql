@@ -488,7 +488,7 @@ select pg_temp.devant('espace-a', 'alice@exemple.test', 'ecran');
 -- ------------------------------------------------------------------ RBS4 : la RÉCIDIVE, le cœur
 do $$
 declare
-  x uuid; v_old uuid; v_n1 uuid; v_n2 uuid; v_n3 uuid; y uuid; v_j5 uuid; z uuid; v_j6 uuid;
+  x uuid; v_old uuid; v_n1 uuid; v_n2 uuid; v_n3 uuid; y uuid; v_j5 uuid; z uuid; v_j6 uuid; v_j0 uuid;
 begin
   x := pg_temp.er('Récidive : TTC', 'montant_ttc');
   -- Un écart lu il y a 10 jours, rattaché ; le correctif est mis en ligne il y a 5 jours : « corrigée », AUCUN geste.
@@ -513,7 +513,7 @@ begin
   perform pg_temp.egal(pg_temp.col(x, 'premiere_lecture_apres_correctif')::timestamptz, pg_temp.jour(2), 'RBS4 : « lue pour la première fois le … » = la plus petite date de lecture des retours (J-2 à midi)');
   perform pg_temp.egal(pg_temp.col(x, 'mis_en_ligne_le') || '|' || pg_temp.col(x, 'correctif_type') || '|' || pg_temp.col(x, 'correctif_ref') || '|' || pg_temp.col(x, 'correctif_cycle'),
     (pg_temp.ajd() - 5)::text || '|code|PR-essai-1|1', 'RBS4 : la vue d''état rend le correctif en vigueur (date, type, référence, cycle)');
-  -- Le JOUR de la mise en ligne compte (≥) : un écart lu à 00 h 30 (Paris) le jour J-5 est un retour ; lu à 23 h 59 la veille, non.
+  -- Le jour de la mise en ligne : un écart lu CE jour-là compte seulement s'il est lu APRÈS la note du correctif (décision de R-B1 après relecture) ; lu la veille à 23 h 59, jamais.
   y := pg_temp.er('Récidive : le jour même', 'montant_ht');
   z := pg_temp.er('Récidive : la veille', 'montant_tva');
   perform pg_temp.cor(y, 5);
@@ -522,8 +522,12 @@ begin
   v_j6 := pg_temp.ec('rbs4-j6', 'montant_tva', pg_temp.jour(6, 23, 59));
   perform pg_temp.rat(y, v_j5);
   perform pg_temp.rat(z, v_j6);
-  perform pg_temp.egal(pg_temp.resume(y), 'reapparue|2|1|1|1', 'RBS4 : un écart lu le JOUR de la mise en ligne (J-5, 00 h 30 Paris) compte : réapparue');
+  perform pg_temp.egal(pg_temp.resume(y), 'corrigee|1|1|0|0', 'RBS4 : un écart lu le JOUR de la mise en ligne (J-5, 00 h 30 Paris) mais AVANT la note du correctif ne compte pas : corrigée');
   perform pg_temp.egal(pg_temp.resume(z), 'corrigee|1|1|0|0', 'RBS4 : un écart lu la veille à 23 h 59 ne compte pas : corrigée');
+  v_j0 := pg_temp.er('Récidive : le jour même, après la note', 'montant_ttc');
+  perform pg_temp.cor(v_j0, 0);
+  perform pg_temp.rat(v_j0, pg_temp.ec('rbs4-j0', 'montant_ttc', now()));
+  perform pg_temp.egal(pg_temp.resume(v_j0), 'reapparue|2|1|1|1', 'RBS4 : un écart lu le jour de la mise en ligne APRÈS la note du correctif compte : réapparue');
   insert into t92 values ('RBS4x', x, null), ('RBS4y', y, null), ('RBS4z', z, null);
 end $$;
 
@@ -586,12 +590,13 @@ end $$;
 -- ------------------------------------------------------------------ RBS6 : journal et cycles
 do $$
 declare
-  x uuid; e1 uuid; e2 uuid; e3 uuid; b uuid; c uuid; d uuid; v_n int; v_g text;
+  x uuid; e1 uuid; e2 uuid; e3 uuid; e4 uuid; b uuid; c uuid; d uuid; v_n int; v_g text;
 begin
   x := pg_temp.er('Cycles : HT', 'montant_ht');
   e1 := pg_temp.ec('rbs6-e1', 'montant_ht', pg_temp.jour(2));
-  e2 := pg_temp.ec('rbs6-e2', 'montant_ht', pg_temp.jour(1, 20));
+  e2 := pg_temp.ec('rbs6-e2', 'montant_ht', pg_temp.jour(0, 0, 5));
   e3 := pg_temp.ec('rbs6-e3', 'montant_ht', pg_temp.jour(0, 0, 1));
+  e4 := null;
   perform pg_temp.cor(x, 5, 'code', 'PR-1');
   perform pg_temp.egal(pg_temp.resume(x), 'corrigee|1|0|0|0', 'RBS6 : correctif noté à J-5 : corrigée, cycle 1');
   perform pg_temp.rat(x, e1);
@@ -603,7 +608,7 @@ begin
   perform pg_temp.egal((select count(*)::int from public.erreurs_connues_journal where erreur_id = x), 3, 'RBS6 : le journal garde tous les gestes (correctif, réapparue, correctif)');
   -- Nouvelle récidive : second geste, nb_recidives = 2, cycle 3.
   perform pg_temp.rat(x, e2);
-  perform pg_temp.egal(pg_temp.resume(x), 'reapparue|3|2|1|2', 'RBS6 : nouvelle récidive (lue le jour de la mise en ligne, J-1 à 20 h) : second geste, nb_recidives = 2, cycle 3');
+  perform pg_temp.egal(pg_temp.resume(x), 'reapparue|3|2|1|2', 'RBS6 : nouvelle récidive (lue après le jour de la mise en ligne, J-1) : second geste, nb_recidives = 2, cycle 3');
   perform pg_temp.egal((select string_agg(geste || cycle, ',' order by ordre) from public.erreurs_connues_journal where erreur_id = x), 'correctif_note1,reapparue2,correctif_note2,reapparue3', 'RBS6 : les cycles posés par la base');
   -- La date de mise en ligne d'un nouveau correctif ne précède pas celle du cycle précédent (J-1) : J-3 refusé, J-1 accepté.
   perform pg_temp.egal(pg_temp.detail_de(format('insert into public.erreurs_connues_journal (erreur_id, geste, correctif_type, description, mis_en_ligne_le) values (%L, ''correctif_note'', ''code'', ''x'', %L)', x, pg_temp.ajd() - 3)),
@@ -611,6 +616,14 @@ begin
   perform pg_temp.cor(x, 0, 'autre', null);
   perform pg_temp.egal(pg_temp.resume(x), 'corrigee|3|2|0|2', 'RBS6 : un correctif mis en ligne aujourd''hui : « corrigée », cycle 3 (les deux retours sont antérieurs)');
   perform pg_temp.egal(pg_temp.col(x, 'correctif_cycle') || '|' || pg_temp.col(x, 'correctif_type'), '3|autre', 'RBS6 : le correctif du cycle 3');
+  -- La décision « le jour compte seulement si la lecture est postérieure à la note du correctif » (I1/I2 de la relecture) :
+  -- scénario 1 : un écart lu aujourd'hui à 00 h 01, rattaché APRÈS un correctif mis en ligne aujourd'hui : un cas, jamais un retour (lu avant la note).
+  perform pg_temp.rat(x, e3);
+  perform pg_temp.egal(pg_temp.resume(x), 'corrigee|3|3|0|2', 'RBS6 : écart lu le jour de la mise en ligne, avant la note du correctif : un cas, pas un retour, aucun geste de plus');
+  -- scénario 2 : un écart lu aujourd'hui APRÈS la note du correctif : un retour.
+  e4 := pg_temp.ec('rbs6-e4', 'montant_ht', now());
+  perform pg_temp.rat(x, e4);
+  perform pg_temp.egal(pg_temp.resume(x), 'reapparue|4|4|1|3', 'RBS6 : écart lu le jour de la mise en ligne, après la note du correctif : un retour, un geste (cycle 4)');
   insert into t92 values ('RBS6x', x, null);
 end $$;
 do $$
@@ -885,8 +898,7 @@ do $$
 declare v text := (select t from fichier_092);
 begin
   if coalesce(v, '') = '' then
-    raise notice 'RBS10 : fichier de la migration introuvable depuis ce dossier : lecture du texte NON FAITE (lancer tester.js depuis la racine du dépôt)';
-    return;
+    raise exception 'RBS10 : fichier de la migration introuvable : lancer tester.js depuis la racine du dépôt';
   end if;
   perform pg_temp.egal(v ~* '(factures_scans|scan_affiche_facture|lignes_facture_lues|source_nom)', false, 'RBS10 : aucun des mots factures_scans, scan_affiche_facture, lignes_facture_lues, source_nom dans le fichier de 092 (commentaires compris)');
   perform pg_temp.egal(v ~* 'reglages_ia', false, 'RBS10 : aucune mention de la table de la migration 088 dans 092');

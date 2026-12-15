@@ -164,15 +164,15 @@ select j.espace_id, j.erreur_id, j.ordre, j.cycle, j.correctif_type, j.correctif
 comment on view public.v_erreurs_connues_correctifs is 'Le correctif en vigueur de chaque erreur connue (la dernière note de correctif, si elle est postérieure à la dernière réouverture).';
 
 -- Un rattachement courant et son écart. La jointure LATÉRALE pousse le filtre jusqu'à l'écart (sinon chaque lecture recalculerait tout le pont de v_ecarts_lecture).
--- « compte_dans_taux » vient de 091 (une seule fois) ; la date est une comparaison : un retour = un écart qui compte, lu le jour de la mise en ligne ou après (jours de Paris).
+-- « compte_dans_taux » vient de 091 (une seule fois) ; la date est une comparaison : un retour = un écart qui compte, lu APRÈS le jour de la mise en ligne, ou le jour même mais APRÈS la note du correctif (jours de Paris).
 create or replace view public.v_erreurs_connues_cas with (security_invoker = true) as
 select s.espace_id, s.erreur_id, s.source_ecart, s.ecart_id, s.rattache_par, s.rattache_le, s.ecart_present, s.objet_id, s.champ, s.lu_le, s.lu_jour, s.cause, s.en_vigueur,
        s.compte_dans_taux, s.raison_non_comptee, s.mis_en_ligne_le,
-       coalesce(s.compte_dans_taux and s.mis_en_ligne_le is not null and s.lu_jour >= s.mis_en_ligne_le, false) as est_retour
+       coalesce(s.compte_dans_taux and s.mis_en_ligne_le is not null and (s.lu_jour > s.mis_en_ligne_le or (s.lu_jour = s.mis_en_ligne_le and s.lu_le >= s.note_le)), false) as est_retour
   from (
     select r.espace_id, r.erreur_id, r.source_ecart, r.ecart_id, r.cree_par as rattache_par, r.cree_le as rattache_le,
            coalesce(e.presente, false) as ecart_present, e.objet_id, e.champ, e.lu_le, (e.lu_le at time zone 'Europe/Paris')::date as lu_jour,
-           e.cause, e.en_vigueur, e.compte_dans_taux, e.raison_non_comptee, c.mis_en_ligne_le
+           e.cause, e.en_vigueur, e.compte_dans_taux, e.raison_non_comptee, c.mis_en_ligne_le, c.note_le
       from public.erreurs_connues_ecarts r
       left join public.v_erreurs_connues_correctifs c on c.espace_id = r.espace_id and c.erreur_id = r.erreur_id
       left join lateral (select true as presente, v.objet_id, v.champ, v.lu_le, v.cause, v.en_vigueur, v.compte_dans_taux, v.raison_non_comptee
@@ -181,7 +181,7 @@ select s.espace_id, s.erreur_id, s.source_ecart, s.ecart_id, s.rattache_par, s.r
        and not exists (select 1 from public.erreurs_connues_ecarts later
                         where later.espace_id = r.espace_id and later.source_ecart = r.source_ecart and later.ecart_id = r.ecart_id and later.origine = 'main' and later.ordre > r.ordre)
   ) s;
-comment on view public.v_erreurs_connues_cas is 'Les cas d''une erreur connue : une ligne par rattachement COURANT (origine main, non retiré), avec l''écart lu dans v_ecarts_lecture. ecart_present est faux si la correction a disparu de l''historique (la ligne reste). est_retour = l''écart compte dans le taux ET a été lu le jour de la mise en ligne du correctif en vigueur ou après (jour de Paris).';
+comment on view public.v_erreurs_connues_cas is 'Les cas d''une erreur connue : une ligne par rattachement COURANT (origine main, non retiré), avec l''écart lu dans v_ecarts_lecture. ecart_present est faux si la correction a disparu de l''historique (la ligne reste). est_retour = l''écart compte dans le taux ET a été lu après le jour de la mise en ligne du correctif en vigueur, ou ce jour-là mais après la note du correctif (jour de Paris).';
 
 -- Une ligne par erreur, avec son statut CALCULÉ à la lecture. Par priorité : classée sans suite (dernier geste parmi classee_sans_suite et rouverte) ; ouverte (pas de correctif en vigueur,
 -- ou correctif SANS date : jamais « corrigée » sans date) ; réapparue (au moins un retour) ; sinon corrigée.
