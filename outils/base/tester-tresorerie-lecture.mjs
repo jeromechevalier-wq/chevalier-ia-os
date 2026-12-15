@@ -115,6 +115,40 @@ try {
     }
   });
 
+  // T1a : les cinq lectures de la sauvegarde complète (SQL_SAUVEGARDE_*) et la vérification pg_policies, jouées pour de vrai sous le rôle porte : par l'écran, puis par le robot de copie.
+  await admin.query("select set_config('app.espace_id', 'esp-a', false)");
+  await admin.query("insert into public.tresorerie_soldes (espace_id, montant, date_solde, saisi_le) values ('esp-a', 1000, '2026-12-01', now())");
+  await admin.query("insert into public.tresorerie_repetitions (espace_id, societe_id, periodicite, jour, montant, avoir, arretee_le) select 'esp-a', id, 'mois', 15, 100, false, now() from public.tresorerie_societes where espace_id = 'esp-a' limit 1");
+  await admin.query("update public.tresorerie_lignes set archive_le = now(), commentaire_retrait = 'doublon' where espace_id = 'esp-a' and numero = 'F-2'");
+  await admin.query("insert into public.tresorerie_historique (espace_id, ligne_id, action, qui, quand, avant, apres) select 'esp-a', id, 'retirer', 'alice@exemple.test', now(), '{\"archive\": false}', '{\"archive\": true}' from public.tresorerie_lignes where espace_id = 'esp-a' and numero = 'F-2'");
+  const ECRAN = { voie: 'navigateur', utilisateur: 'alice@exemple.test' };   // ce que la porte pose pour l'écran (personne de la liste)
+  await verifier('V8 sauvegarde complète par l\'écran : pg_policies lu par porte (6 règles), les cinq lectures passent, les cinq onglets sont remplis', async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const n = await acces.dansTransaction(await configuration(), ECRAN, true, async (cx) => (await cx.interroger(tb.SQL_SAUVEGARDE_INSTALLEE)).rows[0].n);
+    assert.equal(n, tb.SAUVEGARDE_REGLES_ATTENDUES);
+    const lu = await acces.dansTransaction(await configuration(), ECRAN, true, (cx) => tb.lireDonneesSauvegarde(cx), null, { repeatableRead: true });
+    const c = lu.complements;
+    assert.equal(c.retirees.length, 1);
+    assert.equal(c.historique.length, 1);
+    assert.equal(c.societes.length, 1);
+    assert.equal(c.repetitions.length, 1);
+    assert.equal(c.soldes.length, 1);
+    assert.ok(!JSON.stringify(c).includes('Société B'), 'rien de l\'autre espace');
+    const r = await service.executer(NAV('alice@exemple.test'), { action: 'tresorerie_exporter_excel', complet: true });
+    assert.match(r.nom, /sauvegarde complète/);
+  });
+  await verifier('V9 sauvegarde complète par le robot de copie (après tresorerie_entrer_copie) : il lit les cinq blocs de son espace, en lecture seule', async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const ROBOT = { voie: 'robot_copie', utilisateur: pb.UTILISATEUR_ROBOT_COPIE };
+    const lu = await acces.dansTransaction(await configuration(), ROBOT, true, async (cx) => {
+      await cx.interroger('select public.tresorerie_entrer_copie()');
+      return tb.lireDonneesSauvegarde(cx);
+    }, null, { repeatableRead: true });
+    const c = lu.complements;
+    assert.deepEqual([c.retirees.length, c.societes.length, c.repetitions.length, c.soldes.length], [1, 1, 1, 1]);
+    assert.equal(c.historique.length, 1, 'le robot lit l\'historique (099)');
+  });
+
   // Temps de lecture : 500 puis 2 000 lignes (un seul appel, une seule transaction).
   for (const total of [500, 2000]) {
     espace = `esp-t${total}`;   // un espace neuf par taille : rien à effacer

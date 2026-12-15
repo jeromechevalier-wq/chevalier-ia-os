@@ -325,7 +325,7 @@ test('T-PR7.E5 le titre d\'impression suit ce qui est affiché : un autre mois, 
 
 // ————— T-PR7.E6 la section « Sauvegarde » —————
 for (const sombre of [false, true]) {
-  test(`T-PR7.E6 Réglages > Trésorerie > Sauvegarde (${sombre ? 'sombre' : 'clair'}) : le bouton télécharge le même fichier ; « Copie de secours : jamais faite » est dit avec sa raison`, async ({ page }) => {
+  test(`T-PR7.E6 Réglages > Trésorerie > Sauvegarde (${sombre ? 'sombre' : 'clair'}) : le bouton télécharge la sauvegarde complète (T1a) ; « Copie de secours : jamais faite » est dit avec sa raison`, async ({ page }) => {
     await ouvrir(page, { sombre, route: 'reglages' });
     await attendreCalme(page);
     await ouvrirSectionReglages(page, 'Trésorerie');
@@ -335,16 +335,17 @@ for (const sombre of [false, true]) {
     await expect(section).toContainText('Copie de secours : jamais faite');
     await expect(section).toContainText('Cette copie n’est pas encore en service.');
     await expect(section).toContainText('Ce sont des valeurs, sans formule');
-    await expect(section).toContainText('Les lignes retirées, l’historique des modifications, les sociétés et les dépenses qui reviennent n’y sont pas.');
+    await expect(section).toContainText('puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis.');   // T1a : la sauvegarde contient tout
+    await expect(section).toContainText('Le bouton « Excel » du tableau, lui, télécharge seulement les mois et la Prévision.');
     await expect(section).not.toContainText(/CRM/);
     await section.scrollIntoViewIfNeeded();
     await capturer(page, `T-PR7.E6-sauvegarde-${sombre ? 'sombre' : 'clair'}`);
     const bouton = section.locator('[data-action="exporter-excel"]');
     const [fichier] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
-    expect(fichier.suggestedFilename()).toBe('2026-12-15 tresorerie.xlsx');
+    expect(fichier.suggestedFilename()).toBe('2026-12-15 tresorerie (sauvegarde complète).xlsx');
     const f = await lireFichier(fichier);
-    expect(f.noms.at(-1)).toBe('Prévision');
-    expect(f.noms).toHaveLength(13);
+    expect(f.noms.slice(-6)).toEqual(['Prévision', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
+    expect(f.noms).toHaveLength(18);
     await expect(toast(page).filter({ hasText: 'Fichier Excel téléchargé' })).toBeVisible();
     expect(await exports(page)).toBe(1);
   });
