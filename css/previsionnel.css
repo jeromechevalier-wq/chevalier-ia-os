@@ -34,6 +34,7 @@
 .feuille-excel.previsionnel-feuille:not(.feuille-excel--titres-figes) > thead > tr > th:first-child { position: sticky; }
 .feuille-excel.previsionnel-feuille > :where(tbody) > :where(tr) > :where(td) { color: inherit; background-color: transparent; }
 .feuille-excel.previsionnel-feuille > tbody > tr:last-child > td.previsionnel-a-saisir { border-bottom: 2px dashed var(--prev-saisie-trait); }   /* le dernier trait du commun ne passe pas devant les pointillés */
+.feuille-excel.previsionnel-feuille > tbody > tr.previsionnel-eclairee:last-child > td { border-bottom: 2px solid var(--prev-feuille-texte); }   /* la dernière ligne éclairée garde son trait du bas (aussi sur une case « à saisir »), comme avant */
 .feuille-excel.previsionnel-feuille .bouton-info { margin-block: 0; }   /* le ⓘ garde sa place d'avant (le commun le resserre de 3 px) */
 .feuille-excel.previsionnel-feuille .bouton-info:hover, .feuille-excel.previsionnel-feuille .bouton-info:focus-visible { color: inherit; background: var(--panneau2); }
 .feuille-excel.previsionnel-feuille .bulle-info { letter-spacing: inherit; }

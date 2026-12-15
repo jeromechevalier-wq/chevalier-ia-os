@@ -60,6 +60,7 @@ function comparerAuTemoin(page) {
 }
 
 async function memeAspectQuAvant(page, theme) {
+  await page.addStyleTag({ content: '*, *::before, *::after { transition: none !important; }' });   // aucune transition en cours pendant la comparaison
   await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
   await page.mouse.move(5, 5);
   const r = await comparerAuTemoin(page);
@@ -91,6 +92,21 @@ for (const [critere, theme] of [['C1', 'clair'], ['C2', 'sombre']]) {
     await expect(tout(page).locator('td[data-etat="a-saisir"]').first()).toBeVisible();
     await memeAspectQuAvant(page, theme);
     await capturer(page, `${critere}-mai-a-saisir`, theme);
+  });
+
+  test(`${critere}.d thème ${theme} : la ligne éclairée (document d'une case ouvert à droite), aussi en DERNIÈRE ligne et sur une case « à saisir », a exactement l'aspect d'avant`, async ({ page }) => {
+    await ouvrir(page, { mois: 'Janvier', avecBalance: true });
+    const cellule = tout(page).locator('tr.previsionnel-ligne').filter({ hasText: 'Produit 1' }).first().locator('td[data-mois="1"]');
+    await cellule.locator('[data-action="ouvrir-origine"]').click();
+    await expect(tout(page).locator('table[data-role="feuille"] tr.previsionnel-eclairee')).toHaveCount(1);
+    await memeAspectQuAvant(page, theme);
+    // la dernière ligne de la feuille, éclairée, avec une case « à saisir » (le témoin est cloné après : il a les mêmes classes)
+    await tout(page).locator('table[data-role="feuille"] > tbody > tr:last-child').evaluate((tr) => {
+      tr.classList.add('previsionnel-eclairee');
+      const td = tr.querySelector('td:last-child');
+      td.classList.add('previsionnel-a-saisir');
+    });
+    await memeAspectQuAvant(page, theme);
   });
 
   test(`${critere}.c thème ${theme} : la saisie au crayon et l'historique d'une case (fenêtre posée dans la case) ont exactement l'aspect d'avant`, async ({ page }) => {

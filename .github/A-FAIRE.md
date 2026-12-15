@@ -728,3 +728,7 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 - **Ancienne jointure de l'outil extérieur** : `v_cout_ia_par_facture` et `v_td_ia_appels` relient encore les coûts aux factures par le message du courriel (ancien circuit). À faire plus tard : les relier aussi par `cle_fiche` et `lecture_ref` (une PR à part, l'outil extérieur les lit).
 - **« Corrections » en bloc repliable commun** : l'historique des corrections (M16, `corrections.js`) est encore un `<details>` à lui ; le passer sur `creerBlocRepliable` comme « Historique » (une PR d'interface à part).
 - **Absent chez les clients** : rien à brancher dans `functions-plateforme/` (Achats seulement dans les maisons).
+
+## Feuille façon Excel commune (PR C, 16/12/2026)
+- `docs/consignes-ui.md` l.44 et en-tête de `js/os/feuille-excel.js` : préciser que « jamais de saisie » vaut pour la Trésorerie ; le Prévisionnel garde sa saisie.
+- Option « structure seule » de `feuilleExcel()` (Fable, 16/12) : fabriquer cadre, table et colgroup sans l'habillage du commun, pour éviter les corrections d'aspect de `css/previsionnel.css`.
