@@ -246,3 +246,78 @@ describe('T-PR5.34 le journal de la routine garde « creees » et « repetitions
     assert.equal(l.nom, undefined);
   });
 });
+
+// 15/12/2026 : la Trésorerie n'existe que dans la maison qui a le module allumé (migrations 082 à 087 installées là seulement). Ailleurs, la routine ne touche pas la base.
+describe('C6 la routine du pont ne travaille que dans une maison qui a le module Trésorerie', () => {
+  test('C6.1 maison sans Trésorerie : aucun appel, aucune erreur', async () => {
+    const base = fausseBase();
+    let ouvertures = 0;
+    const ouvrir = async () => { ouvertures += 1; return base.ouvrir(); };
+    let configLue = 0;
+    const journal = [];
+    const s = creerServicePont({ lireConfiguration: async () => { configLue += 1; return CONFIG; }, ouvrirConnexion: ouvrir, journal: (e) => journal.push(e), lireModulesActifs: async () => ['achats', 'courrier'] });
+    for (let i = 0; i < 3; i += 1) assert.equal((await s.passage()).rien, 'module_absent');
+    assert.equal((await s.generation()).motif, 'module_absent');
+    assert.equal((await s.controleDeNuit()).rien, 'module_absent');
+    assert.equal(ouvertures, 0, 'la base n\'est jamais ouverte');
+    assert.equal(base.appels.length, 0, 'aucune requête, donc aucune erreur « fonction absente » côté base');
+    assert.equal(configLue, 0, 'la configuration n\'est même pas lue');
+    assert.ok(journal.every((e) => e.severity === 'INFO'), 'aucune ERREUR');
+    assert.equal(journal.length, 1, 'une seule ligne d\'info par vie d\'instance, pas une par passage');
+    assert.equal(journal[0].motif, 'module_absent');
+  });
+
+  test('C6.2 maison avec Trésorerie : appel fait comme avant', async () => {
+    const cible = { cible_id: uuid(1), arrivee: '2026-12-02T10:00:00.000000Z' };
+    const base = fausseBase({ listes: { tresorerie_pont_a_ajouter: (v) => (v[0] === null ? [cible] : []) } });
+    const journal = [];
+    const s = creerServicePont({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, journal: (e) => journal.push(e), lireModulesActifs: async () => ['achats', 'tresorerie'] });
+    const r = await s.passage();
+    assert.equal(r.rien, 'ok');
+    assert.equal(r.ajoutees, 1);
+    assert.ok(base.appels.some((a) => /tresorerie_pont_depart/.test(a.sql)), 'tresorerie_pont_depart est appelée');
+    assert.ok(!journal.some((e) => e.motif === 'module_absent'));
+    const gen = fausseBase({ depart: null, listes: { tresorerie_pont_a_generer: (v) => (v[0] === null ? [cible] : []) }, geste: () => ({ ok: true, fait: true, creees: 2 }) });
+    const sg = creerServicePont({ lireConfiguration: async () => CONFIG, ouvrirConnexion: gen.ouvrir, journal: () => {}, lireModulesActifs: async () => ['tresorerie'] });
+    const rg = await sg.generation();
+    assert.equal(rg.motif, 'ok'); assert.equal(rg.creees, 2);
+    const ctl = fausseBase({ controle: { jour_j: true, a: 0, c: 0, d: 0, e: 0, g: 0, f: 0 } });
+    const sc = creerServicePont({ lireConfiguration: async () => CONFIG, ouvrirConnexion: ctl.ouvrir, journal: () => {}, lireModulesActifs: async () => ['tresorerie'] });
+    const rc = await sc.controleDeNuit({ reparer: async () => ({}) });
+    assert.equal(rc.ecart, false);
+    assert.ok(ctl.appels.some((x) => /tresorerie_pont_controle/.test(x.sql)), 'le contrôle de nuit interroge la base');
+    // Le serveur branche bien le lecteur des modules sur le service du pont.
+    const idx = lire('functions/src/index.js');
+    const m = /const servicePontTresorerie = creerServicePont\(\{([\s\S]*?)\n\}\);/.exec(idx);
+    assert.ok(m, 'servicePontTresorerie');
+    assert.match(m[1], /lireModulesActifs: lireModulesActifsCourrier/);
+  });
+
+  test('C6.3 module allumé en cours de vie : le passage suivant appelle la base', async () => {
+    const base = fausseBase({ depart: null });
+    let modules = ['achats'];
+    const s = creerServicePont({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, journal: () => {}, lireModulesActifs: async () => modules });
+    assert.equal((await s.passage()).rien, 'module_absent');
+    assert.equal(base.appels.length, 0);
+    modules = ['achats', 'tresorerie'];
+    assert.equal((await s.passage()).rien, 'jour_j_non_regle');
+    assert.ok(base.appels.some((a) => /tresorerie_pont_depart/.test(a.sql)), 'le 2e passage appelle tresorerie_pont_depart');
+  });
+
+  test('C6.4 fiche des modules illisible : passage, génération et contrôle de nuit continuent comme avant', async () => {
+    const illisible = async () => { throw new Error('modules_illisibles'); };
+    const cible = { cible_id: uuid(1), arrivee: '2026-12-02T10:00:00.000000Z' };
+    const base = fausseBase({ listes: { tresorerie_pont_a_ajouter: (v) => (v[0] === null ? [cible] : []), tresorerie_pont_a_generer: (v) => (v[0] === null ? [cible] : []) },
+      geste: () => ({ ok: true, fait: true, creees: 1 }), controle: { jour_j: true, a: 0, c: 0, d: 0, e: 0, g: 0, f: 0 } });
+    const journal = [];
+    const s = creerServicePont({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, journal: (e) => journal.push(e), lireModulesActifs: illisible });
+    const r = await s.passage();
+    assert.equal(r.rien, 'ok'); assert.equal(r.ajoutees, 1);
+    assert.equal((await s.generation()).motif, 'ok');
+    const rc = await s.controleDeNuit({ reparer: async () => ({}) });
+    assert.equal(rc.ecart, false);
+    assert.ok(base.appels.some((a) => /tresorerie_pont_depart/.test(a.sql)));
+    assert.ok(base.appels.some((a) => /tresorerie_pont_controle/.test(a.sql)));
+    assert.ok(!journal.some((e) => e.motif === 'module_absent' || e.motif === 'modules_illisibles'));
+  });
+});
