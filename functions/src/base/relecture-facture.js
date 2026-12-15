@@ -14,6 +14,8 @@ export const REFUS_RELECTURE = Object.freeze({
   archivee: [409, 'facture_archivee', 'Facture archivée : elle n\'est pas relue.'],
   decidee: [409, 'facture_decidee', 'Seule une facture « À valider » peut être relue.'],
   corrigee: [409, 'facture_corrigee', 'Facture corrigée à la main : annule les corrections pour la relire.'],
+  // AF1 (migration 100) : des lignes affectées une par une, ou un bon qui a son propre chantier ou sa propre catégorie (D-AF-10), ne se remplacent plus.
+  affectee: [409, 'lignes_affectees_a_la_main', 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : remets-le sur « Comme au-dessus » pour relire.'],
   ligne_ajoutee: [409, 'facture_corrigee', 'Cette facture a une ligne ajoutée à la main : elle ne peut plus être relue par l\'IA.'],
   // Base sans la migration 074 : rien ne permet d'annuler une correction.
   corrigee_ancienne: [409, 'facture_corrigee', 'Facture corrigée à la main : elle n\'est pas relue.'],
@@ -183,7 +185,8 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
       try {
         await cx.interroger(SQL_REMPLACER, [factureId, JSON.stringify(document.lignes), qui]);
       } catch (e) {
-        const cle = { relecture_saisie: 'saisie', relecture_association: 'association', relecture_refusee: 'changee', lignes_corrigees_a_la_main: 'corrigee' }[e?.detail];
+        const cle = { relecture_saisie: 'saisie', relecture_association: 'association', relecture_refusee: 'changee', lignes_corrigees_a_la_main: 'corrigee',
+          lignes_affectees_a_la_main: 'affectee' }[e?.detail];
         if (cle) throw refus(cle);   // la transaction entière est annulée, scan compris
         throw e;
       }

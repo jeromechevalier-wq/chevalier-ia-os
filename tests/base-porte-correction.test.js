@@ -260,6 +260,13 @@ describe('M16 : les portes de la correction à la main', () => {
     assert.equal((await appeler(bien, '/rest/v1/rpc/remplacer_lignes_facture', { entetes: N8N, corps: { p_facture_id: F, p_lignes: [], p_qui: 'n8n' } })).statut, 200);
   });
 
+  test('10 AF1 n8n remplace des lignes affectées une par une : le refus de la base passe tel quel, avec son code', async () => {
+    const p = monter({ base: fausseBase(refusBase('lignes_affectees_a_la_main')) });
+    const r = await appeler(p, '/rest/v1/rpc/remplacer_lignes_facture', { entetes: N8N, corps: { p_facture_id: F, p_lignes: [], p_qui: 'n8n' } });
+    assert.equal(r.statut, 400);
+    assert.equal(r.corps.details, 'lignes_affectees_a_la_main');
+  });
+
   test('11 relecture par l’IA refusée tant qu’une correction est en vigueur, et pour toujours avec une ligne ajoutée à la main ; sans correction en vigueur elle continue', async () => {
     const relire = (etat, m16 = true) => {
       const cx = {

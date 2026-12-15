@@ -279,6 +279,15 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 - **Pas de bouton ni de lien** si la vue n'a pas pu être lue (base Supabase, migration 093 pas installée, lecture coupée : `lireIbansReconnusEtat(...).lisible`), ni sur les cas sans bouton d'avant (IBAN vide, masqué, partiel, clé fausse, SIRET non lu, rien à comparer, vu une seule fois, déjà connu). « Accepter » reste actif avant et après ; la synthèse ne compte plus l'IBAN reconnu comme avertissement.
 - Tests : `tests/e2e/achatsfactures-iban-reconnu.spec.js` (A23.1 à A23.10) et `tests/achatsfactures-iban-reconnu-ecran.test.js`.
 
+## Affecter une facture : la base et la porte (PR AF1, 15/12/2026, migration 100 pas encore installée)
+
+- **Ce que ça range** : pour chaque facture, deux questions, « Où ? » (un chantier, « Stock », « Aucun chantier », ou un partage d'une ligne en quantités) et « Quoi ? » (Matériaux, Fournitures, Outils, Équipements, Engins, Locations, Sous-traitants, Autres), posées sur toute la facture, sur un bon de livraison ou sur une ligne. Une ligne sans réponse propre reprend celle de son bon, sinon celle de la facture (« ↺ Comme au-dessus »).
+- **Rien ne s'efface** : chaque changement est une réponse de plus (ajout seul) ; « Annuler » renverra la réponse d'avant.
+- **La porte** : action `affecter_facture` (une personne, par l'écran ou l'assistant ; jamais n8n). Elle contrôle la forme (listes fermées, 2 à 20 parts) ; la base contrôle tout le reste et refuse si la page n'est plus à jour (« Cette facture vient de changer : recharge la page. »). Base sans 100 : « L'affectation par ligne n'est pas encore installée dans cette base. »
+- **Relire une facture** : si une ligne ou un bon a son propre chantier ou sa propre catégorie, la relecture ne remplace plus les lignes (« remets-le sur « Comme au-dessus » pour relire » ; décision D-AF-10 du 15/12/2026 pour les bons). La lecture du courrier garde la lecture sans retenter.
+- **Pas encore** : aucun écran (AF3), aucun outil d'assistant (AF6), aucun chiffre par chantier (AF2). Les mots et les messages sont dans `js/modules/achatsfactures/affectation-mots.js`.
+- Tests : `outils/base/tests/AF1_affectations_achats.sql`, `tests/achats-affectation-porte.test.js`.
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :

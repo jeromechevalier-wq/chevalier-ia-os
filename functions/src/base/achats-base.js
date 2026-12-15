@@ -40,6 +40,9 @@ import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js'
 import {
   DEFINITIONS_CORRECTION, MESSAGES_CORRECTION, VOIES_CORRECTION, DETAILS_PAS_INSTALLE, phraseOuCliquer, phraseLigneSansDesignation, reponseCorrection,
 } from './achats-correction.js';
+import {
+  QUESTIONS_AFFECTATION, NIVEAUX_AFFECTATION, REPONSES_AFFECTATION, DESTINATIONS_PART, PARTS_MIN, PARTS_MAX, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE,
+} from '../../partage/achats-affectation-mots.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -455,6 +458,23 @@ const DEFINITIONS = Object.freeze({
     fonction: 'retirer_iban_reconnu', personne: true, ecranSeulement: true, messageEcran: MESSAGE_IBAN_PAR_ECRAN, pasInstalle: MESSAGE_IBANS_RECONNUS_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid' }), rend: 'iban_reconnu_id', args: (d) => ({ p_id: d.id }),
   }),
+  // 100 (AF1, 15/12/2026) : affecter une facture (« Où ? » et « Quoi ? » sur toute la facture, un bon de livraison ou une ligne). Une personne seulement (écran ou assistant),
+  // jamais n8n (refusé ICI avant la base ; la base le refait). La base contrôle tout (endroit, chantiers, partage, « a changé ») ; la porte ne vérifie que la forme.
+  // Base sans 100 : la fonction repère affectation_achats() est cherchée par to_regprocedure (jamais par le catalogue de la porte) : absente, « pas encore installée ».
+  // Réponse en LISTE BLANCHE (reponseAffectation). Aucun outil d'assistant dans cette PR (AF6).
+  affecter_facture: Object.freeze({
+    fonction: 'affecter_facture', personne: true, rendAffectation: true, pasInstalle: MESSAGE_AFFECTATION_PAS_INSTALLEE,
+    repere: 'select to_regprocedure(\'public.affectation_achats()\') is not null as ok',
+    cles: Object.freeze({
+      facture_id: 'uuid', question: 'question_affectation', niveau: 'niveau_affectation', bon_numero: 'court?', ligne_id: 'uuid?', ligne_position: 'entier_positif?',
+      reponse: 'reponse_affectation', chantier_id: 'uuid?', categorie: 'court?', parts: 'parts?', ordre_vu: 'entier_positif?', chantier_id_vu: 'uuid?',
+    }),
+    args: (d) => ({
+      p_facture_id: d.facture_id, p_question: d.question, p_niveau: d.niveau, p_bon_numero: d.bon_numero ?? null, p_ligne_id: d.ligne_id ?? null,
+      p_ligne_position: d.ligne_position ?? null, p_reponse: d.reponse, p_chantier_id: d.chantier_id ?? null, p_categorie: d.categorie ?? null,
+      p_parts: Array.isArray(d.parts) ? d.parts.map((x) => ({ ...x })) : null, p_ordre_vu: d.ordre_vu ?? null, p_chantier_id_vu: d.chantier_id_vu ?? null,
+    }),
+  }),
   // 074 et 075 (M16) : corriger ce qui a été lu. Voies, formes et réponses : base/achats-correction.js.
   ...DEFINITIONS_CORRECTION,
   // 078 (fiche fournisseur, N1) : plusieurs contacts par fournisseur (nom, téléphone, e-mail ; un « principal »). Une personne seulement (écran ou assistant), jamais n8n.
@@ -584,6 +604,16 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'nom_champ?') return v === undefined || v === null || valeurPermise('nom_champ', v);
   if (sorte === 'valeur_corrigee') return v === null || (typeof v === 'string' && v.length <= 1000) || (typeof v === 'number' && Number.isFinite(v));
   // 079 : les prix d'un appel : absents, null, ou 0 à 200 objets simples exactement { decision_id (uuid), prix (sorte 'prix') }, sans doublon de decision_id.
+  // 100 (AF1) : affecter une facture. Listes fermées (affectation-mots.js = la base) ; un entier positif sûr ; un partage : 2 à 20 objets simples
+  // { ou (chantier | stock | aucun), chantier_id (uuid ou absent), quantite (nombre fini) } : la FORME seulement, la base refait tout (somme, doublons, chantiers).
+  if (sorte === 'question_affectation') return typeof v === 'string' && QUESTIONS_AFFECTATION.includes(v);
+  if (sorte === 'niveau_affectation') return typeof v === 'string' && NIVEAUX_AFFECTATION.includes(v);
+  if (sorte === 'reponse_affectation') return typeof v === 'string' && REPONSES_AFFECTATION.includes(v);
+  if (sorte === 'entier_positif?') return v === undefined || v === null || (Number.isSafeInteger(v) && v >= 1);
+  if (sorte === 'parts?') return v === undefined || v === null || (Array.isArray(v) && v.length >= PARTS_MIN && v.length <= PARTS_MAX
+    && v.every((x) => objetSimple(x) && Object.keys(x).every((k) => ['ou', 'chantier_id', 'quantite'].includes(k))
+      && typeof x.ou === 'string' && DESTINATIONS_PART.includes(x.ou) && valeurPermise('uuid?', x.chantier_id)
+      && typeof x.quantite === 'number' && Number.isFinite(x.quantite)));
   if (sorte === 'prix_articles?') return v === undefined || v === null || (Array.isArray(v) && v.length <= 200
     && v.every((x) => objetSimple(x) && Object.keys(x).length === 2 && valeurPermise('uuid', x.decision_id) && valeurPermise('prix', x.prix))
     && new Set(v.map((x) => x.decision_id.toLowerCase())).size === v.length);
@@ -608,6 +638,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2)
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2)
   'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1)
+  'affecter_facture', // 100 (AF1)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
 export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
@@ -680,7 +711,24 @@ export const MESSAGES_NOTES_UNITE = Object.freeze({
   note_hors_fonction: [409, 'Une note s’ajoute sur la fiche de l’article interne.'],
 });
 /** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
+/** 100 (AF1) : les refus de affecter_facture (textes d'affectation-mots.js ; les refus de chantier gardent ceux de MESSAGES_GESTES, carte commune). */
+export const REFUS_AFFECTATION = Object.freeze({
+  a_change: [409, MESSAGES_AFFECTATION.a_change],
+  ligne_sans_quantite: [409, MESSAGES_AFFECTATION.ligne_sans_quantite],
+  partage_incomplet: [400, MESSAGES_AFFECTATION.partage_incomplet],
+  part_en_double: [400, MESSAGES_AFFECTATION.part_en_double],
+  categorie_inconnue: [400, MESSAGES_AFFECTATION.categorie_inconnue],
+  bon_inconnu: [409, MESSAGES_AFFECTATION.bon_inconnu],
+  ligne_inconnue: [409, MESSAGES_AFFECTATION.ligne_inconnue],
+  facture_refusee: [409, MESSAGES_AFFECTATION.facture_refusee],
+  facture_archivee: [409, MESSAGES_AFFECTATION.facture_archivee],
+  reponse_interdite: [400, MESSAGES_AFFECTATION.reponse_interdite],
+  voie_refusee: [403, MESSAGES_AFFECTATION.voie_refusee],
+  personne_obligatoire: [403, MESSAGES_AFFECTATION.personne_obligatoire],
+  affectation_hors_fonction: [403, MESSAGES_AFFECTATION.affectation_hors_fonction],
+});
 const DETAILS_PAR_ACTION = Object.freeze({
+  affecter_facture: REFUS_AFFECTATION,
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
@@ -902,6 +950,7 @@ export function traduireErreurAchats(e, action = null, d = null) {
 function reponseDe(def, rendu) {
   if (def.rendCorrection) return reponseCorrection(rendu, def.rendCorrection); // M16 : la base rend un objet (jsonb)
   if (def.rendAppel) return reponseAppel(rendu); // 079 : la base rend un objet (jsonb)
+  if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
   if (!def.rend) return { ok: true };
   if (typeof def.rend === 'string') return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
   const ligne = Array.isArray(rendu) ? rendu[0] : rendu;
@@ -932,6 +981,17 @@ export function reponseAppel(rendu) {
   return r;
 }
 
+/** 100 (AF1) : la réponse d'affecter_facture (jsonb de la base) en LISTE BLANCHE : resultat (ecrit | deja_pose | comme_au_dessus), ordre (entier positif ou null), reponse. */
+export function reponseAffectation(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (['ecrit', 'deja_pose', 'comme_au_dessus'].includes(rendu.resultat)) r.resultat = rendu.resultat;
+  const ordre = typeof rendu.ordre === 'string' && /^\d{1,15}$/.test(rendu.ordre) ? Number(rendu.ordre) : rendu.ordre;
+  r.ordre = Number.isSafeInteger(ordre) && ordre >= 1 ? ordre : null;
+  if (typeof rendu.reponse === 'string' && REPONSES_AFFECTATION.includes(rendu.reponse)) r.reponse = rendu.reponse;
+  return r;
+}
+
 /** A49 : la réponse de l'annuaire, liste blanche de champs et de formes (jamais une valeur inattendue renvoyée à l'écran). */
 export function reponseAnnuaire(r) {
   if (!objetSimple(r) || r.disponible !== true) return { ok: true, disponible: false };
@@ -956,6 +1016,7 @@ export function reponseAnnuaire(r) {
 export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, chercherEntreprise = null, comptesEssai = [], maintenant = Date.now, journal = () => {} }) {
   const titulairesEssai = Object.freeze((Array.isArray(comptesEssai) ? comptesEssai : []).filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesEssai });
+  const reperesVus = new Set(); // 100 : les bases où la fonction repère a été vue (on ne garde que le « oui »)
 
   async function executer(appelant, demande) {
     const debut = maintenant();
@@ -1051,9 +1112,14 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           const rr = sqlRpc('retirer_iban_reconnu', { p_id: idRetire, ...parQui }, cat);
           await cx.interroger(rr.sql, rr.valeurs);
         }
+        // 100 : la fonction repère de la migration (to_regprocedure, jamais le catalogue de la porte) ; seul le « oui » est gardé en mémoire (par base).
+        if (def.repere && !reperesVus.has(`${config.instance}/${config.base}/${def.fonction}`)) {
+          if ((await cx.interroger(def.repere))?.rows?.[0]?.ok !== true) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
+          reperesVus.add(`${config.instance}/${config.base}/${def.fonction}`);
+        }
         const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendAffectation ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));
