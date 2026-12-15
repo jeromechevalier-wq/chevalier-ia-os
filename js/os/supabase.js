@@ -91,6 +91,8 @@ let generationEcritures = 0;
  * ils ne vident pas les instantanés des écrans. En cas de doute, un POST compte comme une écriture (l'écran relit : jamais d'état périmé montré pour rien).
  */
 const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_os', 'liste_unites', 'demander_ticket_n8n',
+  // C3-2a (097) : ce que touche un changement d'unité d'un article interne (fonction stable, lue à chaque ouverture de la fiche : elle ne doit pas vider les instantanés).
+  'unite_reference_impact',
   // Préférences d'affichage de la personne (colonnes, vues) : elles ne changent aucune donnée lue par les écrans.
   'enregistrer_preference_personne', 'retirer_preference_personne']);
 // Relecture Fable (PR 1158) : sur la porte, seulement les deux lectures connues (la recherche des achats ; la demande d'« état », sur les deux actions qui en ont une).

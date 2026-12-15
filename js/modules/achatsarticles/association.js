@@ -86,8 +86,10 @@ export const TEXTE_REFERENCE_ENREGISTREE_RELECTURE = 'L’article interne est en
  * Association défaite (moins de 2 articles liés cochés) : seule la sortie se fait, on ne valide jamais ce qui va être dissocié.
  * Exception (décision prise seul) : une association qui n'a qu'UN article lié et aucune autre ligne reste renommable et corrigible avec une seule case cochée.
  * Sortie après une panne : si un seul article lié reste coché après des écritures déjà faites, « Enregistrer » le fait sortir.
+ * C3-2a : `aRevalider` (ids) : liens validés AVANT le dernier changement d'unité de l'article interne ; restés cochés, ils sont renvoyés même sans changement de coefficient
+ * (la base remet alors leur date de validation : le badge « Coefficient d'avant le changement d'unité » de la fiche disparaît).
  */
-export function etatAssociation(xs, saisies, dejaFaits = [], vus = [], refId) {
+export function etatAssociation(xs, saisies, dejaFaits = [], vus = [], refId, aRevalider = []) {
   const frais = new Map(vus.map((v) => [v.article.id, v]))
   const vue = (x) => frais.get(x.article.id) ?? x
   const membre = (x) => estMembre(vue(x), refId) || dejaFaits.includes(x.article.id)
@@ -111,7 +113,7 @@ export function etatAssociation(xs, saisies, dejaFaits = [], vus = [], refId) {
     if (estLienValide(vue(x), refId) && change) coefficientsChanges.push(x)
     if (dejaFaits.includes(id)) continue
     // Un lien validé qui ne change pas n'est pas renvoyé ; un article libre ou une suggestion cochée est écrit (validé par la personne).
-    if (!estLienValide(vue(x), refId) || change) aEnvoyer.push({ id, coefficient: v.valeur, designation: x.article.designation, suggestion: membre(x) && !valide(x) })
+    if (!estLienValide(vue(x), refId) || change || aRevalider.includes(id)) aEnvoyer.push({ id, coefficient: v.valeur, designation: x.article.designation, suggestion: membre(x) && !valide(x) })
   }
   // Association défaite : AUCUN message sous la liste (A45, 29/11/2026) : le seul texte est celui de l'encadré de confirmation (texteConfirmationEnregistrement).
   let message = ''
@@ -135,8 +137,8 @@ export function etatAssociation(xs, saisies, dejaFaits = [], vus = [], refId) {
  * Association défaite : renommage et validations sont SAUTÉS, seule la sortie de tous les articles liés a lieu.
  * Le choix dissocier / refuser suit l'état relu (`vus`) et `dejaFaits`, jamais la photo d'ouverture.
  */
-export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage, refId) {
-  const e = etatAssociation(xs, saisies, dejaFaits, vus, refId)
+export function planEnregistrement(xs, saisies, dejaFaits, vus, renommage, refId, aRevalider = []) {
+  const e = etatAssociation(xs, saisies, dejaFaits, vus, refId, aRevalider)
   const valider = e.defaite ? [] : e.aEnvoyer
   const etapes = []
   if (renommage && !e.defaite) etapes.push('renommer')

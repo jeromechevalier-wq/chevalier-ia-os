@@ -327,15 +327,15 @@ test('B6 un clic sur une ligne du tableau ouvre l’article lu en sous-onglet «
   expect(await hash(page)).toBe('#/achatsarticles/article/r1');
 });
 
-test('B7 « Modifier » ouvre la même fenêtre « Groupe » qu’avant, sans onglet piégé sur une adresse de passage', async ({ page }) => {
+test('B7 « Gérer les articles du groupe » ouvre la même fenêtre « Groupe » qu’avant, sans onglet piégé sur une adresse de passage', async ({ page }) => {
   await demarrer(page);
   await ouvrirFiche(page);
-  await page.locator(`${FICHE_AR} [data-action="modifier-groupe"]`).click();
+  await page.locator(`${FICHE_AR} [data-action="gerer-groupe"]`).click(); // C3-2a : « Gérer les articles du groupe » remplace « Modifier »
   await expect(page.locator('.dialogue-association')).toBeVisible();
   await expect(page.locator('.dialogue-association')).toContainText(ARTICLE);
   await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste'); // l'adresse de passage (liste/groupe/<id>) est remplacée
   expect(await noms(page)).toEqual([TA]);
-  await capture(page, 'B7-modifier-groupe-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
+  await capture(page, 'B7-gerer-groupe-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
   await page.keyboard.press('Escape');
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   // Fable 5 : à la fermeture de la fenêtre (Annuler, Échap, Enregistrer), la personne revient à l'onglet de l'article, relu par sa fiche
@@ -350,14 +350,14 @@ test('B7 « Modifier » ouvre la même fenêtre « Groupe » qu’avant, sans on
   await attendreFiche(page);
 });
 
-test('B7 (suite) « Modifier » d’un groupe qui n’existe plus : « Groupe introuvable » (jamais un clic sans réponse), retour à l’article', async ({ page }) => {
+test('B7 (suite) « Gérer les articles du groupe » d’un groupe qui n’existe plus : « Groupe introuvable » (jamais un clic sans réponse), retour à l’article', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/liste/groupe/inconnu' });
   await expect(page.getByText(/Article interne introuvable/)).toBeVisible();
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   await attendreListe(page);
 });
 
-test('B7 (suite) « Modifier » quand la liste est illisible : « Groupe introuvable » aussi', async ({ page }) => {
+test('B7 (suite) « Gérer les articles du groupe » quand la liste est illisible : « Groupe introuvable » aussi', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/liste/groupe/r1', pannes: ['rapprochements_articles'] });
   await expect(page.getByText(/Article interne introuvable/)).toBeVisible();
   await expect(page.locator('.dialogue-association')).toHaveCount(0);

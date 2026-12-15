@@ -320,3 +320,43 @@ export async function lireLignesAutomatiques(refId, client) {
     facture_id: t(x.facture_id), numero: t(x.numero), chantier_id: t(x.chantier_id), chantier: t(x.chantier),
   }));
 }
+
+// ------------------------------------------------------------------ C3-2a (15/12/2026) : notes d'un article interne et impact d'un changement d'unité (migration 097)
+// Lectures à part de la fiche : jamais d'exception. Rendent { etat: 'ok' | 'definitif' | 'passager', … } : « definitif » = la base n'a pas 097 (table ou fonction absente) ou
+// c'est une base Supabase (les crayons Notes et Unité sont grisés) ; « passager » = une panne (on dira « réessaie plus tard »).
+
+// C3-2a : chargés à la demande (jamais au démarrage : plafond des fichiers chargés au démarrage, chargement-ecrans.test.js).
+const echecDefinitifCharge = async () => (await import('./fiche-crayons-logique.js')).echecDefinitif;
+const baseSupabase = async (client) => (await import('../achatscommun/base-supabase.js')).estBaseSupabase(client);
+export const COLONNES_NOTES = Object.freeze(['id', 'article_reference_id', 'texte', 'cree_le', 'cree_par', 'archive_le']);
+/** Les notes d'un article interne (non archivées), la plus récente d'abord. */
+export async function lireNotesArticle(refId, client) {
+  try {
+    if (!client) client = await clientParDefaut();
+    if (await baseSupabase(client)) return { etat: 'definitif', notes: [] };
+    const r = await client.lire('notes_articles_reference', { colonnes: COLONNES_NOTES, filtres: [['article_reference_id', 'eq', String(refId)], ['archive_le', 'is', null]], tri: [{ col: 'cree_le', asc: false }, { col: 'id', asc: true }] });
+    return { etat: 'ok', notes: (r.lignes ?? []).filter((n) => String(n.article_reference_id) === String(refId)) };
+  } catch (e) {
+    console.warn('Articles : notes illisibles', e?.code ?? e?.message, e?.statut ?? '');
+    return { etat: (await echecDefinitifCharge())(e) ? 'definitif' : 'passager', notes: [] };
+  }
+}
+/** Ce que touche un changement d'unité (097, unite_reference_impact, lecture par /rpc) : { etat, impact: { articles, suggestions_ia, ventes, decisions, unite_changee_le } }. */
+export async function lireImpactUnite(refId, client) {
+  try {
+    if (!client) client = await clientParDefaut();
+    if (await baseSupabase(client)) return { etat: 'definitif', impact: null };
+    const r = await client.appeler('unite_reference_impact', { p_id: String(refId) });
+    return { etat: 'ok', impact: r };
+  } catch (e) {
+    console.warn('Articles : impact du changement d’unité illisible', e?.code ?? e?.message, e?.statut ?? '');
+    return { etat: (await echecDefinitifCharge())(e) ? 'definitif' : 'passager', impact: null };
+  }
+}
+/** L'adresse de la personne connectée (« par toi » sous une note) ; '' si inconnue. */
+export async function lireMoi() {
+  try {
+    const { obtenirBadge } = await import('../../os/acces-base.js');
+    return String((await obtenirBadge())?.claims?.email ?? '');
+  } catch { return ''; }
+}

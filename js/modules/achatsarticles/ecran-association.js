@@ -32,6 +32,9 @@ import { ecritValides } from './relecture.js';
 import { chargeurUnitesBase, champUniteRepli, menuUniteAchat } from '../achatscommun/menu-unite.js';
 import { codeDansListe, libelleUniteMenu } from '../achatscommun/unite-achat.js';
 import { villesParArticle } from './association.js';
+import { blocNotesArticle } from './notes-article.js';
+import { MESSAGE_UNITE_CHANGEE_FENETRE, lienAvantChangementUnite, texteRevalider, uniteReferenceChangee } from './fiche-crayons-logique.js';
+import { lireImpactUnite } from './donnees.js';
 import { premierDernier } from './comparaison-groupe-logique.js';
 import { chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
 import { BULLES_CHIFFRES, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
@@ -85,7 +88,7 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  * @returns {{ fermer: () => void }}
  */
 function construireAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
-  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null, mode = 'fenetre', libelleEnregistrer = 'Enregistrer', bloque = () => false, surEtat = null, raisonIA = undefined, obtenirUnites = null }) {
+  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null, mode = 'fenetre', libelleEnregistrer = 'Enregistrer', bloque = () => false, surEtat = null, raisonIA = undefined, obtenirUnites = null, lireImpact = lireImpactUnite }) {
   const enOnglet = mode === 'onglet';
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
@@ -132,6 +135,11 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   let cleMontants = '';
   let envoi = false;
   let actif = true;
+  // C3-2a (relecture Fable, point 1) : liens validés AVANT le dernier changement d'unité (lu par unite_reference_impact) : « Enregistrer » les renvoie avec leur coefficient,
+  // la base remet leur date de validation (031 : valide_le = now() même à coefficient égal) et le badge « Coefficient d'avant le changement d'unité » de la fiche disparaît.
+  let aRevalider = [];
+  // L'unité de référence VUE à l'ouverture (copie : l'objet `reference` de la liste peut être relu entre-temps), comparée à la relecture juste avant d'écrire.
+  const referenceOuverture = reference?.id ? { id: reference.id, unite_reference: reference.unite_reference } : null;
   let depuis = 0;
   let etaitEnConfirmation = false;
   let fermerFenetre = () => {};
@@ -284,7 +292,9 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   // « Premier → dernier prix (± x %) » par lettre : TOUJOURS visible, hors du bloc repliable de la courbe (rien ne se perd : c'étaient les chiffres des anciennes cartes).
   const zonePremierDernier = h('div', { dataset: { role: 'zone-premier-dernier' } });
 
-  const contenuRanger = [h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite), messageNom, messageExistante];
+  // C3-2a : les notes de l'article interne, dans « Ranger dans » d'un article interne EXISTANT seulement (un nouvel article n'a pas encore de notes : pas de bloc).
+  const notesRanger = reference?.id ? blocNotesArticle({ refId: reference.id, role: 'notes-ranger-dans' }) : null;
+  const contenuRanger = [h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite), messageNom, messageExistante, notesRanger?.element].filter(Boolean);
   if (!enOnglet) {
     champs.append(h('div', { class: 'dg-nom' }, h('span', { class: 'etiquette dg-titre-section', dataset: { role: 'ranger-dans' } }, TITRE_RANGER_DANS), ...contenuRanger), blocTableau, zonePremierDernier);
   } else {
@@ -308,7 +318,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   // ---------------------------------------------------------------- calculs (reprennent ceux du code d'origine)
   function calculer() {
     const refId = reference?.id ?? idCree;
-    const etat = etatAssociation(photo, saisies, faits, vus, refId ?? null);
+    const etat = etatAssociation(photo, saisies, faits, vus, refId ?? null, aRevalider);
     // Le badge « Le moins cher » et la bande « Écart » comparent le MÊME dernier prix que la carte (dernier jour d'achat sur la période, ramené par le coefficient tapé) ;
     // sans achat sur la période (ou avant la lecture des prix), le dernier prix connu de la liste, comme avant.
     const derniersNets = prix && prix !== 'erreur' ? new Map([...prix.chiffres].map(([id, ch]) => [id, ch.prix_dernier])) : null;
@@ -480,7 +490,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     blocEnregistrement.textContent = phrase;
     blocVilles.hidden = villes !== 'erreur';
     // A45 : un seul texte à la fois : pendant la confirmation, seul l'encadré parle ; « rien à enregistrer » est dit sous le bouton (blocRien).
-    blocMessage.textContent = c.enConfirmation ? '' : etat.message || (c.rienAEcrire ? '' : etat.aide);
+    blocMessage.textContent = c.enConfirmation ? '' : etat.message || (c.rienAEcrire ? '' : etat.aide || texteRevalider(etat.aEnvoyer.filter((a) => aRevalider.includes(a.id)).length));
     blocRien.hidden = !(c.rienAEcrire && !enCours && !erreur && (dejaRapproches || etat.enregistrerPossible));
     blocConfirmation.hidden = !c.enConfirmation;
     blocConfirmation.replaceChildren(...(c.enConfirmation ? [icone('triangle-alert', { taille: 16 }), `${c.texteConfirmation} Tu confirmes ?`] : []));
@@ -512,6 +522,8 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     if (!actif) return false;
     const changes = articlesChanges(vus, fraiches, faits);
     if (changes.length > 0) { erreur = messageArticlesChanges(changes.length); confirmer = false; perime = true; return false; }
+    // C3-2a (point 6 de la relecture de C3-1) : l'unité de référence a pu changer sur la fiche depuis l'ouverture : les coefficients saisis ne vaudraient plus rien.
+    if (uniteReferenceChangee(fraiches, referenceOuverture)) { erreur = MESSAGE_UNITE_CHANGEE_FENETRE; confirmer = false; perime = true; return false; }
     return true;
   }
 
@@ -531,7 +543,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     try {
       if (!(await relireAvantEcrire())) return;
       // Plan sur l'état RELU (vus) et les articles déjà écrits (faits), jamais sur la photo d'ouverture.
-      const plan = planEnregistrement(photo, saisies, faits, vus, !!c0.refId && nomPropre(nom) !== nomEnregistre, c0.refId ?? null);
+      const plan = planEnregistrement(photo, saisies, faits, vus, !!c0.refId && nomPropre(nom) !== nomEnregistre, c0.refId ?? null, aRevalider);
       let tousFaits = faits;
       let nbEcrits = 0;
       if (!plan.defaite) {
@@ -554,7 +566,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
           // La base renvoie l'article interne existant si le nom était déjà pris : son unité peut être différente, les coefficients seraient faux.
           if (creee && normaliserUnite(creee.unite_reference) !== normaliserUnite(voulu.unite_reference)) {
             confirmer = false;
-            info = `« ${creee.nom} » existait déjà avec l’unité « ${creee.unite_reference} » : vérifie les coefficients, puis enregistre.`;
+            info = `« ${creee.nom} » existait déjà avec l’unité « ${motUnite(creee.unite_reference)} » : vérifie les coefficients, puis enregistre.`; // C3-2a : le mot du menu
             return;
           }
         }
@@ -614,10 +626,10 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
         boite.querySelector('.dialogue-pied').append(...pied);
         actualiser();
       },
-    }).then(() => { const encore = actif; actif = false; courbe.liberer(); if (encore) surFerme?.(); });
+    }).then(() => { const encore = actif; actif = false; courbe.liberer(); notesRanger?.arreter(); if (encore) surFerme?.(); });
   } else {
     // Sous-onglet : pas de fenêtre ; « Annuler » (sans `force`) referme l'onglet par `surFerme`, la fin d'« Enregistrer » (`force`) laisse `surTermine` faire la suite. Le montage dans la page est fait par `monterAssociation`.
-    fermerFenetre = (force = false) => { const encore = actif; actif = false; courbe.liberer(); if (encore && !force) surFerme?.(); };
+    fermerFenetre = (force = false) => { const encore = actif; actif = false; courbe.liberer(); notesRanger?.arreter(); if (encore && !force) surFerme?.(); };
     actualiser();
   }
 
@@ -781,6 +793,15 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     // C2 : la liste des unités (une seule lecture par ouverture de l'écran ; le plus souvent déjà lue : aucun appel), seulement pour une création, EN MÊME TEMPS que la
     // relecture des articles (relecture Fable de la PR 1150) ; le chargeur ne lève jamais (panne : { erreur }).
     if (!reference && unitesListe === undefined) void chargerUnites().then((r) => { if (actif) recevoirUnites(r?.unites ?? null); });
+    // C3-2a : article interne existant : les liens validés avant le dernier changement d'unité (lecture à part ; en échec ou base sans 097 : rien à renvoyer, comme avant).
+    if (reference?.id && lireImpact) {
+      void Promise.resolve().then(() => lireImpact(reference.id)).then((r) => {
+        if (!actif) return;
+        const le = r?.etat === 'ok' ? r.impact?.unite_changee_le ?? null : null;
+        aRevalider = photo.filter((x) => estLienValide(x, reference.id) && lienAvantChangementUnite(x.rapprochement?.valide_le, le)).map((x) => x.article.id);
+        if (aRevalider.length > 0) actualiser();
+      }).catch(() => {});
+    }
     try {
       const fraiches = await unNouvelEssai(() => relire(ids));
       if (!actif) return;
@@ -817,7 +838,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     // Vrai tant qu'« Enregistrer » écrit ou relit : « Refuser la suggestion » est alors grisé.
     occupe: () => enCours || envoi,
     actualiser: () => actualiser(),
-    arreter: () => { if (actif) { actif = false; courbe.liberer(); } },
+    arreter: () => { if (actif) { actif = false; courbe.liberer(); notesRanger?.arreter(); } },
   };
 }
 

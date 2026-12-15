@@ -17,6 +17,7 @@ import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { champsAgenceDepuis, verifierChampsAgence } from './agences.js';
 import { dateFr, nomFournisseur, SANS_FOURNISSEUR, DUREE_MESSAGE } from './logique.js';
 import { bulleCadenas } from '../achatscommun/cadenas.js';
+import { libelleUniteMenu } from '../achatscommun/unite-achat.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { PHRASE_ARTICLE_FOURNISSEUR, LIBELLE_CODE_CREATION } from '../achatscommun/cles-metier.js';
@@ -35,12 +36,13 @@ const VIDE_SANS_PLUS = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils 
 const PLUS = { fournisseurs: ['nouveau-fournisseur', 'Fournisseur'], chantiers: ['nouveau-chantier', 'Chantier'], articles: ['nouvel-article', 'Article interne'] };
 const VIDE = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils naissent des factures lues, ou du bouton « + Fournisseur ».', chantiers: 'Aucun chantier pour l’instant. Ajoute le premier avec le bouton « + Chantier ».', articles: 'Aucun article des fournisseurs pour l’instant. Ils naissent des lignes des factures.', references: 'Aucun article interne pour l’instant. Ajoute le premier avec le bouton « + Article ».' };
 const ERREUR = { fournisseurs: 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.', chantiers: 'Impossible de lire les chantiers. Vérifie ta connexion, puis réessaie.', articles: 'Impossible de lire les articles. Vérifie ta connexion, puis réessaie.', references: 'Impossible de lire les articles internes. Vérifie ta connexion, puis réessaie.' };
-const PHRASE_UNITE = 'L’unité de référence se choisit à la création.';
+// C3-2a (15/12/2026) : le cadenas A18 est levé (décision Q1 du 15/12/2026) ; l'unité de référence se change sur la fiche de l'article interne, JAMAIS depuis une facture (le cadenas reste ici).
+export const PHRASE_UNITE = 'L’unité de référence se change sur la fiche de l’article interne (✎).';
 /** Le détail d'une ligne de liste quand il n'y a rien à dire (la ligne est un bouton : pas de ⓘ dedans, la raison en toutes lettres, jamais un tiret seul). */
 export const TEXTES_SANS_DETAIL = Object.freeze({ reference: 'Unité non renseignée', chantier: 'Statut et client non renseignés', article: 'Fournisseur et référence non lus' });
 /** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle des lignes sans valeur des fiches du volet (lignes qui ne se modifient pas ici). */
 export const BULLES_VOLET = Object.freeze({
-  unite: 'Unité de référence non renseignée : elle se choisit à la création de l’article interne.',
+  unite: 'Unité de référence non renseignée : elle se change sur la fiche de l’article interne (✎).',
   article: 'Non lu sur les factures de cet article.',
   code: 'Code non renseigné : la base l’attribue à la création du chantier.',
   statut: 'Statut non renseigné : il se règle dans l’écran Chantiers.',
@@ -244,7 +246,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     if (quoi === 'references') {
       titre = x.nom ?? 'Article interne sans nom';
       // Une ligne de liste est un bouton : pas de ⓘ dedans (cas 6 et 7) ; la raison est écrite en toutes lettres, jamais un tiret seul.
-      detail = [x.unite_reference ? `Unité : ${x.unite_reference}` : null, x.actif === false ? 'mis de côté' : null].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.reference;
+      detail = [x.unite_reference ? `Unité : ${libelleUniteMenu(x.unite_reference)}` : null, x.actif === false ? 'mis de côté' : null].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.reference;
       contenu = [pastille(icone('bookmark', { taille: 16 })), textes(titre, detail)];
     } else if (onglet === 'fournisseurs') {
       titre = x.nom;
@@ -274,7 +276,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
 
   /**
    * PR A18 : fiche d'un article de référence. « Modifier » change le NOM seul (même identifiant : les articles déjà liés suivent) ; l'unité de référence est sous cadenas
-   * (elle se choisit à la création, la base la refuse ensuite). Nom pris par un autre article de référence : le message, la saisie est gardée.
+   * (elle se change seulement sur la fiche de l'article interne, C3-2a). Nom pris par un autre article de référence : le message, la saisie est gardée.
    */
   function dessinerReference() {
     teteFiche('articles');
@@ -283,7 +285,8 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const fiche = creerFiche({
       lignes: [
         { cle: 'nom', libelle: 'Nom', valeur: x.nom ?? '—', modifiable: true },
-        { cle: 'unite_reference', libelle: 'Unité de référence', valeur: x.unite_reference ?? '—', cadenas: PHRASE_UNITE, manque: BULLES_VOLET.unite },
+        { cle: 'unite_reference', libelle: 'Unité de référence', valeur: x.unite_reference ? libelleUniteMenu(x.unite_reference) : '—', // C3-2a : le mot du menu, comme la fiche de l'article interne
+          cadenas: PHRASE_UNITE, manque: BULLES_VOLET.unite },
         ...(x.actif === false ? [{ cle: 'actif', libelle: 'État', valeur: 'Mis de côté' }] : []),
       ],
       surEnregistrer: async ({ nom }) => {
