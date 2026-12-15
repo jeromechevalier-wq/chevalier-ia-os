@@ -1,5 +1,6 @@
 // Module Trésorerie, PR 7 : le geste « Excel » (bouton du tableau ET section « Sauvegarde » des Réglages), « Imprimer », et la section « Sauvegarde ». UNE seule fonction `exporterExcel` : les deux
-// boutons font le même appel à la porte `tresorerie_exporter_excel`, le serveur contrôle la personne ; le fichier est fabriqué par le serveur (jamais ici).
+// boutons appellent la même porte `tresorerie_exporter_excel`, le serveur contrôle la personne ; le fichier est fabriqué par le serveur (jamais ici). T1a : la section « Sauvegarde » demande la
+// sauvegarde COMPLÈTE (`complet: true`) ; le bouton « Excel » du tableau, le fichier d'avant.
 import { h, icone, iconeInfo, toast, valeurManquante } from '../../os/ui.js';
 import { clientBase, verifierAcces } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
@@ -14,14 +15,14 @@ import { ajouterFeuille } from './feuille.js';
  * Rend true si le fichier est parti. Un second appel pendant le premier est ignoré (un seul fichier par clic).
  */
 let enCours = false;
-export async function exporterExcel({ donnees = creerDonnees({ client: clientBase }), verifier = () => verifierAcces(), enregistrer = enregistrerOctets, signaler = toast, occupe = () => {} } = {}) {
+export async function exporterExcel({ donnees = creerDonnees({ client: clientBase }), verifier = () => verifierAcces(), enregistrer = enregistrerOctets, signaler = toast, occupe = () => {}, complet = false } = {}) {
   if (enCours) return false;
   enCours = true;
   occupe(true);
   try {
     const { etat } = await verifier();
     if (etat !== 'connecte') { signaler(texteAcces(etat), { type: 'erreur' }); return false; }
-    const f = lireReponseExcel(await donnees.exporterExcel());
+    const f = lireReponseExcel(await (complet === true ? donnees.exporterExcel({ complet: true }) : donnees.exporterExcel()));
     enregistrer(f.nom, f.octets, TYPE_XLSX);
     signaler(TEXTES_EXCEL.fait);
     return true;
@@ -116,11 +117,13 @@ export function boutonExcel(options = {}) {
 export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clientBase }), verifier = () => verifierAcces() } = {}) {
   ajouterFeuille();
   const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-excel' },
-    onclick: () => exporterExcel({ occupe: (oui) => { bouton.disabled = oui; bouton.setAttribute('aria-busy', String(oui)); bouton.lastChild.textContent = oui ? TEXTES_EXCEL.occupe : TEXTES_EXCEL.sauvegardeBouton; } }) },
+    onclick: () => exporterExcel({ complet: true, occupe: (oui) => { bouton.disabled = oui; bouton.setAttribute('aria-busy', String(oui)); bouton.lastChild.textContent = oui ? TEXTES_EXCEL.occupe : TEXTES_EXCEL.sauvegardeBouton; } }) },
     icone('download', { taille: 16 }), h('span', {}, TEXTES_EXCEL.sauvegardeBouton));
   // Avant la réponse : un état NEUTRE (« lecture… »), jamais « jamais faite » à tort (la lecture suit la vérification de l'accès).
   const derniere = h('p', { class: 'aide', dataset: { role: 'copie-derniere' } }, `Copie de secours : ${TEXTES_EXCEL.copieLecture}`);
   const echec = h('p', { class: 'aide', dataset: { role: 'copie-echec' } }, `${TEXTES_EXCEL.echecTitre} : ${TEXTES_EXCEL.copieLecture}`);
+  const rotation = h('p', { class: 'aide', dataset: { role: 'copie-rotation' } }, TEXTES_EXCEL.copieLecture);
+  const dossier = h('p', { class: 'aide', dataset: { role: 'copie-dossier' } }, `${TEXTES_EXCEL.dossierTitre} : ${TEXTES_EXCEL.copieLecture}`);
   const aide = h('p', { class: 'aide', dataset: { role: 'copie-aide' } }, TEXTES_EXCEL.copieAide);
   page.append(h('section', { class: 'carte-section tresorerie-sauvegarde', id: 'reglages-export-tresorerie', dataset: { role: 'sauvegarde' } },
     h('h2', {}, icone('download', { taille: 18 }), TEXTES_EXCEL.sauvegardeTitre),
@@ -128,7 +131,7 @@ export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clie
     h('p', { class: 'aide' }, TEXTES_EXCEL.sauvegardeAide2),
     h('div', { class: 'ligne-boutons' }, bouton),
     h('h3', { class: 'tresorerie-sauvegarde-sous-titre' }, TEXTES_EXCEL.copieTitre),
-    derniere, echec, aide));
+    derniere, rotation, echec, dossier, aide));
   const poser = (el, ...contenu) => { el.replaceChildren(...contenu); };
   (async () => {
     let rep = null;
@@ -137,7 +140,19 @@ export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clie
     if (c.nonLue) {
       poser(derniere, 'Copie de secours : ', valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernière copie'));
       poser(echec, `${TEXTES_EXCEL.echecTitre} : `, valeurManquante(TEXTES_EXCEL.copieIllisible, 'Dernier échec'));
+      poser(rotation, `${TEXTES_EXCEL.gardeTitre} : `, valeurManquante(TEXTES_EXCEL.gardeIllisible, TEXTES_EXCEL.gardeTitre));
+      poser(dossier, `${TEXTES_EXCEL.dossierTitre} : `, valeurManquante(TEXTES_EXCEL.copieIllisible, TEXTES_EXCEL.dossierTitre));
       return;
+    }
+    // T1b : la phrase de rotation (écrite par le serveur) et le lien du dossier des copies, ou « – ⓘ » qui dit pourquoi il manque.
+    if (c.rotation) poser(rotation, c.rotation); else poser(rotation, `${TEXTES_EXCEL.gardeTitre} : `, valeurManquante(TEXTES_EXCEL.gardeIllisible, TEXTES_EXCEL.gardeTitre));
+    if (c.dossier) {
+      poser(dossier, h('a', { href: c.dossier, target: '_blank', rel: 'noopener noreferrer', dataset: { role: 'copie-dossier-lien' } }, icone('external-link', { taille: 14 }), ' ', TEXTES_EXCEL.dossierLien));
+      dossier.dataset.etat = 'branche';
+      aide.remove();   // dossier branché : la phrase « doit être rangée dans le dossier » doublerait la phrase de rotation
+    } else {
+      poser(dossier, `${TEXTES_EXCEL.dossierTitre} : `, valeurManquante(TEXTES_EXCEL.dossierAbsentInfo, TEXTES_EXCEL.dossierTitre));
+      dossier.dataset.etat = 'absent';
     }
     if (c.jamais) { poser(derniere, texteCopie(null), ' ', iconeInfo(TEXTES.copieInfo, TEXTES.copie)); aide.append(` ${TEXTES_EXCEL.copieJamais}`); }
     else if (c.derniere === null) { poser(derniere, TEXTES_EXCEL.copieAucuneReussie, ' ', iconeInfo(TEXTES_EXCEL.copieAucuneReussieInfo, TEXTES_EXCEL.copieAucuneReussie)); }

@@ -14,7 +14,8 @@ import { construireTableau, MoisHorsPlage, moisValide, VUES } from './tresorerie
 import { ECRITURES as ECRITURES_DE_BASE, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
 import { ECRITURES_REPRISE, LECTURES_REPRISE, ACTIONS_REPRISE } from './tresorerie-reprise-porte.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
-import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation } from './tresorerie-courriel-contenu.js';
+import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation, lignesSauvegarde } from './tresorerie-courriel-contenu.js';
+import { PHRASE_ROTATION } from './tresorerie-sauvegarde-rotation.js';
 import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
@@ -52,6 +53,7 @@ export const MESSAGES_TRESORERIE = Object.freeze({
   erreur_base: 'La base a un souci, réessaie dans un instant.',
   conflit: 'Cette société existe déjà.',
   conflit_autre: 'Cet enregistrement existe déjà : recharge la page.',
+  sauvegarde_pas_installee: 'La sauvegarde complète n\'est pas encore installée sur la base : le bouton « Excel » du tableau marche toujours.',
 });
 
 // Les refus de la base (code `detail` des fonctions de la PR 1) : statut et phrase en français simple, jamais le texte de `pg` (qui peut citer une valeur).
@@ -209,6 +211,47 @@ export const SQL_REPETITIONS = 'select r.id::text as id, r.societe_id::text as s
   + "to_char((select min(e.date_saisie) from public.tresorerie_lignes l join public.tresorerie_echeances e on e.ligne_id = l.id where l.repetition_id = r.id and l.archive_le is null and e.remplacee_le is null and e.regle_le is null and e.date_saisie >= (select public.tresorerie_aujourdhui())), 'YYYY-MM-DD') as prochaine_ligne "
   + 'from public.tresorerie_repetitions r join public.tresorerie_societes s on s.id = r.societe_id where r.archive_le is null order by r.arretee_le is not null, lower(s.nom), r.jour limit 2001';
 
+// ————— T1a : la SAUVEGARDE COMPLÈTE (bouton « Sauvegarde » des Réglages ; la copie de nuit, T1b, la réutilisera telle quelle) —————
+// Des lectures PROPRES à la sauvegarde (celles de l'écran sont bornées pour une fenêtre, pas pour un fichier). Chacune lit UNE ligne de plus que sa borne : on sait ainsi s'il y en a davantage, et
+// l'onglet le dit en première ligne (« Seulement les 5 000 … les plus récentes »), jamais une coupe silencieuse. Du plus récent au plus ancien : au-delà de la borne, on garde les plus récents.
+export const SAUVEGARDE_MAX = Object.freeze({ retirees: 5_000, historique: 5_000, societes: 5_000, repetitions: 5_000, soldes: 5_000 });
+const PARIS = (col, forme) => `to_char(${col} at time zone 'Europe/Paris', '${forme}')`;
+export const SQL_SAUVEGARDE_RETIREES = `select coalesce(s.nom, f.fournisseur) as nom, coalesce(l.numero, f.numero) as numero, coalesce(l.date_piece, f.date_facture)::text as date_piece, `
+  + `coalesce(l.montant_ttc, f.montant_ttc)::text as montant, (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) as signe, `
+  + `l.commentaire_retrait, l.retrait_auto, ${PARIS('l.archive_le', 'YYYY-MM-DD')} as retiree_le `
+  + 'from public.tresorerie_lignes l left join public.tresorerie_societes s on s.id = l.societe_id left join public.factures f on f.id = l.facture_id '
+  + `where l.archive_le is not null order by l.archive_le desc, l.id limit ${SAUVEGARDE_MAX.retirees + 1}`;
+// TOUT l'historique (celui de l'écran est celui d'UNE ligne, borné à 201) : la société et le n° de facture par la même règle que les lignes retirées (la société de la ligne, sinon celle du
+// changement, sinon celle de la dépense qui revient ; sinon le fournisseur lu sur la facture des Achats).
+export const SQL_SAUVEGARDE_HISTORIQUE = `select ${PARIS('h.quand', 'YYYY-MM-DD HH24:MI')} as quand, h.qui, h.par_ou, h.action, coalesce(s.nom, f.fournisseur) as societe, `
+  + 'coalesce(l.numero, f.numero) as numero, h.avant, h.apres '
+  + 'from public.tresorerie_historique h left join public.tresorerie_lignes l on l.id = h.ligne_id left join public.tresorerie_repetitions r on r.id = h.repetition_id '
+  + 'left join public.tresorerie_societes s on s.id = coalesce(l.societe_id, h.societe_id, r.societe_id) left join public.factures f on f.id = l.facture_id '
+  + `order by h.ordre desc limit ${SAUVEGARDE_MAX.historique + 1}`;
+// Toutes les sociétés, archivées comprises (les plus récentes d'abord ; l'onglet les range ensuite par nom).
+export const SQL_SAUVEGARDE_SOCIETES = 'select s.nom, s.sens, s.famille, s.salaires, fo.nom as fournisseur, '
+  + `${PARIS('s.archive_le', 'YYYY-MM-DD')} as archivee_le from public.tresorerie_societes s left join public.fournisseurs fo on fo.id = s.fournisseur_id `
+  + `order by s.cree_le desc, s.id limit ${SAUVEGARDE_MAX.societes + 1}`;
+// Toutes les dépenses qui reviennent, arrêtées et archivées comprises.
+export const SQL_SAUVEGARDE_REPETITIONS = 'select s.nom as societe, s.sens, r.periodicite, r.jour, r.montant::text as montant, r.montant_prochain::text as montant_prochain, r.moyen, r.avoir, '
+  + `r.prochaine_le::text as prochaine_le, ${PARIS('r.arretee_le', 'YYYY-MM-DD')} as arretee_le, ${PARIS('r.archive_le', 'YYYY-MM-DD')} as archivee_le `
+  + 'from public.tresorerie_repetitions r left join public.tresorerie_societes s on s.id = r.societe_id '
+  + `order by r.cree_le desc, r.id limit ${SAUVEGARDE_MAX.repetitions + 1}`;
+// Tous les soldes lus à la banque (ajout seul : chaque saisie reste).
+export const SQL_SAUVEGARDE_SOLDES = `select o.date_solde::text as date_solde, o.montant::text as montant, o.cree_par as qui, ${PARIS('o.saisi_le', 'YYYY-MM-DD HH24:MI')} as saisi_le `
+  + `from public.tresorerie_soldes o order by o.ordre desc limit ${SAUVEGARDE_MAX.soldes + 1}`;
+/**
+ * Les deux règles de lecture de la migration 099 sont-elles en place ? Sans elles, le robot de copie lirait 0 ligne d'historique SANS erreur (règle restrictive) : la sauvegarde serait
+ * incomplète en silence. On le vérifie AVANT toute lecture ; une seule réponse attendue : 6 (les quatre règles de 085 et les deux de 099).
+ */
+export const SQL_SAUVEGARDE_INSTALLEE = "select count(*)::int as n from pg_policies where schemaname = 'public' and policyname = 'tresorerie_acces_ouvert' and qual like '%tresorerie_acces_copie%' "
+  + "and tablename in ('tresorerie_societes', 'tresorerie_soldes', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_historique', 'tresorerie_repetitions')";
+/** Les six règles de lecture qui portent le robot de copie : quatre de 085, deux de 099 (un rejeu de 084 les retire toutes ; il faut rejouer 085 puis 099). */
+export const SAUVEGARDE_REGLES_ATTENDUES = 6;
+export const LECTURES_SAUVEGARDE = Object.freeze([
+  ['retirees', SQL_SAUVEGARDE_RETIREES], ['historique', SQL_SAUVEGARDE_HISTORIQUE], ['societes', SQL_SAUVEGARDE_SOCIETES], ['repetitions', SQL_SAUVEGARDE_REPETITIONS], ['soldes', SQL_SAUVEGARDE_SOLDES],
+]);
+
 /**
  * Les trois lectures de l'Excel (tableau, prévision) dans la MÊME transaction : réutilisée telle quelle par la copie de nuit (PR 8). `cx` : la connexion de la porte (`interroger`).
  * Rend { aujourdhui, rows, resume, semaines, lignes } (lignes brutes de la base, dates en texte).
@@ -222,14 +265,53 @@ export async function lireDonneesExcel(cx) {
   return { aujourdhui, rows, resume, semaines, lignes };
 }
 
+/**
+ * T1a : TOUT ce que contient la sauvegarde complète : `lireDonneesExcel` + les cinq lectures ci-dessus, dans la MÊME transaction que l'appelant ouvre (lecture seule, `repeatableRead` : un seul
+ * état de la base). Vérifie d'abord que la migration 099 est en place, sinon lève `sauvegarde_pas_installee` sans rien lire d'autre. Rend { …lireDonneesExcel, complements: { retirees, … } }.
+ */
+export async function lireDonneesSauvegarde(cx) {
+  const installee = (await cx.interroger(SQL_SAUVEGARDE_INSTALLEE)).rows[0]?.n;
+  if (Number(installee) !== SAUVEGARDE_REGLES_ATTENDUES) throw refus(503, 'sauvegarde_pas_installee');
+  const lu = await lireDonneesExcel(cx);
+  const complements = {};
+  for (const [cle, sql] of LECTURES_SAUVEGARDE) complements[cle] = (await cx.interroger(sql)).rows;
+  return { ...lu, complements };
+}
+
+const borne = (rows, max) => ({ lignes: rows.slice(0, max), tronque: rows.length > max, max });
+const vrai = (v) => v === true;
+/** Les lignes brutes des cinq lectures → la forme que lit le fabricant (montants en centimes entiers, dates en texte) ; chaque onglet est borné et sait s'il l'a été. */
+export function complementsDepuis(c) {
+  const m = SAUVEGARDE_MAX;
+  return {
+    retirees: borne((c.retirees ?? []).map((r) => {
+      const montant = enCentimes(r.montant);
+      return { nom: texteOuNull(r.nom), numero: texteOuNull(r.numero), date_piece: texteOuNull(r.date_piece), montant: montant === null ? null : (Number(r.signe) === 1 ? 1 : -1) * Math.abs(montant),
+        retiree_le: texteOuNull(r.retiree_le), raison: texteOuNull(r.commentaire_retrait), auto: vrai(r.retrait_auto) };
+    }), m.retirees),
+    historique: borne((c.historique ?? []).map((r) => ({ quand: texteOuNull(r.quand), qui: texteOuNull(r.qui), par_ou: texteOuNull(r.par_ou), action: texteOuNull(r.action),
+      societe: texteOuNull(r.societe), numero: texteOuNull(r.numero), avant: r.avant ?? null, apres: r.apres ?? null })), m.historique),
+    societes: borne((c.societes ?? []).map((r) => ({ nom: texteOuNull(r.nom), sens: texteOuNull(r.sens), famille: texteOuNull(r.famille), salaires: vrai(r.salaires),
+      fournisseur: texteOuNull(r.fournisseur), archivee_le: texteOuNull(r.archivee_le) })), m.societes),
+    repetitions: borne((c.repetitions ?? []).map((r) => ({ societe: texteOuNull(r.societe), sens: texteOuNull(r.sens), periodicite: texteOuNull(r.periodicite), jour: Number.isInteger(Number(r.jour)) ? Number(r.jour) : null,
+      montant: enCentimes(r.montant), montant_prochain: r.montant_prochain === null || r.montant_prochain === undefined ? null : enCentimes(r.montant_prochain), moyen: texteOuNull(r.moyen), avoir: vrai(r.avoir),
+      prochaine_le: texteOuNull(r.prochaine_le), arretee_le: texteOuNull(r.arretee_le), archivee_le: texteOuNull(r.archivee_le) })), m.repetitions),
+    soldes: borne((c.soldes ?? []).map((r) => ({ date_solde: texteOuNull(r.date_solde), montant: enCentimes(r.montant), qui: texteOuNull(r.qui), saisi_le: texteOuNull(r.saisi_le) })), m.soldes),
+  };
+}
+
 /** Ce que `lireDonneesExcel` a lu → le fichier : { octets, nom, onglets, mois }. Lève ErreurPorte (jamais une coupe silencieuse) ; réutilisée par la copie de nuit (PR 8). */
-export function fabriquerExcelDepuis(lu, { journalerErreur = () => {} } = {}) {
+export function fabriquerExcelDepuis(lu, { journalerErreur = () => {}, complet = false } = {}) {
   if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
   if (lu.rows.length > LIGNES_MAX || lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');
+  // Sauvegarde complète demandée sans les compléments lus : jamais un fichier « complet » qui n'en aurait que la moitié.
+  if (complet === true && (lu.complements === null || typeof lu.complements !== 'object')) throw refus(500, 'erreur_base');
   let fichier;
   try {
     const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
-    fichier = fabriquerClasseurTresorerie({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lignesMax: LIGNES_EXCEL_MAX });   // le compte des lignes PLACÉES (une facture coupée en parts compte plusieurs fois) se fait avant de fabriquer
+    // T1a : `complet` = la sauvegarde complète (les cinq onglets de plus) ; sinon EXACTEMENT le fichier d'avant (mêmes octets : le bouton « Excel » du tableau et la pièce jointe du lundi).
+    const complements = complet ? complementsDepuis(lu.complements) : undefined;
+    fichier = fabriquerClasseurTresorerie({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lignesMax: LIGNES_EXCEL_MAX, ...(complements ? { complements } : {}) });   // le compte des lignes PLACÉES (une facture coupée en parts compte plusieurs fois) se fait avant de fabriquer
   } catch (e) {
     if (e?.code === 'trop_de_lignes') throw refus(500, 'trop_de_lignes');
     journalerErreur(e?.name);   // le NOM de l'erreur seulement (jamais son texte : il pourrait porter un nom ou un montant)
@@ -250,6 +332,23 @@ export function copieDeLigne(r) {
   const derniere = jour(r?.derniere_jour) ? { jour: r.derniere_jour, quand: quand(r.derniere_quand) } : null;
   const echec = jour(r?.echec_jour) ? { jour: r.echec_jour, quand: quand(r.echec_quand), code: CODES_ECHEC_COPIE.includes(r.echec_code) ? r.echec_code : 'autre', en_cours: r.echec_apres_reussie === true } : null;
   return { derniere, echec, nb_copies: Number(r?.nb_copies) || 0 };
+}
+
+/**
+ * La date de la dernière copie réussie, lue DANS la transaction de l'appelant (vue des copies, 085), protégée par un point de reprise : si la vue manque ou ne répond pas, la transaction
+ * continue et la date vaut « pas lue ». Rend { jour: 'AAAA-MM-JJ' | null (jamais), lue: booléen }. Sert l'e-mail du lundi ET l'aperçu de l'écran.
+ */
+export async function lireDerniereCopie(cx) {
+  try {
+    await cx.interroger('savepoint derniere_copie');
+    const r = (await cx.interroger(SQL_COPIE)).rows[0] ?? {};
+    await cx.interroger('release savepoint derniere_copie');
+    if (r.derniere_jour === null || r.derniere_jour === undefined) return { jour: null, lue: true };   // aucune copie réussie : « jamais »
+    return typeof r.derniere_jour === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.derniere_jour) ? { jour: r.derniere_jour, lue: true } : { jour: null, lue: false };
+  } catch {
+    try { await cx.interroger('rollback to savepoint derniere_copie'); } catch { /* la transaction est fermée par l'appelant */ }
+    return { jour: null, lue: false };
+  }
 }
 
 const ECRITURES = Object.freeze({ ...ECRITURES_DE_BASE, ...ECRITURES_REPRISE });
@@ -312,13 +411,18 @@ const LECTURES = Object.freeze({
     },
   },
   // L'Excel (PR 7) : le tableau de chaque mois et la prévision, en valeurs, dans un fichier .xlsx rendu en base64. Lecture seule ; la personne est contrôlée comme pour le tableau.
+  // T1a : `complet: true` (bouton de la section « Sauvegarde ») = la sauvegarde complète ; absent ou `false` (bouton « Excel » du tableau) = le fichier d'avant. Booléen STRICT : toute autre
+  // valeur (« true », 1, null…) est refusée AVANT la base.
   tresorerie_exporter_excel: {
-    cles: [],
-    valider: () => ({}),
-    repeatableRead: true,   // cinq lectures qui doivent voir le même état de la base
-    lire: (cx) => lireDonneesExcel(cx),
-    construire(lu, _p, ctx = {}) {
-      const f = fabriquerExcelDepuis(lu, ctx);
+    cles: ['complet'],
+    valider: (d) => {
+      if (d.complet !== undefined && d.complet !== true && d.complet !== false) throw new DemandeInvalide();
+      return { complet: d.complet === true };
+    },
+    repeatableRead: true,   // des lectures qui doivent voir le même état de la base
+    lire: (cx, p) => (p.complet ? lireDonneesSauvegarde(cx) : lireDonneesExcel(cx)),
+    construire(lu, p, ctx = {}) {
+      const f = fabriquerExcelDepuis(lu, { ...ctx, complet: p.complet === true });
       return { ok: true, nom: f.nom, mime: TYPE_XLSX, contenu: f.octets.toString('base64'), nb_mois: f.mois };
     },
   },
@@ -327,7 +431,8 @@ const LECTURES = Object.freeze({
     cles: [],
     valider: () => ({}),
     lire: async (cx) => (await cx.interroger(SQL_COPIE)).rows[0] ?? null,
-    construire: (ligne) => ({ ok: true, ...copieDeLigne(ligne) }),
+    sauvegarde: true,   // T1b : le lien du dossier des copies (réglage lu APRÈS la transaction, jamais un identifiant de fichier) ; null = pas branchée
+    construire: (ligne, _p, ctx = {}) => ({ ok: true, ...copieDeLigne(ligne), dossier: ctx.etatSauvegarde?.lien ?? null, rotation: PHRASE_ROTATION }),
   },
   // L'e-mail du lundi (PR 9) : l'état des réglages (jamais une adresse ni un secret) et l'aperçu du contenu tel qu'il partirait maintenant (mêmes chiffres, rien n'est envoyé). Lecture seule, même contrôle de la personne.
   tresorerie_lire_courriel: {
@@ -344,19 +449,23 @@ const LECTURES = Object.freeze({
     cles: [],
     valider: () => ({}),
     repeatableRead: true,
-    lire: (cx) => lireDonneesExcel(cx),
+    sauvegarde: true,   // T1b : le même bloc « Copie de secours » que l'e-mail (même réglage, même vue des copies)
+    lire: async (cx) => ({ ...(await lireDonneesExcel(cx)), derniere: await lireDerniereCopie(cx) }),
     construire(lu, _p, ctx = {}) {
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.rows.length > LIGNES_MAX || lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');
       try {
         const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
-        const c = construireCourriel({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lien: ctx.lienApp ?? '' });
+        const lienDossier = ctx.etatSauvegarde?.lien ?? null;
+        const c = construireCourriel({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lien: ctx.lienApp ?? '',
+          sauvegarde: lienDossier ? { lien: lienDossier, derniere_jour: lu.derniere?.jour ?? null, lue: lu.derniere?.lue === true } : null });
         // Les phrases sont écrites ICI, une seule fois (comme l'e-mail) : l'écran ne fait que les montrer.
         return {
           ok: true, objet: c.objet, aujourdhui: c.aujourdhui,
           rubriques: c.rubriques.map((r) => ({ id: r.id, entete: enteteRubrique(r), vide: r.vide, nb: r.nb, lignes: r.lignes.map((l) => ({ libelle: libelleLigne(l, r.id), montant: montantLigne(l.montant), montant_absent: l.montant === null })) })),
           delegation: c.delegation.nb > 0 ? phraseDelegation(c.delegation) : null,
           solde: { saisi: c.solde.saisi, phrases: phrasesSolde(c.solde) },
+          sauvegarde: c.sauvegarde,
         };
       } catch { throw refus(500, 'erreur_base'); }
     },
@@ -453,7 +562,7 @@ const LECTURES = Object.freeze({
  *  - maintenant, journal(evenement) : { evenement, action, statut, code, dureeMs } seulement.
  * Rend `{ executer(appelant, demande), actions, prefixe, ecranSeulement: true }` ; `appelant` = { voie, email } reçu de la porte (jamais lu dans le corps).
  */
-export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, comptesTresorerie, comptesTitulaires, lireEtatCourriel = null, adresseApp = () => '', maintenant = Date.now, journal = () => {} }) {
+export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, comptesTresorerie, comptesTitulaires, lireEtatCourriel = null, lireEtatSauvegarde = null, adresseApp = () => '', maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -498,9 +607,14 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
     if (!ecriture && LECTURES[action].horsBase === true) {
       try { lu = typeof lireEtatCourriel === 'function' ? await lireEtatCourriel(config) : { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }; } catch { refuser(refus(500, 'erreur_base')); }
     }
+    // T1b : le réglage de la copie de nuit (secret), lu APRÈS la transaction ; illisible = pas branchée (jamais un refus de l'écran).
+    let etatSauvegarde = null;
+    if (!ecriture && LECTURES[action].sauvegarde === true) {
+      try { etatSauvegarde = typeof lireEtatSauvegarde === 'function' ? await lireEtatSauvegarde(config) : null; } catch { etatSauvegarde = null; }
+    }
     let reponse;
     try {
-      reponse = ecriture ? { ok: true, ...lu } : LECTURES[action].construire(lu, params, { lienApp: adresseApp(), journalerErreur: (nom) => journal({ evenement: 'tresorerie_fabrication', action, statut: 'erreur', code: String(nom ?? 'Error').slice(0, 40) }) });
+      reponse = ecriture ? { ok: true, ...lu } : LECTURES[action].construire(lu, params, { lienApp: adresseApp(), etatSauvegarde, journalerErreur: (nom) => journal({ evenement: 'tresorerie_fabrication', action, statut: 'erreur', code: String(nom ?? 'Error').slice(0, 40) }) });
     } catch (e) {
       refuser(e instanceof MoisHorsPlage ? refus(400, 'demande_invalide') : e instanceof ErreurPorte ? e : refus(500, 'erreur_base'));
     }

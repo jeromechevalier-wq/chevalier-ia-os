@@ -39,8 +39,11 @@ import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-
 import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
-import { creerServiceCopieTresorerie, ligneDeJournalCopie } from './base/tresorerie-copie.js';
+import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
 import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
+import { creerServiceSauvegardeDrive, etatSauvegarde, DELAI_FONCTION_SECONDES } from './base/tresorerie-sauvegarde-nuit.js';
+import { deposer as deposerDrive, obtenirJetonDrive } from './base/tresorerie-sauvegarde-drive.js';
+import { PLANNING_SAUVEGARDE } from './base/tresorerie-sauvegarde-rotation.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
@@ -248,6 +251,8 @@ const serviceTresoreriePorte = creerServiceTresorerie({
   comptesTitulaires: comptesJeromeSeul,
   // PR 9 : l'état de l'e-mail du lundi pour l'écran (jamais une adresse ni un secret) et le lien de l'aperçu.
   lireEtatCourriel: async (config) => etatCourriel({ fiche: await lireReglagesMaison(), comptesTresorerie, comptesTitulaires: comptesJeromeSeul, lireSecret: lecteurSecretsPorte, espace: config.espace }),
+  // T1b : le lien du dossier des copies de nuit (section « Sauvegarde » et aperçu de l'e-mail), fabriqué depuis le secret `<ESPACE>_TRESORERIE_SAUVEGARDE_DRIVE` ; absent = pas branchée.
+  lireEtatSauvegarde: (config) => etatSauvegarde({ lireSecret: lecteurSecretsPorte, espace: config.espace }),
   adresseApp: () => `${adresseSite()}/#/tresorerie/tableau`,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
@@ -397,6 +402,30 @@ export const tresorerieCourrielLundi = onSchedule(
     } catch {
       // Dernier filet : une panne imprévue du passage est une alerte, jamais un silence.
       process.stdout.write(`${ligneDeJournalCourriel({ severity: 'ERROR', message: MESSAGE_ALERTE_COURRIEL, evenement: 'tresorerie_courriel', code: 'autre' })}\n`);
+    }
+  },
+);
+// Copie de nuit de la Trésorerie vers un dossier Google Drive (T1b, 15/12/2026, solution temporaire) : CHAQUE NUIT à 4 h 45 (Europe/Paris : hors du trou du changement d'heure, après la génération
+// des dépenses qui reviennent de 4 h 17), la sauvegarde complète est lue par le robot de lecture (085), fabriquée une fois et RÉÉCRITE dans 1 à 3 des 35 fichiers du dossier (rotation : 15 nuits,
+// 8 lundis, 12 mois). Rien n'est créé ni supprimé dans Drive. Réglage dans le secret `<ESPACE>_TRESORERIE_SAUVEGARDE_DRIVE` (lu à l'exécution) ; absent = « pas branchée », rien noté. Résultat noté par
+// `tresorerie_noter_copie` (le contrôle des 36 heures et l'écran le lisent). 1 GiB : la fabrication de la sauvegarde complète aux bornes a été mesurée vers 270 Mo (T1a). Réservée à la maison qui a
+// la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
+export const tresorerieSauvegardeDrive = onSchedule(
+  { region: 'europe-west9', schedule: PLANNING_SAUVEGARDE, timeZone: 'Europe/Paris', timeoutSeconds: DELAI_FONCTION_SECONDES, memory: '1GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => {
+    try {
+      await creerServiceSauvegardeDrive({
+        lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+        ouvrirConnexion: ouvreurPorte,
+        lireSecret: lecteurSecretsPorte,
+        lireModulesActifs: lireModulesActifsCourrier,
+        obtenirJeton: obtenirJetonDrive,
+        deposer: deposerDrive,
+        journal: (e) => process.stdout.write(`${ligneDeJournalCopie(e)}\n`),
+      }).passage();
+    } catch {
+      // Dernier filet : une panne imprévue est une alerte, jamais un silence.
+      process.stdout.write(`${ligneDeJournalCopie({ severity: 'ERROR', message: MESSAGE_ALERTE_COPIE_ECHEC, evenement: 'tresorerie_sauvegarde_drive', motif: 'panne', code: 'autre' })}\n`);
     }
   },
 );

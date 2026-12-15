@@ -16,8 +16,9 @@ export const TEXTES_EXCEL = Object.freeze({
   titreImpression: 'Trésorerie',
   totauxEntier: 'Totaux de l’onglet entier',
   sauvegardeTitre: 'Sauvegarde',
-  sauvegardeAide: 'Télécharge un fichier Excel avec toute la trésorerie : un onglet par mois de janvier à la dernière échéance, puis la Prévision. Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
-  sauvegardeAide2: 'Les lignes retirées, l’historique des modifications, les sociétés et les dépenses qui reviennent n’y sont pas.',
+  // T1a : le bouton de la section « Sauvegarde » télécharge la sauvegarde COMPLÈTE (cinq onglets de plus) ; le bouton « Excel » du tableau garde le fichier d'avant.
+  sauvegardeAide: 'Télécharge un fichier Excel avec toute la trésorerie : un onglet par mois de janvier à la dernière échéance, la Prévision, puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis. Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
+  sauvegardeAide2: 'Le bouton « Excel » du tableau, lui, télécharge seulement les mois et la Prévision.',
   sauvegardeBouton: 'Télécharger le fichier Excel',
   copieTitre: 'Copie de secours de chaque nuit',
   copieAide: 'Chaque nuit, une copie de ce fichier doit être rangée dans le dossier de l’entreprise.',
@@ -28,7 +29,17 @@ export const TEXTES_EXCEL = Object.freeze({
   copieIllisible: 'La date de la dernière copie n’a pas pu être lue. Réessaie dans un instant.',
   echecTitre: 'Dernier échec',
   echecAucun: 'Dernier échec : aucun',
+  // T1b : le dossier Google Drive des copies de nuit (lien rendu par le serveur aux personnes autorisées seulement).
+  dossierLien: 'Ouvrir le dossier des copies',
+  dossierTitre: 'Dossier des copies',
+  // La phrase de rotation vient du serveur ; si elle n'a pas pu être lue : « Garde des copies : – ⓘ ».
+  gardeTitre: 'Garde des copies',
+  gardeIllisible: 'Combien de copies sont gardées n’a pas pu être lu. Réessaie dans un instant.',
+  dossierAbsentInfo: 'Le dossier de copie n’est pas encore branché : la copie partira chaque nuit dès qu’il le sera. L’accès au dossier se donne à part, par le propriétaire du dossier.',
 });
+/** Seule forme de lien acceptée pour le dossier des copies (le serveur la fabrique ; toute autre valeur vaut « pas branché »). */
+const FORME_DOSSIER = /^https:\/\/drive\.google\.com\/drive\/folders\/[A-Za-z0-9_-]{10,200}$/;
+export const lienDossierValide = (v) => (typeof v === 'string' && FORME_DOSSIER.test(v) ? v : null);
 
 /** L'impression : la classe posée sur <body> pendant qu'on imprime (css/tresorerie.css n'agit que sous elle) et la règle de page (A4, paysage). */
 export const CLASSE_IMPRESSION = 'impression-tresorerie';
@@ -70,7 +81,7 @@ const jourHeure = (jour, quand) => { const j = dateCourte(jour); const h = heure
  * (réseau, accès) : « – » et une bulle qui dit pourquoi, jamais une case vide ni une ligne qui disparaît.
  */
 export function etatCopie(rep) {
-  if (!rep || rep.ok !== true) return { nonLue: true, derniere: null, echec: TEXTES_EXCEL.echecAucun, jamais: false, nb_copies: null };
+  if (!rep || rep.ok !== true) return { nonLue: true, derniere: null, echec: TEXTES_EXCEL.echecAucun, jamais: false, nb_copies: null, dossier: null, rotation: null };
   const quand = rep.derniere ? jourHeure(rep.derniere.jour, rep.derniere.quand) : null;
   const derniere = quand ? `Copie de secours : faite ${quand}` : null;
   let echec = TEXTES_EXCEL.echecAucun;
@@ -80,7 +91,9 @@ export function etatCopie(rep) {
   }
   const nb = Number.isInteger(rep.nb_copies) ? rep.nb_copies : 0;
   // `jamais` : AUCUNE copie n'a même été tentée (le dossier n'est pas encore branché) ; des copies tentées sans réussite se disent autrement (« aucune copie réussie »).
-  return { nonLue: false, derniere, echec, jamais: derniere === null && nb === 0, nb_copies: nb };
+  // T1b : `dossier` = le lien du dossier des copies (null = pas branché) ; `rotation` = la phrase écrite par le serveur (combien de copies on garde), null si absente.
+  return { nonLue: false, derniere, echec, jamais: derniere === null && nb === 0, nb_copies: nb, dossier: lienDossierValide(rep.dossier),
+    rotation: typeof rep.rotation === 'string' && rep.rotation.trim() !== '' ? rep.rotation : null };
 }
 
 /** Messages d'erreur de l'export : ceux de l'écran, sauf « trop gros » (c'est le fichier, pas le tableau). Un 403 lit sa phrase ; une erreur inconnue dit une phrase simple, jamais le détail. */
@@ -89,6 +102,8 @@ export const MESSAGES_EXPORT = Object.freeze({
   trop_de_lignes: 'Le fichier Excel serait trop gros. Préviens la personne qui s’occupe de l’application.',
   demande_invalide: 'Le fichier Excel n’a pas pu être préparé. Réessaie dans un instant.',
   fichier_illisible: 'Le fichier reçu est incomplet. Réessaie dans un instant.',
+  // T1a : la base n'a pas encore la migration 099 (le serveur le vérifie avant de lire) : la même phrase que le serveur.
+  sauvegarde_pas_installee: 'La sauvegarde complète n’est pas encore installée sur la base : le bouton « Excel » du tableau marche toujours.',
 });
 export const MESSAGE_EXPORT_DEFAUT = 'Le fichier Excel n’a pas pu être préparé. Réessaie dans un instant.';
 export function messageExport(erreur) {

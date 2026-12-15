@@ -5,6 +5,15 @@ import { clientBase, verifierAcces } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
 import { ajouterFeuille } from './feuille.js';
 import { TEXTES_COURRIEL as T, etatCourriel, messageApercu, apercuValide } from './logique-courriel.js';
+import { lienDossierValide } from './logique-excel.js';
+
+/** T1b : le bloc « Copie de secours » de l'e-mail, tel que le serveur l'écrit (mêmes lignes que l'e-mail) ; un lien d'une autre forme n'est jamais rendu cliquable. */
+const blocSauvegarde = (lignes) => (Array.isArray(lignes) && lignes.length
+  ? [h('div', { class: 'aide', dataset: { role: 'apercu-sauvegarde' } }, ...lignes.map((l) => {
+    const lien = lienDossierValide(l?.lien);
+    return h('p', {}, String(l?.texte ?? ''), ...(lien ? [h('a', { href: lien, target: '_blank', rel: 'noopener noreferrer' }, String(l.lienTexte ?? ''))] : []));
+  }))]
+  : []);
 
 function contenuApercu(rep) {
   const rubriques = rep.rubriques.map((r) => h('section', { class: 'tresorerie-apercu-rubrique', dataset: { role: 'apercu-rubrique', rubrique: r.id } },
@@ -16,7 +25,8 @@ function contenuApercu(rep) {
     h('p', { class: 'aide' }, T.apercuAide), h('p', { class: 'aide' }, rep.objet),
     ...rubriques,
     ...(rep.delegation ? [h('p', { class: 'aide', dataset: { role: 'apercu-delegation' } }, rep.delegation)] : []),
-    h('div', { dataset: { role: 'apercu-solde' } }, ...rep.solde.phrases.map((p) => h('p', {}, p))));
+    h('div', { dataset: { role: 'apercu-solde' } }, ...rep.solde.phrases.map((p) => h('p', {}, p))),
+    ...blocSauvegarde(rep.sauvegarde));
 }
 
 /** Ouvre l'aperçu. `donnees` se remplace dans les tests. */

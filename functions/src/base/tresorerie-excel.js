@@ -12,6 +12,8 @@ export const TYPE_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsh
 export const NOM_ONGLET_PREVISION = 'Prévision';
 /** Nom du fichier : « 2026-12-15 tresorerie.xlsx » (la date est celle de la base, heure de Paris). Le même nom pour la copie de nuit (PR 8). */
 export const nomFichierExcel = (aujourdhui) => `${aujourdhui} tresorerie.xlsx`;
+/** T1a : la sauvegarde complète porte un autre nom (on ne la confond pas avec le fichier du bouton « Excel »). */
+export const nomFichierSauvegarde = (aujourdhui) => `${aujourdhui} tresorerie (sauvegarde complète).xlsx`;
 
 // ————— Textes : les mêmes que l'écran —————
 const MOIS_LONGS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
@@ -120,7 +122,7 @@ function fabriquerStyles() {
 }
 
 // ————— Les cases —————
-const LETTRES = 'ABCDEFGHIJ';
+const LETTRES = 'ABCDEFGHIJKLMN';
 /** Texte : { t: 'texte', v }. Nombre en centimes (affiché en euros) : { t: 'montant', v: centimes }. Date : { t: 'date', v: 'AAAA-MM-JJ' }. Vide : null. */
 const cTexte = (v, s) => ({ t: 'texte', v, s });
 const cMontant = (v, s) => ({ t: 'montant', v, s });
@@ -282,6 +284,161 @@ function ongletPrevision(prevision, { st, aujourdhui }) {
   return { nom: NOM_ONGLET_PREVISION, xml: (actif) => feuilleXml({ lignes, largeurs: [42, 18, 24, 18, 18, 30, 40], gel: 4, actif }) };
 }
 
+// ————— T1a : les cinq onglets de la sauvegarde complète (après la Prévision) —————
+export const ONGLETS_SAUVEGARDE = Object.freeze({ retirees: 'Retirées', historique: 'Historique', societes: 'Sociétés', repetitions: 'Dépenses qui reviennent', soldes: 'Soldes saisis' });
+/** 5000 → « 5 000 » (espace insécable entre les milliers : le nombre ne se coupe jamais en fin de ligne). */
+const milliers = (n) => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '\u00a0');
+export const TEXTES_SAUVEGARDE = Object.freeze({
+  vide: Object.freeze({ retirees: 'Aucune ligne retirée', historique: 'Aucun changement', societes: 'Aucune société', repetitions: 'Aucune dépense qui revient', soldes: 'Aucun solde saisi' }),
+  /** Ce que compte la phrase de borne, onglet par onglet (un mot juste, accordé). */
+  quoi: Object.freeze({ retirees: 'lignes retirées les plus récentes', historique: 'changements les plus récents', societes: 'sociétés les plus récentes',
+    repetitions: 'dépenses qui reviennent les plus récentes', soldes: 'soldes saisis les plus récents' }),
+  /** La PREMIÈRE ligne d'un onglet coupé à sa borne : « Seulement les 5 000 changements les plus récents : … » (espaces insécables) ; jamais une coupe silencieuse. */
+  tronque: (cle, n) => `Seulement les ${milliers(n)}\u00a0${TEXTES_SAUVEGARDE.quoi[cle]} : le reste est dans l’application`,
+  oui: 'oui', non: 'non', vide_valeur: 'vide',
+});
+export const COLONNES_SAUVEGARDE = Object.freeze({
+  retirees: Object.freeze(['FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'RETIRÉE LE', 'RAISON', 'RETIRÉE AUTOMATIQUEMENT']),
+  historique: Object.freeze(['QUAND', 'QUI', 'PAR OÙ', 'ACTION', 'SOCIÉTÉ', 'N° FACTURE', 'AVANT', 'APRÈS']),
+  societes: Object.freeze(['SOCIÉTÉ', 'SENS', 'FAMILLE', 'SALAIRES', 'FOURNISSEUR DES ACHATS', 'ARCHIVÉE LE']),
+  repetitions: Object.freeze(['SOCIÉTÉ', 'SENS', 'REVIENT', 'JOUR', 'MONTANT', 'PROCHAIN MONTANT', 'MOYEN', 'AVOIR', 'PROCHAINE LIGNE LE', 'ARRÊTÉE LE', 'ARCHIVÉE LE']),
+  soldes: Object.freeze(['DATE DU SOLDE', 'MONTANT', 'QUI', 'SAISI LE']),
+});
+// Les mots « en clair » de l'historique, écrits ICI pour le fichier (le serveur n'importe pas js/ ; l'écran a son propre résumé d'une ligne, ici chaque changement est écrit en entier).
+export const ACTIONS_EN_CLAIR = Object.freeze({
+  creer_societe: 'société créée', modifier_societe: 'société modifiée', creer_ligne: 'ligne créée', corriger: 'ligne corrigée', retirer: 'ligne retirée', remettre: 'ligne remise dans le tableau',
+  regler: 'marquée payée', remettre_a_payer: 'remise à payer', changer_date: 'date de paiement changée', decouper: 'payée en plusieurs fois', redecouper: 'reste redécoupé', urgent: 'marque « urgent »',
+  delegation: 'délégation (le client paie)', delegation_payee: 'payée par le client', solde: 'solde lu à la banque', repetition: 'dépense qui revient créée', arreter_repetition: 'dépense qui revient arrêtée',
+  defaire: 'changement défait', regler_depart: 'jour de départ réglé', retrait_auto: 'retirée automatiquement', remise_auto: 'remise automatiquement', date_lue: 'date lue sur la facture',
+  fusionner_societes: 'sociétés réunies', modifier_repetition: 'dépense qui revient modifiée', generer_ligne: 'ligne créée à l’avance par une dépense qui revient', reprise: 'reprise du classeur',
+});
+const PAR_OU_EN_CLAIR = Object.freeze({ ecran: 'à l’écran', assistant: 'par l’assistant', 'assistant:claude': 'par l’assistant', 'assistant:chatgpt': 'par l’assistant', migration: 'à l’installation', base: 'par la base' });
+/** « ecran » → « à l’écran » ; « robot:… » et « n8n… » → « automatique » ; inconnu : écrit tel quel. */
+export function parOuEnClair(p) {
+  if (!p) return '';
+  if (Object.hasOwn(PAR_OU_EN_CLAIR, p)) return PAR_OU_EN_CLAIR[p];
+  if (String(p).startsWith('robot:')) return 'automatique';
+  if (String(p).startsWith('n8n')) return 'automatique';
+  return String(p);
+}
+export const actionEnClair = (a) => (a && Object.hasOwn(ACTIONS_EN_CLAIR, a) ? ACTIONS_EN_CLAIR[a] : String(a ?? ''));
+export const NOMS_CHAMPS_EN_CLAIR = Object.freeze({
+  montant_ttc: 'montant', montant: 'montant', montant_prochain: 'prochain montant', montant_piece: 'montant de la facture', numero: 'numéro', date_piece: 'date de la facture',
+  societe: 'société', nom: 'nom', sens: 'sens', famille: 'famille', salaires: 'salaires', avoir: 'avoir', date_echeance: 'échéance', date_saisie: 'date à payer',
+  date_lue: 'date lue', regle_le: 'payée le', moyen: 'moyen', urgent: 'urgent', a_confirmer: 'montant à confirmer', delegation: 'délégation', delegation_payee_le: 'payée par le client le',
+  commentaire_retrait: 'raison du retrait', retrait_auto: 'retirée automatiquement', pont_fige: 'figée par une personne', periodicite: 'revient', jour: 'jour', prochaine_le: 'prochaine ligne le',
+  arretee_le: 'arrêtée le', archive_le: 'archivée le', depart_le: 'jour de départ', date_solde: 'date du solde', rang: 'part', archive: 'archivée', coche_le: 'cochée le', coche_par: 'cochée par', ligne: 'ligne', origine: 'origine', lot: 'lot',
+});
+/** Les identifiants techniques (« id », « …_id ») ne disent rien à une personne : ils ne sont pas écrits dans « Avant / Après ». */
+const estIdentifiant = (k) => k === 'id' || k.endsWith('_id');
+/** Seules les clés de DATE voient « AAAA-MM-JJ » écrit en JJ/MM/AAAA (un numéro de facture qui ressemble à une date reste tel quel). */
+const estCleDate = (k) => k.startsWith('date') || k.endsWith('_le');
+const MOYENS_EN_CLAIR = Object.freeze({ virement: 'virement', prelevement: 'prélèvement', cb: 'carte bancaire', cheque: 'chèque', traite: 'lettre de change' });
+const SENS_EN_CLAIR = Object.freeze({ client: 'client', fournisseur: 'fournisseur' });
+const FAMILLES_EN_CLAIR = Object.freeze({ normal: 'normale', cotisations: 'cotisations', tva: 'TVA' });
+const PERIODICITES_EN_CLAIR = Object.freeze({ mois: 'chaque mois', trimestre: 'chaque trimestre', annee: 'chaque année' });
+const CLES_MONTANT = new Set(['montant', 'montant_ttc', 'montant_prochain', 'montant_piece', 'montant_signe']);
+const enClair = (dico, v) => (typeof v === 'string' && Object.hasOwn(dico, v) ? dico[v] : v);
+const dateLongue = (d) => { const x = JOUR.exec(String(d ?? '')); return x ? `${x[3]}/${x[2]}/${x[1]}` : ''; };
+const QUAND = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/;
+const quandLong = (q) => { const x = QUAND.exec(String(q ?? '')); return x ? `${x[3]}/${x[2]}/${x[1]} ${x[4]}` : ''; };
+const HORODATAGE = /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}(:?\d{2})?)$/;
+const PARIS_JOUR_HEURE = new Intl.DateTimeFormat('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+/** Un horodatage de la base (« 2026-12-15T09:30:00+00:00 ») → « 15/12/2026 10:30 » (heure de Paris). Illisible : rendu tel quel. */
+function horodatageLong(t) {
+  if (!HORODATAGE.test(t)) return null;
+  const d = new Date(t.replace(' ', 'T').replace(/([+-]\d{2})$/, '$1:00'));
+  if (Number.isNaN(d.getTime())) return null;
+  const p = Object.fromEntries(PARIS_JOUR_HEURE.formatToParts(d).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`;
+}
+/** Un montant du JSON de l'historique (nombre ou texte « 100.50 ») → « 100,50 € », « -1 000 € » (même écriture que les remarques du fichier). Illisible : null. */
+function montantEnClair(v) {
+  const t = typeof v === 'number' && Number.isFinite(v) ? String(v) : (typeof v === 'string' ? v.trim() : '');
+  const m = /^(-?)(\d+)(?:\.(\d{1,2})\d*)?$/.exec(t);
+  if (!m) return null;
+  const c = Number(m[2]) * 100 + Number((m[3] ?? '').padEnd(2, '0') || 0);
+  if (!Number.isSafeInteger(c)) return null;
+  return `${m[1] === '-' && c !== 0 ? '-' : ''}${euros(c)}`;
+}
+/** Une valeur du JSON « avant / après » → du texte lisible. `cle` : le nom du champ (dit comment lire la valeur). */
+function valeurEnClair(cle, v) {
+  if (v === null || v === undefined) return TEXTES_SAUVEGARDE.vide_valeur;
+  if (typeof v === 'boolean') return v ? TEXTES_SAUVEGARDE.oui : TEXTES_SAUVEGARDE.non;
+  if (CLES_MONTANT.has(cle)) { const e = montantEnClair(v); if (e !== null) return e; }
+  if (Array.isArray(v) || typeof v === 'object') return `(${texteChangement(v)})`;
+  if (typeof v === 'string') {
+    if (JOUR.test(v) && estCleDate(cle)) return dateLongue(v);
+    const h = horodatageLong(v);
+    if (h) return h;
+    if (cle === 'moyen') return enClair(MOYENS_EN_CLAIR, v);
+    if (cle === 'sens') return enClair(SENS_EN_CLAIR, v);
+    if (cle === 'famille') return enClair(FAMILLES_EN_CLAIR, v);
+    if (cle === 'periodicite') return enClair(PERIODICITES_EN_CLAIR, v);
+    return v;
+  }
+  return String(v);
+}
+/**
+ * Le JSON « avant » ou « après » d'un changement → « date à payer : 15/01/2027 ; payée : non ». Dates JJ/MM/AAAA, montants en euros, booléens oui / non, une clé inconnue écrite telle quelle.
+ * Une liste (une facture payée en plusieurs fois) : « 1) … | 2) … ». Rien : « – ».
+ */
+export function texteChangement(json) {
+  if (json === null || json === undefined) return '–';
+  if (Array.isArray(json)) return json.length ? json.map((x, i) => `${i + 1}) ${x !== null && typeof x === 'object' && !Array.isArray(x) ? texteChangement(x) : valeurEnClair('', x)}`).join(' | ') : '–';
+  if (typeof json !== 'object') return valeurEnClair('', json);
+  const champs = Object.keys(json).filter((k) => !estIdentifiant(k));
+  if (!champs.length) return '–';
+  return champs.map((k) => `${Object.hasOwn(NOMS_CHAMPS_EN_CLAIR, k) ? NOMS_CHAMPS_EN_CLAIR[k] : k} : ${valeurEnClair(k, json[k])}`).join(' ; ');
+}
+
+/** Un onglet de la sauvegarde : (première ligne « Seulement les N… » si coupé), titre, note, en-têtes, lignes (ou la phrase « Aucun… »). `cases(l)` : les cases d'une ligne. */
+function ongletSauvegarde(cle, bloc, { st, aujourdhui, largeurs, cases }) {
+  const entete = st.xf({ police: 'entete', fond: 'entete', bord: true });
+  const lignes = [];
+  if (bloc.tronque) lignes.push([cTexte(TEXTES_SAUVEGARDE.tronque(cle, bloc.max), st.xf({ police: 'gras' }))]);
+  lignes.push([cTexte(`Trésorerie : ${ONGLETS_SAUVEGARDE[cle]}`, st.xf({ police: 'titre' }))]);
+  lignes.push([cTexte(`Fichier fabriqué par l’application le ${dateCourte(aujourdhui)}. ${TEXTES.note}`, st.xf({ police: 'note' }))]);
+  lignes.push([]);
+  lignes.push(COLONNES_SAUVEGARDE[cle].map((c) => cTexte(c, entete)));
+  const gel = lignes.length;
+  const t = st.xf({ bord: true });
+  const outils = {
+    texte: (v) => cTexte(v === null || v === undefined || v === '' ? '–' : v, t),
+    long: (v) => cTexte(v === null || v === undefined || v === '' ? '–' : v, st.xf({ bord: true, retour: true })),
+    date: (v) => (v && JOUR.test(v) ? cDate(v, st.xf({ bord: true, format: 'date', aligner: 'left' })) : cTexte(v ? v : '–', t)),
+    montant: (v) => (Number.isInteger(v) ? cMontant(v, st.xf({ bord: true, format: 'montant' })) : cTexte('–', t)),
+    ouiNon: (v) => cTexte(v ? TEXTES_SAUVEGARDE.oui : TEXTES_SAUVEGARDE.non, t),
+  };
+  for (const l of bloc.lignes) lignes.push(cases(l, outils));
+  const derniere = lignes.length;
+  if (!bloc.lignes.length) lignes.push([cTexte(TEXTES_SAUVEGARDE.vide[cle], st.xf({ police: 'italique' }))]);
+  return { nom: ONGLETS_SAUVEGARDE[cle], xml: (actif) => feuilleXml({ lignes, largeurs, gel, filtre: bloc.lignes.length ? { premiere: gel, derniere } : null, actif }) };
+}
+const collateur = new Intl.Collator('fr', { sensitivity: 'base' });
+const parNom = (cle) => (a, b) => collateur.compare(a[cle] ?? '', b[cle] ?? '');
+const blocVide = () => ({ lignes: [], tronque: false, max: 0 });
+/** Les cinq onglets, dans cet ordre : Retirées, Historique, Sociétés, Dépenses qui reviennent, Soldes saisis. */
+function ongletsSauvegarde(c, ctx) {
+  const b = (cle) => (c?.[cle] && Array.isArray(c[cle].lignes) ? c[cle] : blocVide());
+  const trie = (cle, tri) => { const x = b(cle); return { ...x, lignes: [...x.lignes].sort(tri) }; };
+  return [
+    ongletSauvegarde('retirees', b('retirees'), { ...ctx, largeurs: [30, 16, 11, 15, 12, 40, 14],
+      cases: (l, o) => [o.texte(l.nom), o.texte(l.numero), o.date(l.date_piece), o.montant(l.montant), o.date(l.retiree_le), o.long(l.raison), o.ouiNon(l.auto)] }),
+    ongletSauvegarde('historique', b('historique'), { ...ctx, largeurs: [17, 26, 15, 26, 26, 16, 50, 50],
+      cases: (l, o) => [o.texte(quandLong(l.quand) || l.quand), o.texte(l.qui), o.texte(parOuEnClair(l.par_ou)), o.texte(actionEnClair(l.action)), o.texte(l.societe), o.texte(l.numero),
+        o.long(texteChangement(l.avant)), o.long(texteChangement(l.apres))] }),
+    ongletSauvegarde('societes', trie('societes', parNom('nom')), { ...ctx, largeurs: [30, 12, 14, 10, 30, 12],
+      cases: (l, o) => [o.texte(l.nom), o.texte(enClair(SENS_EN_CLAIR, l.sens)), o.texte(enClair(FAMILLES_EN_CLAIR, l.famille)), o.ouiNon(l.salaires), o.texte(l.fournisseur), o.date(l.archivee_le)] }),
+    ongletSauvegarde('repetitions', trie('repetitions', parNom('societe')), { ...ctx, largeurs: [30, 12, 16, 7, 14, 16, 16, 8, 14, 12, 12],
+      cases: (l, o) => [o.texte(l.societe), o.texte(enClair(SENS_EN_CLAIR, l.sens)), o.texte(enClair(PERIODICITES_EN_CLAIR, l.periodicite)), o.texte(Number.isInteger(l.jour) ? String(l.jour) : null),
+        o.montant(l.montant), l.montant_prochain === null ? o.texte(null) : o.montant(l.montant_prochain), o.texte(l.moyen ? enClair(MOYENS_EN_CLAIR, l.moyen) : null), o.ouiNon(l.avoir),
+        o.date(l.prochaine_le), o.date(l.arretee_le), o.date(l.archivee_le)] }),
+    ongletSauvegarde('soldes', b('soldes'), { ...ctx, largeurs: [14, 16, 30, 17],
+      cases: (l, o) => [o.date(l.date_solde), o.montant(l.montant), o.texte(l.qui), o.texte(quandLong(l.saisi_le) || l.saisi_le)] }),
+  ];
+}
+
 // ————— Le classeur —————
 const EN_TETE = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
@@ -290,10 +447,11 @@ const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
  * Fabrique le classeur. Entrées :
  *  - `lignes` : les lignes brutes de la vue des échéances (forme de `ligneBrute`, tresorerie-base.js) ;
  *  - `prevision` : la réponse de `construirePrevision` (tresorerie-prevision.js) ;
- *  - `aujourdhui` : « AAAA-MM-JJ » (date de Paris donnée par la base).
+ *  - `aujourdhui` : « AAAA-MM-JJ » (date de Paris donnée par la base) ;
+ *  - `complements` (T1a, facultatif) : la sauvegarde complète (forme de `complementsDepuis`, tresorerie-base.js) : cinq onglets de plus APRÈS la Prévision. Absent : EXACTEMENT le fichier d'avant.
  * Rend { octets (Buffer d'un .xlsx), onglets: [noms], nom (nom de fichier proposé), mois: nombre d'onglets de mois }. Même entrée = mêmes octets.
  */
-export function fabriquerClasseurTresorerie({ lignes, prevision, aujourdhui, lignesMax = Infinity }) {
+export function fabriquerClasseurTresorerie({ lignes, prevision, aujourdhui, lignesMax = Infinity, complements = undefined }) {
   if (!JOUR.test(String(aujourdhui))) throw new Error('aujourd’hui : date attendue');
   const st = fabriquerStyles();
   const tous = construireTousLesMois(lignes, { aujourdhui });
@@ -302,6 +460,7 @@ export function fabriquerClasseurTresorerie({ lignes, prevision, aujourdhui, lig
   let retenus = tous.mois.filter((m) => m.mois >= debutAnnee);
   if (!retenus.length) retenus = tous.mois.filter((m) => m.mois === tous.mois_courant);
   const onglets = [...retenus.map((m) => ongletMois(m, { st, aujourdhui })), ongletPrevision(prevision, { st, aujourdhui })];
+  if (complements !== undefined && complements !== null) onglets.push(...ongletsSauvegarde(complements, { st, aujourdhui }));
   const actif = Math.max(0, retenus.findIndex((m) => m.mois === tous.mois_courant));
   const nomsPris = new Set();
   for (const o of onglets) { if (nomsPris.has(o.nom.toLowerCase())) throw new Error('deux onglets du même nom'); nomsPris.add(o.nom.toLowerCase()); }
@@ -326,5 +485,5 @@ export function fabriquerClasseurTresorerie({ lignes, prevision, aujourdhui, lig
     { nom: 'xl/styles.xml', octets: Buffer.from(st.xml(), 'utf8') },
     ...feuilles,
   ]);
-  return { octets, onglets: onglets.map((o) => o.nom), nom: nomFichierExcel(aujourdhui), mois: retenus.length };
+  return { octets, onglets: onglets.map((o) => o.nom), nom: complements !== undefined && complements !== null ? nomFichierSauvegarde(aujourdhui) : nomFichierExcel(aujourdhui), mois: retenus.length };
 }
