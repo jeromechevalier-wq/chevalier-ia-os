@@ -115,6 +115,9 @@ create temp table repere_56_routine as
 grant select on repere_56_routine to public;
 select set_config('app.par_ou', '', false);
 select pg_temp.entrer('espace-a', 'migration');
+-- C2.3 (095) : un article interne en « planche » (unité ajoutée par 095) : le rejeu complet (009 remet l'ancienne liste, 095 la reprend) passe sans erreur et la contrainte reste valide.
+create temp table repere_56_planche as select public.creer_article_reference('Planche de coffrage 27x200 (inventée)', 'planche', 'alice@exemple.test') as id;
+grant select on repere_56_planche to public;
 
 -- L'état des lignes « robot:courrier » (empreinte de leur contenu), à comparer après chaque rejeu.
 create or replace function pg_temp.lignes_robot() returns text language sql as $$
@@ -249,6 +252,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/091_ecarts_lecture.sql
 \ir ../migrations/092_erreurs_connues.sql
 \ir ../migrations/093_ibans_reconnus.sql
+\ir ../migrations/095_unite_planche.sql
 \ir ../migrations/099_tresorerie_sauvegarde.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
@@ -264,6 +268,8 @@ begin
   perform pg_temp.egal(pg_has_role('robot_lecture', 'robot_reflets', 'member'), true, '7b.11 bis : après le rejeu complet, il en est toujours membre (le cadenas le laisse passer)');
   perform pg_temp.egal(public.est_par_ou_valide('robot:lecture'), true, '7b.11 ter : après le rejeu complet, robot:lecture est toujours un « par où » valide');
   perform pg_temp.egal(public.est_par_ou_valide('robot:routine'), true, '083 : après le rejeu complet, robot:routine est toujours un « par où » valide');
+  perform pg_temp.egal((select unite_reference from public.articles_reference where id = (select id from repere_56_planche)), 'planche', 'C2.3 : après le rejeu complet, l''article en planche est toujours là');
+  perform pg_temp.egal('planche' = any (public.liste_unites()), true, 'C2.3 : après le rejeu complet, planche est dans la liste (095 rejouée après 009)');
   perform pg_temp.egal('robot:routine' = any (public.acteurs_sans_personne()), true, '083 : après le rejeu complet, robot:routine est toujours un acteur sans personne');
   -- 2.17 (fin du 1.8) : APRÈS le rejeu complet (007 y a redonné lecture, ajout et modification à porte et robot_reflets, la lecture à indicateurs), les droits des
   -- quatre rôles sur les tables Courrier sont exactement ceux de 055 : chaque droit examiné, aucun en trop.

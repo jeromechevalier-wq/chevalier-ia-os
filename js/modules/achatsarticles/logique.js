@@ -7,6 +7,7 @@
 //   Exemple : référence « sac de 25 kg », fournisseur « sac de 35 kg » : coefficient = 25/35 ≈ 0,714 (et NON 1,4). À 100 € le sac de 35 kg : 71,43 €.
 import { normaliser, dateFr, euros, nombreFr } from './formats.js'
 import { libelleAchete } from '../achatscommun/periode.js'
+import { erreurUnite, normaliserUnite } from '../achatscommun/unite-achat.js'
 
 // ------------------------------------------------------------------ données lues (lecture seule)
 // Formes des lignes lues dans la base (les types du code d'origine, gardés ici en commentaire) :
@@ -165,36 +166,24 @@ export function parUnite(unite) {
   return u ? `par ${u}` : ''
 }
 export const LIMITES_REFERENCE = { nom: 120, unite: 30 }
-/** Même normalisation que normaliser_unite de la base (010) et que le workflow 05 : « Sacs » = « sac », « m² » = « m2 », « pièce » = « u »… */
-export function normaliserUnite(t) {
-  const x = normaliserNom(String(t ?? '').replace(/²/g, '2').replace(/³/g, '3')).replace(/ /g, '')
-  if (['u', 'un', 'unite', 'unites', 'pce', 'pces', 'piece', 'pieces', 'pc', 'pcs', 'ea'].includes(x)) return 'u'
-  if (['m', 'metre', 'metres'].includes(x)) return 'm'
-  if (['ml', 'metrelineaire', 'metreslineaires'].includes(x)) return 'ml'
-  if (['m2', 'metrecarre', 'metrescarres'].includes(x)) return 'm2'
-  if (['m3', 'metrecube', 'metrescubes'].includes(x)) return 'm3'
-  if (['kg', 'kilo', 'kilos', 'kilogramme', 'kilogrammes'].includes(x)) return 'kg'
-  if (['t', 'tonne', 'tonnes'].includes(x)) return 't'
-  if (['l', 'litre', 'litres'].includes(x)) return 'l'
-  if (['sac', 'sacs'].includes(x)) return 'sac'
-  return x
-}
+// C2 (15/12/2026) : une seule copie de la normalisation des unités (celle de normaliser_unite de la base), dans le code commun des Achats.
+export { normaliserUnite }
 /** Même normalisation que normaliser_texte de la base (009) : minuscules, sans accents, œ = oe, tout ce qui n'est ni lettre ni chiffre = un espace. */
 export const normaliserNom = (s) =>
   s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/œ/g, 'oe').replace(/æ/g, 'ae').replace(/[^a-z0-9]+/g, ' ').trim()
-/** Unités proposées dans le champ (texte libre permis). */
-export const UNITES_PROPOSEES = ['u', 'sac', 'kg', 't', 'm', 'ml', 'm2', 'm3', 'l', 'rouleau', 'palette', 'boîte', 'paquet', 'lot']
-
-/** Créer une référence : nom et unité obligatoires ; un nom qui existe déjà (même nom normalisé, active ou non) renvoie l'existante : on n'en crée pas d'autre. */
-export function verifierNouvelleReference(nom, unite, references) {
+/**
+ * Créer une référence : nom et unité obligatoires ; un nom qui existe déjà (même nom normalisé, active ou non) renvoie l'existante : on n'en crée pas d'autre.
+ * C2 : `unites` = la liste de la base (menu) : unité vide ou hors liste → « Choisis l’unité dans la liste. » ; absente (repli, liste illisible) : contrôles d'avant (vide, trop long).
+ */
+export function verifierNouvelleReference(nom, unite, references, unites = null) {
   const n = nom.replace(/\s+/g, ' ').trim()
   const u = unite.trim()
   if (!n || normaliserNom(n) === '') return { erreur: 'Le nom de l’article interne est obligatoire.' }
   if (n.length > LIMITES_REFERENCE.nom) return { erreur: `Le nom est trop long (${LIMITES_REFERENCE.nom} caractères au maximum).` }
   const existante = references.find((r) => normaliserNom(r.nom) === normaliserNom(n))
   if (existante) return { existante }
-  if (!u) return { erreur: 'Indique l’unité de référence (par exemple sac, kg, m2 ou u).' }
-  if (u.length > LIMITES_REFERENCE.unite) return { erreur: `L’unité est trop longue (${LIMITES_REFERENCE.unite} caractères au maximum).` }
+  const erreurU = erreurUnite(u, Array.isArray(unites) ? unites : null, LIMITES_REFERENCE.unite)
+  if (erreurU) return { erreur: erreurU }
   return { ok: { nom: n, unite_reference: u } }
 }
 export const phraseReferenceExistante = (r) =>

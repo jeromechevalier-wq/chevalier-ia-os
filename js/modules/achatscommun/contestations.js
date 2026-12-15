@@ -26,7 +26,7 @@ export const articleAvecReference = (x) => (x?.designation && x?.reference_fourn
 export const numeroFacture = (n) => texte(n) ?? 'sans numéro';
 
 // ------------------------------------------------------------------ Les unités, en mots
-const FEMININES = new Set(['palette', 'tonne', 'pièce', 'piece', 'unité', 'unite', 'boîte', 'boite', 'barre', 'plaque', 'heure', 'journée', 'journee', 'bobine', 'benne', 'livraison']);
+const FEMININES = new Set(['palette', 'tonne', 'pièce', 'piece', 'unité', 'unite', 'boîte', 'boite', 'barre', 'plaque', 'planche', 'heure', 'journée', 'journee', 'bobine', 'benne', 'livraison']);
 const MASCULINES = new Set(['sac', 'kg', 'g', 't', 'm', 'ml', 'm2', 'm²', 'm3', 'm³', 'l', 'litre', 'rouleau', 'seau', 'carton', 'lot', 'colis', 'paquet', 'bidon', 'pot', 'tube', 'jour', 'forfait', 'mètre', 'metre', 'kilo']);
 /** « la palette », « le sac », « l’unité » (sans unité connue), sinon « par <unité> » (le genre d'une unité inconnue ne se devine pas). */
 export function articleUnite(unite) {

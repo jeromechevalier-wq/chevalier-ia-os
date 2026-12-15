@@ -54,7 +54,7 @@ const FONCTIONS = [
   { nom: 'liste_unites_vente', ensemble: false, composite: false, vide: false, noms: [], modes: [], types: [] },
   { nom: 'normaliser_unite_vente', ensemble: false, composite: false, vide: false, noms: ['t'], modes: [], types: ['text'] },
 ];
-const UNITES = ['u', 'm', 'ml', 'm2', 'm3', 'cm', 'mm', 'km', 'kg', 'g', 't', 'l', 'cl', 'sac', 'rouleau', 'boite', 'palette', 'lot', 'forfait', 'h', 'jour', 'ens', 'paquet', 'carton', 'plaque', 'barre', 'botte', 'seau', 'bidon', 'cartouche', 'pot', 'tube', 'paire', 'kit', 'semaine', 'mois'];
+const UNITES = ['u', 'm', 'ml', 'm2', 'm3', 'cm', 'mm', 'km', 'kg', 'g', 't', 'l', 'cl', 'sac', 'rouleau', 'boite', 'palette', 'lot', 'forfait', 'h', 'jour', 'ens', 'paquet', 'carton', 'plaque', 'planche', 'barre', 'botte', 'seau', 'bidon', 'cartouche', 'pot', 'tube', 'paire', 'kit', 'semaine', 'mois'];
 const normaliserUnite = (t) => {
   const x = String(t ?? '').trim().toLowerCase().replace('²', '2').replace('³', '3').replace(/\s+/g, '');
   const y = { ensemble: 'ens', ensembles: 'ens', litre: 'l', piece: 'u', pièce: 'u' }[x] ?? x;

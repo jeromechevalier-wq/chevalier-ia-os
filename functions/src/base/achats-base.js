@@ -32,7 +32,9 @@
 //  6. journal : action, statut, code, durée ; jamais d'e-mail, d'identifiant, de valeur ni de message de `pg`.
 // Ce fichier n'importe ni `pg` ni le connecteur Cloud SQL (seul base/cloudsql.js les charge). Absent chez les clients (pas de Cloud SQL), comme basePorte.
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_N8N, exigerEssaiABlanc, refusEssaiABlancImpossible } from './porte-base.js';
-import { ErreurPorte, sqlRpc, resultatRpc } from './porte-requetes.js';
+import { ErreurPorte, sqlRpc, resultatRpc, estUniteInconnue, MESSAGE_UNITE_INCONNUE } from './porte-requetes.js';
+/** C2 : la phrase d'une unité hors liste (écrite dans porte-requetes.js, la même sur la voie /rpc). */
+export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
 import {
@@ -852,6 +854,8 @@ export function traduireErreurAchats(e, action = null, d = null) {
   // A1 : une clé étrangère absente (23503, par exemple un rapprochement vers un article qui n'existe plus) : le code que n8n rendait.
   if (code === '23503' && def?.cleEtrangere) { const [statut, message] = DETAILS_REFUS[def.cleEtrangere]; return new ErreurPorte(statut, def.cleEtrangere, message); }
   if (code === '42501') return new ErreurPorte(403, 'acces_base', MESSAGE_ACCES_BASE);
+  // C2 (15/12/2026) : une unité d'article interne hors liste, quelle que soit l'action (traduite sur le NOM de la contrainte). Tout autre 23514 reste « la base a un souci ».
+  if (estUniteInconnue(e)) return new ErreurPorte(400, 'unite_inconnue', MESSAGE_UNITE_INCONNUE);
   return new ErreurPorte(500, 'erreur_base', MESSAGE_SOUCI);
 }
 

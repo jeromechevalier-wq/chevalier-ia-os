@@ -83,10 +83,12 @@ export function creerDonneesAppli({ client, actions }) {
   }
   /** Les mêmes actions que le module Articles (corps identiques) : webhook chez Supabase, porte ailleurs. Réponse `{ ok, article_reference_id }`. */
   const creerReference = (nom, unite) => valeur(actions).appelerActionMetier('creer_article_reference', { nom: nomRange(nom), unite_reference: String(unite ?? '').trim() });
+  /** C2 : la liste fermée des unités d'un article interne (fonction liste_unites de la base, lecture seule ; menu de « + Article »). */
+  const lireUnites = () => valeur(client).appeler('liste_unites', {});
   const renommerReference = (id, nom) => valeur(actions).appelerActionMetier('renommer_reference', { article_reference_id: id, nom: nomRange(nom) });
 
   return {
     lireFournisseurs, lireFacturesFournisseur, lireChantiers, lireArticles, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, creerFournisseur, creerChantier, gestesFournisseur, enregistrerChantier, chargerFactures: factures.chargerFactures,
-    peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference,
+    peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference, lireUnites,
   };
 }

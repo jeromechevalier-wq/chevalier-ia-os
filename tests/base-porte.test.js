@@ -384,8 +384,8 @@ describe('3 ce que chaque voie peut faire', () => {
     }
     assert.ok(!LECTURES_ASSISTANT.includes('v_hausses_surcout_lignes'), '049 ne change pas la décision Q4 de C12');
   });
-  test('3.2 navigateur : seulement les fonctions de la liste (les 3 d\'origine et les 3 des préférences, 059) ; toute autre → 403', async () => {
-    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'lister_favoris_os', 'lister_preferences_personnes', 'retirer_preference_personne']);
+  test('3.2 et C2.6 navigateur : seulement les fonctions de la liste (les 3 d\'origine, les 3 des préférences, 059, et liste_unites, C2, le seul ajout) ; toute autre → 403', async () => {
+    assert.deepEqual([...RPC_NAVIGATEUR].sort(), ['basculer_favori_os', 'demander_ticket_n8n', 'enregistrer_preference_personne', 'liste_unites', 'lister_favoris_os', 'lister_preferences_personnes', 'retirer_preference_personne']);
     const p = porte();
     const r = await appeler(p, 'POST', '/rest/v1/rpc/rouvrir_facture', { entetes: NAV, corps: { p_id: 'u1' } });
     assert.equal(r.statut, 403);

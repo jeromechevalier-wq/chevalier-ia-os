@@ -3,6 +3,7 @@
  * Une association relie AU MOINS DEUX articles de fournisseurs qui sont « à peu près la même chose » ; elle porte un article interne (`articles_reference`).
  * Écritures : uniquement les actions n8n existantes (valider_rapprochement, dissocier_rapprochement, refuser_suggestion, renommer_reference, creer_article_reference).
  */
+import { codeDansListe } from '../achatscommun/unite-achat.js'
 import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, parUnite, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
 import { arrondiSurcout, ecartFort } from '../achatscommun/ecarts.js'
 import { formater } from '../achatscommun/formats-prix.js'
@@ -43,6 +44,22 @@ export function uniteDeCreation(xs) {
   const premiere = xs[0]?.article.unite?.trim() ?? ''
   const commune = premiere !== '' && xs.every((x) => normaliserUnite(x.article.unite) === normaliserUnite(premiere))
   return { unite: premiere, commune }
+}
+
+/**
+ * C2 (15/12/2026) : le champ « Unité de l'article interne » à la création (`{ unite, commune }` de uniteDeCreation), selon la liste des unités de la base. `unites` : undefined (en cours de lecture),
+ * null (illisible : repli), ou la liste. Rend { menu: true | false | 'repli', valeur } :
+ *   - liste lue, unité commune ET connue après normalisation (« PCE » partout) : pas de champ (comme avant), mais c'est le CODE qui part (« u », jamais « PCE ») ;
+ *   - liste lue, sinon : le menu, sur le code de l'unité lue si elle est dans la liste (« Sacs » → sac), sinon rien de choisi (« MTR ») ;
+ *   - liste illisible : le champ texte d'avant (toujours montré, même pour une unité commune : rien n'est bloqué), sur l'unité lue telle quelle ;
+ *   - en cours de lecture : pas encore de champ, rien qui parte.
+ */
+export function champUniteCreation({ unite = '', commune = false }, unites) {
+  if (unites === undefined) return { menu: false, valeur: '' }
+  if (!Array.isArray(unites)) return { menu: 'repli', valeur: String(unite ?? '').trim() }
+  const code = codeDansListe(unite, unites)
+  if (commune && code) return { menu: false, valeur: code }
+  return { menu: true, valeur: code }
 }
 
 export const TEXTE_SUGGESTIONS_REFUSEES = ' Les suggestions de l’IA décochées sont refusées.'

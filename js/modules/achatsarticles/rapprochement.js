@@ -17,6 +17,7 @@ import { idsDeJeton, jetonDeRapprochement, posteDeRapprochement } from '../achat
 import { cibleDeRetour, noterOrigine } from './origine-rapprochement.js';
 import { CLE_COMPTEUR_ARTICLES } from './compteur-menu.js';
 import { monterAssociation } from './ecran-association.js';
+import { chargeurUnitesBase } from '../achatscommun/menu-unite.js';
 import { remettreDissocie, remettreRefus, resultatDeSortie, sortirArticles } from './sorties.js';
 import { libelleSuivant, libelleVoirLaListe, DUREE_MESSAGE_SUIVANT_MS, groupesRestants, suivantOuvrable } from './rapprochement-logique.js';
 import { annoncerArticlesModifies } from './articles-modifies.js';
@@ -52,6 +53,9 @@ export function rendreRapprochement(conteneur, { refId = null, jeton, poste = nu
   let avecSuggestion = true; // l'IA a proposé cet article interne ? (sans mémoire d'origine : « Articles à grouper » ; fait à la main : « Articles »)
   const corps = h('div', { class: 'page page-rapprochement', dataset: { role: 'rapprochement-corps', module: 'achats' } });
   conteneur.replaceChildren(corps);
+  // C2 : la liste des unités de la base, lue une fois par ouverture de l'onglet (le menu « Unité de l'article interne »).
+  const obtenirUnites = chargeurUnitesBase();
+  void obtenirUnites();
 
   // ---------------------------------------------------------------- les gestes de l'onglet (coque), tous protégés : une erreur de la coque ne bloque jamais l'écran
   /** La liste d'où l'on vient : l'onglet « Nouvel article » CÈDE SA PLACE à cette liste ; le sous-onglet d'un article se ferme et on revient à la fiche de l'article. */
@@ -231,7 +235,7 @@ export function rendreRapprochement(conteneur, { refId = null, jeton, poste = nu
       lireVilles: (ids) => lireVilles(ids), lirePrix: (ids) => lirePrixArticles(ids), lireSurcouts: (ids) => lireSurcoutsArticles(ids),
       lireCalculs: (ids) => lireCalculsSurcout(ids), lireDetail: (ids) => lireDetailSurcout(ids),
       renommer: async (id, nom) => { await renommerReference(id, nom); },
-      creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id,
+      creerReference: async (nom, unite) => (await creerArticleReference(nom, unite)).article_reference_id, obtenirUnites,
       relireReferences: async () => (await relire()).references,
       valider: async (id, ref, k) => { try { await validerRapprochement(id, ref, k); } catch (e) { relireSiBesoin(e); throw e; } },
       sortir,

@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   analyserRoute, normaliserChemin, analyserRequete, analyserFiltre, listeIn, motifLike, sqlLecture, sqlCompte, sqlInsertion, sqlMiseAJour, sqlRpc,
-  resultatRpc, construireCatalogue, reponseErreur, lirePrefer, veutObjet, contentRange, cheminObjet, ErreurPorte, LIMITE_MAX,
+  resultatRpc, construireCatalogue, reponseErreur, lirePrefer, veutObjet, contentRange, cheminObjet, ErreurPorte, LIMITE_MAX, MESSAGE_UNITE_INCONNUE,
 } from '../functions/src/base/porte-requetes.js';
 
 const CATALOGUE = construireCatalogue(
@@ -232,5 +232,15 @@ describe('6 erreurs de la base', () => {
     }
     assert.equal(reponseErreur({ code: '22P02' }).statut, 400);
     assert.equal(reponseErreur(new Error('x')).statut, 500);
+  });
+  test('C2.5 /rpc (n8n) : unité hors liste d\'un article interne → 400 unite_inconnue, message exact ; un autre 23514 garde « Valeur refusée par la base. »', () => {
+    const pg = { code: '23514', constraint: 'articles_reference_unite_liste', message: 'new row for relation "articles_reference" violates check constraint "articles_reference_unite_liste"' };
+    const r = reponseErreur(pg);
+    assert.deepEqual(r, { statut: 400, corps: { code: 'unite_inconnue', message: 'Unité inconnue : choisis-la dans la liste.', details: null, hint: null } });
+    assert.equal(MESSAGE_UNITE_INCONNUE, 'Unité inconnue : choisis-la dans la liste.');
+    assert.ok(!JSON.stringify(r).includes('relation') && !JSON.stringify(r).includes('violates'), 'aucun texte de pg');
+    for (const autre of [{ code: '23514', constraint: 'articles_vente_unite_liste' }, { code: '23514', constraint: 'factures_montant_positif' }, { code: '23514' }]) {
+      assert.deepEqual(reponseErreur(autre), { statut: 400, corps: { code: '23514', message: 'Valeur refusée par la base.', details: null, hint: null } }, JSON.stringify(autre));
+    }
   });
 });
