@@ -86,6 +86,26 @@ const enVol = new Map();
  */
 let generationEcritures = 0;
 
+/**
+ * PERF1 · P1 : les POST qui ne sont PAS des écritures (fonctions de lecture, préférences d’affichage de la personne, demande de ticket, liens de PDF, actions de lecture de la porte, demandes d'« état ») :
+ * ils ne vident pas les instantanés des écrans. En cas de doute, un POST compte comme une écriture (l'écran relit : jamais d'état périmé montré pour rien).
+ */
+const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_os', 'liste_unites', 'demander_ticket_n8n',
+  // Préférences d'affichage de la personne (colonnes, vues) : elles ne changent aucune donnée lue par les écrans.
+  'enregistrer_preference_personne', 'retirer_preference_personne']);
+// Relecture Fable (PR 1158) : sur la porte, seulement les deux lectures connues (la recherche des achats ; la demande d'« état », sur les deux actions qui en ont une).
+const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats'
+  || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
+export function estEcriture(chemin, corps) {
+  const c = String(chemin).split('?')[0];
+  if (c.startsWith('/storage/v1/object/sign/')) return false;
+  const rpc = /^\/rest\/v1\/rpc\/([a-z0-9_]+)$/.exec(c);
+  if (rpc) return !RPC_DE_LECTURE.has(rpc[1]);
+  const action = /^\/action\/([a-z0-9_]+)$/.exec(c);
+  if (action) return !ACTION_DE_LECTURE(action[1], corps && typeof corps === 'object' ? corps : null);
+  return true;
+}
+
 function cleReseau(fetchImpl) {
   if (typeof fetchImpl !== 'function') return 'navigateur';
   if (!numerosReseau.has(fetchImpl)) numerosReseau.set(fetchImpl, prochainNumeroReseau++);
@@ -154,8 +174,24 @@ async function lectureCommune(cleFile, cleLecture, tache) {
 export function pendantUneEcriture(geste) {
   return async (...args) => {
     generationEcritures += 1;
-    try { return await geste(...args); } finally { generationEcritures += 1; }
+    try { return await geste(...args); } finally { generationEcritures += 1; annoncerEcriture(); }
   };
+}
+
+/**
+ * PERF1 · P1 : signal « une écriture vient de se terminer » (réussie ou non : une écriture en échec a pu écrire une partie). Les mémoires des écrans des Achats
+ * (js/modules/achatscommun/instantanes.js) s'y abonnent et oublient leurs instantanés : un écran rouvert après une écriture relit ses données au lieu de montrer l'ancien état.
+ * Aucune donnée n'y passe. Un écouteur en panne n'empêche pas les autres.
+ */
+const ecouteursEcriture = new Set();
+function annoncerEcriture() {
+  for (const f of [...ecouteursEcriture]) { try { f(); } catch { /* un écouteur en panne n'empêche pas les autres */ } }
+}
+/** S'abonne au signal des écritures ; rend la fonction pour se désabonner. */
+export function surEcritureFaite(f) {
+  if (typeof f !== 'function') return () => {};
+  ecouteursEcriture.add(f);
+  return () => { ecouteursEcriture.delete(f); };
 }
 
 /** État de la file (tests et repères de performance) : lectures en vol et en attente, toutes files confondues. */
@@ -207,7 +243,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     // Lecture : file de 3 et lectures identiques partagées. Écriture : tout de suite, et la génération change avant et après (une lecture d'avant n'est plus réutilisée).
     if (methode === 'GET' && corps === undefined) return lectureCommune(cleFile, JSON.stringify([url.toString(), cle, jeton, en]), envoyer);
     generationEcritures += 1;
-    try { return await envoyer(); } finally { generationEcritures += 1; }
+    try { return await envoyer(); } finally { generationEcritures += 1; if (estEcriture(chemin, corps)) annoncerEcriture(); }
   }
 
   /** L'envoi lui-même et la lecture de la réponse (une lecture garde sa place dans la file jusqu'à la réponse lue). */

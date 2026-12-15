@@ -7,6 +7,7 @@ import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran, lireAdresseFournisseurs, ROUTE_LISTE, ROUTE_NEGOCIATIONS } from './ecran.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
+import { memoireFournisseurs } from './memoire.js';
 import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
@@ -80,4 +81,4 @@ export function afficher(conteneur, segs, ctx = {}) {
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); }
+export function arreterEcrans() { quitter(); memoireFournisseurs.vider(); } // PERF1 · P1 : la mémoire des onglets est vidée (déconnexion, changement d'espace)

@@ -34,7 +34,13 @@ export const COLONNES = Object.freeze({
 async function clientParDefaut() {
   const { clientBase, connexionPrete } = await import('../../os/acces-base.js');
   await connexionPrete();
-  return clientBase();
+  dernierClient = clientBase();
+  return dernierClient;
+}
+let dernierClient = null;
+/** PERF1 · P1 : la clé de la base visée (adresse et espace, jamais de secret) pour la mémoire des écrans du module ; null tant qu'aucune lecture n'a eu lieu (rien n'est gardé). */
+export function cleBaseArticles() {
+  try { return dernierClient?.cleBase?.() ?? null; } catch { return null; }
 }
 
 /** 062 : le dictionnaire des noms courts de cette base (pour dire si le champ « Nom court » est grisé et chercher un doublon). Jamais d'exception : null si illisible. */

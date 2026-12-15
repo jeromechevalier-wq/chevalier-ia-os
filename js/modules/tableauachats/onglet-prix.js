@@ -384,6 +384,8 @@ export function rendrePrix(ctx, donnees, filtres) {
   /** Un geste de la personne sur la liste : l'avis s'efface, puis la liste se redessine. */
   function agir(refaireOutils = true) { effacerAvis(); dessiner(refaireOutils); }
   const zonePhrase = vues ? h('div', { class: 'ta-phrase-vue', dataset: { role: 'zone-phrase' } }) : null;
+  // PERF1 · P1 : « Données de HH:MM, relecture impossible. » (relecture d'arrière-plan ratée), texte d'aide sous la phrase du titre, comme sur les autres écrans.
+  const avisRelecture = ctx.relecture ? h('p', { class: 'aide', role: 'status', dataset: { role: 'relecture-impossible' } }, ctx.relecture) : null;
   /** La phrase sous le titre. Les lignes comptées sont celles AFFICHÉES (la liste ne se redessine pas après une décision : le nombre baisse, la ligne reste). */
   function phraseDeLaVue(groupes, baseVide = false) {
     const membres = membresDeLaVue();
@@ -418,7 +420,7 @@ export function rendrePrix(ctx, donnees, filtres) {
       etat.locaux = {}; etat.hausses = false; etat.discussion = false; etat.filtreEtat = null; etat.poids = []; etat.recherche = '';
       remplir(zonePhrase, phraseDeLaVue([], true));
       const indication = chantierFiltre ? 'Élargis la période ou retire le filtre Chantier.' : filtreHaut ? 'Élargis la période.' : '';
-      remplir(racine, incomplet, enListe(carte({ titre: liste ? 'Prix en hausse' : 'Prix et hausses', large: 'pleine', apres: zoneBoutonVue }, avisVue, zonePhrase,
+      remplir(racine, incomplet, enListe(carte({ titre: liste ? 'Prix en hausse' : 'Prix et hausses', large: 'pleine', apres: zoneBoutonVue }, avisVue, zonePhrase, avisRelecture,
         indication ? h('p', { class: 'ta-tuile-vide', role: 'status', dataset: { role: 'tuile-vide' } }, indication) : null,
         sansArticle > 0 ? h('p', { class: 'ta-sous' }, `${sansArticle} ${sansArticle === 1 ? 'ligne de facture n’est reliée' : 'lignes de facture ne sont reliées'} à aucun article : elles ne peuvent pas être suivies ici.`) : null)));
       notifierEtat();
@@ -733,7 +735,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     detailOuvert = d;
   }
   remplir(racine, incomplet, zoneAvisPoids, enListe(carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article fournisseur sans article interne garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un article interne : moyenne des variations de ses articles, pondérée par leur dépense). ${liste ? 'Clique sur une ligne pour ouvrir l’article : courbe, achats et décision, sur' : 'Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur'} les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine', apres: zoneBoutonVue },
-    ...(vues ? [avisVue, zonePhrase] : [h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles fournisseurs sans article interne), dont ${nbHausses} en hausse.`)]), zoneOutils,
+    ...(vues ? [avisVue, zonePhrase, avisRelecture] : [h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles fournisseurs sans article interne), dont ${nbHausses} en hausse.`), avisRelecture]), zoneOutils,
     corps, zoneDessous)));
   dessinPret = true;
   dessiner();

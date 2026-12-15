@@ -4,6 +4,7 @@
 import { h, vider } from '../../os/ui.js';
 import { naviguer, remplacerAdresse, lien } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
+import { memoireTableau } from './memoire.js';
 import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions, fichierSauvegardeResultats, fichierSauvegardeContestations, fichierSauvegardeResultatsContestations } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { FILTRE_HAUSSES } from './compteur-hausses.js';
@@ -66,7 +67,7 @@ function quitter() {
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); }
+export function arreterEcrans() { quitter(); memoireTableau.vider(); } // PERF1 · P1 : la mémoire des onglets est vidée (déconnexion, changement d'espace)
 
 export const ROUTE_PRIX_EN_HAUSSE = 'tableauachats/prix-en-hausse';
 const adresseListe = (id) => (id === vueDeSegmentsHausses([], true).vue ? ROUTE_PRIX_EN_HAUSSE : `${ROUTE_PRIX_EN_HAUSSE}/${id}`);
