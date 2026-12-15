@@ -16,7 +16,8 @@ export const PAGES_MAX = 20;
  * Jamais pour les POST (actions, fonctions, tickets, liens de PDF) : ils partent tout de suite.
  */
 export const LECTURES_SIMULTANEES_MAX = 3;
-/** Une lecture qui ne répond pas rend sa place au bout de ce délai (elle continue, mais ne bloque plus la file) : une panne de réseau ne fige jamais l'écran. */
+/** Une lecture qui ne répond pas est ANNULÉE au bout de ce délai : elle échoue (« reseau ») pour tous ceux qui l'attendaient, rend sa place et n'est plus partagée
+ *  (un « Réessayer » relance une vraie demande) : une panne de réseau ne fige jamais l'écran, et il n'y a jamais plus de 3 lectures en vol. */
 export const DELAI_PLACE_LECTURE_MS = 20000;
 
 export const MESSAGE_RECONNEXION = 'Reconnecte-toi : ton accès à la base n’est pas à jour. Déconnecte-toi puis reconnecte-toi ; si cela ne suffit pas, ton compte n’a pas encore reçu l’accès.';
@@ -118,8 +119,14 @@ function servir(file) {
       file.enCours -= 1;
       servir(file);
     };
-    minuteur = setTimeout(rendre, DELAI_PLACE_LECTURE_MS);
-    Promise.resolve().then(tache).then(ok, ko).finally(rendre);
+    const annulation = typeof AbortController === 'function' ? new AbortController() : null;
+    minuteur = setTimeout(() => {
+      // Lecture muette : annulée (le réseau du navigateur l'abandonne), rendue en échec à tous, place libérée. Une réponse qui arriverait après est ignorée.
+      try { annulation?.abort(); } catch { /* rien */ }
+      ko(new ErreurBase('La base ne répond pas, réessaie.', 'reseau'));
+      rendre();
+    }, DELAI_PLACE_LECTURE_MS);
+    Promise.resolve().then(() => tache(annulation?.signal ?? null)).then(ok, ko).finally(rendre);
   }
 }
 
@@ -196,7 +203,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     const url = new URL(`${racine}${chemin}`, origine);
     if (url.origin !== origine) throw new ErreurBase('Chemin refusé.', 'refus');
     if (requete) for (const [k, v] of requete) url.searchParams.append(k, v);
-    const envoyer = () => envoi(methode, url, cle, jeton, corps, en);
+    const envoyer = (signal = null) => envoi(methode, url, cle, jeton, corps, en, signal);
     // Lecture : file de 3 et lectures identiques partagées. Écriture : tout de suite, et la génération change avant et après (une lecture d'avant n'est plus réutilisée).
     if (methode === 'GET' && corps === undefined) return lectureCommune(cleFile, JSON.stringify([url.toString(), cle, jeton, en]), envoyer);
     generationEcritures += 1;
@@ -204,10 +211,10 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
   }
 
   /** L'envoi lui-même et la lecture de la réponse (une lecture garde sa place dans la file jusqu'à la réponse lue). */
-  async function envoi(methode, url, cle, jeton, corps, en) {
+  async function envoi(methode, url, cle, jeton, corps, en, signal) {
     let rep;
     try {
-      rep = await reseau(url.toString(), { method: methode, redirect: 'error', headers: { apikey: cle, Authorization: `Bearer ${jeton}`, Accept: 'application/json', ...(corps === undefined ? {} : { 'Content-Type': 'application/json' }), ...en }, ...(corps === undefined ? {} : { body: JSON.stringify(corps) }) });
+      rep = await reseau(url.toString(), { method: methode, redirect: 'error', headers: { apikey: cle, Authorization: `Bearer ${jeton}`, Accept: 'application/json', ...(corps === undefined ? {} : { 'Content-Type': 'application/json' }), ...en }, ...(corps === undefined ? {} : { body: JSON.stringify(corps) }), ...(signal ? { signal } : {}) });
     } catch { throw new ErreurBase('Connexion à la base impossible, réessaie.', 'reseau'); }
     if (rep.status === 401 || rep.status === 403) {
       // Message et code inchangés (« Reconnecte-toi », `reconnexion`) ; le code de la porte (ex. `lecture_refusee`, `acces_refuse`) est gardé à part, dans `codeServeur`
@@ -259,7 +266,8 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     let plein = false;
     let totalConnu = null; // total annoncé (1re page d'une base Supabase, dernière page permise) ; retenu pour décider d'arrêter les suivantes
     while (pages < pagesMax) {
-      // Sans tri, deux pages pourraient se chevaucher ou laisser des trous : on refuse de lire une 2e page.
+      // Sans tri, deux pages pourraient se chevaucher ou laisser des trous : on refuse de lire une 2e page. Derrière la porte (sans comptage, PERF1 · P4),
+      // une lecture SANS tri dont la 1re page est pleine finit donc en erreur : toute lecture qui peut dépasser une page doit donner un tri.
       if (pages >= 1 && cles.length === 0) throw new ErreurBase('Lecture sur plusieurs pages sans tri : refusée.', 'refus');
       // PERF1 · P4 : le comptage (`count=exact`) fait lancer la vue DEUX fois par la porte (lecture puis comptage). Il ne sert qu'à savoir s'il reste des pages :
       // derrière la porte, une page rend jusqu'à 1 000 lignes (le plafond de la porte, LIMITE_MAX, est celui de TAILLE_PAGE), donc « page non pleine = fin » suffit.

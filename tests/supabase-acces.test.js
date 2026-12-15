@@ -160,12 +160,24 @@ describe('corrections de la relecture', () => {
     assert.equal((await c.lire('t', { colonnes: ['i'], tailleLot: 2, tri: ['i'] })).lignes.length, 3);
     assert.equal(f.appels[0].init.headers.Prefer, undefined); // PERF1 · P4 : plus de comptage à la 1re page derrière la porte
   });
-  test('tailleLot borné à 1000 ; arrêt d’après Content-Range (total atteint)', async () => {
-    const { f, c } = client(() => ({ status: 200, corps: Array.from({ length: 1000 }, (_, i) => ({ i })), entetes: { 'Content-Range': '0-999/1000' } }));
-    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 5000 });
-    assert.equal(f.appels.length, 1);
+  test('tailleLot borné à 1000 ; derrière la porte (total seulement sur count=exact, comme elle) : arrêt à la page vide ; sans tri + page pleine = erreur', async () => {
+    // Faux serveur comme la porte : 1 000 lignes en tout ; le total n'est annoncé que si la demande porte `count=exact`.
+    const porte = (u, init) => {
+      const off = Number(u.searchParams.get('offset'));
+      const n = off === 0 ? 1000 : 0;
+      return { status: 200, corps: Array.from({ length: n }, (_, i) => ({ i })), entetes: init.headers.Prefer === 'count=exact' ? { 'Content-Range': `0-999/1000` } : { 'Content-Range': `${off}-${off + n - 1}/*` } };
+    };
+    const { f, c } = client(porte);
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 5000, tri: ['i'] });
+    assert.equal(f.appels.length, 2);
     assert.equal(f.appels[0].url.searchParams.get('limit'), '1000');
+    assert.equal(r.lignes.length, 1000);
     assert.equal(r.tronque, false);
+    await assert.rejects(client(porte).c.lire('t', { colonnes: ['i'], tailleLot: 5000 }), /sans tri/);
+    // Base Supabase (comptage à la 1re page) : une seule demande, comme avant.
+    const s = clientSupabase(porte);
+    assert.equal((await s.c.lire('t', { colonnes: ['i'], tailleLot: 5000 })).tronque, false);
+    assert.equal(s.f.appels.length, 1);
   });
   test('noms réservés refusés comme colonnes ; null et undefined refusés comme valeurs de filtre ; « * » littéral dans like', async () => {
     const { f, c } = client(() => ({ status: 200, corps: [] }));
@@ -544,20 +556,42 @@ describe('PERF1 · P4 · moins de lectures simultanées vers la base', async () 
     assert.equal(r.appels.length, 2);
   });
 
-  test('P4.8 une lecture qui ne répond jamais rend sa place au bout de DELAI_PLACE_LECTURE_MS (l’écran ne se fige pas)', async (t) => {
+  test('P4.8 une lecture qui ne répond jamais est annulée au bout de DELAI_PLACE_LECTURE_MS : échec « reseau » pour tous, la 4e ne part qu’après l’annulation', async (t) => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
     const r = reseauRetenu();
     const c = clientSur(r);
-    const bloquees = Array.from({ length: 3 }, (_, i) => c.lire(`muette_${i}`, { colonnes: ['id'] }));
+    const bloquees = Array.from({ length: 3 }, (_, i) => c.lire(`muette_${i}`, { colonnes: ['id'] }).then(() => 'ok', (e) => e.code));
+    const jointe = clientSur(r).lire('muette_0', { colonnes: ['id'] }).then(() => 'ok', (e) => e.code);
     const quatrieme = c.lire('suivante', { colonnes: ['id'] });
     await pause();
     assert.equal(r.appels.length, 3);
-    t.mock.timers.tick(DELAI_PLACE_LECTURE_MS);
+    t.mock.timers.tick(DELAI_PLACE_LECTURE_MS - 1);
     await pause();
-    assert.equal(r.appels.length, 4, 'la 4e lecture est partie');
+    assert.equal(r.appels.length, 3, 'avant le délai, la 4e attend');
+    t.mock.timers.tick(1);
+    await pause();
+    assert.equal(r.appels.length, 4, 'la 4e lecture part après l’annulation');
+    assert.deepEqual(await Promise.all([...bloquees, jointe]), ['reseau', 'reseau', 'reseau', 'reseau']);
+    assert.ok(r.appels.slice(0, 3).every((a) => a.init.signal?.aborted === true), 'les demandes muettes sont vraiment annulées');
     t.mock.timers.reset();
     await r.toutLiberer();
-    await Promise.all([...bloquees, quatrieme]);
+    await quatrieme;
+  });
+
+  test('P4.8b après l’annulation à 20 s, la même lecture relancée (« Réessayer ») repart : 2 demandes', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const r = reseauRetenu();
+    const premiere = clientSur(r).lire('muette', { colonnes: ['id'] }).then(() => 'ok', (e) => e.code);
+    await pause();
+    t.mock.timers.tick(DELAI_PLACE_LECTURE_MS);
+    assert.equal(await premiere, 'reseau');
+    assert.equal(etatLectures().identiquesEnVol, 0);
+    const reessai = clientSur(r).lire('muette', { colonnes: ['id'] });
+    await pause();
+    assert.equal(r.appels.length, 2);
+    t.mock.timers.reset();
+    await r.toutLiberer();
+    assert.deepEqual((await reessai).lignes, [{ table: '/rest/v1/muette' }]);
   });
 
   test('P4.9 deux réseaux différents (tests, faux réseau) ne partagent ni file ni lecture', async () => {

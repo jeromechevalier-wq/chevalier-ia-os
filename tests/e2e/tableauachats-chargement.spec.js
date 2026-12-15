@@ -81,7 +81,14 @@ test('P3.1 sur tableau/hausses, le menu ne relit pas v_hausses_a_traiter : la vu
   await expect(compteurMenu(page)).toBeVisible();
   expect(await compteurs(page, 'v_hausses_a_traiter')).toBe(0);
   // PERF1 · P4 (15/12/2026) : les deux lectures sont identiques ; lancées ensemble, la 2e rejoint la 1re encore en vol (js/os/supabase.js) : 1 ou 2 demandes selon le moment, jamais plus.
-  await expect.poll(() => lectures(page, 'v_hausses_a_traiter')).toBeGreaterThanOrEqual(1);
+  // On attend un nombre STABLE (deux relevés égaux à 300 ms d'écart) avant de le borner.
+  let precedent = -1;
+  await expect.poll(async () => {
+    const n = await lectures(page, 'v_hausses_a_traiter');
+    const stable = n >= 1 && n === precedent;
+    precedent = n;
+    return stable;
+  }, { intervals: [300] }).toBe(true);
   expect(await lectures(page, 'v_hausses_a_traiter')).toBeLessThanOrEqual(2);
 });
 
