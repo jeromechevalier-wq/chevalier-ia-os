@@ -240,13 +240,14 @@ function amenerSection(cible, options) {
 
 /** Raccourcis vers les sections d'une longue page (le CRM en a une douzaine) ; une section masquée (option éteinte) n'a pas de raccourci.
  *  Un bloc qui n'est pas une section peut aussi avoir son raccourci (attribut `data-raccourci`, déclaré dans le registre comme une section) ;
+ *  l'attribut `data-raccourci-titre` donne un libellé court au raccourci d'une section hors registre (PR AL : les pastilles tiennent sur une ligne à 1280 px) ;
  *  l'attribut `data-alerte` ajoute un petit point rouge au raccourci (« il manque quelque chose » dans ce bloc). */
 function raccourcis(item, zone) {
   const barre = h('nav', { class: 'reglages-raccourcis', 'aria-label': 'Dans cette page' });
   let signature = null;
   const maj = () => {
     const visibles = [...zone.querySelectorAll('section.carte-section[id], [data-raccourci][id]')].filter((el) => !el.hidden && !el.parentElement?.closest('details')); // une section rangée dans un bloc replié (ex. « Sauvegardes séparées » des Achats) n'a pas de raccourci
-    const lignes = visibles.map((el) => ({ id: el.id, titre: item.sections.find((s) => s.id === el.id)?.libelle ?? el.querySelector('h2')?.textContent ?? el.id, alerte: el.hasAttribute('data-alerte') }));
+    const lignes = visibles.map((el) => ({ id: el.id, titre: item.sections.find((s) => s.id === el.id)?.libelle ?? el.dataset.raccourciTitre ?? el.querySelector('h2')?.textContent ?? el.id, alerte: el.hasAttribute('data-alerte') }));
     barre.hidden = visibles.length < 3;
     const nouvelle = JSON.stringify(lignes);
     if (nouvelle === signature) return; // rien n'a changé pour la barre (ex. une frappe dans un champ) : on ne recrée pas les boutons, le focus reste

@@ -156,6 +156,16 @@ console.log('functions/partage/achats-logique.js, achats-controles.js, achats-de
 // J5 (07/12/2026) : l'identité attendue du destinataire, même règle à l'écran et pour l'assistant (fichier pur, sans import).
 copyFileSync(join(racine, 'js', 'modules', 'achatscommun', 'identite-destinataire.js'), join(destination, 'achats-identite.js'));
 
+// PR AL (15/12/2026) : la règle de saisie des « autres noms » du client (alias), la même à l'écran et dans la porte (base/alias-client.js). Ses deux seuls imports sont réécrits
+// vers les copies voisines ; tout autre import est refusé. PAS vers la plateforme clients (functions/src/base/ n'y existe pas).
+const aliasSaisie = readFileSync(join(racine, 'js', 'modules', 'achatscommun', 'alias-saisie.js'), 'utf8');
+if (/^import .*from '(?!\.\.\/achatsfactures\/controles\.js'|\.\/identite-destinataire\.js')/m.test(aliasSaisie)
+  || !aliasSaisie.includes("from '../achatsfactures/controles.js'") || !aliasSaisie.includes("from './identite-destinataire.js'")) {
+  throw new Error('js/modules/achatscommun/alias-saisie.js : seuls les imports de ../achatsfactures/controles.js et ./identite-destinataire.js sont attendus');
+}
+writeFileSync(join(destination, 'achats-alias-saisie.js'), aliasSaisie.replaceAll("from '../achatsfactures/controles.js'", "from './achats-controles.js'").replaceAll("from './identite-destinataire.js'", "from './achats-identite.js'"));
+console.log('functions/partage/achats-alias-saisie.js mis à jour (copie de js/modules/achatscommun/alias-saisie.js, imports réécrits)');
+
 // C12 (01/12/2026) : « ⓘ voir le calcul » du surcoût en deux montants. L'assistant (lister_hausses_achat) dit les MÊMES étapes, les mêmes mots et les mêmes arrondis
 // que l'écran : js/modules/achatscommun/calcul-surcout.js et ses deux seules dépendances, copiés à plat dans functions/partage/ (imports réécrits). Jamais lettres.js
 // (l'assistant nomme les fournisseurs). PAS vers la plateforme clients (functions/src/base/ n'y existe pas : pas de Cloud SQL).

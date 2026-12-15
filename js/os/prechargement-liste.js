@@ -128,6 +128,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/a-decider.js',
     'js/modules/achatscommun/a-negocier-donnees.js',
     'js/modules/achatscommun/a-negocier.js',
+    'js/modules/achatscommun/alias-client-carte.js',
+    'js/modules/achatscommun/alias-saisie.js',
     'js/modules/achatscommun/cadenas.js',
     'js/modules/achatscommun/calcul-surcout-donnees.js',
     'js/modules/achatscommun/calcul-surcout-vue.js',

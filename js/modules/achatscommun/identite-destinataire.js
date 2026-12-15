@@ -19,7 +19,8 @@ function luhn(chiffres) {
   }
   return somme % 10 === 0;
 }
-const texte = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, LONGUEUR_MAX) : '');
+/** Un texte rangé : espaces réduits, bords retirés, 120 caractères au plus (exporté pour la saisie des alias, alias-saisie.js). */
+export const texte = (v) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, LONGUEUR_MAX) : '');
 const textes = (v) => (Array.isArray(v) ? v.map(texte).filter(Boolean).slice(0, MOTS_MAX) : []);
 /** Un alias sûr : lettres latines, chiffres, espaces et ponctuation courante seulement (« Ωmega » ou « A+B » se confondraient avec d'autres noms une fois normalisés), au moins 3 lettres ou chiffres dont 2 lettres (« A », « 04 », « M. » reconnaîtraient n'importe qui). */
 export function aliasSur(a) {

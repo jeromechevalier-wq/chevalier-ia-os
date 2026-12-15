@@ -93,10 +93,12 @@ test('L5 notre lecture pas disponible : dit clairement, avec de quoi annuler', a
   await capturer(page, info, 'L5-pas-disponible');
 });
 
-test('L6 un autre compte que le titulaire : pas de section, aucune question à la porte', async ({ page }) => {
+test('L6 un autre compte que le titulaire : pas de section, aucune question à la porte sur la lecture', async ({ page }) => {
   await ouvrir(page, { titulaire: false });
   await expect(section(page)).toHaveCount(0);
-  expect(await page.evaluate(() => window.__appels)).toEqual([]);
+  // PR AL : la carte « Noms du client sur les factures », voisine, demande seulement si ce compte peut modifier (`alias_client_lire`) ; rien sur la lecture des factures.
+  await expect(page.locator('#reglages-alias-client')).toBeAttached();
+  expect(await page.evaluate(() => window.__appels.filter((a) => !a.chemin.startsWith('/action/alias_client_')))).toEqual([]);
 });
 
 test('L7 base Supabase : pas de section', async ({ page }) => {

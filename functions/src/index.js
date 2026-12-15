@@ -29,6 +29,7 @@ import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js'
 import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerServiceRegles } from './base/regles-ia.js';
 import { creerServiceEcarts } from './base/ecarts-lecture.js';
+import { creerServiceAliasClient } from './base/alias-client.js';
 import { creerServiceErreurs } from './base/erreurs-connues.js';
 import { creerServiceSuggestions } from './base/suggestions-articles.js';
 import { creerServicePrevisionnel } from './base/previsionnel-base.js';
@@ -267,6 +268,17 @@ const serviceErreursPorte = creerServiceErreurs({
   comptesJerome: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'erreurs_connues', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
+// Les « autres noms » du client sur ses factures (alias, PR AL du 15/12/2026) : quatre actions `alias_client_*`, écran seulement (ni n8n, ni robot ; l'outil de l'assistant viendra en PR AL-2).
+// Écriture du champ `identite_destinataire.alias` de reglages_maison/ecran (Firestore) et de sa ligne de journal dans le même lot ; personne contrôlée ICI (titulaire de la fiche ou compte
+// de Jérôme). Jamais dans `basePorteTest` (réglages Firestore partagés avec la production). Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
+const serviceAliasPorte = creerServiceAliasClient({
+  donnees,
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  comptesTitulaires: comptesJeromeSeul,
+  comptesJerome: COMPTES_BASE,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'alias_client', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour
 // et noter le résultat de la copie (réussie / échouée + une cause d'une liste fermée). Le connecteur qui dépose le fichier chez le client reste à construire (n8n, plus tard) : il n'écrit jamais dans la base. Le contrôle
 // des 36 heures (fonction planifiée plus bas) écrit une ligne de journal en ERREUR si la copie manque ; l'alerte e-mail est une alerte de journal (scripts/maison/alerte-copie-tresorerie.js, à lancer avec l'accord de Jérôme).
@@ -432,7 +444,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte],
+    servicesEcran: [serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

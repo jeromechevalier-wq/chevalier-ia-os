@@ -10,8 +10,9 @@
 //    source_devis (30/11/2026, facultatif) : où vivent les données du Devis ('sql' = base de l'espace, tout le reste = Firebase ; règle devisSurSql de js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    besoins (26/11/2026, facultatif) : 1 à 12 besoins du client (27/11/2026 : champs facultatifs `id` et `depart`), dessinés en village à l'accueil (js/os/maison-village.js) ; ABSENT = accueil d'avant.
 //    identite_destinataire (29/11/2026, PR A41, facultatif) : { nom, siret?, siren?, noms?, alias?, adresse_mots? } de l'entreprise qui REÇOIT les factures d'achat de cette maison
-//    (contrôle « Destinataire » des Achats : js/modules/achatscommun/identite-espace.js la range et la vérifie). Écrit par le SDK d'administration seulement, JAMAIS dans le dépôt.
-//    `alias` (13/12/2026) : noms sous lesquels le client est écrit sur ses factures (3 lettres ou chiffres au moins dont 2 lettres, lettres latines seulement).
+//    (contrôle « Destinataire » des Achats : js/modules/achatscommun/identite-espace.js la range et la vérifie). Écrit par le SDK d'administration seulement, JAMAIS dans le dépôt,
+//    SAUF `alias` (13/12/2026) : noms sous lesquels le client est écrit sur ses factures (3 lettres ou chiffres au moins dont 2 lettres, lettres latines seulement), écrit depuis le
+//    15/12/2026 par la porte `alias_client_*` (carte « Noms du client sur les factures » de Réglages > Achats) ; la mémoire de l'écran est mise à jour par `remplacerAliasEcran`.
 //    ABSENT = destinataire « non vérifié » (comme avant).
 //    achats_mise_en_service (11/12/2026) : champ retiré de la lecture le 12/12/2026 (l'IBAN n'est plus qu'une information) ; s'il existe encore dans une fiche, il est ignoré.
 //    configuration_crm (26/11/2026) : 'neutre' = la maison d'un client (étapes, phases, réglages et membres neutres, comme un espace de la plateforme) ;
@@ -73,6 +74,15 @@ export const besoinsEcranBrut = () => (Array.isArray(besoinsBrut) ? besoinsBrut.
 
 /** Valeur brute du champ `identite_destinataire` de `ecran` (copie ; undefined = champ absent ou null). Lue par js/modules/achatscommun/identite-espace.js. */
 export const identiteEcranBrut = () => copieFiche(identiteBrut);
+
+/**
+ * Après une écriture réussie par la porte `alias_client_*` : la liste `alias` rendue par la porte remplace celle de la mémoire, sans toucher aux autres clés de
+ * `identite_destinataire` (champ absent : il est créé avec `alias` seul). Les pastilles et l'Examiner voient le changement sans recharger la page.
+ */
+export function remplacerAliasEcran(liste) {
+  const alias = Array.isArray(liste) ? [...liste] : [];
+  identiteBrut = identiteBrut && typeof identiteBrut === 'object' && !Array.isArray(identiteBrut) ? { ...identiteBrut, alias } : { alias };
+}
 
 /** Valeur brute du champ `modules` de `ecran` (copie d'une liste ; undefined = champ absent ou null). Lue par js/os/maison-modules.js. */
 export const modulesEcranBrut = () => (Array.isArray(modulesBrut) ? [...modulesBrut] : modulesBrut);

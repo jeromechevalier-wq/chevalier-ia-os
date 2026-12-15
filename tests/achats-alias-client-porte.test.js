@@ -1,0 +1,432 @@
+// PR AL (15/12/2026) : la porte des « autres noms » du client (functions/src/base/alias-client.js) : droits par voie et par personne, écriture du seul champ
+// `identite_destinataire.alias` de reglages_maison/ecran avec sa ligne de journal dans le même lot, refus « nom d'un fournisseur » lu dans la base de l'espace, pannes.
+// Faux Firestore et faux PostgreSQL en mémoire, aucun réseau. Données INVENTÉES (exemple.test, « STE EXEMPLE 04 »…). Chaque test commence par le numéro du critère du brief AL.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { creerGestionnaireBasePorte, validerConfiguration } from '../functions/src/base/porte-base.js';
+import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
+import { egal } from '../functions/src/coeur/canonique.js';
+import {
+  creerServiceAliasClient, ACTIONS_ALIAS, ACTION_LIRE_ALIAS, ACTION_AJOUTER_ALIAS, ACTION_MODIFIER_ALIAS, ACTION_RETIRER_ALIAS,
+  SQL_A_NOM_COURT, SQL_NOMS_FOURNISSEURS, SQL_NOMS_FOURNISSEURS_COURTS,
+} from '../functions/src/base/alias-client.js';
+
+const ESPACE = 'espace-essai';
+const ORIGINE = 'https://site-essai.web.app';
+const CLE_N8N = 'n'.repeat(64);
+const CONFIG = validerConfiguration(JSON.stringify({
+  instance: 'projet-essai:europe-west9:base', base: 'chevalier_ia_essai_db', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: ESPACE,
+  bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [ORIGINE],
+}));
+const TITULAIRE = 'titulaire@exemple.test';
+const JEROME = 'proprietaire@exemple.test';   // la liste injectée remplace COMPTES_BASE
+const AUTRE = 'collegue@exemple.test';        // compte autorisé par la porte, pas titulaire (un « lecteur » ou un « éditeur » pour l'écran)
+const ECRAN = (email = TITULAIRE) => ({ voie: 'navigateur', email });
+const FICHE_ECRAN = () => ({
+  personnes: [{ email: TITULAIRE, nom: 'Titulaire' }], comptes_jerome_seul: [TITULAIRE], modules: ['achatsfactures'],
+  identite_destinataire: { nom: 'Société Exemple SARL', siren: '987654324', noms: ['EXEMPLE'], adresse_mots: ['rue exemple'], alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE'] },
+});
+const MAINTENANT = Date.UTC(2026, 11, 15, 11, 0, 0);
+
+/** Faux Firestore (même interface que coeur/donnees.js) : `update` par chemin pointé, `attendus` comparés comme le vrai (canonique.egal), lot entier ou rien. */
+function fauxFirestore(ecran = FICHE_ECRAN(), { panneEcriture = false, panneLecture = false, changerEntreDeux = null } = {}) {
+  const docs = new Map([['reglages_maison/ecran', ecran === null ? null : structuredClone(ecran)]]);
+  const lots = [];
+  let n = 0;
+  let lectures = 0;
+  return {
+    docs, lots, lectures: () => lectures,
+    ecran: () => docs.get('reglages_maison/ecran'),
+    async document(collection, id) {
+      lectures++;
+      if (panneLecture) throw new Error('UNAVAILABLE');
+      const d = docs.get(`${collection}/${id}`);
+      return d ? { ...structuredClone(d), id } : null;
+    },
+    nouvelId(collection) { n++; return `${collection.slice(4, 8)}_${n}`; },
+    async appliquer(ecritures, { attendus = [] } = {}) {
+      if (changerEntreDeux) { changerEntreDeux(docs); changerEntreDeux = null; }
+      if (panneEcriture) throw Object.assign(new Error('PERMISSION_DENIED titulaire@exemple.test'), { code: 7 });
+      for (const a of attendus) if (!egal(docs.get(`${a.collection}/${a.id}`) ?? null, a.avant)) throw Object.assign(new Error('conflit'), { code: 'conflit' });
+      const copie = new Map([...docs].map(([k, v]) => [k, v === null ? null : structuredClone(v)]));
+      for (const e of ecritures) {
+        const cle = `${e.collection}/${e.id}`;
+        if (e.type === 'set') copie.set(cle, structuredClone(e.donnees));
+        else if (e.type === 'update') {
+          const doc = copie.get(cle);
+          if (!doc) throw Object.assign(new Error('NOT_FOUND'), { code: 5 });
+          for (const [chemin, v] of Object.entries(e.donnees)) {
+            const morceaux = chemin.split('.');
+            let o = doc;
+            for (const m of morceaux.slice(0, -1)) { if (!o[m] || typeof o[m] !== 'object') o[m] = {}; o = o[m]; }
+            o[morceaux.at(-1)] = structuredClone(v);
+          }
+        } else throw new Error(`type inattendu ${e.type}`);
+      }
+      for (const [k, v] of copie) docs.set(k, v);
+      lots.push(ecritures);
+    },
+  };
+}
+
+/** Faux `pg` : les noms des fournisseurs de PLUSIEURS espaces ; seule la ligne de l'espace posé par la transaction (app.espace_id) est rendue (sécurité par ligne). */
+function fausseBase({ fournisseurs = [], agences = [], nomCourt = true, panne = false } = {}) {
+  const journal = [];
+  let espace = null;
+  let role = null;
+  const ouvrir = async () => {
+    if (panne) throw new Error('connexion impossible mdp-essai');
+    return {
+      async interroger(sql, valeurs) {
+        journal.push({ sql, valeurs });
+        if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
+        if (/^(begin|commit|rollback)/.test(sql)) return { rows: [] };
+        if (sql.startsWith('set local role')) { role = sql.split(' ').at(-1); return { rows: [] }; }
+        if (sql.startsWith("select set_config('app.espace_id'")) { espace = valeurs[0]; return { rows: [] }; }
+        const duBonEspace = (l) => l.espace === espace;
+        if (sql === SQL_A_NOM_COURT) return { rows: [{ a_nom_court: nomCourt }] };
+        if (sql === SQL_NOMS_FOURNISSEURS || sql === SQL_NOMS_FOURNISSEURS_COURTS) {
+          if (sql === SQL_NOMS_FOURNISSEURS_COURTS && !nomCourt) throw Object.assign(new Error('column "nom_court" does not exist'), { code: '42703' });
+          const f = fournisseurs.filter(duBonEspace);
+          return { rows: [...f.map((x) => ({ nom: x.nom })), ...agences.filter(duBonEspace).map((x) => ({ nom: x.nom_agence })), ...(sql === SQL_NOMS_FOURNISSEURS_COURTS ? f.map((x) => ({ nom: x.nom_court ?? null })) : [])] };
+        }
+        throw new Error(`requête inattendue : ${sql}`);
+      },
+      liberer() {},
+    };
+  };
+  const ouvertures = () => journal.filter((j) => /^begin/.test(j.sql)).length;
+  return { ouvrir, journal, ouvertures, role: () => role, lectureSeule: () => journal.some((j) => j.sql === 'begin read only') };
+}
+
+function service({ fs = fauxFirestore(), base = fausseBase(), titulaires = [TITULAIRE], jerome = [JEROME] } = {}) {
+  const evenements = [];
+  const s = creerServiceAliasClient({
+    donnees: fs, lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, comptesTitulaires: titulaires, comptesJerome: jerome,
+    maintenant: () => MAINTENANT, journal: (e) => evenements.push(e),
+  });
+  return { s, fs, base, evenements };
+}
+const refuse = (statut, code) => (e) => e.statut === statut && e.code === code && !/exemple\.test|mdp-essai|PERMISSION|UNAVAILABLE/i.test(String(e.message));
+const GESTES = [
+  [ACTION_AJOUTER_ALIAS, { nom: 'EXEMPLE SUD' }],
+  [ACTION_MODIFIER_ALIAS, { ancien: 'STE EXEMPLE 04', nom: 'STE EXEMPLE 05' }],
+  [ACTION_RETIRER_ALIAS, { nom: 'EXEMPLE MANOSQUE' }],
+];
+const aliasDe = (fs) => fs.ecran()?.identite_destinataire?.alias;
+
+describe('AL.11 droits au serveur : voie de l\'écran ET titulaire ou compte de Jérôme', () => {
+  test('AL.11 refusé : un compte autorisé non titulaire, pour ajouter, modifier et retirer (403 alias_reserve, rien d\'écrit, base non ouverte)', async () => {
+    for (const [action, corps] of GESTES) {
+      const { s, fs, base } = service();
+      await assert.rejects(s.executer(ECRAN(AUTRE), { action, ...corps }), refuse(403, 'alias_reserve'), action);
+      assert.equal(fs.lots.length, 0, action);
+      assert.equal(base.ouvertures(), 0, action);
+      assert.equal(fs.lectures(), 0, `${action} : refus avant toute lecture`);
+    }
+  });
+  test('AL.11 refusé : voie absente, inconnue, n8n, assistants (même le compte de Jérôme), robot de copie', async () => {
+    const voies = [undefined, 'inconnue', 'n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_copie', 'NAVIGATEUR'];
+    for (const voie of voies) {
+      for (const [action, corps] of GESTES) {
+        const { s, fs, base } = service();
+        await assert.rejects(s.executer({ voie, email: JEROME }, { action, ...corps }), (e) => e.statut === 403, `${voie} ${action}`);
+        assert.equal(fs.lots.length + base.ouvertures() + fs.lectures(), 0, `${voie} ${action}`);
+      }
+    }
+  });
+  test('AL.11 refusé : la liste des titulaires illisible, pour un compte qui n\'est que titulaire (jamais une erreur qui ouvre)', async () => {
+    const illisible = async () => { throw new Error('fiche illisible'); };
+    for (const [action, corps] of GESTES) {
+      const { s, fs } = service({ titulaires: illisible });
+      await assert.rejects(s.executer(ECRAN(TITULAIRE), { action, ...corps }), refuse(403, 'alias_reserve'), action);
+      assert.equal(fs.lots.length, 0);
+    }
+    const { s } = service({ titulaires: illisible });
+    assert.deepEqual(await s.executer(ECRAN(TITULAIRE), { action: ACTION_LIRE_ALIAS }), { ok: true, peut_modifier: false, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE'] });
+  });
+  test('AL.11 accepté : un titulaire ; le compte de Jérôme, même avec la liste des titulaires illisible ; casse et espaces ignorés', async () => {
+    for (const [email, titulaires] of [[TITULAIRE, [TITULAIRE]], [JEROME, async () => { throw new Error('illisible'); }], ['  Titulaire@Exemple.TEST ', [TITULAIRE]]]) {
+      const { s, fs } = service({ titulaires });
+      const r = await s.executer(ECRAN(email), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SUD' });
+      assert.deepEqual(r, { ok: true, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'EXEMPLE SUD'] }, email);
+      assert.equal(fs.lots.length, 1);
+      assert.equal((await s.executer(ECRAN(email), { action: ACTION_LIRE_ALIAS })).peut_modifier, true, email);
+    }
+  });
+  test('AL.11 alias_client_lire : refusé hors de la voie de l\'écran ; `peut_modifier` faux pour un compte non titulaire', async () => {
+    for (const voie of [undefined, 'n8n', 'assistant', 'assistant_claude', 'robot_copie']) {
+      const { s } = service();
+      await assert.rejects(s.executer({ voie, email: JEROME }, { action: ACTION_LIRE_ALIAS }), refuse(403, 'voie_refusee'), String(voie));
+    }
+    const { s } = service();
+    assert.deepEqual(await s.executer(ECRAN(AUTRE), { action: ACTION_LIRE_ALIAS }), { ok: true, peut_modifier: false, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE'] });
+  });
+  test('AL.11 essai à blanc : 400 demande_invalide, rien d\'écrit', async () => {
+    for (const [action, corps] of [[ACTION_LIRE_ALIAS, {}], ...GESTES]) {
+      const { s, fs } = service();
+      await assert.rejects(s.executer({ ...ECRAN(JEROME), aBlanc: true }, { action, ...corps }), refuse(400, 'demande_invalide'), action);
+      assert.equal(fs.lots.length, 0);
+    }
+    assert.equal(Object.hasOwn(service().s, 'actionsABlanc'), false);
+  });
+  test('AL.11 le refus de la personne (403) passe avant le contenu de la demande (400) : clé inconnue, nom trop long ou essai à blanc d\'un compte non titulaire', async () => {
+    const { s, fs } = service();
+    await assert.rejects(s.executer(ECRAN(AUTRE), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SUD', email: JEROME }), refuse(403, 'alias_reserve'));
+    await assert.rejects(s.executer(ECRAN(AUTRE), { action: ACTION_AJOUTER_ALIAS, nom: 'E'.repeat(121) }), refuse(403, 'alias_reserve'));
+    await assert.rejects(s.executer({ ...ECRAN(AUTRE), aBlanc: true }, { action: ACTION_RETIRER_ALIAS, nom: 'STE EXEMPLE 04' }), refuse(403, 'alias_reserve'));
+    await assert.rejects(s.executer({ voie: 'n8n', email: JEROME }, { action: ACTION_LIRE_ALIAS, voie: 'navigateur' }), refuse(403, 'voie_refusee'));
+    assert.equal(fs.lots.length + fs.lectures(), 0);
+  });
+  test('AL.11 clé inconnue ou action inconnue : 400 demande_invalide', async () => {
+    const { s, fs } = service();
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SUD', email: JEROME }), refuse(400, 'demande_invalide'));
+    await assert.rejects(s.executer(ECRAN(), { action: 'alias_client_tout' }), refuse(400, 'demande_invalide'));
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, voie: 'navigateur' }), refuse(400, 'demande_invalide'));
+    assert.equal(fs.lots.length, 0);
+  });
+  test('AL.11 e-mail non vérifié : la PORTE ENTIÈRE refuse avant le service (rien lu, rien écrit, base non ouverte)', async () => {
+    for (const [action, corps] of [[ACTION_LIRE_ALIAS, {}], ...GESTES]) {
+      const { s, fs, base } = service();
+      const g = porte({ s, base, email: TITULAIRE, verifie: false });
+      const r = await appelerHttp(g, 'POST', `/action/${action}`, { entetes: NAV, corps });
+      assert.equal(r.statut, 403, action);
+      assert.equal(fs.lectures() + fs.lots.length + base.ouvertures(), 0, action);
+    }
+  });
+});
+
+describe('AL.12 écriture et journal', () => {
+  test('AL.12 après un ajout, seul identite_destinataire.alias change ; crm_audit et crm_audit_avant de la forme attendue, dans le MÊME lot', async () => {
+    const { s, fs } = service();
+    const avant = fs.ecran();
+    await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: '  Exemple   Sud ' });
+    const apres = fs.ecran();
+    assert.deepEqual(apres, { ...avant, identite_destinataire: { ...avant.identite_destinataire, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'Exemple Sud'] } });
+    assert.equal(fs.lots.length, 1);
+    const [donnee, audit, copie] = fs.lots[0];
+    assert.deepEqual(donnee, { type: 'update', collection: 'reglages_maison', id: 'ecran', donnees: { 'identite_destinataire.alias': ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'Exemple Sud'] } });
+    assert.equal(audit.collection, 'crm_audit');
+    assert.equal(copie.collection, 'crm_audit_avant');
+    assert.equal(audit.id, copie.id);
+    assert.deepEqual(audit.donnees, {
+      operationId: audit.id, ordre: 1, date: new Date(MAINTENANT), acteur: TITULAIRE, via: 'ecran', outil: 'alias_client_ajouter', collection: 'reglages_maison', docId: 'ecran',
+      action: 'modifier', statut: 'succes', champsModifies: ['identite_destinataire.alias'],
+    });
+    assert.deepEqual(copie.donnees, {
+      operationId: audit.id, collection: 'reglages_maison', docId: 'ecran', avant: { alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE'] },
+      apres: { alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'Exemple Sud'] }, expireAt: new Date(MAINTENANT + 90 * 86_400_000),
+    });
+  });
+  test('AL.12 modifier remplace à la même place (outil alias_client_modifier) ; retirer enlève (outil alias_client_retirer)', async () => {
+    const { s, fs } = service();
+    assert.deepEqual((await s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: ' STE  EXEMPLE 04', nom: 'SARL EXEMPLE 04' })).alias, ['SARL EXEMPLE 04', 'EXEMPLE MANOSQUE']);
+    assert.equal(fs.lots[0][1].donnees.outil, 'alias_client_modifier');
+    assert.deepEqual((await s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'SARL EXEMPLE 04' })).alias, ['EXEMPLE MANOSQUE']);
+    assert.equal(fs.lots[1][1].donnees.outil, 'alias_client_retirer');
+    assert.deepEqual(aliasDe(fs), ['EXEMPLE MANOSQUE']);
+  });
+  test('AL.12 champ absent : créé avec la seule clé alias ; fiche absente : créée avec identite_destinataire.alias seul', async () => {
+    const sans = FICHE_ECRAN();
+    delete sans.identite_destinataire;
+    const a = service({ fs: fauxFirestore(sans) });
+    await a.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'STE EXEMPLE 04' });
+    assert.deepEqual(a.fs.ecran().identite_destinataire, { alias: ['STE EXEMPLE 04'] });
+    assert.deepEqual(a.fs.lots[0][2].donnees.avant, { alias: [] });
+    const b = service({ fs: fauxFirestore(null) });
+    await b.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'STE EXEMPLE 04' });
+    assert.deepEqual(b.fs.ecran(), { identite_destinataire: { alias: ['STE EXEMPLE 04'] } });
+  });
+  test('AL.12 liste changée entre la lecture et l\'écriture : 409 alias_liste_changee, rien d\'écrit ; ancien introuvable : même refus', async () => {
+    const fs = fauxFirestore(FICHE_ECRAN(), { changerEntreDeux: (docs) => { docs.get('reglages_maison/ecran').identite_destinataire.alias.push('AUTRE EXEMPLE'); } });
+    const { s } = service({ fs });
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SUD' }), refuse(409, 'alias_liste_changee'));
+    assert.equal(fs.lots.length, 0);
+    assert.deepEqual(aliasDe(fs), ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'AUTRE EXEMPLE']);
+    const b = service();
+    await assert.rejects(b.s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'NOM DISPARU', nom: 'EXEMPLE SUD' }), refuse(409, 'alias_liste_changee'));
+    await assert.rejects(b.s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'NOM DISPARU' }), refuse(409, 'alias_liste_changee'));
+    assert.equal(b.fs.lots.length, 0);
+  });
+  test('AL.12 modifier sans changement (même valeur rangée) : rien d\'écrit, réponse ok avec la liste', async () => {
+    const { s, fs } = service();
+    assert.deepEqual(await s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'STE EXEMPLE 04', nom: ' STE  EXEMPLE 04 ' }), { ok: true, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE'] });
+    assert.equal(fs.lots.length, 0);
+  });
+  test('AL.12 Firestore en panne (écriture refusée ou lecture impossible) : 503 alias_ecriture_impossible, rien d\'écrit', async () => {
+    const a = service({ fs: fauxFirestore(FICHE_ECRAN(), { panneEcriture: true }) });
+    await assert.rejects(a.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SUD' }), refuse(503, 'alias_ecriture_impossible'));
+    assert.deepEqual(aliasDe(a.fs), ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE']);
+    const b = service({ fs: fauxFirestore(FICHE_ECRAN(), { panneLecture: true }) });
+    await assert.rejects(b.s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'EXEMPLE MANOSQUE' }), refuse(503, 'alias_ecriture_impossible'));
+    assert.equal(b.fs.lots.length, 0);
+  });
+  test('AL.12 non-texte ou plus de 120 caractères : 400 demande_invalide (jamais coupé), avant toute lecture', async () => {
+    for (const nom of [null, 12, ['x'], { a: 1 }, 'E'.repeat(121)]) {
+      const { s, fs, base } = service();
+      await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom }), refuse(400, 'demande_invalide'), String(nom).slice(0, 10));
+      assert.equal(fs.lectures() + base.ouvertures() + fs.lots.length, 0);
+    }
+    const { s } = service();
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'E'.repeat(121), nom: 'EXEMPLE SUD' }), refuse(400, 'demande_invalide'));
+  });
+  test('AL.12 les règles de saisie sont rejouées au serveur : trop court, caractères, déjà dans la liste (le nom déjà déclaré dans `details`)', async () => {
+    const { s, fs } = service();
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'S4' }), refuse(400, 'alias_trop_court'));
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE + FILS' }), refuse(400, 'alias_caracteres'));
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Ste-Exemple 04' }), (e) => e.statut === 400 && e.code === 'alias_deja' && e.details === 'STE EXEMPLE 04');
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'EXEMPLE MANOSQUE', nom: 'Ste Exemple 04' }), (e) => e.code === 'alias_deja');
+    assert.equal(fs.lots.length, 0);
+  });
+  test('AL.12 le journal du serveur ne contient jamais le nom saisi ni l\'e-mail', async () => {
+    const ecrit = [];
+    const original = process.stdout.write;
+    process.stdout.write = function (morceau, ...reste) { ecrit.push(String(morceau)); return original.call(this, morceau, ...reste); };
+    let evenements;
+    try {
+      const r = service();
+      evenements = r.evenements;
+      await r.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SECRET SUD' });
+      await r.s.executer(ECRAN(AUTRE), { action: ACTION_RETIRER_ALIAS, nom: 'EXEMPLE SECRET SUD' }).catch(() => {});
+      await r.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Ste-Exemple 04' }).catch(() => {});
+    } finally { process.stdout.write = original; }
+    const tout = JSON.stringify(evenements) + ecrit.join('');
+    assert.doesNotMatch(tout, /SECRET|EXEMPLE 04|exemple\.test/i);
+    assert.deepEqual(evenements.map((e) => Object.keys(e).sort()), [['action', 'dureeMs', 'statut'], ['action', 'code', 'dureeMs', 'statut'], ['action', 'code', 'dureeMs', 'statut']]);
+    const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+    assert.match(index, /evenement: 'alias_client', action: e\?\.action, statut: e\?\.statut, code: e\?\.code, dureeMs: e\?\.dureeMs/);
+  });
+});
+
+describe('AL.9 dix au plus, comptés sur la liste BRUTE', () => {
+  test('AL.9 un 11e nom est refusé (409 alias_trop_nombreux), même appelé directement ; une entrée mal formée compte', async () => {
+    const dix = Array.from({ length: 10 }, (_, i) => `EXEMPLE NUMERO ${i + 1}`);
+    const fiche = FICHE_ECRAN();
+    fiche.identite_destinataire.alias = dix;
+    const a = service({ fs: fauxFirestore(fiche) });
+    await assert.rejects(a.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE ONZE' }), (e) => e.statut === 409 && e.code === 'alias_trop_nombreux' && e.message === '10 noms au plus : retire-en un pour en ajouter un autre.');
+    assert.equal(a.fs.lots.length, 0);
+    const brut = FICHE_ECRAN();
+    brut.identite_destinataire.alias = [...dix.slice(0, 9), 42];
+    const b = service({ fs: fauxFirestore(brut) });
+    await assert.rejects(b.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE ONZE' }), refuse(409, 'alias_trop_nombreux'));
+    const c = service({ fs: fauxFirestore(fiche) });
+    assert.equal((await c.s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'EXEMPLE NUMERO 1', nom: 'EXEMPLE UN' })).alias.length, 10, 'modifier à 10 reste permis');
+  });
+});
+
+describe('AL.15 nom d\'un fournisseur : lu dans la base de l\'espace, avant toute écriture', () => {
+  const FOURNISSEURS = [
+    { espace: ESPACE, nom: 'Matériaux du Sud SAS', nom_court: 'MATSUD' },
+    { espace: ESPACE, nom: 'SARL', nom_court: null },
+    { espace: 'autre-espace', nom: 'Négoce Voisin', nom_court: null },
+  ];
+  const AGENCES = [{ espace: ESPACE, nom_agence: 'Agence Exemple Nord' }, { espace: 'autre-espace', nom_agence: 'Agence Voisine' }];
+  const base = (o = {}) => fausseBase({ fournisseurs: FOURNISSEURS, agences: AGENCES, ...o });
+  test('AL.15 refus C pour un nom, un nom court ou un nom d\'agence de l\'espace, y compris avec une autre forme juridique', async () => {
+    for (const nom of ['MATÉRIAUX DU SUD', 'SARL Materiaux du Sud', 'Matsud', 'AGENCE EXEMPLE NORD']) {
+      const { s, fs } = service({ base: base() });
+      await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom }), (e) => e.statut === 400 && e.code === 'alias_fournisseur'
+        && e.message === '⚠ Ce nom est celui d’un fournisseur : impossible, sinon ses factures seraient prises pour les tiennes.', nom);
+      assert.equal(fs.lots.length, 0);
+    }
+    const { s } = service({ base: base() });
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'STE EXEMPLE 04', nom: 'Matériaux-du-Sud' }), refuse(400, 'alias_fournisseur'));
+  });
+  test('AL.15 la base est lue en lecture seule, sous le rôle de la porte, dans l\'espace de la configuration ; aucune ligne écrite', async () => {
+    const b = base();
+    const { s } = service({ base: b });
+    await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SUD' });
+    assert.equal(b.lectureSeule(), true);
+    assert.equal(b.role(), 'porte');
+    assert.ok(b.journal.every((j) => !/^\s*(insert|update|delete)/i.test(j.sql)));
+  });
+  test('AL.15 un fournisseur au nom essentiel vide est ignoré ; un fournisseur d\'un AUTRE espace ne compte pas ; sans la colonne nom_court (avant 062) : nom et agences', async () => {
+    for (const nom of ['NEGOCE VOISIN', 'AGENCE VOISINE']) {
+      const { s } = service({ base: base() });
+      assert.equal((await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom })).ok, true, nom);
+    }
+    const { s } = service({ base: base({ nomCourt: false }) });
+    assert.equal((await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'MATSUD' })).ok, true, 'sans la colonne, le nom court n\'existe pas');
+    const t = service({ base: base({ nomCourt: false }) });
+    await assert.rejects(t.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Materiaux du Sud' }), refuse(400, 'alias_fournisseur'));
+  });
+  test('AL.15 base illisible : 503 alias_verification_impossible, RIEN d\'écrit (ni lu dans Firestore) ; retirer ne lit pas la base', async () => {
+    const { s, fs } = service({ base: base({ panne: true }) });
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE SUD' }), refuse(503, 'alias_verification_impossible'));
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'STE EXEMPLE 04', nom: 'EXEMPLE SUD' }), refuse(503, 'alias_verification_impossible'));
+    assert.equal(fs.lots.length, 0);
+    assert.deepEqual((await s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'STE EXEMPLE 04' })).alias, ['EXEMPLE MANOSQUE']);
+  });
+});
+
+// ---------------------------------------------------------------- la porte HTTP entière
+const reponse = () => ({
+  statut: null, entetes: {}, corps: undefined,
+  status(s) { this.statut = s; return this; },
+  set(k, v) { if (typeof k === 'object') Object.assign(this.entetes, k); else this.entetes[k] = v; return this; },
+  send(b) { this.corps = b; return this; }, end() { return this; },
+  json() { return JSON.parse(this.corps); },
+});
+async function appelerHttp(g, methode, url, { entetes = {}, corps } = {}) {
+  const h = Object.fromEntries(Object.entries(entetes).map(([k, v]) => [k.toLowerCase(), v]));
+  const res = reponse();
+  await g({ method: methode, originalUrl: url, url, headers: h, body: corps, get: (n) => h[n.toLowerCase()] }, res);
+  return res;
+}
+function porte({ s, base, email = TITULAIRE, verifie = true }) {
+  return creerGestionnaireBasePorte({
+    lireConfiguration: async () => CONFIG, lireCleN8n: async () => CLE_N8N, ouvrirConnexion: base.ouvrir, originesParDefaut: () => [ORIGINE], stockage: {},
+    verifierJeton: async () => ({ email, email_verified: verifie, role: 'authenticated', espace_base: ESPACE }),
+    estCompteAutorise: async () => true,
+    servicesEcran: [s],
+  });
+}
+const NAV = { Authorization: 'Bearer bon', Origin: ORIGINE };
+
+describe('AL.11 la porte HTTP : branchement, n8n refusé, essai à blanc refusé', () => {
+  test('AL.11 les quatre actions sont servies à l\'écran ; le code du refus réservé arrive tel quel ; n8n refusé avant le service', async () => {
+    const { s, fs, base } = service();
+    const g = porte({ s, base });
+    const lu = await appelerHttp(g, 'POST', `/action/${ACTION_LIRE_ALIAS}`, { entetes: NAV, corps: {} });
+    assert.equal(lu.statut, 200);
+    assert.deepEqual(lu.json(), { ok: true, peut_modifier: true, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE'] });
+    const aj = await appelerHttp(g, 'POST', `/action/${ACTION_AJOUTER_ALIAS}`, { entetes: NAV, corps: { nom: 'EXEMPLE SUD' } });
+    assert.equal(aj.statut, 200);
+    assert.deepEqual(aj.json().alias, ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'EXEMPLE SUD']);
+    const autre = porte({ s, base, email: AUTRE });
+    const refus = await appelerHttp(autre, 'POST', `/action/${ACTION_RETIRER_ALIAS}`, { entetes: NAV, corps: { nom: 'EXEMPLE SUD' } });
+    assert.equal(refus.statut, 403);
+    assert.equal(refus.json().code, 'alias_reserve');
+    const avant = fs.lots.length;
+    for (const [action, corps] of [[ACTION_LIRE_ALIAS, {}], ...GESTES]) {
+      const r = await appelerHttp(g, 'POST', `/action/${action}`, { entetes: { 'X-Porte-Cle': CLE_N8N }, corps });
+      assert.equal(r.statut, 403, action);
+    }
+    assert.equal(fs.lots.length, avant);
+    const blanc = await appelerHttp(g, 'POST', `/action/${ACTION_AJOUTER_ALIAS}`, { entetes: { ...NAV, 'X-Porte-Essai-A-Blanc': 'true' }, corps: { nom: 'EXEMPLE OUEST' } });
+    assert.equal(blanc.statut >= 400 && blanc.statut < 500, true);
+    assert.equal(fs.lots.length, avant);
+    for (const nom of ['alias_client_', 'alias_client_tout', 'alias_lire']) assert.equal((await appelerHttp(g, 'POST', `/action/${nom}`, { entetes: NAV, corps: {} })).statut, 404, nom);
+  });
+  test('AL.11 l\'ensemble du service : quatre actions gelées, préfixe « alias_client_ », écran seulement', () => {
+    const { s } = service();
+    assert.deepEqual([...s.actions], ['alias_client_lire', 'alias_client_ajouter', 'alias_client_modifier', 'alias_client_retirer']);
+    assert.ok(Object.isFrozen(s.actions));
+    assert.deepEqual(ACTIONS_ALIAS, s.actions);
+    assert.equal(s.prefixe, 'alias_client_');
+    assert.equal(s.ecranSeulement, true);
+  });
+  test('AL.11 branché dans basePorte seulement : jamais dans basePorteTest ; absent chez les clients (functions-plateforme)', () => {
+    const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+    assert.match(index, /servicesEcran: \[[^\]]*serviceAliasPorte\]/);
+    assert.match(index, /comptesTitulaires: comptesJeromeSeul,\s*\n\s*comptesJerome: COMPTES_BASE,/);
+    const test = index.slice(index.indexOf('export const basePorteTest'));
+    assert.doesNotMatch(test.slice(0, test.indexOf('\nexport const', 10)), /alias/i);
+    assert.doesNotMatch(readFileSync(new URL('../functions/src/base/porte-serveur-test.js', import.meta.url), 'utf8'), /alias-client|serviceAlias/);
+    assert.equal(existsSync(new URL('../functions-plateforme/src/base', import.meta.url)), false);
+    const parcourir = (dossier) => readdirSync(dossier, { withFileTypes: true, recursive: true }).filter((f) => f.isFile() && f.name.endsWith('.js') && !f.parentPath.includes('node_modules')).map((f) => `${f.parentPath}/${f.name}`);
+    for (const f of parcourir(new URL('../functions-plateforme', import.meta.url).pathname)) assert.doesNotMatch(readFileSync(f, 'utf8'), /alias-client|alias-saisie/, f);
+  });
+});
