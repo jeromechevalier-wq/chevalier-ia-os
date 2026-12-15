@@ -261,6 +261,13 @@ Décision de Jérôme du 12/12/2026 (« les virements ne sont pas faits avec not
 - **Partout pareil** : une seule fonction (`controleIban`, `js/modules/achatsfactures/controles.js`) pour la page Examiner, les cartes, le volet, l'export et l'assistant (serveur MCP).
 - **Retiré** : « J'ai vérifié / J'ai appelé », « L'IBAN est exact », « L'IBAN est faux », « Le fournisseur a changé d'IBAN », « Saisir l'IBAN », la case « vérifié par téléphone » et le champ IBAN de « + Fournisseur », les statuts vérifié / à vérifier / suspect / ancien / faux / masqué, le cadre « IBAN suspects », la colonne et le filtre « État », le champ `achats_mise_en_service` (jamais lu), les alertes « IBAN changé », « IBAN partagé » et « IBAN déclaré faux ailleurs » et sa fenêtre, les contrôles de format d'IBAN. Les tables et vues déjà installées dans les bases restent en place, vides ou ignorées (aucune migration).
 
+## « Je reconnais ce nouvel IBAN » : le serveur (PR A2-2, 15/12/2026, migration 093 installée)
+
+Rien de visible à l'écran dans cette PR (le bouton vient avec A2-3). Ce qui existe :
+- **Le contrôle** (`controleIban`, option interne `ibansReconnus`, jamais une 6e position) : l'ordre est « gris et clé fausse » (inchangés), puis « ≥ 2 acceptées » (vert « déjà utilisé »), puis **IBAN reconnu pour CE fournisseur** (vert « IBAN reconnu le JJ/MM/AAAA », même sans historique), puis la suite d'avant. Les phrases restent des constantes ; le détail (IBAN masqués, nombres de factures, `reconnaissable`, origine de la reconnaissance) est dans des champs à part. Une reconnaissance dont la facture d'origine est refusée ou de test est ignorée.
+- **Deux portes, écran seulement** (`reconnaitre_iban`, `retirer_iban_reconnu`, dans `functions/src/base/achats-base.js`) : la personne est l'adresse vérifiée, l'IBAN et le SIREN ne viennent jamais de la demande (l'étape `preparer` les relit en base, SIREN affiché, TVA française convertie en SIREN, TVA de l'UE sinon). Refusées à n8n, aux assistants et aux robots ; **aucun outil MCP en V1** (45 outils). Base non installée : « pas encore installés ».
+- **Lecture** : seule la vue `v_ibans_reconnus` est lue (navigateur et assistant) ; la table n'est dans aucune liste de la porte.
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :

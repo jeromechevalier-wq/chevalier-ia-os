@@ -35,6 +35,7 @@ import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAge
 import { normaliser } from '../../partage/achats-logique.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES } from './achats-base.js';
+import { lireIbansReconnus } from './ibans-reconnus.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE } from '../../partage/achats-pastilles.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout, etapesCalculSurcout } from '../../partage/achats-calcul-surcout.js';
@@ -496,8 +497,10 @@ export function creerAssistantAchats({
       if (tests.size) meme = meme.map((a) => (tests.has(a.id) ? { ...a, test: true } : a));
     }
     const lignes = (await lire('lignes_facture', { colonnes: COLONNES_LIGNE, filtres: [['facture_id', `eq.${f.id}`]], tri: ['position'] })).lignes;
+    // A2-2 : les IBAN reconnus du fournisseur (SIREN affiché, sinon TVA de l'UE), comme l'écran ; vue absente (093 pas installée) : liste vide, vue regardée dans le catalogue avant toute requête.
+    const ibansReconnus = await lireIbansReconnus(lire, f);
     // L'acceptation n'utilise que les alertes à motif : « même contenu » n'en est pas une, ses lectures sont inutiles ici.
-    return { meme, lignes, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };
+    return { meme, lignes, ibansReconnus, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };
   }
 
   /**
@@ -632,7 +635,7 @@ export function creerAssistantAchats({
         depassements: await lireDepassementsPrix(lire, facture.id),
       };
     });
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { contenu: { ...ctx.contenu, test } });
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { contenu: { ...ctx.contenu, test }, ibansReconnus: ctx.ibansReconnus });
     const pdf = f.fichier_path ? await lienPdf(config, f.fichier_path) : { pdf: 'absent' };
     return {
       facture: {
@@ -854,7 +857,7 @@ export function creerAssistantAchats({
     if (chantierId && !chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
     if (chantier && !chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
     // Alertes RECALCULÉES par le serveur, exactement comme l'écran (examiner.js : controlesDe + alertesDeDecision).
-    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue());
+    const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { ibansReconnus: ctx.ibansReconnus });
     const nom = alerteNomFournisseur(f.fournisseur, agence.fournisseur?.nom);
     const alertes = nom ? [...alertesAffichees(controles), nom] : alertesAffichees(controles);
     if (alertes.length && !motifValide(motif ?? '')) {

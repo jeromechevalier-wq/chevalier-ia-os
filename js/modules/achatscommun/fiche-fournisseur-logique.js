@@ -1,7 +1,7 @@
 // Logique PURE de la fiche d'un fournisseur des Achats (A53, 29/11/2026) : DÉPLACÉE telle quelle de js/modules/achatsfactures/logique-appli.js (qui la redonne à l'identique),
 // pour que l'écran Fournisseurs ouvre LA MÊME fiche que le volet de l'application Factures (règle A5 : un module Achats n'importe pas un autre module ; achatscommun est permis).
 // Aucun import de la coque, aucun réseau, aucun écran. Testée par tests/achatsfactures-appli.test.js (par logique-appli.js) et tests/achats-fiche-fournisseur.test.js.
-import { normaliserIban, ibanPartiel, ibanMasque } from '../achatsfactures/controles.js';
+import { normaliserIban, ibanPartiel, ibanMasque, masquerIban } from '../achatsfactures/controles.js';
 import { LIMITE_NOM_COURT_FOURNISSEUR, RAISON_NOM_COURT_ABSENT, RAISON_NOM_COURT_SUPABASE, normaliserSaisieNomCourt } from './noms-courts.js';
 import { champSousCadenas, cadenasFerme } from './cles-metier.js';
 
@@ -18,12 +18,8 @@ export function initiales(nom) {
   return choisis.map((m) => [...m][0].toUpperCase()).join('') || '?';
 }
 
-/** IBAN masqué (« FR76 •••• 0189 ») : on ne montre jamais l'IBAN entier dans une liste ou une alerte. */
-export function masquerIban(iban) {
-  const n = normaliserIban(iban);
-  if (!n) return '—';
-  return n.length < 9 ? n : `${n.slice(0, 4)} •••• ${n.slice(-4)}`;
-}
+/** IBAN masqué (« FR76 •••• 0189 ») : défini dans achatsfactures/controles.js (copié au serveur), ré-exporté ici sans changement (A2-2 : une seule définition). */
+export { masquerIban };
 
 /** Jour (AAAA-MM-JJ) d'un horodatage, en heure de Paris ; une date sans heure est gardée telle quelle. */
 export function jourParis(valeur) {
