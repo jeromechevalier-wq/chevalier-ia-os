@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, describe } from 'node:test';
-import { creerClient, adresseHttps, ErreurBase, MESSAGE_RECONNEXION, PAGES_MAX, TAILLE_PAGE } from '../js/os/supabase.js';
+import { creerClient, adresseHttps, ErreurBase, MESSAGE_RECONNEXION, PAGES_MAX, TAILLE_PAGE, REFUS_RESERVES } from '../js/os/supabase.js';
 
 const BASE = ['https', '://base-essai.invalid'].join('');
 const connexion = () => ({ adresseBase: BASE, clePublique: 'cle-publique-inventee', espace: 'essai', webhooks: {} });
@@ -362,5 +362,16 @@ describe('P2 · comptage seulement à la première page (optimisation du chargem
     const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
     assert.equal(f.appels.length, 3);
     assert.equal(r.lignes.length, 9);
+  });
+});
+
+describe('AL.16 refus réservé des autres noms du client (PR AL, 15/12/2026)', () => {
+  test('AL.16 « alias_reserve » est dans REFUS_RESERVES : un 403 de ce code ne dit pas « Reconnecte-toi », il garde son code', async () => {
+    assert.ok(REFUS_RESERVES.includes('alias_reserve'));
+    assert.ok(REFUS_RESERVES.includes('moteur_lecture_reserve'));
+    const { c } = client(async () => ({ status: 403, corps: { code: 'alias_reserve', message: 'Seul le titulaire de l’espace peut changer ces noms.' } }));
+    await assert.rejects(c.action('alias_client_ajouter', { nom: 'STE EXEMPLE 04' }), (e) => e instanceof ErreurBase && e.code === 'refus' && e.codeServeur === 'alias_reserve' && e.message !== MESSAGE_RECONNEXION);
+    const autre = client(async () => ({ status: 403, corps: { code: 'acces_refuse', message: 'Accès à la base refusé.' } }));
+    await assert.rejects(autre.c.action('alias_client_ajouter', { nom: 'STE EXEMPLE 04' }), (e) => e.code === 'reconnexion' && e.message === MESSAGE_RECONNEXION);
   });
 });

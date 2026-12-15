@@ -12,8 +12,8 @@ export const PAGES_MAX = 20;
 export const MESSAGE_RECONNEXION = 'Reconnecte-toi : ton accès à la base n’est pas à jour. Déconnecte-toi puis reconnecte-toi ; si cela ne suffit pas, ton compte n’a pas encore reçu l’accès.';
 export const MESSAGE_MODE_TEST = 'Mode test : aucun appel réseau réel.';
 
-/** Les refus 403 d'une action qui disent « réservé » (et non « reconnecte-toi »). */
-const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve']);
+/** Les refus 403 d'une action qui disent « réservé » (et non « reconnecte-toi »). `alias_reserve` (PR AL, 15/12/2026) : les autres noms du client, titulaire seul. */
+export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve']);
 /** Erreur lisible. `code` : « reconnexion », « connexion », « reseau », « refus », « reponse », « adresse », « mode_test ». */
 export class ErreurBase extends Error {
   /** `detail` : le champ « details » d'un refus de la base (ex. « ticket_trop_de_demandes », « favori_cle_inconnue »). */
