@@ -14,6 +14,8 @@ import { ROUTE_TABLEAU } from './logique.js';
 
 /** Largeur de chaque colonne de la feuille (colgroup, feuille façon Excel du 15/12/2026). */
 const LARGEURS = Object.freeze({ nom: '22%', sens: '11%', famille: '11%', salaires: '10%', fournisseur: '18%', lignes: '8%', activite: '12%', actions: '8%' });
+/** Largeur minimale lisible de chaque colonne, en pixels (étape B) : au-dessous, le cadre défile en travers, la colonne des sociétés reste figée à gauche. */
+const MINIMUMS = Object.freeze({ nom: 240, sens: 130, famille: 130, salaires: 100, fournisseur: 220, lignes: 100, activite: 150, actions: 130 });
 
 /** Monte l'écran. `donnees` (donnees.js), `verifier` (l'accès à la base). Rend la fonction d'arrêt. */
 export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces }) {
@@ -70,7 +72,7 @@ export function rendreSocietes(conteneur, { donnees, verifier = verifierAcces })
         return;
       }
       zone.replaceChildren(feuilleExcel({
-        colonnes: Object.entries(T.colonnes).map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id] })), lignes: lignes.map(dessinerLigne), classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone',
+        colonnes: Object.entries(T.colonnes).map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id], min: MINIMUMS[id] })), lignes: lignes.map(dessinerLigne), classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone',
       }).element);
     }
   }

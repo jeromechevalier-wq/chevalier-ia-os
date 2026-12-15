@@ -565,3 +565,29 @@ test('A.7 en thème clair, la feuille est identique à celle du thème sombre (f
   expect(releves['clair-societes']).toEqual(releves['sombre-societes']);
   expect(releves['clair-repetitions']).toEqual(releves['sombre-repetitions']);
 });
+
+// ————— Feuille façon Excel, étape B (15/12/2026) : le cadre défile dans les deux sens, la ligne des titres et la colonne des noms restent figées. En thème sombre, la feuille ET ses cases
+// figées restent blanches (aucune case sombre), le texte garde au moins 4,5:1 ; le bord de la zone figée est un trait gris (--feuille-trait-fort), pas une couleur du thème. —————
+test('B7 thème sombre, cadre défilé dans les deux sens : la feuille et ses cases figées restent blanches, contraste ≥ 4,5:1', async ({ page }) => {
+  await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS(), societes: SOCIETES_A, fournisseursLibres: [], repetitions: REPETITIONS_A });
+  await montrerMois(page, '2026-12');
+  const defiler = () => page.evaluate(() => { const c = document.querySelector('.feuille-excel-cadre'); c.scrollLeft = c.scrollWidth; c.scrollTop = c.scrollHeight; return c.scrollLeft; });
+  expect(await defiler(), 'le cadre défile en travers à 1280 px').toBeGreaterThan(0);
+  const cases = await casesDeLaFeuille(page);
+  casesBlanchesEtTexteFonce(cases);
+  // Les cases figées (titres et colonne des noms) : fond clair aussi, opaques.
+  const figees = await page.evaluate(() => [...document.querySelectorAll('table.feuille-excel thead th, table.feuille-excel tbody td:first-child')].map((el) => getComputedStyle(el).backgroundColor));
+  for (const f of figees) expect.soft(f, 'case figée opaque, jamais sombre').not.toMatch(/rgba\(.*, 0(\.\d+)?\)$|rgb\((\d{1,2}), (\d{1,2}), (\d{1,2})\)/);
+  expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel'), 'mois défilé, thème sombre').toEqual([]);
+  const traits = await page.evaluate(() => ({ colonne: getComputedStyle(document.querySelector('table.feuille-excel tbody td:first-child'), '::before').backgroundColor, titres: getComputedStyle(document.querySelector('table.feuille-excel thead th'), '::after').backgroundColor }));
+  expect(traits).toEqual({ colonne: 'rgb(154, 154, 154)', titres: 'rgb(154, 154, 154)' });
+  await capturerFeuille(page, 'B7-tableau-defile-sombre');
+  for (const route of ['societes', 'repetitions']) {
+    await page.goto(page.url().replace(/#.*$/, `#/tresorerie/${route}`));
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
+    await expect(page.locator('table.feuille-excel tbody tr').first()).toBeVisible();
+    await defiler();
+    casesBlanchesEtTexteFonce(await casesDeLaFeuille(page));
+    expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel'), `${route} défilé, thème sombre`).toEqual([]);
+  }
+});
