@@ -20,8 +20,8 @@
 --   Les deux gestes s'ouvrent par tresorerie_entrer() (rôle porte, voie écran, personne listée) et se ferment par tresorerie_sortir() ; aucune n'appelle une autre fonction qui entre ou sort
 --   (seule l'aide interne tresorerie_decouper_interne est appelée). Droits : rôle porte seulement ; aucun robot ; jamais de suppression.
 --
--- Refus (P0001, « detail ») : acces_refuse, ligne_introuvable, ligne_retiree, meme_ligne, relier_pas_achats, relier_autre_invalide, relier_autre_societe, relier_deja_engagee, et ceux de
--- tresorerie_decouper_interne (parts_invalides). Retour arrière : scripts/101-revenir.sql (retire les deux gestes, n'efface rien). Prouvée par le test 99b_tresorerie_doublons.sql (et 51, 56, 01, 14, 83).
+-- Refus (P0001, « detail ») : acces_refuse, ligne_introuvable, ligne_retiree, meme_ligne, relier_pas_achats, relier_autre_invalide, relier_autre_societe, relier_deja_engagee,
+-- relier_montant_non_lu, relier_sans_echeance, relier_parts_invalides (au lieu du parts_invalides du découpage), paire_invalide. Retour arrière : scripts/101-revenir.sql (retire les deux gestes, n'efface rien). Prouvée par le test 99b_tresorerie_doublons.sql (et 51, 56, 01, 14, 83).
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
@@ -108,11 +108,14 @@ declare
   v_i integer := 0;
   v_id uuid;
   v_raison text := 'Reliée à la facture reçue par les Achats';
+  v_detail text;
 begin
   if p_ligne_achats is null or p_ligne_autre is null then perform public.tresorerie_refuser('ligne_introuvable', 'Ligne introuvable'); end if;
   if p_ligne_achats = p_ligne_autre then perform public.tresorerie_refuser('meme_ligne', 'Choisis deux lignes différentes'); end if;
   -- Les deux lignes verrouillées dans l'ordre des identifiants (comme tresorerie_fusionner_societes) : deux gestes croisés ne s'attendent pas l'un l'autre.
   perform 1 from public.tresorerie_lignes where id in (p_ligne_achats, p_ligne_autre) order by id for update;
+  -- Puis leurs parts actives (même ordre), AVANT tout contrôle et toute lecture : un paiement noté en même temps attend la fin du geste.
+  perform 1 from public.tresorerie_echeances where ligne_id in (p_ligne_achats, p_ligne_autre) and remplacee_le is null order by id for update;
   select * into v_a from public.tresorerie_lignes where id = p_ligne_achats;
   if not found then perform public.tresorerie_refuser('ligne_introuvable', 'Ligne introuvable'); end if;
   select * into v_b from public.tresorerie_lignes where id = p_ligne_autre;
@@ -120,6 +123,10 @@ begin
   if v_a.archive_le is not null or v_b.archive_le is not null then perform public.tresorerie_refuser('ligne_retiree', 'Cette ligne est retirée'); end if;
   if v_a.origine <> 'achats' or v_a.facture_id is null then
     perform public.tresorerie_refuser('relier_pas_achats', 'La première ligne doit être une facture reçue par les Achats');
+  end if;
+  -- Le montant de la facture n'a pas été lu : la ligne gardée n'aurait aucun montant.
+  if (select f.montant_ttc from public.factures f where f.id = v_a.facture_id) is null then
+    perform public.tresorerie_refuser('relier_montant_non_lu', 'La facture n''a pas pu être lue : complète-la dans les Achats, puis relie.');
   end if;
   if v_b.facture_id is not null or v_b.origine = 'achats' then
     perform public.tresorerie_refuser('relier_autre_invalide', 'La seconde ligne doit être une ligne saisie, reprise ou une dépense qui revient');
@@ -131,24 +138,26 @@ begin
   select count(*) into v_nb_a from public.tresorerie_echeances e where e.ligne_id = p_ligne_achats and e.remplacee_le is null;
   if v_nb_a <> 1 or exists (select 1 from public.tresorerie_echeances e where e.ligne_id = p_ligne_achats and e.remplacee_le is null
                                                                    and (e.regle_le is not null or e.delegation or e.delegation_payee_le is not null)) then
-    perform public.tresorerie_refuser('relier_deja_engagee', 'La facture des Achats a déjà un paiement noté : on ne la relie pas. Retire à la main la ligne en trop.');
+    perform public.tresorerie_refuser('relier_deja_engagee', 'La facture des Achats a déjà un paiement noté : la liaison est refusée. Retire à la main la ligne en trop.');
   end if;
   select count(*) into v_nb_b from public.tresorerie_echeances e where e.ligne_id = p_ligne_autre and e.remplacee_le is null;
+  if v_nb_b = 0 then
+    perform public.tresorerie_refuser('relier_sans_echeance', 'La ligne saisie n''a aucune part à reprendre : la liaison est refusée.');
+  end if;
 
-  if v_nb_b <= 1 then
+  if v_nb_b = 1 then
     -- a. Une seule part : l'échéance de la ligne des Achats prend SUR PLACE le paiement et la date de l'autre ligne (la date lue sur la facture est gardée).
     select * into v_ea from public.tresorerie_echeances e where e.ligne_id = p_ligne_achats and e.remplacee_le is null for update;
     select * into v_eb from public.tresorerie_echeances e where e.ligne_id = p_ligne_autre and e.remplacee_le is null;
-    if found then
-      update public.tresorerie_echeances
-         set date_saisie = v_eb.date_saisie, regle_le = v_eb.regle_le, coche_le = v_eb.coche_le, coche_par = v_eb.coche_par, moyen = v_eb.moyen,
-             delegation = v_eb.delegation, delegation_payee_le = v_eb.delegation_payee_le
-       where id = v_ea.id;
-    end if;
+    -- Une date ou un moyen absents de la ligne saisie ne vident pas ceux de la ligne des Achats.
+    update public.tresorerie_echeances
+       set date_saisie = coalesce(v_eb.date_saisie, v_ea.date_saisie), regle_le = v_eb.regle_le, coche_le = v_eb.coche_le, coche_par = v_eb.coche_par,
+           moyen = coalesce(v_eb.moyen, v_ea.moyen), delegation = v_eb.delegation, delegation_payee_le = v_eb.delegation_payee_le
+     where id = v_ea.id;
     perform public.tresorerie_historiser('relier', p_ligne_achats, v_ea.id, null, null, null,
       jsonb_build_object('date_saisie', v_ea.date_saisie, 'regle_le', v_ea.regle_le, 'coche_le', v_ea.coche_le, 'coche_par', v_ea.coche_par, 'moyen', v_ea.moyen,
                          'delegation', v_ea.delegation, 'delegation_payee_le', v_ea.delegation_payee_le, 'urgent', v_a.urgent, 'pont_fige', v_a.pont_fige),
-      jsonb_build_object('date_saisie', v_eb.date_saisie, 'regle_le', v_eb.regle_le, 'coche_le', v_eb.coche_le, 'coche_par', v_eb.coche_par, 'moyen', v_eb.moyen,
+      jsonb_build_object('date_saisie', coalesce(v_eb.date_saisie, v_ea.date_saisie), 'regle_le', v_eb.regle_le, 'coche_le', v_eb.coche_le, 'coche_par', v_eb.coche_par, 'moyen', coalesce(v_eb.moyen, v_ea.moyen),
                          'delegation', coalesce(v_eb.delegation, false), 'delegation_payee_le', v_eb.delegation_payee_le, 'urgent', v_a.urgent or v_b.urgent, 'pont_fige', true,
                          'ligne_reliee_id', p_ligne_autre));
   else
@@ -156,7 +165,16 @@ begin
     -- puis chaque part neuve prend, dans l'ordre des rangs, le paiement de la part correspondante.
     select jsonb_agg(jsonb_build_object('montant', e.montant, 'date', coalesce(e.date_saisie, e.date_lue)::text) order by e.rang) into v_parts
       from public.tresorerie_echeances e where e.ligne_id = p_ligne_autre and e.remplacee_le is null;
-    v_r := public.tresorerie_decouper_interne(p_ligne_achats, v_parts, 'relier');
+    begin
+      v_r := public.tresorerie_decouper_interne(p_ligne_achats, v_parts, 'relier');
+    exception when sqlstate 'P0001' then
+      -- Les parts de la ligne saisie ne se recopient pas (une part sans montant, par exemple) : une phrase propre à « relier », pas celle du découpage.
+      get stacked diagnostics v_detail = pg_exception_detail;
+      if v_detail = 'parts_invalides' then
+        perform public.tresorerie_refuser('relier_parts_invalides', 'Les parts de la ligne saisie ne peuvent pas être recopiées : corrige-les (un montant pour chaque part), puis relie.');
+      end if;
+      raise;
+    end;
     for v_eb in select e.* from public.tresorerie_echeances e where e.ligne_id = p_ligne_autre and e.remplacee_le is null order by e.rang loop
       v_id := (v_r -> 'parts' -> v_i ->> 'id')::uuid;
       v_i := v_i + 1;
@@ -193,6 +211,11 @@ begin
   v_a := least(p_ligne_a, p_ligne_b);
   v_b := greatest(p_ligne_a, p_ligne_b);
   if (select count(*) from public.tresorerie_lignes l where l.id in (v_a, v_b)) <> 2 then perform public.tresorerie_refuser('ligne_introuvable', 'Ligne introuvable'); end if;
+  -- Une paire est toujours une facture reçue par les Achats ET une autre ligne (saisie, reprise ou qui revient), comme celles que la recherche propose.
+  if (select count(*) filter (where l.origine = 'achats' and l.facture_id is not null) from public.tresorerie_lignes l where l.id in (v_a, v_b)) <> 1
+     or (select count(*) filter (where l.facture_id is null and l.origine <> 'achats') from public.tresorerie_lignes l where l.id in (v_a, v_b)) <> 1 then
+    perform public.tresorerie_refuser('paire_invalide', 'Une paire est faite d''une facture reçue par les Achats et d''une autre ligne.');
+  end if;
   insert into public.tresorerie_pas_doublons (ligne_a, ligne_b) values (v_a, v_b)
     on conflict on constraint tresorerie_pas_doublons_paire_unique do nothing
     returning id into v_id;

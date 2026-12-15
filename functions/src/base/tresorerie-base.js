@@ -55,7 +55,6 @@ export const MESSAGES_TRESORERIE = Object.freeze({
   conflit: 'Cette société existe déjà.',
   conflit_autre: 'Cet enregistrement existe déjà : recharge la page.',
   sauvegarde_pas_installee: 'La sauvegarde complète n\'est pas encore installée sur la base : le bouton « Excel » du tableau marche toujours.',
-  doublons_pas_installes: 'La recherche des doublons n\'est pas encore installée sur la base.',   // T2 : l'écran n'affiche alors AUCUN bandeau (pas une panne)
 });
 
 // Les refus de la base (code `detail` des fonctions de la PR 1) : statut et phrase en français simple, jamais le texte de `pg` (qui peut citer une valeur).
@@ -102,8 +101,11 @@ export const REFUS_BASE = Object.freeze({
   relier_pas_achats: [409, 'La première ligne doit être une facture reçue par les Achats : recharge la page.'],
   relier_autre_invalide: [409, 'La seconde ligne doit être une ligne saisie, une dépense qui revient ou une ligne reprise du classeur.'],
   relier_autre_societe: [409, 'Ces deux lignes ne sont pas de la même société : on ne les relie pas.'],
-  relier_deja_engagee: [409, 'La facture des Achats a déjà un paiement noté : on ne la relie pas. Retire à la main la ligne en trop.'],
-  doublons_pas_installes: [503, 'La recherche des doublons n\'est pas encore installée sur la base.'],
+  relier_deja_engagee: [409, 'La facture des Achats a déjà un paiement noté : la liaison est refusée. Retire à la main la ligne en trop.'],
+  relier_montant_non_lu: [409, 'La facture n\'a pas pu être lue : complète-la dans les Achats, puis relie.'],
+  relier_sans_echeance: [409, 'La ligne saisie n\'a aucune part à reprendre : la liaison est refusée.'],
+  relier_parts_invalides: [409, 'Les parts de la ligne saisie ne peuvent pas être recopiées : corrige-les (un montant pour chaque part), puis relie.'],
+  paire_invalide: [409, 'Une paire est faite d\'une facture reçue par les Achats et d\'une autre ligne : recharge la page.'],
 });
 const refus = (statut, code) => new ErreurPorte(statut, code, MESSAGES_TRESORERIE[code]);
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
@@ -188,12 +190,14 @@ export const SQL_DOUBLON = 'select distinct on (e.ligne_id) e.ligne_id::text as 
 export const ECART_DOUBLON = 0.10;
 /** Le bandeau dit « 200 et plus » au-delà : la requête lit une paire de plus que la borne. */
 export const DOUBLONS_MAX = 200;
-/** La migration 101 est-elle en place ? (la table des paires ET la règle « même société ») : sinon refus `doublons_pas_installes`, que l'écran traite comme « pas de bandeau ». */
-export const SQL_DOUBLONS_INSTALLES = "select (to_regclass('public.tresorerie_pas_doublons') is not null and to_regprocedure('public.tresorerie_meme_societe(uuid,uuid)') is not null) as installee";
+/** La migration 101 est-elle en place ? (la table des paires, la règle « même société » ET « relier » ouvert à la porte : après 101-revenir, plus de bandeau). Sinon la lecture répond
+ * `{ ok: true, installee: false, paires: [] }` : l'écran n'affiche aucun bandeau (pas une panne). `has_function_privilege` sur un oid absent rend NULL (jamais une erreur). */
+export const SQL_DOUBLONS_INSTALLES = "select (to_regclass('public.tresorerie_pas_doublons') is not null and to_regprocedure('public.tresorerie_meme_societe(uuid,uuid)') is not null "
+  + "and coalesce(has_function_privilege('porte', to_regprocedure('public.tresorerie_relier(uuid,uuid)'), 'execute'), false)) as installee";
 // Une ligne par paire (A, B). A : ligne des Achats non retirée (numéro, date et montant lus dans les Achats). B : ligne non retirée d'origine saisie, reprise ou repetition, sans facture.
 // Même société (tresorerie_meme_societe, la règle de la base écrite une fois). Paire absente des « deux factures ». Puis :
 //  - « numero » : les deux numéros non vides et égaux (comme SQL_DOUBLON : sans la casse ni les espaces autour) ;
-//  - « mois » : PAS deux numéros non vides et différents ; même mois entre la date de la facture A et (la date de pièce de B OU la date d'une échéance active de B) ; montants à $1 près
+//  - « mois » : A ou B sans numéro, OU B ligne qui revient (elle recopie souvent un ancien numéro) ; deux montants à zéro ne sont jamais « proches » ; même mois entre la date de la facture A et (la date de pièce de B OU la date d'une échéance active de B) ; montants à $1 près
 //    (|A - B| <= $1 × le plus grand). A sans date ou sans montant lus : n'entre que par le numéro.
 // Pour chaque ligne : « echeance » = la plus proche date des parts actives non payées (sinon la dernière date de paiement) ; « payee » = toutes les parts actives réglées.
 const ETAT_ECHEANCES = '(select min(coalesce(e.date_saisie, e.date_lue)) filter (where e.regle_le is null) as prochaine, max(e.regle_le) as dernier, '
@@ -207,7 +211,8 @@ export const SQL_DOUBLONS_POSSIBLES = 'with a as (select l.id, f.fournisseur as 
   + `(not ${NUMERO_VIDE('a.numero')} and not ${NUMERO_VIDE('b.numero')} and lower(btrim(a.numero)) = lower(btrim(b.numero))) as meme_numero `
   + 'from a join b on true where '
   + `((not ${NUMERO_VIDE('a.numero')} and not ${NUMERO_VIDE('b.numero')} and lower(btrim(a.numero)) = lower(btrim(b.numero))) `
-  + `or ((${NUMERO_VIDE('a.numero')} or ${NUMERO_VIDE('b.numero')}) and a.date_piece is not null and a.montant is not null and b.montant is not null `
+  + `or ((${NUMERO_VIDE('a.numero')} or ${NUMERO_VIDE('b.numero')} or b.origine = 'repetition') and a.date_piece is not null and a.montant is not null and b.montant is not null `
+  + 'and greatest(abs(a.montant), abs(b.montant)) > 0 '
   + "and (date_trunc('month', b.date_piece) = date_trunc('month', a.date_piece) or exists (select 1 from public.tresorerie_echeances e where e.ligne_id = b.id and e.remplacee_le is null "
   + "and date_trunc('month', coalesce(e.date_saisie, e.date_lue)) = date_trunc('month', a.date_piece))) "
   + 'and abs(abs(a.montant) - abs(b.montant)) <= $1::numeric * greatest(abs(a.montant), abs(b.montant)))) '
@@ -567,15 +572,16 @@ const LECTURES = Object.freeze({
       })),
     }),
   },
-  // T2 : les doublons possibles du bandeau. Migration 101 absente : refus `doublons_pas_installes` (l'écran n'affiche rien), jamais une panne.
+  // T2 : les doublons possibles du bandeau. Migration 101 absente : `installee: false` et aucune paire (l'écran n'affiche rien), jamais une panne.
   tresorerie_lire_doublons: {
     cles: [],
     valider: () => ({}),
     async lire(cx) {
-      if ((await cx.interroger(SQL_DOUBLONS_INSTALLES)).rows[0]?.installee !== true) throw refus(503, 'doublons_pas_installes');
+      if ((await cx.interroger(SQL_DOUBLONS_INSTALLES)).rows[0]?.installee !== true) return null;
       return (await cx.interroger(SQL_DOUBLONS_POSSIBLES, [String(ECART_DOUBLON)])).rows;
     },
-    construire: (rows) => ({ ok: true, plus: rows.length > DOUBLONS_MAX, paires: rows.slice(0, DOUBLONS_MAX).map(paireDeDoublon) }),
+    construire: (rows) => (rows === null ? { ok: true, installee: false, plus: false, paires: [] }
+      : { ok: true, installee: true, plus: rows.length > DOUBLONS_MAX, paires: rows.slice(0, DOUBLONS_MAX).map(paireDeDoublon) }),
   },
   // « Celle-ci existe déjà ? » : même société (ou même nom) et même numéro. Ne bloque jamais : l'écran avertit seulement.
   tresorerie_chercher_doublon: {

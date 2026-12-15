@@ -244,6 +244,43 @@ begin
     'T2.B4 : et ne ressuscite pas la ligne retirée');
 end $$;
 
+-- ------------------------------------------------------------------ T2.B5 (mise en place) : une facture au montant non lu, une ligne saisie sans part active, une ligne saisie sans date ni moyen
+reset role;
+select pg_temp.entrer('espace-a', 'bob@exemple.test');
+insert into t99b (cle, id) values ('f12', pg_temp.facture('Société A', 'FA-12', null)), ('f13', pg_temp.facture('Société A', 'FA-13', 100));
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare sa uuid := (select id from t99b where cle = 'sa');
+begin
+  insert into t99b (cle, id) values
+    ('a_f12', pg_temp.id_de(public.tresorerie_ajouter_ligne_facture((select id from t99b where cle = 'f12')))),
+    ('a_f13', pg_temp.id_de(public.tresorerie_ajouter_ligne_facture((select id from t99b where cle = 'f13')))),
+    ('b14', pg_temp.id_de(public.tresorerie_ajouter_ligne(sa, 'A-14', pg_temp.aujourdhui(), 100, false, pg_temp.aujourdhui() + 10, null, false))),
+    ('b15', pg_temp.id_de(public.tresorerie_ajouter_ligne(sa, 'A-15', pg_temp.aujourdhui(), 100, false, null, null, false)));
+  -- La ligne des Achats a déjà une date choisie et un moyen : la ligne saisie, sans l'un ni l'autre, ne doit pas les vider.
+  perform public.tresorerie_changer_date((pg_temp.ech((select id from t99b where cle = 'a_f13'))).id, pg_temp.aujourdhui() + 3);
+end $$;
+-- Posé à la main par la porte, marque du module posée le temps de deux écritures (le propriétaire, sans superutilisateur comme sur Cloud SQL, ne voit pas ces lignes) :
+-- un moyen sur la ligne des Achats, et une ligne saisie sans aucune part active (cas rare).
+select set_config('app.tresorerie_porte', '1', false);
+update public.tresorerie_echeances set moyen = 'cheque' where ligne_id = (select id from t99b where cle = 'a_f13') and remplacee_le is null;
+update public.tresorerie_echeances set remplacee_le = now() where ligne_id = (select id from t99b where cle = 'b14') and remplacee_le is null;
+select set_config('app.tresorerie_porte', '', false);
+do $$ begin
+  perform pg_temp.egal((pg_temp.ech((select id from t99b where cle = 'a_f13'))).moyen, 'cheque', 'T2.B1 : mise en place : un moyen sur la ligne des Achats');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_echeances where ligne_id = (select id from t99b where cle = 'b14') and remplacee_le is null), 0, 'T2.B5 : mise en place : une ligne sans part active');
+end $$;
+do $$
+declare a uuid := (select id from t99b where cle = 'a_f13'); b uuid := (select id from t99b where cle = 'b15'); e public.tresorerie_echeances;
+begin
+  perform pg_temp.egal((pg_temp.ech(b)).date_saisie is null and (pg_temp.ech(b)).moyen is null, true, 'T2.B1 : mise en place : la ligne saisie n''a ni date ni moyen');
+  perform public.tresorerie_relier(a, b);
+  e := pg_temp.ech(a);
+  perform pg_temp.egal(e.date_saisie, pg_temp.aujourdhui() + 3, 'T2.B1 : une date absente de la ligne saisie ne vide pas celle de la ligne des Achats');
+  perform pg_temp.egal(e.moyen, 'cheque', 'T2.B1 : un moyen absent de la ligne saisie ne vide pas celui de la ligne des Achats');
+end $$;
+
 -- ------------------------------------------------------------------ T2.B5 : chaque refus (rien n'est écrit)
 do $$ begin perform public.tresorerie_regler((pg_temp.ech((select id from t99b where cle = 'a_f6'))).id, pg_temp.aujourdhui(), 'virement'); end $$;
 do $$ begin perform public.tresorerie_regler((pg_temp.ech((select id from t99b where cle = 'b12'))).id, pg_temp.aujourdhui(), 'virement'); end $$;
@@ -265,7 +302,14 @@ begin
   perform pg_temp.doit_echouer(format('select public.tresorerie_relier(%L, %L)', (select id from t99b where cle = 'a_f6'), (select id from t99b where cle = 'b6')), 'relier_deja_engagee');
   perform pg_temp.doit_echouer(format('select public.tresorerie_relier(%L, %L)', (select id from t99b where cle = 'a_f3'), b7), 'relier_deja_engagee');
   -- Une part payée « sans montant » (toute la pièce) et deux parts : le découpage de la ligne des Achats refuse, relier refuse avec le même code.
-  perform pg_temp.doit_echouer(format('select public.tresorerie_relier(%L, %L)', a7, (select id from t99b where cle = 'b12')), 'parts_invalides');
+  perform pg_temp.doit_echouer(format('select public.tresorerie_relier(%L, %L)', a7, (select id from t99b where cle = 'b12')), 'relier_parts_invalides');
+  -- Le montant de la facture n'a pas été lu : refus (la ligne gardée n'aurait aucun montant).
+  perform pg_temp.doit_echouer(format('select public.tresorerie_relier(%L, %L)', (select id from t99b where cle = 'a_f12'), b7), 'relier_montant_non_lu');
+  -- La ligne saisie n'a aucune part active : rien à reprendre, refus.
+  perform pg_temp.doit_echouer(format('select public.tresorerie_relier(%L, %L)', a7, (select id from t99b where cle = 'b14')), 'relier_sans_echeance');
+  -- « Ce sont deux factures » : toujours une facture des Achats ET une autre ligne.
+  perform pg_temp.doit_echouer(format('select public.tresorerie_pas_doublon(%L, %L)', a7, (select id from t99b where cle = 'a_f11')), 'paire_invalide');
+  perform pg_temp.doit_echouer(format('select public.tresorerie_pas_doublon(%L, %L)', b7, (select id from t99b where cle = 'b13')), 'paire_invalide');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_historique), h, 'T2.B5 : aucun refus n''écrit dans l''historique');
   perform pg_temp.egal((select archive_le from public.tresorerie_lignes where id = b7), null::timestamptz, 'T2.B5 : aucun refus ne retire la ligne saisie');
   perform pg_temp.egal((select pont_fige from public.tresorerie_lignes where id = a7), false, 'T2.B5 : aucun refus ne fige la ligne des Achats');

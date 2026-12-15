@@ -111,7 +111,7 @@ export function fenetreDe(lignes, aujourdhui) {
  * retarde: ['2026-11'] (une lecture de ce mois reste en attente jusqu'à `window.__liberer()` : la vraie course entre deux clics), sansMois: ['2026-11'] (ce mois n'existe plus : le serveur répond `demande_invalide`),
  * refusExcel: { statut, code, message } (la porte de l'Excel refuse), excelEnAttente (l'export ne rend rien tant que `window.__libererExcel()` n'est pas appelé), saisieExcel (un solde saisi pour la Prévision du fichier),
  * sansConnexion (la fiche de connexion à la base n'est pas écrite : « connexion non réglée »), vue : 'mois' par défaut }.
- * T2 : doublonsPossibles (les paires du bandeau, vide par défaut : aucun bandeau), doublonsPlus (« 200 et plus »), doublonsPasInstalles (migration 101 absente), refusDoublons ({ statut, code, message }).
+ * T2 : doublonsPossibles (les paires du bandeau, vide par défaut : aucun bandeau), doublonsPlus (« 200 doublons possibles ou plus »), doublonsPasInstalles (migration 101 absente : installee false), refusDoublons ({ statut, code, message }).
  * À poser AVANT `connecter`. `window.__appels` : tous les appels (chemin, méthode, corps) ; une écriture serait vue ici.
  */
 export async function poserFauxTresorerie(page, options = {}) {
@@ -199,10 +199,11 @@ export async function poserFauxTresorerie(page, options = {}) {
       }
       if (u.pathname === '/action/tresorerie_lire_doublons' && init.method === 'POST') {   // T2 : les doublons possibles (opts.doublonsPossibles) ; une paire reliée ou séparée n'est plus rendue
         window.__lecturesDoublons = (window.__lecturesDoublons ?? 0) + 1;
-        if (opts.doublonsPasInstalles) return rep({ code: 'doublons_pas_installes', message: 'La recherche des doublons n\'est pas encore installée sur la base.' }, 503);
+        if (opts.doublonsPasInstalles) return rep({ ok: true, installee: false, plus: false, paires: [] });   // migration 101 absente : une réponse normale, sans paire
         if (opts.refusDoublons) return rep({ code: opts.refusDoublons.code, message: opts.refusDoublons.message }, opts.refusDoublons.statut);
         const faites = window.__doublonsFaits ?? [];
-        return rep({ ok: true, plus: opts.doublonsPlus, paires: opts.doublonsPossibles.filter((p) => !faites.includes(`${p.achats.ligne_id}|${p.autre.ligne_id}`)) });
+        const retirees = window.__doublonsRetirees ?? [];   // une ligne reliée est retirée : TOUTES ses paires disparaissent, comme dans la vraie recherche
+        return rep({ ok: true, installee: true, plus: opts.doublonsPlus, paires: opts.doublonsPossibles.filter((p) => !faites.includes(`${p.achats.ligne_id}|${p.autre.ligne_id}`) && !retirees.includes(p.autre.ligne_id)) });
       }
       if (u.pathname.startsWith('/action/tresorerie_') && init.method === 'POST') {
         const nom = u.pathname.slice('/action/'.length);
@@ -214,7 +215,7 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (nom === 'tresorerie_lire_societes') return rep({ ok: true, societes: opts.societes, fournisseurs_libres: opts.fournisseursLibres });
         if (nom === 'tresorerie_lire_repetitions') return rep({ ok: true, aujourdhui: opts.aujourdhui, societes: opts.societesCourtes, repetitions: opts.repetitions });
         if (opts.refusEcriture) return rep({ code: opts.refusEcriture.code, message: opts.refusEcriture.message }, opts.refusEcriture.statut);
-        if (nom === 'tresorerie_relier') window.__doublonsFaits = [...(window.__doublonsFaits ?? []), `${corps.ligne_achats_id}|${corps.ligne_autre_id}`];
+        if (nom === 'tresorerie_relier') window.__doublonsRetirees = [...(window.__doublonsRetirees ?? []), corps.ligne_autre_id];
         if (nom === 'tresorerie_pas_doublon') window.__doublonsFaits = [...(window.__doublonsFaits ?? []), `${corps.ligne_a_id}|${corps.ligne_b_id}`];
         window.__previsionApresSaisie = true;   // une écriture du tableau : la prévision relue est la version « après » du jeu d'essai
         window.__ecritures = [...(window.__ecritures ?? []), { nom, corps }];   // l'écriture est notée ici ; le tableau relu reste celui du jeu d'essai

@@ -57,6 +57,7 @@ describe('T2.S1 la lecture des paires : une transaction en lecture seule, l\'éc
     const p = service(fausseBase({ paires: [ligneLue(1, 'numero')] }));
     const r = await p.s.executer(NAV(), { action: 'tresorerie_lire_doublons' });
     assert.equal(r.ok, true);
+    assert.equal(r.installee, true);
     assert.equal(r.plus, false);
     assert.deepEqual(r.paires, [{
       achats: { ligne_id: 'a-1', nom: 'Société A', numero: 'F-1', date_piece: '2026-12-01', montant: 10000, origine: 'achats', echeance: '2026-12-31', payee: false },
@@ -80,6 +81,8 @@ describe('T2.S1 la lecture des paires : une transaction en lecture seule, l\'éc
     assert.ok(SQL_DOUBLONS_POSSIBLES.includes('public.tresorerie_meme_societe(a.id, b.id)'));
     assert.ok(SQL_DOUBLONS_POSSIBLES.includes('public.tresorerie_pas_doublons'));
     assert.ok(SQL_DOUBLONS_POSSIBLES.includes('$1::numeric'));
+    assert.ok(SQL_DOUBLONS_POSSIBLES.includes("or b.origine = 'repetition')"), 'une ligne qui revient passe par le chemin « mois » (0.16)');
+    assert.ok(SQL_DOUBLONS_POSSIBLES.includes('greatest(abs(a.montant), abs(b.montant)) > 0'), 'deux montants à zéro ne sont jamais « proches »');
     assert.ok(!/\b(insert|update|delete|truncate)\b/i.test(SQL_DOUBLONS_POSSIBLES));
     assert.ok(!/0\.1\b|exemple|Société/.test(SQL_DOUBLONS_POSSIBLES));
   });
@@ -90,11 +93,14 @@ describe('T2.S1 la lecture des paires : une transaction en lecture seule, l\'éc
   });
 });
 
-describe('T2.S2 migration 101 absente : un refus dédié (l\'écran n\'affiche rien), jamais une panne', () => {
-  test('T2.S2 doublons_pas_installes → 503, et la requête des paires n\'est pas lancée', async () => {
+describe('T2.S8 migration 101 absente : une réponse normale sans paire (l\'écran n\'affiche rien), jamais une panne', () => {
+  test('T2.S8 installee: false → 200 { ok, installee: false, paires: [] }, et la requête des paires n\'est pas lancée', async () => {
     const p = service(fausseBase({ installee: false }));
-    await assert.rejects(p.s.executer(NAV(), { action: 'tresorerie_lire_doublons' }), refuse(503, 'doublons_pas_installes'));
+    assert.deepEqual(await p.s.executer(NAV(), { action: 'tresorerie_lire_doublons' }), { ok: true, installee: false, plus: false, paires: [] });
     assert.ok(!p.base.sqls().includes(SQL_DOUBLONS_POSSIBLES));
+  });
+  test('T2.S8 « installée » demande aussi que « relier » soit ouvert à la porte (après 101-revenir : plus de bandeau), sans erreur si la fonction manque', () => {
+    assert.ok(SQL_DOUBLONS_INSTALLES.includes("coalesce(has_function_privilege('porte', to_regprocedure('public.tresorerie_relier(uuid,uuid)'), 'execute'), false)"));
   });
 });
 
@@ -159,7 +165,7 @@ describe('T2.S5 droits : seulement l\'écran, seulement la liste de la trésorer
 });
 
 describe('T2.S6 les refus de la base sont traduits par une phrase à nous', () => {
-  for (const code of ['meme_ligne', 'relier_pas_achats', 'relier_autre_invalide', 'relier_autre_societe', 'relier_deja_engagee', 'parts_invalides', 'ligne_retiree', 'ligne_introuvable']) {
+  for (const code of ['meme_ligne', 'relier_pas_achats', 'relier_autre_invalide', 'relier_autre_societe', 'relier_deja_engagee', 'relier_montant_non_lu', 'relier_sans_echeance', 'relier_parts_invalides', 'paire_invalide', 'ligne_retiree', 'ligne_introuvable']) {
     test(`T2.S6 ${code}`, async () => {
       assert.ok(Object.hasOwn(REFUS_BASE, code), code);
       const e = Object.assign(new Error('texte interne 100,00 € Société A alice@exemple.test'), { code: 'P0001', detail: code });
@@ -168,6 +174,11 @@ describe('T2.S6 les refus de la base sont traduits par une phrase à nous', () =
       assert.equal(p.base.sqls().filter((x) => x === 'commit').length, 0);
     });
   }
+  test('T2.S6 les phrases propres à « relier » (aucune ne commence par une négation)', () => {
+    assert.equal(REFUS_BASE.relier_deja_engagee[1], 'La facture des Achats a déjà un paiement noté : la liaison est refusée. Retire à la main la ligne en trop.');
+    assert.equal(REFUS_BASE.relier_montant_non_lu[1], 'La facture n\'a pas pu être lue : complète-la dans les Achats, puis relie.');
+    assert.ok(!Object.hasOwn(REFUS_BASE, 'doublons_pas_installes'));
+  });
   test('T2.S6 l\'Excel et l\'historique disent les deux gestes en mots', () => {
     assert.equal(ACTIONS_EN_CLAIR.relier, 'reliée à la facture reçue par les Achats');
     assert.equal(ACTIONS_EN_CLAIR.pas_doublon, 'marquées : ce sont deux factures');
@@ -175,16 +186,16 @@ describe('T2.S6 les refus de la base sont traduits par une phrase à nous', () =
 });
 
 describe('T2.L les textes de l\'écran', () => {
-  test('T2.L1 le bandeau : singulier, pluriel, « 200 et plus », rien à zéro', () => {
+  test('T2.L1 le bandeau : singulier, pluriel, « 200 doublons possibles ou plus », rien à zéro', () => {
     assert.equal(texteBandeauDoublons(1), '1 doublon possible');
     assert.equal(texteBandeauDoublons(3), '3 doublons possibles');
-    assert.equal(texteBandeauDoublons(200, true), '200 et plus doublons possibles');
+    assert.equal(texteBandeauDoublons(200, true), '200 doublons possibles ou plus');
     assert.equal(texteBandeauDoublons(0), null);
   });
   test('T2.L2 l\'état du bandeau : paires, rien (aucune paire, migration absente), erreur (« – ⓘ »)', () => {
     assert.deepEqual(etatBandeauDoublons({ reponse: { paires: [{}, {}], plus: false } }), { etat: 'paires', texte: '2 doublons possibles', nb: 2, plus: false });
     assert.deepEqual(etatBandeauDoublons({ reponse: { paires: [] } }), { etat: 'rien' });
-    assert.deepEqual(etatBandeauDoublons({ erreur: { codeServeur: 'doublons_pas_installes' } }), { etat: 'rien' });
+    assert.deepEqual(etatBandeauDoublons({ reponse: { ok: true, installee: false, paires: [] } }), { etat: 'rien' });
     assert.deepEqual(etatBandeauDoublons({ erreur: { codeServeur: 'base_injoignable' } }), { etat: 'erreur' });
     assert.equal(TEXTES_DOUBLONS.bulleErreur, 'La recherche des doublons a échoué. Réessaie dans un instant.');
   });

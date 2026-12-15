@@ -84,11 +84,15 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       icone('copy', { taille: 18 }), h('span', {}, doublons.texte),
       h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'voir-doublons' }, onclick: () => ouvrirDoublons({ donnees, surFait: rechargerApresEcriture }) }, TEXTES_DOUBLONS.voir));
   }
+  // Lue à l'ouverture de l'écran et après chaque écriture seulement (jamais à chaque changement de mois ou de vue : les paires ne dépendent pas du mois affiché).
   async function lireDoublons() {
+    if (!vivant || !reponse || typeof donnees.lireDoublons !== 'function') return;
     const n = ++numeroDoublons;
+    const tableau = numero;
     let suivant;
     try { suivant = etatBandeauDoublons({ reponse: await donnees.lireDoublons() }); } catch (e) { suivant = etatBandeauDoublons({ erreur: e }); }
-    if (!vivant || n !== numeroDoublons) return;   // une réponse tardive (écran quitté, ou une lecture plus récente) est ignorée
+    // Réponse ignorée : écran quitté, lecture des doublons plus récente, tableau relu entre-temps ou tableau absent (erreur, écran d'accès).
+    if (!vivant || n !== numeroDoublons || tableau !== numero || !reponse) return;
     doublons = suivant;
     dessiner();
   }
@@ -263,7 +267,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   // ————— Les fenêtres : une écriture réussie relit le tableau en entier (les totaux, les onglets et les étiquettes sont recalculés par le serveur) —————
-  const rechargerApresEcriture = () => { if (!vivant) return; lire(); if (surPrevision()) prevision.charger(); };
+  const rechargerApresEcriture = () => { if (!vivant) return; lire().then(() => lireDoublons()); if (surPrevision()) prevision.charger(); };
   const ouvrirModifier = ({ echeanceId = null, societeCle = null }) => ouvrirFenetreModifier({ donnees, echeanceId, societeCle, surFait: rechargerApresEcriture });
   const ouvrirAjouter = () => ouvrirFenetreAjouter({ donnees, surFait: rechargerApresEcriture });
 
@@ -302,7 +306,6 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       return;
     }
     dessiner();
-    if (typeof donnees.lireDoublons === 'function') lireDoublons();
   }
 
   async function demarrer(forcer = false) {
@@ -313,6 +316,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (!vivant || n !== numero) return;
     if (etat !== 'connecte') { dessinerAcces(corps, etat, demarrer); return; }
     await lire();
+    lireDoublons();   // T2 : après le tableau, sans le retarder
     if (vivant && reponse && surPrevision()) prevision.charger();   // on revient d'un autre écran avec l'onglet PRÉVISION ouvert : sa lecture part ici
   }
 

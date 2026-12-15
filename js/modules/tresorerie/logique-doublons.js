@@ -5,8 +5,6 @@ import { BULLES, bulleManquante, dateCourte } from './logique.js';
 import { eurosTexte } from './logique-fenetres.js';
 
 export const ACTIONS_DOUBLONS = Object.freeze({ lire: 'tresorerie_lire_doublons', relier: 'tresorerie_relier', pasDoublon: 'tresorerie_pas_doublon' });
-/** La migration 101 n'est pas encore installée : ce n'est PAS une panne, l'écran n'affiche aucun bandeau. */
-export const CODE_DOUBLONS_PAS_INSTALLES = 'doublons_pas_installes';
 /** Au-delà, le serveur dit « plus » (il lit une paire de plus que cette borne). */
 export const DOUBLONS_MAX = 200;
 
@@ -36,9 +34,9 @@ export const TEXTES_DOUBLONS = Object.freeze({
 export const ORIGINES_DOUBLONS = Object.freeze({ achats: 'Reçue par les Achats', saisie: 'Saisie à la main', repetition: 'Dépense qui revient', reprise: 'Reprise du classeur' });
 export const RAISONS_DOUBLONS = Object.freeze({ numero: 'même numéro', mois: 'même mois, montant proche' });
 
-/** « 1 doublon possible », « 3 doublons possibles », « 200 et plus doublons possibles » ; rien (null) à zéro. */
+/** « 1 doublon possible », « 3 doublons possibles », « 200 doublons possibles ou plus » ; rien (null) à zéro. */
 export function texteBandeauDoublons(nb, plus = false) {
-  if (plus) return `${DOUBLONS_MAX} et plus doublons possibles`;
+  if (plus) return `${DOUBLONS_MAX} doublons possibles ou plus`;
   if (!Number.isInteger(nb) || nb <= 0) return null;
   return nb === 1 ? '1 doublon possible' : `${nb} doublons possibles`;
 }
@@ -63,9 +61,10 @@ export function casesDeCote(cote) {
   };
 }
 
-/** L'état du bandeau d'après la réponse (ou l'erreur) de la lecture : 'rien' (aucun bandeau), 'paires' (N), 'erreur' (« – ⓘ »). */
+/** L'état du bandeau d'après la réponse (ou l'erreur) de la lecture : 'rien' (aucun bandeau : aucune paire, ou migration 101 absente `installee: false`), 'paires' (N), 'erreur' (« – ⓘ »). */
 export function etatBandeauDoublons({ reponse = null, erreur = null } = {}) {
-  if (erreur) return erreur?.codeServeur === CODE_DOUBLONS_PAS_INSTALLES ? { etat: 'rien' } : { etat: 'erreur' };
+  if (erreur) return { etat: 'erreur' };
+  if (reponse?.installee === false) return { etat: 'rien' };
   const paires = Array.isArray(reponse?.paires) ? reponse.paires : [];
   const texte = texteBandeauDoublons(paires.length, reponse?.plus === true);
   return texte ? { etat: 'paires', texte, nb: paires.length, plus: reponse?.plus === true } : { etat: 'rien' };

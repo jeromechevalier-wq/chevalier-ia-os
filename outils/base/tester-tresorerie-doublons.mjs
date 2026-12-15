@@ -23,6 +23,37 @@ for (const n of ['initdb', 'pg_ctl', 'psql']) if (!fs.existsSync(path.join(BIN, 
 const ENV = { PATH: process.env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C' };
 const lancer = (n, a) => spawnSync(path.join(BIN, n), a, { encoding: 'utf8', env: ENV });
 const REPERE = '-- ------------------------------------------------------------------ T2.S5 (base)';
+// Les cas de bord de la recherche (T2.S2, T2.S4, 0.16), chacun dans SA société (une ligne sans numéro est comparée à toutes les factures de sa société) :
+// P : 90 € face à 100 € (10 % pile) → paire ; Q : 89,99 € (10,01 %) → rien ; M : la ligne saisie et son échéance au mois d'avant → rien ;
+// E : la ligne saisie au mois d'avant, son échéance ce mois-ci → paire ; R : la ligne saisie retirée → rien ; V : une ligne qui revient, au numéro DIFFÉRENT → paire (chemin « mois »).
+const CAS_DE_BORD = `
+reset role;
+select pg_temp.entrer('espace-a', 'bob@exemple.test');
+create temp table tbanc (cle text primary key, id uuid);
+grant select, insert on tbanc to public;
+insert into tbanc (cle, id) values ('p', pg_temp.facture('Société P', 'P-1', 100)), ('q', pg_temp.facture('Société Q', 'Q-1', 100)), ('m', pg_temp.facture('Société M', 'M-1', 100)),
+  ('e', pg_temp.facture('Société E', 'E-1', 100)), ('r', pg_temp.facture('Société R2', 'R2-1', 100)), ('v', pg_temp.facture('Société V', 'V-1', 100));
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $cas$
+declare j date := public.tresorerie_aujourdhui(); avant date := (date_trunc('month', public.tresorerie_aujourdhui()) - interval '10 days')::date; s uuid; k text; l uuid; rep uuid;
+begin
+  foreach k in array array['p', 'q', 'm', 'e', 'r', 'v'] loop
+    s := pg_temp.id_de(public.tresorerie_creer_societe(case k when 'r' then 'Société R2' else 'Société ' || upper(k) end, 'fournisseur'));
+    perform public.tresorerie_ajouter_ligne_facture((select id from tbanc where cle = k));
+    if k = 'p' then perform public.tresorerie_ajouter_ligne(s, null, j, 90, false, j, null, false); end if;
+    if k = 'q' then perform public.tresorerie_ajouter_ligne(s, null, j, 89.99, false, j, null, false); end if;
+    if k = 'm' then perform public.tresorerie_ajouter_ligne(s, null, avant, 100, false, avant, null, false); end if;
+    if k = 'e' then perform public.tresorerie_ajouter_ligne(s, null, avant, 100, false, j, null, false); end if;
+    if k = 'r' then l := pg_temp.id_de(public.tresorerie_ajouter_ligne(s, null, j, 100, false, j, null, false)); perform public.tresorerie_retirer_ligne(l, 'Essai'); end if;
+    if k = 'v' then
+      rep := pg_temp.id_de(public.tresorerie_creer_repetition(s, 'mois', 28, 100, null, false));
+      perform public.tresorerie_generer_maintenant(rep);
+      for l in select x.id from public.tresorerie_lignes x where x.repetition_id = rep loop perform public.tresorerie_corriger_ligne(l, '{"numero": "AUTRE-9"}'::jsonb); end loop;
+    end if;
+  end loop;
+end $cas$;
+`;
 
 const racine = fs.mkdtempSync(path.join(os.tmpdir(), 'td-'));
 const D = path.join(racine, 'd');
@@ -53,7 +84,7 @@ try {
   const coupe = source.indexOf(REPERE);
   if (coupe < 0) throw new Error('Repère introuvable dans 99b : la mise en place a changé de forme');
   const miseEnPlace = path.join(racine, 'mise-en-place.sql');
-  fs.writeFileSync(miseEnPlace, source.slice(0, coupe).replace('\\ir aides.inc', `\\i '${path.join(tests, 'aides.inc')}'`));
+  fs.writeFileSync(miseEnPlace, source.slice(0, coupe).replace('\\ir aides.inc', `\\i '${path.join(tests, 'aides.inc')}'`) + CAS_DE_BORD);
   r = psql('plan', ['-f', miseEnPlace]);
   if (r.status) throw new Error(`mise en place : ${r.stderr}`);
 
@@ -86,7 +117,7 @@ try {
     const r = await A('tresorerie_lire_doublons');
     assert.equal(r.ok, true);
     assert.equal(r.plus, false);
-    paires = r.paires;
+    paires = r.paires.filter((p) => /^F[AZ]-/.test(p.achats.numero ?? ''));   // les cas de bord (autres sociétés) sont vus en D7
     const vues = paires.map((p) => `${p.achats.numero}|${p.autre.ligne_id === sansNumero ? 'sans' : p.autre.ligne_id === memeNumero ? 'meme' : p.autre.ligne_id === parLien ? 'lien' : 'autre'}|${p.raison}`).sort();
     assert.deepEqual(vues, [
       'FA-11|sans|mois', 'FA-1|sans|mois', 'FA-2|sans|mois', 'FA-3|meme|numero', 'FA-6|sans|mois', 'FA-7|sans|mois', 'FA-9|sans|mois', 'FZ-10|lien|mois',
@@ -101,7 +132,26 @@ try {
   await verifier('D2 exclus : deux numéros différents, une société client, un avoir d\'un seul côté, une facture de 310 € face à 300 €', async () => {
     const numeros = new Set(paires.map((p) => p.achats.numero));
     for (const n of ['FA-4', 'FR-5', 'FA-8']) assert.ok(!numeros.has(n), n);
+    // Deux numéros non vides et différents (FA-n face aux lignes saisies A-n de la mise en place) : jamais une paire.
+    assert.ok(paires.every((p) => !p.autre.numero || p.autre.numero.trim().toLowerCase() === p.achats.numero.toLowerCase()), 'deux numéros différents ne forment pas de paire');
     assert.ok(paires.every((p) => p.autre.ligne_id === sansNumero || p.autre.ligne_id === memeNumero || p.autre.ligne_id === parLien));
+  });
+  await verifier('D8 « SOCIÉTÉ A » lu sur la facture = « Societe a » de la trésorerie (nom sans accents ni casse)', async () => {
+    const p = paires.find((x) => x.achats.numero === 'FA-1');
+    assert.ok(p, 'la facture FA-1 (« SOCIÉTÉ A ») forme une paire');
+    assert.equal(p.achats.nom, 'SOCIÉTÉ A');
+    assert.equal(p.autre.nom, 'Societe a');
+  });
+  await verifier('D7 cas de bord : 10 % pile → paire ; 10,01 % → rien ; mois différent → rien ; mois de l\'échéance seul → paire ; ligne retirée → rien ; ligne qui revient au numéro différent → paire', async () => {
+    const toutes = (await A('tresorerie_lire_doublons')).paires;
+    const de = (n) => toutes.filter((p) => p.achats.numero === n);
+    assert.equal(de('P-1').length, 1, '10 % pile');
+    assert.equal(de('P-1')[0].raison, 'mois');
+    assert.equal(de('Q-1').length, 0, '10,01 %');
+    assert.equal(de('M-1').length, 0, 'mois différent');
+    assert.equal(de('E-1').length, 1, 'mois de l\'échéance seul');
+    assert.equal(de('R2-1').length, 0, 'ligne retirée');
+    assert.ok(de('V-1').length >= 1 && de('V-1').every((p) => p.autre.origine === 'repetition' && p.autre.numero === 'AUTRE-9' && p.raison === 'mois'), 'ligne qui revient');
   });
   await verifier('D3 « Ce sont deux factures » : la paire ne revient plus, rejouée sans erreur', async () => {
     const a = await idAchats('FA-7');
@@ -109,7 +159,7 @@ try {
     const r = await A('tresorerie_pas_doublon', { ligne_a_id: sansNumero, ligne_b_id: a });
     assert.equal(r.deja, true);
     const apres = (await A('tresorerie_lire_doublons')).paires;
-    assert.equal(apres.length, paires.length - 1);
+    assert.equal(apres.filter((p) => /^F[AZ]-/.test(p.achats.numero ?? '')).length, paires.length - 1);
     assert.ok(!apres.some((p) => p.achats.ligne_id === a && p.autre.ligne_id === sansNumero));
   });
   await verifier('D4 « relier » : la ligne saisie part dans les Retirées, la paire disparaît, le tableau garde UNE ligne au montant des Achats', async () => {

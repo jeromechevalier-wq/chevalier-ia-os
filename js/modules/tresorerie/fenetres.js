@@ -432,18 +432,18 @@ export async function ouvrirDoublons({ donnees, surFait }) {
       const res = quoi === 'relier' ? await donnees.relier(p.achats.ligne_id, p.autre.ligne_id) : await donnees.pasDoublon(p.achats.ligne_id, p.autre.ligne_id);
       direAvertissements(res);
       toast(quoi === 'relier' ? TD.relie : TD.separees, { type: 'succes' });
-      paires = paires.filter((x) => clePaire(x) !== clePaire(p));
-      dessinerListe();
       surFait?.(null);
+      await charger();   // relue après chaque geste : une ligne reliée peut faire partie d'autres paires, qui disparaissent aussi
     } catch (e) { erreur.textContent = messageEcriture(e); erreur.hidden = false; }
   }
-  (async () => {
+  async function charger() {
     try {
       const r = await donnees.lireDoublons();
       paires = Array.isArray(r?.paires) ? r.paires : [];
       plus = r?.plus === true;
       dessinerListe();
     } catch { liste.replaceChildren(h('p', { class: 'erreur', role: 'alert' }, TD.bulleErreur)); }
-  })();
+  }
+  charger();
   await dialogue({ titre: TD.titre, classe: 'dialogue-formulaire dialogue-tresorerie', contenu: h('div', { class: 'pile' }, liste, erreur), boutons: [{ libelle: TD.fermer, valeur: true }] });
 }
