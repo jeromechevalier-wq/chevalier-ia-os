@@ -53,23 +53,23 @@ export const MODULE_TRESORERIE = 'tresorerie';
  * Fabrique le service. Injecté : lireConfiguration (lève ConfigurationAbsente), ouvrirConnexion, maintenant (ms), journal(evenement),
  * lireModulesActifs (15/12/2026) : rend la liste des modules allumés de la maison (lève si la fiche est illisible). Une maison sans le module Trésorerie n'a pas ses fonctions
  * (migrations 082 à 087 installées seulement là où le module existe) : les trois routines s'arrêtent alors AVANT d'ouvrir la base, sans erreur, avec au plus une ligne d'info
- * par vie d'instance. Sans lecteur (tests anciens), pas de contrôle : comportement d'avant.
+ * par vie d'instance. Fiche illisible : on continue comme avant. Sans lecteur (tests anciens), pas de contrôle : comportement d'avant.
  */
 export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenant = () => Date.now(), journal = () => {}, lireModulesActifs = null }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   let moduleAbsentDit = false;   // « module absent » : une seule ligne d'info par vie d'instance, pas 288 par jour
 
-  /** Vrai si la routine peut travailler ; faux (avec au plus une ligne d'info) si la maison n'a pas le module ou si ses modules sont illisibles. */
-  async function moduleAllume() {
-    if (!lireModulesActifs) return true;
+  /**
+   * Rend 'module_absent' si la fiche de la maison est LUE et ne liste pas la Trésorerie (avec au plus une ligne d'info par vie d'instance) ; sinon null : module allumé, ou fiche
+   * illisible (on continue comme avant : une panne durable de lecture ne doit pas arrêter le pont en silence, la base dira elle-même si ses fonctions manquent).
+   */
+  async function moduleAbsent({ sansJournal = false } = {}) {
+    if (!lireModulesActifs) return null;
     let modules;
-    try { modules = await lireModulesActifs(); } catch {
-      journal({ severity: 'INFO', message: 'pont tresorerie : modules illisibles, passage sauté', action: 'pont_module', motif: 'modules_illisibles' });
-      return false;
-    }
-    if (Array.isArray(modules) && modules.includes(MODULE_TRESORERIE)) return true;
-    if (!moduleAbsentDit) { moduleAbsentDit = true; journal({ severity: 'INFO', message: 'pont tresorerie : module absent de cette maison, rien à faire', action: 'pont_module', motif: 'module_absent' }); }
-    return false;
+    try { modules = await lireModulesActifs(); } catch { return null; }
+    if (Array.isArray(modules) && modules.includes(MODULE_TRESORERIE)) return null;
+    if (!moduleAbsentDit && !sansJournal) { moduleAbsentDit = true; journal({ severity: 'INFO', message: 'pont tresorerie : module absent de cette maison, rien à faire', action: 'pont_module', motif: 'module_absent' }); }
+    return 'module_absent';
   }
 
   async function avecReprises(travail) {
@@ -90,7 +90,8 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
     // Les sorties « normales » de la passe de 5 minutes (pas branchée, pas installée, jour J non réglé) n'écrivent RIEN : 288 lignes par jour de bruit sinon (brief §3.3).
     const MUETS = new Set(['pas_branchee', 'pas_installe', 'jour_j_non_regle']);
     const sortie = (motif, severity = 'INFO') => { if (!MUETS.has(motif) && !sansJournal) journal({ severity, message: `pont tresorerie : ${motif}`, action: 'pont_passage', motif, dureeMs: maintenant() - debut, ...bilan }); return { ...bilan, rien: motif }; };
-    if (!(await moduleAllume())) return { ...bilan, rien: 'module_absent' };
+    const absent = await moduleAbsent({ sansJournal });
+    if (absent) return { ...bilan, rien: absent };
     let config;
     try { config = await lireConfiguration(); } catch (e) {
       if (e instanceof ConfigurationAbsente) return sortie('pas_branchee');
@@ -150,7 +151,8 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
     const debut = maintenant();
     const bilan = { creees: 0, repetitions: 0, erreurs: 0 };
     const sortie = (motif, severity = 'INFO') => { journal({ severity, message: `pont tresorerie : generation ${motif}`, action: 'pont_generation', motif, dureeMs: maintenant() - debut, ...bilan }); return { ...bilan, motif }; };
-    if (!(await moduleAllume())) return { ...bilan, motif: 'module_absent' };
+    const absent = await moduleAbsent();
+    if (absent) return { ...bilan, motif: absent };
     let config;
     try { config = await lireConfiguration(); } catch (e) {
       if (e instanceof ConfigurationAbsente) return { ...bilan, motif: 'pas_branchee' };
@@ -189,7 +191,8 @@ export function creerServicePont({ lireConfiguration, ouvrirConnexion, maintenan
   /** Le contrôle de nuit : un passage de réparation, puis le contrôle en LECTURE SEULE. Une ligne de journal, au format fixe ; ERROR si (a), (c), (d) ou (g) n'est pas à zéro. */
   async function controleDeNuit({ reparer = () => passage({ sansJournal: true }) } = {}) {
     const debut = maintenant();
-    if (!(await moduleAllume())) return { rien: 'module_absent' };
+    const absent = await moduleAbsent();
+    if (absent) return { rien: absent };
     let config;
     try { config = await lireConfiguration(); } catch (e) {
       if (e instanceof ConfigurationAbsente) return { rien: 'pas_branchee' };
