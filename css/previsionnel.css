@@ -2,7 +2,7 @@
    (jamais écrites ici). Le reste n'utilise que les variables de tokens.css (lisible en thème clair ET sombre). La feuille est « posée sur l'écran » : en mode sombre elle garde ses fonds clairs et son texte foncé
    (le texte de la feuille et celui des ⓘ qu'elle porte sont foncés, jamais ceux du thème). Le sens ne tient jamais à la couleur seule : « ⚠ à saisir » (mot, symbole, cadre en pointillés). Ordinateur seulement :
    pas de version téléphone (le même tableau, rétréci). Toutes les classes commencent par « previsionnel- » (ou sont rangées sous .page-previsionnel) : rien ne change sur les autres écrans. */
-.page-previsionnel { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; --prev-feuille-fond: #ffffff; --prev-feuille-texte: #1b1b1b; --prev-feuille-trait: #c8c8c8; }
+.page-previsionnel { display: flex; flex-direction: column; gap: var(--esp-6); min-width: 0; --prev-feuille-fond: #ffffff; --prev-feuille-texte: #1b1b1b; --prev-feuille-trait: #c8c8c8; --prev-saisie-trait: #000000; }
 .previsionnel-tete { display: block; }
 .previsionnel-etat { margin: var(--esp-2) 0 var(--esp-6); display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-2); color: var(--texte2); font-size: var(--fs-menu); }
 .previsionnel-etat strong { font-weight: var(--poids-moyen); color: var(--texte); }
@@ -24,6 +24,24 @@
   font-family: 'Aptos Narrow', 'Arial Narrow', 'Liberation Sans Narrow', 'Roboto Condensed', var(--police-texte); font-stretch: condensed; font-size: var(--fs-menu); border: 1px solid var(--prev-feuille-trait); }
 .previsionnel-feuille th, .previsionnel-feuille td { padding: var(--esp-1) var(--esp-3); border: 1px solid var(--prev-feuille-trait); text-align: left; vertical-align: middle; line-height: 1.35; overflow-wrap: anywhere; font-weight: var(--poids-normal); }
 .previsionnel-feuille thead th { position: sticky; top: var(--h-collant-page, 0px); z-index: 3; background: var(--prev-feuille-fond); }
+/* Feuille façon Excel commune (PR C, 15/12/2026) : le tableau est fabriqué par js/os/feuille-excel.js (classes « feuille-excel… », css/feuille-excel.css chargée AVANT ce fichier). Décision de Jérôme :
+   chaque module garde le dessin de ses cases ; le Prévisionnel garde donc son aspect d'avant, sans changement visible. Les règles ci-dessous (sous « .feuille-excel.previsionnel-feuille ») défont ce
+   que le commun change : cadre sans défilement ni bord (l'en-tête reste collé sous la barre de la PAGE), titres au poids et à la taille d'avant, cases sans fond ni couleur imposés (le fond blanc
+   est celui de la table, les couleurs du fichier restent posées case par case), dernier trait et ⓘ comme avant. `:where` garde ces règles plus faibles que celles des cases du module plus bas. */
+.feuille-excel-cadre.previsionnel-feuille-zone { overflow: visible; max-height: none; background: none; border: 0; }
+.feuille-excel.previsionnel-feuille { line-height: inherit; }
+.feuille-excel.previsionnel-feuille > :where(thead) > :where(tr) > :where(th) { color: inherit; font-weight: var(--poids-normal); font-size: inherit; letter-spacing: inherit; }
+.feuille-excel.previsionnel-feuille:not(.feuille-excel--titres-figes) > thead > tr > th:first-child { position: sticky; }
+.feuille-excel.previsionnel-feuille > :where(tbody) > :where(tr) > :where(td) { color: inherit; background-color: transparent; }
+.feuille-excel.previsionnel-feuille > tbody > tr:last-child > td.previsionnel-a-saisir { border-bottom: 2px dashed var(--prev-saisie-trait); }   /* le dernier trait du commun ne passe pas devant les pointillés */
+.feuille-excel.previsionnel-feuille .bouton-info { margin-block: 0; }   /* le ⓘ garde sa place d'avant (le commun le resserre de 3 px) */
+.feuille-excel.previsionnel-feuille .bouton-info:hover, .feuille-excel.previsionnel-feuille .bouton-info:focus-visible { color: inherit; background: var(--panneau2); }
+.feuille-excel.previsionnel-feuille .bulle-info { letter-spacing: inherit; }
+/* L'historique d'une case (fenêtre posée DANS une case) garde les couleurs du thème : le commun ne descend pas dans son petit tableau ni sur son bouton. */
+.feuille-excel.previsionnel-feuille .previsionnel-popover thead th { position: static; color: var(--texte2); font-size: inherit; letter-spacing: inherit; }
+.feuille-excel.previsionnel-feuille .previsionnel-popover td { color: inherit; background-color: transparent; border-bottom-color: var(--bordure); }
+.feuille-excel.previsionnel-feuille .previsionnel-popover .bouton-secondaire { background: transparent; border-color: var(--bordure-champ); color: var(--texte); }
+.feuille-excel.previsionnel-feuille .previsionnel-popover .bouton-secondaire:hover:not(:disabled) { background: transparent; border-color: var(--accent-trait); }
 .previsionnel-feuille .previsionnel-th-mois, .previsionnel-feuille .previsionnel-montant { text-align: right; }
 /* Toutes les colonnes du fichier sont montrées (jusqu'à une vingtaine) : un titre de mois ne se coupe jamais au milieu d'un mot (« SEPTEM BRE »), il se resserre. */
 .previsionnel-feuille th.previsionnel-th-mois { overflow-wrap: normal; word-break: normal; padding-left: var(--esp-1); padding-right: var(--esp-1); font-size: .85em; }
@@ -35,7 +53,7 @@
 .previsionnel-vide td { height: var(--esp-9); padding-top: 0; padding-bottom: 0; }
 
 /* Une case à saisir : mot, symbole ET cadre en pointillés (lisible sans la couleur). Fond blanc et texte noir : la case reste lisible sur n'importe quel fond de rubrique. */
-.previsionnel-feuille td.previsionnel-a-saisir { background: #ffffff; color: #000000; border: 2px dashed #000000; font-weight: var(--poids-moyen); font-style: normal; text-align: right; }
+.previsionnel-feuille td.previsionnel-a-saisir { background: #ffffff; color: #000000; border: 2px dashed var(--prev-saisie-trait); font-weight: var(--poids-moyen); font-style: normal; text-align: right; }
 .previsionnel-a-saisir-mot { display: inline-flex; align-items: center; gap: var(--esp-1); white-space: nowrap; }
 
 /* Les ⓘ et les « – » portés par la feuille : texte foncé (la feuille est claire même en mode sombre), bulle dans les couleurs du thème. */
