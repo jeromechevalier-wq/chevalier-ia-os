@@ -682,10 +682,10 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)
   accepter_prix_facture_achat, // 051 : accepter le nouveau prix depuis une facture
   surcout_fournisseurs_achat, // 049 (idée 33) : le surcoût sur un an par fournisseur
+  relire_identite_facture_achat, // 098 (ex-077) : « Relire le nom et le SIRET » d'une facture sans SIREN (à sa place d'origine)
   corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat, // 074 et 075 (M16) : corriger ce qui a été lu
   choisir_nature_article_achat, // 090 (SIA) : « C'est un article »
   lire_suggestions_articles_achat, lancer_suggestions_articles_achat, // 090 (SIA) : les suggestions de l'IA par le serveur, une vague par appel
   lire_reglages_ia, lire_ecarts_lecture, changer_cause_ecart_lecture, lire_erreurs_connues, creer_erreur_connue, rattacher_ecart_erreur, noter_correctif_erreur, classer_erreur_sans_suite, rouvrir_erreur, // 092 (R-B2) : le registre des erreurs connues (six outils, Jérôme seul) ; 088 (R0) : le réglage de l'IA, LECTURE seulement ; 091 (R-A) : la mesure des écarts de lecture (deux outils) (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur
-  noter_appel_negociation_achat, annuler_contact_negociation_achat, // 079 (N2) : noter un appel, annuler un contact
-  relire_identite_facture_achat]; // 098 (ex-077) : « Relire le nom et le SIRET » d'une facture sans SIREN
+  noter_appel_negociation_achat, annuler_contact_negociation_achat]; // 079 (N2) : noter un appel, annuler un contact

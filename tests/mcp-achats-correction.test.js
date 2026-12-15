@@ -126,7 +126,7 @@ describe('M16 : la correction à la main par l’assistant', () => {
 
   test('14 quatre outils d’écriture et un de lecture : profils, schémas stricts, prudence dite, champs alignés sur le serveur', () => {
     const ecritures = [corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat];
-    assert.equal(OUTILS_ACHATS.length, 45); // 092 (R-B2) : + les six outils du registre des erreurs connues ; 091 (R-A) : + lire_ecarts_lecture, changer_cause_ecart_lecture ; 090 (SIA, PR B) : + choisir_nature_article_achat ; 090 (SIA, PR A) : + lire_suggestions_articles_achat, lancer_suggestions_articles_achat ; 088 (R0) : + lire_reglages_ia (lecture seule) ; 078 (N1) : + les 4 outils des contacts d'un fournisseur ; 079 (N2) : + noter_appel_negociation_achat, annuler_contact_negociation_achat
+    assert.equal(OUTILS_ACHATS.length, 46); // 098 (ex-077) : + relire_identite_facture_achat ; 092 (R-B2) : + les six outils du registre des erreurs connues ; 091 (R-A) : + lire_ecarts_lecture, changer_cause_ecart_lecture ; 090 (SIA, PR B) : + choisir_nature_article_achat ; 090 (SIA, PR A) : + lire_suggestions_articles_achat, lancer_suggestions_articles_achat ; 088 (R0) : + lire_reglages_ia (lecture seule) ; 078 (N1) : + les 4 outils des contacts d'un fournisseur ; 079 (N2) : + noter_appel_negociation_achat, annuler_contact_negociation_achat
     for (const o of ecritures) {
       assert.ok(OUTILS_ACHATS.includes(o), o.nom);
       assert.match(o.nom, /_achat$/);

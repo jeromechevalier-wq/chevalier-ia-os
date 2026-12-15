@@ -60,8 +60,8 @@ function baseErreurs({ installe = true, ecrites = [] } = {}) {
 const contexte = (s, nom, extra = {}) => ({ email: JEROME, args: ARGS[nom], achats: () => s, profil: 'complet', acteur: 'claude-ai-essai', ...extra });
 
 describe('RBJ9 les six outils sont au catalogue', () => {
-  test('RBJ9 OUTILS_ACHATS compte 45 outils ; les six suivent changer_cause_ecart_lecture dans l\'ordre du brief ; stricts ; profils ; schémas exacts', () => {
-    assert.equal(OUTILS_ACHATS.length, 45);
+  test('RBJ9 OUTILS_ACHATS compte 46 outils (098 : + relire_identite_facture_achat) ; les six suivent changer_cause_ecart_lecture dans l\'ordre du brief ; stricts ; profils ; schémas exacts', () => {
+    assert.equal(OUTILS_ACHATS.length, 46);
     const i = OUTILS_ACHATS.indexOf(changer_cause_ecart_lecture);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 7).map((o) => o.nom), ['lire_erreurs_connues', 'creer_erreur_connue', 'rattacher_ecart_erreur', 'noter_correctif_erreur', 'classer_erreur_sans_suite', 'rouvrir_erreur']);
     assert.ok(OUTILS_ACHATS.slice(i + 7).every((o) => !SIX.includes(o)));

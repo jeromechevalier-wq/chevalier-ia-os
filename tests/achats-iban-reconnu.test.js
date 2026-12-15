@@ -524,8 +524,8 @@ describe('A22.15 base non installée', () => {
 });
 
 describe('A22.16 aucun outil MCP en V1', () => {
-  test('A22.16 le catalogue Achats reste à 45 outils ; aucun outil ne reconnaît ni ne retire un IBAN', () => {
-    assert.equal(OUTILS_ACHATS.length, 45);
+  test('A22.16 le catalogue Achats reste à 46 outils (098 : + relire_identite_facture_achat) ; aucun outil ne reconnaît ni ne retire un IBAN', () => {
+    assert.equal(OUTILS_ACHATS.length, 46); // 098 (ex-077) : + relire_identite_facture_achat
     assert.ok(OUTILS_ACHATS.every((o) => !/reconnaitre|iban_reconnu|reconnu/i.test(o.nom)), 'aucun outil de reconnaissance');
     const assistant = lire('functions/src/base/assistant-achats.js');
     assert.equal(/reconnaitre_iban|retirer_iban_reconnu/.test(assistant), false, 'le service de l’assistant n’a aucune écriture de ce genre');

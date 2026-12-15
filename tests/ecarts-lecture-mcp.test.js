@@ -37,8 +37,8 @@ const contexte = (s, args, extra = {}) => ({ email: JEROME, args, achats: () => 
 const assistant = { acteur: 'claude-ai-essai' };
 
 describe('RA16 les deux outils sont au catalogue', () => {
-  test('RA16 OUTILS_ACHATS compte 45 outils ; les deux outils suivent lire_reglages_ia ; stricts ; profils ; « Lecture seule » ; l\'AVERTISSEMENT est rendu', () => {
-    assert.equal(OUTILS_ACHATS.length, 45);
+  test('RA16 OUTILS_ACHATS compte 46 outils (098 : + relire_identite_facture_achat) ; les deux outils suivent lire_reglages_ia ; stricts ; profils ; « Lecture seule » ; l\'AVERTISSEMENT est rendu', () => {
+    assert.equal(OUTILS_ACHATS.length, 46);
     const i = OUTILS_ACHATS.indexOf(lire_reglages_ia);
     assert.equal(OUTILS_ACHATS[i + 1], lire_ecarts_lecture);
     assert.equal(OUTILS_ACHATS[i + 2], changer_cause_ecart_lecture);
