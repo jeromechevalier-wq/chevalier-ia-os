@@ -116,7 +116,9 @@ export function jeuTableauAchats(jour) {
     { id: 'dec-ancienne', article_fournisseur_id: A.treillis, fournisseur: aciers.nom, reference_fournisseur: null, designation: treillis.designation, decision: 'acceptee', prix_decision: 65, date_prix_decision: jour(-60), libelle_reference: null, unite_reference: null, coefficient_decision: null, decide_par: 'achats@exemple.test', decide_le: `${jour(-50)}T09:00:00Z`, par_ou: 'ecran', remplace_id: null, archive_le: `${jour(-2)}T09:00:00Z`, archive_par: 'achats@exemple.test' },
     { id: 'dec-treillis', article_fournisseur_id: A.treillis, fournisseur: aciers.nom, reference_fournisseur: null, designation: treillis.designation, decision: 'a_negocier', prix_decision: 70, date_prix_decision: jour(-8), libelle_reference: null, unite_reference: null, coefficient_decision: null, decide_par: 'achats@exemple.test', decide_le: `${jour(-2)}T09:00:00Z`, par_ou: 'ecran', remplace_id: 'dec-ancienne', archive_le: null, archive_par: null },
   ];
-  return { v_td_factures, v_td_chantiers, v_td_prix_lignes, v_td_prix_evolution, v_td_prix_ponts, v_td_fournisseurs_fiches, v_td_fournisseurs_agences, v_td_fournisseurs_factures, rapprochements_articles, v_td_articles_poids, v_hausses_etat, v_decisions_hausses };
+  // AF2 (migration 103) : la vue par endroit, sans partage : une rangée par facture, la même que v_td_factures (aucune facture affectée à la main).
+  const v_td_factures_chantiers = v_td_factures.map((x) => ({ ...x, ou: x.chantier_id ? 'chantier' : 'a_choisir', chantier: x.chantier ?? 'Sans chantier', montant_facture_ht: x.montant_ht, partagee: false, affectee: false }));
+  return { v_td_factures, v_td_factures_chantiers, v_td_chantiers, v_td_prix_lignes, v_td_prix_evolution, v_td_prix_ponts, v_td_fournisseurs_fiches, v_td_fournisseurs_agences, v_td_fournisseurs_factures, rapprochements_articles, v_td_articles_poids, v_hausses_etat, v_decisions_hausses };
 }
 
 /** 043 : une ligne de v_hausses_etat (les colonnes de décision vides par défaut). */

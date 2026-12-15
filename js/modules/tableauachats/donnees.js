@@ -4,7 +4,7 @@
 // les lignes d'achat (Prix et hausses, Lignes et articles, et les articles d'un fournisseur) et les fournisseurs et agences.
 import { clientBase, connexionPrete, verifierAcces } from '../../os/acces-base.js';
 import { nombre } from './formats.js';
-import { VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
+import { lireDestinations, VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, factureVisible, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { attendreNomsCourts, surNomsCourtsChanges } from '../achatscommun/noms-courts.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
@@ -30,8 +30,11 @@ export async function lireDonnees() {
     base.lire(VUE_FACTURES, { colonnes: COLONNES_FACTURES, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] }),
     base.lire(VUE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['chantier', 'chantier_id'] }),
   ]);
-  return { factures: f.lignes.filter(factureVisible).map(enFactureTableau), chantiers: c.lignes.map((x) => ({ ...x, budget_ht: nombre(x.budget_ht), accepte_ht: nombre(x.accepte_ht), en_attente_ht: nombre(x.en_attente_ht), reste_ht: nombre(x.reste_ht), pct_budget_consomme: nombre(x.pct_budget_consomme), budget_renseigne: x.budget_renseigne === true })), tronque: f.tronque || c.tronque, message: messages(f, c) };
+  const d = await lireDestinations(base);
+  return { factures: f.lignes.filter(factureVisible).map(enFactureTableau), chantiers: c.lignes.map((x) => ({ ...x, budget_ht: nombre(x.budget_ht), accepte_ht: nombre(x.accepte_ht), en_attente_ht: nombre(x.en_attente_ht), reste_ht: nombre(x.reste_ht), pct_budget_consomme: nombre(x.pct_budget_consomme), budget_renseigne: x.budget_renseigne === true })),
+    destinations: d.lignes, tronque: f.tronque || c.tronque || d.tronque, message: messages(f, c, d) };
 }
+
 
 /**
  * 043 (idée 13) : l'état des hausses calculé par la base (v_hausses_etat), lecture DE SECOURS (modèle lireRefus des Articles) : sans la vue (043 pas installée, base

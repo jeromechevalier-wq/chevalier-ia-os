@@ -5,6 +5,8 @@ import { nombre } from './formats.js';
 export { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from '../achatscommun/hausses-etat-lecture.js';
 export const VUE_FACTURES = 'v_td_factures';
 export const VUE_CHANTIERS = 'v_td_chantiers';
+/** AF2 (migration 103) : une rangée par endroit d'une facture ; le tableau de bord ne lit que celles des factures affectées à la main (filtre affectee = vrai). */
+export const VUE_FACTURES_CHANTIERS = 'v_td_factures_chantiers';
 export const VUE_PRIX_LIGNES = 'v_td_prix_lignes';
 export const VUE_PRIX_ARTICLES = 'v_td_prix_evolution';
 export const VUE_PRIX_PONTS = 'v_td_prix_ponts';
@@ -24,6 +26,7 @@ export const TABLE_RAPPROCHEMENTS = 'rapprochements_articles';
 
 // Colonnes lues (jamais d'étoile) : ni adresse e-mail, ni IBAN, ni chemin de fichier. `archivee_le` ne sert qu'au filtre ci-dessous.
 export const COLONNES_FACTURES = ['facture_id', 'fournisseur', 'numero', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'type_document', 'statut', 'statut_fr', 'montant_ht', 'date_ref', 'mois', 'created_at', 'date_decision', 'nb_alertes', 'acceptee_malgre_alerte', 'jours_attente', 'date_future', 'fournisseur_affiche', 'siret_agence', 'archivee_le'];
+export const COLONNES_DESTINATIONS = ['facture_id', 'ou', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'statut', 'mois', 'date_ref', 'montant_ht', 'affectee'];
 export const COLONNES_CHANTIERS = ['chantier_id', 'chantier', 'client', 'statut', 'statut_fr', 'archive', 'budget_ht', 'budget_renseigne', 'accepte_ht', 'en_attente_ht', 'reste_ht', 'pct_budget_consomme', 'niveau'];
 export const COLONNES_PRIX_LIGNES = ['ligne_id', 'facture_id', 'numero', 'date_prix', 'fournisseur', 'etablissement_id', 'nom_agence', 'ville', 'chantier_id', 'chantier', 'article_fournisseur_id', 'reference_fournisseur', 'designation', 'unite', 'unite_normalisee', 'quantite', 'montant_ht', 'prix_net', 'article_reference_id', 'libelle_reference', 'unite_reference', 'coefficient', 'prix_unite_reference', 'rapproche', 'origine_rapprochement'];
 export const COLONNES_PRIX_ARTICLES = ['article_fournisseur_id', 'fournisseur_id', 'fournisseur', 'reference_fournisseur', 'designation', 'unite', 'article_reference_id', 'libelle_reference', 'unite_reference', 'coefficient', 'rapproche', 'origine_rapprochement'];
@@ -78,6 +81,9 @@ export const enPont = (x) => ({
   article_source_id: String(x.article_source_id), article_cible_id: String(x.article_cible_id), fournisseur: texte(x.fournisseur), designation: texte(x.designation), reference_cible: texte(x.reference_cible),
   motif: texte(x.motif), origine: texte(x.origine), cible_rapprochee: x.cible_rapprochee === true, source_rapprochee: x.source_rapprochee === true, applique: x.applique === true, libelle_reference: texte(x.libelle_reference),
 });
+/** AF2 : une rangée « destination » (part d'une facture affectée à la main) ; montant vide gardé vide. */
+export const enDestination = (x) => ({ ...x, montant_ht: nombre(x.montant_ht), sans_chantier: x.sans_chantier === true, chantier: x.chantier ?? '', affectee: x.affectee === true });
+
 export const enFactureTableau = (x) => ({
   ...x, montant_ht: nombre(x.montant_ht), nb_alertes: nombre(x.nb_alertes) ?? 0, jours_attente: nombre(x.jours_attente),
   acceptee_malgre_alerte: x.acceptee_malgre_alerte === null || x.acceptee_malgre_alerte === undefined ? null : x.acceptee_malgre_alerte === true,
@@ -107,6 +113,21 @@ export function poidsAbsentDeLaBase(e) {
   if (!e || typeof e !== 'object') return false;
   if (e.statut === 404) return true;
   return e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee';
+}
+
+/**
+ * AF2 (migration 103) : les parts des factures affectées à la main (v_td_factures_chantiers, affectee = vrai : aucune tant que personne n'a partagé ; tri total). Repli : vue absente
+ * ou fermée par la porte (base sans 103, même règle que poidsAbsentDeLaBase) : aucune part, les calculs d'avant, sans message. Une vraie panne lève (message d'aujourd'hui).
+ */
+export async function lireDestinations(base) {
+  try {
+    const r = await base.lire(VUE_FACTURES_CHANTIERS, { colonnes: COLONNES_DESTINATIONS, filtres: [['affectee', 'eq', 'true']],
+      tri: [{ col: 'date_ref', asc: false }, 'facture_id', 'ou', 'chantier_id'] });
+    return { lignes: r.lignes.filter((x) => x.affectee === true).map(enDestination), tronque: r.tronque, message: r.message };
+  } catch (e) {
+    if (poidsAbsentDeLaBase(e)) return { lignes: [], tronque: false, message: '' };
+    throw e;
+  }
 }
 
 /** Message commun des lectures qui ont atteint le plafond de pages (jamais une liste coupée présentée comme complète). */
