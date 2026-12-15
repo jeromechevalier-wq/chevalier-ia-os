@@ -330,7 +330,7 @@ test('B6 un clic sur une ligne du tableau ouvre l’article lu en sous-onglet «
 test('B7 « Modifier » ouvre la même fenêtre « Groupe » qu’avant, sans onglet piégé sur une adresse de passage', async ({ page }) => {
   await demarrer(page);
   await ouvrirFiche(page);
-  await page.locator(`${FICHE_AR} [data-action="modifier-groupe"]`).click();
+  await page.locator(`${FICHE_AR} [data-action="gerer-groupe"]`).click(); // C3-2a : « Gérer les articles du groupe » remplace « Modifier »
   await expect(page.locator('.dialogue-association')).toBeVisible();
   await expect(page.locator('.dialogue-association')).toContainText(ARTICLE);
   await expect.poll(() => hash(page)).toBe('#/achatsarticles/liste'); // l'adresse de passage (liste/groupe/<id>) est remplacée

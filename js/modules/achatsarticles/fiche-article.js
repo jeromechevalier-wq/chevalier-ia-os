@@ -1,14 +1,16 @@
 // Fiche d'un article interne et article lu : les deux sous-onglets montés par le module Articles dans l'onglet d'un article (gabarit « onglets à deux niveaux », rang 3 sur 4, dessins validés le 05/12/2026).
 //  - la FICHE (sous-onglet fixe « Fiche de l'article », route achatsarticles/article/<id>) : la phrase de conclusion, UN SEUL tableau de comparaison des fournisseurs (lettres A, B, C, moins cher, écart rouge
-//    dès 5 %), puis « Résumé et détails » et la courbe des prix EN EUROS à l'unité ; un clic sur une ligne du tableau ouvre l'article lu en sous-onglet ; « Modifier » ouvre la MÊME fenêtre « Groupe » qu'avant ;
+//    dès 5 %), puis « Résumé et détails » et la courbe des prix EN EUROS à l'unité ; un clic sur une ligne du tableau ouvre l'article lu en sous-onglet ; « Gérer les articles du groupe » (C3-2a, à la
+//    place de « Modifier ») ouvre la MÊME fenêtre « Groupe » qu'avant ; C3-2a (15/12/2026) : crayons ✎ du nom et de l'unité de référence, bloc « Notes » (notes-article.js) ;
 //  - l'ARTICLE LU (route achatsarticles/lu/<article interne>/<article du fournisseur>) : ce que le fournisseur a écrit sur ses factures (désignation, référence, unité, cadenas), son prix, et les factures où il
 //    apparaît (quantité, chantier) ; un clic sur une facture l'ouvre en sous-onglet (monté par le module Factures).
 //  - l'ARTICLE SEUL (route achatsarticles/seul/<article du fournisseur>, 07/12/2026) : un article jamais rapproché, dans son onglet, avec la présentation de l'article lu ; aucun bouton de rapprochement (il se
 //    fait depuis le tableau de la liste).
-// LECTURES : seulement par donnees.js (la liste des articles, les lignes d'achat de v_td_prix_lignes, le surcoût de v_hausses_cartes). Écritures : le nom court et, sur l'article seul, l'oubli d'un refus.
+// LECTURES : seulement par donnees.js (la liste des articles, les lignes d'achat de v_td_prix_lignes, le surcoût de v_hausses_cartes ; C3-2a : les notes et l'impact d'un changement d'unité).
+// Écritures : le nom court et, sur l'article seul, l'oubli d'un refus ; C3-2a : le nom de l'article interne, son unité de référence (après confirmation) et une note.
 // Les calculs sont dans fiche-article-logique.js. Les cas de chaque écran : chargement, accès à la base à renouveler, lecture impossible (« Réessayer »), article introuvable, et la fiche. Une donnée manquante : « – » et le ⓘ.
 import { annoncerArticlesModifies, surArticlesModifies } from './articles-modifies.js';
-import { h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/ui.js';
+import { dialogue, h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { lien, naviguer } from '../../os/router.js';
 import { verifierAcces, obtenirBadge } from '../../os/acces-base.js';
@@ -32,13 +34,22 @@ import { libelleAchete, periodeAchats } from '../achatscommun/periode.js';
 import { chargeurDecisionFiche } from '../achatscommun/periode-base.js';
 import { posteDeArticle, posteDeArticleSeul, titreSousLu } from '../achatscommun/onglet-article-liens.js';
 import { ongletsPossibles, prixEtHaussesPossible } from '../achatscommun/onglets-possibles.js';
-import { lireDonnees, lireLignesFiche, lireLignesAutomatiques, lireSurcoutsArticles, dictionnaireNomsCourts } from './donnees.js';
+import { lireDonnees, lireLignesFiche, lireLignesAutomatiques, lireSurcoutsArticles, dictionnaireNomsCourts, lireImpactUnite } from './donnees.js';
 import { lireEtatsArticles } from '../achatscommun/etat-articles-donnees.js';
 import { etatLigne } from '../achatscommun/etat-articles.js';
 import { pastilleEtat } from '../achatscommun/pastille-etat.js';
-import { modifierNomCourtArticle, oublierRefus } from './actions.js';
+import { changerUniteReference, modifierNomCourtArticle, oublierRefus, renommerReference } from './actions.js';
+import { blocNotesArticle } from './notes-article.js';
+import { crayonGrise } from '../achatscommun/crayon.js';
+import { chargeurUnitesBase, champUniteRepli, menuUniteAchat } from '../achatscommun/menu-unite.js';
+import { libelleUniteMenu, normaliserUnite } from '../achatscommun/unite-achat.js';
+import { badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
+import {
+  AIDE_UNITE_REFERENCE, BOUTON_CONFIRMATION_UNITE, BULLE_IMPACT_NON_LU, MESSAGE_UNITE_LIEE_VENTE, RAISON_PAS_DISPONIBLE, TEXTE_COEF_AVANT_CHANGEMENT, TITRE_CONFIRMATION_UNITE,
+  bulleCoefAvantChangement, controleNom, echecDefinitif, impactLisible, lienAvantChangementUnite, messageEcriture, nomSaisi, phrasesConfirmationUnite,
+} from './fiche-crayons-logique.js';
 import { LIMITE_NOM_COURT_ARTICLE, TEXTE_PAS_DE_NOM_COURT, AIDE_NOM_COURT, AVERTISSEMENT_DOUBLON_ARTICLE, RAISON_NOM_COURT_ABSENT, RAISON_NOM_COURT_SUPABASE, nomCourtArticlePris, normaliserSaisieNomCourt, compteurNomCourt } from '../achatscommun/noms-courts.js';
-import { construireListe, statistiquesLignes, ligneRefus, messageErreur, refusParArticle, LIBELLE_OUBLIER_REFUS, TEXTE_REFUS_OUBLIE } from './logique.js';
+import { construireListe, statistiquesLignes, ligneRefus, messageErreur, refusParArticle, estNomDejaPris, LIBELLE_OUBLIER_REFUS, TEXTE_REFUS_OUBLIE, TEXTE_NOM_DEJA_PRIS } from './logique.js';
 import { dateFr, nombreFr } from './formats.js';
 import { ROUTE_LISTE } from './compteur-menu.js';
 import {
@@ -48,7 +59,7 @@ import {
 
 export const ECRAN_FICHE_ARTICLE = 'fiche-article';
 export const ECRAN_ARTICLE_LU = 'article-lu';
-/** L'adresse (sans « # ») qui ouvre la liste avec la fenêtre « Groupe » de cet article interne déjà ouverte (« Modifier » de la fiche). */
+/** L'adresse (sans « # ») qui ouvre la liste avec la fenêtre « Groupe » de cet article interne déjà ouverte (« Gérer les articles du groupe » de la fiche). */
 export const adresseModifierGroupe = (refId) => `${ROUTE_LISTE}/groupe/${encodeURIComponent(String(refId))}`;
 
 // Le tableau de comparaison est celui de la fenêtre « Groupe » (tableau-groupe.js : une seule implémentation) ; `pastilleLettre` reste exportée d'ici pour les écrans qui l'importaient.
@@ -94,7 +105,7 @@ const membreSeul = (x) => ({
  * Monte la fiche, l'article lu ou l'article seul. `mode` : 'fiche' | 'lu' | 'seul' ; `articleId` : l'article du fournisseur (modes 'lu' et 'seul' ; en 'seul', `refId` est ce même identifiant). `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, les
  * lignes ne s'ouvrent pas en sous-onglets). Renvoie la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). `charger` se remplace dans les tests.
  */
-function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = mode === 'seul' ? chargerSeul : chargerFiche, lireEtats = lireEtatsArticles, memoire = memoireArticles }) {
+function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = mode === 'seul' ? chargerSeul : chargerFiche, lireEtats = lireEtatsArticles, memoire = memoireArticles, lireImpact = lireImpactUnite }) {
   const id = String(refId);
   let vivant = true;
   // PERF1 · P1 : le dernier état lu de cette fiche (mémoire du module), montré tout de suite au retour dans l'onglet, puis relu en arrière-plan.
@@ -113,6 +124,18 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   let nomPose = null;
   let courbe = null;
   let zoneDecision = null; // { cle, element } : la décision sur le prix, gardée d'un redessin à l'autre tant que les articles de la fiche ne changent pas
+  // C3-2a : les crayons de la fiche. Le bloc « Notes » est créé UNE fois (gardé d'un redessin à l'autre) ; `impactLu` : la lecture de unite_reference_impact (la date du dernier
+  // changement d'unité marque les liens d'avant ; une base sans 097 grise le crayon) ; `crayonOuvert` : 'nom' | 'unite' | null. Une relecture qui arrive pendant une saisie
+  // ne redessine pas la fiche (la saisie serait perdue) : elle attend la fermeture du crayon (`aRedessiner`).
+  let notesBloc = null;
+  let etatNotes = null;
+  let impactLu = null; // null (pas encore lu) | { etat: 'ok' | 'definitif' | 'passager', impact }
+  let numeroImpact = 0;
+  let crayonOuvert = null;
+  let aRedessiner = false;
+  let slotsUnite = [];
+  let chargerUnites = null;
+  const editionOuverte = () => crayonOuvert !== null || notesBloc?.enEdition() === true;
   /** « Accepter le nouveau prix », « À négocier », « Contacter le fournisseur » : la zone du module « Prix et hausses » (achatscommun/periode-base.js) ; rien sans ce module. */
   function blocDecision(membres) {
     const charger = chargeurDecisionFiche();
@@ -216,8 +239,29 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     modele = modeleFiche({ liste: lu.liste, refId: id, lignes: lu.lignes ?? [], surcouts: lu.surcouts, fenetre: fenetrePeriode(), periodeMois: periodeAchats(), automatiques: lu.automatiques });
     etat = modele ? 'ok' : 'introuvable';
     garderInstantane();
+    // C3-2a : une saisie est ouverte (nom, unité, note) : la fiche sera redessinée à sa fermeture, jamais sous les doigts de la personne.
+    if (silencieux && etat === 'ok' && mode === 'fiche' && editionOuverte()) { aRedessiner = true; return; }
     dessiner();
-    if (modele && mode === 'fiche') void chargerEtats();
+    if (modele && mode === 'fiche') { void chargerEtats(); void chargerImpact(); }
+  }
+
+  /** C3-2a : un crayon se ferme ; une relecture arrivée pendant la saisie est dessinée maintenant. */
+  function finEdition() {
+    if (!vivant || editionOuverte() || !aRedessiner) return;
+    aRedessiner = false;
+    dessiner();
+    if (modele && mode === 'fiche' && etat === 'ok') { void chargerEtats(); void chargerImpact(); }
+  }
+
+  /** C3-2a : ce que touche un changement d'unité (097), lu APRÈS le premier dessin : la date du dernier changement marque les liens d'avant ; une base sans 097 grise le crayon. */
+  async function chargerImpact() {
+    const n = ++numeroImpact;
+    let r;
+    try { r = await lireImpact(id); } catch { r = { etat: 'passager', impact: null }; }
+    if (!vivant || n !== numeroImpact) return;
+    impactLu = r?.etat === 'ok' && !impactLisible(r.impact) ? { etat: 'passager', impact: null } : r;
+    if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp());
+    majUnites();
   }
 
   function versArticleInterne(x) {
@@ -252,11 +296,166 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   }
   const surLigne = (ouvrir) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrir(); };
 
-  /** « Modifier » : la liste s'ouvre avec la fenêtre « Groupe » de cet article interne (la fenêtre est celle d'avant, avec toutes ses fonctions) ; la fiche se relit au retour. */
+  /** « Gérer les articles du groupe » (C3-2a, à la place de « Modifier ») : la liste s'ouvre avec la fenêtre « Groupe » de cet article interne (la fenêtre est celle d'avant, avec toutes ses
+   *  fonctions : « Garder » pour retirer un article, « Coef. ») ; la fiche se relit au retour. */
   function modifierGroupe() {
     naviguer(adresseModifierGroupe(id)); // une PAGE (la liste avec sa fenêtre « Groupe ») : aucun onglet n'est créé pour une liste (décision du 06/12/2026)
   }
-  const boutonModifier = () => h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-groupe' }, onclick: modifierGroupe }, icone('pencil', { taille: 16 }), 'Modifier');
+  // Bouton SECONDAIRE (décision Q4 de Jérôme, 15/12/2026) : la fiche n'a plus de bouton principal ; renommer = le crayon du titre.
+  const boutonGerer = () => h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'gerer-groupe' }, onclick: modifierGroupe }, 'Gérer les articles du groupe');
+
+  // ------------------------------------------------------------ C3-2a : le crayon du NOM de l'article interne (à droite du titre)
+  /** Le titre et son crayon ; ✎ ouvre le champ sur place : Entrée enregistre (sans changement : aucun envoi), Échap annule ; vide ou pris : refusé, la saisie reste. */
+  function titreAvecCrayon() {
+    const zone = h('div', { class: 'fa-titre-ligne', dataset: { role: 'titre-ligne' } });
+    const lecture = () => {
+      remplir(zone, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, modele.nom),
+        h('button', { type: 'button', class: 'af-crayon', 'aria-label': 'Renommer l’article interne', title: 'Renommer l’article interne', disabled: crayonOuvert !== null, dataset: { action: 'renommer-article' }, onclick: edition }, icone('pencil', { taille: 14 })));
+    };
+    function edition() {
+      if (crayonOuvert !== null) return;
+      crayonOuvert = 'nom'; majCrayons();
+      const champ = h('input', { type: 'text', class: 'champ fa-champ-nom', value: modele.nom, maxLength: 200, 'aria-label': 'Nom de l’article interne', autocomplete: 'off', dataset: { champ: 'nom-article' } });
+      const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'nom-article' } });
+      let occupe = false;
+      const fermer = () => { if (occupe) return; crayonOuvert = null; lecture(); majCrayons(); finEdition(); };
+      const enregistrer = async () => {
+        if (occupe) return;
+        const nom = nomSaisi(champ.value);
+        if (nom === modele.nom) { fermer(); return; } // Entrée sans changement : aucun appel
+        const probleme = controleNom(champ.value);
+        if (probleme) { erreur.textContent = probleme; erreur.hidden = false; champ.focus(); return; }
+        occupe = true; champ.disabled = true; erreur.hidden = true;
+        try {
+          await renommerReference(id, nom);
+          if (!vivant) return;
+          occupe = false; modele.nom = nom;
+          fermer(); nommer(nom);
+          annoncerArticlesModifies(); // la fiche (titre, onglet) et la liste se relisent
+        } catch (e) {
+          if (!vivant) return;
+          occupe = false; champ.disabled = false;
+          erreur.textContent = estNomDejaPris(e) ? TEXTE_NOM_DEJA_PRIS : messageEcriture(e); erreur.hidden = false; champ.focus();
+        }
+      };
+      champ.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); }
+        if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); }
+      });
+      remplir(zone, h('div', { class: 'fa-champ-crayon' }, champ,
+        h('span', { class: 'groupe-boutons' },
+          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-nom-article' }, onclick: fermer }, 'Annuler'),
+          h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-nom-article' }, onclick: () => { void enregistrer(); } }, 'Enregistrer')),
+        erreur));
+      champ.focus(); champ.select();
+    }
+    lecture();
+    return { element: zone, lecture };
+  }
+
+  // ------------------------------------------------------------ C3-2a : le crayon de l'UNITÉ DE RÉFÉRENCE (sous le titre ET dans le Résumé : deux places, le même geste)
+  /** Pourquoi le crayon de l'unité est grisé (base sans 097, ou base Supabase), ou null. */
+  const raisonUnite = () => (etatNotes === 'definitif' || impactLu?.etat === 'definitif' ? RAISON_PAS_DISPONIBLE : null);
+  const motUnite = (code) => (code ? libelleUniteMenu(code) : '');
+  /** Redessine les places de l'unité et les crayons (un seul crayon ouvert à la fois). */
+  function majUnites() { for (const s of slotsUnite) if (s.element.isConnected && !s.enEdition()) s.lecture(); }
+  let titreCourant = null;
+  function majCrayons() { majUnites(); if (crayonOuvert !== 'nom') titreCourant?.lecture(); }
+
+  /** Une place de l'unité : « m² ✎ », ou le menu des unités quand ✎ est cliqué. `place` : 'titre' | 'resume'. */
+  function placeUnite(place) {
+    const zone = h('span', { class: 'fa-unite', dataset: { role: 'unite-reference', place } });
+    let ouverte = false;
+    const lecture = () => {
+      const pourquoi = raisonUnite();
+      const valeur = modele.unite ? h('span', { class: 'fa-unite-valeur', dataset: { role: 'unite-valeur' } }, motUnite(modele.unite)) : valeurManquante('Unité non renseignée sur l’article interne.', 'Unité de référence');
+      const crayon = pourquoi ? crayonGrise(pourquoi, 'Unité de référence', { action: 'modifier-unite' })
+        : h('button', { type: 'button', class: 'af-crayon', 'aria-label': 'Changer l’unité de référence', title: 'Changer l’unité de référence', disabled: crayonOuvert !== null, dataset: { action: 'modifier-unite' }, onclick: edition }, icone('pencil', { taille: 14 }));
+      remplir(zone, valeur, crayon);
+    };
+    async function edition() {
+      if (crayonOuvert !== null || raisonUnite()) return;
+      crayonOuvert = 'unite'; ouverte = true; majCrayons();
+      const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'unite' } });
+      const montrer = (m) => { erreur.textContent = m ?? ''; erreur.hidden = !m; };
+      let choisie = modele.unite ?? '';
+      let occupe = false;
+      const fermer = () => { if (occupe) return; ouverte = false; crayonOuvert = null; majCrayons(); lecture(); finEdition(); };
+      const ok = h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-unite' }, onclick: () => { void enregistrer(); } }, 'Enregistrer');
+      const non = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-unite' }, onclick: fermer }, 'Annuler');
+      const touches = (e) => {
+        if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); }
+        if (e.key === 'Enter' && !e.isComposing && e.target.tagName !== 'BUTTON') { e.preventDefault(); void enregistrer(); }
+      };
+      const champZone = h('span', { class: 'fa-unite-champ' }, h('span', { class: 'aide', role: 'status' }, 'Chargement des unités…'));
+      // Un article relié au catalogue de vente : le refus s'affiche d'avance (aucune confirmation), « Enregistrer » grisé.
+      const liee = impactLu?.etat === 'ok' && Number(impactLu.impact?.ventes) > 0;
+      if (liee) { montrer(MESSAGE_UNITE_LIEE_VENTE); ok.disabled = true; }
+      remplir(zone, h('span', { class: 'fa-unite-edition', dataset: { role: 'unite-edition' } }, champZone,
+        h('span', { class: 'groupe-boutons' }, non, ok),
+        h('small', { class: 'aide af-champ-aide', dataset: { role: 'aide-unite' } }, AIDE_UNITE_REFERENCE), erreur));
+      async function enregistrer() {
+        if (occupe || ok.disabled) return;
+        const code = String(choisie ?? '').trim();
+        if (!code) { montrer('Choisis l’unité dans la liste.'); return; }
+        if (normaliserUnite(code) === normaliserUnite(modele.unite ?? '')) { fermer(); return; } // sans changement : aucun appel
+        occupe = true; ok.disabled = true; non.disabled = true; montrer(null);
+        const libere = () => { occupe = false; ok.disabled = false; non.disabled = false; };
+        try {
+          // Avant l'envoi : ce que touche le changement (lu à neuf), puis la confirmation.
+          const r = await lireImpact(id);
+          if (!vivant) return;
+          if (r?.etat === 'definitif') { impactLu = r; occupe = false; fermer(); return; }
+          if (r?.etat !== 'ok' || !impactLisible(r.impact)) { libere(); montrer(BULLE_IMPACT_NON_LU); return; }
+          impactLu = r;
+          if (Number(r.impact.ventes) > 0) { occupe = false; non.disabled = false; montrer(MESSAGE_UNITE_LIEE_VENTE); return; }
+          const phrases = phrasesConfirmationUnite({ ancienne: motUnite(modele.unite), nouvelle: motUnite(code), impact: r.impact });
+          const oui = await dialogue({
+            titre: TITRE_CONFIRMATION_UNITE, classe: 'dialogue-confirmation-unite',
+            contenu: h('div', { dataset: { role: 'confirmation-unite' } }, phrases.map((p) => h('p', {}, p))),
+            boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: BOUTON_CONFIRMATION_UNITE, valeur: true, style: 'principal' }],
+          });
+          if (!vivant) return;
+          if (oui !== true) { libere(); return; }
+          await changerUniteReference(id, code);
+          if (!vivant) return;
+          occupe = false; modele.unite = code;
+          fermer();
+          toast(`Unité de référence : ${motUnite(code)}.`);
+          void chargerImpact(); // la date du changement : les liens validés avant sont marqués tout de suite
+          annoncerArticlesModifies(); // la fiche (prix « au … ») et la liste se relisent
+        } catch (e) {
+          if (!vivant) return;
+          libere();
+          if (echecDefinitif(e)) { impactLu = { etat: 'definitif', impact: null }; occupe = false; fermer(); return; }
+          montrer(messageEcriture(e));
+        }
+      }
+      // La liste des unités de la base (C2) : un chargeur par fiche ; illisible : le champ texte d'avant (la base reste le juge).
+      chargerUnites ??= chargeurUnitesBase();
+      const r = await chargerUnites();
+      if (!vivant || !ouverte) return;
+      const attributs = { 'aria-label': 'Unité de référence', dataset: { champ: 'unite-reference' }, onkeydown: touches };
+      if (Array.isArray(r?.unites)) {
+        const menu = menuUniteAchat({ valeur: modele.unite ?? '', unites: r.unites, surChoix: (v) => { choisie = v; if (!liee) montrer(null); }, attributs });
+        choisie = menu.value; remplir(champZone, menu); menu.focus();
+      } else {
+        const repli = champUniteRepli({ valeur: modele.unite ?? '', surSaisie: (v) => { choisie = v; }, attributs });
+        remplir(champZone, repli.champ, repli.info); repli.champ.focus();
+      }
+    }
+    lecture();
+    const s = { element: zone, lecture, enEdition: () => ouverte };
+    slotsUnite.push(s);
+    return zone;
+  }
+
+  /** Lien validé avant le dernier changement d'unité : le badge « Coefficient d’avant le changement d’unité » (sa bulle dit quoi faire). */
+  function marqueAvantChangement(r) {
+    const le = impactLu?.etat === 'ok' ? impactLu.impact?.unite_changee_le : null;
+    if (!lienAvantChangementUnite(r.valideLe, le)) return null;
+    return h('span', { class: 'fa-coef-avant' }, ' ', badgeAvecBulle(TEXTE_COEF_AVANT_CHANGEMENT, bulleCoefAvantChangement(le), { role: 'coef-avant-changement' }));
+  }
 
   // ------------------------------------------------------------ la fiche
   /** L'unité des prix de la fiche : celle de l'article interne ; un article seul n'a que la sienne. */
@@ -296,7 +495,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         return h('tr', { class: `ligne-liste${r.moinsCher ? ' fa-ligne-moins-cher' : ''}`, dataset: { membre: r.id, lettre: r.lettre, moinsCher: r.moinsCher ? '1' : '0' },
           ...(ouvrable ? { tabIndex: 0, 'aria-label': `Ouvrir l’article lu : ${r.designation}, ${r.fournisseur}`, onclick: surLigne(ouvrir), onkeydown: surLigne(ouvrir) } : {}) },
         h('td', {}, contenuFournisseur(r, pastilleDe(r))),
-        h('td', {}, r.designation),
+        h('td', {}, r.designation, marqueAvantChangement(r)),
         h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix, uniteDuPrix())),
         h('td', { class: 'montant' }, contenuEcart(r, BULLES.ecart)),
         h('td', { class: 'montant' }, contenuDepense(r, BULLES.depense)),
@@ -346,7 +545,8 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const lecture = lu.lignes === null;
     const lettreRang = (l) => modele.membres.find((m) => m.lettre === l)?.rang ?? 0;
     return [
-      { cle: 'unite', libelle: 'Unité', valeur: modele.unite || '—', ...(modele.unite ? {} : { manque: 'Unité non renseignée sur l’article interne.' }) },
+      // C3-2a : « Unité » devient « Unité de référence », avec son crayon (la même place que sous le titre).
+      { cle: 'unite', libelle: 'Unité de référence', valeur: placeUnite('resume') },
       { cle: 'groupe', libelle: 'Article interne', valeur: h('span', { class: 'badge badge-succes' }, `Article interne · ${r.groupe} articles fournisseurs`) },
       { cle: 'prix-moyen', libelle: `Prix moyen ${periodeAchats()} mois`, ...(r.prixMoyen === null ? manque(lecture ? BULLES.surcoutNonLu : BULLES.moyen) : { valeur: prixAvecUnite(r.prixMoyen, uniteDuPrix(), { libelle: 'Prix moyen' }) }) },
       { cle: 'plus-bas', libelle: 'Plus bas', ...(r.plusBas ? { valeur: h('span', {}, prixAvecUnite(r.plusBas.prix, uniteDuPrix(), { libelle: 'Plus bas' }), ' ', pastilleLettre(r.plusBas.lettre, lettreRang(r.plusBas.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
@@ -364,16 +564,22 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const zonePremierDernier = lignePremierDernier(lu.lignes === null ? [] : premierDernier(modele.series, fenetrePeriode(), []), { nonLu: lu.lignes === null });
     const blocCourbe = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'courbe', titre: 'Évolution des prix', ouvertParDefaut: true, role: 'bloc-courbe', classe: 'ff-bloc fa-bloc-courbe' });
     blocCourbe.mettre({ info: iconeInfo(texteInfoCourbe(modele.unite), 'Évolution des prix'), corps: courbe.racine });
+    slotsUnite = [];
+    crayonOuvert = null; // un redessin ferme les crayons du nom et de l'unité (il n'arrive jamais pendant une saisie : voir appliquer)
+    titreCourant = titreAvecCrayon();
+    // Le bloc « Notes » (C3-2a) : créé une fois, gardé d'un redessin à l'autre (sa lecture et une saisie en cours ne se perdent pas).
+    notesBloc ??= blocNotesArticle({ refId: id, surEtat: (e) => { etatNotes = e; majUnites(); }, surEdition: (ouvert) => { if (!ouvert) finEdition(); } });
     const fiche = creerFiche({
       lignes: lignesResume(),
-      actionsLecture: [boutonModifier()],
+      actionsLecture: [boutonGerer()],
       disposition: {
         ecran: ECRAN_FICHE_ARTICLE,
         groupes: [{ cle: 'resume', titre: 'Résumé et détails', lignes: ['unite', 'groupe', 'prix-moyen', 'plus-bas', 'dernier', 'achete', 'surcout'] }],
         entete: (barre) => h('header', { class: 'ff-tete' }, avatar(modele.nom),
-          h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, modele.nom), h('p', { class: 'aide' }, 'Fiche de l’article · article interne')),
+          h('div', { class: 'ff-titre' }, titreCourant.element, h('p', { class: 'aide' }, 'Fiche de l’article · article interne'),
+            h('p', { class: 'fa-unite-ligne', dataset: { role: 'unite-ligne' } }, h('span', { class: 'aide' }, 'Unité de référence : '), placeUnite('titre'))),
           h('div', { class: 'ff-actions' }, barre)),
-        bandeau: h('div', { class: 'fa-haut' }, conclusion(), blocComparaison(), zonePremierDernier),
+        bandeau: h('div', { class: 'fa-haut' }, conclusion(), blocComparaison(), zonePremierDernier, notesBloc.element),
         gauche: [],
         droite: [blocCourbe.element],
       },
@@ -581,7 +787,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   }
   // Rang 4 : le sous-onglet « Rapprochement » (ou la liste) a écrit : la fiche se relit en silence (son compteur d'articles reliés change).
   const arretModifies = surArticlesModifies(() => { if (vivant) void charger(true); });
-  return () => { vivant = false; arretModifies(); courbe?.liberer(); };
+  return () => { vivant = false; arretModifies(); courbe?.liberer(); notesBloc?.arreter(); };
 }
 
 /** Le sous-onglet fixe « Fiche de l'article » (route achatsarticles/article/<id>). */

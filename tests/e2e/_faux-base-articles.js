@@ -47,10 +47,16 @@ export const DONNEES = () => ({
  *  (ex. la vue lente du « Poids € ») ;
  *  `email` (040) : l'adresse de la personne connectée (badge) : un refus fait par elle se lit « Refusé par toi ».
  *  `unites` (C2) : la liste rendue par la fonction liste_unites (défaut : LISTE_UNITES), ou 'panne' (la lecture échoue : repli sur le champ texte) ;
- *  `retardUnites` (C2) : la liste répond après ce délai (ms). */
-export async function installerFausseBase(page, { ancienne = true, tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0, retardsLecture = {}, email = 'lea@exemple.test', ia = {}, unites = LISTE_UNITES, retardUnites = 0 } = {}) {
-  await page.addInitScript(({ anc, unites: listeUnites, retardUnites: attenteUnites, uniteBase, ia: iaOptions, tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl, email: moi }) => {
+ *  `retardUnites` (C2) : la liste répond après ce délai (ms).
+ *  `c3` (C3-2a, migration 097) : { sans097 (la table des notes et les deux actions n'existent pas : 404, 400 et 503 « pas_installe », comme une base sans 097),
+ *    ventes: { refId: n } (liens actifs avec le catalogue de vente), decisions: { refId: n }, panneImpact (la lecture de l'impact répond 500),
+ *    pannesActions: [noms] (ces actions répondent 500 : « la base a un souci ») }. Les notes vivent dans tables.notes_articles_reference. */
+export async function installerFausseBase(page, { ancienne = true, tables = DONNEES(), pannes = [], pannesUneFois = [], refus = {}, delaiIA = 300, retardEcriture = 0, retardsLecture = {}, email = 'lea@exemple.test', ia = {}, unites = LISTE_UNITES, retardUnites = 0, c3 = {} } = {}) {
+  await page.addInitScript(({ anc, unites: listeUnites, retardUnites: attenteUnites, uniteBase, ia: iaOptions, tables: t0, pannes: p0, pannesUneFois: u0, refus: r0, delaiIA: d0, retard: rt, retardsLecture: rl, email: moi, c3: c3o }) => {
     const tables = JSON.parse(JSON.stringify(t0));
+    // C3-2a (097) : la table des notes existe seulement sur une base « avec 097 ».
+    if (c3o.sans097) delete tables.notes_articles_reference; else tables.notes_articles_reference ??= [];
+    window.__c3 = c3o;
     const etat = { pannes: new Set(p0), pannesUneFois: new Set(u0), refus: r0, appels: [], lectures: [] };
     if (anc) { window.__articlesAncienne = true; window.__rapprochementAncien = true; } // 05/12/2026 (onglets à deux niveaux) : par défaut, l'ANCIENNE façon (fenêtres) ; `ancienne: false` : les onglets (a-grouper-onglets.spec.js)
     window.__base = { tables, etat };
@@ -185,6 +191,23 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
         tables.rapprochements_articles.push({ article_fournisseur_id: id, article_reference_id: ref, coefficient: 1, valide_le: '2026-11-30T10:00:00Z', valide_par: 'Essai', suggere_par_ia: false });
         return { ok: true, article_reference_id: ref };
       },
+      // C3-2a (097) : comme ajouter_note_article_reference (date et auteur posés par la base ; la note s'AJOUTE) et changer_unite_reference (liste fermée, lien de vente refusé).
+      ajouter_note_article_reference: (c) => {
+        const t = String(c.texte ?? '').replace(/^[ \t\r\n\u00a0\u202f]+|[ \t\r\n\u00a0\u202f]+$/g, '');
+        if (!t) return { statut: 400, corps: { code: 'note_vide', message: 'La note est vide.' } };
+        if ([...t].length > 2000) return { statut: 400, corps: { code: 'note_trop_longue', message: 'La note est trop longue (2 000 caractères au plus).' } };
+        const n = tables.notes_articles_reference.length + 1;
+        tables.notes_articles_reference.push({ id: `n${n}`, article_reference_id: c.article_reference_id, texte: t, cree_le: new Date(Date.UTC(2026, 11, 15, 9, n)).toISOString(), cree_par: moi, archive_le: null });
+        return { ok: true, note_id: `n${n}` };
+      },
+      changer_unite_reference: (c) => {
+        if (!uniteBase.includes(c.unite_reference)) return { statut: 400, corps: { code: 'unite_inconnue', message: 'Unité inconnue : choisis-la dans la liste.' } };
+        if ((c3o.ventes ?? {})[c.id] > 0) return { statut: 409, corps: { code: 'unite_liee_vente', message: 'Cet article interne est relié à un article du Catalogue de vente (module Devis) : retire d’abord le lien dans le module Devis.' } };
+        const r = tables.articles_reference.find((x) => x.id === c.id);
+        if (!r) return { statut: 404, corps: { code: 'reference_introuvable', message: 'Article interne introuvable.' } };
+        if (r.unite_reference !== c.unite_reference) { r.unite_reference = c.unite_reference; r.unite_changee_le = '2026-12-15T09:00:00Z'; }
+        return { ok: true };
+      },
       renommer_reference: (c) => {
         if (tables.articles_reference.some((r) => r.id !== c.article_reference_id && r.nom.toLowerCase() === c.nom.toLowerCase())) return { statut: 409, corps: { erreur: 'Ce nom existe déjà.', code: 'nom_deja_pris' } };
         tables.articles_reference.find((r) => r.id === c.article_reference_id).nom = c.nom; return { ok: true, article_reference_id: c.article_reference_id };
@@ -202,6 +225,16 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
       const preference = window.__fauxPreferences?.traiter(u, init);
       if (preference) return preference;
       if (u.pathname === '/rest/v1/rpc/liste_unites') { window.__lecturesUnites = (window.__lecturesUnites ?? 0) + 1; if (attenteUnites) await new Promise((ok) => { setTimeout(ok, attenteUnites); }); return listeUnites === 'panne' ? rep(500, { message: 'panne' }) : rep(200, listeUnites); }
+      // C3-2a (097) : ce que touche un changement d'unité (lecture par /rpc) ; base sans 097 : la fonction n'existe pas (400, comme 42883 à la porte).
+      if (u.pathname === '/rest/v1/rpc/unite_reference_impact') {
+        etat.lectures.push('rpc:unite_reference_impact');
+        if (c3o.sans097) return rep(400, { code: '42883', message: 'Demande refusée par la base.' });
+        if (c3o.panneImpact) return rep(500, { message: 'panne' });
+        const refId = JSON.parse(init.body).p_id;
+        const liens = tables.rapprochements_articles.filter((l) => l.article_reference_id === refId);
+        const ref = tables.articles_reference.find((x) => x.id === refId);
+        return rep(200, { articles: liens.length, suggestions_ia: liens.filter((l) => !l.valide_le && l.suggere_par_ia).length, ventes: (c3o.ventes ?? {})[refId] ?? 0, decisions: (c3o.decisions ?? {})[refId] ?? 0, unite_changee_le: ref?.unite_changee_le ?? null });
+      }
       if (u.pathname.startsWith('/rest/v1/rpc/')) return u.pathname.endsWith('demander_ticket_n8n') ? rep(200, `ticket-${ticket += 1}`) : rep(200, []);
       if (u.pathname.startsWith('/rest/v1/')) {
         const nom = u.pathname.replace('/rest/v1/', '');
@@ -232,6 +265,8 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
         if (nomAction === 'suggestions_articles') return await porteIA(c); // 090 (SIA) : notée à part (porteIA), l'état lu au chargement n'est pas un geste
         etat.appels.push({ action: nomAction, ...c, voie: 'porte' });
         if (etat.refus[nomAction]) return rep(400, { code: 'refus_essai', message: etat.refus[nomAction] });
+        if ((c3o.pannesActions ?? []).includes(nomAction)) return rep(500, { code: 'erreur_base', message: 'La base a un souci, réessaie dans un instant.' });
+        if (c3o.sans097 && ['ajouter_note_article_reference', 'changer_unite_reference'].includes(nomAction)) return rep(503, { code: 'pas_installe', message: 'Pas disponible sur cette base pour l’instant (mise à jour à installer).' });
         // A43 b (029, voie porte seulement) : la base refuse une dissociation qui laisserait UN seul article validé sur la référence.
         if (nomAction === 'dissocier_rapprochement') {
           const r = tables.rapprochements_articles.find((l) => l.article_fournisseur_id === c.article_fournisseur_id && l.valide_le);
@@ -269,5 +304,5 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
       return r.statut ? rep(r.statut, r.corps) : rep(200, r);
     };
     window.__accesBase = { jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai', email: moi }, fetchImpl };
-  }, { anc: ancienne, unites, retardUnites, uniteBase: LISTE_UNITES, ia, tables, pannes, pannesUneFois, refus, delaiIA, retard: retardEcriture, retardsLecture, email });
+  }, { anc: ancienne, unites, retardUnites, uniteBase: LISTE_UNITES, ia, tables, pannes, pannesUneFois, refus, delaiIA, retard: retardEcriture, retardsLecture, email, c3 });
 }

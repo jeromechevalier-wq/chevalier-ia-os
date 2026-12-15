@@ -32,6 +32,8 @@ import { ecritValides } from './relecture.js';
 import { chargeurUnitesBase, champUniteRepli, menuUniteAchat } from '../achatscommun/menu-unite.js';
 import { codeDansListe, libelleUniteMenu } from '../achatscommun/unite-achat.js';
 import { villesParArticle } from './association.js';
+import { blocNotesArticle } from './notes-article.js';
+import { MESSAGE_UNITE_CHANGEE_FENETRE, uniteReferenceChangee } from './fiche-crayons-logique.js';
 import { premierDernier } from './comparaison-groupe-logique.js';
 import { chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
 import { BULLES_CHIFFRES, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
@@ -284,7 +286,9 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   // « Premier → dernier prix (± x %) » par lettre : TOUJOURS visible, hors du bloc repliable de la courbe (rien ne se perd : c'étaient les chiffres des anciennes cartes).
   const zonePremierDernier = h('div', { dataset: { role: 'zone-premier-dernier' } });
 
-  const contenuRanger = [h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite), messageNom, messageExistante];
+  // C3-2a : les notes de l'article interne, dans « Ranger dans » d'un article interne EXISTANT seulement (un nouvel article n'a pas encore de notes : pas de bloc).
+  const notesRanger = reference?.id ? blocNotesArticle({ refId: reference.id, role: 'notes-ranger-dans' }) : null;
+  const contenuRanger = [h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite), messageNom, messageExistante, notesRanger?.element].filter(Boolean);
   if (!enOnglet) {
     champs.append(h('div', { class: 'dg-nom' }, h('span', { class: 'etiquette dg-titre-section', dataset: { role: 'ranger-dans' } }, TITRE_RANGER_DANS), ...contenuRanger), blocTableau, zonePremierDernier);
   } else {
@@ -512,6 +516,8 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     if (!actif) return false;
     const changes = articlesChanges(vus, fraiches, faits);
     if (changes.length > 0) { erreur = messageArticlesChanges(changes.length); confirmer = false; perime = true; return false; }
+    // C3-2a (point 6 de la relecture de C3-1) : l'unité de référence a pu changer sur la fiche depuis l'ouverture : les coefficients saisis ne vaudraient plus rien.
+    if (uniteReferenceChangee(fraiches, reference)) { erreur = MESSAGE_UNITE_CHANGEE_FENETRE; confirmer = false; perime = true; return false; }
     return true;
   }
 
@@ -614,10 +620,10 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
         boite.querySelector('.dialogue-pied').append(...pied);
         actualiser();
       },
-    }).then(() => { const encore = actif; actif = false; courbe.liberer(); if (encore) surFerme?.(); });
+    }).then(() => { const encore = actif; actif = false; courbe.liberer(); notesRanger?.arreter(); if (encore) surFerme?.(); });
   } else {
     // Sous-onglet : pas de fenêtre ; « Annuler » (sans `force`) referme l'onglet par `surFerme`, la fin d'« Enregistrer » (`force`) laisse `surTermine` faire la suite. Le montage dans la page est fait par `monterAssociation`.
-    fermerFenetre = (force = false) => { const encore = actif; actif = false; courbe.liberer(); if (encore && !force) surFerme?.(); };
+    fermerFenetre = (force = false) => { const encore = actif; actif = false; courbe.liberer(); notesRanger?.arreter(); if (encore && !force) surFerme?.(); };
     actualiser();
   }
 
@@ -817,7 +823,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     // Vrai tant qu'« Enregistrer » écrit ou relit : « Refuser la suggestion » est alors grisé.
     occupe: () => enCours || envoi,
     actualiser: () => actualiser(),
-    arreter: () => { if (actif) { actif = false; courbe.liberer(); } },
+    arreter: () => { if (actif) { actif = false; courbe.liberer(); notesRanger?.arreter(); } },
   };
 }
 

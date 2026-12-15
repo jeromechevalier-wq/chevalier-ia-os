@@ -67,7 +67,7 @@ describe('P1 mémoire des instantanés', () => {
   });
 
   test('P1.3 classement des POST : lectures connues (liste fermée) d’un côté, tout le reste compte comme une écriture', () => {
-    for (const [chemin, corps] of [['/rest/v1/rpc/lister_favoris_os', {}], ['/rest/v1/rpc/liste_unites', {}], ['/rest/v1/rpc/demander_ticket_n8n', {}], ['/rest/v1/rpc/enregistrer_preference_personne', {}],
+    for (const [chemin, corps] of [['/rest/v1/rpc/lister_favoris_os', {}], ['/rest/v1/rpc/liste_unites', {}], ['/rest/v1/rpc/unite_reference_impact', { p_id: 'r1' }], ['/rest/v1/rpc/demander_ticket_n8n', {}], ['/rest/v1/rpc/enregistrer_preference_personne', {}],
       ['/storage/v1/object/sign/factures/a.pdf', {}], ['/action/rechercher_achats', {}], ['/action/achats_lancer_lecture_courrier', { etat: true }], ['/action/suggestions_articles', { etape: 'etat' }]]) {
       assert.equal(estEcriture(chemin, corps), false, chemin);
     }

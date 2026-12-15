@@ -35,12 +35,13 @@ const VIDE_SANS_PLUS = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils 
 const PLUS = { fournisseurs: ['nouveau-fournisseur', 'Fournisseur'], chantiers: ['nouveau-chantier', 'Chantier'], articles: ['nouvel-article', 'Article interne'] };
 const VIDE = { fournisseurs: 'Aucun fournisseur pour l’instant. Ils naissent des factures lues, ou du bouton « + Fournisseur ».', chantiers: 'Aucun chantier pour l’instant. Ajoute le premier avec le bouton « + Chantier ».', articles: 'Aucun article des fournisseurs pour l’instant. Ils naissent des lignes des factures.', references: 'Aucun article interne pour l’instant. Ajoute le premier avec le bouton « + Article ».' };
 const ERREUR = { fournisseurs: 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.', chantiers: 'Impossible de lire les chantiers. Vérifie ta connexion, puis réessaie.', articles: 'Impossible de lire les articles. Vérifie ta connexion, puis réessaie.', references: 'Impossible de lire les articles internes. Vérifie ta connexion, puis réessaie.' };
-const PHRASE_UNITE = 'L’unité de référence se choisit à la création.';
+// C3-2a (15/12/2026) : le cadenas A18 est levé (décision Q1 du 15/12/2026) ; l'unité de référence se change sur la fiche de l'article interne, JAMAIS depuis une facture (le cadenas reste ici).
+export const PHRASE_UNITE = 'L’unité de référence se change sur la fiche de l’article interne (✎).';
 /** Le détail d'une ligne de liste quand il n'y a rien à dire (la ligne est un bouton : pas de ⓘ dedans, la raison en toutes lettres, jamais un tiret seul). */
 export const TEXTES_SANS_DETAIL = Object.freeze({ reference: 'Unité non renseignée', chantier: 'Statut et client non renseignés', article: 'Fournisseur et référence non lus' });
 /** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle des lignes sans valeur des fiches du volet (lignes qui ne se modifient pas ici). */
 export const BULLES_VOLET = Object.freeze({
-  unite: 'Unité de référence non renseignée : elle se choisit à la création de l’article interne.',
+  unite: 'Unité de référence non renseignée : elle se change sur la fiche de l’article interne (✎).',
   article: 'Non lu sur les factures de cet article.',
   code: 'Code non renseigné : la base l’attribue à la création du chantier.',
   statut: 'Statut non renseigné : il se règle dans l’écran Chantiers.',
@@ -274,7 +275,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
 
   /**
    * PR A18 : fiche d'un article de référence. « Modifier » change le NOM seul (même identifiant : les articles déjà liés suivent) ; l'unité de référence est sous cadenas
-   * (elle se choisit à la création, la base la refuse ensuite). Nom pris par un autre article de référence : le message, la saisie est gardée.
+   * (elle se change seulement sur la fiche de l'article interne, C3-2a). Nom pris par un autre article de référence : le message, la saisie est gardée.
    */
   function dessinerReference() {
     teteFiche('articles');
