@@ -125,7 +125,7 @@ describe('D3 040 : l’écran lit les refus en cours par la vue v_refus_rapproch
     assert.ok(!f.appels.some((u) => u.pathname.endsWith('/suggestions_refusees')));
     assert.ok(f.appels.some((u) => u.pathname.endsWith('/v_refus_rapprochements')), 'la vue des refus est demandée');
     // A75 : + baseSupabase, poids, poidsEtat, poidsIndisponible ; 040 : + refus.
-    assert.deepEqual(Object.keys(d).sort(), ['articles', 'baseSupabase', 'lignes', 'poids', 'poidsEtat', 'poidsIndisponible', 'rapprochements', 'references', 'refus', 'refusGarde', 'tronque']);
+    assert.deepEqual(Object.keys(d).sort(), ['articles', 'baseSupabase', 'horsArticles', 'lignes', 'naturesLues', 'poids', 'poidsEtat', 'poidsIndisponible', 'raisons', 'rapprochements', 'references', 'refus', 'refusGarde', 'tronque']);
     assert.deepEqual(d.refus, [], 'vue absente : aucune pastille, aucun bouton, sans erreur');
     assert.equal(d.refusGarde, false, 'A57 : base de la porte, le refus ne reste pas en rapprochement');
     assert.equal(refusGardeParLaBase({ estSupabase: () => true }), true, 'A57 : base Supabase de Jérôme, le refus reste en base');

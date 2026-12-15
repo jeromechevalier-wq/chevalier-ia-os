@@ -107,7 +107,7 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     const base = base051();
     const appels = avecFonction(base, 'noter_resultat_decision');
     const { s } = service({ base });
-    const r = await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, resultat: 'obtenu', prixConvenu: 95, sommeRemboursee: 50, dateFin: '2027-03-31' }, { acteur: 'chatgpt-compte' }));
+    const r = await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, prixConvenu: 95, sommeRemboursee: 50, dateFin: '2027-03-31' }, { acteur: 'chatgpt-compte' }));
     assert.deepEqual(r, { ok: true, decisionId: D1, resultat: 'obtenu', resultatId: RENDU });
     assert.match(appels()[0].sql, /"p_somme_remboursee" => /);
     assert.deepEqual(appels()[0].valeurs, [D1, 'obtenu', 95, '2027-03-31', null, 50, EMAIL], 'décision, résultat, prix convenu, date, note, somme, personne');
@@ -115,14 +115,12 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     assert.equal(appels()[0].valeurs.at(-1), EMAIL, 'la personne est la dernière valeur, posée par le service');
     assert.deepEqual(reglagesDe(base, 'noter_resultat_decision'), [EMAIL, 'assistant:chatgpt', 'set local role porte']);
     // Sans somme : l'argument n'est pas envoyé (une base sans 052 ne le connaît pas).
-    await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, resultat: 'obtenu', prixConvenu: 95 }));
+    await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, prixConvenu: 95 }));
     assert.doesNotMatch(appels()[1].sql, /p_somme_remboursee/);
     assert.deepEqual(appels()[1].valeurs, [D1, 'obtenu', 95, null, null, EMAIL]);
-    // Refus : ni prix, ni somme ; une note blanche n'est pas envoyée.
-    await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, resultat: 'refuse', note: 'Le fournisseur ne baisse pas' }));
-    assert.deepEqual(appels()[2].valeurs, [D1, 'refuse', null, null, 'Le fournisseur ne baisse pas', EMAIL]);
-    await s.noterResultatNegociation({ email: EMAIL, decisionId: D1, resultat: 'refuse', note: '   ' });
-    assert.deepEqual(appels()[3].valeurs, [D1, 'refuse', null, null, null, EMAIL]);
+    // 079 (N2-12) : plus de refus ; le service envoie toujours « obtenu », même si on lui passe « refuse » ; une note blanche n'est pas envoyée.
+    await s.noterResultatNegociation({ email: EMAIL, decisionId: D1, resultat: 'refuse', prixConvenu: 100, note: '   ' });
+    assert.deepEqual(appels()[2].valeurs, [D1, 'obtenu', 100, null, null, EMAIL]);
   });
 
   test('S11 les gestes d’une base sans 052 : la phrase « pas encore installé » du service, jamais une erreur brute ; le résultat sans somme passe toujours', async () => {
@@ -262,7 +260,7 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     assert.match(m, /déjà à négocier ou en négociation, dis-le à la personne/);
     assert.match(m, /préviens que la nouvelle ligne le remplace \(il passe « Terminé », ses économies ne sont plus comptées\)/);
     // D3 : à relancer pour « À négocier » ET « En négociation ».
-    assert.match(lister_negociations_achat.description, /« À négocier » ou « En négociation » est à relancer \(aRelancer\) quand elle est sans nouvelles depuis PLUS de 30 jours/);
+    assert.match(lister_negociations_achat.description, /« À négocier » ou « En négociation » est à relancer \(aRelancer\) quand elle est sans nouvelles depuis 7 jours ou plus/);
     // D4 : la suite d'une hausse à négocier.
     assert.match(decider_hausse_achat.description, /noter_contact_negociation_achat.*noter_resultat_negociation_achat.*sans passer par le contact/);
     // D5 : un seul scénario d'exemple (95 €, facturé 100 €, 10 unités, écart 50 €) dans les outils qui donnent un exemple de facture.
@@ -281,10 +279,24 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
     for (const o of [lister_negociations_achat, outils.surcout_fournisseurs_achat]) assert.equal(z.strictObject(o.schema).safeParse({ email: 'pirate@exemple.test' }).success, false, o.nom);
   });
 
-  test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 + 1 = 21 outils, plus « Relire le nom et le SIRET » (077) = 22, dans l’ordre', () => {
-    assert.deepEqual(OUTILS_ACHATS.map((o) => o.nom), ['lister_factures_achat', 'lire_facture_achat', 'lister_chantiers_achat', 'lister_agences_achat', 'valider_facture_achat', 'refuser_facture_achat',
+  test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 + 1 = 21 outils, plus rechercher_achats en tête, puis les 5 de M16, …, plus « Relire le nom et le SIRET » (098, ex-077) à la fin, dans l’ordre', () => {
+    assert.deepEqual(OUTILS_ACHATS.map((o) => o.nom), ['rechercher_achats', 'lister_factures_achat', 'lire_facture_achat', 'lister_chantiers_achat', 'lister_agences_achat', 'valider_facture_achat', 'refuser_facture_achat',
       'archiver_facture_achat', 'relier_facture_achat_chantier', 'creer_agence_achat', 'ajouter_facture_achat', 'marquer_test_facture_achat', 'demarquer_test_facture_achat',
       'lister_hausses_achat', 'decider_hausse_achat', 'lister_negociations_achat', 'mettre_a_negocier_facture_achat', 'noter_contact_negociation_achat', 'noter_suivi_negociation_achat', 'noter_resultat_negociation_achat',
-      'accepter_prix_facture_achat', 'surcout_fournisseurs_achat', 'relire_identite_facture_achat']);
+      'accepter_prix_facture_achat', 'surcout_fournisseurs_achat',
+      // M16 (074 et 075) : corriger ce qui a été lu, ajoutés à la fin.
+      'corriger_facture_achat', 'corriger_ligne_facture_achat', 'ajouter_ligne_facture_achat', 'remettre_valeur_lue_facture_achat', 'lire_corrections_achat',
+      // 088 (R0), 090 (SIA : PR A, puis PR B) : l'état des réglages de l'IA, les suggestions par le serveur et « C'est un article ».
+      'choisir_nature_article_achat', 'lire_suggestions_articles_achat', 'lancer_suggestions_articles_achat', 'lire_reglages_ia',
+      // 091 (R-A) : la mesure des écarts de lecture de l'IA (deux outils).
+      'lire_ecarts_lecture', 'changer_cause_ecart_lecture',
+      // 092 (R-B2) : le registre des erreurs connues de la lecture de l'IA (six outils, Jérôme seul).
+      'lire_erreurs_connues', 'creer_erreur_connue', 'rattacher_ecart_erreur', 'noter_correctif_erreur', 'classer_erreur_sans_suite', 'rouvrir_erreur',
+      // 078 (N1) : les contacts d'un fournisseur, ajoutés à la fin.
+      'lister_contacts_fournisseur_achat', 'ajouter_contact_fournisseur_achat', 'modifier_contact_fournisseur_achat', 'retirer_contact_fournisseur_achat',
+      // 079 (N2) : noter un appel, annuler un contact, ajoutés à la fin.
+      'noter_appel_negociation_achat', 'annuler_contact_negociation_achat',
+      // 098 (ex-077) : « Relire le nom et le SIRET », ajouté à la fin.
+      'relire_identite_facture_achat']);
   });
 });

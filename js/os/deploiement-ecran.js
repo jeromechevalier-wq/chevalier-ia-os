@@ -4,6 +4,8 @@
 // Les cases « C'est fait » des étapes manuelles s'enregistrent toutes seules dans crm_parametres/deploiement de l'espace ({ <étape>: { fait: true, le: 'AAAA-MM-JJ' } }).
 // Section réservée aux éditeurs (registre.js, editeursSeulement) : pas de mode lecteur ici.
 // Rien de secret n'est affiché : la fonction ne rend que des états, et la page n'affiche que des textes fixes.
+import { moyensDeConnexion } from './connexion-logique.js';
+import { autreMoyenAllume } from './connexion-moyens.js';
 import { doc, onSnapshot, setDoc, deleteField } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore.js';
 import { getFunctions, httpsCallable } from 'https://www.gstatic.com/firebasejs/12.19.0/firebase-functions.js';
 import { db, app } from './firebase.js';
@@ -65,8 +67,10 @@ export function sectionDeploiement(ctx, etat) {
     const lienReparation = adresse
       ? h('a', { href: adresse, target: '_blank', rel: 'noopener noreferrer', class: 'deploiement-lien', dataset: { role: 'lien-reparation' } }, icone('external-link', { taille: 14 }), /console\.cloud\.google\.com/.test(adresse) ? 'Ouvrir la console Google' : 'Ouvrir le mode d’emploi')
       : etape.route ? h('a', { href: lien(etape.route), class: 'deploiement-lien', dataset: { role: 'lien-reparation' } }, icone('chevron-right', { taille: 14 }), 'Ouvrir le réglage') : null;
+    // « compte Google » n'est écrit que si Google est le seul moyen de connexion.
+    const reparation = (autreMoyenAllume(moyensDeConnexion()) && etape.reparationNeutre) || etape.reparation;
     const aide = enAttente ? null
-      : couleur === 'rouge' || couleur === 'gris' ? h('p', { class: `deploiement-reparation${couleur === 'rouge' ? ' deploiement-reparation-rouge' : ''}`, dataset: { role: 'reparation' } }, etape.reparation, ' ', lienReparation)
+      : couleur === 'rouge' || couleur === 'gris' ? h('p', { class: `deploiement-reparation${couleur === 'rouge' ? ' deploiement-reparation-rouge' : ''}`, dataset: { role: 'reparation' } }, reparation, ' ', lienReparation)
         : couleur === 'orange' && !page.erreurServeur ? h('p', { class: 'deploiement-reparation', dataset: { role: 'reparation' } }, MESSAGE_ORANGE) : null;
     let caseFait = null;
     if (etape.type === 'manuel') {

@@ -43,7 +43,7 @@ begin
   perform pg_temp.egal(public.est_par_ou_valide('robot:lecture#1'), false, '7b.11 : aucun détail après robot:lecture');
   perform pg_temp.egal(public.est_par_ou_valide('robot:autre'), false, '7b.11 : aucun autre robot');
   perform pg_temp.egal(public.est_par_ou_valide('ecran') and public.est_par_ou_valide('n8n:wf_1#12') and public.est_par_ou_valide('assistant:claude'), true, '7b.11 : les voies d''avant restent acceptées');
-  perform pg_temp.egal(public.acteurs_sans_personne(), array['n8n', 'migration', 'base', 'robot:courrier', 'robot:lecture'], '7b.11 : la liste des acteurs sans personne');
+  perform pg_temp.egal(public.acteurs_sans_personne(), array['n8n', 'migration', 'base', 'robot:courrier', 'robot:lecture', 'robot:routine', 'robot:copie', 'robot:regles'], '7b.11 : la liste des acteurs sans personne (083 : robot:routine ; 085 : robot:copie ; 088 : robot:regles)');
   perform pg_temp.egal(public.est_qui_valide('robot:lecture'), true, '7b.11 : robot:lecture est un « qui » valide');
   perform pg_temp.egal(public.est_personne_valide('robot:lecture'), false, '7b.11 : le robot de lecture n''est jamais une personne (il ne décide pas)');
 end $$;
@@ -213,6 +213,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur',
       'courriel_id', 'email_message_id', 'email_expediteur']) c   -- les trois derniers : 070 (la relecture recopie le scan affiché)
     union all select 'colonne:lignes_facture_articles.' || c || ':INSERT' from unnest(array['ligne_id', 'article_fournisseur_id']) c   -- 072
+    union all select 'colonne:couts_ia.' || c || ':SELECT' from unnest(array['workflow', 'cout_eur']) c   -- 089 : le plafond d'argent de la relecture à fond (des montants seulement)
     union all select 'colonne:contestations.facture_id:SELECT'   -- 072 : savoir si la facture est contestée ou « à négocier »
     union all select 'colonne:decisions_hausses.' || c || ':SELECT' from unnest(array['facture_origine_id', 'ligne_origine_id']) c
     union all select 'colonne:factures_lectures_courrier.' || c || ':INSERT' from unnest(array['scan_id', 'essai', 'geste']) c
@@ -231,7 +232,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- ce que traverse l'écriture du scan et des lignes
       'designation_est_vide(text)','ligne_facture_est_vide(text,numeric,numeric)',    -- 075 : la règle « ligne vide » des vues lignes_facture et factures (ne lit rien)
       'est_source_nom_valide(text)', 'cles_facture(jsonb,text)', 'luhn_valide(text)', 'cles_lues_facture(uuid)', 'factures_recaler_cles(uuid)', 'statut_de_facture(uuid)',
-      'lecture_plusieurs_documents()', 'relecture_factures()', 'relecture_identite()', 'relecture_remplacer_lignes(uuid,jsonb,text)', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)',
+      'lecture_plusieurs_documents()', 'relecture_factures()', 'relecture_identite()', 'relecture_remplacer_lignes(uuid,jsonb,text)', 'relecture_fond()', 'relecture_fond_remplacer_lignes(uuid,jsonb,text)', 'remplacer_lignes_facture(uuid,jsonb,text,uuid)', 'normaliser_texte(text)', 'normaliser_unite(text)', 'journaliser_modification(text,uuid,text,text,uuid,jsonb,jsonb)',
       -- 074 : ce que traversent maintenant cles_lues_facture et les deux cadenas de la relecture (« corrigée » = une correction EN VIGUEUR). Lectures seulement.
       'scan_affiche_facture(uuid)', 'corrections_entete_dernieres(uuid)', 'corrections_entete_en_vigueur(uuid)', 'nb_corrections_en_vigueur(uuid)',
       'facture_a_corrections_en_vigueur(uuid)']) f) s
@@ -254,7 +255,7 @@ select set_config('app.par_ou', 'robot:lecture', false);
 set role robot_lecture;
 do $$
 declare r record; v_essais int := 0; v_etat text;
-  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees'];  -- les deux derniers : 072, quelques colonnes
+  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'couts_ia'];  -- les deux derniers : 072, quelques colonnes
   v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles'];  -- factures_identite : 069 ; lignes_facture_articles : 072
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop

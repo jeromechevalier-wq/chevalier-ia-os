@@ -1,11 +1,12 @@
 // Code partagé des modules Achats (A49, 29/11/2026) : LA fenêtre « Nouveau fournisseur » (bouton jaune « + Fournisseur » de l'écran Fournisseurs et du volet Factures).
-// Champs : SIREN ou SIRET (obligatoire, clé contrôlée), nom, agence (ville), e-mail et IBAN (facultatifs), puis la case « Je viens de le vérifier avec lui au téléphone ».
+// Champs : SIREN ou SIRET (obligatoire, clé contrôlée), nom, agence (ville), e-mail (facultatif).
 // Dès qu'un numéro valide est tapé, l'annuaire officiel est interrogé (par la porte) : le nom et la ville se pré-remplissent s'ils sont vides ; sans réponse, rien n'est bloqué.
 // Règle commune des fenêtres qui écrivent : un refus du serveur est dit dans la fenêtre, qui reste ouverte avec la saisie. SIREN déjà connu : le message et « Ouvrir sa fiche ».
 // Aucune écriture ici : les gestes sont donnés (nouveau-fournisseur.js).
 import { h, dialogue } from '../../os/ui.js';
-import { feuilleCommune, MESSAGE_PAR_DEFAUT } from './fenetre-iban.js';
-import { TITRE_NOUVEAU, LIBELLE_CREER, LIBELLE_CASE, AIDE_CASE, LIMITE_TEXTE, chiffresDe, numeroValide, texteAnnuaire, verifierNouveauFournisseur } from './nouveau-fournisseur.js';
+import { feuilleCommune } from './feuille-commune.js';
+import { MESSAGE_PAR_DEFAUT } from './fenetre-action.js';
+import { TITRE_NOUVEAU, LIBELLE_CREER, LIMITE_TEXTE, chiffresDe, numeroValide, texteAnnuaire, verifierNouveauFournisseur } from './nouveau-fournisseur.js';
 
 export const LIBELLE_OUVRIR_FICHE = 'Ouvrir sa fiche';
 /** Fable PR 831 (règle « ne rien perdre ») : le formulaire d'avant reste ouvert aux fournisseurs sans SIREN et aux agences dont le nom n'est pas la ville. */
@@ -15,7 +16,7 @@ export const LIBELLE_SANS_SIREN = 'Fournisseur sans SIREN (étranger, particulie
  * Ouvre la fenêtre. `gestes` : { chercher(numero), creer(v) } (nouveau-fournisseur.js, creerGestesFournisseur) ;
  * `ouvrirExistant(id)` (facultatif) : montre le fournisseur déjà connu (SIREN en double) ; sans lui, seul le message est dit.
  * `sansSiren()` (facultatif) : ferme la fenêtre et ouvre le formulaire d'avant (fournisseur sans SIREN, nom d'agence libre) ; sans lui, pas de lien.
- * Rend une promesse : la réponse de la base après un succès ({ fournisseur_id, agence_id, saisie_id, etat_iban } et les valeurs saisies sous `saisie`), null si on ferme sans créer.
+ * Rend une promesse : la réponse de la base après un succès ({ fournisseur_id, agence_id } et les valeurs saisies sous `saisie`), null si on ferme sans créer.
  */
 export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null, sansSiren = null }) {
   feuilleCommune();
@@ -32,8 +33,6 @@ export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null, sansS
   const nom = champ('nom-fournisseur', 'Nom', { maxLength: LIMITE_TEXTE, placeholder: 'Nom de l’entreprise' });
   const ville = champ('ville-fournisseur', 'Agence (ville)', { maxLength: LIMITE_TEXTE, placeholder: 'Ville de l’agence' });
   const email = champ('email-fournisseur', 'E-mail', { type: 'email', maxLength: 300, placeholder: 'compta@fournisseur.fr' });
-  const iban = champ('iban-fournisseur', 'IBAN', { maxLength: 42, placeholder: 'FR76 …', autocapitalize: 'characters' });
-  const caseTel = h('input', { type: 'checkbox', dataset: { champ: 'verifie-telephone' } });
   const annuaire = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'annuaire' } });
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'fenetre' } });
   const dire = (m) => { erreur.replaceChildren(...(m == null || m === '' ? [] : [m].flat())); erreur.hidden = !m; };
@@ -74,13 +73,11 @@ export function fenetreNouveauFournisseur({ gestes, ouvrirExistant = null, sansS
   const contenu = h('div', { class: 'pile fenetre-fournisseur', dataset: { role: 'fenetre-fournisseur' } },
     bloc('SIREN ou SIRET', numero), annuaire,
     bloc('Nom', nom), bloc('Agence (ville)', ville),
-    bloc('E-mail (facultatif)', email), bloc('IBAN (facultatif)', iban),
-    h('label', { class: 'case case-fournisseur' }, caseTel, h('span', {}, LIBELLE_CASE)),
-    h('p', { class: 'aide', dataset: { role: 'aide-case' } }, AIDE_CASE),
+    bloc('E-mail (facultatif)', email),
     erreur,
     typeof sansSiren === 'function' ? h('p', { class: 'aide' }, h('button', { type: 'button', class: 'lien-sans-siren', dataset: { action: 'sans-siren' }, onclick: () => { if (occupe) return; fermer(null); sansSiren(); } }, LIBELLE_SANS_SIREN)) : null);
 
-  const saisie = () => ({ numero: numero.value, nom: nom.value, ville: ville.value, email: email.value, iban: iban.value, verifie: caseTel.checked });
+  const saisie = () => ({ numero: numero.value, nom: nom.value, ville: ville.value, email: email.value });
 
   async function creer() {
     if (occupe) return false;

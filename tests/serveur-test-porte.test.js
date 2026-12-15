@@ -79,7 +79,7 @@ describe('P3 la porte de test ne touche à rien de la production', () => {
     assert.ok(fichierPorte.includes('export function creerGestionnaireBasePorteTest('));
   });
   test('P3.2 le fichier de la porte de test lit les secrets de TEST par son propre lecteur, son propre connecteur, son propre stockage', () => {
-    assert.deepEqual(nomsSecretsPorte('test'), { porte: 'BASE_PORTE_TEST', n8n: 'BASE_PORTE_N8N_TEST' });
+    assert.deepEqual(nomsSecretsPorte('test'), { porte: 'BASE_PORTE_TEST', n8n: 'BASE_PORTE_N8N_TEST', copie: 'BASE_PORTE_COPIE_TEST' });
     assert.match(fichierPorte, /nomsSecretsPorte\('test'\)/);
     assert.match(fichierPorte, /nomSecret: noms\.porte/);
     assert.match(fichierPorte, /nomSecret: noms\.n8n/);
@@ -91,7 +91,7 @@ describe('P3 la porte de test ne touche à rien de la production', () => {
     }
   });
   test('P3.3 chaque service de la porte de test reçoit la configuration de TEST (celle de la porte), et la lecture par IA n\'est pas branchée (clé de production)', () => {
-    assert.equal((fichierPorte.match(/lireConfiguration,/g) ?? []).length, 3, 'porte, Achats et Courrier lisent la même configuration de test');
+    assert.equal((fichierPorte.match(/lireConfiguration,/g) ?? []).length, 4, 'porte, Achats, recherche des Achats et Courrier lisent la même configuration de test');
     assert.match(fichierPorte, /serviceLecture: null,/);
     assert.ok(!/creerServiceLecture\(/.test(fichierPorte));
   });

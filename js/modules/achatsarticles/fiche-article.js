@@ -52,7 +52,7 @@ export const adresseModifierGroupe = (refId) => `${ROUTE_LISTE}/groupe/${encodeU
 export { pastilleLettre };
 
 /** Lecture complète d'un article interne : la liste, les lignes d'achat et le surcoût, l'une APRÈS l'autre (jamais toutes en même temps vers la base). Les lignes ou le surcoût illisibles ne bloquent pas la fiche. */
-export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false }), lireLignes = lireLignesFiche, lireSurcouts = lireSurcoutsArticles, lireCalculs = lireCalculsSurcout, lireAutomatiques = lireLignesAutomatiques } = {}) {
+export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }), lireLignes = lireLignesFiche, lireSurcouts = lireSurcoutsArticles, lireCalculs = lireCalculsSurcout, lireAutomatiques = lireLignesAutomatiques } = {}) {
   const d = await lire();
   const liste = construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), null);
   const ids = liste.filter((x) => x.reference?.id === refId && x.rapprochement?.valide_le).map((x) => x.article.id);
@@ -70,7 +70,7 @@ export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, 
 }
 
 /** Lecture d'un article SEUL : la liste (sa ligne, ses refus) puis ses lignes d'achat ; des achats illisibles ne bloquent pas la fiche. `moi` : l'adresse connectée (« Refusé par toi »). */
-export async function chargerSeul(articleId, { lire = () => lireDonnees(undefined, { avecPoids: false }), lireLignes = lireLignesFiche, badge = obtenirBadge } = {}) {
+export async function chargerSeul(articleId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }), lireLignes = lireLignesFiche, badge = obtenirBadge } = {}) {
   const d = await lire();
   const x = construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), null).find((y) => String(y.article.id) === articleId) ?? null;
   let lignes = null;

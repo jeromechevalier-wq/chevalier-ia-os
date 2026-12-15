@@ -2,15 +2,17 @@
 //   GET  /.well-known/oauth-protected-resource[/mcp]   à qui s'adresser pour se connecter
 //   GET  /.well-known/oauth-authorization-server       adresses des routes ci-dessous
 //   POST /oauth/register                               enregistrement du client (sans stockage : voir plus bas)
-//   GET  /oauth/authorize                              page de connexion Google + consentement
-//   POST /oauth/approve                                appelé par cette page, avec le jeton d'identité Google
+//   GET  /oauth/authorize                              page de connexion (Google ; Microsoft si allumé) + consentement
+//   POST /oauth/approve                                appelé par cette page, avec le jeton d'identité
 //   POST /oauth/token                                  échange du code, renouvellement
 // Sécurité du client : le `client_id` n'est pas un secret et n'est PAS stocké. La protection repose sur : adresse de retour exactement dans
-// la liste (claude.ai / claude.com), de la forme de ChatGPT ou de la boucle locale de Claude Code (voir config.js et boucle-locale.js), PKCE S256 obligatoire, compte Google autorisé revérifié côté serveur, consentement explicite.
+// la liste (claude.ai / claude.com), de la forme de ChatGPT ou de la boucle locale de Claude Code (voir config.js et boucle-locale.js), PKCE S256 obligatoire, compte autorisé revérifié côté serveur, consentement explicite.
 import { randomBytes } from 'node:crypto';
 import { emetteur, originesAutorisees, ressource, assistantDeRedirection, redirectionAutorisee as redirectionDeJerome } from './config.js';
 import { ErreurOauth, compteAutorise, creerMagasinOauth } from './magasin.js';
 import { ENTETES_PAGE, pageAutorisation, pageErreur } from './page.js';
+import { creerLecteurMoyens } from './moyens.js';
+import { autreMoyenAllume, fournisseurAccepte, moyensAllumes } from '../../partage/connexion-moyens.js';
 
 const ENTETES_JSON = { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', Pragma: 'no-cache', 'X-Content-Type-Options': 'nosniff' };
 export const repondre = (res, statut, corps, entetes = {}) => { res.writeHead(statut, { ...ENTETES_JSON, ...entetes }); res.end(JSON.stringify(corps)); };
@@ -79,7 +81,8 @@ export function creerFenetre({ max, ms, maintenant }) {
 }
 
 /**
- * `verifierIdToken(jeton)` : { email, emailVerifie, fournisseur } ou lève (jeton d'identité Google invalide) ; injecté (testable).
+ * `verifierIdToken(jeton)` : { email, emailVerifie, fournisseur } ou lève (jeton d'identité invalide) ; injecté (testable).
+ * `lireMoyens()` : champ `connexion` de la maison (moyens.js) ; injecté par les essais seulement.
  * `traiter(req, res, infos)` rend true si la requête était une route OAuth (réponse envoyée), false sinon.
  */
 /** Plafond par appelant (clé = adresse vue par le serveur, non vérifiée derrière Firebase Hosting) : 30 par minute au moins, mémoire bornée. */
@@ -90,7 +93,8 @@ export const cleAppelant = (req) => {
   return (xff || req.socket?.remoteAddress || 'inconnu').slice(0, 64);
 };
 
-export function creerRouteurOauth({ donnees, verifierIdToken, maintenant = () => Date.now(), limitePostParMinute = 60, horlogeLimite = () => Date.now() }) {
+export function creerRouteurOauth({ donnees, verifierIdToken, maintenant = () => Date.now(), limitePostParMinute = 60, horlogeLimite = () => Date.now(), lireMoyens = creerLecteurMoyens({ donnees }) }) {
+  const moyensDeLaMaison = async () => moyensAllumes(await lireMoyens().catch(() => undefined));
   const magasin = creerMagasinOauth({ donnees, maintenant });
   // Trois freins en mémoire de l'instance : par appelant, propre à `register` (le plus bas), puis le compteur commun des trois routes.
   const autoriseEcriture = creerFenetre({ max: limitePostParMinute, ms: 60_000, maintenant: horlogeLimite });
@@ -116,16 +120,18 @@ export function creerRouteurOauth({ donnees, verifierIdToken, maintenant = () =>
     if (!demande) { infos.code = 'oauth_demande'; return repondre(res, 400, { error: 'invalid_request', message: erreur }); }
     if (corps.decision === 'deny') { infos.code = 'oauth_refus'; return repondre(res, 200, { redirect: adresseRetour(demande, { error: 'access_denied' }) }); }
     if (corps.decision !== 'allow') { infos.code = 'oauth_demande'; return repondre(res, 400, { error: 'invalid_request' }); }
+    const moyens = await moyensDeLaMaison();
+    const neutre = autreMoyenAllume(moyens); // les messages ne disent « Google » que si Google est le seul moyen
     let identite;
     try {
       identite = await verifierIdToken(texte(corps.id_token) ?? '');
     } catch {
       infos.code = 'oauth_identite';
-      return repondre(res, 401, { error: 'identite_refusee', message: 'Connexion Google non reconnue. Reconnecte-toi.' });
+      return repondre(res, 401, { error: 'identite_refusee', message: neutre ? 'Connexion non reconnue. Reconnecte-toi.' : 'Connexion Google non reconnue. Reconnecte-toi.' });
     }
-    if (!identite?.emailVerifie || identite.fournisseur !== 'google.com' || !(await compteAutorise(identite.email))) {
+    if (!identite?.emailVerifie || !fournisseurAccepte(identite.fournisseur, moyens) || !(await compteAutorise(identite.email))) {
       infos.code = 'oauth_compte_refuse';
-      return repondre(res, 403, { error: 'compte_non_autorise', message: "Ce compte Google n'est pas autorisé." });
+      return repondre(res, 403, { error: 'compte_non_autorise', message: neutre ? "Ce compte n'est pas autorisé." : "Ce compte Google n'est pas autorisé." });
     }
     const code = await magasin.creerCode({ email: identite.email.toLowerCase(), clientId: demande.client_id, redirectUri: demande.redirect_uri, challenge: demande.code_challenge, assistant: assistantDeRedirection(demande.redirect_uri) });
     infos.code = 'oauth_autorise';
@@ -202,8 +208,9 @@ export function creerRouteurOauth({ donnees, verifierIdToken, maintenant = () =>
         if (!bien('GET')) return true;
         const { demande, erreur } = validerDemande(Object.fromEntries(searchParams));
         infos.code = demande ? 'oauth_page' : 'oauth_demande';
+        const html = demande ? pageAutorisation(demande, { ...OPTIONS_PAGE[assistantDeRedirection(demande.redirect_uri)], moyens: await moyensDeLaMaison() }) : pageErreur(erreur);
         res.writeHead(demande ? 200 : 400, ENTETES_PAGE);
-        res.end(demande ? pageAutorisation(demande, OPTIONS_PAGE[assistantDeRedirection(demande.redirect_uri)] ?? {}) : pageErreur(erreur));
+        res.end(html);
         return true;
       }
       const cibles = { '/oauth/register': enregistrer, '/oauth/approve': approuver, '/oauth/token': jetons };

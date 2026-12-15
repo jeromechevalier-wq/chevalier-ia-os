@@ -106,7 +106,7 @@ const ouvrirDirigeant = async (page) => {
 };
 const caseEco = (page) => page.locator('[data-role="economies-obtenues"]');
 
-test('B4-7 le MÊME cadre « À négocier chez ce fournisseur » dans le détail d’un fournisseur du Tableau de bord, juste sous la carte du nom', async ({ page }, info) => {
+test('B4-7 le MÊME cadre « Négociations chez ce fournisseur » dans le détail d’un fournisseur du Tableau de bord, juste sous la carte du nom', async ({ page }, info) => {
   await poserBase(page);
   await connecter(page, undefined, { route: 'tableauachats/tableau' });
   await page.locator('.ta-onglets [data-onglet="fournisseurs"]').click();
@@ -114,16 +114,20 @@ test('B4-7 le MÊME cadre « À négocier chez ce fournisseur » dans le détail
   const detail = page.locator('[data-role="detail-fournisseur"]');
   await expect(detail).toBeVisible();
   const cadre = detail.locator('[data-role="negociation-detail"] [data-role="negociation-fiche"]');
-  await expect(cadre.locator('[data-role="ligne-negociation"]')).toHaveCount(2);
-  await expect(cadre.locator('[data-role="surcout-dernier-total"]')).toContainText(/≈\s*700\s*€\s*au dernier prix/);
-  await expect(cadre.locator('[data-role="legende-fournisseurs"] .cg-lettre')).toHaveText(['A', 'B', 'C']);
+  await expect(cadre.locator('[data-role="ligne-en-cours"]')).toHaveCount(2); // N3 : une ligne par article (plus de cartes)
+  await cadre.locator('[data-action="contacter-groupe"]').click(); // le surcoût est lu dans « Pour toi seulement », sous « Contacter le fournisseur »
+  await expect(cadre.locator('[data-role="pour-toi-surcout"]')).toContainText(/≈\s*700\s*€/);
+  await expect(cadre.locator('h3')).toHaveText('Négociations chez ce fournisseur');
+  await expect(cadre.locator('[data-role="legende-fournisseurs"]')).toHaveCount(0); // plus de lettres : les noms
+  // La dépense du fournisseur est dans la carte du détail.
+  await expect(detail.locator('[data-ligne="depense"]')).toContainText(/Dépensé sur 12 mois : [\d\s]+€ HT/);
   // Juste sous la carte du nom : dans l'ordre du détail, le cadre vient avant le tableau des agences.
   const ordre = await detail.evaluate((d) => [...d.children].map((e) => (e.querySelector('[data-role="negociation-fiche"]') ? 'negociation' : e.querySelector('h3')?.textContent ?? '')));
   expect(ordre.indexOf('negociation')).toBe(1);
   // Un tri ou une recherche redessine le détail sans relire les négociations : le compteur ne bouge plus (l'onglet Dirigeant, ouvert d'abord, en a déjà fait une).
   const avant = await page.evaluate(() => window.__lectures.v_negociations);
   await page.getByRole('button', { name: /^SIREN/ }).first().click();
-  await expect(cadre.locator('[data-role="ligne-negociation"]')).toHaveCount(2);
+  await expect(cadre.locator('[data-role="ligne-en-cours"]')).toHaveCount(2);
   expect(await page.evaluate(() => window.__lectures.v_negociations)).toBe(avant);
   await cadre.scrollIntoViewIfNeeded();
   await capturer(page, info, 'B4-7-cadre-detail-tableau-de-bord');

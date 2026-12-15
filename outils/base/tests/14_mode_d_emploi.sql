@@ -283,6 +283,8 @@ do $$ begin
   insert into public.preferences_personnes (utilisateur, genre, type_liste, cle, contenu)
     values ('alice-marqa@exemple.test', 'vue', 'factures', 'Essai du mode d''emploi', '{"filtre": {}}'::jsonb);
 end $$;
+-- La trésorerie (082) : la liste des personnes qui la voient, écrite par le propriétaire de la base (le geste d'installation) ; la porte ne l'écrit pas.
+insert into public.tresorerie_acces (utilisateur) values ('alice-marqa@exemple.test');
 set role porte;
 grant select on a_valider to public;
 -- La correction des lignes d'une facture (075) : une ligne d'état (donnée inventée), écrite sous le rôle de la porte avec la marque que posent les
@@ -296,8 +298,106 @@ begin
     values (v_l.id, v_l.facture_id, 'Essai du mode d''emploi', array['ligne_designation']);
   perform set_config('app.m16_porte', '', true);
 end $$;
+-- Les contacts d'un fournisseur (078) : un contact (donnée inventée), écrit sous le rôle de la porte avec la marque que posent les fonctions des contacts ;
+-- sans cette marque, rien ne s'y écrit (cadenas : c'est ce que l'essai plus bas vérifie).
+do $$ begin
+  perform set_config('app.contacts_fournisseur_porte', '1', true);
+  insert into public.contacts_fournisseur (fournisseur_id, nom, telephone, email, principal)
+    values ((select id from public.fournisseurs order by cree_le, id limit 1), 'Contact du mode d''emploi', '04 00 00 00 00', 'contact-essai@exemple.test', true);
+  perform set_config('app.contacts_fournisseur_porte', '', true);
+end $$;
+-- La trésorerie (082) : une ligne dans chaque table, écrites PAR LES FONCTIONS du module (seule façon d'y écrire), sous le rôle de la porte, voie « écran » le temps du bloc
+-- (la règle de sécurité par ligne ne montre rien aux autres voies). Données inventées.
+do $$
+declare v_avant text := coalesce(current_setting('app.par_ou', true), ''); v_s uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  v_s := (public.tresorerie_creer_societe('Société A', 'fournisseur') ->> 'id')::uuid;
+  perform public.tresorerie_ajouter_ligne(v_s, 'F-1', public.tresorerie_aujourdhui(), 100, false, public.tresorerie_aujourdhui() + 10, 'virement', false);
+  perform public.tresorerie_saisir_solde(1000, public.tresorerie_aujourdhui());
+  perform public.tresorerie_creer_repetition(v_s, 'mois', 5, 100, 'virement', false);
+  perform public.tresorerie_regler_depart(public.tresorerie_aujourdhui());   -- 083 : le jour J du pont (table tresorerie_reglages)
+  perform set_config('app.par_ou', v_avant, false);
+end $$;
+-- 085 : le journal des copies de nuit (tresorerie_copies) : une ligne, écrite par la fonction du robot de copie (voie « robot:copie »), puis la voie et la personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  perform set_config('app.par_ou', 'robot:copie', false);
+  perform set_config('app.utilisateur', 'robot:copie', false);
+  perform public.tresorerie_noter_copie(true, 'ok');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+-- 088 : le réglage de l'IA (reglages_ia) : une ligne, écrite par une PERSONNE à l'écran (donnée inventée), puis la voie et la personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), '');
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  insert into public.reglages_ia (module, case_code, cible_type, cible_cle, mode) values ('achatsfactures', 'agence', 'fournisseur', 'fournisseur-mode-emploi', 'manuel');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+-- 090 : une passe de suggestions de l'IA, un lot et un article de lot (écrits comme le service : par l'écran, une personne ; données inventées), puis la voie et la personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_passe uuid; v_lot uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  insert into public.suggestions_ia_passes (lancee_par, bail_expire_le, plafond_eur, modele) values ('alice@exemple.test', now() + interval '150 seconds', 2, 'modele-essai') returning id into v_passe;
+  insert into public.suggestions_ia_lots (passe_id, rang, essai, source_ref) values (v_passe, 1, 1, v_passe::text || '/1/1') returning id into v_lot;
+  insert into public.suggestions_ia_lots_articles (lot_id, passe_id, article_fournisseur_id) select v_lot, v_passe, a.id from public.articles_fournisseur a limit 1;
+  update public.suggestions_ia_passes set etat = 'terminee', fin_le = now() where id = v_passe;
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+-- 091 : un écart de lecture et sa cause (écrits comme le service : par l'écran, une personne ; données inventées), puis la voie et la personne d'avant sont remises.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_e uuid; v_x uuid;
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  insert into public.ecarts_lecture (type_lecture, objet_type, objet_id, champ, valeur_lue_brute, valeur_humaine, lu_le) values ('facture_achat', 'facture', 'f-mode-emploi', 'montant_ttc', '100', '120', now() - interval '1 day') returning id into v_e;
+  insert into public.ecarts_causes (source_ecart, ecart_id, cause) values ('ecarts_lecture', v_e, 'autre');
+  -- 092 : une erreur connue, un geste de son journal et le rattachement de l'écart ci-dessus (dans le même bloc, pour réutiliser l'écart), écrits comme le service (écran, une personne ; données inventées).
+  insert into public.erreurs_connues (libelle, type_lecture, champ) values ('Erreur du mode d''emploi', 'facture_achat', 'montant_ttc') returning id into v_x;
+  insert into public.erreurs_connues_journal (erreur_id, geste, correctif_type, description) values (v_x, 'correctif_note', 'autre', 'Correctif d''essai du mode d''emploi');
+  insert into public.erreurs_connues_ecarts (erreur_id, source_ecart, ecart_id, origine) values (v_x, 'ecarts_lecture', v_e, 'main');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
+-- 093 : un IBAN reconnu, écrit PAR LA FONCTION (le cadenas refuse toute écriture directe : la ligne d'essai ne peut pas venir d'un insert), pour la facture acceptée de peupler (F-1) ; l'écran, une personne, données inventées.
+do $$
+declare v_par text := coalesce(current_setting('app.par_ou', true), ''); v_qui text := coalesce(current_setting('app.utilisateur', true), ''); v_f uuid := (select facture_id from ids_a);
+begin
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.utilisateur', 'alice@exemple.test', false);
+  perform public.reconnaitre_iban(v_f, (select f.fournisseur_siren from public.factures f where f.id = v_f), null, 'alice@exemple.test');
+  perform set_config('app.par_ou', v_par, false);
+  perform set_config('app.utilisateur', v_qui, false);
+end $$;
 -- 074 : l'essai réel est celui de l'ÉCRAN (le numéro d'une facture ne se corrige que par cette voie) ; la voie est remise à vide après le bloc.
 select set_config('app.par_ou', 'ecran', false);
+
+-- Le prévisionnel (081) : une ligne dans chacune des onze tables, écrite SOUS LE RÔLE DE LA PORTE par la voie écran, avec les fonctions du module (les tables n'ont
+-- ni journal automatique ni autre chemin : la règle de sécurité par ligne ne laisse passer que porte + écran). Données inventées.
+do $$
+declare v_r uuid; v_l uuid; v_d uuid; v_d2 uuid; v_s uuid; v_ch uuid;
+begin
+  perform public.previsionnel_ajouter_fichier(2026, 'previsionnel-essai.xlsx', md5('f1') || md5('f2'), 'previsionnel/essai/f1', 1000, 2);
+  v_r := (public.previsionnel_ajouter_rubrique(2026, 'masse_salariale', 'Masse salariale', 'salaires_bruts', 1) ->> 'rubrique_id')::uuid;
+  v_l := (public.previsionnel_ajouter_ligne(2026, 'salarie_1', 'masse_salariale', 'Salarié 1', '641100', false, 1) ->> 'ligne_id')::uuid;
+  v_d := (public.previsionnel_ajouter_document('balance', 'balance-essai.pdf', md5('d1') || md5('d2'), 'previsionnel/essai/d1', 'application/pdf', date '2026-03-01', null) ->> 'document_id')::uuid;
+  v_d2 := (public.previsionnel_ajouter_document('bulletin', 'bulletin-essai.pdf', md5('e1') || md5('e2'), 'previsionnel/essai/e1', 'application/pdf', date '2026-03-01', 'M001') ->> 'document_id')::uuid;
+  v_s := (public.previsionnel_ajouter_solde(v_d, '641100', 10000, 0) ->> 'solde_id')::uuid;
+  perform public.previsionnel_ajouter_valeur_lue(v_l, 3, 10000, v_d, 'code', null, 1, 2, null, v_s, null, array['641100']);
+  v_ch := (public.previsionnel_changer_montant(v_l, 3, 12000, 'fichier_client', null, null) ->> 'changement_id')::uuid;
+  perform public.previsionnel_confirmer_fichier(v_ch, 'c_est_bon');
+  perform public.previsionnel_ajouter_correspondance('compte', '641100', v_l, 2026);
+  perform public.previsionnel_poser_question('autre', 'essai', 'Une question d''essai du mode d''emploi ?', v_l, 3);
+  perform public.previsionnel_valider_mois(2026, 3);
+end $$;
 
 do $$
 declare m record; v_id text; v_res text; v_fautes text := ''; v_ecarts text := ''; v_decidee text := (select facture_id from ids_a)::text;

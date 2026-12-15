@@ -55,21 +55,7 @@ Cette page ne contient que des mots déjà décidés et écrits dans le dépôt,
 
 ### IBAN (Achats et assistant)
 
-Lexique IBAN validé par Jérôme le 28/11/2026 (PR 803, A15-1), écrans dans la PR 808 (A15-2). Anciens mots, dans le contexte IBAN seulement : « IBAN confirmé », « Confirmer », « Confirmer quand même », « Reconfirmer », « Révoquer », « Retirer », « Revérifier ». Hors IBAN, « Revérifier » et « Retirer » restent des mots autorisés (« Retirer le filtre », « Retirer des favoris »).
-
-| Mot retenu | Portée (où il s'emploie) | Ancien mot (pour info) | Statut | Source |
-|---|---|---|---|---|
-| **IBAN vérifié** | pastille verte, écrans Achats et assistant | « IBAN confirmé » | validé par Jérôme le 28/11 | `docs/consignes-ui.md` (« Lexique IBAN »), PR 803 |
-| **IBAN à vérifier** | pastille orange | — | validé par Jérôme le 28/11 | idem |
-| **IBAN suspect** | pastille rouge, avec la raison en dessous | — | validé par Jérôme le 28/11 | idem |
-| **IBAN faux** | pastille rouge | — | validé par Jérôme le 28/11 | idem |
-| **ancien IBAN** | pastille orange (le fournisseur a changé de banque) | — | validé par Jérôme le 28/11 | idem |
-| **L'IBAN est exact** | bouton de la fenêtre « J'ai vérifié / J'ai appelé » | voir les anciens mots ci-dessus | validé par Jérôme le 28/11 | idem |
-| **L'IBAN est faux** | bouton de la même fenêtre | voir les anciens mots ci-dessus | validé par Jérôme le 28/11 | idem |
-| **Le fournisseur a changé d'IBAN** | bouton de la fiche fournisseur | voir les anciens mots ci-dessus | validé par Jérôme le 28/11 | idem |
-| **J'ai vérifié / J'ai appelé** | bouton qui ouvre la fenêtre IBAN | voir les anciens mots ci-dessus | validé par Jérôme le 28/11 | idem |
-| **Qui as-tu appelé, et à quel numéro ?** | question avant « L'IBAN est exact » | — | validé par Jérôme le 28/11 | idem |
-| **Pourquoi cet IBAN est-il faux ?** | question avant « L'IBAN est faux » | — | validé par Jérôme le 28/11 | idem |
+Décision de Jérôme du 12/12/2026 : l'IBAN n'est plus qu'une information, avec une seule alerte (« IBAN différent de celui que ce fournisseur utilisait »). Les anciens mots du lexique IBAN du 28/11/2026 (IBAN vérifié, à vérifier, suspect, faux, ancien IBAN ; L'IBAN est exact, L'IBAN est faux, Le fournisseur a changé d'IBAN, J'ai vérifié / J'ai appelé ; les deux questions de la fenêtre) sont retirés. Voir `docs/consignes-ui.md` (« IBAN : une simple information »).
 
 ### Mots à valider (déjà à l'écran, pas encore validés)
 
@@ -124,11 +110,11 @@ Pour chaque mot : le mot actuel, des propositions numérotées et l'écran où i
 | V15 | textes gris : « Choisis une famille (facultatif) » ; « Copie l'adresse de la page (elle commence par http) » | 1. garder ces textes | Devis 0.2.0, fiche article (champs Famille et adresse) | validé par Jérôme le 29/11 : « Choisis une famille » ; « Exemple : https://www.fournisseur.fr/produit » |
 | V16 | « Sinon, le taux du devis » (premier choix de TVA) | 1. garder ce choix | Devis 0.2.0, fiche article, champ TVA | validé par Jérôme le 29/11 : « Taux du devis » |
 | V17 | « Aucune famille de ce nom. Les familles se gèrent dans Réglages > Familles d'articles. » | 1. garder ce message | Devis 0.2.0, champ Famille sans résultat | validé par Jérôme le 29/11 : « Aucune famille de ce nom. Pour en créer une : Réglages > Familles d'articles. » |
-| V18 | messages après un geste IBAN : « IBAN vérifié », « Cet IBAN était déjà vérifié », « IBAN faux : c'est noté » | 1. garder ces messages | Achats, fenêtre « J'ai vérifié / J'ai appelé » | capture à faire |
-| V19 | « Ancien IBAN noté : le nouveau sera à vérifier à sa prochaine facture » | 1. garder ce message | Achats, fiche fournisseur après « Le fournisseur a changé d'IBAN » | capture à faire |
+| V18 | messages après un geste IBAN : « IBAN vérifié », « Cet IBAN était déjà vérifié », « IBAN faux : c'est noté » | RETIRÉ le 12/12/2026 (plus de geste IBAN) | Achats, fenêtre « J'ai vérifié / J'ai appelé » | capture à faire |
+| V19 | « Ancien IBAN noté : le nouveau sera à vérifier à sa prochaine facture » | RETIRÉ le 12/12/2026 (plus de geste « changé d’IBAN ») | Achats, fiche fournisseur après « Le fournisseur a changé d'IBAN » | capture à faire |
 | V20 | « + 1 autre » / « + N autres » | 1. garder ces mots | Achats, écran Fournisseurs et fiche du volet | capture à faire |
 | V21 | dates : « vérifié le … », « ancien IBAN depuis le … », « vu le … », « IBAN faux depuis le … », « vérification annulée le … » | 1. garder ces dates | Achats, liste des IBAN et historique de la fiche | capture à faire |
-| V22 | compteur : « 4 fournisseurs · 2 IBAN suspects · 1 IBAN à vérifier » | 1. garder ce compteur | Achats, écran Fournisseurs | capture à faire |
+| V22 | compteur : « 4 fournisseurs · 2 IBAN suspects · 1 IBAN à vérifier » | RETIRÉ le 12/12/2026 (plus de compteur d’IBAN suspects) | Achats, écran Fournisseurs | capture à faire |
 | V23 | bulle du cadenas : « L'IBAN ne se tape pas ici : il est lu sur les factures, puis vérifié avec « J'ai vérifié / J'ai appelé » (…) » | 1. garder cette bulle | Achats, fiche fournisseur, ligne IBAN | capture à faire |
 | V24 | « Cet IBAN est déjà vérifié. » ; « Les factures de ce fournisseur n'ont pas pu être lues : rouvre la fiche pour réessayer. » | 1. garder ces phrases | Achats, fenêtre « J'ai vérifié / J'ai appelé » | capture à faire |
 | V25 | « Articles de référence » · « Articles des fournisseurs » | 1. garder ces deux titres | Achats, volet, onglet Articles | capture à faire |

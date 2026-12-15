@@ -4,14 +4,15 @@ import { pageAutorisation, echapper } from '../oauth/page.js';
 import { adressesClient, assistantDeRedirection } from './config.js';
 import { texteSur } from '../../partage/marque.js';
 
-/** `demande` : demande OAuth déjà validée ; `espace` : { client, marque }. */
-export function pageAutorisationClient(demande, espace) {
+/** `demande` : demande OAuth déjà validée ; `espace` : { client, marque } ; `moyens` : moyens de connexion allumés (oauth/page.js ; absent = Google seul). */
+export function pageAutorisationClient(demande, espace, { moyens } = {}) {
   const { marque, client } = espace;
   const assistant = assistantDeRedirection(demande.redirect_uri);
   const c = marque.couleur;
   const style = `main{border-top:6px solid ${c}}button.principal{background:${c};border-color:${c};color:${texteSur(c)}}`;
   const logo = marque.logo ? `<p><img src="${echapper(marque.logo)}" alt="" style="max-height:48px;max-width:100%"></p>` : '';
   return pageAutorisation(demande, {
+    moyens,
     titre: `Autoriser ${assistant.nom} à accéder à ${marque.nom} ?`,
     titreOnglet: `Autoriser ${assistant.nom} · ${marque.nom}`,
     entete: logo,

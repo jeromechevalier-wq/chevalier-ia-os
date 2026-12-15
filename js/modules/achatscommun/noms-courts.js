@@ -3,7 +3,7 @@
 // Aucune vue de la base n'est touchée : le nom court est lu À PART, dans un petit dictionnaire (quelques dizaines de lignes : seulement celles qui ont un nom court).
 // Le nom affiché ne sert JAMAIS de clé de regroupement, de tri de départage ni d'égalité (clés = identifiants et vrai nom normalisé, voir cleFournisseur).
 // Jamais d'import d'un module vers un autre : tous les écrans importent ce fichier depuis achatscommun/. La coupe « … » est faite par l'écran, jamais ici.
-import { estBaseSupabase } from './ibans-faux.js';
+import { estBaseSupabase } from './base-supabase.js';
 
 export const LIMITE_NOM_COURT_FOURNISSEUR = 14;
 export const LIMITE_NOM_COURT_ARTICLE = 24;

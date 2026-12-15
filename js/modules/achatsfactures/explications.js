@@ -3,18 +3,17 @@
 
 export const EN_TETE = [
   'Orange ou rouge : acceptation possible, avec motif (sauf n° déjà accepté).',
-  'Gris : non contrôlé (motif parfois demandé).',
+  'Gris : non contrôlé (motif parfois demandé), ou simple information pour l’IBAN.',
   'Doute sur un IBAN : appeler le fournisseur à un numéro déjà connu.',
 ];
 
 export const EXPLICATIONS = {
   totaux: { quoi: 'HT + TVA = TTC (tolérance 0,02 €).', rouge: 'écart.' },
-  siret: { quoi: 'Annuaire officiel : existence, activité, dénomination.', orange: 'SIREN seul, ou dénomination différente ou non comparée.', rouge: 'numéro absent, invalide ou inconnu ; entreprise fermée.' },
-  destinataire: { quoi: 'SIRET ou SIREN ; à défaut, nom et adresse.', orange: 'pas de numéro, nom ou adresse concordant.', rouge: 'autre numéro, ou nom et adresse différents.' },
+  siret: { quoi: 'Numéro lu sur la facture : présent et valide (aucune recherche dans l’annuaire). Fournisseur d’un autre pays de l’UE : son n° de TVA lui sert d’identifiant (gris, pas de SIRET).', orange: 'SIREN seul (lu dans les mentions légales ou déduit du n° de TVA), ou numéro relu sur l’image.', rouge: 'numéro absent ou invalide.' },
+  destinataire: { quoi: 'SIRET ou SIREN ; à défaut, nom et adresse, ou un autre nom du client déclaré dans les réglages (alias).', orange: 'pas de numéro, nom ou adresse concordant.', rouge: 'autre numéro, ou nom et adresse différents.' },
   doublon: { quoi: 'Même fournisseur et même n° ; sans n°, même TTC et même date.', orange: 'doublon possible.', rouge: 'n° déjà accepté.' },
-  iban: { quoi: 'Format et clé. Titulaire non vérifié.', orange: 'IBAN étranger.', rouge: 'IBAN invalide.' },
-  'iban-historique': { quoi: 'Comparaison avec les IBAN vérifiés et les factures acceptées.', orange: 'premier IBAN, nouvel IBAN non vérifié, ou ancien IBAN.', rouge: 'IBAN changé, suspect ou faux.' },
-  'iban-partage': { quoi: 'Même IBAN chez un autre fournisseur.', orange: 'sur une facture en attente ou refusée, ou ancienne vérification.', rouge: 'sur une facture acceptée, vérifié ou déclaré faux.' },
+  doublon_contenu: { quoi: 'Même fournisseur, même total et mêmes lignes de produits (références et quantités), même avec un autre n° ou une autre date. Information : rien n’est bloqué.', orange: 'même total et la plupart des lignes identiques (2 au moins).', rouge: 'presque toutes les lignes identiques et même total HT.' },
+  iban: { quoi: 'IBAN connu dès 2 factures acceptées du même fournisseur : pas d’alerte. Information, jamais bloquant. Un IBAN nouveau se reconnaît d’un clic (« Je reconnais ce nouvel IBAN ») : la ligne passe au vert pour toutes les factures de ce fournisseur au même IBAN, et « Ne plus reconnaître cet IBAN » défait ce choix.', orange: 'IBAN différent de celui que ce fournisseur utilisait.' },
   lignes: { quoi: 'Somme des lignes = total HT.', orange: 'écart.' },
 };
 
@@ -24,8 +23,7 @@ export const ACTIFS = [
   { id: 'siret', titre: 'SIRET du fournisseur' },
   { id: 'destinataire', titre: 'Destinataire' },
   { id: 'doublon', titre: 'Doublon' },
+  { id: 'doublon_contenu', titre: 'Doublon probable (même contenu)' },
   { id: 'iban', titre: 'IBAN' },
-  { id: 'iban-historique', titre: 'IBAN et historique du fournisseur' },
-  { id: 'iban-partage', titre: 'IBAN partagé' },
   { id: 'lignes', titre: 'Lignes' },
 ];

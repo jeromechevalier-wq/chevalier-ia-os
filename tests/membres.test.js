@@ -127,6 +127,6 @@ describe('lecture de la fiche d\'appartenance : une panne ne déconnecte jamais'
     assert.equal(s.perimee(g1), true);
     assert.equal(s.perimee(g2), false);
     const auth = lire('js/os/auth.js');
-    assert.equal((auth.match(/if \(perime\(\)\) return;/g) || []).length, 4); // après la lecture (client ; CRM : reglages_maison/ecran, chantier 0), avant signOut, avant « connecté »
+    assert.equal((auth.match(/if \(perime\(\)\) return;/g) || []).length, 5); // après la lecture (client ; CRM : reglages_maison/ecran, chantier 0), avant signOut, avant « connecté » ; et après la lecture du fournisseur d'un compte non vérifié (Microsoft, 11/12/2026)
   });
 });

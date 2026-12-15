@@ -436,7 +436,7 @@ test('P6.17 non-régression de la barre : le menu n’ouvre aucun onglet (le men
   await clicMenu(page, 'achatsfactures/liste');
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   expect(await noms(page)).toEqual([]);
-  await clicMenu(page, 'tableauachats/negociations');
+  await clicMenu(page, 'tableauachats/prix-en-hausse');
   await page.goBack();
   await expect(actif(page)).toHaveCount(0); // une page : aucun onglet actif
   expect(await noms(page)).toEqual([]);

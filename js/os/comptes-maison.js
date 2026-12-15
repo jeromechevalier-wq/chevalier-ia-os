@@ -4,12 +4,16 @@
 //  - reglages_maison/ecran : lu APRÈS la connexion, par les seuls comptes de la fiche serveur (règle firestore.rules) :
 //    { personnes: [{ email, nom, portrait }], comptes_jerome_seul: [e-mails], configuration_crm?: 'neutre' }.
 //    modules (27/11/2026, facultatif) : liste d'identifiants de modules allumés dans cette maison (js/os/maison-modules.js) ; ABSENT = comportement d'avant.
+//    comptes_previsionnel (12/12/2026, facultatif) : e-mails qui voient le module Prévisionnel en plus du titulaire (affichage seulement ; liste identique à celle du serveur) ; absent = le titulaire seul.
+//    comptes_tresorerie (12/12/2026, facultatif) : e-mails qui voient le module Trésorerie en plus du titulaire (affichage seulement ; liste identique à celle du serveur) ; absent = le titulaire seul.
 //    modules_masques (29/11/2026, facultatif) : modules allumés mais cachés du menu et des Réglages, pour tous les comptes (js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    source_devis (30/11/2026, facultatif) : où vivent les données du Devis ('sql' = base de l'espace, tout le reste = Firebase ; règle devisSurSql de js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    besoins (26/11/2026, facultatif) : 1 à 12 besoins du client (27/11/2026 : champs facultatifs `id` et `depart`), dessinés en village à l'accueil (js/os/maison-village.js) ; ABSENT = accueil d'avant.
-//    identite_destinataire (29/11/2026, PR A41, facultatif) : { nom, siret?, siren?, noms?, adresse_mots? } de l'entreprise qui REÇOIT les factures d'achat de cette maison
+//    identite_destinataire (29/11/2026, PR A41, facultatif) : { nom, siret?, siren?, noms?, alias?, adresse_mots? } de l'entreprise qui REÇOIT les factures d'achat de cette maison
 //    (contrôle « Destinataire » des Achats : js/modules/achatscommun/identite-espace.js la range et la vérifie). Écrit par le SDK d'administration seulement, JAMAIS dans le dépôt.
+//    `alias` (13/12/2026) : noms sous lesquels le client est écrit sur ses factures (3 lettres ou chiffres au moins dont 2 lettres, lettres latines seulement).
 //    ABSENT = destinataire « non vérifié » (comme avant).
+//    achats_mise_en_service (11/12/2026) : champ retiré de la lecture le 12/12/2026 (l'IBAN n'est plus qu'une information) ; s'il existe encore dans une fiche, il est ignoré.
 //    configuration_crm (26/11/2026) : 'neutre' = la maison d'un client (étapes, phases, réglages et membres neutres, comme un espace de la plateforme) ;
 //    champ ABSENT ou toute autre valeur = la configuration de Jérôme (sa maison n'a pas ce champ : rien ne change chez lui).
 //  - reglages_maison/identite (30/11/2026, A7) : identité légale PRIVÉE de l'espace (raison_sociale, siren, adresse_ligne1, adresse_ligne2, code_postal, ville, ligne_journal),
@@ -21,6 +25,8 @@ const norm = (email) => (typeof email === 'string' ? email.trim().toLowerCase() 
 
 let personnes = []; // [{ email, nom, avatar }]
 let titulaires = []; // e-mails
+let comptesPrevisionnel = []; // e-mails (champ facultatif `comptes_previsionnel` de `ecran`, AFFICHAGE seulement)
+let comptesTresorerie = []; // e-mails (champ facultatif `comptes_tresorerie` de `ecran`, AFFICHAGE seulement)
 let modeCrm = false;
 let configurationCrm = ''; // valeur du champ configuration_crm de `ecran` ('' tant que rien n'est lu)
 let besoinsBrut; // valeur brute du champ `besoins` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/os/maison-village.js
@@ -36,6 +42,8 @@ export function remplirComptesMaison(ecran) {
     .filter((p) => p && typeof p === 'object' && norm(p.email))
     .map((p) => ({ email: norm(p.email), nom: typeof p.nom === 'string' && p.nom.trim() ? p.nom.trim() : norm(p.email), avatar: typeof p.portrait === 'string' ? p.portrait : '' }));
   titulaires = (Array.isArray(ecran?.comptes_jerome_seul) ? ecran.comptes_jerome_seul : []).map(norm).filter(Boolean);
+  comptesPrevisionnel = (Array.isArray(ecran?.comptes_previsionnel) ? ecran.comptes_previsionnel : []).map(norm).filter(Boolean);
+  comptesTresorerie = (Array.isArray(ecran?.comptes_tresorerie) ? ecran.comptes_tresorerie : []).map(norm).filter(Boolean);
   configurationCrm = typeof ecran?.configuration_crm === 'string' ? ecran.configuration_crm : ''; // valeur exacte : seul 'neutre' change quelque chose
   modulesBrut = Array.isArray(ecran?.modules) ? [...ecran.modules] : ecran?.modules ?? undefined; // copie : rien ne remonte vers le document lu
   masquesBrut = Array.isArray(ecran?.modules_masques) ? [...ecran.modules_masques] : ecran?.modules_masques ?? undefined;
@@ -50,6 +58,8 @@ const copieFiche = (b) => (b && typeof b === 'object' && !Array.isArray(b) ? { .
 export function viderComptesMaison() {
   personnes = [];
   titulaires = [];
+  comptesPrevisionnel = [];
+  comptesTresorerie = [];
   configurationCrm = '';
   modulesBrut = undefined;
   masquesBrut = undefined;
@@ -91,6 +101,48 @@ export const estCompteTitulaire = (email) => {
   const e = norm(email);
   return !!e && titulaires.includes(e);
 };
+
+/**
+ * Ce compte voit-il le module Trésorerie ? Le titulaire (comptes_jerome_seul) ou un e-mail du champ facultatif `comptes_tresorerie` (12/12/2026). Champ absent ou vide = le titulaire seul.
+ * AFFICHAGE seulement : le serveur et la base contrôlent la personne à chaque appel.
+ */
+export const voitTresorerie = (email) => {
+  const e = norm(email);
+  return !!e && (titulaires.includes(e) || comptesTresorerie.includes(e));
+};
+
+/** Ce compte voit-il le module Prévisionnel ? Même règle que la Trésorerie, avec le champ facultatif `comptes_previsionnel`. AFFICHAGE seulement : le serveur contrôle la personne à chaque appel. */
+export const voitPrevisionnel = (email) => {
+  const e = norm(email);
+  return !!e && (titulaires.includes(e) || comptesPrevisionnel.includes(e));
+};
+
+/** Masque le Prévisionnel pour un compte qui n'en a pas le droit (ni menu, ni route, jamais l'accueil). Même forme que `sansTresorerieSiNonAutorise`. */
+export function sansPrevisionnelSiNonAutorise(choix, { voit, masques = [], moduleDeLaRoute }) {
+  if (voit) return choix;
+  const modules = choix.modules.filter((m) => m.id !== 'previsionnel');
+  let accueil = choix.accueil;
+  if (moduleDeLaRoute(accueil) === 'previsionnel') {
+    const m = modules.find((x) => x.id !== 'console' && !masques.includes(x.id));
+    accueil = m ? (m.entreeMenu || m.ecrans?.[0]?.route || 'reglages') : 'reglages';
+  }
+  return { ...choix, modules, accueil };
+}
+
+/**
+ * Masque la Trésorerie pour un compte qui n'en a pas le droit : ni entrée de menu, ni route, jamais l'accueil. Fonction pure (testée dans tests/maison-modules.test.js, T-PR3.24).
+ * `choix` : { modules, accueil } ; `voit` : le compte voit-il la Trésorerie ; `masques` : modules cachés ; `moduleDeLaRoute` : route → identifiant. Rend un nouvel objet quand il faut masquer.
+ */
+export function sansTresorerieSiNonAutorise(choix, { voit, masques = [], moduleDeLaRoute }) {
+  if (voit) return choix;
+  const modules = choix.modules.filter((m) => m.id !== 'tresorerie');
+  let accueil = choix.accueil;
+  if (moduleDeLaRoute(accueil) === 'tresorerie') {
+    const m = modules.find((x) => x.id !== 'console' && !masques.includes(x.id));
+    accueil = m ? (m.entreeMenu || m.ecrans?.[0]?.route || 'reglages') : 'reglages';
+  }
+  return { ...choix, modules, accueil };
+}
 
 /** Le CRM de la maison est-il ouvert (document `public` lu, mode_crm vrai) ? Faux tant que rien n'est lu. */
 export const crmOuvert = () => modeCrm;

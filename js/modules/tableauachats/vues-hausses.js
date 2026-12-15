@@ -1,10 +1,10 @@
-// Vues de la liste « Prix et hausses » (spec vues, listes et onglets, PR P9) : LA définition des 3 vues fournies (À décider, À négocier, Tous les prix), à un seul endroit. Logique PURE
+// Vues de la liste « Prix et hausses » (spec vues, listes et onglets, PR P9) : LA définition des 4 vues fournies (À décider, À négocier, En négociation, Tous les prix), à un seul endroit. La vue « Négociations » est retirée
+// (N5, 11/12/2026) : les négociations sont dans le menu « Négociations » (une carte par fournisseur). Logique PURE
 // (testée par node, tests/hausses-vues.test.js) : aucun écran, aucun réseau. Modèle : vues-negociations.js. Les règles d'état sont celles du code (R9) : « À décider » = hausses.js / hausses-logique.js,
 // « À négocier » et « En discussion » = l'ÉTAT de la négociation (etat-articles.js) ; rien n'est recalculé autrement ici.
 import { CLE_COMPTEUR_HAUSSES } from './compteur-hausses.js';
 import { aTraiter } from './hausses-logique.js';
-import { MOTS_ETATS, CLASSES_ETATS, ORDRE_ETATS, etatsDesArticles, etatLigne, detailEtats, TITRE_COLONNE_ETAT } from './etat-articles.js';
-import { TEXTES as TEXTES_NEGOCIATIONS } from './negociations-logique.js';
+import { MOTS_ETATS, etatsDesArticles, etatLigne, TITRE_COLONNE_ETAT } from './etat-articles.js';
 import { FILTRES_ETAT } from './prix.js';
 import { construirePhrase, BULLE_LISTE_INCOMPLETE, BULLE_VUE_ILLISIBLE, MOTS_EFFACER, MOTS_POIDS } from '../achatscommun/vues-communes.js';
 
@@ -16,24 +16,16 @@ export const TEXTE_BASE_VIDE = 'Aucun achat sur cette sélection.';
 /** Texte d'une vue sans aucune ligne (la base sans achat a le sien : TEXTE_BASE_VIDE, aussi celui de « Tous les prix »). */
 export const TEXTES_VIDE_VUE = Object.freeze({
   'a-traiter': 'Rien à décider : aucune hausse n’attend de décision.',
-  negociations: TEXTES_NEGOCIATIONS.rienEnCours,
   'a-negocier': 'Aucune hausse à négocier.',
   'en-discussion': 'Aucune hausse en discussion.',
   tous: TEXTE_BASE_VIDE,
 });
 
-/** Les étapes que réunit la vue « Négociations », la plus urgente d'abord. */
-const ETAPES_NEGOCIATION = Object.freeze(['a_negocier', 'en_discussion']);
-
 const vue = (v) => Object.freeze({ ...v, criteres: Object.freeze({ ...v.criteres }), compteur: v.compteur ? Object.freeze({ ...v.compteur }) : null });
 
-/** Les 5 vues fournies (06/12/2026 : « En discussion » n'est plus une pastille mais une vue ; « Négociations » = « À négocier » + « En discussion »), dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement « À décider » (D9), la clé du chiffre du menu « Hausses de prix ». */
+/** Les 4 vues fournies (06/12/2026 : « En discussion » n'est plus une pastille mais une vue ; la vue « Négociations » est retirée le 11/12/2026), dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement « À décider » (D9), la clé du chiffre du menu « Hausses de prix ». */
 export const VUES_HAUSSES = Object.freeze([
   vue({ id: 'a-traiter', nom: MOTS_ETATS.a_traiter, libelleMenu: 'Prix en hausse', typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_traiter', texte: 'hausses à décider (poids fort, sans décision à jour)' }, tri: null, compteur: { cle: CLE_COMPTEUR_HAUSSES }, texteVide: TEXTES_VIDE_VUE['a-traiter'] }),
-  // `libelleMenu: null` : l'entrée « Négociations » du menu ouvre la liste des fournisseurs, pas cette vue.
-  vue({ id: 'negociations', nom: 'Négociations', libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etats: ETAPES_NEGOCIATION, texte: 'négociations à traiter (fournisseur pas encore contacté, ou contacté et réponse attendue)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.negociations,
-    // « État » (l'étape de chaque ligne) est ajoutée à un ancien choix de colonnes qui ne l'avait pas ; elle reste masquable.
-    colonnesAjoutees: Object.freeze(['etat_rang']) }),
   vue({ id: 'a-negocier', nom: MOTS_ETATS.a_negocier, libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'a_negocier', texte: 'hausses à négocier (fournisseur pas encore contacté)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['a-negocier'] }),
   vue({ id: 'en-discussion', nom: MOTS_ETATS.en_discussion, libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: 'en_discussion', texte: 'hausses en discussion (fournisseur contacté, réponse attendue)' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['en-discussion'] }),
   vue({ id: 'tous', nom: 'Tous les prix', libelleMenu: null, typeListe: TYPE_LISTE_HAUSSES, origine: 'fournie', criteres: { etat: null, texte: 'tous les prix' }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.tous }),
@@ -42,6 +34,11 @@ export const VUES_HAUSSES = Object.freeze([
 export const VUE_PAR_DEFAUT = 'a-traiter';
 /** Le bouton « Prix et hausses » du Tableau de bord, sans adresse de vue : la liste complète d'aujourd'hui. */
 export const VUE_DE_L_ONGLET = 'tous';
+
+/** L'identifiant de la vue « Négociations », retirée le 11/12/2026 (N5) : un signet, une adresse ou un état gardé qui la cite ouvre « À décider » avec l'avis ci-dessous. */
+export const VUE_RETIREE_NEGOCIATIONS = 'negociations';
+export const AVIS_VUE_RETIREE = 'Cette vue n’existe plus : les négociations sont dans le menu Négociations.';
+export const estVueRetiree = (id) => id === VUE_RETIREE_NEGOCIATIONS;
 
 /** La vue d'un identifiant, ou null. */
 export const vueParId = (id) => VUES_HAUSSES.find((v) => v.id === id) ?? null;
@@ -59,27 +56,18 @@ export function idsDeLaVue(v, ids, lectures = {}) {
     if (vv.id === 'tous') return new Set(liste);
     if (vv.id === 'a-traiter') { const t = aTraiter(lectures?.aTraiter ?? null, lectures?.hausses ?? null, lectures?.negociations ?? null); return new Set(liste.filter((id) => t.has(id))); }
     const etats = etatsDesArticles(liste, lectures?.hausses ?? null, lectures?.negociations ?? null);
-    const cibles = vv.criteres.etats ?? [vv.criteres.etat]; // « À négocier » = 'a_negocier', « En discussion » = 'en_discussion', « Négociations » = les deux
+    const cibles = [vv.criteres.etat]; // « À négocier » = 'a_negocier', « En discussion » = 'en_discussion'
     return new Set(liste.filter((id) => cibles.includes(etats.get(id))));
   } catch { return new Set(); }
 }
 
 /** Les vues dont les lignes dépendent de l'état d'une négociation (lu dans v_hausses_etat et dans les négociations). */
-export const vueDEtatDeNegociation = (id) => id === 'negociations' || id === 'a-negocier' || id === 'en-discussion';
+export const vueDEtatDeNegociation = (id) => id === 'a-negocier' || id === 'en-discussion';
 
-/**
- * La case « État » d'une ligne dans une vue. Comme `etatLigne`, sauf dans « Négociations » : la pastille montre l'étape de négociation la plus urgente de la ligne, même si un autre de ses
- * articles est plus urgent (« À décider ») ; la bulle détaille tout.
- */
-export function etatLigneDeLaVue(vueId, ids, hausses, negociations) {
-  const e = etatLigne(ids, hausses, negociations);
-  const cle = e && vueId === 'negociations' ? ETAPES_NEGOCIATION.find((k) => e.comptes[k] > 0) : null;
-  if (!cle || cle === e.cle) return e;
-  const plus = Object.values(e.comptes).reduce((t, n) => t + n, 0) - e.comptes[cle];
-  return { ...e, cle, rang: ORDRE_ETATS.indexOf(cle), libelle: `${MOTS_ETATS[cle]}${plus ? ` +${plus}` : ''}`, classe: CLASSES_ETATS[cle], plus, bulle: plus ? detailEtats(e.comptes) : '' };
-}
+/** La case « État » d'une ligne dans une vue : la même dans toutes (`etatLigne`). */
+export const etatLigneDeLaVue = (vueId, ids, hausses, negociations) => etatLigne(ids, hausses, negociations);
 
-/** M9 : la vue peut-elle s'afficher ? « À décider » a besoin de v_hausses_a_traiter, « Négociations », « À négocier » et « En discussion » de v_hausses_etat. Jamais d'exception. */
+/** M9 : la vue peut-elle s'afficher ? « À décider » a besoin de v_hausses_a_traiter, « À négocier » et « En discussion » de v_hausses_etat. Jamais d'exception. */
 export function vueLisible(v, donnees) {
   try {
     const vv = enVue(v);
@@ -159,6 +147,6 @@ export function vueDeSegments(segs, aVues = HAUSSES_A_VUES) {
   const rest = dev ? liste.slice(1) : liste;
   if (rest.length === 0 || (rest.length === 1 && rest[0] === '')) return { vue: VUE_PAR_DEFAUT, canonique: dev ? !aVues : aVues, inconnue: false };
   const id = rest[0];
-  if (rest.length > 1 || typeof id !== 'string' || !vueParId(id)) return { vue: VUE_PAR_DEFAUT, canonique: false, inconnue: true };
+  if (rest.length > 1 || typeof id !== 'string' || !vueParId(id)) return { vue: VUE_PAR_DEFAUT, canonique: false, inconnue: true, retiree: rest.length === 1 && estVueRetiree(id) };
   return { vue: id, canonique: adresseDeVue(id, aVues) === `${BASE}/${liste.join('/')}`, inconnue: false };
 }

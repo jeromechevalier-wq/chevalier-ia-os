@@ -32,13 +32,14 @@ export function jeuDemo() {
     ligne({ fournisseur_id: 'f-negoce', nom: 'Négoce Démo', siren: '900000002', iban: IBAN2, nb_factures: 2, derniere_facture_le: '2026-11-15T09:00:00Z', facture_a_confirmer: 'fa-2', vu_chez_autre_siren: true }),
     ligne({ fournisseur_id: 'f-beton', nom: 'Béton Démo', siren: '900000003', iban: IBAN3, nb_factures: 1, derniere_facture_le: '2026-10-02T09:00:00Z', facture_a_confirmer: 'fa-3', revoque_le: '2026-11-01T08:00:00Z', motif_revocation: 'Le fournisseur a changé d’IBAN : RIB changé' }),
     ligne({ fournisseur_id: 'f-quinc', nom: 'Quincaillerie Fictive', siren: '900000004', iban: IBAN_BE, nb_factures: 1, derniere_facture_le: '2026-11-22T09:00:00Z', facture_a_confirmer: 'fa-4' }),
+    ligne({ fournisseur_id: 'f-quinc', nom: 'Quincaillerie Fictive', siren: '900000004', iban: IBAN_NL, nb_factures: 1, derniere_facture_le: '2026-11-10T09:00:00Z', facture_a_confirmer: 'fa-9' }),
   ];
   const confirmations = [
     { id: 'ic-1', fournisseur_id: 'f-quinc', siren: '900000004', iban: IBAN_NL, facture_id: 'fa-9', moyen_verification: 'Appel au numéro connu', confirme_par: 'a@b.fr', confirme_le: '2026-11-10T10:00:00Z', revoque_le: null, motif_revocation: null },
     { id: 'ic-2', fournisseur_id: 'f-beton', siren: '900000003', iban: IBAN3, facture_id: 'fa-3', moyen_verification: 'RIB papier', confirme_par: 'a@b.fr', confirme_le: '2026-10-05T10:00:00Z', revoque_le: '2026-11-01T08:00:00Z', motif_revocation: 'Le fournisseur a changé d’IBAN : RIB changé', motif_revocation_type: 'iban_change' },
   ];
   const fournisseurs = [
-    { id: 'f-aciers', nom: 'Aciers Exemple' }, { id: 'f-negoce', nom: 'Négoce Démo' }, { id: 'f-beton', nom: 'Béton Démo' }, { id: 'f-quinc', nom: 'Quincaillerie Fictive' },
+    { id: 'f-aciers', siren: '900000001', nom: 'Aciers Exemple' }, { id: 'f-negoce', siren: '900000002', nom: 'Négoce Démo' }, { id: 'f-beton', siren: '900000003', nom: 'Béton Démo' }, { id: 'f-quinc', siren: '900000004', nom: 'Quincaillerie Fictive' },
   ];
   return { file, confirmations, fournisseurs };
 }

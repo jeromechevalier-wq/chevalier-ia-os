@@ -97,6 +97,9 @@
    s'arrête par « … » (le texte entier reste dans le nom accessible et l'infobulle). */
 .pastilles-ligne .pastille-rapprochement { display: inline-flex; align-items: center; gap: var(--esp-1); min-width: 0; max-inline-size: 22rem; white-space: nowrap; overflow-wrap: normal; }
 .pastilles-ligne .pastille-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Ligne parent : « Article interne · N » et « ✨ N suggestions » passent l'une sous l'autre quand la colonne est étroite, au lieu d'être coupées (« A.. »). */
+.ligne-association .pastilles-ligne { flex-wrap: wrap; }
+.ligne-association .pastilles-ligne .pastille-rapprochement { flex: 0 1 auto; }
 .pastille-suggestions { flex: none; display: inline-flex; align-items: center; gap: var(--esp-1); white-space: nowrap; border: 0; font: inherit; cursor: pointer; }
 /* 040 : pastille « Refusé par … » d'un article libre (gris discret) ; un clic ouvre la fenêtre Association, où le refus peut être oublié. */
 .badge-refus { background: var(--survol); color: var(--texte2); }
@@ -135,18 +138,25 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .ligne-hors-filtre td, .ligne-hors-filtre .cellule-nom, .arbre-enfant .lien-ligne { color: var(--texte2); }
 .ligne-hors-filtre .badge, .ligne-hors-filtre .pastille-poids { filter: grayscale(1); }
 .ligne-association .cellule-nom { overflow-wrap: anywhere; }
+/* Suggestion de l'IA rangée sous son article interne (dessin du 06/12/2026) : texte atténué, italique, trait en pointillés ; « À valider » + Accepter / Refuser sur la ligne. */
+.ligne-suggestion td { color: var(--texte2); font-style: italic; }
+.ligne-suggestion-debut td { border-top: 1px dashed var(--bordure-champ); } /* un seul trait en pointillés, au-dessus du bloc des suggestions */
+.ligne-suggestion .lien-ligne, .ligne-suggestion .cellule-nom { color: var(--texte2); font-style: italic; }
+.suggestion-gestes { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; font-style: normal; }
+.suggestion-boutons { display: inline-flex; flex-wrap: wrap; gap: var(--esp-2); }
+.suggestion-boutons .bouton-petit { min-height: 0; padding: 3px var(--esp-3); white-space: nowrap; } /* les deux boutons tiennent dans la colonne « Rapprochement » (largeur fixe) */
 
 /* L1 (ordinateur) : largeurs FIXES, les mêmes dans les trois vues (« À rapprocher », « Suggestions IA à valider », « Rapprochés ») et sans filtre : la colonne des cases
    garde sa place partout ; « Article » prend le reste ; un texte long passe à la ligne dans sa colonne au lieu de pousser ses voisines. */
 @media (min-width: 768px) {
   .page-rapprochements .tableau-liste-unique { table-layout: fixed; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='coche'] { inline-size: calc(44px + 2 * var(--esp-5)); }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 14%; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 13%; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 12%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 12%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 12%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 11%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='poids'] { inline-size: 7rem; } /* assez pour « Poids », son ⓘ et son entonnoir sans chevauchement */
-  .page-rapprochements .tableau-liste-unique col[data-largeur='surcout'] { inline-size: 11%; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 21%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='surcout'] { inline-size: 10%; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 26%; } /* « Article interne · N » et « ✨ N suggestions » tiennent côte à côte, sans être coupés */
   .page-rapprochements .tableau-liste-unique col[data-largeur='negociation'] { inline-size: 16%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='nouvelles'] { inline-size: 20%; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='avoir'], .page-rapprochements .tableau-liste-unique col[data-largeur='hausse'] { inline-size: 15%; }
@@ -160,19 +170,23 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
    comprise : s'il y a de la place, le surplus se partage ; sinon le tableau dépasse et `.zone-tableau` défile en travers. Aucune colonne n'est retirée. */
 @media (min-width: 768px) and (max-width: 1599px) {
   .page-rapprochements .tableau-liste-unique col[data-largeur='coche'] { inline-size: 2.75rem; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='article'] { inline-size: 17rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='article'] { inline-size: 14rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='fournisseur'] { inline-size: 8.5rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='prix'] { inline-size: 7rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='achete'] { inline-size: 7rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='poids'] { inline-size: 6.5rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='surcout'] { inline-size: 7rem; }
-  .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 10rem; }
+  .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 12rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='negociation'] { inline-size: 9rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='nouvelles'] { inline-size: 10rem; }
   .page-rapprochements .tableau-liste-unique col[data-largeur='avoir'], .page-rapprochements .tableau-liste-unique col[data-largeur='hausse'] { inline-size: 8rem; }
   .page-rapprochements .tableau-liste-unique th { padding-inline: var(--esp-3); letter-spacing: .04em; }
   .page-rapprochements .tableau-liste-unique td { padding-inline: var(--esp-3); }
   .page-rapprochements .tableau-liste-unique .cellule-coche, .page-rapprochements .tableau-liste-unique th.col-coche { padding-inline: 0; text-align: center; }
+}
+/* Dès 1400 px, assez de place pour « Article interne · N » et « N suggestion(s) » côte à côte ; en dessous, ils passent sur deux lignes plutôt que de faire défiler le tableau. */
+@media (min-width: 1400px) and (max-width: 1599px) {
+  .page-rapprochements .tableau-liste-unique col[data-largeur='rapprochement'] { inline-size: 15.5rem; }
 }
 
 /* Téléphone : une seule colonne, boutons au doigt (44 px), aucune largeur fixe, rien ne dépasse de l'écran. */

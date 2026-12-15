@@ -41,6 +41,9 @@ async function versLaListe(page) {
 const attendreFacture = (page) => expect(page.locator('[data-action="accepter"]')).toBeVisible();
 /** Clic sur un onglet ou un sous-onglet, puis attente qu'il soit l'actif (sinon le contenu d'avant, encore là, ferait croire que c'est arrivé). */
 const choisir = async (onglet) => { await onglet.click(); await expect(onglet).toHaveAttribute('aria-selected', 'true'); };
+/** Retour arrière (ou avant) du navigateur, puis attente que l'onglet voulu soit l'actif : c'est lui qui rend la hauteur (un clic sur un onglet arrive en haut). */
+const retourArriere = async (page, onglet) => { await page.goBack(); await expect(onglet).toHaveAttribute('aria-selected', 'true'); };
+const retourAvant = async (page, onglet) => { await page.goForward(); await expect(onglet).toHaveAttribute('aria-selected', 'true'); };
 const attendreFiche = (page) => expect(page.locator('[data-role="onglet-fournisseur-fiche"] [data-role="fiche"]')).toBeVisible();
 /** Deux onglets du haut : A (fournisseur connu, facture a1 en sous-onglet) et B (facture a12, fournisseur lu sans fiche) ; A est affiché, sur sa facture. */
 async function deuxOnglets(page) {
@@ -106,7 +109,32 @@ test('4 avec le bandeau du serveur de test : les onglets se collent juste dessou
   await capture(page, '4-bandeau');
 });
 
-test('5 onglet A descendu, onglet B, retour sur A : même hauteur', async ({ page }) => {
+// Bug du 09/12/2026 : après un changement d'onglet, la barre du haut (recherche et « + ») reste visible et la page est en haut.
+test('BUG-1 onglet A descendu, onglet B, clic sur A : la page est en haut, la recherche et le « + » restent visibles', async ({ page }) => {
+  await demarrer(page);
+  await deuxOnglets(page);
+  await defiler(page, 180);
+  await choisir(onglets(page).nth(1));
+  await attendreFacture(page);
+  await choisir(onglets(page).first());
+  await attendreFacture(page);
+  await page.waitForTimeout(600); // le temps qu'une ancienne hauteur soit rendue
+  expect(await y(page)).toBe(0);
+  await expect(recherche(page)).toBeInViewport();
+  await expect(page.locator('.barre-outils .bouton-plus')).toBeInViewport();
+  await page.screenshot({ path: fileURLToPath(new URL('./captures/bugs-barre-onglets/1-apres-changement-d-onglet.png', import.meta.url)), animations: 'disabled' });
+  // La ✕ de l'onglet affiché montre son voisin : en haut aussi, même s'il avait été descendu.
+  await defiler(page, 180);
+  await choisir(onglets(page).nth(1));
+  await attendreFacture(page);
+  await page.locator(`${BARRE} [data-role="fermer-poste"]`).nth(1).click();
+  await expect(onglets(page)).toHaveCount(1);
+  await attendreFacture(page);
+  await page.waitForTimeout(600);
+  expect(await y(page)).toBe(0);
+});
+
+test('5 onglet A descendu, onglet B, retour arrière : même hauteur ; par un lien vers la même chose aussi', async ({ page }) => {
   await demarrer(page);
   await deuxOnglets(page);
   await defiler(page, 180);
@@ -114,12 +142,12 @@ test('5 onglet A descendu, onglet B, retour sur A : même hauteur', async ({ pag
   await attendreFacture(page);
   await expect.poll(() => y(page)).toBe(0); // B n'a jamais été descendu
   await defiler(page, 90);
-  await choisir(onglets(page).first());
+  await retourArriere(page, onglets(page).first());
   await proche(page, 180);
   await capture(page, '5-retour-onglet');
-  await choisir(onglets(page).nth(1));
+  await retourAvant(page, onglets(page).nth(1));
   await proche(page, 90);
-  await page.goBack(); // le retour arrière du navigateur rend aussi la hauteur
+  await retourArriere(page, onglets(page).first());
   await proche(page, 180);
   // Par le menu puis un lien vers la même chose (une ligne de la liste) : la hauteur est retrouvée aussi.
   await versLaListe(page);
@@ -128,7 +156,7 @@ test('5 onglet A descendu, onglet B, retour sur A : même hauteur', async ({ pag
   await proche(page, 180);
 });
 
-test('6 entre deux sous-onglets : chacun garde sa hauteur ; un sous-onglet fermé puis rouvert repart en haut', async ({ page }) => {
+test('6 entre deux sous-onglets : un clic arrive en haut, le retour arrière rend la hauteur de chacun ; un sous-onglet fermé puis rouvert repart en haut', async ({ page }) => {
   await demarrer(page);
   await deuxOnglets(page);
   await defiler(page, 160);
@@ -136,11 +164,18 @@ test('6 entre deux sous-onglets : chacun garde sa hauteur ; un sous-onglet ferm�
   await attendreFiche(page);
   await expect.poll(() => y(page)).toBe(0);
   await defiler(page, 60);
-  await choisir(sousOnglets(page).nth(1));
+  await retourArriere(page, sousOnglets(page).nth(1));
   await proche(page, 160);
   await capture(page, '6-retour-sous-onglet');
-  await choisir(sousOnglets(page).first());
+  await retourAvant(page, sousOnglets(page).first());
   await proche(page, 60);
+  await choisir(sousOnglets(page).nth(1)); // un clic sur le sous-onglet : en haut, recherche visible
+  await attendreFacture(page);
+  await page.waitForTimeout(600);
+  expect(await y(page)).toBe(0);
+  await expect(recherche(page)).toBeInViewport();
+  await choisir(sousOnglets(page).first());
+  await attendreFiche(page);
   await page.locator(`${SOUS} [data-role="fermer-sous-poste"]`).first().click();
   await versLaListe(page);
   await page.locator('tr[data-facture="a1"] td[data-role="date"]').click();
@@ -156,7 +191,7 @@ test('7 contenu en retard de 2 s : la hauteur est rendue à son arrivée', async
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
   await page.evaluate(() => { window.__retard = 2000; });
-  await choisir(onglets(page).first());
+  await retourArriere(page, onglets(page).first());
   await page.waitForTimeout(500);
   expect(await y(page)).toBeLessThan(100); // pas encore arrivé
   await attendreFacture(page);
@@ -171,7 +206,7 @@ test('7 (suite) un coup de molette pendant l’attente : la page ne bouge plus e
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
   await page.evaluate(() => { window.__retard = 2000; });
-  await choisir(onglets(page).first());
+  await retourArriere(page, onglets(page).first());
   await page.waitForTimeout(500);
   await page.mouse.move(700, 300);
   await page.mouse.wheel(0, 20);
@@ -195,7 +230,8 @@ test('8 un nouvel onglet, ou un onglet fermé puis rouvert, s’ouvre en haut ; 
   await page.waitForTimeout(300);
   expect(await y(page)).toBe(0);
   await capture(page, '8-nouvel-onglet');
-  await choisir(onglets(page).first());
+  await versLaListe(page);
+  await page.locator('tr[data-facture="a1"] td[data-role="date"]').click();
   await proche(page, 180);
   await page.locator(`${BARRE} [data-role="fermer-poste"]`).first().click();
   await versLaListe(page);
@@ -344,7 +380,7 @@ test('7 (suite) une touche de modification ou un raccourci pendant l’attente n
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
   await page.evaluate(() => { window.__retard = 2000; });
-  await choisir(onglets(page).first());
+  await retourArriere(page, onglets(page).first());
   await page.waitForTimeout(300);
   await page.keyboard.press('Shift');
   await page.keyboard.press('Control+a');

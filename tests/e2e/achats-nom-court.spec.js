@@ -51,7 +51,6 @@ async function poserBaseFournisseurs(page, donnees = jeuFournisseurs(), mode = {
         const corps = init.body ? JSON.parse(init.body) : null;
         const select = u.searchParams.get('select') ?? '';
         window.__requetes.push({ chemin: u.pathname, select, methode: init.method, corps });
-        if (u.pathname === '/rest/v1/fournisseurs_a_verifier') return liste(etat.file);
         if (u.pathname === '/rest/v1/ibans_confirmes') return liste(etat.confirmations);
         if (u.pathname === '/rest/v1/fournisseurs') {
           if (select.split(',').includes('nom_court') && !select.split(',').includes('statut')) { // le dictionnaire des noms courts
@@ -172,10 +171,10 @@ test('NC-10 colonne absente (400) : les listes montrent les vrais noms sans mess
   await expect(ficheF(page).locator('[data-champ="nom_court"]')).toBeDisabled();
   await expect(ficheF(page).locator('[data-role="raison-nom_court"]')).toHaveText('Le nom court sera disponible après la mise à jour de la base.');
   await capture(page, 'NC-10-fiche-fournisseur-grisee');
-  await ficheF(page).locator('[data-champ="email"]').fill('contact@exemple.test');
+  await ficheF(page).locator('[data-champ="nom"]').fill('Quincaillerie Fictive Sud'); // N3 : plus de champ « E-mail » dans la fiche
   await ficheF(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect.poll(async () => (await appelsPorte(page)).length).toBe(1);
-  expect((await appelsPorte(page))[0].corps.champs).toEqual({ email: 'contact@exemple.test' }); // un champ grisé n'est jamais envoyé
+  expect((await appelsPorte(page))[0].corps.champs).toEqual({ nom: 'Quincaillerie Fictive Sud' }); // un champ grisé n'est jamais envoyé
 });
 
 test('NC-10 (panne passagère) une coupure du réseau sur le dictionnaire : vrais noms partout, mais le champ « Nom court » reste actif (pas de raison inventée)', async ({ page }) => {

@@ -42,7 +42,7 @@ export function retenirEtat(ecran, cle, ouvert, stockage = null) {
 }
 
 /**
- * Crée un bloc repliable : { element, mettre({ titre, info, resume, corps }), ouvrir(), replier(), estOuvert() }.
+ * Crée un bloc repliable : { element, mettre({ titre, info, resume, corps }), ouvrir(), replier({ retenir }), estOuvert() } (`retenir: false` : replié pour cet affichage seulement, la mémoire ne change pas).
  * `ecran` : le type d'écran qui retient l'état ; `cle` : le bloc dans cet écran ; `titre` : son titre ; `ouvertParDefaut` : l'état tant que rien n'est retenu ;
  * `role` : le data-role de la section ; `classe` : classes en plus (le cadre de l'écran) ; `etiquette` : le nom lu à voix haute (par défaut le titre) ; `stockage` : pour les tests.
  * `mettre` redessine sur place les morceaux donnés : `info` (le ⓘ du titre, ou null), `resume` (un nœud ou un texte, ou null), `corps` (un nœud ou une liste de nœuds).
@@ -99,5 +99,5 @@ export function creerBlocRepliable({ ecran, cle, titre, ouvertParDefaut = false,
   }
   emplacementResume.hidden = true;
 
-  return { element, mettre, ouvrir: () => choisir(true), replier: () => choisir(false), estOuvert: () => ouvert };
+  return { element, mettre, ouvrir: () => choisir(true), replier: (options) => choisir(false, options), estOuvert: () => ouvert };
 }

@@ -47,7 +47,7 @@ export const DELAI_TRANSACTION_INACTIVE_MS = 60_000;
  * `assistant` (26/11/2026) : le serveur MCP d'une maison ouvre la base DANS SON PROPRE PROCESSUS (base/assistant-achats.js, par creerAccesBase), avec le rôle du navigateur
  * (lecture, plus la fonction demander_ticket_n8n) : aucune nouvelle entrée publique. L'utilisateur est l'e-mail VÉRIFIÉ de la connexion Google de l'assistant.
  */
-export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte' });
+export const ROLES = Object.freeze({ navigateur: 'porte', n8n: 'robot_reflets', assistant: 'porte', assistant_claude: 'porte', assistant_chatgpt: 'porte', robot_courrier: 'robot_courrier', robot_lecture: 'robot_lecture', courrier_auto: 'porte', routine: 'porte', robot_copie: 'porte', robot_regles: 'porte' });
 export const UTILISATEUR_N8N = 'n8n';
 /**
  * Voie `robot_courrier` (module Courrier V1, PR 1, migration 054) : le robot qui lit les boîtes de l'assistant (PR 5) ouvre la base DANS SON PROCESSUS
@@ -67,13 +67,35 @@ export const UTILISATEUR_ROBOT_COURRIER = 'robot:courrier';
  */
 export const UTILISATEUR_ROBOT_LECTURE = 'robot:lecture';
 /**
+ * Voie `routine` (migration 083, 11/12/2026) : une voie NEUTRE pour les routines du serveur qui font le pont entre deux modules (rôle Postgres `porte`, personne et « par où » = `robot:routine`,
+ * un acteur sans personne). Le nom ne dit rien du module : la base ne laisse cette voie appeler que les fonctions écrites pour elle (migration 083), et refuse tout le reste. AUCUNE entrée HTTP :
+ * `identifier` ne rend jamais cette voie.
+ */
+export const UTILISATEUR_ROUTINE = 'robot:routine';
+/**
+ * Voie `robot_copie` (copie de nuit d'un module, PR 8, migration 085) : le robot qui vient chercher le fichier de la copie de nuit. Seule voie, avec n8n et l'écran, qui ait une ENTRÉE HTTP : l'en-tête
+ * `X-Porte-Cle-Copie`, comparé en temps constant à la clé du secret BASE_PORTE_COPIE (jamais la clé de n8n : un badge par rôle). Rôle Postgres `porte`, personne et « par où » = `robot:copie`
+ * (un acteur sans personne). Un BADGE LIMITÉ : `autoriser` ne lui ouvre que les actions des services qui le déclarent dans `voies` (ni table, ni fonction, ni lien, ni dépôt), et la base borne
+ * encore (entrer_copie, côté base : lecture des quatre tables du fichier, une seule écriture, le journal des copies). Sans lecteur de clé (`lireCleCopie`), la voie n'existe pas : refus 401.
+ */
+export const UTILISATEUR_ROBOT_COPIE = 'robot:copie';
+export const NOM_SECRET_COPIE = nomsSecretsPorte('production').copie;
+/**
+ * Voie `robot_regles` (moteur de règles « étoile IA », migration 088, PR R0) : l'acteur qui, plus tard (R3), validera seul ce que l'IA propose. Rôle Postgres `porte` (AUCUN rôle propre : ce sont
+ * les cadenas de la base qui bornent), personne et « par où » = `robot:regles` (un acteur sans personne). Sur le modèle de la voie `routine` : appelée DANS LE PROCESSUS du serveur, AUCUNE entrée HTTP
+ * (`identifier` ne rend jamais cette voie : seuls « n8n », « navigateur » et « robot_copie » y figurent, un test le verrouille). Une voie de l'écran ne peut donc pas s'en servir : la voie, le rôle,
+ * la personne et « par où » viennent de ces constantes, jamais de la requête, et la base refuse « robot:regles » comme personne d'une écriture faite à l'écran. En R0 elle ne fait que LIRE
+ * (la lecture des réglages pour n8n, qui n'a aucun droit sur la table) ; la base lui refuse toute écriture de réglage.
+ */
+export const UTILISATEUR_ROBOT_REGLES = 'robot:regles';
+/**
  * « Par où » de chaque voie (règle 4 de outils/base/REGLES.md, 27/11/2026) : posé dans app.par_ou, la base le recopie dans la colonne par_ou de
  * chaque ligne écrite (migration 012). Valeur écrite ici d'après la voie reconnue, jamais lue dans la requête. n8n : ni workflow ni n° d'exécution (ils viendraient de la requête).
  * Assistant : `assistant_claude` / `assistant_chatgpt` (Devis 0.2.0, PR 4, 28/11/2026) : le nom de l'assistant vient de l'acteur du jeton OAuth VÉRIFIÉ (acteurDuCompte,
  * oauth/magasin.js, d'après l'adresse de retour validée à l'autorisation), choisi côté serveur par la présentation MCP, jamais lu dans une requête HTTP ;
  * `assistant` sans nom quand il n'est pas reconnu (et pour les Achats de l'assistant, inchangés).
  */
-export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier' });
+export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant: 'assistant', assistant_claude: 'assistant:claude', assistant_chatgpt: 'assistant:chatgpt', robot_courrier: 'robot:courrier', robot_lecture: 'robot:lecture', courrier_auto: 'robot:courrier', routine: 'robot:routine', robot_copie: 'robot:copie', robot_regles: 'robot:regles' });
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
 export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n',
   // 059 (vues et onglets, P8, 03/12/2026) : les préférences d'une personne pour ses listes (colonnes choisies, vues nommées), comme les favoris : par fonction, jamais par la table.
@@ -87,10 +109,11 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
  */
 export const LECTURES_NAVIGATEUR = Object.freeze([
   'articles_fournisseur', 'articles_reference', 'chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs',
-  'fournisseurs_a_verifier', 'ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
+  'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
+  // 12/12/2026 : l'IBAN n'est plus qu'une information lue sur les factures : les tables et vues du circuit de vérification (ibans_confirmes, ibans_faux, ibans_saisis,
+  // v_ibans_saisis_etat, v_factures_ibans_arrivee) ne sont plus lues (elles restent installées dans la base, vides ou inutilisées).
   'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
   'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts',
-  'v_ibans_saisis_etat', // A71 (033) : l'état d'un IBAN saisi à la main, calculé par la base (« suspect » et sa raison)
   'v_factures_test', // A64 (036) : les factures de test (marquées, ou d'un fournisseur de test)
   'v_td_articles_poids', // A75 (035) : « Poids € » des articles (achats sur 12 mois, classe A / B / C), calculé par la base
   'v_refus_rapprochements', // 040 : les paires refusées en cours (qui, quand, par où), pour la pastille « Refusé par … » (pas pour l'assistant)
@@ -133,6 +156,18 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_courrier', 'v_courrier_compteurs', 'v_courrier_regles_etat', 'v_courrier_bandeau', 'v_courrier_etiquettes', 'v_courrier_sans_piece_mois',
   // 071 : les pièces laissées à valider parce que leur expéditeur n'est pas encore autorisé. Pas pour l'assistant.
   'v_courrier_expediteurs_inconnus',
+  // 074 et 075 (M16) : toutes les lignes d'une facture (valeurs corrigées et lues), l'historique des corrections et son total par mois, les doublons possibles,
+  // le SIREN et le SIRET affichés avec le nombre de corrections, et les corrections de lignes en vigueur (le lot à annuler : écran seulement).
+  // Ouvertes AVANT l'écran qui les lira. La table lignes_facture_corrigees n'est jamais lue en direct.
+  'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat', 'v_lignes_corrections_en_vigueur',
+  // 078 (fiche fournisseur, N1) : les contacts actifs d'un fournisseur, principal d'abord. Ouverte AVANT l'écran qui la lira (N3). La table contacts_fournisseur n'est jamais lue en direct.
+  'v_contacts_fournisseur',
+  // 090 (SIA, 13/12/2026) : la nature des articles (frais, charge : seulement ceux-là sont lus, jamais toute la table) et la raison et la confiance des suggestions de l'IA, en lecture de secours
+  // (base sans 090 : l'écran marche comme avant). Les tables suggestions_ia_* ne sont JAMAIS lues en direct (l'état d'une passe passe par l'action suggestions_articles).
+  'v_articles_nature', 'v_suggestions_ia_raisons',
+  // A2-2 (15/12/2026, migration 093) : les IBAN reconnus encore valables (une ligne par fournisseur et IBAN), lus par les contrôles de l'écran. SEULE la vue est lue : la table ibans_reconnus
+  // n'entre dans AUCUNE liste (ni lecture, ni écriture générique) ; les écritures passent par les deux portes reconnaitre_iban et retirer_iban_reconnu.
+  'v_ibans_reconnus',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -143,7 +178,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
 // A64 (036) : v_factures_test, le champ `test` des factures rendues.
 // 043 (idée 13) : v_hausses_etat, et articles_fournisseur (désignation, référence, unité, fournisseur de l'article), pour l'outil
 // lister_hausses_achat (montrer le prix, la variation et le fournisseur avant de décider).
-export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'ibans_confirmes', 'ibans_faux', 'mode_emploi_objets', 'mode_emploi_champs',
+export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'mode_emploi_objets', 'mode_emploi_champs',
   'v_factures_test', 'v_hausses_etat', 'articles_fournisseur',
   // 044 : la période de l'espace (l'assistant la dit, ne la règle pas) et le surcoût par rapport au moins cher du groupe.
   'v_reglages_achats', 'v_hausses_cartes',
@@ -161,16 +196,24 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // Pas le compteur, ni l'historique complet, ni v_prix_reference seule.
   'v_lignes_prix_reference',
   // 056 (Courrier, PR 3) : les pièces et leur proposition (lister_courrier, lire_courrier) et les règles avec leur bilan (lire_regles_courrier). Jamais une table courrier_*.
-  'v_courrier', 'v_courrier_regles_etat', 'v_journal_negociation']);
+  'v_courrier', 'v_courrier_regles_etat', 'v_journal_negociation',
+  // 074 et 075 (M16) : lire_facture_achat (valeurs corrigées, valeurs lues, SIREN affiché), le repère « corrigée » de lister_factures_achat et lire_corrections_achat.
+  'lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat',
+  // 078 : les contacts d'un fournisseur (lister_contacts_fournisseur_achat).
+  'v_contacts_fournisseur',
+  // 090 (SIA) : la nature des articles (lire_facture_achat dit la nature de chaque ligne ; les lignes sont lues par lignes_facture, déjà ouverte).
+  'v_articles_nature',
+  // A2-2 (15/12/2026, migration 093) : les IBAN reconnus, pour que lire_facture_achat et valider_facture_achat jugent l'IBAN comme l'écran (sinon : vert à l'écran, orange chez l'assistant).
+  'v_ibans_reconnus']);
 /** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
 export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
-// A15-1 (019) : les deux fonctions IBAN nouvelles passent par /action (iban_faux, iban_change), jamais par /rpc ; confirmer_iban et revoquer_iban
-// restent ouvertes à n8n (ancienne voie de la maison d'essai, à fermer quand ses workflows seront passés sur /action).
+// 12/12/2026 : les gestes IBAN (iban_faux, iban_change, iban_exact, saisir_iban) ne sont plus des actions : l'IBAN est une simple information. Les noms de fonctions
+// d'IBAN restent dans cette liste par sécurité (les fonctions SQL existent encore dans les bases installées et restent fermées à n8n).
 // A18 : les fiches fournisseur et agence ne s'écrivent que par la porte d'action (/action/<nom>), jamais par /rpc pour n8n. creer_article_reference et
 // renommer_reference restent ouvertes en /rpc (n8n les appelait déjà : ne rien casser).
 // A1 (022, 023) : decider_facture et personne_id ne sont jamais pour n8n (une personne décide) ; fermer_voie_n8n et rouvrir_voie_n8n sont des fonctions d'installation.
-// A31 (024) : confirmer_iban_alerte (« L'IBAN est exact » malgré l'avertissement d'un IBAN suspect) : une personne seulement, par /action.
+// A31 (024) : confirmer_iban_alerte (fonction SQL restée installée, plus appelée depuis le 12/12/2026) : jamais pour n8n.
 // A57 (030) : annuler_refus_suggestion (le retour en arrière juste après un refus) est un geste d'une personne, jamais pour n8n.
 export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 'revoquer_iban_type', 'declarer_iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence',
   'decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'confirmer_iban_alerte',
@@ -180,6 +223,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'annuler_refus_suggestion', // A57 (030) : revenir en arrière après un refus, geste d'une personne
   'marquer_test_facture', // A64 (036) : marquer une facture de test, geste d'une personne
   'marquer_sans_equivalent', // A75 (035) : « Sans équivalent », geste d'une personne
+  'choisir_nature_article', // 090 (SIA) : « C'est un article », geste d'une personne
   'oublier_refus_suggestion', // 040 : « Oublier ce refus », geste d'une personne
   'decider_hausse', // 043 : décider d'une hausse de prix (Acceptée ou À négocier), geste d'une personne
   'noter_resultat_decision', // 048 : noter le résultat d'une négociation, geste d'une personne
@@ -189,7 +233,11 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   // 059 : une préférence est celle d'une personne devant son écran ; n8n n'a pas de personne (refus AVANT d'ouvrir la base ; la base refuse aussi : app.par_ou = 'ecran' seulement).
   'lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne',
   'regler_periode_achats', // 044 : la période des Achats, réglée depuis l'écran seulement (la base refait le contrôle : app.par_ou = 'ecran')
-  'regler_lecture_factures_moteur']); // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
+  'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables', // 074 et 075 (M16) : corriger ce qui a été lu, une personne seulement
+  'regler_lecture_factures_moteur', // 058 : le moteur de lecture des factures, réglé par Jérôme seul depuis l'écran (le serveur contrôle l'identité)
+  'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur', // 078 : les contacts d'un fournisseur, gestes d'une personne
+  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
+  'reconnaitre_iban', 'retirer_iban_reconnu']); // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.
@@ -200,7 +248,9 @@ export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'rempla
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */
 export const COLONNES_FACTURE_FERMEES_N8N = Object.freeze(['statut', 'decide_par', 'decide_par_id', 'date_decision', 'motif_refus', 'motif_acceptation',
-  'alertes_a_la_decision', 'acceptee_malgre_alerte', 'archivee_le', 'archivee_par', 'chantier_id', 'etablissement_id', 'fournisseur_id']);
+  'alertes_a_la_decision', 'acceptee_malgre_alerte', 'archivee_le', 'archivee_par', 'chantier_id', 'etablissement_id', 'fournisseur_id',
+  // 074 (M16) : ce que la correction à la main affiche en plus (vue v_factures_corrections_etat ; fermé ici aussi, au cas où la vue factures les porterait un jour).
+  'fournisseur_siren_affiche', 'fournisseur_siret_affiche', 'nb_corrections_en_vigueur', 'lecture_corrigee']);
 const REFUS_FONCTION = () => new ErreurPorte(403, 'fonction_refusee', 'Fonction refusée.');
 const REFUS_ECRITURE = () => new ErreurPorte(403, 'ecriture_refusee', 'Écriture directe refusée : passe par l\'action prévue.');
 /** Voie n8n fermée : la fonction appelée doit être dans RPC_PERMISES_N8N (lève sinon). Sans la marque dans le catalogue : rien n'est contrôlé de plus. */
@@ -413,6 +463,11 @@ export function creerLecteurCleN8n({ lireSecret, nomSecret = NOM_SECRET_N8N, mai
   };
 }
 
+/** Clé du robot de copie (secret BASE_PORTE_COPIE) : même lecteur que celui de n8n (cache, 32 caractères au moins), un autre secret. Absente ou trop courte : lève (le robot est alors refusé). */
+export function creerLecteurCleCopie({ lireSecret, nomSecret = NOM_SECRET_COPIE, maintenant = Date.now, dureeMs = DUREE_CACHE_CONFIG_MS }) {
+  return creerLecteurCleN8n({ lireSecret, nomSecret, maintenant, dureeMs });
+}
+
 // ————— Comparaisons et liens signés —————
 
 /** Égalité en temps constant (les deux côtés sont d'abord réduits à une empreinte de même longueur). */
@@ -548,7 +603,7 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
    * Une transaction : begin → rôle → espace et utilisateur (locaux à la transaction) → travail → commit ; rollback et connexion détruite si besoin.
    * Essai à blanc (`appelant.aBlanc === true`) : mêmes étapes, mais `rollback` à la place de `commit` (rien n'est écrit) ; refusé (403) avant d'ouvrir la base si l'un des deux verrous manque.
    */
-  async function dansTransaction(config, appelant, lectureSeule, travail, mesures = null) {
+  async function dansTransaction(config, appelant, lectureSeule, travail, mesures = null, { repeatableRead = false } = {}) {
     const aBlanc = appelant?.aBlanc === true;
     if (aBlanc) exigerEssaiABlanc(config, appelant, titulairesABlanc);
     const t0 = mesures ? maintenant() : 0;
@@ -556,7 +611,7 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
     if (mesures) mesures.attenteMs = maintenant() - t0; // attente d'une connexion libre (journal de la lecture, étape 1) ; rien ne change sans `mesures`
     let casse = false;
     try {
-      await cx.interroger(lectureSeule ? 'begin read only' : 'begin');
+      await cx.interroger(lectureSeule ? (repeatableRead ? 'begin isolation level repeatable read read only' : 'begin read only') : 'begin');   // repeatableRead : plusieurs lectures qui doivent voir le MÊME état de la base (l'Excel)
       await cx.interroger(`set local role ${ROLES[appelant.voie]}`); // nom constant (ROLES), jamais lu dans la requête
       await cx.interroger(
         "select set_config('app.espace_id', $1, true), set_config('app.utilisateur', $2, true), set_config('statement_timeout', $3, true), set_config('idle_in_transaction_session_timeout', $4, true), set_config('app.par_ou', $5, true)",
@@ -592,27 +647,56 @@ export function creerAccesBase({ ouvrirConnexion, maintenant = Date.now, comptes
  *  - serviceLecture : { executer(appelant, demande), actions } (base/lecture-courrier.js, PR 7b : l'action `achats_lancer_lecture_courrier`, écran seulement), facultatif, même règle. La route /action sert PLUSIEURS services, chacun
  *    avec sa liste fermée : une action `courrier_*` n'est jamais servie par le service des Achats ni l'inverse, et la voie n8n n'ouvre jamais le Courrier (refus avant la base).
  *  - serviceAjout : { executer, actions } (base/ajout-facture.js : l'action `achats_ajouter_facture`, écran seulement), facultatif, même règle ;
+ *  - serviceSuggestions : { executer, actions } (base/suggestions-articles.js, PR A du 13/12/2026 : la porte `suggestions_articles`, étapes etat / lancer / continuer / arreter ; écran et assistants ; n8n y est refusé DANS le service, avant la base), facultatif ;
+ *  - serviceRegles : { executer, actions } (base/regles-ia.js, PR R0 : `regles_lire` ouverte à l'écran ET à n8n en lecture, `regles_regler` écran seulement dans les faits : n8n y est refusé DANS le service, avant la base ; actions à préfixe `regles_`), facultatif, même règle ;
+ *  - servicesEcran : liste de services { prefixe, ecranSeulement: true, executer, actions } (mécanisme GÉNÉRIQUE : la porte ne connaît que le préfixe que chaque service déclare). Ses actions
+ *    (seulement celles qui commencent par son préfixe) servent la route /action ; toute autre voie que l'écran est refusée avant la base ; et, pour TOUTES les voies, une route `table` ou `rpc` dont
+ *    le nom commence par ce préfixe (ou par `v_` + préfixe) est refusée avant la base (403 `voie_refusee`) : ces données ne se lisent que par l'action du service ;
+ *  - servicesRobot : liste de services { prefixe, voies: ['robot_copie'], executer, actions } (PR 8, copie de nuit) : leurs actions ne sont servies QU'À la voie qu'ils déclarent (l'écran, n8n et les autres voies sont refusés
+ *    avant la base), et la voie du robot n'a accès à RIEN d'autre. lireCleCopie : async → clé du robot de copie (lève si absente) ; absent = la voie `robot_copie` n'existe pas ;
  *  - comptesEssaiABlanc : les comptes qui peuvent demander un essai à blanc (en-tête X-Porte-Essai-A-Blanc, voir plus haut) ; vide (défaut) = personne. Un service dit quelles actions
  *    se font à blanc par sa liste fermée `actionsABlanc` (absente = aucune) ; il doit recevoir la MÊME liste de comptes (il ouvre lui-même sa transaction).
  */
-export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, serviceAjout = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
+export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, verifierJeton, estCompteAutorise, ouvrirConnexion, stockage, serviceAchats = null, serviceCourrier = null, serviceLecture = null, serviceAjout = null, serviceRegles = null, serviceSuggestions = null, servicesEcran = [], servicesRobot = [], lireCleCopie = null, comptesEssaiABlanc = [], originesParDefaut = originesDuSite, maintenant = Date.now, journal = () => {} }) {
   const titulairesABlanc = comptesEssaiABlancPropres(comptesEssaiABlanc);
   const { dansTransaction } = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesABlanc });
   /** Actions permises par la route /action : la liste fermée de chaque service (aucune sans service). Un nom ne peut appartenir qu'à UN service (le premier déclaré le garde). */
   const serviceParAction = new Map();
-  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_'], [serviceAjout, 'achats_ajouter_']]) {
+  for (const [service, prefixe] of [[serviceAchats, null], [serviceCourrier, 'courrier_'], [serviceLecture, 'achats_lancer_lecture_'], [serviceAjout, 'achats_ajouter_'], [serviceRegles, 'regles_'], [serviceSuggestions, 'suggestions_articles']]) {
     if (!Array.isArray(service?.actions)) continue;
     for (const nom of service.actions) {
       if (prefixe && !nom.startsWith(prefixe)) continue;          // un service à préfixe ne sert que ses propres actions (courrier_* ; achats_lancer_lecture_*)
-      if (!prefixe && (nom.startsWith('courrier_') || nom.startsWith('achats_lancer_lecture_'))) continue;   // le service des Achats n'en sert jamais
+      if (!prefixe && (nom.startsWith('courrier_') || nom.startsWith('achats_lancer_lecture_') || nom.startsWith('regles_') || nom.startsWith('suggestions_articles'))) continue;   // le service des Achats n'en sert jamais
       if (!serviceParAction.has(nom)) serviceParAction.set(nom, service);
     }
   }
+  /** Services d'écran (voir `servicesEcran`) : préfixes déclarés par chaque service, rien d'écrit en dur ici. */
+  const servicesDEcran = (Array.isArray(servicesEcran) ? servicesEcran : []).filter((s) => s && typeof s.prefixe === 'string' && /^[a-z][a-z0-9_]{2,40}$/.test(s.prefixe) && s.ecranSeulement === true && Array.isArray(s.actions));
+  for (const s of servicesDEcran) {
+    for (const nom of s.actions) if (nom.startsWith(s.prefixe) && !serviceParAction.has(nom)) serviceParAction.set(nom, s);
+  }
+  /** Services d'un robot (voir `servicesRobot`) : une liste fermée de voies par service ; ses actions ne sont servies qu'à ces voies. */
+  const servicesDeRobot = (Array.isArray(servicesRobot) ? servicesRobot : []).filter((s) => s && typeof s.prefixe === 'string' && /^[a-z][a-z0-9_]{2,40}$/.test(s.prefixe)
+    && Array.isArray(s.voies) && s.voies.length > 0 && s.voies.every((v) => v === 'robot_copie') && Array.isArray(s.actions));
+  for (const s of servicesDeRobot) {
+    for (const nom of s.actions) if (nom.startsWith(s.prefixe) && !serviceParAction.has(nom)) serviceParAction.set(nom, s);
+  }
+  const prefixesEcran = [...servicesDEcran, ...servicesDeRobot].map((s) => s.prefixe);
+  const estNomEcran = (nom) => typeof nom === 'string' && prefixesEcran.some((p) => nom.startsWith(p) || nom.startsWith(`v_${p}`));
   const actionsPermises = [...serviceParAction.keys()];
   let dernierAvisNonBranchee = -Infinity; // « pas branchée » journalisé une fois par période de cache au plus
 
   /** Qui appelle ? { voie: 'n8n' | 'navigateur', utilisateur }. Lève ErreurPorte 401/403. */
   async function identifier(req, config) {
+    // Le robot de copie : SON en-tête, SA clé. Jamais combiné avec un autre badge (une demande qui porte deux badges est refusée), jamais sans lecteur de clé.
+    const cleCopie = entete(req, 'x-porte-cle-copie');
+    if (cleCopie !== undefined) {
+      if (typeof lireCleCopie !== 'function' || entete(req, 'x-porte-cle') !== undefined || entete(req, 'authorization') !== undefined) throw new ErreurPorte(401, 'cle_refusee', 'Clé refusée.');
+      let attendue;
+      try { attendue = await lireCleCopie(); } catch { throw new ErreurPorte(401, 'cle_refusee', 'Clé refusée.'); }
+      if (!egalTempsConstant(cleCopie, attendue)) throw new ErreurPorte(401, 'cle_refusee', 'Clé refusée.');
+      return { voie: 'robot_copie', utilisateur: UTILISATEUR_ROBOT_COPIE };
+    }
     const cleFournie = entete(req, 'x-porte-cle');
     if (cleFournie !== undefined) {
       let attendue;
@@ -636,6 +720,13 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
   /** Ce que chaque voie a le droit de faire (contrôlé AVANT d'ouvrir la base). */
   function autoriser(appelant, route, methode) {
     const nav = appelant.voie === 'navigateur';
+    // Le robot de copie : un BADGE LIMITÉ. Une action POST d'un service qui le déclare, rien d'autre (ni table, ni fonction, ni lien, ni dépôt) ; refus AVANT d'ouvrir la base.
+    if (appelant.voie === 'robot_copie') {
+      if (route.type !== 'action' || methode !== 'POST' || serviceParAction.get(route.nom)?.voies?.includes('robot_copie') !== true) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
+      return;
+    }
+    // Un nom propre à un service d'écran n'est jamais lu ni écrit en direct (table ou fonction), par aucune voie : seule l'action du service y touche.
+    if ((route.type === 'table' || route.type === 'rpc') && estNomEcran(route.nom)) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
     if (route.type === 'table') {
       if (!['GET', 'POST', 'PATCH'].includes(methode)) throw new ErreurPorte(405, 'methode_refusee', 'Méthode refusée.');
       if (nav && methode !== 'GET') throw new ErreurPorte(403, 'ecriture_refusee', 'Écriture directe refusée : passe par l\'action prévue.');
@@ -655,8 +746,13 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       // Navigateur ET n8n : les mêmes actions (une porte par action) ; seulement POST, seulement un nom de la liste fermée du service.
       if (methode !== 'POST') throw new ErreurPorte(405, 'methode_refusee', 'Méthode refusée.');
       if (!actionsPermises.includes(route.nom)) throw new ErreurPorte(404, 'action_inconnue', 'Action inconnue.');
+      // Une action d'un service de robot n'est servie qu'à la voie de ce robot (ni l'écran, ni n8n : refus AVANT d'ouvrir la base).
+      const voiesDeLAction = serviceParAction.get(route.nom)?.voies;
+      if (Array.isArray(voiesDeLAction) && !voiesDeLAction.includes(appelant.voie)) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
       // Le Courrier est réservé à l'écran : n8n n'y trie ni n'y règle rien (refus AVANT d'ouvrir la base).
       if (!nav && route.nom.startsWith('courrier_')) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
+      // Un service d'écran seulement : aucune autre voie que l'écran (refus AVANT d'ouvrir la base).
+      if (!nav && serviceParAction.get(route.nom)?.ecranSeulement === true) throw new ErreurPorte(403, 'voie_refusee', 'Accès à la base refusé.');
     } else {
       throw new ErreurPorte(404, 'introuvable', 'Introuvable.');
     }

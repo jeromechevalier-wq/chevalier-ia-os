@@ -44,8 +44,8 @@ test('F2 négociation née de CETTE facture : bandeau orange, pastille « À né
   assert.deepEqual([b.genre, b.variante], ['orange', 'ici']);
   const p = pastilleEtat(b.discussion, MOI);
   assert.equal(p.libelle, 'À négocier · par toi le 04/12');
-  assert.equal(TEXTES.misDeCote, 'Mis de côté : tu contacteras le fournisseur depuis la table des négociations.');
-  assert.equal(TEXTES.voirNegociations, 'Voir dans les négociations');
+  assert.equal(TEXTES.misDeCote, 'Mis de côté : tu contacteras le fournisseur depuis la fiche du fournisseur.');
+  assert.equal(TEXTES.ficheFournisseur, 'Fiche du fournisseur'); // N5 : l'ancien « Voir dans les négociations »
   assert.equal(peutMettreANegocier(b), false);
   assert.equal(peutNoterResultat(b), true);
   assert.equal(sp(phraseSuivie(b.alarme, { lettre: 'A' })), 'Ciment CEM II 35 kg : prix de référence 95,00 € chez A, facturé 100,00 € · +50,00 € sur cette facture.');

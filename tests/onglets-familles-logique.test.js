@@ -180,7 +180,7 @@ describe('5 « Tout fermer »', () => {
 
 describe('6 rien d’ouvert : barre vide', () => {
   test('6 l’accueil (logo) et les pages hors famille (Devis, Réglages, Prix en hausse, Négociations, Pilotage) n’ont aucune famille : aucune barre, aucun onglet « Accueil »', () => {
-    for (const route of [ACCUEIL, 'devis/liste', 'reglages', 'tableauachats/tableau/hausses', 'tableauachats/negociations', 'pilotage/tableau', '']) assert.equal(familleDePage(route, ACCUEIL), null, route);
+    for (const route of [ACCUEIL, 'devis/liste', 'reglages', 'tableauachats/tableau/hausses', 'tableauachats/negociations', 'achatsfournisseurs/liste/negociations', 'achatsfournisseurs/liste/negociations/fo1', 'pilotage/tableau', '']) assert.equal(familleDePage(route, ACCUEIL), null, route);
     const m = creerMagasinPostes();
     aller(m, 'achatschantiers/chantier/c1');
     aller(m, ACCUEIL);

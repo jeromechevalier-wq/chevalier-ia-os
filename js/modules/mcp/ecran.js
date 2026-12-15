@@ -5,6 +5,8 @@ import { lien } from '../../os/router.js';
 import * as D from './donnees.js';
 import * as L from './logique.js';
 import { maisonNeutre } from '../../os/identite-maison.js';
+import { moyensDeConnexion } from '../../os/connexion-logique.js';
+import { autreMoyenAllume } from '../../os/connexion-moyens.js';
 import { pagesTechniquesCachees } from '../../os/acces-reserve.js';
 
 async function copier(texte, champ) {
@@ -31,7 +33,7 @@ function rendreInfosRacine(conteneur) {
         h('button', { type: 'button', class: 'bouton bouton-principal', onclick: () => copier(adresse, champ) }, icone('copy', { taille: 16 }), 'Copier le lien'))),
     h('section', { class: 'mcp-bloc' },
       h('h2', {}, 'Comment l\'utiliser'),
-      h('ol', { class: 'mcp-etapes' }, (maisonNeutre() ? L.MODE_EMPLOI_MAISON : L.MODE_EMPLOI_RACINE).map((e) => h('li', {}, h('strong', {}, e.titre), ' : ', e.texte))),
+      h('ol', { class: 'mcp-etapes' }, L.etapesDeConnexion(maisonNeutre() ? L.MODE_EMPLOI_MAISON : L.MODE_EMPLOI_RACINE, autreMoyenAllume(moyensDeConnexion())).map((e) => h('li', {}, h('strong', {}, e.titre), ' : ', e.texte))),
       h('p', { class: 'aide discret', dataset: { role: 'aussi-claude' } }, L.PHRASE_AUSSI)),
     h('section', { class: 'mcp-bloc' },
       h('h2', {}, 'Qui peut se connecter'),
@@ -62,7 +64,7 @@ export function rendreInfos(conteneur) {
         h('button', { type: 'button', class: 'bouton bouton-principal', onclick: () => copier(adresse, champ) }, icone('copy', { taille: 16 }), 'Copier le lien'))),
     h('section', { class: 'mcp-bloc' },
       h('h2', {}, 'Comment l\'utiliser'),
-      h('ol', { class: 'mcp-etapes' }, L.MODE_EMPLOI.map((e) => h('li', {}, h('strong', {}, e.titre), ' : ', e.texte))),
+      h('ol', { class: 'mcp-etapes' }, L.etapesDeConnexion(L.MODE_EMPLOI, autreMoyenAllume(moyensDeConnexion())).map((e) => h('li', {}, h('strong', {}, e.titre), ' : ', e.texte))),
       h('p', { class: 'aide discret', dataset: { role: 'aussi-claude' } }, L.PHRASE_AUSSI)),
     h('section', { class: 'mcp-bloc' },
       h('h2', {}, 'Qui peut se connecter'),

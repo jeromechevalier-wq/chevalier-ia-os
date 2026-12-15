@@ -43,9 +43,9 @@ export const CODES_A_RECHARGER = new Set([
 ]);
 
 /** Actions métier qui passent par la porte (route /action) quand la base n'est pas Supabase : nom de l'écran → nom de l'action de la porte. Table FERMÉE.
- *  PR A15-2 : les gestes IBAN (« L'IBAN est exact », « Le fournisseur a changé d'IBAN », « L'IBAN est faux ») passent eux aussi par la porte. */
+ *  12/12/2026 : les gestes IBAN (exact, faux, a changé, saisi à la main) sont retirés de l'écran. */
 export const ACTIONS_PAR_LA_PORTE = Object.freeze({
-  archiver: 'archiver_facture', desarchiver: 'desarchiver_facture', confirmer_iban: 'iban_exact', revoquer_iban: 'iban_change', iban_faux: 'iban_faux',
+  archiver: 'archiver_facture', desarchiver: 'desarchiver_facture',
   // PR A18 : fiches fournisseur et agence, articles de référence (même nom à l'écran et à la porte).
   modifier_fournisseur: 'modifier_fournisseur', modifier_article_fournisseur: 'modifier_article_fournisseur', modifier_agence: 'modifier_agence', ajouter_agence: 'ajouter_agence',
   creer_article_reference: 'creer_article_reference', renommer_reference: 'renommer_reference',
@@ -57,8 +57,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   changer_chantier: 'changer_chantier',
   // PR A43 b : défaire tout un groupe d'articles en un seul appel (n'existe que par la porte).
   defaire_groupe: 'defaire_groupe',
-  // A48 et A49 (028) : saisir un IBAN à la main, créer un fournisseur avant sa première facture, le nom et la ville dans l'annuaire officiel.
-  saisir_iban: 'saisir_iban', creer_fournisseur: 'creer_fournisseur', chercher_entreprise: 'chercher_entreprise',
+  // A49 (028) : créer un fournisseur avant sa première facture, le nom et la ville dans l'annuaire officiel.
+  creer_fournisseur: 'creer_fournisseur', chercher_entreprise: 'chercher_entreprise',
   // PR A57 : revenir en arrière juste après le refus d'une suggestion (l'écran renvoie la suggestion qu'il a lue ; 040 : la base archive aussi le refus).
   annuler_refus_suggestion: 'annuler_refus_suggestion',
   // A64 (036) : marquer ou démarquer une facture de test (porte seulement : la base Supabase ne le sait pas).
@@ -82,17 +82,28 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   mettre_a_negocier_ligne: 'mettre_a_negocier_ligne', noter_contact_decision: 'noter_contact_decision',
   // 053 (note de suivi, PR A) : la note seule d'une ligne « à négocier » ou « en discussion », sans résultat (n'existe que par la porte). L'écran arrive dans la PR suivante.
   noter_suivi_decision: 'noter_suivi_decision',
+  // M16 (074, 075) : corriger à la main ce qui a été lu sur une facture (n'existe que par la porte). `lignes_semblables` ne fait que compter.
+  corriger_champ: 'corriger_champ', corriger_ligne: 'corriger_ligne', ajouter_ligne: 'ajouter_ligne', revenir_valeur_lue: 'revenir_valeur_lue', lignes_semblables: 'lignes_semblables',
+  // 078 (fiche fournisseur, N1) : les contacts d'un fournisseur (n'existent que par la porte, voir ACTIONS_PORTE_SEULEMENT). L'écran arrive avec N3.
+  ajouter_contact_fournisseur: 'ajouter_contact_fournisseur', modifier_contact_fournisseur: 'modifier_contact_fournisseur',
+  retirer_contact_fournisseur: 'retirer_contact_fournisseur', remettre_contact_fournisseur: 'remettre_contact_fournisseur',
+  // 079 (N2) : noter un appel pour tout un fournisseur, « message copié » pour plusieurs articles, « Annuler » un contact (n'existent que par la porte).
+  noter_appel_fournisseur: 'noter_appel_fournisseur', noter_contacts_groupes: 'noter_contacts_groupes', annuler_contacts_groupes: 'annuler_contacts_groupes',
+  // 093 (A2-2) : reconnaître un IBAN, ou retirer cette reconnaissance (n'existent que par la porte, écran seulement : aucun bouton dans cette PR, il arrive avec A2-3).
+  reconnaitre_iban: 'reconnaitre_iban', retirer_iban_reconnu: 'retirer_iban_reconnu',
 });
-/** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas) : la réponse à « Qui as-tu appelé, et à quel numéro ? » s'appelle `reponse` à la porte. */
+/** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas). */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
-  confirmer_iban: ({ moyen_verification: reponse, ...reste }) => ({ ...reste, reponse }),
   // PR A18 : la référence à renommer s'appelle `id` à la porte (le webhook de Supabase garde `article_reference_id`).
   renommer_reference: ({ article_reference_id: id, ...reste }) => ({ ...reste, id }),
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
-export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['iban_faux', 'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'saisir_iban', 'creer_fournisseur', 'chercher_entreprise',
+export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'creer_fournisseur', 'chercher_entreprise',
   'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
-  'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision']);
+  'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
+  'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
+  'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
+  'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).
@@ -203,6 +214,18 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     return appelerWebhook('validation', corps);
   }
   const demanderSuggestions = () => appelerWebhook('suggestions', {});
+  /**
+   * 090 (SIA, 13/12/2026) : les suggestions de l'IA par la porte du serveur (base Cloud SQL) : `suggestions_articles`, étapes etat / lancer / continuer / arreter. Un appel direct, comme
+   * deposerFacture et etatLecture (la table ACTIONS_PAR_LA_PORTE reste celle des gestes d'écriture). Une base Supabase garde le webhook `suggestions` (demanderSuggestions). Un refus garde son code
+   * (ia_non_reglee, passe_en_cours, trop_de_passes, non_installe, action_inconnue…) : l'écran dit la phrase qui lui correspond.
+   */
+  const suggestionsParLaPorteDisponible = () => typeof action === 'function' && !estConnexionSupabase(lireConnexion());
+  const suggestionsParLaPorte = (etape, passeId) => parLaPorte('suggestions_articles', { etape, ...(passeId ? { passe_id: passeId } : {}) });
+  /** 090 : « C'est un article » (frais, charge) : une étape de la même porte (la porte refuse n8n et garde la personne). Base Supabase : non disponible. */
+  const choisirNature = (articleId, nature = 'article') => {
+    if (!suggestionsParLaPorteDisponible()) throw new ErreurAction(MESSAGE_PAS_CETTE_BASE, 'non_disponible');
+    return parLaPorte('suggestions_articles', { etape: 'choisir_nature', article_id: articleId, nature });
+  };
   const ajouterFacture = (corps) => appelerWebhook('ajoutFacture', corps);
   /**
    * « + Facture » par la porte (07/12/2026) : `{ nom, contenu (base64) }`. Rend la réponse de la porte, ou null quand elle ne connaît pas ce geste
@@ -222,6 +245,12 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
     return parLaPorte('achats_lancer_lecture_identite', champs);
   }
 
-  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, ajouterFacture, deposerFacture, relireIdentite };
+  /** Pourquoi des factures attendent leur lecture : { limite, limite_atteinte, en_attente }, ou null (base Supabase, porte plus ancienne ou de test, panne : l'écran ne change pas). */
+  async function etatLecture() {
+    if (typeof action !== 'function' || estConnexionSupabase(lireConnexion())) return null;
+    try { return await parLaPorte('achats_lancer_lecture_courrier', { etat: true }); } catch { return null; }
+  }
+
+  return { appelerWebhook, appelerActionMetier, validerFacture, demanderSuggestions, suggestionsParLaPorte, suggestionsParLaPorteDisponible, choisirNature, ajouterFacture, deposerFacture, etatLecture, relireIdentite };
 }
 

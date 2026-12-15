@@ -255,7 +255,7 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
   })
   it('A58-2 : un article vraiment groupé (rapprochement validé) reste « déjà en groupe » ; la suggestion cochée avec lui est libre', () => {
     const a = analyserSelection(ls, ['c1', 's1'])
-    expect(a.phrase).toBe('2 articles cochés : 1 déjà dans un article interne, 1 libre')
+    expect(a.phrase).toBe('2 articles cochés : 1 déjà dans un article interne, 1 suggestion de l’IA')
     expect(a.libelle).toBe('Ajouter à l’article interne « Ciment »')
     // Les membres du groupe sont les 3 articles VALIDÉS (la suggestion x1 pour ce groupe n'en fait pas partie).
     expect(a.groupes[0].membres.map((m) => m.article.id)).toEqual(['c1', 'c2', 'c3'])
@@ -265,7 +265,7 @@ describe('A58 : une suggestion de l’IA n’est jamais comptée comme un rappro
   it('A58-3 : un « Sans équivalent » (rapprochement validé à un article) le reste, même coché avec une suggestion', () => {
     expect(pastilleLigne(d('m1'), t, ts).texte).toBe('Sans équivalent')
     const a = analyserSelection(ls, ['m1', 's1'])
-    expect(a.phrase).toBe('2 articles cochés : 1 sans équivalent, 1 libre')
+    expect(a.phrase).toBe('2 articles cochés : 1 sans équivalent, 1 suggestion de l’IA')
     expect(a.libelle).toBe('Rapprocher de « Murs »')
   })
   it('A58-4 : estEnGroupe ne voit que le validé ; aUnRapprochement (ouvrir la fenêtre de SA référence) voit aussi la suggestion', () => {

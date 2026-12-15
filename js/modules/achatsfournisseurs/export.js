@@ -2,8 +2,9 @@
 import { h, icone, toast } from '../../os/ui.js';
 import { dateJourFichier, fournisseursDepuis, lignesIban } from './logique.js';
 import { periodeAchats } from '../achatscommun/periode.js';
-import { fournisseursCsv, nomFichierFournisseurs, comptesCsv, TEXTE_RIEN_A_EXPORTER } from './csv.js';
-import { lireFournisseurs, lireSurcouts, lireFacturesDepense, lireNegociationsFournisseurs, lireDetailsKanban } from './donnees.js';
+import { fournisseursCsv, nomFichierFournisseurs, comptesCsv, construireCsv, TEXTE_RIEN_A_EXPORTER } from './csv.js';
+import { lireFournisseurs, lireSurcouts, lireFacturesDepense, lireNegociationsFournisseurs, lireDetailsKanban, lireDetailNegociations } from './donnees.js';
+import { fichierNegociationsDetail } from '../achatscommun/negociations-lignes.js';
 import { totauxDepenses, valeurTotal } from './logique.js';
 import { hausseFournisseur, exportHausse } from '../achatscommun/hausse-an.js';
 import { TEXTES_AVOIR, lireAvoirsListe, avoirDeListe } from '../achatscommun/negociation-fournisseur-avoir.js';
@@ -25,11 +26,29 @@ export function exporterLignes(lignes, surcouts = null, totaux = null, negociati
   return true;
 }
 
+/**
+ * N4 (D2) : « Exporter le détail par article » : une ligne par article en négociation, TOUTES les colonnes de l'ancien export + « Sans nouvelles depuis (jours) ». `joursDe(ligne)` : l'inactivité
+ * de l'écran pour cette ligne (ou null). Renvoie true si le fichier est parti ; ne lève jamais (un échec de lecture est dit dans un message).
+ */
+export async function exporterDetailNegociations({ lire = lireDetailNegociations, joursDe = () => null } = {}) {
+  try {
+    const { negociations, lettres } = await lire();
+    if (!negociations.length) { toast(TEXTE_RIEN_A_EXPORTER); return false; }
+    const fichier = fichierNegociationsDetail(negociations, lettres, dateJourFichier(), joursDe);
+    telechargerCsv(`fournisseurs-${fichier.nom}-${dateJourFichier()}.csv`, construireCsv(fichier.entetes, fichier.lignes));
+    return true;
+  } catch (e) {
+    console.warn('Export du détail des négociations impossible', e?.code ?? e?.message);
+    toast('Export impossible : vérifie ta connexion à la base, puis réessaie.', { type: 'erreur' });
+    return false;
+  }
+}
+
 /** Lit tous les fournisseurs et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message, nombre }. Lève l'erreur de lecture.
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
 export async function fichierFournisseurs({ lire = lireFournisseurs, lireSurcout = lireSurcouts, lireDepenses = lireFacturesDepense, lireNegociations = () => lireNegociationsFournisseurs(null, { frais: true }), lireAvoirs = lireAvoirsListe, lireDetails = lireDetailsKanban } = {}) {
-  const { file, confirmations, faux, fournisseurs: fiches, message, nomsCourts = null } = await lire();
-  const fournisseurs = fournisseursDepuis(lignesIban(file, confirmations, faux), fiches, nomsCourts);
+  const { file, fournisseurs: fiches, message, nomsCourts = null } = await lire();
+  const fournisseurs = fournisseursDepuis(lignesIban(file), fiches, nomsCourts);
   // Idée 33 : le surcoût part avec la sauvegarde, lu À PART : un échec (vue absente, panne) ne fait jamais échouer la sauvegarde, les colonnes disent « pas disponible pour l'instant ».
   let surcouts = null;
   try { const lues = await lireSurcout(); if (lues instanceof Map) surcouts = { lues: true, ligneDe: (f) => lues.get(String(f.fournisseurId)) ?? null, periodeMois: periodeAchats() }; } catch { surcouts = null; }
@@ -77,7 +96,7 @@ export async function exporterFournisseurs({ lire = lireFournisseurs, lireSurcou
 export function reglagesExportFournisseurs(page) {
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-achatsfournisseurs' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des fournisseurs'),
-    h('p', { class: 'aide' }, 'Télécharge la liste des fournisseurs dans un fichier pour Excel, une ligne par IBAN (nom, SIREN, état de l’IBAN, nombre de factures, dernière facture) et une ligne pour chaque fournisseur sans IBAN. Les coordonnées bancaires n’y figurent jamais.'),
+    h('p', { class: 'aide' }, 'Télécharge la liste des fournisseurs dans un fichier pour Excel, une ligne par IBAN (nom, SIREN, nombre de factures, dernière facture) et une ligne pour chaque fournisseur sans IBAN. Les coordonnées bancaires n’y figurent jamais.'),
     h('div', { class: 'ligne-boutons' },
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-achatsfournisseurs' }, onclick: () => exporterFournisseurs() }, icone('download', { taille: 16 }), 'Exporter mes données'))));
 }

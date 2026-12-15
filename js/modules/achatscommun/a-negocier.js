@@ -5,7 +5,7 @@
 import { formater, nombre } from './formats-prix.js';
 import { jjmm, parQui, jourParis } from './qui-quand.js';
 import { alarmesParArticle, nomArticle, articleAvecReference, numeroFacture, quantiteUnite, articleUnite, depassementsParLigne, enDepassement } from './contestations.js';
-import { ETATS_DISCUSSION, LIBELLES_RESULTAT_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
+import { ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION, NEGOCIATION_TERMINEE } from './negociations.js';
 import { arrondiSurcout } from './ecarts.js';
 import { libelleUniteAchat } from './unite-achat.js';
 
@@ -29,8 +29,8 @@ export const TEXTES = Object.freeze({
   aNegocier: 'À négocier',
   noterResultat: 'Noter le résultat',
   changer: 'changer',
-  voirNegociations: 'Voir dans les négociations',
-  misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la table des négociations.',
+  ficheFournisseur: 'Fiche du fournisseur',
+  misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la fiche du fournisseur.',
   contacte: 'Fournisseur contacté : note le résultat quand il aura répondu.',
   refuseeAide: 'Terminé sans nouveau prix : le prix de référence reste celui d’avant.',
   clore: '✓ Clore la négociation', // clore est toujours explicite : le bouton principal dit le prix
@@ -45,8 +45,6 @@ export const TEXTES = Object.freeze({
   etatLabel: 'État de la négociation',
   negociationsFacture: 'Négociations de cette facture',
 });
-/** Les deux choix de la fenêtre « Résultat » (colonne `resultat` de la porte : obtenu | refuse). */
-export const CHOIX_RESULTAT = LIBELLES_RESULTAT_DISCUSSION; // une seule source : negociations.js (copié vers l'assistant)
 
 /** Pourquoi l'état de la négociation d'un article ne peut pas être montré (« – » suivi d'un ⓘ) : une phrase vraie pour chaque cas, jamais une autre. */
 export const RAISONS_ETAT = Object.freeze({
@@ -219,6 +217,12 @@ export const confirmationAccepter = (a) => `${prix(a.prix_facture)} devient le p
 export const PHRASE_CLOTURE = 'La négociation sera close, sans retour possible.';
 export const TITRE_CLORE = 'Accepter le prix et clore la négociation';
 export const TITRE_REMPLACER = 'Remettre à négocier';
+/**
+ * « À négocier » remplace-t-il une négociation terminée (accord ou refus) ? Seulement quand l'article est à revoir : sinon la base ne fait rien (060, double clic).
+ * (Déplacée de tableauachats/hausses-logique.js : la carte de Prix en hausse et la fiche du fournisseur suivent la même règle.)
+ */
+export const remplaceNegociation = (hausse, neg = null) => hausse?.decision === 'a_negocier' && hausse.a_traiter === true
+  && (!neg || neg.etat_discussion === 'accord' || neg.etat_discussion === 'refusee');
 export const PHRASE_REMPLACEMENT = 'L’ancienne négociation sera remplacée et ses économies ne compteront plus.';
 export const messagePrixAccepte =(a) => `Nouveau prix de référence : ${prix(a.prix_facture)}`;
 export const MESSAGE_A_NEGOCIER = 'Article fournisseur mis à négocier';

@@ -38,11 +38,16 @@ for (const taille of TAILLES) {
     await capture(page, `1-facture-${taille.width}`);
     await aucunTableauCoupe(page);
     // Un montant sur plusieurs lignes serait plus haut qu'une ligne de texte.
-    const surUneLigne = await table.locator('tbody td.montant').evaluateAll((cases) => cases.every((c) => {
+    // Les cases fautives sont décrites (texte et dimensions) pour être lues dans le journal GitHub.
+    const fautives = await table.locator('tbody td.montant').evaluateAll((cases) => cases.flatMap((c) => {
       const r = document.createRange(); r.selectNodeContents(c);
-      return new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size === 1;
+      const rects = [...r.getClientRects()];
+      if (new Set(rects.map((x) => Math.round(x.top))).size === 1) return [];
+      const boite = c.closest('.zone-tableau');
+      return [{ texte: c.textContent, classes: c.className, retourALaLigne: getComputedStyle(c).whiteSpace, largeur: c.getBoundingClientRect().width, hauteur: c.getBoundingClientRect().height,
+        boite: `${boite.className} ${boite.scrollWidth}/${boite.clientWidth}`, rectangles: rects.map((x) => `haut ${x.top.toFixed(1)}, largeur ${x.width.toFixed(1)}`) }];
     }));
-    expect(surUneLigne).toBe(true);
+    expect(fautives, `Montants sur plusieurs lignes : ${JSON.stringify(fautives)}`).toEqual([]);
   });
 
   test(`2 listes à ${taille.width}x${taille.height} : la dernière colonne est entière (affaires, projets, personnes, organisations, factures)`, async ({ page }) => {
@@ -127,7 +132,8 @@ async function ouvrirA1(page, options) {
   await connecter(page, undefined, { route: 'achatsfactures/fournisseur/fo1/a1' });
   await expect(page.locator('table.tableau-lignes tbody tr[data-ligne]')).toHaveCount(3);
 }
-const colonnes = (page) => page.locator('table.tableau-lignes thead th').allTextContents();
+// La dernière colonne (M16) porte le crayon et n'a pas de titre.
+const colonnes = (page) => page.locator('table.tableau-lignes thead th:not(.corr-cellule)').allTextContents();
 
 test('5 sans remise et avec un seul taux : ni « Remise » ni « TVA », le taux dit près du total ; les bons en intertitres', async ({ page }) => {
   await ouvrirA1(page, { lignesA1: SIMPLES, retouches: { a1: { extraction: { bons: BONS, lignes_lues: LUES, regle_fournisseur: 'simc' } } } });

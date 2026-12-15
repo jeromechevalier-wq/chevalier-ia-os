@@ -10,11 +10,11 @@ import * as contestationsDonnees from '../js/modules/achatscommun/contestations-
 import { lireDepassementsFacture, lireContestations, lireTousResultatsContestations } from '../js/modules/achatscommun/contestations-donnees.js';
 import { direPasBloquee } from '../js/modules/achatscommun/a-negocier.js';
 import { compterNegociations } from '../js/modules/achatscommun/negociations-donnees.js';
-import { recompterNegociations, CLE_COMPTEUR_NEGOCIATIONS } from '../js/modules/achatscommun/periode-base.js';
+import { recompterNegociations } from '../js/modules/achatscommun/periode-base.js';
 import { ETATS_ECRAN, ETATS_ECRAN_EN_COURS, ETATS_CONTESTATION, LIBELLES_ETAT, LIBELLES_ETAT_CONTESTATION, ETATS_EN_COURS, ETATS_DISCUSSION, LIBELLES_ETAT_DISCUSSION } from '../js/modules/achatscommun/negociations.js';
 import * as logiqueTable from '../js/modules/tableauachats/negociations-logique.js';
 import {
-  enNegociation, joindreDiscussion, criteresDeDepart, filtrerNegociations, trierNegociations, compteursListe, texteCompteur, pastillesFiltres, pastilleEtat, sousPastille,
+  enNegociation, joindreDiscussion, criteresDeDepart, filtrerNegociations, trierNegociations, compteursListe, texteCompteur, pastillesFiltres, pastilleEtat,
   aBoutonNoter, texteBoutonNoter, textesPrixObtenu, enJeuDe, fichierNegociations, texteLignesFermees, textePied, etatsDansLOrdre, TEXTES, EXPLICATION, COLONNES,
 } from '../js/modules/tableauachats/negociations-logique.js';
 import { phraseRetour, etatZone, jjmm, parQui, prixEnvoye } from '../js/modules/tableauachats/hausses-logique.js';
@@ -126,8 +126,6 @@ test('E7 (réécrit PR 3a) cas vide et cas d’erreur : plus aucune phrase « co
   assert.doesNotMatch(String(TEXTES.videAide ?? ''), /contest/i);
   assert.equal(TEXTES.contestationsIllisibles, undefined);
   assert.doesNotMatch(EXPLICATION, /contest/i);
-  const ecran = readFileSync(new URL('../js/modules/tableauachats/negociations.js', import.meta.url), 'utf8');
-  assert.doesNotMatch(ecran, /contestationsIllisibles|neg-avis-contestations|lireContestations/);
   const donnees = readFileSync(new URL('../js/modules/tableauachats/donnees.js', import.meta.url), 'utf8');
   assert.equal(donnees.match(/lireContestations\(/g).length, 1, 'seule la sauvegarde (Réglages) lit encore les contestations : l’écran ne les lit plus');
   assert.match(donnees.slice(donnees.indexOf('export async function lireContestationsSauvegarde')), /^[^]*lireContestations\(clientBase\(\)\)/);
@@ -141,23 +139,19 @@ test('E8 (réécrit PR 3a) le nombre jaune = les négociations à traiter (4), l
   const c = fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: 1 });
   assert.equal(await compterNegociations(c), 4);
   assert.deepEqual(c.lus, ['v_negociations_a_traiter.decision_id'], 'la vue des contestations n’est plus lue');
-  const dits = [];
-  await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push([cle, n]), fournisseurs: () => {} });
-  assert.deepEqual(dits, [[CLE_COMPTEUR_NEGOCIATIONS, 4]], 'après un geste : le même nombre');
-  // UN seul calcul : recompterNegociations appelle compterNegociations et ne compte plus rien lui-même.
+  // N5 : le compteur de l'ancien écran est retiré ; après un geste, seul le chiffre du menu « Négociations » (fournisseurs) est recompté, sans rien lire de v_negociations_a_traiter.
+  const recomptes = [];
+  const c2 = fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: 1 });
+  await recompterNegociations({ c: c2, annoncer: () => {}, fournisseurs: (a) => recomptes.push(Object.keys(a)) });
+  assert.deepEqual(recomptes, [['c', 'annoncer']]);
+  assert.deepEqual(c2.lus, []);
   const source = readFileSync(new URL('../js/modules/achatscommun/periode-base.js', import.meta.url), 'utf8');
-  const corps = source.slice(source.indexOf('export async function recompterNegociations'), source.indexOf('/** Règle la période'));
-  assert.match(corps, /await compterNegociations\(c\)/);
-  assert.doesNotMatch(corps, /\.compter\(/);
+  assert.doesNotMatch(source, /CLE_COMPTEUR_NEGOCIATIONS|VUE_NEGOCIATIONS_A_TRAITER/);
 });
 test('E8 (réécrit PR 3a) base sans 048 : rien (jamais un faux 0) ; une panne : compteur inconnu ; une vue de contestations absente ou en panne ne change plus rien', async () => {
   assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: absente() })), 4);
   assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 4, v_contestations_a_traiter: new Error('panne') })), 4);
   assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: absente(), v_contestations_a_traiter: 1 })), null);
-  const dits = [];
-  await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: new Error('panne'), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n), fournisseurs: () => {} });
-  await recompterNegociations({ c: fauxCompteur({ v_negociations_a_traiter: absente(), v_contestations_a_traiter: 1 }), annoncer: (cle, n) => dits.push(n), fournisseurs: () => {} });
-  assert.deepEqual(dits, [null, null]);
   assert.equal(await compterNegociations(fauxCompteur({ v_negociations_a_traiter: 0, v_contestations_a_traiter: 2 })), 0, 'des contestations sans résultat ne comptent plus : rien à traiter = 0');
 });
 

@@ -65,11 +65,7 @@
 .af-bandeau-nouveau > .icone { flex: none; color: var(--violet-clair); }
 :root[data-theme='clair'] .af-bandeau-nouveau > .icone { color: var(--violet); }
 .af-bandeau-nouveau > span { flex: 1; min-width: 0; }
-.af-bandeau-nouveau b, .af-alerte b, .af-liste b, .af-top3 b { font-weight: var(--poids-moyen); }
-.af-alerte { display: flex; gap: var(--esp-5); padding: var(--esp-5) var(--esp-6); border-radius: var(--rayon-carte); background: color-mix(in srgb, var(--attention) 12%, transparent); border: 1px solid color-mix(in srgb, var(--attention) 34%, transparent); color: var(--texte); }
-.af-alerte > .icone { flex: none; margin-top: 2px; color: var(--attention); }
-.af-alerte b { display: block; color: var(--attention); }
-.af-alerte span { font-size: var(--fs-menu); color: var(--texte2); }
+.af-bandeau-nouveau b, .af-liste b, .af-top3 b { font-weight: var(--poids-moyen); }
 .af-lien-mini { padding: 0; border: 0; background: none; color: var(--attention); font: inherit; font-weight: var(--poids-moyen); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .af-info { display: flex; align-items: center; gap: var(--esp-4); margin: 0; padding: var(--esp-4) var(--esp-6); border-radius: var(--rayon-carte); background: color-mix(in srgb, var(--succes) 12%, transparent); color: var(--succes); font-size: var(--fs-menu); }
 
@@ -119,7 +115,6 @@
 .af-grandit { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 /* Texte long (règle commune du 27/11/2026) : titre et détail d'une ligne de liste vont à la ligne, 2 lignes au plus, puis « … » (classe commune .texte-2-lignes, css/os.css). */
 .af-av { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: var(--rayon-carte); background: var(--af-av, color-mix(in srgb, var(--violet-clair) 30%, var(--panneau2))); color: var(--texte); font-family: var(--police-titre); font-size: var(--fs-menu); font-weight: var(--poids-moyen); }
-.af-puce-iban { flex: none; padding: 2px var(--esp-4); border-radius: 999px; background: color-mix(in srgb, var(--attention) 14%, transparent); color: var(--attention); font-size: var(--fs-micro); font-weight: var(--poids-moyen); white-space: nowrap; }
 .af-fiche-nom { display: flex; align-items: center; gap: var(--esp-6); }
 .af-fiche-nom h2, .af-titre-nouveau { margin: 0; font-size: var(--fs-section); overflow-wrap: anywhere; }
 .af-fiche-nom p { margin: 0; }
@@ -293,15 +288,11 @@
 /* Fiche fournisseur, ligne « IBAN » (PR A15-2) : l'IBAN montré (masqué) et sa pastille, sa raison, « + N autres » qui déplie la liste des IBAN du fournisseur. */
 .af-iban-bloc { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); min-width: 0; }
 .af-iban-montre { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); }
-.af-raison-iban { overflow-wrap: anywhere; }
-.af-raison-iban.erreur { color: var(--retard); } /* rouge pour un IBAN suspect ou faux seulement */
 .af-autres-iban { padding: 0; border: 0; background: none; color: var(--lien); font: inherit; font-size: var(--fs-petit); cursor: pointer; text-decoration: underline; }
 .af-liste-ibans { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-3); width: 100%; }
 .af-liste-ibans[hidden] { display: none; }
 /* A78 (b) : la date de l'IBAN montré et le bouton « L'IBAN est faux » du détail ne se voient que déplié. */
 .af-iban-bloc [hidden] { display: none; }
-.af-iban-faux { display: flex; flex-wrap: wrap; gap: var(--esp-2); }
-.af-iban-faux[hidden] { display: none; }
 .af-liste-ibans li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); padding-top: var(--esp-2); border-top: 1px solid var(--bordure); }
 
 /* PR A18 : fiche fournisseur modifiable (crayon de chaque agence, « Modifier » grisé avec sa bulle) et onglet Articles en deux parties. */

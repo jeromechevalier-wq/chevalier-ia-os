@@ -8,7 +8,7 @@ import { formater } from './formats-prix.js';
 import { courbeGroupeOption, courbeEurosOption, enBase100, enEuros, fenetrePeriode } from './courbe-prix.js';
 import { periodeAchats } from './periode.js';
 import { BULLE_UNITE_NON_LUE, libelleUniteAchat } from './unite-achat.js';
-import { feuilleCommune } from './fenetre-iban.js';
+import { feuilleCommune } from './feuille-commune.js';
 
 /** Couleurs des lettres (variables de css/tokens.css, thème clair et sombre) : A orange, B vert, C violet, puis corail, gris lilas et la couleur des liens. */
 export const VARIABLES_COULEURS = ['--attention', '--vert', '--violet-clair', '--corail', '--gris-lilas', '--lien'];

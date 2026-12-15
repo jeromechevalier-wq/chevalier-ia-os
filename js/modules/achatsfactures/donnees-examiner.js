@@ -2,21 +2,24 @@
 // les ÉCRITURES qui comptent (valider, refuser, créer une agence, archiver, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : porte de la base,
 // une porte par action depuis la PR A1 du 29/11/2026, ou webhook avec un ticket neuf pour une base Supabase ; la base garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
-import { LIMITE_HISTORIQUE, LIMITE_IBAN_AILLEURS } from './pastilles.js';
+import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { colonnesIbans, lireIbansFaux, TABLE_IBANS, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES } from './donnees.js';
+import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
+import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe } from './controles.js';
+import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
-import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
+import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste, noterSuivi as noterSuiviGeste } from '../achatscommun/a-negocier-donnees.js';
 import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
+import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
 
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
   'fichier_path', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
   'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par'];
-export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
+export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'montant_ht', 'type_document', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
 export const COLONNES_CHANTIERS_EXAMINER = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
 export const COLONNES_AGENCES_EXAMINER = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
 export const TABLE_FOURNISSEURS = 'fournisseurs';
@@ -32,18 +35,26 @@ export const SECONDES_LIEN_PDF = 600;
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
+/** N° de TVA de l'UE d'une analyse, null s'il n'y en a pas ou si l'analyse est illisible. */
+const tvaUeSure = (e) => { try { return tvaUeDe({ fournisseur: e?.fournisseur }) ?? null; } catch { return null; } };
+
 export function creerDonneesExaminer({ client, actions }) {
   /** Une facture par son identifiant (null si introuvable), avec le nom de son chantier (jointure refaite ici). Lève une erreur si la lecture échoue. */
   async function lireFacture(id) {
     const c = valeur(client);
+    // M16 : l'état des corrections part en même temps ; un SIREN ou un SIRET saisi à la main remplace la lecture (contrôles, IBAN, agence proposée).
+    const etatCorrection = lireEtatCorrection(c, id);
     const r = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURE_EXAMINER, filtres: [['id', 'eq', id]], tri: ['id'] });
-    const f = r.lignes[0];
-    if (!f) return null;
+    if (!r.lignes[0]) return null;
+    const correction = await etatCorrection;
+    const f = factureAffichee(r.lignes[0], correction);
     let chantiers = null;
     if (f.chantier_id) {
       try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: ['id', 'nom'], filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
     }
-    return { ...f, archivee_le: f.archivee_le ?? null, chantiers };
+    const { liste: [lue] } = await marquerAttenteLecture([{ ...f, archivee_le: f.archivee_le ?? null, chantiers }], actions);
+    // Non énumérable : la facture garde la même forme qu'avant pour tous ses autres lecteurs.
+    return Object.defineProperty(lue, 'etatCorrection', { value: correction, writable: true });
   }
 
   /** Autres factures du même fournisseur (même SIREN). Renvoie null si la liste est incomplète (limite atteinte) ; lève une erreur si la lecture échoue (l'appelant passe alors null aux contrôles). */
@@ -52,10 +63,36 @@ export function creerDonneesExaminer({ client, actions }) {
     return r.tronque || r.lignes.length >= LIMITE_HISTORIQUE ? null : r.lignes;
   }
 
-  /** Factures d'AUTRES fournisseurs (SIREN différent) qui portent le même IBAN. Même règle : null si la limite est atteinte. */
-  async function listerMemeIbanAilleurs(iban, siren, sauf) {
-    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['iban_normalise', 'eq', iban], ['fournisseur_siren', 'neq', siren], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_IBAN_AILLEURS, pagesMax: 1 });
-    return r.tronque || r.lignes.length >= LIMITE_IBAN_AILLEURS ? null : r.lignes;
+  /**
+   * Fournisseur de l'UE (sans SIREN) : les autres factures de même nom, sauf celles qui portent un AUTRE n° de TVA connu (`extraction.fournisseur.tva_ue`), pour « Doublon » et « IBAN ».
+   * Une facture sans n° de TVA lu (lue avant ce contrôle) reste candidate, comme dans la liste : mieux vaut un doublon possible qu'un faux « Aucun ». Sans colonne dédiée en base
+   * (migration à grouper plus tard, non installée), le nom réduit la lecture. Null si la liste est incomplète ; lève une erreur si la lecture échoue.
+   */
+  async function listerMemeTvaUe(tva, nom, sauf) {
+    if (!cleNomFournisseur(nom)) return [];
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: [...COLONNES_LIEES, 'extraction'], filtres: [['fournisseur', 'ilike', String(nom)], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
+    if (r.tronque || r.lignes.length >= LIMITE_HISTORIQUE) return null;
+    return r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom) && [tva, null].includes(tvaUeSure(a.extraction))).map(({ extraction: e, ...a }) => (tvaUeSure(e) ? { ...a, tva_ue: tva } : a));
+  }
+
+  /** « Même contenu » : les autres factures d'un fournisseur SANS SIREN, de même nom (majuscules et espaces mis à part) ; seulement celles qui n'ont pas non plus de SIREN. Null si la liste est incomplète ; lève une erreur si la lecture échoue. */
+  async function listerMemeNom(nom, sauf) {
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(nom)], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 }); // exact, sans joker : « _ » reste un joker de la base, la clé exacte est refaite dessous
+    if (r.tronque || r.lignes.length >= LIMITE_HISTORIQUE) return null;
+    const cle = cleNomFournisseur(nom);
+    return r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cle);
+  }
+
+  /** « Même contenu » : les lignes (référence, quantité, montant) de ces factures, par paquets. Renvoie Map(identifiant → lignes) ; lève une erreur si la lecture échoue ou est coupée. */
+  async function lireLignesContenu(ids) {
+    const liste = [...ids];
+    const lues = new Map();
+    for (let i = 0; i < liste.length; i += PAQUET_LIGNES) {
+      const r = await valeur(client).lire(TABLE_LIGNES_FACTURE, { colonnes: COLONNES_LIGNES_CONTENU, filtres: [['facture_id', 'in', liste.slice(i, i + PAQUET_LIGNES)]], tri: ['facture_id', 'position'] });
+      if (r.tronque) throw new Error(r.message);
+      for (const l of r.lignes) (lues.get(l.facture_id) ?? lues.set(l.facture_id, []).get(l.facture_id)).push(l);
+    }
+    return lues;
   }
 
   /** Tous les chantiers (le tri se fait côté écran). Une lecture coupée par le plafond est une erreur (jamais une liste tronquée présentée comme complète). */
@@ -89,23 +126,50 @@ export function creerDonneesExaminer({ client, actions }) {
     return r.lignes;
   }
 
+  /**
+   * 090 (SIA) : les lignes de cette facture dont l'article est un frais ou une charge. Lecture de secours : jamais d'exception, Map vide si la vue ne se lit pas (base Supabase, migration pas installée) : la facture
+   * s'affiche alors comme avant. Map identifiant de la ligne -> { nature, raison, articleId }.
+   */
+  async function lireNaturesLignes(factureId) {
+    try {
+      const c = valeur(client);
+      const l = await c.lire(TABLE_LIGNES_FACTURE, { colonnes: ['id', 'article_fournisseur_id'], filtres: [['facture_id', 'eq', factureId]], tri: ['position'] });
+      const articles = [...new Set((l.lignes ?? []).map((x) => x.article_fournisseur_id).filter(Boolean))];
+      if (articles.length === 0) return new Map();
+      const n = await c.lire('v_articles_nature', { colonnes: ['article_fournisseur_id', 'nature', 'raison'], filtres: [['article_fournisseur_id', 'in', articles], ['nature', 'in', ['frais', 'charge']]], tri: ['article_fournisseur_id'] });
+      const parArticle = new Map((n.lignes ?? []).map((x) => [x.article_fournisseur_id, x]));
+      return new Map((l.lignes ?? []).filter((x) => parArticle.has(x.article_fournisseur_id)).map((x) => [x.id, { nature: parArticle.get(x.article_fournisseur_id).nature, raison: parArticle.get(x.article_fournisseur_id).raison ?? null, articleId: x.article_fournisseur_id }]));
+    } catch (e) {
+      console.warn('Facture : nature des lignes indisponible', e?.code ?? e?.message);
+      return new Map();
+    }
+  }
+  /** 090 : « C'est un article » (par la porte, comme tout geste). */
+  const choisirNatureArticle = (articleId) => valeur(actions).choisirNature(articleId, 'article');
+
+  /** M16 : lignes détaillées, historique, doublons et suivis en cours d'une facture (voir corrections-donnees.js). Ne lève jamais. */
+  const lireCorrectionsFacture = (f) => lireCorrections(valeur(client), f.id, f.etatCorrection ?? { disponible: 'absente', fiche: null });
+  /** M16 : les gestes de la correction à la main, tous par la porte (la personne et le « par où » sont posés par le serveur). `lignes_semblables` ne fait que compter. */
+  const corriger = (nom, corps) => valeur(actions).appelerActionMetier(nom, corps);
+  const gestesDeCorrection = () => ({
+    corrigerChamp: (factureId, champ, v) => corriger('corriger_champ', { facture_id: factureId, champ, valeur: v }),
+    corrigerLigne: (ligneId, champ, v, memeCode = false) => corriger('corriger_ligne', { ligne_id: ligneId, champ, valeur: v, ...(memeCode ? { appliquer_meme_code: true } : {}) }),
+    ajouterLigne: (factureId) => corriger('ajouter_ligne', { facture_id: factureId }),
+    revenirChamp: (factureId, champ, ligneId = null) => corriger('revenir_valeur_lue', { facture_id: factureId, champ, ...(ligneId ? { ligne_id: ligneId } : {}) }),
+    revenirLot: (factureId, lotId) => corriger('revenir_valeur_lue', { facture_id: factureId, lot_id: lotId }),
+    lignesSemblables: (ligneId) => corriger('lignes_semblables', { ligne_id: ligneId }),
+  });
+
   /** Agence et chantier d'avant la dernière réouverture (068), ou null (jamais rouverte). Lève une erreur si la vue est absente ou illisible : l'écran garde alors son comportement ordinaire. */
   async function lireReprise(factureId) {
     const r = await valeur(client).lire(VUE_REPRISE, { colonnes: COLONNES_REPRISE, filtres: [['facture_id', 'eq', factureId]], tri: ['facture_id'] });
     return r.lignes[0] ?? null;
   }
 
-  /** Confirmations d'IBAN (actives et révoquées). Lève une erreur si la lecture échoue ou est incomplète : les contrôles d'IBAN ne passent alors jamais au vert. */
-  async function listerIbansConfirmes() {
-    const c = valeur(client);
-    const r = await c.lire(TABLE_IBANS, { colonnes: colonnesIbans(c), tri: [{ col: 'confirme_le', asc: false }, 'id'] });
-    if (r.tronque) throw new Error(r.message);
-    return r.lignes;
-  }
-
-  /** IBAN déclarés faux (019) : [] si la table n'existe pas dans cette base (Supabase, 019 pas installée) ; null si la lecture échoue (jamais de vert sur les IBAN).
-   *  A80 : `iban` donné = seulement les déclarations de cet IBAN (la règle 041 et les contrôles de la facture n'ont besoin que de celles-là). */
-  const listerIbansFaux = (iban = null) => lireIbansFaux(valeur(client), iban);
+  /** A2-2 : les IBAN reconnus du fournisseur de cette facture (SIREN affiché, sinon n° de TVA de l'UE), dans la forme du contrôle ; [] si aucun, vue absente ou lecture en échec (jamais d'erreur levée). */
+  const listerIbansReconnus = (cle) => lireIbansReconnusDuFournisseur(valeur(client), cle);
+  /** A2-3 : la même lecture, plus `lisible` (la vue a été lue sur une base qui la porte) : sans elle, aucun bouton « Je reconnais ce nouvel IBAN ». */
+  const lireIbansReconnusAvecEtat = (cle) => lireIbansReconnusEtat(valeur(client), cle);
 
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
   const listerEssais = () => lireEssais(valeur(client));
@@ -125,6 +189,9 @@ export function creerDonneesExaminer({ client, actions }) {
   const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
   /** « Relire le nom et le SIRET » : sans `ecrire`, un essai à blanc. Par la porte seulement (jamais n8n). */
   const relireIdentite = (id, ecrire = false) => valeur(actions).relireIdentite({ fiche_id: id, ...(ecrire ? { ecrire: true } : {}) });
+  /** A2-3 : « Je reconnais ce nouvel IBAN » (la facture seule : aucun IBAN dans le corps) et son retrait (identifiant de la reconnaissance). */
+  const reconnaitreIban = (id) => valeur(actions).appelerActionMetier('reconnaitre_iban', { facture_id: id });
+  const retirerIbanReconnu = (reconnaissanceId) => valeur(actions).appelerActionMetier('retirer_iban_reconnu', { id: reconnaissanceId });
   const rouvrir = (id, motif) => valeur(actions).appelerActionMetier('rouvrir', corpsRouverture(id, motif));
   const relier = (id, chantierId) => valeur(actions).appelerActionMetier('relier_chantier', corpsLiaison(id, chantierId));
   // A32 : changer le chantier d'une facture déjà reliée (porte seulement : une base Supabase ne l'a pas, l'écran grise le bouton).
@@ -143,6 +210,29 @@ export function creerDonneesExaminer({ client, actions }) {
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
 
-  return { lireFacture, listerMemeFournisseur, listerMemeIbanAilleurs, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireReprise, listerIbansConfirmes, listerIbansFaux, listerEssais, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
-    changerChantier, estSupabase, relireIdentite, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
+    changerChantier, estSupabase, relireIdentite, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+}
+
+/**
+ * « Même contenu » (13/12/2026) pour la fiche : les voisines du fournisseur (même SIREN, sinon même nom) et les lignes de celles qui ont le même total, comme dans la liste (pastilles.js).
+ * `memeSiren` : le résultat de `listerMemeFournisseur` (null : plus de 500 factures) ; `memeEnEchec` : sa lecture a échoué. Jamais d'exception : une panne rend voisines ou lignes null (contrôle gris).
+ * Renvoie undefined si l'accès n'a pas cette lecture (le contrôle n'est alors pas ajouté).
+ */
+export async function lireContenuFiche(dn, f, memeSiren, memeEnEchec) {
+  if (typeof dn.lireLignesContenu !== 'function') return undefined;
+  try {
+    const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
+    let voisines;
+    // Fournisseur de l'UE : `memeSiren` porte alors les factures de même n° de TVA (listerMemeTvaUe), comme le SIREN pour un fournisseur français.
+    if (siren || tvaUeDe(f.extraction)) voisines = memeEnEchec ? null : memeSiren;
+    else if (!cleNomFournisseur(f.fournisseur)) voisines = [];
+    else voisines = (await dn.listerMemeNom?.(f.fournisseur, f.id).catch(() => undefined)) ?? null;
+    if (!Array.isArray(voisines)) return { voisines: null, lignesVoisines: null, raison: !memeEnEchec && (siren || tvaUeDe(f.extraction)) && memeSiren === null ? 'trop' : 'illisible' };
+    const avant = candidatsContenu(f, voisines);
+    if (avant.length === 0) return { voisines, lignesVoisines: new Map() };
+    const [lignes, tests] = await Promise.allSettled([dn.lireLignesContenu(avant.map((a) => a.id)), typeof dn.lireTestFacture === 'function' ? dn.lireTestFacture(null) : Promise.resolve(null)]);
+    if (tests.status === 'fulfilled' && tests.value) voisines = voisines.map((a) => (tests.value.has(a.id) ? { ...a, test: true } : a));
+    return { voisines, lignesVoisines: lignes.status === 'fulfilled' ? lignes.value : null };
+  } catch { return { voisines: null, lignesVoisines: null, raison: 'illisible' }; }
 }

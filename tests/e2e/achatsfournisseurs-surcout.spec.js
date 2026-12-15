@@ -97,6 +97,7 @@ async function poserBase(page, donnees = jeu(), modeSurcout = 'ok') {
     const barriere = new Promise((r) => { liberer = r; });
     window.__libererSurcout = () => liberer();
     const rep = (statut, data, entetes = {}) => new Response(JSON.stringify(data), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
+    const factsDe = (file) => (file ?? []).flatMap((l) => Array.from({ length: l.nb_factures || 1 }, (_, i) => ({ id: `${l.fournisseur_id}-${i}-${l.iban}`, fournisseur_siren: l.siren, iban_normalise: l.iban, statut: l.vu_seulement_sur_refusee ? 'refusee' : 'a_valider', date_facture: (l.derniere_facture_le || '').slice(0, 10), created_at: l.derniere_facture_le }))); // 12/12/2026 : les IBAN de la liste viennent des factures
     const liste = (lignes) => rep(200, lignes, { 'Content-Range': lignes.length ? `0-${lignes.length - 1}/${lignes.length}` : '*/0' });
     window.__accesBase = {
       jeton: 'jeton-fictif',
@@ -107,7 +108,7 @@ async function poserBase(page, donnees = jeu(), modeSurcout = 'ok') {
         window.__requetes.push({ chemin: u.pathname, requete: Object.fromEntries(u.searchParams), methode: init.method });
         if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep(200, 'ticket-1');
         if (u.pathname.startsWith('/rest/v1/')) window.__lectures[vue] = (window.__lectures[vue] ?? 0) + 1;
-        if (u.pathname === '/rest/v1/fournisseurs_a_verifier') return liste(etat.file);
+        if (u.pathname === '/rest/v1/factures') return liste(factsDe(etat.file));
         if (u.pathname === '/rest/v1/ibans_confirmes') return liste(etat.confirmations);
         if (u.pathname === '/rest/v1/fournisseurs') return liste(etat.fournisseurs);
         if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste([]);
@@ -282,8 +283,8 @@ test('S33-7 « Exporter » est grisé pendant la lecture du surcoût (un seul fi
   // N3-B (cas 3 du 02/12/2026) : les colonnes de chiffres restent vides quand le montant manque ; « Remarque », la dernière colonne, dit pourquoi.
   expect(contenu).toContain('Surcoût sur un an au dernier prix (€);Surcoût sur un an au prix moyen (€);Remarque');
   expect(contenu).toMatch(/Aciers Exemple;[^\r\n]*;1234,50;617,25;"?Total dépensé : factures des 12 derniers mois[^\r\n]*;;;;;;\r\n/); // 062 puis 06/12 : « Nom court » et « Articles en négociation » (vides) puis « à décider » et « terminés » (07/12/2026)
-  expect(contenu).toMatch(/Chaux Seule;[^\r\n;]*;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : pas de comparaison \(aucun article comparé à un autre fournisseur\)[^\r\n]*";;;;;;;\r\n/);
-  expect(contenu).toMatch(/Quincaillerie Fictive;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : aucun achat sur 12 mois[^\r\n]*";;;;;;;\r\n/);
+  expect(contenu).toMatch(/Chaux Seule;[^\r\n;]*;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : pas de comparaison \(aucun article comparé à un autre fournisseur\)[^\r\n]*";;;;;;;;\r\n/);
+  expect(contenu).toMatch(/Quincaillerie Fictive;[^\r\n]*;;;"Total dépensé : factures des 12 derniers mois ; Surcoût : aucun achat sur 12 mois[^\r\n]*";;;;;;;;\r\n/);
   expect(contenu).not.toMatch(/FR\d\d|DE\d\d|NL\d\d|BE\d\d/);
 });
 

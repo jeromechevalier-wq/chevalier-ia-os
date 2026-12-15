@@ -1,17 +1,13 @@
 // Code partagé des modules Achats (A49, 29/11/2026) : créer un fournisseur AVANT sa première facture (bouton jaune « + Fournisseur » de l'écran Fournisseurs et du volet).
-// Règles pures (aucun réseau, aucun écran) : contrôle de la saisie (mêmes clés que la base : SIREN par Luhn, SIRET par Luhn ou règle de La Poste, IBAN par modulo 97),
+// Règles pures (aucun réseau, aucun écran) : contrôle de la saisie (mêmes clés que la base : SIREN par Luhn, SIRET par Luhn ou règle de La Poste),
 // corps envoyé, messages. L'envoi passe par les actions métier (js/os/actions-metier.js) : `creer_fournisseur` et `chercher_entreprise`, par la porte seulement
 // (chez Supabase, le bouton est grisé avec sa raison).
-// L'IBAN donné ici n'est jamais vérifié d'office : il arrive « IBAN à vérifier », sauf si la case « Je viens de le vérifier avec lui au téléphone » est cochée
-// (la base trace alors la vérification avec le motif « vérifié par téléphone à la création ») ; un IBAN déjà vérifié pour un autre fournisseur reste « IBAN suspect ».
-import { ETATS_IBAN, ibanValide, luhnValide, normaliserIban, siretValide, PREFIXE_SIRET_EXCEPTION } from '../achatsfactures/controles.js';
-import { MESSAGE_IBAN_SAISI_INVALIDE } from './gestes-iban.js';
+// 12/12/2026 : plus de champ IBAN ni de case « vérifié au téléphone » à la création (l'IBAN n'est qu'une information lue sur les factures).
+import { luhnValide, siretValide, PREFIXE_SIRET_EXCEPTION } from '../achatsfactures/controles.js';
 
 export const LIBELLE_PLUS = 'Fournisseur';
 export const TITRE_NOUVEAU = 'Nouveau fournisseur';
 export const LIBELLE_CREER = 'Créer le fournisseur';
-export const LIBELLE_CASE = 'Je viens de le vérifier avec lui au téléphone';
-export const AIDE_CASE = 'Coche seulement si tu viens d’appeler le fournisseur à un numéro que tu connais déjà et qu’il t’a dicté le même IBAN. Sans la case, l’IBAN arrive « IBAN à vérifier ».';
 export const LIMITE_TEXTE = 200;
 
 export const MESSAGES_NOUVEAU = Object.freeze({
@@ -22,8 +18,6 @@ export const MESSAGES_NOUVEAU = Object.freeze({
   nom: 'Indique le nom de l’entreprise.',
   long: `${LIMITE_TEXTE} caractères au plus.`,
   email: 'Cet e-mail n’est pas valide.',
-  iban: MESSAGE_IBAN_SAISI_INVALIDE,
-  case: 'Sans IBAN, il n’y a rien à vérifier : décoche la case ou indique l’IBAN.',
 });
 
 /** Le numéro tapé, chiffres seulement (« 123 456 782 » → « 123456782 »). */
@@ -35,7 +29,7 @@ export function numeroValide(chiffres) {
   return /^\d{14}$/.test(chiffres) && siretValide(chiffres);
 }
 
-/** Le premier problème de la saisie (message français), ou null. `v` : { numero, nom, ville, email, iban, verifie }. */
+/** Le premier problème de la saisie (message français), ou null. `v` : { numero, nom, ville, email }. */
 export function verifierNouveauFournisseur(v) {
   const n = chiffresDe(v.numero);
   if (!n) return MESSAGES_NOUVEAU.numero;
@@ -47,28 +41,23 @@ export function verifierNouveauFournisseur(v) {
   if (String(v.ville ?? '').trim().length > LIMITE_TEXTE) return `La ville : ${MESSAGES_NOUVEAU.long}`;
   const email = String(v.email ?? '').trim();
   if (email && (email.length > 300 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) return MESSAGES_NOUVEAU.email;
-  const iban = normaliserIban(v.iban);
-  if (iban && !ibanValide(iban)) return MESSAGES_NOUVEAU.iban;
-  if (v.verifie === true && !iban) return MESSAGES_NOUVEAU.case;
   return null;
 }
 
-/** Corps de `creer_fournisseur` : les facultatifs vides ne sont pas envoyés ; la case vaut vrai ou faux. Lève le message si la saisie a un problème. */
+/** Corps de `creer_fournisseur` : les facultatifs vides ne sont pas envoyés. Lève le message si la saisie a un problème. */
 export function corpsNouveauFournisseur(v) {
   const probleme = verifierNouveauFournisseur(v);
   if (probleme) throw new Error(probleme);
-  const corps = { siren: chiffresDe(v.numero), nom: String(v.nom).trim(), verifie_au_telephone: v.verifie === true };
+  const corps = { siren: chiffresDe(v.numero), nom: String(v.nom).trim() };
   const ville = String(v.ville ?? '').trim();
   const email = String(v.email ?? '').trim();
-  const iban = normaliserIban(v.iban);
   if (ville) corps.ville = ville;
   if (email) corps.email = email;
-  if (iban) corps.iban = iban;
   return corps;
 }
 
-/** Le message court après la création : le nom, et l'état de l'IBAN s'il y en a un (mots du lexique IBAN). */
-export const messageCree = (nom, etat) => `Fournisseur ajouté : ${nom}${ETATS_IBAN[etat] ? ` · ${ETATS_IBAN[etat].mot}` : ''}`;
+/** Le message court après la création : le nom. */
+export const messageCree = (nom) => `Fournisseur ajouté : ${nom}`;
 
 /** Ce que dit l'annuaire officiel sous le numéro (rien ne bloque : sans réponse, on remplit à la main). */
 export function texteAnnuaire(r) {

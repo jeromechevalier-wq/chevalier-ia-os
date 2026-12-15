@@ -14,7 +14,7 @@ import { test, expect, connecter, creerPersonne, creerAffaire, ecrireDocument, l
 const MODULES = ['crm', 'projets', 'devis', 'veille', 'reseauxsociaux', 'rdv', 'automatisations', 'pilotage', 'tableaudebord', 'mcp', 'console', 'achatsfournisseurs', 'achatschantiers', 'achatsarticles', 'achatsfactures', 'tableauachats'];
 // Gros fichiers d'écran qui ne doivent jamais partir avant l'ouverture de leur écran (liste fixée : spec, critère C2).
 const ECRANS_LOURDS = ['devis/editeur-ecran.js', 'devis/liste-ecran.js', 'devis/bordereau.js', 'rdv/liste.js', 'rdv/reglages.js', 'achatsfactures/ecran.js', 'achatsfactures/examiner.js',
-  'tableauachats/ecran.js', 'tableauachats/negociations.js', 'achatsfournisseurs/ecran.js', 'achatsarticles/ecran.js', 'achatschantiers/ecran.js', 'pilotage/ecran.js', 'veille/ecran.js', 'console/ecran.js'];
+  'tableauachats/ecran.js', 'achatsfournisseurs/ecran.js', 'achatsarticles/ecran.js', 'achatschantiers/ecran.js', 'pilotage/ecran.js', 'veille/ecran.js', 'console/ecran.js'];
 // Une adresse par module (entrée de menu) : le fichier d'écrans du module ne part qu'à son ouverture.
 const ROUTES = [['crm', 'crm/personnes'], ['projets', 'projets/projets'], ['devis', 'devis/liste'], ['veille', 'veille/contenus'], ['reseauxsociaux', 'reseauxsociaux/aujourdhui'],
   ['rdv', 'rdv/liste'], ['automatisations', 'automatisations/historique'], ['pilotage', 'pilotage/pilotage'], ['tableaudebord', 'tableaudebord/general'], ['mcp', 'mcp/infos'],

@@ -7,9 +7,7 @@
 // A53 (29/11/2026) : la fiche fournisseur vit dans achatscommun/fiche-fournisseur.js (la même sur l'écran Fournisseurs). PR A18 (migration 021) : fiche fournisseur, « Modifier » le nom et l'e-mail ; chaque agence a son crayon (fenêtre : nom, ville, SIRET s'il est vide) et « + Agence ». Base Supabase,
 // ou base sans 021 (e-mail illisible) : « Modifier » grisé avec la bulle « Pas encore possible avec cette base. », sans crayon ni « + Agence ».
 // LECTURES et ÉCRITURES : seulement par donnees-appli.js (client de la base ; actions métier existantes). Trois cas partout : chargement, cas vide, cas d'erreur avec « Réessayer ».
-// IBAN (PR A15-2, mots du lexique IBAN) : il ne se tape pas dans la fiche (cadenas). La fiche montre l'IBAN (masqué) avec sa pastille, « + N autres » pour les autres IBAN du fournisseur,
-// et deux gestes communs aux Achats (achatscommun/) : « J'ai vérifié / J'ai appelé » (la fenêtre commune) et « Le fournisseur a changé d'IBAN » (après une validation explicite,
-// l'IBAN vérifié devient « Ancien IBAN » ; le nouveau sera à vérifier à sa prochaine facture). Un IBAN annoncé n'est gardé que sous sa forme masquée, dans le motif.
+// IBAN (12/12/2026) : simple information, il ne se tape pas dans la fiche (cadenas) ; la fiche montre l'IBAN (masqué) et « + N autres », sans pastille ni geste.
 // CLAVIER : à l'ouverture le focus va sur le premier bouton du volet ; après chaque redessin d'une fiche, sur son titre ; à la fermeture, il revient au bouton d'où l'on a ouvert.
 // Échap ferme le volet (sauf si une fenêtre est ouverte : Échap ferme alors la fenêtre). Sur téléphone le volet est une fenêtre (role="dialog", aria-modal) et la page ne défile pas derrière.
 import { h, icone, iconeInfo, remplir, toast } from '../../os/ui.js';
@@ -22,7 +20,7 @@ import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { fournirClients } from '../achatscommun/clients-chantiers.js';
 import { PHRASE_ARTICLE_FOURNISSEUR, LIBELLE_CODE_CREATION } from '../achatscommun/cles-metier.js';
-import { PHRASE_IBAN } from '../achatscommun/gestes-iban.js';
+import { PHRASE_IBAN } from '../achatscommun/fiche-fournisseur-logique.js';
 import { creerFicheFournisseur, pastille, titreFiche } from '../achatscommun/fiche-fournisseur.js';
 import { initiales, correspond, verifierChantierFiche, verifierChantierCreation, champsChantierModifies, LIBELLE_STATUT_CHANTIER, OBJET_DU_VOLET, plusSelonModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi,
   verifierNouvelleReference, nomRange, nomCompare, MESSAGE_NOM_REFERENCE_PRIS, MESSAGE_REFERENCES_ILLISIBLES, referenceExistaitDeja, LIMITES_FICHES } from './logique-appli.js';
@@ -250,7 +248,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     } else if (onglet === 'fournisseurs') {
       titre = x.nom;
       detail = x.nbFactures === null ? 'Factures non lues' : `${x.nbFactures} facture${x.nbFactures > 1 ? 's' : ''}${x.derniere ? ` · dernière le ${dateFr(x.derniere)}` : ''}`;
-      contenu = [pastille(initiales(x.nom)), textes(titre, detail), x.essai ? etiquetteTest() : null, x.changement ? h('span', { class: 'af-puce-iban', dataset: { role: 'puce-iban' } }, 'IBAN changé') : null];
+      contenu = [pastille(initiales(x.nom)), textes(titre, detail), x.essai ? etiquetteTest() : null];
     } else if (onglet === 'chantiers') {
       titre = x.nom;
       detail = [LIBELLE_STATUT_CHANTIER[x.statut] ?? x.statut, x.client].filter(Boolean).join(' · ') || TEXTES_SANS_DETAIL.chantier;
@@ -408,7 +406,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
         sansSiren: () => { if (vivant) ouvrirNouveau(null, 'fournisseurs'); },
       });
       if (!r || !vivant) return;
-      toast(messageCree(String(r.saisie?.nom ?? '').trim(), r.etat_iban), { duree: DUREE_MESSAGE });
+      toast(messageCree(String(r.saisie?.nom ?? '').trim()), { duree: DUREE_MESSAGE });
       await rechargerFournisseurs();
       if (!vivant) return;
       if (r.fournisseur_id && etatFournisseurs().lignes.some((x) => x.id === r.fournisseur_id)) { vue = 'fiche'; cle = r.fournisseur_id; }

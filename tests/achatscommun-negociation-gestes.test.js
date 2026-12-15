@@ -40,6 +40,6 @@ test('N23-texte : un seul article garde le texte d’aujourd’hui ; plusieurs :
 
 test('N24-bilan : le résultat est dit article par article', async () => {
   const { bilanEnvois } = await import('../js/modules/achatscommun/negociation-fournisseur-contact.js');
-  assert.equal(bilanEnvois(4, [{ nom: 'Sable', raison: 'déjà noté' }]), '3 sur 4 enregistrés, 1 refusé : Sable : déjà noté');
+  assert.equal(bilanEnvois(4, [{ nom: 'Sable', raison: 'déjà noté' }]), '3 sur 4 enregistrés, 1 non enregistré : Sable : déjà noté');
   assert.equal(bilanEnvois(2, []), '2 sur 2 enregistrés.');
 });

@@ -6,7 +6,7 @@ import { filtresParDefaut, dateJourFichier } from './filtrage.js';
 import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
 import { arrondiSurcout } from '../achatscommun/ecarts.js';
 import { negociationOuverte } from '../achatscommun/etat-articles.js';
-import { discussionDeNegociation, PHRASE_CLOTURE } from '../achatscommun/a-negocier.js';
+import { discussionDeNegociation, PHRASE_CLOTURE, remplaceNegociation } from '../achatscommun/a-negocier.js';
 import { libelleCarte } from './mots-hausses.js';
 import { aTraiter } from '../achatscommun/a-decider.js';
 import { prixEnvoye, memePrix, jourParis, jjmm, prenomDe, parQui } from '../achatscommun/qui-quand.js';
@@ -55,8 +55,7 @@ export const clotNegociation = (hausse, neg = null) => (neg ? negociationOuverte
 /**
  * « À négocier » remplace-t-il une négociation terminée (accord ou refus) ? Seulement quand l'article est à revoir : sinon la base ne fait rien (060, double clic).
  */
-export const remplaceNegociation = (hausse, neg = null) => hausse?.decision === 'a_negocier' && hausse.a_traiter === true
-  && (!neg || neg.etat_discussion === 'accord' || neg.etat_discussion === 'refusee');
+export { remplaceNegociation };
 /** La confirmation d'« Accepter le prix et clore la négociation » depuis une carte. */
 export const confirmationCarte = (hausse, unite = '') => `${prix(hausse.prix_dernier, unite)} devient le prix de référence de cet article. ${PHRASE_CLOTURE}`;
 

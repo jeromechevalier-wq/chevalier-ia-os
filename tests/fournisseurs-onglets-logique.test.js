@@ -59,7 +59,7 @@ describe('Fournisseurs sur les onglets', () => {
   test('P5 les critères (recherche, filtres) sont gardés dans l’onglet et repris au retour', () => {
     const ecran = sansComm(lire('js/modules/achatsfournisseurs/ecran.js'));
     assert.match(ecran, /let criteres = criteresDepart\(poste\?\.etat\)/);
-    assert.match(ecran, /criteres: JSON\.parse\(JSON\.stringify\(criteres\)\), deplies: \[\.\.\.deplies\], cadreDeplie, defilement/);
+    assert.match(ecran, /criteres: JSON\.parse\(JSON\.stringify\(criteres\)\), deplies: \[\.\.\.deplies\], defilement/);
   });
 
   test('le crochet de l’ancienne fiche ne marche qu’avec les émulateurs', () => {

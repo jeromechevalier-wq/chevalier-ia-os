@@ -166,3 +166,46 @@ describe('S6. la lecture de toutes les cartes', () => {
     assert.equal(await lireTousSurcoutsArticles({ lire: async () => { throw new Error('x'); } }), 'panne');
   });
 });
+
+// Suggestions de l'IA rangées dans l'arbre (14/12/2026) : la base ne compare que les articles validés ; la suggestion et l'article interne proposé disent pourquoi (« – ⓘ »).
+describe('S7 suggestion de l’IA dans l’arbre', () => {
+  const c = calculerSurcouts(LISTE, CARTES, 12);
+  test('la case d’une suggestion dit que la base ne compare que les articles validés', () => {
+    const x = { ...art('s1', 10, 'R7', 'suggere'), rapprochement: { article_reference_id: 'R7', coefficient: 1, valide_le: null } };
+    assert.deepEqual(c.article(x), { etat: 'manque', bulle: BULLES_SURCOUT.suggestion });
+  });
+  test('un article interne proposé (aucun article validé) ne reçoit pas « n’a qu’un article validé »', () => {
+    assert.deepEqual(c.groupe({ referenceId: 'R7', nbValides: 0 }), { etat: 'manque', bulle: BULLES_SURCOUT.suggestion });
+    assert.deepEqual(c.groupe({ referenceId: 'R7' }), { etat: 'manque', bulle: BULLES_SURCOUT.seul }); // comme avant
+  });
+});
+
+// Relecture du 14/12/2026 (I1) : jamais un chiffre qui contredit « le moins cher · à valider ». Un groupe MIXTE (validés + suggestion) :
+//  - la suggestion est la moins chère : « – ⓘ » partout (articles validés et groupe), avec la raison ;
+//  - la suggestion est plus chère : les validés gardent la base, le groupe dit « au moins » (la suggestion n'est pas encore comptée) ;
+//  - vue « Rapprochés » (valideSeul) : strictement comme avant.
+describe('I1 groupe mixte', () => {
+  const sug = (id, prix, ref) => ({ ...art(id, prix, ref, 'suggere'), rapprochement: { article_reference_id: ref, coefficient: 1, valide_le: null } });
+  const mixte = (prixSuggestion) => {
+    const liste = [art('m1', 10, 'RM'), art('m2', 12, 'RM'), sug('m3', prixSuggestion, 'RM')];
+    const cartes = new Map([carte('m1', { ref: 'RM' }), carte('m2', { moins: 'm1', surcout: 100, ref: 'RM', prix: 12 })]);
+    return calculerSurcouts(liste, cartes, 12);
+  };
+  const g = { referenceId: 'RM', nbValides: 2 };
+  test('la suggestion est la moins chère : « – ⓘ » avec la raison, pour chaque article validé et pour le groupe', () => {
+    const c = mixte(9);
+    for (const id of ['m1', 'm2']) assert.deepEqual(c.article(art(id, 10, 'RM')), { etat: 'manque', bulle: BULLES_SURCOUT.moinsCherSuggere });
+    assert.deepEqual(c.groupe(g), { etat: 'manque', bulle: BULLES_SURCOUT.moinsCherSuggere });
+  });
+  test('la suggestion est plus chère : les validés gardent le chiffre de la base, le groupe dit « au moins »', () => {
+    const c = mixte(15);
+    assert.deepEqual(c.article(art('m2', 12, 'RM')), { etat: 'montant', montant: 100, partiel: false });
+    const r = c.groupe(g);
+    assert.equal(r.etat, 'montant'); assert.equal(r.montant, 100); assert.equal(r.partiel, true);
+    assert.match(r.bulle, /suggestion de l’IA n’est pas encore compté/);
+  });
+  test('vue « Rapprochés » (valideSeul) : comme avant, le total des validés, sans « au moins »', () => {
+    assert.deepEqual(mixte(9).groupe({ ...g, valideSeul: true }), { etat: 'montant', montant: 100, partiel: false });
+    assert.deepEqual(mixte(15).groupe({ ...g, valideSeul: true }), { etat: 'montant', montant: 100, partiel: false });
+  });
+});

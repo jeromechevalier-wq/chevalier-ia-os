@@ -5,16 +5,12 @@
 const acces = () => import('../../os/acces-base.js');
 import { PERIODE_SANS_REGLAGE, periodeValide, poserPeriodeAchats } from './periode.js';
 import { nombre } from './formats-prix.js';
-import { compterNegociations } from './negociations-donnees.js';
 
 export const VUE_REGLAGES_ACHATS = 'v_reglages_achats';
 /** Compteur « Hausses de prix » du menu (clé partagée avec le Tableau de bord, qui la réexporte) et la vue qu'il compte (044). */
 export const CLE_COMPTEUR_HAUSSES_A_TRAITER = 'achats.hausses-a-traiter';
 export const VUE_HAUSSES_A_TRAITER = 'v_hausses_a_traiter';
-/** Compteur « Négociations » du menu (négociation des hausses, 01/12/2026) : la clé et la vue qu'il compte (048 : v_negociations_a_traiter, qui lit seulement les tables). */
-export const CLE_COMPTEUR_NEGOCIATIONS = 'achats.negociations-a-traiter';
-export const VUE_NEGOCIATIONS_A_TRAITER = 'v_negociations_a_traiter';
-/** Le chiffre de l'entrée de menu « Négociations » : les FOURNISSEURS montrés par son filtre (statuts-fournisseurs.js). La clé du dessus reste celle de l'ancien écran. */
+/** Le chiffre de l'entrée de menu « Négociations » : les FOURNISSEURS montrés par son filtre (statuts-fournisseurs.js). (Le compteur « achats.negociations-a-traiter » de l'ancien écran est retiré : N5, 11/12/2026.) */
 export const CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS = 'achats.negociations-fournisseurs';
 
 /** Vue absente de la base (base encore en 043, Supabase) : 404, relation inconnue ou lecture refusée. Une autre erreur est une panne (relecture Fable, mineur 5). */
@@ -85,22 +81,13 @@ export function lireNegociationsPourEcran(lire, maintenant = Date.now) {
 }
 
 /**
- * Négociation des hausses : après avoir noté un résultat, cliqué « À négocier », contacté le fournisseur, le nombre « Négociations » du menu est recompté par la base. Vue absente (base sans 048) ou
- * lecture en échec : compteur inconnu (le menu n'affiche rien, jamais un faux 0). `c` et `annoncer` se remplacent dans les tests.
+ * Négociation des hausses : après avoir noté un résultat, cliqué « À négocier », contacté le fournisseur, le nombre « Négociations » du menu (les fournisseurs de son filtre) est recompté.
+ * Lecture en échec : compteur inconnu (le menu n'affiche rien, jamais un faux 0). `c` et `annoncer` se remplacent dans les tests. (`partage` n'est plus lu : il ne servait qu'au compteur retiré de l'ancien écran.)
  */
-export async function recompterNegociations({ c = null, annoncer = null, partage = false, fournisseurs = recompterFournisseursNegociations } = {}) {
+export async function recompterNegociations({ c = null, annoncer = null, fournisseurs = recompterFournisseursNegociations } = {}) {
   const dire = annoncer ?? (await import('../../os/badges.js')).annoncerCompteur;
-  if (!partage) oublierLectureNegociations();
-  try {
-    if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
-    // Partie 2 (02/12/2026) : UN seul calcul du nombre (négociations à négocier et en discussion), celui de compterNegociations (negociations-donnees.js).
-    // `partage` : lecture partagée avec le menu (voir lireNegociationsPartage) ; sans lui (après un geste), toujours une lecture neuve.
-    dire(CLE_COMPTEUR_NEGOCIATIONS, partage ? await lireNegociationsPourEcran(() => compterNegociations(c)) : await compterNegociations(c));
-  } catch (e) {
-    console.warn('Négociations à traiter : compteur non relu', e?.code ?? e?.message);
-    dire(CLE_COMPTEUR_NEGOCIATIONS, null);
-  }
-  await fournisseurs({ c, annoncer: dire }); // après chaque geste, le chiffre du menu « Négociations » est recompté aussi
+  oublierLectureNegociations();
+  await fournisseurs({ c, annoncer: dire }); // après chaque geste, le chiffre du menu « Négociations » est recompté
 }
 
 /** Recompte le chiffre du menu « Négociations » (fournisseurs à décider, à négocier ou en négociation). Une source illisible : compteur inconnu, jamais un nombre partiel. */

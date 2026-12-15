@@ -17,7 +17,7 @@ import {
   lecteurAssistant, MESSAGE_ACCES_REFUSE, MESSAGE_PAS_BRANCHEE, MESSAGE_SOUCI, MESSAGE_INTROUVABLE, AVERTISSEMENT, AVERTISSEMENT_FACTURE, COLONNES_JAMAIS_RENDUES, LIMITE_LISTE_MAX,
 } from '../functions/src/base/assistant-achats.js';
 import {
-  service, fausseBase, donneesDeBase, RELATIONS, EMAIL, INTRUS, CONFIG, CONNEXION, F1, F2, F3, CH_OUVERT, CH_TERMINE, AG_ACTIVE, AG_INACTIVE, id,
+  service, fausseBase, donneesDeBase, COLONNES_VUE_TEST, RELATIONS, EMAIL, INTRUS, CONFIG, CONNEXION, F1, F2, F3, CH_OUVERT, CH_TERMINE, AG_ACTIVE, AG_INACTIVE, id,
 } from './_achats-essai.js';
 
 const OUTILS_LECTURE = [lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat];
@@ -91,9 +91,9 @@ describe('Achats par l’assistant : lectures', () => {
 
   test('B5 liste blanche des lectures de l’assistant', async () => {
     // PR 2b (27/11/2026) : + le mode d'emploi de la base (mode_emploi_champs, mode_emploi_objets), lu aussi par l'écran.
-    // PR A15-1 (migration 019) : + les IBAN déclarés faux (ibans_faux), lus par les contrôles d'une facture.
-    assert.deepEqual([...LECTURES_ASSISTANT].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'ibans_confirmes', 'ibans_faux', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'v_factures_test']
-      .concat(['articles_fournisseur', 'v_hausses_etat'], ['v_reglages_achats', 'v_hausses_cartes'], ['v_hausses_calcul_surcout'], ['v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois'], ['v_negociations', 'v_negociations_totaux', 'v_journal_negociation'], ['v_lignes_prix_reference', 'v_discussions', 'v_discussions_suivi'], ['v_courrier', 'v_courrier_regles_etat']).sort()); // + 056 (Courrier, PR 3 : 3.14, les deux vues lues par lister_courrier, lire_courrier et lire_regles_courrier, jamais une table courrier_*) ; + 052 (« À négocier », PR 3b) : v_discussions, et plus v_contestations ; + A64 ; + 043 (lister_hausses_achat : l'état des hausses et le nom des articles) ; + 044 (la période de l'espace, le surcoût) ; + 047 (C12 : les deux montants, jamais v_hausses_surcout_lignes) ; + 049, idée 33 : sommes par fournisseur et par mois ; + 048 (lister_negociations_achat : les négociations et leurs totaux) ; + 063 (07/12/2026, « sans nouvelles depuis » : les contacts et notes)
+    // 12/12/2026 : plus de lecture des tables du circuit de vérification des IBAN (ibans_confirmes, ibans_faux, v_factures_ibans_arrivee).
+    assert.deepEqual([...LECTURES_ASSISTANT].sort(), ['chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs', 'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'v_factures_test']
+      .concat(['articles_fournisseur', 'v_hausses_etat', 'v_articles_nature'], ['v_reglages_achats', 'v_hausses_cartes'], ['v_hausses_calcul_surcout'], ['v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois'], ['v_negociations', 'v_negociations_totaux', 'v_journal_negociation'], ['v_lignes_prix_reference', 'v_discussions', 'v_discussions_suivi'], ['v_courrier', 'v_courrier_regles_etat'], ['lignes_facture_detail', 'v_corrections_facture', 'v_corrections_du_mois', 'v_factures_doublons_possibles', 'v_factures_corrections_etat'], ['v_contacts_fournisseur'], ['v_ibans_reconnus']).sort()); // + v_ibans_reconnus (093, A2-2 : l'assistant recalcule le contrôle de l'IBAN avec les IBAN reconnus ; jamais la table ibans_reconnus) // + v_contacts_fournisseur (078, N1 : lister_contacts_fournisseur_achat) // + 074 et 075 (M16 : lire_facture_achat et lire_corrections_achat) ; + 056 (Courrier, PR 3 : 3.14, les deux vues lues par lister_courrier, lire_courrier et lire_regles_courrier, jamais une table courrier_*) ; + 052 (« À négocier », PR 3b) : v_discussions, et plus v_contestations ; + A64 ; + 043 (lister_hausses_achat : l'état des hausses et le nom des articles) ; + 044 (la période de l'espace, le surcoût) ; + 047 (C12 : les deux montants, jamais v_hausses_surcout_lignes) ; + 049, idée 33 : sommes par fournisseur et par mois ; + 048 (lister_negociations_achat : les négociations et leurs totaux) ; + 063 (07/12/2026, « sans nouvelles depuis » : les contacts et notes)
     for (const t of LECTURES_ASSISTANT) assert.ok(LECTURES_NAVIGATEUR.includes(t), `${t} est aussi lisible à l'écran`);
     for (const t of ['tickets_n8n', 'favoris', 'favoris_os', 'journal_modifications', 'courriels_recus']) assert.ok(!LECTURES_ASSISTANT.includes(t), t);
     assert.deepEqual([...RPC_ASSISTANT], ['demander_ticket_n8n']);
@@ -291,7 +291,7 @@ describe('Achats par l’assistant : lectures', () => {
     const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
     const index = sansCommentaires(readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8'));
     assert.ok(!/BASE_PORTE/.test(index), 'le nom des secrets ne vit que dans base/porte-base.js');
-    assert.match(index, /achats: \(\) => assistantAchats/, 'injection paresseuse (assistantAchats est défini après mcp)');
+    assert.match(index, /achats: \(\) => \(\{ \.\.\.assistantAchats, rechercher: /, 'injection paresseuse (assistantAchats est défini après mcp)');
     assert.ok(index.indexOf('const assistantAchats') > index.indexOf('const lecteurSecretsPorte'), 'après lecteurSecretsPorte');
     // mcp/ et coeur/ sont copiés chez les clients : jamais d'import de base/ ni de partage/achats-
     const fichiers = [];
@@ -393,80 +393,72 @@ describe('Achats par l’assistant : mode d’emploi de la base (PR 2b)', () => 
   });
 });
 
-// PR A15-1 (migration 019) : l'assistant lit les IBAN déclarés faux et le type du retrait des vérifications ; lire_facture_achat rend les états du lexique IBAN.
-// Table ibans_faux absente (019 pas encore installée) : liste vide, jamais une erreur.
-describe('I9 Achats par l’assistant : états de l’IBAN (lexique IBAN)', () => {
+// 12/12/2026 : un seul contrôle de l'IBAN pour l'assistant, le même que l'écran : l'IBAN de la facture comparé à celui des factures ACCEPTÉES du même fournisseur.
+// Un simple avertissement, jamais un point d'attention qui demande un motif ; plus aucune lecture des tables du circuit de vérification (ibans_confirmes, ibans_faux).
+describe('I9 Achats par l’assistant : l’IBAN, une information (12/12/2026)', () => {
   const IBAN = 'FR7630006000011234567890189';
+  const IBAN_AUTRE = 'FR1420041010050500013M02606';
   const SIREN = '123456789';
-  const COLS_FAUX = ['id', 'fournisseur_id', 'siren', 'iban', 'reponse', 'declare_par', 'declare_le'];
-  const catalogueAvecFaux = [...RELATIONS, ...COLS_FAUX.map((c) => ({ relation: 'ibans_faux', colonne: c, type: c === 'id' || c.endsWith('_id') ? 'uuid' : 'text' }))];
-  const donnees = (o = {}) => {
+  // `nombre` : combien de factures ACCEPTÉES du fournisseur portent `ibanDeLAcceptee` (1 par défaut) ; les copies sont des factures de plus, acceptées elles aussi.
+  const donnees = (ibanDeLAcceptee, nombre = 1) => {
     const d = donneesDeBase();
     d.factures[0] = { ...d.factures[0], iban_normalise: IBAN, fournisseur_siren: SIREN };
-    return { ...d, ...o };
-  };
-  const historique = (r) => r.controles.find((c) => c.id === 'iban-historique');
-  const verif = (o = {}) => ({ id: id(501), fournisseur_id: id(301), siren: SIREN, iban: IBAN, facture_id: F1, moyen_verification: 'Appel au gérant', confirme_par: EMAIL, confirme_le: '2026-11-10T10:00:00Z', revoque_le: null, motif_revocation: null, motif_revocation_type: null, ...o });
-
-  test('I9-1 table ibans_faux absente (019 pas installée) : lire_facture_achat marche, rien n’est demandé à la table, aucune erreur', async () => {
-    const e = service({ base: fausseBase({ donnees: donnees() }) });
-    const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
-    assert.equal(r.facture.id, F1);
-    assert.ok(historique(r));
-    assert.ok(!e.base.tablesLues().includes('ibans_faux'));
-    assert.ok(e.base.tablesLues().includes('ibans_confirmes'));
-  });
-
-  test('I9-2 IBAN déclaré faux : contrôle rouge « IBAN faux : déclaré faux le … (raison). Ne paie pas sur cet IBAN. », dans les alertes', async () => {
-    const base = fausseBase({
-      donnees: donnees({ ibans_faux: [{ id: id(601), fournisseur_id: id(301), siren: SIREN, iban: IBAN, reponse: 'Pas son compte', declare_par: EMAIL, declare_le: '2026-11-25T10:00:00Z' }] }),
-      panne: (sql) => (sql === SQL_CATALOGUE_RELATIONS ? { rows: catalogueAvecFaux } : null),
-    });
-    const e = service({ base });
-    const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
-    assert.deepEqual(historique(r), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'anomalie', phrase: 'IBAN faux : déclaré faux le 25/11/2026 (Pas son compte). Ne pas payer' });
-    assert.ok(JSON.stringify(r.alertes).includes('IBAN faux'));
-    assert.ok(e.base.tablesLues().includes('ibans_faux'));
-  });
-
-  test('I9-3 IBAN vérifié → vert « IBAN vérifié pour ce fournisseur » ; le fournisseur a changé d’IBAN (type iban_change) → orange « Ancien IBAN » ; autre retrait → rouge « IBAN suspect »', async () => {
-    const lire = async (ibans) => historique(await service({ base: fausseBase({ donnees: donnees({ ibans_confirmes: ibans }) }) }).s.lireFacture({ email: EMAIL, factureId: F1 }));
-    assert.deepEqual(await lire([verif()]), { id: 'iban-historique', titre: 'IBAN et historique du fournisseur', etat: 'ok', phrase: 'Vérifié le 10/11/2026 (Appel au gérant)' });
-    const ancien = await lire([verif({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'Nouvelle banque', motif_revocation_type: 'iban_change' })]);
-    assert.deepEqual([ancien.etat, ancien.phrase], ['alerte', 'Ancien IBAN : le fournisseur a changé d’IBAN le 20/11/2026 ; vérifier lequel payer']);
-    const suspect = await lire([verif({ revoque_le: '2026-11-20T10:00:00Z', motif_revocation: 'RIB piraté', motif_revocation_type: 'fraude_suspectee' })]);
-    assert.equal(suspect.etat, 'anomalie');
-    assert.match(suspect.phrase, /^IBAN suspect : la vérification de cet IBAN a été annulée le 20\/11\/2026 \(RIB piraté\) ; appeler/);
-  });
-
-  test('I9-4 l’assistant lit ibans_faux (liste blanche) et demande le type du retrait des vérifications', async () => {
-    assert.ok(LECTURES_ASSISTANT.includes('ibans_faux') && LECTURES_NAVIGATEUR.includes('ibans_faux'));
-    const e = service({ base: fausseBase({ donnees: donnees() }) });
-    await e.s.lireFacture({ email: EMAIL, factureId: F1 });
-    const sql = e.base.journal.find((j) => /from public\."ibans_confirmes"/.test(j.sql))?.sql ?? '';
-    assert.match(sql, /"motif_revocation_type"/);
-  });
-
-  test('I9-5 panne de lecture de ibans_faux : lire_facture_achat et valider_facture_achat échouent (message général), jamais de contrôle vert ; (a) erreur pg, (b) ErreurPorte autre que relation_inconnue', async () => {
-    // (a) la table existe, mais sa lecture tombe en panne (erreur de pg).
-    const panneFaux = (sql) => {
-      if (sql === SQL_CATALOGUE_RELATIONS) return { rows: catalogueAvecFaux };
-      if (/from public\."ibans_faux"/.test(sql)) throw Object.assign(new Error('connexion perdue'), { code: '08006' });
-      return null;
-    };
-    // (b) la table existe mais sans une colonne demandée : le catalogue refuse (ErreurPorte colonne_inconnue), ce n'est pas « table absente ».
-    const catalogueIncomplet = [...RELATIONS, ...COLS_FAUX.filter((c) => c !== 'reponse').map((c) => ({ relation: 'ibans_faux', colonne: c, type: c === 'id' || c.endsWith('_id') ? 'uuid' : 'text' }))];
-    const colonneManquante = (sql) => (sql === SQL_CATALOGUE_RELATIONS ? { rows: catalogueIncomplet } : null);
-    for (const [cas, panne] of [['a', panneFaux], ['b', colonneManquante]]) {
-      const lecture = service({ base: fausseBase({ donnees: donnees({ ibans_confirmes: [verif()] }), panne }) });
-      const err = await lecture.s.lireFacture({ email: EMAIL, factureId: F1 }).then(() => null, (x) => x);
-      assert.ok(err, `cas ${cas} : la lecture doit échouer`);
-      assert.equal(err.message, MESSAGE_SOUCI, `cas ${cas} : message général, jamais le texte de la base`);
-      const base = fausseBase({ donnees: donnees({ ibans_confirmes: [verif()] }), panne });
-      const decision = service({ base });
-      await assert.rejects(decision.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE, motif: 'Vérifié avec le fournisseur par téléphone' }), (x) => x.message === MESSAGE_SOUCI, `cas ${cas}`);
-      assert.ok(!base.journal.some((j) => j.sql.includes('"demander_ticket_n8n"')), `cas ${cas} : aucun ticket demandé, rien n'est envoyé`);
+    if (ibanDeLAcceptee !== undefined) {
+      d.factures[1] = { ...d.factures[1], fournisseur_siren: SIREN, iban_normalise: ibanDeLAcceptee };
+      for (let i = 1; i < nombre; i += 1) d.factures.push({ ...d.factures[1], id: `00000000-0000-4000-8000-0000000009${String(i).padStart(2, '0')}`, numero: `X${i}`, numero_normalise: `X${i}`, date_facture: `2026-0${i}-15`, montant_ttc: 1000 + i });
     }
+    return d;
+  };
+  const controle = (r) => r.controles.find((c) => c.id === 'iban');
+  const lire = async (d) => { const e = service({ base: fausseBase({ donnees: d }) }); return { r: await e.s.lireFacture({ email: EMAIL, factureId: F1 }), e }; };
+
+  test('I9-1 même IBAN que celui de 2 factures acceptées du fournisseur : vert avec le vrai nombre, rien dans les alertes', async () => {
+    const { r } = await lire(donnees(IBAN, 2));
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['ok', 'IBAN déjà utilisé sur 2 factures acceptées de ce fournisseur']);
+    assert.equal(controle((await lire(donnees(IBAN, 3))).r).phrase, 'IBAN déjà utilisé sur 3 factures acceptées de ce fournisseur');
+    assert.ok(!JSON.stringify(r.alertes).includes('IBAN'));
+    assert.ok(!r.controles.some((c) => c.id === 'iban-historique' || c.id === 'iban-partage'));
+  });
+
+  test('I9-1b une seule facture acceptée avec cet IBAN : gris « connu à partir de la 2e », jamais d’alerte (comme la fiche et la liste)', async () => {
+    const { r } = await lire(donnees(IBAN, 1));
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée']);
+    assert.ok(!JSON.stringify(r.alertes).includes('IBAN'));
+  });
+
+  test('I9-1c l’assistant ne compte pas les factures de test (vue des tests) : 2 factures de test acceptées = rien à comparer', async () => {
+    const d = donnees(IBAN, 2);
+    d.v_factures_test = d.factures.filter((x) => x.statut === 'acceptee' && x.id !== d.factures[0].id).map((x) => ({ facture_id: x.id, marquee: true, par_fournisseur: false }));
+    const e = service({ base: fausseBase({ donnees: d, colonnesEnPlus: COLONNES_VUE_TEST }) });
+    const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'Aucun IBAN sur ses factures acceptées : rien à comparer']);
+  });
+
+  test('I9-2 IBAN différent : un avertissement sans motif demandé (« IBAN différent de celui que ce fournisseur utilisait »), jamais dans les alertes', async () => {
+    const { r } = await lire(donnees(IBAN_AUTRE));
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['alerte', 'IBAN différent de celui que ce fournisseur utilisait']);
+    assert.ok(!JSON.stringify(r.alertes).includes('IBAN'), 'aucun motif demandé pour accepter à cause de l’IBAN');
+  });
+
+  test('I9-3 aucune facture acceptée de ce fournisseur : « rien à comparer », ni alerte ni vert', async () => {
+    const { r } = await lire(donnees());
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'Aucun IBAN sur ses factures acceptées : rien à comparer']);
+  });
+
+  test('I9-4 l’assistant ne lit plus aucune table du circuit de vérification des IBAN', async () => {
+    for (const t of ['ibans_confirmes', 'ibans_faux', 'ibans_saisis', 'v_ibans_saisis_etat']) {
+      assert.ok(!LECTURES_ASSISTANT.includes(t), t);
+      assert.ok(!LECTURES_NAVIGATEUR.includes(t), t);
+    }
+    const { e } = await lire(donnees(IBAN_AUTRE));
+    const lues = e.base.tablesLues();
+    for (const t of ['ibans_confirmes', 'ibans_faux']) assert.ok(!lues.includes(t), t);
+  });
+
+  test('I9-5 valider_facture_achat avec un IBAN différent : accepté sans motif (l’IBAN ne demande rien)', async () => {
+    const e = service({ base: fausseBase({ donnees: donnees(IBAN_AUTRE) }) });
+    const rap = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.ok(!JSON.stringify(rap.alertes).includes('IBAN'));
   });
 });
 
@@ -533,7 +525,7 @@ describe('J5 : « Destinataire » par l’assistant lit la fiche Identité léga
     const bon = avec('500000021');
     const lue = await bon.s.lireFacture({ email: EMAIL, factureId: F1 });
     assert.equal(lue.controles.find((c) => c.id === 'destinataire').etat, 'ok');
-    assert.match(lue.avertissement, /titulaire du compte bancaire \(IBAN\) n'est pas vérifié/);
+    assert.match(lue.avertissement, /simple information : le titulaire du compte n'est pas vérifié/);
     const mauvais = avec('987654324');
     assert.equal((await mauvais.s.lireFacture({ email: EMAIL, factureId: F1 })).controles.find((c) => c.id === 'destinataire').etat, 'anomalie');
     const err = await mauvais.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);

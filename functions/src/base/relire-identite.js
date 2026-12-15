@@ -1,9 +1,9 @@
-// « Relire le nom et le SIRET » d'une facture déjà importée sans SIREN (11/12/2026, migration 077). LA porte de ce geste : l'écran (action `achats_lancer_lecture_identite`) et
+// « Relire le nom et le SIRET » d'une facture déjà importée sans SIREN (11/12/2026, migration 098, ex-077). LA porte de ce geste : l'écran (action `achats_lancer_lecture_identite`) et
 // l'assistant (outil relire_identite_facture_achat) appellent cette seule fonction. Aucune IA, aucun coût, jamais n8n : le texte du PDF déjà rangé est relu par code
 // (lecture-factures/identite-vendeur.js : au moindre doute, rien).
 // Sans `ecrire`, c'est un ESSAI À BLANC : rien n'est écrit, la réponse dit ce qui le serait, ou pourquoi rien.
 // Avec `ecrire`, un scan « relecture:identite » est AJOUTÉ : la copie du scan affiché, où seuls le SIREN, le SIRET (et le nom, s'il manquait) sont remplis. Rien de lu n'est écrasé.
-// Une facture corrigée à la main, décidée, archivée ou qui a déjà un numéro n'est jamais touchée. La base refait ces contrôles (cadenas de factures_scans, 077).
+// Une facture corrigée à la main, décidée, archivée ou qui a déjà un numéro n'est jamais touchée. La base refait ces contrôles (cadenas de factures_scans, 098).
 import { ErreurPorte } from './porte-requetes.js';
 import { lirePdf } from './lecture-factures/pdf.js';
 import { chercherSirenVendeur, MOTIFS_IDENTITE } from './lecture-factures/identite-vendeur.js';

@@ -7,9 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import {
   LIMITE_PAR_GROUPE, limiterGroupes, fusionnerStatuts, texteErreurModule, routeResultats, saisieDeRoute, titreOnglet, typesDeResultats, totalResultats, phraseTypesVides,
-  saisieAssezLongue, iconeDuType,
+  saisieAssezLongue, iconeDuType, ordonnerGroupes,
 } from '../js/os/recherche-logique.js';
-import { rechercherAchats, cheminListeUneLigne, TYPES_ACHATS, PORTE_RECHERCHE_ACHATS } from '../js/modules/achatscommun/recherche-achats.js';
+import { rechercherAchats, cheminListeUneLigne, creerPorteRecherche, TYPES_ACHATS, PORTE_RECHERCHE_ACHATS } from '../js/modules/achatscommun/recherche-achats.js';
 import { posteDeRoute, posteDeChose, appliquerRoute } from '../js/os/postes-coque.js';
 import { creerMagasinPostes } from '../js/os/postes.js';
 
@@ -126,10 +126,19 @@ describe('14 un type qui échoue est dit, un type pas encore branché est dit en
     assert.match(ui, /reessayer-recherche/);
     assert.match(ui, /'Réessayer'/);
   });
-  test('14.3 sans porte du serveur, chaque module Achats répond « indisponible » (gris, ⓘ), jamais « erreur » (pas de rouge)', () => {
-    assert.equal(PORTE_RECHERCHE_ACHATS, null, 'aucune porte n’est branchée dans cette PR');
+  // 11/12/2026 : la porte `rechercher_achats` existe. Sans réponse possible (ici : l'appel échoue), chaque module Achats le dit en gris avec un ⓘ, jamais en rouge.
+  const porteEnPanne = (raison) => {
+    const taches = [];
+    const porte = creerPorteRecherche({ appeler: async () => { throw Object.assign(new Error(raison), { raison }); }, planifier: (f) => taches.push(f), annuler: () => {} });
+    return { porte, repondre: () => Promise.all(taches.splice(0).map((f) => f())) };
+  };
+  test('14.3 la porte est branchée ; quand elle ne peut pas répondre, chaque module Achats répond « indisponible » (gris, ⓘ), jamais « erreur » (pas de rouge)', async () => {
+    assert.equal(typeof PORTE_RECHERCHE_ACHATS, 'function');
+    const { porte, repondre } = porteEnPanne('ancienne');
+    for (const t of TYPES_ACHATS) rechercherAchats(t, 'point q', { porte });
+    await repondre();
     for (const t of TYPES_ACHATS) {
-      const r = rechercherAchats(t, 'point q');
+      const r = rechercherAchats(t, 'point q', { porte });
       assert.deepEqual(r.groupes, []);
       assert.equal(r.statuts.length, 1);
       assert.equal(r.statuts[0].etat, 'indisponible');
@@ -137,8 +146,11 @@ describe('14 un type qui échoue est dit, un type pas encore branché est dit en
       assert.ok(r.statuts[0].info.length > 20, 'le ⓘ dit pourquoi');
     }
   });
-  test('14.4 les quatre statuts Achats se fusionnent en UNE ligne dont les types s’additionnent', () => {
-    const s = fusionnerStatuts(TYPES_ACHATS.flatMap((t) => rechercherAchats(t, 'point q').statuts));
+  test('14.4 les quatre statuts Achats se fusionnent en UNE ligne dont les types s’additionnent', async () => {
+    const { porte, repondre } = porteEnPanne('panne');
+    TYPES_ACHATS.forEach((t) => rechercherAchats(t, 'point q', { porte }));
+    await repondre();
+    const s = fusionnerStatuts(TYPES_ACHATS.flatMap((t) => rechercherAchats(t, 'point q', { porte }).statuts));
     assert.equal(s.length, 1);
     assert.deepEqual(s[0].types, [...TYPES_ACHATS]);
   });
@@ -148,8 +160,11 @@ describe('14 un type qui échoue est dit, un type pas encore branché est dit en
     assert.equal(r.groupes[0].titre, 'Factures');
     assert.equal(r.groupes[0].resultats[0].tout, true);
   });
-  test('14.6 types « manque » en bas de la colonne de gauche, avec « – » (donnée manquante)', () => {
-    const statuts = fusionnerStatuts(TYPES_ACHATS.flatMap((t) => rechercherAchats(t, 'xx').statuts));
+  test('14.6 types « manque » en bas de la colonne de gauche, avec « – » (donnée manquante)', async () => {
+    const { porte, repondre } = porteEnPanne('panne');
+    TYPES_ACHATS.forEach((t) => rechercherAchats(t, 'xx', { porte }));
+    await repondre();
+    const statuts = fusionnerStatuts(TYPES_ACHATS.flatMap((t) => rechercherAchats(t, 'xx', { porte }).statuts));
     const t = typesDeResultats([{ titre: 'Personnes', resultats: elements(2) }, { titre: 'Affaires', resultats: [] }], statuts);
     assert.deepEqual(t.map((x) => [x.titre, x.nombre, x.manque]), [['Personnes', 2, false], ['Affaires', 0, false], ['Fournisseurs', null, true], ['Factures', null, true], ['Chantiers', null, true], ['Articles', null, true]]);
   });
@@ -173,8 +188,16 @@ describe('7 8 la barre est sur toutes les pages sauf les applications de module'
       assert.doesNotMatch(lire(f), /#[0-9a-fA-F]{3,8}\b/, f);
     }
   });
-  test('7.4 aucun code serveur touché : la recherche des achats n’appelle aucune porte', () => {
+  test('7.4 la recherche des achats n’ouvre aucune connexion elle-même : tout passe par l’action de la porte (js/os/acces-base.js)', () => {
     const f = lire('js/modules/achatscommun/recherche-achats.js');
-    assert.doesNotMatch(f, /fetch\(|rpc\(|functions\//);
+    assert.doesNotMatch(f, /fetch\(|rpc\(|\.lire\(|\.appeler\(/);
+    assert.match(f, /base\.action\(ACTION_RECHERCHE/);
+  });
+});
+
+describe('groupes des Achats dans l’ordre du dessin', () => {
+  test('9.5 Fournisseurs, Factures, Chantiers, Articles, quel que soit l’ordre des modules ; les autres groupes ne bougent pas', () => {
+    const g = ['Personnes', 'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Devis'].map((titre) => ({ titre }));
+    assert.deepEqual(ordonnerGroupes(g).map((x) => x.titre), ['Personnes', 'Fournisseurs', 'Factures', 'Chantiers', 'Articles', 'Devis']);
   });
 });

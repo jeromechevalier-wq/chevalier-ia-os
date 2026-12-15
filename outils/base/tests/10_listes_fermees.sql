@@ -22,6 +22,9 @@ begin
   perform pg_temp.egal(public.est_par_ou_valide('n8n:AbC_12-x#4521'), true, 'par où : n8n, workflow, exécution');
   perform pg_temp.egal(public.est_par_ou_valide('n8n:mon workflow'), false, 'par où : espace refusé dans le workflow');
   perform pg_temp.egal(public.est_par_ou_valide('téléphone'), false, 'par où : texte libre refusé');
+  perform pg_temp.egal(public.est_par_ou_valide('robot:routine'), true, 'par où : robot:routine (le pont de la trésorerie, 083)');
+  perform pg_temp.egal(public.est_par_ou_valide('robot:inconnu'), false, 'par où : un autre robot est refusé');
+  perform pg_temp.egal('robot:routine' = any (public.acteurs_sans_personne()), true, 'qui : robot:routine est un acteur sans personne (083)');
   perform pg_temp.egal(public.est_source_nom_valide('courriel:factures@exemple.test'), true, 'source : courriel et sa boîte');
   perform pg_temp.egal(public.est_source_nom_valide('depot'), true, 'source : dépôt');
   perform pg_temp.egal(public.est_source_nom_valide('n8n:lecture'), true, 'source : n8n et son workflow');

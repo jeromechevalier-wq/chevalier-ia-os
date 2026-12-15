@@ -99,7 +99,7 @@ test('14 un type qui échoue est dit avec « Réessayer » ; un type pas encore 
   await expect(erreur.locator('[data-role="reessayer-recherche"]')).toBeVisible();
   const gris = liste(page).locator('[data-role="statut-recherche"][data-etat="indisponible"]');
   await expect(gris).toHaveCount(1); // une seule ligne pour les quatre modules Achats
-  await expect(gris).toContainText('pas encore cherchables');
+  await expect(gris).toContainText('la base n\'est pas réglée'); // émulateurs : aucune base réglée (depuis le 11/12/2026 la porte rechercher_achats existe)
   await expect(gris.locator('[data-role="info"]')).toBeVisible();
   // Un clic sur le ⓘ ouvre sa bulle SANS fermer la liste (le champ perdait le focus et la liste se refermait).
   await gris.locator('[data-role="info"]').click();

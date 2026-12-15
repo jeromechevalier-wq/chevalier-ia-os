@@ -41,9 +41,20 @@ begin
       raise exception 'Règle 6 : % n''a pas le déclencheur qui refuse DELETE', r.relname;
     end if;
     -- Règle 7 : chaque table a son journal automatique (sauf le journal lui-même et le registre, qui change par migration).
+    -- Exception NOMMÉE (081, Prévisionnel) : les tables `previsionnel_%` n'ont PAS de journal automatique, parce que journal_modifications est lu par d'autres rôles et
+    -- y copierait des salaires. Leur histoire est tenue par des tables en ajout seul et des colonnes qui / quand (test 81 : aucune ligne du module dans le journal).
     if r.relname not in ('journal_modifications', 'registre_tables', 'mode_emploi_objets', 'mode_emploi_champs')
+       -- 082 (exception nommée) : les tables de la trésorerie n'ont PAS de journal automatique (journal_modifications est lisible par n8n : des salaires s'y verraient) ;
+       -- leur historique propre est en ajout seul. Seule tresorerie_acces (aucun montant) garde le journal automatique. 083 : la septième table de données, tresorerie_reglages (le jour J), suit la même règle. 085 : tresorerie_copies (le journal des copies de nuit, ajout seul, aucun montant) est son propre journal : même exception.
+       and r.relname <> all (array['tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies'])
+       and r.relname not like 'previsionnel\_%'
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
+    end if;
+    -- ... et l'exception tient dans les DEUX sens : une table `previsionnel_%` qui reçoit un journal automatique fait échouer le test (fuite de salaires).
+    if r.relname like 'previsionnel\_%'
+       and exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
+      raise exception 'Règle 7 (exception 081) : % ne doit PAS avoir de journal automatique', r.relname;
     end if;
   end loop;
 
@@ -70,7 +81,13 @@ begin
 
   -- C2 : aucune autre règle de sécurité par ligne (ex. « lecture indicateurs USING (true) » d'avant) : la seule est celle de l'espace.
   select string_agg(p.polrelid::regclass::text || '.' || p.polname, ', ') into v_liste from pg_policy p
-    join pg_class c on c.oid = p.polrelid where c.relnamespace = 'public'::regnamespace and p.polname <> 'espace_courant';
+    join pg_class c on c.oid = p.polrelid where c.relnamespace = 'public'::regnamespace and p.polname <> 'espace_courant'
+     -- 082 (exception nommée) : la règle « restrictive » de la trésorerie (accès réservé à une liste de personnes), seulement sous ce nom, sur ces sept tables (083 ajoute tresorerie_reglages, 085 tresorerie_copies),
+     -- et seulement restrictive. Elle s'ajoute à la règle de l'espace, qui reste.
+     and not (p.polname = 'tresorerie_acces_ouvert' and not p.polpermissive and c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes',
+                                                                                              'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies'))
+     -- Exception NOMMÉE (081) : une seule autre règle, sur les tables `previsionnel_%` : restrictive, voie écran et rôle porte (le test 51 la lit mot pour mot).
+     and not (c.relname like 'previsionnel\_%' and p.polname = 'previsionnel_ecran_seulement' and not p.polpermissive);
   if v_liste is not null then raise exception 'C2 : règles en trop : %', v_liste; end if;
 
   -- C2 : toutes les vues en security_invoker.
@@ -156,6 +173,14 @@ begin
      and not (c.relname = 'factures_corrections' and a.attname in ('ligne_id', 'lot_id'))
      -- 075 : même exception : ligne_id désigne une ligne lue (et, à la migration suivante, une ligne ajoutée à la main) ; le cadenas de la table vérifie (test 75).
      and not (c.relname = 'lignes_facture_corrigees' and a.attname = 'ligne_id')
+     -- 079 : même exception que lot_id : appel_id ne désigne aucune table (il relie les lignes du journal d'un même appel, fait par la base) ; annule_id a sa clé.
+     and not (c.relname = 'journal_negociation' and a.attname = 'appel_id')
+     -- 088 : même exception que lot_id de 074 : reglages_ia.lot_id est l'identifiant d'un LOT de réglages (passage en bloc futur) ; il ne désigne aucune table.
+     and not (c.relname = 'reglages_ia' and a.attname = 'lot_id')
+     -- 091 : ecarts_causes.ecart_id désigne une ligne d'ecarts_lecture OU de factures_corrections (selon source_ecart) : pas de clé étrangère possible, le déclencheur ecarts_causes_garde vérifie (test 91).
+     and not (c.relname = 'ecarts_causes' and a.attname = 'ecart_id')
+     -- 092 : erreurs_connues_ecarts.ecart_id désigne une ligne d'ecarts_lecture OU de factures_corrections (selon source_ecart) : pas de clé étrangère possible ; le déclencheur ba_erreurs_connues_ecarts_garde vérifie qu'elle existe (test 92). erreur_id a sa clé : pas d'exception.
+     and not (c.relname = 'erreurs_connues_ecarts' and a.attname = 'ecart_id')
      and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any (k.conkey));
   if v_liste is not null then raise exception 'Règle 9 : colonnes sans clé étrangère : %', v_liste; end if;
 

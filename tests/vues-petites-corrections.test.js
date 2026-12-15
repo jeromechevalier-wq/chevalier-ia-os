@@ -49,12 +49,11 @@ test('N5.3 une erreur n\'est jamais gardée ; un recomptage après un geste (san
   await assert.rejects(lireNegociationsPartage(async () => { throw new Error('panne'); }));
   await new Promise((r) => setImmediate(r));
   assert.equal(await lireNegociationsPartage(async () => 7), 7);
-  const compter = (n) => ({ compter: async () => n });
-  const dits = [];
-  await recompterNegociations({ c: compter(5), annoncer: (_c, n) => dits.push(n), fournisseurs: () => {}, partage: true });
-  await recompterNegociations({ c: compter(6), annoncer: (_c, n) => dits.push(n), fournisseurs: () => {} });
-  await recompterNegociations({ c: compter(9), annoncer: (_c, n) => dits.push(n), fournisseurs: () => {}, partage: true });
-  assert.deepEqual(dits, [7, 6, 9]); // 1er : lecture partagée déjà là (7) ; 2e : neuve (6) ; 3e : la 2e a oublié la partagée, relit (9)
+  // N5 : le compteur de l'ancien écran n'existe plus ; un geste oublie la lecture partagée et recompte le menu des fournisseurs.
+  let recomptes = 0;
+  await recompterNegociations({ c: null, annoncer: () => {}, fournisseurs: () => { recomptes += 1; } });
+  assert.equal(recomptes, 1);
+  assert.equal(await lireNegociationsPartage(async () => 11), 11); // la lecture partagée a été oubliée par le geste : relue
 });
 
 test('N5.3 l\'écran ne prend la lecture du menu qu\'une fois : un retour sur l\'onglet relit pour de vrai', async () => {

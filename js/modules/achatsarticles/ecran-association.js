@@ -82,7 +82,7 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  * @returns {{ fermer: () => void }}
  */
 function construireAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
-  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null, mode = 'fenetre', libelleEnregistrer = 'Enregistrer', bloque = () => false, surEtat = null }) {
+  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null, mode = 'fenetre', libelleEnregistrer = 'Enregistrer', bloque = () => false, surEtat = null, raisonIA = undefined }) {
   const enOnglet = mode === 'onglet';
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
@@ -272,10 +272,15 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       h('div', { class: 'dg-colonne dg-colonne-gauche' }, rangerDans, blocDetails),
       h('div', { class: 'dg-colonne dg-colonne-droite' }, blocCourbe)));
   }
+  // 090 (SIA) : pourquoi l'IA propose ce groupe, et avec quelle confiance (jamais cachée : sans raison gardée, « – » + ⓘ). `raisonIA` absent = ce n'est pas une suggestion : rien n'est ajouté.
+  const MOTS_CONFIANCE = { haute: 'haute', moyenne: 'moyenne', basse: 'basse' };
+  const blocRaison = raisonIA === undefined ? null : h('p', { class: 'aide raison-ia', dataset: { role: 'raison-ia' } }, h('b', {}, 'Pourquoi : '),
+    raisonIA?.raison ? raisonIA.raison : valeurManquante('Aucune raison n’est gardée pour cette suggestion.', 'Pourquoi'),
+    ' · ', h('b', {}, 'Confiance : '), MOTS_CONFIANCE[raisonIA?.confiance] ?? valeurManquante('La confiance n’est pas gardée pour cette suggestion.', 'Confiance'));
   const formulaire = h('form', { class: 'fenetre-association formulaire-rapprochement', onsubmit: (e) => e.preventDefault(),
     // Entrée n'envoie JAMAIS rien : pas de bouton d'envoi dans le formulaire, et l'envoi implicite est neutralisé. Seuls les boutons agissent.
     onkeydown: (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.preventDefault(); } },
-  champs, blocComparaison, ...(enOnglet ? [] : [blocAlerteEcart]), blocConsequence, boiteGroupe, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur, ...(enOnglet ? [] : [blocCourbe])); // la courbe passe EN DERNIER (la bande, l'alerte, la confirmation et les erreurs restent sous le tableau)
+  ...(blocRaison ? [blocRaison] : []), champs, blocComparaison, ...(enOnglet ? [] : [blocAlerteEcart]), blocConsequence, boiteGroupe, blocVilles, blocMessage, blocConfirmation, blocRelecture, blocInfo, blocErreur, ...(enOnglet ? [] : [blocCourbe])); // la courbe passe EN DERNIER (la bande, l'alerte, la confirmation et les erreurs restent sous le tableau)
 
   // ---------------------------------------------------------------- calculs (reprennent ceux du code d'origine)
   function calculer() {

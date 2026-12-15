@@ -552,7 +552,7 @@ export function lignesAssociations(liste, c, tri, valeurSurcout = () => null) {
     return true
   }
   const acheteLigne = (l) => (Number.isFinite(l.achete) ? l.achete : 0)
-  return regrouperParAssociation(membres).map((l) => ({ ...l, ...poidsAssociation(l.articles), nbSuggeres: suggeres.get(l.referenceId) ?? 0 })).filter(garder).sort((a, b) => {
+  return regrouperParAssociation(membres).map((l) => ({ ...l, ...poidsAssociation(l.articles), nbSuggeres: suggeres.get(l.referenceId) ?? 0, valideSeul: true })).filter(garder).sort((a, b) => {
     switch (tri.critere) {
       case 'etat': return s * (a.nb - b.nb) || departage(a, b)
       case 'achete': return s * (acheteLigne(a) - acheteLigne(b)) || departage(a, b)

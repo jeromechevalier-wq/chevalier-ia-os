@@ -266,12 +266,20 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 5. La lecture (dernier en haut). Une ligne par événement ; pour un résultat, ses chiffres lus sur resultats_decisions.
+-- RÈGLE DE REJEU (079, 11/12/2026) : 079 ÉLARGIT cette vue (colonnes en plus à la fin). Rejouer 063 après elle ne doit pas la ramener en arrière (« create or replace view »
+-- refuse de retirer des colonnes) : elle n'est donc créée ici QUE si elle n'existe pas encore avec la colonne appel_id de 079.
+do $vue$ begin
+  if not exists (select 1 from pg_attribute a where a.attrelid = to_regclass('public.v_journal_negociation') and a.attname = 'appel_id' and not a.attisdropped) then
+    execute $v$
 create or replace view public.v_journal_negociation with (security_invoker = true) as
 select j.id, j.decision_id, j.article_fournisseur_id, j.type, j.ecrit_le, j.auteur, j.texte, j.reprise, j.par_ou, j.resultat_id,
        r.resultat, r.prix_obtenu, r.somme_remboursee, r.date_fin
   from public.journal_negociation j
   left join public.resultats_decisions r on r.id = j.resultat_id
  order by j.ecrit_le desc, j.id desc;
+    $v$;
+  end if;
+end $vue$;
 
 -- 050 : les lignes de structure s'écrivent dans l'espace modèle (structure_debut / structure_fin, 001).
 select public.structure_debut();

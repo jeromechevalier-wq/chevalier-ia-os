@@ -8,16 +8,23 @@
 //  - comptes_jerome_seul     : la Console, la connexion à la base, la saisie de la clé ClickSend, les réglages du Pilotage (jamais le bot) ;
 //  - super_admins            : outils MCP réservés (modifier_reglages_devis) ; un compte ne compte que s'il peut aussi se connecter au serveur ;
 //  - comptes_oauth_autorises : comptes qui peuvent connecter un assistant (claude.ai, ChatGPT) au MCP de la maison par l'écran de consentement ;
+//  - comptes_tresorerie      : comptes qui peuvent lire l'écran Trésorerie (avec les titulaires de comptes_jerome_seul) ; le serveur le contrôle avant la base, qui contrôle sa propre liste (tresorerie_acces). Vide = les titulaires seuls côté serveur ;
+//  - comptes_previsionnel    : comptes qui peuvent ouvrir le module Prévisionnel, dont les chiffres contiennent des salaires (avec les titulaires de comptes_jerome_seul) ; le serveur le contrôle à chaque action, avant d'ouvrir la base, qui contrôle son côté le rôle et la voie. Écrite seulement avec le SDK d'administration. Vide = les titulaires seuls ;
+//  - tresorerie_courriel_a, tresorerie_courriel_copie : adresses de l'e-mail du lundi de la Trésorerie (liste `a` vide = aucun envoi), plus tresorerie_courriel_jour (1 à 7, défaut 1) et tresorerie_courriel_heure (0 à 23, défaut 7) ;
 //  - proprietaire_par_defaut : propriétaire des fiches créées par un jeton « cia_… » (sans e-mail) sur le serveur de Jérôme ; vide = aucun ;
 //  - n8n_url                 : adresse de base du n8n de la maison (https://hôte, sans chemin) : veille, copie des workflows, contrôle des webhooks ;
-//  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture.
+//  - projet_plateforme_lie   : projet Google dont le serveur de Jérôme LIT la base (vue administrateur des automatisations) ; vide = aucune lecture ;
+//  - suggestions_ia_plafond_eur : nombre de 0,10 à 50, le plafond d'argent d'une passe de suggestions de l'IA (base/suggestions-articles.js ; 2 € si absent ou hors bornes).
+//  - lectures_ia_par_jour    : nombre entier, seulement pour changer la limite des factures lues par l'IA par jour (200, base/lecture-limite.js), par exemple le temps d'un gros import ; absent ou mal formé = 200.
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
 export const COLLECTION_REGLAGES_MAISON = 'reglages_maison';
 export const DOCUMENT_MAISON = 'maison';
 export const DUREE_CACHE_MS = 60_000;
-export const LISTES_COMPTES = Object.freeze(['comptes_autorises', 'comptes_jerome_seul', 'super_admins', 'comptes_oauth_autorises']);
+export const LISTES_COMPTES = Object.freeze(['comptes_autorises', 'comptes_jerome_seul', 'super_admins', 'comptes_oauth_autorises', 'comptes_tresorerie', 'comptes_previsionnel']);
+/** E-mail du lundi de la Trésorerie (PR 9) : deux listes d'adresses (destinataires, copie), lues comme les autres listes ; le serveur ne les écrit qu'aux personnes autorisées (base/tresorerie-courriel.js). */
+export const LISTES_COURRIEL_TRESORERIE = Object.freeze(['tresorerie_courriel_a', 'tresorerie_courriel_copie']);
 export const TEXTES = Object.freeze(['proprietaire_par_defaut', 'n8n_url', 'projet_plateforme_lie']);
 
 /** La fiche manque ou ne se lit pas : l'appelant REFUSE. */
@@ -37,6 +44,18 @@ export function validerReglagesMaison(brut) {
     if (!Array.isArray(v) || v.some((e) => typeof e !== 'string' || !EMAIL.test(e.trim()))) throw new ReglagesMaisonIndisponibles(`champ ${champ} mal formé (liste d'adresses e-mail attendue)`);
     sortie[champ] = Object.freeze(v.map((e) => e.trim().toLowerCase()));
   }
+  // E-mail du lundi : une valeur mal formée ne ferme JAMAIS les accès de la maison (elle ne concerne qu'un e-mail) : liste vide (aucun envoi) ou défaut, et un signal que la routine annonce (alerte « reglages »).
+  let malForme = false;
+  for (const champ of LISTES_COURRIEL_TRESORERIE) {
+    const v = brut[champ] ?? [];
+    if (!Array.isArray(v) || v.some((e) => typeof e !== 'string' || !EMAIL.test(e.trim()))) { malForme = true; sortie[champ] = Object.freeze([]); } else sortie[champ] = Object.freeze(v.map((e) => e.trim().toLowerCase()));
+  }
+  const borne = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
+  for (const [champ, min, max] of [['tresorerie_courriel_jour', 1, 7], ['tresorerie_courriel_heure', 0, 23]]) {
+    if (brut[champ] === undefined || brut[champ] === null) continue;
+    if (borne(brut[champ], min, max)) sortie[champ] = brut[champ]; else malForme = true;
+  }
+  if (malForme) sortie.tresorerie_courriel_mal_forme = true;
   for (const champ of TEXTES) {
     const v = brut[champ] ?? '';
     if (typeof v !== 'string') throw new ReglagesMaisonIndisponibles(`champ ${champ} mal formé (texte attendu)`);
@@ -51,6 +70,9 @@ export function validerReglagesMaison(brut) {
     sortie.n8n_url = `https://${u.hostname}`;
   }
   if (sortie.projet_plateforme_lie && !PROJET.test(sortie.projet_plateforme_lie)) throw new ReglagesMaisonIndisponibles('champ projet_plateforme_lie mal formé');
+  // Mal formé : ignoré, jamais un refus d'accès. Les bornes sont recontrôlées là où la valeur sert (base/lecture-limite.js, non copié sur la plateforme).
+  if (Number.isInteger(brut.lectures_ia_par_jour) && brut.lectures_ia_par_jour >= 0) sortie.lectures_ia_par_jour = brut.lectures_ia_par_jour;
+  if (typeof brut.suggestions_ia_plafond_eur === 'number' && brut.suggestions_ia_plafond_eur >= 0.1 && brut.suggestions_ia_plafond_eur <= 50) sortie.suggestions_ia_plafond_eur = brut.suggestions_ia_plafond_eur;
   return Object.freeze(sortie);
 }
 
@@ -103,11 +125,13 @@ export const comptesDe = (champ, lire = lireReglagesMaison) => async () => {
   try { return (await lire())[champ]; } catch { return []; }
 };
 
-/** Les quatre listes, prêtes à injecter. */
+/** Les listes, prêtes à injecter. */
 export const comptesAutorises = comptesDe('comptes_autorises');
 export const comptesJeromeSeul = comptesDe('comptes_jerome_seul');
 export const superAdmins = comptesDe('super_admins');
 export const comptesOauthAutorises = comptesDe('comptes_oauth_autorises');
+export const comptesTresorerie = comptesDe('comptes_tresorerie');
+export const comptesPrevisionnel = comptesDe('comptes_previsionnel');
 
 /**
  * Résout `comptes` (un tableau, pour les essais, ou une fonction asynchrone qui lit la fiche) en tableau. Une erreur = liste vide (refus).

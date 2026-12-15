@@ -66,12 +66,12 @@ test('P5.1 premier affichage : AUCUN onglet (plus d’onglet « Accueil »), ran
   expect(await plusClair(), 'autre thème').toBe(true);
 });
 
-test('P5.2 un clic sur « Négociations » puis « Prix en hausse » affiche la page SANS créer d’onglet ; la barre n’a pas bougé @smoke', async ({ page }) => {
+test('P5.2 un clic sur « Prix en hausse » (page hors famille) puis sur « Affaires » affiche la page SANS créer d’onglet ; la barre n’a pas bougé @smoke', async ({ page }) => {
   await ouvrirFournisseur(page, 'Alpha Matériaux');
-  await clicMenu(page, 'tableauachats/negociations');
-  expect(await noms(page)).toEqual([]); // page hors famille : aucune barre
-  await clicMenu(page, 'tableauachats/negociations');
   await clicMenu(page, 'tableauachats/prix-en-hausse');
+  expect(await noms(page)).toEqual([]); // page hors famille : aucune barre
+  await clicMenu(page, 'tableauachats/prix-en-hausse');
+  await clicMenu(page, 'crm/affaires');
   expect(await noms(page)).toEqual([]);
   await clicMenu(page, 'achatsfactures/liste');
   await expect.poll(() => noms(page)).toEqual(['Alpha Matéri…fiche à créer']); // l'onglet de la famille est toujours là, jamais un onglet de liste
@@ -193,7 +193,7 @@ test('P5.9 Retour vers l’adresse d’un onglet fermé : l’onglet de la chose
 
 test('P5.10 rechargement (O12) : rien n’est gardé (aucun onglet sur une page), rien dans localStorage ni sessionStorage ; un signet de chose marche', async ({ page }) => {
   await ouvrirFournisseur(page, 'Alpha Matériaux');
-  await clicMenu(page, 'tableauachats/negociations');
+  await clicMenu(page, 'tableauachats/prix-en-hausse');
   await page.reload();
   await expect(page.locator('.coquille')).toBeVisible();
   await expect(onglets(page)).toHaveCount(0);
@@ -210,7 +210,7 @@ test('P5.11 écran non converti (O13) : « Affaires » s’affiche sans onglet e
   await clicMenu(page, 'crm/affaires');
   await expect(page.getByRole('heading', { name: 'Affaires', level: 1 })).toBeVisible();
   await page.evaluate(() => document.querySelector('#contenu h1')?.setAttribute('data-marque', 'oui'));
-  await clicMenu(page, 'tableauachats/negociations');
+  await clicMenu(page, 'tableauachats/prix-en-hausse');
   await clicMenu(page, 'crm/affaires');
   await expect(page.getByRole('heading', { name: 'Affaires', level: 1 })).toBeVisible();
   expect(await page.evaluate(() => document.querySelector('#contenu h1')?.getAttribute('data-marque') ?? null)).toBeNull();

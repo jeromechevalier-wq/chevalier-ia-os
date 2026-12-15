@@ -15,8 +15,14 @@ const lire = (index, projet) => JSON.parse(execFileSync(process.execPath, [MANIF
 
 const AVANT_OS = Object.freeze({
   achatsLireFacturesCourrier: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 03/12/2026 (Courrier PR 7b : lecture planifiée des factures), compte déjà existant
+  achatsRelireAFond: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 14/12/2026 (relecture à fond RF-2, éteinte tant que RELECTURE_FOND_VERSION n est pas posée)
   automatisationsAdmin: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   courrierReleve: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 07/12/2026 (Courrier PR 5 : relève des boîtes), compte déjà existant
+  pontTresorerieRoutine: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 11/12/2026 (Trésorerie PR 2 : pont des Achats), compte déjà existant
+  pontTresorerieGeneration: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 12/12/2026 (Trésorerie PR 5 : création des lignes des dépenses qui reviennent), compte déjà existant
+  pontTresorerieControle: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 11/12/2026 (Trésorerie PR 2 : contrôle de nuit), compte déjà existant
+  tresorerieCopieControle: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 12/12/2026 (Trésorerie PR 8 : contrôle de la copie de nuit), compte déjà existant
+  tresorerieCourrielLundi: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 12/12/2026 (Trésorerie PR 9 : e-mail du lundi), compte déjà existant
   automatisationsDecider: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   automatisationsInterneHoraire: "automatisations-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   automatisationsRenommer: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",

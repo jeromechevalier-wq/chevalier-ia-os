@@ -6,11 +6,13 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
-import { lister_negociations_achat, noter_resultat_negociation_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
+import { lister_negociations_achat, noter_resultat_negociation_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS,
+  noter_appel_negociation_achat, annuler_contact_negociation_achat, decider_hausse_achat, mettre_a_negocier_facture_achat } from '../functions/src/mcp/outils/achats.js';
 import { COLONNES_JOURNAL_NEGOCIATION, COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, COLONNES_DISCUSSIONS_SUIVI, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, MESSAGE_TERMINEES_SANS_052, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE, TEXTES_MANQUANTS } from '../js/modules/achatscommun/negociations.js';
 import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
-import { service, fausseBase, donneesDeBase, EMAIL, id, F1 } from './_achats-essai.js';
+import { service, fausseBase, donneesDeBase, EMAIL, id, F1, FONCTIONS } from './_achats-essai.js';
+import { readFileSync } from 'node:fs';
 
 const D1 = id(801), D2 = id(802), D3 = id(803), D4 = id(804), D5 = id(805), RES = id(901);
 const contexte = (s, args, extra = {}) => ({ email: EMAIL, args, achats: () => s, reserverEcriture: async () => {}, ...extra });
@@ -49,7 +51,7 @@ const TOTAUX = () => [{ total: true, nb_a_negocier: 2, nb_negociees: 1, economie
   { total: false, nb_a_negocier: 1, nb_negociees: 0, economies_an: null, economies_an_moyen: null }];
 
 describe('048 + 052 : « À négocier » par l’assistant', () => {
-  test('3 sans nouvelles depuis : la plus récente de la décision, d’un contact ou d’une note ; à relancer au-delà de 30 jours ; sans journal : null avec sa raison', async () => {
+  test('3 N2-11 sans nouvelles depuis : la plus récente de la décision, d’un contact ou d’une note ; à relancer à partir de 7 jours (6 : pas encore) ; sans journal : null avec sa raison', async () => {
     const d = donneesDeBase();
     d.v_negociations = [neg(D1, { depuis: '2026-10-01' }), neg(D2, { depuis: '2026-10-01' })];
     d.v_discussions = [disc(D1, {}), disc(D2, { etat: 'en_discussion' })];
@@ -239,14 +241,14 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     const vrai = base.ouvrir;
     base.ouvrir = async (...a) => { const cx = await vrai(...a); const lire = cx.interroger; return { ...cx, interroger: async (sql, v) => (sql.includes('"noter_resultat_decision"') ? (base.journal.push({ sql, valeurs: v }), { rows: [{ valeur: RES }] }) : lire(sql, v)) }; };
     const { s } = service({ base });
-    const r = await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, resultat: 'obtenu', prixConvenu: 95 }, { acteur: { type: 'assistant', assistant: 'claude' } }));
+    const r = await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D1, prixConvenu: 95 }, { acteur: { type: 'assistant', assistant: 'claude' } }));
     assert.deepEqual(r, { ok: true, decisionId: D1, resultat: 'obtenu', resultatId: RES });
     const appels = base.journal.filter((j) => j.sql.includes('"noter_resultat_decision"'));
     assert.equal(appels.length, 1);
     assert.deepEqual(appels[0].valeurs, [D1, 'obtenu', 95, null, null, EMAIL]);
-    // Refusé : ni prix, ni date, ni note blanche.
-    await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D4, resultat: 'refuse', note: 'Le fournisseur ne baisse pas' }));
-    assert.deepEqual(base.journal.filter((j) => j.sql.includes('"noter_resultat_decision"'))[1].valeurs, [D4, 'refuse', null, null, 'Le fournisseur ne baisse pas', EMAIL]);
+    // 079 : plus de refus ; « le fournisseur ne baisse pas » = le prix qu'on va payer, noté comme un accord.
+    await noter_resultat_negociation_achat.executer(contexte(s, { decisionId: D4, prixConvenu: 100, note: 'Le fournisseur ne baisse pas' }));
+    assert.deepEqual(base.journal.filter((j) => j.sql.includes('"noter_resultat_decision"'))[1].valeurs, [D4, 'obtenu', 100, null, 'Le fournisseur ne baisse pas', EMAIL]);
   });
 
   test('NG-M5 les outils : lecture pour les profils de lecture, écriture pour les profils d’écriture ; schéma strict (prixConvenu, sommeRemboursee) ; les descriptions demandent l’accord', () => {
@@ -255,12 +257,12 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     assert.equal(noter_resultat_negociation_achat.stricte, true);
     assert.equal(lister_negociations_achat.stricte, true);
     const schema = z.strictObject(noter_resultat_negociation_achat.schema);
-    const bon = { decisionId: D1, resultat: 'obtenu', prixConvenu: 95, sommeRemboursee: 50, dateFin: '2027-03-31', note: 'Valable 3 mois' };
+    const bon = { decisionId: D1, prixConvenu: 95, sommeRemboursee: 50, dateFin: '2027-03-31', note: 'Valable 3 mois' };
     assert.equal(schema.safeParse(bon).success, true);
-    assert.equal(schema.safeParse({ decisionId: D1, resultat: 'refuse' }).success, true);
-    assert.equal(schema.safeParse({ decisionId: D1, resultat: 'obtenu', prixConvenu: 95 }).success, true, 'la somme est facultative');
-    for (const mauvais of [{ ...bon, resultat: 'avoir' }, { ...bon, prixConvenu: 0 }, { ...bon, sommeRemboursee: 0 }, { ...bon, sommeRemboursee: -5 }, { ...bon, dateFin: '31/03/2027' }, { ...bon, note: '' },
-      { ...bon, note: 'x'.repeat(20_001) }, { ...bon, qui: 'pirate@exemple.test' }, { ...bon, decisionId: '1 or 1=1' }, { decisionId: D1, resultat: 'obtenu', prixObtenu: 95 }]) {
+    assert.equal(schema.safeParse({ decisionId: D1, prixConvenu: 95 }).success, true, 'la somme est facultative');
+    // 079 (N2-12) : plus de « resultat » (ni refus) ; le prix convenu est obligatoire.
+    for (const mauvais of [{ decisionId: D1, resultat: 'refuse' }, { ...bon, resultat: 'obtenu' }, { decisionId: D1 }, { ...bon, prixConvenu: 0 }, { ...bon, sommeRemboursee: 0 }, { ...bon, sommeRemboursee: -5 }, { ...bon, dateFin: '31/03/2027' }, { ...bon, note: '' },
+      { ...bon, note: 'x'.repeat(20_001) }, { ...bon, qui: 'pirate@exemple.test' }, { ...bon, decisionId: '1 or 1=1' }, { decisionId: D1, prixObtenu: 95 }]) {
       assert.equal(schema.safeParse(mauvais).success, false, JSON.stringify(mauvais).slice(0, 80));
     }
     assert.match(noter_resultat_negociation_achat.description, /accord/);
@@ -311,5 +313,71 @@ describe('048 + 052 : « À négocier » par l’assistant', () => {
     assert.equal(parId.get(D3).raisonEnJeu, TEXTES_MANQUANTS.decisionRemplacee);
     assert.equal(parId.get(D4).raisonEnJeuMoyen, RAISONS_SURCOUT.C4.texte);
     for (const x of r.negociations) assert.ok(x.enJeuAn !== null || x.raisonEnJeu, `${x.decisionId} : un montant ou une raison`);
+  });
+});
+
+describe('079 (N2) : noter un appel et annuler un contact par l’assistant ; plus de refus proposé', () => {
+  const FOU = id(701), APPEL = id(951);
+  const FONCTIONS_079 = [...FONCTIONS,
+    { nom: 'noter_appel_fournisseur', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_note', 'p_prix', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'jsonb', 'text', 'uuid'] },
+    { nom: 'annuler_contacts_groupes', ensemble: false, composite: false, vide: true, noms: ['p_decision_ids', 'p_qui', 'p_appel_id', 'p_qui_id'], modes: [], types: ['uuid[]', 'text', 'uuid', 'uuid'] },
+  ];
+  /** Une base avec 079 : chaque appel à `nom` est noté et rend `rendu`. */
+  const baseAvec = (nom, rendu, fonctions = FONCTIONS_079) => {
+    const base = fausseBase({ fonctions });
+    const vrai = base.ouvrir;
+    base.ouvrir = async (...a) => { const cx = await vrai(...a); const lire = cx.interroger; return { ...cx, interroger: async (sql, v) => (sql.includes(`"${nom}"`) ? (base.journal.push({ sql, valeurs: v }), { rows: [{ valeur: rendu }] }) : lire(sql, v)) }; };
+    return base;
+  };
+
+  test('N2-13 noter_appel_negociation_achat : une seule fonction de la base, par la porte, qui = la personne, par où = assistant:claude ; rend le résumé par article', async () => {
+    const base = baseAvec('noter_appel_fournisseur', { appel_id: APPEL, articles: [{ decision_id: D1, ferme: true, prix: 102, a_relancer_le: null }, { decision_id: D2, ferme: false, prix: null, a_relancer_le: '2026-12-18' }] });
+    const { s } = service({ base });
+    const r = await noter_appel_negociation_achat.executer(contexte(s, { fournisseurId: FOU, note: 'Baisse sur le ciment, rien sur le treillis', prix: [{ decisionId: D1, prix: 102 }] },
+      { acteur: { type: 'assistant', assistant: 'claude' } }));
+    assert.deepEqual(r, { ok: true, fournisseurId: FOU, appelId: APPEL, articles: [{ decisionId: D1, ferme: true, prixConvenu: 102, aRelancerLe: null }, { decisionId: D2, ferme: false, prixConvenu: null, aRelancerLe: '2026-12-18' }] });
+    const appels = base.journal.filter((j) => j.sql.includes('"noter_appel_fournisseur"'));
+    assert.equal(appels.length, 1);
+    assert.deepEqual(appels[0].valeurs, [FOU, 'Baisse sur le ciment, rien sur le treillis', JSON.stringify([{ decision_id: D1, prix: 102 }]), EMAIL]);
+    // Une note seule : pas de prix envoyé.
+    await noter_appel_negociation_achat.executer(contexte(s, { fournisseurId: FOU, note: 'Rappeler lundi' }));
+    assert.deepEqual(base.journal.filter((j) => j.sql.includes('"noter_appel_fournisseur"'))[1].valeurs, [FOU, 'Rappeler lundi', null, EMAIL]);
+    // Schéma strict ; profils d'écriture ; ajouté à la fin des outils.
+    const schema = z.strictObject(noter_appel_negociation_achat.schema);
+    assert.equal(schema.safeParse({ fournisseurId: FOU, prix: [{ decisionId: D1, prix: 120 }] }).success, true, 'un prix plus cher passe');
+    for (const m of [{ fournisseurId: FOU, note: '' }, { fournisseurId: FOU, prix: [{ decisionId: D1, prix: 0 }] }, { fournisseurId: FOU, prix: [{ decisionId: D1, prix: 5, qui: 'x' }] },
+      { fournisseurId: FOU, note: 'ok', email: 'pirate@exemple.test' }, { note: 'ok' }]) assert.equal(schema.safeParse(m).success, false, JSON.stringify(m));
+    for (const o of [noter_appel_negociation_achat, annuler_contact_negociation_achat]) {
+      assert.deepEqual(o.profils, [...PROFILS_ECRITURE_ACHATS]);
+      assert.equal(o.stricte, true);
+    }
+    assert.deepEqual(OUTILS_ACHATS.slice(-2), [noter_appel_negociation_achat, annuler_contact_negociation_achat]);
+    assert.match(noter_appel_negociation_achat.description, /obtiens son accord/);
+    assert.match(noter_appel_negociation_achat.description, /Un prix plus cher que le dernier payé est accepté/);
+  });
+
+  test('N2-09 annuler_contact_negociation_achat : annuler_contacts_groupes avec UNE décision, par la porte ; base sans 079 : la phrase « pas encore installée »', async () => {
+    const base = baseAvec('annuler_contacts_groupes', null);
+    const { s } = service({ base });
+    const r = await annuler_contact_negociation_achat.executer(contexte(s, { decisionId: D1 }, { acteur: { type: 'assistant', assistant: 'claude' } }));
+    assert.deepEqual(r, { ok: true, decisionId: D1 });
+    assert.deepEqual(base.journal.filter((j) => j.sql.includes('"annuler_contacts_groupes"'))[0].valeurs, [[D1], EMAIL]);
+    const { s: sans } = service({ base: fausseBase() });
+    await assert.rejects(annuler_contact_negociation_achat.executer(contexte(sans, { decisionId: D1 })), /La note d’appel n’est pas encore installée/);
+    await assert.rejects(noter_appel_negociation_achat.executer(contexte(sans, { fournisseurId: FOU, note: 'x' })), /La note d’appel n’est pas encore installée/);
+  });
+
+  test('N2-14 plus aucune description ne propose de noter un refus ; la relance dit 7 jours partout ; le filtre « refusee » reste, décrit comme ancien', () => {
+    const toutes = OUTILS_ACHATS.map((o) => `${o.description} ${JSON.stringify(Object.keys(o.schema ?? {}))}`).join(' ');
+    assert.doesNotMatch(toutes, /Le fournisseur refuse|ou refuse \(|accord ou refus|ou un refus du fournisseur/);
+    assert.equal('resultat' in noter_resultat_negociation_achat.schema, false);
+    assert.match(noter_resultat_negociation_achat.description, /Il n'y a pas de refus à noter/);
+    assert.match(decider_hausse_achat.description, /une négociation déjà terminée, la nouvelle ligne/);
+    assert.doesNotMatch(mettre_a_negocier_facture_achat.description, /un refus noté/);
+    assert.match(lister_negociations_achat.description, /anciennes négociations terminées sans nouveau prix/);
+    assert.doesNotMatch(toutes, /30 jours/);
+    const ici = new URL('../', import.meta.url);
+    assert.doesNotMatch(readFileSync(new URL('js/modules/achatsarticles/vue-negociations.js', ici), 'utf8'), /30 jours/);
+    assert.match(readFileSync(new URL('docs/modules-achats.md', ici), 'utf8'), /à partir de 7 jours/);
   });
 });

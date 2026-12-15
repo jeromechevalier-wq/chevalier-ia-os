@@ -13,7 +13,6 @@ export const COLONNES_AVOIRS = Object.freeze(['decision_id', 'fournisseur_id', '
 
 export const TEXTES_AVOIR = Object.freeze({
   libelle: 'Avoir envisageable',
-  total: 'Avoir envisageable chez ce fournisseur',
   aDemander: 'À demander au fournisseur : rien ne dit qu’il l’accordera.',
   absente: 'Ce calcul n’est pas encore disponible dans cet espace.',
   panne: 'Ce calcul n’a pas pu être lu : réessaie en rouvrant la fiche.',
@@ -164,22 +163,12 @@ function bulle(blocs, total) {
   ].filter(Boolean) });
 }
 
-/** La rangée sous un article du tableau (`colonnes` : la largeur du tableau). */
-export function rangeeAvoir(modele, decisionId, colonnes = 5) {
-  const a = modele?.parDecision.get(decisionId);
-  if (!a) return null;
-  return h('tr', { dataset: { role: 'avoir-article', decision: decisionId } }, h('td', { colSpan: colonnes, class: 'nf-avoir' },
-    `${TEXTES_AVOIR.libelle} : `,
-    a.total === null ? valeurManquante(a.pourquoi, TEXTES_AVOIR.libelle)
-      : [h('strong', { dataset: { role: 'avoir-montant' } }, eurosCalcul(a.total)), a.precision ? ` (${a.precision}) ` : ' ', bulle([[null, a]], a.total)]));
-}
-
-/** La ligne du total du fournisseur. */
-export function totalAvoir(modele) {
-  if (!modele?.parDecision.size) return null;
-  const sans = modele.nbSans && modele.total !== null ? ` · ${modele.nbSans} ${modele.nbSans > 1 ? 'articles sans calcul' : 'article sans calcul'}` : '';
-  return h('p', { class: 'nf-avoir-total', dataset: { role: 'avoir-fournisseur' } },
-    `${TEXTES_AVOIR.total} : `,
-    modele.total === null ? valeurManquante(modele.pourquoiTotal, TEXTES_AVOIR.total)
-      : [h('strong', {}, eurosCalcul(modele.total)), sans, ' ', bulle([...modele.parDecision.values()].map((a) => [a.nom, a]), modele.total)]);
+/**
+ * Le chiffre « Avoir envisageable » du haut du cadre : { valeur, info (le ⓘ du détail, à côté du libellé, ou null), sous }. Sans aucun montant : « – ⓘ » (une seule bulle).
+ */
+export function chiffreAvoir(modele) {
+  if (!modele?.parDecision.size) return { valeur: valeurManquante(TEXTES_AVOIR.sansNegociationFournisseur, TEXTES_AVOIR.libelle), info: null, sous: null };
+  if (modele.total === null) return { valeur: valeurManquante(modele.pourquoiTotal, TEXTES_AVOIR.libelle), info: null, sous: null };
+  const seul = modele.parDecision.size === 1 ? [...modele.parDecision.values()][0] : null;
+  return { valeur: h('strong', {}, eurosCalcul(modele.total)), info: bulle([...modele.parDecision.values()].map((a) => [a.nom, a]), modele.total), sous: seul?.precision || (modele.nbSans ? texteSansCalcul(modele.nbSans) : null) };
 }

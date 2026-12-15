@@ -10,6 +10,7 @@
 import { z } from 'zod';
 import { emettreLienDepot, DUREE_DEPOT_MS, TAILLE_DEPOT_MAX_OCTETS } from '../../coeur/depot-lien.js';
 import { voieDeLAssistant } from '../voie-assistant.js';
+import { rechercher_achats } from './recherche-achats.js';
 
 export const PROFILS_LECTURE_ACHATS = Object.freeze(['lecture', 'ecriture', 'complet']);
 export const PROFILS_ECRITURE_ACHATS = Object.freeze(['ecriture', 'complet']);
@@ -41,7 +42,7 @@ export const lister_factures_achat = {
   nom: 'lister_factures_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les factures d'ACHAT de la maison (factures des fournisseurs), les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), archivees (faux par défaut : seulement les non archivées), fournisseur (texte contenu dans le nom), chantierId. limite : 50 par défaut, 100 au plus ; page : 1, 2… Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar, archiveeLe, archiveePar ; ${TEST_LU}), total exact, incomplet (vrai s'il reste des pages : jamais une liste coupée en silence) et un message. decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
+  description: `Liste les factures d'ACHAT de la maison (factures des fournisseurs), les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), archivees (faux par défaut : seulement les non archivées), fournisseur (texte contenu dans le nom), chantierId. limite : 50 par défaut, 100 au plus ; page : 1, 2… Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar, archiveeLe, archiveePar ; ${TEST_LU} ; corrigee : vrai (sinon absent) si des valeurs lues ont été corrigées à la main, le détail est dans lire_facture_achat), total exact, incomplet (vrai s'il reste des pages : jamais une liste coupée en silence) et un message. decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
   schema: {
     statut: z.enum(['a_valider', 'acceptee', 'refusee']).optional().describe('Statut des factures : a_valider, acceptee ou refusee.'),
     archivees: z.boolean().optional().describe('Vrai : seulement les factures archivées. Faux (défaut) : seulement les non archivées.'),
@@ -57,7 +58,7 @@ export const lire_facture_achat = {
   nom: 'lire_facture_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lit UNE facture d'achat : ses champs, son chantier, son agence (avec l'entreprise), ses lignes (quand la facture les imprime : prixCatalogueHt = la colonne « Prix un. », prixUnitaireHt restant le prix net ; ecoContributionUnitaireHt), bons (les bons de livraison ou de retour relevés sur la facture, avec les positions premiereLigne à derniereLigne de leurs lignes ; absent = pas relevés, ne pas inventer de numéro), les vérifications automatiques (les mêmes que l'écran) et les alertes à montrer avant d'accepter. depassementsPrix : les lignes de CETTE facture plus chères que le prix de référence de leur article, c'est-à-dire le prix convenu avec le fournisseur (genre negocie) ou un prix que la personne avait accepté sans négocier (genre accepte) ; pour chacune : ligneId, designation, fournisseur, unite, prixReference, fixeLe (le jour où ce prix a été fixé), dateFin (une simple information : elle ne change rien), prixFacture, quantiteFacturee, ecartUnitaire, ecartMontant (l'écart sur la facture) et ecartPct ; liste vide si rien ne dépasse. Exemple : prix de référence 95 €, facturé 100 € pour 10 unités → écart 5 € par unité, 50 € sur la facture. Si elle n'est pas vide, dis-le à la personne avant qu'elle décide de la facture : elle peut mettre la ligne « À négocier » (mettre_a_negocier_facture_achat) ou accepter le nouveau prix (accepter_prix_facture_achat). Rend aussi un lien vers le PDF (lienPdf, valable 10 minutes : à donner à la personne, jamais à recopier ailleurs) ou pdf: 'absent'. facture.${TEST_LU} decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
+  description: `Lit UNE facture d'achat : ses champs, son chantier, son agence (avec l'entreprise), ses lignes (quand la facture les imprime : prixCatalogueHt = la colonne « Prix un. », prixUnitaireHt restant le prix net ; ecoContributionUnitaireHt), bons (les bons de livraison ou de retour relevés sur la facture, avec les positions premiereLigne à derniereLigne de leurs lignes ; absent = pas relevés, ne pas inventer de numéro), les vérifications automatiques (les mêmes que l'écran) et les alertes à montrer avant d'accepter. Les valeurs rendues sont les valeurs AFFICHÉES (corrigées à la main, sinon lues par l'IA), facture.siren et facture.siret compris. corrections : les corrections en vigueur (champ, ligneId, valeurLue par l'IA, valeur corrigée, qui, quand, parOu) ; liste vide si rien n'est corrigé. Chaque ligne porte ligneId et, selon le cas, ajouteeALaMain, ligneIgnoree (ligne vide : elle ne compte pas) et valeursLues (ce que l'IA avait lu pour les champs corrigés). depassementsPrix : les lignes de CETTE facture plus chères que le prix de référence de leur article, c'est-à-dire le prix convenu avec le fournisseur (genre negocie) ou un prix que la personne avait accepté sans négocier (genre accepte) ; pour chacune : ligneId, designation, fournisseur, unite, prixReference, fixeLe (le jour où ce prix a été fixé), dateFin (une simple information : elle ne change rien), prixFacture, quantiteFacturee, ecartUnitaire, ecartMontant (l'écart sur la facture) et ecartPct ; liste vide si rien ne dépasse. Exemple : prix de référence 95 €, facturé 100 € pour 10 unités → écart 5 € par unité, 50 € sur la facture. Si elle n'est pas vide, dis-le à la personne avant qu'elle décide de la facture : elle peut mettre la ligne « À négocier » (mettre_a_negocier_facture_achat) ou accepter le nouveau prix (accepter_prix_facture_achat). Rend aussi un lien vers le PDF (lienPdf, valable 10 minutes : à donner à la personne, jamais à recopier ailleurs) ou pdf: 'absent'. facture.${TEST_LU} decidePar / archiveePar : e-mail de la personne qui a décidé ou archivé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
   schema: { factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).') },
   executer: (contexte) => service(contexte).lireFacture({ email: contexte.email, factureId: contexte.args.factureId }),
 };
@@ -78,7 +79,7 @@ export const lister_agences_achat = {
   nom: 'lister_agences_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les agences des fournisseurs (établissements, avec leur entreprise) : il en faut une pour accepter une facture (valider_facture_achat). Par défaut, seulement celles qu'on peut choisir (actives et non fusionnées) ; toutes : vrai pour les voir toutes. siren : 9 chiffres ; recherche : texte cherché dans le nom de l'entreprise, de l'agence, la ville ou le SIRET. Si le fournisseur n'a pas d'agence, crée-la avec creer_agence_achat (après accord de la personne). ${MODE_EMPLOI} Lecture seule. ${CONSIGNE}`,
+  description: `Liste les agences des fournisseurs (établissements, avec leur entreprise) : il en faut une pour accepter une facture (valider_facture_achat). Par défaut, seulement celles qu'on peut choisir (actives et non fusionnées) ; toutes : vrai pour les voir toutes. siren : 9 chiffres ; recherche : texte cherché dans le nom de l'entreprise, de l'agence, la ville ou le SIRET. Si le fournisseur n'a pas d'agence, crée-la avec creer_agence_achat (après accord de la personne). Pour les contacts d'un fournisseur (nom, téléphone, e-mail) : lister_contacts_fournisseur_achat. ${MODE_EMPLOI} Lecture seule. ${CONSIGNE}`,
   schema: {
     recherche: z.string().min(1).max(80).optional().describe('Texte cherché dans le nom de l\'entreprise, de l\'agence, la ville ou le SIRET.'),
     siren: z.string().regex(/^\d{9}$/, 'SIREN : 9 chiffres.').optional().describe('SIREN de l\'entreprise (9 chiffres).'),
@@ -91,7 +92,7 @@ export const valider_facture_achat = {
   nom: 'valider_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `ACCEPTE une facture d'achat « à valider ». agenceId est obligatoire (lister_agences_achat) ; chantierId facultatif (un chantier ouvert : lister_chantiers_achat ; sans chantier, la facture se relie plus tard avec relier_facture_achat_chantier). Le serveur recalcule lui-même les vérifications, comme l'écran : s'il y a des alertes, il refuse et les liste ; montre-les à la personne et, seulement si elle confirme, rappelle l'outil avec un motif (3 à 500 caractères) qui explique pourquoi elle accepte quand même. Demande toujours l'accord de la personne avant d'accepter. ${NON_ANNULABLE}`,
+  description: `ACCEPTE une facture d'achat « à valider ». agenceId est obligatoire (lister_agences_achat) ; chantierId facultatif (un chantier ouvert : lister_chantiers_achat ; sans chantier, la facture se relie plus tard avec relier_facture_achat_chantier). Le serveur recalcule lui-même les vérifications, comme l'écran : s'il y a des alertes, il refuse et les liste ; montre-les à la personne et, seulement si elle confirme, rappelle l'outil avec un motif (3 à 500 caractères) qui explique pourquoi elle accepte quand même. Le SIRET du fournisseur est seulement relu sur la facture (présent, valide). Demande toujours l'accord de la personne avant d'accepter. ${NON_ANNULABLE}`,
   schema: {
     factureId: uuid.describe('Identifiant de la facture.'),
     agenceId: uuid.describe('Agence du fournisseur (obligatoire, voir lister_agences_achat).'),
@@ -190,7 +191,7 @@ export const decider_hausse_achat = {
   nom: 'decider_hausse_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Décide d'une hausse de prix d'un article d'achat : ${DECISIONS_HAUSSE_MOTS}. AVANT d'appeler : montre à la personne le fournisseur, l'article, le premier et le dernier prix et la variation (lister_hausses_achat), puis demande-lui son choix et son accord ; ne décide jamais seul. ATTENTION avec acceptee : si l'article a une négociation en cours (« À négocier » ou « En négociation », voir lister_negociations_achat), accepter le prix la CLÔT, sans retour possible : dis-le à la personne et obtiens son accord AVANT d'appeler. ATTENTION avec a_negocier : si l'article a une négociation déjà terminée (accord ou refus), la nouvelle ligne la REMPLACE et ses économies ne sont plus comptées : préviens la personne et obtiens son accord AVANT d'appeler. Après a_negocier : la personne contacte le fournisseur elle-même, puis noter_contact_negociation_achat (la ligne passe « En négociation »), puis noter_resultat_negociation_achat ; le résultat peut aussi être noté sans passer par le contact. dateDernier et prixDernier : exactement ceux rendus par lister_hausses_achat ; si le prix a changé entre-temps, la base refuse (relis la liste et remontre le prix). ${HAUSSE_REGLES} ${NON_ANNULABLE}`,
+  description: `Décide d'une hausse de prix d'un article d'achat : ${DECISIONS_HAUSSE_MOTS}. AVANT d'appeler : montre à la personne le fournisseur, l'article, le premier et le dernier prix et la variation (lister_hausses_achat), puis demande-lui son choix et son accord ; ne décide jamais seul. ATTENTION avec acceptee : si l'article a une négociation en cours (« À négocier » ou « En négociation », voir lister_negociations_achat), accepter le prix la CLÔT, sans retour possible : dis-le à la personne et obtiens son accord AVANT d'appeler. ATTENTION avec a_negocier : si l'article a une négociation déjà terminée, la nouvelle ligne la REMPLACE et ses économies ne sont plus comptées : préviens la personne et obtiens son accord AVANT d'appeler. Après a_negocier : la personne contacte le fournisseur elle-même, puis noter_contact_negociation_achat (la ligne passe « En négociation »), puis noter_resultat_negociation_achat ; le résultat peut aussi être noté sans passer par le contact. dateDernier et prixDernier : exactement ceux rendus par lister_hausses_achat ; si le prix a changé entre-temps, la base refuse (relis la liste et remontre le prix). ${HAUSSE_REGLES} ${NON_ANNULABLE}`,
   schema: {
     articleFournisseurId: uuid.describe('Identifiant de l\'article du fournisseur (voir lister_hausses_achat).'),
     decision: z.enum(['acceptee', 'a_negocier']).describe('Le choix de la personne : acceptee ou a_negocier.'),
@@ -205,15 +206,15 @@ export const decider_hausse_achat = {
  * « À négocier » (048 + 052, PR 3b du 03/12/2026) : une seule notion, que la hausse vienne d'un article en hausse ou d'une ligne de facture. Mots communs aux outils.
  * Les consignes pour l'assistant vivent ICI (descriptions et réponses des outils), jamais dans un texte à coller chez lui.
  */
-const NEGOCIATION_REGLES = 'Une ligne « À négocier » naît d\'une hausse de prix (decider_hausse_achat, a_negocier) ou d\'une ligne de facture plus chère que le prix de référence (mettre_a_negocier_facture_achat). Le prix de référence d\'un article est le dernier prix qu\'on a accepté ou convenu avec le fournisseur ; on le dit toujours « prix de référence ». RIEN n\'est envoyé au fournisseur : la personne le contacte elle-même, puis note le contact et le résultat. États (etat, libelleEtat) : a_negocier (« À négocier » : le fournisseur n\'est pas encore contacté), en_discussion (« En négociation » : la personne a noté qu\'elle a contacté le fournisseur, pas encore de résultat). Une NOTE DE SUIVI (noteSuivi, écrite avec noter_suivi_negociation_achat) garde ce qui s\'est passé sans résultat (« e-mail envoyé le 3 déc. ») : elle ne change pas l\'état et ne compte pas comme un contact ; une fois le résultat noté, la note se met dans le résultat. Une ligne « À négocier » ou « En négociation » est à relancer (aRelancer) quand elle est sans nouvelles depuis PLUS de 30 jours : joursSansNouvelles compte les jours depuis la plus récente de la décision, d\'un contact ou d\'une note de suivi (une note remet à zéro) ; aRelancer vaut null quand ces dates n\'ont pas pu être lues (raisonSansNouvelles le dit : ne conclus rien). Autres états : accord (« Terminé » à un prix convenu, et peut-être une somme remboursée ; ce prix devient le prix de référence de l\'article), refusee (« Terminé » sans nouveau prix : le fournisseur refuse, le surcoût reste), terminee (« Terminé » : la décision a été remplacée). Un accord sans changement de prix (par exemple seulement une somme remboursée) : prixConvenu est le prixReference de la ligne, jamais prixAvant (prixAvant est le prix en hausse : le prendre ferait passer la hausse pour le prix de référence et les prochaines factures ne sonneraient plus) ; sans prixReference, demande le prix à la personne. dateFin est « Accord valable jusqu\'au » : une simple information affichée, elle ne change rien (ni l\'état, ni les économies, ni les alertes). Les prix sont dans l\'unité du prix (unite ; l\'unité de référence quand l\'article est rapproché) : le prix convenu se donne dans la MÊME unité que prixAvant. « En jeu sur un an » : les économies d\'un accord, le surcoût d\'une ligne à négocier ou refusée, rien pour une terminée ; deux montants, au dernier prix (enJeuAn) et au prix moyen d\'avant (enJeuAnMoyen) ; quand un montant manque, raisonEnJeu / raisonEnJeuMoyen disent pourquoi (mêmes mots que l\'écran).';
+const NEGOCIATION_REGLES = 'Une ligne « À négocier » naît d\'une hausse de prix (decider_hausse_achat, a_negocier) ou d\'une ligne de facture plus chère que le prix de référence (mettre_a_negocier_facture_achat). Le prix de référence d\'un article est le dernier prix qu\'on a accepté ou convenu avec le fournisseur ; on le dit toujours « prix de référence ». RIEN n\'est envoyé au fournisseur : la personne le contacte elle-même, puis note le contact et l\'appel (noter_appel_negociation_achat : une note pour toutes les négociations ouvertes du fournisseur, et le prix qu\'il a donné pour un article). Il n\'y a PAS de refus à noter : quand le fournisseur ne baisse pas, le prix à noter est celui qu\'on va payer (le dernier prix facturé). Un prix plus cher que le dernier payé est accepté. États (etat, libelleEtat) : a_negocier (« À négocier » : le fournisseur n\'est pas encore contacté), en_discussion (« En négociation » : la personne a noté qu\'elle a contacté le fournisseur, pas encore de résultat). Une NOTE DE SUIVI (noteSuivi, écrite avec noter_suivi_negociation_achat) garde ce qui s\'est passé sans résultat (« e-mail envoyé le 3 déc. ») : elle ne change pas l\'état et ne compte pas comme un contact ; une fois le résultat noté, la note se met dans le résultat. Une ligne « À négocier » ou « En négociation » est à relancer (aRelancer) quand elle est sans nouvelles depuis 7 jours ou plus : joursSansNouvelles compte les jours depuis la plus récente de la décision, d\'un contact ou d\'une note de suivi (une note, une note d\'appel aussi, remet à zéro ; un contact annulé ne compte pas) ; aRelancer vaut null quand ces dates n\'ont pas pu être lues (raisonSansNouvelles le dit : ne conclus rien). Autres états : accord (« Terminé » à un prix convenu, et peut-être une somme remboursée ; ce prix devient le prix de référence de l\'article), refusee (« Terminé » sans nouveau prix : anciennes négociations terminées sans nouveau prix, le surcoût reste ; on n\'en note plus de nouvelles), terminee (« Terminé » : la décision a été remplacée). Un accord sans changement de prix (par exemple seulement une somme remboursée) : prixConvenu est le prixReference de la ligne, jamais prixAvant (prixAvant est le prix en hausse : le prendre ferait passer la hausse pour le prix de référence et les prochaines factures ne sonneraient plus) ; sans prixReference, demande le prix à la personne. dateFin est « Accord valable jusqu\'au » : une simple information affichée, elle ne change rien (ni l\'état, ni les économies, ni les alertes). Les prix sont dans l\'unité du prix (unite ; l\'unité de référence quand l\'article est rapproché) : le prix convenu se donne dans la MÊME unité que prixAvant. « En jeu sur un an » : les économies d\'un accord, le surcoût d\'une ligne à négocier ou terminée sans nouveau prix (refusee), rien pour une terminée ; deux montants, au dernier prix (enJeuAn) et au prix moyen d\'avant (enJeuAnMoyen) ; quand un montant manque, raisonEnJeu / raisonEnJeuMoyen disent pourquoi (mêmes mots que l\'écran).';
 
 export const lister_negociations_achat = {
   nom: 'lister_negociations_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les lignes « À négocier » des achats (Tableau de bord > Négociations), ce qui est le plus en jeu d'abord sur la page rendue. Si la liste est coupée (incomplet), la page garde les lignes les plus récentes : relance avec fournisseur ou un filtre plus précis. filtre : en_cours (défaut : à négocier, en négociation et accords notés (affichés « Terminé ») : a_negocier, en_discussion et accord), a_negocier, en_discussion, accord, refusee, terminee, toutes ; fournisseur : un texte que le nom du fournisseur contient. Réponse : negociations (decisionId, articleFournisseurId, fournisseur, designation, unite, etat, libelleEtat, depuis, aRelancer, joursSansNouvelles, derniereNouvelleLe, joursDepuis (jours depuis la mise à négocier), misANegocierPar (qui l'a mise à négocier), resultatNotePar (qui a noté le résultat), factureOrigine = { factureId, numero, date } de la facture qui a ouvert la ligne (null si elle vient d'une hausse), prixReference = le prix de référence d'avant, prixFacture et quantite de la ligne d'origine, ecartDemande = l'écart sur la facture, ecartUnitaire et ecartPct (prixFacture contre prixReference, null s'il manque l'un des deux), prixAvant, dateAvant, prixMoyenAvant, moisCouvertsAvant, prixConvenu, sommeRemboursee, dateFin = « Accord valable jusqu'au », note, contacteLe, contactePar, noteSuivi, noteSuiviLe, noteSuiviPar (la NOTE DE SUIVI seule de la ligne, sans résultat : null sans note, sans la mise à jour « note de suivi », ou dès qu'un résultat est noté : la note du résultat est alors le champ note), enJeuAn, enJeuAnMoyen, genreEnJeu = economies ou surcout, raisonEnJeu, raisonEnJeuMoyen), total, incomplet, totaux (economiesAn, economiesAnMoyen, nbNegociees, nbANegocier : pour toute la maison ; nbANegocier compte aussi les lignes « En négociation »), message. Un champ nouveau vaut null quand la base de la maison n'a pas encore la mise à jour « À négocier » (le message le dit). ${NEGOCIATION_REGLES} Montants : dire les deux, le dernier prix d'abord. Lecture seule. ${CONSIGNE}`,
+  description: `Liste les lignes « À négocier » des achats (Achats > Négociations), ce qui est le plus en jeu d'abord sur la page rendue. Si la liste est coupée (incomplet), la page garde les lignes les plus récentes : relance avec fournisseur ou un filtre plus précis. filtre : en_cours (défaut : à négocier, en négociation et accords notés (affichés « Terminé ») : a_negocier, en_discussion et accord), a_negocier, en_discussion, accord, refusee, terminee, toutes ; fournisseur : un texte que le nom du fournisseur contient. Réponse : negociations (decisionId, articleFournisseurId, fournisseur, designation, unite, etat, libelleEtat, depuis, aRelancer, joursSansNouvelles, derniereNouvelleLe, joursDepuis (jours depuis la mise à négocier), misANegocierPar (qui l'a mise à négocier), resultatNotePar (qui a noté le résultat), factureOrigine = { factureId, numero, date } de la facture qui a ouvert la ligne (null si elle vient d'une hausse), prixReference = le prix de référence d'avant, prixFacture et quantite de la ligne d'origine, ecartDemande = l'écart sur la facture, ecartUnitaire et ecartPct (prixFacture contre prixReference, null s'il manque l'un des deux), prixAvant, dateAvant, prixMoyenAvant, moisCouvertsAvant, prixConvenu, sommeRemboursee, dateFin = « Accord valable jusqu'au », note, contacteLe, contactePar, noteSuivi, noteSuiviLe, noteSuiviPar (la NOTE DE SUIVI seule de la ligne, sans résultat : null sans note, sans la mise à jour « note de suivi », ou dès qu'un résultat est noté : la note du résultat est alors le champ note), enJeuAn, enJeuAnMoyen, genreEnJeu = economies ou surcout, raisonEnJeu, raisonEnJeuMoyen), total, incomplet, totaux (economiesAn, economiesAnMoyen, nbNegociees, nbANegocier : pour toute la maison ; nbANegocier compte aussi les lignes « En négociation »), message. Un champ nouveau vaut null quand la base de la maison n'a pas encore la mise à jour « À négocier » (le message le dit). ${NEGOCIATION_REGLES} Montants : dire les deux, le dernier prix d'abord. Lecture seule. ${CONSIGNE}`,
   schema: {
-    filtre: z.enum(['en_cours', 'a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee', 'toutes']).optional().describe('Quelles lignes : en_cours (défaut), a_negocier, en_discussion, accord, refusee, terminee ou toutes.'),
+    filtre: z.enum(['en_cours', 'a_negocier', 'en_discussion', 'accord', 'refusee', 'terminee', 'toutes']).optional().describe('Quelles lignes : en_cours (défaut), a_negocier, en_discussion, accord, refusee (anciennes négociations terminées sans nouveau prix), terminee ou toutes.'),
     fournisseur: z.string().min(1).max(200).optional().describe('Texte que le nom du fournisseur contient (facultatif).'),
     limite: z.number().int().min(1).max(100).optional().describe('Lignes rendues (1 à 100, défaut 50).'),
   },
@@ -224,7 +225,7 @@ export const mettre_a_negocier_facture_achat = {
   nom: 'mettre_a_negocier_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Met « À négocier » une ligne de facture d'achat plus chère que le prix de référence de son article (une ligne « À négocier » est ouverte, la facture n'est pas touchée : elle s'accepte ou se refuse comme d'habitude). AVANT d'appeler : lis la facture (lire_facture_achat), montre à la personne l'article, le prix de référence, le prix facturé et l'écart (depassementsPrix), demande son accord ; ne mets jamais à négocier seul. ligneId et prixFacture : exactement ceux de depassementsPrix ; si le prix ou la ligne a changé entre-temps, la base refuse (relis la facture). Exemple : prix de référence 95 €, facturé 100 € pour 10 unités → l'écart demandé est 50 €. Avant, regarde lister_negociations_achat (même articleFournisseurId) : si l'article est déjà à négocier ou en négociation, dis-le à la personne (un 2e appel rend alors la ligne déjà ouverte) ; s'il a déjà un accord ou un refus noté venu d'une autre facture ou d'une hausse, préviens que la nouvelle ligne le remplace (il passe « Terminé », ses économies ne sont plus comptées). Rend decisionId (pour noter_contact_negociation_achat puis noter_resultat_negociation_achat). Pour une hausse sans facture, utilise decider_hausse_achat. ${NEGOCIATION_REGLES} ${NON_ANNULABLE}`,
+  description: `Met « À négocier » une ligne de facture d'achat plus chère que le prix de référence de son article (une ligne « À négocier » est ouverte, la facture n'est pas touchée : elle s'accepte ou se refuse comme d'habitude). AVANT d'appeler : lis la facture (lire_facture_achat), montre à la personne l'article, le prix de référence, le prix facturé et l'écart (depassementsPrix), demande son accord ; ne mets jamais à négocier seul. ligneId et prixFacture : exactement ceux de depassementsPrix ; si le prix ou la ligne a changé entre-temps, la base refuse (relis la facture). Exemple : prix de référence 95 €, facturé 100 € pour 10 unités → l'écart demandé est 50 €. Avant, regarde lister_negociations_achat (même articleFournisseurId) : si l'article est déjà à négocier ou en négociation, dis-le à la personne (un 2e appel rend alors la ligne déjà ouverte) ; s'il a déjà une négociation terminée venue d'une autre facture ou d'une hausse, préviens que la nouvelle ligne le remplace (il passe « Terminé », ses économies ne sont plus comptées). Rend decisionId (pour noter_contact_negociation_achat puis noter_appel_negociation_achat ou noter_resultat_negociation_achat). Pour une hausse sans facture, utilise decider_hausse_achat. ${NEGOCIATION_REGLES} ${NON_ANNULABLE}`,
   schema: {
     ligneId: uuid.describe('Identifiant de la ligne de facture (ligneId de depassementsPrix, lire_facture_achat).'),
     prixFacture: z.number().positive().describe('Le prix facturé vu (prixFacture de depassementsPrix, dans l\'unité du prix).'),
@@ -259,18 +260,44 @@ export const noter_resultat_negociation_achat = {
   nom: 'noter_resultat_negociation_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Note le résultat d'une ligne « À négocier » : obtenu (comme « ✓ Clore la négociation à X € » à l'écran : prixConvenu obligatoire ; sommeRemboursee facultative, la somme que le fournisseur rembourse ; dateFin facultative, « Accord valable jusqu'au », une simple information) ou refuse (« Le fournisseur refuse » : ni prix, ni date, ni somme). AVANT d'appeler : retrouve la ligne avec lister_negociations_achat, montre à la personne l'article, le fournisseur, le prix de référence ou prixAvant et le prix convenu que le fournisseur lui a accordé (dans l'unité du prix : la même que prixAvant), demande son accord ; ne note jamais seul. Exemple : « le fournisseur garde 95 € sur le ciment et rembourse 50 € sur la facture » → resultat obtenu, prixConvenu 95, sommeRemboursee 50. Accord sans changement de prix (par exemple seulement une somme remboursée) : donne comme prixConvenu le prixReference de la ligne, jamais prixAvant. Sans prixReference, demande le prix à la personne. L'outil avertit, il ne bloque pas : dans ces trois cas l'écriture est acceptée, mais fais-le vérifier à la personne AVANT d'écrire : (1) un prixConvenu qui n'est pas plus bas que le prix d'avant (la ligne ne compte alors aucune économie : raisonEnJeu le dit) ; (2) une sommeRemboursee plus grande que ecartDemande ; (3) un « Accord valable jusqu'au » (dateFin) déjà passé. note : facultative (ce qui a été dit au fournisseur). Si la ligne a changé entre-temps, la base refuse (relis la liste). ${NEGOCIATION_REGLES} On change en notant un nouveau résultat ; l'ancien reste dans l'historique. ${NON_ANNULABLE}`,
+  description: `Note le prix convenu d'une ligne « À négocier » et la ferme (comme « Changer le prix » à l'écran) : prixConvenu obligatoire ; sommeRemboursee facultative, la somme que le fournisseur rembourse ; dateFin facultative, « Accord valable jusqu'au », une simple information. Il n'y a pas de refus à noter : si le fournisseur ne baisse pas, le prix convenu est le prix qu'on va payer (le dernier prix facturé) ; un prix plus cher que le dernier payé est accepté. Pour un appel qui concerne plusieurs articles du même fournisseur, préfère noter_appel_negociation_achat. AVANT d'appeler : retrouve la ligne avec lister_negociations_achat, montre à la personne l'article, le fournisseur, le prix de référence ou prixAvant et le prix convenu que le fournisseur lui a accordé (dans l'unité du prix : la même que prixAvant), demande son accord ; ne note jamais seul. Exemple : « le fournisseur garde 95 € sur le ciment et rembourse 50 € sur la facture » → prixConvenu 95, sommeRemboursee 50. Accord sans changement de prix (par exemple seulement une somme remboursée) : donne comme prixConvenu le prixReference de la ligne, jamais prixAvant. Sans prixReference, demande le prix à la personne. L'outil avertit, il ne bloque pas : dans ces trois cas l'écriture est acceptée, mais fais-le vérifier à la personne AVANT d'écrire : (1) un prixConvenu qui n'est pas plus bas que le prix d'avant (la ligne ne compte alors aucune économie : raisonEnJeu le dit) ; (2) une sommeRemboursee plus grande que ecartDemande ; (3) un « Accord valable jusqu'au » (dateFin) déjà passé. note : facultative (ce qui a été dit au fournisseur). Si la ligne a changé entre-temps, la base refuse (relis la liste). ${NEGOCIATION_REGLES} On change en notant un nouveau résultat ; l'ancien reste dans l'historique. ${NON_ANNULABLE}`,
   schema: {
     decisionId: uuid.describe('Identifiant de la ligne « À négocier » (decisionId de lister_negociations_achat).'),
-    resultat: z.enum(['obtenu', 'refuse']).describe('obtenu (un accord, avec le prix convenu) ou refuse (le fournisseur refuse).'),
-    prixConvenu: z.number().positive().optional().describe('Le prix convenu avec le fournisseur, dans l\'unité de prixAvant (obligatoire avec obtenu, interdit avec refuse).'),
-    sommeRemboursee: z.number().positive().optional().describe('La somme que le fournisseur rembourse, en euros HT (facultative, seulement avec obtenu).'),
-    dateFin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ attendue.').optional().describe('« Accord valable jusqu\'au » : une information affichée, elle ne change rien (facultatif, AAAA-MM-JJ ; seulement avec obtenu).'),
+    prixConvenu: z.number().positive().describe('Le prix convenu avec le fournisseur, dans l\'unité de prixAvant (obligatoire ; le dernier prix facturé s\'il ne baisse pas).'),
+    sommeRemboursee: z.number().positive().optional().describe('La somme que le fournisseur rembourse, en euros HT (facultative).'),
+    dateFin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ attendue.').optional().describe('« Accord valable jusqu\'au » : une information affichée, elle ne change rien (facultatif, AAAA-MM-JJ).'),
     note: z.string().min(1).max(20000).optional().describe('Une note (facultative).'),
   },
   executer: (contexte) => service(contexte).noterResultatNegociation({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), decisionId: contexte.args.decisionId,
-    resultat: contexte.args.resultat, prixConvenu: contexte.args.prixConvenu ?? null, sommeRemboursee: contexte.args.sommeRemboursee ?? null, dateFin: contexte.args.dateFin ?? null,
+    prixConvenu: contexte.args.prixConvenu ?? null, sommeRemboursee: contexte.args.sommeRemboursee ?? null, dateFin: contexte.args.dateFin ?? null,
     note: contexte.args.note ?? null, reserver: reserver(contexte) }),
+};
+
+// 079 (N2, 11/12/2026) : noter un appel pour tout un fournisseur, et « Annuler » un contact. Les mêmes portes que l'écran.
+export const noter_appel_negociation_achat = {
+  nom: 'noter_appel_negociation_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Note un appel au fournisseur : une note pour toutes ses négociations ouvertes et, si le fournisseur a donné un prix, ce prix pour l'article (la négociation de cet article est alors fermée). Un prix plus cher que le dernier payé est accepté. L'appel vaut contact : une ligne « À négocier » pas encore contactée passe « En négociation ». RIEN n'est envoyé au fournisseur par cet outil. AVANT d'appeler : retrouve les lignes du fournisseur avec lister_negociations_achat (fournisseurId = celui de lister_agences_achat ; decisionId de chaque article), montre à la personne la note et, pour chaque prix, l'article, le prix d'avant et le nouveau prix, obtiens son accord ; n'écris que ce qu'elle t'a dit, jamais une note ou un prix inventé. Il faut une note ou au moins un prix. Un prix sur une négociation déjà terminée est refusé (on change alors son prix avec noter_resultat_negociation_achat). Réponse : appelId, et pour chaque article decisionId, ferme, prixConvenu (s'il est fermé) et aRelancerLe (AAAA-MM-JJ, s'il reste en cours : 7 jours après aujourd'hui quand l'appel a écrit sur lui, une note ou un contact ; sinon 7 jours après sa dernière nouvelle). Un appel compte toujours comme une nouvelle, même avec la même note que la fois d'avant (« Répondeur » deux semaines de suite). Si la base de la maison n'a pas encore cette mise à jour, l'outil le dit (« pas encore installée »). ${NEGOCIATION_REGLES} ${NON_ANNULABLE}`,
+  schema: {
+    fournisseurId: uuid.describe('Identifiant du fournisseur (voir lister_agences_achat).'),
+    note: z.string().min(1).max(20000).optional().describe('La note de l\'appel (facultative s\'il y a un prix), 20 000 caractères au plus : recopiée sur chaque négociation ouverte du fournisseur.'),
+    prix: z.array(z.object({
+      decisionId: uuid.describe('Identifiant de la ligne « À négocier » (decisionId de lister_negociations_achat).'),
+      prix: z.number().positive().describe('Le prix donné par le fournisseur pour cet article, dans l\'unité de prixAvant.'),
+    }).strict()).max(200).optional().describe('Les prix donnés par le fournisseur, un par article (facultatif s\'il y a une note).'),
+  },
+  executer: (contexte) => service(contexte).noterAppelNegociation({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), fournisseurId: contexte.args.fournisseurId,
+    note: contexte.args.note ?? null, prix: contexte.args.prix ?? [], reserver: reserver(contexte) }),
+};
+
+export const annuler_contact_negociation_achat = {
+  nom: 'annuler_contact_negociation_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Annule le DERNIER contact noté sur une ligne « À négocier » (par exemple un contact noté par erreur) : seulement le jour même, par la même personne, et si rien n'a été noté depuis (ni note, ni prix). Sans autre contact, la ligne redevient « À négocier » ; s'il reste un contact plus ancien (c'était une relance), la date du premier contact reste. Le journal garde le contact et son annulation. Appelle-le seulement quand la personne le demande. decisionId : celui de lister_negociations_achat. ${NEGOCIATION_REGLES} ${NON_ANNULABLE}`,
+  schema: { decisionId: uuid.describe('Identifiant de la ligne « À négocier » (decisionId de lister_negociations_achat).') },
+  executer: (contexte) => service(contexte).annulerContactNegociation({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), decisionId: contexte.args.decisionId, reserver: reserver(contexte) }),
 };
 
 export const accepter_prix_facture_achat = {
@@ -338,10 +365,327 @@ export const ajouter_facture_achat = {
   },
 };
 
-export const OUTILS_ACHATS = [lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
+// ———————————————————— M16 (migrations 074 et 075) : corriger ce qui a été lu. La règle est dans la base ; ici les noms, les formes et les mots.
+const CHAMPS_ENTETE_OUTIL = ['fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'siren', 'siret'];
+const CHAMPS_LIGNE_OUTIL = ['ligne_reference', 'ligne_designation', 'ligne_quantite', 'ligne_unite', 'ligne_prix_unitaire_ht', 'ligne_remise_pct', 'ligne_montant_ht', 'ligne_taux_tva'];
+const AVANT_DE_CORRIGER = 'AVANT d\'appeler : lis la facture (lire_facture_achat), montre à la personne la valeur lue et la valeur proposée, et demande son accord ; ne corrige jamais seul et n\'invente aucune valeur.';
+const REPONSE_CORRECTION = 'La valeur lue par l\'IA est gardée. La réponse peut porter des avertissements (codes) avec les phrases à dire à la personne (aDire) : la correction est enregistrée quand même, dis-les-lui.';
+const NON_ANNULABLE_CORRECTION = 'La correction est écrite dans la base des achats de la maison (avec ton e-mail et « par où »), pas dans le journal du CRM : restaurer_depuis_audit ne l\'annule pas ; remettre_valeur_lue_facture_achat revient à la valeur lue.';
+const valeurCorrigee = z.union([z.string().max(300), z.number(), z.null()]);
+const qui = (contexte) => ({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), reserver: reserver(contexte) });
+
+export const corriger_facture_achat = {
+  nom: 'corriger_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Corrige UN champ d'en-tête ou un total d'une facture d'achat, quand l'IA a mal lu le PDF : fournisseur, date_facture (AAAA-MM-JJ), montant_ht, montant_tva, montant_ttc (jamais négatifs), type_document (facture ou avoir). Le numéro, le SIREN et le SIRET (numero, siren, siret) se corrigent à l'écran seulement : l'outil refuse et dit où cliquer, répète-le à la personne. valeur null : le champ est effacé. Une facture acceptée se corrige (sauf fournisseur et type de document : il faut la rouvrir à l'écran) ; les hausses et le suivi du chantier sont alors recalculés. Une facture archivée ne se corrige pas. Exemple : total HT lu 1 000 €, la facture dit 100 € → champ montant_ht, valeur 100. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).'),
+    champ: z.enum(CHAMPS_ENTETE_OUTIL).describe('Le champ à corriger. numero, siren et siret : à l\'écran seulement.'),
+    valeur: valeurCorrigee.describe('La nouvelle valeur (date : AAAA-MM-JJ ; montant : nombre). null : effacer.'),
+  },
+  executer: (contexte) => service(contexte).corrigerFacture({ ...qui(contexte), factureId: contexte.args.factureId, champ: contexte.args.champ, valeur: contexte.args.valeur }),
+};
+
+export const corriger_ligne_facture_achat = {
+  nom: 'corriger_ligne_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Corrige UN champ d'UNE ligne d'une facture d'achat : ligne_designation, ligne_reference (le code), ligne_quantite, ligne_unite, ligne_prix_unitaire_ht, ligne_montant_ht (négatifs permis : remises et retours), ligne_remise_pct et ligne_taux_tva (0 à 100). appliquerMemeCode (seulement avec ligne_designation) : applique la même désignation aux autres lignes de CETTE facture qui ont le même code (la base les choisit) ; la réponse dit combien de lignes ont changé (lignes_touchees) et donne lot_id pour tout annuler. Pour retirer une ligne lue à tort : efface sa désignation et mets son montant et son prix à 0 (elle est alors ignorée). Une ligne contestée ou à négocier garde ses prix tant que c'est en cours. Facture acceptée ou refusée : le code et l'unité demandent de la rouvrir à l'écran. Exemple : prix unitaire lu 1 000 €, la facture dit 100 € → champ ligne_prix_unitaire_ht, valeur 100. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
+  schema: {
+    ligneId: uuid.describe('Identifiant de la ligne (lignes[].ligneId de lire_facture_achat).'),
+    champ: z.enum(CHAMPS_LIGNE_OUTIL).describe('Le champ de la ligne à corriger.'),
+    valeur: valeurCorrigee.describe('La nouvelle valeur. null : effacer.'),
+    appliquerMemeCode: z.boolean().optional().describe('Vrai : aussi les autres lignes de la même facture avec le même code (désignation seulement). Dis à la personne combien de lignes changeront.'),
+  },
+  executer: (contexte) => service(contexte).corrigerLigne({ ...qui(contexte), ligneId: contexte.args.ligneId, champ: contexte.args.champ, valeur: contexte.args.valeur,
+    appliquerMemeCode: contexte.args.appliquerMemeCode === true }),
+};
+
+export const ajouter_ligne_facture_achat = {
+  nom: 'ajouter_ligne_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Ajoute une ligne VIDE à une facture d'achat, quand l'IA en a oublié une ; elle est marquée « ajoutée à la main ». La réponse donne ligne_id : remplis-la ensuite avec corriger_ligne_facture_achat (désignation, quantité, prix unitaire, montant). Une facture qui a une ligne ajoutée à la main n'est plus relue par l'IA. Selon la base de la maison, ce geste peut répondre « pas encore installé » : dis-le à la personne. ${AVANT_DE_CORRIGER} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
+  schema: { factureId: uuid.describe('Identifiant de la facture.') },
+  executer: (contexte) => service(contexte).ajouterLigneFacture({ ...qui(contexte), factureId: contexte.args.factureId }),
+};
+
+export const remettre_valeur_lue_facture_achat = {
+  nom: 'remettre_valeur_lue_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Annule une correction : remet la valeur que l'IA avait lue. Trois façons : un champ d'en-tête (factureId + champ), un champ d'une ligne (factureId + ligneId + champ), ou tout un lot de lignes corrigées d'un coup (factureId + lotId). Le numéro, le SIREN et le SIRET : à l'écran seulement. Exemple : total HT corrigé à 100 €, la valeur lue était 1 000 € → le total redevient 1 000 €. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${CONSIGNE}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture.'),
+    ligneId: uuid.optional().describe('Pour un champ d\'une ligne : son identifiant.'),
+    champ: z.enum([...CHAMPS_ENTETE_OUTIL, ...CHAMPS_LIGNE_OUTIL]).optional().describe('Le champ à remettre à la valeur lue (pas avec lotId).'),
+    lotId: uuid.optional().describe('Le lot à annuler (lotId d\'une correction de plusieurs lignes). Pas avec champ.'),
+  },
+  executer: (contexte) => service(contexte).remettreValeurLue({ ...qui(contexte), factureId: contexte.args.factureId, ligneId: contexte.args.ligneId, champ: contexte.args.champ, lotId: contexte.args.lotId }),
+};
+
+const jour = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, 'Date attendue : AAAA-MM-JJ.');
+
+export const lire_corrections_achat = {
+  nom: 'lire_corrections_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lit l'historique des corrections faites à la main sur les factures d'achat (pour voir ce que l'IA lit souvent mal). Filtres, tous facultatifs : depuis et jusqua (AAAA-MM-JJ), fournisseur (texte contenu dans le nom de sa fiche fournisseur ; une facture pas encore reliée à une fiche n\'a pas de nom ici), champ. Réponse : corrections (les plus récentes d'abord : factureId, ligneId, champ, genre correction, retour_lue ou ajout_ligne, enVigueur, valeurLue, valeur, qui, quand, parOu), parMois (nombre de corrections par mois, fournisseur, champ et par où), total et un message. « – » : information non conservée avant cette fonction (champ explication). Lecture seule. ${CONSIGNE}`,
+  schema: {
+    depuis: jour.optional().describe('Premier jour de la période (AAAA-MM-JJ).'),
+    jusqua: jour.optional().describe('Dernier jour de la période (AAAA-MM-JJ).'),
+    fournisseur: z.string().min(2).max(80).optional().describe('Texte cherché dans le nom du fournisseur.'),
+    champ: z.enum([...CHAMPS_ENTETE_OUTIL, ...CHAMPS_LIGNE_OUTIL]).optional().describe('Seulement ce champ.'),
+    limite: z.number().int().min(1).max(200).optional().describe('Corrections rendues (50 par défaut, 200 au plus).'),
+  },
+  executer: (contexte) => service(contexte).lireCorrections({ ...(contexte.args ?? {}), email: contexte.email }),
+};
+
+// ———————————————————— 078 (fiche fournisseur, N1) : les contacts d'un fournisseur. Les mêmes portes que l'écran ; la base range, refuse les doublons et tient le principal.
+const CONTACT_REGLES = 'Un fournisseur a au plus 10 contacts ; un seul est « principal » (affiché en premier) ; pas deux contacts avec le même e-mail ou le même téléphone. RIEN n\'est envoyé au fournisseur.';
+const NON_ANNULABLE_CONTACT = 'Ce geste est écrit dans la base des achats de la maison (avec ton e-mail et « par où »), pas dans le journal du CRM : restaurer_depuis_audit ne l\'annule pas.';
+const texteContact = (max) => z.string().max(max).nullable().optional();
+
+export const lister_contacts_fournisseur_achat = {
+  nom: 'lister_contacts_fournisseur_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Liste les contacts d'un fournisseur (nom, téléphone, e-mail), le principal d'abord. fournisseurId : celui de lister_agences_achat (fournisseur.id). Sans contact : liste vide et message. ${CONSIGNE}`,
+  schema: { fournisseurId: uuid.describe('Identifiant du fournisseur (voir lister_agences_achat).') },
+  executer: (contexte) => service(contexte).listerContactsFournisseur({ email: contexte.email, fournisseurId: contexte.args.fournisseurId }),
+};
+
+export const ajouter_contact_fournisseur_achat = {
+  nom: 'ajouter_contact_fournisseur_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Ajoute un contact à un fournisseur : au moins un nom, un téléphone ou un e-mail. Le premier contact devient principal tout seul ; principal : vrai pour qu'il remplace le principal actuel. Demande l'accord de la personne avant d'ajouter, et ne devine jamais un numéro ou une adresse. Rend contactId. ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
+  schema: {
+    fournisseurId: uuid.describe('Identifiant du fournisseur (voir lister_agences_achat).'),
+    nom: texteContact(200).describe('Nom du contact (facultatif).'),
+    telephone: texteContact(40).describe('Téléphone : chiffres, espaces et + . - ( ) (facultatif).'),
+    email: texteContact(254).describe('Adresse e-mail du contact (facultative).'),
+    principal: z.boolean().optional().describe('Vrai : ce contact devient le principal.'),
+  },
+  executer: (contexte) => service(contexte).ajouterContactFournisseur({ ...qui(contexte), fournisseurId: contexte.args.fournisseurId, nom: contexte.args.nom,
+    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true }),
+};
+
+export const modifier_contact_fournisseur_achat = {
+  nom: 'modifier_contact_fournisseur_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Modifie un contact d'un fournisseur : seulement les champs donnés (null efface un champ ; il doit rester un nom, un téléphone ou un e-mail). principal : vrai pour en faire le contact principal (l'ancien ne l'est plus) ; on ne retire pas le principal, on en désigne un autre. contactId : celui de lister_contacts_fournisseur_achat. Demande l'accord de la personne avant de modifier. ${CONTACT_REGLES} ${NON_ANNULABLE_CONTACT}`,
+  schema: {
+    contactId: uuid.describe('Identifiant du contact (lister_contacts_fournisseur_achat).'),
+    nom: texteContact(200).describe('Nouveau nom (null pour l\'effacer).'),
+    telephone: texteContact(40).describe('Nouveau téléphone (null pour l\'effacer).'),
+    email: texteContact(254).describe('Nouvelle adresse e-mail (null pour l\'effacer).'),
+    principal: z.literal(true).optional().describe('Vrai : ce contact devient le principal.'),
+  },
+  executer: (contexte) => service(contexte).modifierContactFournisseur({ ...qui(contexte), contactId: contexte.args.contactId, nom: contexte.args.nom,
+    telephone: contexte.args.telephone, emailContact: contexte.args.email, principal: contexte.args.principal === true }),
+};
+
+export const retirer_contact_fournisseur_achat = {
+  nom: 'retirer_contact_fournisseur_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Retire un contact d'un fournisseur (il n'est plus affiché ; rien n'est effacé dans la base). Si c'était le principal, le plus ancien contact restant le devient. contactId : celui de lister_contacts_fournisseur_achat. Demande l'accord de la personne avant de retirer. ${NON_ANNULABLE_CONTACT}`,
+  schema: { contactId: uuid.describe('Identifiant du contact (lister_contacts_fournisseur_achat).') },
+  executer: (contexte) => service(contexte).retirerContactFournisseur({ ...qui(contexte), contactId: contexte.args.contactId }),
+};
+
+/**
+ * Le réglage de l'IA (moteur de règles « étoile IA », PR R0, migration 088) : LECTURE seulement, aucun outil d'écriture (un assistant ne monte jamais un réglage vers « automatique » ; il pourra seulement
+ * le baisser, par un outil qui n'existe pas encore). Même porte que l'écran (`regles_lire`) ; sans la table installée, la réponse dit « non installé ». Rien d'écrit.
+ */
+export const lire_reglages_ia = {
+  nom: 'lire_reglages_ia',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lit le RÉGLAGE DE L'IA d'un module des achats : pour chaque case (agence, chantier, bl) d'un fournisseur, qui valide ce que l'IA propose : auto (l'IA valide seule), manuel (une personne valide, c'est aussi la réponse quand rien n'est réglé : par_defaut vrai) ou sans_ia (l'IA n'est pas utilisée). module : achatsfactures ; cibleType : fournisseur ; cibleCle : l'identifiant du fournisseur (le champ entreprise.id rendu par lister_agences_achat, pas l'id de l'agence), facultatif : sans lui, la liste des réglages déjà écrits. Lecture seule : tu ne peux ni changer ni créer un réglage, et passer en automatique se fait à l'écran, par une personne. ${CONSIGNE}`,
+  schema: {
+    module: z.enum(['achatsfactures']).describe('Le module : achatsfactures.'),
+    cibleType: z.enum(['fournisseur']).describe('Le genre de cible : fournisseur.'),
+    cibleCle: z.string().min(1).max(80).optional().describe('L\'identifiant du fournisseur (entreprise.id de lister_agences_achat). Absent : tous les réglages écrits du module.'),
+  },
+  executer: (contexte) => service(contexte).listerReglagesIa({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur) }),
+};
+
+/**
+ * La mesure des écarts de la lecture de l'IA (migration 091, PR R-A) : DEUX outils, même porte que l'écran (`ecarts_*`). Le serveur contrôle l'e-mail à chaque appel : la LECTURE est réservée
+ * au compte de Jérôme, quel que soit le profil ; les autres comptes reçoivent un refus.
+ */
+export const lire_ecarts_lecture = {
+  nom: 'lire_ecarts_lecture',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lecture seule : le TAUX D'ERREUR de la lecture de l'IA (vue = taux : une ligne par champ lu, avec le nombre d'écarts, le nombre de lectures et le niveau ok, orange ou rouge) ou la LISTE des corrections faites par une personne sur ce que l'IA avait lu (vue = liste, 200 au plus, la valeur lue d'origine et la valeur corrigée). Réservé au compte du propriétaire de la maison : tout autre compte est refusé. typeLecture : facture_achat. Période : les 3 derniers mois civils (de Paris) si du et au sont absents ; du et au en ISO, 24 mois au plus. par : champ (défaut) ou entite_champ (par fournisseur). pourquoi : ia_trompee (défaut : seules les erreurs de l'IA comptent), autre ou toutes. Une donnée manquante est rendue { valeur: null, raison, message } : redis le message, ne l'invente pas. Pour savoir si une erreur déjà corrigée est revenue, appelle aussi lire_erreurs_connues. ${CONSIGNE}`,
+  schema: {
+    typeLecture: z.enum(['facture_achat']).describe('Le type de lecture : facture_achat.'),
+    vue: z.enum(['taux', 'liste']).optional().describe('taux (défaut) ou liste.'),
+    du: z.string().min(10).max(40).optional().describe('Début de la période (ISO, inclus). Absent : il y a 3 mois civils.'),
+    au: z.string().min(10).max(40).optional().describe('Fin de la période (ISO, exclue). Absent : fin du mois en cours.'),
+    par: z.enum(['champ', 'entite_champ']).optional().describe('Taux par champ (défaut) ou par fournisseur et champ.'),
+    champ: z.string().min(1).max(40).optional().describe('Un seul champ (par exemple montant_ttc).'),
+    entiteId: z.string().min(1).max(80).optional().describe('Un seul fournisseur (son identifiant).'),
+    pourquoi: z.enum(['ia_trompee', 'autre', 'toutes']).optional().describe('ia_trompee (défaut), autre ou toutes (liste seulement).'),
+    limite: z.number().int().min(1).max(200).optional().describe('Nombre de lignes de la liste (200 au plus).'),
+  },
+  executer: (contexte) => service(contexte).lireEcartsLecture({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur) }),
+};
+
+export const changer_cause_ecart_lecture = {
+  nom: 'changer_cause_ecart_lecture',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Change le « POURQUOI » d'une correction de facture : « L'IA s'est trompée » (ia_trompee, le défaut : seule cette cause compte dans le taux d'erreur) ou « Autre » (autre, avec une précision facultative : par exemple le fournisseur a lui-même changé le document). correctionId : le correctionId rendu par lire_corrections_achat. causeAttendue : la cause que tu crois voir en ce moment ; si elle a changé entre-temps, rien n'est écrit et la réponse donne la cause actuelle. Une ligne est ajoutée, l'ancienne reste. ${NON_ANNULABLE}`,
+  schema: {
+    correctionId: uuid.describe('Identifiant de la correction (correctionId de lire_corrections_achat).'),
+    cause: z.enum(['ia_trompee', 'autre']).describe('La nouvelle cause.'),
+    precision: z.string().min(1).max(200).optional().describe('Une précision, seulement avec la cause « autre » (200 caractères au plus).'),
+    causeAttendue: z.enum(['ia_trompee', 'autre']).describe('La cause actuelle telle que tu la vois.'),
+  },
+  executer: (contexte) => service(contexte).changerCauseEcartLecture({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
+};
+
+/**
+ * Le registre des erreurs connues de la lecture IA (migration 092, PR R-B2) : SIX outils, même porte que l'écran (`erreurs_*`). TOUT est réservé au compte de Jérôme : le serveur contrôle l'e-mail à
+ * chaque appel (lecture comprise), quel que soit le profil ; les autres comptes reçoivent un refus. Codes : `acces_refuse` (adresse vide ou compte non autorisé), `voie_refusee` (compte autorisé qui n'est pas Jérôme).
+ */
+const RESERVE_JEROME = 'Réservé au compte du propriétaire de la maison (tout autre compte reçoit un refus).';
+const PROFIL_STATUT = 'statut : ouverte, corrigee, reapparue ou classee_sans_suite (calculé par la base).';
+export const lire_erreurs_connues = {
+  nom: 'lire_erreurs_connues',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lecture seule : le REGISTRE des erreurs connues de la lecture de l'IA (E1, E2…). vue = liste (défaut : une ligne par erreur, les réapparues d'abord, 200 au plus) ou fiche (numero obligatoire : l'état, les cycles, les gestes, les écarts rattachés). ${RESERVE_JEROME} Appelle-le pour savoir si une erreur corrigée est réapparue : la réponse porte toujours \`alerte\` { nombre, numeros, message }. Filtres de la liste : statut (${PROFIL_STATUT} ou toutes), typeLecture, champ. Une donnée manquante est rendue { valeur: null, raison, message } : redis le message, ne l'invente pas. ${CONSIGNE}`,
+  schema: {
+    vue: z.enum(['liste', 'fiche']).optional().describe('liste (défaut) ou fiche.'),
+    numero: z.number().int().min(1).max(2147483647).optional().describe('Le numéro de l\'erreur (3 pour E3) : obligatoire avec la vue fiche, refusé avec la liste.'),
+    statut: z.enum(['ouverte', 'corrigee', 'reapparue', 'classee_sans_suite', 'toutes']).optional().describe('Liste seulement : le statut cherché (défaut toutes).'),
+    typeLecture: z.enum(['facture_achat']).optional().describe('Liste seulement : le type de lecture.'),
+    champ: z.string().min(1).max(40).optional().describe('Liste seulement : un seul champ (par exemple montant_ttc).'),
+    limite: z.number().int().min(1).max(200).optional().describe('Liste seulement : nombre d\'erreurs (200 au plus).'),
+  },
+  executer: (contexte) => service(contexte).lireErreursConnues({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur) }),
+};
+
+export const creer_erreur_connue = {
+  nom: 'creer_erreur_connue',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Ajoute une erreur connue au registre : un type de lecture + un champ (+ un fournisseur facultatif). Elle reçoit le numéro suivant (E1, E2…) ; le registre est en AJOUT SEUL : une erreur créée par mégarde ne s'efface jamais, vérifie avec lire_erreurs_connues qu'elle n'existe pas déjà. ${RESERVE_JEROME} libelle : 1 à 200 caractères ; detecteeLe : AAAA-MM-JJ (défaut aujourd'hui ; ni futur ni avant 2020). ${NON_ANNULABLE}`,
+  schema: {
+    typeLecture: z.enum(['facture_achat']).describe('Le type de lecture : facture_achat.'),
+    champ: z.string().min(1).max(40).describe('Le champ lu de travers (par exemple montant_ttc).'),
+    libelle: z.string().min(1).max(200).describe('Le nom de l\'erreur (1 à 200 caractères).'),
+    entiteId: z.string().min(1).max(80).optional().describe('Facultatif : le fournisseur visé (son identifiant) ; absent = tous.'),
+    detecteeLe: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Le jour de détection (AAAA-MM-JJ).'),
+  },
+  executer: (contexte) => service(contexte).creerErreurConnue({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
+};
+
+export const rattacher_ecart_erreur = {
+  nom: 'rattacher_ecart_erreur',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Rattache un écart (une correction faite par une personne sur ce que l'IA avait lu) à une erreur connue, ou le RETIRE (retirer = vrai). ${RESERVE_JEROME} Un écart n'a qu'un motif à la fois ; le type de lecture et le champ doivent être ceux de l'erreur (et le fournisseur, si l'erreur en vise un). Où trouver ecartId : \`ecart_id\` de lire_ecarts_lecture (vue liste, avec champ et entiteId pour les écarts candidats), ou \`correctionId\` de lire_corrections_achat avec sourceEcart = factures_corrections. Attention : retirer un écart rattaché ailleurs ne le rend pas à son ancien motif. Rattacher peut faire passer l'erreur à « réapparue » : la réponse porte alors \`reapparition_constatee\` et \`alerte\`. ${NON_ANNULABLE}`,
+  schema: {
+    numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
+    sourceEcart: z.enum(['ecarts_lecture', 'factures_corrections']).describe('D\'où vient l\'écart.'),
+    ecartId: uuid.describe('L\'identifiant de l\'écart.'),
+    retirer: z.boolean().optional().describe('Vrai : retire ce rattachement (défaut faux).'),
+  },
+  executer: (contexte) => service(contexte).rattacherEcartErreur({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
+};
+
+export const noter_correctif_erreur = {
+  nom: 'noter_correctif_erreur',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Note le correctif d'une erreur connue. La date de mise en ligne (misEnLigneLe, AAAA-MM-JJ) est le jour où le correctif tourne en PRODUCTION, pas celui de la fusion ; un écart lu après ce jour, ou ce jour-là après la note, compte comme un retour ; une date fausse peut écrire une réapparition qui ne s'efface pas : lis la fiche (lire_erreurs_connues, vue fiche) AVANT et fais confirmer la date à la personne. Sans date : accepté, l'erreur reste ouverte. reapparition_constatee vrai peut venir du rattrapage d'une réapparition de l'ANCIEN correctif, faite juste avant la note. Une seconde note dans le même cycle remplace la première (le journal garde les deux). ${RESERVE_JEROME} correctifType : code, regle_livre ou autre ; correctifRef : facultatif (80 caractères) ; description : 1 à 300 caractères. ${NON_ANNULABLE}`,
+  schema: {
+    numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
+    correctifType: z.enum(['code', 'regle_livre', 'autre']).describe('Le genre de correctif.'),
+    correctifRef: z.string().min(1).max(80).optional().describe('Facultatif : la référence du correctif (80 caractères au plus).'),
+    description: z.string().min(1).max(300).describe('Ce qui a été corrigé (1 à 300 caractères).'),
+    misEnLigneLe: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('Le jour de mise en ligne en production (AAAA-MM-JJ), à faire confirmer.'),
+  },
+  executer: (contexte) => service(contexte).noterCorrectifErreur({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
+};
+
+export const classer_erreur_sans_suite = {
+  nom: 'classer_erreur_sans_suite',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Classe une erreur connue « sans suite » : on ne la suit plus ; rien n'est effacé (rouvrir_erreur la remet en route). Déjà classée : rien n'est écrit. ${RESERVE_JEROME} description facultative (1 à 300 caractères). ${NON_ANNULABLE}`,
+  schema: {
+    numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
+    description: z.string().min(1).max(300).optional().describe('Facultatif : pourquoi.'),
+  },
+  executer: (contexte) => service(contexte).classerErreurSansSuite({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
+};
+
+export const rouvrir_erreur = {
+  nom: 'rouvrir_erreur',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Rouvre une erreur connue : classée sans suite, ou corrigée dont le correctif est retiré ; elle repart de « ouverte » (l'historique reste). Rien à rouvrir : refusé. ${RESERVE_JEROME} description facultative (1 à 300 caractères). ${NON_ANNULABLE}`,
+  schema: {
+    numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
+    description: z.string().min(1).max(300).optional().describe('Facultatif : pourquoi.'),
+  },
+  executer: (contexte) => service(contexte).rouvrirErreur({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
+};
+
+/**
+ * Les suggestions de l'IA par le serveur (migration 090, brief SIA du 13/12/2026) : même porte que l'écran (`suggestions_articles`). Lire l'état : tous les profils ; lancer ou continuer : profils
+ * ecriture et complet, UNE vague courte par appel (5 lots, 25 secondes au plus). Une suggestion n'est JAMAIS validée : c'est une personne qui accepte ou refuse, à l'écran des Articles.
+ */
+export const lire_suggestions_articles_achat = {
+  nom: 'lire_suggestions_articles_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: 'Lit où en est la passe de SUGGESTIONS DE L\'IA sur les articles (regroupement des formes différentes d\'un même produit) : état, articles regardés, groupes proposés, lignes laissées de côté (frais, charges), coût et plafond. Sans passeId : la passe en cours, sinon la dernière. Lecture seule : rien n\'est lancé.',
+  schema: { passeId: uuid.optional().describe('Identifiant d\'une passe (celui rendu par lancer_suggestions_articles_achat). Absent : la passe en cours ou la dernière.') },
+  executer: (contexte) => service(contexte).suggestionsArticles({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, etape: 'etat', passeId: contexte.args?.passeId }),
+};
+
+export const lancer_suggestions_articles_achat = {
+  nom: 'lancer_suggestions_articles_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: 'Demande des SUGGESTIONS À L\'IA sur les articles des fournisseurs (regroupements proposés, jamais validés : une personne les accepte ou les refuse à l\'écran des Articles). Sans passeId : lance une NOUVELLE passe (10 par jour au plus, plafond d\'argent par passe) et joue sa première vague. Avec passeId : joue la vague suivante de cette passe. UNE vague par appel (5 lots de 30 articles au plus) : relance avec le passeId tant que l\'état est en_cours. Demande l\'accord de la personne avant de lancer : l\'IA est payante. vague.a_confirmer : groupes proposés dont les prix ramenés s\'écartent de plus de ×5 ; leur raison commence par « À confirmer » : à vérifier avant d\'accepter.',
+  schema: { passeId: uuid.optional().describe('Absent : nouvelle passe. Présent : la vague suivante de cette passe (lire_suggestions_articles_achat).') },
+  executer: (contexte) => service(contexte).suggestionsArticles({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, etape: contexte.args?.passeId ? 'continuer' : 'lancer', passeId: contexte.args?.passeId }),
+};
+
+/**
+ * 090 (SIA) : la nature d'un article de fournisseur (article, frais, charge) : la même porte que le bouton « C'est un article » de l'écran des factures. Profils ecriture et complet.
+ */
+export const choisir_nature_article_achat = {
+  nom: 'choisir_nature_article_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: 'Dit ce qu\'est un article de fournisseur : « article » (un produit qu\'on rachète : il revient dans la liste des articles à rapprocher), « frais » ou « charge » (une ligne de transport, de taxe, d\'honoraires, d\'abonnement : elle n\'est plus proposée au rapprochement mais reste sur sa facture et dans ses totaux). Rien n\'est supprimé, tout est réversible. Les lignes déjà classées « frais » ou « charge » sont marquées dans lire_facture_achat (nature, natureRaison, articleFournisseurId : c\'est l\'identifiant à donner ici pour revenir en arrière). Dans le doute, c\'est un article.',
+  schema: { articleId: uuid.describe('Identifiant de l\'article du fournisseur (articleFournisseurId d\'une ligne classée frais ou charge dans lire_facture_achat).'), nature: z.enum(['article', 'frais', 'charge']).describe('article, frais ou charge.') },
+  executer: (contexte) => service(contexte).choisirNatureArticle({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, articleId: contexte.args?.articleId, nature: contexte.args?.nature }),
+};
+
+export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
+  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)
   accepter_prix_facture_achat, // 051 : accepter le nouveau prix depuis une facture
   surcout_fournisseurs_achat, // 049 (idée 33) : le surcoût sur un an par fournisseur
-  relire_identite_facture_achat]; // 077 : « Relire le nom et le SIRET » d'une facture sans SIREN
+  corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat, // 074 et 075 (M16) : corriger ce qui a été lu
+  choisir_nature_article_achat, // 090 (SIA) : « C'est un article »
+  lire_suggestions_articles_achat, lancer_suggestions_articles_achat, // 090 (SIA) : les suggestions de l'IA par le serveur, une vague par appel
+  lire_reglages_ia, lire_ecarts_lecture, changer_cause_ecart_lecture, lire_erreurs_connues, creer_erreur_connue, rattacher_ecart_erreur, noter_correctif_erreur, classer_erreur_sans_suite, rouvrir_erreur, // 092 (R-B2) : le registre des erreurs connues (six outils, Jérôme seul) ; 088 (R0) : le réglage de l'IA, LECTURE seulement ; 091 (R-A) : la mesure des écarts de lecture (deux outils) (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
+  lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur
+  noter_appel_negociation_achat, annuler_contact_negociation_achat, // 079 (N2) : noter un appel, annuler un contact
+  relire_identite_facture_achat]; // 098 (ex-077) : « Relire le nom et le SIRET » d'une facture sans SIREN

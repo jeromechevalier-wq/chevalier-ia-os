@@ -1,13 +1,13 @@
 // Les deux vues fournies de la liste des fournisseurs (page à vues, 07/12/2026) : lignes retenues, colonnes et tri de chacune. Logique PURE (testée par node) : aucun écran, aucun réseau.
-// La règle des statuts « en cours » vient du chantier des statuts (achatscommun/statuts-fournisseurs.js) : elle n'est pas réécrite ici.
-import { STATUTS_EN_COURS, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
+// N4 (11/12/2026) : « Négociations » = Fournisseur, Hausse sur un an, Où on en est ; les quatre statuts cochés (Terminé comprise), tri « à relancer d'abord ». La règle des statuts vient du chantier des statuts (achatscommun/statuts-fournisseurs.js) : elle n'est pas réécrite ici.
+import { STATUTS_VUE_NEGOCIATIONS, LIBELLES_STATUT } from '../achatscommun/statuts-fournisseurs.js';
 import { CRITERES_TRI_FOURNISSEURS } from './logique.js';
 
 export const TYPE_LISTE_FOURNISSEURS = 'fournisseur';
 
 export const VUES_FOURNISSEURS = Object.freeze([
   Object.freeze({ id: 'tous', nom: 'Tous les fournisseurs', statuts: Object.freeze([]), tri: null }), // tri : la préférence de la personne ; colonnes : toutes
-  Object.freeze({ id: 'negociations', nom: 'Négociations', statuts: Object.freeze([...STATUTS_EN_COURS]), tri: Object.freeze({ critere: 'nouvelles', sens: 'desc' }), colonnes: Object.freeze(['fournisseur', 'negociation', 'nouvelles', 'hausse']) }),
+  Object.freeze({ id: 'negociations', nom: 'Négociations', statuts: Object.freeze([...STATUTS_VUE_NEGOCIATIONS]), tri: Object.freeze({ critere: 'priorite', sens: 'desc' }), colonnes: Object.freeze(['fournisseur', 'hausse', 'ou']) }),
 ]);
 export const vueParId = (id) => VUES_FOURNISSEURS.find((v) => v.id === id) ?? null;
 

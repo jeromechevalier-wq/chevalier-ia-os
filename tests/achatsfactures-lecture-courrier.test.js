@@ -62,9 +62,9 @@ describe('ce que les écrans en tirent', () => {
     expect(problemeLecture(courrier({ extraction_erreur: 'pdf_trop_gros' }))).toMatch(/trop gros/)
   })
   test('LC11 les contrôles d’une facture pas encore lue restent grisés avec la même phrase (jamais verts)', () => {
-    const controles = controlerFacture(courrier({ created_at: new Date().toISOString() }), [], [], [], [], null, [])
+    const controles = controlerFacture(courrier({ created_at: new Date().toISOString() }), [], [], null)
     expect(controles.some((c) => c.etat === 'ok' && !c.bientot)).toBe(false)
     const lues = controles.filter((c) => !c.bientot && c.phrase === TEXTES_LECTURE_DIFFEREE.phraseEnCours)
-    expect(lues.length).toBeGreaterThanOrEqual(6)   // totaux, SIRET, destinataire et les trois IBAN portent la phrase « Lecture en cours »
+    expect(lues.length).toBeGreaterThanOrEqual(4)   // totaux, SIRET, destinataire et l’IBAN portent la phrase « Lecture en cours »
   })
 })

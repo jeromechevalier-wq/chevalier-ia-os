@@ -10,7 +10,8 @@ import * as O from './options.js';
 import { filtrerLignesPrix } from './prix.js';
 import { TOP_ARTICLES, agencesDuFournisseur, barresAgences, chercherFournisseurs, filtrerFacturesFournisseurs, regrouperParFournisseur, tableauFournisseurs, topArticlesFournisseur, totalFournisseurs } from './fournisseurs.js';
 import { fichierFournisseurs } from './csv.js';
-import { creerCadreNegociation } from '../achatscommun/negociation-fournisseur-vue.js';
+import { creerCadreNegociation, libelleDepense } from '../achatscommun/negociation-fournisseur-vue.js';
+import { periodeAchats } from '../achatscommun/periode.js';
 import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { lireNegociationFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
 
@@ -55,6 +56,8 @@ function detail(ctx, f, donnees, factures, prix, filtres, filtre, surFermer, cad
   return h('div', { class: 'ta-grille', dataset: { role: 'detail-fournisseur' } },
     carte({ titre: f.nom, large: 'pleine' },
       h('p', { class: 'ta-sous' }, [f.siren ? `SIREN ${f.siren}` : 'SIREN inconnu', f.sans_fiche ? 'pas encore enregistré comme fournisseur' : pluriel(f.nb_agences ?? 0, 'agence', 'agences'), pluriel(f.nb_factures, 'facture acceptée', 'factures acceptées'), `${formater(f.total_ht, 'euros2')} HT`, f.derniere_facture ? `dernière facture le ${formater(f.derniere_facture, 'date')}` : null].filter(Boolean).join(' · ')),
+      // La dépense sur la période de négociation : le cadre la lit et la remplit (comme la ligne « Détails » de la fiche).
+      cadreNegociation ? h('p', { class: 'ta-sous', dataset: { ligne: 'depense' } }, h('span', { dataset: { role: 'depense-libelle' } }, libelleDepense(periodeAchats())), ' : ', cadreNegociation.depense) : null,
       f.nb_avoirs > 0 ? h('p', { class: 'ta-note ta-note-plat' }, `${pluriel(f.nb_avoirs, 'avoir est déjà retiré', 'avoirs sont déjà retirés')} du total.`) : null,
       f.nb_factures === 0 ? h('p', { class: 'ta-note ta-note-plat' }, `Aucune facture acceptée sur cette sélection${filtre ? ' : élargis la période ou retire le filtre Chantier pour voir ses montants' : ''}.`) : null,
       h('p', { class: 'ta-rappel' }, h('button', { type: 'button', class: 'ta-fb-bouton', onclick: surFermer }, 'Fermer le détail'))),

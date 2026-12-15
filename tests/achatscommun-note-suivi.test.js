@@ -151,10 +151,10 @@ test('NS8 le code : aucune écriture directe de la note, une seule porte (noter_
   const fenetre = lire('achatscommun/fenetre-resultat.js');
   assert.doesNotMatch(fenetre.replace(/\/\/.*$/gm, ''), /appelerActionMetier|clientBase|fetch\s*\(/, 'la fenêtre reçoit ecrire et ecrireSuivi, elle n’écrit rien');
   assert.match(fenetre, /ecrireSuivi\(corpsSuivi\(/);
-  for (const f of ['achatscommun/a-negocier.js', 'achatscommun/fenetre-resultat.js', 'tableauachats/negociations.js', 'tableauachats/hausses.js', 'achatsfactures/examiner.js', 'achatsfactures/bandeau-prix.js']) {
+  for (const f of ['achatscommun/a-negocier.js', 'achatscommun/fenetre-resultat.js', 'tableauachats/hausses.js', 'achatsfactures/examiner.js', 'achatsfactures/bandeau-prix.js']) {
     assert.doesNotMatch(lire(f), /Enregistrer le résultat/, f);
   }
   // Les trois appelants choisissent leur message avec resultat.suivi.
-  for (const f of ['tableauachats/negociations.js', 'tableauachats/hausses.js', 'achatsfactures/examiner.js']) assert.match(lire(f), /resultat\?\.suivi/, f);
+  for (const f of ['tableauachats/hausses.js', 'achatsfactures/examiner.js']) assert.match(lire(f), /resultat\?\.suivi/, f);
   assert.match(lire('achatsfactures/examiner.js'), /noterSuivi\(corps\)/);
 });

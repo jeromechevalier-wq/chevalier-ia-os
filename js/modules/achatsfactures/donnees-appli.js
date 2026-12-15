@@ -1,8 +1,8 @@
 // Données de « l'application Factures » (27/11/2026) : ce que lisent le volet « Fournisseurs, Chantiers, Articles » et le tableau de bord des factures.
 // LECTURES : seulement par le client de la base (tables nommées, colonnes nommées, tri obligatoire) ; aucune table nouvelle : ce sont celles que lisent déjà les écrans Achats.
 // ÉCRITURES : seulement par la couche des actions métier (`creer_agence`, `creer_chantier`, `modifier_chantier` ; PR A18 : `modifier_fournisseur`, `modifier_agence`, `ajouter_agence`,
-// `creer_article_reference`, `renommer_reference`, par la porte derrière une base Cloud SQL) ; les gestes sur un IBAN passent par le code commun des Achats
-// (achatscommun/gestes-iban.js : « L'IBAN est exact », « L'IBAN est faux », « Le fournisseur a changé d'IBAN », PR A15-2), le même que l'écran Fournisseurs.
+// `creer_article_reference`, `renommer_reference`, par la porte derrière une base Cloud SQL) 
+// (l'IBAN n'est plus qu'une information lue sur les factures : plus de geste, 12/12/2026).
 // Le fichier ne connaît pas la coque : `client` et `actions` lui sont donnés. Aucun appel réseau n'est écrit ici. Un module Achats n'importe pas un autre module : les lectures sont refaites ici.
 import { creerDonnees, TABLE_CHANTIERS } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
@@ -11,7 +11,7 @@ import { champsChantierModifies, corpsCreationChantier, OBJET_DU_VOLET, nomRange
 // A53 (29/11/2026) : la lecture des fournisseurs, le mode d'emploi, les gestes IBAN et les écritures de la fiche fournisseur sont DÉPLACÉS dans achatscommun (la même fiche sur
 // l'écran Fournisseurs) ; ce fichier s'en sert sans rien changer (mêmes tables, mêmes colonnes, mêmes actions).
 import { creerDonneesFiche, COLONNES_EMAILS, TABLE_MODE_OBJETS, TABLE_MODE_CHAMPS, COLONNES_MODE_OBJETS, COLONNES_MODE_CHAMPS } from '../achatscommun/fiche-fournisseur-donnees.js';
-import { estBaseSupabase } from '../achatscommun/ibans-faux.js';
+import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { creerGestesFournisseur } from '../achatscommun/nouveau-fournisseur.js';
 
 export const COLONNES_CHANTIERS_VOLET = ['id', 'nom', 'code', 'client', 'statut', 'archive', 'adresse'];
@@ -35,9 +35,8 @@ const valeur = (x) => (typeof x === 'function' ? x() : x);
 export function creerDonneesAppli({ client, actions }) {
   const factures = creerDonnees({ client, actions });
   // A53 : la fiche fournisseur commune, branchée sur les lectures de l'application Factures (les mêmes qu'avant).
-  const fiche = creerDonneesFiche({ client, actions, chargerIbansConfirmes: factures.chargerIbansConfirmes, chargerFactures: factures.chargerFactures,
-    chargerIbansFaux: factures.chargerIbansFaux, objetsModeEmploi: Object.values(OBJET_DU_VOLET) });
-  const { lireFournisseurs, lireFacturesFournisseur, lireModeEmploi, gestesIban, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence } = fiche;
+  const fiche = creerDonneesFiche({ client, actions, chargerFactures: factures.chargerFactures, objetsModeEmploi: Object.values(OBJET_DU_VOLET) });
+  const { lireFournisseurs, lireFacturesFournisseur, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence } = fiche;
 
   /** Chantiers non archivés, par nom. Lecture coupée par le plafond : erreur (jamais une liste tronquée présentée comme complète). */
   async function lireChantiers() {
@@ -87,7 +86,7 @@ export function creerDonneesAppli({ client, actions }) {
   const renommerReference = (id, nom) => valeur(actions).appelerActionMetier('renommer_reference', { article_reference_id: id, nom: nomRange(nom) });
 
   return {
-    lireFournisseurs, lireFacturesFournisseur, lireChantiers, lireArticles, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, creerFournisseur, creerChantier, gestesIban, gestesFournisseur, enregistrerChantier, chargerFactures: factures.chargerFactures,
+    lireFournisseurs, lireFacturesFournisseur, lireChantiers, lireArticles, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, creerFournisseur, creerChantier, gestesFournisseur, enregistrerChantier, chargerFactures: factures.chargerFactures,
     peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference,
   };
 }

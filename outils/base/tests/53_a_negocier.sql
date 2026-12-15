@@ -792,6 +792,7 @@ create temp table compte_avant as select (select count(*) from public.decisions_
 grant select on compte_avant to public;
 \ir ../migrations/052_a_negocier.sql
 \ir ../migrations/052_a_negocier.sql
+\ir ../migrations/073_references_fourre_tout.sql   -- 073 refait la règle des références dans les vues de 052 et 066
 select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
 do $$
 declare x record;
@@ -995,6 +996,7 @@ end $$;
 reset role;
 -- 052 rejouée : tout revient.
 \ir ../migrations/052_a_negocier.sql
+\ir ../migrations/073_references_fourre_tout.sql   -- 073 refait la règle des références dans les vues de 052 et 066
 select pg_temp.entrer('espace-v', 'achats-marqv@exemple.test');
 do $$
 declare x record;

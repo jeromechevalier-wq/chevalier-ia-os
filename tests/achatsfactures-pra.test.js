@@ -18,11 +18,11 @@ import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES } from '../js/modules/achatsf
 import { COLONNES_FACTURES } from '../js/modules/achatsfactures/donnees.js';
 import { fournisseursDuVolet } from '../js/modules/achatsfactures/logique-appli.js';
 import { COLONNES_FACTURES_FICHE } from '../js/modules/achatscommun/fiche-fournisseur-donnees.js';
-import { BULLE_EMAIL_FOURNISSEUR } from '../js/modules/achatscommun/fiche-fournisseur.js';
+import { BULLE_CONTACTS_FOURNISSEUR } from '../js/modules/achatscommun/fiche-fournisseur.js';
 import { COLONNES_FACTURE, COLONNES_LIEES as LIEES_MCP, COLONNES_LISTE } from '../functions/src/base/assistant-achats.js';
 import { lire_facture_achat, lister_factures_achat } from '../functions/src/mcp/outils/achats.js';
 import { service, F1, EMAIL } from './_achats-essai.js';
-import { IDENT, listeComplete, nombreLignes } from './_donnees-achatsfactures.js';
+import { IDENT, listeComplete, listeCompleteIbanConnu, nombreLignes } from './_donnees-achatsfactures.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
@@ -58,35 +58,35 @@ describe('A.1 inventaire : chaque fichier de l’inventaire est traité', () => 
 });
 
 describe('A.2 plus d’alerte « Adresse d’envoi », compte des contrôles cohérent partout', () => {
-  test('A.2 les contrôles d’une facture sont au nombre de 8 et aucun n’est « adresse-envoi » (venue de Courrier, par e-mail ou à la main)', () => {
+  test('A.2 les contrôles d’une facture sont au nombre de 6 (12/12/2026 : un seul contrôle de l’IBAN) et aucun n’est « adresse-envoi » (venue de Courrier, par e-mail ou à la main)', () => {
     for (const o of [{}, { email_expediteur: 'compta@exemple.test', courriel_id: 'c1', email_message_id: '<m1@exemple.test>' }, { email_expediteur: null, courriel_id: null, email_message_id: null }]) {
-      const c = controlerFacture(facture(o), [], [], [], [], IDENT);
-      assert.equal(c.length, 8, JSON.stringify(o));
+      const c = controlerFacture(facture(o), [], [], IDENT);
+      assert.equal(c.length, 6, JSON.stringify(o));
       assert.ok(!c.some((x) => x.id === 'adresse-envoi' || /envoi/i.test(x.titre)));
       assert.ok(!alertesAffichees(c).some((a) => a.code === 'adresse-envoi'));
     }
   });
   test('A.2 une adresse jamais vue pour ce fournisseur ne donne plus aucune alerte (l’historique ne compare plus l’expéditeur)', () => {
     const passe = { id: 'h1', statut: 'acceptee', numero: 'Z', numero_normalise: 'z', montant_ttc: 1, date_facture: '2026-01-01', fournisseur_siren: SIREN, iban_normalise: null, email_expediteur: 'ancienne@exemple.test' };
-    const c = controlerFacture(facture({ email_expediteur: 'nouvelle@exemple.test' }), [passe], [], [], [], IDENT);
-    assert.equal(c.length, 8);
+    const c = controlerFacture(facture({ email_expediteur: 'nouvelle@exemple.test' }), [passe], [], IDENT);
+    assert.equal(c.length, 6);
     assert.ok(alertesAffichees(c).every((a) => !/e-mail|adresse d/i.test(a.message)));
   });
-  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 8 contrôles ; « tous verts » = 8', () => {
-    assert.equal(ACTIFS.length, 8);
+  test('A.2 la liste « Nos contrôles anti-arnaque », les explications et la pastille comptent 7 contrôles (dont « même contenu », 13/12/2026) ; « tous verts » = 7', () => {
+    assert.equal(ACTIFS.length, 7);
     assert.ok(!ACTIFS.some((a) => a.id === 'adresse-envoi'));
-    assert.equal(Object.keys(EXPLICATIONS).length, 8);
+    assert.equal(Object.keys(EXPLICATIONS).length, 7);
     assert.ok(!('adresse-envoi' in EXPLICATIONS));
     const vert = (id) => ({ id, titre: id, etat: 'ok', phrase: 'ok' });
-    const huit = ACTIFS.map((a) => vert(a.id));
-    assert.equal(niveauPastille(huit, { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok');
-    assert.notEqual(niveauPastille(huit.slice(1), { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok', 'sept verts ne suffisent pas');
-    assert.match(synthese(huit), /Aucun point relevé/);
+    const six = ACTIFS.map((a) => vert(a.id));
+    assert.equal(niveauPastille(six, { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok');
+    assert.notEqual(niveauPastille(six.slice(1), { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau, 'ok', 'six verts sur sept ne suffisent pas');
+    assert.match(synthese(six), /Aucun point relevé/);
   });
   test('A.2 la pastille d’une liste de factures ne dépend d’aucune adresse (même résultat avec ou sans e-mail d’envoi)', () => {
-    const liste = listeComplete();
-    const a = calculerPastilles(liste, nombreLignes(liste), true, true, [], IDENT);
-    const b = calculerPastilles(liste.map((f) => ({ ...f, email_expediteur: `autre-${f.id}@exemple.test` })), nombreLignes(liste), true, true, [], IDENT);
+    const liste = listeCompleteIbanConnu();
+    const a = calculerPastilles(liste, nombreLignes(liste), true, true, IDENT);
+    const b = calculerPastilles(liste.map((f) => ({ ...f, email_expediteur: `autre-${f.id}@exemple.test` })), nombreLignes(liste), true, true, IDENT);
     assert.deepEqual(b, a);
   });
 });
@@ -94,7 +94,7 @@ describe('A.2 plus d’alerte « Adresse d’envoi », compte des contrôles coh
 describe('A.3 anciennes décisions', () => {
   test('A.3 une ancienne décision qui porte l’alerte adresse-envoi s’affiche sans elle : les contrôles sont recalculés, la colonne n’est jamais affichée', () => {
     const ancienne = facture({ statut: 'acceptee', alertes_a_la_decision: [{ code: 'adresse-envoi', niveau: 'orange', message: 'Adresse d’envoi : à vérifier' }], acceptee_malgre_alerte: true });
-    const c = controlerFacture(ancienne, [], [], [], [], IDENT);
+    const c = controlerFacture(ancienne, [], [], IDENT);
     assert.ok(!alertesAffichees(c).some((a) => /envoi/i.test(a.code) || /envoi/i.test(a.message)));
     // Aucun code d'écran ne lit `alertes_a_la_decision` pour l'afficher (il n'est que dans la liste des colonnes lues).
     for (const f of MODULES_ACHATS.flatMap(fichiersJs)) {
@@ -138,17 +138,17 @@ describe('A.5 l’expéditeur n’est jamais utilisé côté Factures', () => {
     const [avec] = fournisseursDuVolet(lecture(' compta@exemple.test '), MAINTENANT);
     assert.deepEqual([avec.emailSaisi, avec.email], ['compta@exemple.test', 'compta@exemple.test']);
   });
-  test('A.5 la case e-mail sans saisie montre « – » + ⓘ, bulle exacte (composant valeurManquante) ; la liste des colonnes lues par la fiche n’a plus l’e-mail d’envoi', () => {
-    assert.equal(BULLE_EMAIL_FOURNISSEUR, 'Aucun e-mail saisi : ajoute-le à la main dans la fiche du fournisseur.');
-    assert.match(lire('js/modules/achatscommun/fiche-fournisseur.js'), /valeurManquante\(BULLE_EMAIL_FOURNISSEUR, 'E-mail'\)/);
+  test('N3 (remplace A.5) la ligne « Contacts » sans contact montre « – » + ⓘ, bulle exacte (composant valeurManquante) ; la liste des colonnes lues par la fiche n’a plus l’e-mail d’envoi', () => {
+    assert.equal(BULLE_CONTACTS_FOURNISSEUR, 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.');
+    assert.match(lire('js/modules/achatscommun/fiche-fournisseur.js'), /valeurManquante\(BULLE_CONTACTS_FOURNISSEUR, 'Contacts'\)/);
     assert.ok(!COLONNES_FACTURES_FICHE.includes('email_expediteur'));
   });
   test('A.5 la bulle expediteur d’Examiner n’existe plus (ménage PR 4 : la fenêtre « Contester » et ses champs sont retirés)', () => {
     assert.equal(BULLES_FACTURE.expediteur, undefined);
   });
   test('A.5 aucun contrôle ni calcul ne lit l’expéditeur : le contrôle des IBAN, du doublon et des lignes donnent le même résultat quelle que soit l’adresse', () => {
-    const a = controlerFacture(facture({ iban_normalise: IBAN_A, extraction: { ...facture().extraction, iban: IBAN_A } }), [], [], [], [], IDENT);
-    const b = controlerFacture(facture({ iban_normalise: IBAN_A, extraction: { ...facture().extraction, iban: IBAN_A }, email_expediteur: 'x@exemple.test' }), [], [], [], [], IDENT);
+    const a = controlerFacture(facture({ iban_normalise: IBAN_A, extraction: { ...facture().extraction, iban: IBAN_A } }), [], [], IDENT);
+    const b = controlerFacture(facture({ iban_normalise: IBAN_A, extraction: { ...facture().extraction, iban: IBAN_A }, email_expediteur: 'x@exemple.test' }), [], [], IDENT);
     assert.deepEqual(b, a);
   });
 });
@@ -192,10 +192,10 @@ describe('A.8 même écran quel que soit le canal d’arrivée', () => {
   test('A.8 trois provenances différentes (source_nom) : les contrôles, la pastille et la liste des colonnes sont identiques ; l’écran ne lit jamais source_nom', () => {
     const provenances = ['courriel:courrier', 'depot:manuel', 'mcp:assistant'];
     const a = provenances.map((source_nom, i) => facture({ id: `f-${i}`, source_nom, source_ref: `ref-${i}` }));
-    const resultats = a.map((f) => controlerFacture(f, [], [], [], [], IDENT));
+    const resultats = a.map((f) => controlerFacture(f, [], [], IDENT));
     assert.deepEqual(resultats[1], resultats[0]);
     assert.deepEqual(resultats[2], resultats[0]);
-    const pastilles = a.map((f, i) => calculerPastilles([f], { [f.id]: 0 }, true, true, [], IDENT)[f.id]);
+    const pastilles = a.map((f, i) => calculerPastilles([f], { [f.id]: 0 }, true, true, IDENT)[f.id]);
     assert.deepEqual(pastilles[1], pastilles[0]);
     assert.deepEqual(pastilles[2], pastilles[0]);
     for (const f of MODULES_ACHATS.flatMap(fichiersJs).filter((x) => /achatsfactures\/(examiner|controles|pastilles|decision|composants|fenetres)/.test(x))) {
@@ -206,7 +206,7 @@ describe('A.8 même écran quel que soit le canal d’arrivée', () => {
 
 describe('A.9 plus de message d’e-mail dans Examiner', () => {
   test('A.9 le mot « courriel » n’apparaît plus dans le texte d’examiner.js ni de pdf-lecteur.js (hors import du module courriel.js, gardé pour preparerMessage)', () => {
-    for (const f of ['js/modules/achatsfactures/examiner.js', 'js/modules/achatsfactures/pdf-lecteur.js']) {
+    for (const f of ['js/modules/achatsfactures/examiner.js', 'js/modules/achatsfactures/pdf-lecteur.js', 'js/modules/achatscommun/pdf-lecteur.js']) {
       const t = sansCommentaires(lire(f)).split('\n').filter((l) => !/^\s*import .* from '\.\/courriel\.js'/.test(l)).join('\n');
       assert.doesNotMatch(t, /courriel/i, f);
     }

@@ -133,7 +133,6 @@ test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et leurs 11 e
     { libelle: 'Rapprochement Comptes', chemin: null, icone: 'arrow-right-left', bientot: true, compteur: null },
     { libelle: 'Prix en hausse', chemin: 'tableauachats/prix-en-hausse', icone: 'arrow-up', bientot: false, compteur: { cle: 'achats.hausses-a-traiter', couleur: 'jaune', texte: 'hausses à décider' } },
     { libelle: 'Négociations', chemin: 'achatsfournisseurs/liste/negociations', icone: 'handshake', bientot: false, compteur: { cle: 'achats.negociations-fournisseurs', couleur: 'jaune', texte: 'fournisseurs avec une négociation en cours' } },
-    { libelle: 'Négociations (ancien écran)', chemin: 'tableauachats/negociations', icone: 'handshake', bientot: false, compteur: null },
     { libelle: 'Articles à rapprocher', chemin: 'achatsarticles/liste/suggestions', icone: 'tag', bientot: false, compteur: { cle: 'achats.articles-suggestions', couleur: 'gris', texte: undefined } },
     { libelle: 'Fournisseurs', chemin: 'achatsfournisseurs/liste', icone: 'building-2', bientot: false, compteur: null },
     { libelle: 'Chantiers', chemin: 'achatschantiers/liste', icone: 'folder-kanban', bientot: false, compteur: null },

@@ -61,7 +61,25 @@ begin
               and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'espace_courant' and p.polcmd = '*'
                              and pg_get_expr(p.polqual, p.polrelid) = '(espace_id = espace_courant())'
                              and pg_get_expr(p.polwithcheck, p.polrelid) = '(espace_id = espace_courant())')
-              and (select count(*) from pg_policy p where p.polrelid = c.oid) = 1);
+              -- Une seule règle par table, sauf EXCEPTIONS NOMMÉES :
+              --   082 : les sept tables de données de la trésorerie (083 : tresorerie_reglages en plus ; 085 : tresorerie_copies) en ont exactement deux, la règle de l'espace (ci-dessus, inchangée) et une règle RESTRICTIVE
+              --         « tresorerie_acces_ouvert » dont toute la condition est l'appel de la fonction du même nom ;
+              --   081 : les tables `previsionnel_%` en ont exactement deux, espace_courant (inchangée) et previsionnel_ecran_seulement (restrictive, pour tous les
+              --         rôles, rôle porte ET voie « ecran », lue mot pour mot) ; toutes les autres tables n'en ont qu'une.
+              and (case when c.relname in ('tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies')
+                        then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
+                             and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'tresorerie_acces_ouvert' and not p.polpermissive and p.polcmd = '*'
+                                            -- 083 (point C1) : la condition de la règle dépend de la table (écran seulement, ou écran ou routine bornée aux lignes d'Achats) ;
+                                            -- elle appelle toujours une fonction « tresorerie_acces_… » et reste restrictive.
+                                            and pg_get_expr(p.polqual, p.polrelid) ~ 'tresorerie_acces_(ouvert|ecran|copie)\(\)'
+                                            and pg_get_expr(p.polwithcheck, p.polrelid) ~ 'tresorerie_acces_(ouvert|ecran|copie)\(\)')
+                        when c.relname like 'previsionnel\_%'
+                        then (select count(*) from pg_policy p where p.polrelid = c.oid) = 2
+                             and exists (select 1 from pg_policy p where p.polrelid = c.oid and p.polname = 'previsionnel_ecran_seulement' and p.polcmd = '*' and not p.polpermissive
+                                            and p.polroles = '{0}'::oid[]
+                                            and pg_get_expr(p.polqual, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ''ecran''::text))'
+                                            and pg_get_expr(p.polwithcheck, p.polrelid) = '((CURRENT_USER = ''porte''::name) AND (COALESCE(current_setting(''app.par_ou''::text, true), ''''::text) = ''ecran''::text))')
+                        else (select count(*) from pg_policy p where p.polrelid = c.oid) = 1 end));
   if v is not null then raise exception 'E1 (%) : sécurité par ligne par espace absente, non forcée ou différente : %', p_quand, v; end if;
   select string_agg(c.relname, ', ' order by c.relname) into v from pg_class c
    where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p')
@@ -394,10 +412,27 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/070_relecture_facture.sql
 \ir ../migrations/071_courrier_tri_automatique.sql
 \ir ../migrations/072_relecture_remplace_lignes.sql
+\ir ../migrations/073_references_fourre_tout.sql
 \ir ../migrations/074_correction_facture_entete.sql
 \ir ../migrations/075_correction_facture_lignes.sql
 \ir ../migrations/076_droits_fonctions_067_072.sql
-\ir ../migrations/077_relire_identite_facture.sql
+\ir ../migrations/078_contacts_fournisseur.sql
+\ir ../migrations/079_appel_negociation.sql
+\ir ../migrations/080_ibans_arrivee.sql
+\ir ../migrations/081_previsionnel.sql
+\ir ../migrations/082_tresorerie.sql
+\ir ../migrations/083_tresorerie_pont.sql
+\ir ../migrations/084_tresorerie_societes_repetitions.sql
+\ir ../migrations/085_tresorerie_copie.sql
+\ir ../migrations/086_previsionnel_balance_pdf.sql
+\ir ../migrations/087_tresorerie_reprise.sql
+\ir ../migrations/088_reglages_ia.sql
+\ir ../migrations/089_relecture_a_fond.sql
+\ir ../migrations/090_suggestions_ia.sql
+\ir ../migrations/091_ecarts_lecture.sql
+\ir ../migrations/092_erreurs_connues.sql
+\ir ../migrations/093_ibans_reconnus.sql
+\ir ../migrations/098_relire_identite_facture.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

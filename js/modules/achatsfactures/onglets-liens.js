@@ -3,17 +3,14 @@
 // « Poste » est le nom de code d'un onglet de travail ; à l'écran, le mot est « Onglets ». Rien ici ne touche à js/os/onglets.js (barre d'onglets d'un module).
 import { cleDeChose, normaliserIdentifiant } from '../../os/postes.js';
 import { dateFr } from './logique.js';
-import { TYPE_POSTE_FOURNISSEUR, adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { TYPE_POSTE_FOURNISSEUR, adresseFournisseur, TYPE_POSTE_SANS_FICHE, SANS_NOM_LISIBLE, LIMITE_NOM_ADRESSE, nomLuPourAdresse, adresseSansFiche } from '../achatscommun/onglet-fournisseur-liens.js';
 
 // Déplacés dans achatscommun/onglet-fournisseur-liens.js (P7 : Négociations ouvre le même onglet) ; réexportés ici, mêmes fonctions.
 export { TYPE_POSTE_FOURNISSEUR, adresseFournisseur };
 export const TYPE_POSTE_FACTURE = 'facture';
-// Fournisseur sans fiche (gabarit à deux niveaux, 05/12/2026) : l'onglet porte le NOM LU SUR LA FACTURE ; sans nom lisible, un seul onglet « Fournisseur inconnu ».
-// Le format de l'adresse est lu à UN seul endroit côté coque (js/os/postes-coque.js, POSTES_DE_CHOSE : type, valeur `sansNom`) ; un test les rend solidaires.
-export const TYPE_POSTE_SANS_FICHE = 'fournisseur-sans-fiche';
-export const SANS_NOM_LISIBLE = '_inconnu';
+// Déplacés dans achatscommun/onglet-fournisseur-liens.js (11/12/2026 : la recherche du haut ouvre aussi cet onglet) ; réexportés ici, mêmes fonctions.
+export { TYPE_POSTE_SANS_FICHE, SANS_NOM_LISIBLE, LIMITE_NOM_ADRESSE, nomLuPourAdresse, adresseSansFiche };
 export const TITRE_SANS_NOM_LISIBLE = 'Fournisseur inconnu';
-export const LIMITE_NOM_ADRESSE = 120;
 
 /** Le numéro d'une facture en texte (un nombre devient du texte), ou '' : un seul calcul pour les deux titres. */
 const numeroDe = (f) => (typeof f?.numero === 'string' ? f.numero.trim() : (typeof f?.numero === 'number' ? String(f.numero) : ''));
@@ -21,11 +18,6 @@ const encoder = (id) => encodeURIComponent(String(id));
 
 /** L'adresse de la page Examiner d'une facture : elle ne change pas (liens du village, de Négociations, de Courrier, signets). */
 export const adresseFacture = (factureId) => `achatsfactures/examiner/${encoder(factureId)}`;
-
-/** Le nom lu sur la facture, prêt pour une adresse : sans « / », « \ », « ? » ni « # » (un seul segment), espaces nettoyés, 120 caractères au plus. '' = aucun nom lisible. */
-// « % » est retiré (il casserait le décodage de l'adresse), ainsi que les caractères de contrôle et d'inversion du sens de lecture.
-export const nomLuPourAdresse = (nom) => (typeof nom === 'string'
-  ? nom.replace(/%/g, '').replace(/[/\\?#\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, LIMITE_NOM_ADRESSE).trim() : '');
 
 // Fiches CRÉÉES pendant cette session depuis l'onglet d'un nom lu (« Créer la fiche ») : la liste affichée garde ses anciennes données jusqu'à sa prochaine lecture ; sans cette mémoire, rouvrir
 // la même facture ouvrirait de nouveau un onglet provisoire à côté de l'onglet de la fiche créée. Clé : le nom lu, normalisé comme dans la clé de l'onglet. Rien n'est écrit nulle part.
@@ -35,9 +27,6 @@ export function noterFicheCreee(nomLu, fiche) {
   if (cle && fiche && fiche.id !== null && fiche.id !== undefined && String(fiche.id) !== '') fichesCreees.set(cle, { id: fiche.id, nom: fiche.nom });
 }
 export const ficheCreeePour = (nomLu) => fichesCreees.get(normaliserIdentifiant(nomLuPourAdresse(nomLu))) ?? null;
-
-/** L'adresse de l'onglet d'un fournisseur SANS fiche (nom lu sur la facture), avec en plus sa facture ouverte en sous-onglet quand `factureId` est donné. */
-export const adresseSansFiche = (nom, factureId = null) => `achatsfactures/fournisseur-sans-fiche/${encoder(nomLuPourAdresse(nom) || SANS_NOM_LISIBLE)}${factureId === null || factureId === undefined || factureId === '' ? '' : `/${encoder(factureId)}`}`;
 
 /**
  * Le titre de l'onglet d'une facture sans fournisseur reconnu (Q11 : numéro puis date). « Facture <numéro> », sans numéro « Facture du <jj/mm/aaaa> », sans rien « Facture » :

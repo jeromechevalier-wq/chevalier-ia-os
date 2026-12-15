@@ -1,0 +1,397 @@
+// Module Trésorerie, PR 3 : LES RÈGLES du tableau (fonctions pures de functions/src/base/tresorerie-onglets.js). Aucune base, aucun réseau, aucune horloge : « aujourd'hui » est un
+// paramètre ; les dates sont fixes (dont le dernier jour du mois, le 31 décembre et le 1er janvier). Données inventées : « Société A », montants 100 / 1 000 € (en centimes).
+import assert from 'node:assert/strict';
+import { test, describe } from 'node:test';
+import { construireTableau, MoisHorsPlage, PREMIER_MOIS, MOIS_A_VENIR_MAX, MOIS_DATE_INVRAISEMBLABLE, ajouterMois } from '../functions/src/base/tresorerie-onglets.js';
+
+const AUJ = '2026-12-15';
+let n = 0;
+/** Une ligne brute de la vue (montants en centimes, dates en texte). Par défaut : une facture fournisseur de 100 €, à payer le 20/12/2026. */
+function ligne(sur = {}) {
+  n += 1;
+  return {
+    echeance_id: `e${n}`, ligne_id: `l${n}`, societe_id: 's1', origine: 'saisie', nom: 'Société A', sens: 'fournisseur', famille: 'normal', numero: `F-${n}`,
+    date_piece: '2026-12-01', montant_signe: -10000, avoir: false, date_lue: null, date_saisie: '2026-12-20', date_echeance: '2026-12-20', regle_le: null, moyen: 'virement',
+    delegation: false, delegation_payee_le: null, urgent: false, a_confirmer: false, rang: 1, nb_parts: 1, ...sur,
+  };
+}
+const tableau = (lignes, ou = {}) => construireTableau(lignes, { aujourdhui: AUJ, ...ou });
+const dans = (lignes, mois) => tableau(lignes, { mois }).lignes;
+const ids = (lignes) => lignes.map((x) => x.echeance_id);
+/** La première ligne d'une échéance, lue dans SON mois (sans échéance : le mois courant). */
+const sonMois = (lignes, ajd = AUJ) => (lignes[0].date_echeance ? lignes[0].date_echeance.slice(0, 7) : ajd.slice(0, 7));
+const premiere = (lignes, ajd = AUJ) => construireTableau(lignes, { aujourdhui: ajd, mois: sonMois(lignes, ajd) }).lignes[0];
+const moisAvecLigne = (lignes, id) => tableau(lignes).onglets.filter((o) => dans(lignes, o.mois).some((x) => x.echeance_id === id)).map((o) => o.mois);
+
+describe('T-PR3.1 onglets', () => {
+  test('T-PR3.1 onglets : de 2026-01 au mois courant, jamais moins que le mois courant', () => {
+    const t = tableau([]);
+    assert.equal(t.onglets[0].mois, PREMIER_MOIS);
+    assert.equal(t.onglets.at(-1).mois, '2026-12');
+    assert.equal(t.onglets.length, 12);
+    assert.equal(t.mois_courant, '2026-12');
+    assert.equal(t.mois, '2026-12');
+  });
+  test('T-PR3.1 onglets : jusqu\'à la dernière échéance connue (payée ou non)', () => {
+    const t = tableau([ligne({ date_echeance: '2027-03-10', date_saisie: '2027-03-10' }), ligne({ date_echeance: '2027-05-02', date_saisie: '2027-05-02', regle_le: '2027-05-02' })]);
+    assert.equal(t.onglets.at(-1).mois, '2027-05');
+  });
+  test('T-PR3.1 onglets : une échéance non payée d\'avant 2026 apparaît dès janvier 2026', () => {
+    const l = ligne({ date_echeance: '2025-11-30', date_saisie: '2025-11-30' });
+    assert.deepEqual(moisAvecLigne([l], l.echeance_id).slice(0, 2), ['2026-01', '2026-02']);
+    assert.equal(tableau([l]).onglets.some((o) => o.mois < PREMIER_MOIS), false);
+  });
+  test('T-PR3.1 onglets : plus de 24 mois après, plafonné ; la ligne est dans le dernier onglet, avec « date à vérifier »', () => {
+    const l = ligne({ date_echeance: '2206-04-10', date_saisie: null, date_lue: '2206-04-10' });
+    const t = tableau([l]);
+    assert.equal(t.onglets.at(-1).mois, ajouterMois('2026-12', MOIS_A_VENIR_MAX));
+    assert.equal(t.onglets.length, 12 + MOIS_A_VENIR_MAX);
+    const derniere = dans([l], t.onglets.at(-1).mois);
+    assert.equal(derniere.length, 1);
+    assert.equal(derniere[0].echeance, '2206-04-10');
+    assert.equal(derniere[0].date_a_verifier, true);
+  });
+  test('T-PR3.1 onglets : un mois hors des onglets est refusé', () => {
+    assert.throws(() => tableau([], { mois: '2025-12' }), MoisHorsPlage);
+    assert.throws(() => tableau([], { mois: '2031-01' }), MoisHorsPlage);
+  });
+  test('T-PR3.1 onglets : si « aujourd\'hui » est avant le premier onglet (cas d\'essai), le mois courant est ramené dans la plage', () => {
+    const t = construireTableau([], { aujourdhui: '2025-06-10' });
+    assert.equal(t.mois_courant, PREMIER_MOIS);
+    assert.equal(t.onglets[0].mois, PREMIER_MOIS);
+  });
+});
+
+describe('T-PR3.2 à T-PR3.6 : où une ligne est montrée', () => {
+  test('T-PR3.2 impayée reportée : 100 € échue le 30/09, on est en décembre : septembre à décembre, pas janvier ; IMPAYÉ ; comptée UNE fois', () => {
+    const l = ligne({ date_echeance: '2026-09-30', date_saisie: '2026-09-30' });
+    assert.deepEqual(moisAvecLigne([l], l.echeance_id), ['2026-09', '2026-10', '2026-11', '2026-12']);
+    assert.equal(dans([l], '2026-09')[0].report, false);
+    for (const m of ['2026-10', '2026-11', '2026-12']) assert.equal(dans([l], m)[0].report, true, m);
+    assert.equal(dans([l], '2026-12')[0].etat, 'impaye');
+    const t = tableau([l]);
+    assert.deepEqual(t.boutons.en_retard, { nb: 1, total: 10000 });
+    assert.deepEqual(t.bandeau, { nb: 1, total: 10000 });
+    assert.deepEqual(t.etiquette, undefined);
+    assert.equal(t.lignes[0].etiquette.type, 'retard');
+    assert.equal(t.lignes[0].etiquette.jours, 76);
+  });
+  test('T-PR3.3 à venir : son mois seulement ; plus tard dans le mois courant : « à payer » (pas IMPAYÉ), pas de report', () => {
+    const futur = ligne({ date_echeance: '2027-02-10', date_saisie: '2027-02-10' });
+    assert.deepEqual(moisAvecLigne([futur], futur.echeance_id), ['2027-02']);
+    const tard = ligne({ date_echeance: '2026-12-31', date_saisie: '2026-12-31' });
+    assert.deepEqual(moisAvecLigne([tard], tard.echeance_id), ['2026-12']);
+    const x = dans([tard], '2026-12')[0];
+    assert.equal(x.etat, 'a_payer');
+    assert.equal(x.report, false);
+  });
+  test('T-PR3.3 à venir : le jour même n\'est pas en retard', () => {
+    const l = ligne({ date_echeance: AUJ, date_saisie: AUJ });
+    assert.equal(tableau([l]).lignes[0].etat, 'a_payer');
+    assert.deepEqual(tableau([l]).lignes[0].etiquette, { type: 'a_venir', jours: 0 });
+  });
+  test('T-PR3.4 sans date : onglet du mois courant seulement, à sa place dans l\'ordre, jamais en retard, comptée dans « Sans date »', () => {
+    const sans = ligne({ nom: 'Société A', date_echeance: null, date_saisie: null, date_lue: null });
+    const avant = ligne({ nom: 'Société A', date_echeance: '2026-12-20', date_saisie: '2026-12-20' });
+    const apres = ligne({ nom: 'Société B', date_echeance: '2026-12-18', date_saisie: '2026-12-18' });
+    assert.deepEqual(moisAvecLigne([sans], sans.echeance_id), ['2026-12']);
+    const t = tableau([sans, apres, avant]);
+    assert.deepEqual(ids(t.lignes), [avant.echeance_id, sans.echeance_id, apres.echeance_id]);   // pas remontée en haut : elle suit les autres lignes de sa société
+    assert.equal(t.lignes[1].etat, 'a_payer');
+    assert.equal(t.lignes[1].etiquette, null);
+    assert.deepEqual(t.boutons.sans_date, { nb: 1, total: 10000 });
+    assert.equal(t.boutons.en_retard.nb, 0);
+  });
+  test('T-PR3.5 payée en retard : échéance en septembre, payée en décembre : septembre (PAYÉ, « payée en déc. ») et décembre, pas octobre ni novembre', () => {
+    const l = ligne({ date_echeance: '2026-09-30', date_saisie: '2026-09-30', regle_le: '2026-12-05' });
+    assert.deepEqual(moisAvecLigne([l], l.echeance_id), ['2026-09', '2026-12']);
+    const sept = dans([l], '2026-09')[0];
+    assert.equal(sept.etat, 'paye');
+    assert.equal(sept.paye_en, '2026-12');
+    assert.equal(dans([l], '2026-12')[0].paye_en, null);
+    assert.equal(dans([l], '2026-12')[0].etat, 'paye');
+    assert.equal(sept.etiquette, null);
+  });
+  test('T-PR3.5 payée : même mois = une seule fois ; payée avant son mois = les deux mois ; payée sans échéance = le mois du paiement ; avant le premier onglet = rien', () => {
+    const memeMois = ligne({ date_echeance: '2026-12-10', date_saisie: '2026-12-10', regle_le: '2026-12-12' });
+    assert.deepEqual(moisAvecLigne([memeMois], memeMois.echeance_id), ['2026-12']);
+    const avance = ligne({ date_echeance: '2027-01-20', date_saisie: '2027-01-20', regle_le: '2026-12-02' });
+    assert.deepEqual(moisAvecLigne([avance], avance.echeance_id), ['2026-12', '2027-01']);
+    assert.equal(dans([avance], '2027-01')[0].paye_en, '2026-12');
+    const sansEcheance = ligne({ date_echeance: null, date_saisie: null, regle_le: '2026-11-04' });
+    assert.deepEqual(moisAvecLigne([sansEcheance], sansEcheance.echeance_id), ['2026-11']);
+    const ancienne = ligne({ date_echeance: '2025-10-10', date_saisie: '2025-10-10', regle_le: '2025-11-05' });
+    assert.deepEqual(moisAvecLigne([ancienne], ancienne.echeance_id), []);
+    const ancienneReglee2026 = ligne({ date_echeance: '2025-10-10', date_saisie: '2025-10-10', regle_le: '2026-02-05' });
+    assert.deepEqual(moisAvecLigne([ancienneReglee2026], ancienneReglee2026.echeance_id), ['2026-02']);
+  });
+  test('T-PR3.5 payée : « REÇU » pour une ligne en +, avec sa mention', () => {
+    const l = ligne({ sens: 'client', montant_signe: 10000, date_echeance: '2026-09-30', date_saisie: '2026-09-30', regle_le: '2026-12-05' });
+    assert.equal(dans([l], '2026-09')[0].etat, 'recu');
+    assert.equal(dans([l], '2026-09')[0].paye_en, '2026-12');
+  });
+  test('T-PR3.6 délégation en cours : reportée, jamais en retard ni IMPAYÉ, hors du total à payer, comptée dans le total Délégation', () => {
+    const d = ligne({ delegation: true, date_echeance: '2026-10-10', date_saisie: '2026-10-10' });
+    assert.deepEqual(moisAvecLigne([d], d.echeance_id), ['2026-10', '2026-11', '2026-12']);
+    const t = tableau([d]);
+    assert.equal(t.lignes[0].etat, 'delegation');
+    assert.equal(t.lignes[0].etiquette, null);
+    assert.equal(t.boutons.en_retard.nb, 0);
+    assert.equal(t.boutons.a_payer.nb, 0);
+    assert.deepEqual(t.totaux, { a_payer: 0, a_recevoir: 0, delegation: 10000 });
+    assert.ok(t.lignes[0].boutons.includes('delegation'));
+  });
+  test('T-PR3.6 délégation réglée par le client : visible dans son mois et celui du règlement, ne se reporte plus', () => {
+    const d = ligne({ delegation: true, date_echeance: '2026-09-30', date_saisie: '2026-09-30', delegation_payee_le: '2026-11-12' });
+    assert.deepEqual(moisAvecLigne([d], d.echeance_id), ['2026-09', '2026-11']);
+    assert.equal(dans([d], '2026-09')[0].etat, 'delegation_reglee');
+    assert.equal(dans([d], '2026-09')[0].regle_le, '2026-11-12');
+    assert.deepEqual(tableau([d]).totaux, { a_payer: 0, a_recevoir: 0, delegation: 0 });
+  });
+});
+
+describe('T-PR3.7 signes et états', () => {
+  test('T-PR3.7 les quatre signes : facture fournisseur −100 « à payer » ; avoir fournisseur +100 « à recevoir » ; facture client +100 « à recevoir » ; avoir client −100 « à payer »', () => {
+    const f = ligne({ montant_signe: -10000 });
+    const avoirF = ligne({ montant_signe: 10000, avoir: true });
+    const c = ligne({ sens: 'client', montant_signe: 10000 });
+    const avoirC = ligne({ sens: 'client', montant_signe: -10000, avoir: true });
+    const t = tableau([f, avoirF, c, avoirC]);
+    const etat = (x) => t.lignes.find((y) => y.echeance_id === x.echeance_id).etat;
+    assert.equal(etat(f), 'a_payer');
+    assert.equal(etat(avoirF), 'a_recevoir');
+    assert.equal(etat(c), 'a_recevoir');
+    assert.equal(etat(avoirC), 'a_payer');
+    assert.equal(t.lignes.find((y) => y.echeance_id === avoirF.echeance_id).montant, 10000);   // le signe vient de la base, jamais recalculé
+    assert.equal(t.lignes.find((y) => y.echeance_id === f.echeance_id).montant, -10000);
+  });
+  test('T-PR3.7 une facture client +100 dont l\'échéance est passée reste « à recevoir » avec « N j » rouge, jamais IMPAYÉ, et se reporte', () => {
+    const c = ligne({ sens: 'client', montant_signe: 10000, date_echeance: '2026-10-05', date_saisie: '2026-10-05' });
+    assert.deepEqual(moisAvecLigne([c], c.echeance_id), ['2026-10', '2026-11', '2026-12']);
+    const x = dans([c], '2026-12')[0];
+    assert.equal(x.etat, 'a_recevoir');
+    assert.equal(x.report, true);
+    assert.equal(x.etiquette.type, 'retard');
+    const t = tableau([c]);
+    assert.equal(t.boutons.en_retard.nb, 0);   // « En retard » = ce qu'on doit payer
+    assert.equal(t.boutons.a_recevoir.nb, 1);
+  });
+  test('T-PR3.7 un mois passé montre IMPAYÉ avec ses jours de retard', () => {
+    const l = ligne({ date_echeance: '2026-09-30', date_saisie: '2026-09-30' });
+    const x = dans([l], '2026-09')[0];
+    assert.equal(x.etat, 'impaye');
+    assert.equal(x.etiquette.jours, 76);
+  });
+});
+
+describe('T-PR3.8 étiquettes', () => {
+  const etiq = (sur) => premiere([ligne(sur)]).etiquette;
+  test('T-PR3.8 retard « N j », y compris un client en retard', () => {
+    assert.deepEqual(etiq({ date_echeance: '2026-12-10', date_saisie: '2026-12-10' }), { type: 'retard', jours: 5 });
+    assert.deepEqual(etiq({ sens: 'client', montant_signe: 10000, date_echeance: '2026-12-10', date_saisie: '2026-12-10' }), { type: 'retard', jours: 5 });
+  });
+  test('T-PR3.8 à venir : « dans 4 j », « dans 30 j », « aujourd\'hui »', () => {
+    assert.deepEqual(etiq({ date_echeance: '2026-12-19', date_saisie: '2026-12-19' }), { type: 'a_venir', jours: 4 });
+    assert.deepEqual(etiq({ date_echeance: '2027-01-14', date_saisie: '2027-01-14' }), { type: 'a_venir', jours: 30 });
+    assert.deepEqual(etiq({ date_echeance: AUJ, date_saisie: AUJ }), { type: 'a_venir', jours: 0 });
+  });
+  test('T-PR3.8 payée, délégation, sans date : aucune étiquette', () => {
+    assert.equal(etiq({ regle_le: '2026-12-01' }), null);
+    assert.equal(etiq({ delegation: true }), null);
+    assert.equal(etiq({ date_echeance: null, date_saisie: null }), null);
+  });
+  test('T-PR3.8 lettre de change à 21 jours ou moins : « traite » ; au-delà : étiquette normale ; échue : retard', () => {
+    assert.deepEqual(etiq({ moyen: 'traite', date_echeance: '2027-01-05', date_saisie: '2027-01-05' }), { type: 'traite', jours: 21 });
+    assert.deepEqual(etiq({ moyen: 'traite', date_echeance: '2027-01-06', date_saisie: '2027-01-06' }), { type: 'a_venir', jours: 22 });
+    assert.deepEqual(etiq({ moyen: 'traite', date_echeance: AUJ, date_saisie: AUJ }), { type: 'traite', jours: 0 });
+    assert.deepEqual(etiq({ moyen: 'traite', date_echeance: '2026-12-10', date_saisie: '2026-12-10' }), { type: 'retard', jours: 5 });
+    assert.equal(etiq({ moyen: 'traite', regle_le: '2026-12-01' }), null);
+  });
+  test('T-PR3.8 les jours se comptent sur les dates de Paris données (31 décembre, 1er janvier, fin de mois)', () => {
+    assert.deepEqual(premiere([ligne({ date_echeance: '2027-01-01', date_saisie: '2027-01-01' })], '2026-12-31').etiquette, { type: 'a_venir', jours: 1 });
+    assert.deepEqual(premiere([ligne({ date_echeance: '2026-12-31', date_saisie: '2026-12-31' })], '2027-01-01').etiquette, { type: 'retard', jours: 1 });
+    assert.deepEqual(premiere([ligne({ date_echeance: '2026-03-01', date_saisie: '2026-03-01' })], '2026-02-28').etiquette, { type: 'a_venir', jours: 1 });
+  });
+});
+
+describe('T-PR3.9 et T-PR3.10 boutons et totaux (jeu chiffré, 100 €)', () => {
+  // Décembre 2026 : une impayée de 100 (septembre), une à payer de 100 (dans 5 jours, urgente), une cotisation de 100, une TVA de 100, une à recevoir de 100,
+  // une délégation de 100, une payée de 100, une sans date de 100 ; plus une ligne d'octobre prochain (autre mois) pour prouver que le mois seul compte.
+  const jeu = () => [
+    ligne({ nom: 'Société A', date_echeance: '2026-09-30', date_saisie: '2026-09-30' }),
+    ligne({ nom: 'Société B', date_echeance: '2026-12-20', date_saisie: '2026-12-20', urgent: true }),
+    ligne({ nom: 'Société C', famille: 'cotisations', date_echeance: '2026-12-25', date_saisie: '2026-12-25' }),
+    ligne({ nom: 'Société D', famille: 'tva', date_echeance: '2026-12-26', date_saisie: '2026-12-26' }),
+    ligne({ nom: 'Société E', sens: 'client', montant_signe: 10000, date_echeance: '2026-12-27', date_saisie: '2026-12-27' }),
+    ligne({ nom: 'Société F', delegation: true, date_echeance: '2026-12-28', date_saisie: '2026-12-28' }),
+    ligne({ nom: 'Société G', date_echeance: '2026-12-02', date_saisie: '2026-12-02', regle_le: '2026-12-03' }),
+    ligne({ nom: 'Société H', date_echeance: null, date_saisie: null, urgent: true }),
+    ligne({ nom: 'Société I', date_echeance: '2027-02-10', date_saisie: '2027-02-10', urgent: true }),
+  ];
+  test('T-PR3.9 boutons : En retard, Sans date, Tout « complet », Urgent, À payer, À recevoir, Cotisations, TVA ⊂ À payer', () => {
+    const b = tableau(jeu()).boutons;
+    assert.deepEqual(b.en_retard, { nb: 1, total: 10000 });                  // tous les mois, à payer seulement, hors délégation
+    assert.deepEqual(b.sans_date, { nb: 1, total: 10000 });                  // tous les mois : la part à payer seulement
+    assert.deepEqual(b.tout, { nb: 8 });                                     // décembre : 8 lignes (la 9e est en février 2027)
+    assert.deepEqual(b.urgent, { nb: 2, total: 20000 });                     // le mois affiché : B et H (I est en février)
+    assert.deepEqual(b.a_payer, { nb: 5, total: 50000 });                    // A (reportée), B, C, D, H
+    assert.deepEqual(b.a_recevoir, { nb: 1, total: 10000 });
+    assert.deepEqual(b.cotisations, { nb: 1, total: 10000 });
+    assert.deepEqual(b.tva, { nb: 1, total: 10000 });
+    assert.ok(b.cotisations.nb + b.tva.nb <= b.a_payer.nb);
+  });
+  test('T-PR3.9 boutons : ceux du mois affiché ne comptent pas les autres onglets ; « En retard » les compte tous', () => {
+    const t = tableau(jeu(), { mois: '2027-02' });
+    assert.deepEqual(t.boutons.tout, { nb: 1 });
+    assert.deepEqual(t.boutons.urgent, { nb: 1, total: 10000 });
+    assert.deepEqual(t.boutons.en_retard, { nb: 1, total: 10000 });
+    assert.equal(t.boutons.a_payer.nb, 1);
+  });
+  test('T-PR3.9 les vues « En retard » et « Sans date » listent tous les mois, une ligne chacune', () => {
+    const retard = tableau(jeu(), { vue: 'en_retard' });
+    assert.equal(retard.lignes.length, 1);
+    assert.equal(retard.lignes[0].echeance, '2026-09-30');
+    const sans = tableau(jeu(), { vue: 'sans_date' });
+    assert.equal(sans.lignes.length, 1);
+    assert.equal(sans.lignes[0].sans_date, true);
+  });
+  test('T-PR3.9 chaque ligne dit à quels boutons elle appartient (l\'écran filtre par appartenance)', () => {
+    const t = tableau(jeu());
+    const parNom = (nom) => t.lignes.find((x) => x.nom === nom).boutons;
+    assert.deepEqual(parNom('Société B'), ['tout', 'urgent', 'a_payer']);
+    assert.deepEqual(parNom('Société C'), ['tout', 'a_payer', 'cotisations']);
+    assert.deepEqual(parNom('Société D'), ['tout', 'a_payer', 'tva']);
+    assert.deepEqual(parNom('Société E'), ['tout', 'a_recevoir']);
+    assert.deepEqual(parNom('Société F'), ['tout', 'delegation']);
+    assert.deepEqual(parNom('Société G'), ['tout']);
+    assert.ok(parNom('Société A').includes('en_retard'));
+    assert.ok(parNom('Société H').includes('sans_date'));
+  });
+  test('T-PR3.10 trois totaux : à payer, à recevoir, délégation (hors du total à payer) ; une payée dans aucun', () => {
+    assert.deepEqual(tableau(jeu()).totaux, { a_payer: 50000, a_recevoir: 10000, delegation: 10000 });
+  });
+  test('T-PR3.10 une ligne reportée est comptée dans l\'onglet qui la montre, jamais deux fois dans un total d\'ensemble', () => {
+    const l = ligne({ date_echeance: '2026-09-30', date_saisie: '2026-09-30' });
+    for (const m of ['2026-09', '2026-10', '2026-11', '2026-12']) assert.equal(tableau([l], { mois: m }).totaux.a_payer, 10000, m);
+    assert.equal(tableau([l]).boutons.en_retard.total, 10000);
+    assert.equal(tableau([l], { vue: 'en_retard' }).totaux.a_payer, 10000);
+  });
+  test('T-PR3.10 une ligne sans montant : dans les nombres (« En retard (N) » la compte), dans aucun total en euros', () => {
+    const sans = ligne({ montant_signe: null, date_echeance: '2026-10-01', date_saisie: '2026-10-01' });
+    const normal = ligne({ date_echeance: '2026-10-01', date_saisie: '2026-10-01' });
+    const t = tableau([sans, normal]);
+    assert.deepEqual(t.boutons.en_retard, { nb: 2, total: 10000 });
+    assert.deepEqual(t.boutons.a_payer, { nb: 2, total: 10000 });
+    assert.equal(t.totaux.a_payer, 10000);
+    const ligneSans = t.lignes.find((x) => x.echeance_id === sans.echeance_id);
+    assert.equal(ligneSans.sans_montant, true);
+    assert.equal(ligneSans.montant, null);
+    assert.equal(ligneSans.etat, 'impaye');   // le signe se déduit de `sens` et `avoir` pour choisir le mot
+  });
+});
+
+describe('T-PR3.11 ordre', () => {
+  test('T-PR3.11 ordre : alphabétique français (accents et casse ignorés), puis échéance ; le nom seulement sur la première ligne d\'une société', () => {
+    const lignes = [
+      ligne({ nom: 'zèbre', date_echeance: '2026-12-20', date_saisie: '2026-12-20' }),
+      ligne({ nom: 'Étoile', date_echeance: '2026-12-22', date_saisie: '2026-12-22' }),
+      ligne({ nom: 'Etoile', date_echeance: '2026-12-18', date_saisie: '2026-12-18' }),
+      ligne({ nom: 'abri', date_echeance: '2026-12-19', date_saisie: '2026-12-19' }),
+    ];
+    const t = tableau(lignes);
+    assert.deepEqual(t.lignes.map((x) => x.nom), ['abri', 'Etoile', 'Étoile', 'zèbre']);
+    assert.deepEqual(t.lignes.map((x) => x.premiere_de_societe), [true, true, false, true]);   // « Etoile » et « Étoile » sont la même société
+    assert.deepEqual(t.lignes.map((x) => x.echeance), ['2026-12-19', '2026-12-18', '2026-12-22', '2026-12-20']);
+  });
+  test('T-PR3.11 ordre : les lignes sans nom vont à la fin', () => {
+    const t = tableau([ligne({ nom: null }), ligne({ nom: 'Société A' }), ligne({ nom: null })]);
+    assert.deepEqual(t.lignes.map((x) => x.nom), ['Société A', null, null]);
+    assert.deepEqual(t.lignes.map((x) => x.premiere_de_societe), [true, false, false]);
+  });
+  test('T-PR3.11 ordre : l\'ordre est celui du serveur, le même d\'un appel à l\'autre', () => {
+    const lignes = [ligne({ nom: 'B' }), ligne({ nom: 'A' }), ligne({ nom: 'B' })];
+    assert.deepEqual(ids(tableau(lignes).lignes), ids(tableau([...lignes].reverse()).lignes));
+  });
+});
+
+describe('T-PR3.12 données manquantes', () => {
+  test('T-PR3.12 aucune ligne ne disparaît : échéance, numéro, date de facture, montant, société, moyen, montant à confirmer', () => {
+    const lignes = [
+      ligne({ date_echeance: null, date_saisie: null }),
+      ligne({ numero: null }),
+      ligne({ date_piece: null }),
+      ligne({ montant_signe: null }),
+      ligne({ nom: null, societe_id: null, origine: 'achats' }),
+      ligne({ moyen: null }),
+      ligne({ a_confirmer: true }),
+    ];
+    const t = tableau(lignes);
+    assert.equal(t.lignes.length, lignes.length);
+    assert.equal(t.boutons.tout.nb, lignes.length);
+    const par = (id) => t.lignes.find((x) => x.echeance_id === id);
+    assert.equal(par(lignes[0].echeance_id).echeance, null);
+    assert.equal(par(lignes[0].echeance_id).sans_date, true);
+    assert.equal(par(lignes[1].echeance_id).numero, null);
+    assert.equal(par(lignes[2].echeance_id).date_piece, null);
+    assert.equal(par(lignes[3].echeance_id).sans_montant, true);
+    assert.equal(par(lignes[4].echeance_id).nom, null);
+    assert.equal(par(lignes[4].echeance_id).origine, 'achats');
+    assert.equal(par(lignes[5].echeance_id).moyen, null);
+    assert.equal(par(lignes[6].echeance_id).a_confirmer, true);
+  });
+});
+
+describe('T-PR3.13 parts', () => {
+  test('T-PR3.13 parts : 3 lignes « 1 sur 3 », les totaux comptent les parts', () => {
+    const ligne_id = 'facture-en-trois';
+    const parts = [1, 2, 3].map((rang) => ligne({ ligne_id, rang, nb_parts: 3, montant_signe: -10000, date_echeance: `2026-12-${20 + rang}`, date_saisie: `2026-12-${20 + rang}` }));
+    const t = tableau(parts);
+    assert.equal(t.lignes.length, 3);
+    assert.deepEqual(t.lignes.map((x) => `${x.rang} sur ${x.nb_parts}`), ['1 sur 3', '2 sur 3', '3 sur 3']);
+    assert.equal(t.totaux.a_payer, 30000);
+    assert.equal(t.boutons.tout.nb, 3);
+  });
+  test('T-PR3.13 parts : deux parts en retard = « 1 facture en retard », total = somme des parts', () => {
+    const ligne_id = 'facture-en-deux';
+    const t = tableau([
+      ligne({ ligne_id, rang: 1, nb_parts: 2, date_echeance: '2026-10-10', date_saisie: '2026-10-10' }),
+      ligne({ ligne_id, rang: 2, nb_parts: 2, date_echeance: '2026-11-10', date_saisie: '2026-11-10' }),
+    ]);
+    assert.deepEqual(t.bandeau, { nb: 1, total: 20000 });
+    assert.deepEqual(t.boutons.en_retard, { nb: 1, total: 20000 });
+  });
+});
+
+describe('T-PR3.14 date à vérifier', () => {
+  const verif = (sur) => premiere([ligne({ date_saisie: null, ...sur })]).date_a_verifier;
+  test('T-PR3.14 date lue avant la date de la facture, ou plus de 18 mois après : à vérifier', () => {
+    assert.equal(verif({ date_piece: '2026-12-01', date_lue: '2026-11-30', date_echeance: '2026-11-30' }), true);
+    assert.equal(verif({ date_piece: '2026-12-01', date_lue: '2028-06-01', date_echeance: '2028-06-01' }), false);   // exactement 18 mois : pas encore
+    assert.equal(verif({ date_piece: '2026-12-01', date_lue: '2028-06-02', date_echeance: '2028-06-02' }), true);
+    assert.equal(verif({ date_piece: '2026-12-01', date_lue: '2027-01-15', date_echeance: '2027-01-15' }), false);
+  });
+  test('T-PR3.14 sans date de facture : plus de 18 mois après aujourd\'hui', () => {
+    assert.equal(verif({ date_piece: null, date_lue: '2028-06-15', date_echeance: '2028-06-15' }), false);
+    assert.equal(verif({ date_piece: null, date_lue: '2028-06-16', date_echeance: '2028-06-16' }), true);
+  });
+  test('T-PR3.14 une date saisie par une personne n\'est jamais signalée ; une ligne soldée non plus', () => {
+    assert.equal(premiere([ligne({ date_piece: '2026-12-01', date_lue: '2020-01-01', date_saisie: '2027-01-15', date_echeance: '2027-01-15' })]).date_a_verifier, false);
+    assert.equal(verif({ date_piece: '2026-12-01', date_lue: '2026-11-30', date_echeance: '2026-11-30', regle_le: '2026-12-02' }), false);
+  });
+  test('T-PR3.14 la constante est exportée (18 mois)', () => assert.equal(MOIS_DATE_INVRAISEMBLABLE, 18));
+});
+
+describe('T-PR3.1 la sortie ne contient rien de plus que ce que le brief annonce', () => {
+  test('T-PR3.1 clés de la réponse et d\'une ligne (aucun champ interne ne fuit)', () => {
+    const t = tableau([ligne()]);
+    assert.deepEqual(Object.keys(t).sort(), ['aujourdhui', 'bandeau', 'boutons', 'lignes', 'mois', 'mois_courant', 'onglets', 'totaux', 'vue']);
+    assert.ok(!Object.keys(t.lignes[0]).some((k) => k.startsWith('_')));
+    assert.deepEqual(Object.keys(t.boutons).sort(), ['a_payer', 'a_recevoir', 'cotisations', 'en_retard', 'sans_date', 'tout', 'tva', 'urgent']);
+  });
+  test('T-PR3.1 le fichier n\'utilise jamais l\'horloge', async () => {
+    const { readFileSync } = await import('node:fs');
+    const texte = readFileSync(new URL('../functions/src/base/tresorerie-onglets.js', import.meta.url), 'utf8');
+    assert.ok(!/new Date\(\)|Date\.now\(|current_date/.test(texte));
+    assert.ok(!/^import /m.test(texte), 'le fichier n\'importe rien (ni base ni réseau)');
+  });
+});

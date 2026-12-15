@@ -338,26 +338,7 @@ test('A6-6 base Supabase (maison de Jérôme) : archiver et « Annuler » parten
   expect(await appelsPorte(page)).toEqual([]);
 });
 
-// PR A15-1 (migration 019) : les lectures qui ne cassent jamais. Base de la porte : le type du retrait des vérifications et les IBAN faux sont demandés ; ici la table
-// ibans_faux n'existe pas encore (404, comme tant que 019 n'est pas installée) : la liste s'affiche quand même, sans message d'erreur.
-test('A15-1 lectures des IBAN (base de la porte) : type du retrait demandé, IBAN faux demandés ; table absente = liste vide, l\'écran marche', async ({ page }) => {
-  await ouvrir(page);
-  await expect(carte(page, 'h1')).toBeVisible();
-  await expect.poll(async () => (await appels(page)).some((a) => a.chemin === '/rest/v1/ibans_faux')).toBe(true);
-  const a = await appels(page);
-  expect(a.find((x) => x.chemin === '/rest/v1/ibans_confirmes').select.split(',')).toContain('motif_revocation_type');
-  expect(a.find((x) => x.chemin === '/rest/v1/ibans_faux').select).toBe('id,fournisseur_id,siren,iban,reponse,declare_par,declare_le');
-  await expect(page.getByText('Impossible de charger les factures')).toHaveCount(0);
-});
 
-test('A15-1 lectures des IBAN (base Supabase) : ni le type du retrait (colonne absente chez Supabase) ni la table des IBAN faux ne sont demandés', async ({ page }) => {
-  await ouvrir(page, undefined, https('xxxx.supabase.co'));
-  await expect(carte(page, 'h1')).toBeVisible();
-  await expect.poll(async () => (await appels(page)).some((a) => a.chemin === '/rest/v1/ibans_confirmes')).toBe(true);
-  const a = await appels(page);
-  expect(a.find((x) => x.chemin === '/rest/v1/ibans_confirmes').select.split(',')).not.toContain('motif_revocation_type');
-  expect(a.some((x) => x.chemin === '/rest/v1/ibans_faux')).toBe(false);
-});
 
 test('F6 favoris : l\'étoile de la fenêtre « Filtres » met un fournisseur en tête avec un trait, et le retient (genre « entreprise »)', async ({ page }, info) => {
   await ouvrir(page, { favoris: [{ genre: 'chantier', cle: 'c2' }] });
@@ -986,23 +967,3 @@ test('A64-14 Factures d’achat : l’étiquette [TEST] a le fond et la bordure 
   await capturer(page, info, 'A64-14-orange-factures-achat');
 });
 
-// A80 (migration 041) : une facture à valider dont l'IBAN a été déclaré faux pour un AUTRE fournisseur : pastille rouge sur la carte (orange sans la déclaration).
-// L'infobulle ne cite que les 2 premières phrases (« (et N autres) ») : la preuve est la couleur, comparée à la même facture sans déclaration.
-const IBAN_A80 = 'FR7630004000031234567890143'; // IBAN français inventé, clé juste, utilisé par aucune autre facture
-const DECLARATION_A80 = { id: 'if1', fournisseur_id: 'fo-autre', siren: '500000021', iban: IBAN_A80, reponse: 'Pas son compte', declare_par: 'test@exemple.example', declare_le: '2026-11-28T10:00:00Z' };
-const facturesA80 = () => LIGNES_TABLE().map((f) => (f.id === 'a2' ? { ...f, iban_normalise: IBAN_A80, extraction: { ...f.extraction, iban: IBAN_A80 } } : f));
-test('A80-10 pile : IBAN déclaré faux chez un autre fournisseur → pastille rouge « Anomalie » (la même facture sans déclaration reste orange)', async ({ page }, info) => {
-  await ouvrir(page, { factures: facturesA80(), ibansFaux: [DECLARATION_A80] });
-  const pastille = carte(page, 'a2').locator('.pastille-controles');
-  await expect(pastille).toHaveAttribute('data-niveau', 'danger');
-  await expect(pastille).toHaveClass(/pastille-danger-rouge/);
-  await expect(pastille).toHaveAttribute('title', /^Anomalie : /);
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await capturer(page, info, 'A80-10-pastille-rouge');
-});
-test('A80-10 pile, témoin : la même facture, déclaration faite pour un AUTRE IBAN → pastille orange « À vérifier », pas rouge', async ({ page }) => {
-  await ouvrir(page, { factures: facturesA80(), ibansFaux: [{ ...DECLARATION_A80, iban: 'FR7630006000011234567890189' }] });
-  const pastille = carte(page, 'a2').locator('.pastille-controles');
-  await expect(pastille).toHaveAttribute('title', /^À vérifier : /);
-  await expect(pastille).not.toHaveClass(/pastille-danger-rouge/);
-});

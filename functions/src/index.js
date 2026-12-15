@@ -12,7 +12,7 @@ import { OUTILS_ACHATS } from './mcp/outils/achats.js';
 import { OUTILS_COURRIER } from './mcp/outils/courrier.js';
 import { OUTILS_DEVISBASE } from './mcp/outils/devis-base.js';
 import { adresseFonction, adresseSite, compteDeService, projetCourant } from './securite/maison.js';
-import { texteDe, comptesAutorises, emailDans } from './securite/reglages-maison.js';
+import { texteDe, comptesAutorises, comptesJeromeSeul, comptesTresorerie, comptesPrevisionnel, emailDans, lireReglagesMaison } from './securite/reglages-maison.js';
 import { creerAccesFirestore } from './coeur/donnees.js';
 import { creerMagasin } from './securite/jetons.js';
 import { creerLimiteur } from './securite/limites.js';
@@ -22,13 +22,24 @@ import { creerVerificateurIdentite } from './oauth/identite-google.js';
 import { creerGestionnairePorteCrm } from './porte.js';
 import { creerGestionnaireTableauCrm } from './tableaudebord.js';
 import { creerAppelAccorderAcces, ligneDeJournalBase, COMPTES_BASE } from './base/acces-appel.js';
-import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
+import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerLecteurCleCopie, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courrier.js';
+import { creerRoutineFond } from './base/relecture-fond-routine.js';
+import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
+import { creerServiceRegles } from './base/regles-ia.js';
+import { creerServiceEcarts } from './base/ecarts-lecture.js';
+import { creerServiceErreurs } from './base/erreurs-connues.js';
+import { creerServiceSuggestions } from './base/suggestions-articles.js';
+import { creerServicePrevisionnel } from './base/previsionnel-base.js';
 import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
+import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
+import { creerServiceTresorerie } from './base/tresorerie-base.js';
+import { creerServiceCopieTresorerie, ligneDeJournalCopie } from './base/tresorerie-copie.js';
+import { creerServiceCourriel, etatCourriel, ligneDeJournalCourriel, MESSAGE_ALERTE_COURRIEL } from './base/tresorerie-courriel.js';
 import { creerAssistantCourrier } from './base/assistant-courrier.js';
 import { modulesActifsMaison } from './mcp/outils-maison.js';
 import { creerChercheurEntreprise } from './base/annuaire-entreprises.js';
@@ -112,7 +123,7 @@ export const mcp = onRequest(
   // Outils du catalogue de vente (Devis 0.2.0, PR 4) : seulement si « devisbase » est listé ; ils appellent le MÊME service que l'écran (serviceDevisBase, une porte par action).
   // Le compte `mcp-serveur` a besoin, dans la maison qui a la base, des mêmes droits que pour les Achats de l'assistant (« Client Cloud SQL », accès au secret de la porte) :
   // rien de nouveau si les Achats de l'assistant marchent déjà (à confirmer). Le signal Firestore (devisbase_signaux) est écrit par le même `signaler` que l'écran.
-  creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => assistantAchats, outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true }), // `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
+  creerGestionnaire({ magasin, donnees, limiteur, oauth, stockage: stockageDuProjet, sortieEmail: sortieN8nDevis, pilotage: () => assistantPilotage, achats: () => ({ ...assistantAchats, rechercher: rechercheDeLAssistant(rechercheAchats) }), outilsAchats: OUTILS_ACHATS, courrier: () => assistantCourrier, outilsCourrier: OUTILS_COURRIER, devisBase: () => serviceDevisBase, outilsDevisBase: OUTILS_DEVISBASE, lienDepot: true }), // `assistantPilotage`, `assistantAchats` et `serviceDevisBase` sont définis plus bas : fonctions paresseuses, sinon ReferenceError au démarrage
 );
 
 export const porte = onRequest(
@@ -195,14 +206,21 @@ const lecteurSecretsPorte = creerLecteurSecrets();
 // Route /action de la porte (PR A6, 28/11/2026, « une porte par action ») : archiver et désarchiver une facture d'achat, pour l'écran (jeton vérifié) ET pour n8n (clé),
 // par le service des Achats (base/achats-base.js) : qui = l'e-mail vérifié (ou « n8n »), par où = la voie. Même connecteur et même configuration que la porte.
 const ouvreurPorte = creerOuvreurCloudSql();
-const serviceAchatsPorte = creerServiceAchatsBase({
+// Recherche des achats (H5) : la même pour l'écran (action `rechercher_achats` de la porte) et pour l'assistant ; lecture seule (base/recherche-achats.js).
+const rechercheAchats = creerServiceRechercheAchats({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_recherche', ...e })}\n`),
+});
+const serviceAchatsPorte = avecRecherche(creerServiceAchatsBase({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
   chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }), // A49 : pré-remplissage de « + Fournisseur » (annuaire officiel ; muet = rien de pré-rempli)
   comptesEssai: COMPTES_BASE, // A41 : la case « fournisseur d'essai » (le compte de Jérôme seul, voie de l'écran)
   journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
-});
+}), rechercheAchats);
 // Courrier (PR 3, 03/12/2026) : le service des ACTIONS (trier, ajouter et retirer une règle) sert la route /action de la porte, avec celui des Achats ; l'écran seul y a accès (n8n et
 // les assistants sont refusés avant la base). Les modules allumés de la maison (Firestore, reglages_maison/ecran, même lecture que le serveur MCP) décident quelles étiquettes sont
 // actives. Réservé au CRM de Jérôme (pas de Cloud SQL ailleurs), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
@@ -219,26 +237,154 @@ const serviceCourrierPorte = creerServiceCourrierActions({
   stockage: creerStockageGcs(),   // PR 4 : Courrier recopie le fichier d'une pièce triée Facture ou BL vers le dossier `factures` (porte d'Achats)
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, regle_id: e?.regle_id, dureeMs: e?.dureeMs })}\n`),
 });
+// Trésorerie (module d'un seul client, PR 3) : une seule action de LECTURE, `tresorerie_lire_tableau`, servie par le mécanisme générique des services d'écran de la porte (écran seulement,
+// ni n8n ni assistant). La personne est contrôlée ICI (comptes_tresorerie ou comptes_jerome_seul de la fiche de la maison), la base contrôle sa propre liste. Réservé à la maison qui a la
+// base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
+const serviceTresoreriePorte = creerServiceTresorerie({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  comptesTresorerie,
+  comptesTitulaires: comptesJeromeSeul,
+  // PR 9 : l'état de l'e-mail du lundi pour l'écran (jamais une adresse ni un secret) et le lien de l'aperçu.
+  lireEtatCourriel: async (config) => etatCourriel({ fiche: await lireReglagesMaison(), comptesTresorerie, comptesTitulaires: comptesJeromeSeul, lireSecret: lecteurSecretsPorte, espace: config.espace }),
+  adresseApp: () => `${adresseSite()}/#/tresorerie/tableau`,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
+// Mesure des écarts de la lecture de l'IA (PR R-A, migration 091) : trois actions `ecarts_*` (enregistrer, changer le « pourquoi », lire le taux et la liste), écran seulement ici (le mécanisme générique
+// des services d'écran de la porte : ni n8n ni robot) ; les assistants passent par base/assistant-achats.js. La LECTURE est réservée au compte de Jérôme, contrôlé côté serveur à chaque appel (COMPTES_BASE).
+// Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
+const serviceEcartsPorte = creerServiceEcarts({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  comptesJerome: COMPTES_BASE,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'ecarts_lecture', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
+// Registre des erreurs connues de la lecture IA (PR R-B2, migration 092) : SIX actions `erreurs_*`, écran seulement ici (ni n8n ni robot) ; les assistants passent par base/assistant-achats.js.
+// Tout le registre est RÉSERVÉ au compte de Jérôme, contrôlé côté serveur à chaque appel (COMPTES_BASE). Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
+const serviceErreursPorte = creerServiceErreurs({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  comptesJerome: COMPTES_BASE,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'erreurs_connues', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
+// Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour
+// et noter le résultat de la copie (réussie / échouée + une cause d'une liste fermée). Le connecteur qui dépose le fichier chez le client reste à construire (n8n, plus tard) : il n'écrit jamais dans la base. Le contrôle
+// des 36 heures (fonction planifiée plus bas) écrit une ligne de journal en ERREUR si la copie manque ; l'alerte e-mail est une alerte de journal (scripts/maison/alerte-copie-tresorerie.js, à lancer avec l'accord de Jérôme).
+// Réservé à la maison qui a la base et la migration 085 (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes.
+const serviceCopieTresorerie = creerServiceCopieTresorerie({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  journal: (e) => process.stdout.write(`${ligneDeJournalCopie(e)}\n`),
+});
+// Prévisionnel (PR 5, 12/12/2026) : les portes du module, `previsionnel_*`, servies par le même mécanisme générique des services d'écran (écran seulement : ni n8n, ni assistant, aucun outil MCP,
+// car les chiffres contiennent des salaires). La personne est contrôlée ICI (comptes_previsionnel ou comptes_jerome_seul de la fiche de la maison) avant d'ouvrir la base, qui contrôle le rôle et la voie.
+// Les fichiers sont rangés dans `previsionnel/` par ce service seul. Réservé à la maison qui a la base et la migration 081 (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes.
+const servicePrevisionnelPorte = creerServicePrevisionnel({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  comptesPrevisionnel,
+  comptesTitulaires: comptesJeromeSeul,
+  lireSecret: lecteurSecretsPorte,   // PR 10 et 11 : la clé OpenRouter du module (<ESPACE>_OPENROUTER_PREVISIONNEL), lue seulement si le code ne suffit pas à lire un bulletin ou une balance PDF
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Lecture des factures venues de Courrier (PR 7b, migration 058, 03/12/2026) : le service de lecture d'Achats (base/lecture-courrier.js). Il sert l'action de l'écran
 // `achats_lancer_lecture_courrier` (route /action de la porte, écran seulement) ET la routine planifiée ci-dessous. Il ouvre la base sous le rôle `robot_lecture` (le compte de connexion
 // de la porte doit en être membre : geste de la procédure de la 058). Modèles (décision du 07/12/2026) : DeepSeek Flash, Claude Haiku en secours et pour les scans.
 // Elle ne sert que la maison qui a la base ET son secret de clé. La clé OpenRouter est lue À L'EXÉCUTION dans le secret `<ESPACE>_OPENROUTER_ACHATS` (jamais defineSecret).
 // Réservé au CRM de Jérôme (pas de Cloud SQL ailleurs), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
+// Limite des factures lues par l'IA par jour (base/lecture-limite.js) : 200, sauf champ `lectures_ia_par_jour` de reglages_maison/maison.
+const lireLimiteLecturesIa = async () => (await lireReglagesMaison()).lectures_ia_par_jour;
+// Plafond d'argent d'une passe de suggestions de l'IA (base/suggestions-articles.js) : 2 €, sauf champ `suggestions_ia_plafond_eur` de reglages_maison/maison.
+const lirePlafondSuggestions = async () => (await lireReglagesMaison()).suggestions_ia_plafond_eur;
 const serviceLecturePorte = creerServiceLecture({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
   stockage: creerStockageGcs(),
   lireSecret: lecteurSecretsPorte,
   lireIdentite: () => lireIdentiteAchats(donnees),
-  chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }), // contrôle « SIRET du fournisseur » : l'annuaire officiel, rangé avec la lecture
+  chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }), // l'annuaire officiel, rangé avec la lecture pour information (plus lu par aucun contrôle depuis le 12/12/2026)
   comptesRelecture: COMPTES_BASE, // « relire: true » (base/relecture-facture.js, migration 070) : le compte de Jérôme seul, par l'écran
+  lireLimiteJour: lireLimiteLecturesIa,
   journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
 });
-// Routine : TOUTES LES 2 MINUTES (07/12/2026 : « + Facture » passe par elle, elle ne coûte qu'une requête quand il n'y a rien ; « toutes les heures » avant), au plus 10 factures par passage, les plus anciennes d'abord. Sans base, sans les tables de la 058, sans modèle choisi ou sans facture à lire : elle finit sans erreur
+// Routine : TOUTES LES 2 MINUTES (07/12/2026 : « + Facture » passe par elle, elle ne coûte qu'une requête quand il n'y a rien ; « toutes les heures » avant), au plus 30 factures (10 en même temps, d'où 2 Gio) par passage, les plus anciennes d'abord. Sans base, sans les tables de la 058, sans modèle choisi ou sans facture à lire : elle finit sans erreur
 // (une ligne de journal « lecture : rien à lire »). Un seul exemplaire à la fois (maxInstances 1) ; l'unicité des lectures est de toute façon garantie par la base.
 export const achatsLireFacturesCourrier = onSchedule(
-  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceLecturePorte.routine(); },
+);
+// Relecture à fond (RF-2, migration 089) : TOUTES LES 2 MINUTES, mais ÉTEINTE tant que la variable `RELECTURE_FOND_VERSION` n'est pas posée (une ligne de journal). Allumée, elle relit les factures « À valider » par lots de 10 en
+// parallèle (plafond d'argent, marques, rapport : base/relecture-fond-pilotage.js). Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md) ; installation de la migration 089 et allumage : jamais par le codeur.
+const routineRelectureFond = creerRoutineFond({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  lireSecret: lecteurSecretsPorte,
+  lireIdentite: () => lireIdentiteAchats(donnees),
+  chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }),
+  journal: (e) => process.stdout.write(`${ligneDeJournalLecture(e)}\n`),
+});
+export const achatsRelireAFond = onSchedule(
+  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await routineRelectureFond.passage(); },
+);
+// Pont des Achats vers la Trésorerie (PR 2 du module, migration 083, 11/12/2026) : TOUTES LES 5 MINUTES, la routine ajoute, retire, remet et date les lignes par les fonctions tresorerie_pont_* de la base (voie neutre
+// « routine », jamais d'écriture directe) ; la nuit à 3 h 07, un contrôle (réparation puis lecture seule) écrit UNE ligne de journal, en ERREUR s'il y a un écart (alerte de surveillance à créer avant le jour J).
+// Sans base, sans les tables ou sans jour J réglé : finit sans erreur, en une requête. Réservées à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
+const servicePontTresorerie = creerServicePont({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  journal: (e) => process.stdout.write(`${ligneDeJournalPont(e)}\n`),
+});
+export const pontTresorerieRoutine = onSchedule(
+  { region: 'europe-west9', schedule: '*/5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await servicePontTresorerie.passage(); },
+);
+// Dépenses qui reviennent (PR 5, migration 084) : UNE FOIS PAR JOUR à 4 h 17, la routine crée les lignes à l'avance (mois en cours et deux suivants) par tresorerie_pont_generer ; l'écran les crée aussi tout de suite.
+export const pontTresorerieGeneration = onSchedule(
+  { region: 'europe-west9', schedule: '17 4 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await servicePontTresorerie.generation(); },
+);
+export const pontTresorerieControle = onSchedule(
+  { region: 'europe-west9', schedule: '7 3 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await servicePontTresorerie.controleDeNuit(); },
+);
+// Contrôle de la copie de nuit (PR 8) : TROIS FOIS PAR JOUR (8 h 30, 14 h 30, 20 h 30), lecture seule : une ligne de journal en ERREUR si aucune copie n'a réussi depuis plus de 36 heures. Sans base, sans la migration 085 ou
+// sans aucune copie tentée : finit sans erreur, en une requête. Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
+export const tresorerieCopieControle = onSchedule(
+  { region: 'europe-west9', schedule: '30 8,14,20 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 120, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await serviceCopieTresorerie.controle(); },
+);
+// E-mail du lundi de la Trésorerie (PR 9) : TOUTES LES HEURES (à :05, heure de Paris) ; ne fait quelque chose que le jour et l'heure réglés dans la fiche de la maison (défaut : lundi 7 h), et seulement avec des adresses
+// autorisées, le module allumé et le secret d'envoi `<ESPACE>_TRESORERIE_SMTP` (lu à l'exécution). La bibliothèque d'envoi n'est chargée qu'à l'exécution. Échec : une ligne de journal en ERREUR (alerte, scripts/maison/alerte-courriel-tresorerie.js).
+// Réservée à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absente des autres plateformes.
+export const tresorerieCourrielLundi = onSchedule(
+  { region: 'europe-west9', schedule: '5 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '512MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => {
+    try {
+    await creerServiceCourriel({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      lireReglages: lireReglagesMaison,
+      comptesTresorerie,
+      comptesTitulaires: comptesJeromeSeul,
+      lireModulesActifs: lireModulesActifsCourrier,
+      lireSecret: lecteurSecretsPorte,
+      // Un seul e-mail par jour et par espace : un document créé AVANT l'envoi (create échoue s'il existe déjà), rendu seulement si rien n'a pu partir. Compte de la fonction : « Utilisateur Cloud Datastore » (docs/porte-cles.md).
+      verrou: {
+        prendre: async (id) => { try { await getFirestore().collection('tresorerie_courriel_verrous').doc(id).create({ cree_le: FieldValue.serverTimestamp() }); return true; } catch (e) { if (e?.code === 6 || /ALREADY_EXISTS/.test(String(e?.message))) return false; throw e; } },
+        rendre: async (id) => { await getFirestore().collection('tresorerie_courriel_verrous').doc(id).delete(); },
+      },
+      envoyer: async (args) => (await import('./base/tresorerie-courriel-envoi.js')).envoyerCourriel(args),
+      adresseApp: () => `${adresseSite()}/#/tresorerie/tableau`,
+      journal: (e) => process.stdout.write(`${ligneDeJournalCourriel(e)}\n`),
+    }).passage();
+    } catch {
+      // Dernier filet : une panne imprévue du passage est une alerte, jamais un silence.
+      process.stdout.write(`${ligneDeJournalCourriel({ severity: 'ERROR', message: MESSAGE_ALERTE_COURRIEL, evenement: 'tresorerie_courriel', code: 'autre' })}\n`);
+    }
+  },
 );
 // Relève des boîtes de l'assistant (Courrier PR 5, 07/12/2026) : TOUTES LES 5 MINUTES, lecture seule (base/courrier-imap.js), puis la porte de dépôt du Courrier. Les modules de
 // messagerie ne sont chargés qu'à l'exécution (aucun poids pour les autres fonctions). Le mot de passe est lu à l'exécution dans `<ESPACE>_COURRIER_IMAP_<CODE>` (jamais defineSecret).
@@ -284,13 +430,32 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
+    servicesEcran: [serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte],
+    servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
+    lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.
     serviceAjout: creerServiceAjout({
+      lireLimiteJour: lireLimiteLecturesIa,
       lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
       ouvrirConnexion: ouvreurPorte,
       stockage: creerStockageGcs(),
       lireSecret: lecteurSecretsPorte,
       journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_ajout', ...e })}\n`),
+    }),
+    // Réglage de l'IA (moteur de règles, PR R0, migration 088) : `regles_lire` (écran, assistants, n8n en lecture) et `regles_regler` (écran ; n8n refusé dans le service). Réservé à la maison qui a la base.
+    serviceRegles: creerServiceRegles({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'regles_ia', ...e })}\n`),
+    }),
+    // Suggestions de l'IA par le serveur (PR A du 13/12/2026, migration 090) : la porte `suggestions_articles` (état, lancer, continuer, arreter), écran seulement ici ; n8n refusé dans le service.
+    // Les bases Supabase gardent le webhook `suggestions`. Réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md : absent côté plateforme).
+    serviceSuggestions: creerServiceSuggestions({
+      lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+      ouvrirConnexion: ouvreurPorte,
+      lireSecret: lecteurSecretsPorte,
+      lirePlafond: lirePlafondSuggestions,
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'suggestions_articles', ...e })}\n`),
     }),
     // Essai à blanc (04/12/2026, en-tête X-Porte-Essai-A-Blanc) : le compte de Jérôme seul, par l'écran, et seulement dans une maison dont le secret porte `essai_a_blanc: true`.
     comptesEssaiABlanc: COMPTES_BASE,
@@ -340,6 +505,8 @@ const assistantAchats = creerAssistantAchats({
   stockage: creerStockageGcs(), // ajout direct d'une facture par notre code (base/ajout-facture.js)
   lireSecret: lecteurSecretsPorte,
   chercherEntreprise: creerChercheurEntreprise({ origine: 'lecture' }), // « Relire le nom et le SIRET » (base/relire-identite.js)
+  lireLimiteJour: lireLimiteLecturesIa,
+  lirePlafondSuggestions,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_assistant', action: e?.action, statut: e?.statut, code: e?.code })}\n`),
 });
 

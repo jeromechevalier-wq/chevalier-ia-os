@@ -32,7 +32,7 @@ export function motsCompteurMenu(cle) {
 
 export const typesRecherche = ['Articles'];
 
-/** Recherche globale (H5) : les résultats viendront d'une porte du serveur, pas encore ouverte : en attendant, une ligne grise dit « pas encore disponible » (js/modules/achatscommun/recherche-achats.js). */
+/** Recherche globale (H5) : les résultats viennent de la porte `rechercher_achats` du serveur (js/modules/achatscommun/recherche-achats.js). */
 export function rechercher(saisie, options) {
   return rechercherAchats('Articles', saisie, options);
 }

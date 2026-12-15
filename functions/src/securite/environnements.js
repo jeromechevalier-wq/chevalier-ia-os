@@ -9,15 +9,15 @@ import { HttpsError } from 'firebase-functions/v2/https';
 
 /** Noms propres à chaque environnement. Le compte de service est un NOM court (voir compteDeService de maison.js pour l'adresse complète). */
 export const ENVIRONNEMENTS = Object.freeze({
-  production: Object.freeze({ secretPorte: 'BASE_PORTE', secretN8n: 'BASE_PORTE_N8N', compteDeService: 'porte-serveur' }),
-  test: Object.freeze({ secretPorte: 'BASE_PORTE_TEST', secretN8n: 'BASE_PORTE_N8N_TEST', compteDeService: 'porte-test' }),
+  production: Object.freeze({ secretPorte: 'BASE_PORTE', secretN8n: 'BASE_PORTE_N8N', secretCopie: 'BASE_PORTE_COPIE', compteDeService: 'porte-serveur' }),
+  test: Object.freeze({ secretPorte: 'BASE_PORTE_TEST', secretN8n: 'BASE_PORTE_N8N_TEST', secretCopie: 'BASE_PORTE_COPIE_TEST', compteDeService: 'porte-test' }),
 });
 
 /** Noms de secrets d'un environnement ; tout autre nom lève (jamais de repli silencieux vers la production). */
 export function nomsSecretsPorte(environnement = 'production') {
   const e = Object.hasOwn(ENVIRONNEMENTS, environnement) ? ENVIRONNEMENTS[environnement] : null;
   if (!e) throw new Error('Environnement inconnu : refus.');
-  return { porte: e.secretPorte, n8n: e.secretN8n };
+  return { porte: e.secretPorte, n8n: e.secretN8n, copie: e.secretCopie };
 }
 
 /**

@@ -1,0 +1,11 @@
+{
+  "functions": [
+    { "source": "outils/verrou-creation-compte", "codebase": "verrou", "runtime": "nodejs22" }
+  ],
+  "emulators": {
+    "singleProjectMode": true,
+    "auth": { "host": "127.0.0.1", "port": 9199 },
+    "functions": { "host": "127.0.0.1", "port": 5101 },
+    "ui": { "enabled": false }
+  }
+}

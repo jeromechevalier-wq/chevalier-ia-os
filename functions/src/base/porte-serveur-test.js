@@ -10,8 +10,11 @@
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, ConfigurationAbsente, creerLecteurCleN8n, creerStockageGcs, ligneDeJournalPorte } from './porte-base.js';
 import { creerOuvreurCloudSql } from './cloudsql.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './achats-base.js';
+import { creerServiceRechercheAchats, avecRecherche } from './recherche-achats.js';
 import { creerServiceCourrierActions } from './courrier-actions.js';
 import { creerChercheurEntreprise } from './annuaire-entreprises.js';
+import { PREFIXE_TRESORERIE } from './tresorerie-base.js';
+import { PREFIXE_PREVISIONNEL } from './previsionnel-base.js';
 import { creerLecteurSecrets } from '../securite/secrets.js';
 import { nomsSecretsPorte } from '../securite/environnements.js';
 
@@ -57,12 +60,15 @@ export function creerGestionnaireBasePorteTest({ verifierJeton, estCompteAutoris
     estCompteAutorise,
     ouvrirConnexion,
     stockage,
-    serviceAchats: creerServiceAchatsBase({
+    serviceAchats: avecRecherche(creerServiceAchatsBase({
       lireConfiguration, ouvrirConnexion, estCompteAutorise,
       chercherEntreprise: creerChercheurEntreprise({ origine: 'saisie' }),
       comptesEssai: comptesBase,
       journal: (e) => process.stdout.write(`${ligneDeJournalAchatsBase(e)}\n`),
-    }),
+    }), creerServiceRechercheAchats({
+      lireConfiguration, ouvrirConnexion, estCompteAutorise,
+      journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'achats_recherche', ...e })}\n`),
+    })),
     serviceCourrier: creerServiceCourrierActions({
       lireConfiguration, ouvrirConnexion, lireModulesActifs,
       comptesEssaiABlanc: comptesBase,
@@ -70,6 +76,8 @@ export function creerGestionnaireBasePorteTest({ verifierJeton, estCompteAutoris
       journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'courrier_action', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
     }),
     serviceLecture: null,
+    // La Trésorerie n'est pas servie par la porte de test, mais ses routes directes restent refusées (voie_refusee), comme sur la porte de production : préfixe déclaré, aucune action.
+    servicesEcran: [{ prefixe: PREFIXE_TRESORERIE, ecranSeulement: true, actions: [] }, { prefixe: PREFIXE_PREVISIONNEL, ecranSeulement: true, actions: [] }],
     comptesEssaiABlanc: comptesBase,
     journal: (e) => process.stdout.write(`${ligneDeJournalPorte(e)}\n`),
   });

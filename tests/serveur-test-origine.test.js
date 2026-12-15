@@ -15,8 +15,8 @@ const INDEX = lireSource('functions/src/index.js');
 
 describe('O1 · noms propres à chaque environnement', () => {
   test('O1.1 la production garde ses noms d\'avant, la porte de test a les siens', () => {
-    assert.deepEqual(nomsSecretsPorte('production'), { porte: 'BASE_PORTE', n8n: 'BASE_PORTE_N8N' });
-    assert.deepEqual(nomsSecretsPorte('test'), { porte: 'BASE_PORTE_TEST', n8n: 'BASE_PORTE_N8N_TEST' });
+    assert.deepEqual(nomsSecretsPorte('production'), { porte: 'BASE_PORTE', n8n: 'BASE_PORTE_N8N', copie: 'BASE_PORTE_COPIE' });
+    assert.deepEqual(nomsSecretsPorte('test'), { porte: 'BASE_PORTE_TEST', n8n: 'BASE_PORTE_N8N_TEST', copie: 'BASE_PORTE_COPIE_TEST' });
     assert.equal(NOM_SECRET_PORTE, 'BASE_PORTE');
     assert.equal(NOM_SECRET_N8N, 'BASE_PORTE_N8N');
   });

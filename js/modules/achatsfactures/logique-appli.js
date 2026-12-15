@@ -1,5 +1,5 @@
 // Logique pure de « l'application Factures » (27/11/2026, maquette v3 validée) : aucun import de la coque, aucun réseau, aucun écran. Se teste seule (tests/achatsfactures-appli.test.js).
-// Ce fichier calcule : les durées des animations, l'alerte « IBAN changé récemment », la liste des fournisseurs du volet, le fournisseur d'une facture (connu ou nouveau),
+// Ce fichier calcule : les durées des animations, la liste des fournisseurs du volet, le fournisseur d'une facture (connu ou nouveau),
 // les chiffres du tableau de bord des factures et le bilan de fin de pile. Rien n'est inventé : une donnée absente donne « — » ou null, jamais un nombre deviné.
 import { normaliserIban, sirenDe } from './controles.js';
 import { centimesSignes, dateFr } from './logique.js';
@@ -7,14 +7,14 @@ import { CHAMPS_SOUS_CADENAS } from '../achatscommun/cles-metier.js';
 // A53 (29/11/2026) : la logique de la fiche fournisseur (et du mode d'emploi de ses champs) vit dans achatscommun, pour que l'écran Fournisseurs ouvre la même fiche.
 // Elle est DÉPLACÉE, pas réécrite, et redonnée ici à l'identique : rien ne change pour l'application Factures.
 import {
-  JOURS_ALERTE_IBAN, initiales, masquerIban, jourParis, changementDansConfirmations, ORDRE_ETATS_IBAN, ibansDuFournisseur, adresseLueDeLAgence, fournisseursDuVolet,
-  motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, LIMITES_FICHES, nomRange, verifierFournisseurFiche, champsFournisseurModifies, verifierAgence,
+  initiales, masquerIban, jourParis, ibansDuFournisseur, adresseLueDeLAgence, fournisseursDuVolet,
+  LIMITES_FICHES, nomRange, verifierFournisseurFiche, champsFournisseurModifies, verifierAgence,
   champsAgenceModifies, corpsAjoutAgence, preparerModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi,
 } from '../achatscommun/fiche-fournisseur-logique.js';
 
 export {
-  JOURS_ALERTE_IBAN, initiales, masquerIban, jourParis, changementDansConfirmations, ORDRE_ETATS_IBAN, ibansDuFournisseur, adresseLueDeLAgence, fournisseursDuVolet,
-  motifChangementIban, texteHistoriqueIban, MESSAGE_IBAN_RETIRE, LIMITES_FICHES, nomRange, verifierFournisseurFiche, champsFournisseurModifies, verifierAgence,
+  initiales, masquerIban, jourParis, ibansDuFournisseur, adresseLueDeLAgence, fournisseursDuVolet,
+  LIMITES_FICHES, nomRange, verifierFournisseurFiche, champsFournisseurModifies, verifierAgence,
   champsAgenceModifies, corpsAjoutAgence, preparerModeEmploi, lignesSelonModeEmploi, saisieSelonModeEmploi,
 };
 
@@ -45,23 +45,6 @@ export const ibanLisible = (iban) => (normaliserIban(iban) ?? '').replace(/(.{4}
 
 /** SIREN d'une facture : la colonne, sinon ce que la lecture automatique a trouvé. */
 export const sirenFacture = (f) => f?.fournisseur_siren ?? sirenDe(f?.extraction) ?? null;
-
-/** Titre de l'alerte orange « IBAN changé récemment » au-dessus d'une facture (correction du 28/11/2026). Si la facture porte l'IBAN vérifié à la main (actif), le titre le dit,
- *  sans le dire « nouveau » (ce peut être l'ancien, resté confirmé) et en gardant le rappel « Vérifie avant de payer » (dernier rappel contre la fraude pendant 60 jours).
- *  `fo` : la fiche du volet (`fournisseursDuVolet`). */
-export const TITRE_ALERTE_IBAN = 'IBAN changé récemment : vérifie avant de payer';
-export function titreAlerteIban(f, fo) {
-  const iban = f?.iban_normalise ?? normaliserIban(f?.extraction?.iban);
-  const conf = fo?.confirmation;
-  if (iban && conf && !conf.revoque_le && normaliserIban(conf.iban) === iban) return `IBAN changé récemment : cette facture porte l’IBAN vérifié à la main le ${dateFr(conf.confirme_le)}. Vérifie avant de payer.`;
-  return TITRE_ALERTE_IBAN;
-}
-
-/** Le même calcul pour un SIREN, dans TOUTES les confirmations lues (table `chargerIbansConfirmes`) : celles du SIREN sont d'abord retenues. Sans SIREN : null. */
-export function changementIbanRecent(ibans, siren, maintenant = new Date()) {
-  if (!Array.isArray(ibans) || !siren) return null;
-  return changementDansConfirmations(ibans.filter((c) => c.siren === siren), maintenant);
-}
 
 /** Texte comparé sans accents ni majuscules (recherche du volet, nom exact d'un fournisseur). */
 export const sansAccents = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();

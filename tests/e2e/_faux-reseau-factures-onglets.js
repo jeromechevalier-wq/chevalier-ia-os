@@ -195,6 +195,7 @@ export async function poserFauxReseau(page, options = {}) {
         const dans = (lignes, champ) => { const v = u.searchParams.get(champ); if (!v) return lignes; if (v.startsWith('eq.')) return lignes.filter((x) => String(x[champ]) === v.slice(3)); if (v.startsWith('in.')) { const ids = JSON.parse(`[${v.slice(4, -1)}]`).map(String); return lignes.filter((x) => ids.includes(String(x[champ]))); } return lignes; };
         if (u.pathname === '/rest/v1/v_negociations') return liste(dans(faux.negociation.negociations, 'fournisseur_id'));
         if (u.pathname === '/rest/v1/v_negociations_totaux') return liste(faux.negociation.totaux);
+        if (u.pathname === '/rest/v1/v_contacts_fournisseur') return liste(faux.contacts ?? []); // N3 : la ligne « Contacts » de la fiche (aucun contact par défaut)
         if (u.pathname === '/rest/v1/v_hausses_calcul_surcout') return liste(dans(faux.negociation.calculs, 'article_fournisseur_id'));
         if (u.pathname === '/rest/v1/v_td_fournisseurs_factures') return liste(faux.negociation.factures ?? []);
       }

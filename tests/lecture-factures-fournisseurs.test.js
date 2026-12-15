@@ -72,7 +72,7 @@ describe('3. Règles propres à un fournisseur (SIMC)', () => {
     const { readFileSync } = await import('node:fs');
     const dossier = new URL('../functions/src/base/lecture-factures/fournisseurs/', import.meta.url);
     assert.match(readFileSync(new URL('simc.js', dossier), 'utf8').split('\n').slice(0, 3).join('\n'), /CODE SPÉCIFIQUE AU FOURNISSEUR SIMC/);
-    assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc']);
+    assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc', 'denier']);
   });
   test('3.2 choisie par le nom lu (ou le SIREN d\'une règle), sans effet sur un autre fournisseur', () => {
     assert.equal(regleDuFournisseur({ nom: 'SIMC SAS' })?.id, 'simc');
@@ -255,10 +255,12 @@ describe('7. Le format lu par l\'écran et le MCP (G, H, I)', () => {
     await lireParLaRoutine(async (n, o) => { options.push(o); return { disponible: false }; });
     assert.deepEqual(options, [undefined]);
   });
-  test('7.4 H : annuaire en panne : la lecture est écrite quand même, « non contrôlé »', async () => {
+  test('7.4 H : annuaire en panne : la lecture est écrite quand même, la lecture n\'en dépend plus', async () => {
     const { r, extraction } = await lireParLaRoutine(async () => { throw new Error('panne'); });
     assert.deepEqual([r.resultat, extraction.annuaire], ['lue', { interroge: true, disponible: false }]);
-    assert.equal(controleSiret({ ...extraction, fournisseur: { siret: '12345678200010' } }).phrase, 'Non contrôlé : annuaire indisponible');
+    // 12/12/2026 : l'annuaire en panne ne bloque plus rien (ni gris, ni « à confirmer »).
+    const c = controleSiret({ ...extraction, fournisseur: { siret: '12345678200010' } });
+    assert.deepEqual([c.etat, c.aConfirmer], ['ok', undefined]);
   });
 });
 

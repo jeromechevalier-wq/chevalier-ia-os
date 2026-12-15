@@ -22,7 +22,8 @@ export const ICONES = {
   "plus": '<path d="M5 12h14"/> <path d="M12 5v14"/>',
   "search": '<path d="m21 21-4.34-4.34"/> <circle cx="11" cy="11" r="8"/>',
   "funnel": '<path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"/>',
-  "download": '<path d="M12 15V3"/> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/> <path d="m7 10 5 5 5-5"/>',
+  "printer": '<path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/> <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6"/> <rect x="6" y="14" width="12" height="8" rx="1"/>',
+  "download":'<path d="M12 15V3"/> <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/> <path d="m7 10 5 5 5-5"/>',
   "mail": '<path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7"/> <rect x="2" y="4" width="20" height="16" rx="2"/>',
   "mail-check": '<path d="M22 13V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v12c0 1.1.9 2 2 2h8"/> <path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/> <path d="m16 19 2 2 4-4"/>',
   "phone": '<path d="M13.832 16.568a1 1 0 0 0 1.213-.303l.355-.465A2 2 0 0 1 17 15h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2A18 18 0 0 1 2 4a2 2 0 0 1 2-2h3a2 2 0 0 1 2 2v3a2 2 0 0 1-.8 1.6l-.468.351a1 1 0 0 0-.292 1.233 14 14 0 0 0 6.392 6.384"/>',
@@ -500,10 +501,11 @@ export function champIntelligent({
       } }, ...contenu);
     return { ligne: h('li', { role: 'presentation', class: 'suggestion-ligne' }, a), option: a };
   }
-  /** Une ligne d'état de la recherche : `erreur` (rouge doux + « Réessayer ») ou `indisponible` (grise, avec un ⓘ qui dit pourquoi). Jamais la couleur seule : le texte dit l'état. */
+  /** Une ligne d'état de la recherche : `erreur` (rouge doux), `indisponible` (grise, avec un ⓘ qui dit pourquoi) ou `attente` (grise) ; « Réessayer » si `reessayer`. Jamais la couleur seule : le texte dit l'état. */
   function ligneStatut(st) {
     const erreur = st.etat === 'erreur';
-    return h('li', { class: `suggestion-statut ${erreur ? 'erreur' : 'indisponible'}`, role: 'presentation', dataset: { role: 'statut-recherche', etat: erreur ? 'erreur' : 'indisponible' },
+    const etat = erreur || st.etat === 'attente' ? st.etat : 'indisponible';
+    return h('li', { class: `suggestion-statut ${erreur ? 'erreur' : 'indisponible'}`, role: 'presentation', dataset: { role: 'statut-recherche', etat },
       onmousedown: (e) => {
         // Un clic sur le ⓘ ne ferme plus la liste : le ⓘ prend le focus (sinon le champ le perd et la liste se ferme avant que la bulle ne s'ouvre).
         e.preventDefault();
@@ -512,7 +514,7 @@ export function champIntelligent({
       } },
     h('span', { class: 'suggestion-statut-texte' }, st.texte),
     !erreur && st.info ? iconeInfo(st.info, 'recherche') : null,
-    erreur && st.reessayer ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { role: 'reessayer-recherche' }, onmousedown: (e) => e.preventDefault(), onclick: () => { ouvrir(); entree.focus(); } }, 'Réessayer') : null);
+    st.reessayer ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { role: 'reessayer-recherche' }, onmousedown: (e) => e.preventDefault(), onclick: () => { st.relancer?.(); ouvrir(); entree.focus(); } }, 'Réessayer') : null);
   }
   function ouvrir(depuisFocus = false) {
     const saisie = depuisFocus && choix && !multiple ? '' : entree.value;
