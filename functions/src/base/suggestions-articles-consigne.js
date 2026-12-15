@@ -25,20 +25,85 @@ export const CONSIGNE = [
   'signale-le dans une ligne à part. Au moindre doute, ne signale rien : c\'est un article.',
   '2. Dates, lieux et numéros : une désignation qui contient une date, un nom de chantier ou de commune, un numéro de bon ou de commande (« 16/01 - … ») : ignore ces éléments pour juger ; si la désignation n\'est QUE cela, aucun groupe.',
   '3. Dimensions, classes, normes, marques techniques : diamètre, épaisseur, section, longueur, classe de résistance, puissance, norme, couleur, marque technique DIFFÉRENTS = produits différents (50 mm n\'est pas 100 mm).',
-  'Seul le conditionnement (sac de 25 ou de 35 kg, palette, unité) se règle par le coefficient. Deux dimensions différentes ne se groupent jamais, même avec un coefficient.',
-  '4. Unités : des unités différentes (m2, u, ml, kg…) ne se groupent que si le passage de l\'une à l\'autre est une conversion CERTAINE ; sinon ne groupe pas. Contrôle ton coefficient avec les prix unitaires donnés : un prix ramené à l\'unité de référence absurde = coefficient faux.',
+  'Seul le conditionnement (sac de 25 ou de 35 kg, palette, unité) se règle par le contenu. Deux dimensions différentes ne se groupent jamais, même en jouant sur le contenu.',
+  '4. Unités : des unités différentes (m2, u, ml, kg…) ne se groupent que si le passage de l\'une à l\'autre est une conversion CERTAINE ; sinon ne groupe pas. Contrôle ton contenu avec les prix : dernier prix ÷ contenu = prix par unité de référence ; ce prix doit être du même ordre pour tous les articles du groupe.',
   '5. Pour chaque groupe : nom_reference (nom court et neutre du produit), unite_reference (l\'unité de comparaison : kg, m, m2, u, l…), raison (une phrase de 120 caractères au plus, en français simple, sans jargon : « même sac de ciment, 25 kg contre 35 kg »)',
-  'et confiance : haute (même produit certain, coefficient certain), moyenne (probablement le même, à vérifier) ou basse (à regarder avec soin). Ne mets jamais haute par défaut.',
-  '6. Coefficient = combien d\'unités de référence contient UNE unité de l\'article. Exemple 1 : un sac de 25 kg pour une référence en kg : 25. Exemple 2 : un rouleau de 50 m pour une référence en m : 50 ; une unité vendue au mètre : 1.',
+  'et confiance : haute (même produit certain, contenu certain), moyenne (probablement le même, à vérifier) ou basse (à regarder avec soin). Ne mets jamais haute par défaut.',
+  '6. Contenu = combien d\'unités de référence il y a dans UNE unité de l\'article. Exemple 1 : un sac de 25 kg pour une référence en kg : contenu 25. Exemple 2 : un rouleau de 50 m pour une référence en m : contenu 50 ; un article vendu au mètre pour une référence en m : contenu 1. Ne calcule jamais d\'inverse : donne le contenu, notre programme fait le calcul.',
   '7. Tu peux reprendre le nom EXACT d\'une référence existante de la liste donnée si le produit y correspond : un groupe a alors 1 seul article, ou plusieurs. Les groupes déjà validés par l\'artisan sont donnés en exemples : inspire-toi de leur façon de ranger.',
   '8. Les regroupements que l\'artisan a déjà REFUSÉS sont donnés : ne les propose plus, ni la même référence sous un autre nom.',
   '9. Dans le doute, ne groupe pas : deux produits qui se ressemblent mais n\'ont pas le même usage, la même matière ou la même qualité NE SONT PAS le même produit.',
   '',
   'Réponse : UNIQUEMENT des lignes JSON, une par ligne de texte, sans texte autour ni balises.',
-  'Un groupe : {"nom_reference":texte,"unite_reference":texte,"raison":texte de 120 caractères au plus,"confiance":"haute"|"moyenne"|"basse","articles":[{"n":numéro local,"coefficient":nombre}]}',
+  'Un groupe : {"nom_reference":texte,"unite_reference":texte,"raison":texte de 120 caractères au plus,"confiance":"haute"|"moyenne"|"basse","articles":[{"n":numéro local,"contenu":nombre}]}',
   'Une ligne qui n\'est pas un article : {"hors_article":{"n":numéro local,"nature":"frais"|"charge","raison":texte de 120 caractères au plus}}',
   'Un groupe a au moins 2 articles, ou 1 seul article s\'il reprend le nom exact d\'une référence existante. Un article n\'est que dans UN groupe. N\'invente aucun numéro. Si rien n\'est à regrouper, ne réponds rien.',
 ].join('\n');
+
+// ————— Le SENS du coefficient (C4, 15/12/2026) —————
+// L'écran et la base calculent : prix par unité de référence = prix du fournisseur × coefficient (js/modules/achatsarticles/logique.js, vues 006 et suivantes).
+// Un sac de 25 kg pour une référence en kg : coefficient = 1 ÷ 25 = 0,04. L'IA ne donne plus de coefficient : elle donne le CONTENU (25), ce qu'elle sait bien dire,
+// et c'est ICI que se fait la division. Un groupe dont les prix ramenés s'écartent de plus de ×5 arrive « À confirmer » (confiance basse) : l'humain a le dernier mot.
+export const CONTENU_MIN = 0.000001;
+export const CONTENU_MAX = 1_000_000;
+export const ECART_PRIX_MAX = 5;
+export const RAISON_BASE_MAX = 160;
+
+/** Contenu (nombre d'unités de référence dans UNE unité de l'article) → coefficient = 1 ÷ contenu, 6 chiffres significatifs ; null si le contenu n'est pas un nombre de 0,000001 à 1 000 000. */
+export function coefficientDepuisContenu(contenu) {
+  if (typeof contenu !== 'number' || !Number.isFinite(contenu) || contenu < CONTENU_MIN || contenu > CONTENU_MAX) return null;
+  return Number((1 / contenu).toPrecision(6));
+}
+
+/** Texte d'un membre d'exemple validé, envoyé à l'IA : « contient 25 kg » (1 ÷ coefficient, point décimal, 4 chiffres significatifs), sinon « contenu inconnu » (jamais un chiffre inventé). */
+function texteContenu(coefficient, uniteReference) {
+  const c = typeof coefficient === 'number' ? coefficient : typeof coefficient === 'string' && coefficient.trim() !== '' ? Number(coefficient) : NaN;
+  if (!Number.isFinite(c) || c <= 0) return 'contenu inconnu';
+  const unite = String(uniteReference ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').trim().slice(0, 20);
+  return `contient ${String(Number((1 / c).toPrecision(4)))}${unite ? ` ${unite}` : ''}`;
+}
+
+const prixValide = (v) => typeof v === 'number' && Number.isFinite(v) && v > 0;
+
+/**
+ * Le garde-fou des prix d'un groupe. `membres` : [{ article_fournisseur_id, coefficient }] ; `prixParId` : Map id → dernier prix du fournisseur ;
+ * `prixDejaValides` : les prix RAMENÉS (déjà × coefficient) des articles validés de la référence existante que le groupe rejoint (sinon []).
+ * Prix absent, nul, 0 ou négatif : ignoré. Moins de 2 prix : { aConfirmer: false, raison: 'pas_assez_de_prix' } (aucun calcul inventé).
+ * Sinon { aConfirmer: max ÷ min > ECART_PRIX_MAX, min, max, rapport } (5 tout rond ne déclenche pas).
+ */
+export function controlerPrixGroupe(membres, prixParId = new Map(), prixDejaValides = []) {
+  const prix = [];
+  for (const m of membres ?? []) {
+    const p = prixParId instanceof Map ? prixParId.get(m.article_fournisseur_id) : undefined;
+    const ramene = prixValide(p) && prixValide(m.coefficient) ? p * m.coefficient : null;
+    if (prixValide(ramene)) prix.push(ramene);
+  }
+  for (const p of prixDejaValides ?? []) if (prixValide(p)) prix.push(p);
+  if (prix.length < 2) return { aConfirmer: false, raison: 'pas_assez_de_prix' };
+  const min = Math.min(...prix);
+  const max = Math.max(...prix);
+  const rapport = max / min;
+  return rapport > ECART_PRIX_MAX ? { aConfirmer: true, min, max, rapport } : { aConfirmer: false };
+}
+
+/** Un nombre à la française, écrit à la main (toLocaleString dépend de la machine) : 2 décimales ; sous 0,01, 4 chiffres significatifs sans zéros inutiles. */
+export function nombreFrancais(v, decimales = 2) {
+  if (!Number.isFinite(v)) return '?';
+  let t;
+  if (decimales === 2 && v > 0 && v < 0.01) {
+    const d = Math.min(20, 3 - Math.floor(Math.log10(v)));
+    t = v.toFixed(d).replace(/0+$/, '').replace(/\.$/, '');
+  } else t = v.toFixed(decimales);
+  return t.replace('.', ',');
+}
+
+/** La raison d'un groupe « À confirmer » : le préfixe ENTIER, puis la raison de l'IA, coupée pour tenir en 160 caractères (limite de suggerer_groupe_ia), sans caractère de contrôle. */
+export function raisonAConfirmer(controle, unite, raisonIA) {
+  const propre = (v) => String(v ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ');
+  const prefixe = `À confirmer : prix de ${nombreFrancais(controle.min)} à ${nombreFrancais(controle.max)} € par ${propre(unite).trim().slice(0, 20)} (×${nombreFrancais(controle.rapport, 1)}), contenu à vérifier. `;
+  const place = Math.max(0, RAISON_BASE_MAX - Array.from(prefixe).length);
+  return (prefixe + Array.from(propre(raisonIA)).slice(0, place).join('')).trimEnd();
+}
 
 /** Les mots d'une référence ou d'un article qui sont aussi dans le lot : sert à choisir les références et exemples utiles (jamais plus de REFERENCES_MAX / EXEMPLES_MAX). */
 function pertinents(elements, motsDuLot, nom, max) {
@@ -80,7 +145,7 @@ export function construireMessage(lot, contexte = {}) {
   if (references.length) morceaux.push(`RÉFÉRENCES EXISTANTES (nom | unité) :\n${references.map((r) => `${String(r.nom).slice(0, 120)} | ${String(r.unite_reference ?? '?').slice(0, 20)}`).join('\n')}`);
   if (exemples.length) {
     morceaux.push(`EXEMPLES DE GROUPES VALIDÉS PAR L'ARTISAN :\n${exemples.map((x) => `${String(x.nom).slice(0, 120)} (${String(x.unite_reference ?? '?').slice(0, 20)}) : ${x.membres.slice(0, 6)
-      .map((m) => `${String(m.designation ?? '').slice(0, 80)} [${String(m.unite ?? '?').slice(0, 12)}, x${Number(m.coefficient) || 1}]`).join(' ; ')}`).join('\n')}`);
+      .map((m) => `${String(m.designation ?? '').slice(0, 80)} [${String(m.unite ?? '?').slice(0, 12)}, ${texteContenu(m.coefficient, x.unite_reference)}]`).join(' ; ')}`).join('\n')}`);
   }
   if (refus.length) morceaux.push(`REGROUPEMENTS DÉJÀ REFUSÉS (ne les propose plus) :\n${refus.join('\n')}`);
   return { messages: [{ role: 'system', content: CONSIGNE }, { role: 'user', content: morceaux.join('\n\n') }], numeros };
@@ -91,7 +156,7 @@ const texteSimple = (v, min, max) => typeof v === 'string' && v.trim().length >=
 /**
  * Lit la réponse de l'IA, STRICTEMENT. `numeros` : la table du message (numéro → id). `refusParArticle` : Map id → Set des noms de référence refusés (normalisés).
  * Rend { groupes: [{ nom, unite, raison, confiance, membres: [{ article_fournisseur_id, coefficient }] }], hors_articles: [{ article_fournisseur_id, nature, raison }], ecartes }.
- * Écarté (et compté) : une ligne qui n'est pas du JSON, un champ hors format, une raison vide, une confiance inconnue, un numéro inventé ou en double, un coefficient absurde,
+ * Écarté (et compté) : une ligne qui n'est pas du JSON, un champ hors format, une raison vide, une confiance inconnue, un numéro inventé ou en double, un contenu absent ou absurde (un « coefficient » sans « contenu » aussi : C4),
  * un groupe de moins de 2 articles valides (sauf 1 article qui reprend le nom exact d'une référence existante), plus d'un tiers du lot signalé « hors article », un groupe qui contient une paire déjà refusée. « même renommé » n'est PAS testable (C10) : seul le nom normalisé est comparé.
  */
 export function lireReponse(texte, numeros, refusParArticle = new Map(), referencesExistantes = new Set()) {
@@ -117,8 +182,10 @@ export function lireReponse(texte, numeros, refusParArticle = new Map(), referen
     const membres = [];
     for (const a of o.articles) {
       const id = a && Number.isInteger(a.n) ? numeros.get(a.n) : undefined;
-      const c = a?.coefficient;
-      if (!id || pris.has(id) || membres.some((m) => m.article_fournisseur_id === id) || typeof c !== 'number' || !Number.isFinite(c) || c <= 0 || c > 1_000_000) { ecartes += 1; continue; }
+      // C4 : l'IA donne le CONTENU ; le coefficient est calculé ici (1 ÷ contenu). Un « coefficient » seul (ancienne forme, sens ambigu) est écarté, jamais deviné ;
+      // « contenu » et « coefficient » ensemble : le contenu l'emporte.
+      const c = a && typeof a === 'object' && Object.hasOwn(a, 'contenu') ? coefficientDepuisContenu(a.contenu) : null;
+      if (!id || pris.has(id) || membres.some((m) => m.article_fournisseur_id === id) || c === null) { ecartes += 1; continue; }
       membres.push({ article_fournisseur_id: id, coefficient: c });
     }
     const nom = o.nom_reference.trim();

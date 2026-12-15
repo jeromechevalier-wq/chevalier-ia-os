@@ -18,7 +18,7 @@ import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
 import { nomSecretLecture, estCoupureBase } from './lecture-courrier.js';
 import { construireLots, normaliser, ARTICLES_MAX_PAR_PASSE } from './suggestions-articles-lots.js';
-import { construireMessage, lireReponse, MODELE_SUGGESTIONS, PARAMETRES_APPEL, DELAI_APPEL_MS } from './suggestions-articles-consigne.js';
+import { construireMessage, lireReponse, controlerPrixGroupe, raisonAConfirmer, MODELE_SUGGESTIONS, PARAMETRES_APPEL, DELAI_APPEL_MS } from './suggestions-articles-consigne.js';
 import { trierNature } from './articles-nature.js';
 
 export const ACTION_SUGGESTIONS = 'suggestions_articles';
@@ -92,6 +92,10 @@ const SQL_LOT = 'insert into public.suggestions_ia_lots (passe_id, rang, essai, 
 const SQL_LOT_ARTICLE = 'insert into public.suggestions_ia_lots_articles (lot_id, passe_id, article_fournisseur_id) values ($1::uuid, $2::uuid, $3::uuid)';
 const SQL_VAGUE = 'update public.suggestions_ia_passes set vague_fin_le = now() + make_interval(secs => $2), bail_expire_le = now() + make_interval(secs => $3) where id = $1::uuid';
 const SQL_CONTEXTE = 'select public.contexte_suggestion($1::uuid[]) as contexte';
+// C4 : les prix RAMENÉS (prix × coefficient) des articles VALIDÉS des références existantes qu'une vague vise (le dernier prix de chaque article), pour le garde-fou ×5.
+// `origine_rapprochement = 'valide'` : valeur de v_td_prix_lignes (045) quand l'article a un rapprochement validé. Une seule requête par vague, liste en paramètre.
+const SQL_PRIX_VALIDES = 'select distinct on (l.article_fournisseur_id) l.article_reference_id, l.prix_unite_reference::float8 as prix_ramene from public.v_td_prix_lignes l '
+  + 'where l.origine_rapprochement = \'valide\' and l.article_reference_id = any($1::uuid[]) order by l.article_fournisseur_id, l.date_prix desc, l.ligne_id';
 const SQL_GROUPE = 'select public.suggerer_groupe_ia($1, $2, $3::jsonb, $4, $5, $6::uuid, $7, null) as r';
 const SQL_LOT_FINI = 'update public.suggestions_ia_lots set etat = $2, cout_eur = $3, taux_usd_eur = $4, date_taux = $5, jetons_entree = $6, jetons_sortie = $7, duree_ms = $8, nb_groupes = $9, reponse_coupee = $10 where id = $1::uuid';
 const SQL_COMPTEURS = 'update public.suggestions_ia_passes set groupes = groupes + $2, articles_proposes = articles_proposes + $3, ecartes = ecartes + $4, hors_articles = hors_articles + $5, '
@@ -252,8 +256,19 @@ export function creerServiceSuggestions({
   }
 
   // ————— Étape 3 : écrire (transaction courte) —————
-  async function ecrireVague(cx, passeId, qui_, resultats) {
-    const total = { groupes: 0, proposes: 0, ecartes: 0, hors: 0, basse: 0 };
+  async function ecrireVague(cx, passeId, qui_, resultats, references = []) {
+    const total = { groupes: 0, proposes: 0, ecartes: 0, hors: 0, basse: 0, aConfirmer: 0 };
+    // C4 : le garde-fou des prix. Les références existantes visées par les groupes de la vague (nom normalisé → id), puis UNE lecture de leurs prix validés,
+    // avant le premier groupe. Une lecture en échec annule la transaction (aucun groupe écrit sans garde-fou).
+    const refParNom = new Map((Array.isArray(references) ? references : []).filter((x) => x && typeof x.id === 'string' && typeof x.nom === 'string').map((x) => [normaliser(x.nom), x.id]));
+    const refsVisees = [...new Set(resultats.filter((r) => !r.erreur).flatMap((r) => r.lu.groupes.map((g) => refParNom.get(normaliser(g.nom))).filter(Boolean)))];
+    const validesParRef = new Map();
+    if (refsVisees.length) {
+      for (const l of (await cx.interroger(SQL_PRIX_VALIDES, [refsVisees])).rows) {
+        if (!validesParRef.has(l.article_reference_id)) validesParRef.set(l.article_reference_id, []);
+        validesParRef.get(l.article_reference_id).push(l.prix_ramene);
+      }
+    }
     for (const r of resultats) {
       if (r.erreur) {
         await cx.interroger(SQL_LOT_FINI, [r.lot.id, 'a_refaire', null, null, null, null, null, null, 0, false]);
@@ -261,13 +276,21 @@ export function creerServiceSuggestions({
       }
       let nbGroupes = 0;
       total.ecartes += r.lu.ecartes;
+      const prixParId = new Map(r.lot.articles.map((a) => [a.id, a.prix_unitaire_ht]));
       for (const g of r.lu.groupes) {
+        const controle = controlerPrixGroupe(g.membres, prixParId, validesParRef.get(refParNom.get(normaliser(g.nom))) ?? []);
+        const confiance = controle.aConfirmer ? 'basse' : g.confiance;
+        const raison = controle.aConfirmer ? raisonAConfirmer(controle, g.unite, g.raison) : g.raison;
         await cx.interroger('savepoint suggestion_groupe');
         try {
-          const rep = (await cx.interroger(SQL_GROUPE, [g.nom, g.unite, JSON.stringify(g.membres), g.raison, g.confiance, passeId, qui_])).rows[0]?.r ?? {};
+          const rep = (await cx.interroger(SQL_GROUPE, [g.nom, g.unite, JSON.stringify(g.membres), raison, confiance, passeId, qui_])).rows[0]?.r ?? {};
           const ecrits = nombre(rep.ecrits);
           await cx.interroger('release savepoint suggestion_groupe');
-          if (ecrits > 0) { nbGroupes += 1; total.groupes += 1; total.proposes += ecrits; if (g.confiance === 'basse') total.basse += 1; total.ecartes += Math.max(0, g.membres.length - ecrits); } else total.ecartes += g.membres.length;
+          if (ecrits > 0) {
+            nbGroupes += 1; total.groupes += 1; total.proposes += ecrits; total.ecartes += Math.max(0, g.membres.length - ecrits);
+            if (confiance === 'basse') total.basse += 1;   // la confiance FINALE (après le garde-fou)
+            if (controle.aConfirmer) total.aConfirmer += 1;
+          } else total.ecartes += g.membres.length;
         } catch (e) {
           await cx.interroger('rollback to savepoint suggestion_groupe');
           await cx.interroger('release savepoint suggestion_groupe');
@@ -312,7 +335,7 @@ export function creerServiceSuggestions({
     await noterCouts(config, resultats);
     const refuse = resultats.find((r) => r.erreur && STATUTS_REFUS.includes(r.statut));
     const bilan = await ecrireAvecReprise(config, sous, async (cx) => {
-      const total = await ecrireVague(cx, passeId, utilisateur, resultats);
+      const total = await ecrireVague(cx, passeId, utilisateur, resultats, pret.contexte?.references);
       if (refuse) await cx.interroger(SQL_FINIR, [passeId, 'erreur']);
       else if ((await cx.interroger(SQL_RESTE, [passeId])).rows[0]?.reste !== true) await cx.interroger(SQL_FINIR, [passeId, 'terminee']);
       return { total, etat: await lireEtat(cx, passeId) };
@@ -357,7 +380,7 @@ export function creerServiceSuggestions({
       if (rien) return { passe: null, lignes_triees_par_le_code: lignesTriees, message: 'Aucun article libre à regarder.' };
       if (!pret) return { passe: await acces.dansTransaction(config, sous, true, (cx) => lireEtat(cx, passeId)) };
       const r = await jouerVague(config, sous, passeId, utilisateur, pret, g === 'assistant', cle);
-      return { passe: r.etat, vague: { lots: r.lots, lots_a_refaire: r.lots_a_refaire, tout_echoue: r.tout_echoue, attente_conseillee_s: r.tout_echoue ? 15 : 0, groupes: r.total.groupes, articles_proposes: r.total.proposes, hors_articles: r.total.hors, ecartes: r.total.ecartes } };
+      return { passe: r.etat, vague: { lots: r.lots, lots_a_refaire: r.lots_a_refaire, a_confirmer: r.total.aConfirmer, tout_echoue: r.tout_echoue, attente_conseillee_s: r.tout_echoue ? 15 : 0, groupes: r.total.groupes, articles_proposes: r.total.proposes, hors_articles: r.total.hors, ecartes: r.total.ecartes } };
     } catch (e) { throw enRefus(e); }
   }
 
@@ -384,7 +407,7 @@ export function creerServiceSuggestions({
       if (fin === 'abandonnee') throw refus(409, 'passe_finie');
       if (!pret) return { passe: await acces.dansTransaction(config, sous, true, (cx) => lireEtat(cx, passeId)) };
       const r = await jouerVague(config, sous, passeId, utilisateur, pret, pourAssistant, cle);
-      return { passe: r.etat, vague: { lots: r.lots, lots_a_refaire: r.lots_a_refaire, tout_echoue: r.tout_echoue, attente_conseillee_s: r.tout_echoue ? 15 : 0, groupes: r.total.groupes, articles_proposes: r.total.proposes, hors_articles: r.total.hors, ecartes: r.total.ecartes } };
+      return { passe: r.etat, vague: { lots: r.lots, lots_a_refaire: r.lots_a_refaire, a_confirmer: r.total.aConfirmer, tout_echoue: r.tout_echoue, attente_conseillee_s: r.tout_echoue ? 15 : 0, groupes: r.total.groupes, articles_proposes: r.total.proposes, hors_articles: r.total.hors, ecartes: r.total.ecartes } };
     } catch (e) { throw enRefus(e); }
   }
 

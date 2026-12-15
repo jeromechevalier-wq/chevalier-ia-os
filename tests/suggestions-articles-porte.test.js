@@ -31,8 +31,9 @@ const articlesDe = (n) => Array.from({ length: n }, (_, i) => ({
 }));
 
 /** Faux `pg` : l'état d'une passe et de ses lots en mémoire ; chaque requête est reconnue par son texte. */
-function fausseBase({ installe = true, articles = articlesDe(6), passe = null, lots = [], passesDuJour = 0, verrou = true, trier = [], erreurSur = null, erreur = null, groupeEcrits = 2, erreurGroupe = null } = {}) {
-  const e = { passe, lots: [...lots], articles, ecrits: [], journal: [], roles: [], propositions: [], couts: [], groupes: [], nouvellePasse: null, finis: [] };
+function fausseBase({ installe = true, articles = articlesDe(6), passe = null, lots = [], passesDuJour = 0, verrou = true, trier = [], erreurSur = null, erreur = null, groupeEcrits = 2, erreurGroupe = null,
+  contexte = { references: [], exemples: [], refus: [] }, prixValides = [] } = {}) {
+  const e = { passe, lots: [...lots], articles, ecrits: [], journal: [], roles: [], propositions: [], couts: [], groupes: [], nouvellePasse: null, finis: [], prixLus: [] };
   let role = null;
   const rowPasse = () => (e.passe ? { ...e.passe } : undefined);
   const ouvrir = async () => ({
@@ -74,7 +75,8 @@ function fausseBase({ installe = true, articles = articlesDe(6), passe = null, l
       }
       if (sql.startsWith('insert into public.suggestions_ia_lots_articles')) { e.lots.find((l) => l.id === v[0]).articles.push(v[2]); return { rows: [] }; }
       if (sql.startsWith('update public.suggestions_ia_passes set vague_fin_le = now()')) { e.passe = { ...e.passe, vague_en_cours: true }; return { rows: [] }; }
-      if (sql.includes('contexte_suggestion')) return { rows: [{ contexte: { references: [], exemples: [], refus: [] } }] };
+      if (sql.includes('contexte_suggestion')) return { rows: [{ contexte }] };
+      if (sql.includes('from public.v_td_prix_lignes l')) { e.prixLus.push({ sql, v }); return { rows: prixValides.filter((x) => v[0].includes(x.article_reference_id)) }; }
       if (sql.includes('suggerer_groupe_ia')) {
         if (erreurGroupe) throw erreurGroupe;
         e.groupes.push(v);
@@ -102,7 +104,7 @@ function fauxClient(reponse) {
   return { appels, creerClient: ({ cle }) => { appels.push({ cle }); return { async completer(a) { appels.push(a); return reponse(a); } }; } };
 }
 const reponseGroupe = (n1 = 1, n2 = 3) => ({
-  texte: `{"nom_reference":"Ciment gris","unite_reference":"kg","raison":"même ciment, autre sac","confiance":"moyenne","articles":[{"n":${n1},"coefficient":25},{"n":${n2},"coefficient":35}]}`,
+  texte: `{"nom_reference":"Ciment gris","unite_reference":"kg","raison":"même ciment, autre sac","confiance":"moyenne","articles":[{"n":${n1},"contenu":25},{"n":${n2},"contenu":35}]}`,
   jetons_entree: 1200, jetons_sortie: 150, cout_dollars: 0.1, duree_ms: 2500, tronquee: false, id: 'gen-essai-1', modele: 'anthropic/claude-sonnet-5.5',
 });
 
@@ -129,7 +131,7 @@ describe('S1 lancer une passe : la première vague (un lot)', () => {
     assert.equal(p.base.e.groupes.length, 1);
     const [nom, unite, membres, raison, confiance, passe, qui] = p.base.e.groupes[0];
     assert.deepEqual([nom, unite, raison, confiance, passe, qui], ['Ciment gris', 'kg', 'même ciment, autre sac', 'moyenne', PASSE, ALICE]);
-    assert.deepEqual(JSON.parse(membres).map((m) => m.coefficient), [25, 35]);
+    assert.deepEqual(JSON.parse(membres).map((m) => m.coefficient), [0.04, 0.0285714], 'C4 : l\'IA donne le contenu (25, 35), la porte écrit 1 ÷ contenu');
     assert.ok(p.base.sqls().every((q) => !/valide_le|update public.rapprochements/i.test(q)), 'jamais de validation');
   });
   test('S1 la clé d\'IA est lue À L\'EXÉCUTION sous le nom <ESPACE>_OPENROUTER_ACHATS, jamais écrite dans le journal ni dans une réponse ni dans une requête', async () => {
@@ -651,5 +653,77 @@ describe('I1 à I7 corrections de la relecture Fable de la PR 1132 (14/12/2026)'
     const r = await p.s.executer(ECRAN, demande('trier_nature'));
     assert.equal(r.lignes_triees_par_le_code, 1);
     assert.equal(p.ia.appels.length, 0);
+  });
+});
+
+describe('C4 le garde-fou des prix dans la porte (coefficient inversé, 15/12/2026)', () => {
+  const REF1 = '11111111-1111-4111-8111-111111111111';
+  const REF2 = '22222222-2222-4222-8222-222222222222';
+  const REF3 = '33333333-3333-4333-8333-333333333333';
+  const deuxSacs = [
+    { article_fournisseur_id: ID(1), designation: 'Ciment gris sac 25 kg', unite: 'sac', prix_unitaire_ht: 10, nb_lignes: 2, depense_ht: 1000, regarde_le: null },
+    { article_fournisseur_id: ID(2), designation: 'Ciment gris sac 35 kg', unite: 'sac', prix_unitaire_ht: 10, nb_lignes: 2, depense_ht: 900, regarde_le: null },
+  ];
+  const groupeTexte = (nom, articles, plus = {}) => JSON.stringify({ nom_reference: nom, unite_reference: 'kg', raison: 'même ciment, autre sac', confiance: 'moyenne', articles, ...plus });
+  const iaTexte = (...lignes) => fauxClient(() => ({ ...reponseGroupe(), texte: lignes.join('\n') }));
+  const passeEnCours = (plus = {}) => ({ id: PASSE, etat: 'en_cours', bail_tenu: true, vague_en_cours: false, plafond_eur: 2, modele: 'm', articles_total: 2, lots_total: 1, groupes: 0, articles_proposes: 0, ecartes: 0, hors_articles: 0, confiance_basse: 0, cree_le: new Date(), ...plus });
+
+  test('C4c.8 un groupe aux prix incohérents (contenu faux) : suggerer_groupe_ia reçoit la confiance basse et une raison « À confirmer : » à la française', async () => {
+    const base = fausseBase({ articles: deuxSacs });
+    const r = await service({ base, ia: iaTexte(groupeTexte('Ciment gris', [{ n: 1, contenu: 25 }, { n: 2, contenu: 0.04 }])) }).s.executer(ECRAN, demande('lancer'));
+    assert.equal(base.e.groupes.length, 1, 'le groupe est quand même écrit : l\'humain a le dernier mot');
+    const [nom, , membres, raison, confiance] = base.e.groupes[0];
+    assert.equal(nom, 'Ciment gris');
+    assert.deepEqual(JSON.parse(membres), [{ article_fournisseur_id: ID(1), coefficient: 0.04 }, { article_fournisseur_id: ID(2), coefficient: 25 }]);
+    assert.equal(confiance, 'basse');
+    assert.equal(raison, 'À confirmer : prix de 0,40 à 250,00 € par kg (×625,0), contenu à vérifier. même ciment, autre sac');
+    assert.ok(raison.length <= 160);
+    assert.equal(r.vague.a_confirmer, 1);
+    console.log(`  recette C4 (groupe « À confirmer ») : confiance=${confiance} ; raison=« ${raison} » ; vague.a_confirmer=${r.vague.a_confirmer}`);
+  });
+  test('C4c.9 un groupe aux prix cohérents : la confiance et la raison de l\'IA passent telles quelles', async () => {
+    const base = fausseBase({ articles: deuxSacs.map((a, i) => ({ ...a, prix_unitaire_ht: i ? 14 : 10 })) });
+    const r = await service({ base, ia: iaTexte(groupeTexte('Ciment gris', [{ n: 1, contenu: 25 }, { n: 2, contenu: 35 }])) }).s.executer(ECRAN, demande('lancer'));
+    const [, , , raison, confiance] = base.e.groupes[0];
+    assert.equal(confiance, 'moyenne');
+    assert.equal(raison, 'même ciment, autre sac');
+    assert.equal(r.vague.a_confirmer, 0);
+    console.log(`  recette C4 (groupe normal) : confiance=${confiance} ; raison=« ${raison} » ; vague.a_confirmer=${r.vague.a_confirmer}`);
+  });
+  test('C4c.10 sans référence existante visée : aucune lecture des prix validés ; plusieurs références visées : UNE lecture, liste en paramètre $1::uuid[]', async () => {
+    const sans = fausseBase();
+    await service({ base: sans }).s.executer(ECRAN, demande('lancer'));
+    assert.equal(sans.e.prixLus.length, 0);
+    assert.ok(sans.sqls().every((q) => !q.includes('v_td_prix_lignes')));
+    const contexte = { references: [{ id: REF1, nom: 'Ciment gris', unite_reference: 'kg' }, { id: REF2, nom: 'Tube PVC', unite_reference: 'm' }, { id: REF3, nom: 'Peinture', unite_reference: 'l' }], exemples: [], refus: [] };
+    const base = fausseBase({ contexte, prixValides: [{ article_reference_id: REF1, prix_ramene: 0.4 }, { article_reference_id: REF2, prix_ramene: 3 }] });
+    const ia = iaTexte(groupeTexte('CIMENT  gris', [{ n: 1, contenu: 25 }, { n: 2, contenu: 25 }]), groupeTexte('Tube PVC', [{ n: 3, contenu: 1 }]));
+    await service({ base, ia }).s.executer(ECRAN, demande('lancer'));
+    assert.equal(base.e.prixLus.length, 1, 'une seule lecture pour la vague');
+    assert.deepEqual([...base.e.prixLus[0].v[0]].sort(), [REF1, REF2]);
+    assert.match(base.e.prixLus[0].sql, /l\.origine_rapprochement = 'valide' and l\.article_reference_id = any\(\$1::uuid\[\]\)/);
+    assert.equal(base.e.groupes.length, 2, 'un lot de 3 articles : deux groupes, deux références existantes visées');
+    const lecture = base.sqls().findIndex((q) => q.includes('v_td_prix_lignes'));
+    assert.ok(lecture >= 0 && lecture < base.sqls().findIndex((q) => q.includes('suggerer_groupe_ia')), 'lue AVANT le premier groupe');
+  });
+  test('C4c.12 la lecture des prix validés échoue : aucun appel à suggerer_groupe_ia, la vague est reprise comme les autres erreurs de base', async () => {
+    const contexte = { references: [{ id: REF1, nom: 'Ciment gris', unite_reference: 'kg' }], exemples: [], refus: [] };
+    const base = fausseBase({ articles: deuxSacs, contexte, erreurSur: 'v_td_prix_lignes', erreur: new ErreurConnexionBase('coupée') });
+    await assert.rejects(service({ base, ia: iaTexte(groupeTexte('Ciment gris', [{ n: 1, contenu: 25 }, { n: 2, contenu: 35 }])) }).s.executer(ECRAN, demande('lancer')), refuse(503, 'base_injoignable'));
+    assert.equal(base.e.groupes.length, 0);
+    assert.equal(base.sqls().filter((q) => q.includes('v_td_prix_lignes')).length, 2, 'une coupure : une reprise, comme les autres écritures de la vague');
+    assert.ok(base.sqls().every((q) => !q.includes('suggerer_groupe_ia')));
+  });
+  test('C4c.15 lancer et continuer rendent vague.a_confirmer (0 sans marque) ; la passe compte la confiance FINALE en « basse »', async () => {
+    const l = await service({ base: fausseBase() }).s.executer(ECRAN, demande('lancer'));
+    assert.equal(l.vague.a_confirmer, 0);
+    const contexte = { references: [{ id: REF1, nom: 'Ciment gris', unite_reference: 'kg' }], exemples: [], refus: [] };
+    const base = fausseBase({ passe: passeEnCours(), articles: [deuxSacs[0]], contexte, prixValides: [{ article_reference_id: REF1, prix_ramene: 0.4 }], groupeEcrits: 1 });
+    const c = await service({ base, ia: iaTexte(groupeTexte('Ciment gris', [{ n: 1, contenu: 0.04 }])) }).s.executer(ECRAN, demande('continuer', { passe_id: PASSE }));
+    assert.equal(c.vague.a_confirmer, 1, 'un article seul qui rejoint une référence validée à 0,40 €/kg avec un prix ramené à 250 €/kg');
+    assert.equal(base.e.groupes[0][4], 'basse');
+    assert.equal(base.e.passe.confiance_basse, 1, 'l\'IA disait « moyenne » : la passe compte la confiance finale');
+    const vide = await service({ base: fausseBase({ passe: passeEnCours() }), ia: iaTexte('') }).s.executer(ECRAN, demande('continuer', { passe_id: PASSE }));
+    assert.equal(vide.vague.a_confirmer, 0, 'cas vide : rien à écrire, a_confirmer 0');
   });
 });
