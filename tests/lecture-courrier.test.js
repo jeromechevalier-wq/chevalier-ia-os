@@ -527,7 +527,7 @@ describe('M16 : lignes corrigées à la main pendant la lecture', () => {
     const suite = apres(e.sqls);
     assert.deepEqual([suite[0], suite[2], suite[3], suite[4]], ['savepoint lignes_lues', 'rollback to savepoint lignes_lues', 'release savepoint lignes_lues', 'commit']);
     const l = JSON.parse(ligneDeJournalLecture(e.evenements.at(-1)));
-    assert.deepEqual([l.code, l.message, l.factureId], ['lignes_affectees_a_la_main', 'lignes non remplacées : affectées une par une', FACTURE]);
+    assert.deepEqual([l.code, l.message, l.factureId], ['lignes_affectees_a_la_main', 'lignes non remplacées : ligne ou bon affecté à la main', FACTURE]);
   });
 
   test('9 sans refus : point de reprise relâché, aucune trace ; toute autre erreur est relancée et la transaction annulée', async () => {

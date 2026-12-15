@@ -138,7 +138,7 @@ const SQL_LIGNES = 'select public.remplacer_lignes_facture($1, $2::jsonb, $3, nu
 // (lignes_affectees_a_la_main). Dans les deux cas : les lignes restent, le scan est gardé, la lecture est notée (jamais retentée : pas de lecture payée en boucle).
 const LIGNES_CORRIGEES = 'lignes_corrigees_a_la_main';
 const LIGNES_AFFECTEES = 'lignes_affectees_a_la_main';
-const LIGNES_GARDEES = Object.freeze({ [LIGNES_CORRIGEES]: 'lignes non remplacées : corrigées à la main', [LIGNES_AFFECTEES]: 'lignes non remplacées : affectées une par une' });
+const LIGNES_GARDEES = Object.freeze({ [LIGNES_CORRIGEES]: 'lignes non remplacées : corrigées à la main', [LIGNES_AFFECTEES]: 'lignes non remplacées : ligne ou bon affecté à la main' });
 const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) '
   + 'values (null, $1, $2, \'lecture-factures\', $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, \'openrouter\', $13)';
 

@@ -25,7 +25,7 @@ export const REFUS_FOND = Object.freeze({
   rouverte: [409, 'Facture rouverte (déjà décidée une fois) : elle n\'est pas relue à fond.'],
   corrigee: [409, 'Facture corrigée à la main : elle n\'est pas relue.'],
   corrigee_a_la_main: [409, 'Des lignes de cette facture ont été corrigées à la main : rien n\'a été écrit.'],
-  affectee_a_la_main: [409, 'Des lignes de cette facture ont été affectées une par une : rien n\'a été écrit.'], // AF1 (migration 100)
+  affectee_a_la_main: [409, 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : rien n\'a été écrit.'], // AF1 (migration 100)
   ligne_ajoutee: [409, 'Cette facture a une ligne ajoutée à la main : elle n\'est pas relue.'],
   pas_lue: [409, 'Cette facture n\'a pas encore de lecture réussie.'],
   lecture_en_attente: [409, 'La lecture normale de cette facture n\'est pas finie.'],
@@ -70,7 +70,7 @@ const sqlFiche = (af1) => 'select i.archive_le is not null as archivee, public.s
   + 'exists (select 1 from public.factures_scans c where c.facture_id = i.id and c.source_nom = \'courriel:courrier\' and not exists '
   + '(select 1 from public.factures_scans l where l.source_nom = \'lecture:courrier\' and left(l.source_ref, 36) = c.id::text)) as lecture_en_attente, '
   + 'exists (select 1 from public.factures_scans f where f.facture_id = i.id and f.source_nom = \'relecture:fond\' and f.source_ref = $2) as deja_relue, '
-  // AF1 (migration 100) : des lignes affectées une par une ne se remplacent plus ; refus GRATUIT ici, avant tout appel payant. Base sans 100 : « faux » (la fonction
+  // AF1 (migration 100) : des lignes ou un bon affectés à la main (D-AF-10) ne se remplacent plus ; refus GRATUIT ici, avant tout appel payant. Base sans 100 : « faux » (la fonction
   // n'est jamais nommée : PostgreSQL refuserait la requête entière, même dans un « case »).
   + `${af1 ? 'public.facture_a_lignes_affectees(i.id)' : 'false'} as affectee `
   + 'from public.factures_identite i where i.id = $1';

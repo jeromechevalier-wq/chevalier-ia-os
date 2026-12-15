@@ -213,6 +213,22 @@ describe('AF1 relire une facture dont des lignes sont affectées une par une', (
   });
 });
 
+describe('AF1 D-AF-10 (décision de Jérôme du 15/12/2026) : un bon qui a son propre chantier bloque la relecture comme une ligne', () => {
+  test('AF1.N16 une seule fonction compte les réponses de LIGNE et de BON en vigueur ; toutes les voies la lisent ; le refus le dit en clair', () => {
+    const corps = MIGRATION.match(/function public\.facture_a_lignes_affectees\(p_facture_id uuid\)[\s\S]*?\$\$([\s\S]*?)\$\$/)[1];
+    assert.match(corps, /a\.niveau in \('ligne', 'bon'\)/, 'les réponses de bon comptent');
+    assert.match(corps, /reponse <> 'comme_au_dessus'/, 'un bon remis sur « Comme au-dessus » ne bloque plus');
+    assert.match(corps, /l\.id = any \(x\.lignes_du_bon\)/, 'le bon bloque tant qu\'une de ses lignes figées est en cours');
+    // Les voies qui recréent des lignes passent toutes par cette fonction (base) ou par son refus nommé (serveur).
+    assert.match(MIGRATION, /remplacer_lignes_facture[\s\S]*public\.facture_a_lignes_affectees\(p_facture_id\)/);
+    assert.match(MIGRATION, /archive_le is null and public\.facture_a_lignes_affectees\(old\.facture_id\)/);
+    assert.match(lire('functions/src/base/relecture-fond.js'), /public\.facture_a_lignes_affectees\(i\.id\)/);
+    assert.match(lire('outils/base/scripts/089-revenir-facture.sql'), /public\.facture_a_lignes_affectees\(/);
+    assert.match(MESSAGES_AFFECTATION.lignes_affectees_a_la_main, /^Une ligne ou un bon de cette facture a son propre chantier/);
+    assert.match(REFUS_FOND.affectee_a_la_main[1], /Une ligne ou un bon/);
+  });
+});
+
 describe('AF1 mêmes mots dans la base et dans le JavaScript', () => {
   const listeSql = (nom) => {
     const m = MIGRATION.match(new RegExp(`function public\\.${nom}\\(\\)[\\s\\S]*?array\\[([^\\]]+)\\]`));

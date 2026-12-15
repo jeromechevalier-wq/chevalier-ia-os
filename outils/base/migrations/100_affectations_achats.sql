@@ -23,7 +23,7 @@
 --      chantier_id par l'ancien chemin ajoute une ligne « cadre_chantier » (déclencheur qui ne lève jamais d'erreur et n'écrit rien pour un robot ni sans personne).
 --      AF1 n'écrit JAMAIS dans factures_identite.chantier_id.
 --   7. La relecture ne fait rien perdre : remplacer_lignes_facture (copie exacte de 075, plus UN contrôle) et un déclencheur jumeau sur lignes_facture_lues refusent
---      de remplacer ou d'archiver les lignes d'une facture qui a une réponse de LIGNE en vigueur (lignes_affectees_a_la_main).
+--      de remplacer ou d'archiver les lignes d'une facture qui a une réponse de LIGNE ou de BON en vigueur (lignes_affectees_a_la_main ; bon : D-AF-10).
 --   8. La fonction repère affectation_achats() (le serveur sait que la migration est installée).
 -- Refus de affecter_facture (errcode P0001, code dans « detail », le service les traduit en français) : voie_refusee, personne_obligatoire, facture_introuvable,
 -- facture_refusee, facture_archivee, bon_inconnu, ligne_inconnue, chantier_introuvable, chantier_termine, chantier_suspendu, chantier_archive (mêmes codes que
@@ -253,19 +253,22 @@ set search_path = public, pg_temp as $$
 $$;
 
 -- ------------------------------------------------------------------ 5. Les réponses en vigueur
--- La facture a-t-elle une réponse de LIGNE en vigueur (la dernière ligne d'un endroit « ligne » n'est pas « Comme au-dessus ») sur une ligne ENCORE EN COURS ? Lu par
--- remplacer_lignes_facture et par le déclencheur jumeau des lignes lues (droits de l'appelant : les robots de lecture lisent la table). Une réponse posée sur une ligne
--- déjà archivée (réponse orpheline) ne bloque plus rien.
+-- La facture a-t-elle une réponse de LIGNE ou de BON en vigueur (la dernière ligne d'un endroit « ligne » ou « bon » n'est pas « Comme au-dessus ») qui couvre une
+-- ligne ENCORE EN COURS (la ligne elle-même, ou une des lignes figées du bon) ? Lu par remplacer_lignes_facture et par le déclencheur jumeau des lignes lues (droits de
+-- l'appelant : les robots de lecture lisent la table). D-AF-10 (décision de Jérôme du 15/12/2026) : un bon qui a son propre chantier (ou sa propre catégorie) bloque la
+-- relecture comme une ligne ; remis sur « Comme au-dessus », il ne bloque plus. Une réponse dont toutes les lignes sont déjà archivées (orpheline) ne bloque rien.
 create or replace function public.facture_a_lignes_affectees(p_facture_id uuid) returns boolean
 language sql
 set search_path = public, pg_temp as $$
   select exists (
-    select 1 from (select distinct on (a.question, a.ligne_id) a.reponse, a.ligne_id
+    select 1 from (select distinct on (a.question, a.niveau, a.ligne_id, a.bon_numero) a.reponse, a.niveau, a.ligne_id, a.lignes_du_bon
                      from public.affectations_achats a
-                    where a.facture_id = p_facture_id and a.niveau = 'ligne'
-                    order by a.question, a.ligne_id, a.ordre desc) x
+                    where a.facture_id = p_facture_id and a.niveau in ('ligne', 'bon')
+                    order by a.question, a.niveau, a.ligne_id, a.bon_numero, a.ordre desc) x
      where x.reponse <> 'comme_au_dessus'
-       and exists (select 1 from public.lignes_facture_lues l where l.id = x.ligne_id and l.facture_id = p_facture_id and l.archive_le is null))
+       and exists (select 1 from public.lignes_facture_lues l
+                    where l.facture_id = p_facture_id and l.archive_le is null
+                      and (case when x.niveau = 'ligne' then l.id = x.ligne_id else l.id = any (x.lignes_du_bon) end)))
 $$;
 
 -- ------------------------------------------------------------------ 6. Les vues de lecture
@@ -659,7 +662,7 @@ language plpgsql
 set search_path = public, pg_temp as $$
 begin
   if new.archive_le is not null and old.archive_le is null and public.facture_a_lignes_affectees(old.facture_id) then
-    raise exception 'Des lignes de cette facture ont été affectées une par une : elles ne se remplacent plus' using errcode = 'P0001', detail = 'lignes_affectees_a_la_main';
+    raise exception 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : ses lignes ne se remplacent plus' using errcode = 'P0001', detail = 'lignes_affectees_a_la_main';
   end if;
   return new;
 end $$;
@@ -691,7 +694,7 @@ begin
   end if;
   -- 100 : une réponse de LIGNE en vigueur (chantier, Stock, partage ou catégorie posés sur une ligne) : les lignes ne se remplacent plus.
   if public.facture_a_lignes_affectees(p_facture_id) then
-    raise exception 'Des lignes de cette facture ont été affectées une par une : elles ne se remplacent plus' using errcode = 'P0001', detail = 'lignes_affectees_a_la_main';
+    raise exception 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : ses lignes ne se remplacent plus' using errcode = 'P0001', detail = 'lignes_affectees_a_la_main';
   end if;
   select coalesce(jsonb_agg(to_jsonb(l) order by l.position), '[]'::jsonb) into v_avant from public.lignes_facture_detail l where l.facture_id = p_facture_id;   -- 075 : le détail, pour que le journal garde aussi les lignes vides
   -- Les anciennes lignes et leurs liens sont ARCHIVÉS (jamais effacés).

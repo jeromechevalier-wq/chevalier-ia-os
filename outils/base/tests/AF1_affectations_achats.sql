@@ -557,23 +557,38 @@ begin
     set role porte;
     perform pg_temp.devant('espace-a', 'alice@exemple.test');
   end loop;
-  -- La ligne remise sur « Comme au-dessus » : la relecture passe (robot_lecture), et les réponses facture et bon restent en base.
+  -- La ligne remise sur « Comme au-dessus » : le BON a encore son propre chantier (Y) : la relecture reste refusée (D-AF-10, décision de Jérôme du 15/12/2026).
   perform pg_temp.aff(v_k, 'ou', 'ligne', null, pg_temp.lig(v_k, 1), 'comme_au_dessus');
+  perform pg_temp.egal(public.facture_a_lignes_affectees(v_k), true, 'AF1.13 (D-AF-10) : un bon qui a son propre chantier bloque encore');
+  set role robot_lecture;
+  perform set_config('app.utilisateur', 'n8n', false);
+  perform pg_temp.voie('robot:lecture');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', v_k, v_l)), 'lignes_affectees_a_la_main', 'AF1.13 (D-AF-10) : robot_lecture, bon affecté : remplacement refusé');
+  perform pg_temp.egal(pg_temp.detail_de(format('update public.lignes_facture_lues set archive_le = now() where facture_id = %L and archive_le is null', v_k)),
+                       'lignes_affectees_a_la_main', 'AF1.13 (D-AF-10) : bon affecté : archivage direct refusé (déclencheur jumeau)');
+  reset role;
+  set role porte;
+  perform pg_temp.devant('espace-a', 'alice@exemple.test');
+  -- Le bon remis sur « Comme au-dessus » à son tour : la relecture passe (robot_lecture), et les réponses restent en base.
+  perform pg_temp.aff(v_k, 'ou', 'bon', 'BL-1', null, 'comme_au_dessus');
+  perform pg_temp.egal(public.facture_a_lignes_affectees(v_k), false, 'AF1.13 (D-AF-10) : ligne et bon sur « Comme au-dessus » : plus rien ne bloque');
   v_n := pg_temp.n(v_k);
   set role robot_lecture;
   perform set_config('app.utilisateur', 'n8n', false);
   perform pg_temp.voie('robot:lecture');
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', v_k, v_l)), 'ok', 'AF1.13 : robot_lecture, sans réponse de ligne : le remplacement passe');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', v_k, v_l)), 'ok', 'AF1.13 : robot_lecture, sans réponse de ligne ni de bon : le remplacement passe');
   reset role;
   set role porte;
   perform pg_temp.devant('espace-a', 'alice@exemple.test');
   perform pg_temp.egal(pg_temp.n(v_k), v_n, 'AF1.13 : les réponses restent en base');
   perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_k, 2)), 'facture:chantier:X', 'AF1.13 : la réponse de toute la facture s''applique aux nouvelles lignes');
-  -- Le bon FIGÉ couvrait les anciennes lignes : il reste visible (endroit_existe = faux) et ne déplace rien (décision de la session).
-  perform pg_temp.egal((select e.endroit_existe from public.v_affectation_endroits e where e.facture_id = v_k and e.niveau = 'bon'), false, 'AF1.13 : le bon figé ne s''applique plus');
+  -- Le bon FIGÉ (remis sur « Comme au-dessus ») couvrait les anciennes lignes : il reste visible (endroit_existe = faux), sans rien déplacer. Une réponse de bon
+  -- ne devient plus orpheline par une relecture (D-AF-10) : seul « Comme au-dessus » peut ainsi perdre ses lignes.
+  perform pg_temp.egal((select e.endroit_existe::text || ':' || e.reponse from public.v_affectation_endroits e where e.facture_id = v_k and e.niveau = 'bon'), 'false:comme_au_dessus',
+                       'AF1.13 : le bon figé ne s''applique plus (il était sur « Comme au-dessus »)');
   -- robot_reflets (n8n), sans réponse de ligne : passe aussi.
   perform pg_temp.robot('n8n');
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', v_k, v_l)), 'ok', 'AF1.13 : robot_reflets, sans réponse de ligne : le remplacement passe');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', v_k, v_l)), 'ok', 'AF1.13 : robot_reflets, sans réponse de ligne ni de bon : le remplacement passe');
   perform pg_temp.redevenir('porte', 'alice@exemple.test');
 end $$;
 
@@ -585,25 +600,32 @@ insert into cas_bons values ($cas$[{"nom":"deux bons justes","extraction":{"lign
 do $$
 declare v_m uuid; v_n uuid; v_o uuid; v_k int;
 begin
-  -- Bon disparu : la lecture ne colle plus après une relecture (montant de la ligne 3 changé) ; la réponse reste, visible, et ne s'applique plus.
+  -- Bon affecté puis relecture (montant de la ligne 3 changé) : D-AF-10 (décision de Jérôme du 15/12/2026), la relecture est REFUSÉE tant que le bon a sa propre réponse.
   v_m := pg_temp.fa('M', jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100), pg_temp.lg('Gravier', 1, 50)),
                     jsonb_build_array(pg_temp.bon('BL-1', 1, 2), pg_temp.bon('BL-2', 3, 3)));
   perform pg_temp.aff(v_m, 'ou', 'bon', 'BL-2', null, 'stock');
   perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_m, 3)), 'bon:stock:-', 'AF1.16 : avant, la ligne 3 suit son bon');
   perform pg_temp.egal((select e.endroit_existe from public.v_affectation_endroits e where e.facture_id = v_m and e.niveau = 'bon'), true, 'AF1.16 : avant, le bon existe');
   perform pg_temp.robot('n8n');
-  perform public.remplacer_lignes_facture(v_m, jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100), pg_temp.lg('Gravier', 1, 60)), 'n8n');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', v_m,
+                         jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100), pg_temp.lg('Gravier', 1, 60)))),
+                       'lignes_affectees_a_la_main', 'AF1.16 (D-AF-10) : un bon qui a son propre endroit : la relecture est refusée');
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_m, 3)), 'bon:stock:-', 'AF1.16 (D-AF-10) : rien n''a bougé');
+  -- Le bon remis sur « Comme au-dessus » : la relecture passe ; le bon disparaît (la lecture ne colle plus) ; sa réponse « Comme au-dessus » reste, « n'existe plus ».
+  perform pg_temp.egal(pg_temp.aff(v_m, 'ou', 'bon', 'BL-2', null, 'comme_au_dessus') ->> 'resultat', 'ecrit', 'AF1.16 : le bon remis sur « Comme au-dessus »');
+  perform pg_temp.robot('n8n');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', v_m,
+                         jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100), pg_temp.lg('Gravier', 1, 60)))),
+                       'ok', 'AF1.16 (D-AF-10) : bon sur « Comme au-dessus » : la relecture passe');
   perform pg_temp.redevenir('porte', 'alice@exemple.test');
   perform pg_temp.egal((select count(*)::int from public.bons_de_facture(v_m)), 0, 'AF1.16 : la lecture ne colle plus : aucun bon');
-  perform pg_temp.egal((select e.endroit_existe::text || ':' || e.reponse from public.v_affectation_endroits e where e.facture_id = v_m and e.niveau = 'bon'), 'false:stock',
+  perform pg_temp.egal((select e.endroit_existe::text || ':' || e.reponse from public.v_affectation_endroits e where e.facture_id = v_m and e.niveau = 'bon'), 'false:comme_au_dessus',
                        'AF1.16 : la réponse du bon reste, marquée « n''existe plus »');
-  perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_m, 3)), 'rien:a_choisir:-', 'AF1.16 : elle ne s''applique plus à aucune ligne');
+  perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_m, 3)), 'rien:a_choisir:-', 'AF1.16 : elle ne s''applique à aucune ligne');
   perform pg_temp.egal(pg_temp.detail_de(pg_temp.aff_sql(v_m, 'ou', 'bon', 'BL-2', null, 'aucun')), 'bon_inconnu', 'AF1.16 : on ne pose plus rien sur un bon disparu');
-  -- … sauf « Comme au-dessus » (la réponse orpheline se retire) : écrit, avec les lignes de la réponse courante ; l'endroit reste « n'existe plus ».
-  perform pg_temp.egal(pg_temp.aff(v_m, 'ou', 'bon', 'BL-2', null, 'comme_au_dessus') ->> 'resultat', 'ecrit', 'AF1.16 : « Comme au-dessus » sur un bon disparu : écrit');
-  perform pg_temp.egal((select e.reponse || ':' || e.endroit_existe::text || ':' || cardinality(e.lignes_du_bon) from public.v_affectation_endroits e where e.facture_id = v_m and e.niveau = 'bon'),
-                       'comme_au_dessus:false:1', 'AF1.16 : la réponse orpheline est retirée (lignes de la réponse d''avant gardées)');
-  perform pg_temp.egal(pg_temp.aff(v_m, 'ou', 'bon', 'BL-2', null, 'comme_au_dessus') ->> 'resultat', 'deja_pose', 'AF1.16 : une seconde fois : rien');
+  perform pg_temp.egal(pg_temp.aff(v_m, 'ou', 'bon', 'BL-2', null, 'comme_au_dessus') ->> 'resultat', 'deja_pose', 'AF1.16 : « Comme au-dessus » une seconde fois : rien');
+  -- (Un bon orphelin qui garde un VRAI endroit n'arrive plus que par un retour arrière de 100 : testé à la fin, bloc « Retour arrière ».)
   -- Une ligne archivée dont la réponse courante est « Comme au-dessus » (facture K, relue en AF1.13) : « Comme au-dessus » ne dit pas « ligne inconnue », rien n'est écrit.
   perform pg_temp.egal(pg_temp.aff(pg_temp.id('K'), 'ou', 'ligne', null,
                          (select a.ligne_id from public.affectations_achats a where a.facture_id = pg_temp.id('K') and a.niveau = 'ligne' order by a.ordre limit 1), 'comme_au_dessus') ->> 'resultat',
@@ -750,6 +772,10 @@ declare v_rv uuid := pg_temp.fa('RV', jsonb_build_array(pg_temp.lg('Ciment', 1, 
 begin
   perform pg_temp.aff(v_rv, 'ou', 'ligne', null, pg_temp.lig(v_rv, 1), 'stock');
   perform pg_temp.egal(public.facture_a_lignes_affectees(v_rv), true, 'Retour arrière : (préparation : une ligne affectée)');
+  -- RB : un bon affecté (Stock), que la relecture faite pendant le retour arrière fera disparaître (seule voie, depuis D-AF-10, vers un bon orphelin qui garde un endroit).
+  perform pg_temp.aff(pg_temp.fa('RB', jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100), pg_temp.lg('Gravier', 1, 50)),
+                                 jsonb_build_array(pg_temp.bon('BL-1', 1, 2), pg_temp.bon('BL-2', 3, 3))), 'ou', 'bon', 'BL-2', null, 'stock');
+  perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('RB')), true, 'Retour arrière : (préparation : un bon affecté bloque, D-AF-10)');
 end $$;
 reset role;
 create temp table avant_revenir_100 as select count(*)::bigint as n, md5(string_agg(a.id::text, ',' order by a.ordre)) as ids from public.affectations_achats a;
@@ -773,6 +799,8 @@ begin
   perform pg_temp.robot('n8n');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', pg_temp.id('RV'),
                          jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100)))), 'ok', 'Retour arrière : remplacer_lignes_facture repasse sur une facture affectée (075)');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.remplacer_lignes_facture(%L, %L, ''n8n'')', pg_temp.id('RB'),
+                         jsonb_build_array(pg_temp.lg('Ciment', 1, 100), pg_temp.lg('Sable', 1, 100), pg_temp.lg('Gravier', 1, 60)))), 'ok', 'Retour arrière : la facture au bon affecté se relit aussi (075)');
   perform pg_temp.redevenir('porte', 'alice@exemple.test');
 end $$;
 reset role;
@@ -788,4 +816,21 @@ begin
   perform pg_temp.egal((select count(*) from public.affectations_achats), (select n from avant_revenir_100), 'Retour arrière puis 100 : toujours aucune ligne perdue');
   -- Les lignes de RV ont été remplacées : la réponse de la ligne d'avant est orpheline et ne bloque plus rien.
   perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('RV')), false, 'Retour arrière puis 100 : une réponse sur une ligne archivée ne bloque plus');
+  perform pg_temp.egal(public.facture_a_lignes_affectees(pg_temp.id('RB')), false, 'Retour arrière puis 100 : un bon dont les lignes sont archivées ne bloque plus');
 end $$;
+-- Le bon orphelin de RB garde son endroit (Stock) : visible, « n'existe plus », il ne s'applique à aucune ligne ; seul « Comme au-dessus » s'y pose (et retire la réponse).
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare v_rb uuid := pg_temp.id('RB');
+begin
+  perform pg_temp.egal((select e.endroit_existe::text || ':' || e.reponse from public.v_affectation_endroits e where e.facture_id = v_rb and e.niveau = 'bon'), 'false:stock',
+                       'Bon orphelin : la réponse reste, marquée « n''existe plus »');
+  perform pg_temp.egal(pg_temp.ou(pg_temp.lig(v_rb, 3)), 'rien:a_choisir:-', 'Bon orphelin : il ne s''applique plus à aucune ligne');
+  perform pg_temp.egal(pg_temp.detail_de(pg_temp.aff_sql(v_rb, 'ou', 'bon', 'BL-2', null, 'aucun')), 'bon_inconnu', 'Bon orphelin : on ne pose plus rien dessus');
+  perform pg_temp.egal(pg_temp.aff(v_rb, 'ou', 'bon', 'BL-2', null, 'comme_au_dessus') ->> 'resultat', 'ecrit', 'Bon orphelin : « Comme au-dessus » s''écrit');
+  perform pg_temp.egal((select e.reponse || ':' || e.endroit_existe::text || ':' || cardinality(e.lignes_du_bon) from public.v_affectation_endroits e where e.facture_id = v_rb and e.niveau = 'bon'),
+                       'comme_au_dessus:false:1', 'Bon orphelin : la réponse est retirée (lignes de la réponse d''avant gardées)');
+  perform pg_temp.egal(pg_temp.aff(v_rb, 'ou', 'bon', 'BL-2', null, 'comme_au_dessus') ->> 'resultat', 'deja_pose', 'Bon orphelin : une seconde fois : rien');
+end $$;
+reset role;

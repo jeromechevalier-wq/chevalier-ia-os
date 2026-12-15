@@ -55,6 +55,6 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   voie_refusee: 'Une facture s\'affecte par l\'écran ou par l\'assistant d\'une personne.',
   personne_obligatoire: 'Une facture est affectée par une personne : reconnecte-toi puis réessaie.',
   affectation_hors_fonction: 'Une facture s\'affecte seulement depuis sa fiche.',
-  lignes_affectees_a_la_main: 'Des lignes de cette facture ont été affectées une par une : remets ces lignes sur « Comme au-dessus » pour relire.',
+  lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : remets-le sur « Comme au-dessus » pour relire.',
 });
 export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'est pas encore installée dans cette base.';
