@@ -36,7 +36,7 @@ $$;
 -- fa(nom, lignes, en-tête, type, fournisseur, décalage en jours) : une facture « à valider » lue par le robot, puis ses lignes. En-tête : p_entete (la somme des lignes si
 -- p_entete_somme). Fournisseur : « Fournisseur A » par défaut. Date : aujourd'hui − 3 jours + p_jours.
 create or replace function pg_temp.fa(p_nom text, p_lignes jsonb, p_entete numeric, p_type text default 'facture', p_fournisseur text default 'Fournisseur A',
-                                      p_jours int default 0) returns uuid
+                                      p_jours int default 0, p_bons jsonb default null) returns uuid
 language plpgsql as $$
 declare v_f uuid; v_role text := current_user; v_qui text := current_setting('app.utilisateur'); v_voie text := current_setting('app.par_ou', true);
 begin
@@ -44,7 +44,9 @@ begin
   perform pg_temp.robot('n8n');
   insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
   values (p_fournisseur, p_nom, current_date - 3 + p_jours, p_entete, 0, p_entete, p_type,
-          jsonb_build_object('numero', p_nom, 'fournisseur', jsonb_build_object('siren', pg_temp.siren(case current_setting('app.espace_id') when 'espace-a' then '7100031' else '7100032' end))))
+          jsonb_build_object('numero', p_nom, 'fournisseur', jsonb_build_object('siren', pg_temp.siren(case current_setting('app.espace_id') when 'espace-a' then '7100031' else '7100032' end)))
+          || case when p_bons is null then '{}'::jsonb  -- bons : avec les montants lus des lignes, comme le robot (AF1)
+                  else jsonb_build_object('bons', p_bons, 'lignes_lues', (select coalesce(jsonb_agg(x -> 'montant_ht' order by o), '[]') from jsonb_array_elements(p_lignes) with ordinality y(x, o))) end)
   returning id into v_f;
   if p_lignes is not null then perform public.remplacer_lignes_facture(v_f, p_lignes, 'n8n'); end if;
   perform pg_temp.redevenir(v_role, v_qui);
@@ -74,6 +76,15 @@ create or replace function pg_temp.aff(p_f uuid, p_q text, p_niveau text, p_lign
   select public.affecter_facture(p_f, p_q, p_niveau, null, p_ligne, (select l.position from public.lignes_facture_lues l where l.id = p_ligne), p_reponse, p_ch, p_cat, p_parts,
                                  pg_temp.ordre(p_f, p_q, p_niveau, null, p_ligne), (select i.chantier_id from public.factures_identite i where i.id = p_f),
                                  current_setting('app.utilisateur'))
+$$;
+-- aff_bon(...) : affecter un bon de livraison comme l'écran.
+create or replace function pg_temp.aff_bon(p_f uuid, p_bon text, p_reponse text, p_ch uuid default null) returns jsonb language sql as $$
+  select public.affecter_facture(p_f, 'ou', 'bon', p_bon, null, null, p_reponse, p_ch, null, null,
+                                 pg_temp.ordre(p_f, 'ou', 'bon', p_bon, null), (select i.chantier_id from public.factures_identite i where i.id = p_f),
+                                 current_setting('app.utilisateur'))
+$$;
+create or replace function pg_temp.bon(p_num text, p_de int, p_a int) returns jsonb language sql as $$
+  select jsonb_build_object('numero', p_num, 'premiere_ligne', p_de, 'derniere_ligne', p_a)
 $$;
 create or replace function pg_temp.part(p_ou text, p_ch uuid, p_q numeric) returns jsonb language sql as $$
   select jsonb_strip_nulls(jsonb_build_object('ou', p_ou, 'chantier_id', p_ch, 'quantite', p_q))
@@ -488,9 +499,28 @@ begin
   -- Avoirs partagés : P7 (lignes positives) et P7N (lignes lues en négatif) : −18 € chacun sur W (la part, au signe de l'avoir, jamais remultipliée par le signe des lignes).
   perform pg_temp.egal((select d.depense_ht || ':' || d.nb_lignes from public.v_depense_article_chantier d where d.article_reference = 'Ciment de référence' and d.chantier_id = pg_temp.id('W')),
                        '-36.00:2', 'AF2.10 : avoirs partagés sur W : −18 € chacun');
-  -- Rien ne se perd : pour les factures affectées à la main, la somme des dépenses par ligne = la somme des parts des lignes (rangées « ligne » de v_affectation_lignes).
-  perform pg_temp.egal((select sum(d.depense_ht) from public.v_depense_article_chantier d where d.article_reference = 'Ciment de référence' and d.chantier_id is null) is not null, true,
-                       'AF2.10 : la part Stock de la ligne a son rang (chantier vide)');
+  -- La rangée « chantier vide » du Ciment (Stock, Aucun chantier, À choisir y sont ensemble, comme « sans chantier » avant 103), part par part :
+  -- P4 Stock + 24 € / 4 sacs ; P9F (même partage) + 24 € / 4 sacs ; P8 Aucun chantier + 10 € / 1 sac ; avoirs P7 − 24 € / − 4 sacs et P7N − 24 € / + 4 sacs (la quantité
+  -- d'un avoir à lignes négatives garde la formule de 036) ; P9T (facture de test) absente. Total : 10 € / 9 sacs / 5 lignes.
+  perform pg_temp.egal((select d.depense_ht || ':' || round(d.quantite_unite_reference, 2) || ':' || d.nb_lignes from public.v_depense_article_chantier d
+                         where d.article_reference = 'Ciment de référence' and d.chantier_id is null),
+                       '10.00:9.00:5', 'AF2.10 : rangée « chantier vide » du Ciment : P4 Stock 24 € / 4 sacs, P9F 24 / 4, P8 Aucun 10 / 1, avoirs P7 − 24 / − 4 et P7N − 24 / + 4');
+  -- Rien ne se perd : toute la vue par ligne = l'ancien calcul des factures NON affectées + les parts des lignes (rangées « ligne » de v_affectation_lignes) des factures
+  -- affectées, acceptées, hors factures de test (au signe de l'en-tête : « − part » pour un avoir).
+  perform pg_temp.egal((select sum(d.depense_ht) from public.v_depense_article_chantier d),
+                       (select coalesce(sum(case when f.type_document = 'avoir' then - l.montant_ht * coalesce(nullif(sign(f.lignes_somme_ht), 0), 1) else l.montant_ht end), 0)
+                          from public.lignes_facture l join public.factures f on f.id = l.facture_id
+                         where f.statut = 'acceptee' and not exists (select 1 from public.v_factures_test t where t.facture_id = f.id)
+                           and not exists (select 1 from public.v_factures_affectees m where m.facture_id = f.id))
+                       + (select coalesce(sum(case when f.type_document = 'avoir' then - p.part_montant_ht else p.part_montant_ht end), 0)
+                            from public.v_affectation_lignes p join public.factures f on f.id = p.facture_id
+                           where p.rangee = 'ligne' and f.statut = 'acceptee' and not exists (select 1 from public.v_factures_test t where t.facture_id = f.id)
+                             and exists (select 1 from public.v_factures_affectees m where m.facture_id = f.id)
+                             and exists (select 1 from public.lignes_facture l where l.id = p.ligne_id)),
+                       'AF2.10 : la vue par ligne = ancien calcul (non affectées) + parts « ligne » de v_affectation_lignes (affectées) : rien ne se perd');
+  perform pg_temp.egal((select count(*)::int from public.v_affectation_lignes p join public.factures f on f.id = p.facture_id
+                         where p.rangee = 'ligne' and f.statut = 'acceptee' and exists (select 1 from public.v_factures_affectees m where m.facture_id = f.id)) > 0, true,
+                       'AF2.10 : (des parts « ligne » sont bien comparées)');
 end $$;
 
 -- ------------------------------------------------------------------ AF2.21 : une part au montant vide reste vide (jamais 0) ; rien ne disparaît
@@ -680,3 +710,70 @@ begin
   perform pg_temp.egal(to_regclass('public.v_factures_destinations') is null, true, 'AF2.15 : 100-revenir.sql, 103 installée : 103-revenir joué d''abord');
   perform pg_temp.egal(has_table_privilege('porte', 'public.v_affectation_lignes', 'select'), false, 'AF2.15 : 100-revenir.sql a fait son travail');
 end $$;
+
+-- ------------------------------------------------------------------ AF2.8 (suite) : les bons de livraison. BL3 (acceptée, cadre BA) : son bon BL-1 sur le chantier BB.
+-- BL2 (à valider : une facture décidée ne se relit plus) : son bon BL-1 sur BB, puis ce bon rendu ORPHELIN (lignes relues pendant un retour arrière de 100 : seule voie
+-- depuis D-AF-10, voir AF1) ; BL2 est ensuite acceptée sur BA : le bon orphelin ne s'applique plus à aucune ligne.
+reset role;
+select pg_temp.entrer('espace-a', 'migration');
+\ir ../migrations/100_affectations_achats.sql
+\ir ../migrations/103_chiffres_par_parts.sql
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare v uuid; ba uuid; bb uuid;
+begin
+  ba := pg_temp.garder('BA', public.creer_chantier('Chantier BA espace-a', null, 'Client BA', 'Adresse', 1000, 'en_cours', null, null, current_setting('app.utilisateur')));
+  bb := pg_temp.garder('BB', public.creer_chantier('Chantier BB espace-a', null, 'Client BB', 'Adresse', 1000, 'en_cours', null, null, current_setting('app.utilisateur')));
+  -- BL3 : acceptée sur BA, BL-1 (Tuile 30 + Brique 20) sur BB.
+  v := pg_temp.fa('BL3', jsonb_build_array(pg_temp.lg('Tuile BL3', 1, 30), pg_temp.lg('Brique BL3', 1, 20), pg_temp.lg('Gravier BL3', 1, 30), pg_temp.lg('Planche BL3', 1, 20)), 100,
+                  'facture', 'Fournisseur A', 0, jsonb_build_array(pg_temp.bon('BL-1', 1, 2), pg_temp.bon('BL-2', 3, 4)));
+  perform pg_temp.accepter(v, ba);
+  perform pg_temp.egal(pg_temp.aff_bon(v, 'BL-1', 'chantier', bb) ->> 'resultat', 'ecrit', 'AF2.8 bons : (BL3, BL-1 sur le chantier BB)');
+  perform pg_temp.egal(pg_temp.parts(v), 'BA:50.00 BB:50.00', 'AF2.8 bons : v_td_factures_chantiers : BL-1 (50 €) sur BB, BL-2 (50 €) hérite du cadre BA');
+  perform pg_temp.egal((select bool_and(partagee and affectee) from public.v_td_factures_chantiers where facture_id = v), true, 'AF2.8 bons : partagée et affectée');
+  perform pg_temp.egal((select string_agg(split_part(d.chantier, ' ', 2) || ':' || d.designation_fournisseur || ':' || d.depense_ht, ' ' order by d.chantier, d.designation_fournisseur)
+                          from public.v_depense_article_chantier d where d.designation_fournisseur like '% BL3'),
+                       'BA:Gravier BL3:30.00 BA:Planche BL3:20.00 BB:Brique BL3:20.00 BB:Tuile BL3:30.00', 'AF2.8 bons : v_depense_article_chantier : les lignes de BL-1 sur BB');
+  perform pg_temp.egal((select accepte_ht from public.v_td_chantiers where chantier_id = bb), 50.00, 'AF2.8 bons : accepté BB 50 €');
+  -- BL2 : à valider, sans cadre, BL-1 sur BB.
+  v := pg_temp.fa('BL2', jsonb_build_array(pg_temp.lg('Tuile BL', 1, 30), pg_temp.lg('Brique BL', 1, 20), pg_temp.lg('Gravier BL', 1, 30), pg_temp.lg('Planche BL', 1, 20)), 100,
+                  'facture', 'Fournisseur A', 0, jsonb_build_array(pg_temp.bon('BL-1', 1, 2), pg_temp.bon('BL-2', 3, 4)));
+  perform pg_temp.egal(pg_temp.aff_bon(v, 'BL-1', 'chantier', bb) ->> 'resultat', 'ecrit', 'AF2.8 bons : (BL2, BL-1 sur le chantier BB)');
+  perform pg_temp.egal(pg_temp.parts(v), 'BB:50.00 Sans chantier:50.00', 'AF2.8 bons : BL2 à valider : BL-1 sur BB, BL-2 à choisir');
+  perform pg_temp.egal((select en_attente_ht from public.v_td_chantiers where chantier_id = bb), 50.00, 'AF2.8 bons : en attente BB 50 € (BL2)');
+end $$;
+reset role;
+select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/100-revenir.sql
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+begin
+  perform pg_temp.robot('n8n');
+  perform public.remplacer_lignes_facture(pg_temp.id('BL2'), jsonb_build_array(pg_temp.lg('Tuile BL', 1, 30), pg_temp.lg('Brique BL', 1, 20), pg_temp.lg('Gravier BL', 1, 30),
+                                                                               pg_temp.lg('Planche BL', 1, 20)), 'n8n');
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');
+end $$;
+reset role;
+select pg_temp.entrer('espace-a', 'migration');
+\ir ../migrations/100_affectations_achats.sql
+\ir ../migrations/103_chiffres_par_parts.sql
+set role porte;
+select pg_temp.devant('espace-a', 'alice@exemple.test');
+do $$
+declare v uuid := pg_temp.id('BL2'); ba uuid := pg_temp.id('BA'); bb uuid := pg_temp.id('BB');
+begin
+  perform pg_temp.egal((select e.endroit_existe::text || ':' || e.reponse from public.v_affectation_endroits e where e.facture_id = v and e.niveau = 'bon' and e.bon_numero = 'BL-1'),
+                       'false:chantier', 'AF2.8 bon orphelin : la réponse reste, « n''existe plus »');
+  perform pg_temp.egal(pg_temp.parts(v), 'Sans chantier:100.00', 'AF2.8 bon orphelin : BL2 à valider : plus rien sur BB, toute la facture à choisir');
+  perform pg_temp.accepter(v, ba);
+  perform pg_temp.egal(pg_temp.parts(v), 'BA:100.00', 'AF2.8 bon orphelin : BL2 acceptée sur BA : v_td_factures_chantiers, toute la facture sur BA');
+  perform pg_temp.egal((select (not partagee)::text || ':' || affectee::text from public.v_td_factures_chantiers where facture_id = v), 'true:true',
+                       'AF2.8 bon orphelin : une seule rangée, toujours « affectée » (réponse d''une personne)');
+  perform pg_temp.egal((select string_agg(split_part(d.chantier, ' ', 2) || ':' || d.designation_fournisseur || ':' || d.depense_ht, ' ' order by d.chantier, d.designation_fournisseur)
+                          from public.v_depense_article_chantier d where d.designation_fournisseur like '% BL'),
+                       'BA:Brique BL:20.00 BA:Gravier BL:30.00 BA:Planche BL:20.00 BA:Tuile BL:30.00', 'AF2.8 bon orphelin : v_depense_article_chantier : tout sur BA');
+  perform pg_temp.egal((select accepte_ht || ':' || en_attente_ht from public.v_td_chantiers where chantier_id = bb), '50.00:0', 'AF2.8 bon orphelin : BB garde BL3 seulement');
+end $$;
+reset role;

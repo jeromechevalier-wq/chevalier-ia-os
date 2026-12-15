@@ -64,8 +64,9 @@ comment on view public.v_factures_affectees is 'Les factures qui ont une répons
 -- ------------------------------------------------------------------ 2. Où va chaque facture
 -- Bras 1 (facture non affectée à la main) : lu dans factures_identite SEULEMENT, rien n'est calculé ; entiere = vrai : la vue qui compte prend SON montant (l'ancien calcul).
 -- Bras 2 (facture affectée à la main) : la somme des parts par endroit (ou, chantier), au signe de l'en-tête (positive pour un avoir : la vue qui compte applique son
--- signe). Une somme dont toutes les parts sont vides reste VIDE (jamais 0). nb_destinations : compté par facture dans un regroupement (jsonb), pas par une fonction fenêtre
--- (elle empêcherait un filtre de descendre).
+-- signe). Une somme dont toutes les parts sont vides reste VIDE (jamais 0). nb_destinations : une sous-requête groupée par facture (brief §4.2), pas une fonction fenêtre
+-- (critère AF2.12). La forme jsonb_agg + jsonb_array_elements est abandonnée (relecture Fable du 15/12 : boucle imbriquée, 6,5 s à 10 000 factures). Mesuré le 15/12/2026
+-- (scripts/103-volume.sql, 10 000 factures TOUTES affectées) : v_affectation_lignes (AF1) est lue deux fois, ≈ 1,8 s chacune ; une fonction fenêtre la lirait une fois.
 create or replace view public.v_factures_destinations with (security_invoker = true) as
 select i.id as facture_id,
        (case when i.chantier_id is null then 'a_choisir' else 'chantier' end)::text as ou,
@@ -77,42 +78,58 @@ select i.id as facture_id,
  where not exists (select 1 from public.v_factures_affectees m where m.facture_id = i.id)
 union all
 select g.facture_id,
-       (d.v ->> 'ou')::text,
-       (d.v ->> 'chantier_id')::uuid,
-       (d.v ->> 'montant')::numeric,
+       g.ou::text,
+       g.chantier_id,
+       g.montant::numeric,
        false,
-       jsonb_array_length(g.destinations)::integer
-  from (select p.facture_id,
-               jsonb_agg(jsonb_build_object('ou', p.ou, 'chantier_id', p.chantier_id, 'montant', p.montant) order by p.ou, p.chantier_id) as destinations
-          from (select v.facture_id, v.ou, v.chantier_id, sum(v.part_montant_ht) as montant
+       n.nb::integer
+  from (select v.facture_id, v.ou, v.chantier_id, sum(v.part_montant_ht) as montant
+          from public.v_affectation_lignes v
+         where v.facture_id in (select m.facture_id from public.v_factures_affectees m)
+         group by v.facture_id, v.ou, v.chantier_id) g
+  join (select e.facture_id, count(*) as nb
+          from (select distinct v.facture_id, v.ou, v.chantier_id
                   from public.v_affectation_lignes v
-                 where exists (select 1 from public.v_factures_affectees m where m.facture_id = v.facture_id)
-                 group by v.facture_id, v.ou, v.chantier_id) p
-         group by p.facture_id) g
- cross join lateral jsonb_array_elements(g.destinations) d(v);
+                 where v.facture_id in (select m.facture_id from public.v_factures_affectees m)) e
+         group by e.facture_id) n on n.facture_id = g.facture_id;
 comment on view public.v_factures_destinations is 'Où va chaque facture : une rangée par endroit (chantier, stock, aucun, a_choisir). entiere = vrai : toute la facture sur le chantier de la fiche, au montant de la vue qui compte (l''ancien calcul) ; sinon part_montant_ht = la somme de ses parts (v_affectation_lignes), au signe de l''en-tête.';
 
 -- ------------------------------------------------------------------ 3. Une rangée par facture ET par endroit (écran : fiche d'un chantier, tableau de bord ; outil extérieur)
 -- Mêmes filtres que v_td_factures (factures de test, fournisseurs « TEST… », signe des avoirs, mois, statuts) : elle la lit. Sans affectation à la main : exactement UNE rangée
 -- par facture, mêmes chantier_id, chantier, sans_chantier, client et montant que v_td_factures. montant_ht : la part de l'endroit, au signe de v_td_factures (un avoir compte
 -- en moins), VIDE si le montant de la facture est vide (un en-tête non lu reste non compté, comme aujourd'hui, même si la facture a des lignes).
+-- Deux bras tout en haut (relecture Fable du 15/12 : 7 ms au lieu de 52 ms à 10 000 factures sans affectation) : bras 1 = v_td_factures telle quelle (l'ancienne vue,
+-- littéralement) pour les factures non affectées à la main ; bras 2 = les parts des factures affectées (v_factures_destinations, not entiere).
 create or replace view public.v_td_factures_chantiers with (security_invoker = true) as
+select f.facture_id, f.numero, f.fournisseur, f.fournisseur_affiche, f.statut, f.statut_fr, f.type_document, f.date_facture, f.date_ref, f.mois, f.created_at,
+       f.date_decision, f.archivee_le, f.jours_attente, f.date_future,
+       (case when f.chantier_id is null then 'a_choisir' else 'chantier' end)::text as ou,
+       f.chantier_id,
+       f.chantier,
+       f.sans_chantier,
+       f.client,
+       f.montant_ht,
+       f.montant_ht as montant_facture_ht,
+       false as partagee,
+       false as affectee
+  from public.v_td_factures f
+ where not exists (select 1 from public.v_factures_affectees m where m.facture_id = f.facture_id)
+union all
 select f.facture_id, f.numero, f.fournisseur, f.fournisseur_affiche, f.statut, f.statut_fr, f.type_document, f.date_facture, f.date_ref, f.mois, f.created_at,
        f.date_decision, f.archivee_le, f.jours_attente, f.date_future,
        d.ou,
        d.chantier_id,
-       (case d.ou when 'chantier' then coalesce(c.nom, 'Sans chantier') when 'stock' then 'Stock' when 'aucun' then 'Aucun chantier' else 'Sans chantier' end)::text as chantier,
-       (d.ou = 'a_choisir') as sans_chantier,
+       (case d.ou when 'chantier' then coalesce(c.nom, 'Sans chantier') when 'stock' then 'Stock' when 'aucun' then 'Aucun chantier' else 'Sans chantier' end)::text,
+       (d.ou = 'a_choisir'),
        c.client,
-       (case when d.entiere then f.montant_ht
-             when f.montant_ht is null then null
+       (case when f.montant_ht is null then null
              when f.type_document = 'avoir' then - d.part_montant_ht
-             else d.part_montant_ht end)::numeric as montant_ht,
-       f.montant_ht as montant_facture_ht,
-       (d.nb_destinations > 1) as partagee,
-       (not d.entiere) as affectee
+             else d.part_montant_ht end)::numeric,
+       f.montant_ht,
+       (d.nb_destinations > 1),
+       true
   from public.v_td_factures f
-  join public.v_factures_destinations d on d.facture_id = f.facture_id
+  join public.v_factures_destinations d on d.facture_id = f.facture_id and not d.entiere
   left join public.chantiers c on c.id = d.chantier_id;
 comment on view public.v_td_factures_chantiers is 'Les factures comptées par chantier : une rangée par facture et par endroit où elle va (chantier, Stock, Aucun chantier, Sans chantier), montant = la part de cet endroit. Une facture jamais affectée à la main : une seule rangée, comme v_td_factures. partagee : la facture va à plusieurs endroits ; affectee : elle a une réponse « Où » d''une personne.';
 

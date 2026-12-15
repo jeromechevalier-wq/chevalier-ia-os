@@ -26,11 +26,11 @@ export function cleBaseTableau() {
 export async function lireDonnees() {
   await connexionPrete();
   const base = clientBase();
-  const [f, c] = await Promise.all([
+  const [f, c, d] = await Promise.all([
     base.lire(VUE_FACTURES, { colonnes: COLONNES_FACTURES, tri: [{ col: 'date_ref', asc: false }, 'facture_id'] }),
     base.lire(VUE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['chantier', 'chantier_id'] }),
+    lireDestinations(base),
   ]);
-  const d = await lireDestinations(base);
   return { factures: f.lignes.filter(factureVisible).map(enFactureTableau), chantiers: c.lignes.map((x) => ({ ...x, budget_ht: nombre(x.budget_ht), accepte_ht: nombre(x.accepte_ht), en_attente_ht: nombre(x.en_attente_ht), reste_ht: nombre(x.reste_ht), pct_budget_consomme: nombre(x.pct_budget_consomme), budget_renseigne: x.budget_renseigne === true })),
     destinations: d.lignes, tronque: f.tronque || c.tronque || d.tronque, message: messages(f, c, d) };
 }
