@@ -8,7 +8,8 @@ import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_COPIE } from '.
 import { ErreurConnexionBase } from './cloudsql.js';
 import { listeDeComptes } from '../securite/reglages-maison.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
-import { lireDonneesExcel, fabriquerExcelDepuis, ligneBrute, enCentimes, LIGNES_MAX } from './tresorerie-base.js';
+import { lireDonneesExcel, fabriquerExcelDepuis, ligneBrute, enCentimes, LIGNES_MAX, lireDerniereCopie } from './tresorerie-base.js';
+import { etatSauvegarde } from './tresorerie-sauvegarde-nuit.js';
 import { construirePrevision, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
 import { construireCourriel } from './tresorerie-courriel-contenu.js';
 import { lireReglageEnvoi, CODES_ENVOI } from './tresorerie-courriel-envoi.js';
@@ -110,7 +111,8 @@ export function creerServiceCourriel({ pieceMaxOctets = PIECE_MAX_OCTETS, lireCo
 
     let lu;
     try {
-      lu = await acces.dansTransaction(config, ROBOT, true, async (cx) => { await cx.interroger(SQL_ENTRER_COPIE); return lireDonneesExcel(cx); }, null, { repeatableRead: true });
+      // T1b : la date de la dernière copie réussie, dans la MÊME transaction (vue des copies, 085) ; une lecture impossible ne bloque pas l'e-mail (« – (pas pu être lue) »).
+      lu = await acces.dansTransaction(config, ROBOT, true, async (cx) => { await cx.interroger(SQL_ENTRER_COPIE); const d = await lireDonneesExcel(cx); return { ...d, derniere: await lireDerniereCopie(cx) }; }, null, { repeatableRead: true });
     } catch (e) {
       if (e instanceof ConfigurationAbsente || CODES_SILENCE.has(e?.code)) return echec('pas_installe');
       return echec('lecture', { motif: e instanceof ErreurConnexionBase ? 'base_injoignable' : 'panne' });
@@ -128,7 +130,10 @@ export function creerServiceCourriel({ pieceMaxOctets = PIECE_MAX_OCTETS, lireCo
         const f = fabriquerExcelDepuis(lu);
         if (f.octets.length <= pieceMaxOctets) piece = { nom: f.nom, contenu: f.octets };
       } catch { piece = null; }
-      contenu = construireCourriel({ lignes, prevision, aujourdhui: lu.aujourdhui, lien: adresseApp(), piece: piece ? { nom: piece.nom } : null });
+      // T1b : le lien du dossier des copies (fabriqué depuis le réglage, jamais un identifiant de fichier) et la dernière copie réussie ; réglage absent = « pas encore branchée ».
+      const { lien: lienDossier } = await etatSauvegarde({ lireSecret, espace: config.espace });
+      const sauvegarde = lienDossier ? { lien: lienDossier, derniere_jour: lu.derniere.jour, lue: lu.derniere.lue } : null;
+      contenu = construireCourriel({ lignes, prevision, aujourdhui: lu.aujourdhui, lien: adresseApp(), piece: piece ? { nom: piece.nom } : null, sauvegarde });
     } catch { return echec('lecture', { motif: 'contenu' }); }
 
     let reglage = null;

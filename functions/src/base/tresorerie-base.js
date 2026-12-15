@@ -14,7 +14,8 @@ import { construireTableau, MoisHorsPlage, moisValide, VUES } from './tresorerie
 import { ECRITURES as ECRITURES_DE_BASE, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
 import { ECRITURES_REPRISE, LECTURES_REPRISE, ACTIONS_REPRISE } from './tresorerie-reprise-porte.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
-import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation } from './tresorerie-courriel-contenu.js';
+import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation, lignesSauvegarde } from './tresorerie-courriel-contenu.js';
+import { PHRASE_ROTATION } from './tresorerie-sauvegarde-rotation.js';
 import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
@@ -333,6 +334,23 @@ export function copieDeLigne(r) {
   return { derniere, echec, nb_copies: Number(r?.nb_copies) || 0 };
 }
 
+/**
+ * La date de la dernière copie réussie, lue DANS la transaction de l'appelant (vue des copies, 085), protégée par un point de reprise : si la vue manque ou ne répond pas, la transaction
+ * continue et la date vaut « pas lue ». Rend { jour: 'AAAA-MM-JJ' | null (jamais), lue: booléen }. Sert l'e-mail du lundi ET l'aperçu de l'écran.
+ */
+export async function lireDerniereCopie(cx) {
+  try {
+    await cx.interroger('savepoint derniere_copie');
+    const r = (await cx.interroger(SQL_COPIE)).rows[0] ?? {};
+    await cx.interroger('release savepoint derniere_copie');
+    if (r.derniere_jour === null || r.derniere_jour === undefined) return { jour: null, lue: true };   // aucune copie réussie : « jamais »
+    return typeof r.derniere_jour === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.derniere_jour) ? { jour: r.derniere_jour, lue: true } : { jour: null, lue: false };
+  } catch {
+    try { await cx.interroger('rollback to savepoint derniere_copie'); } catch { /* la transaction est fermée par l'appelant */ }
+    return { jour: null, lue: false };
+  }
+}
+
 const ECRITURES = Object.freeze({ ...ECRITURES_DE_BASE, ...ECRITURES_REPRISE });
 const LECTURES = Object.freeze({
   ...LECTURES_REPRISE,
@@ -413,7 +431,8 @@ const LECTURES = Object.freeze({
     cles: [],
     valider: () => ({}),
     lire: async (cx) => (await cx.interroger(SQL_COPIE)).rows[0] ?? null,
-    construire: (ligne) => ({ ok: true, ...copieDeLigne(ligne) }),
+    sauvegarde: true,   // T1b : le lien du dossier des copies (réglage lu APRÈS la transaction, jamais un identifiant de fichier) ; null = pas branchée
+    construire: (ligne, _p, ctx = {}) => ({ ok: true, ...copieDeLigne(ligne), dossier: ctx.etatSauvegarde?.lien ?? null, rotation: PHRASE_ROTATION }),
   },
   // L'e-mail du lundi (PR 9) : l'état des réglages (jamais une adresse ni un secret) et l'aperçu du contenu tel qu'il partirait maintenant (mêmes chiffres, rien n'est envoyé). Lecture seule, même contrôle de la personne.
   tresorerie_lire_courriel: {
@@ -430,19 +449,23 @@ const LECTURES = Object.freeze({
     cles: [],
     valider: () => ({}),
     repeatableRead: true,
-    lire: (cx) => lireDonneesExcel(cx),
+    sauvegarde: true,   // T1b : le même bloc « Copie de secours » que l'e-mail (même réglage, même vue des copies)
+    lire: async (cx) => ({ ...(await lireDonneesExcel(cx)), derniere: await lireDerniereCopie(cx) }),
     construire(lu, _p, ctx = {}) {
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.rows.length > LIGNES_MAX || lu.lignes.length > LIGNES_PREVISION_MAX) throw refus(500, 'trop_de_lignes');
       try {
         const prevision = construirePrevision({ aujourdhui: lu.aujourdhui, resume: lu.resume, semaines: lu.semaines, lignes: lu.lignes }, enCentimes);
-        const c = construireCourriel({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lien: ctx.lienApp ?? '' });
+        const lienDossier = ctx.etatSauvegarde?.lien ?? null;
+        const c = construireCourriel({ lignes: lu.rows.map(ligneBrute), prevision, aujourdhui: lu.aujourdhui, lien: ctx.lienApp ?? '',
+          sauvegarde: lienDossier ? { lien: lienDossier, derniere_jour: lu.derniere?.jour ?? null, lue: lu.derniere?.lue === true } : null });
         // Les phrases sont écrites ICI, une seule fois (comme l'e-mail) : l'écran ne fait que les montrer.
         return {
           ok: true, objet: c.objet, aujourdhui: c.aujourdhui,
           rubriques: c.rubriques.map((r) => ({ id: r.id, entete: enteteRubrique(r), vide: r.vide, nb: r.nb, lignes: r.lignes.map((l) => ({ libelle: libelleLigne(l, r.id), montant: montantLigne(l.montant), montant_absent: l.montant === null })) })),
           delegation: c.delegation.nb > 0 ? phraseDelegation(c.delegation) : null,
           solde: { saisi: c.solde.saisi, phrases: phrasesSolde(c.solde) },
+          sauvegarde: c.sauvegarde,
         };
       } catch { throw refus(500, 'erreur_base'); }
     },
@@ -539,7 +562,7 @@ const LECTURES = Object.freeze({
  *  - maintenant, journal(evenement) : { evenement, action, statut, code, dureeMs } seulement.
  * Rend `{ executer(appelant, demande), actions, prefixe, ecranSeulement: true }` ; `appelant` = { voie, email } reçu de la porte (jamais lu dans le corps).
  */
-export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, comptesTresorerie, comptesTitulaires, lireEtatCourriel = null, adresseApp = () => '', maintenant = Date.now, journal = () => {} }) {
+export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, comptesTresorerie, comptesTitulaires, lireEtatCourriel = null, lireEtatSauvegarde = null, adresseApp = () => '', maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -584,9 +607,14 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
     if (!ecriture && LECTURES[action].horsBase === true) {
       try { lu = typeof lireEtatCourriel === 'function' ? await lireEtatCourriel(config) : { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }; } catch { refuser(refus(500, 'erreur_base')); }
     }
+    // T1b : le réglage de la copie de nuit (secret), lu APRÈS la transaction ; illisible = pas branchée (jamais un refus de l'écran).
+    let etatSauvegarde = null;
+    if (!ecriture && LECTURES[action].sauvegarde === true) {
+      try { etatSauvegarde = typeof lireEtatSauvegarde === 'function' ? await lireEtatSauvegarde(config) : null; } catch { etatSauvegarde = null; }
+    }
     let reponse;
     try {
-      reponse = ecriture ? { ok: true, ...lu } : LECTURES[action].construire(lu, params, { lienApp: adresseApp(), journalerErreur: (nom) => journal({ evenement: 'tresorerie_fabrication', action, statut: 'erreur', code: String(nom ?? 'Error').slice(0, 40) }) });
+      reponse = ecriture ? { ok: true, ...lu } : LECTURES[action].construire(lu, params, { lienApp: adresseApp(), etatSauvegarde, journalerErreur: (nom) => journal({ evenement: 'tresorerie_fabrication', action, statut: 'erreur', code: String(nom ?? 'Error').slice(0, 40) }) });
     } catch (e) {
       refuser(e instanceof MoisHorsPlage ? refus(400, 'demande_invalide') : e instanceof ErreurPorte ? e : refus(500, 'erreur_base'));
     }
