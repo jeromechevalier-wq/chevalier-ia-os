@@ -128,7 +128,7 @@ describe('R1.17 branchement dans la porte et dans index.js', () => {
   });
   test('R1.17 index.js branche les deux services d’écran, Jérôme seul (comptes_jerome_seul et COMPTES_BASE), jamais dans basePorteTest', () => {
     const texte = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
-    assert.match(texte, /servicesEcran: \[[^\]]*serviceReglesCasesPorte, serviceReglesBlocPorte\]/);
+    assert.match(texte, /servicesEcran: \[[^\]]*serviceReglesCasesPorte, serviceReglesBlocPorte[,\]]/);
     const bloc = texte.slice(texte.indexOf('const serviceReglesBlocPorte'), texte.indexOf('});', texte.indexOf('const serviceReglesBlocPorte')));
     assert.match(bloc, /comptesTitulaires: comptesJeromeSeul/);
     assert.match(bloc, /comptesJerome: COMPTES_BASE/);

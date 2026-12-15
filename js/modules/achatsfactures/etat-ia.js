@@ -6,10 +6,10 @@
 //   aucune case attendue, ou aucune décidée                          -> À traiter
 //   au moins une case décidée, pas toutes                            -> En cours
 //   toutes les cases attendues décidées                              -> Traitée
-// Repli (tables pas encore installées dans la base de l'espace, ou ligne absente) : le mot d'aujourd'hui, tiré du statut seul (rien ne change).
+// Repli (tables pas encore installées dans la base de l'espace, ou ligne absente) : un des quatre mots du moteur, tiré du statut seul.
 
-/** Les mots d'aujourd'hui (repli), identiques à LIBELLE_STATUT de logique.js. */
-export const LIBELLE_STATUT_REPLI = Object.freeze({ a_valider: 'À valider', acceptee: 'Acceptée', refusee: 'Refusée' });
+/** Le repli : les mots de l'écran (« À valider », « Acceptée », « Refusée » ne s'affichent plus, décision transverse). */
+export const LIBELLE_STATUT_REPLI = Object.freeze({ a_valider: 'À traiter', acceptee: 'Traitée', refusee: 'Rejetée' });
 
 /** Les quatre états du moteur, dans l'ordre où l'écran les montrera. */
 export const ETATS_IA = Object.freeze(['À traiter', 'En cours', 'Traitée', 'Rejetée']);

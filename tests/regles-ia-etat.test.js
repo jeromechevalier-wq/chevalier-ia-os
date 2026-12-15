@@ -6,7 +6,6 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { etatAffiche, phraseFiabilite, etiquetteCase, LIBELLE_STATUT_REPLI, ETATS_IA, FIABILITE_VIDE } from '../js/modules/achatsfactures/etat-ia.js';
-import { LIBELLE_STATUT } from '../js/modules/achatsfactures/logique.js';
 import { service, fausseBase, donneesDeBase, EMAIL, F1, F2, F3 } from './_achats-essai.js';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
 
@@ -43,12 +42,13 @@ describe('R1 : etatAffiche, une seule définition', () => {
   test('R1.14 les nombres de la base arrivent parfois en texte (bigint) : même mot', () => {
     assert.equal(etatAffiche({ statut: 'a_valider', cases_attendues: '2', cases_decidees: '1', marquee_traitee: false }), 'En cours');
   });
-  test('R1.15 repli sans les tables (ou ligne absente) : le mot d’aujourd’hui, identique à LIBELLE_STATUT de l’écran, aucun plantage', () => {
-    assert.deepEqual({ ...LIBELLE_STATUT_REPLI }, { ...LIBELLE_STATUT });
-    assert.equal(etatAffiche(null, { installe: false, statut: 'a_valider' }), 'À valider');
-    assert.equal(etatAffiche(e('acceptee', 2, 2), { installe: false }), 'Acceptée');
-    assert.equal(etatAffiche(undefined, { statut: 'refusee' }), 'Refusée');
-    assert.equal(etatAffiche({ statut: 'a_valider' }), 'À valider', 'nombres absents : repli');
+  test('R1.15 repli sans les tables (ou ligne absente) : un des quatre mots du moteur (« À valider », « Acceptée », « Refusée » ne s’affichent plus), aucun plantage', () => {
+    assert.deepEqual({ ...LIBELLE_STATUT_REPLI }, { a_valider: 'À traiter', acceptee: 'Traitée', refusee: 'Rejetée' });
+    for (const mot of Object.values(LIBELLE_STATUT_REPLI)) assert.ok(ETATS_IA.includes(mot), mot);
+    assert.equal(etatAffiche(null, { installe: false, statut: 'a_valider' }), 'À traiter');
+    assert.equal(etatAffiche(e('acceptee', 2, 2), { installe: false }), 'Traitée');
+    assert.equal(etatAffiche(undefined, { statut: 'refusee' }), 'Rejetée');
+    assert.equal(etatAffiche({ statut: 'a_valider' }), 'À traiter', 'nombres absents : repli');
     assert.equal(etatAffiche(null), '–');
     assert.deepEqual([...ETATS_IA], ['À traiter', 'En cours', 'Traitée', 'Rejetée']);
   });
@@ -118,13 +118,13 @@ describe('R1.14 et R1.15 : lister_factures_achat et lire_facture_achat rendent e
     assert.equal(lue.cases[0].valeurExplication, 'Aucune valeur proposée ni choisie', 'une case vide dit pourquoi');
     assert.equal(lue.cases[1].explication, 'Cette personne n\'est plus dans l\'espace');
   });
-  test('R1.15 sans la migration 104 : etatAffiche = le mot d’aujourd’hui, aucune case, vues jamais lues', async () => {
+  test('R1.15 sans la migration 104 : etatAffiche = le mot de repli, aucune case, vues jamais lues', async () => {
     const s = service({ base: fausseBase() });
     const liste = await s.s.listerFactures({ email: EMAIL });
     assert.ok(liste.factures.length > 0);
-    for (const f of liste.factures) assert.equal(f.etatAffiche, LIBELLE_STATUT[f.statut]);
+    for (const f of liste.factures) assert.equal(f.etatAffiche, LIBELLE_STATUT_REPLI[f.statut]);
     const lue = await s.s.lireFacture({ email: EMAIL, factureId: F1 });
-    assert.equal(lue.facture.etatAffiche, 'À valider');
+    assert.equal(lue.facture.etatAffiche, 'À traiter');
     assert.equal('cases' in lue, false);
     assert.ok(!s.base.tablesLues().includes('factures_etat_ia') && !s.base.tablesLues().includes('factures_cases_ia'));
   });
