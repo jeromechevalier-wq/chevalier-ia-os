@@ -171,7 +171,7 @@ export function nomEssentiel(s) {
   return mots.slice(debut, fin).join('');
 }
 /** Les formes juridiques écrites autour d'un nom (en tête et en fin), triées : « SCI Nom » → "sci". Sert à refuser le vert quand deux noms identiques n'ont pas la même forme (la SCI et la société d'exploitation sont deux entités). */
-function formesDe(nom) {
+export function formesDe(nom) {
   const mots = normaliser(String(nom ?? '').replace(/\./g, '')).split(' ').filter(Boolean);
   let [debut, fin] = [0, mots.length];
   while (debut < fin && FORMES_JURIDIQUES.has(mots[debut])) debut++;

@@ -767,6 +767,9 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
   const ECRITURES_FICHE = ['.set(', '.update(', '.add(', '.create(', '.delete(', 'runTransaction', '.batch(', 'writeBatch', 'bulkWriter', 'ecrire(', 'ecrireLot(', 'executerEcritures(', 'majDoc(', 'creerSiAbsent(',
     'appliquer(', 'mettreAJour(', 'transaction('];
   const EXCEPTION_CONSOLE = 'functions/src/console/conformite.js';
+  // PR AL (15/12/2026) : la SEULE écriture permise de la fiche `ecran` : la porte des « autres noms » du client, qui ne touche que le champ `identite_destinataire.alias`
+  // (un seul `appliquer(`, avec la fiche lue en `attendus`), contrôlée par SM14 (e) ci-dessous et par tests/achats-alias-client-porte.test.js (AL.12).
+  const EXCEPTION_ALIAS = 'functions/src/base/alias-client.js';
   /** Retire les commentaires de bloc et les lignes de commentaire ; un commentaire en fin d'une ligne de code reste (plus strict, voulu). */
   const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
   const echapper = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -806,7 +809,7 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     assert.ok(restaurer !== undefined && nommeLaCollection(restaurer, ids) && !nommeLaFiche(restaurer, ids), 'restaurer.js nomme la collection, pas la fiche');
     // (a) la liste exacte des fichiers qui nomment la fiche
     const nomment = tous.filter((f) => nommeLaFiche(codes[f], ids)).sort();
-    assert.deepEqual(nomment, ['functions/src/coeur/config.js', EXCEPTION_CONSOLE],
+    assert.deepEqual(nomment, [EXCEPTION_ALIAS, 'functions/src/coeur/config.js', EXCEPTION_CONSOLE],
       'un nouveau fichier nomme la fiche ecran : vérifier qu\'il ne l\'écrit pas, puis l\'ajouter ici');
     // (b) config.js n'écrit rien
     const config = codes['functions/src/coeur/config.js'];
@@ -815,13 +818,32 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     const conformite = codes[EXCEPTION_CONSOLE];
     assert.equal(conformite.split(".doc('ecran')").length - 1, 1, `${EXCEPTION_CONSOLE} : une seule fois .doc('ecran')`);
     assert.match(conformite, /\.doc\('ecran'\)\s*\.get\(\)/);
+    // (e) l'exception des alias (PR AL) : une seule écriture, par le lot de coeur/donnees.js ; la fiche n'est changée que par le champ `identite_destinataire.alias`
+    // (update par chemin pointé) ou créée avec ce seul champ quand elle n'existe pas ; aucune autre méthode d'écriture.
+    const alias = codes[EXCEPTION_ALIAS];
+    assert.equal(alias.split('appliquer(').length - 1, 1, `${EXCEPTION_ALIAS} : un seul appliquer(`);
+    for (const e of ECRITURES_FICHE.filter((x) => x !== 'appliquer(')) assert.ok(!alias.includes(e), `${EXCEPTION_ALIAS} contient ${e}`);
+    assert.match(alias, /export const CHAMP_ALIAS = 'identite_destinataire\.alias';/);
+    assert.match(alias, /\{ type: 'set', collection: COLLECTION_REGLAGES, id: DOCUMENT_ECRAN, donnees: \{ identite_destinataire: \{ alias: apres \} \} \}/);
+    assert.match(alias, /\{ type: 'update', collection: COLLECTION_REGLAGES, id: DOCUMENT_ECRAN, donnees: \{ \[CHAMP_ALIAS\]: apres \} \}/);
+    assert.equal(alias.split('id: DOCUMENT_ECRAN, donnees:').length - 1, 2, `${EXCEPTION_ALIAS} : deux formes d'écriture de la fiche, pas une de plus`);
+    // Lot fermé (relecture Fable 1) : 4 écritures (set ou update de la fiche, journal, copie « avant ») ; aucune suppression ; chaque `collection:` vise la fiche ou le journal ;
+    // COLLECTION_REGLAGES 7 fois (définition, relecture, 2 formes d'écriture, journal, copie, garde) ; aucune autre fiche de la maison nommée.
+    const compter = (x) => alias.split(x).length - 1;
+    assert.equal(compter('type: '), 4, `${EXCEPTION_ALIAS} : 4 écritures dans le lot`);
+    assert.equal(compter('delete'), 0);
+    assert.equal(compter('COLLECTION_REGLAGES'), 7);
+    assert.equal(compter("'crm_audit'"), 2);
+    assert.equal(compter("'crm_audit_avant'"), 1);
+    for (const m of alias.matchAll(/collection: ([^,}\s]+)/g)) assert.ok(['COLLECTION_REGLAGES', "'crm_audit'", "'crm_audit_avant'"].includes(m[1]), `${EXCEPTION_ALIAS} : collection ${m[1]}`);
+    for (const autre of ["'maison'", "'identite'", "'public'", "'version'"]) assert.equal(compter(autre), 0, `${EXCEPTION_ALIAS} nomme ${autre}`);
     // (d) partout : .doc(ecran) suivi de .get(), jamais le chemin reglages_maison/ecran dans du code
     for (const f of tous) {
       assert.deepEqual(docsEcranSansGet(codes[f]), [], `${f} : .doc(ecran) sans .get()`);
       assert.ok(!codes[f].includes('reglages_maison/ecran'), `${f} : chemin reglages_maison/ecran dans du code`);
     }
     // Et la fonction de détection ne signale que l'exception nommée (son écrivain de lot sert au relevé de la Console).
-    assert.deepEqual(tous.filter((f) => ecrivainDeLaFiche(lire(f), ids)).filter((f) => f !== EXCEPTION_CONSOLE), []);
+    assert.deepEqual(tous.filter((f) => ecrivainDeLaFiche(lire(f), ids)).filter((f) => f !== EXCEPTION_CONSOLE && f !== EXCEPTION_ALIAS), []);
   });
 
   test('SC18 verrou « aucun écrivain de la fiche » : les méthodes d\'écriture de coeur/donnees.js en font partie (appliquer, mettreAJour, transaction), sans rien retirer', () => {
