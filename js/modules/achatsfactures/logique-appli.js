@@ -4,7 +4,7 @@
 import { normaliserIban, sirenDe } from './controles.js';
 import { centimesSignes, dateFr } from './logique.js';
 import { CHAMPS_SOUS_CADENAS } from '../achatscommun/cles-metier.js';
-import { erreurUnite } from '../achatscommun/unites.js';
+import { erreurUnite } from '../achatscommun/unite-achat.js';
 // A53 (29/11/2026) : la logique de la fiche fournisseur (et du mode d'emploi de ses champs) vit dans achatscommun, pour que l'écran Fournisseurs ouvre la même fiche.
 // Elle est DÉPLACÉE, pas réécrite, et redonnée ici à l'identique : rien ne change pour l'application Factures.
 import {

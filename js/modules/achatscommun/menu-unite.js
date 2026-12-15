@@ -3,7 +3,7 @@
 // « Unité de référence » (C3). Les règles (options, choix de départ, contrôle) sont PURES, dans unites.js ; ici, le rendu et le chargeur de la liste.
 // Repli (la liste n'a pas pu être lue) : le champ texte d'avant, avec une ligne d'info ; aucune fonction perdue, la base reste le juge.
 import { h } from '../../os/ui.js';
-import { MESSAGE_LISTE_UNITES_ILLISIBLE, optionsMenuUnite, unitesLues } from './unites.js';
+import { MESSAGE_LISTE_UNITES_ILLISIBLE, optionsMenuUnite, unitesLues } from './unite-achat.js';
 
 /**
  * Chargeur de la liste des unités, créé UNE fois par ouverture d'écran (comme chargeurUnites de Devis 0.2) : un seul appel à la base, gardé en mémoire ;

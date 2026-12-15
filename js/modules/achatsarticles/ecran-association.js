@@ -30,8 +30,7 @@ import {
 } from './association.js';
 import { ecritValides } from './relecture.js';
 import { chargeurUnitesBase, champUniteRepli, menuUniteAchat } from '../achatscommun/menu-unite.js';
-import { codeDansListe } from '../achatscommun/unites.js';
-import { libelleUniteMenu } from '../../os/unites-libelles.js';
+import { codeDansListe, libelleUniteMenu } from '../achatscommun/unite-achat.js';
 import { villesParArticle } from './association.js';
 import { premierDernier } from './comparaison-groupe-logique.js';
 import { chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';

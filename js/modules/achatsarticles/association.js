@@ -3,7 +3,7 @@
  * Une association relie AU MOINS DEUX articles de fournisseurs qui sont « à peu près la même chose » ; elle porte un article interne (`articles_reference`).
  * Écritures : uniquement les actions n8n existantes (valider_rapprochement, dissocier_rapprochement, refuser_suggestion, renommer_reference, creer_article_reference).
  */
-import { codeDansListe } from '../achatscommun/unites.js'
+import { codeDansListe } from '../achatscommun/unite-achat.js'
 import { coefficientFr, decimalesPrix, estNomDejaPris, eurosPrix, messageReferenceRenommee, normaliserUnite, nomPropre, parUnite, pourcentFr, prixRamene, SEUIL_EGALITE_POURCENT, verifierCoefficient, LIMITES_REFERENCE } from './logique.js'
 import { arrondiSurcout, ecartFort } from '../achatscommun/ecarts.js'
 import { formater } from '../achatscommun/formats-prix.js'

@@ -1,4 +1,4 @@
-// C2 (15/12/2026) : l'unité d'un article interne se CHOISIT dans la liste de la base (liste_unites, « planche » ajoutée par 095). Règles pures (achatscommun/unites.js),
+// C2 (15/12/2026) : l'unité d'un article interne se CHOISIT dans la liste de la base (liste_unites, « planche » ajoutée par 095). Règles pures (rangées avec la table dans achatscommun/unite-achat.js : aucun fichier de plus au démarrage),
 // choix de l'écran Articles (association.js), table unique des mots (js/os/unites-libelles.js) et verrous de code (une seule liste, une seule table). Données inventées.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   optionsMenuUnite, erreurUnite, codeDansListe, normaliserUnite, unitesLues, MESSAGE_CHOISIS_UNITE, MESSAGE_UNITE_INCONNUE, MESSAGE_LISTE_UNITES_ILLISIBLE, TEXTE_CHOISIS_UNE_UNITE,
-} from '../js/modules/achatscommun/unites.js';
+} from '../js/modules/achatscommun/unite-achat.js';
 import { creerChargeurUnites } from '../js/modules/achatscommun/menu-unite.js';
 import { champUniteCreation, uniteDeCreation } from '../js/modules/achatsarticles/association.js';
 import { verifierNouvelleReference } from '../js/modules/achatsarticles/logique.js';
@@ -122,9 +122,12 @@ describe('C2.14 une seule liste (la base), une seule table de mots', () => {
     assert.equal(F.LIBELLES_UNITE, LIBELLES_UNITE_DEVIS);
     assert.equal(libelleUniteMenu('ml'), 'ml');
     assert.equal(libelleUniteAchat('ml'), 'm', 'hors du menu, ML lu sur une facture reste « m » (inchangé)');
-    assert.match(lire('js/modules/achatscommun/unite-achat.js'), /from '\.\.\/\.\.\/os\/unites-libelles\.js'/);
+    // La table vit dans unite-achat.js (déjà chargé au démarrage, aucun fichier de plus) ; Devis 0.2 la lit par le socle (js/os/unites-libelles.js), jamais directement.
+    assert.match(lire('js/modules/achatscommun/unite-achat.js'), /const TABLE = Object\.freeze/);
+    assert.equal((lire('js/os/unites-libelles.js').match(/Object\.freeze\(\{/g) || []).length, 1, 'le socle ne recopie pas la table (seulement les 3 mots de Devis)');
     assert.match(lire('js/modules/devisbase/fiche-logique.js'), /from '\.\.\/\.\.\/os\/unites-libelles\.js'/);
-    assert.doesNotMatch(lire('js/os/unites-libelles.js'), /^import /m, 'fichier pur, sans import');
+    assert.doesNotMatch(lire('js/modules/devisbase/fiche-logique.js'), /achatscommun/, 'Devis 0.2 n’importe pas un fichier des Achats directement');
+    assert.doesNotMatch(lire('js/modules/achatscommun/unite-achat.js'), /^import (?!\{ formater \} from '\.\/formats-prix\.js')/m, 'fichier pur : seulement formats-prix.js');
   });
   test('C2.14 une seule normalisation des unités dans le code de l’écran (celle de la base)', () => {
     assert.equal(normaliserUnite('Pièces'), 'u');

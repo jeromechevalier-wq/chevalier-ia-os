@@ -7,7 +7,7 @@
 //   Exemple : référence « sac de 25 kg », fournisseur « sac de 35 kg » : coefficient = 25/35 ≈ 0,714 (et NON 1,4). À 100 € le sac de 35 kg : 71,43 €.
 import { normaliser, dateFr, euros, nombreFr } from './formats.js'
 import { libelleAchete } from '../achatscommun/periode.js'
-import { erreurUnite, normaliserUnite } from '../achatscommun/unites.js'
+import { erreurUnite, normaliserUnite } from '../achatscommun/unite-achat.js'
 
 // ------------------------------------------------------------------ données lues (lecture seule)
 // Formes des lignes lues dans la base (les types du code d'origine, gardés ici en commentaire) :

@@ -16,8 +16,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/periode-base.js',
     'js/modules/achatscommun/periode.js',
     'js/modules/achatscommun/recherche-achats.js',
-    'js/modules/achatscommun/unites.js',
-    'js/os/unites-libelles.js',
+    'js/modules/achatscommun/unite-achat.js',
   ], ecrans: [
     'js/modules/achatsarticles/actions.js',
     'js/modules/achatsarticles/arbre.js',
@@ -81,7 +80,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/sauvegarde.js',
     'js/modules/achatscommun/statuts-fournisseurs.js',
     'js/modules/achatscommun/telecharger-csv.js',
-    'js/modules/achatscommun/unite-achat.js',
     'js/os/bloc-repliable.js',
     'js/os/poids-euros.js',
     'js/os/zip.js',
@@ -121,7 +119,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/sauvegarde.js',
     'js/modules/achatscommun/unite-achat.js',
     'js/os/bloc-repliable.js',
-    'js/os/unites-libelles.js',
     'js/os/zip.js',
   ] },
   achatsfactures: { modules: [
@@ -210,7 +207,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/surcout-fournisseurs.js',
     'js/modules/achatscommun/telecharger-csv.js',
     'js/modules/achatscommun/unite-achat.js',
-    'js/modules/achatscommun/unites.js',
     'js/modules/achatsfactures/agences.js',
     'js/modules/achatsfactures/appli.js',
     'js/modules/achatsfactures/bandeau-prix.js',
@@ -245,7 +241,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/upload.js',
     'js/modules/achatsfactures/volet.js',
     'js/os/bloc-repliable.js',
-    'js/os/unites-libelles.js',
     'js/os/zip.js',
   ] },
   achatsfournisseurs: { modules: [
@@ -326,7 +321,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfournisseurs/vues.js',
     'js/os/bloc-repliable.js',
     'js/os/poids-euros.js',
-    'js/os/unites-libelles.js',
     'js/os/zip.js',
   ] },
   affaires: { modules: [
@@ -493,6 +487,8 @@ export const PRECHARGEMENT = {
   devisbase: { modules: [
     'js/modules/devisbase/index.js',
   ], ecrans: [
+    'js/modules/achatscommun/formats-prix.js',
+    'js/modules/achatscommun/unite-achat.js',
     'js/modules/devis/articles.js',
     'js/modules/devis/familles.js',
     'js/modules/devis/logique.js',
@@ -648,7 +644,6 @@ export const PRECHARGEMENT = {
     'js/modules/tableauachats/negociations-logique.js',
     'js/modules/tableauachats/prix.js',
     'js/modules/tableauachats/tri.js',
-    'js/os/unites-libelles.js',
   ], ecrans: [
     'js/modules/achatscommun/calcul-surcout-vue.js',
     'js/modules/achatscommun/courbe-groupe.js',
