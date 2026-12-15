@@ -1,7 +1,10 @@
 // Hauteur de défilement retenue par onglet et par sous-onglet (A13). La fenêtre défile (jamais `.contenu`) : la coque note la hauteur avant de quitter un onglet et la rend au retour.
 // Les hauteurs vivent dans le magasin des onglets (js/os/postes.js), en mémoire seulement. Une relecture silencieuse d'un écran ne passe jamais par ici.
 
-const DELAI_MAX = 10000;
+// PERF1 · P4 : 20 s (et non plus 10 s). Les lectures attendent leur tour dans la file de 3 places de `js/os/supabase.js` : un écran qui fait 16 lectures
+// arrive donc plus tard qu'avant (6 tours au lieu d'un) ; avec 10 s, la hauteur retenue était abandonnée juste avant l'arrivée du contenu. Même valeur que
+// DELAI_PLACE_LECTURE_MS (une lecture muette est annulée au bout de 20 s). Un geste de la personne arrête toujours l'attente tout de suite.
+const DELAI_MAX = 20000;
 const GESTES = ['wheel', 'pointerdown', 'keydown', 'touchstart'];
 const TOUCHES_SEULES = ['Shift', 'Alt', 'AltGraph', 'Control', 'Meta', 'CapsLock'];
 // Liens et commandes des onglets (« N autres » et son menu, croix) : s'ils quittent la page, la navigation arrête elle-même l'attente.
@@ -9,7 +12,7 @@ const COMMANDES_ONGLETS = 'a[href], [data-role$="postes-autres"], [id$="postes-a
 
 /**
  * Rend la hauteur `cible` quand la page est devenue assez longue (le contenu arrive après la navigation). Abandon dès que la personne fait défiler, clique ou tape ;
- * au bout de 10 s, la position la plus basse possible. `element` : ce qu'on regarde grandir. Renvoie { arreter(), enCours() }.
+ * au bout de 20 s (DELAI_MAX), la position la plus basse possible. `element` : ce qu'on regarde grandir. Renvoie { arreter(), enCours() }.
  */
 export function rendreHauteur(cible, element, { delai = DELAI_MAX } = {}) {
   let fini = false;

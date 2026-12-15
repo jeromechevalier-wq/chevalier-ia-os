@@ -20,6 +20,9 @@ function fauxReseau(repondre) {
   return f;
 }
 const client = (rep, extra = {}) => { const f = fauxReseau(rep); return { f, c: creerClient({ lireConnexion: connexion, obtenirBadge: badgeBon, fetchImpl: f, ...extra }) }; };
+/** Même client, branché sur une base Supabase (adresse en .supabase.co, inventée) : le comptage de la 1re page y est gardé. */
+const SUPABASE = ['https', '://essai-invente.supabase.co'].join('');
+const clientSupabase = (rep) => client(rep, { lireConnexion: () => ({ ...connexion(), adresseBase: SUPABASE }) });
 
 describe('lecture', () => {
   test('colonnes nommées, filtres, tri : bonne adresse, en-têtes apikey et Bearer', async () => {
@@ -155,14 +158,26 @@ describe('corrections de la relecture', () => {
     await assert.rejects(client(pleine).c.lire('t', { colonnes: ['i'], tailleLot: 2 }), /sans tri/);
     const { f, c } = client((u) => ({ status: 200, corps: Number(u.searchParams.get('offset')) ? [{ i: 9 }] : [{ i: 1 }, { i: 2 }] }));
     assert.equal((await c.lire('t', { colonnes: ['i'], tailleLot: 2, tri: ['i'] })).lignes.length, 3);
-    assert.equal(f.appels[0].init.headers.Prefer, 'count=exact');
+    assert.equal(f.appels[0].init.headers.Prefer, undefined); // PERF1 · P4 : plus de comptage à la 1re page derrière la porte
   });
-  test('tailleLot borné à 1000 ; arrêt d’après Content-Range (total atteint)', async () => {
-    const { f, c } = client(() => ({ status: 200, corps: Array.from({ length: 1000 }, (_, i) => ({ i })), entetes: { 'Content-Range': '0-999/1000' } }));
-    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 5000 });
-    assert.equal(f.appels.length, 1);
+  test('tailleLot borné à 1000 ; derrière la porte (total seulement sur count=exact, comme elle) : arrêt à la page vide ; sans tri + page pleine = erreur', async () => {
+    // Faux serveur comme la porte : 1 000 lignes en tout ; le total n'est annoncé que si la demande porte `count=exact`.
+    const porte = (u, init) => {
+      const off = Number(u.searchParams.get('offset'));
+      const n = off === 0 ? 1000 : 0;
+      return { status: 200, corps: Array.from({ length: n }, (_, i) => ({ i })), entetes: init.headers.Prefer === 'count=exact' ? { 'Content-Range': `0-999/1000` } : { 'Content-Range': `${off}-${off + n - 1}/*` } };
+    };
+    const { f, c } = client(porte);
+    const r = await c.lire('t', { colonnes: ['i'], tailleLot: 5000, tri: ['i'] });
+    assert.equal(f.appels.length, 2);
     assert.equal(f.appels[0].url.searchParams.get('limit'), '1000');
+    assert.equal(r.lignes.length, 1000);
     assert.equal(r.tronque, false);
+    await assert.rejects(client(porte).c.lire('t', { colonnes: ['i'], tailleLot: 5000 }), /sans tri/);
+    // Base Supabase (comptage à la 1re page) : une seule demande, comme avant.
+    const s = clientSupabase(porte);
+    assert.equal((await s.c.lire('t', { colonnes: ['i'], tailleLot: 5000 })).tronque, false);
+    assert.equal(s.f.appels.length, 1);
   });
   test('noms réservés refusés comme colonnes ; null et undefined refusés comme valeurs de filtre ; « * » littéral dans like', async () => {
     const { f, c } = client(() => ({ status: 200, corps: [] }));
@@ -282,6 +297,8 @@ describe('verrou réseau : un appel au réseau n’existe que dans les deux fich
   });
 });
 
+// PERF1 · P4 (15/12/2026) : derrière la porte, plus de comptage à la 1re page (la porte lançait la vue deux fois) ; il reste à la 1re page d'une base Supabase
+// et à la dernière page permise. Les attentes ci-dessous sont celles d'une base derrière la porte, sauf mention « Supabase ».
 describe('P2 · comptage seulement à la première page (optimisation du chargement, étape 2)', () => {
   const pleine = (n) => Array.from({ length: n }, (_, i) => ({ i }));
   /** Faux serveur : annonce le total (Content-Range) seulement si la demande porte `count=exact`, comme la porte. */
@@ -291,8 +308,20 @@ describe('P2 · comptage seulement à la première page (optimisation du chargem
     const compte = init.headers.Prefer === 'count=exact';
     return { status: 200, corps: pleine(n), entetes: compte ? { 'Content-Range': `${off}-${off + n - 1}/${total}` } : { 'Content-Range': `${off}-${off + n - 1}/*` } };
   };
-  test('P2.1 une lecture de 3 pages envoie le comptage à la page 1 seulement', async () => {
+  test('P2.1 une lecture de 3 pages : aucun comptage derrière la porte (PERF1 · P4) ; base Supabase : à la page 1 seulement', async () => {
     const { f, c } = client(serveur(9));
+    await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(f.appels.length, 4); // 3 pages pleines puis une page vide : la fin se voit à la page non pleine
+    assert.ok(f.appels.every((a) => a.init.headers.Prefer === undefined));
+    const s = clientSupabase(serveur(9));
+    await s.c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(s.f.appels.length, 3);
+    assert.equal(s.f.appels[0].init.headers.Prefer, 'count=exact');
+    assert.equal(s.f.appels[1].init.headers.Prefer, undefined);
+    assert.equal(s.f.appels[2].init.headers.Prefer, undefined);
+  });
+  test('P2.1b (ancien P2.1, conservé pour une base Supabase) les pages 2 et 3 partent sans comptage', async () => {
+    const { f, c } = clientSupabase(serveur(9));
     await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
     assert.equal(f.appels.length, 3);
     assert.equal(f.appels[0].init.headers.Prefer, 'count=exact');
@@ -307,15 +336,20 @@ describe('P2 · comptage seulement à la première page (optimisation du chargem
     assert.equal(r.message, '');
     assert.deepEqual(Object.keys(r).sort(), ['lignes', 'message', 'tronque']);
   });
-  test('P2.3 une lecture d’une seule page : une demande, avec le comptage', async () => {
+  test('P2.3 une lecture d’une seule page : une demande, sans comptage derrière la porte (PERF1 · P4)', async () => {
     const { f, c } = client(serveur(2));
     const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
     assert.equal(f.appels.length, 1);
-    assert.equal(f.appels[0].init.headers.Prefer, 'count=exact');
+    assert.equal(f.appels[0].init.headers.Prefer, undefined);
     assert.equal(r.lignes.length, 2);
   });
-  test('P2.4 total exactement multiple de la taille de page : pas de page en trop', async () => {
-    const { f, c } = client(serveur(6));
+  test('P2.4 total exactement multiple de la taille de page : Supabase, pas de page en trop ; derrière la porte, une page vide de plus (sans comptage, PERF1 · P4)', async () => {
+    const p = client(serveur(6));
+    const rp = await p.c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
+    assert.equal(p.f.appels.length, 3);
+    assert.equal(rp.lignes.length, 6);
+    assert.equal(rp.tronque, false);
+    const { f, c } = clientSupabase(serveur(6));
     const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
     assert.equal(f.appels.length, 2);
     assert.equal(r.lignes.length, 6);
@@ -335,8 +369,11 @@ describe('P2 · comptage seulement à la première page (optimisation du chargem
     assert.equal(r.lignes.length, PAGES_MAX * 2);
     assert.equal(r.tronque, false);
   });
-  test('P2.7 total annoncé plus grand que les lignes rendues, pages non pleines : continue jusqu’au plafond, tronque vrai (comme avant)', async () => {
-    const { f, c } = client((u, init) => ({ status: 200, corps: pleine(1), entetes: init.headers.Prefer ? { 'Content-Range': '0-0/100' } : {} }));
+  test('P2.7 total annoncé plus grand que les lignes rendues, pages non pleines : continue jusqu’au plafond, tronque vrai (comme avant, base Supabase)', async () => {
+    const p = client((u, init) => ({ status: 200, corps: pleine(1), entetes: init.headers.Prefer ? { 'Content-Range': '0-0/100' } : {} }));
+    assert.equal((await p.c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] })).tronque, false); // derrière la porte : page non pleine = fin (plafond de la porte = TAILLE_PAGE)
+    assert.equal(p.f.appels.length, 1);
+    const { f, c } = clientSupabase((u, init) => ({ status: 200, corps: pleine(1), entetes: init.headers.Prefer ? { 'Content-Range': '0-0/100' } : {} }));
     const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
     assert.equal(f.appels.length, PAGES_MAX);
     assert.equal(r.tronque, true);
@@ -362,5 +399,223 @@ describe('P2 · comptage seulement à la première page (optimisation du chargem
     const r = await c.lire('t', { colonnes: ['i'], tailleLot: 3, tri: ['i'] });
     assert.equal(f.appels.length, 3);
     assert.equal(r.lignes.length, 9);
+  });
+});
+
+// ---------------------------------------------------------------- PERF1 · P4 (15/12/2026) : file de 3 lectures et lectures identiques partagées (js/os/supabase.js)
+describe('PERF1 · P4 · moins de lectures simultanées vers la base', async () => {
+  const { LECTURES_SIMULTANEES_MAX, DELAI_PLACE_LECTURE_MS, pendantUneEcriture, etatLectures } = await import('../js/os/supabase.js');
+  const { avecDelai, DELAI_COMPTEUR_MENU } = await import('../js/os/badges.js');
+  const pause = () => new Promise((ok) => { setImmediate(ok); });
+  /** Faux réseau qui garde chaque demande en attente jusqu'à `liberer()` ; compte le plus grand nombre de demandes en vol (GET seulement). */
+  function reseauRetenu(repondre = (u) => ({ status: 200, corps: [{ table: u.pathname }] })) {
+    const retenues = [];
+    let enVolNb = 0;
+    let max = 0;
+    const appels = [];
+    const f = (url, init) => {
+      const u = new URL(url);
+      appels.push({ url: u, init });
+      if (init.method !== 'GET') { const r = repondre(u, init); return Promise.resolve({ ok: true, status: r.status, headers: { get: () => null }, json: async () => r.corps }); }
+      enVolNb += 1;
+      max = Math.max(max, enVolNb);
+      return new Promise((ok) => {
+        retenues.push(() => { enVolNb -= 1; const r = repondre(u, init); ok({ ok: r.status >= 200 && r.status < 300, status: r.status, headers: { get: () => null }, json: async () => r.corps }); });
+      });
+    };
+    const liberer = async (n = Infinity) => { for (let i = 0; i < n && retenues.length; i += 1) retenues.shift()(); await pause(); await pause(); };
+    const toutLiberer = async () => { while (retenues.length) await liberer(); };
+    return { f, appels, retenues, liberer, toutLiberer, get max() { return max; }, get enVol() { return enVolNb; } };
+  }
+  const clientSur = (r, extra = {}) => creerClient({ lireConnexion: connexion, obtenirBadge: badgeBon, fetchImpl: r.f, ...extra });
+
+  test('P4.1 20 lectures lancées ensemble : jamais plus de 3 en vol, toutes rendues, chacune avec ses lignes', async () => {
+    assert.equal(LECTURES_SIMULTANEES_MAX, 3);
+    const r = reseauRetenu();
+    const c = clientSur(r);
+    const lectures = Array.from({ length: 20 }, (_, i) => c.lire(`table_${i}`, { colonnes: ['id'] }));
+    await pause();
+    assert.equal(r.appels.length, 3, 'trois parties, dix-sept en attente');
+    while (r.retenues.length) {
+      assert.ok(r.enVol <= 3);
+      await r.liberer(1);
+    }
+    const res = await Promise.all(lectures);
+    assert.equal(r.max, 3);
+    assert.equal(r.appels.length, 20);
+    res.forEach((x, i) => assert.deepEqual(x.lignes, [{ table: `/rest/v1/table_${i}` }]));
+    assert.equal(etatLectures().enAttente, 0);
+  });
+
+  test('P4.1b pas de doublon : 20 lectures identiques lancées ensemble = une seule demande ; chaque écran reçoit sa propre copie', async () => {
+    const r = reseauRetenu(() => ({ status: 200, corps: [{ id: 'a', nom: 'x' }] }));
+    // Comme en vrai : `clientBase()` fabrique un client neuf à chaque appel ; la déduplication est au niveau du module.
+    const lectures = Array.from({ length: 20 }, () => clientSur(r).lire('v_hausses_cartes', { colonnes: ['id', 'nom'], tri: ['id'] }));
+    await pause();
+    await r.toutLiberer();
+    const res = await Promise.all(lectures);
+    assert.equal(r.appels.length, 1);
+    res[0].lignes[0].nom = 'modifié par un écran';
+    assert.equal(res[1].lignes[0].nom, 'x');
+    assert.equal(etatLectures().identiquesEnVol, 0, 'une lecture finie n’est plus partagée (la suivante relit)');
+    const r2 = clientSur(r).lire('v_hausses_cartes', { colonnes: ['id', 'nom'], tri: ['id'] });
+    await pause();
+    await r.toutLiberer();
+    await r2;
+    assert.equal(r.appels.length, 2);
+  });
+
+  test('P4.1c lectures différentes (filtres, colonnes, comptage) : jamais confondues', async () => {
+    const r = reseauRetenu((u) => ({ status: 200, corps: [{ q: u.search }] }));
+    const c = clientSur(r);
+    const a = c.lire('t', { colonnes: ['id'], filtres: [['id', 'eq', '1']] });
+    const b = c.lire('t', { colonnes: ['id'], filtres: [['id', 'eq', '2']] });
+    const d = c.lire('t', { colonnes: ['id', 'nom'], filtres: [['id', 'eq', '1']] });
+    await pause();
+    await r.toutLiberer();
+    const [ra, rb, rd] = await Promise.all([a, b, d]);
+    assert.equal(r.appels.length, 3);
+    assert.notDeepEqual(ra.lignes, rb.lignes);
+    assert.notDeepEqual(ra.lignes, rd.lignes);
+  });
+
+  test('P4.3 une lecture partie avant une écriture n’est jamais réutilisée après elle (relireJusquaVoir relit vraiment)', async () => {
+    const r = reseauRetenu((u, init) => ({ status: 200, corps: init.method === 'GET' ? [] : { ok: true } }));
+    const lecture = () => clientSur(r).lire('lignes', { colonnes: ['id'] });
+    const avant = lecture();
+    await pause();
+    // Écriture par la porte (POST) pendant que la lecture est en vol.
+    await clientSur(r).action('archiver_facture', { id: 'x' });
+    const apres = lecture();
+    await pause();
+    assert.equal(r.appels.filter((a) => a.init.method === 'GET').length, 2, 'la lecture d’après l’écriture part à nouveau');
+    // Pendant une écriture encore en cours : une lecture lancée pendant ne rejoint pas une lecture d’avant.
+    let finir;
+    const ecriture = pendantUneEcriture(() => new Promise((ok) => { finir = ok; }))();
+    const pendant = lecture();
+    await pause();
+    finir();
+    await ecriture;
+    const ensuite = lecture();
+    await pause();
+    // Trois en vol (file de 3), la 4e en attente : toutes différentes, aucune jointe à une autre.
+    assert.equal(r.appels.filter((a) => a.init.method === 'GET').length + etatLectures().enAttente, 4);
+    await r.toutLiberer();
+    await Promise.all([avant, apres, pendant, ensuite]);
+  });
+
+  test('P4.4 les POST (actions, fonctions, liens de PDF) ne passent jamais par la file : ils partent même quand 3 lectures sont en vol', async () => {
+    const r = reseauRetenu((u, init) => ({ status: 200, corps: init.method === 'GET' ? [] : (u.pathname.startsWith('/storage/') ? { signedURL: '/object/sign/pdf/a.pdf?token=t' } : { ok: true }) }));
+    const c = clientSur(r);
+    const lectures = Array.from({ length: 5 }, (_, i) => c.lire(`t${i}`, { colonnes: ['id'] }));
+    await pause();
+    assert.equal(r.enVol, 3);
+    await c.appeler('lister_favoris_os', {});
+    await c.action('archiver_facture', { id: 'x' });
+    await c.lienPdf('pdf', 'a.pdf');
+    assert.equal(r.appels.filter((a) => a.init.method === 'POST').length, 3);
+    assert.equal(r.enVol, 3);
+    await r.toutLiberer();
+    await Promise.all(lectures);
+  });
+
+  test('P4.5 l’attente dans la file compte dans le délai des compteurs du menu (10 s) : au-delà, le compteur reste inconnu', async () => {
+    assert.equal(DELAI_COMPTEUR_MENU, 10000);
+    const r = reseauRetenu();
+    const c = clientSur(r);
+    const occupees = Array.from({ length: 3 }, (_, i) => c.lire(`lente_${i}`, { colonnes: ['id'] }));
+    await pause();
+    // Délai raccourci pour le test : même mécanisme que le menu (avecDelai autour de la lecture entière, file comprise).
+    const n = await avecDelai(() => c.compter('v_hausses_a_traiter', 'article_fournisseur_id'), 30);
+    assert.equal(n, null);
+    await r.toutLiberer();
+    await Promise.all(occupees);
+  });
+
+  test('P4.6 count=exact seulement quand le total sert : pas pour une lecture derrière la porte, toujours pour compter', async () => {
+    const r = reseauRetenu();
+    const c = clientSur(r);
+    const l = c.lire('t', { colonnes: ['id'] });
+    await pause();
+    await r.toutLiberer();
+    await l;
+    assert.equal(r.appels[0].init.headers.Prefer, undefined);
+    const { f, c: c2 } = client(() => ({ status: 200, corps: [{ i: 1 }], entetes: { 'Content-Range': '0-0/7' } }));
+    assert.equal(await c2.compter('t', 'i'), 7);
+    assert.equal(f.appels[0].init.headers.Prefer, 'count=exact');
+  });
+
+  test('P4.7 une erreur est rendue à toutes les lectures identiques et libère sa place', async () => {
+    const r = reseauRetenu((u) => (u.pathname.endsWith('/panne') ? { status: 503, corps: { message: 'm' } } : { status: 200, corps: [] }));
+    const lectures = Array.from({ length: 4 }, () => clientSur(r).lire('panne', { colonnes: ['id'] }).then(() => 'ok', (e) => e.code));
+    const autre = clientSur(r).lire('autre', { colonnes: ['id'] });
+    await pause();
+    await r.toutLiberer();
+    assert.deepEqual(await Promise.all(lectures), ['refus', 'refus', 'refus', 'refus']);
+    await autre;
+    assert.equal(r.appels.length, 2);
+  });
+
+  test('P4.8 une lecture qui ne répond jamais est annulée au bout de DELAI_PLACE_LECTURE_MS : échec « reseau » pour tous, la 4e ne part qu’après l’annulation', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const r = reseauRetenu();
+    const c = clientSur(r);
+    const bloquees = Array.from({ length: 3 }, (_, i) => c.lire(`muette_${i}`, { colonnes: ['id'] }).then(() => 'ok', (e) => e.code));
+    const jointe = clientSur(r).lire('muette_0', { colonnes: ['id'] }).then(() => 'ok', (e) => e.code);
+    const quatrieme = c.lire('suivante', { colonnes: ['id'] });
+    await pause();
+    assert.equal(r.appels.length, 3);
+    t.mock.timers.tick(DELAI_PLACE_LECTURE_MS - 1);
+    await pause();
+    assert.equal(r.appels.length, 3, 'avant le délai, la 4e attend');
+    t.mock.timers.tick(1);
+    await pause();
+    assert.equal(r.appels.length, 4, 'la 4e lecture part après l’annulation');
+    assert.deepEqual(await Promise.all([...bloquees, jointe]), ['reseau', 'reseau', 'reseau', 'reseau']);
+    assert.ok(r.appels.slice(0, 3).every((a) => a.init.signal?.aborted === true), 'les demandes muettes sont vraiment annulées');
+    t.mock.timers.reset();
+    await r.toutLiberer();
+    await quatrieme;
+  });
+
+  test('P4.8b après l’annulation à 20 s, la même lecture relancée (« Réessayer ») repart : 2 demandes', async (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const r = reseauRetenu();
+    const premiere = clientSur(r).lire('muette', { colonnes: ['id'] }).then(() => 'ok', (e) => e.code);
+    await pause();
+    t.mock.timers.tick(DELAI_PLACE_LECTURE_MS);
+    assert.equal(await premiere, 'reseau');
+    assert.equal(etatLectures().identiquesEnVol, 0);
+    const reessai = clientSur(r).lire('muette', { colonnes: ['id'] });
+    await pause();
+    assert.equal(r.appels.length, 2);
+    t.mock.timers.reset();
+    await r.toutLiberer();
+    assert.deepEqual((await reessai).lignes, [{ table: '/rest/v1/muette' }]);
+  });
+
+  test('P4.9 deux réseaux différents (tests, faux réseau) ne partagent ni file ni lecture', async () => {
+    const r1 = reseauRetenu();
+    const r2 = reseauRetenu();
+    const a = Array.from({ length: 3 }, () => clientSur(r1).lire('t', { colonnes: ['id'] }));
+    const b = clientSur(r2).lire('t', { colonnes: ['id'] });
+    await pause();
+    assert.equal(r1.appels.length, 1);
+    assert.equal(r2.appels.length, 1);
+    await r1.toutLiberer();
+    await r2.toutLiberer();
+    await Promise.all([...a, b]);
+  });
+
+  test('P4.10 verrou : les gestes de actions-metier.js qui écrivent sont enveloppés (acces-base.js, GESTES_QUI_ECRIVENT)', () => {
+    const racine = new URL('..', import.meta.url).pathname;
+    const acces = readFileSync(join(racine, 'js/os/acces-base.js'), 'utf8');
+    const metier = readFileSync(join(racine, 'js/os/actions-metier.js'), 'utf8');
+    const liste = /GESTES_QUI_ECRIVENT = Object\.freeze\(\[([^\]]*)\]\)/.exec(acces)[1].match(/'([a-zA-Z]+)'/g).map((x) => x.slice(1, -1));
+    const rendus = /\n {2}return \{ ([a-zA-Z, ]+) \};\n\}/.exec(metier)[1].split(',').map((x) => x.trim());
+    // Tout ce que rend creerActions est soit enveloppé, soit l'une des deux exceptions (réponse immédiate, lecture).
+    assert.deepEqual(rendus.filter((n) => !liste.includes(n)).sort(), ['etatLecture', 'suggestionsParLaPorteDisponible']);
+    assert.ok(liste.every((n) => rendus.includes(n)));
+    assert.match(acces, /pendantUneEcriture\(actions\[nom\]\)/);
   });
 });
