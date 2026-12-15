@@ -95,6 +95,11 @@ begin
   -- Unité saisie d'un article de référence.
   perform pg_temp.doit_echouer('select public.creer_article_reference(''Brique'', ''zorglub'', ''alice@exemple.test'')', 'MESSAGE:articles_reference_unite_liste');
   perform public.creer_article_reference('Brique', 'palette', 'alice@exemple.test');
+  -- C2.1 (095) : « planche » est dans la liste ; un article interne en planche se crée.
+  perform pg_temp.egal('planche' = any (public.liste_unites()), true, 'C2.1 : planche dans liste_unites()');
+  perform pg_temp.egal(public.est_unite_connue('planche'), true, 'C2.1 : planche = unité connue');
+  v_f := public.creer_article_reference('Planche de coffrage 27x200', 'planche', 'alice@exemple.test');
+  perform pg_temp.egal((select unite_reference from public.articles_reference where id = v_f), 'planche', 'C2.1 : creer_article_reference en planche réussit');
 
   -- La personne des favoris vient de app.utilisateur : un prénom seul est refusé.
   perform pg_temp.doit_echouer('insert into public.favoris_os (utilisateur, genre, cle) values (''alice'', ''chantier'', ''x'')',

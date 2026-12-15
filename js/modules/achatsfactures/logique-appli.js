@@ -4,6 +4,7 @@
 import { normaliserIban, sirenDe } from './controles.js';
 import { centimesSignes, dateFr } from './logique.js';
 import { CHAMPS_SOUS_CADENAS } from '../achatscommun/cles-metier.js';
+import { erreurUnite } from '../achatscommun/unite-achat.js';
 // A53 (29/11/2026) : la logique de la fiche fournisseur (et du mode d'emploi de ses champs) vit dans achatscommun, pour que l'écran Fournisseurs ouvre la même fiche.
 // Elle est DÉPLACÉE, pas réécrite, et redonnée ici à l'identique : rien ne change pour l'application Factures.
 import {
@@ -103,16 +104,18 @@ export function champsChantierModifies(origine, c) {
 // ------------------------------------------------------------------ fiches fournisseur et agence, articles de référence (PR A18, migration 021)
 /** Nom comparé d'un article de référence (comme la base : sans accents, sans majuscules, espaces et ponctuation rangés). */
 export const nomCompare = (s) => sansAccents(s).replace(/[^a-z0-9]+/g, ' ').trim();
-/** Contrôle d'un nouvel article de référence (mêmes textes que l'écran Articles). `references` : la liste déjà lue (nom en double). Phrase, ou null. */
-export function verifierNouvelleReference({ nom, unite }, references = [], sauf = null) {
+/**
+ * Contrôle d'un nouvel article de référence (mêmes textes que l'écran Articles). `references` : la liste déjà lue (nom en double). Phrase, ou null.
+ * C2 : `unites` = la liste des unités de la base (menu) : unité vide ou hors liste → « Choisis l’unité dans la liste. » ; null (repli, liste illisible) : contrôles d'avant.
+ */
+export function verifierNouvelleReference({ nom, unite }, references = [], sauf = null, unites = null) {
   const n = nomRange(nom);
   if (!n) return 'Écris un nom pour l’article interne.';
   if (!nomCompare(n)) return 'Le nom doit contenir au moins une lettre ou un chiffre.';
   if (n.length > LIMITES_FICHES.reference) return `Le nom est trop long (${LIMITES_FICHES.reference} caractères au maximum).`;
   if (unite !== undefined) {
-    const u = String(unite ?? '').trim();
-    if (!u) return 'Indique l’unité de référence (par exemple sac, kg, m2 ou u).';
-    if (u.length > LIMITES_FICHES.unite) return `L’unité est trop longue (${LIMITES_FICHES.unite} caractères au maximum).`;
+    const e = erreurUnite(unite, Array.isArray(unites) ? unites : null, LIMITES_FICHES.unite);
+    if (e) return e;
   }
   if (references.some((r) => r.id !== sauf && nomCompare(r.nom) === nomCompare(n))) return MESSAGE_NOM_REFERENCE_PRIS;
   return null;

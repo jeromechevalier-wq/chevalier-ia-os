@@ -99,7 +99,10 @@ export const PAR_OU = Object.freeze({ navigateur: 'ecran', n8n: 'n8n', assistant
 /** Les seules fonctions de la base que le navigateur peut appeler (relevé des écrans Achats, plan du 26/11/2026). */
 export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favori_os', 'demander_ticket_n8n',
   // 059 (vues et onglets, P8, 03/12/2026) : les préférences d'une personne pour ses listes (colonnes choisies, vues nommées), comme les favoris : par fonction, jamais par la table.
-  'lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne']);
+  'lister_preferences_personnes', 'enregistrer_preference_personne', 'retirer_preference_personne',
+  // C2 (15/12/2026) : la liste fermée des unités d'un article interne (009, 095 : « planche »), pour le menu des écrans Articles et Factures. Lecture seule, fonction immuable,
+  // déjà permise au rôle porte par 009.
+  'liste_unites']);
 /**
  * Tables et vues que le NAVIGATEUR peut lire (relecture Fable du 26/11/2026 : sans cette liste, il lisait tout ce que le rôle `porte` voit, par exemple
  * les favoris ou les tickets d'un autre compte). Relevé exact des lectures des écrans (grep de `.lire(` dans les dossiers js/modules/achats… et js/modules/tableauachats/,

@@ -26,7 +26,7 @@ export const badgeMoinsCher = () => h('span', { class: 'badge badge-succes', dat
 export const contenuFournisseur = (r, apres = [], entre = []) => h('span', { class: 'fa-fournisseur' }, pastilleLettre(r.lettre, r.rang), h('span', { title: r.fournisseurAffiche && r.fournisseurAffiche !== r.fournisseur ? r.fournisseur : null }, r.fournisseurAffiche ?? r.fournisseur), ...entre, r.moinsCher ? badgeMoinsCher() : null, ...apres);
 
 /** « Dernier prix » : le prix ramené à l'unité, ou « – ⓘ » (`bulle` : pourquoi). */
-export const contenuPrix = (r, bulle = BULLES.prix, unite = '') => (r.prix === null || r.prix === undefined ? valeurManquante(bulle, 'Dernier prix') : prixAvecUnite(r.prix, unite, { libelle: 'Dernier prix' }));
+export const contenuPrix = (r, bulle = BULLES.prix, unite = '', options = {}) => (r.prix === null || r.prix === undefined ? valeurManquante(bulle, 'Dernier prix') : prixAvecUnite(r.prix, unite, { libelle: 'Dernier prix', ...options }));
 
 /** « Écart » : « – » pour le moins cher, « +0,12 € · +5,0 % » (rouge dès 5 %), ou « – ⓘ ». */
 export function contenuEcart(r, bulle = BULLES.ecart) {

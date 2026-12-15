@@ -19,16 +19,18 @@
 import { h, icone, iconeInfo, dialogue, toast, valeurManquante } from '../../os/ui.js';
 import { phraseBulle } from '../achatscommun/donnee-manquante.js';
 import {
-  confirmationPrete, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS, UNITES_PROPOSEES,
+  confirmationPrete, LIBELLE_OUBLIER_REFUS, ligneRefus, TEXTE_REFUS_OUBLIE, executerEnSerie, prixRamene, verifierCoefficient, memeNom, messageErreur, nomPropre, normaliserUnite, TEXTE_NOM_DEJA_PRIS,
   verifierNomReferenceGroupe, verifierNouvelleReference, pourcentFr,
 } from './logique.js';
 import { articlesChanges, messageArticlesChanges, messageRegroupementInterrompu, relectureApresEchec, TEXTE_RELECTURE_IMPOSSIBLE } from './selection.js';
 import {
   bandeEcartForte, bilanSurcoutGroupe, calculsDuGroupe, comparerPrix, effetsDesCases, estLienValide, phraseEnregistrement, RAISONS_GROUPE, RAISONS_MANQUE_GROUPE, LIBELLE_SURCOUT_GROUPE, BULLE_SURCOUT_GROUPE_NON_LU, estMembre, etatAssociation, texteComparaison, texteResultatEnregistrement, messageFinal, nomPropose, renommerSiBesoin, saisiesDepart, planEnregistrement,
   resumeDejaFait, texteConfirmationEnregistrement, estSansEquivalentDefait, BOUTON_SANS_EQUIVALENT_DEFAIT, TEXTE_PRIX_VILLES_INDISPONIBLES, TEXTE_AJOUT_A_ASSOCIATION_VALIDEE, TEXTE_CORRECTION_PRIX, TEXTE_CORRECTION_PRIX_PLURIEL,
-  TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation,
+  TEXTE_REFERENCE_ENREGISTREE_RELECTURE, TEXTE_RIEN_A_ENREGISTRER, texteReferenceExistante, uniteDeCreation, champUniteCreation,
 } from './association.js';
 import { ecritValides } from './relecture.js';
+import { chargeurUnitesBase, champUniteRepli, menuUniteAchat } from '../achatscommun/menu-unite.js';
+import { codeDansListe, libelleUniteMenu } from '../achatscommun/unite-achat.js';
 import { villesParArticle } from './association.js';
 import { premierDernier } from './comparaison-groupe-logique.js';
 import { chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
@@ -78,11 +80,12 @@ export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
  *  lireDetail(ids) : C12, les achats de v_hausses_surcout_lignes, lus au clic sur « Voir les achats → » seulement.
  *  mode        : 'fenetre' (défaut : la fenêtre « Association ») ou 'onglet' (le sous-onglet « Rapprochement » : même corps, monté dans une page, voir `monterAssociation`) ;
  *  libelleEnregistrer : le texte du bouton « Enregistrer » au repos (défaut « Enregistrer ») ; titreCorps : titre de l'en-tête du sous-onglet ;
+ *  obtenirUnites : C2, chargeur de la liste des unités de la base (creerChargeurUnites, achatscommun/menu-unite.js), créé une fois par ouverture de l'écran ; absent = un chargeur neuf ;
  *  bloque()    : (sous-onglet) vrai tant qu'un AUTRE geste de l'onglet écrit (« Refuser la suggestion ») : « Enregistrer » et « Annuler » sont alors grisés et ne font rien ; surEtat() : appelé à chaque mise à jour de l'écran (le bouton « Refuser » suit).
  * @returns {{ fermer: () => void }}
  */
 function construireAssociation({ depart, reference, occupees, nbArticlesDe, references, relire, lireVilles, lirePrix, chargerEcharts, renommer, creerReference, relireReferences, valider, sortir, surFerme, surTermine,
-  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null, mode = 'fenetre', libelleEnregistrer = 'Enregistrer', bloque = () => false, surEtat = null, raisonIA = undefined }) {
+  refus = null, oublierRefus = null, lireSurcouts = null, lireCalculs = null, lireDetail = null, mode = 'fenetre', libelleEnregistrer = 'Enregistrer', bloque = () => false, surEtat = null, raisonIA = undefined, obtenirUnites = null }) {
   const enOnglet = mode === 'onglet';
   const uid = `assoc${compteur += 1}`;
   const photo = depart; // la fenêtre travaille sur CETTE photo (la liste derrière peut se relire)
@@ -94,10 +97,18 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   let nomEnregistre = reference?.nom ?? '';
   let nomRefuse = null;
   const depuisCreation = uniteDeCreation(photo);
-  let unite = depuisCreation.unite;
+  // C2 : la liste des unités de la base (undefined : en cours de lecture ; null : illisible, repli sur le champ texte ; sinon la liste). Déjà lue par l'écran le plus souvent.
+  const chargerUnites = obtenirUnites ?? chargeurUnitesBase();
+  let unitesListe = chargerUnites.deja?.()?.unites;
+  // L'unité qui partira à la création : un CODE de la liste (menu, ou unité commune connue), ou le texte tapé (repli) ; '' = rien de choisi.
+  let unite = champUniteCreation(depuisCreation, unitesListe).valeur;
   // A44 : unité de l'article interne à l'ouverture (celle de l'article interne, sinon celle d'un article interne existant du même nom, sinon le champ « Unité »),
-  // pour pré-remplir « Coef. » à 1 quand l'article du fournisseur a la même unité. Calculée UNE fois : le pré-remplissage ne suit pas les frappes.
-  const uniteOuverture = reference?.unite_reference ?? (reference ? '' : verifierNouvelleReference(nom, unite, refs)?.existante?.unite_reference) ?? unite;
+  // pour pré-remplir « Coef. » à 1 quand l'article du fournisseur a la même unité. Calculée UNE fois : le pré-remplissage ne suit pas les choix.
+  // C2 : une unité lue hors de la liste ne pré-remplit plus rien (rien n'est choisi) ; liste illisible : l'unité lue, comme avant. Liste encore en lecture : recalculée
+  // à son arrivée (recevoirUnites), pour que le pré-remplissage soit le même, liste déjà lue ou pas (relecture Fable de la PR 1150).
+  const calculerUniteOuverture = () => reference?.unite_reference ?? (reference ? '' : verifierNouvelleReference(nom, depuisCreation.unite, refs)?.existante?.unite_reference)
+    ?? (Array.isArray(unitesListe) ? codeDansListe(depuisCreation.unite, unitesListe) : depuisCreation.unite);
+  let uniteOuverture = calculerUniteOuverture();
   let saisies = saisiesDepart(photo, uniteOuverture, reference?.id ?? null);
   let faits = [];
   let valides = []; // A45 : articles validés pendant cette ouverture, avec leur coefficient ({ id, coefficient }), pour que l'écran montre tout de suite l'état confirmé
@@ -130,10 +141,20 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   // ---------------------------------------------------------------- éléments (construits une fois)
   const champNom = h('input', { class: 'champ', type: 'text', autocomplete: 'off', maxlength: 200, value: nom, 'aria-describedby': `${uid}-nom-message`, dataset: { role: 'assoc-nom' },
     oninput: (e) => { nom = e.target.value; erreur = null; info = null; confirmer = false; actualiser(); } });
-  const champUnite = h('input', { class: 'champ', type: 'text', autocomplete: 'off', list: `${uid}-unites`, maxlength: 60, placeholder: 'sac, kg, m2, u…', value: unite, dataset: { role: 'assoc-unite' },
-    oninput: (e) => { unite = e.target.value; erreur = null; actualiser(); } });
-  const listeUnites = h('datalist', { id: `${uid}-unites` }, UNITES_PROPOSEES.map((u) => h('option', { value: u })));
-  const blocUnite = h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Unité de l’article interne'), champUnite, listeUnites);
+  // C2 : « Unité de l'article interne » = une liste déroulante (liste de la base), à la même place, même étiquette ; repli : le champ texte d'avant et une ligne d'info.
+  const etiquetteUnite = h('span', { class: 'etiquette' }, 'Unité de l’article interne');
+  const blocUnite = h('label', { class: 'dg-champ-nom' }, etiquetteUnite);
+  const poserChampUnite = () => {
+    const quoi = champUniteCreation(depuisCreation, unitesListe);
+    const surChoix = (v) => { unite = v; erreur = null; actualiser(); };
+    if (quoi.menu === 'repli') {
+      const r = champUniteRepli({ valeur: unite, max: 30, surSaisie: surChoix, attributs: { dataset: { role: 'assoc-unite' } } });
+      blocUnite.replaceChildren(etiquetteUnite, r.champ, r.info);
+    } else if (Array.isArray(unitesListe)) {
+      blocUnite.replaceChildren(etiquetteUnite, menuUniteAchat({ depart: unite, unites: unitesListe, surChoix, attributs: { dataset: { role: 'assoc-unite' } } }));
+    }
+  };
+  poserChampUnite();
   const messageNom = h('p', { id: `${uid}-nom-message`, class: 'aide' });
   const messageExistante = h('p', { class: 'aide', role: 'status' });
   const champs = h('fieldset', { class: 'champs-figes' });
@@ -245,17 +266,19 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   const liste = h('tbody', {}, [...lignes.values()].map((l) => l.li));
   const courbe = zoneCourbe({ surReessayer: () => { void lireLesPrix(); }, charger: chargerEcharts, enEuro: true, sansTitre: true }); // la courbe EN EUROS à l'unité, comme la fiche d'un article (Q3 du 06/12/2026)
   courbe.chargement();
-  const uniteInfo = reference?.unite_reference ?? uniteOuverture ?? '';
+  // C2 : l'unité est écrite avec le mot du menu (« unité », « m² », « ml ») partout dans la fenêtre (décision de la session du 15/12/2026, cohérence avec le menu).
+  const motUnite = (code) => (code ? libelleUniteMenu(code) : '');
+  const uniteInfo = () => motUnite(reference?.unite_reference ?? uniteOuverture ?? '');
   const tableau = tableauComparaison({ classe: 'dg-lignes', role: 'tableau-groupe', etiquette: photo.length === 1 ? 'Article fournisseur' : 'Articles fournisseurs', corps: liste,
     entete: enTeteComparaison({ avant: [h('th', { scope: 'col', class: 'dg-col-case' }, 'Garder')], apres: [h('th', { scope: 'col', class: 'dg-col-coef' }, 'Coef.')] }) });
   // Les deux blocs sont le composant commun (js/os/bloc-repliable.js), comme la fiche d'un article : ⓘ et résumé sur la ligne du titre, état ouvert / replié retenu.
   const blocTableauCommun = creerBlocRepliable({ ecran: 'groupe-articles', cle: 'comparaison', titre: enOnglet ? 'Articles à rapprocher' : photo.length === 1 ? 'Article fournisseur' : 'Comparaison des fournisseurs', ouvertParDefaut: true,
     role: enOnglet ? 'articles-a-rapprocher' : 'comparaison-groupe', classe: 'ff-bloc' });
-  blocTableauCommun.mettre({ info: iconeInfoComparaison(uniteInfo), corps: tableau });
+  blocTableauCommun.mettre({ info: iconeInfoComparaison(uniteInfo()), corps: tableau });
   const blocTableau = blocTableauCommun.element;
   const blocCourbeCommun = creerBlocRepliable({ ecran: 'groupe-articles', cle: 'courbe', titre: enOnglet ? 'Courbe des prix' : 'Évolution des prix', ouvertParDefaut: true, role: 'courbe-prix', classe: 'ff-bloc' });
   // Le ⓘ de la courbe : le MÊME texte que le bloc « Évolution des prix » de la fiche d'un article.
-  blocCourbeCommun.mettre({ info: iconeInfo(texteInfoCourbe(uniteInfo), 'Évolution des prix'), corps: courbe.racine });
+  blocCourbeCommun.mettre({ info: iconeInfo(texteInfoCourbe(uniteInfo()), 'Évolution des prix'), corps: courbe.racine });
   const blocCourbe = blocCourbeCommun.element;
   blocCourbe.hidden = !lirePrix; // sans lecture des prix (appel d'avant D16), pas de courbe
   // « Premier → dernier prix (± x %) » par lettre : TOUJOURS visible, hors du bloc repliable de la courbe (rien ne se perd : c'étaient les chiffres des anciennes cartes).
@@ -293,13 +316,14 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     const erreurNom = verifierNomReferenceGroupe(nom);
     const nomPris = nomRefuse !== null && memeNom(nomRefuse, nom);
     // Création : nom déjà porté par un article interne qui a des articles = refusé ; porté par un article interne sans article = réutilisé (son unité fait foi).
-    const verifNouvelle = !reference && !idCree ? verifierNouvelleReference(nom, unite, refs) : null;
+    const verifNouvelle = !reference && !idCree ? verifierNouvelleReference(nom, unite, refs, unitesListe) : null;
     const existante = verifNouvelle?.existante ?? null;
     const nbExistante = existante ? articlesDe(existante.id) : 0;
     const existantePrise = !!existante && nbExistante > 0;
     const problemeCreation = verifNouvelle?.erreur ?? (existantePrise ? TEXTE_NOM_DEJA_PRIS : null);
     const uniteRef = reference?.unite_reference ?? existante?.unite_reference ?? (idCree ? refs.find((r) => r.id === idCree)?.unite_reference : undefined) ?? unite.trim();
-    const uniteEditable = !reference && !idCree && !existante && !depuisCreation.commune;
+    // C2 : le champ se montre selon la liste des unités (champUniteCreation : unité commune et connue = pas de champ ; repli = toujours le champ texte).
+    const uniteEditable = !reference && !idCree && !existante && champUniteCreation(depuisCreation, unitesListe).menu !== false;
     // D16 : courbes et chiffres des cartes au prix ramené par le coefficient TAPÉ (prix net × coefficient, la formule de la base et de « prixRamene »), en unité de l'article interne.
     const series = prix && prix !== 'erreur' ? seriesGroupe(prix.lignes, prix.ordre.map((id) => {
       const x = lignes.get(id).x;
@@ -311,7 +335,8 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     const sortie = etat.sortants.length > 0;
     const confirmationRequise = sortie || (!etat.defaite && (etat.coefficientsChanges.length > 0 || ajoutAGroupeValide));
     const enConfirmation = confirmationRequise && confirmer;
-    const pret = relecture !== 'en_cours' && !perime;
+    // C2 : rien ne part tant que la liste des unités n'est pas lue (ou déclarée illisible) : l'unité de création en dépend.
+    const pret = relecture !== 'en_cours' && !perime && (!!reference || unitesListe !== undefined);
     const bloque = enCours || !pret;
     // Rien à écrire : association existante, nom inchangé, aucun article à valider, aucun coefficient changé, personne ne sort.
     const rienAEcrire = dejaRapproches || (!!refId && etat.aEnvoyer.length === 0 && !sortie && nomPropre(nom) === nomEnregistre);
@@ -337,7 +362,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     blocUnite.hidden = !c.uniteEditable;
     messageNom.className = nomEnErreur || c.problemeCreation ? 'erreur' : 'aide';
     if (c.nomPris) messageNom.setAttribute('role', 'alert'); else messageNom.removeAttribute('role');
-    messageNom.textContent = dejaRapproches ? '' : c.nomPris ? TEXTE_NOM_DEJA_PRIS : c.problemeCreation ?? (c.erreurNom && nom.trim() ? c.erreurNom : c.uniteRef ? `Unité : ${c.uniteRef}.` : '');
+    messageNom.textContent = dejaRapproches ? '' : c.nomPris ? TEXTE_NOM_DEJA_PRIS : c.problemeCreation ?? (c.erreurNom && nom.trim() ? c.erreurNom : c.uniteRef ? `Unité : ${motUnite(c.uniteRef)}.` : '');
     // A45 : « sans article : il sera réutilisé » seulement si l'article interne n'a VRAIMENT aucun article relié (liste à jour) ; sinon « existe déjà avec N articles ».
     messageExistante.hidden = !c.existante;
     messageExistante.textContent = c.existante ? texteReferenceExistante(c.existante, c.nbExistante) : '';
@@ -396,7 +421,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       if (rangee.enTrop.manque) rangee.enTrop = { ...rangee.enTrop, lecture: !!(rangee.enTrop.lecture && surcoutEnEchec) || nonLu };
       l.cFourn.replaceChildren(contenuFournisseur(rangee, [l.etats], [l.lieu]));
       if (lectureEnCours && rangee.prix === null) l.cPrix.replaceChildren('…');
-      else l.cPrix.replaceChildren(contenuPrix(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix, k === null ? l.x.article.unite : c.uniteRef));
+      else l.cPrix.replaceChildren(contenuPrix(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix, k === null ? l.x.article.unite : c.uniteRef, k === null || !c.uniteRef ? {} : { motUnite: motUnite(c.uniteRef) }));
       l.cEcart.replaceChildren(!s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Écart') : contenuEcart(rangee, nonLu ? BULLES_CHIFFRES.nonLu : comparaison ? BULLES_TABLEAU.ecart : BULLE_ECART_MANQUE));
       l.cDepense.replaceChildren(lectureEnCours ? '…' : !lirePrix ? valeurManquante(BULLES_CHIFFRES.nonLu, 'Dépensé') : contenuDepense(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.depense));
       l.cEnTrop.replaceChildren(enTrop === null ? '…' : !s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Surcoût sur un an')
@@ -421,7 +446,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     if (titreFenetre) titreFenetre.textContent = titreDeLaFenetre();
     blocComparaison.hidden = !comparaison;
     blocComparaison.classList.toggle('bandeau-comparaison-fort', bandeEcartForte(comparaison));
-    ligneEcart.textContent = comparaison ? texteComparaison(comparaison, c.uniteRef) : '';
+    ligneEcart.textContent = comparaison ? texteComparaison(comparaison, motUnite(c.uniteRef)) : '';
     // D12 : l'alerte d'écart (même règle que la bande : 5 % affichés ou plus) et la phrase de conséquence (tant que le groupe n'est pas validé).
     const ecartEleve = bandeEcartForte(comparaison);
     blocAlerteEcart.hidden = !ecartEleve;
@@ -729,7 +754,33 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     const v = saisies[id] ? verifierCoefficient(saisies[id].coefficient).valeur : undefined;
     return v === undefined || v === null || !(v > 0) ? null : v;
   }
+  /**
+   * C2 : la liste des unités arrive (ou est déclarée illisible : null). Le champ « Unité » se pose ; l'unité d'ouverture (A44) est recalculée et les « Coef. » que la personne
+   * n'a pas touchés suivent (même pré-remplissage que si la liste avait déjà été lue) ; les ⓘ de la comparaison et de la courbe aussi.
+   */
+  function recevoirUnites(liste) {
+    unitesListe = liste;
+    unite = champUniteCreation(depuisCreation, unitesListe).valeur;
+    const avant = uniteOuverture;
+    uniteOuverture = calculerUniteOuverture();
+    if (uniteOuverture !== avant && !dejaRapproches) {
+      const anciennes = saisiesDepart(photo, avant, null);
+      const nouvelles = saisiesDepart(photo, uniteOuverture, null);
+      for (const [id, l] of lignes) {
+        if (!saisies[id] || !nouvelles[id] || saisies[id].coefficient !== anciennes[id]?.coefficient) continue; // déjà tapé par la personne : gardé
+        saisies[id] = { ...saisies[id], coefficient: nouvelles[id].coefficient };
+        l.coef.value = nouvelles[id].coefficient;
+      }
+      blocTableauCommun.mettre({ info: iconeInfoComparaison(uniteInfo()), corps: tableau });
+      blocCourbeCommun.mettre({ info: iconeInfo(texteInfoCourbe(uniteInfo()), 'Évolution des prix'), corps: courbe.racine });
+    }
+    poserChampUnite();
+    actualiser();
+  }
   void (async () => {
+    // C2 : la liste des unités (une seule lecture par ouverture de l'écran ; le plus souvent déjà lue : aucun appel), seulement pour une création, EN MÊME TEMPS que la
+    // relecture des articles (relecture Fable de la PR 1150) ; le chargeur ne lève jamais (panne : { erreur }).
+    if (!reference && unitesListe === undefined) void chargerUnites().then((r) => { if (actif) recevoirUnites(r?.unites ?? null); });
     try {
       const fraiches = await unNouvelEssai(() => relire(ids));
       if (!actif) return;

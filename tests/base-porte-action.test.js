@@ -13,7 +13,7 @@ import {
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
   NOTE_MAX, MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire, MESSAGE_PERIODE_INCONNUE, MESSAGE_REGLAGE_PAR_ECRAN,
   FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
-  MESSAGE_APPEL_PAS_INSTALLE, MESSAGE_REFUS_RETIRE, MESSAGE_APPEL_VIDE, reponseAppel,
+  MESSAGE_APPEL_PAS_INSTALLE, MESSAGE_REFUS_RETIRE, MESSAGE_APPEL_VIDE, reponseAppel, MESSAGE_UNITE_INCONNUE, MESSAGE_SOUCI,
 } from '../functions/src/base/achats-base.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { lireReponseAnnuaire, creerChercheurEntreprise, causeEchecAnnuaire, ADRESSE_ANNUAIRE, DELAI_ANNUAIRE_MS, ESSAIS_ANNUAIRE } from '../functions/src/base/annuaire-entreprises.js';
@@ -1954,5 +1954,27 @@ describe('079 (N2) : noter un appel, « message copié », « Annuler » un cont
       assert.deepEqual([r.statut, r.json().code, r.json().message], [503, 'pas_installe', MESSAGE_APPEL_PAS_INSTALLE], action);
     }
     assert.equal(MESSAGE_APPEL_PAS_INSTALLE, 'La note d’appel n’est pas encore installée dans la base de cette maison.');
+  });
+});
+
+describe('C2 unité inconnue (achats-base.js, voie /action)', () => {
+  const pgUnite = () => Object.assign(new Error('new row for relation "articles_reference" violates check constraint "articles_reference_unite_liste"'),
+    { code: '23514', constraint: 'articles_reference_unite_liste' });
+  test('C2.4 23514 de articles_reference_unite_liste → 400 unite_inconnue (toute action) ; un autre 23514 ou sans contrainte → 500 erreur_base ; aucun texte de pg', async () => {
+    assert.equal(MESSAGE_UNITE_INCONNUE, 'Unité inconnue : choisis-la dans la liste.');
+    for (const action of ['creer_article_reference', 'renommer_reference', null]) {
+      const e = traduireErreurAchats(pgUnite(), action);
+      assert.deepEqual([e.statut, e.code, e.message], [400, 'unite_inconnue', MESSAGE_UNITE_INCONNUE], String(action));
+    }
+    const autre = Object.assign(new Error('violates check constraint "factures_montant"'), { code: '23514', constraint: 'factures_montant' });
+    assert.deepEqual([traduireErreurAchats(autre, 'creer_article_reference').statut, traduireErreurAchats(autre, 'creer_article_reference').code, traduireErreurAchats(autre, 'creer_article_reference').message], [500, 'erreur_base', MESSAGE_SOUCI]);
+    const sansContrainte = Object.assign(new Error('check'), { code: '23514' });
+    assert.deepEqual([traduireErreurAchats(sansContrainte, 'creer_article_reference').statut, traduireErreurAchats(sansContrainte, 'creer_article_reference').code], [500, 'erreur_base']);
+    // Par la route de l'écran : la réponse ne cite jamais la base.
+    const base = fausseBase((sql) => { if (sql.includes('"creer_article_reference"')) throw pgUnite(); return { rows: [] }; });
+    const p = monter({ base });
+    const r = await appeler(p, 'POST', '/action/creer_article_reference', { entetes: NAV, corps: { nom: 'Planche de coffrage 27x200', unite_reference: 'zorglub' } });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [400, 'unite_inconnue', MESSAGE_UNITE_INCONNUE]);
+    assert.ok(!r.corps.includes('articles_reference_unite_liste') && !r.corps.includes('violates'), 'aucun texte de pg');
   });
 });

@@ -26,6 +26,7 @@ import { initiales, correspond, verifierChantierFiche, verifierChantierCreation,
   verifierNouvelleReference, nomRange, nomCompare, MESSAGE_NOM_REFERENCE_PRIS, MESSAGE_REFERENCES_ILLISIBLES, referenceExistaitDeja, LIMITES_FICHES } from './logique-appli.js';
 import { fenetreNouveauFournisseur } from '../achatscommun/fenetre-fournisseur.js';
 import { messageCree } from '../achatscommun/nouveau-fournisseur.js';
+import { creerChargeurUnites, champUniteRepli, menuUniteAchat } from '../achatscommun/menu-unite.js';
 
 export const ONGLETS = Object.freeze([['fournisseurs', 'Fournisseurs', 'building-2'], ['chantiers', 'Chantiers', 'folder-kanban'], ['articles', 'Articles', 'tag']]);
 const TITRE = Object.fromEntries(ONGLETS.map(([id, libelle]) => [id, libelle]));
@@ -300,26 +301,35 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     remplir(corps, titreFiche(x.nom ?? 'Article interne sans nom', 'Article interne', icone('bookmark', { taille: 18 })), notePerimee('references'), fiche.element);
   }
 
-  /** « + Article » : une fenêtre (nom, unité de référence), mêmes règles et textes que l'écran Articles. Nom déjà pris : le message, rien n'est créé. Après : la fiche du nouvel article. */
+  /**
+   * « + Article » : une fenêtre (nom, unité de référence), mêmes règles et textes que l'écran Articles. Nom déjà pris : le message, rien n'est créé. Après : la fiche du nouvel article.
+   * C2 (15/12/2026) : l'unité se CHOISIT dans la liste de la base (même menu que l'écran Articles, achatscommun/menu-unite.js) ; liste illisible : le champ texte d'avant et une ligne d'info.
+   */
   let fenetreArticleOuverte = false;
+  // C2 : la liste des unités, lue une fois par ouverture de l'écran (à la première fenêtre « + Article ») ; un échec se retente à la fenêtre suivante.
+  const obtenirUnites = creerChargeurUnites(() => donnees().lireUnites());
   async function nouvelArticle() {
     if (fenetreArticleOuverte) return;
     fenetreArticleOuverte = true;
     let relues = null; // la liste relue juste après la création (null : illisible, elle sera relue normalement)
     try {
+      const unites = (await obtenirUnites())?.unites ?? null;
+      if (!vivant) return;
       const nom = h('input', { type: 'text', class: 'champ', maxLength: LIMITES_FICHES.reference, placeholder: 'Par exemple « Ciment gris 35 kg »', 'aria-label': 'Nom', autocomplete: 'off', dataset: { champ: 'nom-reference' } });
-      const unite = h('input', { type: 'text', class: 'champ', maxLength: LIMITES_FICHES.unite, placeholder: 'sac, kg, m2 ou u', 'aria-label': 'Unité de référence', autocomplete: 'off', dataset: { champ: 'unite-reference' } });
+      const attributsUnite = { 'aria-label': 'Unité de référence', dataset: { champ: 'unite-reference' } };
+      const repli = unites ? null : champUniteRepli({ max: LIMITES_FICHES.unite, attributs: attributsUnite });
+      const unite = repli ? repli.champ : menuUniteAchat({ unites, attributs: attributsUnite });
       const r = await fenetreAction({
         titre: 'Nouvel article interne', libelle: 'Enregistrer',
         contenu: () => [
           h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Nom'), nom),
-          h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Unité de référence'), unite),
+          h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Unité de référence'), unite, repli ? repli.info : null),
           h('p', { class: 'aide' }, PHRASE_UNITE)],
         executer: async () => {
           // La liste doit être lue (relecture Fable PR 809, O2) : en chargement, en erreur ou périmée, elle est relue ici ; illisible, rien n'est créé.
           let avant = cache.references.etat === 'ok' && !cache.references.perime ? cache.references.lignes : null;
           if (!avant) { try { avant = await donnees().lireReferences(); } catch { throw new Error(MESSAGE_REFERENCES_ILLISIBLES); } }
-          const probleme = verifierNouvelleReference({ nom: nom.value, unite: unite.value }, avant);
+          const probleme = verifierNouvelleReference({ nom: nom.value, unite: unite.value }, avant, null, unites);
           if (probleme) throw new Error(probleme);
           const rep = await donnees().creerReference(nom.value, unite.value);
           // La base rend l'article existant si le nom était déjà pris (écrit ailleurs entre-temps) : rien n'a été créé, on le dit. Relu juste après pour comparer l'unité.

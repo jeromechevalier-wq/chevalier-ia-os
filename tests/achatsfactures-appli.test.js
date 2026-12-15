@@ -460,6 +460,24 @@ describe('V6 V7 V8 V10 A18 : logique et lectures des fiches modifiables', async 
     assert.equal(L.verifierNouvelleReference({ nom: 'Ciment gris 35 kg' }, refs, 'r1'), null);
     assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 't' }, refs), null);
   });
+  test('C2.11 « + Article » d’une facture : la liste de la base ; rien de choisi ou hors liste → « Choisis l’unité dans la liste. » ; un code de la liste passe ; repli : textes d’avant', () => {
+    const refs = [{ id: 'r1', nom: 'Ciment gris 35 kg' }];
+    const unites = ['u', 'kg', 'sac', 'planche'];
+    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: '' }, refs, null, unites), 'Choisis l’unité dans la liste.');
+    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 'MTR' }, refs, null, unites), 'Choisis l’unité dans la liste.');
+    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 'sac' }, refs, null, unites), null);
+    assert.equal(L.verifierNouvelleReference({ nom: 'CIMENT gris 35 kg', unite: 'sac' }, refs, null, unites), 'Ce nom est déjà pris par un autre article interne.');
+    assert.equal(L.verifierNouvelleReference({ nom: 'Gravier', unite: 'x'.repeat(41) }, refs, null, null), 'L’unité est trop longue (40 caractères au maximum).');
+  });
+  test('C2.11 lireUnites : la fonction liste_unites de la base, sans argument (lecture seule)', async () => {
+    const appels = [];
+    const d = creerDonneesAppli({ client: { appeler: async (nom, args) => { appels.push([nom, args]); return ['u', 'planche']; } }, actions: {} });
+    assert.deepEqual(await d.lireUnites(), ['u', 'planche']);
+    assert.deepEqual(appels, [['liste_unites', {}]]);
+    const v = readFileSync(new URL('../js/modules/achatsfactures/volet.js', import.meta.url), 'utf8');
+    assert.match(v, /menuUniteAchat\(\{ unites, attributs: attributsUnite \}\)/, 'le même menu que l’écran Articles');
+    assert.match(v, /dataset: \{ champ: 'unite-reference' \}/);
+  });
   test('V8 referenceExistaitDeja (relecture Fable PR 809) : identifiant déjà lu avant l’envoi, ou relu avec une autre unité = existait ; nouveau = non', () => {
     const avant = [{ id: 'r1', nom: 'Ciment', unite_reference: 'sac' }];
     assert.equal(L.referenceExistaitDeja('r1', 'sac', avant, null), true);

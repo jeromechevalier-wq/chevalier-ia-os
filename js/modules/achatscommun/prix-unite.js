@@ -7,8 +7,9 @@ import { BULLE_UNITE_NON_LUE, libelleUniteAchat } from './unite-achat.js';
 export { BULLE_UNITE_NON_LUE, libelleUniteAchat, prixParUnite } from './unite-achat.js';
 
 /** Ajoute l'unité à un prix déjà écrit (un prix ou une fourchette « 9,00 € – 10,00 € ») pour un écran : « … / kg » ; unité absente : le prix puis un ⓘ « Unité non lue sur la facture. ». */
-export function avecUnite(contenu, unite, { libelle = 'Prix' } = {}) {
-  const u = libelleUniteAchat(unite);
+export function avecUnite(contenu, unite, { libelle = 'Prix', motUnite = null } = {}) {
+  // C2 : `motUnite`, le mot déjà écrit (celui du menu des unités, « ml » compris) ; sinon la table commune.
+  const u = motUnite || libelleUniteAchat(unite);
   const racine = (...fils) => h('span', { class: 'prix-unite', dataset: { role: 'prix-unite' } }, ...fils);
   const nombre = h('span', { class: 'prix-nombre' }, contenu); // le tableau des lignes d'une facture l'empêche de se couper
   return u ? racine(nombre, ` / ${u}`) : racine(nombre, ' ', iconeInfo(BULLE_UNITE_NON_LUE, `${libelle} : unité`));
