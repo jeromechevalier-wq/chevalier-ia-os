@@ -22,6 +22,7 @@ import { creerAccesBase, jetonLien, ConfigurationAbsente, LECTURES_ASSISTANT, RP
 import { creerServiceAjout } from './ajout-facture.js';
 import { creerServiceRegles } from './regles-ia.js';
 import { creerServiceEcarts } from './ecarts-lecture.js';
+import { creerServiceErreurs } from './erreurs-connues.js';
 import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
@@ -414,6 +415,10 @@ export function creerAssistantAchats({
   /** La mesure des écarts de lecture de l'IA (migration 091, PR R-A) : même porte que l'écran (base/ecarts-lecture.js), appelée dans ce processus. La LECTURE est réservée à Jérôme : son e-mail est contrôlé
    *  par le service à chaque appel (COMPTES_BASE), pas seulement en cachant l'outil. */
   const ecarts = creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptesJerome: COMPTES_BASE, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
+
+  /** Le registre des erreurs connues de la lecture IA (migration 092, PR R-B2) : même porte que l'écran (base/erreurs-connues.js), appelée dans ce processus. TOUT est réservé à Jérôme : son e-mail est
+   *  contrôlé par le service à chaque appel (COMPTES_BASE), pas seulement en cachant l'outil. */
+  const erreurs = creerServiceErreurs({ lireConfiguration, ouvrirConnexion, comptesJerome: COMPTES_BASE, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
 
   /** Les suggestions de l'IA par le serveur (migration 090) : même porte que l'écran (base/suggestions-articles.js), appelée dans ce processus. Sans lecteur de secret : jamais lancées (« l'IA n'est pas réglée »). */
   const suggestions = creerServiceSuggestions({
@@ -1508,6 +1513,25 @@ export function creerAssistantAchats({
     }
   }
 
+  /** Les six outils du registre des erreurs connues : `controler` (adresse vide ou compte non autorisé : `acces_refuse`), puis le service (autorisé mais pas Jérôme : `voie_refusee`). Ce que la base rend est une donnée. */
+  async function appelerErreurs(methode, { email, voie = 'assistant', profil, ecriture }, args) {
+    const e = await controler(email, ecriture ? 'ecrire' : 'lire');
+    try {
+      const r = await erreurs[methode]({ voie, utilisateur: e, profil }, args);
+      return ecriture ? { ...r } : { ...r, avertissement: AVERTISSEMENT };
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code, err.details ?? undefined);
+      throw err;
+    }
+  }
+  const sans = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+  const lireErreursConnues = ({ email, voie, vue, numero, statut, typeLecture, champ, limite }) => appelerErreurs('lire', { email, voie }, sans({ vue, numero, statut, type_lecture: typeLecture, champ, limite }));
+  const creerErreurConnue = ({ email, voie, profil, typeLecture, champ, libelle, entiteId, detecteeLe }) => appelerErreurs('creer', { email, voie, profil, ecriture: true }, sans({ type_lecture: typeLecture, champ, libelle, entite_id: entiteId, detectee_le: detecteeLe }));
+  const rattacherEcartErreur = ({ email, voie, profil, numero, sourceEcart, ecartId, retirer }) => appelerErreurs('rattacher', { email, voie, profil, ecriture: true }, sans({ numero, source_ecart: sourceEcart, ecart_id: ecartId, retirer }));
+  const noterCorrectifErreur = ({ email, voie, profil, numero, correctifType, correctifRef, description, misEnLigneLe }) => appelerErreurs('noterCorrectif', { email, voie, profil, ecriture: true }, sans({ numero, correctif_type: correctifType, correctif_ref: correctifRef, description, mis_en_ligne_le: misEnLigneLe }));
+  const classerErreurSansSuite = ({ email, voie, profil, numero, description }) => appelerErreurs('classerSansSuite', { email, voie, profil, ecriture: true }, sans({ numero, description }));
+  const rouvrirErreur = ({ email, voie, profil, numero, description }) => appelerErreurs('rouvrir', { email, voie, profil, ecriture: true }, sans({ numero, description }));
+
   /** `lire_suggestions_articles_achat` (etape `etat`) et `lancer_suggestions_articles_achat` (`lancer` ou `continuer`) : la porte `suggestions_articles`, avec la voie et le profil de l'assistant. Ce que la base rend est une donnée. */
   async function suggestionsArticles({ email, voie = 'assistant', profil, etape, passeId }) {
     const e = await controler(email, etape === 'etat' ? 'lire' : 'ecrire');
@@ -1520,7 +1544,7 @@ export function creerAssistantAchats({
     }
   }
 
-  return { choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+  return { choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
