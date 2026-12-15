@@ -3,7 +3,7 @@
 //  - historique : 'pont' = le type a DÉJÀ son historique de corrections (les factures d'achat : v_corrections_facture, migrations 074 et 075) ; la vue le lit sans le copier, et l'enregistrement
 //    d'un écart de ce type est refusé (`type_a_son_historique`). 'propre' = le type écrit ses écarts dans ecarts_lecture (aucun type réel en R-A : seulement les tests).
 //  - champs, libelles_champs : les champs mesurés (liste fermée, la même que la migration) et leur nom court affiché ; une ligne par champ DÉCLARÉ dans le taux, même à zéro écart.
-//  - ouvrir : comment ouvrir l'objet (une adresse d'écran du module + le champ à mettre en évidence) ; l'écran futur (R-C) la lit.
+//  - ouvrir : comment ouvrir l'objet (la ROUTE réelle de l'écran du module, à laquelle la porte ajoute « /<objet_id> », + le champ à mettre en évidence) ; l'écran (R-C) la lit.
 //  - lus : les requêtes de DÉNOMINATEUR (combien de lectures). Les champs `ligne_*` comptent des lignes, les autres des factures. Un type sans `lus` : « Pas de total de lectures ».
 // Les trois textes SQL du dénominateur et du numérateur « par champ » sont ceux que rejoue le test SQL outils/base/tests/91_ecarts_lecture.sql (un test JS compare les textes).
 
@@ -51,11 +51,11 @@ export const DECLARATIONS = Object.freeze({
     champs: Object.freeze([...CHAMPS_FACTURE_ENTETE, ...CHAMPS_FACTURE_LIGNE]),
     libelles_champs: Object.freeze({
       fournisseur: 'Fournisseur', numero: 'Numéro', date_facture: 'Date', montant_ht: 'Montant HT', montant_tva: 'TVA', montant_ttc: 'Montant TTC', type_document: 'Type de document', siren: 'SIREN',
-      ligne_reference: 'Référence (ligne)', ligne_designation: 'Désignation (ligne)', ligne_quantite: 'Quantité (ligne)', ligne_unite: 'Unité (ligne)', ligne_prix_unitaire_ht: 'Prix unitaire HT (ligne)',
-      ligne_remise_pct: 'Remise (ligne)', ligne_montant_ht: 'Montant HT (ligne)', ligne_taux_tva: 'Taux de TVA (ligne)',
+      ligne_reference: 'Article : référence', ligne_designation: 'Article : désignation', ligne_quantite: 'Article : quantité', ligne_unite: 'Article : unité',
+      ligne_prix_unitaire_ht: 'Article : prix unitaire HT', ligne_remise_pct: 'Article : remise', ligne_montant_ht: 'Article : montant HT', ligne_taux_tva: 'Article : taux de TVA',
     }),
     noms_entites: SQL_NOMS_FOURNISSEURS,
-    ouvrir: Object.freeze({ ecran: 'achats-factures', parametre: 'facture', mise_en_evidence: 'champ' }),
+    ouvrir: Object.freeze({ route: 'achatsfactures/examiner', parametre: 'facture', mise_en_evidence: 'champ' }),   // la vraie route d'une facture (js/modules/achatsfactures/ecrans.js) : « <route>/<id> »
     lus: Object.freeze({
       entete: Object.freeze({ sql: SQL_LUS_ENTETE, sqlParEntite: SQL_LUS_ENTETE_PAR_ENTITE }),
       lignes: Object.freeze({ sql: SQL_LUS_LIGNES, sqlParEntite: SQL_LUS_LIGNES_PAR_ENTITE }),
