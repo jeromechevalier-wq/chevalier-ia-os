@@ -43,6 +43,8 @@ import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul
 import { ETATS_DISCUSSION, ETATS_DISCUSSION_EN_COURS, ETATS_EN_COURS, libelleEtatDiscussion, etatDepuisNegociation, raisonEnJeu, inactiviteNegociation, BULLE_SANS_NOUVELLES_ILLISIBLE } from '../../partage/achats-negociations.js';
 import { COLONNES_SURCOUT_FOURNISSEURS, COLONNES_SURCOUT_MOIS, RAISONS_SURCOUT_FOURNISSEUR, lireSurcoutFournisseur, montantsFournisseur, raisonsFournisseur, moisDuGraphique, etapesSurcoutFournisseur } from '../../partage/achats-surcout-fournisseurs.js';
 import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAGE_INCERTAIN, MESSAGES as MESSAGES_UPLOAD, erreurDoublon, issueAjout, MESSAGE_DEJA_CONNUE } from '../../partage/achats-upload.js';
+import { lireHistoriqueAssistant } from './historique-facture.js';
+import { PHRASE_HISTORIQUE_FACTURE_ABSENT, PHRASE_HISTORIQUE_FACTURE_PANNE, PHRASE_AUCUNE_LECTURE, ligneHistorique, ligneTotal, dateHistorique } from '../../partage/achats-historique-facture.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -246,6 +248,35 @@ const nombreOuNull = (v) => (v === null || v === undefined || v === '' || !Numbe
  * 051 : les lignes de CETTE facture au-dessus du prix de référence de leur article (v_lignes_prix_reference, toujours lue avec facture_id). Une liste vide
  * quand rien ne dépasse, ou quand la base n'a pas la vue (051 pas installée : vu dans le catalogue, avant toute requête).
  */
+/**
+ * Brique A (105) : l'historique rendu à l'assistant. Chaque événement garde ses données (quand, genre, résultat, coût…) ET la phrase que l'écran écrit (`texte`, `cout`), pour que
+ * l'assistant dise la même chose ; une donnée manquante a sa phrase d'explication (`pourquoi`), jamais un 0 inventé.
+ */
+function historiqueRendu(h) {
+  if (!h || h.etat === 'absent') return { etat: 'absent', message: PHRASE_HISTORIQUE_FACTURE_ABSENT };
+  if (h.etat === 'panne') return { etat: 'panne', message: PHRASE_HISTORIQUE_FACTURE_PANNE };
+  const total = ligneTotal(h.total);
+  const evenements = h.evenements.map((e) => {
+    const l = ligneHistorique(e, { toutNonRelie: h.total.toutNonRelie });
+    const c = l.cout;
+    return {
+      quand: e.quand, quandTexte: dateHistorique(e.quand)?.complet ?? null, genre: e.genre, chemin: e.chemin, resultat: e.resultat, raison: e.raisonPhrase,
+      modeles: e.modeles, coutEur: e.coutRelie ? e.coutEur : null, nbAppelsSansCout: e.nbAppelsSansCout, coutRelie: e.coutRelie, documentSuivant: e.documentSuivant,
+      texte: `${l.texte}${l.mot ?? ''}${l.suite ?? ''}`.trim() + (l.bulleTexte ? ` – (${l.bulleTexte})` : ''),
+      ...(l.sousLigne ? { modeleTexte: l.sousLigne } : {}),
+      cout: !c ? null : c.texte ?? c.auMoins ?? c.gris ?? '–',
+      ...((c?.manque || c?.bulle || l.bulleResultat || l.bulleSousLigne) ? { pourquoi: [c?.manque ?? c?.bulle, l.bulleResultat, l.bulleSousLigne].filter(Boolean).join(' ') } : {}),
+    };
+  });
+  // Les chiffres du total en clair (pour que l'assistant explique un « au moins » ou un coût non réparti), en plus de la phrase de l'écran.
+  const chiffres = { coutEur: h.total.coutEur, nbLecturesIa: h.total.nbLecturesIa, nbAppelsSansCout: h.total.nbAppelsSansCout, coutNonRelieEur: h.total.coutNonRelieEur,
+    coutAncienCircuitEur: h.total.coutAncienCircuitEur, nbFacturesMemeCourriel: h.total.nbFacturesMemeCourriel, toutNonRelie: h.total.toutNonRelie };
+  return {
+    evenements,
+    total: total ? { texte: total.texte, cout: total.valeur ?? '–', ...(total.bulle ? { pourquoi: total.bulle } : {}), ...chiffres }
+      : { texte: PHRASE_AUCUNE_LECTURE, cout: null, ...chiffres },
+  };
+}
 async function lireDepassementsPrix(lire, factureId) {
   if (typeof lire.aColonne !== 'function' || !lire.aColonne(VUE_LIGNES_PRIX_REFERENCE, 'ligne_id')) return [];
   const r = await lire(VUE_LIGNES_PRIX_REFERENCE, { colonnes: [...COLONNES_LIGNES_PRIX_REFERENCE], filtres: [['facture_id', `eq.${factureId}`]], tri: ['position', 'ligne_id'] });
@@ -672,7 +703,7 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, ctx, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, ctx, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, historique } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
@@ -688,6 +719,8 @@ export function creerAssistantAchats({
         casesIa: await lireCasesIa(lire, facture.id),
         // 051 : lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête).
         depassements: await lireDepassementsPrix(lire, facture.id),
+        // Brique A (105) : l'historique (arrivée, lectures de l'IA, modèle, coût), APRÈS tout le reste et sous un point de reprise : une panne ne change rien au reste de la réponse.
+        historique: await lireHistoriqueAssistant(lire, cx, facture.id),
       };
     });
     const controles = controlerFacture(f, ctx.meme, ctx.lignes, await identiteAttendue(), { contenu: { ...ctx.contenu, test }, ibansReconnus: ctx.ibansReconnus });
@@ -718,6 +751,8 @@ export function creerAssistantAchats({
       alertes: alertesAffichees(controles),
       // 051 : les lignes au-dessus du prix de référence (négocié ou accepté) de leur article ; liste vide si rien ne dépasse (ou sans la migration 051).
       depassementsPrix: depassements,
+      // Brique A (105) : { evenements, total } avec les phrases de l'écran ; { etat: 'absent' } (base sans 105) ou { etat: 'panne' } (lecture ratée) : dire la phrase, ne rien inventer.
+      historique: historiqueRendu(historique),
       ...pdf,
       avertissement: AVERTISSEMENT_FACTURE,
     };

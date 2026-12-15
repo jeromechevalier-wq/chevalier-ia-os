@@ -179,6 +179,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // R1 (15/12/2026, migration 104) : l'état calculé d'une facture (cases attendues et décidées, marque « Traitée ») et ses cases (proposition, dernière valeur, qui et comment), pour
   // l'écran de R2 et de la PR D de Factures. Les tables propositions_ia, validations_ia et marques_traitee_ia ne sont JAMAIS lues en direct ; les écritures passent par les portes.
   'factures_etat_ia', 'factures_cases_ia',
+  // Brique A (15/12/2026, migration 105) : l'« Historique » d'une facture (arrivée, lectures de l'IA, modèle, coût) et son total. Lecture de secours : base sans 105, l'écran dit
+  // « pas encore installé ». Les tables couts_ia et factures_scans ne sont PAS ouvertes en direct pour autant.
+  'v_historique_facture', 'v_historique_facture_total',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -217,7 +220,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // A2-2 (15/12/2026, migration 093) : les IBAN reconnus, pour que lire_facture_achat et valider_facture_achat jugent l'IBAN comme l'écran (sinon : vert à l'écran, orange chez l'assistant).
   'v_ibans_reconnus',
   // R1 (migration 104) : l'état affiché (etatAffiche) de lister_factures_achat et lire_facture_achat, et les cases de lire_facture_achat.
-  'factures_etat_ia', 'factures_cases_ia']);
+  'factures_etat_ia', 'factures_cases_ia',
+  // Brique A (15/12/2026, migration 105) : l'historique d'une facture, pour lire_facture_achat (mêmes vues et mêmes phrases que l'écran).
+  'v_historique_facture', 'v_historique_facture_total']);
 // AF1 (15/12/2026, migration 100) : v_affectation_lignes et v_affectation_endroits ne sont PAS encore ouvertes (ni écran, ni assistant) : deux règles verrouillées
 // (base-porte.test.js) veulent qu'une vue de l'écran soit lue par un écran et que l'assistant ne lise qu'un sous-ensemble de l'écran. Elles s'ouvrent avec l'écran
 // d'AF3 (puis l'assistant, AF6). La table affectations_achats n'est jamais ouverte (verrouillé par tests/achats-affectation-porte.test.js).
