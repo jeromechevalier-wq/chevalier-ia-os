@@ -21,10 +21,10 @@ export const TEXTE_NOTE_TROP_LONGUE = 'La note est trop longue (2 000 caractère
 export const TITRE_CONFIRMATION_UNITE = 'Changer l’unité de référence';
 export const BOUTON_CONFIRMATION_UNITE = 'Oui, changer l’unité';
 /** Un lien validé AVANT le dernier changement d'unité : son coefficient a été choisi pour l'ancienne unité (C3-1, `unite_changee_le`). */
-export const TEXTE_COEF_AVANT_CHANGEMENT = 'Coefficient d’avant le changement d’unité';
-export const bulleCoefAvantChangement = (le) => `L’unité de référence a changé le ${jjmm(le)}, après la validation de ce lien : vérifie son coefficient avec « Gérer les articles du groupe ».`;
+export const TEXTE_COEF_AVANT_CHANGEMENT = 'Contenu d’avant le changement d’unité';
+export const bulleCoefAvantChangement = (le) => `L’unité de référence a changé le ${jjmm(le)}, après la validation de ce lien : vérifie son contenu avec « Gérer les articles du groupe ».`;
 /** Fenêtre « Groupe » (point 6 de la relecture de C3-1) : l'unité a changé ailleurs depuis l'ouverture ; rien n'est écrit. */
-export const MESSAGE_UNITE_CHANGEE_FENETRE = 'L’unité de référence de cet article interne a changé depuis que tu as ouvert cette fenêtre. Rien n’a été enregistré : ferme la fenêtre, rouvre-la, puis vérifie les coefficients.';
+export const MESSAGE_UNITE_CHANGEE_FENETRE = 'L’unité de référence de cet article interne a changé depuis que tu as ouvert cette fenêtre. Rien n’a été enregistré : ferme la fenêtre, rouvre-la, puis vérifie les contenus.';
 
 // Les blancs du bord d'une note : la MÊME liste que la base et la porte (097 : btrim(texte, E' \t\r\n  ') ; achats-base.js, BLANCS_BORD_NOTE).
 const BORDS_NOTE = /^[ \t\r\n  ]+|[ \t\r\n  ]+$/g;
@@ -49,21 +49,21 @@ const entre = (mot) => `« ${mot || '–'} »`;
 /**
  * Les phrases de la confirmation du changement d'unité (spec du 15/12/2026). `ancienne`, `nouvelle` : les mots du menu (« unité », « m² ») ; `impact` : la réponse de
  * unite_reference_impact ({ articles, suggestions_ia, decisions }). `articles` compte les liens en cours (validés ET suggérés) : la première phrase parle des articles validés
- * (articles - suggestions_ia), les suggestions ont leur phrase (jamais comptées deux fois). Vocabulaire de l'écran actuel : « coefficient » (C3-2b le renommera « contenu »).
+ * (articles - suggestions_ia), les suggestions ont leur phrase (jamais comptées deux fois). Vocabulaire de l'écran : « contenu » (C3-2b, le coefficient n'est plus écrit à l'écran).
  */
 export function phrasesConfirmationUnite({ ancienne, nouvelle, impact = {} }) {
   const s = Math.max(0, Number(impact.suggestions_ia) || 0);
   const n = Math.max(0, (Number(impact.articles) || 0) - s);
   const d = Number(impact.decisions) || 0;
-  const verif = n > 1 ? ` : vérifie le coefficient de chacun des ${n} articles validés.` : n === 1 ? ' : vérifie le coefficient de l’article validé.' : '.';
+  const verif = n > 1 ? ` : vérifie le contenu de chacun des ${n} articles validés.` : n === 1 ? ' : vérifie le contenu de l’article validé.' : '.';
   const phrases = [`Changer l’unité de référence de l’unité ${entre(ancienne)} à ${entre(nouvelle)} ? Les prix ramenés de cet article s’afficheront par ${nouvelle}${verif}`];
-  if (s > 0) phrases.push(`${s} ${pluriel(s, 'suggestion de l’IA en attente garde son coefficient : vérifie-le avant de l’accepter.', 'suggestions de l’IA en attente gardent leur coefficient : vérifie-les avant de les accepter.')}`);
+  if (s > 0) phrases.push(`${s} ${pluriel(s, 'suggestion de l’IA en attente garde son contenu : vérifie-le avant de l’accepter.', 'suggestions de l’IA en attente gardent leur contenu : vérifie-les avant de les accepter.')}`);
   if (d > 0) phrases.push(`${d} ${pluriel(d, 'décision de prix en cours garde son prix décidé', 'décisions de prix en cours gardent leur prix décidé')} dans l’unité d’avant (${entre(ancienne)}).`);
   return phrases;
 }
 /** Fenêtre « Groupe » : les liens validés avant le dernier changement d'unité, renvoyés par « Enregistrer » (relecture Fable, point 1). */
-export const texteRevalider = (n) => (n > 1 ? `${n} coefficients datent d’avant le changement d’unité : « Enregistrer » les confirme.`
-  : n === 1 ? '1 coefficient date d’avant le changement d’unité : « Enregistrer » le confirme.' : '');
+export const texteRevalider = (n) => (n > 1 ? `${n} contenus datent d’avant le changement d’unité : « Enregistrer » les confirme.`
+  : n === 1 ? '1 contenu date d’avant le changement d’unité : « Enregistrer » le confirme.' : '');
 
 /** L'impact lu est-il utilisable ? (un objet avec des nombres ; sinon la lecture est comptée comme ratée). */
 export const impactLisible = (r) => !!r && typeof r === 'object' && !Array.isArray(r) && ['articles', 'suggestions_ia', 'ventes'].every((k) => Number.isFinite(Number(r[k])));

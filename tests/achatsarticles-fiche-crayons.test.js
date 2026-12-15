@@ -29,16 +29,16 @@ test('C3a.2 unité : aide exacte, refus de vente identique à la porte, phrases 
   assert.equal(MESSAGE_ECRAN, 'Cet article interne est relié à un article du Catalogue de vente (module Devis) : retire d’abord le lien dans le module Devis.');
   // 097 : `articles` compte les liens en cours (validés ET suggérés) : 5 liens dont 2 suggestions = 3 articles validés (les suggestions ne sont pas comptées deux fois).
   assert.deepEqual(phrasesConfirmationUnite({ ancienne: 'unité', nouvelle: 'm²', impact: { articles: 5, suggestions_ia: 2, decisions: 1 } }), [
-    'Changer l’unité de référence de l’unité « unité » à « m² » ? Les prix ramenés de cet article s’afficheront par m² : vérifie le coefficient de chacun des 3 articles validés.',
-    '2 suggestions de l’IA en attente gardent leur coefficient : vérifie-les avant de les accepter.',
+    'Changer l’unité de référence de l’unité « unité » à « m² » ? Les prix ramenés de cet article s’afficheront par m² : vérifie le contenu de chacun des 3 articles validés.',
+    '2 suggestions de l’IA en attente gardent leur contenu : vérifie-les avant de les accepter.',
     '1 décision de prix en cours garde son prix décidé dans l’unité d’avant (« unité »).',
   ]);
   assert.deepEqual(phrasesConfirmationUnite({ ancienne: 'kg', nouvelle: 't', impact: { articles: 1, suggestions_ia: 0, decisions: 0 } }), [
-    'Changer l’unité de référence de l’unité « kg » à « t » ? Les prix ramenés de cet article s’afficheront par t : vérifie le coefficient de l’article validé.',
+    'Changer l’unité de référence de l’unité « kg » à « t » ? Les prix ramenés de cet article s’afficheront par t : vérifie le contenu de l’article validé.',
   ]);
   // Jamais « de unité à » ni « au unité » (relecture Fable, point 5).
   for (const p of phrasesConfirmationUnite({ ancienne: 'unité', nouvelle: 'unité', impact: { articles: 2, suggestions_ia: 0 } })) assert.doesNotMatch(p, /de unité|au unité|« au /);
-  assert.equal(texteRevalider(3), '3 coefficients datent d’avant le changement d’unité : « Enregistrer » les confirme.');
+  assert.equal(texteRevalider(3), '3 contenus datent d’avant le changement d’unité : « Enregistrer » les confirme.');
   assert.equal(texteRevalider(0), '');
   // Lien validé avant le changement d'unité : marqué ; après, ou jamais changé : rien.
   assert.equal(lienAvantChangementUnite('2026-03-01T10:00:00Z', '2026-12-15T09:00:00Z'), true);

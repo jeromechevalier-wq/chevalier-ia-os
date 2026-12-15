@@ -107,7 +107,7 @@ test('A1-11 E4 rapprocher deux articles libres (tout par la porte) : cases, barr
   await expect(coefs.nth(1)).toHaveValue('1');
   await expect(enregistrer(page)).toBeEnabled();
   await coefs.nth(0).fill('1');
-  await coefs.nth(1).fill('0,5');
+  await coefs.nth(1).fill('2'); // C3-2b : le champ est le CONTENU : 2 → coefficient 0,5
   await expect(enregistrer(page)).toBeEnabled();
   await expect(fenetre(page).locator('.bandeau-comparaison')).toBeVisible();
   expect(await sansDefilementHorizontal(page)).toBe(true);
@@ -468,7 +468,7 @@ test('A45-1 rapprocher 2 articles avec un service lent : liste et compteurs à j
   await page.locator('[data-action="ouvrir-association"]').click();
   const coefs = page.locator('[data-role="assoc-coef"]');
   await coefs.nth(0).fill('1');
-  await coefs.nth(1).fill('0,5');
+  await coefs.nth(1).fill('2'); // C3-2b : le champ est le CONTENU : 2 → coefficient 0,5
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
   // Avant que la base n'ait appliqué l'écriture (2 s) : l'écran montre déjà l'état confirmé.
@@ -572,17 +572,17 @@ test('A44 « Coef. » pré-rempli à l\'ouverture de la fenêtre Association : c
   await expect(fenetre(page)).toBeVisible();
   const coef = (id) => fenetre(page).locator(`tr[data-article="${id}"] [data-role="assoc-coef"]`);
   await expect(coef('a1')).toHaveValue('1'); // A44-1 : coefficient enregistré
-  await expect(coef('a2')).toHaveValue('2,5'); // A44-1 : coefficient enregistré, jamais remplacé par 1
+  await expect(coef('a2')).toHaveValue('0,4'); // A44-1 : coefficient enregistré (2,5), montré en contenu (1 ÷ 2,5), jamais remplacé par 1
   await expect(coef('a4')).toHaveValue('1'); // A44-2 : « par u » = « u »
   await expect(coef('a7')).toHaveValue(''); // A44-3 : « kg » contre « u » : vide
-  await expect(fenetre(page).locator('tr[data-article="a7"] .erreur')).toHaveText('Indique le coefficient (par exemple 1 si c’est la même unité).');
+  await expect(fenetre(page).locator('tr[data-article="a7"] .erreur')).toHaveText('Indique un nombre plus grand que 0 (par exemple 1,59).');
   await expect(fenetre(page).locator('tr[data-article="a4"] .erreur')).toBeHidden();
   await expect(enregistrer(page)).toBeDisabled();
   if (estTelephone(page)) await expect(fenetre(page)).toBeInViewport();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A44-coef-prerempli');
   // Le pré-remplissage reste modifiable ; la valeur pré-remplie de a4 est celle envoyée au serveur.
-  await coef('a7').fill('0,2');
+  await coef('a7').fill('5'); // C3-2b : contenu 5 → coefficient 0,2
   await coef('a4').fill('1,5');
   await coef('a4').fill('1');
   await expect(enregistrer(page)).toBeEnabled();
@@ -2005,7 +2005,7 @@ test('C9-1 bande de l’écart en rouge à partir de 5 % (le seuil de Prix et ha
   await capturer(page, info, 'C9-1-bande-rouge');
   // Sous 5 % : on ne garde que a1 (11 €) et a2 (10 €) en ramenant a1 par un coefficient tapé de 0,92 (10,12 €) : écart 1,2 %, la bande redevient verte.
   await carteFenetre(page, 'a8').locator('[data-role="assoc-coche"]').uncheck();
-  await carteFenetre(page, 'a1').locator('[data-role="assoc-coef"]').fill('0,92');
+  await carteFenetre(page, 'a1').locator('[data-role="assoc-coef"]').fill('1,087'); // C3-2b : contenu 1,087 → coefficient 0,919963
   await expect(bande(page)).toContainText('soit 1,2 %');
   await expect(bande(page)).not.toHaveClass(/bandeau-comparaison-fort/);
   expect(await bande(page).evaluate((el) => getComputedStyle(el).color)).not.toBe(rouge);
@@ -2022,7 +2022,7 @@ test('Q3-5 cellule « Écart » : rouge à +10 %, pas rouge à +4,9 % (coefficie
   await expect(ecart('a1')).toContainText('+10,0 %');
   await expect(carteFenetre(page, 'a1').locator('[data-role="cellule-en-trop"]')).toContainText('120 €');
   await carteFenetre(page, 'a8').locator('[data-role="assoc-coche"]').uncheck();
-  await carteFenetre(page, 'a1').locator('[data-role="assoc-coef"]').fill('0,9536');
+  await carteFenetre(page, 'a1').locator('[data-role="assoc-coef"]').fill('1,0487'); // C3-2b : contenu 1,0487 → coefficient 0,953561
   await expect(ecart('a1')).toContainText('+4,9 %');
   await expect(ecart('a1')).toHaveAttribute('data-fort', '0');
   await expect(carteFenetre(page, 'a8').locator('[data-role="cellule-en-trop"]')).toContainText('Article fournisseur décoché');
@@ -2131,13 +2131,13 @@ test('C9-4 (Q3 du 06/12/2026) la courbe est celle de la fiche d’un article : e
   await capturer(page, info, 'C9-4-courbe-euros');
 });
 
-test('C9-5 le champ « Coef. » reste sur chaque carte, inchangé', async ({ page }, info) => {
+test('C9-5 le champ « Contenu » (avant « Coef. ») reste sur chaque carte, à la même place', async ({ page }, info) => {
   await ouvrirEcran(page, { tables: { ...DONNEES_COURBE(), v_hausses_cartes: CARTES_BASE() } });
   await ouvrirGroupe(page);
   await courbePrete(page);
   await expect(fenetre(page).locator('[data-role="assoc-coef"]')).toHaveCount(3);
   for (const id of ['a1', 'a2', 'a8']) {
-    await expect(fenetre(page).locator('th.dg-col-coef')).toHaveText('Coef.'); // l'en-tête de la colonne (Q3 : un seul tableau)
+    await expect(fenetre(page).locator('th.dg-col-coef')).toHaveText('Contenu'); // l'en-tête de la colonne (Q3 : un seul tableau ; C3-2b : « Contenu »)
     await expect(carteFenetre(page, id).locator('[data-role="assoc-coef"]')).toHaveValue('1');
   }
   await page.waitForTimeout(700);
@@ -2215,7 +2215,7 @@ test('F10 unités mélangées : sans coefficient ni prix en unité de l’articl
   await expect(carteFenetre(page, 'a2').locator('[data-role="courbe-masquee"]')).toBeHidden();
   await carteFenetre(page, 'a2').locator('[data-role="assoc-coef"]').fill('');
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,C');
-  await expect(carteFenetre(page, 'a2').locator('[data-role="courbe-masquee"]')).toHaveText('Courbe masquée : coefficient manquant');
+  await expect(carteFenetre(page, 'a2').locator('[data-role="courbe-masquee"]')).toHaveText('Courbe masquée : contenu manquant');
   await carteFenetre(page, 'a2').locator('[data-role="assoc-coef"]').fill('1');
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
 });

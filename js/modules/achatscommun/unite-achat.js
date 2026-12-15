@@ -39,6 +39,24 @@ export function libelleUniteAchat(unite) {
 export const libelleUniteMenu = (code) => (code === 'ml' ? 'ml' : libelleUniteAchat(code));
 
 
+// C3-2b (15/12/2026) : l'en-tête du prix RAMENÉ (fiche d'un article interne, fenêtre « Groupe », Prix et hausses). Les unités de la base (002, C2) dont le mot est féminin, et les trois cas à part (u, t, h). Une unité hors de la liste : « Prix par <mot> » (jamais un genre deviné).
+const FEMININS = new Set(['palette', 'boite', 'plaque', 'planche', 'barre', 'botte', 'cartouche', 'paire']);
+const MASCULINS = new Set(['m', 'ml', 'm2', 'm3', 'cm', 'mm', 'km', 'kg', 'g', 'l', 'cl', 'sac', 'rouleau', 'lot', 'forfait', 'jour', 'ens', 'paquet', 'carton', 'seau', 'bidon', 'pot', 'tube', 'kit']);
+/** L'en-tête de la colonne du prix ramené : « Prix au m² », « Prix à l’unité », « Prix à la tonne », « Prix à la palette », « Prix par <mot> ». */
+export function libellePrixAu(unite) {
+  const code = String(unite ?? '').trim();
+  const cle = code.toLowerCase();
+  if (cle === 'u') return 'Prix à l’unité';
+  if (cle === 't') return 'Prix à la tonne';
+  if (cle === 'h') return 'Prix à l’heure';
+  const mot = libelleUniteMenu(code);
+  if (!mot) return 'Prix ramené';
+  if (FEMININS.has(cle)) return `Prix à la ${mot}`;
+  if (MASCULINS.has(cle)) return `Prix au ${mot}`;
+  return `Prix par ${mot}`;
+}
+
+
 // ------------------------------------------------------------------ Le menu « Unité » (C2)
 // Rangées ici et non dans un fichier de plus : le nombre de fichiers chargés au démarrage ne doit pas grandir (tests chargement-ecrans et chargement-accueil).
 // L'unité d'un article interne se CHOISIT dans une liste (chantier C2, 15/12/2026, consigne de Jérôme : « l'unité se choisit dans une liste déroulante partout où on la saisit »).

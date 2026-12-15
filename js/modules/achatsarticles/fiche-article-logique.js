@@ -42,6 +42,8 @@ export const BULLES_FICHE_ARTICLE = Object.freeze({
 });
 
 const n2 = (v) => Math.round(v * 100) / 100;
+/** C3-2b : le contenu d'un lien est connu si son coefficient est un nombre plus grand que 0 (la base l'exige aujourd'hui ; le cas « inconnu » est préparé). */
+export const contenuConnu = (c) => { const k = typeof c === 'string' && c.trim() !== '' ? Number(c) : c; return typeof k === 'number' && Number.isFinite(k) && k > 0; };
 const dansFenetre = (l, f) => !f || (String(l.date_prix).slice(0, 10) >= f.du && String(l.date_prix).slice(0, 10) <= f.au);
 const lignePrise = (l) => l.quantite > 0 && l.montant_ht > 0;
 /** Quantité d'une ligne en unité de l'article interne : montant ÷ prix en unité de référence de la base ; sans lui, quantité ÷ coefficient. */
@@ -74,7 +76,8 @@ export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetr
   const derniersNets = new Map(membres.map((x) => [x.article.id, chiffresPrix(enFenetre.filter((l) => l.article_fournisseur_id === x.article.id))?.prix_dernier ?? null]));
   const comparaison = comparerPrix(membres, saisies, derniersNets);
   const net = (x) => derniersNets.get(x.article.id) ?? x.stats.dernierPrix;
-  const prixDe = (x) => { const p = net(x); return p === null || p === undefined ? null : p * x.rapprochement.coefficient; };
+  // C3-2b : un contenu inconnu (coefficient absent, nul ou faux) n'a PAS de prix ramené (jamais « prix × 0 ») : la ligne reste, « – ⓘ » ; comparerPrix l'écarte déjà.
+  const prixDe = (x) => { const p = net(x); return p === null || p === undefined || !contenuConnu(x.rapprochement.coefficient) ? null : p * Number(x.rapprochement.coefficient); };
   const prixMin = comparaison ? Math.min(...comparaison.ids.map((id) => prixDe(membres.find((x) => x.article.id === id)))) : null;
   const cartes = surcouts instanceof Map ? surcouts : null;
   const rows = membres.map((x) => {
@@ -87,12 +90,13 @@ export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetr
     const ecart = compare && !moinsCher ? ecartDe(p, prixMin) : null;
     // « En trop / an » : la base compare-t-elle le même moins cher ? Le moins cher lui-même : 0 € (enTropDe, le MÊME calcul que la fenêtre « Groupe »).
     const enTrop = enTropDe({ id, moinsCher, compare, comparaison, cartes, refId, periodeMois });
+    const contenuInconnu = !contenuConnu(x.rapprochement.coefficient);
     return {
       id, lettre: l.lettre, rang: l.rang, fournisseur: x.fournisseur, designation: x.article.designation,
       // 062 : ce qui s'affiche (nom court sinon vrai nom) ; `fournisseur` et `designation` restent les vrais noms.
       fournisseurId: x.article.fournisseur_id ?? null, nomCourt: x.article.nom_court ?? null, designationAffichee: x.designationAffichee ?? x.article.designation, fournisseurAffiche: x.fournisseurAffiche ?? x.fournisseur, reference: x.article.reference ?? null, unite: x.article.unite ?? null,
       coefficient: x.rapprochement.coefficient, prixNet: net(x) ?? null, prix: p, ecart, moinsCher, depense: siennes.length ? n2(siennes.reduce((t, y) => t + y.montant_ht, 0)) : null,
-      enTrop, quantite: siennes.reduce((t, y) => t + quantiteRef(y, x.rapprochement.coefficient), 0),
+      enTrop, contenuInconnu, quantite: siennes.reduce((t, y) => t + quantiteRef(y, x.rapprochement.coefficient), 0),
       valideLe: x.rapprochement.valide_le ?? null, // C3-2a : un lien validé avant le dernier changement d'unité est marqué sur la fiche
     };
   }).sort((a, b) => a.rang - b.rang);

@@ -107,8 +107,11 @@ describe('C2.14 une seule liste (la base), une seule table de mots', () => {
     return statSync(join(RACINE, p)).isDirectory() ? fichiers(p) : p.endsWith('.js') ? [p] : [];
   });
   test('C2.14 aucune liste d’unités d’achat écrite à la main dans js/ ni functions/src (seul Devis 0.1, js/modules/devis/, garde la sienne)', () => {
+    // C3-2b : seule exception, le GENRE des mots (« Prix à la plaque », « Prix au sac ») de libellePrixAu dans unite-achat.js : ce n'est pas une liste d'unités proposées
+    // (le menu vient toujours de la base) ; une unité absente de ces listes s'écrit « Prix par <mot> ».
+    const sansGenres = (p) => (p === 'js/modules/achatscommun/unite-achat.js' ? lire(p).replace(/const (FEMININS|MASCULINS) = new Set\([^)]*\);/g, '') : lire(p));
     const fautifs = [...fichiers('js'), ...fichiers('functions/src')].filter((p) => !p.startsWith('js/modules/devis/'))
-      .filter((p) => /['"]plaque['"]/.test(lire(p)) && /['"]cartouche['"]/.test(lire(p)));
+      .filter((p) => /['"]plaque['"]/.test(sansGenres(p)) && /['"]cartouche['"]/.test(sansGenres(p)));
     assert.deepEqual(fautifs, []);
     assert.doesNotMatch(lire('js/modules/achatsarticles/logique.js'), /UNITES_PROPOSEES/);
   });

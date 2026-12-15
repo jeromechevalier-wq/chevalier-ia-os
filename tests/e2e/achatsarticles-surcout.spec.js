@@ -166,7 +166,7 @@ test('SU8 rapprocher puis enregistrer : les surcoûts sont relus sans recharger 
       { article_fournisseur_id: 'a3', periode_mois: 12, article_reference_id: 'r101', article_moins_cher_id: 'a4', surcout_an: 300, prix_dernier: 30 },
       { article_fournisseur_id: 'a4', periode_mois: 12, article_reference_id: 'r101', article_moins_cher_id: null, surcout_an: null, prix_dernier: 25 });
   });
-  await page.locator('[data-role="assoc-coef"]').nth(1).fill('0,5');
+  await page.locator('[data-role="assoc-coef"]').nth(1).fill('2'); // C3-2b : contenu 2 → coefficient 0,5
   await page.locator('[data-action="assoc-enregistrer"]').click();
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
   await expect.poll(() => lecturesDe(page, 'v_hausses_cartes')).toBe(2); // les cartes ont été relues après l'écriture
