@@ -486,3 +486,16 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     }
   });
 });
+
+describe('E12 114 (spec 10, E) : lister_articles cache, comme l’écran, un article dont toutes les lignes sont sur des factures rejetées', () => {
+  test('E12 vue v_articles_rejetes_seulement : A5 caché par défaut, montré par « toutes » ; A2 (déjà suggéré) reste listé ; vue absente : rien de caché', async () => {
+    const d = jeu();
+    d.v_articles_rejetes_seulement = [{ article_fournisseur_id: A5 }, { article_fournisseur_id: A2 }];
+    const e = service({ base: base({ donnees: d, enPlus: { v_articles_rejetes_seulement: ['article_fournisseur_id'] } }) });
+    const ids = async (args) => (await e.s.listerArticlesAchat({ email: EMAIL, ...args })).articles.map((a) => a.articleFournisseurId).sort();
+    assert.deepEqual(await ids({}), [A1, A2, A3].sort(), 'A5 caché (comme à l’écran), A2 suggéré reste');
+    assert.deepEqual(await ids({ nature: 'toutes' }), [A1, A2, A3, A4, A5].sort(), '« toutes » montre tout');
+    const sans = service({ base: base() });
+    assert.deepEqual((await sans.s.listerArticlesAchat({ email: EMAIL })).articles.map((a) => a.articleFournisseurId).sort(), [A1, A2, A3, A5].sort(), 'sans la vue (base sans 114) : rien de caché');
+  });
+});

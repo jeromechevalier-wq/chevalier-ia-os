@@ -226,6 +226,8 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_contacts_fournisseur',
   // 090 (SIA) : la nature des articles (lire_facture_achat dit la nature de chaque ligne ; les lignes sont lues par lignes_facture, déjà ouverte).
   'v_articles_nature',
+  // 114 (spec 10, E) : les articles des seules factures rejetées, cachés de lister_articles comme de l'écran.
+  'v_articles_rejetes_seulement',
   // A2-2 (15/12/2026, migration 093) : les IBAN reconnus, pour que lire_facture_achat et valider_facture_achat jugent l'IBAN comme l'écran (sinon : vert à l'écran, orange chez l'assistant).
   'v_ibans_reconnus',
   // R1 (migration 104) : l'état affiché (etatAffiche) de lister_factures_achat et lire_facture_achat, et les cases de lire_facture_achat.

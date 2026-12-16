@@ -334,20 +334,36 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ E8 : une erreur provoquée dans le rattachement ne fait pas échouer l'écriture
+-- La panne ne touche qu'UNE facture (la vraie fonction est gardée sous un autre nom le temps du test) : la facture en panne ne bloque pas la suivante et n'écrit qu'UNE
+-- ligne de journal sur trois passes (relecture Fable du 16/12/2026).
 reset role;
 begin;
+alter function public.relier_lignes_arrivee(uuid, text) rename to relier_lignes_arrivee_vraie_e8;
+create temp table e8 (id uuid);
+grant select, insert on e8 to public;
 create or replace function public.relier_lignes_arrivee(p_facture_id uuid, p_qui text) returns jsonb language plpgsql as $f$
 begin
-  raise exception 'panne provoquée pour E8' using errcode = 'P0001', detail = 'panne_e8';
+  if exists (select 1 from pg_temp.e8 where id = p_facture_id) then
+    raise exception 'panne provoquée pour E8' using errcode = 'P0001', detail = 'panne_e8';
+  end if;
+  return public.relier_lignes_arrivee_vraie_e8(p_facture_id, p_qui);
 end $f$;
+grant execute on function public.relier_lignes_arrivee(uuid, text) to porte;
 set role porte;
 select pg_temp.devant('espace-a', 'personne1@exemple.fr', 'ecran');
 do $$
-declare f uuid;
+declare f uuid; g uuid;
 begin
   f := pg_temp.fa('E8', pg_temp.s(1), jsonb_build_array(pg_temp.lg('R-CIM', 'Ciment gris', 100)));
-  perform pg_temp.egal(pg_temp.passe(), 0, 'E8 : la passe ne plante pas (la panne est notée, la facture suivante continue)');
+  insert into pg_temp.e8 values (f);
+  g := pg_temp.fa('E8-SUIVANTE', pg_temp.s(1), jsonb_build_array(pg_temp.lg('R-CIM', 'Ciment gris', 100)));
+  -- Trois passes d'UNE facture chacune (les deux factures ont la même heure d'écriture : l'ordre entre elles n'est pas fixé) : une seule est reliée, la passe ne plante pas.
+  perform pg_temp.egal(pg_temp.passe(1) + pg_temp.passe(1) + pg_temp.passe(1), 1, 'E8 : la passe ne plante pas ; la facture en panne ne bloque pas la suivante');
+  perform pg_temp.egal(pg_temp.liens(g), '1/1/0', 'E8 : la suivante est reliée');
+  perform pg_temp.egal(pg_temp.passe(1), 0, 'E8 : la facture en panne n''est pas reprise tant que ses lignes n''ont pas changé');
   perform pg_temp.egal(pg_temp.journal_arrivee(f), 'erreur:0', 'E8 : la panne est notée au journal');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where enregistrement_id = f and apres ->> 'quoi' = 'rattachement a l''arrivee'), 1,
+                       'E8 : une seule ligne de journal sur trois passes');
   perform pg_temp.egal(pg_temp.liens(f), '0/1/0', 'E8 : rien n''est relié, les lignes sont là');
   -- La réouverture d'une facture rejetée (porte) : la panne ne la fait pas échouer.
   perform public.decider_facture(f, 'refuser', null, null, 'Essai de panne', null, 'personne1@exemple.fr');
@@ -428,12 +444,18 @@ begin
   select a.article_fournisseur_id into v_art from public.lignes_facture a where a.facture_id = f and a.designation = 'Article seulement rejeté';
   select a.article_fournisseur_id into v_ciment from public.lignes_facture a where a.facture_id = f and a.designation = 'Ciment gris';
   perform pg_temp.egal(exists (select 1 from public.v_articles_rejetes_seulement where article_fournisseur_id = v_art), false, 'E12 : facture à traiter : l''article est listé');
+  perform pg_temp.egal(exists (select 1 from public.articles_a_suggerer(5000, null) x where x.article_fournisseur_id = v_art)
+                       and exists (select 1 from public.articles_a_trier_nature(5000) x where x.article_fournisseur_id = v_art), true, 'E12 : facture à traiter : l''IA le regarde');
   perform public.decider_facture(f, 'refuser', null, null, 'Pas une facture pour essai', null, 'personne1@exemple.fr');
   perform pg_temp.egal(exists (select 1 from public.v_articles_rejetes_seulement where article_fournisseur_id = v_art), true, 'E12 : facture rejetée : l''article est caché');
+  perform pg_temp.egal(exists (select 1 from public.articles_a_suggerer(5000, null) x where x.article_fournisseur_id = v_art)
+                       or exists (select 1 from public.articles_a_trier_nature(5000) x where x.article_fournisseur_id = v_art), false,
+                       'E12 : facture rejetée : ni les suggestions ni le tri des natures ne le prennent');
   perform pg_temp.egal(exists (select 1 from public.v_articles_rejetes_seulement where article_fournisseur_id = v_ciment), false, 'E12 : un article qui a aussi d''autres factures reste listé');
   perform pg_temp.egal(exists (select 1 from public.articles_fournisseur where id = v_art), true, 'E12 : rien n''est effacé');
   perform public.rouvrir_facture(f, 'Annulation du rejet pour essai', 'personne1@exemple.fr');
   perform pg_temp.egal(exists (select 1 from public.v_articles_rejetes_seulement where article_fournisseur_id = v_art), false, 'E12 : rejet annulé : l''article revient');
+  perform pg_temp.egal(exists (select 1 from public.articles_a_suggerer(5000, null) x where x.article_fournisseur_id = v_art), true, 'E12 : rejet annulé : l''IA le regarde de nouveau');
 end $$;
 
 -- ------------------------------------------------------------------ E10 : les droits, sous chaque rôle, en normal comme « comme Cloud SQL »
@@ -442,7 +464,8 @@ do $$
 declare r text; f text;
 begin
   -- Les fonctions neuves : porte seule (l'appel protégé : aussi les rôles qui écrivent des lignes ; il ne fait rien sans le droit d'écrire un article).
-  foreach f in array array['relier_lignes_arrivee(uuid, text)', 'relier_lignes_en_attente(integer)', 'essayer_rattrapage_liens_arrivee()'] loop
+  foreach f in array array['relier_lignes_arrivee(uuid, text)', 'relier_lignes_en_attente(integer)', 'essayer_rattrapage_liens_arrivee()', 'liens_arrivee_dernier(uuid)',
+                           'liens_arrivee_a_noter(uuid, jsonb)'] loop
     perform pg_temp.egal(has_function_privilege('porte', 'public.' || f, 'execute'), true, 'E10 : porte exécute ' || f);
     foreach r in array array['robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture'] loop
       perform pg_temp.egal(has_function_privilege(r, 'public.' || f, 'execute'), false, 'E10 : ' || r || ' n''exécute pas ' || f);

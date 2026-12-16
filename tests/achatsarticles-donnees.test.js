@@ -7,6 +7,7 @@ import { creerClient, PAGES_MAX, TAILLE_PAGE } from '../js/os/supabase.js';
 import { creerActions } from '../js/os/actions-metier.js';
 import { lireDonnees, lirePoids, lirePrixArticles, lireVilles, messageLecture, poidsAbsentDeLaBase, refusGardeParLaBase, COLONNES, COLONNES_PRIX_ARTICLES } from '../js/modules/achatsarticles/donnees.js';
 import { construireListe, statistiquesLignes, TEXTE_ERREUR_LECTURE, TEXTE_TRONQUE } from '../js/modules/achatsarticles/logique.js';
+import { compterSuggestionsDe, nombreSuggestions } from '../js/modules/achatsarticles/compteur-menu.js';
 import { articlesCsv, ENTETES, BOM, protegerFormule, nomFichier, exporterTout, construireCsv } from '../js/modules/achatsarticles/export.js';
 
 const BASE = ['https', '://base-essai.invalid'].join('');
@@ -377,6 +378,16 @@ describe('E12 114 (spec 10, E) : un article dont toutes les lignes sont sur des 
     const tous = await lireDonnees(clientDe(t).c, { garderHorsArticles: true });
     assert.deepEqual(tous.articles.map((a) => a.id), ['a1', 'a2', 'a3'], 'les fiches et les exports gardent tout');
     assert.equal(d.horsArticles, 0, 'le compte des frais et charges ne change pas');
+  });
+  test('E12 le chiffre « IA N » du menu (écran et serveur : compterSuggestionsDe) reste égal au filtre de la liste : un article suggéré n’est jamais caché', async () => {
+    const t = FAUSSES();
+    t.rapprochements_articles = [...t.rapprochements_articles, { article_fournisseur_id: 'a3', article_reference_id: 'r1', coefficient: '1', valide_le: null, valide_par: null, suggere_par_ia: true }];
+    t.v_articles_rejetes_seulement = [{ article_fournisseur_id: 'a2' }, { article_fournisseur_id: 'a3' }];
+    const d = await lireDonnees(clientDe(t).c);
+    assert.deepEqual(d.articles.map((a) => a.id), ['a1', 'a3'], 'a2 caché ; a3, suggéré, reste listé');
+    const menu = await compterSuggestionsDe({ lire: async (table) => ({ lignes: t[table], tronque: false }) });
+    assert.equal(menu, nombreSuggestions(d.articles, d.rapprochements), 'même nombre au menu et dans la liste');
+    assert.equal(menu, 1);
   });
   test('E12 vue absente (base sans 114) ou vide : tous les articles sont listés, sans erreur', async () => {
     const d = await lireDonnees(clientDe(FAUSSES()).c);

@@ -34,6 +34,8 @@ export const VUE_POIDS = 'v_td_articles_poids';
 export const VUE_REFUS = 'v_refus_rapprochements';
 export const VUE_RAISONS_IA = 'v_suggestions_ia_raisons';
 export const VUE_NATURES = 'v_articles_nature';
+/** 114 (spec 10, E) : les articles dont toutes les lignes sont sur des factures rejetées ; cachés de la liste par défaut, comme à l'écran (lecture de secours : vue absente = rien de caché). */
+export const VUE_REJETES = 'v_articles_rejetes_seulement';
 export const VUE_CARTES = 'v_hausses_cartes';
 export const VUE_CALCUL = 'v_hausses_calcul_surcout';
 export const VUE_PERIODE = 'v_reglages_achats';
@@ -275,6 +277,8 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       const refus = avecRefusVue ? await tout(VUE_REFUS, { colonnes: ['article_fournisseur_id', 'article_reference_id', 'refuse_par', 'refuse_le', 'par_ou'], tri: ['article_fournisseur_id', 'article_reference_id'] }) : [];
       const avecNatures = aVue(lire, VUE_NATURES, 'nature');
       const natures = avecNatures ? await tout(VUE_NATURES, { colonnes: ['article_fournisseur_id', 'nature', 'raison'], filtres: [['nature', 'in.(frais,charge)']], tri: ['article_fournisseur_id'] }) : [];
+      const rejetes = aVue(lire, VUE_REJETES, 'article_fournisseur_id')
+        ? new Set((await tout(VUE_REJETES, { colonnes: ['article_fournisseur_id'], tri: ['article_fournisseur_id'] })).map((x) => x.article_fournisseur_id)) : new Set();
       const lectureRaisons = await lireRaisonsIa(lire);
       if (lectureRaisons?.coupe) coupe = true;
       const periodeMois = await lirePeriode(lire);
@@ -317,6 +321,8 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       // Filtres (mêmes mots que l'écran ; `nature` par défaut : les frais et charges pas encore traités sont masqués, comme l'écran).
       if (nature === 'article') liste = liste.filter((x) => x.nature === 'article' || dejaTraites.has(x.a.id));
       else if (nature !== 'toutes') liste = liste.filter((x) => x.nature === nature);
+      // 114 : un article des seules factures rejetées n'est pas listé (sauf « toutes », et sauf s'il est déjà rapproché ou suggéré : même règle que l'écran).
+      if (nature !== 'toutes') liste = liste.filter((x) => !rejetes.has(x.a.id) || dejaTraites.has(x.a.id));
       if (etat) liste = liste.filter((x) => x.etat === etat);
       if (poids) liste = liste.filter((x) => (poidsParArticle.get(x.a.id)?.classe ?? 'C') === poids);
       if (recherche) {

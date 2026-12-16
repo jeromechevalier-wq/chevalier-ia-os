@@ -24,6 +24,8 @@
 --   4. relier_lignes_en_attente(limite) : la PASSE de la routine de lecture (voie « routine » du serveur, rôle porte, 50 factures par passe) : les factures « à valider » dont
 --      une ligne non vide, écrite DEPUIS l'installation, n'a pas de lien, et dont le fournisseur est reconnu par son SIREN. Les lignes écrites AVANT l'installation ne sont prises
 --      que si l'interrupteur du rattrapage est allumé (point 1). Idempotente (une facture reliée sort de la liste). Jamais une facture rejetée.
+--      Une facture en ÉCHEC (erreur, article introuvable) n'est reprise que si ses lignes changent, ou au plus une fois par jour ; le journal ne répète jamais le même
+--      résultat (liens_arrivee_dernier, liens_arrivee_a_noter ; relecture Fable du 16/12/2026).
 --   5. essayer_rattrapage_liens_arrivee() : l'ESSAI À BLANC du rattrapage (fonction stable, rien n'est écrit) : factures et lignes à relier, articles qui seraient CRÉÉS,
 --      factures dont le fournisseur n'est pas reconnu, état de l'interrupteur. Une estimation : deux lignes de même contenu ne créent qu'un article.
 --   6. remplacer_lignes_facture (100), relecture_remplacer_lignes (074), relecture_fond_remplacer_lignes (089), rouvrir_facture (005) recopiées depuis leur DERNIÈRE définition :
@@ -35,6 +37,7 @@
 --        (et que la nouvelle ligne n'a pas déjà de lien) ; les autres nouvelles lignes sont reliées par la règle de l'arrivée. Décision prise seul (à relire par Fable).
 --   7. Deux vues (security_invoker, calcul simple) : v_factures_liens_articles (par facture : lignes, lignes reliées, non reliées et pourquoi, pour la PR LF : « – ⓘ Lignes pas
 --      encore reliées aux articles ») et v_articles_rejetes_seulement (les articles dont toutes les lignes en cours reliées sont sur des factures rejetées : la liste Articles les cache).
+--   7 bis. articles_a_suggerer et articles_a_trier_nature (090, recopiées mot pour mot) ne prennent plus les articles des seules factures rejetées (comme la liste Articles).
 --   8. Droits : porte seule exécute relier_lignes_arrivee, relier_lignes_en_attente et essayer_rattrapage_liens_arrivee, et lit les deux vues ; relier_lignes_arrivee_si_permis est
 --      exécutable par les rôles qui exécutent les quatre fonctions du point 6 (porte, robot_reflets, indicateurs, robot_lecture : elle ne fait rien sans le droit d'écrire).
 --      AUCUN droit neuf sur articles_fournisseur, lignes_facture_articles ni fournisseurs.
@@ -42,7 +45,7 @@
 -- compare le contenu de TOUTES les vues de chiffres avant et après qu'une facture « à traiter » reçoit ses liens).
 --
 -- EN-TÊTE DE MISE EN SERVICE (à relire avant d'installer) :
---   (1) Après 104. APRÈS UN REJEU DE 100, 074, 089, 075 OU 005 : REJOUER 114 (elles remettent les anciennes définitions des fonctions du point 6).
+--   (1) Après 104. APRÈS UN REJEU DE 100, 090, 074, 089, 075 OU 005 : REJOUER 114 (elles remettent les anciennes définitions des fonctions du point 6).
 --   (2) Après tout rejeu de 007 (droits des robots) : rejouer 114 (ses « revoke » reprennent les droits que 007 redonne).
 --   (3) scripts/114-revenir.sql remet les définitions d'avant des quatre fonctions et retire les fonctions et vues neuves. Les liens déjà faits RESTENT (aucune ligne effacée) : ils
 --       sont ceux que l'acceptation aurait faits ; une facture rejetée ensuite les garde (cachés par l'écran tant que la vue existe).
@@ -55,8 +58,9 @@ do $$ begin
      or to_regprocedure('public.relecture_fond_remplacer_lignes(uuid, jsonb, text)') is null or to_regprocedure('public.relecture_remplacer_lignes(uuid, jsonb, text)') is null
      or to_regprocedure('public.designation_est_vide(text)') is null or to_regprocedure('public.reference_utile(uuid, text, text)') is null
      or to_regprocedure('public.factures_recaler_cles(uuid)') is null or to_regprocedure('public.remplir_mode_emploi()') is null
-     or to_regprocedure('public.structure_debut()') is null or to_regprocedure('public.preparer_espaces()') is null then
-    raise exception '114 demande les migrations 104 (état des factures), 100 (affectations), 089 (relecture à fond), 074 (relecture), 075 (lignes corrigées) et 073 (références)';
+     or to_regprocedure('public.structure_debut()') is null or to_regprocedure('public.preparer_espaces()') is null
+     or to_regprocedure('public.articles_a_suggerer(integer, uuid)') is null or to_regprocedure('public.articles_a_trier_nature(integer)') is null then
+    raise exception '114 demande les migrations 104 (état des factures), 100 (affectations), 090 (suggestions de l''IA), 089 (relecture à fond), 074 (relecture), 075 (lignes corrigées) et 073 (références)';
   end if;
 end $$;
 
@@ -74,6 +78,33 @@ comment on function public.rattrapage_liens_arrivee_actif() is 'L''interrupteur 
 
 -- La passe de la routine cherche les lignes récentes sans lien : un index sur la date d'écriture des lignes en cours.
 create index if not exists lignes_facture_lues_cree_idx on public.lignes_facture_lues (espace_id, cree_le) where archive_le is null;
+
+-- Le DERNIER résultat noté au journal pour une facture (apres + quand), ou nul. Sert à ne pas réessayer sans fin une facture en échec et à ne pas répéter la même ligne de
+-- journal (relecture Fable du 16/12/2026).
+create or replace function public.liens_arrivee_dernier(p_facture_id uuid) returns jsonb
+language sql stable
+set search_path = public, pg_temp as $$
+  select j.apres || jsonb_build_object('quand', j.quand)
+    from public.journal_modifications j
+   where j.table_nom = 'lignes_facture' and j.enregistrement_id = p_facture_id and j.action = 'modification'
+     and j.apres ->> 'quoi' = 'rattachement a l''arrivee'
+   order by j.quand desc, j.id desc
+   limit 1
+$$;
+comment on function public.liens_arrivee_dernier(uuid) is 'Le dernier résultat du rattachement à l''arrivée noté au journal pour une facture (raison, reliees, non_reliees, quand), ou nul.';
+
+-- Faut-il noter ce résultat ? Oui s'il relie quelque chose, ou si sa raison ou son nombre de lignes non reliées diffère du dernier noté (sinon la même ligne reviendrait à chaque
+-- passage de la routine).
+create or replace function public.liens_arrivee_a_noter(p_facture_id uuid, p_rendu jsonb) returns boolean
+language sql stable
+set search_path = public, pg_temp as $$
+  select coalesce((p_rendu ->> 'reliees')::int, 0) > 0
+      or d is null
+      or (d ->> 'raison') is distinct from (p_rendu ->> 'raison')
+      or (d ->> 'non_reliees') is distinct from (p_rendu ->> 'non_reliees')
+    from (select public.liens_arrivee_dernier(p_facture_id) as d) x
+$$;
+comment on function public.liens_arrivee_a_noter(uuid, jsonb) is 'Vrai si le résultat du rattachement à l''arrivée est nouveau (quelque chose de relié, ou une raison différente de la dernière notée).';
 
 -- ------------------------------------------------------------------ 2. Relier les lignes d'une facture à l'arrivée
 create or replace function public.relier_lignes_arrivee(p_facture_id uuid, p_qui text) returns jsonb
@@ -107,7 +138,9 @@ begin
   if v_n_four <> 1 then
     v_raison := case when v_n_four = 0 then 'fournisseur_inconnu' else 'fournisseur_ambigu' end;
     v_rendu := jsonb_build_object('reliees', 0, 'non_reliees', v_non, 'raison', v_raison);
-    perform public.journaliser_modification('lignes_facture', p_facture_id, 'modification', p_qui, null, null, v_rendu || jsonb_build_object('quoi', 'rattachement a l''arrivee'));
+    if public.liens_arrivee_a_noter(p_facture_id, v_rendu) then
+      perform public.journaliser_modification('lignes_facture', p_facture_id, 'modification', p_qui, null, null, v_rendu || jsonb_build_object('quoi', 'rattachement a l''arrivee'));
+    end if;
     return v_rendu;
   end if;
   perform pg_advisory_xact_lock(hashtextextended('articles:' || v_four::text, 0));   -- même verrou que le rattachement à l'acceptation
@@ -130,7 +163,7 @@ begin
   v_non := v_sans_designation + v_introuvables;
   v_raison := case when v_introuvables > 0 then 'article_introuvable' when v_sans_designation > 0 then 'ligne_sans_designation' end;
   v_rendu := jsonb_build_object('reliees', v_reliees, 'non_reliees', v_non, 'raison', v_raison);
-  if v_reliees > 0 or v_non > 0 then
+  if (v_reliees > 0 or v_non > 0) and public.liens_arrivee_a_noter(p_facture_id, v_rendu) then
     perform public.journaliser_modification('lignes_facture', p_facture_id, 'modification', p_qui, null, null,
       v_rendu || jsonb_build_object('fournisseur_id', v_four, 'quoi', 'rattachement a l''arrivee'));
   end if;
@@ -158,8 +191,10 @@ begin
     perform set_config('app.liens_arrivee', '', true);
     v_rendu := jsonb_build_object('reliees', 0, 'non_reliees', null, 'raison', 'erreur');
     begin
+      if public.liens_arrivee_a_noter(p_facture_id, v_rendu) then
       perform public.journaliser_modification('lignes_facture', p_facture_id, 'modification', v_qui, null, null,
         v_rendu || jsonb_build_object('erreur', v_etat || ' ' || left(coalesce(v_message, ''), 200), 'quoi', 'rattachement a l''arrivee'));
+      end if;
     exception when others then
       null;   -- le journal lui-même refuse : rien de plus (l'écriture de l'appelant continue)
     end;
@@ -178,7 +213,7 @@ begin
   v_depuis := case when public.rattrapage_liens_arrivee_actif() then '-infinity'::timestamptz else public.liens_arrivee_installee_le() end;
   for v_id in
     select x.facture_id from (
-      select l.facture_id, min(l.cree_le) as quand
+      select l.facture_id, min(l.cree_le) as quand, max(l.cree_le) as derniere
         from public.lignes_facture_lues l
         join public.factures_identite i on i.id = l.facture_id
        where l.archive_le is null and l.cree_le >= v_depuis
@@ -188,6 +223,12 @@ begin
          and not exists (select 1 from public.lignes_facture_articles a where a.ligne_id = l.id and a.archive_le is null)
        group by l.facture_id) x
      where public.statut_facture_ia(x.facture_id) = 'a_valider'
+       -- Une facture en ÉCHEC (erreur, article introuvable) n'est reprise que si ses lignes ont changé depuis, ou au plus une fois par jour : elle ne bloque pas les suivantes et
+       -- n'écrit pas une ligne de journal à chaque passage (relecture Fable du 16/12/2026).
+       and not exists (select 1 from (select public.liens_arrivee_dernier(x.facture_id) as d) y
+                        where y.d ->> 'raison' in ('erreur', 'article_introuvable')
+                          and (y.d ->> 'quand')::timestamptz >= x.derniere
+                          and (y.d ->> 'quand')::timestamptz > now() - interval '1 day')
      order by x.quand, x.facture_id
      limit greatest(1, least(coalesce(p_limite, 50), 200))
   loop
@@ -460,6 +501,63 @@ select a.article_fournisseur_id
 having bool_and(x.decision is not distinct from 'refuser');
 comment on view public.v_articles_rejetes_seulement is 'Les articles dont toutes les lignes reliées sont sur des factures rejetées : cachés de la liste Articles (décision du 16/12/2026), rien n''est effacé.';
 
+-- ------------------------------------------------------------------ 7 bis. Les suggestions de l'IA ne regardent pas les articles des seules factures rejetées (relecture Fable du 16/12/2026)
+-- articles_a_suggerer et articles_a_trier_nature : le texte de 090 MOT POUR MOT, plus une condition (« not exists » dans v_articles_rejetes_seulement). Même signature : les droits de
+-- 090 restent (porte seule). scripts/114-revenir.sql remet le texte de 090.
+create or replace function public.articles_a_suggerer(p_limite integer default 5000, p_passe uuid default null)
+returns table(article_fournisseur_id uuid, fournisseur text, fournisseur_court text, reference text, designation text, nom_court text, unite text, unite_normalisee text,
+              prix_unitaire_ht numeric, nb_lignes integer, depense_ht numeric, regarde_le timestamptz)
+language sql stable
+set search_path = public, pg_temp as $$
+  with dernier_prix as (
+    select distinct on (l.article_fournisseur_id) l.article_fournisseur_id as aid, l.prix_net
+      from public.v_td_prix_lignes l
+     where l.article_fournisseur_id is not null
+     order by l.article_fournisseur_id, l.date_prix desc, l.ligne_id
+  ), regarde as (
+    select la.article_fournisseur_id as aid, max(l.reserve_le) as le
+      from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id and l.espace_id = la.espace_id
+     where l.etat = 'fait' group by la.article_fournisseur_id
+  ), pris as (
+    select la.article_fournisseur_id as aid
+      from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id and l.espace_id = la.espace_id
+     where p_passe is not null and la.passe_id = p_passe and l.etat in ('reserve', 'fait', 'abandonne')
+    union
+    select la.article_fournisseur_id
+      from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id and l.espace_id = la.espace_id
+     where p_passe is not null and la.passe_id = p_passe and l.etat = 'a_refaire'
+     group by la.article_fournisseur_id having count(*) >= 2
+  )
+  select a.id, f.nom::text, f.nom_court::text, a.reference::text, a.designation::text, a.nom_court::text, a.unite::text, a.unite_normalisee::text,
+         dp.prix_net::numeric, coalesce(w.nb_factures_12_mois, 0)::integer, coalesce(w.achete_ht_12_mois, 0)::numeric, rg.le
+    from public.articles_fournisseur a
+    join public.fournisseurs f on f.id = a.fournisseur_id
+    left join public.v_td_articles_poids w on w.article_fournisseur_id = a.id
+    left join dernier_prix dp on dp.aid = a.id
+    left join regarde rg on rg.aid = a.id
+   where not exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = a.id)
+     and coalesce(a.nature_choisie, a.nature_proposee, 'article') = 'article'
+     and a.id not in (select aid from pris)
+     and not exists (select 1 from public.v_articles_rejetes_seulement x where x.article_fournisseur_id = a.id)   -- 114 : jamais un article des seules factures rejetées
+   order by rg.le nulls first, coalesce(w.achete_ht_12_mois, 0) desc, coalesce(w.nb_factures_12_mois, 0) desc, a.id
+   limit least(greatest(coalesce(p_limite, 5000), 1), 5000)
+$$;
+
+create or replace function public.articles_a_trier_nature(p_limite integer default 5000)
+returns table(article_fournisseur_id uuid, designation text, vend text, nb_lignes integer, nb_lignes_sans_quantite_ni_prix integer)
+language sql stable
+set search_path = public, pg_temp as $$
+  select a.id, a.designation::text, f.vend::text,
+         (select count(*)::integer from public.lignes_facture l where l.article_fournisseur_id = a.id),
+         (select count(*)::integer from public.lignes_facture l where l.article_fournisseur_id = a.id and l.quantite is null and l.prix_unitaire_ht is null)
+    from public.articles_fournisseur a join public.fournisseurs f on f.id = a.fournisseur_id
+   where a.nature_choisie is null and a.nature_proposee is null
+     and not exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = a.id)
+     and not exists (select 1 from public.v_articles_rejetes_seulement x where x.article_fournisseur_id = a.id)   -- 114 : jamais un article des seules factures rejetées
+   order by a.id
+   limit least(greatest(coalesce(p_limite, 5000), 1), 5000)
+$$;
+
 -- ------------------------------------------------------------------ 8. Les droits (007 redonne tout à n8n et aux indicateurs : ces « revoke » le reprennent à CHAQUE passage)
 revoke all on public.v_factures_liens_articles, public.v_articles_rejetes_seulement from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
 grant select on public.v_factures_liens_articles, public.v_articles_rejetes_seulement to porte;
@@ -467,12 +565,12 @@ do $$
 declare f text;
 begin
   foreach f in array array['liens_arrivee_installee_le()', 'rattrapage_liens_arrivee_actif()', 'relier_lignes_arrivee(uuid, text)', 'relier_lignes_arrivee_si_permis(uuid, text)',
-                           'relier_lignes_en_attente(integer)', 'essayer_rattrapage_liens_arrivee()'] loop
+                           'relier_lignes_en_attente(integer)', 'essayer_rattrapage_liens_arrivee()', 'liens_arrivee_dernier(uuid)', 'liens_arrivee_a_noter(uuid, jsonb)'] loop
     execute format('revoke all on function public.%s from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture', f);
   end loop;
   -- La personne et la routine (rôle porte) : relier, la passe, l'essai, les repères.
   foreach f in array array['liens_arrivee_installee_le()', 'rattrapage_liens_arrivee_actif()', 'relier_lignes_arrivee(uuid, text)', 'relier_lignes_en_attente(integer)',
-                           'essayer_rattrapage_liens_arrivee()'] loop
+                           'essayer_rattrapage_liens_arrivee()', 'liens_arrivee_dernier(uuid)', 'liens_arrivee_a_noter(uuid, jsonb)'] loop
     execute format('grant execute on function public.%s to porte', f);
   end loop;
   -- L'appel protégé : par tous les rôles qui exécutent les quatre fonctions recopiées (il ne fait rien sans le droit d'écrire un article).

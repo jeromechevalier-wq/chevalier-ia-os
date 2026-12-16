@@ -6,7 +6,13 @@
 --      v_factures_liens_articles, v_articles_rejetes_seulement) : la routine voit la passe absente et ne fait plus rien ; l'écran Articles lit la vue en lecture de secours
 --      (sans elle, il montre tout, comme avant). Les deux repères (liens_arrivee_installee_le, rattrapage_liens_arrivee_actif) et l'index restent : une réinstallation garde
 --      la même heure d'installation et l'état de l'interrupteur.
+--   3. articles_a_suggerer et articles_a_trier_nature reprennent le texte de 090 (les articles des seules factures rejetées y reviennent) ; les deux aides du journal
+--      (liens_arrivee_dernier, liens_arrivee_a_noter) sont retirées.
 --   Les liens déjà faits RESTENT : ce sont ceux que l'acceptation aurait faits (elle les refait ou les corrige au choix de l'agence).
+--   ATTENTION (relecture Fable du 16/12/2026) : le refus « relecture_association » revient avec les relectures d'avant. Une facture « à traiter » dont les lignes ont été
+--   reliées à l'arrivée sera alors REFUSÉE par la relecture (et la relecture à fond) tant que ses lignes ont un lien qui ne se retrouve pas. Le serveur garde la clé
+--   relecture_association (relecture-facture.js, relecture-fond.js) : le refus est dit en mots, rien ne casse. Si ces relectures comptent, archiver d'abord ces liens à part
+--   (requête à écrire au cas par cas, avec l'accord de Jérôme) : ce script n'écrit aucune ligne.
 -- Pour tout remettre : migrations/114_liens_articles_arrivee.sql (rejouable).
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
@@ -218,11 +224,66 @@ end $$;
 
 
 -- 2. Les fonctions et les vues neuves (aucune ligne n'est retirée : ce sont des calculs).
+-- 090 mot pour mot (avant les drops : elles lisent v_articles_rejetes_seulement).
+create or replace function public.articles_a_suggerer(p_limite integer default 5000, p_passe uuid default null)
+returns table(article_fournisseur_id uuid, fournisseur text, fournisseur_court text, reference text, designation text, nom_court text, unite text, unite_normalisee text,
+              prix_unitaire_ht numeric, nb_lignes integer, depense_ht numeric, regarde_le timestamptz)
+language sql stable
+set search_path = public, pg_temp as $$
+  with dernier_prix as (
+    select distinct on (l.article_fournisseur_id) l.article_fournisseur_id as aid, l.prix_net
+      from public.v_td_prix_lignes l
+     where l.article_fournisseur_id is not null
+     order by l.article_fournisseur_id, l.date_prix desc, l.ligne_id
+  ), regarde as (
+    select la.article_fournisseur_id as aid, max(l.reserve_le) as le
+      from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id and l.espace_id = la.espace_id
+     where l.etat = 'fait' group by la.article_fournisseur_id
+  ), pris as (
+    select la.article_fournisseur_id as aid
+      from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id and l.espace_id = la.espace_id
+     where p_passe is not null and la.passe_id = p_passe and l.etat in ('reserve', 'fait', 'abandonne')
+    union
+    select la.article_fournisseur_id
+      from public.suggestions_ia_lots_articles la join public.suggestions_ia_lots l on l.id = la.lot_id and l.espace_id = la.espace_id
+     where p_passe is not null and la.passe_id = p_passe and l.etat = 'a_refaire'
+     group by la.article_fournisseur_id having count(*) >= 2
+  )
+  select a.id, f.nom::text, f.nom_court::text, a.reference::text, a.designation::text, a.nom_court::text, a.unite::text, a.unite_normalisee::text,
+         dp.prix_net::numeric, coalesce(w.nb_factures_12_mois, 0)::integer, coalesce(w.achete_ht_12_mois, 0)::numeric, rg.le
+    from public.articles_fournisseur a
+    join public.fournisseurs f on f.id = a.fournisseur_id
+    left join public.v_td_articles_poids w on w.article_fournisseur_id = a.id
+    left join dernier_prix dp on dp.aid = a.id
+    left join regarde rg on rg.aid = a.id
+   where not exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = a.id)
+     and coalesce(a.nature_choisie, a.nature_proposee, 'article') = 'article'
+     and a.id not in (select aid from pris)
+   order by rg.le nulls first, coalesce(w.achete_ht_12_mois, 0) desc, coalesce(w.nb_factures_12_mois, 0) desc, a.id
+   limit least(greatest(coalesce(p_limite, 5000), 1), 5000)
+$$;
+
+create or replace function public.articles_a_trier_nature(p_limite integer default 5000)
+returns table(article_fournisseur_id uuid, designation text, vend text, nb_lignes integer, nb_lignes_sans_quantite_ni_prix integer)
+language sql stable
+set search_path = public, pg_temp as $$
+  select a.id, a.designation::text, f.vend::text,
+         (select count(*)::integer from public.lignes_facture l where l.article_fournisseur_id = a.id),
+         (select count(*)::integer from public.lignes_facture l where l.article_fournisseur_id = a.id and l.quantite is null and l.prix_unitaire_ht is null)
+    from public.articles_fournisseur a join public.fournisseurs f on f.id = a.fournisseur_id
+   where a.nature_choisie is null and a.nature_proposee is null
+     and not exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = a.id)
+   order by a.id
+   limit least(greatest(coalesce(p_limite, 5000), 1), 5000)
+$$;
+
 drop view if exists public.v_factures_liens_articles;
 drop view if exists public.v_articles_rejetes_seulement;
 drop function if exists public.relier_lignes_en_attente(integer);
 drop function if exists public.essayer_rattrapage_liens_arrivee();
 drop function if exists public.relier_lignes_arrivee_si_permis(uuid, text);
 drop function if exists public.relier_lignes_arrivee(uuid, text);
+drop function if exists public.liens_arrivee_a_noter(uuid, jsonb);
+drop function if exists public.liens_arrivee_dernier(uuid);
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;
