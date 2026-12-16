@@ -18,6 +18,9 @@ export const TABLE_AGENCES_FICHE = 'etablissements_fournisseur';
 export const COLONNES_AGENCES_FICHE = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
 /** PR A18 (migration 021) : l'e-mail saisi d'un fournisseur, lu À PART (colonne absente avant 021, et chez Supabase) : un échec ne casse jamais la liste. */
 export const COLONNES_EMAILS = ['id', 'email'];
+/** Migration 110 (spec 13, PR 13a) : par fournisseur, ce que changerait « Ce fournisseur vend » (confirmation de la fiche). Nom posé ici dès 13a (ouverte à l'écran par la porte) ;
+ *  lue par la PR 13b (lecture À PART, de secours, comme les e-mails). Colonnes : fournisseur_id, articles_listes, articles_ranges, articles_retires_par_reglage. */
+export const VUE_EFFET_VEND = 'v_fournisseurs_effet_vend';
 /** Mode d'emploi de la base (migration 013) : lu par la porte comme les autres tables (liste LECTURES_NAVIGATEUR). */
 export const TABLE_MODE_OBJETS = 'mode_emploi_objets';
 export const TABLE_MODE_CHAMPS = 'mode_emploi_champs';
