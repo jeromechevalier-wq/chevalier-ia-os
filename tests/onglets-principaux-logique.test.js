@@ -175,22 +175,23 @@ describe('Onglets principaux : dernière liste vue, définition stricte (OP4, OP
 describe('Un seul onglet principal à la fois (seconde décision du 16/12/2026)', () => {
   test('OP1 (un seul) page de la liste des factures, « Nouvelles factures » ou facture seule : seulement « Factures », même si la dernière liste était « Fournisseurs »', () => {
     for (const route of ['achatsfactures/liste', 'achatsfactures/liste/a-examiner', 'achatsfactures/examiner/fa1']) {
-      assert.deepEqual(ids(op({ famille: 'fournisseurs', route, dernierPrincipal: 'fournisseurs' })), ['factures'], route);
+      assert.deepEqual(ids(op({ famille: 'fournisseurs', route, principalDOrigine: 'fournisseurs' })), ['factures'], route);
     }
   });
   test('OP2 (un seul) page de la liste des fournisseurs : seulement « Fournisseurs », même si la dernière liste était « Factures »', () => {
-    assert.deepEqual(ids(op({ famille: 'fournisseurs', route: 'achatsfournisseurs/liste', dernierPrincipal: 'factures' })), ['fournisseurs']);
+    assert.deepEqual(ids(op({ famille: 'fournisseurs', route: 'achatsfournisseurs/liste', principalDOrigine: 'factures' })), ['fournisseurs']);
   });
-  test('OP3 (un seul) onglet de chose actif : celui de la liste d’où l’on vient, non surligné ; sa dernière liste vue est gardée', () => {
+  test('OP3 (un seul) onglet de chose actif : celui de la liste d’où CET onglet a été ouvert, non surligné ; sa dernière liste vue est gardée', () => {
     const route = 'achatsfactures/fournisseur/f1/fa1';
-    const depuisFactures = op({ famille: 'fournisseurs', route, actif: true, dernierPrincipal: 'factures', derniereListe: { factures: 'achatsfactures/liste/a-examiner' } });
+    const depuisFactures = op({ famille: 'fournisseurs', route, actif: true, principalDOrigine: 'factures', derniereListe: { factures: 'achatsfactures/liste/a-examiner' } });
     assert.deepEqual(ids(depuisFactures), ['factures']);
     assert.deepEqual(surlignes(depuisFactures), []);
     assert.equal(depuisFactures[0].route, 'achatsfactures/liste/a-examiner');
-    assert.deepEqual(ids(op({ famille: 'fournisseurs', route, actif: true, dernierPrincipal: 'fournisseurs' })), ['fournisseurs']);
-    // une dernière liste d'une AUTRE famille ne compte pas : repli sur l'entrée du menu de la chose
-    assert.deepEqual(ids(op({ famille: 'fournisseurs', route, actif: true, dernierPrincipal: 'chantiers' })), ['fournisseurs']);
-    // les onglets de chose ne changent pas : 3 factures sous 2 fournisseurs = 2 onglets pères, 2 et 1 sous-onglets de facture
+    assert.deepEqual(ids(op({ famille: 'fournisseurs', route, actif: true, principalDOrigine: 'fournisseurs' })), ['fournisseurs']);
+    // une origine d'une AUTRE famille ou inconnue ne compte pas : repli sur l'entrée du menu de la chose
+    assert.deepEqual(ids(op({ famille: 'fournisseurs', route, actif: true, principalDOrigine: 'chantiers' })), ['fournisseurs']);
+    assert.deepEqual(ids(op({ famille: 'fournisseurs', route, actif: true, principalDOrigine: null })), ['fournisseurs']);
+    // (indicatif, pas une preuve de la coque : le magasin seul) 3 factures sous 2 fournisseurs = 2 onglets pères, 2 et 1 sous-onglets de facture ; la preuve est l'e2e OP3
     const m = creerMagasinPostes();
     for (const r of ['achatsfactures/fournisseur/f1/fa1', 'achatsfactures/fournisseur/f1/fa2', 'achatsfactures/fournisseur/f2/fa3']) appliquerRoute(m, r, ctx);
     const peres = m.liste('fournisseurs');
@@ -198,9 +199,9 @@ describe('Un seul onglet principal à la fois (seconde décision du 16/12/2026)'
     assert.deepEqual(peres.map((p) => p.sous.map((x) => x.cle)), [['facture:fa1', 'facture:fa2'], ['facture:fa3']]);
   });
   test('OP4 (un seul) Chantiers et Articles ne changent pas : leur unique onglet, surligné sur la liste, non surligné sur une chose', () => {
-    assert.deepEqual(ids(op({ famille: 'chantiers', route: 'achatschantiers/liste', dernierPrincipal: 'factures' })), ['chantiers']);
+    assert.deepEqual(ids(op({ famille: 'chantiers', route: 'achatschantiers/liste', principalDOrigine: 'factures' })), ['chantiers']);
     assert.deepEqual(surlignes(op({ famille: 'chantiers', route: 'achatschantiers/chantier/c1', actif: true })), []);
-    assert.deepEqual(ids(op({ famille: 'articles', route: 'achatsarticles/article/a1', actif: true, dernierPrincipal: 'fournisseurs' })), ['articles']);
+    assert.deepEqual(ids(op({ famille: 'articles', route: 'achatsarticles/article/a1', actif: true, principalDOrigine: 'fournisseurs' })), ['articles']);
   });
   test('principalDePage : par début d’adresse, « Négociations » compte pour « Fournisseurs », rien hors des listes', () => {
     assert.equal(principalDePage('achatsfactures/liste/a-examiner'), 'factures');

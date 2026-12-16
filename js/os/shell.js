@@ -486,13 +486,14 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   const familleCourante = () => { try { return familleAffichee(magasinPostes, routeCourante, accueil || null); } catch { return null; } };
   // Onglets principaux (16/12/2026) : la dernière liste vue de chaque onglet principal (en mémoire seulement, rien au rechargement ; seulement une entrée du menu : `listeARetenir`).
   const dernieresListes = {};
-  let dernierPrincipal = null; // un seul onglet principal (16/12/2026) : celui de la dernière page affichée sans onglet de chose actif (`principalDePage`)
+  // Clé d'onglet de chose -> chemin de l'entrée du menu allumée quand il s'est ouvert : sert au menu de gauche (`entreesAllumees`) ET à l'onglet principal (un seul, 16/12/2026), pour qu'ils disent la même chose.
+  const originesOnglets = new Map();
   const dessinerPostes = () => {
     try {
       const famille = familleCourante();
       const postes = famille ? magasinPostes.liste(famille) : [];
       const actif = magasinPostes.actif();
-      const principaux = ongletsPrincipaux({ famille, route: routeCourante, actif: Boolean(actif), entrees: descriptionsEntrees(), derniereListe: dernieresListes, lienDe: (x) => lien(x), dernierPrincipal });
+      const principaux = ongletsPrincipaux({ famille, route: routeCourante, actif: Boolean(actif), entrees: descriptionsEntrees(), derniereListe: dernieresListes, lienDe: (x) => lien(x), principalDOrigine: actif ? principalDePage(originesOnglets.get(actif.cle) ?? null) : null });
       barrePostes.maj(postes, actif?.cle ?? null, principaux);
       coquille?.classList.toggle('sans-postes', postes.length === 0 && principaux.length === 0);
     } catch (e) { console.warn('onglets : barre non mise à jour', e?.message); }
@@ -653,7 +654,6 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   };
   window.addEventListener('hashchange', surDepart);
 
-  const originesOnglets = new Map(); // clé d'onglet de chose -> chemin de l'entrée du menu allumée quand il s'est ouvert
   let entreeAllumee = null; // l'entrée allumée par la dernière page affichée
   function activer(route) {
     // Décisions 7 et 8 (05/12/2026) : la recherche du haut et le « + » sont sur TOUTES les pages ; seules les « applications de module » (en-tête à elles) n'ont pas la barre.
@@ -702,7 +702,6 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       if (r.action === 'erreur') console.warn('onglets : règle non appliquée', r.message);
       const retenue = listeARetenir(routeCourante, descriptionsEntrees());
       if (retenue) dernieresListes[retenue.id] = retenue.route;
-      if (!magasinPostes.actif()) dernierPrincipal = principalDePage(routeCourante);
     } catch (e) { console.warn('onglets : erreur', e?.message); }
     postesDeEcran.rangerEtatEnAttente();
     dessinerPostes();

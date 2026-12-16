@@ -270,8 +270,7 @@ test('OP13 une facture ouverte seule (Examiner) : la rangée Fournisseurs s’af
 });
 
 test('OP14 lisible en clair et en sombre : même apparence que l’onglet de travail actif ; au clavier, l’onglet principal prend le focus, Entrée l’ouvre, contour de focus visible', async ({ page }) => {
-  await ouvrirFournisseur(page, 'Alpha Matériaux');
-  const fonds = [];
+  const fonds = []; // l'onglet du fournisseur est ouvert depuis « Factures » (son onglet principal sera « Factures », d'accord avec le menu)
   for (const theme of ['premier', 'second']) {
     await clicMenu(page, 'achatsfactures/liste');
     const sPrinc = await styleActif(principal(page, 'Factures'));

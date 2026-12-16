@@ -129,11 +129,12 @@ export function listeARetenir(route, entrees = []) {
  * Un onglet n'existe que si son entrée du menu existe (chemin EXACT) ; son nom est le libellé de cette entrée (sinon le nom par défaut) ;
  * il est surligné seulement si AUCUN onglet de chose n'est actif et que la route commence par un de ses débuts d'adresse.
  * UN SEUL onglet principal à la fois (décision de Jérôme du 16/12/2026, seconde demande : « si je clique sur facture, je veux qu'un onglet principal facture ») : sans onglet de chose actif,
- * celui dont un début d'adresse correspond à la page ; avec un onglet de chose actif (ou aucune correspondance), celui de la dernière liste affichée (`dernierPrincipal`, voir `principalDePage`),
- * à défaut celui de l'entrée du menu de la chose (`entreeMenu` de POSTES_DE_CHOSE), à défaut le premier. Les onglets de chose et leurs sous-onglets ne changent pas.
- *  dernierPrincipal : l'id de l'onglet principal de la dernière page affichée sans onglet de chose actif (null : inconnu).
+ * celui dont un début d'adresse correspond à la page ; avec un onglet de chose actif (ou aucune correspondance), celui de la liste d'où CET onglet a été ouvert (`principalDOrigine`),
+ * à défaut celui de l'entrée du menu de la chose (`entreeMenu` de POSTES_DE_CHOSE), à défaut le premier : la même règle que l'entrée allumée du menu de gauche (`entreesAllumees`, origine puis repli).
+ * Les onglets de chose et leurs sous-onglets ne changent pas.
+ *  principalDOrigine : l'id de l'onglet principal de l'entrée du menu d'où l'onglet de chose actif a été ouvert (`principalDePage(origine)` ; null : inconnue).
  */
-export function ongletsPrincipaux({ famille = null, route = '', actif = false, entrees = [], derniereListe = {}, lienDe = (x) => x, dernierPrincipal = null } = {}) {
+export function ongletsPrincipaux({ famille = null, route = '', actif = false, entrees = [], derniereListe = {}, lienDe = (x) => x, principalDOrigine = null } = {}) {
   const fam = FAMILLES_DE_TRAVAIL.find((f) => f.id === famille);
   if (!fam) return [];
   const r = typeof route === 'string' ? route : '';
@@ -148,13 +149,13 @@ export function ongletsPrincipaux({ famille = null, route = '', actif = false, e
   }
   if (resultat.length <= 1) return resultat;
   const seul = (!actif && resultat.find((o) => o.surligne))
-    || resultat.find((o) => o.id === dernierPrincipal)
+    || resultat.find((o) => o.id === principalDOrigine)
     || resultat.find((o) => fam.principaux.find((p) => p.id === o.id)?.route === entreeMenuDeChose(r))
     || resultat[0];
   return [seul];
 }
 
-/** L'id de l'onglet principal (toutes familles) dont un début d'adresse correspond à cette page, ou null : la coque le retient comme « dernière liste affichée » quand aucun onglet de chose n'est actif.
+/** L'id de l'onglet principal (toutes familles) dont un début d'adresse correspond à cette page, ou null : la coque l'applique à l'entrée du menu d'où un onglet de chose a été ouvert.
  *  « Négociations » (hors famille, sans rangée) compte pour « Fournisseurs » : un fournisseur ouvert depuis elle montre « Fournisseurs ». */
 export function principalDePage(route) {
   if (typeof route !== 'string' || route === '') return null;

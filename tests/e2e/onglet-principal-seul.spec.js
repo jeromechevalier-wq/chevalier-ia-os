@@ -95,18 +95,20 @@ test('OP3 trois factures sous deux fournisseurs : deux onglets fournisseurs, leu
   await expect(sousVisibles(page)).toHaveCount(3); // « Fiche fournisseur » + a1 + a14
   await expect(principaux(page)).toHaveText(['Factures']);
   await capture(page, 'OP3-b-fournisseur-deux-factures');
-  // depuis la liste des fournisseurs : les mêmes onglets, l'onglet principal devient « Fournisseurs »
+  // sur la liste des fournisseurs : les mêmes onglets, l'onglet principal devient « Fournisseurs »
   await clicMenu(page, 'achatsfournisseurs/liste');
   await expect(principaux(page)).toHaveText(['Fournisseurs']);
   await expect(onglets(page)).toHaveCount(2);
+  // retour sur un onglet ouvert depuis « Factures » : « Factures », d'accord avec l'entrée allumée du menu
   await onglets(page).first().click();
   await expect(actif(page)).toHaveCount(1);
-  await expect(principaux(page)).toHaveText(['Fournisseurs']);
-  await expect(principal(page, 'Fournisseurs')).toHaveAttribute('aria-selected', 'false');
-  await capture(page, 'OP3-c-depuis-fournisseurs');
+  await expect(principaux(page)).toHaveText(['Factures']);
+  await expect(principal(page, 'Factures')).toHaveAttribute('aria-selected', 'false');
+  await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
+  await capture(page, 'OP3-c-retour-onglet-ouvert-depuis-factures');
   // un clic sur l'onglet principal ramène à sa liste sans fermer les onglets
-  await principal(page, 'Fournisseurs').click();
-  await expect.poll(() => hash(page)).toBe('#/achatsfournisseurs/liste');
+  await principal(page, 'Factures').click();
+  await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste');
   await expect(onglets(page)).toHaveCount(2);
 });
 
@@ -127,4 +129,54 @@ test('OP4 Articles et Chantiers ne changent pas : un seul onglet principal, surl
   await expect(principaux(page)).toHaveText(['Articles']);
   await expect(principal(page, 'Articles')).toHaveAttribute('aria-selected', 'false');
   await capture(page, 'OP4-b-articles');
+});
+
+// Relecture Fable de la PR 1204 : l'onglet principal et l'entrée allumée du menu disent toujours la même chose (origine de l'onglet de chose, puis repli `entreeMenu`).
+async function accordMenu(page, nom, chemin) {
+  await expect(principaux(page)).toHaveText([nom]);
+  await expect(entree(page, chemin)).toHaveAttribute('aria-current', 'page');
+}
+
+test('OP5 (accord avec le menu) Factures, une facture, menu Fournisseurs, puis retour arrière : « Factures » et l’entrée « Factures » allumée', async ({ page }) => {
+  await versLaListe(page);
+  await ouvrirLigne(page, 'a1');
+  const facture = await hash(page);
+  await accordMenu(page, 'Factures', 'achatsfactures/liste');
+  await clicMenu(page, 'achatsfournisseurs/liste');
+  await accordMenu(page, 'Fournisseurs', 'achatsfournisseurs/liste');
+  await page.goBack();
+  await expect.poll(() => hash(page)).toBe(facture);
+  await attendreFacture(page);
+  await expect(actif(page)).toHaveCount(1);
+  await accordMenu(page, 'Factures', 'achatsfactures/liste');
+  await capture(page, 'OP5-retour-arriere');
+});
+
+test('OP6 (accord avec le menu) même chemin avec un détour par les devis : au retour sur la facture, « Factures » et l’entrée « Factures » allumée', async ({ page }) => {
+  await versLaListe(page);
+  await ouvrirLigne(page, 'a1');
+  const facture = await hash(page);
+  await clicMenu(page, 'achatsfournisseurs/liste');
+  await aller(page, 'devis/liste');
+  await expect.poll(() => hash(page)).toBe('#/devis/liste');
+  await expect(principaux(page)).toHaveCount(0);
+  await page.goBack();
+  await expect.poll(() => hash(page)).toBe('#/achatsfournisseurs/liste');
+  await accordMenu(page, 'Fournisseurs', 'achatsfournisseurs/liste');
+  await page.goBack();
+  await expect.poll(() => hash(page)).toBe(facture);
+  await attendreFacture(page);
+  await accordMenu(page, 'Factures', 'achatsfactures/liste');
+});
+
+test('OP7 (accord avec le menu) adresse d’un fournisseur ouverte à froid (rechargement) : repli sur « Fournisseurs », l’entrée « Fournisseurs » allumée', async ({ page }) => {
+  await versLaListe(page);
+  await ouvrirLigne(page, 'a1');
+  const facture = await hash(page);
+  await page.reload();
+  await expect.poll(() => hash(page)).toBe(facture);
+  await attendreFacture(page);
+  await expect(actif(page)).toHaveCount(1);
+  await accordMenu(page, 'Fournisseurs', 'achatsfournisseurs/liste');
+  await capture(page, 'OP7-a-froid');
 });
