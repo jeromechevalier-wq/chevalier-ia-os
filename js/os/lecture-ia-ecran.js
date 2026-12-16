@@ -23,17 +23,26 @@ export const ONGLETS = Object.freeze([
 export const ongletActif = (segs) => ONGLETS.find((o) => o.id !== ONGLETS[0].id && Array.isArray(segs) && segs[2] === o.id) ?? ONGLETS[0];
 const barre = (o) => barreOnglets({ onglets: ONGLETS, actif: o.route, etiquette: 'Onglets de la lecture IA' });
 
-/** L'onglet « Règles de lecture » (PR R-D) : son code se charge à l'ouverture de l'onglet (import()), jamais avec la page. */
+/** L'onglet « Règles de lecture » (PR R-D) : son code se charge à l'ouverture de l'onglet (import()), jamais avec la page. Échec : message + « Réessayer » qui relance le chargement. */
+let essaisRegles = 0;
 function sectionRegles(etat) {
-  const zone = h('div', { dataset: { role: 'regles-zone' } }, h('p', { class: 'aide' }, 'Chargement…'));
+  const zone = h('div', { dataset: { role: 'regles-zone' } });
   const sec = h('section', { class: 'carte-section li-section', id: ID_SECTION }, barre(ONGLETS[1]), zone);
   const vivant = () => etat.vivant !== false && sec.isConnected;
-  import('./lecture-ia-regles.js').then((m) => {
-    if (etat.vivant !== false) remplir(zone, m.ongletRegles({ vivant }));
-  }, (e) => {
-    console.warn('Chargement des règles de lecture impossible', e);
-    if (etat.vivant !== false) remplir(zone, h('div', { class: 'li-echec', dataset: { role: 'lecture-echec' } }, h('p', {}, 'Les règles de lecture n’ont pas pu être lues.')));
-  });
+  const charger = () => {
+    remplir(zone, h('p', { class: 'aide' }, 'Chargement…'));
+    const n = essaisRegles++;   // une relance demande une adresse neuve : un chargement raté n'est jamais resservi
+    import(n ? `./lecture-ia-regles.js?relu=${n}` : './lecture-ia-regles.js').then((m) => {
+      if (etat.vivant !== false) remplir(zone, m.ongletRegles({ vivant }));
+    }, (e) => {
+      console.warn('Chargement des règles de lecture impossible', e?.message);
+      if (etat.vivant !== false) {
+        remplir(zone, h('div', { class: 'li-echec', dataset: { role: 'lecture-echec' } }, h('p', {}, 'Les règles de lecture n’ont pas pu être lues.'),
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: charger }, 'Réessayer')));
+      }
+    });
+  };
+  charger();
   return h('div', { class: 'li-racine' }, sec);
 }
 

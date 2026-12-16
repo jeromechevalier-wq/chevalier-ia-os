@@ -24,6 +24,13 @@ export default {
           "ref": "PR 1121"
         },
         {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Ses factures sont lues par le code, sans IA ; si le numéro ou la mise en page ne sont pas reconnus, la lecture commune prend le relais.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
           "code": "siret_pied_de_page",
           "nom": "SIRET du pied de page",
           "quoi": "Lu par le code seulement si son SIREN est sur la ligne « SIRET » du pied de page du vendeur, jamais s'il est cité ailleurs.",
@@ -69,6 +76,13 @@ export default {
           "code": "ligne_sans_code",
           "nom": "Ligne sans code",
           "quoi": "Une ligne sans code, comme une livraison, n'a pas de référence : tout son texte est la désignation.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "prix_brut",
+          "nom": "Prix brut imprimé",
+          "quoi": "Le prix brut imprimé de chaque ligne est gardé tel que sur le PDF, à côté du prix net.",
           "depuis": "2026-12-13",
           "ref": "PR 1121"
         },
@@ -200,6 +214,20 @@ export default {
           "code": "deux_prix",
           "nom": "Deux prix imprimés",
           "quoi": "Le « Prix un. » imprimé, quand la colonne existe, est gardé tel que sur le PDF à côté du prix net ; aucun calcul ne s'en sert.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1043"
+        },
+        {
+          "code": "taux_tva",
+          "nom": "Un ou deux taux de TVA",
+          "quoi": "Une facture peut porter un ou deux taux de TVA : chaque ligne prend le taux de son code imprimé en pied.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "eco_unitaire",
+          "nom": "Éco-contribution unitaire",
+          "quoi": "Le montant unitaire imprimé d'une éco-contribution est gardé tel que sur le PDF ; aucun calcul ne s'en sert.",
           "depuis": "2026-12-07",
           "ref": "PR 1043"
         },

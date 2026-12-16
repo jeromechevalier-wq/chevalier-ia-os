@@ -177,6 +177,8 @@ export default Object.freeze({
     { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque bon de livraison ou de retour ouvre un groupe de lignes, avec sa commande et son chantier.', depuis: '2026-12-07', ref: 'PR 1036' },
     { code: 'client', nom: 'Client destinataire', quoi: 'Le nom, l\'adresse et le SIRET du client sont lus dans le haut de la facture, jamais pris pour ceux du vendeur.', depuis: '2026-12-07', ref: 'PR 1036' },
     { code: 'deux_prix', nom: 'Deux prix imprimés', quoi: 'Le « Prix un. » imprimé, quand la colonne existe, est gardé tel que sur le PDF à côté du prix net ; aucun calcul ne s\'en sert.', depuis: '2026-12-07', ref: 'PR 1043' },
+    { code: 'taux_tva', nom: 'Un ou deux taux de TVA', quoi: 'Une facture peut porter un ou deux taux de TVA : chaque ligne prend le taux de son code imprimé en pied.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'eco_unitaire', nom: 'Éco-contribution unitaire', quoi: 'Le montant unitaire imprimé d\'une éco-contribution est gardé tel que sur le PDF ; aucun calcul ne s\'en sert.', depuis: '2026-12-07', ref: 'PR 1043' },
     { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'Quand l\'IA lit ses factures, elle reçoit une consigne propre : lire toutes les pages, ignorer les relevés, garder chaque éco-contribution.', depuis: '2026-12-07', ref: 'PR 1031' },
   ].map(Object.freeze)),
 });

@@ -73,6 +73,7 @@ test('RD-3 decrireReglesFournisseurs : SIREN groupé par 3, en-tête dit sans ex
 });
 
 test('RD-3 les vrais fichiers : chaque fournisseur a au moins un moyen d’être reconnu et sa lecture par code', () => {
+  for (const r of REGLES_FOURNISSEURS) assert.match(String(r.consigne).split('\n')[0], /^Consigne propre/, `${r.id} : la première ligne retirée est le titre de la consigne`);
   for (const f of decrireReglesFournisseurs()) {
     assert.ok(f.reconnu_par.length >= 1, f.id);
     assert.ok(f.reconnu_par.every((p) => /^SIREN \d{3} \d{3} \d{3}$|^un en-tête|^son nom/.test(p)), f.id);

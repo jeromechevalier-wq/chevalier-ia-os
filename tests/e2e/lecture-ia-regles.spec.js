@@ -138,3 +138,16 @@ test('RD-11 mode sombre puis clair : cartes, tableau et consigne lisibles', asyn
   await expect.poll(async () => (await cartes(page).nth(1).locator('tbody td').first().evaluate((el) => getComputedStyle(el).color)).match(/\d+/g).slice(0, 3).map(Number).reduce((a, b) => a + b)).toBeLessThan(300);
   await capturer(page, info, 'RD-11-clair');
 });
+
+test('RD-10 le code de l’onglet ne se charge pas : même message, « Réessayer » relance le chargement', async ({ page }) => {
+  let echecs = 1;
+  await page.route(/\/js\/os\/lecture-ia-regles\.js(\?.*)?$/, (r) => {
+    if (echecs-- > 0) return r.fulfill({ status: 200, contentType: 'text/javascript', body: 'throw new Error("panne de chargement (essai)");' });
+    return r.fallback();
+  });
+  await ouvrir(page);
+  const echec = section(page).locator('[data-role="lecture-echec"]');
+  await expect(echec).toContainText('Les règles de lecture n’ont pas pu être lues.');
+  await echec.locator('[data-action="reessayer"]').click();
+  await expect(cartes(page)).toHaveCount(2);
+});

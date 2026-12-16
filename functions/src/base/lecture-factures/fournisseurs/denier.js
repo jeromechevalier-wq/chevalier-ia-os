@@ -122,6 +122,7 @@ export default Object.freeze({
   // Ce que fait ce fichier, dit simplement (lecture seule, Réglages › Lecture IA › « Règles de lecture », PR R-D) : même cadre que simc.js. AUCUNE logique ne s'en sert.
   regles: Object.freeze([
     { code: 'reconnaissance', nom: 'Reconnaissance', quoi: 'Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom : son nom est un logo.', depuis: '2026-12-13', ref: 'PR 1121' },
+    { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Ses factures sont lues par le code, sans IA ; si le numéro ou la mise en page ne sont pas reconnus, la lecture commune prend le relais.', depuis: '2026-12-13', ref: 'PR 1121' },
     { code: 'siret_pied_de_page', nom: 'SIRET du pied de page', quoi: 'Lu par le code seulement si son SIREN est sur la ligne « SIRET » du pied de page du vendeur, jamais s\'il est cité ailleurs.', depuis: '2026-12-13', ref: 'PR 1121' },
     { code: 'nom_du_client', nom: 'Nom du client en haut', quoi: 'Le nom en gras en haut de la page est celui du client ; le nom du vendeur est lu dans sa mention légale du pied de page.', depuis: '2026-12-13', ref: 'PR 1121' },
     { code: 'avoir', nom: 'Avoir', quoi: 'Un avoir (mot « AVOIR » ou total HT négatif) n\'est pas lu par le code : c\'est la lecture commune à tous qui le lit.', depuis: '2026-12-13', ref: 'PR 1121' },
@@ -129,6 +130,7 @@ export default Object.freeze({
     { code: 'bons_chantier', nom: 'Bons et chantier', quoi: 'Chaque « B.L N° … DU … » ouvre un groupe de lignes ; une rangée « CHANTIER … » qui la suit nomme le chantier de ces lignes.', depuis: '2026-12-13', ref: 'PR 1121' },
     { code: 'colonnes', nom: 'Colonnes d\'une ligne', quoi: 'Quantité, prix brut, remise % (quand il y en a une), prix net et total HT ; chaque découpe est vérifiée par le calcul.', depuis: '2026-12-13', ref: 'PR 1121' },
     { code: 'ligne_sans_code', nom: 'Ligne sans code', quoi: 'Une ligne sans code, comme une livraison, n\'a pas de référence : tout son texte est la désignation.', depuis: '2026-12-13', ref: 'PR 1121' },
+    { code: 'prix_brut', nom: 'Prix brut imprimé', quoi: 'Le prix brut imprimé de chaque ligne est gardé tel que sur le PDF, à côté du prix net.', depuis: '2026-12-13', ref: 'PR 1121' },
     { code: 'colonnes_ttc', nom: 'Colonnes en TTC', quoi: 'Quand l\'en-tête du tableau dit « TTC », les prix et totaux des lignes sont ramenés en HT, et c\'est signalé.', depuis: '2026-12-13', ref: 'PR 1127' },
     { code: 'un_taux_tva', nom: 'Un seul taux de TVA', quoi: 'Un seul taux de TVA est attendu en pied ; s\'il y en a plusieurs, la facture est signalée et le taux des lignes reste vide.', depuis: '2026-12-13', ref: 'PR 1121' },
     { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'Quand l\'IA lit ses factures, elle reçoit une consigne propre : vendeur lu en pied de page, groupes de bons, prix net.', depuis: '2026-12-13', ref: 'PR 1121' },
