@@ -64,7 +64,7 @@ export function adresseLueDeLAgence(id, factures) {
   return avec[0] ? avec[0].extraction.fournisseur.adresse.trim().replace(/\s*\n\s*/g, ', ') : null;
 }
 
-export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLues = true, factures = null, emailsLus = false, essais = null, nomsCourts = null }) {
+export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLues = true, factures = null, emailsLus = false, essais = null, nomsCourts = null, vends = null }) {
   return fournisseurs.map((fo) => {
     // A46 (29/11/2026) : une adresse appartient à une agence. `adresseLue` : l'adresse du fournisseur lue sur la facture la plus récente reliée à CETTE agence
     // (seules les factures dont l'analyse est lue la portent, c'est-à-dire celles à valider) ; null s'il n'y en a pas (la fiche n'écrit alors rien).
@@ -95,6 +95,9 @@ export function fournisseursDuVolet({ fournisseurs = [], agences = [], agencesLu
       nomCourt: nomsCourts?.fournisseurs?.get(fo.id) ?? null,
       nomCourtRaison: nomsCourts?.supabase ? RAISON_NOM_COURT_SUPABASE : nomsCourts?.fournisseursAbsent ? RAISON_NOM_COURT_ABSENT : null,
       nomsCourts,
+      // 110 (spec 13, PR LF-b) : « Ce fournisseur vend » (`materiaux`, `services`, `les_deux` ou null) ; `vendLu` faux = colonne illisible (« – ⓘ », sans boutons).
+      vend: vends?.get(fo.id) ?? null,
+      vendLu: !!vends,
     };
   }).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
 }
@@ -217,3 +220,63 @@ export function saisieSelonModeEmploi(mode, objet, lignes, saisie) {
 
 /** Les IBAN du détail déplié : tous SAUF l'IBAN montré (il est déjà sur la ligne de résumé, avec sa date) ; N lignes pour « + N autres ». */
 export const autresIbans = (fo) => (fo?.ibans ?? []).filter((x) => x !== fo.montre && x.iban !== fo.montre?.iban);
+
+// ———————————— 110 (spec 13, PR LF-b, 16/12/2026) : « Ce fournisseur vend : [Des articles] [Autre chose] » de la fiche (dessins sujet 7b validés ; phrases exactes de Jérôme du 16/12).
+// En base : `materiaux` (« Des articles »), `services` (« Autre chose »), `les_deux` (jamais écrit par l'écran) ou null. Les mots de stockage ne s'affichent jamais.
+export const CHOIX_VEND = Object.freeze([
+  { valeur: 'materiaux', libelle: 'Des articles', action: 'vend-materiaux',
+    phrase: 'par défaut, toutes les lignes de facture de ce fournisseur apparaîtront dans la liste des articles.' },
+  { valeur: 'services', libelle: 'Autre chose', action: 'vend-services',
+    phrase: 'par défaut, ces lignes de facture n’apparaîtront pas dans la liste des articles.' },
+]);
+export const TEXTES_VEND = Object.freeze({
+  libelle: 'Ce fournisseur vend :',
+  exception: 'Une exception se règle ligne par ligne, au crayon.',
+  choixActuel: '(choix actuel)',
+  bulleInconnu: 'Pas encore renseigné : l’IA trie ses lignes une par une.',
+  bulleLesDeux: 'Réglé sur « les deux » : l’IA trie ses lignes une par une.',
+  bulleIllisible: 'Pas disponible pour l’instant : ce réglage n’a pas pu être lu.',
+  comptesIllisibles: 'Nombre de lignes concernées :',
+  bulleComptes: 'Pas disponible pour l’instant : le nombre n’a pas pu être compté.',
+  noteRevenir: 'Les lignes dont l’étiquette « Article » a été retirée au crayon restent hors de la liste.',
+  refus: 'Le réglage n’a pas pu être enregistré. Réessaie.',
+  pasInstalle: 'Pas encore installé dans la base de cette maison.',
+  annuler: 'Annuler',
+});
+const nombre = (x) => (Number.isFinite(Number(x)) && x !== null && x !== '' ? Math.max(0, Math.trunc(Number(x))) : null);
+/** Le libellé à l'écran d'une valeur de base (`materiaux` → « Des articles »), ou null. */
+export const libelleVend = (v) => CHOIX_VEND.find((c) => c.valeur === v)?.libelle ?? null;
+
+/**
+ * La fenêtre de confirmation d'un passage vers `vers` (`materiaux` | `services`), d'après la ligne de v_fournisseurs_effet_vend (`effet`, null = comptes illisibles).
+ * Rend null quand il n'y a rien à confirmer (comptes lus et à zéro dans ce sens : le clic enregistre tout de suite), sinon
+ * { titre, phrase (null si comptes illisibles), note (null ou texte gris), illisible, n }.
+ */
+export function fenetreVend(vers, effet) {
+  const titre = `Passer ce fournisseur sur « ${libelleVend(vers)} » ?`;
+  if (!effet) return { titre, phrase: null, note: vers === 'materiaux' ? TEXTES_VEND.noteRevenir : null, illisible: true, n: null };
+  if (vers === 'services') {
+    const n = nombre(effet.articles_listes) ?? 0;
+    const m = nombre(effet.articles_ranges) ?? 0;
+    if (n + m === 0) return null;
+    const phrase = n === 1 ? '1 ligne déjà reçue de ce fournisseur va quitter la liste des Articles.' : `${n} lignes déjà reçues de ce fournisseur vont quitter la liste des Articles.`;
+    const note = m === 0 ? null : m === 1
+      ? '1 reste dans la liste : déjà rangée dans un article interne (défais d’abord le rapprochement).'
+      : `${m} restent dans la liste : déjà rangées dans un article interne (défais d’abord le rapprochement).`;
+    return { titre, phrase, note, illisible: false, n };
+  }
+  const n = nombre(effet.articles_retires_par_reglage) ?? 0;
+  if (n === 0) return null;
+  const phrase = n === 1 ? '1 ligne déjà reçue de ce fournisseur va revenir dans la liste des Articles.' : `${n} lignes déjà reçues de ce fournisseur vont revenir dans la liste des Articles.`;
+  return { titre, phrase, note: TEXTES_VEND.noteRevenir, illisible: false, n };
+}
+
+/** La ligne laissée sous les cadres après « Confirmer » (suivie de « · Annuler ») : N connu et > 0, sinon « Réglage enregistré ». */
+export function texteEffetVend(vers, n) {
+  if (!Number.isFinite(n) || n <= 0) return 'Réglage enregistré';
+  if (vers === 'services') return n === 1 ? '1 ligne retirée de la liste des Articles' : `${n} lignes retirées de la liste des Articles`;
+  return n === 1 ? '1 ligne revenue dans la liste des Articles' : `${n} lignes revenues dans la liste des Articles`;
+}
+
+/** La phrase rouge d'un refus d'écriture : base sans 110 (`champ_non_modifiable`), sinon le message de la porte, sinon le repli. */
+export const messageRefusVend = (e) => (e?.code === 'champ_non_modifiable' ? TEXTES_VEND.pasInstalle : (String(e?.message ?? '').trim() || TEXTES_VEND.refus));

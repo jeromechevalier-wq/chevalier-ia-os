@@ -12,7 +12,7 @@
 // 05/12/2026 (dessins validés par Jérôme, « fiche fournisseur harmonisée ») : même gabarit que la fiche Organisation (js/modules/crm/fiche-organisation.js) : en-tête avec pastille d'organisation,
 // boutons en haut à droite et menu « … » (case « Fournisseur de test »), colonne de gauche en blocs repliables Résumé / Détails, colonne de droite
 // « À négocier » (ouvert), « Payé en trop » (replié) et « Factures de ce fournisseur » (ouvert). Rien n'est retiré : seules les places changent (tableau des 17 changements dans la PR).
-import { h, icone, iconeInfo, toast, valeurManquante, ouvrirMenu } from '../../os/ui.js';
+import { h, icone, iconeInfo, toast, valeurManquante, ouvrirMenu, dialogue } from '../../os/ui.js';
 import { creerFiche } from './fiche.js';
 import { fenetreAction } from './fenetre-action.js';
 import { bulleCadenas } from './cadenas.js';
@@ -28,7 +28,7 @@ import { dateFr, DUREE_MESSAGE } from './dates.js';
 import { etiquetteTest, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from './essai.js';
 import { LIMITE_NOM_COURT_FOURNISSEUR, TEXTE_PAS_DE_NOM_COURT, AIDE_NOM_COURT, AVERTISSEMENT_DOUBLON_FOURNISSEUR, nomCourtFournisseurPris, normaliserSaisieNomCourt } from './noms-courts.js';
 import { initiales, masquerIban, PHRASE_IBAN, lignesSelonModeEmploi, saisieSelonModeEmploi, verifierFournisseurFiche, verifierAgence, LIMITES_FICHES,
-  autresIbans } from './fiche-fournisseur-logique.js';
+  autresIbans, CHOIX_VEND, TEXTES_VEND, fenetreVend, texteEffetVend, messageRefusVend } from './fiche-fournisseur-logique.js';
 
 /** Bulle du « – ⓘ » de la case E-mail quand rien n'est saisi à la main (PR A d'Achats, A.5, D36). */
 export const BULLE_CONTACTS_FOURNISSEUR = 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.'; // N3 : remplace la bulle de l'ancien champ « E-mail »
@@ -124,6 +124,8 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       h('span', { class: 'af-iban' }, masquerIban(x.iban)), h('span', { class: 'aide' }, dateIban(x)))));
     const lignesFournisseur = [
       { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom, modifiable: true }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—', manque: BULLES_FICHE_FOURNISSEUR.siren },
+      // PR LF-b (spec 13, dessins sujet 7b) : « Ce fournisseur vend : » juste après le SIREN ; sans `champBase` : toujours rendue, jamais dans le formulaire « Modifier ».
+      { cle: 'vend', libelle: TEXTES_VEND.libelle, valeur: blocVend(fo, peut) },
       ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) ») ; le SIRET est avant les agences (dessins du 05/12/2026)
       { cle: 'agences', libelle: 'Agence(s)', valeur: agences, manque: bulleLigneFiche(fo, 'agences') },
     ];
@@ -178,6 +180,99 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       } : null,
     });
     return [fiche.element];
+  }
+
+  /**
+   * PR LF-b (spec 13, 16/12/2026) : la ligne « Ce fournisseur vend : [Des articles] [Autre chose] ». Deux cadres toujours visibles (le choix actuel en vert avec ✓), la phrase
+   * de l'exception, puis la ligne de ce qui vient de se passer (« N lignes retirées… · Annuler ») ou la phrase rouge d'un refus. L'état (ligne d'effet, refus, écriture en cours)
+   * est gardé pour LE fournisseur ouvert : la fiche relue après l'écriture le retrouve ; il s'efface au geste suivant, quand la fiche se ferme ou qu'on passe à un autre fournisseur.
+   */
+  let etatVend = { id: null, effet: null, erreur: null, occupe: false };
+  const etatVendDe = (fo) => { if (etatVend.id !== String(fo.id)) etatVend = { id: String(fo.id), effet: null, erreur: null, occupe: false }; return etatVend; };
+  function blocVend(fo, peut) {
+    const etat = etatVendDe(fo);
+    const el = h('div', { class: 'ff-vend', dataset: { role: 'vend' } });
+    const redessiner = () => { if (el.isConnected) el.replaceChildren(...contenuVend(fo, peut, etat)); };
+    etat.redessiner = redessiner; // toujours la ligne la plus récente (la fiche a pu être redessinée pendant la fenêtre)
+    el.append(...contenuVend(fo, peut, etat));
+    return el;
+  }
+  function contenuVend(fo, peut, etat) {
+    if (!fo.vendLu) {
+      // Colonne illisible : la ligne reste, « – ⓘ », sans boutons (base Supabase : la raison de la base).
+      return [valeurManquante(peutModifierFiches() ? TEXTES_VEND.bulleIllisible : RAISON_SUPABASE, 'Ce fournisseur vend')];
+    }
+    const actuel = CHOIX_VEND.some((c) => c.valeur === fo.vend) ? fo.vend : null;
+    const inconnu = actuel ? null : valeurManquante(fo.vend === 'les_deux' ? TEXTES_VEND.bulleLesDeux : TEXTES_VEND.bulleInconnu, 'Ce fournisseur vend');
+    const boutons = h('span', { class: 'ff-vend-boutons' }, inconnu, CHOIX_VEND.map((c) => {
+      const choisi = c.valeur === actuel;
+      return h('button', { type: 'button', class: `bouton bouton-secondaire bouton-petit ff-vend-choix${choisi ? ' ff-vend-actuel' : ''}`, 'aria-pressed': String(choisi), disabled: !peut || etat.occupe,
+        dataset: { action: c.action }, onclick: () => { if (!choisi) void choisirVend(fo, c.valeur, etat); } },
+      choisi ? h('span', { 'aria-hidden': 'true' }, '✓ ') : null, c.libelle);
+    }));
+    const cadres = CHOIX_VEND.map((c) => {
+      const choisi = c.valeur === actuel;
+      return h('p', { class: `ff-vend-cadre${choisi ? ' ff-vend-cadre-actuel' : ''}`, dataset: { role: 'vend-explication', choix: c.valeur } },
+        choisi ? '✓\u00a0' : null, h('span', { class: 'ff-vend-nom' }, `« ${c.libelle} »`), choisi ? ` ${TEXTES_VEND.choixActuel}` : null, ` : ${c.phrase}`);
+    });
+    const effet = etat.effet ? h('p', { class: 'ff-vend-effet', dataset: { role: 'vend-effet' } }, `${etat.effet.texte} · `,
+      h('button', { type: 'button', class: 'ff-vend-annuler', disabled: !peut || etat.occupe, dataset: { action: 'vend-annuler' }, onclick: () => { void annulerVend(fo, etat); } }, TEXTES_VEND.annuler)) : null;
+    const erreur = etat.erreur ? h('p', { class: 'ff-vend-erreur', role: 'alert', dataset: { role: 'vend-erreur' } }, etat.erreur) : null;
+    return [boutons, ...cadres, h('p', { class: 'ff-vend-exception' }, TEXTES_VEND.exception), effet, erreur,
+      peut ? null : h('p', { class: 'aide', dataset: { role: 'vend-raison' } }, RAISON_SUPABASE)].filter(Boolean);
+  }
+  /** Le clic sur le bouton gris : lecture des comptes (de secours), fenêtre si quelque chose change, puis UNE écriture et la fiche relue. */
+  async function choisirVend(fo, vers, etat) {
+    const redessiner = () => etat.redessiner?.();
+    if (etat.occupe) return;
+    Object.assign(etat, { occupe: true, effet: null, erreur: null });
+    redessiner();
+    let effetLu = null;
+    try { effetLu = await donnees().lireEffetVend?.(fo.id) ?? null; } catch { effetLu = null; }
+    if (!vivant()) return;
+    const f = fenetreVend(vers, effetLu);
+    if (f) {
+      const nomFournisseur = h('p', { class: 'aide ff-vend-fournisseur' }, h('span', { class: 'ff-vend-fournisseur-libelle' }, 'Fournisseur :'), h('span', { class: 'ff-vend-fournisseur-nom', title: fo.nom }, fo.nom));
+      const corps = h('div', { class: 'ff-vend-fenetre', dataset: { role: 'vend-fenetre' } }, nomFournisseur,
+        f.illisible ? h('p', { dataset: { role: 'vend-fenetre-nombre' } }, `${TEXTES_VEND.comptesIllisibles} `, valeurManquante(TEXTES_VEND.bulleComptes, 'Nombre de lignes concernées'))
+          : h('p', { dataset: { role: 'vend-fenetre-nombre' } }, f.phrase),
+        f.note ? h('p', { class: 'aide', dataset: { role: 'vend-fenetre-note' } }, f.note) : null);
+      const ok = await dialogue({ titre: f.titre, contenu: corps, classe: 'ff-vend-dialogue',
+        boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Confirmer', valeur: true, style: 'principal' }] });
+      if (ok !== true) { etat.occupe = false; redessiner(); return; } // « Annuler » de la fenêtre : rien n'est envoyé
+    }
+    const avant = fo.vend ?? null;
+    try {
+      await donnees().enregistrerVend(fo, vers);
+    } catch (e) {
+      Object.assign(etat, { occupe: false, erreur: messageRefusVend(e) });
+      redessiner();
+      return;
+    }
+    Object.assign(etat, { occupe: false, effet: { texte: texteEffetVend(vers, f && !f.illisible ? f.n : 0), avant } });
+    await apresVend();
+  }
+  /** « Annuler » de la ligne d'effet : UNE écriture qui remet la valeur d'avant (null compris), sans fenêtre ; la ligne s'efface. */
+  async function annulerVend(fo, etat) {
+    const redessiner = () => etat.redessiner?.();
+    if (etat.occupe || !etat.effet) return;
+    const avant = etat.effet.avant;
+    Object.assign(etat, { occupe: true, erreur: null });
+    redessiner();
+    try {
+      await donnees().enregistrerVend(fo, avant);
+    } catch (e) {
+      Object.assign(etat, { occupe: false, erreur: messageRefusVend(e) });
+      redessiner();
+      return;
+    }
+    Object.assign(etat, { occupe: false, effet: null });
+    await apresVend();
+  }
+  async function apresVend() {
+    if (!vivant()) return;
+    await rechargerFournisseurs(); // en échec : la fiche dit « impossible de lire » avec « Réessayer »
+    if (vivant()) { dessiner(); surEcriture(); }
   }
 
   /** L'en-tête de la fiche (comme la fiche Organisation) : pastille de 52 px au style des organisations, nom, sous-titre, étiquette « Test », puis à droite la rangée de boutons et le menu « … ». */
@@ -287,6 +382,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     cadres.clear();
     for (const l of listes.values()) l.liberer();
     listes.clear();
+    etatVend = { id: null, effet: null, erreur: null, occupe: false }; // la ligne « … · Annuler » ne survit pas à la fermeture de la fiche
   }
 
   let essaiEnCours = false; // double clic sur la case : un seul envoi (le second clic ne repart pas avant la fin du premier)

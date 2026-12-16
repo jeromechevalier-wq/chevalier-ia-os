@@ -98,6 +98,8 @@ export async function poserFauxReseau(page, options = {}) {
         if (faux.fournisseursEnPanne) return rep({ message: 'panne' }, 500);
         // PR A18 : `emailAbsent` : base sans la migration 021, la colonne email n'existe pas (la porte refuse la lecture de cette colonne).
         if (emailAbsent && (u.searchParams.get('select') ?? '').split(',').includes('email')) return rep({ code: 'colonne_inconnue', message: 'Colonne inconnue.' }, 400);
+        // PR LF-b : `faux.vendAbsent` : la colonne « vend » ne se lit pas (la ligne « Ce fournisseur vend » dit « – ⓘ », sans boutons).
+        if (faux.vendAbsent && (u.searchParams.get('select') ?? '').split(',').includes('vend')) return rep({ code: 'colonne_inconnue', message: 'Colonne inconnue.' }, 400);
         return liste(faux.fournisseurs);
       }
       if (u.pathname === '/rest/v1/articles_reference') return faux.referencesEnPanne ? rep({ message: 'panne' }, 500) : liste(faux.references); // `faux.referencesEnPanne` : liste illisible
@@ -151,6 +153,8 @@ export async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/action/iban_faux') { (faux.ibansFaux = faux.ibansFaux || []).unshift({ id: `if-${Date.now()}`, fournisseur_id: corps.fournisseur_id, siren: (faux.fournisseurs.find((x) => x.id === corps.fournisseur_id) || {}).siren, iban: corps.iban, reponse: corps.reponse, declare_par: 'test@exemple.example', declare_le: maintenant() }); return rep({ ok: true }); }
       // PR A18 (migration 021) : fiches fournisseur et agence, articles de référence, par la porte. `faux.refusPorte` : la base refuse (code et message de la porte).
       if (u.pathname.startsWith('/action/') && faux.refusPorte) return rep({ ok: false, ...faux.refusPorte }, 400);
+      // PR LF-b (110) : ce que changerait « Ce fournisseur vend » ; sans `faux.effetVend` la vue manque (404) et la fenêtre dit « – ⓘ ».
+      if (u.pathname === '/rest/v1/v_fournisseurs_effet_vend') return faux.effetVend ? liste(filtre(faux.effetVend, u, ['fournisseur_id'])) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       if (u.pathname === '/action/modifier_fournisseur') { Object.assign(faux.fournisseurs.find((x) => x.id === corps.id), corps.champs); return rep({ ok: true }); }
       if (u.pathname === '/action/modifier_agence') { Object.assign(faux.agences.find((x) => x.id === corps.id), corps.champs); return rep({ ok: true }); }
       if (u.pathname === '/action/ajouter_agence') { const id = `ag${faux.agences.length + 1}`; faux.agences.push({ id, fournisseur_id: corps.fournisseur_id, siret: corps.siret ?? null, nom_agence: corps.nom_agence ?? null, ville: corps.ville ?? null, actif: true, fusionne_dans: null }); return rep({ ok: true, agence_id: id }); }

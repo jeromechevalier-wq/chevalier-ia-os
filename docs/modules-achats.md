@@ -466,7 +466,7 @@ Plus de n8n pour « Demander des suggestions à l'IA » dans les bases Cloud SQL
 
 ## « Ce fournisseur vend » compte tout de suite (spec 13, PR 13a, migration 110, 16/12/2026)
 
-Base seulement (l'écran de la fiche fournisseur et le crayon de la liste Articles viennent avec la PR 13b). Migration **110** (pas encore installée : jamais par le codeur ; installée dans TOUS les espaces).
+Base seulement (l'écran de la fiche fournisseur vient avec la PR LF-b, plus bas ; le crayon de la liste Articles avec la PR LF-c). Migration **110** (pas encore installée : jamais par le codeur ; installée dans TOUS les espaces).
 
 - **Écrire le réglage** : `modifier_fournisseur` accepte `vend` (`materiaux` = « Des articles », `services` = « Autre chose », `les_deux`, ou `null` = retour à « inconnu ») ; autre valeur = `champs_invalides`. Seule une personne le change : la porte refuse n8n avant la base (403 `personne_obligatoire`, le nom et l'e-mail restent ouverts à n8n) et le cadenas `fournisseurs_vend_garde` de 090 refuse dans la base tout appelant qui n'est pas une personne (n8n, robot). Un assistant au nom d'une personne passerait le cadenas, mais aucun outil MCP ne l'expose. Journal : `vend` avant / après.
 - **La nature en vigueur** (vue `v_articles_nature`, la règle n'est écrite qu'à cet endroit ; `articles_a_suggerer` joint la vue), dans l'ordre : (1) le choix d'une personne ; (2) une proposition valable de la règle ou de l'IA (frais de port…), même chez un fournisseur « Des articles » ; (3) fournisseur « Autre chose » sans rapprochement en cours (validé ou suggestion en attente) : pas un article, raison « le fournisseur est réglé sur « Autre chose » » ; (4) sinon un article. Un article déjà rangé dans un article interne garde l'étiquette tant que le rapprochement n'est pas défait.
@@ -476,6 +476,15 @@ Base seulement (l'écran de la fiche fournisseur et le crayon de la liste Articl
 - **Volume lu par la liste Articles** : la liste lit les natures `frais | charge` de la vue ; après 110, tous les articles des fournisseurs « Autre chose » y entrent. Plafond d'une lecture par la porte : 1 000 lignes par requête, 20 pages au plus côté écran (20 000 lignes) avant « liste peut-être incomplète » (`tronque`).
 - **Absent chez les clients** : la porte de base n'existe que dans les maisons (`functions/src/base/`).
 - **Retour arrière** : `outils/base/scripts/110-revenir.sql` (retire la vue de comptage, remet la vue et `articles_a_suggerer` de 090 et `modifier_fournisseur` de 062 ; aucune ligne effacée). **Rejouer 110 après tout rejeu de 007 ou de 090.**
+
+### L'écran : « Ce fournisseur vend » sur la fiche fournisseur (PR LF-b, 16/12/2026)
+
+La fiche fournisseur commune (écran Fournisseurs, onglet d'un fournisseur, volet de Factures : un seul code, `js/modules/achatscommun/fiche-fournisseur.js`) porte, dans « Résumé », juste après le SIREN, la ligne « Ce fournisseur vend : » avec deux boutons « Des articles » et « Autre chose ».
+- **Lecture** : la colonne `vend` est lue À PART (comme les e-mails ; la liste des colonnes verrouillée de la fiche ne change pas) ; illisible : « – ⓘ » sans boutons ; base Supabase ou fiche non modifiable : boutons grisés avec « Pas encore possible avec cette base. ». Non renseigné ou `les_deux` : « – ⓘ » et deux boutons gris (le geste reste possible).
+- **Deux cadres toujours visibles** sous les boutons, le choix actuel en vert avec ✓ et « (choix actuel) », puis « Une exception se règle ligne par ligne, au crayon. ».
+- **Changer** : clic sur le bouton gris → lecture des comptes de `v_fournisseurs_effet_vend` (de secours) → fenêtre de confirmation si des articles changent de côté (N qui quittent ou reviennent ; M déjà rangés qui restent) ; comptes illisibles : la fenêtre dit « Nombre de lignes concernées : – ⓘ » et l'on peut confirmer ; rien à changer : enregistré tout de suite. « Confirmer » : un seul `modifier_fournisseur { vend }`, puis la ligne « N lignes retirées de la liste des Articles · Annuler » (ou « revenues », ou « Réglage enregistré ») reste sous les cadres jusqu'au geste suivant ou à la fermeture de la fiche ; son « Annuler » remet la valeur d'avant (`null` compris), sans fenêtre. Les nombres sont des ARTICLES DE FOURNISSEUR (lignes de la liste Articles), comme la vue.
+- **Refus** : phrase rouge sous les cadres (base sans 110 : « Pas encore installé dans la base de cette maison. »), le choix d'avant reste vert.
+- Tests : `tests/e2e/fiche-fournisseur-vend.spec.js` (F-1 à F-7).
 
 ## Document qui n'est pas une facture (A13, 14/12/2026)
 

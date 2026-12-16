@@ -1,0 +1,205 @@
+// PR LF-b (spec 13 « article / pas article », 16/12/2026) : la ligne « Ce fournisseur vend : [Des articles] [Autre chose] » du Résumé de la fiche fournisseur (dessins sujet 7b).
+// Un test par critère (F-1 à F-7, F-3a à F-3g), noms qui commencent par le numéro. Captures dans captures/fiche-fournisseur-vend/ (jamais commitées). Ordinateur seulement.
+// Faux réseau : _faux-reseau-factures-onglets.js (colonne `vend`, vue v_fournisseurs_effet_vend, `modifier_fournisseur` avec `vend`). Noms et nombres inventés, aucun prénom.
+import { fileURLToPath } from 'node:url';
+import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
+
+const DOSSIER = fileURLToPath(new URL('./captures/fiche-fournisseur-vend/', import.meta.url));
+const capture = (page, nom, options = {}) => page.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled', ...options });
+const NEGOCIATION_VIDE = { negociations: [], totaux: [], calculs: [], factures: [] };
+const NOM = 'Fournisseur Exemple Négoce Bâtiment et Distribution Régionale des Essais'; // nom inventé, long : coupé par « … » dans la fenêtre
+const PHRASE_ARTICLES = '« Des articles » : par défaut, toutes les lignes de facture de ce fournisseur apparaîtront dans la liste des articles.';
+const PHRASE_AUTRE = '« Autre chose » : par défaut, ces lignes de facture n’apparaîtront pas dans la liste des articles.';
+
+/** `vend` : la valeur en base du fournisseur fo1 (undefined = jamais renseignée) ; `effet` : sa ligne de v_fournisseurs_effet_vend (null = vue absente, 404). */
+async function demarrer(page, { vend, effet = null, theme = null, options = {}, faux = {} } = {}) {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await ecrireDocument('base_parametres/connexion', FICHE());
+  await poserFauxReseau(page, { toutesAValider: true, negociation: NEGOCIATION_VIDE, ...options });
+  await page.addInitScript(({ v, e, f, n }) => {
+    window.__faux.fournisseurs[0].nom = n;
+    if (v !== undefined) window.__faux.fournisseurs[0].vend = v;
+    if (e) window.__faux.effetVend = [{ fournisseur_id: 'fo1', ...e }];
+    Object.assign(window.__faux, f);
+  }, { v: vend, e: effet, f: faux, n: NOM });
+  await connecter(page, undefined, { route: 'achatsfactures/fournisseur/fo1' });
+  await expect(page.locator('[data-role="fiche"]')).toBeVisible();
+  if (theme) await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+}
+const fiche = (page) => page.locator('[data-role="fiche"]');
+const ligne = (page) => fiche(page).locator('[data-ligne="vend"]');
+const bouton = (page, choix) => ligne(page).locator(`[data-action="vend-${choix}"]`);
+const cadres = (page) => ligne(page).locator('[data-role="vend-explication"]');
+const fenetre = (page) => page.locator('.ff-vend-dialogue');
+const appelsVend = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/modifier_fournisseur').map((a) => a.corps));
+const cadreLigne = async (page) => { const b = await ligne(page).boundingBox(); return { x: Math.max(0, b.x - 12), y: Math.max(0, b.y - 12), width: b.width + 24, height: b.height + 24 }; }; // la ligne seule, sans la barre latérale
+
+test('F-1 « Ce fournisseur vend : » juste après le SIREN, deux boutons, deux cadres toujours visibles avec les phrases de Jérôme, puis l’exception ; jamais dans « Modifier »', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux' });
+  const libelles = await fiche(page).locator('section[data-role="fiche-bloc-resume"] .af-fiche-ligne dt').allTextContents();
+  expect(libelles.indexOf('Ce fournisseur vend :')).toBe(libelles.indexOf('SIREN') + 1);
+  await expect(ligne(page).locator('button[data-action^="vend-"]')).toHaveCount(2);
+  await expect(bouton(page, 'materiaux')).toContainText('Des articles');
+  await expect(bouton(page, 'services')).toHaveText('Autre chose');
+  await expect(cadres(page)).toHaveCount(2);
+  await expect(cadres(page).nth(0)).toHaveText(`✓ « Des articles » (choix actuel) : ${PHRASE_ARTICLES.split(' : ')[1]}`);
+  await expect(cadres(page).nth(1)).toHaveText(PHRASE_AUTRE);
+  await expect(ligne(page).locator('.ff-vend-exception')).toHaveText('Une exception se règle ligne par ligne, au crayon.');
+  await capture(page, 'F1-ligne-vend', { clip: await cadreLigne(page) });
+  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await expect(fiche(page).locator('[data-champ="vend"]')).toHaveCount(0);
+  await expect(ligne(page)).toBeVisible();
+});
+
+test('F-2 le choix actuel est vert avec ✓ (aria-pressed) : « Des articles » pour materiaux, « Autre chose » pour services ; l’autre est gris', async ({ page }) => {
+  await demarrer(page, { vend: 'services', theme: 'sombre' });
+  await expect(bouton(page, 'services')).toHaveAttribute('aria-pressed', 'true');
+  await expect(bouton(page, 'services')).toHaveText('✓ Autre chose');
+  await expect(bouton(page, 'materiaux')).toHaveAttribute('aria-pressed', 'false');
+  await expect(cadres(page).nth(1)).toHaveClass(/ff-vend-cadre-actuel/);
+  await expect(cadres(page).nth(1)).toContainText('(choix actuel)');
+  await expect(cadres(page).nth(0)).not.toHaveClass(/ff-vend-cadre-actuel/);
+  const [vert, gris] = await Promise.all([bouton(page, 'services'), bouton(page, 'materiaux')].map((b) => b.evaluate((e) => getComputedStyle(e).borderColor)));
+  expect(vert).not.toBe(gris);
+  await capture(page, 'F2-autre-chose-sombre', { clip: await cadreLigne(page) });
+});
+
+for (const theme of ['clair', 'sombre']) {
+  test(`F-3a/b vers « Autre chose » (${theme}) : comptes lus à part, fenêtre avec N et M, nom du fournisseur coupé, complet au survol`, async ({ page }) => {
+    await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 12, articles_ranges: 3, articles_retires_par_reglage: 0 }, theme });
+    await bouton(page, 'services').click();
+    await expect(fenetre(page)).toBeVisible();
+    await expect(fenetre(page).locator('h2')).toHaveText('Passer ce fournisseur sur « Autre chose » ?');
+    await expect(fenetre(page).locator('[data-role="vend-fenetre-nombre"]')).toHaveText('12 lignes déjà reçues de ce fournisseur vont quitter la liste des Articles.');
+    await expect(fenetre(page).locator('[data-role="vend-fenetre-note"]')).toHaveText('3 restent dans la liste : déjà rangées dans un article interne (défais d’abord le rapprochement).');
+    await expect(fenetre(page).locator('.ff-vend-fournisseur-nom')).toHaveAttribute('title', NOM);
+    const coupe = await fenetre(page).locator('.ff-vend-fournisseur-nom').evaluate((e) => e.scrollWidth > e.clientWidth);
+    expect(coupe).toBe(true); // coupé par « … », complet au survol
+    await expect(fenetre(page).locator('button')).toHaveText(['', 'Annuler', 'Confirmer']);
+    const lus = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/v_fournisseurs_effet_vend').length);
+    expect(lus).toBe(1);
+    await capture(page, `F3b-fenetre-autre-chose-${theme}`, { clip: await fenetre(page).boundingBox() });
+  });
+}
+
+test('F-3c vers « Des articles » : « N lignes … vont revenir », et la note grise sur l’étiquette retirée au crayon ; après « Confirmer », la ligne « … revenues · Annuler »', async ({ page }) => {
+  await demarrer(page, { vend: 'services', effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 1 } });
+  await bouton(page, 'materiaux').click();
+  await expect(fenetre(page).locator('h2')).toHaveText('Passer ce fournisseur sur « Des articles » ?');
+  await expect(fenetre(page).locator('[data-role="vend-fenetre-nombre"]')).toHaveText('1 ligne déjà reçue de ce fournisseur va revenir dans la liste des Articles.');
+  await expect(fenetre(page).locator('[data-role="vend-fenetre-note"]')).toHaveText('Les lignes dont l’étiquette « Article » a été retirée au crayon restent hors de la liste.');
+  await capture(page, 'F3c-fenetre-des-articles', { clip: await fenetre(page).boundingBox() });
+  await fenetre(page).locator('button', { hasText: 'Confirmer' }).click();
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toHaveText('1 ligne revenue dans la liste des Articles · Annuler');
+  await expect(bouton(page, 'materiaux')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('F-3d comptes à 0 dans ce sens : pas de fenêtre, le clic enregistre tout de suite (« Réglage enregistré · Annuler »)', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 4 } });
+  await bouton(page, 'services').click();
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toHaveText('Réglage enregistré · Annuler');
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await appelsVend(page)).toEqual([{ id: 'fo1', champs: { vend: 'services' } }]);
+});
+
+test('F-3e comptes illisibles (vue absente) : la fenêtre s’ouvre quand même avec « Nombre de lignes concernées : – ⓘ », et l’on peut confirmer', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux' });
+  await bouton(page, 'services').click();
+  const nombre = fenetre(page).locator('[data-role="vend-fenetre-nombre"]');
+  await expect(nombre).toContainText('Nombre de lignes concernées :');
+  await expect(nombre.locator('[data-role="donnee-manquante"] [role="tooltip"]')).toHaveText('Pas disponible pour l’instant : le nombre n’a pas pu être compté.');
+  await capture(page, 'F3e-fenetre-comptes-illisibles', { clip: await fenetre(page).boundingBox() });
+  await fenetre(page).locator('button', { hasText: 'Confirmer' }).click();
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toHaveText('Réglage enregistré · Annuler');
+  expect(await appelsVend(page)).toEqual([{ id: 'fo1', champs: { vend: 'services' } }]);
+});
+
+test('F-3f « Confirmer » : UN appel modifier_fournisseur { vend }, fiche relue, ligne « N lignes retirées de la liste des Articles · Annuler » qui reste ; « Annuler » de la FENÊTRE : rien n’est envoyé', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 12, articles_ranges: 0, articles_retires_par_reglage: 0 } });
+  await bouton(page, 'services').click();
+  await fenetre(page).locator('button', { hasText: 'Annuler' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await appelsVend(page)).toEqual([]);
+  await expect(bouton(page, 'materiaux')).toHaveAttribute('aria-pressed', 'true');
+  await expect(bouton(page, 'services')).toBeEnabled();
+  await bouton(page, 'services').click();
+  await fenetre(page).locator('button', { hasText: 'Confirmer' }).click();
+  const effet = ligne(page).locator('[data-role="vend-effet"]');
+  await expect(effet).toHaveText('12 lignes retirées de la liste des Articles · Annuler');
+  await expect(bouton(page, 'services')).toHaveAttribute('aria-pressed', 'true');
+  expect(await appelsVend(page)).toEqual([{ id: 'fo1', champs: { vend: 'services' } }]);
+  await capture(page, 'F3f-ligne-retirees-annuler', { clip: await cadreLigne(page) });
+  await page.waitForTimeout(1500);
+  await expect(effet).toBeVisible(); // pas un message qui s'efface : la ligne reste
+});
+
+test('F-3g « Annuler » de la LIGNE : UN appel qui remet la valeur d’avant (null compris), sans fenêtre ; la ligne s’efface ; un clic sur le bouton vert n’envoie rien', async ({ page }) => {
+  await demarrer(page, { effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 0 } });
+  await bouton(page, 'services').click();
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toBeVisible();
+  await bouton(page, 'services').click({ force: true }); // déjà vert : rien
+  await ligne(page).locator('[data-action="vend-annuler"]').click();
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toHaveCount(0);
+  await expect(fenetre(page)).toHaveCount(0);
+  expect(await appelsVend(page)).toEqual([{ id: 'fo1', champs: { vend: 'services' } }, { id: 'fo1', champs: { vend: null } }]);
+  await expect(bouton(page, 'services')).toHaveAttribute('aria-pressed', 'false');
+  await expect(ligne(page).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+});
+
+test('F-4 non renseigné : « – ⓘ » (« Pas encore renseigné… »), deux boutons gris actifs, aucun cadre vert', async ({ page }) => {
+  await demarrer(page);
+  const manque = ligne(page).locator('.ff-vend-boutons [data-role="donnee-manquante"]');
+  await expect(manque.locator('[role="tooltip"]')).toHaveText('Pas encore renseigné : l’IA trie ses lignes une par une.');
+  for (const c of ['materiaux', 'services']) { await expect(bouton(page, c)).toHaveAttribute('aria-pressed', 'false'); await expect(bouton(page, c)).toBeEnabled(); }
+  await expect(ligne(page).locator('.ff-vend-cadre-actuel')).toHaveCount(0);
+  await expect(cadres(page)).toHaveText([PHRASE_ARTICLES, PHRASE_AUTRE]);
+  await manque.locator('[data-role="info"]').hover();
+  await capture(page, 'F4-non-renseigne-bulle', { clip: await cadreLigne(page) });
+});
+
+test('F-4b « les_deux » (jamais écrit par l’écran) : même affichage que non renseigné, avec sa propre bulle', async ({ page }) => {
+  await demarrer(page, { vend: 'les_deux' });
+  await expect(bouton(page, 'materiaux')).toHaveAttribute('aria-pressed', 'false');
+  await expect(ligne(page).locator('[data-role="donnee-manquante"] [role="tooltip"]')).toHaveText('Réglé sur « les deux » : l’IA trie ses lignes une par une.');
+  await expect(ligne(page).locator('.ff-vend-cadre-actuel')).toHaveCount(0);
+});
+
+test('F-5 refus de l’écriture : phrase rouge (role="alert"), le choix d’avant reste vert, aucune ligne « retirées » ; base sans 110 : « Pas encore installé… »', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', faux: { refusPorte: { code: 'personne_obligatoire', message: 'Seule une personne change ce réglage.' } } });
+  await bouton(page, 'services').click();
+  await fenetre(page).locator('button', { hasText: 'Confirmer' }).click();
+  const erreur = ligne(page).locator('[data-role="vend-erreur"]');
+  await expect(erreur).toHaveAttribute('role', 'alert');
+  await expect(erreur).toHaveText('Seule une personne change ce réglage.');
+  await expect(bouton(page, 'materiaux')).toHaveAttribute('aria-pressed', 'true');
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toHaveCount(0);
+  await capture(page, 'F5-refus', { clip: await cadreLigne(page) });
+  await page.evaluate(() => { window.__faux.refusPorte = { code: 'champ_non_modifiable', message: 'Ce champ ne change plus après sa création.' }; });
+  await bouton(page, 'services').click();
+  await fenetre(page).locator('button', { hasText: 'Confirmer' }).click();
+  await expect(erreur).toHaveText('Pas encore installé dans la base de cette maison.');
+});
+
+test('F-6 fiche non modifiable : deux boutons grisés et « Pas encore possible avec cette base. » dessous', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', options: { emailAbsent: true } });
+  for (const c of ['materiaux', 'services']) await expect(bouton(page, c)).toBeDisabled();
+  await expect(ligne(page).locator('[data-role="vend-raison"]')).toHaveText('Pas encore possible avec cette base.');
+});
+
+test('F-6b colonne « vend » illisible : la ligne reste, « – ⓘ » (« Pas disponible pour l’instant… »), sans boutons', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', faux: { vendAbsent: true } });
+  await expect(ligne(page).locator('[data-role="donnee-manquante"] [role="tooltip"]')).toHaveText('Pas disponible pour l’instant : ce réglage n’a pas pu être lu.');
+  await expect(ligne(page).locator('button[data-action^="vend-"]')).toHaveCount(0);
+});
+
+test('F-7 rien d’autre ne bouge : les autres lignes, « Modifier », les blocs de droite ; aucun mot « frais » ni « charge » dans la fiche', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux' });
+  const libelles = await fiche(page).locator('.af-fiche-ligne dt').allTextContents();
+  for (const l of ['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'Contacts', 'IBAN', 'Nombre de factures', 'Dernière facture']) expect(libelles).toContain(l);
+  await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toBeVisible();
+  for (const role of ['negociation-fiche', 'surcout-fiche', 'factures-fournisseur']) await expect(page.locator(`section[data-role="${role}"]`)).toHaveCount(1);
+  expect(await fiche(page).innerText()).not.toMatch(/\b(frais|charges?)\b/i);
+  await bouton(page, 'services').click();
+  expect(await fenetre(page).innerText()).not.toMatch(/\b(frais|charges?)\b/i);
+});
