@@ -438,6 +438,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/100_affectations_achats.sql
 \ir ../migrations/101_tresorerie_doublons.sql
 \ir ../migrations/102_tresorerie_reprise_repetitions.sql
+\ir ../migrations/103_chiffres_par_parts.sql
 \ir ../migrations/105_historique_facture.sql
 \ir ../migrations/107_lecture_ia_acquittements.sql
 \ir aides.inc

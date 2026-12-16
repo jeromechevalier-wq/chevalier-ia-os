@@ -730,3 +730,7 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 - **« Corrections » en bloc repliable commun** : l'historique des corrections (M16, `corrections.js`) est encore un `<details>` à lui ; le passer sur `creerBlocRepliable` comme « Historique » (une PR d'interface à part).
 - **Absent chez les clients** : rien à brancher dans `functions-plateforme/` (Achats seulement dans les maisons).
 - **Test SQL 83 (Trésorerie) fragile à l'heure (constaté le 16/12/2026, PR 1172)** : `outils/base/tests/83_tresorerie_pont.sql` échoue (T-PR2.1 : « attendu ajouter 6, trouvé 0 ») quand on le lance entre 00 h et 01 h, heure de Paris (il est encore la veille en UTC ; `tresorerie_aujourdhui()` est à l'heure de Paris) ; vert après 01 h. À rendre indépendant de l'heure.
+
+## Feuille façon Excel commune (PR C, 16/12/2026)
+- `docs/consignes-ui.md` l.44 et en-tête de `js/os/feuille-excel.js` : préciser que « jamais de saisie » vaut pour la Trésorerie ; le Prévisionnel garde sa saisie.
+- Option « structure seule » de `feuilleExcel()` (Fable, 16/12) : fabriquer cadre, table et colgroup sans l'habillage du commun, pour éviter les corrections d'aspect de `css/previsionnel.css`.

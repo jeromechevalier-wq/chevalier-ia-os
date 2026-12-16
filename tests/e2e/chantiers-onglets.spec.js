@@ -55,11 +55,11 @@ const FACTURES = [
  * Connecte la personne sur l'Accueil avec le faux réseau de Factures + les chantiers, leurs chiffres et leurs factures. `ancienne` : le crochet des émulateurs qui rejoue l'ancienne façon
  * (un clic de ligne ouvre la fenêtre « Modifier », A9). `route` : l'adresse de départ. `options` : { chiffresEnPanne, facturesEnPanne, sansChantiers }.
  */
-async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false, facturesEnPanne = false, a1Reliee = false } = {}) {
+async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false, facturesEnPanne = false, a1Reliee = false, chiffres = CHIFFRES, parts = null } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true });
-  await page.addInitScript(({ chantiers, chiffres, factures, ancienne: a, chiffresEnPanne: cp, facturesEnPanne: fp, a1Reliee: ra }) => {
+  await page.addInitScript(({ chantiers, chiffres, factures, ancienne: a, chiffresEnPanne: cp, facturesEnPanne: fp, a1Reliee: ra, parts: pa }) => {
     if (a) window.__chantiersAncienne = true;
     window.__chantiersFaux = structuredClone(chantiers);
     window.__chiffresFaux = chiffres;
@@ -79,6 +79,12 @@ async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false
       }
       if (u.pathname === '/rest/v1/chantiers') { window.__appelsChantiers.push('chantiers'); return liste(window.__chantiersFaux); }
       if (u.pathname === '/rest/v1/v_td_chantiers') { window.__appelsChantiers.push('chiffres'); return window.__pannes.chiffres ? rep({ message: 'panne' }, 500) : liste(window.__chiffresFaux); }
+      // AF2 (migration 103) : la vue par endroit, seulement si le test en pose (`parts`) ; sinon elle manque (404 du faux réseau de Factures) et la fiche se replie sur v_td_factures.
+      if (u.pathname === '/rest/v1/v_td_factures_chantiers' && pa) {
+        window.__appelsChantiers.push('parts');
+        const ch = u.searchParams.get('chantier_id');
+        return liste(pa.filter((x) => !ch || `eq.${x.chantier_id}` === ch));
+      }
       if (u.pathname === '/rest/v1/v_td_factures') {
         window.__appelsChantiers.push('factures');
         if (window.__pannes.factures) return rep({ message: 'panne' }, 500);
@@ -102,7 +108,7 @@ async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false
       }
       return f(url, init);
     };
-  }, { chantiers: CHANTIERS, chiffres: CHIFFRES, factures: FACTURES, ancienne, chiffresEnPanne, facturesEnPanne, a1Reliee });
+  }, { chantiers: CHANTIERS, chiffres, factures: FACTURES, ancienne, chiffresEnPanne, facturesEnPanne, a1Reliee, parts });
   await connecter(page, undefined, route ? { route } : undefined);
 }
 async function versLaListe(page) {
@@ -562,4 +568,45 @@ test('9 (A13) après défilement, fiche chantier : la première ligne des factur
   await expect(bloc.locator('tbody tr[data-facture]')).toHaveCount(3);
   await premiereLigneSousLesOnglets(page, bloc.locator('table'), 'fiche chantier');
   await capture(page, 'A13-9-fiche-chantier', { clip: { x: 0, y: 0, width: 900, height: 700 } });
+});
+
+// AF2 (migration 103) : la fiche lit la PART du chantier d'une facture partagée (v_td_factures_chantiers). Facture inventée p4 de 100 € : 58 € sur ce chantier (le reste sur un autre chantier et en stock).
+const PARTS_C1 = [
+  { ...FACTURES[0] }, { ...FACTURES[1] },
+  { facture_id: 'p4', chantier_id: 'c1', numero: 'FP-2026-0058', fournisseur_affiche: 'Bricolo Dépôt', statut: 'acceptee', montant_ht: 58, date_facture: '2026-09-12', date_ref: '2026-09-12', mois: '2026-09-01' },
+];
+const CHIFFRES_PARTS = CHIFFRES.map((x) => (x.chantier_id === 'c1' ? { ...x, accepte_ht: 98, reste_ht: 2, pct_budget_consomme: 98, niveau: 'a_surveiller' } : x));
+
+test('AF2.19 fiche d’un chantier : une facture partagée montre la part du chantier (58 €), le total des mois égale « Accepté » du Résumé', async ({ page }) => {
+  await demarrer(page, { parts: PARTS_C1, chiffres: CHIFFRES_PARTS });
+  await versLaListe(page);
+  await carte(page, 'c1').locator('.carte-titre').click();
+  await attendreFiche(page);
+  const fiche = page.locator(FICHE_CH);
+  const factures = fiche.locator('[data-role="bloc-factures-reliees"]');
+  await expect(factures.locator('tbody tr[data-facture]')).toHaveCount(3);
+  await expect(factures.locator('tbody tr[data-facture="p4"]')).toContainText(/58,00\s€/);
+  const texte = (await fiche.locator('[data-role="fiche-bloc-resume"]').innerText()).replace(/[\u00a0\u202f]/g, ' ');
+  expect(texte).toMatch(/Accepté[\s\S]*98,00 €/);
+  const depenses = fiche.locator('[data-role="bloc-depenses-par-mois"]');
+  await expect(depenses.locator('[data-role="total-depense"]')).toHaveText(/^Total dépensé : 98,00\s€$/);
+  await ouvrirBloc(page, 'bloc-depenses-par-mois');
+  await expect(depenses.locator('[data-mois="2026-09"]')).toHaveAttribute('data-total', '58');
+  expect(await lectures(page, 'parts')).toBeGreaterThan(0);
+  expect(await lectures(page, 'factures')).toBe(0); // la vue d'avant n'est pas relue
+  await capture(page, 'AF2-19-fiche-chantier-partagee', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
+});
+
+test('AF2.19 (suite) repli : base sans la nouvelle vue (404) : la fiche d’aujourd’hui, sans message d’erreur', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await carte(page, 'c1').locator('.carte-titre').click();
+  await attendreFiche(page);
+  const fiche = page.locator(FICHE_CH);
+  const factures = fiche.locator('[data-role="bloc-factures-reliees"]');
+  await expect(factures.locator('[data-role="bloc-resume"]')).toContainText(/3 · dont 1 à valider \(10,00\s€\)/);
+  await expect(fiche.locator('[data-role="bloc-depenses-par-mois"] [data-role="total-depense"]')).toHaveText(/^Total dépensé : 60,00\s€$/);
+  await expect(fiche).not.toContainText('n’ont pas pu être lues');
+  expect(await lectures(page, 'factures')).toBeGreaterThan(0);
+  await capture(page, 'AF2-19-repli', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
 });

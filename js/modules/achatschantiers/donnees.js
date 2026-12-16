@@ -5,6 +5,16 @@
 import { corpsCreationChantier, champsModifies, indexerChiffres, COLONNES_CHIFFRES } from './logique.js';
 import { favorisDeChantiers } from './favoris.js';
 
+/**
+ * AF2 : la vue des parts (migration 103) est absente ou fermée par la porte (404, `relation_inconnue`, `lecture_refusee`) : repli sans message.
+ * Même règle que tableauachats et achatsarticles, recopiée ici car un module Achats n'importe pas un autre module (test A5).
+ */
+function vueAbsenteDeLaBase(e) {
+  if (!e || typeof e !== 'object') return false;
+  if (e.statut === 404) return true;
+  return e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee';
+}
+
 /** Colonnes lues dans la table des chantiers (jamais d'étoile). */
 export const COLONNES_CHANTIERS = ['id', 'nom', 'code', 'client', 'statut', 'archive', 'adresse', 'budget_ht', 'date_debut', 'date_fin_prevue', 'date_fin_reelle'];
 export const TABLE_CHANTIERS = 'chantiers';
@@ -12,10 +22,13 @@ export const TABLE_CHANTIERS = 'chantiers';
 export const VUE_CHIFFRES = 'v_td_chantiers';
 
 /**
- * Fiche d'un chantier (onglets à deux niveaux, rang 2) : les factures du chantier, lues dans la vue v_td_factures (la MÊME que celle dont v_td_chantiers tire « accepté » et « en attente » : donc la même
- * formule, les avoirs en négatif, les factures de test écartées). Seulement les statuts « à valider » et « acceptée » (les refusées ne comptent pas dans le budget). Colonnes nommées, tri obligatoire.
+ * Fiche d'un chantier (onglets à deux niveaux, rang 2) : les factures du chantier, lues dans la vue v_td_factures_chantiers (AF2, migration 103 : la MÊME que celle dont v_td_chantiers tire
+ * « accepté » et « en attente » : une rangée par endroit d'une facture, donc la part d'une facture partagée sur ce chantier ; même formule, avoirs en négatif, factures de test écartées).
+ * Sans facture partagée, elle rend exactement ce que rendait v_td_factures. Seulement les statuts « à valider » et « acceptée » (les refusées ne comptent pas dans le budget). Colonnes nommées, tri obligatoire.
  */
-export const VUE_FACTURES_CHANTIER = 'v_td_factures';
+export const VUE_FACTURES_CHANTIER = 'v_td_factures_chantiers';
+/** Repli (AF2, 15/12/2026) : base sans la migration 103 (vue absente ou pas encore ouverte par la porte) : la lecture d'avant, sans message d'erreur. */
+export const REPLI_VUE_FACTURES_CHANTIER = 'v_td_factures';
 export const COLONNES_FACTURES_CHANTIER = ['facture_id', 'numero', 'fournisseur_affiche', 'statut', 'montant_ht', 'date_facture', 'date_ref', 'mois'];
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
@@ -36,11 +49,18 @@ export function creerDonnees({ client, actions }) {
 
   /** Les factures « à valider » et « acceptée » d'un chantier (fiche). Renvoie { lignes, tronque, message } ; une lecture coupée par le plafond est dite incomplète par l'écran. */
   async function chargerFacturesChantier(chantierId) {
-    const r = await valeur(client).lire(VUE_FACTURES_CHANTIER, {
+    const demande = {
       colonnes: COLONNES_FACTURES_CHANTIER,
       filtres: [['chantier_id', 'eq', String(chantierId)], ['statut', 'in', ['a_valider', 'acceptee']]],
       tri: [{ col: 'date_ref', asc: false }, 'facture_id'],
-    });
+    };
+    let r;
+    try {
+      r = await valeur(client).lire(VUE_FACTURES_CHANTIER, demande);
+    } catch (e) {
+      if (!vueAbsenteDeLaBase(e)) throw e;
+      r = await valeur(client).lire(REPLI_VUE_FACTURES_CHANTIER, demande);
+    }
     return { lignes: r.lignes, tronque: r.tronque, message: r.message };
   }
 

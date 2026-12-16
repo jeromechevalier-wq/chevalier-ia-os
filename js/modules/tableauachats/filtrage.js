@@ -65,6 +65,43 @@ export function filtrerFactures(lignes, f) {
   });
 }
 
+/**
+ * AF2 (migration 103) : les factures filtrées en tenant compte des PARTS des factures affectées à la main (`destinations` : rangées de v_td_factures_chantiers, affectee = vrai).
+ * Rend { factures, parts } :
+ *  - factures : une rangée par facture (les comptes de factures restent par facture). Avec le filtre Chantier, une facture affectée est gardée si une de ses parts va sur un
+ *    chantier choisi, et son montant est celui de ces parts seulement ; les autres factures suivent la règle d'avant (le chantier de la facture).
+ *  - parts : pour les calculs PAR CHANTIER (dépenses par mois et par chantier, sans chantier, classement des chantiers) : la facture affectée est remplacée par ses parts
+ *    (gardées par le filtre), les autres gardent leur rangée.
+ * Sans part (aucune facture partagée, ou base sans 103), `factures` et `parts` sont exactement filtrerFactures(lignes, f).
+ */
+export function filtrerFacturesParParts(lignes, destinations, f) {
+  const parFacture = new Map();
+  for (const d of destinations ?? []) {
+    if (d?.affectee !== true) continue;
+    const l = parFacture.get(d.facture_id) ?? [];
+    l.push(d);
+    parFacture.set(d.facture_id, l);
+  }
+  const ch = choixDe(f, 'chantier');
+  const autres = parFacture.size ? filtrerFactures(lignes, { ...f, chantier: undefined }) : filtrerFactures(lignes, f);
+  if (!parFacture.size) return { factures: autres, parts: autres };
+  const factures = [], parts = [];
+  for (const l of autres) {
+    const ds = parFacture.get(l.facture_id);
+    if (!ds) {
+      if (ch && !ch.includes(l.chantier)) continue;
+      factures.push(l); parts.push(l);
+      continue;
+    }
+    const gardees = ch ? ds.filter((d) => ch.includes(d.chantier)) : ds;
+    if (!gardees.length) continue;
+    const montants = gardees.map((d) => d.montant_ht).filter((m) => m !== null && m !== undefined);
+    factures.push(ch ? { ...l, montant_ht: montants.length ? montants.reduce((t, m) => t + m, 0) : null } : l);
+    for (const d of gardees) parts.push({ ...l, ou: d.ou, chantier_id: d.chantier_id, chantier: d.chantier, sans_chantier: d.sans_chantier, client: d.client, montant_ht: d.montant_ht });
+  }
+  return { factures, parts };
+}
+
 /** Chantiers : seul le filtre Chantier s'applique ; le budget consommé reste celui de toute la vie du chantier. */
 export function filtrerChantiers(lignes, f) {
   const ch = choixDe(f, 'chantier');
@@ -128,8 +165,8 @@ export const actionNAValider = (m, cachees) => ({ ...m, liste: { ...(cachees > 0
 export const actionToutesPeriodes = (m) => ({ ...m, liste: sansCle(m.liste, 'periode') });
 
 /** Rappel de la Liste : toutes les factures à valider (hors période) et combien le filtre Période en cache (jamais en silence). */
-export function rappelAValider(lignes, f) {
-  const sansPeriode = filtrerFactures(lignes, { ...f, periode: undefined, statut: undefined }).filter((l) => l.statut === 'a_valider');
+export function rappelAValider(lignes, f, destinations = []) {
+  const sansPeriode = filtrerFacturesParParts(lignes, destinations, { ...f, periode: undefined, statut: undefined }).factures.filter((l) => l.statut === 'a_valider');
   const visibles = filtrerFactures(sansPeriode, { periode: f.periode });
   const st = choixDe(f, 'statut');
   const statutLesGarde = !st || st.includes(STATUT_A_VALIDER);
