@@ -282,6 +282,8 @@ test('T-PR7.E5 la Prévision imprimée (thème sombre) : thème clair attendu av
   await page.locator('[data-role="onglet-prevision"]').click();
   const canvas = tout(page).locator('[data-role="corps"] canvas').first();
   await expect(canvas).toBeVisible();
+  await tout(page).locator('[data-role="ouvrir-saisie"]').click();   // 16/12/2026 : la saisie est repliée dans la bande ; ouverte, ses cases s'impriment en texte simple
+  await expect(tout(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();   // le graphique est redessiné avec la bande ouverte
   await page.evaluate(() => {
     window.__impressions = [];
     window.print = () => { const c = document.querySelector('[data-module="tresorerie"] canvas'); window.__impressions.push({ theme: document.documentElement.dataset.theme, image: c ? c.toDataURL() : null }); };

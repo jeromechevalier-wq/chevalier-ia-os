@@ -227,5 +227,5 @@ test('L8 version A : plus de bandeau rouge ; « ⚠ En retard (N) · montant » 
   const peut = await bande.evaluate((b) => b.scrollWidth > b.clientWidth + 1);
   await page.locator('[data-role="onglets-droite"]').click();
   if (peut) await expect.poll(() => bande.evaluate((b) => b.scrollLeft)).toBeGreaterThan(avant);
-  await expect(page.locator('[data-role="onglets"] button').last()).toHaveText('PRÉVISION');
+  await expect(page.locator('[data-role="onglets"] button').last()).toHaveText('SOLDE À VENIR');   // « Prévision » renommée « Solde à venir » (16/12/2026)
 });

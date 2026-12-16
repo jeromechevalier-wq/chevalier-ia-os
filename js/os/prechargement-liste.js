@@ -744,6 +744,7 @@ export const PRECHARGEMENT = {
     'js/modules/tresorerie/ecran-prevision.js',
     'js/modules/tresorerie/ecran-repetitions.js',
     'js/modules/tresorerie/ecran-societes.js',
+    'js/modules/tresorerie/ecran-solde.js',
     'js/modules/tresorerie/ecran-tableau.js',
     'js/modules/tresorerie/ecrans.js',
     'js/modules/tresorerie/export-excel.js',

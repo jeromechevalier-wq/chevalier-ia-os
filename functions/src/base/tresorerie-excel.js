@@ -254,12 +254,12 @@ function ongletPrevision(prevision, { st, aujourdhui }) {
   const libelleSaisie = saisie?.date ? `Solde lu à la banque, le ${dateCourte(saisie.date)}` : 'Solde lu à la banque';
   lignes.push(ligne(libelleSaisie, saisie ? saisie.montant : null, { ecrire: true, signe: 0, format: 'solde', depend: true }));
   lignes.push(ligne('Payé depuis cette saisie', sansSolde ? null : p.paye_depuis, { signe: -1, depend: true }));
-  lignes.push(ligne('Reçu depuis cette saisie', sansSolde ? null : p.recu_depuis, { signe: 1, depend: true }));
+  lignes.push(ligne('Encaissé depuis cette saisie', sansSolde ? null : p.recu_depuis, { signe: 1, depend: true }));
   lignes.push(ligne('Solde calculé aujourd’hui', sansSolde ? null : p.solde_calcule, { signe: 0, gras: true, format: 'solde', depend: true }));
   lignes.push(ligne('Encore à payer d’ici la fin du mois', p?.a_payer_fin_mois, { signe: -1, pourquoi: p?.nb_sans_date > 0 ? `dont ${p.nb_sans_date} ${p.nb_sans_date > 1 ? 'lignes sans date, comptées' : 'ligne sans date, comptée'} à payer` : '' }));
   const retard = entier(p?.dont_en_retard) && p.dont_en_retard > 0 ? `dont en retard : ${euros(p.dont_en_retard)}` : '';
   const sansDateARecevoir = p?.nb_a_recevoir_sans_date > 0 ? `${p.nb_a_recevoir_sans_date} ${p.nb_a_recevoir_sans_date > 1 ? 'lignes à recevoir sans date, non comptées' : 'ligne à recevoir sans date, non comptée'}` : '';
-  lignes.push(ligne('Encore à recevoir d’ici la fin du mois', p?.a_recevoir_fin_mois, { signe: 1, pourquoi: [retard, sansDateARecevoir].filter(Boolean).join(' · ') }));
+  lignes.push(ligne('Encore à encaisser d’ici la fin du mois', p?.a_recevoir_fin_mois, { signe: 1, pourquoi: [retard, sansDateARecevoir].filter(Boolean).join(' · ') }));
   lignes.push(ligne('Va rester à la fin du mois', sansSolde ? null : p.va_rester, { signe: 0, gras: true, format: 'solde', depend: true }));
   lignes.push([]);
   lignes.push([cTexte('Le compte semaine par semaine', st.xf({ police: 'gras' }))]);

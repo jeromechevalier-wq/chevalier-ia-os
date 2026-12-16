@@ -52,10 +52,10 @@ describe('T-PR6.21 les barres et les phrases', () => {
     assert.deepEqual(barres({ solde_calcule: 100, semaines: [] }), []);
     assert.deepEqual(barres(null), []);
   });
-  test('T-PR6.21 sous chaque barre : ce qu\'on paie, ce qu\'on reçoit, ou « rien de prévu »', () => {
+  test('T-PR6.21 sous chaque barre : ce qu\'on paie, ce qu\'on encaisse (mot du 16/12/2026), ou « rien de prévu »', () => {
     assert.equal(sousBarre(SEM(1, '2026-12-21', 5000000, 0, 0)), 'paie 50 000 €');
-    assert.equal(sousBarre(SEM(2, '2026-12-28', 0, 7700000, 0)), 'reçoit 77 000 €');
-    assert.equal(sousBarre(SEM(2, '2026-12-28', 1050, 2000, 0)), 'paie 11 €\nreçoit 20 €');
+    assert.equal(sousBarre(SEM(2, '2026-12-28', 0, 7700000, 0)), 'encaisse 77 000 €');
+    assert.equal(sousBarre(SEM(2, '2026-12-28', 1050, 2000, 0)), 'paie 11 €\nencaisse 20 €');
     assert.equal(sousBarre(SEM(4, '2027-01-11', 0, 0, 0)), 'rien de prévu');
     assert.equal(libelleSemaine(SEM(0, '2026-12-14')), 'Cette semaine');
   });
@@ -101,7 +101,7 @@ describe('T-PR6.22 l\'option du graphique', () => {
     assert.equal(optionGraphique(liste, COULEURS).grid.bottom, 74);
     assert.equal(sousBarre(SEM(2, '2026-12-28', 1050, 2000, 0)).split('\n').length, 2);
   });
-  test('T-PR6.22 le nom de chaque semaine et sa ligne « paie / reçoit » sont sur l\'axe', () => {
+  test('T-PR6.22 le nom de chaque semaine et sa ligne « paie / encaisse » sont sur l\'axe', () => {
     const f = o.xAxis.axisLabel.formatter;
     assert.equal(f('aujourdhui'), 'Aujourd’hui');
     assert.equal(f('semaine-1'), 'Sem. du 21/12\npaie 50 000 €');

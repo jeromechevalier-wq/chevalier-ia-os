@@ -188,6 +188,9 @@ for (const theme of THEMES) {
     await ouvrir(page, theme, { lignes, prevision: previsionDe(lignes, { saisie: { montant: 10000000, date: '2026-12-08', saisi_jour: '2026-12-08' } }) });
     await page.locator('[data-role="onglet-prevision"]').click();
     await expect(page.locator('[data-role="prevision"] [data-role="bloc-saisie"]')).toBeVisible();
+    // 16/12/2026 (« graphique d'abord ») : la saisie et le détail du calcul sont repliés ; on les déplie pour comparer les deux cases.
+    await page.locator('[data-role="prevision"] [data-role="ouvrir-saisie"]').click();
+    await page.locator('[data-role="prevision"] [data-role="voir-calcul"]').click();
     await expect(page.locator('[data-role="prevision"] [data-role="graphique"][data-pret="1"]')).toBeVisible();
     expect.soft(await texteSousLeSeuil(page, '[data-module="tresorerie"]'), `prévision, thème ${theme}`).toEqual([]);
     // Case saisie (jaune clair, crayon, « à taper ») et case calculée (grise, « calculé ») : la TEINTE les sépare (en sombre leurs luminances sont presque égales, un rapport de luminance ne
