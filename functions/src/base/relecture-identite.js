@@ -4,7 +4,10 @@
 // le déclencheur existant de la base ; il est RELU juste après, dans la même transaction : resté vide (le recalage se tait sur un doublon) = tout est annulé, refus « doublon ».
 // Une ligne `couts_ia` est écrite par appel payant, AVANT tout le reste (même si la relecture est ensuite refusée).
 // Ce qui ne s'écrit JAMAIS : le nom, l'adresse, un n° de TVA d'un autre pays de l'UE, les lignes, la décision, le fournisseur choisi ; ni rien au moindre doute de la lecture (deux numéros,
-// numéro ambigu, nom différent, fournisseur = client) : on préfère moins de SIREN écrits à un seul SIREN faux (les écrans déduisent le fournisseur du SIREN de la fiche).
+// numéro ambigu, nom différent (sauf SIREN déjà connu pour ce nom, décision du 16/12/2026), fournisseur = client) : on préfère moins de SIREN écrits à un seul SIREN faux (les écrans déduisent
+// le fournisseur du SIREN de la fiche).
+// Décisions du 16/12/2026 : (B) le document du PDF est retrouvé par son numéro sans séparateurs (espaces, tirets, barres, points) quand la comparaison habituelle ne trouve rien ;
+// (C) les numéros CONNUS de l'espace (Réglages) sont retirés avant de juger une contradiction entre SIREN et SIRET (option `doutesSansNumerosClient` du moteur, posée ici seulement).
 // Fichier à part de relecture-facture.js : relecture-fond.js importe déjà relecture-facture.js (l'import inverse ferait une boucle).
 // Appelant : le lanceur en lot (relecture-identite-lot.js, outils/base/relire-identite-lot.mjs), sous la voie du robot de lecture. Aucun écran, aucun outil de l'assistant, aucune porte.
 // Réservé à la maison qui a une base : absent de functions-plateforme/ (aucune base chez les clients de la plateforme).
@@ -74,6 +77,10 @@ const SQL_SCAN_AFFICHE = 'select s.id, s.fichier_path, s.numero, s.date_facture,
   + 's.fournisseur_siren, s.piece_jointe from public.factures_scans s where s.facture_id = $1 order by s.rang desc limit 1';
 /** Le doublon, en LECTURE SEULE (l'essai le dit sans rien écrire ; le pour de bon le refait au cadenas, sous verrou). */
 const SQL_AUTRE_FICHE = 'select i.id from public.factures_identite i where i.id <> $1 and i.fournisseur_siren = $2 and i.numero_normalise = $3 limit 1';
+/** (A) Les noms enregistrés (distincts) des AUTRES factures qui portent déjà ce SIREN (même espace : la base isole). Ne comptent pas : une facture refusée, archivée ou marquée « test ». Lecture seule. */
+export const SQL_SIREN_CONNU = 'select distinct s.fournisseur as nom_enregistre from public.factures_identite i '
+  + 'cross join lateral (select x.fournisseur from public.factures_scans x where x.facture_id = i.id order by x.rang desc limit 1) s '
+  + 'where i.fournisseur_siren = $2 and i.id <> $1 and i.archive_le is null and not i.test and public.statut_de_facture(i.id) <> \'refusee\' limit 200';
 const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
 const SQL_VERROU_FICHE = 'select 1 from public.factures_identite where id = $1 for update';
 // Tout vient du scan affiché, sauf la référence et l'analyse : l'ancienne, avec l'ajout posé par-dessus (la base contrôle que rien d'autre ne change).
@@ -101,6 +108,13 @@ export function memeNom(lu, enregistre) {
   if (!a) return false;
   return a === b || (b.length >= 4 && a.includes(b)) || (a.length >= 4 && b.includes(a));
 }
+/** (A) Vrai si au moins UN nom enregistré d'une autre facture portant ce SIREN est « le même » que le nom enregistré de la facture relue (memeNom). Nom vide d'un côté : ne compte pas. */
+export function sirenDejaConnu(nomsEnregistres, nomFacture) {
+  if (!nomNu(nomFacture)) return false;
+  return (Array.isArray(nomsEnregistres) ? nomsEnregistres : []).some((n) => nomNu(n) !== '' && memeNom(n, nomFacture));
+}
+/** (B) Le numéro de facture sans AUCUN séparateur (espace, tiret, barre, point...), puis la règle de numeroNormalise (majuscules, zéros de tête retirés si tout est chiffre). Sert SEULEMENT à retrouver le document dans le PDF. */
+export const numeroCompact = (n) => numeroNormalise(String(n ?? '').replace(/[^A-Za-z0-9]/g, ''));
 /** La lecture doute-t-elle du fournisseur ? (clés de doute, ou un avertissement de la liste) */
 export function douteIdentite(extraction) {
   const x = objet(extraction) ?? {};
@@ -126,6 +140,13 @@ export function siretContredit(x) {
   const siret = chiffres(x?.fournisseur?.siret); const siren = chiffres(x?.fournisseur?.siren);
   return siret.length === 14 && siren.length === 9 && !siret.startsWith(siren);
 }
+/** (C) Une copie de l'analyse où le SIREN et le SIRET du fournisseur sont mis à null s'ils sont ceux de l'ESPACE (SIRET : ses 9 premiers chiffres). `connus` = sirensDuClient(espace), sans aucune analyse. Sert SEULEMENT à juger la contradiction. */
+export function sansNumerosClient(x, connus) {
+  const f = objet(x?.fournisseur);
+  if (!f) return x;
+  const siren = chiffres(f.siren); const siret = chiffres(f.siret);
+  return { ...x, fournisseur: { ...f, ...(connus.has(siren) ? { siren: null } : {}), ...(siret.length >= 9 && connus.has(siret.slice(0, 9)) ? { siret: null } : {}) } };
+}
 export function ajoutIdentite(ancienne, nouvelle, { le, scan, modele }) {
   const siren = sirenDeAnalyse(nouvelle);
   if (!siren) return null;
@@ -150,14 +171,14 @@ export function ajoutIdentite(ancienne, nouvelle, { le, scan, modele }) {
  *  - lireFacture, client, modele, modeleSecours, delais : le moteur (injecté) ; acces, config : la base ; robot : ROBOT_IDENTITE (imposé) ; factureId ;
  *  - demandeePar : l'e-mail de la personne qui lance le lot (OBLIGATOIRE, rangé dans le journal) ; identite : l'identité de l'espace (identiteDestinataire), OBLIGATOIRE ;
  *  - stockage : { lire(bucket, nom) } ; essai : vrai = tout jusqu'à l'ajout, AUCUNE écriture de métier (coûts seulement) ; maintenant.
- * Rend { ecrit, essai, siren, siret, origine, appels }.
+ * Rend { ecrit, essai, siren, siret, origine, appels } (+ `siren_deja_connu: true` quand le nom relu diffère mais que le SIREN est déjà connu pour ce nom, décision (A) du 16/12/2026).
  */
 export async function relireIdentite({
   lireFacture, acces, robot = ROBOT_IDENTITE, config, factureId, demandeePar, stockage, identite, client, modele, modeleSecours, delais = null, essai = false, maintenant = Date.now,
 }) {
   if (typeof demandeePar !== 'string' || !demandeePar.includes('@')) throw new TypeError('relireIdentite : demandeePar (e-mail de la personne qui lance) obligatoire');
   if (robot?.voie !== ROBOT_IDENTITE.voie || robot?.utilisateur !== ROBOT_IDENTITE.utilisateur) throw new TypeError('relireIdentite : voie du robot de lecture obligatoire');
-  const espace = identite?.siren ? { siren: identite.siren ?? null, siret: identite.siret ?? null, noms: [...(identite.noms ?? []), ...(identite.alias ?? [])] } : null;
+  const espace = identite?.siren ? { siren: identite.siren ?? null, siret: identite.siret ?? null, noms: [...(identite.noms ?? []), ...(identite.alias ?? [])], doutesSansNumerosClient: true } : null;
   if (!espace) throw refusIdentite('identite_espace_illisible');
 
   // (a) Avant tout appel payant : transaction en LECTURE SEULE. Tous ces refus sont GRATUITS.
@@ -224,7 +245,14 @@ export async function relireIdentite({
 
   // (e) Le bon document du PDF : même numéro, même date, même type, mêmes totaux au centime (les LIGNES ne comptent pas : seule l'identité est prise).
   if (!lu?.ok) throw non('lecture_ratee');
-  const memeNumero = [lu, ...(lu.autres ?? [])].filter((d) => d?.scan && numeroNormalise(d.scan.numero ?? d.scan.extraction?.numero) === avant.fiche.numero_normalise);
+  // (B) En deux temps : la comparaison d'aujourd'hui d'abord ; seulement si elle ne trouve AUCUN document, la même sans séparateurs (décision du 16/12/2026).
+  const documents = [lu, ...(lu.autres ?? [])].filter((d) => d?.scan);
+  const numeroLu = (d) => d.scan.numero ?? d.scan.extraction?.numero;
+  let memeNumero = documents.filter((d) => numeroNormalise(numeroLu(d)) === avant.fiche.numero_normalise);
+  if (!memeNumero.length) {
+    const cible = numeroCompact(avant.fiche.numero_normalise);
+    memeNumero = cible === null ? [] : documents.filter((d) => { const c = numeroCompact(numeroLu(d)); return c !== null && c === cible; });
+  }
   if (!memeNumero.length) throw non('document_introuvable');
   const accord = memeNumero.filter(({ scan: n }) => jour(n.date_facture) === jour(ancien.date_facture) && n.type_document === ancien.type_document
     && memeMontant(n.montant_ht, ancien.montant_ht) && memeMontant(n.montant_ttc, ancien.montant_ttc) && centimes(n.montant_tva) === centimes(ancien.montant_tva));
@@ -236,18 +264,32 @@ export async function relireIdentite({
   // (e bis) Jamais un SIREN douteux.
   if (douteIdentite(nx)) throw non('identite_douteuse');
   if (present(objet(nx.fournisseur)?.tva_ue)) throw non('fournisseur_ue');
-  if (!memeNom(nouveau.fournisseur ?? nx.fournisseur?.nom, ancien.fournisseur)) throw non('fournisseur_different');
+  const clients = sirensDuClient(espace, nx, ancien.extraction);   // pour le refus « siren_du_client » : l'espace ET les destinataires lus (comme avant)
+  const connusEspace = sirensDuClient(espace);                      // (C) les numéros CONNUS de l'espace seulement (Réglages), jamais un destinataire lu par l'IA
+  const nomRelu = nouveau.fournisseur ?? nx.fournisseur?.nom;
+  const nomDifferent = !memeNom(nomRelu, ancien.fournisseur);
+  const nomReluVide = !nomNu(nomRelu);   // (A) un nom relu vide ou absent n'est pas « un autre nom » : pas d'assouplissement, le refus d'avant reste
 
   // (f) Le SIREN : lisible, et jamais celui du client. Un SIRET et un SIREN lus qui se contredisent : rien n'est écrit (le calcul de repli, SIRET d'abord, suit cles_facture).
-  if (siretContredit(nx)) throw non('identite_douteuse');
+  // (C) Les numéros CONNUS de l'espace sont retirés avant de juger la contradiction ; le SIREN écrit vient toujours de l'analyse COMPLÈTE (jamais un SIREN « deviné »).
+  const contredit = siretContredit(sansNumerosClient(nx, connusEspace));
   const siren = sirenDeAnalyse(nx);
+  // (A) Nom relu différent : accepté seulement si ce SIREN, lisible et pas celui du client, est déjà sur une autre facture au même nom enregistré. Sinon « fournisseur_different », comme avant.
+  let sirenConnu = false;
+  if (nomDifferent) {
+    if (nomReluVide || contredit || !siren || clients.has(siren)) throw non('fournisseur_different');
+    const noms = await acces.dansTransaction(config, robot, true, async (cx) => (await cx.interroger(SQL_SIREN_CONNU, [factureId, siren])).rows.map((r) => r.nom_enregistre));
+    if (!sirenDejaConnu(noms, ancien.fournisseur)) throw non('fournisseur_different');
+    sirenConnu = true;
+  }
+  if (contredit) throw non('identite_douteuse');
   if (!siren) throw non('rien_trouve');
-  if (sirensDuClient(espace, nx, ancien.extraction).has(siren)) throw non('siren_du_client');
+  if (clients.has(siren)) throw non('siren_du_client');
 
   // (g) L'ajout.
   const dernier = (lu.appels ?? []).at(-1);
   const ajout = ajoutIdentite(ancien.extraction, nx, { le: new Date(maintenant()).toISOString(), scan: ancien.id, modele: dernier?.modele ?? null });
-  const resultat = { ecrit: false, essai, siren, siret: ajout.fournisseur.siret, origine: ajout.origine_identifiant ?? null, appels };
+  const resultat = { ecrit: false, essai, siren, siret: ajout.fournisseur.siret, origine: ajout.origine_identifiant ?? null, appels, ...(sirenConnu ? { siren_deja_connu: true } : {}) };
 
   // Le doublon, en lecture seule : dit à l'essai, et AVANT d'ouvrir la transaction d'écriture (l'id de l'autre fiche pour le rapport).
   const autre = await acces.dansTransaction(config, robot, true, async (cx) => (await cx.interroger(SQL_AUTRE_FICHE, [factureId, siren, avant.fiche.numero_normalise])).rows[0]?.id ?? null);
@@ -268,7 +310,7 @@ export async function relireIdentite({
       if (fiche?.fournisseur_siren !== siren) throw non('doublon');
       // Des états seulement : jamais un montant ni un nom (le SIREN est une référence publique d'entreprise, déjà rangée sur la fiche).
       await cx.interroger(SQL_JOURNAL, [ecrit.id, UTILISATEUR_ROBOT_LECTURE, JSON.stringify({ scan: ancien.id }),
-        JSON.stringify({ relecture_identite_de: factureId, siren, origine: resultat.origine, demandee_par: demandeePar, demandee_par_ou: 'lot' })]);
+        JSON.stringify({ relecture_identite_de: factureId, siren, origine: resultat.origine, demandee_par: demandeePar, demandee_par_ou: 'lot', ...(sirenConnu ? { siren_deja_connu: true } : {}) })]);
     });
   } catch (e) {
     if (e?.raison) throw e;
