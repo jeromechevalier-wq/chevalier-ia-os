@@ -2468,6 +2468,36 @@ try {
     await propre();
   });
 
+  // Spec 10, PR 10b (migration 114) : les lignes écrites par n8n sont reliées à leurs articles par la passe de la routine (voie « routine », vraie porte, vraie base).
+  await verifier('E1 / E10 : passe des liens d’articles par la voie de la routine (robot:routine) ; n8n sans droit ; v_factures_liens_articles (voie de l’écran) ; l’écran lit v_articles_rejetes_seulement par la porte', async () => {
+    const lc = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-courrier.js')));
+    espace = 'esp-a';
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const uuid = (t) => t.split('\n').find((l) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(l));
+    const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
+    const f = uuid(adminCourrier(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'n8n', false); set role robot_reflets; insert into public.factures (fournisseur, numero, montant_ht, montant_tva, montant_ttc, extraction) values ('Fournisseur E', 'E-PORTE', 100, 20, 120, '{"numero": "E-PORTE", "fournisseur": {"siren": "${siren}"}}'::jsonb) returning id`));
+    assert.ok(f, 'facture créée par le robot de n8n');
+    adminCourrier(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'n8n', false); set role robot_reflets; select public.remplacer_lignes_facture('${f}', '[{"reference_fournisseur": "REF-E", "designation": "Article E porte", "quantite": 1, "unite": "u", "prix_unitaire_ht": 100, "montant_ht": 100, "taux_tva": 20}]'::jsonb, 'n8n', null)`);
+    const liens = () => adminCourrier(`select count(*) from public.lignes_facture_lues l join public.lignes_facture_articles a on a.ligne_id = l.id and a.archive_le is null where l.facture_id = '${f}' and l.archive_le is null`);
+    assert.equal(liens(), '0', 'n8n n’a pas le droit de créer un article : rien n’est tenté');
+    // La vue des raisons, lue sous la voie de l'écran (rôle porte, sécurité par ligne) ; elle s'ouvrira dans la liste blanche avec son écran (PR LF).
+    const vue = await acces.dansTransaction(await configuration(), { voie: 'navigateur', utilisateur: 'lea@exemple.fr' }, true, async (cx) => (await cx.interroger(
+      'select lignes_non_reliees, raison from public.v_factures_liens_articles where facture_id = $1', [f])).rows);
+    assert.deepEqual(vue.map((x) => [Number(x.lignes_non_reliees), x.raison]), [[1, 'en_attente']]);
+    const passe = async () => acces.dansTransaction(await configuration(), { voie: 'routine', utilisateur: pb.UTILISATEUR_ROUTINE }, false, async (cx) => {
+      assert.equal((await cx.interroger(lc.SQL_LIENS_INSTALLES)).rows[0].installe, true);
+      return Number((await cx.interroger(lc.SQL_RELIER_EN_ATTENTE, [lc.LIENS_ARTICLES_PAR_PASSAGE])).rows[0].n);
+    });
+    assert.ok((await passe()) >= 1);
+    assert.equal(liens(), '1', 'la ligne est reliée par la passe');
+    assert.equal(adminCourrier(`select qui || '/' || (apres ->> 'reliees') from public.journal_modifications where enregistrement_id = '${f}' and action = 'modification' and apres ->> 'quoi' = 'rattachement a l''arrivee' order by id desc limit 1`), 'robot:routine/1');
+    assert.equal(await passe(), 0, 'idempotente');
+    await assert.rejects(acces.dansTransaction(await configuration(), { voie: 'n8n', utilisateur: 'n8n' }, false, (cx) => cx.interroger(lc.SQL_RELIER_EN_ATTENTE, [50])), (e) => e.code === '42501');
+    const cache = await appel('GET', '/rest/v1/v_articles_rejetes_seulement?select=article_fournisseur_id', NAV('lea'));
+    assert.equal(cache.statut, 200, JSON.stringify(cache.json));
+    await propre();
+  });
+
   await pool2.end();
   await pool.end();
 } catch (e) {

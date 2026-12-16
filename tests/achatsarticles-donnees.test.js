@@ -365,3 +365,24 @@ describe('V5 A18 : derrière une porte (base Cloud SQL), créer et renommer un a
     assert.deepEqual(webhook, [{ nom: 'Planche 28', unite_reference: 'u', action: 'creer_article_reference' }, { article_reference_id: 'r1', nom: 'Planche 27', action: 'renommer_reference' }]);
   });
 });
+
+describe('E12 114 (spec 10, E) : un article dont toutes les lignes sont sur des factures rejetées n’est pas listé (lecture de secours)', () => {
+  test('E12 la vue v_articles_rejetes_seulement est lue ; ses articles sortent de la liste ; fiches et exports (garderHorsArticles) les gardent ; rien d’autre ne change', async () => {
+    const t = FAUSSES();
+    t.v_articles_rejetes_seulement = [{ article_fournisseur_id: 'a2' }, { article_fournisseur_id: 'a1' }];
+    const { f, c } = clientDe(t);
+    const d = await lireDonnees(c);
+    assert.ok(f.appels.some((u) => u.pathname.endsWith('/v_articles_rejetes_seulement') && u.searchParams.get('select') === 'article_fournisseur_id'), 'colonnes nommées, jamais d’étoile');
+    assert.deepEqual(d.articles.map((a) => a.id), ['a1', 'a3'], 'a2 est caché ; a1, déjà rapproché (une personne l’a traité), reste listé, comme pour les frais (090)');
+    const tous = await lireDonnees(clientDe(t).c, { garderHorsArticles: true });
+    assert.deepEqual(tous.articles.map((a) => a.id), ['a1', 'a2', 'a3'], 'les fiches et les exports gardent tout');
+    assert.equal(d.horsArticles, 0, 'le compte des frais et charges ne change pas');
+  });
+  test('E12 vue absente (base sans 114) ou vide : tous les articles sont listés, sans erreur', async () => {
+    const d = await lireDonnees(clientDe(FAUSSES()).c);
+    assert.deepEqual(d.articles.map((a) => a.id), ['a1', 'a2', 'a3']);
+    const t = FAUSSES();
+    t.v_articles_rejetes_seulement = [];
+    assert.deepEqual((await lireDonnees(clientDe(t).c)).articles.map((a) => a.id), ['a1', 'a2', 'a3']);
+  });
+});

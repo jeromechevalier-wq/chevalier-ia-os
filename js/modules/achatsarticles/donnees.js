@@ -27,6 +27,7 @@ export const COLONNES = Object.freeze({
   // 090 (SIA, 13/12/2026) : les lignes qui ne sont pas des articles (frais, charge : seulement celles-là sont lues) et la raison et la confiance des suggestions de l'IA. Lectures DE SECOURS : sans la vue
   // (base Supabase, ou 090 pas encore installée), l'écran charge comme avant (tout est une ligne d'article, la raison dit « – ⓘ »).
   v_articles_nature: ['article_fournisseur_id', 'nature', 'origine', 'raison'],
+  v_articles_rejetes_seulement: ['article_fournisseur_id'],
   v_suggestions_ia_raisons: ['article_fournisseur_id', 'article_reference_id', 'raison_ia', 'confiance_ia'],
 });
 
@@ -129,6 +130,20 @@ async function lireRaisons(client) {
   }
 }
 
+/**
+ * 114 (spec 10, E, décision de Jérôme du 16/12/2026) : les articles dont TOUTES les lignes sont sur des factures rejetées (créés à l'arrivée d'un document ensuite rejeté). Ils ne sont pas
+ * listés ; ils reviennent si le rejet est annulé ; rien n'est effacé. Lecture de secours : ensemble vide quand la vue ne se lit pas (base sans 114) : l'écran montre tout, comme avant.
+ */
+async function lireRejetesSeulement(client) {
+  try {
+    const r = await client.lire('v_articles_rejetes_seulement', { colonnes: COLONNES.v_articles_rejetes_seulement, tri: ['article_fournisseur_id'] });
+    return new Set((r.lignes ?? []).map((l) => l.article_fournisseur_id));
+  } catch (e) {
+    console.warn('Articles : articles des factures rejetées indisponibles', e?.code ?? e?.message);
+    return new Set();
+  }
+}
+
 /** Message de l'écran pour une lecture qui a échoué : « Reconnecte-toi » tel quel, sinon la phrase habituelle (le détail reste dans la console). */
 export function messageLecture(e) {
   if (e && e.code === 'reconnexion' && e.message) return e.message;
@@ -152,7 +167,7 @@ async function lireTable(client, table, tri, filtres = []) {
  */
 export async function lireDonnees(client, { avecPoids = true, garderHorsArticles = false } = {}) {
   if (!client) client = await clientParDefaut();
-  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus, , nomsCourts, lectureNatures, lectureRaisons] = await Promise.all([
+  const [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus, , nomsCourts, lectureNatures, lectureRaisons, rejetesSeulement] = await Promise.all([
     lireTable(client, 'articles_fournisseur', ['id']),
     lireTable(client, 'fournisseurs', ['id']),
     // Toutes les références, actives ou non : une inactive ne se propose pas, mais son nom ne peut pas être recréé.
@@ -168,6 +183,7 @@ export async function lireDonnees(client, { avecPoids = true, garderHorsArticles
     attendreNomsCourts(client),
     lireNatures(client),    // 090 : frais et charges (lecture de secours, jamais d'exception)
     lireRaisons(client),    // 090 : raison et confiance des suggestions de l'IA (lecture de secours)
+    lireRejetesSeulement(client),   // 114 : articles dont toutes les lignes sont sur des factures rejetées (lecture de secours)
   ]);
   // 090 (SIA) : un article de nature « frais » ou « charge » n'est plus listé ni compté (il reste sur sa facture et dans ses totaux). Dans le doute c'est un article : un article déjà rapproché ou en
   // suggestion (une personne l'a traité) reste toujours listé. Rien n'est supprimé : « C'est un article » (sur sa facture) le remet dans la liste.
@@ -178,6 +194,9 @@ export async function lireDonnees(client, { avecPoids = true, garderHorsArticles
     articles.lignes = articles.lignes.filter((a) => !cache.has(a.id));
     lignes.lignes = lignes.lignes.filter((l) => !cache.has(l.article_fournisseur_id));
   }
+  // 114 : un article né d'un document ensuite rejeté (toutes ses lignes sur des factures rejetées) n'est pas listé ; fiches et exports le gardent (comme les frais). Même exception que 090 :
+  // un article déjà rapproché ou en suggestion (une personne l'a traité) reste listé.
+  if (rejetesSeulement.size > 0 && !garderHorsArticles) articles.lignes = articles.lignes.filter((a) => !rejetesSeulement.has(a.id) || dejaTraites.has(a.id));
   const nomFournisseur = new Map(fournisseurs.lignes.map((f) => [f.id, f.nom]));
   const courtFournisseur = (id) => nomsCourts.fournisseurs.get(id) ?? null;
   const factureParId = new Map(factures.lignes.map((f) => [f.id, f]));

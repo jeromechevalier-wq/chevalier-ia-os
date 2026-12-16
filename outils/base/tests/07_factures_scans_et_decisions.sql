@@ -127,7 +127,7 @@ begin
   perform public.desarchiver_facture(v_f, 'alice@exemple.test');
   perform pg_temp.egal((select archivee_le from public.factures where id = v_f), null::timestamptz, 'désarchivée');
 
-  -- Rouvrir : une décision s'AJOUTE, rien n'est effacé ; agence et chantier remis à vide ; liens des lignes archivés.
+  -- Rouvrir : une décision s'AJOUTE, rien n'est effacé ; agence et chantier remis à vide ; liens des lignes gardés (114).
   perform pg_temp.doit_echouer(format('select public.rouvrir_facture(%L, %L, %L)', v_f, '', 'alice@exemple.test'), 'motif_obligatoire');
   perform public.rouvrir_facture(v_f, 'Erreur de chantier', 'alice@exemple.test', v_qui_id);
   select * into f from public.factures where id = v_f;
@@ -135,8 +135,11 @@ begin
   perform pg_temp.egal(f.chantier_id, null::uuid, 'chantier remis à vide');
   perform pg_temp.egal((select count(*)::int from public.factures_decisions where facture_id = v_f), 2, 'les deux décisions sont gardées');
   perform pg_temp.egal((select count(*)::int from public.journal_decisions where facture_id = v_f and decision = 'rouverte' and motif = 'Erreur de chantier'), 1, 'journal_decisions');
+  -- 114 (spec 10, E, décision du 15/12/2026) : la réouverture ne défait plus les liens des lignes ; ils restent en cours, rien n'est archivé ni effacé.
   perform pg_temp.egal((select count(*)::int from public.lignes_facture_articles l join public.lignes_facture_lues x on x.id = l.ligne_id
-                        where x.facture_id = v_f and l.archive_le is not null), 1, 'lien de ligne archivé, pas effacé');
+                        where x.facture_id = v_f and l.archive_le is not null), 0, '114 : lien de ligne gardé à la réouverture (aucun archivé)');
+  perform pg_temp.egal((select count(*)::int from public.lignes_facture_articles l join public.lignes_facture_lues x on x.id = l.ligne_id
+                        where x.facture_id = v_f and l.archive_le is null), 1, '114 : lien de ligne toujours en cours, pas effacé');
   -- Elle peut être acceptée de nouveau.
   update public.factures set statut = 'acceptee', etablissement_id = v_ag, decide_par = 'alice@exemple.test', decide_par_id = v_qui_id where id = v_f;
   perform pg_temp.egal((select statut from public.factures where id = v_f), 'acceptee'::public.statut_facture, 'acceptée de nouveau');

@@ -179,6 +179,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 090 (SIA, 13/12/2026) : la nature des articles (frais, charge : seulement ceux-là sont lus, jamais toute la table) et la raison et la confiance des suggestions de l'IA, en lecture de secours
   // (base sans 090 : l'écran marche comme avant). Les tables suggestions_ia_* ne sont JAMAIS lues en direct (l'état d'une passe passe par l'action suggestions_articles).
   'v_articles_nature', 'v_suggestions_ia_raisons',
+  // 114 (spec 10, E, 16/12/2026) : les articles dont toutes les lignes sont sur des factures rejetées (cachés de la liste Articles, lecture de secours). La vue
+  // v_factures_liens_articles (lignes pas encore reliées et pourquoi) s'ouvrira avec l'écran qui la lit (PR LF), comme toute vue de cette liste.
+  'v_articles_rejetes_seulement',
   // A2-2 (15/12/2026, migration 093) : les IBAN reconnus encore valables (une ligne par fournisseur et IBAN), lus par les contrôles de l'écran. SEULE la vue est lue : la table ibans_reconnus
   // n'entre dans AUCUNE liste (ni lecture, ni écriture générique) ; les écritures passent par les deux portes reconnaitre_iban et retirer_iban_reconnu.
   'v_ibans_reconnus',
