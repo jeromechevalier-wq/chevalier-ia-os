@@ -357,3 +357,30 @@ describe('5. SIREN du fournisseur écrit SEUL, sans SIRET complet (16/12/2026)',
     assert.doesNotMatch(CONSIGNE_LECTURE, /« RC »|« N° »/);
   });
 });
+
+describe('SI2 (C, 16/12/2026) : option de la relecture d\'identité, le SIREN CONNU de l\'espace ne fait pas un désaccord', () => {
+  const SIRET = `${FOURNISSEUR}00019`;
+  const OPTION = { ...ESPACE, doutesSansNumerosClient: true };
+  const lireAvec = (reponse, espace) => lire(faux(reponse), ['Exemple SA - aucun numéro'], { espace });
+  const sansAvert = (x) => { const { avertissements: _a, ...reste } = x; return reste; };
+  const avert = (x) => (x.avertissements ?? []).includes('identifiants_differents');
+
+  test('SI2-9 clé « siren » = SIREN de l\'espace à côté du SIRET du fournisseur (et « siret » de 9 chiffres = espace) : avertissement sans l\'option, aucun avec ; le reste identique', async () => {
+    for (const reponse of [{ ...BASE, siren: CLIENT, siret: SIRET }, { ...BASE, siret: CLIENT, siren: FOURNISSEUR }]) {
+      const sans = (await lireAvec(reponse, { ...ESPACE })).scan.extraction;
+      const avec = (await lireAvec(reponse, OPTION)).scan.extraction;
+      assert.equal(avert(sans), true, `sans l'option : comportement d'aujourd'hui (${reponse.siret})`);
+      assert.equal(avert(avec), false, `avec l'option : plus de désaccord (${reponse.siret})`);
+      assert.equal(avec.fournisseur.siren, FOURNISSEUR);
+      assert.deepEqual(sansAvert(avec), sansAvert(sans), 'seule la liste des avertissements diffère');
+    }
+    const a = (await lireAvec({ ...BASE, siren: CLIENT, siret: SIRET }, OPTION)).scan.extraction;
+    assert.deepEqual([a.fournisseur.siret, a.fournisseur.siren], [SIRET, FOURNISSEUR]);
+  });
+
+  test('SI2-10 avec l\'option, une vraie contradiction reste : SIREN d\'un TIERS, ou SIREN d\'un destinataire LU (pas l\'espace)', async () => {
+    assert.equal(avert((await lireAvec({ ...BASE, siren: TIERS, siret: SIRET }, OPTION)).scan.extraction), true);
+    const dest = (await lireAvec({ ...BASE, siren: TIERS, siret: SIRET, destinataire: { nom: 'Destinataire Inventé', siren: TIERS } }, OPTION)).scan.extraction;
+    assert.equal(avert(dest), true, 'seul le numéro connu de l\'espace est ignoré');
+  });
+});

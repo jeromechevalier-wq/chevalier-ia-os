@@ -4,8 +4,9 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
   libelleOnglet, moisAbrege, dateCourte, jourMois, montantCase, eurosTotal, cleNom, etiquetteEcheance, mentionEtat, messageErreur, texteVide, texteBandeau, MESSAGES_ERREUR, BULLES,
-  BOUTONS, TEXTES, MESSAGE_ERREUR_DEFAUT, bulleManquante,
+  BOUTONS, TEXTES, MESSAGE_ERREUR_DEFAUT, bulleManquante, BOUTONS_VUES, BOUTONS_FAMILLES, LEGENDE, etatEtReglement, texteNbLignes, texteRetardImpression,
 } from '../js/modules/tresorerie/logique.js';
+import { numerosDeLignes, largeurMinimale, LARGEUR_NUMEROS } from '../js/os/feuille-excel.js';
 import { creerDonnees } from '../js/modules/tresorerie/donnees.js';
 
 const DOSSIER = new URL('../js/modules/tresorerie/', import.meta.url);
@@ -117,5 +118,44 @@ describe('T-PR3.38 données : une seule lecture, par l\'action de la porte', () 
     await donnees.lireTableau();
     await donnees.lireTableau({ mois: '2026-11', vue: 'en_retard' });
     assert.deepEqual(appels, [['tresorerie_lire_tableau', { vue: 'mois' }], ['tresorerie_lire_tableau', { mois: '2026-11', vue: 'en_retard' }]]);
+  });
+});
+
+// ————— Look « façon Excel » (16/12/2026, dessins validés par Jérôme) —————
+describe('L look façon Excel : logique pure', () => {
+  test('L2 numéros comme Excel : filtre = numéros d\'origine (ils sautent) ; tri = 1 à N ; sans filtre, rien en bleu', () => {
+    const [a, b, c, d] = ['a', 'b', 'c', 'd'].map((x) => ({ x }));
+    assert.deepEqual(numerosDeLignes([a, b, c, d], [a, b, c, d]), { numeros: [1, 2, 3, 4], filtre: false });
+    assert.deepEqual(numerosDeLignes([a, b, c, d], [a, d]), { numeros: [1, 4], filtre: true });
+    assert.deepEqual(numerosDeLignes([a, b, c, d], [d, a, c, b], { trie: true }), { numeros: [1, 2, 3, 4], filtre: false });
+    assert.deepEqual(numerosDeLignes([a, b, c, d], [c, a], { trie: true }), { numeros: [1, 2], filtre: true });
+    assert.deepEqual(numerosDeLignes([], []), { numeros: [], filtre: false });
+  });
+  test('L3 largeur minimale : les colonnes « impression seulement » ne comptent pas ; la colonne des numéros compte', () => {
+    const cols = [{ min: 100 }, { min: 50, impression: 'seulement' }, { min: 40, impression: 'jamais' }];
+    assert.equal(largeurMinimale(cols), 140);
+    assert.equal(largeurMinimale(cols, { numeros: true }), 140 + LARGEUR_NUMEROS);
+  });
+  test('L4 ÉTAT et RÉGLÉ LE réunis : « PAYÉ » + « le 12/11/26 » ; IMPAYÉ sans date ; délégation réglée : la date est déjà dans sa mention', () => {
+    assert.deepEqual(etatEtReglement({ etat: 'paye', regle_le: '2026-11-12' }), { mot: 'PAYÉ', date: 'le 12/11/26' });
+    assert.deepEqual(etatEtReglement({ etat: 'recu', regle_le: '2026-12-03' }), { mot: 'REÇU', date: 'le 03/12/26' });
+    assert.deepEqual(etatEtReglement({ etat: 'impaye', regle_le: null }), { mot: 'IMPAYÉ', date: '' });
+    assert.deepEqual(etatEtReglement({ etat: 'delegation_reglee', regle_le: '2026-09-30' }), { mot: 'DÉLÉGATION', date: '' });
+  });
+  test('L5 la colonne s\'appelle « RÉGLÉ PAR » ; l\'étiquette du filtre « Réglé par »', () => {
+    assert.equal(TEXTES.colonnes.par, 'RÉGLÉ PAR');
+    assert.equal(TEXTES.filtreMoyen, 'Réglé par');
+  });
+  test('L6 légende : cinq couleurs, chacune avec son mot', () => {
+    assert.deepEqual(LEGENDE.map((l) => l.texte), ['IMPAYÉ (date passée)', 'à payer', 'PAYÉ / REÇU', 'à recevoir', 'DÉLÉGATION']);
+  });
+  test('L8 barre « Filtrer » : les 3 vues puis les 5 familles, les 8 boutons y sont tous (aucun perdu)', () => {
+    assert.deepEqual([...BOUTONS_VUES, ...BOUTONS_FAMILLES].sort(), BOUTONS.map((b) => b.id).sort());
+    assert.deepEqual(BOUTONS_VUES, ['tout', 'en_retard', 'sans_date']);
+    assert.equal(texteNbLignes(8, 8), '8 lignes');
+    assert.equal(texteNbLignes(1, 1), '1 ligne');
+    assert.equal(texteNbLignes(3, 8), '3 sur 8 lignes');
+    assert.equal(texteRetardImpression(0, 0), '');
+    assert.match(texteRetardImpression(2, 20000), /^2 factures en retard, 200,00\s€\.$/);
   });
 });

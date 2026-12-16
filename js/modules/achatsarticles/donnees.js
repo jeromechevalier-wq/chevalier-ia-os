@@ -212,6 +212,9 @@ export async function lireDonnees(client, { avecPoids = true, garderHorsArticles
     tronque: [articles, fournisseurs, references, rapprochements, lignes, factures, lecturePoids, lectureRefus, lectureNatures, lectureRaisons].some((r) => r.tronque),
     // 090 : combien de lignes de frais ou de charges ne sont pas listées (le texte « Aucun article ne correspond. Un frais ou une charge ? » ne se dit que s'il y en a) ; la raison et la confiance des suggestions de l'IA.
     horsArticles: cache.size, naturesLues: lectureNatures.lues, raisons: lectureRaisons.raisons,
+    // LF-c : les articles encore listés qui n'ont pas l'étiquette « Article » (déjà rapprochés : une personne les a traités), avec la raison gardée par la base
+    // (case décochée de la fenêtre du crayon). Map article → { origine, raison }.
+    pasArticles: new Map(lectureNatures.lignes.filter((x) => dejaTraites.has(x.article_fournisseur_id)).map((x) => [x.article_fournisseur_id, { origine: x.origine ?? null, raison: x.raison ?? null }])),
     // 040 : les refus en cours (une ligne par paire refusée), ou [] quand la vue ne se lit pas.
     refus: lectureRefus.refus,
     // A75 : Map article → { achete, nbFactures, classe }, ou null quand la vue ne se lit pas (« Poids € » grisé avec sa raison).

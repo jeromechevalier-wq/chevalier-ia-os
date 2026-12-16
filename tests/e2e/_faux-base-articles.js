@@ -38,6 +38,8 @@ export const DONNEES = () => ({
   v_td_prix_lignes: [{ ligne_id: 'l1', article_fournisseur_id: 'a1', nom_agence: null, ville: 'Manosque' }, { ligne_id: 'l2', article_fournisseur_id: 'a2', nom_agence: 'Agence Nord', ville: 'Gap' }],
   // 040 : les paires refusées en cours (vue de la porte) ; vide au départ. Un refus par la porte y ajoute sa paire (voir refuser_suggestion).
   v_refus_rapprochements: [],
+  // 090 : la vue des natures (une ligne par article ; la liste lit seulement « frais » et « charge »). Vide : tout est un article. LF-c : la vue se lit, le crayon ✎ « Article » est actif.
+  v_articles_nature: [],
 });
 
 /** Faux réseau + badge simulés dans la page (avant son chargement). `pannes` : tables qui répondent une erreur ; `pannesUneFois` : tables dont la PREMIÈRE lecture seulement échoue (base occupée) ;
@@ -71,7 +73,14 @@ export async function installerFausseBase(page, { ancienne = true, tables = DONN
     window.__iaEtat = iaEtat;
     const porteIA = async (c) => {
       if (c.etape === 'lancer' || c.etape === 'continuer') await new Promise((ok) => setTimeout(ok, d0)); // la durée d'une vague (réglée par `delaiIA`)
-      if (c.etape !== 'etat') etat.appels.push({ action: `suggestions_articles:${c.etape}`, voie: 'porte' }); // la lecture de l'état (au chargement) n'est pas un geste : elle ne grossit pas la liste des appels
+      if (c.etape !== 'etat') etat.appels.push({ action: `suggestions_articles:${c.etape}`, voie: 'porte', ...(c.etape === 'choisir_nature' ? { article_id: c.article_id, nature: c.nature } : {}) }); // la lecture de l'état (au chargement) n'est pas un geste : elle ne grossit pas la liste des appels
+      // LF-c : l'étape « choisir_nature » (crayon ✎ « Article » de la liste) : le choix d'une personne remplace la ligne de la vue ; `refus: { choisir_nature: 'phrase' }` la refuse.
+      if (c.etape === 'choisir_nature') {
+        if (etat.refus.choisir_nature) return rep(400, { code: 'refus_essai', message: etat.refus.choisir_nature });
+        tables.v_articles_nature = (tables.v_articles_nature ?? []).filter((x) => x.article_fournisseur_id !== c.article_id);
+        tables.v_articles_nature.push({ article_fournisseur_id: c.article_id, nature: c.nature, origine: 'personne', raison: null });
+        return rep(200, { ok: true, nature: c.nature });
+      }
       if (iaOptions.refus) return rep(409, { code: iaOptions.refus, message: 'refus essai' });
       if (c.etape === 'etat') return rep(200, { ok: true, passe: iaEtat.passe });
       if (c.etape === 'arreter') { iaEtat.passe = { ...iaEtat.passe, etat: 'arretee' }; return rep(200, { ok: true, passe: iaEtat.passe }); }

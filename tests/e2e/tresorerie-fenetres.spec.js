@@ -23,7 +23,7 @@ async function ouvrir(page, options = {}, { sombre = false } = {}) {
   await expect(page.locator('[data-module="tresorerie"] table')).toBeVisible();
 }
 const ecritures = (page) => page.evaluate(() => window.__ecritures ?? []);
-const cliquer = (page, texte, filtre = null) => (filtre ? ligneDe(page, texte).filter({ hasText: filtre }) : ligneDe(page, texte)).first().locator('[data-role="regle-le"]').click();
+const cliquer = (page, texte, filtre = null) => (filtre ? ligneDe(page, texte).filter({ hasText: filtre }) : ligneDe(page, texte)).first().locator('[data-role="etat"]').click();   // 16/12 : ÉTAT et RÉGLÉ LE réunis à l'écran
 /** Une facture payée en trois fois (100 € : 300 + 300 + 400 €), la première part déjà payée. */
 const troisParts = () => [
   ligne({ ligne_id: 'lp', societe_id: 'sp', nom: 'Société P', numero: 'FP-1', montant_signe: -30000, rang: 1, nb_parts: 3, date_saisie: '2026-12-02', date_echeance: '2026-12-02', regle_le: '2026-12-03' }),
