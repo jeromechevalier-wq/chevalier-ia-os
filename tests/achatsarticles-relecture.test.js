@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { construireListe, statistiquesLignes, texteCompteur } from '../js/modules/achatsarticles/logique.js';
-import { DELAIS_RELECTURE_MS, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from '../js/modules/achatsarticles/relecture.js';
+import { DELAIS_RELECTURE_MS, ecritDansListe, ecritHorsListe, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from '../js/modules/achatsarticles/relecture.js';
 
 const T0 = '2026-03-01T10:00:00Z';
 const avant = () => ({
@@ -137,5 +137,36 @@ describe('A75-4.3 « Sans équivalent » : l’écran montre tout de suite le ra
     assert.equal(e.corriger(lu).references.find((x) => x.id === 'R-neuf').nom, 'Seuil alu 90 (Bois du Sud)');
     const l = construireListe(c.articles, c.rapprochements, c.references, statistiquesLignes(c.lignes ?? []));
     assert.equal(l.find((x) => x.article.id === 'a1').etat, 'valide');
+  });
+});
+
+describe('LF-c étiquette « Article » retirée ou remise au crayon de la liste : l’écran montre tout de suite le changement', () => {
+  test('LF-c C-3 ecritHorsListe : l’article et ses lignes quittent la liste, le compteur suit ; ecritDansListe (« Annuler ») les remet tels qu’ils étaient lus', () => {
+    const d = { ...avant(), lignes: [{ id: 'l1', article_fournisseur_id: 'a3', quantite: 1, montant_ht: 100 }], horsArticles: 0, pasArticles: new Map() };
+    const sortie = ecritHorsListe('a3');
+    assert.equal(sortie.attendu(d), false);
+    const c = sortie.corriger(d);
+    assert.equal(sortie.attendu(c), true);
+    assert.deepEqual(c.articles.map((a) => a.id), ['a1', 'a2']);
+    assert.deepEqual(c.lignes, []);
+    assert.equal(c.horsArticles, 1);
+    assert.equal(compteur(c), compteur({ ...d, articles: d.articles.filter((a) => a.id !== 'a3'), lignes: [] }));
+    assert.equal(sortie.corriger(c), c); // déjà parti : rien ne change
+    const retour = ecritDansListe(d.articles[2], d.lignes);
+    assert.equal(retour.attendu(c), false);
+    const r = retour.corriger(c);
+    assert.equal(retour.attendu(r), true);
+    assert.deepEqual(r.articles.map((a) => a.id), ['a1', 'a2', 'a3']);
+    assert.deepEqual(r.lignes, d.lignes);
+    assert.equal(r.horsArticles, 0);
+  });
+  test('LF-c C-4 ecritDansListe sur un article encore listé sans l’étiquette (déjà rapproché) : il perd seulement sa marque « pas un article »', () => {
+    const d = { ...avant(), pasArticles: new Map([['a3', { origine: 'regle', raison: 'x' }]]) };
+    const e = ecritDansListe(d.articles[2]);
+    assert.equal(e.attendu(d), false);
+    const c = e.corriger(d);
+    assert.equal(e.attendu(c), true);
+    assert.equal(c.articles.length, 3);
+    assert.equal(c.pasArticles.has('a3'), false);
   });
 });

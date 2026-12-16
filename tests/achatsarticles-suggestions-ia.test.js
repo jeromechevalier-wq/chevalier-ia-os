@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import { creerClient, TAILLE_PAGE } from '../js/os/supabase.js';
 import { lireDonnees } from '../js/modules/achatsarticles/donnees.js';
 import { jouerPasse, resultatPasse, avancement, phraseAttente, phraseDejaEnCours, phraseCout, phraseErreurPasse, passeTenue, passeAbandonnee, TEXTE_RIEN_A_RAPPROCHER, TEXTE_UN_SEUL, TEXTE_LIMITE_5000 } from '../js/modules/achatsarticles/suggestions-ia.js';
-import { phraseSansEtiquette, bulleEtatEtiquettes, phraseRapprochee, bulleRaisonLiens, BULLES_RAISON_LIENS, DELAI_LIENS_MS, BULLE_AUCUNE_LIGNE_RELIEE, BULLE_ETIQUETTES_PANNE, BULLE_ETIQUETTES_ABSENTES } from '../js/modules/achatscommun/nature-ligne.js';
+import { phraseSansEtiquette, bulleEtatEtiquettes, phraseRapprochee, phraseRefusEtiquette, nomCrayonEtiquette, messageEtiquetteNonRemise, MESSAGE_ARTICLE_QUITTE_LISTE, MESSAGE_ETIQUETTE_REMISE, TITRE_FENETRE_ETIQUETTE, PHRASE_CHANGEMENT_IMPOSSIBLE, BULLE_AUCUNE_LIGNE_RELIEE, BULLE_ETIQUETTES_PANNE, BULLE_ETIQUETTES_ABSENTES, bulleRaisonLiens, BULLES_RAISON_LIENS, DELAI_LIENS_MS } from '../js/modules/achatscommun/nature-ligne.js';
 import { TEXTE_PAS_UN_ARTICLE } from '../js/modules/achatsarticles/suggestions-ia.js';
 
 // LF-a : mots de stockage jamais montrés (mots entiers, lettres accentuées comprises : « Télécharge » n'est pas « charge »).
@@ -270,5 +270,18 @@ describe('LF-d la raison précise des lignes non reliées (vue v_factures_liens_
     assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 1, total: 3, raisonLiens: 'ligne_sans_designation' }), BULLES_RAISON_LIENS.ligne_sans_designation);
     assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 0, total: 3, raisonLiens: 'en_attente' }), null, 'tout est relié : pas de ligne d’état');
     assert.equal(bulleEtatEtiquettes({ etat: 'panne', inconnues: 0, total: 3, raisonLiens: 'en_attente' }), BULLE_ETIQUETTES_PANNE);
+  });
+});
+
+describe('LF-c textes du crayon ✎ « Article » de la liste Articles', () => {
+  test('LF-c C-1 C-3 C-5 textes : nom du crayon, titre, messages, refus (phrase du serveur ou repli), jamais les mots de stockage', () => {
+    assert.equal(nomCrayonEtiquette(' Planche sapin 27 '), 'Étiquette « Article » : Planche sapin 27');
+    assert.equal(TITRE_FENETRE_ETIQUETTE, 'Étiquette de l’article');
+    assert.equal(MESSAGE_ARTICLE_QUITTE_LISTE, 'Étiquette « Article » retirée : cet article quitte la liste. Il reste sur ses factures.');
+    assert.equal(phraseRefusEtiquette({ code: 'personne_obligatoire', message: 'Seule une personne peut faire ce choix.' }), 'Seule une personne peut faire ce choix.');
+    assert.equal(phraseRefusEtiquette({ code: 'reseau', message: 'fetch failed' }), PHRASE_CHANGEMENT_IMPOSSIBLE);
+    assert.equal(phraseRefusEtiquette(null), PHRASE_CHANGEMENT_IMPOSSIBLE);
+    assert.equal(messageEtiquetteNonRemise({ code: 'reseau' }), 'L’étiquette « Article » n’a pas pu être remise. Le changement n’a pas pu être fait.');
+    for (const t of [MESSAGE_ARTICLE_QUITTE_LISTE, MESSAGE_ETIQUETTE_REMISE, TITRE_FENETRE_ETIQUETTE, nomCrayonEtiquette('x'), messageEtiquetteNonRemise(null)]) assert.doesNotMatch(t, MOTS_CACHES);
   });
 });

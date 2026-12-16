@@ -68,6 +68,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/instantanes.js',
     'js/modules/achatscommun/lettres.js',
     'js/modules/achatscommun/menu-unite.js',
+    'js/modules/achatscommun/nature-ligne.js',
     'js/modules/achatscommun/negociation-fournisseur-avoir.js',
     'js/modules/achatscommun/negociations-donnees.js',
     'js/modules/achatscommun/negociations-lignes.js',
