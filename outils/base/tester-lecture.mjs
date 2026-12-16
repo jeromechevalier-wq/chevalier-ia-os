@@ -891,6 +891,67 @@ try {
     } finally { espace = 'esp-a'; }
   });
 
+  // ————— 111 : la relecture d'identité contre la vraie base (le cadenas, le recalage de la fiche, le doublon, l'essai), par le VRAI service, l'IA et le stockage simulés.
+  const rim = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/relecture-identite.js')));
+  const relireIdent = async (fiche, essai = false) => {
+    const config = await configuration();
+    return rim.relireIdentite({ lireFacture: moteur.lireFacture, acces: accesRf, config, factureId: fiche, demandeePar: 'personne@exemple.test', stockage, identite: { siren: '356000000', siret: null, noms: ['Client Exemple'] },
+      client: creerClient({ cle: 'cle-fausse-de-test' }), modele: 'exemple/modele-de-lecture', modeleSecours: 'exemple/modele-de-lecture', delais: lc.DELAIS_IA_ROUTINE, essai });
+  };
+  await verifier('111.1 la relecture d\'identité ajoute le SIREN par un scan « relecture:identite » (la fiche se recale), note le coût lié, une ligne d\'historique ; une seconde fois : « deja_identifiee »', async () => {
+    remettre(); espace = 'esp-i';
+    try {
+      ia.reponse = reponseRf('ID-1', false, L1);
+      const a = nouveauScan();
+      await service.routine();
+      assert.equal(admin(`select coalesce(fournisseur_siren, 'vide') from public.factures_identite where id = '${a.fiche}'`), 'vide');
+      const affiche = admin(`select id from public.factures_scans where facture_id = '${a.fiche}' order by rang desc limit 1`);
+      const lignesAvant = lignesDe(a.fiche);
+      ia.reponse = reponseRf('ID-1', true, L2);
+      const r = await relireIdent(a.fiche);
+      assert.equal(r.ecrit, true);
+      assert.equal(r.siren, '123456782');
+      assert.equal(admin(`select fournisseur_siren from public.factures_identite where id = '${a.fiche}'`), '123456782', 'la fiche reçoit le SIREN par le recalage existant');
+      assert.equal(nb(`select count(*) from public.factures_scans where facture_id = '${a.fiche}' and source_nom = 'relecture:identite' and source_ref = '${a.fiche}/${affiche}' and par_ou = 'robot:lecture'`), 1);
+      assert.equal(lignesDe(a.fiche), lignesAvant, 'les lignes ne bougent pas');
+      assert.equal(nb(`select count(*) from public.couts_ia where cle_fiche = '${a.fiche}' and workflow = 'relecture-identite' and lecture_ref = '${a.fiche}/${affiche}'`), 1, 'coût lié au scan écrit');
+      assert.equal(admin(`select genre || ':' || resultat || ':' || cout_relie from public.v_historique_facture where facture_id = '${a.fiche}' and genre = 'relecture_identite'`), 'relecture_identite:lue:true');
+      assert.equal(nb(`select count(*) from public.journal_modifications where apres ->> 'relecture_identite_de' = '${a.fiche}' and qui = 'robot:lecture'`), 1);
+      await assert.rejects(relireIdent(a.fiche), (e) => e.raison === 'deja_identifiee');
+    } finally { espace = 'esp-a'; ia.reponse = null; }
+  });
+  await verifier('111.2 essai : la même chaîne, AUCUN scan écrit, la fiche reste sans SIREN, le coût payé est noté sans lien', async () => {
+    remettre(); espace = 'esp-i';
+    try {
+      ia.reponse = reponseRf('ID-2', false, L1);
+      const a = nouveauScan();
+      await service.routine();
+      ia.reponse = reponseRf('ID-2', true, L2);
+      const r = await relireIdent(a.fiche, true);
+      assert.deepEqual([r.ecrit, r.essai, r.siren], [false, true, '123456782']);
+      assert.equal(nb(`select count(*) from public.factures_scans where facture_id = '${a.fiche}' and source_nom = 'relecture:identite'`), 0);
+      assert.equal(admin(`select coalesce(fournisseur_siren, 'vide') from public.factures_identite where id = '${a.fiche}'`), 'vide');
+      assert.equal(nb(`select count(*) from public.couts_ia where cle_fiche = '${a.fiche}' and workflow = 'relecture-identite' and lecture_ref is null`), 1);
+    } finally { espace = 'esp-a'; ia.reponse = null; }
+  });
+  await verifier('111.3 doublon : une autre fiche a déjà ce SIREN et ce numéro : refus « doublon » avec son id, rien d\'écrit, aucune fusion', async () => {
+    remettre(); espace = 'esp-i';
+    try {
+      ia.reponse = reponseRf('ID-3', true, L1);
+      const a = nouveauScan();
+      await service.routine();
+      assert.equal(admin(`select fournisseur_siren from public.factures_identite where id = '${a.fiche}'`), '123456782');
+      ia.reponse = reponseRf('ID-3', false, L1);
+      const b = nouveauScan();
+      await service.routine();
+      assert.equal(admin(`select coalesce(fournisseur_siren, 'vide') from public.factures_identite where id = '${b.fiche}'`), 'vide');
+      ia.reponse = reponseRf('ID-3', true, L1);
+      await assert.rejects(relireIdent(b.fiche), (e) => e.raison === 'doublon' && e.autre === a.fiche);
+      assert.equal(nb(`select count(*) from public.factures_scans where facture_id = '${b.fiche}' and source_nom = 'relecture:identite'`), 0);
+      assert.equal(admin(`select coalesce(fournisseur_siren, 'vide') from public.factures_identite where id = '${b.fiche}'`), 'vide', 'l\'autre fiche garde ses clés');
+    } finally { espace = 'esp-a'; ia.reponse = null; }
+  });
+
   await verifier('7b.11 la connexion revient propre après la lecture', async () => {
     const c = await pool.connect();
     try { const x = (await c.query("select current_user as u, coalesce(current_setting('app.espace_id', true), '') as e")).rows[0]; assert.deepEqual(x, { u: 'porte_fn', e: '' }); } finally { c.release(); }

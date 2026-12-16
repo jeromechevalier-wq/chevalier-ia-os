@@ -297,6 +297,26 @@ begin
   reset role;
 end $$;
 
+-- 111 (vue du 16/12/2026) : une relecture d'identité est une « relecture du SIREN », jamais une lecture complète ; son appel payé sans scan a son propre résultat.
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+select pg_temp.arrivee('FI');
+do $$
+declare f uuid := pg_temp.id('FI'); a text := pg_temp.txt('FI'); v_ordre text; r record;
+begin
+  perform pg_temp.scan(f, 'lecture:courrier', a || '/1', '{"numero":"FI-1"}', null, 10);
+  perform pg_temp.cout(f::text, a || '/1', 'exemple/modele-a', 0.01, 9);
+  perform pg_temp.scan(f, 'relecture:identite', f || '/' || f, '{"numero":"FI-1","relecture_identite":{}}', null, 20);
+  perform pg_temp.cout(f::text, f || '/' || f, 'exemple/modele-e', 0.002, 19, 'relecture-identite');   -- lien = source_ref du scan (« <facture>/<scan affiché> »)
+  perform pg_temp.cout(f::text, f || '/identite-2', 'exemple/modele-e', 0.003, 30, 'relecture-identite');   -- refusée : payée, aucun scan
+  select string_agg(genre || ':' || coalesce(resultat, '-'), ' ' order by quand desc, rang desc) into v_ordre from pg_temp.ev(f);
+  perform pg_temp.egal(v_ordre, 'essai_sans_resultat:sans_resultat_identite relecture_identite:lue lecture:lue arrivee:-', '111 : relecture d''identité et son essai sans résultat');
+  select * into r from pg_temp.ev(f) where resultat = 'sans_resultat_identite';
+  perform pg_temp.egal(r.cout_eur, 0.003::numeric, '111 : l''essai sans résultat garde son coût');
+  select * into r from pg_temp.ev(f) where genre = 'relecture_identite';
+  perform pg_temp.egal(r.cout_eur, 0.002::numeric, '111 : la relecture d''identité, son coût relié');
+  reset role;
+end $$;
+
 -- ------------------------------------------------------------------ A.3 : les droits
 do $$
 declare v_role text;
