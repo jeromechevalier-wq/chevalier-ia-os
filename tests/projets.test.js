@@ -1149,6 +1149,10 @@ describe('B35 Écran « Paiements » (16/12/2026) : échéance, retard, étapes 
     assert.equal(P.etatPaiement(fac({ dateDemande: '2026-12-10', dateEnvoi: '2026-12-12' }), AUJ), 'a_payer');
     assert.equal(P.etatPaiement(fac({ sansFacture: true, dateDemande: '2026-12-10' }), AUJ), 'a_payer', 'sans facture : jamais « Demandée »');
   });
+  test('B35 « Abandonné » est gris partout (décision du 16/12/2026) : fiche projet et écran Paiements, même couleur', () => {
+    assert.equal(P.STATUTS_FACTURE.find((x) => x.id === 'abandonnee').couleur, P.COULEUR_ABANDONNEE);
+    assert.equal(P.etatPaiementDe('abandonnee').couleur, P.COULEUR_ABANDONNEE);
+  });
   test('B35 les pastilles portent toujours un mot, dans l’ordre de la vie d’une facture', () => {
     assert.deepEqual(P.ETATS_PAIEMENT.map((e) => e.libelle), ['Demandée', 'À payer', 'En retard', 'Payé', 'Abandonné']);
     for (const e of P.ETATS_PAIEMENT) assert.ok(e.libelle && e.couleur);
