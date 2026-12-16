@@ -34,10 +34,11 @@ import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MI
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { creerSuiviLecture, saisieEnCours, TEXTE_LECTURE_LONGUE } from './suivi-lecture.js';
-import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, DUREE_ANNULATION, MESSAGE_REMIS, BULLES_FACTURE, lecturePasFinie } from './logique.js';
+import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, DUREE_ANNULATION, BULLES_FACTURE, lecturePasFinie } from './logique.js';
 // Spec 10, PR 10c : « ✕ Rejeter » (fenêtre commune fenetre-rejet.js), la facture suivante et la vignette « Annuler » de 8 s.
 import { fenetreRejet } from './fenetre-rejet.js';
-import { TEXTES_REJET, DUREE_ERREUR_ANNULATION, corpsRejet, motifEnTexte, factureApresRejet, nomFactureRejetee, texteVignetteRejet, texteOuvrir } from './rejet-logique.js';
+import { TEXTES_REJET, DUREE_ERREUR_ANNULATION, corpsRejet, motifEnTexte, factureApresRejet, nomFactureRejetee, texteVignetteRejet, texteOuvrir, texteRemise } from './rejet-logique.js';
+import { ordreAutour, ouvrirParLaListe, retirerDeOrdre, annoncerFactureRemise, surFactureRemise } from './suite-factures.js';
 import { adresseFacture } from './onglets-liens.js';
 import { adresseDeVue } from './vues.js';
 import { bulleEtatEtiquettes, LIBELLE_ETAT_ETIQUETTES } from '../achatscommun/nature-ligne.js';
@@ -104,15 +105,17 @@ export const VUE_APRES_REJET = 'a-controler';
  * Elle survit à la page (la facture suivante est déjà ouverte) : « Annuler » annule le rejet par la porte, avec la phrase fixe du journal, puis « Remis en place » et le lien « Ouvrir <nom> » ;
  * on reste sur la page ouverte. Une annulation ratée : message rouge 6 s (la facture reste rejetée, rien n'est perdu).
  */
-export function vignetteRejet(id, nom, { annuler = (factureId, phrase) => creerDonneesExaminer({ client: clientBase, actions: actionsBase }).annulerRejet(factureId, phrase) } = {}) {
+export function vignetteRejet(id, nom, { avaitChoix = false, annuler = (factureId, phrase, options) => creerDonneesExaminer({ client: clientBase, actions: actionsBase }).annulerRejet(factureId, phrase, options) } = {}) {
   toast(texteVignetteRejet(nom), { duree: DUREE_ANNULATION, action: { libelle: 'Annuler', surClic: async () => {
-    try { await annuler(id, TEXTES_REJET.annulationPhrase); } catch (e) {
+    let reponse;
+    try { reponse = await annuler(id, TEXTES_REJET.annulationPhrase, { avaitChoix }); } catch (e) {
       console.warn('Rejet : annulation impossible', e?.code ?? e?.message);
       toast(TEXTES_REJET.annulationErreur, { type: 'erreur', duree: DUREE_ERREUR_ANNULATION });
       return;
     }
     relireCompteurMenu();
-    toast(MESSAGE_REMIS, { duree: DUREE_MESSAGE, lien: { href: lien(adresseFacture(id)), libelle: texteOuvrir(nom) } });
+    annoncerFactureRemise(id); // relecture Fable (6) : la liste des factures, ou la fiche de cette facture, si elle est à l'écran, se relit (la ligne revient)
+    toast(texteRemise(reponse), { duree: DUREE_MESSAGE, lien: { href: lien(adresseFacture(id)), libelle: texteOuvrir(nom) } }); // C11 : la réponse dit si l'agence ou le chantier d'avant a disparu
   } } });
 }
 // M16 : quand la ligne se corrige, la bulle d'une case vide dit quoi faire.
@@ -789,7 +792,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       f.statut === 'acceptee' ? h('p', { dataset: { role: 'chantier-decide' } }, h('b', {}, 'Chantier : '), etape.ancienCadre() ? f.chantiers?.nom ?? 'Aucun chantier' : etape.destination(d)) : null,
       erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
       h('div', { class: 'actions-decision' },
-        f.statut === 'acceptee' ? boutonRejeter() : null, // spec 10 (C1) : « ✕ Rejeter » aussi sur une facture dont l'agence est choisie (Traitée comprise)
+        f.statut === 'acceptee' && !donnees().estSupabase() ? boutonRejeter() : null, // spec 10 (C1) : « ✕ Rejeter » aussi sur une facture dont l'agence est choisie (Traitée comprise) ; base Supabase (sans la porte) : l'ancien refus ne vaut que pour une facture à valider
         rouvr === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'rouvrir' }, onclick: rouvrir }, icone('refresh-cw', { taille: 16 }), 'Rouvrir la facture') : null,
         lia === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'relier' }, onclick: relier }, icone('link', { taille: 16 }), 'Relier à un chantier') : null,
         chg !== 'aucune' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe || chg === 'grise', title: chg === 'grise' ? RAISON_CHANGEMENT_SUPABASE : null,
@@ -869,7 +872,6 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controles = controlesDe();
     const trouve = (id) => controles.find((c) => c.id === id && (c.etat === 'anomalie' || c.etat === 'alerte')) ?? null;
     const doublonNumero = trouve('doublon');
-    const ids = navInfo?.ids ?? null;
     const r = await fenetreRejet({
       f, doublonVu: !!(doublonNumero || trouve('doublon_contenu')), lireNumeroOriginalDe: () => donnees().lireNumeroOriginalDe(f.id),
       executer: async ({ code, phrase }) => {
@@ -886,13 +888,17 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         return { code, phrase };
       },
     });
-    if (!vivant || !r?.ok) return;
-    if (r.resultat?.perime) { quitterPerimee(r.resultat.perime); return; }
+    if (!r?.ok) return;
+    if (r.resultat?.perime) { if (vivant) quitterPerimee(r.resultat.perime); return; }
     if (surDecision) { await decisionFaite('Facture rejetée', 'refusee', ecritRefusee(motifEnTexte(r.resultat?.code, r.resultat?.phrase))); return; }
-    relireCompteurMenu();
-    const nom = nomFactureRejetee(nomFournisseurAffiche(f), f.numero);
+    // Relecture Fable (11) : l'ordre est lu APRÈS la fenêtre (il a pu arriver pendant qu'elle était ouverte) ; d'abord celui de la vue d'où l'on a ouvert la ligne (suite-factures.js), sinon « ‹ n sur N › ».
+    const ids = ordreAutour(f.id)?.ids ?? navInfo?.ids ?? null;
     const suivante = factureApresRejet(ids, f.id);
-    vignetteRejet(f.id, nom);
+    retirerDeOrdre(f.id);
+    relireCompteurMenu();
+    vignetteRejet(f.id, nomFactureRejetee(nomFournisseurAffiche(f), f.numero), { avaitChoix: !!(f.etablissement_id || f.chantier_id) });
+    if (!vivant) return; // relecture Fable (7) : la page a été quittée pendant l'écriture : compteur et vignette quand même, pas de navigation
+    if (suivante && ouvrirParLaListe(suivante)) return; // la suivante, par le même chemin qu'un clic sur sa ligne (onglet du fournisseur, facture seule…)
     naviguer(suivante ? adresseFacture(suivante) : adresseDeVue(VUE_APRES_REJET));
   }
 
@@ -1107,7 +1113,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const instant = rapide.retourImmediat();
   if (!instant) rendre();
   void verifier(false, instant);
-  const arreter = () => { vivant = false; rapide.arreter(); suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
+  // Relecture Fable (6) : « Annuler » d'un rejet a remis CETTE facture en place pendant qu'elle est à l'écran : elle se relit.
+  const sansRemise = surFactureRemise((id) => { if (vivant && !occupe && d?.f?.id === id) void charger(true); });
+  const arreter = () => { vivant = false; sansRemise(); rapide.arreter(); suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };

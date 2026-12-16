@@ -4,7 +4,10 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { MOTIFS_REJET, TEXTES_REJET, raisonRejetGrise, avertissementsRejet, corpsRejet, motifEnTexte, messageErreurRejet, factureApresRejet, nomFactureRejetee,
-  texteVignetteRejet, texteOuvrir } from '../js/modules/achatsfactures/rejet-logique.js';
+  texteVignetteRejet, texteOuvrir, texteRemise } from '../js/modules/achatsfactures/rejet-logique.js';
+import { creerDonneesExaminer } from '../js/modules/achatsfactures/donnees-examiner.js';
+import { noterOrdre, ordreAutour, ouvrirParLaListe, retirerDeOrdre, oublierOrdre, surFactureRemise, annoncerFactureRemise } from '../js/modules/achatsfactures/suite-factures.js';
+import { DUREE_ANNULATION, MESSAGE_REMIS } from '../js/modules/achatsfactures/logique.js';
 import { controleDoublon } from '../js/modules/achatsfactures/controles.js';
 import { navigationAutour } from '../js/modules/achatsfactures/navigateur.js';
 import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
@@ -55,7 +58,8 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
   test('C5 erreurs rouges : « recharge la page » si la facture a changé ; sinon la phrase générale suivie de celle du serveur', () => {
     const e = (message, code) => Object.assign(new Error(message), { code });
     assert.equal(messageErreurRejet(e('Cette facture vient de changer : recharge la page.', 'a_change')), 'Cette facture vient de changer : recharge la page.');
-    assert.equal(messageErreurRejet(e('Cette facture est déjà rejetée.', 'deja_rejetee')), 'Le rejet n’a pas pu être enregistré. Réessaie. Cette facture est déjà rejetée.');
+    assert.equal(messageErreurRejet(e('Cette facture est déjà rejetée.', 'deja_rejetee')), 'Cette facture vient de changer : recharge la page.', 'relecture Fable (8) : déjà rejetée = la facture a changé');
+    assert.equal(messageErreurRejet(e('Explique en quelques mots.', 'phrase_invalide')), 'Le rejet n’a pas pu être enregistré. Réessaie. Explique en quelques mots.');
     assert.equal(messageErreurRejet(e('', 'reseau')), 'Le rejet n’a pas pu être enregistré. Réessaie.');
     assert.equal(messageErreurRejet(null), 'Le rejet n’a pas pu être enregistré. Réessaie.');
   });
@@ -96,7 +100,13 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
     assert.equal(texteVignetteRejet(''), 'Facture rejetée');
     assert.equal(texteOuvrir('Fournisseur B 2026-118'), 'Ouvrir Fournisseur B 2026-118');
     assert.equal(TEXTES_REJET.annulationPhrase, 'Rejet annulé tout de suite après');
-    assert.equal(TEXTES_REJET.annulationErreur, 'Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Annuler le rejet ».');
+    assert.equal(TEXTES_REJET.annulationErreur, 'Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Rouvrir la facture ».', 'relecture Fable (10) : « Annuler le rejet » arrive en 10d');
+    assert.equal(DUREE_ANNULATION, 8000, 'relecture Fable (14) : la vignette dure 8 s');
+    // C11 (relecture Fable 5) : la réponse de la porte dit si l'agence ou le chantier d'avant a disparu.
+    assert.equal(texteRemise({ ok: true, retour: 'acceptee', raison: null }), MESSAGE_REMIS);
+    assert.equal(texteRemise(undefined), MESSAGE_REMIS);
+    assert.equal(texteRemise({ ok: true, retour: 'a_traiter', raison: 'agence_inactive' }), 'Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».');
+    assert.equal(texteRemise({ ok: true, retour: 'a_traiter', raison: 'reouverture' }), 'Rejet annulé : la facture est « À traiter », son agence et son chantier sont à choisir de nouveau.');
     // Les deux gestes passent par la porte (jamais un webhook n8n) : l'écriture est annoncée par la couche des actions (instantanés des écrans oubliés).
     assert.equal(ACTIONS_PAR_LA_PORTE.rejeter, 'rejeter_facture');
     assert.equal(ACTIONS_PAR_LA_PORTE.annuler_rejet, 'annuler_rejet_facture');
@@ -104,7 +114,9 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
   });
 
   test('C13 aucun mot retiré (spec 10) ni prénom dans la fenêtre « Rejeter », sa logique et les textes ajoutés de la fiche', () => {
-    const interdits = /\b(Accepter|acceptée|Refuser|refusée|Archiver|archivée|Archives|Kanban|Nouvelles factures|à valider)\b/;
+    // Relecture Fable (13) : bornes de mot qui connaissent les lettres accentuées, et les pluriels.
+    const interdits = /(?<!\p{L})(Accepter|accepté(?:e)?s?|Refuser|refusé(?:e)?s?|Archiver|archivé(?:e)?s?|Archives|Kanban|Nouvelles factures|à valider)(?!\p{L})/u;
+    assert.match('deux factures refusées', interdits); assert.match('acceptés', interdits); assert.doesNotMatch("statut 'acceptee'", interdits);
     for (const fichier of ['js/modules/achatsfactures/fenetre-rejet.js', 'js/modules/achatsfactures/rejet-logique.js']) {
       const texte = lire(fichier);
       assert.doesNotMatch(texte, interdits, fichier);
@@ -118,6 +130,52 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
     assert.doesNotMatch(examiner, /'Refuser : c’est un doublon'|dataset: \{ action: 'refuser' \}|dataset: \{ action: 'refuser-doublon' \}/, 'les deux anciens boutons sont retirés');
     // Aucun prénom : les textes de la fenêtre ne nomment personne (seuls ces mots commencent par une majuscule).
     const majuscules = new Set([...Object.values(TEXTES_REJET), ...MOTIFS_REJET.flatMap((m) => [m.libelle, m.aide ?? ''])].join(' ').match(/\b[A-ZÉ][a-zé]+/g));
-    assert.deepEqual([...majuscules].sort(), ['Annuler', 'Ce', 'Cette', 'Choisis', 'Doublon', 'Erreur', 'Explique', 'Fraude', 'Le', 'Ouvre', 'Pourquoi', 'Rejet', 'Rejeter', 'Réessaie', 'Une'].sort());
+    assert.deepEqual([...majuscules].sort(), ['Ce', 'Cette', 'Choisis', 'Doublon', 'Erreur', 'Explique', 'Fraude', 'Le', 'Ouvre', 'Pourquoi', 'Rejet', 'Rejeter', 'Rouvrir', 'Réessaie', 'Une'].sort());
+  });
+
+  test('C7 la vue d’où l’on a ouvert la ligne (relecture Fable 1) : l’ordre noté, ouvert par le même chemin, la facture rejetée en sort', () => {
+    const ouvertes = [];
+    noterOrdre([{ id: 'a' }, { id: 'b' }, { id: 'c' }], (l) => ouvertes.push(l.id));
+    assert.deepEqual([...ordreAutour('b').ids], ['a', 'b', 'c']);
+    assert.equal(ordreAutour('z'), null, 'une facture hors de la vue : pas d’ordre');
+    assert.equal(factureApresRejet(ordreAutour('b').ids, 'b'), 'c');
+    retirerDeOrdre('b');
+    assert.deepEqual([...ordreAutour('a').ids], ['a', 'c']);
+    assert.equal(ouvrirParLaListe('c'), true);
+    assert.equal(ouvrirParLaListe('z'), false, 'ligne inconnue : l’appelant ouvre l’adresse');
+    assert.deepEqual(ouvertes, ['c']);
+    noterOrdre([{ id: 'a' }], () => { throw new Error('onglet fermé'); });
+    assert.equal(ouvrirParLaListe('a'), false, 'ouverture en échec : l’adresse de la facture');
+    oublierOrdre();
+    assert.equal(ordreAutour('a'), null);
+    const recus = [];
+    const sans = surFactureRemise((id) => recus.push(id));
+    surFactureRemise(() => { throw new Error('écouteur en panne'); });
+    annoncerFactureRemise('f1'); sans(); annoncerFactureRemise('f2');
+    assert.deepEqual(recus, ['f1']);
+  });
+
+  test('2 et 15 (relecture Fable) : base Cloud SQL sans la migration 113 (pas_installe) : ancien refus pour une facture à valider, réouverture pour l’annulation ; Supabase de même, motif coupé à 500', async () => {
+    const appels = [];
+    const actions = (refus) => ({
+      appelerActionMetier: async (nom, corps) => { appels.push([nom, corps]); if (refus && (nom === 'rejeter' || nom === 'annuler_rejet')) { const e = new Error('Pas encore installé.'); e.code = refus; throw e; } return { ok: true, retour: 'a_traiter', raison: null }; },
+      validerFacture: async (corps) => { appels.push(['validation', corps]); return { ok: true }; },
+    });
+    const client = (supabase) => ({ estSupabase: () => supabase });
+    let d = creerDonneesExaminer({ client: client(false), actions: actions('pas_installe') });
+    await d.rejeter({ facture_id: 'f1', motif_type: 'fraude', phrase: 'IBAN changé.', ancien_statut_vu: 'a_valider' });
+    assert.deepEqual(appels.at(-1), ['validation', { facture_id: 'f1', decision: 'refuser', motif: 'Fraude : IBAN changé.' }]);
+    await assert.rejects(d.rejeter({ facture_id: 'f2', motif_type: 'erreur', phrase: 'Montant.', ancien_statut_vu: 'acceptee' }), (e) => e.code === 'pas_installe', 'une facture comptée ne se refuse pas à l’ancienne');
+    assert.deepEqual(await d.annulerRejet('f1', 'Rejet annulé tout de suite après', { avaitChoix: true }), { ok: true, retour: 'a_traiter', raison: 'reouverture' });
+    assert.deepEqual(appels.at(-1), ['rouvrir', { facture_id: 'f1', motif: 'Rejet annulé tout de suite après' }]);
+    assert.equal((await d.annulerRejet('f1', 'Rejet annulé tout de suite après')).raison, null, 'sans agence ni chantier avant : rien à dire');
+    d = creerDonneesExaminer({ client: client(false), actions: actions('a_change') });
+    await assert.rejects(d.rejeter({ facture_id: 'f1', motif_type: 'fraude', phrase: 'xyz', ancien_statut_vu: 'a_valider' }), (e) => e.code === 'a_change', 'les autres refus restent des refus');
+    appels.length = 0;
+    d = creerDonneesExaminer({ client: client(true), actions: actions(null) });
+    await d.rejeter({ facture_id: 'f3', motif_type: 'erreur', phrase: 'x'.repeat(500), ancien_statut_vu: 'a_valider' });
+    assert.equal(appels[0][0], 'validation');
+    assert.equal(appels[0][1].motif.length, 500, 'motif « Erreur : … » coupé à 500 caractères');
+    assert.ok(appels.every(([n]) => n !== 'rejeter'), 'Supabase : jamais la porte');
   });
 });

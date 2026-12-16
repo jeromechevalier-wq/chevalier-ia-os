@@ -9,6 +9,7 @@
 // la colonne est filtrée) ; chaque colonne se trie ; la ligne ouvre la facture. Le Kanban et la Liste ont les mêmes filtres.
 // A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
 // filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
+import { surFactureRemise } from './suite-factures.js';
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { ouManque, badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
@@ -307,7 +308,8 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   // ------------------------------------------------------------ dessin
   // Page à vues (P6) : l'ouverture d'une ligne (clic, Entrée, « Examiner » du menu « … » : UN seul chemin) est confiée à `vues.ouvrirLigne` (l'onglet du fournisseur, ou de la facture seule) ;
   // sans elle (autre appelant, tests unitaires) et dans l'ancienne page : la page Examiner, comme avant.
-  const ouvrirExaminer = (f) => { if (dev && typeof vues.ouvrirLigne === 'function') vues.ouvrirLigne(f, { fichesLues }); else naviguer(`achatsfactures/examiner/${f.id}`); };
+  let affichesVue = []; // spec 10 (C7) : les lignes affichées, dans l'ordre de l'écran (notées à l'ouverture d'une ligne : la facture suivante d'un rejet)
+  const ouvrirExaminer = (f) => { if (dev && typeof vues.ouvrirLigne === 'function') vues.ouvrirLigne(f, { fichesLues, ordre: affichesVue }); else naviguer(`achatsfactures/examiner/${f.id}`); };
   const surOuverture = (f) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirExaminer(f); };
 
   function boutonMenu(f) {
@@ -522,6 +524,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     if (dev) {
       const dansLaVue = appliquerVue(toutes, vueParId(vueId));
       const affiches = trier(filtrer(dansLaVue, criteres, { pastilles }), tri, { pastilles });
+      affichesVue = affiches;
       dernier = { affiches };
       filtres.majCompte(nombreFiltres(criteres));
       choixTri.maj(tri.critere, tri.sens);
@@ -676,5 +679,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   }
   rendre();
   void verifier(false, !!instantane?.valeur);
-  return () => { vivant = false; arreterFavoris(); prefs?.arreter(); };
+  // Spec 10 (C7) : « Annuler » d'un rejet a remis une facture en place : la liste affichée se relit sans rond (la ligne revient).
+  const sansRemise = surFactureRemise(() => { if (vivant && etatAcces === 'connecte') void charger(true, true); });
+  return () => { vivant = false; sansRemise(); arreterFavoris(); prefs?.arreter(); };
 }

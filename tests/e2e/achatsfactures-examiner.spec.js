@@ -798,6 +798,27 @@ test('A1-12 base Supabase : « Rejeter » (spec 10) part en ancien refus par le 
 
 // A30 (29/11/2026, défaut vu par Jérôme) : après « Relier à un chantier », la page montrait encore « Aucun chantier » et le bouton jusqu'au rechargement.
 // Le faux service répond « ok » tout de suite mais la base ne montre le changement qu'après `retardEcriture` : la page doit se mettre à jour SANS rechargement.
+test('3 (relecture Fable) base Supabase : une facture dont l’agence est choisie n’a pas « ✕ Rejeter » (l’ancien refus ne vaut que pour une facture à valider)', async ({ page }) => {
+  await ouvrirExaminer(page, 'h1', SUPABASE());
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toHaveCount(0);
+  await expect(bloc(page, 'decision').locator('[data-action="rouvrir"]')).toBeVisible(); // l'ancien geste reste
+});
+
+test('4 (relecture Fable) base Supabase : rejeter puis « Annuler » : l’ancienne réouverture par le webhook « actions », et le message dit que l’agence est à choisir de nouveau', async ({ page }) => {
+  const factures = lignesTable().map((f) => (f.id === 'a14' ? { ...f, etablissement_id: 'ag1' } : f));
+  await ouvrirExaminer(page, 'a14', { ...SUPABASE(), factures });
+  await versVerifications(page);
+  await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: 'Montant mal lu.' });
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const vignette = page.locator('.toast').filter({ hasText: 'rejetée' });
+  await vignette.getByRole('button', { name: 'Annuler' }).click();
+  await expect(page.locator('.toast').filter({ hasText: 'Rejet annulé' })).toHaveText(/Rejet annulé : la facture est « À traiter », son agence et son chantier sont à choisir de nouveau\./);
+  expect((await appelsVers(page, '/actions')).at(-1)).toMatchObject({ facture_id: 'a14', action: 'rouvrir', motif: 'Rejet annulé tout de suite après' });
+  expect(await appelsPorte(page), 'aucun appel à la porte').toEqual([]);
+  await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a14').statut)).toBe('a_valider');
+});
+
 const RETARD = { retardEcriture: 1000 };
 const ligneChantier = (decision) => decision.locator('p').filter({ hasText: 'Chantier :' });
 async function poserMarque(page) { await page.evaluate(() => { window.__marqueA30 = 'meme-page'; }); }

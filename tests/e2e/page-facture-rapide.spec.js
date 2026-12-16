@@ -261,6 +261,31 @@ test('V9 bis une écriture PENDANT la relecture d’arrière-plan : réseau rete
   await page.waitForTimeout(1500); // la relecture partie avant l'écriture a fini : elle ne remet jamais l'état d'avant
   await expect(page.locator('.page-examiner')).toContainText('Refusée');
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
+  // Relecture Fable (9) : une fois la relecture retenue finie, quitter et rouvrir encore : toujours l'état rejeté (aucun instantané d'avant rangé entre-temps).
+  await aller(page, 'achatsfactures/liste');
+  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  await aller(page, 'achatsfactures/examiner/a1');
+  await attendreComplete(page);
+  await expect(page.locator('.page-examiner')).toContainText('Refusée');
+  await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
+});
+
+test('V9 ter une écriture PENDANT la relecture d’arrière-plan, avec un geste qui reste sur la page (Accepter) : réseau relâché, l’état nouveau reste affiché', async ({ page }) => {
+  await demarrer(page, { pageFacture: true });
+  await attendreComplete(page);
+  await aller(page, 'achatsfactures/liste');
+  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  await page.evaluate(() => { window.__retenue = new Promise((ok) => { window.__lacher = ok; }); window.__mode = 'retenu'; });
+  await aller(page, 'achatsfactures/examiner/a1');
+  await expect(page.locator('[data-action="accepter"]')).toBeEnabled(); // l'instantané (agence proposée) ; sa relecture est retenue
+  await page.locator('[data-action="accepter"]').click();
+  await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('acceptee');
+  await page.evaluate(() => { window.__mode = null; window.__lacher(); });
+  await expect(page).toHaveURL(/examiner\/a1$/); // on reste sur la facture
+  await expect(page.locator('.page-examiner')).toContainText('Acceptée');
+  await page.waitForTimeout(1500); // la relecture partie avant l'écriture a fini : elle ne remet jamais l'état d'avant
+  await expect(page.locator('.page-examiner')).toContainText('Acceptée');
+  await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
 });
 
 test('V11 la page montée dans l’onglet d’un fournisseur s’affiche à l’identique avec et sans l’action', async ({ page, browser }) => {

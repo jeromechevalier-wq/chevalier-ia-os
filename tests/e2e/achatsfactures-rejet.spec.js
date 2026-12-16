@@ -119,7 +119,10 @@ test('C5 erreurs rouges, fenêtre ouverte et saisie gardée : « recharge la pag
   await expect(f.locator('[data-champ="phrase-rejet"]')).toHaveValue('Montant mal lu.');
   await faux(page, () => { window.__faux.refusRejet = { code: 'deja_rejetee', message: 'Cette facture est déjà rejetée.' }; });
   await f.getByRole('button', { name: 'Rejeter la facture' }).click();
-  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Le rejet n’a pas pu être enregistré. Réessaie. Cette facture est déjà rejetée.');
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Cette facture vient de changer : recharge la page.'); // relecture Fable (8) : déjà rejetée = la facture a changé
+  await faux(page, () => { window.__faux.refusRejet = { code: 'phrase_invalide', message: 'Explique en quelques mots.' }; });
+  await f.getByRole('button', { name: 'Rejeter la facture' }).click();
+  await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Le rejet n’a pas pu être enregistré. Réessaie. Explique en quelques mots.');
   await expect(f).toBeVisible();
   await capturer(page, 'C5-erreur', page.locator('.dialogue-rejet'));
   expect(await statut(page, 'a1')).toBe('a_valider');
@@ -139,31 +142,58 @@ test('C6 motif « Doublon » : la facture trouvée par le contrôle « Doublon �
   expect((await faux(page, () => window.__faux.rejetsRecus))[1]).toEqual({ facture_id: 'a12', motif_type: 'doublon', phrase: 'Reçue deux fois.', ancien_statut_vu: 'a_valider' });
 });
 
-test('C7 depuis la liste : la facture suivante s’ouvre ; vignette « Facture … rejetée · Annuler » 8 s ; « Annuler » remet la facture, on reste sur la page ouverte, « Remis en place » et « Ouvrir … »', async ({ page }) => {
+const cliquerLigne = (page, id) => page.locator(`tr[data-facture="${id}"]`).locator('td[data-role="date"]').click();
+const idOuverte = (page) => page.evaluate(() => location.hash.split('/').pop());
+
+test('C7 depuis un VRAI clic sur une ligne de la liste : la facture suivante de la vue s’ouvre par le même chemin ; vignette « Facture … rejetée · Annuler » 8 s ; « Annuler » remet la facture, on reste sur la page ouverte, « Remis en place » et « Ouvrir … »', async ({ page }) => {
   await demarrer(page, { route: 'achatsfactures/liste' });
-  await aller(page, 'achatsfactures/examiner/a1');
-  await attendreFiche(page, 'a1');
-  await expect(page.locator('[data-role="de-navigation"]')).toBeVisible(); // « ‹ n sur N › » : on vient de la liste
-  await rejeter(page, { zone: decision(page), motif: 'erreur', phrase: 'Montant mal lu.' });
-  await expect(page).not.toHaveURL(/examiner\/a1$/);
-  await expect(page).toHaveURL(/examiner\/[a-z0-9]+$/); // une autre facture, pas la liste
-  const suivante = page.url().split('/').pop();
-  await attendreFiche(page, suivante);
-  const vignette = page.locator('.toast').filter({ hasText: 'Facture Point Q Matériaux FA-2026-0412 rejetée' });
+  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  const ordre = await page.locator('tbody tr[data-facture]').evaluateAll((els) => els.map((e) => e.dataset.facture));
+  expect(ordre.length).toBeGreaterThan(2);
+  const premiere = ordre[0];
+  await cliquerLigne(page, premiere);
+  await expect.poll(() => idOuverte(page)).toBe(premiere);
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
+  await rejeter(page, { motif: 'erreur', phrase: 'Montant mal lu.' });
+  await expect.poll(() => idOuverte(page)).toBe(ordre[1]); // la suivante DE LA VUE, dans l'ordre de l'écran
+  const hashSuivante = await page.evaluate(() => location.hash);
+  expect(hashSuivante.replace(/[^/]+$/, '')).not.toBe('#/achatsfactures/examiner/'); // ouverte par le chemin de la ligne (onglet du fournisseur ou facture seule), pas par la page Examiner
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
+  const nom = await page.evaluate((id) => { const f = window.__faux.factures.find((x) => x.id === id); return `${f.fournisseur} ${f.numero}`; }, premiere);
+  const vignette = page.locator('.toast').filter({ hasText: `Facture ${nom} rejetée` });
   await expect(vignette).toBeVisible();
   await expect(vignette.getByRole('button', { name: 'Annuler' })).toBeVisible();
-  expect(await statut(page, 'a1')).toBe('refusee');
+  expect(await statut(page, premiere)).toBe('refusee');
   await capturer(page, 'C7-suivante-et-vignette');
   await vignette.getByRole('button', { name: 'Annuler' }).click();
   const remis = page.locator('.toast').filter({ hasText: 'Remis en place' });
   await expect(remis).toBeVisible();
-  await expect(remis.getByRole('link', { name: 'Ouvrir Point Q Matériaux FA-2026-0412' })).toBeVisible();
-  expect(await faux(page, () => window.__faux.annulationsRecues)).toEqual([{ facture_id: 'a1', phrase: 'Rejet annulé tout de suite après' }]);
-  expect(await statut(page, 'a1')).toBe('a_valider');
-  await expect(page).toHaveURL(new RegExp(`examiner/${suivante}$`)); // on reste sur la facture ouverte
+  await expect(remis.getByRole('link', { name: `Ouvrir ${nom}` })).toBeVisible();
+  expect(await faux(page, () => window.__faux.annulationsRecues)).toEqual([{ facture_id: premiere, phrase: 'Rejet annulé tout de suite après' }]);
+  expect(await statut(page, premiere)).toBe('a_valider');
+  await expect.poll(() => idOuverte(page)).toBe(ordre[1]); // on reste sur la facture ouverte
   await capturer(page, 'C7-remis-en-place');
-  await remis.getByRole('link').click();
-  await attendreFiche(page, 'a1');
+});
+
+test('C7 « Annuler » pendant que la liste est à l’écran : la ligne revient sans rechargement ; réponse avec `raison` (l’agence ou le chantier d’avant a disparu) : la phrase C11 et le lien', async ({ page }) => {
+  await demarrer(page, { route: 'achatsfactures/liste' });
+  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  const premiere = await page.locator('tbody tr[data-facture]').first().getAttribute('data-facture');
+  await cliquerLigne(page, premiere);
+  await expect.poll(() => idOuverte(page)).toBe(premiere);
+  await faux(page, () => { window.__faux.raisonAnnulation = 'agence_inactive'; });
+  await page.evaluate(() => { window.__marque = 'meme-page'; });
+  await rejeter(page, { motif: 'erreur', phrase: 'Montant mal lu.' });
+  await expect.poll(() => idOuverte(page)).not.toBe(premiere);
+  await aller(page, 'achatsfactures/liste');
+  await expect(page.locator(`tr[data-facture="${premiere}"]`)).toHaveCount(0); // rejetée : elle a quitté la vue
+  await page.locator('.toast').filter({ hasText: 'rejetée' }).getByRole('button', { name: 'Annuler' }).click();
+  const remis = page.locator('.toast').filter({ hasText: 'Rejet annulé' });
+  await expect(remis).toHaveText(/Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter »\./);
+  await expect(remis.getByRole('link', { name: /^Ouvrir / })).toBeVisible();
+  await expect(page.locator(`tr[data-facture="${premiere}"]`)).toHaveCount(1); // relecture Fable (6) : la ligne revient
+  expect(await page.evaluate(() => window.__marque)).toBe('meme-page');
+  await capturer(page, 'C7-ligne-revenue-raison');
 });
 
 test('C7 bis il n’en reste plus (ou on ne vient pas d’une liste) : la liste « À traiter ou en cours » ; « Annuler » en échec : message rouge, la facture reste rejetée', async ({ page }) => {
@@ -176,7 +206,7 @@ test('C7 bis il n’en reste plus (ou on ne vient pas d’une liste) : la liste 
   await expect(page).toHaveURL(/achatsfactures\/liste\/a-examiner$/);
   const vignette = page.locator('.toast').filter({ hasText: 'rejetée' });
   await vignette.getByRole('button', { name: 'Annuler' }).click();
-  await expect(page.locator('.toast-erreur')).toHaveText('Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Annuler le rejet ».');
+  await expect(page.locator('.toast-erreur')).toHaveText('Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Rouvrir la facture ».');
   expect(await statut(page, 'a1')).toBe('refusee');
   await capturer(page, 'C7-annulation-en-echec');
 });

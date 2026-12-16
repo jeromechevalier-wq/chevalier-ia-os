@@ -1,7 +1,7 @@
 // Spec 10, PR 10c (16/12/2026) : la logique pure du geste « Rejeter » une facture (fenêtre « Rejeter la facture », facture suivante, vignette « Annuler » de 8 s).
 // Aucune lecture ni écriture ici : les mots, les contrôles de la saisie, le corps envoyé à la porte `rejeter_facture` (migration 113) et le choix de la facture suivante.
 // La base refait tous les contrôles (motif, phrase, statut vu, facture d'origine) : l'écran ne fait que guider. Fichier lu par la fenêtre (fenetre-rejet.js) et par la fiche (examiner.js).
-import { euros } from './logique.js';
+import { euros, MESSAGE_REMIS } from './logique.js';
 
 /** Les 4 motifs (dessin 2 validé le 15/12/2026), dans l'ordre de la fenêtre. `phraseObligatoire` : Fraude et Erreur demandent une explication. */
 export const MOTIFS_REJET = Object.freeze([
@@ -26,7 +26,9 @@ export const TEXTES_REJET = Object.freeze({
   erreur: 'Le rejet n’a pas pu être enregistré. Réessaie.',
   aChange: 'Cette facture vient de changer : recharge la page.',
   annulationPhrase: 'Rejet annulé tout de suite après',
-  annulationErreur: 'Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Annuler le rejet ».',
+  annulationErreur: 'Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Rouvrir la facture ».', // relecture Fable (10) : « Annuler le rejet » n'arrive qu'avec la PR 10d
+  annulationIndisponible: 'Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».', // C11 (réponse `raison` de la porte)
+  annulationReouverture: 'Rejet annulé : la facture est « À traiter », son agence et son chantier sont à choisir de nouveau.', // base sans la porte du rejet : l'annulation passe par l'ancienne réouverture, qui les vide
   avertDoublon: 'Une facture identique existe déjà : tu veux peut-être choisir « Doublon ».',
   avertChiffres: 'Cette facture comptait dans les chiffres des achats ; elle n’y comptera plus.',
 });
@@ -81,9 +83,10 @@ export function motifEnTexte(code, phrase) {
   return m ? (p ? `${m.libelle} : ${p}` : m.libelle) : p;
 }
 
+const CODES_A_RECHARGER_REJET = new Set(['a_change', 'deja_rejetee']);
 /** Le message rouge de la fenêtre quand le rejet échoue : « recharge la page » si la facture a bougé ; sinon la phrase générale, suivie de celle du serveur s'il en a une. */
 export function messageErreurRejet(e, messageParDefaut = '') {
-  if (e?.code === 'a_change' || e?.codeServeur === 'a_change') return TEXTES_REJET.aChange;
+  if (CODES_A_RECHARGER_REJET.has(e?.code) || CODES_A_RECHARGER_REJET.has(e?.codeServeur)) return TEXTES_REJET.aChange; // relecture Fable (8) : « déjà rejetée » = la facture a changé
   const serveur = e instanceof Error && typeof e.message === 'string' ? e.message.trim() : '';
   return serveur && serveur !== messageParDefaut && serveur !== TEXTES_REJET.erreur ? `${TEXTES_REJET.erreur} ${serveur}` : TEXTES_REJET.erreur;
 }
@@ -93,6 +96,15 @@ export function nomFactureRejetee(fournisseur, numero) {
   return [fournisseur, numero].map((x) => String(x ?? '').trim()).filter(Boolean).join(' ');
 }
 export const texteVignetteRejet = (nom) => (nom ? `Facture ${nom} rejetée` : 'Facture rejetée');
+/**
+ * Le message après un « Annuler » réussi, d'après la réponse de `annuler_rejet_facture` ({ retour, raison }) : « Remis en place », ou (raison non nulle : l'agence ou le chantier d'avant
+ * a disparu) la phrase C11 ; `raison: 'reouverture'` (base sans la porte du rejet : ancienne réouverture) dit que l'agence et le chantier sont à choisir de nouveau.
+ */
+export function texteRemise(reponse) {
+  const raison = reponse && typeof reponse === 'object' ? reponse.raison ?? null : null;
+  if (!raison) return MESSAGE_REMIS;
+  return raison === 'reouverture' ? TEXTES_REJET.annulationReouverture : TEXTES_REJET.annulationIndisponible;
+}
 export const texteOuvrir = (nom) => (nom ? `Ouvrir ${nom}` : 'Ouvrir la facture');
 
 /**

@@ -117,7 +117,7 @@ export async function poserFauxReseau(page, options = {}) {
         (faux.annulationsRecues ??= []).push(structuredClone(corps));
         const avant = fr.avant_rejet ?? 'a_valider';
         Object.assign(fr, { statut: avant, motif_refus: null, date_decision: avant === 'acceptee' ? maintenant() : null, decide_par: avant === 'acceptee' ? 'test@exemple.example' : null });
-        return rep({ ok: true, retour: avant === 'acceptee' ? 'acceptee' : 'a_traiter', raison: null });
+        return rep({ ok: true, retour: avant === 'acceptee' ? 'acceptee' : 'a_traiter', raison: faux.raisonAnnulation ?? null }) // `faux.raisonAnnulation` : l'agence ou le chantier d'avant a disparu (C11);
       }
       if (u.pathname === '/rest/v1/factures_rejets') return liste(filtre(faux.rejets ?? [], u, ['facture_id']));
       const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);

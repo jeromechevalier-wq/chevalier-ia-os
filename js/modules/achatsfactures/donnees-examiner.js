@@ -10,7 +10,7 @@ import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe } from './control
 import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
-import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
+import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier, MOTIF_MAX } from './decision.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { motifEnTexte } from './rejet-logique.js';
 import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste, noterSuivi as noterSuiviGeste } from '../achatscommun/a-negocier-donnees.js';
@@ -253,10 +253,25 @@ export function creerDonneesExaminer({ client, actions }) {
    * Spec 10, PR 10c : rejeter (porte `rejeter_facture`, 113) et annuler le rejet (`annuler_rejet_facture`). Une base Supabase (maison d'avant, sans cette porte) garde l'ancien geste :
    * le refus avec le motif écrit en texte (« Fraude : … »), et l'annulation par la réouverture. Les deux passent par la couche des actions (l'écriture est annoncée : les instantanés sont oubliés).
    */
-  const rejeter = (corps) => (estSupabase()
-    ? decider(corps.facture_id, 'refuser', motifEnTexte(corps.motif_type, corps.phrase), [], null)
-    : valeur(actions).appelerActionMetier('rejeter', corps));
-  const annulerRejet = (id, phrase) => (estSupabase() ? rouvrir(id, phrase) : valeur(actions).appelerActionMetier('annuler_rejet', { facture_id: id, phrase }));
+  // Relecture Fable (2) : une base Cloud SQL sans la migration 113 répond `pas_installe` : une facture « à valider » est alors refusée à l'ancienne, l'annulation passe par la réouverture.
+  // Relecture Fable (15) : le motif écrit en texte ne dépasse jamais MOTIF_MAX.
+  const ancienRefus = (corps) => decider(corps.facture_id, 'refuser', motifEnTexte(corps.motif_type, corps.phrase).slice(0, MOTIF_MAX).trim(), [], null);
+  async function rejeter(corps) {
+    if (estSupabase()) return ancienRefus(corps);
+    try { return await valeur(actions).appelerActionMetier('rejeter', corps); } catch (e) {
+      if (e?.code === 'pas_installe' && corps.ancien_statut_vu === 'a_valider') return ancienRefus(corps);
+      throw e;
+    }
+  }
+  /** Réponse { retour, raison } ; par l'ancienne réouverture (qui vide l'agence et le chantier) : `raison: 'reouverture'` si la facture en avait (`avaitChoix`), sinon null. */
+  async function annulerRejet(id, phrase, { avaitChoix = false } = {}) {
+    const parReouverture = async () => { await rouvrir(id, phrase); return { ok: true, retour: 'a_traiter', raison: avaitChoix ? 'reouverture' : null }; };
+    if (estSupabase()) return parReouverture();
+    try { return await valeur(actions).appelerActionMetier('annuler_rejet', { facture_id: id, phrase }); } catch (e) {
+      if (e?.code === 'pas_installe') return parReouverture();
+      throw e;
+    }
+  }
   /** Le numéro d'une facture déjà rejetée comme doublon de `id` (vue `factures_rejets`, 113 : `original_de`), ou null (aucune, base sans 113, lecture en panne). Ne lève jamais. */
   async function lireNumeroOriginalDe(id) {
     try {
