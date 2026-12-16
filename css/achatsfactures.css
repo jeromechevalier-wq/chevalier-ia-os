@@ -91,12 +91,12 @@ html body .examiner-bloc table.tableau-lignes td[data-libelle='Réf.'] { color: 
 html body .examiner-bloc table.tableau-lignes td[data-role='prix-catalogue'] { color: var(--texte2); }
 html body .examiner-bloc table.tableau-lignes td.montant[data-libelle='Total HT'] { color: var(--texte); font-weight: var(--poids-moyen); }
 html body .examiner-bloc table.tableau-lignes tr.ligne-bon > th { background: var(--survol); border-top: 2px solid var(--bordure-forte); font-weight: var(--poids-moyen); color: var(--texte); }
-/* La désignation s'arrête à 2 lignes puis « … » (texte entier au survol) ; l'étiquette « Article » et les mentions restent dessous, jamais coupées. */
+/* La désignation n'est jamais coupée (décision du 16/12) ; l'étiquette « Article » la suit sur sa dernière ligne, les mentions viennent après. */
 .tableau-lignes .designation-rangee { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--esp-2); row-gap: 2px; min-width: 0; }
 .tableau-lignes .designation-rangee > .corr-mention { margin-left: 0; }
 .tableau-lignes .designation-rangee > .etiquette-article { margin-left: 0; }
-.tableau-lignes .designation-coupee > .etiquette-article { margin-left: var(--esp-2); }
-.tableau-lignes .designation-coupee { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.tableau-lignes .designation-texte > .etiquette-article { margin-left: var(--esp-2); }
+.tableau-lignes .designation-texte { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 /* Panneau serré : la règle commune des tableaux (os.css) élargirait ces marges ; on les garde petites. Le texte ne descend pas sous 12 px (LF-d). */
 html body .tableau-serre table.tableau-lignes th, html body .tableau-serre table.tableau-lignes td { padding-inline: var(--esp-1); } /* M16 : marges encore plus petites, la colonne du crayon doit tenir */
 html body .tableau-serre table.tableau-lignes td, html body .tableau-serre table.tableau-lignes tbody th { font-size: var(--fs-petit); }

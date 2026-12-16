@@ -927,27 +927,26 @@ test('LF-2 les cases de prix de ce tableau n’écrivent plus « / unité » : �
   await expect(bloc(page, 'lignes').locator('[data-role="prix-unite"]')).toHaveCount(0);
 });
 
-test('LF-3 une désignation longue s’arrête à 2 lignes puis « … », le texte entier au survol ; l’étiquette « Article » reste visible hors du bloc coupé', async ({ page }) => {
+test('LF-3 une désignation longue n’est jamais coupée (pas de « … », 3 lignes s’il le faut) ; l’étiquette « Article » la suit juste après le texte, sur sa dernière ligne', async ({ page }) => {
   await ouvrirLf(page);
   const texte = rang(page, 1).locator('[data-role="designation"]');
-  await expect(texte).toHaveAttribute('title', DESIGNATION_LONGUE);
-  const mesure = await texte.evaluate((e) => ({ hauteur: e.getBoundingClientRect().height, ligne: parseFloat(getComputedStyle(e).lineHeight) || parseFloat(getComputedStyle(e).fontSize) * 1.5, coupe: e.scrollHeight > e.clientHeight + 1 }));
-  expect(mesure.coupe).toBe(true);
-  expect(mesure.hauteur).toBeLessThanOrEqual(mesure.ligne * 2 + 2);
-  const pilule = rang(page, 1).locator('[data-role="etiquette-article"]');
-  await expect(pilule).toBeVisible();
-  expect(await pilule.evaluate((e) => Boolean(e.closest('.designation-coupee')))).toBe(false);
-  // Désignation courte : l'étiquette suit le texte, sur la même ligne (comme le dessin), dans le bloc et sans « … ».
-  const courte = rang(page, 2).locator('[data-role="etiquette-article"]');
-  expect(await courte.evaluate((e) => Boolean(e.closest('.designation-coupee')))).toBe(true);
-  const place = await rang(page, 2).locator('[data-role="designation"]').evaluate((t) => { const p = t.querySelector('.etiquette-article').getBoundingClientRect(); const r = t.getBoundingClientRect(); return { coupe: t.scrollHeight > t.clientHeight + 1, dedans: p.bottom <= r.bottom + 1 && p.top >= r.top - 1 }; });
-  expect(place).toEqual({ coupe: false, dedans: true });
-  // La fenêtre rétrécit : la même étiquette reste visible (dans le texte ou dessous), jamais cachée par le « … ».
-  await page.setViewportSize({ width: 1100, height: 900 });
-  for (const n of [1, 2, 3, 4, 5]) {
-    await expect.poll(() => rang(page, n).locator('td[data-libelle="Désignation"]').evaluate((td) => { const p = td.querySelector('.etiquette-article'); const t = p.closest('.designation-coupee'); return !t || t.scrollHeight <= t.clientHeight + 1; }), { message: `ligne ${n}` }).toBe(true);
-  }
-  await capturerLfd(page, 'LF3-designation-coupee', bloc(page, 'lignes'));
+  await expect(texte).toContainText(DESIGNATION_LONGUE);
+  const mesure = await texte.evaluate((e) => {
+    const c = getComputedStyle(e);
+    const r = document.createRange(); r.selectNodeContents(e.firstChild);
+    const lignes = new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+    const p = e.querySelector('.etiquette-article').getBoundingClientRect();
+    const rects = [...r.getClientRects()]; const derniere = rects[rects.length - 1];
+    return { coupe: e.scrollHeight > e.clientHeight + 1 || c.webkitLineClamp !== 'none' && c.webkitLineClamp !== '', textOverflow: c.textOverflow, lignes, apresTexte: p.left >= derniere.right - 1 && Math.abs((p.top + p.bottom) / 2 - (derniere.top + derniere.bottom) / 2) < derniere.height };
+  });
+  expect(mesure.coupe).toBe(false);
+  expect(mesure.textOverflow).not.toBe('ellipsis');
+  expect(mesure.lignes).toBeGreaterThanOrEqual(3); // à cette largeur, la désignation de test tient sur 3 lignes : rien n'est caché
+  expect(mesure.apresTexte).toBe(true);
+  // Désignation courte : l'étiquette suit aussi le texte, sur la même ligne.
+  const courte = await rang(page, 2).locator('[data-role="designation"]').evaluate((t) => { const p = t.querySelector('.etiquette-article').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(t.firstChild); const x = r.getBoundingClientRect(); return p.left >= x.right - 1 && Math.abs(p.top - x.top) < x.height; });
+  expect(courte).toBe(true);
+  await capturerLfd(page, 'LF3-designation-longue', bloc(page, 'lignes'));
 });
 
 test('LF-4 texte du tableau à 13 px, 4 px en haut et en bas des cases ; le mode serré ne descend pas sous 12 px', async ({ page }) => {
