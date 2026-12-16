@@ -59,7 +59,8 @@ export const MESSAGES = Object.freeze({
 // ------------------------------------------------------------------ requêtes
 // `suivi_installe` (107) : la vue des prises en compte existe et la porte peut la lire (le retour arrière 107-revenir.sql retire ce droit : « pas installé »). Lu dans la MÊME requête, avant toute autre.
 export const SQL_INSTALLE = 'select (to_regclass(\'public.erreurs_connues\') is not null and to_regclass(\'public.v_erreurs_connues_etat\') is not null) as installe, '
-  + 'coalesce(has_table_privilege(to_regclass(\'public.v_erreurs_connues_suivi\'), \'select\'), false) as suivi_installe';
+  + 'coalesce(has_table_privilege(to_regclass(\'public.v_erreurs_connues_suivi\'), \'select\') and has_table_privilege(to_regclass(\'public.erreurs_connues_journal\'), \'select\') '
+  + 'and has_table_privilege(to_regclass(\'public.erreurs_connues\'), \'select\'), false) as suivi_installe';
 export const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
 export const SQL_ID_PAR_NUMERO = 'select e.id::text as erreur_id from public.erreurs_connues e where e.numero = $1';
 

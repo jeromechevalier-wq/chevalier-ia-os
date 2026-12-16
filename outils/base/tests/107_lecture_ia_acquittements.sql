@@ -315,6 +315,136 @@ begin
     'RC1-9 : les listes fermées sont posées et validées après le rejeu');
 end $$;
 
+-- ------------------------------------------------------------------ RC1-9 j : les REQUÊTES DU SERVEUR, rejouées telles quelles (même texte, aux blancs près, que functions/src/base/ecarts-lecture.js et
+-- erreurs-connues-sql.js : tests/lecture-ia-reussite.test.js compare les textes). Un espace neuf (espace-c), des dates relatives.
+-- À regarder : c-x1 (il y a 4 jours), c-x2 (hier). Traités : c-v1, c-v2 (rattachés à E-c1), c-w1, c-w2 (rattachés à E-c2), c-x3 (« Résolu »).
+-- E-c1 et E-c2 sont revenues ; E-c2 est prise en compte : l'alerte « sans 107 » compte les deux, l'alerte de 107 seulement E-c1.
+set role porte;
+select pg_temp.devant('espace-c', 'alice@exemple.test');
+do $$
+declare e1 uuid; e2 uuid; x2 uuid; x3 uuid;
+begin
+  e1 := pg_temp.er('Textes du serveur : une');
+  perform pg_temp.rat(e1, pg_temp.ec('c-v1', 'montant_ttc', pg_temp.jour(10)));
+  perform pg_temp.cor(e1, 5);
+  perform pg_temp.rat(e1, pg_temp.ec('c-v2', 'montant_ttc', pg_temp.jour(2)));
+  e2 := pg_temp.er('Textes du serveur : deux', 'montant_ht');
+  perform pg_temp.rat(e2, pg_temp.ec('c-w1', 'montant_ht', pg_temp.jour(9)));
+  perform pg_temp.cor(e2, 6);
+  perform pg_temp.rat(e2, pg_temp.ec('c-w2', 'montant_ht', pg_temp.jour(3)));
+  perform pg_temp.egal(pg_temp.statut(e1) || '|' || pg_temp.statut(e2), 'reapparue|reapparue', 'RC1-9 j : (les deux erreurs sont revenues)');
+  perform pg_temp.egal(pg_temp.detail_de(pg_temp.pec(e2, 'On le sait')), 'ok', 'RC1-9 j : (E-c2 prise en compte)');
+  perform pg_temp.ec('c-x1', 'montant_ttc', pg_temp.jour(4));
+  x2 := pg_temp.ec('c-x2', 'montant_ttc', pg_temp.jour(1));
+  x3 := pg_temp.ec('c-x3', 'montant_ttc', pg_temp.jour(5));
+  perform pg_temp.egal(pg_temp.detail_de(pg_temp.acq(x3, 'resolu', 'Corrigé à la main')), 'ok', 'RC1-9 j : (c-x3 résolu)');
+  insert into t107 values ('c-e1', e1), ('c-e2', e2), ('c-x2', x2), ('c-x3', x3);
+end $$;
+-- DECL-SQL-DEBUT ecarts_installe
+prepare rc_ecarts_installe as
+select to_regclass('public.ecarts_lecture') is not null as installe, coalesce(has_table_privilege(to_regclass('public.v_ecarts_suivi'), 'select') and has_table_privilege(to_regclass('public.ecarts_acquittements'), 'select') and has_table_privilege(to_regclass('public.erreurs_connues_ecarts'), 'select') and has_table_privilege(to_regclass('public.erreurs_connues'), 'select'), false) as suivi_installe;
+-- DECL-SQL-FIN ecarts_installe
+-- DECL-SQL-DEBUT erreurs_installe
+prepare rc_erreurs_installe as
+select (to_regclass('public.erreurs_connues') is not null and to_regclass('public.v_erreurs_connues_etat') is not null) as installe, coalesce(has_table_privilege(to_regclass('public.v_erreurs_connues_suivi'), 'select') and has_table_privilege(to_regclass('public.erreurs_connues_journal'), 'select') and has_table_privilege(to_regclass('public.erreurs_connues'), 'select'), false) as suivi_installe;
+-- DECL-SQL-FIN erreurs_installe
+-- DECL-SQL-DEBUT liste_suivi
+prepare rc_liste_suivi (text, timestamptz, timestamptz, text, text, text, text, integer) as
+select v.ecart_id, v.source_ecart, v.type_lecture, v.objet_type, v.objet_id, v.sous_objet_id, v.champ, v.valeur_lue_brute, v.valeur_lue_connue, v.valeur_humaine, v.entite_id, v.entite_libelle, v.lu_le, v.numero_lecture, v.mode_lecture, v.version_lecture, v.corrige_par, v.corrige_le, v.par_ou, v.genre, v.motif_type, v.en_vigueur, v.cause, v.precision_cause, v.cause_automatique, v.facture_de_test, v.compte_dans_taux, v.raison_non_comptee, s.dernier_geste as suivi_geste, s.phrase as suivi_phrase, s.geste_par as suivi_par, s.geste_le as suivi_le,
+       s.erreur_numero as suivi_erreur_numero, coalesce(s.traite, false) as suivi_traite
+  from public.v_ecarts_lecture v left join public.v_ecarts_suivi s on s.source_ecart = v.source_ecart and s.ecart_id = v.ecart_id
+ where v.type_lecture = $1 and coalesce(v.lu_le, v.corrige_le) >= $2 and coalesce(v.lu_le, v.corrige_le) < $3
+   and ($4::text is null or v.champ = $4) and ($5::text is null or v.entite_id = $5)
+   and ($6::text = 'toutes' or ($6::text = 'ia_trompee' and v.cause = 'ia_trompee') or ($6::text = 'autre' and v.cause <> 'ia_trompee'))
+   and ($7::text = 'tous' or ($7::text = 'traites' and coalesce(s.traite, false)) or ($7::text = 'a_regarder' and not coalesce(s.traite, false)))
+ order by coalesce(v.lu_le, v.corrige_le) desc, v.ecart_id limit $8;
+-- DECL-SQL-FIN liste_suivi
+-- DECL-SQL-DEBUT compteurs
+prepare rc_compteurs (text, timestamptz, timestamptz, text, text, text) as
+select count(*) filter (where not coalesce(s.traite, false))::integer as a_regarder, count(*) filter (where coalesce(s.traite, false))::integer as traites
+  from public.v_ecarts_lecture v left join public.v_ecarts_suivi s on s.source_ecart = v.source_ecart and s.ecart_id = v.ecart_id
+ where v.type_lecture = $1 and coalesce(v.lu_le, v.corrige_le) >= $2 and coalesce(v.lu_le, v.corrige_le) < $3
+   and ($4::text is null or v.champ = $4) and ($5::text is null or v.entite_id = $5)
+   and ($6::text = 'toutes' or ($6::text = 'ia_trompee' and v.cause = 'ia_trompee') or ($6::text = 'autre' and v.cause <> 'ia_trompee'));
+-- DECL-SQL-FIN compteurs
+-- DECL-SQL-DEBUT suivi_un
+prepare rc_suivi_un (text, text) as
+select s.dernier_geste as suivi_geste, s.phrase as suivi_phrase, s.geste_par as suivi_par, s.geste_le as suivi_le, s.erreur_numero as suivi_erreur_numero, coalesce(s.traite, false) as suivi_traite from public.v_ecarts_suivi s where s.source_ecart = $1 and s.ecart_id = $2::uuid;
+-- DECL-SQL-FIN suivi_un
+-- DECL-SQL-DEBUT etat_tous_suivi
+prepare rc_etat_tous_suivi as
+select s.erreur_id::text as erreur_id, s.numero, s.libelle, s.type_lecture, s.champ, s.entite_id, to_char(s.detectee_le, 'YYYY-MM-DD') as detectee_le, s.statut, s.cycle_courant, s.nb_cas, s.nb_cas_apres_correctif, s.nb_recidives, s.derniere_reapparition_le, s.premiere_lecture_apres_correctif, s.correctif_ordre::text as correctif_ordre, s.correctif_type, s.correctif_ref, s.correctif_description, to_char(s.mis_en_ligne_le, 'YYYY-MM-DD') as mis_en_ligne_le, s.correctif_note_par, s.correctif_note_le, s.classee_le, p.prise_en_compte_le, p.prise_en_compte_par, p.prise_en_compte_phrase from public.v_erreurs_connues_etat s left join public.v_erreurs_connues_suivi p on p.erreur_id = s.erreur_id order by s.numero desc;
+-- DECL-SQL-FIN etat_tous_suivi
+-- DECL-SQL-DEBUT etat_par_numero_suivi
+prepare rc_etat_par_numero_suivi (integer) as
+select s.erreur_id::text as erreur_id, s.numero, s.libelle, s.type_lecture, s.champ, s.entite_id, to_char(s.detectee_le, 'YYYY-MM-DD') as detectee_le, s.statut, s.cycle_courant, s.nb_cas, s.nb_cas_apres_correctif, s.nb_recidives, s.derniere_reapparition_le, s.premiere_lecture_apres_correctif, s.correctif_ordre::text as correctif_ordre, s.correctif_type, s.correctif_ref, s.correctif_description, to_char(s.mis_en_ligne_le, 'YYYY-MM-DD') as mis_en_ligne_le, s.correctif_note_par, s.correctif_note_le, s.classee_le, p.prise_en_compte_le, p.prise_en_compte_par, p.prise_en_compte_phrase from public.v_erreurs_connues_etat s left join public.v_erreurs_connues_suivi p on p.erreur_id = s.erreur_id where s.numero = $1;
+-- DECL-SQL-FIN etat_par_numero_suivi
+-- DECL-SQL-DEBUT etat_par_id_suivi
+prepare rc_etat_par_id_suivi (text) as
+select s.erreur_id::text as erreur_id, s.numero, s.libelle, s.type_lecture, s.champ, s.entite_id, to_char(s.detectee_le, 'YYYY-MM-DD') as detectee_le, s.statut, s.cycle_courant, s.nb_cas, s.nb_cas_apres_correctif, s.nb_recidives, s.derniere_reapparition_le, s.premiere_lecture_apres_correctif, s.correctif_ordre::text as correctif_ordre, s.correctif_type, s.correctif_ref, s.correctif_description, to_char(s.mis_en_ligne_le, 'YYYY-MM-DD') as mis_en_ligne_le, s.correctif_note_par, s.correctif_note_le, s.classee_le, p.prise_en_compte_le, p.prise_en_compte_par, p.prise_en_compte_phrase from public.v_erreurs_connues_etat s left join public.v_erreurs_connues_suivi p on p.erreur_id = s.erreur_id where s.erreur_id = $1::uuid;
+-- DECL-SQL-FIN etat_par_id_suivi
+-- DECL-SQL-DEBUT alerte
+prepare rc_alerte as
+select s.numero from public.v_erreurs_connues_etat s where s.statut = 'reapparue' order by s.numero;
+-- DECL-SQL-FIN alerte
+-- DECL-SQL-DEBUT alerte_suivi
+prepare rc_alerte_suivi as
+select s.numero from public.v_erreurs_connues_etat s where s.statut = 'reapparue' and not exists (select 1 from public.v_erreurs_connues_suivi p where p.erreur_id = s.erreur_id) order by s.numero;
+-- DECL-SQL-FIN alerte_suivi
+-- DECL-SQL-DEBUT alerte_detail
+prepare rc_alerte_detail as
+select s.numero, s.libelle, to_char(s.mis_en_ligne_le, 'YYYY-MM-DD') as mis_en_ligne_le, s.nb_cas_apres_correctif from public.v_erreurs_connues_etat s where s.statut = 'reapparue' order by s.numero;
+-- DECL-SQL-FIN alerte_detail
+-- DECL-SQL-DEBUT alerte_detail_suivi
+prepare rc_alerte_detail_suivi as
+select s.numero, s.libelle, to_char(s.mis_en_ligne_le, 'YYYY-MM-DD') as mis_en_ligne_le, s.nb_cas_apres_correctif from public.v_erreurs_connues_etat s where s.statut = 'reapparue' and not exists (select 1 from public.v_erreurs_connues_suivi p where p.erreur_id = s.erreur_id) order by s.numero;
+-- DECL-SQL-FIN alerte_detail_suivi
+do $$
+declare v_du timestamptz := now() - interval '30 days'; v_au timestamptz := now() + interval '1 hour'; r record; t text;
+  n1 int := (select numero from public.erreurs_connues where id = pg_temp.id('c-e1'));
+  n2 int := (select numero from public.erreurs_connues where id = pg_temp.id('c-e2'));
+begin
+  execute 'execute rc_ecarts_installe' into r;
+  perform pg_temp.egal(r.installe::text || '|' || r.suivi_installe::text, 'true|true', 'RC1-9 j : SQL_INSTALLE des écarts : 091 et 107 installées, porte a les droits');
+  execute 'execute rc_erreurs_installe' into r;
+  perform pg_temp.egal(r.installe::text || '|' || r.suivi_installe::text, 'true|true', 'RC1-9 j : SQL_INSTALLE du registre : 092 et 107 installées');
+  -- La liste filtrée AVANT la limite (limite 1) : « à regarder » rend le plus récent des non traités, « traités » le plus récent des traités.
+  execute format('execute rc_liste_suivi(%L, %L::timestamptz, %L::timestamptz, null, null, %L, %L, 1)', 'facture_achat', v_du, v_au, 'toutes', 'a_regarder') into r;
+  perform pg_temp.egal(r.objet_id || '|' || r.suivi_traite::text || '|' || coalesce(r.suivi_geste, '-'), 'c-x2|false|-', 'RC1-9 j : « à regarder », limite 1 : c-x2 (le plus récent non traité)');
+  execute format('execute rc_liste_suivi(%L, %L::timestamptz, %L::timestamptz, null, null, %L, %L, 1)', 'facture_achat', v_du, v_au, 'toutes', 'traites') into r;
+  perform pg_temp.egal(r.objet_id || '|' || r.suivi_traite::text || '|' || r.suivi_erreur_numero::text, 'c-v2|true|' || n1, 'RC1-9 j : « traités », limite 1 : c-v2 (rattaché à E-c1)');
+  -- Les compteurs : les mêmes filtres, sans limite.
+  execute format('execute rc_compteurs(%L, %L::timestamptz, %L::timestamptz, null, null, %L)', 'facture_achat', v_du, v_au, 'toutes') into r;
+  perform pg_temp.egal(r.a_regarder || '|' || r.traites, '2|5', 'RC1-9 j : compteurs : 2 à regarder, 5 traités');
+  execute format('execute rc_compteurs(%L, %L::timestamptz, %L::timestamptz, %L, null, %L)', 'facture_achat', v_du, v_au, 'montant_ht', 'toutes') into r;
+  perform pg_temp.egal(r.a_regarder || '|' || r.traites, '0|2', 'RC1-9 j : compteurs filtrés par champ');
+  -- Le suivi d'un écart (réponse de l'acquittement).
+  execute format('execute rc_suivi_un(%L, %L)', 'ecarts_lecture', pg_temp.id('c-x3')) into r;
+  perform pg_temp.egal(r.suivi_geste || '|' || r.suivi_phrase || '|' || r.suivi_traite::text || '|' || r.suivi_par, 'resolu|Corrigé à la main|true|alice@exemple.test', 'RC1-9 j : SQL_SUIVI_UN');
+  execute format('execute rc_suivi_un(%L, %L)', 'ecarts_lecture', pg_temp.id('c-x2')) into r;
+  perform pg_temp.egal(r is null, true, 'RC1-9 j : SQL_SUIVI_UN d''un écart sans geste : aucune ligne');
+  -- Les états avec la prise en compte.
+  t := '';
+  for r in execute 'execute rc_etat_tous_suivi' loop t := t || r.numero || ':' || (r.prise_en_compte_le is not null)::text || ' '; end loop;
+  perform pg_temp.egal(btrim(t), n2 || ':true ' || n1 || ':false', 'RC1-9 j : SQL_ETAT_TOUS_SUIVI : E-c2 prise en compte, E-c1 non (numéro décroissant)');
+  execute format('execute rc_etat_par_numero_suivi(%s)', n2) into r;
+  perform pg_temp.egal(r.statut || '|' || r.prise_en_compte_par || '|' || r.prise_en_compte_phrase, 'reapparue|alice@exemple.test|On le sait', 'RC1-9 j : SQL_ETAT_PAR_NUMERO_SUIVI');
+  execute format('execute rc_etat_par_id_suivi(%L)', pg_temp.id('c-e1')) into r;
+  perform pg_temp.egal(r.numero::text || '|' || (r.prise_en_compte_le is null)::text, n1 || '|true', 'RC1-9 j : SQL_ETAT_PAR_ID_SUIVI');
+  -- L'alerte : sans 107 les deux revenues ; avec 107 seulement celle qui n'est pas prise en compte.
+  t := ''; for r in execute 'execute rc_alerte' loop t := t || r.numero || ' '; end loop;
+  perform pg_temp.egal(btrim(t), least(n1, n2) || ' ' || greatest(n1, n2), 'RC1-9 j : SQL_ALERTE : les deux revenues');
+  t := ''; for r in execute 'execute rc_alerte_suivi' loop t := t || r.numero || ' '; end loop;
+  perform pg_temp.egal(btrim(t), n1::text, 'RC1-9 j : SQL_ALERTE_SUIVI : seulement E-c1 (E-c2 est prise en compte)');
+  t := ''; for r in execute 'execute rc_alerte_detail' loop t := t || r.numero || ' '; end loop;
+  perform pg_temp.egal(btrim(t), least(n1, n2) || ' ' || greatest(n1, n2), 'RC1-9 j : SQL_ALERTE_DETAIL : les deux');
+  execute 'execute rc_alerte_detail_suivi' into r;
+  perform pg_temp.egal(r.numero || '|' || r.libelle || '|' || r.nb_cas_apres_correctif, n1 || '|Textes du serveur : une|1', 'RC1-9 j : SQL_ALERTE_DETAIL_SUIVI : E-c1, son libellé, un cas après le correctif');
+end $$;
+
+reset role;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+
 -- ------------------------------------------------------------------ RC1-9 h : le retour arrière retire seulement les droits de porte ; la lecture des écarts marche encore ; rejouer 107 remet tout
 \ir ../scripts/107-revenir.sql
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
@@ -331,6 +461,18 @@ begin
   perform pg_temp.egal(pg_temp.essai('select count(*) from public.v_erreurs_connues_etat') like 'lignes:%', true, 'RC1-9 : le registre des erreurs se lit encore');
   perform pg_temp.egal(pg_temp.detail_de(format('insert into public.ecarts_causes (source_ecart, ecart_id, cause) values (''ecarts_lecture'', %L, ''autre'')', pg_temp.id('a'))), 'ok', 'RC1-9 : le changement de « pourquoi » marche encore');
 end $$;
+-- Les textes du serveur après le retour arrière : « installé » mais pas le suivi ; l'alerte d'avant 107 marche encore (les deux revenues de espace-c).
+select pg_temp.devant('espace-c', 'alice@exemple.test');
+do $$
+declare r record; t text := '';
+begin
+  execute 'execute rc_ecarts_installe' into r;
+  perform pg_temp.egal(r.installe::text || '|' || r.suivi_installe::text, 'true|false', 'RC1-9 h : après 107-revenir, SQL_INSTALLE des écarts : suivi « pas encore installé »');
+  execute 'execute rc_erreurs_installe' into r;
+  perform pg_temp.egal(r.installe::text || '|' || r.suivi_installe::text, 'true|false', 'RC1-9 h : après 107-revenir, SQL_INSTALLE du registre : suivi « pas encore installé »');
+  for r in execute 'execute rc_alerte' loop t := t || r.numero || ' '; end loop;
+  perform pg_temp.egal(array_length(string_to_array(btrim(t), ' '), 1), 2, 'RC1-9 h : après 107-revenir, SQL_ALERTE (sans 107) compte les deux revenues');
+end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 do $$
@@ -343,6 +485,44 @@ do $$
 begin
   perform pg_temp.egal(pg_temp.droits_107(), pg_temp.droits_107_attendus(), 'RC1-9 : rejouer 107 remet les droits');
 end $$;
+set role porte;
+select pg_temp.devant('espace-c', 'alice@exemple.test');
+do $$
+declare r record;
+begin
+  execute 'execute rc_ecarts_installe' into r;
+  perform pg_temp.egal(r.suivi_installe, true, 'RC1-9 h : après le rejeu de 107, le suivi est de nouveau installé');
+end $$;
+-- 092-revenir joué SEUL (107 en place) : v_ecarts_suivi lit les rattachements et les numéros du registre ; le serveur doit dire « suivi pas encore installé », jamais échouer.
+reset role;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+\ir ../scripts/092-revenir.sql
+set role porte;
+select pg_temp.devant('espace-c', 'alice@exemple.test');
+do $$
+declare r record;
+begin
+  execute 'execute rc_ecarts_installe' into r;
+  perform pg_temp.egal(r.installe::text || '|' || r.suivi_installe::text, 'true|false', 'RC1-9 h : 092-revenir seul : SQL_INSTALLE des écarts dit « suivi pas encore installé »');
+  execute 'execute rc_erreurs_installe' into r;
+  perform pg_temp.egal(r.suivi_installe, false, 'RC1-9 h : 092-revenir seul : SQL_INSTALLE du registre dit « suivi pas encore installé »');
+  perform pg_temp.egal(pg_temp.essai('select count(*) from public.v_ecarts_suivi'), 'erreur:42501', 'RC1-9 h : (la vue du suivi ne se lit en effet plus)');
+end $$;
+reset role;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+\ir ../migrations/092_erreurs_connues.sql
+\ir ../migrations/107_lecture_ia_acquittements.sql
+set role porte;
+select pg_temp.devant('espace-c', 'alice@exemple.test');
+do $$
+declare r record;
+begin
+  execute 'execute rc_ecarts_installe' into r;
+  perform pg_temp.egal(r.suivi_installe, true, 'RC1-9 h : 092 puis 107 rejouées : le suivi est de nouveau installé');
+end $$;
+deallocate all;
+reset role;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
 -- Après un rejeu de 007 puis de 091, 092 et 107, les droits sont encore exactement ceux de la spec.
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/091_ecarts_lecture.sql

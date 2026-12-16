@@ -76,8 +76,10 @@ const manquant = (raison) => ({ valeur: null, raison, message: MESSAGES[raison] 
 const GENRE_DE_VOIE = Object.freeze({ navigateur: 'ecran', assistant: 'assistant', assistant_claude: 'assistant', assistant_chatgpt: 'assistant', n8n: 'n8n' });
 // `suivi_installe` (107) : la vue de suivi ET la table des acquittements existent et la porte peut les lire (le retour arrière 107-revenir.sql retire ce droit : « pas installé »).
 // Lu dans la MÊME requête que `installe`, avant toute autre : jamais l'erreur 42P01 attendue (elle annulerait la transaction).
-const SQL_INSTALLE = 'select to_regclass(\'public.ecarts_lecture\') is not null as installe, '
-  + 'coalesce(has_table_privilege(to_regclass(\'public.v_ecarts_suivi\'), \'select\') and has_table_privilege(to_regclass(\'public.ecarts_acquittements\'), \'select\'), false) as suivi_installe';
+export const SQL_INSTALLE = 'select to_regclass(\'public.ecarts_lecture\') is not null as installe, '
+  + 'coalesce(has_table_privilege(to_regclass(\'public.v_ecarts_suivi\'), \'select\') and has_table_privilege(to_regclass(\'public.ecarts_acquittements\'), \'select\') '
+  // v_ecarts_suivi lit aussi les rattachements et les numéros du registre (092, vue security_invoker) : après 092-revenir joué seul, le suivi est « pas encore installé », jamais une erreur.
+  + 'and has_table_privilege(to_regclass(\'public.erreurs_connues_ecarts\'), \'select\') and has_table_privilege(to_regclass(\'public.erreurs_connues\'), \'select\'), false) as suivi_installe';
 const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
 const SQL_AJOUT_ECART = 'insert into public.ecarts_lecture (type_lecture, objet_type, objet_id, sous_objet_id, champ, valeur_lue_brute, valeur_humaine, entite_id, lu_le, version_lecture) '
   + 'values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id';
@@ -97,19 +99,19 @@ const SQL_LISTE = `select ${COLONNES_LISTE} from public.v_ecarts_lecture v
 const FILTRES_LISTE = `v.type_lecture = $1 and coalesce(v.lu_le, v.corrige_le) >= $2 and coalesce(v.lu_le, v.corrige_le) < $3
    and ($4::text is null or v.champ = $4) and ($5::text is null or v.entite_id = $5)
    and ($6::text = 'toutes' or ($6::text = 'ia_trompee' and v.cause = 'ia_trompee') or ($6::text = 'autre' and v.cause <> 'ia_trompee'))`;
-const SQL_LISTE_SUIVI = `select ${COLONNES_LISTE}, s.dernier_geste as suivi_geste, s.phrase as suivi_phrase, s.geste_par as suivi_par, s.geste_le as suivi_le,
+export const SQL_LISTE_SUIVI = `select ${COLONNES_LISTE}, s.dernier_geste as suivi_geste, s.phrase as suivi_phrase, s.geste_par as suivi_par, s.geste_le as suivi_le,
        s.erreur_numero as suivi_erreur_numero, coalesce(s.traite, false) as suivi_traite
   from public.v_ecarts_lecture v left join public.v_ecarts_suivi s on s.source_ecart = v.source_ecart and s.ecart_id = v.ecart_id
  where ${FILTRES_LISTE}
    and ($7::text = 'tous' or ($7::text = 'traites' and coalesce(s.traite, false)) or ($7::text = 'a_regarder' and not coalesce(s.traite, false)))
  order by coalesce(v.lu_le, v.corrige_le) desc, v.ecart_id limit $8`;
 /** Les compteurs « À regarder (N) | Traités (N) » : les MÊMES filtres, sans la limite. */
-const SQL_COMPTEURS = `select count(*) filter (where not coalesce(s.traite, false))::integer as a_regarder, count(*) filter (where coalesce(s.traite, false))::integer as traites
+export const SQL_COMPTEURS = `select count(*) filter (where not coalesce(s.traite, false))::integer as a_regarder, count(*) filter (where coalesce(s.traite, false))::integer as traites
   from public.v_ecarts_lecture v left join public.v_ecarts_suivi s on s.source_ecart = v.source_ecart and s.ecart_id = v.ecart_id
  where ${FILTRES_LISTE}`;
 const SQL_DERNIER_GESTE = 'select a.geste from public.ecarts_acquittements a where a.source_ecart = $1 and a.ecart_id = $2 order by a.ordre desc limit 1';
 const SQL_AJOUT_ACQUITTEMENT = 'insert into public.ecarts_acquittements (source_ecart, ecart_id, geste, phrase) values ($1, $2::uuid, $3, $4)';
-const SQL_SUIVI_UN = 'select s.dernier_geste as suivi_geste, s.phrase as suivi_phrase, s.geste_par as suivi_par, s.geste_le as suivi_le, s.erreur_numero as suivi_erreur_numero, '
+export const SQL_SUIVI_UN = 'select s.dernier_geste as suivi_geste, s.phrase as suivi_phrase, s.geste_par as suivi_par, s.geste_le as suivi_le, s.erreur_numero as suivi_erreur_numero, '
   + 'coalesce(s.traite, false) as suivi_traite from public.v_ecarts_suivi s where s.source_ecart = $1 and s.ecart_id = $2::uuid';
 
 const dateIso = (v) => { const d = new Date(v ?? NaN); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
@@ -342,7 +344,7 @@ export function creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptes
             }
           }
         }
-        return { ...base, installe: true, par, seuils: { vert: SEUIL_VERT_PCT, orange: SEUIL_ORANGE_PCT, min_lectures: SEUIL_MIN_LECTURES }, seuil_min_lectures: SEUIL_MIN_LECTURES, taux: lignes };
+        return { ...base, installe: true, par, seuils: { vert: SEUIL_VERT_PCT, orange: SEUIL_ORANGE_PCT, min_lectures: SEUIL_MIN_LECTURES }, taux: lignes };
       });
     } catch (e) { throw enRefus(e); }
   }
@@ -362,11 +364,14 @@ export function creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptes
    * Pas de « geste attendu » : deux gestes différents presque en même temps laissent les deux lignes au journal, rien n'est perdu. Rend { source_ecart, ecart_id, suivi }.
    */
   async function acquitter(appelant, args = {}) {
-    const utilisateur = await controlerJerome(appelant);
+    return acquitterPour(await controlerJerome(appelant), appelant, args);
+  }
+  /** La suite d'`acquitter`, l'identité déjà contrôlée (la route /action la contrôle UNE fois, avant les clés). */
+  async function acquitterPour(utilisateur, appelant, args) {
     if (!SOURCES.includes(args.source_ecart) || typeof args.ecart_id !== 'string' || !UUID.test(args.ecart_id) || !GESTES_ACQUITTEMENT.includes(args.geste)
       || !phraseValide(args.phrase)) throw refus(400, 'demande_invalide');
     const config = await configuration();
-    const cle = `ecarts_acquittements|${config.espace}|${args.source_ecart}|${args.ecart_id}`;
+    const cle = `ecarts_acquittements|${config.espace}|${args.source_ecart}|${args.ecart_id.toLowerCase()}`;   // la base écrit l'uuid en minuscules (ecart_id::text) : même clé, même verrou
     try {
       return await acces.dansTransaction(config, { voie: appelant.voie, utilisateur }, false, async (cx) => {
         const etat = (await cx.interroger(SQL_INSTALLE)).rows[0];
@@ -396,11 +401,11 @@ export function creerServiceEcarts({ lireConfiguration, ouvrirConnexion, comptes
     const noter = (statut, code) => journal({ action: ACTIONS_ECARTS.includes(d.action) ? d.action : 'ecarts', statut, ...(code ? { code } : {}), dureeMs: maintenant() - debut });
     try {
       // `ecarts_acquitter` : l'identité d'abord (Jérôme seul : 403, jamais 400), avant les clés ; les trois autres actions gardent leur ordre (leurs tests fixent 400 avant 403).
-      if (d.action === ACTION_ACQUITTER) await controlerJerome(appelant);
+      const acquitteur = d.action === ACTION_ACQUITTER ? await controlerJerome(appelant) : null;
       if (!ACTIONS_ECARTS.includes(d.action) || Object.keys(d).some((k) => !CLES[d.action].includes(k))) throw refus(400, 'demande_invalide');
       if (appelant?.aBlanc === true) throw refus(400, 'demande_invalide');
       const r = d.action === ACTION_LIRE ? await lire(appelant, d) : d.action === ACTION_CHANGER_CAUSE ? await changerCause(appelant, d)
-        : d.action === ACTION_ACQUITTER ? await acquitter(appelant, d) : await enregistrer(appelant, d);
+        : d.action === ACTION_ACQUITTER ? await acquitterPour(acquitteur, appelant, d) : await enregistrer(appelant, d);
       noter('ok');
       return { ok: true, ...r };
     } catch (e) {

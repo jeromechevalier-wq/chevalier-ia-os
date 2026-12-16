@@ -621,7 +621,7 @@ export const rouvrir_erreur = {
   nom: 'rouvrir_erreur',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Rouvre une erreur connue : classée sans suite, ou corrigée dont le correctif est retiré ; elle repart de « ouverte » (l'historique reste). Rien à rouvrir : refusé. ${RESERVE_JEROME} description facultative (1 à 300 caractères). ${NON_ANNULABLE}`,
+  description: `Rouvre une erreur connue : ignorée (classée sans suite), ou corrigée dont le correctif est retiré ; elle repart de « ouverte » (l'historique reste). Rien à rouvrir : refusé. ${RESERVE_JEROME} description facultative (1 à 300 caractères). ${NON_ANNULABLE}`,
   schema: {
     numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
     description: z.string().min(1).max(300).optional().describe('Facultatif : pourquoi.'),

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { creerGestionnaireBasePorte, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
-import { creerServiceEcarts, ACTION_ACQUITTER, ACTION_LIRE as LIRE_ECARTS, MESSAGES as MESSAGES_ECARTS } from '../functions/src/base/ecarts-lecture.js';
+import { creerServiceEcarts, ACTION_ACQUITTER, ACTION_LIRE as LIRE_ECARTS, MESSAGES as MESSAGES_ECARTS, SQL_INSTALLE as SQL_INSTALLE_ECARTS, SQL_LISTE_SUIVI, SQL_COMPTEURS, SQL_SUIVI_UN } from '../functions/src/base/ecarts-lecture.js';
 import { creerServiceErreurs, ACTION_PRENDRE_EN_COMPTE, ACTION_LIRE as LIRE_ERREURS, ACTIONS_ERREURS } from '../functions/src/base/erreurs-connues.js';
 import * as SQL from '../functions/src/base/erreurs-connues-sql.js';
 import { DECLARATIONS, CHAMPS_FACTURE_LIGNE, SQL_NUMERATEUR, SQL_NUMERATEUR_PAR_ENTITE, SQL_LUS_ENTETE, SQL_LUS_LIGNES } from '../functions/src/base/ecarts-lecture-declarations.js';
@@ -113,7 +113,7 @@ describe('RC1-2 le taux rendu par la porte : réussite, seuils, plus aucun taux 
     const r = await svcEcarts(base).s.lire(ECRAN, { type_lecture: 'facture_achat' });
     assert.equal(r.taux.length, DECLARATIONS.facture_achat.champs.length);
     assert.deepEqual(r.seuils, { vert: 95, orange: 90, min_lectures: 5 });
-    assert.equal(r.seuil_min_lectures, 5);
+    assert.ok(!('seuil_min_lectures' in r), 'remplacé par seuils.min_lectures');
     for (const l of r.taux) assert.ok(!('taux_pct' in l), l.champ);
     const ttc = r.taux.find((l) => l.champ === 'montant_ttc');
     assert.deepEqual([ttc.nb_ecarts, ttc.nb_lus, ttc.taux_reussite_pct, ttc.niveau], [6, 100, 94, 'orange']);
@@ -237,6 +237,13 @@ describe('RC1-5 ecarts_acquitter : Jérôme seul, contrôlé avant tout', () => 
       assert.equal((await p.s.executer({ voie: 'assistant_chatgpt', utilisateur: PROPRIETAIRE, profil }, DEMANDE)).ok, true, profil);
     }
   });
+  test('RC1-5 par la route /action, la liste réservée n\'est lue qu\'UNE fois (un seul contrôle d\'identité)', async () => {
+    let lus = 0;
+    const base = baseEcarts({ vue: [ligneVue(1, false, { ecart_id: E1 })] });
+    const s = creerServiceEcarts({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, comptesJerome: async () => { lus += 1; return [PROPRIETAIRE]; }, maintenant: () => MAINTENANT });
+    assert.equal((await s.executer(ECRAN, DEMANDE)).ok, true);
+    assert.equal(lus, 1);
+  });
   test('RC1-5 essai à blanc refusé ; les trois autres actions gardent leur ordre (clé inconnue : 400 avant l\'identité)', async () => {
     await assert.rejects(svcEcarts().s.executer({ ...ECRAN, aBlanc: true }, DEMANDE), refuse(400, 'demande_invalide'));
     await assert.rejects(svcEcarts().s.executer({ voie: 'navigateur', email: EDITEUR }, { action: LIRE_ECARTS, intrus: 1 }), refuse(400, 'demande_invalide'));
@@ -258,6 +265,10 @@ describe('RC1-6 ecarts_acquitter : les refus et l\'inchangé', () => {
     const v = p.base.journal.findIndex((j) => j.sql.includes('pg_advisory_xact_lock'));
     assert.ok(v >= 0 && v < p.base.journal.findIndex((j) => j.sql.startsWith('select a.geste')));
     assert.equal(p.base.journal[v].valeurs[0], `ecarts_acquittements|${ESPACE}|factures_corrections|${E1}`);
+    // Un identifiant écrit en MAJUSCULES : la clé est en minuscules, comme `ecart_id::text` dans la base (même verrou).
+    const m = avecEcart();
+    await m.s.executer(ECRAN, demande({ ecart_id: INCONNU.toUpperCase() })).catch(() => {});
+    assert.equal(m.base.journal.find((j) => j.sql.includes('pg_advisory_xact_lock')).valeurs[0], `ecarts_acquittements|${ESPACE}|factures_corrections|${INCONNU}`);
   });
   test('RC1-6 base sans 107 : 503 non_installe AVANT toute écriture, avec le texte du brief', async () => {
     const p = svcEcarts(baseEcarts({ suivi: false, vue: [ligneVue(1, false, { ecart_id: E1 })] }));
@@ -467,6 +478,7 @@ describe('RC1-10 les deux outils de l\'assistant (45 → 47)', () => {
     assert.match(lire_ecarts_lecture.description, /TAUX DE RÉUSSITE/);
     assert.match(lire_ecarts_lecture.description, /vert à partir de 95 %, orange de 90 à 95 %, rouge sous 90 %/);
     assert.match(lire_ecarts_lecture.description, /Réglages › Lecture IA/);
+    assert.match(rouvrir_erreur.description, /ignorée \(classée sans suite\)/);   // le mot montré « Ignorée » ET le code d'avant
   });
   test('RC1-10 réservés à Jérôme côté serveur : un autre compte autorisé reçoit un refus, la base n\'écrit rien ; le compte de Jérôme passe jusqu\'au service', async () => {
     const ecrites = [];
@@ -524,5 +536,27 @@ describe('RC1-11 la porte HTTP : les deux actions passent par /action ; la table
       assert.equal((await appelerHttp(g, 'POST', `/rest/v1/rpc/${nom}`, { entetes: NAV, corps: {} })).statut, 403, `rpc ${nom}`);
     }
     assert.equal(bE.journal.length + bR.journal.length, avant);
+  });
+});
+
+describe('RC1-9 ter les requêtes du serveur sont celles que rejoue le test SQL 107 (section j)', () => {
+  const sqlDuTest = readFileSync(new URL('../outils/base/tests/107_lecture_ia_acquittements.sql', import.meta.url), 'utf8');
+  const bloc = (nom) => {
+    const m = sqlDuTest.match(new RegExp(`-- DECL-SQL-DEBUT ${nom}\\nprepare [a-z_]+(?: \\([^)]*\\))? as\\n([\\s\\S]*?);\\n-- DECL-SQL-FIN ${nom}`));
+    assert.ok(m, `bloc ${nom} introuvable dans le test SQL`);
+    return m[1];
+  };
+  const net = (x) => x.replace(/\s+/g, ' ').trim();
+  test('RC1-9 ter SQL_INSTALLE (écarts et registre), liste suivie, compteurs, suivi d\'un écart, états suivis, alertes : même texte (aux blancs près) que le test SQL', () => {
+    const paires = {
+      ecarts_installe: SQL_INSTALLE_ECARTS, erreurs_installe: SQL.SQL_INSTALLE, liste_suivi: SQL_LISTE_SUIVI, compteurs: SQL_COMPTEURS, suivi_un: SQL_SUIVI_UN,
+      etat_tous_suivi: SQL.SQL_ETAT_TOUS_SUIVI, etat_par_numero_suivi: SQL.SQL_ETAT_PAR_NUMERO_SUIVI, etat_par_id_suivi: SQL.SQL_ETAT_PAR_ID_SUIVI,
+      alerte: SQL.SQL_ALERTE, alerte_suivi: SQL.SQL_ALERTE_SUIVI, alerte_detail: SQL.SQL_ALERTE_DETAIL, alerte_detail_suivi: SQL.SQL_ALERTE_DETAIL_SUIVI,
+    };
+    for (const [nom, texte] of Object.entries(paires)) assert.equal(net(texte), net(bloc(nom)), nom);
+  });
+  test('RC1-9 ter le suivi n\'est « installé » que si porte lit aussi ce que lisent les vues de 107 (092-revenir joué seul : « pas encore installé »)', () => {
+    for (const t of ['v_ecarts_suivi', 'ecarts_acquittements', 'erreurs_connues_ecarts', 'erreurs_connues']) assert.match(SQL_INSTALLE_ECARTS, new RegExp(`has_table_privilege\\(to_regclass\\('public\\.${t}'\\)`), t);
+    for (const t of ['v_erreurs_connues_suivi', 'erreurs_connues_journal', 'erreurs_connues']) assert.match(SQL.SQL_INSTALLE, new RegExp(`has_table_privilege\\(to_regclass\\('public\\.${t}'\\)`), t);
   });
 });
