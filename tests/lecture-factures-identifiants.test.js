@@ -291,11 +291,43 @@ describe('5. SIREN du fournisseur écrit SEUL, sans SIRET complet (16/12/2026)',
     const accord = await lireScan(faux({ ...BASE, siren: FOURNISSEUR, tva: `FR${CLE_FOURNISSEUR}${FOURNISSEUR}` }));
     assert.deepEqual([accord.scan.extraction.fournisseur.tva, accord.scan.extraction.avertissements.includes('identifiants_differents')], [`FR${CLE_FOURNISSEUR}${FOURNISSEUR}`, false]);
   });
-  test('5.6 le SIREN lu n\'écrase pas, mais signale, un autre SIREN des mentions légales du texte', async () => {
+  test('5.6 PDF texte : les mentions légales trouvées par le code passent avant le SIREN lu par l\'IA ; le désaccord est signalé', async () => {
     const lu = await lire(faux({ ...BASE, siren: FOURNISSEUR }), [`Exemple SA S.A.S. au capital de 10 000 € - ${TIERS} - NAF : 749A`]);
     const x = lu.scan.extraction;
-    assert.deepEqual([x.fournisseur.siren, x.origine_identifiant], [FOURNISSEUR, 'siren_lu']);
+    assert.deepEqual([x.fournisseur.siren, x.origine_identifiant], [TIERS, 'siren_pied']);
     assert.ok(x.avertissements.includes('identifiants_differents'));
+    assert.match(controleSiret(x).phrase, /Deux SIREN différents sur la facture : à vérifier/);
+  });
+  test('5.6b le même SIREN confirmé par les mentions légales du texte : origine « siren_pied », aucun avertissement', async () => {
+    const lu = await lire(faux({ ...BASE, siren: FOURNISSEUR }), [PIED]);
+    const x = lu.scan.extraction;
+    assert.deepEqual([x.fournisseur.siren, x.origine_identifiant, x.avertissements.includes('identifiants_differents')], [FOURNISSEUR, 'siren_pied', false]);
+    assert.match(controleSiret(x).phrase, /lu dans les mentions légales/);
+  });
+  test('5.6c n° de TVA d\'un autre pays de l\'UE (9 chiffres passant Luhn) : ses chiffres ne deviennent jamais un SIREN', async () => {
+    const parIa = await lireScan(faux({ ...BASE, siren: FOURNISSEUR, tva: `DE${FOURNISSEUR}` }));
+    assert.deepEqual([parIa.scan.extraction.fournisseur.siren, parIa.scan.extraction.fournisseur.tva_ue], [null, `DE${FOURNISSEUR}`]);
+    const memesChiffres = await lireScan(faux({ ...BASE, siren: FOURNISSEUR, tva: `DE ${FOURNISSEUR}` }));
+    assert.equal(memesChiffres.scan.extraction.fournisseur.siren, null);
+    const parTexte = await lire(faux({ ...BASE, siren: FOURNISSEUR }), [`Exemple GmbH - USt-IdNr.: DE ${FOURNISSEUR}`]);
+    assert.deepEqual([parTexte.scan.extraction.fournisseur.siren, parTexte.scan.extraction.fournisseur.tva_ue, parTexte.scan.extraction.origine_identifiant], [null, `DE${FOURNISSEUR}`, 'tva_ue']);
+  });
+  test('5.6d désaccords signalés : SIRET de 14 chiffres ≠ « siren », « siret » de 9 chiffres ≠ « siren », SIRET du texte ≠ SIREN lu', async () => {
+    const SIRET = `${FOURNISSEUR}00019`;
+    const a = await lireScan(faux({ ...BASE, siret: SIRET, siren: TIERS }));
+    assert.deepEqual([a.scan.extraction.fournisseur.siret, a.scan.extraction.avertissements.includes('identifiants_differents')], [SIRET, true]);
+    const b = await lireScan(faux({ ...BASE, siret: FOURNISSEUR, siren: TIERS }));
+    assert.deepEqual([b.scan.extraction.fournisseur.siren, b.scan.extraction.avertissements.includes('identifiants_differents')], [TIERS, true]);
+    const c = await lire(faux({ ...BASE, siren: TIERS }), [`Exemple SA - SIRET ${SIRET}`]);
+    assert.deepEqual([c.scan.extraction.fournisseur.siret, c.scan.extraction.origine_identifiant, c.scan.extraction.avertissements.includes('identifiants_differents')], [SIRET, 'siret_texte', true]);
+    const accord = await lireScan(faux({ ...BASE, siret: SIRET, siren: FOURNISSEUR }));
+    assert.equal(accord.scan.extraction.avertissements.includes('identifiants_differents'), false);
+  });
+  test('5.6e le SIRET lu est celui du CLIENT : aucun SIREN n\'est pris de la clé « siren », le second regard sur l\'image part', async () => {
+    const c = faux({ ...BASE, siret: `${CLIENT}00010`, siren: FOURNISSEUR }, { fournisseur: { nom: 'Exemple SA', siren: TIERS } });
+    const lu = await lire(c, ['Exemple SA - aucun numéro'], { image: true });
+    assert.equal(c.vus.length, 2, 'le second regard sur l\'image est demandé');
+    assert.equal(lu.scan.extraction.fournisseur.siren, TIERS, 'seul le SIREN relu sur l\'image compte');
   });
   test('5.7 Factur-X : l\'identifiant légal du vendeur de 9 chiffres (SIREN) est gardé, même sans n° de TVA dans le XML ; aucun appel à l\'IA', async () => {
     const xml = xmlFacturX().replace('12345678900011', FOURNISSEUR)
@@ -305,9 +337,23 @@ describe('5. SIREN du fournisseur écrit SEUL, sans SIRET complet (16/12/2026)',
     assert.equal(c.vus.length, 0);
     assert.deepEqual([lu.scan.extraction.fournisseur.siren, lu.scan.extraction.fournisseur.siret, lu.scan.extraction.origine_identifiant], [FOURNISSEUR, null, 'siren_lu']);
   });
-  test('5.8 la consigne de lecture demande la clé « siren » du FOURNISSEUR et rappelle le pied de page', async () => {
+  test('5.7b Factur-X : 9 chiffres d\'un autre schéma (0060) ne sont pas un SIREN ; sans schéma, seulement avec un n° de TVA français', async () => {
+    const { sirenFacturX } = await import('../functions/src/base/lecture-factures/moteur.js');
+    assert.deepEqual(sirenFacturX({ fournisseur_siret: FOURNISSEUR, fournisseur_id_schema: '0060' }), { siret: '', siren: null });
+    assert.deepEqual(sirenFacturX({ fournisseur_siret: FOURNISSEUR, fournisseur_id_schema: '0002' }), { siret: '', siren: FOURNISSEUR });
+    assert.deepEqual(sirenFacturX({ fournisseur_siret: FOURNISSEUR, fournisseur_tva: `FR${CLE_FOURNISSEUR}${FOURNISSEUR}` }), { siret: '', siren: FOURNISSEUR });
+    assert.deepEqual(sirenFacturX({ fournisseur_siret: FOURNISSEUR }), { siret: '', siren: null });
+    assert.deepEqual(sirenFacturX({ fournisseur_siret: `${FOURNISSEUR}00019`, fournisseur_id_schema: '0009' }), { siret: `${FOURNISSEUR}00019`, siren: null });
+    const xml = xmlFacturX().replace('<ram:ID schemeID="0002">12345678900011</ram:ID>', `<ram:ID schemeID="0060">${FOURNISSEUR}</ram:ID>`)
+      .replace('<ram:BuyerTradeParty><ram:Name>Client Exemple</ram:Name>', `<ram:BuyerTradeParty><ram:Name>Atelier Fictif</ram:Name><ram:SpecifiedLegalOrganization><ram:ID schemeID="0002">${CLIENT}</ram:ID></ram:SpecifiedLegalOrganization>`);
+    const lu = await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: 'Facture inventee '.repeat(5), joints: [{ nom: 'factur-x.xml', contenu: xml }] }) }, client: faux(), espace: ESPACE });
+    assert.deepEqual([lu.scan.extraction.fournisseur.siren, lu.scan.extraction.fournisseur.siret], [null, null]);
+  });
+  test('5.8 la consigne de lecture demande la clé « siren » du FOURNISSEUR, avec les seules étiquettes SIREN et RCS', async () => {
     const { CONSIGNE_LECTURE } = await import('../functions/src/base/lecture-factures/moteur.js');
     assert.match(CONSIGNE_LECTURE, /la clé "siren" : les 9 chiffres du SIREN du FOURNISSEUR/);
     assert.match(CONSIGNE_LECTURE, /pied de page/);
+    assert.match(CONSIGNE_LECTURE, /« SIREN », ou « RCS <ville> B » suivi de 9 chiffres\)/);
+    assert.doesNotMatch(CONSIGNE_LECTURE, /« RC »|« N° »/);
   });
 });
