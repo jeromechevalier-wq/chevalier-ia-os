@@ -1,6 +1,6 @@
 -- 105 : l'HISTORIQUE d'une facture (PR « brique A » de la spec des factures, 15/12/2026) : l'arrivée, chaque lecture (jour, heure, modèle d'IA, par notre code ou complétée par l'IA,
 -- lue ou en échec avec sa raison, coût en euros) et le total d'argent. Lecture seule : aucune écriture nouvelle, aucune ligne existante réécrite.
--- PLAN : PAS ENCORE INSTALLÉE. Installation SEULE, par son fichier, sur une base qui a 001 et 007 (socle), 003, 004, 013 (mode d'emploi), 050, 054 (robot_courrier) et 058 (robot_lecture). Elle NE demande NI 069, NI 070, NI 089, NI 091 à 093
+-- PLAN : INSTALLÉE dans les deux espaces (le 15/12/2026 puis le 16/12/2026), sauvegarde avant : son SQL ne change plus (la relecture d'identité refait la vue d'historique dans 111). Installation SEULE, par son fichier, sur une base qui a 001 et 007 (socle), 003, 004, 013 (mode d'emploi), 050, 054 (robot_courrier) et 058 (robot_lecture). Elle NE demande NI 069, NI 070, NI 089, NI 091 à 093
 -- (les branches qui lisent « relecture:fond » ou « relecture:facture » marchent sans aucune ligne). Sauvegarde avant, répétition à blanc, une transaction, accord de Jérôme, chaque espace.
 -- APRÈS UN REJEU DE 007 (droits des robots), REJOUER 105 : 007 redonne select sur les deux vues à n8n et aux indicateurs, et execute sur la fonction repère à n8n et aux indicateurs ; les « revoke » de 105 le reprennent.
 --
