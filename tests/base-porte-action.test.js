@@ -339,6 +339,32 @@ describe('A6 service des Achats : voies d’assistant (appelées dans le process
 
 
 
+// ─── Spec 13, PR 13a (migration 110) : « Ce fournisseur vend » : un geste de personne, n8n refusé AVANT la base (B1) ───
+describe('13a-11 « vend » par la porte d’action', () => {
+  const ID = '00000000-0000-4000-8000-0000000000a2';
+  test('13a-11 écran : { vend } passe tel quel à la fonction (services, null) ; n8n : 403 personne_obligatoire, base jamais ouverte ; n8n garde le nom et l’e-mail', async () => {
+    for (const vend of ['services', null]) {
+      const p = monter();
+      const r = await appeler(p, 'POST', '/action/modifier_fournisseur', { entetes: NAV, corps: { id: ID, champs: { vend } } });
+      assert.equal(r.statut, 200, r.corps);
+      const appel = p.base.journal.find((j) => j.sql.includes('"modifier_fournisseur"'));
+      assert.equal(appel.valeurs[1], JSON.stringify({ vend }));
+    }
+    const n = monter();
+    const r = await appeler(n, 'POST', '/action/modifier_fournisseur', { entetes: N8N, corps: { id: ID, champs: { vend: 'services' } } });
+    assert.deepEqual([r.statut, r.json().code, r.json().message], [403, 'personne_obligatoire', MESSAGE_PERSONNE]);
+    assert.equal(n.base.ouvertures.n, 0);
+    const avecNom = monter();
+    assert.equal((await appeler(avecNom, 'POST', '/action/modifier_fournisseur', { entetes: N8N, corps: { id: ID, champs: { nom: 'Nom', vend: 'materiaux' } } })).statut, 403, 'avec le nom dans la même demande : refusé aussi');
+    assert.equal(avecNom.base.ouvertures.n, 0);
+    assert.equal((await appeler(monter(), 'POST', '/action/modifier_fournisseur', { entetes: N8N, corps: { id: ID, champs: { nom: 'Nom' } } })).statut, 200, 'n8n garde le nom (fonctionnalité gardée)');
+  });
+  test('13a-11 le refus « personne_obligatoire » de la base (cadenas de 090) est traduit pour cette action (403, plus « refus_base »)', () => {
+    const e = traduireErreurAchats(erreurPg('personne_obligatoire'), 'modifier_fournisseur');
+    assert.deepEqual([e.statut, e.code, e.message], [403, 'personne_obligatoire', MESSAGE_PERSONNE]);
+  });
+});
+
 // ─── PR A41 (027) : la case « fournisseur d'essai », Jérôme seul (identité contrôlée côté serveur à chaque appel) ───
 describe('A41-3 la case « fournisseur d’essai » : seul Jérôme, par l’écran', () => {
   const ID = '00000000-0000-4000-8000-0000000000a1';

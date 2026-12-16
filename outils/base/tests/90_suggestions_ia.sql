@@ -129,6 +129,8 @@ set role porte;
 do $$
 begin
   perform pg_temp.egal(pg_temp.detail_de($q$update public.fournisseurs set vend = 'services' where id = (select fournisseur_id from public.articles_fournisseur limit 1)$q$), 'ok', 'I7 : une personne, par l''écran, peut dire ce que vend le fournisseur');
+  -- 110 : « services » compte tout de suite (les articles libres de ce fournisseur ne sont plus à regarder) : on remet « inconnu » pour que la suite (S5, S14) garde son jeu.
+  perform pg_temp.egal(pg_temp.detail_de($q$update public.fournisseurs set vend = null$q$), 'ok', 'I7 : une personne remet « inconnu »');
 end $$;
 reset role;
 
