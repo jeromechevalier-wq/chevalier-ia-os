@@ -94,6 +94,8 @@ async function poserBase(page, modes = {}) {
           if (f && f.startsWith('in.')) { const ids = JSON.parse(`[${f.slice(4, -1)}]`).map(String); lk = lk.filter((x) => ids.includes(String(x.article_fournisseur_id))); }
           return rep(200, lk, { 'Content-Range': lk.length ? `0-${lk.length - 1}/${lk.length}` : '*/0' });
         }
+        // AF2 (103) : `tables` = des vues entières données par un test (le cas de la facture partagée).
+        if (window.__mode.tables?.[vue]) { const t = window.__mode.tables[vue]; return rep(200, t, { 'Content-Range': t.length ? `0-${t.length - 1}/${t.length}` : '*/0' }); }
         const enPlus = vue === 'v_td_prix_lignes' ? window.__mode.lignesEnPlus : vue === 'v_td_prix_evolution' ? window.__mode.evolutionEnPlus : null;
         const lignes = enPlus ? [...donnees[vue], ...enPlus] : donnees[vue];
         if (!lignes) return rep(404, { message: 'inconnu' });
@@ -159,8 +161,10 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   // Plan C8 (044) : la période de l'espace (v_reglages_achats), les chiffres des cartes (v_hausses_cartes) et les hausses à décider (v_hausses_a_traiter, aussi comptées pour le menu).
   // Note de suivi (053) : les notes sont lues dans v_discussions_suivi, en parallèle de v_discussions (lecture seule, absente ou en panne : la page se lit sans note).
   // Négociation des hausses (048, B1) : les négociations (v_negociations, lues après l'affichage pour les cartes) le chiffre « Négociations » du menu (07/12/2026) lit v_negociations, v_discussions et les hausses à décider : des lectures.
+  // PERF1 · P3 (106) : le menu demande d'abord la vue légère v_negociations_etats ; absente ici (404), il relit v_negociations.
   // C12 (047) : la vue des deux montants (v_hausses_calcul_surcout) est lue avec les autres ; celle des achats du calcul seulement au clic sur « Voir les achats ».
-  expect([...vues].sort()).toEqual(['fournisseurs', 'rapprochements_articles', 'v_discussions', 'v_discussions_suivi', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_negociations', 'v_negociations_totaux', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
+  // AF2 (103) : les parts des factures affectées à la main (v_td_factures_chantiers, filtre affectee = vrai) : une lecture de plus.
+  expect([...vues].sort()).toEqual(['fournisseurs', 'rapprochements_articles', 'v_discussions', 'v_discussions_suivi', 'v_hausses_a_traiter', 'v_hausses_calcul_surcout', 'v_hausses_cartes', 'v_hausses_etat', 'v_negociations', 'v_negociations_etats', 'v_negociations_totaux', 'v_reglages_achats', 'v_td_articles_poids', 'v_td_chantiers', 'v_td_factures', 'v_td_factures_chantiers', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches', 'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts']);
   for (const x of r) {
     expect(x.methode).toBe('GET');
     expect(x.hote).toBe('base.exemple.test');
@@ -1664,4 +1668,52 @@ test('Q65-5 changer d’onglet pendant la lecture du calcul, puis revenir : les 
   expect(await textes(boiteBleu(page).locator('.cs-puce'))).toEqual(['au dernier prix : ≈ 2 000 €', 'au prix moyen sur 9 mois : ≈ 1 200 €']);
   await expect(boiteBleu(page).locator('[data-role="deux-montants-lecture"]')).toHaveCount(0);
   await capturerZone(page, info, carteDe(page, BLOC.bleu), 'Q65-5-retour-onglet');
+});
+
+// AF2 (103) : le cas 4 (facture acceptée de 100 € HT, chantier A sur toute la facture ; ligne 1 de 60 € partagée A 3 / B 3 / Stock 4 ; ligne 2 de 40 € reprend A) : A 58, B 18, Stock 24.
+function tablesAF2() {
+  const fa = { facture_id: 'fa-p4', fournisseur: 'Fournisseur A', fournisseur_affiche: 'Fournisseur A', numero: 'F-P4', chantier_id: 'ch-a', chantier: 'Chantier A', sans_chantier: false, client: 'Client A',
+    type_document: 'facture', statut: 'acceptee', statut_fr: 'Acceptée', montant_ht: 100, date_ref: jour(-5), mois: `${jour(-5).slice(0, 7)}-01`, created_at: `${jour(-5)}T08:00:00Z`,
+    date_decision: `${jour(-5)}T10:00:00Z`, nb_alertes: 0, acceptee_malgre_alerte: false, jours_attente: null, date_future: false, siret_agence: null, archivee_le: null };
+  const part = (ou, id, nom, montant) => ({ facture_id: 'fa-p4', ou, chantier_id: id, chantier: nom, sans_chantier: false, client: id ? 'Client A' : null, statut: 'acceptee', mois: fa.mois, date_ref: fa.date_ref,
+    montant_ht: montant, affectee: true });
+  const ch = (id, nom, accepte) => ({ chantier_id: id, chantier: nom, client: 'Client A', statut: 'en_cours', statut_fr: 'En cours', archive: false, budget_ht: 1000, budget_renseigne: true,
+    accepte_ht: accepte, en_attente_ht: 0, reste_ht: 1000 - accepte, pct_budget_consomme: accepte / 10, niveau: 'ok' });
+  return { v_td_factures: [fa], v_td_factures_chantiers: [part('chantier', 'ch-a', 'Chantier A', 58), part('chantier', 'ch-b', 'Chantier B', 18), part('stock', null, 'Stock', 24)],
+    v_td_chantiers: [ch('ch-a', 'Chantier A', 58), ch('ch-b', 'Chantier B', 18)] };
+}
+const seriesDepensesChantier = (page) => page.evaluate(async () => {
+  const e = await import('/assets/vendor/echarts/echarts.esm.min.js');
+  const carteD = [...document.querySelectorAll('.ta-grille[data-onglet="pilotage"] [data-role="graphique-carte"]')].find((x) => x.textContent.includes('Dépenses par mois et par chantier'));
+  const o = e.getInstanceByDom(carteD.querySelector('[data-role="graphique"]')).getOption();
+  return Object.fromEntries(o.series.map((x) => [x.name, x.data.reduce((t, v) => t + (typeof v === 'object' && v !== null ? v.value : v), 0)]));
+});
+
+test('AF2.20 tableau de bord : « Dépenses par mois et par chantier » montre A 58, B 18, Stock 24 ; filtre « Chantier = B » : 18 € et 1 facture', async ({ page }, info) => {
+  await poserBase(page, { tables: tablesAF2() });
+  await ouvrir(page);
+  await aller(page, 'pilotage');
+  await expect.poll(() => page.locator('.ta-grille[data-onglet="pilotage"] [data-role="graphique"][data-pret="1"]').count()).toBeGreaterThan(0);
+  await expect.poll(() => seriesDepensesChantier(page)).toEqual({ 'Chantier A': 58, Stock: 24, 'Chantier B': 18 });
+  await capturer(page, info, 'AF2-20-depenses-mois-chantier');
+  await choisirDansFiltre(page, 'chantier', ['Chantier B']);
+  await expect.poll(() => seriesDepensesChantier(page)).toEqual({ 'Chantier B': 18 });
+  await aller(page, 'liste');
+  await expect(filtre(page, 'chantier')).toContainText('Chantier B');
+  const lignes = panneau(page, 'liste').locator('tbody tr');
+  await expect(lignes).toHaveCount(1);
+  await expect(lignes.first()).toContainText(/18,00\s€/);
+  const r = (await requetes(page)).filter((x) => x.chemin.endsWith('/v_td_factures_chantiers'));
+  expect(r.length).toBeGreaterThan(0);
+  for (const x of r) { expect(x.requete.affectee).toBe('eq.true'); expect(x.requete.order).toBeTruthy(); }
+});
+
+test('AF2.20 (suite) repli : base sans la nouvelle vue (404) : les chiffres d’avant, sans message d’erreur', async ({ page }) => {
+  const t = tablesAF2();
+  await poserBase(page, { tables: { v_td_factures: t.v_td_factures, v_td_chantiers: t.v_td_chantiers } });
+  await page.addInitScript(() => { const f = window.__accesBase.fetchImpl; window.__accesBase.fetchImpl = async (url, init) => (new URL(url).pathname.endsWith('/v_td_factures_chantiers') ? new Response(JSON.stringify({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }), { status: 404, headers: { 'Content-Type': 'application/json' } }) : f(url, init)); });
+  await ouvrir(page);
+  await aller(page, 'pilotage');
+  await expect.poll(() => seriesDepensesChantier(page)).toEqual({ 'Chantier A': 100 });
+  await expect(page.getByRole('button', { name: 'Réessayer' })).toHaveCount(0);
 });

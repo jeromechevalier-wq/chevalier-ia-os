@@ -1,5 +1,10 @@
-// Le REGISTRE DES ERREURS CONNUES de la lecture IA (PR R-B2, base : migration 092) : SIX portes `erreurs_*`, communes à l'écran et aux assistants (serveur MCP), jamais à n8n ni aux robots :
-//  - `erreurs_lire` (liste ou fiche) ; `erreurs_creer` ; `erreurs_rattacher` (rattacher ou retirer un écart) ; `erreurs_noter_correctif` ; `erreurs_classer_sans_suite` ; `erreurs_rouvrir`.
+// Le REGISTRE DES ERREURS CONNUES de la lecture IA (PR R-B2, base : migration 092 ; R-C1 : migration 107) : SEPT portes `erreurs_*`, communes à l'écran et aux assistants (serveur MCP),
+// jamais à n8n ni aux robots :
+//  - `erreurs_lire` (liste, fiche ou alerte) ; `erreurs_creer` ; `erreurs_rattacher` (rattacher ou retirer un écart) ; `erreurs_noter_correctif` ; `erreurs_classer_sans_suite` (« Ignorée ») ;
+//    `erreurs_rouvrir` ; `erreurs_prendre_en_compte` (R-C1 : « on le sait, pas de correctif pour l'instant » ; ne change pas le statut, éteint l'alerte tant qu'elle est en vigueur).
+// Alerte : les erreurs revenues (code `reapparue`) SANS prise en compte en vigueur ; sans la migration 107 (ou après son retour arrière) : toutes les revenues, comme avant. Aucun e-mail.
+// Sans 107, le service le sait AVANT de lancer ses requêtes (SQL_INSTALLE) : il garde les requêtes d'avant (jamais une colonne absente : tout le registre tomberait), et
+// `erreurs_prendre_en_compte` répond 503 `non_installe` avant d'écrire.
 // La règle métier est ICI, écrite une fois ; la base ajoute ses cadenas (voie, personne, machine à états, listes fermées, verrou par erreur). Modèle : ecarts-lecture.js.
 //
 // Droits (décision prise seul, à confirmer : tout le registre est réservé au compte de Jérôme, créer et rattacher compris) : l'adresse est contrôlée ICI à chaque appel, AVANT la validation
@@ -18,6 +23,7 @@ import { construireCycles } from './erreurs-connues-cycles.js';
 import {
   MESSAGES, STATUTS, LISTE_STATUTS, SQL_INSTALLE, SQL_VERROU, SQL_ID_PAR_NUMERO, SQL_ETAT_TOUS, SQL_ETAT_PAR_NUMERO, SQL_ETAT_PAR_ID, SQL_ALERTE, SQL_GESTES, SQL_CAS, SQL_CAS_APRES, SQL_DATE_PRECEDENTE,
   SQL_RATTACHEMENT_COURANT, SQL_AJOUT_ERREUR, SQL_AJOUT_GESTE, SQL_AJOUT_RATTACHEMENT, SQL_CONSTATER,
+  SQL_ETAT_TOUS_SUIVI, SQL_ETAT_PAR_NUMERO_SUIVI, SQL_ETAT_PAR_ID_SUIVI, SQL_ALERTE_SUIVI, SQL_ALERTE_DETAIL, SQL_ALERTE_DETAIL_SUIVI,
 } from './erreurs-connues-sql.js';
 
 export { MESSAGES, STATUTS };
@@ -27,8 +33,9 @@ export const ACTION_RATTACHER = 'erreurs_rattacher';
 export const ACTION_NOTER_CORRECTIF = 'erreurs_noter_correctif';
 export const ACTION_CLASSER = 'erreurs_classer_sans_suite';
 export const ACTION_ROUVRIR = 'erreurs_rouvrir';
+export const ACTION_PRENDRE_EN_COMPTE = 'erreurs_prendre_en_compte';
 export const PREFIXE_ERREURS = 'erreurs_';
-export const ACTIONS_ERREURS = Object.freeze([ACTION_LIRE, ACTION_CREER, ACTION_RATTACHER, ACTION_NOTER_CORRECTIF, ACTION_CLASSER, ACTION_ROUVRIR]);
+export const ACTIONS_ERREURS = Object.freeze([ACTION_LIRE, ACTION_CREER, ACTION_RATTACHER, ACTION_NOTER_CORRECTIF, ACTION_CLASSER, ACTION_ROUVRIR, ACTION_PRENDRE_EN_COMPTE]);
 const SOURCES = Object.freeze(['ecarts_lecture', 'factures_corrections']);
 const TYPES_CORRECTIF = Object.freeze(['code', 'regle_livre', 'autre']);
 const PROFILS_ECRITURE = Object.freeze(['ecriture', 'complet']);
@@ -48,6 +55,8 @@ const numeroValide = (n) => Number.isInteger(n) && n >= 1 && n <= 2147483647;
 const dateIso = (v) => { const d = new Date(v ?? NaN); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
 /** Le jour de Paris (AAAA-MM-JJ) d'un instant. */
 const jourDeParis = (ms) => new Date(ms).toLocaleDateString('en-CA', { timeZone: 'Europe/Paris' });
+/** « jj/mm » (jour de Paris) d'un instant. */
+const jourMoisParis = (v) => new Date(v).toLocaleDateString('fr-FR', { timeZone: 'Europe/Paris', day: '2-digit', month: '2-digit' });
 /** Une date `AAAA-MM-JJ` qui existe vraiment (le 31 février est refusé). */
 const jourValide = (t) => {
   if (typeof t !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(t)) return false;
@@ -65,7 +74,7 @@ function declaration(type, declarations) {
 /**
  * Fabrique le service. Tout est injecté : lireConfiguration, ouvrirConnexion (comme la porte) ; comptesJerome : liste d'adresses (tableau ou fonction asynchrone) ;
  * maintenant, journal({action, statut, code, dureeMs}) : jamais une donnée ; declarations : par défaut celles du dépôt (les tests en injectent une fictive).
- * Rend `{ actions, prefixe, ecranSeulement: true, executer(appelant, demande), lire, creer, rattacher, noterCorrectif, classerSansSuite, rouvrir }` ; `appelant` = { voie, utilisateur (ou email), profil? }.
+ * Rend `{ actions, prefixe, ecranSeulement: true, executer(appelant, demande), lire, creer, rattacher, noterCorrectif, classerSansSuite, rouvrir, prendreEnCompte }` ; `appelant` = { voie, utilisateur (ou email), profil? }.
  */
 export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, comptesJerome = [], maintenant = Date.now, journal = () => {}, declarations = DECLARATIONS }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
@@ -98,7 +107,7 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
   }
   const nonInstalle = (e) => e?.code === '42P01' || e?.code === '42501';   // table absente, OU droits retirés (retour arrière 092-revenir.sql)
   const DETAILS_409 = ['erreur_classee', 'erreur_date_anterieure', 'erreur_deja_classee', 'erreur_rien_a_rouvrir', 'erreur_reapparition_injustifiee',
-    'rattachement_type_champ_different', 'rattachement_entite_differente', 'rattachement_rien_a_retirer', 'rattachement_ia_refuse', 'rattachement_deja'];
+    'erreur_rien_a_prendre_en_compte', 'erreur_deja_prise_en_compte', 'rattachement_type_champ_different', 'rattachement_entite_differente', 'rattachement_rien_a_retirer', 'rattachement_ia_refuse', 'rattachement_deja'];
   /** Les erreurs de la base, en refus lisibles (jamais le texte de `pg`). */
   function enRefus(e) {
     if (e instanceof ErreurPorte) return e;
@@ -123,7 +132,7 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
     const liste = [...numeros].sort((a, b) => a - b);
     const n = liste.length;
     const noms = liste.map((x) => `E${x}`).join(', ');
-    const message = n === 0 ? MESSAGES.alerte_aucune : n === 1 ? `1 erreur corrigée est réapparue : ${noms}.` : `${n} erreurs corrigées sont réapparues : ${noms}.`;
+    const message = n === 0 ? MESSAGES.alerte_aucune : n === 1 ? `1 erreur corrigée est revenue : ${noms}.` : `${n} erreurs corrigées sont revenues : ${noms}.`;
     return { nombre: n, numeros: liste, message };
   };
   /** Le fournisseur visé : `entite: null` se lit « Tous les fournisseurs » (pas une donnée manquante) ; sinon { id, libelle } avec le NOM COURT (null si introuvable). */
@@ -140,7 +149,20 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
       correctif: r.correctif_ordre ? { type: r.correctif_type, ref: r.correctif_ref ?? null, description: r.correctif_description, note_par: r.correctif_note_par ?? null, note_le: dateIso(r.correctif_note_le) } : manquant('correctif_non_note'),
       mis_en_ligne_le: !r.correctif_ordre ? manquant('correctif_non_note') : r.mis_en_ligne_le ? r.mis_en_ligne_le : manquant('mise_en_ligne_inconnue'),
       classee_le: r.classee_le ? dateIso(r.classee_le) : null,
+      // R-C1 : la prise en compte EN VIGUEUR (null sans 107 ou sans prise en compte). Le statut ne change pas : une erreur revenue et prise en compte reste « Revenue ».
+      prise_en_compte_le: r.prise_en_compte_le ? dateIso(r.prise_en_compte_le) : null,
+      ...(r.prise_en_compte_le ? { prise_en_compte: { le: dateIso(r.prise_en_compte_le), par: r.prise_en_compte_par ?? null, description: r.prise_en_compte_phrase ?? null,
+        texte: `Prise en compte le ${jourMoisParis(r.prise_en_compte_le)} : pas de correctif pour l'instant.` } } : {}),
     };
+  }
+  /** Les requêtes d'état : avec 107 (jointure sur la vue de suivi) ou sans (les requêtes d'avant, texte pour texte). */
+  const sqlEtat = (suivi) => (suivi
+    ? { tous: SQL_ETAT_TOUS_SUIVI, parNumero: SQL_ETAT_PAR_NUMERO_SUIVI, parId: SQL_ETAT_PAR_ID_SUIVI, alerte: SQL_ALERTE_SUIVI, alerteDetail: SQL_ALERTE_DETAIL_SUIVI }
+    : { tous: SQL_ETAT_TOUS, parNumero: SQL_ETAT_PAR_NUMERO, parId: SQL_ETAT_PAR_ID, alerte: SQL_ALERTE, alerteDetail: SQL_ALERTE_DETAIL });
+  /** Une seule lecture par transaction : le registre est-il installé, et la migration 107 ? */
+  async function installation(cx) {
+    const r = (await cx.interroger(SQL_INSTALLE)).rows[0];
+    return { installe: r?.installe === true, suivi: r?.suivi_installe === true };
   }
   async function nomsEntites(cx, d) {
     const noms = new Map();
@@ -153,9 +175,10 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
   async function lire(appelant, args = {}) {
     await controler(appelant, false);
     const vue = args.vue === undefined ? 'liste' : args.vue;
+    if (vue === 'alerte' && Object.keys(args).some((k) => k !== 'vue')) throw refus(400, 'demande_invalide');   // la vue légère de la pastille : aucune autre clé
     const statut = args.statut === undefined ? 'toutes' : args.statut;
     const limite = args.limite === undefined ? LIMITE_LISTE : args.limite;
-    if (!['liste', 'fiche'].includes(vue) || (statut !== 'toutes' && !LISTE_STATUTS.includes(statut)) || !(Number.isInteger(limite) && limite >= 1 && limite <= LIMITE_LISTE)
+    if (!['liste', 'fiche', 'alerte'].includes(vue) || (statut !== 'toutes' && !LISTE_STATUTS.includes(statut)) || !(Number.isInteger(limite) && limite >= 1 && limite <= LIMITE_LISTE)
       || !(args.numero === undefined || numeroValide(args.numero)) || !(args.type_lecture === undefined || typeof args.type_lecture === 'string')
       || !(args.champ === undefined || typeof args.champ === 'string')) throw refus(400, 'demande_invalide');
     if (vue === 'liste' && args.numero !== undefined) throw refus(400, 'demande_invalide');                          // jamais un argument ignoré en silence
@@ -167,10 +190,18 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
     const base = { vue };
     try {
       return await acces.dansTransaction(config, { voie: appelant.voie, utilisateur }, true, async (cx) => {
-        if (!(await cx.interroger(SQL_INSTALLE)).rows[0]?.installe) return { ...base, installe: false, message: MESSAGES.non_installe };
+        const inst = await installation(cx);
+        if (!inst.installe) return { ...base, installe: false, message: MESSAGES.non_installe };
+        const q = sqlEtat(inst.suivi);
+        if (vue === 'alerte') {
+          const rows = (await cx.interroger(q.alerteDetail)).rows;
+          return { ...base, installe: true, alerte: { ...alerteDe(rows.map((x) => x.numero)),
+            erreurs: rows.map((x) => ({ numero: x.numero, libelle: x.libelle, mis_en_ligne_le: x.mis_en_ligne_le ?? null, nb_cas_apres_correctif: Number(x.nb_cas_apres_correctif ?? 0) })) } };
+        }
         if (vue === 'liste') {
-          const toutes = (await cx.interroger(SQL_ETAT_TOUS)).rows;
-          const alerte = alerteDe(toutes.filter((r) => r.statut === 'reapparue').map((r) => r.numero));
+          const toutes = (await cx.interroger(q.tous)).rows;
+          // MÊME condition que SQL_ALERTE_SUIVI : une revenue SANS prise en compte en vigueur (sans 107, `prise_en_compte_le` est absent : toutes les revenues).
+          const alerte = alerteDe(toutes.filter((r) => r.statut === 'reapparue' && !r.prise_en_compte_le).map((r) => r.numero));
           const gardees = toutes.filter((r) => (statut === 'toutes' || r.statut === statut) && (args.type_lecture === undefined || r.type_lecture === args.type_lecture) && (args.champ === undefined || r.champ === args.champ))
             .sort((a, b) => (b.statut === 'reapparue') - (a.statut === 'reapparue') || b.numero - a.numero);
           const coupees = gardees.slice(0, limite);
@@ -181,13 +212,13 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
             tronquee: gardees.length > limite, ...(gardees.length ? {} : { message: MESSAGES.aucune_erreur }),
           };
         }
-        const r = (await cx.interroger(SQL_ETAT_PAR_NUMERO, [args.numero])).rows[0];
+        const r = (await cx.interroger(q.parNumero, [args.numero])).rows[0];
         if (!r) throw refus(404, 'erreur_introuvable');
         const d = Object.hasOwn(declarations, r.type_lecture) ? declarations[r.type_lecture] : null;
         const noms = await nomsEntites(cx, d);
         const gestes = (await cx.interroger(SQL_GESTES, [r.erreur_id])).rows;
         const cas = (await cx.interroger(SQL_CAS, [r.erreur_id])).rows;
-        const alerte = alerteDe((await cx.interroger(SQL_ALERTE)).rows.map((x) => x.numero));
+        const alerte = alerteDe((await cx.interroger(q.alerte)).rows.map((x) => x.numero));
         const cycles = construireCycles({ detectee_le: r.detectee_le, gestes, cas });
         return {
           ...base, installe: true, alerte, erreur: resume(r, noms, d), cycles,
@@ -213,22 +244,25 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
    * Le squelette commun des écritures sur UNE erreur : UNE transaction ; l'id par numéro ; le verrou de l'erreur (même clé que la base) AVANT de lire l'état ; le geste ; le rattrapage de la trace ;
    * l'état relu. `geste(cx, ctx)` rend { resultat? } et peut renvoyer `{ inchange: true }` (rien d'écrit). `avecAlerte` : joint l'alerte à la réponse.
    */
-  async function surErreur(appelant, args, geste, { avecAlerte = false } = {}) {
+  async function surErreur(appelant, args, geste, { avecAlerte = false, exigeSuivi = false } = {}) {
     const utilisateur = await controler(appelant, true);
     const config = await configuration();
     try {
       return await acces.dansTransaction(config, { voie: appelant.voie, utilisateur }, false, async (cx) => {
-        if (!(await cx.interroger(SQL_INSTALLE)).rows[0]?.installe) throw refus(503, 'non_installe');
+        const inst = await installation(cx);
+        if (!inst.installe) throw refus(503, 'non_installe');
+        if (exigeSuivi && !inst.suivi) throw refus(503, 'non_installe', MESSAGES.prise_en_compte_non_installee);   // AVANT toute lecture et toute écriture
+        const q = sqlEtat(inst.suivi);
         const id = (await cx.interroger(SQL_ID_PAR_NUMERO, [args.numero])).rows[0]?.erreur_id;
         if (!id) throw refus(404, 'erreur_introuvable');
         await cx.interroger(SQL_VERROU, [`erreurs_connues|${config.espace}|${id.toLowerCase()}`]);
-        const avant = (await cx.interroger(SQL_ETAT_PAR_ID, [id])).rows[0];
-        const sortie = (await geste(cx, { id, avant, config })) ?? {};
+        const avant = (await cx.interroger(q.parId, [id])).rows[0];
+        const sortie = (await geste(cx, { id, avant, config, q })) ?? {};
         if (!sortie.inchange) await cx.interroger(SQL_CONSTATER, [id]);   // rattrape la trace d'une réapparition (facture de test démarquée, écart repassé de « Autre »…)
-        const apres = (await cx.interroger(SQL_ETAT_PAR_ID, [id])).rows[0];
+        const apres = (await cx.interroger(q.parId, [id])).rows[0];
         const d = Object.hasOwn(declarations, apres.type_lecture) ? declarations[apres.type_lecture] : null;
         const noms = await nomsEntites(cx, d);
-        const alerte = avecAlerte ? alerteDe((await cx.interroger(SQL_ALERTE)).rows.map((x) => x.numero)) : null;
+        const alerte = avecAlerte ? alerteDe((await cx.interroger(q.alerte)).rows.map((x) => x.numero)) : null;
         const { inchange, ...reste } = sortie;
         return {
           numero: apres.numero, ...reste, ...(inchange ? { inchange: true } : {}), erreur: resume(apres, noms, d), statut: statutDe(apres.statut),
@@ -286,10 +320,10 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
       || !descriptionOk(args.description, true) || !(args.mis_en_ligne_le === undefined || args.mis_en_ligne_le === null || jourValide(args.mis_en_ligne_le))) throw refus(400, 'demande_invalide');
     const jour = args.mis_en_ligne_le ?? null;
     if (jour && (jour > jourDeParis(maintenant()) || jour < '2020-01-01')) throw refus(400, 'demande_invalide');
-    return surErreur(appelant, args, async (cx, { id, avant }) => {
+    return surErreur(appelant, args, async (cx, { id, avant, q }) => {
       if (avant?.statut === 'classee_sans_suite') throw refus(409, 'erreur_classee');
       await cx.interroger(SQL_CONSTATER, [id]);                                // d'abord la trace de ce qui est déjà arrivé : la réapparition appartient à l'ancien correctif
-      const courant = (await cx.interroger(SQL_ETAT_PAR_ID, [id])).rows[0];
+      const courant = (await cx.interroger(q.parId, [id])).rows[0];
       if (jour) {
         const precedente = (await cx.interroger(SQL_DATE_PRECEDENTE, [id, courant.cycle_courant])).rows[0]?.precedente ?? null;
         if (precedente && jour < precedente) throw refus(409, 'erreur_date_anterieure');
@@ -323,6 +357,23 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
     });
   }
 
+  /**
+   * `erreurs_prendre_en_compte` (R-C1) : « on le sait, pas de correctif pour l'instant ». Refusé sur une erreur ignorée (classée) ou corrigée ; déjà en vigueur : `inchange` (lu AVANT d'écrire).
+   * La trace d'un retour en retard est rattrapée AVANT le geste (même ordre que les autres gestes) ; l'alerte n'en dépend pas (définition « en vigueur » de la migration 107).
+   */
+  async function prendreEnCompte(appelant, args = {}) {
+    await controler(appelant, true);
+    if (!numeroValide(args.numero) || !descriptionOk(args.description)) throw refus(400, 'demande_invalide');
+    return surErreur(appelant, args, async (cx, { id, avant }) => {
+      if (avant?.statut === 'classee_sans_suite') throw refus(409, 'erreur_classee');
+      if (avant?.statut === 'corrigee') throw refus(409, 'erreur_rien_a_prendre_en_compte');
+      if (avant?.prise_en_compte_le) return { inchange: true };
+      await cx.interroger(SQL_CONSTATER, [id]);
+      await cx.interroger(SQL_AJOUT_GESTE, [id, 'pris_en_compte', null, null, args.description ?? null, null]);
+      return {};
+    }, { avecAlerte: true, exigeSuivi: true });
+  }
+
   const CLES = Object.freeze({
     [ACTION_LIRE]: Object.freeze(['action', 'vue', 'numero', 'statut', 'type_lecture', 'champ', 'limite']),
     [ACTION_CREER]: Object.freeze(['action', 'type_lecture', 'champ', 'libelle', 'entite_id', 'detectee_le']),
@@ -330,8 +381,10 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
     [ACTION_NOTER_CORRECTIF]: Object.freeze(['action', 'numero', 'correctif_type', 'correctif_ref', 'description', 'mis_en_ligne_le']),
     [ACTION_CLASSER]: Object.freeze(['action', 'numero', 'description']),
     [ACTION_ROUVRIR]: Object.freeze(['action', 'numero', 'description']),
+    [ACTION_PRENDRE_EN_COMPTE]: Object.freeze(['action', 'numero', 'description']),
   });
-  const METHODE = Object.freeze({ [ACTION_LIRE]: lire, [ACTION_CREER]: creer, [ACTION_RATTACHER]: rattacher, [ACTION_NOTER_CORRECTIF]: noterCorrectif, [ACTION_CLASSER]: classerSansSuite, [ACTION_ROUVRIR]: rouvrir });
+  const METHODE = Object.freeze({ [ACTION_LIRE]: lire, [ACTION_CREER]: creer, [ACTION_RATTACHER]: rattacher, [ACTION_NOTER_CORRECTIF]: noterCorrectif, [ACTION_CLASSER]: classerSansSuite, [ACTION_ROUVRIR]: rouvrir,
+    [ACTION_PRENDRE_EN_COMPTE]: prendreEnCompte });
 
   /**
    * Route /action de la porte : { action, … }. ORDRE : (1) voie connue, jamais n8n, (2) identité Jérôme, (3) demande simple et clés connues, (4) profil d'un assistant pour une écriture,
@@ -356,5 +409,5 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
     }
   }
 
-  return { actions: ACTIONS_ERREURS, prefixe: PREFIXE_ERREURS, ecranSeulement: true, executer, lire, creer, rattacher, noterCorrectif, classerSansSuite, rouvrir };
+  return { actions: ACTIONS_ERREURS, prefixe: PREFIXE_ERREURS, ecranSeulement: true, executer, lire, creer, rattacher, noterCorrectif, classerSansSuite, rouvrir, prendreEnCompte };
 }

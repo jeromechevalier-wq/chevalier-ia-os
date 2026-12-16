@@ -120,7 +120,10 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'notes_articles_reference',
   // 12/12/2026 : l'IBAN n'est plus qu'une information lue sur les factures : les tables et vues du circuit de vérification (ibans_confirmes, ibans_faux, ibans_saisis,
   // v_ibans_saisis_etat, v_factures_ibans_arrivee) ne sont plus lues (elles restent installées dans la base, vides ou inutilisées).
-  'v_td_chantiers', 'v_td_factures', 'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
+  'v_td_chantiers', 'v_td_factures',
+  // 103 (AF2, 15/12/2026) : une rangée par endroit d'une facture (chantier, Stock, Aucun chantier, à choisir), lue par la fiche d'un chantier et le tableau de bord. Pas pour l'assistant (AF6).
+  'v_td_factures_chantiers',
+  'v_td_fournisseurs_agences', 'v_td_fournisseurs_factures', 'v_td_fournisseurs_fiches',
   'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts',
   'v_factures_test', // A64 (036) : les factures de test (marquées, ou d'un fournisseur de test)
   'v_td_articles_poids', // A75 (035) : « Poids € » des articles (achats sur 12 mois, classe A / B / C), calculé par la base
@@ -138,6 +141,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // le compteur du menu (v_negociations_a_traiter : il ne lit que les deux tables), les totaux par fournisseur et de tout l'espace, et l'historique des résultats
   // (sauvegarde du module). La table resultats_decisions n'est JAMAIS lue en direct. Lues par achatscommun/negociations-donnees.js.
   'v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_resultats_decisions',
+  // 106 (PERF1 · P3, 15/12/2026) : la vue légère des négociations (état et dates, sans le surcoût), lue par les statuts des fournisseurs et le chiffre « Négociations »
+  // du menu (achatscommun/statuts-fournisseurs.js) ; sans elle (pas encore installée), l'écran relit v_negociations. Jamais pour l'assistant.
+  'v_negociations_etats',
   // 049 (idée 33, 01/12/2026) : le surcoût sur un an par fournisseur (colonne « Surcoût sur un an » des Fournisseurs) et mois par mois (bloc « Payé en trop,
   // mois par mois » de la fiche). Lues par achatscommun/surcout-fournisseurs-donnees.js.
   'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
@@ -267,6 +273,13 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
  * Relevé des workflows qui restent à n8n, le 29/11/2026 (ajout et relecture d'une facture, rapprochement par l'IA, reflets du registre).
  */
 export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
+/**
+ * 103 (AF2, 15/12/2026) : vues que la voie n8n ne lit JAMAIS par leur nom (refus 403 lecture_refusee AVANT tout SQL). La base donne à robot_reflets la lecture seule de
+ * v_affectation_lignes (et des vues intermédiaires) seulement parce que la chaîne security_invoker des vues de chiffres (v_td_chantiers, v_budget_chantiers…) l'exige ;
+ * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
+ * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
+ */
+export const LECTURES_INTERDITES_N8N = Object.freeze(['v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees']);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */
@@ -754,6 +767,8 @@ export function creerGestionnaireBasePorte({ lireConfiguration, lireCleN8n, veri
       if (!['GET', 'POST', 'PATCH'].includes(methode)) throw new ErreurPorte(405, 'methode_refusee', 'Méthode refusée.');
       if (nav && methode !== 'GET') throw new ErreurPorte(403, 'ecriture_refusee', 'Écriture directe refusée : passe par l\'action prévue.');
       if (nav && !LECTURES_NAVIGATEUR.includes(route.nom)) throw new ErreurPorte(403, 'lecture_refusee', 'Lecture refusée pour cette table.');
+      // 103 (AF2) : la voie n8n (et toute voie hors navigateur) ne lit jamais les vues d'affectation par leur nom, même si la base le lui permet.
+      if (!nav && LECTURES_INTERDITES_N8N.includes(route.nom)) throw new ErreurPorte(403, 'lecture_refusee', 'Lecture refusée pour cette table.');
     } else if (route.type === 'rpc') {
       if (methode !== 'POST') throw new ErreurPorte(405, 'methode_refusee', 'Méthode refusée.');
       if (nav && !RPC_NAVIGATEUR.includes(route.nom)) throw new ErreurPorte(403, 'fonction_refusee', 'Fonction refusée.');

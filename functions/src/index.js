@@ -258,7 +258,7 @@ const serviceTresoreriePorte = creerServiceTresorerie({
   adresseApp: () => `${adresseSite()}/#/tresorerie/tableau`,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
-// Mesure des écarts de la lecture de l'IA (PR R-A, migration 091) : trois actions `ecarts_*` (enregistrer, changer le « pourquoi », lire le taux et la liste), écran seulement ici (le mécanisme générique
+// Mesure des écarts de la lecture de l'IA (PR R-A, migration 091) : quatre actions `ecarts_*` (enregistrer, changer le « pourquoi », lire le taux et la liste, acquitter : R-C1), écran seulement ici (le mécanisme générique
 // des services d'écran de la porte : ni n8n ni robot) ; les assistants passent par base/assistant-achats.js. La LECTURE est réservée au compte de Jérôme, contrôlé côté serveur à chaque appel (COMPTES_BASE).
 // Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
 const serviceEcartsPorte = creerServiceEcarts({
@@ -267,7 +267,7 @@ const serviceEcartsPorte = creerServiceEcarts({
   comptesJerome: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'ecarts_lecture', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
-// Registre des erreurs connues de la lecture IA (PR R-B2, migration 092) : SIX actions `erreurs_*`, écran seulement ici (ni n8n ni robot) ; les assistants passent par base/assistant-achats.js.
+// Registre des erreurs connues de la lecture IA (PR R-B2, migration 092) : SEPT actions `erreurs_*` (dont « pris en compte » : R-C1), écran seulement ici (ni n8n ni robot) ; les assistants passent par base/assistant-achats.js.
 // Tout le registre est RÉSERVÉ au compte de Jérôme, contrôlé côté serveur à chaque appel (COMPTES_BASE). Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
 const serviceErreursPorte = creerServiceErreurs({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),

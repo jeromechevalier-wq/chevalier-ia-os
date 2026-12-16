@@ -183,6 +183,8 @@ begin
      and not (c.relname = 'erreurs_connues_ecarts' and a.attname = 'ecart_id')
     -- 104 : même exception que lot_id de 074 : marques_traitee_ia.lot_id relie les marques d'un même ordre en bloc (posé par la base) ; il ne désigne aucune table.
     and not (c.relname = 'marques_traitee_ia' and a.attname = 'lot_id')
+     -- 107 : ecarts_acquittements.ecart_id désigne une ligne d'ecarts_lecture OU de factures_corrections (selon source_ecart) : pas de clé étrangère possible ; le déclencheur ba_ecarts_acquittements_garde vérifie qu'elle existe (test 107).
+     and not (c.relname = 'ecarts_acquittements' and a.attname = 'ecart_id')
      and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any (k.conkey));
   if v_liste is not null then raise exception 'Règle 9 : colonnes sans clé étrangère : %', v_liste; end if;
 

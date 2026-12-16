@@ -1,5 +1,5 @@
 // Les CYCLES d'une erreur connue (PR R-B2) : une fonction PURE (aucune base, aucune écriture), construite à partir du journal des gestes et des cas rattachés.
-// Un cycle = la période entre la détection (ou une réapparition) et la réapparition suivante : cycle 1 depuis `detectee_le`, cycle k depuis le (k-1)e geste « reapparue ». La base compte le nombre de
+// Un cycle = la période entre la détection (ou un retour, code « reapparue ») et le retour suivant : cycle 1 depuis `detectee_le`, cycle k depuis le (k-1)e geste « reapparue ». La base compte le nombre de
 // cycles (nb_recidives) mais ne compte RIEN par cycle : ce comptage se fait ici, une seule fois, pour tous les écrans.
 // Dates : des TEXTES `AAAA-MM-JJ` (comparaison de chaînes ISO) ; le comptage d'un cycle ne regarde que les cas qui comptent dans le taux (la définition vient de la vue, jamais redite ici).
 import { MESSAGES } from './erreurs-connues-sql.js';
@@ -10,7 +10,8 @@ const manquant = (raison) => ({ valeur: null, raison, message: MESSAGES[raison] 
  * @param {{ detectee_le: string, gestes: Array<{geste: string, cycle: number, jour?: string, quand?: Date|string, correctif_type?: string, correctif_ref?: string|null, description?: string|null, mis_en_ligne_le?: string|null}>,
  *           cas: Array<{ lu_jour: string|null, lu_le?: Date|string|null, compte_dans_taux: boolean }> }} entree  gestes DANS L'ORDRE du journal
  * @returns une ligne par cycle (1 + nombre de gestes `reapparue`) : cycle, debut_le, correctif (le DERNIER du cycle, ou « donnée manquante »), mis_en_ligne_le (texte ou « donnée manquante »),
- *          retire (vrai si une réouverture suit ce correctif), reapparue_le (le geste qui ouvre le cycle suivant ; null pour le dernier), nb_cas_reapparus (nombre ou « donnée manquante »).
+ *          retire (vrai si une réouverture suit ce correctif), reapparue_le (le geste qui ouvre le cycle suivant ; null pour le dernier), nb_cas_reapparus (nombre ou « donnée manquante »),
+ *          pris_en_compte_le (R-C1 : le jour de la dernière prise en compte du cycle, ou null).
  */
 export function construireCycles({ detectee_le: detectee, gestes = [], cas = [] }) {
   const reapparues = gestes.filter((g) => g.geste === 'reapparue');
@@ -23,6 +24,7 @@ export function construireCycles({ detectee_le: detectee, gestes = [], cas = [] 
     const retire = note !== null && dansCycle.some(({ g, i }) => g.geste === 'rouverte' && i > note.i);
     const ouvre = k > 1 ? reapparues[k - 2] : null;     // le geste qui ouvre ce cycle
     const ferme = k < nb ? reapparues[k - 1] : null;    // le geste qui l'ouvre au suivant
+    const prises = dansCycle.filter(({ g }) => g.geste === 'pris_en_compte');   // R-C1 : la dernière prise en compte du cycle, pour la frise (le statut n'en dépend pas)
     lignes.push({
       cycle: k,
       debut_le: k === 1 ? detectee : (ouvre?.jour ?? null),
@@ -30,6 +32,7 @@ export function construireCycles({ detectee_le: detectee, gestes = [], cas = [] 
       mis_en_ligne_le: note ? (note.g.mis_en_ligne_le ?? manquant('cycle_sans_date')) : manquant('cycle_sans_correctif'),
       retire,
       reapparue_le: ferme?.jour ?? null,
+      pris_en_compte_le: prises.length ? (prises.at(-1).g.jour ?? null) : null,
       nb_cas_reapparus: null,
       _debut: note?.g.mis_en_ligne_le ?? null,
       _note: note ? note.g.quand ?? null : null,

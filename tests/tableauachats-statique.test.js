@@ -73,9 +73,9 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
 describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit à l\'écran', () => {
   const COLS = Object.entries(C).filter(([k]) => k.startsWith('COLONNES_'));
   const VUES = Object.entries(C).filter(([k]) => k.startsWith('VUE_'));
-  test('S2 treize vues (neuf en v_td_*, 043 : v_hausses_etat et v_decisions_hausses ; 044 : v_hausses_a_traiter et v_hausses_cartes), plus UNE table (A87 : rapprochements_articles, trois colonnes, déjà ouverte au navigateur par la porte), quatorze listes de colonnes valides (aucune étoile, aucun doublon)', () => {
-    assert.equal(VUES.length, 13);
-    assert.equal(COLS.length, 14);
+  test('S2 quatorze vues (dix en v_td_*, dont AF2 : v_td_factures_chantiers, 043 : v_hausses_etat et v_decisions_hausses ; 044 : v_hausses_a_traiter et v_hausses_cartes), plus UNE table (A87 : rapprochements_articles, trois colonnes, déjà ouverte au navigateur par la porte), quinze listes de colonnes valides (aucune étoile, aucun doublon)', () => {
+    assert.equal(VUES.length, 14);
+    assert.equal(COLS.length, 15);
     for (const [k, v] of VUES) assert.match(v, /^(v_td_[a-z_]+|v_hausses_etat|v_decisions_hausses|v_hausses_a_traiter|v_hausses_cartes)$/, k);
     const TABLES = Object.entries(C).filter(([k]) => k.startsWith('TABLE_'));
     assert.deepEqual(TABLES, [['TABLE_RAPPROCHEMENTS', 'rapprochements_articles']]);

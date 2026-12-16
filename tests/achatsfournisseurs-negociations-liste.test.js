@@ -9,7 +9,7 @@ import {
 } from '../js/modules/achatsfournisseurs/logique.js';
 import { ENTETES_FOURNISSEURS, fournisseursCsv, comptesCsv } from '../js/modules/achatsfournisseurs/csv.js';
 import { lireTotauxNegociations } from '../js/modules/achatscommun/negociations-donnees.js';
-import { lireBasePartagee, oublierStatutsPartages, lireStatutsFournisseurs, nombreFournisseursEnCours, statutsParFournisseur, colonneKanban, STATUTS_EN_COURS } from '../js/modules/achatscommun/statuts-fournisseurs.js';
+import { lireBasePartagee, oublierStatutsPartages, oublierVueLegereAbsente, lireStatutsFournisseurs, nombreFournisseursEnCours, statutsParFournisseur, colonneKanban, STATUTS_EN_COURS } from '../js/modules/achatscommun/statuts-fournisseurs.js';
 import { fichierNegociations, fichierNegociationsDetail } from '../js/modules/achatscommun/negociations-lignes.js';
 import { lignesEcran } from '../js/modules/achatscommun/negociations-lignes.js';
 import { texteVue, vueParId } from '../js/modules/achatsfournisseurs/vues.js';
@@ -124,9 +124,13 @@ describe('N5 vue absente ou refusée', () => {
     assert.notEqual((await lireTotauxNegociations(client([{ fournisseur_id: null, total: true, nb_a_negocier: 0 }]))).espace, null);
   });
   test('10 les trois lectures en échec (négociations, discussions, « à décider ») rendent null, jamais « aucun article » ni un nombre partiel ; base sans 052 : les états se déduisent', async () => {
-    const base = (panne, codeServeur = 'erreur') => ({ lire: async (vue) => { if (vue === panne) throw Object.assign(new Error('x'), { codeServeur }); return { lignes: [], tronque: false }; } });
-    for (const vue of ['v_negociations', 'v_discussions', 'v_hausses_a_traiter']) assert.equal(await lireStatutsFournisseurs(base(vue)), null, vue);
-    assert.equal(await lireStatutsFournisseurs(base('v_negociations', 'relation_inconnue')), null);
+    // P3 (106) : les négociations se lisent dans la vue légère, sinon (absente) dans v_negociations : une panne de l'une ou de l'autre rend null.
+    oublierVueLegereAbsente();
+    const pannes = (p) => ({ lire: async (vue) => { if (p[vue]) throw Object.assign(new Error('x'), { codeServeur: p[vue] }); return { lignes: [], tronque: false }; } });
+    const base = (panne, codeServeur = 'erreur') => pannes({ [panne]: codeServeur });
+    for (const vue of ['v_negociations_etats', 'v_discussions', 'v_hausses_a_traiter']) assert.equal(await lireStatutsFournisseurs(base(vue)), null, vue);
+    assert.equal(await lireStatutsFournisseurs(pannes({ v_negociations_etats: 'relation_inconnue', v_negociations: 'erreur' })), null, 'vue légère absente, v_negociations en panne');
+    assert.equal(await lireStatutsFournisseurs(pannes({ v_negociations_etats: 'relation_inconnue', v_negociations: 'relation_inconnue' })), null, 'les deux vues absentes');
     assert.ok(await lireStatutsFournisseurs(base('v_discussions', 'relation_inconnue')) instanceof Map);
     assert.ok(await lireStatutsFournisseurs(base(null)) instanceof Map);
     assert.equal(await lireStatutsFournisseurs({ lire: async () => ({ lignes: [], tronque: true }) }), null, 'lecture coupée');
@@ -139,16 +143,21 @@ describe('A15 relecture : jamais un nombre partiel, lots et lecture partagée', 
   });
   test('les filtres « in » partent par lots de 100', async () => {
     const ids = Array.from({ length: 250 }, (_, i) => `a${i}`);
-    const lots = [];
+    const lots = { v_hausses_etat: [], articles_fournisseur: [] };
     const c = { lire: async (vue, { filtres } = {}) => {
       if (vue === 'v_hausses_a_traiter') return { lignes: ids.map((article_fournisseur_id) => ({ article_fournisseur_id })) };
       const lot = filtres?.[0]?.[2] ?? [];
-      if (vue === 'v_hausses_etat') { lots.push(lot.length); return { lignes: lot.map((article_fournisseur_id) => ({ article_fournisseur_id, a_traiter: true })) }; }
-      if (vue === 'articles_fournisseur') return { lignes: lot.map((id) => ({ id, fournisseur_id: 'f' })) };
+      if (vue === 'v_hausses_etat') { lots[vue].push(lot.length); return { lignes: lot.map((article_fournisseur_id) => ({ article_fournisseur_id, a_traiter: true })) }; }
+      if (vue === 'articles_fournisseur') { lots[vue].push(lot.length); return { lignes: lot.map((id) => ({ id, fournisseur_id: 'f' })) }; }
       return { lignes: [] };
     } };
+    // Sans `aDeciderIds` (poids A) : v_hausses_etat n'est plus relue (P3) ; le fournisseur des articles se lit par lots.
     assert.equal((await lireStatutsFournisseurs(c)).get('f').statuts.a_decider.length, 250);
-    assert.deepEqual(lots, [100, 100, 50]);
+    assert.deepEqual(lots, { v_hausses_etat: [], articles_fournisseur: [100, 100, 50] });
+    // Avec `aDeciderIds` (Kanban, poids autre que A) : v_hausses_etat est lue par lots comme avant.
+    lots.v_hausses_etat = []; lots.articles_fournisseur = [];
+    assert.equal((await lireStatutsFournisseurs(c, new Date(), { aDeciderIds: ids })).get('f').statuts.a_decider.length, 250);
+    assert.deepEqual(lots, { v_hausses_etat: [100, 100, 50], articles_fournisseur: [100, 100, 50] });
   });
   test('le menu et la liste partagent une lecture ; un retour ou un recomptage relit ; un échec n’est pas gardé', async () => {
     let n = 0; let t = 1000;
@@ -166,6 +175,134 @@ describe('A15 relecture : jamais un nombre partiel, lots et lecture partagée', 
     oublierStatutsPartages();
     await assert.rejects(lireBasePartagee('menu', async () => { throw new Error('panne'); }));
     assert.equal(await l('liste'), 6);
+  });
+});
+
+// ---- PERF1 · P3 (106) : la vue légère des négociations (v_negociations_etats), son repli sur v_negociations, et la relecture de v_hausses_etat retirée.
+describe('P3 vue légère des négociations', () => {
+  const maintenant = new Date('2026-12-15T12:00:00Z');
+  // Les douze colonnes, comme les rendent les deux vues (mêmes lignes) ; v_negociations en a d'autres en plus (le surcoût), que les statuts ne lisent pas.
+  const neg = (id, art, four, etat, extra = {}) => ({ decision_id: id, article_fournisseur_id: art, fournisseur_id: four, etat, depuis: '2026-12-01', decide_le: '2026-12-01T09:00:00Z',
+    decision_archivee_le: null, terminee_sans_resultat: false, designation: `Article ${art}`, reference_fournisseur: `REF-${art}`, saisi_le: null, fin_le: null, ...extra });
+  const NEGOS = [
+    neg('d1', 'x', 'fa', 'a_negocier'), // ouverte ET présente dans v_hausses_a_traiter : elle reste « à négocier »
+    neg('d2', 'y', 'fa', 'negociee', { saisi_le: '2026-12-05T10:00:00Z' }),
+    neg('d3', 'z', 'fb', 'terminee', { decision_archivee_le: '2026-12-06T10:00:00Z', terminee_sans_resultat: true, fin_le: '2026-12-06' }),
+    neg('d4', 'w', 'fb', 'refusee', { saisi_le: '2026-12-07T10:00:00Z' }),
+  ];
+  const A_TRAITER = ['x', 'v', 'u'];
+  const FOURNISSEURS = { x: 'fa', v: 'fb', u: 'fc', y: 'fa', z: 'fb', w: 'fb' };
+  const ERREUR = (statut, codeServeur) => Object.assign(new Error('x'), { statut, ...(codeServeur ? { codeServeur } : {}) });
+  // Un faux client : `etats` (vue légère) et `anciennes` (v_negociations) : des lignes, ou une erreur. Il note chaque vue lue.
+  const fauxBase = ({ etats = NEGOS, anciennes = NEGOS.map((l) => ({ ...l, surcout_an: 100, en_jeu_an: 100 })), cle = null } = {}) => {
+    const appels = [];
+    const repondre = (r) => { if (r instanceof Error) throw r; return { lignes: r, tronque: false }; };
+    return {
+      appels,
+      ...(cle ? { cleBase: () => cle } : {}),
+      lire: async (vue, { filtres, colonnes } = {}) => {
+        appels.push(vue);
+        const lot = filtres?.[0]?.[2] ?? [];
+        if (vue === 'v_negociations_etats') return repondre(etats instanceof Error ? etats : etats.map((l) => Object.fromEntries(colonnes.map((k) => [k, l[k]]))));
+        if (vue === 'v_negociations') return repondre(anciennes instanceof Error ? anciennes : anciennes.map((l) => Object.fromEntries(colonnes.map((k) => [k, l[k]]))));
+        if (vue === 'v_hausses_a_traiter') return repondre(A_TRAITER.map((article_fournisseur_id) => ({ article_fournisseur_id })));
+        if (vue === 'v_hausses_etat') {
+          return repondre(lot.map((id) => ({ article_fournisseur_id: id, en_hausse: true, a_traiter: id !== 'x', decision: id === 'x' ? 'a_negocier' : null, decision_id: id === 'x' ? 'd1' : null })));
+        }
+        if (vue === 'articles_fournisseur') return repondre(lot.map((id) => ({ id, fournisseur_id: FOURNISSEURS[id] })));
+        return repondre([]);
+      },
+    };
+  };
+  const avecAvertissements = async (f) => {
+    const vus = []; const avant = console.warn;
+    console.warn = (...a) => { vus.push(a); };
+    try { return { r: await f(), vus }; } finally { console.warn = avant; }
+  };
+
+  test('P3.1 mêmes statuts et même chiffre du menu par la vue légère et par v_negociations (vue légère absente)', async () => {
+    oublierVueLegereAbsente();
+    const legere = fauxBase();
+    const parLegere = await lireStatutsFournisseurs(legere, maintenant);
+    assert.ok(legere.appels.includes('v_negociations_etats') && !legere.appels.includes('v_negociations'), 'la vue légère seule');
+    const ancienne = fauxBase({ etats: ERREUR(404) });
+    const parAncienne = await lireStatutsFournisseurs(ancienne, maintenant);
+    assert.ok(ancienne.appels.includes('v_negociations'), 'repli sur v_negociations');
+    assert.ok(parLegere instanceof Map && parLegere.size === 3);
+    assert.deepEqual(parLegere, parAncienne);
+    assert.equal(nombreFournisseursEnCours(parLegere), nombreFournisseursEnCours(parAncienne));
+    assert.equal(nombreFournisseursEnCours(parLegere), 3);
+  });
+
+  test('P3.3 vue légère absente (404, relation inconnue, 403 lecture refusée) : repli sur v_negociations, sans avertissement ; mémoire de l’absence par base', async () => {
+    for (const e of [ERREUR(404), ERREUR(400, 'relation_inconnue'), ERREUR(403, 'lecture_refusee')]) {
+      oublierVueLegereAbsente();
+      const c = fauxBase({ etats: e });
+      const { r, vus } = await avecAvertissements(() => lireStatutsFournisseurs(c, maintenant));
+      assert.ok(r instanceof Map && r.size === 3, e.codeServeur ?? String(e.statut));
+      assert.deepEqual(vus, [], 'aucun avertissement');
+      assert.deepEqual(c.appels.filter((v) => v.startsWith('v_negociations')), ['v_negociations_etats', 'v_negociations']);
+    }
+    // Avec une clé de base : le 2e appel va droit à v_negociations.
+    oublierVueLegereAbsente();
+    const avecCle = fauxBase({ etats: ERREUR(404), cle: 'base-essai' });
+    await lireStatutsFournisseurs(avecCle, maintenant);
+    avecCle.appels.length = 0;
+    assert.ok(await lireStatutsFournisseurs(avecCle, maintenant) instanceof Map);
+    assert.deepEqual(avecCle.appels.filter((v) => v.startsWith('v_negociations')), ['v_negociations'], 'la vue légère n’est plus redemandée');
+    // Une autre base garde sa propre lecture.
+    const autre = fauxBase({ cle: 'autre-base' });
+    await lireStatutsFournisseurs(autre, maintenant);
+    assert.deepEqual(autre.appels.filter((v) => v.startsWith('v_negociations')), ['v_negociations_etats']);
+    // Sans clé : pas de mémoire, la vue légère est redemandée.
+    const sansCle = fauxBase({ etats: ERREUR(404) });
+    await lireStatutsFournisseurs(sansCle, maintenant);
+    await lireStatutsFournisseurs(sansCle, maintenant);
+    assert.equal(sansCle.appels.filter((v) => v === 'v_negociations_etats').length, 2);
+    // La remise à zéro la fait redemander.
+    oublierVueLegereAbsente();
+    avecCle.appels.length = 0;
+    await lireStatutsFournisseurs(avecCle, maintenant);
+    assert.deepEqual(avecCle.appels.filter((v) => v.startsWith('v_negociations')), ['v_negociations_etats', 'v_negociations']);
+    oublierVueLegereAbsente();
+  });
+
+  test('P3.3 bis vue légère en panne (500, lecture coupée) : null, et v_negociations n’est pas lue ; les deux vues absentes : null', async () => {
+    oublierVueLegereAbsente();
+    for (const etats of [ERREUR(500, 'erreur'), ERREUR(503)]) {
+      const c = fauxBase({ etats, cle: 'base-panne' });
+      const { r } = await avecAvertissements(() => lireStatutsFournisseurs(c, maintenant));
+      assert.equal(r, null);
+      assert.ok(!c.appels.includes('v_negociations'), 'pas de repli sur une panne');
+    }
+    const coupee = fauxBase();
+    const lire = coupee.lire;
+    coupee.lire = async (vue, o) => (vue === 'v_negociations_etats' ? { lignes: [], tronque: true } : lire(vue, o));
+    assert.equal((await avecAvertissements(() => lireStatutsFournisseurs(coupee, maintenant))).r, null, 'lecture coupée');
+    assert.ok(!coupee.appels.includes('v_negociations'));
+    const deux = fauxBase({ etats: ERREUR(404), anciennes: ERREUR(404) });
+    assert.equal((await avecAvertissements(() => lireStatutsFournisseurs(deux, maintenant))).r, null, 'les deux vues absentes');
+    // La panne n'est pas mémorisée comme une absence : la lecture suivante redemande la vue légère.
+    const apres = fauxBase({ cle: 'base-panne' });
+    await lireStatutsFournisseurs(apres, maintenant);
+    assert.ok(apres.appels.includes('v_negociations_etats'));
+    oublierVueLegereAbsente();
+  });
+
+  test('P3.4 sans aDeciderIds, v_hausses_etat n’est jamais lue et les statuts sont ceux de l’ancien chemin ; la négociation ouverte reste « à négocier »', async () => {
+    oublierVueLegereAbsente();
+    const neuf = fauxBase();
+    const parNeuf = await lireStatutsFournisseurs(neuf, maintenant);
+    assert.ok(!neuf.appels.includes('v_hausses_etat'), 'pas de relecture de v_hausses_etat');
+    // L'ancien chemin (relecture de v_hausses_etat, puis aTraiter avec les états) : les mêmes candidats donnés en aDeciderIds.
+    const ancien = fauxBase();
+    const parAncien = await lireStatutsFournisseurs(ancien, maintenant, { aDeciderIds: A_TRAITER });
+    assert.ok(ancien.appels.includes('v_hausses_etat'), 'avec aDeciderIds, v_hausses_etat est lue comme avant');
+    assert.deepEqual(parNeuf, parAncien);
+    assert.deepEqual(parNeuf.get('fa').statuts.a_negocier.map((a) => a.id), ['x']);
+    assert.deepEqual(parNeuf.get('fa').statuts.a_decider, []);
+    assert.deepEqual(parNeuf.get('fb').statuts.a_decider.map((a) => a.id), ['v']);
+    assert.deepEqual(parNeuf.get('fc').statuts.a_decider.map((a) => a.id), ['u']);
   });
 });
 
