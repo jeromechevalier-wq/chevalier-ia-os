@@ -15,7 +15,7 @@ import { CLASSE_ECRAN_SEULEMENT, CLASSE_IMPRESSION_SEULEMENT, feuilleExcel, nume
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import {
-  BOUTONS, BOUTONS_FAMILLES, BOUTONS_VUES, BULLES, LEGENDE, MOT_ETAT, MOYENS, TEXTES, TEXTE_FILTRER, TITRES_VUES, TITRE_DELEGATION, bulleManquante, cleNom, dateCourte, etatEtReglement,
+  BOUTONS, BOUTONS_FAMILLES, BOUTONS_VUES, BULLES, LEGENDE, MOT_ETAT, MOYENS, TEXTES, TITRES_VUES, TITRE_DELEGATION, bulleManquante, cleNom, dateCourte, etatEtReglement,
   etiquetteEcheance, eurosTotal, libelleMoyen, libelleOnglet, mentionEtat, messageErreur, montantCase, texteNbLignes, texteRetardImpression, texteVide,
 } from './logique.js';
 import { ouvrirDoublons, ouvrirFenetreAjouter, ouvrirFenetreModifier, ouvrirRetirees } from './fenetres.js';
@@ -43,6 +43,8 @@ const MINIMUMS = Object.freeze({ nom: 170, numero: 120, date: 76, montant: 104, 
 const MARGE_BAS = 16;
 const HAUTEUR_MIN_CADRE = 220;
 
+/** Un mot qui garde TOUJOURS la largeur de sa version en gras (css/tresorerie.css, `.tresorerie-mot-fixe::after`) : un bouton ou un onglet choisi ne s'élargit jamais. */
+const motFixe = (texte) => h('span', { class: 'tresorerie-mot-fixe', dataset: { texte } }, texte);
 const signeUrgent = () => h('span', { class: 'tresorerie-urgent', dataset: { role: 'urgent' } }, icone('triangle-alert', { taille: 14 }), h('span', { class: 'sr-only' }, TEXTES.urgent));
 
 /**
@@ -117,7 +119,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     dessiner();
   }
 
-  // La barre « Filtrer » collée en haut de la feuille : les 8 boutons plats et compacts sur une ligne (montant en petit), le choisi enfoncé avec ✓ ; un trait sépare les 3 vues des 5 familles ;
+  // La barre des filtres collée en haut de la feuille (dessin validé le 16/12/2026) : les 8 boutons, de vrais boutons de même largeur (montant dessous), le choisi jaune et enfoncé avec ✓ ; un trait sépare les 3 vues des 5 familles ;
   // au bout, l'étiquette du filtre de colonne (« Réglé par : VIR ✕ »).
   function boutonFiltre(id) {
     const b = BOUTONS.find((x) => x.id === id);
@@ -128,15 +130,21 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const dessous = b.mode === 'complet' ? TEXTES.complet : eurosTotal(donneesBouton.total);
     const retard = b.id === 'en_retard' && donneesBouton.nb > 0;
     return h('button', {
-      type: 'button', class: `tresorerie-filtre${actif ? ' actif' : ''}${b.id === 'en_retard' ? ' tresorerie-filtre-retard' : ''}${retard ? ' tresorerie-filtre-retard-oui' : ''}`, 'aria-pressed': String(actif), dataset: { bouton: b.id },
+      type: 'button', title: `${b.libelle}${nombre} : ${dessous}`, class: `tresorerie-filtre${actif ? ' actif' : ''}${b.id === 'en_retard' ? ' tresorerie-filtre-retard' : ''}${retard ? ' tresorerie-filtre-retard-oui' : ''}`, 'aria-pressed': String(actif), dataset: { bouton: b.id },
       onclick: () => choisirBouton(b.id),
-    }, h('span', { class: 'tresorerie-filtre-libelle' }, actif ? icone('check', { taille: 14 }) : null, retard ? icone('triangle-alert', { taille: 13 }) : null, b.id === 'urgent' ? signeUrgent() : null, `${b.libelle}${nombre}`),
-    h('span', { class: 'tresorerie-filtre-total' }, dessous));
+    }, h('span', { class: 'tresorerie-filtre-libelle' },
+      // Boutons FIXES (16/12/2026, demande : « les cases ne s'élargissent jamais ») : tous les boutons ont la MÊME largeur, fixe (css/tresorerie.css). Le mot peut se couper (« … »), le
+      // NOMBRE jamais (« (3) » reste lisible) ; le ✓ du bouton choisi se loge sur la ligne du montant : choisir un bouton ne change ni sa largeur ni la place des autres.
+      retard ? icone('triangle-alert', { taille: 12 }) : null, b.id === 'urgent' ? signeUrgent() : null,
+      h('span', { class: 'tresorerie-mot-fixe', dataset: { texte: b.libelle } }, b.libelle),
+      nombre ? h('span', { class: 'tresorerie-filtre-nombre', dataset: { role: 'nombre' } }, nombre) : null),   // « (3) » : l'espace de tête ne se voit pas (début de case), il reste dans le texte lu
+    h('span', { class: 'tresorerie-filtre-total' },
+      actif ? h('span', { class: 'tresorerie-filtre-coche', 'aria-hidden': 'true', dataset: { role: 'coche' } }, icone('check', { taille: 13 })) : null,
+      h('span', { class: 'tresorerie-filtre-montant' }, dessous)));
   }
 
   function dessinerFiltres() {
     return h('div', { class: 'tresorerie-barre-filtrer', dataset: { role: 'barre-filtrer' } },
-      h('span', { class: 'tresorerie-barre-filtrer-titre', 'aria-hidden': 'true' }, icone('funnel', { taille: 13 }), TEXTE_FILTRER),
       h('div', { class: 'tresorerie-filtres', role: 'group', 'aria-label': 'Filtres', dataset: { role: 'filtres' } },
         ...BOUTONS_VUES.map(boutonFiltre), h('span', { class: 'tresorerie-filtres-trait', 'aria-hidden': 'true' }), ...BOUTONS_FAMILLES.map(boutonFiltre)),
       dessinerPastilleMoyen());
@@ -147,8 +155,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (!moyens.length) return null;
     const mots = moyens.map(libelleMoyen).join(', ');
     return h('div', { class: 'tresorerie-pastilles', dataset: { role: 'pastilles' } },
-      h('button', { type: 'button', class: 'tresorerie-pastille-filtre', 'aria-label': `${TEXTES.retirerFiltre} : ${TEXTES.filtreMoyen} ${mots}`, dataset: { role: 'pastille-par' }, onclick: () => { poserEtat({ moyens: [] }); dessiner(); } },
-        `${TEXTES.filtreMoyen} : ${mots}`, icone('x', { taille: 12 })));
+      // L'étiquette n'ajoute JAMAIS de ligne à la barre (16/12/2026) : trop longue, elle se coupe avec « … » ; le texte complet est dans la bulle de survol.
+      h('button', { type: 'button', class: 'tresorerie-pastille-filtre', title: `${TEXTES.filtreMoyen} : ${mots}`, 'aria-label': `${TEXTES.retirerFiltre} : ${TEXTES.filtreMoyen} ${mots}`, dataset: { role: 'pastille-par' }, onclick: () => { poserEtat({ moyens: [] }); dessiner(); } },
+        h('span', { class: 'tresorerie-pastille-texte' }, `${TEXTES.filtreMoyen} : ${mots}`), icone('x', { taille: 12 })));
   }
 
   // La légende des couleurs des lignes (au-dessus de la feuille) : le mot dit le sens, la pastille de couleur l'accompagne (jamais la couleur seule).
@@ -229,11 +238,13 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (fenetreMoyen) { fenetreMoyen = null; dessiner(); return; }
     const liste = listeACases({
       libelle: 'Moyen de paiement', cle: 'moyen', options: MOYENS.map((m) => ({ valeur: m.valeur, libelle: m.libelle })), choisis: lireEtat().moyens,
-      libelleTout: 'Tous', surChange: (valeurs) => { poserEtat({ moyens: valeurs }); dessiner(); },
+      // 16/12/2026 (« tout le temps en haut ça affiche la combo, sans raison ») : la liste se referme dès qu'une valeur est cochée ; seule l'étiquette « Réglé par : VIR ✕ » reste.
+      libelleTout: 'Tous', surChange: (valeurs) => { poserEtat({ moyens: valeurs }); fenetreMoyen = null; dessiner(); },
     });
-    fenetreMoyen = h('div', { class: 'tresorerie-fenetre-moyen', dataset: { role: 'fenetre-moyen' }, onkeydown: (e) => { if (e.key === 'Escape') { fenetreMoyen = null; dessiner(); } } }, liste.element);
+    fenetreMoyen = h('div', { class: 'tresorerie-fenetre-moyen', dataset: { role: 'fenetre-moyen' } }, liste.element);
     dessiner();
     fenetreMoyen.querySelector('.liste-a-cases-bouton')?.click();
+    fenetreMoyen.querySelector('input[type="checkbox"]')?.focus();   // le clavier est dans la liste (Échap la referme)
     placerFenetreMoyen();   // la liste a grandi en s'ouvrant : elle reste entière dans la fenêtre
   }
 
@@ -242,8 +253,10 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const titre = TITRES_VUES[reponse.vue] ?? (bouton === 'delegation' ? TITRE_DELEGATION : null);
     const filtreActif = bouton !== 'tout' || moyens.length > 0;
     const vide = lignes.length ? null : h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, texteVide(filtreActif)));
-    const titreVue = titre ? h('h2', { class: 'tresorerie-titre-vue', dataset: { role: 'titre-vue' } }, titre) : null;
-    if (vide && !filtreActif) return [titreVue, vide];   // un mois sans aucune facture : pas de tableau
+    // La ligne du titre de la vue garde TOUJOURS sa place (16/12/2026) : vide sur « Tout », pour que rien ne bouge d'un filtre à l'autre.
+    const titreVue = titre ? h('h2', { class: 'tresorerie-titre-vue', dataset: { role: 'titre-vue' } }, titre)
+      : h('div', { class: 'tresorerie-titre-vue tresorerie-titre-vue--vide', 'aria-hidden': 'true', dataset: { role: 'titre-vue-reserve' } }, '\u00a0');
+    if (vide && !filtreActif) return [titreVue, zoneFeuille(null, vide)];   // un mois sans aucune facture : pas de tableau
     // Un filtre qui vide la liste garde l'en-tête (et son entonnoir PAR) : on peut toujours retirer le filtre.
     const colonnes = [['nom', TEXTES.colonnes.nom], ['numero', TEXTES.colonnes.numero], ['date', TEXTES.colonnes.date], ['montant', TEXTES.colonnes.montant], ['echeance', TEXTES.colonnes.echeance],
       ['etatRegle', TEXTES.colonnes.etat, 'jamais'], ['etat', TEXTES.colonnes.etat, 'seulement'], ['regleLe', TEXTES.colonnes.regleLe, 'seulement']]
@@ -256,7 +269,15 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       colonnes: [...colonnes, { id: 'par', largeur: LARGEURS.par, min: MINIMUMS.par, th: enteteMoyen() }], lignes: rangees, classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone',
       numeros, numerosFiltres: filtre, infoAuSurvol: true,
     });
-    return [titreVue, feuille.element, vide];
+    return [titreVue, zoneFeuille(feuille.element, vide)];
+  }
+  /**
+   * La zone de la feuille (16/12/2026 : « la hauteur du tableau passe son temps à varier ») : TOUJOURS la même hauteur (calculée par `ajusterHauteur`), quel que soit le nombre de lignes ;
+   * la feuille défile à l'intérieur ; « Rien ici » se centre dans la place vide. Les onglets et la barre d'état restent donc toujours au même endroit.
+   */
+  function zoneFeuille(cadre, vide) {
+    const classes = ['tresorerie-feuille-zone', cadre ? '' : 'tresorerie-feuille-zone--sans-feuille', cadre && vide ? 'tresorerie-feuille-zone--vide' : ''].filter(Boolean).join(' ');
+    return h('div', { class: classes, dataset: { role: 'zone-feuille' } }, cadre, vide);
   }
 
   // La barre d'état tout en bas de la fenêtre, comme Excel : « Retirées » et le nombre de lignes à gauche, les totaux de l'onglet à droite (« Délégation » reste cliquable : c'est un filtre).
@@ -276,7 +297,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       h('span', { class: 'tresorerie-total', dataset: { role: 'total-a-payer' } }, `${TEXTES.totalPayer} : `, h('strong', {}, eurosTotal(totaux.a_payer))),
       h('span', { class: 'tresorerie-total', dataset: { role: 'total-a-recevoir' } }, `${TEXTES.totalRecevoir} : `, h('strong', {}, eurosTotal(totaux.a_recevoir))),
       h('button', { type: 'button', class: `tresorerie-total tresorerie-total-delegation${bouton === 'delegation' ? ' actif' : ''}`, 'aria-pressed': String(bouton === 'delegation'), dataset: { role: 'total-delegation' }, onclick: () => choisirBouton(bouton === 'delegation' ? 'tout' : 'delegation') },   // un second clic décoche
-        `${TITRE_DELEGATION} : `, h('strong', {}, eurosTotal(totaux.delegation))));
+        motFixe(`${TITRE_DELEGATION} :`), ' ', h('strong', {}, eurosTotal(totaux.delegation))));
   }
 
   function dessinerLienRetirees() {
@@ -289,9 +310,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const bande = h('div', { class: 'tresorerie-onglets', role: 'tablist', 'aria-label': 'Mois', dataset: { role: 'onglets' } },
       reponse.onglets.map((o) => {
         const actif = !dansUneVue && !surPrevision() && o.mois === reponse.mois;
-        return h('button', { type: 'button', role: 'tab', class: `tresorerie-onglet${actif ? ' actif' : ''}${o.mois === reponse.mois_courant ? ' courant' : ''}`, 'aria-selected': String(actif), dataset: { mois: o.mois }, onclick: () => choisirMois(o.mois) }, libelleOnglet(o.mois));
+        return h('button', { type: 'button', role: 'tab', class: `tresorerie-onglet${actif ? ' actif' : ''}${o.mois === reponse.mois_courant ? ' courant' : ''}`, 'aria-selected': String(actif), dataset: { mois: o.mois }, onclick: () => choisirMois(o.mois) }, motFixe(libelleOnglet(o.mois)));
       }),
-      h('button', { type: 'button', role: 'tab', class: `tresorerie-onglet tresorerie-onglet-prevision${surPrevision() ? ' actif' : ''}`, 'aria-selected': String(surPrevision()), dataset: { role: 'onglet-prevision' }, onclick: () => choisirPrevision() }, TEXTES_PREVISION.onglet));
+      h('button', { type: 'button', role: 'tab', class: `tresorerie-onglet tresorerie-onglet-prevision${surPrevision() ? ' actif' : ''}`, 'aria-selected': String(surPrevision()), dataset: { role: 'onglet-prevision' }, onclick: () => choisirPrevision() }, motFixe(TEXTES_PREVISION.onglet)));
     // Les flèches ‹ › font défiler les onglets, comme les flèches des onglets de feuilles d'Excel (la bande défile seule, jamais la page).
     const fleche = (sens, nom) => h('button', { type: 'button', class: 'tresorerie-onglets-fleche', 'aria-label': nom, title: nom, dataset: { role: `onglets-${sens > 0 ? 'droite' : 'gauche'}` },
       onclick: () => bande.scrollBy({ left: sens * Math.max(120, bande.clientWidth * 0.6), behavior: 'smooth' }) }, icone(sens > 0 ? 'chevron-right' : 'chevron-left', { taille: 14 }));
@@ -329,8 +350,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const defile = ancien && cleDefilement === cle ? { gauche: ancien.scrollLeft, haut: ancien.scrollTop } : null;
     cleDefilement = cle;
     // Version A « Excel intégré » : une seule fenêtre (barre « Filtrer », feuille, onglets, barre d'état) ; au-dessus, les doublons possibles, la légende et le titre de la vue.
-    const [titreVue, cadreFeuille, vide] = dessinerTableau(lignes);
-    const fenetre = h('div', { class: 'tresorerie-fenetre feuille-excel-fenetre', dataset: { role: 'fenetre' } }, dessinerFiltres(), titreVue, cadreFeuille, vide, dessinerOnglets(), dessinerBarreEtat(lignes));
+    const [titreVue, zone] = dessinerTableau(lignes);
+    const fenetre = h('div', { class: 'tresorerie-fenetre feuille-excel-fenetre', dataset: { role: 'fenetre' } }, dessinerFiltres(), titreVue, zone, dessinerOnglets(), dessinerBarreEtat(lignes));
     remplir(corps, titrePourImpression(), dessinerBandeauDoublons(), dessinerLegende(), dessinerRetardImpression(), fenetre);
     const cadre = corps.querySelector('.feuille-excel-cadre');
     ajusterHauteur();
@@ -343,13 +364,39 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
    * sans faire défiler la page (c'est la feuille qui défile). Au-dessous d'une hauteur minimale (fenêtre du navigateur très basse), la page défile un peu, comme avant.
    */
   function ajusterHauteur() {
-    const cadre = corps.querySelector('.tresorerie-fenetre .feuille-excel-cadre');
-    const fenetre = cadre?.closest('.tresorerie-fenetre');
-    if (!cadre || !fenetre) return;
-    const haut = cadre.getBoundingClientRect().top + window.scrollY;
-    const dessous = fenetre.getBoundingClientRect().bottom - cadre.getBoundingClientRect().bottom;
+    const zone = corps.querySelector('.tresorerie-fenetre [data-role="zone-feuille"]');
+    const fenetre = zone?.closest('.tresorerie-fenetre');
+    if (!zone || !fenetre) return;
+    const z = zone.getBoundingClientRect();
+    const haut = z.top + window.scrollY;
+    const dessous = fenetre.getBoundingClientRect().bottom - z.bottom;
     const dispo = Math.floor(window.innerHeight - haut - dessous - MARGE_BAS);
-    cadre.style.setProperty('--feuille-hauteur-max', `${Math.max(HAUTEUR_MIN_CADRE, dispo)}px`);
+    // La zone prend TOUTE la hauteur libre, même avec 0 ou 3 lignes (la feuille, blanche, remplit la place) : les onglets et la barre d'état ne bougent jamais.
+    const poser = (px) => zone.style.setProperty('--tresorerie-hauteur-zone', `${Math.max(HAUTEUR_MIN_CADRE, px)}px`);
+    poser(dispo);
+    // Ce qui suit la fenêtre dans la page (la marge du bas de la page) ferait défiler la page de quelques pixels : on le retire de la zone, pour que la page elle-même ne défile jamais.
+    const doc = document.scrollingElement ?? document.documentElement;
+    const trop = doc.scrollHeight - doc.clientHeight;
+    if (trop > 0) poser(dispo - trop);
+  }
+  /** Ferme la liste « PAR » (Échap, clic ailleurs, autre onglet, autre bouton, nouvelle lecture) : elle ne se rouvre jamais toute seule quand l'écran se redessine. */
+  function fermerFenetreMoyen() {
+    if (!fenetreMoyen) return;
+    fenetreMoyen = null;
+    dessiner();
+  }
+  /** Un clic hors de la liste « PAR » et hors de son bouton ▾ la referme. */
+  function clicAilleurs(e) {
+    if (!fenetreMoyen || !(e.target instanceof Node)) return;
+    if (fenetreMoyen.contains(e.target) || e.target.closest?.('[data-role="entonnoir"]')) return;
+    fermerFenetreMoyen();
+  }
+  /** Échap referme TOUTE la liste « PAR », où que soit le focus (écouté à la capture : la liste à cases arrête Échap pour elle seule). */
+  function echapListe(e) {
+    if (e.key !== 'Escape' || !fenetreMoyen) return;
+    e.stopPropagation();
+    fermerFenetreMoyen();
+    corps.querySelector('[data-role="entonnoir"]')?.focus();
   }
   /** La liste « PAR » flotte sous son titre (position fixe : jamais coupée par le cadre qui défile) ; replacée à chaque dessin et quand la page ou le cadre défile. */
   function placerFenetreMoyen() {
@@ -369,14 +416,17 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
 
   // ————— Les gestes —————
   function choisirBouton(id) {
+    fenetreMoyen = null;
     poserEtat({ bouton: id });
     if (vueDe(id) !== reponse.vue) lire(); else dessiner();
   }
   function choisirMois(mois) {
+    fenetreMoyen = null;
     poserEtat({ mois, bouton: 'tout', onglet: null });   // un onglet de mois revient à « Tout » de ce mois
     lire();
   }
   function choisirPrevision() {
+    fenetreMoyen = null;
     poserEtat({ onglet: 'prevision' });
     dessiner();
     prevision.charger();
@@ -391,6 +441,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       const rep = await donnees.lireTableau({ mois, vue: vueDe(bouton) });
       if (!vivant || n !== numero) return;
       reponse = rep;
+      fenetreMoyen = null;   // de nouvelles données : la liste « PAR » ne reste pas ouverte
       poserEtat({ mois: rep.mois });
     } catch (e) {
       if (!vivant || n !== numero) return;
@@ -422,11 +473,13 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   window.addEventListener('scroll', placerFenetreMoyen, true);
   window.addEventListener('resize', placerFenetreMoyen);
   window.addEventListener('resize', ajusterHauteur);
+  document.addEventListener('pointerdown', clicAilleurs, true);
+  document.addEventListener('keydown', echapListe, true);
   // La barre du titre peut changer de hauteur après le premier dessin (polices chargées, boutons qui passent à la ligne) : la hauteur du cadre est recalculée.
   const observateur = typeof ResizeObserver === 'function' ? new ResizeObserver(() => ajusterHauteur()) : null;
   observateur?.observe(entete);
   document.fonts?.ready?.then(() => { if (vivant) ajusterHauteur(); });
-  return () => { vivant = false; observateur?.disconnect(); prevision.arreter(); arreterImpression(); window.removeEventListener('scroll', placerFenetreMoyen, true); window.removeEventListener('resize', placerFenetreMoyen); window.removeEventListener('resize', ajusterHauteur); };
+  return () => { vivant = false; observateur?.disconnect(); prevision.arreter(); arreterImpression(); window.removeEventListener('scroll', placerFenetreMoyen, true); window.removeEventListener('resize', placerFenetreMoyen); window.removeEventListener('resize', ajusterHauteur); document.removeEventListener('pointerdown', clicAilleurs, true); document.removeEventListener('keydown', echapListe, true); };
 }
 
 /** Adresse de l'écran (pour les liens de retour). */

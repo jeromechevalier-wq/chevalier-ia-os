@@ -90,10 +90,9 @@ export const TEXTES = Object.freeze({
   colonnes: { nom: 'FOURN. / CLIENT', numero: 'N° FACTURE', date: 'DATE', montant: 'MONTANT TTC', echeance: 'ÉCHÉANCE', etat: 'ÉTAT', regleLe: 'RÉGLÉ LE', par: 'RÉGLÉ PAR' },
 });
 
-/** Look « façon Excel » (16/12/2026, version A validée par Jérôme) : la barre « Filtrer » collée en haut de la feuille. Les 3 vues d'abord, un trait, puis les 5 familles (ids de BOUTONS). */
+/** Look « façon Excel » (16/12/2026, version A validée par Jérôme) : la barre des boutons de filtre collée en haut de la feuille. Les 3 vues d'abord, un trait, puis les 5 familles (ids de BOUTONS). */
 export const BOUTONS_VUES = Object.freeze(['tout', 'en_retard', 'sans_date']);
 export const BOUTONS_FAMILLES = Object.freeze(['urgent', 'a_payer', 'a_recevoir', 'cotisations', 'tva']);
-export const TEXTE_FILTRER = 'Filtrer';
 
 /** La légende des couleurs des lignes (au-dessus de la feuille) : le MOT dit le sens, la pastille de couleur l'accompagne. `etat` : la classe d'état dont la pastille prend le fond. */
 export const LEGENDE = Object.freeze([

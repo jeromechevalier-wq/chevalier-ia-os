@@ -145,6 +145,7 @@ function ligneDeSortie(l, q, plan, aujourdhui, extra) {
   const apresPlafond = dm !== null && dm > plan.dernier;
   return {
     echeance_id: l.echeance_id, ligne_id: l.ligne_id, societe_id: l.societe_id ?? null, origine: l.origine ?? null,
+    sens: l.sens ?? null,   // « fournisseur » ou « client » : pas affiché à l'écran, sert au total des délégations (seules les lignes fournisseur y comptent)
     nom: typeof l.nom === 'string' && l.nom.trim() !== '' ? l.nom : null,
     premiere_de_societe: false,
     numero: l.numero ?? null, date_piece: l.date_piece ?? null, montant: Number.isInteger(l.montant_signe) ? l.montant_signe : null,
@@ -166,6 +167,12 @@ function ligneDeSortie(l, q, plan, aujourdhui, extra) {
 
 const sansTotal = (x) => !Number.isInteger(x.montant);
 const somme = (lignes) => lignes.reduce((t, x) => t + Math.abs(x.montant), 0);
+/**
+ * Total NET des délégations (16/12/2026) : seules les lignes FOURNISSEUR comptent. Une facture du fournisseur (montant négatif : on la doit) s'ajoute, un avoir du fournisseur
+ * (montant positif : on nous le rend) se RETIRE. Une ligne client marquée « délégation » n'entre pas dans ce total. Un total négatif (que des avoirs) est rendu tel quel.
+ * Les lignes sans montant ne comptent pas. Même règle à l'écran, dans le fichier Excel et dans le courriel du lundi (d'où l'export).
+ */
+export const sommeDelegation = (lignes) => 0 - lignes.reduce((t, x) => t + (x.sens === 'fournisseur' && Number.isInteger(x.montant) ? x.montant : 0), 0);
 
 /** Ordre du tableau : nom (français, sans accents ni casse), puis échéance (sans date en dernier). Les lignes sans nom vont à la fin. */
 function trier(lignes) {
@@ -192,7 +199,7 @@ function trier(lignes) {
 const totauxDe = (affichees) => ({
   a_payer: somme(affichees.filter((x) => x.boutons.includes('a_payer') && !sansTotal(x))),
   a_recevoir: somme(affichees.filter((x) => x.boutons.includes('a_recevoir') && !sansTotal(x))),
-  delegation: somme(affichees.filter((x) => x.etat === 'delegation' && !sansTotal(x))),
+  delegation: sommeDelegation(affichees.filter((x) => x.etat === 'delegation' && !sansTotal(x))),
 });
 
 const nettoyer = (x) => { const { _signe, _delegationEnCours, _solde, _cle, ...propre } = x; return propre; };

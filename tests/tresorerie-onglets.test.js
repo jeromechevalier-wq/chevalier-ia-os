@@ -141,6 +141,30 @@ describe('T-PR3.2 à T-PR3.6 : où une ligne est montrée', () => {
     assert.deepEqual(t.totaux, { a_payer: 0, a_recevoir: 0, delegation: 10000 });
     assert.ok(t.lignes[0].boutons.includes('delegation'));
   });
+  test('T-PR3.6 délégation avec un avoir : le total Délégation est NET (l\'avoir se retire au lieu de s\'ajouter)', () => {
+    // Données inventées : 6 factures (montants négatifs, 7 000 € en tout) + 1 avoir de 300 € (montant positif), toutes en délégation dans le même mois.
+    // Somme brute des valeurs absolues (le bug) : 7 300 € ; total net attendu : 6 700 €.
+    const factures = [100000, 200000, 150000, 50000, 120000, 80000].map((c) => ligne({ nom: 'Fournisseur L', delegation: true, montant_signe: -c }));
+    const avoir = ligne({ nom: 'Fournisseur L', delegation: true, avoir: true, montant_signe: 30000 });
+    const t = tableau([...factures, avoir]);
+    assert.equal(t.lignes.filter((x) => x.etat === 'delegation').length, 7, 'l\'avoir est bien une ligne de délégation');
+    assert.equal(factures.reduce((s, x) => s - x.montant_signe, 0), 700000, 'jeu : 7 000 € de factures');
+    assert.equal(t.totaux.delegation, 670000, 'total net : 7 000 € − 300 € = 6 700 €');
+    assert.equal(t.totaux.a_payer, 0);
+    assert.equal(t.totaux.a_recevoir, 0, 'un avoir en délégation n\'est pas « à recevoir »');
+  });
+  test('T-PR3.6 délégation : une ligne CLIENT marquée délégation n\'entre pas dans le total (seules les lignes fournisseur comptent)', () => {
+    // Données inventées : une facture fournisseur de 1 000 € en délégation + une facture client de 500 € marquée délégation par erreur.
+    const f = ligne({ delegation: true, montant_signe: -100000 });
+    const c = ligne({ nom: 'Client B', sens: 'client', delegation: true, montant_signe: 50000 });
+    const t = tableau([f, c]);
+    assert.equal(t.totaux.delegation, 100000, 'la ligne client est exclue : 1 000 €');
+    assert.deepEqual(t.lignes.map((x) => x.sens).sort(), ['client', 'fournisseur'], 'le sens est donné avec la ligne (pas affiché)');
+  });
+  test('T-PR3.6 délégation : un mois avec seulement un avoir donne un total NÉGATIF, montré tel quel', () => {
+    const a = ligne({ delegation: true, avoir: true, montant_signe: 30000 });
+    assert.equal(tableau([a]).totaux.delegation, -30000, 'un avoir seul : − 300 €');
+  });
   test('T-PR3.6 délégation réglée par le client : visible dans son mois et celui du règlement, ne se reporte plus', () => {
     const d = ligne({ delegation: true, date_echeance: '2026-09-30', date_saisie: '2026-09-30', delegation_payee_le: '2026-11-12' });
     assert.deepEqual(moisAvecLigne([d], d.echeance_id), ['2026-09', '2026-11']);

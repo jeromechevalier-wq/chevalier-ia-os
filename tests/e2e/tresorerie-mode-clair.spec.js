@@ -460,7 +460,7 @@ test('A.5 (dessin A du 16/12) la barre « Filtrer », les onglets et la barre d\
       pied: await lireStyle(page, '[data-role="pied"] .tresorerie-total', 'color'),
       legende: await lireStyle(page, '[data-role="legende"]', 'color'),
     };
-    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre"] > :not(.feuille-excel-cadre)'), `fenêtre (barre, onglets, barre d'état), thème ${theme}`).toEqual([]);
+    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre"] > :not([data-role="zone-feuille"])'), `fenêtre (barre, onglets, barre d'état), thème ${theme}`).toEqual([]);
     expect.soft(await texteSousLeSeuil(page, '[data-role="legende"]'), `légende, thème ${theme}`).toEqual([]);
     // La bulle ⓘ ouverte dans la feuille garde ses couleurs (fond foncé, texte clair) et la police de l'application.
     await montrerMois(page, '2026-12');
@@ -482,7 +482,9 @@ test('A.5 (dessin A du 16/12) la barre « Filtrer », les onglets et la barre d\
     await page.locator('[data-role="entonnoir"]').click();   // un second clic referme la liste
     await expect(fenetreMoyen).toHaveCount(0);
   }
-  for (const cle of ['fenetre', 'filtre', 'filtreRetard', 'onglet', 'pied']) expect(couleurs.clair[cle], `${cle} : la fenêtre façon Excel reste claire dans les deux thèmes`).toBe(couleurs.sombre[cle]);
+  for (const cle of ['fenetre', 'onglet', 'pied']) expect(couleurs.clair[cle], `${cle} : la fenêtre façon Excel reste claire dans les deux thèmes`).toBe(couleurs.sombre[cle]);
+  // 16/12/2026 (dessin validé des boutons de filtre) : la barre des filtres et ses boutons suivent le thème (fond blanc en clair, « panneau » en sombre).
+  for (const cle of ['filtre', 'filtreRetard']) expect(couleurs.clair[cle], `${cle} : les boutons de filtre suivent le thème`).not.toBe(couleurs.sombre[cle]);
   expect(couleurs.clair.legende, 'le texte de la légende suit le thème').not.toBe(couleurs.sombre.legende);
 });
 test('A.6 l\'impression est inchangée : thème clair imposé, A4 paysage, la feuille blanche et son bandeau sont imprimés, les outils cachés', async ({ page }) => {

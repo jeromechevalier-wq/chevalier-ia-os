@@ -2,7 +2,7 @@
 // visible, à comparer aux dessins 1 (écran principal), 8 (étiquettes d'échéance) et 9 (onglet d'un mois passé). Format ordinateur seulement (pas de version téléphone). Aucun réseau réel : la porte est
 // un faux réseau (tests/e2e/_tresorerie-faux.js), dont les réponses sont calculées par les vraies règles du serveur. Captures dans tests/e2e/captures/tresorerie/ (jamais commitées). Données inventées.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, ligne, LIGNES } from './_tresorerie-faux.js';
 
@@ -90,18 +90,25 @@ test('T-PR3.25 ouverture : titre, « Copie de secours : jamais faite ⓘ », ret
   await expect(page.locator('button[data-bouton="en_retard"] svg')).toHaveCount(1);
   const filtres = page.locator('[data-role="filtres"] button');
   await expect(filtres).toHaveCount(8);
+  // Dessin validé le 16/12/2026 : de vrais boutons, tous de la MÊME largeur ; sur une seule ligne à 1280 px, MENU LATÉRAL OUVERT (relecture du 16/12 : le cas le plus étroit d'un ordinateur).
+  if ((await page.locator('.coquille').getAttribute('data-menu')) !== 'elargi') await page.locator('[data-role="bascule-menu"]').first().click();
+  await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi');
+  await attendreCalme(page, 250);
+  const largeurs = await filtres.evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().width)));
+  expect(new Set(largeurs).size, 'les huit boutons ont la même largeur').toBe(1);
   const hauts = await filtres.evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
-  expect(new Set(hauts).size, 'les huit boutons sont sur une seule ligne à 1280 px').toBe(1);
+  expect(new Set(hauts).size, 'les huit boutons sont sur une seule ligne à 1280 px, menu ouvert').toBe(1);
   await expect(page.locator('[data-module="tresorerie"] select')).toHaveCount(0);
   const tout_ = page.locator('button[data-bouton="tout"]');
   await expect(tout_).toHaveAttribute('aria-pressed', 'true');
   await expect(tout_.locator('svg')).toHaveCount(1);   // la coche
-  const [fond, poids] = await page.evaluate(() => {
+  const [fond, accent, ombre] = await page.evaluate(() => {
     const b = document.querySelector('button[data-bouton="tout"]');
-    return [getComputedStyle(b).backgroundColor, Number(getComputedStyle(b.querySelector('.tresorerie-filtre-libelle')).fontWeight)];
+    const t = document.createElement('i'); t.style.color = 'var(--accent)'; document.body.append(t); const a = getComputedStyle(t).color; t.remove();
+    return [getComputedStyle(b).backgroundColor, a, getComputedStyle(b).boxShadow];
   });
-  expect(fond, '« Tout » choisi est enfoncé (gris foncé de la fenêtre façon Excel, dessin A du 16/12)').toBe('rgb(212, 212, 212)');
-  expect(poids, '« Tout » choisi est en gras').toBeGreaterThanOrEqual(600);
+  expect(fond, '« Tout » choisi est jaune (accent de l\'appli, dessin validé le 16/12)').toBe(accent);
+  expect(ombre, '« Tout » choisi paraît enfoncé (ombre intérieure)').toContain('inset');
   await expect(page.locator('button[data-mois="2026-12"]')).toHaveAttribute('aria-selected', 'true');
   await capturer(page, 'T-PR3.25-ouverture-sombre');
 });
@@ -263,7 +270,7 @@ test('T-PR3.31 filtre PAR : liste à cases (VIR, PREL, CB, CHQ, TRAITE, non rens
   expect(coupee, 'aucun parent ne coupe la liste').toBe(false);
   await capturer(page, 'T-PR3.31-filtre-par-liste-sombre');
   const avant = await rangees(page).count();
-  await fenetre.locator('label', { hasText: 'VIR' }).locator('input').check();
+  await fenetre.locator('label', { hasText: 'VIR' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
   await expect.poll(() => rangees(page).count()).toBeLessThan(avant);
   await expect(page.locator('tr[data-echeance]:not(:has([data-role="par"]:has-text("VIR")))')).toHaveCount(0);
   expect(await page.locator('[data-role="pied"]').innerText()).toBe(pied);
@@ -271,7 +278,7 @@ test('T-PR3.31 filtre PAR : liste à cases (VIR, PREL, CB, CHQ, TRAITE, non rens
 test('T-PR3.31 filtre PAR : un filtre qui vide la liste garde l\'en-tête du tableau (on peut le retirer)', async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-role="entonnoir"]').click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'TRAITE' }).locator('input').check();
+  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'TRAITE' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
   await expect(page.locator('[data-etat="vide"]')).toContainText('Rien ici.');
   await expect(page.locator('thead th:visible')).toHaveCount(8);
   await expect(page.locator('[data-role="entonnoir"]')).toBeVisible();
@@ -452,7 +459,7 @@ test('T-PR3.40 boutons : « Excel » et « Imprimer » ne sont plus grisés depu
 test('T-PR3.41 filtre RÉGLÉ PAR visible : entonnoir et en-tête teinté, étiquette « Réglé par : VIR ✕ » retirable ; le filtre survit au changement d\'onglet et de bouton', async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-role="entonnoir"]').click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'VIR' }).locator('input').check();
+  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'VIR' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
   await expect(page.locator('[data-role="entonnoir"]')).toHaveClass(/actif/);
   await expect(page.locator('[data-role="pastille-par"]')).toContainText('Réglé par : VIR');
   await expect(page.locator('th[data-colonne="par"]')).toHaveClass(/feuille-excel-th-filtre--actif/);
