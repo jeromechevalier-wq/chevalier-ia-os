@@ -201,6 +201,37 @@ for (const [source, copie] of COPIES_COMMUN) {
 }
 console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js, achats-ecarts.js, achats-surcout-fournisseurs.js et achats-negociations.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
 
+// PERF1 · P2 (16/12/2026) : les chiffres du menu en UN appel (action `compteurs_menu` de la porte, functions/src/base/compteurs-menu.js). Le serveur compte avec les MÊMES fichiers
+// que l'écran (décision de Jérôme du 16/12 : une règle dans UN fichier, lu par l'écran et par le serveur, jamais recopiée à la main) : chaque fichier d'entrée et tout ce qu'il importe,
+// copiés TELS QUELS sous functions/partage/modules/<module>/ (chemins relatifs gardés : aucun import à réécrire). Seuls des imports relatifs restant dans js/modules/ sont permis ;
+// un import À LA DEMANDE (`import('…')`) hors de js/modules/ (la couche d'accès du navigateur) n'est pas copié : le serveur donne toujours son client, il n'est donc jamais chargé.
+// PAS vers la plateforme clients (functions/src/base/ n'y existe pas : pas de Cloud SQL ; basePorte est réservée, RESERVEES_JEROME).
+const ENTREES_COMPTEURS_MENU = ['achatsfactures/compteur-menu.js', 'achatsarticles/compteur-menu.js', 'achatscommun/periode-base.js', 'achatscommun/statuts-fournisseurs.js', 'courrier/compteur-menu.js'];
+const IMPORTS_DEMANDE_PERMIS = ['../../os/acces-base.js', '../../os/badges.js'];
+const dossierModules = join(racine, 'js', 'modules');
+const destinationModules = join(destination, 'modules');
+rmSync(destinationModules, { recursive: true, force: true });
+const aCopier = [...ENTREES_COMPTEURS_MENU];
+const copies = new Set();
+while (aCopier.length) {
+  const rel = aCopier.pop();
+  if (copies.has(rel)) continue;
+  copies.add(rel);
+  const texte = readFileSync(join(dossierModules, rel), 'utf8');
+  const demandes = [...texte.matchAll(/\bimport\s*\(\s*['"`]([^'"`]+)['"`]\s*\)/g)].map((m) => m[1]);
+  if (/\bimport\s*\(\s*[^'"`\s]/.test(texte)) throw new Error(`js/modules/${rel} : import à la demande dont le chemin n'est pas un texte fixe (copie des compteurs du menu)`);
+  for (const chemin of importsDuFichier(texte)) {
+    const suivant = join(dirname(rel), chemin);
+    const dansModules = chemin.startsWith('.') && !suivant.startsWith('..');
+    if (dansModules) { aCopier.push(suivant); continue; }
+    if (demandes.includes(chemin) && IMPORTS_DEMANDE_PERMIS.includes(chemin)) continue;
+    throw new Error(`js/modules/${rel} : import inattendu « ${chemin} » (les compteurs du menu ne copient que js/modules/, sans la couche d'accès du navigateur)`);
+  }
+  mkdirSync(join(destinationModules, dirname(rel)), { recursive: true });
+  writeFileSync(join(destinationModules, rel), texte);
+}
+console.log(`functions/partage/modules/ mis à jour (${copies.size} fichiers de js/modules/ copiés tels quels pour les compteurs du menu)`);
+
 // Le même serveur tourne aussi sur la plateforme clients (projet chevalier-ia-app, codebase « plateforme ») : on y copie le code du serveur tel quel, à côté de ses fonctions.
 // Le déploiement n'envoie que le dossier functions-plateforme/ ; les imports relatifs (../../partage/…) restent valables dans la copie. Dossier ignoré par git.
 const destinationServeur = join(racine, 'functions-plateforme', 'serveur');

@@ -39,6 +39,7 @@ import { creerOuvreurCloudSql } from './base/cloudsql.js';
 import { creerAssistantAchats } from './base/assistant-achats.js';
 import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-base.js';
 import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
+import { creerServiceCompteursMenu } from './base/compteurs-menu.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
@@ -304,6 +305,16 @@ const serviceReglesBlocPorte = creerServiceReglesBloc({
   comptesJerome: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'regles_bloc', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
 });
+// Chiffres du menu en UN appel (PERF1 · P2, 16/12/2026) : l'action de LECTURE `compteurs_menu`, écran seulement (service d'écran à préfixe : ni n8n, ni robot, ni assistant), qui
+// compte avec les MÊMES fichiers que l'écran (functions/partage/modules/, copiés par scripts/preparer-fonctions.js), seulement pour les modules actifs de la maison (même lecture
+// des réglages que le Courrier). Réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes et de la porte de test (l'écran revient
+// alors tout seul aux lectures d'avant, module par module).
+const serviceCompteursPorte = creerServiceCompteursMenu({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireReglageModules: () => lireReglageDevisEcran(donnees),
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'compteurs_menu', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, demandes: e?.demandes, rendus: e?.rendus, illisibles: e?.illisibles })}\n`),
+});
 // Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour
 // et noter le résultat de la copie (réussie / échouée + une cause d'une liste fermée). Le connecteur qui dépose le fichier chez le client reste à construire (n8n, plus tard) : il n'écrit jamais dans la base. Le contrôle
 // des 36 heures (fonction planifiée plus bas) écrit une ligne de journal en ERREUR si la copie manque ; l'alerte e-mail est une alerte de journal (scripts/maison/alerte-copie-tresorerie.js, à lancer avec l'accord de Jérôme).
@@ -493,7 +504,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceAliasPorte],
+    servicesEcran: [serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceCompteursPorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

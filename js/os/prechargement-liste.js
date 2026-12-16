@@ -403,6 +403,7 @@ export const PRECHARGEMENT = {
   ] },
   courrier: { modules: [
     'js/modules/achatscommun/courriel-commun.js',
+    'js/modules/courrier/compteur-menu.js',
     'js/modules/courrier/donnees.js',
     'js/modules/courrier/etat.js',
     'js/modules/courrier/index.js',

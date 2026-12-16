@@ -84,6 +84,15 @@ export const articlesAuxStatuts = (ligne, statuts) => (statuts ?? []).reduce((n,
 /** Le chiffre du menu : les fournisseurs qui ont au moins un article dans un des statuts « en cours ». null (non lu) reste null. */
 export const nombreFournisseursEnCours = (map) => (map instanceof Map ? [...map.values()].filter((l) => articlesAuxStatuts(l, STATUTS_EN_COURS) > 0).length : null);
 
+/**
+ * PERF1 · P2 (16/12/2026) : LE chiffre « Négociations » du menu, commun à l'écran et au serveur (action `compteurs_menu` de la porte, functions/src/base/compteurs-menu.js, copie
+ * faite par scripts/preparer-fonctions.js) : mêmes lectures (lireStatutsFournisseurs, sans le journal) et même règle (nombreFournisseursEnCours). `client` obligatoire (le serveur
+ * n'a pas la couche d'accès du navigateur) ; `consommateur` : la lecture partagée de l'écran (jamais côté serveur). Source illisible : null (jamais un nombre partiel).
+ */
+export async function compterFournisseursEnCours(client, maintenant = new Date(), { consommateur = null } = {}) {
+  return nombreFournisseursEnCours(await lireStatutsFournisseurs(client, maintenant, { sansJournal: true, consommateur }));
+}
+
 /** Les filtres « in » partent par lots : une liste trop longue ferait une adresse refusée. */
 export const TAILLE_LOT = 100;
 export async function lireParLots(c, vue, colonne, valeurs, options) {

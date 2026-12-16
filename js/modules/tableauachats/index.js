@@ -28,8 +28,8 @@ export function arreter() {
 /** Compteur du menu par métiers (A21, plan C8) : nombre de hausses à décider, compté par la base. Une erreur de lecture est levée (la coque n'affiche rien). */
 export async function lireCompteurMenu(cle) {
   if (cle === CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS) { // entrée « Négociations » : les fournisseurs de son filtre ; null si illisible (chargé à la demande : le montage reste léger)
-    const { lireStatutsFournisseurs, nombreFournisseursEnCours } = await import('../achatscommun/statuts-fournisseurs.js');
-    return nombreFournisseursEnCours(await lireStatutsFournisseurs(null, new Date(), { sansJournal: true, consommateur: 'menu' }));
+    const { compterFournisseursEnCours } = await import('../achatscommun/statuts-fournisseurs.js');
+    return compterFournisseursEnCours(null, new Date(), { consommateur: 'menu' }); // repli (porte sans l'action compteurs_menu, base Supabase) : même règle que le serveur
   }
   if (cle !== CLE_COMPTEUR_HAUSSES) return null;
   // Étape 3 : écran ouvert par tableau/hausses et première lecture des prix en cours : il annonce lui-même ce nombre (même vue que la pastille « À décider »), pas de seconde lecture.
