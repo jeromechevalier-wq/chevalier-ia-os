@@ -3,7 +3,8 @@
 // (actions `ecarts_*` et `erreurs_*` de la porte, functions/src/base/ecarts-lecture.js et erreurs-connues.js). Données : uniquement `clientBase().action(nom, corps)`.
 // Le chiffre affiché est celui du serveur (taux, niveau, compteurs, statut) : l'écran ne recalcule rien, l'assistant dit le même.
 // Base Supabase (pas de porte) : « – ⓘ » et aucune requête. Aucun prénom, aucune lettre A/B/C : les vrais noms des fournisseurs, coupés « … », complets au survol.
-// Onglets : un onglet = une adresse (reglages/lecture-ia ; « Règles de lecture » viendra en reglages/lecture-ia/regles, PR R-D). Un onglet inconnu ouvre le premier.
+// Onglets : un onglet = une adresse (reglages/lecture-ia ; « Règles de lecture » en reglages/lecture-ia/regles, PR R-D, chargé à son ouverture : js/os/lecture-ia-regles.js).
+// Un onglet inconnu ouvre le premier.
 import { h, icone, remplir, toast, dialogue, valeurManquante } from './ui.js';
 import { lien } from './router.js';
 import { barreOnglets } from './onglets.js';
@@ -14,7 +15,27 @@ import {
 
 const TYPE = 'facture_achat';
 export const ID_SECTION = 'reglages-lecture-ia';
-export const ONGLETS = Object.freeze([{ route: 'reglages/lecture-ia', libelle: 'Taux de réussite', id: 'taux' }]);
+export const ONGLETS = Object.freeze([
+  Object.freeze({ route: 'reglages/lecture-ia', libelle: 'Taux de réussite', id: 'taux' }),
+  Object.freeze({ route: 'reglages/lecture-ia/regles', libelle: 'Règles de lecture', id: 'regles' }),
+]);
+/** L'onglet ouvert d'après l'adresse (`segs` : ['reglages', 'lecture-ia', <onglet>]) ; un onglet inconnu ouvre le premier. */
+export const ongletActif = (segs) => ONGLETS.find((o) => o.id !== ONGLETS[0].id && Array.isArray(segs) && segs[2] === o.id) ?? ONGLETS[0];
+const barre = (o) => barreOnglets({ onglets: ONGLETS, actif: o.route, etiquette: 'Onglets de la lecture IA' });
+
+/** L'onglet « Règles de lecture » (PR R-D) : son code se charge à l'ouverture de l'onglet (import()), jamais avec la page. */
+function sectionRegles(etat) {
+  const zone = h('div', { dataset: { role: 'regles-zone' } }, h('p', { class: 'aide' }, 'Chargement…'));
+  const sec = h('section', { class: 'carte-section li-section', id: ID_SECTION }, barre(ONGLETS[1]), zone);
+  const vivant = () => etat.vivant !== false && sec.isConnected;
+  import('./lecture-ia-regles.js').then((m) => {
+    if (etat.vivant !== false) remplir(zone, m.ongletRegles({ vivant }));
+  }, (e) => {
+    console.warn('Chargement des règles de lecture impossible', e);
+    if (etat.vivant !== false) remplir(zone, h('div', { class: 'li-echec', dataset: { role: 'lecture-echec' } }, h('p', {}, 'Les règles de lecture n’ont pas pu être lues.')));
+  });
+  return h('div', { class: 'li-racine' }, sec);
+}
 
 async function client() {
   const a = await import('./acces-base.js');
@@ -56,6 +77,7 @@ function caseReussite(l) {
  * La section « Lecture IA ». `ctx.segs` : l'adresse (3e segment = l'onglet). `etat.vivant` : faux quand on a quitté la page (plus rien ne s'affiche).
  */
 export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
+  if (ongletActif(ctx?.segs).id === 'regles') return sectionRegles(etat);
   const f = { mois: 3, pourquoi: 'ia_trompee', par: 'champ' };       // les filtres
   const d = { taux: null, registre: null, liste: null, fournisseurs: null }; // les dernières réponses du serveur
   let liste = null;     // { champ, libelleChamp, entite_id?, nomEntite?, suivi }
@@ -73,7 +95,7 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
   const panneau = h('aside', { class: 'li-fiche', dataset: { role: 'fiche-erreur' }, hidden: true, 'aria-label': 'Fiche de l’erreur connue' });
   const boutonActualiser = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'actualiser' }, onclick: () => toutLire() }, icone('refresh-cw', { taille: 16 }), 'Actualiser');
   const sec = h('section', { class: 'carte-section li-section', id: ID_SECTION },
-    barreOnglets({ onglets: ONGLETS, actif: ONGLETS[0].route, etiquette: 'Onglets de la lecture IA' }),
+    barre(ONGLETS[0]),
     h('div', { class: 'li-tete' }, h('h2', {}, icone('sparkles', { taille: 18 }), TITRE), boutonActualiser),
     corps);
   const racine = h('div', { class: 'li-racine' }, sec, panneau);

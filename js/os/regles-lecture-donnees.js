@@ -1,0 +1,217 @@
+// FABRIQUÉ par scripts/fabriquer-regles-lecture.js depuis functions/src/base/lecture-factures/fournisseurs/ : ne pas modifier à la main (tests/lecture-ia-regles.test.js le vérifie).
+// Les règles de lecture propres à chaque fournisseur, montrées en lecture seule dans Réglages › Lecture IA › « Règles de lecture » (js/os/lecture-ia-regles.js).
+export default {
+  "source": "functions/src/base/lecture-factures/fournisseurs/",
+  "fournisseurs": [
+    {
+      "id": "denier",
+      "nom": "Denier Énergies",
+      "reconnu_par": [
+        "SIREN 329 633 028"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Le nom du vendeur est un logo : lis-le dans les mentions légales du pied de page (SIREN 329633028). Le nom en gras en haut de la page est celui du CLIENT.",
+        "Chaque « B.L N° … DU … » ouvre un groupe de lignes ; une rangée « CHANTIER … » qui la suit concerne ces lignes.",
+        "Colonnes d'une ligne : quantité, prix unitaire brut, remise %, prix unitaire net, total HT ; prix_unitaire_ht = le prix NET."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom : son nom est un logo.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "siret_pied_de_page",
+          "nom": "SIRET du pied de page",
+          "quoi": "Lu par le code seulement si son SIREN est sur la ligne « SIRET » du pied de page du vendeur, jamais s'il est cité ailleurs.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "nom_du_client",
+          "nom": "Nom du client en haut",
+          "quoi": "Le nom en gras en haut de la page est celui du client ; le nom du vendeur est lu dans sa mention légale du pied de page.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "avoir",
+          "nom": "Avoir",
+          "quoi": "Un avoir (mot « AVOIR » ou total HT négatif) n'est pas lu par le code : c'est la lecture commune à tous qui le lit.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "accents",
+          "nom": "Accents réparés",
+          "quoi": "Les accents mal encodés du PDF sont réparés : « È » redevient « é », « ∞ » redevient « ° ».",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "bons_chantier",
+          "nom": "Bons et chantier",
+          "quoi": "Chaque « B.L N° … DU … » ouvre un groupe de lignes ; une rangée « CHANTIER … » qui la suit nomme le chantier de ces lignes.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "colonnes",
+          "nom": "Colonnes d'une ligne",
+          "quoi": "Quantité, prix brut, remise % (quand il y en a une), prix net et total HT ; chaque découpe est vérifiée par le calcul.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "ligne_sans_code",
+          "nom": "Ligne sans code",
+          "quoi": "Une ligne sans code, comme une livraison, n'a pas de référence : tout son texte est la désignation.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "colonnes_ttc",
+          "nom": "Colonnes en TTC",
+          "quoi": "Quand l'en-tête du tableau dit « TTC », les prix et totaux des lignes sont ramenés en HT, et c'est signalé.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1127"
+        },
+        {
+          "code": "un_taux_tva",
+          "nom": "Un seul taux de TVA",
+          "quoi": "Un seul taux de TVA est attendu en pied ; s'il y en a plusieurs, la facture est signalée et le taux des lignes reste vide.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : vendeur lu en pied de page, groupes de bons, prix net.",
+          "depuis": "2026-12-13",
+          "ref": "PR 1121"
+        }
+      ],
+      "depuis": "2026-12-13"
+    },
+    {
+      "id": "simc",
+      "nom": "SIMC",
+      "reconnu_par": [
+        "SIREN 339 445 868",
+        "un en-tête propre à ses factures",
+        "son nom dans une facture électronique (Factur-X)"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "La facture compte plusieurs pages : lis TOUTES les pages, jusqu'à la dernière, avant de répondre.",
+        "Les pages « RELEVE DE FACTURES » ne sont pas une facture : ignore-les.",
+        "Chaque « ECO CONTRIBUTION » du tableau est une ligne de \"lignes\", même répétée à l'identique.",
+        "Un « frais fixe » est écrit à part, en pied de la dernière page, hors du tableau des lignes : mets-le dans \"frais_pied\" (montant HT et taux de TVA), sans le répéter dans \"lignes\" s'il n'y figure pas."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu par son SIREN, par un en-tête propre à ses factures et relevés, ou par son nom dans une facture électronique (Factur-X).",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Ses factures sont lues par le code, sans IA ; un document qui ne retombe pas sur son total HT au centime est relu par l'IA et signalé.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "plusieurs_documents",
+          "nom": "Plusieurs documents par PDF",
+          "quoi": "Un même PDF peut porter plusieurs factures ou avoirs : chacun est lu à part, d'après son numéro.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "releve_ignore",
+          "nom": "Relevé ignoré",
+          "quoi": "Les pages « RELEVE DE FACTURES » ne sont jamais une facture : elles sont ignorées.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "rien_perdu",
+          "nom": "Rien de perdu en silence",
+          "quoi": "Une page qui porte des montants sans en-tête reconnu est signalée ; les pages blanches sont passées.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "eco_contribution",
+          "nom": "Éco-contribution",
+          "quoi": "Chaque ligne « ECO CONTRIBUTION » est gardée, même répétée à l'identique, et n'est pas un article.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "conversion",
+          "nom": "Conversion sous une ligne",
+          "quoi": "La conversion écrite sous certaines lignes, comme « (10 ML a 10,00 E) », n'est pas une ligne de la facture.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "retours",
+          "nom": "Retours",
+          "quoi": "Une ligne de retour (montant négatif) garde une quantité négative.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "avoir",
+          "nom": "Avoir",
+          "quoi": "Un document marqué « AVOIR », ou dont le total HT est négatif, est lu comme un avoir.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "montant_fixe_pied",
+          "nom": "Montant fixe en pied",
+          "quoi": "Le montant fixe écrit en pied de la dernière page, hors du tableau des lignes, est compris dans le total HT et n'est pas un article.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1031"
+        },
+        {
+          "code": "bons",
+          "nom": "Bons de livraison",
+          "quoi": "Chaque bon de livraison ou de retour ouvre un groupe de lignes, avec sa commande et son chantier.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "client",
+          "nom": "Client destinataire",
+          "quoi": "Le nom, l'adresse et le SIRET du client sont lus dans le haut de la facture, jamais pris pour ceux du vendeur.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1036"
+        },
+        {
+          "code": "deux_prix",
+          "nom": "Deux prix imprimés",
+          "quoi": "Le « Prix un. » imprimé, quand la colonne existe, est gardé tel que sur le PDF à côté du prix net ; aucun calcul ne s'en sert.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1043"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : lire toutes les pages, ignorer les relevés, garder chaque éco-contribution.",
+          "depuis": "2026-12-07",
+          "ref": "PR 1031"
+        }
+      ],
+      "depuis": "2026-12-07"
+    }
+  ]
+};
