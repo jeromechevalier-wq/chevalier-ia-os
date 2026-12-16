@@ -12,7 +12,11 @@
 // Vue table (A39, partie 2, règles validées le 29/11/2026) : chaque colonne du tableau affiché (une ligne par article, ou l'onglet « Rapprochés ») se filtre selon son type
 // dans « Filtres » (filtres.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand elle est filtrée) ; chaque colonne se trie
 // par son en-tête (re-clic = sens inverse). Pas de bouton « + » (table reflet, A36) : rien n'est ajouté.
-import { h, icone, remplir, vider, toast, iconeInfo, valeurManquante, confirmer } from '../../os/ui.js';
+import { h, icone, remplir, vider, toast, iconeInfo, valeurManquante, confirmer, dialogue } from '../../os/ui.js';
+import { crayonGrise } from '../achatscommun/crayon.js';
+import { feuilleCommune } from '../achatscommun/feuille-commune.js';
+import { BULLE_ETIQUETTES_ABSENTES, MESSAGE_ARTICLE_QUITTE_LISTE, MESSAGE_ETIQUETTE_POSEE, MESSAGE_ETIQUETTE_REMISE, messageEtiquetteNonRemise, nomCrayonEtiquette, PHRASE_CHOIX_FOURNISSEUR,
+  phraseRapprochee, phraseRefusEtiquette, phraseSansEtiquette, TITRE_FENETRE_ETIQUETTE } from '../achatscommun/nature-ligne.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
@@ -54,7 +58,7 @@ import { periodeAchats } from '../achatscommun/periode.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
 import { PHRASE_ATTENTE_SUPABASE, PHRASE_ENCORE_EN_COURS, jouerPasse, resultatPasse, phraseCout, phraseAttente, phraseDejaEnCours, phraseErreurPasse, passeTenue, passeAbandonnee, PHRASE_ATTENTE_DEBUT, PHRASE_DEMANDE_ARRETEE_AILLEURS, PHRASE_VERIFIER, TEXTE_BOUTON_EN_COURS, TEXTE_PAS_UN_ARTICLE, TEXTE_INTERROMPUE, BULLE_COUT_CONVERTI, BULLE_COUT_INCONNU, POLL_ETAT_MS } from './suggestions-ia.js';
-import { annulerRefusSuggestion, oublierRefus, creerArticleReference, demanderSuggestions, suggestionsParLaPorte, dissocierRapprochement, marquerSansEquivalent, renommerReference, validerRapprochement } from './actions.js';
+import { annulerRefusSuggestion, oublierRefus, creerArticleReference, demanderSuggestions, suggestionsParLaPorte, dissocierRapprochement, marquerSansEquivalent, renommerReference, validerRapprochement, choisirNatureArticle } from './actions.js';
 import { remettreDissocie, remettreRefus, resultatDeSortie, sortirArticles } from './sorties.js';
 import { cibleDeRapprochement } from './rapprochement-logique.js';
 import { surArticlesModifies } from './articles-modifies.js';
@@ -68,7 +72,7 @@ import { construireArbre, estSuggere, groupesDe, idsDansLeFiltre, moinsChersDe, 
 import { exporterListe } from './export.js';
 import { LIBELLE_HAUSSE, BULLE_MONTANT, lireDetailsHausse, celluleHausse, exportHausse } from '../achatscommun/hausse-an.js';
 import { TEXTES_AVOIR, lireAvoirsListe, celluleAvoirListe } from '../achatscommun/negociation-fournisseur-avoir.js';
-import { ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
+import { ecritDansListe, ecritHorsListe, ecritRefusOublie, ecritRepris, ecritSansEquivalent, ecritsEnchaines, ecritSortis, ecritValides, relireJusquaVoir } from './relecture.js';
 
 export const TITRE = 'Articles';
 // 30/11/2026 (Jérôme) : l'explication n'est plus un paragraphe sous le titre, mais une icône ⓘ juste après le titre (texte court, 20 mots au plus).
@@ -561,7 +565,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const cellules = {
       article: (x, enfant, o) => h('td', { dataset: { libelle: 'Article fournisseur' } },
         h('div', { class: `arbre-nom${enfant ? ' arbre-enfant' : ''}` },
-          h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant, o.hors)))),
+          h('span', { class: 'arbre-marge', 'aria-hidden': 'true' }, enfant ? '↳' : ''), h('div', {}, nomArticle(x, enfant, o.hors)), crayonEtiquette(x))),
       fournisseur: (x) => h('td', { dataset: { libelle: 'Fournisseur' }, title: libelleAvecSurvol(x.article.fournisseurs?.nom_court, x.fournisseur).titre || null }, x.fournisseurAffiche),
       prix: (x, enfant, o) => h('td', { class: 'montant', dataset: { libelle: 'Dernier prix HT', role: 'prix-article' } }, (x.etat === 'valide' && x.reference && estLienValide(x, x.reference.id)) || estSuggere(x) ? prixValide(x, o.moinsCher) : (prixAvecUnite(x.stats.dernierPrix, x.article.unite, { libelle: 'Dernier prix HT' }) ?? ouManque(euros(x.stats.dernierPrix), BULLES_ARTICLES.prix, 'Dernier prix HT'))),
       achete: (x) => h('td', { class: 'montant cellule-achete', dataset: { libelle: libelleAchete() } }, h('span', { class: 'texte-achete' }, acheteOuManque(texteAchete(x)))),
@@ -1152,6 +1156,109 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       if (vivant) { if (!r.erreur) toast(r.texte, { duree: 6000 }); else { ecrireErreurAction(r.texte); relireSiBesoin(r.erreurBrute); } }
     } finally {
       verrou = false;
+    }
+    if (vivant) void chargerApres(ecrit);
+  }
+
+  /**
+   * LF-c (16/12/2026) : le crayon ✎ « Article » d'une ligne d'article de fournisseur (simple ou dépliée ; jamais sur la ligne d'un article interne). Un clic n'ouvre pas la fiche
+   * et ne coche pas la ligne (surOuverture ignore les boutons). Base Supabase, ou étiquettes illisibles : crayon grisé, bulle « Pas encore possible avec cette base. ».
+   */
+  function crayonEtiquette(x) {
+    const nom = nomCrayonEtiquette(x.designationAffichee);
+    if (donnees?.baseSupabase === true || donnees?.naturesLues !== true) {
+      const b = crayonGrise(BULLE_ETIQUETTES_ABSENTES, nom, { action: 'etiquette-article' });
+      b.classList.add('crayon-etiquette');
+      return b;
+    }
+    return h('button', { type: 'button', class: 'bouton-icone crayon crayon-etiquette', 'aria-label': nom, title: 'Étiquette « Article »', dataset: { action: 'etiquette-article' },
+      onclick: () => { void ouvrirEtiquette(x); } }, icone('pencil', { taille: 14 }));
+  }
+
+  /**
+   * LF-c : fenêtre « Étiquette de l’article » : la même rangée que le crayon d'une ligne de facture (LF-a : case + pilule « Article », mêmes phrases).
+   * Case changée + « Enregistrer » : UN appel à la porte (`choisir_nature`, 'frais' pour « pas un article », valeur de stockage jamais affichée). Retirée : l'article quitte la liste,
+   * message avec « Annuler » (8 s) qui remet l'étiquette. Refus : phrase rouge dans la fenêtre, qui reste ouverte. Case inchangée : « Enregistrer » grisé, rien n'est envoyé.
+   * Article rangé dans un article interne (validé, « sans équivalent ») ou en suggestion de l'IA, case cochée : grisée avec la phrase commune (A-9 de LF-a).
+   */
+  async function ouvrirEtiquette(x) {
+    if (verrou) return;
+    feuilleCommune();
+    const id = x.article.id;
+    const sans = donnees?.pasArticles instanceof Map ? donnees.pasArticles.get(id) ?? null : null;
+    const initiale = !sans;
+    const grisee = initiale && aUnRapprochement(x);
+    let saisie = initiale;
+    let boutons = [];
+    const erreurFenetre = h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'etiquette' }, hidden: true });
+    const phrases = h('div', { class: 'corr-etiquette-phrases' });
+    const majFenetre = () => {
+      const raison = !saisie && sans ? phraseSansEtiquette(sans) : null;
+      phrases.replaceChildren(...[
+        grisee ? h('p', { class: 'aide', dataset: { role: 'etiquette-rapprochee' } }, phraseRapprochee(x.reference?.nom)) : null,
+        raison ? h('p', { class: 'aide', dataset: { role: 'raison-sans-etiquette' } }, raison) : null,
+        h('p', { class: 'aide', dataset: { role: 'etiquette-portee' } }, PHRASE_CHOIX_FOURNISSEUR)].filter(Boolean));
+      if (boutons[1]) boutons[1].disabled = saisie === initiale;
+    };
+    const coche = h('input', { type: 'checkbox', disabled: grisee, 'aria-label': 'Étiquette « Article »', dataset: { role: 'saisie-etiquette' },
+      onchange: (e) => { saisie = e.target.checked; erreurFenetre.hidden = true; majFenetre(); } });
+    coche.checked = initiale;
+    const contenu = h('div', { class: 'fenetre-etiquette', dataset: { role: 'fenetre-etiquette' } },
+      h('p', { class: 'fe-ligne', title: x.article.designation, dataset: { role: 'designation-etiquette' } }, x.designationAffichee),
+      h('p', { class: 'aide fe-ligne', title: x.fournisseur, dataset: { role: 'fournisseur-etiquette' } }, x.fournisseur),
+      h('div', { class: 'corr-etiquette', dataset: { role: 'rangee-etiquette' } }, h('span', { class: 'etiquette' }, 'Étiquette'),
+        h('div', { class: 'corr-etiquette-choix' }, h('label', { class: 'corr-etiquette-case' }, coche, h('span', { class: 'etiquette-article' }, 'Article')), phrases, erreurFenetre)));
+    let fait = null;
+    const enregistrer = async () => {
+      if (saisie === initiale || verrou) return saisie === initiale;
+      verrou = true;
+      for (const b of boutons) b.disabled = true;
+      coche.disabled = true;
+      try {
+        await choisirNatureArticle(id, saisie ? 'article' : 'frais');
+        fait = saisie;
+        return true;
+      } catch (e) {
+        erreurFenetre.textContent = phraseRefusEtiquette(e); erreurFenetre.hidden = false;
+        relireSiBesoin(e);
+        return false;
+      } finally {
+        verrou = false;
+        if (fait === null) { boutons[0].disabled = false; coche.disabled = grisee; majFenetre(); }
+      }
+    };
+    // Sous Entrée, comme le crayon d'une facture : « Enregistrer ».
+    contenu.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName !== 'BUTTON' && !boutons[1]?.disabled) { e.preventDefault(); boutons[1].click(); } });
+    await dialogue({ titre: TITRE_FENETRE_ETIQUETTE, contenu, classe: 'dialogue-etiquette-article',
+      boutons: [{ libelle: 'Annuler', valeur: null }, { libelle: 'Enregistrer', valeur: true, style: 'principal', desactive: true, avantFermeture: enregistrer }],
+      auMontage: ({ boutons: b }) => { boutons = b; b[1].dataset.action = 'enregistrer-etiquette'; majFenetre(); },
+      peutFermer: () => !verrou });
+    if (fait === null || !vivant) return;
+    if (fait === false) {
+      // L'article quitte la liste (et ses compteurs, menu compris) ; « Annuler » le remet tel qu'il était lu.
+      const article = (donnees?.articles ?? []).find((a) => a.id === id) ?? null;
+      const lignes = (donnees?.lignes ?? []).filter((l) => l.article_fournisseur_id === id);
+      selection = selection.filter((s) => s !== id);
+      let annule = false;
+      toast(MESSAGE_ARTICLE_QUITTE_LISTE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { if (!annule && article) { annule = true; void remettreEtiquette(article, lignes); } } } });
+      void chargerApres(ecritHorsListe(id));
+    } else {
+      toast(MESSAGE_ETIQUETTE_POSEE, { duree: 6000 });
+      const article = (donnees?.articles ?? []).find((a) => a.id === id);
+      void chargerApres(article ? ecritDansListe(article) : null);
+    }
+  }
+  /** LF-c : « Annuler » du retrait : l'étiquette « Article » revient (choix d'une personne : « article »), l'article revient dans la liste. */
+  async function remettreEtiquette(article, lignes) {
+    ecrireErreurAction('');
+    let ecrit = null;
+    try {
+      await choisirNatureArticle(article.id, 'article');
+      ecrit = ecritDansListe(article, lignes);
+      if (vivant) toast(MESSAGE_ETIQUETTE_REMISE, { duree: 6000 });
+    } catch (e) {
+      if (vivant) { ecrireErreurAction(messageEtiquetteNonRemise(e)); relireSiBesoin(e); }
+      return;
     }
     if (vivant) void chargerApres(ecrit);
   }

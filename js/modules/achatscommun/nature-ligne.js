@@ -68,3 +68,19 @@ export function phraseSansEtiquette({ origine, raison } = {}) {
   const phrase = mot ? `Pas un article d’après le tri automatique : la désignation commence par « ${mot[1]} ».` : `Pas un article d’après le tri automatique : ${r}.`;
   return filet(phrase, 'Pas un article d’après le tri automatique.');
 }
+
+/** Refus de la porte au changement de l'étiquette : la phrase du serveur, ou le repli quand elle n'est pas utilisable (réseau, réponse technique). Partagé par la facture et la liste Articles. */
+const CODES_TECHNIQUES = new Set(['reseau', 'refus', 'reponse', 'reponse_inattendue', 'config', 'connexion', 'mode_test']);
+export const phraseRefusEtiquette = (e) => (!e?.message || CODES_TECHNIQUES.has(e?.code) ? PHRASE_CHANGEMENT_IMPOSSIBLE : e.message);
+
+// LF-c (16/12/2026) : le crayon ✎ « Article » de la liste Articles (même case, mêmes phrases que la fenêtre du crayon d'une facture).
+/** Titre de la fenêtre ouverte par le crayon d'une ligne de la liste Articles. */
+export const TITRE_FENETRE_ETIQUETTE = 'Étiquette de l’article';
+/** Nom accessible du crayon d'une ligne de la liste Articles. */
+export const nomCrayonEtiquette = (designation) => `Étiquette « Article » : ${String(designation ?? '').trim()}`;
+/** Message (avec « Annuler ») quand l'étiquette est retirée depuis la liste Articles : l'article quitte la liste. */
+export const MESSAGE_ARTICLE_QUITTE_LISTE = 'Étiquette « Article » retirée : cet article quitte la liste. Il reste sur ses factures.';
+/** « Annuler » du message ci-dessus : l'étiquette est remise. */
+export const MESSAGE_ETIQUETTE_REMISE = 'Étiquette « Article » remise : l’article revient dans la liste.';
+/** « Annuler » a échoué : la phrase du refus suit (phrase du serveur ou repli). */
+export const messageEtiquetteNonRemise = (e) => `L’étiquette « Article » n’a pas pu être remise. ${phraseRefusEtiquette(e)}`;

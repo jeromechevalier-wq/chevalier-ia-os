@@ -12,14 +12,12 @@ import {
 } from './corrections-logique.js';
 import { ligneBloquee, permisSurLigneBloquee } from '../achatscommun/correction-suivis.js';
 import { boutonCrayon, crayonGrise, gererTouches, morceauxValeurLue } from '../achatscommun/crayon.js';
-import { phraseSansEtiquette, phraseRapprochee, PHRASE_CHOIX_FOURNISSEUR, MESSAGE_ETIQUETTE_POSEE, MESSAGE_ETIQUETTE_RETIREE, PHRASE_CHANGEMENT_IMPOSSIBLE, BULLE_ETIQUETTES_PANNE,
+import { phraseSansEtiquette, phraseRapprochee, PHRASE_CHOIX_FOURNISSEUR, MESSAGE_ETIQUETTE_POSEE, MESSAGE_ETIQUETTE_RETIREE, phraseRefusEtiquette, BULLE_ETIQUETTES_PANNE,
   BULLE_ETIQUETTES_ABSENTES, BULLE_LIGNE_NON_RELIEE } from '../achatscommun/nature-ligne.js';
 
 const VIDES = new Set(['', '–', '-', '—']);
 
-/** LF-a : un refus de la case « Article » dit sa phrase ; une panne technique dit le repli (jamais un message technique). */
-const CODES_TECHNIQUES = new Set(['reseau', 'refus', 'reponse', 'reponse_inattendue', 'config', 'connexion', 'mode_test']);
-const phraseRefusEtiquette = (e) => (!e?.message || CODES_TECHNIQUES.has(e?.code) ? PHRASE_CHANGEMENT_IMPOSSIBLE : e.message);
+// LF-a : un refus de la case « Article » dit sa phrase ; une panne technique dit le repli (`phraseRefusEtiquette`, partagée avec la liste Articles depuis LF-c).
 
 /**
  * `page` (donnée par l'Examiner) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), rouvrir(), gestes(), choisirNature(articleId, nature), surSirenCorrige() }.

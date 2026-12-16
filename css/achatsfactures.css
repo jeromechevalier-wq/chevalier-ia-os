@@ -241,15 +241,8 @@ html body .tableau-serre:not(.tableau-tres-serre) table.tableau-lignes td.montan
 .corr-historique[open] > summary { margin-bottom: var(--esp-3); }
 html body .corr-historique table.corr-tableau-historique th, html body .corr-historique table.corr-tableau-historique td { padding: var(--esp-2); font-size: var(--fs-menu); white-space: normal; vertical-align: top; overflow-wrap: anywhere; }
 
-/* LF-a (16/12/2026) : la case « Article » du crayon d'une ligne (sous la grille, avant les boutons) et la ligne d'état « Étiquette « Article » : – ⓘ ».
-   La pilule « Article » elle-même est dans achatscommun.css (partagée avec la liste Articles). Couleurs : celles du thème (clair et sombre). */
-.corr-etiquette { display: flex; align-items: flex-start; gap: var(--esp-3); }
-.corr-etiquette > .etiquette { flex: none; min-width: 80px; min-height: 18px; line-height: 20px; }
-.corr-etiquette-choix { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
-.corr-etiquette-case { display: inline-flex; align-items: center; gap: var(--esp-2); cursor: pointer; }
-.corr-etiquette-case .etiquette-article { margin-left: 0; }
-.corr-etiquette-case input:disabled, .corr-etiquette-case input:disabled + .etiquette-article { opacity: .5; cursor: not-allowed; }
-.corr-etiquette-phrases p, .corr-etiquette-choix .erreur { margin: 0; }
+/* LF-a (16/12/2026) : la ligne d'état « Étiquette « Article » : – ⓘ ». La rangée « Étiquette » du crayon et la pilule « Article » sont dans achatscommun.css
+   (partagées avec la liste Articles depuis LF-c). Couleurs : celles du thème (clair et sombre). */
 .examiner-bloc .etat-etiquettes { display: flex; align-items: center; gap: var(--esp-1); margin: 0 0 var(--esp-2); }
 
 /* Brique A (15/12/2026, migration 105) : le bloc « Historique » de la fiche d'une facture (dessin 01, partie 3). Bloc repliable commun ; couleurs des thèmes seulement (clair et sombre). */

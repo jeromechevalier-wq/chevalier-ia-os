@@ -323,3 +323,14 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .fa-contenu-edition { justify-content: flex-end; }
 .fa-contenu-champ { display: inline-flex; align-items: center; white-space: nowrap; }
 .fa-champ-contenu { inline-size: 6em; text-align: right; }
+
+/* LF-c (16/12/2026) : le crayon ✎ « Article » à la fin de la case « Article fournisseur » (petit, gris, ne fait pas élargir la colonne : largeurs fixes) et sa fenêtre.
+   Couleurs : celles du thème (clair et sombre). */
+.arbre-nom .crayon-etiquette { flex: none; width: 20px; height: 20px; min-height: 20px; padding: 0; display: inline-flex; align-items: center; justify-content: center; color: var(--texte2); background: none; border: 0; }
+.arbre-nom .crayon-etiquette:hover:not(:disabled), .arbre-nom .crayon-etiquette:focus-visible { color: var(--texte); }
+.arbre-nom .crayon-etiquette.crayon-grise { opacity: .45; cursor: not-allowed; }
+.arbre-nom .crayon-etiquette.crayon-grise:hover, .arbre-nom .crayon-etiquette.crayon-grise:focus-visible, .arbre-nom .crayon-etiquette.crayon-grise.ouvert { opacity: 1; }
+.fenetre-etiquette { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; }
+.fenetre-etiquette > p { margin: 0; }
+.fenetre-etiquette .fe-ligne { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fenetre-etiquette .corr-etiquette { margin-top: var(--esp-2); }
