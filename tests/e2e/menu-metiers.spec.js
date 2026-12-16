@@ -34,7 +34,8 @@ const ligne = (id, art, date, prix) => ({ ligne_id: id, facture_id: `fp-${id}`, 
 // Deux hausses (h1, h3) et une baisse (h2), dans les 12 derniers mois.
 const LIGNES_PRIX = () => [ligne('1', 'h1', ilYA(60), 100), ligne('2', 'h1', ilYA(10), 110), ligne('3', 'h2', ilYA(60), 100), ligne('4', 'h2', ilYA(10), 90), ligne('5', 'h3', ilYA(59), 100), ligne('6', 'h3', ilYA(9), 130)];
 
-/** Faux réseau : chaque table répond ses lignes, filtrées comme le ferait la base (eq, is, in, gt). `options` : { factures, panne, aTraiter (lignes de v_hausses_a_traiter), sansATraiter (vue absente) }. */
+/** Faux réseau : chaque table répond ses lignes, filtrées comme le ferait la base (eq, is, in, gt). `options` : { factures, panne, aTraiter (lignes de v_hausses_a_traiter), sansATraiter (vue absente),
+ *  compteursServeur (P2 : réponse de l'action `compteurs_menu`, { <clé>: n | null } ; absent = porte d'avant, 404) }. */
 async function poserBase(page, options = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE());
   await page.addInitScript((d) => {
@@ -51,11 +52,17 @@ async function poserBase(page, options = {}) {
       return true;
     };
     window.__accesBase = {
+      compteursMenu: Boolean(d.compteursServeur), // P2 : ce faux réseau connaît l'action `compteurs_menu` (sinon, les lectures d'avant, comme les autres tests)
       jeton: 'jeton-fictif',
       claims: { role: 'authenticated', espace_base: 'espace-essai' },
-      fetchImpl: async (url) => {
+      fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
-        window.__requetes.push({ chemin: u.pathname, select: u.searchParams.get('select') });
+        window.__requetes.push({ chemin: u.pathname, select: u.searchParams.get('select'), corps: init.body ? JSON.parse(init.body) : null });
+        // PERF1 · P2 : la porte qui connaît l'action `compteurs_menu` (option `compteursServeur`) ; sans elle, 404 (porte d'avant) et l'écran lit module par module, comme avant.
+        if (u.pathname === '/action/compteurs_menu' && d.compteursServeur) {
+          const demandees = JSON.parse(init.body).cles;
+          return rep({ ok: true, compteurs: Object.fromEntries(demandees.filter((k) => k in d.compteursServeur).map((k) => [k, d.compteursServeur[k]])) });
+        }
         if (!u.pathname.startsWith('/rest/v1/')) return rep({ message: 'inconnu' }, 404);
         if (d.panne) return rep({ message: 'panne simulée' }, 500);
         const nom = u.pathname.replace('/rest/v1/', '');
@@ -279,6 +286,42 @@ test('10 lecture en échec : aucun compteur n\'est montré', async ({ page }, in
   await expect(menu(page).locator('[data-role="compteur-menu"]:visible')).toHaveCount(0);
   await expect(menu(page).locator('[data-role="compteur-menu"]')).toHaveCount(4);
   await capturer(page, info, '10-erreur-rien');
+});
+
+// PERF1 · P2 (16/12/2026) : les chiffres du menu en UN appel à la porte (action `compteurs_menu`) ; les tests ci-dessus gardent la porte d'avant (404) et vérifient le repli.
+/** Lectures de tables faites POUR les compteurs du menu (les colonnes qu'ils lisent) : il n'en faut plus aucune quand la porte connaît l'action. */
+const LECTURES_COMPTEURS = (r) => (r.chemin === '/rest/v1/factures' && r.select === 'id') || (r.chemin === '/rest/v1/articles_fournisseur' && r.select === 'id')
+  || ['/rest/v1/rapprochements_articles', '/rest/v1/v_hausses_a_traiter', '/rest/v1/v_courrier_compteurs', '/rest/v1/v_negociations_etats', '/rest/v1/v_negociations', '/rest/v1/v_discussions'].includes(r.chemin);
+const SERVEUR = { 'achats.factures-a-examiner': 6, 'achats.hausses-a-traiter': 2, 'achats.negociations-fournisseurs': 3, 'achats.articles-suggestions': 5 };
+
+test('P2.1 au montage du menu : UNE requête /action/compteurs_menu pour tous les compteurs, aucune lecture de table pour eux ; les chiffres du serveur s’affichent', async ({ page }, info) => {
+  test.skip(estTelephone(page), 'ordinateur seulement (pas de version téléphone, décision du 01/12/2026)');
+  await poserBase(page, { compteursServeur: SERVEUR });
+  await ouvrir(page, 'reglages');
+  await expect(compteur(page, 'achatsfactures/liste/a-examiner')).toContainText('6');
+  await expect(compteur(page, 'tableauachats/prix-en-hausse')).toContainText('2');
+  await expect(compteur(page, 'achatsfournisseurs/liste/negociations')).toContainText('3');
+  await expect(compteur(page, 'achatsarticles/liste/suggestions')).toContainText('5');
+  await attendreCalme(page);
+  const requetes = await page.evaluate(() => window.__requetes);
+  const actions = requetes.filter((r) => r.chemin === '/action/compteurs_menu');
+  expect(actions).toHaveLength(1);
+  expect([...actions[0].corps.cles].sort()).toEqual(Object.keys(SERVEUR).sort());
+  expect(requetes.filter(LECTURES_COMPTEURS)).toEqual([]);
+  await capturer(page, info, 'P2.1-un-seul-appel');
+});
+
+test('P2.2 compteur inconnu du serveur (null) : pastille vide, jamais 0 ni ✓ ; les autres chiffres restent', async ({ page }, info) => {
+  test.skip(estTelephone(page), 'ordinateur seulement (pas de version téléphone, décision du 01/12/2026)');
+  await poserBase(page, { compteursServeur: { ...SERVEUR, 'achats.hausses-a-traiter': null, 'achats.articles-suggestions': 0 } });
+  await ouvrir(page, 'reglages');
+  await expect(compteur(page, 'achatsfactures/liste/a-examiner')).toContainText('6');
+  await expect(compteur(page, 'achatsarticles/liste/suggestions')).toHaveText(/^✓/); // 0 = coche verte
+  await attendreCalme(page);
+  await expect(compteur(page, 'tableauachats/prix-en-hausse')).toBeHidden();
+  await expect(entree(page, 'tableauachats/prix-en-hausse')).toHaveAttribute('data-compteur', '');
+  expect((await page.evaluate(() => window.__requetes)).filter(LECTURES_COMPTEURS)).toEqual([]); // pas de « seconde chance » par les anciennes lectures
+  await capturer(page, info, 'P2.2-pastille-vide');
 });
 
 test('11 menu replié = les mêmes entrées que le menu élargi, « à venir » comprises (décision de Jérôme du 02/12/2026) ; sur une fenêtre de 1440 x 800 toutes les icônes sont atteignables et le bouton du compte reste visible', async ({ page }, info) => {

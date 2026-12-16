@@ -179,9 +179,19 @@ export const OUTILS_ECRITURE = [
     id, fait: z.boolean().optional().describe('Défaut true.'),
   }, metier.terminerLivrableProjet),
 
-  outil('ajouter_facture', "Disponible seulement si l'option « Suivi des paiements » est allumée dans cet espace (lire_reglages, configuration.options). Ajoute une facture à un projet (une ligne par échéance : 30 % à la commande, 30 % en cours, 40 % à la fin = trois factures). montant en euros (> 0), libelle (ex. « Acompte 30 % »), dateEnvoi. Avec datePaiement, la facture est créée déjà payée. La clôture du projet attend que toutes soient payées ou abandonnées.", {
+  outil('ajouter_facture', "Disponible seulement si l'option « Suivi des paiements » est allumée dans cet espace (lire_reglages, configuration.options). Ajoute une facture à un projet (une ligne par échéance : 30 % à la commande, 30 % en cours, 40 % à la fin = trois factures). montant en euros (> 0), libelle (ex. « Acompte 30 % »), dateEnvoi (date d'envoi de la facture AU CLIENT : l'échéance de paiement part de cette date). Facultatifs : dateDemande (date où la facture a été demandée à la société qui facture ; sans dateEnvoi, la ligne est « Demandée »), sansFacture: true pour un paiement sans facture (paiement direct, abonnement payé par le client). Avec datePaiement, la facture est créée déjà payée. La clôture du projet attend que toutes soient payées ou abandonnées.", {
     projetId: id, montant: z.number().positive().max(1e7), libelle: z.string().max(200).optional(), dateEnvoi: jour.optional(), datePaiement: jour.optional(),
+    dateDemande: jour.optional().describe('Facultatif : date où la facture a été demandée à la société qui facture.'),
+    sansFacture: z.boolean().optional().describe('Facultatif : true pour un paiement sans facture (paiement direct) ; n’envoie rien sinon.'),
   }, metier.ajouterFacture),
+
+  outil('noter_facture_envoyee', "Disponible seulement si l'option « Suivi des paiements » est allumée dans cet espace (lire_reglages, configuration.options). Note qu'une facture à payer a été envoyée au client (dateEnvoi, date du jour par défaut) : l'échéance de paiement part de cette date. Si la facture avait déjà une date d'envoi, elle est REMPLACÉE (et l'échéance avec elle). Refusé pour une facture payée, abandonnée ou un paiement sans facture, et avant la date de demande.", {
+    projetId: id, factureId: id, dateEnvoi: jour.optional(),
+  }, metier.noterFactureEnvoyee),
+
+  outil('modifier_facture', "Disponible seulement si l'option « Suivi des paiements » est allumée dans cet espace (lire_reglages, configuration.options). Modifie les étapes d'une facture (seuls les champs donnés changent) : dateDemande (date où la facture a été demandée à la société qui facture ; null pour l'effacer) et sansFacture (true : paiement sans facture, la date de demande est alors effacée ; false : c'est une facture). Une facture déjà envoyée au client ne devient pas un paiement sans facture : dans le même appel, donne aussi dateEnvoi: null pour effacer sa date d'envoi (seule valeur acceptée ; pour poser une date d'envoi, utilise noter_facture_envoyee). Une facture abandonnée ne se modifie pas ; le montant ne change jamais par cet outil.", {
+    projetId: id, factureId: id, dateDemande: jour.nullable().optional(), sansFacture: z.boolean().optional(), dateEnvoi: z.null().optional(),
+  }, metier.modifierFacture),
 
   outil('marquer_facture_payee', "Disponible seulement si l'option « Suivi des paiements » est allumée dans cet espace (lire_reglages, configuration.options). Marque une facture payée (date du jour par défaut ; une facture se paie en entier : le montant, s'il est donné, doit être celui de la facture, sinon l'outil refuse) : elle compte alors dans le chiffre d'affaires encaissé du mois du paiement, avec son événement « Encaissement ». Une facture payée en deux fois se sépare en deux lignes.", {
     projetId: id, factureId: id, datePaiement: jour.optional(), montant: z.number().positive().max(1e7).optional().describe('Facultatif. Doit être égal au montant de la facture (une facture se paie en entier) ; une autre somme est refusée.'),

@@ -178,7 +178,8 @@ describe('Retour (01/11/2026) : « Vocabulaire » et « Connecter mon ChatGPT »
   });
   test('R3 (mot « ChatGPT », 01/11/2026) l’outil connecté s’appelle ChatGPT à l’écran : plus de « ton IA », « l’IA » ni « IA (MCP) » dans les textes visibles', () => {
     for (const f of ['js/modules/mcp/ecran.js', 'js/modules/mcp/index.js', 'js/modules/mcp/ecrans.js', 'js/modules/mcp/logique.js', 'js/modules/devis/vocabulaire-ecran.js', 'js/modules/devis/deploiement.js', 'js/os/journal.js', 'js/os/deploiement.js', 'js/os/registre.js']) {
-      assert.doesNotMatch(sansCommentaires(f).replaceAll('Chevalier IA', ''), /\bIA\b/, f);
+      // « Lecture IA » (R-C2, 16/12/2026) : le nom de la section des Réglages décidé par Jérôme (dessin q2 validé) ; il ne désigne pas l'outil connecté.
+      assert.doesNotMatch(sansCommentaires(f).replaceAll('Chevalier IA', '').replaceAll('Lecture IA', ''), /\bIA\b/, f);
     }
   });
 });

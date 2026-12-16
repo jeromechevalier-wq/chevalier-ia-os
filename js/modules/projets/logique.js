@@ -8,7 +8,7 @@ import {
   ecritureCreer, ecritureModifier, ecritureSupprimer, ecritureNoteDeDepart, evenements, modifierSiPatch, evenementCreation, evenementsDocuments,
   nettoyerEspaces, aujourdhuiParis, validerUrlGithub, validerUrlDossier, urlOuVide, normaliser, ajouterJours,
   planChangerEtape, planMarquerPerdue, formatEuros, configDe, TYPES_ACTIVITE, noteEpingleeAffaire, heriterTest,
-  FILTRE_TESTS_DEFAUT, modeTestsValide, testsCorrespond,
+  FILTRE_TESTS_DEFAUT, modeTestsValide, testsCorrespond, CALCULS, moisParis,
 } from '../crm/logique.js';
 
 const C = COLLECTIONS_PLAN;
@@ -212,10 +212,12 @@ export function archiverProjet(projet, archive, ctx) {
 // « clôturer avec impayé » abandonne les factures restantes. Une facture abandonnée ne compte jamais dans l'encaissé. Seules les factures PAYÉES comptent
 // dans l'objectif « chiffre d'affaires encaissé » (`CALCULS.ca_encaisse`, qui lit aussi les projets).
 
+/** Gris d'une facture abandonnée (décision de Jérôme du 16/12/2026 : « Abandonné » est gris partout, fiche projet comme écran Paiements). Une seule valeur. */
+export const COULEUR_ABANDONNEE = '#8d8993';
 export const STATUTS_FACTURE = [
   { id: 'a_payer', libelle: 'À payer', couleur: '#ecbc06' },
   { id: 'payee', libelle: 'Payée', couleur: '#3fbf7f' },
-  { id: 'abandonnee', libelle: 'Abandonnée', couleur: '#fd6455' },
+  { id: 'abandonnee', libelle: 'Abandonnée', couleur: COULEUR_ABANDONNEE },
 ];
 export const libelleStatutFacture = (id) => STATUTS_FACTURE.find((s) => s.id === id)?.libelle ?? id;
 
@@ -264,11 +266,16 @@ export function validerFacture(v = {}) {
   else if (montant > MONTANT_MAX) erreurs.montant = 'Ce montant est trop grand.';
   if (v.dateEnvoi && !estJour(v.dateEnvoi)) erreurs.dateEnvoi = 'La date d’envoi doit être au format AAAA-MM-JJ.';
   if (v.datePaiement && !estJour(v.datePaiement)) erreurs.datePaiement = 'La date de paiement doit être au format AAAA-MM-JJ.';
+  if (v.dateDemande && !estJour(v.dateDemande)) erreurs.dateDemande = 'La date de demande doit être au format AAAA-MM-JJ.';
   if (!erreurs.dateEnvoi && !erreurs.datePaiement && v.dateEnvoi && v.datePaiement && v.datePaiement < v.dateEnvoi) erreurs.datePaiement = 'Le paiement ne peut pas précéder l’envoi.';
+  if (!erreurs.dateEnvoi && !erreurs.dateDemande && v.dateEnvoi && v.dateDemande && v.dateEnvoi < v.dateDemande) erreurs.dateEnvoi = 'L’envoi au client ne peut pas précéder la demande de la facture.';
+  // `sansFacture: true` = la ligne DEVIENT un paiement sans facture (à l'ajout, ou à la modification quand elle ne l'était pas) : impossible si elle est déjà envoyée au client.
+  if (v.sansFacture === true && v.dateEnvoi) erreurs.sansFacture = MESSAGE_SANS_FACTURE_ENVOYEE;
   return erreurs;
 }
 
 const retour = (erreurs, extra = {}) => ({ erreurs, patch: {}, evenements: [], ...extra });
+export const MESSAGE_SANS_FACTURE_ENVOYEE = 'Cette facture est déjà envoyée au client : elle ne peut pas devenir un paiement sans facture. Efface d’abord sa date d’envoi.';
 export const MESSAGE_SUIVI_ETEINT = 'Le suivi des paiements est désactivé dans les réglages.';
 export const MESSAGE_PROJET_TERMINE = 'Ce projet est terminé : rouvre-le d’abord.';
 const suiviEteint = (ctx) => (suiviPaiementsActif(configDe(ctx)) ? null : retour({ factures: MESSAGE_SUIVI_ETEINT }));
@@ -280,8 +287,22 @@ function evenementEncaissement(projet, facture, ctx) {
 }
 
 /**
- * Ajoute une facture. `valeurs` : montant (obligatoire), libelle, dateEnvoi, datePaiement (une facture déjà payée : elle est créée « Payée »).
- * Rend { erreurs, patch, evenements, facture }.
+ * Étapes d'une facture (16/12/2026, accord de Jérôme) : deux champs FACULTATIFS, jamais écrits quand ils ne servent pas (une ancienne ligne reste telle quelle) :
+ *  - `dateDemande` (AAAA-MM-JJ) : la facture a été demandée à la société qui facture (pour Jérôme : AssertPro) ; `dateEnvoi` = envoyée au client ;
+ *  - `sansFacture: true` : un paiement sans facture (paiement direct, abonnement payé par le client) ; une telle ligne n'a pas de date de demande.
+ * Rend la facture avec ces deux champs posés ou retirés selon `valeurs` (une clé absente de `valeurs` ne change rien).
+ */
+function avecEtapes(facture, valeurs) {
+  const f = { ...facture };
+  if ('dateDemande' in valeurs) { if (valeurs.dateDemande) f.dateDemande = valeurs.dateDemande; else delete f.dateDemande; }
+  if ('sansFacture' in valeurs) { if (valeurs.sansFacture === true) f.sansFacture = true; else delete f.sansFacture; }
+  if (f.sansFacture) delete f.dateDemande; // pas de facture : rien à demander
+  return f;
+}
+
+/**
+ * Ajoute une facture. `valeurs` : montant (obligatoire), libelle, dateEnvoi, datePaiement (une facture déjà payée : elle est créée « Payée »),
+ * dateDemande et sansFacture (facultatifs, voir `avecEtapes`). Rend { erreurs, patch, evenements, facture }.
  */
 export function ajouterFacture(projet, valeurs, ctx) {
   { const eteint = suiviEteint(ctx); if (eteint) return eteint; }
@@ -289,36 +310,36 @@ export function ajouterFacture(projet, valeurs, ctx) {
   if (Object.keys(erreurs).length) return retour(erreurs);
   const payee = !!valeurs.datePaiement;
   if (!payee && estProjetTermine(projet)) return retour({ projet: MESSAGE_PROJET_TERMINE }); // un impayé ne se cache pas dans un projet terminé
-  const facture = {
+  const facture = avecEtapes({
     id: ctx.nouvelId('factures'),
     libelle: nettoyerEspaces(valeurs.libelle),
     montant: Math.round(lireMontant(valeurs.montant) * 100) / 100,
     dateEnvoi: valeurs.dateEnvoi || null,
     datePaiement: payee ? valeurs.datePaiement : null,
     statut: payee ? 'payee' : 'a_payer',
-  };
+  }, valeurs);
   const faits = [evenementProjet('facture_ajoutee', `Facture ajoutée : ${libelleFacture(facture)} (${formatEuros(facture.montant)})`, projet, ctx)];
   if (payee) faits.push(evenementEncaissement(projet, facture, ctx));
   return { erreurs: {}, patch: { factures: [...facturesDe(projet), facture] }, evenements: faits, facture };
 }
 
-/** Modifie une facture (libellé, montant, date d'envoi ; date de paiement si elle est payée). Une facture abandonnée ne se modifie pas. */
+/** Modifie une facture (libellé, montant, date d'envoi, date de demande, « pas de facture » ; date de paiement si elle est payée). Une facture abandonnée ne se modifie pas. */
 export function modifierFacture(projet, id, valeurs, ctx) {
   { const eteint = suiviEteint(ctx); if (eteint) return eteint; }
   const f = trouverFacture(projet, id);
   if (!f) return retour({ facture: 'Facture introuvable.' });
   if (f.statut === 'abandonnee') return retour({ facture: 'Une facture abandonnée ne se modifie pas.' });
   const suivante = { ...f, ...valeurs };
-  const erreurs = validerFacture({ ...suivante, datePaiement: f.statut === 'payee' ? suivante.datePaiement : null });
+  const erreurs = validerFacture({ ...suivante, datePaiement: f.statut === 'payee' ? suivante.datePaiement : null, sansFacture: valeurs.sansFacture === true && !f.sansFacture });
   if (f.statut === 'payee' && !suivante.datePaiement) erreurs.datePaiement = 'Une facture payée garde sa date de paiement : pour l’enlever, remets-la à payer.'; // sans date, elle sortirait du chiffre d’affaires
   if (Object.keys(erreurs).length) return retour(erreurs);
-  const nette = {
+  const nette = avecEtapes({
     ...f,
     libelle: nettoyerEspaces(suivante.libelle),
     montant: Math.round(lireMontant(suivante.montant) * 100) / 100,
     dateEnvoi: suivante.dateEnvoi || null,
     datePaiement: f.statut === 'payee' ? suivante.datePaiement : null,
-  };
+  }, valeurs);
   if (JSON.stringify(nette) === JSON.stringify(f)) return sansEffet;
   return { erreurs: {}, patch: { factures: remplacerFacture(projet, nette) }, evenements: [evenementProjet('facture_modifiee', `Facture modifiée : ${libelleFacture(nette)} (${formatEuros(nette.montant)})`, projet, ctx)], facture: nette };
 }
@@ -344,6 +365,21 @@ export function marquerFacturePayee(projet, id, { datePaiement = null, montant =
   delete payee.raison;
   delete payee.dateAbandon;
   return { erreurs: {}, patch: { factures: remplacerFacture(projet, payee) }, evenements: [evenementEncaissement(projet, payee, ctx)], facture: payee };
+}
+
+/** Note qu'une facture à payer a été envoyée au client (date du jour par défaut) : son échéance part de cette date. Rend { erreurs, patch, evenements, facture }. */
+export function noterFactureEnvoyee(projet, id, { dateEnvoi = null } = {}, ctx) {
+  { const eteint = suiviEteint(ctx); if (eteint) return eteint; }
+  const f = trouverFacture(projet, id);
+  if (!f) return retour({ facture: 'Facture introuvable.' });
+  if (f.statut !== 'a_payer') return retour({ facture: f.statut === 'payee' ? 'Cette facture est déjà payée.' : 'Cette facture est abandonnée : remets-la d’abord à payer.' });
+  if (f.sansFacture) return retour({ facture: 'Ce paiement n’a pas de facture : il n’y a rien à envoyer.' });
+  const jour = dateEnvoi || aujourdhuiParis(ctx.maintenant);
+  const erreurs = validerFacture({ montant: f.montant, dateEnvoi: jour, dateDemande: f.dateDemande });
+  if (Object.keys(erreurs).length) return retour(erreurs);
+  if (f.dateEnvoi === jour) return sansEffet;
+  const nette = { ...f, dateEnvoi: jour };
+  return { erreurs: {}, patch: { factures: remplacerFacture(projet, nette) }, evenements: [evenementProjet('facture_envoyee', `Facture envoyée au client : ${libelleFacture(nette)} (${formatEuros(nette.montant)})`, projet, ctx)], facture: nette };
 }
 
 /** Remet à payer une facture payée (erreur de saisie) ou abandonnée (le client finit par payer). */
@@ -376,6 +412,158 @@ export function supprimerFacture(projet, id, ctx) {
   const f = trouverFacture(projet, id);
   if (!f) return retour({ facture: 'Facture introuvable.' });
   return { erreurs: {}, patch: { factures: facturesDe(projet).filter((x) => x.id !== id) }, evenements: [evenementProjet('facture_supprimee', `Facture supprimée : ${libelleFacture(f)} (${formatEuros(f.montant)})`, projet, ctx)] };
+}
+
+// ---------------------------------------------------------------- écran « Paiements » (16/12/2026, dessin validé par Jérôme)
+// Toutes les factures de tous les projets dans un seul tableau. Règles simples, rien n'est écrit :
+//  - échéance = date d'envoi + délai de paiement (`reglages.delaiPaiementJours` s'il existe, 30 jours sinon : la valeur des conditions générales des devis) ;
+//  - « En retard » = facture à payer dont l'échéance est passée (avant aujourd'hui) ; sans date d'envoi, l'échéance est inconnue : jamais en retard ;
+//  - un mois montre les factures payées ce mois-là, les factures abandonnées ce mois-là, et les factures encore à payer envoyées ce mois-là ou avant
+//    (une facture en retard d'octobre reste visible en décembre : c'est celle qu'il faut voir) ; « Tous les mois » montre tout ;
+//  - les chiffres (cartes, total) ne comptent jamais les essais (`test: true`), comme tous les chiffres de l'appli (`sansTests`) ; les lignes d'essai restent visibles avec leur badge ;
+//  - « Reçu » réutilise EXACTEMENT `CALCULS.ca_encaisse` (même chiffre que l'objectif « Chiffre d'affaires encaissé »).
+
+export const DELAI_PAIEMENT_DEFAUT = 30;
+/**
+ * Société qui fait les factures (étape « Demandée à … », 16/12/2026) : réglage du CRM `societeFacturation` (Réglages > Affaires et projets > Options),
+ * lu comme `delaiPaiementJours`. Absent ou vide : un texte neutre, « la société de facturation ». Rend le nom nettoyé (60 caractères au plus) ou null.
+ */
+export const SOCIETE_FACTURATION_MAX = 60;
+export function societeFacturation(reglages) {
+  const v = reglages?.societeFacturation;
+  return typeof v === 'string' && nettoyerEspaces(v) ? nettoyerEspaces(v).slice(0, SOCIETE_FACTURATION_MAX) : null;
+}
+export const libelleDemande = (reglages) => `Demandée à ${societeFacturation(reglages) ?? 'la société de facturation'}`;
+export const libelleDemandeLe = (reglages) => `${libelleDemande(reglages)} le`;
+/** Bulle d'une ligne sans facture. */
+export const texteSansFacture = (reglages) => (societeFacturation(reglages) ? `Pas de facture ${societeFacturation(reglages)} pour ce paiement.` : 'Pas de facture pour ce paiement.');
+export const TOUS_LES_MOIS = 'tous';
+export const SANS_CLIENT = '__sans__';
+
+/** Délai de paiement en jours : `reglages.delaiPaiementJours` s'il est un entier de 0 à 365, sinon 30. */
+export function delaiPaiementJours(reglages) {
+  const v = reglages?.delaiPaiementJours;
+  const n = Number(v);
+  return v !== null && v !== undefined && v !== '' && Number.isInteger(n) && n >= 0 && n <= 365 ? n : DELAI_PAIEMENT_DEFAUT;
+}
+
+const jourValide = (j) => typeof j === 'string' && /^\d{4}-\d{2}-\d{2}/.test(j);
+const moisDe = (j) => (jourValide(j) ? j.slice(0, 7) : null);
+
+/** Échéance d'une facture (« AAAA-MM-JJ ») ou null sans date d'envoi lisible. */
+export const echeanceFacture = (f, delai = DELAI_PAIEMENT_DEFAUT) => (jourValide(f?.dateEnvoi) ? ajouterJours(f.dateEnvoi.slice(0, 10), delai) : null);
+
+/**
+ * État affiché d'une facture : 'payee', 'abandonnee', 'demandee' (à payer, demandée mais pas encore envoyée au client), 'retard' (à payer, échéance passée) ou 'a_payer'.
+ */
+export function etatPaiement(f, aujourdhui, delai = DELAI_PAIEMENT_DEFAUT) {
+  if (f?.statut === 'payee') return 'payee';
+  if (f?.statut === 'abandonnee') return 'abandonnee';
+  if (!f?.sansFacture && jourValide(f?.dateDemande) && !jourValide(f?.dateEnvoi)) return 'demandee';
+  const e = echeanceFacture(f, delai);
+  return e && aujourdhui && e < aujourdhui ? 'retard' : 'a_payer';
+}
+
+/** Pastilles de l'écran (dessin du 16/12/2026), dans l'ordre de la vie d'une facture : toujours un mot avec la couleur. */
+export const ETATS_PAIEMENT = Object.freeze([
+  { id: 'demandee', libelle: 'Demandée', symbole: '', couleur: '#8d8993' },
+  { id: 'a_payer', libelle: 'À payer', symbole: '⏱', couleur: '#ecbc06' },
+  { id: 'retard', libelle: 'En retard', symbole: '⚠', couleur: '#fd6455' },
+  { id: 'payee', libelle: 'Payé', symbole: '✓', couleur: '#3fbf7f' },
+  { id: 'abandonnee', libelle: 'Abandonné', symbole: '', couleur: COULEUR_ABANDONNEE },
+]);
+export const etatPaiementDe = (id) => ETATS_PAIEMENT.find((e) => e.id === id) ?? ETATS_PAIEMENT[1];
+/** Une ligne qui attend encore de l'argent (À recevoir) : demandée, à payer ou en retard. */
+export const attendPaiement = (etat) => etat === 'a_payer' || etat === 'retard' || etat === 'demandee';
+
+/**
+ * Lignes du tableau : une par facture de chaque projet (archivés compris : leurs factures payées comptent aussi dans l'encaissé).
+ * `client(projet)` rend { id, nom } (organisation, sinon personne) ou null.
+ * Rend [{ projetId, projetTitre, test, facture, libelle, montant, echeance, etat, client }].
+ */
+export function lignesPaiements(projets = [], { aujourdhui, delai = DELAI_PAIEMENT_DEFAUT, client = () => null } = {}) {
+  return (projets || []).flatMap((p) => facturesDe(p).map((f) => ({
+    projetId: p.id, projetTitre: p.titre ?? '', test: p.test === true, facture: f,
+    libelle: libelleFacture(f), montant: Number(f.montant) || 0,
+    echeance: echeanceFacture(f, delai), etat: etatPaiement(f, aujourdhui, delai), client: client(p) ?? null,
+  })));
+}
+
+/** La ligne appartient-elle au mois choisi (« AAAA-MM » ou TOUS_LES_MOIS) ? Voir la règle en tête de section. */
+export function ligneDuMois(l, mois) {
+  if (!mois || mois === TOUS_LES_MOIS) return true;
+  const f = l.facture || {};
+  // Une date manquante ne cache jamais une ligne (règle « on ne masque pas ») : payée sans date de paiement, abandonnée sans aucune date = visible dans tous les mois, avec « – » et ⓘ.
+  if (l.etat === 'payee') { const m = moisDe(f.datePaiement); return !m || m === mois; }
+  if (l.etat === 'abandonnee') { const m = moisDe(f.dateAbandon) ?? moisDe(f.dateEnvoi); return !m || m === mois; }
+  const envoi = moisDe(f.dateEnvoi) ?? moisDe(f.dateDemande);
+  return !envoi || envoi <= mois; // à payer : envoyée (ou demandée) ce mois-là ou avant ; sans aucune date, visible dans tous les mois (avec son ⓘ)
+}
+
+/** Filtre du tableau : mois et client (`clientId` vide = tous ; SANS_CLIENT = lignes sans client). */
+export function filtrerPaiements(lignes, { mois = TOUS_LES_MOIS, clientId = '' } = {}) {
+  return (lignes || []).filter((l) => ligneDuMois(l, mois)
+    && (!clientId || (clientId === SANS_CLIENT ? !l.client : l.client?.id === clientId)));
+}
+
+const RANG_ETAT = { retard: 0, a_payer: 1, demandee: 2, payee: 3, abandonnee: 4 };
+const dateDeTri = (l) => (l.etat === 'payee' ? l.facture?.datePaiement : l.etat === 'abandonnee' ? (l.facture?.dateAbandon || l.facture?.dateEnvoi) : l.etat === 'demandee' ? l.facture?.dateDemande : l.echeance) || '';
+/** Tri : en retard d'abord, puis à payer (échéance la plus proche d'abord, sans échéance à la fin), puis demandées (pas encore envoyées), puis payées (les plus récentes d'abord), puis abandonnées. */
+export function trierPaiements(lignes) {
+  return [...(lignes || [])].sort((a, b) => {
+    if (RANG_ETAT[a.etat] !== RANG_ETAT[b.etat]) return RANG_ETAT[a.etat] - RANG_ETAT[b.etat];
+    const da = dateDeTri(a);
+    const db = dateDeTri(b);
+    if (da !== db) {
+      if (!da) return 1;
+      if (!db) return -1;
+      const ordre = da < db ? -1 : 1;
+      return a.etat === 'payee' || a.etat === 'abandonnee' ? -ordre : ordre;
+    }
+    return String(a.libelle).localeCompare(String(b.libelle), 'fr');
+  });
+}
+
+const arrondi = (n) => Math.round(n * 100) / 100;
+/** Totaux des lignes (essais exclus) : { recu (payées), aRecevoir (à payer, retards et demandées compris), enRetard, total (reçu + à recevoir) }. Abandonnées : jamais comptées. */
+export function totauxPaiements(lignes, { mois = TOUS_LES_MOIS } = {}) {
+  // Une ligne payée sans date de paiement est montrée dans chaque mois, mais n'est comptée que dans « Tous les mois » (sinon elle compterait douze fois).
+  const reelles = (lignes || []).filter((l) => !l.test && !(l.etat === 'payee' && mois && mois !== TOUS_LES_MOIS && !moisDe(l.facture?.datePaiement)));
+  const somme = (etats) => arrondi(reelles.filter((l) => etats.includes(l.etat)).reduce((t, l) => t + l.montant, 0));
+  const recu = somme(['payee']);
+  const aRecevoir = somme(['a_payer', 'retard', 'demandee']);
+  return { recu, aRecevoir, enRetard: somme(['retard']), total: arrondi(recu + aRecevoir) };
+}
+
+/**
+ * « Reçu » de la carte : `CALCULS.ca_encaisse` tel quel (essais exclus, anciens encaissements des affaires compris) pour le mois choisi ;
+ * pour « Tous les mois », la somme de ce même calcul sur chaque mois où quelque chose a été encaissé.
+ */
+export function recuDuFiltre({ affaires = [], projets = [] } = {}, mois) {
+  const calculer = (m) => CALCULS.ca_encaisse.calculer({ affaires, projets }, m);
+  if (mois && mois !== TOUS_LES_MOIS) return arrondi(calculer(mois));
+  const tous = new Set([
+    ...(affaires || []).flatMap((a) => (a.encaissements || []).map((e) => (e.date ? moisParis(e.date) : null))), // une date d'encaissement d'affaire est un instant (Timestamp ou Date)
+    ...(projets || []).flatMap((p) => facturesDe(p).filter((f) => f.statut === 'payee').map((f) => moisDe(f.datePaiement))),
+  ].filter(Boolean));
+  return arrondi([...tous].reduce((s, m) => s + calculer(m), 0));
+}
+
+/** Part de « Reçu » qui vient des anciens encaissements notés sur les affaires (avant la 2.2) : ils n'ont pas de ligne dans le tableau. */
+export const recuHorsTableau = ({ affaires = [] } = {}, mois) => recuDuFiltre({ affaires, projets: [] }, mois);
+
+const moisSuivant = (m, sens) => {
+  let [a, n] = m.split('-').map(Number);
+  n += sens;
+  if (n === 0) { n = 12; a -= 1; } else if (n === 13) { n = 1; a += 1; }
+  return `${a}-${String(n).padStart(2, '0')}`;
+};
+/** Mois proposés dans la liste, du plus récent au plus ancien : du mois courant (ou d'un mois à venir déjà saisi) au plus ancien mois où une facture a été envoyée, payée ou abandonnée. */
+export function moisProposes(projets, moisCourant) {
+  const vus = [moisCourant, ...(projets || []).flatMap((p) => facturesDe(p).flatMap((f) => [moisDe(f.dateDemande), moisDe(f.dateEnvoi), moisDe(f.datePaiement), moisDe(f.dateAbandon)]))].filter(Boolean).sort();
+  const liste = [];
+  for (let m = vus.at(-1); m >= vus[0] && liste.length < 600; m = moisSuivant(m, -1)) liste.push(m);
+  return liste;
 }
 
 // ---------------------------------------------------------------- avancement et retard
@@ -938,6 +1126,7 @@ export const planRouvrirProjet = (projet, ctx) => planResultatProjet(projet.id, 
 export const planAjouterFacture = (projet, valeurs, ctx) => planResultatProjet(projet.id, ajouterFacture(projet, valeurs, ctx), ctx);
 export const planModifierFacture = (projet, id, valeurs, ctx) => planResultatProjet(projet.id, modifierFacture(projet, id, valeurs, ctx), ctx);
 export const planMarquerFacturePayee = (projet, id, options, ctx) => planResultatProjet(projet.id, marquerFacturePayee(projet, id, options, ctx), ctx);
+export const planNoterFactureEnvoyee = (projet, id, options, ctx) => planResultatProjet(projet.id, noterFactureEnvoyee(projet, id, options, ctx), ctx);
 export const planRemettreFactureAPayer = (projet, id, ctx) => planResultatProjet(projet.id, remettreFactureAPayer(projet, id, ctx), ctx);
 export const planAbandonnerFacture = (projet, id, raison, ctx) => planResultatProjet(projet.id, abandonnerFacture(projet, id, raison, ctx), ctx);
 export const planSupprimerFacture = (projet, id, ctx) => planResultatProjet(projet.id, supprimerFacture(projet, id, ctx), ctx);

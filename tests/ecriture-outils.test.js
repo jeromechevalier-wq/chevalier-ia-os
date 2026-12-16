@@ -655,7 +655,7 @@ describe('Outils des projets : mêmes règles que l’écran, avec audit et rest
   test('droits : lecture pour les trois profils, écriture pour le bibliothécaire et Claude Code, suppression pour Claude Code seul', async () => {
     const s = await demarrer();
     const noms = async (j) => (await (await s.brut(j, 'tools/list')).json()).result.tools.map((t) => t.name);
-    const ecriture = ['creer_projet', 'creer_projet_depuis_affaire', 'modifier_projet', 'changer_phase_projet', 'rouvrir_projet', 'archiver_projet', 'terminer_projet', 'ajouter_livrable_projet', 'terminer_livrable_projet', 'ajouter_facture', 'marquer_facture_payee', 'abandonner_facture'];
+    const ecriture = ['creer_projet', 'creer_projet_depuis_affaire', 'modifier_projet', 'changer_phase_projet', 'rouvrir_projet', 'archiver_projet', 'terminer_projet', 'ajouter_livrable_projet', 'terminer_livrable_projet', 'ajouter_facture', 'marquer_facture_payee', 'abandonner_facture', 'noter_facture_envoyee', 'modifier_facture'];
     const lecture = ['lister_projets', 'lire_projet', 'lister_modeles_projet'];
     const lecteur = await noms('lecteur'); const biblio = await noms('biblio'); const code = await noms('code');
     for (const o of lecture) assert.ok(lecteur.includes(o) && biblio.includes(o) && code.includes(o), o);
@@ -888,6 +888,46 @@ describe('Outils des projets : mêmes règles que l’écran, avec audit et rest
     ok(await s.appeler('biblio', 'abandonner_facture', { projetId: id, factureId: f.factureId, raison: 'Geste commercial' }));
     ok(await s.appeler('biblio', 'terminer_projet', { id }));
     assert.equal(s.doc('projets_projets', id).statut, 'termine');
+  });
+
+  test('B35 étapes de la facture (16/12/2026) : ajouter_facture avec dateDemande / sansFacture, noter_facture_envoyee, modifier_facture (mêmes règles que l’écran)', async () => {
+    const s = await avecModeles();
+    const { id } = ok(await s.appeler('biblio', 'creer_projet', { titre: 'Formation' }));
+    const demandee = ok(await s.appeler('biblio', 'ajouter_facture', { projetId: id, montant: 220, libelle: 'Formation', dateDemande: '2026-10-10' }));
+    const direct = ok(await s.appeler('biblio', 'ajouter_facture', { projetId: id, montant: 200, libelle: 'Paiement direct', sansFacture: true }));
+    const simple = ok(await s.appeler('biblio', 'ajouter_facture', { projetId: id, montant: 100 }));
+    const fac = (fid) => s.doc('projets_projets', id).factures.find((f) => f.id === fid);
+    assert.equal(fac(demandee.factureId).dateDemande, '2026-10-10');
+    assert.equal(fac(direct.factureId).sansFacture, true);
+    assert.equal('dateDemande' in fac(simple.factureId) || 'sansFacture' in fac(simple.factureId), false, 'sans ces paramètres, la ligne garde sa forme d’avant');
+    refuse(await s.appeler('lecteur', 'noter_facture_envoyee', { projetId: id, factureId: demandee.factureId }));
+    refuse(await s.appeler('biblio', 'noter_facture_envoyee', { projetId: id, factureId: demandee.factureId, dateEnvoi: '2026-10-01' }), /précéder la demande/);
+    refuse(await s.appeler('biblio', 'noter_facture_envoyee', { projetId: id, factureId: direct.factureId }), /pas de facture/);
+    ok(await s.appeler('biblio', 'noter_facture_envoyee', { projetId: id, factureId: demandee.factureId, dateEnvoi: '2026-10-12' }));
+    assert.equal(fac(demandee.factureId).dateEnvoi, '2026-10-12');
+    assert.ok(s.collections.crm_evenements.some((e) => e.type === 'facture_envoyee' && e.projetId === id));
+    refuse(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: simple.factureId }), /Rien à modifier/);
+    ok(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: simple.factureId, sansFacture: true }));
+    assert.equal(fac(simple.factureId).sansFacture, true);
+    ok(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: simple.factureId, sansFacture: false, dateDemande: '2026-10-11' }));
+    assert.deepEqual([fac(simple.factureId).sansFacture, fac(simple.factureId).dateDemande], [undefined, '2026-10-11']);
+    ok(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: simple.factureId, dateDemande: null }));
+    assert.equal('dateDemande' in fac(simple.factureId), false);
+    assert.equal(fac(simple.factureId).montant, 100, 'le montant ne change jamais par cette porte');
+    // refus au niveau de la porte (relecture du 16/12/2026)
+    refuse(await s.appeler('lecteur', 'modifier_facture', { projetId: id, factureId: simple.factureId, sansFacture: true }));
+    refuse(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: 'fantome', sansFacture: true }), /introuvable/);
+    refuse(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: simple.factureId, dateDemande: '12/12/2026' }));
+    refuse(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: demandee.factureId, sansFacture: true }), /déjà envoyée au client/);
+    assert.equal(fac(demandee.factureId).sansFacture, undefined, 'refusé : rien n’est écrit');
+    ok(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: demandee.factureId, sansFacture: true, dateEnvoi: null }));
+    assert.deepEqual([fac(demandee.factureId).sansFacture, fac(demandee.factureId).dateEnvoi], [true, null]);
+    const payee = ok(await s.appeler('biblio', 'ajouter_facture', { projetId: id, montant: 50, datePaiement: '2026-10-02' }));
+    refuse(await s.appeler('biblio', 'noter_facture_envoyee', { projetId: id, factureId: payee.factureId }), /déjà payée/);
+    const abandon = ok(await s.appeler('biblio', 'ajouter_facture', { projetId: id, montant: 60 }));
+    ok(await s.appeler('biblio', 'abandonner_facture', { projetId: id, factureId: abandon.factureId, raison: 'Geste commercial' }));
+    refuse(await s.appeler('biblio', 'noter_facture_envoyee', { projetId: id, factureId: abandon.factureId }), /abandonnée/);
+    refuse(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: abandon.factureId, dateDemande: '2026-10-11' }), /abandonnée/);
   });
 
   test('K3 lecture : lister_projets (filtres, avancement, facturation), lire_projet (clé « livrables », factures, fil), lister_modeles_projet (clé « livrables »)', async () => {

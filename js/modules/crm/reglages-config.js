@@ -202,6 +202,14 @@ function sectionOptions({ avecProjets = true } = {}) {
       onchange: async (e) => { await D.enregistrerReglages({ prenomCelebration: L.nettoyerEspaces(e.target.value) }); toast('Prénom enregistré'); } });
     const image = h('input', { type: 'text', class: 'champ', value: r.imageCelebration || '', placeholder: 'Adresse d’une image (facultatif)', 'aria-label': 'Image des célébrations', autocapitalize: 'off', spellcheck: false,
       onchange: async (e) => { await D.enregistrerReglages({ imageCelebration: L.nettoyerEspaces(e.target.value) }); toast('Image enregistrée'); } });
+    // Société qui fait les factures (écran Paiements, étape « Demandée à … », 16/12/2026) : facultatif ; vide, l'écran écrit « la société de facturation ».
+    const societe = h('div', { class: 'option-ligne', dataset: { ligne: 'societeFacturation' } },
+      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Société qui fait les factures'),
+        h('input', { type: 'text', class: 'champ', value: r.societeFacturation || '', placeholder: 'Facultatif', 'aria-label': 'Société qui fait les factures', maxlength: '60', dataset: { option: 'societeFacturation' },
+          onchange: async (e) => {
+            try { await D.enregistrerReglages({ societeFacturation: L.nettoyerEspaces(e.target.value) }); toast('Société enregistrée'); } catch (err) { console.warn(err); toast('Enregistrement impossible', { type: 'erreur' }); }
+          } })),
+      h('p', { class: 'aide' }, 'Écran Paiements : l’étape « Demandée à … ». Vide : « la société de facturation ».'));
     // Chez un client : « Utiliser le logo de mon espace » (cochée par défaut s'il y a un logo, grisée et décochée sinon) ; le logo est lu en direct dans la fiche de marque.
     const logo = estChezClient() ? logoEspace() : null;
     const utiliserLogo = logo && r.logoCelebration !== false;
@@ -215,6 +223,7 @@ function sectionOptions({ avecProjets = true } = {}) {
       h('p', { class: 'aide' }, logo ? 'Le logo de ton espace s’affiche dans l’animation (affaire gagnée, facture payée, projet terminé).' : 'Ton espace n’a pas encore de logo : ajoute-en un dans Réglages > Mon espace.')) : null;
     remplir(corps,
       !avecProjets ? null : interrupteur({ cle: 'suiviPaiements', titre: 'Suivi des paiements', aide: 'Une liste de factures par projet (À payer, Payée, Abandonnée) et les objectifs « facturé » et « encaissé ».' }),
+      avecProjets && o.suiviPaiements ? societe : null,
       !avecProjets ? null : interrupteur({ cle: 'clotureBloquee', titre: 'Clôture bloquée tant qu’une facture est à payer', aide: 'Un projet ne se termine pas tant qu’une facture est à payer. Sans effet si le suivi des paiements est éteint.', desactive: !o.suiviPaiements }),
       interrupteur({ cle: 'celebrations', titre: 'Célébrations', aide: 'Feu d’artifice quand une affaire est gagnée, un projet terminé ou une facture payée (prénom et image au choix).' }),
       o.celebrations ? caseLogo : null,

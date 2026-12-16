@@ -12,7 +12,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/maison-pages-techniques/', imp
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
 const semerMaisonClient = () => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, configuration_crm: 'neutre' } });
-const TECHNIQUES = ['deploiement', 'tests', 'base'];
+const TECHNIQUES = ['deploiement', 'tests', 'base', 'lecture-ia']; // Lecture IA (R-C2, 16/12/2026) : Jérôme seul, comme Connexion à la base
 
 const sectionsEspace = (page) => page.locator('.reglages-menu-lien[data-type="espace"]').evaluateAll((els) => els.map((e) => e.dataset.reglage));
 const sectionsModules = (page) => page.locator('.reglages-menu-lien[data-type="module"]').evaluateAll((els) => els.map((e) => e.dataset.reglage));
@@ -98,7 +98,7 @@ test.describe('maison et racine (règles de Jérôme)', () => {
     expect(await entreesMenuCompte(page)).toContain('Voir le journal des modifications');
   });
 
-  test('4b chez Jérôme, titulaire : inchangé — les cinq sections, Connexion à la base comprise', async ({ page }) => {
+  test('4b chez Jérôme, titulaire : inchangé — les six sections, Connexion à la base et Lecture IA comprises', async ({ page }) => {
     await ouvrirReglages(page, JEROME);
     expect(await sectionsEspace(page)).toEqual(['espace', 'modules', ...TECHNIQUES]);
   });

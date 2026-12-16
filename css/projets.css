@@ -52,3 +52,41 @@
 @media (max-width: 767px) {
   .ligne-ajout-facture .champ-court { flex: 1 1 100%; }
 }
+
+/* Écran « Paiements » (16/12/2026, dessin validé par Jérôme) : listes du mois et du client à droite du titre, 3 cartes, tableau, légende.
+   Cartes : fond vert pâle (reçu), jaune pâle (à recevoir), gris (en retard) qui passe au rouge quand il y a du retard ; le titre dit toujours ce que c'est. */
+.page-paiements .page-actions .champ { width: auto; min-width: 170px; }
+.page-paiements .page-actions .champ[hidden] { display: none; }
+.paiements-cartes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--esp-5); margin: 0 0 var(--esp-6); }
+.paiements-carte { display: flex; flex-direction: column; gap: var(--esp-2); min-width: 0; padding: var(--esp-6) var(--esp-7); border-radius: var(--rayon-carte); border: 1px solid var(--bordure); background: var(--panneau); }
+.paiements-carte-titre { display: inline-flex; align-items: center; gap: var(--esp-2); color: var(--texte2); font-size: var(--fs-menu); font-weight: var(--poids-moyen); }
+.paiements-carte-montant { font-family: var(--police-titre); font-size: var(--fs-chiffre); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; color: var(--texte); }
+.paiements-carte.carte-recu { background: color-mix(in srgb, var(--vert) 16%, var(--panneau)); border-color: color-mix(in srgb, var(--vert) 50%, transparent); }
+.paiements-carte.carte-a-recevoir { background: color-mix(in srgb, var(--couleur) 16%, var(--panneau)); border-color: color-mix(in srgb, var(--couleur) 50%, transparent); } /* --couleur : celle de la pastille « À payer » (paiements.js) */
+.paiements-carte.carte-retard { background: color-mix(in srgb, var(--gris) 14%, var(--panneau)); }
+.paiements-carte.carte-retard-actif { background: var(--retard-fond); border-color: var(--retard); }
+.paiements-carte.carte-retard-actif .paiements-carte-montant { color: var(--retard); }
+.tableau-paiements .col-montant { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tableau-paiements td { vertical-align: middle; }
+/* En-têtes : même retrait que les cellules (les en-têtes des autres tableaux portent un bouton de tri qui fait ce retrait). */
+.tableau-paiements thead th { padding: var(--esp-3) var(--esp-5); font-weight: var(--poids-moyen); color: var(--texte2); }
+/* Pastille d'état : le symbole (✓, ⏱, ⚠) remplace le point de couleur des autres pastilles (dessin validé du 16/12/2026). */
+.pastille-paiement::before { display: none; }
+.tableau-paiements .ligne-total-paiements td { border-top: 2px solid var(--bordure-forte); font-weight: var(--poids-moyen); text-align: left; }
+.tableau-paiements .ligne-total-paiements .col-montant { text-align: right; }
+.tableau-paiements .total-detail { color: var(--texte2); }
+.paiement-sans-client { display: inline-flex; align-items: center; gap: var(--esp-2); flex-wrap: wrap; }
+.paiement-lien-projet { color: var(--texte2); font-size: var(--fs-petit); }
+.paiements-legende { display: flex; flex-wrap: wrap; gap: var(--esp-3) var(--esp-7); margin: var(--esp-5) 0 0; color: var(--texte2); font-size: var(--fs-petit); }
+.paiements-legende-element { display: inline-flex; align-items: center; gap: var(--esp-2); }
+/* Menu : l'entrée « Paiements » n'existe que si l'option « Suivi des paiements » est allumée (classe posée par js/modules/projets/index.js). */
+.paiements-eteints .menu-entree[data-chemin="projets/paiements"] { display: none; }
+/* Formulaire d'ajout d'une facture : les deux dates portent leur petite étiquette (« Demandée à … le », « Envoyée au client le »). */
+.ligne-ajout-facture .champ-date-etiquete { display: inline-flex; flex-direction: column; gap: 2px; flex: 0 1 160px; }
+.ligne-ajout-facture .champ-date-etiquete .champ { width: 100%; }
+/* Écran « Paiements » : colonne « Étapes de la facture » (16/12/2026) : trois lignes empilées, coche verte et date quand c'est fait, rond gris sinon. */
+.etapes-facture { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; font-size: var(--fs-menu); }
+.etape-facture { display: flex; align-items: center; gap: var(--esp-2); color: var(--texte2); white-space: nowrap; }
+.etape-facture .etape-signe { display: inline-block; width: 1em; text-align: center; color: var(--texte2); }
+.etape-facture.etape-faite { color: var(--texte); }
+.etape-facture.etape-faite .etape-signe { color: var(--succes); font-weight: var(--poids-moyen); }

@@ -185,7 +185,7 @@ describe('registre : modules actifs d\'un client', () => {
     assert.equal(premiereRoute(['projets']), 'projets/projets');
     assert.deepEqual(ecransActifs([]), []);
     assert.deepEqual(ecransActifs(['affaires']).map((e) => e.route), ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires']);
-    assert.equal(ecransActifs(['affaires', 'projets']).length, 5);
+    assert.equal(ecransActifs(['affaires', 'projets']).length, 6); // + « Paiements » (16/12/2026), caché à l'écran tant que l'option « Suivi des paiements » est éteinte
     assert.equal(premiereRoute(['affaires', 'projets']), 'crm/accueil', 'le premier écran reste l\'Accueil (le Journal n\'est plus un écran de menu)');
   });
 });
@@ -202,6 +202,7 @@ describe('registre : le menu de Jérôme (modules, routes, écrans ; Archives et
     ] },
     { id: 'projets', libelle: 'Projets', icone: 'folder-kanban', prefixe: 'projets', entrees: [
       { chemin: 'projets/projets', libelle: 'Projets', icone: 'folder-kanban' },
+      { chemin: 'projets/paiements', libelle: 'Paiements', icone: 'euro' },
       // « Archives » est sorti du menu (PR A, 18/10/2026) : la route projets/archives existe toujours (bouton « Archives » de l'écran Projets).
       // « Modèles » est sorti du menu (chantier ménage du CRM, 2026-10-16) : il se règle dans les Réglages (modèles de projets et modèles d'affaires).
     ] },
@@ -395,9 +396,9 @@ describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux m
     const blocs = blocsDuMenu(['affaires', 'projets']);
     assert.equal(blocs.length, 1);
     assert.equal(blocs[0].libelle, 'Affaires et projets');
-    assert.deepEqual(LIBELLES(blocs[0]), ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets']);
-    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires', 'projets/projets']);
-    assert.deepEqual(blocs[0].sections.map((sec) => sec.map((e) => e.libelle)), [['Accueil'], ['Personnes', 'Organisations'], ['Affaires', 'Projets']]);
+    assert.deepEqual(LIBELLES(blocs[0]), ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements']); // « Paiements » (16/12/2026) : retiré du menu affiché quand l'option « Suivi des paiements » est éteinte (projets/index.js)
+    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires', 'projets/projets', 'projets/paiements']);
+    assert.deepEqual(blocs[0].sections.map((sec) => sec.map((e) => e.libelle)), [['Accueil'], ['Personnes', 'Organisations'], ['Affaires', 'Projets', 'Paiements']]);
     assert.ok(!LIBELLES(blocs[0]).includes('Modèles'), '« Modèles » est dans les Réglages');
   });
   test('les routes (donc les signets et les liens) sont celles d\'avant : aucune adresse ne change', () => {
@@ -421,9 +422,9 @@ describe('menu CRM unique (méthode A, 2.6.0) : un seul groupe « CRM », deux m
     assert.deepEqual(horsMenu('automatisations'), ['automatisations/a-valider']);
     assert.deepEqual(horsMenu('tableaudebord'), [], 'Maintenance : un seul écran, plus aucune route déclarée hors menu (technique, finance, stocks, historique sont servies par le module)');
     // Menu complet : une entrée par module, dans l'ordre.
-    assert.deepEqual(blocs.flatMap((b) => b.sections.flat().map((e) => e.libelle)), ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance']);
+    assert.deepEqual(blocs.flatMap((b) => b.sections.flat().map((e) => e.libelle)), ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements', 'Devis', 'Relances', 'Statistiques', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance']);
     // Chez un client sans le module : pas d'entrée.
-    assert.deepEqual(blocsDuMenu(['affaires', 'projets', 'veille']).flatMap((b) => b.sections.flat().map((e) => e.libelle)), ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Veille']);
+    assert.deepEqual(blocsDuMenu(['affaires', 'projets', 'veille']).flatMap((b) => b.sections.flat().map((e) => e.libelle)), ['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements', 'Veille']);
     // La route d'arrivée de l'entrée est un écran du module, et le préfixe est celui du module.
     for (const m of MODULES_DECLARES.filter((x) => x.entreeMenu)) {
       assert.ok(m.ecrans.some((e) => e.route === m.entreeMenu), m.id);
@@ -527,17 +528,18 @@ describe('Réglages à menu latéral (2.6.0) : ce que chaque module déclare', (
     assert.deepEqual(reglagesDesModules([]), []);
   });
   test('réglages de l\'espace : « Mon espace » pour tous, membres et modules réservés aux éditeurs, membres seulement chez un client', () => {
-    assert.deepEqual(SECTIONS_ESPACE.map((s) => s.id), ['espace', 'membres', 'modules', 'deploiement', 'tests', 'base']);
+    assert.deepEqual(SECTIONS_ESPACE.map((s) => s.id), ['espace', 'membres', 'modules', 'deploiement', 'tests', 'base', 'lecture-ia']);
     const ids = (o) => sectionsEspaceVisibles(o).map((s) => s.id);
     assert.deepEqual(ids({ chezClient: true, editeur: true }), ['espace', 'membres', 'modules', 'deploiement', 'tests']);
     assert.deepEqual(ids({ chezClient: true, editeur: false }), ['espace'], 'un lecteur ne voit pas les sections réservées aux éditeurs');
     assert.deepEqual(ids({ chezClient: false, editeur: true }), ['espace', 'modules', 'deploiement', 'tests'], 'à la racine il n\'y a pas de membres à gérer ; le Déploiement existe chez Jérôme comme chez un client');
     // « Connexion à la base » (24/11/2026) : Jérôme seul, à la racine seulement (jamais dans un espace client, jamais pour un lecteur)
-    assert.deepEqual(ids({ chezClient: false, editeur: true, jerome: true }), ['espace', 'modules', 'deploiement', 'tests', 'base']);
+    assert.deepEqual(ids({ chezClient: false, editeur: true, jerome: true }), ['espace', 'modules', 'deploiement', 'tests', 'base', 'lecture-ia'], '« Lecture IA » (R-C2) : Jérôme seul, sous « Connexion à la base »');
     assert.deepEqual(ids({ chezClient: false, editeur: true, jerome: false }), ['espace', 'modules', 'deploiement', 'tests'], 'un autre compte de la racine ne la voit pas');
     assert.deepEqual(ids({ chezClient: true, editeur: true, jerome: true }), ['espace', 'membres', 'modules', 'deploiement', 'tests'], 'dans un espace client : jamais');
     assert.deepEqual(ids({ chezClient: false, editeur: false, jerome: true }), ['espace'], 'un lecteur ne la voit pas');
     assert.ok(!ids({ chezClient: false, editeur: true, jerome: 'oui' }).includes('base'), 'seul le booléen vrai compte');
+    assert.ok(!ids({ chezClient: false, editeur: true, jerome: 'oui' }).includes('lecture-ia'), 'seul le booléen vrai compte (Lecture IA)');
   });
   test('cibleReglages : arrivée sur la première section d\'espace ; section inconnue ou interdite = null', () => {
     const espaces = sectionsEspaceVisibles({ chezClient: true, editeur: false });

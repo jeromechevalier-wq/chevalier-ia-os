@@ -3,9 +3,10 @@
 // « courrier_reessayer_rangement » (le tri et le rangement sont décidés côté serveur), puis, quand Achats la rend, la seconde action de lecture (`action_suivante`, critère 8.26).
 // Aucun appel réseau n'est écrit ici : `client` est donné (l'écran prend celui de js/os/acces-base.js ; les tests, un faux réseau). Aucune règle métier : l'écran affiche ce que la base rend.
 import { pieceDeLigne, etiquettesDeLaBase, cheminPiece, DOSSIER_PIECES } from './logique.js';
+import { VUE_COMPTEURS, lireCompteursCourrier } from './compteur-menu.js';
 
 export const VUE_PIECES = 'v_courrier';
-export const VUE_COMPTEURS = 'v_courrier_compteurs';
+export { VUE_COMPTEURS }; // défini dans compteur-menu.js (lecture commune à l'écran et au serveur, PERF1 · P2)
 export const VUE_ETIQUETTES = 'v_courrier_etiquettes';
 export const VUE_BANDEAU = 'v_courrier_bandeau';
 export const VUE_REGLES = 'v_courrier_regles_etat'; // Réglages (PR 9) : les règles ACTIVES et leur bilan
@@ -25,7 +26,6 @@ export const COLONNES_REGLES = ['regle_id', 'numero', 'debut_objet', 'etiquette'
 export const COLONNES_BANDEAU = ['boite_id', 'adresse', 'derniere_tournee_le', 'derniere_reussie_le', 'premiere_ratee_le', 'derniere_raison', 'six_ratees', 'robot_arrete', 'bandeau', 'depuis'];
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
-const entier = (n) => { const v = Number(n); return Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0; };
 
 /** @param {{ client: object|Function }} dep */
 export function creerDonnees({ client }) {
@@ -71,9 +71,7 @@ export function creerDonnees({ client }) {
 
   /** Les compteurs en PIÈCES (v_courrier_compteurs : une seule ligne). */
   async function lireCompteurs() {
-    const r = await c().lire(VUE_COMPTEURS, { colonnes: ['a_valider', 'ranges', 'tous'], tri: ['tous'] });
-    const l = r.lignes[0] ?? {};
-    return { aValider: entier(l.a_valider), ranges: entier(l.ranges), tous: entier(l.tous) };
+    return lireCompteursCourrier(c());
   }
 
   /** Le nombre jaune du menu : les pièces à valider (une lecture en échec lève : la coque n'affiche rien plutôt qu'un faux nombre). */
