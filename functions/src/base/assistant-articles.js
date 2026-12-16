@@ -20,6 +20,8 @@ export const POIDS = Object.freeze(['A', 'B', 'C']);
 export const TAILLE_PAGE_LECTURE = 1000;
 export const PAGES_MAX_TABLE = 10;
 export const PAGES_MAX_LIGNES = 5;
+/** Articles lus ensemble pour le dernier prix (une borne dépassée ne touche que ce morceau). */
+export const ARTICLES_PAR_MORCEAU = 10;
 export const LIMITE_LIGNES_DEFAUT = 50;
 export const LIMITE_LIGNES_MAX = 50;
 export const MOIS_LIGNES = 24;
@@ -183,16 +185,26 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
   const colonnesFournisseurs = (lire) => ['id', 'nom', ...(aVue(lire, 'fournisseurs', 'nom_court') ? ['nom_court'] : [])];
   const COLONNES_LIENS = ['article_fournisseur_id', 'article_reference_id', 'coefficient', 'valide_le', 'valide_par', 'suggere_par_ia'];
 
-  /** Lignes et factures des articles `ids`, sans les factures de test → { stats, coupe }. Même fonction pour la liste (L1) et pour un article interne (L3). */
+  /**
+   * Lignes et factures des articles `ids`, sans les factures de test → { stats, coupes }. Même fonction pour la liste (L1) et pour un article interne (L3). Lu par morceaux de
+   * ARTICLES_PAR_MORCEAU articles : si un morceau dépasse la borne (5 pages de 1 000 lignes), seuls SES articles sont dans `coupes` (dernier prix null + raison), les autres gardent le leur.
+   */
   async function lireDerniersPrix(lire, ids) {
-    if (!ids.length) return { stats: new Map(), coupe: false };
-    const lignes = await lireParIds(lire, 'lignes_facture', 'article_fournisseur_id', ids, { colonnes: ['id', 'article_fournisseur_id', 'quantite', 'montant_ht', 'facture_id'], filtres: [['quantite', 'gt.0']], tri: ['id'] }, PAGES_MAX_LIGNES);
-    const idsFactures = [...new Set(lignes.lignes.map((l) => l.facture_id).filter(Boolean))];
-    const factures = await lireParIds(lire, 'factures', 'id', idsFactures, { colonnes: ['id', 'statut', 'type_document', 'date_facture', 'created_at'], filtres: [['statut', 'eq.acceptee'], ['type_document', 'eq.facture']], tri: ['id'] });
-    const tests = new Set();
-    for (const m of morceaux(factures.lignes.map((f) => f.id))) for (const t of await lireTests(lire, m)) tests.add(t);
-    const parId = new Map(factures.lignes.filter((f) => !tests.has(f.id)).map((f) => [f.id, f]));
-    return { stats: derniersPrix(lignes.lignes, parId), coupe: lignes.coupe || factures.coupe };
+    const stats = new Map();
+    const coupes = new Set();
+    for (let i = 0; i < ids.length; i += ARTICLES_PAR_MORCEAU) {
+      const morceau = ids.slice(i, i + ARTICLES_PAR_MORCEAU);
+      const lignes = await lireParIds(lire, 'lignes_facture', 'article_fournisseur_id', morceau, { colonnes: ['id', 'article_fournisseur_id', 'quantite', 'montant_ht', 'facture_id'], filtres: [['quantite', 'gt.0']], tri: ['id'] }, PAGES_MAX_LIGNES);
+      if (lignes.coupe) { for (const id of morceau) coupes.add(id); continue; }
+      const idsFactures = [...new Set(lignes.lignes.map((l) => l.facture_id).filter(Boolean))];
+      const factures = await lireParIds(lire, 'factures', 'id', idsFactures, { colonnes: ['id', 'statut', 'type_document', 'date_facture', 'created_at'], filtres: [['statut', 'eq.acceptee'], ['type_document', 'eq.facture']], tri: ['id'] });
+      if (factures.coupe) { for (const id of morceau) coupes.add(id); continue; }
+      const tests = new Set();
+      for (const m of morceaux(factures.lignes.map((f) => f.id))) for (const t of await lireTests(lire, m)) tests.add(t);
+      const parId = new Map(factures.lignes.filter((f) => !tests.has(f.id)).map((f) => [f.id, f]));
+      for (const [k, v] of derniersPrix(lignes.lignes, parId)) stats.set(k, v);
+    }
+    return { stats, coupes };
   }
 
   /** La période des Achats de l'espace (12 sans la vue). */
@@ -266,7 +278,9 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       const lectureRaisons = await lireRaisonsIa(lire);
       if (lectureRaisons?.coupe) coupe = true;
       const periodeMois = await lirePeriode(lire);
-      const unitesPermises = await lireUnites(cx, cat);
+      // liste_unites dans un point de sauvegarde : un échec rend null + « Liste des unités illisible. », la suite se lit quand même.
+      const lectureUnites = await lectureProtegee(cx, 'c5_unites', 'lister_articles', 'unites_illisibles', () => lireUnites(cx, cat));
+      const unitesPermises = lectureUnites.ok ? lectureUnites.v : null;
       // Le poids (vue LENTE, 035 / 044) en dernier des lectures entières, dans un point de sauvegarde : une panne laisse la liste sortir, poids null + raison.
       let etatPoids = 'absent';
       let poidsParArticle = null;
@@ -326,9 +340,10 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       const prix = await lireDerniersPrix(lire, pageListe.map((x) => x.a.id));
       const rendus = pageListe.map((x) => {
         const coef = x.lien ? nombre(x.lien.coefficient) : null;
-        const s = prix.coupe ? null : prix.stats.get(x.a.id) ?? null;
+        const coupeIci = prix.coupes.has(x.a.id);
+        const s = coupeIci ? null : prix.stats.get(x.a.id) ?? null;
         const dernierPrix = s?.dernierPrix ?? null;
-        const raisonPrix = prix.coupe ? RAISONS_ARTICLES.lignes_trop_longues : RAISONS_ARTICLES.aucun_achat;
+        const raisonPrix = coupeIci ? RAISONS_ARTICLES.lignes_trop_longues : RAISONS_ARTICLES.aucun_achat;
         const pd = poidsParArticle ? (poidsParArticle.get(x.a.id) ?? { achete: 0, nbFactures: 0, classe: 'C' }) : null;
         const raisonPoids = etatPoids === 'absent' ? RAISONS_ARTICLES.poids_absent : RAISONS_ARTICLES.poids_panne;
         const ramene = prixRamene(dernierPrix, coef);
@@ -429,25 +444,26 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       const fournisseurs = new Map((await lireParIds(lire, 'fournisseurs', 'id', idsFo, { colonnes: ['id', 'nom'], tri: ['id'] })).lignes.map((f) => [f.id, f]));
       const prix = await lireDerniersPrix(lire, ids);
       const lectureRaisons = await lireRaisonsIa(lire, ids);
-      // Surcoût (vues 044 et 047) : les MÊMES chiffres et raisons que lister_hausses_achat, lus en dernier, dans un point de sauvegarde.
-      const avecSurcout = ids.length > 0 && aVue(lire, VUE_CARTES, 'surcout_an') && aVue(lire, VUE_CALCUL, 'surcout_an_moyen');
-      let surcout = { etat: ids.length ? 'absent' : 'vide', cartes: new Map(), calculs: new Map() };
-      if (avecSurcout) {
-        const r = await lectureProtegee(cx, 'c5_surcout', 'lire_article_interne', 'calcul_surcout_indisponible', async () => ({
-          cartes: new Map((await lireParIds(lire, VUE_CARTES, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'fournisseur_moins_cher', 'surcout_an'], tri: ['article_fournisseur_id'] })).lignes.map((c) => [c.article_fournisseur_id, c])),
-          calculs: new Map((await lireParIds(lire, VUE_CALCUL, 'article_fournisseur_id', ids, { colonnes: [...COLONNES_CALCUL_SURCOUT], tri: ['article_fournisseur_id'] })).lignes.map((c) => [c.article_fournisseur_id, c])),
-        }));
-        surcout = r.ok ? { etat: 'ok', ...r.v } : { etat: 'panne', cartes: new Map(), calculs: new Map() };
-      }
+      // Surcoût (vues 044 et 047) : les MÊMES chiffres et raisons que lister_hausses_achat, lus en dernier, chaque vue dans SON point de sauvegarde (comme listerHausses :
+      // surcoutAn vient des cartes, le prix moyen et les raisons du calcul ; un calcul absent ou en panne laisse surcoutAn des cartes).
+      const lireVue = async (vue, colonnes, colonneTest, nom) => {
+        if (!ids.length || !aVue(lire, vue, colonneTest)) return { etat: 'absent', parId: new Map() };
+        const r = await lectureProtegee(cx, nom, 'lire_article_interne', `${nom}_indisponible`,
+          async () => new Map((await lireParIds(lire, vue, 'article_fournisseur_id', ids, { colonnes, tri: ['article_fournisseur_id'] })).lignes.map((c) => [c.article_fournisseur_id, c])));
+        return r.ok ? { etat: 'ok', parId: r.v } : { etat: 'panne', parId: new Map() };
+      };
+      const cartes = await lireVue(VUE_CARTES, ['article_fournisseur_id', 'fournisseur_moins_cher', 'surcout_an'], 'surcout_an', 'c5_cartes');
+      const calculs = await lireVue(VUE_CALCUL, [...COLONNES_CALCUL_SURCOUT], 'surcout_an_moyen', 'c5_calcul');
+      const raisonVue = (etat) => (etat === 'panne' ? RAISONS_SURCOUT.C5.texte : RAISONS_ARTICLES.surcout_absent);
       const chiffresSurcout = (id, etatMembre) => {
         if (etatMembre !== 'valide') return { surcoutAn: null, surcoutAnMoyen: null, raisonSurcoutAn: RAISONS_ARTICLES.surcout_suggestion, raisonSurcoutAnMoyen: RAISONS_ARTICLES.surcout_suggestion };
-        if (surcout.etat !== 'ok') {
-          const raison = surcout.etat === 'panne' ? RAISONS_SURCOUT.C5.texte : RAISONS_ARTICLES.surcout_absent;
-          return { surcoutAn: null, surcoutAnMoyen: null, raisonSurcoutAn: raison, raisonSurcoutAnMoyen: raison };
-        }
-        const carte = surcout.cartes.get(id);
+        const carte = cartes.parId.get(id);
         const surcoutAn = carte ? nombre(carte.surcout_an) : null;
-        const c = lireCalcul(surcout.calculs.get(id));
+        if (calculs.etat !== 'ok') {
+          const raisonAn = surcoutAn !== null ? null : raisonVue(cartes.etat !== 'ok' ? cartes.etat : calculs.etat);
+          return { surcoutAn, surcoutAnMoyen: null, raisonSurcoutAn: raisonAn, raisonSurcoutAnMoyen: raisonVue(calculs.etat) };
+        }
+        const c = lireCalcul(calculs.parId.get(id));
         if (!c) {
           const r = raisonsHorsCalcul({ aUnMoinsCher: Boolean(carte?.fournisseur_moins_cher) });
           return { surcoutAn, surcoutAnMoyen: null, raisonSurcoutAn: r.dernier.texte, raisonSurcoutAnMoyen: r.moyen.texte };
@@ -455,13 +471,13 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
         const raisons = raisonsSurcout(c);
         return {
           surcoutAn, surcoutAnMoyen: c.ecartMoyen !== null ? c.surcoutAnMoyen : null,
-          raisonSurcoutAn: raisons.dernier?.texte ?? null, raisonSurcoutAnMoyen: raisons.moyen?.texte ?? null,
+          raisonSurcoutAn: raisons.dernier?.texte ?? (surcoutAn === null && cartes.etat !== 'ok' ? raisonVue(cartes.etat) : null), raisonSurcoutAnMoyen: raisons.moyen?.texte ?? null,
         };
       };
       const lignes = membresLiens.map((l) => {
         const a = articles.get(l.article_fournisseur_id) ?? {};
         const coef = nombre(l.coefficient);
-        const s = prix.coupe ? null : prix.stats.get(l.article_fournisseur_id) ?? null;
+        const s = prix.coupes.has(l.article_fournisseur_id) ? null : prix.stats.get(l.article_fournisseur_id) ?? null;
         const dernierPrix = s?.dernierPrix ?? null;
         return { l, a, coef, s, dernierPrix, ramene: prixRamene(dernierPrix, coef), etat: etats.get(l.article_fournisseur_id).etat };
       });
@@ -469,7 +485,7 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       const raisonComparaison = comparaison.nbCompares === 1 ? RAISONS_ARTICLES.un_seul_prix : RAISONS_ARTICLES.aucun_prix;
       const membres = lignes.map((x, i) => {
         const cmp = comparaison.lignes[i];
-        const raisonPrix = prix.coupe ? RAISONS_ARTICLES.lignes_trop_longues : RAISONS_ARTICLES.aucun_achat;
+        const raisonPrix = prix.coupes.has(x.l.article_fournisseur_id) ? RAISONS_ARTICLES.lignes_trop_longues : RAISONS_ARTICLES.aucun_achat;
         return {
           articleFournisseurId: x.l.article_fournisseur_id, designation: x.a.designation ?? null, nomCourt: texte(x.a.nom_court), reference: x.a.reference ?? null, unite: x.a.unite ?? null,
           fournisseur: fournisseurs.get(x.a.fournisseur_id)?.nom ?? null, etat: x.etat, contenu: contenuDepuisCoefficient(x.coef),
@@ -484,7 +500,7 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       const nbValides = membres.filter((m) => m.etat === 'valide').length;
       return {
         articleInterne: { id: ref.id, nom: ref.nom ?? null, unite: ref.unite_reference ?? null, actif: ref.actif !== false },
-        membres, incomplet: prix.coupe, ...(prix.coupe ? { raisonIncomplet: RAISONS_ARTICLES.lignes_trop_longues } : {}),
+        membres, incomplet: prix.coupes.size > 0, ...(prix.coupes.size > 0 ? { raisonIncomplet: RAISONS_ARTICLES.lignes_trop_longues } : {}),
         surcoutAnTotal: null, raisonSurcoutAnTotal: RAISONS_ARTICLES.total_surcout,
         nbArticlesVenteRelies: null, raisonNbArticlesVenteRelies: RAISONS_ARTICLES.ventes,
         notes: null, raisonNotes: RAISONS_ARTICLES.notes,

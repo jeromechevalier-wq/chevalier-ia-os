@@ -12,7 +12,7 @@ import { annotationsDe, outilsAutorises, OUTILS } from '../functions/src/mcp/out
 import { outilsDeLaMaison } from '../functions/src/mcp/outils-maison.js';
 import { LECTURES_ASSISTANT, LECTURES_NAVIGATEUR, RPC_ASSISTANT } from '../functions/src/base/porte-base.js';
 import { AVERTISSEMENT, MESSAGE_ACCES_REFUSE, COLONNES_HAUSSES, COLONNES_HAUSSES_CARTES, lecteurAssistant } from '../functions/src/base/assistant-achats.js';
-import { RAISONS_ARTICLES, PAGES_MAX_TABLE, TAILLE_PAGE_LECTURE } from '../functions/src/base/assistant-articles.js';
+import { RAISONS_ARTICLES, PAGES_MAX_TABLE, PAGES_MAX_LIGNES, TAILLE_PAGE_LECTURE } from '../functions/src/base/assistant-articles.js';
 import { COLONNES_CALCUL_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
 import { coefficientDepuisContenu } from '../functions/src/base/suggestions-articles-consigne.js';
 import { construireListe, statistiquesLignes, comparerPrix, prixRamene } from '../js/modules/achatsarticles/logique.js';
@@ -273,6 +273,22 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     assert.deepEqual([rg.incomplet, rg.raisonIncomplet], [true, RAISONS_ARTICLES.trop_long]);
   });
 
+  test('C9b L1 : un morceau d’articles dont les lignes dépassent la borne : null et raison pour SES articles seulement ; les autres gardent leur prix', async () => {
+    const d = jeu();
+    d.articles_fournisseur = Array.from({ length: 11 }, (_, i) => ({ id: id(20000 + i), fournisseur_id: FA, reference: null, designation: `Article ${String(i).padStart(2, '0')}`, unite: 'u', nom_court: null }));
+    d.rapprochements_articles = [];
+    d.v_td_articles_poids = [];
+    d.lignes_facture = [
+      ...Array.from({ length: PAGES_MAX_LIGNES * TAILLE_PAGE_LECTURE + 1 }, (_, k) => ligne(10000 + k, id(20000), id(3401))),
+      ligne(9000, id(20010), id(3401), { quantite: 2, montant_ht: 300 }),
+    ];
+    const r = await service({ base: base({ donnees: d }) }).s.listerArticlesAchat({ email: EMAIL, limite: 11 });
+    const m = parId(r);
+    assert.deepEqual([m.get(id(20000)).dernierPrix, m.get(id(20000)).raisonDernierPrix], [null, RAISONS_ARTICLES.lignes_trop_longues]);
+    assert.deepEqual([m.get(id(20001)).dernierPrix, m.get(id(20001)).raisonDernierPrix], [null, RAISONS_ARTICLES.lignes_trop_longues], 'même morceau de 10');
+    assert.equal(m.get(id(20010)).dernierPrix, 150, 'autre morceau : son prix est lu');
+  });
+
   test('C9 L1 : dernier prix = celui de l’écran ; une facture de test plus récente, un avoir, une facture refusée ne comptent pas', async () => {
     const d = jeu();
     const e = service({ base: base({ donnees: d }) });
@@ -324,6 +340,10 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     assert.equal(r.periodeMois, 12);
     const sans = await service({ base: base({ sansUnites: true }) }).s.listerArticlesAchat({ email: EMAIL });
     assert.deepEqual([sans.unitesPermises, sans.raisonUnitesPermises], [null, RAISONS_ARTICLES.unites_illisibles]);
+    // la fonction échoue : null et raison, la liste sort quand même (point de sauvegarde)
+    const echec = await service({ base: base({ panne: (sql) => { if (sql.includes('"liste_unites"')) throw new Error('refus'); return null; } }) }).s.listerArticlesAchat({ email: EMAIL });
+    assert.deepEqual([echec.unitesPermises, echec.raisonUnitesPermises, echec.articles.length], [null, RAISONS_ARTICLES.unites_illisibles, 4]);
+    assert.equal(parId(echec).get(A1).dernierPrix, 100);
   });
 
   test('C12 L2 : 51 lignes dans la fenêtre → 50, les plus récentes ; hors fenêtre, test, avoir, refusée et autre article : absentes', async () => {
@@ -398,10 +418,18 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     assert.deepEqual([r.membres[1].surcoutAn, r.membres[1].raisonSurcoutAn], [null, RAISONS_ARTICLES.surcout_suggestion]);
     assert.deepEqual(r.membres[1].suggestion, { raison: 'Même sable 0/4, vendu au kg', confiance: 0.9, aConfirmer: false });
     // vue absente, puis en panne
-    const absente = await service({ base: base({ donnees: d, enPlus: { v_hausses_cartes: [...COLONNES_HAUSSES_CARTES] } }) }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
-    assert.deepEqual([absente.membres[0].surcoutAn, absente.membres[0].raisonSurcoutAn], [null, RAISONS_ARTICLES.surcout_absent]);
+    // vue 047 absente (base sans 047) : surcoutAn garde la valeur des cartes, comme lister_hausses_achat
+    const enPlusSans047 = { v_hausses_etat: [...COLONNES_HAUSSES, 'en_hausse'], v_hausses_cartes: [...COLONNES_HAUSSES_CARTES] };
+    const absente = await service({ base: base({ donnees: d, enPlus: enPlusSans047 }) }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
+    const hSans047 = (await lister_hausses_achat.executer(ctx(service({ base: base({ donnees: d, enPlus: enPlusSans047 }) }).s))).hausses.find((x) => x.articleFournisseurId === A1);
+    assert.deepEqual([absente.membres[0].surcoutAn, absente.membres[0].raisonSurcoutAn, absente.membres[0].surcoutAnMoyen, absente.membres[0].raisonSurcoutAnMoyen], [120, null, null, RAISONS_ARTICLES.surcout_absent]);
+    assert.equal(absente.membres[0].surcoutAn, hSans047.surcoutAn);
+    // calcul en panne : surcoutAn des cartes gardé ; le prix moyen dit « pas disponible pour l'instant »
     const panne = await service({ base: base({ donnees: d, enPlus, panne: (sql) => { if (sql.includes('"v_hausses_calcul_surcout"')) throw new Error('délai'); return null; } }) }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
-    assert.deepEqual([panne.membres[0].surcoutAnMoyen, panne.membres[0].raisonSurcoutAnMoyen, panne.membres[0].dernierPrix], [null, 'pas disponible pour l’instant', 100]);
+    assert.deepEqual([panne.membres[0].surcoutAn, panne.membres[0].raisonSurcoutAn, panne.membres[0].surcoutAnMoyen, panne.membres[0].raisonSurcoutAnMoyen, panne.membres[0].dernierPrix], [120, null, null, 'pas disponible pour l’instant', 100]);
+    // cartes ET calcul en panne : null et raison pour chaque champ
+    const deux = await service({ base: base({ donnees: d, enPlus, panne: (sql) => { if (/"v_hausses_(calcul_surcout|cartes)"/.test(sql)) throw new Error('délai'); return null; } }) }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
+    assert.deepEqual([deux.membres[0].surcoutAn, deux.membres[0].raisonSurcoutAn, deux.membres[0].raisonSurcoutAnMoyen], [null, 'pas disponible pour l’instant', 'pas disponible pour l’instant']);
     // un seul prix connu : rien à comparer
     const seul = jeu();
     seul.lignes_facture = seul.lignes_facture.filter((l) => l.article_fournisseur_id !== A2);

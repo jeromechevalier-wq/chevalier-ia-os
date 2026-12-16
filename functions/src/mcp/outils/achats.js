@@ -51,7 +51,7 @@ export const lister_factures_achat = {
     limite: z.number().int().min(1).max(100).optional().describe('Factures par page (1 à 100, défaut 50).'),
     page: z.number().int().min(1).max(10000).optional().describe('Numéro de page (1 par défaut).'),
   },
-  executer: (contexte) => service(contexte).listerFactures({ email: contexte.email, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).listerFactures({ ...(contexte.args ?? {}), email: contexte.email }),
 };
 
 export const lire_facture_achat = {
@@ -72,7 +72,7 @@ export const lister_chantiers_achat = {
     ouvertsSeulement: z.boolean().optional().describe('Vrai (défaut) : seulement les chantiers qui acceptent des factures.'),
     recherche: z.string().min(1).max(80).optional().describe('Texte cherché dans le nom, le client, le code ou l\'adresse.'),
   },
-  executer: (contexte) => service(contexte).listerChantiers({ email: contexte.email, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).listerChantiers({ ...(contexte.args ?? {}), email: contexte.email }),
 };
 
 export const lister_agences_achat = {
@@ -85,7 +85,7 @@ export const lister_agences_achat = {
     siren: z.string().regex(/^\d{9}$/, 'SIREN : 9 chiffres.').optional().describe('SIREN de l\'entreprise (9 chiffres).'),
     toutes: z.boolean().optional().describe('Vrai : aussi les agences inactives ou fusionnées.'),
   },
-  executer: (contexte) => service(contexte).listerAgences({ email: contexte.email, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).listerAgences({ ...(contexte.args ?? {}), email: contexte.email }),
 };
 
 export const valider_facture_achat = {
@@ -157,7 +157,7 @@ export const lister_hausses_achat = {
     filtre: z.enum(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'toutes']).optional().describe('Quelles hausses : a_traiter (défaut), sans_decision, acceptee, a_negocier ou toutes.'),
     limite: z.number().int().min(1).max(100).optional().describe('Articles rendus (1 à 100, défaut 50).'),
   },
-  executer: (contexte) => service(contexte).listerHausses({ email: contexte.email, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).listerHausses({ ...(contexte.args ?? {}), email: contexte.email }),
 };
 
 /** 049 (idée 33) : le surcoût sur un an par fournisseur. Les mots et les étapes sont fabriqués par le service (base/assistant-achats.js), jamais ici. */
@@ -701,7 +701,7 @@ export const lister_articles_achat = {
     limite: z.number().int().min(1).max(100).optional().describe('Articles par page (1 à 100, défaut 50).'),
     page: z.number().int().min(1).max(10000).optional().describe('Numéro de page (1 par défaut).'),
   },
-  executer: (contexte) => service(contexte).listerArticlesAchat({ email: contexte.email, ...(contexte.args ?? {}) }),
+  executer: (contexte) => service(contexte).listerArticlesAchat({ ...(contexte.args ?? {}), email: contexte.email }),
 };
 
 export const lire_lignes_article_achat = {
