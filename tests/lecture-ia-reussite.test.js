@@ -531,7 +531,7 @@ describe('RC1-11 la porte HTTP : les deux actions passent par /action ; la table
     assert.equal((await appelerHttp(autre, 'POST', `/action/${ACTION_ACQUITTER}`, { entetes: NAV, corps: { source_ecart: 'factures_corrections', ecart_id: E1, geste: 'resolu' } })).statut, 403);
     assert.equal((await appelerHttp(autre, 'POST', `/action/${ACTION_PRENDRE_EN_COMPTE}`, { entetes: NAV, corps: { numero: 1 } })).statut, 403);
     const avant = bE.journal.length + bR.journal.length;
-    for (const nom of ['ecarts_acquittements', 'v_ecarts_suivi', 'v_erreurs_connues_suivi']) {
+    for (const nom of ['ecarts_acquittements', 'v_ecarts_suivi', 'v_erreurs_connues_suivi', 'v_erreurs_connues_rallumage']) {   // RC1B-20 : la vue neuve de 116 aussi
       for (const methode of ['GET', 'POST', 'PATCH', 'DELETE']) assert.equal((await appelerHttp(g, methode, `/rest/v1/${nom}?select=id`, { entetes: NAV, corps: {} })).statut, 403, `${methode} ${nom}`);
       assert.equal((await appelerHttp(g, 'POST', `/rest/v1/rpc/${nom}`, { entetes: NAV, corps: {} })).statut, 403, `rpc ${nom}`);
     }
@@ -558,5 +558,28 @@ describe('RC1-9 ter les requêtes du serveur sont celles que rejoue le test SQL 
   test('RC1-9 ter le suivi n\'est « installé » que si porte lit aussi ce que lisent les vues de 107 (092-revenir joué seul : « pas encore installé »)', () => {
     for (const t of ['v_ecarts_suivi', 'ecarts_acquittements', 'erreurs_connues_ecarts', 'erreurs_connues']) assert.match(SQL_INSTALLE_ECARTS, new RegExp(`has_table_privilege\\(to_regclass\\('public\\.${t}'\\)`), t);
     for (const t of ['v_erreurs_connues_suivi', 'erreurs_connues_journal', 'erreurs_connues']) assert.match(SQL.SQL_INSTALLE, new RegExp(`has_table_privilege\\(to_regclass\\('public\\.${t}'\\)`), t);
+  });
+});
+
+describe('RC1B-21 les requêtes de 116 sont celles que rejoue le test SQL 116 ; celles d\'avant ne bougent pas', () => {
+  const sqlDuTest = readFileSync(new URL('../outils/base/tests/116_erreurs_rallumage.sql', import.meta.url), 'utf8');
+  const bloc = (nom) => {
+    const m = sqlDuTest.match(new RegExp(`-- DECL-SQL-DEBUT ${nom}\\nprepare [a-z_]+(?: \\([^)]*\\))? as\\n([\\s\\S]*?);\\n-- DECL-SQL-FIN ${nom}`));
+    assert.ok(m, `bloc ${nom} introuvable dans le test SQL 116`);
+    return m[1];
+  };
+  const net = (x) => x.replace(/\s+/g, ' ').trim();
+  test('RC1B-21 les trois *_RALLUMAGE, SQL_INSTALLE et SQL_ALERTE_SUIVI : même texte (aux blancs près) que le test SQL 116', () => {
+    const paires = { etat_tous_rallumage: SQL.SQL_ETAT_TOUS_RALLUMAGE, etat_par_numero_rallumage: SQL.SQL_ETAT_PAR_NUMERO_RALLUMAGE, etat_par_id_rallumage: SQL.SQL_ETAT_PAR_ID_RALLUMAGE,
+      erreurs_installe: SQL.SQL_INSTALLE, alerte_suivi: SQL.SQL_ALERTE_SUIVI };
+    for (const [nom, texte] of Object.entries(paires)) assert.equal(net(texte), net(bloc(nom)), nom);
+  });
+  test('RC1B-21 SQL_INSTALLE lit le droit sur la vue neuve ET sur la vue des cas ; les alertes et les *_SUIVI ne lisent pas la vue neuve (c\'est la base qui change)', () => {
+    assert.match(SQL.SQL_INSTALLE, /has_table_privilege\(to_regclass\('public\.v_erreurs_connues_rallumage'\)/);
+    assert.match(SQL.SQL_INSTALLE, /has_table_privilege\(to_regclass\('public\.v_erreurs_connues_cas'\), 'select'\), false\) as rallumage_installe$/);
+    for (const q of [SQL.SQL_ALERTE, SQL.SQL_ALERTE_SUIVI, SQL.SQL_ALERTE_DETAIL, SQL.SQL_ALERTE_DETAIL_SUIVI, SQL.SQL_ETAT_TOUS_SUIVI, SQL.SQL_ETAT_PAR_NUMERO_SUIVI, SQL.SQL_ETAT_PAR_ID_SUIVI]) {
+      assert.doesNotMatch(q, /rallumage/);
+    }
+    for (const q of [SQL.SQL_ETAT_TOUS_RALLUMAGE, SQL.SQL_ETAT_PAR_NUMERO_RALLUMAGE, SQL.SQL_ETAT_PAR_ID_RALLUMAGE]) assert.doesNotMatch(q, /\b5\b/, 'le seuil n\'est jamais écrit côté serveur');
   });
 });

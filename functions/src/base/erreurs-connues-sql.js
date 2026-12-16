@@ -1,4 +1,4 @@
-// Les REQUÊTES et les TEXTES du registre des erreurs connues de la lecture IA (PR R-B2, base : migration 092 ; « pris en compte » : PR R-C1, migration 107). Aucune logique ici : le service (erreurs-connues.js) les assemble, les faux PostgreSQL
+// Les REQUÊTES et les TEXTES du registre des erreurs connues de la lecture IA (PR R-B2, base : migration 092 ; « pris en compte » : PR R-C1, migration 107 ; rallumage après 5 nouveaux cas : PR R-C1 bis, migration 116). Aucune logique ici : le service (erreurs-connues.js) les assemble, les faux PostgreSQL
 // des tests les comparent texte pour texte (elles sont exportées). Toute date est rendue en TEXTE `AAAA-MM-JJ` par la requête (to_char) : aucun analyseur de type n'est posé dans `functions/src/base`,
 // un objet `Date` à minuit local décalerait d'un jour sur une machine à l'heure de Paris. Les horodatages restent en ISO (le service les convertit).
 
@@ -58,9 +58,11 @@ export const MESSAGES = Object.freeze({
 
 // ------------------------------------------------------------------ requêtes
 // `suivi_installe` (107) : la vue des prises en compte existe et la porte peut la lire (le retour arrière 107-revenir.sql retire ce droit : « pas installé »). Lu dans la MÊME requête, avant toute autre.
+// `rallumage_installe` (116) : la vue du rallumage (5 nouveaux cas) existe et la porte peut la lire, ainsi que la vue des cas qu'elle lit (le retour arrière 116-revenir.sql retire ce droit).
 export const SQL_INSTALLE = 'select (to_regclass(\'public.erreurs_connues\') is not null and to_regclass(\'public.v_erreurs_connues_etat\') is not null) as installe, '
   + 'coalesce(has_table_privilege(to_regclass(\'public.v_erreurs_connues_suivi\'), \'select\') and has_table_privilege(to_regclass(\'public.erreurs_connues_journal\'), \'select\') '
-  + 'and has_table_privilege(to_regclass(\'public.erreurs_connues\'), \'select\'), false) as suivi_installe';
+  + 'and has_table_privilege(to_regclass(\'public.erreurs_connues\'), \'select\'), false) as suivi_installe, '
+  + 'coalesce(has_table_privilege(to_regclass(\'public.v_erreurs_connues_rallumage\'), \'select\') and has_table_privilege(to_regclass(\'public.v_erreurs_connues_cas\'), \'select\'), false) as rallumage_installe';
 export const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
 export const SQL_ID_PAR_NUMERO = 'select e.id::text as erreur_id from public.erreurs_connues e where e.numero = $1';
 
@@ -87,6 +89,14 @@ export const SQL_ALERTE_SUIVI = `select s.numero from public.v_erreurs_connues_e
 const COLONNES_ALERTE = 's.numero, s.libelle, to_char(s.mis_en_ligne_le, \'YYYY-MM-DD\') as mis_en_ligne_le, s.nb_cas_apres_correctif';
 export const SQL_ALERTE_DETAIL = `select ${COLONNES_ALERTE} from public.v_erreurs_connues_etat s where s.statut = 'reapparue' order by s.numero`;
 export const SQL_ALERTE_DETAIL_SUIVI = `select ${COLONNES_ALERTE} from public.v_erreurs_connues_etat s where s.statut = 'reapparue' and ${SANS_PRISE_EN_COMPTE} order by s.numero`;
+
+// ------------------------------------------------------------------ avec la migration 116 (vue NEUVE v_erreurs_connues_rallumage : une prise en compte non périmée par un geste, rallumée ou non)
+// Les lectures d'état de 107, plus le compteur des nouveaux cas, le seuil (lu dans la base, jamais écrit ici) et `rallumee`. L'alerte ne change pas : elle lit v_erreurs_connues_suivi, que 116 redéfinit.
+const COLONNES_RALLUMAGE = 'r.prise_en_compte_le as rallumage_prise_en_compte_le, r.prise_en_compte_par as rallumage_par, r.prise_en_compte_phrase as rallumage_phrase, r.nb_cas_depuis, r.seuil, r.rallumee';
+const JOINTURE_RALLUMAGE = `${JOINTURE_SUIVI} left join public.v_erreurs_connues_rallumage r on r.erreur_id = s.erreur_id`;
+export const SQL_ETAT_TOUS_RALLUMAGE = `select ${COLONNES_ETAT}, ${COLONNES_SUIVI}, ${COLONNES_RALLUMAGE} from ${JOINTURE_RALLUMAGE} order by s.numero desc`;
+export const SQL_ETAT_PAR_NUMERO_RALLUMAGE = `select ${COLONNES_ETAT}, ${COLONNES_SUIVI}, ${COLONNES_RALLUMAGE} from ${JOINTURE_RALLUMAGE} where s.numero = $1`;
+export const SQL_ETAT_PAR_ID_RALLUMAGE = `select ${COLONNES_ETAT}, ${COLONNES_SUIVI}, ${COLONNES_RALLUMAGE} from ${JOINTURE_RALLUMAGE} where s.erreur_id = $1::uuid`;
 
 /** Les gestes d'une erreur, du plus ancien au plus récent (l'ordre est celui, sûr, de la base) ; `jour` = le jour de Paris du geste. */
 export const SQL_GESTES = `select j.geste, j.cycle, j.cree_par as par, j.cree_le as quand, to_char(j.cree_le at time zone 'Europe/Paris', 'YYYY-MM-DD') as jour, j.par_ou as voie,
