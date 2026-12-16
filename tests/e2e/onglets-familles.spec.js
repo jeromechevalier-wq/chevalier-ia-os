@@ -150,7 +150,7 @@ test('4 retour dans Chantiers : les trois onglets des chantiers sont REVENUS, ce
   await expect.poll(() => sousNoms(page)).toEqual(['Fiche fournisseur', 'FA-2026-0412']); // ses sous-onglets sont gardés
 });
 
-test('TF « Tout fermer » dans Factures : sans confirmation propre (la garde de sortie d’un écran modifié s’applique comme pour la ✕), une saisie en cours est perdue sans question ; barre vide (rangée masquée) ; les onglets des chantiers sont toujours là au retour', async ({ page }) => {
+test('TF « Tout fermer » dans Factures : sans confirmation propre (la garde de sortie d’un écran modifié s’applique comme pour la ✕), une saisie en cours est perdue sans question ; plus aucun onglet de travail (onglets principaux seuls) ; les onglets des chantiers sont toujours là au retour', async ({ page }) => {
   await demarrer(page);
   let dialogues = 0;
   page.on('dialog', async (d) => { dialogues += 1; await d.dismiss(); });
@@ -162,7 +162,10 @@ test('TF « Tout fermer » dans Factures : sans confirmation propre (la garde de
   await toutFermer(page).click();
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste/a-examiner'); // la dernière page affichée
   await expect(onglets(page)).toHaveCount(0);
-  await expect(page.locator(CADRE)).toBeHidden();
+  // 16/12/2026 (onglet principal fixe) : plus aucun onglet de travail, mais la rangée reste avec ses onglets principaux (« Factures » surligné), sans « Tout fermer ».
+  await expect(page.locator(CADRE)).toBeVisible();
+  await expect(page.locator('[data-role="onglets-principaux"] [aria-selected="true"]')).toHaveText('Factures');
+  await expect(toutFermer(page)).toBeHidden();
   await expect(page.locator('.voile-dialogue')).toHaveCount(0);
   expect(dialogues).toBe(0);
   await haut(page, '4-tout-fermer-barre-vide');

@@ -5,7 +5,7 @@
 import { cleDeListe, cleDeChose, normaliserIdentifiant } from './postes.js';
 import { saisieDeRoute, routeResultats, titreOnglet } from './recherche-logique.js';
 
-// Deux entrées du menu qui sont deux raccourcis d'UNE MÊME liste partagent la MÊME MÉMOIRE DE PAGE (le menu ne crée plus d'onglet depuis le 06/12/2026 : ce tableau ne sert plus qu'à nommer la mémoire).
+// Deux entrées du menu qui sont deux raccourcis d'UNE MÊME liste partagent la MÊME MÉMOIRE DE PAGE (le menu ne crée plus d'onglet de chose depuis le 06/12/2026 : ce tableau ne sert plus qu'à nommer la mémoire ; la liste a son onglet principal fixe, `principaux` de FAMILLES_DE_TRAVAIL, 16/12/2026).
 export const POSTES_PARTAGES = Object.freeze({
   'achatsfactures/liste': Object.freeze({ type: 'factures', titre: 'Factures' }),
   'achatsfactures/liste/a-examiner': Object.freeze({ type: 'factures', titre: 'Factures' }),
@@ -73,12 +73,19 @@ export const POSTES_DE_CHOSE = Object.freeze([
 // UNE barre d'onglets par FAMILLE (décision de Jérôme du 06/12/2026) : la barre n'affiche que les onglets de la famille où l'on travaille ; ceux des autres familles sont cachés, jamais perdus.
 // `prefixes` : les débuts de route des PAGES de la famille (la famille affichée sur une page sans onglet actif) ; `defaut` : la page de retour quand on ferme le dernier onglet sans page déjà vue.
 // La famille d'un ONGLET vient toujours de son type (colonne `famille` de POSTES_DE_CHOSE), jamais de la route seule. « recherche » : les onglets « Résultats : <q> » de la recherche globale.
+// `principaux` (décision de Jérôme du 16/12/2026) : les ONGLETS PRINCIPAUX fixes de la famille, à gauche de la barre, dans cet ordre : un par liste qui ouvre des onglets de fiches.
+// `route` : la liste (chemin EXACT de son entrée du menu ; pas d'entrée au menu de l'espace = pas d'onglet) ; `prefixes` : les débuts d'adresse des pages de son module (surlignage) ;
+// `titre` : le nom par défaut quand le libellé du menu est vide. Ils ne sont pas des « postes » : ils ne se ferment pas, ne se déplacent pas, n'entrent jamais dans « ▾ N autres ».
+const principal = (id, route, prefixes, titre) => Object.freeze({ id, route, prefixes: Object.freeze(prefixes), titre });
 export const FAMILLE_RECHERCHE = 'recherche';
 export const FAMILLES_DE_TRAVAIL = Object.freeze([
-  Object.freeze({ id: 'chantiers', prefixes: Object.freeze(['achatschantiers']), defaut: 'achatschantiers/liste' }),
-  Object.freeze({ id: 'fournisseurs', prefixes: Object.freeze(['achatsfournisseurs', 'achatsfactures']), defaut: 'achatsfournisseurs/liste' }),
-  Object.freeze({ id: 'articles', prefixes: Object.freeze(['achatsarticles']), defaut: 'achatsarticles/liste' }),
-  Object.freeze({ id: FAMILLE_RECHERCHE, prefixes: Object.freeze([]), defaut: null }),
+  Object.freeze({ id: 'chantiers', prefixes: Object.freeze(['achatschantiers']), defaut: 'achatschantiers/liste', principaux: Object.freeze([principal('chantiers', 'achatschantiers/liste', ['achatschantiers'], 'Chantiers')]) }),
+  Object.freeze({
+    id: 'fournisseurs', prefixes: Object.freeze(['achatsfournisseurs', 'achatsfactures']), defaut: 'achatsfournisseurs/liste',
+    principaux: Object.freeze([principal('factures', 'achatsfactures/liste', ['achatsfactures'], 'Factures'), principal('fournisseurs', 'achatsfournisseurs/liste', ['achatsfournisseurs'], 'Fournisseurs')]),
+  }),
+  Object.freeze({ id: 'articles', prefixes: Object.freeze(['achatsarticles']), defaut: 'achatsarticles/liste', principaux: Object.freeze([principal('articles', 'achatsarticles/liste', ['achatsarticles'], 'Articles')]) }),
+  Object.freeze({ id: FAMILLE_RECHERCHE, prefixes: Object.freeze([]), defaut: null, principaux: Object.freeze([]) }),
 ]);
 
 /** La famille d'un TYPE d'onglet de chose (`fournisseur`, `chantier`, `recherche`…), ou null (type inconnu : aucun onglet n'est créé). */
@@ -96,6 +103,45 @@ export function familleDePage(route, accueil = null) {
   if (typeof route !== 'string' || route === '') return null;
   if (PAGES_HORS_FAMILLE.some((p) => route === p || route.startsWith(`${p}/`))) return null;
   return FAMILLES_DE_TRAVAIL.find((f) => f.prefixes.some((p) => route === p || route.startsWith(`${p}/`)))?.id ?? null;
+}
+
+const sousAdresse = (route, prefixe) => route === prefixe || route.startsWith(`${prefixe}/`);
+const tousLesPrincipaux = () => FAMILLES_DE_TRAVAIL.flatMap((f) => f.principaux ?? []);
+
+/**
+ * La LISTE qu'un onglet principal doit retenir pour cette route (« dernière liste vue », décision 6 du brief du 16/12/2026), ou null.
+ * Seulement une route qui est EXACTEMENT le chemin d'une entrée du menu de l'espace, qui commence par un début d'adresse de l'onglet, et jamais une page hors famille
+ * (« Négociations ») : une facture seule (Examiner), une fiche ou une adresse de passage (`liste/<id>`) ne sont jamais retenues. Rend { id, route } ou null.
+ */
+export function listeARetenir(route, entrees = []) {
+  if (typeof route !== 'string' || route === '') return null;
+  if (PAGES_HORS_FAMILLE.some((p) => sousAdresse(route, p))) return null;
+  if (!entrees.some((e) => e?.chemin === route)) return null;
+  const p = tousLesPrincipaux().find((x) => x.prefixes.some((pre) => sousAdresse(route, pre)));
+  return p ? { id: p.id, route } : null;
+}
+
+/**
+ * Les ONGLETS PRINCIPAUX de la famille affichée (décisions de Jérôme du 16/12/2026), dans l'ordre : [{ id, titre, route, adresse, surligne }].
+ *  famille : la famille affichée (`familleAffichee`) ; route : la route affichée ; actif : un onglet de chose est-il actif ? ; entrees : [{ chemin, libelle }] du menu de l'espace ;
+ *  derniereListe : { [id]: route } (la dernière liste vue de chaque onglet, voir `listeARetenir`) ; lienDe(route) : l'adresse complète (préfixe de l'espace).
+ * Un onglet n'existe que si son entrée du menu existe (chemin EXACT) ; son nom est le libellé de cette entrée (sinon le nom par défaut) ;
+ * il est surligné seulement si AUCUN onglet de chose n'est actif et que la route commence par un de ses débuts d'adresse.
+ */
+export function ongletsPrincipaux({ famille = null, route = '', actif = false, entrees = [], derniereListe = {}, lienDe = (x) => x } = {}) {
+  const fam = FAMILLES_DE_TRAVAIL.find((f) => f.id === famille);
+  if (!fam) return [];
+  const r = typeof route === 'string' ? route : '';
+  const resultat = [];
+  for (const p of fam.principaux ?? []) {
+    const entree = entrees.find((e) => e?.chemin === p.route);
+    if (!entree) continue;
+    const titre = String(entree.libelle ?? '').trim() || p.titre;
+    const retenue = derniereListe?.[p.id];
+    const cible = typeof retenue === 'string' && retenue !== '' ? retenue : p.route;
+    resultat.push({ id: p.id, titre, route: cible, adresse: lienDe(cible), surligne: !actif && p.prefixes.some((pre) => sousAdresse(r, pre)) });
+  }
+  return resultat;
 }
 
 /** La famille AFFICHÉE : celle de l'onglet actif ; sinon celle de la page (par début de route) ; sur une page hors famille, la famille « Recherche » si des onglets

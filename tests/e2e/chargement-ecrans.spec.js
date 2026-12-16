@@ -218,7 +218,7 @@ test('O l’onglet « Devis » d’une affaire quand le fichier d’écrans n’
 for (const cas of [
   { nom: 'devis/fiche/<id>', route: 'devis/fiche/inconnu', arrivee: /#\/devis\/voir\/inconnu$/ },
   { nom: '#/crm', route: 'crm', arrivee: /#\/crm\/accueil$/ },
-  { nom: 'achatsfactures/pile', route: 'achatsfactures/pile', arrivee: /#\/achatsfactures\/liste$/ },
+  { nom: 'achatsfactures/pile', route: 'achatsfactures/pile', arrivee: /#\/achatsfactures\/liste$/, principaux: ['Factures', 'Fournisseurs'] }, // 16/12/2026 : la liste des factures a ses onglets principaux
 ]) {
   test(`L ancien lien ouvert à froid (${cas.nom}) : l’adresse d’arrivée, AUCUN onglet de travail (une page, le menu = une page, 06/12/2026)`, async ({ page }) => {
     test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'l’écran des Factures n’a pas de base ici : il affiche son propre message' });
@@ -230,6 +230,9 @@ for (const cas of [
     const onglets = page.locator('[data-role="barre-postes"] .poste');
     console.log(`@@ONGLETS ${cas.nom} : ${JSON.stringify(await onglets.allTextContents())}`);
     await expect(onglets).toHaveCount(0);
-    await expect(page.locator('.coquille')).toHaveClass(/sans-postes/); // la rangée est masquée, pas de bande vide
+    if (cas.principaux) { // une page d'une famille (onglet principal fixe, 16/12/2026) : la rangée montre ses onglets principaux, aucun onglet de travail
+      await expect(page.locator('.coquille')).not.toHaveClass(/sans-postes/);
+      await expect(page.locator('[data-role="onglets-principaux"] [role="tab"]')).toHaveText(cas.principaux);
+    } else await expect(page.locator('.coquille')).toHaveClass(/sans-postes/); // la rangée est masquée, pas de bande vide
   });
 }

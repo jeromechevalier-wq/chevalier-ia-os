@@ -169,7 +169,7 @@ describe('5 « Tout fermer »', () => {
     assert.match(barre, /'aria-label': 'Fermer tous les onglets de cette famille'/);
     assert.match(barre, /'Tout fermer'\)/);
     assert.match(barre, /toutFermer\.hidden = postes\.length === 0/);
-    assert.match(barre, /h\('div', \{ class: 'barre-postes-cadre'[^)]*\}, liste, autres, toutFermer\)/);
+    assert.match(barre, /h\('div', \{ class: 'barre-postes-cadre'[^)]*\}, principauxCadre, liste, autres, toutFermer\)/); // 16/12/2026 : les onglets principaux, à gauche, avant la ligne des onglets
     const shell = sansComm(lire('js/os/shell.js'));
     assert.match(shell, /surToutFermer\(\)/);
     assert.match(shell, /magasinPostes\.fermerFamille\(famille\)/);
@@ -209,7 +209,7 @@ describe('6 rien d’ouvert : barre vide', () => {
     const css = lire('css/os.css');
     assert.match(css, /\.coquille\.sans-postes \.barre-postes-cadre \{ display: none; \}/);
     assert.match(css, /\.coquille\.sans-postes \{ --h-barres-postes: 0px; \}/);
-    assert.match(sansComm(lire('js/os/shell.js')), /classList\.toggle\('sans-postes', postes\.length === 0\)/);
+    assert.match(sansComm(lire('js/os/shell.js')), /classList\.toggle\('sans-postes', postes\.length === 0 && principaux\.length === 0\)/); // 16/12/2026 : ni onglet de travail ni onglet principal
   });
 });
 
