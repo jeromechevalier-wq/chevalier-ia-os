@@ -894,7 +894,7 @@ export const sortir_article_achat = {
   nom: 'sortir_article_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `SORT un article de fournisseur VALIDÉ de son article interne : il redevient à rapprocher. Pour une suggestion, utilise refuser_suggestion_achat. Un article interne garde toujours au moins deux articles : pour en sortir le dernier d'une paire, défais tout l'article interne (defaire_article_interne_achat). ${ACCORD_ARTICLES} ${NON_ANNULABLE}`,
+  description: `SORT un article de fournisseur VALIDÉ de son article interne : il redevient à rapprocher. Pour une suggestion, utilise refuser_suggestion_achat. Un article interne de 2 articles validés ne peut pas en perdre un seul : défais alors tout l'article interne (defaire_article_interne_achat). ${ACCORD_ARTICLES} ${NON_ANNULABLE}`,
   schema: { articleFournisseurId: uuid.describe('Identifiant de l\'article de fournisseur validé (voir lister_articles_achat).') },
   executer: (contexte) => service(contexte).sortirArticleAchat({ ...ecritureArticles(contexte), articleFournisseurId: contexte.args?.articleFournisseurId }),
 };

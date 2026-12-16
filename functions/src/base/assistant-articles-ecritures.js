@@ -36,6 +36,7 @@ export const MESSAGES_ECRITURES = Object.freeze({
   deja_ailleurs: 'Sors-le d’abord (sortir_article_achat) ou défais son article interne (defaire_article_interne_achat).',
   aucun_prix: 'Aucun achat compté pour cet article.',
   pas_assez_de_prix: 'Pas assez de prix pour comparer.',
+  prix_illisibles: (n) => `Dernier prix illisible pour ${n} article(s) : écart des prix non vérifié, dis-le à la personne.`,
   deux_suggestions: 'L’article interne sera défait : les 2 suggestions de l’IA seront refusées. Demande l’accord de la personne, puis rappelle l’outil avec confirmeLesDeux: true.',
   refusee: 'Suggestion refusée : l’article redevient à rapprocher. L’IA ne la reproposera pas (oublier_refus_achat pour l’y autoriser).',
   deux_refusees: 'Les 2 suggestions de l’IA sont refusées : l’article interne est défait, les deux articles redeviennent à rapprocher. L’IA ne les reproposera pas (oublier_refus_achat pour l’y autoriser).',
@@ -64,6 +65,10 @@ const espaces = (v) => String(v ?? '').replace(/\s+/g, ' ').trim();
 const arrondi = (v, d = 2) => (v === null ? null : Number(v.toFixed(d)));
 /** Un contenu redit à la personne : à la française, sans zéros inutiles (25 ; 0,5). */
 const contenuTexte = (c) => (typeof c === 'number' && Number.isFinite(c) ? String(c).replace('.', ',') : '?');
+/** Un uuid reçu, en minuscules (la base et les comparaisons d'ici écrivent les uuid en minuscules). */
+const minuscules = (v) => (typeof v === 'string' ? v.toLowerCase() : v);
+/** Rapport affiché arrondi VERS LE HAUT : jamais « ×5,0 » au-dessus du seuil. */
+const rapportAffiche = (r, d = 1) => Math.ceil(r * 10 ** d) / 10 ** d;
 const prixValide = (p) => typeof p === 'number' && Number.isFinite(p) && p > 0;
 
 /**
@@ -125,11 +130,19 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
   /** Dernier prix (règle de l'écran, sans les factures de test) : { dernierPrix, raison } par article. */
   async function prixDe(lire, ids) {
     const { stats, coupes } = ids.length ? await lireDerniersPrix(lire, ids) : { stats: new Map(), coupes: new Set() };
-    return (id) => {
+    const prix = (id) => {
       if (coupes.has(id)) return { dernierPrix: null, raison: RAISONS_ARTICLES.lignes_trop_longues };
       const p = stats.get(id)?.dernierPrix ?? null;
       return { dernierPrix: p, raison: p === null ? MESSAGES_ECRITURES.aucun_prix : null };
     };
+    prix.nbIllisibles = (liste) => liste.filter((id) => coupes.has(id)).length;
+    return prix;
+  }
+  /** Désignation et fournisseur d'articles (pour redire les membres déjà validés). */
+  async function lireNoms(lire, ids) {
+    if (!ids.length) return new Map();
+    const { articles, fournisseurs } = await lireArticles(lire, ids);
+    return new Map([...articles.values()].map((a) => [a.id, { designation: a.designation ?? null, fournisseur: fournisseurs.get(a.fournisseur_id)?.nom ?? null }]));
   }
 
   /**
@@ -141,17 +154,26 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
     const tous = [...demandes.map((d) => prixRamene(d.dernierPrix, d.coefficient)), ...autres].filter(prixValide);
     if (tous.length < 2) return { controle, comparaison: null };
     const min = Math.min(...tous), max = Math.max(...tous);
-    return { controle, comparaison: { prixMin: min, prixMax: max, ecartPct: arrondi(((max - min) / min) * 100, 1), rapport: arrondi(max / min, 2) } };
+    const ecart = ((max - min) / min) * 100; // NON arrondi : c'est lui qui se compare au seuil de 50 %
+    return { controle, ecart, comparaison: { prixMin: min, prixMax: max, ecartPct: arrondi(ecart, 1), rapport: arrondi(max / min, 2) } };
   }
-  const champsComparaison = (comparaison) => (comparaison ? { comparaison } : { comparaison: null, raisonComparaison: MESSAGES_ECRITURES.pas_assez_de_prix });
-  /** Entre 50 % et ×5 : un avertissement ; au-dessus de ×5 (confirmé) ou en dessous de 50 % : null. */
-  const avertissementPrixDe = (comparaison) => (comparaison && comparaison.ecartPct > ECART_AVERTISSEMENT_PCT && comparaison.prixMax / comparaison.prixMin <= ECART_PRIX_MAX
-    ? `Les prix ramenés s’écartent de ${Math.round(comparaison.ecartPct)} % : dis-le à la personne.` : null);
-  const phraseEcartFort = (controle, unite) => `Les prix ramenés vont de ${nombreFrancais(controle.min)} à ${nombreFrancais(controle.max)} € par ${unite ?? 'unité'} (×${nombreFrancais(controle.rapport, 1)}) : un contenu est sans doute faux. Montre ces prix à la personne ; seulement si elle confirme, rappelle l’outil avec confirmeEcartFort: true.`;
+  /** La comparaison, ou null + raison ; un dernier prix illisible (lecture coupée) le dit : l'écart n'a pas pu être vérifié en entier. */
+  const champsComparaison = (comparaison, nbIllisibles = 0) => ({
+    ...(comparaison ? { comparaison } : { comparaison: null, raisonComparaison: MESSAGES_ECRITURES.pas_assez_de_prix }),
+    ...(nbIllisibles > 0 ? { comparaisonIncomplete: true, raisonComparaisonIncomplete: MESSAGES_ECRITURES.prix_illisibles(nbIllisibles) } : {}),
+  });
+  /** Entre 50 % (écart non arrondi) et ×5 : un avertissement ; au-dessus de ×5 (confirmé) ou jusqu'à 50 % : null. */
+  const avertissementPrixDe = ({ comparaison, ecart }) => (comparaison && ecart > ECART_AVERTISSEMENT_PCT && comparaison.prixMax / comparaison.prixMin <= ECART_PRIX_MAX
+    ? `Les prix ramenés s’écartent de ${Math.round(ecart)} % : dis-le à la personne.` : null);
+  const ecartTexte = (controle, unite) => `de ${nombreFrancais(controle.min)} à ${nombreFrancais(controle.max)} € par ${unite ?? 'unité'} (×${nombreFrancais(rapportAffiche(controle.rapport), 1)})`;
+  const phraseEcartFort = (controle, unite) => `Les prix ramenés vont ${ecartTexte(controle, unite)} : un contenu est sans doute faux. Montre ces prix à la personne ; seulement si elle confirme, rappelle l’outil avec confirmeEcartFort: true.`;
+  const phraseEcartConfirme = (controle, unite) => `Écart des prix confirmé par la personne : ${ecartTexte(controle, unite)}.`;
   const reponseEcartFort = (controle, unite, articles, extra = {}) => ({
-    ok: false, enregistre: false, aConfirmer: true, prixMin: controle.min, prixMax: controle.max, rapport: arrondi(controle.rapport, 2), articles, ...extra,
+    ok: false, enregistre: false, aConfirmer: true, prixMin: controle.min, prixMax: controle.max, rapport: rapportAffiche(controle.rapport, 2), articles, ...extra,
     message: phraseEcartFort(controle, unite), avertissement: AVERTISSEMENT,
   });
+  /** Les membres déjà validés, redits avec leur désignation et leur fournisseur. */
+  const membresRendus = (autresPrix, noms) => autresPrix.map((x) => ({ articleFournisseurId: x.id, designation: noms.get(x.id)?.designation ?? null, fournisseur: noms.get(x.id)?.fournisseur ?? null, prixRamene: x.prixRamene }));
   /** Un article tel qu'il est redit à la personne (prix absent : null + raison). */
   function articleRendu(a, fo, contenu, coefficient, prix, extra = {}) {
     const ramene = prixRamene(prix.dernierPrix, coefficient);
@@ -170,12 +192,13 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
 
   // ———————————————————— E1 : rapprocher_articles_achat (le bouton « Rapprocher ces N articles »)
 
-  async function rapprocherArticlesAchat({ email, articles, articleInterneId, nom, unite, confirmeEcartFort = false, ...autres }) {
+  async function rapprocherArticlesAchat({ email, articles, articleInterneId: interneRecu, nom, unite, confirmeEcartFort = false, ...autres }) {
     const action = 'rapprocher_articles';
     const e = await controler(email, 'ecrire');
+    const articleInterneId = minuscules(interneRecu);
     const qui = quiDe(autres);
     // 1. Contrôles sans base.
-    const liste = Array.isArray(articles) ? articles : [];
+    const liste = (Array.isArray(articles) ? articles : []).map((x) => (x && typeof x === 'object' ? { ...x, articleFournisseurId: minuscules(x.articleFournisseurId) } : x));
     const aInterne = articleInterneId !== undefined && articleInterneId !== null;
     const aCreation = (nom !== undefined && nom !== null) || (unite !== undefined && unite !== null);
     if (aInterne && aCreation) throw refus(action, MESSAGES_ECRITURES.forme_deux, 'forme');
@@ -237,7 +260,8 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
       }
       const membres = liensInterne.filter((l) => l.valide_le && !idsDemandes.has(l.article_fournisseur_id));
       const prix = await prixDe(lire, [...ids, ...membres.map((l) => l.article_fournisseur_id)]);
-      return { parId, fournisseurs, interne, liensInterne, internesAvant, prix };
+      const nomsMembres = await lireNoms(lire, membres.map((l) => l.article_fournisseur_id));
+      return { parId, fournisseurs, interne, liensInterne, internesAvant, prix, nomsMembres };
     });
 
     const existantPhrase = (x) => `« ${x.nom} » existe déjà (unité : ${x.unite}). Pour y ajouter ces articles, rappelle l’outil avec articleInterneId.`;
@@ -255,14 +279,16 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
       return { ok: false, enregistre: false, dejaValidesAilleurs: lu.ailleurs, message: `${liste2}. ${MESSAGES_ECRITURES.deja_ailleurs}`, avertissement: AVERTISSEMENT };
     }
 
-    const { parId, fournisseurs, interne, liensInterne, internesAvant, prix } = lu;
+    const { parId, fournisseurs, interne, liensInterne, internesAvant, prix, nomsMembres } = lu;
     const uniteInterne = interne ? interne.unite_reference ?? null : unitePropre;
     const rendus = demandes.map((d) => articleRendu(parId.get(d.id), fournisseurs.get(parId.get(d.id).fournisseur_id), d.contenu, d.coefficient, prix(d.id)));
     const autresPrix = autresValides(liensInterne, idsDemandes, prix);
-    const { controle, comparaison } = controlerPrix(demandes.map((d) => ({ ...d, dernierPrix: prix(d.id).dernierPrix })), autresPrix.map((x) => x.prixRamene));
+    const verif = controlerPrix(demandes.map((d) => ({ ...d, dernierPrix: prix(d.id).dernierPrix })), autresPrix.map((x) => x.prixRamene));
+    const { controle, comparaison } = verif;
+    const nbIllisibles = prix.nbIllisibles([...ids, ...autresPrix.map((x) => x.id)]);
     if (controle.aConfirmer && confirmeEcartFort !== true) {
       journal({ action, statut: 'refus', code: 'ecart_fort' });
-      return reponseEcartFort(controle, uniteInterne, rendus, { membresDejaValides: autresPrix.map((x) => ({ articleFournisseurId: x.id, prixRamene: x.prixRamene })) });
+      return reponseEcartFort(controle, uniteInterne, rendus, { membresDejaValides: membresRendus(autresPrix, nomsMembres), ...champsComparaison(comparaison, nbIllisibles) });
     }
 
     // 4. Écritures, dans l'ordre de l'écran : la création (s'il le faut), puis une validation par article, dans l'ordre reçu.
@@ -312,10 +338,11 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
       }
     }
     const ecartFortConfirme = controle.aConfirmer === true;
+    if (ecartFortConfirme) journal({ action, statut: 'ok', code: 'ecart_fort_confirme' });
     return {
       ok: true, enregistre: true, articleInterne, articles: rendus.map((a) => ({ ...a, resultat: 'enregistre' })),
-      ...champsComparaison(comparaison), ecartFortConfirme, avertissementPrix: ecartFortConfirme ? null : avertissementPrixDe(comparaison),
-      message: `${demandes.length} article(s) enregistré(s) dans l’article interne « ${articleInterne.nom} » (${articleInterne.unite ?? 'unité inconnue'})${cree ? ', créé pour l’occasion' : ''}.`,
+      ...champsComparaison(comparaison, nbIllisibles), ecartFortConfirme, avertissementPrix: ecartFortConfirme ? null : avertissementPrixDe(verif),
+      message: `${demandes.length} article(s) enregistré(s) dans l’article interne « ${articleInterne.nom} » (${articleInterne.unite ?? 'unité inconnue'})${cree ? ', créé pour l’occasion' : ''}.${ecartFortConfirme ? ` ${phraseEcartConfirme(controle, uniteInterne)}` : ''}`,
       avertissement: AVERTISSEMENT,
     };
   }
@@ -323,7 +350,8 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
   // ———————————————————— E2 : changer_contenu_article_achat ; E3 : accepter_suggestion_achat
 
   /** E2 et E3 : un seul article validé vers son article interne, avec le contrôle ×5 sur tout l'article interne. */
-  async function validerUn({ action, e, qui, articleFournisseurId, verifier, confirmeEcartFort }) {
+  async function validerUn({ action, e, qui, articleFournisseurId: recu, verifier, confirmeEcartFort }) {
+    const articleFournisseurId = minuscules(recu);
     exigerUuid(articleFournisseurId, MESSAGE_ARTICLE_INTROUVABLE, action);
     const lu = await transaction(e, true, action, async (lire) => {
       const { articles, fournisseurs, liens } = await lireArticles(lire, [articleFournisseurId]);
@@ -336,23 +364,28 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
       if (!interne) throw refus(action, MESSAGE_ARTICLE_INTERNE_INTROUVABLE, 'introuvable');
       const membres = liensInterne.filter((l) => l.valide_le && l.article_fournisseur_id !== articleFournisseurId);
       const prix = await prixDe(lire, [articleFournisseurId, ...membres.map((l) => l.article_fournisseur_id)]);
-      return { a, fo: fournisseurs.get(a.fournisseur_id) ?? null, lien, liensInterne, interne, prix, choix };
+      const nomsMembres = await lireNoms(lire, membres.map((l) => l.article_fournisseur_id));
+      return { a, fo: fournisseurs.get(a.fournisseur_id) ?? null, lien, liensInterne, interne, prix, choix, nomsMembres };
     });
-    const { a, fo, lien, liensInterne, interne, prix, choix } = lu;
+    const { a, fo, lien, liensInterne, interne, prix, choix, nomsMembres } = lu;
     const p = prix(articleFournisseurId);
     const autresPrix = autresValides(liensInterne, new Set([articleFournisseurId]), prix);
-    const { controle, comparaison } = controlerPrix([{ id: articleFournisseurId, coefficient: choix.coefficient, dernierPrix: p.dernierPrix }], autresPrix.map((x) => x.prixRamene));
+    const verif = controlerPrix([{ id: articleFournisseurId, coefficient: choix.coefficient, dernierPrix: p.dernierPrix }], autresPrix.map((x) => x.prixRamene));
+    const { controle, comparaison } = verif;
+    const nbIllisibles = prix.nbIllisibles([articleFournisseurId, ...autresPrix.map((x) => x.id)]);
     const contenu = choix.contenu ?? contenuDepuisCoefficient(choix.coefficient);
     const rendu = articleRendu(a, fo, contenu, choix.coefficient, p);
     if (controle.aConfirmer && confirmeEcartFort !== true) {
       journal({ action, statut: 'refus', code: 'ecart_fort' });
-      return reponseEcartFort(controle, interne.unite_reference ?? null, [rendu], { membresDejaValides: autresPrix.map((x) => ({ articleFournisseurId: x.id, prixRamene: x.prixRamene })) });
+      return reponseEcartFort(controle, interne.unite_reference ?? null, [rendu], { membresDejaValides: membresRendus(autresPrix, nomsMembres), ...champsComparaison(comparaison, nbIllisibles) });
     }
     await porte(e, qui, { action: 'valider_rapprochement', article_fournisseur_id: articleFournisseurId, article_reference_id: interne.id, coefficient: choix.coefficient });
     const ecartFortConfirme = controle.aConfirmer === true;
+    if (ecartFortConfirme) journal({ action, statut: 'ok', code: 'ecart_fort_confirme' });
     return {
       ok: true, enregistre: true, articleInterne: { id: interne.id, nom: interne.nom ?? null, unite: interne.unite_reference ?? null }, article: rendu, lien,
-      ...champsComparaison(comparaison), ecartFortConfirme, avertissementPrix: ecartFortConfirme ? null : avertissementPrixDe(comparaison),
+      ...champsComparaison(comparaison, nbIllisibles), ecartFortConfirme, avertissementPrix: ecartFortConfirme ? null : avertissementPrixDe(verif),
+      phraseEcart: ecartFortConfirme ? phraseEcartConfirme(controle, interne.unite_reference ?? null) : null,
     };
   }
 
@@ -366,14 +399,14 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
       verifier: (lien) => { if (!lien || !lien.valide_le) throw refus(action, MESSAGES_ECRITURES.pas_rapproche, 'pas_rapproche'); return { coefficient, contenu }; },
     });
     if (!r.ok) return r;
-    const { lien, ...reste } = r;
+    const { lien, phraseEcart, ...reste } = r;
     const ancienCoef = coefficientLu(lien.coefficient);
     const prixAvant = prixRamene(reste.article.dernierPrix, ancienCoef);
     return {
       ...reste, ancienContenu: contenuDepuisCoefficient(ancienCoef), nouveauContenu: contenu,
       ancienPrixRamene: prixAvant, ...(prixAvant === null ? { raisonAncienPrixRamene: reste.article.raisonDernierPrix ?? MESSAGES_ECRITURES.aucun_prix } : {}),
       nouveauPrixRamene: reste.article.prixRamene, ...(reste.article.prixRamene === null ? { raisonNouveauPrixRamene: reste.article.raisonPrixRamene } : {}),
-      message: `Contenu changé dans l’article interne « ${reste.articleInterne.nom} » : ${contenuTexte(contenuDepuisCoefficient(ancienCoef))} → ${contenuTexte(contenu)} ${reste.articleInterne.unite ?? ''}`.trim() + '.',
+      message: `Contenu changé dans l’article interne « ${reste.articleInterne.nom} » : ${contenuTexte(contenuDepuisCoefficient(ancienCoef))} → ${contenuTexte(contenu)} ${reste.articleInterne.unite ?? ''}`.trim() + `.${phraseEcart ? ` ${phraseEcart}` : ''}`,
       avertissement: AVERTISSEMENT,
     };
   }
@@ -389,8 +422,9 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
     const r = await validerUn({
       action, e, qui: quiDe(autres), articleFournisseurId, confirmeEcartFort,
       verifier: (lien, liensInterne) => {
+        const id = lien?.article_fournisseur_id;
         // Règle de l'écran (etatsDesArticles) : une suggestion = un lien non validé dont l'article interne a au moins 2 liens.
-        const etat = lien ? etatsDesArticles([articleFournisseurId], liensInterne.some((l) => l.article_fournisseur_id === articleFournisseurId) ? liensInterne : [...liensInterne, lien]).get(articleFournisseurId).etat : 'a_rapprocher';
+        const etat = lien ? etatsDesArticles([id], liensInterne.some((l) => l.article_fournisseur_id === id) ? liensInterne : [...liensInterne, lien]).get(id).etat : 'a_rapprocher';
         if (etat !== 'suggere') throw refus(action, MESSAGES_ECRITURES.pas_de_suggestion, 'pas_de_suggestion');
         if (coefficientDonne !== null) return { coefficient: coefficientDonne, contenu };
         // Le coefficient de la suggestion, TEL QUEL (pg le rend en texte : converti en nombre, jamais recalculé depuis un contenu arrondi).
@@ -400,19 +434,20 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
       },
     });
     if (!r.ok) return r;
-    const { lien, ...reste } = r;
+    const { lien, phraseEcart, ...reste } = r;
     return {
       ...reste,
-      message: `Suggestion acceptée : l’article est validé dans l’article interne « ${reste.articleInterne.nom} »${reste.article.contenu !== null ? `, contenu ${contenuTexte(reste.article.contenu)} ${reste.articleInterne.unite ?? ''}`.trimEnd() : ''}.`,
+      message: `Suggestion acceptée : l’article est validé dans l’article interne « ${reste.articleInterne.nom} »${reste.article.contenu !== null ? `, contenu ${contenuTexte(reste.article.contenu)} ${reste.articleInterne.unite ?? ''}`.trimEnd() : ''}.${phraseEcart ? ` ${phraseEcart}` : ''}`,
       avertissement: AVERTISSEMENT,
     };
   }
 
   // ———————————————————— E4 : refuser_suggestion_achat ; E5 : oublier_refus_achat
 
-  async function refuserSuggestionAchat({ email, articleFournisseurId, confirmeLesDeux = false, ...autres }) {
+  async function refuserSuggestionAchat({ email, articleFournisseurId: recu, confirmeLesDeux = false, ...autres }) {
     const action = 'refuser_suggestion';
     const e = await controler(email, 'ecrire');
+    const articleFournisseurId = minuscules(recu);
     const qui = quiDe(autres);
     exigerUuid(articleFournisseurId, MESSAGE_ARTICLE_INTROUVABLE, action);
     // Lecture seule : la règle de l'écran « les 2 suggestions » (un article interne sans article validé et avec exactement 2 liens serait défait). Le reste : la porte décide.
@@ -447,31 +482,36 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
     return { ok: true, articlesRefuses: [articleFournisseurId, autre.articleFournisseurId], message: MESSAGES_ECRITURES.deux_refusees, avertissement: AVERTISSEMENT };
   }
 
-  async function oublierRefusAchat({ email, articleFournisseurId, articleInterneId, ...autres }) {
+  async function oublierRefusAchat({ email, articleFournisseurId: af, articleInterneId: ai, ...autres }) {
     const e = await controler(email, 'ecrire');
+    const articleFournisseurId = minuscules(af), articleInterneId = minuscules(ai);
     await porte(e, quiDe(autres), { action: 'oublier_refus_suggestion', article_fournisseur_id: articleFournisseurId, article_reference_id: articleInterneId });
     return { ok: true, articleFournisseurId, articleInterneId, message: MESSAGES_ECRITURES.refus_oublie, avertissement: AVERTISSEMENT };
   }
 
   // ———————————————————— E6a : sortir_article_achat ; E6b : defaire_article_interne_achat ; E7 : renommer_article_interne_achat ; E8 : marquer_sans_equivalent_achat
 
-  async function sortirArticleAchat({ email, articleFournisseurId, ...autres }) {
+  async function sortirArticleAchat({ email, articleFournisseurId: recu, ...autres }) {
     const e = await controler(email, 'ecrire');
+    const articleFournisseurId = minuscules(recu);
     await porte(e, quiDe(autres), { action: 'dissocier_rapprochement', article_fournisseur_id: articleFournisseurId });
     return { ok: true, articleFournisseurId, message: MESSAGES_ECRITURES.sorti, avertissement: AVERTISSEMENT };
   }
 
   /** L'outil ne relit PAS la liste : c'est la base qui compare ce que la personne a vu à ce qui existe (groupe_a_relire). */
-  async function defaireArticleInterneAchat({ email, articleInterneId, articleFournisseurIds, ...autres }) {
+  async function defaireArticleInterneAchat({ email, articleInterneId: recu, articleFournisseurIds, ...autres }) {
     const e = await controler(email, 'ecrire');
-    const ids = Array.isArray(articleFournisseurIds) ? [...articleFournisseurIds] : articleFournisseurIds;
+    const articleInterneId = minuscules(recu);
+    const ids = Array.isArray(articleFournisseurIds) ? articleFournisseurIds.map(minuscules) : articleFournisseurIds;
+    if (Array.isArray(ids) && new Set(ids).size !== ids.length) throw refus('defaire_groupe', MESSAGES_ECRITURES.doublon, 'forme');
     await porte(e, quiDe(autres), { action: 'defaire_groupe', article_reference_id: articleInterneId, article_fournisseur_ids: ids });
     const n = Array.isArray(ids) ? ids.length : 0;
     return { ok: true, articleInterneId, nbArticlesSortis: n, message: `L’article interne est défait : ${n} article(s) en sont sortis et redeviennent à rapprocher.`, avertissement: AVERTISSEMENT };
   }
 
-  async function renommerArticleInterneAchat({ email, articleInterneId, nom, ...autres }) {
+  async function renommerArticleInterneAchat({ email, articleInterneId: recu, nom, ...autres }) {
     const e = await controler(email, 'ecrire');
+    const articleInterneId = minuscules(recu);
     const propre = espaces(nom);
     if (!propre || !normaliserTexte(propre)) throw refus('renommer_reference', MESSAGES_ECRITURES.nom, 'nom');
     if (propre.length > NOM_MAX) throw refus('renommer_reference', MESSAGES_ECRITURES.nom_long, 'nom');
@@ -479,8 +519,9 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
     return { ok: true, articleInterneId, nom: propre, message: `Article interne renommé : « ${propre} ».`, avertissement: AVERTISSEMENT };
   }
 
-  async function marquerSansEquivalentAchat({ email, articleFournisseurId, ...autres }) {
+  async function marquerSansEquivalentAchat({ email, articleFournisseurId: recu, ...autres }) {
     const e = await controler(email, 'ecrire');
+    const articleFournisseurId = minuscules(recu);
     const r = await porte(e, quiDe(autres), { action: 'marquer_sans_equivalent', article_fournisseur_id: articleFournisseurId });
     const idInterne = typeof r?.article_reference_id === 'string' && UUID.test(r.article_reference_id) ? r.article_reference_id : null;
     return {

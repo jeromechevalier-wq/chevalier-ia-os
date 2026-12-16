@@ -251,6 +251,17 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     assert.match(r.message, /Sable 0\/4/);
   });
 
+  test('E6b un article déjà membre validé de l’article interne visé : revalidé avec son nouveau contenu, son ancien prix ramené ne compte pas', async () => {
+    const d = jeu();
+    d.rapprochements_articles = d.rapprochements_articles.filter((l) => l.article_fournisseur_id !== A1);
+    d.rapprochements_articles.push(lien(A1, R1, '1.000000'), lien(A2, R1, '1.000000')); // A1 validé avec un contenu faux : 100 € le kg contre 4 €
+    const b = base({ donnees: d });
+    const r = await rapprocher_articles_achat.executer(ctx(service({ base: b }).s, { articles: [{ articleFournisseurId: A1, contenu: 25 }], articleInterneId: R1 }));
+    assert.equal(r.ok, true, 'pas de demande d’accord : l’ancien prix de A1 (×25) ne compte pas');
+    assert.deepEqual(valides(b).map((a) => [a.args.p_article_fournisseur_id, a.args.p_article_reference_id, a.args.p_coefficient]), [[A1, R1, 0.04]]);
+    assert.deepEqual(r.comparaison, { prixMin: 4, prixMax: 4, ecartPct: 0, rapport: 1 });
+  });
+
   test('E7 création : creer_article_reference puis les validations avec l’identifiant rendu ; moins de 2 articles → refus, zéro écriture', async () => {
     const { b, s } = neuf();
     const r = await rapprocher_articles_achat.executer(ctx(s, { articles: [{ articleFournisseurId: A2, contenu: 1 }, { articleFournisseurId: A3, contenu: 1000 }], nom: '  Sable 0/4   lavé ', unite: 'kg' }));
@@ -328,8 +339,19 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     assert.deepEqual([r.ok, r.enregistre, r.aConfirmer, r.prixMin, r.prixMax, r.rapport], [false, false, true, 4, 100, 25]);
     assert.match(r.message, /confirmeEcartFort: true/);
     ({ b, s } = neuf());
-    r = await rapprocher_articles_achat.executer(ctx(s, args(0.04, { confirmeEcartFort: true })));
+    const journal = [];
+    const ej = service({ base: b = base(), journal });
+    r = await rapprocher_articles_achat.executer(ctx(ej.s, args(0.04, { confirmeEcartFort: true })));
     assert.deepEqual([r.ok, r.ecartFortConfirme, valides(b).length], [true, true, 1]);
+    assert.ok(journal.some((j) => j.action === 'rapprocher_articles' && j.statut === 'ok' && j.code === 'ecart_fort_confirme'));
+    assert.match(r.message, /Écart des prix confirmé par la personne : de 4,00 à 100,00 € par kg \(×25/);
+    // Les membres déjà validés sont redits avec leur désignation et leur fournisseur ; le rapport s'arrondit vers le haut (jamais « ×5,0 » au-dessus du seuil).
+    ({ b, s } = neuf());
+    r = await rapprocher_articles_achat.executer(ctx(s, args(4 / 20.08)));
+    assert.equal(r.aConfirmer, true);
+    assert.deepEqual(r.membresDejaValides, [{ articleFournisseurId: A1, designation: 'Sable 0/4 en sac 25 kg', fournisseur: 'Négoce A', prixRamene: 4 }]);
+    assert.match(r.message, /×5,1\)/);
+    assert.equal(r.rapport, 5.02);
     ({ b, s } = neuf());
     r = await rapprocher_articles_achat.executer(ctx(s, args(0.2))); // 20 € contre 4 € : ×5 tout rond
     assert.deepEqual([r.ok, r.aConfirmer, valides(b).length], [true, undefined, 1]);
@@ -369,6 +391,25 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     r = await rapprocher_articles_achat.executer(ctx(s2, { articles: [{ articleFournisseurId: A8, contenu: 25 }], articleInterneId: R1 })); // A8 : aucun achat
     assert.deepEqual([r.ok, r.comparaison, r.raisonComparaison, valides(b).length], [true, null, 'Pas assez de prix pour comparer.', 1]);
     assert.deepEqual([r.articles[0].dernierPrix, r.articles[0].raisonDernierPrix, r.articles[0].prixRamene, r.articles[0].raisonPrixRamene], [null, 'Aucun achat compté pour cet article.', null, 'Aucun achat compté pour cet article.']);
+    assert.equal(r.comparaisonIncomplete, undefined, 'aucun prix illisible');
+    // Le seuil de 50 % se compare à l'écart NON arrondi : 50,04 % (affiché 50 %) avertit.
+    ({ s } = neuf());
+    r = await rapprocher_articles_achat.executer(ctx(s, args(4 / 6.0016)));
+    assert.equal(r.comparaison.ecartPct, 50);
+    assert.match(r.avertissementPrix, /50 %/);
+  });
+
+  test('E12b dernier prix illisible (lecture coupée) : comparaisonIncomplete et sa raison ; l’écriture se fait', async () => {
+    const d = jeu();
+    d.factures.push(fac(90));
+    for (let k = 0; k < 5000; k += 1) d.lignes_facture.push({ ...ligne(90, A2, { quantite: 1000, montant_ht: 4000 }), id: id(700000 + k) });
+    const b = base({ donnees: d });
+    const r = await rapprocher_articles_achat.executer(ctx(service({ base: b }).s, { articles: [{ articleFournisseurId: A2, contenu: 1 }], articleInterneId: R1 }));
+    assert.equal(r.ok, true);
+    assert.equal(r.comparaisonIncomplete, true);
+    assert.equal(r.raisonComparaisonIncomplete, 'Dernier prix illisible pour 2 article(s) : écart des prix non vérifié, dis-le à la personne.');
+    assert.equal(r.articles[0].dernierPrix, null, 'la lecture coupée touche A2 et le membre A1 : 2 prix illisibles');
+    assert.equal(valides(b).length, 1);
   });
 
   test('E13 échec au milieu : pas d’erreur levée, partiel, enregistre / echec / non_tente ; plafond du jeton ; création puis échec ; échec à la première écriture : l’erreur de la porte', async () => {
@@ -380,6 +421,11 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     assert.match(r.articles[1].raison, /Un groupe garde toujours au moins deux articles.*defaire_article_interne_achat/);
     assert.ok(r.articles[1].raison.endsWith(NOTE_VOCABULAIRE_PORTE));
     assert.match(r.message, /1 article\(s\) sur 3 enregistré\(s\).*1 non tenté/);
+    // Une panne de la base (hors P0001) au 2e article : partiel aussi, avec le message général.
+    const bpanne = base({ rpc: (nom, a) => { if (nom === 'valider_rapprochement' && a.p_article_fournisseur_id === A3) throw Object.assign(new Error('connexion perdue'), { code: '08006' }); return null; } });
+    const rpanne = await rapprocher_articles_achat.executer(ctx(service({ base: bpanne }).s, trois));
+    assert.deepEqual([rpanne.partiel, rpanne.articles.map((x) => x.resultat)], [true, ['enregistre', 'echec', 'non_tente']]);
+    assert.equal(rpanne.articles[1].raison, 'La base a un souci, réessaie dans un instant.');
     // Le plafond du jeton tombe à la 2e écriture.
     let n = 0;
     const b2 = base();
@@ -445,6 +491,11 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     r = await refuser_suggestion_achat.executer(ctx(s, { articleFournisseurId: A4, confirmeLesDeux: true }));
     assert.deepEqual(b.appels.map((a) => [a.nom, a.args.p_article_fournisseur_id]), [['refuser_suggestion', A4], ['refuser_suggestion', A5]]);
     assert.deepEqual(r.articlesRefuses, [A4, A5]);
+    // Un identifiant reçu en MAJUSCULES est mis en minuscules : la règle « 2 suggestions » le reconnaît.
+    ({ b, s } = neuf());
+    r = await refuser_suggestion_achat.executer(ctx(s, { articleFournisseurId: A4.toUpperCase(), confirmeLesDeux: true }));
+    assert.deepEqual(b.appels.map((a) => a.args.p_article_fournisseur_id), [A4, A5]);
+    assert.deepEqual(r.articlesRefuses, [A4, A5]);
     // Échec au 2e : partiel.
     const bp = base({ rpc: (nom, a) => { if (a.p_article_fournisseur_id === A5) throw refusBase('suggestion_introuvable'); return null; } });
     r = await refuser_suggestion_achat.executer(ctx(service({ base: bp }).s, { articleFournisseurId: A4, confirmeLesDeux: true }));
@@ -484,6 +535,10 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     assert.deepEqual(b3.tablesLues(), [], 'aucune lecture avant');
     assert.ok(!b3.transactions.some((t) => t.lectureSeule));
     assert.equal(r3.nbArticlesSortis, 2);
+    const { b: bd, s: sd } = neuf();
+    await assert.rejects(sd.defaireArticleInterneAchat({ email: EMAIL, articleInterneId: R3, articleFournisseurIds: [A6, A6.toUpperCase()] }), { message: MESSAGES_ECRITURES.doublon });
+    assert.equal(bd.appels.length, 0);
+    assert.equal(annotationsDe(defaire_article_interne_achat).destructiveHint, true, 'pas annulable');
     const b4 = base({ rpc: () => { throw refusBase('groupe_a_relire'); } });
     await assert.rejects(defaire_article_interne_achat.executer(ctx(service({ base: b4 }).s, { articleInterneId: R3, articleFournisseurIds: [A6] })),
       (x) => /Le groupe a changé/.test(x.message) && /Relis avec lister_articles_achat/.test(x.message) && x.code === 'groupe_a_relire');
@@ -514,7 +569,7 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     const bp = base({ rpc: (nom, a) => { if (a.p_article_fournisseur_id === A3) throw refusBase('groupe_un_seul_article'); return null; } });
     reponses.push(await service({ base: bp }).s.rapprocherArticlesAchat({ email: EMAIL, articles: [{ articleFournisseurId: A2, contenu: 1 }, { articleFournisseurId: A3, contenu: 1000 }], articleInterneId: R1 }));
     for (const r of reponses) for (const t of textes(r)) assert.doesNotMatch(t, /coefficient/i, t);
-    for (const m of Object.values(MESSAGES_ECRITURES)) assert.doesNotMatch(m, /coefficient/i);
+    for (const m of Object.values(MESSAGES_ECRITURES)) assert.doesNotMatch(typeof m === 'function' ? m(2) : m, /coefficient/i);
     for (const o of NEUF) {
       assert.doesNotMatch(o.description, /coefficient/i, o.nom);
       for (const [k, v] of Object.entries(o.schema)) { assert.doesNotMatch(k, /coefficient/i); assert.doesNotMatch(JSON.stringify(z.toJSONSchema ? z.toJSONSchema(v) : v.description ?? ''), /coefficient/i, `${o.nom}.${k}`); }
