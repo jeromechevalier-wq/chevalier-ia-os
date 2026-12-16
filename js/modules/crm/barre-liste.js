@@ -55,6 +55,15 @@ export function groupeChoixEtTri(choixFiltre, tri = null) {
  * petite corbeille qui appelle `surRetirer(id)`. Sans ces deux fonctions, le menu est celui d'avant.
  */
 export const LIBELLE_ENREGISTRER_VUE = 'Enregistrer comme nouvelle vue…';
+/**
+ * Le rond d'une vue (option `rond: { couleur, nombre, texte }`, PR C) : un rond plein de couleur (« rouge », « orange » ou « gris », variables du thème : lisible en clair et en sombre) avec le
+ * NOMBRE dedans ; `texte` est ce qui est lu (« 3 à traiter ») : la couleur n'est jamais seule à porter le sens. Rien sans rond.
+ */
+export function rondDeVue(rond) {
+  if (!rond || !['rouge', 'orange', 'gris'].includes(rond.couleur)) return null;
+  return h('span', { class: `menu-vue-rond menu-vue-rond--${rond.couleur}`, dataset: { role: 'rond', couleur: rond.couleur } },
+    h('span', { 'aria-hidden': 'true' }, String(rond.nombre)), h('span', { class: 'sr-only' }, ` ${rond.texte ?? rond.nombre}`));
+}
 export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnregistrer = null, surRetirer = null }) {
   const bouton = h('button', { type: 'button', class: 'bouton-vue', 'aria-haspopup': 'menu', 'aria-expanded': 'false', dataset: { action: 'ouvrir-vues' },
     onclick: () => {
@@ -71,6 +80,13 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
           } else if (v.retirable && surRetirer) {
             items.push({ noeud: h('div', { class: 'menu-vue-perso', role: 'none', dataset: { vue: v.id } },
               h('button', { type: 'button', class: 'menu-pop-entree', role: 'menuitem', onclick: () => { fermer(); surChoix(v.id); } }, v.id === courante ? icone('check', { taille: 16 }) : null, v.nom), corbeille(v)) });
+          } else if (v.rond || v.info) {
+            // PR C (Trésorerie, 16/12/2026) : une vue peut porter un ROND plein avec son nombre (« 3 à traiter ») et un ⓘ ; sans ces deux options, l'entrée est celle d'avant (Achats inchangés).
+            items.push({ noeud: h('div', { class: 'menu-vue-riche', role: 'none', dataset: { vue: v.id } },
+              h('button', { type: 'button', class: 'menu-pop-entree', role: 'menuitem', onclick: () => { fermer(); surChoix(v.id); } },
+                v.id === courante ? icone('check', { taille: 16 }) : null, h('span', { class: 'menu-vue-nom' }, v.nom),
+                v.nombre !== undefined && v.nombre !== null ? h('span', { class: 'menu-pop-nombre' }, String(v.nombre)) : null, rondDeVue(v.rond)),
+              v.info ? iconeInfo(v.info, v.nom) : null) });
           } else {
             items.push({ libelle: v.nom, nombre: v.nombre, icone: v.id === courante ? 'check' : null, action: () => surChoix(v.id) });
           }
@@ -85,6 +101,19 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
       if (menu) menu.style.left = `${Math.max(8, Math.min(bouton.getBoundingClientRect().left, window.innerWidth - menu.offsetWidth - 8))}px`;
     } }, h('span', { class: 'bouton-vue-nom' }, nom), h('span', { class: 'bouton-vue-fleche', 'aria-hidden': 'true' }, '▾'));
   return h('h1', { class: 'titre-vue' }, bouton);
+}
+
+/**
+ * Bouton « Filtres » commun à toutes les listes et à l'historique des fiches : icône entonnoir, texte « Filtres », pastille de compte
+ * quand des filtres sont posés. `majCompte(n)` met la pastille à jour ; `petit` donne la version compacte (titre d'un bloc).
+ */
+export function boutonFiltres({ auClic, petit = false }) {
+  const element = h('button', { type: 'button', class: `bouton bouton-secondaire${petit ? ' bouton-petit' : ''}`, 'data-action': 'filtres', onclick: auClic });
+  function majCompte(n = 0) {
+    remplir(element, icone('funnel', { taille: 16 }), 'Filtres', n ? h('span', { class: 'compteur-filtres' }, String(n)) : null);
+  }
+  majCompte(0);
+  return { element, majCompte };
 }
 
 /**

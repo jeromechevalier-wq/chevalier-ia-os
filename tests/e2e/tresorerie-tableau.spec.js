@@ -16,6 +16,14 @@ const noms = (page) => rangees(page).evaluateAll((trs) => trs.map((t) => t.query
 const eurosTotal = (centimes) => (centimes / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });   // le total en euros, comme le formateur de l'écran (js/modules/tresorerie/logique.js, non importable ici)
 const ligneDe =(page, texte) => page.locator('tr[data-echeance]', { hasText: texte });
 const tout = (page) => page.locator('[data-module="tresorerie"]');
+// PR C (16/12/2026) : les 8 boutons de filtre sont remplacés par la liste « <vue> ▾ » de la barre commune (titre de la page).
+const titreVue = (page) => tout(page).locator('[data-action="ouvrir-vues"]');
+const entreeVue = (page, nom) => page.locator('#menu-vues [role="menuitem"]').filter({ hasText: new RegExp(`^\\s*${nom}`) }).first();
+async function choisirVue(page, nom) {
+  await titreVue(page).click();
+  await entreeVue(page, nom).click();
+  await expect(titreVue(page)).toContainText(nom);
+}
 
 async function ouvrir(page, options = {}, { modules = ['tresorerie'], compte = JEROME, extra = {} } = {}) {
   await page.setViewportSize({ width: 1280, height: 900 });
@@ -49,7 +57,7 @@ function contrasteDe(page, selecteur) {
 test('T-PR3.24 menu : une entrée « Trésorerie » dans son propre bloc quand le module est allumé ; aucune sinon', async ({ page }) => {
   await ouvrir(page);
   await expect(page.locator('a.menu-entree[data-chemin="tresorerie/tableau"]')).toHaveCount(1);
-  await expect(page.getByRole('heading', { name: 'Trésorerie', level: 1 })).toBeVisible();
+  await expect(titreVue(page)).toHaveText(/Tout\s*▾/);   // PR C : le titre de la page est la vue (« Tout ▾ »), plus « Trésorerie »
   await capturer(page, 'T-PR3.24-menu');
 });
 test('T-PR3.24 menu : sans le module dans le champ « modules », aucune entrée et « Page introuvable » à l\'adresse directe', async ({ page }) => {
@@ -79,36 +87,20 @@ test('T-PR3.24 menu : un compte de la maison listé dans comptes_tresorerie voit
 });
 
 // ————— T-PR3.25 ouverture —————
-test('T-PR3.25 ouverture : titre, « Copie de secours : jamais faite ⓘ », retards en rouge sur « ⚠ En retard » (plus de bandeau, 16/12), huit boutons sur UNE ligne (aucune liste déroulante), « Tout » enfoncé avec coche', async ({ page }) => {
+test('T-PR3.25 ouverture (PR C) : titre « Tout ▾ », « Copie de secours : jamais faite ⓘ » dans la barre d\'état, retards par un rond rouge sur « À payer en retard » dans la liste des vues (plus de bandeau), plus de rangée de boutons ; onglet du mois choisi', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.getByRole('heading', { name: 'Trésorerie', level: 1 })).toBeVisible();
-  await expect(page.locator('[data-role="copie"]')).toContainText('Copie de secours : jamais faite');
+  await expect(titreVue(page)).toHaveText(/Tout\s*▾/);
+  await expect(page.locator('[data-role="barre-etat"] [data-role="copie"]')).toContainText('Copie de secours : jamais faite');
   await expect(page.locator('[data-role="copie"] .bouton-info')).toHaveCount(1);
   await expect(page.locator('[data-role="bandeau"]')).toHaveCount(0);   // version A du 16/12 : le bandeau rouge disparaît…
-  await expect(page.locator('button[data-bouton="en_retard"]')).toContainText('En retard (1)');   // … l'information est sur le bouton, en rouge, avec ⚠
-  await expect(page.locator('button[data-bouton="en_retard"]')).toHaveClass(/tresorerie-filtre-retard-oui/);
-  await expect(page.locator('button[data-bouton="en_retard"] svg')).toHaveCount(1);
-  const filtres = page.locator('[data-role="filtres"] button');
-  await expect(filtres).toHaveCount(8);
-  // Dessin validé le 16/12/2026 : de vrais boutons, tous de la MÊME largeur ; sur une seule ligne à 1280 px, MENU LATÉRAL OUVERT (relecture du 16/12 : le cas le plus étroit d'un ordinateur).
-  if ((await page.locator('.coquille').getAttribute('data-menu')) !== 'elargi') await page.locator('[data-role="bascule-menu"]').first().click();
-  await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi');
-  await attendreCalme(page, 250);
-  const largeurs = await filtres.evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().width)));
-  expect(new Set(largeurs).size, 'les huit boutons ont la même largeur').toBe(1);
-  const hauts = await filtres.evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
-  expect(new Set(hauts).size, 'les huit boutons sont sur une seule ligne à 1280 px, menu ouvert').toBe(1);
+  await titreVue(page).click();
+  const retard = page.locator('#menu-vues [data-vue="en_retard"]');   // … l'information est dans la liste des vues : un rond rouge avec le nombre
+  await expect(retard.locator('[data-role="rond"]')).toHaveAttribute('data-couleur', 'rouge');
+  await expect(retard.locator('[data-role="rond"]')).toContainText('1');
+  await expect(retard).toContainText('100,00');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('[data-bouton], [data-role="filtres"]')).toHaveCount(0);   // plus de rangée de 8 boutons
   await expect(page.locator('[data-module="tresorerie"] select')).toHaveCount(0);
-  const tout_ = page.locator('button[data-bouton="tout"]');
-  await expect(tout_).toHaveAttribute('aria-pressed', 'true');
-  await expect(tout_.locator('svg')).toHaveCount(1);   // la coche
-  const [fond, accent, ombre] = await page.evaluate(() => {
-    const b = document.querySelector('button[data-bouton="tout"]');
-    const t = document.createElement('i'); t.style.color = 'var(--accent)'; document.body.append(t); const a = getComputedStyle(t).color; t.remove();
-    return [getComputedStyle(b).backgroundColor, a, getComputedStyle(b).boxShadow];
-  });
-  expect(fond, '« Tout » choisi est jaune (accent de l\'appli, dessin validé le 16/12)').toBe(accent);
-  expect(ombre, '« Tout » choisi paraît enfoncé (ombre intérieure)').toContain('inset');
   await expect(page.locator('button[data-mois="2026-12"]')).toHaveAttribute('aria-selected', 'true');
   await capturer(page, 'T-PR3.25-ouverture-sombre');
 });
@@ -152,7 +144,7 @@ test('T-PR3.27 onglets : de janvier 2026 au dernier mois, onglet courant repér�
   expect(await onglets.count()).toBe(12);
   await expect(onglets.first()).toHaveAttribute('data-mois', '2026-01');
   await expect(page.locator('button[data-mois="2026-12"]')).toHaveClass(/courant/);
-  await expect(page.locator('[data-role="onglet-prevision"]')).not.toHaveAttribute('aria-disabled', 'true');   // PR 6 : « PRÉVISION » est un vrai onglet
+  await expect(page.locator('[data-role="onglet-prevision"]')).toHaveCount(0);   // PR C : plus d'onglet PRÉVISION (la page « Solde à venir » a sa propre adresse)
   await page.locator('button[data-mois="2026-09"]').click();
   await expect(page.locator('button[data-mois="2026-09"]')).toHaveAttribute('aria-selected', 'true');
   const impaye = ligneDe(page, 'FA-101');
@@ -165,43 +157,41 @@ test('T-PR3.27 onglets : de janvier 2026 au dernier mois, onglet courant repér�
   await capturer(page, 'T-PR3.27-onglet-mois-passe-sombre');
 });
 
-// ————— T-PR3.28 boutons —————
-test('T-PR3.28 boutons : un clic filtre la liste ; « Tout » la rend ; un onglet de mois revient à « Tout »', async ({ page }) => {
+// ————— T-PR3.28 vues (PR C : la liste « <vue> ▾ » remplace les 8 boutons ; Urgent, Cotisations et TVA retirés, la marque ⚠ urgent reste) —————
+test('T-PR3.28 vues : une vue filtre la liste ; « Tout » la rend ; un onglet de mois garde la vue du mois (« À payer en novembre 26 »)', async ({ page }) => {
   await ouvrir(page);
   const total = await rangees(page).count();
-  await page.locator('button[data-bouton="urgent"]').click();
-  await expect(page.locator('button[data-bouton="urgent"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rangees(page).filter({ has: page.locator('[data-role="urgent"]') })).toHaveCount(1);   // la marque ⚠ urgent reste sur la ligne
+  await choisirVue(page, 'À encaisser en décembre 26');
   await expect(rangees(page)).toHaveCount(1);
-  await capturer(page, 'T-PR3.28-urgent-actif-sombre');   // le filtre « Urgent » réellement actif (bouton jaune, une seule ligne)
-  await page.locator('button[data-bouton="cotisations"]').click();
-  await expect(rangees(page)).toHaveCount(1);
-  await page.locator('button[data-bouton="tva"]').click();
-  await expect(rangees(page)).toHaveCount(1);
-  await page.locator('button[data-bouton="a_recevoir"]').click();
-  await expect(rangees(page)).toHaveCount(1);
-  await page.locator('button[data-bouton="tout"]').click();
+  await capturer(page, 'T-PR3.28-a-encaisser-sombre');
+  await choisirVue(page, 'Tout');
   await expect(rangees(page)).toHaveCount(total);
-  await page.locator('button[data-bouton="a_payer"]').click();
+  await choisirVue(page, 'À payer en décembre 26');
   await page.locator('button[data-mois="2026-11"]').click();
-  await expect(page.locator('button[data-bouton="tout"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(titreVue(page)).toContainText('À payer en novembre 26');
 });
-test('T-PR3.28 boutons : « En retard » et « Sans date » : une lecture « tous les mois », avec leur titre, et leurs nombres', async ({ page }) => {
+test('T-PR3.28 vues : « À payer en retard » et « Sans date » : une lecture « tous les mois », avec leur titre, et leurs nombres', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.locator('button[data-bouton="en_retard"]')).toContainText('En retard (1)');
-  await expect(page.locator('button[data-bouton="en_retard"]')).toContainText('100,00');
-  await expect(page.locator('button[data-bouton="sans_date"]')).toContainText('Sans date (1)');
-  await expect(page.locator('button[data-bouton="tout"]')).toContainText('complet');
-  await page.locator('button[data-bouton="en_retard"]').click();
-  await expect(page.locator('[data-role="titre-vue"]')).toHaveText('En retard : tous les mois');
+  await titreVue(page).click();
+  await expect(page.locator('#menu-vues [data-vue="en_retard"] [data-role="rond"]')).toContainText('1');
+  await expect(page.locator('#menu-vues [data-vue="en_retard"]')).toContainText('100,00');
+  await expect(page.locator('#menu-vues [data-vue="sans_date"] [data-role="rond"]')).toContainText('1');
+  await expect(entreeVue(page, 'Tout')).toContainText('complet');
+  await page.keyboard.press('Escape');
+  await choisirVue(page, 'À payer en retard');
+  await expect(tout(page).locator('[data-role="sous-titre"]')).toHaveText(/^tous les mois · 1 facture · /);
   await expect(rangees(page)).toHaveCount(1);
   await expect(page.locator('[data-role="onglets"] button[aria-selected="true"]')).toHaveCount(0);
-  await page.locator('button[data-bouton="sans_date"]').click();
-  await expect(page.locator('[data-role="titre-vue"]')).toHaveText('Sans date : tous les mois');
+  await choisirVue(page, 'Sans date');
+  await expect(tout(page).locator('[data-role="sous-titre"]')).toHaveText(/^tous les mois · 1 facture · dont à payer /);
   await expect(rangees(page)).toHaveCount(1);
 });
-test('T-PR3.28 boutons : retards (en rouge sur « ⚠ En retard »), une facture comptée une fois ; ses lignes reportées sont marquées', async ({ page }) => {
+test('T-PR3.28 vues : retards (rond rouge sur « À payer en retard »), une facture comptée une fois ; ses lignes reportées sont marquées', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.locator('button[data-bouton="en_retard"]')).toContainText('En retard (1)');
+  await titreVue(page).click();
+  await expect(page.locator('#menu-vues [data-vue="en_retard"] [data-role="rond"]')).toContainText('1');
+  await page.keyboard.press('Escape');
   await expect(page.locator('tr[data-report="true"]')).toHaveCount(1);
   await expect(page.locator('tr[data-etat="impaye"]')).toHaveCount(1);
 });
@@ -246,10 +236,10 @@ test('T-PR3.30 totaux : trois totaux sous le tableau (ceux du serveur), la dél�
   await capturer(page, 'T-PR3.30-pied-sombre');
   const avant = await rangees(page).count();
   await page.locator('[data-role="total-delegation"]').click();
-  await expect(page.locator('[data-role="titre-vue"]')).toHaveText('Délégation (payée par les clients)');
+  await expect(titreVue(page)).toContainText('Délégation (payée par les clients)');
   await expect(rangees(page)).toHaveCount(1);
   await page.locator('[data-role="total-delegation"]').click();
-  await expect(page.locator('[data-role="titre-vue"]')).toHaveCount(0);
+  await expect(titreVue(page)).toHaveText(/Tout\s*▾/);
   await expect(rangees(page)).toHaveCount(avant);
 });
 
@@ -322,22 +312,23 @@ test('T-PR3.32 bulles : un clic sur le ⓘ de chaque case manquante ouvre la bul
 });
 
 // ————— T-PR3.33 cas vides —————
-test('T-PR3.33 cas vides : « Aucune facture ce mois-ci. » ; un filtre sans résultat dit « Rien ici. » (0 €) ; aucun retard : pas de bandeau, « En retard (0) » présent', async ({ page }) => {
+test('T-PR3.33 cas vides : « Aucune facture ce mois-ci. » ; une vue sans résultat dit « Rien ici. » (0 €)', async ({ page }) => {
   await ouvrir(page);
   await page.locator('button[data-mois="2026-02"]').click();
   await expect(page.locator('[data-etat="vide"]')).toContainText('Aucune facture ce mois-ci.');
   await capturer(page, 'T-PR3.33-mois-vide-sombre');
   await page.locator('button[data-mois="2026-09"]').click();
-  await page.locator('button[data-bouton="a_recevoir"]').click();   // aucune facture à recevoir en septembre
+  await choisirVue(page, 'À encaisser en septembre 26');   // aucune facture à encaisser en septembre
   await expect(page.locator('[data-etat="vide"]')).toContainText('Rien ici.');
-  await expect(page.locator('button[data-bouton="a_recevoir"]')).toContainText('0,00');
+  await expect(tout(page).locator('[data-role="sous-titre"]')).toHaveText(/^0 facture · 0,00/);
   await capturer(page, 'T-PR3.33-filtre-sans-resultat-sombre');
 });
-test('T-PR3.33 cas vides : aucun retard : pas de bandeau, le bouton « En retard (0) » reste', async ({ page }) => {
+test('T-PR3.33 cas vides : aucun retard : pas de bandeau, la vue « À payer en retard » reste dans la liste, sans rond', async ({ page }) => {
   await ouvrir(page, { lignes: [ligne({ nom: 'Société A', numero: 'OK-1', date_echeance: '2026-12-20', date_saisie: '2026-12-20' })] });
   await expect(page.locator('[data-role="bandeau"]')).toHaveCount(0);
-  await expect(page.locator('button[data-bouton="en_retard"]')).toContainText('En retard (0)');
-  await expect(page.locator('button[data-bouton="en_retard"]')).not.toHaveClass(/tresorerie-filtre-retard-oui/);   // aucun retard : pas de rouge ni de ⚠
+  await titreVue(page).click();
+  await expect(page.locator('#menu-vues [data-vue="en_retard"], #menu-vues [role="menuitem"]:has-text("À payer en retard")').first()).toBeVisible();
+  await expect(page.locator('#menu-vues [data-vue="en_retard"] [data-role="rond"]')).toHaveCount(0);   // aucun retard : pas de rond rouge
   await capturer(page, 'T-PR3.33-aucun-retard-sombre');
 });
 
@@ -397,7 +388,7 @@ test('T-PR3.35 lecture seule : aucun champ, aucun crayon dans le tableau ; les s
   await expect(page.locator('[data-role="excel"]')).toBeVisible();   // PR 7 : « Excel » existe ; on ne clique pas ici (il appellerait la porte de l'export, essayée dans tresorerie-excel.spec.js)
   const appels = await page.evaluate(() => window.__appels);
   expect(appels.length).toBeGreaterThan(0);
-  expect(appels.every((a) => ['/action/tresorerie_lire_tableau', '/action/tresorerie_lire_doublons'].includes(a.chemin) && a.methode === 'POST')).toBe(true);   // T2 : le bandeau des doublons est une LECTURE de plus
+  expect(appels.every((a) => ['/action/tresorerie_lire_tableau', '/action/tresorerie_lire_doublons', '/rest/v1/rpc/lister_preferences_personnes'].includes(a.chemin) && a.methode === 'POST')).toBe(true);   // T2 : le bandeau des doublons est une LECTURE de plus ; PR C : « Mes vues » aussi (lecture des préférences par personne)
 });
 
 // ————— T-PR3.36 clair et sombre —————
@@ -411,8 +402,8 @@ for (const [mode, theme] of [['clair', 'clair'], ['sombre', 'sombre']]) {
     await page.locator('button[data-mois="2026-12"]').click();
     await expect(ligneDe(page, 'FA-202')).toBeVisible();
     const cibles = {
-      'en-tête': 'thead th:not(.feuille-excel-num)', 'total En retard (rouge)': 'button[data-bouton="en_retard"] .tresorerie-filtre-total', 'bouton En retard': 'button[data-bouton="en_retard"] .tresorerie-filtre-libelle', 'bouton Tout actif': 'button[data-bouton="tout"] .tresorerie-filtre-libelle',
-      'bouton À payer': 'button[data-bouton="a_payer"] .tresorerie-filtre-libelle', 'à payer': 'tr[data-etat="a_payer"] [data-role="mot-etat"]', PAYÉ: 'tr[data-etat="paye"] [data-role="mot-etat"]',
+      'en-tête': 'thead th:not(.feuille-excel-num)', 'titre de la vue': '[data-action="ouvrir-vues"] .bouton-vue-nom', 'phrase sous le titre': '[data-role="sous-titre"]', 'bouton Filtres': '[data-action="filtres"]',
+      'bouton Ajouter': '[data-role="ajouter"]', 'à payer': 'tr[data-etat="a_payer"] [data-role="mot-etat"]', PAYÉ: 'tr[data-etat="paye"] [data-role="mot-etat"]',
       'à recevoir': 'tr[data-etat="a_recevoir"] [data-role="mot-etat"]', DÉLÉGATION: 'tr[data-etat="delegation"] [data-role="mot-etat"]', 'étiquette proche': '[data-genre="proche"]', 'pied': '[data-role="total-a-payer"]', onglet: '.tresorerie-onglet.actif',
     };
     const faibles = [];
@@ -436,33 +427,33 @@ test('T-PR3.37 textes : ce que l\'écran affiche ne contient ni prénom, ni « C
 });
 
 // ————— T-PR3.39 urgent —————
-test('T-PR3.39 urgent : une ligne urgente porte ⚠ après le nom avec le mot « urgent » pour les lecteurs d\'écran ; le bouton « Urgent » porte le même signe', async ({ page }) => {
+test('T-PR3.39 urgent : une ligne urgente porte ⚠ après le nom avec le mot « urgent » pour les lecteurs d\'écran (le bouton « Urgent » est retiré, PR C)', async ({ page }) => {
   await ouvrir(page);
   const urgente = ligneDe(page, 'FA-202');
   await expect(urgente.locator('[data-role="nom"] [data-role="urgent"]')).toHaveCount(1);
   await expect(urgente.locator('[data-role="urgent"] .sr-only')).toHaveText('urgent');
-  await expect(page.locator('button[data-bouton="urgent"] [data-role="urgent"]')).toHaveCount(1);
+  await expect(page.locator('button[data-bouton="urgent"]')).toHaveCount(0);
   await expect(ligneDe(page, 'FA-101').locator('[data-role="urgent"]')).toHaveCount(0);
   await capturer(page, 'T-PR3.39-urgent-sombre');
 });
 
-// ————— T-PR3.40 boutons grisés —————
-test('T-PR3.40 boutons : « Excel » et « Imprimer » ne sont plus grisés depuis la PR 7 (ni aria-disabled, ni « Bientôt disponible ») ; l\'onglet « PRÉVISION » est prêt depuis la PR 6 ; « Modifier une facture » et « + Facture » depuis la PR 4', async ({ page }) => {
+// ————— T-PR3.40 boutons prêts (PR C : « ⬇ <fichier>.xlsx » et « + Ajouter ▾ » ; « Imprimer » retiré : Ctrl+P ; « Modifier une facture » : clic sur une ligne) —————
+test('T-PR3.40 boutons : « ⬇ <fichier>.xlsx » et « + Ajouter ▾ » ne sont pas grisés (ni aria-disabled, ni « Bientôt disponible ») ; plus de bouton « Imprimer » ni « Modifier une facture »', async ({ page }) => {
   await ouvrir(page);
-  for (const role of ['excel', 'imprimer', 'modifier-facture', 'ajouter-facture']) {
+  for (const role of ['excel', 'ajouter']) {
     const b = page.locator(`[data-role="${role}"]`);
     await expect(b).toBeEnabled();
     await expect(b).not.toHaveAttribute('aria-disabled', 'true');
     await expect(b).not.toHaveAttribute('title', 'Bientôt disponible');
   }
   await expect(page.locator('[data-module="tresorerie"] [data-role="bientot"]')).toHaveCount(0);
-  await expect(page.locator('[data-role="excel"]')).toContainText('Excel');
-  await expect(page.locator('[data-role="imprimer"]')).toContainText('Imprimer');
+  await expect(page.locator('[data-role="excel"]')).toContainText('tresorerie.xlsx');
+  await expect(page.locator('[data-role="imprimer"], [data-role="modifier-facture"], [data-role="ajouter-facture"]')).toHaveCount(0);
   await capturer(page, 'T-PR3.40-boutons-prets-sombre');
 });
 
 // ————— T-PR3.41 filtre PAR visible —————
-test('T-PR3.41 filtre RÉGLÉ PAR visible : entonnoir et en-tête teinté, étiquette « Réglé par : VIR ✕ » retirable ; le filtre survit au changement d\'onglet et de bouton', async ({ page }) => {
+test('T-PR3.41 filtre RÉGLÉ PAR visible : entonnoir et en-tête teinté, étiquette « Réglé par : VIR ✕ » retirable ; le filtre survit au changement d\'onglet et de vue', async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-role="entonnoir"]').click();
   await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
@@ -473,7 +464,7 @@ test('T-PR3.41 filtre RÉGLÉ PAR visible : entonnoir et en-tête teinté, étiq
   await expect(page.locator('[data-role="pastille-par"]')).toContainText('Réglé par : VIR');
   await expect(page.locator('th[data-colonne="par"]')).toHaveClass(/feuille-excel-th-filtre--actif/);
   await capturer(page, 'T-PR3.41-pastille-sombre');
-  await page.locator('button[data-bouton="a_payer"]').click();
+  await choisirVue(page, 'À payer en décembre 26');
   if (await page.locator('[data-role="filtres-groupes"]').count() && !(await page.locator('[data-role="liste-filtres"]').count())) await page.locator('[data-role="filtres-groupes"]').click();   // A14 : pastilles regroupées en « N filtres ▾ » quand elles ne tiennent pas au bout de la rangée
   await expect(page.locator('[data-role="pastille-par"]')).toBeVisible();
   await page.locator('button[data-mois="2026-09"]').click();

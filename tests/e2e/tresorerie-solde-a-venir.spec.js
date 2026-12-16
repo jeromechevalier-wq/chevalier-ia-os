@@ -119,7 +119,7 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
   await graphiquePret(page);
   await expect(page$(page).getByRole('heading', { level: 1 })).toHaveText('Solde à venir');
   await expect(page$(page).locator('[data-role="excel"]')).toBeVisible();
-  await expect(page$(page).locator('[data-role="ajouter-facture"]')).toHaveText('+ Facture');
+  await expect(page$(page).locator('[data-role="ajouter"]')).toHaveText('Ajouter');   // PR C : le même « + Ajouter ▾ » que l'Échéancier
   expect(n(await zone(page).locator('[data-role="bande-solde"]').innerText())).toBe('Solde banque : 100 000,00 € saisi le 08/12/26');
   await expect(zone(page).locator('[data-role="ouvrir-saisie"]')).toHaveText('Saisir le solde');
   await expect(zone(page).locator('[data-role="saisie-solde"]')).toHaveCount(0);
@@ -256,8 +256,9 @@ test('A9 un clic sur une tuile, un montant du détail ou une barre montre ses li
   await expect(page.locator('.dialogue-tresorerie')).toHaveCount(0);
   await expect(detail.locator('h3')).toHaveText('Factures de la semaine du 21/12 (0)');   // relu : la facture a quitté la semaine
   expect(await page.evaluate(() => window.__lecturesPrevision)).toBe(2);
-  // « + Facture » ouvre la fenêtre d'ajout (le bouton d'aujourd'hui, en haut de la page).
-  await page$(page).locator('[data-role="ajouter-facture"]').click();
+  // « + Ajouter ▾ › Un décaissement » ouvre la fenêtre d'ajout (PR C : le même bouton que l'Échéancier, en haut de la page).
+  await page$(page).locator('[data-role="ajouter"]').click();
+  await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: 'décaissement' }).click();
   await expect(page.locator('.dialogue-tresorerie')).toBeVisible();
 });
 
@@ -384,4 +385,25 @@ test('A14 sur « Solde à venir », aucun « Prévision » ni « recevoir » dan
   expect(texte).not.toMatch(/Chevalier|Jérôme|Jerome|Charles|\bCRM\b/i);
   const axe = n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label'));
   expect(axe).not.toMatch(/recevoir|reçoit/i);
+});
+
+// ————— PR C, C14 : la même barre que l'Échéancier —————
+test('C14 « Solde à venir » a le même « ⬇ <fichier>.xlsx » et le même « + Ajouter ▾ » que l\'Échéancier ; un ajout relit la page', async ({ page }) => {
+  await ouvrir(page);
+  await graphiquePret(page);
+  await expect(page$(page).getByRole('heading', { level: 1 })).toHaveText('Solde à venir');
+  await expect(page$(page).locator('[data-role="excel"]')).toHaveText(/^\s*\d{4}-\d{2}-\d{2} tresorerie\.xlsx\s*$/);
+  const lectures = await page.evaluate(() => window.__lecturesPrevision);
+  await page$(page).locator('[data-role="ajouter"]').click();
+  await expect(page.locator('#menu-ajouter [role="menuitem"]')).toHaveText(['↘ Un décaissement', '↗ Un encaissement']);
+  await capturer(page, 'C14-menu-ajouter-clair');
+  await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: 'décaissement' }).click();
+  const f = page.locator('.dialogue-tresorerie');
+  await f.locator('[data-role="choix-societe"]').selectOption({ index: 1 });
+  await f.locator('[data-role="saisie-montant"]').fill('100');
+  await f.locator('[data-role="saisie-echeance"]').fill('2026-12-31');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => (window.__ecritures ?? []).map((x) => x.nom))).toContain('tresorerie_ajouter_ligne');
+  await expect.poll(() => page.evaluate(() => window.__lecturesPrevision)).toBe(lectures + 1);   // la page relit la prévision
 });

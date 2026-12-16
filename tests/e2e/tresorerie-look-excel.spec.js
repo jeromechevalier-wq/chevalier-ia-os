@@ -32,12 +32,18 @@ async function ouvrir(page, { largeur = 1280, hauteur = 800, theme = 'sombre', l
   await expect(page.locator('table.feuille-excel tbody tr').first()).toBeVisible();
   await attendreCalme(page);
 }
+/** PR C : la liste « <vue> ▾ » remplace les 8 boutons de filtre. */
+async function choisirVue(page, nom) {
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('#menu-vues [role="menuitem"]').filter({ hasText: new RegExp(`^\\s*${nom}`) }).first().click();
+  await expect(page.locator('[data-action="ouvrir-vues"]')).toContainText(nom);
+}
 const releveFenetre = (page) => page.evaluate(() => {
   const c = document.querySelector('.feuille-excel-cadre');
   const b = (sel) => document.querySelector(sel)?.getBoundingClientRect();
   return {
     defileEnTravers: c.scrollWidth > c.clientWidth + 1, hauteurFenetre: window.innerHeight, pageEnTravers: document.documentElement.scrollWidth > window.innerWidth,
-    barre: b('[data-role="barre-filtrer"]'), titre: b('[data-role="titre-vue"], [data-role="titre-vue-reserve"]'), cadre: c.getBoundingClientRect(), onglets: b('[data-role="onglets-barre"]'), etat: b('[data-role="barre-etat"]'), outils: b('[data-role="outils"]'), fenetre: b('[data-role="fenetre"]'),
+    barre: b('.page-tresorerie .tresorerie-barre'), legende: b('[data-role="legende"]'), cadre: c.getBoundingClientRect(), onglets: b('[data-role="onglets-barre"]'), etat: b('[data-role="barre-etat"]'), outils: b('.page-tresorerie .page-actions'), fenetre: b('[data-role="fenetre"]'),
     nom: document.querySelector('th[data-colonne="nom"]').getBoundingClientRect().width,
   };
 });
@@ -55,14 +61,14 @@ test('L1 colonne figée visible : fond teinté (voile par-dessus la couleur de l
   await capturer(page, 'L1-cadre-defile-ombre-900-sombre');
 });
 
-test('L2 numéros de ligne comme Excel : 1 à N ; un filtre garde les numéros d\'origine (ils sautent, en bleu) ; « En retard » et « Sans date » ont leur propre numérotation', async ({ page }) => {
+test('L2 numéros de ligne comme Excel : 1 à N ; un filtre garde les numéros d\'origine (ils sautent, en bleu) ; « À payer en retard » et « Sans date » ont leur propre numérotation', async ({ page }) => {
   await ouvrir(page);
   const n = await rangees(page).count();
   expect(await numeros(page)).toEqual(Array.from({ length: n }, (_, i) => String(i + 1)));
   await expect(page.locator('table.feuille-excel')).not.toHaveClass(/feuille-excel--numeros-filtres/);
   const noir = await page.locator('td[data-role="numero-ligne"]').first().evaluate((td) => getComputedStyle(td).color);
-  // Filtre « À payer » : les numéros d'origine restent, ils sautent et passent en bleu.
-  await page.locator('button[data-bouton="a_payer"]').click();
+  // Vue « À payer en décembre 26 » : les numéros d'origine restent, ils sautent et passent en bleu.
+  await choisirVue(page, 'À payer en décembre 26');
   const apres = (await numeros(page)).map(Number);
   expect(apres.length).toBeLessThan(n);
   expect(apres.some((x, i) => i > 0 && x - apres[i - 1] > 1), 'les numéros sautent').toBe(true);
@@ -71,7 +77,7 @@ test('L2 numéros de ligne comme Excel : 1 à N ; un filtre garde les numéros d
   expect(bleu, 'en bleu tant que le filtre est actif').toBe('rgb(31, 95, 191)');
   expect(bleu).not.toBe(noir);
   // « Tout » : 1 à N, plus de bleu.
-  await page.locator('button[data-bouton="tout"]').click();
+  await choisirVue(page, 'Tout');
   expect(await numeros(page)).toEqual(Array.from({ length: n }, (_, i) => String(i + 1)));
   // Filtre « RÉGLÉ PAR » : pareil.
   await page.locator('[data-role="entonnoir"]').click();
@@ -86,9 +92,8 @@ test('L2 numéros de ligne comme Excel : 1 à N ; un filtre garde les numéros d
   await capturer(page, 'L2-filtre-numeros-bleus-1280-sombre');
   if (await page.locator('[data-role="filtres-groupes"]').count() && !(await page.locator('[data-role="liste-filtres"]').count())) await page.locator('[data-role="filtres-groupes"]').click();   // A14 : pastilles regroupées en « N filtres ▾ » quand elles ne tiennent pas au bout de la rangée
   await page.locator('[data-role="pastille-par"]').click();
-  // Vue « En retard » : sa propre numérotation de 1 à N, en noir.
-  await page.locator('button[data-bouton="en_retard"]').click();
-  await expect(page.locator('[data-role="titre-vue"]')).toHaveText('En retard : tous les mois');
+  // Vue « À payer en retard » : sa propre numérotation de 1 à N, en noir.
+  await choisirVue(page, 'À payer en retard');
   const retard = await numeros(page);
   expect(retard).toEqual(Array.from({ length: retard.length }, (_, i) => String(i + 1)));
   await expect(page.locator('table.feuille-excel')).not.toHaveClass(/feuille-excel--numeros-filtres/);
@@ -107,10 +112,11 @@ for (const [largeur, hauteur] of [[1280, 800], [1440, 900]]) {
     expect(r.nom, 'la 1re colonne est plus étroite qu\'avant (240 px)').toBeLessThanOrEqual(180);
     expect(r.etat.bottom, 'la barre d\'état est visible sans faire défiler la page').toBeLessThanOrEqual(r.hauteurFenetre);
     expect(r.onglets.bottom).toBeLessThanOrEqual(r.etat.top + 1);
-    // Ordre de la fenêtre : barre « Filtrer » collée en haut, la feuille, les onglets collés dessous, la barre d'état tout en bas ; les boutons d'action au-dessus, hors de la fenêtre.
-    // (16/12/2026 : la ligne du titre de la vue garde sa place entre la barre et la feuille, vide sur « Tout ».)
-    expect(Math.abs(r.barre.bottom - r.titre.top)).toBeLessThanOrEqual(2);
-    expect(Math.abs(r.titre.bottom - r.cadre.top)).toBeLessThanOrEqual(2);
+    // Ordre (PR C, dessin « écran complet ») : la barre des listes (recherche, Filtres ; dessous, pastilles et légende), puis la fenêtre (feuille, onglets collés dessous, barre d'état tout en bas) ; les boutons
+    // d'action (« ⬇ <fichier> », « + Ajouter ▾ ») au-dessus, hors de la fenêtre.
+    // La légende est sur la ligne des pastilles, sous la recherche (hauteur fixe : un filtre ne fait pas bouger la feuille).
+    expect(r.legende.top).toBeGreaterThanOrEqual(r.barre.top);
+    expect(r.barre.bottom).toBeLessThanOrEqual(r.fenetre.top + 1);
     expect(Math.abs(r.cadre.bottom - r.onglets.top)).toBeLessThanOrEqual(2);
     expect(r.outils.bottom).toBeLessThan(r.fenetre.top);
     // Un nom trop long : sur 2 lignes au plus, coupé avec « … », le nom entier au survol.
@@ -142,18 +148,17 @@ test('L4 « ÉTAT » et « RÉGLÉ LE » réunis à l\'écran (« PAYÉ le 03/12
   await capturer(page, 'L4-impression-clair');
 });
 
-test('L10 l\'onglet PRÉVISION reste le dernier onglet et s\'ouvre ; les onglets restent dessous, au même dessin', async ({ page }) => {
+// PR C (16/12/2026) : l'onglet PRÉVISION est retiré du tableau (la page « Solde à venir » a son adresse et son entrée de menu, PR A) ; les onglets des mois restent dessous, au même dessin.
+test('L10 plus d\'onglet PRÉVISION : le dernier onglet est un mois ; les onglets restent dessous, au même dessin', async ({ page }) => {
   const lignes = JEU();
   await ouvrir(page, { lignes, prevision: previsionDe(lignes, { saisie: null }) });
-  await page.locator('[data-role="onglet-prevision"]').click();
-  await expect(page.locator('[data-role="onglet-prevision"]')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('[data-role="prevision"]')).toBeVisible();
+  await expect(page.locator('[data-role="onglet-prevision"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="onglets"] button').last()).toHaveAttribute('data-mois', /^\d{4}-\d{2}$/);
   await expect(page.locator('[data-role="onglets-barre"]')).toBeVisible();
-  await expect(page.locator('[data-role="prevision"] [data-etat="chargement"]')).toHaveCount(0);
-  await capturer(page, 'L10-prevision-1280-sombre');
+  await capturer(page, 'L10-onglets-1280-sombre');
 });
 
-test('L5 + L9 « RÉGLÉ PAR » : bouton carré ▾ bien visible dans l\'en-tête ; filtre actif = entonnoir + en-tête teinté + étiquette « Réglé par : VIR ✕ » au bout de la barre « Filtrer » (le ✕ enlève le filtre)', async ({ page }) => {
+test('L5 + L9 « RÉGLÉ PAR » : bouton carré ▾ bien visible dans l\'en-tête ; filtre actif = entonnoir + en-tête teinté + étiquette « Réglé par : VIR ✕ » sous la recherche (le ✕ enlève le filtre)', async ({ page }) => {
   await ouvrir(page);
   const th = page.locator('th[data-colonne="par"]');
   await expect(th).toContainText('RÉGLÉ PAR');
@@ -171,7 +176,7 @@ test('L5 + L9 « RÉGLÉ PAR » : bouton carré ▾ bien visible dans l\'en-têt
   await expect(th).toHaveClass(/feuille-excel-th-filtre--actif/);
   expect(await th.evaluate((e) => getComputedStyle(e).backgroundColor), 'en-tête teinté').not.toBe(fondAvant);
   await expect(bouton).toHaveAttribute('aria-label', /filtre actif/);
-  const pastille = page.locator('[data-role="barre-filtrer"] [data-role="pastille-par"]');
+  const pastille = page.locator('[data-role="zone-pastilles"] [data-role="pastille-par"]');
   if (await page.locator('[data-role="filtres-groupes"]').count() && !(await page.locator('[data-role="liste-filtres"]').count())) await page.locator('[data-role="filtres-groupes"]').click();   // A14 : pastilles regroupées en « N filtres ▾ » quand elles ne tiennent pas au bout de la rangée
   await expect(pastille).toHaveText(/Réglé par : VIR/);
   await capturer(page, 'L9-filtre-regle-par-1280-sombre');
@@ -205,26 +210,26 @@ test('L7 case manquante : « – » seul, le ⓘ apparaît au survol de la case 
   await expect.poll(() => info.evaluate((b) => getComputedStyle(b).opacity)).toBe('1');
   await expect(caseH.locator('[data-role="bulle-info"]')).toBeVisible();
   await page.keyboard.press('Escape');
-  await page.locator('[data-role="lien-societes"]').click();
+  await page.evaluate(() => { location.hash = '#/tresorerie/societes'; });   // PR C : le lien « Sociétés » du titre est retiré (il est dans le menu de gauche, PR A)
   await expect(page.locator('table.feuille-excel tr[data-societe]').first()).toBeVisible();
   await expect(page.locator('table.feuille-excel')).toHaveCount(1);
   await expect(page.locator('table.feuille-excel')).not.toHaveClass(/feuille-excel--info-au-survol/);
   await expect(page.locator('table.feuille-excel tr[data-societe] [data-role="donnee-manquante"] .bouton-info').first()).toHaveCSS('opacity', '1');   // « – ⓘ » commun, inchangé
 });
 
-test('L8 version A : plus de bandeau rouge ; « ⚠ En retard (N) · montant » en rouge dans la barre ; un trait entre les 3 vues et les 5 familles ; « Délégation » cliquable dans la barre d\'état', async ({ page }) => {
+test('L8 version A : plus de bandeau rouge ; les retards : un rond rouge sur « À payer en retard » dans la liste des vues (PR C) ; « Délégation » cliquable dans la barre d\'état', async ({ page }) => {
   await ouvrir(page);
   await expect(page.locator('[data-role="bandeau"]')).toHaveCount(0);
-  const ordre = await page.locator('[data-role="filtres"] > *').evaluateAll((els) => els.map((e) => e.dataset.bouton ?? (e.classList.contains('tresorerie-filtres-trait') ? '|' : '?')));
-  expect(ordre).toEqual(['tout', 'en_retard', 'sans_date', '|', 'urgent', 'a_payer', 'a_recevoir', 'cotisations', 'tva']);
-  const retard = page.locator('button[data-bouton="en_retard"]');
-  await expect(retard).toContainText(/En retard \(\d+\)/);
-  // 16/12/2026 : la barre des filtres suit le thème (dessin validé) : le rouge des retards est celui du thème (--retard).
-  expect(await retard.locator('.tresorerie-filtre-libelle').evaluate((e) => { const t = document.createElement('i'); t.style.color = 'var(--retard)'; e.append(t); const c = getComputedStyle(t).color; t.remove(); return getComputedStyle(e).color === c; })).toBe(true);
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  const rond = page.locator('#menu-vues [data-vue="en_retard"] [data-role="rond"]');
+  await expect(rond).toHaveText(/\d+/);
+  // Le rouge des retards est celui du thème (--retard).
+  expect(await rond.evaluate((e) => { const t = document.createElement('i'); t.style.backgroundColor = 'var(--retard)'; document.body.append(t); const c = getComputedStyle(t).backgroundColor; t.remove(); return getComputedStyle(e).backgroundColor === c; })).toBe(true);
+  await page.keyboard.press('Escape');
   await expect(page.locator('[data-role="barre-etat"] [data-role="lien-retirees"]')).toBeVisible();
   await expect(page.locator('[data-role="barre-etat"] [data-role="nb-lignes"]')).toHaveText(/\d+ lignes/);
   await page.locator('[data-role="barre-etat"] [data-role="total-delegation"]').click();
-  await expect(page.locator('[data-role="titre-vue"]')).toHaveText('Délégation (payée par les clients)');
+  await expect(page.locator('[data-action="ouvrir-vues"]')).toContainText('Délégation (payée par les clients)');
   await expect(page.locator('[data-role="nb-lignes"]')).toHaveText(/1 sur \d+ lignes/);
   // Les flèches ‹ › des onglets font défiler la bande.
   const bande = page.locator('[data-role="onglets"]');
@@ -233,5 +238,5 @@ test('L8 version A : plus de bandeau rouge ; « ⚠ En retard (N) · montant » 
   const peut = await bande.evaluate((b) => b.scrollWidth > b.clientWidth + 1);
   await page.locator('[data-role="onglets-droite"]').click();
   if (peut) await expect.poll(() => bande.evaluate((b) => b.scrollLeft)).toBeGreaterThan(avant);
-  await expect(page.locator('[data-role="onglets"] button').last()).toHaveText('SOLDE À VENIR');   // « Prévision » renommée « Solde à venir » (16/12/2026)
+  await expect(page.locator('[data-role="onglets"] button').last()).toHaveAttribute('data-mois', /^\d{4}-\d{2}$/);   // PR C : plus d'onglet PRÉVISION au bout des mois
 });

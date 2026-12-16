@@ -1,14 +1,14 @@
 // Module Trésorerie (PR 4) : les fenêtres « Modifier une facture », « + Facture » et « Lignes retirées ». Aucune règle métier ici : chaque geste est UN appel à une porte du serveur (donnees.js),
 // qui décide (signe, échéance remplacée, délégation, doublon, avertissements) et note qui a fait quoi. Une fenêtre qui écrit reste OUVERTE si le serveur refuse (fenetreAction) : la saisie est gardée.
 // Les cases à écrire sont jaune clair avec un crayon ; les cases calculées restent grises. Une donnée manquante s'écrit « – » suivi d'un ⓘ qui dit pourquoi.
-import { h, icone, dialogue, confirmer, toast, valeurManquante, vider } from '../../os/ui.js';
+import { h, icone, dialogue, confirmer, toast, valeurManquante, vider, ouvrirMenu } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { moduleRetireAuCompte } from '../../os/comptes-maison.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { BULLES, bulleManquante, cleNom, dateCourte } from './logique.js';
 import {
   FAMILLES_CHOIX, MOYENS_CHOIX, libelleMoyen, REPETITIONS_CHOIX, TEXTES_FENETRES as T, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
-  messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix,
+  messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix, avoirSelonSens, sensPropose,
 } from './logique-fenetres.js';
 import { TEXTES_DOUBLONS as TD, casesDeCote, clePaire, texteRaison } from './logique-doublons.js';
 
@@ -287,12 +287,48 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   if (modifie || resultat) surFait?.(resultat?.resultat ?? null);
 }
 
-// ————— + Facture —————
-export async function ouvrirFenetreAjouter({ donnees, surFait }) {
+// ————— + Ajouter ▾ (Un décaissement / Un encaissement) —————
+/** Le menu « + Ajouter ▾ » (décision du 16/12/2026 : un seul bouton jaune, les deux sens). */
+export const TEXTES_AJOUTER = Object.freeze({ bouton: 'Ajouter', decaissement: '↘ Un décaissement', encaissement: '↗ Un encaissement', recherche: 'Rechercher une ligne' });
+/** Le texte du survol tant que l'accès à la base n'est pas confirmé (le bouton est grisé). */
+export const TEXTE_ATTENTE_BASE = 'En attente de la connexion à la base';
+/**
+ * Le bouton jaune « + Ajouter ▾ » de l'Échéancier et de « Solde à venir » (le même partout) : son menu « ↘ Un décaissement » / « ↗ Un encaissement » ouvre la fenêtre d'ajout dans ce sens.
+ * Grisé (avec un survol qui dit pourquoi) tant que `activer(true)` n'a pas été appelé : la fenêtre lit la base dès le clic. `surFait` : après un ajout (la page relit ses chiffres).
+ * Rend { element, activer }.
+ */
+export function boutonAjouter({ donnees, surFait }) {
+  const ouvrir = (sens) => ouvrirFenetreAjouter({ donnees, sens, surFait });
+  const b = h('button', { type: 'button', class: 'bouton bouton-principal', 'aria-haspopup': 'menu', 'aria-expanded': 'false', disabled: true, title: TEXTE_ATTENTE_BASE, dataset: { role: 'ajouter' },
+    onclick: () => ouvrirMenu(b, [
+      { libelle: TEXTES_AJOUTER.decaissement, action: () => ouvrir('sortie') },
+      { libelle: TEXTES_AJOUTER.encaissement, action: () => ouvrir('entree') },
+    ], { id: 'menu-ajouter' }) }, icone('plus', { taille: 16 }), TEXTES_AJOUTER.bouton, icone('chevron-down', { taille: 14 }));   // même forme que « Envoyer ▾ » de l'éditeur de devis
+  const activer = (oui) => { b.disabled = !oui; if (oui) b.removeAttribute('title'); else b.title = TEXTE_ATTENTE_BASE; };
+  return { element: b, activer };
+}
+
+/**
+ * `sens` (PR C) : « sortie » (décaissement) ou « entree » (encaissement), choisi au menu « + Ajouter ▾ ». Le sens choisi l'emporte TOUJOURS : choisir une société existante ne l'efface pas ; l'avoir
+ * est déduit de (sens choisi, sens de la société) (`avoirSelonSens`) et une phrase grise dit ce qui sera enregistré, à la place de la case « C'est un avoir ». Sans `sens` (ancien appelant),
+ * la fenêtre est celle d'avant (case « C'est un avoir »).
+ */
+export async function ouvrirFenetreAjouter({ donnees, surFait, sens = null }) {
+  const avecSens = sens === 'sortie' || sens === 'entree';
+  const titre = !avecSens ? T.titreAjouter : sens === 'sortie' ? T.titreDecaissement : T.titreEncaissement;
   let data;
-  try { data = await donnees.lireFenetre(); } catch (e) { await dialogue({ titre: T.titreAjouter, contenu: h('p', { class: 'erreur', role: 'alert' }, T.erreurLecture), boutons: [{ libelle: T.fermer, valeur: true }] }); return; }
+  try { data = await donnees.lireFenetre(); } catch (e) { await dialogue({ titre, contenu: h('p', { class: 'erreur', role: 'alert' }, T.erreurLecture), boutons: [{ libelle: T.fermer, valeur: true }] }); return; }
   const societes = societesDuChoix(data.societes, []).filter((s) => s.societe_id);
-  const f = { cle: '', nouveau: false, nom: '', sens: 'fournisseur', famille: 'normal', salaires: false, numero: '', date_piece: '', montant: null, date_echeance: '', moyen: '', avoir: false, repetition: 'non' };
+  const f = { cle: '', nouveau: false, nom: '', sens: avecSens ? sensPropose(sens) : 'fournisseur', famille: 'normal', salaires: false, numero: '', date_piece: '', montant: null, date_echeance: '', moyen: '', avoir: false, repetition: 'non' };
+  // La phrase grise (fenêtre à sens) : ce qui sera enregistré, selon la société choisie (ou le sens proposé pour une nouvelle société).
+  const phraseSens = h('p', { class: 'tresorerie-aide tresorerie-phrase-sens', role: 'status', dataset: { role: 'phrase-sens' } });
+  const majSens = () => {
+    if (!avecSens) return;
+    const r = avoirSelonSens(sens, f.sens);
+    f.avoir = r.avoir;
+    phraseSens.textContent = r.phrase;
+    phraseSens.dataset.avoir = String(r.avoir);
+  };
   const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-ajouter' } });
   const alerteDoublon = h('div', { class: 'tresorerie-doublon', role: 'status', hidden: true, dataset: { role: 'doublon' } });
   let majBouton = () => {};
@@ -319,7 +355,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait }) {
     zoneNouvelle.replaceChildren(...(f.nouveau ? [
       ligneChamp(T.nomSociete, saisie('nom', h('input', { type: 'text', class: 'champ', maxlength: 200, value: f.nom, dataset: { role: 'saisie-nom' } }))),
       h('h3', {}, 'C’est un… (demandé seulement pour une nouvelle société)'),
-      pastilles({ nom: 'tresorerie-sens', options: [{ valeur: 'fournisseur', libelle: T.fournisseur }, { valeur: 'client', libelle: T.client }], valeur: f.sens, role: 'sens', surChoix: (v) => { f.sens = v; } }),
+      pastilles({ nom: 'tresorerie-sens', options: [{ valeur: 'fournisseur', libelle: T.fournisseur }, { valeur: 'client', libelle: T.client }], valeur: f.sens, role: 'sens', surChoix: (v) => { f.sens = v; majSens(); } }),
     ] : []));
   }
   const selectSociete = champEcrire(h('select', { class: 'champ', dataset: { role: 'choix-societe' }, onchange: (ev) => {
@@ -327,8 +363,9 @@ export async function ouvrirFenetreAjouter({ donnees, surFait }) {
     f.nouveau = v === '__nouvelle__';
     f.cle = f.nouveau ? '' : v;
     const s = societeChoisie();
-    if (s) { f.sens = s.sens ?? 'fournisseur'; f.famille = s.famille ?? 'normal'; f.salaires = s.salaires === true; }
-    dessinerNouvelle(); dessinerFamille(); majBouton(); verifierDoublon();
+    // Piège (relecture du 16/12) : le sens de la société existante remplace `f.sens`, mais le sens choisi au menu reste la règle : l'avoir est recalculé (`majSens`), jamais le menu oublié.
+    if (s) { f.sens = s.sens ?? 'fournisseur'; f.famille = s.famille ?? 'normal'; f.salaires = s.salaires === true; } else if (avecSens) f.sens = sensPropose(sens);
+    majSens(); dessinerNouvelle(); dessinerFamille(); majBouton(); verifierDoublon();
   } }, h('option', { value: '' }, T.choisirSociete), societes.map((s) => h('option', { value: s.societe_id }, s.nom)), h('option', { value: '__nouvelle__' }, T.nouvelleSociete)));
   const zoneFamille = h('div', { class: 'tresorerie-famille tresorerie-bloc-neuf pile' });
   const zoneRevient = h('div', { class: 'pile' });
@@ -337,7 +374,9 @@ export async function ouvrirFenetreAjouter({ donnees, surFait }) {
       pastilles({ nom: 'tresorerie-famille', options: FAMILLES_CHOIX, valeur: f.famille, role: 'famille', surChoix: (v) => { f.famille = v; } }),
       h('label', { class: 'tresorerie-case-a-cocher' }, h('input', { type: 'checkbox', checked: f.salaires, dataset: { role: 'saisie-salaires' }, onchange: (ev) => { f.salaires = ev.target.checked; } }), T.salaires));
   }
-  dessinerNouvelle(); dessinerFamille();
+  // Aucune société dans la base (cas vide) : « + Nouvelle société » est choisie d'office, ses cases sont ouvertes (PR C : c'est ici qu'on crée la première société).
+  if (!societes.length) { f.nouveau = true; const sel = selectSociete.querySelector?.('select') ?? selectSociete; sel.value = '__nouvelle__'; }
+  majSens(); dessinerNouvelle(); dessinerFamille();
   zoneRevient.append(h('h3', {}, T.revient), pastilles({ nom: 'tresorerie-revient', options: REPETITIONS_CHOIX, valeur: f.repetition, role: 'revient', surChoix: (v) => { f.repetition = v; majBouton(); } }), h('p', { class: 'tresorerie-aide' }, T.revientAide));
 
   racine.append(
@@ -349,7 +388,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait }) {
       ligneChamp(T.montant, saisie('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', placeholder: '0,00', dataset: { role: 'saisie-montant' } }))),
       ligneChamp(T.aPayerLe, saisie('date_echeance', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-echeance' } }))),
       ligneChamp(T.moyen, saisie('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, '', T.sansMoyen)))),
-      h('label', { class: 'tresorerie-case-a-cocher' }, saisie('avoir', h('input', { type: 'checkbox', dataset: { role: 'saisie-avoir' } })), T.avoir)),
+      avecSens ? phraseSens : h('label', { class: 'tresorerie-case-a-cocher' }, saisie('avoir', h('input', { type: 'checkbox', dataset: { role: 'saisie-avoir' } })), T.avoir)),
     h('section', { class: 'tresorerie-bloc-neuf pile' }, zoneFamille, zoneRevient));
 
   const pret = () => (societeChoisie() !== null || (f.nouveau && f.nom.trim() !== '')) && Number.isInteger(f.montant) && f.montant > 0 && (f.repetition === 'non' || /^\d{4}-\d{2}-\d{2}$/.test(f.date_echeance));
@@ -363,7 +402,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait }) {
     return donnees.ajouter(corps);
   }
   const resultat = await fenetreAction({
-    titre: T.titreAjouter, classe: 'dialogue-formulaire dialogue-tresorerie', libelle: T.enregistrer, libelleRetour: T.fermer,
+    titre, classe: 'dialogue-formulaire dialogue-tresorerie', libelle: T.enregistrer, libelleRetour: T.fermer,
     contenu: (maj) => { majBouton = maj; return racine; }, pret, executer, messageErreur: messageEcriture,
   });
   if (resultat?.resultat) { direAvertissements(resultat.resultat); surFait?.(resultat.resultat); }

@@ -6,7 +6,7 @@ import { clientBase, verifierAcces } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
 import { enregistrerOctets } from './telecharger.js';
 import { texteAcces } from '../achatscommun/etat.js';
-import { TYPE_XLSX, TEXTES_EXCEL, CLASSE_IMPRESSION, REGLE_PAGE, lireReponseExcel, messageExport, texteCopie, etatCopie } from './logique-excel.js';
+import { TYPE_XLSX, TEXTES_EXCEL, CLASSE_IMPRESSION, REGLE_PAGE, lireReponseExcel, messageExport, texteCopie, etatCopie, nomFichierExcel } from './logique-excel.js';
 import { TEXTES } from './logique.js';
 import { ajouterFeuille } from './feuille.js';
 
@@ -108,6 +108,24 @@ export function boutonExcel(options = {}) {
   const b = h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'excel' }, onclick: () => exporterExcel({ ...options, occupe: (oui) => { b.disabled = oui; b.setAttribute('aria-busy', String(oui)); b.lastChild.textContent = oui ? TEXTES_EXCEL.occupe : TEXTES_EXCEL.bouton; } }) },
     icone('download', { taille: 16 }), h('span', {}, TEXTES_EXCEL.bouton));
   return b;
+}
+
+/**
+ * PR C (16/12/2026, décision de Jérôme) : le bouton d'export de l'Échéancier et de « Solde à venir » porte le NOM du fichier, « ⬇ 2026-12-16 tresorerie.xlsx », pour qu'on sache qu'on
+ * télécharge le fichier Excel. Même geste que le bouton « Excel » d'avant (`exporterExcel` : tous les mois et le Solde à venir, PAS la sauvegarde complète des Réglages), même état « occupé »,
+ * mêmes erreurs. `majNom(aujourdhui)` pose le nom (la date vient de la réponse du serveur) ; avant, « ⬇ Fichier Excel ». Rend { element, majNom }.
+ */
+export function boutonFichierExcel(options = {}) {
+  let texte = TEXTES_EXCEL.boutonSansNom;
+  const mot = h('span', { dataset: { role: 'nom-fichier' } }, texte);
+  const b = h('button', { type: 'button', class: 'bouton bouton-secondaire', title: TEXTES_EXCEL.boutonTitre, dataset: { role: 'excel' },
+    onclick: () => exporterExcel({ ...options, occupe: (oui) => { b.disabled = oui; b.setAttribute('aria-busy', String(oui)); mot.textContent = oui ? TEXTES_EXCEL.occupe : texte; } }) },
+  icone('download', { taille: 16 }), mot);
+  const majNom = (aujourdhui) => {
+    texte = /^\d{4}-\d{2}-\d{2}$/.test(String(aujourdhui ?? '')) ? nomFichierExcel(aujourdhui) : TEXTES_EXCEL.boutonSansNom;
+    if (b.getAttribute('aria-busy') !== 'true') mot.textContent = texte;
+  };
+  return { element: b, majNom };
 }
 
 /**

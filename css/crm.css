@@ -667,6 +667,14 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .menu-vue-perso { display: flex; align-items: center; gap: var(--esp-2); }
 .menu-vue-perso .menu-pop-entree { flex: 1 1 auto; min-width: 0; }
 .menu-vue-retirer { flex: none; color: var(--texte2); }
+/* PR C (Trésorerie, 16/12/2026) : une vue avec un ROND plein (son nombre dedans) et un ⓘ. Couleurs du thème seulement (clair et sombre) ; le mot lu « 3 à traiter » accompagne la couleur. */
+.menu-vue-riche { display: flex; align-items: center; gap: var(--esp-2); }
+.menu-vue-riche .menu-pop-entree { flex: 1 1 auto; min-width: 0; }
+.menu-vue-riche .menu-pop-nombre { padding-left: var(--esp-6); }
+.menu-vue-rond { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; font-variant-numeric: tabular-nums; color: var(--sur-retard); }
+.menu-vue-rond--rouge { background: var(--retard); }
+.menu-vue-rond--orange { background: var(--attention); }
+.menu-vue-rond--gris { background: var(--texte2); }
 .bouton-colonnes { display: inline-flex; align-items: center; gap: var(--esp-2); }
 .bouton-colonnes-info:empty { display: none; }
 .dialogue-colonnes { width: min(460px, 100%); }

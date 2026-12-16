@@ -56,20 +56,112 @@ export const MOT_ETAT = Object.freeze({
   a_payer: 'à payer', impaye: 'IMPAYÉ', paye: 'PAYÉ', a_recevoir: 'à recevoir', recu: 'REÇU', delegation: 'DÉLÉGATION', delegation_reglee: 'DÉLÉGATION',
 });
 
-/** Les huit boutons-filtres, dans l'ordre du dessin. `mode` : 'total' (une somme), 'complet' (Tout). `nombre` : le nombre s'écrit entre parenthèses. */
-export const BOUTONS = Object.freeze([
-  { id: 'en_retard', libelle: 'En retard', nombre: true, mode: 'total' },
-  { id: 'sans_date', libelle: 'Sans date', nombre: true, mode: 'total' },
-  { id: 'tout', libelle: 'Tout', nombre: false, mode: 'complet' },
-  { id: 'urgent', libelle: 'Urgent', nombre: false, mode: 'total' },
-  { id: 'a_payer', libelle: 'À payer', nombre: false, mode: 'total' },
-  { id: 'a_recevoir', libelle: 'À recevoir', nombre: false, mode: 'total' },
-  { id: 'cotisations', libelle: 'Cotisations', nombre: false, mode: 'total' },
-  { id: 'tva', libelle: 'TVA', nombre: false, mode: 'total' },
+/**
+ * Les 8 vues de l'Échéancier (PR C, 16/12/2026, dessin validé « écran complet » et « ronds »), dans l'ordre de la liste « <vue> ▾ ». Elles remplacent les 8 boutons de filtre.
+ * `serveur` : la vue demandée à la porte (`tresorerie_lire_tableau`, champ `vue`) ; `appartenance` : pour une vue du mois, le mot que porte chaque ligne (`boutons`, rendus par le serveur) ;
+ * `tousMois` : la vue ne dépend pas du mois (onglets cachés, « tous les mois » sous le titre) ; `cote` : le total de la barre d'état qui fait son montant quand une recherche ou un filtre cache
+ * des lignes (même règle que la barre d'état) ; `info` : la bulle ⓘ de la liste. L'écran ne calcule NI le nombre, NI le montant, NI le rond d'une vue : le serveur les rend (`vues`).
+ */
+export const BULLE_SOUS_7_JOURS = 'En fin de mois, cette vue peut montrer des factures du mois suivant.';
+export const BULLE_MONTANT_VUE = 'Le montant n’a pas pu être calculé.';
+export const VUES_TABLEAU = Object.freeze([
+  { id: 'tout', libelle: 'Tout', serveur: 'mois', appartenance: null, tousMois: false, cote: null },
+  { id: 'clients_en_retard', libelle: 'Clients en retard', serveur: 'clients_en_retard', appartenance: null, tousMois: true, cote: 'a_recevoir' },
+  { id: 'en_retard', libelle: 'À payer en retard', serveur: 'en_retard', appartenance: null, tousMois: true, cote: 'a_payer' },
+  { id: 'a_payer_7j', libelle: 'À payer sous 7 jours', serveur: 'a_payer_7j', appartenance: null, tousMois: true, cote: 'a_payer', info: BULLE_SOUS_7_JOURS },
+  { id: 'a_encaisser_7j', libelle: 'À encaisser sous 7 jours', serveur: 'a_encaisser_7j', appartenance: null, tousMois: true, cote: 'a_recevoir', info: BULLE_SOUS_7_JOURS },
+  { id: 'a_payer', libelle: 'À payer en', serveur: 'mois', appartenance: 'a_payer', tousMois: false, cote: 'a_payer', duMois: true },
+  { id: 'a_recevoir', libelle: 'À encaisser en', serveur: 'mois', appartenance: 'a_recevoir', tousMois: false, cote: 'a_recevoir', duMois: true },
+  { id: 'sans_date', libelle: 'Sans date', serveur: 'sans_date', appartenance: null, tousMois: true, cote: 'a_payer', avantMontant: 'dont à payer ' },
 ]);
+/** « Délégation » n'est pas une vue de la liste : un clic sur « Délégation » dans la barre d'état montre ces lignes (seul accès aux délégations), un second clic revient sur « Tout ». */
+export const VUE_DELEGATION = Object.freeze({ id: 'delegation', libelle: 'Délégation (payée par les clients)', serveur: 'mois', appartenance: 'delegation', tousMois: false, cote: 'delegation' });
+export const VUE_DEPART = 'tout';
+export const vueTableau = (id) => VUES_TABLEAU.find((v) => v.id === id) ?? (id === VUE_DELEGATION.id ? VUE_DELEGATION : null);
 
-/** Les vues « tous les mois » : leur titre au-dessus du tableau. */
-export const TITRES_VUES = Object.freeze({ en_retard: 'En retard : tous les mois', sans_date: 'Sans date : tous les mois' });
+const MOIS_MINUSCULES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+/** « 2026-12 » → « décembre 26 » (le nom des deux vues du mois : même écriture que les onglets, en minuscules). */
+export function moisMinuscule(mois) {
+  const m = /^(\d{4})-(\d{2})$/.exec(String(mois ?? ''));
+  return m ? `${MOIS_MINUSCULES[Number(m[2]) - 1]} ${m[1].slice(2)}` : '';
+}
+/** Le nom d'une vue (titre « <nom> ▾ » et liste) : « À payer en décembre 26 » suit le mois affiché ; « À payer ce mois-ci » si le mois n'est pas encore connu. */
+export function nomVue(id, mois) {
+  const v = vueTableau(id);
+  if (!v) return '';
+  if (!v.duMois) return v.libelle;
+  const m = moisMinuscule(mois);
+  return m ? `${v.libelle} ${m}` : `${v.libelle.replace(/ en$/, '')} ce mois-ci`;
+}
+
+/**
+ * Les entrées de la liste « <vue> ▾ » : { id, nom, montant, rond, info }. `montant` : « complet » (Tout), « 12 300,00 € », ou null quand le serveur ne l'a pas rendu (« – ⓘ », jamais un faux 0) ;
+ * `rond` : { couleur, nombre, texte } recopié du serveur (jamais de rond à 0, jamais calculé ici) ; `info` : la bulle ⓘ (sous 7 jours, montant inconnu).
+ */
+export function entreesVues(vues, mois) {
+  const lues = vues && typeof vues === 'object' ? vues : null;
+  return VUES_TABLEAU.map((v) => {
+    const d = lues?.[v.id];
+    const connu = d && (v.id === 'tout' || Number.isInteger(d.total));
+    const montant = v.id === 'tout' ? TEXTES.complet : connu ? eurosTotal(d.total) : null;
+    const rond = connu && ['rouge', 'orange', 'gris'].includes(d.rond) && Number.isInteger(d.nb) && d.nb > 0 ? { couleur: d.rond, nombre: d.nb, texte: `${d.nb} à traiter` } : null;
+    const infos = [v.info, montant === null ? BULLE_MONTANT_VUE : null].filter(Boolean);
+    return { id: v.id, nom: nomVue(v.id, mois), montant, rond, info: infos.length ? infos.join(' ') : null };
+  });
+}
+
+const nFactures = (n) => `${n} ${n > 1 ? 'factures' : 'facture'}`;
+/** Nombre de FACTURES d'une liste de lignes (une facture coupée en parts compte une fois) : même règle que le serveur (`nbFactures`, functions/src/base/tresorerie-onglets.js). */
+export const nbFacturesAffichees = (lignes) => new Set(lignes.map((x) => x.ligne_id ?? x.echeance_id)).size;
+/**
+ * La phrase sous le titre : { debut, montant, avant, apres }. `debut` : « tous les mois · 5 factures », « 3 factures sur 5 » (décision du 16/12 : le MÊME nombre que le rond de la liste, `nb`, des
+ * factures comme dans les Achats) ; `montant` : « 12 300,00 € », null (inconnu : « – ⓘ ») ou undefined (Tout : pas de montant, la somme mélangerait payé, à payer et à encaisser) ; `avant` :
+ * « dont à payer » pour Sans date (son total ne compte que la part à payer : le montant ne ment pas). Sans recherche ni filtre de colonne, le nombre et le montant sont ceux du serveur (`vues`, les
+ * mêmes que la liste) ; avec, ceux des lignes affichées, par la règle de la barre d'état (`totauxAffiches`).
+ */
+export function sousTitre({ vue, vues = null, base = [], affichees = [], filtre = false }) {
+  const v = vueTableau(vue) ?? VUES_TABLEAU[0];
+  const d = vues && typeof vues === 'object' ? vues[v.id] : null;
+  const n = !filtre && Number.isInteger(d?.nb) ? d.nb : nbFacturesAffichees(base);
+  const vus = nbFacturesAffichees(affichees);
+  const compte = filtre && vus < n ? `${vus} ${vus > 1 ? 'factures' : 'facture'} sur ${n}` : nFactures(filtre ? vus : n);
+  const debut = `${v.tousMois ? 'tous les mois · ' : ''}${compte}`;
+  if (!v.cote) return { debut, montant: undefined, avant: '', apres: '' };
+  let total;
+  if (filtre || v.cote === 'delegation') total = totauxAffiches(filtre ? affichees : base)[v.cote];
+  else total = Number.isInteger(d?.total) ? d.total : null;
+  return { debut, montant: total === null ? null : eurosTotal(total), avant: v.avantMontant ?? '', apres: '' };
+}
+
+/**
+ * La recherche « Rechercher une ligne » (dans la vue affichée seulement) : la société, le n° de facture, le montant (« 100 », « 100,00 », « 1 000,5 » : même valeur, sans signe) et les dates
+ * (« 30/09 », « 30/09/26 » : date de la facture ou de l'échéance). Saisie vide : toutes les lignes. Logique pure.
+ */
+export function ligneCorrespond(ligne, saisie) {
+  const s = cleNom(saisie);
+  if (!s) return true;
+  if (cleNom(ligne.nom).includes(s) || cleNom(ligne.numero).includes(s)) return true;
+  const chiffre = String(saisie).replace(/[\s\u00a0\u202f]/g, '').replace(/€$/, '');
+  const m = /^[+-]?(\d+)(?:[,.](\d{1,2}))?$/.exec(chiffre);
+  if (m && Number.isInteger(ligne.montant)) {
+    const centimes = Number(m[1]) * 100 + Number((m[2] ?? '0').padEnd(2, '0'));
+    if (Math.abs(ligne.montant) === centimes) return true;
+  }
+  if (/^\d{1,2}\/\d{1,2}(\/\d{2})?$/.test(chiffre)) return [ligne.date_piece, ligne.echeance].some((d) => d && dateCourte(d).startsWith(chiffre));
+  return false;
+}
+export const filtrerRecherche = (lignes, saisie) => (cleNom(saisie) ? lignes.filter((l) => ligneCorrespond(l, saisie)) : lignes);
+
+/** « Mes vues » : un état enregistré est lisible si sa vue existe encore et si ses filtres et son tri portent sur des colonnes qui existent (sinon la vue est grisée avec ⓘ, règle commune). */
+export function etatVueValide(etat) {
+  if (!etat || typeof etat !== 'object' || !vueTableau(etat.vue)) return false;
+  const ids = COLONNES_FILTRE.map((c) => c.id);
+  if (etat.colonnes !== undefined && (etat.colonnes === null || typeof etat.colonnes !== 'object' || Object.keys(etat.colonnes).some((k) => !ids.includes(k)))) return false;
+  if (etat.tri && (typeof etat.tri !== 'object' || !ids.includes(etat.tri.colonne))) return false;
+  return true;
+}
+export const BULLE_VUE_ILLISIBLE = 'Cette vue ne peut pas s’afficher pour le moment.';
+
 export const TITRE_DELEGATION = 'Délégation (payée par les clients)';
 
 export const TEXTES = Object.freeze({
@@ -89,10 +181,6 @@ export const TEXTES = Object.freeze({
   complet: 'complet',
   colonnes: { nom: 'FOURN. / CLIENT', numero: 'N° FACTURE', date: 'DATE', montant: 'MONTANT TTC', echeance: 'ÉCHÉANCE', etat: 'ÉTAT', regleLe: 'RÉGLÉ LE', par: 'RÉGLÉ PAR' },
 });
-
-/** Look « façon Excel » (16/12/2026, version A validée par Jérôme) : la barre des boutons de filtre collée en haut de la feuille. Les 3 vues d'abord, un trait, puis les 5 familles (ids de BOUTONS). */
-export const BOUTONS_VUES = Object.freeze(['tout', 'en_retard', 'sans_date']);
-export const BOUTONS_FAMILLES = Object.freeze(['urgent', 'a_payer', 'a_recevoir', 'cotisations', 'tva']);
 
 /** La légende des couleurs des lignes (au-dessus de la feuille) : le MOT dit le sens, la pastille de couleur l'accompagne. `etat` : la classe d'état dont la pastille prend le fond. */
 export const LEGENDE = Object.freeze([

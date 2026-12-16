@@ -148,6 +148,8 @@ export async function poserFauxTresorerie(page, options = {}) {
     const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json' } });
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
+      const pref = window.__fauxPreferences?.traiter(u, init);   // PR C : « Mes vues » (tests/e2e/_faux-preferences.js, posé avant ce faux réseau)
+      if (pref) return pref;
       const corps = init.body ? JSON.parse(init.body) : null;
       window.__appels.push({ methode: init.method ?? 'GET', chemin: u.pathname, corps });
       if (u.pathname === '/action/tresorerie_lire_tableau' && init.method === 'POST') {

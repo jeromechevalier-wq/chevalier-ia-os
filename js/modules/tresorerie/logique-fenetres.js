@@ -16,6 +16,9 @@ export const ACTIONS_LECTURE = Object.freeze({
 export const TEXTES_FENETRES = Object.freeze({
   titreModifier: 'Modifier une facture',
   titreAjouter: 'Ajouter une facture',
+  // PR C (16/12/2026) : « + Ajouter ▾ » ouvre la même fenêtre avec un SENS choisi au menu ; le signe est porté par (sens de la société, avoir), comme le serveur le veut (spec §5).
+  titreDecaissement: 'Ajouter un décaissement',
+  titreEncaissement: 'Ajouter un encaissement',
   titreRetirees: 'Lignes retirées',
   fermer: 'Fermer',
   enregistrer: 'Enregistrer',
@@ -24,7 +27,7 @@ export const TEXTES_FENETRES = Object.freeze({
   question3: 'Que veux-tu faire ?',
   choisirSociete: 'Choisis une société',
   nouvelleSociete: '+ Nouvelle société…',
-  aucuneSociete: 'Aucune société : crée-la avec « + Facture ».',
+  aucuneSociete: 'Aucune société : crée-la avec « + Ajouter ».',
   rienAPayer: 'Rien à payer pour cette société.',
   nouvelleDate: 'Nouvelle date',
   datePaiement: 'Date du paiement',
@@ -254,3 +257,19 @@ export function messageEcriture(erreur) {
 }
 /** Avertissements de la base (ne bloquent jamais) : les phrases, sans doublon. */
 export const phrasesAvertissements = (resultat) => [...new Set((resultat?.avertissements ?? []).map((a) => a.message))];
+
+/**
+ * PR C : la fenêtre ouverte depuis « + Ajouter ▾ » a un sens (« sortie » = décaissement, « entree » = encaissement). Le serveur ne connaît que (sens de la société, avoir) : un décaissement vers un
+ * client et un encaissement d'un fournisseur sont donc des avoirs. Rend { avoir, phrase } ; `sensSociete` : « fournisseur » ou « client » (celui de la société choisie, ou proposé pour une nouvelle).
+ */
+export function avoirSelonSens(sens, sensSociete) {
+  const fournisseur = sensSociete !== 'client';
+  if (sens === 'sortie') {
+    return fournisseur ? { avoir: false, phrase: 'Décaissement à un fournisseur : une facture à payer.' }
+      : { avoir: true, phrase: 'Décaissement à un client : enregistré comme un avoir (une somme qu’on lui rend).' };
+  }
+  return fournisseur ? { avoir: true, phrase: 'Encaissement d’un fournisseur : enregistré comme un avoir (une somme qu’il nous rend).' }
+    : { avoir: false, phrase: 'Encaissement d’un client : une facture à encaisser.' };
+}
+/** Le sens proposé pour une nouvelle société : « fournisseur » pour un décaissement, « client » pour un encaissement. */
+export const sensPropose = (sens) => (sens === 'entree' ? 'client' : 'fournisseur');

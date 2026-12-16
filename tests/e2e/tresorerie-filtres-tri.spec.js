@@ -14,7 +14,14 @@ const rangees = (page) => page.locator('tr[data-echeance]');
 const numeros = async (page) => (await page.locator('td[data-role="numero-ligne"]').allInnerTexts()).map(Number);
 const fenetre = (page) => page.locator('[data-role="fenetre-colonne"]');
 const bouton = (page, id) => page.locator(`th[data-colonne="${id}"] .feuille-excel-filtre`);
-const compte = (page) => page.locator('[data-role="compte-lignes"]');
+// PR C : la ligne de compte est la phrase sous le titre de la vue (« 3 factures sur 5 · 100,00 € » ; sur « Tout », le nombre seul, décision du 16/12).
+const compte = (page) => page.locator('.page-tresorerie [data-role="sous-titre"]');
+/** PR C : la liste « <vue> ▾ » remplace les 8 boutons de filtre. */
+async function choisirVue(page, nom) {
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('#menu-vues [role="menuitem"]').filter({ hasText: new RegExp(`^\\s*${nom}`) }).first().click();
+  await expect(page.locator('[data-action="ouvrir-vues"]')).toContainText(nom);
+}
 /** Quand les pastilles ne tiennent plus au bout de la rangée, elles sont regroupées en « N filtres ▾ » : on ouvre la liste pour les voir. */
 async function voirPastilles(page) {
   const groupe = page.locator('[data-role="filtres-groupes"]');
@@ -55,14 +62,13 @@ const releve = (page) => page.evaluate(() => {
   const r = (el) => { const b = el.getBoundingClientRect(); return { x: b.x, y: b.y, l: b.width, h: b.height }; };
   const un = (sel) => { const el = document.querySelector(sel); return el ? r(el) : null; };
   return {
-    filtres: Object.fromEntries([...document.querySelectorAll('button.tresorerie-filtre')].map((b) => [b.dataset.bouton, r(b)])),
-    barre: un('[data-role="barre-filtrer"]'), zone: un('[data-role="zone-feuille"]'), ongletsBarre: un('[data-role="onglets-barre"]'), etat: un('[data-role="barre-etat"]'),
-    titre: un('[data-role="titre-vue"], [data-role="titre-vue-reserve"]'), page: document.scrollingElement.scrollHeight > document.scrollingElement.clientHeight + 1,
+    barre: un('.page-tresorerie .tresorerie-barre'), zone: un('[data-role="zone-feuille"]'), ongletsBarre: un('[data-role="onglets-barre"]'), etat: un('[data-role="barre-etat"]'),
+    titre: un('.page-tresorerie [data-role="sous-titre"]'), page: document.scrollingElement.scrollHeight > document.scrollingElement.clientHeight + 1,
   };
 });
 const memePlace = (avant, apres, geste) => {
-  for (const cle of ['barre', 'zone', 'ongletsBarre', 'etat', 'titre']) for (const k of ['x', 'y', 'l', 'h']) expect(Math.abs(avant[cle][k] - apres[cle][k]), `${cle}.${k} après ${geste}`).toBeLessThanOrEqual(TOLERANCE);
-  for (const [id, b] of Object.entries(avant.filtres)) for (const k of ['x', 'y', 'l', 'h']) expect(Math.abs(b[k] - apres.filtres[id][k]), `bouton ${id}.${k} après ${geste}`).toBeLessThanOrEqual(TOLERANCE);
+  // La phrase sous le titre (« 3 factures sur 5 ») change de LONGUEUR avec le filtre : on contrôle sa place et sa hauteur, pas sa largeur.
+  for (const cle of ['barre', 'zone', 'ongletsBarre', 'etat', 'titre']) for (const k of (cle === 'titre' ? ['x', 'y', 'h'] : ['x', 'y', 'l', 'h'])) expect(Math.abs(avant[cle][k] - apres[cle][k]), `${cle}.${k} après ${geste}`).toBeLessThanOrEqual(TOLERANCE);
   expect(apres.page, `la page ne défile pas après ${geste}`).toBe(false);
 };
 
@@ -98,7 +104,7 @@ test('A14-1 un bouton carré ▾ dans CHAQUE en-tête de l\'écran (7 colonnes),
 test('A14-2 filtrer le texte : décocher une société puis OK cache ses lignes ; le nombre de lignes et le total de la ligne de compte changent ; numéros d\'origine en bleu', async ({ page }) => {
   await ouvrir(page);
   const n = await rangees(page).count();
-  await expect(compte(page)).toHaveCount(0);
+  await expect(compte(page)).not.toContainText('sur');   // sans filtre : « N factures », sans « sur »
   await ouvrirFenetre(page, 'nom');
   const nbA = Number(/\((\d+)\)/.exec(await fenetre(page).locator('label[data-cle="societe a"]').innerText())[1]);
   await fenetre(page).locator('label[data-cle="societe a"] input').uncheck();
@@ -109,7 +115,8 @@ test('A14-2 filtrer le texte : décocher une société puis OK cache ses lignes 
   await expect(page.locator('tr[data-echeance] [data-role="lien-societe"]', { hasText: /^Société A$/ })).toHaveCount(0);
   const somme = (await montants(page)).reduce((t, x) => t + x, 0);
   const euros = (somme / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
-  await expect(compte(page)).toHaveText(`${n - nbA} factures affichées sur ${n} · ${euros}`);
+  await expect(compte(page)).toHaveText(`${n - nbA} factures sur ${n}`);   // « Tout » : pas de montant (décision du 16/12) ; le total net reste dans la barre d'état
+  expect(euros).toMatch(/€/);
   await expect(page.locator('table.feuille-excel')).toHaveClass(/feuille-excel--numeros-filtres/);
   const nums = await numeros(page);
   expect(nums.some((x, i) => i > 0 && x - nums[i - 1] > 1) || nums[0] > 1, 'les numéros d\'origine sautent').toBe(true);
@@ -175,7 +182,7 @@ test('A14-4 fourchette de dates (ÉCHÉANCE, calendrier de l\'appli) : « entre 
     const jour = `20${d[3]}-${d[2]}-${d[1]}`;
     expect(jour >= '2026-12-01' && jour <= '2026-12-20', jour).toBe(true);
   }
-  await expect(compte(page)).toContainText(`${n2} factures affichées sur ${n}`);
+  await expect(compte(page)).toContainText(`${n2} factures sur ${n}`);
   await voirPastilles(page);
   await expect(page.locator('[data-role="pastille-echeance"]')).toHaveText('Échéance : entre le 01/12/26 et le 20/12/26');
 });
@@ -226,7 +233,7 @@ test('A14-6 pastilles au bout de la rangée des gros boutons : le ✕ retire un 
   await ouvrirFenetre(page, 'nom');
   await fenetre(page).locator('label[data-cle="societe a"] input').uncheck();
   await ok(page);
-  const pastilles = page.locator('[data-role="barre-filtrer"] [data-role="pastilles"]');
+  const pastilles = page.locator('[data-role="zone-pastilles"] [data-role="pastilles"]');
   await expect(pastilles).toBeVisible();
   await voirPastilles(page);
   await expect(page.locator('[data-role="tout-effacer"]')).toBeVisible();
@@ -250,9 +257,9 @@ test('A14-6 pastilles au bout de la rangée des gros boutons : le ✕ retire un 
 
 test('A14-7 gros bouton « En retard » + 2 filtres de colonne : les deux s\'ajoutent, le chiffre du gros bouton ne change pas ; « N factures affichées sur M » ; totaux de la barre d\'état = lignes affichées', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('button.tresorerie-filtre[data-bouton="en_retard"]').click();
-  await expect(page.locator('[data-role="titre-vue"]')).toHaveText('En retard : tous les mois');
-  const chiffre = await page.locator('button.tresorerie-filtre[data-bouton="en_retard"]').innerText();
+  await choisirVue(page, 'À payer en retard');
+  const rond = async () => { await page.locator('[data-action="ouvrir-vues"]').click(); const t = await page.locator('#menu-vues [data-vue="en_retard"] [data-role="rond"]').innerText(); await page.keyboard.press('Escape'); return t; };
+  const chiffre = await rond();
   const m = await rangees(page).count();
   expect(m).toBeGreaterThanOrEqual(2);
   await ouvrirFenetre(page, 'nom');
@@ -264,9 +271,8 @@ test('A14-7 gros bouton « En retard » + 2 filtres de colonne : les deux s\'ajo
   await ok(page);
   const n = await rangees(page).count();
   expect(n).toBeLessThan(m);
-  await expect(page.locator('[data-role="titre-vue"]')).toContainText('En retard : tous les mois · ');
-  await expect(compte(page)).toContainText(`${n} ${n > 1 ? 'factures affichées' : 'facture affichée'} sur ${m}`);
-  expect(await page.locator('button.tresorerie-filtre[data-bouton="en_retard"]').innerText()).toBe(chiffre);
+  await expect(compte(page)).toContainText(`tous les mois · ${n} ${n > 1 ? 'factures' : 'facture'} sur ${m}`);
+  expect(await rond()).toBe(chiffre);
   // Barre d'état : « Totaux des lignes affichées », À payer = somme des montants affichés (des factures à payer).
   await expect(page.locator('[data-role="pied-titre"]')).toHaveText('Totaux des lignes affichées :');
   const somme = (await montants(page)).filter((x) => x < 0).reduce((t, x) => t - x, 0);
@@ -318,12 +324,12 @@ test('A14-9 la fenêtre se ferme avec Échap, sur un clic ailleurs et sur un sec
   await expect(fenetre(page)).toHaveCount(0);
   await expect(bouton(page, 'date')).toBeFocused();
   await ouvrirFenetre(page, 'date');
-  await page.locator('.tresorerie-titre').click();
+  await page.locator('[data-role="legende"]').click();
   await expect(fenetre(page)).toHaveCount(0);
   await ouvrirFenetre(page, 'date');
   await bouton(page, 'date').click();
   await expect(fenetre(page)).toHaveCount(0);
-  await page.locator('button.tresorerie-filtre[data-bouton="a_payer"]').click();
+  await choisirVue(page, 'À payer en');
   await attendreCalme(page, 250);
   await expect(fenetre(page)).toHaveCount(0);
 });

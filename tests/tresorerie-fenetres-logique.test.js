@@ -158,7 +158,8 @@ describe('T-PR4.25 historique, retirées, messages', () => {
 });
 
 describe('T-PR4.26 règles de code des fichiers de l\'écran', () => {
-  const lire = (f) => readFileSync(new URL(`../js/modules/tresorerie/${f}`, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
+  // PR C (16/12/2026) : les chemins d'import sont retirés avant le contrôle (« ../crm/barre-liste.js », la barre commune des listes, n'est pas le mot « CRM » écrit à l'écran).
+  const lire = (f) => readFileSync(new URL(`../js/modules/tresorerie/${f}`, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '').replace(/from '[^']+'/g, "from ''");
   test('T-PR4.26 ni horloge, ni fetch, ni lecture directe d\'une table, ni nom propre', () => {
     for (const f of ['logique-fenetres.js', 'fenetres.js', 'donnees.js', 'ecran-tableau.js']) {
       const t = lire(f);
