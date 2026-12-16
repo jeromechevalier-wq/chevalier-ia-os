@@ -2,16 +2,24 @@
 // Au moindre doute, la ligne reste un article. Chaque test commence par le numéro du critère.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { classerNature, trierNature, MOTS_FRAIS, MOTS_CHARGE, MOTS_AMBIGUS_INTERDITS } from '../functions/src/base/articles-nature.js';
+import { readFileSync } from 'node:fs';
+import { classerNature, trierNature, MOTS_FRAIS, MOTS_CHARGE, MOTS_AMBIGUS_INTERDITS, RAISON_VEND_PERIMEE } from '../functions/src/base/articles-nature.js';
 
 const nature = (designation, plus = {}) => classerNature({ designation, nb_lignes: 3, nb_lignes_sans_quantite_ni_prix: 0, ...plus })?.nature ?? null;
 
 describe('S25 les cas clairs sont classés', () => {
-  test('S25 règle (a) : un fournisseur qui ne vend que des services donne une charge, quelle que soit la désignation', () => {
-    assert.equal(nature('Ciment gris 25 kg', { vend: 'services' }), 'charge');
+  test('S25 règle (a) retirée (110) : un fournisseur de services ne classe plus par le code : null ; la vue v_articles_nature regarde le réglage elle-même', () => {
+    assert.equal(nature('Ciment gris 25 kg', { vend: 'services' }), null);
     assert.equal(nature('Ciment gris 25 kg', { vend: 'materiaux' }), null);
     assert.equal(nature('Ciment gris 25 kg', { vend: 'les_deux' }), null);
     assert.equal(nature('Ciment gris 25 kg', { vend: null }), null);
+    assert.equal(nature('Frais de port', { vend: 'services' }), 'frais', 'les autres règles marchent comme avant, quel que soit le réglage');
+    assert.deepEqual(trierNature([{ article_fournisseur_id: 'a1', designation: 'Ciment gris', vend: 'services', nb_lignes: 1, nb_lignes_sans_quantite_ni_prix: 0 }]), []);
+  });
+  test('C3 la raison périmée de l\'ancienne règle (a) est écrite à l\'identique dans la migration 110 (proposition reconnue comme périmée)', () => {
+    assert.equal(RAISON_VEND_PERIMEE, 'fournisseur de services seulement');
+    const sql = readFileSync(new URL('../outils/base/migrations/110_vend_fournisseur.sql', import.meta.url), 'utf8');
+    assert.ok(sql.includes(`a.nature_raison = '${RAISON_VEND_PERIMEE}'`), 'la vue de 110 reconnaît la proposition périmée par ce texte exact');
   });
   test('S25 règle (b) : toutes les lignes sans quantité ni prix unitaire donnent un frais ; une seule ligne avec un prix suffit à garder l\'article', () => {
     assert.equal(nature('Ajustement divers', { nb_lignes: 2, nb_lignes_sans_quantite_ni_prix: 2 }), 'frais');
