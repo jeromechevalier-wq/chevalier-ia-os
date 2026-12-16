@@ -88,7 +88,7 @@ test('K5 célébration « Bravo Jérôme ! » toujours montrée quand une affair
 test('K5 Réglages à menu latéral chez Jérôme : l\'espace d\'abord, puis les modules ; le CRM garde tous ses réglages ; menu CRM en un seul bloc', async ({ page }) => {
   await connecter(page, JEROME);
   // menu principal : un seul bloc « CRM » avec ses sept écrans dans l'ordre (Modèles est dans les Réglages)
-  await expect(page.locator('.menu .menu-groupe[data-bloc="crm"] .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets']);
+  await expect(page.locator('.menu .menu-groupe[data-bloc="crm"] .menu-entree')).toHaveText(['Accueil', 'Personnes', 'Organisations', 'Affaires', 'Projets', 'Paiements']);
   await expect(page.locator('.menu .menu-groupe[data-bloc="projets"]')).toHaveCount(0);
   await allerA(page, 'Réglages');
   await expect(page).toHaveURL(/#\/reglages$/);
