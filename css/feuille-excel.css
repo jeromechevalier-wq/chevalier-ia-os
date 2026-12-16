@@ -30,6 +30,7 @@
   --feuille-num-texte: #555555;       /* 6,4:1 sur le gris */
   --feuille-num-filtre: #1f5fbf;      /* numéros en bleu quand un filtre est actif (comme Excel) : 4,9:1 sur le gris */
   --feuille-filtre-actif: #fbe3c4;    /* en-tête d'une colonne filtrée : teinté (en plus de l'entonnoir) */
+  --feuille-filtre-bouton: #f5c518;   /* A14 (décision du 16/12 au soir) : le bouton d'une colonne filtrée = entonnoir sur fond JAUNE ; icône --feuille-texte à 11:1 */
   --feuille-chrome: #f3f3f3;          /* ce qui entoure la feuille dans une « fenêtre façon Excel » (barre de filtres, onglets, barre d'état) : gris clair, quel que soit le thème */
   --feuille-chrome-fonce: #d4d4d4;    /* bouton enfoncé, onglet survolé */
   --feuille-ombre-enfonce: #0000002e; /* l'ombre intérieure d'un bouton enfoncé */
@@ -84,6 +85,37 @@
 .feuille-excel-filtre.actif { border-color: var(--feuille-texte); }
 .feuille-excel-filtre.actif .icone { fill: currentColor; }
 .feuille-excel thead th.feuille-excel-th-filtre--actif { background-color: var(--feuille-filtre-actif); }
+/* A14 : colonne filtrée = entonnoir sur fond jaune (l'icône change aussi : le sens ne repose pas sur la couleur seule) ; fenêtre ouverte = bouton noir (dessin 2) ; colonne triée = ↑ ou ↓ près du titre. */
+.feuille-excel-filtre.actif { background: var(--feuille-filtre-bouton); }
+.feuille-excel-filtre[aria-expanded="true"] { background: var(--feuille-texte); color: var(--feuille-fond); border-color: var(--feuille-texte); }
+.feuille-excel-th-tri { margin-left: 3px; font-weight: var(--poids-moyen); }
+.feuille-excel thead th.feuille-excel-th-filtre { overflow: visible; }   /* la fenêtre ▾ est posée dans le titre (position fixe, placée par `placerSousTitre`) */
+
+/* A14 : la fenêtre d'une colonne (filtre et tri), sous son bouton ▾. Elle n'est pas la feuille : elle garde les couleurs du thème (lisible en clair ET en sombre). Position fixe. */
+.feuille-excel-fenetre-colonne { position: fixed; z-index: 80; box-sizing: border-box; width: 312px; max-height: calc(100vh - 16px); overflow: auto; display: flex; flex-direction: column; gap: var(--esp-2);
+  padding: var(--esp-3); border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte); background: var(--panneau); color: var(--texte); box-shadow: var(--ombre);
+  font-family: var(--police-texte); font-stretch: normal; font-size: var(--fs-menu); font-weight: var(--poids-normal); letter-spacing: normal; text-transform: none; text-align: left; white-space: normal; line-height: 1.35; cursor: default; }
+.feuille-excel-fc-tris { display: flex; flex-direction: column; gap: 2px; }
+.feuille-excel-fc-tri { display: flex; align-items: center; gap: var(--esp-2); width: 100%; padding: var(--esp-1) var(--esp-2); border: 0; border-radius: var(--rayon-petit); background: none; color: var(--texte); font: inherit; text-align: left; cursor: pointer; }
+.feuille-excel-fc-tri:hover { background: var(--panneau2); }
+.feuille-excel-fc-tri:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 1px; }
+.feuille-excel-fc-tri.actif { font-weight: var(--poids-moyen); background: var(--panneau2); }
+.feuille-excel-fc-fleche { display: inline-block; width: 1em; text-align: center; }
+.feuille-excel-fc-trait { width: 100%; margin: 0; border: 0; border-top: 1px solid var(--bordure); }
+.feuille-excel-fc-titre { margin: 0; color: var(--texte2); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.feuille-excel-fc-fourchette { display: flex; flex-direction: column; gap: var(--esp-1); }
+.feuille-excel-fc-bornes { display: flex; align-items: center; gap: var(--esp-2); }
+.feuille-excel-fc-bornes .champ { flex: 1 1 0; min-width: 0; padding: 2px var(--esp-2); font-size: var(--fs-petit); }
+.feuille-excel-fc-erreur { margin: 0; color: var(--retard); font-size: var(--fs-petit); }
+.feuille-excel-fc-recherche { width: 100%; box-sizing: border-box; }
+.feuille-excel-fc-liste { display: flex; flex-direction: column; max-height: 220px; overflow: auto; padding: var(--esp-1) var(--esp-2); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); }
+.feuille-excel-fc-valeur { display: flex; align-items: center; gap: var(--esp-2); padding: 1px 0; cursor: pointer; }
+.feuille-excel-fc-valeur[hidden] { display: none; }
+.feuille-excel-fc-tout { font-weight: var(--poids-moyen); }
+.feuille-excel-fc-texte { min-width: 0; overflow-wrap: anywhere; }
+.feuille-excel-fc-nb { flex: none; color: var(--texte2); }
+.feuille-excel-fc-rien { margin: var(--esp-1) 0; color: var(--texte2); font-size: var(--fs-petit); }
+.feuille-excel-fc-boutons { display: flex; justify-content: space-between; gap: var(--esp-2); }
 
 /* Option `infoAuSurvol` : « – » seul dans une case manquante ; le ⓘ apparaît au survol de la case, au clavier (focus) ou quand sa bulle est ouverte. Il garde sa place (pas de saut). */
 .feuille-excel--info-au-survol td .valeur-manquante .bouton-info { opacity: 0; }
@@ -115,5 +147,5 @@
   .feuille-excel col.feuille-excel-impression-seulement { display: table-column !important; }
   .feuille-excel--info-au-survol td .valeur-manquante .bouton-info { opacity: 1; }
   .feuille-excel .feuille-excel-num, .feuille-excel col.feuille-excel-col-num { display: none !important; }   /* comme Excel : les numéros de ligne ne s'impriment pas */
-  .feuille-excel-filtre { display: none !important; }   /* le bouton ▾ / entonnoir est un outil : le titre reste */
+  .feuille-excel-filtre, .feuille-excel-fenetre-colonne, .feuille-excel-th-tri { display: none !important; }   /* le bouton ▾ / entonnoir, sa fenêtre et la flèche de tri sont des outils : le titre reste */
 }
