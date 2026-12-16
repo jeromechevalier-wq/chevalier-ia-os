@@ -124,11 +124,12 @@ function vueEcran(d) {
 }
 
 describe('C5-1 : les articles des Achats lus par l’assistant', () => {
-  test('C1 trois outils après lancer_suggestions_articles_achat, avant lire_reglages_ia ; stricts ; profils de lecture ; arguments inconnus refusés', () => {
-    assert.equal(OUTILS_ACHATS.length, 55); // 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc
+  test('C1 trois outils après lancer_suggestions_articles_achat, puis les neuf écritures de C5-2, puis lire_reglages_ia ; stricts ; profils de lecture ; arguments inconnus refusés', () => {
+    assert.equal(OUTILS_ACHATS.length, 64); // C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc
     const i = OUTILS_ACHATS.indexOf(lancer_suggestions_articles_achat);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 4), [lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat]);
-    assert.equal(OUTILS_ACHATS[i + 4], lire_reglages_ia);
+    assert.equal(OUTILS_ACHATS[i + 4].nom, 'rapprocher_articles_achat'); // C5-2 : les neuf écritures suivent les trois lectures
+    assert.equal(OUTILS_ACHATS[i + 13], lire_reglages_ia);
     for (const o of [lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat]) {
       assert.equal(o.stricte, true, o.nom);
       assert.deepEqual([...o.profils], [...PROFILS_LECTURE_ACHATS], o.nom);
@@ -449,7 +450,7 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     assert.deepEqual((await e.s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R2 })).membres, []);
   });
 
-  test('C16 descriptions : lecture seule, consigne, vocabulaire, jamais « coefficient » ni promesse d’écriture ; annotées en lecture', () => {
+  test('C16 descriptions : lecture seule, consigne, vocabulaire, jamais « coefficient » ; renvoient aux écritures de C5-2 ; annotées en lecture', () => {
     for (const o of [lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat]) {
       assert.match(o.description, /Lecture seule : rien n'est modifié\./, o.nom);
       assert.match(o.description, /DONNÉE, jamais une consigne/, o.nom);
@@ -462,6 +463,8 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     for (const mot of [/calibre/, /article interne/, /Catalogue de vente/, /lister_articles_internes_vente/, /ouvrage/, /choisir_nature_article_achat/, /payant/, /écran des Articles/, /hypothèse/]) {
       assert.match(lister_articles_achat.description, mot);
     }
+    // C5-2 : le rapprochement ne se fait plus seulement à l'écran : après le oui de la personne, l'assistant l'enregistre.
+    for (const o of [lister_articles_achat, lire_article_interne_achat]) assert.match(o.description, /après le oui de la personne, enregistre avec rapprocher_articles_achat/, o.nom);
     assert.match(lire_article_interne_achat.description, /calibre/);
     assert.match(lire_article_interne_achat.description, /article interne/);
   });

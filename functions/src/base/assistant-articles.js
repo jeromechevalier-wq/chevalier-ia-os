@@ -1,5 +1,6 @@
 // C5-1 (16/12/2026) : les LECTURES des articles des Achats par l'assistant (outils lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat).
-// Lecture seule : aucune écriture, aucune requête SQL écrite à la main (seulement le lecteur de l'assistant, `lire`, et la fonction liste_unites nommée par RPC_ASSISTANT).
+// Aucune écriture ICI (les écritures, C5-2 : assistant-articles-ecritures.js, qui reçoit lireDerniersPrix et lireUnites par `aides`, sans recopier leur règle).
+// Lecture seule : aucune requête SQL écrite à la main (seulement le lecteur de l'assistant, `lire`, et la fonction liste_unites nommée par RPC_ASSISTANT).
 // Aucune règle métier nouvelle : l'état d'un article, le dernier prix, le prix ramené et la comparaison des prix reprennent MOT POUR MOT les règles de l'écran Articles
 // (js/modules/achatsarticles/logique.js : etatArticle, construireListe, statistiquesLignes, prixRamene, comparerPrix). Le serveur n'importe pas ce fichier (il n'est pas
 // copié dans functions/) : les règles sont réécrites ici, et un test compare les deux sur le même jeu (tests/mcp-achats-articles.test.js).
@@ -90,7 +91,7 @@ export function moisAvant(jour, mois) {
 }
 
 /** Une table lue en entier, par pages de 1 000 (tri obligatoire, stable) ; `coupe` vrai si la borne est atteinte. */
-async function lireTout(lire, table, { colonnes, filtres = [], tri }, pagesMax = PAGES_MAX_TABLE) {
+export async function lireTout(lire, table, { colonnes, filtres = [], tri }, pagesMax = PAGES_MAX_TABLE) {
   const lignes = [];
   for (let p = 0; p < pagesMax; p += 1) {
     const r = await lire(table, { colonnes, filtres, tri, limite: TAILLE_PAGE_LECTURE, decalage: p * TAILLE_PAGE_LECTURE });
@@ -100,7 +101,7 @@ async function lireTout(lire, table, { colonnes, filtres = [], tri }, pagesMax =
   return { lignes, coupe: true };
 }
 /** Des lignes lues par identifiants, morceau par morceau (chaque morceau lu en entier). */
-async function lireParIds(lire, table, colonne, ids, { colonnes, filtres = [], tri }, pagesMax = PAGES_MAX_TABLE) {
+export async function lireParIds(lire, table, colonne, ids, { colonnes, filtres = [], tri }, pagesMax = PAGES_MAX_TABLE) {
   const propres = [...new Set(ids.filter((x) => UUID.test(String(x ?? ''))))];
   const lignes = [];
   let coupe = false;
@@ -516,5 +517,6 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
     });
   }
 
-  return { listerArticlesAchat, lireLignesArticleAchat, lireArticleInterneAchat };
+  // C5-2 : `aides` (le dernier prix et la liste des unités) sert aux écritures des articles ; assistant-achats.js ne le répand pas dans le service.
+  return { listerArticlesAchat, lireLignesArticleAchat, lireArticleInterneAchat, aides: Object.freeze({ lireDerniersPrix, lireUnites }) };
 }

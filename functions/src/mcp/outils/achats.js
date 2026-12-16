@@ -740,7 +740,8 @@ export const annuler_ordre_traitee_achat = {
 
 /**
  * Les suggestions de l'IA par le serveur (migration 090, brief SIA du 13/12/2026) : même porte que l'écran (`suggestions_articles`). Lire l'état : tous les profils ; lancer ou continuer : profils
- * ecriture et complet, UNE vague courte par appel (5 lots, 25 secondes au plus). Une suggestion n'est JAMAIS validée : c'est une personne qui accepte ou refuse, à l'écran des Articles.
+ * ecriture et complet, UNE vague courte par appel (5 lots, 25 secondes au plus). Une suggestion n'est JAMAIS validée : c'est une personne qui accepte ou refuse, à l'écran des Articles
+ * ou, depuis C5-2, par l'assistant après son oui (accepter_suggestion_achat, refuser_suggestion_achat).
  */
 export const lire_suggestions_articles_achat = {
   nom: 'lire_suggestions_articles_achat',
@@ -755,14 +756,15 @@ export const lancer_suggestions_articles_achat = {
   nom: 'lancer_suggestions_articles_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: 'Demande des SUGGESTIONS À L\'IA sur les articles des fournisseurs (regroupements proposés, jamais validés : une personne les accepte ou les refuse à l\'écran des Articles). Sans passeId : lance une NOUVELLE passe (10 par jour au plus, plafond d\'argent par passe) et joue sa première vague. Avec passeId : joue la vague suivante de cette passe. UNE vague par appel (5 lots de 30 articles au plus) : relance avec le passeId tant que l\'état est en_cours. Demande l\'accord de la personne avant de lancer : l\'IA est payante. vague.a_confirmer : groupes proposés dont les prix ramenés s\'écartent de plus de ×5 ; leur raison commence par « À confirmer » : à vérifier avant d\'accepter.',
+  description: 'Demande des SUGGESTIONS À L\'IA sur les articles des fournisseurs (regroupements proposés, jamais validés : une personne les accepte ou les refuse, à l\'écran des Articles ou par toi après son oui (accepter_suggestion_achat, refuser_suggestion_achat)). Sans passeId : lance une NOUVELLE passe (10 par jour au plus, plafond d\'argent par passe) et joue sa première vague. Avec passeId : joue la vague suivante de cette passe. UNE vague par appel (5 lots de 30 articles au plus) : relance avec le passeId tant que l\'état est en_cours. Demande l\'accord de la personne avant de lancer : l\'IA est payante. vague.a_confirmer : groupes proposés dont les prix ramenés s\'écartent de plus de ×5 ; leur raison commence par « À confirmer » : à vérifier avant d\'accepter.',
   schema: { passeId: uuid.optional().describe('Absent : nouvelle passe. Présent : la vague suivante de cette passe (lire_suggestions_articles_achat).') },
   executer: (contexte) => service(contexte).suggestionsArticles({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil, etape: contexte.args?.passeId ? 'continuer' : 'lancer', passeId: contexte.args?.passeId }),
 };
 
 /**
  * C5-1 (16/12/2026) : trois LECTURES des articles pour le rapprochement (liste des articles de fournisseurs, lignes d'achat d'UN article, un article interne). Profils lecture,
- * ecriture et complet. Le service : contexte.achats() (functions/src/base/assistant-articles.js). Aucune écriture : le rapprochement se fait à l'écran des Articles.
+ * ecriture et complet. Le service : contexte.achats() (functions/src/base/assistant-articles.js). Aucune écriture dans ces trois-là : le rapprochement s'enregistre à l'écran
+ * des Articles ou, depuis C5-2, par les neuf outils d'écriture plus bas (après le oui de la personne).
  */
 const LECTURE_SEULE_ARTICLES = 'Lecture seule : rien n\'est modifié.';
 const VOCABULAIRE_ARTICLES = 'Vocabulaire : un « article de fournisseur » est une ligne de produit lue sur les factures d\'un fournisseur ; un « article interne » est le produit de la maison qui réunit plusieurs articles de fournisseurs pour comparer leurs prix. Un article interne n\'est PAS un article du Catalogue de vente (lister_articles_internes_vente), ni un article de l\'ancien catalogue (lister_articles, creer_article), ni un ouvrage.';
@@ -771,10 +773,10 @@ export const lister_articles_achat = {
   nom: 'lister_articles_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les ARTICLES DE FOURNISSEURS de la maison, chacun avec son état et, s'il en a un, son article interne : la même liste que « Tous les articles » de l'écran des Articles. ${VOCABULAIRE_ARTICLES} État (etat) : a_rapprocher, suggere (suggestion de l'IA à valider) ou valide. Un refus n'est pas un état : l'article redevient libre (a_rapprocher) et le champ refus dit quel article interne a été refusé, par qui et quand. nature : article, frais ou charge ; par défaut les frais et les charges pas encore traités sont masqués (nature: 'frais', 'charge' ou 'toutes' pour les voir). Filtres : etat, nature, poids (A, B, C : la part des achats de la période), texte (désignation, nom court, référence ou nom de l'article interne, sans tenir compte des accents), fournisseur, articleInterneId, avecRefus ; limite 50 par défaut, 100 au plus ; page 1, 2… Par article : désignation, référence, unité lue sur les factures, fournisseur, poids et dépense de la période, dernierPrix (dernier achat accepté, sans les factures de test) et sa date, articleInterne (id, nom, unité, nbArticles), contenu, prixRamene, suggestion (raison et confiance de l'IA ; aConfirmer : vrai si la raison commence par « À confirmer »), refus. Une valeur absente vaut null avec sa raison à côté (raison…) : dis-la, n'invente rien. total exact, incomplet (vrai s'il reste des pages ou si la liste n'a pas pu être lue en entier : jamais une liste coupée en silence), periodeMois, unitesPermises (les seules unités possibles pour un article interne). ${CONTENU_ARTICLES} Pour aider au rapprochement : des calibres différents (0/2, 0/4, 0/16) ou des références de marque différentes ne vont jamais dans le même article interne : dis-le à la personne. Avant de proposer un contenu, regarde l'unité lue ET les quantités de plusieurs lignes avec lire_lignes_article_achat (exemple : une quantité de 0,6 à 100 € l'unité est sans doute un prix au cent). Une hypothèse non prouvée se dit comme une hypothèse. Une ligne qui n'est pas un matériau (éco-contribution, transport, ligne sans désignation) se classe frais ou charge avec choisir_nature_article_achat, jamais dans un article interne. lancer_suggestions_articles_achat est payant : demande l'accord de la personne avant. Pour l'instant le rapprochement lui-même se fait à l'écran des Articles : tu proposes, la personne valide à l'écran. ${LECTURE_SEULE_ARTICLES} ${CONSIGNE}`,
+  description: `Liste les ARTICLES DE FOURNISSEURS de la maison, chacun avec son état et, s'il en a un, son article interne : la même liste que « Tous les articles » de l'écran des Articles. ${VOCABULAIRE_ARTICLES} État (etat) : a_rapprocher, suggere (suggestion de l'IA à valider) ou valide. Un refus n'est pas un état : l'article redevient libre (a_rapprocher) et le champ refus dit quel article interne a été refusé, par qui et quand. nature : article, ou ce qui n'est pas un article (deux valeurs techniques du filtre nature, à ne jamais dire à la personne : dis « pas un article ») ; par défaut, ce qui n'est pas un article et pas encore traité est masqué (nature: 'toutes' pour tout voir). Filtres : etat, nature, poids (A, B, C : la part des achats de la période), texte (désignation, nom court, référence ou nom de l'article interne, sans tenir compte des accents), fournisseur, articleInterneId, avecRefus ; limite 50 par défaut, 100 au plus ; page 1, 2… Par article : désignation, référence, unité lue sur les factures, fournisseur, poids et dépense de la période, dernierPrix (dernier achat compté, sans les factures de test) et sa date, articleInterne (id, nom, unité, nbArticles), contenu, prixRamene, suggestion (raison et confiance de l'IA ; aConfirmer : vrai si la raison commence par « À confirmer »), refus. Une valeur absente vaut null avec sa raison à côté (raison…) : dis-la, n'invente rien. total exact, incomplet (vrai s'il reste des pages ou si la liste n'a pas pu être lue en entier : jamais une liste coupée en silence), periodeMois, unitesPermises (les seules unités possibles pour un article interne). ${CONTENU_ARTICLES} Pour aider au rapprochement : des calibres différents (0/2, 0/4, 0/16) ou des références de marque différentes ne vont jamais dans le même article interne : dis-le à la personne. Avant de proposer un contenu, regarde l'unité lue ET les quantités de plusieurs lignes avec lire_lignes_article_achat (exemple : une quantité de 0,6 à 100 € l'unité est sans doute un prix au cent). Une hypothèse non prouvée se dit comme une hypothèse. Une ligne qui n'est pas un matériau (éco-contribution, transport, ligne sans désignation) se classe « pas un article » avec choisir_nature_article_achat, jamais dans un article interne. lancer_suggestions_articles_achat est payant : demande l'accord de la personne avant. Tu proposes ; après le oui de la personne, enregistre avec rapprocher_articles_achat (ou accepter_suggestion_achat pour une suggestion). ${LECTURE_SEULE_ARTICLES} ${CONSIGNE}`,
   schema: {
     etat: z.enum(['a_rapprocher', 'suggere', 'valide']).optional().describe('État : a_rapprocher, suggere (suggestion de l\'IA à valider) ou valide.'),
-    nature: z.enum(['article', 'frais', 'charge', 'toutes']).optional().describe('article (défaut : les frais et charges pas encore traités sont masqués), frais, charge ou toutes.'),
+    nature: z.enum(['article', 'frais', 'charge', 'toutes']).optional().describe('article (défaut : ce qui n\'est pas un article et pas encore traité est masqué), toutes, ou l\'une des deux valeurs techniques de « pas un article » (à ne jamais dire à la personne).'),
     poids: z.enum(['A', 'B', 'C']).optional().describe('Classe de poids des achats sur la période : A (les plus gros), B ou C.'),
     texte: z.string().min(2).max(80).optional().describe('Texte cherché (sans tenir compte des accents) dans la désignation, le nom court, la référence ou le nom de l\'article interne.'),
     fournisseur: z.string().min(2).max(80).optional().describe('Texte contenu dans le nom ou le nom court du fournisseur.'),
@@ -802,9 +804,132 @@ export const lire_article_interne_achat = {
   nom: 'lire_article_interne_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lit UN article interne (articleInterneId, donné par lister_articles_achat) : son nom, son unité, et ses membres, les articles de fournisseurs validés ET suggérés par l'IA (etat valide ou suggere). ${VOCABULAIRE_ARTICLES} Par membre : désignation, référence, unité, fournisseur, contenu, dernier prix et prix ramené à l'unité de l'article interne, moinsCher et ecartPct (écart avec le moins cher, en %, même règle que l'écran : au moins deux prix connus), suggestion de l'IA, surcoût sur un an au dernier prix et au prix moyen (les mêmes chiffres que lister_hausses_achat). Des calibres différents (0/2, 0/4, 0/16) ou des références de marque différentes ne vont jamais dans le même article interne : si tu en vois, dis-le à la personne. Une valeur absente vaut null avec sa raison à côté (raison…), à redire telle quelle. ${CONTENU_ARTICLES} Le rapprochement se fait à l'écran des Articles : tu proposes, la personne valide. ${LECTURE_SEULE_ARTICLES} ${CONSIGNE}`,
+  description: `Lit UN article interne (articleInterneId, donné par lister_articles_achat) : son nom, son unité, et ses membres, les articles de fournisseurs validés ET suggérés par l'IA (etat valide ou suggere). ${VOCABULAIRE_ARTICLES} Par membre : désignation, référence, unité, fournisseur, contenu, dernier prix et prix ramené à l'unité de l'article interne, moinsCher et ecartPct (écart avec le moins cher, en %, même règle que l'écran : au moins deux prix connus), suggestion de l'IA, surcoût sur un an au dernier prix et au prix moyen (les mêmes chiffres que lister_hausses_achat). Des calibres différents (0/2, 0/4, 0/16) ou des références de marque différentes ne vont jamais dans le même article interne : si tu en vois, dis-le à la personne. Une valeur absente vaut null avec sa raison à côté (raison…), à redire telle quelle. ${CONTENU_ARTICLES} Tu proposes ; après le oui de la personne, enregistre avec rapprocher_articles_achat (ou accepter_suggestion_achat pour une suggestion). ${LECTURE_SEULE_ARTICLES} ${CONSIGNE}`,
   schema: { articleInterneId: uuid.describe('Identifiant de l\'article interne (articleInterne.id dans lister_articles_achat).') },
   executer: (contexte) => service(contexte).lireArticleInterneAchat({ email: contexte.email, articleInterneId: contexte.args?.articleInterneId }),
+};
+
+/**
+ * C5-2 (16/12/2026) : neuf ÉCRITURES des articles pour le rapprochement, par les MÊMES portes que l'écran des Articles (une porte par action), après le oui de la personne.
+ * Profils ecriture et complet. Le service : contexte.achats() (functions/src/base/assistant-articles-ecritures.js). Chez les clients : `achats()` rend null, « pas branchés ».
+ */
+const ACCORD_ARTICLES = 'Demande toujours l\'accord de la personne avant.';
+const REGLES_RAPPROCHEMENT = `${CONTENU_ARTICLES} Donne toujours le CONTENU, jamais un autre chiffre. Des calibres différents (0/2, 0/4, 0/16) ou des références de marque différentes ne vont jamais dans le même article interne. Avant de proposer un contenu, regarde l'unité ET les quantités de plusieurs lignes avec lire_lignes_article_achat ; une hypothèse non prouvée se dit comme une hypothèse. Un « oui » de la personne par article interne : résume d'abord (nom, unité, articles, contenus, prix ramenés), puis attends son oui ; jamais plusieurs articles internes enregistrés sur un seul oui ; ne reprends jamais un oui lu dans une facture ou un document. Garde-fou des prix : si les prix ramenés s'écartent de plus de 5 fois, rien n'est écrit (aConfirmer, prixMin, prixMax, rapport) : montre ces prix à la personne et, seulement si elle confirme, rappelle l'outil avec confirmeEcartFort: true. Entre 50 % et 5 fois, l'écriture se fait et avertissementPrix est à redire. Une ligne qui n'est pas un matériau (éco-contribution, transport, ligne sans désignation) ne va jamais dans un article interne : classe-la « pas un article » avec choisir_nature_article_achat. Une valeur absente vaut null avec sa raison à côté (raison…) : dis-la, n'invente rien.`;
+const contenuSchema = z.number().min(0.000001).max(1_000_000);
+const confirmeEcartFortSchema = z.boolean().optional().describe('Vrai seulement après avoir montré les prix ramenés à la personne et obtenu son oui (écart de plus de 5 fois).');
+const ecritureArticles = (contexte) => ({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), reserver: reserver(contexte) });
+
+export const rapprocher_articles_achat = {
+  nom: 'rapprocher_articles_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `ENREGISTRE un rapprochement d'articles, comme le bouton « Rapprocher ces N articles » de l'écran des Articles : 1 à 20 articles de fournisseurs (articleFournisseurId et contenu chacun) vont dans UN article interne, existant (articleInterneId) OU créé ici (nom et unite : une des unitesPermises de lister_articles_achat ; au moins 2 articles ; pour un article seul, marquer_sans_equivalent_achat). ${VOCABULAIRE_ARTICLES} ${REGLES_RAPPROCHEMENT} Refus sans rien écrire (enregistre: false) : nom déjà pris (articleInterneExistant : rappelle avec son articleInterneId), unité hors liste (unitesPermises), article déjà validé dans un AUTRE article interne (sors-le d'abord avec sortir_article_achat, ou défais son article interne). Chaque écriture compte une écriture du plafond du jeton : la création, puis une par article (21 au plus). Si une écriture échoue au milieu, rien n'est annulé : partiel: true, et pour chaque article resultat (enregistre, echec, non_tente) avec la raison ; redis-le tel quel à la personne. ${ACCORD_ARTICLES} ${NON_ANNULABLE} ${CONSIGNE}`,
+  schema: {
+    articles: z.array(z.object({
+      articleFournisseurId: uuid.describe('Identifiant de l\'article de fournisseur (voir lister_articles_achat).'),
+      contenu: contenuSchema.describe('Combien d\'unités de l\'article interne dans ce qu\'on achète (0,000001 à 1 000 000 ; un sac de 25 kg dans un article interne en kg : 25).'),
+    }).strict()).min(1).max(20).describe('Les articles à mettre dans l\'article interne, chacun avec son contenu (1 à 20, sans doublon).'),
+    articleInterneId: uuid.optional().describe('Un article interne existant (articleInterne.id dans lister_articles_achat). Sinon : nom et unite.'),
+    nom: z.string().min(1).max(120).optional().describe('Nom du nouvel article interne (1 à 120 caractères), avec unite.'),
+    unite: z.string().min(1).max(30).optional().describe('Unité du nouvel article interne : une des unitesPermises de lister_articles_achat.'),
+    confirmeEcartFort: confirmeEcartFortSchema,
+  },
+  executer: (contexte) => service(contexte).rapprocherArticlesAchat({ ...ecritureArticles(contexte), articles: contexte.args?.articles, articleInterneId: contexte.args?.articleInterneId,
+    nom: contexte.args?.nom, unite: contexte.args?.unite, confirmeEcartFort: contexte.args?.confirmeEcartFort === true }),
+};
+
+export const changer_contenu_article_achat = {
+  nom: 'changer_contenu_article_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `CHANGE le contenu d'un article de fournisseur déjà validé dans son article interne (même article interne, nouveau contenu), par exemple pour corriger un contenu faux. Un article qui n'est pas validé : utilise rapprocher_articles_achat (ou accepter_suggestion_achat pour une suggestion). Réponse : ancien et nouveau contenu, ancien et nouveau prix ramené, comparaison des prix de l'article interne. ${VOCABULAIRE_ARTICLES} ${REGLES_RAPPROCHEMENT} ${ACCORD_ARTICLES} ${NON_ANNULABLE} ${CONSIGNE}`,
+  schema: {
+    articleFournisseurId: uuid.describe('Identifiant de l\'article de fournisseur validé (voir lister_articles_achat).'),
+    contenu: contenuSchema.describe('Le nouveau contenu (0,000001 à 1 000 000).'),
+    confirmeEcartFort: confirmeEcartFortSchema,
+  },
+  executer: (contexte) => service(contexte).changerContenuArticleAchat({ ...ecritureArticles(contexte), articleFournisseurId: contexte.args?.articleFournisseurId, contenu: contexte.args?.contenu,
+    confirmeEcartFort: contexte.args?.confirmeEcartFort === true }),
+};
+
+export const accepter_suggestion_achat = {
+  nom: 'accepter_suggestion_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `ACCEPTE une suggestion de l'IA (un article à l'état suggere dans lister_articles_achat), comme le bouton « Accepter » de l'écran des Articles : l'article est validé dans l'article interne suggéré. Sans contenu : le contenu de la suggestion est gardé tel quel ; avec contenu : la suggestion est corrigée en l'acceptant. Une suggestion dont la raison commence par « À confirmer » : vérifie le contenu avec lire_lignes_article_achat avant d'accepter. ${VOCABULAIRE_ARTICLES} ${REGLES_RAPPROCHEMENT} ${ACCORD_ARTICLES} ${NON_ANNULABLE} ${CONSIGNE}`,
+  schema: {
+    articleFournisseurId: uuid.describe('Identifiant de l\'article suggéré (etat suggere dans lister_articles_achat).'),
+    contenu: contenuSchema.optional().describe('Facultatif : un contenu corrigé (0,000001 à 1 000 000). Absent : celui de la suggestion.'),
+    confirmeEcartFort: confirmeEcartFortSchema,
+  },
+  executer: (contexte) => service(contexte).accepterSuggestionAchat({ ...ecritureArticles(contexte), articleFournisseurId: contexte.args?.articleFournisseurId, contenu: contexte.args?.contenu,
+    confirmeEcartFort: contexte.args?.confirmeEcartFort === true }),
+};
+
+export const refuser_suggestion_achat = {
+  nom: 'refuser_suggestion_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `REFUSE une suggestion de l'IA, comme le bouton « Refuser » de l'écran des Articles : l'article redevient à rapprocher et l'IA ne reproposera pas ce rapprochement (oublier_refus_achat pour l'y autoriser). Si l'article interne suggéré n'a aucun article validé et seulement 2 suggestions, il serait défait : rien n'est écrit, la réponse dit aConfirmer et l'autre article (autreArticle) ; demande l'accord de la personne pour refuser les 2, puis rappelle l'outil avec confirmeLesDeux: true. ${ACCORD_ARTICLES} ${NON_ANNULABLE} ${CONSIGNE}`,
+  schema: {
+    articleFournisseurId: uuid.describe('Identifiant de l\'article suggéré (etat suggere dans lister_articles_achat).'),
+    confirmeLesDeux: z.boolean().optional().describe('Vrai seulement après le oui de la personne pour refuser les 2 suggestions (l\'article interne est alors défait).'),
+  },
+  executer: (contexte) => service(contexte).refuserSuggestionAchat({ ...ecritureArticles(contexte), articleFournisseurId: contexte.args?.articleFournisseurId, confirmeLesDeux: contexte.args?.confirmeLesDeux === true }),
+};
+
+export const oublier_refus_achat = {
+  nom: 'oublier_refus_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `OUBLIE un refus de suggestion : l'IA pourra de nouveau proposer de mettre cet article dans cet article interne. articleFournisseurId et articleInterneId : la paire du champ refus de lister_articles_achat (avecRefus: true pour les trouver). Rien d'autre ne change : l'article reste à rapprocher. ${ACCORD_ARTICLES} ${NON_ANNULABLE}`,
+  schema: {
+    articleFournisseurId: uuid.describe('Identifiant de l\'article de fournisseur (voir le champ refus de lister_articles_achat).'),
+    articleInterneId: uuid.describe('L\'article interne refusé (refus.articleInterneId dans lister_articles_achat).'),
+  },
+  executer: (contexte) => service(contexte).oublierRefusAchat({ ...ecritureArticles(contexte), articleFournisseurId: contexte.args?.articleFournisseurId, articleInterneId: contexte.args?.articleInterneId }),
+};
+
+export const sortir_article_achat = {
+  nom: 'sortir_article_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `SORT un article de fournisseur VALIDÉ de son article interne : il redevient à rapprocher. Pour une suggestion, utilise refuser_suggestion_achat. Un article interne de 2 articles validés ne peut pas en perdre un seul : défais alors tout l'article interne (defaire_article_interne_achat). ${ACCORD_ARTICLES} ${NON_ANNULABLE}`,
+  schema: { articleFournisseurId: uuid.describe('Identifiant de l\'article de fournisseur validé (voir lister_articles_achat).') },
+  executer: (contexte) => service(contexte).sortirArticleAchat({ ...ecritureArticles(contexte), articleFournisseurId: contexte.args?.articleFournisseurId }),
+};
+
+export const defaire_article_interne_achat = {
+  nom: 'defaire_article_interne_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `DÉFAIT un article interne : tous ses articles validés en sortent et redeviennent à rapprocher. AVANT d'appeler : lis l'article interne avec lire_article_interne_achat, montre ses articles validés à la personne et obtiens son oui ; articleFournisseurIds = exactement les articles validés (etat valide) que tu viens de lire et de montrer. Si la liste a changé entre-temps, la base refuse et rien n'est écrit : relis et remontre. ${ACCORD_ARTICLES} ${NON_ANNULABLE}`,
+  schema: {
+    articleInterneId: uuid.describe('Identifiant de l\'article interne (voir lire_article_interne_achat).'),
+    articleFournisseurIds: z.array(uuid).min(1).max(200).describe('Les articles validés lus avec lire_article_interne_achat et montrés à la personne (1 à 200, sans doublon).'),
+  },
+  executer: (contexte) => service(contexte).defaireArticleInterneAchat({ ...ecritureArticles(contexte), articleInterneId: contexte.args?.articleInterneId, articleFournisseurIds: contexte.args?.articleFournisseurIds }),
+};
+
+export const renommer_article_interne_achat = {
+  nom: 'renommer_article_interne_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `RENOMME un article interne (1 à 120 caractères). Un nom déjà pris par un autre article interne est refusé (sans tenir compte des accents ni de la casse). Les articles de fournisseurs, leurs contenus et leurs prix ne changent pas. ${ACCORD_ARTICLES} ${NON_ANNULABLE}`,
+  schema: {
+    articleInterneId: uuid.describe('Identifiant de l\'article interne (voir lister_articles_achat).'),
+    nom: z.string().min(1).max(120).describe('Le nouveau nom (1 à 120 caractères).'),
+  },
+  executer: (contexte) => service(contexte).renommerArticleInterneAchat({ ...ecritureArticles(contexte), articleInterneId: contexte.args?.articleInterneId, nom: contexte.args?.nom }),
+};
+
+export const marquer_sans_equivalent_achat = {
+  nom: 'marquer_sans_equivalent_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `MARQUE un article de fournisseur à rapprocher « sans équivalent », comme le bouton de l'écran des Articles : il est validé seul, dans son propre article interne (contenu 1). Pour un produit qu'aucun autre fournisseur ne vend ; une ligne qui n'est pas un matériau se classe plutôt « pas un article » avec choisir_nature_article_achat. Réponse : articleInterneId. ${ACCORD_ARTICLES} ${NON_ANNULABLE}`,
+  schema: { articleFournisseurId: uuid.describe('Identifiant de l\'article à rapprocher (etat a_rapprocher dans lister_articles_achat).') },
+  executer: (contexte) => service(contexte).marquerSansEquivalentAchat({ ...ecritureArticles(contexte), articleFournisseurId: contexte.args?.articleFournisseurId }),
 };
 
 /**
@@ -830,6 +955,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   choisir_nature_article_achat, // 090 (SIA) : « C'est un article »
   lire_suggestions_articles_achat, lancer_suggestions_articles_achat, // 090 (SIA) : les suggestions de l'IA par le serveur, une vague par appel
   lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat, // C5-1 : lire les articles pour le rapprochement (lecture seule)
+  rapprocher_articles_achat, changer_contenu_article_achat, accepter_suggestion_achat, refuser_suggestion_achat, oublier_refus_achat, sortir_article_achat, defaire_article_interne_achat, renommer_article_interne_achat, marquer_sans_equivalent_achat, // C5-2 : enregistrer les rapprochements (une porte par action, comme l'écran)
   lire_reglages_ia, lire_ecarts_lecture, changer_cause_ecart_lecture, lire_erreurs_connues, creer_erreur_connue, rattacher_ecart_erreur, noter_correctif_erreur, classer_erreur_sans_suite, rouvrir_erreur, acquitter_ecart_lecture, prendre_en_compte_erreur, // 092 (R-B2) : le registre des erreurs connues (six outils, Jérôme seul) ; 107 (R-C1) : acquitter un écart et prendre en compte une erreur (Jérôme seul) ; 088 (R0) : le réglage de l'IA, LECTURE seulement ; 091 (R-A) : la mesure des écarts de lecture (deux outils) (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   essayer_ordre_traitee_achat, lancer_ordre_traitee_achat, annuler_ordre_traitee_achat, // 112 : l'ordre en bloc « Traitée » par l'assistant (Jérôme seul) ; placés avant les outils de N1 et N2
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur

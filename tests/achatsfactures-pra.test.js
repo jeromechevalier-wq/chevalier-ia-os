@@ -120,7 +120,7 @@ describe('A.4 score sur 100 retiré', () => {
   test('A.4 l’écran d’une facture (Examiner) n’a ni barre « Score de confiance », ni « / 100 », ni lien « Voir le détail »', () => {
     const t = sansCommentaires(lire('js/modules/achatsfactures/examiner.js'));
     assert.doesNotMatch(t, /Score|\/ 100|Voir le détail|score/);
-    assert.match(t, /blocDecision\(\), blocChamps\(f\), blocLignes\(\), blocControles\(controles\)/, 'le panneau garde la décision, la facture, les lignes et les contrôles');
+    assert.match(t, /blocDecision\(\), blocChamps\(f\), etape\.ouverte\(\) \? etape\.bloc\(d\) : blocLignes\(\), blocControles\(controles\)/, 'le panneau garde la décision, la facture, les lignes et les contrôles');
   });
   test('A.4 les cartes de la liste n’affichent aucun score : la pastille lit les points affichés, jamais un nombre', () => {
     const p = niveauPastille([{ id: 'siret', titre: 'SIRET', etat: 'alerte', phrase: 'À vérifier' }], { statut: 'a_valider', extraction: {}, extraction_erreur: null });

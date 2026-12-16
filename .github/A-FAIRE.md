@@ -752,5 +752,15 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 ## Articles : ménage du code mort du coefficient (après C3-2b, 15/12/2026)
 - **PR de ménage** : textes « coefficient » qui ne s'affichent plus depuis C3-2b (messages de `verifierCoefficient` dans `achatsarticles/logique.js`, `phraseApercu`, `coefficientDepuisAide`, `messageCorrectionFaite`, `phraseResumeFenetre`, `messageLignesModifiees`, `preparerEnvoi` de `selection.js`) : vérifier chaque appel (`grep`), retirer ce qui n'est plus appelé ou le passer en « contenu », tests du module à l'appui.
 
-## Articles par l'assistant (C5-1, 16/12/2026)
+## Articles par l'assistant (C5-1 et C5-2, 16/12/2026)
+- **C5-2 fait** (neuf outils d'écriture des articles, une porte par action). **Absents chez les clients** (pas de `functions/src/base/` dans `functions-plateforme/`) : `rapprocher_articles_achat`, `changer_contenu_article_achat`, `accepter_suggestion_achat`, `refuser_suggestion_achat`, `oublier_refus_achat`, `sortir_article_achat`, `defaire_article_interne_achat`, `renommer_article_interne_achat` et `marquer_sans_equivalent_achat` répondent « Les achats ne sont pas branchés sur ce serveur. ».
+- C5-1 et C5-2 absents chez les clients : à écrire aussi dans Réglages > Déploiement.
+- **C5-3 à venir** : la note d'un article interne et le changement de son unité par l'assistant.
+- **Mots à revoir dans des outils hors de C5-2** : `lire_facture_achat`, `choisir_nature_article_achat` et `lire_suggestions_articles_achat` disent encore « frais » et « charge » (à remplacer par « pas un article », valeurs techniques inchangées) ; `lire_lignes_article_achat` et les réponses de C5-1 disent encore « achat accepté ».
 - **C5-1 : outils absents chez les clients** (pas de `functions/src/base/` dans `functions-plateforme/`) : `lister_articles_achat`, `lire_lignes_article_achat` et `lire_article_interne_achat` répondent « Les achats ne sont pas branchés sur ce serveur. » ; C5-2 (écritures) et C5-3 à venir ; nombre d'articles du Catalogue de vente reliés, total de surcoût d'un article interne et notes de l'article interne : pas encore rendus par l'assistant.
+
+## Factures : étape « Chantiers » (AF3b-1, 16/12/2026)
+- **Absent chez les clients** (pas de `functions/src/base/` dans `functions-plateforme/`) : l'action `affecter_facture` et la lecture navigateur des vues `v_affectation_endroits` / `v_affectation_lignes` n'existent que là où la porte de la base tourne. Sans la migration 100, la fiche garde le cadre « Chantier » d'avant.
+- **Panne de la répartition (`repartition_non_rangee`)** : le message existe pour `affecter_facture` ; les autres gestes qui touchent la répartition (relier, changer de chantier, corriger une ligne) affichent encore le message générique. À aligner dans une PR à part.
+- **Exposer la réponse de toute la facture dans une vue** : quand chaque ligne a un choix plus bas, aucune rangée de `v_affectation_lignes` ne reprend « Toute la facture » ; l'écran lit alors l'endroit posé, sinon le cadre (`valeurFacture`, affectation-logique.js, test AF3b.3b). Une colonne de la vue (migration suivante) supprimerait ce repli.
+- **Lot 2 (AF3b-2)** : ligne par ligne, partage d'une ligne, crayon et étiquette « Article » des dessins -3a, -4a, -9a, -9b.

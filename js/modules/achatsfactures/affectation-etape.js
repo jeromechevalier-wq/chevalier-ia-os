@@ -1,0 +1,305 @@
+// AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture (Lot 1 : toute la facture et bon par bon). Dessins validés : maquette-affectation-v2 (second cerveau).
+// Quatre ronds sous l'en-tête ; un clic sur « Chantiers » remplace le tableau « Les lignes » par l'étape (mêmes lignes groupées par bon, 4 colonnes) ; un second clic le remet.
+// Chaque case (toute la facture, un bon) s'ouvre en menu ; choisir enregistre tout de suite par l'action `affecter_facture`, puis l'étape relit les deux vues.
+// AUCUN calcul d'héritage ici : ce que chaque ligne reçoit est lu dans v_affectation_lignes (affectation-logique.js ne fait que compter et nommer).
+// Le tableau « Les lignes » d'examiner.js (blocLignes) n'est pas touché : l'étape a son propre rendu et son propre état.
+import { h, valeurManquante } from '../../os/ui.js';
+import { ouManque } from '../achatscommun/donnee-manquante.js';
+import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, phraseReste, phraseChoixPlusBas, phraseChoixARevoir } from './affectation-mots.js';
+import { endroitsOu, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
+  libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, caseDeLaLigne } from './affectation-logique.js';
+import { bonsDe, lectureQuiColle, titreBon } from './lignes-facture.js';
+import { euros, BULLES_FACTURE } from './logique.js';
+import { libelleChantier } from './agences.js';
+
+const nombre = (n) => (n === null || n === undefined || n === '' || !Number.isFinite(Number(n)) ? '—' : Number(n).toLocaleString('fr-FR', { maximumFractionDigits: 3 }));
+const MESSAGE_GESTE = 'Le choix n’a pas pu être enregistré. Réessaie.';
+
+/**
+ * L'étape « Chantiers ». `donnees()` : creerDonneesAffectation ; `redessiner()` : redessine la fiche ; `creerChantier()` : la fenêtre « Nouveau chantier » de la fiche,
+ * qui rend { id, libelle } ou null ; `reprise()` : le chantier d'avant la réouverture ({ id, libelle }) ou null.
+ */
+export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null }) {
+  let etat = 'chargement'; // chargement | ok | absente | erreur
+  let endroits = [];
+  let lignes = [];
+  let factureLue = null;
+  let numero = 0;
+  let ouverte = false;
+  let enCours = null; // clé de la case qui s'enregistre
+  let erreurGeste = '';
+  let surligne = new Set();
+  let menuOuvert = null; // { fermer }
+
+  /** Lit l'affectation de la facture `f` (le reste de la fiche ne l'attend jamais). `silencieux` : garde l'affichage pendant la relecture. */
+  async function charger(f, { silencieux = false } = {}) {
+    const n = ++numero;
+    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; ouverte = false; surligne = new Set(); erreurGeste = ''; }
+    else if (!silencieux && etat !== 'ok') etat = 'chargement';
+    factureLue = f.id;
+    try {
+      const r = await donnees().lireAffectation(f.id);
+      if (n !== numero) return;
+      if (r.absente) { etat = 'absente'; endroits = []; lignes = []; ouverte = false; } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; }
+    } catch (e) {
+      if (n !== numero) return;
+      console.warn('Facture : affectation illisible', e?.code ?? e?.message);
+      etat = 'erreur';
+    }
+    redessiner();
+  }
+
+  // ------------------------------------------------------------ ce qui se lit
+  // Le nom d'un chantier : la liste lue, sinon le nom joint à la facture (comme examiner.js), sinon « Chantier inconnu » ; liste illisible : « – ⓘ » (version nœud).
+  const nomTexte = (d, id) => {
+    const c = Array.isArray(d.chantiers) ? d.chantiers.find((x) => String(x.id) === String(id)) : null;
+    if (c) return libelleChantier(c);
+    if (String(id) === String(d.f?.chantier_id) && d.f?.chantiers?.nom) return d.f.chantiers.nom;
+    return Array.isArray(d.chantiers) ? MOTS_ETAPE.chantierInconnu : null;
+  };
+  const nomChantierDe = (d) => (id) => nomTexte(d, id) ?? valeurManquante(MOTS_ETAPE.listeChantiersIllisible, 'Chantier');
+  const nomEnTexte = (d) => (id) => nomTexte(d, id) ?? MOTS_ETAPE.chantierInconnu;
+  /** Les groupes de l'étape (mêmes bons que le tableau « Les lignes »). */
+  const groupesDe = (d) => {
+    const toutes = d.toutesLignes;
+    if (!Array.isArray(toutes) || !toutes.length) return [];
+    const lu = lectureQuiColle(d.f.extraction, toutes);
+    return groupesEtape(toutes, bonsDe(lu, toutes.filter((l) => !l.ajoutee_a_la_main).length));
+  };
+  /** « Avant la réouverture : <chantier> · Reprendre » tant que toute la facture est « À choisir » (sous la case, et répété dans le cadre « Chantier » du haut). */
+  function mentionReprise(d, role) {
+    const repr = reprise();
+    if (!repr || etat !== 'ok' || blocageAffectation(d.f) || valeurDeFacture(d).reponse !== 'a_choisir') return null;
+    return h('small', { class: 'aide etape-reprise', dataset: { role } }, `${MOTS_ETAPE.avantReouverture} : ${repr.libelle} · `,
+      h('button', { type: 'button', class: 'etape-lien', disabled: enCours !== null, dataset: { action: 'reprendre-chantier' }, onclick: () => { void poser(d, { niveau: 'facture', reponse: 'chantier', chantierId: repr.id }); } }, MOTS_ETAPE.reprendre));
+  }
+  const poses = () => endroitsOu(endroits);
+  const valeurDeFacture = (d) => valeurFacture(lignes, poses().facture, d.f.chantier_id ?? null);
+
+  /** L'ancien cadre « Chantier » (champ, phrase d'aide) reste celui d'avant seulement sur une base sans la migration 100. */
+  const ancienCadre = () => etat === 'absente';
+  /** La destination de toute la facture a été posée à l'étape (alors « Relier » et « Changer de chantier » ne s'affichent plus : un seul endroit pour choisir). */
+  const poseeALEtape = (d) => etat === 'ok' && valeurDeFacture(d).vient === 'facture';
+
+  /** Le texte de la destination de toute la facture (cadre « Chantier » du haut, « Chantier : … » d'une facture décidée). */
+  function destination(d) {
+    if (etat === 'chargement') return h('span', { class: 'aide' }, '…');
+    if (etat === 'erreur') return valeurManquante(MOTS_ETAPE.erreur, 'Chantier');
+    const liste = destinationsFacture(lignes);
+    const nom = nomChantierDe(d);
+    const lienEtape = () => h('button', { type: 'button', class: 'etape-lien', dataset: { action: 'voir-etape' }, onclick: () => { ouvrir(); } }, MOTS_ETAPE.voirEtape);
+    if (liste.length <= 1) {
+      const v = liste[0] ?? valeurDeFacture(d);
+      const aChoisir = v.reponse === 'a_choisir';
+      return h('span', { dataset: { role: 'destination-facture' } }, libelleDestination(v.reponse, v.chantier_id, nom), aChoisir ? [' · ', lienEtape()] : null,
+        aChoisir ? mentionReprise(d, 'reprise-chantier-haut') : null);
+    }
+    const noms = liste.flatMap((v, i) => [i ? ', ' : null, libelleDestination(v.reponse, v.chantier_id, nom)]);
+    return h('span', { dataset: { role: 'destination-facture' } }, `${MOTS_ETAPE.plusieurs} : `, noms, ' · ', lienEtape());
+  }
+
+  /** Ouvre l'étape et y descend (lien « voir l'étape Chantiers » du cadre du haut). */
+  function ouvrir() {
+    if (etat !== 'ok' && etat !== 'chargement') return;
+    ouverte = true;
+    redessiner();
+    requestAnimationFrame(() => document.querySelector('[data-bloc="etape-chantiers"]')?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  }
+  function basculer() { ouverte = !ouverte; surligne = new Set(); fermerMenu(); redessiner(); }
+
+  /** Défile jusqu'à la ligne (ou la case) `cle` et la surligne ; la marge de défilement du CSS la garde sous la barre d'onglets collante. */
+  function montrer(cles) {
+    surligne = new Set(cles);
+    if (!ouverte) ouverte = true;
+    redessiner();
+    const premiere = cles[0];
+    if (!premiere) return;
+    requestAnimationFrame(() => document.querySelector(`[data-etape-cle="${CSS.escape(premiere)}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }));
+  }
+
+  // ------------------------------------------------------------ les ronds
+  function ronds(d) {
+    if (etat === 'absente') return null;
+    if (etat === 'erreur') {
+      return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } }, h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'affectation-illisible' } }, MOTS_ETAPE.erreur, ' ',
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'relire-affectation' }, onclick: () => { void charger(d.f); } }, MOTS_ETAPE.reessayer)));
+    }
+    if (etat === 'chargement') return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } }, h('p', { class: 'aide', role: 'status' }, MOTS_ETAPE.chargement));
+    const { pct, complet } = pourcentageChantiers(lignes);
+    const reste = resteAChoisir(lignes);
+    const rond = (pourcent, eteint = false) => h('span', { class: `etape-rond-dessin${eteint ? ' eteint' : ''}`, 'aria-hidden': 'true', style: { '--pct': String(pourcent ?? 0) } });
+    // Le « – ⓘ » (pas de montant) est un bouton : il est posé À CÔTÉ du bouton du rond, jamais dedans.
+    const sansMontant = pct === null ? h('span', { class: 'etape-rond-manque' }, valeurManquante(MOTS_ETAPE.bulleSansMontant, MOTS_ETAPE.rondChantiers)) : null;
+    const barre = h('div', { class: 'etape-ronds', role: 'group', 'aria-label': 'Étapes de l’affectation' },
+      h('span', { class: 'etape-rond', dataset: { rond: 'bons' } }, rond(0, true), MOTS_ETAPE.rondBons, ' ', valeurManquante(MOTS_ETAPE.bulleBons, MOTS_ETAPE.rondBons)),
+      h('span', { class: 'etape-rond-groupe' },
+        h('button', { type: 'button', class: `etape-rond etape-rond-actif${ouverte ? ' ouvert' : ''}${complet ? ' complet' : ''}`, 'aria-pressed': String(ouverte), dataset: { rond: 'chantiers', action: 'etape-chantiers' }, onclick: basculer },
+          rond(pct), MOTS_ETAPE.rondChantiers, pct === null ? null : [' ', h('b', {}, complet ? `${pct} % ✓` : `${pct} %`)]),
+        sansMontant),
+      h('span', { class: 'etape-rond eteint', dataset: { rond: 'categories' } }, rond(0, true), MOTS_ETAPE.rondCategories, ' ', h('small', {}, MOTS_ETAPE.aVenir)),
+      h('span', { class: 'etape-rond eteint', dataset: { rond: 'comptes' } }, rond(0, true), MOTS_ETAPE.rondComptes, ' ', h('small', {}, MOTS_ETAPE.plusTard)));
+    // « Reste » montre la rangée qui porte la case à choisir (le bon de la ligne, sinon « Toute la facture »), comme sur le dessin v2-2a.
+    const cleReste = reste.premiere?.type === 'ligne' ? caseDeLaLigne(groupesDe(d), reste.premiere.ligneId) : 'facture';
+    return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } }, barre,
+      reste.n ? h('button', { type: 'button', class: 'etape-reste', dataset: { action: 'reste', role: 'reste' }, onclick: () => montrer([cleReste]) }, phraseReste(reste.n)) : null,
+      ouverte ? h('p', { class: 'etape-legende', dataset: { role: 'legende' } },
+        h('span', { class: 'etape-case etape-case-ici exemple' }, 'Valeur'), ` ${MOTS_ETAPE.legendeIci} · `,
+        h('span', { class: 'etape-case etape-case-dessus exemple' }, '↳ Valeur'), ` ${MOTS_ETAPE.legendeDessus} · `,
+        h('span', { class: 'etape-case etape-case-afaire exemple' }, MOTS_OU.a_choisir), ` ${MOTS_ETAPE.legendeAFaire}`) : null);
+  }
+
+  // ------------------------------------------------------------ le menu d'une case
+  function fermerMenu() { menuOuvert?.fermer(); menuOuvert = null; }
+
+  /** Le menu d'une case : « Chercher un chantier », l'entrée du dessus, « Aucun chantier », « Stock », les chantiers ouverts (et « Créer un chantier » sur toute la facture). */
+  function ouvrirMenu(zone, d, { niveau, numeroBon, valeurDessus }) {
+    fermerMenu();
+    const nom = nomChantierDe(d);
+    const liste = h('div', { class: 'etape-menu-liste', role: 'listbox' });
+    const entree = (texte, choix, role = null, sousTitre = null) => h('button', { type: 'button', role: 'option', class: 'etape-menu-entree', dataset: { role: role ?? `entree-${choix.reponse}` }, onclick: () => { fermerMenu(); void poser(d, { niveau, numeroBon, ...choix }); } },
+      h('span', { class: 'etape-menu-libelle' }, texte), sousTitre ? h('small', { class: 'etape-menu-sous-titre' }, sousTitre) : null);
+    const recherche = h('input', { type: 'search', class: 'champ etape-menu-chercher', placeholder: MOTS_ETAPE.chercher, 'aria-label': MOTS_ETAPE.chercher, dataset: { role: 'chercher-chantier' } });
+    const remplirListe = () => {
+      const saisie = recherche.value;
+      const fixes = saisie.trim() ? [] : entreesFixes(niveau).map((r) => {
+        if (r === 'comme_au_dessus') return entree([`${MOTS_OU.comme_au_dessus} : `, libelleDestination(valeurDessus.reponse, valeurDessus.chantier_id, nom, { minuscule: true })], { reponse: 'comme_au_dessus' });
+        return entree(MOTS_OU[r], { reponse: r });
+      });
+      const chantiers = chantiersOuverts(d.chantiers, saisie).map((c) => entree(libelleChantier(c), { reponse: 'chantier', chantierId: c.id }, 'entree-chantier',
+        [c.client, c.adresse?.trim()].filter(Boolean).join(' · ') || null));
+      const creer = niveau === 'facture' && creerChantier ? h('button', { type: 'button', class: 'etape-menu-entree etape-menu-creer', dataset: { role: 'creer-chantier' },
+        onclick: async () => { fermerMenu(); const c = await creerChantier(); if (c?.id) await poser(d, { niveau, reponse: 'chantier', chantierId: c.id }); } }, `+ ${MOTS_ETAPE.creer}`) : null;
+      // `replaceChildren` écrirait « null » en texte : les absents sont retirés avant.
+      liste.replaceChildren(...[...fixes, fixes.length && chantiers.length ? h('hr', { class: 'etape-menu-separation' }) : null, ...chantiers,
+        !chantiers.length && saisie.trim() ? h('p', { class: 'aide etape-menu-vide' }, MOTS_ETAPE.aucunResultat) : null, creer].filter(Boolean));
+    };
+    recherche.addEventListener('input', remplirListe);
+    remplirListe();
+    const menu = h('div', { class: 'etape-menu', role: 'dialog', 'aria-label': 'Où va la dépense', dataset: { role: 'menu-case' } }, recherche, liste);
+    const dehors = (e) => { if (!menu.contains(e.target) && !zone.contains(e.target)) fermerMenu(); };
+    // Clavier : Échap ferme ; flèches bas et haut passent d'une entrée à l'autre (depuis la recherche aussi) ; Entrée choisit l'entrée qui a le focus.
+    const touche = (e) => {
+      if (e.key === 'Escape') { fermerMenu(); zone.querySelector('button')?.focus(); return; }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      if (!menu.contains(document.activeElement)) return;
+      const entrees = [...menu.querySelectorAll('.etape-menu-entree')];
+      if (!entrees.length) return;
+      e.preventDefault();
+      const i = entrees.indexOf(document.activeElement);
+      const suivant = e.key === 'ArrowDown' ? (i < 0 ? 0 : Math.min(entrees.length - 1, i + 1)) : (i <= 0 ? -1 : i - 1);
+      (suivant < 0 ? recherche : entrees[suivant]).focus();
+    };
+    zone.append(menu);
+    document.addEventListener('pointerdown', dehors, true);
+    document.addEventListener('keydown', touche, true);
+    menuOuvert = { fermer: () => { menu.remove(); document.removeEventListener('pointerdown', dehors, true); document.removeEventListener('keydown', touche, true); } };
+    recherche.focus({ preventScroll: true });
+    menu.scrollIntoView({ block: 'nearest' }); // le menu du dernier bon reste visible en entier
+  }
+
+  /** Une case (toute la facture ou un bon). */
+  function caseOu(d, { cle, niveau, numeroBon = null, etatCase, valeurDessus = null, bloque }) {
+    const nom = nomChantierDe(d);
+    const texte = libelleDestination(etatCase.reponse, etatCase.chantier_id, nom);
+    const occupe = enCours !== null;
+    const zone = h('span', { class: 'etape-case-zone' });
+    const bouton = h('button', { type: 'button', class: `etape-case etape-case-${etatCase.style}${enCours === cle ? ' en-cours' : ''}`, disabled: Boolean(bloque) || occupe,
+      'aria-haspopup': 'dialog', dataset: { role: 'case-ou', style: etatCase.style, cle }, onclick: () => ouvrirMenu(zone, d, { niveau, numeroBon, valeurDessus }) },
+    enCours === cle ? MOTS_ETAPE.enCours : [etatCase.style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, texte, h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]);
+    zone.append(bouton);
+    return zone;
+  }
+
+  // ------------------------------------------------------------ l'écriture
+  async function poser(d, { niveau, numeroBon = null, reponse, chantierId = null }) {
+    if (enCours !== null || blocageAffectation(d.f)) return;
+    const p = poses();
+    const endroit = niveau === 'facture' ? p.facture : p.bons.get(String(numeroBon));
+    const cle = niveau === 'facture' ? 'facture' : `bon:${numeroBon}`;
+    const corps = corpsAffectation({ factureId: d.f.id, niveau, bonNumero: numeroBon, reponse, chantierId, ordreVu: endroit?.ordre ?? null, chantierIdVu: d.f.chantier_id ?? null });
+    enCours = cle; erreurGeste = ''; surligne = new Set(); redessiner();
+    try { await donnees().affecter(corps); } catch (e) {
+      erreurGeste = e?.message || MESSAGE_GESTE;
+      console.warn('Facture : affectation non enregistrée', e?.code ?? e?.message);
+    }
+    enCours = null;
+    await charger(d.f, { silencieux: true });
+  }
+
+  // ------------------------------------------------------------ le tableau de l'étape
+  function rangLigne(d, x) {
+    const l = x.l;
+    const parts = l.id ? partsDeLigne(lignes, l.id) : [];
+    const nom = nomChantierDe(d);
+    let ou;
+    if (l.ligne_vide) ou = h('span', { class: 'etape-gris' }, MOTS_ETAPE.ligneIgnoree);
+    else if (parts.length > 1) ou = parts.map((p) => h('span', { class: 'etape-gris etape-part', dataset: { role: 'part' } }, `${nombre(p.part_quantite)}${l.unite ? ` ${l.unite}` : ''} · `, libelleDestination(p.ou, p.chantier_id, nom, { minuscule: true })));
+    else if (parts[0]?.partage_a_revoir) ou = h('span', { class: 'etape-gris' }, MOTS_ETAPE.aChoisirGris, ' ', valeurManquante(MOTS_ETAPE.partageARevoir, 'Où'));
+    else if (parts[0]) ou = h('span', { class: `etape-gris${parts[0].ou === 'a_choisir' ? ' etape-gris-afaire' : ''}` }, libelleDestination(parts[0].ou, parts[0].chantier_id, nom, { minuscule: true }));
+    else ou = valeurManquante(MOTS_ETAPE.ligneSansRangee, MOTS_ETAPE.colOu);
+    const cle = `ligne:${l.id ?? x.rang}`;
+    return h('tr', { class: `etape-ligne${surligne.has(cle) ? ' etape-surligne' : ''}`, dataset: { etapeCle: cle, ligne: String(x.rang) } },
+      h('td', { dataset: { libelle: MOTS_ETAPE.colLigne } }, l.designation ? l.designation : l.ligne_vide || l.ajoutee_a_la_main ? '—' : ouManque(null, BULLES_FACTURE.nonLu, 'Désignation')),
+      h('td', { class: 'montant', dataset: { libelle: MOTS_ETAPE.colQte } }, nombre(l.quantite) !== '—' ? `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`
+        : l.ligne_vide || l.ajoutee_a_la_main ? '—' : ouManque(null, MOTS_ETAPE.qteAbsente, MOTS_ETAPE.colQte)),
+      h('td', { class: 'montant', dataset: { libelle: MOTS_ETAPE.colTotal } }, l.ligne_vide || l.ajoutee_a_la_main ? euros(l.montant_ht ?? null) : ouManque(l.montant_ht === null || l.montant_ht === undefined ? null : euros(Number(l.montant_ht)), BULLES_FACTURE.nonLu, 'Total HT')),
+      h('td', { class: 'etape-ou', dataset: { libelle: MOTS_ETAPE.colOu } }, ou));
+  }
+
+  function bloc(d) {
+    fermerMenu(); // un menu resté ouvert appartient à l'ancien dessin
+    const bloque = blocageAffectation(d.f);
+    const toutes = d.toutesLignes;
+    const p = poses();
+    const vF = valeurDeFacture(d);
+    const nbCol = 4;
+    const tete = h('section', { class: 'carte-section examiner-bloc etape-chantiers', dataset: { bloc: 'etape-chantiers' } }, h('h2', {}, MOTS_ETAPE.titre));
+    if (etat === 'chargement') { tete.append(h('p', { class: 'aide', role: 'status' }, MOTS_ETAPE.chargement)); return tete; }
+    if (etat !== 'ok') { tete.append(h('p', { class: 'erreur', role: 'alert' }, MOTS_ETAPE.erreur)); return tete; }
+    // Toute la facture.
+    const plusBas = choixPlusBas(endroits);
+    const caseFacture = caseOu(d, { cle: 'facture', niveau: 'facture', etatCase: etatCaseFacture(vF), bloque });
+    const rangFacture = h('tr', { class: `etape-rang-facture${surligne.has('facture') ? ' etape-surligne' : ''}`, dataset: { etapeCle: 'facture', role: 'toute-la-facture' } },
+      h('th', { scope: 'row', colspan: '3' }, h('span', { class: 'etape-titre-facture' }, MOTS_ETAPE.toute),
+        plusBas.length ? [' ', h('button', { type: 'button', class: 'etape-plus-bas', dataset: { action: 'choix-plus-bas', role: 'choix-plus-bas' }, onclick: () => montrer(plusBas) }, phraseChoixPlusBas(plusBas.length))] : null,
+        h('small', { class: 'aide etape-aide' }, MOTS_ETAPE.aideToute)),
+      h('td', { class: 'etape-ou' }, caseFacture, mentionReprise(d, 'reprise-chantier')));
+    const corps = [rangFacture];
+    if (Array.isArray(toutes) && toutes.length) {
+      for (const g of groupesDe(d)) {
+        if (g.type === 'bon') {
+          const numero = String(g.numero ?? '').trim();
+          const cle = `bon:${numero}`;
+          const etatBon = etatCaseBon(p.bons.get(numero), vF);
+          corps.push(h('tr', { class: `etape-rang-bon${surligne.has(cle) ? ' etape-surligne' : ''}`, dataset: { etapeCle: cle, role: 'bon', bon: numero } },
+            h('th', { scope: 'colgroup', colspan: '3' }, titreBon(g.bon)),
+            h('td', { class: 'etape-ou' }, caseOu(d, { cle, niveau: 'bon', numeroBon: numero, etatCase: etatBon, valeurDessus: vF, bloque }))));
+        } else {
+          corps.push(h('tr', { class: 'etape-rang-bon etape-groupe', dataset: { role: g.type === 'autres' ? 'autres-lignes' : 'lignes-facture' } },
+            h('th', { scope: 'colgroup', colspan: String(nbCol) }, g.type === 'autres' ? MOTS_ETAPE.autres : MOTS_ETAPE.lignesFacture)));
+        }
+        corps.push(...g.lignes.map((x) => rangLigne(d, x)));
+      }
+    }
+    const orphelins = choixOrphelins(endroits);
+    tete.append(...[
+      bloque ? h('p', { class: 'aide etape-bloque', role: 'status', dataset: { role: 'affectation-bloquee' } }, MESSAGES_AFFECTATION[bloque]) : null,
+      erreurGeste ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-affectation' } }, erreurGeste) : null,
+      toutes === null ? h('p', { class: 'aide', dataset: { etat: 'lignes-illisibles' } }, MOTS_ETAPE.lignesIllisibles)
+        : !toutes?.length ? h('p', { class: 'aide', dataset: { etat: 'lignes-vides' } }, MOTS_ETAPE.vide) : null,
+      h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes tableau-etape' },
+        h('thead', {}, h('tr', {}, [MOTS_ETAPE.colLigne, MOTS_ETAPE.colQte, MOTS_ETAPE.colTotal, MOTS_ETAPE.colOu].map((t, i) => h('th', { scope: 'col', class: i === 1 || i === 2 ? 'montant' : null }, t)))),
+        h('tbody', {}, corps))),
+      ...orphelins.map((e) => h('p', { class: 'aide', dataset: { role: 'choix-a-revoir' } }, phraseChoixARevoir(1, e.bon_numero, libelleDestination(e.reponse, e.chantier_id, nomEnTexte(d))))),
+    ].filter(Boolean)); // `append` écrirait « null » en texte
+    return tete;
+  }
+
+  return {
+    charger, ronds, bloc, destination, ancienCadre, poseeALEtape, ouvrir,
+    /** L'étape remplace le tableau « Les lignes » (seulement quand elle se lit). */
+    ouverte: () => ouverte && (etat === 'ok' || etat === 'chargement'),
+    etat: () => etat,
+    arreter: () => { numero += 1; fermerMenu(); },
+  };
+}
