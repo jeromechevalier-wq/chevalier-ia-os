@@ -167,7 +167,7 @@ function ligneDeSortie(l, q, plan, aujourdhui, extra) {
 const sansTotal = (x) => !Number.isInteger(x.montant);
 const somme = (lignes) => lignes.reduce((t, x) => t + Math.abs(x.montant), 0);
 /**
- * Total NET des délégations (16/12/2026, bug vu sur les données réelles : 7 lignes LAFARGE dont un avoir de 1 318,80 € donnaient 67 390,99 € au lieu de 64 753,39 €) : une facture du fournisseur
+ * Total NET des délégations (16/12/2026, bug vu chez un client : un fournisseur, avec un avoir, dont l'avoir s'ajoutait au total au lieu de s'en retirer) : une facture du fournisseur
  * (montant négatif : on la doit) s'ajoute, un avoir (montant positif : on nous le rend) se RETIRE, comme pour « À payer » / « À recevoir ». Exporté pour le courriel du lundi (même règle).
  */
 export const sommeDelegation = (lignes) => 0 - lignes.reduce((t, x) => t + (Number.isInteger(x.montant) ? x.montant : 0), 0);
