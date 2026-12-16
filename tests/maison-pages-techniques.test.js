@@ -34,15 +34,15 @@ test('1 maison d’un client, compte non titulaire : pages techniques cachées ;
   assert.equal(pagesTechniquesCachees({ email: CLIENT }), true);
 });
 
-test('1 les sections techniques sont exactement Déploiement, Mes tests et Connexion à la base', () => {
-  assert.deepEqual(SECTIONS_ESPACE.filter((s) => s.technique).map((s) => s.id), ['deploiement', 'tests', 'base']);
+test('1 les sections techniques sont exactement Déploiement, Mes tests, Connexion à la base et Lecture IA (R-C2)', () => {
+  assert.deepEqual(SECTIONS_ESPACE.filter((s) => s.technique).map((s) => s.id), ['deploiement', 'tests', 'base', 'lecture-ia']);
   assert.ok(!SECTIONS_ESPACE.find((s) => s.id === 'espace').technique, '« Mon espace » reste visible');
 });
 
 test('2 maison d’un client, compte non titulaire : une adresse de section cachée tapée à la main ne trouve rien (retour à « Mon espace »)', () => {
   const espaces = sectionsEspaceVisibles({ chezClient: false, editeur: true, jerome: false, techniques: false });
   const modules = reglagesDesModules(['achatsfactures']);
-  for (const id of ['deploiement', 'tests', 'base']) assert.equal(cibleReglages(['reglages', id], { espaces, modules }), null, id);
+  for (const id of ['deploiement', 'tests', 'base', 'lecture-ia']) assert.equal(cibleReglages(['reglages', id], { espaces, modules }), null, id);
   assert.deepEqual(cibleReglages(['reglages'], { espaces, modules }), { type: 'espace', id: 'espace' });
 });
 
@@ -61,7 +61,7 @@ test('2 le Journal est refusé dans js/main.js et caché dans le menu du compte 
 test('3 maison d’un client, compte titulaire : rien n’est caché', () => {
   remplirComptesMaison({ personnes, comptes_jerome_seul: [TITULAIRE], configuration_crm: 'neutre' });
   assert.equal(pagesTechniquesCachees({ email: TITULAIRE }), false);
-  assert.deepEqual(ids({ chezClient: false, editeur: true, jerome: true, techniques: true }), ['espace', 'modules', 'deploiement', 'tests', 'base']);
+  assert.deepEqual(ids({ chezClient: false, editeur: true, jerome: true, techniques: true }), ['espace', 'modules', 'deploiement', 'tests', 'base', 'lecture-ia']);
 });
 
 test('4 chez Jérôme (maison sans champ neutre) : rien n’est caché, même pour un autre compte ; plateforme des clients : inchangée', () => {
