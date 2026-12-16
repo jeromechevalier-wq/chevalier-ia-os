@@ -83,7 +83,7 @@ $$;
 -- Le mot affiché, même règle que js/modules/achatsfactures/etat-ia.js (le test Node vérifie que les deux disent la même chose sur un jeu d'essai).
 create or replace function pg_temp.mot(p_f uuid) returns text language sql as $$
   select case when e.statut = 'refusee' then 'Rejetée'
-              when e.statut = 'acceptee' and e.marquee_traitee then 'Traitée'
+              when e.marquee_traitee then 'Traitée'   -- 109 : toute facture non refusée marquée
               when e.cases_attendues = 0 or e.cases_decidees = 0 then 'À traiter'
               when e.cases_decidees < e.cases_attendues then 'En cours'
               else 'Traitée' end
