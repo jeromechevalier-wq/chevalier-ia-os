@@ -245,10 +245,8 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
     const envoyer = (signal = null) => envoi(methode, url, cle, jeton, corps, en, signal);
     // Lecture : file de 3 et lectures identiques partagées. Écriture : tout de suite, et la génération change avant et après (une lecture d'avant n'est plus réutilisée).
     if (methode === 'GET' && corps === undefined) return lectureCommune(cleFile, JSON.stringify([url.toString(), cle, jeton, en]), envoyer);
-    // Une action de LECTURE (ACTION_DE_LECTURE, ex. compteurs_menu au montage et chaque minute) ne change pas la génération : les lectures identiques restent partagées.
-    const ecrit = estEcriture(chemin, corps);
-    if (ecrit) generationEcritures += 1;
-    try { return await envoyer(); } finally { if (ecrit) { generationEcritures += 1; annoncerEcriture(); } }
+    generationEcritures += 1;
+    try { return await envoyer(); } finally { generationEcritures += 1; if (estEcriture(chemin, corps)) annoncerEcriture(); }
   }
 
   /** L'envoi lui-même et la lecture de la réponse (une lecture garde sa place dans la file jusqu'à la réponse lue). */
