@@ -676,6 +676,9 @@ test('C17 filtres d’affaires : Chaudes, en retard ; recherche d’une liste in
   await allerA(page, 'Affaires');
   await page.locator('.bascule-vue[data-vue="liste"]').click();
   await expect(page.locator('.tableau-affaires tbody tr')).toHaveCount(2);
+  // Les filtres de départ (dont « Chaudes ») sont semés par la page au premier lancement : la liste du bouton est lue à l'ouverture.
+  // Ouvert avant la fin du semis, il disait « Aucun filtre enregistré » (nuit du 16/12/2026) : on attend le semis, écrit par la page elle-même.
+  await expect.poll(async () => ((await lireDocument('crm_parametres/filtres'))?.items ?? []).map((f) => f.id)).toContain('chaudes');
   await page.locator('[data-action="filtres-enregistres"]').click();
   await page.locator('.menu-pop').getByRole('menuitem', { name: 'Chaudes' }).click();
   await expect(page.locator('.tableau-affaires tbody tr')).toHaveCount(1);
