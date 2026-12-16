@@ -387,7 +387,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   /** Le titre qui n'existe qu'à l'impression (caché à l'écran) : le mois affiché, ou la vue « tous les mois », ou la Prévision ; et le filtre quand il y en a un. */
   function titrePourImpression() {
     const jour = { aujourdhui: reponse.aujourdhui };
-    if (surPrevision()) return h('p', { class: 'tresorerie-titre-impression', dataset: { role: 'titre-impression' } }, titreImpression('Prévision', jour));
+    if (surPrevision()) return h('p', { class: 'tresorerie-titre-impression', dataset: { role: 'titre-impression' } }, titreImpression('Solde à venir', jour));
     const { bouton } = lireEtat();
     const quoi = TITRES_VUES[reponse.vue] ?? libelleOnglet(reponse.mois);
     const filtres = [reponse.vue === 'mois' && bouton !== 'tout' ? BOUTONS.find((b) => b.id === bouton)?.libelle : null, ...filtresColonnes().map(textePastille)];

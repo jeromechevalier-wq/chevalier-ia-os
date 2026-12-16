@@ -124,7 +124,7 @@ test('T-PR3.26 tableau : colonnes et ordre, mots et couleurs des états (IMPAYÉ
   await expect(impaye.locator('[data-role="mot-etat"]')).toHaveText('IMPAYÉ');
   expect(await impaye.locator('td').nth(1).evaluate((td) => getComputedStyle(td).fontStyle)).toBe('italic');
   await expect(ligneDe(page, 'FA-404').locator('[data-role="mot-etat"]')).toHaveText('PAYÉ');
-  await expect(ligneDe(page, 'FC-77').locator('[data-role="mot-etat"]')).toHaveText('à recevoir');
+  await expect(ligneDe(page, 'FC-77').locator('[data-role="mot-etat"]')).toHaveText('à encaisser');
   await expect(ligneDe(page, 'FC-77').locator('[data-role="montant"]')).toHaveText(/^\+1[\s  ]000,00$/);
   await expect(ligneDe(page, 'FA-202').locator('[data-role="montant"]')).toHaveText(/^-1[\s  ]000,00$/);
   await expect(ligneDe(page, 'FA-303').locator('[data-role="mot-etat"]')).toHaveText('DÉLÉGATION');

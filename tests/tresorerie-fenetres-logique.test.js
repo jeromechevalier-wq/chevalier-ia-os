@@ -82,7 +82,7 @@ describe('T-PR4.23 les gestes proposés', () => {
   });
   test('T-PR4.23 le mot suit le sens : « reçue » pour un client', () => {
     assert.equal(actionsPossibles(aPayer)[0].libelle, 'Elle est payée');
-    assert.equal(actionsPossibles({ ...aPayer, sens: 'client', montant_signe: 10000 })[0].libelle, 'Elle est reçue');
+    assert.equal(actionsPossibles({ ...aPayer, sens: 'client', montant_signe: 10000 })[0].libelle, 'Elle est encaissée');
   });
   test('T-PR4.23 déjà payée : « Remettre à payer » est proposé, pas « payer » ; en délégation : la clôturer ou la retirer', () => {
     const ids = (e) => actionsPossibles(e).map((a) => a.id);
@@ -105,7 +105,7 @@ describe('T-PR4.24 la phrase avant d\'enregistrer', () => {
   });
   test('T-PR4.24 payer : « payée le … (moyen) » ; client : « reçue »', () => {
     assert.match(texte(phraseConfirmation(e, 'payer', { date: '2026-12-15', moyen: 'virement' })[1]), /payée le 15\/12\/26 \(Virement\)/);
-    assert.match(texte(phraseConfirmation({ ...e, montant_signe: 10000 }, 'payer', { date: '2026-12-15' })[1]), /reçue le/);
+    assert.match(texte(phraseConfirmation({ ...e, montant_signe: 10000 }, 'payer', { date: '2026-12-15' })[1]), /encaissée le/);
   });
   test('T-PR4.24 avoir, reste à payer, paiement corrigé', () => {
     assert.match(texte(phraseConfirmation({ ...e, avoir: true }, 'urgent')[0]), /avoir F-1/);

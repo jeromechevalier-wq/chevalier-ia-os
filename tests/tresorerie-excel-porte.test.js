@@ -73,7 +73,7 @@ describe('T-PR7.P1 ce que la porte rend', () => {
     assert.ok(!/https?:/.test(JSON.stringify(r)), 'aucune adresse web dans la réponse');
     const cl = ouvrirFichier(r);
     assert.equal(cl.feuilles.length, 13);
-    assert.deepEqual(cl.feuilles.map((f) => f.nom).slice(-2), ['Décembre 2026', 'Prévision']);
+    assert.deepEqual(cl.feuilles.map((f) => f.nom).slice(-2), ['Décembre 2026', 'Solde à venir']);
     assert.ok(lireZip(Buffer.from(r.contenu, 'base64')).entrees.length >= 6);
   });
   test('T-PR7.P1 le montant de la base (texte « -1000.00 ») arrive dans le fichier au centime', async () => {
@@ -96,7 +96,7 @@ describe('T-PR7.P1 ce que la porte rend', () => {
   test('T-PR7.P1 aucune base : aucune ligne, aucun solde : le fichier s\'ouvre quand même (Aucune facture ; « – » pour le solde)', async () => {
     const r = await lire(service({ base: fausseBase({ lignes: [], resume: { ...RESUME, solde_saisi: null, date_solde: null, saisi_jour: null, paye_depuis: null, recu_depuis: null, solde_calcule: null, va_rester: null } }) }));
     assert.equal(r.ok, true);
-    assert.equal(ouvrirFichier(r).feuilles.at(-1).nom, 'Prévision');
+    assert.equal(ouvrirFichier(r).feuilles.at(-1).nom, 'Solde à venir');
   });
 });
 

@@ -305,7 +305,7 @@ describe('T-PR7.X6 injection de formule et XML', () => {
   });
   test('T-PR7.X6 aucun nom de société n\'entre dans un nom d\'onglet', () => {
     const { noms } = ouvrir(fichier([ligne({ nom: 'Société [A]:*?/\\' })]).octets);
-    assert.ok(noms.every((x) => /^(\p{L}+ \d{4}|Prévision)$/u.test(x)), noms.join(', '));
+    assert.ok(noms.every((x) => /^(\p{L}+ \d{4}|Solde à venir)$/u.test(x)), noms.join(', '));
   });
 });
 
@@ -360,7 +360,7 @@ describe('T-PR7.X7 l\'onglet « Prévision »', () => {
 describe('T-PR7.X7 accords et raisons de l\'onglet « Prévision »', () => {
   const clienteSansDate = (n) => ({ echeance_id: `c${n}`, nom: `Société E${n}`, numero: `FC-${n}`, montant_signe: '100.00', date_echeance: null, est_regle: false, delegation: false, urgent: false, a_confirmer: false, depuis_saisie: false });
   test('T-PR7.X7 la remarque « à recevoir sans date » s\'accorde : « 1 ligne … non comptée » puis « 2 lignes … non comptées »', () => {
-    for (const [n, attendu] of [[1, '1 ligne à recevoir sans date, non comptée'], [2, '2 lignes à recevoir sans date, non comptées']]) {
+    for (const [n, attendu] of [[1, '1 ligne à encaisser sans date, non comptée'], [2, '2 lignes à encaisser sans date, non comptées']]) {
       const lignes = JEU();
       const prevLignes = Array.from({ length: n }, (_, k) => clienteSansDate(k));
       const p = previsionDe(lignes, { prevLignes });
