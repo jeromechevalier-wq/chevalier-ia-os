@@ -135,11 +135,20 @@ export function chantiersOuverts(chantiers, saisie = '') {
 /** Les entrées fixes du menu d'une case, dans l'ordre : « À choisir » (toute la facture) ou « ↺ Comme au-dessus » (un bon), puis « Aucun chantier », « Stock ». */
 export const entreesFixes = (niveau) => [niveau === 'facture' ? 'a_choisir' : 'comme_au_dessus', 'aucun', 'stock'];
 
-/** Le corps de l'action affecter_facture (question « Où »). `ordreVu` : l'ordre lu de CET endroit (vide si rien n'était posé) ; `chantierIdVu` : le cadre lu (toute la facture). */
-export function corpsAffectation({ factureId, niveau, bonNumero = null, reponse, chantierId = null, ordreVu = null, chantierIdVu = null }) {
+/**
+ * Le corps de l'action affecter_facture (question « Où »). `ordreVu` : l'ordre lu de CET endroit (vide si rien n'était posé) ; `chantierIdVu` : le cadre lu (toute la facture).
+ * AF3b-2 : une ligne (`ligneId`, `lignePosition` si c'est un entier positif) et un partage (`parts`, déjà mis en forme par partsPourLaPorte).
+ */
+export function corpsAffectation({ factureId, niveau, bonNumero = null, ligneId = null, lignePosition = null, reponse, chantierId = null, parts = null, ordreVu = null, chantierIdVu = null }) {
   const corps = { facture_id: factureId, question: 'ou', niveau, reponse, ordre_vu: Number.isSafeInteger(ordreVu) && ordreVu > 0 ? ordreVu : null };
   if (niveau === 'bon') corps.bon_numero = String(bonNumero ?? '').trim();
+  if (niveau === 'ligne') {
+    corps.ligne_id = ligneId;
+    const pos = num(lignePosition);
+    if (Number.isSafeInteger(pos) && pos > 0) corps.ligne_position = pos;
+  }
   if (reponse === 'chantier') corps.chantier_id = chantierId;
+  if (reponse === 'partage') corps.parts = parts;
   if (niveau === 'facture') corps.chantier_id_vu = chantierIdVu ?? null;
   return corps;
 }
@@ -151,4 +160,129 @@ export const blocageAffectation = (f) => (f?.statut === 'refusee' ? 'facture_ref
 export function caseDeLaLigne(groupes, ligneId) {
   for (const g of groupes ?? []) if (g.type === 'bon' && g.lignes.some((x) => String(x.l.id) === String(ligneId))) return `bon:${String(g.numero ?? '').trim()}`;
   return 'facture';
+}
+
+// ------------------------------------------------------------ AF3b-2 (16/12/2026) : ligne par ligne et partage d'une ligne en quantités
+// Toujours AUCUNE règle d'héritage : ce qu'une ligne reçoit vient de la vue ; on lit seulement ce qui est posé sur la ligne elle-même.
+
+/** Une ligne a son propre choix (ou un partage) : posé à son niveau, autre que « Comme au-dessus », sur une ligne encore présente. */
+export const ligneDifferente = (endroitLigne) => Boolean(endroitLigne && endroitLigne.reponse !== 'comme_au_dessus' && endroitLigne.endroit_existe !== false);
+/** Combien de lignes d'un groupe ont leur propre choix ou un partage (« N lignes différentes »). `posesLignes` : endroitsOu(...).lignes. */
+export const lignesDifferentes = (groupe, posesLignes) => (groupe?.lignes ?? []).filter((x) => x.l?.id && ligneDifferente(posesLignes?.get(String(x.l.id)))).length;
+/** La clé d'un groupe : 'bon:<numéro>', 'toutes' (sans bon lisible) ou 'autres' (lignes hors bon). */
+export const cleGroupe = (g) => (g.type === 'bon' ? `bon:${String(g.numero ?? '').trim()}` : g.type);
+/**
+ * Un groupe montre-t-il une case par ligne ? « Autres lignes (sans bon) » : toujours (comme les dessins). Un bon (ou « Lignes de la facture ») : le choix de la personne
+ * (« … » / « Replier ») s'il y en a un, sinon ouvert tout seul quand une de ses lignes est différente.
+ */
+export function groupeOuvert(g, nbDifferentes, choixPersonne) {
+  if (g.type === 'autres') return true;
+  const cle = cleGroupe(g);
+  return choixPersonne?.has(cle) ? Boolean(choixPersonne.get(cle)) : nbDifferentes > 0;
+}
+
+/**
+ * La case d'une ligne. Choix propre : « ici » (un partage : « N parts », ou « À choisir » + ⓘ s'il est à refaire). Sinon la valeur LUE dans la vue (première rangée de la
+ * ligne) : « comme au-dessus », ou « à faire » quand elle est à choisir ; sans rangée, la valeur de la case du dessus (`vDessus`).
+ */
+export function etatCaseLigne(endroitLigne, parts, vDessus) {
+  const rangs = parts ?? [];
+  if (ligneDifferente(endroitLigne)) {
+    if (endroitLigne.reponse === 'partage') {
+      const aRevoir = Boolean(rangs[0]?.partage_a_revoir);
+      const nbParts = Array.isArray(endroitLigne.parts) ? endroitLigne.parts.length : rangs.length;
+      return { reponse: 'partage', chantier_id: null, style: aRevoir ? 'afaire' : 'ici', propre: true, nbParts, aRevoir };
+    }
+    return { reponse: endroitLigne.reponse, chantier_id: endroitLigne.chantier_id ?? null, style: 'ici', propre: true, nbParts: 0, aRevoir: false };
+  }
+  const v = rangs[0] ? { reponse: rangs[0].ou, chantier_id: rangs[0].chantier_id ?? null } : { reponse: vDessus?.reponse ?? 'a_choisir', chantier_id: vDessus?.chantier_id ?? null };
+  return { ...v, style: v.reponse === 'a_choisir' ? 'afaire' : 'dessus', propre: false, nbParts: 0, aRevoir: false };
+}
+
+/**
+ * Ce que « Reste » surligne pour la ligne `ligneId` : la ligne elle-même si son groupe montre ses cases (`estOuvert(groupe)`), sinon la case de son bon replié, sinon
+ * « Toute la facture ».
+ */
+export function cibleReste(groupes, ligneId, estOuvert) {
+  for (const g of groupes ?? []) {
+    if (!g.lignes.some((x) => String(x.l.id) === String(ligneId))) continue;
+    if (estOuvert(g)) return `ligne:${ligneId}`;
+    return g.type === 'bon' ? cleGroupe(g) : 'facture';
+  }
+  return 'facture';
+}
+
+// ---- La fenêtre de partage (quantités) : petites règles de saisie, sans aucun montant (les montants des parts viennent de la vue, au centime).
+const arrondi = (n) => Math.round(n * 1e6) / 1e6;
+/** Une quantité tapée : « 2,5 » ou « 2.5 » ; vide ou illisible : null. */
+export function lireQuantite(texte) {
+  const t = String(texte ?? '').trim().replace(/\s/g, '').replace(',', '.');
+  if (!t || !/^-?\d*\.?\d+$|^-?\d+\.$/.test(t)) return null;
+  const n = Number(t);
+  return Number.isFinite(n) ? n : null;
+}
+/** La destination d'une part dans la fenêtre : 'aucun' | 'stock' | 'chantier:<id>' | '' (à choisir). */
+export const codeDestination = (ou, chantierId) => (ou === 'chantier' ? (chantierId ? `chantier:${chantierId}` : '') : ou === 'stock' || ou === 'aucun' ? ou : '');
+/** Une seule part se remplit seule : la dernière, tant qu'on ne l'a pas tapée. */
+export function remplirDerniere(parts, cible) {
+  const d = parts.length - 1;
+  if (d < 1 || parts[d].touchee) return parts;
+  const autres = parts.slice(0, d).reduce((s, p) => s + (Number(p.quantite) || 0), 0);
+  parts[d] = { ...parts[d], quantite: arrondi(Math.max(0, cible - autres)) };
+  return parts;
+}
+/**
+ * Les parts au départ. Partage déjà posé : ses parts, la dernière se remet à suivre le reste. Sinon 2 parts : la moitié arrondie en dessous sur la destination actuelle de
+ * la ligne (si elle est permise dans la fenêtre : `permises`, liste des codes), le reste sur la 2e (à choisir).
+ */
+export function partsDeDepart({ quantite, partsPosees = null, destination = null, permises = null }) {
+  const permis = (code) => (code && (!permises || permises.includes(code)) ? code : '');
+  if (Array.isArray(partsPosees) && partsPosees.length >= 2) {
+    const parts = partsPosees.map((p) => ({ quantite: Number(p.quantite) || 0, destination: permis(codeDestination(p.ou, p.chantier_id)), touchee: true }));
+    parts[parts.length - 1].touchee = false;
+    return remplirDerniere(parts, quantite);
+  }
+  const moitie = quantite >= 2 ? Math.floor(quantite / 2) : arrondi(quantite / 2);
+  return [{ quantite: moitie, destination: permis(destination), touchee: true }, { quantite: arrondi(quantite - moitie), destination: '', touchee: false }];
+}
+/** « + Ajouter une part » : une dernière part qui se remplissait seule est coupée en deux ; sinon une part vide est ajoutée (la dernière suit le reste). 20 parts au plus. */
+export function ajouterPart(parts, cible) {
+  if (parts.length >= PARTS_MAX_ECRAN) return parts;
+  const der = parts[parts.length - 1];
+  if (der && !der.touchee && parts.length > 1) {
+    const tout = Number(der.quantite) || 0;
+    const a = tout >= 2 && Number.isInteger(tout) ? Math.floor(tout / 2) : arrondi(tout / 2);
+    return [...parts.slice(0, -1), { ...der, quantite: a, touchee: true }, { quantite: arrondi(tout - a), destination: '', touchee: false }];
+  }
+  return remplirDerniere([...parts, { quantite: 0, destination: '', touchee: false }], cible);
+}
+/** Retirer une part : la nouvelle dernière se remet à suivre le reste. */
+export function retirerPart(parts, i, cible) {
+  const reste = parts.filter((_, k) => k !== i).map((p) => ({ ...p }));
+  if (reste.length) reste[reste.length - 1].touchee = false;
+  return remplirDerniere(reste, cible);
+}
+export const PARTS_MAX_ECRAN = 20;
+/**
+ * Le partage peut-il s'enregistrer ? { somme, ok, raison } ; `raison` : la clé de MOTS_ETAPE ou { manque | trop: écart } (phrase écrite par l'écran).
+ * Ordre : nombre de parts, part à 0, total, destination manquante, destination en double (la base refait tout).
+ */
+export function verifierPartage(parts, cible) {
+  const somme = arrondi(parts.reduce((s, p) => s + (Number(p.quantite) || 0), 0));
+  if (parts.length < 2) return { somme, ok: false, raison: 'partUneSeule' };
+  if (parts.length > PARTS_MAX_ECRAN) return { somme, ok: false, raison: 'partTropDeParts' };
+  if (parts.some((p) => !(Number(p.quantite) > 0))) return { somme, ok: false, raison: 'partNulle' };
+  if (Math.abs(somme - cible) > 1e-9) return { somme, ok: false, raison: somme < cible ? { manque: arrondi(cible - somme) } : { trop: arrondi(somme - cible) } };
+  if (parts.some((p) => !p.destination)) return { somme, ok: false, raison: 'partSansDestination' };
+  if (new Set(parts.map((p) => p.destination)).size !== parts.length) return { somme, ok: false, raison: 'partEnDouble' };
+  return { somme, ok: true, raison: null };
+}
+/** Les parts envoyées à la porte : { ou, chantier_id (seulement pour un chantier), quantite (nombre) }. */
+export function partsPourLaPorte(parts) {
+  return parts.map((p) => {
+    const code = p.destination ?? codeDestination(p.ou, p.chantier_id);
+    const quantite = Number(p.quantite);
+    if (code.startsWith('chantier:')) return { ou: 'chantier', chantier_id: code.slice('chantier:'.length), quantite };
+    return { ou: code, quantite };
+  });
 }

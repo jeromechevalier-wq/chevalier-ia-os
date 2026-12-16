@@ -101,6 +101,27 @@ export const MOTS_ETAPE = Object.freeze({
   listeChantiersIllisible: 'La liste des chantiers n\'a pas pu être lue.',
   qteAbsente: 'Quantité non lue sur la facture.',
   ligneSansRangee: 'Cette ligne n\'est pas encore dans la répartition : recharge la page.',
+  // AF3b-2 (16/12/2026) : ligne par ligne, partage d'une ligne en quantités, bandeau « Partage retiré · Annuler ».
+  detailler: 'Détailler par ligne',
+  replier: 'Replier',
+  partager: 'Partager cette ligne en quantités…',
+  partageSansQuantite: 'Pas de quantité : cette ligne ne peut pas se partager.',
+  unePart: '↳ une part',
+  leReste: '= le reste',
+  ajouterPart: '+ Ajouter une part',
+  retirerPart: 'Retirer cette part',
+  validerPartage: 'Valider le partage',
+  annuler: 'Annuler',
+  fermeturePartage: 'La fenêtre se ferme seulement par « Valider le partage » ou « Annuler ».',
+  destinationPart: 'Où va cette part',
+  quantitePart: 'Quantité de cette part',
+  unites: 'unités',
+  partageRetire: 'Partage retiré',
+  partUneSeule: 'Ajoute au moins une part : un partage compte au moins 2 parts.',
+  partTropDeParts: 'Un partage compte au plus 20 parts.',
+  partNulle: 'Chaque part doit être plus grande que 0.',
+  partSansDestination: 'Choisis où va chaque part.',
+  partEnDouble: 'Deux parts vont au même endroit : une seule part par chantier, par Stock ou par Aucun chantier.',
 });
 /** « Reste : N lignes à choisir » (rien quand N = 0). */
 export const phraseReste = (n) => (n > 0 ? `Reste : ${n} ligne${n > 1 ? 's' : ''} à choisir` : '');
@@ -108,3 +129,24 @@ export const phraseReste = (n) => (n > 0 ? `Reste : ${n} ligne${n > 1 ? 's' : ''
 export const phraseChoixPlusBas = (n) => (n > 0 ? `${n} choix fait${n > 1 ? 's' : ''} plus bas, gardé${n > 1 ? 's' : ''}` : '');
 /** Un choix posé sur un bon qui n'est plus sur la facture. */
 export const phraseChoixARevoir = (n, bon, destination) => `${n} choix à revoir : BL n° ${bon}, ${destination}. Ce bon n'est plus sur la facture : son choix ne s'applique à aucune ligne.`;
+
+// AF3b-2 (16/12/2026) : les phrases du détail par ligne et du partage.
+/** « 1 ligne différente », « N lignes différentes » (rien quand N = 0). */
+export const phraseLignesDifferentes = (n) => (n > 0 ? `${n} ligne${n > 1 ? 's' : ''} différente${n > 1 ? 's' : ''}` : '');
+/** La case d'une ligne partagée : « N parts ». */
+export const phraseParts = (n) => `${n} parts`;
+/** L'entrée du menu d'une ligne déjà partagée. */
+export const phraseModifierPartage = (n) => `Modifier le partage (${n} parts)…`;
+/** Le titre de la fenêtre de partage. */
+export const phraseTitrePartage = (designation) => `Partager « ${designation} » en quantités`;
+/** La phrase d'aide de la fenêtre (quantité déjà écrite avec son unité). */
+export const phraseAidePartage = (quantite) => `Quantité de la ligne : ${quantite}. La dernière part se remplit seule avec le reste.`;
+/** « Part N ». */
+export const phrasePart = (n) => `Part ${n}`;
+/** « Total : 10 sur 10 u ✓ » (le ✓ seulement quand le partage peut s'enregistrer). */
+export const phraseTotalPartage = (somme, cible, unite, ok) => `Total : ${somme} sur ${cible} ${unite}${ok ? ' ✓' : ''}`;
+/** Ce qui manque pour arriver au total (quantités déjà écrites). */
+export const phraseManquePartage = (ecart, cible, unite) => `Il manque ${ecart} ${unite} pour arriver à ${cible} ${unite}.`;
+export const phraseTropPartage = (ecart, cible, unite) => `Il y a ${ecart} ${unite} en trop : le total doit faire ${cible} ${unite}.`;
+/** Le bandeau qui suit le retrait d'un partage. */
+export const phraseBandeauPartage = (designation) => `Partage retiré · Ligne « ${designation} »`;

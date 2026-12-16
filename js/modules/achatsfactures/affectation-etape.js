@@ -1,13 +1,19 @@
 // AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture (Lot 1 : toute la facture et bon par bon). Dessins validés : maquette-affectation-v2 (second cerveau).
+// AF3b-2 (16/12/2026, Lot 2) : par exception, ligne par ligne. « … » sur un bon (« Détailler par ligne ») montre une case par ligne de CE bon, « Replier » la retire sans rien
+// perdre ; un bon dont une ligne a son propre choix s'ouvre tout seul (« N lignes différentes »). Une ligne se partage en quantités (affectation-partage.js) ; ses parts
+// s'affichent en retrait. Choisir une seule valeur sur une ligne partagée retire le partage : le bandeau « Partage retiré · Annuler » le remet (6 secondes, un seul niveau).
 // Quatre ronds sous l'en-tête ; un clic sur « Chantiers » remplace le tableau « Les lignes » par l'étape (mêmes lignes groupées par bon, 4 colonnes) ; un second clic le remet.
 // Chaque case (toute la facture, un bon) s'ouvre en menu ; choisir enregistre tout de suite par l'action `affecter_facture`, puis l'étape relit les deux vues.
 // AUCUN calcul d'héritage ici : ce que chaque ligne reçoit est lu dans v_affectation_lignes (affectation-logique.js ne fait que compter et nommer).
 // Le tableau « Les lignes » d'examiner.js (blocLignes) n'est pas touché : l'étape a son propre rendu et son propre état.
-import { h, valeurManquante } from '../../os/ui.js';
+import { h, valeurManquante, iconeInfo } from '../../os/ui.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
-import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, phraseReste, phraseChoixPlusBas, phraseChoixARevoir } from './affectation-mots.js';
+import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, phraseReste, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage,
+  phraseBandeauPartage } from './affectation-mots.js';
 import { endroitsOu, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
-  libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, caseDeLaLigne } from './affectation-logique.js';
+  libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, lignesDifferentes, cleGroupe, groupeOuvert, etatCaseLigne,
+  cibleReste, codeDestination, partsPourLaPorte } from './affectation-logique.js';
+import { fenetrePartage } from './affectation-partage.js';
 import { bonsDe, lectureQuiColle, titreBon } from './lignes-facture.js';
 import { euros, BULLES_FACTURE } from './logique.js';
 import { libelleChantier } from './agences.js';
@@ -30,11 +36,15 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let erreurGeste = '';
   let surligne = new Set();
   let menuOuvert = null; // { fermer }
+  let detail = new Map(); // AF3b-2 : « … » / « Replier » choisis par la personne, par groupe ('bon:<numéro>', 'toutes')
+  let bandeau = null; // AF3b-2 : { texte, ligneId, lignePosition, parts } après un partage retiré (« Annuler »)
+  let minuteurBandeau = null;
+  const DUREE_BANDEAU = 6000;
 
   /** Lit l'affectation de la facture `f` (le reste de la fiche ne l'attend jamais). `silencieux` : garde l'affichage pendant la relecture. */
   async function charger(f, { silencieux = false } = {}) {
     const n = ++numero;
-    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; ouverte = false; surligne = new Set(); erreurGeste = ''; }
+    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; ouverte = false; surligne = new Set(); erreurGeste = ''; detail = new Map(); cacherBandeau(); }
     else if (!silencieux && etat !== 'ok') etat = 'chargement';
     factureLue = f.id;
     try {
@@ -66,6 +76,17 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const lu = lectureQuiColle(d.f.extraction, toutes);
     return groupesEtape(toutes, bonsDe(lu, toutes.filter((l) => !l.ajoutee_a_la_main).length));
   };
+  /** AF3b-2 : un groupe montre-t-il une case par ligne (« … » / « Replier », ou ouvert tout seul quand une ligne est différente) ? */
+  const estOuvert = (g) => groupeOuvert(g, lignesDifferentes(g, poses().lignes), detail);
+  function basculerDetail(g) { const ouvert = estOuvert(g); detail.set(cleGroupe(g), !ouvert); surligne = new Set(); fermerMenu(); redessiner(); }
+
+  // ------------------------------------------------------------ le bandeau « Partage retiré · Annuler » (un seul niveau, 6 secondes, disparaît au geste suivant)
+  function cacherBandeau() { clearTimeout(minuteurBandeau); minuteurBandeau = null; bandeau = null; }
+  function montrerBandeau(b) {
+    cacherBandeau();
+    bandeau = b;
+    minuteurBandeau = setTimeout(() => { bandeau = null; minuteurBandeau = null; redessiner(); }, DUREE_BANDEAU);
+  }
   /** « Avant la réouverture : <chantier> · Reprendre » tant que toute la facture est « À choisir » (sous la case, et répété dans le cadre « Chantier » du haut). */
   function mentionReprise(d, role) {
     const repr = reprise();
@@ -139,7 +160,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       h('span', { class: 'etape-rond eteint', dataset: { rond: 'categories' } }, rond(0, true), MOTS_ETAPE.rondCategories, ' ', h('small', {}, MOTS_ETAPE.aVenir)),
       h('span', { class: 'etape-rond eteint', dataset: { rond: 'comptes' } }, rond(0, true), MOTS_ETAPE.rondComptes, ' ', h('small', {}, MOTS_ETAPE.plusTard)));
     // « Reste » montre la rangée qui porte la case à choisir (le bon de la ligne, sinon « Toute la facture »), comme sur le dessin v2-2a.
-    const cleReste = reste.premiere?.type === 'ligne' ? caseDeLaLigne(groupesDe(d), reste.premiere.ligneId) : 'facture';
+    // AF3b-2 : la ligne elle-même si son groupe montre ses cases, sinon la case de son bon replié.
+    const cleReste = reste.premiere?.type === 'ligne' ? cibleReste(groupesDe(d), reste.premiere.ligneId, estOuvert) : 'facture';
     return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } }, barre,
       reste.n ? h('button', { type: 'button', class: 'etape-reste', dataset: { action: 'reste', role: 'reste' }, onclick: () => montrer([cleReste]) }, phraseReste(reste.n)) : null,
       ouverte ? h('p', { class: 'etape-legende', dataset: { role: 'legende' } },
@@ -151,12 +173,16 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   // ------------------------------------------------------------ le menu d'une case
   function fermerMenu() { menuOuvert?.fermer(); menuOuvert = null; }
 
-  /** Le menu d'une case : « Chercher un chantier », l'entrée du dessus, « Aucun chantier », « Stock », les chantiers ouverts (et « Créer un chantier » sur toute la facture). */
-  function ouvrirMenu(zone, d, { niveau, numeroBon, valeurDessus }) {
+  /**
+   * Le menu d'une case : « Chercher un chantier », l'entrée du dessus, « Aucun chantier », « Stock », les chantiers ouverts (et « Créer un chantier » sur toute la facture).
+   * AF3b-2 : sur une LIGNE, la dernière entrée est « Partager cette ligne en quantités… » (« Modifier le partage (N parts)… » si elle l'est déjà), grisée avec ⓘ sans quantité.
+   */
+  function ouvrirMenu(zone, d, { niveau, numeroBon, ligne = null, etatCase = null, valeurDessus }) {
     fermerMenu();
     const nom = nomChantierDe(d);
     const liste = h('div', { class: 'etape-menu-liste', role: 'listbox' });
-    const entree = (texte, choix, role = null, sousTitre = null) => h('button', { type: 'button', role: 'option', class: 'etape-menu-entree', dataset: { role: role ?? `entree-${choix.reponse}` }, onclick: () => { fermerMenu(); void poser(d, { niveau, numeroBon, ...choix }); } },
+    const lieu = ligne ? { ligneId: ligne.l.id, lignePosition: ligne.l.position ?? ligne.rang, designation: ligne.l.designation } : {};
+    const entree = (texte, choix, role = null, sousTitre = null) => h('button', { type: 'button', role: 'option', class: 'etape-menu-entree', dataset: { role: role ?? `entree-${choix.reponse}` }, onclick: () => { fermerMenu(); void poser(d, { niveau, numeroBon, ...lieu, ...choix }); } },
       h('span', { class: 'etape-menu-libelle' }, texte), sousTitre ? h('small', { class: 'etape-menu-sous-titre' }, sousTitre) : null);
     const recherche = h('input', { type: 'search', class: 'champ etape-menu-chercher', placeholder: MOTS_ETAPE.chercher, 'aria-label': MOTS_ETAPE.chercher, dataset: { role: 'chercher-chantier' } });
     const remplirListe = () => {
@@ -175,14 +201,25 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     };
     recherche.addEventListener('input', remplirListe);
     remplirListe();
-    const menu = h('div', { class: 'etape-menu', role: 'dialog', 'aria-label': 'Où va la dépense', dataset: { role: 'menu-case' } }, recherche, liste);
+    // AF3b-2 : le partage, sous la liste (il reste là pendant une recherche). Sans quantité : grisé, et le ⓘ à CÔTÉ (jamais un bouton dans un bouton).
+    let partage = null;
+    if (niveau === 'ligne' && ligne) {
+      const sansQuantite = !(Number(ligne.l.quantite) > 0);
+      const deja = etatCase?.reponse === 'partage' ? etatCase.nbParts : 0;
+      partage = h('div', { class: 'etape-menu-pied' }, h('hr', { class: 'etape-menu-separation' }),
+        h('div', { class: 'etape-menu-partage' },
+          h('button', { type: 'button', class: 'etape-menu-entree', disabled: sansQuantite, dataset: { role: 'partager-ligne' }, onclick: () => { fermerMenu(); void ouvrirPartage(d, ligne, etatCase); } },
+            deja ? phraseModifierPartage(deja) : MOTS_ETAPE.partager),
+          sansQuantite ? iconeInfo(MOTS_ETAPE.partageSansQuantite, MOTS_ETAPE.partager) : null));
+    }
+    const menu = h('div', { class: 'etape-menu', role: 'dialog', 'aria-label': 'Où va la dépense', dataset: { role: 'menu-case' } }, ...[recherche, liste, partage].filter(Boolean));
     const dehors = (e) => { if (!menu.contains(e.target) && !zone.contains(e.target)) fermerMenu(); };
     // Clavier : Échap ferme ; flèches bas et haut passent d'une entrée à l'autre (depuis la recherche aussi) ; Entrée choisit l'entrée qui a le focus.
     const touche = (e) => {
       if (e.key === 'Escape') { fermerMenu(); zone.querySelector('button')?.focus(); return; }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
       if (!menu.contains(document.activeElement)) return;
-      const entrees = [...menu.querySelectorAll('.etape-menu-entree')];
+      const entrees = [...menu.querySelectorAll('.etape-menu-entree:not(:disabled)')];
       if (!entrees.length) return;
       e.preventDefault();
       const i = entrees.indexOf(document.activeElement);
@@ -197,53 +234,114 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     menu.scrollIntoView({ block: 'nearest' }); // le menu du dernier bon reste visible en entier
   }
 
-  /** Une case (toute la facture ou un bon). */
-  function caseOu(d, { cle, niveau, numeroBon = null, etatCase, valeurDessus = null, bloque }) {
+  /** Une case (toute la facture, un bon, ou une ligne d'un groupe détaillé). */
+  function caseOu(d, { cle, niveau, numeroBon = null, ligne = null, etatCase, valeurDessus = null, bloque }) {
     const nom = nomChantierDe(d);
-    const texte = libelleDestination(etatCase.reponse, etatCase.chantier_id, nom);
+    // AF3b-2 : une ligne partagée dit « N parts » ; un partage à refaire dit « À choisir » (son ⓘ est posé à côté de la case).
+    const texte = etatCase.reponse === 'partage' ? (etatCase.aRevoir ? MOTS_OU.a_choisir : phraseParts(etatCase.nbParts)) : libelleDestination(etatCase.reponse, etatCase.chantier_id, nom);
     const occupe = enCours !== null;
     const zone = h('span', { class: 'etape-case-zone' });
     const bouton = h('button', { type: 'button', class: `etape-case etape-case-${etatCase.style}${enCours === cle ? ' en-cours' : ''}`, disabled: Boolean(bloque) || occupe,
-      'aria-haspopup': 'dialog', dataset: { role: 'case-ou', style: etatCase.style, cle }, onclick: () => ouvrirMenu(zone, d, { niveau, numeroBon, valeurDessus }) },
+      'aria-haspopup': 'dialog', dataset: { role: 'case-ou', style: etatCase.style, cle }, onclick: () => ouvrirMenu(zone, d, { niveau, numeroBon, ligne, etatCase, valeurDessus }) },
     enCours === cle ? MOTS_ETAPE.enCours : [etatCase.style === 'dessus' ? h('span', { class: 'etape-fleche', 'aria-hidden': 'true' }, '↳ ') : null, texte, h('span', { class: 'etape-chevron', 'aria-hidden': 'true' }, ' ▾')]);
     zone.append(bouton);
     return zone;
   }
 
   // ------------------------------------------------------------ l'écriture
-  async function poser(d, { niveau, numeroBon = null, reponse, chantierId = null }) {
-    if (enCours !== null || blocageAffectation(d.f)) return;
+  /**
+   * Un geste « Où » sur toute la facture, un bon ou une ligne (AF3b-2 : `ligneId`, `lignePosition`, `parts` pour un partage). Le bandeau d'avant disparaît. Une ligne qui
+   * était partagée et reçoit une seule valeur (ou « ↺ Comme au-dessus ») : bandeau « Partage retiré · Annuler » (sauf pour l'annulation elle-même : un seul niveau).
+   * `depuisFenetre` : un refus est LEVÉ (la fenêtre de partage le dit et reste ouverte) au lieu d'être écrit au-dessus du tableau.
+   */
+  async function poser(d, { niveau, numeroBon = null, ligneId = null, lignePosition = null, designation = null, reponse, chantierId = null, parts = null, annulation = false }, { depuisFenetre = false } = {}) {
+    if (enCours !== null || blocageAffectation(d.f)) return false;
     const p = poses();
-    const endroit = niveau === 'facture' ? p.facture : p.bons.get(String(numeroBon));
-    const cle = niveau === 'facture' ? 'facture' : `bon:${numeroBon}`;
-    const corps = corpsAffectation({ factureId: d.f.id, niveau, bonNumero: numeroBon, reponse, chantierId, ordreVu: endroit?.ordre ?? null, chantierIdVu: d.f.chantier_id ?? null });
+    const endroit = niveau === 'facture' ? p.facture : niveau === 'bon' ? p.bons.get(String(numeroBon)) : p.lignes.get(String(ligneId));
+    const cle = niveau === 'facture' ? 'facture' : niveau === 'bon' ? `bon:${numeroBon}` : `ligne:${ligneId}`;
+    const partageAvant = niveau === 'ligne' && endroit?.reponse === 'partage' && Array.isArray(endroit.parts) ? endroit.parts : null;
+    cacherBandeau();
+    // Un geste sur une ligne garde son bon ouvert (sinon « ↺ Comme au-dessus » sur sa seule ligne différente le replierait sous les yeux de la personne).
+    if (niveau === 'ligne') { const g = groupesDe(d).find((x) => x.type !== 'autres' && x.lignes.some((y) => String(y.l.id) === String(ligneId))); if (g) detail.set(cleGroupe(g), true); }
+    const corps = corpsAffectation({ factureId: d.f.id, niveau, bonNumero: numeroBon, ligneId, lignePosition, reponse, chantierId, parts, ordreVu: endroit?.ordre ?? null, chantierIdVu: d.f.chantier_id ?? null });
     enCours = cle; erreurGeste = ''; surligne = new Set(); redessiner();
+    let refus = null;
     try { await donnees().affecter(corps); } catch (e) {
-      erreurGeste = e?.message || MESSAGE_GESTE;
+      refus = e?.message || MESSAGE_GESTE;
       console.warn('Facture : affectation non enregistrée', e?.code ?? e?.message);
     }
     enCours = null;
+    if (refus && !depuisFenetre) erreurGeste = refus;
+    if (!refus && partageAvant && reponse !== 'partage' && !annulation) {
+      montrerBandeau({ texte: phraseBandeauPartage(designation || MOTS_ETAPE.unePart), ligneId, lignePosition, designation, parts: partageAvant });
+    }
     await charger(d.f, { silencieux: true });
+    if (refus && depuisFenetre) throw new Error(refus);
+    return !refus;
+  }
+
+  /** « Annuler » du bandeau : renvoie le partage d'avant par la même action (la case revient « N parts »). */
+  function annulerRetrait(d) {
+    const b = bandeau;
+    if (!b) return;
+    cacherBandeau();
+    const parts = b.parts.map((x) => ({ destination: codeDestination(x.ou, x.chantier_id), quantite: Number(x.quantite) }));
+    void poser(d, { niveau: 'ligne', ligneId: b.ligneId, lignePosition: b.lignePosition, designation: b.designation, reponse: 'partage', parts: partsPourLaPorte(parts), annulation: true });
+  }
+
+  /** La fenêtre de partage d'une ligne (« Partager… » ou « Modifier le partage… »). */
+  async function ouvrirPartage(d, x, etatCase) {
+    const l = x.l;
+    const quantite = Number(l.quantite);
+    if (!(quantite > 0) || blocageAffectation(d.f)) return;
+    const endroit = poses().lignes.get(String(l.id));
+    const ouverts = chantiersOuverts(d.chantiers).map((c) => ({ id: c.id, libelle: libelleChantier(c) }));
+    await fenetrePartage({
+      designation: l.designation || MOTS_ETAPE.unePart, quantite, unite: l.unite,
+      partsPosees: endroit?.reponse === 'partage' ? endroit.parts : null,
+      destination: etatCase && etatCase.reponse !== 'partage' ? codeDestination(etatCase.reponse, etatCase.chantier_id) : null,
+      chantiers: ouverts,
+      executer: (parts) => poser(d, { niveau: 'ligne', ligneId: l.id, lignePosition: l.position ?? x.rang, designation: l.designation, reponse: 'partage', parts }, { depuisFenetre: true }),
+    });
   }
 
   // ------------------------------------------------------------ le tableau de l'étape
-  function rangLigne(d, x) {
+  /**
+   * Une ligne de l'étape (et, AF3b-2, ses parts en retrait). `ouvert` : son groupe montre une case par ligne (sinon la destination en petit gris, comme au Lot 1) ;
+   * `valeurDessus` : la valeur de la case du dessus (le bon, sinon toute la facture), pour « ↺ Comme au-dessus : … ».
+   */
+  function rangLigne(d, x, { ouvert = false, valeurDessus = null, bloque = null } = {}) {
     const l = x.l;
     const parts = l.id ? partsDeLigne(lignes, l.id) : [];
     const nom = nomChantierDe(d);
+    const avecCase = ouvert && l.id && !l.ligne_vide && parts.length > 0;
     let ou;
-    if (l.ligne_vide) ou = h('span', { class: 'etape-gris' }, MOTS_ETAPE.ligneIgnoree);
+    let rangsParts = [];
+    if (avecCase) {
+      const cle = `ligne:${l.id}`;
+      const etatLigne = etatCaseLigne(poses().lignes.get(String(l.id)), parts, valeurDessus);
+      ou = h('span', { class: 'etape-ou-ligne' }, caseOu(d, { cle, niveau: 'ligne', ligne: x, etatCase: etatLigne, valeurDessus, bloque }),
+        etatLigne.aRevoir ? [' ', valeurManquante(MOTS_ETAPE.partageARevoir, MOTS_ETAPE.colOu)] : null);
+      // Les parts d'une ligne partagée, en retrait : quantité, montant de la part (lu dans la vue), destination.
+      if (parts.length > 1) {
+        rangsParts = parts.map((pt) => h('tr', { class: 'etape-part-rang', dataset: { role: 'part-ligne', ligneId: String(l.id) } },
+          h('td', { class: 'etape-part-titre', dataset: { libelle: MOTS_ETAPE.colLigne } }, MOTS_ETAPE.unePart),
+          h('td', { class: 'montant', dataset: { libelle: MOTS_ETAPE.colQte } }, `${nombre(pt.part_quantite)}${l.unite ? ` ${l.unite}` : ''}`),
+          h('td', { class: 'montant', dataset: { libelle: MOTS_ETAPE.colTotal } }, ouManque(pt.part_montant_ht === null || pt.part_montant_ht === undefined ? null : euros(Number(pt.part_montant_ht)), BULLES_FACTURE.nonLu, 'Total HT')),
+          h('td', { class: 'etape-ou' }, h('span', { class: 'etape-gris etape-part-ou' }, libelleDestination(pt.ou, pt.chantier_id, nom)))));
+      }
+    } else if (l.ligne_vide) ou = h('span', { class: 'etape-gris' }, MOTS_ETAPE.ligneIgnoree);
     else if (parts.length > 1) ou = parts.map((p) => h('span', { class: 'etape-gris etape-part', dataset: { role: 'part' } }, `${nombre(p.part_quantite)}${l.unite ? ` ${l.unite}` : ''} · `, libelleDestination(p.ou, p.chantier_id, nom, { minuscule: true })));
     else if (parts[0]?.partage_a_revoir) ou = h('span', { class: 'etape-gris' }, MOTS_ETAPE.aChoisirGris, ' ', valeurManquante(MOTS_ETAPE.partageARevoir, 'Où'));
     else if (parts[0]) ou = h('span', { class: `etape-gris${parts[0].ou === 'a_choisir' ? ' etape-gris-afaire' : ''}` }, libelleDestination(parts[0].ou, parts[0].chantier_id, nom, { minuscule: true }));
     else ou = valeurManquante(MOTS_ETAPE.ligneSansRangee, MOTS_ETAPE.colOu);
     const cle = `ligne:${l.id ?? x.rang}`;
-    return h('tr', { class: `etape-ligne${surligne.has(cle) ? ' etape-surligne' : ''}`, dataset: { etapeCle: cle, ligne: String(x.rang) } },
+    return [h('tr', { class: `etape-ligne${avecCase ? ' etape-ligne-case' : ''}${surligne.has(cle) ? ' etape-surligne' : ''}`, dataset: { etapeCle: cle, ligne: String(x.rang) } },
       h('td', { dataset: { libelle: MOTS_ETAPE.colLigne } }, l.designation ? l.designation : l.ligne_vide || l.ajoutee_a_la_main ? '—' : ouManque(null, BULLES_FACTURE.nonLu, 'Désignation')),
       h('td', { class: 'montant', dataset: { libelle: MOTS_ETAPE.colQte } }, nombre(l.quantite) !== '—' ? `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`
         : l.ligne_vide || l.ajoutee_a_la_main ? '—' : ouManque(null, MOTS_ETAPE.qteAbsente, MOTS_ETAPE.colQte)),
       h('td', { class: 'montant', dataset: { libelle: MOTS_ETAPE.colTotal } }, l.ligne_vide || l.ajoutee_a_la_main ? euros(l.montant_ht ?? null) : ouManque(l.montant_ht === null || l.montant_ht === undefined ? null : euros(Number(l.montant_ht)), BULLES_FACTURE.nonLu, 'Total HT')),
-      h('td', { class: 'etape-ou', dataset: { libelle: MOTS_ETAPE.colOu } }, ou));
+      h('td', { class: 'etape-ou', dataset: { libelle: MOTS_ETAPE.colOu } }, ou)), ...rangsParts];
   }
 
   function bloc(d) {
@@ -267,18 +365,30 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const corps = [rangFacture];
     if (Array.isArray(toutes) && toutes.length) {
       for (const g of groupesDe(d)) {
+        // AF3b-2 : « N lignes différentes » (lignes qui ont leur propre choix ou un partage), « … » / « Replier » sur un bon et sur « Lignes de la facture ».
+        const nbDiff = lignesDifferentes(g, p.lignes);
+        const ouvert = estOuvert(g);
+        const diff = nbDiff ? h('span', { class: 'etape-diff', dataset: { role: 'lignes-differentes' } }, ` · ${phraseLignesDifferentes(nbDiff)}`) : null;
+        const boutonDetail = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit etape-detail', title: ouvert ? MOTS_ETAPE.replier : MOTS_ETAPE.detailler,
+          'aria-label': ouvert ? MOTS_ETAPE.replier : MOTS_ETAPE.detailler, 'aria-expanded': String(ouvert), disabled: enCours !== null, dataset: { action: 'detailler', role: 'detailler' }, onclick: () => basculerDetail(g) },
+        ouvert ? MOTS_ETAPE.replier : '…');
+        let valeurDessus = vF;
         if (g.type === 'bon') {
           const numero = String(g.numero ?? '').trim();
           const cle = `bon:${numero}`;
           const etatBon = etatCaseBon(p.bons.get(numero), vF);
+          valeurDessus = etatBon;
           corps.push(h('tr', { class: `etape-rang-bon${surligne.has(cle) ? ' etape-surligne' : ''}`, dataset: { etapeCle: cle, role: 'bon', bon: numero } },
-            h('th', { scope: 'colgroup', colspan: '3' }, titreBon(g.bon)),
-            h('td', { class: 'etape-ou' }, caseOu(d, { cle, niveau: 'bon', numeroBon: numero, etatCase: etatBon, valeurDessus: vF, bloque }))));
+            h('th', { scope: 'colgroup', colspan: '3' }, titreBon(g.bon), diff),
+            h('td', { class: 'etape-ou' }, h('span', { class: 'etape-ou-bon' }, caseOu(d, { cle, niveau: 'bon', numeroBon: numero, etatCase: etatBon, valeurDessus: vF, bloque }), boutonDetail))));
+        } else if (g.type === 'toutes') {
+          corps.push(h('tr', { class: 'etape-rang-bon etape-groupe', dataset: { role: 'lignes-facture' } },
+            h('th', { scope: 'colgroup', colspan: '3' }, MOTS_ETAPE.lignesFacture, diff), h('td', { class: 'etape-ou' }, boutonDetail)));
         } else {
-          corps.push(h('tr', { class: 'etape-rang-bon etape-groupe', dataset: { role: g.type === 'autres' ? 'autres-lignes' : 'lignes-facture' } },
-            h('th', { scope: 'colgroup', colspan: String(nbCol) }, g.type === 'autres' ? MOTS_ETAPE.autres : MOTS_ETAPE.lignesFacture)));
+          corps.push(h('tr', { class: 'etape-rang-bon etape-groupe', dataset: { role: 'autres-lignes' } },
+            h('th', { scope: 'colgroup', colspan: String(nbCol) }, MOTS_ETAPE.autres)));
         }
-        corps.push(...g.lignes.map((x) => rangLigne(d, x)));
+        corps.push(...g.lignes.flatMap((x) => rangLigne(d, x, { ouvert, valeurDessus, bloque })));
       }
     }
     const orphelins = choixOrphelins(endroits);
@@ -291,6 +401,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
         h('thead', {}, h('tr', {}, [MOTS_ETAPE.colLigne, MOTS_ETAPE.colQte, MOTS_ETAPE.colTotal, MOTS_ETAPE.colOu].map((t, i) => h('th', { scope: 'col', class: i === 1 || i === 2 ? 'montant' : null }, t)))),
         h('tbody', {}, corps))),
       ...orphelins.map((e) => h('p', { class: 'aide', dataset: { role: 'choix-a-revoir' } }, phraseChoixARevoir(1, e.bon_numero, libelleDestination(e.reponse, e.chantier_id, nomEnTexte(d))))),
+      bandeau ? h('div', { class: 'etape-bandeau', role: 'status', dataset: { role: 'bandeau-partage' } }, h('span', {}, bandeau.texte),
+        h('button', { type: 'button', class: 'etape-bandeau-annuler', disabled: enCours !== null, dataset: { action: 'annuler-retrait-partage' }, onclick: () => annulerRetrait(d) }, MOTS_ETAPE.annuler)) : null,
     ].filter(Boolean)); // `append` écrirait « null » en texte
     return tete;
   }
@@ -300,6 +412,6 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     /** L'étape remplace le tableau « Les lignes » (seulement quand elle se lit). */
     ouverte: () => ouverte && (etat === 'ok' || etat === 'chargement'),
     etat: () => etat,
-    arreter: () => { numero += 1; fermerMenu(); },
+    arreter: () => { numero += 1; fermerMenu(); cacherBandeau(); },
   };
 }
