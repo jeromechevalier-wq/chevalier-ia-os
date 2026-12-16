@@ -25,6 +25,17 @@ export const MESSAGE_MODE_TEST = 'Mode test : aucun appel réseau réel.';
 
 /** Les refus 403 d'une action qui disent « réservé » (et non « reconnecte-toi »). `alias_reserve` (PR AL, 15/12/2026) : les autres noms du client, titulaire seul. */
 export const REFUS_RESERVES = Object.freeze(['moteur_lecture_reserve', 'alias_reserve']);
+/**
+ * Lecture IA (PR R-C2, 16/12/2026) : les actions `ecarts_*` et `erreurs_*` sont contrôlées par le serveur à chaque appel (titulaire seul, sauf `ecarts_changer_cause`
+ * qui reste ouverte aux membres de l'espace) ; quand le serveur les refuse en 403 (`voie_refusee`, `profil_insuffisant`), l'écran dit « réservé », jamais « badge
+ * périmé ». Seulement pour CES actions : ailleurs, ces codes gardent leur sens d'avant.
+ */
+export const REFUS_RESERVES_PAR_ACTION = Object.freeze([
+  Object.freeze({ prefixes: Object.freeze(['ecarts_', 'erreurs_']), codes: Object.freeze(['voie_refusee', 'profil_insuffisant']) }),
+]);
+/** Ce refus 403 de l'action `nom` dit-il « réservé » ? */
+export const refusReserve = (nom, code) => REFUS_RESERVES.includes(code)
+  || REFUS_RESERVES_PAR_ACTION.some((r) => r.codes.includes(code) && r.prefixes.some((p) => String(nom).startsWith(p)));
 /** Erreur lisible. `code` : « reconnexion », « connexion », « reseau », « refus », « reponse », « adresse », « mode_test ». */
 export class ErreurBase extends Error {
   /** `detail` : le champ « details » d'un refus de la base (ex. « ticket_trop_de_demandes », « favori_cle_inconnue »). */
@@ -96,7 +107,8 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
   // Préférences d'affichage de la personne (colonnes, vues) : elles ne changent aucune donnée lue par les écrans.
   'enregistrer_preference_personne', 'retirer_preference_personne']);
 // Relecture Fable (PR 1158) : sur la porte, seulement les deux lectures connues (la recherche des achats ; la demande d'« état », sur les deux actions qui en ont une).
-const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats'
+// PERF1 · P2 : `compteurs_menu` (les chiffres du menu, lecture seule) : relu chaque minute, il ne doit pas vider les instantanés des écrans.
+const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats' || nom === 'compteurs_menu'
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];
@@ -374,7 +386,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
       r = await appel('POST', `/action/${nom}`, { corps });
     } catch (e) {
       // Un 403 « geste réservé » n'est pas un badge périmé : liste fermée de codes dont le message de la porte est montré.
-      const reserve = e instanceof ErreurBase && e.statut === 403 && REFUS_RESERVES.includes(e.codeServeur);
+      const reserve = e instanceof ErreurBase && e.statut === 403 && refusReserve(nom, e.codeServeur);
       if (!(e instanceof ErreurBase) || (e.code !== 'refus' && !reserve) || !e.messageServeur) throw e;
       const refus = new ErreurBase(e.messageServeur, 'refus', e.statut, e.detail);
       refus.codeServeur = e.codeServeur;

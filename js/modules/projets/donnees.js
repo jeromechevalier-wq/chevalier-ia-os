@@ -150,6 +150,7 @@ export const terminer = (id, { impaye = null } = {}) => regle(id, (p) => P.planT
 export const ajouterFacture = (id, valeurs) => regle(id, (p) => P.planAjouterFacture(p, valeurs, ctx()), 'ajouterFacture');
 export const modifierFacture = (id, factureId, valeurs) => regle(id, (p) => P.planModifierFacture(p, factureId, valeurs, ctx()), 'modifierFacture');
 export const marquerFacturePayee = (id, factureId, options = {}) => regle(id, (p) => P.planMarquerFacturePayee(p, factureId, options, ctx()), 'marquerFacturePayee');
+export const noterFactureEnvoyee = (id, factureId, options = {}) => regle(id, (p) => P.planNoterFactureEnvoyee(p, factureId, options, ctx()), 'noterFactureEnvoyee');
 export const remettreFactureAPayer = (id, factureId) => regle(id, (p) => P.planRemettreFactureAPayer(p, factureId, ctx()), 'remettreFactureAPayer');
 export const abandonnerFacture = (id, factureId, raison) => regle(id, (p) => P.planAbandonnerFacture(p, factureId, raison, ctx()), 'abandonnerFacture');
 export const supprimerFacture = (id, factureId) => regle(id, (p) => P.planSupprimerFacture(p, factureId, ctx()), 'supprimerFacture');

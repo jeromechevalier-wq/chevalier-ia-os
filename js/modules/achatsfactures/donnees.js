@@ -9,6 +9,7 @@
 import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './controles.js';
 import { favorisDeReponse } from './favoris.js';
 import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
+import { compterAExaminer } from './compteur-menu.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
@@ -200,15 +201,7 @@ export function creerDonnees({ client, actions }) {
    * Même lecture que la liste (table `factures`, colonnes nommées) ; renvoie null si la lecture est incomplète (jamais de chiffre inventé). Une erreur de lecture est levée.
    */
   async function compterFacturesAValider() {
-    const vue = vueParId('a-controler');
-    const filtres = filtresBaseDeLaVue(vue);
-    if (filtres) { // cas normal : la base filtre, le nombre = les lignes lues
-      const lue = await valeur(client).lire(TABLE_FACTURES, { colonnes: ['id'], filtres, tri: ['id'] });
-      return lue.tronque ? null : lue.lignes.length;
-    }
-    // Garde-fou « filtres null » : la base ne sait pas filtrer cette vue (ou elle est absente) : jamais `filtres: null`, on lit sans filtre et la vue est appliquée ici.
-    const lue = await valeur(client).lire(TABLE_FACTURES, { colonnes: ['id', 'statut', 'archivee_le'], filtres: [], tri: ['id'] });
-    return lue.tronque || !vue ? null : appliquerVue(lue.lignes, vue).length;
+    return compterAExaminer(valeur(client)); // PERF1 · P2 : la lecture commune à l'écran et au serveur (compteur-menu.js)
   }
 
   /** Fiche rendue par « + Facture » (statut, date d'ajout, archivage) : sert à reconnaître une facture déjà ajoutée. null si elle est introuvable. */

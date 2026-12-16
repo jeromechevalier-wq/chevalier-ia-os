@@ -108,7 +108,7 @@ const AVERTISSEMENTS_IDENTIFIANTS = {
   tva_cle_incorrecte: 'clé du n° de TVA incorrecte, SIREN non déduit',
   tva_siren_invalide: 'SIREN du n° de TVA invalide',
   tva_differente_du_siret: 'n° de TVA différent du SIRET',
-  identifiants_differents: 'SIREN du pied de page différent de celui du n° de TVA',
+  identifiants_differents: 'Deux SIREN différents sur la facture',
   identifiant_ambigu: 'deux numéros possibles sur la facture',
   identite_client_inconnue: 'SIREN du client inconnu : numéro non déduit du texte',
 };

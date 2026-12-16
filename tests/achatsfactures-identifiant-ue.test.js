@@ -38,7 +38,7 @@ describe('1. Le contrôle « SIRET du fournisseur » pour un fournisseur de l\'U
     expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'siren_pied' })).phrase).toBe('SIREN seul : agence à vérifier (lu dans les mentions légales)');
     expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'tva_deduit' })).phrase).toBe('SIREN seul : agence à vérifier (déduit du n° de TVA FR25900000019)');
     expect(controleSiret(extr({ fournisseur: f, origine_identifiant: undefined })).phrase).toBe('SIREN seul : agence à vérifier'); // valeur écrite : phrase d'avant, inchangée
-    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'siren_pied', avertissements: ['identifiants_differents'] })).phrase).toMatch(/pied de page différent de celui du n° de TVA : à vérifier/);
+    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'siren_pied', avertissements: ['identifiants_differents'] })).phrase).toMatch(/Deux SIREN différents sur la facture : à vérifier/);
   });
   test('1.5 la synthèse ne compte pas ce gris comme un point, et la fenêtre « Nos contrôles » le dit', () => {
     const controles = controlerFacture(fac('a'), [], [{ position: 1 }], IDENT);

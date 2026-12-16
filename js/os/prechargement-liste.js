@@ -403,6 +403,7 @@ export const PRECHARGEMENT = {
   ] },
   courrier: { modules: [
     'js/modules/achatscommun/courriel-commun.js',
+    'js/modules/courrier/compteur-menu.js',
     'js/modules/courrier/donnees.js',
     'js/modules/courrier/etat.js',
     'js/modules/courrier/index.js',
@@ -599,6 +600,7 @@ export const PRECHARGEMENT = {
     'js/modules/projets/factures.js',
     'js/modules/projets/fiche-projet.js',
     'js/modules/projets/modeles.js',
+    'js/modules/projets/paiements.js',
     'js/modules/projets/projets.js',
     'js/modules/projets/taches.js',
     'js/os/google-config.js',

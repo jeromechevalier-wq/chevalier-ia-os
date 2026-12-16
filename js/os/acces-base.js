@@ -21,6 +21,12 @@ const reseauSimule = () => {
   return typeof f === 'function' ? f : undefined;
 };
 
+/**
+ * PERF1 · P2 (16/12/2026) : l'appel unique des compteurs du menu (action `compteurs_menu`, js/os/badges.js) est permis partout, SAUF en mode émulateurs où le faux réseau
+ * d'un test doit l'accepter (`window.__accesBase.compteursMenu === true`) : les faux réseaux d'avant ne le connaissent pas et gardent ainsi les lectures module par module.
+ */
+export const compteursServeurPermis = () => !MODE_EMULATEURS || crochet()?.compteursMenu === true;
+
 /** Badge de la session : { jeton, claims }. `forcer` = true demande un badge neuf au serveur de connexion (après avoir reçu l'accès). Lève une erreur lisible sans session. */
 export async function obtenirBadge(forcer = false) {
   const c = crochet();

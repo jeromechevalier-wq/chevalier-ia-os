@@ -28,7 +28,7 @@ export function outilsDesModules(actifs, outils = OUTILS) {
 
 /** Options de l'espace (réglages du CRM du client) -> outils qui n'existent que si l'option est allumée. Le serveur de Jérôme n'y passe pas. */
 export const OUTILS_PAR_OPTION = Object.freeze({
-  suiviPaiements: Object.freeze(['ajouter_facture', 'marquer_facture_payee', 'abandonner_facture']),
+  suiviPaiements: Object.freeze(['ajouter_facture', 'marquer_facture_payee', 'abandonner_facture', 'noter_facture_envoyee', 'modifier_facture']),
 });
 
 /** Retire les outils dont l'option est éteinte. `options` : configuration.options de l'espace (valeurs neutres si rien n'est réglé). */

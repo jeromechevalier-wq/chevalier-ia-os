@@ -215,7 +215,20 @@ function cartesEspace(ctx, etat) {
   const [premiere, ...suite] = sectionEspace(ctx, etat);
   return [premiere, identiteLegaleVisible(ctx) ? carteIdentiteLegale(ctx, etat) : null, ...suite, carteMonAccueil(ctx)].filter(Boolean);
 }
-const SECTIONS_ESPACE_RENDU = { espace: cartesEspace, membres: sectionMembres, modules: sectionModules, deploiement: (ctx, etat) => [sectionDeploiement(ctx, etat)], tests: (ctx, etat) => [sectionMesTests(ctx, etat)], base: (ctx, etat) => [sectionConnexionBase(ctx, etat)] };
+const SECTIONS_ESPACE_RENDU = { espace: cartesEspace, membres: sectionMembres, modules: sectionModules, deploiement: (ctx, etat) => [sectionDeploiement(ctx, etat)], tests: (ctx, etat) => [sectionMesTests(ctx, etat)], base: (ctx, etat) => [sectionConnexionBase(ctx, etat)],
+  'lecture-ia': (ctx, etat) => [sectionLectureIaDifferee(ctx, etat)] };
+
+/** « Lecture IA » (PR R-C2) : son écran se charge à l'ouverture de la section (import()), jamais au démarrage ; un bloc de chargement en attendant, le message d'échec sinon. */
+function sectionLectureIaDifferee(ctx, etat) {
+  const zone = h('div', { dataset: { role: 'lecture-ia-zone' } }, blocChargementEcran());
+  import('./lecture-ia-ecran.js').then((m) => {
+    if (etat.vivant) remplir(zone, m.sectionLectureIa(ctx, etat));
+  }, (e) => {
+    console.warn('Chargement de la lecture IA impossible', e);
+    if (etat.vivant) remplir(zone, blocEchecEcran());
+  });
+  return zone;
+}
 
 // ---------------------------------------------------------------- réglages d'un module (ou d'un groupe de modules)
 
@@ -311,7 +324,7 @@ export function monterReglages(conteneur, segs, ctx) {
   const titreActuel = cible.type === 'espace' ? espaces.find((s) => s.id === cible.id) : items.find((m) => m.id === cible.id);
   if (cible.type === 'espace') {
     contenu.append(h('header', { class: 'page-tete' }, h('div', {}, h('p', { class: 'etiquette', dataset: { nomEspace: 'Réglages de l’espace · ' } }, `Réglages de l’espace · ${c.nomEspace}`), h('h2', { class: 'reglages-titre' }, titreActuel.libelle))));
-    const rendu = SECTIONS_ESPACE_RENDU[cible.id](c, etat);
+    const rendu = SECTIONS_ESPACE_RENDU[cible.id]({ ...c, segs }, etat); // `segs` : le 3e segment de l'adresse choisit l'onglet d'une section qui en a (Lecture IA)
     contenu.append(...rendu);
   } else {
     // Les sections d'un module sont dans son fichier d'écrans, chargé à la demande (js/os/ecrans-differes.js) : on l'attend AVANT de ranger les sections (l'ordre du registre
@@ -338,13 +351,13 @@ export function monterReglages(conteneur, segs, ctx) {
     }
   }
 
-  const lienMenu = (id, libelle, nomIcone, type) => h('a', {
+  const lienMenu = (id, libelle, nomIcone, type, etiquette = null) => h('a', {
     class: 'reglages-menu-lien', href: lien(`reglages/${id}`), dataset: { reglage: id, type },
     'aria-current': cible.id === id ? 'page' : null,
-  }, icone(nomIcone, { taille: 16 }), h('span', {}, libelle));
+  }, icone(nomIcone, { taille: 16 }), h('span', {}, libelle), etiquette ? ' ' : null, etiquette ? h('span', { class: 'reglages-menu-etiquette', dataset: { role: 'etiquette-menu' } }, etiquette) : null);
   const menuListe = h('div', { class: 'reglages-menu-liste', id: 'reglages-menu-liste' },
     h('p', { class: 'reglages-menu-titre' }, 'Espace'),
-    ...espaces.map((s) => lienMenu(s.id, s.libelle, s.icone, 'espace')),
+    ...espaces.map((s) => lienMenu(s.id, s.libelle, s.icone, 'espace', s.etiquette ?? null)),
     items.length ? h('p', { class: 'reglages-menu-titre' }, 'Modules') : null,
     ...items.map((m) => lienMenu(m.id, m.libelle, m.icone, 'module')));
   const boutonMenu = h('button', {
