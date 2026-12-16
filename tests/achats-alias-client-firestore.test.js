@@ -61,6 +61,17 @@ describe('AL.12 porte des alias sur Firestore (émulateur)', { skip: emulateur ?
     assert.deepEqual((await brut('crm_audit_avant', audits[0].id)).avant, { alias: ['STE EXEMPLE 04'] });
   });
 
+  test('MJ10 émulateur : ajouter, modifier et retirer un autre nom laissent `modules_jerome_seul` intact (fiche avant / après)', async () => {
+    const fiche = { ...FICHE(), modules_jerome_seul: ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'] };
+    await db.collection('reglages_maison').doc('ecran').set(fiche);
+    await service().executer(ECRAN, { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE MANOSQUE' });
+    await service().executer(ECRAN, { action: ACTION_RETIRER_ALIAS, nom: 'STE EXEMPLE 04' });
+    const apres = await brut('reglages_maison', 'ecran');
+    assert.deepEqual(apres.modules_jerome_seul, fiche.modules_jerome_seul);
+    assert.deepEqual(apres.modules, fiche.modules);
+    assert.deepEqual({ ...apres, identite_destinataire: { ...apres.identite_destinataire, alias: fiche.identite_destinataire.alias } }, fiche, 'seule la liste des autres noms a changé');
+  });
+
   test('AL.12 émulateur : la fiche change entre la lecture et l\'écriture : 409 alias_liste_changee, rien d\'écrit (ni la fiche, ni le journal)', async () => {
     await db.collection('reglages_maison').doc('ecran').set(FICHE());
     const avecChangement = {
