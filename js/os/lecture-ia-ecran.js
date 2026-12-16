@@ -61,6 +61,8 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
   let liste = null;     // { champ, libelleChamp, entite_id?, nomEntite?, suivi }
   let fiche = null;     // numéro de l'erreur ouverte
   const ouverts = new Map(); // ecart_id → 'acquitter:<geste>' | 'semblables' (ce qui est ouvert sous une carte)
+  const enSuspens = new Set(); // écarts passés en « Autre » gardés en place (grisés) jusqu'à la sortie du champ « Précision » ou la prochaine relecture
+  const gen = { tout: 0, liste: 0, fiche: 0 }; // une réponse qui n'est plus la dernière demandée est ignorée
 
   const zoneBandeau = h('div', { dataset: { role: 'bandeau-alerte' } });
   const zoneFiltres = h('div', { class: 'li-filtres' });
@@ -99,12 +101,14 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
   }
 
   async function toutLire() {
+    const g = ++gen.tout;
+    const dernier = () => vivant() && g === gen.tout;
     remplir(zoneTableau, h('p', { class: 'aide' }, 'Lecture…'));
     try {
-      if ((await client()).estSupabase()) { montrerSupabase(); return; }
-    } catch (e) { if (vivant()) { echecGeneral(e); } return; }
+      if ((await client()).estSupabase()) { if (dernier()) montrerSupabase(); return; }
+    } catch (e) { if (dernier()) { echecGeneral(e); } return; }
     const [taux, registre] = await Promise.all([lireTaux().catch((e) => ({ echec: e })), lireRegistre()]);
-    if (!vivant()) return;
+    if (!dernier()) return;
     if (taux?.echec) { echecGeneral(taux.echec); return; }
     d.taux = taux;
     d.registre = registre;
@@ -127,12 +131,16 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
     boutonActualiser.hidden = true;
   }
   async function relireListe() {
+    const g = ++gen.liste;
+    enSuspens.clear();
     if (!liste) { remplir(zoneListe); return; }
     try {
-      d.liste = await lireListe();
+      const r = await lireListe();
+      if (g !== gen.liste) return; // une demande plus récente est partie : cette réponse est périmée
+      d.liste = r;
       if (vivant()) dessinerListe();
     } catch (e) {
-      if (vivant()) echec(zoneListe, e, () => relireListe());
+      if (vivant() && g === gen.liste) echec(zoneListe, e, () => relireListe());
     }
   }
   async function relireRegistre() {
@@ -189,12 +197,13 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
     const lignes = parF ? trierParFournisseur(t?.taux ?? []) : (t?.taux ?? []);
     const toutZero = lignes.every((l) => !l.nb_ecarts);
     const ligne = (l) => {
-      const ouvrir = () => ouvrirListe({ champ: l.champ, libelleChamp: l.libelle, ...(parF && !estManquant(l.entite) && l.entite?.id ? { entite_id: l.entite.id, nomEntite: nomEntite(l.entite) ?? '' } : {}) });
+      const connu = parF && !estManquant(l.entite) && l.entite?.id;
+      const ouvrir = () => ouvrirListe({ champ: l.champ, libelleChamp: l.libelle, ...(connu ? { entite_id: l.entite.id, nomEntite: nomEntite(l.entite) ?? '' } : {}), ...(parF && !connu ? { inconnu: true } : {}) });
       const nom = parF ? nomEntite(l.entite) : null;
       return h('tr', { class: 'li-ligne', tabindex: '0', dataset: { champ: l.champ, ...(parF && l.entite?.id ? { entite: l.entite.id } : {}) }, onclick: ouvrir,
         onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); ouvrir(); } } },
       parF ? h('td', { class: 'li-col-nom', ...(nom ? { title: nom } : {}), dataset: { role: 'fournisseur' } },
-        nom ? couperNom(nom) : manque(l.entite, 'Fournisseur', 'Fournisseur non reconnu sur ce document.')) : null,
+        nom ? couperNom(nom) : manque(l.entite, 'Fournisseur', TEXTES.fournisseur_inconnu)) : null,
       h('td', {}, l.libelle),
       h('td', { class: 'li-nombre' }, String(l.nb_ecarts ?? 0)),
       h('td', { class: 'li-nombre' }, Number.isInteger(l.nb_lus) ? l.nb_lus.toLocaleString('fr-FR') : manque(null, 'Lus', 'Pas de total de lectures : ce type de lecture n’en déclare pas.')),
@@ -257,12 +266,29 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
     const valeur = (x, vide) => (estManquant(x) ? manque(x, 'Valeur lue') : x === null || x === undefined || x === '' ? h('strong', {}, vide) : h('strong', {}, x));
     const ouvrirCarte = (cle) => { if (ouverts.get(v.ecart_id) === cle) ouverts.delete(v.ecart_id); else ouverts.set(v.ecart_id, cle); dessinerListe(); };
     // Pourquoi : bascule d'un clic ; « Autre » montre la précision (enregistrée à la sortie du champ).
+    const relireTaux = () => lireTaux().then((t) => { d.taux = t; if (vivant()) dessinerTableau(); }, () => {});
     const changerCause = async (cause, precision) => {
       const r = await geste('ecarts_changer_cause', { source_ecart: v.source_ecart, ecart_id: v.ecart_id, cause, cause_attendue: v.cause, ...(precision ? { precision } : {}) });
-      if (r) await Promise.all([relireListe(), lireTaux().then((t) => { d.taux = t; if (vivant()) dessinerTableau(); }, () => {})]);
+      if (!r) return;
+      if (cause === 'autre' && !precision && v.cause !== 'autre') {
+        // « Autre » : la carte reste en place (grisée) pour qu'on tape la précision ; elle suit le filtre à la sortie du champ ou à la prochaine relecture.
+        Object.assign(v, { cause: 'autre', precision_cause: null, compte_dans_taux: false, raison_non_comptee: 'cause_autre' });
+        enSuspens.add(v.ecart_id);
+        dessinerListe();
+        zoneListe.querySelector(`.li-carte[data-ecart="${v.ecart_id}"] [data-role="precision"]`)?.focus();
+        await relireTaux();
+        return;
+      }
+      await Promise.all([relireListe(), relireTaux()]);
     };
     const precision = v.cause === 'autre' ? h('label', { class: 'li-precision' }, 'Précision : ', h('input', { type: 'text', maxlength: 200, value: v.precision_cause ?? '', dataset: { role: 'precision' },
-      onchange: (e) => { const t = e.target.value.trim(); if (t !== (v.precision_cause ?? '')) changerCause('autre', t || null); } })) : null;
+      onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); e.target.blur(); } },
+      onblur: (e) => {
+        if (!e.target.isConnected) return; // la carte vient d'être redessinée : ce n'est pas une sortie du champ
+        const t = e.target.value.trim();
+        if (t !== (v.precision_cause ?? '')) changerCause('autre', t || null);
+        else if (enSuspens.has(v.ecart_id)) relireListe();
+      } })) : null;
     const pourquoi = h('div', { class: 'li-pourquoi' }, h('span', { class: 'li-etiquette' }, 'Pourquoi :'),
       choix([{ code: 'ia_trompee', libelle: 'L’IA s’est trompée' }, { code: 'autre', libelle: 'Autre' }], v.cause, (c) => changerCause(c, null), { role: 'pourquoi-ecart', etiquette: 'Pourquoi' }), precision);
     // Rattacher / semblables : seulement si l'écart n'est pas déjà rattaché.
@@ -313,9 +339,9 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
     }
     const nonCompte = !v.compte_dans_taux ? texteNonCompte(v.raison_non_comptee) : null;
     const correction = [corrigeLe(v), texteParOu(v.par_ou)].filter(Boolean).join(' ');
-    return h('article', { class: `li-carte${v.compte_dans_taux ? '' : ' li-grise'}`, dataset: { ecart: v.ecart_id, cause: v.cause } },
+    return h('article', { class: `li-carte${v.compte_dans_taux ? '' : ' li-grise'}`, dataset: { ecart: v.ecart_id, cause: v.cause, ...(enSuspens.has(v.ecart_id) ? { suspens: 'oui' } : {}) } },
       h('div', { class: 'li-carte-tete' },
-        h('p', {}, h('strong', {}, v.libelle_champ), ' · facture de ', nom ? h('span', { title: nom }, couperNom(nom, 40)) : manque(v.entite, 'Fournisseur'), lu ? ` du ${lu}` : ''),
+        h('p', {}, h('strong', {}, v.libelle_champ), ' · facture de ', nom ? h('span', { title: nom }, couperNom(nom, 40)) : manque(v.entite, 'Fournisseur', TEXTES.fournisseur_inconnu), lu ? ` du ${lu}` : ''),
         v.ouvrir?.route ? h('a', { class: 'bouton bouton-secondaire bouton-petit', href: lien(v.ouvrir.route), dataset: { action: 'voir' } }, 'Voir ›') : null),
       h('p', {}, 'L’IA avait lu ', valeur(v.valeur_lue, '– (rien lu)'), ' → corrigé en ', valeur(v.valeur_humaine, '(vide)')),
       h('p', { class: 'aide' }, 'Lue par l’IA le ', lu ?? manque(v.lu_le, 'Date de lecture'), correction ? ` · ${correction}` : '', ' ', h('span', { class: 'li-ref', dataset: { role: 'ref' } }, reference(v.ecart_id))),
@@ -327,7 +353,8 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
   function dessinerListe() {
     const r = d.liste;
     if (!liste || !r) { remplir(zoneListe); return; }
-    const titre = h('h3', {}, `Les écarts · ${liste.libelleChamp}`, liste.entite_id ? ' · ' : '', liste.entite_id ? h('span', { title: liste.nomEntite }, couperNom(liste.nomEntite, 40)) : '');
+    const titre = h('h3', { dataset: { role: 'titre-liste' } }, `Les écarts · ${liste.libelleChamp}`, liste.entite_id ? ' · ' : '', liste.entite_id ? h('span', { title: liste.nomEntite }, couperNom(liste.nomEntite, 40)) : '',
+      liste.inconnu ? ` · ${TEXTES.tous_fournisseurs_inconnu}` : '');
     if (r.installe === false) { remplir(zoneListe, titre, h('p', { class: 'aide li-non-installe' }, r.message)); return; }
     const c = r.compteurs;
     const vues = estManquant(c)
@@ -385,7 +412,15 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
 
   // ---------------------------------------------------------------- la fiche d'une erreur (panneau sur le côté)
   function fermerFiche() { fiche = null; panneau.hidden = true; remplir(panneau); }
+  /** Les écarts du champ de l'erreur, tous suivis confondus, sur 12 mois : de quoi dire fournisseur, date et valeurs des écarts rattachés. */
+  async function lireRattaches(e) {
+    try {
+      const r = await appeler('ecarts_lire', { type_lecture: TYPE, vue: 'liste', pourquoi: 'toutes', champ: e.champ, suivi: 'tous', ...(e.entite?.id ? { entite_id: e.entite.id } : {}), ...periodePour(12) });
+      return { ecarts: new Map((Array.isArray(r?.ecarts) ? r.ecarts : []).map((v) => [v.ecart_id, v])) };
+    } catch { return { echec: true, ecarts: new Map() }; }
+  }
   async function ouvrirFiche(numero) {
+    const g = ++gen.fiche;
     fiche = numero;
     panneau.hidden = false;
     if (!panneau.childElementCount) remplir(panneau, h('p', { class: 'aide' }, 'Lecture…'));
@@ -399,11 +434,13 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
       }
       return;
     }
-    if (!vivant() || fiche !== numero) return;
-    dessinerFiche(r);
+    if (!vivant() || fiche !== numero || g !== gen.fiche) return;
+    const rattaches = r?.erreur && Array.isArray(r.ecarts) && r.ecarts.length ? await lireRattaches(r.erreur) : { ecarts: new Map() };
+    if (!vivant() || fiche !== numero || g !== gen.fiche) return;
+    dessinerFiche(r, rattaches);
   }
   const boutonFermer = () => h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Fermer la fiche', dataset: { action: 'fermer-fiche' }, onclick: fermerFiche }, icone('x'));
-  function dessinerFiche(r) {
+  function dessinerFiche(r, rattaches = { ecarts: new Map() }) {
     if (r?.installe === false) { remplir(panneau, h('div', { class: 'li-fiche-tete' }, h('h3', {}, 'Erreur connue'), boutonFermer()), h('p', { class: 'aide' }, r.message)); return; }
     const e = r.erreur;
     const zoneForm = h('div', { dataset: { role: 'fiche-formulaire' } });
@@ -461,7 +498,7 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
     const raisonPec = raisonPasPriseEnCompte(e);
     const bouton = (libelle, action, surClic, raison = null) => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action }, disabled: Boolean(raison), title: raison ?? '', onclick: surClic }, libelle);
     const ecarts = Array.isArray(r.ecarts) ? r.ecarts : [];
-    const connus = new Map((d.liste?.ecarts ?? []).map((v) => [v.ecart_id, v]));
+    const connus = rattaches.ecarts;
     remplir(panneau,
       h('div', { class: 'li-fiche-tete' }, h('h3', {}, `E${numero} · ${e.libelle}`), boutonFermer()),
       h('p', { class: 'aide' }, `Factures · champ ${e.libelle_champ} · `, h('span', { title: fournisseur }, couperNom(fournisseur, 40)), ' · ',
@@ -482,15 +519,19 @@ export function sectionLectureIa(ctx, etat = { vivant: true, nettoyages: [] }) {
       ecarts.length ? h('ul', { class: 'li-rattaches' }, ecarts.map((c) => {
         const v = connus.get(c.ecart_id);
         const nom = v ? nomEntite(v.entite) : null;
+        const jour = typeof c.lu_jour === 'string' ? jourMois(c.lu_jour) : null;
+        // Absent de la lecture : « – ⓘ » avec la raison (celle du serveur si l'écart est introuvable).
+        const raison = estManquant(c.lu_jour) ? c.lu_jour.message : rattaches.echec ? TEXTES.rattaches_illisibles : TEXTES.ecart_hors_lecture;
         return h('li', { dataset: { ecart: c.ecart_id } },
-          nom ? h('span', { title: nom }, `${couperNom(nom, 30)} · `) : null,
-          typeof c.lu_jour === 'string' ? jourMois(c.lu_jour) : manque(c.lu_jour, 'Date de lecture'),
-          v ? ` · lu « ${estManquant(v.valeur_lue) ? '–' : v.valeur_lue ?? ''} » → « ${v.valeur_humaine ?? ''} »` : '',
+          v ? [nom ? h('span', { title: nom }, couperNom(nom, 30)) : manque(v.entite, 'Fournisseur', TEXTES.fournisseur_inconnu), ` · ${jour ?? jourMois(v.lu_le) ?? '–'}`,
+            ` · lu « ${estManquant(v.valeur_lue) ? '–' : v.valeur_lue ?? ''} » → « ${v.valeur_humaine ?? ''} »`]
+            : [jour ? `${jour} · ` : '', valeurManquante(raison, 'Écart rattaché')],
           c.objet_id ? [' · ', h('a', { href: lien(`${ROUTE_FACTURE}/${encodeURIComponent(c.objet_id)}`), dataset: { action: 'voir' } }, 'Voir')] : null,
           ' · ', h('button', { type: 'button', class: 'li-lien', dataset: { action: 'retirer' }, onclick: async () => {
             apres(await geste('erreurs_rattacher', { numero, source_ecart: c.source_ecart, ecart_id: c.ecart_id, retirer: true }), 'Écart retiré.');
           } }, 'Retirer'));
-      })) : h('p', { class: 'aide' }, r.message ?? 'Aucun écart rattaché à cette erreur.'));
+      })) : h('p', { class: 'aide' }, r.message ?? 'Aucun écart rattaché à cette erreur.'),
+      r.ecarts_tronques ? h('p', { class: 'aide', dataset: { role: 'cas-coupes' } }, TEXTES.cas_coupes) : null);
   }
 
   toutLire();

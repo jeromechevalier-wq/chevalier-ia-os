@@ -32,6 +32,11 @@ async function ouvrir(page, { mode = 'normal', refus = '', adresseBase, titulair
         E(3, 'siren', 'f2', '', '123456789'), E(4, 'siren', 'f2', '12345678', '123456789'), E(5, 'siren', 'f2', '1234567890', '123456789'),
         E(6, 'ligne_prix_unitaire_ht', 'f2', '100,00 €', '101,00 €', { compte: false, raison: 'non_en_vigueur' }),
       ],
+      // Écarts plus anciens, déjà rattachés à E1 : seule la lecture « tous » (fiche) les rend.
+      anciens: o.mode === 'vide' ? [] : [
+        E(10, 'fournisseur', 'f2', 'Client exemple', 'Dépôt d’essai', { id: '00000010-aaaa-4bbb-8ccc-000000000010', rattache: 1 }),
+        E(11, 'fournisseur', 'f2', 'le nom du destinataire', 'Dépôt d’essai', { id: '00000011-aaaa-4bbb-8ccc-000000000011', rattache: 1 }),
+      ],
       erreurs: o.mode === 'vide' ? [] : [
         { numero: 1, libelle: 'Fournisseur lu = destinataire', champ: 'fournisseur', entite: null, statut: 'reapparue', nb_recidives: 1, detectee_le: '2026-12-02', nb_cas: 3, nb_cas_apres: 2,
           correctif: { type: 'code', ref: 'PR 1200', description: 'le nom du destinataire n’est plus pris pour le fournisseur' }, mis_en_ligne_le: '2026-12-05', prise: null,
@@ -82,9 +87,11 @@ async function ouvrir(page, { mode = 'normal', refus = '', adresseBase, titulair
           return rep({ ok: true, installe: true, par: c.par, taux: lignes });
         }
         if (nom === 'ecarts_lire' && c.vue === 'liste') {
-          const garde = S.ecarts.filter((e) => e.champ === c.champ && (!c.entite_id || e.entite === c.entite_id)
+          if (window.__retard?.[c.champ]) await new Promise((r) => setTimeout(r, window.__retard[c.champ]));
+          const source = c.suivi === 'tous' ? [...S.ecarts, ...S.anciens] : S.ecarts;
+          const garde = source.filter((e) => e.champ === c.champ && (!c.entite_id || e.entite === c.entite_id)
             && (c.pourquoi === 'toutes' || (c.pourquoi === 'ia_trompee' ? e.cause === 'ia_trompee' : e.cause !== 'ia_trompee')));
-          const vus = garde.filter((e) => (c.suivi === 'traites' ? traite(e) : !traite(e)));
+          const vus = c.suivi === 'tous' ? garde : garde.filter((e) => (c.suivi === 'traites' ? traite(e) : !traite(e)));
           return rep({ ok: true, installe: true, suivi_installe: true, suivi: c.suivi, compteurs: { a_regarder: garde.filter((e) => !traite(e)).length, traites: garde.filter(traite).length },
             ecarts: vus.map(ligne), tronquee: false, ...(vus.length ? {} : { message: 'Aucune correction sur cette période.' }) });
         }
@@ -215,24 +222,25 @@ test('RC2-4 liste « À regarder (2) » ; « Ignoré » + phrase → « Traités
   await expect(liste(page).locator('[data-role="liste-vide"]')).toHaveText('Aucun écart traité sur cette période.');
 });
 
-test('RC2-5 « Autre » : la précision s’affiche et s’enregistre ; « L’IA s’est trompée » la retire de la liste, « Toutes » la remontre grisée', async ({ page }, info) => {
+test('RC2-5 « Autre » : la carte reste en place, grisée, pour taper la précision ; à la sortie du champ, la précision part et la carte suit le filtre', async ({ page }, info) => {
   await ouvrir(page);
   await tableau(page).locator('tr[data-champ="fournisseur"]').click();
   const carte = liste(page).locator('.li-carte').first();
   await carte.locator('[data-role="pourquoi-ecart"] [data-choix="autre"]').click();
-  // Filtre « L'IA s'est trompée » (par défaut) : la carte passée en « Autre » quitte la liste.
-  await expect(liste(page).locator('.li-carte')).toHaveCount(1);
-  await section(page).locator('[data-role="filtre-pourquoi"]').selectOption('toutes');
+  // Filtre « L'IA s'est trompée » (par défaut) : la carte passée en « Autre » reste là, grisée, jusqu'à la sortie du champ « Précision ».
   const autre = liste(page).locator('.li-carte[data-cause="autre"]');
   await expect(autre).toHaveCount(1);
+  await expect(liste(page).locator('.li-carte')).toHaveCount(2);
   await expect(autre).toHaveClass(/li-grise/);
   await expect(autre.locator('[data-role="non-compte"]')).toHaveText('ne compte pas : « Autre »');
+  await expect(autre.locator('[data-role="precision"]')).toBeFocused();
+  expect((await appels(page, 'ecarts_changer_cause'))[0]).toMatchObject({ cause: 'autre', cause_attendue: 'ia_trompee' });
   await autre.locator('[data-role="precision"]').fill('photo floue');
+  await capturer(page, info, 'RC2-5-autre');
   await autre.locator('[data-role="precision"]').blur();
   await expect.poll(async () => (await appels(page, 'ecarts_changer_cause')).at(-1)).toMatchObject({ cause: 'autre', precision: 'photo floue', cause_attendue: 'autre' });
-  await expect(liste(page).locator('.li-carte[data-cause="autre"] [data-role="precision"]')).toHaveValue('photo floue');
-  expect((await appels(page, 'ecarts_changer_cause'))[0]).toMatchObject({ cause: 'autre', cause_attendue: 'ia_trompee' });
-  await capturer(page, info, 'RC2-5-autre');
+  await expect(liste(page).locator('.li-carte')).toHaveCount(1);
+  await expect(liste(page).locator('.li-carte[data-cause="autre"]')).toHaveCount(0);
 });
 
 test('RC2-6 « Écarts semblables » (2 cochés) puis « Rattacher à E2 » : les 3 écarts passent dans « Traités », « Rattaché à E2 », sans bouton d’acquittement', async ({ page }, info) => {
@@ -271,8 +279,14 @@ test('RC2-7 fiche E1 revenue : frise, bandeau ; « Pris en compte » éteint le 
   ]);
   await expect(fiche(page).locator('[data-role="bandeau-fiche"]')).toHaveText('Cette erreur est revenue après sa correction du 05/12.');
   await expect(fiche(page).locator('[data-role="statut"]')).toHaveText('▲ Revenue (1 fois)');
-  await expect(fiche(page).locator('.li-rattaches li')).toHaveCount(3);
-  await expect(fiche(page).locator('.li-rattaches li').last().locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  // Écarts rattachés : fournisseur · date · valeurs (lus par la fiche, hors de la liste affichée) ; l'écart sorti de l'historique : « – ⓘ ».
+  const rattaches = fiche(page).locator('.li-rattaches li');
+  await expect(rattaches).toHaveCount(3);
+  await expect(rattaches.nth(0)).toContainText('Dépôt d’essai · 03/12 · lu « Client exemple » → « Dépôt d’essai »');
+  await expect(rattaches.nth(1)).toContainText('Dépôt d’essai · 11/12 · lu « le nom du destinataire » → « Dépôt d’essai »');
+  await expect(rattaches.nth(2).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(rattaches.nth(2).locator('[data-action="voir"]')).toHaveCount(0);
+  expect((await appels(page, 'ecarts_lire')).find((x) => x.suivi === 'tous')).toMatchObject({ vue: 'liste', champ: 'fournisseur', pourquoi: 'toutes' });
   await fiche(page).locator('[data-action="pris-en-compte"]').click();
   await fiche(page).locator('[data-role="phrase"]').fill('on attend la prochaine version');
   await fiche(page).locator('[data-action="enregistrer-geste"]').click();
@@ -359,4 +373,21 @@ test('RC2-12 un refus 403 du serveur dit son message (jamais « Reconnecte-toi �
   await expect(page.locator('#toasts')).toContainText('Accès à la base refusé.');
   await expect(page.locator('#toasts')).not.toContainText('Reconnecte');
   await expect(liste(page).locator('.li-carte')).toHaveCount(2);
+});
+
+test('RC2-13 une réponse périmée est ignorée : un clic rapide sur une autre ligne garde la dernière liste ; ligne « fournisseur non reconnu » = tous les fournisseurs', async ({ page }) => {
+  await ouvrir(page);
+  await page.evaluate(() => { window.__retard = { fournisseur: 800 }; });
+  await tableau(page).locator('tr[data-champ="fournisseur"]').click();
+  await tableau(page).locator('tr[data-champ="siren"]').click();
+  await expect(liste(page).locator('[data-role="titre-liste"]')).toHaveText('Les écarts · SIREN');
+  await expect(liste(page).locator('.li-carte')).toHaveCount(3);
+  await page.waitForTimeout(1000); // la réponse lente du « Fournisseur » arrive après : elle ne remplace rien
+  await expect(liste(page).locator('[data-role="titre-liste"]')).toHaveText('Les écarts · SIREN');
+  await expect(liste(page).locator('.li-carte')).toHaveCount(3);
+  await page.evaluate(() => { window.__retard = null; });
+  await section(page).locator('[data-role="voir-par"] [data-choix="fournisseur"]').click();
+  await tableau(page).locator('tr:not([data-entite])[data-champ="siren"]').click();
+  await expect(liste(page).locator('[data-role="titre-liste"]')).toHaveText('Les écarts · SIREN · tous les fournisseurs (le fournisseur n’a pas été reconnu)');
+  expect((await appels(page, 'ecarts_lire')).at(-1)).not.toHaveProperty('entite_id');
 });

@@ -8,6 +8,8 @@ import {
   raisonPasPriseEnCompte, peutRouvrir, reference, texteParOu,
 } from '../js/os/lecture-ia-logique.js';
 import { refusReserve, REFUS_RESERVES } from '../js/os/supabase.js';
+import { ROUTE_FACTURE } from '../js/os/lecture-ia-logique.js';
+import { DECLARATIONS } from '../functions/src/base/ecarts-lecture-declarations.js';
 
 const manquant = (raison, message = 'Une raison.') => ({ valeur: null, raison, message });
 
@@ -107,6 +109,23 @@ test('RC2-L9 frise : détectée, corrigée, revenue, prise en compte ; correctif
   assert.equal(sansDate[1].manque, 'Date non notée.');
   assert.equal(sansDate[1].noterDate, true);
   assert.equal(sansDate[2].texte, 'Ignorée le 06/12');
+  // « Noter la date » seulement si le serveur dit « mise_en_ligne_inconnue » ; le texte est toujours le sien ; un correctif plus ancien sans date : ni « – ⓘ » ni bouton.
+  const autreRaison = frise({ erreur: { detectee_le: '2026-12-02', nb_cas: 1, mis_en_ligne_le: manquant('correctif_non_note', 'Aucun correctif noté.') },
+    gestes: [{ geste: 'correctif_note', quand: '2026-12-05T08:00:00Z', mis_en_ligne_le: null }] });
+  assert.equal(autreRaison[1].manque, 'Aucun correctif noté.');
+  assert.equal(autreRaison[1].noterDate, false);
+  const deux = frise({ erreur: { detectee_le: '2026-12-02', nb_cas: 1, mis_en_ligne_le: manquant('mise_en_ligne_inconnue', 'Date non notée.') },
+    gestes: [{ geste: 'correctif_note', quand: '2026-12-04T08:00:00Z', mis_en_ligne_le: null }, { geste: 'correctif_note', quand: '2026-12-05T08:00:00Z', mis_en_ligne_le: null }] });
+  assert.equal(deux[1].texte, 'Correctif noté le 04/12');
+  assert.equal(deux[1].manque, undefined);
+  assert.equal(deux[1].noterDate, undefined);
+  assert.equal(deux[2].noterDate, true);
+  const corrige = frise({ erreur: { detectee_le: '2026-12-02', nb_cas: 1, mis_en_ligne_le: '2026-12-05' }, gestes: [{ geste: 'correctif_note', quand: '2026-12-05T08:00:00Z', mis_en_ligne_le: null }] });
+  assert.equal(corrige[1].manque, undefined);
+});
+
+test('RC2-L13 la route « Voir » écrite dans l’écran est celle que déclare le serveur pour une facture', () => {
+  assert.equal(ROUTE_FACTURE, DECLARATIONS.facture_achat.ouvrir.route);
 });
 
 test('RC2-L10 « Pris en compte » grisé avec sa raison ; « Rouvrir » seulement si ignorée ou corrigée', () => {

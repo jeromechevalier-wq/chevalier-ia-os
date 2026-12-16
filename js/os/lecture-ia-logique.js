@@ -30,6 +30,11 @@ export const TEXTES = Object.freeze({
   lecture_impossible: 'La lecture n’a pas pu être faite.',
   supabase: 'Pas de mesure ici : la lecture des factures de cet espace ne passe pas par la porte de la base.',
   liste_coupee: 'Liste coupée à 200 écarts : resserre la période.',
+  cas_coupes: 'Liste coupée : seuls les 200 cas les plus récents sont montrés.',
+  fournisseur_inconnu: 'Fournisseur non reconnu sur ce document.',
+  tous_fournisseurs_inconnu: 'tous les fournisseurs (le fournisseur n’a pas été reconnu)',
+  ecart_hors_lecture: 'Cet écart n’est pas dans les corrections des 12 derniers mois.',
+  rattaches_illisibles: 'Les écarts rattachés n’ont pas pu être lus : réessaie avec « Actualiser ».',
   pas_assez: 'Pas assez de données',
   aide_en_ligne: 'Le jour où le correctif tourne pour de vrai, pas le jour de la fusion. Sans date, l’erreur reste « ouverte ».',
 });
@@ -200,9 +205,10 @@ export function frise(fiche) {
       const ref = g.correctif_ref ? ` · ${g.correctif_ref}` : '';
       if (g.mis_en_ligne_le) etapes.push({ symbole: '✓', texte: `Corrigée, en ligne le ${jourMois(g.mis_en_ligne_le)}${ref}${phrase}`, geste: g.geste });
       else {
-        const enVigueur = i === dernierCorrectif && estManquant(e.mis_en_ligne_le);
-        etapes.push({ symbole: '✓', texte: `Correctif noté le ${j}${ref}${phrase} · En ligne le :`, geste: g.geste,
-          manque: estManquant(e.mis_en_ligne_le) ? e.mis_en_ligne_le.message : 'Date de mise en ligne non notée.', noterDate: enVigueur });
+        // Le « – ⓘ » et « Noter la date » ne valent que pour le correctif en vigueur, quand le SERVEUR dit que sa date manque (son message, jamais un texte inventé).
+        const manqueDate = i === dernierCorrectif && estManquant(e.mis_en_ligne_le) ? e.mis_en_ligne_le : null;
+        etapes.push({ symbole: '✓', texte: `Correctif noté le ${j}${ref}${phrase}${manqueDate ? ' · En ligne le :' : ''}`, geste: g.geste,
+          ...(manqueDate ? { manque: manqueDate.message, noterDate: manqueDate.raison === 'mise_en_ligne_inconnue' } : {}) });
       }
     } else if (g.geste === 'reapparue') {
       const c = cycles[revenues];
