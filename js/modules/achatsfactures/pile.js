@@ -208,7 +208,7 @@ export function creerPile(zone, { surCompteur = () => {}, surFacture = () => {},
    */
   function decider(action) {
     if (!vivant || occupe || ecriture || !courant?.lue) return 'attends';
-    const bouton = zone.querySelector(`[data-bloc="decision"] [data-action="${action}"]`);
+    const bouton = zone.querySelector(`[data-bloc="decision"] [data-action="${action === 'refuser' ? 'rejeter' : action}"]`); // spec 10 (PR 10c) : la touche R ouvre « ✕ Rejeter »
     if (!bouton || bouton.disabled) return 'impossible';
     bouton.click();
     return 'fait';

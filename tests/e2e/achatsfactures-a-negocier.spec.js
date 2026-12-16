@@ -214,7 +214,7 @@ test('F1 bandeau rouge : sous le titre, sur toute la largeur ; titre, phrase ave
   const [rb, rg] = await Promise.all([b.boundingBox(), page.locator('[data-role="examiner-grille"]').boundingBox()]);
   expect(rb.y + rb.height).toBeLessThanOrEqual(rg.y + 1);
   expect(rb.width).toBeGreaterThan(rg.width - 4);
-  await expect(page.locator('[data-bloc="decision"] [data-action="refuser"]')).toBeEnabled(); // la facture n'est jamais bloquée
+  await expect(page.locator('[data-bloc="decision"] [data-action="rejeter"]')).toBeEnabled(); // la facture n'est jamais bloquée
   expect(await sansDefilementHorizontal(page)).toBe(true);
   const lues = await page.evaluate(() => window.__requetes.filter((r) => r.chemin.endsWith('/v_lignes_prix_reference')).map((r) => r.requete.facture_id));
   expect(lues.length).toBeGreaterThan(0);
@@ -268,7 +268,7 @@ test('F2 « À négocier » : le geste de la porte part, le bandeau devient oran
   await expect(b.locator('[data-action="accepter-prix"]')).toBeVisible();
   await expect(b.locator('[data-action="a-negocier"]')).toHaveCount(0);
   expect(await texteDe(b.locator('[data-role="lettre-utilisee"]'))).toMatch(/A\s*Établissements Marchand Matériaux du Sud/);
-  await expect(page.locator('[data-bloc="decision"] [data-action="refuser"]')).toBeEnabled();
+  await expect(page.locator('[data-bloc="decision"] [data-action="rejeter"]')).toBeEnabled();
   await capturer(page, info, 'F2-bandeau-orange-a-negocier');
 });
 test('F2 cas d’erreur : la porte refuse (la ligne n’est plus au-dessus du prix) → sa phrase sous le bandeau, rien ne change, la page se relit', async ({ page }, info) => {
@@ -276,7 +276,7 @@ test('F2 cas d’erreur : la porte refuse (la ligne n’est plus au-dessus du pr
   await bandeaux(page).locator('[data-action="a-negocier"]').click();
   await expect(page.locator('[data-erreur="prix"]')).toHaveText('Le prix de la facture a changé depuis l’affichage : recharge la page.');
   await expect(bandeaux(page).first()).toHaveAttribute('data-genre', 'rouge');
-  await expect(page.locator('[data-bloc="decision"] [data-action="refuser"]')).toBeEnabled();
+  await expect(page.locator('[data-bloc="decision"] [data-action="rejeter"]')).toBeEnabled();
   await capturer(page, info, 'F2-cas-erreur-refus-de-la-porte');
 });
 test('F2 le nombre jaune « Négociations » (fournisseurs, lus dans v_negociations) est recompté sans recharger après « À négocier » ; plus de lecture de v_negociations_a_traiter (N5)', async ({ page }) => {
@@ -377,7 +377,7 @@ test('F5 « Contrôle du prix en cours… » garde la place du bandeau (une lign
   await ouvrir(page, { prixRetenu: true });
   await expect.poll(() => page.evaluate(() => (window.__attentesPrix ?? []).length)).toBe(1);
   await expect(page.locator('[data-bloc="lignes"] tbody tr')).toHaveCount(2);
-  await expect(page.locator('[data-bloc="decision"] [data-action="refuser"]')).toBeEnabled();
+  await expect(page.locator('[data-bloc="decision"] [data-action="rejeter"]')).toBeEnabled();
   await expect(bandeaux(page)).toHaveCount(0);
   const attente = page.locator('[data-role="controle-prix-en-cours"]');
   await expect(attente).toHaveText('Contrôle du prix en cours…');
@@ -492,7 +492,7 @@ test('F9 base SANS la migration 052 (v_discussions absente) : bandeau rouge util
   await b.locator('[data-action="a-negocier"]').click();
   await expect(page.locator('[data-erreur="prix"]')).toHaveText(/pas encore installé dans la base de cette maison.*accepter le nouveau prix/);
   await expect(page.locator('[data-bloc="lignes"] tbody tr')).toHaveCount(2);
-  await expect(page.locator('[data-bloc="decision"] [data-action="refuser"]')).toBeEnabled();
+  await expect(page.locator('[data-bloc="decision"] [data-action="rejeter"]')).toBeEnabled();
   await capturer(page, info, 'F9-base-sans-052');
   await page.evaluate(() => { window.__mode.refus = null; });
   await b.locator('[data-action="accepter-prix"]').click();

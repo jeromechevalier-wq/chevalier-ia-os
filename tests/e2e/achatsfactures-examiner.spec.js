@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete, IBAN_D, IBAN_E } from '../_donnees-achatsfactures.js';
+import { rejeter } from './_rejet.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -87,10 +88,11 @@ async function poserFauxReseau(page, options = {}) {
           return rep({ code: 'iban_faux_ailleurs_non_confirme', message: 'Cet IBAN a été déclaré faux pour un autre fournisseur : relis la facture, lis son avertissement et réponds-y avant d’accepter.' }, 409);
         }
       }
-      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
-        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
-        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
+        const ancien = decision ? ['/validation', geste[1] === 'rejeter_facture' ? { facture_id: corps.facture_id, decision, motif: corps.phrase || corps.motif_type } : { ...corps, decision }]
+          : ['/actions', geste[1] === 'annuler_rejet_facture' ? { facture_id: corps.facture_id, motif: corps.phrase, action: 'rouvrir' } : { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
         const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
         if (r.ok) return r;
         const j = await r.json().catch(() => ({}));
@@ -428,24 +430,22 @@ test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Nouvelles 
   await expect(entreeMenu).toHaveAttribute('data-compteur', String(avant - 1));
 });
 
-test('A1-13 E4 refuser un doublon : motif proposé ; si le serveur refuse, la fenêtre reste ouverte avec son message', async ({ page }, info) => {
+test('A1-13 E4 rejeter un doublon (spec 10, PR 10c) : si le serveur refuse, la fenêtre reste ouverte avec son message et la saisie', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a14', { refusValidation: 'Cette facture a déjà été traitée par une autre personne.' });
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="refuser-doublon"]').click();
-  const fenetre = page.getByRole('dialog');
-  await expect(fenetre.locator('[data-champ="motif"]')).toHaveValue(/Doublon/);
-  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  const fenetre = await rejeter(page, { zone: bloc(page, 'decision'), motif: 'doublon', phrase: '' });
+  await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('Le rejet n’a pas pu être enregistré. Réessaie.');
   await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('déjà été traitée par une autre personne');
   await expect(fenetre).toBeVisible(); // la fenêtre reste ouverte, le motif est gardé
-  await expect(fenetre.locator('[data-champ="motif"]')).toHaveValue(/Doublon/);
+  await expect(fenetre.locator('input[data-motif="doublon"]')).toBeChecked();
   await capturer(page, info, 'E4-refus-serveur');
   await page.evaluate(() => { window.__faux.refusValidation = ''; });
-  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  await fenetre.getByRole('button', { name: 'Rejeter la facture' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Refusée');
-  const corps = await decisionsPorte(page);
-  expect(corps.at(-1)).toMatchObject({ facture_id: 'a14', decision: 'refuser' });
-  expect(Object.keys(corps.at(-1)).sort()).toEqual(['decision', 'facture_id', 'motif']);
+  await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a14').statut)).toBe('refusee');
+  const corps = (await appelsPorte(page)).filter((a) => a.chemin === '/action/rejeter_facture').map((a) => a.corps);
+  expect(corps.at(-1)).toMatchObject({ facture_id: 'a14', motif_type: 'doublon', phrase: null, ancien_statut_vu: 'a_valider' });
+  await expect(page).not.toHaveURL(/examiner\/a14$/); // la facture suivante (ou la liste) s'ouvre
 });
 
 /** a2 avec un numéro relu sur l'image de la facture : seule alerte « orange » qui reste côté SIRET depuis que l'annuaire n'est plus consulté (12/12/2026). */
@@ -594,7 +594,7 @@ test('E7c chantiers et agences illisibles : refuser reste possible, accepter non
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-etat="listes-illisibles"]')).toBeVisible();
   await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
-  await expect(decision.locator('[data-action="refuser"]')).toBeEnabled();
+  await expect(decision.locator('[data-action="rejeter"]')).toBeEnabled();
 });
 
 test('E8 « + Facture » : un fichier qui n\'est pas un PDF est refusé avant l\'envoi ; un PDF part en multipart (champ « fichier ») par les actions', async ({ page }, info) => {
@@ -782,16 +782,14 @@ test('A1-12 base Supabase : « Accepter » part par le webhook « validation » 
   await capturer(page, info, 'A1-12-supabase-acceptee');
 });
 
-test('A1-12 base Supabase : « Refuser » part par le webhook « validation » avec un ticket ; zéro appel à la porte /action', async ({ page }) => {
+test('A1-12 base Supabase : « Rejeter » (spec 10) part en ancien refus par le webhook « validation » avec un ticket, motif écrit en texte ; zéro appel à la porte /action', async ({ page }) => {
   await ouvrirExaminer(page, 'a14', SUPABASE());
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="refuser-doublon"]').click();
-  const fenetre = page.getByRole('dialog');
-  await expect(fenetre.locator('[data-champ="motif"]')).toHaveValue(/Doublon/);
-  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  await rejeter(page, { zone: bloc(page, 'decision'), motif: 'doublon', phrase: '' });
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Refusée');
+  await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a14').statut)).toBe('refusee');
   const corps = await appelsVers(page, '/validation');
+  expect(corps[0].motif).toBe('Doublon');
   expect(corps).toHaveLength(1);
   expect(corps[0]).toMatchObject({ facture_id: 'a14', decision: 'refuser' });
   expect(await authsVers(page, '/validation')).toEqual(['Bearer ticket-essai']);
@@ -834,7 +832,7 @@ for (const [mode, options] of [['porte (Cloud SQL)', RETARD], ['Supabase (webhoo
     await page.getByRole('dialog').locator('[data-champ="motif"]').fill('Erreur de saisie');
     await page.getByRole('dialog').getByRole('button', { name: 'Rouvrir' }).click();
     await expect(page.locator('[data-role="statut"]')).toHaveText('À valider', { timeout: 500 });
-    await expect(decision.locator('[data-action="refuser"]')).toBeVisible();
+    await expect(decision.locator('[data-action="rejeter"]')).toBeVisible();
     await expect(decision.locator('[data-action="rouvrir"]')).toHaveCount(0);
     await sansRechargement(page);
   });
@@ -855,17 +853,18 @@ test('A30 accepter (page Examiner seule, service en retard) : statut et décisio
   await sansRechargement(page);
 });
 
-test('A30 refuser (page Examiner seule, service en retard) : statut et motif à jour sans rechargement', async ({ page }) => {
+test('A30 rejeter (spec 10, page Examiner seule, service en retard) : la facture suivante s’ouvre sans rechargement ; rouverte plus tard, elle est rejetée', async ({ page }) => {
   await ouvrirExaminer(page, 'a14', RETARD);
   await versVerifications(page);
   await poserMarque(page);
-  await bloc(page, 'decision').locator('[data-action="refuser-doublon"]').click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Refuser' }).click();
+  await rejeter(page, { zone: bloc(page, 'decision'), motif: 'doublon', phrase: '' });
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Refusée', { timeout: 500 });
-  await expect(bloc(page, 'decision')).toContainText('Doublon');
+  await expect(page).not.toHaveURL(/examiner\/a14$/);
+  await expect(page.locator('.toast').filter({ hasText: 'rejetée' })).toBeVisible();
   await page.waitForTimeout(1300);
+  await page.evaluate(() => { location.hash = location.hash.replace(/achatsfactures\/.*$/, 'achatsfactures/examiner/a14'); });
   await expect(page.locator('[data-role="statut"]')).toHaveText('Refusée');
+  await expect(bloc(page, 'decision')).toContainText('doublon');
   await sansRechargement(page);
 });
 
@@ -1436,7 +1435,7 @@ test('5.7 « Refuser » n’est pas rouge ; « Accepter » éteint est gris plei
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a3');
   const decision = bloc(page, 'decision');
-  const refuser = decision.locator('[data-action="refuser"]');
+  const refuser = decision.locator('[data-action="rejeter"]'); // spec 10 (PR 10c) : « ✕ Rejeter » à la place de « Refuser »
   await expect(refuser).toHaveClass(/bouton-secondaire/);
   await expect(refuser).not.toHaveClass(/bouton-danger/);
   expect(await refuser.evaluate((e) => getComputedStyle(e).color)).not.toBe(await couleurDe(page, '--retard'));
@@ -1787,11 +1786,11 @@ test('N-e2e-2 A13 l\'écran Examiner d\'un document qui n\'est pas une facture :
   await controles.scrollIntoViewIfNeeded();
   await capturer(page, info, 'A13-examiner-pas-une-facture');
 });
-test('N-e2e-3 A13 le document reste traitable : aucune alerte à justifier, « Refuser » est là', async ({ page }, info) => {
+test('N-e2e-3 A13 le document reste traitable : aucune alerte à justifier, « Rejeter » est là', async ({ page }, info) => {
   await ouvrirListe(page, { factures: avecDocumentNonFacture() });
   await page.locator('article[data-facture="nf1"]').click({ position: { x: 150, y: 20 } });
   await expect(page).toHaveURL(/\/nf1$/);
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
-  await expect(bloc(page, 'decision').getByRole('button', { name: 'Refuser' })).toBeVisible();
+  await expect(bloc(page, 'decision').getByRole('button', { name: 'Rejeter' })).toBeVisible();
   await capturer(page, info, 'A13-decision');
 });

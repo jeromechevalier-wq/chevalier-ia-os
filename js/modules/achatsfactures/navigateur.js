@@ -15,11 +15,14 @@ export function idsAValider(liste, texteTri = '') {
   return trier(aValider, retenu).map((f) => f.id);
 }
 
-/** Le navigateur autour de `id` : { position, total, precedent(), suivant() } ; null si la facture n'est pas dans la liste des factures à valider. `aller(id)` ouvre une facture. */
+/**
+ * Le navigateur autour de `id` : { position, total, precedent(), suivant(), ids } ; null si la facture n'est pas dans la liste des factures à valider. `aller(id)` ouvre une facture.
+ * `ids` (spec 10, PR 10c) : la liste dans son ordre, gardée pour ouvrir la facture suivante après un rejet (rejet-logique.js, `factureApresRejet`).
+ */
 export function navigationAutour(ids, id, aller) {
   const i = ids.indexOf(id);
   if (i < 0) return null;
-  return { position: i + 1, total: ids.length, precedent: () => aller(ids[i - 1]), suivant: () => aller(ids[i + 1]) };
+  return { position: i + 1, total: ids.length, precedent: () => aller(ids[i - 1]), suivant: () => aller(ids[i + 1]), ids: Object.freeze([...ids]) };
 }
 
 /** Lit la liste (la même lecture que l'écran Factures) puis rend le navigateur ; null si rien à montrer. Une lecture en échec ne bloque jamais la page : pas de navigateur. */

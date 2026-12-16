@@ -332,13 +332,14 @@ export function controleDoublon(f, autres) {
   if (numero) {
     const memes = candidates.filter((a) => (a.numero_normalise ?? numeroNormalise(a.numero)) === numero);
     const acceptee = memes.find((a) => a.statut === 'acceptee');
-    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${acceptee.numero ?? numero} déjà accepté` };
-    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${memes[0].numero ?? numero} aussi à valider` };
+    // Spec 10, PR 10c (C6) : `autreId` = la facture trouvée (l'écran l'envoie comme original d'un rejet « Doublon ») ; `etat` et `phrase` ne changent pas.
+    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${acceptee.numero ?? numero} déjà accepté`, autreId: acceptee.id };
+    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${memes[0].numero ?? numero} aussi à valider`, autreId: memes[0].id };
     return { ...base, etat: 'ok', phrase: 'Aucun' };
   }
   if (f.montant_ttc != null && f.date_facture) {
     const m = candidates.find((a) => a.montant_ttc != null && Math.round(a.montant_ttc * 100) === Math.round(f.montant_ttc * 100) && a.date_facture === f.date_facture);
-    if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même TTC et même date que le n° ${m.numero ?? 'sans numéro'}` };
+    if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même TTC et même date que le n° ${m.numero ?? 'sans numéro'}`, autreId: m.id };
   }
   return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : n° de facture non lu' };
 }

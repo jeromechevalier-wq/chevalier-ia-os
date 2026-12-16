@@ -210,6 +210,7 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
       'reconnaitre_iban', 'retirer_iban_reconnu', // + 093 (A2-2 : les deux portes, sans bouton avant A2-3)
       'ajouter_note_article_reference', 'changer_unite_reference', // + 097 (C3-2a : notes et unité de la fiche d'un article interne)
       'affecter_facture', // + AF3b (étape « Chantiers » de la fiche d'une facture, porte seulement)
+      'rejeter', 'annuler_rejet', // + 113 (spec 10, écran PR 10c : rejeter une facture, annuler le rejet ; porte seulement)
     ]); // + 052 + 053 (voir AN-A1)
   });
 

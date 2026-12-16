@@ -66,6 +66,7 @@ export async function poserFauxReseau(page, options = {}) {
       if (!v) return true;
       if (v.startsWith('eq.')) return String(l[k]) === v.slice(3);
       if (v.startsWith('neq.')) return String(l[k]) !== v.slice(4);
+      if (v.startsWith('in.(')) return v.slice(4, -1).split(',').map((x) => x.replace(/^"|"$/g, '')).includes(String(l[k])); // spec 10 (PR 10c) : numéros des factures rejetées comme doublon
       return true;
     }));
     const trier = (lignes, u) => (u.searchParams.get('order')?.startsWith('created_at.asc') ? [...lignes].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at))) : lignes);
@@ -96,6 +97,29 @@ export async function poserFauxReseau(page, options = {}) {
       }
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
+      // Spec 10, PR 10c : rejeter et annuler le rejet (migration 113), la règle de la porte en petit (statut vu, déjà rejetée, retour à l'état d'avant).
+      // `faux.refusRejet` / `faux.refusAnnulation` : la porte refuse ({ code, message }) ; `faux.rejets` : les factures rejetées comme doublon (vue factures_rejets, `original_de`).
+      if ((u.pathname === '/action/rejeter_facture' || u.pathname === '/action/annuler_rejet_facture') && init.method === 'POST' && !init.interne) {
+        for (const a of [...faux.attentes]) if (a.chemin === u.pathname) await a.promesse; // réponse retenue par le test
+        const fr = faux.factures.find((x) => x.id === corps.facture_id);
+        if (!fr) return rep({ code: 'facture_introuvable', message: 'Facture introuvable.' }, 404);
+        if (u.pathname === '/action/rejeter_facture') {
+          if (faux.refusRejet) return rep({ ok: false, ...faux.refusRejet }, 409);
+          if (fr.statut === 'refusee') return rep({ code: 'deja_rejetee', message: 'Cette facture est déjà rejetée.' }, 409);
+          if (fr.statut !== corps.ancien_statut_vu) return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
+          (faux.rejetsRecus ??= []).push(structuredClone(corps));
+          const avant = fr.statut;
+          Object.assign(fr, { avant_rejet: avant, statut: 'refusee', motif_refus: corps.phrase ? `${corps.motif_type} : ${corps.phrase}` : corps.motif_type, date_decision: maintenant(), decide_par: 'test@exemple.example' });
+          return rep({ ok: true, statut: 'refusee', ancien_statut: avant, suivis_en_cours: 0 });
+        }
+        if (faux.refusAnnulation) return rep({ ok: false, ...faux.refusAnnulation }, 409);
+        if (fr.statut !== 'refusee') return rep({ code: 'facture_non_rejetee', message: 'Cette facture n’est pas rejetée : il n’y a rien à annuler.' }, 409);
+        (faux.annulationsRecues ??= []).push(structuredClone(corps));
+        const avant = fr.avant_rejet ?? 'a_valider';
+        Object.assign(fr, { statut: avant, motif_refus: null, date_decision: avant === 'acceptee' ? maintenant() : null, decide_par: avant === 'acceptee' ? 'test@exemple.example' : null });
+        return rep({ ok: true, retour: avant === 'acceptee' ? 'acceptee' : 'a_traiter', raison: null });
+      }
+      if (u.pathname === '/rest/v1/factures_rejets') return liste(filtre(faux.rejets ?? [], u, ['facture_id']));
       const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
         const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];

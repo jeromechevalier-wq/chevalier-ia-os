@@ -8,6 +8,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { test, expect, connecter, ecrireDocument, EMULATEURS_APPLI } from './outils.js';
 import { readFile } from 'node:fs/promises';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
+import { rejeter } from './_rejet.js';
 
 const DOSSIER = process.env.DOSSIER_CAPTURES ? `${process.env.DOSSIER_CAPTURES.replace(/\/$/, '')}/` : fileURLToPath(new URL('./captures/page-facture-rapide/', import.meta.url));
 mkdirSync(DOSSIER, { recursive: true });
@@ -229,14 +230,12 @@ test('V8 relecture ratée : la page garde ce qu’elle montre, avec l’avis qui
   await capturer(page, 'V8-relecture-ratee-sombre');
 });
 
-test('V9 jamais un ancien état après une écriture : refuser, partir, revenir = l’état nouveau', async ({ page }) => {
+test('V9 jamais un ancien état après une écriture : rejeter (spec 10), partir, revenir = l’état nouveau', async ({ page }) => {
   await demarrer(page, { pageFacture: true });
   await attendreComplete(page);
-  await page.locator('[data-action="refuser"]').click();
-  const fenetre = page.getByRole('dialog');
-  await fenetre.locator('textarea').first().fill('Motif de refus pour le test.');
-  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  await rejeter(page, { motif: 'erreur', phrase: 'Motif de rejet pour le test.' });
   await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('refusee');
+  await expect(page).not.toHaveURL(/examiner\/a1$/); // spec 10 : après le rejet, la facture suivante s'ouvre d'elle-même ; on attend qu'elle soit ouverte avant de partir
   await aller(page, 'achatsfactures/liste');
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await aller(page, 'achatsfactures/examiner/a1');
@@ -245,20 +244,19 @@ test('V9 jamais un ancien état après une écriture : refuser, partir, revenir 
   await expect(page.locator('.page-examiner')).toContainText('Refusée');
 });
 
-test('V9 bis une écriture PENDANT la relecture d’arrière-plan : réseau retenu, Refuser, puis le réseau est relâché : l’état refusé reste affiché', async ({ page }) => {
+test('V9 bis une écriture PENDANT la relecture d’arrière-plan : réseau retenu, Rejeter (spec 10), puis le réseau est relâché : revenue sur la facture, l’état rejeté est affiché', async ({ page }) => {
   await demarrer(page, { pageFacture: true });
   await attendreComplete(page);
   await aller(page, 'achatsfactures/liste');
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await page.evaluate(() => { window.__retenue = new Promise((ok) => { window.__lacher = ok; }); window.__mode = 'retenu'; });
   await aller(page, 'achatsfactures/examiner/a1');
-  await expect(page.locator('[data-action="refuser"]')).toBeVisible(); // l'instantané ; sa relecture est retenue
-  await page.locator('[data-action="refuser"]').click();
-  const fenetre = page.getByRole('dialog');
-  await fenetre.locator('textarea').first().fill('Motif de refus pour le test.');
-  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible(); // l'instantané ; sa relecture est retenue
+  await rejeter(page, { motif: 'erreur', phrase: 'Motif de rejet pour le test.' });
   await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('refusee');
   await page.evaluate(() => { window.__mode = null; window.__lacher(); });
+  await expect(page).not.toHaveURL(/examiner\/a1$/); // la facture suivante s'ouvre
+  await aller(page, 'achatsfactures/examiner/a1'); // revenue : jamais l'instantané d'avant le rejet
   await expect(page.locator('.page-examiner')).toContainText('Refusée');
   await page.waitForTimeout(1500); // la relecture partie avant l'écriture a fini : elle ne remet jamais l'état d'avant
   await expect(page.locator('.page-examiner')).toContainText('Refusée');

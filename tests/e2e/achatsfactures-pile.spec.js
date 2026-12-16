@@ -11,6 +11,7 @@
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
+import { rejeter } from './_rejet.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-pile/', import.meta.url));
 async function capturer(page, info, nom) {
@@ -78,10 +79,11 @@ async function poserFauxReseau(page, options = {}) {
       if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps });
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
-      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
-        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
-        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
+        const ancien = decision ? ['/validation', geste[1] === 'rejeter_facture' ? { facture_id: corps.facture_id, decision, motif: corps.phrase || corps.motif_type } : { ...corps, decision }]
+          : ['/actions', geste[1] === 'annuler_rejet_facture' ? { facture_id: corps.facture_id, motif: corps.phrase, action: 'rouvrir' } : { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
         const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
         if (r.ok) return r;
         const j = await r.json().catch(() => ({}));
@@ -131,7 +133,7 @@ async function poserFauxReseau(page, options = {}) {
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
 /** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
-const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser|rejeter)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
 const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
   .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
 
@@ -151,12 +153,9 @@ async function attendreFacture(page, num) {
   await expect(numero(page)).toContainText(num);
   await expect(page.locator('[data-role="pile"] [data-etat="chargement"]')).toHaveCount(0);
 }
-async function refuser(page, motif = 'Facture refusée pour essai') {
+async function refuser(page, motif = 'Facture refusée pour essai') { // spec 10 (PR 10c) : le refus passe par « ✕ Rejeter » et sa fenêtre
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="refuser"]').click();
-  const fenetre = page.getByRole('dialog');
-  await fenetre.locator('[data-champ="motif"]').fill(motif);
-  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: motif });
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
@@ -172,7 +171,7 @@ test('P1 une facture à la fois, la plus ancienne d\'abord, avec PDF, montants e
   await versVerifications(page);
   await expect(bloc(page, 'champs').locator('[data-champ="ttc"]')).toContainText(/1\s?541,40/);
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
-  await expect(bloc(page, 'decision').locator('[data-action="refuser"]')).toBeEnabled();
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
   await expect(bloc(page, 'controles')).toBeVisible();
   await page.locator('[data-action="passer"]').click();
   await attendreFacture(page, 'FA-2026-0300'); // a14
@@ -225,10 +224,7 @@ test('A1-13 P3 si le serveur refuse la décision, on reste sur la même facture 
   await expect(restantes(page)).toHaveText('3 restantes');
   await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
   // Le refus aussi : la fenêtre garde le message, la facture ne change pas.
-  await bloc(page, 'decision').locator('[data-action="refuser"]').click();
-  const fenetre = page.getByRole('dialog');
-  await fenetre.locator('[data-champ="motif"]').fill('Essai de refus');
-  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  const fenetre = await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: 'Essai de refus' });
   await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('déjà été traitée par une autre personne');
   await capturer(page, info, 'P3-erreur-reste');
   await fenetre.getByRole('button', { name: 'Annuler' }).click();
@@ -333,10 +329,7 @@ test('A1-13 P9 facture déjà traitée par quelqu\'un d\'autre (acceptation ou r
   await expect(restantes(page)).toHaveText('2 restantes');
   await capturer(page, info, 'P9-deja-traitee-acceptation');
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="refuser"]').click();
-  const fenetre = page.getByRole('dialog');
-  await fenetre.locator('[data-champ="motif"]').fill('Essai de refus');
-  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: 'Essai de refus' });
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await attendreFacture(page, 'FQ-100');
   await expect(restantes(page)).toHaveText('1 restante');
@@ -398,7 +391,7 @@ test('D2 (pile débranchée) une facture à valider se décide une à une depuis
   await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
   await versVerifications(page);
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
-  await expect(bloc(page, 'decision').locator('[data-action="refuser"]')).toBeEnabled();
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
   await expect(page.locator('[data-action="passer"]')).toHaveCount(0); // « Passer » n'existait que dans la pile
 });
 
