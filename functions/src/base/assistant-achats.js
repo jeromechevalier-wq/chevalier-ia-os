@@ -36,7 +36,7 @@ import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offre
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
 import { normaliser } from '../../partage/achats-logique.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
-import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES } from './achats-base.js';
+import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { LIMITE_HISTORIQUE } from '../../partage/achats-pastilles.js';
@@ -328,10 +328,10 @@ async function lireRejets(lire, ids) {
   const r = await lire(VUE_REJETS, { colonnes: ['facture_id', 'motif_type', 'original_id', 'original_numero'], filtres: [['facture_id', `in.(${propres.join(',')})`], ['motif_type', 'not.is.null']], tri: ['facture_id'] });
   return new Map(r.lignes.map((l) => [l.facture_id, l]));
 }
-/** 113 : les champs du rejet ajoutés à une facture rendue (seulement si elle est rejetée par le geste de 113). */
+/** 113 : les champs du rejet ajoutés à une facture rendue (seulement si elle est rejetée par le geste de 113, avec un motif de la liste MOTIFS_REJET). */
 const champsRejet = (rejets, id) => {
   const r = rejets.get(id);
-  if (!r) return {};
+  if (!r || !MOTIFS_REJET.includes(r.motif_type)) return {}; // liste fermée : un motif d'avant (non_precise…) ou inconnu n'est jamais rendu
   return { motifType: r.motif_type, ...(r.original_id ? { originalId: r.original_id, originalNumero: r.original_numero ?? null } : {}) };
 };
 /** R1 : les cases d'une facture (agence, chantier, BL), ou null sans la vue ; avec le NOM des agences et des chantiers cités (jamais un identifiant à l'écran). */

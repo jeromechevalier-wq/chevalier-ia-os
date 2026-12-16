@@ -5,6 +5,8 @@
 --   Il remet le cadenas factures_decisions_garde de 004, mot pour mot, et la liste des décisions de 004 pour les NOUVELLES lignes (accepter, refuser, rouverte) : plus aucun
 --   « rejet_annule » ne s'écrit, plus aucun rejet d'une facture dont l'agence est choisie. Les lignes déjà écrites restent lisibles (contrainte « not valid »).
 --   Les libellés du journal (journal_decisions, v_td_journal_decisions) restent : ils ne changent rien sans « rejet_annule ».
+--   (a) Une facture rejetée « depuis agence choisie » RESTE rejetée après ce retour : sans annuler_rejet_facture, elle ne se rouvre plus que par rouvrir_facture (005).
+--   (b) libelle_motif_rejet reste installée et appelable : sans effet (plus aucun geste ne s'en sert pour porte).
 -- Pour tout remettre : migrations/113_rejet_factures.sql (rejouable).
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 revoke execute on function public.rejeter_facture(uuid, text, text, uuid, text, text, uuid), public.annuler_rejet_facture(uuid, text, text, uuid) from porte;

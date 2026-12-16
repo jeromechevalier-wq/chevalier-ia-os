@@ -36,6 +36,9 @@
 -- écarte déjà une facture refusée ; une ligne déjà ENGAGÉE (échéance réglée ou en délégation) n'est pas touchée par la routine (le contrôle de nuit la compte à part).
 -- La répartition rangée (108) est refaite à CHAQUE décision (déclencheur D6) : le rejet et son annulation passent par elle.
 --
+-- RÈGLE RECOPIÉE (à ne pas oublier) : le bloc de remise d'annuler_rejet_facture refait le contrôle « IBAN déclaré faux ailleurs » de decider_facture (041), recopié
+-- (iban_faux_ailleurs + avertissement « iban-partage » rouge déjà accepté). La future PR D (migration 115, qui lève ce refus de decider_facture) devra corriger AUSSI cet
+-- exemplaire ; si elle RETIRE la fonction iban_faux_ailleurs, le rejeu de 113 casse : 115 redéfinit alors annuler_rejet_facture sans ce contrôle.
 -- EN-TÊTE DE MISE EN SERVICE (à relire avant d'installer) :
 --   (1) Après 104. Après un rejeu de 004 (garde, journal_decisions) ou de 006 (v_td_journal_decisions) ou de 009 (liste des motifs) : REJOUER 113.
 --   (2) Après un rejeu de 007 (droits) : rejouer 113 (ses « revoke » reprennent ce que 007 redonne).
@@ -262,7 +265,8 @@ begin
   select d.* into v_acc from public.factures_decisions d where d.facture_id = p_facture_id and d.decision = 'accepter' and d.rang < v_rejet.rang
    order by d.rang desc limit 1;
   begin
-    -- Même règle que decider_facture (041) : un IBAN déclaré faux pour un autre fournisseur demande l'avertissement « iban-partage » rouge déjà accepté.
+    -- Même règle que decider_facture (041), RECOPIÉE : un IBAN déclaré faux pour un autre fournisseur demande l'avertissement « iban-partage » rouge déjà accepté.
+    -- La PR D (115) devra corriger aussi cet exemplaire (voir l'en-tête).
     select f.iban_normalise, f.fournisseur_siren into v_iban, v_siren from public.factures f where f.id = p_facture_id;
     if v_iban is not null and public.iban_faux_ailleurs(v_iban, v_siren)
        and not exists (select 1 from jsonb_array_elements(case when jsonb_typeof(v_acc.alertes_a_la_decision) = 'array' then v_acc.alertes_a_la_decision else '[]'::jsonb end) x

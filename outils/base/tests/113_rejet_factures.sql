@@ -206,7 +206,7 @@ end $$;
 
 -- ------------------------------------------------------------------ A5 : rejet puis annulation d'une facture dont l'agence était choisie : état identique
 do $$
-declare f uuid := pg_temp.fa('A5'); v_photo text; v_dessous text; v_chiffres text; r jsonb;
+declare f uuid := pg_temp.fa('A5'); v_photo text; v_dessous text; v_chiffres text; r jsonb; v_compte text;
 begin
   perform public.assurer_cases_facture(f, 'arrivee');
   perform public.valider_cases_ia(f, jsonb_build_array((select jsonb_build_object('case_code', 'chantier', 'valeur', pg_temp.id('X')::text, 'valeur_affichee', x.valeur_courante,
@@ -218,7 +218,11 @@ begin
   perform pg_temp.egal(split_part(v_photo, ' | ', 1), 'acceptee/2/2/false', 'A5 : avant : agence choisie, deux cases décidées (Traitée)');
   perform pg_temp.rejeter(f, 'doublon');
   perform pg_temp.egal(pg_temp.statut(f), 'refusee', 'A5 : rejetée');
+  -- La remise rejoue rattacher_lignes_facture_interne (074) : aucun article ni lien de plus (archivés compris).
+  v_compte := (select count(*) from public.articles_fournisseur) || '/' || (select count(*) from public.lignes_facture_articles);
   r := pg_temp.annuler(f, 'Ce n''était pas un doublon');
+  perform pg_temp.egal((select count(*) from public.articles_fournisseur) || '/' || (select count(*) from public.lignes_facture_articles), v_compte,
+    'A5 : même nombre d''articles et de liens ligne → article avant et après l''annulation (la remise ne crée rien)');
   perform pg_temp.egal(r ->> 'retour', 'acceptee', 'A5 : annulation : l''agence est remise');
   perform pg_temp.egal(pg_temp.photo(f), v_photo, 'A5 : factures_etat_ia et factures_cases_ia identiques avant le rejet et après l''annulation');
   perform pg_temp.egal(pg_temp.dessous(f), v_dessous, 'A5 : identité, liens d''articles, cases et marques identiques');
@@ -343,6 +347,11 @@ begin
   perform pg_temp.egal(pg_temp.detail_de(format($q$select pg_temp.annuler(%L, 'ab')$q$, f)), 'motif_obligatoire', 'A8 : phrase de 2 caractères : refusée');
   perform pg_temp.egal(pg_temp.detail_de(format($q$select pg_temp.annuler(%L, %L)$q$, f, repeat('x', 501))), 'motif_obligatoire', 'A8 : phrase de 501 caractères : refusée');
   perform pg_temp.egal(pg_temp.detail_de(format($q$select public.annuler_rejet_facture(%L, 'Une phrase', '  ')$q$, f)), 'qui_obligatoire', 'A8 : la personne est obligatoire');
+  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.annuler_rejet_facture(%L, 'Une phrase', 'inconnu-113@exemple.fr')$q$, f)), 'decideur_manquant',
+    'A8 : une personne inconnue de l''espace (personne_id nul) : refusé');
+  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.rejeter_facture(%L, 'erreur', 'Une phrase', null, 'a_valider', 'inconnu-113@exemple.fr')$q$, pg_temp.fa('A8-inconnu'))),
+    'decideur_manquant', 'A1 : rejeter par une personne inconnue de l''espace (personne_id nul) : refusé');
+  perform pg_temp.egal(pg_temp.statut(pg_temp.id('A8-inconnu')), 'a_valider', 'A1 : rien n''est écrit');
   perform pg_temp.egal(pg_temp.statut(f), 'refusee', 'A8 : toujours rejetée après les refus');
   perform pg_temp.annuler(f, 'C''était bien une facture');
   perform pg_temp.egal((select string_agg(decision, ',' order by decision) from public.journal_decisions where facture_id = f), 'refuser,rejet_annule', 'A8 : journal : une ligne refuser et une ligne rejet_annule');

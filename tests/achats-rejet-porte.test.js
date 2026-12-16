@@ -199,13 +199,13 @@ describe('113 l’assistant : rejeter_facture_achat, annuler_rejet_facture_achat
 
   test('A13 lister_factures_achat et lire_facture_achat rendent motifType, originalId et originalNumero (vue factures_rejets) ; rien sans la vue', async () => {
     const d = donneesDeBase();
-    d.factures_rejets = [{ facture_id: F1, motif_type: 'doublon', original_id: F2, original_numero: 'FA-100' }];
+    d.factures_rejets = [{ facture_id: F1, motif_type: 'doublon', original_id: F2, original_numero: 'FA-100' }, { facture_id: F2, motif_type: 'non_precise', original_id: null, original_numero: null }];
     const b = fausseBase({ donnees: d, colonnesEnPlus: { factures_rejets: ['facture_id', 'motif_type', 'original_id', 'original_numero'] } });
     const e = serviceAssistant({ base: b });
     const liste = await e.s.listerFactures({ email: EMAIL });
     const f1 = liste.factures.find((f) => f.id === F1);
     assert.deepEqual([f1.motifType, f1.originalId, f1.originalNumero], ['doublon', F2, 'FA-100']);
-    assert.equal(liste.factures.find((f) => f.id === F2)?.motifType, undefined);
+    assert.equal(liste.factures.find((f) => f.id === F2)?.motifType, undefined, 'un motif hors de la liste (non_precise, ancien refus) n’est jamais rendu');
     const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
     assert.deepEqual([lue.facture.motifType, lue.facture.originalNumero], ['doublon', 'FA-100']);
     const sans = serviceAssistant({ base: fausseBase({ donnees: donneesDeBase() }) });
