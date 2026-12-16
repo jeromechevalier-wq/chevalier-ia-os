@@ -18,7 +18,7 @@ const lireFacturesAvant = () => lireAExaminerPartage(async () => {
   return creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider();
 });
 const LECTURES = {
-  factures_a_valider: () => promessesCompteurs([CLE_COMPTEUR_FACTURES], { lireModule: lireFacturesAvant, delai: DELAI_COMPTEUR })[CLE_COMPTEUR_FACTURES],
+  factures_a_valider: () => promessesCompteurs([CLE_COMPTEUR_FACTURES], { lireModule: lireFacturesAvant, delai: DELAI_COMPTEUR, delaiServeur: DELAI_COMPTEUR })[CLE_COMPTEUR_FACTURES],
 };
 
 /** Nombre (entier >= 0) du compteur `id`, ou null (inconnu, erreur, lecture incomplète ou trop lente). */

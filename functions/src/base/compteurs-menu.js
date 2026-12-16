@@ -29,7 +29,7 @@ import { compterPiecesAValider } from '../../partage/modules/courrier/compteur-m
 
 export const ACTION_COMPTEURS_MENU = 'compteurs_menu';
 export const PREFIXE_COMPTEURS = 'compteurs_';
-/** Les pages lues au plus par table (comme le navigateur, js/os/supabase.js : PAGES_MAX) ; au-delà la lecture est « coupée » et le compteur vaut null. */
+/** Les pages lues au plus par table (comme le navigateur, js/os/supabase.js : PAGES_MAX) ; au-delà la lecture est « coupée » et le compteur vaut null (prudence : à 20 000 lignes tout juste, le serveur dit « coupée » là où l’écran recompte). */
 export const PAGES_MAX = 20;
 
 /**
@@ -65,8 +65,10 @@ export function modulesPourCompteurs(reglage) {
   throw new ErreurPorte(503, 'modules_illisibles', MESSAGE_MODULES_ILLISIBLES);
 }
 
-/** Valeur d'un filtre au format de la porte (le même que js/os/supabase.js : `in` prend une liste, `is` null/true/false). */
+/** Valeur d'un filtre au format de la porte (le même que js/os/supabase.js : `in` prend une liste, `is` null/true/false). Opérateurs : liste fermée `eq`, `in`, `is` (ceux des compteurs). */
 function valeurFiltre(op, v) {
+  if (!['eq', 'in', 'is'].includes(op)) throw new ErreurPorte(400, 'filtre_refuse', 'Filtre non pris en charge par les compteurs.');
+  if (op === 'eq' && (v === null || v === undefined)) throw new ErreurPorte(400, 'filtre_refuse', 'Le filtre « eq » attend une valeur.');
   if (op === 'in') {
     if (!Array.isArray(v)) throw new ErreurPorte(400, 'filtre_refuse', 'Le filtre « in » attend une liste.');
     return `(${v.map((x) => `"${String(x).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`).join(',')})`;
@@ -83,6 +85,18 @@ const refus = (statut, code, message) => Object.assign(new ErreurPorte(statut, c
  * `compter(table, colonne)` → nombre. Seulement les tables et vues que l'écran peut lire (LECTURES_NAVIGATEUR) ; requêtes fabriquées par porte-requetes.js (catalogue du rôle).
  */
 export function clientServeur(cx, catalogue, { lectures = LECTURES_NAVIGATEUR } = {}) {
+  // UNE requête à la fois sur la connexion (les fichiers communs lisent en parallèle, Promise.all) ; `fermer()` (fin du compteur) refuse les lectures restantes d'une
+  // lecture sœur abandonnée et attend la requête en cours : rien ne s'exécute plus après le point de reprise de ce compteur.
+  let file = Promise.resolve();
+  let ferme = false;
+  const interroger = (sql, valeurs) => {
+    const p = file.then(() => {
+      if (ferme) throw refus(503, 'lecture_fermee', 'Lecture abandonnée (compteur terminé).');
+      return cx.interroger(sql, valeurs);
+    });
+    file = p.catch(() => {});
+    return p;
+  };
   const ouverte = (table) => {
     if (!lectures.includes(table)) throw refus(403, 'lecture_refusee', 'Lecture refusée pour cette table.');
     if (!catalogue?.relations?.get(table)) throw refus(404, 'relation_inconnue', 'Table ou vue inconnue.');
@@ -101,7 +115,7 @@ export function clientServeur(cx, catalogue, { lectures = LECTURES_NAVIGATEUR } 
       if (pages >= 1 && cles.length === 0) throw refus(400, 'tri_absent', 'Lecture sur plusieurs pages sans tri : refusée.');
       const a = analyserRequete([...base, ['limit', String(LIMITE_MAX)], ['offset', String(pages * LIMITE_MAX)]], catalogue, table);
       const l = sqlLecture(table, a);
-      const r = (await cx.interroger(l.sql, l.valeurs)).rows;
+      const r = (await interroger(l.sql, l.valeurs)).rows;
       lignes.push(...r);
       pages += 1;
       plein = r.length >= LIMITE_MAX;
@@ -113,11 +127,12 @@ export function clientServeur(cx, catalogue, { lectures = LECTURES_NAVIGATEUR } 
     ouverte(table);
     const a = analyserRequete([['select', colonne]], catalogue, table);
     const c = sqlCompte(table, a);
-    const total = Number((await cx.interroger(c.sql, c.valeurs)).rows[0]?.total);
+    const total = Number((await interroger(c.sql, c.valeurs)).rows[0]?.total);
     if (!Number.isInteger(total) || total < 0) throw refus(500, 'reponse_inattendue', 'Réponse inattendue de la base : pas de nombre.');
     return total;
   }
-  return { lire, compter };
+  async function fermer() { ferme = true; await file; }
+  return { lire, compter, fermer };
 }
 
 /**
@@ -151,13 +166,14 @@ export function creerServiceCompteursMenu({ lireConfiguration, ouvrirConnexion, 
     const codes = [];
     try {
       await acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui }, true, async (cx, cat) => {
-        const client = clientServeur(cx, cat);
         const quand = new Date(maintenant());
         for (const x of voulus) {
           // Un point de reprise par compteur : une erreur de la base sur l'un ne fait pas tomber les autres (le compteur vaut alors null : pastille vide).
           await cx.interroger('savepoint compteur_menu');
+          const client = clientServeur(cx, cat); // un client par compteur, fermé avant le point de reprise
           let n = null;
           try { n = valide(await x.compter(client, quand)); } catch (e) { codes.push(`${x.cle.split('.').pop()}_${String(e?.code ?? 'erreur')}`); }
+          await client.fermer();
           try {
             await cx.interroger('release savepoint compteur_menu');
           } catch {

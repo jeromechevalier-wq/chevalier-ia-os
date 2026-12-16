@@ -8,7 +8,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { creerServiceCompteursMenu, modulesPourCompteurs, COMPTEURS, CLES_COMPTEURS, ACTION_COMPTEURS_MENU, PREFIXE_COMPTEURS } from '../functions/src/base/compteurs-menu.js';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
-import { lireCompteursServeur, promessesCompteurs, oublierCompteursServeur, GARDE_COMPTEURS_MS } from '../js/os/badges.js';
+import { lireCompteursServeur, promessesCompteurs, oublierCompteursServeur, GARDE_COMPTEURS_MS, annoncerCompteur } from '../js/os/badges.js';
 import { estEcriture } from '../js/os/supabase.js';
 import { GROUPES_MENU, MODULES_DECLARES } from '../js/os/registre.js';
 import { nombreAExaminer } from '../js/modules/achatsfactures/compteur-menu.js';
@@ -67,8 +67,17 @@ function fausseBase({ tables = TABLES(), panne = [] } = {}) {
   const journal = [];
   const catalogue = Object.entries(tables).flatMap(([relation, lignes]) => [...new Set(lignes.flatMap((l) => Object.keys(l)))].map((colonne) => ({ relation, colonne, type: 'text' })));
   let abimee = false;
+  const etat = { enCours: 0, max: 0 };
   const ouvrir = async () => ({
     async interroger(sql, valeurs = []) {
+      etat.enCours += 1;
+      etat.max = Math.max(etat.max, etat.enCours);
+      try { await new Promise((r) => setImmediate(r)); return executer(sql, valeurs); } finally { etat.enCours -= 1; }
+    },
+    liberer() {},
+  });
+  function executer(sql, valeurs) {
+    {
       journal.push(sql);
       if (sql === SQL_CATALOGUE_RELATIONS) return { rows: catalogue };
       if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
@@ -89,10 +98,9 @@ function fausseBase({ tables = TABLES(), panne = [] } = {}) {
       const [limite, decalage] = valeurs.slice(-2);
       const cols = select.split(', ').map((c) => c.replaceAll('"', ''));
       return { rows: lignes.slice(decalage, decalage + limite).map((l) => Object.fromEntries(cols.map((c) => [c, l[c] ?? null]))) };
-    },
-    liberer() {},
-  });
-  return { ouvrir, journal };
+    }
+  }
+  return { ouvrir, journal, etat };
 }
 
 const PRESENT = (modules) => async () => ({ etat: 'present', brut: modules });
@@ -278,5 +286,60 @@ describe('P2.4 garde-fous du serveur', () => {
     }
     assert.equal(existsSync(new URL('../functions-plateforme/serveur/partage/modules', import.meta.url)), false);
     assert.equal(existsSync(new URL('../functions-plateforme/serveur/src/base', import.meta.url)), false);
+  });
+});
+
+describe('P2.5 relecture Fable : pages, connexion, garde', () => {
+  beforeEach(() => { oublierVueLegereAbsente(); oublierCompteursServeur({ tout: true }); });
+  const facturesAValider = (n) => Array.from({ length: n }, (_, i) => ({ id: `f${String(i).padStart(6, '0')}`, statut: 'a_valider', archivee_le: null }));
+  test('P2.5 plus de 1 000 lignes : le serveur lit page par page (1 001 factures = 1 001) ; au-delà de 20 pages : coupé, null (jamais un chiffre faux)', async () => {
+    const t = TABLES();
+    t.factures = facturesAValider(1001);
+    const m = monter({ base: fausseBase({ tables: t }) });
+    assert.deepEqual((await m.demander({ cles: ['achats.factures-a-examiner'] })).compteurs, { 'achats.factures-a-examiner': 1001 });
+    assert.equal(m.base.journal.filter((q) => q.includes('from public."factures"')).length, 2);
+    t.factures = facturesAValider(20001);
+    assert.deepEqual((await monter({ base: fausseBase({ tables: t }) }).demander({ cles: ['achats.factures-a-examiner'] })).compteurs, { 'achats.factures-a-examiner': null });
+  });
+  test('P2.5 une seule requête à la fois sur la connexion ; une lecture sœur refusée : la lecture longue s’arrête avec son compteur (rien après le point de reprise)', async () => {
+    const t = TABLES();
+    delete t.rapprochements_articles; // refusée AVANT le SQL (404) pendant que articles_fournisseur lit 3 pages
+    t.articles_fournisseur = Array.from({ length: 2500 }, (_, i) => ({ id: `a${String(i).padStart(5, '0')}`, fournisseur_id: 'F1' }));
+    const m = monter({ base: fausseBase({ tables: t }) });
+    const { compteurs } = await m.demander();
+    assert.equal(compteurs['achats.articles-suggestions'], null);
+    assert.equal(compteurs['achats.factures-a-examiner'], 2);
+    assert.equal(m.base.etat.max, 1, 'jamais deux requêtes ensemble');
+    const j = m.base.journal;
+    j.forEach((q, i) => {
+      if (/^(release|rollback to) savepoint/.test(q)) assert.ok(['savepoint compteur_menu', 'commit', undefined].includes(j[i + 1]), `après ${q} : ${j[i + 1]}`);
+    });
+  });
+  test('P2.5 filtres : liste fermée (eq, in, is) ; « eq » sans valeur refusé', async () => {
+    const { clientServeur } = await import('../functions/src/base/compteurs-menu.js');
+    const client = clientServeur({ interroger: async () => ({ rows: [] }) }, { relations: new Map([['factures', new Map([['id', 'text'], ['statut', 'text']])]]) });
+    for (const f of [['statut', 'like', 'a%'], ['statut', 'eq', null], ['statut', 'eq', undefined]]) {
+      await assert.rejects(client.lire('factures', { colonnes: ['id'], filtres: [f] }), (e) => e.statut === 400, JSON.stringify(f));
+    }
+  });
+  test('P2.5 un écran annonce un autre chiffre (geste sur une facture) : la réponse gardée est oubliée, la bulle et le menu relisent du neuf', async () => {
+    let n = 6;
+    const appels = [];
+    const client = { cleBase: () => 'b-p25', async action(nom, corps) { appels.push(nom); return { ok: true, compteurs: Object.fromEntries(corps.cles.map((k) => [k, n])) }; } };
+    const lire = () => lireCompteursServeur(['achats.factures-a-examiner'], { client });
+    assert.equal((await lire()).compteurs['achats.factures-a-examiner'], 6);
+    annoncerCompteur('achats.factures-a-examiner', 6); // le même chiffre (la coque pose la réponse) : rien n'est oublié
+    await lire();
+    assert.equal(appels.length, 1);
+    n = 5;
+    annoncerCompteur('achats.factures-a-examiner', 5); // l'écran des factures annonce 5
+    assert.equal((await lire()).compteurs['achats.factures-a-examiner'], 5);
+    assert.equal(appels.length, 2);
+    annoncerCompteur('achats.factures-a-examiner', null);
+  });
+  test('P2.5 l’appel unique a 20 s (les cinq comptés à la suite), pas les 10 s d’une seule lecture', async () => {
+    const { DELAI_COMPTEURS_SERVEUR, DELAI_COMPTEUR_MENU } = await import('../js/os/badges.js');
+    assert.equal(DELAI_COMPTEURS_SERVEUR, 20000);
+    assert.ok(DELAI_COMPTEURS_SERVEUR > DELAI_COMPTEUR_MENU);
   });
 });

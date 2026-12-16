@@ -51,6 +51,7 @@ export const compteurDe = (cle) => (compteurs.has(cle) ? compteurs.get(cle) : nu
 export function annoncerCompteur(cle, nombre) {
   const n = compteurValide(nombre);
   if (compteurDe(cle) === n) return;
+  oublierSiDepasse(cle, n);
   if (n === null) compteurs.delete(cle); else compteurs.set(cle, n);
   for (const f of [...abonnesCompteurs]) { try { f(cle, n); } catch (e) { console.warn(e); } }
 }
@@ -128,7 +129,15 @@ export function suivreCompteurs(lectures, { doc = document, intervalle = INTERVA
 export const ACTION_COMPTEURS_MENU = 'compteurs_menu';
 export const GARDE_COMPTEURS_MS = 60_000;
 
-let memoire = null; // { base, cles: Set, promesse, fin (0 = en vol), neuve }
+export const DELAI_COMPTEURS_SERVEUR = 20000; // l'appel unique compte les cinq à la suite : le délai de la bulle du village (20 s), pas celui d'une seule lecture (10 s)
+
+let memoire = null; // { base, cles: Set, promesse, fin (0 = en vol), valeurs (réponse reçue) }
+
+/** Un écran annonce un chiffre différent de la réponse gardée (geste sur une facture…) : la réponse gardée est périmée, la prochaine lecture redemande (menu et bulle restent d'accord). */
+function oublierSiDepasse(cle, n) {
+  const v = memoire?.valeurs;
+  if (v && Object.hasOwn(v, cle) && v[cle] !== n) memoire = null;
+}
 const sansAction = new Set(); // bases dont la porte n'a pas l'action (404) ou base Supabase
 
 /** Oublie la réponse gardée (et, avec `tout`, les bases sans l'action) : arrêt de la coque, tests. */
@@ -172,16 +181,17 @@ export async function lireCompteursServeur(cles, { neuf = false, client = null, 
     }
   })();
   memoire = entree;
-  entree.promesse.then((r) => { if (r.disponible === false && memoire === entree) memoire = null; else entree.fin = maintenant(); }, () => { if (memoire === entree) memoire = null; });
+  entree.promesse.then((r) => { if (r.disponible === false && memoire === entree) memoire = null; else { entree.valeurs = r.compteurs; entree.fin = maintenant(); } }, () => { if (memoire === entree) memoire = null; });
   return entree.promesse;
 }
 
 /**
- * Une promesse par compteur (entier >= 0, ou null) : UN appel à la porte pour toutes les clés ; en repli, la lecture d'avant du module (`lireModule(cle)`), chacune limitée à `delai`.
+ * Une promesse par compteur (entier >= 0, ou null) : UN appel à la porte pour toutes les clés (limité à `delaiServeur`, 20 s) ; en repli, la lecture d'avant du module (`lireModule(cle)`),
+ * chacune limitée à `delai`.
  * Erreur ou délai dépassé de l'appel unique : null partout (rien n'est montré), sans relancer les anciennes lectures. Ne lève jamais.
  */
-export function promessesCompteurs(cles, { lireModule = null, neuf = false, delai = DELAI_COMPTEUR_MENU, lire = lireCompteursServeur } = {}) {
-  const serveur = avecDelai(() => lire(cles, { neuf }), delai).catch((e) => { console.warn('compteurs du menu illisibles', e?.code ?? e?.message); return null; });
+export function promessesCompteurs(cles, { lireModule = null, neuf = false, delai = DELAI_COMPTEUR_MENU, delaiServeur = DELAI_COMPTEURS_SERVEUR, lire = lireCompteursServeur } = {}) {
+  const serveur = avecDelai(() => lire(cles, { neuf }), delaiServeur).catch((e) => { console.warn('compteurs du menu illisibles', e?.code ?? e?.message); return null; });
   return Object.fromEntries([...new Set(cles)].map((cle) => [cle, serveur.then(async (r) => {
     if (r?.disponible === false) {
       if (typeof lireModule !== 'function') return null;
