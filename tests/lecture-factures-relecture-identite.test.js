@@ -25,7 +25,7 @@ const SCAN0 = '33333333-3333-4333-8333-333333333333';
 const SIREN = '732829320';   // clé de Luhn juste, exemple inventé
 const SIRET = '73282932000074';
 const SIREN_CLIENT = '552100554';
-const SIRET_TIERS = '35600000000048';   // une entreprise TIERCE inventée (clé de Luhn juste), ni le client ni le fournisseur
+const SIRET_TIERS = '41000001200014';   // une entreprise TIERCE INVENTÉE (SIREN et SIRET à la clé de Luhn juste, même gabarit que tester-lecture.mjs), ni le client ni le fournisseur
 const SIREN_DESTINATAIRE_LU = '404000002';   // un destinataire LU par l'IA, différent de l'espace (inventé, Luhn juste)
 const IDENTITE = { siren: SIREN_CLIENT, siret: null, noms: ['Client Exemple'] };
 const CONFIG = { espace: 'espace-a', bucket: 'b', instance: 'i', base: 'b' };
@@ -272,6 +272,12 @@ describe('SI2 (16/12/2026) : trois assouplissements de la relecture d\'identité
     assert.equal(a.fournisseur.nom, 'Fournisseur Exemple', 'jamais le nom relu');
     assert.equal(a.fournisseur.adresse, '1 rue Inventée', 'jamais l\'adresse relue');
     assert.deepEqual(JSON.parse(b.j.ecritures[1][1][3]), { relecture_identite_de: F, siren: SIREN, origine: 'siret_texte', demandee_par: QUI, demandee_par_ou: 'lot', siren_deja_connu: true });
+    // Nom relu VIDE ou absent : pas d'assouplissement (A), le refus d'avant reste, sans requête.
+    for (const nom of ['', null]) {
+      const v = fausseBase({ connus: ['Fournisseur Exemple'] });
+      await refuse(v, lu({ scan: { ...lu().scan, fournisseur: nom, extraction: analyseLue({ fournisseur: { nom, siren: SIREN, siret: SIRET } }) } }), 'fournisseur_different');
+      assert.equal(v.j.sirenConnu.length, 0, `nom relu ${JSON.stringify(nom)} : aucune requête SQL_SIREN_CONNU`);
+    }
   });
 
   test('SI2-2 (A) SIREN jamais vu pour ce nom : fournisseur_different, rien d\'écrit (aucune autre facture, autre nom, nom enregistré vide)', async () => {

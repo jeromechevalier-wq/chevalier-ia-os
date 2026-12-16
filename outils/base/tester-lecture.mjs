@@ -995,6 +995,7 @@ try {
         poser(premiere);
         await assert.rejects(relireAutreNom(x, `ID-5${k}X`, siret), (e) => e.raison === 'fournisseur_different', `${etat} : ne rend pas le SIREN connu`);
         assert.equal(sirenDe(x), 'vide', `${etat} : rien d'écrit`);
+        if (etat === 'refusée') assert.equal(admin(`select coalesce(archive_le::text, 'vide') from public.factures_identite where id = '${premiere}'`), 'vide', 'refusée SEULE (pas archivée) : seul le filtre « refusee » a joué');
       }
     } finally { espace = 'esp-a'; ia.reponse = null; }
   });

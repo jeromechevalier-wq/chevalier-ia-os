@@ -266,7 +266,9 @@ export async function relireIdentite({
   if (present(objet(nx.fournisseur)?.tva_ue)) throw non('fournisseur_ue');
   const clients = sirensDuClient(espace, nx, ancien.extraction);   // pour le refus « siren_du_client » : l'espace ET les destinataires lus (comme avant)
   const connusEspace = sirensDuClient(espace);                      // (C) les numéros CONNUS de l'espace seulement (Réglages), jamais un destinataire lu par l'IA
-  const nomDifferent = !memeNom(nouveau.fournisseur ?? nx.fournisseur?.nom, ancien.fournisseur);
+  const nomRelu = nouveau.fournisseur ?? nx.fournisseur?.nom;
+  const nomDifferent = !memeNom(nomRelu, ancien.fournisseur);
+  const nomReluVide = !nomNu(nomRelu);   // (A) un nom relu vide ou absent n'est pas « un autre nom » : pas d'assouplissement, le refus d'avant reste
 
   // (f) Le SIREN : lisible, et jamais celui du client. Un SIRET et un SIREN lus qui se contredisent : rien n'est écrit (le calcul de repli, SIRET d'abord, suit cles_facture).
   // (C) Les numéros CONNUS de l'espace sont retirés avant de juger la contradiction ; le SIREN écrit vient toujours de l'analyse COMPLÈTE (jamais un SIREN « deviné »).
@@ -275,7 +277,7 @@ export async function relireIdentite({
   // (A) Nom relu différent : accepté seulement si ce SIREN, lisible et pas celui du client, est déjà sur une autre facture au même nom enregistré. Sinon « fournisseur_different », comme avant.
   let sirenConnu = false;
   if (nomDifferent) {
-    if (contredit || !siren || clients.has(siren)) throw non('fournisseur_different');
+    if (nomReluVide || contredit || !siren || clients.has(siren)) throw non('fournisseur_different');
     const noms = await acces.dansTransaction(config, robot, true, async (cx) => (await cx.interroger(SQL_SIREN_CONNU, [factureId, siren])).rows.map((r) => r.nom_enregistre));
     if (!sirenDejaConnu(noms, ancien.fournisseur)) throw non('fournisseur_different');
     sirenConnu = true;
