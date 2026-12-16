@@ -53,7 +53,7 @@ import { BULLES_SURCOUT, calculerSurcouts, TEXTE_INFO_SURCOUT, TEXTE_SURCOUT_EN_
 import { periodeAchats } from '../achatscommun/periode.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { TEXTE_CHARGEMENT_ARTICLES } from './logique.js';
-import { PHRASE_ATTENTE_SUPABASE, PHRASE_ENCORE_EN_COURS, jouerPasse, resultatPasse, phraseCout, phraseAttente, phraseDejaEnCours, phraseErreurPasse, passeTenue, passeAbandonnee, PHRASE_ATTENTE_DEBUT, PHRASE_DEMANDE_ARRETEE_AILLEURS, PHRASE_VERIFIER, TEXTE_BOUTON_EN_COURS, TEXTE_FRAIS_SUR_FACTURE, TEXTE_INTERROMPUE, BULLE_COUT_CONVERTI, BULLE_COUT_INCONNU, POLL_ETAT_MS } from './suggestions-ia.js';
+import { PHRASE_ATTENTE_SUPABASE, PHRASE_ENCORE_EN_COURS, jouerPasse, resultatPasse, phraseCout, phraseAttente, phraseDejaEnCours, phraseErreurPasse, passeTenue, passeAbandonnee, PHRASE_ATTENTE_DEBUT, PHRASE_DEMANDE_ARRETEE_AILLEURS, PHRASE_VERIFIER, TEXTE_BOUTON_EN_COURS, TEXTE_PAS_UN_ARTICLE, TEXTE_INTERROMPUE, BULLE_COUT_CONVERTI, BULLE_COUT_INCONNU, POLL_ETAT_MS } from './suggestions-ia.js';
 import { annulerRefusSuggestion, oublierRefus, creerArticleReference, demanderSuggestions, suggestionsParLaPorte, dissocierRapprochement, marquerSansEquivalent, renommerReference, validerRapprochement } from './actions.js';
 import { remettreDissocie, remettreRefus, resultatDeSortie, sortirArticles } from './sorties.js';
 import { cibleDeRapprochement } from './rapprochement-logique.js';
@@ -498,7 +498,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!zoneStatuts.hidden) remplir(zoneStatuts, h('span', { class: 'aide' }, [statuts === null ? TEXTE_NEGOCIATIONS_ILLISIBLES : TEXTE_NEGOCIATIONS_EN_LECTURE, filtreEnAttente ? TEXTE_FILTRE_ETAT_NON_APPLIQUE : ''].filter(Boolean).join(' ')),
       statuts !== null ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-negociations' }, onclick: () => { void chargerStatuts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
     const toutVoir = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Voir toutes les lignes');
-    const vide = nb === 0 ? [h('p', {}, texteAucunResultat(criteres)), (donnees?.horsArticles ?? 0) > 0 && String(criteres.recherche ?? '').trim() ? h('p', { class: 'aide', dataset: { role: 'aucun-frais' } }, TEXTE_FRAIS_SUR_FACTURE) : null, toutVoir] : null;
+    const vide = nb === 0 ? [h('p', {}, texteAucunResultat(criteres)), (donnees?.horsArticles ?? 0) > 0 && String(criteres.recherche ?? '').trim() ? h('p', { class: 'aide', dataset: { role: 'aucun-frais' } }, TEXTE_PAS_UN_ARTICLE) : null, toutVoir] : null;
     zoneVide.hidden = !vide;
     if (vide) remplir(zoneVide, vide);
     if (nb === 0) vider(zoneTableau);

@@ -16,7 +16,8 @@ export const TEXTE_UN_SEUL = 'Il ne reste qu’un article fournisseur à rapproc
 export const TEXTE_NON_INSTALLE = 'Les suggestions de l’IA ne sont pas encore installées dans la base de cette entreprise.';
 export const TEXTE_PAS_SUR_CE_SERVEUR = 'Les suggestions de l’IA ne sont pas disponibles sur ce serveur.';
 export const TEXTE_INTERROMPUE = 'La demande est interrompue. Relance-la dans deux ou trois minutes : les articles pas encore regardés passeront en premier.';
-export const TEXTE_FRAIS_SUR_FACTURE = 'Un frais ou une charge ? Ils restent sur leur facture, pas dans cette liste.';
+/** LF-a : sous une recherche sans résultat, quand des lignes sans étiquette « Article » existent (aucun mot de stockage à l'écran). */
+export const TEXTE_PAS_UN_ARTICLE = 'Ce n’est pas un article ? Les lignes sans étiquette « Article » restent sur leur facture, pas dans cette liste.';
 export const TEXTE_LIMITE_5000 = 'Seuls les 5 000 articles aux achats les plus élevés ont été regardés.';
 /** Le ⓘ du coût : le prix de l'appel est en dollars, converti ; ou jamais donné par le service d'IA. */
 export const BULLE_COUT_CONVERTI = 'Prix affiché en dollars par le service d’IA, converti en euros : le montant est approximatif.';
@@ -86,7 +87,8 @@ export const PHRASE_VERIFIER = 'Vérifie-les avant de valider.';
  * `options.triees` : lignes triées par le code quand aucune passe n'a été créée (rien d'autre à regarder). Le coût est rendu à part (l'écran y met son ⓘ).
  */
 export function resultatPasse(p, { triees = 0 } = {}) {
-  const laisses = (k) => (k > 0 ? `${k} ligne${pluriel(k, '', 's')} de frais ou de charges ${pluriel(k, 'a été laissée', 'ont été laissées')} de côté : elles restent sur leur facture et ne se rapprochent pas.` : null);
+  const laisses = (k) => (k > 0 ? (k === 1 ? '1 ligne qui n’est pas un article a été laissée de côté : elle reste sur sa facture et ne se rapproche pas.'
+    : `${k} lignes qui ne sont pas des articles ont été laissées de côté : elles restent sur leur facture et ne se rapprochent pas.`) : null);
   if (!p) return { lignes: [TEXTE_RIEN_A_RAPPROCHER, laisses(n(triees))].filter(Boolean), cout: null, verifier: false };
   const a = avancement(p);
   const g = n(p.groupes);
