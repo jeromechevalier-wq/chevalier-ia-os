@@ -274,3 +274,13 @@ a.ct-lien { display: inline; }
    Petite pilule comme les autres étiquettes : fond et texte du thème (clair et sombre) ; le mot porte le sens, jamais la couleur seule. */
 .etiquette-article { display: inline-block; margin-left: var(--esp-2); padding: 0 var(--esp-2); border-radius: 999px; background: var(--survol); color: var(--texte2);
   font-size: var(--fs-micro); font-weight: var(--poids-moyen); line-height: 18px; white-space: nowrap; vertical-align: middle; }
+
+/* LF-a, partagé depuis LF-c (16/12/2026) : la rangée « Étiquette » (case + pilule « Article », phrases grises dessous), dans la fenêtre du crayon d'une ligne de facture
+   et dans la fenêtre « Étiquette de l’article » de la liste Articles. Couleurs : celles du thème (clair et sombre). */
+.corr-etiquette { display: flex; align-items: flex-start; gap: var(--esp-3); }
+.corr-etiquette > .etiquette { flex: none; min-width: 80px; min-height: 18px; line-height: 20px; }
+.corr-etiquette-choix { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }
+.corr-etiquette-case { display: inline-flex; align-items: center; gap: var(--esp-2); cursor: pointer; }
+.corr-etiquette-case .etiquette-article { margin-left: 0; }
+.corr-etiquette-case input:disabled, .corr-etiquette-case input:disabled + .etiquette-article { opacity: .5; cursor: not-allowed; }
+.corr-etiquette-phrases p, .corr-etiquette-choix .erreur { margin: 0; }
