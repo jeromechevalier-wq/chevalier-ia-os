@@ -5,7 +5,7 @@
    dessinés par chaque module (css/tresorerie.css). Ce qui n'est pas la feuille (boutons-filtres, bandeaux, onglets, bulles ⓘ, liste « PAR ») garde les couleurs du thème.
    Les couleurs d'état ont été choisies pour le fond blanc : contraste d'au moins 4,5:1 pour le texte (mesuré par tests/e2e/tresorerie-mode-clair.spec.js), et la couleur ne porte jamais seule le sens
    (le mot est toujours écrit). Ordinateur seulement. Toutes les classes commencent par « feuille-excel » : rien ne change sur les autres écrans. */
-.feuille-excel-cadre, .feuille-excel {
+.feuille-excel-cadre, .feuille-excel, .feuille-excel-fenetre {
   --feuille-fond: #ffffff;
   --feuille-texte: #1b1b1b;
   --feuille-texte2: #5c5c60;          /* mentions, « 1 sur 3 », « – ⓘ » : 6,7:1 sur le blanc */
@@ -22,6 +22,17 @@
   --feuille-bleu: #1f5fbf;            /* payé, reçu, délégation (fonds mêlés de blanc) */
   --feuille-vert: #1d7a4b;            /* à recevoir (fond mêlé de blanc) */
   --feuille-lien-trait: #1f5fbf;      /* le soulignement d'un nom ou d'un numéro cliquable */
+  --feuille-trait-fige: #6b6b6b;     /* le trait épais (3 px) à droite de la zone figée, comme « Figer les volets » d'Excel (16/12/2026) */
+  --feuille-voile-fige: #3c5a8c1a;    /* voile bleu-gris très pâle posé SUR le fond de la colonne figée (le fond d'état de la ligne reste dessous) */
+  --feuille-voile-fige-titre: #0000001a; /* le titre de la colonne figée : un peu plus foncé que les autres titres */
+  --feuille-ombre-fige: #00000038;    /* ombre douce à droite de la zone figée, seulement quand le cadre a défilé */
+  --feuille-num-fond: #e9e9e9;        /* la colonne des numéros de ligne, grise comme Excel */
+  --feuille-num-texte: #555555;       /* 6,4:1 sur le gris */
+  --feuille-num-filtre: #1f5fbf;      /* numéros en bleu quand un filtre est actif (comme Excel) : 4,9:1 sur le gris */
+  --feuille-filtre-actif: #fbe3c4;    /* en-tête d'une colonne filtrée : teinté (en plus de l'entonnoir) */
+  --feuille-chrome: #f3f3f3;          /* ce qui entoure la feuille dans une « fenêtre façon Excel » (barre de filtres, onglets, barre d'état) : gris clair, quel que soit le thème */
+  --feuille-chrome-fonce: #d4d4d4;    /* bouton enfoncé, onglet survolé */
+  --feuille-ombre-enfonce: #0000002e; /* l'ombre intérieure d'un bouton enfoncé */
   --feuille-police: 'Aptos Narrow', 'Arial Narrow', 'Liberation Sans Narrow', 'Roboto Condensed', var(--police-texte);
 }
 
@@ -38,18 +49,49 @@
 .feuille-excel tbody tr:last-child td { border-bottom: 1px solid var(--feuille-trait); }   /* `.tableau` retire le dernier trait : la feuille le garde (quadrillage fermé) */
 .feuille-excel--vide { min-width: 0; }   /* une feuille sans ligne : ses titres seulement, rien à faire défiler */
 
-/* Zone figée (étape B) : la ligne des titres reste en haut, la première colonne (les noms) à gauche, la case du coin au-dessus des deux. Les cases figées ont un fond opaque (rien ne se voit au
-   travers : `:where` laisse les fonds d'état des modules passer devant) et la zone figée est bordée d'un trait un peu plus marqué (--feuille-trait-fort), dessiné par un pseudo-élément pour que le
-   quadrillage des cases reste gris fin partout. */
+/* Zone figée (étape B, rendue VISIBLE le 16/12/2026) : la ligne des titres reste en haut, la première colonne (les noms, classe `feuille-excel-figee` posée par js/os/feuille-excel.js) à gauche,
+   avec, si la feuille en a, la colonne grise des numéros de ligne avant elle. Les cases figées ont un fond opaque (rien ne se voit au travers : `:where` laisse les fonds d'état des modules passer
+   devant) teinté d'un voile bleu-gris très pâle (posé PAR-DESSUS le fond d'état : la couleur de la ligne reste visible) ; un trait vertical épais (3 px, gris foncé) borde la zone figée à droite,
+   et une ombre douce s'y ajoute seulement quand le cadre a défilé (`feuille-excel-cadre--defile`). Le quadrillage des cases reste gris fin partout. */
 :where(.feuille-excel) td { background-color: var(--feuille-fond); }
 .feuille-excel--titres-figes thead th { position: sticky; top: -1px; z-index: 2; }   /* -1 px : le trait du tableau (bordures fusionnées) ne suit pas une case collée ; on la colle sous le bord du cadre, rien ne se voit entre les deux */
-.feuille-excel--colonne-figee tbody td:first-child { position: sticky; left: -1px; z-index: 1; }
-.feuille-excel--colonne-figee thead th:first-child { position: sticky; left: -1px; z-index: 3; }
-.feuille-excel--titres-figes thead th::after, .feuille-excel--colonne-figee tbody td:first-child::before, .feuille-excel--colonne-figee thead th:first-child::before {
+.feuille-excel--colonne-figee tbody td.feuille-excel-figee { position: sticky; left: -1px; z-index: 1; background-image: linear-gradient(var(--feuille-voile-fige), var(--feuille-voile-fige)); }
+.feuille-excel--colonne-figee thead th.feuille-excel-figee { position: sticky; left: -1px; z-index: 3; background-image: linear-gradient(var(--feuille-voile-fige-titre), var(--feuille-voile-fige-titre)); }
+.feuille-excel--titres-figes thead th::after, .feuille-excel--colonne-figee .feuille-excel-figee::before {
   content: ''; position: absolute; pointer-events: none; background: var(--feuille-trait-fort); }
 .feuille-excel--titres-figes thead th::after { left: -1px; right: -1px; bottom: -1px; height: 1px; }
-.feuille-excel--colonne-figee tbody td:first-child::before, .feuille-excel--colonne-figee thead th:first-child::before { top: -1px; bottom: -1px; right: -1px; width: 1px; }
-.feuille-excel:not(.feuille-excel--titres-figes) thead th:first-child { position: relative; }   /* repère du trait de la colonne figée quand les titres ne le sont pas */
+.feuille-excel--colonne-figee .feuille-excel-figee::before { top: -1px; bottom: -1px; right: -2px; width: 3px; background: var(--feuille-trait-fige); transition: box-shadow .12s; }
+.feuille-excel-cadre--defile .feuille-excel--colonne-figee .feuille-excel-figee::before { box-shadow: 4px 0 6px var(--feuille-ombre-fige); }
+.feuille-excel:not(.feuille-excel--titres-figes) thead th.feuille-excel-figee { position: relative; }   /* repère du trait de la colonne figée quand les titres ne le sont pas */
+
+/* La colonne des numéros de ligne (option `numeros`) : petite, grise, figée à l'extrême gauche, comme Excel ; la première colonne figée se colle juste après elle. Les fonds et l'italique des états
+   des lignes ne la touchent pas (elle reste grise) ; en bleu tant qu'un filtre est actif (les numéros d'origine sautent : 1, 4, 7…). */
+.feuille-excel td.feuille-excel-num, .feuille-excel th.feuille-excel-num { width: 34px; padding: var(--esp-1) 2px; text-align: center; background: var(--feuille-num-fond); color: var(--feuille-num-texte);
+  font-size: var(--fs-petit); font-style: normal; font-weight: var(--poids-normal); font-variant-numeric: tabular-nums; vertical-align: top; }
+.feuille-excel--numeros-filtres td.feuille-excel-num { color: var(--feuille-num-filtre); font-weight: var(--poids-moyen); }
+.feuille-excel--numeros tbody td.feuille-excel-num { position: sticky; left: -1px; z-index: 1; }
+.feuille-excel--numeros thead th.feuille-excel-num { position: sticky; left: -1px; z-index: 3; }
+.feuille-excel--numeros.feuille-excel--colonne-figee .feuille-excel-figee { left: 33px; }
+.feuille-excel--numeros:not(.feuille-excel--titres-figes) thead th.feuille-excel-num { position: relative; }
+
+/* En-tête filtrable (`titreFiltrable`) : un bouton CARRÉ ▾ bien visible, comme Excel ; entonnoir et en-tête teinté quand le filtre est actif. */
+.feuille-excel-th-contenu { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--esp-2); }
+.feuille-excel-th-libelle { min-width: 0; }
+.feuille-excel-filtre { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0; border: 1px solid var(--feuille-trait-fort);
+  border-radius: 2px; background: var(--feuille-fond); color: var(--feuille-texte); cursor: pointer; }
+.feuille-excel-filtre:hover { background: var(--feuille-survol); }
+.feuille-excel-filtre:focus-visible { outline: 2px solid var(--feuille-texte); outline-offset: 1px; }
+.feuille-excel-filtre.actif { border-color: var(--feuille-texte); }
+.feuille-excel-filtre.actif .icone { fill: currentColor; }
+.feuille-excel thead th.feuille-excel-th-filtre--actif { background-color: var(--feuille-filtre-actif); }
+
+/* Option `infoAuSurvol` : « – » seul dans une case manquante ; le ⓘ apparaît au survol de la case, au clavier (focus) ou quand sa bulle est ouverte. Il garde sa place (pas de saut). */
+.feuille-excel--info-au-survol td .valeur-manquante .bouton-info { opacity: 0; }
+.feuille-excel--info-au-survol td:hover .valeur-manquante .bouton-info, .feuille-excel--info-au-survol td .valeur-manquante .bouton-info:focus-visible,
+.feuille-excel--info-au-survol td .valeur-manquante .bouton-info:focus, .feuille-excel--info-au-survol td .valeur-manquante .bouton-info.ouvert { opacity: 1; }
+
+/* Colonnes « écran seulement » et « impression seulement » (ex. ÉTAT et RÉGLÉ LE réunis à l'écran, séparés à l'impression). */
+.feuille-excel .feuille-excel-impression-seulement { display: none; }
 
 /* Ce qui est posé dans une case suit la feuille (texte foncé sur blanc), quel que soit le thème. */
 .feuille-excel a { color: inherit; }
@@ -67,4 +109,11 @@
   .feuille-excel { min-width: 0 !important; }
   .feuille-excel th, .feuille-excel td { position: static !important; }
   .feuille-excel th::after, .feuille-excel th::before, .feuille-excel td::before { display: none !important; }
+  .feuille-excel td.feuille-excel-figee, .feuille-excel th.feuille-excel-figee { background-image: none !important; }
+  .feuille-excel .feuille-excel-ecran-seulement { display: none !important; }
+  .feuille-excel .feuille-excel-impression-seulement { display: table-cell !important; }
+  .feuille-excel col.feuille-excel-impression-seulement { display: table-column !important; }
+  .feuille-excel--info-au-survol td .valeur-manquante .bouton-info { opacity: 1; }
+  .feuille-excel .feuille-excel-num, .feuille-excel col.feuille-excel-col-num { display: none !important; }   /* comme Excel : les numéros de ligne ne s'impriment pas */
+  .feuille-excel-filtre { display: none !important; }   /* le bouton ▾ / entonnoir est un outil : le titre reste */
 }
