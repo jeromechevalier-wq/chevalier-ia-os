@@ -139,3 +139,167 @@ describe('T-PR6.23 textes et appels', () => {
     assert.equal(ACTION_SAISIR_SOLDE, 'tresorerie_saisir_solde');
   });
 });
+
+// ————— 16/12/2026 soir : graphique « Le solde, du plus bas au plus haut » (dessins solde-plus-bas-plus-haut 2 à 5). Un test par critère (G1 à G8 ; G9 et G10 dans le navigateur). —————
+import {
+  calculerJours, regrouper, finHorizon, lundiDe, phraseAlerte, creuxDuMois, texteCreux, derniereFacture, phraseDerniereFacture, phraseDuree, lignesBulle, optionBasHaut, titrePeriode,
+  descriptionBasHaut, VUES_BARRES, VUE_BARRES_DEFAUT, finRepetitionsMontree, phraseFinRepetitions, placerBulle, mouvementsConnus,
+} from '../js/modules/tresorerie/logique-prevision.js';
+
+const M = (id, date, montant, repetition = false) => ({ id, date, montant, repetition });
+/** Le jeu du dessin : 100 000 € aujourd'hui (16/12) ; −90 000 € le 18/12 (il reste 10 000 € le matin du 22/12) ; le 22/12 : −30 000 € (Société B) et +15 000 € (Société E) ; puis des factures
+ * jusqu'au 15/01 et un loyer qui revient chaque mois. */
+const JEU = () => ({
+  aujourdhui: '2026-12-16', fin_mois: '2026-12-31', solde_calcule: 10000000,
+  mouvements: [
+    M('f18', '2026-12-18', -9000000), M('b', '2026-12-22', -3000000), M('e', '2026-12-22', 1500000), M('e2', '2026-12-29', 6200000),
+    M('f15', '2027-01-15', -1500000), M('loyer1', '2027-01-20', -100000, true), M('loyer2', '2027-02-20', -100000, true), M('loyer3', '2027-03-20', -100000, true),
+  ],
+  lignes: { b: { nom: 'Société B', numero: 'FA-202', montant: -3000000 }, e: { nom: 'Société E', numero: 'FC-77', montant: 1500000 }, f18: { nom: 'Société A', numero: 'FA-1', montant: -9000000 } },
+});
+const JOURS = () => calculerJours(JEU());
+
+describe('G graphique « plus bas / plus haut »', () => {
+  test('G1 trois tailles de barres, « Semaine » par défaut : 3 mois = 91 jours, 14 semaines (lundi → dimanche), 4 mois du calendrier', () => {
+    assert.deepEqual(VUES_BARRES.map(([, l]) => l), ['Jour', 'Semaine', 'Mois']);
+    assert.equal(VUE_BARRES_DEFAUT, 'semaine');
+    assert.equal(finHorizon('2026-12-16'), '2027-03-16');
+    assert.equal(finHorizon('2026-11-30'), '2027-02-28', 'un 30 devient le dernier jour d’un mois plus court');
+    assert.equal(lundiDe('2026-12-16'), '2026-12-14');
+    assert.equal(regrouper(JOURS(), 'jour').length, 91);
+    const semaines = regrouper(JOURS(), 'semaine');
+    assert.equal(semaines.length, 14);
+    assert.deepEqual([semaines[0].debut, semaines[0].fin, semaines[1].debut, semaines[1].fin], ['2026-12-16', '2026-12-20', '2026-12-21', '2026-12-27']);
+    assert.deepEqual(regrouper(JOURS(), 'mois').map((p) => p.libelle.split('\n')[0]), ['déc. (dès le 16)', 'janv.', 'févr.', 'mars (au 16)']);
+  });
+  test('G2 une période : plus bas = le plus bas de ses jours, plus haut = le plus haut, début = premier matin, fin = dernier soir ; la barre est rouge sous 0 €, verte au-dessus, avec ses deux petits traits', () => {
+    const s = regrouper(JOURS(), 'semaine')[1];   // semaine du 21/12
+    assert.deepEqual({ matin: s.matin, bas: s.bas, haut: s.haut, soir: s.soir, jour_bas: s.jour_bas }, { matin: 1000000, bas: -2000000, haut: 2500000, soir: -500000, jour_bas: '2026-12-22' });
+    const COUL = { ...COULEURS, fond: '#ffffff' };
+    const o = optionBasHaut([s], COUL);
+    const serie = o.series[0];
+    assert.equal(serie.type, 'custom');
+    assert.equal(serie.markLine.data[0].yAxis, 0, 'la ligne 0 € est marquée');
+    assert.equal(serie.markLine.data[0].label.formatter, '0 €');
+    const api = { value: (k) => serie.data[0].value[k], coord: ([, v]) => [100, v === 0 ? 0 : -v], size: () => [40, 0] };
+    const dessin = serie.renderItem({}, api).children;
+    const rects = dessin.filter((d) => d.type === 'rect');
+    assert.deepEqual(rects.map((r) => r.style.fill), [COUL.ok, COUL.retard], 'vert au-dessus, rouge dessous');
+    const verte = rects[0].shape; const rouge = rects[1].shape;
+    assert.deepEqual([verte.y, verte.y + verte.height], [-25000, 0], 'verte de 0 € à 25 000 €');
+    assert.deepEqual([rouge.y, rouge.y + rouge.height], [0, 20000], 'rouge de −20 000 € à 0 €');
+    const traits = dessin.filter((d) => d.type === 'line');
+    assert.equal(traits.length, 2);
+    assert.ok(traits[0].shape.x2 <= rects[0].shape.x && traits[0].shape.y1 === -10000, 'petit trait à gauche : 10 000 € (début)');
+    assert.ok(traits[1].shape.x1 >= rects[0].shape.x + rects[0].shape.width && traits[1].shape.y1 === 5000, 'petit trait à droite : −5 000 € (fin)');
+    assert.ok(dessin.some((d) => d.type === 'text' && /plus bas −20 000 € \(le 22\/12\)/.test(n(d.style.text))), 'le mot accompagne le rouge');
+  });
+  test('G3 l’exemple du dessin : matin 10 000 €, paiement −30 000 €, encaissement +15 000 € → plus bas −20 000 €, plus haut 25 000 €, fin du jour −5 000 €', () => {
+    const j = JOURS().find((d) => d.jour === '2026-12-22');
+    assert.deepEqual({ matin: j.matin, bas: j.bas, haut: j.haut, soir: j.soir }, { matin: 1000000, bas: -2000000, haut: 2500000, soir: -500000 });
+  });
+  test('G3 mêmes mouvements que le calcul de la page : aujourd’hui reçoit les retards et les « à payer » sans date ; un « à encaisser » sans date n’est pas compté ; la fin du mois retombe sur « Va rester »', () => {
+    const prev = { aujourdhui: '2026-12-16', solde_calcule: 10000000, mouvements: [M('retard', '2026-12-02', -2000000), M('sd', null, -10000), M('rsd', null, 99900), M('rec-retard', '2026-12-10', 30000), M('d', '2026-12-31', -50000), M('j', '2027-01-02', -70000), M('loin', '2027-06-01', -1)] };
+    const jours = calculerJours(prev);
+    assert.deepEqual(jours[0].payer_ids.sort(), ['retard', 'sd']);
+    assert.deepEqual(jours[0].recevoir_ids, ['rec-retard']);
+    const vaRester = 10000000 - 2000000 - 10000 + 30000 - 50000;   // solde − à payer d'ici la fin du mois (sans date compris) + à encaisser d'ici la fin du mois
+    assert.equal(jours.find((d) => d.jour === '2026-12-31').soir, vaRester);
+    assert.equal(jours[jours.length - 1].soir, vaRester - 70000, 'au-delà des 3 mois, rien n’est compté');
+    assert.deepEqual(calculerJours({ ...prev, solde_calcule: null }), [], 'sans solde : aucune barre');
+    const bord = calculerJours({ aujourdhui: '2026-12-16', solde_calcule: 0, mouvements: [M('dernier-jour', '2027-03-16', -100), M('lendemain', '2027-03-17', -1000)] });
+    assert.equal(bord[bord.length - 1].jour, '2027-03-16');
+    assert.deepEqual(bord[bord.length - 1].payer_ids, ['dernier-jour'], 'le 16/03 est compté');
+    assert.equal(bord[bord.length - 1].soir, -100, 'le 17/03 ne l’est pas');
+  });
+  test('G3 aucun mouvement : des barres plates au niveau du solde', () => {
+    const p = regrouper(calculerJours({ aujourdhui: '2026-12-16', solde_calcule: 500000, mouvements: [] }), 'semaine');
+    assert.ok(p.every((x) => x.bas === 500000 && x.haut === 500000 && x.matin === 500000 && x.soir === 500000));
+    assert.equal(phraseAlerte(p), null);
+  });
+  test('G4 la bulle : « date · plus bas X · fin Y », puis les paiements et les encaissements avec le vrai nom, 3 au plus par sorte, puis « + N autres »', () => {
+    const j = regrouper(JOURS(), 'jour').find((p) => p.debut === '2026-12-22');
+    assert.deepEqual(lignesBulle(j, JEU().lignes).map((l) => n(l.texte)), ['22/12 · plus bas −20 000 € · fin −5 000 €', 'Paiements :', 'Société B · FA-202 · −30 000 €', 'Encaissements :', 'Société E · FC-77 · +15 000 €']);
+    const lignes = Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((x, i) => [x, { nom: `Société ${x.toUpperCase()}`, numero: null, montant: -(i + 1) * 100 }]));
+    const p = { taille: 'semaine', rang: 1, nom: 'Semaine du 21/12', debut: '2026-12-21', bas: -1500, soir: -1500, payer_ids: ['a', 'b', 'c', 'd', 'e'], recevoir_ids: [] };
+    assert.deepEqual(lignesBulle(p, lignes).map((l) => n(l.texte)), ['Semaine du 21/12 · plus bas −15 € · fin −15 €', 'Paiements :', 'Société E · −5 €', 'Société D · −4 €', 'Société C · −3 €', '+ 2 autres']);
+  });
+  test('G5 la phrase rouge suit la taille des barres ; rien si le compte ne passe jamais sous zéro', () => {
+    assert.equal(n(phraseAlerte(regrouper(JOURS(), 'jour'))), 'Le 22/12 : le compte passe à −20 000 €');
+    assert.equal(n(phraseAlerte(regrouper(JOURS(), 'semaine'))), 'Semaine du 21/12 : le compte passe à −20 000 €');
+    assert.equal(n(phraseAlerte(regrouper(JOURS(), 'mois'))), 'Décembre : le compte passe à −20 000 €');
+    assert.equal(phraseAlerte(regrouper(calculerJours({ ...JEU(), solde_calcule: 99000000 }), 'semaine')), null);
+  });
+  test('G6 case « Fin du mois » : « ⚠ passe à −20 000 € le 22/12 » si le plus bas passe sous zéro avant la fin du mois ; sinon rien (« ça passe »)', () => {
+    const c = creuxDuMois(JOURS(), '2026-12-31');
+    assert.deepEqual(c, { montant: -2000000, jour: '2026-12-22' });
+    assert.equal(n(texteCreux(c)), '⚠ passe à −20 000 € le 22/12');
+    assert.equal(creuxDuMois(calculerJours({ ...JEU(), solde_calcule: 99000000 }), '2026-12-31'), null);
+    const tard = calculerJours({ aujourdhui: '2026-12-16', solde_calcule: 1000, mouvements: [M('x', '2027-01-05', -5000)] });
+    assert.equal(creuxDuMois(tard, '2026-12-31'), null, 'un creux du mois suivant ne compte pas pour ce mois');
+  });
+  test('G7 la date de la dernière facture connue (hors dépenses qui reviennent) ; rien si on ne peut pas la calculer', () => {
+    assert.equal(derniereFacture(JEU()), '2027-01-15');
+    assert.equal(n(phraseDerniereFacture('2027-01-15')), 'Après le 15/01 : seulement les dépenses qui reviennent (les factures ne sont pas encore arrivées).');
+    assert.equal(derniereFacture({ ...JEU(), mouvements: JEU().mouvements.filter((m) => m.repetition) }), null, 'que des dépenses qui reviennent');
+    assert.equal(derniereFacture({ ...JEU(), mouvements: JEU().mouvements.map(({ repetition, ...m }) => m) }), null, 'l’origine n’est pas connue');
+    assert.equal(derniereFacture({ ...JEU(), mouvements: [M('x', '2027-05-01', -1)] }), null, 'après la fin du graphique');
+    assert.equal(derniereFacture({ ...JEU(), mouvements: [M('x', '2026-12-01', -1)] }), '2026-12-16', 'toutes les factures connues sont en retard : le repère est aujourd’hui');
+    const o = optionBasHaut(regrouper(JOURS(), 'semaine'), { ...COULEURS, fond: '#fff' }, { repere: '2027-01-15' });
+    const trait = o.series[0].markLine.data.find((d) => d.xAxis);
+    assert.equal(trait.xAxis, 'semaine-2027-01-11', 'le trait est sur la semaine qui contient le 15/01');
+    assert.equal(trait.lineStyle.type, 'dashed');
+    assert.equal(trait.label.formatter, '15/01');
+    assert.equal(optionBasHaut(regrouper(JOURS(), 'semaine'), { ...COULEURS, fond: '#fff' }).series[0].markLine.data.length, 1, 'sans date : ni trait');
+  });
+  test('G8 sous le titre : « sur 3 mois, du 16/12 au 16/03 »', () => {
+    assert.equal(phraseDuree('2026-12-16'), 'sur 3 mois, du 16/12 au 16/03');
+  });
+  test('G10 les titres des factures d’une barre et la phrase lue à voix haute', () => {
+    const [s0, s1] = regrouper(JOURS(), 'semaine');
+    assert.match(titrePeriode(s0), /^Factures de cette semaine \(retards et lignes sans date comprises\)$/);
+    assert.equal(titrePeriode(s1), 'Factures de la semaine du 21/12');
+    assert.equal(titrePeriode(regrouper(JOURS(), 'jour')[6]), 'Factures du 22/12');
+    assert.equal(titrePeriode(regrouper(JOURS(), 'mois')[1]), 'Factures de janvier');
+    assert.match(n(descriptionBasHaut([s1])), /^Le solde, du plus bas au plus haut : Semaine du 21\/12, de −20 000 € à 25 000 €, fin −5 000 €\.$/);
+  });
+});
+
+describe('G relecture Fable du 16/12 (PR 1210)', () => {
+  test('G7 les dépenses qui reviennent ne sont créées que jusqu’au dernier jour du 2e mois suivant : second trait et « Après le 28/02 : les dépenses qui reviennent ne sont pas encore comptées. » (aujourd’hui = 31/12)', () => {
+    const prev = { aujourdhui: '2026-12-31', fin_repetitions: '2027-02-28', solde_calcule: 100, mouvements: [] };
+    assert.equal(finRepetitionsMontree(prev), '2027-02-28');
+    assert.equal(n(phraseFinRepetitions('2027-02-28')), 'Après le 28/02 : les dépenses qui reviennent ne sont pas encore comptées.');
+    const o = optionBasHaut(regrouper(calculerJours(prev), 'semaine'), { ...COULEURS, fond: '#fff' }, { repereRepetitions: '2027-02-28' });
+    const trait = o.series[0].markLine.data.find((d) => d.xAxis);
+    assert.equal(trait.xAxis, 'semaine-2027-02-22');
+    assert.equal(trait.lineStyle.type, 'dotted');
+    assert.equal(finRepetitionsMontree({ ...prev, fin_repetitions: '2027-03-31' }), null, 'au bout du graphique : rien à dire');
+    assert.equal(finRepetitionsMontree({ ...prev, fin_repetitions: undefined }), null, 'serveur pas à jour : rien');
+  });
+  test('G2 serveur pas encore à jour (aucun champ « mouvements ») : aucun jour, et la case « Fin du mois » ne conclut pas « ça passe »', () => {
+    const prev = { aujourdhui: '2026-12-16', solde_calcule: 10000, fin_mois: '2026-12-31' };
+    assert.equal(mouvementsConnus(prev), false);
+    assert.deepEqual(calculerJours(prev), []);
+    assert.equal(creuxDuMois(calculerJours(prev), prev.fin_mois), undefined);
+    assert.equal(mouvementsConnus({ ...prev, mouvements: [] }), true);
+    assert.equal(creuxDuMois(calculerJours({ ...prev, mouvements: [] }), prev.fin_mois), null, 'mouvements connus, aucun creux : « ça passe »');
+  });
+  test('G4 la bulle se pose au-dessus du haut de la barre ; sinon à côté, jamais sous la ligne 0 €', () => {
+    const taille = { contentSize: [200, 80], viewSize: [800, 280] };
+    assert.deepEqual(placerBulle({ x: 300, large: 20, haut: 150, zero: 200 }, [0, 0], taille), [200, 62]);
+    const [x, y] = placerBulle({ x: 300, large: 20, haut: 40, zero: 200 }, [0, 0], taille);
+    assert.equal(x, 320);
+    assert.ok(y + 80 <= 200, 'au-dessus de la ligne 0 €');
+    assert.equal(placerBulle({ x: 700, large: 20, haut: 40, zero: 200 }, [0, 0], taille)[0], 480, 'trop près du bord droit : à gauche');
+    assert.deepEqual(placerBulle({ x: 100, large: 10, haut: 150, zero: 200 }, [0, 0], taille, 84), [84, 62], 'jamais sur les montants de l’axe');
+  });
+  test('G1 en vue « Jour », la barre prend tout le pas (une ligne continue) et « Aujourd’hui » est écrit au-dessus de la première', () => {
+    const jours = regrouper(JOURS(), 'jour');
+    const serie = optionBasHaut(jours, { ...COULEURS, fond: '#fff' }).series[0];
+    const api = { value: (k) => serie.data[0].value[k], coord: ([, v]) => [100, v === 0 ? 0 : -v], size: () => [10, 0] };
+    const dessin = serie.renderItem({}, api).children;
+    assert.equal(dessin.find((d) => d.type === 'rect').shape.width, 10);
+    assert.ok(dessin.some((d) => d.type === 'text' && d.style.text === 'Aujourd’hui'));
+  });
+});

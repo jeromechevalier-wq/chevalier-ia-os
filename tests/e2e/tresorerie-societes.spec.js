@@ -208,7 +208,7 @@ test('T-PR5.21 modifier une dépense qui revient : seuls les champs changés par
   const fen = fenetre(page);
   await expect(fen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
   await fen.locator('[data-role="saisie-montant"]').fill('120,50');
-  await expect(fen.locator('[data-role="avant-arret"]')).toContainText('restent dans le tableau et dans la prévision');
+  await expect(fen.locator('[data-role="avant-arret"]')).toContainText('restent dans le tableau et dans le solde à venir');
   await capturer(page, 'R4-fiche-depense-ordinateur');
   await fen.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(fen).toBeHidden();

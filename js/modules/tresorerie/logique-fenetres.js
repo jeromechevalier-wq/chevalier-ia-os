@@ -162,7 +162,7 @@ export function actionsPossibles(e) {
       { id: 'urgent', libelle: e.urgent ? 'Enlever « urgent »' : 'Marquer urgent' }, { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'retirer', libelle: 'Retirer la ligne' }];
   }
   return [
-    { id: 'payer', libelle: recu ? 'Elle est reçue' : 'Elle est payée' }, { id: 'date', libelle: 'Changer la date' },
+    { id: 'payer', libelle: recu ? 'Elle est encaissée' : 'Elle est payée' }, { id: 'date', libelle: 'Changer la date' },
     { id: 'plusieurs', libelle: e.nb_parts > 1 ? 'Redécouper le reste' : 'Payer en plusieurs fois' }, { id: 'urgent', libelle: e.urgent ? 'Enlever « urgent »' : 'Marquer urgent' },
     { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'delegation', libelle: 'Délégation (le client paie)' }, { id: 'retirer', libelle: 'Retirer la ligne' },
   ];
@@ -177,7 +177,7 @@ export function phraseConfirmation(e, action, saisie = {}) {
   const ligne1 = [`${e.nom ?? 'Société inconnue'}, ${e.avoir ? 'avoir' : 'facture'} ${e.numero ?? 'sans numéro'}, `, { fort: montant }];
   const avant = e.date_echeance ? dateCourte(e.date_echeance) : 'sans date';
   let ligne2 = [];
-  if (action === 'payer') ligne2 = [`${e.solde ? `payée le ${e.regle_le ? dateCourte(e.regle_le) : '…'}` : `à payer le ${avant}`} → ${Number.isInteger(e.montant_signe) && e.montant_signe > 0 ? 'reçue' : 'payée'} le ${dateCourte(saisie.date) || '…'}${saisie.moyen ? ` (${libelleMoyen(saisie.moyen)})` : ''}`];
+  if (action === 'payer') ligne2 = [`${e.solde ? `payée le ${e.regle_le ? dateCourte(e.regle_le) : '…'}` : `à payer le ${avant}`} → ${Number.isInteger(e.montant_signe) && e.montant_signe > 0 ? 'encaissée' : 'payée'} le ${dateCourte(saisie.date) || '…'}${saisie.moyen ? ` (${libelleMoyen(saisie.moyen)})` : ''}`];
   else if (action === 'date') ligne2 = ['à payer le ', { barre: avant }, ` → ${dateCourte(saisie.date) || '…'}`];
   else if (action === 'plusieurs') ligne2 = [`${Number.isInteger(saisie.reste) ? `reste à payer : ${eurosTexte(saisie.reste)}, ` : ''}payée en ${saisie.nombre ?? '…'} fois : ${(saisie.parts ?? []).map((p) => `${dateCourte(p.date) || 'sans date'} (${eurosTexte(p.montant)})`).join(', ')}`];
   else if (action === 'urgent') ligne2 = [e.urgent ? 'la marque « urgent » est enlevée' : 'marquée urgent'];
@@ -228,7 +228,7 @@ export function resumeHistorique(entree) {
     case 'retirer': return `Retirée : ${champ(apres, 'commentaire_retrait') ?? 'sans motif'}`;
     case 'remettre': return 'Remise dans le tableau';
     case 'defaire': return 'Un changement a été défait';
-    case 'retrait_auto': return 'Retirée automatiquement (facture refusée dans les Achats)';
+    case 'retrait_auto': return 'Retirée automatiquement (facture rejetée dans les Achats)';
     case 'remise_auto': return 'Remise automatiquement';
     case 'creer_societe': return 'Société créée';
     case 'modifier_societe': return 'Société modifiée';

@@ -22,7 +22,7 @@ test('T-PR10.F1 un fichier choisi : la forme est contrôlée, jamais une phrase 
 test('T-PR10.F2 l\'aperçu : des phrases en français avec les chiffres du serveur, jamais un nom ni un numéro de facture', () => {
   const p = L.phrasesApercu(APERCU);
   assert.equal(p[0], '3 lignes seraient reprises sur 3 lignes du fichier.');
-  assert.match(p[1], /^À payer : 100,00.€ · À recevoir : 1.000,00.€\.$/);
+  assert.match(p[1], /^À payer : 100,00.€ · À encaisser : 1.000,00.€\.$/);
   assert.ok(p.some((x) => x === '1 ligne déjà payée (reprises comme payées, à la date du classeur).'.replace('ligne déjà payée (reprises', 'ligne déjà payée (reprises')) || p.some((x) => x.startsWith('1 ligne déjà payée')));
   assert.ok(p.includes('2 sociétés seraient créées.'));
   assert.equal(p.length, 4);

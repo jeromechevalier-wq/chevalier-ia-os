@@ -264,18 +264,21 @@ for (const sombre of [false, true]) {
 }
 
 // ————— T-PR6.11 le graphique —————
-test('T-PR6.11 le graphique du dessin 7 : « Aujourd\'hui » + la semaine en cours + 4 semaines ; phrase rouge sur la première semaine sous zéro ; les noms et les montants sont sur le graphique', async ({ page }) => {
+// 16/12/2026 soir : le graphique est devenu « Le solde, du plus bas au plus haut » (dessins solde-plus-bas-plus-haut 2 à 5) ; les critères T-PR6.11 sont gardés, lus sur les nouvelles barres
+// (vue « Semaine », par défaut). Le jeu du dessin 7 : 100 000 € ; −20 000 € en retard et −50 000 € le 18/12 ; −50 000 € le 22/12 ; +77 000 € le 30/12 ; −15 000 € le 05/01.
+test('T-PR6.11 le graphique du dessin 7 en barres « plus bas / plus haut » : une barre par semaine sur 3 mois ; phrase rouge sur la première semaine qui passe sous zéro ; les montants sont dans les pastilles et la phrase lue', async ({ page }) => {
   await ouvrir(page);
   await graphiquePret(page);
-  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : il manquera 20 000 €.');
+  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : le compte passe à −20 000 €');
   const puces = (await zone(page).locator('[data-role="semaines"] button').allInnerTexts()).map(n);
-  expect(puces).toEqual(['Aujourd’hui 100 000 €', 'Cette semaine 30 000 €', 'Sem. du 21/12 −20 000 €', 'Sem. du 28/12 57 000 €', 'Sem. du 04/01 42 000 €', 'Sem. du 11/01 42 000 €']);
+  expect(puces).toHaveLength(14);
+  expect(puces.slice(0, 5)).toEqual(['Cette semaine plus bas 30 000 € · fin 30 000 €', 'Semaine du 21/12 plus bas −20 000 € · fin −20 000 €', 'Semaine du 28/12 plus bas −20 000 € · fin 57 000 €', 'Semaine du 04/01 plus bas 42 000 € · fin 42 000 €', 'Semaine du 11/01 plus bas 42 000 € · fin 42 000 €']);
   const texte = n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label'));
-  expect(texte).toBe('Ce qui restera sur le compte : Aujourd’hui 100 000 €, Cette semaine 30 000 €, Sem. du 21/12 moins 20 000 €, Sem. du 28/12 57 000 €, Sem. du 04/01 42 000 €, Sem. du 11/01 42 000 €.');
+  expect(texte).toContain('Le solde, du plus bas au plus haut : Cette semaine, de 30 000 € à 100 000 €, fin 30 000 € ; Semaine du 21/12, de −20 000 € à 30 000 €, fin −20 000 €');
   await capturerBloc(page, 'P11-graphique-clair');
 });
 
-test('T-PR6.11 une barre verte au-dessus de la ligne, une barre rouge en dessous : les couleurs du thème sont celles du dessin (vert ça passe, rouge il manquera)', async ({ page }) => {
+test('T-PR6.11 une barre verte au-dessus de la ligne, rouge en dessous : les couleurs du thème sont celles du dessin (vert ça passe, rouge il manquera)', async ({ page }) => {
   await ouvrir(page);
   await graphiquePret(page);
   const sondes = await zone(page).locator('[data-role="graphique"]').evaluate(async (racine) => {
@@ -285,18 +288,17 @@ test('T-PR6.11 une barre verte au-dessus de la ligne, une barre rouge en dessous
     const c = canvas.getContext('2d', { willReadFrequently: true });
     const s = getComputedStyle(document.documentElement);
     const lire = (x, y) => [...c.getImageData(Math.round(x * rapport), Math.round(y * rapport), 1, 1).data.slice(0, 3)];
-    const colonne = (i) => 12 + (i + 0.5) * ((boite.width - 24) / 6);
-    // balaie la colonne de chaque barre de haut en bas : première couleur « de barre » rencontrée
-    const parmi = (i) => { const vus = new Set(); for (let y = 30; y < boite.height - 62; y += 2) vus.add(lire(colonne(i), y).join(',')); return [...vus]; };
+    const colonne = (i) => 84 + (i + 0.5) * ((boite.width - 108) / 14);   // la grille du graphique : 84 px à gauche (montants), 24 à droite, 14 semaines
+    const parmi = (i) => { const vus = new Set(); for (let y = 30; y < boite.height - 36; y += 1) vus.add(lire(colonne(i), y).join(',')); return [...vus]; };
     const css = (nom) => { const e = document.createElement('i'); e.style.color = s.getPropertyValue(nom); document.body.append(e); const rvb = getComputedStyle(e).color.match(/\d+/g).slice(0, 3).join(','); e.remove(); return rvb; };
-    return { ok: css('--succes'), retard: css('--retard'), colonnes: [0, 1, 2, 3, 4, 5].map(parmi) };
+    return { ok: css('--succes'), retard: css('--retard'), colonnes: [0, 1, 2, 3, 4].map(parmi) };
   });
   const aVert = (i) => sondes.colonnes[i].includes(sondes.ok);
   const aRouge = (i) => sondes.colonnes[i].includes(sondes.retard);
-  expect([0, 1, 3, 4, 5].map(aVert)).toEqual([true, true, true, true, true]);
-  expect([0, 1, 3, 4, 5].map(aRouge)).toEqual([false, false, false, false, false]);
-  expect(aRouge(2), 'la barre de la semaine du 21/12 est rouge').toBe(true);
-  expect(aVert(2), 'et pas verte').toBe(false);
+  expect([0, 3, 4].map(aVert)).toEqual([true, true, true]);
+  expect([0, 3, 4].map(aRouge)).toEqual([false, false, false]);
+  expect(aRouge(1), 'la semaine du 21/12 descend sous zéro : sa partie sous la ligne est rouge').toBe(true);
+  expect(aVert(1), 'et sa partie au-dessus est verte').toBe(true);
 });
 
 // ————— T-PR6.12 les factures d'une semaine —————
@@ -304,22 +306,22 @@ test('T-PR6.12 un clic sur une semaine (sous le graphique) montre ses factures ;
   await ouvrir(page);
   await graphiquePret(page);
   await expect(zone(page).locator('[data-role="detail"]')).toHaveCount(0);
-  await zone(page).locator('[data-barre="semaine-0"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-15"]').click();
   const detail = zone(page).locator('[data-role="detail"]');
   await expect(detail.locator('h3')).toHaveText(/Factures de cette semaine .* \(2\)/);
   await expect(detail.locator('[data-role="ligne-detail"]')).toHaveCount(2);
   await expect(detail.locator('[data-role="ligne-detail"]').nth(0)).toContainText('Société B');
   await expect(detail.locator('[data-role="ligne-detail"]').nth(0)).toContainText('en retard');
   await expect(detail.locator('[data-role="ligne-detail"]').nth(0)).toContainText('-20 000,00');
-  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-21"]').click();
   await expect(detail.locator('h3')).toHaveText('Factures de la semaine du 21/12 (1)');
   await expect(detail.locator('[data-role="ligne-detail"]')).toHaveCount(1);
-  await zone(page).locator('[data-barre="semaine-2"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-28"]').click();
   await expect(detail.locator('[data-role="ligne-detail"]').first()).toContainText('+77 000,00');
   await capturerBloc(page, 'P12-factures-de-la-semaine-clair');
-  await zone(page).locator('[data-barre="semaine-2"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-28"]').click();
   await expect(detail).toHaveCount(0);
-  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-21"]').click();
   await detail.locator('[data-role="fermer-detail"]').click();
   await expect(detail).toHaveCount(0);
 });
@@ -329,16 +331,16 @@ test('T-PR6.12 un clic sur le NOM d\'une semaine dans le graphique ouvre ses fac
   await graphiquePret(page);
   await zone(page).locator('[data-role="graphique"]').scrollIntoViewIfNeeded();
   const boite = await zone(page).locator('[data-role="graphique"]').boundingBox();
-  const x = boite.x + 12 + (2 + 0.5) * ((boite.width - 24) / 6);   // la 3e colonne : la semaine du 21/12
-  await page.mouse.click(x, boite.y + 248);
+  const x = boite.x + 84 + (1 + 0.5) * ((boite.width - 108) / 14);   // la 2e colonne : la semaine du 21/12
+  await page.mouse.click(x, boite.y + boite.height - 13);
   await expect(zone(page).locator('[data-role="detail"] h3')).toHaveText('Factures de la semaine du 21/12 (1)');
-  await expect(zone(page).locator('[data-barre="semaine-1"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(zone(page).locator('[data-barre="semaine-2026-12-21"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('T-PR6.12 un clic sur une facture ouvre « Modifier une facture » sur cette facture (pour la décaler)', async ({ page }) => {
   await ouvrir(page);
   await graphiquePret(page);
-  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-21"]').click();
   await zone(page).locator('[data-role="ligne-detail"] [data-role="ouvrir-ligne"]').first().click();
   await expect(page.locator('.dialogue-tresorerie')).toBeVisible();
   await expect(page.locator('.dialogue-tresorerie')).toContainText('Société D');
@@ -349,7 +351,7 @@ test('T-PR6.12 le détail ouvert se met à jour après une écriture : je décal
   const apres = avant.map((l) => (l.numero === 'F-12' ? { ...l, date_echeance: '2027-02-15', date_saisie: '2027-02-15' } : l));   // « Société D » est décalée de la semaine du 21/12 à février
   await ouvrir(page, { lignes: avant, saisie: SAISIE(), previsionApres: previsionDe(apres, { saisie: SAISIE() }) });
   await graphiquePret(page);
-  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-21"]').click();
   await expect(zone(page).locator('[data-role="detail"] h3')).toHaveText('Factures de la semaine du 21/12 (1)');
   await zone(page).locator('[data-role="ligne-detail"] [data-role="ouvrir-ligne"]').click();
   await page.locator('.dialogue-tresorerie [data-action="date"]').click();
@@ -359,7 +361,7 @@ test('T-PR6.12 le détail ouvert se met à jour après une écriture : je décal
   await expect(zone(page).locator('[data-role="detail"] h3')).toHaveText('Factures de la semaine du 21/12 (0)');   // la semaine reste ouverte, la ligne en est partie
   await expect(zone(page).locator('[data-role="detail-vide"]')).toBeVisible();
   await expect(zone(page).locator('[data-role="ligne-detail"]')).toHaveCount(0);
-  await expect(zone(page).locator('[data-barre="semaine-1"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(zone(page).locator('[data-barre="semaine-2026-12-21"]')).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('T-PR6.12 un clic sur une pastille garde le focus sur elle, ne redessine pas le graphique, et la phrase rouge est annoncée en « status »', async ({ page }) => {
@@ -367,13 +369,13 @@ test('T-PR6.12 un clic sur une pastille garde le focus sur elle, ne redessine pa
   await graphiquePret(page);
   await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveAttribute('role', 'status');
   const canvas = await zone(page).locator('[data-role="graphique"] canvas').elementHandle();
-  await zone(page).locator('[data-barre="semaine-2"]').click();
-  await expect(zone(page).locator('[data-barre="semaine-2"]')).toBeFocused();
-  await expect(zone(page).locator('[data-barre="semaine-2"]')).toHaveAttribute('aria-pressed', 'true');
+  await zone(page).locator('[data-barre="semaine-2026-12-28"]').click();
+  await expect(zone(page).locator('[data-barre="semaine-2026-12-28"]')).toBeFocused();
+  await expect(zone(page).locator('[data-barre="semaine-2026-12-28"]')).toHaveAttribute('aria-pressed', 'true');
   expect(await canvas.evaluate((c) => c.isConnected), 'le graphique n\'est pas redessiné').toBe(true);
-  await zone(page).locator('[data-barre="semaine-2"]').click();
-  await expect(zone(page).locator('[data-barre="semaine-2"]')).toBeFocused();
-  await expect(zone(page).locator('[data-barre="semaine-2"]')).toHaveAttribute('aria-pressed', 'false');
+  await zone(page).locator('[data-barre="semaine-2026-12-28"]').click();
+  await expect(zone(page).locator('[data-barre="semaine-2026-12-28"]')).toBeFocused();
+  await expect(zone(page).locator('[data-barre="semaine-2026-12-28"]')).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('T-PR6.11 un clic au MILIEU d\'une barre (la première, à mi-hauteur) ouvre ses lignes, pas seulement le nom en dessous', async ({ page }) => {
@@ -381,8 +383,8 @@ test('T-PR6.11 un clic au MILIEU d\'une barre (la première, à mi-hauteur) ouvr
   await graphiquePret(page);
   await zone(page).locator('[data-role="graphique"]').scrollIntoViewIfNeeded();
   const boite = await zone(page).locator('[data-role="graphique"]').boundingBox();
-  await page.mouse.click(boite.x + 12 + 0.5 * ((boite.width - 24) / 6), boite.y + 118);
-  await expect(zone(page).locator('[data-barre="aujourdhui"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.mouse.click(boite.x + 84 + 0.5 * ((boite.width - 108) / 14), boite.y + 100);   // la première barre (30 000 € → 100 000 €), vers 50 000 €
+  await expect(zone(page).locator('[data-barre="semaine-2026-12-15"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(zone(page).locator('[data-role="detail"]')).toBeVisible();
 });
 
@@ -394,8 +396,8 @@ test('T-PR6.11 les deux sens la même semaine, avec des centimes : chacun sur sa
   await ouvrir(page, { lignes, saisie: SAISIE(10000000) });
   await graphiquePret(page);
   const puces = (await zone(page).locator('[data-role="semaines"] button').allInnerTexts()).map(n);
-  expect(puces[1]).toBe('Cette semaine 100 950 €');   // 100 000 − 1 050,50 + 2 000 = 100 949,50 : arrondi
-  expect(n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label'))).toContain('Cette semaine 100 950 €');
+  expect(puces[0]).toContain('fin 100 950 €');   // 100 000 − 1 050,50 + 2 000 = 100 949,50 : arrondi
+  expect(n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label'))).toContain('fin 100 950 €');
   await capturerBloc(page, 'P11b-deux-sens-meme-semaine-clair');
 });
 
@@ -505,7 +507,7 @@ test('T-PR6.17 on va aux Sociétés puis on revient (retour du navigateur) : la 
 test('T-PR6.18 la prévision se lit en thème sombre (cases, graphique, phrase rouge, détail)', async ({ page }) => {
   await ouvrir(page, { sombre: true });
   await graphiquePret(page);
-  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-21"]').click();
   await expect(zone(page).locator('[data-role="detail"]')).toBeVisible();
   await capturerBloc(page, 'P18-prevision-sombre');
   const contraste = await page.evaluate(() => {
@@ -562,7 +564,7 @@ test('T-PR6.19 largeur 1280 : rien ne déborde de la page, le tableau des chiffr
 test('T-PR6.19 les noms ne sont jamais écrits avec un prénom : aucun prénom, aucun « CRM » dans la zone', async ({ page }) => {
   await ouvrir(page);
   await graphiquePret(page);
-  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-21"]').click();
   const texte = await zone(page).innerText();
   expect(texte).not.toMatch(/Chevalier|Jérôme|Jerome|Charles|\bCRM\b/i);
 });

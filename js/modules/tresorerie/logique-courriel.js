@@ -8,7 +8,7 @@ const JOURS = Object.freeze(['', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendred
 
 export const TEXTES_COURRIEL = Object.freeze({
   titre: 'E-mail hebdomadaire',
-  aide: 'Chaque semaine, un e-mail récapitule ce qui est en retard, ce qui est à payer et à recevoir, et le solde prévu. Le classeur Excel de la trésorerie y est joint. Il contient les salaires : il part seulement aux personnes autorisées à voir la trésorerie.',
+  aide: 'Chaque semaine, un e-mail récapitule ce qui est en retard, ce qui est à payer et à encaisser, et le solde à venir. Le classeur Excel de la trésorerie y est joint. Il contient les salaires : il part seulement aux personnes autorisées à voir la trésorerie.',
   lecture: 'lecture…',
   aucuneAdresse: 'Aucun e-mail hebdomadaire ne part : aucune adresse n’est réglée.',
   aucuneAdresseInfo: 'Les adresses qui reçoivent l’e-mail sont réglées par la personne qui administre l’espace. Seules les personnes autorisées à voir la trésorerie peuvent en faire partie.',

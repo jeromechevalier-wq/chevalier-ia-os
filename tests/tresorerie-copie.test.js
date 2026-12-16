@@ -90,7 +90,7 @@ describe('T-PR8.S1 le fichier du robot', () => {
     assert.equal(r.nb_mois, 12);
     assert.deepEqual(Object.keys(r).sort(), ['contenu', 'date', 'mime', 'nb_mois', 'nom', 'ok']);
     const cl = ouvrirClasseur(Buffer.from(r.contenu, 'base64'));
-    assert.deepEqual(cl.feuilles.map((f) => f.nom).slice(-2), ['Décembre 2026', 'Prévision']);
+    assert.deepEqual(cl.feuilles.map((f) => f.nom).slice(-2), ['Décembre 2026', 'Solde à venir']);
   });
   test('T-PR8.S1 lecture seule, un seul état (repeatable read), porte d\'entrée de la copie avant les lectures, aucune écriture', async () => {
     const p = service();

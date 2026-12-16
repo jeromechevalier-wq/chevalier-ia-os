@@ -769,3 +769,6 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 - **Panne de la répartition (`repartition_non_rangee`)** : le message existe pour `affecter_facture` ; les autres gestes qui touchent la répartition (relier, changer de chantier, corriger une ligne) affichent encore le message générique. À aligner dans une PR à part.
 - **Exposer la réponse de toute la facture dans une vue** : quand chaque ligne a un choix plus bas, aucune rangée de `v_affectation_lignes` ne reprend « Toute la facture » ; l'écran lit alors l'endroit posé, sinon le cadre (`valeurFacture`, affectation-logique.js, test AF3b.3b). Une colonne de la vue (migration suivante) supprimerait ce repli.
 - **Lot 2 (AF3b-2)** : ligne par ligne, partage d'une ligne, crayon et étiquette « Article » des dessins -3a, -4a, -9a, -9b.
+
+## Trésorerie : graphique « plus bas / plus haut » (PR 1210, 16/12/2026)
+- **Dernière facture connue : se fonder sur `repetition_id` (migration)** : aujourd'hui la porte lit `origine = 'repetition'` des lignes ; une colonne tirée de `repetition_id` dans `tresorerie_v_echeances` serait plus sûre (une ligne de répétition modifiée à la main garde son lien).

@@ -56,6 +56,11 @@ const t = (c) => (c === null ? null : centimesEnTexte(c));
  * Les trois lectures brutes d'une prévision. `saisie` : { montant (centimes), date, saisi_jour } ou null. `lignes` : les lignes brutes du tableau (forme de `ligne()`) ; une ligne réglée depuis la saisie est celle dont
  * `regle_le` est APRÈS `saisi_jour`. Chiffres mis en forme comme la base (texte « 123.45 »).
  */
+/** Miroir de la formule de la base (migration 084) : le dernier jour où les dépenses qui reviennent sont créées = 1er du mois + 3 mois − 1 jour. */
+export function finRepetitions(aujourdhui) {
+  const [a, m] = aujourdhui.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1 + 3, 0)).toISOString().slice(0, 10);
+}
 export function previsionBrute(lignes, { saisie, aujourdhui = AUJOURDHUI } = {}) {
   const fin = finDuMois(aujourdhui);
   const lundi = lundiDe(aujourdhui);
@@ -73,6 +78,7 @@ export function previsionBrute(lignes, { saisie, aujourdhui = AUJOURDHUI } = {})
     solde_saisi: saisie ? t(saisie.montant) : null, date_solde: saisie ? saisie.date : null, saisi_jour: saisie ? saisie.saisi_jour : null, paye_depuis: t(payeDepuis), recu_depuis: t(recuDepuis), solde_calcule: t(solde),
     a_payer_fin_mois: t(aPayerFin), nb_sans_date: lignes.filter((l) => aPayer(l) && !l.date_echeance).length, a_recevoir_fin_mois: t(aRecevoirFin),
     dont_en_retard: t(somme(lignes.filter((l) => aRecevoir(l) && l.date_echeance && l.date_echeance < aujourdhui))), va_rester: saisie ? t(solde - aPayerFin + aRecevoirFin) : null, fin_mois: fin,
+    fin_repetitions: finRepetitions(aujourdhui),
   };
   const semaines = [];
   let cumul = solde;
@@ -86,7 +92,7 @@ export function previsionBrute(lignes, { saisie, aujourdhui = AUJOURDHUI } = {})
     semaines.push({ rang: n, debut, fin: finS, a_payer: t(ap), a_recevoir: t(ar), solde_fin: t(cumul) });
   }
   const brutes = lignes.filter((l) => l.montant_signe !== null && (nonRegle(l) || depuis(l))).sort((a, b) => (a.date_echeance ?? '').localeCompare(b.date_echeance ?? '') || (a.nom ?? '').localeCompare(b.nom ?? '', 'fr')).map((l) => ({
-    echeance_id: l.echeance_id, nom: l.nom, numero: l.numero, montant_signe: t(l.montant_signe), date_echeance: l.date_echeance, est_regle: Boolean(l.regle_le), delegation: l.delegation, urgent: l.urgent, a_confirmer: l.a_confirmer, depuis_saisie: Boolean(depuis(l)),
+    echeance_id: l.echeance_id, nom: l.nom, numero: l.numero, montant_signe: t(l.montant_signe), date_echeance: l.date_echeance, est_regle: Boolean(l.regle_le), delegation: l.delegation, urgent: l.urgent, a_confirmer: l.a_confirmer, origine: l.origine, depuis_saisie: Boolean(depuis(l)),
   }));
   return { aujourdhui, resume, semaines, lignes: brutes };
 }

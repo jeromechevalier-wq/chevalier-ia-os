@@ -40,7 +40,7 @@ describe('T-PR3.37 formats', () => {
   });
   test('T-PR3.37 mentions d\'état', () => {
     assert.equal(mentionEtat({ etat: 'paye', paye_en: '2026-12' }), 'payée en déc.');
-    assert.equal(mentionEtat({ etat: 'recu', paye_en: '2026-11' }), 'reçue en nov.');
+    assert.equal(mentionEtat({ etat: 'recu', paye_en: '2026-11' }), 'encaissée en nov.');
     assert.equal(mentionEtat({ etat: 'delegation_reglee', regle_le: '2026-09-30' }), 'réglée par le client le 30/09');
     assert.equal(mentionEtat({ etat: 'a_payer', paye_en: null }), '');
   });
@@ -138,7 +138,7 @@ describe('L look façon Excel : logique pure', () => {
   });
   test('L4 ÉTAT et RÉGLÉ LE réunis : « PAYÉ » + « le 12/11/26 » ; IMPAYÉ sans date ; délégation réglée : la date est déjà dans sa mention', () => {
     assert.deepEqual(etatEtReglement({ etat: 'paye', regle_le: '2026-11-12' }), { mot: 'PAYÉ', date: 'le 12/11/26' });
-    assert.deepEqual(etatEtReglement({ etat: 'recu', regle_le: '2026-12-03' }), { mot: 'REÇU', date: 'le 03/12/26' });
+    assert.deepEqual(etatEtReglement({ etat: 'recu', regle_le: '2026-12-03' }), { mot: 'ENCAISSÉ', date: 'le 03/12/26' });
     assert.deepEqual(etatEtReglement({ etat: 'impaye', regle_le: null }), { mot: 'IMPAYÉ', date: '' });
     assert.deepEqual(etatEtReglement({ etat: 'delegation_reglee', regle_le: '2026-09-30' }), { mot: 'DÉLÉGATION', date: '' });
   });
@@ -147,7 +147,7 @@ describe('L look façon Excel : logique pure', () => {
     assert.equal(TEXTES.filtreMoyen, 'Réglé par');
   });
   test('L6 légende : cinq couleurs, chacune avec son mot', () => {
-    assert.deepEqual(LEGENDE.map((l) => l.texte), ['IMPAYÉ (date passée)', 'à payer', 'PAYÉ / REÇU', 'à recevoir', 'DÉLÉGATION']);
+    assert.deepEqual(LEGENDE.map((l) => l.texte), ['IMPAYÉ (date passée)', 'à payer', 'PAYÉ / ENCAISSÉ', 'à encaisser', 'DÉLÉGATION']);
   });
   // PR C : la barre « Filtrer » est remplacée par la liste des vues (tests/tresorerie-vues-ecran.test.js) ; le compte de la barre d'état reste.
   test('L8 barre d\'état : nombre de lignes ; texte du retard à l\'impression', () => {

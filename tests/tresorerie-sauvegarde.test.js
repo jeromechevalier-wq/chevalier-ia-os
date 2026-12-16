@@ -36,7 +36,8 @@ const PREVISION = () => construirePrevision({ aujourdhui: AUJ, resume: RESUME, s
 // Recalculée le 16/12/2026 pour UN seul changement voulu : l'en-tête de la 8e colonne passe de « PAR » à « RÉGLÉ PAR » (ancienne : 04361de4…80e7).
 // Recalculée le 16/12/2026 (PR « Trésorerie A ») pour UN seul changement voulu : les mots de l'onglet Prévision suivent l'écran, « Encaissé depuis cette saisie » et « Encore à encaisser
 // d'ici la fin du mois » (test T-PR7.X5 : mêmes mots qu'à l'écran) (ancienne : 1c49d904…9353).
-const EMPREINTE_REFERENCE_16_12 = 'f498219f7a0b99b4dc28de9556ca0bd955cc5aa6552dbf0c862d08f6776f7759';
+// Recalculée le 16/12/2026 (PR « Trésorerie E ») pour les seuls mots : « à encaisser », « ENCAISSÉ », onglet « Solde à venir » (ancienne : f498219f…7759).
+const EMPREINTE_REFERENCE_16_12 = '1d1e245a9101a3320db59e48c5cb11d89f7b3f88367a8216315499563d557237';
 
 // Les lignes brutes de la base (dates et montants en texte, comme les rend `pg`) pour les cinq lectures.
 const BRUT = () => ({
@@ -92,7 +93,7 @@ describe('T1.X1 le classeur complet', () => {
   test('T1.X1 les onglets des mois, « Prévision », puis les cinq onglets dans cet ordre', () => {
     const f = complet();
     const o = ouvrir(f.octets);
-    assert.deepEqual(o.noms.slice(-6), ['Prévision', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
+    assert.deepEqual(o.noms.slice(-6), ['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
     assert.equal(o.noms[0], 'Janvier 2026');
     assert.deepEqual(f.onglets.slice(-5), Object.values(ONGLETS_SAUVEGARDE));
     assert.equal(f.nom, '2026-12-15 tresorerie (sauvegarde complète).xlsx');
@@ -147,7 +148,7 @@ describe('T1.X2 sans compléments : le fichier d\'avant', () => {
     const f = fabriquerClasseurTresorerie({ lignes: LIGNES(), prevision: PREVISION(), aujourdhui: AUJ });
     assert.equal(createHash('sha256').update(f.octets).digest('hex'), EMPREINTE_REFERENCE_16_12);
     assert.equal(f.nom, nomFichierExcel(AUJ));
-    assert.equal(ouvrir(f.octets).noms.at(-1), 'Prévision');
+    assert.equal(ouvrir(f.octets).noms.at(-1), 'Solde à venir');
     const g = fabriquerClasseurTresorerie({ lignes: LIGNES(), prevision: PREVISION(), aujourdhui: AUJ, complements: undefined });
     assert.ok(g.octets.equals(f.octets));
   });
@@ -301,14 +302,14 @@ describe('T1.X7 `complet` booléen strict', () => {
     const r = await exporter(service(), { complet: true });
     assert.equal(r.nom, '2026-12-15 tresorerie (sauvegarde complète).xlsx');
     assert.equal(r.mime, TYPE_XLSX);
-    assert.deepEqual(ouvrir(Buffer.from(r.contenu, 'base64')).noms.slice(-6), ['Prévision', ...Object.values(ONGLETS_SAUVEGARDE)]);
+    assert.deepEqual(ouvrir(Buffer.from(r.contenu, 'base64')).noms.slice(-6), ['Solde à venir', ...Object.values(ONGLETS_SAUVEGARDE)]);
   });
   for (const corps of [{}, { complet: false }]) {
     test(`T1.X7b absent ou \`false\` → ancien (${JSON.stringify(corps)}) : aucune lecture de la sauvegarde, le fichier d'avant`, async () => {
       const p = service();
       const r = await exporter(p, corps);
       assert.equal(r.nom, '2026-12-15 tresorerie.xlsx');
-      assert.equal(ouvrir(Buffer.from(r.contenu, 'base64')).noms.at(-1), 'Prévision');
+      assert.equal(ouvrir(Buffer.from(r.contenu, 'base64')).noms.at(-1), 'Solde à venir');
       assert.deepEqual(p.base.metier(), [SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES]);
     });
   }

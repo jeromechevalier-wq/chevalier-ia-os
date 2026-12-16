@@ -19,12 +19,12 @@ export function enteteListe({ titre, compteur = null, retour = null, actions = [
     actions.length ? h('div', { class: 'page-actions' }, actions) : null);
 }
 
-/** Groupe de boutons de vue : `vues` = [[id, libellé, icône]], `courante` = id actif. Même structure que les anciennes bascules (data-vue, aria-pressed). */
+/** Groupe de boutons de vue : `vues` = [[id, libellé, icône]] (icône facultative : sans elle, le mot seul, ex. « Jour · Semaine · Mois » de la Trésorerie), `courante` = id actif. Même structure que les anciennes bascules (data-vue, aria-pressed). */
 export function basculeVues({ vues, courante, surChangement }) {
   return h('div', { class: 'bascule-vues', role: 'group', 'aria-label': 'Vue' }, vues.map(([id, libelle, ic]) => h('button', {
     type: 'button', class: `bascule-vue${courante === id ? ' actif' : ''}`, 'aria-pressed': String(courante === id), dataset: { vue: id },
     onclick: () => surChangement(id),
-  }, icone(ic, { taille: 16 }), h('span', {}, libelle))));
+  }, ic ? icone(ic, { taille: 16 }) : null, h('span', {}, libelle))));
 }
 
 /**
