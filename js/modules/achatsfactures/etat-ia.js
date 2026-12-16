@@ -2,10 +2,10 @@
 // l'assistant (copiée côté serveur par scripts/preparer-fonctions.js) et les tests. Sans import (règle des fichiers copiés).
 //
 //   statut refusee                                                   -> Rejetée
-//   acceptee marquée « Traitée » par l'ordre en bloc                 -> Traitée
+//   marquée « Traitée » par l'ordre en bloc (non refusée)             -> Traitée (migration 109 : aussi une « à valider », ordre « toutes les factures restantes »)
 //   aucune case attendue, ou aucune décidée                          -> À traiter
 //   au moins une case décidée, pas toutes                            -> En cours
-//   toutes les cases attendues décidées                              -> Traitée (seulement une facture acceptée : la case agence n'est décidée qu'à l'acceptation)
+//   toutes les cases attendues décidées                              -> Traitée (la case agence n'est décidée qu'à l'acceptation ; une marque en vigueur, elle, vaut pour toute facture non refusée)
 //   statut inconnu                                                   -> « – » (expliquerEtat donne la raison pour la bulle ⓘ)
 // REPLI (la migration 104 n'est pas encore installée dans la base de l'espace, ou la ligne de la vue manque) : un des mots de l'écran, tiré du statut seul, SANS les cases :
 //   a_valider -> À traiter, acceptee -> Traitée, refusee -> Rejetée. Le mot « En cours » n'existe pas en repli (il faut les cases pour le savoir). Les anciens mots
@@ -37,7 +37,7 @@ export function etatAffiche(etat, options = {}) {
   if (!STATUTS.includes(statut)) return '–';
   if (options.installe === false || !etat || attendues === null || decidees === null) return LIBELLE_STATUT_REPLI[statut];
   if (statut === 'refusee') return 'Rejetée';
-  if (statut === 'acceptee' && etat.marquee_traitee === true) return 'Traitée';
+  if (etat.marquee_traitee === true) return 'Traitée';   // 109 : toute facture non refusée marquée par l'ordre en bloc
   if (attendues === 0 || decidees === 0) return 'À traiter';
   if (decidees < attendues) return 'En cours';
   return 'Traitée';

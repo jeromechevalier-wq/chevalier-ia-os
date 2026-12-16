@@ -742,3 +742,6 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 
 ## Articles : ménage du code mort du coefficient (après C3-2b, 15/12/2026)
 - **PR de ménage** : textes « coefficient » qui ne s'affichent plus depuis C3-2b (messages de `verifierCoefficient` dans `achatsarticles/logique.js`, `phraseApercu`, `coefficientDepuisAide`, `messageCorrectionFaite`, `phraseResumeFenetre`, `messageLignesModifiees`, `preparerEnvoi` de `selection.js`) : vérifier chaque appel (`grep`), retirer ce qui n'est plus appelé ou le passer en « contenu », tests du module à l'appui.
+
+## Articles par l'assistant (C5-1, 16/12/2026)
+- **C5-1 : outils absents chez les clients** (pas de `functions/src/base/` dans `functions-plateforme/`) : `lister_articles_achat`, `lire_lignes_article_achat` et `lire_article_interne_achat` répondent « Les achats ne sont pas branchés sur ce serveur. » ; C5-2 (écritures) et C5-3 à venir ; nombre d'articles du Catalogue de vente reliés, total de surcoût d'un article interne et notes de l'article interne : pas encore rendus par l'assistant.

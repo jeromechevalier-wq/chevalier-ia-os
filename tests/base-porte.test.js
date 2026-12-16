@@ -341,7 +341,7 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(!LECTURES_NAVIGATEUR.includes('suggestions_refusees'), 'A57 : aucun écran ne lit la table des refus');
     // R8 (040) : l'écran lit les refus en cours par la vue v_refus_rapprochements (navigateur seulement) ; « Autoriser l’IA à le reproposer » est un geste de personne, jamais n8n.
     assert.ok(LECTURES_NAVIGATEUR.includes('v_refus_rapprochements'), '040 : la vue des refus est lue par l’écran Articles');
-    assert.ok(!LECTURES_ASSISTANT.includes('v_refus_rapprochements'), '040 : pas pour les assistants (aucun outil ne la lit)');
+    assert.ok(LECTURES_ASSISTANT.includes('v_refus_rapprochements'), 'C5-1 : les refus en cours sont lus par lister_articles_achat (champ refus)');
     assert.ok(RPC_INTERDITES_N8N.includes('oublier_refus_suggestion'), '040 : oublier un refus est un geste de personne, jamais n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('annuler_refus_suggestion'), 'A57 : le retour en arrière est un geste de personne, jamais n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('marquer_sans_equivalent'), 'A75 : « Sans équivalent » est un geste de personne, jamais n8n');

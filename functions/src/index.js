@@ -297,7 +297,7 @@ const serviceReglesCasesPorte = creerServiceReglesCases({
 });
 // L'ordre en bloc « Traitée » des anciennes factures acceptées (`regles_bloc_essayer` en lecture seule, `regles_bloc_marquer` avec l'empreinte de l'essai, `regles_bloc_annuler`) :
 // écran seulement, Jérôme seul (comptes_jerome_seul de la fiche de la maison ou COMPTES_BASE), contrôlé ICI en premier, avant la base. Construit, jamais lancé sans son ordre
-// (script outils/base/scripts/104-ordre-en-bloc.mjs). Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
+// (script outils/base/scripts/104-ordre-en-bloc.mjs). Deux filtres exclusifs : `acceptee_avant` (104) ou `toutes_restantes` (109, toutes les factures non refusées). Réservé à la maison qui a la base (.github/A-FAIRE.md) ; absent des autres plateformes.
 const serviceReglesBlocPorte = creerServiceReglesBloc({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,

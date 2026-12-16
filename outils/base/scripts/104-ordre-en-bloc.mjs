@@ -11,7 +11,13 @@
 // Utilisation (aucune valeur n'est écrite ici ni affichée par le script) :
 //   PORTE_URL=<adresse de la porte de la maison> ORIGINE=<adresse du site de la maison> JETON_FICHIER=<fichier privé, droits 600, avec le jeton de connexion de Jérôme> \
 //   node outils/base/scripts/104-ordre-en-bloc.mjs --avant AAAA-MM-JJ [--fournisseur <uuid>]
-// `--avant` : les factures acceptées AVANT ce jour (date passée, heure de Paris). Le jeton de connexion expire au bout d'une heure : le relire juste avant.
+//   node outils/base/scripts/104-ordre-en-bloc.mjs --toutes-restantes [--fournisseur <uuid>]
+// `--avant` : les factures acceptées AVANT ce jour (date passée, heure de Paris).
+// `--toutes-restantes` (migration 109, décision de Jérôme du 16/12/2026, fin du test d'une migration de client) : TOUTES les factures qui restent (acceptées ou à valider),
+//   même sans BL ni chantier ; les refusées restent « Rejetée », les factures de test et celles déjà « Traitée » ne sont pas touchées. Une facture arrivée entre l'essai
+//   et le OUI fait refuser l'ordre (refaire l'essai). Seules les factures dont l'AGENCE est connue passent « Traitée » ; les autres sont exclues et comptées à part.
+//   `--avant` et `--toutes-restantes` ne vont pas ensemble.
+// Le jeton de connexion expire au bout d'une heure : le relire juste avant.
 import fs from 'node:fs';
 import readline from 'node:readline/promises';
 
@@ -45,12 +51,18 @@ if (lot) {
   process.exit(0);
 }
 const avant = option('--avant');
+const restantes = args.includes('--toutes-restantes');
 const fournisseur = option('--fournisseur');
-if (!avant) { console.error('Donne --avant AAAA-MM-JJ.'); process.exit(2); }
-const filtre = { acceptee_avant: avant, ...(fournisseur ? { fournisseur_id: fournisseur } : {}) };
+if (avant && restantes) { console.error('Un seul filtre à la fois : --avant OU --toutes-restantes.'); process.exit(2); }
+if (!avant && !restantes) { console.error('Donne --avant AAAA-MM-JJ ou --toutes-restantes.'); process.exit(2); }
+const filtre = { ...(restantes ? { toutes_restantes: true } : { acceptee_avant: avant }), ...(fournisseur ? { fournisseur_id: fournisseur } : {}) };
 
 const essai = await action('regles_bloc_essayer', filtre);
-console.log(`Essai : ${essai.nombre} facture(s) acceptée(s) avant le ${avant}${fournisseur ? ' (ce fournisseur)' : ''} passeraient en « Traitée ». Rien n'a été écrit.`);
+const quoi = restantes
+  ? `facture(s) restante(s) (${essai.acceptees} acceptée(s), ${essai.a_valider} à valider)`
+  : `facture(s) acceptée(s) avant le ${avant}`;
+console.log(`Essai : ${essai.nombre} ${quoi}${fournisseur ? ' (ce fournisseur)' : ''} passeraient en « Traitée ». Rien n'a été écrit.`);
+if (restantes) console.log(`Exclues : ${essai.sans_agence} facture(s) sans agence connue (elles restent comme elles sont).`);
 if (essai.nombre === 0) process.exit(0);
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const reponse = await rl.question('Tape OUI pour lancer l\'ordre : ');
