@@ -1,11 +1,18 @@
 // L'ORDRE EN BLOC « Traitée » (moteur de règles, PR R1, migration 104) : les anciennes factures déjà acceptées passent en « Traitée » en une fois, sur ordre explicite de Jérôme.
 // Cette PR CONSTRUIT la porte, elle ne la lance pas (script : outils/base/scripts/104-ordre-en-bloc.mjs). Trois actions d'un service d'écran (ni n8n, ni robot, ni assistant) :
-//  - `regles_bloc_essayer` { acceptee_avant: 'AAAA-MM-JJ' (date passée, obligatoire), fournisseur_id?: uuid } : l'ESSAI, dans une transaction en LECTURE SEULE (rien ne peut
-//      s'écrire) : rend { nombre, empreinte } ;
-//  - `regles_bloc_marquer` { acceptee_avant, fournisseur_id?, empreinte } : l'ordre, avec l'empreinte de l'essai (obligatoire ; différente = le résultat a changé :
+//  - `regles_bloc_essayer` { acceptee_avant: 'AAAA-MM-JJ' (date passée) OU toutes_restantes: true, fournisseur_id?: uuid } : l'ESSAI, dans une transaction en LECTURE SEULE (rien ne peut
+//      s'écrire) : rend { nombre, empreinte } (et { acceptees, a_valider, sans_agence } pour « toutes restantes ») ;
+//  - `regles_bloc_marquer` { acceptee_avant | toutes_restantes, fournisseur_id?, empreinte } : l'ordre, avec l'empreinte de l'essai (obligatoire ; différente = le résultat a changé :
 //      refus « L'essai ne correspond plus ») ; une ligne `poser` de marques_traitee_ia par facture, un lot commun ;
 //  - `regles_bloc_annuler` { lot_id } : une ligne `annuler` par facture du lot (annulable en entier).
-// Toujours (dans la base) : facture acceptée avant la date, hors factures de test, sans ligne de cases, sans marque `poser` en vigueur, fournisseur lu par fournisseur_facture_ia.
+// DEUX filtres FERMÉS, exclusifs (un seul à la fois, sinon refus « filtres_exclusifs ») :
+//  - `acceptee_avant: 'AAAA-MM-JJ'` (migration 104) : les factures acceptées avant cette date, sans cases ;
+//  - `toutes_restantes: true` (migration 109, décision de Jérôme du 16/12/2026, fin du test d'une migration de client) : TOUTES les factures non refusées, hors test, pas déjà
+//      « Traitée », même sans BL ni chantier, MAIS seulement si son agence est connue (décision du 16/12) ; les factures sans agence sont exclues et comptées
+//      à part : l'essai rend aussi { acceptees, a_valider, sans_agence }. L'empreinte porte sur la liste entière : une facture arrivée entre l'essai et l'ordre
+//      fait refuser l'ordre. Sans la migration 109 : refus « restantes_non_installe » (l'ancien filtre marche toujours).
+//  `fournisseur_id` (facultatif) va avec l'un ou l'autre.
+// Filtre par date (dans la base) : facture acceptée avant la date, hors factures de test, sans ligne de cases, sans marque `poser` en vigueur, fournisseur lu par fournisseur_facture_ia.
 // JÉRÔME SEUL, vérifié EN PREMIER dans chaque action (avant même la forme de la demande) : voie de l'écran ET e-mail (remis par la porte, jamais lu dans le corps) dans
 // `comptesTitulaires` (comptes_jerome_seul de la fiche de la maison) OU `comptesJerome` (COMPTES_BASE). Refus à toute autre personne, à n8n, à un assistant.
 // Pas de mécanisme « à blanc » ici : l'essai est sa propre action, en lecture seule.
@@ -22,18 +29,20 @@ export const ACTION_MARQUER = 'regles_bloc_marquer';
 export const ACTION_ANNULER = 'regles_bloc_annuler';
 export const ACTIONS_REGLES_BLOC = Object.freeze([ACTION_ESSAYER, ACTION_MARQUER, ACTION_ANNULER]);
 const CLES = Object.freeze({
-  [ACTION_ESSAYER]: Object.freeze(['action', 'acceptee_avant', 'fournisseur_id']),
-  [ACTION_MARQUER]: Object.freeze(['action', 'acceptee_avant', 'fournisseur_id', 'empreinte']),
+  [ACTION_ESSAYER]: Object.freeze(['action', 'acceptee_avant', 'toutes_restantes', 'fournisseur_id']),
+  [ACTION_MARQUER]: Object.freeze(['action', 'acceptee_avant', 'toutes_restantes', 'fournisseur_id', 'empreinte']),
   [ACTION_ANNULER]: Object.freeze(['action', 'lot_id']),
 });
 export const MESSAGES_BLOC = Object.freeze({
   voie_refusee: 'Accès à la base refusé.',
   reserve_jerome: 'Cet ordre est réservé au responsable de l\'application.',
   demande_invalide: 'Demande invalide.',
-  filtre_invalide: 'Le filtre doit avoir une date passée (et, si tu veux, un fournisseur).',
+  filtre_invalide: 'Le filtre doit avoir une date passée, ou « toutes les factures restantes » (et, si tu veux, un fournisseur).',
+  filtres_exclusifs: 'Un seul filtre à la fois : une date (acceptée avant) OU toutes les factures restantes.',
   essai_obligatoire: 'Fais d\'abord l\'essai, puis lance l\'ordre avec son empreinte.',
   essai_perime: 'L\'essai ne correspond plus : refais-le.',
   non_installe: 'L\'état des factures n\'est pas encore installé dans cette base.',
+  restantes_non_installe: 'L\'ordre « toutes les factures restantes » n\'est pas encore installé dans cette base.',
   echec: 'L\'ordre n\'a pas pu être enregistré. Réessaie.',
   base_injoignable: 'La base a un souci, réessaie dans un instant.',
   porte_non_branchee: 'La base n’est pas encore branchée.',
@@ -45,6 +54,13 @@ const SQL_INSTALLE = "select to_regprocedure('public.marquer_traitee_ia_bloc(dat
 const SQL_ESSAYER = 'select public.essayer_traitee_ia_bloc($1::date, $2::uuid) as r';
 const SQL_MARQUER = 'select public.marquer_traitee_ia_bloc($1::date, $2::uuid, $3) as r';
 const SQL_ANNULER = 'select public.annuler_traitee_ia_bloc($1::uuid) as r';
+// 109 : l'ordre « toutes les factures restantes ».
+// Installée = la fonction existe, porte peut l'appeler (109-revenir retire ce droit) et le cadenas a sa branche (un rejeu de 104 seule la retire).
+const SQL_INSTALLE_RESTANTES = "select case when to_regprocedure('public.marquer_traitee_ia_bloc_restantes(uuid, text)') is null then false "
+  + "else has_function_privilege('public.marquer_traitee_ia_bloc_restantes(uuid, text)', 'execute') "
+  + "and position('app.bloc_restantes' in pg_get_functiondef('public.marques_traitee_ia_garde()'::regprocedure)) > 0 end as installe";
+const SQL_ESSAYER_RESTANTES = 'select public.essayer_traitee_ia_bloc_restantes($1::uuid) as r';
+const SQL_MARQUER_RESTANTES = 'select public.marquer_traitee_ia_bloc_restantes($1::uuid, $2) as r';
 
 /** Une date réelle (AAAA-MM-JJ) : refuse le 31/02. La date « passée » est contrôlée par la base (heure de Paris). */
 function dateValide(v) {
@@ -75,10 +91,14 @@ export function creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, com
       throw e instanceof ConfigurationAbsente ? refus(503, 'porte_non_branchee') : refus(503, 'base_injoignable');
     }
   }
-  function enRefus(e) {
+  // 109 : un refus du cadenas pendant l'ordre « toutes restantes » = la base a changé entre la liste et l'écriture (refais l'essai).
+  const PERIME_RESTANTES = new Set(['marque_facture_refusee', 'marque_deja_traitee', 'marque_facture_test', 'marque_deja_posee', 'marque_sans_agence']);
+  function enRefus(e, restantes = false) {
     if (e instanceof ErreurPorte) return e;
     if (e instanceof ConfigurationAbsente) return refus(503, 'porte_non_branchee');
     if (e instanceof ErreurConnexionBase) return refus(503, 'base_injoignable');
+    if (restantes && (e?.code === '42501' || (e?.code === 'P0001' && ['marque_facture_non_acceptee', 'marque_facture_avec_cases'].includes(e.detail)))) return refus(503, 'restantes_non_installe');
+    if (restantes && e?.code === 'P0001' && PERIME_RESTANTES.has(e.detail)) return refus(409, 'essai_perime');
     if (e?.code === '42P01' || e?.code === '42883') return refus(503, 'non_installe');
     if (e?.code === 'P0001') {
       const d = typeof e.detail === 'string' ? e.detail : '';
@@ -90,22 +110,32 @@ export function creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, com
     if (e?.code === '23514' || e?.code === '22P02' || e?.code === '22007' || e?.code === '22008') return refus(400, 'demande_invalide');
     return refus(500, 'echec');
   }
-  /** Le filtre FERMÉ : la date (obligatoire), le fournisseur (facultatif) ; rien d'autre (contrôlé dans executer). */
+  /** Le filtre FERMÉ : la date OU « toutes restantes » (un seul des deux, obligatoire), le fournisseur (facultatif) ; rien d'autre (contrôlé dans executer). */
   function filtre(d) {
-    if (!dateValide(d.acceptee_avant)) throw refus(400, 'filtre_invalide');
+    const avecDate = d.acceptee_avant !== undefined;
+    const avecRestantes = d.toutes_restantes !== undefined;
+    if (avecDate && avecRestantes) throw refus(400, 'filtres_exclusifs');
+    if (avecRestantes) { if (d.toutes_restantes !== true) throw refus(400, 'filtre_invalide'); } else if (!dateValide(d.acceptee_avant)) throw refus(400, 'filtre_invalide');
     const four = d.fournisseur_id === undefined || d.fournisseur_id === null ? null : d.fournisseur_id;
     if (four !== null && (typeof four !== 'string' || !UUID.test(four))) throw refus(400, 'filtre_invalide');
-    return { date: d.acceptee_avant, four };
+    return { restantes: avecRestantes, date: avecRestantes ? null : d.acceptee_avant, four };
   }
-  const installe = async (cx) => { if (!(await cx.interroger(SQL_INSTALLE)).rows[0]?.installe) throw refus(503, 'non_installe'); };
+  const installe = async (cx, restantes = false) => {
+    if (!(await cx.interroger(SQL_INSTALLE)).rows[0]?.installe) throw refus(503, 'non_installe');
+    if (restantes && !(await cx.interroger(SQL_INSTALLE_RESTANTES)).rows[0]?.installe) throw refus(503, 'restantes_non_installe');
+  };
 
   /** L'ESSAI : transaction en lecture seule (3e argument `true`) : rien ne peut s'écrire. */
   async function essayer(appelant, d = {}) {
     const utilisateur = await exigerJerome(appelant);
-    const { date, four } = filtre(d);
+    const { restantes, date, four } = filtre(d);
     const config = await configuration();
     return acces.dansTransaction(config, { voie: 'navigateur', utilisateur }, true, async (cx) => {
-      await installe(cx);
+      await installe(cx, restantes);
+      if (restantes) {
+        const r = (await cx.interroger(SQL_ESSAYER_RESTANTES, [four])).rows[0]?.r ?? {};
+        return { nombre: Number(r.nombre ?? 0), acceptees: Number(r.acceptees ?? 0), a_valider: Number(r.a_valider ?? 0), sans_agence: Number(r.sans_agence ?? 0), empreinte: r.empreinte ?? null };
+      }
       const r = (await cx.interroger(SQL_ESSAYER, [date, four])).rows[0]?.r ?? {};
       return { nombre: Number(r.nombre ?? 0), empreinte: r.empreinte ?? null };
     });
@@ -114,14 +144,14 @@ export function creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, com
   /** L'ORDRE : l'empreinte de l'essai est obligatoire. */
   async function marquer(appelant, d = {}) {
     const utilisateur = await exigerJerome(appelant);
-    const { date, four } = filtre(d);
+    const { restantes, date, four } = filtre(d);
     const empreinte = d.empreinte === undefined || d.empreinte === null ? null : d.empreinte;
     if (empreinte === null) throw refus(400, 'essai_obligatoire');
     if (typeof empreinte !== 'string' || !/^[0-9a-f]{32}$/.test(empreinte)) throw refus(400, 'demande_invalide');
     const config = await configuration();
     return acces.dansTransaction(config, { voie: 'navigateur', utilisateur }, false, async (cx) => {
-      await installe(cx);
-      const r = (await cx.interroger(SQL_MARQUER, [date, four, empreinte])).rows[0]?.r ?? {};
+      await installe(cx, restantes);
+      const r = (await cx.interroger(restantes ? SQL_MARQUER_RESTANTES : SQL_MARQUER, restantes ? [four, empreinte] : [date, four, empreinte])).rows[0]?.r ?? {};
       return { nombre: Number(r.nombre ?? 0), empreinte: r.empreinte ?? null, lot_id: r.lot_id ?? null };
     });
   }
@@ -150,7 +180,7 @@ export function creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, com
       noter('ok');
       return { ok: true, ...r };
     } catch (e) {
-      const erreur = enRefus(e);
+      const erreur = enRefus(e, d.toutes_restantes === true && d.acceptee_avant === undefined);
       noter(erreur.statut >= 500 ? 'erreur' : 'refus', erreur.code);
       throw erreur;
     }
