@@ -59,6 +59,13 @@ describe('Brique A : les mots et les calculs (écran et assistant)', () => {
     assert.equal(lignes(ev({ genre: 'essai_sans_resultat', resultat: 'sans_resultat_fond' })).texte, 'Relecture à fond sans résultat');
     assert.equal(L.evenementsHistorique([ev({ genre: 'futur_genre' })]).length, 0, 'un genre inconnu est ignoré');
   });
+  test('111 la relecture d’identité (migration 111) : « Relecture du SIREN par l’IA : lue », comptée parmi les lectures payées ; son essai sans résultat a sa phrase', () => {
+    const lignes = (o) => L.ligneHistorique(L.evenementsHistorique([o])[0]);
+    const r = lignes(ev({ genre: 'relecture_identite' }));
+    assert.deepEqual([r.texte, r.mot, r.sousLigne, r.cout.texte], ['Relecture du SIREN par l’IA : ', 'lue', 'Modèle : exemple/modele-a', L.coutIa(0.01)]);
+    assert.equal(L.estLectureIa(L.evenementsHistorique([ev({ genre: 'relecture_identite' })])[0]), true);
+    assert.equal(lignes(ev({ genre: 'essai_sans_resultat', resultat: 'sans_resultat_identite' })).texte, 'Relecture du SIREN sans résultat');
+  });
   test('A.10 donnée manquante : M1 non relié, M2 modèle, M3 prix inconnu ou partiel (« au moins »), M8 document suivant, M9 « compté dans le total »', () => {
     const l = (o, opt) => L.ligneHistorique(L.evenementsHistorique([o])[0], opt);
     assert.equal(l(ev({ cout_relie: false, cout_eur: null, nb_appels: 0 })).cout.manque, L.BULLE_COUT_NON_RELIE);
@@ -124,7 +131,7 @@ describe('Brique A : le serveur (repère et listes de la porte)', () => {
     oublierLienCouts();
   });
   test('A.4 les deux écritures de coûts passent par le repère et gardent l’ajout d’avant (sans lecture_ref) pour une base sans 105', () => {
-    for (const f of ['functions/src/base/lecture-courrier.js', 'functions/src/base/relecture-fond.js']) {
+    for (const f of ['functions/src/base/lecture-courrier.js', 'functions/src/base/relecture-fond.js', 'functions/src/base/relecture-identite.js']) {
       const t = lire(f);
       assert.match(t, /lienCoutsInstalle\(cx, config\)/, f);
       assert.match(t, /ajouterCout\(cx, config, \{ sqlLie: SQL_COUT_LIE, sqlSansLien: SQL_COUT/, f);

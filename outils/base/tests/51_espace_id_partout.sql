@@ -446,6 +446,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/108_repartition_rangee.sql
 \ir ../migrations/109_ordre_bloc_restantes.sql
 \ir ../migrations/110_vend_fournisseur.sql
+\ir ../migrations/111_relecture_identite.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$
