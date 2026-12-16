@@ -18,14 +18,17 @@ export function lotDeDemande(v) {
 }
 const phraseAnnulation = (lot) => `ANNULER LA REPRISE ${lot}`;
 
-const SQL = Object.freeze({
+export const SQL_REPRISE = Object.freeze({
   appliquer: 'select public.tresorerie_reprise_appliquer($1::jsonb, $2::boolean, $3::text) as r',
   annuler: 'select public.tresorerie_reprise_annuler($1::text, $2::text) as r',
-  lots: 'select h.apres ->> \'lot\' as lot, count(*)::int as nb, min(to_char(h.quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\')) as quand, min(h.qui) as qui, '
+  // Le lot est d'abord regroupé (g), PUIS on compte ses lignes retirées : une sous-requête corrélée sur h.apres, absent du « group by », est refusée par PostgreSQL (42803).
+  lots: 'select g.lot, g.nb, g.quand, g.qui, '
     + '(select count(distinct a.ligne_id)::int from public.tresorerie_historique a join public.tresorerie_lignes x on x.id = a.ligne_id '
-    + 'where a.action = \'retirer\' and a.apres ->> \'reprise_annulee\' = h.apres ->> \'lot\' and x.archive_le is not null) as retirees '
-    + 'from public.tresorerie_historique h where h.action = \'reprise\' group by h.apres ->> \'lot\' order by min(h.quand) desc limit 200',
+    + 'where a.action = \'retirer\' and a.apres ->> \'reprise_annulee\' = g.lot and x.archive_le is not null) as retirees '
+    + 'from (select h.apres ->> \'lot\' as lot, count(*)::int as nb, min(to_char(h.quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\')) as quand, min(h.qui) as qui, min(h.quand) as premier '
+    + 'from public.tresorerie_historique h where h.action = \'reprise\' group by h.apres ->> \'lot\') g order by g.premier desc limit 200',
 });
+const SQL = SQL_REPRISE;
 const resultat = (rows) => {
   const r = rows?.[0]?.r;
   if (r === null || typeof r !== 'object' || Array.isArray(r) || r.ok !== true) throw new Error('résultat inattendu de la base');

@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { creerServiceTresorerie, SQL_ACCES, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, REFUS_BASE } from '../functions/src/base/tresorerie-base.js';
-import { ACTIONS_REPRISE, ACTIONS_REPRISE_ECRITURE, ACTIONS_REPRISE_LECTURE, LIGNES_REPRISE_MAX } from '../functions/src/base/tresorerie-reprise-porte.js';
+import { ACTIONS_REPRISE, ACTIONS_REPRISE_ECRITURE, ACTIONS_REPRISE_LECTURE, LIGNES_REPRISE_MAX, SQL_REPRISE } from '../functions/src/base/tresorerie-reprise-porte.js';
 import * as R from '../functions/src/base/tresorerie-reprise.js';
 import { fabriquerClasseurEssai, serie as d, PLAN_ESSAI, entete } from './_classeur-reprise.js';
 
@@ -262,4 +262,16 @@ describe('T-PR10.P7 la reprise n\'est branchée nulle part ailleurs', () => {
     assert.ok(!/tresorerie/i.test(lire('functions/src/base/porte-base.js')));
     assert.ok(!/tresorerie_reprise/.test(lire('functions/src/index.js')));
   });
+});
+
+// La lecture des reprises était refusée par le VRAI PostgreSQL (42803 : la sous-requête « retirees » lisait h.apres, absent du « group by ») ; la fausse base ne pouvait pas le voir.
+// La preuve sur un vrai PostgreSQL (aperçu, reprise, lecture, annulation, relecture) : outils/base/tester-tresorerie-reprise.mjs (à la main, hors coche). Ici, la FORME de la requête.
+test('T-PR10.L1 lecture des reprises : les lots sont regroupés d\'abord, la sous-requête « retirees » ne lit aucune colonne de la table regroupée', () => {
+  const sql = SQL_REPRISE.lots;
+  const sous = sql.slice(sql.indexOf('(select count(distinct a.ligne_id)'), sql.indexOf(') as retirees'));
+  assert.ok(sous.length > 0);
+  assert.doesNotMatch(sous, /\bh\./);
+  assert.match(sous, /= g\.lot\b/);
+  assert.match(sql, /^select g\.lot, g\.nb, g\.quand, g\.qui, \(select /);
+  assert.match(sql, /group by h\.apres ->> 'lot'\) g order by g\.premier desc limit 200$/);
 });
