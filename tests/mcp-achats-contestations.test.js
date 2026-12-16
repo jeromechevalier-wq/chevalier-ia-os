@@ -287,7 +287,10 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       // M16 (074 et 075) : corriger ce qui a été lu, ajoutés à la fin.
       'corriger_facture_achat', 'corriger_ligne_facture_achat', 'ajouter_ligne_facture_achat', 'remettre_valeur_lue_facture_achat', 'lire_corrections_achat',
       // 088 (R0), 090 (SIA : PR A, puis PR B) : l'état des réglages de l'IA, les suggestions par le serveur et « C'est un article ».
-      'choisir_nature_article_achat', 'lire_suggestions_articles_achat', 'lancer_suggestions_articles_achat', 'lire_reglages_ia',
+      'choisir_nature_article_achat', 'lire_suggestions_articles_achat', 'lancer_suggestions_articles_achat',
+      // C5-1 (16/12/2026) : les trois lectures des articles, après lancer_suggestions_articles_achat et avant lire_reglages_ia.
+      'lister_articles_achat', 'lire_lignes_article_achat', 'lire_article_interne_achat',
+      'lire_reglages_ia',
       // 091 (R-A) : la mesure des écarts de lecture de l'IA (deux outils).
       'lire_ecarts_lecture', 'changer_cause_ecart_lecture',
       // 092 (R-B2) : le registre des erreurs connues de la lecture de l'IA (six outils, Jérôme seul).

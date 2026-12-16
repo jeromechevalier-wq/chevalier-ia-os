@@ -951,9 +951,9 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     assert.doesNotMatch(e.message, /dans ce groupe\./);
   });
 
-  test('A75-1 la porte laisse l’écran lire le « Poids € » des articles (vue v_td_articles_poids) ; l’assistant, non', () => {
+  test('A75-1 la porte laisse l’écran lire le « Poids € » des articles (vue v_td_articles_poids) ; l’assistant aussi depuis C5-1 (lister_articles_achat)', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_td_articles_poids'));
-    assert.ok(!LECTURES_ASSISTANT.includes('v_td_articles_poids'));
+    assert.ok(LECTURES_ASSISTANT.includes('v_td_articles_poids')); // C5-1 (16/12/2026) : le poids des articles, rendu par lister_articles_achat
   });
 
   test('A75-4.2 « Sans équivalent » : geste d’une personne, rend article_reference_id ; deja_rapproche a sa phrase propre (sans parler d’un bouton)', () => {
