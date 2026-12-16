@@ -1,4 +1,6 @@
-// Module Trésorerie, PR 6 : l'onglet « PRÉVISION » (solde saisi, solde calculé, graphique par semaine). Un test par critère du brief (T-PR6.<n>, brief 06) et une capture par critère visible, à comparer
+// Module Trésorerie, PR 6 : l'onglet « PRÉVISION » (renommé « SOLDE À VENIR » le 16/12/2026 ; solde saisi, solde calculé, graphique par semaine).
+// 16/12/2026 (PR « Trésorerie A ») : la zone a la mise en page « graphique d'abord » (saisie dans la bande, détail du calcul replié). `ouvrir` DÉPLIE la saisie et le détail du calcul
+// (`deplier`, vrai par défaut) : chaque critère de la PR 6 se vérifie inchangé, une fois déplié. Les critères de la nouvelle page : tests/e2e/tresorerie-solde-a-venir.spec.js. Un test par critère du brief (T-PR6.<n>, brief 06) et une capture par critère visible, à comparer
 // aux dessins 4 (les deux cases) et 7 (le compte semaine par semaine). Ordinateur seulement. Aucun réseau réel : la porte est un faux réseau (tests/e2e/_tresorerie-faux.js) dont la réponse de la
 // prévision est fabriquée par le VRAI code du serveur à partir de lignes brutes inventées. Captures dans tests/e2e/captures/tresorerie-prevision/ (jamais commitées). « Aujourd'hui » = 15/12/2026.
 import { fileURLToPath } from 'node:url';
@@ -32,7 +34,17 @@ const JEU_7 = () => [
   ligne({ nom: 'Société G', numero: 'F-13', montant_signe: -1500000, date_echeance: '2027-01-05', date_saisie: '2027-01-05' }),
 ];
 
-async function ouvrir(page, { lignes = JEU_7(), saisie = SAISIE(), sombre = false, onglet = true, ...options } = {}) {
+/** Déplie la saisie du solde (« Saisir le solde ») et le détail du calcul (« Voir le détail du calcul ▸ ») s'ils sont repliés. */
+async function deplier(page) {
+  // La lecture peut être encore en cours (« Chargement… ») : on attend la bande (ou une erreur) avant de déplier.
+  await zone(page).locator('[data-role="bloc-saisie"], [data-etat="erreur"], [data-role="tresorerie-acces"]').first().waitFor({ timeout: 10000 }).catch(() => {});
+  const saisir = zone(page).locator('[data-role="ouvrir-saisie"]');
+  if (await saisir.count()) await saisir.click();
+  const calcul = zone(page).locator('[data-role="voir-calcul"]');
+  if (await calcul.count() && (await calcul.getAttribute('aria-expanded')) === 'false') await calcul.click();
+}
+
+async function ouvrir(page, { lignes = JEU_7(), saisie = SAISIE(), sombre = false, onglet = true, deplie = true, ...options } = {}) {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.emulateMedia({ colorScheme: sombre ? 'dark' : 'light' });
   await semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['tresorerie'] } });
@@ -44,6 +56,7 @@ async function ouvrir(page, { lignes = JEU_7(), saisie = SAISIE(), sombre = fals
   if (onglet) {
     await page.locator('[data-role="onglet-prevision"]').click();
     await expect(page.locator('[data-role="prevision"] [data-role="bloc-saisie"], [data-role="prevision"] [data-etat="erreur"], [data-role="prevision"] [data-role="tresorerie-acces"], [data-role="prevision"] [data-etat="chargement"]').first()).toBeVisible();
+    if (deplie && !options.previsionEnAttente) await deplier(page);
   }
 }
 const graphiquePret = (page) => expect(zone(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
@@ -53,18 +66,19 @@ const ecrits = (page) => page.evaluate(() => window.__saisies ?? []);
 test('T-PR6.1 l\'onglet « PRÉVISION » est un vrai onglet (plus grisé) : il remplace le tableau, ses boutons et ses totaux ; un onglet de mois ramène le tableau', async ({ page }) => {
   await ouvrir(page, { onglet: false });
   const onglet = page.locator('[data-role="onglet-prevision"]');
-  await expect(onglet).toHaveText('PRÉVISION');
+  await expect(onglet).toHaveText('SOLDE À VENIR');
   await expect(onglet).not.toHaveAttribute('aria-disabled', 'true');
   await expect(page.locator('[data-role="filtres"]')).toBeVisible();
   await onglet.click();
   await expect(onglet).toHaveAttribute('aria-selected', 'true');
   await expect(zone(page).locator('[data-role="bloc-saisie"]')).toBeVisible();
+  await deplier(page);
   await expect(zone(page).locator('[data-role="bloc-calcul"]')).toBeVisible();
   await expect(zone(page).locator('[data-role="bloc-semaines"]')).toBeVisible();
   await expect(page.locator('[data-role="filtres"]')).toHaveCount(0);
   await expect(page.locator('table.tableau-tresorerie')).toHaveCount(0);
   await expect(page.locator('.tresorerie-onglet.actif')).toHaveCount(1);
-  await expect(page.locator('.tresorerie-onglet.actif')).toHaveText('PRÉVISION');
+  await expect(page.locator('.tresorerie-onglet.actif')).toHaveText('SOLDE À VENIR');
   await page.locator('.tresorerie-onglet.courant').click();
   await expect(page.locator('table.tableau-tresorerie')).toBeVisible();
   await expect(zone(page)).toHaveCount(0);
@@ -118,7 +132,7 @@ test('T-PR6.4 « dont en retard : X € » sous « à recevoir » et le nombre d
   await expect(calcule(page, 'dont-en-retard')).toHaveText('dont en retard : 250,00 €');
   await expect(calcule(page, 'sans-date')).toContainText('dont 2 lignes sans date, comptées à payer');
   await expect(calcule(page, 'sans-date').locator('[data-role="info"]')).toBeVisible();
-  await expect(zone(page).locator('[data-role="recevoir-sans-date"]')).toContainText('1 ligne à recevoir sans date, non comptée');
+  await expect(zone(page).locator('[data-role="recevoir-sans-date"]')).toContainText('1 ligne à encaisser sans date, non comptée');
   await expect(zone(page).locator('[data-role="recevoir-sans-date"] [data-role="info"]')).toBeVisible();
   await expect(calcule(page, 'a-payer')).toHaveText('-200,00');   // 100 + 50 + 50 : les deux sans date sont comptées à payer
   await expect(calcule(page, 'a-recevoir')).toHaveText('+350,00');   // 100 + 250 (en retard) ; la ligne à recevoir sans date n'y est pas
@@ -385,7 +399,7 @@ test('T-PR6.11 les deux sens la même semaine, avec des centimes : chacun sur sa
 test('T-PR6.13 un clic sur un montant calculé montre ses lignes : payé depuis la saisie, reçu depuis la saisie, à payer, à recevoir', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
   const detail = zone(page).locator('[data-role="detail"]');
-  for (const [role, titre, nom] of [['paye', 'Payé depuis cette saisie (1)', 'Société A'], ['recu', 'Reçu depuis cette saisie (1)', 'Société E'], ['a-payer', 'Encore à payer d’ici la fin du mois (1)', 'Société B'], ['a-recevoir', 'Encore à recevoir d’ici la fin du mois (1)', 'Société F']]) {
+  for (const [role, titre, nom] of [['paye', 'Payé depuis cette saisie (1)', 'Société A'], ['recu', 'Encaissé depuis cette saisie (1)', 'Société E'], ['a-payer', 'Encore à payer d’ici la fin du mois (1)', 'Société B'], ['a-recevoir', 'Encore à encaisser d’ici la fin du mois (1)', 'Société F']]) {
     await zone(page).locator(`[data-role="voir-${role}"]`).click();
     await expect(detail.locator('h3'), role).toHaveText(titre);
     await expect(detail.locator('[data-role="ligne-detail"]'), role).toContainText(nom);
@@ -405,6 +419,8 @@ test('T-PR6.14 les chiffres de la Prévision sont ceux du tableau : « Encore à
   const sansDate = euros(await page.locator('[data-bouton="sans_date"] .tresorerie-filtre-total').textContent());
   expect(sansDate, 'le bouton « Sans date » compte la ligne sans date').toBe(50);
   await page.locator('[data-role="onglet-prevision"]').click();
+  await expect(zone(page).locator('[data-role="bloc-saisie"]')).toBeVisible();
+  await deplier(page);
   const aPayer = Math.abs(euros(await calcule(page, 'a-payer').textContent()));
   expect(aPayer, 'à payer d\'ici la fin du mois = À payer de l\'onglet du mois (qui contient déjà les lignes sans date)').toBeCloseTo(totalOnglet, 2);
   expect(aPayer).toBeGreaterThan(sansDate);
@@ -416,7 +432,7 @@ test('T-PR6.14 les chiffres de la Prévision sont ceux du tableau : « Encore à
   const aRecevoir = euros(await calcule(page, 'a-recevoir').textContent());
   // Écart voulu (spec §9) : le tableau range une ligne à recevoir sans date dans le mois courant, pas la prévision. L'écart est EXACTEMENT cette ligne (70 €), et la prévision le dit.
   expect(recevoirOnglet - aRecevoir, 'tableau − prévision = la ligne à recevoir sans date').toBeCloseTo(70, 2);
-  await expect(zone(page).locator('[data-role="recevoir-sans-date"]')).toContainText('1 ligne à recevoir sans date, non comptée');
+  await expect(zone(page).locator('[data-role="recevoir-sans-date"]')).toContainText('1 ligne à encaisser sans date, non comptée');
 });
 
 // ————— T-PR6.15 erreurs de lecture —————
@@ -450,7 +466,7 @@ test('T-PR6.15 la trésorerie n\'est pas installée : phrase claire', ATTENDUES,
 // ————— T-PR6.16 chargement —————
 test('T-PR6.16 pendant la lecture : « Chargement de la prévision… » ; puis la prévision', async ({ page }) => {
   await ouvrir(page, { previsionEnAttente: true });
-  await expect(zone(page).locator('[data-etat="chargement"]')).toContainText('Chargement de la prévision…');
+  await expect(zone(page).locator('[data-etat="chargement"]')).toContainText('Chargement du solde à venir…');
   await page.evaluate(() => window.__libererPrevision());
   await expect(zone(page).locator('[data-role="bloc-saisie"]')).toBeVisible();
 });
@@ -473,7 +489,7 @@ test('T-PR6.17 on va aux Sociétés puis on revient : l\'onglet PRÉVISION est t
   await page.locator('[data-role="lien-societes"]').click();
   await expect(page.locator('[data-ecran="societes"]')).toBeVisible();
   await page.locator('[data-role="retour"]').click();
-  await expect(zone(page).locator('[data-role="bloc-calcul"]')).toBeVisible();
+  await expect(zone(page).locator('[data-role="bloc-semaines"]')).toBeVisible();   // 16/12/2026 : le détail du calcul est replié à chaque ouverture ; le compte semaine par semaine est toujours là
   await expect(page.locator('[data-role="onglet-prevision"]')).toHaveAttribute('aria-selected', 'true');
   await graphiquePret(page);
   expect(await page.evaluate(() => window.__lecturesPrevision)).toBe(2);

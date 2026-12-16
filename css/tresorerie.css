@@ -304,6 +304,34 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-detail-retard { color: var(--retard); font-weight: var(--poids-moyen); }
 .tresorerie-detail-ligne .valeur-manquante, .tresorerie-detail-ligne .valeur-manquante .bouton-info { color: inherit; }
 
+/* 16/12/2026 (PR « Trésorerie A ») : page « Solde à venir », mise en page « graphique d'abord » (dessins 2 et 3 validés par Jérôme). Pas de style Excel : la page suit le thème clair ou sombre.
+   La bande du solde, les trois tuiles (un MOT, « ça passe » ou « manque », accompagne toujours la couleur), le graphique en grand, le détail du calcul replié. Aucune couleur écrite en dur. */
+.page-tresorerie-solde .tresorerie-prevision { gap: var(--esp-5); }
+.tresorerie-bande { display: flex; flex-direction: column; gap: var(--esp-4); padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau2); color: var(--texte); }
+.tresorerie-bande-ligne { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-4); }
+.tresorerie-bande-texte { display: inline-flex; align-items: center; gap: var(--esp-2); margin: 0; }
+.tresorerie-bande-texte strong { font-variant-numeric: tabular-nums; }
+.tresorerie-bande-saisie { display: flex; flex-direction: column; gap: var(--esp-3); }
+.tresorerie-tuiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--esp-4); }
+.tresorerie-tuile { display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); min-width: 0; padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); color: var(--texte); font: inherit; text-align: left; }
+button.tresorerie-tuile { cursor: pointer; }
+button.tresorerie-tuile:hover { background: var(--survol); }
+button.tresorerie-tuile:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
+.tresorerie-tuile.actif { border-color: var(--accent-trait); box-shadow: 0 0 0 1px var(--accent-trait); }
+.tresorerie-tuile-manque { border-color: var(--retard); background: var(--retard-fond); }
+button.tresorerie-tuile-manque:hover { background: var(--retard-fond); }
+.tresorerie-tuile-tete { display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; color: var(--texte2); font-size: var(--fs-menu); }
+.tresorerie-tuile-mot { padding: 0 var(--esp-3); border-radius: 999px; background: color-mix(in srgb, var(--succes) 18%, var(--panneau)); color: var(--texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.tresorerie-tuile-mot-manque { background: color-mix(in srgb, var(--retard) 22%, var(--panneau)); }
+.tresorerie-tuile-montant { font-size: var(--fs-page); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
+.tresorerie-tuile-ok .tresorerie-tuile-montant { color: color-mix(in srgb, var(--succes) 75%, var(--texte)); }
+.tresorerie-tuile-manque .tresorerie-tuile-montant { color: color-mix(in srgb, var(--retard) 75%, var(--texte)); }
+.tresorerie-tuile-clic { color: var(--texte2); font-size: var(--fs-petit); }
+.tresorerie-prevision > .tresorerie-calcul-repli { margin-block-start: 0; }   /* « Voir le détail du calcul » : le bloc repliable commun (os.css) ; l'espace entre les cartes vient de la zone */
+.tresorerie-calcul-zone { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.tresorerie-pied-semaines { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
+
 /* PR 7 : bouton « Excel » occupé (le même geste que les autres boutons : grisé et curseur d'attente, le texte dit « en préparation »). */
 .tresorerie-outils .bouton[aria-busy="true"], .tresorerie-sauvegarde .bouton[aria-busy="true"] { opacity: .6; cursor: progress; }
 
@@ -341,6 +369,8 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
   body.impression-tresorerie .tresorerie-prevision .bouton-info, body.impression-tresorerie .tresorerie-prevision .tresorerie-champ-case > .icone { display: none !important; }
   body.impression-tresorerie .tresorerie-prevision input { border: 0 !important; background: none !important; box-shadow: none !important; appearance: none; -webkit-appearance: none; padding: 0 !important; color: inherit; }
   body.impression-tresorerie .tresorerie-prevision input::-webkit-calendar-picker-indicator { display: none; }
+  body.impression-tresorerie .tresorerie-calcul-repli > .bloc-repliable-corps[hidden] { display: flex !important; }   /* « Solde à venir » : le détail du calcul s'imprime même replié à l'écran */
+  body.impression-tresorerie .tresorerie-calcul-repli > .bloc-repliable-entete, body.impression-tresorerie .tresorerie-tuile-clic { display: none !important; }
   body.impression-tresorerie .tresorerie-pied-entier { display: inline; font-weight: var(--poids-moyen); }
   body.impression-tresorerie .zone-tableau { overflow: visible !important; border: none; }
   body.impression-tresorerie .tableau th { position: static; }

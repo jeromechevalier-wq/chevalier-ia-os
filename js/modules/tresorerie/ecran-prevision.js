@@ -1,9 +1,12 @@
-// Onglet « PRÉVISION » de l'écran Trésorerie (PR 6, dessins 4 et 7). Deux cases bien séparées : ① ce que la personne tape (le solde lu à la banque, avec sa date : seule case à écrire, jaune) et
-// ② ce que l'application calcule (grises, non modifiables). Dessous, le compte semaine par semaine : une barre « Aujourd'hui » (le solde calculé) puis une barre par semaine (ce qui restera sur
+// Zone « Solde à venir » de la Trésorerie (PR 6, dessins 4 et 7 ; ex-« Prévision »). Mise en page « graphique d'abord » (16/12/2026, dessins 2 à 4 validés par Jérôme), de haut en bas :
+// la bande du solde (« Solde banque : … saisi le … » et « Saisir le solde », qui ouvre DANS la bande la saisie du solde lu à la banque : seule case à écrire, jaune) ; trois tuiles cliquables
+// (solde d'aujourd'hui, encore à payer, fin du mois, avec un mot à côté de la couleur) ; le compte semaine par semaine en grand, l'alerte rouge juste au-dessus ; juste dessous « Voir le détail du
+// calcul ▸ » (le bloc repliable commun, js/os/bloc-repliable.js), replié à chaque ouverture, qui montre les cases calculées (grises, non modifiables) INCHANGÉES. Rien ne se perd (tableau de la page 4 du dessin). Le compte semaine par semaine : une barre « Aujourd'hui » (le solde calculé) puis une barre par semaine (ce qui restera sur
 // le compte), verte si ça passe, rouge sous la ligne si l'argent manque, avec une phrase. TOUS les chiffres viennent de la porte `tresorerie_lire_prevision` (vues de la base) : l'écran ne fait
 // aucune somme. Un clic sur un montant calculé ou sur une barre montre les lignes du chiffre ; un clic sur une ligne ouvre « Modifier une facture » (pour la décaler).
 // Le graphique est celui de l'application (ECharts chargé à la demande, achatscommun/graphique.js). Une information absente s'écrit « – » suivi d'un ⓘ qui dit pourquoi (règle du 02/12/2026).
 import { h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/ui.js';
+import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { graphique } from '../achatscommun/graphique.js';
 import { messageEcriture } from './logique-fenetres.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
@@ -20,11 +23,14 @@ function couleursTheme() {
   return Object.values(c).every(Boolean) ? c : null;
 }
 
+/** Le thème affiché (clair / sombre) : sert à ne recolorer le graphique que s'il a vraiment changé. */
+const themeActuel = () => document.documentElement.dataset.theme ?? '';
+
 /**
- * Fabrique la zone « Prévision ». `donnees` (donnees.js) ; `ouvrirModifier({ echeanceId })` ouvre la fenêtre « Modifier une facture » (le tableau est relu après une écriture, par l'écran qui
+ * Fabrique la zone « Solde à venir ». `donnees` (donnees.js) ; `ouvrirModifier({ echeanceId })` ouvre la fenêtre « Modifier une facture » (le tableau est relu après une écriture, par l'écran qui
  * l'appelle) ; `verifier(forcer)` relit l'accès. Rend { element, charger, arreter } : `charger()` lit la prévision (appelé à l'ouverture de l'onglet et après chaque écriture).
  */
-export function creerPrevision({ donnees, ouvrirModifier }) {
+export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   const element = h('section', { class: 'tresorerie-prevision', dataset: { role: 'prevision' } });
   let vivant = true;
   let numero = 0;
@@ -33,13 +39,32 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
   let zoneDetail = null;
   let racineSemaines = null;
   let erreurSaisie = '';
+  let saisieOuverte = false;      // la saisie du solde, ouverte dans la bande par « Saisir le solde » (fermée à l'ouverture de la page)
+  // « Voir le détail du calcul » : le bloc repliable commun, créé une fois par zone (il garde son état quand l'écran se redessine) et replié à chaque ouverture de la page (dessin 2 ;
+  // décision prise seul : `retenir: false`, la mémoire du navigateur ne rouvre pas le détail à la visite suivante).
+  const blocCalcul = creerBlocRepliable({ ecran: 'tresorerie-solde-a-venir', cle: 'detail-calcul', titre: T.voirCalcul, role: 'calcul-repliable', classe: 'tresorerie-calcul-repli' });
+  blocCalcul.replier({ retenir: false });
+  const boutonCalcul = blocCalcul.element.querySelector('[data-action="basculer-bloc"]');
+  if (boutonCalcul) boutonCalcul.dataset.role = 'voir-calcul';
+  let derniereListe = null;        // les barres du graphique affiché (pour le recolorer sans le recréer)
+  let themeDessine = themeActuel();
   let enCours = false;
   const saisie = { montant: '', date: '', dateTouchee: false, touche: false };   // ce que la personne tape : gardé quand l'écran se redessine
   let registre = [];
   const observateurs = [];
 
-  // Le thème change (clair / sombre) : le canvas ne lit pas le CSS, on relit les couleurs et on redessine.
-  const surTheme = typeof MutationObserver === 'function' ? new MutationObserver(() => { if (vivant && rep) dessiner(); }) : null;
+  // Le thème change (clair / sombre, et l'impression qui passe en clair) : le canvas ne lit pas le CSS. On met à jour l'instance ECharts EXISTANTE (setOption puis dessin immédiat) au lieu
+  // de la recréer : recréée, elle se dessinerait après coup et Ctrl+P imprimerait un graphique vide. Rien ne bouge si le thème reste le même (l'impression en clair depuis le clair).
+  function recolorer(entree, couleurs = couleursTheme()) {
+    if (!couleurs || !derniereListe || !entree?.instance) return;
+    try { entree.instance.setOption(optionGraphique(derniereListe, couleurs), true); entree.instance.getZr().flush(); } catch { /* écran quitté */ }
+  }
+  const surTheme = typeof MutationObserver === 'function' ? new MutationObserver(() => {
+    const t = themeActuel();
+    if (t === themeDessine) return;
+    themeDessine = t;
+    if (vivant && rep) registre.forEach((e) => recolorer(e));
+  }) : null;
   surTheme?.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
   const libererGraphique = () => { registre.forEach((e) => e.dispose()); registre = []; observateurs.splice(0).forEach((o) => o.disconnect()); };
 
@@ -114,8 +139,7 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
     const derniere = rep.saisie
       ? h('p', { class: 'tresorerie-aide', dataset: { role: 'derniere-saisie' } }, `Dernière saisie : le ${dateCourte(rep.saisie.saisi_jour)} (solde lu à la banque le ${dateCourte(rep.saisie.date)}, ${euros(rep.saisie.montant)} €).`)
       : null;
-    return h('div', { class: 'tresorerie-bloc-prevision', dataset: { role: 'bloc-saisie' } },
-      h('h2', { class: 'tresorerie-prevision-titre' }, h('span', { class: 'tresorerie-prevision-numero', 'aria-hidden': 'true' }, '1'), T.titreSaisie),
+    return h('div', { class: 'tresorerie-bande-saisie', dataset: { role: 'saisie-ouverte' } },
       h('div', { class: 'tresorerie-saisie-ligne' },
         h('span', { class: 'tresorerie-saisie-libelle' }, T.soldeBanque),
         h('span', { class: 'tresorerie-champ-case' }, champDate),
@@ -126,8 +150,54 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
       erreurSaisie ? h('p', { class: 'mon-espace-erreur', role: 'alert', dataset: { role: 'erreur-saisie' } }, icone('triangle-alert', { taille: 16 }), ' ', erreurSaisie) : null);
   }
 
-  // ————— ② Ce que l'application calcule —————
-  const montrer = (rubrique, titre) => { cle = { rubrique, titre }; majDetail(); };
+  // ————— ③ La bande du solde (dessin 2 en haut ; dessin 3 : la saisie ouverte dans la bande) —————
+  function basculerSaisie(ouvrir) {
+    saisieOuverte = ouvrir;
+    if (!ouvrir) { initialiserSaisie(); erreurSaisie = ''; }   // « Fermer » n'enregistre rien : ce qui était tapé est oublié
+    dessiner();
+    element.querySelector(ouvrir ? '[data-role="saisie-solde"]' : '[data-role="ouvrir-saisie"]')?.focus?.();
+  }
+  function dessinerBande() {
+    const s = rep.saisie;
+    const texte = h('p', { class: 'tresorerie-bande-texte', dataset: { role: 'bande-solde' } }, icone('euro', { taille: 16 }), ' ', T.soldeBande, ' ',
+      s ? h('strong', {}, `${euros(s.montant)} €`) : valeurManquante(B.aucunSolde, 'Solde banque'), s ? ` ${T.saisiLe} ${dateCourte(s.saisi_jour)}` : null);
+    const bouton = h('button', {
+      type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-expanded': String(saisieOuverte), dataset: { role: saisieOuverte ? 'fermer-saisie' : 'ouvrir-saisie' },
+      onclick: () => basculerSaisie(!saisieOuverte),
+    }, saisieOuverte ? `${T.fermer} ▴` : T.saisirSolde);
+    return h('div', { class: 'tresorerie-bande', dataset: { role: 'bloc-saisie' } },
+      h('div', { class: 'tresorerie-bande-ligne' }, texte, bouton),
+      saisieOuverte ? dessinerSaisie() : null);
+  }
+
+  // ————— ② Les trois tuiles (dessin 2) : un clic montre les lignes du chiffre (les mêmes que la barre « Aujourd'hui » et les montants du détail) —————
+  function tuile({ id, titre, valeur, texte, mot = false, rubriques, titreDetail, bulle = B.aucunSolde }) {
+    const absent = !Number.isInteger(valeur);
+    const manque = !absent && mot && valeur < 0;
+    const motCouleur = !absent && mot ? h('span', { class: `tresorerie-tuile-mot${manque ? ' tresorerie-tuile-mot-manque' : ''}`, dataset: { role: 'mot-tuile' } }, manque ? T.manque : T.caPasse) : null;
+    const contenu = [
+      h('span', { class: 'tresorerie-tuile-tete' }, h('span', { class: 'tresorerie-tuile-titre' }, titre), motCouleur),
+      h('span', { class: 'tresorerie-tuile-montant', dataset: { role: 'montant-tuile' } }, absent ? valeurManquante(bulle, titre) : `${texte} €`),
+      absent ? null : h('span', { class: 'tresorerie-tuile-clic' }, T.clicTuile),
+    ];
+    const classe = `tresorerie-tuile${manque ? ' tresorerie-tuile-manque' : ''}${!absent && mot && !manque ? ' tresorerie-tuile-ok' : ''}`;
+    if (absent) return h('div', { class: classe, dataset: { tuile: id } }, ...contenu);   // sans chiffre : rien à ouvrir
+    const actif = cle?.tuile === id;
+    return h('button', {
+      type: 'button', class: `${classe}${actif ? ' actif' : ''}`, 'aria-pressed': String(actif), 'aria-label': `${titre} : ${texte} €${motCouleur ? `, ${motCouleur.textContent}` : ''}. Voir les lignes`, dataset: { tuile: id },
+      onclick: () => { cle = cle?.tuile === id ? null : { tuile: id, rubriques, titre: titreDetail }; majDetail(); montrerDetail(); },
+    }, ...contenu);
+  }
+  function dessinerTuiles() {
+    const r = rep;
+    return h('div', { class: 'tresorerie-tuiles', role: 'group', 'aria-label': 'Le résumé du mois', dataset: { role: 'tuiles' } },
+      tuile({ id: 'solde', titre: T.tuileSolde, valeur: r.solde_calcule, texte: euros(r.solde_calcule), mot: true, rubriques: ['paye', 'recu'], titreDetail: T.titreAujourdhui }),
+      tuile({ id: 'a-payer', titre: T.tuileAPayer, valeur: r.a_payer_fin_mois, texte: moins(r.a_payer_fin_mois), rubriques: ['a_payer'], titreDetail: T.aPayer, bulle: B.aPayer }),
+      tuile({ id: 'fin', titre: T.tuileFin, valeur: r.va_rester, texte: euros(r.va_rester), mot: true, rubriques: ['a_payer', 'a_recevoir'], titreDetail: T.titreFin }));
+  }
+
+  // ————— ④ Le détail du calcul, replié (dessin 3 en bas) : les cases calculées d'avant, inchangées —————
+  const montrer = (rubrique, titre) => { cle = { rubrique, titre }; majDetail(); montrerDetail(); };
   /** Une ligne du tableau calculé : le libellé, la case grise (cliquable quand elle a des lignes), le mot « calculé » ; `manque` : la bulle du « – ⓘ » ; `sous` : une petite phrase sous la ligne. */
   function lignesCalculees({ role, libelle, valeur, texte, ids = null, titreDetail = libelle, manque = null, fort = false, sous = null }) {
     const absent = !Number.isInteger(valeur);
@@ -146,27 +216,28 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
     const n = r.nb_a_recevoir_sans_date ?? 0;
     const sousRetard = [
       Number.isInteger(r.dont_en_retard) ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'dont-en-retard' } }, `dont en retard : ${euros(r.dont_en_retard)} €`) : null,
-      n > 0 ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'recevoir-sans-date' } }, `${n} ${n > 1 ? 'lignes à recevoir sans date, non comptées' : 'ligne à recevoir sans date, non comptée'} `, iconeInfo(B.recevoirSansDate, 'Lignes à recevoir sans date')) : null,
+      n > 0 ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'recevoir-sans-date' } }, `${n} ${n > 1 ? 'lignes à encaisser sans date, non comptées' : 'ligne à encaisser sans date, non comptée'} `, iconeInfo(B.recevoirSansDate, 'Lignes à encaisser sans date')) : null,
     ];
-    return h('div', { class: 'tresorerie-bloc-prevision', dataset: { role: 'bloc-calcul' } },
-      h('h2', { class: 'tresorerie-prevision-titre' }, h('span', { class: 'tresorerie-prevision-numero', 'aria-hidden': 'true' }, '2'), T.titreCalcul),
+    return h('div', { class: 'tresorerie-calcul-zone', dataset: { role: 'bloc-calcul' } },
       h('table', { class: 'tresorerie-calcul' }, h('tbody', {},
         ...lignesCalculees({ role: 'paye', libelle: T.paye, valeur: r.paye_depuis, texte: moins(r.paye_depuis), ids: r.rubriques.paye }),
         ...lignesCalculees({ role: 'recu', libelle: T.recu, valeur: r.recu_depuis, texte: plus(r.recu_depuis), ids: r.rubriques.recu }),
         ...lignesCalculees({ role: 'solde-calcule', libelle: T.soldeCalcule, valeur: r.solde_calcule, texte: euros(r.solde_calcule), fort: true }))),
       h('table', { class: 'tresorerie-calcul tresorerie-calcul-2', dataset: { role: 'calcul-fin-mois' } }, h('tbody', {},
-        ...lignesCalculees({ role: 'a-payer', libelle: T.aPayer, valeur: r.a_payer_fin_mois, texte: moins(r.a_payer_fin_mois), ids: r.rubriques.a_payer, sous: sousSansDate }),
+        ...lignesCalculees({ role: 'a-payer', libelle: T.aPayer, valeur: r.a_payer_fin_mois, texte: moins(r.a_payer_fin_mois), ids: r.rubriques.a_payer, sous: sousSansDate, manque: B.aPayer }),
         ...lignesCalculees({ role: 'a-recevoir', libelle: T.aRecevoir, valeur: r.a_recevoir_fin_mois, texte: plus(r.a_recevoir_fin_mois), ids: r.rubriques.a_recevoir, sous: sousRetard }),
         ...lignesCalculees({ role: 'va-rester', libelle: T.vaRester, valeur: r.va_rester, texte: euros(r.va_rester), fort: true }))),
       h('p', { class: 'tresorerie-aide' }, T.legende), h('p', { class: 'tresorerie-aide' }, T.aide), h('p', { class: 'tresorerie-aide' }, T.voirLignes));
   }
+
 
   // ————— ③ Le compte semaine par semaine —————
   /** Ce qui est ouvert, recalculé depuis la lecture la plus récente (une facture décalée quitte sa semaine ; une barre qui n'existe plus ferme le détail). */
   function detailCourant() {
     if (!cle || !rep) return null;
     if (cle.rubrique) return rep.rubriques[cle.rubrique] ? { titre: cle.titre, ids: rep.rubriques[cle.rubrique] } : null;
-    if (cle.barre === 'aujourdhui') return { titre: `${T.paye} et ${T.recu.toLowerCase()}`, ids: [...rep.rubriques.paye, ...rep.rubriques.recu] };
+    if (cle.tuile) return cle.rubriques.every((x) => rep.rubriques[x]) ? { titre: cle.titre, ids: cle.rubriques.flatMap((x) => rep.rubriques[x]) } : null;   // une tuile : les lignes de ses rubriques, jamais un calcul
+    if (cle.barre === 'aujourdhui') return { titre: T.titreAujourdhui, ids: [...rep.rubriques.paye, ...rep.rubriques.recu] };
     const sem = rep.semaines.find((x) => `semaine-${x.rang}` === cle.barre);
     return sem ? { titre: titreSemaine(sem), ids: [...sem.a_payer_ids, ...sem.a_recevoir_ids] } : null;
   }
@@ -177,10 +248,14 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
   function dessinerGraphique(liste) {
     const couleurs = couleursTheme();
     if (!couleurs) return null;   // pas de variable de thème : pas de graphique (les pastilles dessous donnent les mêmes chiffres)
+    derniereListe = liste;
+    themeDessine = themeActuel();
     const racine = graphique(registre, optionGraphique(liste, couleurs), 300, descriptionGraphique(liste));
     const entree = registre[registre.length - 1];
     const lier = () => {
       if (!entree.instance) return false;
+      const maintenant = couleursTheme();   // le thème a changé pendant le chargement d'ECharts : on recolore tout de suite
+      if (maintenant && JSON.stringify(maintenant) !== JSON.stringify(couleurs)) recolorer(entree, maintenant);
       entree.instance.on('click', (p) => { const id = p.componentType === 'xAxis' ? p.value : p.data?.id; if (typeof id === 'string') choisirBarre(id); });
       return true;
     };
@@ -197,16 +272,22 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
     const cadre = liste.length
       ? [phrase ? h('div', { class: 'tresorerie-bandeau', role: 'status', dataset: { role: 'phrase-trou' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, phrase)) : null,
         dessinerGraphique(liste),
-        h('div', { class: 'tresorerie-semaines', role: 'group', 'aria-label': 'Voir les factures d’une semaine', dataset: { role: 'semaines' } },
-          liste.map((b) => h('button', { type: 'button', class: `tresorerie-semaine${cle?.barre === b.id ? ' actif' : ''}`, 'aria-pressed': String(cle?.barre === b.id), dataset: { barre: b.id }, onclick: () => choisirBarre(b.id) },
-            b.libelle, h('small', {}, `${b.valeur < 0 ? '−' : ''}${eurosRonds(b.valeur)}`)))),
-        h('p', { class: 'tresorerie-aide' }, T.legendeBarres), h('p', { class: 'tresorerie-aide' }, T.clic)]
+        h('p', { class: 'tresorerie-aide', dataset: { role: 'legende-barres' } }, T.legendeBarres, ' ', T.clic)]
       : [h('p', { class: 'tresorerie-graphique-vide', dataset: { role: 'graphique-vide' } }, valeurManquante(B.graphique, 'Graphique'), ' ', B.aucunSolde)];
-    racineSemaines = h('div', { class: 'tresorerie-bloc-prevision', dataset: { role: 'bloc-semaines' } },
-      h('h2', { class: 'tresorerie-prevision-titre' }, h('span', { class: 'tresorerie-prevision-numero', 'aria-hidden': 'true' }, '3'), T.titreSemaines),
-      rep.saisie ? h('p', { class: 'tresorerie-aide', dataset: { role: 'date-solde' } }, `Part du solde calculé d’aujourd’hui, à partir de la saisie du ${dateCourte(rep.saisie.saisi_jour)}. Une barre = ce qui restera sur le compte à la fin de la semaine, en comptant ce qu’on paie et ce qu’on reçoit.`) : null,
+    racineSemaines = h('div', { class: 'tresorerie-bloc-prevision tresorerie-bloc-semaines', dataset: { role: 'bloc-semaines' } },
+      h('h2', { class: 'tresorerie-prevision-titre' }, T.titreSemaines),
       ...cadre);
     return racineSemaines;
+  }
+  /** Sous « Voir le détail du calcul » (16/12/2026, relecture) : les pastilles des semaines (les mêmes chiffres que les barres, pour le clavier et les lecteurs d'écran) et la phrase sur la saisie. */
+  function dessinerPastilles() {
+    const liste = barres(rep);
+    if (!liste.length && !rep.saisie) return null;
+    return h('div', { class: 'tresorerie-pied-semaines', dataset: { role: 'pied-semaines' } },
+      liste.length ? h('div', { class: 'tresorerie-semaines', role: 'group', 'aria-label': 'Voir les factures d’une semaine', dataset: { role: 'semaines' } },
+          liste.map((b) => h('button', { type: 'button', class: `tresorerie-semaine${cle?.barre === b.id ? ' actif' : ''}`, 'aria-pressed': String(cle?.barre === b.id), dataset: { barre: b.id }, onclick: () => choisirBarre(b.id) },
+            b.libelle, h('small', {}, `${b.valeur < 0 ? '−' : ''}${eurosRonds(b.valeur)}`)))) : null,
+      rep.saisie ? h('p', { class: 'tresorerie-aide', dataset: { role: 'date-solde' } }, `Part du solde calculé d’aujourd’hui, à partir de la saisie du ${dateCourte(rep.saisie.saisi_jour)}. Une barre = ce qui restera sur le compte à la fin de la semaine, en comptant ce qu’on paie et ce qu’on encaisse.`) : null);
   }
 
   // ————— Les lignes d'un chiffre ou d'une barre —————
@@ -219,7 +300,7 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
         h('button', { type: 'button', class: 'tresorerie-lien', dataset: { role: 'ouvrir-ligne' }, 'aria-label': `Ouvrir la facture ${l.numero ?? ''} de ${l.nom ?? 'cette société'} pour la modifier`.replace('  ', ' '), onclick: () => ouvrirModifier({ echeanceId: l.echeance_id }) }, l.nom ?? 'Société'),
         l.nom ? null : valeurManquante(BULLES.nom, 'Société'), l.urgent ? h('small', { class: 'tresorerie-detail-mot' }, ' urgent') : null),
       h('span', { class: 'tresorerie-detail-numero' }, l.numero ?? valeurManquante(BULLES.numero, 'N° de facture')),
-      h('span', { class: 'tresorerie-detail-date' }, l.date_echeance ? dateCourte(l.date_echeance) : valeurManquante(BULLES.echeance, 'Échéance'), l.en_retard ? h('small', { class: 'tresorerie-detail-mot tresorerie-detail-retard' }, ' en retard') : null, l.regle ? h('small', { class: 'tresorerie-detail-mot' }, l.montant > 0 ? ' reçue' : ' payée') : null),
+      h('span', { class: 'tresorerie-detail-date' }, l.date_echeance ? dateCourte(l.date_echeance) : valeurManquante(BULLES.echeance, 'Échéance'), l.en_retard ? h('small', { class: 'tresorerie-detail-mot tresorerie-detail-retard' }, ' en retard') : null, l.regle ? h('small', { class: 'tresorerie-detail-mot' }, l.montant > 0 ? ' encaissée' : ' payée') : null),
       h('span', { class: 'tresorerie-detail-montant' }, signe(l.montant))));
     return h('section', { class: 'tresorerie-detail', dataset: { role: 'detail' }, 'aria-label': detail.titre },
       h('div', { class: 'tresorerie-detail-tete' },
@@ -233,6 +314,12 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
     if (cle && !detailCourant()) cle = null;
     remplir(zoneDetail, dessinerDetail());
     element.querySelectorAll('[data-barre]').forEach((b) => { const actif = cle?.barre === b.dataset.barre; b.classList.toggle('actif', actif); b.setAttribute('aria-pressed', String(actif)); });
+    element.querySelectorAll('button[data-tuile]').forEach((b) => { const actif = cle?.tuile === b.dataset.tuile; b.classList.toggle('actif', actif); b.setAttribute('aria-pressed', String(actif)); });
+  }
+  /** Les lignes ouvertes depuis une tuile ou un montant du détail : amenées à l'écran si elles sont plus bas (le graphique, lui, ne bouge pas). */
+  function montrerDetail() {
+    const d = zoneDetail?.querySelector('[data-role="detail"]');
+    if (d && typeof d.scrollIntoView === 'function') d.scrollIntoView({ block: 'nearest' });
   }
 
   function dessiner() {
@@ -242,7 +329,8 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
     const repere = avait?.dataset?.role ?? null;
     if (cle && !detailCourant()) cle = null;
     zoneDetail = h('div', { class: 'tresorerie-detail-zone' });
-    remplir(element, dessinerSaisie(), dessinerCalcul(), dessinerSemaines(), zoneDetail);
+    blocCalcul.mettre({ corps: dessinerCalcul() });
+    remplir(element, dessinerBande(), dessinerTuiles(), dessinerSemaines(), blocCalcul.element, dessinerPastilles(), zoneDetail);
     remplir(zoneDetail, dessinerDetail());
     if (repere && !['saisie-solde', 'saisie-date-solde'].includes(repere)) element.querySelector(`[data-role="${repere}"]`)?.focus?.();
   }
@@ -257,6 +345,7 @@ export function creerPrevision({ donnees, ouvrirModifier }) {
       const premiere = rep === null;
       rep = r;
       if (premiere || reinitialiser) initialiserSaisie();
+      surLecture?.(r);
     } catch (e) {
       if (!vivant || n !== numero) return;
       const m = messageErreur(e);

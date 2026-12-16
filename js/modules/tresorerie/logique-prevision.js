@@ -1,4 +1,4 @@
-// Module Trésorerie (PR 6) : FORMATS, TEXTES et petites fonctions pures de l'onglet « Prévision » et de son graphique par semaine. AUCUNE règle de calcul : le solde calculé, ce qui reste à payer
+// Module Trésorerie (PR 6) : FORMATS, TEXTES et petites fonctions pures de la page « Solde à venir » (ex-onglet « Prévision », renommée le 16/12/2026) et de son graphique par semaine. AUCUNE règle de calcul : le solde calculé, ce qui reste à payer
 // et à recevoir et le cumul par semaine sont calculés dans la base (vues de la migration 082) et rendus par la porte `tresorerie_lire_prevision` ; ici on les écrit et on les dessine.
 // Logique pure : aucun import de réseau, aucune horloge (« aujourd'hui » vient du serveur).
 import { jourMois } from './logique.js';
@@ -7,29 +7,41 @@ export const ACTION_LIRE_PREVISION = 'tresorerie_lire_prevision';
 export const ACTION_SAISIR_SOLDE = 'tresorerie_saisir_solde';
 
 export const TEXTES_PREVISION = Object.freeze({
-  onglet: 'PRÉVISION',
-  titreSaisie: 'Ce que je tape',
-  titreCalcul: 'Ce que l’application calcule',
+  onglet: 'SOLDE À VENIR',   // l'onglet du tableau, jusqu'à son retrait (PR C)
+  titrePage: 'Solde à venir',
   titreSemaines: 'Le compte semaine par semaine',
   soldeBanque: 'Solde lu à la banque, le',
   aTaper: 'à taper',
   calcule: 'calculé',
   enregistrer: 'Enregistrer le solde',
   fermer: 'Fermer',
-  chargement: 'Chargement de la prévision…',
+  chargement: 'Chargement du solde à venir…',
   paye: 'Payé depuis cette saisie',
-  recu: 'Reçu depuis cette saisie',
+  recu: 'Encaissé depuis cette saisie',
   soldeCalcule: 'Solde calculé aujourd’hui',
   aPayer: 'Encore à payer d’ici la fin du mois',
-  aRecevoir: 'Encore à recevoir d’ici la fin du mois',
+  aRecevoir: 'Encore à encaisser d’ici la fin du mois',
   vaRester: 'Va rester à la fin du mois',
   legende: 'jaune : on écrit dedans. gris : se calcule tout seul.',
   aide: 'Quand on retape le solde de la banque, le calcul repart de ce nouveau chiffre. Les anciennes saisies sont gardées.',
   aujourdhui: 'Aujourd’hui',
   cetteSemaine: 'Cette semaine',
-  clic: 'Clique sur une barre, ou sur une semaine ci-dessous, pour voir ses factures.',
+  clic: 'Ou clique sur une semaine ci-dessous.',
   voirLignes: 'Clique sur un montant calculé pour voir ses lignes.',
-  legendeBarres: 'Une barre par semaine : ce qu’il restera sur le compte. Vert : ça passe. Rouge, sous la ligne : il manquera de l’argent.',
+  legendeBarres: 'Vert : ça passe. Rouge : il manquera de l’argent. Clique sur une barre pour voir ses factures.',   // dessin « graphique d'abord » 2 (16/12/2026)
+  // Page « Solde à venir » (dessins « graphique d'abord » 2 et 3, 16/12/2026) : la bande du solde, les trois tuiles et le détail du calcul replié.
+  soldeBande: 'Solde banque :',
+  saisiLe: 'saisi le',
+  saisirSolde: 'Saisir le solde',
+  voirCalcul: 'Voir le détail du calcul',
+  tuileSolde: 'Solde aujourd’hui',
+  tuileAPayer: 'Encore à payer d’ici fin du mois',
+  tuileFin: 'Fin du mois',
+  clicTuile: 'Clic : voir les lignes',
+  caPasse: 'ça passe',
+  manque: 'manque',
+  titreAujourdhui: 'Payé et encaissé depuis cette saisie',
+  titreFin: 'Encore à payer et à encaisser d’ici la fin du mois',
   rienDansLaListe: 'Aucune facture.',
   montantVide: 'Tape le montant lu à la banque.',
   montantInvalide: 'Ce n’est pas un montant : écris par exemple 1 250,00 (ou -300 si le compte est à découvert).',
@@ -41,9 +53,10 @@ export const TEXTES_PREVISION = Object.freeze({
 /** Les bulles « – ⓘ » (règle du 02/12/2026 : une information absente dit pourquoi, la ligne ne disparaît jamais). */
 export const BULLES_PREVISION = Object.freeze({
   aucunSolde: 'Tape le solde lu à la banque.',
+  aPayer: 'Le montant à payer d’ici la fin du mois n’a pas pu être calculé : recharge la page.',
   graphique: 'Tape le solde lu à la banque : sans lui, le compte semaine par semaine ne peut pas être calculé.',
-  recevoirSansDate: 'Ces factures à recevoir n’ont pas de date d’encaissement : on ne sait pas quand l’argent arrive, elles ne sont donc pas comptées. Ajoute leur date avec « Changer la date ».',
-  sansDate: 'Ces factures n’ont pas de date de paiement : elles sont comptées à payer tout de suite, jamais à recevoir. Ajoute leur date avec « Changer la date ».',
+  recevoirSansDate: 'Ces factures à encaisser n’ont pas de date d’encaissement : on ne sait pas quand l’argent arrive, elles ne sont donc pas comptées. Ajoute leur date avec « Changer la date ».',
+  sansDate: 'Ces factures n’ont pas de date de paiement : elles sont comptées à payer tout de suite, jamais à encaisser. Ajoute leur date avec « Changer la date ».',
 });
 
 /** Centimes → « 1 234,56 » (valeur absolue, sans « € »). */
@@ -74,11 +87,11 @@ export function lireSolde(texte) {
 
 /** « Sem. du 21/12 » ; la semaine en cours s'écrit « Cette semaine ». */
 export const libelleSemaine = (s) => (s.rang === 0 ? TEXTES_PREVISION.cetteSemaine : `Sem. du ${jourMois(s.debut)}`);
-/** Sous une barre : ce qu'on paie et ce qu'on reçoit cette semaine-là, chacun sur sa ligne (« paie 70 000 € » / « reçoit 77 000 € »), arrondis à l'euro ; ou « rien de prévu ». */
+/** Sous une barre : ce qu'on paie et ce qu'on encaisse cette semaine-là, chacun sur sa ligne (« paie 70 000 € » / « encaisse 77 000 € »), arrondis à l'euro ; ou « rien de prévu ». */
 export function sousBarre(s) {
   const morceaux = [];
   if (s.a_payer > 0) morceaux.push(`paie ${eurosRonds(s.a_payer)}`);
-  if (s.a_recevoir > 0) morceaux.push(`reçoit ${eurosRonds(s.a_recevoir)}`);
+  if (s.a_recevoir > 0) morceaux.push(`encaisse ${eurosRonds(s.a_recevoir)}`);
   return morceaux.length ? morceaux.join('\n') : 'rien de prévu';
 }
 /** La phrase rouge au-dessus du graphique : la première semaine sous zéro (« Semaine du 21/12 : il manquera 20 000 €. »), et combien d'autres suivent. Null s'il n'y en a pas. */

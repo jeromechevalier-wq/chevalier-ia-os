@@ -71,6 +71,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   let listeFiltresOuverte = false;   // la liste « N filtres ▾ » (pastilles regroupées) est ouverte
   let pastillesRegroupees = false;   // les pastilles ne tiennent plus au bout de la rangée : « N filtres ▾ »
   let cleDefilement = null;   // l'onglet (vue et mois) dont le cadre garde son défilement d'un dessin à l'autre
+  let defilementOnglets = 0;   // où la bande des onglets était défilée (gardé d'un dessin à l'autre)
   let doublons = { etat: 'rien' };   // T2 : le bandeau des doublons possibles (lu APRÈS le tableau, jamais bloquant)
   let numeroDoublons = 0;
   const prevision = creerPrevision({ donnees, ouvrirModifier: ({ echeanceId }) => ouvrirModifier({ echeanceId }) });
@@ -379,6 +380,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     // Les flèches ‹ › font défiler les onglets, comme les flèches des onglets de feuilles d'Excel (la bande défile seule, jamais la page).
     const fleche = (sens, nom) => h('button', { type: 'button', class: 'tresorerie-onglets-fleche', 'aria-label': nom, title: nom, dataset: { role: `onglets-${sens > 0 ? 'droite' : 'gauche'}` },
       onclick: () => bande.scrollBy({ left: sens * Math.max(120, bande.clientWidth * 0.6), behavior: 'smooth' }) }, icone(sens > 0 ? 'chevron-right' : 'chevron-left', { taille: 14 }));
+    bande.addEventListener('scroll', () => { defilementOnglets = bande.scrollLeft; }, { passive: true });   // retenu pour le dessin suivant (flèches, molette, onglet centré)
     return h('div', { class: 'tresorerie-onglets-barre', dataset: { role: 'onglets-barre' } }, fleche(-1, 'Onglets précédents'), fleche(1, 'Onglets suivants'), bande);
   }
 
@@ -496,7 +498,11 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function centrerOnglet() {
     const actif = corps.querySelector('.tresorerie-onglet.actif');
     const bande = corps.querySelector('.tresorerie-onglets');
-    if (actif && bande) bande.scrollLeft = Math.max(0, actif.offsetLeft - (bande.clientWidth - actif.offsetWidth) / 2);   // l'onglet courant est visible à l'ouverture (la bande défile seule, jamais la page)
+    if (!bande) return;
+    // L'onglet courant est visible à l'ouverture (la bande défile seule, jamais la page). Dans une vue (« En retard », « À payer »…) aucun onglet n'est choisi : la bande neuve garde
+    // l'endroit où était l'ancienne, sinon elle revenait au début et tous les onglets se décalaient (boutons fixes, F1) dès que la bande déborde.
+    bande.scrollLeft = actif ? Math.max(0, actif.offsetLeft - (bande.clientWidth - actif.offsetWidth) / 2) : defilementOnglets;
+    defilementOnglets = bande.scrollLeft;
   }
 
   // ————— Les fenêtres : une écriture réussie relit le tableau en entier (les totaux, les onglets et les étiquettes sont recalculés par le serveur) —————

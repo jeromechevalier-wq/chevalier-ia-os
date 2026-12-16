@@ -34,7 +34,9 @@ const SEMAINES = [{ rang: 0, debut: '2026-12-14', fin: '2026-12-20', a_payer: '1
 const PREVISION = () => construirePrevision({ aujourdhui: AUJ, resume: RESUME, semaines: SEMAINES, lignes: [] }, enCentimes);
 // L'empreinte de RÉFÉRENCE du fichier sans compléments (au départ celle d'avant T1a, calculée sur main, même entrée) : le bouton « Excel » et la pièce jointe du lundi ne changent pas d'un octet.
 // Recalculée le 16/12/2026 pour UN seul changement voulu : l'en-tête de la 8e colonne passe de « PAR » à « RÉGLÉ PAR » (ancienne : 04361de4…80e7).
-const EMPREINTE_REFERENCE_16_12 = '1c49d904a6087bbd4b6531c7496ade3ff9a759d9fe2140727ca8c05b1c089353';
+// Recalculée le 16/12/2026 (PR « Trésorerie A ») pour UN seul changement voulu : les mots de l'onglet Prévision suivent l'écran, « Encaissé depuis cette saisie » et « Encore à encaisser
+// d'ici la fin du mois » (test T-PR7.X5 : mêmes mots qu'à l'écran) (ancienne : 1c49d904…9353).
+const EMPREINTE_REFERENCE_16_12 = 'f498219f7a0b99b4dc28de9556ca0bd955cc5aa6552dbf0c862d08f6776f7759';
 
 // Les lignes brutes de la base (dates et montants en texte, comme les rend `pg`) pour les cinq lectures.
 const BRUT = () => ({
