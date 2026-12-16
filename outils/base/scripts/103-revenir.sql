@@ -10,6 +10,14 @@
 --   commit;
 -- Rejouable. Pour tout remettre : migrations/103_chiffres_par_parts.sql (rejouable). Le test AF2 (outils/base/tests/AF2_chiffres_par_parts.sql) vérifie que ce texte est
 -- celui que 006 et 036 installent (rejeu de 006 et 036, définitions comparées).
+-- Depuis 108 (AF3a, 16/12/2026) : si 108 est installée (fonction repère repartition_rangee()), son retour arrière (scripts/108-revenir.sql) est joué D'ABORD, dans la
+-- même transaction : la vue de contrôle de 108 dépend des vues que ce fichier retire, et les déclencheurs de 108 liraient des vues absentes. 108-revenir n'efface
+-- aucune ligne (la table affectations_reparties reste). Pour tout remettre : 103 puis 108.
+select (to_regprocedure('public.repartition_rangee()') is not null) as revenir_108_d_abord \gset
+\if :revenir_108_d_abord
+do $$ begin raise notice '108 est installée : jouer scripts/108-revenir.sql d''abord (fait ici, dans la même transaction).'; end $$;
+\ir 108-revenir.sql
+\endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
 create or replace view public.v_budget_chantiers WITH (security_invoker='true') AS

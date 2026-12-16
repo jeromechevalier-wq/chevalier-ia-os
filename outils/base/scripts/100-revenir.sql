@@ -8,6 +8,14 @@
 -- Depuis 103 (AF2, 15/12/2026) : si 103 est installée (v_factures_destinations existe), son retour arrière (scripts/103-revenir.sql) est joué D'ABORD, dans la même
 -- transaction : ce fichier reprend à porte la lecture de v_affectation_lignes, et les vues de chiffres de 103 (v_td_chantiers…) ne se liraient plus. 103-revenir remet
 -- les vues de 006 et 036 mot pour mot ; il n'écrit ni ne retire aucune ligne de données. Pour tout remettre : 100 puis 103.
+-- Depuis 108 (AF3a, 16/12/2026) : si 108 est installée (fonction repère repartition_rangee()), son retour arrière (scripts/108-revenir.sql) est joué D'ABORD, dans la
+-- même transaction : la vue de contrôle de 108 dépend des vues que ce fichier retire, et les déclencheurs de 108 liraient des vues absentes. 108-revenir n'efface
+-- aucune ligne (la table affectations_reparties reste). Pour tout remettre : 100, 103 puis 108.
+select (to_regprocedure('public.repartition_rangee()') is not null) as revenir_108_d_abord \gset
+\if :revenir_108_d_abord
+do $$ begin raise notice '108 est installée : jouer scripts/108-revenir.sql d''abord (fait ici, dans la même transaction).'; end $$;
+\ir 108-revenir.sql
+\endif
 select (to_regclass('public.v_factures_destinations') is not null) as revenir_103_d_abord \gset
 \if :revenir_103_d_abord
 do $$ begin raise notice '103 est installée : jouer scripts/103-revenir.sql d''abord (fait ici, dans la même transaction).'; end $$;

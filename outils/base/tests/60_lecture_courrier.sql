@@ -209,7 +209,12 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- 075 : lignes_facture passe maintenant par lignes_facture_detail et lit la table d'état des lignes corrigées. Lectures seulement.
       ('lignes_facture_detail', 'SELECT'), ('lignes_facture_corrigees', 'SELECT'),
       -- 100 (AF1) : la garde des lignes lues (« affectées une par une ») lit la table des affectations. Lecture seulement, jamais la fonction d'écriture.
-      ('affectations_achats', 'SELECT')) v(t, d)
+      ('affectations_achats', 'SELECT'),
+      -- 108 (AF3a, décision de Jérôme du 16/12/2026) : la lecture IA range la répartition d'une facture affectée quand elle écrit un scan ou des lignes (déclencheurs) :
+      -- elle lit les vues de la répartition (aucune information nouvelle : elle lit déjà les tables de dessous) et range dans affectations_reparties (le cadenas refuse
+      -- toute écriture hors de la fonction de rangement).
+      ('v_factures_affectees', 'SELECT'), ('v_affectation_lignes', 'SELECT'), ('factures', 'SELECT'),
+      ('affectations_reparties', 'SELECT'), ('affectations_reparties', 'INSERT')) v(t, d)
     -- colonnes (le droit sur une colonne rend aussi « vrai » à has_table_privilege seulement s'il couvre toute la table : ils n'y sont donc pas)
     union all select 'colonne:factures_scans.' || c || ':INSERT' from unnest(array['source_nom', 'source_ref', 'facture_id', 'fichier_path', 'piece_jointe', 'fournisseur', 'numero',
       'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'extraction', 'extraction_erreur',
@@ -223,6 +228,7 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
     -- 069 : la fiche d'un document suivant du même fichier (ces deux colonnes seulement), et le repère lu par le serveur
     union all select 'colonne:factures_identite.' || c || ':INSERT' from unnest(array['fournisseur_siren', 'numero_normalise']) c
     union all select 'colonne:' || t || '.archive_le:UPDATE' from unnest(array['lignes_facture_lues', 'lignes_facture_articles']) t
+    union all select 'colonne:affectations_reparties.archive_le:UPDATE'   -- 108 : le rangement n'écrit que le tampon d'archive
     union all select 'colonne:lignes_facture_lues.' || c || ':INSERT' from unnest(array['facture_id', 'scan_id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite',
       'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva']) c
     union all select 'fonction:' || f from unnest(array[
@@ -241,7 +247,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- 100 (AF1) : la garde des lignes lues (déclencheur) et ce qu'elle appelle. Lectures seulement.
       'facture_a_lignes_affectees(uuid)', 'lignes_lues_affectees_garde()',
       -- 105 : le repère de l'historique des factures (le serveur teste sa présence avant d'écrire le lien d'un coût).
-      'historique_facture()']) f) s
+      'historique_facture()',
+      -- 108 (AF3a) : ranger la répartition d'une facture (sans effet sur une facture non affectée).
+      'ranger_repartition_facture(uuid)']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;
@@ -262,8 +270,9 @@ set role robot_lecture;
 do $$
 declare r record; v_essais int := 0; v_etat text;
   -- 100 (AF1) : affectations_achats lue par la garde des lignes lues (lecture seulement).
-  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'couts_ia'];  -- les deux derniers : 072, quelques colonnes
-  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles'];  -- factures_identite : 069 ; lignes_facture_articles : 072
+  v_lit text[] := array['factures_scans', 'factures_lectures_courrier', 'factures_identite', 'factures_decisions', 'factures_corrections', 'lignes_facture', 'lignes_facture_lues', 'lignes_facture_articles', 'contestations', 'decisions_hausses', 'lignes_facture_detail', 'lignes_facture_corrigees', 'affectations_achats', 'couts_ia',  -- les deux derniers : 072, quelques colonnes
+                     'v_factures_affectees', 'v_affectation_lignes', 'factures', 'affectations_reparties'];  -- 108 : la répartition rangée
+  v_ajoute text[] := array['factures_scans', 'factures_lectures_courrier', 'couts_ia', 'lignes_facture_lues', 'journal_modifications', 'factures_identite', 'lignes_facture_articles', 'affectations_reparties'];  -- factures_identite : 069 ; lignes_facture_articles : 072 ; affectations_reparties : 108 (le cadenas refuse)
 begin
   for r in select c.relname, c.relkind from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v', 'm') order by 1 loop
     begin

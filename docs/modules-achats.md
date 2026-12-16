@@ -296,6 +296,15 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 - **Pas encore** : les vues de prix par ligne, le filtre « Chantier » des onglets de prix et de la liste des factures, l'outil de l'assistant (AF3, AF6).
 - Tests : `outils/base/tests/AF2_chiffres_par_parts.sql`, `tests/achats-chiffres-parts.test.js`, e2e `chantiers-onglets.spec.js` et `tableauachats.spec.js` (AF2.19, AF2.20).
 
+## La répartition rangée (PR AF3a, 16/12/2026, migration 108 pas encore installée)
+
+- **Ce que ça change** : pour chaque facture répartie à la main, la base range le résultat (exemple : facture de 100 € : 60 € chantier A, 40 € chantier B) dans la table `affectations_reparties` et le refait toute seule dès qu'on change un chantier, un bon, une ligne, un scan, une décision ou une correction. Les chiffres par chantier lisent ce rangé au lieu de tout recalculer à chaque lecture : mêmes chiffres au centime, beaucoup plus vite quand beaucoup de factures sont réparties.
+- **Une seule règle** : « la ligne, sinon son bon, sinon la facture » reste écrite à un seul endroit (la vue `v_affectation_lignes`) ; la base ne fait que ranger son résultat (sept informations par part, décision de Jérôme du 16/12/2026).
+- **Contrôle permanent** : la vue `v_affectations_reparties_ecarts` compare le rangé et le calcul ; elle doit être vide. Un robot qui la surveille est à faire (`.github/A-FAIRE.md`).
+- **Si le rangement tombe en panne** (décision de Jérôme du 16/12/2026) : Relier, Changer de chantier, corriger une ligne et l'arrivée d'un nouveau scan sont refusés sur les factures déjà réparties, jusqu'à réparation ; les factures neuves arrivent toujours.
+- **Rien de visible** : aucun écran, aucune porte, aucun outil d'assistant ne change ; n8n ne peut pas lire la table ni la vue de contrôle (`LECTURES_INTERDITES_N8N`).
+- Tests : `outils/base/tests/AF3a_repartition_rangee.sql`, `outils/base/tester-repartition.mjs` (deux connexions), `tests/achats-repartition-rangee.test.js` ; vitesse : `outils/base/scripts/108-volume.sql`.
+
 ## Historique d'une facture : lectures de l'IA et coût (brique A, 15/12/2026, migration 105 pas encore installée)
 
 - **Ce que voit la personne** : sur la fiche d'une facture, sous « Corrections », un bloc repliable « Historique » (replié par défaut, état retenu pour toutes les fiches) : l'arrivée (par courriel ou par dépôt du fichier), chaque lecture (par l'IA, par notre code, relecture à fond, essai payé sans résultat), son résultat, le ou les modèles et le coût de CETTE lecture, puis une ligne de total « N lectures par l'IA ». Une donnée manquante s'écrit « – ⓘ » avec sa raison (lecture d'avant la migration, ancien circuit, prix non donné, document suivant d'un PDF).
