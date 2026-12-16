@@ -79,6 +79,8 @@ export function lireFacturX(contenuXml) {
     devise: texte(reglement.InvoiceCurrencyCode),
     fournisseur: texte(vendeur.Name),
     fournisseur_siret: texte(nœud(vendeur, 'SpecifiedLegalOrganization', 'ID')),
+    // Le schéma de l'identifiant légal du vendeur (0002 = SIREN, 0009 = SIRET…) : 9 chiffres ne sont un SIREN que dans le schéma 0002 (voir moteur.js, sirenFacturX).
+    fournisseur_id_schema: ((v) => (v && typeof v === 'object' ? texte(v['@_schemeID']) : null))(nœud(vendeur, 'SpecifiedLegalOrganization', 'ID')),
     fournisseur_tva: texte(nœud(liste(vendeur.SpecifiedTaxRegistration)[0], 'ID')),
     fournisseur_adresse: ((a) => [a.LineOne, a.PostcodeCode, a.CityName].map(texte).filter(Boolean).join(' ') || null)(vendeur.PostalTradeAddress ?? {}),
     client: texte(acheteur.Name),
