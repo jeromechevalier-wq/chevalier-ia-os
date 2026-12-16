@@ -79,12 +79,15 @@ test('T-PR3.24 menu : un compte de la maison listé dans comptes_tresorerie voit
 });
 
 // ————— T-PR3.25 ouverture —————
-test('T-PR3.25 ouverture : titre, « Copie de secours : jamais faite ⓘ », bandeau rouge, huit boutons sur UNE ligne (aucune liste déroulante), « Tout » actif en jaune avec coche', async ({ page }) => {
+test('T-PR3.25 ouverture : titre, « Copie de secours : jamais faite ⓘ », retards en rouge sur « ⚠ En retard » (plus de bandeau, 16/12), huit boutons sur UNE ligne (aucune liste déroulante), « Tout » enfoncé avec coche', async ({ page }) => {
   await ouvrir(page);
   await expect(page.getByRole('heading', { name: 'Trésorerie', level: 1 })).toBeVisible();
   await expect(page.locator('[data-role="copie"]')).toContainText('Copie de secours : jamais faite');
   await expect(page.locator('[data-role="copie"] .bouton-info')).toHaveCount(1);
-  await expect(page.locator('[data-role="bandeau"]')).toContainText('1 facture en retard');
+  await expect(page.locator('[data-role="bandeau"]')).toHaveCount(0);   // version A du 16/12 : le bandeau rouge disparaît…
+  await expect(page.locator('button[data-bouton="en_retard"]')).toContainText('En retard (1)');   // … l'information est sur le bouton, en rouge, avec ⚠
+  await expect(page.locator('button[data-bouton="en_retard"]')).toHaveClass(/tresorerie-filtre-retard-oui/);
+  await expect(page.locator('button[data-bouton="en_retard"] svg')).toHaveCount(1);
   const filtres = page.locator('[data-role="filtres"] button');
   await expect(filtres).toHaveCount(8);
   const hauts = await filtres.evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
@@ -93,12 +96,12 @@ test('T-PR3.25 ouverture : titre, « Copie de secours : jamais faite ⓘ », ban
   const tout_ = page.locator('button[data-bouton="tout"]');
   await expect(tout_).toHaveAttribute('aria-pressed', 'true');
   await expect(tout_.locator('svg')).toHaveCount(1);   // la coche
-  const [fond, accent] = await page.evaluate(() => {
-    const sonde = document.createElement('div'); sonde.style.background = 'var(--accent)'; document.body.append(sonde);
-    const a = getComputedStyle(sonde).backgroundColor; sonde.remove();
-    return [getComputedStyle(document.querySelector('button[data-bouton="tout"]')).backgroundColor, a];
+  const [fond, poids] = await page.evaluate(() => {
+    const b = document.querySelector('button[data-bouton="tout"]');
+    return [getComputedStyle(b).backgroundColor, Number(getComputedStyle(b.querySelector('.tresorerie-filtre-libelle')).fontWeight)];
   });
-  expect(fond, '« Tout » actif prend le jaune de l\'accent').toBe(accent);
+  expect(fond, '« Tout » choisi est enfoncé (gris foncé de la fenêtre façon Excel, dessin A du 16/12)').toBe('rgb(212, 212, 212)');
+  expect(poids, '« Tout » choisi est en gras').toBeGreaterThanOrEqual(600);
   await expect(page.locator('button[data-mois="2026-12"]')).toHaveAttribute('aria-selected', 'true');
   await capturer(page, 'T-PR3.25-ouverture-sombre');
 });
@@ -106,8 +109,9 @@ test('T-PR3.25 ouverture : titre, « Copie de secours : jamais faite ⓘ », ban
 // ————— T-PR3.26 tableau —————
 test('T-PR3.26 tableau : colonnes et ordre, mots et couleurs des états (IMPAYÉ gris italique, PAYÉ bleu, à recevoir vert avec +, DÉLÉGATION), nom écrit une fois par société', async ({ page }) => {
   await ouvrir(page);
-  const colonnes = await page.locator('thead th').allInnerTexts();
-  expect(colonnes.map((c) => c.trim())).toEqual(['FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ LE', 'PAR']);
+  // 16/12 : la case du coin (au-dessus des numéros de ligne), ÉTAT et RÉGLÉ LE réunis à l'écran, « RÉGLÉ PAR ».
+  const colonnes = await page.locator('thead th:visible').allInnerTexts();
+  expect(colonnes.map((c) => c.trim())).toEqual(['', 'FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ PAR']);
   expect((await noms(page)).slice(0, 3)).toEqual(['FA-505', 'FA-101', 'FA-202']);   // alphabétique (société A : échéance du 15/09 puis du 30/09, puis société B), l'ordre est celui du serveur
   const impaye = ligneDe(page, 'FA-101');
   await expect(impaye.locator('[data-role="mot-etat"]')).toHaveText('IMPAYÉ');
@@ -118,7 +122,7 @@ test('T-PR3.26 tableau : colonnes et ordre, mots et couleurs des états (IMPAYÉ
   await expect(ligneDe(page, 'FA-202').locator('[data-role="montant"]')).toHaveText(/^-1[\s  ]000,00$/);
   await expect(ligneDe(page, 'FA-303').locator('[data-role="mot-etat"]')).toHaveText('DÉLÉGATION');
   await expect(ligneDe(page, 'FA-202').locator('[data-role="mot-etat"]')).toHaveText('à payer');
-  const fonds = await page.evaluate(() => ['impaye', 'paye', 'a_recevoir', 'delegation', 'a_payer'].map((e) => getComputedStyle(document.querySelector(`tr[data-etat="${e}"] td`)).backgroundColor));
+  const fonds = await page.evaluate(() => ['impaye', 'paye', 'a_recevoir', 'delegation', 'a_payer'].map((e) => getComputedStyle(document.querySelector(`tr[data-etat="${e}"] td[data-role="montant"]`)).backgroundColor));
   expect(new Set(fonds).size, 'cinq états, cinq fonds différents').toBe(5);
   await capturer(page, 'T-PR3.26-tableau-sombre');
 });
@@ -188,9 +192,9 @@ test('T-PR3.28 boutons : « En retard » et « Sans date » : une lecture « tou
   await expect(page.locator('[data-role="titre-vue"]')).toHaveText('Sans date : tous les mois');
   await expect(rangees(page)).toHaveCount(1);
 });
-test('T-PR3.28 boutons : bandeau rouge d\'impayés, une facture comptée une fois ; ses lignes reportées sont marquées', async ({ page }) => {
+test('T-PR3.28 boutons : retards (en rouge sur « ⚠ En retard »), une facture comptée une fois ; ses lignes reportées sont marquées', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.locator('[data-role="bandeau"]')).toContainText('1 facture en retard');
+  await expect(page.locator('button[data-bouton="en_retard"]')).toContainText('En retard (1)');
   await expect(page.locator('tr[data-report="true"]')).toHaveCount(1);
   await expect(page.locator('tr[data-etat="impaye"]')).toHaveCount(1);
 });
@@ -269,7 +273,7 @@ test('T-PR3.31 filtre PAR : un filtre qui vide la liste garde l\'en-tête du tab
   await page.locator('[data-role="entonnoir"]').click();
   await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'TRAITE' }).locator('input').check();
   await expect(page.locator('[data-etat="vide"]')).toContainText('Rien ici.');
-  await expect(page.locator('thead th')).toHaveCount(8);
+  await expect(page.locator('thead th:visible')).toHaveCount(8);
   await expect(page.locator('[data-role="entonnoir"]')).toBeVisible();
 });
 
@@ -320,6 +324,7 @@ test('T-PR3.33 cas vides : aucun retard : pas de bandeau, le bouton « En retard
   await ouvrir(page, { lignes: [ligne({ nom: 'Société A', numero: 'OK-1', date_echeance: '2026-12-20', date_saisie: '2026-12-20' })] });
   await expect(page.locator('[data-role="bandeau"]')).toHaveCount(0);
   await expect(page.locator('button[data-bouton="en_retard"]')).toContainText('En retard (0)');
+  await expect(page.locator('button[data-bouton="en_retard"]')).not.toHaveClass(/tresorerie-filtre-retard-oui/);   // aucun retard : pas de rouge ni de ⚠
   await capturer(page, 'T-PR3.33-aucun-retard-sombre');
 });
 
@@ -393,7 +398,7 @@ for (const [mode, theme] of [['clair', 'clair'], ['sombre', 'sombre']]) {
     await page.locator('button[data-mois="2026-12"]').click();
     await expect(ligneDe(page, 'FA-202')).toBeVisible();
     const cibles = {
-      'en-tête': 'thead th', bandeau: '[data-role="bandeau"] span', 'bouton En retard': 'button[data-bouton="en_retard"] .tresorerie-filtre-libelle', 'bouton Tout actif': 'button[data-bouton="tout"] .tresorerie-filtre-libelle',
+      'en-tête': 'thead th:not(.feuille-excel-num)', 'total En retard (rouge)': 'button[data-bouton="en_retard"] .tresorerie-filtre-total', 'bouton En retard': 'button[data-bouton="en_retard"] .tresorerie-filtre-libelle', 'bouton Tout actif': 'button[data-bouton="tout"] .tresorerie-filtre-libelle',
       'bouton À payer': 'button[data-bouton="a_payer"] .tresorerie-filtre-libelle', 'à payer': 'tr[data-etat="a_payer"] [data-role="mot-etat"]', PAYÉ: 'tr[data-etat="paye"] [data-role="mot-etat"]',
       'à recevoir': 'tr[data-etat="a_recevoir"] [data-role="mot-etat"]', DÉLÉGATION: 'tr[data-etat="delegation"] [data-role="mot-etat"]', 'étiquette proche': '[data-genre="proche"]', 'pied': '[data-role="total-a-payer"]', onglet: '.tresorerie-onglet.actif',
     };
@@ -444,12 +449,13 @@ test('T-PR3.40 boutons : « Excel » et « Imprimer » ne sont plus grisés depu
 });
 
 // ————— T-PR3.41 filtre PAR visible —————
-test('T-PR3.41 filtre PAR visible : entonnoir coloré et pastille « PAR : VIR ✕ » retirable ; le filtre survit au changement d\'onglet et de bouton', async ({ page }) => {
+test('T-PR3.41 filtre RÉGLÉ PAR visible : entonnoir et en-tête teinté, étiquette « Réglé par : VIR ✕ » retirable ; le filtre survit au changement d\'onglet et de bouton', async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-role="entonnoir"]').click();
   await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'VIR' }).locator('input').check();
   await expect(page.locator('[data-role="entonnoir"]')).toHaveClass(/actif/);
-  await expect(page.locator('[data-role="pastille-par"]')).toContainText('PAR : VIR');
+  await expect(page.locator('[data-role="pastille-par"]')).toContainText('Réglé par : VIR');
+  await expect(page.locator('th[data-colonne="par"]')).toHaveClass(/feuille-excel-th-filtre--actif/);
   await capturer(page, 'T-PR3.41-pastille-sombre');
   await page.locator('button[data-bouton="a_payer"]').click();
   await expect(page.locator('[data-role="pastille-par"]')).toBeVisible();

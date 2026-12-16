@@ -1,6 +1,8 @@
 // Feuille façon Excel, étape B (15/12/2026) : le cadre de la feuille commune (js/os/feuille-excel.js, css/feuille-excel.css) défile dans les deux sens, la ligne des titres et la colonne des noms
 // restent figées, la liste « PAR » et les bulles ⓘ ne sont jamais coupées. Un test par critère du brief (nom : B<n>), sur les 3 tableaux de la Trésorerie. Ordinateur seulement (1280 × 800).
 // Aucun réseau réel : la porte est le faux réseau de _tresorerie-faux.js. Données inventées (« Société A », 100 €). Captures dans tests/e2e/captures/feuille-defile/ (jamais commitées).
+// 16/12/2026 (look « façon Excel ») : les colonnes du tableau des mois sont resserrées et TIENNENT à 1280 px (aucun défilement en travers sur un portable) ; les essais du défilement en travers du
+// tableau des mois se font donc dans une fenêtre plus étroite (LARGEUR_ETROITE). La colonne grise des numéros de ligne est figée à l'extrême gauche, la colonne des noms juste après elle.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
@@ -55,21 +57,25 @@ const releve = (page) => page.evaluate(() => {
   const visible = corps.find((tr) => tr.getBoundingClientRect().top >= c.querySelector('thead th').getBoundingClientRect().bottom - 1) ?? corps[0];
   return {
     cadre: { gauche: r.left + c.clientLeft, haut: r.top + c.clientTop, droite: r.right, bas: r.bottom }, defileEnTravers: c.scrollWidth > c.clientWidth + 1, defileEnHaut: c.scrollHeight > c.clientHeight + 1,
-    coin: boite(c.querySelector('thead th')), titre2: boite(c.querySelectorAll('thead th')[1]), nom: boite(visible.querySelector('td')), numero: boite(visible.querySelectorAll('td')[1]),
+    coin: boite(c.querySelector('thead th')), titre2: boite(c.querySelectorAll('thead th')[1]), nom: boite(visible.querySelector('td.feuille-excel-figee')), numero: boite(visible.querySelector('td.feuille-excel-figee + td')),
+    decalage: c.querySelector('thead th.feuille-excel-num')?.getBoundingClientRect().width ?? 0,   // la colonne des numéros de ligne (figée avant les noms), s'il y en a une
   };
 });
 /** L'élément vu au point (x, y) appartient-il à `selecteur` (ou en est-il un enfant) ? */
 const auPoint = (page, x, y, selecteur) => page.evaluate(({ x, y, selecteur }) => Boolean(document.elementFromPoint(x, y)?.closest(selecteur)), { x, y, selecteur });
 const pasDeDefilementDePage = (page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+/** Une fenêtre d'ordinateur étroite, où les colonnes du tableau des mois ne tiennent plus : le cadre défile en travers. */
+const LARGEUR_ETROITE = 900;
 
-test('B1 tableau des mois à 1280 × 800 : le cadre défile à droite, la colonne des noms reste visible à gauche', async ({ page }) => {
-  await ouvrir(page);
+test('B1 tableau des mois, fenêtre étroite : le cadre défile à droite, les numéros et la colonne des noms restent visibles à gauche', async ({ page }) => {
+  await ouvrir(page, { largeur: LARGEUR_ETROITE });
   await montrerDecembre(page);
   const avant = await releve(page);
   expect(avant.defileEnTravers, 'les colonnes gardent leur largeur minimale : le cadre défile en travers').toBe(true);
   await defiler(page, { gauche: 'max' });
   const apres = await releve(page);
-  expect(Math.abs(apres.nom.gauche - apres.cadre.gauche), 'la colonne des noms est collée au bord gauche du cadre').toBeLessThanOrEqual(2);
+  expect(apres.decalage, 'la colonne des numéros de ligne est là').toBeGreaterThan(20);
+  expect(Math.abs(apres.nom.gauche - apres.cadre.gauche - apres.decalage), 'la colonne des noms est collée juste après les numéros').toBeLessThanOrEqual(2);
   expect(apres.numero.gauche, 'les autres colonnes ont glissé sous la colonne des noms').toBeLessThan(avant.numero.gauche - 5);
   expect(await auPoint(page, apres.nom.gauche + 10, (apres.nom.haut + apres.nom.bas) / 2, 'td.tresorerie-nom'), 'le nom se voit (rien par-dessus)').toBe(true);
   await capturer(page, 'B1-mois-defile-a-droite');
@@ -90,30 +96,34 @@ test('B2 défilement vers le bas : la ligne des titres (orange clair, texte fonc
 });
 
 test('B3 défilement dans les deux sens : la case du coin reste visible, les cases figées sont opaques', async ({ page }) => {
-  await ouvrir(page);
+  await ouvrir(page, { largeur: LARGEUR_ETROITE });
   await montrerDecembre(page);
   await defiler(page, { gauche: 'max', haut: 300 });
+  await expect(page.locator('.feuille-excel-cadre'), 'l\'ombre de la zone figée apparaît une fois le cadre défilé').toHaveClass(/feuille-excel-cadre--defile/);
   const r = await releve(page);
   expect(Math.abs(r.coin.gauche - r.cadre.gauche)).toBeLessThanOrEqual(2);
   expect(Math.abs(r.coin.haut - r.cadre.haut)).toBeLessThanOrEqual(2);
   // Au centre du coin, c'est le coin qu'on voit (ni un titre ni une case qui défile dessous).
   expect(await auPoint(page, (r.coin.gauche + r.coin.droite) / 2, (r.coin.haut + r.coin.bas) / 2, 'thead th:first-child')).toBe(true);
   // Dans la colonne des noms, c'est toujours la case du nom qu'on voit, et chaque case figée a un fond opaque.
-  expect(await auPoint(page, r.nom.droite - 4, (r.nom.haut + r.nom.bas) / 2, 'td:first-child')).toBe(true);
-  const transparentes = await page.evaluate(() => [...document.querySelectorAll('table.feuille-excel thead th, table.feuille-excel tbody td:first-child')]
+  expect(await auPoint(page, r.nom.droite - 6, (r.nom.haut + r.nom.bas) / 2, 'td.feuille-excel-figee')).toBe(true);
+  const transparentes = await page.evaluate(() => [...document.querySelectorAll('table.feuille-excel thead th, table.feuille-excel tbody td:first-child, table.feuille-excel tbody td.feuille-excel-figee')]
     .filter((el) => { const m = getComputedStyle(el).backgroundColor.match(/rgba?\(([^)]+)\)/); const p = m ? m[1].split(',').map(Number) : []; return p.length === 4 && p[3] < 1; }).length);
   expect(transparentes, 'aucune case figée transparente').toBe(0);
-  // Le bord de la zone figée est un trait un peu plus marqué (--feuille-trait-fort) ; le quadrillage des cases reste gris fin.
+  // Le bord droit de la zone figée est un trait ÉPAIS gris foncé (3 px, 16/12/2026), avec une ombre douce quand le cadre a défilé ; sous les titres, un trait un peu plus marqué
+  // (--feuille-trait-fort) ; le quadrillage des cases reste gris fin.
   const traits = await page.evaluate(() => ({
-    colonne: getComputedStyle(document.querySelector('table.feuille-excel tbody td:first-child'), '::before').backgroundColor,
+    colonne: getComputedStyle(document.querySelector('table.feuille-excel tbody td.feuille-excel-figee'), '::before').backgroundColor,
+    epaisseur: getComputedStyle(document.querySelector('table.feuille-excel tbody td.feuille-excel-figee'), '::before').width,
+    ombre: getComputedStyle(document.querySelector('table.feuille-excel tbody td.feuille-excel-figee'), '::before').boxShadow !== 'none',
     titres: getComputedStyle(document.querySelector('table.feuille-excel thead th'), '::after').backgroundColor,
-    case: getComputedStyle(document.querySelector('table.feuille-excel tbody td:first-child')).borderRightColor,
+    case: getComputedStyle(document.querySelector('table.feuille-excel tbody td.feuille-excel-figee')).borderRightColor,
   }));
-  expect(traits).toEqual({ colonne: 'rgb(154, 154, 154)', titres: 'rgb(154, 154, 154)', case: 'rgb(200, 200, 200)' });
+  expect(traits).toEqual({ colonne: 'rgb(107, 107, 107)', epaisseur: '3px', ombre: true, titres: 'rgb(154, 154, 154)', case: 'rgb(200, 200, 200)' });
 });
 
-test('B4 la liste « PAR » ouverte, cadre défilé : entière dans la fenêtre, cliquable, jamais coupée', async ({ page }) => {
-  await ouvrir(page);
+test('B4 la liste « RÉGLÉ PAR » ouverte, cadre défilé : entière dans la fenêtre, cliquable, jamais coupée', async ({ page }) => {
+  await ouvrir(page, { largeur: LARGEUR_ETROITE });
   await montrerDecembre(page);
   await defiler(page, { gauche: 'max', haut: 300 });
   await page.locator('[data-role="entonnoir"]').click();
@@ -152,6 +162,7 @@ test('B5 la bulle ⓘ de la dernière ligne et de la dernière colonne est enti�
   await montrerDecembre(page);
   await defiler(page, { gauche: 'max', haut: 'max' });
   const derniere = page.locator('table.feuille-excel tbody tr').last();
+  await derniere.locator('[data-role="par"]').hover();   // « – » seul : le ⓘ apparaît au survol de la case
   await expect(derniere).toContainText('FA-999');
   const info = derniere.locator('[data-role="par"] .bouton-info');
   await info.click();
@@ -184,7 +195,7 @@ for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 
     expect(avant.defileEnHaut, `${nom} : défile vers le bas`).toBe(true);
     await defiler(page, { gauche: 'max', haut: 300 });
     const r = await releve(page);
-    expect(Math.abs(r.nom.gauche - r.cadre.gauche), `${nom} : colonne des sociétés figée`).toBeLessThanOrEqual(2);
+    expect(Math.abs(r.nom.gauche - r.cadre.gauche - r.decalage), `${nom} : colonne des sociétés figée`).toBeLessThanOrEqual(2);
     expect(r.numero.gauche, `${nom} : les autres colonnes ont glissé`).toBeLessThan(avant.numero.gauche - 5);
     expect(Math.abs(r.titre2.haut - r.cadre.haut), `${nom} : titres figés`).toBeLessThanOrEqual(2);
     expect(await auPoint(page, (r.coin.gauche + r.coin.droite) / 2, (r.coin.haut + r.coin.bas) / 2, 'thead th:first-child'), `${nom} : coin visible`).toBe(true);
@@ -193,8 +204,8 @@ for (const [route, nom, largeur, titre] of [['tresorerie/societes', 'societes', 
   });
 }
 
-test('B8 à 1280 px, la PAGE n\'a pas de barre de défilement horizontale (c\'est le cadre qui défile)', async ({ page }) => {
-  await ouvrir(page);
+test('B8 fenêtre étroite : la PAGE n\'a pas de barre de défilement horizontale (c\'est le cadre qui défile)', async ({ page }) => {
+  await ouvrir(page, { largeur: LARGEUR_ETROITE });
   await montrerDecembre(page);
   expect((await releve(page)).defileEnTravers).toBe(true);
   expect(await pasDeDefilementDePage(page)).toBe(true);
