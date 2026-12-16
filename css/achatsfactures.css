@@ -81,18 +81,36 @@
 /* Titres de colonnes : même marge que les cases (sans bouton de tri, « .tableau th » n'en a aucune : les titres se touchaient). */
 .examiner-panneau .examiner-bloc[data-bloc='lignes'] { padding-inline: var(--esp-5); }
 .examiner-bloc .tableau-lignes th, .examiner-bloc .tableau-lignes td { padding: var(--esp-3) var(--esp-2); }
-/* Panneau serré : la règle commune des tableaux (os.css) élargirait ces marges ; on les garde petites et on réduit un peu le texte pour que les montants restent entiers. */
-html body .tableau-serre table.tableau-lignes th, html body .tableau-serre table.tableau-lignes td { padding-inline: var(--esp-1); font-size: .92em; } /* M16 : marges encore plus petites, la colonne du crayon doit tenir */
-/* Un prix et son unité restent sur une ligne en mode serré (os.css y permet le retour à la ligne à toute case sans `case-nombre`) : la désignation cède la place.
-   Si le tableau dépasse encore (très serré), l'unité passe sous le prix ; le nombre, lui, ne se coupe jamais. */
+/* LF-d (16/12/2026, dessin « lignes lisibles » validé le 15/12) : texte à 13 px, 4 px en haut et en bas des cases ; titres de colonnes en petites capitales grises (comme les titres
+   de liste `.tri`, le texte du DOM ne change pas) ; Réf. en gris à 12 px ; « Prix un. HT » en gris ; « Total HT » en poids moyen ; chaque bon est une bande nette. Couleurs : variables du thème. */
+.examiner-bloc .tableau-lignes td, .examiner-bloc .tableau-lignes tbody th { padding-block: 4px; font-size: var(--fs-menu); }
+html body .examiner-bloc table.tableau-lignes thead th { padding-block: 4px; font: var(--poids-moyen) var(--fs-micro)/1.3 var(--police-texte); letter-spacing: .12em; text-transform: uppercase; color: var(--texte2); white-space: nowrap; }
+/* Au plus serré, un titre peut passer sur deux lignes : le tableau ne se coupe jamais. */
+html body .examiner-bloc .tableau-tres-serre table.tableau-lignes thead th { white-space: normal; }
+html body .examiner-bloc table.tableau-lignes td[data-libelle='Réf.'] { color: var(--texte2); font-size: var(--fs-petit); }
+html body .examiner-bloc table.tableau-lignes td[data-role='prix-catalogue'] { color: var(--texte2); }
+html body .examiner-bloc table.tableau-lignes td.montant[data-libelle='Total HT'] { color: var(--texte); font-weight: var(--poids-moyen); }
+html body .examiner-bloc table.tableau-lignes tr.ligne-bon > th { background: var(--survol); border-top: 2px solid var(--bordure-forte); font-weight: var(--poids-moyen); color: var(--texte); }
+/* La désignation n'est jamais coupée (décision du 16/12) ; l'étiquette « Article » la suit sur sa dernière ligne, les mentions viennent après. */
+.tableau-lignes .designation-rangee { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--esp-2); row-gap: 2px; min-width: 0; }
+.tableau-lignes .designation-rangee > .corr-mention { margin-left: 0; }
+.tableau-lignes .designation-rangee > .etiquette-article { margin-left: 0; }
+.tableau-lignes .designation-texte > .etiquette-article { margin-left: var(--esp-2); }
+.tableau-lignes .designation-texte { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+/* Panneau serré : la règle commune des tableaux (os.css) élargirait ces marges ; on les garde petites. Le texte ne descend pas sous 12 px (LF-d). */
+html body .tableau-serre table.tableau-lignes th, html body .tableau-serre table.tableau-lignes td { padding-inline: var(--esp-1); } /* M16 : marges encore plus petites, la colonne du crayon doit tenir */
+html body .tableau-serre table.tableau-lignes td, html body .tableau-serre table.tableau-lignes tbody th { font-size: var(--fs-petit); }
+/* Un prix reste sur une ligne en mode serré (os.css y permet le retour à la ligne à toute case sans `case-nombre`) : la désignation cède la place ; le nombre ne se coupe jamais. */
 html body .tableau-serre:not(.tableau-tres-serre) table.tableau-lignes td.montant { white-space: nowrap; }
 .tableau-lignes .prix-nombre { white-space: nowrap; }
-/* La désignation prend toute la place libre ; l'unité de la quantité peut passer dessous (le nombre reste entier). */
+/* La désignation prend toute la place libre. */
 .examiner-bloc .tableau-lignes td[data-libelle='Désignation'] { width: 100%; }
-html body .examiner-bloc .tableau-lignes td.case-nombre[data-libelle='Qté'] { white-space: normal; }
+/* LF-d (LF-1) : « 33,6 m », « 3 unités » sur une seule ligne ; au plus serré, l'unité peut passer sous le nombre (le tableau ne se coupe jamais). */
+html body .examiner-bloc table.tableau-lignes td[data-libelle='Qté'] { white-space: nowrap; }
+html body .examiner-bloc .tableau-tres-serre table.tableau-lignes td[data-libelle='Qté'] { white-space: normal; }
 .examiner-bloc .tableau-lignes .ct-prix-mention { white-space: normal; }
 /* Intertitre d'un bon de livraison : il ne colle pas en haut comme un titre de colonne. */
-.examiner-bloc .tableau-lignes tbody th { position: static; padding: var(--esp-3); font-weight: var(--poids-moyen); white-space: normal; }
+.examiner-bloc .tableau-lignes tbody th { position: static; padding: 4px var(--esp-3); font-weight: var(--poids-moyen); white-space: normal; }
 .bl-non-releve { margin: 0; color: var(--texte2); }
 /* Fenêtre étroite (07/12/2026) : la facture au-dessus, les vérifications dessous, chacune sur toute la largeur. */
 .examiner[data-empile] { grid-template-columns: minmax(0, 1fr); gap: var(--esp-5); }
@@ -219,8 +237,6 @@ html body .examiner-bloc .tableau-lignes td.case-nombre[data-libelle='Qté'] { w
 /* La colonne du crayon reste la plus étroite possible : les montants gardent leur place (aucun tableau coupé, aucun montant sur deux lignes). */
 html body .examiner-bloc table.tableau-lignes th.corr-cellule, html body .examiner-bloc table.tableau-lignes td.corr-cellule { padding-inline: 0 2px; }
 .page-examiner .tableau-lignes .crayon { width: 20px; }
-/* « 1 234,56 € / plaque » reste sur une ligne tant que c'est possible : c'est la désignation qui se resserre (en dernier recours, il passe à la ligne). */
-html body .tableau-serre:not(.tableau-tres-serre) table.tableau-lignes td.montant .prix-unite { white-space: nowrap; }
 .corr-ligne { display: flex; flex-direction: column; gap: var(--esp-3); padding: var(--esp-2) 0; text-align: left; white-space: normal; }
 .corr-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--esp-3); align-items: start; }
 .corr-case { display: flex; flex-direction: column; gap: var(--esp-1); min-width: 0; }

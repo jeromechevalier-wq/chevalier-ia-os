@@ -128,7 +128,8 @@ export function creerDonneesExaminer({ client, actions }) {
 
   /**
    * LF-a (16/12/2026) : l'étiquette « Article » de chaque ligne de cette facture. Lecture de secours : ne lève jamais.
-   * Rend { etat: 'ok' | 'panne' | 'absente', parLigne: Map(id de ligne -> { articleId, article: true | false | null, origine, raison, rapproche: null | { nom } }) }.
+   * Rend { etat: 'ok' | 'panne' | 'absente', parLigne: Map(id de ligne -> { articleId, article: true | false | null, origine, raison, rapproche: null | { nom } }), raisonLiens }
+   * (`raisonLiens`, LF-d : la raison de la vue de 114 quand une ligne n'est reliée à aucun article, sinon null).
    * `article: null` = inconnu (ligne reliée à aucun article, ou article absent de la réponse) : jamais deviné. Toutes les natures sont lues (aucun filtre).
    * `rapproche` : l'article est rangé dans un article interne ou en suggestion de l'IA (lu à part, en secours : une panne laisse `null`). Base Supabase : 'absente'.
    */
@@ -150,10 +151,26 @@ export function creerDonneesExaminer({ client, actions }) {
         return [x.id, { articleId: x.article_fournisseur_id ?? null, article: n ? n.nature === 'article' : null, origine: n?.origine ?? null, raison: n?.raison ?? null,
           rapproche: n ? rapproches.get(x.article_fournisseur_id) ?? null : null }];
       }));
-      return { etat: 'ok', parLigne };
+      // LF-d (16/12/2026) : une ligne non reliée ? La raison précise vient de la vue de 114 (une ligne par facture), lue à part et en secours.
+      const nonReliees = lignes.some((x) => !x.article_fournisseur_id);
+      return { etat: 'ok', parLigne, raisonLiens: nonReliees ? await lireRaisonLiens(c, factureId) : null };
     } catch (e) {
       console.warn('Facture : étiquettes des lignes indisponibles', e?.code ?? e?.message);
       return { etat: 'panne', parLigne: new Map() };
+    }
+  }
+  /**
+   * LF-d (16/12/2026) : pourquoi des lignes de la facture ne sont reliées à aucun article, d'après la vue `v_factures_liens_articles` (migration 114) :
+   * 'en_attente' | 'fournisseur_inconnu' | 'ligne_sans_designation' | 'facture_rejetee', ou null (tout est relié, vue absente ou illisible : la bulle de LF-a). Ne lève jamais.
+   */
+  async function lireRaisonLiens(c, factureId) {
+    try {
+      const r = await c.lire('v_factures_liens_articles', { colonnes: ['facture_id', 'lignes', 'lignes_reliees', 'lignes_non_reliees', 'raison'], filtres: [['facture_id', 'eq', factureId]], tri: ['facture_id'] });
+      const raison = (r.lignes ?? [])[0]?.raison;
+      return typeof raison === 'string' && raison ? raison : null;
+    } catch (e) {
+      console.warn('Facture : raison des lignes non reliées indisponible', e?.code ?? e?.message);
+      return null;
     }
   }
   /** Les articles de la facture rangés dans un article interne (ou en suggestion de l'IA) -> { nom } (nom vide s'il ne se lit pas). Une panne : Map vide (case non grisée). */

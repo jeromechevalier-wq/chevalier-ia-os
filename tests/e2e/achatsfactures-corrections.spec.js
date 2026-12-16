@@ -30,13 +30,14 @@ const factures = (surA1) => listeComplete().map((f) => {
 
 /**
  * `options` : { a1 (champs de la facture), lignes, historique, sansBase (base sans la correction), ajoutAbsent, discussions, doublons, refus: { code, message, statut }, historiqueEnPanne, avecAjout (la base sait ajouter une ligne),
- * LF-a : natures ({ <article> : { nature, origine, raison } } : la vue v_articles_nature ; null = vue absente), rapprochements, references (articles internes), refusNature ({ code, message }) }.
+ * LF-a : natures ({ <article> : { nature, origine, raison } } : la vue v_articles_nature ; null = vue absente), rapprochements, references (articles internes), refusNature ({ code, message }),
+ * LF-d : liens (lignes de la vue v_factures_liens_articles ; null = vue absente ; 'panne') }.
  */
 async function poser(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; });
   if (options.avecAjout) await page.addInitScript(() => { window.__ajoutDeLigne = true; });
-  await page.addInitScript(({ liste: facturesDepart, chantiers, agences, fournisseurs, lignes, historique, sansBase, ajoutAbsent, discussions, doublons, refus, historiqueEnPanne, natures, rapprochements, references, refusNature }) => {
-    const faux = { factures: facturesDepart, lignes, historique, discussions, doublons, refus, siret: null, saisi: false, natures, rapprochements, references, refusNature };
+  await page.addInitScript(({ liste: facturesDepart, chantiers, agences, fournisseurs, lignes, historique, sansBase, ajoutAbsent, discussions, doublons, refus, historiqueEnPanne, natures, rapprochements, references, refusNature, liens }) => {
+    const faux = { factures: facturesDepart, lignes, historique, discussions, doublons, refus, siret: null, saisi: false, natures, rapprochements, references, refusNature, liens };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -156,6 +157,8 @@ async function poser(page, options = {}) {
       if (vue === 'v_discussions') return rangs(filtre(faux.discussions, u));
       if (vue === 'v_articles_nature') return faux.natures ? rangs(filtre(Object.entries(faux.natures).map(([id, x]) => ({ article_fournisseur_id: id, ...x })), u)) : absente();
       if (vue === 'rapprochements_articles') return rangs(filtre(faux.rapprochements, u));
+      // LF-d : la vue de 114 (une ligne par facture : lignes, reliées, non reliées, raison) ; `liens` absent = base sans 114 (vue inconnue) ; 'panne' = lecture en échec.
+      if (vue === 'v_factures_liens_articles') return faux.liens === 'panne' ? rep({ message: 'panne' }, 500) : faux.liens ? rangs(filtre(faux.liens, u)) : absente();
       if (vue === 'articles_reference') return rangs(filtre(faux.references, u));
       if (vue === 'chantiers') return rangs(filtre(chantiers, u));
       if (vue === 'etablissements_fournisseur') return rangs(agences);
@@ -167,7 +170,7 @@ async function poser(page, options = {}) {
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { liste: factures(options.a1), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, lignes: options.lignes ?? LIGNES(), historique: options.historique ?? [], sansBase: false, ajoutAbsent: false, discussions: [], doublons: [], refus: null, historiqueEnPanne: false,
-    natures: null, rapprochements: [], references: [], refusNature: null, ...Object.fromEntries(Object.entries(options).filter(([k]) => !['a1', 'lignes', 'historique'].includes(k))) });
+    natures: null, rapprochements: [], references: [], refusNature: null, liens: null, ...Object.fromEntries(Object.entries(options).filter(([k]) => !['a1', 'lignes', 'historique'].includes(k))) });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: Buffer.from('%PDF-1.4\n%%EOF\n') }));
 }
 
@@ -867,4 +870,212 @@ test('A-12 (relecture Fable) raison de l’IA qui contient le mot « frais » : 
   await crayonLigne(page, 6).click();
   await expect(page.locator('[data-role="raison-sans-etiquette"]')).toHaveText('Pas un article d’après l’IA.');
   await sansMotsCaches(page.locator('[data-role="saisie-ligne"]'));
+});
+
+// ------------------------------------------------------------------ LF-d (16/12/2026) : le tableau « Les lignes » plus lisible (dessin validé le 15/12) et la raison précise des lignes non reliées (vue de 114).
+/** Une facture de matériaux comme le dessin : unités variées, une désignation très longue, une ligne sans unité, une éco-contribution sans quantité. Montants à 100 €. */
+const DESIGNATION_LONGUE = 'SOUS STRUCTURE PIN AUTOCLAVE VERT RABOTEE 4 FACES 70X145MM 4,20M LIVREE PAR PAQUET DE DOUZE PLANCHES AVEC CALES ET FILM DE PROTECTION POUR STOCKAGE EXTERIEUR';
+const LIGNES_LF = () => [
+  ligne(1, { reference_fournisseur: '1107625', designation: DESIGNATION_LONGUE, quantite: 33.6, unite: 'ML', prix_unitaire_ht: 2.97619, montant_ht: 100, article_fournisseur_id: 'art-pin' }),
+  ligne(2, { reference_fournisseur: '535132', designation: 'BOIS CONTRECOLLE PIN 140X140 EN 3ML', quantite: 3, unite: 'u', prix_unitaire_ht: 33.33, montant_ht: 100, article_fournisseur_id: 'art-bois' }),
+  ligne(3, { reference_fournisseur: '1850663', designation: 'CHEVILLE LONGUE SACHET 10', quantite: 1, unite: 'U', prix_unitaire_ht: 100, montant_ht: 100, article_fournisseur_id: 'art-chev' }),
+  ligne(4, { reference_fournisseur: '1423927', designation: 'TIREFOND ACIER BOITE 50', quantite: 1, unite: 'BT', prix_unitaire_ht: 100, montant_ht: 100, article_fournisseur_id: 'art-tire' }),
+  ligne(5, { reference_fournisseur: '95454', designation: 'POUDRE A TRACER BLEU', quantite: 2, unite: null, prix_unitaire_ht: 50, montant_ht: 100, article_fournisseur_id: 'art-poudre' }),
+  ligne(6, { reference_fournisseur: null, designation: 'ECO CONTRIBUTION', quantite: null, unite: null, prix_unitaire_ht: null, montant_ht: 100, article_fournisseur_id: 'art-eco' }),
+];
+const NATURES_LF = () => ({ 'art-pin': { nature: 'article', origine: null, raison: null }, 'art-bois': { nature: 'article', origine: null, raison: null }, 'art-chev': { nature: 'article', origine: null, raison: null },
+  'art-tire': { nature: 'article', origine: null, raison: null }, 'art-poudre': { nature: 'article', origine: null, raison: null }, 'art-eco': { nature: 'frais', origine: 'regle', raison: 'ligne sans quantité ni prix unitaire' } });
+/** L'extraction qui colle aux six lignes (empreinte des montants lus) : un bon de livraison sur les lignes 1 à 4, puis « Autres lignes » ; « Prix un. HT » imprimé sur la ligne 1. */
+const EXTRACTION_LF = (avecPrixCatalogue = true) => ({ lignes_lues: [100, 100, 100, 100, 100, 100], bons: [{ type: 'BL', numero: '16836921-003', date: '2026-05-04', commande: null, chantier: 'dépôt', premiere_ligne: 1, derniere_ligne: 4 }],
+  ...(avecPrixCatalogue ? { prix_catalogue: { 1: 3.96825 } } : {}) });
+const ouvrirLf = (page, options = {}) => ouvrir(page, { lignes: LIGNES_LF(), natures: NATURES_LF(), ...options, a1: { extraction: { ...EXTRACTION_LF(options.deuxPrix !== false) }, ...(options.a1 ?? {}) } });
+/** La couleur que donne une variable du thème, lue sur une case témoin (clair ou sombre, selon le thème en cours). */
+const couleurTheme = (page, variable) => page.evaluate((v) => { const e = document.createElement('span'); e.style.color = `var(${v})`; document.body.append(e); const c = getComputedStyle(e).color; e.remove(); return c; }, variable);
+const styleDe = (loc, props) => loc.evaluate((e, ps) => Object.fromEntries(ps.map((p) => [p, getComputedStyle(e)[p]])), props);
+/** Captures de la recette LF-d : 900 px de large, la barre latérale rognée (le panneau de la facture est à droite), hors du dépôt (seulement si CAPTURES_LFD est donné). */
+async function capturerLfd(page, nom, cible, hauteur = 760) {
+  if (!process.env.CAPTURES_LFD) return;
+  if (cible) await cible.evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await page.mouse.move(0, 0);
+  const largeur = await page.evaluate(() => document.documentElement.clientWidth);
+  await page.screenshot({ path: `${process.env.CAPTURES_LFD}/${nom}.png`, clip: { x: Math.max(0, largeur - 900), y: 0, width: Math.min(900, largeur), height: hauteur }, animations: 'disabled' });
+}
+
+test('LF-1 « Qté » écrit la quantité et l’unité une seule fois, traduite, sur une ligne ; code en majuscules sans « s » (« 4 PAL ») ; sans unité : le nombre puis l’ⓘ commun ; sans quantité : « – ⓘ » puis l’unité lue', async ({ page }) => {
+  await ouvrir(page, { lignes: [...LIGNES_LF(), ligne(7, { designation: 'PALETTE CONSIGNEE', quantite: 4, unite: 'PAL', prix_unitaire_ht: 25, montant_ht: 100 }), ligne(8, { designation: 'BANDE ADHESIVE', quantite: null, unite: 'ML', montant_ht: 100 })], natures: NATURES_LF() });
+  const qte = (n) => rang(page, n).locator('td[data-libelle="Qté"]');
+  await expect(qte(1)).toHaveText('33,6 m');
+  await expect(qte(2)).toHaveText('3 unités');
+  await expect(qte(3)).toHaveText('1 unité');
+  await expect(qte(4)).toHaveText('1 BT');
+  await expect(qte(5)).toContainText('2');
+  await expect(qte(5).locator('[role="tooltip"]')).toHaveText('Unité non lue sur la facture.');
+  await expect(qte(6).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(qte(7)).toHaveText('4 PAL');
+  await expect(qte(8).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  expect((await qte(8).innerText()).replace(/\s+/g, ' ').trim()).toMatch(/ m$/);
+  for (const n of [1, 2]) expect((await styleDe(qte(n), ['whiteSpace'])).whiteSpace).toBe('nowrap');
+});
+
+test('LF-2 les cases de prix de ce tableau n’écrivent plus « / unité » : « 2,98 € » ; aucune case de prix ne contient « / »', async ({ page }) => {
+  await ouvrirLf(page);
+  await expect(rang(page, 1).locator('td[data-libelle="Prix net HT"]')).toHaveText(/^2,98\s€$/);
+  await expect(rang(page, 1).locator('td[data-role="prix-catalogue"]')).toHaveText(/^3,97\s€$/);
+  const prix = await bloc(page, 'lignes').locator('td.montant').allInnerTexts();
+  expect(prix.length).toBeGreaterThan(6);
+  for (const t of prix) expect(t).not.toContain('/');
+  await expect(bloc(page, 'lignes').locator('[data-role="prix-unite"]')).toHaveCount(0);
+});
+
+test('LF-3 une désignation longue n’est jamais coupée (pas de « … », 3 lignes s’il le faut) ; l’étiquette « Article » la suit juste après le texte, sur sa dernière ligne', async ({ page }) => {
+  await ouvrirLf(page);
+  const texte = rang(page, 1).locator('[data-role="designation"]');
+  await expect(texte).toContainText(DESIGNATION_LONGUE);
+  const mesure = await texte.evaluate((e) => {
+    const c = getComputedStyle(e);
+    const r = document.createRange(); r.selectNodeContents(e.firstChild);
+    const lignes = new Set([...r.getClientRects()].map((x) => Math.round(x.top))).size;
+    const p = e.querySelector('.etiquette-article').getBoundingClientRect();
+    const rects = [...r.getClientRects()]; const derniere = rects[rects.length - 1];
+    return { coupe: e.scrollHeight > e.clientHeight + 1 || c.webkitLineClamp !== 'none' && c.webkitLineClamp !== '', textOverflow: c.textOverflow, lignes, apresTexte: p.left >= derniere.right - 1 && Math.abs((p.top + p.bottom) / 2 - (derniere.top + derniere.bottom) / 2) < derniere.height };
+  });
+  expect(mesure.coupe).toBe(false);
+  expect(mesure.textOverflow).not.toBe('ellipsis');
+  expect(mesure.lignes).toBeGreaterThanOrEqual(3); // à cette largeur, la désignation de test tient sur 3 lignes : rien n'est caché
+  expect(mesure.apresTexte).toBe(true);
+  // Désignation courte : l'étiquette suit aussi le texte, sur la même ligne.
+  const courte = await rang(page, 2).locator('[data-role="designation"]').evaluate((t) => { const p = t.querySelector('.etiquette-article').getBoundingClientRect(); const r = document.createRange(); r.selectNodeContents(t.firstChild); const x = r.getBoundingClientRect(); return p.left >= x.right - 1 && Math.abs(p.top - x.top) < x.height; });
+  expect(courte).toBe(true);
+  await capturerLfd(page, 'LF3-designation-longue', bloc(page, 'lignes'));
+});
+
+test('LF-4 texte du tableau à 13 px, 4 px en haut et en bas des cases ; le mode serré ne descend pas sous 12 px', async ({ page }) => {
+  await ouvrirLf(page);
+  const cas = rang(page, 2).locator('td[data-libelle="Désignation"]');
+  const s = await styleDe(cas, ['fontSize', 'paddingTop', 'paddingBottom']);
+  expect(s).toEqual({ fontSize: '13px', paddingTop: '4px', paddingBottom: '4px' });
+  await bloc(page, 'lignes').locator('.zone-tableau').evaluate((e) => e.classList.add('tableau-serre', 'tableau-tres-serre'));
+  for (const n of [1, 2, 6]) expect(parseFloat((await styleDe(rang(page, n).locator('td').nth(1), ['fontSize'])).fontSize)).toBeGreaterThanOrEqual(12);
+});
+
+test('LF-5 les titres de colonnes sont en petites capitales grises (le texte du DOM ne change pas)', async ({ page }) => {
+  await ouvrirLf(page);
+  const titres = bloc(page, 'lignes').locator('thead th:not(.corr-cellule)');
+  expect(await titres.allTextContents()).toEqual(['Réf.', 'Désignation', 'Qté', 'Prix un. HT', 'Prix net HT', 'Total HT']);
+  const s = await styleDe(titres.nth(1), ['textTransform', 'fontSize', 'color', 'letterSpacing']);
+  expect(s.textTransform).toBe('uppercase');
+  expect(s.fontSize).toBe('11px');
+  expect(s.color).toBe(await couleurTheme(page, '--texte2'));
+  expect(parseFloat(s.letterSpacing)).toBeGreaterThan(0);
+});
+
+test('LF-6 la Réf. est grise, en 12 px ; son « – ⓘ » reste', async ({ page }) => {
+  await ouvrirLf(page);
+  const s = await styleDe(rang(page, 1).locator('td[data-libelle="Réf."]'), ['color', 'fontSize']);
+  expect(s).toEqual({ color: await couleurTheme(page, '--texte2'), fontSize: '12px' });
+  await expect(rang(page, 6).locator('td[data-libelle="Réf."] [data-role="donnee-manquante"]')).toHaveCount(1);
+});
+
+test('LF-7 l’en-tête de chaque bon est une bande nette (fond, poids moyen, trait de 2 px au-dessus) ; « Autres lignes » après le dernier bon', async ({ page }) => {
+  await ouvrirLf(page);
+  const bons = bloc(page, 'lignes').locator('tr[data-role="bon"]');
+  await expect(bons).toHaveText(['BL n° 16836921-003 · 04/05 · Chantier : dépôt', 'Autres lignes']);
+  const s = await styleDe(bons.first().locator('th'), ['backgroundColor', 'borderTopWidth', 'borderTopStyle', 'fontWeight']);
+  expect(s.backgroundColor).toBe(await page.evaluate(() => { const e = document.createElement('span'); e.style.backgroundColor = 'var(--survol)'; document.body.append(e); const c = getComputedStyle(e).backgroundColor; e.remove(); return c; }));
+  expect([s.borderTopWidth, s.borderTopStyle, s.fontWeight]).toEqual(['2px', 'solid', '500']);
+});
+
+test('LF-8 « Prix un. HT » en gris, « Total HT » en poids moyen et couleur normale ; une seule colonne de prix : couleur normale', async ({ page }) => {
+  await ouvrirLf(page);
+  const texte = await couleurTheme(page, '--texte');
+  expect((await styleDe(rang(page, 1).locator('td[data-role="prix-catalogue"]'), ['color'])).color).toBe(await couleurTheme(page, '--texte2'));
+  expect(await styleDe(rang(page, 1).locator('td[data-libelle="Total HT"]'), ['color', 'fontWeight'])).toEqual({ color: texte, fontWeight: '500' });
+  expect((await styleDe(rang(page, 1).locator('td[data-libelle="Prix net HT"]'), ['color'])).color).toBe(texte);
+});
+
+test('LF-8 une seule colonne de prix (« Prix unitaire HT ») : couleur normale', async ({ page }) => {
+  await ouvrirLf(page, { deuxPrix: false });
+  await expect(bloc(page, 'lignes').locator('thead th:not(.corr-cellule)')).toHaveText(['Réf.', 'Désignation', 'Qté', 'Prix unitaire HT', 'Total HT']);
+  expect((await styleDe(rang(page, 2).locator('td[data-libelle="Prix unitaire HT"]'), ['color'])).color).toBe(await couleurTheme(page, '--texte'));
+});
+
+test('LF-9 rien n’est perdu : colonnes, crayon, « – ⓘ », étiquette « Article », lignes ajoutées ou ignorées, bons et « Autres lignes », tableau entier', async ({ page }) => {
+  const lignes = [...LIGNES_LF(), ligne(7, { designation: 'Ligne vide lue', ligne_vide: true, montant_ht: null, quantite: null, prix_unitaire_ht: null }), ligne(8, { designation: 'Livraison saisie', ajoutee_a_la_main: true, quantite: 1, unite: null, montant_ht: 100 })];
+  await ouvrir(page, { lignes, natures: NATURES_LF(), a1: { extraction: EXTRACTION_LF() } });
+  await expect(bloc(page, 'lignes').locator('tbody tr[data-ligne]')).toHaveCount(8);
+  await expect(bloc(page, 'lignes').locator('[data-action="corriger"]')).toHaveCount(8);
+  await expect(bloc(page, 'lignes').locator('[data-role="etiquette-article"]')).toHaveCount(5);
+  await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(0);
+  await expect(rang(page, 6).locator('[data-role="donnee-manquante"]').first()).toBeVisible();
+  await expect(rang(page, 7).locator('[data-role="ligne-ignoree"]')).toBeVisible();
+  await expect(rang(page, 8).locator('[data-role="ligne-ajoutee"]')).toBeVisible();
+  await expect(rang(page, 8).locator('td[data-libelle="Qté"] [role="tooltip"]')).toHaveCount(0); // une ligne ajoutée à la main sans unité : pas d'ⓘ par case
+  expect(await bloc(page, 'lignes').locator('.zone-tableau').evaluate((e) => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
+});
+
+test('LF-9 « Numéros de BL : – ⓘ » reste quand le fournisseur imprime des bons qui n’ont pas été relevés', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_LF(), natures: NATURES_LF(), a1: { extraction: { regle_fournisseur: 'simc' } } });
+  await expect(bloc(page, 'lignes').locator('[data-role="bl-non-releve"]')).toContainText('Numéros de BL');
+});
+
+// La raison précise des lignes non reliées (vue de 114, lue en secours).
+const NON_RELIEES = () => LIGNES_LF().map((l) => ({ ...l, article_fournisseur_id: null }));
+const liens = (raison, n = 6) => [{ facture_id: 'a1', lignes: 6, lignes_reliees: 6 - n, lignes_non_reliees: n, raison }];
+const bulleEtat = (page) => bloc(page, 'lignes').locator('[data-role="etat-etiquettes"] [role="tooltip"]');
+
+test('LF-d raison (constat du 16/12 dans une maison) facture « à traiter » ancienne sans ligne reliée : « Étiquette « Article » : – ⓘ » avec la bulle générale, sans promesse de minutes', async ({ page }) => {
+  await ouvrir(page, { lignes: NON_RELIEES(), natures: NATURES_LF(), liens: liens('en_attente'), a1: { extraction: EXTRACTION_LF(), created_at: '2026-11-20T08:00:00Z' } });
+  const etat = bloc(page, 'lignes').locator('[data-role="etat-etiquettes"]');
+  await expect(etat).toContainText('Étiquette « Article » :');
+  await expect(etat.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(bulleEtat(page)).toHaveText('Les lignes de cette facture ne sont pas encore reliées à des articles : on ne peut pas encore dire lesquelles sont des articles.');
+  await expect(bloc(page, 'lignes').locator('[data-role="etiquette-article"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/v_factures_liens_articles').length)).toBe(1);
+});
+
+test('LF-d raison facture arrivée à l’instant : « dans quelques minutes : recharge la page »', async ({ page }) => {
+  await ouvrir(page, { lignes: NON_RELIEES(), natures: NATURES_LF(), liens: liens('en_attente'), a1: { extraction: EXTRACTION_LF(), created_at: new Date().toISOString() } });
+  await expect(bulleEtat(page)).toHaveText('Ces lignes vont être reliées à leurs articles dans quelques minutes : recharge la page.');
+  await bloc(page, 'lignes').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await bloc(page, 'lignes').locator('[data-role="etat-etiquettes"] [data-role="donnee-manquante"] button').click();
+  await capturerLfd(page, 'LFd-bulle-raison', null, 560); // déjà en haut : la bulle reste à sa place
+});
+
+test('LF-d raison fournisseur pas encore connu', async ({ page }) => {
+  await ouvrir(page, { lignes: NON_RELIEES(), natures: NATURES_LF(), liens: liens('fournisseur_inconnu') });
+  await expect(bulleEtat(page)).toHaveText('Le fournisseur de cette facture n’est pas encore connu : ses lignes ne sont reliées à aucun article.');
+});
+
+test('LF-d raison ligne sans désignation (une ligne sur six) : la bulle précise remplace celle du singulier', async ({ page }) => {
+  const lignes = LIGNES_LF();
+  lignes[5] = { ...lignes[5], designation: null, article_fournisseur_id: null };
+  await ouvrir(page, { lignes, natures: NATURES_LF(), liens: liens('ligne_sans_designation', 1) });
+  await expect(bulleEtat(page)).toHaveText('Une ligne sans désignation ne peut pas être reliée à un article.');
+  await expect(bloc(page, 'lignes').locator('[data-role="etiquette-article"]')).toHaveCount(5);
+});
+
+test('LF-d raison facture rejetée', async ({ page }) => {
+  await ouvrir(page, { lignes: NON_RELIEES(), natures: NATURES_LF(), liens: liens('facture_rejetee') });
+  await expect(bulleEtat(page)).toHaveText('Facture rejetée : ses lignes ne sont reliées à aucun article.');
+  expect(await bulleEtat(page).textContent()).not.toMatch(/refus|accept/i);
+});
+
+test('LF-d raison vue absente (base sans 114) ou illisible : la bulle générale de LF-a ; tout est relié : la vue n’est pas lue', async ({ page }) => {
+  await ouvrir(page, { lignes: NON_RELIEES(), natures: NATURES_LF(), liens: 'panne' });
+  await expect(bulleEtat(page)).toHaveText('Les lignes de cette facture ne sont pas encore reliées à des articles : on ne peut pas encore dire lesquelles sont des articles.');
+  await expect(bloc(page, 'lignes').locator('tbody tr[data-ligne]')).toHaveCount(6);
+});
+
+test('LF-d raison toutes les lignes reliées : aucune ligne d’état, la vue des liens n’est pas lue', async ({ page }) => {
+  await ouvrirLf(page, { liens: liens('en_attente') });
+  await expect(bloc(page, 'lignes').locator('[data-role="etat-etiquettes"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/v_factures_liens_articles').length)).toBe(0);
+});
+
+test('LF-d captures du tableau en clair et en sombre (recette, rien d’autre)', async ({ page }) => {
+  await ouvrirLf(page);
+  for (const theme of ['sombre', 'clair']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await capturerLfd(page, `LFd-tableau-${theme}`, bloc(page, 'lignes'));
+  }
 });

@@ -189,7 +189,7 @@ test('AF3b.1 quatre ronds sous l’en-tête ; « Chantiers » ouvre l’étape, 
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('2 · Chantiers 0 %');
   await expect(ronds(page).locator('[data-rond="categories"]')).toContainText('3 · Catégories à venir');
   await expect(ronds(page).locator('[data-rond="comptes"]')).toContainText('Comptes plus tard');
-  const avant = await page.locator('[data-bloc="lignes"] thead th').allInnerTexts();
+  const avant = await page.locator('[data-bloc="lignes"] thead th').allTextContents(); // LF-d : titres en petites capitales par le CSS seulement (le texte du DOM ne change pas)
   await ouvrirEtape(page);
   await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(0);
   await expect(page.locator('[data-role="colonne-pdf"]')).toBeVisible();
