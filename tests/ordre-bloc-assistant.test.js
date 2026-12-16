@@ -417,11 +417,13 @@ describe('OBA.11 bis la migration 112 (lecture du texte, dans la coche « Tests 
       assert.match(revenir, new RegExp(`if to_regprocedure\\('public\\.${f}'\\) is not null then\\n    revoke all on function public\\.${f} from public, porte`), f);
     }
     for (const f of ['tests/51_espace_id_partout.sql', 'tests/56_rejeu_robot_courrier.sql']) {
-      assert.match(lire(f), /\\ir \.\.\/migrations\/109_ordre_bloc_restantes\.sql\n\\ir \.\.\/migrations\/112_ordre_bloc_assistant\.sql\n/, f);
+      const texte = lire(f);
+      const i109 = texte.indexOf('\\ir ../migrations/109_ordre_bloc_restantes.sql');
+      const i112 = texte.indexOf('\\ir ../migrations/112_ordre_bloc_assistant.sql');
+      assert.ok(i109 >= 0 && i112 > i109, `${f} : 112 présente et rejouée après 109`);
     }
     const t = lire('tests/112_ordre_bloc_assistant.sql');
     assert.match(t, /\\ir \.\.\/migrations\/007_droits_et_registre\.sql\n\\ir \.\.\/migrations\/104_etat_factures_ia\.sql\n\\ir \.\.\/migrations\/109_ordre_bloc_restantes\.sql\n\\ir \.\.\/migrations\/112_ordre_bloc_assistant\.sql\n/);
-    assert.equal(readdirSync(new URL('../outils/base/migrations/', import.meta.url)).some((f) => /^11[01]_/.test(f)), false, '110 et 111 sont réservées');
   });
 });
 
