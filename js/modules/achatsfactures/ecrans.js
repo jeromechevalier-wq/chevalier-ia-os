@@ -17,6 +17,7 @@ import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { clientBase, actionsBase } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
 import { memoireFactures } from './memoire.js';
+import { oublierPageRapide } from './page-rapide.js';
 import { lireNavigationFactures } from './navigateur.js';
 import { etatDepartDuPoste, etatDepartAvecDemande } from './etat-vues.js';
 import { prendreFiltreFacturesDemande } from '../achatscommun/filtre-factures-demande.js';
@@ -58,7 +59,7 @@ function quitter() {
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); memoireFactures.vider(); } // PERF1 · P1 : la mémoire des onglets est vidée (déconnexion, changement d'espace)
+export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
 
 // Crochet de test (émulateurs seulement, comme window.__accesBase) : `window.__pileFactures = true` rouvre la route de la pile pour que ses tests (code gardé) tournent encore.
 // Il ne remet jamais le bouton « Valider à la suite ». Hors émulateurs, il est ignoré.

@@ -227,7 +227,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     // Les flèches sont éteintes pendant une écriture ET tant qu'un choix n'est pas validé (chantier, agence choisie à la main, motif) : on ne perd jamais ce qui est saisi.
     const choixNonValides = () => Boolean(d?.f?.statut === 'a_valider' && ((choixChantier && !chantierRepris) || motifAccept.trim() || (choixAgence && !agenceDevinee && !agenceReprise)));
     navFactures = navigateurDocuments(n, { enCours: () => occupe || choixNonValides() || corrections.enSaisie() });
-    rendre();
+    // PERF1 · P5 : après un retour immédiat, on peut déjà écrire quand le navigateur arrive : la page n'est redessinée qu'une fois la saisie quittée.
+    const afficherNav = () => { if (!vivant) return; if (saisieEnCours(racine)) { setTimeout(afficherNav, 400); return; } rendre(); };
+    afficherNav();
   }
 
   const racine = h('div', { class: 'page page-examiner page-achats-factures', dataset: { module: 'achats', role: 'examiner' } });

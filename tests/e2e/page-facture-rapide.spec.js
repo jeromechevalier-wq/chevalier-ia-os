@@ -97,7 +97,17 @@ test('V1 un appel au lieu de N : sans l’action, chaque lecture part ; avec l�
   const compte = `V1 a1 : sans l’action ${sans} GET ; avec l’action 1 POST et ${avec.length} GET : ${avec.map((a) => a.chemin.replace('/rest/v1/', '')).join(', ')}`;
   console.log(compte);
   if (process.env.DOSSIER_CAPTURES) writeFileSync(`${DOSSIER}V1-comptes.txt`, `${compte}\n`);
+  expect(sans).toBeGreaterThanOrEqual(25);
+  expect(avec.length).toBeLessThanOrEqual(25);
   expect(avec.length).toBeLessThan(sans);
+  // Aucun GET restant ne redemande une lecture que l'action a rendue (même table, mêmes colonnes, filtres et tri).
+  const rendues = await p2.evaluate(async () => {
+    const { cleDeLecture } = await import('/js/os/supabase.js');
+    return (window.__faux.pageFactureLectures ?? []).map((l) => { const [table, requete] = JSON.parse(cleDeLecture(l.table, l.options)); return `/rest/v1/${table}?${requete.map(([k, v]) => `${k}=${v}`).join('&')}`; });
+  });
+  expect(rendues.length).toBeGreaterThan(10);
+  const sansPage = (a) => `${a.chemin}${decodeURIComponent(a.q ?? '').replace(/&(limit|offset)=\d+/g, '')}`;
+  expect(avec.map(sansPage).filter((g) => rendues.includes(g))).toEqual([]);
   await capturer(p2, 'V1-avec-action');
 });
 
@@ -185,6 +195,24 @@ test('V7 relecture en arrière-plan : données identiques, un champ en cours de 
   await capturer(page, 'V7-mise-a-jour-apres-changement');
 });
 
+test('V7 relecture en arrière-plan avec des données changées ailleurs : un champ en cours de saisie garde son texte et son focus (la page n’est pas redessinée sous les doigts)', async ({ page }) => {
+  await demarrer(page, { pageFacture: true });
+  await attendreComplete(page);
+  await aller(page, 'achatsfactures/liste');
+  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  await page.evaluate(() => { window.__faux.factures.find((f) => f.id === 'a1').numero = 'FA-2026-0999'; window.__retenue = new Promise((ok) => { window.__lacher = ok; }); window.__mode = 'retenu'; });
+  await aller(page, 'achatsfactures/examiner/a1');
+  await expect(page.locator('.page-examiner')).toContainText('FA-2026-0412'); // l'instantané, réseau retenu
+  const champ = page.locator('.page-examiner input:not([type="checkbox"]):not([type="radio"]):visible').first();
+  await champ.click();
+  await champ.fill('Saisie en cours');
+  await page.evaluate(() => { window.__mode = null; window.__lacher(); });
+  await expect.poll(async () => (await posts(page)).length).toBeGreaterThanOrEqual(2); // la relecture est passée
+  await page.waitForTimeout(800);
+  await expect(champ).toHaveValue('Saisie en cours');
+  await expect(champ).toBeFocused();
+});
+
 test('V8 relecture ratée : la page garde ce qu’elle montre, avec l’avis qui existe déjà', async ({ page }) => {
   await demarrer(page, { pageFacture: true });
   await attendreComplete(page);
@@ -216,6 +244,26 @@ test('V9 jamais un ancien état après une écriture : refuser, partir, revenir 
   await expect(page.locator('.page-examiner')).toContainText('Refusée');
 });
 
+test('V9 bis une écriture PENDANT la relecture d’arrière-plan : réseau retenu, Refuser, puis le réseau est relâché : l’état refusé reste affiché', async ({ page }) => {
+  await demarrer(page, { pageFacture: true });
+  await attendreComplete(page);
+  await aller(page, 'achatsfactures/liste');
+  await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
+  await page.evaluate(() => { window.__retenue = new Promise((ok) => { window.__lacher = ok; }); window.__mode = 'retenu'; });
+  await aller(page, 'achatsfactures/examiner/a1');
+  await expect(page.locator('[data-action="refuser"]')).toBeVisible(); // l'instantané ; sa relecture est retenue
+  await page.locator('[data-action="refuser"]').click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.locator('textarea').first().fill('Motif de refus pour le test.');
+  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('refusee');
+  await page.evaluate(() => { window.__mode = null; window.__lacher(); });
+  await expect(page.locator('.page-examiner')).toContainText('Refusée');
+  await page.waitForTimeout(1500); // la relecture partie avant l'écriture a fini : elle ne remet jamais l'état d'avant
+  await expect(page.locator('.page-examiner')).toContainText('Refusée');
+  await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
+});
+
 test('V11 la page montée dans l’onglet d’un fournisseur s’affiche à l’identique avec et sans l’action', async ({ page, browser }) => {
   await demarrer(page, { pageFacture: true, route: 'achatsfactures/fournisseur/fo1/a1' });
   await attendreComplete(page);
@@ -223,7 +271,7 @@ test('V11 la page montée dans l’onglet d’un fournisseur s’affiche à l’
   expect((await posts(page)).length).toBe(1);
   await page.close();
   const p2 = await nouvellePage(browser);
-  await demarrer(p2, { route: 'achatsfactures/fournisseur/fo1/a1' });
+  await demarrer(p2, { pageFacture: false, route: 'achatsfactures/fournisseur/fo1/a1' }); // porte sans l'action (404) : mêmes fausses tables, lectures d'avant
   await attendreComplete(p2);
   expect(await texte(p2)).toBe(avec);
 });

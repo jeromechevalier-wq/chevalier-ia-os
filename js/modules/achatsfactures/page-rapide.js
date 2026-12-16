@@ -27,6 +27,8 @@ export function reglerPageRapide(r = {}) { const avant = { ...reglages }; Object
 const oter = (m, k) => Map.prototype.delete.call(m, k);
 
 let epoqueEcritures = 0;
+/** Génération d'arrêt : augmente à chaque arrêt du module (déconnexion, changement d'espace) ; un chargement de fond parti avant ne range ni ne dépose plus rien. */
+let generationArret = 0;
 const reserves = new Map(); // clé d'instantané → Map(clé de lecture → [{ lignes, expire }])
 const enregistreurs = new Map(); // clé d'instantané → enregistreur courant
 const chargements = new Map(); // clé d'instantané → { promesse }
@@ -34,7 +36,11 @@ const sansAction = new Set(); // bases dont la porte n'a pas l'action (404)
 surEcritureFaite(() => { epoqueEcritures += 1; reserves.clear(); });
 
 /** Oublie tout (tests, arrêt du module). */
-export function oublierPageRapide() { reserves.clear(); enregistreurs.clear(); chargements.clear(); sansAction.clear(); }
+export function oublierPageRapide() {
+  for (const rec of enregistreurs.values()) rec.actif = false;
+  generationArret += 1;
+  reserves.clear(); enregistreurs.clear(); chargements.clear(); sansAction.clear();
+}
 
 const cleBaseDe = (client) => { try { return typeof client?.cleBase === 'function' ? client.cleBase() ?? '' : ''; } catch { return ''; } };
 /** La clé d'une facture : celle de son instantané (base visée + « facture/<id> »). */
@@ -90,8 +96,17 @@ function erreurDefinitive(e) {
 /** Le même refus, refabriqué (une erreur neuve à chaque fois). */
 const rendreErreur = (f) => Object.assign(new ErreurBase(f.message, f.code, f.statut, f.detail), f.codeServeur ? { codeServeur: f.codeServeur } : {});
 function noter(rec, table, options, lignes, erreur = null) {
-  if (!rec?.actif || rec.lectures.length >= ENREGISTREMENT_MAX) return;
-  rec.lectures.push(erreur ? { table, options: structuredClone(options), erreur } : { table, options: structuredClone(options), lignes: structuredClone(lignes) });
+  if (!rec?.actif) return;
+  const l = erreur ? { table, options: structuredClone(options), erreur } : { table, options: structuredClone(options), lignes: structuredClone(lignes) };
+  // Après l'affichage (ranger) : une lecture refaite REMPLACE celle de même clé (l'instantané ne grossit pas à chaque relecture d'un bloc).
+  if (rec.apresAjout) {
+    let k = null;
+    try { k = cleDeLecture(table, options); } catch { k = null; }
+    const i = k === null ? -1 : rec.lectures.findIndex((x) => { try { return cleDeLecture(x.table, x.options) === k; } catch { return false; } });
+    if (i >= 0) { rec.lectures[i] = l; try { rec.apresAjout(); } catch { /* rien */ } return; }
+  }
+  if (rec.lectures.length >= ENREGISTREMENT_MAX) return;
+  rec.lectures.push(l);
   try { rec.apresAjout?.(); } catch { /* rien */ }
 }
 /** Commence à noter les lectures RÉUSSIES de cette facture (par `clientAvecReserve`) : `{ arreter() → lectures, lectures() }`. Un nouvel enregistrement remplace le précédent. */
@@ -158,8 +173,8 @@ async function appelerAction(client, factureId) {
     const r = await Promise.race([client.action(ACTION_PAGE_FACTURE, { facture_id: String(factureId) }), delai]);
     return Array.isArray(r?.lectures) ? r.lectures : null;
   } catch (e) {
-    // Porte sans l'action (404) : retenu pour cette base jusqu'au rechargement. Toute autre erreur (panne, délai, essai à blanc) : redemandée à la facture suivante.
-    if (e?.statut === 404) sansAction.add(base);
+    // Porte sans l'action (404 `action_inconnue`) : retenu pour cette base jusqu'au rechargement. Toute autre erreur (panne, délai, essai à blanc) : redemandée à la facture suivante.
+    if (e?.statut === 404 && e?.codeServeur === 'action_inconnue') sansAction.add(base);
     return null;
   } finally { clearTimeout(minuteur); }
 }
@@ -212,17 +227,20 @@ async function lireToutSansReserve(client, factureId, continuer, deja = null) {
 export function chargerFacture(client, factureId, { fond = false, continuer = () => true, deja = null } = {}) {
   const cle = cleFacture(client, factureId);
   if (!cle) return Promise.resolve(null);
+  const e0 = epoqueEcritures;
+  const g0 = generationArret;
+  // Une entrée d'une autre époque (une écriture depuis son départ) n'est jamais partagée : un chargement neuf part.
   const enCours = chargements.get(cle);
-  if (enCours) return enCours.promesse;
+  if (enCours && enCours.epoque === e0) return enCours.promesse;
   const memoire = reglages.memoire;
   const epoque = memoire.epoque();
-  const entree = { promesse: null };
+  const entree = { promesse: null, epoque: e0 };
   entree.promesse = (async () => {
     try {
       let r = null;
       if (fond) r = await lireToutSansReserve(client, factureId, continuer, deja);
       else { const l = await prechauffer(client, factureId); return l ?? null; } // l'écran lit lui-même la page : c'est lui qui range l'instantané (ranger), ou arreter() qui le complète
-      if (!r || r.coupe || !continuer()) return null;
+      if (!r || r.coupe || !continuer() || e0 !== epoqueEcritures || g0 !== generationArret) return null;
       memoire.garder(cle, { lectures: r.lectures }, { epoque });
       return r.lectures;
     } catch { return null; } finally { if (chargements.get(cle) === entree) oter(chargements, cle); }
@@ -237,14 +255,22 @@ export const chargementEnCours = (client, factureId) => chargements.has(cleFactu
 export function memesLectures(a, b, factureId) {
   const index = (liste) => {
     const m = new Map();
-    for (const l of liste ?? []) { if (!Array.isArray(l.lignes)) continue; let k; try { k = cleDeLecture(l.table, l.options); } catch { continue; } if (!m.has(k)) m.set(k, l.lignes); }
+    for (const l of liste ?? []) {
+      if (!Array.isArray(l?.lignes) && !l?.erreur) continue;
+      let k;
+      try { k = cleDeLecture(l.table, l.options); } catch { continue; }
+      if (!m.has(k)) m.set(k, Array.isArray(l.lignes) ? { lignes: l.lignes } : { erreur: l.erreur });
+    }
     return m;
   };
+  // Une clé en erreur d'un côté et avec des lignes de l'autre : « différent ». Deux erreurs : comparées par leur statut et leur code.
+  const memes = (x, y) => (x.lignes && y.lignes ? memesDonnees(x.lignes, y.lignes)
+    : x.erreur && y.erreur ? x.erreur.statut === y.erreur.statut && x.erreur.code === y.erreur.code : false);
   const ia = index(a);
   const ib = index(b);
   const kf = cleLectureFacture(factureId);
-  if (!ia.has(kf) || !ib.has(kf)) return false;
-  for (const [k, lignes] of ia) if (ib.has(k) && !memesDonnees(lignes, ib.get(k))) return false;
+  if (!ia.has(kf) || !ib.has(kf) || !ia.get(kf).lignes || !ib.get(kf).lignes) return false;
+  for (const [k, v] of ia) if (ib.has(k) && !memes(v, ib.get(k))) return false;
   return true;
 }
 
@@ -263,6 +289,8 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
   let immediat = false;
   let rec = null;
   let epoqueLecture;
+  let cleDepart = null;
+  let generationDepart = generationArret;
 
   /** Après un retour immédiat : relit en silence ; identique, rien ; différent, range (saisie en cours) ou dépose et redessine ; en échec, l'avis d'une relecture ratée. */
   async function relireEnFond() {
@@ -270,8 +298,12 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
     const k = cleFacture(c, factureId);
     if (!k) return;
     const ep = memoire().epoque();
+    const e0 = epoqueEcritures;
+    const g0 = generationArret;
     let r = null;
     try { r = await lireToutSansReserve(c, factureId, () => vivant); } catch { r = null; }
+    // Une écriture (ou un arrêt du module) pendant la relecture : rien n'est comparé, déposé, rangé ni redessiné (jamais un état d'avant l'écriture).
+    if (e0 !== epoqueEcritures || g0 !== generationArret) return;
     if (!vivant || r?.coupe) return;
     if (!r) { enEchec(); return; }
     const avant = memoire().retrouver(k)?.valeur?.lectures;
@@ -300,12 +332,15 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
       const c = clientBase();
       const k = cleFacture(c, factureId);
       if (!k) return;
+      rec?.arreter();
       rec = enregistrerLectures(k);
+      cleDepart = k;
+      generationDepart = generationArret;
       epoqueLecture = memoire().epoque();
       if (tailleReserve(k)) return;
       const epoque = epoqueEcritures;
       const l = await chargerFacture(c, factureId, { continuer: sousOuvert });
-      if (l && vivant && epoque === epoqueEcritures && !tailleReserve(k)) deposer(k, l);
+      if (l && vivant && epoque === epoqueEcritures && generationDepart === generationArret && !tailleReserve(k)) deposer(k, l);
     },
     /** Relecture de la facture après une écriture (boucle `ecrit`) : la réserve de ce chargement est jetée avant la 2e lecture. */
     jeter() { const k = cle(); if (k) jeterReserve(k); },
@@ -314,9 +349,11 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
       finie = true;
       const k = cle();
       const r = rec?.rec;
-      if (!k || !r) return;
+      // La base ou l'espace a changé depuis le départ de la lecture (déconnexion, autre espace) : rien n'est rangé.
+      if (!k || !r || k !== cleDepart || generationDepart !== generationArret) return;
       const ep = epoqueLecture;
-      const garder = () => { if (r.actif && r.lectures.length) memoire().garder(k, { lectures: [...r.lectures] }, { epoque: ep }); };
+      const g = generationDepart;
+      const garder = () => { if (r.actif && r.lectures.length && g === generationArret) memoire().garder(k, { lectures: [...r.lectures] }, { epoque: ep }); };
       r.apresAjout = garder;
       garder();
       if (immediat) { immediat = false; void relireEnFond(); }
@@ -324,17 +361,19 @@ export function creerPageRapide(factureId, { clientBase, sousOuvert = () => true
     /** L'écran est détruit : si sa lecture n'était pas finie, le chargement de la facture continue en fond (sauf sous-onglet fermé). */
     arreter() {
       vivant = false;
+      rec?.arreter(); // l'enregistreur est retiré (plus aucune lecture de cet écran n'est notée) : jamais d'enregistreurs qui s'accumulent
       if (!commencee || finie) return;
       let c;
       try { c = clientBase(); } catch { return; }
       const k = cleFacture(c, factureId);
-      if (!k) return;
+      if (!k || k !== cleDepart) return;
+      const g = generationDepart;
       setTimeout(() => {
-        if (!sousOuvert()) return;
+        if (!sousOuvert() || g !== generationArret) return;
         const enCours = chargements.get(k)?.promesse ?? Promise.resolve(null);
         // La réponse de l'action (si elle est arrivée) est complétée par le plan (lectures refusées par la base) : l'instantané est celui que la page aurait rangé.
         void enCours.then((l) => {
-          if (sousOuvert() && !memoire().retrouver(k)) void chargerFacture(c, factureId, { fond: true, continuer: sousOuvert, deja: l });
+          if (sousOuvert() && g === generationArret && !memoire().retrouver(k)) void chargerFacture(c, factureId, { fond: true, continuer: sousOuvert, deja: l });
         });
       }, 0);
     },

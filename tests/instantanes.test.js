@@ -119,7 +119,9 @@ describe('P1 mémoire des instantanés', () => {
   test('P1.0 chaque module a SA mémoire, vidée à l’arrêt du module ; le dossier commun ne garde aucune donnée', () => {
     for (const [mod, nom] of [['achatsarticles', 'memoireArticles'], ['achatsfactures', 'memoireFactures'], ['achatschantiers', 'memoireChantiers'], ['achatsfournisseurs', 'memoireFournisseurs'], ['tableauachats', 'memoireTableau']]) {
       assert.match(lire(`js/modules/${mod}/memoire.js`), new RegExp(`export const ${nom} = creerMemoire\\(\\)`), mod);
-      assert.match(lire(`js/modules/${mod}/ecrans.js`), new RegExp(`export function arreterEcrans\\(\\) \\{ quitter\\(\\); ${nom}\\.vider\\(\\); \\}`), mod);
+      // PERF1 · P5 : les Factures oublient aussi la réserve, les enregistreurs et les chargements de la page d'une facture (oublierPageRapide), au même arrêt.
+      const fin = mod === 'achatsfactures' ? ' oublierPageRapide\\(\\);' : '';
+      assert.match(lire(`js/modules/${mod}/ecrans.js`), new RegExp(`export function arreterEcrans\\(\\) \\{ quitter\\(\\); ${nom}\\.vider\\(\\);${fin} \\}`), mod);
     }
     assert.doesNotMatch(lire('js/modules/achatscommun/instantanes.js'), /^(export )?(const|let) [a-z]+ = creerMemoire/m);
     assert.match(lire('js/modules/achatsarticles/memoire.js'), /surArticlesModifies\(\(\) => \{ memoireArticles\.vider\(\); \}\)/);

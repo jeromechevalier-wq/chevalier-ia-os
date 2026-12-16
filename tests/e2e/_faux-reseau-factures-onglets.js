@@ -74,7 +74,7 @@ export async function poserFauxReseau(page, options = {}) {
       const pref = window.__fauxPreferences?.traiter(u, init);
       if (pref) return pref;
       const corps = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : null;
-      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, id: u.searchParams.get('id') });
+      if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, id: u.searchParams.get('id'), q: u.search });
       // PERF1 · P5 : l'action de lecture de la page d'une facture (`pageFacture` : true = la porte la connaît ; false = 404 ; 'panne' = 500 ; 'lent' = 6 s). Elle joue le MÊME plan
       // (js/modules/achatsfactures/lectures-page.js, importé dans la page) contre les fausses tables de ce fichier, par des lectures internes jamais notées dans __appels.
       if (u.pathname === '/action/page_facture' && init.method === 'POST' && !init.interne) {
@@ -91,6 +91,7 @@ export async function poserFauxReseau(page, options = {}) {
         const { jouerPlan } = await import('/js/modules/achatsfactures/lectures-page.js');
         const j = await jouerPlan(window.__clientPageFacture, corps.facture_id);
         window.__faux.pageFactureRendues = (window.__faux.pageFactureRendues ?? 0) + j.rendues;
+        window.__faux.pageFactureLectures = j.lectures; // V1 : ce que l'action a rendu (aucun GET restant ne doit le redemander)
         return rep({ ok: true, lectures: j.lectures });
       }
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
@@ -233,6 +234,9 @@ export async function poserFauxReseau(page, options = {}) {
         return liste(id === 'a1' ? lignesA1.map((l) => ({ ...rien, rangee: 'ligne', ligne_id: `a1-p${l.position}`, position: l.position, montant_ht: l.montant_ht, quantite: l.quantite, part_quantite: l.quantite, part_montant_ht: l.montant_ht }))
           : [{ ...rien, rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: f.montant_ht, quantite: null, part_quantite: null, part_montant_ht: f.montant_ht }]);
       }
+      // PERF1 · P5 (relecture Fable) : avec `pageFacture`, les vues lues par la page d'une facture existent (vides) comme dans une base à jour : l'appel unique les rend toutes.
+      if (faux.pageFacture !== undefined && ['/rest/v1/v_factures_corrections_etat', '/rest/v1/v_historique_facture', '/rest/v1/v_historique_facture_total', '/rest/v1/v_lignes_prix_reference', '/rest/v1/v_ibans_reconnus',
+        '/rest/v1/v_discussions', '/rest/v1/v_discussions_suivi', '/rest/v1/v_reprise_reouverture', '/rest/v1/v_factures_test'].includes(u.pathname)) return liste([]);
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, ...(pageFacture === undefined ? {} : { pageFacture: true }) };

@@ -822,4 +822,69 @@ describe('PERF1 · P5 · V10 la réserve ne sert jamais deux fois ni un état p�
     await p;
     assert.equal(memoire.retrouver(pr.cleFacture(c2, 'f1')), null);
   });
+
+  // Relecture Fable de la PR 1208 (16/12/2026).
+  const { etapeSuivante, optionsDe } = await import('../js/modules/achatsfactures/lectures-page.js');
+  const lectureFacture = (lignes) => { const d = etapeSuivante('f1', new Map())[0]; return { table: d.table, options: optionsDe(d), lignes }; };
+  const attendre = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
+  test('V9 (Fable 1) une écriture annoncée PENDANT la relecture d’arrière-plan : rien n’est déposé, rien n’est rangé, la page n’est jamais redessinée', async () => {
+    regler();
+    const r = reseau({ retenir: true, lectures: [lectureFacture([{ id: 'f1', statut: 'a_valider', source: 'action' }])] });
+    const c = clientSur(r);
+    const cle = pr.cleFacture(c, 'f1');
+    memoire.garder(cle, { lectures: [lectureFacture([{ id: 'f1', statut: 'ancien' }])] }, { epoque: memoire.epoque() });
+    let redessine = 0;
+    const page = pr.creerPageRapide('f1', { clientBase: () => c, redessiner: () => { redessine += 1; } });
+    assert.equal(page.retourImmediat(), true);
+    await page.avantLecture();
+    await pr.clientAvecReserve(c, cle).lire(lectureFacture().table, lectureFacture().options); // la page lit la réserve
+    page.ranger(); // relecture d'arrière-plan : l'action est retenue
+    await pause(); await pause();
+    assert.equal(r.posts(), 1);
+    await c.action('refuser_facture', { facture_id: 'f1' }); // l'écriture arrive pendant la relecture
+    r.liberer();
+    await attendre(50);
+    assert.equal(redessine, 0, 'jamais redessinée avec un état d’avant l’écriture');
+    assert.equal(pr.tailleReserve(cle), 0, 'rien n’est déposé');
+    assert.equal(memoire.retrouver(cle), null, 'rien n’est rangé');
+    page.arreter();
+  });
+
+  test('V10 (Fable 2) un chargement d’une autre époque n’est jamais partagé : après une écriture, un chargement neuf part', async () => {
+    regler();
+    const r = reseau({ retenir: true });
+    const c = clientSur(r);
+    const a = pr.chargerFacture(c, 'f1', { fond: true });
+    await pause(); await pause();
+    await c.action('archiver_facture', { facture_id: 'f1' });
+    const b = pr.chargerFacture(c, 'f1', { fond: true });
+    assert.notEqual(a, b);
+    r.liberer(); await pause(); await pause(); r.liberer();
+    assert.equal(await a, null, 'le chargement d’avant l’écriture ne rend rien');
+    await b;
+  });
+
+  test('V10 (Fable 3) l’arrêt du module (oublierPageRapide) : un chargement de fond parti avant ne range plus rien', async () => {
+    regler();
+    const r = reseau({ retenir: true });
+    const c = clientSur(r);
+    const a = pr.chargerFacture(c, 'f1', { fond: true });
+    await pause(); await pause();
+    pr.oublierPageRapide();
+    r.liberer();
+    assert.equal(await a, null);
+    assert.equal(memoire.retrouver(pr.cleFacture(c, 'f1')), null);
+  });
+
+  test('V10 (Fable 5) memesLectures : une clé en erreur d’un côté et avec des lignes de l’autre est « différente »', () => {
+    const f = lectureFacture([{ id: 'f1' }]);
+    const avecLignes = [f, { table: 'v_historique_facture', options: LIRE, lignes: [] }];
+    const enErreur = [f, { table: 'v_historique_facture', options: LIRE, erreur: { statut: 404, code: 'vue_absente' } }];
+    assert.equal(pr.memesLectures(avecLignes, enErreur, 'f1'), false);
+    assert.equal(pr.memesLectures(enErreur, avecLignes, 'f1'), false);
+    assert.equal(pr.memesLectures(enErreur, enErreur, 'f1'), true);
+    assert.equal(pr.memesLectures(avecLignes, avecLignes, 'f1'), true);
+  });
+
 });
