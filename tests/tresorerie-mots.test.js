@@ -10,7 +10,7 @@ import { construireCourriel, PHRASE_SANS_SOLDE, RAISON_SOLDE_ABSENT, RUBRIQUES }
 import { construirePrevision } from '../functions/src/base/tresorerie-prevision.js';
 import { enCentimes } from '../functions/src/base/tresorerie-base.js';
 import * as R from '../functions/src/base/tresorerie-reprise.js';
-import { MOT_ETAT, BOUTONS, TEXTES, LEGENDE, mentionEtat } from '../js/modules/tresorerie/logique.js';
+import { MOT_ETAT, VUES_TABLEAU, TEXTES, LEGENDE, mentionEtat } from '../js/modules/tresorerie/logique.js';
 import { resumeHistorique, actionsPossibles } from '../js/modules/tresorerie/logique-fenetres.js';
 import { fabriquerClasseurEssai, serie as d, PLAN_ESSAI, entete } from './_classeur-reprise.js';
 
@@ -133,7 +133,7 @@ describe('E7 les identifiants n’ont pas bougé', () => {
   test('E7 clés a_recevoir et recu, bouton a_recevoir, légende a_recevoir : seuls les mots changent', () => {
     assert.equal(MOT_ETAT.a_recevoir, 'à encaisser');
     assert.equal(MOT_ETAT.recu, 'ENCAISSÉ');
-    assert.equal(BOUTONS.find((b) => b.id === 'a_recevoir')?.libelle, 'À encaisser');
+    assert.equal(VUES_TABLEAU.find((v) => v.id === 'a_recevoir')?.libelle, 'À encaisser en');   // PR C : les boutons sont devenus des vues (« À encaisser en décembre 26 »)
     assert.equal(TEXTES.totalRecevoir, 'À encaisser');
     assert.deepEqual(LEGENDE.map((l) => [l.etat, l.texte]), [['impaye', 'IMPAYÉ (date passée)'], ['a_payer', 'à payer'], ['paye', 'PAYÉ / ENCAISSÉ'], ['a_recevoir', 'à encaisser'], ['delegation', 'DÉLÉGATION']]);
     assert.equal(mentionEtat({ etat: 'recu', paye_en: '2026-12' }), 'encaissée en déc.');
