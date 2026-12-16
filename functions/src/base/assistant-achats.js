@@ -24,6 +24,7 @@ import { creerServiceAjout } from './ajout-facture.js';
 import { creerServiceRegles } from './regles-ia.js';
 import { creerServiceEcarts } from './ecarts-lecture.js';
 import { creerServiceErreurs } from './erreurs-connues.js';
+import { creerServiceReglesBloc, ACTION_ESSAYER as ORDRE_ESSAYER, ACTION_MARQUER as ORDRE_LANCER, ACTION_ANNULER as ORDRE_ANNULER } from './regles-ia-bloc.js';
 import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
 import { creerLecturesArticles } from './assistant-articles.js';
@@ -482,6 +483,11 @@ export function creerAssistantAchats({
   /** Le registre des erreurs connues de la lecture IA (migration 092, PR R-B2) : même porte que l'écran (base/erreurs-connues.js), appelée dans ce processus. TOUT est réservé à Jérôme : son e-mail est
    *  contrôlé par le service à chaque appel (COMPTES_BASE), pas seulement en cachant l'outil. */
   const erreurs = creerServiceErreurs({ lireConfiguration, ouvrirConnexion, comptesJerome: COMPTES_BASE, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
+
+  /** L'ordre en bloc « Traitée » par l'assistant (migration 112) : même service que l'écran et le script (base/regles-ia-bloc.js), appelé dans ce processus par `executerAssistant`.
+   *  Réservé à Jérôme : COMPTES_BASE seul, contrôlé par le service à chaque appel ; la fiche de la maison (comptes_jerome_seul) n'ouvre PAS ces outils (comptesTitulaires vide). */
+  const ordreBloc = creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, comptesJerome: COMPTES_BASE, comptesTitulaires: [], maintenant,
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code, par_ou: e.par_ou }) });
 
   /** Les suggestions de l'IA par le serveur (migration 090) : même porte que l'écran (base/suggestions-articles.js), appelée dans ce processus. Sans lecteur de secret : jamais lancées (« l'IA n'est pas réglée »). */
   const suggestions = creerServiceSuggestions({
@@ -1648,6 +1654,66 @@ export function creerAssistantAchats({
   const rouvrirErreur = ({ email, voie, profil, numero, description }) => appelerErreurs('rouvrir', { email, voie, profil, ecriture: true }, sans({ numero, description }));
   const prendreEnCompteErreur = ({ email, voie, profil, numero, description }) => appelerErreurs('prendreEnCompte', { email, voie, profil, ecriture: true }, sans({ numero, description }));
 
+  // ------------------------------------------------------------------ L'ordre en bloc « Traitée » (112) : essayer, lancer, annuler un lot. Jérôme seul (contrôlé par le service).
+  /** `controler` d'abord (pas d'e-mail, jeton de bot, compte non autorisé : `acces_refuse`), puis le service (voie, identité, profil, OUI, nombre annoncé). */
+  async function appelerOrdre(droit, { email, voie = 'assistant', profil, reserver }, demande) {
+    const e = await controler(email, droit);
+    try {
+      return await ordreBloc.executerAssistant({ voie, email: e, profil, ...(typeof reserver === 'function' ? { avantEcriture: reserver } : {}) }, demande);
+    } catch (err) {
+      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, err.code, err.details ?? undefined);
+      throw err;
+    }
+  }
+  /** Traduit SANS JUGER (le service juge, après l'identité) : une date donnée avec « toutes restantes » donne les deux clés (refus « un seul filtre »). */
+  const filtreOrdre = ({ filtre, accepteeAvant, fournisseurId }) => ({
+    ...(filtre === 'toutes_restantes' ? { toutes_restantes: true } : {}),
+    ...(filtre === 'acceptees_avant' || accepteeAvant !== undefined ? { acceptee_avant: accepteeAvant } : {}),
+    ...(fournisseurId === undefined ? {} : { fournisseur_id: fournisseurId }),
+  });
+  const NON_COMPTE_DATE = Object.freeze({ valeur: null, raison: 'filtre_par_date', message: 'Non compté pour le filtre par date.' });
+  async function essayerOrdreTraitee({ email, voie, profil, filtre, accepteeAvant, fournisseurId }) {
+    const r = await appelerOrdre('lire', { email, voie, profil }, { action: ORDRE_ESSAYER, ...filtreOrdre({ filtre, accepteeAvant, fournisseurId }) });
+    const restantes = filtre === 'toutes_restantes';
+    const n = Number(r.nombre ?? 0);
+    const x = r.exclues ?? {};
+    const exclues = restantes ? { sansAgence: Number(r.sans_agence ?? 0), refusees: Number(x.refusees ?? 0), test: Number(x.test ?? 0), dejaTraitees: Number(x.deja_traitees ?? 0) } : NON_COMPTE_DATE;
+    let phrase;
+    if (restantes) {
+      phrase = n === 0 ? 'Essai : aucune facture restante ne passerait « Traitée ». Rien n\'a été écrit.'
+        : `Essai : ${n} facture(s) restante(s) (${r.acceptees} acceptée(s), ${r.a_valider} à valider) passeraient « Traitée ». Exclues : ${exclues.sansAgence} sans agence, ${exclues.refusees} refusée(s), ${exclues.test} de test, ${exclues.dejaTraitees} déjà traitée(s). Rien n'a été écrit.`;
+    } else {
+      phrase = n === 0 ? `Essai : aucune facture acceptée avant le ${accepteeAvant} ne passerait « Traitée ». Rien n'a été écrit.`
+        : `Essai : ${n} facture(s) acceptée(s) avant le ${accepteeAvant} passeraient « Traitée ». Rien n'a été écrit.`;
+    }
+    return {
+      filtre, fournisseurId: fournisseurId ?? null, nombre: n,
+      acceptees: restantes ? Number(r.acceptees ?? 0) : NON_COMPTE_DATE, aValider: restantes ? Number(r.a_valider ?? 0) : NON_COMPTE_DATE, exclues,
+      empreinte: r.empreinte ?? null,
+      lots: (r.lots ?? []).map((l) => ({ lotId: l.lot_id, motif: l.motif, poseLe: l.pose_le, posePar: l.pose_par, parOu: l.par_ou, factures: l.factures, enVigueur: l.en_vigueur })),
+      phrase,
+      consigne: n === 0 ? 'Rien à lancer : n\'appelle pas lancer_ordre_traitee_achat.' : 'Annonce ces nombres à la personne et demande-lui OUI avant lancer_ordre_traitee_achat.',
+      avertissement: AVERTISSEMENT,
+    };
+  }
+  async function lancerOrdreTraitee({ email, voie, profil, reserver, filtre, accepteeAvant, fournisseurId, empreinte, nombreAnnonce, confirmation }) {
+    const r = await appelerOrdre('ecrire', { email, voie, profil, reserver }, {
+      action: ORDRE_LANCER, ...filtreOrdre({ filtre, accepteeAvant, fournisseurId }),
+      ...(empreinte === undefined ? {} : { empreinte }), ...(nombreAnnonce === undefined ? {} : { nombre_annonce: nombreAnnonce }), ...(confirmation === undefined ? {} : { confirmation }),
+    });
+    const n = Number(r.nombre ?? 0);
+    return { nombre: n, lotId: r.lot_id ?? null, empreinte: r.empreinte ?? null, parOu: r.par_ou ?? null,
+      phrase: `Fait : ${n} facture(s) passée(s) « Traitée ». Numéro du lot (pour annuler) : ${r.lot_id}.` };
+  }
+  async function annulerOrdreTraitee({ email, voie, profil, reserver, lotId, confirmation }) {
+    const r = await appelerOrdre('ecrire', { email, voie, profil, reserver }, {
+      action: ORDRE_ANNULER, ...(lotId === undefined ? {} : { lot_id: lotId }), ...(confirmation === undefined ? {} : { confirmation }),
+    });
+    const n = Number(r.nombre ?? 0);
+    return { nombre: n, lotId: r.lot_id ?? lotId ?? null,
+      phrase: n >= 1 ? `Lot annulé : ${n} facture(s) reviennent à leur état d'avant.` : 'Rien à annuler : ce lot est déjà annulé ou n\'existe pas.' };
+  }
+
   /** `lire_suggestions_articles_achat` (etape `etat`) et `lancer_suggestions_articles_achat` (`lancer` ou `continuer`) : la porte `suggestions_articles`, avec la voie et le profil de l'assistant. Ce que la base rend est une donnée. */
   async function suggestionsArticles({ email, voie = 'assistant', profil, etape, passeId }) {
     const e = await controler(email, etape === 'etat' ? 'lire' : 'ecrire');
@@ -1660,7 +1726,8 @@ export function creerAssistantAchats({
     }
   }
 
-  return { choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+  return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
