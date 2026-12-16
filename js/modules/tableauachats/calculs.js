@@ -60,6 +60,7 @@ export function facturesParMoisStatut(l, t = aujourdhui()) {
   return [...g.values()].sort((a, b) => a.mois.localeCompare(b.mois));
 }
 
+/** Dépenses par mois et par chantier : `l` = les PARTS (filtrerFacturesParParts) ; sans part, les factures. */
 export function depensesMoisChantier(l, t = aujourdhui()) {
   const courant = moisCourant(t);
   const g = new Map();
@@ -74,7 +75,8 @@ export function delaiMedianJours(l, maintenant = Date.now()) {
   const m = x.length % 2 ? x[(x.length - 1) / 2] : (x[x.length / 2 - 1] + x[x.length / 2]) / 2;
   return { jours: arrondi1(m), nb: x.length };
 }
-export function sansChantier(l) { return { nb: l.filter((f) => f.sans_chantier && f.statut !== 'refusee').length, montant_ht: somme(l.filter((f) => f.sans_chantier && f.statut !== 'refusee')) }; }
+/** Sans chantier : `nb` = factures DISTINCTES (AF2 : une facture peut avoir plusieurs parts « à choisir »), montant = somme des rangées (parts ou factures). */
+export function sansChantier(l) { const x = l.filter((f) => f.sans_chantier && f.statut !== 'refusee'); return { nb: new Set(x.map((f) => f.facture_id ?? f)).size, montant_ht: somme(x) }; }
 export function malgreAlerteCeMois(l, t = aujourdhui()) {
   return l.filter((f) => f.acceptee_malgre_alerte && f.statut === 'acceptee' && f.date_decision && jourParis(f.date_decision).slice(0, 7) === t.slice(0, 7)).length;
 }

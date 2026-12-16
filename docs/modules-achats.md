@@ -288,6 +288,14 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 - **Pas encore** : aucun écran (AF3), aucun outil d'assistant (AF6), aucun chiffre par chantier (AF2). Les mots et les messages sont dans `js/modules/achatsfactures/affectation-mots.js`.
 - Tests : `outils/base/tests/AF1_affectations_achats.sql`, `tests/achats-affectation-porte.test.js`.
 
+## Les chiffres par chantier lisent les parts (PR AF2, 15/12/2026, migration 103 pas encore installée)
+
+- **Ce que ça change** : quand une facture est partagée (une ligne répartie entre plusieurs chantiers, du Stock, Aucun chantier), chaque chantier compte SA part : budget, « Accepté », « En attente », dépenses par mois, classement des chantiers, « Sans chantier ». Exemple : facture de 100 € HT, ligne de 60 € partagée A 3 / B 3 / Stock 4, ligne de 40 € sur A : A 58 €, B 18 €, Stock 24 €.
+- **Tant qu'aucune facture n'est affectée à la main, rien ne change** : mêmes chiffres, mêmes écrans, mêmes mots (prouvé avant / après sur les six vues).
+- **Écrans** : la fiche d'un chantier lit `v_td_factures_chantiers` (la part du chantier) ; le tableau de bord lit en plus les parts des factures affectées à la main (calculs par chantier et filtre « Chantier » ; les comptes de factures restent par facture). Base sans 103 : les écrans lisent comme avant, sans message.
+- **Pas encore** : les vues de prix par ligne, le filtre « Chantier » des onglets de prix et de la liste des factures, l'outil de l'assistant (AF3, AF6).
+- Tests : `outils/base/tests/AF2_chiffres_par_parts.sql`, `tests/achats-chiffres-parts.test.js`, e2e `chantiers-onglets.spec.js` et `tableauachats.spec.js` (AF2.19, AF2.20).
+
 ## Historique d'une facture : lectures de l'IA et coût (brique A, 15/12/2026, migration 105 pas encore installée)
 
 - **Ce que voit la personne** : sur la fiche d'une facture, sous « Corrections », un bloc repliable « Historique » (replié par défaut, état retenu pour toutes les fiches) : l'arrivée (par courriel ou par dépôt du fichier), chaque lecture (par l'IA, par notre code, relecture à fond, essai payé sans résultat), son résultat, le ou les modèles et le coût de CETTE lecture, puis une ligne de total « N lectures par l'IA ». Une donnée manquante s'écrit « – ⓘ » avec sa raison (lecture d'avant la migration, ancien circuit, prix non donné, document suivant d'un PDF).

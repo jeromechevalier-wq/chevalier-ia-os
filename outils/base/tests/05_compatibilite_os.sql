@@ -61,6 +61,7 @@ begin
   ('v_td_etq_filtre_ou','vue','ou'),
   ('v_td_etq_filtre_qui','vue','a_qui'),
   ('v_td_factures','vue','facture_id,fournisseur,numero,chantier_id,chantier,sans_chantier,client,type_document,statut,statut_fr,montant_ht,montant_ttc,date_facture,date_ref,mois,date_arrivee,created_at,date_decision,decide_par,motif_refus,nb_alertes,acceptee_malgre_alerte,motif_acceptation,archivee_le,archivee,jours_attente,date_future,fournisseur_affiche,siret_agence'),
+  ('v_td_factures_chantiers','vue','facture_id,numero,fournisseur,fournisseur_affiche,statut,statut_fr,type_document,date_facture,date_ref,mois,created_at,date_decision,archivee_le,jours_attente,date_future,ou,chantier_id,chantier,sans_chantier,client,montant_ht,montant_facture_ht,partagee,affectee'),
   ('v_td_factures_par_mois_statut','vue','mois,statut,statut_fr,nb_factures,total_ht'),
   ('v_td_filtre_chantiers','vue','chantier'),
   ('v_td_filtre_clients','vue','client'),
