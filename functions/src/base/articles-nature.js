@@ -12,12 +12,18 @@ export const MOTS_AMBIGUS_INTERDITS = Object.freeze(['forfait', 'gasoil', 'palet
 const MOTS_MAX_FRAIS = 6;
 
 /**
- * `{ designation, vend, nb_lignes, nb_lignes_sans_quantite_ni_prix }` → `{ nature: 'frais'|'charge', raison }` ou `null` (reste un article).
- * Règles, dans l'ordre : (a) fournisseur qui ne vend que des services : charge ; (b) toutes les lignes de l'article sans quantité ni prix unitaire : frais ;
- * (c) premier mot = mot de frais, désignation courte : frais ; (d) premier mot = mot de charge : charge.
+ * Raison de l'ANCIENNE règle (a) (« fournisseur qui ne vend que des services : charge »), retirée du code par la migration 110 (spec 13, 16/12/2026) : la vue v_articles_nature
+ * regarde maintenant elle-même le réglage du fournisseur. Gardée pour reconnaître les propositions déjà écrites avec cette raison (périmées : aucune donnée effacée) ;
+ * le texte de 110_vend_fournisseur.sql contient exactement cette chaîne (test C3 de tests/articles-nature.test.js).
  */
-export function classerNature({ designation, vend = null, nb_lignes = 0, nb_lignes_sans_quantite_ni_prix = 0 } = {}) {
-  if (vend === 'services') return { nature: 'charge', raison: 'fournisseur de services seulement' };
+export const RAISON_VEND_PERIMEE = 'fournisseur de services seulement';
+
+/**
+ * `{ designation, vend, nb_lignes, nb_lignes_sans_quantite_ni_prix }` → `{ nature: 'frais'|'charge', raison }` ou `null` (reste un article).
+ * Règles, dans l'ordre : (b) toutes les lignes de l'article sans quantité ni prix unitaire : frais ; (c) premier mot = mot de frais, désignation courte : frais ;
+ * (d) premier mot = mot de charge : charge. `vend` est IGNORÉ depuis 110 (l'ancienne règle (a) vit dans la vue v_articles_nature, à un seul endroit).
+ */
+export function classerNature({ designation, nb_lignes = 0, nb_lignes_sans_quantite_ni_prix = 0 } = {}) {
   if (nb_lignes > 0 && nb_lignes_sans_quantite_ni_prix === nb_lignes) return { nature: 'frais', raison: 'ligne sans quantité ni prix unitaire' };
   const mots = normaliser(designation).replace(/\beco (participation|contribution|taxe)\b/g, 'eco$1').split(' ').filter(Boolean);
   const premier = mots[0];

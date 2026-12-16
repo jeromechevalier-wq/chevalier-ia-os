@@ -137,6 +137,8 @@ export const MESSAGES_FICHES = Object.freeze({
   reference_introuvable: [404, 'Article de référence introuvable.'],
   // A41 (027) : la case « fournisseur d'essai » ne se change que par l'écran (garde de la base, en plus du contrôle de l'identité ici).
   essai_reserve: [403, MESSAGE_ESSAI_RESERVE],
+  // 110 : « ce que vend le fournisseur » : le cadenas de la base (090) refuse tout appelant qui n'est pas une personne (sinon : « refus_base » 400).
+  personne_obligatoire: [403, MESSAGE_PERSONNE],
 });
 
 // A1 (29/11/2026) : les refus des gestes qui quittent n8n, avec LES PHRASES QUE n8n RENDAIT (relevées dans ses deux workflows le 29/11/2026 : l'écran ne change pas).
@@ -580,6 +582,9 @@ const champsContactPermis = (v) => objetSimple(v) && Object.keys(v).length >= 1 
   && Object.entries(v).every(([k, x]) => CHAMPS_CONTACT.includes(k) && (k === 'principal' ? x === true : (x === null || (typeof x === 'string' && x.length <= 300))));
 /** A41 : la demande touche-t-elle la case « fournisseur d'essai » ? */
 const toucheEssai = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'essai');
+/** 110 (spec 13, 16/12/2026) : la demande touche-t-elle « ce que vend le fournisseur » ? Un geste de personne : refusé à n8n avant la base (le reste de modifier_fournisseur,
+ *  nom et e-mail, reste ouvert à n8n : on ne pose PAS `personne: true` sur toute l'action). Le cadenas fournisseurs_vend_garde de 090 refuse aussi dans la base. */
+const toucheVend = (action, d) => action === 'modifier_fournisseur' && objetSimple(d.champs) && Object.hasOwn(d.champs, 'vend');
 /** `champs` de modifier_chantier (A1) : un objet simple, 1 à 10 clés, valeurs texte (500 caractères au plus), nombre fini, booléen ou null. La base dit quels champs sont permis. */
 const champsLibres = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Object.keys(v).length <= 10
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k)
@@ -1120,6 +1125,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     // 044 : un réglage de l'écran (la période des Achats) : jamais par n8n ni par un assistant, avant la base.
     if (def.ecranSeulement && appelant.voie !== 'navigateur') refuser(new ErreurPorte(403, 'reglage_par_ecran', def.messageEcran ?? MESSAGE_REGLAGE_PAR_ECRAN));
     if (def.personne && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));
+    if (toucheVend(action, d) && appelant.voie === 'n8n') refuser(new ErreurPorte(403, 'personne_obligatoire', MESSAGE_PERSONNE));   // 110
     // A66 : une clé facultative pour la forme ('uuid?') mais obligatoire pour l'action : refus avec son propre code, avant la base.
     if (def.obligatoires) {
       const manquante = Object.keys(def.obligatoires).find((k) => d[k] === undefined || d[k] === null);
