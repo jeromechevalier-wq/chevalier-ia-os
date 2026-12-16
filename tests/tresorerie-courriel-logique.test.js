@@ -78,6 +78,11 @@ describe('T-PR9.L2 chaque ligne dans UNE seule rubrique', () => {
     assert.equal(rub(c, 'sans_date').nb, 1);
     assert.equal(c.delegation.nb, 1);
   });
+  test('T-PR9.L2 le total Délégation de l\'e-mail est NET : un avoir en délégation se retire (même règle que l\'écran, 16/12/2026)', () => {
+    const lignes = [ligne({ numero: 'D-1', delegation: true, montant_signe: -100000 }), ligne({ numero: 'D-2', delegation: true, avoir: true, montant_signe: 30000 })];
+    const c = construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
+    assert.equal(c.delegation.total, 70000, '1 000 € − 300 € d\'avoir = 700 €');
+  });
 });
 
 describe('T-PR9.L3 les bornes (aujourd\'hui, +7, +8, +21, +22 jours, sans date)', () => {

@@ -166,6 +166,11 @@ function ligneDeSortie(l, q, plan, aujourdhui, extra) {
 
 const sansTotal = (x) => !Number.isInteger(x.montant);
 const somme = (lignes) => lignes.reduce((t, x) => t + Math.abs(x.montant), 0);
+/**
+ * Total NET des délégations (16/12/2026, bug vu sur les données réelles : 7 lignes LAFARGE dont un avoir de 1 318,80 € donnaient 67 390,99 € au lieu de 64 753,39 €) : une facture du fournisseur
+ * (montant négatif : on la doit) s'ajoute, un avoir (montant positif : on nous le rend) se RETIRE, comme pour « À payer » / « À recevoir ». Exporté pour le courriel du lundi (même règle).
+ */
+export const sommeDelegation = (lignes) => 0 - lignes.reduce((t, x) => t + (Number.isInteger(x.montant) ? x.montant : 0), 0);
 
 /** Ordre du tableau : nom (français, sans accents ni casse), puis échéance (sans date en dernier). Les lignes sans nom vont à la fin. */
 function trier(lignes) {
@@ -192,7 +197,7 @@ function trier(lignes) {
 const totauxDe = (affichees) => ({
   a_payer: somme(affichees.filter((x) => x.boutons.includes('a_payer') && !sansTotal(x))),
   a_recevoir: somme(affichees.filter((x) => x.boutons.includes('a_recevoir') && !sansTotal(x))),
-  delegation: somme(affichees.filter((x) => x.etat === 'delegation' && !sansTotal(x))),
+  delegation: sommeDelegation(affichees.filter((x) => x.etat === 'delegation' && !sansTotal(x))),
 });
 
 const nettoyer = (x) => { const { _signe, _delegationEnCours, _solde, _cle, ...propre } = x; return propre; };

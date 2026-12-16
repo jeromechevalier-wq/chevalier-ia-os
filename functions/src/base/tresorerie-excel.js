@@ -20,7 +20,7 @@ const MOIS_LONGS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juil
 const MOIS_ABREGES = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
 export const MOT_ETAT = Object.freeze({ a_payer: 'à payer', impaye: 'IMPAYÉ', paye: 'PAYÉ', a_recevoir: 'à recevoir', recu: 'REÇU', delegation: 'DÉLÉGATION', delegation_reglee: 'DÉLÉGATION' });
 export const LIBELLES_MOYENS = Object.freeze({ virement: 'VIR', prelevement: 'PREL', cb: 'CB', cheque: 'CHQ', traite: 'TRAITE', non_renseigne: 'non renseigné' });
-export const COLONNES = Object.freeze(['FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ LE', 'PAR', 'REMARQUE']);
+export const COLONNES = Object.freeze(['FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ LE', 'RÉGLÉ PAR', 'REMARQUE']);   // « RÉGLÉ PAR » comme l'écran (16/12/2026, décision 5 du look façon Excel)
 export const BULLES = Object.freeze({
   echeance: 'Pas de date de paiement. Ajoute-la avec « Changer la date ».',
   numero: 'Numéro de facture non renseigné.',

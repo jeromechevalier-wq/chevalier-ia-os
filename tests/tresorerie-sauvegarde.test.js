@@ -33,7 +33,8 @@ const RESUME = { solde_saisi: '100000.00', date_solde: '2026-12-08', saisi_jour:
 const SEMAINES = [{ rang: 0, debut: '2026-12-14', fin: '2026-12-20', a_payer: '1000.00', a_recevoir: '0.00', solde_fin: '98950.00' }];
 const PREVISION = () => construirePrevision({ aujourdhui: AUJ, resume: RESUME, semaines: SEMAINES, lignes: [] }, enCentimes);
 // L'empreinte du fichier d'AVANT T1a (calculée sur main avant le changement, même entrée) : le bouton « Excel » et la pièce jointe du lundi ne changent pas d'un octet.
-const EMPREINTE_AVANT_T1A = '04361de413ade1b35ea4d98796201ceece8261eb9b4b532b76c60ea3ce0e80e7';
+// Recalculée le 16/12/2026 pour UN seul changement voulu : l'en-tête de la 8e colonne passe de « PAR » à « RÉGLÉ PAR » (ancienne : 04361de4…80e7).
+const EMPREINTE_AVANT_T1A = '1c49d904a6087bbd4b6531c7496ade3ff9a759d9fe2140727ca8c05b1c089353';
 
 // Les lignes brutes de la base (dates et montants en texte, comme les rend `pg`) pour les cinq lectures.
 const BRUT = () => ({
