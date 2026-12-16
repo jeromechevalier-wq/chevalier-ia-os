@@ -4,7 +4,7 @@
 // (tresorerie-onglets.js : mêmes qualités et mêmes seuils que l'écran). Chaque ligne est dans UNE seule rubrique (règle « comptée une seule fois »).
 // L'e-mail contient TOUT, salaires compris (spec §10) : il ne part qu'à des personnes autorisées (tresorerie-courriel.js). Montants en euros, jamais de dollars. Un montant absent s'écrit « – montant à
 // confirmer » et n'entre dans aucun total. Aucune image distante, aucun script ; tout texte inséré est échappé.
-import { construireTableau, construireProchaines, JOURS_PROCHE, JOURS_TRAITE } from './tresorerie-onglets.js';
+import { construireTableau, construireProchaines, sommeDelegation, JOURS_PROCHE, JOURS_TRAITE } from './tresorerie-onglets.js';
 import { PHRASE_ROTATION_COURTE } from './tresorerie-sauvegarde-rotation.js';
 import { FORME_ID_DRIVE } from './tresorerie-sauvegarde-drive.js';
 
@@ -103,7 +103,9 @@ export function construireCourriel({ lignes, prevision, aujourdhui, lien, piece 
     // « Date à compléter » : la vue `sans_date` de l'écran, MOINS les délégations de paiement (elles ont leur propre ligne : une facture n'est comptée qu'une fois). Les totaux à payer et à recevoir restent séparés.
     sansDateRubrique,
   ];
-  const delegation = { nb: nbFactures(proches.delegation), total: proches.delegation.reduce((t, x) => t + (Number.isInteger(x.montant) ? Math.abs(x.montant) : 0), 0) };
+  // Délégation : seules les lignes FOURNISSEUR (même règle que le total de l'écran) ; total NET : un avoir se retire, une ligne client marquée délégation ne compte pas (16/12/2026).
+  const delegationFournisseurs = proches.delegation.filter((x) => x.sens === 'fournisseur');
+  const delegation = { nb: nbFactures(delegationFournisseurs), total: sommeDelegation(delegationFournisseurs) };
   const solde = prevision?.saisie
     ? { saisi: true, va_rester: prevision.va_rester ?? null, solde_calcule: prevision.solde_calcule ?? null, fin_mois: prevision.fin_mois ?? null }
     : { saisi: false, va_rester: null, solde_calcule: null, fin_mois: prevision?.fin_mois ?? null };

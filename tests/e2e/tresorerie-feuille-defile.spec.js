@@ -143,9 +143,11 @@ test('B4 la liste « RÉGLÉ PAR » ouverte, cadre défilé : entière dans la f
   expect(etat).toEqual({ dansLaFenetre: true, nb: expect.any(Number), chaqueCaseVue: true, cadreGarde: true });
   expect(etat.nb).toBeGreaterThan(3);
   await capturer(page, 'B4-liste-par-cadre-defile');
-  // Cliquable : cocher « VIR » filtre le tableau ; la liste reste entière.
-  await liste.locator('label', { hasText: 'VIR' }).locator('input').check();
+  // Cliquable : cocher « VIR » filtre le tableau et referme la liste (16/12/2026 : seule l'étiquette « Réglé par : VIR ✕ » reste) ; rouverte, elle est entière.
+  await liste.locator('label', { hasText: 'VIR' }).locator('input').click();
   await expect(page.locator('[data-role="pastille-par"]')).toBeVisible();
+  await expect(liste).toHaveCount(0);
+  await page.locator('[data-role="entonnoir"]').click();
   await expect(liste).toBeVisible();
   const b = await liste.boundingBox();
   expect(b.y + b.height).toBeLessThanOrEqual(800);
@@ -217,7 +219,7 @@ test('B9 cas vide : un filtre qui vide la liste garde les titres, le texte vide 
   await ouvrir(page);
   await montrerDecembre(page);
   await page.locator('[data-role="entonnoir"]').click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'TRAITE' }).locator('input').check();
+  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'TRAITE' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
   await expect(page.locator('[data-etat="vide"]')).toBeVisible();
   await expect(page.locator('table.feuille-excel thead th').first()).toBeVisible();
   await expect(page.locator('table.feuille-excel')).toHaveClass(/feuille-excel--vide/);
