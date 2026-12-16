@@ -208,3 +208,71 @@ test('F4 dessin validé des boutons de filtre : de vrais boutons de même largeu
     await capturer(page, `F4-barre-a-payer-1440-${theme}`, '[data-role="barre-filtrer"]');
   }
 });
+
+/** Ouvre le menu latéral (élargi) s'il est replié : le cas le plus étroit d'un ordinateur. */
+async function menuOuvert(page) {
+  if ((await page.locator('.coquille').getAttribute('data-menu')) !== 'elargi') await page.locator('[data-role="bascule-menu"]').first().click();
+  await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi');
+  await attendreCalme(page, 250);
+}
+/** Les boutons sur une ligne ? Les tops de chaque bouton, la hauteur de la barre. */
+const ligneDesBoutons = (page) => page.evaluate(() => ({
+  hauts: new Set([...document.querySelectorAll('button.tresorerie-filtre')].map((b) => Math.round(b.getBoundingClientRect().top))).size,
+  barre: document.querySelector('[data-role="barre-filtrer"]').getBoundingClientRect().height,
+}));
+
+test('F5 relecture du 16/12 : les 8 boutons sur UNE ligne à 1280 px menu ouvert ; le NOMBRE reste lisible quand « En retard (13) » est choisi ; l\'étiquette « Réglé par » longue se coupe sans ajouter de ligne (clair)', async ({ page }) => {
+  // 13 retards inventés : « En retard (13) », le libellé le plus long (⚠ + mot + nombre à 2 chiffres).
+  const retards = Array.from({ length: 12 }, (_, i) => ligne({ nom: `Société R${i}`, numero: `FR-${i}`, date_echeance: `2026-11-${String(10 + i).padStart(2, '0')}`, date_saisie: `2026-11-${String(10 + i).padStart(2, '0')}` }));
+  await ouvrir(page, { largeur: 1280, hauteur: 800, lignes: [...JEU(), ...retards] });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await page.emulateMedia({ colorScheme: 'light' });
+  await menuOuvert(page);
+  const depart = await ligneDesBoutons(page);
+  expect(depart.hauts, 'une seule ligne à 1280 px, menu ouvert').toBe(1);
+  await capturer(page, 'H1-barre-1280-menu-ouvert-clair', '[data-role="barre-filtrer"]');
+  const avant = await releve(page);
+  // Le bouton au libellé le plus long, choisi : le nombre se lit en entier (le mot peut se couper avec « … », jamais le nombre).
+  const retard = page.locator('button.tresorerie-filtre[data-bouton="en_retard"]');
+  await expect(retard).toContainText('En retard (13)');
+  await retard.click();
+  await expect(retard).toHaveAttribute('aria-pressed', 'true');
+  await attendreCalme(page, 250);
+  memesBoutons(avant, await releve(page), 'le choix de « En retard (13) »', { onglets: false });
+  const n = await retard.evaluate((b) => {
+    const nb = b.querySelector('[data-role="nombre"]'); const rb = b.getBoundingClientRect(); const rn = nb.getBoundingClientRect(); const cs = getComputedStyle(b);
+    return { texte: nb.textContent.trim(), coupe: nb.scrollWidth > nb.clientWidth + 0.5, droite: rn.right, limite: rb.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) + 0.5, coche: b.querySelectorAll('[data-role="coche"]').length };
+  });
+  expect(n.texte).toBe('(13)');
+  expect(n.coupe, 'le nombre n\'est pas coupé').toBe(false);
+  expect(n.droite, 'le nombre est entièrement dans la case').toBeLessThanOrEqual(n.limite);
+  expect(n.coche).toBe(1);
+  await capturer(page, 'H2-en-retard-13-choisi-1280-menu-ouvert-clair', '[data-role="barre-filtrer"]');
+  // L'étiquette « Réglé par : … ✕ » avec TOUS les moyens : elle se coupe avec « … », le texte complet au survol, la barre garde sa hauteur (aucune ligne de plus).
+  await page.locator('button.tresorerie-filtre[data-bouton="tout"]').click();
+  const liste = page.locator('[data-role="fenetre-moyen"]');
+  for (const mot of ['VIR', 'PREL', 'CB', 'CHQ', 'TRAITE', 'non renseigné']) {
+    await page.locator('[data-role="entonnoir"]').click();
+    await expect(liste).toBeVisible();
+    await liste.locator('label', { hasText: mot }).first().locator('input').click();
+    await expect(liste).toHaveCount(0);
+  }
+  const pastille = page.locator('[data-role="barre-filtrer"] [data-role="pastille-par"]');
+  await expect(pastille).toBeVisible();
+  await attendreCalme(page, 250);
+  const apres = await ligneDesBoutons(page);
+  expect(apres.hauts).toBe(1);
+  expect(Math.abs(apres.barre - depart.barre), 'l\'étiquette n\'ajoute aucune ligne à la barre').toBeLessThanOrEqual(TOLERANCE);
+  const p = await pastille.evaluate((b) => { const t = b.querySelector('.tresorerie-pastille-texte'); return { coupe: t.scrollWidth > t.clientWidth, titre: b.title, ellipse: getComputedStyle(t).textOverflow }; });
+  expect(p.coupe, 'à 1280 px menu ouvert, le texte long est coupé').toBe(true);
+  expect(p.ellipse).toBe('ellipsis');
+  expect(p.titre.startsWith('Réglé par : '), p.titre).toBe(true);
+  for (const mot of ['VIR', 'PREL', 'CB', 'CHQ', 'TRAITE', 'non renseigné']) expect(p.titre, 'texte complet au survol').toContain(mot);
+  await capturer(page, 'H3-etiquette-longue-1280-menu-ouvert-clair', '[data-role="barre-filtrer"]');
+  // 1440 px, menu ouvert : même ligne, l'étiquette a plus de place.
+  await pastille.click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await attendreCalme(page, 250);
+  expect((await ligneDesBoutons(page)).hauts).toBe(1);
+  await capturer(page, 'H1-barre-1440-menu-ouvert-clair', '[data-role="barre-filtrer"]');
+});

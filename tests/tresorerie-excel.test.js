@@ -161,6 +161,20 @@ describe('T-PR7.X3 cohérence avec le tableau', () => {
       assert.equal(valeur(apres + 2), tableau.totaux.delegation, `délégation ${m.mois}`);
     }
   });
+  test('T-PR7.X3 la ligne « Délégation » du fichier est NETTE : un avoir se retire, une ligne client marquée délégation ne compte pas (16/12/2026)', () => {
+    // Données inventées : facture fournisseur 1 000 € + avoir fournisseur 300 € + facture client 500 € marquée délégation, toutes en délégation en décembre.
+    const lignes = [ligne({ numero: 'D-1', delegation: true, montant_signe: -100000 }), ligne({ numero: 'D-2', delegation: true, avoir: true, montant_signe: 30000 }),
+      ligne({ numero: 'D-3', nom: 'Client B', sens: 'client', delegation: true, montant_signe: 50000 })];
+    const dec = ouvrir(fichier(lignes).octets).feuille('Décembre 2026');
+    let r = null;
+    for (let k = EN_TETE + 1; k <= dec.derniere; k += 1) if (dec.texte(`A${k}`) === TEXTES.delegation) r = k;
+    assert.ok(r, 'la ligne « Délégation » existe');
+    assert.equal(Math.round(dec.nombre(`D${r}`) * 100), 70000, '1 000 € − 300 € = 700 € (la ligne client n\'y est pas)');
+    const seulAvoir = ouvrir(fichier([ligne({ numero: 'D-4', delegation: true, avoir: true, montant_signe: 30000 })]).octets).feuille('Décembre 2026');
+    let r2 = null;
+    for (let k = EN_TETE + 1; k <= seulAvoir.derniere; k += 1) if (seulAvoir.texte(`A${k}`) === TEXTES.delegation) r2 = k;
+    assert.equal(Math.round(seulAvoir.nombre(`D${r2}`) * 100), -30000, 'un avoir seul : − 300 €, montré tel quel');
+  });
   test('T-PR7.X3 une facture impayée de septembre se voit de septembre à décembre, jamais en janvier', () => {
     const x = ouvrir(fichier().octets);
     const a = (nom) => { const f = x.feuille(nom); const lignes = []; for (let r = EN_TETE + 1; r <= f.derniere; r += 1) lignes.push(f.texte(`B${r}`)); return lignes; };

@@ -43,23 +43,27 @@ html body .tresorerie-fenetre .tresorerie-feuille-zone > .feuille-excel-cadre, h
 /* La place de la barre de défilement de la page est toujours réservée sur la Trésorerie : avec ou sans barre, rien ne glisse en travers (16/12/2026). */
 html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 
-/* La barre des filtres (16/12/2026, dessin validé par l'utilisateur « Les boutons de filtre de la Trésorerie ») : de VRAIS boutons, plus grands, tous de la MÊME largeur, sur une ligne à 1440 px
-   (à la ligne proprement sur un écran plus étroit) ; plus de titre « Filtrer ». Chaque bouton : bord gris de 1 px, petite ombre dessous, fond blanc en clair (« panneau » de l'appli en sombre :
-   la barre et ses boutons suivent le thème), coin comme les autres boutons de l'appli. Le choisi : jaune (accent de l'appli), enfoncé (ombre intérieure), « ✓ » devant le libellé. Un trait sépare
-   les 3 vues des 5 familles. La largeur est FIXE : choisir un bouton ne change ni sa taille ni la place des autres (le ✓ se loge dans la même case). Police normale de l'appli (celle du
-   dessin) : les 8 boutons tiennent sur une ligne au plus tard dès 1450 px de fenêtre avec le menu latéral ouvert, et 1275 px avec le menu fermé (mesuré le 16/12/2026). */
-.tresorerie-barre-filtrer { --tresorerie-largeur-filtre: 132px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); padding: var(--esp-3); min-width: 0;
+/* La barre des filtres (16/12/2026, dessin validé par l'utilisateur « Les boutons de filtre de la Trésorerie ») : de VRAIS boutons, tous de la MÊME largeur, plus de titre « Filtrer ».
+   Chaque bouton : bord gris de 1 px, petite ombre dessous, fond blanc en clair (« panneau » de l'appli en sombre : la barre et ses boutons suivent le thème), coin comme les autres boutons de
+   l'appli. Le choisi : jaune (accent de l'appli), enfoncé (ombre intérieure), « ✓ » sur la ligne du montant. Un trait sépare les 3 vues des 5 familles. La largeur est FIXE : choisir un bouton
+   ne change ni sa taille ni la place des autres. Le mot peut se couper (« … »), le nombre jamais. Police normale de l'appli (celle du dessin). Les 8 boutons tiennent sur UNE ligne dès
+   1280 px de fenêtre AVEC le menu latéral ouvert (mesuré le 16/12/2026 : barre de 969 px, boutons 8 × 108 px + traits et espaces = 895 px) ; plus étroit, ils passent à la ligne proprement.
+   L'étiquette « Réglé par : … ✕ » prend la place qui reste sur la MÊME ligne et se coupe avec « … » (texte complet au survol) : elle n'ajoute jamais de ligne. */
+.tresorerie-barre-filtrer { --tresorerie-largeur-filtre: 108px; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--esp-2); padding: var(--esp-2); min-width: 0;
   background: var(--panneau2); color: var(--texte); font-family: var(--police-texte); border-bottom: 1px solid var(--bordure); }
-.tresorerie-filtres { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--esp-2); min-width: 0; }
-.tresorerie-filtres-trait { flex: none; align-self: stretch; width: 1px; margin: var(--esp-1) var(--esp-2); background: var(--bordure-champ); }
-.tresorerie-filtre { flex: none; box-sizing: border-box; width: var(--tresorerie-largeur-filtre); min-height: 48px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
-  padding: var(--esp-2) var(--esp-4); border: 1px solid var(--bordure-champ); border-radius: var(--rayon-petit); background: var(--panneau); color: var(--texte);
+.tresorerie-filtres { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: stretch; gap: var(--esp-1); min-width: 0; }
+.tresorerie-filtres-trait { flex: none; align-self: stretch; width: 1px; margin: var(--esp-1); background: var(--bordure-champ); }
+.tresorerie-filtre { flex: none; box-sizing: border-box; width: var(--tresorerie-largeur-filtre); min-height: 48px; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 2px;
+  padding: var(--esp-2); border: 1px solid var(--bordure-champ); border-radius: var(--rayon-petit); background: var(--panneau); color: var(--texte);
   box-shadow: 0 1px 2px var(--feuille-ombre-enfonce); font: inherit; font-size: var(--fs-texte); line-height: 1.25; cursor: pointer; text-align: left; overflow: hidden; }
 .tresorerie-filtre:hover { border-color: var(--texte2); }
 .tresorerie-filtre:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
-.tresorerie-filtre-libelle { display: inline-flex; align-items: center; gap: var(--esp-1); max-width: 100%; white-space: nowrap; font-weight: var(--poids-normal); }
-.tresorerie-filtre-libelle .tresorerie-mot-fixe { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tresorerie-filtre-total { max-width: 100%; overflow: hidden; text-overflow: ellipsis; color: var(--texte2); font-size: var(--fs-petit); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tresorerie-filtre-libelle { display: flex; align-items: center; gap: 2px; min-width: 0; white-space: nowrap; font-weight: var(--poids-normal); }
+.tresorerie-filtre-libelle .tresorerie-mot-fixe { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tresorerie-filtre-libelle > svg, .tresorerie-filtre-libelle > .tresorerie-urgent { flex: none; }
+.tresorerie-filtre-nombre { flex: none; font-variant-numeric: tabular-nums; }
+.tresorerie-filtre-total { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--texte2); font-size: var(--fs-petit); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tresorerie-filtre-montant { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tresorerie-filtre-retard-oui .tresorerie-filtre-libelle, .tresorerie-filtre-retard-oui .tresorerie-filtre-total { color: var(--retard); }
 .tresorerie-filtre.actif { background: var(--accent); border-color: var(--accent-trait); color: var(--sur-accent); box-shadow: inset 0 2px 4px var(--feuille-ombre-enfonce); }
 .tresorerie-filtre.actif .tresorerie-filtre-total, .tresorerie-filtre.actif .tresorerie-filtre-libelle { color: var(--sur-accent); }
@@ -77,9 +81,11 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-filtre.actif .tresorerie-urgent { color: var(--sur-accent); }
 
 /* Filtre de colonne actif : étiquette retirable au bout de la barre « Filtrer » (« Réglé par : VIR ✕ »). */
-.tresorerie-pastilles { display: flex; align-items: center; gap: var(--esp-3); margin-left: auto; }
-.tresorerie-pastille-filtre { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 2px var(--esp-3); border: 1px solid var(--feuille-trait-fort); border-radius: 999px; background: var(--feuille-filtre-actif); color: var(--feuille-texte); font: inherit; font-size: var(--fs-petit); white-space: nowrap; cursor: pointer; }
+.tresorerie-pastilles { display: flex; flex: 1 1 0; justify-content: flex-end; align-items: center; gap: var(--esp-3); min-width: 0; }
+.tresorerie-pastille-filtre { display: inline-flex; align-items: center; gap: var(--esp-1); min-width: 0; max-width: 100%; padding: 2px var(--esp-3); border: 1px solid var(--feuille-trait-fort); border-radius: 999px; background: var(--feuille-filtre-actif); color: var(--feuille-texte); font: inherit; font-size: var(--fs-petit); white-space: nowrap; cursor: pointer; }
 .tresorerie-pastille-filtre:hover { background: var(--feuille-fond); }
+.tresorerie-pastille-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.tresorerie-pastille-filtre > svg { flex: none; }
 .tresorerie-pastille-filtre:focus-visible { outline: 2px solid var(--feuille-texte); outline-offset: 1px; }
 .tresorerie-titre-vue { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
 

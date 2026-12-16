@@ -103,7 +103,9 @@ export function construireCourriel({ lignes, prevision, aujourdhui, lien, piece 
     // « Date à compléter » : la vue `sans_date` de l'écran, MOINS les délégations de paiement (elles ont leur propre ligne : une facture n'est comptée qu'une fois). Les totaux à payer et à recevoir restent séparés.
     sansDateRubrique,
   ];
-  const delegation = { nb: nbFactures(proches.delegation), total: sommeDelegation(proches.delegation) };   // total NET : un avoir se retire (16/12/2026)
+  // Délégation : seules les lignes FOURNISSEUR (même règle que le total de l'écran) ; total NET : un avoir se retire, une ligne client marquée délégation ne compte pas (16/12/2026).
+  const delegationFournisseurs = proches.delegation.filter((x) => x.sens === 'fournisseur');
+  const delegation = { nb: nbFactures(delegationFournisseurs), total: sommeDelegation(delegationFournisseurs) };
   const solde = prevision?.saisie
     ? { saisi: true, va_rester: prevision.va_rester ?? null, solde_calcule: prevision.solde_calcule ?? null, fin_mois: prevision.fin_mois ?? null }
     : { saisi: false, va_rester: null, solde_calcule: null, fin_mois: prevision?.fin_mois ?? null };

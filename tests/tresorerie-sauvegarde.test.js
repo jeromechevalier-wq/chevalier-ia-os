@@ -32,9 +32,9 @@ const LIGNES = () => [L(1, { date_echeance: '2026-09-30', date_saisie: '2026-09-
 const RESUME = { solde_saisi: '100000.00', date_solde: '2026-12-08', saisi_jour: '2026-12-08', paye_depuis: '100.00', recu_depuis: '50.00', solde_calcule: '99950.00', a_payer_fin_mois: '2000.00', nb_sans_date: 1, a_recevoir_fin_mois: '1000.00', dont_en_retard: '200.00', va_rester: '98950.00', fin_mois: '2026-12-31' };
 const SEMAINES = [{ rang: 0, debut: '2026-12-14', fin: '2026-12-20', a_payer: '1000.00', a_recevoir: '0.00', solde_fin: '98950.00' }];
 const PREVISION = () => construirePrevision({ aujourdhui: AUJ, resume: RESUME, semaines: SEMAINES, lignes: [] }, enCentimes);
-// L'empreinte du fichier d'AVANT T1a (calculée sur main avant le changement, même entrée) : le bouton « Excel » et la pièce jointe du lundi ne changent pas d'un octet.
+// L'empreinte de RÉFÉRENCE du fichier sans compléments (au départ celle d'avant T1a, calculée sur main, même entrée) : le bouton « Excel » et la pièce jointe du lundi ne changent pas d'un octet.
 // Recalculée le 16/12/2026 pour UN seul changement voulu : l'en-tête de la 8e colonne passe de « PAR » à « RÉGLÉ PAR » (ancienne : 04361de4…80e7).
-const EMPREINTE_AVANT_T1A = '1c49d904a6087bbd4b6531c7496ade3ff9a759d9fe2140727ca8c05b1c089353';
+const EMPREINTE_REFERENCE_16_12 = '1c49d904a6087bbd4b6531c7496ade3ff9a759d9fe2140727ca8c05b1c089353';
 
 // Les lignes brutes de la base (dates et montants en texte, comme les rend `pg`) pour les cinq lectures.
 const BRUT = () => ({
@@ -143,7 +143,7 @@ describe('T1.X1 le classeur complet', () => {
 describe('T1.X2 sans compléments : le fichier d\'avant', () => {
   test('T1.X2 sans `complements` : octets identiques au classeur d\'avant T1a (empreinte)', () => {
     const f = fabriquerClasseurTresorerie({ lignes: LIGNES(), prevision: PREVISION(), aujourdhui: AUJ });
-    assert.equal(createHash('sha256').update(f.octets).digest('hex'), EMPREINTE_AVANT_T1A);
+    assert.equal(createHash('sha256').update(f.octets).digest('hex'), EMPREINTE_REFERENCE_16_12);
     assert.equal(f.nom, nomFichierExcel(AUJ));
     assert.equal(ouvrir(f.octets).noms.at(-1), 'Prévision');
     const g = fabriquerClasseurTresorerie({ lignes: LIGNES(), prevision: PREVISION(), aujourdhui: AUJ, complements: undefined });

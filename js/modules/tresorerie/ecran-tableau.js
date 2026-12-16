@@ -133,12 +133,14 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       type: 'button', title: `${b.libelle}${nombre} : ${dessous}`, class: `tresorerie-filtre${actif ? ' actif' : ''}${b.id === 'en_retard' ? ' tresorerie-filtre-retard' : ''}${retard ? ' tresorerie-filtre-retard-oui' : ''}`, 'aria-pressed': String(actif), dataset: { bouton: b.id },
       onclick: () => choisirBouton(b.id),
     }, h('span', { class: 'tresorerie-filtre-libelle' },
-      // Boutons FIXES (16/12/2026, demande : « les cases ne s'élargissent jamais ») : tous les boutons ont la MÊME largeur, fixe (css/tresorerie.css) ; le ✓ du bouton choisi se loge
-      // dans la case : choisir un bouton ne change ni sa largeur ni la place des autres.
-      actif ? h('span', { class: 'tresorerie-filtre-coche', 'aria-hidden': 'true', dataset: { role: 'coche' } }, icone('check', { taille: 14 })) : null,
-      retard ? icone('triangle-alert', { taille: 13 }) : null, b.id === 'urgent' ? signeUrgent() : null,
-      h('span', { class: 'tresorerie-mot-fixe', dataset: { texte: `${b.libelle}${nombre}` } }, `${b.libelle}${nombre}`)),
-    h('span', { class: 'tresorerie-filtre-total' }, dessous));
+      // Boutons FIXES (16/12/2026, demande : « les cases ne s'élargissent jamais ») : tous les boutons ont la MÊME largeur, fixe (css/tresorerie.css). Le mot peut se couper (« … »), le
+      // NOMBRE jamais (« (3) » reste lisible) ; le ✓ du bouton choisi se loge sur la ligne du montant : choisir un bouton ne change ni sa largeur ni la place des autres.
+      retard ? icone('triangle-alert', { taille: 12 }) : null, b.id === 'urgent' ? signeUrgent() : null,
+      h('span', { class: 'tresorerie-mot-fixe', dataset: { texte: b.libelle } }, b.libelle),
+      nombre ? h('span', { class: 'tresorerie-filtre-nombre', dataset: { role: 'nombre' } }, nombre) : null),   // « (3) » : l'espace de tête ne se voit pas (début de case), il reste dans le texte lu
+    h('span', { class: 'tresorerie-filtre-total' },
+      actif ? h('span', { class: 'tresorerie-filtre-coche', 'aria-hidden': 'true', dataset: { role: 'coche' } }, icone('check', { taille: 13 })) : null,
+      h('span', { class: 'tresorerie-filtre-montant' }, dessous)));
   }
 
   function dessinerFiltres() {
@@ -153,8 +155,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (!moyens.length) return null;
     const mots = moyens.map(libelleMoyen).join(', ');
     return h('div', { class: 'tresorerie-pastilles', dataset: { role: 'pastilles' } },
-      h('button', { type: 'button', class: 'tresorerie-pastille-filtre', 'aria-label': `${TEXTES.retirerFiltre} : ${TEXTES.filtreMoyen} ${mots}`, dataset: { role: 'pastille-par' }, onclick: () => { poserEtat({ moyens: [] }); dessiner(); } },
-        `${TEXTES.filtreMoyen} : ${mots}`, icone('x', { taille: 12 })));
+      // L'étiquette n'ajoute JAMAIS de ligne à la barre (16/12/2026) : trop longue, elle se coupe avec « … » ; le texte complet est dans la bulle de survol.
+      h('button', { type: 'button', class: 'tresorerie-pastille-filtre', title: `${TEXTES.filtreMoyen} : ${mots}`, 'aria-label': `${TEXTES.retirerFiltre} : ${TEXTES.filtreMoyen} ${mots}`, dataset: { role: 'pastille-par' }, onclick: () => { poserEtat({ moyens: [] }); dessiner(); } },
+        h('span', { class: 'tresorerie-pastille-texte' }, `${TEXTES.filtreMoyen} : ${mots}`), icone('x', { taille: 12 })));
   }
 
   // La légende des couleurs des lignes (au-dessus de la feuille) : le mot dit le sens, la pastille de couleur l'accompagne (jamais la couleur seule).
@@ -294,7 +297,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       h('span', { class: 'tresorerie-total', dataset: { role: 'total-a-payer' } }, `${TEXTES.totalPayer} : `, h('strong', {}, eurosTotal(totaux.a_payer))),
       h('span', { class: 'tresorerie-total', dataset: { role: 'total-a-recevoir' } }, `${TEXTES.totalRecevoir} : `, h('strong', {}, eurosTotal(totaux.a_recevoir))),
       h('button', { type: 'button', class: `tresorerie-total tresorerie-total-delegation${bouton === 'delegation' ? ' actif' : ''}`, 'aria-pressed': String(bouton === 'delegation'), dataset: { role: 'total-delegation' }, onclick: () => choisirBouton(bouton === 'delegation' ? 'tout' : 'delegation') },   // un second clic décoche
-        motFixe(`${TITRE_DELEGATION} : `), h('strong', {}, eurosTotal(totaux.delegation))));
+        motFixe(`${TITRE_DELEGATION} :`), ' ', h('strong', {}, eurosTotal(totaux.delegation))));
   }
 
   function dessinerLienRetirees() {

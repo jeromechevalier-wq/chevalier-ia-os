@@ -2,7 +2,7 @@
 // visible, à comparer aux dessins 1 (écran principal), 8 (étiquettes d'échéance) et 9 (onglet d'un mois passé). Format ordinateur seulement (pas de version téléphone). Aucun réseau réel : la porte est
 // un faux réseau (tests/e2e/_tresorerie-faux.js), dont les réponses sont calculées par les vraies règles du serveur. Captures dans tests/e2e/captures/tresorerie/ (jamais commitées). Données inventées.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, JEROME, CHARLES, PROJET, FIRESTORE, ECRAN_PARCOURS, attendreCalme } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, ligne, LIGNES } from './_tresorerie-faux.js';
 
@@ -90,12 +90,14 @@ test('T-PR3.25 ouverture : titre, « Copie de secours : jamais faite ⓘ », ret
   await expect(page.locator('button[data-bouton="en_retard"] svg')).toHaveCount(1);
   const filtres = page.locator('[data-role="filtres"] button');
   await expect(filtres).toHaveCount(8);
-  // Dessin validé le 16/12/2026 : de vrais boutons, tous de la MÊME largeur ; sur une seule ligne à 1440 px (à 1280 px, ils peuvent passer à la ligne).
+  // Dessin validé le 16/12/2026 : de vrais boutons, tous de la MÊME largeur ; sur une seule ligne à 1280 px, MENU LATÉRAL OUVERT (relecture du 16/12 : le cas le plus étroit d'un ordinateur).
+  if ((await page.locator('.coquille').getAttribute('data-menu')) !== 'elargi') await page.locator('[data-role="bascule-menu"]').first().click();
+  await expect(page.locator('.coquille')).toHaveAttribute('data-menu', 'elargi');
+  await attendreCalme(page, 250);
   const largeurs = await filtres.evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().width)));
   expect(new Set(largeurs).size, 'les huit boutons ont la même largeur').toBe(1);
-  await page.setViewportSize({ width: 1440, height: 900 });
   const hauts = await filtres.evaluateAll((bs) => bs.map((b) => Math.round(b.getBoundingClientRect().top)));
-  expect(new Set(hauts).size, 'les huit boutons sont sur une seule ligne à 1440 px').toBe(1);
+  expect(new Set(hauts).size, 'les huit boutons sont sur une seule ligne à 1280 px, menu ouvert').toBe(1);
   await expect(page.locator('[data-module="tresorerie"] select')).toHaveCount(0);
   const tout_ = page.locator('button[data-bouton="tout"]');
   await expect(tout_).toHaveAttribute('aria-pressed', 'true');
