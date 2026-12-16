@@ -50,7 +50,7 @@ const lignesTable = ({ sansAValider = false, retouches = {}, toutesAValider = fa
  */
 export async function poserFauxReseau(page, options = {}) {
   await poserFauxPreferences(page); // PR P8 : la fausse porte des préférences (aucune préférence enregistrée)
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout, negociation }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout, negociation, affectation }) => {
     const maintenant = () => new Date().toISOString();
     const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, surcout: surcout ? structuredClone(surcout) : null, negociation: negociation ? structuredClone(negociation) : null };
     if (decideesCeMois) for (const f of faux.factures) {
@@ -199,9 +199,20 @@ export async function poserFauxReseau(page, options = {}) {
         if (u.pathname === '/rest/v1/v_hausses_calcul_surcout') return liste(dans(faux.negociation.calculs, 'article_fournisseur_id'));
         if (u.pathname === '/rest/v1/v_td_fournisseurs_factures') return liste(faux.negociation.factures ?? []);
       }
+      // AF3b : les deux vues de l'affectation (migration 100), seulement avec `affectation: true` (sinon 404 : base sans 100, la fiche d'avant). Rien n'est posé :
+      // chaque ligne de a1 est « à choisir » (venue de rien), les autres factures ont une rangée « toute la facture ».
+      if (affectation && u.pathname === '/rest/v1/v_affectation_endroits') return liste([]);
+      if (affectation && u.pathname === '/rest/v1/v_affectation_lignes') {
+        const id = (u.searchParams.get('facture_id') ?? '').replace(/^eq\./, '');
+        const f = faux.factures.find((x) => x.id === id);
+        if (!f) return liste([]);
+        const rien = { facture_id: id, ou: 'a_choisir', chantier_id: null, ou_vient_de: 'rien', ou_ordre: null, partage_a_revoir: false };
+        return liste(id === 'a1' ? lignesA1.map((l) => ({ ...rien, rangee: 'ligne', ligne_id: `a1-p${l.position}`, position: l.position, montant_ht: l.montant_ht, quantite: l.quantite, part_quantite: l.quantite, part_montant_ht: l.montant_ht }))
+          : [{ ...rien, rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: f.montant_ht, quantite: null, part_quantite: null, part_montant_ht: f.montant_ht }]);
+      }
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, negociation: null, ...options });
+  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, negociation: null, affectation: false, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }

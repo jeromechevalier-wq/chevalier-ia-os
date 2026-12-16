@@ -39,10 +39,12 @@ test('1. nom court de la fiche : il passe avant le nom de la fiche, sur la liste
 });
 
 test('2. page de la facture : titre et champ au nom de la fiche, « lu sur la facture » dessous', async ({ page }) => {
-  await ouvrir(page, 'achatsfactures/examiner/a1');
+  await ouvrir(page, 'achatsfactures/examiner/a1', { affectation: true }); // AF3b : avec les vues de l'affectation (migration 100), la fiche garde ses autres blocs
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(FOURNI);
   await expect(champ(page)).toContainText(FOURNI);
   await expect(champ(page).locator('[data-role="nom-lu"]')).toHaveText(`lu sur la facture : ${LU}`);
+  await expect(page.locator('[data-role="etape-ronds"] [data-role="reste"]')).toHaveText('Reste : 3 lignes à choisir');
+  await expect(page.locator('[data-cadre="chantier"] [data-role="chantier-destination"]')).toContainText('À choisir');
   await capture(page, '2-facture');
 });
 

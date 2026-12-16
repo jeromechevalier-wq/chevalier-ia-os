@@ -13,7 +13,7 @@ export function endroitsOu(endroits) {
     if (e.question && e.question !== 'ou') continue;
     const x = { ...e, ordre: num(e.ordre) };
     if (x.niveau === 'facture') r.facture = x;
-    else if (x.niveau === 'bon') r.bons.set(String(x.bon_numero), x);
+    else if (x.niveau === 'bon') r.bons.set(String(x.bon_numero ?? '').trim(), x);
     else if (x.niveau === 'ligne') r.lignes.set(String(x.ligne_id), x);
   }
   return r;
@@ -23,6 +23,9 @@ export function endroitsOu(endroits) {
  * La valeur de la case « Toute la facture » : lue sur une rangée de la vue qui la reprend (d'où vient = facture, cadre « Chantier » ou rien) ; si aucune rangée ne la
  * reprend (toutes les lignes ont un choix plus proche), la réponse posée par une personne, sinon le cadre « Chantier » lu sur la fiche, sinon « à choisir ».
  * `vient` : 'facture' (posée à l'étape) | 'cadre_chantier' | 'rien'.
+ * Ce n'est PAS la règle d'héritage : la vue v_affectation_lignes donne déjà la réponse de toute la facture sur chaque rangée qui la reprend. Les deux replis ne servent
+ * que quand aucune rangée ne la reprend (chaque ligne a un choix plus bas) ; ils lisent ce qui est posé, sans rien déduire. À remplacer par une colonne de la vue
+ * (`.github/A-FAIRE.md` : « exposer la réponse de toute la facture dans une vue »). Les trois cas sont verrouillés par le test AF3b.3b.
  */
 export function valeurFacture(lignes, endroitFacture, chantierIdCadre) {
   const r = (lignes ?? []).find((x) => ['facture', 'cadre_chantier', 'rien'].includes(x.ou_vient_de));
@@ -36,8 +39,9 @@ export function valeurFacture(lignes, endroitFacture, chantierIdCadre) {
 export function etatCaseFacture(v) {
   return { reponse: v.reponse, chantier_id: v.chantier_id, style: v.reponse === 'a_choisir' ? 'afaire' : 'ici' };
 }
+/** Un bon dont le choix ne s'applique à aucune ligne (`endroit_existe === false`, bon plus sur la facture) se lit « comme au-dessus » : son choix est dit sous le tableau. */
 export function etatCaseBon(endroitBon, vFacture) {
-  if (endroitBon && endroitBon.reponse !== 'comme_au_dessus') return { reponse: endroitBon.reponse, chantier_id: endroitBon.chantier_id ?? null, style: 'ici', propre: true };
+  if (endroitBon && endroitBon.reponse !== 'comme_au_dessus' && endroitBon.endroit_existe !== false) return { reponse: endroitBon.reponse, chantier_id: endroitBon.chantier_id ?? null, style: 'ici', propre: true };
   return { reponse: vFacture.reponse, chantier_id: vFacture.chantier_id, style: vFacture.reponse === 'a_choisir' ? 'afaire' : 'dessus', propre: false };
 }
 
@@ -62,18 +66,19 @@ export function groupesEtape(lignes, bons) {
 export const partsDeLigne = (lignes, ligneId) => (lignes ?? []).filter((x) => x.rangee === 'ligne' && String(x.ligne_id) === String(ligneId));
 
 /**
- * Le rond « Chantiers » : part du montant HT dont la destination n'est pas « à choisir », arrondie en dessous ; 100 seulement s'il ne reste rien, sinon 99 au plus.
- * `pct` null si aucun montant n'est lu (l'écran dit « – ⓘ »). `complet` : plus rien à choisir.
+ * Le rond « Chantiers » : part du montant HT dont la destination n'est pas « à choisir » (somme des `part_montant_ht`, avec leur signe : une remise en ligne
+ * négative compte en moins, comme sur la facture), arrondie en dessous et bornée entre 0 et 99 tant qu'il reste quelque chose ; 100 seulement s'il ne reste rien.
+ * `pct` null si aucun montant n'est lu ou si le total n'est pas positif (l'écran dit « – ⓘ »). `complet` : plus rien à choisir.
  */
 export function pourcentageChantiers(lignes) {
   const rangs = lignes ?? [];
   const reste = rangs.some((x) => x.ou === 'a_choisir');
   const montants = rangs.filter((x) => num(x.part_montant_ht) !== null);
-  const total = montants.reduce((s, x) => s + Math.abs(num(x.part_montant_ht)), 0);
-  if (!montants.length || total === 0) return { pct: null, complet: rangs.length > 0 && !reste };
+  const total = montants.reduce((s, x) => s + num(x.part_montant_ht), 0);
+  if (!montants.length || !(total > 0)) return { pct: null, complet: rangs.length > 0 && !reste };
   if (!reste) return { pct: 100, complet: true };
-  const fait = montants.filter((x) => x.ou !== 'a_choisir').reduce((s, x) => s + Math.abs(num(x.part_montant_ht)), 0);
-  return { pct: Math.min(99, Math.floor((fait / total) * 100)), complet: false };
+  const fait = montants.filter((x) => x.ou !== 'a_choisir').reduce((s, x) => s + num(x.part_montant_ht), 0);
+  return { pct: Math.max(0, Math.min(99, Math.floor((fait / total) * 100))), complet: false };
 }
 
 /**
@@ -95,7 +100,7 @@ export function resteAChoisir(lignes) {
 /** Les choix faits plus bas (bon ou ligne, hors « Comme au-dessus »), sur un endroit encore présent : leurs clés ('bon:<numéro>', 'ligne:<id>'). */
 export function choixPlusBas(endroits) {
   return (endroits ?? []).filter((e) => (!e.question || e.question === 'ou') && (e.niveau === 'bon' || e.niveau === 'ligne') && e.reponse !== 'comme_au_dessus' && e.endroit_existe !== false)
-    .map((e) => (e.niveau === 'bon' ? `bon:${e.bon_numero}` : `ligne:${e.ligne_id}`));
+    .map((e) => (e.niveau === 'bon' ? `bon:${String(e.bon_numero ?? '').trim()}` : `ligne:${e.ligne_id}`));
 }
 /** Les choix posés sur un bon qui n'est plus sur la facture (lecture seule, une ligne sous le tableau). */
 export const choixOrphelins = (endroits) => (endroits ?? []).filter((e) => (!e.question || e.question === 'ou') && e.niveau === 'bon' && e.reponse !== 'comme_au_dessus' && e.endroit_existe === false);
@@ -133,7 +138,7 @@ export const entreesFixes = (niveau) => [niveau === 'facture' ? 'a_choisir' : 'c
 /** Le corps de l'action affecter_facture (question « Où »). `ordreVu` : l'ordre lu de CET endroit (vide si rien n'était posé) ; `chantierIdVu` : le cadre lu (toute la facture). */
 export function corpsAffectation({ factureId, niveau, bonNumero = null, reponse, chantierId = null, ordreVu = null, chantierIdVu = null }) {
   const corps = { facture_id: factureId, question: 'ou', niveau, reponse, ordre_vu: Number.isSafeInteger(ordreVu) && ordreVu > 0 ? ordreVu : null };
-  if (niveau === 'bon') corps.bon_numero = String(bonNumero);
+  if (niveau === 'bon') corps.bon_numero = String(bonNumero ?? '').trim();
   if (reponse === 'chantier') corps.chantier_id = chantierId;
   if (niveau === 'facture') corps.chantier_id_vu = chantierIdVu ?? null;
   return corps;
@@ -141,3 +146,9 @@ export function corpsAffectation({ factureId, niveau, bonNumero = null, reponse,
 
 /** Pourquoi les cases sont grisées (refus que la porte ferait) : 'facture_refusee' (rejetée), 'facture_archivee', ou null. */
 export const blocageAffectation = (f) => (f?.statut === 'refusee' ? 'facture_refusee' : f?.archivee_le ? 'facture_archivee' : null);
+
+/** La case qui porte la ligne `ligneId` dans les groupes de l'étape : 'bon:<numéro>' si la ligne est dans un bon, sinon 'facture' (« Reste » surligne cette rangée). */
+export function caseDeLaLigne(groupes, ligneId) {
+  for (const g of groupes ?? []) if (g.type === 'bon' && g.lignes.some((x) => String(x.l.id) === String(ligneId))) return `bon:${String(g.numero ?? '').trim()}`;
+  return 'facture';
+}

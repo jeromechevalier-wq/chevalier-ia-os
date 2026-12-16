@@ -43,7 +43,8 @@ const NOMS = ['Sac de mortier 25 kg', 'Treillis soudé', 'Parpaing 20', 'Isolant
 const lignesDe = (id, n) => Array.from({ length: n }, (_, i) => ({ id: `${id}-l${i + 1}`, facture_id: id, position: i + 1, reference_fournisseur: `R-${i + 1}`, designation: NOMS[i] ?? `Ligne ${i + 1}`,
   quantite: i === 12 ? 1 : 10, unite: i === 12 ? null : 'u', prix_unitaire_ht: i === 12 ? 100 : 10, remise_pct: 0, montant_ht: 100, taux_tva: 20 }));
 
-/** Les factures du jeu d'essai : af1 (5 bons, 12 lignes + 1 hors bon), af2 (sans bon lisible), af3 (sans ligne), af4 (rejetée), af5 (agence choisie, cadre « Chantier » = chantier A). */
+/** Les factures du jeu d'essai : af1 (5 bons, 12 lignes + 1 hors bon), af2 (sans bon lisible), af3 (sans ligne), af4 (rejetée), af5 (acceptée, cadre « Chantier » = chantier A),
+ * af6 (aucun montant lu : le rond « Chantiers » dit « – ⓘ »). */
 function factures() {
   const modele = listeComplete().find((f) => f.id === 'a1');
   const { chantiers: _c, etablissements_fournisseur: _e, ...m } = modele;
@@ -52,17 +53,20 @@ function factures() {
     extraction: { ...m.extraction, fournisseur: { ...m.extraction.fournisseur, nom: 'Fournisseur A' }, numero: `F-${id}`, montant_ht: 1300, montant_tva: 260, montant_ttc: 1560, lignes_lues: Array(13).fill(100), bons: BONS, ...ext }, ...o });
   return [avec('af1'), avec('af2', {}, { bons: [] }), avec('af3', { montant_ht: 100, montant_tva: 20, montant_ttc: 120, lignes_somme_ht: null, lignes_etat: 'non_lues' }, { lignes_lues: [], bons: [], montant_ht: 100, montant_tva: 20, montant_ttc: 120 }),
     avec('af4', { statut: 'refusee', motif_refus: 'Doublon d’une facture déjà reçue.', date_decision: '2026-12-10T09:00:00Z', decide_par: 'personne@exemple.test' }),
-    avec('af5', { statut: 'acceptee', chantier_id: A, date_decision: '2026-12-10T09:00:00Z', decide_par: 'personne@exemple.test' })];
+    avec('af5', { statut: 'acceptee', chantier_id: A, date_decision: '2026-12-10T09:00:00Z', decide_par: 'personne@exemple.test' }),
+    avec('af6', { montant_ht: null, montant_tva: null, lignes_somme_ht: null }, { bons: [], lignes_lues: [null, null], montant_ht: null, montant_tva: null })];
 }
-const LIGNES = { af1: lignesDe('af1', 13), af2: lignesDe('af2', 13), af3: [], af4: lignesDe('af4', 13), af5: lignesDe('af5', 13) };
+const LIGNES = { af1: lignesDe('af1', 13), af2: lignesDe('af2', 13), af3: [], af4: lignesDe('af4', 13), af5: lignesDe('af5', 13), af6: lignesDe('af6', 2).map((l) => ({ ...l, montant_ht: null })) };
+// L'agence de « Fournisseur A » (SIRET lu sur le modèle) : seulement avec l'option `agences` (sinon « Accepter » reste grisé, agence à choisir).
+const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null });
 
-/** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises }. */
+/** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; });
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
-    const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {} };
+    const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -101,9 +105,21 @@ async function poserFauxReseau(page, options = {}) {
         if (select === 'id,extraction') return liste(faux.factures.filter((f) => f.statut === 'a_valider').map((f) => ({ id: f.id, extraction: f.extraction })));
         return liste(l.map(({ extraction, ...r }) => (select.includes('extraction') ? { extraction, ...r } : r)));
       }
-      if (u.pathname === '/rest/v1/chantiers') { const id = eq(u, 'id'); return liste(faux.chantiers.filter((c) => !id || c.id === id)); }
+      if (u.pathname === '/rest/v1/chantiers') { if (faux.chantiersEnPanne) return rep({ message: 'panne' }, 500); const id = eq(u, 'id'); return liste(faux.chantiers.filter((c) => !id || c.id === id)); }
       if (u.pathname === '/rest/v1/lignes_facture') return liste(faux.lignes[eq(u, 'facture_id')] ?? []);
-      if (u.pathname === '/rest/v1/etablissements_fournisseur' || u.pathname === '/rest/v1/fournisseurs') return liste([]);
+      if (u.pathname === '/rest/v1/etablissements_fournisseur') return liste(agences ?? []);
+      if (u.pathname === '/rest/v1/fournisseurs') return liste([]);
+      // « Créer un chantier » (fenêtre « Nouveau chantier ») et « Accepter » : la porte de la base, comme le ferait le serveur.
+      if (u.pathname === '/action/creer_chantier' && init.method === 'POST') {
+        const id = '00000009-0000-4000-8000-00000000000c';
+        faux.chantiers.push({ id, nom: corps.nom, client: corps.client ?? null, adresse: corps.adresse ?? null, statut: corps.statut ?? 'en_preparation', code: 'CH-9', archive: false });
+        return rep({ ok: true, chantier_id: id });
+      }
+      if (u.pathname === '/action/accepter_facture' && init.method === 'POST') {
+        const f = faux.factures.find((x) => x.id === corps.facture_id);
+        Object.assign(f, { statut: 'acceptee', chantier_id: corps.chantier_id ?? null, etablissement_id: corps.etablissement_id, date_decision: '2026-12-16T10:00:00Z', decide_par: 'personne@exemple.test' });
+        return rep({ ok: true });
+      }
       if (u.pathname === '/rest/v1/v_reprise_reouverture') { const r = faux.reprises[eq(u, 'facture_id')]; return liste(r ? [r] : []); }
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
       if (u.pathname === '/rest/v1/v_affectation_endroits' || u.pathname === '/rest/v1/v_affectation_lignes') {
@@ -136,7 +152,7 @@ async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, ...options });
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 
@@ -213,15 +229,29 @@ test('AF3b.4 le menu d’une case : chercher, « ↺ Comme au-dessus », « Aucu
   const menu = page.locator('[data-role="menu-case"]');
   await expect(menu.locator('[data-role="chercher-chantier"]')).toHaveAttribute('placeholder', 'Chercher un chantier');
   await expect(menu.getByRole('option')).toHaveText(['↺ Comme au-dessus : à choisir', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D']);
+  await expect(menu).not.toContainText('null'); // relecture Fable : `replaceChildren` écrivait « null » à la place des absents
   await expect(menu.locator('[data-role="creer-chantier"]')).toHaveCount(0);
+  // Clavier : flèche bas depuis la recherche, puis entre les entrées ; flèche haut revient à la recherche.
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('option').first()).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('option').nth(1)).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowUp');
+  await expect(menu.locator('[data-role="chercher-chantier"]')).toBeFocused();
   await capturer(page, 'AF3b-4-menu-bon', etape(page).locator('tr[data-bon="8812"]'));
   await menu.locator('[data-role="chercher-chantier"]').fill('b');
   await expect(menu.getByRole('option')).toHaveText(['chantier B']);
+  await expect(menu).not.toContainText('null');
+  await menu.locator('[data-role="chercher-chantier"]').fill('zzz');
+  await expect(menu).toContainText('Aucun chantier trouvé.');
+  await expect(menu).not.toContainText('null');
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
   await caseFacture(page).click();
   await expect(page.locator('[data-role="menu-case"]').getByRole('option')).toHaveText(['À choisir', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D']);
   await expect(page.locator('[data-role="menu-case"] [data-role="creer-chantier"]')).toHaveText('+ Créer un chantier');
+  await expect(page.locator('[data-role="menu-case"]')).not.toContainText('null');
   expect(await affectations(page)).toEqual([]); // ouvrir un menu n'écrit rien
 });
 
@@ -264,7 +294,7 @@ test('AF3b.6 AF3b.7 un autre chantier sur un bon : ses lignes le suivent, « 1 c
   expect(await page.evaluate(() => window.__faux.endroits.filter((e) => e.bon_numero === '8812').length)).toBe(0);
 });
 
-test('AF3b.9 AF3b.10 le rond « Chantiers » en pourcentage du montant (99 % au plus) ; « Reste : N lignes à choisir » défile jusqu’à la première et la surligne', async ({ page }) => {
+test('AF3b.9 AF3b.10 le rond « Chantiers » en pourcentage du montant (99 % au plus) ; « Reste : N lignes à choisir » défile jusqu’à la case qui porte la première et la surligne', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 13 lignes à choisir');
   await ouvrirEtape(page);
@@ -273,12 +303,17 @@ test('AF3b.9 AF3b.10 le rond « Chantiers » en pourcentage du montant (99 % au 
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 10 lignes à choisir');
   await page.evaluate(() => window.scrollTo(0, 0));
   await ronds(page).locator('[data-role="reste"]').click();
-  const premiere = etape(page).locator('tr[data-etape-cle="ligne:af1-l4"]');
-  await expect(premiere).toHaveClass(/etape-surligne/);
-  await expect(premiere).toBeInViewport();
-  await capturer(page, 'AF3b-10-reste-surligne', premiere, 'center');
+  // La première ligne à choisir (af1-l4) est dans le BL 8813 : c'est la rangée de ce bon (sa case) qui est surlignée, comme sur le dessin v2-2a.
+  const bon = etape(page).locator('tr[data-bon="8813"]');
+  await expect(bon).toHaveClass(/etape-surligne/);
+  await expect(bon).toBeInViewport();
+  await expect(etape(page).locator('tr[data-etape-cle="ligne:af1-l4"]')).not.toHaveClass(/etape-surligne/);
+  await capturer(page, 'AF3b-10-reste-surligne', bon, 'center');
   for (const n of ['8813', '8817', '8820', '8824']) await choisir(page, caseBon(page, n), 'Aucun chantier');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('92 %'); // la ligne hors bon (100 €) reste à choisir
+  // Elle n'a pas de bon : « Reste » surligne alors « Toute la facture ».
+  await ronds(page).locator('[data-role="reste"]').click();
+  await expect(etape(page).locator('[data-role="toute-la-facture"]')).toHaveClass(/etape-surligne/);
   await choisir(page, caseFacture(page), 'Stock');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('2 · Chantiers 100 % ✓');
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveCount(0);
@@ -288,7 +323,14 @@ test('AF3b.11 le cadre « Chantier » du haut dit la destination ; plusieurs : �
   await ouvrirFiche(page, 'af1');
   const cadre = page.locator('[data-cadre="chantier"]');
   await expect(cadre.locator('[data-role="champ-cadre"]')).toHaveCount(0); // plus de champ pour choisir
-  await expect(cadre.locator('[data-role="chantier-destination"]')).toHaveText('À choisir');
+  await expect(cadre.locator('[data-role="chantier-destination"]')).toHaveText('À choisir · voir l\'étape Chantiers');
+  // Le lien ouvre l'étape et y descend.
+  await cadre.locator('[data-action="voir-etape"]').click();
+  await expect(etape(page)).toBeVisible();
+  await expect(etape(page).locator('h2')).toBeInViewport();
+  await capturer(page, 'AF3b-11-voir-etape');
+  await ronds(page).locator('[data-rond="chantiers"]').click();
+  await capturer(page, 'AF3b-11-cadre-a-choisir', page.locator('[data-role="etape-ronds"]'));
   await ouvrirEtape(page);
   await choisir(page, caseFacture(page), 'Stock');
   await choisir(page, caseBon(page, '8812'), 'chantier B');
@@ -343,6 +385,10 @@ test('AF3b.21 deux personnes sur la même facture : « Cette facture vient de ch
 
 test('AF3b.23 reprise : après une réouverture, « Avant la réouverture : chantier A · Reprendre » sous « Toute la facture » enregistre ce chantier', async ({ page }) => {
   await ouvrirFiche(page, 'af1', { reprises: { af1: { facture_id: 'af1', chantier_id: CHANTIERS[0].id, etablissement_id: null } } });
+  // Répétée dans le cadre « Chantier » du haut (étape fermée) : la reprise ne se perd pas si personne n'ouvre l'étape.
+  const haut = page.locator('[data-cadre="chantier"] [data-role="reprise-chantier-haut"]');
+  await expect(haut).toHaveText('Avant la réouverture : chantier A · Reprendre');
+  await capturer(page, 'AF3b-23-reprise-cadre-haut', page.locator('[data-role="etape-ronds"]'));
   await ouvrirEtape(page);
   const reprise = etape(page).locator('[data-role="reprise-chantier"]');
   await expect(reprise).toHaveText('Avant la réouverture : chantier A · Reprendre');
@@ -350,6 +396,7 @@ test('AF3b.23 reprise : après une réouverture, « Avant la réouverture : chan
   await reprise.locator('[data-action="reprendre-chantier"]').click();
   await expect(caseFacture(page)).toContainText('chantier A');
   await expect(reprise).toHaveCount(0);
+  await expect(haut).toHaveCount(0);
   expect((await affectations(page)).at(-1)).toMatchObject({ niveau: 'facture', reponse: 'chantier', chantier_id: A });
 });
 
@@ -365,4 +412,68 @@ test('AF3b cas d’erreur et repli : lecture en panne (« Réessayer », le rest
   await page.evaluate(() => { window.__faux.vuesAbsentes = true; location.hash = '#/achatsfactures/examiner/af2'; });
   await expect(page.locator('[data-cadre="chantier"] [data-role="champ-cadre"]')).toBeVisible();
   await expect(ronds(page)).toHaveCount(0);
+});
+
+test('AF3b.11b liste des chantiers illisible : le nom du chantier devient « – ⓘ » avec sa raison, jamais « Chantier inconnu »', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { endroits: [{ facture_id: 'af1', question: 'ou', niveau: 'facture', bon_numero: null, ligne_id: null, ordre: 3, reponse: 'chantier', chantier_id: A, parts: null, origine: 'personne' }], chantiersEnPanne: true });
+  await ouvrirEtape(page);
+  const manque = caseFacture(page).locator('[data-role="donnee-manquante"] [data-role="info"]');
+  await expect(manque).toHaveAttribute('aria-label', /La liste des chantiers n'a pas pu être lue\./);
+  await expect(etape(page)).not.toContainText('Chantier inconnu');
+});
+
+test('AF3b.2b menu de la facture sans ligne et du dernier bon : rien n’est rogné, la dernière entrée se voit', async ({ page }) => {
+  await ouvrirFiche(page, 'af3');
+  await ouvrirEtape(page);
+  await caseFacture(page).click();
+  const menu = page.locator('[data-role="menu-case"]');
+  await expect(menu.locator('[data-role="creer-chantier"]')).toBeInViewport({ ratio: 1 });
+  await capturer(page, 'AF3b-2b-menu-sans-ligne', etape(page));
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af1'; });
+  await ouvrirEtape(page);
+  await caseBon(page, '8824').click();
+  await expect(menu.getByRole('option').last()).toBeInViewport({ ratio: 1 });
+  await capturer(page, 'AF3b-2b-menu-dernier-bon', etape(page).locator('tr[data-bon="8824"]'));
+});
+
+test('AF3b.9b sans montant lu : le « – ⓘ » est À CÔTÉ du rond (un clic donne la raison, il n’ouvre pas l’étape)', async ({ page }) => {
+  await ouvrirFiche(page, 'af6');
+  const bouton = ronds(page).locator('[data-rond="chantiers"]');
+  await expect(bouton.locator('[data-role="info"]')).toHaveCount(0); // jamais un bouton dans un bouton
+  const info = ronds(page).locator('.etape-rond-manque [data-role="info"]');
+  await expect(info).toHaveAttribute('aria-label', /Pas de montant lu sur cette facture/);
+  await info.click();
+  await expect(etape(page)).toHaveCount(0);
+  await bouton.click();
+  await expect(etape(page)).toBeVisible();
+});
+
+test('AF3b.4b « Créer un chantier » de bout en bout : la fenêtre crée le chantier, il est posé sur toute la facture', async ({ page }) => {
+  await ouvrirFiche(page, 'af1');
+  await ouvrirEtape(page);
+  await caseFacture(page).click();
+  await page.locator('[data-role="menu-case"] [data-role="creer-chantier"]').click();
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre.getByRole('heading', { name: 'Nouveau chantier' })).toBeVisible();
+  await fenetre.locator('[data-champ="nom"]').fill('chantier F');
+  await fenetre.getByRole('button', { name: 'Créer le chantier' }).click();
+  await expect(fenetre).toHaveCount(0);
+  await expect(caseFacture(page)).toContainText('chantier F');
+  const creation = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/creer_chantier').map((a) => a.corps.nom));
+  expect(creation).toEqual(['chantier F']);
+  expect((await affectations(page)).at(-1)).toMatchObject({ niveau: 'facture', reponse: 'chantier', chantier_id: '00000009-0000-4000-8000-00000000000c' });
+});
+
+test('AF3b.23b « Accepter » avec l’étape : la décision n’envoie plus de chantier ; après la décision, « Chantier : » dit la destination de l’étape', async ({ page }) => {
+  const siret = listeComplete().find((f) => f.id === 'a1').extraction?.fournisseur?.siret;
+  await ouvrirFiche(page, 'af1', { agences: [AGENCE(String(siret ?? '').replace(/\D/g, ''))] });
+  await ouvrirEtape(page);
+  await choisir(page, caseFacture(page), 'chantier B');
+  await page.locator('[data-action="accepter"]').click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  const corps = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/accepter_facture').map((a) => a.corps));
+  expect(corps).toHaveLength(1);
+  expect(corps[0].chantier_id ?? null).toBeNull();
+  await expect(page.locator('[data-role="chantier-decide"]')).toContainText('Chantier : chantier B');
 });

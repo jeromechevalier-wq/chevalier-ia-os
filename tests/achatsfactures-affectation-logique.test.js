@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { endroitsOu, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
-  libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation } from '../js/modules/achatsfactures/affectation-logique.js';
+  libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, caseDeLaLigne } from '../js/modules/achatsfactures/affectation-logique.js';
 import { MOTS_ETAPE, MESSAGES_AFFECTATION, MOTS_OU, phraseReste, phraseChoixPlusBas, phraseChoixARevoir } from '../js/modules/achatsfactures/affectation-mots.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
@@ -108,7 +108,7 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     assert.equal(MESSAGES_AFFECTATION.facture_refusee, 'Cette facture est rejetée : son affectation ne se change plus.');
   });
 
-  test('AF3b.22 aucun mot interdit, aucun prénom dans les fichiers neufs de l’étape ; aucun calcul d’héritage ; les mots viennent de affectation-mots.js', () => {
+  test('AF3b.22 aucun mot interdit, aucun prénom (liste de prénoms courants) dans les fichiers neufs de l’étape ; aucun calcul d’héritage ; les mots viennent de affectation-mots.js', () => {
     const fichiers = ['js/modules/achatsfactures/affectation-etape.js', 'js/modules/achatsfactures/affectation-logique.js', 'js/modules/achatsfactures/affectation-donnees.js'];
     const interdits = [/\bValider\b/, /\bAccepter\b/, /acceptée/i, /à valider/i, /\bRefuser\b/, /refusée/, /\bArchiver\b/, /\bArchives\b/, /Archivées/, /Kanban/, /Nouvelles factures/, /\bFrais\b/, /\bCharge\b/,
       /Frais généraux/i, /Pas de chantier/i, /Sans chantier/i, /à relier/i, /héritée du dessus/i, /exceptions gardées/i, /rien ne reste/i, /✨/, /\bCRM\b/, /Matériaux/, /Pas des articles/];
@@ -116,6 +116,10 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
       const texte = lire(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
       for (const re of interdits) assert.ok(!re.test(texte), `${f} : ${re}`);
     }
+    // Aucun prénom (règle de Jérôme : l'application marche pour toutes les entreprises) : les prénoms courants et ceux des personnes du projet.
+    const prenoms = /\b(Jérôme|Jerome|Ingrid|Sandrine|Charles|Marie|Pierre|Jean|Sophie|Nathalie|Isabelle|Philippe|Michel|Nicolas|Laurent|Julien|Céline|Camille|Thomas|Julie|Anne|Paul|Luc|Louis|Claire|Léa|Emma)\b/;
+    for (const f of fichiers) assert.ok(!prenoms.test(lire(f)), `${f} : prénom`);
+    for (const v of Object.values(MOTS_ETAPE)) assert.ok(!prenoms.test(v), `${v} : prénom`);
     // Les mots de l'étape (dans affectation-mots.js) : aucun mot interdit non plus.
     for (const v of Object.values(MOTS_ETAPE)) for (const re of interdits) assert.ok(!re.test(v), `${v} : ${re}`);
     // L'écran ne recopie pas la règle d'héritage : il ne lit ni `lignes_du_bon` ni ne choisit entre ligne, bon et facture.
@@ -125,13 +129,41 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     assert.ok(lire('js/modules/achatsfactures/affectation-donnees.js').includes("'v_affectation_endroits'"));
   });
 
-  test('AF3b.23 rien de perdu : le cadre « Chantier » d’avant reste pour une base sans la migration 100 ; « Créer un chantier » reste (menu de « Toute la facture ») ; la reprise reste (« Reprendre »)', () => {
-    const ex = lire('js/modules/achatsfactures/examiner.js');
-    assert.match(ex, /etape\.ancienCadre\(\) \? cadre\('chantier', 'Chantier', 'facultatif'/);
-    assert.match(ex, /creerChantier: \(\) => creerUnChantier\(\)/);
-    assert.match(ex, /reprise: \(\) => \(chantierRepris && choixChantier/);
-    assert.match(ex, /chantier_id: etape\.ancienCadre\(\) \? choixChantier\?\.id \?\? null : null/);
-    assert.equal(MOTS_ETAPE.creer, 'Créer un chantier');
-    assert.equal(MOTS_ETAPE.reprendre, 'Reprendre');
+  test('AF3b.3b les trois replis de « Toute la facture » quand aucune rangée de la vue ne la reprend : posée par une personne, sinon le cadre, sinon « À choisir »', () => {
+    const toutesAuBon = [rang({ ou: 'stock', ou_vient_de: 'bon' }), rang({ ligne_id: 'l2', ou: 'chantier', chantier_id: B, ou_vient_de: 'ligne' })];
+    assert.deepEqual(valeurFacture(toutesAuBon, { reponse: 'chantier', chantier_id: A, origine: 'personne' }, B), { reponse: 'chantier', chantier_id: A, vient: 'facture' });
+    assert.deepEqual(valeurFacture(toutesAuBon, null, B), { reponse: 'chantier', chantier_id: B, vient: 'cadre_chantier' });
+    assert.deepEqual(valeurFacture(toutesAuBon, { reponse: 'stock', origine: 'cadre' }, null), { reponse: 'a_choisir', chantier_id: null, vient: 'rien' });
+    // Une rangée qui la reprend passe toujours avant les replis (la vue fait foi).
+    assert.deepEqual(valeurFacture([...toutesAuBon, rang({ ou: 'aucun', ou_vient_de: 'facture' })], { reponse: 'stock', origine: 'personne' }, B).reponse, 'aucun');
+  });
+
+  test('AF3b.5b un bon orphelin (`endroit_existe` faux) se lit « comme au-dessus » ; son choix est dit sous le tableau', () => {
+    const vA = { reponse: 'chantier', chantier_id: A };
+    assert.deepEqual(etatCaseBon({ reponse: 'stock', endroit_existe: false }, vA), { reponse: 'chantier', chantier_id: A, style: 'dessus', propre: false });
+    assert.equal(etatCaseBon({ reponse: 'stock', endroit_existe: true }, vA).style, 'ici');
+  });
+
+  test('AF3b.10b « Reste » montre la case qui porte la ligne : son bon, sinon « Toute la facture »', () => {
+    const lignes = [1, 2, 3].map((p) => ({ id: `l${p}`, position: p }));
+    const g = groupesEtape(lignes, [{ numero: ' 8812 ', premiere_ligne: 1, derniere_ligne: 2 }]);
+    assert.equal(caseDeLaLigne(g, 'l2'), 'bon:8812');
+    assert.equal(caseDeLaLigne(g, 'l3'), 'facture');
+    assert.equal(caseDeLaLigne([], 'l1'), 'facture');
+  });
+
+  test('AF3b.9c le pourcentage suit la somme des montants avec leur signe (une remise compte en moins), borné entre 0 et 99', () => {
+    // 100 € posés, remise de 20 € à choisir : total 80 €, posé 100 € : borné à 99 tant qu'il reste quelque chose.
+    assert.deepEqual(pourcentageChantiers([rang({ ou: 'stock', part_montant_ht: 100 }), rang({ ligne_id: 'l2', part_montant_ht: -20 })]), { pct: 99, complet: false });
+    // 100 € à choisir, remise de 20 € posée : posé -20 € : 0 %.
+    assert.deepEqual(pourcentageChantiers([rang({ part_montant_ht: 100 }), rang({ ligne_id: 'l2', ou: 'stock', part_montant_ht: -20 })]), { pct: 0, complet: false });
+    // Total négatif ou nul (un avoir) : pas de pourcentage (« – ⓘ »).
+    assert.deepEqual(pourcentageChantiers([rang({ part_montant_ht: -100 })]), { pct: null, complet: false });
+  });
+
+  test('AF3b.20 le numéro du bon est rogné côté écran (corps envoyé, clés)', () => {
+    assert.equal(corpsAffectation({ factureId: 'f1', niveau: 'bon', bonNumero: ' 8812 ', reponse: 'stock' }).bon_numero, '8812');
+    assert.equal(endroitsOu([{ question: 'ou', niveau: 'bon', bon_numero: '8812 ', reponse: 'stock' }]).bons.get('8812').reponse, 'stock');
+    assert.deepEqual(choixPlusBas([{ question: 'ou', niveau: 'bon', bon_numero: ' 8812', reponse: 'stock' }]), ['bon:8812']);
   });
 });

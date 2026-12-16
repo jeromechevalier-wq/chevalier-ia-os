@@ -98,6 +98,9 @@ export const MOTS_ETAPE = Object.freeze({
   reprendre: 'Reprendre',
   avantReouverture: 'Avant la réouverture',
   chantierInconnu: 'Chantier inconnu',
+  listeChantiersIllisible: 'La liste des chantiers n\'a pas pu être lue.',
+  qteAbsente: 'Quantité non lue sur la facture.',
+  ligneSansRangee: 'Cette ligne n\'est pas encore dans la répartition : recharge la page.',
 });
 /** « Reste : N lignes à choisir » (rien quand N = 0). */
 export const phraseReste = (n) => (n > 0 ? `Reste : ${n} ligne${n > 1 ? 's' : ''} à choisir` : '');
