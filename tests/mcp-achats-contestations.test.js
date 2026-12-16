@@ -280,7 +280,7 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
   });
 
   test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 + 1 = 21 outils, plus rechercher_achats en tête, puis les 5 de M16, dans l’ordre', () => {
-    assert.deepEqual(OUTILS_ACHATS.map((o) => o.nom), ['rechercher_achats', 'lister_factures_achat', 'lire_facture_achat', 'lister_chantiers_achat', 'lister_agences_achat', 'valider_facture_achat', 'refuser_facture_achat',
+    assert.deepEqual(OUTILS_ACHATS.map((o) => o.nom), ['rechercher_achats', 'lister_factures_achat', 'lire_facture_achat', 'lister_chantiers_achat', 'lister_agences_achat', 'valider_facture_achat', 'refuser_facture_achat', 'rejeter_facture_achat', 'annuler_rejet_facture_achat',
       'archiver_facture_achat', 'relier_facture_achat_chantier', 'creer_agence_achat', 'ajouter_facture_achat', 'marquer_test_facture_achat', 'demarquer_test_facture_achat',
       'lister_hausses_achat', 'decider_hausse_achat', 'lister_negociations_achat', 'mettre_a_negocier_facture_achat', 'noter_contact_negociation_achat', 'noter_suivi_negociation_achat', 'noter_resultat_negociation_achat',
       'accepter_prix_facture_achat', 'surcout_fournisseurs_achat',
@@ -297,6 +297,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'lire_erreurs_connues', 'creer_erreur_connue', 'rattacher_ecart_erreur', 'noter_correctif_erreur', 'classer_erreur_sans_suite', 'rouvrir_erreur',
       // 107 (R-C1) : acquitter un écart, prendre en compte une erreur revenue (deux outils, Jérôme seul).
       'acquitter_ecart_lecture', 'prendre_en_compte_erreur',
+      // 112 : l'ordre en bloc « Traitée » par l'assistant (trois outils, Jérôme seul).
+      'essayer_ordre_traitee_achat', 'lancer_ordre_traitee_achat', 'annuler_ordre_traitee_achat',
       // 078 (N1) : les contacts d'un fournisseur, ajoutés à la fin.
       'lister_contacts_fournisseur_achat', 'ajouter_contact_fournisseur_achat', 'modifier_contact_fournisseur_achat', 'retirer_contact_fournisseur_achat',
       // 079 (N2) : noter un appel, annuler un contact, ajoutés à la fin.
