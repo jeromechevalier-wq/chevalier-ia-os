@@ -85,7 +85,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   function montrerBandeau(b) {
     cacherBandeau();
     bandeau = b;
-    minuteurBandeau = setTimeout(() => { bandeau = null; minuteurBandeau = null; redessiner(); }, DUREE_BANDEAU);
+    // À l'échéance, seul le bandeau part : pas de nouveau dessin (un menu ouvert ou une saisie en cours restent tels quels).
+    minuteurBandeau = setTimeout(() => { bandeau = null; minuteurBandeau = null; document.querySelector('[data-role="bandeau-partage"]')?.remove(); }, DUREE_BANDEAU);
   }
   /** « Avant la réouverture : <chantier> · Reprendre » tant que toute la facture est « À choisir » (sous la case, et répété dans le cadre « Chantier » du haut). */
   function mentionReprise(d, role) {
@@ -205,12 +206,13 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     let partage = null;
     if (niveau === 'ligne' && ligne) {
       const sansQuantite = !(Number(ligne.l.quantite) > 0);
+      const quantiteLue = ligne.l.quantite !== null && ligne.l.quantite !== undefined && ligne.l.quantite !== '' && Number.isFinite(Number(ligne.l.quantite));
       const deja = etatCase?.reponse === 'partage' ? etatCase.nbParts : 0;
       partage = h('div', { class: 'etape-menu-pied' }, h('hr', { class: 'etape-menu-separation' }),
         h('div', { class: 'etape-menu-partage' },
           h('button', { type: 'button', class: 'etape-menu-entree', disabled: sansQuantite, dataset: { role: 'partager-ligne' }, onclick: () => { fermerMenu(); void ouvrirPartage(d, ligne, etatCase); } },
             deja ? phraseModifierPartage(deja) : MOTS_ETAPE.partager),
-          sansQuantite ? iconeInfo(MOTS_ETAPE.partageSansQuantite, MOTS_ETAPE.partager) : null));
+          sansQuantite ? iconeInfo(quantiteLue ? MOTS_ETAPE.partageQuantiteNulle : MOTS_ETAPE.partageSansQuantite, MOTS_ETAPE.partager) : null));
     }
     const menu = h('div', { class: 'etape-menu', role: 'dialog', 'aria-label': 'Où va la dépense', dataset: { role: 'menu-case' } }, ...[recherche, liste, partage].filter(Boolean));
     const dehors = (e) => { if (!menu.contains(e.target) && !zone.contains(e.target)) fermerMenu(); };
@@ -260,6 +262,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const endroit = niveau === 'facture' ? p.facture : niveau === 'bon' ? p.bons.get(String(numeroBon)) : p.lignes.get(String(ligneId));
     const cle = niveau === 'facture' ? 'facture' : niveau === 'bon' ? `bon:${numeroBon}` : `ligne:${ligneId}`;
     const partageAvant = niveau === 'ligne' && endroit?.reponse === 'partage' && Array.isArray(endroit.parts) ? endroit.parts : null;
+    // Un partage déjà « à refaire » (il ne faisait plus la quantité) ne se remet pas : le bandeau le dit, sans « Annuler ».
+    const partageARevoir = Boolean(partageAvant && partsDeLigne(lignes, ligneId)[0]?.partage_a_revoir);
     cacherBandeau();
     // Un geste sur une ligne garde son bon ouvert (sinon « ↺ Comme au-dessus » sur sa seule ligne différente le replierait sous les yeux de la personne).
     if (niveau === 'ligne') { const g = groupesDe(d).find((x) => x.type !== 'autres' && x.lignes.some((y) => String(y.l.id) === String(ligneId))); if (g) detail.set(cleGroupe(g), true); }
@@ -273,7 +277,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     enCours = null;
     if (refus && !depuisFenetre) erreurGeste = refus;
     if (!refus && partageAvant && reponse !== 'partage' && !annulation) {
-      montrerBandeau({ texte: phraseBandeauPartage(designation || MOTS_ETAPE.unePart), ligneId, lignePosition, designation, parts: partageAvant });
+      montrerBandeau({ texte: phraseBandeauPartage(designation || MOTS_ETAPE.ligneSansNom), ligneId, lignePosition, designation, parts: partageAvant, annulable: !partageARevoir });
     }
     await charger(d.f, { silencieux: true });
     if (refus && depuisFenetre) throw new Error(refus);
@@ -297,7 +301,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const endroit = poses().lignes.get(String(l.id));
     const ouverts = chantiersOuverts(d.chantiers).map((c) => ({ id: c.id, libelle: libelleChantier(c) }));
     await fenetrePartage({
-      designation: l.designation || MOTS_ETAPE.unePart, quantite, unite: l.unite,
+      designation: l.designation || MOTS_ETAPE.ligneSansNom, quantite, unite: l.unite,
       partsPosees: endroit?.reponse === 'partage' ? endroit.parts : null,
       destination: etatCase && etatCase.reponse !== 'partage' ? codeDestination(etatCase.reponse, etatCase.chantier_id) : null,
       chantiers: ouverts,
@@ -402,7 +406,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
         h('tbody', {}, corps))),
       ...orphelins.map((e) => h('p', { class: 'aide', dataset: { role: 'choix-a-revoir' } }, phraseChoixARevoir(1, e.bon_numero, libelleDestination(e.reponse, e.chantier_id, nomEnTexte(d))))),
       bandeau ? h('div', { class: 'etape-bandeau', role: 'status', dataset: { role: 'bandeau-partage' } }, h('span', {}, bandeau.texte),
-        h('button', { type: 'button', class: 'etape-bandeau-annuler', disabled: enCours !== null, dataset: { action: 'annuler-retrait-partage' }, onclick: () => annulerRetrait(d) }, MOTS_ETAPE.annuler)) : null,
+        bandeau.annulable ? h('button', { type: 'button', class: 'etape-bandeau-annuler', disabled: enCours !== null, dataset: { action: 'annuler-retrait-partage' }, onclick: () => annulerRetrait(d) }, MOTS_ETAPE.annuler) : null) : null,
     ].filter(Boolean)); // `append` écrirait « null » en texte
     return tete;
   }

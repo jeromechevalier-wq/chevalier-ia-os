@@ -206,6 +206,7 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     assert.equal(phraseModifierPartage(3), 'Modifier le partage (3 parts)…');
     assert.equal(MOTS_ETAPE.partager, 'Partager cette ligne en quantités…');
     assert.equal(MOTS_ETAPE.partageSansQuantite, 'Pas de quantité : cette ligne ne peut pas se partager.');
+    assert.equal(MOTS_ETAPE.partageQuantiteNulle, 'Quantité négative ou nulle : cette ligne ne peut pas se partager.');
     assert.equal(MOTS_ETAPE.partageARevoir, 'La quantité de cette ligne a changé : son partage est à refaire.');
   });
 
@@ -269,7 +270,8 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
   test('AF3b.19 le bandeau : « Partage retiré · Ligne « … » » (les mots viennent de affectation-mots.js)', () => {
     assert.equal(phraseBandeauPartage('Sac de mortier 25 kg'), 'Partage retiré · Ligne « Sac de mortier 25 kg »');
     assert.equal(MOTS_ETAPE.annuler, 'Annuler');
-    const etape = lire('js/modules/achatsfactures/affectation-etape.js');
-    assert.ok(/DUREE_BANDEAU = 6000/.test(etape));
+    // Une ligne sans désignation a son propre mot (jamais « ↳ une part »).
+    assert.equal(MOTS_ETAPE.ligneSansNom, 'ligne sans désignation');
+    assert.equal(phraseBandeauPartage(MOTS_ETAPE.ligneSansNom), 'Partage retiré · Ligne « ligne sans désignation »');
   });
 });

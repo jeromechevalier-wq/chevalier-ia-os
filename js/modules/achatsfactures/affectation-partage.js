@@ -26,6 +26,12 @@ export function fenetrePartage({ designation, quantite, unite, partsPosees = nul
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'fenetre' } });
   const ajouter = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'ajouter-part' }, onclick: () => { parts = ajouterPart(parts, quantite); dessiner(); } }, MOTS_ETAPE.ajouterPart);
 
+  // Pendant l'enregistrement, rien ne bouge : champs, « ✕ », « + Ajouter une part », « Annuler » et « Valider le partage » sont grisés.
+  let boutonAnnuler = null;
+  const majOccupe = () => {
+    for (const el of lignes.querySelectorAll('input, select, button')) el.disabled = occupe;
+    if (boutonAnnuler) boutonAnnuler.disabled = occupe;
+  };
   function majTotal() {
     const v = verifierPartage(parts, quantite);
     total.textContent = phraseTotalPartage(fmt(v.somme), fmt(quantite), uniteTexte, v.ok);
@@ -35,6 +41,7 @@ export function fenetrePartage({ designation, quantite, unite, partsPosees = nul
     raison.hidden = !r;
     if (boutonValider) boutonValider.disabled = occupe || !v.ok;
     ajouter.disabled = occupe || parts.length >= PARTS_MAX_ECRAN;
+    majOccupe();
   }
 
   function dessiner() {
@@ -78,14 +85,17 @@ export function fenetrePartage({ designation, quantite, unite, partsPosees = nul
       { libelle: MOTS_ETAPE.validerPartage, valeur: true, style: 'principal', avantFermeture: async () => {
         if (occupe || !verifierPartage(parts, quantite).ok) return false;
         occupe = true; erreur.hidden = true; majTotal();
-        try { await executer(partsPourLaPorte(parts)); } catch (e) {
+        let ok = false;
+        try { ok = (await executer(partsPourLaPorte(parts))) !== false; } catch (e) {
           occupe = false; erreur.textContent = e?.message || MESSAGE_GESTE; erreur.hidden = false; majTotal(); return false;
         }
+        // Rien d'enregistré sans refus (un autre geste en cours, facture devenue rejetée) : la fenêtre reste ouverte et le dit.
+        if (!ok) { occupe = false; erreur.textContent = MESSAGE_GESTE; erreur.hidden = false; majTotal(); return false; }
         return true;
       } },
       { libelle: MOTS_ETAPE.annuler, valeur: null },
     ],
-    auMontage: ({ boutons }) => { boutonValider = boutons[0]; boutonValider.dataset.action = 'valider-partage'; boutons[1].dataset.action = 'annuler-partage-fenetre'; majTotal(); },
+    auMontage: ({ boutons }) => { boutonValider = boutons[0]; boutonAnnuler = boutons[1]; boutonValider.dataset.action = 'valider-partage'; boutonAnnuler.dataset.action = 'annuler-partage-fenetre'; majTotal(); },
   });
   return p.then((v) => (v === true ? true : null));
 }

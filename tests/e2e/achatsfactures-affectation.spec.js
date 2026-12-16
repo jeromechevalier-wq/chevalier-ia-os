@@ -59,7 +59,8 @@ function factures() {
     avec('af6', { montant_ht: null, montant_tva: null, lignes_somme_ht: null }, { bons: [], lignes_lues: [null, null], montant_ht: null, montant_tva: null })];
 }
 // af2 : sa dernière ligne n'a pas de quantité lue (AF3b-2 : elle ne peut pas se partager).
-const LIGNES = { af1: lignesDe('af1', 13), af2: lignesDe('af2', 13).map((l) => (l.position === 13 ? { ...l, quantite: null } : l)), af3: [], af4: lignesDe('af4', 13), af5: lignesDe('af5', 13), af6: lignesDe('af6', 2).map((l) => ({ ...l, montant_ht: null })) };
+// af2 : sa ligne 12 a une quantité lue à 0 (« Quantité négative ou nulle »).
+const LIGNES = { af1: lignesDe('af1', 13), af2: lignesDe('af2', 13).map((l) => (l.position === 13 ? { ...l, quantite: null } : l.position === 12 ? { ...l, quantite: 0 } : l)), af3: [], af4: lignesDe('af4', 13), af5: lignesDe('af5', 13), af6: lignesDe('af6', 2).map((l) => ({ ...l, montant_ht: null })) };
 // L'agence de « Fournisseur A » (SIRET lu sur le modèle) : seulement avec l'option `agences` (sinon « Accepter » reste grisé, agence à choisir).
 const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null });
 
@@ -573,6 +574,11 @@ test('AF3b.16 dernière entrée du menu d’une LIGNE : « Partager cette ligne 
   await caseLigne(page, 'af2-l13').click();
   await expect(menu.locator('[data-role="partager-ligne"]')).toBeDisabled();
   await expect(menu.locator('.etape-menu-partage [data-role="info"]')).toHaveAttribute('aria-label', /Pas de quantité : cette ligne ne peut pas se partager\./);
+  await page.keyboard.press('Escape');
+  // Une quantité lue à 0 : la raison est différente.
+  await caseLigne(page, 'af2-l12').click();
+  await expect(menu.locator('[data-role="partager-ligne"]')).toBeDisabled();
+  await expect(menu.locator('.etape-menu-partage [data-role="info"]')).toHaveAttribute('aria-label', /Quantité négative ou nulle : cette ligne ne peut pas se partager\./);
   expect(await affectations(page)).toEqual([]);
 });
 
@@ -679,7 +685,45 @@ test('AF3b.19 une seule valeur sur une ligne partagée retire le partage : bande
   await fenetre.locator('[data-action="valider-partage"]').click();
   await choisir(page, caseLigne(page, 'af1-l1'), 'Aucun chantier');
   await expect(bandeau).toBeVisible();
-  await expect(bandeau).toHaveCount(0, { timeout: 9000 });
+  await page.waitForTimeout(4000);
+  await expect(bandeau).toBeVisible(); // encore là après 4 secondes
+  // Un menu ouvert avant l'échéance reste ouvert quand le bandeau part (pas de nouveau dessin).
+  await caseBon(page, '8817').click();
+  const menu = page.locator('[data-role="menu-case"]');
+  await expect(menu).toBeVisible();
+  await expect(bandeau).toHaveCount(0, { timeout: 5000 });
+  await expect(menu).toBeVisible();
+});
+
+test('AF3b.17c deux personnes : la ligne change pendant que la fenêtre de partage est ouverte ; elle reste ouverte avec la phrase de la porte, la saisie gardée ; le second clic enregistre', async ({ page }) => {
+  await ouvrirFiche(page, 'af1');
+  await ouvrirEtape(page);
+  await detailler(page, '8812').click();
+  await caseLigne(page, 'af1-l1').click();
+  await page.locator('[data-role="menu-case"] [data-role="partager-ligne"]').click();
+  const fenetre = page.getByRole('dialog');
+  const qte = fenetre.locator('[data-role="quantite-part"]');
+  const ou = fenetre.locator('[data-role="destination-part"]');
+  await qte.nth(0).fill('3');
+  await fenetre.locator('[data-action="ajouter-part"]').click();
+  await ou.nth(0).selectOption(`chantier:${A}`);
+  await ou.nth(1).selectOption(`chantier:${B}`);
+  await ou.nth(2).selectOption('stock');
+  // Quelqu'un d'autre pose « Stock » sur cette ligne pendant que la fenêtre est ouverte.
+  await page.evaluate(() => { window.__faux.endroits.push({ facture_id: 'af1', question: 'ou', niveau: 'ligne', bon_numero: null, ligne_id: 'af1-l1', ligne_position: 1, ordre: 500, reponse: 'stock', chantier_id: null, parts: null, origine: 'personne' }); });
+  await fenetre.locator('[data-action="valider-partage"]').click();
+  await expect(fenetre).toBeVisible();
+  await expect(fenetre.locator('[data-erreur="fenetre"]')).toHaveText('Cette facture vient de changer : recharge la page.');
+  await expect(qte).toHaveCount(3);
+  await expect(qte.nth(0)).toHaveValue('3');
+  await expect(qte.nth(2)).toHaveValue('4');
+  await expect(fenetre.locator('[data-action="annuler-partage-fenetre"]')).toBeEnabled();
+  expect(await page.evaluate(() => window.__faux.endroits.filter((e) => e.ligne_id === 'af1-l1').map((e) => e.reponse))).toEqual(['stock']);
+  // L'étape s'est relue : le second clic part avec le bon ordre et enregistre le partage.
+  await fenetre.locator('[data-action="valider-partage"]').click();
+  await expect(fenetre).toHaveCount(0);
+  expect((await affectations(page)).at(-1)).toMatchObject({ niveau: 'ligne', ligne_id: 'af1-l1', reponse: 'partage', ordre_vu: 500 });
+  await expect(etape(page).locator('tr[data-role="part-ligne"][data-ligne-id="af1-l1"]')).toHaveCount(3);
 });
 
 test('AF3b.20 un partage qui ne fait plus la quantité : « à choisir » avec « – ⓘ », compté dans « Reste »', async ({ page }) => {
@@ -703,4 +747,10 @@ test('AF3b.20 un partage qui ne fait plus la quantité : « à choisir » avec �
   await expect(page.locator('[data-role="menu-case"] [data-role="partager-ligne"]')).toHaveText('Modifier le partage (3 parts)…');
   await page.locator('[data-role="menu-case"] [data-role="partager-ligne"]').click();
   await expect(page.getByRole('dialog').locator('[data-role="quantite-part"]').nth(2)).toHaveValue('4');
+  await page.getByRole('dialog').locator('[data-action="annuler-partage-fenetre"]').click();
+  // Retirer un partage déjà à refaire : le bandeau le dit, sans « Annuler » (on ne remet pas un partage faux).
+  await choisir(page, caseLigne(page, 'af1-l1'), 'chantier A');
+  const bandeau = page.locator('[data-role="bandeau-partage"]');
+  await expect(bandeau).toContainText('Partage retiré');
+  await expect(bandeau.locator('[data-action="annuler-retrait-partage"]')).toHaveCount(0);
 });

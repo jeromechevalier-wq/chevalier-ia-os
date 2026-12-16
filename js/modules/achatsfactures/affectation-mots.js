@@ -106,6 +106,8 @@ export const MOTS_ETAPE = Object.freeze({
   replier: 'Replier',
   partager: 'Partager cette ligne en quantités…',
   partageSansQuantite: 'Pas de quantité : cette ligne ne peut pas se partager.',
+  partageQuantiteNulle: 'Quantité négative ou nulle : cette ligne ne peut pas se partager.',
+  ligneSansNom: 'ligne sans désignation',
   unePart: '↳ une part',
   leReste: '= le reste',
   ajouterPart: '+ Ajouter une part',
