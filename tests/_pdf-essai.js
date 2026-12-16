@@ -57,3 +57,27 @@ export function xmlFacturX(profil = 'en16931') {
   if (profil === 'basicwl') return E('urn:factur-x.eu:1p0:basicwl', '', TOTAUX);
   return E('urn:cen.eu:en16931:2017', LIGNES, TOTAUX);
 }
+
+// Image noir et blanc INVENTÉE (cadre, pavé noir, « SCAN ESSAI », « Facture inventee », 8 traits), 600 × 800 points, compressée CCITT groupe 4
+// comme un scan de photocopieur ; fabriquée le 16/12/2026 avec Pillow (TIFF « group4 », bande unique extraite). Aucune vraie facture.
+const SCAN_G4 = 'JqBtAv//////yGhlC////ngNgan/////////////////////////////////yGkupf//////////////////////////////////////////////////////////////////////////////////////////////////////////+P//////////////////////////////////////////////////////////////////5BVOQMUIZApyDc/4IMEDIbKEF/IPxDYrBBggyGyhDH/oMJrfoNBr/poO/007/00+/TT/9NNP9NNP/mY6Jy9/Mx5mP/6Twg3PLfPgXTpPPL/02k63/TdNrf/vTf3++///pdP//0//Y7BLd/Y2K3/3j88v3f/8GlT9/BwdP/s6hit7fs6gwdQ0b/4P/+VAoOD//Yf+37DYf/7D0m/9hsNJv/b/2/bb//Df+/hsN//hvSb78NhtJv/IMun+/PhqSBGn/4N8ffg2Dcf+D2QXdPb8HB0/93g//d//Ia9voP2PIZVuR2//gvdJ74Lgun/3tr/33//raz4J39dZ8E/7aTDCSTf7aTaSTf/DViv3kmYaw1//Y3/9jY//6aVvfqlb/2mFXvtNV/4aDS/4aDS/+wgYLvfYTC7/wYIREREGCBghEfxEf///////////////////////////////////////////yGsEIHocgeDX5A8Cwf/C4X/XX/C4X/XX///nwPCx///8hl0IZ55BkwhfIKXkFXyBf8gv5DR/+EGEGCOrPiHyPQYQZAv5LggyPyF8IMheCDBHUQMIP/CYQf+oQfp+EHp4QYQf/af+kn6fp6emn/qv8afG2knHpp/6Pm5m3/zO8nb+Z2Tt8zszv8lx3ScGfE+gg3070gg3Tgz4gQbQQb/wa6b/k4n67X6///x+C/qn9/p9+np/9Uh/pb63pbr1tb/yGCP//+1////yFq/6j/eo/44/58FH//+1///1///////RIX//96///5mf/58NL+s+Gz8+Gg+GQDf+l///t////XkS///6////bg/9v/2/22//XX18i3+9ZFv/It5Fv/vuu17QP+O0D/tA7QP/1bWzD2u2l/tpfZh20m0v9jio2Pj/aj+OOP/2n9r/a92mv9khNrZ0Xa/dr9pr/acNO14YX9Bhe4YQYX+GFYYQaDBeGF/hheGgwgwvxERERERERERER////////////////////////////////////////////////////////IaTIJf////////////////////j///////////////////////+Q0mQS/////////////////////H///////////////////////8hpMgl////////////////////+P///////////////////////5DSZBL////////////////////8f///////////////////////yGkyCX////////////////////4////////////////////////kNJkEv////////////////////x////////////////////////IaTIJf////////////////////j///////////////////////+Q0mQS/////////////////////H/////////////////////////////////////////////////////////////////////////////////////////////////4////H//////gAgAg==';
+
+/** Un PDF d'une page A4 sans texte, dont le seul contenu est l'image CCITT ci-dessus (pdf.js ne la dessine qu'avec son décodeur jbig2.wasm). */
+export function pdfScanCcitt() {
+  const image = Buffer.from(SCAN_G4, 'base64');
+  const contenu = 'q 595 0 0 842 0 0 cm /Im1 Do Q';
+  const objets = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /XObject << /Im1 5 0 R >> >> >>',
+    `<< /Length ${contenu.length} >>\nstream\n${contenu}\nendstream`,
+    `<< /Type /XObject /Subtype /Image /Width 600 /Height 800 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 600 /Rows 800 /BlackIs1 true >> /Length ${image.length} >>\nstream\n${image.toString('latin1')}\nendstream`,
+  ];
+  let sortie = '%PDF-1.4\n';
+  const positions = [];
+  objets.forEach((corps, i) => { positions.push(Buffer.byteLength(sortie, 'latin1')); sortie += `${i + 1} 0 obj\n${corps}\nendobj\n`; });
+  const xref = Buffer.byteLength(sortie, 'latin1');
+  sortie += `xref\n0 ${objets.length + 1}\n0000000000 65535 f \n${positions.map((p) => `${String(p).padStart(10, '0')} 00000 n \n`).join('')}`;
+  sortie += `trailer\n<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(sortie, 'latin1');
+}
