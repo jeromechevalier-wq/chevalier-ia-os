@@ -210,7 +210,8 @@ test('7 contenu en retard de 2 s : la hauteur est rendue à son arrivée', async
   await defiler(page, 180);
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
-  await page.evaluate(() => { window.__retard = 2000; });
+  // PERF1 · P5 : la facture a1, déjà vue, se réafficherait tout de suite (instantané) : il est oublié pour garder le cas « contenu en retard ».
+  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); window.__retard = 2000; });
   await retourArriere(page, onglets(page).first());
   await page.waitForTimeout(500);
   expect(await y(page)).toBeLessThan(100); // pas encore arrivé
@@ -225,7 +226,8 @@ test('7 (suite) un coup de molette pendant l’attente : la page ne bouge plus e
   await defiler(page, 180);
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
-  await page.evaluate(() => { window.__retard = 2000; });
+  // PERF1 · P5 : la facture a1, déjà vue, se réafficherait tout de suite (instantané) : il est oublié pour garder le cas « contenu en retard ».
+  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); window.__retard = 2000; });
   await retourArriere(page, onglets(page).first());
   await page.waitForTimeout(500);
   await page.mouse.move(700, 300);
@@ -399,7 +401,8 @@ test('7 (suite) une touche de modification ou un raccourci pendant l’attente n
   await defiler(page, 180);
   await choisir(onglets(page).nth(1));
   await attendreFacture(page);
-  await page.evaluate(() => { window.__retard = 2000; });
+  // PERF1 · P5 : la facture a1, déjà vue, se réafficherait tout de suite (instantané) : il est oublié pour garder le cas « contenu en retard ».
+  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); window.__retard = 2000; });
   await retourArriere(page, onglets(page).first());
   await page.waitForTimeout(300);
   await page.keyboard.press('Shift');
