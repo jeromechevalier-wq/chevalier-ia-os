@@ -19,8 +19,9 @@ import { VERSION_SERVEUR } from '../version.js';
 import { originesAutorisees, urlMetadonneesRessource } from '../oauth/config.js';
 import { estSuperAdminEmail } from '../securite/super-admins.js';
 import { adresseSite } from '../securite/maison.js';
-import { lireReglageDevisEcran } from '../coeur/config.js';
-import { outilsDeLaMaison } from './outils-maison.js';
+import { lireReglageMaisonEcran } from '../coeur/config.js';
+import { outilsDeLaMaison, reservesDeLaMaison } from './outils-maison.js';
+import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
 
 // Les clients MCP (Hermes, Claude Code) n'envoient pas d'en-tête Origin. Un navigateur, si : on n'accepte que l'appli (origines calculées à partir du projet).
 export const ORIGINES_AUTORISEES = originesAutorisees;
@@ -85,6 +86,10 @@ function messageEcriture(e) {
  *   le serveur dans index.js), lu par `contexte.devisBase()` ; sans lui, ces outils répondent « pas branché ».
  * Tri par module (26/11/2026) : sans champ `modules` dans reglages_maison/ecran, `outils` est proposé tel quel (comportement d'avant) ; avec le champ, seulement les outils des modules listés.
  * Fiche illisible sans valeur connue : 503 (jamais « tous les outils » par défaut dans une maison qu'on n'a pas pu lire).
+ * Modules réservés au titulaire (16/12/2026, champ `modules_jerome_seul` de reglages_maison/ecran, mcp/outils-maison.js) : `comptesTitulaires` (comptes_jerome_seul de la fiche
+ *   reglages_maison/maison par défaut, injecté dans les essais). Titulaire = e-mail d'une connexion OAuth vérifiée (jamais un jeton statique : lecture, écriture, complet,
+ *   claude-code, agent-devis, assistant-devis, bots, n8n) présent dans la liste, casse et espaces ignorés ; fiche illisible = liste vide = non titulaire (fermé).
+ *   La liste n'est lue QUE si un module est réservé (aucune lecture en plus ailleurs). Un outil retiré n'existe ni dans tools/list ni à l'exécution.
  */
 /**
  * Une erreur d'outil dont le message est écrit par nous (classes maison `Erreur…`, erreurs d'écriture marquées `lisible`, `throw new Error('…')` simples
@@ -96,7 +101,7 @@ export function erreurLisible(e) {
   return e.name === 'Error' && e.code === undefined && e.errno === undefined && e.syscall === undefined;
 }
 
-export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], journal = journaliser, maintenant = () => Date.now() }) {
+export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = null, stockage = null, sortieEmail = null, pilotage = null, achats = null, devisBase = null, courrier = null, baseLien = null, lienDepot = false, outils = OUTILS, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], comptesTitulaires = comptesJeromeSeul, journal = journaliser, maintenant = () => Date.now() }) {
   const noterDemarrage = creerSuiviDemarrage();
   return async function gestionnaire(req, res) {
     const debut = maintenant();
@@ -118,6 +123,7 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
     }
     const bearer = extraireBearer(req.headers.authorization);
     let jeton = trouverJeton(entrees, bearer);
+    const parOauth = !jeton && !!oauth; // seule une connexion OAuth porte un e-mail vérifié (un jeton statique n'est jamais titulaire)
     if (!jeton && oauth) {
       try {
         jeton = await oauth.verifierAcces(bearer);
@@ -129,9 +135,11 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
     // 401 : même réponse pour tout refus ; l'en-tête dit à claude.ai où se connecter (RFC 9728).
     if (!jeton) { infos.code = 'jeton'; return refuser(res, 401, 'non_autorise', { 'WWW-Authenticate': oauth ? `Bearer resource_metadata="${urlMetadonneesRessource()}"` : 'Bearer' }); }
     // Outils de CETTE maison (modules de reglages_maison/ecran, cache de 60 s) : lus après l'authentification, jamais pour un appel refusé.
-    const reglage = await lireReglageDevisEcran(donnees);
+    const reglage = await lireReglageMaisonEcran(donnees);
     if (reglage.etat === 'indisponible') { infos.code = 'modules_illisibles'; return refuser(res, 503, 'indisponible'); }
-    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, reglage });
+    // Titulaire contrôlé SEULEMENT si un module est réservé (zéro lecture de la fiche de la maison sinon).
+    const titulaire = reservesDeLaMaison(reglage).length > 0 && parOauth && typeof jeton.email === 'string' && await emailDans(comptesTitulaires, jeton.email, 'normalisee');
+    const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, reglage, titulaire });
     Object.assign(infos, { jeton: jeton.jeton, acteur: jeton.acteur, profil: jeton.profil }, descriptionAppel(req.body, outilsMaison));
     infos.dureeAuthMs = maintenant() - debut;
 

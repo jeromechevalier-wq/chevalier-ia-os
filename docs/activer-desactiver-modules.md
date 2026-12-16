@@ -90,6 +90,27 @@ Voir aussi : `docs/nouveau-client.md` (créer un client, membres) et `docs/autom
 ## Le module « mcp » (accès d'un assistant : Claude, ChatGPT)
 `activer-module <client> mcp --ecrire` allume le lien `https://chevalier-ia-app.web.app/mcp/<client>` et la page « Connecter ton IA » ; `desactiver-module <client> mcp --ecrire` les éteint (le lien ne répond plus à l'appel suivant). Il ne dépend d'aucun autre module, mais n'a d'outils à proposer que ceux des modules actifs (`affaires`, `projets`, `devis`, `automatisations` ; un espace Devis seul reçoit aussi les 9 outils du socle (dont `marquer_test` / `demarquer_test` depuis le 06/11/2026)). Tout est expliqué dans `docs/mcp-clients.md`.
 
+## Cacher un module à tous sauf Jérôme (maison d'un client, 16/12/2026)
+**Attention : ce réglage n'est PAS sur la plateforme des clients.** Il vit dans la fiche `reglages_maison/ecran` d'une **maison**. Consigne de Jérôme : « cacher le module Achats chez un client, mais continuer à l'afficher pour moi quand je suis connecté », pour n'importe quel module et n'importe quelle maison.
+
+- Le champ facultatif `modules_jerome_seul` est une liste d'identifiants de modules (ceux du tableau plus haut). Un module listé, et tout module allumé qui en dépend (exemple : `projets` dépend d'`affaires`), disparaît pour **tout compte qui n'est pas titulaire** (titulaire = un compte de `comptes_jerome_seul` de CETTE maison). Le titulaire le voit comme avant.
+- **Il n'agit que si la fiche a le champ `modules`** (la liste des modules allumés). Sans `modules` (le CRM de Jérôme, par exemple), il est ignoré. Absent ou liste vide : rien ne change. « console » et un nom inconnu sont ignorés.
+- **Ce qui change aujourd'hui** (PR A) : l'**assistant** (ChatGPT, Claude) et les **chiffres du menu** (compteurs). L'assistant ne propose plus les outils des modules réservés, sauf à une connexion Google (OAuth) du titulaire ; un jeton fixe (lecture, écriture, complet, claude-code, bots, n8n) n'est jamais titulaire. **Si un seul des cinq modules Achats est réservé, l'assistant perd TOUS ses outils Achats** (ils forment un seul bloc). **L'écran** (menu, routes) suit dans la PR B.
+- **Ce qui ne change pas** : la lecture du courrier, le tri, la porte, le pont Trésorerie, l'e-mail du lundi, la sauvegarde de nuit et n8n continuent de travailler comme avant : ils ne lisent que `modules`. Les données ne sont jamais effacées : retirer le réglage rend tout visible.
+- **Délai** : le serveur garde la fiche 60 secondes ; un changement agit en une minute au plus.
+
+Commande (Mac, compte gcloud de Jérôme ; sans `--oui`, essai à blanc : rien n'est écrit) :
+
+```bash
+cd "/Users/jeromechevalier/Code-Chevalier-IA/chevalier-ia-os"
+node scripts/modules-jerome-seul.js --projet <projet de la maison> --modules achatsfactures,tableauachats,achatschantiers,achatsfournisseurs,achatsarticles
+```
+
+- Ajoute `--oui` pour écrire ; `--retirer` (puis `--oui`) pour retirer le réglage ; `--afficher` pour voir ce qui est réservé.
+- Le script **refuse** (rien n'est écrit) : « console » ou nom inconnu ; fiche `ecran` absente ou sans champ `modules` ; `comptes_jerome_seul` vide dans `ecran` ou dans `maison` (personne ne verrait plus le module) ; une partie seulement du bloc Achats (1 à 4 des 5) sans `--forcer` ; fiche changée entre la lecture et l'écriture (« relance »).
+- Il **prévient** (sans refuser) : les deux listes `comptes_jerome_seul` (écran et maison) diffèrent (il donne des nombres, jamais d'adresse) ; un module allumé dépend d'un module réservé (il sera caché aussi) ; un groupe du menu n'est réservé qu'en partie.
+- Il n'écrit **que** ce champ (les autres restent identiques) et n'affiche jamais d'adresse e-mail.
+
 ## Où vivent les données du Devis (maison d'un client, 30/11/2026)
 **Attention : ce réglage n'est PAS sur la plateforme des clients.** Il vit dans la fiche `reglages_maison/ecran` d'une **maison** (un projet Google à part, qui fait tourner le même code que le CRM de Jérôme). Il n'existe pas sur la plateforme.
 

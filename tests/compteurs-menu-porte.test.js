@@ -343,3 +343,55 @@ describe('P2.5 relecture Fable : pages, connexion, garde', () => {
     assert.ok(DELAI_COMPTEURS_SERVEUR > DELAI_COMPTEUR_MENU);
   });
 });
+
+// Modules réservés au titulaire (16/12/2026, PR A) : champ facultatif `modules_jerome_seul` de reglages_maison/ecran, lu avec les modules (lireReglageMaisonEcran).
+describe('MJ8 compteurs du menu et modules réservés au titulaire', () => {
+  const TITULAIRE = 'titulaire@exemple.test';
+  const RESERVE = async () => ({ etat: 'present', brut: TOUS_MODULES, jeromeSeul: ['achatsfactures'] });
+  const monterMj = ({ reglage = RESERVE, comptesTitulaires } = {}) => {
+    const appels = { n: 0 };
+    const espion = typeof comptesTitulaires === 'function' ? async () => { appels.n += 1; return comptesTitulaires(); } : comptesTitulaires;
+    const service = creerServiceCompteursMenu({ lireConfiguration: async () => CONFIG, ouvrirConnexion: fausseBase().ouvrir, lireReglageModules: reglage, comptesTitulaires: espion });
+    const demander = (email, cles = ['achats.factures-a-examiner', 'courrier.pieces-a-valider']) => service.executer({ voie: 'navigateur', email }, { action: ACTION_COMPTEURS_MENU, cles });
+    return { demander, appels };
+  };
+
+  test('MJ8 non-titulaire qui demande achats.factures-a-examiner : clé absente ; les autres compteurs restent', async () => {
+    const { compteurs } = await monterMj({ comptesTitulaires: async () => [TITULAIRE] }).demander('secretaire@exemple.test');
+    assert.ok(!('achats.factures-a-examiner' in compteurs), 'clé retirée même demandée');
+    assert.equal(compteurs['courrier.pieces-a-valider'], 7);
+  });
+
+  test('MJ8 titulaire (casse et espaces ignorés) : le nombre', async () => {
+    for (const email of [TITULAIRE, ' Titulaire@Exemple.TEST ']) {
+      const { compteurs } = await monterMj({ comptesTitulaires: async () => [TITULAIRE] }).demander(email);
+      assert.equal(compteurs['achats.factures-a-examiner'], 2, email);
+    }
+  });
+
+  test('MJ8 liste des titulaires illisible : clé absente (fermé)', async () => {
+    const { compteurs } = await monterMj({ comptesTitulaires: async () => { throw new Error('panne simulée'); } }).demander(TITULAIRE);
+    assert.ok(!('achats.factures-a-examiner' in compteurs));
+    assert.equal(compteurs['courrier.pieces-a-valider'], 7);
+  });
+
+  test('MJ8 aucun module réservé (absent, [], mal formé, module éteint, champ `modules` absent) : comptesTitulaires n\'est jamais appelé', async () => {
+    for (const reglage of [
+      { etat: 'present', brut: TOUS_MODULES }, { etat: 'present', brut: TOUS_MODULES, jeromeSeul: [] }, { etat: 'present', brut: TOUS_MODULES, jeromeSeul: 'achatsfactures' },
+      { etat: 'present', brut: TOUS_MODULES, jeromeSeul: ['tresorerie'] }, { etat: 'absent', jeromeSeul: ['achatsfactures'] },
+    ]) {
+      const m = monterMj({ reglage: async () => reglage, comptesTitulaires: () => [TITULAIRE] });
+      const { compteurs } = await m.demander('secretaire@exemple.test');
+      assert.equal(m.appels.n, 0, JSON.stringify(reglage));
+      assert.equal(compteurs['achats.factures-a-examiner'], 2, JSON.stringify(reglage));
+    }
+  });
+
+  test('MJ8 le serveur branche la lecture à quatre clés et la liste des titulaires', () => {
+    const idx = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+    const m = /const serviceCompteursPorte = creerServiceCompteursMenu\(\{([\s\S]*?)\n\}\);/.exec(idx);
+    assert.ok(m);
+    assert.match(m[1], /lireReglageModules: \(\) => lireReglageMaisonEcran\(donnees\)/);
+    assert.match(m[1], /comptesTitulaires: comptesJeromeSeul/);
+  });
+});

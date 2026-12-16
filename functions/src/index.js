@@ -66,7 +66,7 @@ import { creerVillageOr } from './coeur/village-or.js';
 import { creerVerificateurAchat } from './base/village-achats.js';
 import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
-import { lireReglageDevisEcran, lireIdentiteAchats } from './coeur/config.js';
+import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -312,7 +312,8 @@ const serviceReglesBlocPorte = creerServiceReglesBloc({
 const serviceCompteursPorte = creerServiceCompteursMenu({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
-  lireReglageModules: () => lireReglageDevisEcran(donnees),
+  lireReglageModules: () => lireReglageMaisonEcran(donnees), // modules ET modules réservés au titulaire (modules_jerome_seul), même fiche, même cache
+  comptesTitulaires: comptesJeromeSeul,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'compteurs_menu', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, demandes: e?.demandes, rendus: e?.rendus, illisibles: e?.illisibles })}\n`),
 });
 // Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour

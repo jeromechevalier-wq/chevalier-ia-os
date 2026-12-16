@@ -788,6 +788,9 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
   // PR AL (15/12/2026) : la SEULE écriture permise de la fiche `ecran` : la porte des « autres noms » du client, qui ne touche que le champ `identite_destinataire.alias`
   // (un seul `appliquer(`, avec la fiche lue en `attendus`), contrôlée par SM14 (e) ci-dessous et par tests/achats-alias-client-porte.test.js (AL.12).
   const EXCEPTION_ALIAS = 'functions/src/base/alias-client.js';
+  // Modules réservés au titulaire (16/12/2026, PR A) : le script lancé à la main (gcloud), qui n'écrit QUE le champ `modules_jerome_seul` (PATCH avec un seul
+  // updateMask et la précondition updateTime), contrôlé par SM14 (f) ci-dessous et par tests/modules-jerome-seul-script.test.js (MJ11).
+  const EXCEPTION_SCRIPT_RESERVES = 'scripts/modules-jerome-seul.js';
   /** Retire les commentaires de bloc et les lignes de commentaire ; un commentaire en fin d'une ligne de code reste (plus strict, voulu). */
   const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
   const echapper = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -827,7 +830,7 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     assert.ok(restaurer !== undefined && nommeLaCollection(restaurer, ids) && !nommeLaFiche(restaurer, ids), 'restaurer.js nomme la collection, pas la fiche');
     // (a) la liste exacte des fichiers qui nomment la fiche
     const nomment = tous.filter((f) => nommeLaFiche(codes[f], ids)).sort();
-    assert.deepEqual(nomment, [EXCEPTION_ALIAS, 'functions/src/coeur/config.js', EXCEPTION_CONSOLE],
+    assert.deepEqual(nomment, [EXCEPTION_ALIAS, 'functions/src/coeur/config.js', EXCEPTION_CONSOLE, EXCEPTION_SCRIPT_RESERVES],
       'un nouveau fichier nomme la fiche ecran : vérifier qu\'il ne l\'écrit pas, puis l\'ajouter ici');
     // (b) config.js n'écrit rien
     const config = codes['functions/src/coeur/config.js'];
@@ -855,13 +858,22 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     assert.equal(compter("'crm_audit_avant'"), 1);
     for (const m of alias.matchAll(/collection: ([^,}\s]+)/g)) assert.ok(['COLLECTION_REGLAGES', "'crm_audit'", "'crm_audit_avant'"].includes(m[1]), `${EXCEPTION_ALIAS} : collection ${m[1]}`);
     for (const autre of ["'maison'", "'identite'", "'public'", "'version'"]) assert.equal(compter(autre), 0, `${EXCEPTION_ALIAS} nomme ${autre}`);
+    // (f) l'exception du script des modules réservés : aucune méthode d'écriture du SDK, un seul PATCH, un seul champ dans le masque (CHAMP = 'modules_jerome_seul').
+    const script = codes[EXCEPTION_SCRIPT_RESERVES];
+    for (const e of ECRITURES_FICHE.filter((x) => x !== 'ecrire(')) assert.ok(!script.includes(e), `${EXCEPTION_SCRIPT_RESERVES} contient ${e}`);
+    assert.equal(script.split("method: 'PATCH'").length - 1, 1, `${EXCEPTION_SCRIPT_RESERVES} : un seul PATCH`);
+    assert.equal(script.split("'updateMask.fieldPaths'").length - 1, 1);
+    assert.match(script, /params\.append\('updateMask\.fieldPaths', CHAMP\);/);
+    assert.match(script, /params\.append\('currentDocument\.updateTime', updateTime\);/);
+    assert.match(script, /export const CHAMP = 'modules_jerome_seul';/);
+    assert.match(script, /const fields = reserves === null \? \{\} : \{ \[CHAMP\]: versValeurFirestore\(reserves\) \};/);
     // (d) partout : .doc(ecran) suivi de .get(), jamais le chemin reglages_maison/ecran dans du code
     for (const f of tous) {
       assert.deepEqual(docsEcranSansGet(codes[f]), [], `${f} : .doc(ecran) sans .get()`);
       assert.ok(!codes[f].includes('reglages_maison/ecran'), `${f} : chemin reglages_maison/ecran dans du code`);
     }
     // Et la fonction de détection ne signale que l'exception nommée (son écrivain de lot sert au relevé de la Console).
-    assert.deepEqual(tous.filter((f) => ecrivainDeLaFiche(lire(f), ids)).filter((f) => f !== EXCEPTION_CONSOLE && f !== EXCEPTION_ALIAS), []);
+    assert.deepEqual(tous.filter((f) => ecrivainDeLaFiche(lire(f), ids)).filter((f) => f !== EXCEPTION_CONSOLE && f !== EXCEPTION_ALIAS && f !== EXCEPTION_SCRIPT_RESERVES), []);
   });
 
   test('SC18 verrou « aucun écrivain de la fiche » : les méthodes d\'écriture de coeur/donnees.js en font partie (appliquer, mettreAJour, transaction), sans rien retirer', () => {
