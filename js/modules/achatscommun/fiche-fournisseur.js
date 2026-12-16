@@ -125,7 +125,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const lignesFournisseur = [
       { cle: 'nom', champBase: 'nom', libelle: 'Nom', valeur: fo.nom, modifiable: true }, { cle: 'siren', champBase: 'siren', libelle: 'SIREN', valeur: fo.siren ?? '—', manque: BULLES_FICHE_FOURNISSEUR.siren },
       // PR LF-b (spec 13, dessins sujet 7b) : « Ce fournisseur vend : » juste après le SIREN ; sans `champBase` : toujours rendue, jamais dans le formulaire « Modifier ».
-      { cle: 'vend', libelle: TEXTES_VEND.libelle, valeur: blocVend(fo, peut) },
+      { cle: 'vend', libelle: TEXTES_VEND.libelle, valeur: blocVend(fo, peut, () => ficheMontree?.enModification?.() === true) },
       ...lignesSiret(fo.agences), // A46 : plus de ligne « Adresse » (pas d'adresse de siège ; les villes sont dans « Agence(s) ») ; le SIRET est avant les agences (dessins du 05/12/2026)
       { cle: 'agences', libelle: 'Agence(s)', valeur: agences, manque: bulleLigneFiche(fo, 'agences') },
     ];
@@ -179,6 +179,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         if (vivant()) { dessiner(); surEcriture(); }
       } : null,
     });
+    ficheMontree = fiche; // LF-b : la ligne « Ce fournisseur vend » ne s'écrit pas pendant « Modifier »
     return [fiche.element];
   }
 
@@ -187,10 +188,12 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
    * de l'exception, puis la ligne de ce qui vient de se passer (« N lignes retirées… · Annuler ») ou la phrase rouge d'un refus. L'état (ligne d'effet, refus, écriture en cours)
    * est gardé pour LE fournisseur ouvert : la fiche relue après l'écriture le retrouve ; il s'efface au geste suivant, quand la fiche se ferme ou qu'on passe à un autre fournisseur.
    */
+  let ficheMontree = null;
   let etatVend = { id: null, effet: null, erreur: null, occupe: false };
   const etatVendDe = (fo) => { if (etatVend.id !== String(fo.id)) etatVend = { id: String(fo.id), effet: null, erreur: null, occupe: false }; return etatVend; };
-  function blocVend(fo, peut) {
+  function blocVend(fo, peut, enModification) {
     const etat = etatVendDe(fo);
+    etat.enModification = enModification;
     const el = h('div', { class: 'ff-vend', dataset: { role: 'vend' } });
     const redessiner = () => { if (el.isConnected) el.replaceChildren(...contenuVend(fo, peut, etat)); };
     etat.redessiner = redessiner; // toujours la ligne la plus récente (la fiche a pu être redessinée pendant la fenêtre)
@@ -218,14 +221,14 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const effet = etat.effet ? h('p', { class: 'ff-vend-effet', dataset: { role: 'vend-effet' } }, `${etat.effet.texte} · `,
       h('button', { type: 'button', class: 'ff-vend-annuler', disabled: !peut || etat.occupe, dataset: { action: 'vend-annuler' }, onclick: () => { void annulerVend(fo, etat); } }, TEXTES_VEND.annuler)) : null;
     const erreur = etat.erreur ? h('p', { class: 'ff-vend-erreur', role: 'alert', dataset: { role: 'vend-erreur' } }, etat.erreur) : null;
-    return [boutons, ...cadres, h('p', { class: 'ff-vend-exception' }, TEXTES_VEND.exception), effet, erreur,
+    return [boutons, ...cadres, effet, erreur, h('p', { class: 'ff-vend-exception' }, TEXTES_VEND.exception), // dessins sujet 7b, pages 2 et 3 : la ligne d'effet entre les cadres et l'exception
       peut ? null : h('p', { class: 'aide', dataset: { role: 'vend-raison' } }, RAISON_SUPABASE)].filter(Boolean);
   }
   /** Le clic sur le bouton gris : lecture des comptes (de secours), fenêtre si quelque chose change, puis UNE écriture et la fiche relue. */
   async function choisirVend(fo, vers, etat) {
     const redessiner = () => etat.redessiner?.();
-    if (etat.occupe) return;
-    Object.assign(etat, { occupe: true, effet: null, erreur: null });
+    if (etat.occupe || etat.enModification?.()) return; // pendant « Modifier » : rien (au clavier non plus)
+    Object.assign(etat, { occupe: true, erreur: null }); // la ligne « · Annuler » d'avant reste tant que rien n'a changé
     redessiner();
     let effetLu = null;
     try { effetLu = await donnees().lireEffetVend?.(fo.id) ?? null; } catch { effetLu = null; }
@@ -236,10 +239,10 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       const corps = h('div', { class: 'ff-vend-fenetre', dataset: { role: 'vend-fenetre' } }, nomFournisseur,
         f.illisible ? h('p', { dataset: { role: 'vend-fenetre-nombre' } }, `${TEXTES_VEND.comptesIllisibles} `, valeurManquante(TEXTES_VEND.bulleComptes, 'Nombre de lignes concernées'))
           : h('p', { dataset: { role: 'vend-fenetre-nombre' } }, f.phrase),
-        f.note ? h('p', { class: 'aide', dataset: { role: 'vend-fenetre-note' } }, f.note) : null);
+        f.notes.map((n) => h('p', { class: 'aide', dataset: { role: 'vend-fenetre-note' } }, n)));
       const ok = await dialogue({ titre: f.titre, contenu: corps, classe: 'ff-vend-dialogue',
         boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: 'Confirmer', valeur: true, style: 'principal' }] });
-      if (ok !== true) { etat.occupe = false; redessiner(); return; } // « Annuler » de la fenêtre : rien n'est envoyé
+      if (ok !== true) { etat.occupe = false; redessiner(); focaliserVend(vers); return; } // « Annuler » de la fenêtre : rien n'est envoyé
     }
     const avant = fo.vend ?? null;
     try {
@@ -247,15 +250,17 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     } catch (e) {
       Object.assign(etat, { occupe: false, erreur: messageRefusVend(e) });
       redessiner();
+      focaliserVend(vers);
       return;
     }
     Object.assign(etat, { occupe: false, effet: { texte: texteEffetVend(vers, f && !f.illisible ? f.n : 0), avant } });
     await apresVend();
+    focaliserVend(vers);
   }
   /** « Annuler » de la ligne d'effet : UNE écriture qui remet la valeur d'avant (null compris), sans fenêtre ; la ligne s'efface. */
   async function annulerVend(fo, etat) {
     const redessiner = () => etat.redessiner?.();
-    if (etat.occupe || !etat.effet) return;
+    if (etat.occupe || !etat.effet || etat.enModification?.()) return;
     const avant = etat.effet.avant;
     Object.assign(etat, { occupe: true, erreur: null });
     redessiner();
@@ -268,6 +273,11 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     }
     Object.assign(etat, { occupe: false, effet: null });
     await apresVend();
+  }
+  /** Après la fenêtre ou l'écriture : le focus revient sur le bouton du choix (la ligne a été redessinée). */
+  function focaliserVend(vers) {
+    const action = CHOIX_VEND.find((c) => c.valeur === vers)?.action;
+    requestAnimationFrame(() => { if (vivant()) (racine?.() ?? document).querySelector?.(`.ff-vend [data-action="${action}"]`)?.focus(); });
   }
   async function apresVend() {
     if (!vivant()) return;

@@ -239,6 +239,8 @@ export const TEXTES_VEND = Object.freeze({
   comptesIllisibles: 'Nombre de lignes concernées :',
   bulleComptes: 'Pas disponible pour l’instant : le nombre n’a pas pu être compté.',
   noteRevenir: 'Les lignes dont l’étiquette « Article » a été retirée au crayon restent hors de la liste.',
+  noteRester: 'Les lignes dont l’étiquette « Article » a été posée au crayon restent dans la liste.',
+  aucuneQuitte: 'Aucune ligne ne quitte la liste des Articles.',
   refus: 'Le réglage n’a pas pu être enregistré. Réessaie.',
   pasInstalle: 'Pas encore installé dans la base de cette maison.',
   annuler: 'Annuler',
@@ -250,25 +252,26 @@ export const libelleVend = (v) => CHOIX_VEND.find((c) => c.valeur === v)?.libell
 /**
  * La fenêtre de confirmation d'un passage vers `vers` (`materiaux` | `services`), d'après la ligne de v_fournisseurs_effet_vend (`effet`, null = comptes illisibles).
  * Rend null quand il n'y a rien à confirmer (comptes lus et à zéro dans ce sens : le clic enregistre tout de suite), sinon
- * { titre, phrase (null si comptes illisibles), note (null ou texte gris), illisible, n }.
+ * { titre, phrase (null si comptes illisibles), notes (textes gris, dans l'ordre), illisible, n }.
  */
 export function fenetreVend(vers, effet) {
   const titre = `Passer ce fournisseur sur « ${libelleVend(vers)} » ?`;
-  if (!effet) return { titre, phrase: null, note: vers === 'materiaux' ? TEXTES_VEND.noteRevenir : null, illisible: true, n: null };
   if (vers === 'services') {
+    if (!effet) return { titre, phrase: null, notes: [TEXTES_VEND.noteRester], illisible: true, n: null };
     const n = nombre(effet.articles_listes) ?? 0;
     const m = nombre(effet.articles_ranges) ?? 0;
     if (n + m === 0) return null;
-    const phrase = n === 1 ? '1 ligne déjà reçue de ce fournisseur va quitter la liste des Articles.' : `${n} lignes déjà reçues de ce fournisseur vont quitter la liste des Articles.`;
-    const note = m === 0 ? null : m === 1
+    const phrase = n === 0 ? TEXTES_VEND.aucuneQuitte : n === 1 ? '1 ligne déjà reçue de ce fournisseur va quitter la liste des Articles.' : `${n} lignes déjà reçues de ce fournisseur vont quitter la liste des Articles.`;
+    const noteM = m === 0 ? null : m === 1
       ? '1 reste dans la liste : déjà rangée dans un article interne (défais d’abord le rapprochement).'
       : `${m} restent dans la liste : déjà rangées dans un article interne (défais d’abord le rapprochement).`;
-    return { titre, phrase, note, illisible: false, n };
+    return { titre, phrase, notes: [noteM, TEXTES_VEND.noteRester].filter(Boolean), illisible: false, n };
   }
+  if (!effet) return { titre, phrase: null, notes: [TEXTES_VEND.noteRevenir], illisible: true, n: null };
   const n = nombre(effet.articles_retires_par_reglage) ?? 0;
   if (n === 0) return null;
   const phrase = n === 1 ? '1 ligne déjà reçue de ce fournisseur va revenir dans la liste des Articles.' : `${n} lignes déjà reçues de ce fournisseur vont revenir dans la liste des Articles.`;
-  return { titre, phrase, note: TEXTES_VEND.noteRevenir, illisible: false, n };
+  return { titre, phrase, notes: [TEXTES_VEND.noteRevenir], illisible: false, n };
 }
 
 /** La ligne laissée sous les cadres après « Confirmer » (suivie de « · Annuler ») : N connu et > 0, sinon « Réglage enregistré ». */
@@ -278,5 +281,9 @@ export function texteEffetVend(vers, n) {
   return n === 1 ? '1 ligne revenue dans la liste des Articles' : `${n} lignes revenues dans la liste des Articles`;
 }
 
-/** La phrase rouge d'un refus d'écriture : base sans 110 (`champ_non_modifiable`), sinon le message de la porte, sinon le repli. */
-export const messageRefusVend = (e) => (e?.code === 'champ_non_modifiable' ? TEXTES_VEND.pasInstalle : (String(e?.message ?? '').trim() || TEXTES_VEND.refus));
+/** La phrase rouge d'un refus d'écriture : base sans 110 (`champ_non_modifiable`), sinon le message de la porte (seulement s'il porte un code), sinon le repli. */
+export const messageRefusVend = (e) => {
+  if (!e?.code) return TEXTES_VEND.refus; // une erreur sans code (exception du code, réponse inattendue) : jamais son texte technique
+  if (e.code === 'champ_non_modifiable') return TEXTES_VEND.pasInstalle;
+  return String(e.message ?? '').trim() || TEXTES_VEND.refus;
+};

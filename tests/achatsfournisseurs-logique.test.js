@@ -318,3 +318,27 @@ describe('B1. IBAN avec vérification active en base : toujours affiché', () =>
     assert.doesNotMatch(src, /fournisseurs_a_verifier|ibans_confirmes|ibans_faux|ibans_saisis/);
   });
 });
+
+// PR LF-b (spec 13) : « Ce fournisseur vend » de la fiche fournisseur, règles pures (js/modules/achatscommun/fiche-fournisseur-logique.js).
+describe('LF-b « Ce fournisseur vend » : fenêtre, ligne d’effet, refus', async () => {
+  const { fenetreVend, texteEffetVend, messageRefusVend, TEXTES_VEND } = await import('../js/modules/achatscommun/fiche-fournisseur-logique.js');
+  test('LF-b fenêtre vers « Autre chose » : N, M, note fixe ; N = 0 et M > 0 : « Aucune ligne ne quitte… » ; tout à 0 : pas de fenêtre ; illisible : notes seules', () => {
+    const f = fenetreVend('services', { articles_listes: 2, articles_ranges: 1, articles_retires_par_reglage: 0 });
+    assert.equal(f.phrase, '2 lignes déjà reçues de ce fournisseur vont quitter la liste des Articles.');
+    assert.deepEqual(f.notes, ['1 reste dans la liste : déjà rangée dans un article interne (défais d’abord le rapprochement).', TEXTES_VEND.noteRester]);
+    assert.equal(fenetreVend('services', { articles_listes: 0, articles_ranges: 3 }).phrase, 'Aucune ligne ne quitte la liste des Articles.');
+    assert.equal(fenetreVend('services', { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 5 }), null);
+    assert.deepEqual(fenetreVend('services', null), { titre: 'Passer ce fournisseur sur « Autre chose » ?', phrase: null, notes: [TEXTES_VEND.noteRester], illisible: true, n: null });
+    assert.equal(fenetreVend('materiaux', { articles_retires_par_reglage: 0, articles_listes: 9 }), null);
+    assert.deepEqual(fenetreVend('materiaux', null).notes, [TEXTES_VEND.noteRevenir]);
+  });
+  test('LF-b ligne d’effet et refus : « Réglage enregistré » sans nombre ; le message de la porte seulement s’il porte un code', () => {
+    assert.equal(texteEffetVend('services', 1), '1 ligne retirée de la liste des Articles');
+    assert.equal(texteEffetVend('materiaux', 4), '4 lignes revenues dans la liste des Articles');
+    assert.equal(texteEffetVend('services', 0), 'Réglage enregistré');
+    assert.equal(messageRefusVend(new Error('TypeError: x is undefined')), 'Le réglage n’a pas pu être enregistré. Réessaie.');
+    assert.equal(messageRefusVend(Object.assign(new Error('Seule une personne change ce réglage.'), { code: 'personne_obligatoire' })), 'Seule une personne change ce réglage.');
+    assert.equal(messageRefusVend({ code: 'champ_non_modifiable', message: 'x' }), 'Pas encore installé dans la base de cette maison.');
+    assert.doesNotMatch(Object.values(TEXTES_VEND).join(' '), /\b(frais|charges?)\b/i);
+  });
+});

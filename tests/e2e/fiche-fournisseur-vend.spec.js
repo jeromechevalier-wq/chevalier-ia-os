@@ -72,7 +72,8 @@ for (const theme of ['clair', 'sombre']) {
     await expect(fenetre(page)).toBeVisible();
     await expect(fenetre(page).locator('h2')).toHaveText('Passer ce fournisseur sur « Autre chose » ?');
     await expect(fenetre(page).locator('[data-role="vend-fenetre-nombre"]')).toHaveText('12 lignes déjà reçues de ce fournisseur vont quitter la liste des Articles.');
-    await expect(fenetre(page).locator('[data-role="vend-fenetre-note"]')).toHaveText('3 restent dans la liste : déjà rangées dans un article interne (défais d’abord le rapprochement).');
+    await expect(fenetre(page).locator('[data-role="vend-fenetre-note"]')).toHaveText(['3 restent dans la liste : déjà rangées dans un article interne (défais d’abord le rapprochement).',
+      'Les lignes dont l’étiquette « Article » a été posée au crayon restent dans la liste.']);
     await expect(fenetre(page).locator('.ff-vend-fournisseur-nom')).toHaveAttribute('title', NOM);
     const coupe = await fenetre(page).locator('.ff-vend-fournisseur-nom').evaluate((e) => e.scrollWidth > e.clientWidth);
     expect(coupe).toBe(true); // coupé par « … », complet au survol
@@ -202,4 +203,81 @@ test('F-7 rien d’autre ne bouge : les autres lignes, « Modifier », les blocs
   expect(await fiche(page).innerText()).not.toMatch(/\b(frais|charges?)\b/i);
   await bouton(page, 'services').click();
   expect(await fenetre(page).innerText()).not.toMatch(/\b(frais|charges?)\b/i);
+});
+
+test('F-3a-0 N = 0 et M > 0 : « Aucune ligne ne quitte la liste des Articles. » puis la note M', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 0, articles_ranges: 2, articles_retires_par_reglage: 0 } });
+  await bouton(page, 'services').click();
+  await expect(fenetre(page).locator('[data-role="vend-fenetre-nombre"]')).toHaveText('Aucune ligne ne quitte la liste des Articles.');
+  await expect(fenetre(page).locator('[data-role="vend-fenetre-note"]').first()).toHaveText('2 restent dans la liste : déjà rangées dans un article interne (défais d’abord le rapprochement).');
+});
+
+test('F-3h la ligne « · Annuler » reste quand la fenêtre suivante est annulée ou que l’écriture suivante est refusée ; le focus revient sur le bouton', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 2 } });
+  await bouton(page, 'services').click(); // comptes à 0 dans ce sens : enregistré tout de suite
+  const effet = ligne(page).locator('[data-role="vend-effet"]');
+  await expect(effet).toHaveText('Réglage enregistré · Annuler');
+  await bouton(page, 'materiaux').click(); // 2 reviendraient : fenêtre
+  await fenetre(page).locator('button', { hasText: 'Annuler' }).click();
+  await expect(effet).toHaveText('Réglage enregistré · Annuler');
+  await expect(bouton(page, 'materiaux')).toBeFocused();
+  await page.evaluate(() => { window.__faux.refusPorte = { code: 'personne_obligatoire', message: 'Seule une personne change ce réglage.' }; });
+  await bouton(page, 'materiaux').click();
+  await fenetre(page).locator('button', { hasText: 'Confirmer' }).click();
+  await expect(ligne(page).locator('[data-role="vend-erreur"]')).toBeVisible();
+  await expect(effet).toHaveText('Réglage enregistré · Annuler');
+  expect(await appelsVend(page)).toEqual([{ id: 'fo1', champs: { vend: 'services' } }, { id: 'fo1', champs: { vend: 'materiaux' } }]); // le second, refusé par la porte, ne change rien à l'écran
+});
+
+test('F-3i la ligne d’effet est entre les cadres et « Une exception se règle… » (dessins sujet 7b, pages 2 et 3)', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 0 } });
+  await bouton(page, 'services').click();
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toBeVisible();
+  const ordre = await ligne(page).locator('.ff-vend > *').evaluateAll((els) => els.map((e) => e.dataset.role || e.className));
+  expect(ordre).toEqual(['ff-vend-boutons', 'vend-explication', 'vend-explication', 'vend-effet', 'ff-vend-exception']);
+  const lib = await ligne(page).locator('dt').boundingBox();
+  const btn = await bouton(page, 'materiaux').boundingBox();
+  expect(Math.abs((lib.y + 10) - (btn.y + btn.height / 2))).toBeLessThan(12); // libellé en haut, à la hauteur des boutons
+});
+
+test('F-3j double clic sur le bouton gris : un seul appel', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 0 } });
+  await bouton(page, 'services').dblclick();
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toBeVisible();
+  await page.waitForTimeout(300);
+  expect(await appelsVend(page)).toEqual([{ id: 'fo1', champs: { vend: 'services' } }]);
+});
+
+for (const avant of ['materiaux', 'les_deux']) {
+  test(`F-3g-${avant} « Annuler » de la ligne remet « ${avant} »`, async ({ page }) => {
+    await demarrer(page, { vend: avant, effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 0 } });
+    await bouton(page, 'services').click();
+    await expect(ligne(page).locator('[data-role="vend-effet"]')).toBeVisible();
+    await ligne(page).locator('[data-action="vend-annuler"]').click();
+    await expect(ligne(page).locator('[data-role="vend-effet"]')).toHaveCount(0);
+    expect(await appelsVend(page)).toEqual([{ id: 'fo1', champs: { vend: 'services' } }, { id: 'fo1', champs: { vend: avant } }]);
+  });
+}
+
+test('F-3k « Annuler » de la ligne refusé : phrase rouge, la ligne « · Annuler » reste, « Autre chose » reste vert', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 0 } });
+  await bouton(page, 'services').click();
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toBeVisible();
+  await page.evaluate(() => { window.__faux.refusPorte = { code: 'personne_obligatoire', message: 'Seule une personne change ce réglage.' }; });
+  await ligne(page).locator('[data-action="vend-annuler"]').click();
+  await expect(ligne(page).locator('[data-role="vend-erreur"]')).toHaveText('Seule une personne change ce réglage.');
+  await expect(ligne(page).locator('[data-role="vend-effet"]')).toBeVisible();
+  await expect(bouton(page, 'services')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('F-1b pendant « Modifier », les boutons ne font rien, même au clavier (focus puis Entrée)', async ({ page }) => {
+  await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 0 } });
+  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
+  await bouton(page, 'services').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await page.waitForTimeout(300);
+  expect(await appelsVend(page)).toEqual([]);
+  await expect(fenetre(page)).toHaveCount(0);
 });

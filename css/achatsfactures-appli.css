@@ -350,3 +350,6 @@
 .ff-vend-fournisseur-libelle { flex: none; }
 .ff-vend-fournisseur-nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ff-vend-fenetre p { margin: 0 0 var(--esp-2); }
+/* Le libellé « Ce fournisseur vend : » en haut de sa ligne, à la hauteur des boutons (dessin), pas au milieu des cadres. */
+.af-fiche-ligne[data-ligne="vend"] { align-items: start; }
+.af-fiche-ligne[data-ligne="vend"] > dt { padding-top: calc((var(--h-ctrl-petit) - 1.4em) / 2); line-height: 1.4; }

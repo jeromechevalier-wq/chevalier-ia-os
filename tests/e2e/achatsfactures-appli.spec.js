@@ -2012,3 +2012,12 @@ test('S33-B5b le volet montre le même bloc « Payé en trop, mois par mois » (
   expect(await lecturesDetail()).toBe(0); // l'ⓘ ne lit rien avant le clic
   await capturer(page, info, 'S33-B5b-volet-bloc-surcout');
 });
+
+test('LF-b « Ce fournisseur vend » marche depuis le volet de Factures : « Autre chose » puis « Confirmer » envoie modifier_fournisseur { vend }', async ({ page }) => {
+  await ouvrirAppli(page);
+  await ouvrirFicheFournisseur(page);
+  await fiche(page).locator('[data-action="vend-services"]').click();
+  await page.locator('.ff-vend-dialogue button', { hasText: 'Confirmer' }).click();
+  await expect(fiche(page).locator('[data-action="vend-services"]')).toHaveAttribute('aria-pressed', 'true');
+  expect((await appelsVers(page, '/action/modifier_fournisseur')).map((c) => c.champs)).toEqual([{ vend: 'services' }]);
+});
