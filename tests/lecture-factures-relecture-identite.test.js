@@ -3,9 +3,10 @@
 // outils/base/tester-lecture.mjs. Exemples INVENTÉS (SIREN à la clé de Luhn juste), à 100 €.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import {
   relireIdentite, refusIdentite, REFUS_IDENTITE, siretContredit, AVERTISSEMENTS_DOUTEUX, ROBOT_IDENTITE, SOURCE_IDENTITE, WORKFLOW_IDENTITE, ajoutIdentite, memeNom, douteIdentite, sirensDuClient,
+  sirenDejaConnu, numeroCompact, sansNumerosClient, SQL_SIREN_CONNU,
 } from '../functions/src/base/relecture-identite.js';
 import {
   relireIdentiteLot, lireIds, texteRapport, LOT_IDENTITE_MAX, COUT_INCONNU_EUR, PHRASE_ESSAI, PHRASE_VIDE, PHRASE_IDENTITE_ILLISIBLE, PHRASE_CLE_ABSENTE, SQL_DEPENSE_IDENTITE,
@@ -14,6 +15,7 @@ import { ErreurPorte } from '../functions/src/base/porte-requetes.js';
 import { ErreurIaTransitoire } from '../functions/src/base/lecture-factures/moteur.js';
 import { oublierLienCouts } from '../functions/src/base/historique-facture.js';
 import * as H from '../js/modules/achatsfactures/historique-facture-logique.js';
+import { numeroNormalise } from '../functions/partage/achats-controles.js';
 
 const racine = new URL('..', import.meta.url);
 const lire = (f) => readFileSync(new URL(f, racine), 'utf8');
@@ -23,6 +25,8 @@ const SCAN0 = '33333333-3333-4333-8333-333333333333';
 const SIREN = '732829320';   // clé de Luhn juste, exemple inventé
 const SIRET = '73282932000074';
 const SIREN_CLIENT = '552100554';
+const SIRET_TIERS = '35600000000048';   // une entreprise TIERCE inventée (clé de Luhn juste), ni le client ni le fournisseur
+const SIREN_DESTINATAIRE_LU = '404000002';   // un destinataire LU par l'IA, différent de l'espace (inventé, Luhn juste)
 const IDENTITE = { siren: SIREN_CLIENT, siret: null, noms: ['Client Exemple'] };
 const CONFIG = { espace: 'espace-a', bucket: 'b', instance: 'i', base: 'b' };
 const QUI = 'personne@exemple.test';
@@ -40,8 +44,8 @@ const lu = (o = {}, ex = {}) => ({
 });
 
 /** Une base fausse : répond selon le texte de la requête ; garde la liste des écritures, des coûts, des transactions. */
-function fausseBase({ fiche = {}, scan = scanAffiche(), installee = true, historique = true, autre = null, sirenApres = 'auto', apresLecture = null, erreurEcriture = null } = {}) {
-  const j = { ecritures: [], couts: [], transactions: [], ecrites: 0, lectures: 0, roles: [] };
+function fausseBase({ fiche = {}, scan = scanAffiche(), installee = true, historique = true, autre = null, sirenApres = 'auto', apresLecture = null, erreurEcriture = null, connus = [] } = {}) {
+  const j = { ecritures: [], couts: [], transactions: [], ecrites: 0, lectures: 0, roles: [], sirenConnu: [], autreFiche: [] };
   const ficheOk = { archivee: false, statut: 'a_valider', fournisseur_siren: null, fournisseur_id: null, numero_normalise: 'N-1', corrigee: false, identite_corrigee: false, decidee_un_jour: false,
     lecture_en_attente: false, cles_a_jour: true, ...fiche };
   const acces = {
@@ -56,7 +60,8 @@ function fausseBase({ fiche = {}, scan = scanAffiche(), installee = true, histor
           if (/to_regprocedure\('public.historique_facture\(\)'\)/.test(sql)) return { rows: [{ ok: historique }] };
           if (/cross join lateral public.cles_lues_facture/.test(sql)) { j.lectures += 1; return { rows: fiche === null ? [] : [j.lectures > 1 && apresLecture ? { ...ficheOk, ...apresLecture } : ficheOk] }; }
           if (/from public.factures_scans s where s.facture_id = \$1 order by/.test(sql)) return { rows: [j.lectures > 1 && apresLecture?.scan ? apresLecture.scan : scan] };
-          if (/i.id <> \$1 and i.fournisseur_siren/.test(sql)) return { rows: autre ? [{ id: autre }] : [] };
+          if (/i.id <> \$1 and i.fournisseur_siren/.test(sql)) { j.autreFiche.push(valeurs); return { rows: autre ? [{ id: autre }] : [] }; }
+          if (/as nom_enregistre/.test(sql)) { if (!lectureSeule) throw new Error('SQL_SIREN_CONNU hors lecture seule'); j.sirenConnu.push(valeurs); return { rows: connus.map((n) => ({ nom_enregistre: n })) }; }
           if (/insert into public.couts_ia/.test(sql)) { if (lectureSeule) throw new Error('écriture en lecture seule'); j.couts.push({ sql, valeurs }); return { rows: [] }; }
           if (/pg_advisory_xact_lock|for update/.test(sql)) return { rows: [] };
           if (/^(savepoint|release savepoint|rollback to savepoint) cout_lie$/.test(sql)) return { rows: [] };
@@ -175,7 +180,8 @@ describe('111 : relire l\'identité d\'UNE facture', () => {
       ['totaux_differents', mod({ date_facture: '2026-11-03' })], ['totaux_differents', mod({ type_document: 'avoir' })],
       ['identite_douteuse', mod({}, { avertissements: ['identifiants_differents'] })], ['identite_douteuse', mod({}, { avertissements: ['identite_client_inconnue'] })],
       ['identite_douteuse', mod({}, { inversion: { fournisseur_lu: {} } })],
-      ['identite_douteuse', mod({}, { fournisseur: { nom: 'Fournisseur Exemple', siren: SIREN, siret: '55210055400017' } })],   // [Fable] SIRET et SIREN qui se contredisent : rien n'est écrit
+      ['siren_du_client', mod({}, { fournisseur: { nom: 'Fournisseur Exemple', siren: SIREN, siret: '55210055400017' } })],   // [Fable] SIRET et SIREN qui se contredisent : rien n'est écrit. (C) 16/12 : numéro du client retiré, refus siren_du_client
+      ['identite_douteuse', mod({}, { fournisseur: { nom: 'Fournisseur Exemple', siren: SIREN, siret: SIRET_TIERS } })],   // (C) 16/12 : vraie contradiction entre deux numéros (SIRET d'une entreprise tierce) : toujours un refus
       ['fournisseur_ue', mod({}, { fournisseur: { nom: 'Fournisseur Exemple', tva_ue: 'DE123456789' } })],
       ['fournisseur_different', mod({ fournisseur: 'Un Autre Nom' }, { fournisseur: { nom: 'Un Autre Nom', siren: SIREN } })],
       ['rien_trouve', mod({}, { fournisseur: { nom: 'Fournisseur Exemple' } })], ['rien_trouve', mod({}, { fournisseur: { nom: 'Fournisseur Exemple', siren: '732829321' } })],
@@ -249,6 +255,149 @@ describe('111 : relire l\'identité d\'UNE facture', () => {
     assert.equal(b.j.couts.length, 1);
     assert.equal(b.j.couts[0].valeurs.length, 13, 'pas de lien en essai (le scan n\'existera jamais)');
     await assert.rejects(lancer(fausseBase({ autre: G }), lu(), { essai: true }), (e) => e.raison === 'doublon' && e.autre === G);
+  });
+});
+
+describe('SI2 (16/12/2026) : trois assouplissements de la relecture d\'identité', () => {
+  const autreNom = (ex = {}, s = {}) => lu({ scan: { ...lu().scan, fournisseur: 'Un Autre Nom Lu', ...s, extraction: analyseLue({ fournisseur: { nom: 'Un Autre Nom Lu', siren: SIREN, siret: SIRET }, ...ex }) } });
+  const numeroLu = (numero, s = {}) => lu({ scan: { ...lu().scan, numero, ...s, extraction: analyseLue({ numero }) } });
+
+  test('SI2-1 (A) nom relu différent, SIREN déjà sur une autre facture au même nom enregistré : écrit, marqué siren_deja_connu, nom et adresse d\'avant gardés, requête en lecture seule', async () => {
+    oublierLienCouts();
+    const b = fausseBase({ connus: ['FOURNISSEUR EXEMPLE'] });
+    const r = await lancer(b, autreNom());
+    assert.deepEqual(r, { ecrit: true, essai: false, siren: SIREN, siret: SIRET, origine: 'siret_texte', appels: 1, siren_deja_connu: true });
+    assert.deepEqual(b.j.sirenConnu, [[F, SIREN]], 'la requête reçoit [facture, SIREN]');
+    const a = JSON.parse(b.j.ecritures[0][1][1]);
+    assert.equal(a.fournisseur.nom, 'Fournisseur Exemple', 'jamais le nom relu');
+    assert.equal(a.fournisseur.adresse, '1 rue Inventée', 'jamais l\'adresse relue');
+    assert.deepEqual(JSON.parse(b.j.ecritures[1][1][3]), { relecture_identite_de: F, siren: SIREN, origine: 'siret_texte', demandee_par: QUI, demandee_par_ou: 'lot', siren_deja_connu: true });
+  });
+
+  test('SI2-2 (A) SIREN jamais vu pour ce nom : fournisseur_different, rien d\'écrit (aucune autre facture, autre nom, nom enregistré vide)', async () => {
+    for (const connus of [[], ['Un Troisième Nom'], [''], [null]]) {
+      const b = fausseBase({ connus });
+      await refuse(b, autreNom(), 'fournisseur_different');
+      assert.equal(b.j.sirenConnu.length, 1, `requête envoyée (${JSON.stringify(connus)})`);
+    }
+  });
+
+  test('SI2-3 (A) nom différent + SIREN du client, sans SIREN lisible, ou SIRET / SIREN qui se contredisent : fournisseur_different, la requête n\'est PAS envoyée', async () => {
+    const cas = [
+      autreNom({ fournisseur: { nom: 'Un Autre Nom Lu', siren: SIREN_CLIENT } }),
+      autreNom({ fournisseur: { nom: 'Un Autre Nom Lu' } }),
+      autreNom({ fournisseur: { nom: 'Un Autre Nom Lu', siren: SIREN, siret: SIRET_TIERS } }),
+    ];
+    for (const lecture of cas) {
+      const b = fausseBase({ connus: ['Fournisseur Exemple'] });
+      await refuse(b, lecture, 'fournisseur_different');
+      assert.equal(b.j.sirenConnu.length, 0, 'aucune requête SQL_SIREN_CONNU');
+    }
+  });
+
+  test('SI2-4 (A) les autres garde-fous restent : doublon ; essai (rien d\'écrit, marqué) ; essai sans SIREN en base = refus ; nom identique = aucune requête de plus', async () => {
+    const b1 = fausseBase({ connus: ['Fournisseur Exemple'], autre: G });
+    await assert.rejects(lancer(b1, autreNom()), (e) => e.raison === 'doublon' && e.autre === G);
+    assert.equal(b1.j.ecrites, 0);
+    oublierLienCouts();
+    const b2 = fausseBase({ connus: ['Fournisseur Exemple'] });
+    const r = await lancer(b2, autreNom(), { essai: true });
+    assert.deepEqual(r, { ecrit: false, essai: true, siren: SIREN, siret: SIRET, origine: 'siret_texte', appels: 1, siren_deja_connu: true });
+    assert.equal(b2.j.ecritures.length, 0, 'aucune écriture de métier');
+    assert.equal(b2.j.couts.length, 1, 'coût noté');
+    await refuse(fausseBase({ connus: [] }), autreNom(), 'fournisseur_different', { essai: true });
+    const b3 = fausseBase({ connus: ['Fournisseur Exemple'] });
+    const r3 = await lancer(b3, lu());
+    assert.equal(b3.j.sirenConnu.length, 0, 'nom identique : aucune requête SQL_SIREN_CONNU');
+    assert.equal('siren_deja_connu' in r3, false);
+  });
+
+  test('SI2-5 (A) sirenDejaConnu et le texte de SQL_SIREN_CONNU (le filtre réel est prouvé sur la vraie base, 111.4)', () => {
+    assert.equal(sirenDejaConnu(['FOURNISSEUR ÉXEMPLE'], 'Fournisseur Exemple'), true, 'casse et accents');
+    assert.equal(sirenDejaConnu(['Fournisseur Exemple SAS'], 'Fournisseur Exemple'), true, 'l\'un contient l\'autre');
+    assert.equal(sirenDejaConnu(['Un Autre Nom'], 'Fournisseur Exemple'), false, 'autre nom');
+    assert.equal(sirenDejaConnu([], 'Fournisseur Exemple'), false, 'liste vide');
+    assert.equal(sirenDejaConnu(['Fournisseur Exemple'], ''), false, 'nom de la facture vide');
+    assert.equal(sirenDejaConnu(['', null, ' - '], 'Fournisseur Exemple'), false, 'noms de la liste vides');
+    for (const x of ['select distinct', 'statut_de_facture(i.id) <> \'refusee\'', 'i.archive_le is null', 'not i.test', 'i.id <> $1', 'order by x.rang desc limit 1']) assert.ok(SQL_SIREN_CONNU.includes(x), x);
+    assert.ok(!SQL_SIREN_CONNU.includes('i.id <> $1 and i.fournisseur_siren'));
+    assert.doesNotMatch(SQL_SIREN_CONNU, /\b(insert|update|delete)\b/i);
+  });
+
+  test('SI2-6 (B) numéro enregistré avec séparateurs, relu sans : le document est retrouvé, écrit', async () => {
+    for (const [enregistre, relus] of [['606-98521', ['60698521']], ['154863-1', ['154863/1', '1548631']], ['119-10123066-017-0010', ['119101230660170010']]]) {
+      for (const relu of relus) {
+        const b = fausseBase({ fiche: { numero_normalise: enregistre } });
+        const r = await lancer(b, numeroLu(relu));
+        assert.equal(r.ecrit, true, `${enregistre} / ${relu}`);
+      }
+    }
+  });
+
+  test('SI2-7 (B) les garde-fous restent ; deux temps : le numéro exact passe avant la comparaison sans séparateurs', async () => {
+    const fiche = { numero_normalise: '606-98521' };
+    await refuse(fausseBase({ fiche }), numeroLu('60698521', { date_facture: '2026-11-03' }), 'totaux_differents');
+    await refuse(fausseBase({ fiche }), lu({ ...numeroLu('60698521'), autres: [numeroLu('606.985.21')] }), 'document_introuvable');
+    await refuse(fausseBase({ fiche }), numeroLu('60698522'), 'document_introuvable');
+    const b = fausseBase({ fiche });
+    await lancer(b, numeroLu('60698521'));
+    assert.equal(b.j.autreFiche[0][2], '606-98521', 'le doublon est cherché avec numero_normalise d\'origine');
+    // Deux temps : un document au numéro EXACT et un autre qui ne colle que sans séparateurs → le document exact est pris, comme aujourd'hui.
+    const exact = fausseBase({ fiche: { numero_normalise: 'A-1-12' } });
+    const r = await lancer(exact, lu({ ...numeroLu('A-1-12'), autres: [numeroLu('A-11-2')] }));
+    assert.equal(r.ecrit, true);
+    for (const vide of ['', null]) await refuse(fausseBase({ fiche: { numero_normalise: 'N-1' } }), lu({ scan: { ...lu().scan, numero: vide, extraction: analyseLue({ numero: vide }) } }), 'document_introuvable');
+  });
+
+  test('SI2-8 (B) numeroCompact ; numeroNormalise d\'origine inchangé', () => {
+    for (const n of ['606 98521', '606-98521', '606/98521', '606.98521']) assert.equal(numeroCompact(n), '60698521', n);
+    assert.equal(numeroCompact('0012-3'), '123');
+    assert.equal(numeroCompact('a-1'), 'A1');
+    assert.equal(numeroCompact(''), null);
+    assert.equal(numeroCompact(null), null);
+    assert.equal(numeroNormalise('606 98521'), '606-98521');
+  });
+
+  test('SI2-11 (C) relecture : option posée pour le moteur ; sansNumerosClient ; seuls les numéros CONNUS de l\'espace sont retirés avant de juger', async () => {
+    const vu = {};
+    await lancer(fausseBase(), lu(), { lireFacture: moteur(lu(), vu) });
+    assert.equal(vu.p.espace.doutesSansNumerosClient, true);
+    const connus = sirensDuClient(IDENTITE);
+    const x = { fournisseur: { nom: 'A', siren: SIREN_CLIENT, siret: `${SIREN_CLIENT}00017` }, autre: 1 };
+    const copie = structuredClone(x);
+    assert.deepEqual(sansNumerosClient(x, connus), { fournisseur: { nom: 'A', siren: null, siret: null }, autre: 1 });
+    assert.deepEqual(x, copie, 'l\'objet reçu n\'est pas modifié');
+    assert.deepEqual(sansNumerosClient({ fournisseur: { siren: SIREN, siret: SIRET } }, connus), { fournisseur: { siren: SIREN, siret: SIRET } });
+    const mod = (f, ex = {}) => lu({ scan: { ...lu().scan, extraction: analyseLue({ fournisseur: { nom: 'Fournisseur Exemple', ...f }, ...ex }) } });
+    await refuse(fausseBase(), mod({ siren: SIREN, siret: '55210055400017' }), 'siren_du_client');
+    await refuse(fausseBase(), mod({ siren: SIREN, siret: SIRET_TIERS }), 'identite_douteuse');
+    const b = fausseBase();
+    const r = await lancer(b, mod({ siren: SIREN_CLIENT, siret: SIRET }));
+    assert.deepEqual([r.ecrit, r.siren, r.siret], [true, SIREN, SIRET], 'SIREN de l\'espace + SIRET du fournisseur : écrit, SIREN = 9 premiers chiffres du SIRET');
+    // Le destinataire LU par l'IA n'est pas un numéro connu : il n'est pas retiré avant de juger.
+    await refuse(fausseBase(), mod({ siren: SIREN_DESTINATAIRE_LU, siret: SIRET_TIERS }, { destinataire: { nom: 'Destinataire Lu', siren: SIREN_DESTINATAIRE_LU } }), 'identite_douteuse');
+    const avecScan = fausseBase({ scan: scanAffiche({ extraction: analyseAvant({ destinataire: { siren: SIREN_DESTINATAIRE_LU } }) }) });
+    await refuse(avecScan, mod({ siren: SIREN_DESTINATAIRE_LU, siret: SIRET_TIERS }), 'identite_douteuse');
+  });
+
+  test('SI2-12 (C) les avertissements restent des doutes ; une société étrangère reste refusée', async () => {
+    const mod = (ex) => lu({ scan: { ...lu().scan, extraction: analyseLue(ex) } });
+    for (const a of AVERTISSEMENTS_DOUTEUX) await refuse(fausseBase(), mod({ avertissements: [a] }), 'identite_douteuse');
+    await refuse(fausseBase(), mod({ fournisseur: { nom: 'Fournisseur Exemple', tva_ue: 'DE123456789' } }), 'fournisseur_ue');
+  });
+
+  test('SI2-13 lecture normale inchangée : l\'option n\'est posée QUE par la relecture d\'identité et lue QUE par mettreEnForme', () => {
+    const dossier = new URL('functions/src/', racine);
+    const avec = readdirSync(dossier, { recursive: true }).filter((f) => String(f).endsWith('.js') && lire(`functions/src/${f}`).includes('doutesSansNumerosClient')).map(String).sort();
+    assert.deepEqual(avec, ['base/lecture-factures/moteur.js', 'base/relecture-identite.js']);
+    const m = lire('functions/src/base/lecture-factures/moteur.js');
+    const lignes = m.split('\n').filter((l) => l.includes('doutesSansNumerosClient') && !/^\s*\/\//.test(l));
+    assert.equal(lignes.length, 1, 'une seule ligne de code du moteur la lit');
+    assert.match(lignes[0], /espace\?\.doutesSansNumerosClient === true/);
+    const debut = m.indexOf('export function mettreEnForme'); const fin = m.indexOf('\nfunction sirenEcritSeul');
+    assert.ok(m.indexOf('doutesSansNumerosClient') > debut && m.lastIndexOf('doutesSansNumerosClient') < fin, 'seulement dans mettreEnForme');
+    const r = lire('functions/src/base/relecture-identite.js').split('\n').filter((l) => /doutesSansNumerosClient: true/.test(l) && !/^\s*\/\//.test(l));
+    assert.equal(r.length, 1, 'une seule ligne de la relecture la pose');
   });
 });
 

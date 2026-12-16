@@ -792,7 +792,9 @@ try {
   const moteur = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/lecture-factures/moteur.js')));
   const accesRf = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
   const ROBOT_RF = { voie: 'robot_lecture', utilisateur: 'robot:lecture' };
-  const reponseRf = (numero, avecSiret, lignes) => JSON.stringify({ fournisseur: 'Fournisseur Fond SARL', numero, date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120, ...(avecSiret ? { siret: '12345678200010' } : {}), lignes });
+  // `autre` (facultatif, SI2) : un autre nom de fournisseur ou un autre SIRET dans la réponse simulée de l'IA.
+  const reponseRf = (numero, avecSiret, lignes, autre = {}) => JSON.stringify({ fournisseur: autre.nom ?? 'Fournisseur Fond SARL', numero, date: '2026-11-15', total_ht: 100, total_tva: 20, total_ttc: 120,
+    ...(avecSiret ? { siret: autre.siret ?? '12345678200010' } : {}), lignes });
   const L1 = [{ designation: 'Tube (inventé)', quantite: 2, unite: 'm', prix_unitaire_ht: 30, total_ht: 60 }, { designation: 'Raccord (inventé)', quantite: 4, unite: 'u', prix_unitaire_ht: 10, total_ht: 40 }];
   const L2 = [{ designation: 'Tube (inventé)', reference: 'TB1', quantite: 2, unite: 'm', prix_unitaire_ht: 30, total_ht: 60 }, { designation: 'Raccord (inventé)', quantite: 4, unite: 'u', prix_unitaire_ht: 10, total_ht: 40 }];
   const relireFond = async (fiche, version = 1) => {
@@ -953,6 +955,59 @@ try {
       await assert.rejects(relireIdent(b.fiche), (e) => e.raison === 'doublon' && e.autre === a.fiche);
       assert.equal(nb(`select count(*) from public.factures_scans where facture_id = '${b.fiche}' and source_nom = 'relecture:identite'`), 0);
       assert.equal(admin(`select coalesce(fournisseur_siren, 'vide') from public.factures_identite where id = '${b.fiche}'`), 'vide', 'l\'autre fiche garde ses clés');
+    } finally { espace = 'esp-a'; ia.reponse = null; }
+  });
+
+  // ————— SI2 (A, 16/12/2026) : nom relu différent, SIREN DÉJÀ CONNU pour ce nom = accepté ; jamais vu, ou connu seulement par une facture de test, archivée ou refusée = refus. SIRET inventés (Luhn juste).
+  const lirePar = async (numero, siret = null) => { ia.reponse = reponseRf(numero, Boolean(siret), L1, { siret }); const a = nouveauScan(); await service.routine(); return a.fiche; };
+  const relireAutreNom = (fiche, numero, siret, essai = false) => { ia.reponse = reponseRf(numero, true, L1, { nom: 'Societe Tout Autre Nom', siret }); return relireIdent(fiche, essai); };
+  const sirenDe = (fiche) => admin(`select coalesce(fournisseur_siren, 'vide') from public.factures_identite where id = '${fiche}'`);
+  const dansEspace = (sql) => admin(`select set_config('app.espace_id', '${espace}', false), set_config('app.utilisateur', 'lea@exemple.test', false), set_config('app.par_ou', 'ecran', false); ${sql}; select 1`);
+  await verifier('111.4 (SI2-14) nom relu différent : SIREN déjà sur une autre facture au même nom = écrit (siren_deja_connu) ; SIREN jamais vu = « fournisseur_different » ; une facture de test, archivée ou refusée ne rend pas un SIREN connu', async () => {
+    remettre(); espace = 'esp-i';
+    try {
+      const a = await lirePar('ID-41', '41000000400011');
+      assert.equal(sirenDe(a), '410000004', 'la 1re facture a son SIREN');
+      const b = await lirePar('ID-42');
+      assert.equal(sirenDe(b), 'vide');
+      const r = await relireAutreNom(b, 'ID-42', '41000000400011');
+      assert.deepEqual([r.ecrit, r.siren, r.siren_deja_connu], [true, '410000004', true]);
+      assert.equal(sirenDe(b), '410000004', 'la fiche reçoit le SIREN');
+      assert.equal(admin(`select fournisseur from public.factures_scans where facture_id = '${b}' order by rang desc limit 1`), 'Fournisseur Fond SARL', 'le nom enregistré ne change pas');
+      assert.equal(nb(`select count(*) from public.journal_modifications where apres ->> 'relecture_identite_de' = '${b}' and apres ->> 'siren_deja_connu' = 'true'`), 1);
+      const c = await lirePar('ID-43');
+      await assert.rejects(relireAutreNom(c, 'ID-43', '41000001200014'), (e) => e.raison === 'fournisseur_different', 'SIREN jamais vu');
+      assert.equal(sirenDe(c), 'vide');
+      assert.equal(nb(`select count(*) from public.factures_scans where facture_id = '${c}' and source_nom = 'relecture:identite'`), 0);
+      // Les filtres de SQL_SIREN_CONNU, sur la vraie base : à chaque fois, un ESSAI prouve d'abord que le SIREN est connu, puis l'état est posé et le refus revient.
+      const etats = [
+        ['test', '41000002000017', (f) => dansEspace(`select public.marquer_test_facture('${f}', true, 'lea@exemple.test')`)],
+        // Archivée SEULE (la base n'archive qu'une facture décidée : les déclencheurs sont coupés, comme en 7b.12, pour que seul le filtre « archive_le » joue).
+        ['archivée', '41000003800019', (f) => admin(`set session_replication_role = replica; update public.factures_identite set archive_le = now(), archive_par = 'lea@exemple.test' where id = '${f}'; select 1`)],
+        ['refusée', '41000004600012', (f) => dansEspace(`insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id, motif_refus) values ('${f}', 'refuser', 'lea@exemple.test', gen_random_uuid(), 'essai')`)],
+      ];
+      for (const [k, [etat, siret, poser]] of etats.entries()) {
+        const premiere = await lirePar(`ID-5${k}A`, siret);
+        assert.equal(sirenDe(premiere), siret.slice(0, 9), `${etat} : la 1re facture a son SIREN`);
+        const x = await lirePar(`ID-5${k}X`);
+        const essai = await relireAutreNom(x, `ID-5${k}X`, siret, true);
+        assert.deepEqual([essai.ecrit, essai.siren_deja_connu], [false, true], `${etat} : avant, le SIREN est connu`);
+        poser(premiere);
+        await assert.rejects(relireAutreNom(x, `ID-5${k}X`, siret), (e) => e.raison === 'fournisseur_different', `${etat} : ne rend pas le SIREN connu`);
+        assert.equal(sirenDe(x), 'vide', `${etat} : rien d'écrit`);
+      }
+    } finally { espace = 'esp-a'; ia.reponse = null; }
+  });
+
+  await verifier('111.5 (SI2) numéro enregistré avec un espace, relu sans espace : le document est retrouvé, le SIREN écrit', async () => {
+    remettre(); espace = 'esp-i';
+    try {
+      const f = await lirePar('ID 61');
+      assert.equal(admin(`select numero_normalise from public.factures_identite where id = '${f}'`), 'ID-61');
+      ia.reponse = reponseRf('ID61', true, L1, { siret: '41000005300018' });
+      const r = await relireIdent(f);
+      assert.deepEqual([r.ecrit, r.siren], [true, '410000053']);
+      assert.equal(sirenDe(f), '410000053');
     } finally { espace = 'esp-a'; ia.reponse = null; }
   });
 
