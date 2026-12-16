@@ -226,7 +226,7 @@ test('SIA-6 (LF-a A-1) les lignes d\'article portent l\'étiquette grise « Arti
   await capturer(page, info, 'SIA-6-etiquette-article');
 });
 
-test('SIA-6b (LF-a A-7) sur une facture archivée, l\'étiquette « Article » reste affichée (elle se change au crayon, case « Article »)', async ({ page }, info) => {
+test('SIA-6b (LF-a A-7) sur une facture archivée, l\'étiquette « Article » reste affichée et la case du crayon existe (le crayon cliquable et sa case « Article » : test 8 de achatsfactures-corrections)', async ({ page }, info) => {
   await page.addInitScript(() => { window.__naturesE2E = { nature: 'charge', origine: 'regle', raison: 'libellé de charge : « abonnement »' }; });
   await ouvrirListe(page);
   await page.evaluate(() => { const f = window.__faux.factures.find((x) => x.id === 'a1'); f.archivee_le = '2026-11-25T09:00:00Z'; });

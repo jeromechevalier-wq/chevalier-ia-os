@@ -102,6 +102,7 @@ const BULLE_PRIX = 'Cette ligne n’a pas de prix lu : clique ✎ pour le saisir
 export function rendreExaminer(conteneur, factureId, options = {}) {
   const { actionsTete = [], navigateur = null, surDecision = null, surOccupation = null, surPerimee = null, sansRetour = false, titreTete = null, surRendu = null, surAgenceCreee = null } = options;
   let focusAPoser = !!options.focusTitre;
+  feuilleCommune(); // LF-a : la feuille commune (pilule « Article ») est chargée dès l'ouverture, avant le premier dessin du tableau
   let vivant = true;
   let etatAcces = 'chargement'; // chargement | connecte | non-regle | reconnexion | illisible
   let lecture = 'chargement'; // chargement | ok | introuvable | erreur

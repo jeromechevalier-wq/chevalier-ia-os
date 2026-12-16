@@ -305,8 +305,8 @@ export function creerCorrections(page) {
         page.poserOccupe(false);
         if (!page.vivant()) return;
         moi.erreurs[e.champ] = phraseErreur(err);
-        // Les champs déjà enregistrés sont relus ; la saisie reste ouverte sur le reste.
-        if (r) await apres(r); else page.redessiner();
+        // Les champs déjà enregistrés (et l'étiquette, si elle vient d'être écrite) sont relus ; la saisie reste ouverte sur le reste.
+        if (r) await apres(r); else if (message) await page.relire(); else page.redessiner();
         return;
       }
       moi.initiales[e.champ] = moi.saisies[e.champ];

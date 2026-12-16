@@ -189,15 +189,23 @@ describe('T4 frais et charges : lecture, exclusion, bulle', () => {
     // autre raison du tri : telle quelle ; un mot caché qui resterait : la phrase seule
     assert.equal(phraseSansEtiquette({ origine: 'regle', raison: 'ligne sans quantité ni prix unitaire' }), 'Pas un article d’après le tri automatique : ligne sans quantité ni prix unitaire.');
     assert.equal(phraseSansEtiquette({ origine: 'regle', raison: 'ligne de frais divers' }), 'Pas un article d’après le tri automatique.');
+    // (relecture Fable) le mot du début est lui-même un mot caché : la phrase seule
+    assert.equal(phraseSansEtiquette({ origine: 'regle', raison: 'libellé de frais : « frais »' }), 'Pas un article d’après le tri automatique.');
+    assert.equal(phraseSansEtiquette({ origine: 'regle', raison: 'libellé de charge : « charges »' }), 'Pas un article d’après le tri automatique.');
     // IA : texte libre affiché tel quel
     assert.equal(phraseSansEtiquette({ origine: 'ia', raison: 'éco-contribution.' }), 'Pas un article d’après l’IA : éco-contribution.');
+    // IA : un mot caché dans sa raison (« jamais » à l'écran) : la phrase seule
+    assert.equal(phraseSansEtiquette({ origine: 'ia', raison: 'frais de port' }), 'Pas un article d’après l’IA.');
+    assert.equal(phraseSansEtiquette({ origine: 'ia', raison: 'Charge mensuelle' }), 'Pas un article d’après l’IA.');
     // choix d'une personne, ou aucune raison : rien de plus
     assert.equal(phraseSansEtiquette({ origine: 'personne', raison: 'peu importe' }), null);
     assert.equal(phraseSansEtiquette({ origine: 'regle', raison: null }), null);
     assert.equal(phraseSansEtiquette({}), null);
-    for (const r of ['libellé de frais : « port »', 'libellé de charge : « abonnement »', 'le fournisseur est réglé sur « Autre chose »', 'frais fixes', 'charges']) {
-      const p = phraseSansEtiquette({ origine: 'regle', raison: r });
-      assert.ok(p && !MOTS_CACHES.test(p), p);
+    for (const r of ['libellé de frais : « port »', 'libellé de charge : « abonnement »', 'libellé de frais : « frais »', 'le fournisseur est réglé sur « Autre chose »', 'frais fixes', 'charges']) {
+      for (const origine of ['regle', 'ia']) {
+        const p = phraseSansEtiquette({ origine, raison: r });
+        assert.ok(p && !MOTS_CACHES.test(p), p);
+      }
     }
   });
   test('A-2 bulle de la ligne d\'état « Étiquette « Article » : – ⓘ » (aucune quand tout est lu)', () => {

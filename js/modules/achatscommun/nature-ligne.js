@@ -52,17 +52,19 @@ const nettoyer = (r) => String(r ?? '').trim().replace(/[.\s]+$/, '');
  * Sous la case « Article » décochée : pourquoi la ligne n'a pas l'étiquette, sans jamais dire les mots de stockage. Rend null quand il n'y a rien à dire
  * (choix d'une personne, aucune raison gardée).
  * - tri automatique (`regle`) : « Pas un article d'après le tri automatique : la désignation commence par « X ». », ou le réglage « Autre chose » du fournisseur,
- *   ou la raison telle quelle ; si un mot caché reste, la phrase seule.
- * - IA (`ia`) : « Pas un article d'après l'IA : <raison>. » (texte libre de l'IA qui décrit la ligne : affiché tel quel).
+ *   ou la raison telle quelle.
+ * - IA (`ia`) : « Pas un article d'après l'IA : <raison>. » (texte libre de l'IA qui décrit la ligne).
+ * Filet (règle de Jérôme : « jamais ») : toute phrase construite qui contient encore un mot entier caché (« frais », « charge ») devient la phrase seule, sans la raison
+ * (ex. « libellé de frais : « frais » », raison de l'IA « frais de port »).
  */
 export function phraseSansEtiquette({ origine, raison } = {}) {
   const r = nettoyer(raison);
   if (!r || origine === 'personne') return null;
-  if (origine === 'ia') return `Pas un article d’après l’IA : ${r}.`;
+  const filet = (phrase, seule) => (MOTS_CACHES.test(phrase) ? seule : phrase);
+  if (origine === 'ia') return filet(`Pas un article d’après l’IA : ${r}.`, 'Pas un article d’après l’IA.');
   if (origine !== 'regle') return null;
-  const mot = RAISON_REGLE_MOT.exec(r);
-  if (mot) return `Pas un article d’après le tri automatique : la désignation commence par « ${mot[1]} ».`;
   if (r === RAISON_FOURNISSEUR_AUTRE_CHOSE) return 'Pas un article : ce fournisseur est réglé sur « Autre chose » (fiche du fournisseur).';
-  const phrase = `Pas un article d’après le tri automatique : ${r}.`;
-  return MOTS_CACHES.test(phrase) ? 'Pas un article d’après le tri automatique.' : phrase;
+  const mot = RAISON_REGLE_MOT.exec(r);
+  const phrase = mot ? `Pas un article d’après le tri automatique : la désignation commence par « ${mot[1]} ».` : `Pas un article d’après le tri automatique : ${r}.`;
+  return filet(phrase, 'Pas un article d’après le tri automatique.');
 }

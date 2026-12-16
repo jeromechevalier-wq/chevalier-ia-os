@@ -133,9 +133,9 @@ export function creerDonneesExaminer({ client, actions }) {
    * `rapproche` : l'article est rangé dans un article interne ou en suggestion de l'IA (lu à part, en secours : une panne laisse `null`). Base Supabase : 'absente'.
    */
   async function lireNaturesLignes(factureId) {
-    const c = valeur(client);
-    if (estBaseSupabase(c)) return { etat: 'absente', parLigne: new Map() };
     try {
+      const c = valeur(client);
+      if (estBaseSupabase(c)) return { etat: 'absente', parLigne: new Map() };
       const l = await c.lire(TABLE_LIGNES_FACTURE, { colonnes: ['id', 'article_fournisseur_id'], filtres: [['facture_id', 'eq', factureId]], tri: ['position'] });
       const lignes = (l.lignes ?? []).filter((x) => x.id);
       const articles = [...new Set(lignes.map((x) => x.article_fournisseur_id).filter(Boolean))];

@@ -757,7 +757,7 @@ test('A-4 facture acceptée : la case seule part sans « Corriger une facture ac
   expect(await choixNature(page)).toEqual([{ etape: 'choisir_nature', article_id: 'art-tr', nature: 'article' }]);
 });
 
-test('A-5 case ET désignation changées : l’étiquette part d’abord, puis la correction avec sa confirmation habituelle ; étiquette refusée : rien d’autre n’est envoyé', async ({ page }) => {
+test('A-5 case ET prix unitaire changés : l’étiquette part d’abord, puis la correction avec sa confirmation habituelle ; étiquette refusée : rien d’autre n’est envoyé', async ({ page }) => {
   await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' }, lignes: LIGNES_ARTICLES(), natures: NATURES() });
   await crayonLigne(page, 6).click();
   await page.locator('[data-role="saisie-etiquette"]').check();
@@ -771,6 +771,40 @@ test('A-5 case ET désignation changées : l’étiquette part d’abord, puis l
   await expect(rang(page, 6)).toContainText('90,00');
   await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(1);
   expect((await gestes(page)).map((g) => g.champ)).toEqual(['ligne_prix_unitaire_ht']);
+});
+
+test('A-5 renoncer : case cochée et prix changé, puis « Annuler » dans la question : un seul choix d’étiquette, aucune correction, la pilule posée, la saisie du prix gardée', async ({ page }) => {
+  await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' }, lignes: LIGNES_ARTICLES(), natures: NATURES() });
+  await crayonLigne(page, 6).click();
+  await page.locator('[data-role="saisie-etiquette"]').check();
+  await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
+  await enregistrer(page);
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre).toContainText('Cette facture est acceptée');
+  await fenetre.getByRole('button', { name: 'Annuler' }).click();
+  await expect(fenetre).toHaveCount(0);
+  await expect(saisie(page, 'ligne_prix_unitaire_ht')).toHaveValue('90');
+  expect(await choixNature(page)).toHaveLength(1);
+  expect(await gestes(page)).toEqual([]);
+  await page.locator('[data-action="annuler-correction"]').click(); // la fenêtre de question a pris le focus : on ferme la saisie par son bouton
+  await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(1); // la page a été relue : l'étiquette posée se voit
+  await expect(rang(page, 6)).toContainText('100,00');
+});
+
+test('A-5 (relecture Fable) étiquette écrite puis correction refusée : la page est RELUE (l’étiquette se voit), l’erreur reste sous le prix', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES(), refus: { code: 'refus_essai', message: 'Refusé.' } });
+  await crayonLigne(page, 6).click();
+  await page.locator('[data-role="saisie-etiquette"]').check();
+  await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
+  const lectures = () => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/v_articles_nature').length);
+  const avant = await lectures();
+  await enregistrer(page);
+  await expect(page.locator('[data-erreur="ligne_prix_unitaire_ht"]')).toHaveText('Refusé.');
+  await expect.poll(lectures).toBeGreaterThan(avant);
+  expect(await choixNature(page)).toHaveLength(1);
+  await expect(saisie(page, 'ligne_prix_unitaire_ht')).toHaveValue('90');
+  await page.keyboard.press('Escape');
+  await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(1);
 });
 
 test('A-5 A-6 refus de la porte : la phrase en rouge sous la case, la fenêtre reste ouverte avec la saisie, le tableau ne change pas, aucune correction envoyée', async ({ page }) => {
@@ -826,4 +860,11 @@ test('A-12 aucun mot entier « frais » ni « charge » (ni « C’est un articl
   await crayonLigne(page, 1).click();
   await sansMotsCaches(page.locator('[data-role="saisie-ligne"]'));
   await sansMotsCaches(page.locator('[data-role="examiner"]'));
+});
+
+test('A-12 (relecture Fable) raison de l’IA qui contient le mot « frais » : la phrase seule, sans la raison', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES({ nature: 'frais', origine: 'ia', raison: 'frais de port' }) });
+  await crayonLigne(page, 6).click();
+  await expect(page.locator('[data-role="raison-sans-etiquette"]')).toHaveText('Pas un article d’après l’IA.');
+  await sansMotsCaches(page.locator('[data-role="saisie-ligne"]'));
 });
