@@ -13,6 +13,10 @@ export const COLONNES_LIGNES_DETAIL = ['id', 'position', 'reference_fournisseur'
 export const COLONNES_HISTORIQUE = ['correction_id', 'facture_id', 'ligne_id', 'champ', 'valeur_lue', 'valeur', 'genre', 'en_vigueur', 'qui', 'quand', 'par_ou', 'lot_id', 'fournisseur', 'rang'];
 export const VUE_VIGUEUR = 'v_lignes_corrections_en_vigueur';
 export const VUE_DOUBLONS = 'v_factures_doublons_possibles';
+/** PERF1 · P5 : colonnes et tris lus pour UNE facture, exportés (le plan de la page d'une facture les lit aussi). */
+export const COLONNES_VIGUEUR = ['facture_id', 'ligne_id', 'champ', 'lot_id'];
+export const COLONNES_DOUBLONS = ['facture_id', 'autre_facture_id'];
+export const TRI_HISTORIQUE_FACTURE = [{ col: 'quand', asc: false }, { col: 'rang', asc: false }];
 
 /** La ligne d'état d'UNE facture : { disponible: 'ok' | 'absente' | 'panne', fiche }. Ne lève jamais. */
 export async function lireEtatCorrection(client, factureId) {
@@ -42,9 +46,9 @@ export async function lireCorrections(client, factureId, { disponible, fiche }) 
   if (disponible !== 'ok') return base;
   const [li, hi, vi, dou, suivis] = await Promise.all([
     tenter(() => client.lire(VUE_LIGNES_DETAIL, { colonnes: COLONNES_LIGNES_DETAIL, filtres: filtre, tri: ['position'] })),
-    tenter(() => client.lire(VUE_HISTORIQUE, { colonnes: COLONNES_HISTORIQUE, filtres: filtre, tri: [{ col: 'quand', asc: false }, { col: 'rang', asc: false }] })),
-    tenter(() => client.lire(VUE_VIGUEUR, { colonnes: ['facture_id', 'ligne_id', 'champ', 'lot_id'], filtres: filtre, tri: ['ligne_id', 'champ'] })),
-    tenter(() => client.lire(VUE_DOUBLONS, { colonnes: ['facture_id', 'autre_facture_id'], filtres: filtre, tri: ['autre_facture_id'] })),
+    tenter(() => client.lire(VUE_HISTORIQUE, { colonnes: COLONNES_HISTORIQUE, filtres: filtre, tri: TRI_HISTORIQUE_FACTURE.map((t) => ({ ...t })) })),
+    tenter(() => client.lire(VUE_VIGUEUR, { colonnes: COLONNES_VIGUEUR, filtres: filtre, tri: ['ligne_id', 'champ'] })),
+    tenter(() => client.lire(VUE_DOUBLONS, { colonnes: COLONNES_DOUBLONS, filtres: filtre, tri: ['autre_facture_id'] })),
     lireSuivisFacture(client, factureId),
   ]);
   const lots = new Map();

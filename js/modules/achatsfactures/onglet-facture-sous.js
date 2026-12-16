@@ -17,5 +17,7 @@ export function monterFactureSous(conteneur, { factureId, poste = null, surAgenc
       try { surFactureLue?.(f); } catch (err) { console.warn('Onglet : facture lue, crochet en erreur', err?.message); }
     },
     surAgenceCreee,
+    // PERF1 · P5 : la croix du sous-onglet annule la suite du chargement de la facture (rien ne continue en fond pour un sous-onglet fermé).
+    sousOuvert: () => { try { const cs = poste?.cleSous; return !cs || typeof poste.sousOuverts !== 'function' || poste.sousOuverts().some((x) => x?.cle === cs); } catch { return true; } },
   });
 }

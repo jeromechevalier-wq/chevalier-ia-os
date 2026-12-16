@@ -84,6 +84,28 @@ export async function lireJsonDuSite(adresse, { fetchImpl = (...a) => globalThis
   } catch { return null; }
 }
 
+/**
+ * PERF1 · P5 : la clé d'une lecture `lire(table, options)`, avec EXACTEMENT les normalisations et les refus de `lire` (noms vérifiés, filtres mis au format de la base, tri mis
+ * en forme, `tailleLot` borné, `pagesMax`) : deux lectures de même clé fabriquent la même adresse. Sert à la réserve de lectures de la page d'une facture
+ * (js/modules/achatsfactures/page-rapide.js) : une lecture refusée par `lire` l'est ici aussi, avant de regarder la réserve. Ne parle pas au réseau.
+ */
+export function cleDeLecture(table, { colonnes, filtres = [], tri = [], tailleLot = TAILLE_PAGE, pagesMax = PAGES_MAX } = {}) {
+  const lot = Math.min(TAILLE_PAGE, Math.max(1, Math.floor(Number(tailleLot)) || TAILLE_PAGE));
+  verifierNom(table, 'La table');
+  if (!Array.isArray(colonnes) || colonnes.length === 0) throw new ErreurBase('Il faut nommer les colonnes à lire.', 'refus');
+  const requete = [['select', colonnes.map((c) => verifierNom(c, 'La colonne')).join(',')]];
+  for (const f of filtres) {
+    const [col, op, val] = f;
+    verifierNom(col, 'La colonne');
+    if (val === undefined || (val === null && op !== 'is')) throw new ErreurBase(`Le filtre sur « ${col} » n’a pas de valeur : refusé.`, 'refus');
+    if (!Object.hasOwn(OPERATEURS, op)) throw new ErreurBase(`Le filtre « ${String(op)} » est inconnu.`, 'refus');
+    requete.push([col, `${OPERATEURS[op]}.${valeurFiltre(op, val)}`]);
+  }
+  const cles = tri.map((t) => (typeof t === 'string' ? { col: t, asc: true } : { col: t.col, asc: t.asc !== false }));
+  if (cles.length) requete.push(['order', cles.map((t) => `${verifierNom(t.col, 'La colonne de tri')}.${t.asc ? 'asc' : 'desc'}`).join(',')]);
+  return JSON.stringify([table, requete, lot, pagesMax]);
+}
+
 // ---------------------------------------------------------------- file des lectures et lectures identiques (PERF1 · P4)
 /** Files par réseau : `null` (le réseau du navigateur) ou la fonction donnée (tests, faux réseau des émulateurs). */
 const files = new Map();
@@ -108,7 +130,8 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
   'enregistrer_preference_personne', 'retirer_preference_personne']);
 // Relecture Fable (PR 1158) : sur la porte, seulement les deux lectures connues (la recherche des achats ; la demande d'« état », sur les deux actions qui en ont une).
 // PERF1 · P2 : `compteurs_menu` (les chiffres du menu, lecture seule) : relu chaque minute, il ne doit pas vider les instantanés des écrans.
-const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats' || nom === 'compteurs_menu'
+// PERF1 · P5 : `page_facture` (toutes les lectures de la page d'une facture, lecture seule) : chaque ouverture d'une facture ne doit pas vider les instantanés ni la réserve.
+const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture'
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];

@@ -532,3 +532,50 @@ export function texteRestantes(n, complete = true) {
 
 export const TEXTE_PILE_FINIE = 'Toutes les factures sont traitées';
 export const AIDE_PILE_FINIE = 'Il n’y a plus de facture à valider pour l’instant.';
+
+// ---------------------------------------------------------------- PERF1 · P5 (16/12/2026) : tables et colonnes lues par la page d'une facture
+// À UN seul endroit, dans ce fichier PUR déjà chargé au démarrage (aucun fichier de plus) : lues par l'écran (donnees.js et donnees-examiner.js les réexportent telles
+// quelles) ET par le serveur (lectures-page.js, plan de lectures de l'action `page_facture`, copié par
+// scripts/preparer-fonctions.js). Changer une colonne ici la change pour l'écran et pour le serveur en même temps : jamais de copie à la main.
+// ——— venues de donnees.js (liste des factures, IBAN reconnus)
+export const TABLE_FACTURES = 'factures';
+export const TABLE_CHANTIERS = 'chantiers';
+export const TABLE_AGENCES = 'etablissements_fournisseur';
+export const TABLE_LIGNES = 'lignes_facture';
+/** « Même contenu » (13/12/2026) : ce qu'il faut lire des lignes des factures à comparer (référence, quantité, montant), jamais celles de tout l'historique. */
+export const COLONNES_LIGNES_CONTENU = ['facture_id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'montant_ht', 'prix_unitaire_ht'];
+/** Nombre d'identifiants de factures par requête pour compter les lignes (l'adresse de la requête reste courte). */
+export const PAQUET_LIGNES = 80;
+export const VUE_IBANS_RECONNUS = 'v_ibans_reconnus';
+export const COLONNES_VUE_RECONNUS = ['id', 'fournisseur_siren', 'fournisseur_tva_ue', 'iban_normalise', 'facture_id', 'cree_le', 'cree_par', 'par_ou'];
+/** Les factures d'origine des IBAN reconnus : lues par paquets de ce nombre d'identifiants. */
+export const PAQUET_ORIGINES_IBAN = 100;
+export const COLONNES_ORIGINES_IBAN = ['id', 'statut'];
+
+// ——— venues de donnees-examiner.js (page d'une facture)
+export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
+  'fichier_path', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
+  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par'];
+export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'montant_ht', 'type_document', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
+export const COLONNES_CHANTIERS_EXAMINER = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
+/** Le nom du chantier d'une facture (jointure refaite par l'écran). */
+export const COLONNES_CHANTIER_NOM = ['id', 'nom'];
+export const COLONNES_AGENCES_EXAMINER = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
+export const TABLE_FOURNISSEURS = 'fournisseurs';
+export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
+export const TABLE_LIGNES_FACTURE = 'lignes_facture';
+// Négociation des hausses, partie 2 (02/12/2026) : `id` = l'identifiant de la ligne, pour retrouver celles qui dépassent le prix de référence (prix en rouge).
+export const COLONNES_LIGNE = ['id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
+export const VUE_REPRISE = 'v_reprise_reouverture';
+export const COLONNES_REPRISE = ['facture_id', 'chantier_id', 'etablissement_id'];
+// LF-a / LF-d : l'étiquette « Article » des lignes (natures, rapprochements, noms des articles internes, raison des lignes non reliées).
+export const COLONNES_LIGNES_ARTICLES = ['id', 'article_fournisseur_id'];
+export const VUE_ARTICLES_NATURE = 'v_articles_nature';
+export const COLONNES_ARTICLES_NATURE = ['article_fournisseur_id', 'nature', 'origine', 'raison'];
+export const TABLE_RAPPROCHEMENTS = 'rapprochements_articles';
+export const COLONNES_RAPPROCHEMENTS = ['article_fournisseur_id', 'article_reference_id'];
+export const TABLE_ARTICLES_REFERENCE = 'articles_reference';
+export const COLONNES_ARTICLES_REFERENCE = ['id', 'nom'];
+export const VUE_LIENS_ARTICLES = 'v_factures_liens_articles';
+export const COLONNES_LIENS_ARTICLES = ['facture_id', 'lignes', 'lignes_reliees', 'lignes_non_reliees', 'raison'];
+

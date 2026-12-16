@@ -108,11 +108,17 @@ export const compteurNomCourt = (saisie, limite) => `${[...String(saisie ?? '')]
 
 // ---------------------------------------------------------------- la lecture (à part, tolérante, jamais d'exception)
 const STATUTS_DEFINITIFS = [400, 403, 404];
+/** PERF1 · P5 : les deux lectures du dictionnaire (table, colonnes, filtre, tri), à un seul endroit : lues aussi par le plan de la page d'une facture (lectures-page.js). */
+export const LECTURES_NOMS_COURTS = Object.freeze([
+  Object.freeze({ table: 'fournisseurs', colonnes: Object.freeze(['id', 'siren', 'nom', 'nom_court']) }),
+  Object.freeze({ table: 'articles_fournisseur', colonnes: Object.freeze(['id', 'fournisseur_id', 'nom_court']) }),
+]);
+export const FILTRES_NOMS_COURTS = Object.freeze([Object.freeze(['nom_court', 'neq', ''])]);
 const statutDe = (e) => e?.statut ?? e?.status ?? null;
 
 async function lireUne(c, table, colonnes) {
   try {
-    const r = await c.lire(table, { colonnes, filtres: [['nom_court', 'neq', '']], tri: ['id'] });
+    const r = await c.lire(table, { colonnes: [...colonnes], filtres: FILTRES_NOMS_COURTS.map((f) => [...f]), tri: ['id'] });
     if (r.tronque) return { lignes: [], ok: false, definitif: false }; // jamais un dictionnaire partiel
     return { lignes: r.lignes ?? [], ok: true, definitif: false };
   } catch (e) {
@@ -125,8 +131,8 @@ export async function lireNomsCourts(client) {
   if (!client) return dictionnaireVide();
   if (estBaseSupabase(client)) return { ...dictionnaireVide(), definitif: true, supabase: true, fournisseursAbsent: true, articlesAbsent: true };
   const [f, a] = await Promise.all([
-    lireUne(client, 'fournisseurs', ['id', 'siren', 'nom', 'nom_court']),
-    lireUne(client, 'articles_fournisseur', ['id', 'fournisseur_id', 'nom_court']),
+    lireUne(client, LECTURES_NOMS_COURTS[0].table, LECTURES_NOMS_COURTS[0].colonnes),
+    lireUne(client, LECTURES_NOMS_COURTS[1].table, LECTURES_NOMS_COURTS[1].colonnes),
   ]);
   // Pas de lecture des agences ici (une lecture de plus dans chaque écran) : les écrans qui ont déjà leurs agences passent par le SIREN ou par `construireDictionnaire({ agences })`.
   const agences = [];
