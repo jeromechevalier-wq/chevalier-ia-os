@@ -33,7 +33,11 @@ describe('R1 : etatAffiche, une seule définition', () => {
     assert.equal(etatAffiche(e('acceptee', 0, 0, true)), 'Traitée');
     assert.equal(etatAffiche(e('acceptee', 2, 2)), 'Traitée');
     assert.equal(etatAffiche(e('acceptee', 3, 2)), 'En cours');
-    assert.equal(etatAffiche(e('a_valider', 0, 0, true)), 'À traiter', 'une marque ne compte que pour une facture acceptée');
+  });
+  test('OB.1 (109) une marque de l’ordre « toutes les factures restantes » compte aussi pour une facture à valider ; jamais pour une refusée', () => {
+    assert.equal(etatAffiche(e('a_valider', 0, 0, true)), 'Traitée', 'à valider sans cases, marquée');
+    assert.equal(etatAffiche(e('a_valider', 2, 1, true)), 'Traitée', 'en cours, marquée');
+    assert.equal(etatAffiche(e('refusee', 2, 1, true)), 'Rejetée', 'marquée puis refusée');
   });
   test('R1.19 la case BL compte quand elle est attendue (3 cases), pas sinon (2 cases)', () => {
     assert.equal(etatAffiche(e('a_valider', 3, 2)), 'En cours');

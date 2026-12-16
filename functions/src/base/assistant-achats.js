@@ -4,7 +4,8 @@
 // Garde-fous (chacun verrouillé par un test : tests/mcp-achats-*.test.js) :
 //  1. compte : l'e-mail de la connexion doit être dans comptes_autorises de reglages_maison/maison, revérifié À CHAQUE appel, AVANT d'ouvrir la base (pas d'e-mail = refus) ;
 //  2. lectures : seulement LECTURES_ASSISTANT, colonnes nommées, tri obligatoire, transaction en lecture seule, aucune requête libre ;
-//  3. fonctions de la base : demander_ticket_n8n seulement (RPC_ASSISTANT), pour l'ajout d'une facture par le lien d'envoi ;
+//  3. fonctions de la base : seulement RPC_ASSISTANT : demander_ticket_n8n (l'ajout d'une facture par le lien d'envoi) et, depuis C5-1 (16/12/2026), liste_unites (lecture
+//     seule : la liste fermée des unités d'un article interne, rendue par lister_articles_achat, base/assistant-articles.js) ;
 //  4. aucune écriture SQL ICI : accepter, refuser, archiver, relier à un chantier et créer une agence passent par le service des Achats (base/achats-base.js,
 //     le même que la route /action de la porte pour l'écran ; PR A6 pour archiver, PR A1 du 29/11/2026 pour les quatre autres, « une porte par action »),
 //     appelé dans ce processus avec la voie de l'assistant (qui = l'e-mail de la connexion, par où = assistant:claude, assistant:chatgpt ou assistant) ;
@@ -25,6 +26,7 @@ import { creerServiceEcarts } from './ecarts-lecture.js';
 import { creerServiceErreurs } from './erreurs-connues.js';
 import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
+import { creerLecturesArticles } from './assistant-articles.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -509,6 +511,10 @@ export function creerAssistantAchats({
     if (!ok || droitsDe(e)[droit] !== true) throw new ErreurAchats(MESSAGE_ACCES_REFUSE, 'acces_refuse');
     return e;
   }
+
+  /** C5-1 (16/12/2026) : les lectures des articles (liste, lignes d'un article, article interne), lecture seule, mêmes garde-fous que les autres lectures. */
+  const lecturesArticles = creerLecturesArticles({ controler, transaction, lireTests, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }), maintenant,
+    ErreurAchats, AVERTISSEMENT, LIMITE_LISTE_DEFAUT, LIMITE_LISTE_MAX });
 
   async function configuration() {
     try { return await lireConfiguration(); } catch (e) {
@@ -1658,5 +1664,6 @@ export function creerAssistantAchats({
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
-    noterAppelNegociation, annulerContactNegociation }; // 079 (N2)
+    noterAppelNegociation, annulerContactNegociation, // 079 (N2)
+    ...lecturesArticles }; // C5-1 : listerArticlesAchat, lireLignesArticleAchat, lireArticleInterneAchat
 }
