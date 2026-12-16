@@ -2,7 +2,7 @@
 // Aucun appel réseau : faux client IA, PDF inventés. DÉPÔT PUBLIC : sociétés « Exemple », SIREN inventés (clé de Luhn juste), aucune valeur d'une vraie facture.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { pdf } from './_pdf-essai.js';
+import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { lireFacture } from '../functions/src/base/lecture-factures/moteur.js';
 import { chercherIdentifiantsVendeur, chercherTvaClient, cleTvaFrancaise, lireTvaFrancaise, tvaUeValide, sirenJuste } from '../functions/src/base/lecture-factures/identifiants.js';
 import { controleSiret, controleDestinataire, sirenDe } from '../js/modules/achatsfactures/controles.js';
@@ -251,5 +251,63 @@ describe('4. Corrections de la relecture Fable du 13/12/2026', () => {
     const { readFileSync } = await import('node:fs');
     const fichiers = ['../functions/src/base/lecture-factures/identifiants.js', '../functions/src/base/lecture-factures/moteur.js', '../docs/banc-essai-lecture.md'];
     for (const f of fichiers) assert.doesNotMatch(readFileSync(new URL(f, import.meta.url), 'utf8'), new RegExp(['8231717', '07|4798356', '88|73410007', '14|3062811', '54|constaté sur de vraies'].join('')), f);
+  });
+});
+
+describe('5. SIREN du fournisseur écrit SEUL, sans SIRET complet (16/12/2026)', () => {
+  // Cas des scans (pied de page « RCS <ville> B » + 9 chiffres) et des Factur-X dont l'identifiant légal du vendeur est un SIREN (schéma 0002, 9 chiffres). Numéros inventés.
+  const lireScan = (client, { espace = ESPACE } = {}) => lire(client, ['Exemple SA - aucun numéro'], { espace });
+  test('5.1 la clé « siren » de l\'IA donne le SIREN du fournisseur, origine « siren_lu », sans second appel', async () => {
+    const c = faux({ ...BASE, siren: '900 000 019' });
+    const lu = await lire(c, ['Exemple SA - aucun numéro'], { image: true });
+    const x = lu.scan.extraction;
+    assert.equal(c.vus.length, 1, 'le second regard sur l\'image ne se lance pas : un SIREN est déjà lu');
+    assert.deepEqual([x.fournisseur.siren, x.fournisseur.siret, x.origine_identifiant], [FOURNISSEUR, null, 'siren_lu']);
+    assert.equal(sirenDe(x), FOURNISSEUR);
+    assert.match(controleSiret(x).phrase, /^SIREN seul : agence à vérifier/);
+  });
+  test('5.2 un « siret » de 9 chiffres est un SIREN (gardé), pas jeté', async () => {
+    const lu = await lireScan(faux({ ...BASE, siret: FOURNISSEUR }));
+    assert.deepEqual([lu.scan.extraction.fournisseur.siren, lu.scan.extraction.fournisseur.siret, lu.scan.extraction.origine_identifiant], [FOURNISSEUR, null, 'siren_lu']);
+  });
+  test('5.3 jamais le SIREN du client (espace ou destinataire), jamais un SIREN à la clé fausse', async () => {
+    assert.equal((await lireScan(faux({ ...BASE, siren: CLIENT }))).scan.extraction.fournisseur.siren, null);
+    const dest = await lire(faux({ ...BASE, siren: TIERS, destinataire: { nom: 'Autre Client Exemple', siren: TIERS } }), ['Exemple SA']);
+    assert.equal(dest.scan.extraction.fournisseur.siren, null);
+    assert.equal((await lireScan(faux({ ...BASE, siren: '900000010' }))).scan.extraction.fournisseur.siren, null);
+  });
+  test('5.4 sans aucun SIREN du client connu, rien n\'est pris (comme pour le n° de TVA)', async () => {
+    const lu = await lireScan(faux({ ...BASE, siren: FOURNISSEUR }), { espace: null });
+    assert.equal(lu.scan.extraction.fournisseur.siren, null);
+  });
+  test('5.5 priorités : un SIRET écrit gagne ; le SIREN lu passe avant celui déduit d\'un n° de TVA, le désaccord est signalé', async () => {
+    const SIRET = `${FOURNISSEUR}00019`;
+    const avecSiret = await lireScan(faux({ ...BASE, siret: SIRET, siren: TIERS }));
+    assert.deepEqual([avecSiret.scan.extraction.fournisseur.siret, avecSiret.scan.extraction.fournisseur.siren], [SIRET, FOURNISSEUR]);
+    const desaccord = await lireScan(faux({ ...BASE, siren: FOURNISSEUR, tva: `FR${CLE_TIERS}${TIERS}` }));
+    const x = desaccord.scan.extraction;
+    assert.deepEqual([x.fournisseur.siren, x.origine_identifiant], [FOURNISSEUR, 'siren_lu']);
+    assert.ok(x.avertissements.includes('identifiants_differents'));
+    const accord = await lireScan(faux({ ...BASE, siren: FOURNISSEUR, tva: `FR${CLE_FOURNISSEUR}${FOURNISSEUR}` }));
+    assert.deepEqual([accord.scan.extraction.fournisseur.tva, accord.scan.extraction.avertissements.includes('identifiants_differents')], [`FR${CLE_FOURNISSEUR}${FOURNISSEUR}`, false]);
+  });
+  test('5.6 le SIREN lu n\'écrase pas, mais signale, un autre SIREN des mentions légales du texte', async () => {
+    const lu = await lire(faux({ ...BASE, siren: FOURNISSEUR }), [`Exemple SA S.A.S. au capital de 10 000 € - ${TIERS} - NAF : 749A`]);
+    const x = lu.scan.extraction;
+    assert.deepEqual([x.fournisseur.siren, x.origine_identifiant], [FOURNISSEUR, 'siren_lu']);
+    assert.ok(x.avertissements.includes('identifiants_differents'));
+  });
+  test('5.7 Factur-X : l\'identifiant légal du vendeur de 9 chiffres (SIREN) est gardé, même sans n° de TVA dans le XML ; aucun appel à l\'IA', async () => {
+    const xml = xmlFacturX().replace('12345678900011', FOURNISSEUR)
+      .replace('<ram:BuyerTradeParty><ram:Name>Client Exemple</ram:Name>', `<ram:BuyerTradeParty><ram:Name>Atelier Fictif</ram:Name><ram:SpecifiedLegalOrganization><ram:ID schemeID="0002">${CLIENT}</ram:ID></ram:SpecifiedLegalOrganization>`);
+    const c = faux();
+    const lu = await lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: 'Facture inventee '.repeat(5), joints: [{ nom: 'factur-x.xml', contenu: xml }] }) }, client: c, espace: ESPACE });
+    assert.equal(c.vus.length, 0);
+    assert.deepEqual([lu.scan.extraction.fournisseur.siren, lu.scan.extraction.fournisseur.siret, lu.scan.extraction.origine_identifiant], [FOURNISSEUR, null, 'siren_lu']);
+  });
+  test('5.8 la consigne de lecture demande la clé « siren » du FOURNISSEUR et rappelle le pied de page', async () => {
+    const { CONSIGNE_LECTURE } = await import('../functions/src/base/lecture-factures/moteur.js');
+    assert.match(CONSIGNE_LECTURE, /la clé "siren" : les 9 chiffres du SIREN du FOURNISSEUR/);
+    assert.match(CONSIGNE_LECTURE, /pied de page/);
   });
 });

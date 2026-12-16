@@ -41,6 +41,7 @@ export const TOLERANCE_EUROS = 0.05;
 export const CONSIGNE_LECTURE = `${CONSIGNE_EXTRACTION}
 "fournisseur" est l'entreprise qui ÉMET la facture (en-tête, SIRET, TVA et mentions légales du vendeur), JAMAIS le client à qui elle est adressée, même si le nom du client est le plus visible de la page ; si le nom de l'émetteur n'est pas lisible, mets null.
 Ajoute au même objet la clé "siret" (14 chiffres du FOURNISSEUR, jamais celui du client ; ou null si elle ne figure pas sur la facture).
+Ajoute la clé "siren" : les 9 chiffres du SIREN du FOURNISSEUR, écrits sans espace. Il est souvent en petits caractères dans le pied de page ou les mentions légales, avec ou sans le mot SIREN (« SIREN », « RCS <ville> B » suivi de 9 chiffres, « RC », « N° ») ; jamais celui du client (souvent écrit près de son adresse ou de « N° client ») ; null s'il ne figure pas sur la facture.
 Ajoute la clé "tva" : le n° de TVA intracommunautaire du FOURNISSEUR, écrit sans espace (ex. FR12345678901 ou PL1234567890), jamais celui du client ni d'un tiers (affactureur, transporteur) ; null s'il ne figure pas sur la facture.
 Ajoute la clé "adresse_fournisseur" : l'adresse du FOURNISSEUR (de son agence) en une ligne, ou null.
 Ajoute la clé "destinataire" : {"nom":texte ou null,"adresse":texte ou null,"siren":9 chiffres ou null,"siret":14 chiffres ou null,"tva":n° de TVA intracommunautaire du client ou null}, le client à qui la facture est adressée (jamais le fournisseur) ; ce qui n'est pas écrit sur la facture est null.
@@ -244,13 +245,20 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
   // Le n° de TVA lu par l'IA : jamais celui du client, jamais pris quand un SIRET est écrit ; un n° français donne un SIREN (Luhn + clé), un n° d'un autre pays de l'UE devient l'identifiant « tva_ue ».
   // Inversion : le n° de TVA « du fournisseur » lu est celui du client, il est ignoré ; le SIREN du vrai fournisseur est celui lu comme destinataire.
   const identite = identifiantParTva(l.fournisseur_tva ?? l.tva ?? (l.fournisseur && typeof l.fournisseur === 'object' ? l.fournisseur.tva : null), { siret: siretFournisseur, sirensClient, tvaClient: destinataire.tva, ecarte: estLeClient });
-  const sirenFournisseur = siretFournisseur ? siretFournisseur.slice(0, 9) : (inversion ? destinataire.siren : (identite.siren ?? null));
+  // Le SIREN du fournisseur écrit SANS SIRET complet (pied de page « RCS … », clé « siren » de l'IA, ou SIRET de 9 chiffres = SIREN d'un Factur-X au schéma 0002) : gardé tel quel
+  // s'il est juste (Luhn) et n'est pas celui du client ; il passe avant celui déduit d'un n° de TVA (le désaccord est signalé). Jamais quand un SIRET est écrit, ni pour un fournisseur écarté ou inversé.
+  const sirenLu = siretFournisseur || inversion || estLeClient ? null : sirenEcritSeul(l, siret, sirensClient);
+  const avertissementsIdentite = sirenLu
+    ? [...identite.avertissements.filter((a) => a !== 'identite_client_inconnue'), ...(identite.siren && identite.siren !== sirenLu ? ['identifiants_differents'] : [])]
+    : identite.avertissements;
+  const origine = sirenLu ? 'siren_lu' : identite.origine;
+  const sirenFournisseur = siretFournisseur ? siretFournisseur.slice(0, 9) : (inversion ? destinataire.siren : (sirenLu ?? identite.siren ?? null));
   const destinataireFinal = inversion
     ? { nom: nomLu, adresse: adresseLue, siren: duClient ? siret.slice(0, 9) : null, siret: duClient && siret.length === 14 ? siret : null }
     : destinataire;
   const extraction = {
     fournisseur: { nom: nomFournisseur, siret: siretFournisseur, siren: sirenFournisseur, adresse: inversion ? destinataire.adresse : (estLeClient ? null : adresseLue), ...(identite.tva_ue ? { tva_ue: identite.tva_ue } : {}), ...(identite.tva ? { tva: identite.tva } : {}) },
-    ...(identite.origine ? { origine_identifiant: identite.origine } : {}),
+    ...(origine ? { origine_identifiant: origine } : {}),
     ...(estLeClient && !inversion ? { fournisseur_ecarte: { nom: nomLu, siret: siret.length === 14 ? siret : null, adresse: adresseLue } } : {}),
     ...(inversion ? { inversion: { fournisseur_lu: { nom: nomLu, siret: siret.length === 14 ? siret : null, adresse: adresseLue }, destinataire_lu: { nom: destinataire.nom, adresse: destinataire.adresse, siren: destinataire.siren, siret: destinataire.siret } } } : {}),
     ...(doute && !inversion ? { fournisseur_doute: doute } : {}),
@@ -261,11 +269,22 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
     scan: { fournisseur: nomFournisseur, numero, date_facture: date, montant_ht: m(ht), montant_tva: m(tva), montant_ttc: m(ttc), type_document: avoir ? 'avoir' : 'facture', extraction },
     lignes,
     ...(remiseAVerifier ? { remiseAVerifier: true } : {}),
-    ...(identite.avertissements.length ? { avertissementsIdentite: identite.avertissements } : {}),
+    ...(avertissementsIdentite.length ? { avertissementsIdentite } : {}),
   };
   // Relevés de la lecture de tout le monde, gardés hors des clés visibles (voir `releverParPosition`) : prix bruts imprimés et BL donnés par l'IA, ligne par ligne.
   Object.defineProperty(forme, 'releves', { value: { nbTableau, extras: extrasLignes }, enumerable: false });
   return forme;
+}
+
+/**
+ * Le SIREN du fournisseur écrit seul : la clé « siren » (ou « fournisseur_siren », ou fournisseur.siren) de 9 chiffres, sinon un « siret » de 9 chiffres (c'est un SIREN).
+ * Rendu seulement s'il est juste (clé de Luhn) et n'est pas celui du client ; sinon null. Sans aucun SIREN du client connu (ni l'espace, ni le destinataire), rien n'est pris :
+ * il pourrait être celui du client (même garde-fou que pour le n° de TVA, identifiantParTva).
+ */
+function sirenEcritSeul(l, siret, sirensClient) {
+  const brut = chiffresDe(l.siren ?? l.fournisseur_siren ?? (l.fournisseur && typeof l.fournisseur === 'object' ? l.fournisseur.siren : null));
+  const candidat = brut.length === 9 ? brut : (siret.length === 9 ? siret : null);
+  return candidat && sirensClient.length > 0 && sirenJuste(candidat) && !sirensClient.includes(candidat) ? candidat : null;
 }
 
 /**
@@ -522,6 +541,8 @@ function completerParTexte({ forme, texte, espace }) {
     if ((sirenTva && sirenTva !== trouve.siren_pied) || (ex.origine_identifiant === 'tva_deduit' && f.siren !== trouve.siren_pied)) av.push('identifiants_differents');
     f.siren = trouve.siren_pied; ex.origine_identifiant = 'siren_pied';
   } else if (!f.siren && sirenTva) { f.siren = sirenTva; ex.origine_identifiant = 'tva_deduit'; }
+  // SIREN lu sur la facture par l'IA (clé « siren ») : gardé ; un autre SIREN dans les mentions légales ou le n° de TVA du texte est seulement signalé.
+  if (ex.origine_identifiant === 'siren_lu' && [trouve.siren_pied, sirenTva].some((s) => s && s !== f.siren) && !av.includes('identifiants_differents')) av.push('identifiants_differents');
   if (trouve.tva_fr?.tva && !f.tva) f.tva = trouve.tva_fr.tva;
   if (!f.siren && !f.tva_ue && trouve.tva_ue) { f.tva_ue = trouve.tva_ue; f.tva = trouve.tva_ue; ex.origine_identifiant = 'tva_ue'; }
   if (!av.length) delete forme.avertissementsIdentite;
