@@ -479,10 +479,32 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const comptees = lignes.filter((l) => !l.ligne_vide && !l.ajoutee_a_la_main); // une ligne ajoutée à la main n'a rien de lu : elle n'est reliée à aucun article, sans que ce soit un manque
     const natures = d.natures ?? { etat: 'absente', parLigne: new Map() };
     const inconnues = comptees.filter((l) => { const n = l.id ? natures.parLigne.get(l.id) : null; return !n || n.article === null; }).length;
-    const bulle = bulleEtatEtiquettes({ etat: natures.etat, inconnues, total: comptees.length, raisonLiens: natures.raisonLiens ?? null, lueLe: d.f.created_at ?? null });
+    // LF-d : la raison de la vue de 114 ne vaut que si une ligne COMPTÉE n'a pas d'article (une ligne ajoutée à la main ou ignorée n'en a jamais).
+    const sansArticle = comptees.some((l) => !(l.id && natures.parLigne.get(l.id)?.articleId));
+    const bulle = bulleEtatEtiquettes({ etat: natures.etat, inconnues, total: comptees.length, raisonLiens: sansArticle ? natures.raisonLiens ?? null : null, lueLe: d.f.created_at ?? null });
     return bulle ? h('p', { class: 'aide etat-etiquettes', dataset: { role: 'etat-etiquettes' } }, LIBELLE_ETAT_ETIQUETTES, valeurManquante(bulle, 'Étiquette « Article »')) : null;
   }
+  /**
+   * LF-d (LF-3) : l'étiquette « Article » d'une désignation coupée à 2 lignes. Elle est d'abord DANS le texte coupé (à la suite, comme le dessin) ; si elle n'y tient pas
+   * (le « … » la cacherait), elle passe juste sous le texte. Décidé à chaque changement de largeur de la case, en remettant d'abord l'étiquette dans le texte puis en
+   * mesurant dans le même passage : le résultat ne dépend que de la largeur, jamais de la place d'avant (aucun va-et-vient).
+   */
+  let observateurEtiquettes = null;
+  function placerEtiquette(rangee) {
+    const texte = rangee.querySelector('.designation-coupee');
+    const pilule = rangee.__pilule;
+    if (!texte || !pilule) return;
+    texte.append(pilule);
+    if (texte.scrollHeight > texte.clientHeight + 1) rangee.append(pilule);
+  }
+  function suivreEtiquette(rangee, pilule) {
+    rangee.__pilule = pilule;
+    if (typeof ResizeObserver !== 'function') { requestAnimationFrame(() => placerEtiquette(rangee)); return; }
+    observateurEtiquettes ??= new ResizeObserver((entrees) => { for (const e of entrees) placerEtiquette(e.target); });
+    observateurEtiquettes.observe(rangee);
+  }
   function blocLignes() {
+    observateurEtiquettes?.disconnect(); // le tableau est redessiné : les anciennes cases ne sont plus suivies
     feuilleCommune(); // LF-a : la pilule « Article » est dans la feuille commune des Achats
     // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (« Remise » et « TVA » seulement quand elles ont du sens (lignes-facture.js).
     const audessus = depassementsParLigne(prix?.depassements);
@@ -507,17 +529,25 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixSeul(l.prix_unitaire_ht) ?? euros(l.prix_unitaire_ht)),
         h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
     };
-    // LF-d (LF-3) : la désignation s'arrête à 2 lignes puis « … », texte entier au survol ; les mentions et l'étiquette « Article » restent hors du bloc coupé.
-    const texteDesignation = (l) => (champOuTiret(l.designation) === '—' ? ouManque('—', BULLES_FACTURE.nonLu, 'Désignation')
-      : h('span', { class: 'designation-coupee', title: String(l.designation).trim(), dataset: { role: 'designation' } }, String(l.designation).trim()));
-    // Une rangée souple : désignation courte → l'étiquette juste à côté (comme le dessin) ; désignation longue → l'étiquette passe dessous, jamais coupée.
-    const celluleDesignation = (l) => h('td', { dataset: { libelle: 'Désignation' } }, h('div', { class: 'designation-rangee' }, (l.ligne_vide || l.ajoutee_a_la_main) && !l.designation ? null : texteDesignation(l),
-      l.ajoutee_a_la_main && !l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ajoutee' } }, 'ajoutée à la main', iconeInfo(BULLE_AJOUTEE, 'Ligne ajoutée à la main')) : null,
-      l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ignoree' } }, 'ligne ignorée', iconeInfo(BULLE_LIGNE_VIDE, 'Ligne ignorée')) : null,
-      etiquetteArticle(l)));
+    // LF-d (LF-3) : la désignation s'arrête à 2 lignes puis « … », texte entier au survol. L'étiquette « Article » suit le texte, sur sa dernière ligne (comme le dessin) ;
+    // si elle ne tient pas dans les 2 lignes (désignation coupée), elle passe dessous : jamais coupée par le « … » (placerEtiquette, à chaque changement de largeur).
+    const texteDesignation = (l, pilule) => (champOuTiret(l.designation) === '—' ? ouManque('—', BULLES_FACTURE.nonLu, 'Désignation')
+      : h('span', { class: 'designation-coupee', title: String(l.designation).trim(), dataset: { role: 'designation' } }, String(l.designation).trim(), pilule));
+    const celluleDesignation = (l) => {
+      const pilule = etiquetteArticle(l);
+      const avecTexte = !((l.ligne_vide || l.ajoutee_a_la_main) && !l.designation) && champOuTiret(l.designation) !== '—';
+      const rangee = h('div', { class: 'designation-rangee' }, (l.ligne_vide || l.ajoutee_a_la_main) && !l.designation ? null : texteDesignation(l, avecTexte ? pilule : null),
+        l.ajoutee_a_la_main && !l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ajoutee' } }, 'ajoutée à la main', iconeInfo(BULLE_AJOUTEE, 'Ligne ajoutée à la main')) : null,
+        l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ignoree' } }, 'ligne ignorée', iconeInfo(BULLE_LIGNE_VIDE, 'Ligne ignorée')) : null,
+        avecTexte ? null : pilule);
+      if (pilule && avecTexte) suivreEtiquette(rangee, pilule);
+      return h('td', { dataset: { libelle: 'Désignation' } }, rangee);
+    };
     // LF-d (LF-1) : la quantité et son unité, une fois, traduite comme dans Articles (« 33,6 m », « 3 unités ») ; unité absente : le nombre puis l'ⓘ commun (sauf ligne ajoutée ou ignorée).
     const celluleQuantite = (l) => {
       const u = libelleUniteAchat(l.unite);
+      // Une unité que la table ne traduit pas et écrite en majuscules (« PAL », « BT ») est un code imprimé : jamais de « s » ajouté (« 4 PAL »).
+      if (u && u === String(l.unite).trim() && /\p{Lu}/u.test(u) && u === u.toUpperCase()) return `${quantiteUnite(l.quantite, '')} ${u}`;
       if (u) return quantiteUnite(l.quantite, u);
       return muette(l) ? quantiteUnite(l.quantite, '') : h('span', { class: 'qte-sans-unite' }, quantiteUnite(l.quantite, ''), ' ', iconeInfo(BULLE_UNITE_NON_LUE, 'Qté : unité'));
     };
@@ -534,7 +564,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: l.ligne_vide ? 'ligne-vide' : null, dataset: { ligne: String(l.position) } },
       // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
       h('td', { dataset: { libelle: 'Réf.' } }, l.ligne_vide || l.ajoutee_a_la_main ? champOuTiret(l.reference_fournisseur) : ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), celluleDesignation(l),
-      h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? muette(l) ? '—' : ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté') : celluleQuantite(l)), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
+      h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? muette(l) ? '—' : [ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté'), libelleUniteAchat(l.unite) ? ` ${libelleUniteAchat(l.unite)}` : null] : celluleQuantite(l)), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
       utiles.remise ? h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—') : null, h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, muette(l, l.montant_ht) ? '—' : ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
       utiles.tva ? h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? muette(l) ? '—' : ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`) : null,
       corrections.celluleCrayon(l));

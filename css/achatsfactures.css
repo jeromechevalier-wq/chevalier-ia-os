@@ -95,6 +95,7 @@ html body .examiner-bloc table.tableau-lignes tr.ligne-bon > th { background: va
 .tableau-lignes .designation-rangee { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--esp-2); row-gap: 2px; min-width: 0; }
 .tableau-lignes .designation-rangee > .corr-mention { margin-left: 0; }
 .tableau-lignes .designation-rangee > .etiquette-article { margin-left: 0; }
+.tableau-lignes .designation-coupee > .etiquette-article { margin-left: var(--esp-2); }
 .tableau-lignes .designation-coupee { flex: 0 1 auto; min-width: 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
 /* Panneau serré : la règle commune des tableaux (os.css) élargirait ces marges ; on les garde petites. Le texte ne descend pas sous 12 px (LF-d). */
 html body .tableau-serre table.tableau-lignes th, html body .tableau-serre table.tableau-lignes td { padding-inline: var(--esp-1); } /* M16 : marges encore plus petites, la colonne du crayon doit tenir */
@@ -102,10 +103,11 @@ html body .tableau-serre table.tableau-lignes td, html body .tableau-serre table
 /* Un prix reste sur une ligne en mode serré (os.css y permet le retour à la ligne à toute case sans `case-nombre`) : la désignation cède la place ; le nombre ne se coupe jamais. */
 html body .tableau-serre:not(.tableau-tres-serre) table.tableau-lignes td.montant { white-space: nowrap; }
 .tableau-lignes .prix-nombre { white-space: nowrap; }
-/* La désignation prend toute la place libre ; l'unité de la quantité peut passer dessous (le nombre reste entier). */
+/* La désignation prend toute la place libre. */
 .examiner-bloc .tableau-lignes td[data-libelle='Désignation'] { width: 100%; }
-/* LF-d (LF-1) : « 33,6 m », « 3 unités » sur une seule ligne. */
+/* LF-d (LF-1) : « 33,6 m », « 3 unités » sur une seule ligne ; au plus serré, l'unité peut passer sous le nombre (le tableau ne se coupe jamais). */
 html body .examiner-bloc table.tableau-lignes td[data-libelle='Qté'] { white-space: nowrap; }
+html body .examiner-bloc .tableau-tres-serre table.tableau-lignes td[data-libelle='Qté'] { white-space: normal; }
 .examiner-bloc .tableau-lignes .ct-prix-mention { white-space: normal; }
 /* Intertitre d'un bon de livraison : il ne colle pas en haut comme un titre de colonne. */
 .examiner-bloc .tableau-lignes tbody th { position: static; padding: 4px var(--esp-3); font-weight: var(--poids-moyen); white-space: normal; }

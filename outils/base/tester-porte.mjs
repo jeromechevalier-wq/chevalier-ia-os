@@ -2509,7 +2509,7 @@ try {
     adminCourrier(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'n8n', false); set role robot_reflets; select public.remplacer_lignes_facture('${f}', '[{"reference_fournisseur": "REF-E", "designation": "Article E porte", "quantite": 1, "unite": "u", "prix_unitaire_ht": 100, "montant_ht": 100, "taux_tva": 20}]'::jsonb, 'n8n', null)`);
     const liens = () => adminCourrier(`select count(*) from public.lignes_facture_lues l join public.lignes_facture_articles a on a.ligne_id = l.id and a.archive_le is null where l.facture_id = '${f}' and l.archive_le is null`);
     assert.equal(liens(), '0', 'n8n n’a pas le droit de créer un article : rien n’est tenté');
-    // La vue des raisons, lue sous la voie de l'écran (rôle porte, sécurité par ligne) ; elle s'ouvrira dans la liste blanche avec son écran (PR LF).
+    // La vue des raisons, lue sous la voie de l'écran (rôle porte, sécurité par ligne) ; elle est dans la liste blanche de l'écran depuis la PR LF-d (bulle « Étiquette « Article » : – ⓘ »).
     const vue = await acces.dansTransaction(await configuration(), { voie: 'navigateur', utilisateur: 'lea@exemple.fr' }, true, async (cx) => (await cx.interroger(
       'select lignes_non_reliees, raison from public.v_factures_liens_articles where facture_id = $1', [f])).rows);
     assert.deepEqual(vue.map((x) => [Number(x.lignes_non_reliees), x.raison]), [[1, 'en_attente']]);

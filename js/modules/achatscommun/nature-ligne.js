@@ -26,8 +26,8 @@ export function bulleLignesNonReliees(n) {
 
 /**
  * LF-d (16/12/2026) : la raison précise des lignes non reliées, lue dans la vue `v_factures_liens_articles` (migration 114). Les lignes d'une facture « à traiter » sont reliées
- * dès l'arrivée, par la routine (toutes les 2 minutes) ; une facture lue AVANT 114 garde ses lignes non reliées tant que le rattrapage n'est pas allumé : même raison `en_attente`
- * dans la vue, mais la promesse « dans quelques minutes » serait fausse. L'écran les distingue par l'âge de la facture (`DELAI_LIENS_MS` après sa lecture).
+ * dès l'arrivée, par la routine (toutes les 2 minutes) : `en_attente` ne promet « dans quelques minutes » que pendant `DELAI_LIENS_MS` après la lecture de la facture ; au-delà,
+ * la cause n'est pas connue (rattachement en échec…) et la bulle générale de LF-a s'affiche (le rattrapage des lignes d'avant 114 est fait dans les maisons qui ont Achats).
  */
 export const BULLES_RAISON_LIENS = Object.freeze({
   en_attente: 'Ces lignes vont être reliées à leurs articles dans quelques minutes : recharge la page.',
@@ -35,16 +35,14 @@ export const BULLES_RAISON_LIENS = Object.freeze({
   ligne_sans_designation: 'Une ligne sans désignation ne peut pas être reliée à un article.',
   facture_rejetee: 'Facture rejetée : ses lignes ne sont reliées à aucun article.',
 });
-/** `en_attente` d'une facture lue il y a longtemps (avant que les lignes soient reliées dès l'arrivée). */
-export const BULLE_LIENS_ANCIENS = 'Ces lignes ne sont pas encore reliées à leurs articles : cette facture a été lue avant que les lignes soient reliées dès son arrivée.';
-/** Au-delà de ce délai après la lecture de la facture, `en_attente` ne promet plus « dans quelques minutes » (la routine passe toutes les 2 minutes). */
+/** Au-delà de ce délai après la lecture de la facture, `en_attente` ne promet plus « dans quelques minutes » (la routine passe toutes les 2 minutes) : bulle générale. */
 export const DELAI_LIENS_MS = 15 * 60 * 1000;
 
 /** La bulle de la raison précise, ou null (raison inconnue ou absente : la bulle générale de LF-a). `lueLe` : date de lecture de la facture (ISO) ; `maintenant` : en ms. */
 export function bulleRaisonLiens(raison, { lueLe = null, maintenant = Date.now() } = {}) {
   if (raison === 'en_attente') {
     const t = Date.parse(String(lueLe ?? ''));
-    return Number.isFinite(t) && maintenant - t > DELAI_LIENS_MS ? BULLE_LIENS_ANCIENS : BULLES_RAISON_LIENS.en_attente;
+    return Number.isFinite(t) && maintenant - t > DELAI_LIENS_MS ? null : BULLES_RAISON_LIENS.en_attente;
   }
   return Object.hasOwn(BULLES_RAISON_LIENS, raison ?? '') ? BULLES_RAISON_LIENS[raison] : null;
 }

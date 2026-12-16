@@ -901,8 +901,8 @@ async function capturerLfd(page, nom, cible, hauteur = 760) {
   await page.screenshot({ path: `${process.env.CAPTURES_LFD}/${nom}.png`, clip: { x: Math.max(0, largeur - 900), y: 0, width: Math.min(900, largeur), height: hauteur }, animations: 'disabled' });
 }
 
-test('LF-1 « Qté » écrit la quantité et l’unité une seule fois, traduite, sur une ligne ; sans unité : le nombre puis l’ⓘ commun ; sans quantité : « – ⓘ »', async ({ page }) => {
-  await ouvrirLf(page);
+test('LF-1 « Qté » écrit la quantité et l’unité une seule fois, traduite, sur une ligne ; code en majuscules sans « s » (« 4 PAL ») ; sans unité : le nombre puis l’ⓘ commun ; sans quantité : « – ⓘ » puis l’unité lue', async ({ page }) => {
+  await ouvrir(page, { lignes: [...LIGNES_LF(), ligne(7, { designation: 'PALETTE CONSIGNEE', quantite: 4, unite: 'PAL', prix_unitaire_ht: 25, montant_ht: 100 }), ligne(8, { designation: 'BANDE ADHESIVE', quantite: null, unite: 'ML', montant_ht: 100 })], natures: NATURES_LF() });
   const qte = (n) => rang(page, n).locator('td[data-libelle="Qté"]');
   await expect(qte(1)).toHaveText('33,6 m');
   await expect(qte(2)).toHaveText('3 unités');
@@ -911,6 +911,9 @@ test('LF-1 « Qté » écrit la quantité et l’unité une seule fois, traduite
   await expect(qte(5)).toContainText('2');
   await expect(qte(5).locator('[role="tooltip"]')).toHaveText('Unité non lue sur la facture.');
   await expect(qte(6).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(qte(7)).toHaveText('4 PAL');
+  await expect(qte(8).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  expect((await qte(8).innerText()).replace(/\s+/g, ' ').trim()).toMatch(/ m$/);
   for (const n of [1, 2]) expect((await styleDe(qte(n), ['whiteSpace'])).whiteSpace).toBe('nowrap');
 });
 
@@ -934,6 +937,16 @@ test('LF-3 une désignation longue s’arrête à 2 lignes puis « … », le te
   const pilule = rang(page, 1).locator('[data-role="etiquette-article"]');
   await expect(pilule).toBeVisible();
   expect(await pilule.evaluate((e) => Boolean(e.closest('.designation-coupee')))).toBe(false);
+  // Désignation courte : l'étiquette suit le texte, sur la même ligne (comme le dessin), dans le bloc et sans « … ».
+  const courte = rang(page, 2).locator('[data-role="etiquette-article"]');
+  expect(await courte.evaluate((e) => Boolean(e.closest('.designation-coupee')))).toBe(true);
+  const place = await rang(page, 2).locator('[data-role="designation"]').evaluate((t) => { const p = t.querySelector('.etiquette-article').getBoundingClientRect(); const r = t.getBoundingClientRect(); return { coupe: t.scrollHeight > t.clientHeight + 1, dedans: p.bottom <= r.bottom + 1 && p.top >= r.top - 1 }; });
+  expect(place).toEqual({ coupe: false, dedans: true });
+  // La fenêtre rétrécit : la même étiquette reste visible (dans le texte ou dessous), jamais cachée par le « … ».
+  await page.setViewportSize({ width: 1100, height: 900 });
+  for (const n of [1, 2, 3, 4, 5]) {
+    await expect.poll(() => rang(page, n).locator('td[data-libelle="Désignation"]').evaluate((td) => { const p = td.querySelector('.etiquette-article'); const t = p.closest('.designation-coupee'); return !t || t.scrollHeight <= t.clientHeight + 1; }), { message: `ligne ${n}` }).toBe(true);
+  }
   await capturerLfd(page, 'LF3-designation-coupee', bloc(page, 'lignes'));
 });
 
@@ -1011,22 +1024,22 @@ const NON_RELIEES = () => LIGNES_LF().map((l) => ({ ...l, article_fournisseur_id
 const liens = (raison, n = 6) => [{ facture_id: 'a1', lignes: 6, lignes_reliees: 6 - n, lignes_non_reliees: n, raison }];
 const bulleEtat = (page) => bloc(page, 'lignes').locator('[data-role="etat-etiquettes"] [role="tooltip"]');
 
-test('LF-d raison (constat du 16/12 dans une maison) facture « à traiter » lue avant 114 : aucune ligne reliée → « Étiquette « Article » : – ⓘ » avec la bonne raison, sans promesse de minutes', async ({ page }) => {
+test('LF-d raison (constat du 16/12 dans une maison) facture « à traiter » ancienne sans ligne reliée : « Étiquette « Article » : – ⓘ » avec la bulle générale, sans promesse de minutes', async ({ page }) => {
   await ouvrir(page, { lignes: NON_RELIEES(), natures: NATURES_LF(), liens: liens('en_attente'), a1: { extraction: EXTRACTION_LF(), created_at: '2026-11-20T08:00:00Z' } });
   const etat = bloc(page, 'lignes').locator('[data-role="etat-etiquettes"]');
   await expect(etat).toContainText('Étiquette « Article » :');
   await expect(etat.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
-  await expect(bulleEtat(page)).toHaveText('Ces lignes ne sont pas encore reliées à leurs articles : cette facture a été lue avant que les lignes soient reliées dès son arrivée.');
+  await expect(bulleEtat(page)).toHaveText('Les lignes de cette facture ne sont pas encore reliées à des articles : on ne peut pas encore dire lesquelles sont des articles.');
   await expect(bloc(page, 'lignes').locator('[data-role="etiquette-article"]')).toHaveCount(0);
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/v_factures_liens_articles').length)).toBe(1);
-  await bloc(page, 'lignes').evaluate((e) => e.scrollIntoView({ block: 'start' }));
-  await etat.locator('[data-role="donnee-manquante"] button').click();
-  await capturerLfd(page, 'LFd-bulle-raison', null, 560); // déjà en haut : la bulle reste à sa place
 });
 
 test('LF-d raison facture arrivée à l’instant : « dans quelques minutes : recharge la page »', async ({ page }) => {
-  await ouvrir(page, { lignes: NON_RELIEES(), natures: NATURES_LF(), liens: liens('en_attente'), a1: { created_at: new Date().toISOString() } });
+  await ouvrir(page, { lignes: NON_RELIEES(), natures: NATURES_LF(), liens: liens('en_attente'), a1: { extraction: EXTRACTION_LF(), created_at: new Date().toISOString() } });
   await expect(bulleEtat(page)).toHaveText('Ces lignes vont être reliées à leurs articles dans quelques minutes : recharge la page.');
+  await bloc(page, 'lignes').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+  await bloc(page, 'lignes').locator('[data-role="etat-etiquettes"] [data-role="donnee-manquante"] button').click();
+  await capturerLfd(page, 'LFd-bulle-raison', null, 560); // déjà en haut : la bulle reste à sa place
 });
 
 test('LF-d raison fournisseur pas encore connu', async ({ page }) => {

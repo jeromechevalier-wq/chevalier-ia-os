@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import { creerClient, TAILLE_PAGE } from '../js/os/supabase.js';
 import { lireDonnees } from '../js/modules/achatsarticles/donnees.js';
 import { jouerPasse, resultatPasse, avancement, phraseAttente, phraseDejaEnCours, phraseCout, phraseErreurPasse, passeTenue, passeAbandonnee, TEXTE_RIEN_A_RAPPROCHER, TEXTE_UN_SEUL, TEXTE_LIMITE_5000 } from '../js/modules/achatsarticles/suggestions-ia.js';
-import { phraseSansEtiquette, bulleEtatEtiquettes, phraseRapprochee, bulleRaisonLiens, BULLES_RAISON_LIENS, BULLE_LIENS_ANCIENS, DELAI_LIENS_MS, BULLE_AUCUNE_LIGNE_RELIEE, BULLE_ETIQUETTES_PANNE, BULLE_ETIQUETTES_ABSENTES } from '../js/modules/achatscommun/nature-ligne.js';
+import { phraseSansEtiquette, bulleEtatEtiquettes, phraseRapprochee, bulleRaisonLiens, BULLES_RAISON_LIENS, DELAI_LIENS_MS, BULLE_AUCUNE_LIGNE_RELIEE, BULLE_ETIQUETTES_PANNE, BULLE_ETIQUETTES_ABSENTES } from '../js/modules/achatscommun/nature-ligne.js';
 import { TEXTE_PAS_UN_ARTICLE } from '../js/modules/achatsarticles/suggestions-ia.js';
 
 // LF-a : mots de stockage jamais montrés (mots entiers, lettres accentuées comprises : « Télécharge » n'est pas « charge »).
@@ -256,17 +256,17 @@ describe('LF-d la raison précise des lignes non reliées (vue v_factures_liens_
     assert.equal(bulleRaisonLiens('fournisseur_inconnu'), 'Le fournisseur de cette facture n’est pas encore connu : ses lignes ne sont reliées à aucun article.');
     assert.equal(bulleRaisonLiens('ligne_sans_designation'), 'Une ligne sans désignation ne peut pas être reliée à un article.');
     assert.equal(bulleRaisonLiens('facture_rejetee'), 'Facture rejetée : ses lignes ne sont reliées à aucun article.');
-    for (const texte of [...Object.values(BULLES_RAISON_LIENS), BULLE_LIENS_ANCIENS]) assert.doesNotMatch(texte, /(?<!\p{L})(frais|charges?|accept\p{L}*|refus\p{L}*)(?!\p{L})/iu, texte);
+    for (const texte of Object.values(BULLES_RAISON_LIENS)) assert.doesNotMatch(texte, /(?<!\p{L})(frais|charges?|accept\p{L}*|refus\p{L}*)(?!\p{L})/iu, texte);
   });
-  test('LF-d « en_attente » : « dans quelques minutes » pour une facture lue il y a moins de 15 minutes, sinon « lue avant que les lignes soient reliées dès son arrivée »', () => {
+  test('LF-d « en_attente » : « dans quelques minutes » pour une facture lue il y a moins de 15 minutes, sinon null (la bulle générale : la cause n’est pas connue)', () => {
     assert.equal(bulleRaisonLiens('en_attente', { lueLe: lue, maintenant: t0 + 2 * 60 * 1000 }), 'Ces lignes vont être reliées à leurs articles dans quelques minutes : recharge la page.');
-    assert.equal(bulleRaisonLiens('en_attente', { lueLe: lue, maintenant: t0 + DELAI_LIENS_MS + 1 }), BULLE_LIENS_ANCIENS);
+    assert.equal(bulleRaisonLiens('en_attente', { lueLe: lue, maintenant: t0 + DELAI_LIENS_MS + 1 }), null);
     assert.equal(bulleRaisonLiens('en_attente', { lueLe: null, maintenant: t0 }), BULLES_RAISON_LIENS.en_attente, 'date illisible : la promesse courte');
   });
   test('LF-d raison absente ou inconnue : null (la bulle générale de LF-a reste) ; bulleEtatEtiquettes prend la raison quand elle est connue', () => {
     for (const r of [null, undefined, '', 'autre_chose', 'toString']) assert.equal(bulleRaisonLiens(r), null, String(r));
     assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 3, total: 3, raisonLiens: null }), BULLE_AUCUNE_LIGNE_RELIEE);
-    assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 3, total: 3, raisonLiens: 'en_attente', lueLe: lue, maintenant: t0 + 60 * 60 * 1000 }), BULLE_LIENS_ANCIENS);
+    assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 3, total: 3, raisonLiens: 'en_attente', lueLe: lue, maintenant: t0 + 60 * 60 * 1000 }), BULLE_AUCUNE_LIGNE_RELIEE, 'en attente depuis longtemps : la bulle générale');
     assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 1, total: 3, raisonLiens: 'ligne_sans_designation' }), BULLES_RAISON_LIENS.ligne_sans_designation);
     assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 0, total: 3, raisonLiens: 'en_attente' }), null, 'tout est relié : pas de ligne d’état');
     assert.equal(bulleEtatEtiquettes({ etat: 'panne', inconnues: 0, total: 3, raisonLiens: 'en_attente' }), BULLE_ETIQUETTES_PANNE);
