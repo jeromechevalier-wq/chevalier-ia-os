@@ -73,10 +73,10 @@ describe('AF2.18 la porte', () => {
       assert.ok(!LECTURES_NAVIGATEUR.includes(nom), nom);
       assert.ok(!LECTURES_ASSISTANT.includes(nom), nom);
     }
-    assert.deepEqual([...LECTURES_INTERDITES_N8N], ['v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees']);
+    assert.deepEqual([...LECTURES_INTERDITES_N8N], ['v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts']);  // AF3a : + les deux de 108
     assert.ok(Object.isFrozen(LECTURES_INTERDITES_N8N));
   });
-  test('AF2.18 n8n : 403 lecture_refusee, sans aucun SQL, pour chacune des quatre vues d\'affectation', async () => {
+  test('AF2.18 n8n : 403 lecture_refusee, sans aucun SQL, pour chacune des six relations d\'affectation (quatre vues de 100 et 103, deux de 108)', async () => {
     for (const nom of LECTURES_INTERDITES_N8N) {
       const p = porte();
       const r = await appeler(p, `/rest/v1/${nom}?select=facture_id`, N8N);

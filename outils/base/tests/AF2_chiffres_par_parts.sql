@@ -5,6 +5,8 @@
 -- (defs_avant) et recopiée en vue temporaire (pg_temp.ancien_<vue>) ; AF2.14 prouve ensuite que ce texte est EXACTEMENT celui que 006 et 036 installent (rejeu de 006 et 036,
 -- définitions comparées). Décision prise seul (brief AF2 §7, critère 1) : même garantie que des vues recopiées mot pour mot, sans risque de faute de copie.
 \ir aides.inc
+-- AF2 vérifie 103 seule ; 108 a son propre test (AF3a_repartition_rangee.sql) : son retour arrière est joué d'abord.
+\ir ../scripts/108-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

@@ -47,6 +47,9 @@ begin
        -- 082 (exception nommée) : les tables de la trésorerie n'ont PAS de journal automatique (journal_modifications est lisible par n8n : des salaires s'y verraient) ;
        -- leur historique propre est en ajout seul. Seule tresorerie_acces (aucun montant) garde le journal automatique. 083 : la septième table de données, tresorerie_reglages (le jour J), suit la même règle. 085 : tresorerie_copies (le journal des copies de nuit, ajout seul, aucun montant) est son propre journal : même exception. 101 : tresorerie_pas_doublons (les paires « deux factures », ajout seul ; l'historique du module note chaque paire) : même exception.
        and r.relname <> all (array['tresorerie_societes', 'tresorerie_repetitions', 'tresorerie_lignes', 'tresorerie_echeances', 'tresorerie_soldes', 'tresorerie_historique', 'tresorerie_reglages', 'tresorerie_copies', 'tresorerie_pas_doublons'])
+       -- 108 (exception nommée) : affectations_reparties n'a PAS de journal automatique : c'est un résultat calculé, refait par la base à chaque changement ; la source
+       -- journalisée est affectations_achats (le journal recopierait chaque rangée pour rien).
+       and r.relname <> 'affectations_reparties'
        and r.relname not like 'previsionnel\_%'
        and not exists (select 1 from pg_trigger g where g.tgrelid = r.oid and g.tgname = 'zz_socle_journal') then
       raise exception 'Règle 7 : % n''a pas le déclencheur du journal', r.relname;
