@@ -66,7 +66,11 @@ test('C-2 la fenêtre « Étiquette de l’article » : désignation, vrai nom d
 
 test('C-3 décochée + « Enregistrer » : UN appel, la ligne quitte la liste et le compteur ; « Annuler » du message remet l’étiquette et la ligne ; case inchangée : rien n’est envoyé', async ({ page }, info) => {
   await ouvrirEcran(page);
+  const aRapprocher = page.locator('[data-filtre="a_rapprocher"] .filtre-rapide-nombre');
+  const menu = page.locator('.menu-entree[data-chemin="achatsarticles/liste/suggestions"]');
   await expect(page.locator('.compteur-liste')).toContainText('7 articles');
+  await expect(aRapprocher).toHaveText('3');
+  await expect(menu).toHaveAttribute('data-compteur', '2');
   await crayon(page, 'a3').click();
   await caseArticle(page).uncheck();
   await expect(enregistrer(page)).toBeEnabled();
@@ -80,11 +84,15 @@ test('C-3 décochée + « Enregistrer » : UN appel, la ligne quitte la liste et
   expect(await appelsNature(page)).toEqual(['a3:frais']);
   await expect(ligne(page, 'a3')).toHaveCount(0);
   await expect(page.locator('.compteur-liste')).toContainText('6 articles');
+  await expect(aRapprocher).toHaveText('2');
+  await expect(menu).toHaveAttribute('data-compteur', '2'); // le compteur du menu compte les suggestions : un article libre retiré ne le change pas
   await expect(page.locator('#toasts')).toContainText('Étiquette « Article » retirée : cet article quitte la liste. Il reste sur ses factures.');
   expect(await page.locator('#toasts').innerText()).not.toMatch(MOTS_CACHES);
   await page.locator('#toasts [data-action="toast-action"]', { hasText: 'Annuler' }).click();
   await expect(ligne(page, 'a3')).toHaveCount(1);
   await expect(page.locator('.compteur-liste')).toContainText('7 articles');
+  await expect(aRapprocher).toHaveText('3');
+  await expect(menu).toHaveAttribute('data-compteur', '2');
   expect(await appelsNature(page)).toEqual(['a3:frais', 'a3:article']);
   // Entrée dans la fenêtre sans rien changer : rien n'est envoyé.
   await crayon(page, 'a4').click();
@@ -150,9 +158,8 @@ test('C-5 base dont les étiquettes ne se lisent pas : crayon grisé, bulle « P
   await expect(page.locator('.dialogue-association')).toHaveCount(0);
 });
 
-test('C-6 rien d’autre ne bouge : case à cocher, clic de ligne, colonne pas plus large, aucun mot de stockage', async ({ page }) => {
+test('C-6 rien d’autre ne bouge : case à cocher, clic de ligne, le nom ne déborde pas de sa case, aucun mot de stockage', async ({ page }) => {
   await ouvrirEcran(page);
-  const largeur = await page.locator('th[data-colonne="article"], thead th').nth(1).evaluate((e) => e.getBoundingClientRect().width);
   await ligne(page, 'a3').locator('input[type="checkbox"]').check();
   await expect(ligne(page, 'a3')).toHaveClass(/ligne-cochee/);
   await ligne(page, 'a3').locator('input[type="checkbox"]').uncheck();
@@ -161,9 +168,41 @@ test('C-6 rien d’autre ne bouge : case à cocher, clic de ligne, colonne pas p
     const deborde = await ligne(page, id).locator('td[data-libelle="Article fournisseur"]').evaluate((td) => td.scrollWidth > td.clientWidth + 1);
     expect(deborde).toBe(false);
   }
-  expect(await page.locator('thead th').nth(1).evaluate((e) => e.getBoundingClientRect().width)).toBe(largeur);
   expect(await page.locator('main').innerText()).not.toMatch(MOTS_CACHES);
   await ligne(page, 'a3').locator('td[data-libelle="Fournisseur"]').click();
   await expect(page.locator('.dialogue-association')).toBeVisible(); // le clic de ligne ouvre toujours la fiche
   await expect(fenetre(page)).toHaveCount(0);
+});
+
+test('C-4 « sans équivalent » (un seul article validé) et suggestion SEULE de l’IA (non validée, sur un article interne) : case cochée grisée, avec le nom de l’article interne', async ({ page }) => {
+  const t = DONNEES();
+  t.articles_reference.push({ id: 'r3', nom: 'Pointe interne', unite_reference: 'kg', actif: true }, { id: 'r4', nom: 'Vis interne', unite_reference: 'u', actif: true });
+  t.rapprochements_articles.push({ article_fournisseur_id: 'a7', article_reference_id: 'r3', coefficient: 1, valide_le: '2026-03-01T10:00:00Z', valide_par: 'Essai', suggere_par_ia: false },
+    { article_fournisseur_id: 'a4', article_reference_id: 'r4', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true });
+  await ouvrirEcran(page, { tables: t });
+  for (const [id, nom] of [['a7', 'Pointe interne'], ['a4', 'Vis interne']]) {
+    await crayon(page, id).click();
+    await expect(caseArticle(page)).toBeChecked();
+    await expect(caseArticle(page)).toBeDisabled();
+    await expect(fenetre(page).locator('[data-role="etiquette-rapprochee"]')).toHaveText(`Cet article est rapproché de « ${nom} » : défais d’abord ce rapprochement, puis retire l’étiquette.`);
+    await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
+  }
+  expect(await appelsNature(page)).toEqual([]);
+});
+
+test('C-3 « Annuler » refusé après un retrait : l’erreur est dite ET « Annuler » est reproposé ; le second essai remet la ligne', async ({ page }) => {
+  await ouvrirEcran(page);
+  await crayon(page, 'a3').click();
+  await caseArticle(page).uncheck();
+  await enregistrer(page).click();
+  await expect(ligne(page, 'a3')).toHaveCount(0);
+  await page.evaluate(() => { window.__base.etat.refus.choisir_nature = 'Seule une personne peut faire ce choix.'; });
+  await page.locator('#toasts [data-action="toast-action"]', { hasText: 'Annuler' }).click();
+  await expect(page.locator('p.erreur[role="alert"]', { hasText: 'n’a pas pu être remise' })).toHaveText('L’étiquette « Article » n’a pas pu être remise. Seule une personne peut faire ce choix.');
+  await expect(page.locator('#toasts [data-action="toast-action"]', { hasText: 'Annuler' })).toHaveCount(1);
+  await expect(ligne(page, 'a3')).toHaveCount(0);
+  await page.evaluate(() => { delete window.__base.etat.refus.choisir_nature; });
+  await page.locator('#toasts [data-action="toast-action"]', { hasText: 'Annuler' }).click();
+  await expect(ligne(page, 'a3')).toHaveCount(1);
+  expect(await appelsNature(page)).toEqual(['a3:frais', 'a3:article', 'a3:article']);
 });

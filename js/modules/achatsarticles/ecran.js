@@ -1182,12 +1182,16 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
    * Article rangé dans un article interne (validé, « sans équivalent ») ou en suggestion de l'IA, case cochée : grisée avec la phrase commune (A-9 de LF-a).
    */
   async function ouvrirEtiquette(x) {
-    if (verrou) return;
+    if (verrou) { toast(TEXTE_ACTION_EN_COURS, { type: 'erreur', duree: 6000 }); return; }
     feuilleCommune();
     const id = x.article.id;
     const sans = donnees?.pasArticles instanceof Map ? donnees.pasArticles.get(id) ?? null : null;
     const initiale = !sans;
-    const grisee = initiale && aUnRapprochement(x);
+    // Même règle que la liste (donnees.js, `dejaTraites`) et que la facture (LF-a) : toute ligne de rapprochement de cet article (validée, « sans équivalent »,
+    // suggestion de l'IA, même seule) grise la case cochée.
+    const lien = (donnees?.rapprochements ?? []).find((r) => r.article_fournisseur_id === id);
+    const grisee = initiale && (aUnRapprochement(x) || !!lien);
+    const nomInterne = x.reference?.nom ?? (donnees?.references ?? []).find((r) => r.id === lien?.article_reference_id)?.nom;
     let saisie = initiale;
     let boutons = [];
     const erreurFenetre = h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'etiquette' }, hidden: true });
@@ -1195,7 +1199,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const majFenetre = () => {
       const raison = !saisie && sans ? phraseSansEtiquette(sans) : null;
       phrases.replaceChildren(...[
-        grisee ? h('p', { class: 'aide', dataset: { role: 'etiquette-rapprochee' } }, phraseRapprochee(x.reference?.nom)) : null,
+        grisee ? h('p', { class: 'aide', dataset: { role: 'etiquette-rapprochee' } }, phraseRapprochee(nomInterne)) : null,
         raison ? h('p', { class: 'aide', dataset: { role: 'raison-sans-etiquette' } }, raison) : null,
         h('p', { class: 'aide', dataset: { role: 'etiquette-portee' } }, PHRASE_CHOIX_FOURNISSEUR)].filter(Boolean));
       if (boutons[1]) boutons[1].disabled = saisie === initiale;
@@ -1236,17 +1240,21 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (fait === null || !vivant) return;
     if (fait === false) {
       // L'article quitte la liste (et ses compteurs, menu compris) ; « Annuler » le remet tel qu'il était lu.
-      const article = (donnees?.articles ?? []).find((a) => a.id === id) ?? null;
+      const article = (donnees?.articles ?? []).find((a) => a.id === id) ?? x.article;
       const lignes = (donnees?.lignes ?? []).filter((l) => l.article_fournisseur_id === id);
       selection = selection.filter((s) => s !== id);
-      let annule = false;
-      toast(MESSAGE_ARTICLE_QUITTE_LISTE, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { if (!annule && article) { annule = true; void remettreEtiquette(article, lignes); } } } });
+      proposerAnnulation(MESSAGE_ARTICLE_QUITTE_LISTE, article, lignes);
       void chargerApres(ecritHorsListe(id));
     } else {
       toast(MESSAGE_ETIQUETTE_POSEE, { duree: 6000 });
-      const article = (donnees?.articles ?? []).find((a) => a.id === id);
-      void chargerApres(article ? ecritDansListe(article) : null);
+      const article = (donnees?.articles ?? []).find((a) => a.id === id) ?? x.article;
+      void chargerApres(ecritDansListe(article));
     }
+  }
+  /** LF-c : le message avec « Annuler » (8 s) après un retrait ; reproposé quand « Annuler » échoue (comme bandeauRefus après un annulerRefus raté). */
+  function proposerAnnulation(texte, article, lignes) {
+    let annule = false;
+    toast(texte, { duree: DUREE_ANNULATION_MS, action: { libelle: 'Annuler', surClic: () => { if (!annule) { annule = true; void remettreEtiquette(article, lignes); } } } });
   }
   /** LF-c : « Annuler » du retrait : l'étiquette « Article » revient (choix d'une personne : « article »), l'article revient dans la liste. */
   async function remettreEtiquette(article, lignes) {
@@ -1257,7 +1265,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       ecrit = ecritDansListe(article, lignes);
       if (vivant) toast(MESSAGE_ETIQUETTE_REMISE, { duree: 6000 });
     } catch (e) {
-      if (vivant) { ecrireErreurAction(messageEtiquetteNonRemise(e)); relireSiBesoin(e); }
+      // L'erreur est dite, et « Annuler » est reproposé (nouveau minuteur de 8 s) pour réessayer.
+      if (vivant) { ecrireErreurAction(messageEtiquetteNonRemise(e)); proposerAnnulation(MESSAGE_ARTICLE_QUITTE_LISTE, article, lignes); relireSiBesoin(e); }
       return;
     }
     if (vivant) void chargerApres(ecrit);

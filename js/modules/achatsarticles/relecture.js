@@ -105,7 +105,7 @@ export function ecritRefusOublie(id, referenceId) {
 
 /**
  * LF-c : étiquette « Article » retirée au crayon de la liste : l'article (et ses lignes) quitte la liste ; il compte parmi les lignes qui ne sont pas des articles.
- * Un article déjà rapproché ne se retire pas (case grisée) : il n'est donc jamais dans `rapprochements`.
+ * Un article qui a une ligne de rapprochement (validée, « sans équivalent » ou suggestion de l'IA) a sa case grisée : `rapprochements` n'est donc pas touché.
  */
 export function ecritHorsListe(id) {
   return {
