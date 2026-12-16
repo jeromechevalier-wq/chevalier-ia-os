@@ -5,7 +5,11 @@ import { test, describe } from 'node:test';
 import { creerClient, TAILLE_PAGE } from '../js/os/supabase.js';
 import { lireDonnees } from '../js/modules/achatsarticles/donnees.js';
 import { jouerPasse, resultatPasse, avancement, phraseAttente, phraseDejaEnCours, phraseCout, phraseErreurPasse, passeTenue, passeAbandonnee, TEXTE_RIEN_A_RAPPROCHER, TEXTE_UN_SEUL, TEXTE_LIMITE_5000 } from '../js/modules/achatsarticles/suggestions-ia.js';
-import { phraseNature } from '../js/modules/achatscommun/nature-ligne.js';
+import { phraseSansEtiquette, bulleEtatEtiquettes, phraseRapprochee, BULLE_AUCUNE_LIGNE_RELIEE, BULLE_ETIQUETTES_PANNE, BULLE_ETIQUETTES_ABSENTES } from '../js/modules/achatscommun/nature-ligne.js';
+import { TEXTE_PAS_UN_ARTICLE } from '../js/modules/achatsarticles/suggestions-ia.js';
+
+// LF-a : mots de stockage jamais montrés (mots entiers, lettres accentuées comprises : « Télécharge » n'est pas « charge »).
+const MOTS_CACHES = /(?<!\p{L})(frais|charges?)(?!\p{L})/iu;
 
 const passe = ({ articles_regardes = 0, ...plus } = {}) => ({ id: 'p1', etat: 'en_cours', bail_tenu: true, vague_en_cours: false, plafond_eur: 2, articles_total: plus.articles_total ?? 100, articles_non_regardes: (plus.articles_total ?? 100) - articles_regardes, lots_total: 4, lots_faits: 0, groupes: 0, articles_proposes: 0, hors_articles: 0, confiance_basse: 0, cout_eur: 0, lots_cout_inconnu: 0, ...plus });
 const sansPause = () => Promise.resolve();
@@ -98,7 +102,8 @@ describe('T3 les textes', () => {
   test('T3 fin partielle : plafond (avec le montant), arrêt, articles non répondus, limite de 5 000, lignes laissées de côté : jamais omises', () => {
     const plaf = resultatPasse(passe({ etat: 'plafond', articles_regardes: 40, groupes: 1, articles_proposes: 2, hors_articles: 3 }));
     assert.ok(plaf.lignes.some((l) => /plafond de coût \(2,00 €\)\. Il reste 60 articles/.test(l)));
-    assert.ok(plaf.lignes.some((l) => /3 lignes de frais ou de charges ont été laissées de côté/.test(l)));
+    assert.ok(plaf.lignes.includes('3 lignes qui ne sont pas des articles ont été laissées de côté : elles restent sur leur facture et ne se rapprochent pas.'));
+    assert.ok(plaf.lignes.every((l) => !MOTS_CACHES.test(l)));
     assert.ok(resultatPasse(passe({ etat: 'arretee', articles_regardes: 30 })).lignes.some((l) => /La demande a été arrêtée : 70 articles n’ont pas été regardés/.test(l)));
     assert.ok(resultatPasse(passe({ etat: 'terminee', articles_regardes: 90 })).lignes.some((l) => /n’a pas répondu pour 10 articles/.test(l)));
     assert.ok(resultatPasse({ ...passe({ etat: 'terminee', articles_regardes: 100 }), limite_atteinte: true }).lignes.includes(TEXTE_LIMITE_5000));
@@ -116,7 +121,10 @@ describe('T3 les textes', () => {
     const nul = resultatPasse(passe({ etat: 'plafond', articles_regardes: 0, lots_cout_inconnu: 2, cout_eur: 0, engage_eur: 2 }));
     assert.equal(phraseCout(nul.cout), 'Coût de cette demande : non connu');
     assert.ok(nul.lignes[0].startsWith('L’IA n’a répondu pour aucun article'));
-    assert.ok(resultatPasse(null, { triees: 40 }).lignes.some((l) => /40 lignes de frais ou de charges ont été laissées de côté/.test(l)));
+    assert.ok(resultatPasse(null, { triees: 40 }).lignes.some((l) => /^40 lignes qui ne sont pas des articles ont été laissées de côté/.test(l)));
+    assert.ok(resultatPasse(null, { triees: 1 }).lignes.includes('1 ligne qui n’est pas un article a été laissée de côté : elle reste sur sa facture et ne se rapproche pas.'));
+    assert.equal(TEXTE_PAS_UN_ARTICLE, 'Ce n’est pas un article ? Les lignes sans étiquette « Article » restent sur leur facture, pas dans cette liste.');
+    assert.ok(!MOTS_CACHES.test(TEXTE_PAS_UN_ARTICLE));
   });
   test('T3 coût inconnu : jamais inventé, dit « non connu »', () => {
     const r = resultatPasse(passe({ etat: 'terminee', articles_regardes: 100, lots_cout_inconnu: 2, cout_eur: 0 }));
@@ -172,9 +180,35 @@ describe('T4 frais et charges : lecture, exclusion, bulle', () => {
     const d = await lireDonnees(client(tables()));
     assert.equal(d.articles.length, 3); assert.equal(d.horsArticles, 0); assert.equal(d.naturesLues, false); assert.equal(d.raisons.size, 0);
   });
-  test('T4 la bulle d\'une ligne de frais : la raison, ou « aucune raison gardée » (jamais une bulle vide)', () => {
-    assert.equal(phraseNature('frais de port.'), 'Cette ligne n’est pas un article à rapprocher : frais de port. Elle compte dans le total de la facture.');
-    assert.match(phraseNature(null), /Aucune raison n’est gardée/);
+  test('A-11 phraseSansEtiquette : la raison sous la case « Article » décochée, sans jamais les mots de stockage', () => {
+    // tri automatique, mot du début de la désignation (les deux formes gardées en base)
+    assert.equal(phraseSansEtiquette({ origine: 'regle', raison: 'libellé de frais : « port »' }), 'Pas un article d’après le tri automatique : la désignation commence par « port ».');
+    assert.equal(phraseSansEtiquette({ origine: 'regle', raison: 'libellé de charge : « abonnement »' }), 'Pas un article d’après le tri automatique : la désignation commence par « abonnement ».');
+    // réglage « Autre chose » du fournisseur (écrit par la vue de 110)
+    assert.equal(phraseSansEtiquette({ origine: 'regle', raison: 'le fournisseur est réglé sur « Autre chose »' }), 'Pas un article : ce fournisseur est réglé sur « Autre chose » (fiche du fournisseur).');
+    // autre raison du tri : telle quelle ; un mot caché qui resterait : la phrase seule
+    assert.equal(phraseSansEtiquette({ origine: 'regle', raison: 'ligne sans quantité ni prix unitaire' }), 'Pas un article d’après le tri automatique : ligne sans quantité ni prix unitaire.');
+    assert.equal(phraseSansEtiquette({ origine: 'regle', raison: 'ligne de frais divers' }), 'Pas un article d’après le tri automatique.');
+    // IA : texte libre affiché tel quel
+    assert.equal(phraseSansEtiquette({ origine: 'ia', raison: 'éco-contribution.' }), 'Pas un article d’après l’IA : éco-contribution.');
+    // choix d'une personne, ou aucune raison : rien de plus
+    assert.equal(phraseSansEtiquette({ origine: 'personne', raison: 'peu importe' }), null);
+    assert.equal(phraseSansEtiquette({ origine: 'regle', raison: null }), null);
+    assert.equal(phraseSansEtiquette({}), null);
+    for (const r of ['libellé de frais : « port »', 'libellé de charge : « abonnement »', 'le fournisseur est réglé sur « Autre chose »', 'frais fixes', 'charges']) {
+      const p = phraseSansEtiquette({ origine: 'regle', raison: r });
+      assert.ok(p && !MOTS_CACHES.test(p), p);
+    }
+  });
+  test('A-2 bulle de la ligne d\'état « Étiquette « Article » : – ⓘ » (aucune quand tout est lu)', () => {
+    assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 0, total: 3 }), null);
+    assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 3, total: 3 }), BULLE_AUCUNE_LIGNE_RELIEE);
+    assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 2, total: 5 }), '2 lignes de cette facture ne sont reliées à aucun article : pour elles, on ne peut pas dire si ce sont des articles.');
+    assert.equal(bulleEtatEtiquettes({ etat: 'ok', inconnues: 1, total: 5 }), '1 ligne de cette facture n’est reliée à aucun article : pour elle, on ne peut pas dire si c’est un article.');
+    assert.equal(bulleEtatEtiquettes({ etat: 'panne', inconnues: 0, total: 2 }), BULLE_ETIQUETTES_PANNE);
+    assert.equal(bulleEtatEtiquettes({ etat: 'absente', inconnues: 0, total: 2 }), BULLE_ETIQUETTES_ABSENTES);
+    assert.equal(phraseRapprochee('Parpaing 20'), 'Cet article est rapproché de « Parpaing 20 » : défais d’abord ce rapprochement, puis retire l’étiquette.');
+    assert.match(phraseRapprochee(''), /^Cet article est déjà rangé dans un article interne/);
   });
 });
 

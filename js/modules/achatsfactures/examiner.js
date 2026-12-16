@@ -35,7 +35,8 @@ import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { creerSuiviLecture, saisieEnCours, TEXTE_LECTURE_LONGUE } from './suivi-lecture.js';
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
-import { phraseNature } from '../achatscommun/nature-ligne.js';
+import { bulleEtatEtiquettes, LIBELLE_ETAT_ETIQUETTES } from '../achatscommun/nature-ligne.js';
+import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { creerCorrections } from './corrections.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
@@ -190,6 +191,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const corrections = creerCorrections({
     d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => charger(true), rouvrir: () => { void rouvrir(); },
     gestes: () => donnees().gestesDeCorrection(),
+    // LF-a : la case « Article » du crayon (porte `suggestions_articles`, étape `choisir_nature`).
+    choisirNature: (articleId, nature) => donnees().choisirNatureArticle(articleId, nature),
     // SIREN ou SIRET corrigé : une agence qui n'avait été que devinée est proposée de nouveau, d'après le numéro corrigé.
     surSirenCorrige: () => { if (agenceDevinee) { choixAgence = null; agenceDevinee = false; } },
   });
@@ -308,7 +311,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const contenu = await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
     if (!vivant || n !== numeroLecture) return;
-    d = { f, contenu, correction, toutesLignes, natures: val(nl) instanceof Map ? val(nl) : new Map(), lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true };
+    d = { f, contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true };
     d.f = nommer(d.f);
     ibanErreur = ''; // la ligne a été relue : l'ancien message ne vaut plus
     // A2-3 : « par toi » (l'adresse de la personne connectée) ; une lecture qui échoue laisse `moi` vide (le texte dit alors « par <début de l'adresse> »).
@@ -451,20 +454,22 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
   }
 
-  /** 090 (SIA) : une ligne de frais ou de charge le dit (petite étiquette + ⓘ qui donne la raison) et porte UN bouton « C'est un article ». Elle compte toujours dans le total de la facture. */
-  function etiquetteNature(l) {
-    const n = l.id ? d.natures?.get(l.id) : null;
-    if (!n) return null;
-    const mot = n.nature === 'charge' ? 'Charge' : 'Frais';
-    return h('small', { class: 'aide corr-mention etiquette-nature', dataset: { role: 'nature-ligne', nature: n.nature } }, h('strong', {}, mot),
-      iconeInfo(phraseNature(n.raison), mot, { roleTexte: 'info-nature' }),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'cest-un-article' }, onclick: () => { void cestUnArticle(n.articleId); } }, 'C’est un article'));
+  /** LF-a (16/12/2026) : une ligne dont l'article est un article porte la petite étiquette grise « Article » ; les autres n'ont rien (ni mot, ni ⓘ, ni bouton). Elle compte toujours dans le total. */
+  function etiquetteArticle(l) {
+    const n = l.id ? d.natures?.parLigne?.get(l.id) : null;
+    return n?.article === true ? h('span', { class: 'etiquette-article', dataset: { role: 'etiquette-article' } }, 'Article') : null;
   }
-  async function cestUnArticle(articleId) {
-    try { await donnees().choisirNatureArticle(articleId); } catch (e) { toast(e?.message || 'Le changement n’a pas pu être fait.', { type: 'erreur', duree: DUREE_MESSAGE }); return; }
-    await apresEcriture('Cette ligne revient dans les articles à rapprocher.');
+  /** LF-a : sous « Les lignes », « Étiquette « Article » : – ⓘ » quand on ne peut pas dire, pour au moins une ligne, si c'est un article (jamais un tableau muet qui ferait croire « aucun article »). */
+  function etatEtiquettes(lignes) {
+    if (!Array.isArray(lignes) || !lignes.length) return null;
+    const comptees = lignes.filter((l) => !l.ligne_vide && !l.ajoutee_a_la_main); // une ligne ajoutée à la main n'a rien de lu : elle n'est reliée à aucun article, sans que ce soit un manque
+    const natures = d.natures ?? { etat: 'absente', parLigne: new Map() };
+    const inconnues = comptees.filter((l) => { const n = l.id ? natures.parLigne.get(l.id) : null; return !n || n.article === null; }).length;
+    const bulle = bulleEtatEtiquettes({ etat: natures.etat, inconnues, total: comptees.length });
+    return bulle ? h('p', { class: 'aide etat-etiquettes', dataset: { role: 'etat-etiquettes' } }, LIBELLE_ETAT_ETIQUETTES, valeurManquante(bulle, 'Étiquette « Article »')) : null;
   }
   function blocLignes() {
+    feuilleCommune(); // LF-a : la pilule « Article » est dans la feuille commune des Achats
     // Le prix unitaire d'une ligne au-dessus du prix de référence est en rouge, avec dessous « réf. 95,00 € » (« Remise » et « TVA » seulement quand elles ont du sens (lignes-facture.js).
     const audessus = depassementsParLigne(prix?.depassements);
     const lignes = d.toutesLignes;
@@ -489,10 +494,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const celluleDesignation = (l) => h('td', { dataset: { libelle: 'Désignation' } }, (l.ligne_vide || l.ajoutee_a_la_main) && !l.designation ? null : ouManque(champOuTiret(l.designation), BULLES_FACTURE.nonLu, 'Désignation'),
       l.ajoutee_a_la_main && !l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ajoutee' } }, 'ajoutée à la main', iconeInfo(BULLE_AJOUTEE, 'Ligne ajoutée à la main')) : null,
       l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ignoree' } }, 'ligne ignorée', iconeInfo(BULLE_LIGNE_VIDE, 'Ligne ignorée')) : null,
-      etiquetteNature(l));
+      etiquetteArticle(l));
     const utiles = colonnesUtiles(d.lignes ?? []);
     const colonnes = ['Réf.', 'Désignation', 'Qté', deuxPrix ? 'Prix un. HT' : null, nomPrix, utiles.remise ? 'Remise' : null, 'Total HT', utiles.tva ? 'TVA' : null].filter(Boolean);
-    const avecCrayon = !d.f.archivee_le;
+    // LF-a (A-7) : le crayon existe aussi sur une facture archivée (il n'y ouvre que la case « Article »).
+    const avecCrayon = true;
     const nbColonnes = colonnes.length + (avecCrayon ? 1 : 0);
     const bons = bonsDe(lu, nbLues);
     const titres = intertitres(bons, nbLues);
@@ -513,7 +519,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes' },
           h('thead', {}, h('tr', {}, colonnes.map((t) => h('th', { scope: 'col' }, t)), avecCrayon ? h('th', { scope: 'col', class: 'corr-cellule', 'aria-label': 'Corriger' }) : null)),
           h('tbody', {}, lignes.flatMap((l, i) => [...rangsBons(i + 1), rang(l)]))));
-    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), blNonReleve, corps, lignes === null ? null : corrections.sousLeTableau());
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), lignes === null ? null : etatEtiquettes(lignes), blNonReleve, corps, lignes === null ? null : corrections.sousLeTableau());
   }
 
   /** A2-3 : le clic « Je reconnais ce nouvel IBAN » : la facture seule part à la porte ; puis relecture SILENCIEUSE (la ligne passe au vert, la page ne remonte pas). Un refus : sa phrase sous le bouton, l'avertissement reste orange. */

@@ -28,12 +28,15 @@ const factures = (surA1) => listeComplete().map((f) => {
   return { ...base, ...montants, lignes_somme_ht: 600, lignes_etat: 'lues', extraction: { ...base.extraction, ...montants }, ...surA1 };
 });
 
-/** `options` : { a1 (champs de la facture), lignes, historique, sansBase (base sans la correction), ajoutAbsent, discussions, doublons, refus: { code, message, statut }, historiqueEnPanne, avecAjout (la base sait ajouter une ligne) }. */
+/**
+ * `options` : { a1 (champs de la facture), lignes, historique, sansBase (base sans la correction), ajoutAbsent, discussions, doublons, refus: { code, message, statut }, historiqueEnPanne, avecAjout (la base sait ajouter une ligne),
+ * LF-a : natures ({ <article> : { nature, origine, raison } } : la vue v_articles_nature ; null = vue absente), rapprochements, references (articles internes), refusNature ({ code, message }) }.
+ */
 async function poser(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; });
   if (options.avecAjout) await page.addInitScript(() => { window.__ajoutDeLigne = true; });
-  await page.addInitScript(({ liste: facturesDepart, chantiers, agences, fournisseurs, lignes, historique, sansBase, ajoutAbsent, discussions, doublons, refus, historiqueEnPanne }) => {
-    const faux = { factures: facturesDepart, lignes, historique, discussions, doublons, refus, siret: null, saisi: false };
+  await page.addInitScript(({ liste: facturesDepart, chantiers, agences, fournisseurs, lignes, historique, sansBase, ajoutAbsent, discussions, doublons, refus, historiqueEnPanne, natures, rapprochements, references, refusNature }) => {
+    const faux = { factures: facturesDepart, lignes, historique, discussions, doublons, refus, siret: null, saisi: false, natures, rapprochements, references, refusNature };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -128,6 +131,12 @@ async function poser(page, options = {}) {
       window.__appels.push({ chemin: u.pathname, corps });
       const action = /^\/action\/(corriger_champ|corriger_ligne|ajouter_ligne|revenir_valeur_lue|lignes_semblables)$/.exec(u.pathname);
       if (action) return geste(action[1], corps);
+      // LF-a : la case « Article » du crayon (porte `suggestions_articles`, étape `choisir_nature`) ; le choix d'une personne gagne dans la vue.
+      if (u.pathname === '/action/suggestions_articles') {
+        if (faux.refusNature) return rep({ code: faux.refusNature.code, message: faux.refusNature.message }, faux.refusNature.statut ?? 409);
+        (faux.natures ??= {})[corps.article_id] = { nature: corps.nature, origine: 'personne', raison: null };
+        return rep({ ok: true, article_id: corps.article_id, nature: corps.nature, inchange: false });
+      }
       if (u.pathname === '/action/rouvrir_facture') { Object.assign(faux.factures.find((x) => x.id === corps.facture_id), { statut: 'a_valider', date_decision: null, decide_par: null }); return rep({ ok: true }); }
       const vue = u.pathname.replace('/rest/v1/', '');
       if (['v_factures_corrections_etat', 'lignes_facture_detail', 'v_corrections_facture', 'v_lignes_corrections_en_vigueur', 'v_factures_doublons_possibles'].includes(vue)) {
@@ -145,6 +154,9 @@ async function poser(page, options = {}) {
       }
       if (vue === 'lignes_facture') return rangs(filtre(faux.lignes, u).filter((l) => !l.ligne_vide));
       if (vue === 'v_discussions') return rangs(filtre(faux.discussions, u));
+      if (vue === 'v_articles_nature') return faux.natures ? rangs(filtre(Object.entries(faux.natures).map(([id, x]) => ({ article_fournisseur_id: id, ...x })), u)) : absente();
+      if (vue === 'rapprochements_articles') return rangs(filtre(faux.rapprochements, u));
+      if (vue === 'articles_reference') return rangs(filtre(faux.references, u));
       if (vue === 'chantiers') return rangs(filtre(chantiers, u));
       if (vue === 'etablissements_fournisseur') return rangs(agences);
       if (vue === 'fournisseurs') return rangs(fournisseurs);
@@ -155,7 +167,7 @@ async function poser(page, options = {}) {
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { liste: factures(options.a1), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, lignes: options.lignes ?? LIGNES(), historique: options.historique ?? [], sansBase: false, ajoutAbsent: false, discussions: [], doublons: [], refus: null, historiqueEnPanne: false,
-    ...Object.fromEntries(Object.entries(options).filter(([k]) => !['a1', 'lignes', 'historique'].includes(k))) });
+    natures: null, rapprochements: [], references: [], refusNature: null, ...Object.fromEntries(Object.entries(options).filter(([k]) => !['a1', 'lignes', 'historique'].includes(k))) });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: Buffer.from('%PDF-1.4\n%%EOF\n') }));
 }
 
@@ -445,11 +457,26 @@ test('8 facture acceptée : un prix se corrige après confirmation ; fournisseur
   await expect(rang(page, 5)).toContainText('90,00');
 });
 
-test('8 facture archivée : aucun crayon, et la phrase qui dit pourquoi', async ({ page }) => {
-  await ouvrir(page, { a1: { archivee_le: '2026-11-26T10:00:00Z' } });
+test('8 (LF-a A-7) facture archivée : la phrase qui dit pourquoi ; aucun crayon sur les champs ; le crayon d’une ligne n’ouvre que la case « Article » ; aucune des 8 cases ne s’écrit', async ({ page }) => {
+  await ouvrir(page, { a1: { archivee_le: '2026-11-26T10:00:00Z' }, lignes: LIGNES_ARTICLES(), natures: NATURES() });
   await expect(page.locator('[data-role="correction-archivee"]')).toHaveText('Facture archivée. Désarchive-la d’abord.');
-  await expect(page.locator('[data-action="corriger"], [data-action="ajouter-ligne"]')).toHaveCount(0);
+  await expect(bloc(page, 'champs').locator('[data-action="corriger"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="ajouter-ligne"]')).toHaveCount(0);
+  await expect(bloc(page, 'lignes').locator('[data-action="corriger"]')).toHaveCount(6);
+  await expect(bloc(page, 'lignes').locator('[data-role="etiquette-article"]')).toHaveCount(5); // l'étiquette reste affichée
   await capturer(page, '08c-archivee', bloc(page, 'champs'));
+  await crayonLigne(page, 6).click();
+  for (const nom of ['ligne_reference', 'ligne_designation', 'ligne_quantite', 'ligne_unite', 'ligne_prix_unitaire_ht', 'ligne_remise_pct', 'ligne_montant_ht', 'ligne_taux_tva']) await expect(saisie(page, nom)).toBeDisabled();
+  await expect(page.locator('[data-role="meme-code"] input')).toHaveCount(0);
+  await expect(page.locator('[data-role="a-rouvrir"]')).toHaveCount(0);
+  const coche = page.locator('[data-role="saisie-etiquette"]');
+  await expect(coche).toBeEnabled();
+  await coche.check();
+  await capturerLfa(page, 'A7-facture-archivee-crayon', page.locator('[data-role="saisie-ligne"]'));
+  await enregistrer(page);
+  await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(1);
+  expect(await gestes(page)).toEqual([]);
+  expect(await choixNature(page)).toEqual([{ etape: 'choisir_nature', article_id: 'art-tr', nature: 'article' }]);
 });
 
 test('9 ligne en négociation : prix, quantité, montant, remise, unité et code grisés avec la raison ; désignation et TVA modifiables', async ({ page }) => {
@@ -584,4 +611,219 @@ test('16 thème sombre : les crayons, la saisie et l’avertissement se lisent ;
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
   await capturer(page, '16c-clair-saisie-ligne', page.locator('[data-role="saisie-ligne"]'));
   await capturer(page, '16d-clair-avertissement', page.locator('[data-role="avertissements-correction"]'));
+});
+
+// ------------------------------------------------------------------ LF-a (16/12/2026) : étiquette « Article », case « Article » du crayon ; plus jamais « Frais » ni « Charge » à l'écran.
+/** Les 6 lignes de 100 € reliées à leurs articles : les quatre premières au même article (étiquette répétée), la 6e (« Transport ») n'est pas un article. */
+const LIGNES_ARTICLES = () => LIGNES().map((l) => ({ ...l, article_fournisseur_id: l.position <= 4 ? 'art-ci' : l.position === 5 ? 'art-sa' : 'art-tr' }));
+const NATURES = (transport = { nature: 'frais', origine: 'regle', raison: 'libellé de frais : « transport »' }) => ({
+  'art-ci': { nature: 'article', origine: null, raison: null }, 'art-sa': { nature: 'article', origine: null, raison: null }, 'art-tr': transport });
+const choixNature = (page) => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/suggestions_articles').map((a) => a.corps));
+const etiquettes = (page) => bloc(page, 'lignes').locator('[data-role="etiquette-article"]');
+/** Mots de stockage jamais montrés : mots ENTIERS (lettres accentuées comprises : « Télécharge » ou « Chargement » ne comptent pas). */
+const MOTS_CACHES = /(?<!\p{L})(frais|charges?)(?!\p{L})/iu;
+async function sansMotsCaches(zone) {
+  const texte = await zone.evaluate((e) => [e.innerText, ...[...e.querySelectorAll('[role="tooltip"], [title], [aria-label]')].map((x) => `${x.textContent} ${x.getAttribute('title') ?? ''} ${x.getAttribute('aria-label') ?? ''}`)].join(' '));
+  expect(texte).not.toMatch(MOTS_CACHES);
+  expect(texte).not.toContain('C’est un article');
+}
+/** Captures de la recette LF-a : 900 px de large, sans le menu, hors du dépôt (seulement si CAPTURES_LFA est donné). */
+async function capturerLfa(page, nom, cible) {
+  if (!process.env.CAPTURES_LFA) return;
+  if (cible) await cible.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await page.mouse.move(0, 0);
+  const largeur = await page.evaluate(() => document.documentElement.clientWidth);
+  await page.screenshot({ path: `${process.env.CAPTURES_LFA}/${nom}.png`, clip: { x: Math.max(0, largeur - 900), y: 0, width: Math.min(900, largeur), height: 900 }, animations: 'disabled' });
+}
+
+test('A-1 une ligne d’article porte l’étiquette grise « Article » (même répétée) ; une ligne qui n’est pas un article n’a rien (ni mot, ni ⓘ, ni bouton, ni gris) et compte dans le total', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES() });
+  await expect(etiquettes(page)).toHaveCount(5);
+  for (const n of [1, 2, 3, 4, 5]) await expect(rang(page, n).locator('td[data-libelle="Désignation"] [data-role="etiquette-article"]')).toHaveText('Article');
+  const transport = rang(page, 6);
+  await expect(transport.locator('td[data-libelle="Désignation"]')).toHaveText('Transport');
+  await expect(transport.locator('td[data-libelle="Désignation"]').locator('[data-role="etiquette-article"], [data-role="info"], button')).toHaveCount(0);
+  await expect(transport).not.toHaveClass(/ligne-vide/);
+  await expect(transport.locator('td[data-libelle="Total HT"]')).toContainText('100,00');
+  await expect(bloc(page, 'lignes').locator('[data-role="etat-etiquettes"], [data-role="nature-ligne"], [data-action="cest-un-article"]')).toHaveCount(0);
+  await expect(champ(page, 'ht')).toContainText('600,00');
+  const pilule = await etiquettes(page).first().evaluate((e) => { const c = getComputedStyle(e); return { fond: c.backgroundColor, rayon: parseFloat(c.borderTopLeftRadius), taille: parseFloat(c.fontSize) }; });
+  expect(pilule.fond).not.toBe('rgba(0, 0, 0, 0)');
+  expect(pilule.rayon).toBeGreaterThan(4);
+  expect(pilule.taille).toBeLessThanOrEqual(12);
+  await sansMotsCaches(bloc(page, 'lignes'));
+});
+
+test('A-8 l’étiquette se lit en clair et en sombre (le mot porte le sens)', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES() });
+  for (const theme of ['sombre', 'clair']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    const c = await etiquettes(page).first().evaluate((e) => { const s = getComputedStyle(e); return [s.color, s.backgroundColor]; });
+    expect(c[0]).not.toBe(c[1]);
+    await expect(etiquettes(page).first()).toBeVisible();
+    await capturerLfa(page, `A8-tableau-${theme}`, bloc(page, 'lignes'));
+  }
+});
+
+test('A-2 « Étiquette « Article » : – ⓘ » quand on ne peut pas dire si une ligne est un article (aucune ligne reliée, une ligne non reliée, lecture en panne) ; jamais quand tout est lu', async ({ page }) => {
+  await ouvrir(page); // lignes reliées à aucun article
+  const etat = bloc(page, 'lignes').locator('[data-role="etat-etiquettes"]');
+  await expect(etat).toHaveCount(1);
+  await expect(etat).toContainText('Étiquette « Article » :');
+  await expect(etat.locator('[data-role="donnee-manquante"] [role="tooltip"]')).toHaveText('Les lignes de cette facture ne sont pas encore reliées à des articles : on ne peut pas encore dire lesquelles sont des articles.');
+  await expect(etiquettes(page)).toHaveCount(0);
+  await bloc(page, 'lignes').evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  await etat.locator('[data-role="donnee-manquante"] button').click();
+  await capturerLfa(page, 'A2-ligne-etat-bulle', null); // déjà centré : la bulle reste au bon endroit
+  await expect(bloc(page, 'lignes').locator('tbody tr')).toHaveCount(6);
+});
+
+test('A-2 une ligne non reliée sur six : la bulle le dit au singulier ; vue illisible : « recharge la page »', async ({ page }) => {
+  const lignes = LIGNES_ARTICLES();
+  lignes[5].article_fournisseur_id = null;
+  await ouvrir(page, { lignes, natures: NATURES() });
+  const etat = bloc(page, 'lignes').locator('[data-role="etat-etiquettes"]');
+  await expect(etat.locator('[role="tooltip"]')).toHaveText('1 ligne de cette facture n’est reliée à aucun article : pour elle, on ne peut pas dire si c’est un article.');
+  await expect(etiquettes(page)).toHaveCount(5);
+  await crayonLigne(page, 6).click();
+  await expect(page.locator('[data-role="rangee-etiquette"] [data-role="donnee-manquante"] [role="tooltip"]')).toHaveText('Cette ligne n’est reliée à aucun article.');
+  await expect(page.locator('[data-role="saisie-etiquette"]')).toHaveCount(0);
+});
+
+test('A-2 vue des étiquettes illisible : la ligne d’état dit « recharge la page », aucune étiquette, le tableau reste', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: null });
+  await expect(bloc(page, 'lignes').locator('[data-role="etat-etiquettes"] [role="tooltip"]')).toHaveText('Les étiquettes n’ont pas pu être lues : recharge la page.');
+  await expect(etiquettes(page)).toHaveCount(0);
+  await expect(bloc(page, 'lignes').locator('tbody tr')).toHaveCount(6);
+});
+
+test('A-3 A-4 case décochée : la raison du tri sans les mots cachés ; cocher puis « Enregistrer » : UN appel, sans confirmation, message court, l’étiquette apparaît, le total ne bouge pas', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES() });
+  await crayonLigne(page, 6).click();
+  const rangee = page.locator('[data-role="rangee-etiquette"]');
+  await expect(page.locator('[data-role="saisie-ligne"] [data-case-ligne]')).toHaveCount(8); // la fenêtre d'aujourd'hui, inchangée
+  await expect(rangee).toContainText('Étiquette');
+  await expect(page.locator('[data-role="saisie-etiquette"]')).not.toBeChecked();
+  await expect(rangee.locator('[data-role="raison-sans-etiquette"]')).toHaveText('Pas un article d’après le tri automatique : la désignation commence par « transport ».');
+  await expect(rangee.locator('[data-role="etiquette-portee"]')).toHaveText('Le choix vaut pour cette ligne sur toutes les factures de ce fournisseur.');
+  expect(await rangee.innerText()).not.toMatch(/\b(null|undefined)\b/);
+  await sansMotsCaches(page.locator('[data-role="saisie-ligne"]'));
+  await capturerLfa(page, 'A3-crayon-case-decochee-raison', page.locator('[data-role="saisie-ligne"]'));
+  await page.locator('[data-role="saisie-etiquette"]').check();
+  await expect(rangee.locator('[data-role="raison-sans-etiquette"]')).toHaveCount(0);
+  await enregistrer(page);
+  await expect(page.getByText('Étiquette « Article » posée.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-role="saisie-ligne"]')).toHaveCount(0);
+  await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(1);
+  await expect(etiquettes(page)).toHaveCount(6);
+  await expect(champ(page, 'ht')).toContainText('600,00');
+  expect(await gestes(page)).toEqual([]);
+  expect(await choixNature(page)).toEqual([{ etape: 'choisir_nature', article_id: 'art-tr', nature: 'article' }]);
+});
+
+test('A-3 A-4 case cochée puis décochée + Entrée : l’étiquette part de TOUTES les lignes du même article ; case inchangée : rien n’est envoyé', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES() });
+  await crayonLigne(page, 2).click();
+  const coche = page.locator('[data-role="saisie-etiquette"]');
+  await expect(coche).toBeChecked();
+  await expect(page.locator('[data-role="rangee-etiquette"] .etiquette-article')).toHaveText('Article');
+  await capturerLfa(page, 'A3-crayon-case-cochee', page.locator('[data-role="saisie-ligne"]'));
+  await enregistrer(page); // case inchangée
+  await expect(page.locator('[data-role="saisie-ligne"]')).toHaveCount(0);
+  expect(await choixNature(page)).toEqual([]);
+  await crayonLigne(page, 2).click();
+  await coche.uncheck();
+  await coche.press('Enter');
+  await expect(page.getByText('Étiquette « Article » retirée : la ligne compte seulement dans le total.')).toBeVisible();
+  for (const n of [1, 2, 3, 4]) await expect(rang(page, n).locator('[data-role="etiquette-article"]')).toHaveCount(0);
+  await expect(rang(page, 5).locator('[data-role="etiquette-article"]')).toHaveCount(1);
+  await expect(champ(page, 'ht')).toContainText('600,00');
+  expect(await choixNature(page)).toEqual([{ etape: 'choisir_nature', article_id: 'art-ci', nature: 'frais' }]);
+  await sansMotsCaches(bloc(page, 'lignes'));
+});
+
+test('A-4 facture acceptée : la case seule part sans « Corriger une facture acceptée » ni « Rouvrir » ; fournisseur réglé « Autre chose » : cocher marche aussi', async ({ page }) => {
+  await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' }, lignes: LIGNES_ARTICLES(),
+    natures: NATURES({ nature: 'frais', origine: 'regle', raison: 'le fournisseur est réglé sur « Autre chose »' }) });
+  await crayonLigne(page, 6).click();
+  await expect(page.locator('[data-role="raison-sans-etiquette"]')).toHaveText('Pas un article : ce fournisseur est réglé sur « Autre chose » (fiche du fournisseur).');
+  await expect(page.locator('[data-role="saisie-etiquette"]')).toBeEnabled();
+  await page.locator('[data-role="saisie-etiquette"]').check();
+  await enregistrer(page);
+  await expect(page.getByText('Étiquette « Article » posée.')).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(1); // le choix d'une personne gagne sur le réglage du fournisseur
+  expect(await choixNature(page)).toEqual([{ etape: 'choisir_nature', article_id: 'art-tr', nature: 'article' }]);
+});
+
+test('A-5 case ET désignation changées : l’étiquette part d’abord, puis la correction avec sa confirmation habituelle ; étiquette refusée : rien d’autre n’est envoyé', async ({ page }) => {
+  await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' }, lignes: LIGNES_ARTICLES(), natures: NATURES() });
+  await crayonLigne(page, 6).click();
+  await page.locator('[data-role="saisie-etiquette"]').check();
+  await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
+  await enregistrer(page);
+  const fenetre = page.getByRole('dialog');
+  await expect(fenetre).toContainText('Cette facture est acceptée');
+  expect(await choixNature(page)).toHaveLength(1); // l'étiquette est déjà partie
+  expect(await gestes(page)).toEqual([]);
+  await fenetre.getByRole('button', { name: 'Oui, corriger' }).click();
+  await expect(rang(page, 6)).toContainText('90,00');
+  await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(1);
+  expect((await gestes(page)).map((g) => g.champ)).toEqual(['ligne_prix_unitaire_ht']);
+});
+
+test('A-5 A-6 refus de la porte : la phrase en rouge sous la case, la fenêtre reste ouverte avec la saisie, le tableau ne change pas, aucune correction envoyée', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES(), refusNature: { code: 'personne_obligatoire', message: 'Ce choix se fait par une personne, depuis l’écran.' } });
+  await crayonLigne(page, 6).click();
+  await page.locator('[data-role="saisie-etiquette"]').check();
+  await saisie(page, 'ligne_designation').fill('Transport sur chantier');
+  await enregistrer(page);
+  const erreur = page.locator('[data-role="rangee-etiquette"] [data-erreur="etiquette"]');
+  await expect(erreur).toHaveText('Ce choix se fait par une personne, depuis l’écran.');
+  await expect(erreur).toHaveAttribute('role', 'alert');
+  await expect(page.locator('[data-role="saisie-etiquette"]')).toBeChecked();
+  await expect(saisie(page, 'ligne_designation')).toHaveValue('Transport sur chantier');
+  await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(0);
+  expect(await gestes(page)).toEqual([]);
+  await capturerLfa(page, 'A6-refus-en-rouge', page.locator('[data-role="saisie-ligne"]'));
+});
+
+test('A-6 refus sans phrase (panne réseau) : le repli « Le changement n’a pas pu être fait. »', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES(), refusNature: { code: 'reseau', message: 'Failed to fetch', statut: 500 } });
+  await crayonLigne(page, 6).click();
+  await page.locator('[data-role="saisie-etiquette"]').check();
+  await enregistrer(page);
+  await expect(page.locator('[data-erreur="etiquette"]')).toHaveText('Le changement n’a pas pu être fait.');
+});
+
+test('A-9 article rangé dans un article interne : case cochée grisée, avec le nom de l’article interne ; suggestion en attente sans nom lisible : la phrase générale', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES(),
+    rapprochements: [{ article_fournisseur_id: 'art-ci', article_reference_id: 'ref1', valide_le: '2026-12-01T10:00:00Z' }, { article_fournisseur_id: 'art-sa', article_reference_id: 'ref-inconnu', valide_le: null, suggere_par_ia: true }],
+    references: [{ id: 'ref1', nom: 'Ciment 25 kg' }] });
+  await crayonLigne(page, 1).click();
+  const coche = page.locator('[data-role="saisie-etiquette"]');
+  await expect(coche).toBeChecked();
+  await expect(coche).toBeDisabled();
+  await expect(page.locator('[data-role="etiquette-rapprochee"]')).toHaveText('Cet article est rapproché de « Ciment 25 kg » : défais d’abord ce rapprochement, puis retire l’étiquette.');
+  await page.keyboard.press('Escape');
+  await crayonLigne(page, 5).click();
+  await expect(coche).toBeDisabled();
+  await expect(page.locator('[data-role="etiquette-rapprochee"]')).toHaveText('Cet article est déjà rangé dans un article interne : défais d’abord ce rapprochement, puis retire l’étiquette.');
+  await enregistrer(page);
+  expect(await choixNature(page)).toEqual([]);
+  await crayonLigne(page, 6).click(); // case décochée : toujours cochable
+  await expect(coche).toBeEnabled();
+});
+
+test('A-12 aucun mot entier « frais » ni « charge » (ni « C’est un article ») : tableau, fenêtre du crayon cochée et décochée, raison de l’IA', async ({ page }) => {
+  await ouvrir(page, { lignes: LIGNES_ARTICLES(), natures: NATURES({ nature: 'frais', origine: 'ia', raison: 'éco-contribution' }) });
+  await sansMotsCaches(bloc(page, 'lignes'));
+  await crayonLigne(page, 6).click();
+  await expect(page.locator('[data-role="raison-sans-etiquette"]')).toHaveText('Pas un article d’après l’IA : éco-contribution.');
+  await sansMotsCaches(page.locator('[data-role="saisie-ligne"]'));
+  await page.keyboard.press('Escape');
+  await crayonLigne(page, 1).click();
+  await sansMotsCaches(page.locator('[data-role="saisie-ligne"]'));
+  await sansMotsCaches(page.locator('[data-role="examiner"]'));
 });
