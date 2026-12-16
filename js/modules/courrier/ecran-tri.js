@@ -5,6 +5,8 @@ import { h, remplir, vider, valeurManquante, iconeInfo } from '../../os/ui.js';
 import { naviguer, lien } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { verifierAcces } from '../../os/acces-base.js';
+import { moduleRetireAuCompte } from '../../os/comptes-maison.js';
+import { moduleDeLaRoute } from '../../os/maison-modules.js';
 import { monterDocumentEtiquettes } from '../achatscommun/document-etiquettes.js';
 import {
   TEXTES, ROUTE_TRI, ROUTE_LISTE, CLE_COMPTEUR_COURRIER, etiquettesActives, etiquettesPourPiece, texteCorrigerBloque, rangementDePiece, resultatDeReponse, actionSuivante,
@@ -22,7 +24,9 @@ function mentionDe(piece, pieces) {
 }
 const versTri = (id) => naviguer(`${ROUTE_TRI}/${encodeURIComponent(id)}`);
 /** Le lien rendu par Achats devient une adresse de l'application (préfixe d'espace compris) ; le gabarit ajoute lui-même la flèche. */
-const lienResultat = (l) => (l ? { libelle: l.libelle, href: lien(l.route) } : null);
+// Lien de rangement (« Voir la facture → ») : jamais vers un module retiré au compte ; Achats réservés au titulaire (`modules_jerome_seul`, 16/12/2026) = le texte « Rangé dans les Achats » reste, sans lien.
+const lienVisible = (route) => !moduleRetireAuCompte(moduleDeLaRoute(route));
+const lienResultat = (l) => (l && lienVisible(l.route) ? { libelle: l.libelle, href: lien(l.route) } : null);
 
 /** La zone « Détail » (④) : repliée (HTML natif, sans script), des lignes de texte ; jamais le corps de l'e-mail. */
 function zoneDetail(lignes) {

@@ -7,6 +7,8 @@
 //    comptes_previsionnel (12/12/2026, facultatif) : e-mails qui voient le module Prévisionnel en plus du titulaire (affichage seulement ; liste identique à celle du serveur) ; absent = le titulaire seul.
 //    comptes_tresorerie (12/12/2026, facultatif) : e-mails qui voient le module Trésorerie en plus du titulaire (affichage seulement ; liste identique à celle du serveur) ; absent = le titulaire seul.
 //    modules_masques (29/11/2026, facultatif) : modules allumés mais cachés du menu et des Réglages, pour tous les comptes (js/os/maison-modules.js) ; jamais écrit par le navigateur.
+//    modules_jerome_seul (16/12/2026, facultatif) : modules retirés de l'écran pour tout compte qui n'est pas titulaire (règle lireModulesJeromeSeul de js/os/maison-modules.js,
+//    qui n'agit que si `modules` existe) ; jamais écrit par le navigateur (seul scripts/modules-jerome-seul.js l'écrit). Le Courrier continue de lire `modules` seul.
 //    source_devis (30/11/2026, facultatif) : où vivent les données du Devis ('sql' = base de l'espace, tout le reste = Firebase ; règle devisSurSql de js/os/maison-modules.js) ; jamais écrit par le navigateur.
 //    besoins (26/11/2026, facultatif) : 1 à 12 besoins du client (27/11/2026 : champs facultatifs `id` et `depart`), dessinés en village à l'accueil (js/os/maison-village.js) ; ABSENT = accueil d'avant.
 //    identite_destinataire (29/11/2026, PR A41, facultatif) : { nom, siret?, siren?, noms?, alias?, adresse_mots? } de l'entreprise qui REÇOIT les factures d'achat de cette maison
@@ -34,6 +36,7 @@ let besoinsBrut; // valeur brute du champ `besoins` de `ecran` (undefined = cham
 let modulesBrut; // valeur brute du champ `modules` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/os/maison-modules.js
 let identiteBrut; // valeur brute du champ `identite_destinataire` de `ecran` (undefined = champ absent) : rangée et vérifiée par js/modules/achatscommun/identite-espace.js
 let masquesBrut; // valeur brute du champ `modules_masques` de `ecran` (undefined = champ absent)
+let reservesBrut; // valeur brute du champ `modules_jerome_seul` de `ecran` (undefined = champ absent ou null)
 let sourceDevisBrut; // valeur brute du champ `source_devis` de `ecran` (undefined = champ absent ou null) : jugée par devisSurSql (js/os/maison-modules.js)
 
 /** Range en mémoire le document `ecran` (données lues dans Firestore). Les entrées mal formées sont ignorées. */
@@ -48,6 +51,7 @@ export function remplirComptesMaison(ecran) {
   configurationCrm = typeof ecran?.configuration_crm === 'string' ? ecran.configuration_crm : ''; // valeur exacte : seul 'neutre' change quelque chose
   modulesBrut = Array.isArray(ecran?.modules) ? [...ecran.modules] : ecran?.modules ?? undefined; // copie : rien ne remonte vers le document lu
   masquesBrut = Array.isArray(ecran?.modules_masques) ? [...ecran.modules_masques] : ecran?.modules_masques ?? undefined;
+  reservesBrut = Array.isArray(ecran?.modules_jerome_seul) ? [...ecran.modules_jerome_seul] : ecran?.modules_jerome_seul ?? undefined;
   besoinsBrut = Array.isArray(ecran?.besoins) ? ecran.besoins.map(copieFiche) : ecran?.besoins ?? undefined;
   identiteBrut = copieFiche(ecran?.identite_destinataire ?? undefined);
   sourceDevisBrut = copieFiche(ecran?.source_devis ?? undefined);
@@ -64,6 +68,7 @@ export function viderComptesMaison() {
   configurationCrm = '';
   modulesBrut = undefined;
   masquesBrut = undefined;
+  reservesBrut = undefined;
   besoinsBrut = undefined;
   identiteBrut = undefined;
   sourceDevisBrut = undefined;
@@ -89,6 +94,29 @@ export const modulesEcranBrut = () => (Array.isArray(modulesBrut) ? [...modulesB
 
 /** Valeur brute du champ `modules_masques` de `ecran` (copie d'une liste ; undefined = champ absent ou null). Lue par js/os/maison-modules.js. */
 export const modulesMasquesEcranBrut = () => (Array.isArray(masquesBrut) ? [...masquesBrut] : masquesBrut);
+
+/** Valeur brute du champ `modules_jerome_seul` de `ecran` (copie d'une liste ; undefined = champ absent ou null). Rangée par lireModulesJeromeSeul (js/os/maison-modules.js). */
+export const modulesReservesEcranBrut = () => (Array.isArray(reservesBrut) ? [...reservesBrut] : reservesBrut);
+
+// Modules retirés au compte de la session (16/12/2026, réglage `modules_jerome_seul`, PR B) : les modules réservés au titulaire (et ceux qui en dépendent) quand le compte
+// connecté n'est pas titulaire. Rempli par ouvrirSession (js/main.js), vidé à la fermeture. Les écrans d'un AUTRE module s'en servent pour ne pas afficher un lien vers un
+// module que ce compte ne voit pas (« Voir la facture → » du Courrier, « Corriger dans les Achats » de la Trésorerie) ; le texte autour reste.
+// Seul ce réglage retire un lien : un module simplement éteint garde ses liens, qui mènent à « Page introuvable » (décision EX.6 du Courrier, 04/12/2026, inchangée).
+// Aucune session ouverte par js/main.js (plateforme des clients, essais) : rien n'est retiré.
+let retires = [];
+
+/** Range les identifiants des modules retirés au compte de la session (autre chose qu'une liste : aucun). */
+export function definirModulesRetires(liste) {
+  retires = Array.isArray(liste) ? liste.map(String) : [];
+}
+
+/** Oublie la liste (fermeture de session, essais). */
+export function oublierModulesRetires() {
+  retires = [];
+}
+
+/** Vrai si le module `id` est réservé au titulaire et que le compte de la session ne l'est pas : aucun lien vers lui. */
+export const moduleRetireAuCompte = (id) => retires.includes(String(id));
 
 /** Valeur brute du champ `source_devis` de `ecran` (undefined = champ absent ou null). Jugée par devisSurSql (js/os/maison-modules.js). */
 export const sourceDevisEcranBrut = () => copieFiche(sourceDevisBrut);
