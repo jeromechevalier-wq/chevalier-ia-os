@@ -33,7 +33,7 @@ const MAINTENANT = Date.UTC(2026, 11, 15, 11, 0, 0);
 const DECL_FICTIVE = Object.freeze({
   ...DECLARATIONS,
   courrier_essai: Object.freeze({ historique: 'propre', objet_type: 'document', champs: Object.freeze(['titre', 'date']), libelles_champs: Object.freeze({ titre: 'Titre', date: 'Date' }),
-    ouvrir: Object.freeze({ ecran: 'ecran-essai', parametre: 'document', mise_en_evidence: 'champ' }) }),
+    ouvrir: Object.freeze({ route: 'ecran-essai/document', parametre: 'document', mise_en_evidence: 'champ' }) }),
   doc_essai: Object.freeze({ historique: 'propre', objet_type: 'document', champs: Object.freeze(['titre']), libelles_champs: Object.freeze({ titre: 'Titre' }),
     lus: Object.freeze({ entete: Object.freeze({ sql: 'select 7::integer as nb_lus /* essai entete */', sqlParEntite: 'select e as entite_id, 7::integer as nb_lus /* essai par entite */' }), de: () => 'entete' }) }),
 });
@@ -184,20 +184,20 @@ describe('RA6 le « pourquoi »', () => {
 });
 
 describe('RA10 le taux rendu par la porte', () => {
-  test('RA10 une ligne par champ DÉCLARÉ, même à zéro écart ; 4 sur 100 = 4,0 orange ; 3 sur 4 lectures : « pas assez de données » (jamais 0)', async () => {
+  test('RA10 une ligne par champ DÉCLARÉ, même à zéro écart ; 4 écarts sur 100 = 96,0 % de réussite, vert (R-C1) ; 3 sur 4 lectures : « pas assez de données » (jamais 0)', async () => {
     const base = fausseBase({ numerateur: [{ champ: 'montant_ttc', nb_ecarts: 4 }, { champ: 'montant_ht', nb_ecarts: 3 }, { champ: 'ligne_designation', nb_ecarts: 1 }], lusEntete: [{ nb_lus: 100 }], lusLignes: [{ nb_lus: 4 }] });
     const r = await service({ base }).s.lire(ECRAN, { type_lecture: 'facture_achat' });
     assert.equal(r.installe, true);
     assert.equal(r.taux.length, 16, 'une ligne par champ déclaré');
     const ligne = (c) => r.taux.find((l) => l.champ === c);
-    assert.deepEqual([ligne('montant_ttc').nb_ecarts, ligne('montant_ttc').nb_lus, ligne('montant_ttc').taux_pct, ligne('montant_ttc').niveau], [4, 100, 4, 'orange']);
-    assert.equal(ligne('montant_ht').niveau, 'orange');   // 3 sur 100
-    assert.deepEqual([ligne('numero').nb_ecarts, ligne('numero').taux_pct, ligne('numero').niveau], [0, 0, 'ok']);
+    assert.deepEqual([ligne('montant_ttc').nb_ecarts, ligne('montant_ttc').nb_lus, ligne('montant_ttc').taux_reussite_pct, ligne('montant_ttc').niveau], [4, 100, 96, 'vert']);
+    assert.equal(ligne('montant_ht').niveau, 'vert');   // 3 écarts sur 100 : 97,0 % de réussite
+    assert.deepEqual([ligne('numero').nb_ecarts, ligne('numero').taux_reussite_pct, ligne('numero').niveau], [0, 100, 'vert']);
     const court = ligne('ligne_designation');
     assert.equal(court.niveau, 'insuffisant');
-    assert.deepEqual(court.taux_pct, { valeur: null, raison: 'pas_assez_de_donnees', message: MESSAGES.pas_assez_de_donnees });
+    assert.deepEqual(court.taux_reussite_pct, { valeur: null, raison: 'pas_assez_de_donnees', message: MESSAGES.pas_assez_de_donnees });
     assert.equal(court.nb_ecarts, 1);
-    assert.equal(ligne('ligne_unite').taux_pct.raison, 'pas_assez_de_donnees');
+    assert.equal(ligne('ligne_unite').taux_reussite_pct.raison, 'pas_assez_de_donnees');
     assert.match(MESSAGES.pas_assez_de_donnees, /moins de 5 lectures/);
   });
   test('RA10 la période par défaut est celle des 3 derniers mois civils de Paris ; les dates passées sont envoyées à la base telles quelles ; au plus 24 mois', async () => {
@@ -221,18 +221,18 @@ describe('RA10 le taux rendu par la porte', () => {
     const r = await service({ base }).s.lire(ECRAN, { type_lecture: 'facture_achat', par: 'entite_champ', champ: 'montant_ttc' });
     assert.equal(r.taux.length, 2);
     const a = r.taux.find((l) => l.entite.id === FOURNISSEUR_A);
-    assert.deepEqual([a.nb_ecarts, a.nb_lus, a.taux_pct, a.niveau], [2, 50, 4, 'orange']);
+    assert.deepEqual([a.nb_ecarts, a.nb_lus, a.taux_reussite_pct, a.niveau], [2, 50, 96, 'vert']);
     assert.deepEqual(a.entite, { id: FOURNISSEUR_A, libelle: 'Fournisseur A' });   // I5 : le nom court en plus de l'identifiant
     const inconnu = r.taux.find((l) => l.entite.raison);
     assert.deepEqual(inconnu.entite, { valeur: null, raison: 'entite_inconnue', message: MESSAGES.entite_inconnue });
-    assert.equal(inconnu.niveau, 'rouge');   // 1 sur 6
+    assert.equal(inconnu.niveau, 'rouge');   // 1 écart sur 6 : 83,3 % de réussite
     const seul = await service({ base }).s.lire(ECRAN, { type_lecture: 'facture_achat', par: 'entite_champ', champ: 'montant_ttc', entite_id: FOURNISSEUR_A });
     assert.equal(seul.taux.length, 1);
   });
   test('RA10 aucune lecture sur la période : chaque champ garde sa ligne, « pas assez de données » (jamais zéro ni ligne absente)', async () => {
     const r = await service({ base: fausseBase({ lusEntete: [{ nb_lus: 0 }], lusLignes: [{ nb_lus: 0 }] }) }).s.lire(ECRAN, { type_lecture: 'facture_achat' });
     assert.equal(r.taux.length, 16);
-    assert.ok(r.taux.every((l) => l.niveau === 'insuffisant' && l.taux_pct.raison === 'pas_assez_de_donnees' && l.nb_ecarts === 0));
+    assert.ok(r.taux.every((l) => l.niveau === 'insuffisant' && l.taux_reussite_pct.raison === 'pas_assez_de_donnees' && l.nb_ecarts === 0));
   });
 });
 
@@ -248,7 +248,7 @@ describe('RA10 la liste des écarts', () => {
     assert.equal(r.ecarts.length, 1);
     const e = r.ecarts[0];
     assert.deepEqual([e.valeur_lue, e.valeur_humaine, e.numero_lecture, e.lu_le, e.cause, e.compte_dans_taux], ['100,00', '120,00', 1, '2026-12-01T09:00:00.000Z', 'ia_trompee', true]);
-    assert.deepEqual(e.ouvrir, { ecran: 'achats-factures', parametre: 'facture', valeur: FOURNISSEUR_A, mise_en_evidence: 'montant_ttc' });
+    assert.deepEqual(e.ouvrir, { route: `achatsfactures/examiner/${FOURNISSEUR_A}`, champ: 'montant_ttc', sous_objet_id: null });   // R-C1 : la VRAIE adresse de l'écran
     assert.equal(e.libelle_champ, 'Montant TTC');
   });
   test('RA10 chaque « donnée manquante » est un objet { valeur: null, raison, message } ; l\'écart reste listé avec sa raison de ne pas être compté', async () => {
@@ -430,13 +430,13 @@ describe('RA14 un second type fictif marche sans toucher au code de facture_acha
     const r = await p.s.lire(ECRAN, { type_lecture: 'courrier_essai' });
     assert.deepEqual(r.taux.map((l) => l.champ), ['titre', 'date']);
     for (const l of r.taux) {
-      assert.deepEqual(l.taux_pct, { valeur: null, raison: 'pas_de_total', message: MESSAGES.pas_de_total });
+      assert.deepEqual(l.taux_reussite_pct, { valeur: null, raison: 'pas_de_total', message: MESSAGES.pas_de_total });
       assert.equal(l.nb_lus, null);
     }
     assert.equal(r.taux[0].nb_ecarts, 2);
     const q = service({ base: fausseBase({ numerateur: [{ champ: 'titre', nb_ecarts: 1 }] }) });
     const t = await q.s.lire(ECRAN, { type_lecture: 'doc_essai' });
-    assert.deepEqual([t.taux[0].nb_lus, t.taux[0].niveau], [7, 'rouge']);   // 1 sur 7 = 14 %
+    assert.deepEqual([t.taux[0].nb_lus, t.taux[0].niveau], [7, 'rouge']);   // 1 écart sur 7 : 85,7 % de réussite
   });
   test('RA14 la déclaration de facture_achat est inchangée et gelée ; le code du service ne cite aucun type, champ ni écran de facture en dur', () => {
     assert.ok(Object.isFrozen(DECLARATIONS) && Object.isFrozen(DECLARATIONS.facture_achat) && Object.isFrozen(DECLARATIONS.facture_achat.champs));
@@ -560,9 +560,9 @@ describe('RA17 la porte HTTP : branchement, n8n refusé, noms jamais lisibles en
     });
     for (const nom of ACTIONS_ECARTS) assert.equal((await appelerHttp(g, 'POST', `/action/${nom}`, { entetes: NAV, corps: {} })).statut, 404);
   });
-  test('RA17 l\'ensemble du service : trois actions, gelées, préfixe « ecarts_ », écran seulement', () => {
+  test('RA17 l\'ensemble du service : quatre actions (acquitter : R-C1), gelées, préfixe « ecarts_ », écran seulement', () => {
     const s = service().s;
-    assert.deepEqual([...s.actions], [ACTION_ENREGISTRER, ACTION_CHANGER_CAUSE, ACTION_LIRE]);
+    assert.deepEqual([...s.actions], [ACTION_ENREGISTRER, ACTION_CHANGER_CAUSE, ACTION_LIRE, 'ecarts_acquitter']);
     assert.ok(Object.isFrozen(s.actions));
     assert.equal(s.prefixe, 'ecarts_');
     assert.equal(s.ecranSeulement, true);

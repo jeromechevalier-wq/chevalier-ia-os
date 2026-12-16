@@ -377,6 +377,8 @@ begin
   insert into public.erreurs_connues (libelle, type_lecture, champ) values ('Erreur du mode d''emploi', 'facture_achat', 'montant_ttc') returning id into v_x;
   insert into public.erreurs_connues_journal (erreur_id, geste, correctif_type, description) values (v_x, 'correctif_note', 'autre', 'Correctif d''essai du mode d''emploi');
   insert into public.erreurs_connues_ecarts (erreur_id, source_ecart, ecart_id, origine) values (v_x, 'ecarts_lecture', v_e, 'main');
+  -- 107 : un acquittement d'un écart (écran, une personne ; données inventées).
+  insert into public.ecarts_acquittements (source_ecart, ecart_id, geste, phrase) values ('ecarts_lecture', v_e, 'resolu', 'Acquittement du mode d''emploi');
   perform set_config('app.par_ou', v_par, false);
   perform set_config('app.utilisateur', v_qui, false);
 end $$;
