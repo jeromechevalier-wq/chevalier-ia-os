@@ -5,6 +5,14 @@
 -- repère affectation_achats() est retirée : le serveur répond « pas installé ».
 -- ATTENTION : un rejeu de 007 APRÈS ce retour arrière redonne des droits à porte et aux robots (le cadenas refuse tout de même toute écriture directe). Le rejouer après tout rejeu de 007.
 -- Pour tout remettre : migrations/100_affectations_achats.sql (rejouable).
+-- Depuis 103 (AF2, 15/12/2026) : si 103 est installée (v_factures_destinations existe), son retour arrière (scripts/103-revenir.sql) est joué D'ABORD, dans la même
+-- transaction : ce fichier reprend à porte la lecture de v_affectation_lignes, et les vues de chiffres de 103 (v_td_chantiers…) ne se liraient plus. 103-revenir remet
+-- les vues de 006 et 036 mot pour mot ; il n'écrit ni ne retire aucune ligne de données. Pour tout remettre : 100 puis 103.
+select (to_regclass('public.v_factures_destinations') is not null) as revenir_103_d_abord \gset
+\if :revenir_103_d_abord
+do $$ begin raise notice '103 est installée : jouer scripts/103-revenir.sql d''abord (fait ici, dans la même transaction).'; end $$;
+\ir 103-revenir.sql
+\endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 drop trigger if exists ac_lignes_affectees_garde on public.lignes_facture_lues;
 drop trigger if exists zy_affectation_miroir_chantier on public.factures_identite;

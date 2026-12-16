@@ -7,7 +7,7 @@ import { h, icone, iconeInfo, remplir, vider, valeurManquante } from '../../os/u
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import { listeACases } from '../../os/liste-a-cases.js';
-import { feuilleExcel } from '../../os/feuille-excel.js';
+import { feuilleExcel, placerSousTitre } from '../../os/feuille-excel.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import {
@@ -28,6 +28,8 @@ const vueDe = (bouton) => VUE_DU_BOUTON[bouton] ?? 'mois';
 const moyenDe = (l) => l.moyen ?? 'non_renseigne';
 /** Largeur de chaque colonne de la feuille (colgroup) : le nom le plus large, « PAR » le plus étroit. */
 const LARGEURS = Object.freeze({ nom: '20%', numero: '13%', date: '9%', montant: '14%', echeance: '15%', etat: '14%', regleLe: '9%', par: '6%' });
+/** Largeur minimale lisible de chaque colonne, en pixels (feuille façon Excel, étape B) : au-dessous, le cadre défile en travers, la colonne des noms reste figée à gauche. */
+const MINIMUMS = Object.freeze({ nom: 240, numero: 150, date: 100, montant: 140, echeance: 180, etat: 180, regleLe: 110, par: 100 });
 
 const signeUrgent = () => h('span', { class: 'tresorerie-urgent', dataset: { role: 'urgent' } }, icone('triangle-alert', { taille: 14 }), h('span', { class: 'sr-only' }, TEXTES.urgent));
 
@@ -42,6 +44,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   let numero = 0;
   let reponse = null;
   let fenetreMoyen = null;
+  let cleDefilement = null;   // l'onglet (vue et mois) dont le cadre garde son défilement d'un dessin à l'autre
   let doublons = { etat: 'rien' };   // T2 : le bandeau des doublons possibles (lu APRÈS le tableau, jamais bloquant)
   let numeroDoublons = 0;
   const prevision = creerPrevision({ donnees, ouvrirModifier: ({ echeanceId }) => ouvrirModifier({ echeanceId }) });
@@ -188,6 +191,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     fenetreMoyen = h('div', { class: 'tresorerie-fenetre-moyen', dataset: { role: 'fenetre-moyen' }, onkeydown: (e) => { if (e.key === 'Escape') { fenetreMoyen = null; dessiner(); } } }, liste.element);
     dessiner();
     fenetreMoyen.querySelector('.liste-a-cases-bouton')?.click();
+    placerFenetreMoyen();   // la liste a grandi en s'ouvrant : elle reste entière dans la fenêtre
   }
 
   function dessinerTableau(lignes) {
@@ -199,9 +203,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (vide && !filtreActif) return [titreVue, vide];   // un mois sans aucune facture : pas de tableau
     // Un filtre qui vide la liste garde l'en-tête (et son entonnoir PAR) : on peut toujours retirer le filtre.
     const colonnes = [['nom', TEXTES.colonnes.nom], ['numero', TEXTES.colonnes.numero], ['date', TEXTES.colonnes.date], ['montant', TEXTES.colonnes.montant], ['echeance', TEXTES.colonnes.echeance], ['etat', TEXTES.colonnes.etat], ['regleLe', TEXTES.colonnes.regleLe]]
-      .map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id] }));
+      .map(([id, libelle]) => ({ id, libelle, largeur: LARGEURS[id], min: MINIMUMS[id] }));
     const rangees = lignes.map((l, i) => dessinerLigne(l, i > 0 ? lignes[i - 1] : null));
-    const feuille = feuilleExcel({ colonnes: [...colonnes, { id: 'par', largeur: LARGEURS.par, th: enteteMoyen() }], lignes: rangees, classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone' });
+    const feuille = feuilleExcel({ colonnes: [...colonnes, { id: 'par', largeur: LARGEURS.par, min: MINIMUMS.par, th: enteteMoyen() }], lignes: rangees, classe: 'tableau tableau-tresorerie', classeCadre: 'zone-tableau tresorerie-zone' });
     return [titreVue,
       feuille.element,
       vide];
@@ -261,8 +265,21 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     dessinerCopie();
     if (surPrevision()) { remplir(corps, titrePourImpression(), prevision.element, dessinerOnglets()); centrerOnglet(); return; }   // l'onglet PRÉVISION remplace le tableau, ses boutons et ses totaux
     const lignes = lignesVisibles();
+    // Le cadre est redessiné à chaque geste (filtre, liste « PAR ») : il garde l'endroit où il était défilé tant que le même onglet est affiché (un autre mois ou une autre vue repart du coin).
+    const ancien = corps.querySelector('.feuille-excel-cadre');
+    const cle = `${reponse.vue}|${reponse.mois}`;
+    const defile = ancien && cleDefilement === cle ? { gauche: ancien.scrollLeft, haut: ancien.scrollTop } : null;
+    cleDefilement = cle;
     remplir(corps, titrePourImpression(), dessinerBandeauDoublons(), dessinerBandeau(), dessinerFiltres(), dessinerPastilleMoyen(), ...dessinerTableau(lignes), dessinerPied(), dessinerLienRetirees(), dessinerOnglets());
+    const cadre = corps.querySelector('.feuille-excel-cadre');
+    if (cadre && defile) { cadre.scrollLeft = defile.gauche; cadre.scrollTop = defile.haut; }
+    placerFenetreMoyen();
     centrerOnglet();
+  }
+  /** La liste « PAR » flotte sous son titre (position fixe : jamais coupée par le cadre qui défile) ; replacée à chaque dessin et quand la page ou le cadre défile. */
+  function placerFenetreMoyen() {
+    if (!fenetreMoyen) return;
+    placerSousTitre(fenetreMoyen, fenetreMoyen.closest('th') ?? corps.querySelector('[data-role="entonnoir"]'));
   }
   function centrerOnglet() {
     const actif = corps.querySelector('.tresorerie-onglet.actif');
@@ -326,7 +343,10 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
 
   demarrer(false);
   const arreterImpression = surveillerImpression();   // Ctrl+P / menu du navigateur : même mise en page que le bouton « Imprimer »
-  return () => { vivant = false; prevision.arreter(); arreterImpression(); };
+  // La liste « PAR » ouverte suit son titre quand la page ou le cadre de la feuille défile (capture : le défilement d'un cadre ne remonte pas jusqu'au document).
+  window.addEventListener('scroll', placerFenetreMoyen, true);
+  window.addEventListener('resize', placerFenetreMoyen);
+  return () => { vivant = false; prevision.arreter(); arreterImpression(); window.removeEventListener('scroll', placerFenetreMoyen, true); window.removeEventListener('resize', placerFenetreMoyen); };
 }
 
 /** Adresse de l'écran (pour les liens de retour). */

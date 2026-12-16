@@ -14,7 +14,7 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { cleBaseTableau, lireDonnees, lirePrix, lirePoids, lireCalculsPrix, lireFournisseurs, compterHaussesATraiter, lireNegociationsPourCartes } from './donnees.js';
 import { lireCouleurs, filtresBarre, alerte } from './composants.js';
-import { FILTRES_PAR_ONGLET, STATUT_A_VALIDER, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFactures, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, texteHorsPeriode, valeursDistinctes } from './filtrage.js';
+import { FILTRES_PAR_ONGLET, STATUT_A_VALIDER, actionNAValider, actionToutesPeriodes, actionVoirADecider, appliquerChangement, ecarteDuDefaut, filtrerChantiers, filtrerFacturesParParts, memoireParDefaut, nomFournisseur, rappelAValider, reinitialiser, texteHorsPeriode, valeursDistinctes } from './filtrage.js';
 import { exporterFichier } from './export.js';
 import { TEXTE_RIEN_A_EXPORTER } from './csv.js';
 import { rendreDirigeant, rendrePilotage, rendreListe } from './onglets-factures.js';
@@ -408,15 +408,18 @@ export function rendreEcran(conteneur, { liste = null, lire = lireDonnees, lireL
 
   // ---- contenu de l'onglet
   function contenuFactures(filtres) {
-    const factures = filtrerFactures(donnees.factures, filtres);
-    const facturesToutePeriode = filtrerFactures(donnees.factures, { ...filtres, periode: undefined });
+    // AF2 : les parts des factures affectées à la main (aucune sans partage : alors exactement filtrerFactures, comme avant).
+    const destinations = donnees.destinations ?? [];
+    const { factures, parts } = filtrerFacturesParParts(donnees.factures, destinations, filtres);
+    const toutePeriode = filtrerFacturesParParts(donnees.factures, destinations, { ...filtres, periode: undefined });
+    const facturesToutePeriode = toutePeriode.factures;
     const chantiers = filtrerChantiers(donnees.chantiers, filtres);
     const filtre = Object.values(filtres).some(Boolean);
     const aDecider = donnees.factures.filter((x) => x.statut === 'a_valider').length;
     const voirADecider = () => { memoire = actionVoirADecider(memoire); choisir('liste'); };
     if (onglet === 'dirigeant') return rendreDirigeant(ctx, { factures, chantiers, aDecider, voirADecider });
-    if (onglet === 'pilotage') return rendrePilotage(ctx, { factures, facturesToutePeriode, chantiers, filtre });
-    const rappel = rappelAValider(donnees.factures, memoire.liste);
+    if (onglet === 'pilotage') return rendrePilotage(ctx, { factures, facturesToutePeriode, parts, partsToutePeriode: toutePeriode.parts, chantiers, filtre });
+    const rappel = rappelAValider(donnees.factures, memoire.liste, destinations);
     const choisis = filtres.statut && filtres.statut.type === 'liste' ? filtres.statut.choix : [];
     const rappelActif = choisis.length === 1 && choisis[0] === STATUT_A_VALIDER;
     const sur = (m) => { memoire = m; majFiltres(); majContenu(); };

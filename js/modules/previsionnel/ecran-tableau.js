@@ -3,6 +3,7 @@
 // quand une case manque ; jamais une case vide ni une ligne qui disparaît). Ordinateur seulement : aucune version téléphone (le même tableau, rétréci).
 import { h, icone, iconeInfo, remplir, vider, valeurManquante, toast, confirmer } from '../../os/ui.js';
 import { verifierAcces } from '../../os/acces-base.js';
+import { feuilleExcel } from '../../os/feuille-excel.js';
 import { boutonVue } from '../crm/barre-liste.js';
 import { dessinerCadreRepliable } from '../achatscommun/cadre-repliable.js';
 import { dessinerQuestionsMois, avertissementHorsTotal } from './questions-vue.js';
@@ -195,20 +196,27 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     const colonnes = cols.map((c) => c.lettre);
     const pourcents = largeursEnPourcent(colonnes, rep.largeurs);
     const ctx = { rep, colLib, colCompte, cols };
-    const entete = h('tr', {}, cols.map((col) => {
+    const entete = cols.map((col) => {
       const estMois = col.genre === 'mois';
       const th = h('th', { scope: 'col', class: `${estMois || col.genre === 'autre' ? 'previsionnel-th-mois' : ''}${col.mois === rep.mois ? ' previsionnel-mois-choisi' : ''}`, dataset: col.mois ? { mois: String(col.mois) } : {} }, rep.entete.textes[col.lettre] ?? (estMois ? nomMois(col.mois) : ''));
       return habiller(th, styleDeCase(rep.styles[adresse(col.lettre, rep.entete.ligne)]));
-    }));
+    });
     const corps = [];
     for (const r of construireRangees(rep)) {
       if (r.genre === 'ligne') corps.push(dessinerLigne(r.ligne, ctx));
       else if (r.genre === 'vide') corps.push(ligneVide(r.numero, ctx));
       else corps.push(...ligneGroupe(r, ctx));
     }
-    return h('div', { class: 'previsionnel-feuille-zone' },
-      h('table', { class: 'previsionnel-feuille', dataset: { role: 'feuille', annee: String(rep.annee) } },
-        h('colgroup', {}, pourcents.map((p) => h('col', { style: { width: `${p}%` } }))), h('thead', {}, entete), h('tbody', {}, corps)));
+    // Feuille façon Excel commune (PR C, 15/12/2026) : le cadre, la table, le colgroup et la ligne des titres viennent de js/os/feuille-excel.js ; le Prévisionnel garde SES cases (couleurs du
+    // fichier, saisie au crayon) et son aspect d'avant (css/previsionnel.css, sous « .feuille-excel.previsionnel-feuille ») : rien à faire défiler de côté (pas de largeur minimale), pas de zone figée
+    // du commun (l'en-tête reste collé sous la barre de la page, comme avant).
+    const { element, table } = feuilleExcel({
+      colonnes: pourcents.map((p, i) => ({ largeur: `${p}%`, th: entete[i] })),
+      lignes: corps, classe: 'previsionnel-feuille', classeCadre: 'previsionnel-feuille-zone', figer: { titres: false, premiereColonne: false },
+    });
+    table.style.minWidth = '';   // largeur fixe, comme avant : les colonnes se resserrent, le cadre ne défile pas en travers
+    Object.assign(table.dataset, { role: 'feuille', annee: String(rep.annee) });
+    return element;
   }
 
   function dessinerVide() {
