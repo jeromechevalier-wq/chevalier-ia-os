@@ -753,3 +753,8 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 
 ## Articles par l'assistant (C5-1, 16/12/2026)
 - **C5-1 : outils absents chez les clients** (pas de `functions/src/base/` dans `functions-plateforme/`) : `lister_articles_achat`, `lire_lignes_article_achat` et `lire_article_interne_achat` répondent « Les achats ne sont pas branchés sur ce serveur. » ; C5-2 (écritures) et C5-3 à venir ; nombre d'articles du Catalogue de vente reliés, total de surcoût d'un article interne et notes de l'article interne : pas encore rendus par l'assistant.
+
+## Factures : étape « Chantiers » (AF3b-1, 16/12/2026)
+- **Absent chez les clients** (pas de `functions/src/base/` dans `functions-plateforme/`) : l'action `affecter_facture` et la lecture navigateur des vues `v_affectation_endroits` / `v_affectation_lignes` n'existent que là où la porte de la base tourne. Sans la migration 100, la fiche garde le cadre « Chantier » d'avant.
+- **Panne de la répartition (`repartition_non_rangee`)** : le message existe pour `affecter_facture` ; les autres gestes qui touchent la répartition (relier, changer de chantier, corriger une ligne) affichent encore le message générique. À aligner dans une PR à part.
+- **Lot 2 (AF3b-2)** : ligne par ligne, partage d'une ligne, crayon et étiquette « Article » des dessins -3a, -4a, -9a, -9b.

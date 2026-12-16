@@ -41,6 +41,9 @@ import { creerCorrections } from './corrections.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
 import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } from './corrections-logique.js';
+// AF3b (16/12/2026) : l'étape « Chantiers » (ronds, toute la facture, bon par bon), dans ses propres fichiers.
+import { creerEtapeChantiers } from './affectation-etape.js';
+import { creerDonneesAffectation } from './affectation-donnees.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
@@ -195,6 +198,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   });
   // Brique A (105) : le bloc « Historique » (arrivée, lectures de l'IA, modèle, coût), lu à part de la facture : une panne ne bloque jamais la fiche.
   const historique = creerHistoriqueFacture({ client: () => clientBase() });
+  // AF3b : l'étape « Chantiers », lue à part de la facture (une panne ne bloque jamais la fiche). Sur une base sans la migration 100, la fiche reste celle d'avant.
+  // `reprise` : le chantier d'avant la réouverture (068) est proposé sous « Toute la facture » (« Reprendre »), au lieu d'être posé dans un champ.
+  const etape = creerEtapeChantiers({
+    donnees: () => creerDonneesAffectation({ client: clientBase(), actions: actionsBase() }), redessiner: () => { if (lecture === 'ok' && d) rendre(); },
+    creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
+  });
   // Courrier V1, PR 8 (critère 8.9) : le navigateur « ‹ N sur M › » est le SEUL ajout de cet écran (option `navigateur` : lecture de la liste des factures à valider, navigateur.js).
   // Il est lu une fois, après l'affichage de la facture (jamais avant), et une lecture en échec n'ajoute rien.
   let navFactures = null;
@@ -269,6 +278,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!vivant || n !== numeroLecture) return;
     if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
     void historique.charger(f.id, { silencieux });
+    void etape.charger(f, { silencieux });
     // R4 : le contrôle du prix part tout de suite (il ne lève jamais). Première lecture de la page : rien de l'ancienne lecture n'est montré, une ligne
     // dit que le contrôle tourne ; relecture silencieuse : le bandeau déjà affiché reste jusqu'au nouveau.
     const c = ++numeroControle;
@@ -652,7 +662,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     zoneDecision.className = 'cadres-decision';
     const controles = controlesDe();
     const alertes = alertesDeDecision(controles);
-    const chantierFerme = choixChantier ? phraseChantierFerme(d.chantiers?.find((c) => c.id === choixChantier.id) ?? {}) : null;
+    const chantierFerme = choixChantier && etape.ancienCadre() ? phraseChantierFerme(d.chantiers?.find((c) => c.id === choixChantier.id) ?? {}) : null;
     const listesPretes = !!d.chantiers && !!d.agences;
     const motifOk = alertes.length === 0 || motifValide(motifAccept);
     const peutAccepter = listesPretes && !!choixAgence && !chantierFerme && motifOk && !occupe;
@@ -686,11 +696,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
           h('ul', {}, alertes.map((a) => h('li', {}, a.message)))) : null,
         alertes.length ? h('textarea', { class: 'champ', rows: 2, maxlength: 500, 'aria-label': 'Pourquoi acceptes-tu malgré les alertes ?', placeholder: 'Pourquoi acceptes-tu malgré les alertes ?', value: motifAccept, dataset: { champ: 'motif-acceptation' },
           oninput: (e) => { motifAccept = e.target.value; const b = zoneDecision.querySelector('[data-action="accepter"]'); if (b) b.disabled = !(listesPretes && !!choixAgence && !chantierFerme && motifValide(motifAccept) && !occupe); } }) : null),
-      // B : Chantier (facultatif)
-      cadre('chantier', 'Chantier', 'facultatif',
+      // B : Chantier. AF3b : il ne sert plus à choisir (D-AF-Q1) : il dit où va toute la facture ; on choisit à l'étape « Chantiers » (case « Toute la facture »).
+      // Base sans la migration 100 (l'étape ne se lit pas) : le cadre d'avant, champ compris.
+      etape.ancienCadre() ? cadre('chantier', 'Chantier', 'facultatif',
         h('div', { class: 'bloc-champ' }, avecManque(champCh, choixChantier || !listesPretes, BULLE_AUCUN_CHANTIER, 'Chantier')),
         chantierFerme ? h('p', { class: 'erreur', role: 'alert' }, chantierFerme) : (choixChantier ? null : h('p', { class: 'aide' }, AIDE_SANS_CHANTIER)),
-        chantierRepris && choixChantier && !chantierFerme ? h('p', { class: 'aide', dataset: { role: 'chantier-repris' } }, MENTION_REPRISE) : null),
+        chantierRepris && choixChantier && !chantierFerme ? h('p', { class: 'aide', dataset: { role: 'chantier-repris' } }, MENTION_REPRISE) : null)
+        : cadre('chantier', 'Chantier', null, h('p', { class: 'etape-destination', dataset: { role: 'chantier-destination' } }, etape.destination(d))),
       // C : Agence du fournisseur (obligatoire)
       cadre('agence', 'Agence du fournisseur', 'obligatoire',
         h('div', { class: 'bloc-champ' }, avecManque(champAgence, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
@@ -700,8 +712,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   function blocDejaDecidee(f) {
     const rouvr = offreRouverture(f);
-    const lia = offreLiaison(f);
-    const chg = offreChangementChantier(f, { supabase: donnees().estSupabase() });
+    // AF3b.11 : « Relier » et « Changer de chantier » restent tant que la destination de toute la facture vient du cadre ; posée à l'étape, on la change à l'étape.
+    const lia = etape.poseeALEtape(d) ? 'aucune' : offreLiaison(f);
+    const chg = etape.poseeALEtape(d) ? 'aucune' : offreChangementChantier(f, { supabase: donnees().estSupabase() });
     const arch = actionArchivage(f);
     return [
       h('h2', {}, 'Décision'),
@@ -709,7 +722,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         f.date_decision ? ` le ${dateHeureFr(f.date_decision)}` : '', f.decide_par ? ` par ${f.decide_par}` : ''),
       f.statut === 'refusee' && f.motif_refus ? h('p', {}, h('b', {}, 'Motif : '), f.motif_refus) : null,
       f.acceptee_malgre_alerte && f.motif_acceptation ? h('p', {}, h('b', {}, 'Pourquoi acceptée malgré l’alerte : '), f.motif_acceptation) : null,
-      f.statut === 'acceptee' ? h('p', {}, h('b', {}, 'Chantier : '), f.chantiers?.nom ?? 'Aucun chantier') : null,
+      f.statut === 'acceptee' ? h('p', { dataset: { role: 'chantier-decide' } }, h('b', {}, 'Chantier : '), etape.ancienCadre() ? f.chantiers?.nom ?? 'Aucun chantier' : etape.destination(d)) : null,
       erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
       h('div', { class: 'actions-decision' },
         rouvr === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'rouvrir' }, onclick: rouvrir }, icone('refresh-cw', { taille: 16 }), 'Rouvrir la facture') : null,
@@ -766,11 +779,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (occupe || !choixAgence) return;
     const alertes = alertesDeDecision(controles);
     let corps;
-    try { corps = construireCorps(d.f.id, 'accepter', motifAccept, alertes, { etablissement_id: choixAgence.id, chantier_id: choixChantier?.id ?? null }); } catch (e) { erreurDecision = messageDe(e); majDecision(); return; }
+    try { corps = construireCorps(d.f.id, 'accepter', motifAccept, alertes, { etablissement_id: choixAgence.id, chantier_id: etape.ancienCadre() ? choixChantier?.id ?? null : null }); } catch (e) { erreurDecision = messageDe(e); majDecision(); return; }
     poserOccupe(true); erreurDecision = ''; majDecision();
     try { await actionsBase().validerFacture(corps); } catch (e) { await refusServeur(e); return; }
     annoncer('facture-validee', { id: d.f.id }); // or du village (27/11/2026) : APRÈS la réussite, jamais attendu ; le serveur revérifie dans la base
-    const chantier = choixChantier ? { id: choixChantier.id, nom: d.chantiers?.find((c) => c.id === choixChantier.id)?.nom ?? null } : null;
+    const chantier = choixChantier && etape.ancienCadre() ? { id: choixChantier.id, nom: d.chantiers?.find((c) => c.id === choixChantier.id)?.nom ?? null } : null;
     const ecrit = ecritAcceptee({ etablissementId: choixAgence.id, chantier, malgreAlerte: alertes.length > 0, motif: alertes.length ? motifAccept.trim() : null });
     motifAccept = ''; choixChantier = null; choixAgence = null; agenceDevinee = false;
     await decisionFaite('Facture acceptée', 'acceptee', ecrit);
@@ -942,7 +955,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const probleme = problemeLecture(f);
     return h('div', { class: 'examiner-panneau', dataset: { role: 'panneau-verifications' } },
       ligneDeLecture(f, probleme),
-      blocDecision(), blocChamps(f), blocLignes(), blocControles(controles), corrections.historique(), historique.element);
+      blocDecision(), blocChamps(f), etape.ouverte() ? etape.bloc(d) : blocLignes(), blocControles(controles), corrections.historique(), historique.element);
   }
 
   let observateurLargeur = null;
@@ -996,13 +1009,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }, lib)));
     grille.append(h('div', { class: 'examiner-pdf', dataset: { role: 'colonne-pdf' } }, barrePdf(d.f)), dessinerPoignee(grille), panneau(d.f));
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
-    remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null, bandeauxPrix(), onglets, grille);
+    remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null, bandeauxPrix(), etape.ronds(d), onglets, grille);
     corrections.apresDessin(racine);
   }
 
   rendre();
   void verifier(false);
-  const arreter = () => { vivant = false; suivi.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
+  const arreter = () => { vivant = false; suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };

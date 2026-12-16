@@ -772,6 +772,8 @@ export const REFUS_AFFECTATION = Object.freeze({
   voie_refusee: [403, MESSAGES_AFFECTATION.voie_refusee],
   personne_obligatoire: [403, MESSAGES_AFFECTATION.personne_obligatoire],
   affectation_hors_fonction: [403, MESSAGES_AFFECTATION.affectation_hors_fonction],
+  // AF3b (16/12/2026) : la répartition rangée (108) est en panne : le geste est refusé avec sa phrase (jamais la phrase générale).
+  repartition_non_rangee: [409, MESSAGES_AFFECTATION.repartition_non_rangee],
 });
 const DETAILS_PAR_ACTION = Object.freeze({
   affecter_facture: REFUS_AFFECTATION,
