@@ -679,6 +679,53 @@ export const lancer_suggestions_articles_achat = {
 };
 
 /**
+ * C5-1 (16/12/2026) : trois LECTURES des articles pour le rapprochement (liste des articles de fournisseurs, lignes d'achat d'UN article, un article interne). Profils lecture,
+ * ecriture et complet. Le service : contexte.achats() (functions/src/base/assistant-articles.js). Aucune écriture : le rapprochement se fait à l'écran des Articles.
+ */
+const LECTURE_SEULE_ARTICLES = 'Lecture seule : rien n\'est modifié.';
+const VOCABULAIRE_ARTICLES = 'Vocabulaire : un « article de fournisseur » est une ligne de produit lue sur les factures d\'un fournisseur ; un « article interne » est le produit de la maison qui réunit plusieurs articles de fournisseurs pour comparer leurs prix. Un article interne n\'est PAS un article du Catalogue de vente (lister_articles_internes_vente), ni un article de l\'ancien catalogue (lister_articles, creer_article), ni un ouvrage.';
+const CONTENU_ARTICLES = 'Parle toujours de CONTENU : combien d\'unités de l\'article interne il y a dans ce qu\'on achète (un sac de 25 kg dans un article interne en kg : contenu 25). prixRamene = le dernier prix ramené à l\'unité de l\'article interne (100 € le sac de 25 kg : 4 € le kg).';
+export const lister_articles_achat = {
+  nom: 'lister_articles_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Liste les ARTICLES DE FOURNISSEURS de la maison, chacun avec son état et, s'il en a un, son article interne : la même liste que « Tous les articles » de l'écran des Articles. ${VOCABULAIRE_ARTICLES} État (etat) : a_rapprocher, suggere (suggestion de l'IA à valider) ou valide. Un refus n'est pas un état : l'article redevient libre (a_rapprocher) et le champ refus dit quel article interne a été refusé, par qui et quand. nature : article, frais ou charge ; par défaut les frais et les charges pas encore traités sont masqués (nature: 'frais', 'charge' ou 'toutes' pour les voir). Filtres : etat, nature, poids (A, B, C : la part des achats de la période), texte (désignation, nom court, référence ou nom de l'article interne, sans tenir compte des accents), fournisseur, articleInterneId, avecRefus ; limite 50 par défaut, 100 au plus ; page 1, 2… Par article : désignation, référence, unité lue sur les factures, fournisseur, poids et dépense de la période, dernierPrix (dernier achat accepté, sans les factures de test) et sa date, articleInterne (id, nom, unité, nbArticles), contenu, prixRamene, suggestion (raison et confiance de l'IA ; aConfirmer : vrai si la raison commence par « À confirmer »), refus. Une valeur absente vaut null avec sa raison à côté (raison…) : dis-la, n'invente rien. total exact, incomplet (vrai s'il reste des pages ou si la liste n'a pas pu être lue en entier : jamais une liste coupée en silence), periodeMois, unitesPermises (les seules unités possibles pour un article interne). ${CONTENU_ARTICLES} Pour aider au rapprochement : des calibres différents (0/2, 0/4, 0/16) ou des références de marque différentes ne vont jamais dans le même article interne : dis-le à la personne. Avant de proposer un contenu, regarde l'unité lue ET les quantités de plusieurs lignes avec lire_lignes_article_achat (exemple : une quantité de 0,6 à 100 € l'unité est sans doute un prix au cent). Une hypothèse non prouvée se dit comme une hypothèse. Une ligne qui n'est pas un matériau (éco-contribution, transport, ligne sans désignation) se classe frais ou charge avec choisir_nature_article_achat, jamais dans un article interne. lancer_suggestions_articles_achat est payant : demande l'accord de la personne avant. Pour l'instant le rapprochement lui-même se fait à l'écran des Articles : tu proposes, la personne valide à l'écran. ${LECTURE_SEULE_ARTICLES} ${CONSIGNE}`,
+  schema: {
+    etat: z.enum(['a_rapprocher', 'suggere', 'valide']).optional().describe('État : a_rapprocher, suggere (suggestion de l\'IA à valider) ou valide.'),
+    nature: z.enum(['article', 'frais', 'charge', 'toutes']).optional().describe('article (défaut : les frais et charges pas encore traités sont masqués), frais, charge ou toutes.'),
+    poids: z.enum(['A', 'B', 'C']).optional().describe('Classe de poids des achats sur la période : A (les plus gros), B ou C.'),
+    texte: z.string().min(2).max(80).optional().describe('Texte cherché (sans tenir compte des accents) dans la désignation, le nom court, la référence ou le nom de l\'article interne.'),
+    fournisseur: z.string().min(2).max(80).optional().describe('Texte contenu dans le nom ou le nom court du fournisseur.'),
+    articleInterneId: uuid.optional().describe('Seulement les articles (validés ou suggérés) de cet article interne.'),
+    avecRefus: z.boolean().optional().describe('Vrai : seulement les articles qui ont un refus en cours.'),
+    limite: z.number().int().min(1).max(100).optional().describe('Articles par page (1 à 100, défaut 50).'),
+    page: z.number().int().min(1).max(10000).optional().describe('Numéro de page (1 par défaut).'),
+  },
+  executer: (contexte) => service(contexte).listerArticlesAchat({ email: contexte.email, ...(contexte.args ?? {}) }),
+};
+
+export const lire_lignes_article_achat = {
+  nom: 'lire_lignes_article_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lit les lignes de facture d'UN article de fournisseur (articleFournisseurId, donné par lister_articles_achat) : seulement les factures acceptées, sans les avoirs ni les factures de test, sur les 24 derniers mois, 50 lignes au plus (les plus récentes d'abord). Par ligne : facture (numéro, date), agence et ville, désignation et référence lues sur CETTE ligne, quantité, unité facturée, prix unitaire, remise, montant HT et prixNet (montant ÷ quantité). Sert à comprendre ce qu'on achète avant de proposer un contenu : regarde l'unité ET les quantités de plusieurs lignes (exemple : une quantité de 0,6 à 100 € l'unité est sans doute un prix au cent) ; une hypothèse non prouvée se dit comme une hypothèse. total : lignes dans la fenêtre ; incomplet : vrai s'il y en a plus que rendues. Valeur absente : null avec sa raison. ${CONTENU_ARTICLES} ${LECTURE_SEULE_ARTICLES} ${CONSIGNE}`,
+  schema: {
+    articleFournisseurId: uuid.describe('Identifiant de l\'article de fournisseur (voir lister_articles_achat).'),
+    limite: z.number().int().min(1).max(50).optional().describe('Lignes rendues (1 à 50, défaut 50).'),
+  },
+  executer: (contexte) => service(contexte).lireLignesArticleAchat({ email: contexte.email, articleFournisseurId: contexte.args?.articleFournisseurId, limite: contexte.args?.limite }),
+};
+
+export const lire_article_interne_achat = {
+  nom: 'lire_article_interne_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lit UN article interne (articleInterneId, donné par lister_articles_achat) : son nom, son unité, et ses membres, les articles de fournisseurs validés ET suggérés par l'IA (etat valide ou suggere). ${VOCABULAIRE_ARTICLES} Par membre : désignation, référence, unité, fournisseur, contenu, dernier prix et prix ramené à l'unité de l'article interne, moinsCher et ecartPct (écart avec le moins cher, en %, même règle que l'écran : au moins deux prix connus), suggestion de l'IA, surcoût sur un an au dernier prix et au prix moyen (les mêmes chiffres que lister_hausses_achat). Des calibres différents (0/2, 0/4, 0/16) ou des références de marque différentes ne vont jamais dans le même article interne : si tu en vois, dis-le à la personne. Une valeur absente vaut null avec sa raison à côté (raison…), à redire telle quelle. ${CONTENU_ARTICLES} Le rapprochement se fait à l'écran des Articles : tu proposes, la personne valide. ${LECTURE_SEULE_ARTICLES} ${CONSIGNE}`,
+  schema: { articleInterneId: uuid.describe('Identifiant de l\'article interne (articleInterne.id dans lister_articles_achat).') },
+  executer: (contexte) => service(contexte).lireArticleInterneAchat({ email: contexte.email, articleInterneId: contexte.args?.articleInterneId }),
+};
+
+/**
  * 090 (SIA) : la nature d'un article de fournisseur (article, frais, charge) : la même porte que le bouton « C'est un article » de l'écran des factures. Profils ecriture et complet.
  */
 export const choisir_nature_article_achat = {
@@ -700,6 +747,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat, // 074 et 075 (M16) : corriger ce qui a été lu
   choisir_nature_article_achat, // 090 (SIA) : « C'est un article »
   lire_suggestions_articles_achat, lancer_suggestions_articles_achat, // 090 (SIA) : les suggestions de l'IA par le serveur, une vague par appel
+  lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat, // C5-1 : lire les articles pour le rapprochement (lecture seule)
   lire_reglages_ia, lire_ecarts_lecture, changer_cause_ecart_lecture, lire_erreurs_connues, creer_erreur_connue, rattacher_ecart_erreur, noter_correctif_erreur, classer_erreur_sans_suite, rouvrir_erreur, acquitter_ecart_lecture, prendre_en_compte_erreur, // 092 (R-B2) : le registre des erreurs connues (six outils, Jérôme seul) ; 107 (R-C1) : acquitter un écart et prendre en compte une erreur (Jérôme seul) ; 088 (R0) : le réglage de l'IA, LECTURE seulement ; 091 (R-A) : la mesure des écarts de lecture (deux outils) (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur
   noter_appel_negociation_achat, annuler_contact_negociation_achat]; // 079 (N2) : noter un appel, annuler un contact

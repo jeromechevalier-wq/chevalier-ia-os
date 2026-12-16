@@ -304,6 +304,11 @@ Sur la ligne « IBAN » de « Nos contrôles » d'une facture (`js/modules/achat
 - **Cas vide** : « Aucune lecture par l'IA pour l'instant. » ; **base sans 105** : « L'historique de la facture n'est pas encore installé dans la base de cette maison. » ; **panne** : « L'historique de la facture n'a pas pu être lu : recharge la page. » La fiche s'affiche toujours.
 - **Absent chez les clients** : rien à brancher dans `functions-plateforme/` (le module Achats ne vit que dans les maisons, `functions/`).
 
+## L'assistant lit les articles (PR C5-1, 16/12/2026)
+- **Trois outils de lecture** (profils lecture, écriture, complet), pour aider au rapprochement des articles : `lister_articles_achat` (les articles de fournisseurs, avec leur état `a_rapprocher`, `suggere` ou `valide`, leur nature, leur poids, leur dernier prix sans les factures de test, leur article interne, leur **contenu** et leur prix ramené, la raison de la suggestion de l'IA et les refus en cours ; filtres, 50 par page, 100 au plus), `lire_lignes_article_achat` (les lignes de facture d'UN article : 24 mois, 50 lignes au plus, sans les factures de test) et `lire_article_interne_achat` (les membres validés et suggérés d'un article interne, la comparaison de leurs prix ramenés et leur surcoût, les mêmes chiffres que `lister_hausses_achat`).
+- **Lecture seule** : rien n'est écrit, aucune migration. L'état, le dernier prix, le prix ramené et la comparaison sont ceux de l'écran des Articles (un test compare les deux). L'assistant parle de **contenu**, jamais de coefficient. Une valeur absente vaut `null` avec sa raison.
+- **Ouvert à l'assistant** : `articles_reference`, `rapprochements_articles`, `v_td_articles_poids`, `v_refus_rapprochements`, `v_suggestions_ia_raisons` et la fonction `liste_unites` (`base/porte-base.js`). Le rapprochement lui-même se fait toujours à l'écran (outils d'écriture : C5-2, plus tard).
+
 ## Ce qui n'est PAS fait
 
 Liste vivante : `.github/A-FAIRE.md` (parties « modules Achats »). En bref :
