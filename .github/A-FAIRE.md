@@ -738,3 +738,6 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 
 ## Vue légère des négociations (PERF1 · P3, 15/12/2026, migration 106 pas encore installée)
 - **Installer 106** (`v_negociations_etats`) : base d'essai d'abord, puis l'espace pilote avec l'accord de Jérôme (sauvegarde, répétition à blanc, une transaction ; après tout rejeu de 007, rejouer 106). Avant cela, l'écran relit `v_negociations` (même chiffre, mêmes statuts). Mesure avant / après à noter (`explain analyze` de `v_negociations` et de `v_negociations_etats`), le gain arrive au rechargement de la page.
+
+## Articles : ménage du code mort du coefficient (après C3-2b, 15/12/2026)
+- **PR de ménage** : textes « coefficient » qui ne s'affichent plus depuis C3-2b (messages de `verifierCoefficient` dans `achatsarticles/logique.js`, `phraseApercu`, `coefficientDepuisAide`, `messageCorrectionFaite`, `phraseResumeFenetre`, `messageLignesModifiees`, `preparerEnvoi` de `selection.js`) : vérifier chaque appel (`grep`), retirer ce qui n'est plus appelé ou le passer en « contenu », tests du module à l'appui.

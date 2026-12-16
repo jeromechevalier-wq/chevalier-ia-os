@@ -7,7 +7,8 @@
 //  - l'ARTICLE SEUL (route achatsarticles/seul/<article du fournisseur>, 07/12/2026) : un article jamais rapproché, dans son onglet, avec la présentation de l'article lu ; aucun bouton de rapprochement (il se
 //    fait depuis le tableau de la liste).
 // LECTURES : seulement par donnees.js (la liste des articles, les lignes d'achat de v_td_prix_lignes, le surcoût de v_hausses_cartes ; C3-2a : les notes et l'impact d'un changement d'unité).
-// Écritures : le nom court et, sur l'article seul, l'oubli d'un refus ; C3-2a : le nom de l'article interne, son unité de référence (après confirmation) et une note.
+// Écritures : le nom court et, sur l'article seul, l'oubli d'un refus ; C3-2a : le nom de l'article interne, son unité de référence (après confirmation) et une note ;
+// C3-2b : le CONTENU de chaque article (crayon de la colonne « Contenu », après confirmation) : valider_rapprochement avec le coefficient 1 ÷ contenu (contenu.js).
 // Les calculs sont dans fiche-article-logique.js. Les cas de chaque écran : chargement, accès à la base à renouveler, lecture impossible (« Réessayer »), article introuvable, et la fiche. Une donnée manquante : « – » et le ⓘ.
 import { annoncerArticlesModifies, surArticlesModifies } from './articles-modifies.js';
 import { dialogue, h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/ui.js';
@@ -22,7 +23,8 @@ import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
-import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
+import { lignePremierDernier, texteInfoCourbe, contenuContenu, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, contenuPrixPaye, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
+import { BOUTON_CONFIRMATION_CONTENU, PHRASES_CONFIRMATION_CONTENU, TEXTE_CONTENU_PERIME, TEXTE_CONTENU_RELECTURE, TITRE_CONFIRMATION_CONTENU, coefficientAEnvoyer, contenuInchange, deuxPrix, libellePrixAu, lienContenuChange, lireContenuSaisi, texteContenu } from './contenu.js';
 import { premierDernier } from './comparaison-groupe-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
@@ -38,7 +40,7 @@ import { lireDonnees, lireLignesFiche, lireLignesAutomatiques, lireSurcoutsArtic
 import { lireEtatsArticles } from '../achatscommun/etat-articles-donnees.js';
 import { etatLigne } from '../achatscommun/etat-articles.js';
 import { pastilleEtat } from '../achatscommun/pastille-etat.js';
-import { changerUniteReference, modifierNomCourtArticle, oublierRefus, renommerReference } from './actions.js';
+import { changerUniteReference, modifierNomCourtArticle, oublierRefus, renommerReference, validerRapprochement } from './actions.js';
 import { blocNotesArticle } from './notes-article.js';
 import { crayonGrise } from '../achatscommun/crayon.js';
 import { chargeurUnitesBase, champUniteRepli, menuUniteAchat } from '../achatscommun/menu-unite.js';
@@ -83,6 +85,12 @@ export async function chargerFiche(refId, { lire = () => lireDonnees(undefined, 
   return { liste, lignes, surcouts, calculs, automatiques };
 }
 
+/** C3-2b (relecture Fable) : relit le lien d'UN article (même lecture que la liste et la fenêtre « Groupe ») juste avant d'écrire son contenu ; null s'il n'est plus là. */
+export async function relireLienArticle(articleId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }) } = {}) {
+  const d = await lire();
+  return construireListe(d.articles, d.rapprochements, d.references, statistiquesLignes(d.lignes), null).find((y) => String(y.article.id) === String(articleId)) ?? null;
+}
+
 /** Lecture d'un article SEUL : la liste (sa ligne, ses refus) puis ses lignes d'achat ; des achats illisibles ne bloquent pas la fiche. `moi` : l'adresse connectée (« Refusé par toi »). */
 export async function chargerSeul(articleId, { lire = () => lireDonnees(undefined, { avecPoids: false, garderHorsArticles: true }), lireLignes = lireLignesFiche, badge = obtenirBadge } = {}) {
   const d = await lire();
@@ -105,7 +113,7 @@ const membreSeul = (x) => ({
  * Monte la fiche, l'article lu ou l'article seul. `mode` : 'fiche' | 'lu' | 'seul' ; `articleId` : l'article du fournisseur (modes 'lu' et 'seul' ; en 'seul', `refId` est ce même identifiant). `poste` : le contexte de l'onglet donné par la coque (ou null : l'écran marche sans, les
  * lignes ne s'ouvrent pas en sous-onglets). Renvoie la fonction d'arrêt (une réponse tardive d'un écran quitté est ignorée). `charger` se remplace dans les tests.
  */
-function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = mode === 'seul' ? chargerSeul : chargerFiche, lireEtats = lireEtatsArticles, memoire = memoireArticles, lireImpact = lireImpactUnite }) {
+function monter(conteneur, { refId, articleId = null, poste = null, mode, chargerDonnees = mode === 'seul' ? chargerSeul : chargerFiche, lireEtats = lireEtatsArticles, memoire = memoireArticles, lireImpact = lireImpactUnite, relireLien = relireLienArticle }) {
   const id = String(refId);
   let vivant = true;
   // PERF1 · P1 : le dernier état lu de cette fiche (mémoire du module), montré tout de suite au retour dans l'onglet, puis relu en arrière-plan.
@@ -134,6 +142,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   let crayonOuvert = null;
   let aRedessiner = false;
   let slotsUnite = [];
+  let cellulesContenu = []; // C3-2b : les cellules « Contenu » du tableau (crayons)
   let chargerUnites = null;
   const editionOuverte = () => crayonOuvert !== null || notesBloc?.enEdition() === true;
   /** « Accepter le nouveau prix », « À négocier », « Contacter le fournisseur » : la zone du module « Prix et hausses » (achatscommun/periode-base.js) ; rien sans ce module. */
@@ -248,6 +257,13 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   /** C3-2a (relecture Fable, point 11) : une relecture de la fiche relit aussi les notes, sauf pendant qu'une note s'écrit. */
   function relireNotes() { if (notesBloc && !notesBloc.enEdition()) void notesBloc.relire(); }
 
+  /** Redessine le tableau de comparaison (états, impact lus) ; pas pendant la saisie d'un contenu (C3-2b : le champ serait perdu), il le sera à la fermeture du crayon. */
+  function remettreComparaison() {
+    if (!(blocCmp?.element?.isConnected && contenuCmp)) return;
+    if (String(crayonOuvert ?? '').startsWith('contenu:')) { aRedessiner = true; return; }
+    blocCmp.mettre(contenuCmp());
+  }
+
   /** C3-2a : un crayon se ferme ; une relecture arrivée pendant la saisie est dessinée maintenant. */
   function finEdition() {
     if (!vivant || editionOuverte() || !aRedessiner) return;
@@ -263,7 +279,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     try { r = await lireImpact(id); } catch { r = { etat: 'passager', impact: null }; }
     if (!vivant || n !== numeroImpact) return;
     impactLu = r?.etat === 'ok' && !impactLisible(r.impact) ? { etat: 'passager', impact: null } : r;
-    if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp());
+    remettreComparaison();
     majUnites();
   }
 
@@ -278,7 +294,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   /** L'état de chaque fournisseur (Prix et hausses), lu après le premier dessin : le tableau se remplit en place à l'arrivée. Une lecture lente ou en panne ne bloque jamais la fiche ; ne lève jamais. */
   async function chargerEtats() {
     // Sans le module Prix et hausses dans l'espace (décision du 06/12/2026) : aucune pastille et aucune lecture de hausses ; ce n'est pas une donnée manquante, rien n'est écrit à la place.
-    if (!prixEtHaussesPossible()) { if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp()); return; }
+    if (!prixEtHaussesPossible()) { remettreComparaison(); return; }
     const numero = ++numeroEtats;
     const ep = memoire?.epoque();
     const ids = (modele?.membres ?? []).map((m) => m.id);
@@ -288,7 +304,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     if (!vivant || numero !== numeroEtats || !r) return;
     etats = r;
     garderInstantane(ep);
-    if (blocCmp?.element?.isConnected && contenuCmp) blocCmp.mettre(contenuCmp());
+    remettreComparaison();
   }
 
   // ------------------------------------------------------------ pièces communes
@@ -363,7 +379,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   /** Redessine les places de l'unité et les crayons (un seul crayon ouvert à la fois). */
   function majUnites() { for (const s of slotsUnite) if (s.element.isConnected && !s.enEdition()) s.lecture(); }
   let titreCourant = null;
-  function majCrayons() { majUnites(); if (crayonOuvert !== 'nom') titreCourant?.lecture(); }
+  function majCrayons() { majUnites(); if (crayonOuvert !== 'nom') titreCourant?.lecture(); if (!String(crayonOuvert ?? '').startsWith('contenu:')) rafraichirCrayonsContenu(); }
 
   /** Une place de l'unité : « m² ✎ », ou le menu des unités quand ✎ est cliqué. `place` : 'titre' | 'resume'. */
   function placeUnite(place) {
@@ -466,6 +482,81 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     return h('span', { class: 'fa-coef-avant' }, ' ', badgeAvecBulle(TEXTE_COEF_AVANT_CHANGEMENT, bulleCoefAvantChangement(le), { role: 'coef-avant-changement' }));
   }
 
+  // ------------------------------------------------------------ C3-2b : le crayon du CONTENU de chaque article (colonne « Contenu » du tableau)
+  /**
+   * La cellule « Contenu » : « 1,59 m² ✎ » ; ✎ ouvre le champ sur place (le clic ne va jamais jusqu'à la ligne : l'article lu ne s'ouvre pas). Entrée sans changement : aucun envoi ;
+   * un contenu changé : la confirmation (deux phrases), puis valider_rapprochement (mise à jour sur place du lien, journal) avec le coefficient de coefficientAEnvoyer ; la fiche se relit.
+   */
+  function celluleContenu(r) {
+    const td = h('td', { class: 'montant fa-col-contenu', dataset: { role: 'cellule-contenu' } });
+    const arret = (e) => e.stopPropagation();
+    const lecture = () => {
+      const crayon = h('button', { type: 'button', class: 'af-crayon', 'aria-label': `Changer le contenu : ${r.designation}`, title: 'Changer le contenu', disabled: crayonOuvert !== null,
+        dataset: { action: 'modifier-contenu', membre: r.id }, onclick: (e) => { e.stopPropagation(); edition(); }, onkeydown: arret }, icone('pencil', { taille: 14 }));
+      remplir(td, contenuContenu(r, modele.unite, crayon));
+    };
+    function edition() {
+      if (crayonOuvert !== null) return;
+      crayonOuvert = `contenu:${r.id}`; majCrayons(); rafraichirCrayonsContenu();
+      const texteOrigine = texteContenu(r.coefficient);
+      const champ = h('input', { type: 'text', class: 'champ champ-court fa-champ-contenu', inputmode: 'decimal', value: texteOrigine, autocomplete: 'off', 'aria-label': `Contenu : ${r.designation}`, dataset: { champ: 'contenu', membre: r.id } });
+      const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'contenu' } });
+      let occupe = false;
+      const fermer = () => { if (occupe) return; crayonOuvert = null; lecture(); majCrayons(); rafraichirCrayonsContenu(); finEdition(); };
+      const montrer = (m) => { erreur.textContent = m ?? ''; erreur.hidden = !m; };
+      const enregistrer = async () => {
+        if (occupe) return;
+        if (contenuInchange(r.coefficient, champ.value)) { fermer(); return; } // sans changement (comparé EN NOMBRE) : aucun appel
+        const lu2 = lireContenuSaisi(champ.value);
+        if (lu2.erreur) { montrer(lu2.erreur); champ.focus(); return; }
+        const coefficient = coefficientAEnvoyer({ coefficientOrigine: r.coefficient, texteSaisi: champ.value }); // la même règle que la fenêtre « Groupe »
+        if (coefficient === null) { montrer(lireContenuSaisi('').erreur); return; }
+        occupe = true; champ.disabled = true; montrer(null);
+        const libere = () => { occupe = false; champ.disabled = false; };
+        try {
+          const oui = await dialogue({
+            titre: TITRE_CONFIRMATION_CONTENU, classe: 'dialogue-confirmation-contenu',
+            contenu: h('div', { dataset: { role: 'confirmation-contenu' } }, PHRASES_CONFIRMATION_CONTENU.map((p) => h('p', {}, p))),
+            boutons: [{ libelle: 'Annuler', valeur: false }, { libelle: BOUTON_CONFIRMATION_CONTENU, valeur: true, style: 'principal' }],
+          });
+          if (!vivant) return;
+          if (oui !== true) { libere(); champ.focus(); return; }
+          // Avant d'écrire : le lien relu (article interne, contenu, unité) doit être celui qu'on a vu, sinon rien n'est écrit et la fiche se relit.
+          let relu;
+          try { relu = await relireLien(r.id); } catch { if (!vivant) return; libere(); montrer(TEXTE_CONTENU_RELECTURE); champ.focus(); return; }
+          if (!vivant) return;
+          if (lienContenuChange(relu, { refId: id, coefficient: r.coefficient, unite: modele.unite })) { libere(); montrer(TEXTE_CONTENU_PERIME); annoncerArticlesModifies(); return; }
+          await validerRapprochement(r.id, id, coefficient);
+          if (!vivant) return;
+          libere(); r.coefficient = coefficient;
+          fermer();
+          toast('Contenu enregistré.');
+          annoncerArticlesModifies(); // la fiche (prix, écarts, surcoûts recalculés par la base) et la liste se relisent
+        } catch (e) {
+          if (!vivant) return;
+          libere();
+          montrer(messageEcriture(e)); champ.focus();
+        }
+      };
+      champ.addEventListener('keydown', (e) => {
+        e.stopPropagation(); // jamais jusqu'à la ligne (Entrée ouvrirait l'article lu)
+        if (e.key === 'Escape') { e.preventDefault(); fermer(); }
+        if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); void enregistrer(); }
+      });
+      remplir(td, h('span', { class: 'fa-champ-crayon fa-contenu-edition', onclick: arret }, h('span', { class: 'fa-contenu-champ' }, champ, modele.unite ? h('span', { class: 'aide' }, ` ${motUnite(modele.unite)}`) : null),
+        h('span', { class: 'groupe-boutons' },
+          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-contenu' }, onclick: fermer }, 'Annuler'),
+          h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-contenu' }, onclick: () => { void enregistrer(); } }, 'Enregistrer')),
+        erreur));
+      champ.focus(); champ.select();
+    }
+    lecture();
+    cellulesContenu.push({ td, lecture, id: r.id });
+    return td;
+  }
+  /** Les crayons « Contenu » des autres lignes se grisent pendant une saisie (un seul crayon ouvert à la fois). */
+  function rafraichirCrayonsContenu() { for (const c of cellulesContenu) if (c.td.isConnected && crayonOuvert !== `contenu:${c.id}`) c.lecture(); }
+
   // ------------------------------------------------------------ la fiche
   /** L'unité des prix de la fiche : celle de l'article interne ; un article seul n'a que la sienne. */
   const uniteDuPrix = () => modele.unite ?? modele.membres[0]?.unite ?? '';
@@ -497,7 +588,10 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       return [];
     };
     contenuCmp = () => {
-      const info = iconeInfoComparaison(modele.unite, ouvrable, { avecEtats: prixEtHaussesPossible(), etatsNonLus: Boolean(etats) && etats.negociations === null });
+      cellulesContenu = [];
+      // C3-2b : deux prix dès qu'un contenu n'est pas 1 (« Prix payé » puis « Prix au … ») ; sinon une seule colonne « Dernier prix », comme avant. La colonne « Contenu » est toujours là.
+      const deux = deuxPrix(modele.membres) ? libellePrixAu(modele.unite) : null;
+      const info = iconeInfoComparaison(modele.unite, ouvrable, { avecEtats: prixEtHaussesPossible(), etatsNonLus: Boolean(etats) && etats.negociations === null, deux });
       // Le moins cher en premier (dessin B2), puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense).
       const lignes = ordreComparaison(modele.membres).map((r) => {
         const ouvrir = () => ouvrirDansOnglet({ lu: r.id });
@@ -505,14 +599,15 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
           ...(ouvrable ? { tabIndex: 0, 'aria-label': `Ouvrir l’article lu : ${r.designation}, ${r.fournisseur}`, onclick: surLigne(ouvrir), onkeydown: surLigne(ouvrir) } : {}) },
         h('td', {}, contenuFournisseur(r, pastilleDe(r))),
         h('td', {}, r.designation, marqueAvantChangement(r)),
-        h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix, uniteDuPrix())),
+        ...(deux ? [h('td', { class: 'montant' }, contenuPrixPaye(r, BULLES.prix)), celluleContenu(r), h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix, uniteDuPrix(), { gras: true, libelle: deux }))]
+          : [h('td', { class: 'montant' }, contenuPrix(r, BULLES.prix, uniteDuPrix())), celluleContenu(r)]),
         h('td', { class: 'montant' }, contenuEcart(r, BULLES.ecart)),
         h('td', { class: 'montant' }, contenuDepense(r, BULLES.depense)),
         h('td', { class: 'montant' }, contenuEnTrop(r, { lecture: BULLES.surcoutNonLu, manque: BULLES.surcout })));
       });
       bloc.element.dataset.etats = !prixEtHaussesPossible() ? 'absent' : etats ? 'lus' : 'attente'; // les tests attendent « lus » avant de contrôler l'absence de pastille
       return { info, corps: [
-        tableauComparaison({ entete: enTeteComparaison(), corps: h('tbody', {}, lignes) }),
+        tableauComparaison({ entete: enTeteComparaison({ deux, contenu: true }), corps: h('tbody', {}, lignes) }),
         h('p', { class: 'aide' }, ouvrable ? 'Un clic sur une ligne ouvre l’article lu du fournisseur.' : '')] };
     };
     bloc.mettre(contenuCmp());
@@ -713,7 +808,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     resume.mettre({ corps: h('dl', { class: 'af-fiche-dl' },
       ligne('designation', 'Désignation', m.designation, true), ligneNomCourt(m), ligne('reference', 'Référence', m.reference, true), ligne('unite', 'Unité', m.unite, true),
       ligne('fournisseur', 'Fournisseur', h('span', { class: 'fa-fournisseur' }, pastilleLettre(m.lettre, m.rang), h('span', { title: m.fournisseurAffiche !== m.fournisseur ? m.fournisseur : null }, m.fournisseurAffiche ?? m.fournisseur))),
-      ligne('article-interne', 'Article interne', seul ? valeurManquante(BULLE_PAS_RAPPROCHE, 'Article interne') : `${modele.nom} · coef ${nombreFr(m.coefficient, 6)}`),
+      ligne('article-interne', 'Article interne', seul ? valeurManquante(BULLE_PAS_RAPPROCHE, 'Article interne') : `${modele.nom} · ${texteContenu(m.coefficient) ? `contient ${texteContenu(m.coefficient)}${modele.unite ? ` ${motUnite(modele.unite)}` : ''}` : 'contenu inconnu'}`),
       seul ? ligne('villes', 'Villes d’achat', villes?.length ? villes.join(', ') : valeurManquante(villes === null ? BULLES.achatsNonLus : BULLE_SANS_VILLE, 'Villes d’achat')) : null,
       lignesPrix(m, chiffres)) });
     courbe = zoneCourbe({ surReessayer: () => { void charger(true); }, enEuro: true, sansTitre: true });

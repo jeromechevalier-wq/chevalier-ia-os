@@ -68,6 +68,9 @@
 .dg-lignes th.dg-col-case, .dg-lignes td.dg-col-case, .dg-lignes th.dg-col-coef, .dg-lignes td.dg-col-coef { text-align: center; white-space: nowrap; }
 .dg-lignes td { vertical-align: top; }
 .dg-lignes .dg-col-designation { min-width: 14em; overflow-wrap: anywhere; }
+/* C3-2b : le champ « Contenu » reste étroit (un nombre), et avec deux prix (« Prix payé » et « Prix au … ») la désignation cède de la place pour que la colonne « Contenu » reste visible sans défiler. */
+.dg-lignes td.dg-col-coef .champ { inline-size: 6.5em; }
+.dg-lignes[data-deux-prix="1"] .dg-col-designation { min-width: 9em; }
 .dg-lignes .dg-prix { align-items: center; }
 .dg-info-ligne { display: flex; justify-content: flex-end; }
 .dg-unite-fournisseur { white-space: nowrap; }
@@ -314,3 +317,9 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .fa-note-pied .groupe-boutons { margin-inline-start: auto; }
 .fa-coef-avant .badge-avec-bulle { display: inline-flex; align-items: center; gap: var(--esp-1); cursor: help; padding: 0 var(--esp-2); border-radius: var(--rayon-petit); border: 1px dashed var(--attention); background: color-mix(in srgb, var(--attention) 18%, var(--panneau)); color: var(--texte); font-size: var(--fs-petit); white-space: nowrap; }
 .fa-coef-avant .badge-avec-bulle .bouton-info { width: 16px; height: 16px; }
+/* C3-2b : la colonne « Contenu » de la fiche (« 1,59 m² ✎ » sur une ligne) et son champ sur place. */
+.fa-contenu { display: inline-flex; align-items: center; justify-content: flex-end; white-space: nowrap; }
+.fa-contenu .af-crayon { width: 24px; height: 24px; }
+.fa-contenu-edition { justify-content: flex-end; }
+.fa-contenu-champ { display: inline-flex; align-items: center; white-space: nowrap; }
+.fa-champ-contenu { inline-size: 6em; text-align: right; }

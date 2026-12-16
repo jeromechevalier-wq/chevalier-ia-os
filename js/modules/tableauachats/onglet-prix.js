@@ -35,6 +35,7 @@ import { etatInitial, etatValide, etatApresChangementDeVue, etatSansPastilleDisc
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
+import { libellePrixAu } from '../achatscommun/unite-achat.js';
 
 const COLONNES = [
   { cle: 'nom', titre: 'Article interne' }, { cle: 'depense', titre: 'Dépense', droite: true },
@@ -49,8 +50,8 @@ export const TEXTE_POIDS_TRONQUE = 'Le « Poids » n’a pas pu être lu en enti
 /** Raison des cases vides « Plus cher » / « Écart » (relecture Fable 7). */
 export const RAISONS_VIDE = {
   seul: 'Un seul prix : rien à comparer.',
-  coefficient: 'Un seul prix comparable (coefficient manquant) : les autres articles de l’article interne n’ont pas de coefficient vers l’unité de l’article interne.',
-  unites: 'Prix non comparables : unités différentes et pas de coefficient.',
+  coefficient: 'Un seul prix comparable (contenu manquant) : les autres articles de l’article interne n’ont pas de contenu dans l’unité de l’article interne.',
+  unites: 'Prix non comparables : unités différentes et pas de contenu.',
   sans_prix: 'Pas de dernier prix.',
 };
 export const TEXTE_PEU_DE_DONNEES = 'Moins de 3 achats par article sur la sélection : la variation est peu fiable.';
@@ -144,6 +145,8 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
   const courbe = zoneCourbe({ charger: ctx.chargerEcharts, info: texteInfoCourbe(), noteDansInfo: true });
   ctx.graphiques.push({ dispose: () => courbe.liberer() });
   const deuxPrix = prixConverti(achats);
+  // C3-2b (Q3 de Jérôme, 15/12/2026) : « Prix net » devient « Prix payé » partout ; « Prix en unité de référence » devient « Prix au … » (le mot de l'unité de l'article interne).
+  const prixAu = libellePrixAu(achats.find((l) => l.unite_reference)?.unite_reference ?? '');
   const ponts = g.articles.map((a) => pontDe(donnees.ponts, a.article_fournisseur_id)).filter((p) => p && !p.source_rapprochee);
   const titre = `${g.nom} · ${g.articles.length} ${g.articles.length === 1 ? 'article fournisseur' : 'articles fournisseurs'}`;
   // Plan C8 (décision 2) : avec les filtres par défaut, les chiffres des cartes viennent de la base (v_hausses_etat et v_hausses_cartes) ; sinon (ou sans ligne dans
@@ -238,14 +241,14 @@ function detail(ctx, g, donnees, lignes, masques, { surFermer, surMasquer, filtr
     ...ponts.map((pont) => h('p', { class: 'ta-prix-pont', role: 'note' }, h('strong', {}, 'Rapprochement automatique'), pont.applique ? '' : ' proposé (pas encore utilisé dans les prix)', ` : ${pont.designation ? `« ${pont.designation} » : ` : ''}${pont.motif ?? 'article relié à un article du même fournisseur'}${pont.reference_cible ? ` (réf. ${pont.reference_cible})` : ''}. À confirmer dans l’écran des articles.`)),
     h('div', { class: 'ta-defile' }, h('table', { class: 'ta-tableau', dataset: { role: 'achats-article' } },
       h('caption', { class: 'ta-legende' }, `Détail des achats (${achats.length})`),
-      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Art.'), h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col' }, 'Agence'), h('th', { scope: 'col', class: 'ta-droite' }, 'Quantité'), h('th', { scope: 'col', class: 'ta-droite' }, deuxPrix ? 'Prix net' : 'Prix'), deuxPrix ? h('th', { scope: 'col', class: 'ta-droite' }, 'Prix en unité de référence') : null, h('th', { scope: 'col' }, 'Chantier'), h('th', { scope: 'col' }, 'Facture'))),
+      h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Art.'), h('th', { scope: 'col' }, 'Date'), h('th', { scope: 'col' }, 'Agence'), h('th', { scope: 'col', class: 'ta-droite' }, 'Quantité'), h('th', { scope: 'col', class: 'ta-droite' }, deuxPrix ? 'Prix payé' : 'Prix'), deuxPrix ? h('th', { scope: 'col', class: 'ta-droite' }, prixAu) : null, h('th', { scope: 'col' }, 'Chantier'), h('th', { scope: 'col' }, 'Facture'))),
       h('tbody', {}, achats.map((l) => h('tr', {},
         h('td', { dataset: { libelle: 'Article fournisseur' } }, h('span', { class: 'cg-lettre' }, lettreDe.get(l.article_fournisseur_id) ?? '')),
         h('td', { dataset: { libelle: 'Date' } }, formater(l.date_prix, 'date')), h('td', { dataset: { libelle: 'Agence' } }, agenceDe(l)),
         h('td', { class: 'ta-droite', dataset: { libelle: 'Quantité' } }, `${formater(l.quantite, 'decimal2')}${l.unite ? ` ${l.unite}` : ''}`),
-        // Plan C8 (point 4) : une seule colonne « Prix » (avec son unité) quand aucun prix n'est converti ; sinon « Prix net » et « Prix en unité de référence ».
-        h('td', { class: 'ta-droite', dataset: { libelle: deuxPrix ? 'Prix net' : 'Prix' } }, deuxPrix ? formater(l.montant_ht / l.quantite, 'prix') : prixAvecUnite(l.montant_ht / l.quantite, l.unite, { libelle: 'Prix' })),
-        deuxPrix ? h('td', { class: 'ta-droite', dataset: { libelle: 'Prix en unité de référence' } }, prixAvecUnite(l.prix_unite_reference, l.unite_reference, { libelle: 'Prix en unité de référence' })) : null,
+        // Plan C8 (point 4) : une seule colonne « Prix » (avec son unité) quand aucun prix n'est converti ; sinon « Prix payé » et « Prix au … » (C3-2b).
+        h('td', { class: 'ta-droite', dataset: { libelle: deuxPrix ? 'Prix payé' : 'Prix' } }, prixAvecUnite(l.montant_ht / l.quantite, l.unite, { libelle: deuxPrix ? 'Prix payé' : 'Prix' })),
+        deuxPrix ? h('td', { class: 'ta-droite', dataset: { libelle: prixAu } }, prixAvecUnite(l.prix_unite_reference, l.unite_reference, { libelle: prixAu })) : null,
         h('td', { dataset: { libelle: 'Chantier' } }, chantierDe(l)), h('td', { dataset: { libelle: 'Facture' } }, l.numero || 'Sans numéro')))))),
     h('p', { class: 'ta-rappel' }, h('button', { type: 'button', class: 'ta-fb-bouton', onclick: surFermer }, 'Fermer le détail')));
   /**
@@ -734,7 +737,7 @@ export function rendrePrix(ctx, donnees, filtres) {
     d.dessiner();
     detailOuvert = d;
   }
-  remplir(racine, incomplet, zoneAvisPoids, enListe(carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article fournisseur sans article interne garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix net de la période choisie ; la variation les compare (pour un article interne : moyenne des variations de ses articles, pondérée par leur dépense). ${liste ? 'Clique sur une ligne pour ouvrir l’article : courbe, achats et décision, sur' : 'Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur'} les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine', apres: zoneBoutonVue },
+  remplir(racine, incomplet, zoneAvisPoids, enListe(carte({ titre: 'Prix et hausses', aide: `Une ligne par article interne (les articles rapprochés ensemble) ; un article fournisseur sans article interne garde sa ligne. Factures acceptées seulement, hors avoirs. Premier et dernier prix payé de la période choisie ; la variation les compare (pour un article interne : moyenne des variations de ses articles, pondérée par leur dépense). ${liste ? 'Clique sur une ligne pour ouvrir l’article : courbe, achats et décision, sur' : 'Clique sur une ligne pour voir la courbe de ses articles et le détail des achats. Dans le détail, les prix des cartes et la courbe portent sur'} les ${periodeAchats()} derniers mois (la période de l’espace).`, large: 'pleine', apres: zoneBoutonVue },
     ...(vues ? [avisVue, zonePhrase, avisRelecture] : [h('p', { class: 'ta-phrase', dataset: { role: 'resume' } }, `${tousGroupes.length} ${tousGroupes.length === 1 ? 'ligne' : 'lignes'} sur la sélection (articles internes et articles fournisseurs sans article interne), dont ${nbHausses} en hausse.`), avisRelecture]), zoneOutils,
     corps, zoneDessous)));
   dessinPret = true;

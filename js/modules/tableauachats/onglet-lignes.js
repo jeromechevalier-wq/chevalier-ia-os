@@ -17,7 +17,7 @@ import { dictionnaireVide, nomFournisseurParAgence, nomFournisseurParNom, libell
 const VUES = [{ cle: 'reference', libelle: 'Par article interne' }, { cle: 'article', libelle: 'Par article fournisseur' }, { cle: 'chantier', libelle: 'Par chantier' }, { cle: 'fournisseur', libelle: 'Par fournisseur' }, { cle: 'mois', libelle: 'Par mois' }, { cle: 'lignes', libelle: 'Lignes' }];
 const COLONNES = [
   { cle: 'date_prix', titre: 'Date' }, { cle: 'fournisseur', titre: 'Fournisseur' }, { cle: 'agence', titre: 'Agence' }, { cle: 'chantier', titre: 'Chantier' }, { cle: 'designation', titre: 'Désignation' },
-  { cle: 'quantite', titre: 'Quantité', droite: true }, { cle: 'prix_net', titre: 'Prix net', droite: true }, { cle: 'montant_ht', titre: 'Montant HT', droite: true }, { cle: 'rapprochement', titre: 'Rapprochement' },
+  { cle: 'quantite', titre: 'Quantité', droite: true }, { cle: 'prix_net', titre: 'Prix payé', droite: true }, { cle: 'montant_ht', titre: 'Montant HT', droite: true }, { cle: 'rapprochement', titre: 'Rapprochement' },
 ];
 const COLONNES_ARTICLE = [
   { cle: 'nom', titre: 'Article fournisseur' }, { cle: 'reference', titre: 'Référence' }, { cle: 'fournisseurs', titre: 'Fournisseurs' }, { cle: 'montant_ht', titre: 'Dépense HT', format: 'euros2', droite: true },
@@ -44,10 +44,10 @@ const AIDE_VUES = {
   chantier: 'Somme des montants des lignes, hors taxes. Les lignes des factures sans chantier forment « Sans chantier ».',
   fournisseur: 'Somme des montants des lignes, hors taxes, par fournisseur. Articles : articles distincts achetés (un article rapproché compte une fois, tous fournisseurs réunis). Tu retrouves les factures, les avoirs et les agences dans l’onglet « Fournisseurs et agences ».',
   mois: 'Somme des montants des lignes, hors taxes, par mois de facture. Un mois sans achat dans la période est à zéro.',
-  reference: 'Les lignes rapprochées (validées ou automatiques) sont réunies sous leur article interne, tous fournisseurs et agences ensemble. Prix = prix du fournisseur × coefficient, ramené à l’unité de référence ; un article sans coefficient n’a pas de prix. Écart = (plus haut − plus bas) / plus bas, avec au moins deux prix. « Sans référence » réunit tous les achats sans article interne : il n’a pas de prix et n’est pas dans le graphique.',
+  reference: 'Les lignes rapprochées (validées ou automatiques) sont réunies sous leur article interne, tous fournisseurs et agences ensemble. Prix = prix payé au fournisseur divisé par son contenu, ramené à l’unité de référence ; un article sans contenu n’a pas de prix. Écart = (plus haut − plus bas) / plus bas, avec au moins deux prix. « Sans référence » réunit tous les achats sans article interne : il n’a pas de prix et n’est pas dans le graphique.',
 };
 const TITRES_VUES = { article: 'Dépense par article', chantier: 'Dépense par chantier', fournisseur: 'Dépense par fournisseur', mois: 'Dépense par mois', reference: 'Dépense par article interne' };
-const AIDE = 'Les lignes des factures acceptées qui ont une quantité et un montant positifs : les avoirs, les remises et les lignes sans quantité n’y sont pas, donc le total peut être différent du total de tes factures. Prix net = montant de la ligne divisé par la quantité. La Période et le Chantier se choisissent dans les filtres du haut.';
+const AIDE = 'Les lignes des factures acceptées qui ont une quantité et un montant positifs : les avoirs, les remises et les lignes sans quantité n’y sont pas, donc le total peut être différent du total de tes factures. Prix payé = montant de la ligne divisé par la quantité. La Période et le Chantier se choisissent dans les filtres du haut.';
 const choix = (f, id) => { const v = f[id]; return v && v.type === 'liste' ? v.choix : []; };
 
 export function rendreLignes(ctx, donnees, filtres) {
@@ -112,7 +112,7 @@ export function rendreLignes(ctx, donnees, filtres) {
             h('td', { dataset: { libelle: 'Date' } }, formater(l.date_prix, 'date')), h('td', { dataset: { libelle: 'Fournisseur' } }, celluleFournisseur(l)), h('td', { dataset: { libelle: 'Agence' } }, l.agence), h('td', { dataset: { libelle: 'Chantier' } }, l.chantier),
             h('td', { class: 'ta-prix-designation', dataset: { libelle: 'Désignation' } }, l.designation || h('span', { class: 'ta-neutre' }, 'Sans désignation'), l.reference_fournisseur ? h('small', { class: 'ta-prix-date' }, `réf. ${l.reference_fournisseur}`) : null),
             h('td', { class: 'ta-droite', dataset: { libelle: 'Quantité' } }, `${formater(l.quantite, 'decimal2')}${l.unite ? ` ${l.unite}` : ''}`),
-            h('td', { class: 'ta-droite', dataset: { libelle: 'Prix net' } }, formater(l.prix_net, 'prix')), h('td', { class: 'ta-droite', dataset: { libelle: 'Montant HT' } }, formater(l.montant_ht, 'euros2')),
+            h('td', { class: 'ta-droite', dataset: { libelle: 'Prix payé' } }, formater(l.prix_net, 'prix')), h('td', { class: 'ta-droite', dataset: { libelle: 'Montant HT' } }, formater(l.montant_ht, 'euros2')),
             h('td', { dataset: { libelle: 'Rapprochement' } }, l.origine ? badgeRapprochement(l.origine, true) : h('span', { class: 'ta-neutre' }, 'Aucun')),
             h('td', { dataset: { libelle: 'Facture' } }, l.numero || 'Sans numéro')))))),
         h('div', { class: 'ta-pied-tableau' }, h('span', {}, pluriel(lignes.length, 'ligne', 'lignes')), pagination(etat.page, pages, (n) => { etat.page = n; dessiner(false); })));

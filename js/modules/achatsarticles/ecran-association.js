@@ -1,6 +1,7 @@
 // Fenêtre unique « Association » de l'écran Articles : vérifier une suggestion de l'IA, créer une association à partir d'articles cochés, ou modifier une association validée.
 // Une association relie au moins DEUX articles de fournisseurs ; elle porte un article interne, nommé librement. Une ligne par article : case cochée à l'ouverture,
-// fournisseur, ville(s) d'achat, référence exacte, désignation, dernier prix et coefficient (propre à la ligne).
+// fournisseur, ville(s) d'achat, référence exacte, désignation, dernier prix et contenu (propre à la ligne ; C3-2b : le champ « Contenu » remplace le « Coef. », le coefficient
+// envoyé est 1 ÷ contenu, ou le coefficient d'origine EXACT si le contenu n'a pas été touché : contenu.js).
 //
 // Deux boutons seulement : « Annuler » et « Enregistrer ». « Enregistrer » écrit dans un ordre unique : (a) renomme l'article interne (ou le crée), (b) valide chaque article coché
 // (un appel par article, ceux qui ne changent pas ne sont pas renvoyés), (c) EN DERNIER fait sortir les articles liés décochés : un lien validé est dissocié, une suggestion de l'IA est refusée
@@ -10,7 +11,7 @@
 // Panne en route : la fenêtre reste ouverte, ce qui est écrit le reste et n'est jamais renvoyé. Entrée n'envoie jamais rien (seuls les boutons agissent).
 //
 // D16 (30/11/2026), refait le 06/12/2026 (décision de Jérôme, Q3) : la fenêtre s'appelle « Groupe : <article interne> » (« Article : <désignation> » pour un article seul) ; elle reprend la présentation de la
-// fiche d'un article : UN tableau de comparaison (tableau-groupe.js : lettre A, B, C, « Le moins cher », dernier prix, écart rouge dès 5 %, dépensé, en trop par an, plus la case « Garder » et le « Coef. »)
+// fiche d'un article : UN tableau de comparaison (tableau-groupe.js : lettre A, B, C, « Le moins cher », dernier prix, écart rouge dès 5 %, dépensé, en trop par an, plus la case « Garder » et le « Contenu »)
 // puis la courbe des prix EN EUROS à l'unité (achatscommun/courbe-groupe.js), dans un bloc qui se replie. Les calculs sont ceux de la fiche (comparaison-groupe-logique.js, association.js).
 // Chaque article a sa couleur et sa lettre (ordre : dépense sur la période de l'espace, 12 ou 24 mois, du plus gros au plus petit).
 // Décocher un article retire tout de suite sa courbe et recalcule le moins cher et l'écart (rien n'est enregistré pour autant). Les prix se lisent à l'ouverture, avec les villes (une seule lecture).
@@ -40,7 +41,8 @@ import { chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../ac
 import { BULLES_CHIFFRES, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { BULLES_FICHE_ARTICLE as BULLES_TABLEAU } from './fiche-article-logique.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
-import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, ecartDe, enTeteComparaison, enTropDe, iconeInfoComparaison, tableauComparaison } from './tableau-groupe.js';
+import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, contenuPrixPaye, ecartDe, enTeteComparaison, enTropDe, iconeInfoComparaison, tableauComparaison } from './tableau-groupe.js';
+import { TEXTE_CONTENU_INVALIDE, coefficientSaisiFenetre, libellePrixAu, texteContenu } from './contenu.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { lettresDuGroupe } from '../achatscommun/lettres.js';
 import { RAISONS_SURCOUT, lireCalcul, moisLibelle, phraseCalcul } from '../achatscommun/calcul-surcout.js';
@@ -48,7 +50,7 @@ import { resumeGroupe as resumeDuGroupe } from './surcout-groupe.js';
 import { TEXTE_VOIR_CALCUL, TITRE_DEUX_MONTANTS_GROUPE, detailAchats, lignesDeuxMontants } from '../achatscommun/calcul-surcout-vue.js';
 
 let compteur = 0;
-export const TEXTE_COURBE_SANS_COEF = 'Courbe masquée : coefficient manquant';
+export const TEXTE_COURBE_SANS_COEF = 'Courbe masquée : contenu manquant';
 export const TEXTE_ECART_DECOCHE = 'Article fournisseur décoché : il ne compte pas dans la comparaison.';
 export const TEXTE_EN_TROP_SANS_ACHAT = 'Pas d’achat : pas de surcoût calculable.';
 export const TEXTE_EN_TROP_APRES_ENREGISTRER = 'Se calculera après « Enregistrer » : l’article interne n’est pas encore enregistré tel quel.';
@@ -57,7 +59,7 @@ export const TITRE_RANGER_DANS = 'Ranger dans';
 export const TEXTE_CONSEQUENCE = 'Une fois groupés, tu verras qui est le moins cher et ce que ça coûte par an.';
 export const texteAlerteEcart = (pourcent) => `Écart de ${pourcentFr(pourcent)} : vérifie que c’est le même produit et la même quantité par unité avant d’enregistrer.`;
 export const LIBELLE_ECART_ELEVE = 'écart élevé';
-export const BULLE_ECART_MANQUE = 'Il faut au moins deux articles cochés avec un prix et un coefficient pour comparer. Exemple : 100 € et 108 € donnent un écart de 8 %.';
+export const BULLE_ECART_MANQUE = 'Il faut au moins deux articles cochés avec un prix et un contenu pour comparer. Exemple : 100 € et 108 € donnent un écart de 8 %.';
 export const BULLE_FOURNISSEURS_MANQUE = 'Aucun article n’est coché : coche au moins un article pour voir son fournisseur.';
 /** Attente avant le second essai d'une lecture de l'ouverture (relecture de la liste, villes d'achat). */
 export const ATTENTE_NOUVEL_ESSAI_MS = 1500;
@@ -213,11 +215,27 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   const lignes = new Map();
   let rangInitial = 0;
   const qui = (x) => `${x.designationAffichee ?? x.article.designation}, ${x.fournisseurAffiche ?? x.fournisseur}`; // 062 : ce qu'on voit (le vrai nom reste la donnée)
+  // C3-2b : pour chaque ligne, le contenu affiché au départ et le coefficient (texte) dont il vient : un contenu NON touché renvoie ce coefficient tel quel (jamais recalculé).
+  const departs = new Map();
+  /** Pose le champ « Contenu » d'une ligne depuis un coefficient (texte de saisiesDepart) : c'est le nouveau départ de la ligne. */
+  function poserContenu(id, coefficientTexte) {
+    const v = verifierCoefficient(String(coefficientTexte ?? '')).valeur;
+    const texte = v === undefined || v === null ? '' : texteContenu(v);
+    departs.set(id, { texte, coefficient: String(coefficientTexte ?? '') });
+    const l = lignes.get(id);
+    if (l) l.coef.value = texte;
+  }
+  /** Le coefficient (texte) d'un contenu tapé : le départ tel quel s'il n'a pas changé ; 1 ÷ contenu (règle de C4) ; vide si rien n'est tapé ; « ? » (refusé) si la saisie est fausse. */
+  function coefficientDeSaisie(id, texte) {
+    const d = departs.get(id);
+    return coefficientSaisiFenetre(d?.coefficient ?? '', texte); // LA règle d'envoi, la même que le crayon de la fiche (contenu.js)
+  }
   const majSaisie = (id, morceau) => { erreur = null; info = null; confirmer = false; saisies = { ...saisies, [id]: { ...(saisies[id] ?? { coche: true, coefficient: '' }), ...morceau } }; actualiser(); };
   for (const x of photo) {
     const id = x.article.id;
     const coche = h('input', { type: 'checkbox', checked: true, 'aria-label': `Garder dans l’article interne : ${qui(x)}`, dataset: { role: 'assoc-coche' }, onchange: (e) => majSaisie(id, { coche: e.target.checked }) });
-    const coef = h('input', { class: 'champ champ-court', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Coefficient de : ${qui(x)}`, 'aria-describedby': `${uid}-err-${id}`, value: saisies[id].coefficient, dataset: { role: 'assoc-coef' }, oninput: (e) => majSaisie(id, { coefficient: e.target.value }) });
+    // C3-2b : le champ montre le CONTENU (1 ÷ coefficient) ; `saisies` garde le coefficient (texte), seul lu par les calculs et l'envoi (coefficientDeSaisie).
+    const coef = h('input', { class: 'champ champ-court', type: 'text', inputmode: 'decimal', autocomplete: 'off', 'aria-label': `Contenu de : ${qui(x)}`, 'aria-describedby': `${uid}-err-${id}`, value: '', dataset: { role: 'assoc-coef' }, oninput: (e) => majSaisie(id, { coefficient: coefficientDeSaisie(id, e.target.value) }) });
     const etiquetteCoef = h('label', { class: 'dg-champ' }, coef);
     const lieu = h('span', { class: 'aide dg-lieu' });
     const etats = h('span', { class: 'dg-etats' });
@@ -231,14 +249,16 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     // dépensé, en trop par an), puis le coefficient. Les cellules se redessinent à chaque mise à jour (`actualiser`) ; la case et le champ du coefficient ne sont jamais refaits (le focus ne saute pas).
     const cFourn = h('td', {});
     const cDesig = h('td', { class: 'dg-col-designation' });
+    const cPaye = h('td', { class: 'montant', hidden: true, dataset: { role: 'cellule-prix-paye' } }); // C3-2b : « Prix payé », seulement quand il y a deux prix
     const cPrix = h('td', { class: 'montant', dataset: { role: 'cellule-prix' } });
     const cEcart = h('td', { class: 'montant', dataset: { role: 'cellule-ecart' } });
     const cDepense = h('td', { class: 'montant', dataset: { role: 'cellule-depense' } });
     const cEnTrop = h('td', { class: 'montant', dataset: { role: 'cellule-en-trop' } });
     const refe = h('span', { class: 'cg-ref dg-refe', title: 'Référence et texte écrits par le fournisseur sur sa facture' }, [x.article.reference ? `Réf. ${x.article.reference}` : 'Sans référence', `« ${x.article.designation} »`].join(' · '));
     cDesig.append(refe, noteCourbe, blocRefus);
-    const li = h('tr', { class: 'dg-ligne', dataset: { article: id } }, h('td', { class: 'dg-col-case' }, h('label', { class: 'dg-coche' }, coche)), cFourn, cDesig, cPrix, cEcart, cDepense, cEnTrop, h('td', { class: 'dg-col-coef' }, blocCoef, err)); // le message d'erreur du coefficient est SOUS son champ (et lu avec lui : aria-describedby)
-    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, blocCoef, err, noteCourbe, cFourn, cPrix, cEcart, cDepense, cEnTrop, lettre: lettreArticle(rangInitial), rang: rangInitial });
+    const li = h('tr', { class: 'dg-ligne', dataset: { article: id } }, h('td', { class: 'dg-col-case' }, h('label', { class: 'dg-coche' }, coche)), cFourn, cDesig, cPaye, cPrix, cEcart, cDepense, cEnTrop, h('td', { class: 'dg-col-coef' }, blocCoef, err)); // le message d'erreur du contenu est SOUS son champ (et lu avec lui : aria-describedby)
+    lignes.set(id, { x, li, coche, coef, etiquetteCoef, lieu, etats, blocCoef, err, noteCourbe, cFourn, cPaye, cPrix, cEcart, cDepense, cEnTrop, lettre: lettreArticle(rangInitial), rang: rangInitial });
+    poserContenu(id, saisies[id].coefficient);
     if (!x.rapprochement) rendreRefus(id, blocRefus);
     rangInitial += 1;
   }
@@ -277,8 +297,10 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   // C2 : l'unité est écrite avec le mot du menu (« unité », « m² », « ml ») partout dans la fenêtre (décision de la session du 15/12/2026, cohérence avec le menu).
   const motUnite = (code) => (code ? libelleUniteMenu(code) : '');
   const uniteInfo = () => motUnite(reference?.unite_reference ?? uniteOuverture ?? '');
+  // C3-2b : « Contenu » à la place de « Coef. » (même place, mêmes attributs de test) ; « Prix payé » se montre dès qu'un contenu tapé n'est pas 1.
+  const enTete = enTeteComparaison({ avant: [h('th', { scope: 'col', class: 'dg-col-case' }, 'Garder')], apres: [h('th', { scope: 'col', class: 'dg-col-coef' }, 'Contenu')], avecPaye: true });
   const tableau = tableauComparaison({ classe: 'dg-lignes', role: 'tableau-groupe', etiquette: photo.length === 1 ? 'Article fournisseur' : 'Articles fournisseurs', corps: liste,
-    entete: enTeteComparaison({ avant: [h('th', { scope: 'col', class: 'dg-col-case' }, 'Garder')], apres: [h('th', { scope: 'col', class: 'dg-col-coef' }, 'Coef.')] }) });
+    entete: enTete });
   // Les deux blocs sont le composant commun (js/os/bloc-repliable.js), comme la fiche d'un article : ⓘ et résumé sur la ligne du titre, état ouvert / replié retenu.
   const blocTableauCommun = creerBlocRepliable({ ecran: 'groupe-articles', cle: 'comparaison', titre: enOnglet ? 'Articles à rapprocher' : photo.length === 1 ? 'Article fournisseur' : 'Comparaison des fournisseurs', ouvertParDefaut: true,
     role: enOnglet ? 'articles-a-rapprocher' : 'comparaison-groupe', classe: 'ff-bloc' });
@@ -391,6 +413,11 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       prixDe.set(id, { k, p: k === null || net === null || net === undefined ? null : prixRamene(net, k), net: net ?? null });
     }
     const prixMin = comparaison ? Math.min(...comparaison.ids.map((id) => prixDe.get(id)?.p ?? Infinity)) : null;
+    // C3-2b : deux prix dès qu'une ligne gardée a un contenu tapé différent de 1 (même règle que la fiche) ; l'en-tête du prix ramené dit son unité (« Prix au m² »).
+    const deux = [...lignes.keys()].some((id) => (saisies[id] ?? { coche: true }).coche && prixDe.get(id).k !== null && Math.abs(prixDe.get(id).k - 1) > 1e-9) ? libellePrixAu(c.uniteRef) : null;
+    if (enTete.payeTh) enTete.payeTh.hidden = !deux;
+    enTete.prixTh.textContent = deux ?? 'Dernier prix';
+    enTete.prixTh.closest('table')?.setAttribute('data-deux-prix', deux ? '1' : '0'); // la CSS resserre la désignation avec deux prix
     for (const [id, l] of lignes) {
       const s = saisies[id] ?? { coche: true, coefficient: '' };
       const fait = faits.includes(id);
@@ -430,8 +457,10 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       // « n'a pas pu être lu » seulement si la lecture a VRAIMENT échoué (surcoutEnEchec ou prix en erreur) ; sinon la bulle dit pourquoi la donnée manque.
       if (rangee.enTrop.manque) rangee.enTrop = { ...rangee.enTrop, lecture: !!(rangee.enTrop.lecture && surcoutEnEchec) || nonLu };
       l.cFourn.replaceChildren(contenuFournisseur(rangee, [l.etats], [l.lieu]));
+      l.cPaye.hidden = !deux;
+      if (deux) l.cPaye.replaceChildren(lectureEnCours && net === null ? '…' : contenuPrixPaye({ prixNet: net, unite: l.x.article.unite }, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix));
       if (lectureEnCours && rangee.prix === null) l.cPrix.replaceChildren('…');
-      else l.cPrix.replaceChildren(contenuPrix(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix, k === null ? l.x.article.unite : c.uniteRef, k === null || !c.uniteRef ? {} : { motUnite: motUnite(c.uniteRef) }));
+      else l.cPrix.replaceChildren(contenuPrix(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.prix, k === null ? l.x.article.unite : c.uniteRef, { ...(k === null || !c.uniteRef ? {} : { motUnite: motUnite(c.uniteRef) }), ...(deux ? { gras: k !== null, libelle: deux } : {}) }));
       l.cEcart.replaceChildren(!s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Écart') : contenuEcart(rangee, nonLu ? BULLES_CHIFFRES.nonLu : comparaison ? BULLES_TABLEAU.ecart : BULLE_ECART_MANQUE));
       l.cDepense.replaceChildren(lectureEnCours ? '…' : !lirePrix ? valeurManquante(BULLES_CHIFFRES.nonLu, 'Dépensé') : contenuDepense(rangee, nonLu ? BULLES_CHIFFRES.nonLu : BULLES_TABLEAU.depense));
       l.cEnTrop.replaceChildren(enTrop === null ? '…' : !s.coche ? valeurManquante(TEXTE_ECART_DECOCHE, 'Surcoût sur un an')
@@ -442,9 +471,10 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       l.coef.disabled = enCours || !s.coche;
       l.coef.classList.toggle('invalide', !!(err && s.coefficient.trim()));
       if (err && s.coefficient.trim()) l.coef.setAttribute('aria-invalid', 'true'); else l.coef.removeAttribute('aria-invalid');
-      l.err.hidden = !(s.coche && err);
+      const errContenu = err ? TEXTE_CONTENU_INVALIDE : null; // C3-2b : une seule phrase, celle du contenu (les phrases du coefficient ne s'affichent plus)
+      l.err.hidden = !(s.coche && errContenu);
       l.noteCourbe.hidden = !(s.coche && c.sansCoef.has(id));
-      l.err.textContent = s.coche && err ? err : '';
+      l.err.textContent = s.coche && errContenu ? errContenu : '';
     }
 
     // D16 : la courbe suit les cases (décocher retire la courbe et recalcule le 100, sans rien enregistrer).
@@ -566,7 +596,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
           // La base renvoie l'article interne existant si le nom était déjà pris : son unité peut être différente, les coefficients seraient faux.
           if (creee && normaliserUnite(creee.unite_reference) !== normaliserUnite(voulu.unite_reference)) {
             confirmer = false;
-            info = `« ${creee.nom} » existait déjà avec l’unité « ${motUnite(creee.unite_reference)} » : vérifie les coefficients, puis enregistre.`; // C3-2a : le mot du menu
+            info = `« ${creee.nom} » existait déjà avec l’unité « ${motUnite(creee.unite_reference)} » : vérifie les contenus, puis enregistre.`; // C3-2a : le mot du menu
             return;
           }
         }
@@ -781,7 +811,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
       for (const [id, l] of lignes) {
         if (!saisies[id] || !nouvelles[id] || saisies[id].coefficient !== anciennes[id]?.coefficient) continue; // déjà tapé par la personne : gardé
         saisies[id] = { ...saisies[id], coefficient: nouvelles[id].coefficient };
-        l.coef.value = nouvelles[id].coefficient;
+        poserContenu(id, nouvelles[id].coefficient);
       }
       blocTableauCommun.mettre({ info: iconeInfoComparaison(uniteInfo()), corps: tableau });
       blocCourbeCommun.mettre({ info: iconeInfo(texteInfoCourbe(uniteInfo()), 'Évolution des prix'), corps: courbe.racine });
@@ -815,7 +845,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
         // La fenêtre montre l'association telle qu'elle est : son nom et les coefficients enregistrés (aucune erreur « Indique le coefficient » sur des lignes déjà faites).
         perime = true; dejaRapproches = true; vus = fraiches;
         saisies = saisiesDepart(fraiches, uniteOuverture);
-        for (const [id, l] of lignes) l.coef.value = saisies[id]?.coefficient ?? '';
+        for (const id of lignes.keys()) poserContenu(id, saisies[id]?.coefficient ?? '');
         if (fraiches[0].reference?.nom) { nom = fraiches[0].reference.nom; champNom.value = nom; }
       }
       else if (changes.length > 0) { perime = true; erreur = messageArticlesChanges(changes.length); }

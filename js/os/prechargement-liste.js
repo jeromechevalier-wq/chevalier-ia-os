@@ -22,6 +22,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatsarticles/arbre.js',
     'js/modules/achatsarticles/articles-modifies.js',
     'js/modules/achatsarticles/comparaison-groupe-logique.js',
+    'js/modules/achatsarticles/contenu.js',
     'js/modules/achatsarticles/ecran-association.js',
     'js/modules/achatsarticles/ecran.js',
     'js/modules/achatsarticles/ecrans.js',

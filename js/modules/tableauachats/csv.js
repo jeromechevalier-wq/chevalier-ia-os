@@ -12,6 +12,8 @@ export const TEXTE_RIEN_A_EXPORTER = 'Rien à exporter';
 
 const date = (v) => (v ? formater(v, 'date') : '');
 const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+/** C3-2b : le contenu d'un coefficient (1 ÷ coefficient, 4 décimales) : la MÊME règle que contenuAffiche (achatsarticles/contenu.js ; un test compare les deux). */
+export const contenuCsv = (c) => { if (!(typeof c === 'number' && Number.isFinite(c) && c > 0)) return null; const v = 1 / c; return v >= 1 ? Math.round(v * 10000) / 10000 : Number(v.toPrecision(4)); };
 
 /** Descriptions des fichiers : { nom, entetes, lignes } (un fichier par tableau affiché). */
 export const fichierFactures = (factures) => ({
@@ -31,7 +33,7 @@ export const fichierArticles = (articles) => ({
 });
 export const fichierLignesAchat = (lignes) => ({
   nom: 'lignes-achat',
-  entetes: ['Date', 'Fournisseur', 'Agence', 'Chantier', 'Désignation', 'Quantité', 'Prix net', 'Montant HT', 'Rapprochement'],
+  entetes: ['Date', 'Fournisseur', 'Agence', 'Chantier', 'Désignation', 'Quantité', 'Prix payé', 'Montant HT', 'Rapprochement'],
   lignes: lignes.map((l) => [date(l.date_prix), l.fournisseur, l.agence, l.chantier, l.designation, num(l.quantite), num(l.prix_net), num(l.montant_ht), l.rapprochement]),
 });
 export const fichierFournisseurs = (lignes) => ({
@@ -48,10 +50,10 @@ const quand = (v) => { const j = jourParis(v); return j ? formater(j, 'date') : 
 const prenomOuVide = (email) => (String(email ?? '').trim() ? prenomDe(email) : '');
 export const fichierDecisionsHausses = (decisions) => ({
   nom: 'decisions-hausses',
-  entetes: ['Décidé le', 'Fournisseur', 'Référence', 'Désignation', 'Décision', 'Prix décidé', 'Date du prix', 'Article interne', 'Unité', 'Coefficient', 'Par', 'Par où', 'Remplacée le', 'Remplacée par',
+  entetes: ['Décidé le', 'Fournisseur', 'Référence', 'Désignation', 'Décision', 'Prix décidé', 'Date du prix', 'Article interne', 'Unité', 'Coefficient', 'Contenu (en unité de référence)', 'Par', 'Par où', 'Remplacée le', 'Remplacée par',
     'Facture d’origine', 'Date de la facture', 'Prix de référence gardé', 'Prix facturé sur la facture d’origine', 'Quantité', 'Écart demandé', 'Contacté le', 'Contacté par', 'Note de suivi', 'Note de suivi écrite le', 'Note de suivi écrite par'],
   lignes: decisions.map((d) => [quand(d.decide_le), d.fournisseur ?? '', d.reference_fournisseur ?? '', d.designation ?? '', LIBELLES_DECISION_CSV[d.decision] ?? d.decision ?? '',
-    num(d.prix_decision), date(d.date_prix_decision), d.libelle_reference ?? '', d.unite_reference ?? '', num(d.coefficient_decision), prenomOuVide(d.decide_par), d.par_ou ?? '',
+    num(d.prix_decision), date(d.date_prix_decision), d.libelle_reference ?? '', d.unite_reference ?? '', num(d.coefficient_decision), contenuCsv(d.coefficient_decision), prenomOuVide(d.decide_par), d.par_ou ?? '',
     quand(d.archive_le), prenomOuVide(d.archive_par),
     d.discussion?.facture_origine_id ? numeroFacture(d.discussion?.facture_origine_numero) : '', date(d.discussion?.facture_origine_date), num(d.discussion?.prix_reference_garde), num(d.discussion?.prix_facture_origine), num(d.discussion?.quantite_origine),
     num(d.discussion?.ecart_demande), quand(d.discussion?.contacte_le), prenomOuVide(d.discussion?.contacte_par),

@@ -1208,7 +1208,7 @@ test('C8-7 détail des achats : deux colonnes de prix quand l\'achat est convert
   await ouvrir(page);
   await ouvrirRond(page);
   const achats = panneau(page, 'prix').locator('[data-role="achats-article"]');
-  await expect(achats.locator('thead th')).toHaveText(['Art.', 'Date', 'Agence', 'Quantité', 'Prix net', 'Prix en unité de référence', 'Chantier', 'Facture']);
+  await expect(achats.locator('thead th')).toHaveText(['Art.', 'Date', 'Agence', 'Quantité', 'Prix payé', 'Prix au kg', 'Chantier', 'Facture']);
   await achats.scrollIntoViewIfNeeded();
   await capturer(page, info, 'C8-7-deux-prix');
 });

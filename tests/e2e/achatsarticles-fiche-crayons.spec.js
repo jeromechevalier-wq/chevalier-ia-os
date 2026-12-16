@@ -94,8 +94,8 @@ test('C3a.2 unité de référence : sous le titre et dans le Résumé, aide, con
   await fiche(page).locator('[data-action="enregistrer-unite"]').click();
   const conf = page.locator('[data-role="confirmation-unite"]');
   // 097 : 4 liens en cours = 3 validés + 1 suggestion ; la suggestion n'est comptée qu'une fois (relecture Fable, point 6).
-  await expect(conf).toContainText('Changer l’unité de référence de l’unité « unité » à « m² » ? Les prix ramenés de cet article s’afficheront par m² : vérifie le coefficient de chacun des 3 articles validés.');
-  await expect(conf).toContainText('1 suggestion de l’IA en attente garde son coefficient : vérifie-le avant de l’accepter.');
+  await expect(conf).toContainText('Changer l’unité de référence de l’unité « unité » à « m² » ? Les prix ramenés de cet article s’afficheront par m² : vérifie le contenu de chacun des 3 articles validés.');
+  await expect(conf).toContainText('1 suggestion de l’IA en attente garde son contenu : vérifie-le avant de l’accepter.');
   await expect(conf).toContainText('1 décision de prix en cours garde son prix décidé dans l’unité d’avant (« unité »).');
   await capture(page, 'C3a-2-unite-confirmation');
   expect((await appels(page)).filter((a) => a.action === 'changer_unite_reference')).toEqual([]);
@@ -239,7 +239,7 @@ test('C3a.6 (suite) fenêtre « Groupe » : les coefficients d’avant le change
   await expect(fiche(page).locator('[data-role="coef-avant-changement"]')).toHaveCount(3);
   await fiche(page).locator('[data-action="gerer-groupe"]').click();
   const fenetre = page.locator('.dialogue-association');
-  await expect(fenetre).toContainText('3 coefficients datent d’avant le changement d’unité : « Enregistrer » les confirme.');
+  await expect(fenetre).toContainText('3 contenus datent d’avant le changement d’unité : « Enregistrer » les confirme.');
   await page.locator('[data-action="assoc-enregistrer"]').click();
   await expect(fenetre).toHaveCount(0);
   const valides = (await appels(page)).filter((a) => a.action === 'valider_rapprochement' && ['a8', 'a9', 'a10'].includes(a.article_fournisseur_id)).map((a) => [a.article_fournisseur_id, a.coefficient]).sort();

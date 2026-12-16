@@ -4,12 +4,13 @@
 import { h, icone, toast } from '../../os/ui.js';
 import { construireListe, libelleEtat, statistiquesLignes } from './logique.js';
 import { dateFr } from './formats.js';
+import { contenuAffiche } from './contenu.js';
 
 export const BOM = '\uFEFF';
 export const SEPARATEUR = ';';
 export const FIN_DE_LIGNE = '\r\n';
 export const ENTETES_SURCOUT = ['Surcoût sur un an', 'Remarque surcoût'];
-export const ENTETES = ['Fournisseur', 'Référence', 'Désignation', 'Unité', 'Dernier prix HT', 'Date du dernier prix', 'Nombre de lignes', 'Rapprochement', 'Article interne', 'Unité de l’article interne', 'Coefficient'];
+export const ENTETES = ['Fournisseur', 'Référence', 'Désignation', 'Unité', 'Dernier prix HT', 'Date du dernier prix', 'Nombre de lignes', 'Rapprochement', 'Article interne', 'Unité de l’article interne', 'Coefficient', 'Contenu (en unité de référence)'];
 
 /** Nombre : au plus 6 décimales, virgule décimale, sans espace de milliers. */
 export const nombreCsv = (n) => String(Math.round(n * 1e6) / 1e6).replace('.', ',');
@@ -30,6 +31,7 @@ export function ligneCsv(x) {
     x.stats.dernierPrix, x.stats.derniereDate ? dateFr(x.stats.derniereDate) : '', x.stats.nbLignes,
     libelleEtat(x.etat), x.reference?.nom ?? '', x.reference?.unite_reference ?? '',
     x.rapprochement ? x.rapprochement.coefficient : null,
+    x.rapprochement ? contenuAffiche(x.rapprochement.coefficient) : null, // C3-2b : le contenu (1 ÷ coefficient), la colonne brute du coefficient reste
   ];
 }
 /** `surcoutDe` (facultatif, bouton de l'écran seulement) : x → { valeur, remarque } ; ajoute les colonnes « Surcoût sur un an » (chiffre arrondi comme l'écran, vide s'il manque) et « Remarque surcoût » (pourquoi il manque). */
@@ -99,7 +101,7 @@ export async function exporterTout({ lire, telecharger = telechargerCsv, mainten
 export function reglagesExportArticles(page, { lire }) {
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-achatsarticles' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des articles'),
-    h('p', { class: 'aide' }, 'Télécharge tous les articles, avec leur rapprochement et leur coefficient, dans un fichier lisible dans Excel.'),
+    h('p', { class: 'aide' }, 'Télécharge tous les articles, avec leur rapprochement, leur contenu et leur coefficient, dans un fichier lisible dans Excel.'),
     h('div', { class: 'ligne-boutons' },
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-achatsarticles' }, onclick: () => exporterTout({ lire }) }, icone('download', { taille: 16 }), 'Exporter mes données'))));
 }

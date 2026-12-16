@@ -288,8 +288,8 @@ describe('D5 export CSV', () => {
     const lignes = csv.slice(1).split('\r\n');
     assert.equal(lignes[0], ENTETES.join(';'));
     assert.equal(lignes.length, 1 + liste.length + 1); // en-têtes + articles + fin de ligne
-    assert.match(lignes[1], /^Bois du Sud;R1;Planche 27 mm;u;10;01\/03\/2026;1;Validé;Planche 27;u;1$/);
-    assert.match(lignes[2], /^Fer et Fils;;Planche 27;u;2,5;01\/03\/2026;1;À rapprocher;;;$/);
+    assert.match(lignes[1], /^Bois du Sud;R1;Planche 27 mm;u;10;01\/03\/2026;1;Validé;Planche 27;u;1;1$/); // C3-2b : coefficient puis contenu
+    assert.match(lignes[2], /^Fer et Fils;;Planche 27;u;2,5;01\/03\/2026;1;À rapprocher;;;;$/);
     assert.equal(protegerFormule('=SOMME(A1)'), '\'=SOMME(A1)');
     assert.equal(construireCsv(['a'], [['x;y']]), `${BOM}a\r\n"x;y"\r\n`);
   });
