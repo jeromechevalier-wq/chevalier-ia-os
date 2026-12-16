@@ -20,7 +20,7 @@ import { originesAutorisees, urlMetadonneesRessource } from '../oauth/config.js'
 import { estSuperAdminEmail } from '../securite/super-admins.js';
 import { adresseSite } from '../securite/maison.js';
 import { lireReglageMaisonEcran } from '../coeur/config.js';
-import { outilsDeLaMaison, reservesDeLaMaison } from './outils-maison.js';
+import { outilsDeLaMaison, reservesDeLaMaison, malFormesDeLaMaison, CODE_RESERVES_MAL_FORMES } from './outils-maison.js';
 import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
 
 // Les clients MCP (Hermes, Claude Code) n'envoient pas d'en-tête Origin. Un navigateur, si : on n'accepte que l'appli (origines calculées à partir du projet).
@@ -137,6 +137,8 @@ export function creerGestionnaire({ magasin, donnees, limiteur = null, oauth = n
     // Outils de CETTE maison (modules de reglages_maison/ecran, cache de 60 s) : lus après l'authentification, jamais pour un appel refusé.
     const reglage = await lireReglageMaisonEcran(donnees);
     if (reglage.etat === 'indisponible') { infos.code = 'modules_illisibles'; return refuser(res, 503, 'indisponible'); }
+    const malFormes = malFormesDeLaMaison(reglage); // champ modules_jerome_seul mal formé : une ligne SANS valeur (code + nombre), le module reste visible
+    if (malFormes) journal({ code: CODE_RESERVES_MAL_FORMES, reservesMalFormes: malFormes });
     // Titulaire contrôlé SEULEMENT si un module est réservé (zéro lecture de la fiche de la maison sinon).
     const titulaire = reservesDeLaMaison(reglage).length > 0 && parOauth && typeof jeton.email === 'string' && await emailDans(comptesTitulaires, jeton.email, 'normalisee');
     const outilsMaison = outilsDeLaMaison({ outils, outilsAchats, outilsDevisBase, outilsCourrier, reglage, titulaire });

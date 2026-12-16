@@ -1,6 +1,7 @@
 // Modules réservés au titulaire (16/12/2026, PR A) : le serveur. Champ facultatif `modules_jerome_seul` de reglages_maison/ecran.
 //  MJ6  outils de l'assistant (règle Achats) ; MJ7 le VRAI gestionnaire HTTP du MCP (tools/list et tools/call) ; MJ10 un seul fichier du serveur écrit la fiche `ecran` ;
-//  MJ12 verrou statique et services qui ne lisent que `modules` (Courrier, pont Trésorerie) ; MJ13 copies de la plateforme des clients ; MJ14 non-régression.
+//  MJ12 verrou statique et services qui ne lisent que `modules` (Courrier, pont Trésorerie) ; MJ13 copies de la plateforme des clients ; MJ14 non-régression ;
+//  MJ15 champ mal formé : une ligne de journal sans valeur (relecture Fable du 16/12).
 // Tout en mémoire : aucun service Google, adresses inventées (exemple.test).
 import './_fiche-essai.js';
 import { test, describe, afterEach, beforeEach } from 'node:test';
@@ -10,7 +11,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { creerGestionnaire } from '../functions/src/mcp/gestionnaire.js';
-import { outilsDeLaMaison, reservesDeLaMaison, modulesActifsMaison } from '../functions/src/mcp/outils-maison.js';
+import { outilsDeLaMaison, reservesDeLaMaison, modulesActifsMaison, malFormesDeLaMaison, CODE_RESERVES_MAL_FORMES } from '../functions/src/mcp/outils-maison.js';
 import { OUTILS } from '../functions/src/mcp/outils/index.js';
 import { OUTILS_ACHATS } from '../functions/src/mcp/outils/achats.js';
 import { empreinte, creerMagasin } from '../functions/src/securite/jetons.js';
@@ -18,9 +19,10 @@ import { creerLimiteur } from '../functions/src/securite/limites.js';
 import { creerAccesMemoire } from '../functions/src/coeur/donnees.js';
 import { viderCacheConfigurationMaison, lireReglageMaisonEcran, lireReglageDevisEcran } from '../functions/src/coeur/config.js';
 import { creerServicePont } from '../functions/src/base/pont-tresorerie.js';
+import { creerServiceCourrierActions } from '../functions/src/base/courrier-actions.js';
 import { brancherFicheEssai, FICHE_ESSAI } from './_reglages-maison-essai.js';
 import { collections as base, MAINTENANT } from './_donnees-essai.js';
-import { fausseBase, monterService, CONFIG } from './faux-courrier.js';
+import { fausseBase, fauxStockage, CONFIG } from './faux-courrier.js';
 
 process.env.GCLOUD_PROJECT = process.env.GCLOUD_PROJECT || 'demo-maison-essai';
 
@@ -45,7 +47,7 @@ beforeEach(() => viderCacheConfigurationMaison());
  * Le VRAI gestionnaire HTTP du MCP. `ecran` : reglages_maison/ecran ; `comptesTitulaires` : injecté (par défaut la fiche de la maison des essais).
  * La connexion OAuth est simulée à sa sortie (verifierAcces rend { jeton, acteur, profil, email }, comme oauth/magasin.js) : seul ce chemin porte un e-mail.
  */
-async function demarrer({ ecran, comptesTitulaires } = {}) {
+async function demarrer({ ecran, comptesTitulaires, journal = () => {} } = {}) {
   viderCacheConfigurationMaison();
   const collections = structuredClone(base);
   if (ecran) collections.reglages_maison = [{ id: 'ecran', ...structuredClone(ecran) }];
@@ -58,7 +60,7 @@ async function demarrer({ ecran, comptesTitulaires } = {}) {
   };
   const gestionnaire = creerGestionnaire({
     magasin, donnees, oauth, limiteur: creerLimiteur({ donnees, maintenant: () => MAINTENANT.getTime() }), outilsAchats: OUTILS_ACHATS,
-    ...(comptesTitulaires !== undefined ? { comptesTitulaires } : {}), maintenant: () => MAINTENANT.getTime(), journal: () => {},
+    ...(comptesTitulaires !== undefined ? { comptesTitulaires } : {}), maintenant: () => MAINTENANT.getTime(), journal,
   });
   const serveur = createServer((req, res) => {
     const m = [];
@@ -131,11 +133,11 @@ describe('MJ7 assistant (MCP) par le vrai gestionnaire HTTP, maison avec les 5 m
     await fermeAuxAchats(s, oauthDe(AUTRE), 'OAuth non titulaire');
   });
 
-  test('MJ7 b) c) d) jetons statiques (lecture, complet, claude-code, agent-devis, assistant-devis) : jamais titulaires, même avec la liste qui contient tout le monde', async () => {
+  test('MJ7 b) c) d) jetons statiques (lecture, complet, claude-code, agent-devis, assistant-devis) : jamais titulaires, même avec la liste qui contient tout le monde ; pour agent-devis et assistant-devis (qui n\'ont pas d\'outil Achats par leur profil), la preuve est l\'espion à 0', async () => {
     let appels = 0;
     const s = await demarrer({ ecran: RESERVE, comptesTitulaires: async () => { appels += 1; return [TITULAIRE, AUTRE]; } });
     for (const profil of ['lecture', 'complet', 'claude-code', 'agent-devis', 'assistant-devis']) await fermeAuxAchats(s, jetonStatique(profil), `jeton ${profil}`);
-    assert.equal(appels, 0, 'un jeton statique ne déclenche même pas la lecture de la liste');
+    assert.equal(appels, 0, 'un jeton statique ne déclenche même pas la lecture de la liste (seule preuve pour agent-devis et assistant-devis)');
   });
 
   test('MJ7 e) f) connexion OAuth du titulaire (aussi avec majuscules et espaces) : la liste EXACTE d\'aujourd\'hui, et l\'appel passe', async () => {
@@ -145,7 +147,7 @@ describe('MJ7 assistant (MCP) par le vrai gestionnaire HTTP, maison avec les 5 m
     for (const bearer of [oauthDe(TITULAIRE), oauthDe('  Titulaire@Exemple.TEST ')]) {
       assert.deepEqual(await s.lister(bearer), aujourdhui);
       const r = await s.appeler(OUTIL_LECTURE, bearer);
-      assert.doesNotMatch(r.texte, /not found/i, 'l\'outil existe pour le titulaire');
+      assert.doesNotMatch(r.texte, /not found|introuvable|inconnu/i, 'l\'outil existe pour le titulaire');
     }
   });
 
@@ -215,6 +217,7 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
     const idx = lire('functions/src/index.js');
     assert.match(idx, /const lireModulesActifsCourrier = async \(\) => \{\n  const r = await lireReglageDevisEcran\(donnees\);/);
     assert.match(idx, /lireReglage: \(\) => lireReglageDevisEcran\(donnees\)/);
+    assert.equal(idx.split('lireReglageMaisonEcran(').length - 1, 1, 'index.js : lireReglageMaisonEcran( une seule fois (le branchement des compteurs du menu)');
   });
 
   /** Les modules allumés, lus EXACTEMENT comme index.js (lireModulesActifsCourrier : verrouillé par le test statique ci-dessus). */
@@ -225,24 +228,65 @@ describe('MJ12 seuls l\'assistant et les compteurs lisent `modules_jerome_seul` 
     return r.etat === 'present' ? modulesActifsMaison(r.brut) : [];
   };
 
-  test('MJ12 Courrier (tri par le vrai service) et pont Trésorerie (vrai service) : mêmes résultats avec et sans le champ', async () => {
+  test('MJ12 Courrier (lecture, tri, règle, par le vrai service) et pont Trésorerie (vrai service), branchés sur la fiche qui porte le champ : résultats attendus, identiques à sans le champ', async () => {
     const SANS = { comptes_jerome_seul: [TITULAIRE], modules: ['achatsfactures', 'courrier', 'tresorerie'] };
     const AVEC = { ...SANS, modules_jerome_seul: ['achatsfactures', 'courrier', 'tresorerie'] };
     const [mSans, mAvec] = [await modulesLus(SANS), await modulesLus(AVEC)];
     assert.deepEqual(mAvec, mSans);
-    assert.ok(mAvec.includes('courrier') && mAvec.includes('tresorerie'));
-    // Le Courrier : un tri sur une pièce inconnue rend la même réponse (refus « pièce introuvable ») : le service a bien démarré avec les mêmes modules.
-    const tri = async (modules) => { const s = monterService({ base: fausseBase(), modules }); try { await s.trier('00000000-0000-4000-8000-0000000000ff', 'facture'); return 'ok'; } catch (e) { return `${e.statut}:${e.code}`; } };
-    assert.equal(await tri(mAvec), await tri(mSans));
-    // Le pont : un passage avec le jour J non réglé, mêmes requêtes et même réponse.
-    const passage = async (modules) => {
+    assert.ok(mAvec.includes('courrier') && mAvec.includes('tresorerie') && mAvec.includes('achatsfactures'));
+    // Le Courrier : le vrai service, qui relit la fiche à CHAQUE appel (lireModulesActifs: () => modulesLus(fiche)), comme index.js.
+    const courrier = async (fiche) => {
+      const service = creerServiceCourrierActions({ lireConfiguration: async () => CONFIG, ouvrirConnexion: fausseBase().ouvrir, lireModulesActifs: () => modulesLus(fiche), stockage: fauxStockage(), journal: () => {} });
+      const ecran = { voie: 'navigateur', email: 'lea@exemple.test' };
+      const essai = async (demande) => { try { const r = await service.executer(ecran, demande); return { ok: r.ok === true, cles: Object.keys(r).sort() }; } catch (e) { return { statut: e.statut, code: e.code }; } };
+      return {
+        lecture: await essai({ action: 'courrier_exporter' }),
+        tri: await essai({ action: 'courrier_trier', piece_id: '00000000-0000-4000-8000-0000000000ff', etiquette: 'facture', tri_vu: null }),
+        regle: await essai({ action: 'courrier_ajouter_regle', debut_objet: 'Facture du mois', etiquette: 'facture' }),
+      };
+    };
+    const cAvec = await courrier(AVEC);
+    assert.equal(cAvec.lecture.ok, true, `lecture du courrier (export) : ${JSON.stringify(cAvec.lecture)}`);
+    assert.deepEqual(cAvec.tri, { statut: 404, code: 'piece_introuvable' }, 'tri d\'une pièce inconnue : refus exact');
+    assert.equal(cAvec.regle.ok, true, `règle vers « Facture » acceptée (étiquette active : module Achats allumé malgré le champ) : ${JSON.stringify(cAvec.regle)}`);
+    assert.deepEqual(cAvec, await courrier(SANS));
+    // Le pont : un passage avec le jour J non réglé, branché sur la fiche.
+    const passage = async (fiche) => {
       const appels = [];
       const ouvrir = async () => ({ liberer() {}, async interroger(sql) { appels.push(sql); return { rows: /tresorerie_pont_depart/.test(sql) ? [{ depart: null }] : [] }; } });
-      const r = await creerServicePont({ lireConfiguration: async () => CONFIG, ouvrirConnexion: ouvrir, journal: () => {}, lireModulesActifs: async () => modules }).passage();
+      const r = await creerServicePont({ lireConfiguration: async () => CONFIG, ouvrirConnexion: ouvrir, journal: () => {}, lireModulesActifs: () => modulesLus(fiche) }).passage();
       return { r, appels };
     };
-    assert.deepEqual(await passage(mAvec), await passage(mSans));
-    assert.equal((await passage(mAvec)).r.rien, 'jour_j_non_regle', 'le pont travaille (module allumé) malgré le champ');
+    const pAvec = await passage(AVEC);
+    assert.equal(pAvec.r.rien, 'jour_j_non_regle', 'le pont travaille (module allumé) malgré le champ');
+    assert.ok(pAvec.appels.length > 0);
+    assert.deepEqual(pAvec, await passage(SANS));
+  });
+});
+
+describe('MJ15 champ `modules_jerome_seul` mal formé : une ligne de journal SANS valeur (code et nombre), le module reste visible', () => {
+  test('MJ15 malFormesDeLaMaison compte les avertissements ; 0 si le champ est absent ou la fiche non lue', () => {
+    const brut = ['affaires', ...MODULES_ACHATS];
+    assert.equal(malFormesDeLaMaison({ etat: 'present', brut, jeromeSeul: MODULES_ACHATS }), 0);
+    assert.equal(malFormesDeLaMaison({ etat: 'present', brut, jeromeSeul: undefined }), 0);
+    assert.equal(malFormesDeLaMaison({ etat: 'absent', brut: undefined, jeromeSeul: 'x' }), 0);
+    assert.equal(malFormesDeLaMaison({ etat: 'present', brut, jeromeSeul: 'achatsfactures' }), 1);
+    assert.equal(malFormesDeLaMaison({ etat: 'present', brut, jeromeSeul: ['console', 'inconnu@exemple.test', 'achatsfactures'] }), 2);
+  });
+
+  test('MJ15 le vrai gestionnaire : une ligne { code, reservesMalFormes } sans valeur du champ ; aucune ligne si le champ est bien formé', async () => {
+    const { journaliser } = await import('../functions/src/securite/journaux.js');
+    const lignes = [];
+    const s = await demarrer({ ecran: ECRAN({ modules_jerome_seul: ['valeur-secrete@exemple.test', 'console'] }), comptesTitulaires: [TITULAIRE], journal: (e) => journaliser(e, (l) => lignes.push(JSON.parse(l))) });
+    assert.deepEqual(await s.lister(oauthDe(AUTRE)), ['qui_suis_je', ...NOMS_ACHATS], 'mal formé : rien de réservé');
+    const mal = lignes.filter((l) => l.code === CODE_RESERVES_MAL_FORMES);
+    assert.equal(mal.length, 1);
+    assert.equal(mal[0].reservesMalFormes, 2);
+    assert.ok(!JSON.stringify(lignes).includes('valeur-secrete') && !JSON.stringify(lignes).includes('@'), 'aucune valeur du champ dans le journal');
+    const propres = [];
+    const b = await demarrer({ ecran: RESERVE, comptesTitulaires: [TITULAIRE], journal: (e) => journaliser(e, (l) => propres.push(JSON.parse(l))) });
+    await b.lister(oauthDe(AUTRE));
+    assert.equal(propres.filter((l) => l.code === CODE_RESERVES_MAL_FORMES).length, 0);
   });
 });
 

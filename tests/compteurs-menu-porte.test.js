@@ -387,6 +387,21 @@ describe('MJ8 compteurs du menu et modules réservés au titulaire', () => {
     }
   });
 
+  test('MJ8 champ `modules_jerome_seul` mal formé : une ligne de journal { code: modules_reserves_mal_formes, reservesMalFormes } SANS valeur ; le compteur reste rendu', async () => {
+    const lignes = [];
+    const service = creerServiceCompteursMenu({
+      lireConfiguration: async () => CONFIG, ouvrirConnexion: fausseBase().ouvrir, comptesTitulaires: async () => [TITULAIRE], journal: (e) => lignes.push(e),
+      lireReglageModules: async () => ({ etat: 'present', brut: TOUS_MODULES, jeromeSeul: ['valeur-secrete@exemple.test', 'console'] }),
+    });
+    const { compteurs } = await service.executer({ voie: 'navigateur', email: 'secretaire@exemple.test' }, { action: ACTION_COMPTEURS_MENU, cles: ['achats.factures-a-examiner'] });
+    assert.equal(compteurs['achats.factures-a-examiner'], 2, 'mal formé : rien de réservé');
+    const mal = lignes.filter((l) => l.code === 'modules_reserves_mal_formes');
+    assert.deepEqual(mal.map((l) => [l.statut, l.reservesMalFormes]), [['avertissement', 2]]);
+    assert.ok(!JSON.stringify(lignes).includes('valeur-secrete'), 'aucune valeur du champ dans le journal');
+    const idx = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+    assert.match(idx, /reservesMalFormes: e\?\.reservesMalFormes/, 'index.js recopie le nombre dans sa ligne de journal');
+  });
+
   test('MJ8 le serveur branche la lecture à quatre clés et la liste des titulaires', () => {
     const idx = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
     const m = /const serviceCompteursPorte = creerServiceCompteursMenu\(\{([\s\S]*?)\n\}\);/.exec(idx);

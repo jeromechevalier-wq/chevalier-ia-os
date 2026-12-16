@@ -314,7 +314,7 @@ const serviceCompteursPorte = creerServiceCompteursMenu({
   ouvrirConnexion: ouvreurPorte,
   lireReglageModules: () => lireReglageMaisonEcran(donnees), // modules ET modules réservés au titulaire (modules_jerome_seul), même fiche, même cache
   comptesTitulaires: comptesJeromeSeul,
-  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'compteurs_menu', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, demandes: e?.demandes, rendus: e?.rendus, illisibles: e?.illisibles })}\n`),
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'compteurs_menu', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, demandes: e?.demandes, rendus: e?.rendus, illisibles: e?.illisibles, reservesMalFormes: e?.reservesMalFormes })}\n`),
 });
 // Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour
 // et noter le résultat de la copie (réussie / échouée + une cause d'une liste fermée). Le connecteur qui dépose le fichier chez le client reste à construire (n8n, plus tard) : il n'écrit jamais dans la base. Le contrôle

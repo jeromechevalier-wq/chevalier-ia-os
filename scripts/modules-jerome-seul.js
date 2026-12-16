@@ -33,7 +33,7 @@ export function lireArguments(args) {
     else if (a === '--retirer') r.retirer = true;
     else if (a === '--afficher') r.afficher = true;
     else if (a === '--projet') r.projet = args[++i] ?? '';
-    else if (a === '--modules') r.modules = String(args[++i] ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+    else if (a === '--modules') r.modules = [...new Set(String(args[++i] ?? '').split(',').map((x) => x.trim()).filter(Boolean))];
     else throw new Error(`argument inconnu : ${a}`);
   }
   if (!MOTIF_PROJET.test(r.projet || '')) throw new Error('--projet manquant ou invalide (identifiant du projet Firebase de la maison)');
@@ -65,6 +65,7 @@ export function jugerReservation({ ecran, maison, modules, forcer = false }) {
   if (inconnu) return r(inconnu);
   if (!ecran) return r('la fiche « ecran » (reglages_maison) est absente : rien à régler. Rien n\'a été écrit.');
   if (ecran.modules === undefined || ecran.modules === null) return r('la fiche « ecran » (reglages_maison) n\'a pas de champ « modules » : le réglage n\'y agirait pas. Rien n\'a été écrit.');
+  if (!Array.isArray(ecran.modules)) return r('le champ « modules » de la fiche « ecran » (reglages_maison) n\'est pas une liste : aucun module n\'y est allumé, le réglage n\'y agirait pas. Rien n\'a été écrit.');
   const cEcran = comptes(ecran);
   const cMaison = comptes(maison);
   if (!cEcran.length) return r('comptes_jerome_seul est vide dans la fiche « ecran » : personne ne verrait plus ces modules à l\'écran. Rien n\'a été écrit.');
@@ -99,7 +100,7 @@ export function resumeReservation({ ecran, reserves, retirer = false }) {
   return [
     `Modules réservés aujourd'hui : ${avant.length ? avant.join(', ') : 'aucun'}.`,
     `Après : ${retirer ? 'aucun (champ retiré)' : reserves.join(', ')}.`,
-    `Champs de la fiche ecran : ${champs} avant, ${apresChamps} après ; seul le champ « ${CHAMP} » change, les autres sont identiques.`,
+    `Champs de la fiche ecran : ${champs} avant, ${apresChamps} après ; prévu : seul le champ « ${CHAMP} » change (vérifié en relisant la fiche après l'écriture).`,
   ].join('\n');
 }
 
@@ -113,6 +114,29 @@ export async function lireFiche({ projet, jeton, document, requete = fetch }) {
   const corps = await rep.json().catch(() => ({}));
   if (rep.status !== 200) throw new Error(`lecture de reglages_maison/${document} refusée (${corps?.error?.status || `statut ${rep.status}`}) : gcloud est-il connecté au bon compte ?`);
   return { fiche: depuisValeurFirestore({ mapValue: { fields: corps?.fields ?? {} } }), updateTime: typeof corps?.updateTime === 'string' ? corps.updateTime : null };
+}
+
+/**
+ * Compare la fiche relue après l'écriture à la fiche d'avant, en mémoire, sans rien afficher : les autres champs doivent être identiques et le champ doit valoir
+ * `reserves` (ou être absent si `reserves` est null). Rend un résumé mesuré (identifiants de modules et nombres) ; lance une erreur claire en cas de différence.
+ */
+// Comparaison stable (l'ordre des clés d'une carte peut changer d'une lecture à l'autre).
+const stable = (v) => (Array.isArray(v) ? `[${v.map(stable).join(',')}]` : v && typeof v === 'object' ? `{${Object.keys(v).sort().map((k) => `${JSON.stringify(k)}:${stable(v[k])}`).join(',')}}` : JSON.stringify(v));
+
+export function verifierApresEcriture({ avant, apres, reserves }) {
+  if (!apres) throw new Error('vérification après écriture : la fiche « ecran » est introuvable à la relecture. Regarde la fiche avant de relancer.');
+  const autres = (f) => Object.keys(f ?? {}).filter((k) => k !== CHAMP).sort();
+  const cAvant = autres(avant);
+  const cApres = autres(apres);
+  const differents = [...new Set([...cAvant, ...cApres])].filter((k) => stable(avant?.[k]) !== stable(apres?.[k]));
+  if (differents.length) throw new Error(`vérification après écriture : ${differents.length} autre(s) champ(s) de la fiche « ecran » ont changé (${differents.join(', ')}). Regarde la fiche.`);
+  if (reserves === null) {
+    if (CHAMP in apres) throw new Error(`vérification après écriture : le champ « ${CHAMP} » est encore présent. Regarde la fiche.`);
+  } else if (stable(apres[CHAMP]) !== stable(reserves)) {
+    throw new Error(`vérification après écriture : le champ « ${CHAMP} » relu ne vaut pas la valeur écrite. Regarde la fiche.`);
+  }
+  const lu = reserves === null ? [] : lireModulesJeromeSeul(apres[CHAMP], { modulesBrut: apres.modules }).reserves;
+  return `Vérifié en relisant la fiche : ${Object.keys(apres).length} champ(s), ${cApres.length} autre(s) champ(s) identiques ; modules réservés relus : ${lu.length ? lu.join(', ') : 'aucun'}.`;
 }
 
 export const TEXTE_FICHE_CHANGEE = 'la fiche a changé entre la lecture et l\'écriture : relance. Rien n\'a été écrit.';
@@ -158,6 +182,7 @@ export async function principal(args, {
     afficher(resumeReservation({ ecran, reserves: [], retirer: true }));
     if (!a.oui) { afficher('Essai à blanc : rien n\'a été écrit. Ajoute --oui pour écrire.'); return 'essai'; }
     await ecrire({ projet: a.projet, jeton, reserves: null, updateTime });
+    afficher(verifierApresEcriture({ avant: ecran, apres: (await lire({ projet: a.projet, jeton, document: 'ecran' })).fiche, reserves: null }));
     afficher('Fait : le champ « modules_jerome_seul » est retiré (plus aucun module réservé).');
     return 'ecrit';
   }
@@ -168,6 +193,7 @@ export async function principal(args, {
   afficher(resumeReservation({ ecran, reserves: j.reserves }));
   if (!a.oui) { afficher('Essai à blanc : rien n\'a été écrit. Ajoute --oui pour écrire.'); return 'essai'; }
   await ecrire({ projet: a.projet, jeton, reserves: j.reserves, updateTime });
+  afficher(verifierApresEcriture({ avant: ecran, apres: (await lire({ projet: a.projet, jeton, document: 'ecran' })).fiche, reserves: j.reserves }));
   afficher(`Fait : ${j.reserves.length} module(s) réservé(s) au titulaire. L'assistant et les chiffres du menu le prennent en compte en une minute au plus.`);
   return 'ecrit';
 }

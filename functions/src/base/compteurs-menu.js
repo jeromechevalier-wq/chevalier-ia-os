@@ -22,7 +22,7 @@
 import { creerAccesBase, ConfigurationAbsente, LECTURES_NAVIGATEUR } from './porte-base.js';
 import { analyserRequete, sqlLecture, sqlCompte, ErreurPorte, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { modulesActifsMaison, reservesDeLaMaison } from '../mcp/outils-maison.js';
+import { modulesActifsMaison, reservesDeLaMaison, malFormesDeLaMaison, CODE_RESERVES_MAL_FORMES } from '../mcp/outils-maison.js';
 import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
 import { MODULES_DECLARES } from '../../partage/registre.js';
 import { compterAExaminer } from '../../partage/modules/achatsfactures/compteur-menu.js';
@@ -166,6 +166,8 @@ export function creerServiceCompteursMenu({ lireConfiguration, ouvrirConnexion, 
       const reglage = await lireReglageModules();
       actifs = modulesPourCompteurs(reglage);
       reserves = reservesDeLaMaison(reglage);
+      const malFormes = malFormesDeLaMaison(reglage); // champ modules_jerome_seul mal formé : une ligne SANS valeur (code + nombre)
+      if (malFormes) journal({ action: ACTION_COMPTEURS_MENU, statut: 'avertissement', code: CODE_RESERVES_MAL_FORMES, reservesMalFormes: malFormes });
     } catch (e) { refuser(e instanceof ErreurPorte ? e : new ErreurPorte(503, 'modules_illisibles', MESSAGE_MODULES_ILLISIBLES)); }
     // Modules réservés : retirés pour un compte qui n'est pas titulaire (liste lue seulement s'il y a un module réservé ; illisible = non titulaire).
     if (reserves.length && !(await emailDans(comptesTitulaires, qui, 'normalisee'))) actifs = actifs.filter((id) => !reserves.includes(id));

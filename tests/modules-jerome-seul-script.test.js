@@ -2,7 +2,7 @@
 //  MJ11 essai à blanc sans écriture ; --oui n'écrit que le champ ; chaque refus ; avertissement « listes différentes » en nombres seulement ; aucune adresse dans la sortie.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { principal, lireArguments, ecrireChamp, CHAMP, TEXTE_FICHE_CHANGEE } from '../scripts/modules-jerome-seul.js';
+import { principal, lireArguments, ecrireChamp, lireFiche, verifierApresEcriture, CHAMP, TEXTE_FICHE_CHANGEE } from '../scripts/modules-jerome-seul.js';
 
 const ACHATS = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
 const TITULAIRE = 'titulaire@exemple.test';
@@ -12,7 +12,7 @@ const MAISON = () => ({ comptes_autorises: [TITULAIRE, AUTRE], comptes_jerome_se
 const PROJET = ['projet', 'essai'].join('-');
 
 /** Firestore simulé : deux fiches, un updateTime, les écritures notées (champ et masque). `change` : la fiche change avant l'écriture. */
-function simuler({ ecran = ECRAN(), maison = MAISON(), change = false } = {}) {
+function simuler({ ecran = ECRAN(), maison = MAISON(), change = false, abime = null } = {}) {
   const etat = { ecran, maison, updateTime: '2026-12-16T10:00:00.000000Z', ecritures: [], sorties: [] };
   return {
     etat,
@@ -23,6 +23,7 @@ function simuler({ ecran = ECRAN(), maison = MAISON(), change = false } = {}) {
         if (change || updateTime !== etat.updateTime) throw new Error(TEXTE_FICHE_CHANGEE);
         etat.ecritures.push({ reserves });
         if (reserves === null) delete etat.ecran[CHAMP]; else etat.ecran[CHAMP] = reserves;
+        if (abime) abime(etat.ecran);
       },
       afficher: (t) => etat.sorties.push(t),
     },
@@ -82,6 +83,10 @@ describe('MJ11 script modules-jerome-seul (Firestore simulé)', () => {
       [['--modules', 'devis', '--oui'], { maison: { comptes_jerome_seul: [] } }, /fiche « maison »/],
       [['--modules', 'devis', '--oui'], { maison: null }, /fiche « maison »/],
       [['--modules', 'achatsfactures', '--oui'], {}, /partielle du bloc Achats \(1 sur 5\)/],
+      // Doublons : un même module répété 5 fois compte pour UN seul (relecture Fable du 16/12) : toujours partiel, toujours refusé sans --forcer.
+      [['--modules', Array(5).fill('achatsfactures').join(','), '--oui'], {}, /partielle du bloc Achats \(1 sur 5\)/],
+      [['--modules', 'devis', '--oui'], { ecran: { ...ECRAN(), modules: 'affaires' } }, /n'est pas une liste/],
+      [['--modules', 'devis', '--oui'], { ecran: { ...ECRAN(), modules: { a: 'affaires' } } }, /n'est pas une liste/],
       [['--modules', 'achatsfactures,tableauachats,achatschantiers,achatsarticles', '--oui'], {}, /4 sur 5/],
       [['--modules', ACHATS.join(','), '--oui'], { change: true }, /a changé/],
     ];
@@ -102,6 +107,42 @@ describe('MJ11 script modules-jerome-seul (Firestore simulé)', () => {
     assert.throws(() => lireArguments(['--projet', PROJET]), /UNE seule demande/);
     assert.throws(() => lireArguments(['--projet', PROJET, '--modules', 'devis', '--retirer']), /UNE seule demande/);
     assert.throws(() => lireArguments(['--projet', 'X', '--afficher']), /--projet/);
+    assert.deepEqual(lireArguments(['--projet', PROJET, '--modules', 'devis, devis,affaires,devis']).modules, ['devis', 'affaires'], 'doublons retirés à la lecture');
+  });
+
+  test('MJ11 relecture après l\'écriture : le résultat affiché est mesuré ; une différence (autre champ ou valeur) = erreur claire, sans valeur affichée', async () => {
+    const s = simuler();
+    assert.equal(await lancer(['--modules', ACHATS.join(','), '--oui'], s), 'ecrit');
+    assert.match(s.etat.sorties.join('\n'), /Vérifié en relisant la fiche : 4 champ\(s\), 3 autre\(s\) champ\(s\) identiques ; modules réservés relus : achatsfactures/);
+    sansAdresse(s);
+    // Un autre champ a bougé pendant l'écriture : erreur, son NOM seulement (jamais sa valeur).
+    const a = simuler({ abime: (f) => { f.personnes = [{ email: AUTRE }]; } });
+    await assert.rejects(lancer(['--modules', ACHATS.join(','), '--oui'], a), (e) => /1 autre\(s\) champ\(s\).*personnes/.test(e.message) && !e.message.includes('@'));
+    // La valeur relue n'est pas celle écrite.
+    const v = simuler({ abime: (f) => { f[CHAMP] = ['devis']; } });
+    await assert.rejects(lancer(['--modules', ACHATS.join(','), '--oui'], v), /relu ne vaut pas la valeur écrite/);
+    // Retrait : le champ encore présent = erreur.
+    const r = simuler({ ecran: { ...ECRAN(), [CHAMP]: ACHATS }, abime: (f) => { f[CHAMP] = ACHATS; } });
+    await assert.rejects(lancer(['--retirer', '--oui'], r), /encore présent/);
+    // Fiche disparue à la relecture.
+    assert.throws(() => verifierApresEcriture({ avant: ECRAN(), apres: null, reserves: ACHATS }), /introuvable/);
+    // L'ordre des clés d'une carte ne compte pas.
+    const avant = { modules: ['devis'], carte: { a: 1, b: 2 } };
+    assert.match(verifierApresEcriture({ avant, apres: { carte: { b: 2, a: 1 }, modules: ['devis'], [CHAMP]: ['devis'] }, reserves: ['devis'] }), /2 autre\(s\) champ\(s\) identiques/);
+  });
+
+  test('MJ11 lireFiche (REST simulé) : 404 = fiche absente ; 200 = champs convertis et updateTime ; autre statut = refus', async () => {
+    const appels = [];
+    const rep = (status, corps) => async (url, init) => { appels.push({ url, init }); return { status, json: async () => corps }; };
+    assert.deepEqual(await lireFiche({ projet: PROJET, jeton: 'j', document: 'ecran', requete: rep(404, {}) }), { fiche: null, updateTime: null });
+    const lu = await lireFiche({ projet: PROJET, jeton: 'j', document: 'maison', requete: rep(200, {
+      fields: { modules: { arrayValue: { values: [{ stringValue: 'devis' }] } }, n: { integerValue: '3' } }, updateTime: '2026-12-16T10:00:00Z',
+    }) });
+    assert.deepEqual(lu, { fiche: { modules: ['devis'], n: 3 }, updateTime: '2026-12-16T10:00:00Z' });
+    assert.equal(appels[1].init.method, 'GET');
+    assert.ok(new URL(appels[1].url).pathname.endsWith('/reglages_maison/maison'));
+    assert.deepEqual(await lireFiche({ projet: PROJET, jeton: 'j', document: 'ecran', requete: rep(200, {}) }), { fiche: {}, updateTime: null });
+    await assert.rejects(lireFiche({ projet: PROJET, jeton: 'j', document: 'ecran', requete: rep(403, { error: { status: 'PERMISSION_DENIED' } }) }), /PERMISSION_DENIED/);
   });
 
   test('MJ11 avertissements sans refus : listes comptes_jerome_seul différentes (nombres seulement), module dépendant entraîné, groupe du menu en partie', async () => {

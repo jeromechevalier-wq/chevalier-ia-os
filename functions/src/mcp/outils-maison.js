@@ -50,6 +50,17 @@ export function reservesDeLaMaison(reglage) {
 }
 
 /**
+ * Nombre d'avertissements de lecture du champ `modules_jerome_seul` (liste mal formée, module inconnu, « console », champ `modules` absent) : 0 si la fiche n'est pas lue
+ * ou si le champ est absent. Sert à une ligne de journal SANS valeur (code `modules_reserves_mal_formes` et ce nombre) : un champ mal formé rend le module visible pour tous,
+ * il doit laisser une trace (relecture Fable du 16/12).
+ */
+export const CODE_RESERVES_MAL_FORMES = 'modules_reserves_mal_formes';
+export function malFormesDeLaMaison(reglage) {
+  if (!reglage || reglage.etat !== 'present') return 0;
+  return lireModulesJeromeSeul(reglage.jeromeSeul, { modulesBrut: reglage.brut }).avertissements.length;
+}
+
+/**
  * `outils` : le catalogue du serveur (OUTILS) ; `outilsAchats` : le catalogue à part des outils Achats ; `outilsDevisBase` : celui du catalogue de vente (OUTILS_DEVISBASE) ; `outilsCourrier` : celui du Courrier (OUTILS_COURRIER, lecture seule) ;
  * `reglage` : `{ etat, brut, source }` de lireReglageDevisEcran (coeur/config.js) ; `source` : la source des données du Devis (valeur brute, jugée par devisSurSql).
  * `titulaire` : l'appelant est-il titulaire de la maison (comptes_jerome_seul, contrôlé par le serveur) ; sert seulement si `reglage.jeromeSeul` réserve un module.

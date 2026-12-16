@@ -867,6 +867,15 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     assert.match(script, /params\.append\('currentDocument\.updateTime', updateTime\);/);
     assert.match(script, /export const CHAMP = 'modules_jerome_seul';/);
     assert.match(script, /const fields = reserves === null \? \{\} : \{ \[CHAMP\]: versValeurFirestore\(reserves\) \};/);
+    // Encadrement renforcé (relecture Fable du 16/12) : seules méthodes GET et PATCH ; exactement 2 appels réseau (requete() ; le PATCH vise la fiche « ecran » et rien d'autre ;
+    // imports de console-registre.js figés aux deux convertisseurs (aucun écrivain de la Console importé).
+    const methodes = [...script.matchAll(/method:\s*([^,}\s]+)/g)].map((m) => m[1]);
+    assert.deepEqual(methodes.sort(), ["'GET'", "'PATCH'"], `${EXCEPTION_SCRIPT_RESERVES} : méthodes ${methodes.join(', ')}`);
+    assert.equal(script.split('requete(').length - 1, 2, `${EXCEPTION_SCRIPT_RESERVES} : exactement 2 requete(`);
+    assert.match(script, /await requete\(`\$\{adresseFiche\(projet, 'ecran'\)\}\?\$\{params\}`, \{ method: 'PATCH',/);
+    const imports = [...script.matchAll(/^import .*$/gm)].map((m) => m[0]).filter((l) => l.includes('console-registre'));
+    assert.deepEqual(imports, ["import { versValeurFirestore, depuisValeurFirestore } from './console-registre.js';"], `${EXCEPTION_SCRIPT_RESERVES} : imports de console-registre.js figés`);
+    assert.equal(script.split('console-registre').length - 1, 1, `${EXCEPTION_SCRIPT_RESERVES} : console-registre importé une seule fois`);
     // (d) partout : .doc(ecran) suivi de .get(), jamais le chemin reglages_maison/ecran dans du code
     for (const f of tous) {
       assert.deepEqual(docsEcranSansGet(codes[f]), [], `${f} : .doc(ecran) sans .get()`);
