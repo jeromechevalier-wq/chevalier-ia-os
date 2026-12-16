@@ -160,4 +160,25 @@ export default Object.freeze({
     '- Chaque « ECO CONTRIBUTION » du tableau est une ligne de "lignes", même répétée à l\'identique.',
     '- Un « frais fixe » est écrit à part, en pied de la dernière page, hors du tableau des lignes : mets-le dans "frais_pied" (montant HT et taux de TVA), sans le répéter dans "lignes" s\'il n\'y figure pas.',
   ].join('\n'),
+  // Ce que fait ce fichier, dit simplement, montré en lecture seule dans Réglages › Lecture IA › « Règles de lecture » (PR R-D, 16/12/2026). AUCUNE logique ne s'en sert.
+  // `depuis` : date d'entrée dans le code lue dans l'historique Git (jamais inventée : null si elle n'est pas retrouvée) ; `ref` : la PR. Toute règle ajoutée ci-dessus s'écrit aussi ici
+  // (tests/lecture-ia-regles.test.js), puis `node scripts/fabriquer-regles-lecture.js` refait js/os/regles-lecture-donnees.js.
+  regles: Object.freeze([
+    { code: 'reconnaissance', nom: 'Reconnaissance', quoi: 'Reconnu par son SIREN, par un en-tête propre à ses factures et relevés, ou par son nom dans une facture électronique (Factur-X).', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Ses factures sont lues par le code, sans IA ; un document qui ne retombe pas sur son total HT au centime est relu par l\'IA et signalé.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'plusieurs_documents', nom: 'Plusieurs documents par PDF', quoi: 'Un même PDF peut porter plusieurs factures ou avoirs : chacun est lu à part, d\'après son numéro.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'releve_ignore', nom: 'Relevé ignoré', quoi: 'Les pages « RELEVE DE FACTURES » ne sont jamais une facture : elles sont ignorées.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'rien_perdu', nom: 'Rien de perdu en silence', quoi: 'Une page qui porte des montants sans en-tête reconnu est signalée ; les pages blanches sont passées.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'eco_contribution', nom: 'Éco-contribution', quoi: 'Chaque ligne « ECO CONTRIBUTION » est gardée, même répétée à l\'identique, et n\'est pas un article.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'conversion', nom: 'Conversion sous une ligne', quoi: 'La conversion écrite sous certaines lignes, comme « (10 ML a 10,00 E) », n\'est pas une ligne de la facture.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'retours', nom: 'Retours', quoi: 'Une ligne de retour (montant négatif) garde une quantité négative.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'avoir', nom: 'Avoir', quoi: 'Un document marqué « AVOIR », ou dont le total HT est négatif, est lu comme un avoir.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'montant_fixe_pied', nom: 'Montant fixe en pied', quoi: 'Le montant fixe écrit en pied de la dernière page, hors du tableau des lignes, est compris dans le total HT et n\'est pas un article.', depuis: '2026-12-07', ref: 'PR 1031' },
+    { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque bon de livraison ou de retour ouvre un groupe de lignes, avec sa commande et son chantier.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'client', nom: 'Client destinataire', quoi: 'Le nom, l\'adresse et le SIRET du client sont lus dans le haut de la facture, jamais pris pour ceux du vendeur.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'deux_prix', nom: 'Deux prix imprimés', quoi: 'Le « Prix un. » imprimé, quand la colonne existe, est gardé tel que sur le PDF à côté du prix net ; aucun calcul ne s\'en sert.', depuis: '2026-12-07', ref: 'PR 1043' },
+    { code: 'taux_tva', nom: 'Un ou deux taux de TVA', quoi: 'Une facture peut porter un ou deux taux de TVA : chaque ligne prend le taux de son code imprimé en pied.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'eco_unitaire', nom: 'Éco-contribution unitaire', quoi: 'Le montant unitaire imprimé d\'une éco-contribution est gardé tel que sur le PDF ; aucun calcul ne s\'en sert.', depuis: '2026-12-07', ref: 'PR 1043' },
+    { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'Quand l\'IA lit ses factures, elle reçoit une consigne propre : lire toutes les pages, ignorer les relevés, garder chaque éco-contribution.', depuis: '2026-12-07', ref: 'PR 1031' },
+  ].map(Object.freeze)),
 });

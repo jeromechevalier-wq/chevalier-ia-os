@@ -154,8 +154,9 @@ test('RC2-1 un compte non titulaire ne voit pas l’entrée ; l’adresse tapée
   expect(await page.evaluate(() => window.__appels.length)).toBe(0);
 });
 
-test('RC2-1 un onglet inconnu (reglages/lecture-ia/regles) ouvre le premier onglet', async ({ page }) => {
-  await ouvrir(page, { route: 'reglages/lecture-ia/regles' });
+test('RC2-1 un onglet inconnu (reglages/lecture-ia/inconnu) ouvre le premier onglet', async ({ page }) => {
+  // « regles » est devenu un vrai onglet (PR R-D, tests/e2e/lecture-ia-regles.spec.js) : l'adresse inconnue essayée ici est une autre.
+  await ouvrir(page, { route: 'reglages/lecture-ia/inconnu' });
   await expect(section(page).locator('.onglet[aria-current="page"]')).toHaveText('Taux de réussite');
   await expect(tableau(page)).toBeVisible();
 });
