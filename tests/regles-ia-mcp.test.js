@@ -20,9 +20,9 @@ function baseRegles({ installe = true, lignes = [] } = {}) {
 const contexte = (s, args, extra = {}) => ({ email: EMAIL, args, achats: () => s, ...extra });
 
 describe('R0.14 lire_reglages_ia', () => {
-  test('R0.14 l\'outil est dans le catalogue (50 outils depuis C5-1), lecture seule, profils de lecture ouverts, aucun outil d\'écriture de réglage', () => {
+  test('R0.14 l\'outil est dans le catalogue (52 outils depuis 113), lecture seule, profils de lecture ouverts, aucun outil d\'écriture de réglage', () => {
     assert.ok(OUTILS_ACHATS.includes(lire_reglages_ia));
-    assert.equal(OUTILS_ACHATS.length, 50); // C5-1 : + lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat
+    assert.equal(OUTILS_ACHATS.length, 52); // 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat // C5-1 : + lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat
     assert.equal(lire_reglages_ia.stricte, true);
     assert.ok(lire_reglages_ia.profils.includes('lecture'));
     assert.ok(!OUTILS_ACHATS.some((o) => /regler|modifier_reglages_ia|ecrire_reglages/.test(o.nom)));

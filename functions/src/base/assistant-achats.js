@@ -319,6 +319,21 @@ async function lireEtatsIa(lire, ids) {
   const r = await lire(VUE_ETAT_IA, { colonnes: ['facture_id', 'statut', 'cases_attendues', 'cases_decidees', 'marquee_traitee'], filtres: [['facture_id', `in.(${propres.join(',')})`]], tri: ['facture_id'] });
   return new Map(r.lignes.map((l) => [l.facture_id, l]));
 }
+/** 113 (spec 10) : les rejets en vigueur de ces factures (Map par identifiant : motif, phrase, original d'un doublon), vide sans la vue (base sans 113). */
+export const VUE_REJETS = 'factures_rejets';
+async function lireRejets(lire, ids) {
+  if (!aVue(lire, VUE_REJETS, 'motif_type')) return new Map();
+  const propres = [...new Set(ids.filter((id) => UUID.test(String(id ?? ''))))];
+  if (!propres.length) return new Map();
+  const r = await lire(VUE_REJETS, { colonnes: ['facture_id', 'motif_type', 'original_id', 'original_numero'], filtres: [['facture_id', `in.(${propres.join(',')})`], ['motif_type', 'not.is.null']], tri: ['facture_id'] });
+  return new Map(r.lignes.map((l) => [l.facture_id, l]));
+}
+/** 113 : les champs du rejet ajoutés à une facture rendue (seulement si elle est rejetée par le geste de 113). */
+const champsRejet = (rejets, id) => {
+  const r = rejets.get(id);
+  if (!r) return {};
+  return { motifType: r.motif_type, ...(r.original_id ? { originalId: r.original_id, originalNumero: r.original_numero ?? null } : {}) };
+};
 /** R1 : les cases d'une facture (agence, chantier, BL), ou null sans la vue ; avec le NOM des agences et des chantiers cités (jamais un identifiant à l'écran). */
 async function lireCasesIa(lire, id) {
   if (!aVue(lire, VUE_CASES_IA, 'case_code') || !UUID.test(String(id ?? ''))) return null;
@@ -683,13 +698,13 @@ export function creerAssistantAchats({
     if (statut) filtres.push(['statut', `eq.${statut}`]);
     if (fournisseur) filtres.push(['fournisseur', motifContient(fournisseur)]);
     if (chantierId) filtres.push(['chantier_id', `eq.${chantierId}`]);
-    const { lignes, total, chantiers, tests, etats, etatsIa } = await transaction(e, true, 'lister_factures', async (lire) => {
+    const { lignes, total, chantiers, tests, etats, etatsIa, rejets } = await transaction(e, true, 'lister_factures', async (lire) => {
       const r = await lire('factures', { colonnes: COLONNES_LISTE, filtres, tri: ['date_facture.desc.nullslast', 'created_at.desc', 'id'], limite: n, decalage, compter: true });
       const ids = [...new Set(r.lignes.map((f) => f.chantier_id).filter((id) => UUID.test(String(id ?? ''))))];
       const ch = ids.length ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'] })).lignes : [];
       const idsFactures = r.lignes.map((f) => f.id);
       return { lignes: r.lignes, total: r.total, chantiers: new Map(ch.map((c) => [c.id, c])), tests: await lireTests(lire, idsFactures), etats: await lireEtatsCorrections(lire, idsFactures),
-        etatsIa: await lireEtatsIa(lire, idsFactures) };
+        etatsIa: await lireEtatsIa(lire, idsFactures), rejets: await lireRejets(lire, idsFactures) };
     });
     const factures = lignes.map((f) => ({
       id: f.id, fournisseur: f.fournisseur ?? null, numero: f.numero ?? null, dateFacture: f.date_facture ?? null, montantHt: f.montant_ht ?? null, montantTtc: f.montant_ttc ?? null,
@@ -699,6 +714,7 @@ export function creerAssistantAchats({
       dateDecision: f.date_decision ?? null, decidePar: f.decide_par ?? null, archiveeLe: f.archivee_le ?? null, archiveePar: f.archivee_par ?? null,
       ...(tests.has(f.id) ? { test: true } : {}), // A64 : seulement quand c'est vrai (une facture de test ne compte dans aucun chiffre)
       ...(etats.get(f.id)?.lecture_corrigee ? { corrigee: true } : {}), // M16 : le détail est dans lire_facture_achat
+      ...champsRejet(rejets, f.id), // 113 : le motif du rejet et l'original d'un doublon
     }));
     const incomplet = decalage + factures.length < total;
     const message = total === 0 ? 'Aucune facture ne correspond à ces critères.'
@@ -709,7 +725,7 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, ctx, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, historique } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, ctx, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
@@ -723,6 +739,7 @@ export function creerAssistantAchats({
         natures: await lireNaturesLignes(lire, facture.id), // 090 : « frais » ou « charge » par ligne (rien sans la vue)
         etatsIa: await lireEtatsIa(lire, [facture.id]), // R1 (104) : l'état calculé (null sans la vue : repli sur le mot d'aujourd'hui)
         casesIa: await lireCasesIa(lire, facture.id),
+        rejets: await lireRejets(lire, [facture.id]), // 113 : le motif du rejet (vide sans la vue)
         // 051 : lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête).
         depassements: await lireDepassementsPrix(lire, facture.id),
         // Brique A (105) : l'historique (arrivée, lectures de l'IA, modèle, coût), APRÈS tout le reste et sous un point de reprise : une panne ne change rien au reste de la réponse.
@@ -735,6 +752,7 @@ export function creerAssistantAchats({
     return {
       facture: {
         ...versCamel(f), etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), archivee: !!f.archivee_le, ...(test ? { test: true } : {}),
+        ...champsRejet(rejets, f.id), // 113
         // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
         ...(tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : {}), ...(f.extraction?.origine_identifiant ? { origineIdentifiant: f.extraction.origine_identifiant } : {}),
         ...(etat ? { siren: etat.fournisseur_siren_affiche ?? null, siret: etat.fournisseur_siret_affiche ?? null, corrigee: etat.lecture_corrigee === true } : {}),
@@ -967,7 +985,10 @@ export function creerAssistantAchats({
     return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? 'acceptee', ...(alertes.length ? { accepteeMalgreAlertes: alertes.length } : {}) };
   }
 
-  async function refuserFacture({ email, factureId, motif, voie = 'assistant', reserver = async () => {} }) {
+  async function refuserFacture({ email, factureId, motif, motifType, voie = 'assistant', reserver = async () => {} }) {
+    // 113 (spec 10) : avec un motif de rejet (fraude, erreur, pas_une_facture, doublon), le geste de 113 (permis aussi sur une facture dont l'agence est choisie) ;
+    // sans lui, rien ne change (le geste « refuser » d'avant, réservé aux factures à traiter).
+    if (motifType !== undefined && motifType !== null) return rejeterFacture({ email, factureId, motifType, phrase: motif, voie, reserver });
     const e = await controler(email, 'ecrire');
     if (!motifValide(String(motif ?? ''))) throw new ErreurAchats(`Explique pourquoi tu refuses la facture (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères).`, 'motif_obligatoire');
     const f = await transaction(e, true, 'refuser', (lire) => lireUneFacture(lire, factureId, ['id', 'statut']));
@@ -975,6 +996,37 @@ export function creerAssistantAchats({
     const { decision, ...corps } = construireCorps(f.id, 'refuser', motif, [], null);
     await geste(e, voie, reserver, { action: `${decision}_facture`, ...corps }, 'refuser');
     return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? 'refusee' };
+  }
+
+  /**
+   * 113 (spec 10) : rejeter une facture (à traiter, ou dont l'agence est choisie) avec un motif : fraude, erreur (phrase obligatoire), pas_une_facture, doublon (facture d'origine
+   * facultative). Le statut lu ici est envoyé à la base, qui refuse si la facture a changé entre-temps (a_change). Rien d'autre n'est touché (agence, chantier, cases, liens).
+   */
+  async function rejeterFacture({ email, factureId, motifType, phrase, originalId, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const f = await transaction(e, true, 'rejeter', (lire) => lireUneFacture(lire, factureId, ['id', 'statut']));
+    const r = await geste(e, voie, reserver, {
+      action: 'rejeter_facture', facture_id: f.id, motif_type: motifType, ancien_statut_vu: f.statut,
+      ...(phrase === undefined || phrase === null || String(phrase).trim() === '' ? {} : { phrase: String(phrase) }),
+      ...(originalId === undefined || originalId === null ? {} : { original_id: originalId }),
+    }, 'rejeter');
+    return {
+      ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? 'refusee', ancienStatut: r.ancien_statut ?? f.statut,
+      ...(r.suivis_en_cours > 0 ? { suivisEnCours: r.suivis_en_cours, aDire: `${r.suivis_en_cours} suivi${r.suivis_en_cours > 1 ? 's' : ''} de prix en cours sur cette facture ou ses articles : ${r.suivis_en_cours > 1 ? 'ils restent' : 'il reste'} ouvert${r.suivis_en_cours > 1 ? 's' : ''}.` } : {}),
+    };
+  }
+  /**
+   * 113 : annuler un rejet (phrase de 3 à 500 caractères). Une facture qui avait son agence choisie la retrouve (même agence, même chantier) si la règle le permet encore ;
+   * sinon elle revient « à traiter » et la raison est dite (retour, raisonMessage).
+   */
+  async function annulerRejetFacture({ email, factureId, phrase, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    if (!UUID.test(String(factureId ?? ''))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
+    const r = await geste(e, voie, reserver, { action: 'annuler_rejet_facture', facture_id: factureId, phrase: String(phrase ?? '') }, 'annuler_rejet');
+    return {
+      ok: true, factureId, statut: await relireStatut(e, factureId), retour: r.retour ?? null,
+      ...(r.raison ? { raison: r.raison, raisonMessage: r.raison_message } : {}),
+    };
   }
 
   /**
@@ -1660,7 +1712,7 @@ export function creerAssistantAchats({
     }
   }
 
-  return { choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+  return { choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
