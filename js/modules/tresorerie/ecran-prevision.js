@@ -13,7 +13,7 @@ import { messageEcriture } from './logique-fenetres.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { BULLES, TEXTES, dateCourte, messageErreur } from './logique.js';
 import {
-  BULLES_PREVISION as B, TEXTES_PREVISION as T, TEXTES_BAS_HAUT as TB, VUES_BARRES, VUE_BARRES_DEFAUT, calculerJours, creuxDuMois, derniereFacture, descriptionBasHaut, euros, lignesBulle,
+  BULLES_PREVISION as B, TEXTES_PREVISION as T, TEXTES_BAS_HAUT as TB, VUES_BARRES, VUE_BARRES_DEFAUT, calculerJours, creuxDuMois, derniereFacture, descriptionBasHaut, finRepetitionsMontree, mouvementsConnus, phraseFinRepetitions, euros, lignesBulle,
   lireSolde, moins, optionBasHaut, phraseAlerte, phraseDerniereFacture, phraseDuree, plus, regrouper, signe, signeRond, texteCreux, titrePeriode,
 } from './logique-prevision.js';
 
@@ -56,6 +56,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   let jours = [];                  // les jours d'aujourd'hui à la fin de la durée, recalculés à chaque lecture (logique-prevision.js)
   let periodes = [];               // les barres de la vue choisie
   let repere = null;               // la date de la dernière facture connue (trait pointillé), ou null
+  let repereRepetitions = null;    // le dernier jour où les dépenses qui reviennent sont déjà créées en base (second trait), ou null
   let themeDessine = themeActuel();
   let enCours = false;
   const saisie = { montant: '', date: '', dateTouchee: false, touche: false };   // ce que la personne tape : gardé quand l'écran se redessine
@@ -66,7 +67,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   // de la recréer : recréée, elle se dessinerait après coup et Ctrl+P imprimerait un graphique vide. Rien ne bouge si le thème reste le même (l'impression en clair depuis le clair).
   function recolorer(entree, couleurs = couleursTheme()) {
     if (!couleurs || !derniereListe || !entree?.instance) return;
-    try { entree.instance.setOption(optionBasHaut(derniereListe, couleurs, { repere, bulle: bulleHtml(couleurs) }), true); entree.instance.getZr().flush(); } catch { /* écran quitté */ }
+    try { entree.instance.setOption(optionBasHaut(derniereListe, couleurs, { repere, repereRepetitions, bulle: bulleHtml(couleurs) }), true); entree.instance.getZr().flush(); } catch { /* écran quitté */ }
   }
   const surTheme = typeof MutationObserver === 'function' ? new MutationObserver(() => {
     const t = themeActuel();
@@ -184,8 +185,9 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     const absent = !Number.isInteger(valeur);
     const manque = !absent && mot && valeur < 0;
     // `alerte` (case « Fin du mois », dessin 2 n° 10) : le mois finit au-dessus de zéro mais le compte passe dessous avant ; la pastille orange le dit, avec le mot (jamais la couleur seule).
+    // `alerte` undefined : le graphique n'est pas connu (serveur pas encore à jour) : on ne conclut pas « ça passe » (aucun mot, sauf « manque » qui vient du chiffre lui-même).
     const motAlerte = !manque && alerte;
-    const motCouleur = !absent && mot ? h('span', { class: `tresorerie-tuile-mot${manque ? ' tresorerie-tuile-mot-manque' : ''}${motAlerte ? ' tresorerie-tuile-mot-alerte' : ''}`, dataset: { role: 'mot-tuile' } }, manque ? T.manque : (motAlerte || T.caPasse)) : null;
+    const motCouleur = !absent && mot && (manque || alerte !== undefined || id !== 'fin') ? h('span', { class: `tresorerie-tuile-mot${manque ? ' tresorerie-tuile-mot-manque' : ''}${motAlerte ? ' tresorerie-tuile-mot-alerte' : ''}`, dataset: { role: 'mot-tuile' } }, manque ? T.manque : (motAlerte || T.caPasse)) : null;
     const contenu = [
       h('span', { class: 'tresorerie-tuile-tete' }, h('span', { class: 'tresorerie-tuile-titre' }, titre), motCouleur),
       h('span', { class: 'tresorerie-tuile-montant', dataset: { role: 'montant-tuile' } }, absent ? valeurManquante(bulle, titre) : `${texte} €`),
@@ -204,7 +206,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     return h('div', { class: 'tresorerie-tuiles', role: 'group', 'aria-label': 'Le résumé du mois', dataset: { role: 'tuiles' } },
       tuile({ id: 'solde', titre: T.tuileSolde, valeur: r.solde_calcule, texte: euros(r.solde_calcule), mot: true, rubriques: ['paye', 'recu'], titreDetail: T.titreAujourdhui }),
       tuile({ id: 'a-payer', titre: T.tuileAPayer, valeur: r.a_payer_fin_mois, texte: moins(r.a_payer_fin_mois), rubriques: ['a_payer'], titreDetail: T.aPayer, bulle: B.aPayer }),
-      tuile({ id: 'fin', titre: T.tuileFin, valeur: r.va_rester, texte: euros(r.va_rester), mot: true, rubriques: ['a_payer', 'a_recevoir'], titreDetail: T.titreFin, alerte: (() => { const c = creuxDuMois(jours, r.fin_mois); return c ? texteCreux(c) : null; })() }));
+      tuile({ id: 'fin', titre: T.tuileFin, valeur: r.va_rester, texte: euros(r.va_rester), mot: true, rubriques: ['a_payer', 'a_recevoir'], titreDetail: T.titreFin, alerte: (() => { const c = creuxDuMois(jours, r.fin_mois); return c ? texteCreux(c) : c; })() }));
   }
 
   // ————— ④ Le détail du calcul, replié (dessin 3 en bas) : les cases calculées d'avant, inchangées —————
@@ -267,7 +269,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     if (!couleurs) return null;   // pas de variable de thème : pas de graphique (les pastilles dessous donnent les mêmes chiffres)
     derniereListe = liste;
     themeDessine = themeActuel();
-    const racine = graphique(registre, optionBasHaut(liste, couleurs, { repere, bulle: bulleHtml(couleurs) }), 320, descriptionBasHaut(liste));
+    const racine = graphique(registre, optionBasHaut(liste, couleurs, { repere, repereRepetitions, bulle: bulleHtml(couleurs) }), 232, descriptionBasHaut(liste));
     const entree = registre[registre.length - 1];
     const lier = () => {
       if (!entree.instance) return false;
@@ -292,26 +294,34 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     dessiner();
     element.querySelector(`[data-role="choix-barres"] [data-vue="${v}"]`)?.focus?.();
   }
+  /** « Barres : Jour · Semaine · Mois » et le ⓘ commun qui explique la taille et la lecture d'une barre (relecture du 16/12 : l'aide et la longue légende quittent le cadre pour tenir à 1280 × 800). */
   function dessinerChoix() {
     const groupe = basculeVues({ vues: VUES_BARRES.map(([id, libelle]) => [id, libelle, null]), courante: vueBarres, surChangement: changerVue });
     groupe.setAttribute('aria-label', 'Taille des barres');
     return h('div', { class: 'tresorerie-barres-choix', dataset: { role: 'choix-barres' } },
-      h('div', { class: 'tresorerie-barres-ligne' }, h('span', { class: 'tresorerie-barres-libelle' }, TB.barres), groupe),
-      h('p', { class: 'tresorerie-aide' }, TB.aideBarres));
+      h('span', { class: 'tresorerie-barres-libelle' }, TB.barres), groupe, iconeInfo(`${TB.aideBarres} ${TB.legende}`, 'Barres', { roleTexte: 'aide-barres' }));
   }
   function dessinerSemaines() {
     const phrase = phraseAlerte(periodes);
+    // Un solde est saisi mais la porte ne rend pas encore les mouvements (serveur pas encore mis à jour) : « – ⓘ » qui le dit, jamais un graphique faux.
+    const pasEncore = !periodes.length && Number.isInteger(rep.solde_calcule) && !mouvementsConnus(rep);
     const cadre = periodes.length
-      ? [dessinerChoix(),
-        phrase ? h('div', { class: 'tresorerie-bandeau', role: 'status', dataset: { role: 'phrase-trou' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, phrase)) : null,
+      ? [phrase ? h('div', { class: 'tresorerie-bandeau', role: 'status', dataset: { role: 'phrase-trou' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, phrase)) : null,
         dessinerGraphique(periodes),
-        repere ? h('p', { class: 'tresorerie-repere', dataset: { role: 'derniere-facture' } }, h('span', { 'aria-hidden': 'true' }, '┊ '), phraseDerniereFacture(repere)) : null,
-        h('p', { class: 'tresorerie-regle', dataset: { role: 'regle-calcul' } }, h('strong', {}, TB.regleTitre), ' ', TB.regle),
-        h('p', { class: 'tresorerie-aide', dataset: { role: 'legende-barres' } }, TB.legende, ' ', TB.clic)]
-      : [h('p', { class: 'tresorerie-graphique-vide', dataset: { role: 'graphique-vide' } }, valeurManquante(B.graphique, 'Graphique'), ' ', B.aucunSolde)];
+        // Les deux traits pointillés et leurs phrases grises, sur une seule ligne (pour que la page tienne à 1280 × 800).
+        repere || repereRepetitions ? h('p', { class: 'tresorerie-repere' },
+          repere ? h('span', { dataset: { role: 'derniere-facture' } }, h('span', { 'aria-hidden': 'true' }, '┊ '), phraseDerniereFacture(repere)) : null,
+          repereRepetitions ? h('span', { dataset: { role: 'fin-repetitions' } }, h('span', { 'aria-hidden': 'true' }, '┊ '), phraseFinRepetitions(repereRepetitions)) : null) : null,
+        h('p', { class: 'tresorerie-aide', dataset: { role: 'legende-barres' } }, TB.legendeCourte, ' ', TB.clic),
+        h('p', { class: 'tresorerie-regle', dataset: { role: 'regle-calcul' } }, h('strong', {}, TB.regleTitre), ' ', TB.regle)]
+      : pasEncore
+        ? [h('p', { class: 'tresorerie-graphique-vide', dataset: { role: 'graphique-vide' } }, valeurManquante(B.pasEncore, 'Graphique'), ' ', B.pasEncore)]
+        : [h('p', { class: 'tresorerie-graphique-vide', dataset: { role: 'graphique-vide' } }, valeurManquante(B.graphique, 'Graphique'), ' ', B.aucunSolde)];
     racineSemaines = h('div', { class: 'tresorerie-bloc-prevision tresorerie-bloc-semaines', dataset: { role: 'bloc-semaines' } },
-      h('h2', { class: 'tresorerie-prevision-titre' }, TB.titre),
-      periodes.length ? h('p', { class: 'tresorerie-duree', dataset: { role: 'duree' } }, phraseDuree(rep.aujourdhui)) : null,
+      h('div', { class: 'tresorerie-graphique-tete' },
+        h('div', {}, h('h2', { class: 'tresorerie-prevision-titre' }, TB.titre),
+          periodes.length ? h('p', { class: 'tresorerie-duree', dataset: { role: 'duree' } }, phraseDuree(rep.aujourdhui)) : null),
+        periodes.length ? dessinerChoix() : null),
       ...cadre);
     return racineSemaines;
   }
@@ -384,13 +394,14 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
       jours = calculerJours(r);
       periodes = regrouper(jours, vueBarres);
       repere = derniereFacture(r);
+      repereRepetitions = finRepetitionsMontree(r);
       if (premiere || reinitialiser) initialiserSaisie();
       surLecture?.(r);
     } catch (e) {
       if (!vivant || n !== numero) return;
       const m = messageErreur(e);
       rep = null;
-      jours = []; periodes = []; repere = null;
+      jours = []; periodes = []; repere = null; repereRepetitions = null;
       libererGraphique();
       if (m.acces) { dessinerAcces(element, 'reconnexion', () => charger()); return; }
       remplir(element, zoneErreur(m.texte, m.reessayer ? () => charger() : null, TEXTES.reessayer, m.code));

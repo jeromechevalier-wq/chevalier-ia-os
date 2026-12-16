@@ -328,7 +328,7 @@ test('T-PR6.12 un clic sur le NOM d\'une semaine dans le graphique ouvre ses fac
   await zone(page).locator('[data-role="graphique"]').scrollIntoViewIfNeeded();
   const boite = await zone(page).locator('[data-role="graphique"]').boundingBox();
   const x = boite.x + 84 + (1 + 0.5) * ((boite.width - 108) / 14);   // la 2e colonne : la semaine du 21/12
-  await page.mouse.click(x, boite.y + boite.height - 20);
+  await page.mouse.click(x, boite.y + boite.height - 13);
   await expect(zone(page).locator('[data-role="detail"] h3')).toHaveText('Factures de la semaine du 21/12 (1)');
   await expect(zone(page).locator('[data-barre="semaine-2026-12-21"]')).toHaveAttribute('aria-pressed', 'true');
 });
@@ -379,7 +379,7 @@ test('T-PR6.11 un clic au MILIEU d\'une barre (la première, à mi-hauteur) ouvr
   await graphiquePret(page);
   await zone(page).locator('[data-role="graphique"]').scrollIntoViewIfNeeded();
   const boite = await zone(page).locator('[data-role="graphique"]').boundingBox();
-  await page.mouse.click(boite.x + 84 + 0.5 * ((boite.width - 108) / 14), boite.y + 114);   // la première barre (30 000 € → 100 000 €), vers 65 000 €
+  await page.mouse.click(boite.x + 84 + 0.5 * ((boite.width - 108) / 14), boite.y + 100);   // la première barre (30 000 € → 100 000 €), vers 50 000 €
   await expect(zone(page).locator('[data-barre="semaine-2026-12-15"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(zone(page).locator('[data-role="detail"]')).toBeVisible();
 });

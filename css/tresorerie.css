@@ -324,13 +324,13 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
 
 /* 16/12/2026 soir : graphique « Le solde, du plus bas au plus haut » (dessins solde-plus-bas-plus-haut 2 à 4 validés). Les boutons « Jour · Semaine · Mois » sont les boutons de vue communs
    (.bascule-vues de crm.css) ; la pastille orange de la case « Fin du mois » porte toujours son mot (« ⚠ passe à … ») ; aucune couleur écrite en dur. */
-.tresorerie-duree { margin: calc(-1 * var(--esp-3)) 0 0; color: var(--texte2); font-size: var(--fs-petit); }
-.tresorerie-barres-choix { display: flex; flex-direction: column; gap: var(--esp-2); }
-.tresorerie-barres-ligne { display: flex; align-items: center; gap: var(--esp-4); }
+.tresorerie-duree { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
+.tresorerie-graphique-tete { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--esp-4); flex-wrap: wrap; }
+.tresorerie-graphique-tete .tresorerie-duree { margin: 0; }
+.tresorerie-barres-choix { display: flex; align-items: center; gap: var(--esp-3); }
 .tresorerie-barres-libelle { font-weight: var(--poids-moyen); }
-.tresorerie-barres-choix .tresorerie-aide { margin: 0; }
-.tresorerie-repere { margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
-.tresorerie-regle { margin: 0; padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte); font-size: var(--fs-petit); }
+.tresorerie-repere { display: flex; flex-wrap: wrap; column-gap: var(--esp-8); margin: 0; color: var(--texte2); font-size: var(--fs-petit); }
+.tresorerie-regle { margin: 0; padding: var(--esp-2) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte); font-size: var(--fs-petit); }
 .tresorerie-tuile-mot-alerte { background: color-mix(in srgb, var(--attention) 24%, var(--panneau)); border: 1px solid var(--attention); }
 
 /* PR 7 : bouton « Excel » occupé (le même geste que les autres boutons : grisé et curseur d'attente, le texte dit « en préparation »). */
@@ -382,3 +382,4 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
   body.impression-tresorerie .tresorerie-clic { cursor: default; }
   body.impression-tresorerie .tresorerie-lien { color: inherit; text-decoration: none; }
 }
+.page-tresorerie-solde .tresorerie-bloc-semaines { gap: var(--esp-3); }   /* graphique « plus bas / plus haut » : le cadre tient à 1280 × 800 avec « Voir le détail du calcul » (critère A6) */

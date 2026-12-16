@@ -55,6 +55,7 @@ export const BULLES_PREVISION = Object.freeze({
   aucunSolde: 'Tape le solde lu à la banque.',
   aPayer: 'Le montant à payer d’ici la fin du mois n’a pas pu être calculé : recharge la page.',
   graphique: 'Tape le solde lu à la banque : sans lui, le compte semaine par semaine ne peut pas être calculé.',
+  pasEncore: 'Graphique pas encore disponible : recharge la page dans quelques minutes.',
   recevoirSansDate: 'Ces factures à encaisser n’ont pas de date d’encaissement : on ne sait pas quand l’argent arrive, elles ne sont donc pas comptées. Ajoute leur date avec « Changer la date ».',
   sansDate: 'Ces factures n’ont pas de date de paiement : elles sont comptées à payer tout de suite, jamais à encaisser. Ajoute leur date avec « Changer la date ».',
 });
@@ -164,7 +165,8 @@ export const TEXTES_BAS_HAUT = Object.freeze({
   regleTitre: 'Règle de calcul.',
   regle: 'Dans une même journée, on ne connaît pas l’heure des mouvements. On compte donc toujours le pire : les paiements du jour passent avant les encaissements. Le plus bas = solde du matin − paiements du jour. Le plus haut = solde du matin + encaissements du jour.',
   legende: 'Barre : du plus bas au plus haut de la période. Petit trait à gauche : solde au début. Petit trait à droite : solde à la fin. Vert au-dessus de 0 €, rouge en dessous.',
-  clic: 'Clique sur une barre (ou sur ses boutons sous « Voir le détail du calcul ») pour voir ses factures.',
+  legendeCourte: 'Vert au-dessus de 0 €, rouge en dessous.',
+  clic: 'Clique sur une barre pour voir ses factures.',
   paiements: 'Paiements :',
   encaissements: 'Encaissements :',
 });
@@ -206,8 +208,10 @@ export const signeRond = (c) => `${c < 0 ? '−' : ''}${eurosRonds(c)}`;
  * Les jours, d'aujourd'hui à la fin de la durée : [{ jour, matin, paiements, encaissements, bas, haut, soir, payer_ids, recevoir_ids }] (centimes). Rien sans solde calculé.
  * Aujourd'hui reçoit les retards (à payer et à encaisser) et les lignes à payer sans date, comme la semaine en cours ; une ligne à encaisser sans date n'est pas comptée.
  */
+/** La porte rend-elle les mouvements ? Non tant que le serveur n'est pas à jour (champ absent) : on ne sait alors rien dire du graphique ni du creux du mois. */
+export const mouvementsConnus = (prev) => Array.isArray(prev?.mouvements);
 export function calculerJours(prev, { mois = DUREE_MOIS } = {}) {
-  if (!prev || !Number.isInteger(prev.solde_calcule) || !estJour(prev.aujourdhui)) return [];
+  if (!prev || !Number.isInteger(prev.solde_calcule) || !estJour(prev.aujourdhui) || !mouvementsConnus(prev)) return [];
   const debut = prev.aujourdhui;
   const fin = finHorizon(debut, mois);
   const parJour = new Map();
@@ -280,10 +284,10 @@ export function phraseAlerte(periodes) {
   return p ? `${p.nom} : le compte passe à ${signeRond(p.bas)}` : null;
 }
 
-/** Case « Fin du mois » : le plus bas des jours jusqu'à la fin du mois. { montant, jour } s'il passe sous zéro, sinon null (« ça passe »). */
+/** Case « Fin du mois » : le plus bas des jours jusqu'à la fin du mois. { montant, jour } s'il passe sous zéro, null s'il reste au-dessus (« ça passe »), undefined si on ne sait pas. */
 export function creuxDuMois(jours, finMois) {
   const du = (jours ?? []).filter((d) => !finMois || d.jour <= finMois);
-  if (!du.length) return null;
+  if (!du.length) return undefined;   // aucun jour connu (serveur pas à jour, pas de solde) : on ne conclut ni « ça passe » ni « passe sous zéro »
   const leBas = du.reduce((a, d) => (d.bas < a.bas ? d : a), du[0]);
   return leBas.bas < 0 ? { montant: leBas.bas, jour: leBas.jour } : null;
 }
@@ -299,8 +303,19 @@ export function derniereFacture(prev, { mois = DUREE_MOIS } = {}) {
   const dates = (prev.mouvements ?? []).filter((m) => m && m.repetition === false && estJour(m.date)).map((m) => m.date);
   if (!dates.length) return null;
   const d = dates.reduce((a, b) => (b > a ? b : a));
+  if (d < prev.aujourdhui) return prev.aujourdhui;   // toutes les factures connues sont en retard : elles tombent aujourd'hui, le repère aussi
+  return d < finHorizon(prev.aujourdhui, mois) ? d : null;
+}
+/**
+ * Le dernier jour où les dépenses qui reviennent sont déjà créées en base (`fin_repetitions` de la porte, formule de la migration 084 : 1er du mois + 3 mois − 1 jour). Le graphique va plus loin
+ * (aujourd'hui + 3 mois) : après ce jour, les dépenses qui reviennent ne sont pas encore comptées. Null si la porte ne le dit pas ou si ce jour n'est pas avant la fin du graphique.
+ */
+export function finRepetitionsMontree(prev, { mois = DUREE_MOIS } = {}) {
+  const d = prev?.fin_repetitions;
+  if (!estJour(d) || !estJour(prev.aujourdhui)) return null;
   return d >= prev.aujourdhui && d < finHorizon(prev.aujourdhui, mois) ? d : null;
 }
+export const phraseFinRepetitions = (d) => `Après le ${jourMois(d)} : les dépenses qui reviennent ne sont pas encore comptées.`;
 export const phraseDerniereFacture = (d) => `Après le ${jourMois(d)} : seulement les dépenses qui reviennent (les factures ne sont pas encore arrivées).`;
 
 /** Le titre des factures d'une barre : « Factures de la semaine du 21/12 », « Factures du 22/12 », « Factures de décembre » ; la première dit qu'elle reprend les retards et les lignes sans date. */
@@ -312,7 +327,7 @@ export function titrePeriode(p) {
 }
 
 /** Une ligne de la bulle : « Société B · FA-202 · −30 000 € ». */
-const ligneBulle = (l) => [l.nom ?? 'Société', l.numero, signeRond(l.montant)].filter(Boolean).join(' · ');
+const ligneBulle = (l) => [l.nom ?? 'Société', l.numero, l.montant > 0 ? `+${signeRond(l.montant)}` : signeRond(l.montant)].filter(Boolean).join(' · ');
 /**
  * La bulle d'une barre (lignes de TEXTE, jamais du HTML) : [{ texte, sorte: 'tete' | 'payer' | 'recevoir' | 'reste' }]. « 22/12 · plus bas −20 000 € · fin −5 000 € », puis « Paiements : » et
  * 3 lignes au plus (les plus gros montants d'abord), puis « + N autres » ; de même pour les encaissements. Les noms sont les vrais noms des sociétés.
@@ -334,17 +349,37 @@ export function lignesBulle(p, lignes = {}) {
 export const descriptionBasHaut = (periodes) => `${TEXTES_BAS_HAUT.titre} : ${periodes.map((p) => `${p.nom}, de ${signeRond(p.bas)} à ${signeRond(p.haut)}, fin ${signeRond(p.soir)}`).join(' ; ')}.`;
 
 /**
+ * Où poser la bulle d'une barre (pixels du graphique) : au-dessus du haut de la barre s'il y a la place ; sinon à droite de la barre (ou à gauche si elle déborde), toujours au-dessus de la ligne
+ * 0 € (jamais sur le mot « plus bas » ni sur l'axe des dates ; ni sur les montants de l'axe, à gauche de `gaucheMin`, s'il y a la place). `place` : { x, large, haut, zero } ;
+ * `taille` : { contentSize: [l, h], viewSize: [L, H] } (ECharts).
+ */
+export function placerBulle(place, point, taille, gaucheMin = 0) {
+  const [l, h] = taille?.contentSize ?? [0, 0];
+  const [L] = taille?.viewSize ?? [0, 0];
+  if (!place) return point;
+  const borne = (v, min, max) => Math.max(min, Math.min(max, v));
+  const dessus = place.haut - h - 8;
+  if (dessus >= 0) return [borne(place.x - l / 2, Math.min(gaucheMin, Math.max(0, L - l)), Math.max(0, L - l)), dessus];   // jamais sur les montants de l'axe (à gauche de `gaucheMin`) s'il y a la place
+  const haut = borne(Math.min(place.zero, place.haut) - h - 4, 0, Infinity);
+  const droite = place.x + place.large / 2 + 10;
+  return [droite + l <= L ? droite : Math.max(0, place.x - place.large / 2 - 10 - l), haut];
+}
+
+/**
  * L'option ECharts du graphique « plus bas / plus haut » : une série « custom » (ECharts commun, aucune bibliothèque en plus) qui dessine, pour chaque période, la barre du plus bas au plus haut
  * (rouge sous 0 €, verte au-dessus), un petit trait à gauche (début) et à droite (fin). La ligne 0 € est tracée à part avec son mot ; `repere` (« AAAA-MM-JJ » ou null) : le trait pointillé de la
  * dernière facture connue. `couleurs` : { ok, retard, texte, texte2, bordure, fond } lues dans le thème (le canvas ne lit pas le CSS) ; `bulle(p)` : le contenu de la bulle au survol (HTML déjà
  * échappé, fabriqué par l'écran). Le mot (« plus bas −20 000 € ») accompagne toujours le rouge.
  */
-export function optionBasHaut(periodes, couleurs, { repere = null, bulle = null } = {}) {
+export function optionBasHaut(periodes, couleurs, { repere = null, repereRepetitions = null, bulle = null } = {}) {
   const eur = (c) => c / 100;
   const creux = periodes.reduce((a, p) => (!a || p.bas < a.bas ? p : a), null);
   const indexCreux = creux && creux.bas < 0 ? periodes.indexOf(creux) : -1;
   const motCreux = indexCreux < 0 ? '' : `plus bas ${signeRond(creux.bas)}${creux.taille === 'jour' ? '' : ` (le ${jourMois(creux.jour_bas)})`}`;
-  const indexRepere = repere ? periodes.findIndex((p) => p.debut <= repere && repere <= p.fin) : -1;
+  const indexDe = (d) => (d ? periodes.findIndex((p) => p.debut <= d && d <= p.fin) : -1);
+  const traits = [[repere, 'dashed'], [repereRepetitions, 'dotted']].map(([d, type]) => [d, type, indexDe(d)]).filter(([, , i]) => i >= 0);
+  // Où se dessine chaque barre (rempli par renderItem) : la bulle se place au-dessus du haut de la barre, sinon à côté, jamais sous la ligne 0 € (elle ne cache ni le mot « plus bas » ni l'axe).
+  const places = [];
   const peu = periodes.length > 20;   // les barres d'un jour : on n'écrit que quelques dates sous l'axe
   const montrerDate = (i) => !peu || i === 0 || i === periodes.length - 1 || periodes[i].debut.slice(8) === '01';
   function dessinerBarre(params, api) {
@@ -352,7 +387,8 @@ export function optionBasHaut(periodes, couleurs, { repere = null, bulle = null 
     const p = periodes[i];
     const [x] = api.coord([i, 0]);
     const y = (c) => api.coord([i, eur(c)])[1];
-    const large = Math.max(2, api.size([1, 0])[0] * 0.6);
+    const pas = api.size([1, 0])[0];
+    const large = Math.max(2, p.taille === 'jour' ? pas : pas * 0.6);   // un jour : la barre prend tout le pas (une ligne continue, pas de pointillés)
     const trait = Math.max(3, Math.min(10, large * 0.35));
     const gauche = x - large / 2;
     const morceaux = [];
@@ -368,6 +404,8 @@ export function optionBasHaut(periodes, couleurs, { repere = null, bulle = null 
       morceaux.push({ type: 'line', shape: { x1: gauche - trait, y1: y(p.matin), x2: gauche, y2: y(p.matin) }, style: { stroke: couleurs.texte, lineWidth: 2 } });
       morceaux.push({ type: 'line', shape: { x1: gauche + large, y1: y(p.soir), x2: gauche + large + trait, y2: y(p.soir) }, style: { stroke: couleurs.texte, lineWidth: 2 } });
     }
+    places[i] = { x, large, haut: y(p.haut), zero: y(0) };
+    if (p.taille === 'jour' && i === 0) morceaux.push({ type: 'text', silent: true, style: { text: 'Aujourd’hui', x: gauche, y: y(p.haut) - 6, align: 'left', verticalAlign: 'bottom', fill: couleurs.texte, font: 'bold 12px sans-serif' } });
     if (i === indexCreux) {
       const aDroite = i < periodes.length / 2;   // le mot sous le bas de la barre, du côté où il y a de la place
       morceaux.push({ type: 'text', silent: true, style: { text: motCreux, x: aDroite ? gauche : gauche + large, y: y(p.bas) + 6, align: aDroite ? 'left' : 'right', verticalAlign: 'top', fill: couleurs.retard, font: 'bold 12px sans-serif' } });
@@ -376,10 +414,11 @@ export function optionBasHaut(periodes, couleurs, { repere = null, bulle = null 
   }
   return {
     animation: false,
-    grid: { left: 84, right: 24, top: 30, bottom: periodes[0]?.taille === 'mois' ? 52 : 36, containLabel: false },
+    grid: { left: 84, right: 24, top: 24, bottom: periodes[0]?.taille === 'mois' ? 46 : 30, containLabel: false },
     tooltip: bulle ? {
       trigger: 'item', confine: true, backgroundColor: couleurs.fond, borderColor: couleurs.bordure, textStyle: { color: couleurs.texte, fontSize: 13 }, extraCssText: 'max-width: 360px; white-space: normal;',
       formatter: (q) => (Number.isInteger(q?.dataIndex) && periodes[q.dataIndex] ? bulle(periodes[q.dataIndex]) : ''),
+      position: (point, q, dom, rect, taille) => placerBulle(places[q?.dataIndex], point, taille, 84),
     } : undefined,
     xAxis: {
       type: 'category', triggerEvent: true, data: periodes.map((p) => p.id),
@@ -398,7 +437,7 @@ export function optionBasHaut(periodes, couleurs, { repere = null, bulle = null 
         silent: true, symbol: 'none',
         data: [
           { yAxis: 0, lineStyle: { color: couleurs.texte, type: 'solid', width: 1.5 }, label: { show: true, position: 'end', formatter: '0 €', color: couleurs.texte, fontWeight: 'bold' } },
-          ...(indexRepere >= 0 ? [{ xAxis: periodes[indexRepere].id, lineStyle: { color: couleurs.texte2, type: 'dashed', width: 1 }, label: { show: true, position: 'end', formatter: jourMois(repere), color: couleurs.texte, fontWeight: 'bold' } }] : []),
+          ...traits.map(([d, type, i]) => ({ xAxis: periodes[i].id, lineStyle: { color: couleurs.texte2, type, width: 1 }, label: { show: true, position: 'end', formatter: jourMois(d), color: couleurs.texte, fontWeight: 'bold' } })),
         ],
       },
     }],

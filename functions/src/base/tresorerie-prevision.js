@@ -18,7 +18,10 @@ export const SQL_PREVISION = 'select solde_saisi::text as solde_saisi, date_sold
   + "to_char(saisi_le at time zone 'Europe/Paris', 'YYYY-MM-DD') as saisi_jour, "
   + 'paye_depuis::text as paye_depuis, recu_depuis::text as recu_depuis, solde_calcule::text as solde_calcule, a_payer_fin_mois::text as a_payer_fin_mois, '
   + 'nb_sans_date::int as nb_sans_date, a_recevoir_fin_mois::text as a_recevoir_fin_mois, dont_en_retard::text as dont_en_retard, va_rester::text as va_rester, '
-  + "(date_trunc('month', public.tresorerie_aujourdhui()::timestamp) + interval '1 month - 1 day')::date::text as fin_mois "
+  + "(date_trunc('month', public.tresorerie_aujourdhui()::timestamp) + interval '1 month - 1 day')::date::text as fin_mois, "
+  // Le dernier jour où les dépenses qui reviennent sont déjà créées en base : MÊME formule que l'horizon de la migration 084 (tresorerie_creer_lignes_repetition). Après lui, le graphique de 3 mois
+  // ne les compte pas encore (l'écran le dit). Aucune migration : la date est seulement lue.
+  + "(date_trunc('month', public.tresorerie_aujourdhui()::timestamp) + interval '3 month - 1 day')::date::text as fin_repetitions "
   + 'from public.tresorerie_v_prevision';
 export const SQL_PREVISION_SEMAINES = 'select rang_semaine::int as rang, debut::text as debut, fin::text as fin, a_payer::text as a_payer, a_recevoir::text as a_recevoir, solde_fin::text as solde_fin '
   + 'from public.tresorerie_v_semaines order by rang_semaine';
@@ -32,7 +35,7 @@ export const SQL_PREVISION_LIGNES = 'select e.echeance_id::text as echeance_id, 
 
 /**
  * Les trois lectures → la réponse de la porte. `enCentimes` : « 123.45 » → 12345 (tresorerie-base.js). Rend :
- * { ok, aujourdhui, fin_mois, saisie: { montant, date, saisi_jour } | null, solde_calcule, paye_depuis, recu_depuis, a_payer_fin_mois, a_recevoir_fin_mois, dont_en_retard, nb_sans_date, va_rester,
+ * { ok, aujourdhui, fin_mois, fin_repetitions, saisie: { montant, date, saisi_jour } | null, solde_calcule, paye_depuis, recu_depuis, a_payer_fin_mois, a_recevoir_fin_mois, dont_en_retard, nb_sans_date, va_rester,
  *   semaines: [{ rang, debut, fin, a_payer, a_recevoir, solde_fin, retard? }], mouvements: [{ id, date | null, montant, repetition }], lignes: { <echeance_id>: {...} }, rubriques: { paye, recu, a_payer, a_recevoir (ids) }, semaines[i].a_payer_ids / a_recevoir_ids }
  * Les montants des lignes sont signés (− à payer, + à recevoir), en centimes.
  */
@@ -80,7 +83,7 @@ export function construirePrevision({ aujourdhui, resume, semaines, lignes }, en
       en_retard: l.date_echeance !== null && l.date_echeance < aujourdhui && !l.regle && !l.delegation };
   }
   return {
-    ok: true, aujourdhui, fin_mois: fin,
+    ok: true, aujourdhui, fin_mois: fin, fin_repetitions: jour(resume.fin_repetitions),
     saisie: saisi ? { montant: c(resume.solde_saisi), date: jour(resume.date_solde), saisi_jour: jour(resume.saisi_jour) } : null,
     solde_calcule: c(resume.solde_calcule), paye_depuis: c(resume.paye_depuis), recu_depuis: c(resume.recu_depuis),
     a_payer_fin_mois: c(resume.a_payer_fin_mois), a_recevoir_fin_mois: c(resume.a_recevoir_fin_mois), dont_en_retard: c(resume.dont_en_retard),

@@ -148,9 +148,9 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
   expect(y.tuiles).toBeLessThan(y.alerte);
   expect(y.alerte).toBeLessThan(y.graphique);
   expect(y.graphique, 'graphique entier visible à 800 px de haut').toBeLessThanOrEqual(800);
-  // 16/12/2026 soir (graphique « plus bas / plus haut », dessins validés) : la rangée « Barres : Jour · Semaine · Mois », la durée et la règle du pire s'ajoutent au cadre : la légende et
-  // « Voir le détail du calcul » restent juste sous le graphique, mais ne tiennent plus dans 800 px (écart signalé dans la PR) ; le graphique, lui, reste entier sans défiler.
+  expect(y.legende, 'légende visible à 800 px de haut').toBeLessThanOrEqual(800);
   expect(y.legende).toBeLessThan(y.voir);
+  expect(y.voir, '« Voir le détail du calcul » visible sans défiler à 800 px de haut').toBeLessThanOrEqual(800);
   expect(y.defile).toBe(0);
   expect(y.voir, 'les pastilles des semaines viennent après « Voir le détail du calcul »').toBeLessThan(y.pastilles);
   expect(y.voir, 'la phrase « Part du solde calculé… » aussi').toBeLessThan(y.phrase);
@@ -426,7 +426,10 @@ test('G2 chaque barre va du plus bas au plus haut, petits traits début / fin ; 
   await graphiquePret(page);
   await expect(zone(page).locator('[data-role="regle-calcul"]')).toContainText('Règle de calcul. Dans une même journée, on ne connaît pas l’heure des mouvements.');
   await expect(zone(page).locator('[data-role="regle-calcul"]')).toContainText('Le plus bas = solde du matin − paiements du jour. Le plus haut = solde du matin + encaissements du jour.');
-  await expect(zone(page).locator('[data-role="legende-barres"]')).toContainText('Petit trait à gauche : solde au début. Petit trait à droite : solde à la fin.');
+  // L'aide « Une barre = … » et la longue légende sont dans le ⓘ commun près des boutons (relecture du 16/12) ; la légende courte reste sous le graphique.
+  await expect(zone(page).locator('[data-role="choix-barres"] [data-role="aide-barres"]')).toContainText('Une barre = un jour, une semaine ou un mois. Par défaut : Semaine.');
+  await expect(zone(page).locator('[data-role="choix-barres"] [data-role="aide-barres"]')).toContainText('Petit trait à gauche : solde au début. Petit trait à droite : solde à la fin.');
+  await expect(zone(page).locator('[data-role="legende-barres"]')).toHaveText('Vert au-dessus de 0 €, rouge en dessous. Clique sur une barre pour voir ses factures.');
   const couleurs = await zone(page).locator('[data-role="graphique"]').evaluate((racine) => {
     const canvas = racine.querySelector('canvas');
     const boite = canvas.getBoundingClientRect();
@@ -497,6 +500,8 @@ test('G7 le trait pointillé et la phrase grise « Après le JJ/MM : seulement l
   await ouvrir(page, { lignes: JEU_G() });
   await graphiquePret(page);
   await expect(zone(page).locator('[data-role="derniere-facture"]')).toContainText('Après le 05/01 : seulement les dépenses qui reviennent');
+  // Les dépenses qui reviennent ne sont créées en base que jusqu'au 28/02 (1er du mois + 3 mois − 1 jour, migration 084) ; le graphique va jusqu'au 15/03 : second trait et sa phrase.
+  await expect(zone(page).locator('[data-role="fin-repetitions"]')).toHaveText('┊ Après le 28/02 : les dépenses qui reviennent ne sont pas encore comptées.');
 });
 test('G7 seulement des dépenses qui reviennent (aucune facture datée) : ni trait ni phrase', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_G().filter((l) => l.origine === 'repetition') });
@@ -517,15 +522,22 @@ for (const sombre of [false, true]) {
     await graphiquePret(page);
     if (sombre) await capturerG(page, 'G9-sombre');
     await choisir(page, 'jour');
-    const pixels = await page.evaluate(async () => {
+    const lu = await page.evaluate(async () => {
       window.dispatchEvent(new Event('beforeprint'));
       await Promise.resolve();
       const c = document.querySelector('[data-ecran="solde"] [data-role="graphique"] canvas');
-      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      const ctx = c.getContext('2d', { willReadFrequently: true });
+      const d = ctx.getImageData(0, 0, c.width, c.height).data;
       let p = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) p += 1;
-      return p;
+      // Comme G2 : la couleur des barres sur le papier (thème clair imposé) : on cherche le vert et le rouge du thème parmi les pixels du canvas.
+      const s = getComputedStyle(document.documentElement);
+      const css = (nom) => { const e = document.createElement('i'); e.style.color = s.getPropertyValue(nom); document.body.append(e); const v = getComputedStyle(e).color.match(/\d+/g).slice(0, 3).join(','); e.remove(); return v; };
+      const vus = new Set(); for (let i = 0; i < d.length; i += 4 * 7) vus.add(`${d[i]},${d[i + 1]},${d[i + 2]}`);
+      return { pixels: p, vert: vus.has(css('--succes')), rouge: vus.has(css('--retard')) };
     });
-    expect(pixels).toBeGreaterThan(2000);
+    expect(lu.pixels).toBeGreaterThan(2000);
+    expect(lu.vert, 'barres vertes imprimées').toBe(true);
+    expect(lu.rouge, 'barres rouges imprimées').toBe(true);
     await page.emulateMedia({ media: 'print', colorScheme: 'light' });
     await expect(zone(page).locator('[data-role="choix-barres"]')).toBeHidden();
     await expect(zone(page).locator('[data-role="duree"]')).toBeVisible();

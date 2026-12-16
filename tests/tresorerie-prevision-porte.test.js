@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { creerServiceTresorerie, SQL_ACCES, SQL_AUJOURDHUI, ACTIONS_LECTURE_TRESORERIE, enCentimes } from '../functions/src/base/tresorerie-base.js';
+import { calculerJours } from '../js/modules/tresorerie/logique-prevision.js';
 import { construirePrevision, jour, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES } from '../functions/src/base/tresorerie-prevision.js';
 
 const ESPACE = 'espace-essai';
@@ -252,5 +253,22 @@ describe('G-P la porte rend les mouvements du graphique « plus bas / plus haut 
   test('G-P1 sans solde saisi : aucun mouvement (comme les semaines)', async () => {
     const r = await lire(service({ base: fausseBase({ resume: { ...RESUME, solde_saisi: null, saisi_jour: null, solde_calcule: null, va_rester: null } }) }));
     assert.deepEqual(r.mouvements, []);
+  });
+});
+
+describe('G-P2 relecture Fable : la date des dépenses qui reviennent et la fin du mois', () => {
+  test('G-P2 fin_repetitions : la porte lit la MÊME formule que la migration 084 (1er du mois + 3 mois − 1 jour) et la rend en jour', async () => {
+    assert.match(SQL_PREVISION, /date_trunc\('month', public\.tresorerie_aujourdhui\(\)::timestamp\) \+ interval '3 month - 1 day'\)::date::text as fin_repetitions/);
+    const migration = readFileSync(new URL('../outils/base/migrations/084_tresorerie_societes_repetitions.sql', import.meta.url), 'utf8');
+    assert.match(migration, /date_trunc\('month', public\.tresorerie_aujourdhui\(\)::timestamp\) \+ interval '3 month - 1 day'\)::date/);
+    const r = await lire(service({ base: fausseBase({ resume: { ...RESUME, fin_repetitions: '2027-02-28 00:00:00+00' } }) }));
+    assert.equal(r.fin_repetitions, '2027-02-28');
+  });
+  test('G-P2 contre la porte : le soir du dernier jour du mois, calculé jour par jour depuis les mouvements, vaut « Va rester à la fin du mois »', async () => {
+    // Les chiffres de la vue, recalculés à la main pour les lignes du jeu : à payer d'ici la fin du mois = 100 + 20 000 + 50 000 + 50 000 ; à encaisser = 77 000.
+    const resume = { ...RESUME, a_payer_fin_mois: '120100.00', a_recevoir_fin_mois: '77000.00', va_rester: '56900.00' };
+    const r = await lire(service({ base: fausseBase({ resume }) }));
+    const jours = calculerJours(r);
+    assert.equal(jours.find((d) => d.jour === r.fin_mois).soir, r.va_rester);
   });
 });
