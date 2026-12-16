@@ -44,7 +44,7 @@ const TABLES = () => ({
 });
 
 /** Les lignes d'une table qui passent les filtres (`eq`, `in`, `is null`) : le même sens pour le faux pg et le faux client du navigateur. */
-const passe = (l, [col, op, val]) => (op === 'eq' ? String(l[col]) === String(val) : op === 'in' ? val.map(String).includes(String(l[col])) : op === 'is' ? (val === null ? l[col] === null || l[col] === undefined : l[col] === val) : true);
+const passe = (l, [col, op, val]) => (op === 'neq' ? String(l[col]) !== String(val) : op === 'ilike' ? String(l[col] ?? '').toLowerCase() === String(val).toLowerCase() : op === 'eq' ? String(l[col]) === String(val) : op === 'in' ? val.map(String).includes(String(l[col])) : op === 'is' ? (val === null ? l[col] === null || l[col] === undefined : l[col] === val) : true);
 
 /** Faux client du NAVIGATEUR (forme de js/os/supabase.js) : `lire` et `compter` sur le jeu de données ; il compte ses lectures. */
 function fauxClientEcran(tables = TABLES(), { absentes = [] } = {}) {
@@ -91,6 +91,9 @@ function fausseBase({ tables = TABLES(), panne = [] } = {}) {
         let x = /^"(\w+)" = any\(\$(\d+)\)$/.exec(c); if (x) return [x[1], 'in', valeurs[Number(x[2]) - 1]];
         x = /^"(\w+)" = \$(\d+)$/.exec(c); if (x) return [x[1], 'eq', valeurs[Number(x[2]) - 1]];
         x = /^"(\w+)" is null$/.exec(c); if (x) return [x[1], 'is', null];
+        // PERF1 · P5 : `<>` et `ilike` (la page d'une facture) ; le motif ilike sans joker (`\x` → x littéral, comparaison sans la casse).
+        x = /^"(\w+)" <> \$(\d+)$/.exec(c); if (x) return [x[1], 'neq', valeurs[Number(x[2]) - 1]];
+        x = /^"(\w+)"::text ilike \$(\d+)$/.exec(c); if (x) return [x[1], 'ilike', String(valeurs[Number(x[2]) - 1]).replace(/\\(.)/g, '$1')];
         throw new Error(`condition inconnue : ${c}`);
       });
       const lignes = tables[t].filter((l) => conditions.every((f) => passe(l, f)));
@@ -341,5 +344,157 @@ describe('P2.5 relecture Fable : pages, connexion, garde', () => {
     const { DELAI_COMPTEURS_SERVEUR, DELAI_COMPTEUR_MENU } = await import('../js/os/badges.js');
     assert.equal(DELAI_COMPTEURS_SERVEUR, 20000);
     assert.ok(DELAI_COMPTEURS_SERVEUR > DELAI_COMPTEUR_MENU);
+  });
+});
+
+// ---------------------------------------------------------------- PERF1 · P5 (16/12/2026) : la page d'une facture en UN appel (functions/src/base/page-facture.js), V5.
+describe('PERF1 · P5 · V5 garde-fous du serveur de la page d’une facture', async () => {
+  const { creerServicePageFacture, ACTION_PAGE_FACTURE, PREFIXE_PAGE, LECTURES_MAX, BUDGET_MS } = await import('../functions/src/base/page-facture.js');
+  const { clientServeur, OPERATEURS_SERVEUR } = await import('../functions/src/base/compteurs-menu.js');
+  const { jouerPlan } = await import('../js/modules/achatsfactures/lectures-page.js');
+  const { creerClient } = await import('../js/os/supabase.js');
+  const { LECTURES_NAVIGATEUR } = await import('../functions/src/base/porte-base.js');
+  const ID = '00000000-0000-4000-8000-000000000001';
+  const ID2 = '00000000-0000-4000-8000-000000000002';
+  const col = await import('../js/modules/achatsfactures/logique.js');
+  /** Chaque ligne porte toutes les colonnes lues (le faux catalogue vient des clés des lignes ; une colonne inconnue est refusée, comme en vrai). */
+  const completer = (lignes, ...listes) => lignes.map((l) => ({ ...Object.fromEntries(listes.flat().map((c) => [c, null])), ...l }));
+  const tablesFacture = () => ({
+    factures: completer([
+      { id: ID, statut: 'acceptee', fournisseur: 'Nom * piège_% \\ essai', fournisseur_siren: null, montant_ht: '100.50', date_facture: '2026-12-01', extraction: { fournisseur: {} }, archivee_le: null },
+      { id: ID2, statut: 'acceptee', fournisseur: 'NOM * PIÈGE_% \\ ESSAI', fournisseur_siren: null, montant_ht: '100.50', date_facture: '2026-11-01', extraction: { fournisseur: {} }, archivee_le: null },
+    ], col.COLONNES_FACTURE_EXAMINER, col.COLONNES_LIEES, col.COLONNES_ORIGINES_IBAN, ['extraction']),
+    lignes_facture: completer([{ id: 'l1', facture_id: ID, position: 1, article_fournisseur_id: null, montant_ht: '100.50' }], col.COLONNES_LIGNE, col.COLONNES_LIGNES_ARTICLES, col.COLONNES_LIGNES_CONTENU),
+    chantiers: completer([{ id: 'c1', nom: 'Chantier essai' }], col.COLONNES_CHANTIERS_EXAMINER, col.COLONNES_CHANTIER_NOM),
+  });
+  function monterPage({ base = fausseBase({ tables: tablesFacture() }), etape, maintenant, budgetMs, lecturesMax } = {}) {
+    const evenements = [];
+    const service = creerServicePageFacture({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, journal: (e) => evenements.push(e),
+      ...(etape ? { etape } : {}), ...(maintenant ? { maintenant } : {}), ...(budgetMs !== undefined ? { budgetMs } : {}), ...(lecturesMax !== undefined ? { lecturesMax } : {}) });
+    const demander = (corps = { facture_id: ID }, voie = 'navigateur') => service.executer({ voie, email: 'Essai@Exemple.fr' }, { action: ACTION_PAGE_FACTURE, ...corps });
+    return { base, service, demander, evenements };
+  }
+  /** Un plan truqué : un seul tour, les descripteurs donnés. */
+  const unTour = (descripteurs) => (id, R) => (R.size ? [] : descripteurs);
+
+  test('V5 l’écran seulement : n8n, robot, assistants refusés (403) avant toute requête à la base ; service d’écran à préfixe', async () => {
+    for (const voie of ['n8n', 'robot_copie', 'assistant', 'assistant_claude', 'routine']) {
+      const m = monterPage();
+      await assert.rejects(m.demander(undefined, voie), (e) => e.statut === 403, voie);
+      assert.equal(m.base.journal.length, 0, voie);
+    }
+    const m = monterPage();
+    assert.equal(m.service.prefixe, PREFIXE_PAGE);
+    assert.equal(m.service.ecranSeulement, true);
+    assert.deepEqual([...m.service.actions], [ACTION_PAGE_FACTURE]);
+    assert.ok(ACTION_PAGE_FACTURE.startsWith(PREFIXE_PAGE));
+  });
+  test('V5 demande invalide (clé en trop, sans facture_id, identifiant qui n’est pas un uuid) : 400, aucune connexion', async () => {
+    for (const corps of [{}, { facture_id: ID, autre: 1 }, { facture_id: 'pas-un-uuid' }, { facture_id: 12 }, { facture_id: [ID] }]) {
+      const m = monterPage();
+      await assert.rejects(m.demander(corps), (e) => e.statut === 400 && e.code === 'demande_invalide', JSON.stringify(corps));
+      assert.equal(m.base.journal.length, 0);
+    }
+  });
+  test('V5 UNE transaction `repeatable read read only`, avec le rôle de l’écran ; aucune écriture ; la facture et ses lignes rendues', async () => {
+    const m = monterPage();
+    const r = await m.demander();
+    const j = m.base.journal;
+    assert.equal(j.filter((q) => /^begin/.test(q)).length, 1);
+    assert.ok(j.includes('begin isolation level repeatable read read only'));
+    assert.ok(j.includes('set local role porte'));
+    assert.equal(j.some((q) => /^(insert|update|delete)/i.test(q)), false);
+    const facture = r.lectures.find((l) => l.table === 'factures' && l.options.filtres.some((f) => f[0] === 'id' && f[1] === 'eq'));
+    assert.equal(facture.lignes[0].id, ID);
+    assert.ok(r.lectures.some((l) => l.table === 'lignes_facture'));
+    assert.equal(Object.keys(r).join(), 'lectures');
+  });
+  test('V5 une table hors LECTURES_NAVIGATEUR dans un plan truqué : omise, jamais lue ; une lecture en erreur omise, les autres rendues ; une lecture coupée omise', async () => {
+    const t = tablesFacture();
+    t.table_secrete = [{ id: 's' }];
+    t.chantiers_en_panne = [{ id: 'x' }];
+    assert.equal(LECTURES_NAVIGATEUR.includes('table_secrete'), false);
+    const m = monterPage({ base: fausseBase({ tables: t, panne: ['lignes_facture'] }), etape: unTour([
+      { nom: 'a', table: 'table_secrete', colonnes: ['id'], filtres: [], tri: ['id'] },
+      { nom: 'b', table: 'lignes_facture', colonnes: ['id'], filtres: [], tri: ['id'] },
+      { nom: 'c', table: 'factures', colonnes: ['id'], filtres: [], tri: ['id'], tailleLot: 1, pagesMax: 1 },
+      { nom: 'd', table: 'chantiers', colonnes: ['id', 'nom'], filtres: [], tri: ['id'] },
+    ]) });
+    const r = await m.demander();
+    assert.deepEqual(r.lectures.map((l) => l.table), ['chantiers']);
+    assert.equal(m.base.journal.some((q) => q.includes('table_secrete')), false);
+    const fin = m.evenements.at(-1);
+    assert.equal(fin.rendues, 1);
+    assert.equal(fin.omises, 3);
+  });
+  test('V5 opérateur hors de la liste fermée : refusé (400) ; `neq` et `ilike` permis', async () => {
+    assert.deepEqual([...OPERATEURS_SERVEUR], ['eq', 'neq', 'in', 'is', 'ilike']);
+    const client = clientServeur({ interroger: async () => ({ rows: [] }) }, { relations: new Map([['factures', new Map([['id', 'text'], ['fournisseur', 'text']])]]) });
+    for (const f of [['fournisseur', 'like', 'a'], ['fournisseur', 'gt', 'a'], ['fournisseur', 'neq', null]]) await assert.rejects(client.lire('factures', { colonnes: ['id'], filtres: [f] }), (e) => e.statut === 400, JSON.stringify(f));
+    await client.lire('factures', { colonnes: ['id'], filtres: [['fournisseur', 'ilike', 'a*b'], ['id', 'neq', 'x']], tri: ['id'] });
+  });
+  test('V5 plus de 60 lectures : les 60 premières rendues, les suivantes omises', async () => {
+    assert.equal(LECTURES_MAX, 60);
+    const plan = Array.from({ length: 70 }, (_, i) => ({ nom: `n${i}`, table: 'chantiers', colonnes: ['id'], filtres: [['id', 'neq', `x${i}`]], tri: ['id'] }));
+    const m = monterPage({ etape: unTour(plan) });
+    const r = await m.demander();
+    assert.equal(r.lectures.length, 60);
+    assert.equal(m.evenements.at(-1).omises, 10);
+  });
+  test('V5 budget de 3 s dépassé : les lectures pas encore parties sont omises, la réponse part', async () => {
+    assert.equal(BUDGET_MS, 3000);
+    let t = 0;
+    const base = fausseBase({ tables: tablesFacture() });
+    const ouvrir = async () => { const cx = await base.ouvrir(); return { ...cx, interroger: async (sql, v) => { if (/^select .* from public\."chantiers"/.test(sql)) t += 2000; return cx.interroger(sql, v); } }; };
+    const plan = Array.from({ length: 5 }, (_, i) => ({ nom: `n${i}`, table: 'chantiers', colonnes: ['id'], filtres: [['id', 'neq', `x${i}`]], tri: ['id'] }));
+    const m = monterPage({ base: { ...base, ouvrir }, etape: unTour(plan), maintenant: () => t });
+    const r = await m.demander();
+    assert.equal(r.lectures.length, 2, 'deux lectures (4 s) puis le budget est dépassé');
+    assert.equal(m.evenements.at(-1).statut, 'ok');
+  });
+  test('V5 test croisé des noms pièges (`ilike`, `neq`) : le serveur fabrique les mêmes paires que l’adresse de `lire` du navigateur, et trouve la même voisine', async () => {
+    const nom = 'Nom * piège_% \\ essai';
+    const opts = { colonnes: ['id'], filtres: [['fournisseur', 'ilike', nom], ['id', 'neq', ID]], tri: ['id'] };
+    const cat = { relations: new Map([['factures', new Map([['id', 'text'], ['fournisseur', 'text']])]]) };
+    const serveur = clientServeur({ interroger: async () => ({ rows: [] }) }, cat).paires('factures', opts).base;
+    let adresse = null;
+    const c = creerClient({ lireConnexion: () => ({ adresseBase: 'https://base-essai.invalid', clePublique: 'cle', espace: 'essai', webhooks: {} }), obtenirBadge: async () => ({ jeton: 'j', claims: { role: 'authenticated', espace_base: 'essai' } }),
+      fetchImpl: async (url) => { adresse = new URL(url); return { ok: true, status: 200, headers: { get: () => null }, json: async () => [] }; } });
+    await c.lire('factures', opts);
+    for (const [k, v] of serveur) assert.equal(adresse.searchParams.get(k), v, k);
+    const m = monterPage({ etape: unTour([{ nom: 'v', table: 'factures', ...opts }]) });
+    const r = await m.demander();
+    assert.deepEqual(r.lectures[0].lignes.map((x) => x.id), [ID2]);
+  });
+  test('V5 le journal ne contient ni valeur, ni nom, ni e-mail, ni identifiant de facture', async () => {
+    const m = monterPage({ base: fausseBase({ tables: tablesFacture(), panne: ['lignes_facture'] }) });
+    await m.demander();
+    const texte = JSON.stringify(m.evenements);
+    for (const interdit of [ID, ID2, 'essai@exemple.fr', 'Essai@Exemple.fr', 'piège', 'Chantier', '100.50']) assert.equal(texte.includes(interdit), false, interdit);
+    assert.ok(m.evenements.every((e) => e.action === ACTION_PAGE_FACTURE && ['ok', 'erreur', 'refus'].includes(e.statut)));
+  });
+  test('V5 même résultat, ligne à ligne, que le plan joué par les lectures de l’écran sur les mêmes données (nombre décimal, date, jsonb, liste pile au plafond)', async () => {
+    const t = tablesFacture();
+    const m = monterPage({ base: fausseBase({ tables: t }) });
+    const r = await m.demander();
+    const ecran = await jouerPlan(fauxClientEcran(t), ID);
+    const cle = (l) => JSON.stringify([l.table, l.options]);
+    const parCle = new Map(ecran.lectures.map((l) => [cle(l), l.lignes]));
+    assert.ok(r.lectures.length > 3);
+    for (const l of r.lectures) assert.deepEqual(l.lignes, parCle.get(cle(l)), l.table);
+    // Liste pile au plafond `tailleLot` : coupée (tronque) des deux côtés, donc omise par le serveur comme elle serait relue par l'écran.
+    const plafond = { nom: 'p', table: 'factures', colonnes: ['id'], filtres: [], tri: ['id'], tailleLot: 2, pagesMax: 1 };
+    const r2 = await monterPage({ etape: unTour([plafond]) }).demander();
+    assert.equal(r2.lectures.length, 0);
+    const sous = await monterPage({ etape: unTour([{ ...plafond, tailleLot: 3 }]) }).demander();
+    assert.equal(sous.lectures[0].lignes.length, 2);
+  });
+  test('V5 le plan du serveur est le fichier de l’écran, copié tel quel (scripts/preparer-fonctions.js), jamais vers la plateforme des clients ; branché avant le service des noms', () => {
+    for (const f of ['achatsfactures/lectures-page.js', 'achatsfactures/logique.js', 'achatscommun/contestations-donnees.js']) {
+      assert.equal(readFileSync(new URL(`../functions/partage/modules/${f}`, import.meta.url), 'utf8'), readFileSync(new URL(`../js/modules/${f}`, import.meta.url), 'utf8'), f);
+    }
+    assert.equal(existsSync(new URL('../functions-plateforme/src/base/page-facture.js', import.meta.url)), false);
+    const index = readFileSync(new URL('../functions/src/index.js', import.meta.url), 'utf8');
+    assert.match(index, /serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte\]/);
   });
 });

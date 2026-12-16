@@ -1,0 +1,270 @@
+// PERF1 · P5 (16/12/2026) : le « plan de lectures » de la page d'une facture (Examiner). Fichier PUR, partagé par l'écran ET par le serveur (action de lecture `page_facture`
+// de la porte, functions/src/base/page-facture.js ; copié tel quel par scripts/preparer-fonctions.js, comme les compteurs du menu). Il ne décide RIEN de métier : il dit
+// seulement QUELLES lectures la page fait, tour par tour, d'après ce qui a déjà été lu. Les valeurs dérivées (SIREN affiché, n° de TVA de l'UE, voisines, candidats
+// « même contenu », dépassements, petits bandeaux) sont calculées avec les MÊMES fonctions que l'écran, importées, jamais réécrites ; les tables et colonnes viennent des
+// mêmes constantes (logique.js et voisins), jamais recopiées.
+// Un écart entre ce plan et la page ne peut jamais afficher une donnée fausse : une lecture que le plan n'a pas faite (ou faite autrement) est simplement relue par la page
+// (réserve de lectures, page-rapide.js) ; elle coûte une requête. Le test T-PLAN (tests/achatsfactures-donnees.test.js) vérifie qu'il n'y en a aucune.
+import {
+  TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN,
+  COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_CHANTIER_NOM, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE,
+  COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
+  TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES,
+} from './logique.js';
+import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST, VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES, TRI_FACTURES_LETTRES } from '../achatscommun/contestations-donnees.js';
+import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu } from './controles.js';
+import { LIMITE_HISTORIQUE } from './pastilles.js';
+import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_LIGNES_DETAIL, VUE_HISTORIQUE, COLONNES_HISTORIQUE, VUE_VIGUEUR, COLONNES_VIGUEUR, VUE_DOUBLONS, COLONNES_DOUBLONS,
+  TRI_HISTORIQUE_FACTURE as TRI_CORRECTIONS } from './corrections-donnees.js';
+import { VUE_HISTORIQUE_FACTURE, VUE_HISTORIQUE_TOTAL, COLONNES_HISTORIQUE_FACTURE, COLONNES_HISTORIQUE_TOTAL, TRI_HISTORIQUE_FACTURE } from './historique-facture-logique.js';
+import { VUE_ENDROITS, VUE_LIGNES as VUE_LIGNES_AFFECTEES, COLONNES_ENDROITS, COLONNES_LIGNES_AFFECTEES, TRI_ENDROITS, TRI_LIGNES_AFFECTEES } from './affectation-donnees.js';
+import { LECTURES_NOMS_COURTS, FILTRES_NOMS_COURTS } from '../achatscommun/noms-courts.js';
+import { enDepassement } from '../achatscommun/contestations.js';
+import { VUE_LIGNES_PRIX_REFERENCE, COLONNES_LIGNES_PRIX_REFERENCE, VUE_CONTESTATIONS as VUE_SUIVIS_CORRECTION } from '../achatscommun/contestations-donnees.js';
+import { enDiscussion, petitsBandeaux, bandeauxFacture } from '../achatscommun/a-negocier.js';
+import { VUE_DISCUSSIONS, COLONNES_DISCUSSIONS, VUE_DISCUSSIONS_SUIVI, COLONNES_SUIVI, COLONNES_DECISIONS_ECRAN, avecSuivis, suivisDeLignes } from '../achatscommun/a-negocier-donnees.js';
+import { COLONNES_SUIVIS_CORRECTION, TRI_SUIVIS_CORRECTION } from '../achatscommun/correction-suivis.js';
+import { VUE_NEGOCIATIONS } from '../achatscommun/negociations-donnees.js';
+
+/** Le nom de l'action de lecture de la porte (route POST /action/page_facture). */
+export const ACTION_PAGE_FACTURE = 'page_facture';
+/** Au plus ce nombre de tours (la plus longue chaîne : facture → lignes → natures → rapprochements → articles internes ; et facture → dépassements → négociations → … → lettres). */
+export const TOURS_MAX = 5;
+
+// ---------------------------------------------------------------- voisines (venues de donnees-examiner.js, utilisées par l'écran ET par le plan)
+/** N° de TVA de l'UE d'une analyse, null s'il n'y en a pas ou si l'analyse est illisible. */
+const tvaUeSure = (e) => { try { return tvaUeDe({ fournisseur: e?.fournisseur }) ?? null; } catch { return null; } };
+/** Fournisseur de l'UE : les factures lues (même nom) gardées pour « Doublon » et « IBAN » (sans SIREN, même nom exact, même n° de TVA ou sans n° lu). */
+export const voisinesMemeTvaUe = (lignes, tva, nom) => lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom) && [tva, null].includes(tvaUeSure(a.extraction)))
+  .map(({ extraction: e, ...a }) => (tvaUeSure(e) ? { ...a, tva_ue: tva } : a));
+/** « Même contenu » d'un fournisseur sans SIREN : les factures lues de même nom exact (majuscules et espaces mis à part), elles aussi sans SIREN. */
+export const voisinesMemeNom = (lignes, nom) => { const cle = cleNomFournisseur(nom); return lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cle); };
+
+// ---------------------------------------------------------------- le plan
+const paquets = (liste, taille) => { const r = []; for (let i = 0; i < liste.length; i += taille) r.push(liste.slice(i, i + taille)); return r; };
+const propres = (ids) => [...new Set((ids ?? []).filter((x) => x !== null && x !== undefined && String(x).trim() !== '').map(String))];
+
+/** Les options d'un descripteur, telles que `lire` les reçoit (sans le nom interne). */
+export function optionsDe(d) {
+  const o = { colonnes: [...d.colonnes], filtres: (d.filtres ?? []).map((f) => [...f]), tri: (d.tri ?? []).map((t) => (typeof t === 'string' ? t : { ...t })) };
+  if (d.tailleLot !== undefined) o.tailleLot = d.tailleLot;
+  if (d.pagesMax !== undefined) o.pagesMax = d.pagesMax;
+  return o;
+}
+
+/**
+ * Les lectures du tour suivant : descripteurs `{ nom, table, colonnes, filtres, tri, tailleLot?, pagesMax? }`, d'après `resultats` (Map nom → { lignes } si la lecture a réussi,
+ * { echec: true } si elle a échoué, a été omise ou est coupée). Liste vide = fini. `nom` est un nom interne, unique, stable (deux noms peuvent porter la même lecture : la page la
+ * fait alors deux fois). Une lecture dont une lecture préalable a échoué n'est jamais demandée (la page ne la ferait pas non plus).
+ */
+export function etapeSuivante(factureId, resultats) {
+  const id = String(factureId);
+  const R = resultats instanceof Map ? resultats : new Map();
+  const toutes = [];
+  const ajouter = (nom, table, opts) => { toutes.push({ nom, table, ...opts }); };
+  const lu = (nom) => R.has(nom);
+  const ok = (nom) => { const r = R.get(nom); return r && !r.echec && Array.isArray(r.lignes) ? r.lignes : null; };
+
+  // Tour 1 : la facture et l'état de ses corrections (lireFacture).
+  ajouter('facture', TABLE_FACTURES, { colonnes: COLONNES_FACTURE_EXAMINER, filtres: [['id', 'eq', id]], tri: ['id'] });
+  ajouter('etat', VUE_ETAT, { colonnes: COLONNES_ETAT, filtres: [['facture_id', 'eq', id]], tri: ['facture_id'] });
+  if (!lu('facture') || !lu('etat')) return aFaire(toutes, R);
+  const ligne = ok('facture')?.[0];
+  if (!ligne) return aFaire(toutes, R); // facture introuvable ou illisible : la page s'arrête là
+  const lignesEtat = ok('etat');
+  const fiche = lignesEtat ? lignesEtat.find((x) => String(x.facture_id) === id && 'siren_saisi_a_la_main' in x) ?? null : null;
+  const correction = { disponible: lignesEtat === null ? 'panne' : fiche ? 'ok' : 'absente', fiche };
+  const f = factureAffichee(ligne, correction);
+  const fid = f.id;
+  const parFacture = [['facture_id', 'eq', fid]];
+
+  // Tour 2 : tout ce qui se lit dès que la facture est là.
+  if (f.chantier_id) ajouter('chantier', TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIER_NOM, filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] });
+  ajouter('historique', VUE_HISTORIQUE_FACTURE, { colonnes: COLONNES_HISTORIQUE_FACTURE, filtres: parFacture, tri: TRI_HISTORIQUE_FACTURE });
+  ajouter('affectation_endroits', VUE_ENDROITS, { colonnes: COLONNES_ENDROITS, filtres: [['facture_id', 'eq', fid], ['question', 'eq', 'ou']], tri: TRI_ENDROITS });
+  ajouter('affectation_lignes', VUE_LIGNES_AFFECTEES, { colonnes: COLONNES_LIGNES_AFFECTEES, filtres: parFacture, tri: TRI_LIGNES_AFFECTEES });
+  ajouter('depassements', VUE_LIGNES_PRIX_REFERENCE, { colonnes: COLONNES_LIGNES_PRIX_REFERENCE, filtres: parFacture, tri: ['position', 'ligne_id'] });
+  const parOrigine = [['facture_origine_id', 'eq', String(fid)]];
+  ajouter('discussions_facture', VUE_DISCUSSIONS, { colonnes: COLONNES_DISCUSSIONS, filtres: parOrigine, tri: ['decision_id'] });
+  ajouter('suivis_facture', VUE_DISCUSSIONS_SUIVI, { colonnes: COLONNES_SUIVI, filtres: parOrigine, tri: ['decision_id'] });
+  ajouter('lignes', TABLE_LIGNES_FACTURE, { colonnes: COLONNES_LIGNE, filtres: parFacture, tri: ['position'] });
+  const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
+  const tva = tvaUeDe(f.extraction);
+  const nomCle = cleNomFournisseur(f.fournisseur);
+  const lot = { tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 };
+  if (siren) ajouter('voisines', TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur_siren', 'eq', siren], ['id', 'neq', fid]], tri: ['id'], ...lot });
+  else if (tva && nomCle) ajouter('voisines', TABLE_FACTURES, { colonnes: [...COLONNES_LIEES, 'extraction'], filtres: [['fournisseur', 'ilike', String(f.fournisseur)], ['id', 'neq', fid]], tri: ['id'], ...lot });
+  ajouter('chantiers', TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIERS_EXAMINER, tri: ['id'] });
+  ajouter('agences', TABLE_AGENCES, { colonnes: COLONNES_AGENCES_EXAMINER, tri: ['id'] });
+  ajouter('fiches', TABLE_FOURNISSEURS, { colonnes: COLONNES_FOURNISSEURS, tri: ['id'] });
+  ajouter('essais', TABLE_FOURNISSEURS_ESSAI, { colonnes: COLONNES_ESSAI, tri: ['id'] });
+  ajouter('test_facture', VUE_FACTURES_TEST, { colonnes: COLONNES_FACTURES_TEST, filtres: parFacture, tri: ['facture_id'] });
+  if (f.statut === 'a_valider') ajouter('reprise', VUE_REPRISE, { colonnes: COLONNES_REPRISE, filtres: parFacture, tri: ['facture_id'] });
+  LECTURES_NOMS_COURTS.forEach((x, i) => ajouter(`noms_courts_${i}`, x.table, { colonnes: x.colonnes, filtres: FILTRES_NOMS_COURTS, tri: ['id'] }));
+  if (correction.disponible === 'ok') {
+    ajouter('corr_lignes', VUE_LIGNES_DETAIL, { colonnes: COLONNES_LIGNES_DETAIL, filtres: parFacture, tri: ['position'] });
+    ajouter('corr_historique', VUE_HISTORIQUE, { colonnes: COLONNES_HISTORIQUE, filtres: parFacture, tri: TRI_CORRECTIONS });
+    ajouter('corr_vigueur', VUE_VIGUEUR, { colonnes: COLONNES_VIGUEUR, filtres: parFacture, tri: ['ligne_id', 'champ'] });
+    ajouter('corr_doublons', VUE_DOUBLONS, { colonnes: COLONNES_DOUBLONS, filtres: parFacture, tri: ['autre_facture_id'] });
+    ajouter('corr_suivis_lignes', VUE_SUIVIS_CORRECTION, { colonnes: COLONNES_SUIVIS_CORRECTION, filtres: parFacture, tri: TRI_SUIVIS_CORRECTION });
+    ajouter('corr_discussions', VUE_DISCUSSIONS, { colonnes: COLONNES_DISCUSSIONS, filtres: parOrigine, tri: ['decision_id'] });
+    ajouter('corr_suivis', VUE_DISCUSSIONS_SUIVI, { colonnes: COLONNES_SUIVI, filtres: parOrigine, tri: ['decision_id'] });
+  }
+  ajouter('natures_lignes', TABLE_LIGNES_FACTURE, { colonnes: COLONNES_LIGNES_ARTICLES, filtres: parFacture, tri: ['position'] });
+  const cleIban = siren ? ['fournisseur_siren', 'eq', siren] : tva ? ['fournisseur_tva_ue', 'eq', tva] : null;
+  if (cleIban) ajouter('ibans', VUE_IBANS_RECONNUS, { colonnes: COLONNES_VUE_RECONNUS, filtres: [cleIban], tri: ['id'] });
+  if (!siren && !tva && nomCle) ajouter('voisines_nom', TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(f.fournisseur)], ['id', 'neq', fid]], tri: ['id'], ...lot });
+
+  // L'historique : le total seulement après les événements lus.
+  if (ok('historique')) ajouter('historique_total', VUE_HISTORIQUE_TOTAL, { colonnes: COLONNES_HISTORIQUE_TOTAL, filtres: parFacture, tri: ['facture_id'] });
+
+  // L'étiquette « Article » des lignes (lireNaturesLignes) : natures, puis rapprochements, puis noms des articles internes ; la raison des lignes non reliées.
+  const lignesArticles = ok('natures_lignes');
+  if (lignesArticles) {
+    const lignes = lignesArticles.filter((x) => x.id);
+    const articles = [...new Set(lignes.map((x) => x.article_fournisseur_id).filter(Boolean))];
+    if (articles.length) ajouter('natures', VUE_ARTICLES_NATURE, { colonnes: COLONNES_ARTICLES_NATURE, filtres: [['article_fournisseur_id', 'in', articles]], tri: ['article_fournisseur_id'] });
+    const naturesLues = !articles.length || ok('natures');
+    if (naturesLues && articles.length) ajouter('rapprochements', TABLE_RAPPROCHEMENTS, { colonnes: COLONNES_RAPPROCHEMENTS, filtres: [['article_fournisseur_id', 'in', articles]], tri: ['article_fournisseur_id'] });
+    const liens = ok('rapprochements');
+    if (liens) {
+      const refs = [...new Set(liens.filter((x) => x.article_fournisseur_id).map((x) => x.article_reference_id).filter(Boolean))];
+      if (refs.length) ajouter('articles_reference', TABLE_ARTICLES_REFERENCE, { colonnes: COLONNES_ARTICLES_REFERENCE, filtres: [['id', 'in', refs]], tri: ['id'] });
+    }
+    if (naturesLues && lignes.some((x) => !x.article_fournisseur_id)) ajouter('liens_articles', VUE_LIENS_ARTICLES, { colonnes: COLONNES_LIENS_ARTICLES, filtres: parFacture, tri: ['facture_id'] });
+  }
+
+  // Les voisines (contrôles « Doublon », « IBAN connu », « Même contenu ») et les factures de test parmi elles.
+  const testsTous = (nom) => ajouter(nom, VUE_FACTURES_TEST, { colonnes: COLONNES_FACTURES_TEST, tri: ['facture_id'] });
+  const marquer = (voisines, nom) => {
+    const t = ok(nom);
+    if (!t) return voisines;
+    const ids = new Set(t.filter((x) => x.facture_id).map((x) => x.facture_id));
+    return voisines.map((a) => (ids.has(a.id) ? { ...a, test: true } : a));
+  };
+  let voisinesLues; // undefined : pas encore connu ; null : liste incomplète ou en échec
+  let memeEnEchec = false;
+  if (siren || (tva && nomCle)) {
+    if (lu('voisines')) {
+      const v = ok('voisines');
+      if (!v) { voisinesLues = null; memeEnEchec = true; } else if (v.length >= LIMITE_HISTORIQUE) voisinesLues = null;
+      else voisinesLues = siren ? v : voisinesMemeTvaUe(v, tva, f.fournisseur);
+    }
+  } else voisinesLues = [];
+  let voisinesContenu;
+  if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {
+    testsTous('tests_voisines');
+    voisinesLues = lu('tests_voisines') ? marquer(voisinesLues, 'tests_voisines') : undefined;
+  }
+  if (siren || tva) voisinesContenu = voisinesLues === undefined && !memeEnEchec ? undefined : memeEnEchec ? null : voisinesLues;
+  else if (!nomCle) voisinesContenu = [];
+  else if (lu('voisines_nom')) { const v = ok('voisines_nom'); voisinesContenu = !v || v.length >= LIMITE_HISTORIQUE ? null : voisinesMemeNom(v, f.fournisseur); }
+  if (Array.isArray(voisinesContenu)) {
+    const avant = candidatsContenu(f, voisinesContenu);
+    if (avant.length) {
+      paquets(avant.map((a) => a.id), PAQUET_LIGNES).forEach((ids, i) => ajouter(`contenu_${i}`, TABLE_LIGNES_FACTURE, { colonnes: COLONNES_LIGNES_CONTENU, filtres: [['facture_id', 'in', ids]], tri: ['facture_id', 'position'] }));
+      testsTous('tests_contenu');
+    }
+  }
+
+  // Les IBAN reconnus : leurs factures d'origine (statut), puis les factures de test.
+  const reconnus = ok('ibans');
+  if (reconnus && reconnus.length) {
+    const ids = [...new Set(reconnus.map((l) => l.facture_id).filter(Boolean))];
+    const noms = paquets(ids, PAQUET_ORIGINES_IBAN).map((paquet, i) => {
+      ajouter(`origines_${i}`, TABLE_FACTURES, { colonnes: COLONNES_ORIGINES_IBAN, filtres: [['id', 'in', paquet]], tri: ['id'] });
+      return `origines_${i}`;
+    });
+    if (noms.every((n) => ok(n))) testsTous('tests_ibans');
+  }
+
+  // Le contrôle du prix (lirePrix) : dépassements → négociations de leurs articles → négociations de la facture → lettres des fournisseurs.
+  planPrix(fid, ajouter, ok, lu);
+  return aFaire(toutes, R);
+}
+
+/** La chaîne du contrôle du prix (ajoute ses lectures au fur et à mesure). Rend vrai quand elle est finie. */
+function planPrix(fid, ajouter, ok, lu) {
+  if (!lu('depassements')) return false;
+  const depassements = (ok('depassements') ?? []).map(enDepassement).filter(Boolean);
+  let discussions = [];
+  if (depassements.length) {
+    const ids = propres(depassements.map((x) => x.article_fournisseur_id));
+    if (ids.length) {
+      const filtres = [['article_fournisseur_id', 'in', ids]];
+      ajouter('discussions_articles', VUE_DISCUSSIONS, { colonnes: COLONNES_DISCUSSIONS, filtres, tri: ['decision_id'] });
+      ajouter('suivis_articles', VUE_DISCUSSIONS_SUIVI, { colonnes: COLONNES_SUIVI, filtres, tri: ['decision_id'] });
+      if (!lu('discussions_articles') || !lu('suivis_articles')) return false;
+      const l = ok('discussions_articles');
+      discussions = l ? avecSuivis(l, suivisDeLignes(ok('suivis_articles') ?? [])).map(enDiscussion).filter(Boolean) : [];
+    }
+  }
+  if (!lu('discussions_facture') || !lu('suivis_facture')) return false;
+  const lf = ok('discussions_facture');
+  let negociations = [];
+  if (lf) {
+    const discussionsFacture = avecSuivis(lf, suivisDeLignes(ok('suivis_facture') ?? [])).map(enDiscussion).filter(Boolean);
+    const petits = petitsBandeaux(discussionsFacture, bandeauxFacture(depassements, discussions, fid), []);
+    const decisions = propres(petits.map((x) => x.discussion.decision_id));
+    if (decisions.length) {
+      ajouter('negociations', VUE_NEGOCIATIONS, { colonnes: COLONNES_DECISIONS_ECRAN, filtres: [['decision_id', 'in', decisions]], tri: ['decision_id'] });
+      if (!lu('negociations')) return false;
+      negociations = ok('negociations') ?? [];
+    }
+  }
+  const presents = [...depassements, ...negociations].filter((x) => x.fournisseur_id);
+  if (presents.length) ajouter('lettres', VUE_FACTURES_FOURNISSEURS, { colonnes: COLONNES_FACTURES_LETTRES, tri: TRI_FACTURES_LETTRES });
+  return true;
+}
+
+/** Seulement les lectures pas encore faites (nom absent des résultats). */
+const aFaire = (toutes, R) => toutes.filter((d) => !R.has(d.nom));
+
+/** Clé d'une lecture pour reconnaître deux descripteurs identiques (table + options telles quelles). */
+export const cleSimple = (table, options) => JSON.stringify([table, options]);
+
+/**
+ * Joue le plan jusqu'au bout (liste vide, TOURS_MAX tours au plus) avec `client.lire(table, options)` → { lignes, tronque }. Deux descripteurs identiques : la requête n'est faite
+ * qu'UNE fois, son résultat est rendu autant de fois que le plan le compte. Une lecture en échec (vue absente, panne, refus) ou coupée (`tronque`) est OMISE : la page la refait
+ * elle-même. Rend { lectures: [{ table, options, lignes }], rendues, omises, facture: 'ok' | 'introuvable' | 'echec' }.
+ * Options : `continuer()` (faux = aucun tour de plus ne part), `lecturesMax` (au-delà, les descripteurs suivants sont omis), `etape` (le plan : remplacé dans les tests).
+ * Utilisée par le serveur (page-facture.js), par le chargement de fond de l'écran (page-rapide.js) et par les faux réseaux des tests.
+ */
+export async function jouerPlan(client, factureId, { continuer = () => true, lecturesMax = Infinity, etape = etapeSuivante, refus = null } = {}) {
+  const resultats = new Map();
+  const parCle = new Map();
+  const sortie = [];
+  let comptees = 0;
+  let omises = 0;
+  for (let tour = 0; tour < TOURS_MAX; tour += 1) {
+    const descripteurs = etape(factureId, resultats);
+    if (!descripteurs.length || !continuer()) break;
+    const places = descripteurs.map((d) => {
+      comptees += 1;
+      if (comptees > lecturesMax) return null;
+      const options = optionsDe(d);
+      const cle = cleSimple(d.table, options);
+      if (!parCle.has(cle)) {
+        parCle.set(cle, Promise.resolve().then(() => client.lire(d.table, optionsDe(d))).then(
+          (r) => (r && !r.tronque && Array.isArray(r.lignes) ? { lignes: r.lignes } : { echec: true }),
+          (e) => ({ echec: true, refus: refus ? refus(e) : null }),
+        ));
+      }
+      return { d, options, promesse: parCle.get(cle) };
+    });
+    const lus = await Promise.all(places.map((p) => (p ? p.promesse : Promise.resolve({ echec: true }))));
+    places.forEach((p, i) => {
+      const r = lus[i];
+      const d = descripteurs[i];
+      resultats.set(d.nom, r);
+      if (!p || r.echec) {
+        omises += 1;
+        if (p && r.refus) sortie.push({ table: d.table, options: p.options, erreur: r.refus }); // `refus` (navigateur seulement) : un refus définitif est gardé pour l'instantané
+        return;
+      }
+      sortie.push({ table: d.table, options: p.options, lignes: r.lignes });
+    });
+  }
+  const f = resultats.get('facture');
+  return { lectures: sortie, rendues: sortie.filter((l) => l.lignes).length, omises, facture: !f || f.echec ? 'echec' : f.lignes.length ? 'ok' : 'introuvable' };
+}

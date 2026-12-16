@@ -15,9 +15,10 @@ import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
-import { marquerAttenteLecture } from './logique.js';
+import { marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN } from './logique.js';
 
-export const TABLE_FACTURES = 'factures';
+// PERF1 · P5 : les tables et colonnes lues par la page d'une facture vivent dans logique.js (lu aussi par le serveur) ; réexportées ici telles quelles.
+export { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS };
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
 export const COLONNES_FACTURES = ['id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par', 'created_at',
   'extraction_erreur', 'acceptee_malgre_alerte', 'type_document', 'fournisseur_siren', 'numero_normalise', 'iban_normalise', 'lignes_etat', 'lignes_somme_ht', 'archivee_le',
@@ -25,19 +26,12 @@ export const COLONNES_FACTURES = ['id', 'fournisseur', 'numero', 'date_facture',
 export const COLONNES_ANALYSES = ['id', 'extraction'];
 /** Colonnes de la pile « Valider à la suite » (pile.js) : juste de quoi ordonner les factures à valider. */
 export const COLONNES_PILE = ['id', 'statut', 'archivee_le', 'created_at'];
-export const TABLE_CHANTIERS = 'chantiers';
 export const COLONNES_CHANTIERS = ['id', 'nom'];
-export const TABLE_AGENCES = 'etablissements_fournisseur';
 export const COLONNES_AGENCES = ['id', 'siret', 'fournisseur_id'];
 /** Fiches fournisseurs : seulement pour regrouper le filtre « Fournisseur » par fiche (A38, 29/11/2026). Affichage et filtrage seulement : rien n'est écrit. */
 export const TABLE_FICHES_FOURNISSEURS = 'fournisseurs';
 export const COLONNES_FICHES_FOURNISSEURS = ['id', 'siren', 'nom'];
-export const TABLE_LIGNES = 'lignes_facture';
 export const COLONNES_LIGNES = ['facture_id', 'position'];
-/** « Même contenu » (13/12/2026) : ce qu'il faut lire des lignes des factures à comparer (référence, quantité, montant), jamais celles de tout l'historique. */
-export const COLONNES_LIGNES_CONTENU = ['facture_id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'montant_ht', 'prix_unitaire_ht'];
-/** Nombre d'identifiants de factures par requête pour compter les lignes (l'adresse de la requête reste courte). */
-export const PAQUET_LIGNES = 80;
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
@@ -235,9 +229,7 @@ export function creerDonnees({ client, actions }) {
 // son SIREN affiché (correction à la main comprise), sinon son n° de TVA de l'UE.
 // Base sans la vue (093 pas installée), Supabase, refus ou lecture coupée : liste vide, comportement d'avant, jamais une erreur levée. Écriture : jamais ici (les deux portes
 // reconnaitre_iban et retirer_iban_reconnu sont appelées par l'écran, A2-3). Le serveur (functions/src/base/assistant-achats.js) lit la même vue avec les mêmes règles.
-export const VUE_IBANS_RECONNUS = 'v_ibans_reconnus';
-export const COLONNES_VUE_RECONNUS = ['id', 'fournisseur_siren', 'fournisseur_tva_ue', 'iban_normalise', 'facture_id', 'cree_le', 'cree_par', 'par_ou'];
-const PAQUET = 100;
+const PAQUET = PAQUET_ORIGINES_IBAN;
 
 /** Les lignes brutes de la vue pour tout l'espace, ou pour UN fournisseur (`cle` : { siren } ou { tvaUe }) ; [] si la lecture est impossible ou coupée (jamais d'erreur levée). */
 export async function lireLignesReconnues(c, cle = null) {
@@ -255,7 +247,7 @@ async function lireOrigines(c, lignes) {
   try {
     const origines = new Map();
     for (let i = 0; i < ids.length; i += PAQUET) {
-      const r = await c.lire('factures', { colonnes: ['id', 'statut'], filtres: [['id', 'in', ids.slice(i, i + PAQUET)]], tri: ['id'] });
+      const r = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_ORIGINES_IBAN, filtres: [['id', 'in', ids.slice(i, i + PAQUET)]], tri: ['id'] });
       if (r.tronque) return null;
       for (const f of r.lignes) origines.set(f.id, { statut: f.statut, test: false });
     }

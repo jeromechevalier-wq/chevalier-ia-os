@@ -6,7 +6,7 @@ import { h, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { vueAbsente } from '../achatscommun/negociations-donnees.js';
 import {
-  VUE_HISTORIQUE_FACTURE, VUE_HISTORIQUE_TOTAL, COLONNES_HISTORIQUE_FACTURE, COLONNES_HISTORIQUE_TOTAL, evenementsHistorique, totalHistorique, ligneHistorique, ligneTotal, resumeHistorique,
+  VUE_HISTORIQUE_FACTURE, VUE_HISTORIQUE_TOTAL, COLONNES_HISTORIQUE_FACTURE, COLONNES_HISTORIQUE_TOTAL, TRI_HISTORIQUE_FACTURE, evenementsHistorique, totalHistorique, ligneHistorique, ligneTotal, resumeHistorique,
   dateHistorique, PHRASE_AUCUNE_LECTURE, PHRASE_HISTORIQUE_FACTURE_ABSENT, PHRASE_HISTORIQUE_FACTURE_PANNE,
 } from './historique-facture-logique.js';
 
@@ -20,7 +20,7 @@ export const TITRE_HISTORIQUE = 'Historique';
  */
 export async function lireHistoriqueFacture(client, factureId) {
   try {
-    const ev = await client.lire(VUE_HISTORIQUE_FACTURE, { colonnes: [...COLONNES_HISTORIQUE_FACTURE], filtres: [['facture_id', 'eq', factureId]], tri: [{ col: 'quand', asc: false }, { col: 'rang', asc: false }] });
+    const ev = await client.lire(VUE_HISTORIQUE_FACTURE, { colonnes: [...COLONNES_HISTORIQUE_FACTURE], filtres: [['facture_id', 'eq', factureId]], tri: TRI_HISTORIQUE_FACTURE.map((t) => ({ ...t })) });
     if (ev?.tronque) throw new Error(ev.message || 'Historique incomplet');
     const to = await client.lire(VUE_HISTORIQUE_TOTAL, { colonnes: [...COLONNES_HISTORIQUE_TOTAL], filtres: [['facture_id', 'eq', factureId]], tri: ['facture_id'] });
     const evenements = evenementsHistorique(ev?.lignes);

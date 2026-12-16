@@ -45,14 +45,14 @@ const lignesTable = ({ sansAValider = false, retouches = {}, toutesAValider = fa
 /**
  * Faux réseau posé AVANT le chargement : lectures filtrées comme le ferait la base, stockage, tickets, webhook de validation et actions métier (rouvrir, revoquer_iban, creer_agence, modifier_chantier, creer_chantier),
  * et la porte de la base (/action/iban_exact, /action/iban_faux, /action/iban_change : les gestes IBAN, PR A15-2). `ibansFaux` : la table des IBAN faux (absente par défaut : 404).
- * `options` : { toutesAValider (les 8 factures « à valider » de la liste, pas seulement 3), sansAValider, decideesCeMois (h1 acceptée et h2 refusée « maintenant »), fournisseursEnPanne, retouches ({ idFacture: champs remplacés }), ibans }. Les décisions sont datées de l'instant du test (bilan du jour).
+ * `options` (PERF1 · P5 : `pageFacture`, absent = l'écran ne demande jamais l'action) : { toutesAValider (les 8 factures « à valider » de la liste, pas seulement 3), sansAValider, decideesCeMois (h1 acceptée et h2 refusée « maintenant »), fournisseursEnPanne, retouches ({ idFacture: champs remplacés }), ibans }. Les décisions sont datées de l'instant du test (bilan du jour).
  * Pendant le test : `window.__faux.fournisseursEnPanne` / `chantiersEnPanne` (pannes), et `retenir` / `lacher` (une réponse retenue le temps de regarder l'écran qui attend).
  */
 export async function poserFauxReseau(page, options = {}) {
   await poserFauxPreferences(page); // PR P8 : la fausse porte des préférences (aucune préférence enregistrée)
-  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout, negociation, affectation }) => {
+  await page.addInitScript(({ factures, chantiers, agences, fournisseurs, articles, ibans, ibansFaux, lignesA1, decideesCeMois, fournisseursEnPanne, modeEmploi, references, emailAbsent, ibansSaisis, etatsSaisis, surcout, negociation, affectation, pageFacture }) => {
     const maintenant = () => new Date().toISOString();
-    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, surcout: surcout ? structuredClone(surcout) : null, negociation: negociation ? structuredClone(negociation) : null };
+    const faux = { factures: structuredClone(factures), chantiers: structuredClone(chantiers), agences: structuredClone(agences), fournisseurs: structuredClone(fournisseurs), articles, ibans: structuredClone(ibans), ibansFaux: ibansFaux ? structuredClone(ibansFaux) : null, references: structuredClone(references), fournisseursEnPanne, chantiersEnPanne: false, attentes: [], ibansSaisis: structuredClone(ibansSaisis ?? []), etatsSaisis: etatsSaisis ? structuredClone(etatsSaisis) : null, surcout: surcout ? structuredClone(surcout) : null, negociation: negociation ? structuredClone(negociation) : null, pageFacture };
     if (decideesCeMois) for (const f of faux.factures) {
       if (f.id === 'h1') Object.assign(f, { date_decision: maintenant(), created_at: new Date(Date.now() - 24 * 3600 * 1000).toISOString() });
       if (f.id === 'h2') Object.assign(f, { date_decision: maintenant(), archivee_le: null });
@@ -75,6 +75,24 @@ export async function poserFauxReseau(page, options = {}) {
       if (pref) return pref;
       const corps = init.body && typeof init.body === 'string' ? JSON.parse(init.body) : null;
       if (!init.interne) window.__appels.push({ methode: init.method, chemin: u.pathname, corps, id: u.searchParams.get('id') });
+      // PERF1 · P5 : l'action de lecture de la page d'une facture (`pageFacture` : true = la porte la connaît ; false = 404 ; 'panne' = 500 ; 'lent' = 6 s). Elle joue le MÊME plan
+      // (js/modules/achatsfactures/lectures-page.js, importé dans la page) contre les fausses tables de ce fichier, par des lectures internes jamais notées dans __appels.
+      if (u.pathname === '/action/page_facture' && init.method === 'POST' && !init.interne) {
+        const mode = window.__faux.pageFacture;
+        if (mode === 'panne') return rep({ code: 'erreur_base', message: 'La base a un souci, réessaie dans un instant.' }, 500);
+        if (mode !== true && mode !== 'lent') return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
+        if (mode === 'lent') await new Promise((ok) => { setTimeout(ok, 6000); });
+        if (!window.__clientPageFacture) {
+          const [{ creerClient }] = await Promise.all([import('/js/os/supabase.js')]);
+          const interne = (url2, init2 = {}) => fetchImpl(url2, { ...init2, interne: true });
+          window.__clientPageFacture = creerClient({ lireConnexion: () => ({ adresseBase: u.origin, clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: {} }),
+            obtenirBadge: async () => ({ jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } }), fetchImpl: interne });
+        }
+        const { jouerPlan } = await import('/js/modules/achatsfactures/lectures-page.js');
+        const j = await jouerPlan(window.__clientPageFacture, corps.facture_id);
+        window.__faux.pageFactureRendues = (window.__faux.pageFactureRendues ?? 0) + j.rendues;
+        return rep({ ok: true, lectures: j.lectures });
+      }
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
       const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
@@ -104,6 +122,7 @@ export async function poserFauxReseau(page, options = {}) {
       }
       if (u.pathname === '/rest/v1/articles_reference') return faux.referencesEnPanne ? rep({ message: 'panne' }, 500) : liste(faux.references); // `faux.referencesEnPanne` : liste illisible
       if (u.pathname === '/rest/v1/articles_fournisseur') return liste(faux.articles);
+      if (faux.pageFacture !== undefined && u.pathname === '/rest/v1/rapprochements_articles') return liste([]); // PERF1 · P5 : la table des rangements (vide), seulement pour les tests de l'appel unique
       if (u.pathname === '/rest/v1/courriels_recus') return liste([]);
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1 : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste(faux.ibans);
@@ -216,7 +235,7 @@ export async function poserFauxReseau(page, options = {}) {
       }
       return rep({ message: 'inconnu' }, 404);
     };
-    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, negociation: null, affectation: false, ...options });
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, ...(pageFacture === undefined ? {} : { pageFacture: true }) };
+  }, { factures: lignesTable(options), chantiers: CHANTIERS, agences: AGENCES, fournisseurs: FOURNISSEURS, articles: ARTICLES, ibans: IBANS, ibansFaux: null, lignesA1: LIGNES_A1, decideesCeMois: false, fournisseursEnPanne: false, modeEmploi: null, references: REFERENCES, emailAbsent: false, ibansSaisis: [], etatsSaisis: null, surcout: null, negociation: null, affectation: false, pageFacture: undefined, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }

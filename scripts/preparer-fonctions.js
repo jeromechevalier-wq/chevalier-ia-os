@@ -207,11 +207,14 @@ console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js,
 // un import À LA DEMANDE (`import('…')`) hors de js/modules/ (la couche d'accès du navigateur) n'est pas copié : le serveur donne toujours son client, il n'est donc jamais chargé.
 // PAS vers la plateforme clients (functions/src/base/ n'y existe pas : pas de Cloud SQL ; basePorte est réservée, RESERVEES_JEROME).
 const ENTREES_COMPTEURS_MENU = ['achatsfactures/compteur-menu.js', 'achatsarticles/compteur-menu.js', 'achatscommun/periode-base.js', 'achatscommun/statuts-fournisseurs.js', 'courrier/compteur-menu.js'];
+// PERF1 · P5 (16/12/2026) : le plan de lectures de la page d'une facture (action `page_facture`, functions/src/base/page-facture.js), copié de la même façon et avec le même
+// contrôle d'imports : le serveur joue EXACTEMENT les lectures de l'écran, sans copie à la main.
+const ENTREES_PAGE_FACTURE = ['achatsfactures/lectures-page.js'];
 const IMPORTS_DEMANDE_PERMIS = ['../../os/acces-base.js', '../../os/badges.js'];
 const dossierModules = join(racine, 'js', 'modules');
 const destinationModules = join(destination, 'modules');
 rmSync(destinationModules, { recursive: true, force: true });
-const aCopier = [...ENTREES_COMPTEURS_MENU];
+const aCopier = [...ENTREES_COMPTEURS_MENU, ...ENTREES_PAGE_FACTURE];
 const copies = new Set();
 while (aCopier.length) {
   const rel = aCopier.pop();
@@ -230,7 +233,7 @@ while (aCopier.length) {
   mkdirSync(join(destinationModules, dirname(rel)), { recursive: true });
   writeFileSync(join(destinationModules, rel), texte);
 }
-console.log(`functions/partage/modules/ mis à jour (${copies.size} fichiers de js/modules/ copiés tels quels pour les compteurs du menu)`);
+console.log(`functions/partage/modules/ mis à jour (${copies.size} fichiers de js/modules/ copiés tels quels pour les compteurs du menu et la page d'une facture)`);
 
 // Le même serveur tourne aussi sur la plateforme clients (projet chevalier-ia-app, codebase « plateforme ») : on y copie le code du serveur tel quel, à côté de ses fonctions.
 // Le déploiement n'envoie que le dossier functions-plateforme/ ; les imports relatifs (../../partage/…) restent valables dans la copie. Dossier ignoré par git.

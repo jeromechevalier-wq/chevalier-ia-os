@@ -48,6 +48,8 @@ import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } fro
 // AF3b (16/12/2026) : l'étape « Chantiers » (ronds, toute la facture, bon par bon), dans ses propres fichiers.
 import { creerEtapeChantiers } from './affectation-etape.js';
 import { creerDonneesAffectation } from './affectation-donnees.js';
+// PERF1 · P5 : la page d'une facture vite (réserve de lectures, appel unique, instantané, chargement qui survit à l'écran) : page-rapide.js.
+import { creerPageRapide } from './page-rapide.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
@@ -193,7 +195,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (message) toast(message, { type: 'erreur', duree: DUREE_MESSAGE });
     surPerimee();
   }
-  const donnees = () => creerDonneesExaminer({ client: clientBase(), actions: actionsBase() });
+  const rapide = creerPageRapide(factureId, { clientBase, sousOuvert: options.sousOuvert, peutRedessiner: () => !occupe && !saisieEnCours(racine) && !corrections.enSaisie(),
+    redessiner: () => { if (vivant) void charger(true); }, enEchec: () => { if (vivant && d) { peutEtreAncienne = true; rendre(); } } });
+  const donnees = () => creerDonneesExaminer({ client: rapide.client(clientBase()), actions: actionsBase() });
   // M16 : corriger à la main ce qui a été lu (crayons, saisie, avertissements, historique : corrections.js). Après chaque écriture la fiche est relue.
   const corrections = creerCorrections({
     d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => charger(true), rouvrir: () => { void rouvrir(); },
@@ -204,11 +208,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     surSirenCorrige: () => { if (agenceDevinee) { choixAgence = null; agenceDevinee = false; } },
   });
   // Brique A (105) : le bloc « Historique » (arrivée, lectures de l'IA, modèle, coût), lu à part de la facture : une panne ne bloque jamais la fiche.
-  const historique = creerHistoriqueFacture({ client: () => clientBase() });
+  const historique = creerHistoriqueFacture({ client: () => rapide.client(clientBase()) });
   // AF3b : l'étape « Chantiers », lue à part de la facture (une panne ne bloque jamais la fiche). Sur une base sans la migration 100, la fiche reste celle d'avant.
   // `reprise` : le chantier d'avant la réouverture (068) est proposé sous « Toute la facture » (« Reprendre »), au lieu d'être posé dans un champ.
   const etape = creerEtapeChantiers({
-    donnees: () => creerDonneesAffectation({ client: clientBase(), actions: actionsBase() }), redessiner: () => { if (lecture === 'ok' && d) rendre(); },
+    donnees: () => creerDonneesAffectation({ client: rapide.client(clientBase()), actions: actionsBase() }), redessiner: () => { if (lecture === 'ok' && d) rendre(); },
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
   });
   // Courrier V1, PR 8 (critère 8.9) : le navigateur « ‹ N sur M › » est le SEUL ajout de cet écran (option `navigateur` : lecture de la liste des factures à valider, navigateur.js).
@@ -231,13 +235,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const retour = sansRetour ? null : h('a', { class: 'bouton-icone retour-liste', href: lien('achatsfactures/liste'), 'aria-label': 'Retour aux factures', dataset: { action: 'retour-liste' } }, icone('chevron-left', { taille: 18 }));
 
   // ------------------------------------------------------------ lecture
-  async function verifier(forcer = false) {
-    etatAcces = 'chargement'; lecture = 'chargement'; rendre();
+  async function verifier(forcer = false, enArrierePlan = false) {
+    if (!enArrierePlan) { etatAcces = 'chargement'; lecture = 'chargement'; rendre(); }
     let etat = 'illisible';
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     etatAcces = etat;
-    if (etat === 'connecte') await charger(false); else rendre();
+    if (etat === 'connecte') await charger(enArrierePlan); else rendre();
   }
 
   /** Lit la facture (obligatoire), puis le reste (facultatif : un échec rend le contrôle concerné « non vérifié », jamais vert). `silencieux` : relecture après une écriture.
@@ -262,6 +266,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function lirePage(silencieux, ecrit = null, { attendrePrix = false } = {}) {
     const n = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
+    await rapide.avantLecture();
+    if (!vivant || n !== numeroLecture) return;
     const dn = donnees();
     let f;
     let etatCorrection = null;
@@ -271,6 +277,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         if (!f || ecrit.attendu(f)) break;
         await attendre(ms);
         if (!vivant || n !== numeroLecture) return;
+        rapide.jeter();
         f = await dn.lireFacture(factureId);
       }
       etatCorrection = f?.etatCorrection ?? null;
@@ -348,6 +355,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = true; }
     }
     rendre();
+    rapide.ranger();
     void chargerNavigateur();
   }
 
@@ -1043,9 +1051,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     corrections.apresDessin(racine);
   }
 
-  rendre();
-  void verifier(false);
-  const arreter = () => { vivant = false; suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
+  const instant = rapide.retourImmediat();
+  if (!instant) rendre();
+  void verifier(false, instant);
+  const arreter = () => { vivant = false; rapide.arreter(); suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };

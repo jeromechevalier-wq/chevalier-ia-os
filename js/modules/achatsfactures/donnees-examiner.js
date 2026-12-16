@@ -15,28 +15,19 @@ import { estBaseSupabase } from '../achatscommun/base-supabase.js';
 import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste, noterSuivi as noterSuiviGeste } from '../achatscommun/a-negocier-donnees.js';
 import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
+import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE,
+  COLONNES_CHANTIER_NOM, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS, TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE,
+  VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES } from './logique.js';
+import { voisinesMemeTvaUe, voisinesMemeNom } from './lectures-page.js';
 
-export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
-  'fichier_path', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
-  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par'];
-export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'montant_ht', 'type_document', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
-export const COLONNES_CHANTIERS_EXAMINER = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
-export const COLONNES_AGENCES_EXAMINER = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
-export const TABLE_FOURNISSEURS = 'fournisseurs';
-export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
-export const TABLE_LIGNES_FACTURE = 'lignes_facture';
-// Négociation des hausses, partie 2 (02/12/2026) : `id` = l'identifiant de la ligne, pour retrouver celles qui dépassent le prix de référence (prix en rouge).
-export const COLONNES_LIGNE = ['id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
-export const VUE_REPRISE = 'v_reprise_reouverture';
-export const COLONNES_REPRISE = ['facture_id', 'chantier_id', 'etablissement_id'];
+// PERF1 · P5 : les tables et colonnes lues par la page vivent dans logique.js (lu aussi par le serveur, action `page_facture`) ; réexportées ici telles quelles.
+export { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE };
 export const DOSSIER_PDF = 'factures';
 export const SECONDES_LIEN_PDF = 600;
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
-/** N° de TVA de l'UE d'une analyse, null s'il n'y en a pas ou si l'analyse est illisible. */
-const tvaUeSure = (e) => { try { return tvaUeDe({ fournisseur: e?.fournisseur }) ?? null; } catch { return null; } };
 
 export function creerDonneesExaminer({ client, actions }) {
   /** Une facture par son identifiant (null si introuvable), avec le nom de son chantier (jointure refaite ici). Lève une erreur si la lecture échoue. */
@@ -50,7 +41,7 @@ export function creerDonneesExaminer({ client, actions }) {
     const f = factureAffichee(r.lignes[0], correction);
     let chantiers = null;
     if (f.chantier_id) {
-      try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: ['id', 'nom'], filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
+      try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIER_NOM, filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
     }
     const { liste: [lue] } = await marquerAttenteLecture([{ ...f, archivee_le: f.archivee_le ?? null, chantiers }], actions);
     // Non énumérable : la facture garde la même forme qu'avant pour tous ses autres lecteurs.
@@ -72,15 +63,14 @@ export function creerDonneesExaminer({ client, actions }) {
     if (!cleNomFournisseur(nom)) return [];
     const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: [...COLONNES_LIEES, 'extraction'], filtres: [['fournisseur', 'ilike', String(nom)], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 });
     if (r.tronque || r.lignes.length >= LIMITE_HISTORIQUE) return null;
-    return r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cleNomFournisseur(nom) && [tva, null].includes(tvaUeSure(a.extraction))).map(({ extraction: e, ...a }) => (tvaUeSure(e) ? { ...a, tva_ue: tva } : a));
+    return voisinesMemeTvaUe(r.lignes, tva, nom);
   }
 
   /** « Même contenu » : les autres factures d'un fournisseur SANS SIREN, de même nom (majuscules et espaces mis à part) ; seulement celles qui n'ont pas non plus de SIREN. Null si la liste est incomplète ; lève une erreur si la lecture échoue. */
   async function listerMemeNom(nom, sauf) {
     const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_LIEES, filtres: [['fournisseur', 'ilike', String(nom)], ['id', 'neq', sauf]], tri: ['id'], tailleLot: LIMITE_HISTORIQUE, pagesMax: 1 }); // exact, sans joker : « _ » reste un joker de la base, la clé exacte est refaite dessous
     if (r.tronque || r.lignes.length >= LIMITE_HISTORIQUE) return null;
-    const cle = cleNomFournisseur(nom);
-    return r.lignes.filter((a) => !a.fournisseur_siren && cleNomFournisseur(a.fournisseur) === cle);
+    return voisinesMemeNom(r.lignes, nom);
   }
 
   /** « Même contenu » : les lignes (référence, quantité, montant) de ces factures, par paquets. Renvoie Map(identifiant → lignes) ; lève une erreur si la lecture échoue ou est coupée. */
@@ -137,12 +127,12 @@ export function creerDonneesExaminer({ client, actions }) {
     try {
       const c = valeur(client);
       if (estBaseSupabase(c)) return { etat: 'absente', parLigne: new Map() };
-      const l = await c.lire(TABLE_LIGNES_FACTURE, { colonnes: ['id', 'article_fournisseur_id'], filtres: [['facture_id', 'eq', factureId]], tri: ['position'] });
+      const l = await c.lire(TABLE_LIGNES_FACTURE, { colonnes: COLONNES_LIGNES_ARTICLES, filtres: [['facture_id', 'eq', factureId]], tri: ['position'] });
       const lignes = (l.lignes ?? []).filter((x) => x.id);
       const articles = [...new Set(lignes.map((x) => x.article_fournisseur_id).filter(Boolean))];
       const parArticle = new Map();
       if (articles.length) {
-        const n = await c.lire('v_articles_nature', { colonnes: ['article_fournisseur_id', 'nature', 'origine', 'raison'], filtres: [['article_fournisseur_id', 'in', articles]], tri: ['article_fournisseur_id'] });
+        const n = await c.lire(VUE_ARTICLES_NATURE, { colonnes: COLONNES_ARTICLES_NATURE, filtres: [['article_fournisseur_id', 'in', articles]], tri: ['article_fournisseur_id'] });
         for (const x of n.lignes ?? []) parArticle.set(x.article_fournisseur_id, x);
       }
       const rapproches = await lireRapprochements(c, articles);
@@ -165,7 +155,7 @@ export function creerDonneesExaminer({ client, actions }) {
    */
   async function lireRaisonLiens(c, factureId) {
     try {
-      const r = await c.lire('v_factures_liens_articles', { colonnes: ['facture_id', 'lignes', 'lignes_reliees', 'lignes_non_reliees', 'raison'], filtres: [['facture_id', 'eq', factureId]], tri: ['facture_id'] });
+      const r = await c.lire(VUE_LIENS_ARTICLES, { colonnes: COLONNES_LIENS_ARTICLES, filtres: [['facture_id', 'eq', factureId]], tri: ['facture_id'] });
       const raison = (r.lignes ?? [])[0]?.raison;
       return typeof raison === 'string' && raison ? raison : null;
     } catch (e) {
@@ -177,13 +167,13 @@ export function creerDonneesExaminer({ client, actions }) {
   async function lireRapprochements(c, articles) {
     if (!articles.length) return new Map();
     try {
-      const r = await c.lire('rapprochements_articles', { colonnes: ['article_fournisseur_id', 'article_reference_id'], filtres: [['article_fournisseur_id', 'in', articles]], tri: ['article_fournisseur_id'] });
+      const r = await c.lire(TABLE_RAPPROCHEMENTS, { colonnes: COLONNES_RAPPROCHEMENTS, filtres: [['article_fournisseur_id', 'in', articles]], tri: ['article_fournisseur_id'] });
       const liens = (r.lignes ?? []).filter((x) => x.article_fournisseur_id);
       const refs = [...new Set(liens.map((x) => x.article_reference_id).filter(Boolean))];
       let noms = new Map();
       if (refs.length) {
         try {
-          const a = await c.lire('articles_reference', { colonnes: ['id', 'nom'], filtres: [['id', 'in', refs]], tri: ['id'] });
+          const a = await c.lire(TABLE_ARTICLES_REFERENCE, { colonnes: COLONNES_ARTICLES_REFERENCE, filtres: [['id', 'in', refs]], tri: ['id'] });
           noms = new Map((a.lignes ?? []).map((x) => [x.id, x.nom]));
         } catch (e) { console.warn('Facture : noms des articles internes indisponibles', e?.code ?? e?.message); }
       }

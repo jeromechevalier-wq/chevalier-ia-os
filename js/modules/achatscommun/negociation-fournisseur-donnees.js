@@ -21,9 +21,11 @@ import { attendreNomsCourts } from './noms-courts.js';
 import { vueAbsente } from './negociations-donnees.js';
 import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from './hausses-etat-lecture.js';
 
+import { VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES, TRI_FACTURES_LETTRES } from './contestations-donnees.js';
+
 const acces = () => import('../../os/acces-base.js');
-export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
-export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisseur_id', 'fournisseur', 'date_ref', 'montant_ht']);
+// PERF1 · P5 : la lecture des lettres (table, colonnes, tri) dans contestations-donnees.js (lu aussi par le serveur), réexportée ici telle quelle.
+export { VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES };
 export const TABLE_ARTICLES = 'articles_fournisseur';
 export const VUE_JOURNAL = 'v_journal_negociation';
 export const COLONNES_JOURNAL = Object.freeze(['id', 'decision_id', 'article_fournisseur_id', 'type', 'ecrit_le', 'auteur', 'texte', 'prix_obtenu', 'somme_remboursee', 'date_fin']);
@@ -132,7 +134,7 @@ export async function lireLettresFournisseurs(presents, client) {
   const propres = (presents ?? []).filter((p) => p && p.fournisseur_id);
   try {
     const c = client ?? (await clientParDefaut());
-    const r = await c.lire(VUE_FACTURES_FOURNISSEURS, { colonnes: [...COLONNES_FACTURES_LETTRES], tri: [{ col: 'date_ref', asc: false }, 'facture_id'] });
+    const r = await c.lire(VUE_FACTURES_FOURNISSEURS, { colonnes: [...COLONNES_FACTURES_LETTRES], tri: [...TRI_FACTURES_LETTRES] });
     if (r.tronque) throw new Error('Lecture des dépenses incomplète');
     return { lettres: lettresFournisseurs(r.lignes ?? [], fenetrePeriode(), propres), fiables: true };
   } catch (e) {
