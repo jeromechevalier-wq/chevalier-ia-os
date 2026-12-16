@@ -129,9 +129,11 @@ async function poserFauxReseau(page, options = {}) {
         return liste(r ? [r] : []);
       }
       if (u.pathname === '/rest/v1/courriels_recus') return liste(filtre([courriel], u, ['id']));
-      // 090 (SIA, 13/12/2026) : `window.__naturesE2E` = { nature, raison } pour la ligne 2 (frais ou charge) ; ses lignes reçoivent un identifiant et un article ; « C'est un article » retire la nature.
-      if (u.pathname === '/rest/v1/v_articles_nature') return window.__naturesE2E ? liste([{ article_fournisseur_id: 'art2', nature: window.__naturesE2E.nature, raison: window.__naturesE2E.raison }]) : rep({ message: 'introuvable' }, 404);
-      if (u.pathname === '/action/suggestions_articles' && init.method === 'POST') { const c = JSON.parse(init.body); window.__appels.push({ action: `suggestions_articles:${c.etape}`, ...c }); if (c.etape === 'choisir_nature') window.__naturesE2E = null; return rep({ ok: true, article_id: c.article_id, nature: c.nature, inchange: false }); }
+      // LF-a (16/12/2026) : `window.__naturesE2E` = { nature, origine, raison } de l'article de la ligne 2 ; la vue rend les TROIS articles (aucun filtre sur la nature), les lignes
+      // reçoivent un identifiant et un article ; la case « Article » du crayon écrit le choix d'une personne. `__naturesE2E === null` : lignes reliées, vue illisible.
+      if (u.pathname === '/rest/v1/v_articles_nature') return window.__naturesE2E ? liste([{ article_fournisseur_id: 'art1', nature: 'article', origine: null, raison: null }, { article_fournisseur_id: 'art2', ...window.__naturesE2E },
+        { article_fournisseur_id: 'art3', nature: 'article', origine: null, raison: null }]) : rep({ message: 'introuvable' }, 404);
+      if (u.pathname === '/action/suggestions_articles' && init.method === 'POST') { const c = JSON.parse(init.body); window.__appels.push({ action: `suggestions_articles:${c.etape}`, ...c }); if (c.etape === 'choisir_nature') window.__naturesE2E = { nature: c.nature, origine: 'personne', raison: null }; return rep({ ok: true, article_id: c.article_id, nature: c.nature, inchange: false }); }
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1.map((l) => (window.__naturesE2E !== undefined ? { ...l, id: `l${l.position}`, article_fournisseur_id: `art${l.position}` } : l)) : []);
       if (u.pathname === '/rest/v1/ibans_confirmes') return liste([]);
       if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFauxEnPanne) return rep({ message: 'panne' }, 500); // A80 N3 : lecture en panne
@@ -207,48 +209,52 @@ async function attendreTiretInfo(zone, bulle, nombre = 1) {
     await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
   }
 }
-test('SIA-6 une ligne de frais le dit (« Frais » + ⓘ avec la raison) et un seul bouton « C\'est un article » la remet dans les articles ; la ligne compte toujours dans la facture', async ({ page }, info) => {
-  await page.addInitScript(() => { window.__naturesE2E = { nature: 'frais', raison: 'frais de port' }; });
+/** LF-a : mots de stockage jamais montrés (mots ENTIERS, lettres accentuées comprises : « Chargement » ne compte pas). */
+const MOTS_CACHES = /(?<!\p{L})(frais|charges?)(?!\p{L})/iu;
+test('SIA-6 (LF-a A-1) les lignes d\'article portent l\'étiquette grise « Article » ; la ligne qui n\'en est pas un n\'a rien (ni « Frais », ni ⓘ, ni bouton) et compte toujours dans la facture', async ({ page }, info) => {
+  await page.addInitScript(() => { window.__naturesE2E = { nature: 'frais', origine: 'regle', raison: 'libellé de frais : « port »' }; });
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
   const lignes = bloc(page, 'lignes');
   await expect(lignes.locator('tbody tr')).toHaveCount(3); // la ligne reste sur sa facture, comptée dans le total
-  const etiquette = lignes.locator('[data-role="nature-ligne"]');
-  await expect(etiquette).toHaveCount(1);
-  await expect(etiquette).toContainText('Frais');
-  await expect(etiquette.locator('[data-action="cest-un-article"]')).toHaveText('C’est un article');
-  await etiquette.locator('.icone-info, button[aria-label]').first().click();
-  await expect(page.getByText('Cette ligne n’est pas un article à rapprocher : frais de port. Elle compte dans le total de la facture.')).toBeVisible();
-  await capturer(page, info, 'SIA-6-ligne-de-frais');
-  await page.keyboard.press('Escape');
-  await etiquette.locator('[data-action="cest-un-article"]').click();
-  await expect(lignes.locator('[data-role="nature-ligne"]')).toHaveCount(0);
-  expect((await page.evaluate(() => window.__appels)).filter((a) => a.action === 'suggestions_articles:choisir_nature')).toEqual([{ action: 'suggestions_articles:choisir_nature', etape: 'choisir_nature', article_id: 'art2', nature: 'article' }]);
+  await expect(lignes.locator('[data-role="etiquette-article"]')).toHaveCount(2);
+  await expect(lignes.locator('tbody tr[data-ligne="1"] [data-role="etiquette-article"]')).toHaveText('Article');
+  await expect(lignes.locator('tbody tr[data-ligne="3"] [data-role="etiquette-article"]')).toHaveText('Article');
+  await expect(lignes.locator('tbody tr[data-ligne="2"] [data-role="etiquette-article"]')).toHaveCount(0);
+  await expect(lignes.locator('[data-role="nature-ligne"], [data-action="cest-un-article"], [data-role="etat-etiquettes"]')).toHaveCount(0);
+  expect(await lignes.innerText()).not.toMatch(MOTS_CACHES);
+  await capturer(page, info, 'SIA-6-etiquette-article');
 });
 
-test('SIA-6b (relecture I6) sur une facture archivée, la ligne de frais garde son bouton « C\'est un article » : un faux frais peut toujours être remis dans les articles', async ({ page }, info) => {
-  await page.addInitScript(() => { window.__naturesE2E = { nature: 'charge', raison: 'abonnement' }; });
+test('SIA-6b (LF-a A-7) sur une facture archivée, l\'étiquette « Article » reste affichée et la case du crayon existe (le crayon cliquable et sa case « Article » : test 8 de achatsfactures-corrections)', async ({ page }, info) => {
+  await page.addInitScript(() => { window.__naturesE2E = { nature: 'charge', origine: 'regle', raison: 'libellé de charge : « abonnement »' }; });
   await ouvrirListe(page);
   await page.evaluate(() => { const f = window.__faux.factures.find((x) => x.id === 'a1'); f.archivee_le = '2026-11-25T09:00:00Z'; });
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; });
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await versVerifications(page);
-  const etiquette = bloc(page, 'lignes').locator('[data-role="nature-ligne"]');
-  await expect(etiquette).toContainText('Charge');
-  await expect(etiquette.locator('[data-action="cest-un-article"]')).toBeVisible();
-  await etiquette.scrollIntoViewIfNeeded();
+  const lignes = bloc(page, 'lignes');
+  await expect(lignes.locator('[data-role="etiquette-article"]')).toHaveCount(2);
+  await expect(lignes.locator('td.corr-cellule')).toHaveCount(3); // le crayon existe aussi sur une facture archivée
+  expect(await lignes.innerText()).not.toMatch(MOTS_CACHES);
+  await lignes.scrollIntoViewIfNeeded();
   await capturer(page, info, 'SIA-6b-facture-archivee-sombre');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
-  await expect(etiquette).toBeVisible();
-  await etiquette.scrollIntoViewIfNeeded();
   await capturer(page, info, 'SIA-6b-facture-archivee-clair');
 });
 
-test('SIA-7 sans la vue des natures (base Supabase ou migration pas installée) : la facture s\'affiche comme avant, sans étiquette', async ({ page }) => {
+test('SIA-7 (LF-a A-2) lignes reliées à aucun article, ou vue des étiquettes illisible : aucune étiquette ET la ligne « Étiquette « Article » : – ⓘ » avec sa bulle', async ({ page }) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
-  await expect(bloc(page, 'lignes').locator('tbody tr')).toHaveCount(3);
-  await expect(bloc(page, 'lignes').locator('[data-role="nature-ligne"]')).toHaveCount(0);
+  const lignes = bloc(page, 'lignes');
+  await expect(lignes.locator('tbody tr')).toHaveCount(3);
+  await expect(lignes.locator('[data-role="etiquette-article"], [data-role="nature-ligne"]')).toHaveCount(0);
+  await expect(lignes.locator('[data-role="etat-etiquettes"] [role="tooltip"]')).toHaveText('Les lignes de cette facture ne sont pas encore reliées à des articles : on ne peut pas encore dire lesquelles sont des articles.');
+  await page.evaluate(() => { window.__naturesE2E = null; location.hash = '#/achatsfactures/liste'; });
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; });
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(bloc(page, 'lignes').locator('[data-role="etat-etiquettes"] [role="tooltip"]')).toHaveText('Les étiquettes n’ont pas pu être lues : recharge la page.');
+  await expect(bloc(page, 'lignes').locator('[data-role="etiquette-article"]')).toHaveCount(0);
 });
 
 test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois lignes et contrôles (ni score, ni message d\'e-mail)', async ({ page }, info) => {
@@ -266,7 +272,10 @@ test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois l
   expect(await bloc(page, 'champs').innerText()).not.toMatch(/Envoyée par|—/);
   // Facture sans aucune remise : pas de colonne « Remise » (décision du 07/12/2026), donc aucun ⓘ par ligne non plus.
   await expect(bloc(page, 'lignes').locator('td[data-libelle="Remise"]')).toHaveCount(0);
-  await expect(bloc(page, 'lignes').locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  // LF-a : les cases du tableau n'ont aucun « – ⓘ » ; le seul est celui de la ligne « Étiquette « Article » » (lignes de ce faux reliées à aucun article).
+  await expect(bloc(page, 'lignes').locator('table [data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(bloc(page, 'lignes').locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(bloc(page, 'lignes').locator('[data-role="etat-etiquettes"] [data-role="donnee-manquante"]')).toHaveCount(1);
   await bloc(page, 'lignes').scrollIntoViewIfNeeded();
   await capturer(page, info, 'B9-facture-champs');
   // A.4 / A.9 (PR A d'Achats) : ni barre « Score de confiance », ni bloc « Message de l'expéditeur », même pour une facture arrivée par e-mail.
@@ -1690,7 +1699,10 @@ test('PA1 cadre à la forme d\'une feuille A4 : à 100 %, la page entière se vo
   expect(Math.abs(hauteur / largeur - Math.SQRT2)).toBeLessThan(0.03);
   for (const cote of ['haut', 'bas', 'gauche', 'droite']) expect(m[cote], cote).toBeGreaterThanOrEqual(0);
   expect(bas).toBeLessThanOrEqual(800);
-  expect(hauteur).toBeGreaterThan(560); // presque toute la hauteur de l'écran sous l'en-tête
+  // presque toute la hauteur de l'écran sous l'en-tête et les barres d'onglets (16/12/2026 : la facture ouverte seule a maintenant la rangée de ses onglets principaux, « Factures » surligné)
+  const barres = await page.locator('.barres-collantes').evaluate((e) => e.getBoundingClientRect().height);
+  expect(barres).toBeLessThanOrEqual(40); // une seule rangée (pas de sous-onglets) : la soustraction ne peut pas cacher un cadre écrasé
+  expect(hauteur).toBeGreaterThan(560 - barres);
 });
 
 test('PA2 « Page 1 sur N » et ‹ › : éteintes aux bouts, flèches du clavier, le numéro suit la molette ; une seule page : les deux éteintes', async ({ page }) => {

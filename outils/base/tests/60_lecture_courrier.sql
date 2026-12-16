@@ -251,7 +251,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- 108 (AF3a) : ranger la répartition d'une facture (sans effet sur une facture non affectée).
       'ranger_repartition_facture(uuid)',
       -- 111 : le repère de la relecture d'identité (le serveur teste sa présence avant tout appel payé).
-      'relecture_identite()']) f) s
+      'relecture_identite()',
+      -- 114 (spec 10, E) : l'appel protégé du rattachement à l'arrivée ; sans droit d'écrire un article (le cas de robot_lecture), il ne fait RIEN (la routine reliera).
+      'relier_lignes_arrivee_si_permis(uuid,text)']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;

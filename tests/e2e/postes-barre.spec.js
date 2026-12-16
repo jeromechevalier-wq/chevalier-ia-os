@@ -85,7 +85,10 @@ test('P5.3 « Factures » et « Nouvelles factures » : la même page, aucun ong
   expect(await noms(page)).toEqual([]);
   await clicMenu(page, 'achatsfactures/liste');
   expect(await noms(page)).toEqual([]);
-  await expect(page.locator(CADRE)).toBeHidden();
+  // 16/12/2026 (onglet principal fixe, décision de Jérôme) : la rangée n'est plus masquée sur la liste des factures ; seuls les onglets principaux « Factures » et « Fournisseurs » y sont, sans « Tout fermer ».
+  await expect(page.locator(CADRE)).toBeVisible();
+  await expect(page.locator('[data-role="onglets-principaux"] [role="tab"]')).toHaveText(['Factures', 'Fournisseurs']);
+  await expect(toutFermer(page)).toBeHidden();
   await capture(page, 'P5.3-aucun-onglet-factures');
 });
 
@@ -123,13 +126,15 @@ test('P5.5 fermer l’onglet actif active son voisin de gauche (ou de droite pou
   await expect(actif(page)).toHaveAttribute('title', 'Delta Fer');
 });
 
-test('P5.6 fermer le dernier onglet ramène à la DERNIÈRE PAGE affichée (jamais un onglet « Accueil ») : rangée masquée', async ({ page }) => {
+test('P5.6 fermer le dernier onglet ramène à la DERNIÈRE PAGE affichée (jamais un onglet « Accueil ») : plus aucun onglet de travail, l’onglet principal surligné', async ({ page }) => {
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   await ouvrirFournisseur(page, 'Alpha Matériaux');
   await fermer(page, 'Alpha Matériaux').click();
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste/a-examiner');
   await expect(onglets(page)).toHaveCount(0);
-  await expect(page.locator(CADRE)).toBeHidden();
+  // 16/12/2026 (onglet principal fixe) : sur « Nouvelles factures », la rangée reste visible avec ses onglets principaux, « Factures » surligné ; aucun onglet de travail.
+  await expect(page.locator(CADRE)).toBeVisible();
+  await expect(page.locator('[data-role="onglets-principaux"] [aria-selected="true"]')).toHaveText('Factures');
   await capture(page, 'P5.6-retour-derniere-page');
 });
 

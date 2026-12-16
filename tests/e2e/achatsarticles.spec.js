@@ -264,14 +264,16 @@ test('SIA-4b (relecture) la raison n\'est pas gardée : « Pourquoi : – ⓘ ·
   await capturer(page, info, 'SIA-4b-sans-raison');
 });
 
-test('SIA-5 un frais ou une charge n\'est plus dans la liste des articles ni dans ses compteurs ; une recherche sans résultat dit où il est', async ({ page }, info) => {
+test('SIA-5 (LF-a A-10) une ligne qui n\'est pas un article n\'est plus dans la liste ni dans ses compteurs ; une recherche sans résultat dit où elle est, sans les mots « frais » ni « charge »', async ({ page }, info) => {
   const t = DONNEES();
   t.v_articles_nature = [{ article_fournisseur_id: 'a3', nature: 'frais', origine: 'regle', raison: 'frais de port' }];
   await ouvrirEcran(page, { tables: t });
   await expect(ligne(page, 'a3')).toHaveCount(0);
   await expect(page.locator('.compteur-liste')).not.toContainText('7 articles');
   await page.getByRole('searchbox', { name: 'Rechercher un article' }).fill('zzz');
-  await expect(page.locator('[data-role="aucun-frais"]')).toContainText('Un frais ou une charge ? Ils restent sur leur facture, pas dans cette liste.');
+  await expect(page.locator('[data-role="aucun-frais"]')).toHaveText('Ce n’est pas un article ? Les lignes sans étiquette « Article » restent sur leur facture, pas dans cette liste.');
+  // A-12 : la page Articles ouverte (recherche sans résultat comprise) ne montre aucun mot entier « frais » ni « charge ».
+  expect(await page.locator('main').innerText()).not.toMatch(/(?<!\p{L})(frais|charges?)(?!\p{L})/iu);
   await capturer(page, info, 'SIA-5-frais-masques');
 });
 

@@ -12,11 +12,17 @@ import {
 } from './corrections-logique.js';
 import { ligneBloquee, permisSurLigneBloquee } from '../achatscommun/correction-suivis.js';
 import { boutonCrayon, crayonGrise, gererTouches, morceauxValeurLue } from '../achatscommun/crayon.js';
+import { phraseSansEtiquette, phraseRapprochee, PHRASE_CHOIX_FOURNISSEUR, MESSAGE_ETIQUETTE_POSEE, MESSAGE_ETIQUETTE_RETIREE, PHRASE_CHANGEMENT_IMPOSSIBLE, BULLE_ETIQUETTES_PANNE,
+  BULLE_ETIQUETTES_ABSENTES, BULLE_LIGNE_NON_RELIEE } from '../achatscommun/nature-ligne.js';
 
 const VIDES = new Set(['', '–', '-', '—']);
 
+/** LF-a : un refus de la case « Article » dit sa phrase ; une panne technique dit le repli (jamais un message technique). */
+const CODES_TECHNIQUES = new Set(['reseau', 'refus', 'reponse', 'reponse_inattendue', 'config', 'connexion', 'mode_test']);
+const phraseRefusEtiquette = (e) => (!e?.message || CODES_TECHNIQUES.has(e?.code) ? PHRASE_CHANGEMENT_IMPOSSIBLE : e.message);
+
 /**
- * `page` (donnée par l'Examiner) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), rouvrir(), gestes(), surSirenCorrige() }.
+ * `page` (donnée par l'Examiner) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), rouvrir(), gestes(), choisirNature(articleId, nature), surSirenCorrige() }.
  */
 export function creerCorrections(page) {
   let edition = null; // { genre: 'entete' | 'ligne' | 'rouvrir', champ, ligneId, saisies, initiales, erreurs, erreur, semblables, appliquer, focus }
@@ -213,11 +219,23 @@ export function creerCorrections(page) {
   // ---------------------------------------------------------------- lignes
   const lignesDetail = () => corr()?.lignes ?? [];
 
+  /** LF-a : l'étiquette « Article » de la ligne (lue par l'Examiner) : { etat, n } où n = { articleId, article: true | false | null, origine, raison, rapproche } ou null. */
+  const natureDe = (l) => {
+    const natures = page.d()?.natures ?? { etat: 'absente', parLigne: new Map() };
+    return { etat: natures.etat, n: l?.id ? natures.parLigne?.get(l.id) ?? null : null };
+  };
+  /** La case « Article » se change-t-elle ? Non si la ligne n'est reliée à aucun article, ou si l'article (coché) est rangé dans un article interne (A-9). */
+  const etiquetteModifiable = (n) => Boolean(n?.articleId) && (n.article === true || n.article === false) && !(n.article === true && n.rapproche);
+
   function ouvrirLigne(l) {
     const saisies = {};
     for (const [champ, m] of Object.entries(CHAMPS_LIGNE)) saisies[champ] = versSaisie(champ, l[m.colonne]);
-    edition = { genre: 'ligne', ligneId: l.id, saisies, initiales: { ...saisies }, remises: new Set(), erreurs: {}, erreur: '', semblables: null, appliquer: false, focus: 'ligne_designation' };
+    const { n } = natureDe(l);
+    edition = { genre: 'ligne', ligneId: l.id, saisies, initiales: { ...saisies }, remises: new Set(), erreurs: {}, erreur: '', semblables: null, appliquer: false, focus: archivee() ? null : 'ligne_designation',
+      // LF-a : la case « Article » (null : inconnue, pas de case).
+      etiquette: n && (n.article === true || n.article === false) ? { initiale: n.article, saisie: n.article, articleId: n.articleId, erreur: '' } : null };
     const moi = edition;
+    if (archivee()) { page.redessiner(); return; } // facture archivée : seule la case « Article » se change (A-7)
     // Combien d'autres lignes sont semblables : c'est la base qui le dit, jamais la page. Un échec : la case n'apparaît pas.
     void page.gestes().lignesSemblables(l.id).then((r) => { moi.semblables = r; if (edition === moi) moi.majSemblables?.(); }).catch((e) => console.warn('Facture : lignes semblables', e?.code ?? e?.message));
     page.redessiner();
@@ -227,10 +245,32 @@ export function creerCorrections(page) {
   const raisonPasDeLot = (moi) => (moi.saisies.ligne_reference.trim() !== moi.initiales.ligne_reference.trim() ? 'Le code change dans cette saisie : enregistre-le d’abord.'
     : VIDES.has(moi.saisies.ligne_designation.trim()) ? 'La désignation est vide.' : null);
 
+  /**
+   * LF-a (A-4, A-5) : la case « Article » part SEULE et en premier (UN appel à la porte, sans « Corriger une facture acceptée » ni « Rouvrir »). Rend
+   * 'rien' (case inchangée), 'fait' ou 'refus' (phrase rouge sous la rangée, saisie gardée, rien d'autre n'est envoyé).
+   */
+  async function enregistrerEtiquette(moi) {
+    const e = moi.etiquette;
+    const { n } = natureDe(lignesTableau().find((x) => x.id === moi.ligneId));
+    if (!e || e.saisie === e.initiale || !etiquetteModifiable(n ?? { articleId: e.articleId, article: e.initiale })) return 'rien';
+    page.poserOccupe(true); e.erreur = ''; page.redessiner();
+    try { await page.choisirNature(e.articleId, e.saisie ? 'article' : 'frais'); } catch (err) {
+      page.poserOccupe(false);
+      if (!page.vivant()) return 'refus';
+      e.erreur = phraseRefusEtiquette(err); page.redessiner();
+      return 'refus';
+    }
+    page.poserOccupe(false);
+    e.initiale = e.saisie;
+    return 'fait';
+  }
+  const lignesTableau = () => page.d()?.toutesLignes ?? [];
+
   async function enregistrerLigne() {
     if (edition?.genre !== 'ligne' || page.occupe()) return;
     const moi = edition;
     moi.erreurs = {}; moi.erreur = '';
+    if (moi.etiquette) moi.etiquette.erreur = '';
     const envois = [];
     for (const champ of Object.keys(CHAMPS_LIGNE)) {
       const memeCode = champ === 'ligne_designation' && moi.appliquer && !raisonPasDeLot(moi);
@@ -241,8 +281,19 @@ export function creerCorrections(page) {
     }
     // Une erreur de format : rien n'est envoyé, la saisie reste.
     if (Object.keys(moi.erreurs).length) { page.redessiner(); return; }
-    if (!envois.length) { fermer(); return; }
-    if (!(await confirme()) || !page.vivant() || edition !== moi) return;
+    const etiquette = await enregistrerEtiquette(moi);
+    if (etiquette === 'refus' || !page.vivant() || edition !== moi) return;
+    const message = etiquette === 'fait' ? (moi.etiquette.saisie ? MESSAGE_ETIQUETTE_POSEE : MESSAGE_ETIQUETTE_RETIREE) : null;
+    if (!envois.length) {
+      if (!message) { fermer(); return; }
+      edition = null; lot = null;
+      await apres(null);
+      if (page.vivant()) toast(message, { duree: DUREE_MESSAGE });
+      return;
+    }
+    if (message) toast(message, { duree: DUREE_MESSAGE });
+    // L'étiquette est enregistrée ; si la personne renonce aux corrections, la page est relue (la saisie reste ouverte).
+    if (!(await confirme()) || !page.vivant() || edition !== moi) { if (message && page.vivant()) await page.relire(); return; }
     // La désignation en dernier : les avertissements rendus parlent alors de la ligne complète.
     envois.sort((a, b) => Number(a.champ === 'ligne_designation') - Number(b.champ === 'ligne_designation'));
     page.poserOccupe(true); page.redessiner();
@@ -254,8 +305,8 @@ export function creerCorrections(page) {
         page.poserOccupe(false);
         if (!page.vivant()) return;
         moi.erreurs[e.champ] = phraseErreur(err);
-        // Les champs déjà enregistrés sont relus ; la saisie reste ouverte sur le reste.
-        if (r) await apres(r); else page.redessiner();
+        // Les champs déjà enregistrés (et l'étiquette, si elle vient d'être écrite) sont relus ; la saisie reste ouverte sur le reste.
+        if (r) await apres(r); else if (message) await page.relire(); else page.redessiner();
         return;
       }
       moi.initiales[e.champ] = moi.saisies[e.champ];
@@ -269,7 +320,7 @@ export function creerCorrections(page) {
 
   /** La case en fin de ligne : le crayon (grisé avec sa raison si la base ne le permet pas). */
   function celluleCrayon(l) {
-    if (archivee()) return null;
+    // LF-a (A-7) : sur une facture archivée, le crayon existe aussi : il n'ouvre que la case « Article » (les 8 cases sont grisées).
     const raison = raisonLignes();
     const nom = `ligne ${l.position}`;
     return h('td', { class: 'corr-cellule' }, raison ? crayonGrise(raison, nom, { ligneCorrigee: String(l.position) }) : crayon(nom, () => ouvrirLigne(l), { ligneCorrigee: String(l.position) }));
@@ -277,7 +328,7 @@ export function creerCorrections(page) {
 
   /** La saisie d'une ligne, sur toute la largeur du tableau, à la place de la ligne. Rend null si cette ligne n'est pas en saisie. */
   function rangSaisie(l, nbColonnes) {
-    if (archivee() || raisonLignes() || edition?.genre !== 'ligne' || edition.ligneId !== l.id) return null;
+    if (raisonLignes() || edition?.genre !== 'ligne' || edition.ligneId !== l.id) return null;
     const moi = edition;
     const suivi = ligneBloquee(l, lignesDetail(), corr()?.suivis);
     const aRouvrir = [];
@@ -294,13 +345,14 @@ export function creerCorrections(page) {
       coche.checked = moi.appliquer && !raison;
       zoneMemeCode.replaceChildren(h('label', {}, coche, ' ', texte), ...(raison ? [iconeInfo(raison, 'Appliquer aux autres lignes')] : []));
     };
+    const fermee = archivee(); // LF-a (A-7) : facture archivée, les 8 cases sont grisées, seule la case « Article » se change
     const cases = Object.entries(CHAMPS_LIGNE).map(([champ, m]) => {
-      const bloque = suivi && !permisSurLigneBloquee(l, champ);
-      const decidee = !bloque && demandeReouverture(facture(), champ);
+      const bloque = !fermee && suivi && !permisSurLigneBloquee(l, champ);
+      const decidee = !fermee && !bloque && demandeReouverture(facture(), champ);
       if (decidee) aRouvrir.push(m.libelle);
       // Ligne ajoutée à la main : rien n'a été lu, on le dit une seule fois en haut de la saisie.
-      const sug = bloque || decidee || l.ajoutee_a_la_main ? null : suggestion(champ, lectureDeLigne(l, champ), l.id);
-      const raison = bloque ? BULLE_NEGOCIATION : decidee ? phraseRouvrir(m.libelle) : null;
+      const sug = fermee || bloque || decidee || l.ajoutee_a_la_main ? null : suggestion(champ, lectureDeLigne(l, champ), l.id);
+      const raison = fermee ? PHRASE_ARCHIVEE_CORRECTION : bloque ? BULLE_NEGOCIATION : decidee ? phraseRouvrir(m.libelle) : null;
       const surSaisie = () => { sug?.maj(); if (champ === 'ligne_designation' || champ === 'ligne_reference') moi.majSemblables(); };
       return h('div', { class: `corr-case${champ === 'ligne_designation' ? ' corr-large' : ''}`, dataset: { caseLigne: champ } },
         h('span', { class: 'etiquette' }, m.libelle, raison ? iconeInfo(raison, m.libelle) : null),
@@ -311,10 +363,42 @@ export function creerCorrections(page) {
     moi.majSemblables();
     const contenu = h('div', { class: 'corr-ligne', dataset: { role: 'saisie-ligne' } },
       l.ajoutee_a_la_main ? h('p', { class: 'aide', dataset: { role: 'saisie-ajoutee' } }, BULLE_AJOUTEE) : null,
-      h('div', { class: 'corr-grille' }, cases),
+      h('div', { class: 'corr-grille' }, cases), rangeeEtiquette(l, moi),
       aRouvrir.length ? blocRouvrir(phraseRouvrir(...aRouvrir)) : null, boutonsSaisie(enregistrerLigne));
     contenu.addEventListener('keydown', (e) => touches(e, enregistrerLigne));
     return h('tr', { class: 'rang-saisie', dataset: { ligne: String(l.position) } }, h('td', { colspan: String(nbColonnes) }, contenu));
+  }
+
+  /**
+   * LF-a (A-3, A-9) : la rangée « Étiquette » sous la grille : case + pilule « Article », puis en gris la raison (case décochée) et « Le choix vaut… ».
+   * Ligne reliée à aucun article : « – ⓘ » sans case. Article rangé dans un article interne : case cochée grisée, avec la phrase qui dit quoi faire.
+   * Toujours active, même quand les 8 cases sont grisées (« Rouvrir », négociation, facture archivée).
+   */
+  function rangeeEtiquette(l, moi) {
+    if (l.ajoutee_a_la_main) return null; // rien n'a été lu sur cette ligne (dit une seule fois en haut de la saisie) : pas d'étiquette à poser
+    const { etat, n } = natureDe(l);
+    const e = moi.etiquette;
+    const titre = h('span', { class: 'etiquette' }, 'Étiquette');
+    if (!e) {
+      const bulle = etat === 'panne' ? BULLE_ETIQUETTES_PANNE : etat === 'absente' ? BULLE_ETIQUETTES_ABSENTES : BULLE_LIGNE_NON_RELIEE;
+      return h('div', { class: 'corr-etiquette', dataset: { role: 'rangee-etiquette' } }, titre, h('div', { class: 'corr-etiquette-choix' }, valeurManquante(bulle, 'Étiquette « Article »')));
+    }
+    const grisee = e.initiale === true && Boolean(n?.rapproche);
+    const phrases = h('div', { class: 'corr-etiquette-phrases' });
+    const majPhrases = () => {
+      const raison = !e.saisie ? phraseSansEtiquette({ origine: n?.origine, raison: n?.raison }) : null;
+      phrases.replaceChildren(...[
+        grisee ? h('p', { class: 'aide', dataset: { role: 'etiquette-rapprochee' } }, phraseRapprochee(n.rapproche.nom)) : null,
+        raison ? h('p', { class: 'aide', dataset: { role: 'raison-sans-etiquette' } }, raison) : null,
+        h('p', { class: 'aide', dataset: { role: 'etiquette-portee' } }, PHRASE_CHOIX_FOURNISSEUR)].filter(Boolean));
+    };
+    majPhrases();
+    const coche = h('input', { type: 'checkbox', disabled: grisee || page.occupe(), 'aria-label': 'Étiquette « Article »', dataset: { role: 'saisie-etiquette' },
+      onchange: (ev) => { e.saisie = ev.target.checked; majPhrases(); } });
+    coche.checked = e.saisie === true;
+    return h('div', { class: 'corr-etiquette', dataset: { role: 'rangee-etiquette' } }, titre,
+      h('div', { class: 'corr-etiquette-choix' }, h('label', { class: 'corr-etiquette-case' }, coche, h('span', { class: 'etiquette-article' }, 'Article')), phrases,
+        e.erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'etiquette' } }, e.erreur) : null));
   }
 
   async function ajouterLigne() {

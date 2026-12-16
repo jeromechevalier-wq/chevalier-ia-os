@@ -127,25 +127,57 @@ export function creerDonneesExaminer({ client, actions }) {
   }
 
   /**
-   * 090 (SIA) : les lignes de cette facture dont l'article est un frais ou une charge. Lecture de secours : jamais d'exception, Map vide si la vue ne se lit pas (base Supabase, migration pas installée) : la facture
-   * s'affiche alors comme avant. Map identifiant de la ligne -> { nature, raison, articleId }.
+   * LF-a (16/12/2026) : l'étiquette « Article » de chaque ligne de cette facture. Lecture de secours : ne lève jamais.
+   * Rend { etat: 'ok' | 'panne' | 'absente', parLigne: Map(id de ligne -> { articleId, article: true | false | null, origine, raison, rapproche: null | { nom } }) }.
+   * `article: null` = inconnu (ligne reliée à aucun article, ou article absent de la réponse) : jamais deviné. Toutes les natures sont lues (aucun filtre).
+   * `rapproche` : l'article est rangé dans un article interne ou en suggestion de l'IA (lu à part, en secours : une panne laisse `null`). Base Supabase : 'absente'.
    */
   async function lireNaturesLignes(factureId) {
     try {
       const c = valeur(client);
+      if (estBaseSupabase(c)) return { etat: 'absente', parLigne: new Map() };
       const l = await c.lire(TABLE_LIGNES_FACTURE, { colonnes: ['id', 'article_fournisseur_id'], filtres: [['facture_id', 'eq', factureId]], tri: ['position'] });
-      const articles = [...new Set((l.lignes ?? []).map((x) => x.article_fournisseur_id).filter(Boolean))];
-      if (articles.length === 0) return new Map();
-      const n = await c.lire('v_articles_nature', { colonnes: ['article_fournisseur_id', 'nature', 'raison'], filtres: [['article_fournisseur_id', 'in', articles], ['nature', 'in', ['frais', 'charge']]], tri: ['article_fournisseur_id'] });
-      const parArticle = new Map((n.lignes ?? []).map((x) => [x.article_fournisseur_id, x]));
-      return new Map((l.lignes ?? []).filter((x) => parArticle.has(x.article_fournisseur_id)).map((x) => [x.id, { nature: parArticle.get(x.article_fournisseur_id).nature, raison: parArticle.get(x.article_fournisseur_id).raison ?? null, articleId: x.article_fournisseur_id }]));
+      const lignes = (l.lignes ?? []).filter((x) => x.id);
+      const articles = [...new Set(lignes.map((x) => x.article_fournisseur_id).filter(Boolean))];
+      const parArticle = new Map();
+      if (articles.length) {
+        const n = await c.lire('v_articles_nature', { colonnes: ['article_fournisseur_id', 'nature', 'origine', 'raison'], filtres: [['article_fournisseur_id', 'in', articles]], tri: ['article_fournisseur_id'] });
+        for (const x of n.lignes ?? []) parArticle.set(x.article_fournisseur_id, x);
+      }
+      const rapproches = await lireRapprochements(c, articles);
+      const parLigne = new Map(lignes.map((x) => {
+        const n = x.article_fournisseur_id ? parArticle.get(x.article_fournisseur_id) : null;
+        return [x.id, { articleId: x.article_fournisseur_id ?? null, article: n ? n.nature === 'article' : null, origine: n?.origine ?? null, raison: n?.raison ?? null,
+          rapproche: n ? rapproches.get(x.article_fournisseur_id) ?? null : null }];
+      }));
+      return { etat: 'ok', parLigne };
     } catch (e) {
-      console.warn('Facture : nature des lignes indisponible', e?.code ?? e?.message);
+      console.warn('Facture : étiquettes des lignes indisponibles', e?.code ?? e?.message);
+      return { etat: 'panne', parLigne: new Map() };
+    }
+  }
+  /** Les articles de la facture rangés dans un article interne (ou en suggestion de l'IA) -> { nom } (nom vide s'il ne se lit pas). Une panne : Map vide (case non grisée). */
+  async function lireRapprochements(c, articles) {
+    if (!articles.length) return new Map();
+    try {
+      const r = await c.lire('rapprochements_articles', { colonnes: ['article_fournisseur_id', 'article_reference_id'], filtres: [['article_fournisseur_id', 'in', articles]], tri: ['article_fournisseur_id'] });
+      const liens = (r.lignes ?? []).filter((x) => x.article_fournisseur_id);
+      const refs = [...new Set(liens.map((x) => x.article_reference_id).filter(Boolean))];
+      let noms = new Map();
+      if (refs.length) {
+        try {
+          const a = await c.lire('articles_reference', { colonnes: ['id', 'nom'], filtres: [['id', 'in', refs]], tri: ['id'] });
+          noms = new Map((a.lignes ?? []).map((x) => [x.id, x.nom]));
+        } catch (e) { console.warn('Facture : noms des articles internes indisponibles', e?.code ?? e?.message); }
+      }
+      return new Map(liens.map((x) => [x.article_fournisseur_id, { nom: String(noms.get(x.article_reference_id) ?? '').trim() }]));
+    } catch (e) {
+      console.warn('Facture : rapprochements indisponibles', e?.code ?? e?.message);
       return new Map();
     }
   }
-  /** 090 : « C'est un article » (par la porte, comme tout geste). */
-  const choisirNatureArticle = (articleId) => valeur(actions).choisirNature(articleId, 'article');
+  /** LF-a : la case « Article » du crayon (par la porte, comme tout geste) : `nature` = 'article' (étiquette posée) ou 'frais' (retirée ; valeur de stockage, jamais affichée). */
+  const choisirNatureArticle = (articleId, nature) => valeur(actions).choisirNature(articleId, nature === 'frais' ? 'frais' : 'article');
 
   /** M16 : lignes détaillées, historique, doublons et suivis en cours d'une facture (voir corrections-donnees.js). Ne lève jamais. */
   const lireCorrectionsFacture = (f) => lireCorrections(valeur(client), f.id, f.etatCorrection ?? { disponible: 'absente', fiche: null });

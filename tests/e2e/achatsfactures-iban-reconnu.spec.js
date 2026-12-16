@@ -128,9 +128,11 @@ async function poserFauxReseau(page, options = {}) {
         return liste(r ? [r] : []);
       }
       if (u.pathname === '/rest/v1/courriels_recus') return liste(filtre([courriel], u, ['id']));
-      // 090 (SIA, 13/12/2026) : `window.__naturesE2E` = { nature, raison } pour la ligne 2 (frais ou charge) ; ses lignes reçoivent un identifiant et un article ; « C'est un article » retire la nature.
-      if (u.pathname === '/rest/v1/v_articles_nature') return window.__naturesE2E ? liste([{ article_fournisseur_id: 'art2', nature: window.__naturesE2E.nature, raison: window.__naturesE2E.raison }]) : rep({ message: 'introuvable' }, 404);
-      if (u.pathname === '/action/suggestions_articles' && init.method === 'POST') { const c = JSON.parse(init.body); window.__appels.push({ action: `suggestions_articles:${c.etape}`, ...c }); if (c.etape === 'choisir_nature') window.__naturesE2E = null; return rep({ ok: true, article_id: c.article_id, nature: c.nature, inchange: false }); }
+      // LF-a (16/12/2026) : `window.__naturesE2E` = { nature, origine, raison } de l'article de la ligne 2 ; la vue rend les TROIS articles (aucun filtre sur la nature), les lignes
+      // reçoivent un identifiant et un article ; la case « Article » du crayon écrit le choix d'une personne. `__naturesE2E === null` : lignes reliées, vue illisible.
+      if (u.pathname === '/rest/v1/v_articles_nature') return window.__naturesE2E ? liste([{ article_fournisseur_id: 'art1', nature: 'article', origine: null, raison: null }, { article_fournisseur_id: 'art2', ...window.__naturesE2E },
+        { article_fournisseur_id: 'art3', nature: 'article', origine: null, raison: null }]) : rep({ message: 'introuvable' }, 404);
+      if (u.pathname === '/action/suggestions_articles' && init.method === 'POST') { const c = JSON.parse(init.body); window.__appels.push({ action: `suggestions_articles:${c.etape}`, ...c }); if (c.etape === 'choisir_nature') window.__naturesE2E = { nature: c.nature, origine: 'personne', raison: null }; return rep({ ok: true, article_id: c.article_id, nature: c.nature, inchange: false }); }
       if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignesA1.map((l) => (window.__naturesE2E !== undefined ? { ...l, id: `l${l.position}`, article_fournisseur_id: `art${l.position}` } : l)) : []);
       // A2-3 : la vue des IBAN reconnus (093 ; absente = base sans 093) et les deux portes (la base écrit qui a reconnu, et par où : l'écran).
       if (u.pathname === '/rest/v1/v_ibans_reconnus') return faux.ibansReconnus ? liste(filtre(faux.ibansReconnus, u, ['fournisseur_siren'])) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
