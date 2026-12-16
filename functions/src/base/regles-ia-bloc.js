@@ -186,7 +186,7 @@ export function creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, com
     });
   }
 
-  /** L'ORDRE : l'empreinte de l'essai est obligatoire. `assistant` : { nombreAnnonce, avantEcriture } (verrou, nombre comparé dans la transaction, 112 exigée). */
+  /** L'ORDRE : l'empreinte de l'essai est obligatoire ; verrou de transaction pour toutes les voies. `assistant` : { nombreAnnonce, avantEcriture } (nombre comparé dans la transaction, 112 exigée). */
   async function faireMarquer(voie, utilisateur, d, assistant = null) {
     const { restantes, date, four } = filtre(d);
     const empreinte = d.empreinte === undefined || d.empreinte === null ? null : d.empreinte;
@@ -196,7 +196,8 @@ export function creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, com
     const config = await configuration();
     return acces.dansTransaction(config, { voie, utilisateur }, false, async (cx) => {
       await installe(cx, restantes);
-      if (assistant) { await installeAssistant(cx); await cx.interroger(SQL_VERROU_BLOC); }
+      if (assistant) await installeAssistant(cx);
+      await cx.interroger(SQL_VERROU_BLOC);   // toutes les voies (écran, script, assistant) : deux ordres ne s'écrivent jamais en même temps
       const r = (await cx.interroger(restantes ? SQL_MARQUER_RESTANTES : SQL_MARQUER, restantes ? [four, empreinte] : [date, four, empreinte])).rows[0]?.r ?? {};
       const nombre = Number(r.nombre ?? 0);
       if (assistant && nombre !== assistant.nombreAnnonce) throw refus(409, 'nombre_different');   // levé DANS la transaction : retour en arrière, rien d'écrit
@@ -210,7 +211,8 @@ export function creerServiceReglesBloc({ lireConfiguration, ouvrirConnexion, com
     const config = await configuration();
     return acces.dansTransaction(config, { voie, utilisateur }, false, async (cx) => {
       await installe(cx);
-      if (assistant) { await installeAssistant(cx); await cx.interroger(SQL_VERROU_BLOC); }
+      if (assistant) await installeAssistant(cx);
+      await cx.interroger(SQL_VERROU_BLOC);   // toutes les voies
       const r = (await cx.interroger(SQL_ANNULER, [d.lot_id])).rows[0]?.r ?? {};
       return { nombre: Number(r.nombre ?? 0), lot_id: d.lot_id };
     });

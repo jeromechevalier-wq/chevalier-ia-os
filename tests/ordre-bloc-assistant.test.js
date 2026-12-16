@@ -150,7 +150,7 @@ describe('OBA.1 à OBA.6 l’ordre par l’assistant de Jérôme', () => {
     }
     assert.equal(f.ouvertures.n, 0);
   });
-  test('OBA.4 bis le verrou de transaction est pris après « begin » et avant l’écriture (lancer ET annuler) ; jamais pour l’écran', async () => {
+  test('OBA.4 bis le verrou de transaction est pris après « begin » et avant l’écriture (lancer ET annuler), pour l’assistant comme pour l’écran', async () => {
     for (const [o, fn] of [[lancer_ordre_traitee_achat, 'marquer_traitee_ia_bloc_restantes'], [annuler_ordre_traitee_achat, 'annuler_traitee_ia_bloc']]) {
       const e = essai();
       await o.executer(contexte(e.s, o.nom));
@@ -316,7 +316,7 @@ describe('OBA.7 le chemin RÉEL du serveur MCP : un jeton de bot ne porte jamais
     for (const o of TROIS) {
       const bot = await s.appeler(JETON_BOT, o.nom, ARGS[o.nom]);
       assert.equal(bot.isError, true, `${o.nom} : le bot devait être refusé`);
-      assert.match(bot.texte, /acces_refuse|accès|acces|refus/i, o.nom);
+      assert.match(bot.texte, /Accès à la base refusé\./, o.nom);   // MESSAGE_ACCES_REFUSE (code acces_refuse)
       const editeur = await s.appeler(JETON_OAUTH_EDITEUR, o.nom, ARGS[o.nom]);
       assert.equal(editeur.isError, true, `${o.nom} : l'éditeur devait être refusé`);
       assert.match(editeur.texte, /réservé|reserve_jerome/, o.nom);
@@ -364,7 +364,8 @@ describe('OBA.9 et OBA.10 la route de l’écran ne change pas ; sans 112, « pa
     const r = await s.executer(ecran, { action: ACTION_ESSAYER, toutes_restantes: true });
     assert.deepEqual(r, { ok: true, nombre: 2, acceptees: 1, a_valider: 1, sans_agence: 1, empreinte: EMPREINTE }, 'l’écran : même réponse qu’avant 112');
     assert.equal((await s.executer(ecran, { action: ACTION_MARQUER, toutes_restantes: true, empreinte: EMPREINTE })).lot_id, LOT);
-    assert.equal(base.sqls().includes(SQL_INSTALLE_ASSISTANT) || base.sqls().includes(SQL_VERROU_BLOC), false, 'l’écran ne demande pas 112');
+    assert.equal(base.sqls().includes(SQL_INSTALLE_ASSISTANT), false, 'l’écran ne demande pas 112');
+    assert.ok(base.sqls().indexOf(SQL_VERROU_BLOC) < base.sqls().findIndex((q) => q.startsWith('select public.marquer_traitee_ia_bloc_restantes(')), 'l’écran prend aussi le verrou, avant l’écriture');
     const s2 = creerServiceReglesBloc({ lireConfiguration: async () => CONFIG, ouvrirConnexion: baseOrdre({ erreurOrdre: { code: 'P0001', detail: 'marque_voie_refusee' } }).ouvrir, comptesJerome: [JEROME] });
     await assert.rejects(s2.executer(ecran, { action: ACTION_MARQUER, toutes_restantes: true, empreinte: EMPREINTE }), (x) => x.statut === 403 && x.code === 'voie_refusee');
   });
@@ -412,7 +413,9 @@ describe('OBA.11 bis la migration 112 (lecture du texte, dans la coche « Tests 
   test('OBA.11 bis 112-revenir.sql remet le corps EXACT du cadenas de 109 et retire les deux lectures à porte ; les rejeux complets jouent 112 après 109', () => {
     const revenir = lire('scripts/112-revenir.sql');
     assert.equal(corps(revenir), corps(lire('migrations/109_ordre_bloc_restantes.sql')));
-    assert.match(revenir, /revoke all on function public\.compter_exclues_bloc_restantes_ia\(uuid\), public\.lots_traitee_ia_bloc\(integer\) from public, porte/);
+    for (const f of ['compter_exclues_bloc_restantes_ia\\(uuid\\)', 'lots_traitee_ia_bloc\\(integer\\)']) {
+      assert.match(revenir, new RegExp(`if to_regprocedure\\('public\\.${f}'\\) is not null then\\n    revoke all on function public\\.${f} from public, porte`), f);
+    }
     for (const f of ['tests/51_espace_id_partout.sql', 'tests/56_rejeu_robot_courrier.sql']) {
       assert.match(lire(f), /\\ir \.\.\/migrations\/109_ordre_bloc_restantes\.sql\n\\ir \.\.\/migrations\/112_ordre_bloc_assistant\.sql\n/, f);
     }

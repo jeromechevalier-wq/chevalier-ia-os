@@ -55,5 +55,13 @@ end $$;
 drop trigger if exists ba_marques_traitee_ia_garde on public.marques_traitee_ia;
 create trigger ba_marques_traitee_ia_garde before insert on public.marques_traitee_ia for each row execute function public.marques_traitee_ia_garde();
 revoke all on function public.marques_traitee_ia_garde() from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
-revoke all on function public.compter_exclues_bloc_restantes_ia(uuid), public.lots_traitee_ia_bloc(integer) from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
+-- Rejouable même si 112 n'est pas installée : les deux lectures ne sont retirées que si elles existent.
+do $$ begin
+  if to_regprocedure('public.compter_exclues_bloc_restantes_ia(uuid)') is not null then
+    revoke all on function public.compter_exclues_bloc_restantes_ia(uuid) from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
+  end if;
+  if to_regprocedure('public.lots_traitee_ia_bloc(integer)') is not null then
+    revoke all on function public.lots_traitee_ia_bloc(integer) from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
+  end if;
+end $$;
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;
