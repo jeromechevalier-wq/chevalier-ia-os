@@ -1,6 +1,6 @@
 -- 109 : l'ORDRE EN BLOC « Traitée » pour TOUTES LES FACTURES RESTANTES (décision de Jérôme du 16/12/2026, migration d'un client : à la fin du test, « toutes celles qui
 -- restent → Traitée », même sans BL ni chantier ; seules les refusées restent « Rejetée »).
--- PLAN : PAS ENCORE INSTALLÉE. Installation après 104 (elle s'arrête avec une erreur claire et ne change rien si 104 manque) : sauvegarde avant, répétition à blanc, une transaction.
+-- Installée dans les deux espaces le 16/12/2026, sauvegarde avant. Installation après 104 (elle s'arrête avec une erreur claire et ne change rien si 104 manque) : sauvegarde avant, répétition à blanc, une transaction.
 -- La numérotation saute 108 (réservée à AF3a).
 --
 -- Pourquoi une migration (et pas seulement la porte) : l'ordre de 104 ne prend que des factures ACCEPTÉES SANS cases, et le cadenas de la table (marques_traitee_ia_garde) refuse

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { creerGestionnaireBasePorte, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
-import { creerServiceReglesBloc, ACTION_ESSAYER, ACTION_MARQUER, ACTION_ANNULER, ACTIONS_REGLES_BLOC, PREFIXE_REGLES_BLOC, MESSAGES_BLOC } from '../functions/src/base/regles-ia-bloc.js';
+import { creerServiceReglesBloc, ACTION_ESSAYER, ACTION_MARQUER, ACTION_ANNULER, ACTIONS_REGLES_BLOC, PREFIXE_REGLES_BLOC, MESSAGES_BLOC, SQL_VERROU_BLOC } from '../functions/src/base/regles-ia-bloc.js';
 
 const ORIGINE = 'https://site-essai.web.app';
 const CLE_N8N = 'n'.repeat(64);
@@ -30,6 +30,7 @@ function fausseBase({ installe = true, nombre = 3, restantesInstalle = true, err
       journal.push({ sql, valeurs });
       if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
       if (/^(begin|commit|rollback|set local role|set constraints)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
+      if (sql === SQL_VERROU_BLOC) return { rows: [{}] };   // 112 : le verrou de transaction de l'ordre (toutes les voies)
       if (sql.includes('to_regprocedure') && sql.includes('_restantes')) return { rows: [{ installe: restantesInstalle }] };
       if (sql.includes('to_regprocedure')) return { rows: [{ installe }] };
       if (sql.includes('essayer_traitee_ia_bloc_restantes')) return { rows: [{ r: { nombre, acceptees: 1, a_valider: nombre - 1, sans_agence: 2, empreinte: EMPREINTE } }] };
