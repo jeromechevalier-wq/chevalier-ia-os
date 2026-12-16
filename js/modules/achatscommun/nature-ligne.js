@@ -25,14 +25,40 @@ export function bulleLignesNonReliees(n) {
 }
 
 /**
+ * LF-d (16/12/2026) : la raison précise des lignes non reliées, lue dans la vue `v_factures_liens_articles` (migration 114). Les lignes d'une facture « à traiter » sont reliées
+ * dès l'arrivée, par la routine (toutes les 2 minutes) ; une facture lue AVANT 114 garde ses lignes non reliées tant que le rattrapage n'est pas allumé : même raison `en_attente`
+ * dans la vue, mais la promesse « dans quelques minutes » serait fausse. L'écran les distingue par l'âge de la facture (`DELAI_LIENS_MS` après sa lecture).
+ */
+export const BULLES_RAISON_LIENS = Object.freeze({
+  en_attente: 'Ces lignes vont être reliées à leurs articles dans quelques minutes : recharge la page.',
+  fournisseur_inconnu: 'Le fournisseur de cette facture n’est pas encore connu : ses lignes ne sont reliées à aucun article.',
+  ligne_sans_designation: 'Une ligne sans désignation ne peut pas être reliée à un article.',
+  facture_rejetee: 'Facture rejetée : ses lignes ne sont reliées à aucun article.',
+});
+/** `en_attente` d'une facture lue il y a longtemps (avant que les lignes soient reliées dès l'arrivée). */
+export const BULLE_LIENS_ANCIENS = 'Ces lignes ne sont pas encore reliées à leurs articles : cette facture a été lue avant que les lignes soient reliées dès son arrivée.';
+/** Au-delà de ce délai après la lecture de la facture, `en_attente` ne promet plus « dans quelques minutes » (la routine passe toutes les 2 minutes). */
+export const DELAI_LIENS_MS = 15 * 60 * 1000;
+
+/** La bulle de la raison précise, ou null (raison inconnue ou absente : la bulle générale de LF-a). `lueLe` : date de lecture de la facture (ISO) ; `maintenant` : en ms. */
+export function bulleRaisonLiens(raison, { lueLe = null, maintenant = Date.now() } = {}) {
+  if (raison === 'en_attente') {
+    const t = Date.parse(String(lueLe ?? ''));
+    return Number.isFinite(t) && maintenant - t > DELAI_LIENS_MS ? BULLE_LIENS_ANCIENS : BULLES_RAISON_LIENS.en_attente;
+  }
+  return Object.hasOwn(BULLES_RAISON_LIENS, raison ?? '') ? BULLES_RAISON_LIENS[raison] : null;
+}
+
+/**
  * La bulle de la ligne d'état « Étiquette « Article » : – ⓘ », ou null quand toutes les lignes (hors lignes ignorées) sont reliées et lues.
  * `etat` : 'ok' | 'panne' | 'absente' ; `inconnues` : lignes dont on ne sait pas si ce sont des articles ; `total` : lignes comptées (hors lignes ignorées).
+ * LF-d : `raisonLiens` (vue de 114), `lueLe`, `maintenant` : la raison précise remplace la bulle générale quand elle est connue.
  */
-export function bulleEtatEtiquettes({ etat, inconnues, total }) {
+export function bulleEtatEtiquettes({ etat, inconnues, total, raisonLiens = null, lueLe = null, maintenant = Date.now() }) {
   if (etat === 'panne') return total > 0 ? BULLE_ETIQUETTES_PANNE : null;
   if (etat === 'absente') return total > 0 ? BULLE_ETIQUETTES_ABSENTES : null;
   if (!(inconnues > 0)) return null;
-  return inconnues >= total ? BULLE_AUCUNE_LIGNE_RELIEE : bulleLignesNonReliees(inconnues);
+  return bulleRaisonLiens(raisonLiens, { lueLe, maintenant }) ?? (inconnues >= total ? BULLE_AUCUNE_LIGNE_RELIEE : bulleLignesNonReliees(inconnues));
 }
 
 /** Case « Article » grisée d'un article déjà rangé dans un article interne (ou en suggestion de l'IA). */

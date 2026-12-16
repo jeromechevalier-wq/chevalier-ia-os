@@ -67,10 +67,10 @@ describe('E1 / E9 : la passe des liens d’articles dans la routine de lecture',
 });
 
 describe('E10 : ce que l’écran, l’assistant et n8n peuvent lire ou appeler', () => {
-  test('E10 v_articles_rejetes_seulement est lisible par l’écran et par l’assistant (lister_articles la lit) ; v_factures_liens_articles attend son écran (PR LF) ; n8n ne peut appeler ni la passe ni le rattachement', () => {
+  test('E10 v_articles_rejetes_seulement est lisible par l’écran et par l’assistant (lister_articles la lit) ; v_factures_liens_articles est lue par l’écran seulement (PR LF-d) ; n8n ne peut appeler ni la passe ni le rattachement', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('v_articles_rejetes_seulement'));
     assert.ok(LECTURES_ASSISTANT.includes('v_articles_rejetes_seulement'), 'lister_articles cache ces articles comme l’écran');
-    assert.ok(!LECTURES_NAVIGATEUR.includes('v_factures_liens_articles'), 'ouverte avec l’écran qui la lit (PR LF)');
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_factures_liens_articles'), 'ouverte avec l’écran qui la lit (PR LF-d : bulle des lignes non reliées)');
     assert.ok(!LECTURES_ASSISTANT.includes('v_factures_liens_articles'));
     for (const f of ['relier_lignes_arrivee', 'relier_lignes_arrivee_si_permis', 'relier_lignes_en_attente', 'essayer_rattrapage_liens_arrivee']) {
       assert.ok(!RPC_PERMISES_N8N.includes(f), f);

@@ -37,7 +37,10 @@ import { creerSuiviLecture, saisieEnCours, TEXTE_LECTURE_LONGUE } from './suivi-
 import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
 import { bulleEtatEtiquettes, LIBELLE_ETAT_ETIQUETTES } from '../achatscommun/nature-ligne.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
-import { prixAvecUnite } from '../achatscommun/prix-unite.js';
+// LF-d (16/12/2026) : dans CE tableau, l'unité s'écrit une fois, dans « Qté » (« 33,6 m »), et plus dans les prix (exception écrite dans docs/consignes-ui.md).
+import { libelleUniteAchat, BULLE_UNITE_NON_LUE } from '../achatscommun/unite-achat.js';
+import { quantiteUnite } from '../achatscommun/contestations.js';
+import { formater } from '../achatscommun/formats-prix.js';
 import { creerCorrections } from './corrections.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
@@ -476,7 +479,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const comptees = lignes.filter((l) => !l.ligne_vide && !l.ajoutee_a_la_main); // une ligne ajoutée à la main n'a rien de lu : elle n'est reliée à aucun article, sans que ce soit un manque
     const natures = d.natures ?? { etat: 'absente', parLigne: new Map() };
     const inconnues = comptees.filter((l) => { const n = l.id ? natures.parLigne.get(l.id) : null; return !n || n.article === null; }).length;
-    const bulle = bulleEtatEtiquettes({ etat: natures.etat, inconnues, total: comptees.length });
+    const bulle = bulleEtatEtiquettes({ etat: natures.etat, inconnues, total: comptees.length, raisonLiens: natures.raisonLiens ?? null, lueLe: d.f.created_at ?? null });
     return bulle ? h('p', { class: 'aide etat-etiquettes', dataset: { role: 'etat-etiquettes' } }, LIBELLE_ETAT_ETIQUETTES, valeurManquante(bulle, 'Étiquette « Article »')) : null;
   }
   function blocLignes() {
@@ -493,19 +496,31 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const peutCorriger = Boolean(d.correction?.lignes) && !d.f.archivee_le;
     // Une ligne ignorée ou ajoutée à la main le dit UNE fois (à côté de sa désignation) : ses cases vides n'ont pas chacune leur ⓘ.
     const muette = (l, valeur = null) => (l.ligne_vide || l.ajoutee_a_la_main) && (valeur === null || valeur === undefined || valeur === '—');
-    const celluleCatalogue = (l) => { const p = prixImprime(lu, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, prixAvecUnite(p, l.unite, { libelle: 'Prix un. HT' }) ?? '—'); };
+    // LF-d (LF-2) : un prix de ce tableau s'écrit sans « / unité » (l'unité est dans « Qté », sur la même ligne) ; le nombre ne se coupe jamais. Prix absent : null.
+    const prixSeul = (p) => { const t = formater(p, 'prix'); return t === '' ? null : h('span', { class: 'prix-nombre' }, t); };
+    const celluleCatalogue = (l) => { const p = prixImprime(lu, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, prixSeul(p) ?? '—'); };
     const cellulePrix = (l) => {
       const dep = l.id ? audessus.get(l.id) : null;
       const efface = l.champs_corriges?.includes('ligne_prix_unitaire_ht');
       const prix = l.prix_unitaire_ht ?? (efface || l.ajoutee_a_la_main ? null : prixImprime(lu, 'eco_unitaires', l.position)); // éco-contribution : le montant unitaire imprimé
-      if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, prixAvecUnite(prix, l.unite, { libelle: nomPrix }) ?? (l.ligne_vide || l.ajoutee_a_la_main ? '—' : peutCorriger ? ouManque(euros(prix), BULLE_PRIX, nomPrix) : ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix)));
-      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixAvecUnite(l.prix_unitaire_ht, l.unite, { libelle: nomPrix }) ?? euros(l.prix_unitaire_ht)),
+      if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, prixSeul(prix) ?? (l.ligne_vide || l.ajoutee_a_la_main ? '—' : peutCorriger ? ouManque(euros(prix), BULLE_PRIX, nomPrix) : ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix)));
+      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixSeul(l.prix_unitaire_ht) ?? euros(l.prix_unitaire_ht)),
         h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
     };
-    const celluleDesignation = (l) => h('td', { dataset: { libelle: 'Désignation' } }, (l.ligne_vide || l.ajoutee_a_la_main) && !l.designation ? null : ouManque(champOuTiret(l.designation), BULLES_FACTURE.nonLu, 'Désignation'),
+    // LF-d (LF-3) : la désignation s'arrête à 2 lignes puis « … », texte entier au survol ; les mentions et l'étiquette « Article » restent hors du bloc coupé.
+    const texteDesignation = (l) => (champOuTiret(l.designation) === '—' ? ouManque('—', BULLES_FACTURE.nonLu, 'Désignation')
+      : h('span', { class: 'designation-coupee', title: String(l.designation).trim(), dataset: { role: 'designation' } }, String(l.designation).trim()));
+    // Une rangée souple : désignation courte → l'étiquette juste à côté (comme le dessin) ; désignation longue → l'étiquette passe dessous, jamais coupée.
+    const celluleDesignation = (l) => h('td', { dataset: { libelle: 'Désignation' } }, h('div', { class: 'designation-rangee' }, (l.ligne_vide || l.ajoutee_a_la_main) && !l.designation ? null : texteDesignation(l),
       l.ajoutee_a_la_main && !l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ajoutee' } }, 'ajoutée à la main', iconeInfo(BULLE_AJOUTEE, 'Ligne ajoutée à la main')) : null,
       l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ignoree' } }, 'ligne ignorée', iconeInfo(BULLE_LIGNE_VIDE, 'Ligne ignorée')) : null,
-      etiquetteArticle(l));
+      etiquetteArticle(l)));
+    // LF-d (LF-1) : la quantité et son unité, une fois, traduite comme dans Articles (« 33,6 m », « 3 unités ») ; unité absente : le nombre puis l'ⓘ commun (sauf ligne ajoutée ou ignorée).
+    const celluleQuantite = (l) => {
+      const u = libelleUniteAchat(l.unite);
+      if (u) return quantiteUnite(l.quantite, u);
+      return muette(l) ? quantiteUnite(l.quantite, '') : h('span', { class: 'qte-sans-unite' }, quantiteUnite(l.quantite, ''), ' ', iconeInfo(BULLE_UNITE_NON_LUE, 'Qté : unité'));
+    };
     const utiles = colonnesUtiles(d.lignes ?? []);
     const colonnes = ['Réf.', 'Désignation', 'Qté', deuxPrix ? 'Prix un. HT' : null, nomPrix, utiles.remise ? 'Remise' : null, 'Total HT', utiles.tva ? 'TVA' : null].filter(Boolean);
     // LF-a (A-7) : le crayon existe aussi sur une facture archivée (il n'y ouvre que la case « Article »).
@@ -519,7 +534,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: l.ligne_vide ? 'ligne-vide' : null, dataset: { ligne: String(l.position) } },
       // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
       h('td', { dataset: { libelle: 'Réf.' } }, l.ligne_vide || l.ajoutee_a_la_main ? champOuTiret(l.reference_fournisseur) : ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), celluleDesignation(l),
-      h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? muette(l) ? '—' : ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté') : `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
+      h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? muette(l) ? '—' : ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté') : celluleQuantite(l)), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
       utiles.remise ? h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—') : null, h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, muette(l, l.montant_ht) ? '—' : ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
       utiles.tva ? h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? muette(l) ? '—' : ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`) : null,
       corrections.celluleCrayon(l));
