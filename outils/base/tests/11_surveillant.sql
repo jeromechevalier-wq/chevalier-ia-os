@@ -34,7 +34,8 @@ create or replace function pg_temp.colonnes_libres() returns table(colonne text)
     ('factures_decisions', 'motif_acceptation', 'motif_type'),
     ('factures_corrections', 'motif', 'motif_type'),
     ('ibans_confirmes', 'moyen_verification', 'moyen_type'),
-    ('ibans_confirmes', 'motif_revocation', 'motif_revocation_type')),
+    ('ibans_confirmes', 'motif_revocation', 'motif_revocation_type'),
+    ('marques_traitee_ia', 'motif', 'action')),  -- 104 : le pourquoi d'une marque (écrit par le serveur), son geste est la liste fermée poser / annuler
   -- (d) exceptions écrites, avec leur raison.
   exceptions(table_nom, col, raison) as (values
     ('lignes_facture_lues', 'unite', 'lue sur la facture'),

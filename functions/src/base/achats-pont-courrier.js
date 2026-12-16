@@ -13,6 +13,7 @@
 // SAUVEGARDE (la transaction reste vivante), puis on cherche de nouveau. Jamais `on conflict do nothing` (il masquerait un vrai doublon et ne rendrait pas la ligne existante).
 import { ErreurPorte } from './porte-requetes.js';
 import { factureDuMemeFichier } from './facture-meme-fichier.js';
+import { assurerCasesFacture } from './cases-arrivee.js';
 
 /** La liste FERMÉE de ce que Courrier appelle chez Achats (critère 4.10). */
 export const APPELS_COURRIER_VERS_ACHATS = Object.freeze(['recevoir']);
@@ -120,6 +121,8 @@ export async function recevoirPieceCourrier(cx, { stockage, bucket, piece, etiqu
     [SOURCE_NOM_COURRIER, ref, relatif, ref, 'lecture non branchée']);
   const lien = `achatsfactures/examiner/${s.facture_id}`;
   if (!s.facture_id || !lienInterneValide(lien)) throw refus(500, 'piece_refusee');
+  // R1 (migration 104) : les cases attendues de la facture, dans la même transaction ; l'arrivée n'échoue jamais pour cela (rattrapage par la routine de lecture).
+  await assurerCasesFacture(cx, s.facture_id, 'arrivee');
   return {
     id: s.id, fiche_id: s.facture_id, texte: MESSAGES_ACHATS_COURRIER.facture_rangee, texte_court: MESSAGES_ACHATS_COURRIER.facture_rangee_court,
     lien_libelle: MESSAGES_ACHATS_COURRIER.facture_lien, lien_cible: lien, action_suivante: { nom: ACTION_LANCER_LECTURE, fiche_id: s.facture_id },

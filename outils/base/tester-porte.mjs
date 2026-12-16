@@ -331,6 +331,8 @@ try {
     assert.equal(adminCourrier(`select count(*) from public.factures_scans where source_nom = 'courriel:courrier' and source_ref = '${ref}' and extraction_erreur = 'lecture non branchée' and facture_id is not null and email_expediteur is null`), '1');
     assert.equal(adminCourrier(`select f.statut from public.factures f join public.factures_scans s on s.facture_id = f.id where s.source_ref = '${ref}'`), 'a_valider');
     assert.equal(adminCourrier(`select cree_par || '/' || par_ou from public.factures_scans where source_ref = '${ref}'`), 'lea@exemple.fr/ecran');
+    // R1 (104) : la facture arrivée par le Courrier a reçu ses deux cases attendues, dans la même transaction (déclencheur « arrivee », au nom de la personne qui trie).
+    assert.equal(adminCourrier(`select count(*) || '/' || string_agg(distinct p.declencheur || ':' || p.par_ou || ':' || p.cree_par || ':' || coalesce(p.valeur_proposee, '-'), ',') from public.propositions_ia p join public.factures_scans s on s.facture_id::text = p.objet_cle where s.source_ref = '${ref}'`), '2/arrivee:ecran:lea@exemple.fr:-');
     assert.ok(fichiersCourrier.has(`reserve-essai/factures/courrier/${ref}`), 'copie dans le dossier factures');
     assert.equal(adminCourrier(`select rangement_texte_court || '/' || a_valider || '/' || (rangement_lien_cible like 'achatsfactures/examiner/%') from public.v_courrier where piece_id = '${piece}'`), 'Rangé dans Factures/false/true');
     await assert.rejects(agir4('courrier_trier', { piece_id: piece, etiquette: 'bl' }), (e) => e.code === 'deja_rangee_facture');
@@ -2392,6 +2394,77 @@ try {
     espace = 'esp-b';
     assert.equal((await serviceRegles.lire(ecran, { module: arg.module, cible_type: arg.cible_type })).reglages.length, 0, 'un autre espace ne voit rien');
     espace = 'esp-a';
+    await propre();
+  });
+
+  // Moteur de règles, PR R1 (migration 104) : l'état d'une facture d'après ses cases, sur une vraie base (rôle porte, sécurité par ligne, cadenas de la base).
+  await verifier('R1 : rattrapage par la voie du robot des règles, chantier choisi = réponse « Où » (AF1), « a changé », agence par l\'acceptation, etatAffiche = la vue, n8n sans droit, ordre en bloc essai (lecture seule) puis réel puis annulé', async () => {
+    const rc = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/regles-ia-cases.js')));
+    const rb = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/regles-ia-bloc.js')));
+    const ca = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/cases-arrivee.js')));
+    const ei = await import(pathToFileURL(path.join(RACINE_DEPOT, 'js/modules/achatsfactures/etat-ia.js')));
+    espace = 'esp-a';
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const cases = rc.creerServiceReglesCases({ lireConfiguration: configuration, ouvrirConnexion: ouvrir });
+    const uuid = (t) => t.split('\n').find((l) => /^[0-9a-f]{8}-[0-9a-f-]{27}$/.test(l));
+    const f = uuid(adminCourrier("select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'n8n', false); set role robot_reflets; insert into public.factures (fournisseur, numero, montant_ht, montant_tva, montant_ttc) values ('Fournisseur R1', 'R1-PORTE', 100, 20, 120) returning id"));
+    assert.ok(f, 'facture créée par le robot de n8n, sans case');
+    assert.equal(adminCourrier(`select count(*) from public.propositions_ia where objet_cle = '${f}'`), '0');
+    // La passe de rattrapage de la routine de lecture (même requête, même voie).
+    const rattraper = async () => acces.dansTransaction(await configuration(), { voie: 'robot_regles', utilisateur: pb.UTILISATEUR_ROBOT_REGLES }, false, async (cx) => Number((await cx.interroger(ca.SQL_RATTRAPER_CASES, [200])).rows[0].n));
+    assert.ok((await rattraper()) >= 1);
+    assert.equal(adminCourrier(`select count(*) || '/' || min(par_ou) || '/' || min(cree_par) || '/' || min(declencheur) from public.propositions_ia where objet_cle = '${f}'`), '2/robot:regles/robot:regles/rattrapage');
+    const ecran = { voie: 'navigateur', email: 'personne1@exemple.fr' };
+    const lireEtat = async (id = f) => acces.dansTransaction(await configuration(), { voie: 'navigateur', utilisateur: 'personne1@exemple.fr' }, true, async (cx) => (await cx.interroger(
+      'select statut, cases_attendues, cases_decidees, marquee_traitee from public.factures_etat_ia where facture_id = $1', [id])).rows[0]);
+    assert.equal(ei.etatAffiche(await lireEtat()), 'À traiter');
+    const vue = { valeur_affichee: null, proposition_attendue: null, pause_attendue: null };
+    await cases.validerCases(ecran, { facture_id: f, cases: [{ case_code: 'chantier', valeur: idA, ...vue }] });
+    assert.equal(ei.etatAffiche(await lireEtat()), 'En cours');
+    assert.equal(adminCourrier(`select reponse || '/' || chantier_id || '/' || origine || '/' || cree_par || '/' || par_ou from public.affectations_achats where facture_id = '${f}' and question = 'ou' and niveau = 'facture'`),
+      `chantier/${idA}/personne/personne1@exemple.fr/ecran`, 'le chantier choisi est la réponse « Où » de la facture (une seule vérité)');
+    assert.equal(adminCourrier(`select count(*) from public.validations_ia v join public.propositions_ia p on p.id = v.proposition_id where p.objet_cle = '${f}'`), '0', 'sans proposition : rien à juger');
+    const avant = adminCourrier(`select count(*) from public.affectations_achats where facture_id = '${f}'`);
+    await assert.rejects(cases.validerCases(ecran, { facture_id: f, cases: [{ case_code: 'chantier', valeur: 'aucun', ...vue }] }), (e) => e.statut === 409 && e.code === 'a_change' && e.message === 'Cette facture vient de changer : recharge la page.');
+    await assert.rejects(cases.validerCases(ecran, { facture_id: f, cases: [{ case_code: 'agence', valeur: a1.ag, ...vue }] }), (e) => e.code === 'agence_par_acceptation');
+    assert.equal(adminCourrier(`select count(*) from public.affectations_achats where facture_id = '${f}'`), avant, 'rien n\'est écrit');
+    // L'acceptation par la porte existante (accepter_facture → decider_facture), sans chantier : la facture garde sa réponse « Où » ; rien n'est recopié dans l'identité.
+    const r = await appel('POST', '/action/accepter_facture', NAV('personne1'), { facture_id: f, etablissement_id: a1.ag });
+    assert.equal(r.statut, 200, JSON.stringify(r.json));
+    assert.equal(adminCourrier(`select coalesce(chantier_id::text, 'vide') from public.factures_identite where id = '${f}'`), 'vide');
+    assert.equal(ei.etatAffiche(await lireEtat()), 'Traitée');
+    // Une facture acceptée par n8n APRÈS l'installation, sans cases : le rattrapage pose les siennes ; agence choisie, chantier « à relier » = En cours.
+    const g = uuid(adminCourrier("select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'n8n', false); set role robot_reflets; insert into public.factures (fournisseur, numero, montant_ht, montant_tva, montant_ttc) values ('Fournisseur R1', 'R1-PORTE-2', 100, 20, 120) returning id"));
+    // L'ancien chemin de n8n (écriture du robot sur la vue des factures, comme avant le moteur) : acceptée sans passer par l'arrivée.
+    adminCourrier(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'n8n', false); set role robot_reflets; update public.factures set statut = 'acceptee', etablissement_id = '${a1.ag}', decide_par = 'personne1@exemple.fr', decide_par_id = gen_random_uuid() where id = '${g}'`);
+    assert.equal(adminCourrier(`select public.statut_facture_ia('${g}')`), 'acceptee');
+    for (let i = 0; i < 20 && (await rattraper()) > 0; i += 1) { /* jusqu'au bout */ }
+    assert.equal(adminCourrier(`select count(*) from public.propositions_ia where objet_cle = '${g}'`), '2');
+    assert.equal(ei.etatAffiche(await lireEtat(g)), 'En cours', 'acceptée sans chantier = En cours (à relier)');
+    // n8n : aucun droit sur les vues ni sur les portes.
+    await assert.rejects(acces.dansTransaction(await configuration(), { voie: 'n8n', utilisateur: 'n8n' }, true, (cx) => cx.interroger('select 1 from public.factures_etat_ia limit 1')), (e) => e.code === '42501');
+    await assert.rejects(acces.dansTransaction(await configuration(), { voie: 'n8n', utilisateur: 'n8n' }, false, (cx) => cx.interroger(`select public.assurer_cases_facture('${f}', 'arrivee')`)), (e) => e.code === '42501');
+    // L'ordre en bloc : essai en lecture seule (rien d'écrit), puis réel avec l'empreinte, puis annulé ; Jérôme seul.
+    const bloc = rb.creerServiceReglesBloc({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, comptesTitulaires: ['jerome@exemple.fr'] });
+    const jerome = { voie: 'navigateur', email: 'jerome@exemple.fr' };
+    const aujourdhui = adminCourrier("select (now() at time zone 'Europe/Paris')::date");
+    const marques = () => adminCourrier('select count(*) from public.marques_traitee_ia');
+    const m0 = marques();
+    const essai = await bloc.executer(jerome, { action: 'regles_bloc_essayer', acceptee_avant: aujourdhui });
+    assert.equal(typeof essai.empreinte, 'string');
+    assert.equal(marques(), m0, 'l\'essai n\'écrit rien');
+    await assert.rejects(bloc.executer(ecran, { action: 'regles_bloc_essayer', acceptee_avant: aujourdhui }), (e) => e.code === 'reserve_jerome');
+    await assert.rejects(bloc.executer(jerome, { action: 'regles_bloc_marquer', acceptee_avant: aujourdhui }), (e) => e.code === 'essai_obligatoire');
+    await assert.rejects(bloc.executer(jerome, { action: 'regles_bloc_marquer', acceptee_avant: aujourdhui, empreinte: 'f'.repeat(32) }), (e) => e.code === 'essai_perime');
+    const reel = await bloc.executer(jerome, { action: 'regles_bloc_marquer', acceptee_avant: aujourdhui, empreinte: essai.empreinte });
+    assert.equal(reel.nombre, essai.nombre);
+    assert.equal(Number(marques()), Number(m0) + reel.nombre);
+    assert.equal(adminCourrier(`select count(*) from public.marques_traitee_ia where facture_id::text = '${f}'`), '0', 'une facture qui a ses cases est exclue');
+    if (reel.nombre > 0) {
+      assert.equal(adminCourrier(`select count(distinct cree_par || par_ou) || '/' || min(cree_par) || '/' || min(par_ou) from public.marques_traitee_ia where lot_id = '${reel.lot_id}'`), '1/jerome@exemple.fr/ecran');
+      const annule = await bloc.executer(jerome, { action: 'regles_bloc_annuler', lot_id: reel.lot_id });
+      assert.equal(annule.nombre, reel.nombre);
+    }
     await propre();
   });
 

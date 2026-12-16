@@ -384,6 +384,21 @@ Premier morceau de l'« étoile IA » : une table commune `reglages_ia` (migrati
 - **Sans la migration** : `regles_lire` répond « non installé », `regles_regler` refuse ; rien ne plante.
 - **Absent chez les clients** : le dossier `functions/src/base/` (porte de la base d'une maison) n'existe pas dans `functions-plateforme`.
 
+## L'état des factures d'après leurs cases (moteur de règles, PR R1, 15/12/2026, migration 104 pas encore installée)
+
+Deuxième morceau de l'« étoile IA » : chaque facture reçoit des **cases** (agence, chantier, et BL si le module BL est actif). L'IA (ou une règle) y fait une **proposition** ; une personne la **valide**. L'état de la facture se **calcule** d'après ses cases : un comptage simple (cases attendues, cases décidées), sans calcul compliqué.
+
+- **Une seule vérité par case** (relecture du 15/12) : la valeur d'une case est lue sur la facture elle-même, jamais recopiée ailleurs.
+  - **Agence** : décidée quand la facture est acceptée (son agence est choisie en l'acceptant). Une facture « à valider » n'est donc jamais « Traitée ».
+  - **Chantier** : décidé si la facture a une réponse « Où » de toute la facture posée par une personne (un chantier, Stock ou « Aucun chantier », module des affectations, migration 100), sinon un chantier relié. Rien des deux : « à relier ». Une facture acceptée sans chantier est « En cours », jamais « Traitée · Aucun chantier ».
+  - **BL** : seulement « Aucun BL » pour l'instant.
+- **Base** (migration 104) : trois tables en ajout seul, `propositions_ia` (ce que l'IA propose), `validations_ia` (seulement « l'IA avait-elle raison ? », et « Aucun BL »), `marques_traitee_ia` (l'ordre en bloc), et deux vues (`factures_cases_ia`, `factures_etat_ia`). Une proposition jugée est figée. Rouvrir une facture remet l'agence « à choisir » ; le chantier reste celui de la facture.
+- **Arrivée** : les cases sont posées dans la même transaction que la facture (ajout par l'écran, l'assistant ou le pont du Courrier). Une facture arrivée par n8n (à valider, ou acceptée après l'installation) reçoit ses cases par la passe de rattrapage de la routine de lecture (200 au plus par passage). L'arrivée n'échoue jamais à cause du moteur.
+- **Portes** (`functions/src/base/regles-ia-cases.js`, préfixe `regles_cases_`) : valider une case, valider plusieurs cases, lire la fiabilité (« N sur M » propositions justes). Le chantier choisi passe par la porte des affectations (même règle, mêmes refus) ; l'agence se choisit en acceptant la facture. Écran ; prêt pour l'assistant mais pas encore branché sur un outil ; jamais n8n ni un robot. Si la facture a changé entre-temps : « Cette facture vient de changer : recharge la page. »
+- **Ordre en bloc « Traitée »** (`regles-ia-bloc.js`, préfixe `regles_bloc_`) : marque d'un coup les anciennes factures acceptées avant une date, sans cases. Jérôme seul (contrôlé côté serveur en premier), écran seulement : d'abord l'essai (`regles_bloc_essayer`, en lecture seule), puis l'ordre avec l'empreinte de l'essai ; annulable par lot. Lancement : `outils/base/scripts/104-ordre-en-bloc.mjs`, **dans la même séance que l'installation de 104**.
+- **Mot affiché** : `etatAffiche` (`js/modules/achatsfactures/etat-ia.js`, un seul calcul) donne « À traiter », « En cours », « Traitée » ou « Rejetée » ; un statut inconnu donne « – » avec sa raison. Sans la migration (repli) : « À traiter », « Traitée » ou « Rejetée » d'après le statut seul. Ajouté à `lister_factures_achat` et `lire_facture_achat` (aucun nouvel outil MCP), avec le nom de l'agence ou du chantier de chaque case. Aucun écran ne le lit encore (PR suivante).
+- **Absent chez les clients** (pas de base SQL). **Sans la migration** : les portes répondent « non installé », rien ne plante.
+
 ## La mesure des écarts de la lecture de l'IA (PR R-A, 14/12/2026, migration 091 installée le 14/12)
 
 Socle de la boucle « où l'IA se trompe » : ce que l'IA a lu, ce que la personne a mis à la place, et un taux par champ (depuis R-C1 : un **taux de réussite**, voir plus bas). Aucun écran en R-A.
