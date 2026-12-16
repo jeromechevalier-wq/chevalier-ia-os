@@ -134,15 +134,17 @@ test('F2 « En retard (0) » : la vue vide garde la même place ; « Rien ici »
   await capturer(page, 'F2-en-retard-0-1440x900-sombre');
 });
 
-test('F3 filtre « RÉGLÉ PAR » : la liste se ferme dès que VIR est choisi, reste fermée après un changement d\'onglet ou de bouton, se ferme sur Échap et sur un clic ailleurs', async ({ page }) => {
+test('F3 filtre « RÉGLÉ PAR » : la fenêtre se ferme dès « OK » (VIR gardé), reste fermée après un changement d\'onglet ou de bouton, se ferme sur Échap et sur un clic ailleurs', async ({ page }) => {
   await ouvrir(page);
-  const liste = page.locator('[data-role="fenetre-moyen"]');
+  const liste = page.locator('[data-role="fenetre-colonne"]');
   const pastille = page.locator('[data-role="barre-filtrer"] [data-role="pastille-par"]');
   const hauteurBarre = async () => (await page.locator('[data-role="barre-filtrer"]').boundingBox()).height;
   const barreAvant = await hauteurBarre();
   await page.locator('[data-role="entonnoir"]').click();
   await expect(liste).toBeVisible();
-  await liste.locator('label', { hasText: 'VIR' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'VIR' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
   await expect(liste).toHaveCount(0);
   await expect(pastille).toBeVisible();
   await expect(pastille).toHaveText(/Réglé par : VIR/);
@@ -250,24 +252,28 @@ test('F5 relecture du 16/12 : les 8 boutons sur UNE ligne à 1280 px menu ouvert
   await capturer(page, 'H2-en-retard-13-choisi-1280-menu-ouvert-clair', '[data-role="barre-filtrer"]');
   // L'étiquette « Réglé par : … ✕ » avec TOUS les moyens : elle se coupe avec « … », le texte complet au survol, la barre garde sa hauteur (aucune ligne de plus).
   await page.locator('button.tresorerie-filtre[data-bouton="tout"]').click();
-  const liste = page.locator('[data-role="fenetre-moyen"]');
-  for (const mot of ['VIR', 'PREL', 'CB', 'CHQ', 'TRAITE', 'non renseigné']) {
-    await page.locator('[data-role="entonnoir"]').click();
-    await expect(liste).toBeVisible();
-    await liste.locator('label', { hasText: mot }).first().locator('input').click();
-    await expect(liste).toHaveCount(0);
-  }
-  const pastille = page.locator('[data-role="barre-filtrer"] [data-role="pastille-par"]');
-  await expect(pastille).toBeVisible();
+  // A14 : la fenêtre commune (toutes les valeurs cochées au départ) ; on garde VIR, PREL et CB, puis « OK ». Tout cocher = aucun filtre.
+  const MOTS = ['VIR', 'PREL', 'CB'];
+  const fenetre = page.locator('[data-role="fenetre-colonne"]');
+  await page.locator('[data-role="entonnoir"]').click();
+  await expect(fenetre).toBeVisible();
+  await fenetre.locator('[data-role="tout-selectionner"]').uncheck();
+  for (const mot of MOTS) await fenetre.locator('label', { hasText: new RegExp(`^${mot} \\(`) }).locator('input').check();
+  await fenetre.locator('[data-role="ok-filtre-colonne"]').click();
+  await expect(fenetre).toHaveCount(0);
   await attendreCalme(page, 250);
   const apres = await ligneDesBoutons(page);
   expect(apres.hauts).toBe(1);
   expect(Math.abs(apres.barre - depart.barre), 'l\'étiquette n\'ajoute aucune ligne à la barre').toBeLessThanOrEqual(TOLERANCE);
-  const p = await pastille.evaluate((b) => { const t = b.querySelector('.tresorerie-pastille-texte'); return { coupe: t.scrollWidth > t.clientWidth, titre: b.title, ellipse: getComputedStyle(t).textOverflow }; });
-  expect(p.coupe, 'à 1280 px menu ouvert, le texte long est coupé').toBe(true);
+  // Pas la place au bout de la rangée : l'étiquette se coupe avec « … » (texte complet au survol), ou, plus étroite encore, elle passe dans « 1 filtre ▾ » (A14) ; jamais une ligne de plus.
+  const groupes = page.locator('[data-role="filtres-groupes"]');
+  if (await groupes.count()) await groupes.click();
+  const pastille = page.locator('[data-role="barre-filtrer"] [data-role="pastille-par"]');
+  await expect(pastille).toBeVisible();
+  const p = await pastille.evaluate((b) => { const t = b.querySelector('.tresorerie-pastille-texte'); return { titre: b.title, ellipse: getComputedStyle(t).textOverflow }; });
   expect(p.ellipse).toBe('ellipsis');
   expect(p.titre.startsWith('Réglé par : '), p.titre).toBe(true);
-  for (const mot of ['VIR', 'PREL', 'CB', 'CHQ', 'TRAITE', 'non renseigné']) expect(p.titre, 'texte complet au survol').toContain(mot);
+  for (const mot of MOTS) expect(p.titre, 'texte complet au survol').toContain(mot);
   await capturer(page, 'H3-etiquette-longue-1280-menu-ouvert-clair', '[data-role="barre-filtrer"]');
   // 1440 px, menu ouvert : même ligne, l'étiquette a plus de place.
   await pastille.click();

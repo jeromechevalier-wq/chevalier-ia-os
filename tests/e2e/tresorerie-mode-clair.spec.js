@@ -473,11 +473,11 @@ test('A.5 (dessin A du 16/12) la barre « Filtrer », les onglets et la barre d\
     await page.keyboard.press('Escape');
     // La liste « PAR » s'ouvre dans les couleurs du thème (fond --panneau), avec la police de l'application.
     await page.locator('[data-role="entonnoir"]').click();
-    const fenetreMoyen = page.locator('[data-role="fenetre-moyen"]');
+    const fenetreMoyen = page.locator('[data-role="fenetre-colonne"]');
     await expect(fenetreMoyen).toBeVisible();
-    expect(await lireStyle(page, '[data-role="fenetre-moyen"]', 'backgroundColor'), `liste PAR, thème ${theme}`).toBe(panneau);
+    expect(await lireStyle(page, '[data-role="fenetre-colonne"]', 'backgroundColor'), `liste PAR, thème ${theme}`).toBe(panneau);
     await expect(fenetreMoyen).not.toHaveCSS('font-family', /Aptos Narrow/);
-    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre-moyen"]'), `liste PAR, thème ${theme}`).toEqual([]);
+    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre-colonne"]'), `liste PAR, thème ${theme}`).toEqual([]);
     if (theme === 'sombre') await capturerFeuille(page, 'A5-liste-par-sombre');
     await page.locator('[data-role="entonnoir"]').click();   // un second clic referme la liste
     await expect(fenetreMoyen).toHaveCount(0);
@@ -538,7 +538,7 @@ test('A.8 une ligne survolée garde la bulle ⓘ dans la fenêtre, juste sous le
 
 /** Les couleurs calculées de tout ce qui est posé DANS les cases (liens, mots, étiquettes, ⓘ, boutons), sauf les bulles ⓘ et la liste « PAR » (elles suivent le thème). */
 const elementsDesCases = (page) => page.evaluate(() => [...document.querySelectorAll('table.feuille-excel *')]
-  .filter((el) => !el.closest('.bulle-info, [data-role="fenetre-moyen"], colgroup') && !el.matches('th, td, tr, thead, tbody'))
+  .filter((el) => !el.closest('.bulle-info, [data-role="fenetre-colonne"], colgroup') && !el.matches('th, td, tr, thead, tbody'))
   .map((el) => { const s = getComputedStyle(el); return { el: `${el.tagName}.${typeof el.className === 'string' ? el.className : ''}`, couleur: s.color, fond: s.backgroundColor, bord: `${s.borderTopColor} ${s.borderLeftColor}` }; }));
 
 test('A.7 en thème clair, la feuille est identique à celle du thème sombre (fonds, texte, traits, police)', async ({ page }) => {
