@@ -167,8 +167,9 @@ for (const pageFacture of [true, false]) {
     await aller(page, 'achatsfactures/examiner/a1');
     await expect(page.locator('[data-action="accepter"]')).toBeVisible();
     await expect(page.locator('[data-role="examiner-grille"] tbody tr').first()).toBeVisible();
+    // Le PDF se redemande à chaque retour (lien signé, hors de la réserve) : on attend l'état « page complète », jamais un délai.
+    await expect.poll(() => texte(page, { sansNavigateur: true }), { timeout: 15_000 }).toBe(avant);
     expect(await page.evaluate(() => window.__rondVu)).toBe(false);
-    expect(await texte(page, { sansNavigateur: true })).toBe(avant);
     if (pageFacture) await capturer(page, 'V6-retour-immediat-reseau-retenu');
   });
 }

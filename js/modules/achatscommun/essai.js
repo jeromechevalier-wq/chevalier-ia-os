@@ -8,9 +8,9 @@ import { estCompteTitulaire } from '../../os/comptes-maison.js';
 import { h } from '../../os/ui.js';
 import { estBaseSupabase } from './base-supabase.js';
 
-import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from './contestations-donnees.js';
+import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from './base-supabase.js';
 
-// PERF1 · P5 : tables et colonnes dans contestations-donnees.js (lu aussi par le serveur), réexportées ici telles quelles.
+// PERF1 · P5 : tables et colonnes dans base-supabase.js (lu aussi par le serveur), réexportées ici telles quelles.
 export { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST };
 export const LIBELLE_CASE_ESSAI = 'Fournisseur de test';
 export const AIDE_ESSAI = 'Fournisseur fictif, pour les tests : son SIRET n’est pas cherché dans l’annuaire officiel. Ses factures sont des factures de test.';
