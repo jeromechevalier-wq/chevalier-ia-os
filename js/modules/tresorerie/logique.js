@@ -188,10 +188,10 @@ export const texteVide = (filtreActif) => (filtreActif ? TEXTES.rienIci : TEXTES
 
 /** Les colonnes filtrables, dans l'ordre des colonnes de l'écran. */
 export const COLONNES_FILTRE = Object.freeze([
-  { id: 'nom', libelle: TEXTES.colonnes.nom, court: 'Fourn. / client', genre: 'texte', valeur: (l) => l.nom || null, vide: '(sans nom)' },
+  { id: 'nom', libelle: TEXTES.colonnes.nom, court: 'Fourn. / client', genre: 'texte', valeur: (l) => l.nom || null, cle: cleNom, vide: '(sans nom)' },   // « Société A » et « société a » : une seule case
   { id: 'numero', libelle: TEXTES.colonnes.numero, court: 'N° facture', genre: 'texte', valeur: (l) => l.numero || null, vide: '(sans numéro)' },
   { id: 'date', libelle: TEXTES.colonnes.date, court: 'Date', genre: 'date', valeur: (l) => l.date_piece || null, affiche: dateCourte, vide: '(sans date)' },
-  { id: 'montant', libelle: TEXTES.colonnes.montant, court: 'Montant TTC', genre: 'montant', valeur: (l) => (Number.isInteger(l.montant) ? l.montant : null), affiche: montantCase, vide: '(sans montant)' },
+  { id: 'montant', libelle: TEXTES.colonnes.montant, court: 'Montant TTC', genre: 'montant', valeur: (l) => (Number.isInteger(l.montant) ? l.montant : null), affiche: (c) => (c === 0 ? '0,00' : montantCase(c)), vide: '(sans montant)' },   // « entre -150,00 et 0,00 », jamais « +0,00 »
   { id: 'echeance', libelle: TEXTES.colonnes.echeance, court: 'Échéance', genre: 'date', valeur: (l) => l.echeance || null, affiche: dateCourte, vide: '(sans date)' },
   {
     id: 'etatRegle', libelle: TEXTES.colonnes.etat, court: 'État', genre: 'texte', valeur: (l) => MOT_ETAT[l.etat] || null, vide: '(sans état)',

@@ -144,12 +144,18 @@ test('B4 la liste « RÉGLÉ PAR » ouverte, cadre défilé : entière dans la f
   expect(etat.nb).toBeGreaterThan(3);
   await capturer(page, 'B4-liste-par-cadre-defile');
   // Cliquable : cocher « VIR » filtre le tableau et referme la liste (16/12/2026 : seule l'étiquette « Réglé par : VIR ✕ » reste) ; rouverte, elle est entière.
+  const defileAvant = await page.evaluate(() => { const c = document.querySelector('.feuille-excel-cadre'); return { gauche: c.scrollLeft, haut: c.scrollTop }; });
   await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
   await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'VIR' }).locator('input').check();
   await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
   // A14 : à cette largeur, la pastille « Réglé par : VIR ✕ » ne tient pas au bout de la rangée et se regroupe en « 1 filtre ▾ » (même filtre, même ✕ une fois la liste ouverte).
   await expect(page.locator('[data-role="pastille-par"], [data-role="filtres-groupes"]')).toBeVisible();
   await expect(page.locator('table.feuille-excel tbody [data-role="par"]').filter({ hasNotText: 'VIR' }), 'seules les lignes réglées par VIR restent').toHaveCount(0);
+  await expect(page.locator('tr[data-echeance]')).not.toHaveCount(0);
+  // Le cadre garde son défilement, même quand les pastilles se regroupent (second dessin) : rien ne saute.
+  const defileApres = await page.evaluate(() => { const c = document.querySelector('.feuille-excel-cadre'); return { gauche: c.scrollLeft, haut: c.scrollTop, maxHaut: c.scrollHeight - c.clientHeight }; });
+  expect(defileApres.gauche, 'défilement horizontal gardé après « OK »').toBe(defileAvant.gauche);
+  expect(defileApres.haut, 'défilement vertical gardé après « OK »').toBe(Math.min(defileAvant.haut, defileApres.maxHaut));
   await expect(liste).toHaveCount(0);
   await page.locator('[data-role="entonnoir"]').click();
   await expect(liste).toBeVisible();

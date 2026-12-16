@@ -169,6 +169,8 @@ export const TEXTES_FILTRE_COLONNE = Object.freeze({
 
 /** La clé d'une valeur dans la liste à cocher : '' pour une case vide (sa case « (sans nom) »), sinon le texte de la valeur. */
 export const cleValeur = (v) => (v === null || v === undefined || v === '' ? '' : String(v));
+/** La clé d'une valeur pour UNE colonne : `def.cle(valeur)` quand la colonne en donne une (facultatif : regrouper « Société A » et « société a », par exemple), sinon `cleValeur`. */
+export const cleDe = (def, v) => (cleValeur(v) === '' ? '' : def?.cle ? String(def.cle(v)) : cleValeur(v));
 const COLLATEUR = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
 const texteDe = (def, v) => (def.affiche ? def.affiche(v) : String(v));
 /** Comparaison de deux valeurs NON vides d'un champ : texte à la française (sans casse ni accents, sur le texte affiché), montants et dates dans l'ordre naturel. */
@@ -178,8 +180,11 @@ const comparer = (champ) => (champ.genre === 'texte'
 /** Le champ qui porte la fourchette « entre … et … » : la colonne elle-même (montant, date), ou son second critère date (colonne texte avec `enPlus`), ou rien. */
 export const champFourchette = (def) => (def.genre !== 'texte' ? { genre: def.genre, valeur: def.valeur, affiche: def.affiche, enPlus: false } : def.enPlus ? { ...def.enPlus, enPlus: true } : null);
 
-/** Vrai quand un filtre de colonne cache quelque chose (une valeur décochée ou une borne). */
-export const filtreColonneActif = (f) => Boolean(f && ((f.exclus?.length ?? 0) > 0 || (f.de ?? null) !== null || (f.a ?? null) !== null));
+/**
+ * Un filtre de colonne : `{ exclus: [clés décochées] }` (« sauf … ») OU `{ inclus: [clés gardées] }` (« Société A » : retenu quand les valeurs gardées sont les moins nombreuses, pour qu'il tienne
+ * d'un onglet à l'autre : une société nouvelle dans un autre mois reste cachée), plus la fourchette `de` / `a`. Vrai quand il cache quelque chose.
+ */
+export const filtreColonneActif = (f) => Boolean(f && (Array.isArray(f.inclus) || (f.exclus?.length ?? 0) > 0 || (f.de ?? null) !== null || (f.a ?? null) !== null));
 
 /**
  * Les valeurs à cocher d'une colonne, avec le nombre de lignes de chacune : [{ cle, texte, nb, vide }] dans l'ordre du genre (A→Z, petit→grand, ancien→récent ; `valeursFixes` dans leur ordre),
@@ -190,14 +195,14 @@ export function valeursDeColonne(lignes, def) {
   let vides = 0;
   for (const l of lignes) {
     const v = def.valeur(l);
-    const c = cleValeur(v);
+    const c = cleDe(def, v);
     if (c === '') { vides += 1; continue; }
     const e = compte.get(c);
     if (e) e.nb += 1; else compte.set(c, { cle: c, v, nb: 1 });
   }
   let liste;
   if (Array.isArray(def.valeursFixes)) {
-    const fixes = def.valeursFixes.map((v) => ({ cle: cleValeur(v), v, nb: compte.get(cleValeur(v))?.nb ?? 0 }));
+    const fixes = def.valeursFixes.map((v) => ({ cle: cleDe(def, v), v, nb: compte.get(cleDe(def, v))?.nb ?? 0 }));
     const connues = new Set(fixes.map((e) => e.cle));
     liste = [...fixes, ...[...compte.values()].filter((e) => !connues.has(e.cle)).sort((a, b) => comparer(def)(a.v, b.v))];
   } else liste = [...compte.values()].sort((a, b) => comparer(def)(a.v, b.v));
@@ -207,7 +212,9 @@ export function valeursDeColonne(lignes, def) {
 /** Vrai quand la ligne passe le filtre de sa colonne. Une case vide ne dépend que de sa case « (sans …) » ; pour le second critère (`enPlus`), une date vide est hors de la fourchette. */
 export function ligneGardee(ligne, def, f) {
   if (!filtreColonneActif(f)) return true;
-  if (f.exclus?.length && f.exclus.includes(cleValeur(def.valeur(ligne)))) return false;
+  const cle = cleDe(def, def.valeur(ligne));
+  if (Array.isArray(f.inclus) && !f.inclus.includes(cle)) return false;
+  if (f.exclus?.length && f.exclus.includes(cle)) return false;
   const fo = champFourchette(def);
   const de = f.de ?? null;
   const a = f.a ?? null;
@@ -254,7 +261,13 @@ export const colonnesFiltrees = (defs, filtres = {}) => defs.filter((d) => filtr
 export function texteFiltreColonne(def, f, lignes) {
   if (!filtreColonneActif(f)) return '';
   const parts = [];
-  if (f.exclus?.length) {
+  if (Array.isArray(f.inclus)) {
+    const inclus = new Set(f.inclus);
+    const liste = valeursDeColonne(lignes, def);
+    const connues = new Set(liste.map((e) => e.cle));
+    const gardees = [...liste.filter((e) => inclus.has(e.cle)).map((e) => e.texte), ...f.inclus.filter((c) => !connues.has(c))];   // une valeur gardée absente de cet onglet : sa clé
+    parts.push(gardees.length ? gardees.join(', ') : TEXTES_FILTRE_COLONNE.aucuneValeur);
+  } else if (f.exclus?.length) {
     const exclus = new Set(f.exclus);
     const liste = valeursDeColonne(lignes, def).filter((e) => !e.vide || e.nb > 0 || exclus.has(''));
     const gardees = liste.filter((e) => !exclus.has(e.cle)).map((e) => e.texte);
@@ -295,9 +308,11 @@ const sansAccents = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, 
 export function fenetreFiltreColonne({ def, lignes, filtre = null, tri = null, surAppliquer, surTrier, surEffacer }) {
   const T = TEXTES_FILTRE_COLONNE;
   const valeurs = valeursDeColonne(lignes, def);
+  const inclusDepart = Array.isArray(filtre?.inclus) ? new Set(filtre.inclus) : null;
   const exclusDepart = new Set(filtre?.exclus ?? []);
-  const coches = new Map(valeurs.map((e) => [e.cle, !exclusDepart.has(e.cle)]));
+  const coches = new Map(valeurs.map((e) => [e.cle, inclusDepart ? inclusDepart.has(e.cle) : !exclusDepart.has(e.cle)]));
   const autresExclus = [...exclusDepart].filter((c) => !coches.has(c));   // décochées dans un autre onglet : elles restent décochées
+  const autresInclus = inclusDepart ? [...inclusDepart].filter((c) => !coches.has(c)) : [];   // gardées dans un autre onglet : elles restent gardées
   const fo = champFourchette(def);
 
   // Le tri.
@@ -374,8 +389,11 @@ export function fenetreFiltreColonne({ def, lignes, filtre = null, tri = null, s
     const illisible = [[champDe, de], [champA, a]].filter(([, v]) => Number.isNaN(v));
     if (illisible.length) { for (const [c] of illisible) c.setAttribute('aria-invalid', 'true'); erreur.textContent = T.montantIllisible; erreur.hidden = false; illisible[0][0].focus(); return; }
     if (de !== null && a !== null && de > a) { champDe.setAttribute('aria-invalid', 'true'); erreur.textContent = T.bornesInversees[fo.genre]; erreur.hidden = false; champDe.focus(); return; }
-    const exclus = [...autresExclus, ...casesValeurs.filter((x) => !x.c.checked).map((x) => x.e.cle)];
-    const f = { exclus, de, a };
+    // Les valeurs GARDÉES quand elles sont les moins nombreuses (« garder seulement Société A » tient alors d'un onglet à l'autre), sinon les valeurs décochées (« sauf … »).
+    const cochees = casesValeurs.filter((x) => x.c.checked).map((x) => x.e.cle);
+    const decochees = casesValeurs.filter((x) => !x.c.checked).map((x) => x.e.cle);
+    const parInclus = decochees.length > 0 && (inclusDepart ? cochees.length <= decochees.length : cochees.length < decochees.length);
+    const f = parInclus ? { inclus: [...autresInclus, ...cochees], de, a } : { exclus: [...autresExclus, ...decochees], de, a };
     surAppliquer(filtreColonneActif(f) ? f : null);
   }
   const element = h('div', {

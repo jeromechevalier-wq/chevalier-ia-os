@@ -35,7 +35,7 @@ describe('A14 logique commune du filtre et du tri', () => {
   test('A14-L1 valeurs à cocher : ordre A→Z, nombre de lignes, case vide « (sans nom) » toujours en dernier', () => {
     const v = valeursDeColonne(tableau().lignes, DEF.nom);
     assert.deepEqual(v.map((e) => e.texte), ['Société A', 'Société B', 'Société C', 'Société D', 'Société E', 'Société F', '(sans nom)']);
-    assert.equal(v.find((e) => e.cle === 'Société D').nb, 2);
+    assert.equal(v.find((e) => e.cle === 'societe d').nb, 2);
     assert.deepEqual(v.at(-1), { cle: '', texte: '(sans nom)', nb: 1, vide: true });
     const par = valeursDeColonne(tableau().lignes, DEF.par);
     assert.deepEqual(par.map((e) => e.texte), ['VIR', 'PREL', 'CB', 'CHQ', 'TRAITE', '(non renseigné)']);
@@ -45,7 +45,7 @@ describe('A14 logique commune du filtre et du tri', () => {
     const lignes = tableau().lignes;
     assert.equal(filtreColonneActif(null), false);
     assert.equal(filtreColonneActif({ exclus: [], de: null, a: null }), false);
-    const sansA = filtrerEtTrier(lignes, COLONNES_FILTRE, { filtres: { nom: { exclus: ['Société A'] } } });
+    const sansA = filtrerEtTrier(lignes, COLONNES_FILTRE, { filtres: { nom: { exclus: ['societe a'] } } });
     assert.ok(sansA.every((l) => l.nom !== 'Société A'));
     assert.equal(sansA.length, lignes.length - 1);
     const fourchette = filtrerEtTrier(lignes, COLONNES_FILTRE, { filtres: { montant: { exclus: [], de: -20000, a: 0 } } });
@@ -75,7 +75,7 @@ describe('A14 logique commune du filtre et du tri', () => {
   });
   test('A14-L4 numéros : filtre = numéros d\'origine ; tri = 1 à N', () => {
     const lignes = tableau().lignes;
-    const filtrees = filtrerEtTrier(lignes, COLONNES_FILTRE, { filtres: { nom: { exclus: ['Société A'] } } });
+    const filtrees = filtrerEtTrier(lignes, COLONNES_FILTRE, { filtres: { nom: { exclus: ['societe a'] } } });
     const f = numerosDeLignes(lignes, filtrees);
     assert.equal(f.filtre, true);
     assert.notDeepEqual(f.numeros, filtrees.map((_, i) => i + 1));
@@ -85,8 +85,8 @@ describe('A14 logique commune du filtre et du tri', () => {
   test('A14-L5 pastilles : valeurs gardées si moins nombreuses, sinon « sauf » ; fourchettes', () => {
     const lignes = tableau().lignes;
     assert.equal(texteFiltreColonne(DEF.par, { exclus: ['prelevement', 'cb', 'cheque', 'traite', ''] }, lignes), 'VIR');
-    assert.equal(texteFiltreColonne(DEF.nom, { exclus: ['Société C'] }, lignes), 'sauf Société C');
-    assert.equal(texteFiltreColonne(DEF.montant, { exclus: [], de: -20000, a: 0 }, lignes), 'entre -200,00 et +0,00');
+    assert.equal(texteFiltreColonne(DEF.nom, { exclus: ['societe c'] }, lignes), 'sauf Société C');
+    assert.equal(texteFiltreColonne(DEF.montant, { exclus: [], de: -20000, a: 0 }, lignes), 'entre -200,00 et 0,00');
     assert.equal(texteFiltreColonne(DEF.echeance, { exclus: [], de: '2026-12-01', a: null }, lignes), 'à partir du 01/12/26');
     assert.equal(texteFiltreColonne(DEF.etatRegle, { exclus: [], de: '2026-12-01', a: '2026-12-10' }, lignes), 'réglé entre le 01/12/26 et le 10/12/26');
   });
@@ -110,10 +110,28 @@ describe('A14 Trésorerie : totaux des lignes affichées', () => {
   });
   test('A14-L8 avec un filtre : totaux, total signé et ligne de compte des seules lignes affichées', () => {
     const lignes = tableau().lignes;
-    const b = filtrerEtTrier(lignes, COLONNES_FILTRE, { filtres: { nom: { exclus: ['Société A', 'Société C', 'Société D', 'Société E', 'Société F', ''] } } });
+    const b = filtrerEtTrier(lignes, COLONNES_FILTRE, { filtres: { nom: { exclus: ['societe a', 'societe c', 'societe d', 'societe e', 'societe f', ''] } } });
     assert.deepEqual(totauxAffiches(b), { a_payer: 20000, a_recevoir: 0, delegation: 0 });
     assert.equal(totalSigne(b), -20000);
     assert.match(texteCompte(1, 4, -10000), /^1 facture affichée sur 4 · -100,00\s€$/);
     assert.match(texteCompte(2, 4, -30000), /^2 factures affichées sur 4/);
+  });
+  test('D1-L1 « garder seulement Société A » : valeurs GARDÉES (inclus), qui tiennent d\'un onglet à l\'autre ; « sauf … » reste en exclus ; une clé par colonne (cleNom)', () => {
+    const lignes = tableau().lignes;
+    const seuleA = { inclus: ['societe a'], de: null, a: null };
+    assert.equal(filtreColonneActif(seuleA), true);
+    const gardees = filtrerEtTrier(lignes, COLONNES_FILTRE, { filtres: { nom: seuleA } });
+    assert.ok(gardees.length > 0 && gardees.every((l) => l.nom === 'Société A'));
+    // Un autre onglet avec une société nouvelle : elle reste cachée (un filtre « sauf » la laisserait passer).
+    const autreMois = [...lignes, { ...lignes[0], nom: 'Société Nouvelle', echeance_id: 'nouv' }];
+    assert.ok(filtrerEtTrier(autreMois, COLONNES_FILTRE, { filtres: { nom: seuleA } }).every((l) => l.nom === 'Société A'));
+    assert.ok(filtrerEtTrier(autreMois, COLONNES_FILTRE, { filtres: { nom: { exclus: ['societe c'] } } }).some((l) => l.nom === 'Société Nouvelle'));
+    assert.equal(texteFiltreColonne(DEF.nom, seuleA, lignes), 'Société A');
+    assert.equal(texteFiltreColonne(DEF.nom, { inclus: [] }, lignes), 'aucune valeur');
+    // La clé de la colonne des noms ignore la casse et les accents : « société a » et « Société A » ne font qu'une case.
+    const casse = [...lignes, { ...lignes[0], nom: 'societe a', echeance_id: 'casse' }];
+    const caseA = valeursDeColonne(casse, DEF.nom).filter((e) => e.cle === 'societe a');
+    assert.equal(caseA.length, 1);
+    assert.equal(caseA[0].nb, lignes.filter((l) => l.nom === 'Société A').length + 1);
   });
 });

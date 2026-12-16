@@ -81,7 +81,7 @@ test('A14-1 un bouton carré ▾ dans CHAQUE en-tête de l\'écran (7 colonnes),
   await expect(fenetre(page).locator('[data-role="trier-desc"]')).toHaveText(/Trier de Z à A/);
   await expect(fenetre(page).locator('[data-role="recherche-colonne"]')).toBeVisible();
   await expect(fenetre(page).locator('[data-role="tout-selectionner"]')).toBeChecked();
-  await expect(fenetre(page).locator('label[data-cle="Société A"]')).toHaveText(/Société A \(\d+\)/);
+  await expect(fenetre(page).locator('label[data-cle="societe a"]')).toHaveText(/Société A \(\d+\)/);
   await expect(fenetre(page).locator('label[data-cle=""]')).toHaveText(/\(sans nom\) \(0\)/);
   await expect(fenetre(page).locator('[data-role="effacer-filtre-colonne"]')).toBeVisible();
   await expect(fenetre(page).locator('[data-role="ok-filtre-colonne"]')).toBeVisible();
@@ -100,8 +100,8 @@ test('A14-2 filtrer le texte : décocher une société puis OK cache ses lignes 
   const n = await rangees(page).count();
   await expect(compte(page)).toHaveCount(0);
   await ouvrirFenetre(page, 'nom');
-  const nbA = Number(/\((\d+)\)/.exec(await fenetre(page).locator('label[data-cle="Société A"]').innerText())[1]);
-  await fenetre(page).locator('label[data-cle="Société A"] input').uncheck();
+  const nbA = Number(/\((\d+)\)/.exec(await fenetre(page).locator('label[data-cle="societe a"]').innerText())[1]);
+  await fenetre(page).locator('label[data-cle="societe a"] input').uncheck();
   await expect(rangees(page)).toHaveCount(n);   // rien n'est appliqué avant « OK »
   await ok(page);
   await expect(fenetre(page)).toHaveCount(0);
@@ -133,7 +133,7 @@ test('A14-3 fourchette de montants : « entre -150,00 et 0,00 » ne garde que ce
   for (const x of m) { expect(x).toBeGreaterThanOrEqual(-15000); expect(x).toBeLessThanOrEqual(0); }
   await expect(compte(page)).toContainText(`sur ${n}`);
   await voirPastilles(page);
-  await expect(page.locator('[data-role="pastille-montant"]')).toHaveText(/Montant TTC : entre -150,00 et \+0,00/);
+  await expect(page.locator('[data-role="pastille-montant"]')).toHaveText(/Montant TTC : entre -150,00 et 0,00/);
   // Tri aller-retour, sur la fourchette.
   await ouvrirFenetre(page, 'montant');
   await fenetre(page).locator('[data-role="trier-asc"]').click();
@@ -185,8 +185,8 @@ test('A14-5 colonne filtrée = entonnoir sur fond jaune ; colonne triée = flèc
   const fondAvant = await bouton(page, 'nom').evaluate((b) => getComputedStyle(b).backgroundColor);
   await ouvrirFenetre(page, 'nom');
   await fenetre(page).locator('[data-role="tout-selectionner"]').uncheck();
-  await fenetre(page).locator('label[data-cle="Société A"] input').check();
-  await fenetre(page).locator('label[data-cle="Société B"] input').check();
+  await fenetre(page).locator('label[data-cle="societe a"] input').check();
+  await fenetre(page).locator('label[data-cle="societe b"] input').check();
   await ok(page);
   await expect(bouton(page, 'nom')).toHaveClass(/actif/);
   await expect(bouton(page, 'nom').locator('svg')).toHaveCount(1);
@@ -224,7 +224,7 @@ test('A14-6 pastilles au bout de la rangée des gros boutons : le ✕ retire un 
   await expect(page.locator('[data-role="pastille-par"]')).toHaveText(/Réglé par : VIR/);
   await expect(page.locator('[data-role="tout-effacer"]')).toHaveCount(0);   // un seul filtre : pas de « Tout effacer »
   await ouvrirFenetre(page, 'nom');
-  await fenetre(page).locator('label[data-cle="Société A"] input').uncheck();
+  await fenetre(page).locator('label[data-cle="societe a"] input').uncheck();
   await ok(page);
   const pastilles = page.locator('[data-role="barre-filtrer"] [data-role="pastilles"]');
   await expect(pastilles).toBeVisible();
@@ -257,7 +257,7 @@ test('A14-7 gros bouton « En retard » + 2 filtres de colonne : les deux s\'ajo
   expect(m).toBeGreaterThanOrEqual(2);
   await ouvrirFenetre(page, 'nom');
   await fenetre(page).locator('[data-role="tout-selectionner"]').uncheck();
-  await fenetre(page).locator('label[data-cle="Société A"] input').check();
+  await fenetre(page).locator('label[data-cle="societe a"] input').check();
   await ok(page);
   await ouvrirFenetre(page, 'par');
   await fenetre(page).locator('label', { hasText: 'CHQ' }).locator('input').uncheck();
@@ -285,7 +285,7 @@ test('A14-8 rien ne bouge : barre des gros boutons, ligne de compte, feuille, on
   const depart = await releve(page);
   await ouvrirFenetre(page, 'nom');
   memePlace(depart, await releve(page), 'l\'ouverture de la fenêtre');
-  await fenetre(page).locator('label[data-cle="Société A"] input').uncheck();
+  await fenetre(page).locator('label[data-cle="societe a"] input').uncheck();
   await ok(page);
   await attendreCalme(page, 250);
   memePlace(depart, await releve(page), 'un filtre');
@@ -343,4 +343,22 @@ test('A14-10 changement d\'onglet de mois : le filtre et le tri restent', async 
   await expect(bouton(page, 'par')).toHaveClass(/actif/);
   await expect(page.locator('th[data-colonne="montant"] [data-role="tri-colonne"]')).toHaveText('↑');
   await expect(page.locator('tr[data-echeance] [data-role="par"]', { hasText: 'PREL' })).toHaveCount(0);
+});
+
+test('D1-A « garder seulement Société A » en décembre tient en novembre : il ne reste que Société A (les valeurs gardées sont retenues, pas les décochées)', async ({ page }) => {
+  await ouvrir(page);
+  await ouvrirFenetre(page, 'nom');
+  await fenetre(page).locator('[data-role="tout-selectionner"]').uncheck();
+  await fenetre(page).locator('label[data-cle="societe a"] input').check();
+  await ok(page);
+  await expect(rangees(page)).not.toHaveCount(0);
+  expect(new Set(await page.locator('tr[data-echeance] [data-role="lien-societe"]').allInnerTexts())).toEqual(new Set(['Société A']));
+  await page.locator('button.tresorerie-onglet[data-mois="2026-11"]').click();
+  await expect(page.locator('button.tresorerie-onglet[data-mois="2026-11"]')).toHaveAttribute('aria-selected', 'true');
+  await attendreCalme(page, 250);
+  await expect(rangees(page)).not.toHaveCount(0);
+  const noms = await page.locator('tr[data-echeance] td[data-role="nom"]').allInnerTexts();
+  expect(noms.map((t) => t.trim()).filter(Boolean).every((t) => t.startsWith('Société A')), `novembre : ${noms.join(' | ')}`).toBe(true);
+  await voirPastilles(page);
+  await expect(page.locator('[data-role="pastille-nom"]')).toHaveText(/Fourn\. \/ client : Société A/);
 });
