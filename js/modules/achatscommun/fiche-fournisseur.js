@@ -184,8 +184,8 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
   }
 
   /**
-   * PR LF-b (spec 13, 16/12/2026) : la ligne « Ce fournisseur vend : [Des articles] [Autre chose] ». Deux cadres toujours visibles (le choix actuel en vert avec ✓), la phrase
-   * de l'exception, puis la ligne de ce qui vient de se passer (« N lignes retirées… · Annuler ») ou la phrase rouge d'un refus. L'état (ligne d'effet, refus, écriture en cours)
+   * PR LF-b (spec 13, 16/12/2026 ; dessin des ronds validé le 16/12) : la ligne « Ce fournisseur vend : » = deux ronds (vrais boutons radio), l'un sous l'autre, chacun avec sa
+   * phrase grise ; le rond coché montre le choix. Puis la ligne de ce qui vient de se passer (« N lignes retirées… · Annuler »), la phrase rouge d'un refus, et l'exception. L'état (ligne d'effet, refus, écriture en cours)
    * est gardé pour LE fournisseur ouvert : la fiche relue après l'écriture le retrouve ; il s'efface au geste suivant, quand la fiche se ferme ou qu'on passe à un autre fournisseur.
    */
   let ficheMontree = null;
@@ -207,27 +207,26 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     }
     const actuel = CHOIX_VEND.some((c) => c.valeur === fo.vend) ? fo.vend : null;
     const inconnu = actuel ? null : valeurManquante(fo.vend === 'les_deux' ? TEXTES_VEND.bulleLesDeux : TEXTES_VEND.bulleInconnu, 'Ce fournisseur vend');
-    const boutons = h('span', { class: 'ff-vend-boutons' }, inconnu, CHOIX_VEND.map((c) => {
-      const choisi = c.valeur === actuel;
-      return h('button', { type: 'button', class: `bouton bouton-secondaire bouton-petit ff-vend-choix${choisi ? ' ff-vend-actuel' : ''}`, 'aria-pressed': String(choisi), disabled: !peut || etat.occupe,
-        dataset: { action: c.action }, onclick: () => { if (!choisi) void choisirVend(fo, c.valeur, etat); } },
-      choisi ? h('span', { 'aria-hidden': 'true' }, '✓ ') : null, c.libelle);
+    // Le rond ne se coche qu'après l'écriture : au changement, la ligne est redessinée tout de suite sur le choix enregistré (fenêtre « Annuler », refus ou « Modifier » : rien ne bouge).
+    const ronds = h('div', { class: 'ff-vend-ronds', role: 'radiogroup', 'aria-label': TEXTES_VEND.libelle }, inconnu ? h('p', { class: 'ff-vend-inconnu' }, inconnu) : null, CHOIX_VEND.map((c) => {
+      const id = `ff-vend-${String(fo.id).replace(/[^\w-]/g, '_')}-${c.valeur}`;
+      return h('div', { class: 'ff-vend-option', dataset: { role: 'vend-option', choix: c.valeur } },
+        h('input', { type: 'radio', id, name: `ff-vend-${fo.id}`, value: c.valeur, checked: c.valeur === actuel, disabled: !peut || etat.occupe, 'aria-describedby': `${id}-phrase`,
+          dataset: { action: c.action }, onchange: () => { etat.redessiner?.(); void choisirVend(fo, c.valeur, etat); } }),
+        h('label', { for: id, class: 'ff-vend-libelle' }, c.libelle),
+        h('span', { id: `${id}-phrase`, class: 'ff-vend-phrase', dataset: { role: 'vend-explication' } }, c.phrase));
     }));
-    const cadres = CHOIX_VEND.map((c) => {
-      const choisi = c.valeur === actuel;
-      return h('p', { class: `ff-vend-cadre${choisi ? ' ff-vend-cadre-actuel' : ''}`, dataset: { role: 'vend-explication', choix: c.valeur } },
-        choisi ? '✓\u00a0' : null, h('span', { class: 'ff-vend-nom' }, `« ${c.libelle} »`), choisi ? ` ${TEXTES_VEND.choixActuel}` : null, ` : ${c.phrase}`);
-    });
     const effet = etat.effet ? h('p', { class: 'ff-vend-effet', dataset: { role: 'vend-effet' } }, `${etat.effet.texte} · `,
       h('button', { type: 'button', class: 'ff-vend-annuler', disabled: !peut || etat.occupe, dataset: { action: 'vend-annuler' }, onclick: () => { void annulerVend(fo, etat); } }, TEXTES_VEND.annuler)) : null;
     const erreur = etat.erreur ? h('p', { class: 'ff-vend-erreur', role: 'alert', dataset: { role: 'vend-erreur' } }, etat.erreur) : null;
-    return [boutons, ...cadres, effet, erreur, h('p', { class: 'ff-vend-exception' }, TEXTES_VEND.exception), // dessins sujet 7b, pages 2 et 3 : la ligne d'effet entre les cadres et l'exception
+    return [ronds, effet, erreur, h('p', { class: 'ff-vend-exception' }, TEXTES_VEND.exception), // la ligne d'effet sous les ronds, avant l'exception
       peut ? null : h('p', { class: 'aide', dataset: { role: 'vend-raison' } }, RAISON_SUPABASE)].filter(Boolean);
   }
   /** Le clic sur le bouton gris : lecture des comptes (de secours), fenêtre si quelque chose change, puis UNE écriture et la fiche relue. */
   async function choisirVend(fo, vers, etat) {
     const redessiner = () => etat.redessiner?.();
-    if (etat.occupe || etat.enModification?.()) return; // pendant « Modifier » : rien (au clavier non plus)
+    if (etat.occupe || etat.enModification?.()) { focaliserVend(fo.vend); return; } // pendant « Modifier » : rien (au clavier non plus)
+    if (vers === fo.vend) return;
     Object.assign(etat, { occupe: true, erreur: null }); // la ligne « · Annuler » d'avant reste tant que rien n'a changé
     redessiner();
     let effetLu = null;
@@ -274,9 +273,9 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     Object.assign(etat, { occupe: false, effet: null });
     await apresVend();
   }
-  /** Après la fenêtre ou l'écriture : le focus revient sur le bouton du choix (la ligne a été redessinée). */
+  /** Après la fenêtre ou l'écriture : le focus revient sur le rond choisi (la ligne a été redessinée) ; sans choix connu, sur le premier. */
   function focaliserVend(vers) {
-    const action = CHOIX_VEND.find((c) => c.valeur === vers)?.action;
+    const action = (CHOIX_VEND.find((c) => c.valeur === vers) ?? CHOIX_VEND[0]).action;
     requestAnimationFrame(() => { if (vivant()) (racine?.() ?? document).querySelector?.(`.ff-vend [data-action="${action}"]`)?.focus(); });
   }
   async function apresVend() {

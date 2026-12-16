@@ -315,6 +315,6 @@ test('LF-b « Ce fournisseur vend » marche depuis la page Fournisseurs : un cli
   await nom(page, 'Quincaillerie Fictive').click();
   await fiche(page).locator('[data-action="vend-services"]').click();
   await fenetre(page).locator('button', { hasText: 'Confirmer' }).click(); // comptes illisibles ici (vue absente) : la fenêtre s'ouvre quand même
-  await expect(fiche(page).locator('[data-action="vend-services"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(fiche(page).locator('[data-action="vend-services"]')).toBeChecked();
   expect((await appelsPorte(page)).filter((a) => a.action === 'modifier_fournisseur')).toEqual([{ action: 'modifier_fournisseur', corps: { id: 'f-quinc', champs: { vend: 'services' } } }]);
 });

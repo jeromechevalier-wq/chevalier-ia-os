@@ -333,18 +333,21 @@
 /* PR LF-b (spec 13, dessins sujet 7b) : « Ce fournisseur vend : [Des articles] [Autre chose] » du Résumé de la fiche fournisseur. Choix actuel en vert avec ✓ (le mot et le ✓ portent le sens,
    pas seulement la couleur), l'autre en gris ; deux cadres toujours visibles ; ligne « … · Annuler » après un changement ; refus en rouge. Variables du thème seulement (clair et sombre). */
 .ff-vend { display: flex; flex-direction: column; align-items: stretch; gap: var(--esp-2); min-width: 0; }
-.ff-vend-boutons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); }
-.ff-vend-choix.ff-vend-actuel { border-color: var(--succes); background: color-mix(in srgb, var(--succes) 18%, var(--panneau)); color: var(--texte); font-weight: var(--poids-moyen); opacity: 1; }
-.ff-vend-cadre { margin: 0; padding: var(--esp-2) var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--panneau2); color: var(--texte2); font-size: var(--fs-petit); line-height: var(--interligne); }
-.ff-vend-cadre-actuel { border-color: var(--succes); background: color-mix(in srgb, var(--succes) 14%, var(--panneau)); color: var(--texte); }
-.ff-vend-nom, .ff-vend-exception { font-weight: var(--poids-moyen); }
+.ff-vend-ronds { display: flex; flex-direction: column; gap: var(--esp-2); }
+.ff-vend-inconnu { margin: 0; }
+.ff-vend-option { display: grid; grid-template-columns: 18px minmax(0, 1fr); column-gap: var(--esp-3); align-items: center; }
+.ff-vend-option input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+.ff-vend-option input:disabled, .ff-vend-option input:disabled + .ff-vend-libelle { cursor: default; opacity: .6; }
+.ff-vend-libelle { font-weight: var(--poids-moyen); color: var(--texte); cursor: pointer; }
+.ff-vend-phrase { grid-column: 2; color: var(--texte2); font-size: var(--fs-menu); line-height: var(--interligne); }
+.ff-vend-exception { font-weight: var(--poids-moyen); }
 .ff-vend-exception { margin: 0; font-size: var(--fs-petit); color: var(--texte); }
 .ff-vend-effet { margin: 0; padding: var(--esp-2) var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); background: var(--survol); color: var(--texte); font-size: var(--fs-petit); }
 .ff-vend-annuler { padding: 0; border: 0; background: none; color: var(--lien); font: inherit; font-weight: var(--poids-moyen); cursor: pointer; text-decoration: underline; }
 .ff-vend-annuler:disabled { cursor: default; opacity: .6; }
 .ff-vend-erreur { margin: 0; color: var(--retard); font-size: var(--fs-petit); }
 /* Pendant « Modifier », la ligne ne se change pas (la fiche relue après l'écriture perdrait la saisie en cours). */
-.af-fiche[data-mode="modification"] .ff-vend button { pointer-events: none; opacity: .5; }
+.af-fiche[data-mode="modification"] .ff-vend :is(button, input, label) { pointer-events: none; opacity: .5; }
 /* La fenêtre de confirmation : le vrai nom du fournisseur, coupé par « … », complet au survol. */
 .ff-vend-fournisseur { display: flex; min-width: 0; gap: .3em; margin-top: 0; }
 .ff-vend-fournisseur-libelle { flex: none; }
@@ -352,4 +355,4 @@
 .ff-vend-fenetre p { margin: 0 0 var(--esp-2); }
 /* Le libellé « Ce fournisseur vend : » en haut de sa ligne, à la hauteur des boutons (dessin), pas au milieu des cadres. */
 .af-fiche-ligne[data-ligne="vend"] { align-items: start; }
-.af-fiche-ligne[data-ligne="vend"] > dt { padding-top: calc((var(--h-ctrl-petit) - 1.4em) / 2); line-height: 1.4; }
+.af-fiche-ligne[data-ligne="vend"] > dt { line-height: 1.4; }

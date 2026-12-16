@@ -225,14 +225,13 @@ export const autresIbans = (fo) => (fo?.ibans ?? []).filter((x) => x !== fo.mont
 // En base : `materiaux` (« Des articles »), `services` (« Autre chose »), `les_deux` (jamais écrit par l'écran) ou null. Les mots de stockage ne s'affichent jamais.
 export const CHOIX_VEND = Object.freeze([
   { valeur: 'materiaux', libelle: 'Des articles', action: 'vend-materiaux',
-    phrase: 'par défaut, toutes les lignes de facture de ce fournisseur apparaîtront dans la liste des articles.' },
+    phrase: 'Par défaut, toutes les lignes de facture de ce fournisseur comptent comme des articles.' },
   { valeur: 'services', libelle: 'Autre chose', action: 'vend-services',
-    phrase: 'par défaut, ces lignes de facture n’apparaîtront pas dans la liste des articles.' },
+    phrase: 'Par défaut, aucune ligne de facture de ce fournisseur n’apparaît dans la table des articles.' },
 ]);
 export const TEXTES_VEND = Object.freeze({
   libelle: 'Ce fournisseur vend :',
   exception: 'Une exception se règle ligne par ligne, au crayon.',
-  choixActuel: '(choix actuel)',
   bulleInconnu: 'Pas encore renseigné : l’IA trie ses lignes une par une.',
   bulleLesDeux: 'Réglé sur « les deux » : l’IA trie ses lignes une par une.',
   bulleIllisible: 'Pas disponible pour l’instant : ce réglage n’a pas pu être lu.',
