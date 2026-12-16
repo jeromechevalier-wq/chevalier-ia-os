@@ -574,11 +574,15 @@ begin
                          where x.relname = 'lignes_facture_articles_un_en_cours' and i.indrelid = 'public.lignes_facture_articles'::regclass and i.indisunique
                            and pg_get_indexdef(i.indexrelid) ~ '\(espace_id, ligne_id\)' and pg_get_expr(i.indpred, i.indrelid) ~ 'archive_le IS NULL'), 1,
                        'AF3a.6 : l''exception lignes_facture_articles est juste (au plus un lien en cours par ligne)');
-  -- Tables en ajout seul (D5, D6, D7 : insertion seulement) : un déclencheur AVANT mise à jour les protège.
+  -- Tables en ajout seul (D5, D6, D7 : insertion seulement) : le déclencheur ajout_seul() (004) les protège (relecture Fable : pas n'importe quel déclencheur).
   perform pg_temp.egal((select count(distinct c.relname)::int from pg_trigger t join pg_class c on c.oid = t.tgrelid
                          where c.relname in ('factures_scans', 'factures_decisions', 'factures_corrections') and c.relnamespace = 'public'::regnamespace
-                           and (t.tgtype & 2) <> 0 and (t.tgtype & 16) <> 0 and not t.tgisinternal), 3,
-                       'AF3a.6 : scans, décisions et corrections ont un déclencheur AVANT mise à jour (ajout seul : l''insertion suffit)');
+                           and t.tgfoid = 'public.ajout_seul()'::regprocedure and (t.tgtype & 2) <> 0 and (t.tgtype & 16) <> 0 and not t.tgisinternal), 3,
+                       'AF3a.6 : scans, décisions et corrections ont le déclencheur ajout_seul() AVANT mise à jour (ajout seul : l''insertion suffit)');
+  -- D1 : insertion seulement ; une réponse posée ne se modifie jamais (cadenas de 100).
+  perform pg_temp.devant('espace-a');
+  perform pg_temp.egal(pg_temp.detail_de(format('update public.affectations_achats set cree_par = cree_par where facture_id = %L', pg_temp.id('K1'))),
+                       'affectation_hors_fonction|P0001', 'AF3a.6 : affectations_achats refuse toute mise à jour (l''insertion suffit pour D1)');
   -- L'insertion dans factures_identite n'a pas de déclencheur (une facture neuve n'est jamais affectée) : écrit, voulu.
   perform pg_temp.egal(exists (select 1 from couverts where cle = 'factures_identite:insert'), false, 'AF3a.6 : pas de déclencheur à l''insertion d''une facture (exception écrite)');
 end $$;
@@ -628,7 +632,9 @@ do $$
 declare v_ecrivains text; v_role text;
 begin
   select string_agg(distinct r.rolname, ',' order by r.rolname) into v_ecrivains
-    from (values ('porte'), ('robot_reflets'), ('indicateurs'), ('robot_courrier'), ('robot_lecture')) r(rolname)
+    from (select r0.rolname from pg_roles r0   -- relecture Fable : TOUS les rôles, pas une liste fixe (hors superutilisateurs, rôles système et propriétaires)
+           where not r0.rolsuper and r0.rolname !~ '^pg_' and r0.rolname !~ '^cloudsql'
+             and not exists (select 1 from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname = 'factures_identite' and pg_has_role(r0.oid, c.relowner, 'USAGE'))) r
     cross join (values ('affectations_achats'), ('factures_identite'), ('lignes_facture_lues'), ('lignes_facture_corrigees'), ('factures_scans'), ('factures_decisions'),
                        ('factures_corrections')) t(nom)
    where has_table_privilege(r.rolname, 'public.' || t.nom, 'insert') or has_table_privilege(r.rolname, 'public.' || t.nom, 'update')

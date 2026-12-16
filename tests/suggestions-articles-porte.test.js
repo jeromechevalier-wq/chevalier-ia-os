@@ -530,7 +530,8 @@ describe('S19 le branchement de la porte', () => {
   test('S19 la vue de raisons et la vue des natures sont lisibles par l\'écran (PR B), jamais les tables des passes ni des coûts ; l\'assistant ne lit que les natures', async () => {
     const { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } = await import('../functions/src/base/porte-base.js');
     assert.ok(LECTURES_NAVIGATEUR.includes('v_suggestions_ia_raisons') && LECTURES_NAVIGATEUR.includes('v_articles_nature'));
-    assert.ok(!LECTURES_ASSISTANT.includes('v_suggestions_ia_raisons') && LECTURES_ASSISTANT.includes('v_articles_nature'));
+    // C5-1 (16/12/2026) : la raison et la confiance des suggestions sont lues par lister_articles_achat et lire_article_interne_achat ; toujours jamais les tables des passes ni des coûts.
+    assert.ok(LECTURES_ASSISTANT.includes('v_suggestions_ia_raisons') && LECTURES_ASSISTANT.includes('v_articles_nature'));
     assert.ok(![...LECTURES_NAVIGATEUR, ...LECTURES_ASSISTANT].some((t) => /^suggestions_ia_(passes|lots)|^couts_ia$|^v_suggestions_ia_couts$/.test(t)));
   });
 });

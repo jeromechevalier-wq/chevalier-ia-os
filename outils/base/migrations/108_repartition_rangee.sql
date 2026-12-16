@@ -43,7 +43,10 @@
 --       pendant qu'une personne l'affecte ; PostgreSQL le détecte, l'une des deux reçoit une erreur et recommence ; (b) les rangées archivées s'accumulent (règle 6 :
 --       rien ne s'efface) ; une purge demande une décision de Jérôme (.github/A-FAIRE.md) ; (c) le remplissage initial range chaque facture affectée : avec beaucoup
 --       de factures affectées, le lancer hors des heures de travail (mesuré : scripts/108-volume.sql) ; (d) le miroir du cadre « Chantier » (100) avale toute erreur :
---       une panne du rangement pendant son écriture annule seulement la ligne miroir, puis le déclencheur D2 relance le rangement et l'erreur remonte là.
+--       une panne du rangement pendant son écriture annule seulement la ligne miroir, puis le déclencheur D2 relance le rangement et l'erreur remonte là ;
+--       (e) un verrou consultatif par facture est gardé jusqu'à la fin de la transaction : un rangement en masse (remplissage, ordre en bloc) de N factures en tient
+--       N à la fois ; au-delà de la table des verrous (environ max_locks_per_transaction × max_connections), PostgreSQL répond « out of shared memory » : l'erreur
+--       remonte, rien de faux n'est écrit (10 000 passées sur un Mac ; non mesuré dans Cloud SQL : au besoin, ranger espace par espace ou par lots).
 --   (5) Aucune fonction « security definer » : chaque rôle qui écrit une table des déclencheurs reçoit les droits de ranger (porte, robot_reflets, robot_lecture).
 --       La lecture IA (robot_lecture) reçoit la lecture des vues de répartition (décision de Jérôme du 16/12/2026 : aucune information nouvelle, elle lit déjà
 --       toutes les tables de dessous).
@@ -152,6 +155,11 @@ begin
     if p_facture_id is null or not exists (select 1 from public.v_factures_affectees m where m.facture_id = p_facture_id) then
       return 'non_affectee';
     end if;
+    -- Relecture Fable : sans espace posé, ou dans un autre espace que celui de la facture (un superutilisateur passe outre la sécurité par ligne), le calcul
+    -- ci-dessous serait vide et le rangé deviendrait faux en silence : on refuse.
+    if v_espace is null or not exists (select 1 from public.factures_identite i where i.id = p_facture_id and i.espace_id = v_espace) then
+      raise exception 'Répartition : la facture % n''est pas dans l''espace posé (%)', p_facture_id, coalesce(v_espace, 'aucun') using errcode = 'P0001';
+    end if;
     -- « espace_id = l'espace posé » dit en clair : un superutilisateur ne passe pas par la sécurité par ligne (comme 078).
     select coalesce(jsonb_agg(jsonb_build_object('rangee', v.rangee, 'ligne_id', v.ligne_id, 'ou', v.ou, 'chantier_id', v.chantier_id,
                                                  'part_quantite', v.part_quantite, 'part_montant_ht', v.part_montant_ht)), '[]'::jsonb)
@@ -221,7 +229,7 @@ language plpgsql
 set search_path = public, pg_temp as $$
 declare v_f uuid;
 begin
-  for v_f in select distinct n.facture_id from nouvelles n where n.facture_id is not null loop
+  for v_f in select distinct n.facture_id from nouvelles n where n.facture_id is not null order by 1 loop   -- ordre fixe : verrous pris dans le même ordre
     perform public.ranger_repartition_facture(v_f);
   end loop;
   return null;
@@ -232,7 +240,7 @@ language plpgsql
 set search_path = public, pg_temp as $$
 declare v_f uuid;
 begin
-  for v_f in select n.facture_id from nouvelles n where n.facture_id is not null union select o.facture_id from anciennes o where o.facture_id is not null loop
+  for v_f in select n.facture_id from nouvelles n where n.facture_id is not null union select o.facture_id from anciennes o where o.facture_id is not null order by 1 loop
     perform public.ranger_repartition_facture(v_f);
   end loop;
   return null;
@@ -243,7 +251,7 @@ language plpgsql
 set search_path = public, pg_temp as $$
 declare v_f uuid;
 begin
-  for v_f in select n.id from nouvelles n join anciennes o on o.id = n.id where n.chantier_id is distinct from o.chantier_id loop
+  for v_f in select n.id from nouvelles n join anciennes o on o.id = n.id where n.chantier_id is distinct from o.chantier_id order by 1 loop
     perform public.ranger_repartition_facture(v_f);
   end loop;
   return null;

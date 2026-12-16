@@ -29,6 +29,12 @@ const FICHIERS_PDFJS = {
   'assets/vendor/pdfjs/pdf.min.js': 'bccc24ea711db8e44503629519904a5292d73b9daaa214bbe7cdcc282b0f4259',
   'assets/vendor/pdfjs/pdf.worker.min.js': '145d2dd3ab0c86151011dba95acfa2d5336e2accd59388ea43dbee0efddaaec6',
 };
+/** Décodeurs d'images en WebAssembly du même paquet (scans CCITT / JBIG2, JPEG 2000, couleurs ICC ; 16/12/2026), verrouillés eux aussi par leur empreinte. */
+const FICHIERS_PDFJS_WASM = {
+  'assets/vendor/pdfjs/wasm/jbig2.wasm': '466f45c2a61a698152fb5400c27e56ff2ceb73dcb71fde3fc366a502308eaab0',
+  'assets/vendor/pdfjs/wasm/openjpeg.wasm': '95e5002597af0824004aa57b1900fe019715db389e37640b1e58395e42f00cc5',
+  'assets/vendor/pdfjs/wasm/qcms_bg.wasm': '663d86126d5f5fcb1c61490f94353e2a8375660b8c5498ab3ebab5a34b08800e',
+};
 
 /** Fichiers de l'appli publiée (hors tests, docs, ressources, dépôt). */
 function fichiersAppli(dossier = '', liste = []) {
@@ -153,6 +159,18 @@ describe('D2d exception pdf.js figée', () => {
     assert.ok(existsSync(join(RACINE, 'assets/vendor/pdfjs/LICENSE')));
     assert.match(lire('assets/vendor/pdfjs/LISEZMOI.txt'), /pdfjs-dist@6\.4\.299/);
     for (const f of fichiersAppli()) assert.ok(!Object.hasOwn(FICHIERS_PDFJS, f), f);
+  });
+  test('D2d les décodeurs WebAssembly de pdf.js sont exactement ceux verrouillés par leur empreinte, seuls fichiers de code de leur dossier, avec leurs licences', () => {
+    for (const [chemin, empreinte] of Object.entries(FICHIERS_PDFJS_WASM)) {
+      assert.equal(createHash('sha256').update(readFileSync(join(RACINE, chemin))).digest('hex'), empreinte, chemin);
+      assert.ok(lire('assets/vendor/pdfjs/LISEZMOI.txt').includes(empreinte), `LISEZMOI.txt doit citer l'empreinte de ${chemin}`);
+    }
+    const dossier = readdirSync(join(RACINE, 'assets/vendor/pdfjs/wasm'));
+    assert.deepEqual(dossier.filter((n) => !/^LICENSE_/.test(n)).sort(), ['jbig2.wasm', 'openjpeg.wasm', 'qcms_bg.wasm']);
+    for (const l of ['LICENSE_JBIG2', 'LICENSE_OPENJPEG', 'LICENSE_QCMS', 'LICENSE_PDFJS_JBIG2', 'LICENSE_PDFJS_OPENJPEG', 'LICENSE_PDFJS_QCMS']) assert.ok(dossier.includes(l), l);
+    // Le lecteur les indique à pdf.js : sans wasmUrl, les scans CCITT / JBIG2 s'ouvrent en page blanche.
+    assert.match(lire('js/modules/achatscommun/pdf-lecteur.js'), /getDocument\(\{ url, wasmUrl: DOSSIER_WASM \}\)/);
+    assert.match(lire('js/modules/achatscommun/pdf-lecteur.js'), /new URL\('\.\.\/\.\.\/\.\.\/assets\/vendor\/pdfjs\/wasm\/', import\.meta\.url\)/);
   });
 });
 

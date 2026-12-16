@@ -127,7 +127,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   'v_td_prix_evolution', 'v_td_prix_lignes', 'v_td_prix_ponts',
   'v_factures_test', // A64 (036) : les factures de test (marquées, ou d'un fournisseur de test)
   'v_td_articles_poids', // A75 (035) : « Poids € » des articles (achats sur 12 mois, classe A / B / C), calculé par la base
-  'v_refus_rapprochements', // 040 : les paires refusées en cours (qui, quand, par où), pour la pastille « Refusé par … » (pas pour l'assistant)
+  'v_refus_rapprochements', // 040 : les paires refusées en cours (qui, quand, par où), pour la pastille « Refusé par … » ; lue aussi par l'assistant depuis C5-1 (lister_articles_achat)
   // 043 (idée 13) : les hausses traitées. État de chaque article (prix, en hausse, décision en cours, à décider) pour la zone de décision des cartes de
   // « Prix et hausses » ; l'historique des décisions (export du module). v_hausses_a_traiter (compteur du menu) sera ouverte par la PR du menu, qui la lit.
   'v_hausses_etat', 'v_decisions_hausses',
@@ -228,12 +228,20 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // R1 (migration 104) : l'état affiché (etatAffiche) de lister_factures_achat et lire_facture_achat, et les cases de lire_facture_achat.
   'factures_etat_ia', 'factures_cases_ia',
   // Brique A (15/12/2026, migration 105) : l'historique d'une facture, pour lire_facture_achat (mêmes vues et mêmes phrases que l'écran).
-  'v_historique_facture', 'v_historique_facture_total']);
+  'v_historique_facture', 'v_historique_facture_total',
+  // C5-1 (16/12/2026) : lues par lister_articles_achat, lire_article_interne_achat (base/assistant-articles.js) : les articles internes et leurs liens (jamais le mot « coefficient »
+  // dans une réponse), le poids des articles (vue lente, lue en dernier), les refus en cours et la raison des suggestions de l'IA. Jamais les tables suggestions_ia_*, suggestions_refusees,
+  // articles_vente_references, ni v_td_prix_lignes ou v_hausses_surcout_lignes (les achats ligne par ligne de TOUS les articles).
+  'articles_reference', 'rapprochements_articles', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons']);
 // AF1 (15/12/2026, migration 100) : v_affectation_lignes et v_affectation_endroits ne sont PAS encore ouvertes (ni écran, ni assistant) : deux règles verrouillées
 // (base-porte.test.js) veulent qu'une vue de l'écran soit lue par un écran et que l'assistant ne lise qu'un sous-ensemble de l'écran. Elles s'ouvrent avec l'écran
 // d'AF3 (puis l'assistant, AF6). La table affectations_achats n'est jamais ouverte (verrouillé par tests/achats-affectation-porte.test.js).
-/** La seule fonction de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (toute écriture passe par n8n). */
-export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n']);
+/**
+ * Les seules fonctions de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (l'ajout d'une facture par le lien d'envoi), et, depuis C5-1
+ * (16/12/2026), liste_unites (009, 095 : la liste fermée des unités d'un article interne, lecture seule, fonction immuable, déjà permise au rôle porte). demander_ticket_n8n
+ * reste en PREMIER : assistant-achats.js lit RPC_ASSISTANT[0].
+ */
+export const RPC_ASSISTANT = Object.freeze(['demander_ticket_n8n', 'liste_unites']);
 /** Fonctions d'installation de la base : jamais par la porte, même pour n8n. */
 // 12/12/2026 : les gestes IBAN (iban_faux, iban_change, iban_exact, saisir_iban) ne sont plus des actions : l'IBAN est une simple information. Les noms de fonctions
 // d'IBAN restent dans cette liste par sécurité (les fonctions SQL existent encore dans les bases installées et restent fermées à n8n).

@@ -456,8 +456,8 @@ describe('RC1-9 bis les mots « Revenue » et « Ignorée » (les codes restent)
 
 describe('RC1-10 les deux outils de l\'assistant (45 → 47)', () => {
   const JEROME = COMPTES_BASE[0];
-  test('RC1-10 47 outils ; les deux nouveaux suivent rouvrir_erreur ; stricts ; profils écriture ; schémas ; descriptions sans « taux d\'erreur », sans prénom, « réservé », NON_ANNULABLE', () => {
-    assert.equal(OUTILS_ACHATS.length, 47);
+  test('RC1-10 50 outils (47 avec R-C1, + 3 lectures des articles de C5-1) ; les deux nouveaux suivent rouvrir_erreur ; stricts ; profils écriture ; schémas ; descriptions sans « taux d\'erreur », sans prénom, « réservé », NON_ANNULABLE', () => {
+    assert.equal(OUTILS_ACHATS.length, 50); // C5-1 : + lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat
     const i = OUTILS_ACHATS.indexOf(rouvrir_erreur);
     assert.deepEqual([OUTILS_ACHATS[i + 1], OUTILS_ACHATS[i + 2]], [acquitter_ecart_lecture, prendre_en_compte_erreur]);
     for (const o of [acquitter_ecart_lecture, prendre_en_compte_erreur]) {

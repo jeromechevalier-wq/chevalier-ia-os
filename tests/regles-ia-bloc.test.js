@@ -23,14 +23,21 @@ const EMPREINTE = 'a'.repeat(32);
 const refuse = (statut, code) => (e) => e.statut === statut && e.code === code && !/exemple|mdp-essai/i.test(String(e.message));
 
 /** Faux `pg` : l'essai rend { nombre, empreinte } ; l'ordre exige EMPREINTE (sinon essai_perime, comme la base). */
-function fausseBase({ installe = true, nombre = 3 } = {}) {
+function fausseBase({ installe = true, nombre = 3, restantesInstalle = true, erreurOrdre = null } = {}) {
   const journal = [];
   const ouvrir = async () => ({
     async interroger(sql, valeurs) {
       journal.push({ sql, valeurs });
       if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
       if (/^(begin|commit|rollback|set local role|set constraints)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
+      if (sql.includes('to_regprocedure') && sql.includes('_restantes')) return { rows: [{ installe: restantesInstalle }] };
       if (sql.includes('to_regprocedure')) return { rows: [{ installe }] };
+      if (sql.includes('essayer_traitee_ia_bloc_restantes')) return { rows: [{ r: { nombre, acceptees: 1, a_valider: nombre - 1, sans_agence: 2, empreinte: EMPREINTE } }] };
+      if (sql.includes('marquer_traitee_ia_bloc_restantes')) {
+        if (erreurOrdre) throw Object.assign(new Error('interne'), erreurOrdre);
+        if (valeurs[1] !== EMPREINTE) throw Object.assign(new Error('interne'), { code: 'P0001', detail: 'essai_perime' });
+        return { rows: [{ r: { nombre, empreinte: EMPREINTE, lot_id: LOT } }] };
+      }
       if (sql.includes('essayer_traitee_ia_bloc')) return { rows: [{ r: { nombre, empreinte: EMPREINTE } }] };
       if (sql.includes('marquer_traitee_ia_bloc')) {
         if (valeurs[2] !== EMPREINTE) throw Object.assign(new Error('interne'), { code: 'P0001', detail: 'essai_perime' });
@@ -151,5 +158,105 @@ describe('R1.17 branchement dans la porte et dans index.js', () => {
     const fichiers = readdirSync(dossier, { recursive: true }).filter((f) => String(f).endsWith('.js'));
     const appelants = fichiers.filter((f) => readFileSync(new URL(String(f), dossier), 'utf8').includes('marquer_traitee_ia_bloc'));
     assert.deepEqual(appelants.map((f) => String(f).replaceAll('\\', '/')), ['base/regles-ia-bloc.js']);
+  });
+});
+
+// Décision de Jérôme du 16/12/2026 (migration d'un client) : à la fin du test, « toutes celles qui restent → Traitée », même sans BL ni chantier (migration 109).
+// Le choix des factures (refusées, tests, déjà « Traitée » exclues) est vérifié sur une vraie base : outils/base/tests/109_ordre_bloc_restantes.sql.
+describe('OB l’ordre en bloc « toutes les factures restantes »', () => {
+  const ESSAI_R = { action: ACTION_ESSAYER, toutes_restantes: true };
+  test('OB.1 l’essai « toutes restantes » : lecture seule, nombre (dont acceptées et à valider) et empreinte, appel de la fonction de 109 avec le seul fournisseur', async () => {
+    const { s, base } = service();
+    assert.deepEqual(await s.executer(ECRAN, ESSAI_R), { ok: true, nombre: 3, acceptees: 1, a_valider: 2, sans_agence: 2, empreinte: EMPREINTE });
+    assert.deepEqual(base.debuts(), ['begin read only'], 'l’essai ne peut rien écrire');
+    const appel = base.journal.find((j) => j.sql.startsWith('select public.essayer_traitee_ia_bloc_restantes'));
+    assert.deepEqual(appel.valeurs, [null]);
+    assert.equal(base.journal.some((j) => j.sql.startsWith('select public.essayer_traitee_ia_bloc(')), false, 'jamais l’ancien essai');
+    await s.executer(ECRAN, { ...ESSAI_R, fournisseur_id: FO });
+    assert.deepEqual(base.journal.filter((j) => j.sql.startsWith('select public.essayer_traitee_ia_bloc_restantes')).at(-1).valeurs, [FO]);
+    for (const v of [false, 'oui', 1, null]) {
+      await assert.rejects(s.executer(ECRAN, { action: ACTION_ESSAYER, toutes_restantes: v }), refuse(400, 'filtre_invalide'), String(v));
+    }
+    await assert.rejects(s.executer(ECRAN, { ...ESSAI_R, fournisseur_id: 'pas-un-uuid' }), refuse(400, 'filtre_invalide'));
+    await assert.rejects(service({ base: fausseBase({ restantesInstalle: false }) }).s.executer(ECRAN, ESSAI_R), refuse(503, 'restantes_non_installe'));
+    assert.equal(MESSAGES_BLOC.restantes_non_installe, 'L\'ordre « toutes les factures restantes » n\'est pas encore installé dans cette base.');
+  });
+  test('OB.2 l’ordre « toutes restantes » exige l’empreinte de l’essai, écrit un lot ; l’annulation du lot reste la même porte', async () => {
+    const { s, base } = service();
+    await assert.rejects(s.executer(ECRAN, { action: ACTION_MARQUER, toutes_restantes: true }), refuse(400, 'essai_obligatoire'));
+    await assert.rejects(s.executer(ECRAN, { action: ACTION_MARQUER, toutes_restantes: true, empreinte: 'b'.repeat(32) }), refuse(409, 'essai_perime'));
+    const essai = await s.executer(ECRAN, ESSAI_R);
+    const reel = await s.executer(ECRAN, { action: ACTION_MARQUER, toutes_restantes: true, empreinte: essai.empreinte });
+    assert.deepEqual(reel, { ok: true, nombre: 3, empreinte: EMPREINTE, lot_id: LOT });
+    assert.deepEqual(base.journal.filter((j) => j.sql.startsWith('select public.marquer_traitee_ia_bloc_restantes')).at(-1).valeurs, [null, EMPREINTE]);
+    assert.equal(base.journal.some((j) => j.sql.startsWith('select public.marquer_traitee_ia_bloc(')), false, 'jamais l’ancien ordre');
+    assert.deepEqual(await s.executer(ECRAN, { action: ACTION_ANNULER, lot_id: reel.lot_id }), { ok: true, nombre: 3, lot_id: LOT });
+  });
+  test('OB.2 la base a changé entre la liste et l’écriture (cadenas) : « refais l’essai » ; 109 retirée ou cadenas de 104 rejoué seul : « pas encore installé »', async () => {
+    const ordre = { action: ACTION_MARQUER, toutes_restantes: true, empreinte: EMPREINTE };
+    for (const detail of ['marque_facture_refusee', 'marque_deja_traitee', 'marque_facture_test', 'marque_deja_posee', 'marque_sans_agence']) {
+      await assert.rejects(service({ base: fausseBase({ erreurOrdre: { code: 'P0001', detail } }) }).s.executer(ECRAN, ordre), refuse(409, 'essai_perime'), detail);
+    }
+    for (const err of [{ code: '42501' }, { code: 'P0001', detail: 'marque_facture_non_acceptee' }, { code: 'P0001', detail: 'marque_facture_avec_cases' }]) {
+      await assert.rejects(service({ base: fausseBase({ erreurOrdre: err }) }).s.executer(ECRAN, ordre), refuse(503, 'restantes_non_installe'), JSON.stringify(err));
+    }
+  });
+  test('OB.3 les deux filtres ensemble : refus clair, avant la base (essai et ordre)', async () => {
+    const { s, base } = service();
+    for (const action of [ACTION_ESSAYER, ACTION_MARQUER]) {
+      await assert.rejects(s.executer(ECRAN, { action, acceptee_avant: '2026-01-01', toutes_restantes: true, ...(action === ACTION_MARQUER ? { empreinte: EMPREINTE } : {}) }),
+        refuse(400, 'filtres_exclusifs'), action);
+    }
+    assert.equal(base.ouvertures(), 0);
+    assert.equal(MESSAGES_BLOC.filtres_exclusifs, 'Un seul filtre à la fois : une date (acceptée avant) OU toutes les factures restantes.');
+  });
+  test('OB.4 Jérôme seul : éditeur client, lecteur, bot, assistant d’un client, n8n refusés AVANT la base', async () => {
+    const { s, base } = service();
+    const refuses = [
+      [{ voie: 'navigateur', email: 'editeur@client-essai.test' }, 'reserve_jerome'],      // éditeur de l'espace client
+      [{ voie: 'navigateur', email: 'lecteur@client-essai.test' }, 'reserve_jerome'],      // lecteur
+      [{ voie: 'navigateur', email: 'bot-essai' }, 'reserve_jerome'],                        // jeton de bot (pas une adresse)
+      [{ voie: 'assistant', email: 'editeur@client-essai.test' }, 'voie_refusee'],          // assistant d'un client
+      [{ voie: 'assistant_claude', email: JEROME }, 'voie_refusee'],                         // même l'assistant de Jérôme
+      [{ voie: 'n8n', email: 'n8n' }, 'voie_refusee'],                                       // n8n
+    ];
+    for (const [appelant, code] of refuses) {
+      for (const d of [ESSAI_R, { action: ACTION_MARQUER, toutes_restantes: true, empreinte: EMPREINTE }]) {
+        await assert.rejects(s.executer(appelant, d), refuse(403, code), `${appelant.voie} ${appelant.email} ${d.action}`);
+      }
+    }
+    await assert.rejects(s.essayer({ voie: 'navigateur', email: 'editeur@client-essai.test' }, { toutes_restantes: true }), refuse(403, 'reserve_jerome'));
+    await assert.rejects(s.marquer({ voie: 'n8n', email: 'n8n' }, { toutes_restantes: true, empreinte: EMPREINTE }), refuse(403, 'voie_refusee'));
+    assert.equal(base.ouvertures(), 0);
+  });
+  test('OB.5 l’ancien filtre `acceptee_avant` marche comme avant (mêmes fonctions de la base, même réponse)', async () => {
+    const { s, base } = service({ base: fausseBase({ restantesInstalle: false }) });
+    const essai = await s.executer(ECRAN, { action: ACTION_ESSAYER, acceptee_avant: '2026-01-01' });
+    assert.deepEqual(essai, { ok: true, nombre: 3, empreinte: EMPREINTE });
+    const reel = await s.executer(ECRAN, { action: ACTION_MARQUER, acceptee_avant: '2026-01-01', empreinte: essai.empreinte });
+    assert.deepEqual(reel, { ok: true, nombre: 3, empreinte: EMPREINTE, lot_id: LOT });
+    assert.deepEqual(base.journal.find((j) => j.sql.startsWith('select public.marquer_traitee_ia_bloc(')).valeurs, ['2026-01-01', null, EMPREINTE]);
+    assert.equal(base.journal.some((j) => j.sql.includes('_restantes')), false, 'l’ancien filtre ne demande jamais la migration 109');
+  });
+  test('OB.5 le script reçoit --toutes-restantes (exclusif avec --avant)', () => {
+    const texte = readFileSync(new URL('../outils/base/scripts/104-ordre-en-bloc.mjs', import.meta.url), 'utf8');
+    assert.match(texte, /args\.includes\('--toutes-restantes'\)/);
+    assert.match(texte, /toutes_restantes: true/);
+    assert.match(texte, /if \(avant && restantes\)/);
+  });
+});
+
+describe('OB.6 agence obligatoire (décision de Jérôme du 16/12/2026)', () => {
+  test('OB.6 une facture sans agence est exclue de l’ordre et comptée à part (sans_agence) ; le script affiche ce nombre', async () => {
+    const { s } = service();
+    const essai = await s.executer(ECRAN, { action: ACTION_ESSAYER, toutes_restantes: true });
+    assert.equal(essai.sans_agence, 2);
+    assert.equal(essai.nombre, 3, 'les exclues ne sont pas dans le nombre');
+    const sql = readFileSync(new URL('../outils/base/migrations/109_ordre_bloc_restantes.sql', import.meta.url), 'utf8');
+    assert.match(sql, /'sans_agence', v_sans/);
+    assert.match(sql, /where c\.avec_agence/);
+    assert.match(sql, /detail = 'marque_sans_agence'/);
+    const script = readFileSync(new URL('../outils/base/scripts/104-ordre-en-bloc.mjs', import.meta.url), 'utf8');
+    assert.match(script, /essai\.sans_agence/);
   });
 });
