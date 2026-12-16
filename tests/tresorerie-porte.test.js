@@ -430,3 +430,52 @@ async function appeler(p, ...args) {
   await p.gestionnaire(requete(...args), res);
   return res;
 }
+
+// ————— PR « Trésorerie B » (16/12/2026) : les nouvelles vues passent par la MÊME porte, avec les mêmes droits et la même validation. —————
+describe('B vues de la barre : la porte', () => {
+  test('B10 une vue inconnue (« urgent », « plus_5000 ») est refusée : 400 demande_invalide, avant la base', async () => {
+    const p = service();
+    for (const vue of ['urgent', 'plus_5000', 'delegation', 'a_payer', 'tout']) await assert.rejects(p.s.executer(NAV(ADRESSE), { ...DEMANDE, vue }), refuse(400, 'demande_invalide'), vue);
+    assert.equal(p.base.ouvertures(), 0);
+  });
+  test('B10 les nouvelles vues sont servies, avec le champ `vues` (8 clés) et sans aucun champ nouveau par ligne', async () => {
+    const p = service({ base: fausseBase({ lignes: [ligne(), ligne({ sens: 'client', montant_signe: '100.00', date_echeance: '2026-10-01', date_saisie: '2026-10-01' })] }) });
+    const base = await p.s.executer(NAV(ADRESSE), DEMANDE);
+    for (const vue of ['clients_en_retard', 'a_payer_7j', 'a_encaisser_7j']) {
+      const r = await p.s.executer(NAV(ADRESSE), { ...DEMANDE, vue });
+      assert.equal(r.vue, vue);
+      assert.deepEqual(Object.keys(r.vues), ['tout', 'clients_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'a_payer', 'a_recevoir', 'sans_date']);
+      for (const l of r.lignes) assert.deepEqual(Object.keys(l).sort(), Object.keys(base.lignes[0]).sort(), vue);
+    }
+    assert.equal((await p.s.executer(NAV(ADRESSE), { ...DEMANDE, vue: 'clients_en_retard' })).lignes.length, 1);
+    assert.equal((await p.s.executer(NAV(ADRESSE), { ...DEMANDE, vue: 'a_payer_7j' })).lignes.length, 1);
+  });
+  for (const vue of ['clients_en_retard', 'a_payer_7j']) {
+    test(`B13 droits : vue « ${vue} » : un compte hors des listes est refusé (403 tresorerie_droit_refuse) avant la configuration et la base`, async () => {
+      const p = service();
+      await assert.rejects(p.s.executer(NAV(INTRUS), { ...DEMANDE, vue }), refuse(403, 'tresorerie_droit_refuse'));
+      assert.equal(p.lectures(), 0);
+      assert.equal(p.base.ouvertures(), 0);
+    });
+    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt']) {
+      test(`B13 droits : vue « ${vue} » : la voie « ${voie} » est refusée (403 voie_refusee) sans lire la configuration ni ouvrir la base`, async () => {
+        const p = service({ tresorerie: [ADRESSE, 'n8n', 'robot'] });
+        await assert.rejects(p.s.executer({ voie, email: ADRESSE }, { ...DEMANDE, vue }), refuse(403, 'voie_refusee'));
+        assert.equal(p.lectures(), 0);
+        assert.equal(p.base.ouvertures(), 0);
+      });
+    }
+    test(`B13 droits : vue « ${vue} » : par la porte HTTP, n8n (clé valide) est refusé 403 voie_refusee avant la base`, async () => {
+      const h = porte();
+      const r = await appeler(h, 'POST', '/action/tresorerie_lire_tableau', { entetes: N8N, corps: { vue } });
+      assert.equal(r.statut, 403);
+      assert.equal(r.json().code, 'voie_refusee');
+      assert.equal(h.base.ouvertures(), 0);
+    });
+    test(`B13 droits : vue « ${vue} » : la base ferme (tresorerie_acces_ouvert() faux) : 403, rien n'est lu`, async () => {
+      const p = service({ base: fausseBase({ ouvert: false }) });
+      await assert.rejects(p.s.executer(NAV(TITULAIRE), { ...DEMANDE, vue }), refuse(403, 'tresorerie_droit_refuse'));
+      assert.ok(!p.base.sqls().includes(SQL_ECHEANCES));
+    });
+  }
+});

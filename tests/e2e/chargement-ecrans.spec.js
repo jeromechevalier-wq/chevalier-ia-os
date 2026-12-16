@@ -218,7 +218,7 @@ test('O l’onglet « Devis » d’une affaire quand le fichier d’écrans n’
 for (const cas of [
   { nom: 'devis/fiche/<id>', route: 'devis/fiche/inconnu', arrivee: /#\/devis\/voir\/inconnu$/ },
   { nom: '#/crm', route: 'crm', arrivee: /#\/crm\/accueil$/ },
-  { nom: 'achatsfactures/pile', route: 'achatsfactures/pile', arrivee: /#\/achatsfactures\/liste$/, principaux: ['Factures', 'Fournisseurs'] }, // 16/12/2026 : la liste des factures a ses onglets principaux
+  { nom: 'achatsfactures/pile', route: 'achatsfactures/pile', arrivee: /#\/achatsfactures\/liste$/, principaux: ['Factures'] }, // 16/12/2026 : la liste des factures a son onglet principal (un seul à la fois)
 ]) {
   test(`L ancien lien ouvert à froid (${cas.nom}) : l’adresse d’arrivée, AUCUN onglet de travail (une page, le menu = une page, 06/12/2026)`, async ({ page }) => {
     test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'l’écran des Factures n’a pas de base ici : il affiche son propre message' });
