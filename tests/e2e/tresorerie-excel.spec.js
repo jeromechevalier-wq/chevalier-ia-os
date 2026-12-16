@@ -265,7 +265,9 @@ test('T-PR7.E5 la feuille dit ses filtres : titre « (À payer, PAR : CHQ) », d
   await ouvrir(page);
   await tout(page).locator('[data-bouton="a_payer"]').click();
   await page.locator('[data-role="entonnoir"]').click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'VIR' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'VIR' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
   await page.evaluate(() => { document.body.classList.add('impression-tresorerie'); });
   await page.emulateMedia({ media: 'print', colorScheme: 'light' });
   await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer, Réglé par : VIR), le 15/12/26');

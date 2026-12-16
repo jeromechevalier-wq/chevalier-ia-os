@@ -127,10 +127,10 @@ test('B4 la liste « RÉGLÉ PAR » ouverte, cadre défilé : entière dans la f
   await montrerDecembre(page);
   await defiler(page, { gauche: 'max', haut: 300 });
   await page.locator('[data-role="entonnoir"]').click();
-  const liste = page.locator('[data-role="fenetre-moyen"]');
+  const liste = page.locator('[data-role="fenetre-colonne"]');
   await expect(liste).toBeVisible();
   const etat = await page.evaluate(() => {
-    const l = document.querySelector('[data-role="fenetre-moyen"]');
+    const l = document.querySelector('[data-role="fenetre-colonne"]');
     const b = l.getBoundingClientRect();
     const labels = [...l.querySelectorAll('label')];
     return {
@@ -144,8 +144,18 @@ test('B4 la liste « RÉGLÉ PAR » ouverte, cadre défilé : entière dans la f
   expect(etat.nb).toBeGreaterThan(3);
   await capturer(page, 'B4-liste-par-cadre-defile');
   // Cliquable : cocher « VIR » filtre le tableau et referme la liste (16/12/2026 : seule l'étiquette « Réglé par : VIR ✕ » reste) ; rouverte, elle est entière.
-  await liste.locator('label', { hasText: 'VIR' }).locator('input').click();
-  await expect(page.locator('[data-role="pastille-par"]')).toBeVisible();
+  const defileAvant = await page.evaluate(() => { const c = document.querySelector('.feuille-excel-cadre'); return { gauche: c.scrollLeft, haut: c.scrollTop }; });
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'VIR' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
+  // A14 : à cette largeur, la pastille « Réglé par : VIR ✕ » ne tient pas au bout de la rangée et se regroupe en « 1 filtre ▾ » (même filtre, même ✕ une fois la liste ouverte).
+  await expect(page.locator('[data-role="pastille-par"], [data-role="filtres-groupes"]')).toBeVisible();
+  await expect(page.locator('table.feuille-excel tbody [data-role="par"]').filter({ hasNotText: 'VIR' }), 'seules les lignes réglées par VIR restent').toHaveCount(0);
+  await expect(page.locator('tr[data-echeance]')).not.toHaveCount(0);
+  // Le cadre garde son défilement, même quand les pastilles se regroupent (second dessin) : rien ne saute.
+  const defileApres = await page.evaluate(() => { const c = document.querySelector('.feuille-excel-cadre'); return { gauche: c.scrollLeft, haut: c.scrollTop, maxHaut: c.scrollHeight - c.clientHeight }; });
+  expect(defileApres.gauche, 'défilement horizontal gardé après « OK »').toBe(defileAvant.gauche);
+  expect(defileApres.haut, 'défilement vertical gardé après « OK »').toBe(Math.min(defileAvant.haut, defileApres.maxHaut));
   await expect(liste).toHaveCount(0);
   await page.locator('[data-role="entonnoir"]').click();
   await expect(liste).toBeVisible();
@@ -154,7 +164,7 @@ test('B4 la liste « RÉGLÉ PAR » ouverte, cadre défilé : entière dans la f
   // Le cadre défile encore : la liste suit son titre (jamais coupée ni laissée en l'air).
   await defiler(page, { gauche: 0 });
   await expect(liste).toBeVisible();
-  const apres = await page.evaluate(() => { const l = document.querySelector('[data-role="fenetre-moyen"]').getBoundingClientRect(); const c = document.querySelector('.feuille-excel-cadre').getBoundingClientRect(); return { droite: l.right, cadre: c.right, gauche: l.left }; });
+  const apres = await page.evaluate(() => { const l = document.querySelector('[data-role="fenetre-colonne"]').getBoundingClientRect(); const c = document.querySelector('.feuille-excel-cadre').getBoundingClientRect(); return { droite: l.right, cadre: c.right, gauche: l.left }; });
   expect(apres.droite).toBeLessThanOrEqual(apres.cadre + 1);
   expect(apres.gauche).toBeGreaterThanOrEqual(0);
 });
@@ -219,7 +229,9 @@ test('B9 cas vide : un filtre qui vide la liste garde les titres, le texte vide 
   await ouvrir(page);
   await montrerDecembre(page);
   await page.locator('[data-role="entonnoir"]').click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'TRAITE' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « TRAITE », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'TRAITE' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
   await expect(page.locator('[data-etat="vide"]')).toBeVisible();
   await expect(page.locator('table.feuille-excel thead th').first()).toBeVisible();
   await expect(page.locator('table.feuille-excel')).toHaveClass(/feuille-excel--vide/);
