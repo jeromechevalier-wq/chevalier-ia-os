@@ -17,7 +17,7 @@ test('M23 les pages de Jérôme (racine, #/reglages) ne changent pas : Mon espac
   await connecter(page, JEROME);
   await allerA(page, 'Réglages');
   await expect(page).toHaveURL(/#\/reglages$/);
-  await expect(page.locator('.reglages-menu-lien')).toHaveText(['Mon espace', 'Modules actifs', 'Déploiement', 'Mes tests', 'Connexion à la base', 'Affaires et projets', 'Devis', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'Achats', 'Connecter mon ChatGPT', 'Console']);
+  await expect(page.locator('.reglages-menu-lien')).toHaveText(['Mon espace', 'Modules actifs', 'Déploiement', 'Mes tests', 'Connexion à la base', 'Lecture IA toi seul', 'Affaires et projets', 'Devis', 'Veille', 'Réseaux sociaux', 'Rendez-vous', 'Automatisations', 'Tableau de bord', 'Maintenance', 'Achats', 'Connecter mon ChatGPT', 'Console']);
   await expect(page.locator('[data-info="nom"]')).toContainText('Chevalier IA OS');
   await expect(page.locator('#reglages-identite')).toContainText('L’identité de cet espace est celle de la coque de l’application : elle ne se règle pas ici.');
   await expect(page.locator('#reglages-identite-legale [data-champ="siren"]')).toBeVisible(); // A7 : la carte « Identité légale » est là (chargée)

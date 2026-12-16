@@ -903,6 +903,9 @@ export const SECTIONS_ESPACE = geler([
   { id: 'tests', libelle: 'Mes tests', icone: 'flask-conical', editeursSeulement: true, clientSeulement: false, technique: true },
   // Connexion à la base (24/11/2026, modules Achats) : adresse, clé publique et adresses d'automatisations ; Jérôme seul, à la racine seulement (`jeromeSeulement` : jamais chez un client, même pour lui).
   { id: 'base', libelle: 'Connexion à la base', icone: 'link', editeursSeulement: true, clientSeulement: false, jeromeSeulement: true, technique: true },
+  // Lecture IA (PR R-C2, 16/12/2026) : « Taux de réussite de la lecture IA » ; Jérôme seul (étiquette « toi seul »), à la racine ou dans une maison, jamais sur la plateforme
+  // des clients ; le serveur contrôle l'identité à chaque appel (actions ecarts_* et erreurs_*). Écran chargé à l'ouverture (js/os/lecture-ia-ecran.js).
+  { id: 'lecture-ia', libelle: 'Lecture IA', icone: 'sparkles', editeursSeulement: true, clientSeulement: false, jeromeSeulement: true, technique: true, etiquette: 'toi seul' },
   // `technique` (27/11/2026) : page technique, cachée à un compte non titulaire dans la maison d'un client (js/os/acces-reserve.js, pagesTechniquesCachees).
 ]);
 
