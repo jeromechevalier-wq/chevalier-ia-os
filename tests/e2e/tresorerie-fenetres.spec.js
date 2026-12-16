@@ -332,6 +332,40 @@ test('T-PR4.51 aucune société dans la base : « Aucune société : crée-la av
   await expect(fenetre(page).locator('[data-role="aucune-societe"]')).toContainText('Aucune société');
 });
 
+test('T-PR4.51b « Modifier une facture » et « + Facture » grisés tant que l\'accès n\'est pas confirmé (avec un titre qui dit pourquoi), grisés en « non réglée » et « illisible », actifs après « Réessayer »', async ({ page }) => {
+  await ouvrir(page);
+  // Deux écrans d'essai, posés à côté de l'écran ouvert, avec une vérification de l'accès simulée (on choisit quand et comment elle répond) et une lecture du tableau qui ne répond jamais.
+  await page.evaluate(async () => {
+    const { rendreTableau } = await import('/js/modules/tresorerie/ecran-tableau.js');
+    window.__reponses = { a: [], b: [] };
+    for (const id of ['a', 'b']) {
+      const div = document.createElement('div');
+      div.id = `essai-grise-${id}`;
+      document.body.append(div);
+      rendreTableau(div, { donnees: { lireTableau: () => new Promise(() => {}) }, verifier: () => new Promise((r) => { window.__reponses[id].push(r); }) });
+    }
+  });
+  const boutons = (id) => [page.locator(`#essai-grise-${id} [data-role="modifier-facture"]`), page.locator(`#essai-grise-${id} [data-role="ajouter-facture"]`)];
+  const repondre = (id, etat) => page.evaluate(([i, e]) => window.__reponses[i].at(-1)({ etat: e }), [id, etat]);
+  for (const b of [...boutons('a'), ...boutons('b')]) {
+    await expect(b, 'en attente de la vérification').toBeDisabled();
+    await expect(b).toHaveAttribute('title', 'En attente de la connexion à la base');
+  }
+  await repondre('b', 'non-regle');
+  await expect(page.locator('#essai-grise-b [data-role="tresorerie-acces"]')).toHaveAttribute('data-etat', 'non-regle');
+  for (const b of boutons('b')) await expect(b, 'connexion non réglée').toBeDisabled();
+  await repondre('a', 'illisible');
+  await expect(page.locator('#essai-grise-a [data-role="tresorerie-acces"]')).toHaveAttribute('data-etat', 'illisible');
+  for (const b of boutons('a')) await expect(b, 'réglages illisibles').toBeDisabled();
+  await page.locator('#essai-grise-a [data-action="reessayer"]').click();
+  for (const b of boutons('a')) await expect(b, 'nouvelle vérification en cours').toBeDisabled();
+  await repondre('a', 'connecte');
+  for (const b of boutons('a')) {
+    await expect(b, 'accès confirmé').toBeEnabled();
+    await expect(b).not.toHaveAttribute('title', /.+/);
+  }
+});
+
 // ————— T2 : les doublons possibles (bandeau au-dessus du tableau, fenêtre « Doublons possibles ») —————
 // Numéros des critères du brief T2 (T2.E1 à T2.E7). Captures de recette (T2.E6) : 900 px de large, rognées sur le bandeau ou la fenêtre, en clair ET en sombre ;
 // écrites dans CAPTURES_T2 si la variable est posée (dossier hors du dépôt), sinon avec les autres.
