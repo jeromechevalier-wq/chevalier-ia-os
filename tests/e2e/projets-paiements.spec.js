@@ -18,6 +18,7 @@ async function attendreModeles() {
 
 /** Même forme que les vrais tests du 16/12/2026 (noms remplacés : dépôt public), plus une facture en retard (sans client) et une facture seulement demandée. */
 async function donnees() {
+  await ecrireDocument('crm_parametres/reglages', { societeFacturation: 'AssertPro' }); // réglage « Société qui fait les factures » (les options manquantes sont reposées par l'appli)
   await creerOrganisation('o1', { nom: 'Client A' });
   await creerOrganisation('o2', { nom: 'Client B' });
   await creerProjet('pr1', { titre: 'Formation A', organisationId: 'o1', factures: [
@@ -31,6 +32,7 @@ async function donnees() {
   await creerProjet('pr3', { titre: 'Projet sans client', factures: [
     { id: 'r1', libelle: 'Vieille facture', montant: 50, dateEnvoi: jour(-40), datePaiement: null, statut: 'a_payer' },
     { id: 'q1', libelle: 'Acompte 30 %', montant: 300, dateEnvoi: null, dateDemande: jour(0), datePaiement: null, statut: 'a_payer' },
+    { id: 'ab1', libelle: 'Ancienne abandonnée', montant: 70, dateEnvoi: null, datePaiement: null, statut: 'abandonnee', raison: 'Client injoignable' },
   ] });
 }
 
@@ -40,7 +42,7 @@ async function ouvrir(page) {
   await attendreModeles();
   await allerA(page, 'Paiements');
   await expect(page.locator('.page-paiements h1')).toHaveText('Paiements');
-  await expect(page.locator('.ligne-paiement')).toHaveCount(6);
+  await expect(page.locator('.ligne-paiement')).toHaveCount(7);
 }
 
 test('P1 menu « Paiements », listes du mois et du client, 3 cartes, tableau trié (retard, à payer, demandées, payées), total du mois, légende', async ({ page }) => {
@@ -57,7 +59,7 @@ test('P1 menu « Paiements », listes du mois et du client, 3 cartes, tableau tr
   await expect(page.locator('.tableau-paiements thead th')).toHaveText(['Client', 'Paiement', 'Montant', 'Étapes de la facture', 'État', 'Action']);
   // tri : en retard, puis à payer par échéance (sans échéance en dernier), puis demandées, puis payées ; s1 et d3 ont la même échéance (ordre libre entre eux)
   const ordre = await page.locator('.ligne-paiement').evaluateAll((l) => l.map((x) => [x.dataset.facture, x.dataset.etat]));
-  expect(ordre.map(([, e]) => e)).toEqual(['retard', 'a_payer', 'a_payer', 'a_payer', 'demandee', 'payee']);
+  expect(ordre.map(([, e]) => e)).toEqual(['retard', 'a_payer', 'a_payer', 'a_payer', 'demandee', 'payee', 'abandonnee']);
   expect([ordre[0][0], ordre[3][0], ordre[4][0], ordre[5][0]]).toEqual(['r1', 'd2', 'q1', 'd1']);
   await expect(ligne(page, 'Vieille facture').locator('.pastille-paiement')).toHaveText('⚠ En retard');
   await expect(ligne(page, '2 journées').locator('.pastille-paiement')).toHaveText('⏱ À payer');
@@ -93,6 +95,8 @@ test('P3 donnée manquante : « – » suivi du ⓘ, jamais une case vide (sans 
   await expect(manquante('Acompte 30 %').last().locator('[data-role="info"]')).toHaveAttribute('aria-label', /Pas encore envoyée au client/);
   await ligne(page, 'Paiement direct').locator('[data-role="info"]').first().hover();
   await expect(page.locator('.bouton-info.ouvert .bulle-info')).toContainText('Pas de facture AssertPro');
+  // abandonnée sans aucune date : visible dans le mois, « – » et ⓘ sur la date
+  await expect(manquante('Ancienne abandonnée').last().locator('[data-role="info"]')).toHaveAttribute('aria-label', /Date d’abandon non renseignée/);
   await capturer(page, 'P3-donnee-manquante', { souris: false });
 });
 
@@ -130,7 +134,7 @@ test('P6 filtres : un client, puis « Tous les mois »', async ({ page }) => {
   await page.locator('[data-champ="mois"]').selectOption({ label: 'Tous les mois' });
   await expect(page.locator('[data-role="carte-recu"]')).toContainText('Reçu (tous les mois)');
   await expect(page.locator('[data-role="total-paiements"]')).toContainText('Total');
-  await expect(page.locator('.ligne-paiement')).toHaveCount(6);
+  await expect(page.locator('.ligne-paiement')).toHaveCount(7);
 });
 
 test('P7 option « Suivi des paiements » éteinte : plus d’entrée de menu, l’écran le dit', async ({ page }) => {
@@ -141,7 +145,7 @@ test('P7 option « Suivi des paiements » éteinte : plus d’entrée de menu, l
   await capturer(page, 'P7-suivi-eteint');
 });
 
-test('P8 fiche projet : « Demandée à AssertPro le » et « Pas de facture (paiement direct) » dans l’ajout d’une facture', async ({ page }) => {
+test('P8 fiche projet (sans réglage de société : texte neutre) : « Demandée à la société de facturation le » et « Pas de facture (paiement direct) » dans l’ajout d’une facture', async ({ page }) => {
   await creerProjet('pr1', { titre: 'Audit Lilas', phase: 'livraison' });
   await connecter(page);
   await attendreModeles();
@@ -149,7 +153,7 @@ test('P8 fiche projet : « Demandée à AssertPro le » et « Pas de facture (pa
   await page.locator('[data-action="ouvrir-ajout-facture"]').click();
   await page.getByLabel('Libellé de la facture').fill('Acompte');
   await page.getByLabel('Montant de la facture en euros').fill('100');
-  await page.getByLabel('Demandée à AssertPro le').fill(jour(0));
+  await page.getByLabel('Demandée à la société de facturation le').fill(jour(0));
   await capturer(page, 'P8-fiche-ajout-facture');
   await page.locator('[data-action="ajouter-facture"]').click();
   await expect(page.locator('.ligne-facture', { hasText: 'Acompte' })).toContainText("demandée aujourd'hui");
@@ -157,10 +161,23 @@ test('P8 fiche projet : « Demandée à AssertPro le » et « Pas de facture (pa
   await page.getByLabel('Libellé de la facture').fill('Paiement direct');
   await page.getByLabel('Montant de la facture en euros').fill('200');
   await page.locator('[data-champ="sans-facture"]').check();
-  await expect(page.getByLabel('Demandée à AssertPro le')).toBeDisabled();
+  await expect(page.getByLabel('Demandée à la société de facturation le')).toBeDisabled();
   await page.locator('[data-action="ajouter-facture"]').click();
   await expect(page.locator('.ligne-facture', { hasText: 'Paiement direct' })).toContainText('pas de facture (paiement direct)');
   await expect.poll(async () => ((await lireDocument('projets_projets/pr1')).factures || []).map((f) => [f.libelle, f.dateDemande ?? null, f.sansFacture ?? null]))
     .toEqual([['Acompte', jour(0), null], ['Paiement direct', null, true]]);
   await capturer(page, 'P8-fiche-factures');
+});
+
+test('P9 Réglages : « Société qui fait les factures » (sous « Suivi des paiements ») s’enregistre dans les réglages et change l’étape « Demandée à … »', async ({ page }) => {
+  await ouvrir(page);
+  await page.evaluate(() => { location.hash = '#/reglages/crm'; });
+  const champ = page.locator('[data-option="societeFacturation"]');
+  await expect(champ).toHaveValue('AssertPro');
+  await champ.fill('Société X');
+  await champ.press('Tab');
+  await expect.poll(async () => (await lireDocument('crm_parametres/reglages'))?.societeFacturation).toBe('Société X');
+  await capturer(page, 'P9-reglage-societe');
+  await allerA(page, 'Paiements');
+  await expect(ligne(page, '2 journées').locator('.etape-facture').first()).toHaveText(/Demandée à Société X : –/);
 });

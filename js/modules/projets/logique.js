@@ -267,10 +267,13 @@ export function validerFacture(v = {}) {
   if (v.dateDemande && !estJour(v.dateDemande)) erreurs.dateDemande = 'La date de demande doit être au format AAAA-MM-JJ.';
   if (!erreurs.dateEnvoi && !erreurs.datePaiement && v.dateEnvoi && v.datePaiement && v.datePaiement < v.dateEnvoi) erreurs.datePaiement = 'Le paiement ne peut pas précéder l’envoi.';
   if (!erreurs.dateEnvoi && !erreurs.dateDemande && v.dateEnvoi && v.dateDemande && v.dateEnvoi < v.dateDemande) erreurs.dateEnvoi = 'L’envoi au client ne peut pas précéder la demande de la facture.';
+  // `sansFacture: true` = la ligne DEVIENT un paiement sans facture (à l'ajout, ou à la modification quand elle ne l'était pas) : impossible si elle est déjà envoyée au client.
+  if (v.sansFacture === true && v.dateEnvoi) erreurs.sansFacture = MESSAGE_SANS_FACTURE_ENVOYEE;
   return erreurs;
 }
 
 const retour = (erreurs, extra = {}) => ({ erreurs, patch: {}, evenements: [], ...extra });
+export const MESSAGE_SANS_FACTURE_ENVOYEE = 'Cette facture est déjà envoyée au client : elle ne peut pas devenir un paiement sans facture. Efface d’abord sa date d’envoi.';
 export const MESSAGE_SUIVI_ETEINT = 'Le suivi des paiements est désactivé dans les réglages.';
 export const MESSAGE_PROJET_TERMINE = 'Ce projet est terminé : rouvre-le d’abord.';
 const suiviEteint = (ctx) => (suiviPaiementsActif(configDe(ctx)) ? null : retour({ factures: MESSAGE_SUIVI_ETEINT }));
@@ -325,7 +328,7 @@ export function modifierFacture(projet, id, valeurs, ctx) {
   if (!f) return retour({ facture: 'Facture introuvable.' });
   if (f.statut === 'abandonnee') return retour({ facture: 'Une facture abandonnée ne se modifie pas.' });
   const suivante = { ...f, ...valeurs };
-  const erreurs = validerFacture({ ...suivante, datePaiement: f.statut === 'payee' ? suivante.datePaiement : null });
+  const erreurs = validerFacture({ ...suivante, datePaiement: f.statut === 'payee' ? suivante.datePaiement : null, sansFacture: valeurs.sansFacture === true && !f.sansFacture });
   if (f.statut === 'payee' && !suivante.datePaiement) erreurs.datePaiement = 'Une facture payée garde sa date de paiement : pour l’enlever, remets-la à payer.'; // sans date, elle sortirait du chiffre d’affaires
   if (Object.keys(erreurs).length) return retour(erreurs);
   const nette = avecEtapes({
@@ -419,10 +422,19 @@ export function supprimerFacture(projet, id, ctx) {
 //  - « Reçu » réutilise EXACTEMENT `CALCULS.ca_encaisse` (même chiffre que l'objectif « Chiffre d'affaires encaissé »).
 
 export const DELAI_PAIEMENT_DEFAUT = 30;
-/** Mots de l'étape « demande de la facture » (16/12/2026, demande de Jérôme : la société qui facture pour lui). Un seul endroit, à rendre réglable si un autre espace s'en sert. */
-export const SOCIETE_FACTURATION = 'AssertPro';
-export const LIBELLE_DEMANDE = `Demandée à ${SOCIETE_FACTURATION}`;
-export const LIBELLE_DEMANDE_LE = `${LIBELLE_DEMANDE} le`;
+/**
+ * Société qui fait les factures (étape « Demandée à … », 16/12/2026) : réglage du CRM `societeFacturation` (Réglages > Affaires et projets > Options),
+ * lu comme `delaiPaiementJours`. Absent ou vide : un texte neutre, « la société de facturation ». Rend le nom nettoyé (60 caractères au plus) ou null.
+ */
+export const SOCIETE_FACTURATION_MAX = 60;
+export function societeFacturation(reglages) {
+  const v = reglages?.societeFacturation;
+  return typeof v === 'string' && nettoyerEspaces(v) ? nettoyerEspaces(v).slice(0, SOCIETE_FACTURATION_MAX) : null;
+}
+export const libelleDemande = (reglages) => `Demandée à ${societeFacturation(reglages) ?? 'la société de facturation'}`;
+export const libelleDemandeLe = (reglages) => `${libelleDemande(reglages)} le`;
+/** Bulle d'une ligne sans facture. */
+export const texteSansFacture = (reglages) => (societeFacturation(reglages) ? `Pas de facture ${societeFacturation(reglages)} pour ce paiement.` : 'Pas de facture pour ce paiement.');
 export const TOUS_LES_MOIS = 'tous';
 export const SANS_CLIENT = '__sans__';
 
@@ -479,8 +491,9 @@ export function lignesPaiements(projets = [], { aujourdhui, delai = DELAI_PAIEME
 export function ligneDuMois(l, mois) {
   if (!mois || mois === TOUS_LES_MOIS) return true;
   const f = l.facture || {};
-  if (l.etat === 'payee') return moisDe(f.datePaiement) === mois;
-  if (l.etat === 'abandonnee') return (moisDe(f.dateAbandon) ?? moisDe(f.dateEnvoi)) === mois;
+  // Une date manquante ne cache jamais une ligne (règle « on ne masque pas ») : payée sans date de paiement, abandonnée sans aucune date = visible dans tous les mois, avec « – » et ⓘ.
+  if (l.etat === 'payee') { const m = moisDe(f.datePaiement); return !m || m === mois; }
+  if (l.etat === 'abandonnee') { const m = moisDe(f.dateAbandon) ?? moisDe(f.dateEnvoi); return !m || m === mois; }
   const envoi = moisDe(f.dateEnvoi) ?? moisDe(f.dateDemande);
   return !envoi || envoi <= mois; // à payer : envoyée (ou demandée) ce mois-là ou avant ; sans aucune date, visible dans tous les mois (avec son ⓘ)
 }
@@ -511,8 +524,9 @@ export function trierPaiements(lignes) {
 
 const arrondi = (n) => Math.round(n * 100) / 100;
 /** Totaux des lignes (essais exclus) : { recu (payées), aRecevoir (à payer, retards et demandées compris), enRetard, total (reçu + à recevoir) }. Abandonnées : jamais comptées. */
-export function totauxPaiements(lignes) {
-  const reelles = (lignes || []).filter((l) => !l.test);
+export function totauxPaiements(lignes, { mois = TOUS_LES_MOIS } = {}) {
+  // Une ligne payée sans date de paiement est montrée dans chaque mois, mais n'est comptée que dans « Tous les mois » (sinon elle compterait douze fois).
+  const reelles = (lignes || []).filter((l) => !l.test && !(l.etat === 'payee' && mois && mois !== TOUS_LES_MOIS && !moisDe(l.facture?.datePaiement)));
   const somme = (etats) => arrondi(reelles.filter((l) => etats.includes(l.etat)).reduce((t, l) => t + l.montant, 0));
   const recu = somme(['payee']);
   const aRecevoir = somme(['a_payer', 'retard', 'demandee']);
@@ -532,6 +546,9 @@ export function recuDuFiltre({ affaires = [], projets = [] } = {}, mois) {
   ].filter(Boolean));
   return arrondi([...tous].reduce((s, m) => s + calculer(m), 0));
 }
+
+/** Part de « Reçu » qui vient des anciens encaissements notés sur les affaires (avant la 2.2) : ils n'ont pas de ligne dans le tableau. */
+export const recuHorsTableau = ({ affaires = [] } = {}, mois) => recuDuFiltre({ affaires, projets: [] }, mois);
 
 const moisSuivant = (m, sens) => {
   let [a, n] = m.split('-').map(Number);

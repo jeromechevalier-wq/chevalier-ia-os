@@ -101,7 +101,7 @@ async function modifier(p, f) {
   const montant = h('input', { class: 'champ', type: 'number', min: '0', step: '0.01', inputmode: 'decimal', 'aria-label': 'Montant en euros', value: f.montant });
   const envoi = h('input', { class: 'champ', type: 'date', 'aria-label': 'Date d’envoi', value: f.dateEnvoi || '' });
   const paiement = f.statut === 'payee' ? h('input', { class: 'champ', type: 'date', 'aria-label': 'Date du paiement', value: f.datePaiement || '' }) : null;
-  const demande = h('input', { class: 'champ', type: 'date', 'aria-label': P.LIBELLE_DEMANDE_LE, value: f.dateDemande || '', dataset: { champ: 'date-demande' } });
+  const demande = h('input', { class: 'champ', type: 'date', 'aria-label': P.libelleDemandeLe(CRM.etat.reglages), value: f.dateDemande || '', dataset: { champ: 'date-demande' } });
   const sans = caseSansFacture(f.sansFacture, demande);
   const erreur = h('p', { class: 'erreur', role: 'alert' });
   await dialogue({
@@ -110,7 +110,7 @@ async function modifier(p, f) {
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Libellé'), libelle),
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Montant (€)'), montant),
       sans.element,
-      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, P.LIBELLE_DEMANDE_LE), demande),
+      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, P.libelleDemandeLe(CRM.etat.reglages)), demande),
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Envoyée au client le'), envoi),
       paiement ? h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Date du paiement'), paiement) : null,
       erreur),
@@ -192,7 +192,7 @@ export function sectionFactures(p) {
   const champLibelle = h('input', { class: 'champ', type: 'text', 'aria-label': 'Libellé de la facture', placeholder: 'Libellé (ex. Acompte 30 %)' });
   const champMontant = h('input', { class: 'champ champ-court', type: 'number', min: '0', step: '0.01', inputmode: 'decimal', 'aria-label': 'Montant de la facture en euros', placeholder: 'Montant (€)' });
   const champEnvoi = h('input', { class: 'champ champ-court', type: 'date', 'aria-label': 'Date d’envoi de la facture', value: '' });
-  const champDemande = h('input', { class: 'champ champ-court', type: 'date', 'aria-label': P.LIBELLE_DEMANDE_LE, title: P.LIBELLE_DEMANDE_LE, value: '', dataset: { champ: 'date-demande' } });
+  const champDemande = h('input', { class: 'champ champ-court', type: 'date', 'aria-label': P.libelleDemandeLe(CRM.etat.reglages), title: P.libelleDemandeLe(CRM.etat.reglages), value: '', dataset: { champ: 'date-demande' } });
   const caseSans = caseSansFacture(false, champDemande);
   // « Factures  + Ajouter » : le formulaire n'apparaît qu'après le clic (une facture à la fois), et se referme dès qu'elle est ajoutée.
   const ouvrirAjout = () => { ajout.hidden = false; ligneOuvrir.hidden = true; champLibelle.focus(); };
@@ -238,7 +238,7 @@ export function sectionFactures(p) {
     majListe();
   }
   const ajout = h('div', { class: 'ligne-ajout ligne-ajout-facture', hidden: true }, champLibelle, champMontant,
-    h('label', { class: 'champ-date-etiquete' }, h('span', { class: 'aide' }, P.LIBELLE_DEMANDE_LE), champDemande),
+    h('label', { class: 'champ-date-etiquete' }, h('span', { class: 'aide' }, P.libelleDemandeLe(CRM.etat.reglages)), champDemande),
     h('label', { class: 'champ-date-etiquete' }, h('span', { class: 'aide' }, 'Envoyée au client le'), champEnvoi), caseSans.element,
     h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'data-action': 'ajouter-facture', onclick: ajouter }, 'Ajouter'),
     h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', 'data-action': 'annuler-ajout-facture', onclick: fermerAjout }, 'Annuler'));

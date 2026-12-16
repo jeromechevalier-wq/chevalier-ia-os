@@ -914,6 +914,20 @@ describe('Outils des projets : mêmes règles que l’écran, avec audit et rest
     ok(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: simple.factureId, dateDemande: null }));
     assert.equal('dateDemande' in fac(simple.factureId), false);
     assert.equal(fac(simple.factureId).montant, 100, 'le montant ne change jamais par cette porte');
+    // refus au niveau de la porte (relecture du 16/12/2026)
+    refuse(await s.appeler('lecteur', 'modifier_facture', { projetId: id, factureId: simple.factureId, sansFacture: true }));
+    refuse(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: 'fantome', sansFacture: true }), /introuvable/);
+    refuse(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: simple.factureId, dateDemande: '12/12/2026' }));
+    refuse(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: demandee.factureId, sansFacture: true }), /déjà envoyée au client/);
+    assert.equal(fac(demandee.factureId).sansFacture, undefined, 'refusé : rien n’est écrit');
+    ok(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: demandee.factureId, sansFacture: true, dateEnvoi: null }));
+    assert.deepEqual([fac(demandee.factureId).sansFacture, fac(demandee.factureId).dateEnvoi], [true, null]);
+    const payee = ok(await s.appeler('biblio', 'ajouter_facture', { projetId: id, montant: 50, datePaiement: '2026-10-02' }));
+    refuse(await s.appeler('biblio', 'noter_facture_envoyee', { projetId: id, factureId: payee.factureId }), /déjà payée/);
+    const abandon = ok(await s.appeler('biblio', 'ajouter_facture', { projetId: id, montant: 60 }));
+    ok(await s.appeler('biblio', 'abandonner_facture', { projetId: id, factureId: abandon.factureId, raison: 'Geste commercial' }));
+    refuse(await s.appeler('biblio', 'noter_facture_envoyee', { projetId: id, factureId: abandon.factureId }), /abandonnée/);
+    refuse(await s.appeler('biblio', 'modifier_facture', { projetId: id, factureId: abandon.factureId, dateDemande: '2026-10-11' }), /abandonnée/);
   });
 
   test('K3 lecture : lister_projets (filtres, avancement, facturation), lire_projet (clé « livrables », factures, fil), lister_modeles_projet (clé « livrables »)', async () => {

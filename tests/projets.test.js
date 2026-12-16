@@ -1175,6 +1175,21 @@ describe('B35 Écran « Paiements » (16/12/2026) : échéance, retard, étapes 
     assert.deepEqual(ids('2026-10'), ['a-oct', 'p-oct', 'sans-date']);
     assert.equal(ids(P.TOUS_LES_MOIS).length, 7);
   });
+  test('B35 date manquante : une payée sans date de paiement, une abandonnée sans aucune date restent visibles chaque mois ; la payée sans date ne compte que dans « Tous les mois »', () => {
+    const projets = [pr('a', [fac({ id: 'p-sans', statut: 'payee', montant: 70 }), fac({ id: 'ab-sans', statut: 'abandonnee' }), fac({ id: 'p-dec', statut: 'payee', montant: 30, datePaiement: '2026-12-02' })])];
+    for (const mois of ['2026-10', '2026-12']) assert.ok(['p-sans', 'ab-sans'].every((id) => P.filtrerPaiements(lignes(projets), { mois }).some((l) => l.facture.id === id)), mois);
+    assert.equal(P.totauxPaiements(P.filtrerPaiements(lignes(projets), { mois: '2026-12' }), { mois: '2026-12' }).recu, 30);
+    assert.equal(P.totauxPaiements(P.filtrerPaiements(lignes(projets), { mois: P.TOUS_LES_MOIS }), { mois: P.TOUS_LES_MOIS }).recu, 100);
+  });
+  test('B35 société de facturation : réglage `societeFacturation` ; absent ou vide, un texte neutre', () => {
+    assert.equal(P.libelleDemande({}), 'Demandée à la société de facturation');
+    assert.equal(P.libelleDemande({ societeFacturation: '   ' }), 'Demandée à la société de facturation');
+    assert.equal(P.libelleDemande({ societeFacturation: ' Société  X ' }), 'Demandée à Société X');
+    assert.equal(P.libelleDemandeLe(undefined), 'Demandée à la société de facturation le');
+    assert.equal(P.texteSansFacture({}), 'Pas de facture pour ce paiement.');
+    assert.equal(P.texteSansFacture({ societeFacturation: 'Société X' }), 'Pas de facture Société X pour ce paiement.');
+    assert.equal(P.societeFacturation({ societeFacturation: 'x'.repeat(80) }).length, 60);
+  });
   test('B35 filtre du client : un client, ou les lignes sans client', () => {
     const projets = [...REELS, pr('x', [fac({ id: 'x1' })])];
     assert.deepEqual(P.filtrerPaiements(lignes(projets), { clientId: 'o:orgA' }).map((l) => l.facture.id), ['s1']);
@@ -1210,6 +1225,10 @@ describe('B35 Écran « Paiements » (16/12/2026) : échéance, retard, étapes 
     const affaires = [{ encaissements: [{ date: new Date('2026-10-12T10:00:00Z'), montant: 500 }] }];
     assert.equal(P.recuDuFiltre({ affaires, projets }, P.TOUS_LES_MOIS), 640);
     assert.equal(P.recuDuFiltre({ affaires, projets }, '2026-10'), 500);
+    // la bulle de la carte dit la part hors tableau (encaissements notés sur les affaires)
+    assert.equal(P.recuHorsTableau({ affaires, projets }, '2026-10'), 500);
+    assert.equal(P.recuHorsTableau({ affaires, projets }, '2026-11'), 0);
+    assert.equal(P.recuHorsTableau({ affaires, projets }, P.TOUS_LES_MOIS), 500);
   });
   test('B35 mois proposés : du mois courant (ou d’un mois à venir saisi) au plus ancien mois connu', () => {
     assert.deepEqual(P.moisProposes([], '2026-12'), ['2026-12']);
@@ -1232,9 +1251,14 @@ describe('B35 Écran « Paiements » (16/12/2026) : échéance, retard, étapes 
   test('B35 étapes : modifier pose ou retire dateDemande et sansFacture, sans toucher au reste', () => {
     const c = ctx('2026-12-16T09:00:00Z');
     const p = { ...projet(), factures: [fac({ id: 'f1', dateEnvoi: '2026-12-16' })] };
-    const r1 = P.modifierFacture(p, 'f1', { sansFacture: true }, c);
+    // relecture du 16/12 : une facture déjà envoyée au client ne devient pas « sans facture » (même règle à l'écran et au serveur : validerFacture)
+    assert.equal(P.modifierFacture(p, 'f1', { sansFacture: true }, c).erreurs.sansFacture, P.MESSAGE_SANS_FACTURE_ENVOYEE);
+    assert.equal(P.ajouterFacture(projet(), { montant: 100, sansFacture: true, dateEnvoi: '2026-12-16' }, c).erreurs.sansFacture, P.MESSAGE_SANS_FACTURE_ENVOYEE);
+    const r1 = P.modifierFacture(p, 'f1', { sansFacture: true, dateEnvoi: null }, c); // la date d'envoi effacée dans le même geste : accepté
     assert.equal(r1.facture.sansFacture, true);
-    assert.equal(r1.facture.dateEnvoi, '2026-12-16');
+    assert.equal(r1.facture.dateEnvoi, null);
+    const deja = { ...projet(), factures: [fac({ id: 'f9', sansFacture: true, dateEnvoi: '2026-12-16' })] }; // ancienne ligne déjà « sans facture » avec une date : on peut encore la modifier
+    assert.deepEqual(P.modifierFacture(deja, 'f9', { sansFacture: true, libelle: 'Direct' }, c).erreurs, {});
     const p2 = { ...p, ...r1.patch };
     const r2 = P.modifierFacture(p2, 'f1', { sansFacture: false, dateDemande: '2026-12-12' }, c);
     assert.equal('sansFacture' in r2.facture, false);

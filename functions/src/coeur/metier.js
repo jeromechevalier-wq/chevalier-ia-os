@@ -480,12 +480,13 @@ export async function noterFactureEnvoyee(c, args) {
   return appliquerRegle(c, plan, args, () => ({ projetId: p.id, factureId: args.factureId, dateEnvoi: plan.facture?.dateEnvoi ?? null }), 'la facture');
 }
 
-/** Porte limitée aux étapes de la facture (dateDemande, sansFacture) : même règle que l'écran (PL.modifierFacture). */
+/** Porte limitée aux étapes de la facture (dateDemande, sansFacture, effacer dateEnvoi) : même règle que l'écran (PL.modifierFacture). */
 export async function modifierFacture(c, args) {
   const p = await lireProjet(c, args.projetId);
   const valeurs = {};
   if (args.dateDemande !== undefined) valeurs.dateDemande = args.dateDemande ?? '';
   if (args.sansFacture !== undefined) valeurs.sansFacture = args.sansFacture === true;
+  if (args.dateEnvoi === null) valeurs.dateEnvoi = null; // seulement l'effacer (pour passer en « sans facture ») ; une date se pose avec noterFactureEnvoyee
   if (!Object.keys(valeurs).length) refuser('saisie_invalide', 'Rien à modifier : donne dateDemande ou sansFacture.');
   const plan = PL.planModifierFacture(p, args.factureId, valeurs, await contexte(c));
   return appliquerRegle(c, plan, args, () => ({ projetId: p.id, factureId: args.factureId }), 'la facture');

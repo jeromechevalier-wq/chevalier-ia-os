@@ -67,16 +67,18 @@ function celluleEtapes(l) {
   const f = l.facture;
   const etapes = [];
   if (f.sansFacture) {
-    etapes.push(h('li', { class: 'etape-facture etape-sans-facture', dataset: { etape: 'sans-facture' } }, valeurManquante(`Pas de facture ${P.SOCIETE_FACTURATION} pour ce paiement.`, 'Étapes de la facture')));
+    etapes.push(h('li', { class: 'etape-facture etape-sans-facture', dataset: { etape: 'sans-facture' } }, valeurManquante(P.texteSansFacture(CRM.etat.reglages), 'Étapes de la facture')));
   } else {
-    etapes.push(f.dateDemande ? etape(true, 'demandee', `${P.LIBELLE_DEMANDE} ${jourCourtOuLong(f.dateDemande)}`) : etape(false, 'demandee', `${P.LIBELLE_DEMANDE} : –`));
+    const demandee = P.libelleDemande(CRM.etat.reglages);
+    etapes.push(f.dateDemande ? etape(true, 'demandee', `${demandee} ${jourCourtOuLong(f.dateDemande)}`) : etape(false, 'demandee', `${demandee} : –`));
     etapes.push(f.dateEnvoi ? etape(true, 'envoyee', `Envoyée au client ${jourCourtOuLong(f.dateEnvoi)}`) : etape(false, 'envoyee', 'Envoyée au client : –'));
   }
   if (l.etat === 'payee') {
     etapes.push(f.datePaiement ? etape(true, 'payee', `Payée le ${jourCourtOuLong(f.datePaiement)}`)
       : etape(true, 'payee', 'Payée : ', valeurManquante('Date de paiement non renseignée : corrige-la dans la fiche du projet (section Factures).', 'Payée')));
   } else if (l.etat === 'abandonnee') {
-    etapes.push(etape(false, 'abandonnee', f.dateAbandon ? `Abandonnée le ${jourCourtOuLong(f.dateAbandon)}` : 'Abandonnée', f.raison ? iconeInfo(`Raison : ${f.raison}`, 'Abandon') : null));
+    etapes.push(etape(false, 'abandonnee', f.dateAbandon ? `Abandonnée le ${jourCourtOuLong(f.dateAbandon)}` : 'Abandonnée : ',
+      f.dateAbandon ? null : valeurManquante('Date d’abandon non renseignée (facture abandonnée avant que la date soit notée).', 'Abandonnée'), f.raison ? iconeInfo(`Raison : ${f.raison}`, 'Abandon') : null));
   } else if (l.echeance) {
     etapes.push(etape(false, 'payee', `Payée : avant le ${jourCourtOuLong(l.echeance)}`));
   } else {
@@ -143,12 +145,13 @@ export function rendrePaiements(conteneur) {
     const toutes = P.lignesPaiements(D.etat.projets, { aujourdhui: aujourdhui(), delai: delai(), client: clientDe });
     majListes(toutes);
     const lignes = P.trierPaiements(P.filtrerPaiements(toutes, { mois: moisChoisi, clientId: clientChoisi }));
-    const t = P.totauxPaiements(lignes);
+    const t = P.totauxPaiements(lignes, { mois: moisChoisi });
     const recu = P.recuDuFiltre(donneesDuClient(clientChoisi), moisChoisi);
+    const horsTableau = P.recuHorsTableau(donneesDuClient(clientChoisi), moisChoisi); // anciens encaissements notés sur les affaires : pas de ligne dans le tableau
     const unMois = moisChoisi !== P.TOUS_LES_MOIS;
     const cartes = h('div', { class: 'paiements-cartes' },
       carte('carte-recu', unMois ? 'Reçu ce mois' : 'Reçu (tous les mois)', recu, 'carte-recu',
-        'Factures des projets marquées payées, comptées le mois du paiement (même calcul que l’objectif « Chiffre d’affaires encaissé »). Les essais ne comptent pas.'),
+        `Factures des projets marquées payées, comptées le mois du paiement (même calcul que l’objectif « Chiffre d’affaires encaissé »). Les essais ne comptent pas.${horsTableau > 0 ? ` Dont ${L.formatEuros(horsTableau)} d’encaissements notés sur les affaires, hors de ce tableau.` : ''}`),
       carte('carte-a-recevoir', 'À recevoir', t.aRecevoir, 'carte-a-recevoir'),
       carte('carte-retard', `En retard (plus de ${delai()} jours)`, t.enRetard, t.enRetard > 0 ? 'carte-retard carte-retard-actif' : 'carte-retard',
         `Factures à payer envoyées il y a plus de ${delai()} jours (échéance = date d’envoi + ${delai()} jours).`));
