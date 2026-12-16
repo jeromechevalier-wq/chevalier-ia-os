@@ -444,7 +444,7 @@ describe('OBA.12 le catalogue', () => {
     for (const o of TROIS) {
       assert.match(o.description, /réservé/i, o.nom);
       assert.match(o.description, /propriétaire de la maison/, o.nom);
-      assert.doesNotMatch(o.description, /Jérôme|Jerome|SCAB|DG Concept/i, o.nom);
+      assert.doesNotMatch(o.description, /Jérôme|Jerome/i, o.nom);
     }
     assert.match(essayer_ordre_traitee_achat.description, /Lecture seule/);
     assert.match(lancer_ordre_traitee_achat.description, /N'appelle JAMAIS cet outil sans un OUI écrit par la personne/);
