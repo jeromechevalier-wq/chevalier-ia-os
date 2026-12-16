@@ -269,3 +269,8 @@ a.ct-lien { display: inline; }
 .nf-encart-coches { list-style: none; padding-left: 0; }
 .nf-historique-suite summary { cursor: pointer; }
 .nf-contacts-plus { display: inline; } .nf-contacts-plus > summary { display: inline; cursor: pointer; color: var(--texte2); }
+
+/* LF-a (16/12/2026) : l'étiquette grise « Article » d'une ligne de facture (tableau « Les lignes », case du crayon ; la liste Articles la reprendra).
+   Petite pilule comme les autres étiquettes : fond et texte du thème (clair et sombre) ; le mot porte le sens, jamais la couleur seule. */
+.etiquette-article { display: inline-block; margin-left: var(--esp-2); padding: 0 var(--esp-2); border-radius: 999px; background: var(--survol); color: var(--texte2);
+  font-size: var(--fs-micro); font-weight: var(--poids-moyen); line-height: 18px; white-space: nowrap; vertical-align: middle; }
