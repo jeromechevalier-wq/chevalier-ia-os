@@ -249,7 +249,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- 105 : le repère de l'historique des factures (le serveur teste sa présence avant d'écrire le lien d'un coût).
       'historique_facture()',
       -- 108 (AF3a) : ranger la répartition d'une facture (sans effet sur une facture non affectée).
-      'ranger_repartition_facture(uuid)']) f) s
+      'ranger_repartition_facture(uuid)',
+      -- 111 : le repère de la relecture d'identité (le serveur teste sa présence avant tout appel payé).
+      'relecture_identite()']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;
