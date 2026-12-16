@@ -82,8 +82,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       h('a', { class: 'bouton bouton-petit bouton-secondaire', href: lien(ROUTE_REPETITIONS), dataset: { role: 'lien-repetitions' } }, icone('refresh-cw', { taille: 16 }), 'Dépenses qui reviennent'),
       boutonExcel(),
       h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'imprimer' }, onclick: () => { imprimer().catch((e) => console.warn('Impression impossible', e?.message)); } }, icone('printer', { taille: 16 }), TEXTES_EXCEL.imprimer),
-      h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'modifier-facture' }, onclick: () => ouvrirModifier({}) }, icone('pencil', { taille: 16 }), TEXTES_FENETRES.titreModifier),
-      h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { role: 'ajouter-facture' }, onclick: () => ouvrirAjouter() }, '+ Facture')));
+      h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', disabled: true, dataset: { role: 'modifier-facture' }, onclick: () => ouvrirModifier({}) }, icone('pencil', { taille: 16 }), TEXTES_FENETRES.titreModifier),
+      h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', disabled: true, dataset: { role: 'ajouter-facture' }, onclick: () => ouvrirAjouter() }, '+ Facture')));
   const corps = h('div', { class: 'tresorerie-corps', dataset: { role: 'corps' } });
   page.append(entete, corps);
 
@@ -535,12 +535,18 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     dessiner();
   }
 
+  // « Modifier une facture » et « + Facture » lisent la base dès le clic : ils restent inactifs tant que l'accès n'est pas vérifié (un clic pendant le chargement donnait « Impossible de lire
+  // les factures », constaté le 16/12/2026 sur un tableau vide, où l'en-tête s'affiche avant la connexion).
+  function activerSaisie(oui) {
+    for (const role of ['modifier-facture', 'ajouter-facture']) { const b = entete.querySelector(`[data-role="${role}"]`); if (b) b.disabled = !oui; }
+  }
   async function demarrer(forcer = false) {
     const n = ++numero;
     remplir(corps, zoneChargement(TEXTES.chargement));
     let etat = 'illisible';
     try { etat = (await verifier(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant || n !== numero) return;
+    activerSaisie(etat === 'connecte');
     if (etat !== 'connecte') { dessinerAcces(corps, etat, demarrer); return; }
     await lire();
     lireDoublons();   // T2 : après le tableau, sans le retarder

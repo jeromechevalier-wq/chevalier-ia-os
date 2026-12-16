@@ -147,7 +147,9 @@ test('B4 la liste « RÉGLÉ PAR » ouverte, cadre défilé : entière dans la f
   await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
   await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'VIR' }).locator('input').check();
   await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
-  await expect(page.locator('[data-role="pastille-par"]')).toBeVisible();
+  // A14 : à cette largeur, la pastille « Réglé par : VIR ✕ » ne tient pas au bout de la rangée et se regroupe en « 1 filtre ▾ » (même filtre, même ✕ une fois la liste ouverte).
+  await expect(page.locator('[data-role="pastille-par"], [data-role="filtres-groupes"]')).toBeVisible();
+  await expect(page.locator('table.feuille-excel tbody [data-role="par"]').filter({ hasNotText: 'VIR' }), 'seules les lignes réglées par VIR restent').toHaveCount(0);
   await expect(liste).toHaveCount(0);
   await page.locator('[data-role="entonnoir"]').click();
   await expect(liste).toBeVisible();
