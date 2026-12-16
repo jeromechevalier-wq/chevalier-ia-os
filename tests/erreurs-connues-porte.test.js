@@ -726,6 +726,17 @@ describe('RC1B le rallumage d\'une prise en compte (migration 116)', () => {
     assert.equal(deja.erreur.prise_en_compte.nouveaux_cas, 4);
   });
 
+  test('RC1B-23 base à moitié en 116 (107 rejouée sans 116 : la vue de suivi dit « en vigueur », la vue du rallumage dit « rallumée ») : la réponse ne se contredit pas, elle suit le suivi', async () => {
+    const moitie = enVigueur(5, { rallumee: true });
+    const p = service({ base: fausseBase({ suivi: true, rallumage: true, etats: [moitie] }) });
+    for (const r of [(await p.s.lire(ECRAN, {})).erreurs[0], (await p.s.lire(ECRAN, { vue: 'fiche', numero: 1 })).erreur]) {
+      assert.equal(r.prise_en_compte_le, '2026-12-10T10:00:00.000Z');
+      assert.equal(Object.hasOwn(r, 'rallumee'), false, 'pas de `rallumee` quand la prise en compte est en vigueur');
+      assert.deepEqual(Object.keys(r.prise_en_compte).sort(), ['description', 'le', 'par', 'texte'], 'ni nouveaux_cas ni texte_nouveaux_cas quand la ligne dit rallumée');
+    }
+    assert.equal((await p.s.lire(ECRAN, { vue: 'alerte' })).alerte.nombre, 0, 'l\'alerte suit la vue de suivi');
+  });
+
   test('RC1B-20 droits inchangés avec 116 : éditeur, lecteur, jeton de bot, assistant d\'un autre compte refusés (403) sur la lecture et la prise en compte, base jamais ouverte ; aucun texte ne porte d\'adresse', async () => {
     const QUATRE = [{ voie: 'navigateur', email: EDITEUR }, { voie: 'navigateur', email: LECTEUR }, { voie: 'assistant', profil: 'complet' }, { voie: 'assistant_claude', utilisateur: EDITEUR, profil: 'complet' }];
     for (const appelant of QUATRE) {

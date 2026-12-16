@@ -163,7 +163,7 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
   const avecSeuil = (r) => r.seuil !== undefined && r.seuil !== null;
   /** Prise en compte EN VIGUEUR avec 116 : combien de nouveaux cas lus depuis, et à combien l'alerte se rallume. */
   function nouveauxCas(r) {
-    if (!avecSeuil(r)) return {};
+    if (!avecSeuil(r) || r.rallumee === true) return {};   // une ligne qui se contredit (base à moitié en 116) : on ne dit rien de plus que 107
     const n = Number(r.nb_cas_depuis ?? 0);
     const seuil = Number(r.seuil);
     const texte = n === 0 ? `Aucun nouveau cas lu depuis. L'alerte se rallume à ${seuil} nouveaux cas.`
@@ -172,7 +172,8 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
   }
   /** Prise en compte RALLUMÉE (116) : elle n'est plus en vigueur (`prise_en_compte_le` reste nul) ; on dit pourquoi. */
   function rallumee(r) {
-    if (!avecSeuil(r) || r.rallumee !== true || !r.rallumage_prise_en_compte_le) return {};
+    // `prise_en_compte_le` présent : la vue de suivi dit « en vigueur » (base à moitié en 116, par exemple 107 rejouée sans 116) ; elle fait foi, rien n'est dit de rallumé.
+    if (!avecSeuil(r) || r.rallumee !== true || !r.rallumage_prise_en_compte_le || r.prise_en_compte_le) return {};
     const n = Number(r.nb_cas_depuis ?? 0);
     const seuil = Number(r.seuil);
     return { rallumee: { prise_en_compte_le: dateIso(r.rallumage_prise_en_compte_le), par: r.rallumage_par ?? null, description: r.rallumage_phrase ?? null, nouveaux_cas: n, seuil,

@@ -451,6 +451,20 @@ begin
   perform pg_temp.egal(pg_temp.ral(pg_temp.id('r')), '5|5|true', 'RC1B-11 : (116 installée à la fin du test)');
 end $$;
 
+-- ------------------------------------------------------------------ La mesure d'avant l'installation (116-volume.sql) tourne, un espace posé, sous le rôle porte (lecture seule, rien n'est écrit)
+\set espace espace-a
+\set porte 1
+\ir ../scripts/116-volume.sql
+\unset espace
+\unset porte
+\set ON_ERROR_STOP on
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+do $$
+begin
+  perform pg_temp.egal(current_user::text <> 'porte', true, 'RC1B-13 : (116-volume.sql rend le rôle en sortant)');
+  perform pg_temp.egal(pg_temp.comptes(), (select comptes from avant_116), 'RC1B-13 : 116-volume.sql n''écrit rien');
+end $$;
+
 -- ------------------------------------------------------------------ RC1B-13 (texte) : le fichier de 116 ne modifie aucune donnée, ne cite aucune adresse, et le seuil n'y est écrit qu'une fois
 \set f116 `cat outils/base/migrations/116_erreurs_rallumage.sql 2>/dev/null || cat ../migrations/116_erreurs_rallumage.sql 2>/dev/null || true`
 create temp table fichier_116 as select :'f116'::text as t;
