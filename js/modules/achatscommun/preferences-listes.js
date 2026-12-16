@@ -164,6 +164,10 @@ export const contenuTropGros = (contenu) => tailleEnBase(contenu) > TAILLE_MAX_C
 
 /** L'avertissement de la fenêtre « Colonnes » quand la colonne du tri en cours est cachée (mêmes mots sur toutes les listes). */
 export const texteTriCache = (libelle) => `Le tri porte sur une colonne cachée (« ${libelle} ») : il continue de s’appliquer.`;
+/** PR Trésorerie D2 : un filtre posé sur une colonne qu'on cache reste actif (sa pastille reste) : la fenêtre « Colonnes » le dit, comme pour le tri. */
+export const texteFiltreCache = (libelles) => (libelles.length > 1
+  ? `Des filtres portent sur des colonnes cachées (${libelles.map((l) => `« ${l} »`).join(', ')}) : ils continuent de s’appliquer.`
+  : `Un filtre porte sur une colonne cachée (« ${libelles[0]} ») : il continue de s’appliquer.`);
 
 /** Le nom d'une vue tel qu'il sera rangé (sans espace au début ni à la fin, espaces en double réduits). */
 export const nomPropre = (nom) => String(nom ?? '').replace(/\s+/g, ' ').trim();

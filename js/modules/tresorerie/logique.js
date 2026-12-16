@@ -290,6 +290,40 @@ export const COLONNES_FILTRE = Object.freeze([
   },
 ]);
 
+// ————— « Colonnes » et « Trier par » de la barre (PR D2, 16/12/2026, dessin validé « écran complet ») —————
+// « Trier par » écrit LE MÊME `tri` que le ▾ de chaque colonne (un seul état : etat.js `tri` = { colonne, sens, critere } ou null) ; « Ordre du classeur » = pas de tri (ordre du serveur).
+
+/** L'option « Ordre du classeur » : pas de tri, pas de sens (la flèche est grisée). */
+export const CRITERE_CLASSEUR = 'classeur';
+const SEPARATEUR_CRITERE = ':';
+/**
+ * Les options du menu « Trier par » : « Ordre du classeur », puis une par colonne filtrable (le mot de sa pastille), et le second critère de la colonne réunie (« Réglé le ») juste après elle.
+ * Le sens donné au choix d'un critère : croissant (Échéance : de la plus proche à la plus lointaine), comme le premier bouton de la fenêtre ▾.
+ */
+export const OPTIONS_TRI = Object.freeze([
+  { id: CRITERE_CLASSEUR, libelle: 'Ordre du classeur', sansSens: true },
+  ...COLONNES_FILTRE.flatMap((d) => [{ id: d.id, libelle: d.court, sens: 'asc' }, ...(d.enPlus ? [{ id: `${d.id}${SEPARATEUR_CRITERE}enPlus`, libelle: d.enPlus.titre, sens: 'asc' }] : [])]),
+]);
+/** Le critère du menu pour un tri de l'état (null : « Ordre du classeur » ; un tri sur une colonne inconnue aussi). */
+export function critereDuTri(tri) {
+  if (!tri || !COLONNES_FILTRE.some((d) => d.id === tri.colonne)) return CRITERE_CLASSEUR;
+  const id = tri.critere === 'enPlus' ? `${tri.colonne}${SEPARATEUR_CRITERE}enPlus` : tri.colonne;
+  return OPTIONS_TRI.some((o) => o.id === id) ? id : tri.colonne;
+}
+/** Le tri de l'état pour un choix du menu ({ critere, sens }) : null pour « Ordre du classeur » ou un critère inconnu. */
+export function triDuCritere({ critere, sens } = {}) {
+  if (!critere || critere === CRITERE_CLASSEUR || !OPTIONS_TRI.some((o) => o.id === critere)) return null;
+  const [colonne, second] = String(critere).split(SEPARATEUR_CRITERE);
+  return { colonne, sens: sens === 'desc' ? 'desc' : 'asc', critere: second === 'enPlus' ? 'enPlus' : 'principal' };
+}
+/** « trié par Échéance ↑ » (la flèche est celle de l'en-tête : ↑ croissant, ↓ décroissant) ; '' sans tri (ordre du classeur). */
+export function texteTrie(tri) {
+  const id = critereDuTri(tri);
+  if (id === CRITERE_CLASSEUR) return '';
+  const o = OPTIONS_TRI.find((x) => x.id === id);
+  return `trié par ${o.libelle} ${tri.sens === 'desc' ? '↓' : '↑'}`;
+}
+
 /**
  * Les trois totaux de la barre d'état pour les lignes AFFICHÉES (A14 : ils suivent les filtres). Même règle que le serveur (functions/src/base/tresorerie-onglets.js, `totauxDe`), lue sur ce que
  * le serveur a rendu pour chaque ligne (`boutons`, `etat`) : à payer et à recevoir en valeur absolue, délégation NETTE des seules lignes fournisseur (un avoir se retire, une ligne client n'y compte pas). Une ligne sans montant n'entre dans aucun total.

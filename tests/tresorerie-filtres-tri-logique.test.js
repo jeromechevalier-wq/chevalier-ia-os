@@ -132,3 +132,38 @@ describe('A14 Trésorerie : totaux des lignes affichées', () => {
     assert.equal(caseA[0].nb, lignes.filter((l) => l.nom === 'Société A').length + 1);
   });
 });
+
+// ————— PR D2 (16/12/2026) : « Trier par » de la barre, le même état de tri que le ▾ des colonnes —————
+describe('D2 « Trier par » : options, aller-retour avec l\'état du tri, sous-titre', async () => {
+  const { OPTIONS_TRI, CRITERE_CLASSEUR, critereDuTri, triDuCritere, texteTrie } = await import('../js/modules/tresorerie/logique.js');
+  test('D5 les options : « Ordre du classeur » d\'abord (sans sens), puis une par colonne filtrable, « Réglé le » juste après « État »', () => {
+    assert.deepEqual(OPTIONS_TRI.map((o) => o.libelle), ['Ordre du classeur', 'Fourn. / client', 'N° facture', 'Date', 'Montant TTC', 'Échéance', 'État', 'Réglé le', 'Réglé par']);
+    assert.equal(OPTIONS_TRI[0].sansSens, true);
+    assert.ok(OPTIONS_TRI.slice(1).every((o) => o.sens === 'asc' && !o.sansSens));
+  });
+  test('D6 un seul état : un tri de colonne donne son critère, et un critère donne le même tri (aller-retour)', () => {
+    for (const tri of [{ colonne: 'echeance', sens: 'asc', critere: 'principal' }, { colonne: 'montant', sens: 'desc', critere: 'principal' }, { colonne: 'etatRegle', sens: 'desc', critere: 'enPlus' }]) {
+      assert.deepEqual(triDuCritere({ critere: critereDuTri(tri), sens: tri.sens }), tri);
+    }
+    assert.equal(critereDuTri({ colonne: 'echeance', sens: 'asc' }), 'echeance');   // un tri sans « critere » (vue enregistrée d'avant) : le critère principal
+  });
+  test('D7 « Ordre du classeur » = pas de tri ; un critère inconnu aussi', () => {
+    assert.equal(triDuCritere({ critere: CRITERE_CLASSEUR, sens: 'asc' }), null);
+    assert.equal(triDuCritere({ critere: 'inconnu', sens: 'asc' }), null);
+    assert.equal(critereDuTri(null), CRITERE_CLASSEUR);
+    assert.equal(critereDuTri({ colonne: 'disparue', sens: 'asc' }), CRITERE_CLASSEUR);
+  });
+  test('D8 le sous-titre : « trié par Échéance ↑ » (la flèche de l\'en-tête), rien sans tri', () => {
+    assert.equal(texteTrie({ colonne: 'echeance', sens: 'asc', critere: 'principal' }), 'trié par Échéance ↑');
+    assert.equal(texteTrie({ colonne: 'echeance', sens: 'desc', critere: 'principal' }), 'trié par Échéance ↓');
+    assert.equal(texteTrie({ colonne: 'etatRegle', sens: 'asc', critere: 'enPlus' }), 'trié par Réglé le ↑');
+    assert.equal(texteTrie(null), '');
+  });
+  test('D5 « Trier par : Échéance » trie comme le ▾ : de la plus proche à la plus lointaine, sans date en bas dans les deux sens', () => {
+    const l = [{ echeance: '2026-12-28' }, { echeance: null }, { echeance: '2026-12-02' }];
+    const asc = filtrerEtTrier(l, COLONNES_FILTRE, { tri: triDuCritere({ critere: 'echeance', sens: 'asc' }) });
+    const desc = filtrerEtTrier(l, COLONNES_FILTRE, { tri: triDuCritere({ critere: 'echeance', sens: 'desc' }) });
+    assert.deepEqual(asc.map((x) => x.echeance), ['2026-12-02', '2026-12-28', null]);
+    assert.deepEqual(desc.map((x) => x.echeance), ['2026-12-28', '2026-12-02', null]);
+  });
+});

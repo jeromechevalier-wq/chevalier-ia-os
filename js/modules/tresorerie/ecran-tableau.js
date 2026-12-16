@@ -11,6 +11,8 @@
 // Chantier A14 (16/12/2026) : un bouton ▾ dans CHAQUE en-tête ouvre la fenêtre commune (js/os/feuille-excel.js : tri, fourchette, recherche, cases, OK) ; la vue choisit d'abord les lignes, la
 // recherche puis les filtres de colonne s'ajoutent ensuite. Pastilles « Fourn. / client : Société A ✕ » sous la recherche (regroupées en « N filtres ▾ » quand elles ne tiennent plus sur la
 // ligne), totaux de la barre d'état sur les lignes affichées. Vue, mois, recherche, filtres et tri restent le temps de la session (etat.js), jamais sur le disque.
+// PR D2 (16/12/2026, dessin « écran complet ») : « Colonnes » (bouton commun des listes à vues, choix gardé PAR PERSONNE par la porte, la colonne des noms jamais cachable ; l'export Excel,
+// fait par le serveur, garde toutes les colonnes ; l'impression montre ce qu'on voit) et « Trier par : <critère> » (menu commun `selecteurTri`, le MÊME tri que le ▾ de chaque colonne).
 import { h, icone, iconeInfo, ouvrirMenu, remplir, vider, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
@@ -18,13 +20,13 @@ import {
   CLASSE_ECRAN_SEULEMENT, CLASSE_IMPRESSION_SEULEMENT, colonnesFiltrees, feuilleExcel, fenetreFiltreColonne, filtreColonneActif, filtrerEtTrier, numerosDeLignes, placerSousTitre, texteFiltreColonne,
   titreFiltrable,
 } from '../../os/feuille-excel.js';
-import { boutonFiltres as boutonFiltresCommun, boutonVue, barreListe, enteteListe } from '../crm/barre-liste.js';
+import { boutonFiltres as boutonFiltresCommun, boutonVue, barreListe, enteteListe, selecteurTri } from '../crm/barre-liste.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import {
-  BULLES, BULLE_MONTANT_VUE, BULLE_VUE_ILLISIBLE, COLONNES_FILTRE, LEGENDE, MOT_ETAT, TEXTES, TOTAUX_AFFICHES, TOUT_EFFACER, VUES_TABLEAU, VUE_DELEGATION, VUE_DEPART, bulleManquante, cleNom,
+  BULLES, BULLE_MONTANT_VUE, BULLE_VUE_ILLISIBLE, COLONNES_FILTRE, LEGENDE, OPTIONS_TRI, critereDuTri, texteTrie, triDuCritere, MOT_ETAT, TEXTES, TOTAUX_AFFICHES, TOUT_EFFACER, VUES_TABLEAU, VUE_DELEGATION, VUE_DEPART, bulleManquante, cleNom,
   dateCourte, entreesVues, etatEtReglement, etatVueValide, etiquetteEcheance, eurosTotal, filtrerRecherche, libelleMoyen, libelleOnglet, mentionEtat, messageErreur, montantCase, nomVue, sousTitre,
   nbFacturesAffichees, texteFiltresGroupes, texteNbLignes, texteRetardImpression, texteVide, totauxAffiches, vueTableau,
 } from './logique.js';
@@ -35,7 +37,7 @@ import { TEXTES_EXCEL, titreImpression, texteCopie } from './logique-excel.js';
 import { TEXTES_FENETRES } from './logique-fenetres.js';
 
 const DEF_COLONNE = Object.fromEntries(COLONNES_FILTRE.map((d) => [d.id, d]));
-/** Les colonnes de l'Échéancier pour les préférences par personne (« Mes vues » ; le bouton « Colonnes » est posé par la PR D). La première, le nom, ne se cache jamais. */
+/** Les colonnes de l'Échéancier pour les préférences par personne (« Colonnes » et « Mes vues ») : ÉTAT est la colonne réunie (« État + Réglé le »). La première, le nom, ne se cache jamais. */
 const COLONNES_PREFERENCES = COLONNES_FILTRE.map(({ id, libelle }) => ({ id, libelle }));
 /** Une seule « vue fournie » pour le choix des colonnes : un seul choix de colonnes par personne, quelle que soit la vue (« Colonnes mémorisé par personne »). */
 const VUE_COLONNES = Object.freeze({ id: 'echeancier' });
@@ -87,7 +89,10 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     typeListe: 'tresorerie', colonnes: COLONNES_PREFERENCES, etatValide: etatVueValide, nomsFournis, raisonIllisible: BULLE_VUE_ILLISIBLE,
     lireEtat: () => { const e = lireEtat(); return { typeListe: 'tresorerie', vue: e.vue, colonnes: e.colonnes, tri: e.tri, recherche: e.recherche }; },
     colonneTriee: () => lireEtat().tri?.colonne ?? null, vueFournie: () => VUE_COLONNES,
+    colonnesFiltrees: () => colonnesFiltrees(COLONNES_FILTRE, lireEtat().colonnes).map((d) => d.id),
   });
+  /** Les colonnes affichées, dans l'ordre choisi (« Colonnes ») ; la colonne des noms toujours en premier (figée). */
+  const colonnesAffichees = () => ['nom', ...prefs.ids().filter((id) => id !== 'nom' && DEF_COLONNE[id])];
 
   // ————— La barre des listes (dessin « écran complet ») —————
   const zoneTitre = h('div', { class: 'zone-titre-vue tresorerie-zone-titre' });
@@ -100,9 +105,12 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   const boutonFiltres = filtresBouton.element;
   boutonFiltres.setAttribute('aria-haspopup', 'menu');
   const zonePastilles = h('div', { class: 'tresorerie-zone-pastilles', dataset: { role: 'zone-pastilles' } });
+  // « Trier par : <critère> » + flèche du sens (composant commun) : il écrit le même `tri` que le ▾ des colonnes ; il est remis à l'état réel à chaque dessin (un tri par un ▾ le met à jour).
+  const choixTri = selecteurTri({ options: OPTIONS_TRI, valeur: critereDuTri(lireEtat().tri), sens: lireEtat().tri?.sens ?? 'asc',
+    surChangement: (t) => { poserEtat({ tri: triDuCritere(t) }); fenetreColonne = null; dessiner(); } });
   const barre = barreListe({
     recherche: { placeholder: TEXTES_AJOUTER.recherche, libelleAria: TEXTES_AJOUTER.recherche, valeur: lireEtat().recherche ?? '', surSaisie: (v) => { poserEtat({ recherche: v }); fenetreColonne = null; dessiner(); } },
-    elements: { filtres: boutonFiltres, pastilles: zonePastilles },
+    elements: { filtres: boutonFiltres, colonnes: prefs.bouton, pastilles: zonePastilles }, tri: choixTri.element,
   });
   barre.element.classList.add('tresorerie-barre');
   barre.element.hidden = true;   // la barre attend la première lecture (pas de recherche sur un écran d'accès ou d'erreur)
@@ -143,8 +151,11 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (!reponse) { remplir(phrase); return; }
     const filtre = rechercheActive() || filtresColonnes().length > 0;
     const s = sousTitre({ vue: vueCourante().id, vues: reponse.vues, base: lignesDeLaVue(), affichees, filtre });
-    if (s.montant === undefined) { remplir(phrase, s.debut); return; }
-    remplir(phrase, `${s.debut} · ${s.avant}`, s.montant === null ? valeurManquante(BULLE_MONTANT_VUE, 'Montant de la vue') : s.montant);
+    // PR D2 : « · trié par Échéance ↑ » à la suite quand un tri est posé ; rien de plus avec l'ordre du classeur.
+    const trie = texteTrie(lireEtat().tri);
+    const suite = trie ? h('span', { dataset: { role: 'sous-titre-tri' } }, ` · ${trie}`) : null;
+    if (s.montant === undefined) { remplir(phrase, s.debut, suite); return; }
+    remplir(phrase, `${s.debut} · ${s.avant}`, s.montant === null ? valeurManquante(BULLE_MONTANT_VUE, 'Montant de la vue') : s.montant, suite);
   }
 
   // Le bandeau rouge des retards a disparu de l'écran (version A du 16/12) : la vue « À payer en retard » porte un rond rouge. À l'impression, l'information reste écrite au-dessus de la feuille.
@@ -279,12 +290,16 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     ];
   }
 
-  function dessinerLigne(l, precedente) {
+  // PR D2 : les cases de chaque colonne, posées dans l'ordre des colonnes affichées (« Colonnes ») ; ÉTAT (colonne réunie) apporte aussi ses deux cases « impression seulement ».
+  const CELLULES = {
+    nom: celluleNom, numero: celluleNumero,
+    date: (l) => h('td', { dataset: { libelle: TEXTES.colonnes.date, role: 'date' } }, l.date_piece ? dateCourte(l.date_piece) : valeurManquante(bulleManquante(l, 'date'), TEXTES.colonnes.date)),
+    montant: celluleMontant, echeance: celluleEcheance, etatRegle: (l) => [celluleEtat(l), ...cellulesImpression(l)],
+    par: (l) => h('td', { dataset: { libelle: TEXTES.colonnes.par, role: 'par' } }, l.moyen ? libelleMoyen(l.moyen) : valeurManquante(BULLES.moyen, TEXTES.colonnes.par)),
+  };
+  function dessinerLigne(l, precedente, ids) {
     return h('tr', { class: `tresorerie-ligne tresorerie-clic tresorerie-etat-${l.etat}${l.report ? ' tresorerie-report' : ''}`, onclick: () => ouvrirModifier({ echeanceId: l.echeance_id }), dataset: { echeance: l.echeance_id, etat: l.etat, report: String(l.report) } },
-      celluleNom(l, precedente), celluleNumero(l, precedente),
-      h('td', { dataset: { libelle: TEXTES.colonnes.date, role: 'date' } }, l.date_piece ? dateCourte(l.date_piece) : valeurManquante(bulleManquante(l, 'date'), TEXTES.colonnes.date)),
-      celluleMontant(l), celluleEcheance(l), celluleEtat(l), ...cellulesImpression(l),
-      h('td', { dataset: { libelle: TEXTES.colonnes.par, role: 'par' } }, l.moyen ? libelleMoyen(l.moyen) : valeurManquante(BULLES.moyen, TEXTES.colonnes.par)));
+      ids.flatMap((id) => CELLULES[id](l, precedente)));
   }
 
   // Chaque en-tête : le bouton carré ▾ de la feuille commune (le même que celui de « RÉGLÉ PAR », qui garde son rôle « entonnoir ») ; entonnoir sur fond jaune et en-tête teinté quand la
@@ -326,11 +341,13 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (vide && !filtreActif) return zoneFeuille(null, vide);   // un mois sans aucune facture : pas de tableau
     // Un filtre qui vide la liste garde l'en-tête (et ses ▾) : on peut toujours retirer le filtre.
     const ecran = (id) => ({ id, largeur: LARGEURS[id], min: MINIMUMS[id], th: enteteColonne(DEF_COLONNE[id]) });
-    const colonnes = [ecran('nom'), ecran('numero'), ecran('date'), ecran('montant'), ecran('echeance'), { ...ecran('etatRegle'), impression: 'jamais' },
+    // PR D2 : seulement les colonnes affichées, dans l'ordre choisi. Une colonne cachée l'est aussi à l'impression (ÉTAT cachée = ÉTAT et RÉGLÉ LE cachées) ; l'export Excel (serveur) les garde.
+    const ids = colonnesAffichees();
+    const colonnes = ids.flatMap((id) => (id !== 'etatRegle' ? [ecran(id)] : [{ ...ecran('etatRegle'), impression: 'jamais' },
       { id: 'etat', libelle: TEXTES.colonnes.etat, largeur: LARGEURS.etat, min: MINIMUMS.etat, impression: 'seulement' },
-      { id: 'regleLe', libelle: TEXTES.colonnes.regleLe, largeur: LARGEURS.regleLe, min: MINIMUMS.regleLe, impression: 'seulement' }, ecran('par')];
+      { id: 'regleLe', libelle: TEXTES.colonnes.regleLe, largeur: LARGEURS.regleLe, min: MINIMUMS.regleLe, impression: 'seulement' }]));
     // Une fois triée, le nom de la société est écrit sur CHAQUE ligne (sinon on ne saurait plus à qui est la ligne).
-    const rangees = lignes.map((l, i) => dessinerLigne(l, i > 0 && !tri ? lignes[i - 1] : null));
+    const rangees = lignes.map((l, i) => dessinerLigne(l, i > 0 && !tri ? lignes[i - 1] : null, ids));
     // Numéros comme Excel : un FILTRE (ou une recherche) garde le numéro d'origine de chaque ligne (les numéros sautent, en bleu) ; un TRI renumérote de 1 à N. Vues « tous les mois » : leur
     // propre numérotation.
     const { numeros, filtre } = numerosDeLignes(reponse.lignes, lignes, { trie: Boolean(tri) });
@@ -431,6 +448,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     majBoutonFiltres();
     if (!vivant || !reponse) { majSousTitre([]); return; }
     barre.element.hidden = false;
+    const { tri } = lireEtat();
+    choixTri.maj(OPTIONS_TRI, critereDuTri(tri), tri?.sens ?? 'asc');   // un tri posé par un ▾ (ou une de « Mes vues ») met « Trier par » à jour
     fichier.majNom(reponse.aujourdhui);
     if (barre.champ.value !== (lireEtat().recherche ?? '')) barre.champ.value = lireEtat().recherche ?? '';
     const lignes = lignesVisibles();
@@ -615,8 +634,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     dessiner();
   }
 
-  // « Mes vues » relue, enregistrée ou retirée : le titre se redessine (une vue retirée pendant qu'on la regardait laisse la vue fournie et ses filtres à l'écran).
-  prefs.ecouter(() => { if (vivant) majTitre(); });
+  // « Mes vues » relue, enregistrée ou retirée : le titre se redessine (une vue retirée pendant qu'on la regardait laisse la vue fournie et ses filtres à l'écran). PR D2 : les colonnes
+  // choisies (ou relues) redessinent la feuille.
+  prefs.ecouter(() => { if (!vivant) return; if (reponse) dessiner(); else majTitre(); });
   majTitre();
   majBoutonFiltres();
   demarrer(false);

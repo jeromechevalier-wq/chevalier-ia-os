@@ -137,7 +137,10 @@ describe('6 un seul composant, le même vocabulaire', () => {
       assert.match(source(f), /selecteurTri\(\{/, f);
       assert.doesNotMatch(source(f), /Trier par/, f);
     }
-    assert.equal((source('crm/composants.js').match(/'Trier par'/g) || []).length, 1);
+    // PR Trésorerie D2 : le composant vit dans la barre commune des listes ; crm/composants.js le ré-exporte (un seul « Trier par » écrit dans le code).
+    assert.equal((source('crm/barre-liste.js').match(/'Trier par'/g) || []).length, 1);
+    assert.equal((source('crm/composants.js').match(/'Trier par'/g) || []).length, 0);
+    assert.match(source('crm/composants.js'), /export \{ selecteurTri \} from '\.\/barre-liste\.js';/);
   });
   test('6 les libellés de critères ne contiennent jamais le mot CRM', () => {
     for (const e of Object.values(T.TRIS)) for (const c of e.criteres) assert.ok(!/crm/i.test(c.libelle), c.libelle);
