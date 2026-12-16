@@ -3,7 +3,8 @@
 -- Ce que ça fait, SANS RIEN EFFACER (les scans sont en ajout seul) : remet PAR-DESSUS un scan « reprise:relecture-identite », copie du scan qui était affiché avant la relecture d'identité
 -- (lu dans `extraction #>> '{relecture_identite,scan}'`) ; la fiche se recale par le déclencheur existant (004, 074) : son SIREN redevient vide. Une ligne de journal.
 -- Refuse (erreur : tout est annulé, `-1`) si la fiche n'a pas de scan « relecture:identite », si son DERNIER scan n'est pas ce scan (une lecture plus récente ne s'écrase pas), si elle est
--- décidée, archivée ou corrigée à la main, ou si son SIREN n'est pas redevenu vide après l'ajout. Le scan « reprise:… » passe le cadenas par la branche des membres de robot_reflets (comme 089).
+-- décidée, archivée ou corrigée à la main, ou si son SIREN n'est pas redevenu vide après l'ajout. Le scan « reprise:… » passe le cadenas par la branche des membres de robot_reflets (comme 089) :
+-- le compte d'administration qui lance ce script DOIT être membre de robot_reflets.
 -- Retour d'un LOT entier (les lignes « ecrite » du rapport du lot ; un id par ligne dans <fichier>) :
 --   while read f; do psql -X -1 -v ON_ERROR_STOP=1 -v espace="<espace>" -v facture="$f" -f outils/base/scripts/111-revenir-facture.sql || echo "$f : non remise"; done < <fichier>
 -- Testé par outils/base/tests/111_relecture_identite.sql.

@@ -893,6 +893,10 @@ try {
 
   // ————— 111 : la relecture d'identité contre la vraie base (le cadenas, le recalage de la fiche, le doublon, l'essai), par le VRAI service, l'IA et le stockage simulés.
   const rim = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/relecture-identite.js')));
+  {   // A.5 vient de rejouer 105 (sa vue d'avant) : « après un rejeu de 105, rejouer 111 », comme en vrai.
+    const r = psql('plan', ['-f', path.join(RACINE_DEPOT, 'outils/base/migrations/111_relecture_identite.sql')]);
+    if (r.status) throw new Error(r.stderr);
+  }
   const relireIdent = async (fiche, essai = false) => {
     const config = await configuration();
     return rim.relireIdentite({ lireFacture: moteur.lireFacture, acces: accesRf, config, factureId: fiche, demandeePar: 'personne@exemple.test', stockage, identite: { siren: '356000000', siret: null, noms: ['Client Exemple'] },

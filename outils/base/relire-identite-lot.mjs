@@ -13,6 +13,11 @@
 //        --qui <e-mail de la personne qui lance> --rapport <fichier HORS du dépôt> [--plafond-eur 1] [--pour-de-bon --confirmer <nom exact de la base>]
 // Sans --pour-de-bon : ESSAI (les appels à l'IA sont payés et comptés dans le plafond ; aucune écriture de métier). Un essai n'est pas une promesse : le pour de bon relit et repaie.
 // Le terminal ne montre que des ids, des raisons et des SIREN ; le rapport (fichier) a en plus le coût de chaque facture.
+// Limites connues (à savoir avant de lancer) :
+//   - le plafond peut être DÉPASSÉ d'une facture au plus (2 à 3 appels : lecture, secours, contrôle) : il est vérifié avant chaque facture, jamais pendant ;
+//   - les coûts sont notés par `noterCouts` AVANT l'écriture de la facture, un appel après l'autre ; un coût déjà noté (même référence, erreur 23505) est ignoré, jamais compté deux fois ;
+//   - le retour arrière d'une facture (scripts/111-revenir-facture.sql) devient IMPOSSIBLE dès qu'elle est décidée, archivée ou corrigée à la main : le faire juste après le lot ;
+//   - ce retour suppose que le compte d'administration qui le lance est membre de `robot_reflets` (le scan « reprise:relecture-identite » passe par la branche de ce rôle, comme 089).
 // Retour arrière d'une facture écrite : outils/base/scripts/111-revenir-facture.sql ; d'un lot : la boucle de son en-tête, sur les lignes « ecrite » du rapport.
 import fs from 'node:fs';
 import path from 'node:path';

@@ -252,6 +252,37 @@ select pg_temp.egal(public.relecture_identite(), true, '1 : le repère est vrai'
 reset role;
 
 -- ------------------------------------------------------------------ 10 : l'historique classe le scan comme une relecture d'identité (jamais comme une lecture complète) ; aucun écart créé
+-- Les coûts, écrits comme le serveur (rôle de lecture, workflow « relecture-identite », lien = « <facture>/<scan affiché> ») : l'un relié au scan écrit, l'autre à une relecture refusée (aucun scan).
+create or replace function pg_temp.cout_identite(p_f uuid, p_lien text, p_eur numeric) returns void language plpgsql as $$
+begin
+  perform set_config('app.utilisateur', 'robot:lecture', false);
+  perform set_config('app.par_ou', 'robot:lecture', false);
+  set role robot_lecture;
+  insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux,
+                               source_nom, source_ref, lecture_ref)
+  values (null, p_f::text, null, 'relecture-identite', 'lecture', 'manuel', 1, 'exemple/modele-e', 10, 5, 'cle-de-test', p_eur, 0.9, date '2026-12-01', 'openrouter', gen_random_uuid()::text, p_lien);
+  reset role;
+end $$;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+do $$
+declare v_f uuid := current_setting('essai.nominal')::uuid; v_g uuid := current_setting('essai.choisi')::uuid;
+begin
+  perform pg_temp.cout_identite(v_f, (select source_ref from public.factures_scans where facture_id = v_f and source_nom = 'relecture:identite'), 0.002);
+  perform pg_temp.cout_identite(v_g, v_g || '/' || (select id from public.factures_scans where facture_id = v_g order by rang desc limit 1), 0.003);
+end $$;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+set role porte;
+do $$
+declare v_f uuid := current_setting('essai.nominal')::uuid; v_g uuid := current_setting('essai.choisi')::uuid; r record;
+begin
+  select * into r from public.v_historique_facture where facture_id = v_f and genre = 'relecture_identite';
+  perform pg_temp.egal(r.cout_eur, 0.002::numeric, '10 : la relecture d''identité porte son coût');
+  perform pg_temp.egal(r.cout_relie, true, '10 : coût relié');
+  perform pg_temp.egal((select string_agg(genre || ':' || resultat, ',') from public.v_historique_facture where facture_id = v_g and genre = 'essai_sans_resultat'),
+                       'essai_sans_resultat:sans_resultat_identite', '10 : une relecture d''identité payée sans scan a son propre résultat');
+  perform pg_temp.egal((select cout_eur from public.v_historique_facture where facture_id = v_g and genre = 'essai_sans_resultat'), 0.003::numeric, '10 : et garde son coût');
+end $$;
+reset role;
 set role porte;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 do $$
@@ -301,8 +332,18 @@ select pg_temp.egal(strpos(:'LAST_ERROR_MESSAGE', 'Aucune relecture d''identité
 begin;
 \ir ../scripts/111-revenir.sql
 \ir ../migrations/089_relecture_a_fond.sql
+\ir ../migrations/105_historique_facture.sql
 select pg_temp.egal(to_regprocedure('public.relecture_identite()') is null, true, '1 : après le retour arrière, plus de repère');
+select pg_temp.egal(position('relecture:identite' in pg_get_viewdef('public.v_historique_facture'::regclass)) = 0, true, '1 : après le retour arrière, la vue d''historique est celle de 105');
 \ir ../migrations/111_relecture_identite.sql
 \ir ../migrations/111_relecture_identite.sql
 select pg_temp.egal(to_regprocedure('public.relecture_identite()') is not null, true, '1 : 111 rejouée deux fois');
+select pg_temp.egal(position('relecture:identite' in pg_get_viewdef('public.v_historique_facture'::regclass)) > 0, true, '1 : 111 rejouée : la vue connaît de nouveau la relecture d''identité');
 commit;
+-- 1 : base sans 105 (pas de repère) : 111 ne touche pas à la vue (essai annulé).
+begin;
+\ir ../migrations/105_historique_facture.sql
+drop function public.historique_facture();
+\ir ../migrations/111_relecture_identite.sql
+select pg_temp.egal(position('relecture:identite' in pg_get_viewdef('public.v_historique_facture'::regclass)) = 0, true, '1 : sans le repère de 105, 111 ne refait pas la vue');
+rollback;

@@ -1,6 +1,6 @@
 -- 105 : l'HISTORIQUE d'une facture (PR « brique A » de la spec des factures, 15/12/2026) : l'arrivée, chaque lecture (jour, heure, modèle d'IA, par notre code ou complétée par l'IA,
 -- lue ou en échec avec sa raison, coût en euros) et le total d'argent. Lecture seule : aucune écriture nouvelle, aucune ligne existante réécrite.
--- PLAN : PAS ENCORE INSTALLÉE. Complétée le 16/12/2026 (avant toute installation) : le genre « relecture_identite » de la migration 111 (sinon un scan « relecture:identite » s'afficherait comme une lecture complète). Installation SEULE, par son fichier, sur une base qui a 001 et 007 (socle), 003, 004, 013 (mode d'emploi), 050, 054 (robot_courrier) et 058 (robot_lecture). Elle NE demande NI 069, NI 070, NI 089, NI 091 à 093
+-- PLAN : INSTALLÉE dans les deux espaces (le 15/12/2026 puis le 16/12/2026), sauvegarde avant : son SQL ne change plus (la relecture d'identité refait la vue d'historique dans 111). Installation SEULE, par son fichier, sur une base qui a 001 et 007 (socle), 003, 004, 013 (mode d'emploi), 050, 054 (robot_courrier) et 058 (robot_lecture). Elle NE demande NI 069, NI 070, NI 089, NI 091 à 093
 -- (les branches qui lisent « relecture:fond » ou « relecture:facture » marchent sans aucune ligne). Sauvegarde avant, répétition à blanc, une transaction, accord de Jérôme, chaque espace.
 -- APRÈS UN REJEU DE 007 (droits des robots), REJOUER 105 : 007 redonne select sur les deux vues à n8n et aux indicateurs, et execute sur la fonction repère à n8n et aux indicateurs ; les « revoke » de 105 le reprennent.
 --
@@ -47,9 +47,8 @@ create or replace function public.historique_facture() returns boolean language 
 comment on function public.historique_facture() is 'Repère : la base porte l''historique des factures (105). Le serveur teste sa présence (to_regprocedure) avant d''écrire couts_ia.lecture_ref.';
 
 -- ------------------------------------------------------------------ 3. Les événements d'une facture
--- genre (liste prévue pour grandir : les briques suivantes ajouteront les leurs par une autre migration) : arrivee, lecture, relecture_fond, relecture_code, relecture_identite (111), essai_sans_resultat.
--- resultat : lecture → echec | par_code | code_et_ia | lue ; relecture_fond → lue ; relecture_identite → lue ; relecture_code → par_code ;
--- essai_sans_resultat → sans_resultat (lecture) | sans_resultat_fond (relecture à fond) | sans_resultat_identite (relecture d'identité, 111).
+-- genre (liste prévue pour grandir : les briques suivantes ajouteront les leurs par une autre migration) : arrivee, lecture, relecture_fond, relecture_code, essai_sans_resultat.
+-- resultat : lecture → echec | par_code | code_et_ia | lue ; relecture_fond → lue ; relecture_code → par_code ; essai_sans_resultat → sans_resultat (lecture) | sans_resultat_fond (relecture à fond).
 -- chemin (arrivée seulement) : depot (ajout direct : écran ou assistant), courriel (Courrier, ou ancien circuit avec un message), sinon vide.
 -- cout_relie : vrai quand le coût de CETTE ligne est connu lecture par lecture (lignes liées ; lecture par code d'une facture sans AUCUNE ligne de coût ; relecture par notre code) ; faux sinon.
 -- rang : l'ordre d'une même facture, du plus ancien (1) au plus récent ; à égalité d'heure, l'arrivée d'abord, puis l'identifiant. Trier par « quand desc, rang desc ».
@@ -73,22 +72,22 @@ select e.espace_id, e.facture_id, e.quand, e.genre, e.chemin, e.modeles, e.resul
   union all
   -- Branche 2 : les lectures (tout scan de la facture qui n'est pas l'arrivée ; les échecs comptent).
   select s.espace_id, s.facture_id, s.cree_le,
-         case s.source_nom when 'relecture:fond' then 'relecture_fond' when 'relecture:facture' then 'relecture_code' when 'relecture:identite' then 'relecture_identite' else 'lecture' end,
+         case s.source_nom when 'relecture:fond' then 'relecture_fond' when 'relecture:facture' then 'relecture_code' else 'lecture' end,
          null::text,
          c.modeles,
          case when s.source_nom = 'relecture:facture' then 'par_code'
-              when s.source_nom in ('relecture:fond', 'relecture:identite') then 'lue'
+              when s.source_nom = 'relecture:fond' then 'lue'
               when s.extraction_erreur is not null then 'echec'
               when s.extraction ->> 'lecture' in ('code', 'xml') and c.nb = 0 then 'par_code'
               when s.extraction ->> 'lecture' in ('code', 'xml') then 'code_et_ia'
               else 'lue' end,
-         case when s.source_nom in ('relecture:fond', 'relecture:facture', 'relecture:identite') then null else s.extraction_erreur end,
+         case when s.source_nom in ('relecture:fond', 'relecture:facture') then null else s.extraction_erreur end,
          case when s.source_nom = 'relecture:facture' then 0::numeric
               when c.nb > 0 then c.somme
               when s.extraction_erreur is null and s.extraction ->> 'lecture' in ('code', 'xml') and not f.a_des_couts then 0::numeric end,
          c.nb, c.nb_sans,
          coalesce(s.source_nom = 'relecture:facture' or c.nb > 0
-          or (s.source_nom is distinct from 'relecture:fond' and s.source_nom is distinct from 'relecture:facture' and s.source_nom is distinct from 'relecture:identite' and s.extraction_erreur is null and s.extraction ->> 'lecture' in ('code', 'xml') and not f.a_des_couts), false),
+          or (s.source_nom is distinct from 'relecture:fond' and s.source_nom is distinct from 'relecture:facture' and s.extraction_erreur is null and s.extraction ->> 'lecture' in ('code', 'xml') and not f.a_des_couts), false),
          coalesce(s.source_ref ~ '^[0-9a-f-]{36}/[0-9]+/[0-9]+$', false),
          s.id::text
     from public.factures_scans s
@@ -105,7 +104,7 @@ select e.espace_id, e.facture_id, e.quand, e.genre, e.chemin, e.modeles, e.resul
   select i.espace_id, i.id, min(x.cree_le), 'essai_sans_resultat',
          null::text,
          array_agg(x.modele order by x.copie_le, x.cree_le, x.id) filter (where x.modele is not null),
-         case when bool_or(x.workflow = 'relecture-fond') then 'sans_resultat_fond' when bool_or(x.workflow = 'relecture-identite') then 'sans_resultat_identite' else 'sans_resultat' end,
+         case when bool_or(x.workflow = 'relecture-fond') then 'sans_resultat_fond' else 'sans_resultat' end,
          null::text,
          sum(x.cout_eur), count(*)::integer, (count(*) filter (where x.cout_eur is null))::integer,
          true, false, x.lecture_ref

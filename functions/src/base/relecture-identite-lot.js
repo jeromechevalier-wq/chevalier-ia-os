@@ -3,6 +3,11 @@
 // Garde-fous : 300 factures au plus, identifiants valides ; identité de l'espace et clé de l'IA lues AVANT toute facture (sinon rien n'est lu) ; avant CHAQUE facture, la dépense du lancement est
 // relue dans la base (un coût inconnu compte 0,02 €) et le lot s'arrête si la facture suivante pouvait dépasser le plafond ; arrêt après 3 erreurs d'appel d'affilée, 3 refus « structurels »
 // d'affilée (siren_du_client, totaux_differents : signe d'un réglage faux), et à la PREMIÈRE erreur inattendue. Aucune valeur de facture dans le rapport : ids, raisons, SIREN, coûts.
+// Limites connues (à savoir avant de lancer) :
+//   - le plafond peut être DÉPASSÉ d'une facture au plus (2 à 3 appels : lecture, secours, contrôle) : il est vérifié avant chaque facture, jamais pendant ;
+//   - les coûts sont notés par `noterCouts` AVANT l'écriture de la facture, un appel après l'autre ; un coût déjà noté (même référence, erreur 23505) est ignoré, jamais compté deux fois ;
+//   - le retour arrière d'une facture (scripts/111-revenir-facture.sql) devient IMPOSSIBLE dès qu'elle est décidée, archivée ou corrigée à la main : le faire juste après le lot ;
+//   - ce retour suppose que le compte d'administration qui le lance est membre de `robot_reflets` (le scan « reprise:relecture-identite » passe par la branche de ce rôle, comme 089).
 // Réservé à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md) : absent de functions-plateforme/.
 import { ErreurIaTransitoire } from './lecture-factures/moteur.js';
 import { WORKFLOW_IDENTITE } from './relecture-identite.js';

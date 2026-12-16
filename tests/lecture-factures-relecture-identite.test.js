@@ -5,7 +5,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  relireIdentite, refusIdentite, REFUS_IDENTITE, AVERTISSEMENTS_DOUTEUX, ROBOT_IDENTITE, SOURCE_IDENTITE, WORKFLOW_IDENTITE, ajoutIdentite, memeNom, douteIdentite, sirensDuClient,
+  relireIdentite, refusIdentite, REFUS_IDENTITE, siretContredit, AVERTISSEMENTS_DOUTEUX, ROBOT_IDENTITE, SOURCE_IDENTITE, WORKFLOW_IDENTITE, ajoutIdentite, memeNom, douteIdentite, sirensDuClient,
 } from '../functions/src/base/relecture-identite.js';
 import {
   relireIdentiteLot, lireIds, texteRapport, LOT_IDENTITE_MAX, COUT_INCONNU_EUR, PHRASE_ESSAI, PHRASE_VIDE, PHRASE_IDENTITE_ILLISIBLE, PHRASE_CLE_ABSENTE, SQL_DEPENSE_IDENTITE,
@@ -116,8 +116,9 @@ describe('111 : relire l\'identité d\'UNE facture', () => {
   test('4 (g) l\'ajout : TVA seulement si elle manquait, SIRET d\'une autre entreprise écarté, jamais tva_ue ni une clé à null pour l\'origine', () => {
     const avecTva = ajoutIdentite(analyseAvant({ fournisseur: { nom: 'A', tva: 'FR00000000000' } }), analyseLue(), { le: 'x', scan: SCAN0 });
     assert.equal(avecTva.fournisseur.tva, 'FR00000000000', 'l\'ancienne TVA reste');
-    const siretAutre = ajoutIdentite(analyseAvant(), analyseLue({ fournisseur: { siren: SIREN, siret: '55210055400017' } }), { le: 'x', scan: SCAN0 });
-    assert.deepEqual([siretAutre.fournisseur.siren, siretAutre.fournisseur.siret], ['552100554', '55210055400017'], 'SIRET et SIREN qui se contredisent : le SIRET l\'emporte, comme cles_facture (la lecture l\'aurait signalé : identite_douteuse)');
+    assert.equal(siretContredit(analyseLue({ fournisseur: { siren: SIREN, siret: '55210055400017' } })), true, 'SIRET d\'une autre entreprise : contradiction');
+    assert.equal(siretContredit(analyseLue()), false);
+    assert.equal(siretContredit(analyseLue({ fournisseur: { siret: '55210055400017' } })), false, 'SIRET seul : pas de contradiction');
     const sansOrigine = ajoutIdentite(analyseAvant(), analyseLue({ origine_identifiant: undefined, fournisseur: { siren: SIREN, tva_ue: 'DE123' } }), { le: 'x', scan: SCAN0 });
     assert.equal('origine_identifiant' in sansOrigine, false);
     assert.equal('tva_ue' in sansOrigine.fournisseur, false);
@@ -174,6 +175,7 @@ describe('111 : relire l\'identité d\'UNE facture', () => {
       ['totaux_differents', mod({ date_facture: '2026-11-03' })], ['totaux_differents', mod({ type_document: 'avoir' })],
       ['identite_douteuse', mod({}, { avertissements: ['identifiants_differents'] })], ['identite_douteuse', mod({}, { avertissements: ['identite_client_inconnue'] })],
       ['identite_douteuse', mod({}, { inversion: { fournisseur_lu: {} } })],
+      ['identite_douteuse', mod({}, { fournisseur: { nom: 'Fournisseur Exemple', siren: SIREN, siret: '55210055400017' } })],   // [Fable] SIRET et SIREN qui se contredisent : rien n'est écrit
       ['fournisseur_ue', mod({}, { fournisseur: { nom: 'Fournisseur Exemple', tva_ue: 'DE123456789' } })],
       ['fournisseur_different', mod({ fournisseur: 'Un Autre Nom' }, { fournisseur: { nom: 'Un Autre Nom', siren: SIREN } })],
       ['rien_trouve', mod({}, { fournisseur: { nom: 'Fournisseur Exemple' } })], ['rien_trouve', mod({}, { fournisseur: { nom: 'Fournisseur Exemple', siren: '732829321' } })],
@@ -379,7 +381,7 @@ describe('111 : l\'historique d\'une facture relue', () => {
     assert.equal(l.sousLigne, 'Modèle : m');
     const essai = H.ligneHistorique({ genre: 'essai_sans_resultat', resultat: 'sans_resultat_identite', modeles: [], coutRelie: true, nbAppels: 1, nbAppelsSansCout: 0, coutEur: 0.001 });
     assert.equal(essai.texte, 'Relecture du SIREN sans résultat');
-    const v = lire('outils/base/migrations/105_historique_facture.sql');
+    const v = lire('outils/base/migrations/111_relecture_identite.sql');   // 105 est installée : 111 refait sa vue
     assert.match(v, /when 'relecture:identite' then 'relecture_identite'/);
     assert.match(v, /'sans_resultat_identite'/);
   });

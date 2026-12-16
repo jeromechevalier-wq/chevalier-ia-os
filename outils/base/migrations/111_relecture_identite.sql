@@ -14,9 +14,12 @@
 --      + numéro) : refus nommé `facture_doublon`, rien n'est écrit, aucune fusion. Le SIREN de la fiche est recalé par le déclencheur existant (004, 074), jamais par une écriture directe ;
 --   2. le repère `relecture_identite()` lu par le serveur : « cette base accepte la relecture d'identité » (rôle de lecture seulement).
 -- Le retour pour UNE facture (scan « reprise:relecture-identite ») passe par la branche des membres de robot_reflets, comme 089 : aucune branche à ajouter (scripts/111-revenir-facture.sql).
--- Prérequis : 070, 074 et 089 (sinon : erreur claire, rien ne change). Si 105 est installée, sa vue d'historique doit connaître « relecture:identite » (105 du 16/12/2026) : sinon, rejouer 105 d'abord.
--- REJEU : elle redéfinit `factures_scans_cadenas`, comme 057, 058, 069, 070, 074 et 089. APRÈS un rejeu de 057, 058, 069, 070, 074 ou 089, REJOUER 111. Rejouable (deux fois de suite sans erreur).
--- Retour arrière : outils/base/scripts/111-revenir.sql (rejouer 089, qui rend le cadenas sans la branche, puis « drop function public.relecture_identite() »). Les scans déjà écrits restent (ajout seul).
+-- Prérequis : 070, 074 et 089 (sinon : erreur claire, rien ne change).
+--   3. si 105 est installée (repère `historique_facture()`), la vue `v_historique_facture` est refaite (`create or replace view`, MÊMES colonnes ; 105, installée, ne change plus) : un scan
+--      « relecture:identite » y est une « relecture du SIREN » (genre `relecture_identite`, résultat `lue`), jamais une lecture complète ; un appel payé sans scan du workflow
+--      `relecture-identite` y est `essai_sans_resultat` / `sans_resultat_identite`. Les droits de la vue (105) sont gardés par « create or replace ».
+-- REJEU : elle redéfinit `factures_scans_cadenas`, comme 057, 058, 069, 070, 074 et 089. APRÈS un rejeu de 057, 058, 069, 070, 074, 089 ou 105, REJOUER 111. Rejouable (deux fois de suite sans erreur).
+-- Retour arrière : outils/base/scripts/111-revenir.sql (« drop function public.relecture_identite() », puis rejouer 089 pour le cadenas sans la branche et 105 pour la vue d'avant). Les scans déjà écrits restent (ajout seul).
 -- Retour pour UNE facture : outils/base/scripts/111-revenir-facture.sql.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
@@ -25,10 +28,6 @@ do $$ begin
   if to_regprocedure('public.relecture_factures()') is null or to_regprocedure('public.facture_a_corrections_en_vigueur(uuid)') is null
      or to_regprocedure('public.correction_facture_entete()') is null or to_regprocedure('public.relecture_fond()') is null then
     raise exception '111 demande les migrations 070, 074 et 089';
-  end if;
-  -- 105 installée avec l'ancienne vue : un scan « relecture:identite » s'y afficherait comme une LECTURE complète. Rejouer 105 (version du 16/12/2026) d'abord.
-  if to_regclass('public.v_historique_facture') is not null and position('relecture:identite' in pg_get_viewdef('public.v_historique_facture'::regclass)) = 0 then
-    raise exception '111 : la vue d''historique (105) ne connaît pas la relecture d''identité : rejouer 105 d''abord';
   end if;
 end $$;
 
@@ -223,5 +222,74 @@ grant execute on function public.factures_scans_cadenas() to porte, robot_reflet
 create or replace function public.relecture_identite() returns boolean language sql immutable parallel safe as $$ select true $$;
 revoke all on function public.relecture_identite() from public, porte, robot_reflets, indicateurs;
 grant execute on function public.relecture_identite() to robot_lecture;
+
+-- ------------------------------------------------------------------ 3. La vue d'historique (105) : la relecture d'identité y a son genre (seulement si 105 est installée)
+do $do$ begin
+  if to_regprocedure('public.historique_facture()') is null then return; end if;
+  execute $vue$
+create or replace view public.v_historique_facture with (security_invoker = true) as
+select e.espace_id, e.facture_id, e.quand, e.genre, e.chemin, e.modeles, e.resultat, e.raison, e.cout_eur, e.nb_appels, e.nb_appels_sans_cout, e.cout_relie, e.document_suivant,
+       row_number() over (partition by e.espace_id, e.facture_id order by e.quand, case when e.genre = 'arrivee' then 0 else 1 end, e.cle)::integer as rang
+  from (
+  -- Branche 1 : l'arrivée, une par facture.
+  select i.espace_id, i.id as facture_id, coalesce(a.cree_le, i.cree_le) as quand, 'arrivee'::text as genre,
+         case when a.source_ref like '00000000-0000-0000-0000-000000000000/%' then 'depot'
+              when a.id is not null or m.message is not null then 'courriel' end::text as chemin,
+         null::text[] as modeles, null::text as resultat, null::text as raison, null::numeric as cout_eur, 0::integer as nb_appels, 0::integer as nb_appels_sans_cout,
+         true as cout_relie, false as document_suivant, i.id::text as cle
+    from public.factures_identite i
+    left join lateral (
+      select s.id, s.cree_le, s.source_ref from public.factures_scans s
+       where s.espace_id = i.espace_id and s.facture_id = i.id and s.source_nom = 'courriel:courrier' order by s.rang limit 1) a on true
+    left join lateral (
+      select s.email_message_id as message from public.factures_scans s
+       where s.espace_id = i.espace_id and s.facture_id = i.id and nullif(btrim(coalesce(s.email_message_id, '')), '') is not null order by s.rang desc limit 1) m on true
+  union all
+  -- Branche 2 : les lectures (tout scan de la facture qui n'est pas l'arrivée ; les échecs comptent).
+  select s.espace_id, s.facture_id, s.cree_le,
+         case s.source_nom when 'relecture:fond' then 'relecture_fond' when 'relecture:facture' then 'relecture_code' when 'relecture:identite' then 'relecture_identite' else 'lecture' end,
+         null::text,
+         c.modeles,
+         case when s.source_nom = 'relecture:facture' then 'par_code'
+              when s.source_nom in ('relecture:fond', 'relecture:identite') then 'lue'
+              when s.extraction_erreur is not null then 'echec'
+              when s.extraction ->> 'lecture' in ('code', 'xml') and c.nb = 0 then 'par_code'
+              when s.extraction ->> 'lecture' in ('code', 'xml') then 'code_et_ia'
+              else 'lue' end,
+         case when s.source_nom in ('relecture:fond', 'relecture:facture', 'relecture:identite') then null else s.extraction_erreur end,
+         case when s.source_nom = 'relecture:facture' then 0::numeric
+              when c.nb > 0 then c.somme
+              when s.extraction_erreur is null and s.extraction ->> 'lecture' in ('code', 'xml') and not f.a_des_couts then 0::numeric end,
+         c.nb, c.nb_sans,
+         coalesce(s.source_nom = 'relecture:facture' or c.nb > 0
+          or (s.source_nom is distinct from 'relecture:fond' and s.source_nom is distinct from 'relecture:facture' and s.source_nom is distinct from 'relecture:identite' and s.extraction_erreur is null and s.extraction ->> 'lecture' in ('code', 'xml') and not f.a_des_couts), false),
+         coalesce(s.source_ref ~ '^[0-9a-f-]{36}/[0-9]+/[0-9]+$', false),
+         s.id::text
+    from public.factures_scans s
+    cross join lateral (
+      select coalesce(count(*), 0)::integer as nb, coalesce(count(*) filter (where x.cout_eur is null), 0)::integer as nb_sans, sum(x.cout_eur) as somme,
+             array_agg(x.modele order by x.copie_le, x.cree_le, x.id) filter (where x.modele is not null) as modeles
+        from public.couts_ia x
+       where x.espace_id = s.espace_id and x.cle_fiche = s.facture_id::text and x.lecture_ref = s.source_ref) c
+    cross join lateral (
+      select exists (select 1 from public.couts_ia y where y.espace_id = s.espace_id and y.cle_fiche = s.facture_id::text) as a_des_couts) f
+   where s.facture_id is not null and s.source_nom is distinct from 'courriel:courrier'
+  union all
+  -- Branche 3 : les appels payés dont la lecture n'a laissé aucun scan (lecture interrompue puis refaite, relecture à fond refusée) : une ligne par lien. L'argent dépensé ne disparaît jamais.
+  select i.espace_id, i.id, min(x.cree_le), 'essai_sans_resultat',
+         null::text,
+         array_agg(x.modele order by x.copie_le, x.cree_le, x.id) filter (where x.modele is not null),
+         case when bool_or(x.workflow = 'relecture-fond') then 'sans_resultat_fond' when bool_or(x.workflow = 'relecture-identite') then 'sans_resultat_identite' else 'sans_resultat' end,
+         null::text,
+         sum(x.cout_eur), count(*)::integer, (count(*) filter (where x.cout_eur is null))::integer,
+         true, false, x.lecture_ref
+    from public.couts_ia x
+    join public.factures_identite i on i.espace_id = x.espace_id and i.id::text = x.cle_fiche
+   where x.lecture_ref is not null
+     and not exists (select 1 from public.factures_scans s where s.espace_id = x.espace_id and s.facture_id = i.id and s.source_ref = x.lecture_ref)
+   group by i.espace_id, i.id, x.lecture_ref
+  ) e
+$vue$;
+end $do$;
 
 do $$ begin perform set_config('app.utilisateur', '', false); end $$;

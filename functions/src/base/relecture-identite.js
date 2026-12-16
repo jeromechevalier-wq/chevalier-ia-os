@@ -121,6 +121,11 @@ export function sirensDuClient(espace, ...extractions) {
  * L'AJOUT posé par-dessus l'analyse du scan affiché : le fournisseur d'avant avec siren, siret (et tva s'il manquait) ; l'origine de l'identifiant si la lecture en donne une ; le repère.
  * Jamais le nom, l'adresse, ni `tva_ue`. Rend null s'il n'y a pas de SIREN.
  */
+/** Vrai quand la lecture donne un SIREN de 9 chiffres ET un SIRET de 14 chiffres d'une AUTRE entreprise (ses 9 premiers chiffres diffèrent) : jamais écrit. */
+export function siretContredit(x) {
+  const siret = chiffres(x?.fournisseur?.siret); const siren = chiffres(x?.fournisseur?.siren);
+  return siret.length === 14 && siren.length === 9 && !siret.startsWith(siren);
+}
 export function ajoutIdentite(ancienne, nouvelle, { le, scan, modele }) {
   const siren = sirenDeAnalyse(nouvelle);
   if (!siren) return null;
@@ -233,7 +238,8 @@ export async function relireIdentite({
   if (present(objet(nx.fournisseur)?.tva_ue)) throw non('fournisseur_ue');
   if (!memeNom(nouveau.fournisseur ?? nx.fournisseur?.nom, ancien.fournisseur)) throw non('fournisseur_different');
 
-  // (f) Le SIREN : lisible, et jamais celui du client.
+  // (f) Le SIREN : lisible, et jamais celui du client. Un SIRET et un SIREN lus qui se contredisent : rien n'est écrit (le calcul de repli, SIRET d'abord, suit cles_facture).
+  if (siretContredit(nx)) throw non('identite_douteuse');
   const siren = sirenDeAnalyse(nx);
   if (!siren) throw non('rien_trouve');
   if (sirensDuClient(espace, nx, ancien.extraction).has(siren)) throw non('siren_du_client');
