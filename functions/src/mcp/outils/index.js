@@ -16,7 +16,7 @@ export const OUTILS = [qui_suis_je, ...OUTILS_LECTURE, ...OUTILS_PROPOSITIONS_LE
 export const OUTILS_NON_ANNULABLES = Object.freeze(['valider_proposition', 'refuser_proposition']);
 
 /** Outils destructifs qui ne s'appellent pas supprimer_* : la restauration, annuler_derniere_modification_devis (même logique) et modifier_lignes_devis (peut retirer des lignes et des sections). */
-const OUTILS_DESTRUCTIFS = Object.freeze(['restaurer_depuis_audit', 'modifier_lignes_devis', 'annuler_derniere_modification_devis']);
+const OUTILS_DESTRUCTIFS = Object.freeze(['restaurer_depuis_audit', 'modifier_lignes_devis', 'annuler_derniere_modification_devis', 'defaire_article_interne_achat']); // C5-2 : défaire un article interne n'est pas annulable
 
 export const outilsAutorises = (profil, outils = OUTILS) => outils.filter((o) => o.profils.includes(profil));
 

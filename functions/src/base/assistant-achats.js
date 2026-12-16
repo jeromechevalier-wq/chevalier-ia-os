@@ -6,7 +6,9 @@
 //  2. lectures : seulement LECTURES_ASSISTANT, colonnes nommées, tri obligatoire, transaction en lecture seule, aucune requête libre ;
 //  3. fonctions de la base : seulement RPC_ASSISTANT : demander_ticket_n8n (l'ajout d'une facture par le lien d'envoi) et, depuis C5-1 (16/12/2026), liste_unites (lecture
 //     seule : la liste fermée des unités d'un article interne, rendue par lister_articles_achat, base/assistant-articles.js) ;
-//  4. aucune écriture SQL ICI : accepter, refuser, archiver, relier à un chantier et créer une agence passent par le service des Achats (base/achats-base.js,
+//  4. aucune écriture SQL ICI : accepter, refuser, archiver, relier à un chantier, créer une agence et, depuis C5-2 (16/12/2026), les rapprochements d'articles
+//     (base/assistant-articles-ecritures.js : rapprocher, changer un contenu, accepter ou refuser une suggestion, oublier un refus, sortir, défaire, renommer, sans équivalent)
+//     passent par le service des Achats (base/achats-base.js,
 //     le même que la route /action de la porte pour l'écran ; PR A6 pour archiver, PR A1 du 29/11/2026 pour les quatre autres, « une porte par action »),
 //     appelé dans ce processus avec la voie de l'assistant (qui = l'e-mail de la connexion, par où = assistant:claude, assistant:chatgpt ou assistant) ;
 //     la règle est dans la base, plus recopiée ici ; les contrôles d'avant restent ici pour expliquer le refus à l'assistant ;
@@ -28,6 +30,7 @@ import { creerServiceReglesBloc, ACTION_ESSAYER as ORDRE_ESSAYER, ACTION_MARQUER
 import { COMPTES_BASE } from './acces-appel.js';
 import { creerServiceSuggestions } from './suggestions-articles.js';
 import { creerLecturesArticles } from './assistant-articles.js';
+import { creerEcrituresArticles } from './assistant-articles-ecritures.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -534,8 +537,12 @@ export function creerAssistantAchats({
   }
 
   /** C5-1 (16/12/2026) : les lectures des articles (liste, lignes d'un article, article interne), lecture seule, mêmes garde-fous que les autres lectures. */
-  const lecturesArticles = creerLecturesArticles({ controler, transaction, lireTests, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }), maintenant,
+  // C5-2 : `aides` (dernier prix, liste des unités) ne va qu'aux écritures des articles : `...lecturesArticles` ne répand toujours que les trois lectures.
+  const { aides: aidesArticles, ...lecturesArticles } = creerLecturesArticles({ controler, transaction, lireTests, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }), maintenant,
     ErreurAchats, AVERTISSEMENT, LIMITE_LISTE_DEFAUT, LIMITE_LISTE_MAX });
+  /** C5-2 (16/12/2026) : les écritures des articles, chacune par UNE porte du service des Achats (`geste`, voie de l'assistant), comme l'écran des Articles. */
+  const ecrituresArticles = creerEcrituresArticles({ controler, transaction, geste, lireDerniersPrix: aidesArticles.lireDerniersPrix, lireUnites: aidesArticles.lireUnites,
+    journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }), ErreurAchats, AVERTISSEMENT });
 
   async function configuration() {
     try { return await lireConfiguration(); } catch (e) {
@@ -1784,5 +1791,6 @@ export function creerAssistantAchats({
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
     noterAppelNegociation, annulerContactNegociation, // 079 (N2)
-    ...lecturesArticles }; // C5-1 : listerArticlesAchat, lireLignesArticleAchat, lireArticleInterneAchat
+    ...lecturesArticles, // C5-1 : listerArticlesAchat, lireLignesArticleAchat, lireArticleInterneAchat
+    ...ecrituresArticles }; // C5-2 : les neuf écritures des articles (rapprocherArticlesAchat … marquerSansEquivalentAchat)
 }
