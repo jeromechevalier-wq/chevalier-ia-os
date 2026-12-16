@@ -179,6 +179,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 090 (SIA, 13/12/2026) : la nature des articles (frais, charge : seulement ceux-là sont lus, jamais toute la table) et la raison et la confiance des suggestions de l'IA, en lecture de secours
   // (base sans 090 : l'écran marche comme avant). Les tables suggestions_ia_* ne sont JAMAIS lues en direct (l'état d'une passe passe par l'action suggestions_articles).
   'v_articles_nature', 'v_suggestions_ia_raisons',
+  // migration 110 (spec 13, 16/12/2026) : par fournisseur, le nombre d'articles qui quitteraient, resteraient ou reviendraient dans la liste Articles si l'on change « Ce fournisseur vend »
+  // (confirmation de la fiche fournisseur). Lecture de secours (base sans 110 : « – ⓘ »). Écran seulement : pas pour l'assistant.
+  'v_fournisseurs_effet_vend',
   // 114 (spec 10, E, 16/12/2026) : les articles dont toutes les lignes sont sur des factures rejetées (cachés de la liste Articles, lecture de secours). La vue
   // v_factures_liens_articles (lignes pas encore reliées et pourquoi) s'ouvrira avec l'écran qui la lit (PR LF), comme toute vue de cette liste.
   'v_articles_rejetes_seulement',

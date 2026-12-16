@@ -326,9 +326,10 @@ begin
   perform pg_temp.empreintes('apres');
   select string_agg(a.vue, ',' order by a.vue) into v_change
     from e7 a join e7 b on b.vue = a.vue and b.quand = 'apres' where a.quand = 'avant' and a.empreinte is distinct from b.empreinte;
-  -- Changent (et c'est voulu) : les lignes avec leur article, les vues des liens, les articles (un article neuf est créé), leur nature ; rien d'autre.
+  -- Changent (et c'est voulu) : les lignes avec leur article, la vue des liens, et v_fournisseurs_effet_vend (110 : nombre d'articles par fournisseur, un article neuf
+  -- est créé) ; rien d'autre.
   perform pg_temp.egal(v_change,
-    (select string_agg(x, ',' order by x) from unnest(array['lignes_facture', 'lignes_facture_detail', 'v_factures_liens_articles']) x),
+    (select string_agg(x, ',' order by x) from unnest(array['lignes_facture', 'lignes_facture_detail', 'v_factures_liens_articles', 'v_fournisseurs_effet_vend']) x),
     'E7 : seules changent les vues qui montrent les liens (prix, hausses, surcoût, prix de référence, coûts par chantier, usage : identiques)');
   perform pg_temp.egal((select count(*)::int from e7 where quand = 'avant' and empreinte like 'illisible:%') < (select count(*)::int from e7 where quand = 'avant'), true, 'E7 : des vues ont bien été lues');
 end $$;

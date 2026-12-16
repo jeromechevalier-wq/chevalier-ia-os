@@ -647,6 +647,35 @@ try {
     assert.equal(admin(`select essai from public.fournisseurs where id = '${i6.four}'`), 'f');
     await propre();
   });
+  // ———————————————— Spec 13, PR 13a (migration 110) : « Ce fournisseur vend » par la porte d'action ; n8n refusé AVANT la base (B1) ; la vue de comptage lue par l'écran
+  await verifier('13a-11 « vend » : écran services → 200 (journal ecran) ; null → 200 ; n8n /action → 403 personne_obligatoire avant la base (nom gardé) ; /rpc refusé ; « autre » → 400 ; assistant d’une personne accepté ; v_fournisseurs_effet_vend lue par l’écran → 200', async () => {
+    const lireVend = () => admin(`select coalesce(vend, '-') from public.fournisseurs where id = '${i6.four}'`);
+    const r = await appel('POST', '/action/modifier_fournisseur', NAV('lea'), { id: i6.four, champs: { vend: 'services' } });
+    assert.deepEqual([r.statut, r.json], [200, { ok: true }], JSON.stringify(r.json));
+    assert.equal(lireVend(), 'services');
+    assert.equal(dernierJournal('fournisseurs', i6.four), 'modification|lea@exemple.fr|ecran');
+    assert.equal(admin(`select (avant ->> 'vend') is null and (apres ->> 'vend') = 'services' from public.journal_modifications where table_nom = 'fournisseurs' and enregistrement_id = '${i6.four}' and action = 'modification' order by id desc limit 1`), 't');
+    const n = await appel('POST', '/action/modifier_fournisseur', N, { id: i6.four, champs: { vend: 'materiaux' } });
+    assert.deepEqual([n.statut, n.json?.code], [403, 'personne_obligatoire'], JSON.stringify(n.json));
+    assert.equal(lireVend(), 'services', 'n8n : base inchangée');
+    const nomN8n = await appel('POST', '/action/modifier_fournisseur', N, { id: i6.four, champs: { email: 'achats@fournisseur.exemple.test' } });
+    assert.equal(nomN8n.statut, 200, `n8n garde le nom et l’e-mail : ${JSON.stringify(nomN8n.json)}`);
+    assert.equal((await appel('POST', '/rest/v1/rpc/modifier_fournisseur', N, { p_id: i6.four, p_champs: { vend: 'materiaux' }, p_qui: 'n8n' })).statut, 403, '/rpc refusé à n8n');
+    assert.equal(lireVend(), 'services');
+    const autre = await appel('POST', '/action/modifier_fournisseur', NAV('lea'), { id: i6.four, champs: { vend: 'autre' } });
+    assert.deepEqual([autre.statut, autre.json?.code], [400, 'champs_invalides'], JSON.stringify(autre.json));
+    // B1 : un assistant au nom d'une personne passe le cadenas de 090 (aucun outil MCP ne l'expose).
+    await achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'modifier_fournisseur', id: i6.four, champs: { vend: 'les_deux' } });
+    assert.equal(lireVend(), 'les_deux');
+    const vide = await appel('POST', '/action/modifier_fournisseur', NAV('lea'), { id: i6.four, champs: { vend: null } });
+    assert.deepEqual([vide.statut, vide.json], [200, { ok: true }], JSON.stringify(vide.json));
+    assert.equal(lireVend(), '-', 'null : retour à « inconnu » (le « Annuler » d’un fournisseur non renseigné)');
+    const v = await appel('GET', '/rest/v1/v_fournisseurs_effet_vend?select=fournisseur_id,articles_listes,articles_ranges,articles_retires_par_reglage&order=fournisseur_id', NAV('lea'));
+    assert.equal(v.statut, 200, JSON.stringify(v.json));
+    assert.ok(v.json.some((l) => l.fournisseur_id === i6.four && Number.isInteger(l.articles_listes)), JSON.stringify(v.json));
+    assert.equal((await appel('GET', '/rest/v1/v_fournisseurs_effet_vend?select=fournisseur_id', N)).statut === 200, false, 'n8n ne lit pas la vue de comptage');
+    await propre();
+  });
   let agV5 = null;
   await verifier('V5-2 n8n : ajouter_agence (sans SIRET) → { ok, agence_id }, qui = n8n, par_ou = n8n ; la même agence une 2e fois → 409 « Cette agence existe déjà. » ; /rpc refusé', async () => {
     const r = await appel('POST', '/action/ajouter_agence', N, { fournisseur_id: i6.four, nom_agence: 'Agence V5', ville: 'Ville V5' });

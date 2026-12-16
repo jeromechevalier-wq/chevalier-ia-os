@@ -6,7 +6,7 @@
 --      v_factures_liens_articles, v_articles_rejetes_seulement) : la routine voit la passe absente et ne fait plus rien ; l'écran Articles lit la vue en lecture de secours
 --      (sans elle, il montre tout, comme avant). Les deux repères (liens_arrivee_installee_le, rattrapage_liens_arrivee_actif) et l'index restent : une réinstallation garde
 --      la même heure d'installation et l'état de l'interrupteur.
---   3. articles_a_suggerer et articles_a_trier_nature reprennent le texte de 090 (les articles des seules factures rejetées y reviennent) ; les deux aides du journal
+--   3. articles_a_suggerer (texte de 110) et articles_a_trier_nature (texte de 090) reprennent leur définition d'avant (les articles des seules factures rejetées y reviennent) ; les deux aides du journal
 --      (liens_arrivee_dernier, liens_arrivee_a_noter) sont retirées.
 --   Les liens déjà faits RESTENT : ce sont ceux que l'acceptation aurait faits (elle les refait ou les corrige au choix de l'agence).
 --   ATTENTION (relecture Fable du 16/12/2026) : le refus « relecture_association » revient avec les relectures d'avant. Une facture « à traiter » dont les lignes ont été
@@ -224,7 +224,7 @@ end $$;
 
 
 -- 2. Les fonctions et les vues neuves (aucune ligne n'est retirée : ce sont des calculs).
--- 090 mot pour mot (avant les drops : elles lisent v_articles_rejetes_seulement).
+-- 110 (articles_a_suggerer) et 090 (articles_a_trier_nature) mot pour mot (avant les drops : elles lisent v_articles_rejetes_seulement).
 create or replace function public.articles_a_suggerer(p_limite integer default 5000, p_passe uuid default null)
 returns table(article_fournisseur_id uuid, fournisseur text, fournisseur_court text, reference text, designation text, nom_court text, unite text, unite_normalisee text,
               prix_unitaire_ht numeric, nb_lignes integer, depense_ht numeric, regarde_le timestamptz)
@@ -253,11 +253,12 @@ set search_path = public, pg_temp as $$
          dp.prix_net::numeric, coalesce(w.nb_factures_12_mois, 0)::integer, coalesce(w.achete_ht_12_mois, 0)::numeric, rg.le
     from public.articles_fournisseur a
     join public.fournisseurs f on f.id = a.fournisseur_id
+    join public.v_articles_nature n on n.article_fournisseur_id = a.id
     left join public.v_td_articles_poids w on w.article_fournisseur_id = a.id
     left join dernier_prix dp on dp.aid = a.id
     left join regarde rg on rg.aid = a.id
    where not exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = a.id)
-     and coalesce(a.nature_choisie, a.nature_proposee, 'article') = 'article'
+     and n.nature = 'article'
      and a.id not in (select aid from pris)
    order by rg.le nulls first, coalesce(w.achete_ht_12_mois, 0) desc, coalesce(w.nb_factures_12_mois, 0) desc, a.id
    limit least(greatest(coalesce(p_limite, 5000), 1), 5000)

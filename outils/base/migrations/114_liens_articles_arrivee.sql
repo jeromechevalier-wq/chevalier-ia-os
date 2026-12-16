@@ -37,7 +37,7 @@
 --        (et que la nouvelle ligne n'a pas déjà de lien) ; les autres nouvelles lignes sont reliées par la règle de l'arrivée. Décision prise seul (à relire par Fable).
 --   7. Deux vues (security_invoker, calcul simple) : v_factures_liens_articles (par facture : lignes, lignes reliées, non reliées et pourquoi, pour la PR LF : « – ⓘ Lignes pas
 --      encore reliées aux articles ») et v_articles_rejetes_seulement (les articles dont toutes les lignes en cours reliées sont sur des factures rejetées : la liste Articles les cache).
---   7 bis. articles_a_suggerer et articles_a_trier_nature (090, recopiées mot pour mot) ne prennent plus les articles des seules factures rejetées (comme la liste Articles).
+--   7 bis. articles_a_suggerer (110) et articles_a_trier_nature (090), recopiées mot pour mot, ne prennent plus les articles des seules factures rejetées (comme la liste Articles).
 --   8. Droits : porte seule exécute relier_lignes_arrivee, relier_lignes_en_attente et essayer_rattrapage_liens_arrivee, et lit les deux vues ; relier_lignes_arrivee_si_permis est
 --      exécutable par les rôles qui exécutent les quatre fonctions du point 6 (porte, robot_reflets, indicateurs, robot_lecture : elle ne fait rien sans le droit d'écrire).
 --      AUCUN droit neuf sur articles_fournisseur, lignes_facture_articles ni fournisseurs.
@@ -45,7 +45,7 @@
 -- compare le contenu de TOUTES les vues de chiffres avant et après qu'une facture « à traiter » reçoit ses liens).
 --
 -- EN-TÊTE DE MISE EN SERVICE (à relire avant d'installer) :
---   (1) Après 104. APRÈS UN REJEU DE 100, 090, 074, 089, 075 OU 005 : REJOUER 114 (elles remettent les anciennes définitions des fonctions du point 6).
+--   (1) Après 104 et 110. APRÈS UN REJEU DE 100, 090, 110, 074, 089, 075 OU 005 : REJOUER 114 (elles remettent les anciennes définitions des fonctions du point 6).
 --   (2) Après tout rejeu de 007 (droits des robots) : rejouer 114 (ses « revoke » reprennent les droits que 007 redonne).
 --   (3) scripts/114-revenir.sql remet les définitions d'avant des quatre fonctions et retire les fonctions et vues neuves. Les liens déjà faits RESTENT (aucune ligne effacée) : ils
 --       sont ceux que l'acceptation aurait faits ; une facture rejetée ensuite les garde (cachés par l'écran tant que la vue existe).
@@ -59,8 +59,9 @@ do $$ begin
      or to_regprocedure('public.designation_est_vide(text)') is null or to_regprocedure('public.reference_utile(uuid, text, text)') is null
      or to_regprocedure('public.factures_recaler_cles(uuid)') is null or to_regprocedure('public.remplir_mode_emploi()') is null
      or to_regprocedure('public.structure_debut()') is null or to_regprocedure('public.preparer_espaces()') is null
-     or to_regprocedure('public.articles_a_suggerer(integer, uuid)') is null or to_regprocedure('public.articles_a_trier_nature(integer)') is null then
-    raise exception '114 demande les migrations 104 (état des factures), 100 (affectations), 090 (suggestions de l''IA), 089 (relecture à fond), 074 (relecture), 075 (lignes corrigées) et 073 (références)';
+     or to_regprocedure('public.articles_a_suggerer(integer, uuid)') is null or to_regprocedure('public.articles_a_trier_nature(integer)') is null
+     or to_regclass('public.v_fournisseurs_effet_vend') is null then
+    raise exception '114 demande les migrations 104 (état des factures), 100 (affectations), 090 (suggestions de l''IA), 110 (« Ce fournisseur vend »), 089 (relecture à fond), 074 (relecture), 075 (lignes corrigées) et 073 (références)';
   end if;
 end $$;
 
@@ -502,8 +503,8 @@ having bool_and(x.decision is not distinct from 'refuser');
 comment on view public.v_articles_rejetes_seulement is 'Les articles dont toutes les lignes reliées sont sur des factures rejetées : cachés de la liste Articles (décision du 16/12/2026), rien n''est effacé.';
 
 -- ------------------------------------------------------------------ 7 bis. Les suggestions de l'IA ne regardent pas les articles des seules factures rejetées (relecture Fable du 16/12/2026)
--- articles_a_suggerer et articles_a_trier_nature : le texte de 090 MOT POUR MOT, plus une condition (« not exists » dans v_articles_rejetes_seulement). Même signature : les droits de
--- 090 restent (porte seule). scripts/114-revenir.sql remet le texte de 090.
+-- articles_a_suggerer (texte de 110, sa dernière définition) et articles_a_trier_nature (texte de 090) MOT POUR MOT, plus une condition (« not exists » dans
+-- v_articles_rejetes_seulement). Même signature : les droits restent (porte seule). scripts/114-revenir.sql remet les textes de 110 et 090.
 create or replace function public.articles_a_suggerer(p_limite integer default 5000, p_passe uuid default null)
 returns table(article_fournisseur_id uuid, fournisseur text, fournisseur_court text, reference text, designation text, nom_court text, unite text, unite_normalisee text,
               prix_unitaire_ht numeric, nb_lignes integer, depense_ht numeric, regarde_le timestamptz)
@@ -532,11 +533,12 @@ set search_path = public, pg_temp as $$
          dp.prix_net::numeric, coalesce(w.nb_factures_12_mois, 0)::integer, coalesce(w.achete_ht_12_mois, 0)::numeric, rg.le
     from public.articles_fournisseur a
     join public.fournisseurs f on f.id = a.fournisseur_id
+    join public.v_articles_nature n on n.article_fournisseur_id = a.id
     left join public.v_td_articles_poids w on w.article_fournisseur_id = a.id
     left join dernier_prix dp on dp.aid = a.id
     left join regarde rg on rg.aid = a.id
    where not exists (select 1 from public.rapprochements_articles r where r.article_fournisseur_id = a.id)
-     and coalesce(a.nature_choisie, a.nature_proposee, 'article') = 'article'
+     and n.nature = 'article'
      and a.id not in (select aid from pris)
      and not exists (select 1 from public.v_articles_rejetes_seulement x where x.article_fournisseur_id = a.id)   -- 114 : jamais un article des seules factures rejetées
    order by rg.le nulls first, coalesce(w.achete_ht_12_mois, 0) desc, coalesce(w.nb_factures_12_mois, 0) desc, a.id
