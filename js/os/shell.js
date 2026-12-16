@@ -8,7 +8,7 @@ import { rendreHauteur } from './hauteur-retenue.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
 import { creerBarreSousPostes } from './barre-sous-postes.js';
-import { cleDeChoseDeRoute, entreesAllumees, appliquerRouteSure, cibleDeFermeture, cibleSansOnglet, creerPostesDeEcran, familleAffichee, pageParDefaut, ongletsPrincipaux, listeARetenir } from './postes-coque.js';
+import { cleDeChoseDeRoute, entreesAllumees, appliquerRouteSure, cibleDeFermeture, cibleSansOnglet, creerPostesDeEcran, familleAffichee, pageParDefaut, ongletsPrincipaux, listeARetenir, principalDePage } from './postes-coque.js';
 import { modulesDuPortail, PORTAIL_DEVIS_ACTIF } from './portail.js';
 import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
 import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './identite-maison.js';
@@ -486,12 +486,13 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   const familleCourante = () => { try { return familleAffichee(magasinPostes, routeCourante, accueil || null); } catch { return null; } };
   // Onglets principaux (16/12/2026) : la dernière liste vue de chaque onglet principal (en mémoire seulement, rien au rechargement ; seulement une entrée du menu : `listeARetenir`).
   const dernieresListes = {};
+  let dernierPrincipal = null; // un seul onglet principal (16/12/2026) : celui de la dernière page affichée sans onglet de chose actif (`principalDePage`)
   const dessinerPostes = () => {
     try {
       const famille = familleCourante();
       const postes = famille ? magasinPostes.liste(famille) : [];
       const actif = magasinPostes.actif();
-      const principaux = ongletsPrincipaux({ famille, route: routeCourante, actif: Boolean(actif), entrees: descriptionsEntrees(), derniereListe: dernieresListes, lienDe: (x) => lien(x) });
+      const principaux = ongletsPrincipaux({ famille, route: routeCourante, actif: Boolean(actif), entrees: descriptionsEntrees(), derniereListe: dernieresListes, lienDe: (x) => lien(x), dernierPrincipal });
       barrePostes.maj(postes, actif?.cle ?? null, principaux);
       coquille?.classList.toggle('sans-postes', postes.length === 0 && principaux.length === 0);
     } catch (e) { console.warn('onglets : barre non mise à jour', e?.message); }
@@ -701,6 +702,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       if (r.action === 'erreur') console.warn('onglets : règle non appliquée', r.message);
       const retenue = listeARetenir(routeCourante, descriptionsEntrees());
       if (retenue) dernieresListes[retenue.id] = retenue.route;
+      if (!magasinPostes.actif()) dernierPrincipal = principalDePage(routeCourante);
     } catch (e) { console.warn('onglets : erreur', e?.message); }
     postesDeEcran.rangerEtatEnAttente();
     dessinerPostes();
