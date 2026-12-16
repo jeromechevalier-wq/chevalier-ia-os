@@ -135,7 +135,7 @@ for (const theme of THEMES) {
     await capturer(page, `T3.1-tableau-decembre-${theme}`);
     await page.locator('button[data-mois="2026-09"]').click();
     await expect(page.locator('tr[data-etat="impaye"]').first()).toBeVisible();
-    await expect(page.locator('[data-role="bandeau"]')).toBeVisible();
+    await expect(page.locator('button[data-bouton="en_retard"]')).toHaveClass(/tresorerie-filtre-retard-oui/);   // 16/12 : plus de bandeau, les retards sont en rouge sur le bouton
     expect.soft(await texteSousLeSeuil(page, '[data-module="tresorerie"]'), `septembre (IMPAYÉ, en retard), thème ${theme}`).toEqual([]);
     await capturer(page, `T3.1-tableau-septembre-${theme}`);
     await page.locator('button[data-mois="2026-12"]').click();
@@ -147,16 +147,16 @@ for (const theme of THEMES) {
   test(`T3.2 (${theme}) IMPAYÉ reste gris italique et lisible ; payé et délégation se distinguent (fond et mot)`, async ({ page }) => {
     await ouvrir(page, theme, { lignes: TOUS_LES_ETATS() });
     await page.locator('button[data-mois="2026-09"]').click();
-    const impaye = page.locator('tr[data-etat="impaye"] td').first();
+    const impaye = page.locator('tr[data-etat="impaye"] td[data-role="nom"]').first();   // (la 1re case de la ligne est son numéro, gris, jamais en italique)
     await expect(impaye).toHaveCSS('font-style', 'italic');
     expect.soft(await texteSousLeSeuil(page, 'tr[data-etat="impaye"]'), 'IMPAYÉ lisible').toEqual([]);
     await expect(page.locator('tr[data-etat="impaye"] [data-role="mot-etat"]').first()).toHaveText(/IMPAYÉ/);
     await page.locator('button[data-mois="2026-12"]').click();
     await expect(page.locator('tr[data-etat="paye"] [data-role="mot-etat"]').first()).toHaveText(/PAYÉ/);
     await expect(page.locator('tr[data-etat="delegation"] [data-role="mot-etat"]').first()).toHaveText(/DÉLÉGATION/);
-    const ecart = await ecartDeFonds(page, 'tr[data-etat="paye"] td', 'tr[data-etat="delegation"] td');
+    const ecart = await ecartDeFonds(page, 'tr[data-etat="paye"] td[data-role="montant"]', 'tr[data-etat="delegation"] td[data-role="montant"]');
     expect(ecart, `fonds payé / délégation, thème ${theme}`).toBeGreaterThanOrEqual(SEUIL_FONDS_DISTINCTS);
-    const ecartImpaye = await ecartDeFonds(page, 'tr[data-etat="a_payer"] td', 'tr[data-etat="paye"] td');
+    const ecartImpaye = await ecartDeFonds(page, 'tr[data-etat="a_payer"] td[data-role="montant"]', 'tr[data-etat="paye"] td[data-role="montant"]');
     expect(ecartImpaye, `fonds à payer / payé, thème ${theme}`).toBeGreaterThan(1);
   });
 
@@ -360,7 +360,7 @@ test('A.1 thème sombre : les cases du tableau des mois sont blanches et le text
   const fondPage = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--panneau').trim());
   expect(fondPage).toBe('#29292c');
   // … et la feuille est blanche, texte #1b1b1b, pour une ligne « à payer ».
-  const td = page.locator('tr[data-etat="a_payer"] td').first();
+  const td = page.locator('tr[data-etat="a_payer"] td[data-role="date"]').first();   // (la 1re case est le numéro de ligne, gris comme Excel)
   await expect(td).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   await expect(td).toHaveCSS('color', 'rgb(27, 27, 27)');
   await expect(page.locator('table.feuille-excel').first()).toHaveCSS('background-color', 'rgb(255, 255, 255)');
@@ -370,8 +370,8 @@ test('A.1 thème sombre : les cases du tableau des mois sont blanches et le text
   await expect(page.locator('tr[data-etat="a_payer"] [data-role="montant"]').first(), 'les montants restent à droite').toHaveCSS('text-align', 'right');
   const hauteurs = (await casesDeLaFeuille(page)).filter((x) => x.tag === 'TD' && x.ligne === 'a_payer').map((x) => x.hauteur);
   expect(Math.min(...hauteurs), 'ligne serrée (une ligne de texte)').toBeLessThanOrEqual(30);
-  // Le colgroup donne les largeurs (8 colonnes).
-  await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(8);
+  // Le colgroup donne les largeurs : 16/12, les numéros de ligne + 7 colonnes à l'écran + ÉTAT et RÉGLÉ LE séparés (impression seulement) = 10.
+  await expect(page.locator('table.feuille-excel colgroup col')).toHaveCount(10);
   await capturerFeuille(page, 'A1-tableau-decembre-sombre');
   await page.locator('button[data-mois="2026-09"]').click();
   await expect(page.locator('tr[data-etat="impaye"]').first()).toBeVisible();
@@ -444,22 +444,24 @@ test('A.4 chaque état de la feuille garde un contraste d\'au moins 4,5:1, dans 
   }
 });
 
-test('A.5 les boutons-filtres, les bandeaux, les onglets, la bulle ⓘ et la liste « PAR » suivent toujours le thème', async ({ page }) => {
+test('A.5 (dessin A du 16/12) la barre « Filtrer », les onglets et la barre d\'état font partie de la fenêtre façon Excel : mêmes couleurs claires dans les deux thèmes ; la légende, la bulle ⓘ et la liste « RÉGLÉ PAR » suivent le thème', async ({ page }) => {
   await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
   const couleurs = {};
   for (const theme of ['sombre', 'clair']) {
     await changerTheme(page, theme);
     await montrerMois(page, '2026-09');
-    await expect(page.locator('[data-role="bandeau"]')).toBeVisible();
+    await expect(page.locator('[data-role="bandeau"]')).toHaveCount(0);
     const panneau = await couleurCalculee(page, 'var(--panneau)');
     couleurs[theme] = {
-      filtre: await lireStyle(page, '.tresorerie-filtre:not(.actif)', 'backgroundColor'),
-      filtreTexte: await lireStyle(page, '.tresorerie-filtre:not(.actif)', 'color'),
-      bandeau: await lireStyle(page, '[data-role="bandeau"]', 'color'),
+      fenetre: await lireStyle(page, '[data-role="fenetre"]', 'backgroundColor'),
+      filtre: await lireStyle(page, '.tresorerie-filtre:not(.actif)', 'color'),
+      filtreRetard: await lireStyle(page, '.tresorerie-filtre-retard-oui .tresorerie-filtre-libelle', 'color'),
       onglet: await lireStyle(page, '.tresorerie-onglet:not(.actif)', 'backgroundColor'),
-      pied: await lireStyle(page, '[data-role="pied"]', 'backgroundColor'),
+      pied: await lireStyle(page, '[data-role="pied"] .tresorerie-total', 'color'),
+      legende: await lireStyle(page, '[data-role="legende"]', 'color'),
     };
-    expect(couleurs[theme].filtre, `filtre, thème ${theme}`).toBe(panneau);   // le fond d'un bouton-filtre est celui du thème (--panneau)
+    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre"] > :not(.feuille-excel-cadre)'), `fenêtre (barre, onglets, barre d'état), thème ${theme}`).toEqual([]);
+    expect.soft(await texteSousLeSeuil(page, '[data-role="legende"]'), `légende, thème ${theme}`).toEqual([]);
     // La bulle ⓘ ouverte dans la feuille garde ses couleurs (fond foncé, texte clair) et la police de l'application.
     await montrerMois(page, '2026-12');
     const cible = ligneDe(page, 'Société H').locator('[data-role="echeance"]');
@@ -480,7 +482,8 @@ test('A.5 les boutons-filtres, les bandeaux, les onglets, la bulle ⓘ et la lis
     await page.locator('[data-role="entonnoir"]').click();   // un second clic referme la liste
     await expect(fenetreMoyen).toHaveCount(0);
   }
-  for (const cle of Object.keys(couleurs.clair)) expect(couleurs.clair[cle], `${cle} change avec le thème`).not.toBe(couleurs.sombre[cle]);
+  for (const cle of ['fenetre', 'filtre', 'filtreRetard', 'onglet', 'pied']) expect(couleurs.clair[cle], `${cle} : la fenêtre façon Excel reste claire dans les deux thèmes`).toBe(couleurs.sombre[cle]);
+  expect(couleurs.clair.legende, 'le texte de la légende suit le thème').not.toBe(couleurs.sombre.legende);
 });
 test('A.6 l\'impression est inchangée : thème clair imposé, A4 paysage, la feuille blanche et son bandeau sont imprimés, les outils cachés', async ({ page }) => {
   await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
@@ -492,7 +495,7 @@ test('A.6 l\'impression est inchangée : thème clair imposé, A4 paysage, la fe
   // Pendant l'impression (le script a posé la classe, le thème clair et la règle de page), on lit la page comme l'imprimante la voit.
   await page.emulateMedia({ media: 'print' });
   const imp = await page.evaluate(() => {
-    const td = document.querySelector('table.feuille-excel tr[data-etat="a_payer"] td');
+    const td = document.querySelector('table.feuille-excel tr[data-etat="a_payer"] td[data-role="montant"]');
     const th = document.querySelector('table.feuille-excel thead th');
     return {
       theme: document.documentElement.dataset.theme, classe: document.body.classList.contains('impression-tresorerie'),
@@ -570,17 +573,18 @@ test('A.7 en thème clair, la feuille est identique à celle du thème sombre (f
 // figées restent blanches (aucune case sombre), le texte garde au moins 4,5:1 ; le bord de la zone figée est un trait gris (--feuille-trait-fort), pas une couleur du thème. —————
 test('B7 thème sombre, cadre défilé dans les deux sens : la feuille et ses cases figées restent blanches, contraste ≥ 4,5:1', async ({ page }) => {
   await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS(), societes: SOCIETES_A, fournisseursLibres: [], repetitions: REPETITIONS_A });
+  await page.setViewportSize({ width: 900, height: 900 });   // 16/12 : à 1280 px les colonnes resserrées tiennent sans défiler ; le défilement en travers s'essaie dans une fenêtre étroite
   await montrerMois(page, '2026-12');
   const defiler = () => page.evaluate(() => { const c = document.querySelector('.feuille-excel-cadre'); c.scrollLeft = c.scrollWidth; c.scrollTop = c.scrollHeight; return c.scrollLeft; });
-  expect(await defiler(), 'le cadre défile en travers à 1280 px').toBeGreaterThan(0);
+  expect(await defiler(), 'le cadre défile en travers dans une fenêtre étroite').toBeGreaterThan(0);
   const cases = await casesDeLaFeuille(page);
   casesBlanchesEtTexteFonce(cases);
   // Les cases figées (titres et colonne des noms) : fond clair aussi, opaques.
-  const figees = await page.evaluate(() => [...document.querySelectorAll('table.feuille-excel thead th, table.feuille-excel tbody td:first-child')].map((el) => getComputedStyle(el).backgroundColor));
+  const figees = await page.evaluate(() => [...document.querySelectorAll('table.feuille-excel thead th, table.feuille-excel tbody td:first-child, table.feuille-excel tbody td.feuille-excel-figee')].map((el) => getComputedStyle(el).backgroundColor));
   for (const f of figees) expect.soft(f, 'case figée opaque, jamais sombre').not.toMatch(/rgba\(.*, 0(\.\d+)?\)$|rgb\((\d{1,2}), (\d{1,2}), (\d{1,2})\)/);
   expect.soft(await texteSousLeSeuil(page, 'table.feuille-excel'), 'mois défilé, thème sombre').toEqual([]);
-  const traits = await page.evaluate(() => ({ colonne: getComputedStyle(document.querySelector('table.feuille-excel tbody td:first-child'), '::before').backgroundColor, titres: getComputedStyle(document.querySelector('table.feuille-excel thead th'), '::after').backgroundColor }));
-  expect(traits).toEqual({ colonne: 'rgb(154, 154, 154)', titres: 'rgb(154, 154, 154)' });
+  const traits = await page.evaluate(() => ({ colonne: getComputedStyle(document.querySelector('table.feuille-excel tbody td.feuille-excel-figee'), '::before').backgroundColor, titres: getComputedStyle(document.querySelector('table.feuille-excel thead th'), '::after').backgroundColor }));
+  expect(traits).toEqual({ colonne: 'rgb(107, 107, 107)', titres: 'rgb(154, 154, 154)' });   // 16/12 : trait épais gris foncé à droite de la zone figée
   await capturerFeuille(page, 'B7-tableau-defile-sombre');
   for (const route of ['societes', 'repetitions']) {
     await page.goto(page.url().replace(/#.*$/, `#/tresorerie/${route}`));

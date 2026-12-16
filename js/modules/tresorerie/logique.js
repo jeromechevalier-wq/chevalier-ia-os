@@ -83,14 +83,44 @@ export const TEXTES = Object.freeze({
   totauxOnglet: 'Totaux de l’onglet',
   totalPayer: 'À payer',
   totalRecevoir: 'À recevoir',
-  filtreMoyen: 'PAR',
+  filtreMoyen: 'Réglé par',
   retirerFiltre: 'Retirer le filtre',
   urgent: 'urgent',
   complet: 'complet',
-  colonnes: { nom: 'FOURN. / CLIENT', numero: 'N° FACTURE', date: 'DATE', montant: 'MONTANT TTC', echeance: 'ÉCHÉANCE', etat: 'ÉTAT', regleLe: 'RÉGLÉ LE', par: 'PAR' },
+  colonnes: { nom: 'FOURN. / CLIENT', numero: 'N° FACTURE', date: 'DATE', montant: 'MONTANT TTC', echeance: 'ÉCHÉANCE', etat: 'ÉTAT', regleLe: 'RÉGLÉ LE', par: 'RÉGLÉ PAR' },
 });
 
-/** « 1 facture en retard, 100,00 €. » (bandeau rouge) : singulier et pluriel. */
+/** Look « façon Excel » (16/12/2026, version A validée par Jérôme) : la barre « Filtrer » collée en haut de la feuille. Les 3 vues d'abord, un trait, puis les 5 familles (ids de BOUTONS). */
+export const BOUTONS_VUES = Object.freeze(['tout', 'en_retard', 'sans_date']);
+export const BOUTONS_FAMILLES = Object.freeze(['urgent', 'a_payer', 'a_recevoir', 'cotisations', 'tva']);
+export const TEXTE_FILTRER = 'Filtrer';
+
+/** La légende des couleurs des lignes (au-dessus de la feuille) : le MOT dit le sens, la pastille de couleur l'accompagne. `etat` : la classe d'état dont la pastille prend le fond. */
+export const LEGENDE = Object.freeze([
+  { etat: 'impaye', texte: 'IMPAYÉ (date passée)' }, { etat: 'a_payer', texte: 'à payer' }, { etat: 'paye', texte: 'PAYÉ / REÇU' },
+  { etat: 'a_recevoir', texte: 'à recevoir' }, { etat: 'delegation', texte: 'DÉLÉGATION' },
+]);
+
+/**
+ * « ÉTAT » et « RÉGLÉ LE » réunis à l'écran (décision de Jérôme du 16/12/2026) : { mot, date } : « PAYÉ » et « le 12/11/26 » ; « IMPAYÉ » sans date. Une délégation réglée dit déjà sa date dans sa
+ * mention (« réglée par le client le 30/09 ») : pas de date répétée. L'export Excel et l'impression gardent les deux colonnes séparées.
+ */
+export function etatEtReglement(ligne) {
+  const mot = MOT_ETAT[ligne.etat] ?? '';
+  const date = ligne.regle_le && ligne.etat !== 'delegation_reglee' ? `le ${dateCourte(ligne.regle_le)}` : '';
+  return { mot, date };
+}
+
+/** La barre d'état (en bas de la feuille) : « 8 lignes », ou « 3 lignes sur 8 » quand un filtre en cache. */
+export function texteNbLignes(visibles, total) {
+  const n = (x) => `${x} ${x > 1 ? 'lignes' : 'ligne'}`;
+  return visibles < total ? `${visibles} sur ${n(total)}` : n(visibles);
+}
+
+/** Ce que disait le bandeau rouge, imprimé au-dessus de la feuille (à l'écran, l'information est sur le bouton « ⚠ En retard ») : « 1 facture en retard, 100,00 €. » ; rien s'il n'y en a pas. */
+export const texteRetardImpression = (nb, total) => (nb ? `${nb} ${nb > 1 ? 'factures' : 'facture'} en retard, ${eurosTotal(total)}.` : '');
+
+/** « 1 facture en retard, 100,00 €. » (ancien bandeau rouge, gardé pour les autres usages) : singulier et pluriel. */
 export function texteBandeau(nb, total) {
   return `${nb} ${nb > 1 ? 'factures' : 'facture'} en retard, ${eurosTotal(total)}. Clique sur « En retard » pour ${nb > 1 ? 'les' : 'la'} voir.`;
 }

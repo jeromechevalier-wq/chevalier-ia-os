@@ -177,7 +177,14 @@ test('T-PR7.E5 « Imprimer » : l\'impression ne garde que le tableau du mois (t
   await expect(tout(page).locator('table.tableau-tresorerie')).toBeVisible();
   await expect(tout(page).locator('th[data-colonne="par"]')).toContainText('PAR');   // le mot reste, l'entonnoir (un outil) disparaît
   await expect(tout(page).locator('th[data-colonne="par"] .icone')).toBeHidden();
-  for (const role of ['outils', 'filtres', 'onglets']) await expect(tout(page).locator(`[data-role="${role}"]`)).toBeHidden();
+  await expect(tout(page).locator('th[data-colonne="par"]')).toContainText('RÉGLÉ PAR');
+  // 16/12 : à l'écran ÉTAT et RÉGLÉ LE sont réunis ; l'impression garde les deux colonnes séparées, sans les numéros de ligne (comme Excel) ni la légende.
+  await expect(tout(page).locator('th[data-colonne="etat"]')).toBeVisible();
+  await expect(tout(page).locator('th[data-colonne="regleLe"]')).toBeVisible();
+  await expect(tout(page).locator('th[data-colonne="etatRegle"]')).toBeHidden();
+  await expect(tout(page).locator('[data-role="numero-ligne"]').first()).toBeHidden();
+  await expect(tout(page).locator('[data-role="retard-impression"]')).toBeVisible();   // ce que disait le bandeau rouge reste imprimé
+  for (const role of ['outils', 'filtres', 'onglets', 'barre-filtrer', 'legende', 'onglets-barre', 'nb-lignes']) await expect(tout(page).locator(`[data-role="${role}"]`)).toBeHidden();
   await expect(page.locator('[data-role="copie"]')).toBeHidden();
   await expect(page.locator('.menu-nav')).toBeHidden();
   await expect(tout(page).locator('[data-role="pied"]')).toBeVisible();   // les totaux de l'onglet restent
@@ -261,7 +268,7 @@ test('T-PR7.E5 la feuille dit ses filtres : titre « (À payer, PAR : CHQ) », d
   await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'VIR' }).locator('input').check();
   await page.evaluate(() => { document.body.classList.add('impression-tresorerie'); });
   await page.emulateMedia({ media: 'print', colorScheme: 'light' });
-  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer, PAR : VIR), le 15/12/26');
+  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer, Réglé par : VIR), le 15/12/26');
   await expect(tout(page).locator('[data-role="pied-entier"]')).toBeVisible();
   await expect(tout(page).locator('[data-role="pied-entier"]')).toHaveText('Totaux de l’onglet entier :');
   await capturer(page, 'T-PR7.E5-impression-filtres-clair');
