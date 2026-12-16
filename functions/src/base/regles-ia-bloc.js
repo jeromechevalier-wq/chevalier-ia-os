@@ -8,7 +8,7 @@
 // DEUX filtres FERMÉS, exclusifs (un seul à la fois, sinon refus « filtres_exclusifs ») :
 //  - `acceptee_avant: 'AAAA-MM-JJ'` (migration 104) : les factures acceptées avant cette date, sans cases ;
 //  - `toutes_restantes: true` (migration 109, décision de Jérôme du 16/12/2026, fin du test d'une migration de client) : TOUTES les factures non refusées, hors test, pas déjà
-//      « Traitée », même sans BL ni chantier, MAIS seulement si son agence est choisie (décision du 16/12) ; les factures sans agence sont exclues et comptées
+//      « Traitée », même sans BL ni chantier, MAIS seulement si son agence est connue (décision du 16/12) ; les factures sans agence sont exclues et comptées
 //      à part : l'essai rend aussi { acceptees, a_valider, sans_agence }. L'empreinte porte sur la liste entière : une facture arrivée entre l'essai et l'ordre
 //      fait refuser l'ordre. Sans la migration 109 : refus « restantes_non_installe » (l'ancien filtre marche toujours).
 //  `fournisseur_id` (facultatif) va avec l'un ou l'autre.

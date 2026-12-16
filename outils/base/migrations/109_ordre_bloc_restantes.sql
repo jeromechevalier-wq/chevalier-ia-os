@@ -14,9 +14,14 @@
 --      cases décidées). Hors de ce repère, les règles de 104 restent les mêmes (acceptée, sans cases). Voie écran et personne : inchangés. Le repère N'EST PAS une barrière
 --      (le rôle porte pourrait le poser lui-même, comme app.par_ou ou app.utilisateur) : la barrière est le contrôle d'identité du serveur, avant d'ouvrir la base.
 --      « Déjà marquée » = marque en vigueur (une facture rouverte depuis sa marque peut être marquée de nouveau).
---   AGENCE OBLIGATOIRE (décision de Jérôme du 16/12/2026) : l'ordre ne force que le chantier et les BL ; une facture n'est passée « Traitée » QUE si son agence est choisie
---      (factures_identite.etablissement_id). Une facture sans agence est EXCLUE de l'ordre et COMPTÉE à part par l'essai (sans_agence). Une facture rouverte perd son agence
---      (005 : rouvrir la vide) : elle sort de l'ordre tant qu'aucune agence n'est rechoisie.
+--   AGENCE OBLIGATOIRE (décision de Jérôme du 16/12/2026) : l'ordre ne force que le chantier et les BL ; une facture n'est passée « Traitée » QUE si son agence est CONNUE
+--      (factures_identite.etablissement_id rempli). Aujourd'hui aucune porte ne pose l'agence sans accepter : sur une « à valider », l'agence connue vient du robot de l'ancien
+--      circuit. Une facture sans agence est EXCLUE de l'ordre et COMPTÉE à part par l'essai (sans_agence). Une facture rouverte perd son agence (005 : rouvrir la vide) : elle
+--      sort de l'ordre tant qu'aucune agence n'est de nouveau connue.
+--   EFFET DE LA RÈGLE DE RÉOUVERTURE (0.) : une ancienne facture marquée par l'ordre PAR DATE, rouverte puis ré-acceptée, ne redevient plus « Traitée » toute seule : elle passe
+--      « En cours » (ses cases sont posées par le rattrapage) jusqu'au chantier ou au BL. Une « à valider » marquée puis acceptée reste « Traitée » (pas de réouverture).
+--   ÉCART CONNU AVEC 104 (non modifiée) : la liste de l'ordre PAR DATE (factures_bloc_traitee_ia) exclut toute facture dont la DERNIÈRE marque est « poser », même rouverte
+--      depuis ; 109 raisonne en « marque en vigueur ». Une facture marquée puis rouverte ne repasse donc jamais par l'ordre par date ; l'ordre « toutes restantes » la reprend.
 --   2. factures_bloc_restantes_ia(fournisseur) : la liste (filtre fermé : fournisseur facultatif, rien d'autre) ; essayer_traitee_ia_bloc_restantes (l'ESSAI, fonction stable,
 --      appelée par le serveur dans une transaction en lecture seule : nombre, dont acceptées et à valider, empreinte) ; marquer_traitee_ia_bloc_restantes (l'ordre : exige
 --      l'empreinte de l'essai, différente = refus essai_perime ; une ligne « poser » par facture, un lot commun). L'empreinte porte sur la LISTE ENTIÈRE des factures : une
@@ -33,6 +38,8 @@
 --   (3) scripts/109-revenir.sql retire seulement à porte le droit d'appeler les trois fonctions : plus d'ordre « toutes restantes » ; l'ordre par date de 104 et l'annulation
 --       d'un lot marchent comme avant. Aucune ligne n'est effacée. ATTENTION : un rejeu de 007 après ce retour arrière redonne l'ordre à porte (rejouer le retour arrière).
 --   (4) Les fonctions de ce fichier ne sont jamais « security definer ».
+--   (5) Rejouer 109 après scripts/104-revenir.sql REDONNE à porte la lecture de factures_etat_ia (109 la redéfinit et pose ses droits) : après ce retour arrière, ne pas
+--       rejouer 109 seule ; rejouer 104 puis 109.
 -- Rejouable.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
@@ -46,6 +53,9 @@ do $$ begin
 end $$;
 
 -- ------------------------------------------------------------------ 0. La vue de l'état (recopiée de 104, mêmes colonnes) : une marque ne vaut plus après une réouverture
+-- decide_le (factures_decisions) est l'heure RÉELLE de la décision ; cree_le (socle) est l'heure du DÉBUT de la transaction qui a posé la marque. Dans des transactions
+-- différentes, l'ordre est juste. Dans UNE MÊME transaction, une réouverture puis une marque compteraient comme « réouverture après la marque » (la marque ne vaudrait pas) :
+-- aucun chemin ne fait les deux dans la même transaction (l'ordre en bloc n'a pas de réouverture).
 create or replace view public.factures_etat_ia with (security_invoker = true) as
 select i.id as facture_id,
        case st.decision when 'accepter' then 'acceptee' when 'refuser' then 'refusee' else 'a_valider' end as statut,

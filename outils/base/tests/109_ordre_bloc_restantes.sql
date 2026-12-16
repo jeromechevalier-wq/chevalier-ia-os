@@ -1,5 +1,5 @@
 -- 109 : l'ORDRE EN BLOC « Traitée » de TOUTES LES FACTURES RESTANTES (migration 109). Données INVENTÉES seulement (espace « espace-ob », adresse personne1@exemple.fr,
--- « Fournisseur OB »). Chaque message d'erreur commence par le numéro du critère du brief (OB.1 à OB.5). Ces tests ne font PAS partie de la coche GitHub « Tests » :
+-- « Fournisseur OB »). Chaque message d'erreur commence par le numéro du critère du brief (OB.1 à OB.6). Ces tests ne font PAS partie de la coche GitHub « Tests » :
 -- « node outils/base/tester.js » puis « --comme-cloudsql ». Un espace À PART : l'ordre prend toutes les factures restantes de l'espace (les autres fichiers de test en laissent).
 \ir aides.inc
 set lock_timeout = '20s';
@@ -67,7 +67,7 @@ begin
   perform pg_temp.redevenir(v_role, v_qui);
   perform set_config('app.par_ou', coalesce(v_voie, ''), false);
 end $$;
--- agence(f) : l'agence choisie sur une facture « à valider » (robot de n8n, ancien chemin), sans la décider.
+-- agence(f) : l'agence connue sur une facture « à valider » (robot de n8n, ancien chemin), sans la décider.
 create or replace function pg_temp.agence(p_f uuid) returns void language plpgsql as $$
 declare v_role text := current_user; v_qui text := current_setting('app.utilisateur'); v_voie text := current_setting('app.par_ou', true);
 begin
@@ -108,9 +108,9 @@ begin
   perform pg_temp.garder('AG1', x.agence_id);
   perform pg_temp.garder('FO', x.entreprise_id);
   perform pg_temp.accepter_n8n(pg_temp.fa('OB-acc'));                      -- acceptée, sans cases (ancien chemin)
-  perform pg_temp.agence(pg_temp.fa('OB-av'));                             -- à valider, sans cases, agence choisie
+  perform pg_temp.agence(pg_temp.fa('OB-av'));                             -- à valider, sans cases, agence connue
   perform pg_temp.fa('OB-sans');                                           -- à valider, SANS agence (OB.6)
-  perform public.assurer_cases_facture(pg_temp.fa('OB-cours'), 'arrivee'); -- à valider, avec ses cases : chantier choisi = En cours, agence choisie
+  perform public.assurer_cases_facture(pg_temp.fa('OB-cours'), 'arrivee'); -- à valider, avec ses cases : chantier choisi = En cours, agence connue
   perform pg_temp.agence(pg_temp.id('OB-cours'));
   perform public.valider_cases_ia(pg_temp.id('OB-cours'), jsonb_build_array(jsonb_build_object('case_code', 'chantier', 'valeur', 'aucun', 'valeur_affichee', null,
     'proposition_attendue', null, 'pause_attendue', null)));
@@ -295,6 +295,47 @@ select pg_temp.entrer('espace-ob', 'migration');
 select pg_temp.devant('espace-ob', 'personne1@exemple.fr', 'ecran');
 set role porte;
 do $$ begin perform pg_temp.egal((public.essayer_traitee_ia_bloc_restantes(null) ->> 'nombre'), '3', 'OB.R : la migration rejouée rend l''ordre'); end $$;
+
+-- ------------------------------------------------------------------ OB.2 (suite) : une « à valider » marquée puis ACCEPTÉE reste « Traitée »
+do $$
+declare r jsonb;
+begin
+  perform pg_temp.agence(pg_temp.fa('OB-avacc'));
+  r := public.essayer_traitee_ia_bloc_restantes(null);
+  perform set_config('ob.lot5', public.marquer_traitee_ia_bloc_restantes(null, r ->> 'empreinte') ->> 'lot_id', false);
+  perform pg_temp.egal(pg_temp.mot(pg_temp.id('OB-avacc')), 'Traitée', 'OB.2 : à valider marquée = Traitée');
+end $$;
+do $$ begin perform public.decider_facture(pg_temp.id('OB-avacc'), 'accepter', pg_temp.id('AG1'), null, null, null, 'personne1@exemple.fr'); end $$;
+do $$
+begin
+  perform pg_temp.egal(pg_temp.mot(pg_temp.id('OB-avacc')), 'Traitée', 'OB.2 : à valider marquée puis acceptée reste Traitée (pas de réouverture)');
+  perform public.annuler_traitee_ia_bloc(current_setting('ob.lot5')::uuid);
+end $$;
+
+-- ------------------------------------------------------------------ OB.2 (suite) : une marque de l'ordre PAR DATE ne vaut plus après une réouverture
+do $$ begin perform pg_temp.accepter_n8n(pg_temp.fa('OB-date')); end $$;
+reset role;
+alter table public.factures_decisions disable trigger user;
+update public.factures_decisions set decide_le = decide_le - interval '3 days' where facture_id = pg_temp.id('OB-date');
+alter table public.factures_decisions enable trigger user;
+set role porte;
+do $$
+declare r jsonb := public.essayer_traitee_ia_bloc(current_date, null);
+begin
+  perform pg_temp.egal(r ->> 'nombre', '1', 'OB.2 : l''ordre par date ne prend que l''ancienne acceptée sans cases');
+  perform pg_temp.egal(public.marquer_traitee_ia_bloc(current_date, null, r ->> 'empreinte') ->> 'nombre', '1', 'OB.2 : l''ordre par date la marque');
+  perform pg_temp.egal(pg_temp.mot(pg_temp.id('OB-date')), 'Traitée', 'OB.2 : marquée par l''ordre par date = Traitée');
+end $$;
+do $$ begin perform public.rouvrir_facture(pg_temp.id('OB-date'), 'Erreur de saisie inventée', 'personne1@exemple.fr'); end $$;
+do $$ begin perform pg_temp.egal(pg_temp.mot(pg_temp.id('OB-date')), 'À traiter', 'OB.2 : rouverte, la marque de l''ordre par date ne vaut plus'); end $$;
+do $$ begin perform public.decider_facture(pg_temp.id('OB-date'), 'accepter', pg_temp.id('AG1'), null, null, null, 'personne1@exemple.fr'); end $$;
+do $$
+declare i int;
+begin
+  for i in 1..50 loop exit when public.rattraper_cases_factures(200) = 0; end loop;
+  perform pg_temp.egal(pg_temp.mot(pg_temp.id('OB-date')), 'En cours', 'OB.2 : rouverte puis ré-acceptée, elle ne redevient pas Traitée toute seule : En cours jusqu''au chantier');
+  perform pg_temp.egal((public.essayer_traitee_ia_bloc(current_date, null) ->> 'nombre'), '0', 'OB.2 : l''ordre par date ne la reprend pas (dernière marque « poser », règle de 104)');
+end $$;
 reset role;
 select pg_temp.entrer(null, '');
 select set_config('app.par_ou', '', false);

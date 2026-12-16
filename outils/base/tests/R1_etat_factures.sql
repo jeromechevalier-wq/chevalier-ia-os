@@ -157,10 +157,10 @@ begin
   perform pg_temp.egal(pg_temp.nb('validations_ia', f), 0, 'R1.2 : sans proposition de l''IA, rien dans validations_ia (rien à juger)');
   perform pg_temp.egal(pg_temp.etat(f), 'a_valider/2/1/-', 'R1.2 : « aucun chantier » validé compte comme décidé');
   perform pg_temp.egal(pg_temp.mot(f), 'En cours', 'R1.1 : une case sur deux = En cours');
-  -- Point 5 de la relecture : l'agence se décide en acceptant ; jamais « Traitée » tant que la facture n'est pas acceptée.
+  -- Point 5 de la relecture : l'agence se décide en acceptant ; jamais « Traitée » PAR SES CASES tant que la facture n'est pas acceptée (une marque de l'ordre « toutes restantes », 109, le peut).
   perform pg_temp.egal(pg_temp.detail_de(format($q$select pg_temp.valider(%L, 'agence', %L)$q$, f, pg_temp.id('AG1'))), 'agence_par_acceptation',
     'R1.1 : l''agence ne se valide pas seule : elle se choisit en acceptant la facture');
-  perform pg_temp.egal(pg_temp.etat(f), 'a_valider/2/1/-', 'R1.1 : une facture à valider n''est jamais Traitée');
+  perform pg_temp.egal(pg_temp.etat(f), 'a_valider/2/1/-', 'R1.1 : une facture à valider n''est jamais Traitée par ses cases');
 end $$;
 do $$ begin perform public.decider_facture(pg_temp.id('R1-1'), 'accepter', pg_temp.id('AG1'), null, null, null, 'personne1@exemple.fr'); end $$;
 do $$
