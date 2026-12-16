@@ -4,11 +4,15 @@
 //   - v_negociations_totaux : les totaux par fournisseur et pour l'espace (fiche du fournisseur, case Dirigeant) ;
 //   - v_negociations_a_traiter : le compteur du menu (lit seulement les tables : rapide, relecture Fable C9) ;
 //   - v_resultats_decisions : l'historique des résultats notés (rien n'est effacé).
+// Et la vue légère de 106 : v_negociations_etats (l'état et les dates seulement, sans le surcoût), lue par les statuts des fournisseurs (statuts-fournisseurs.js) ;
+// sans elle, ils relisent v_negociations.
 // Vue absente (la base de l'espace n'a pas encore 048) : résultat vide, sans erreur (l'écran montre son cas vide). Une lecture tronquée lève une erreur.
 // La couche d'accès est chargée à la demande : ce fichier se teste par node avec un faux client (sans Firebase). Les écrans viennent dans la PR B.
 
 const acces = () => import('../../os/acces-base.js');
 export const VUE_NEGOCIATIONS = 'v_negociations';
+/** 106 (PERF1 · P3) : les douze colonnes d'état de v_negociations, mêmes lignes, sans le calcul du surcoût. */
+export const VUE_NEGOCIATIONS_ETATS = 'v_negociations_etats';
 export const VUE_NEGOCIATIONS_TOTAUX = 'v_negociations_totaux';
 export const VUE_NEGOCIATIONS_A_TRAITER = 'v_negociations_a_traiter';
 export const VUE_RESULTATS_DECISIONS = 'v_resultats_decisions';

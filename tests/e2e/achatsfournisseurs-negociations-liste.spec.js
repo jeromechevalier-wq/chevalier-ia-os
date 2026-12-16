@@ -29,7 +29,7 @@ const JOURNAL = [
   { id: 'j2', decision_id: 'd3', type: 'contact', ecrit_le: `${jour(-20)}T09:00:00Z` },
 ];
 
-/** `mode` : 'ok' | 'vide' (aucune négociation ni hausse) | 'panne', 'panne-discussions', 'panne-a-decider' (500) | 'absente' | 'retenue' (attend `window.__liberer()`) | 'sans-journal'. */
+/** `mode` : 'ok' | 'legere-absente' | 'legere-refusee' (P3 : la vue légère manque) | 'vide' (aucune négociation ni hausse) | 'panne', 'panne-discussions', 'panne-a-decider' (500) | 'absente' | 'retenue' (attend `window.__liberer()`) | 'sans-journal'. */
 async function poserBase(page, mode = 'ok') {
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   // Depuis le Kanban (07/12/2026), la vue « Négociations » s'ouvre en cartes : ces tests portent sur « Liste » (choix retenu de la personne). Le Kanban a son propre fichier.
@@ -57,7 +57,12 @@ async function poserBase(page, mode = 'ok') {
         if (vue === 'factures') return liste(factsDe([...fournisseurs, ...(m === 'deux-iban' ? [[...fournisseurs[0].slice(0, 3), fournisseurs[1][3]]] : [])].map(([fournisseur_id, nom, siren, iban]) => ({ fournisseur_id, nom, siren, iban, nb_factures: 2, derniere_facture_le: '2026-11-20T09:00:00Z', a_une_facture_acceptee: true, vu_seulement_sur_refusee: false, facture_a_confirmer: null, revoque_le: null, motif_revocation: null, confirme_pour_autre_siren: false, vu_chez_autre_siren: false }))));
         if (vue === 'fournisseurs') return liste(fournisseurs.map(([id, nom, siren]) => ({ id, siren, nom, statut: 'actif' })));
         if (['ibans_confirmes', 'etablissements_fournisseur', 'factures', 'v_td_fournisseurs_factures', 'v_hausses_surcout_fournisseurs'].includes(vue)) return liste([]);
-        if (vue === 'v_negociations') {
+        // 106 (P3) : la vue légère v_negociations_etats rend les mêmes lignes que v_negociations (mêmes pannes) ; `legere-absente` (404) et `legere-refusee` (403, porte
+        // plus ancienne) : seule la vue légère manque, l'écran relit v_negociations. Chaque lecture est comptée dans window.__lectures.
+        if (vue === 'v_negociations' || vue === 'v_negociations_etats') {
+          window.__lectures = { ...(window.__lectures ?? {}), [vue]: (window.__lectures?.[vue] ?? 0) + 1 };
+          if (vue === 'v_negociations_etats' && m === 'legere-absente') return rep(404, { code: 'relation_inconnue', message: 'relation inconnue' });
+          if (vue === 'v_negociations_etats' && m === 'legere-refusee') return rep(403, { code: 'lecture_refusee', message: 'Lecture refusée.' });
           if (m === 'absente') return rep(404, { code: 'relation_inconnue', message: 'relation inconnue' });
           if (m === 'panne') return panne();
           if (m === 'retenue') await barriere;
@@ -225,6 +230,43 @@ test('N6-coherence A15-2 : le chiffre du menu = le nombre de lignes de la liste 
   await page.locator('th[data-colonne="negociation"] button.tri').click();
   await expect.poll(async () => (await noms(page))[2]).toBe('Fournisseur de test A');
 });
+
+// PERF1 · P3 (106) : la vue légère des négociations. Mêmes chiffres et mêmes pastilles qu'avant, qu'elle soit là ou non ; sans chronomètre.
+const lectures = (page) => page.evaluate(() => window.__lectures ?? {});
+async function memeEcran(page) {
+  await expect(lignes(page)).toHaveCount(5);
+  await expect(chiffreMenu(page)).toContainText('3');
+  await expect(statuts(page, 'f-a')).toHaveText(['1 à décider', '1 à négocier', '1 en négociation']);
+  await expect(statuts(page, 'f-b')).toHaveText(['1 à négocier']);
+  await expect(statuts(page, 'f-c')).toHaveText(['1 terminé']);
+  await expect(statuts(page, 'f-d')).toHaveText(['1 à décider']);
+  await expect(page.locator('[role="alert"], .bandeau-erreur, [data-role="erreur"]')).toHaveCount(0);
+}
+// La liste « Fournisseurs » montre la colonne « Négociations » (ses statuts) ; le menu, le chiffre « Négociations ». La même lecture sert les deux.
+const ouvrirNegociationsAvecStatuts = (page) => ouvrir(page, MENU_FOURN);
+
+test('P3.1 vue légère présente : même chiffre « Négociations » au menu, mêmes statuts ; v_negociations n’est pas lue', async ({ page }) => {
+  await poserBase(page);
+  await ouvrirNegociationsAvecStatuts(page);
+  await memeEcran(page);
+  const l = await lectures(page);
+  expect(l.v_negociations_etats).toBeGreaterThan(0);
+  expect(l.v_negociations ?? 0).toBe(0);
+  await capturer(page, 'P3-1-vue-legere-presente');
+});
+
+for (const [mode, cas] of [['legere-absente', 'absente (404)'], ['legere-refusee', 'pas encore ouverte (403)']]) {
+  test(`P3.3 vue légère ${cas} : même écran, aucun message d’erreur, v_negociations relue`, async ({ page }) => {
+    await poserBase(page, mode);
+    await ouvrirNegociationsAvecStatuts(page);
+    await memeEcran(page);
+    const l = await lectures(page);
+    expect(l.v_negociations_etats).toBeGreaterThan(0);
+    expect(l.v_negociations).toBeGreaterThan(0);
+    await expect(page.getByText('Reconnecte-toi')).toHaveCount(0);
+    if (mode === 'legere-absente') await capturer(page, 'P3-3-vue-legere-absente');
+  });
+}
 
 test('N7-menu : « Négociations » seule sur la liste filtrée, « Fournisseurs » seule sur la liste ; l’ancien écran n’a plus d’entrée', async ({ page }) => {
   await poserBase(page);

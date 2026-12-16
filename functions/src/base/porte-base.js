@@ -141,6 +141,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // le compteur du menu (v_negociations_a_traiter : il ne lit que les deux tables), les totaux par fournisseur et de tout l'espace, et l'historique des résultats
   // (sauvegarde du module). La table resultats_decisions n'est JAMAIS lue en direct. Lues par achatscommun/negociations-donnees.js.
   'v_negociations', 'v_negociations_a_traiter', 'v_negociations_totaux', 'v_resultats_decisions',
+  // 106 (PERF1 · P3, 15/12/2026) : la vue légère des négociations (état et dates, sans le surcoût), lue par les statuts des fournisseurs et le chiffre « Négociations »
+  // du menu (achatscommun/statuts-fournisseurs.js) ; sans elle (pas encore installée), l'écran relit v_negociations. Jamais pour l'assistant.
+  'v_negociations_etats',
   // 049 (idée 33, 01/12/2026) : le surcoût sur un an par fournisseur (colonne « Surcoût sur un an » des Fournisseurs) et mois par mois (bloc « Payé en trop,
   // mois par mois » de la fiche). Lues par achatscommun/surcout-fournisseurs-donnees.js.
   'v_hausses_surcout_fournisseurs', 'v_hausses_surcout_mois',
