@@ -23,6 +23,8 @@ const ECRANS = [
   'js/modules/achatsfournisseurs/ecran.js',
   // Devis 0.2.0 (PR 3a, 28/11/2026) : Catalogue lu dans la base, vues Liste | Archives
   'js/modules/devisbase/ecran.js',
+  // Trésorerie, Échéancier (PR C, 16/12/2026) : barre commune, titre « <vue> ▾ », sans boutons de vue
+  'js/modules/tresorerie/ecran-tableau.js',
 ];
 
 test('les écrans de liste n\'écrivent pas leur recherche à la main (type search)', () => {
@@ -114,4 +116,20 @@ test('P2.20 (suite) les fichiers de la PR : imports permis, aucune adresse, aucu
     assert.doesNotMatch(lire(chemin), /\bfetch\s*\(|pilotage/i, chemin);
     assert.doesNotMatch(code, /essai/i, chemin);
   }
+});
+
+// PR C (Trésorerie, 16/12/2026) : une vue peut porter un rond de couleur avec son nombre et un ⓘ ; sans ces options, les entrées des Achats sont celles d'avant.
+test('C2 boutonVue sait dessiner un rond (nombre dedans, texte lu, couleurs du thème) et un ⓘ, sans rien changer aux vues sans rond', () => {
+  const src = lire('js/modules/crm/barre-liste.js');
+  assert.match(src, /export function rondDeVue\(rond\)/);
+  assert.match(src, /\['rouge', 'orange', 'gris'\]\.includes\(rond\.couleur\)/, 'seulement trois couleurs');
+  assert.match(src, /class: 'sr-only' \}, ` \$\{rond\.texte \?\? rond\.nombre\}`/, 'le texte lu (« 3 à traiter ») accompagne la couleur');
+  assert.match(src, /const riche = g\.vues\.some\(\(v\) => v\.lisible !== false && !\(v\.retirable && surRetirer\) && \(v\.rond \|\| v\.info\)\);/, 'un groupe est « riche » seulement si une de ses vues a un rond ou un ⓘ');
+  assert.match(src, /\} else if \(riche\) \{/, 'branche à part : un groupe sans rond ni ⓘ (Achats) garde l\'entrée d\'avant');
+  assert.match(src, /class: 'menu-vue-case-rond'/, 'case fixe du rond');
+  assert.match(src, /class: 'menu-vue-case-info'/, 'case fixe du ⓘ');
+  assert.match(src, /items\.push\(\{ libelle: v\.nom, nombre: v\.nombre, icone: v\.id === courante \? 'check' : null, action: \(\) => surChoix\(v\.id\) \}\);/, 'entrée des Achats inchangée');
+  const css = lire('css/crm.css');
+  for (const c of ['rouge', 'orange', 'gris']) assert.match(css, new RegExp(`\\.menu-vue-rond--${c} \\{ background: var\\(--`), `rond ${c} : une variable du thème, jamais une couleur en dur`);
+  assert.doesNotMatch(css.slice(css.indexOf('.menu-vue-riche')), /^\.menu-vue-rond[^\n]*#[0-9a-f]{3,8}/im, 'aucune couleur en dur');
 });

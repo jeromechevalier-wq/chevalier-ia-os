@@ -741,6 +741,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/etat.js',
     'js/modules/achatscommun/fenetre-action.js',
     'js/modules/achatscommun/graphique.js',
+    'js/modules/achatscommun/preferences-listes-ecran.js',
+    'js/modules/achatscommun/preferences-listes.js',
     'js/modules/tresorerie/acces.js',
     'js/modules/tresorerie/donnees.js',
     'js/modules/tresorerie/ecran-prevision.js',

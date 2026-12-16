@@ -227,8 +227,9 @@ test('T-PR5.22 une dépense arrêtée se lit seulement ; le menu et le tableau m
   await expect(fenetre(page).getByRole('button', { name: 'Enregistrer' })).toHaveCount(0);
   await fenetre(page).getByRole('button', { name: 'Fermer' }).first().click();
   await page.locator('[data-role="retour"]').click();
-  await expect(page.locator('[data-role="lien-societes"]')).toBeVisible();
-  await expect(page.locator('[data-role="lien-repetitions"]')).toBeVisible();
-  await page.locator('[data-role="lien-societes"]').click();
+  // PR C : le retour mène au tableau ; les liens « Sociétés » et « Répétitions » du titre sont retirés (ils sont dans le menu de gauche, PR A) : on passe par l'adresse.
+  await expect(page.locator('.page-tresorerie [data-action="ouvrir-vues"]')).toBeVisible();
+  await expect(page.locator('[data-role="lien-societes"], [data-role="lien-repetitions"]')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/tresorerie/societes'; });
   await expect(page.locator('[data-ecran="societes"]')).toBeVisible();
 });

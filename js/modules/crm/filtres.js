@@ -1,7 +1,7 @@
 // Barre de recherche et de filtres des listes (personnes, organisations, affaires) : champ de recherche,
 // fenêtre de filtres combinables, pastilles supprimables, filtres enregistrés.
 import { h, icone, remplir, dialogue, champIntelligent } from '../../os/ui.js';
-import { champRecherche as champDeRecherche } from './barre-liste.js';
+import { champRecherche as champDeRecherche, boutonFiltres } from './barre-liste.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, groupeOuiNon, amenerGroupe } from '../../os/filtres-colonnes.js';
 import * as D from './donnees.js';
@@ -185,18 +185,8 @@ function ouvrirFenetreFiltres(liste, criteres, enregistrer = null) {
   return fenetreFiltres({ controles: controles(liste, c.tests), criteres: c, effacer: () => ({ ...L.criteresComplets(liste, { recherche: c.recherche }) }), enregistrer });
 }
 
-/**
- * Bouton « Filtres » commun à toutes les listes et à l'historique des fiches : icône entonnoir, texte « Filtres », pastille de compte
- * quand des filtres sont posés. `majCompte(n)` met la pastille à jour ; `petit` donne la version compacte (titre d'un bloc).
- */
-export function boutonFiltres({ auClic, petit = false }) {
-  const element = h('button', { type: 'button', class: `bouton bouton-secondaire${petit ? ' bouton-petit' : ''}`, 'data-action': 'filtres', onclick: auClic });
-  function majCompte(n = 0) {
-    remplir(element, icone('funnel', { taille: 16 }), 'Filtres', n ? h('span', { class: 'compteur-filtres' }, String(n)) : null);
-  }
-  majCompte(0);
-  return { element, majCompte };
-}
+// Le bouton « Filtres » vit dans la barre commune des listes (barre-liste.js, PR C du 16/12/2026 : la Trésorerie s'en sert sans charger ce fichier) ; ré-exporté ici pour les écrans d'avant.
+export { boutonFiltres };
 
 /**
  * Barre de filtres d'une liste.

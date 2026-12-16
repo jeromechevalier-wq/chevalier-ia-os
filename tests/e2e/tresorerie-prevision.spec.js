@@ -1,4 +1,4 @@
-// Module Trésorerie, PR 6 : l'onglet « PRÉVISION » (renommé « SOLDE À VENIR » le 16/12/2026 ; solde saisi, solde calculé, graphique par semaine).
+// Module Trésorerie, PR 6 : l'onglet « PRÉVISION » (renommé « SOLDE À VENIR » le 16/12/2026, devenu la page « Solde à venir » avec la PR C ; solde saisi, solde calculé, graphique par semaine).
 // 16/12/2026 (PR « Trésorerie A ») : la zone a la mise en page « graphique d'abord » (saisie dans la bande, détail du calcul replié). `ouvrir` DÉPLIE la saisie et le détail du calcul
 // (`deplier`, vrai par défaut) : chaque critère de la PR 6 se vérifie inchangé, une fois déplié. Les critères de la nouvelle page : tests/e2e/tresorerie-solde-a-venir.spec.js. Un test par critère du brief (T-PR6.<n>, brief 06) et une capture par critère visible, à comparer
 // aux dessins 4 (les deux cases) et 7 (le compte semaine par semaine). Ordinateur seulement. Aucun réseau réel : la porte est un faux réseau (tests/e2e/_tresorerie-faux.js) dont la réponse de la
@@ -54,35 +54,39 @@ async function ouvrir(page, { lignes = JEU_7(), saisie = SAISIE(), sombre = fals
   await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, sombre ? 'sombre' : 'clair');   // le thème de l'application (bouton de la coque)
   await expect(page.locator('[data-module="tresorerie"] [data-role="corps"] table, [data-module="tresorerie"] [data-etat="erreur"], [data-module="tresorerie"] [data-role="tresorerie-acces"]').first()).toBeVisible();
   if (onglet) {
-    await page.locator('[data-role="onglet-prevision"]').click();
+    await allerAuSolde(page);
     await expect(page.locator('[data-role="prevision"] [data-role="bloc-saisie"], [data-role="prevision"] [data-etat="erreur"], [data-role="prevision"] [data-role="tresorerie-acces"], [data-role="prevision"] [data-etat="chargement"]').first()).toBeVisible();
     if (deplie && !options.previsionEnAttente) await deplier(page);
   }
+}
+/** PR C : l'onglet de la prévision est retiré de l'Échéancier ; la prévision est la page « Solde à venir » (PR A), à l'adresse #/tresorerie/prevision. */
+async function allerAuSolde(page) {
+  await page.evaluate(() => { location.hash = '#/tresorerie/prevision'; });
+  await expect(page.locator('[data-ecran="solde"]')).toBeVisible();
+}
+/** Retour à l'Échéancier (avant : un clic sur l'onglet du mois courant). */
+async function allerAuTableau(page) {
+  await page.evaluate(() => { location.hash = '#/tresorerie/tableau'; });
 }
 const graphiquePret = (page) => expect(zone(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
 const ecrits = (page) => page.evaluate(() => window.__saisies ?? []);
 
 // ————— T-PR6.1 l'onglet —————
-test('T-PR6.1 l\'onglet « PRÉVISION » est un vrai onglet (plus grisé) : il remplace le tableau, ses boutons et ses totaux ; un onglet de mois ramène le tableau', async ({ page }) => {
+// PR C (16/12/2026) : plus d'onglet au bout des mois ; la prévision a sa page (« Solde à venir », menu de gauche, PR A). Ce test prouvait que la prévision remplace le tableau et qu'on
+// revient au tableau : il le prouve maintenant entre les deux pages.
+test('T-PR6.1 la prévision n\'est plus un onglet de l\'Échéancier : c\'est la page « Solde à venir », sans le tableau ; l\'Échéancier se rouvre avec son tableau', async ({ page }) => {
   await ouvrir(page, { onglet: false });
-  const onglet = page.locator('[data-role="onglet-prevision"]');
-  await expect(onglet).toHaveText('SOLDE À VENIR');
-  await expect(onglet).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(page.locator('[data-role="filtres"]')).toBeVisible();
-  await onglet.click();
-  await expect(onglet).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-role="onglet-prevision"]')).toHaveCount(0);
+  await allerAuSolde(page);
   await expect(zone(page).locator('[data-role="bloc-saisie"]')).toBeVisible();
   await deplier(page);
   await expect(zone(page).locator('[data-role="bloc-calcul"]')).toBeVisible();
   await expect(zone(page).locator('[data-role="bloc-semaines"]')).toBeVisible();
-  await expect(page.locator('[data-role="filtres"]')).toHaveCount(0);
   await expect(page.locator('table.tableau-tresorerie')).toHaveCount(0);
-  await expect(page.locator('.tresorerie-onglet.actif')).toHaveCount(1);
-  await expect(page.locator('.tresorerie-onglet.actif')).toHaveText('SOLDE À VENIR');
-  await page.locator('.tresorerie-onglet.courant').click();
+  await allerAuTableau(page);
   await expect(page.locator('table.tableau-tresorerie')).toBeVisible();
   await expect(zone(page)).toHaveCount(0);
-  await expect(page.locator('[data-role="excel"]')).toBeEnabled();   // PR 7 : « Excel » est prêt (plus grisé)
+  await expect(page.locator('[data-role="excel"]')).toBeEnabled();   // PR 7 : l'export est prêt (plus grisé)
 });
 
 // ————— T-PR6.2 deux cases bien séparées —————
@@ -418,9 +422,12 @@ test('T-PR6.14 les chiffres de la Prévision sont ceux du tableau : « Encore à
   const euros = (t) => Number(n(t).replace(/[^\d,-]/g, '').replace(',', '.'));
   const totalOnglet = euros(await page.locator('[data-role="total-a-payer"] strong').textContent());
   const recevoirOnglet = euros(await page.locator('[data-role="total-a-recevoir"] strong').textContent());
-  const sansDate = euros(await page.locator('[data-bouton="sans_date"] .tresorerie-filtre-total').textContent());
-  expect(sansDate, 'le bouton « Sans date » compte la ligne sans date').toBe(50);
-  await page.locator('[data-role="onglet-prevision"]').click();
+  // PR C : le montant de « Sans date » se lit dans la liste des vues (« Tout ▾ ») ; il ne compte que la part à payer.
+  await page.locator('[data-action="ouvrir-vues"]').click();
+  const sansDate = euros(await page.locator('#menu-vues [data-vue="sans_date"] .menu-pop-nombre').textContent());
+  await page.keyboard.press('Escape');
+  expect(sansDate, 'la vue « Sans date » compte la ligne sans date').toBe(50);
+  await allerAuSolde(page);
   await expect(zone(page).locator('[data-role="bloc-saisie"]')).toBeVisible();
   await deplier(page);
   const aPayer = Math.abs(euros(await calcule(page, 'a-payer').textContent()));
@@ -438,13 +445,12 @@ test('T-PR6.14 les chiffres de la Prévision sont ceux du tableau : « Encore à
 });
 
 // ————— T-PR6.15 erreurs de lecture —————
-test('T-PR6.15 la prévision ne se lit pas : message et « Réessayer », le tableau et les autres onglets restent utilisables', ATTENDUES, async ({ page }) => {
+test('T-PR6.15 la prévision ne se lit pas : message et « Réessayer », l\'Échéancier reste utilisable', ATTENDUES, async ({ page }) => {
   await ouvrir(page, { refusPrevision: { statut: 503, code: 'base_injoignable', message: 'La base a un souci, réessaie dans un instant.' } });
   await expect(zone(page).locator('[data-etat="erreur"]')).toContainText('La base a un souci, réessaie dans un instant.');
   await expect(zone(page).locator('[data-action="reessayer"]')).toBeVisible();
-  await expect(page.locator('.tresorerie-onglet[data-mois]').first()).toBeVisible();
   await capturer(page, 'P15-erreur-de-lecture-clair');
-  await page.locator('.tresorerie-onglet.courant').click();
+  await allerAuTableau(page);
   await expect(page.locator('table.tableau-tresorerie')).toBeVisible();
 });
 
@@ -473,9 +479,9 @@ test('T-PR6.16 pendant la lecture : « Chargement de la prévision… » ; puis 
   await expect(zone(page).locator('[data-role="bloc-saisie"]')).toBeVisible();
 });
 
-test('T-PR6.16 la réponse tardive d\'un écran quitté est ignorée : on change d\'onglet pendant la lecture, rien ne s\'affiche ni ne casse', async ({ page }) => {
+test('T-PR6.16 la réponse tardive d\'un écran quitté est ignorée : on retourne à l\'Échéancier pendant la lecture, rien ne s\'affiche ni ne casse', async ({ page }) => {
   await ouvrir(page, { previsionEnAttente: true });
-  await page.locator('.tresorerie-onglet.courant').click();
+  await allerAuTableau(page);
   await expect(page.locator('table.tableau-tresorerie')).toBeVisible();
   await page.evaluate(() => window.__libererPrevision());
   await expect(zone(page)).toHaveCount(0);
@@ -483,16 +489,16 @@ test('T-PR6.16 la réponse tardive d\'un écran quitté est ignorée : on change
 });
 
 // ————— T-PR6.17 on y revient —————
-test('T-PR6.17 on va aux Sociétés puis on revient : l\'onglet PRÉVISION est toujours ouvert et la prévision est relue', async ({ page }) => {
+test('T-PR6.17 on va aux Sociétés puis on revient (retour du navigateur) : la page « Solde à venir » est rouverte et la prévision est relue', async ({ page }) => {
   await ouvrir(page);
   await graphiquePret(page);
   const avant = await page.evaluate(() => window.__lecturesPrevision);
   expect(avant).toBe(1);
-  await page.locator('[data-role="lien-societes"]').click();
+  await page.evaluate(() => { location.hash = '#/tresorerie/societes'; });   // PR C : plus de lien « Sociétés » dans le titre (menu de gauche, PR A)
   await expect(page.locator('[data-ecran="societes"]')).toBeVisible();
-  await page.locator('[data-role="retour"]').click();
+  await page.goBack();
   await expect(zone(page).locator('[data-role="bloc-semaines"]')).toBeVisible();   // 16/12/2026 : le détail du calcul est replié à chaque ouverture ; le compte semaine par semaine est toujours là
-  await expect(page.locator('[data-role="onglet-prevision"]')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('[data-ecran="solde"]')).toBeVisible();
   await graphiquePret(page);
   expect(await page.evaluate(() => window.__lecturesPrevision)).toBe(2);
 });

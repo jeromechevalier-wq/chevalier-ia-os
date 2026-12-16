@@ -353,7 +353,7 @@ describe('T1.L l\'écran envoie `complet` seulement depuis la section « Sauvega
   test('T1.L5 le bouton de la section « Sauvegarde » demande `complet: true`, le bouton « Excel » du tableau non', () => {
     const src = readFileSync(new URL('../js/modules/tresorerie/export-excel.js', import.meta.url), 'utf8');
     const section = src.slice(src.indexOf('export function reglagesSauvegarde'));
-    const barre = src.slice(src.indexOf('export function boutonExcel'), src.indexOf('export function reglagesSauvegarde'));
+    const barre = src.slice(src.indexOf('export function boutonFichierExcel'), src.indexOf('export function reglagesSauvegarde'));
     assert.match(section, /exporterExcel\(\{ complet: true,/);
     assert.doesNotMatch(barre, /complet/);
   });

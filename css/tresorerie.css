@@ -39,68 +39,46 @@ html body .tresorerie-fenetre .tresorerie-feuille-zone > .feuille-excel-cadre, h
 .tresorerie-feuille-zone--vide > .feuille-excel-cadre { flex: 0 0 auto; }   /* un filtre qui vide la liste : les titres (et l'entonnoir) restent, « Rien ici » prend la place dessous */
 .tresorerie-feuille-zone > .etat-vide { flex: 1 1 auto; display: flex; align-items: center; justify-content: center; margin: 0; border-radius: 0; background: var(--feuille-fond); color: var(--feuille-texte); border: 0; border-top: 1px solid var(--feuille-trait); }
 .tresorerie-feuille-zone > .etat-vide * { color: var(--feuille-texte); }
-.tresorerie-fenetre .tresorerie-titre-vue { margin: 0; padding: var(--esp-2) var(--esp-4); background: var(--feuille-fond); border-top: 1px solid var(--feuille-trait); font-size: var(--fs-menu); line-height: 1.4; font-weight: var(--poids-moyen); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* La place de la barre de défilement de la page est toujours réservée sur la Trésorerie : avec ou sans barre, rien ne glisse en travers (16/12/2026). */
 html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 
-/* La barre des filtres (16/12/2026, dessin validé par l'utilisateur « Les boutons de filtre de la Trésorerie ») : de VRAIS boutons, tous de la MÊME largeur, plus de titre « Filtrer ».
-   Chaque bouton : bord gris de 1 px, petite ombre dessous, fond blanc en clair (« panneau » de l'appli en sombre : la barre et ses boutons suivent le thème), coin comme les autres boutons de
-   l'appli. Le choisi : jaune (accent de l'appli), enfoncé (ombre intérieure), « ✓ » sur la ligne du montant. Un trait sépare les 3 vues des 5 familles. La largeur est FIXE : choisir un bouton
-   ne change ni sa taille ni la place des autres. Le mot peut se couper (« … »), le nombre jamais. Police normale de l'appli (celle du dessin). Les 8 boutons tiennent sur UNE ligne dès
-   1280 px de fenêtre AVEC le menu latéral ouvert (mesuré le 16/12/2026 : barre de 969 px, boutons 8 × 108 px + traits et espaces = 895 px) ; plus étroit, ils passent à la ligne proprement.
-   L'étiquette « Réglé par : … ✕ » prend la place qui reste sur la MÊME ligne et se coupe avec « … » (texte complet au survol) : elle n'ajoute jamais de ligne. */
-.tresorerie-barre-filtrer { --tresorerie-largeur-filtre: 108px; display: flex; flex-wrap: nowrap; align-items: center; gap: var(--esp-2); padding: var(--esp-2); min-width: 0;
-  background: var(--panneau2); color: var(--texte); font-family: var(--police-texte); border-bottom: 1px solid var(--bordure); }
-.tresorerie-filtres { display: flex; flex: 0 1 auto; flex-wrap: wrap; align-items: stretch; gap: var(--esp-1); min-width: 0; }
-.tresorerie-filtres-trait { flex: none; align-self: stretch; width: 1px; margin: var(--esp-1); background: var(--bordure-champ); }
-.tresorerie-filtre { flex: none; box-sizing: border-box; width: var(--tresorerie-largeur-filtre); min-height: 48px; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 2px;
-  padding: var(--esp-2); border: 1px solid var(--bordure-champ); border-radius: var(--rayon-petit); background: var(--panneau); color: var(--texte);
-  box-shadow: 0 1px 2px var(--feuille-ombre-enfonce); font: inherit; font-size: var(--fs-texte); line-height: 1.25; cursor: pointer; text-align: left; overflow: hidden; }
-.tresorerie-filtre:hover { border-color: var(--texte2); }
-.tresorerie-filtre:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
-.tresorerie-filtre-libelle { display: flex; align-items: center; gap: 2px; min-width: 0; white-space: nowrap; font-weight: var(--poids-normal); }
-.tresorerie-filtre-libelle .tresorerie-mot-fixe { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tresorerie-filtre-libelle > svg, .tresorerie-filtre-libelle > .tresorerie-urgent { flex: none; }
-.tresorerie-filtre-nombre { flex: none; font-variant-numeric: tabular-nums; }
-.tresorerie-filtre-total { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--texte2); font-size: var(--fs-petit); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tresorerie-filtre-montant { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.tresorerie-filtre-retard-oui .tresorerie-filtre-libelle, .tresorerie-filtre-retard-oui .tresorerie-filtre-total { color: var(--retard); }
-.tresorerie-filtre.actif { background: var(--accent); border-color: var(--accent-trait); color: var(--sur-accent); box-shadow: inset 0 2px 4px var(--feuille-ombre-enfonce); }
-.tresorerie-filtre.actif .tresorerie-filtre-total, .tresorerie-filtre.actif .tresorerie-filtre-libelle { color: var(--sur-accent); }
-.tresorerie-filtre-coche { display: inline-flex; flex: none; }
+/* PR C (16/12/2026, dessin validé « écran complet ») : la barre des listes de l'appli (titre « <vue> ▾ », phrase dessous, recherche et « Filtres », à droite « ⬇ <fichier>.xlsx » et « + Ajouter ▾ »)
+   remplace le titre « Trésorerie », ses boutons et la rangée des 8 boutons de filtre. Elle est dans le thème (pas dans la fenêtre Excel). Rien de couleur écrit en dur. */
+.tresorerie-tete .tresorerie-sous-titre { margin: var(--esp-1) 0 0; }
+.tresorerie-tete .tresorerie-sous-titre .valeur-manquante { color: inherit; }
+.tresorerie-tete .page-actions .bouton[aria-busy="true"] { opacity: .6; cursor: progress; }
+.tresorerie-barre > .barre-filtres { flex: 1 1 auto; }
+/* La ligne sous la recherche : les pastilles des filtres de colonne à gauche, la légende des couleurs ; hauteur FIXE (celle d'une pastille), qu'il y ait des filtres ou non. */
+.tresorerie-zone-pastilles { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--esp-4); min-height: 34px; margin-top: var(--esp-2); }
+.tresorerie-zone-pastilles > .tresorerie-pastilles { flex: 0 1 auto; }
+.tresorerie-zone-pastilles > .tresorerie-legende { flex: none; flex-wrap: nowrap; white-space: nowrap; }
+.tresorerie-zone-pastilles > .tresorerie-pastilles + .tresorerie-legende { margin-left: auto; }
 /* Onglets des mois : le mot réserve la largeur de sa version en gras (copie invisible, sans hauteur) : l'onglet choisi, en gras, ne s'élargit jamais. */
 .tresorerie-mot-fixe { display: inline-flex; flex-direction: column; align-items: flex-start; }
 .tresorerie-mot-fixe::after { content: attr(data-texte); font-weight: var(--poids-fort, 700); height: 0; overflow: hidden; visibility: hidden; pointer-events: none; user-select: none; white-space: nowrap; }
 .tresorerie-onglet .tresorerie-mot-fixe { align-items: center; }
-.tresorerie-filtre .tresorerie-mot-fixe { display: inline; }
-.tresorerie-filtre .tresorerie-mot-fixe::after { content: none; }
 
 /* Signe « urgent » (le mot est lu par les lecteurs d'écran). */
 .tresorerie-urgent { display: inline-flex; align-items: center; margin-left: var(--esp-2); color: var(--attention); }
-.tresorerie-filtre .tresorerie-urgent { margin-left: 0; color: var(--attention); }
-.tresorerie-filtre.actif .tresorerie-urgent { color: var(--sur-accent); }
 
-/* Filtre de colonne actif : étiquette retirable au bout de la barre « Filtrer » (« Réglé par : VIR ✕ »). */
-/* A14 : une pastille par colonne filtrée, au bout de la rangée, sur UNE ligne (jamais à la ligne : regroupées en « N filtres ▾ » sinon) ; un texte long est coupé avec « … » (entier au survol). */
-/* La zone des pastilles prend la place qui reste au bout de la rangée (base 0 : elle ne fait jamais passer la rangée à la ligne) ; une pastille trop longue se coupe avec « … » jusqu'à 7em ;
-   en dessous, l'écran les regroupe en « N filtres ▾ » (ecran-tableau.js, `verifierPastilles`). */
-.tresorerie-pastilles { position: relative; flex: 1 1 0; display: flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: var(--esp-2); min-width: 0; }
+/* A14 : une pastille par colonne filtrée (« Réglé par : VIR ✕ »), sur UNE ligne (jamais à la ligne : regroupées en « N filtres ▾ » sinon) ; un texte long est coupé avec « … » (entier au survol).
+   PR C : la ligne des pastilles est l'emplacement « pastilles » de la barre commune, sous la recherche ; une pastille trop longue se coupe avec « … » jusqu'à 7em ; en dessous, l'écran les
+   regroupe en « N filtres ▾ » (ecran-tableau.js, `verifierPastilles`). */
+.tresorerie-pastilles { position: relative; display: flex; flex-wrap: nowrap; justify-content: flex-start; align-items: center; gap: var(--esp-2); min-width: 0; }
 .tresorerie-pastilles > .tresorerie-pastille-filtre { flex: 0 1 auto; min-width: 7em; }
 .tresorerie-pastilles--regroupees > .tresorerie-pastille-filtre { flex: none; min-width: 0; }
-.tresorerie-pastilles:not(.tresorerie-pastilles--regroupees) { overflow: hidden; padding: 3px 2px; }   /* jamais par-dessus les gros boutons, même le temps d'un dessin */
+.tresorerie-pastilles:not(.tresorerie-pastilles--regroupees) { overflow: hidden; padding: 3px 2px; }   /* jamais par-dessus la ligne voisine, même le temps d'un dessin */
 .tresorerie-pastille-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tresorerie-tout-effacer { flex: none; white-space: nowrap; font-size: var(--fs-petit); }
-.tresorerie-liste-filtres { position: absolute; top: calc(100% + 4px); right: 0; z-index: 70; display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); min-width: 16em; padding: var(--esp-3);
+.tresorerie-liste-filtres { position: absolute; top: calc(100% + 4px); left: 0; z-index: 70; display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); min-width: 16em; padding: var(--esp-3);
   border: 1px solid var(--bordure-forte); border-radius: var(--rayon-carte); background: var(--panneau); color: var(--texte); box-shadow: var(--ombre); }
 .tresorerie-liste-filtres .tresorerie-pastille-texte { max-width: 30em; }
-.tresorerie-compte { font-weight: var(--poids-normal); }
 .tresorerie-impression-seulement { display: none; }
 .tresorerie-pastille-filtre { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 2px var(--esp-3); border: 1px solid var(--feuille-trait-fort); border-radius: 999px; background: var(--feuille-filtre-actif); color: var(--feuille-texte); font: inherit; font-size: var(--fs-petit); white-space: nowrap; cursor: pointer; }
 .tresorerie-pastille-filtre:hover { background: var(--feuille-fond); }
 .tresorerie-pastille-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .tresorerie-pastille-filtre > svg { flex: none; }
 .tresorerie-pastille-filtre:focus-visible { outline: 2px solid var(--feuille-texte); outline-offset: 1px; }
-.tresorerie-titre-vue { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
 
 /* La légende des couleurs des lignes, au-dessus de la feuille : pastilles aux couleurs de la feuille (fixes), texte dans le thème. */
 .tresorerie-legende { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-6); margin: 0; padding: 0; list-style: none; color: var(--texte2); font-size: var(--fs-petit); }
@@ -108,9 +86,16 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-legende-pastille { display: inline-block; width: 14px; height: 12px; border: 1px solid var(--feuille-trait-fort); }
 .tresorerie-legende-element[data-etat="impaye"] { font-style: italic; }
 
-/* La barre d'état, tout en bas de la fenêtre : « Retirées » et le nombre de lignes à gauche, les totaux à droite. */
-.tresorerie-barre-etat { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--esp-2) var(--esp-6); padding: 2px var(--esp-4); border-top: 1px solid var(--feuille-trait); font-size: var(--fs-petit); }
-.tresorerie-barre-etat-gauche { display: inline-flex; align-items: baseline; gap: var(--esp-6); }
+/* La barre d'état, tout en bas de la fenêtre : « Retirées », la copie de secours (PR C : elle quitte le titre) et le nombre de lignes à gauche, les totaux à droite. Sur UNE ligne (1280 px, menu
+   ouvert) : seul le texte de la copie se coupe avec « … » (complet au survol) ; les trois totaux ne sont jamais coupés. */
+.tresorerie-barre-etat { display: flex; flex-wrap: nowrap; align-items: baseline; justify-content: space-between; gap: var(--esp-2) var(--esp-6); padding: 2px var(--esp-4); border-top: 1px solid var(--feuille-trait); font-size: var(--fs-petit); }
+.tresorerie-barre-etat-gauche { display: inline-flex; flex: 1 1 auto; align-items: baseline; gap: var(--esp-6); min-width: 0; }
+.tresorerie-barre-etat-gauche > * { flex: none; }
+.tresorerie-barre-etat .tresorerie-copie { flex: 0 1 auto; display: inline-flex; align-items: baseline; gap: var(--esp-2); min-width: 0; margin: 0; color: var(--feuille-texte2); font-size: inherit; }
+.tresorerie-copie-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tresorerie-barre-etat .tresorerie-copie > :not(.tresorerie-copie-texte) { flex: none; }
+/* Dans la barre d'état (couleurs de la feuille, les mêmes en clair et en sombre), le ⓘ et le « – » de la copie prennent le gris de la feuille, pas celui du thème (illisible en sombre). */
+.tresorerie-barre-etat .tresorerie-copie .bouton-info, .tresorerie-barre-etat .tresorerie-copie .valeur-manquante { color: var(--feuille-texte2); }
 .tresorerie-nb-lignes { color: var(--feuille-texte2); }
 .tresorerie-retard-impression { display: none; }
 /* Tableau façon Excel (feuille commune du 15/12/2026 : js/os/feuille-excel.js et css/feuille-excel.css) : fond blanc TOUJOURS, quadrillage gris fin, police d'Excel, lignes serrées ; rien ne se tape.
@@ -169,7 +154,7 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-th-filtre { overflow: visible; }
 
 /* Totaux de l'onglet (à droite de la barre d'état) : trois totaux, et « Délégation » cliquable. */
-.tresorerie-pied { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--esp-2) var(--esp-6); margin-left: auto; }
+.tresorerie-pied { display: flex; flex: none; flex-wrap: nowrap; align-items: baseline; gap: var(--esp-2) var(--esp-6); margin-left: auto; }
 .tresorerie-pied-titre { color: var(--feuille-texte2); }
 .tresorerie-total { background: none; border: 0; padding: 0; color: var(--feuille-texte); font: inherit; white-space: nowrap; }
 .tresorerie-total-delegation { cursor: pointer; text-decoration: underline; text-decoration-color: var(--feuille-lien-trait); text-underline-offset: 3px; }
@@ -189,7 +174,8 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-onglet:hover { background: var(--feuille-chrome-fonce); }
 .tresorerie-onglet.actif { background: var(--feuille-fond); border-top-color: var(--feuille-fond); font-weight: var(--poids-fort, 700); box-shadow: inset 0 -2px 0 var(--feuille-orange-clair); }
 .tresorerie-onglet.courant:not(.actif) { text-decoration: underline; text-decoration-color: var(--feuille-orange-clair); text-underline-offset: 3px; }
-.tresorerie-onglet-prevision { color: var(--feuille-bleu); font-weight: var(--poids-moyen); }
+/* PR C : vue « tous les mois » : la bande des onglets reste, vide et de même hauteur (les flèches gardent leur place, invisibles) : la feuille et la barre d'état ne bougent pas. */
+.tresorerie-onglets-barre--cachee .tresorerie-onglets-fleche, .tresorerie-onglet-fantome { visibility: hidden; }
 .tresorerie-onglet:focus-visible { outline: 2px solid var(--feuille-texte); outline-offset: -2px; }
 .tresorerie-fenetre--onglets { border-top: 0; }
 .tresorerie-fenetre--onglets .tresorerie-onglet { margin-top: 0; }
@@ -363,7 +349,7 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
   body.impression-tresorerie .page-tresorerie { gap: var(--esp-4); background: var(--panneau); color: var(--texte); }
   body.impression-tresorerie .tresorerie-tete, body.impression-tresorerie .tresorerie-outils, body.impression-tresorerie .tresorerie-copie, body.impression-tresorerie .tresorerie-filtres,
   body.impression-tresorerie .tresorerie-pastilles, body.impression-tresorerie .tresorerie-onglets, body.impression-tresorerie .tresorerie-retirees-lien, body.impression-tresorerie .tresorerie-bandeau--doublons,
-  body.impression-tresorerie .tresorerie-barre-filtrer, body.impression-tresorerie .tresorerie-onglets-barre, body.impression-tresorerie .tresorerie-legende, body.impression-tresorerie .tresorerie-nb-lignes,
+  body.impression-tresorerie .tresorerie-barre, body.impression-tresorerie .tresorerie-zone-pastilles, body.impression-tresorerie .tresorerie-onglets-barre, body.impression-tresorerie .tresorerie-legende, body.impression-tresorerie .tresorerie-nb-lignes,
   body.impression-tresorerie .feuille-excel-fenetre-colonne, body.impression-tresorerie .tresorerie-compte, body.impression-tresorerie .tresorerie-ecran-seulement { display: none !important; }
   body.impression-tresorerie .tresorerie-impression-seulement { display: inline !important; }
   body.impression-tresorerie .tresorerie-titre-impression { display: block; margin: 0 0 var(--esp-4); font-size: var(--fs-section); font-weight: var(--poids-moyen); }
@@ -374,7 +360,6 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
   body.impression-tresorerie .tresorerie-pied { margin-left: 0; }
   body.impression-tresorerie .tresorerie-corps { display: block; }
   body.impression-tresorerie .tresorerie-feuille-zone { display: block; height: auto !important; background: none; }
-  body.impression-tresorerie .tresorerie-titre-vue--vide { display: none !important; }
   /* L'onglet PRÉVISION imprimé : ni boutons, ni pastilles des semaines, ni aides, ni ⓘ ; les cases à écrire deviennent du texte simple (la valeur reste lisible, plus de champ ni de crayon). */
   body.impression-tresorerie .tresorerie-prevision .bouton, body.impression-tresorerie .tresorerie-prevision .tresorerie-semaines, body.impression-tresorerie .tresorerie-prevision .tresorerie-aide,
   body.impression-tresorerie .tresorerie-prevision .bouton-info, body.impression-tresorerie .tresorerie-prevision .tresorerie-champ-case > .icone { display: none !important; }

@@ -31,15 +31,18 @@ const troisParts = () => [
   ligne({ ligne_id: 'lp', societe_id: 'sp', nom: 'Société P', numero: 'FP-1', montant_signe: -40000, rang: 3, nb_parts: 3, date_saisie: '2026-12-27', date_echeance: '2026-12-27' }),
 ];
 const ligneDe = (page, texte) => page.locator('tr[data-echeance]', { hasText: texte });
+// PR C (16/12/2026) : « + Facture » devient « + Ajouter ▾ › Un décaissement » (le menu donne le sens) ; « Modifier une facture » s'ouvre par un clic sur une ligne (le bouton du titre est retiré).
+async function ouvrirAjouter(page, sens = 'décaissement') {
+  await page.locator('[data-role="ajouter"]').click();
+  await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: sens }).click();
+}
 
-test('T-PR4.30 les deux boutons sont prêts et ouvrent leur fenêtre ; Excel et Imprimer sont prêts aussi depuis la PR 7', async ({ page }) => {
+test('T-PR4.30 « + Ajouter ▾ » et le fichier Excel sont prêts ; un clic sur une ligne ouvre « Modifier une facture » (PR C : le bouton du titre est retiré)', async ({ page }) => {
   await ouvrir(page);
-  await expect(page.locator('[data-role="modifier-facture"]')).toBeEnabled();
-  await expect(page.locator('[data-role="ajouter-facture"]')).toBeEnabled();
+  await expect(page.locator('[data-role="ajouter"]')).toBeEnabled();
   await expect(page.locator('[data-role="excel"]')).toBeEnabled();
-  await expect(page.locator('[data-role="imprimer"]')).toBeEnabled();
   await expect(page.locator('[data-role="bientot"]')).toHaveCount(0);
-  await page.locator('[data-role="modifier-facture"]').click();
+  await ligneDe(page, 'FA-202').locator('td[data-role="montant"]').click();
   await expect(fenetre(page).getByRole('heading', { name: 'Modifier une facture' })).toBeVisible();
   await expect(fenetre(page).locator('[data-role="choix-societe"]')).toBeVisible();
   await capturer(page, 'T-PR4.30-modifier-ouverte');
@@ -153,9 +156,9 @@ test('T-PR4.37 l\'historique se lit en mots et « Défaire » n\'est proposé qu
   await expect.poll(async () => (await ecritures(page)).map((x) => x.nom)).toContain('tresorerie_defaire');
 });
 
-test('T-PR4.38 « + Facture » : société existante, montant obligatoire, UN appel avec des centimes entiers, tableau relu', async ({ page }) => {
+test('T-PR4.38 « + Ajouter ▾ › Un décaissement » : société existante, montant obligatoire, UN appel avec des centimes entiers, tableau relu', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('[data-role="ajouter-facture"]').click();
+  await ouvrirAjouter(page);
   await expect(fenetre(page).getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
   await fenetre(page).locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
   await fenetre(page).locator('[data-role="saisie-numero"]').fill('F-900');
@@ -169,9 +172,9 @@ test('T-PR4.38 « + Facture » : société existante, montant obligatoire, UN ap
   expect(w.corps).toMatchObject({ societe_id: 's-Société C', numero: 'F-900', montant: 123456, date_echeance: '2026-12-31', repetition: 'non' });
 });
 
-test('T-PR4.39 « + Facture » : nouvelle société, dépense qui revient (jour de l\'échéance exigé), avertissement de la base montré sans bloquer', async ({ page }) => {
+test('T-PR4.39 « + Ajouter ▾ › Un décaissement » : nouvelle société, dépense qui revient (jour de l\'échéance exigé), avertissement de la base montré sans bloquer', async ({ page }) => {
   await ouvrir(page, { avertissements: [{ code: 'nom_proche', message: 'Une société au nom très proche existe déjà' }] });
-  await page.locator('[data-role="ajouter-facture"]').click();
+  await ouvrirAjouter(page);
   await fenetre(page).locator('[data-role="choix-societe"]').selectOption('__nouvelle__');
   await fenetre(page).locator('[data-role="saisie-nom"]').fill('Société N');
   await fenetre(page).locator('[data-role="saisie-montant"]').fill('50');
@@ -187,7 +190,7 @@ test('T-PR4.39 « + Facture » : nouvelle société, dépense qui revient (jour 
 
 test('T-PR4.40 « Celle-ci existe déjà ? » : la vérification avertit, n\'empêche jamais d\'enregistrer', async ({ page }) => {
   await ouvrir(page, { doublons: [{ ligne_id: 'l9', nom: 'Société C', numero: 'F-900', date_piece: '2026-12-01', montant: 10000, origine: 'achats', repere: '2026-12-31' }] });
-  await page.locator('[data-role="ajouter-facture"]').click();
+  await ouvrirAjouter(page);
   await fenetre(page).locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
   await fenetre(page).locator('[data-role="saisie-numero"]').fill('F-900');
   await fenetre(page).locator('[data-role="saisie-numero"]').blur();
@@ -232,7 +235,7 @@ test('T-PR4.43 le serveur refuse : la fenêtre RESTE ouverte, la saisie est gard
 
 test('T-PR4.44 une société sans aucune facture à payer : « Rien à payer pour cette société. » (cas vide)', async ({ page }) => {
   await ouvrir(page);
-  await page.locator('[data-role="modifier-facture"]').click();
+  await ligneDe(page, 'FA-202').locator('td[data-role="montant"]').click();   // PR C : la fenêtre s'ouvre par une ligne ; on choisit ensuite une autre société
   await fenetre(page).locator('[data-role="choix-societe"]').selectOption({ label: 'Société G' });
   await expect(fenetre(page).locator('[data-role="rien-a-payer"]')).toBeVisible();
 });
@@ -322,17 +325,21 @@ test('T-PR4.50 corriger la date ou le moyen d\'un paiement : « payer » avec la
   expect((await ecritures(page))[0]).toMatchObject({ nom: 'tresorerie_regler', corps: { date: '2026-12-04' } });
 });
 
-test('T-PR4.51 aucune société dans la base : « Aucune société : crée-la avec + Facture » (cas vide)', async ({ page }) => {
+// PR C : ce test ouvrait « Modifier une facture » par le bouton du titre (retiré) sur un tableau vide et prouvait qu'une base sans société dit comment en créer une. Sans ligne, il n'y a plus
+// rien à modifier : il prouve désormais que « + Ajouter ▾ › Un décaissement » sur une base sans société propose d'office « + Nouvelle société » (ses cases ouvertes) : on peut créer la première.
+test('T-PR4.51 aucune société dans la base : « + Ajouter ▾ › Un décaissement » propose d\'office une nouvelle société (cas vide)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['tresorerie'] } });
   await poserFauxTresorerie(page, { lignes: [] });
   await connecter(page, JEROME, { route: 'tresorerie/tableau' });
-  await expect(page.locator('[data-role="modifier-facture"]')).toBeVisible();
-  await page.locator('[data-role="modifier-facture"]').click();
-  await expect(fenetre(page).locator('[data-role="aucune-societe"]')).toContainText('Aucune société');
+  await expect(page.locator('[data-module="tresorerie"] [data-etat="vide"]')).toBeVisible();
+  await ouvrirAjouter(page);
+  await expect(fenetre(page).locator('[data-role="choix-societe"]')).toHaveValue('__nouvelle__');
+  await expect(fenetre(page).locator('[data-role="saisie-nom"]')).toBeVisible();
+  await expect(fenetre(page).locator('[data-role="phrase-sens"]')).toContainText('Décaissement à un fournisseur');
 });
 
-test('T-PR4.51b « Modifier une facture » et « + Facture » grisés tant que l\'accès n\'est pas confirmé (avec un titre qui dit pourquoi), grisés en « non réglée » et « illisible », actifs après « Réessayer »', async ({ page }) => {
+test('T-PR4.51b « + Ajouter ▾ » (PR C : remplace « Modifier une facture » et « + Facture ») grisé tant que l\'accès n\'est pas confirmé (avec un titre qui dit pourquoi), grisés en « non réglée » et « illisible », actifs après « Réessayer »', async ({ page }) => {
   await ouvrir(page);
   // Deux écrans d'essai, posés à côté de l'écran ouvert, avec une vérification de l'accès simulée (on choisit quand et comment elle répond) et une lecture du tableau qui ne répond jamais.
   await page.evaluate(async () => {
@@ -345,7 +352,7 @@ test('T-PR4.51b « Modifier une facture » et « + Facture » grisés tant que l
       rendreTableau(div, { donnees: { lireTableau: () => new Promise(() => {}) }, verifier: () => new Promise((r) => { window.__reponses[id].push(r); }) });
     }
   });
-  const boutons = (id) => [page.locator(`#essai-grise-${id} [data-role="modifier-facture"]`), page.locator(`#essai-grise-${id} [data-role="ajouter-facture"]`)];
+  const boutons = (id) => [page.locator(`#essai-grise-${id} [data-role="ajouter"]`)];
   const repondre = (id, etat) => page.evaluate(([i, e]) => window.__reponses[i].at(-1)({ etat: e }), [id, etat]);
   for (const b of [...boutons('a'), ...boutons('b')]) {
     await expect(b, 'en attente de la vérification').toBeDisabled();
@@ -433,8 +440,10 @@ test('T2.E1 les doublons ne sont relus ni à chaque changement de mois ni de vue
   await ouvrir(page, { doublonsPossibles: PAIRES() });
   await expect(bandeauDoublons(page)).toContainText('2 doublons possibles');
   const avant = await page.evaluate(() => window.__lecturesDoublons);
-  await page.locator('button[data-bouton="en_retard"]').click();
-  await page.locator('button[data-bouton="tout"]').click();
+  for (const nom of ['À payer en retard', 'Tout']) {   // PR C : deux vues de la liste « <vue> ▾ »
+    await page.locator('[data-action="ouvrir-vues"]').click();
+    await page.locator('#menu-vues [role="menuitem"]').filter({ hasText: new RegExp(`^\\s*${nom}`) }).first().click();
+  }
   await expect(page.locator('[data-module="tresorerie"] table')).toBeVisible();
   expect(await page.evaluate(() => window.__lecturesDoublons)).toBe(avant);
   await expect(bandeauDoublons(page)).toContainText('2 doublons possibles');
