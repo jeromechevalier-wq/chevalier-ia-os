@@ -67,7 +67,7 @@ import { creerVillageOr } from './coeur/village-or.js';
 import { creerVerificateurAchat } from './base/village-achats.js';
 import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
-import { lireReglageDevisEcran, lireIdentiteAchats } from './coeur/config.js';
+import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -313,8 +313,9 @@ const serviceReglesBlocPorte = creerServiceReglesBloc({
 const serviceCompteursPorte = creerServiceCompteursMenu({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
-  lireReglageModules: () => lireReglageDevisEcran(donnees),
-  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'compteurs_menu', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, demandes: e?.demandes, rendus: e?.rendus, illisibles: e?.illisibles })}\n`),
+  lireReglageModules: () => lireReglageMaisonEcran(donnees), // modules ET modules réservés au titulaire (modules_jerome_seul), même fiche, même cache
+  comptesTitulaires: comptesJeromeSeul,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'compteurs_menu', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, demandes: e?.demandes, rendus: e?.rendus, illisibles: e?.illisibles, reservesMalFormes: e?.reservesMalFormes })}\n`),
 });
 // La page d'une facture en UN appel (PERF1 · P5, 16/12/2026) : l'action de LECTURE `page_facture`, écran seulement (service d'écran à préfixe), qui joue le plan de lectures de la
 // page (functions/partage/modules/achatsfactures/lectures-page.js, copié par scripts/preparer-fonctions.js) dans UNE transaction en lecture seule. Réservé à la maison qui a la base

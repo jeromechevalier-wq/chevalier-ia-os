@@ -354,6 +354,8 @@ select pg_temp.entrer('espace-a', 'alice@exemple.test');
 -- La première installation sur des données existantes : les deux tables et la vue sont retirées (base d'essai jetable) puis la migration est rejouée DEUX fois.
 drop function pg_temp.v(uuid);   -- elle dépend du type de la vue
 -- 092 : les trois vues du registre des erreurs connues lisent v_ecarts_lecture : les retirer d'abord (ordre inverse des dépendances), puis les remettre après le rejeu de 091 (\ir 092 plus bas).
+-- 116 : sa vue lit v_erreurs_connues_cas ; les retirer d'abord (elles ne sont pas remises : la fin du fichier ne les lit pas).
+drop view if exists public.v_erreurs_connues_suivi, public.v_erreurs_connues_rallumage;
 drop view if exists public.v_erreurs_connues_etat, public.v_erreurs_connues_cas, public.v_erreurs_connues_correctifs;
 drop view public.v_ecarts_lecture;
 drop table public.ecarts_causes, public.ecarts_lecture;

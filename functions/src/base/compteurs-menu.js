@@ -14,12 +14,16 @@
 //  4. seulement les compteurs des MODULES ACTIFS de la maison (même règle que l'écran : champ `modules` de reglages_maison/ecran ; absent = les modules d'avant, sans ceux
 //     « surReglage ») ; réglage illisible = 503, jamais « aucun module » à la place d'une panne ;
 //  5. un compteur illisible vaut null (pastille vide, jamais 0) sans faire tomber les autres (un point de reprise par compteur) ;
-//  6. journal : action, statut, code, durée, nombres de compteurs ; jamais une valeur, un nom ni un e-mail.
+//  6. journal : action, statut, code, durée, nombres de compteurs ; jamais une valeur, un nom ni un e-mail ;
+//  7. modules réservés au titulaire (16/12/2026, champ `modules_jerome_seul` de reglages_maison/ecran, mcp/outils-maison.js) : pour un compte qui n'est pas dans
+//     comptes_jerome_seul (`comptesTitulaires`, casse et espaces ignorés ; fiche illisible = non titulaire), les clés des modules réservés effectifs sont retirées de la réponse,
+//     même demandées ; la liste des titulaires n'est lue que si un module est réservé.
 // Réservé à la maison qui a la base (basePorte, RESERVEES_JEROME) : rien dans functions-plateforme/ (.github/A-FAIRE.md).
 import { creerAccesBase, ConfigurationAbsente, LECTURES_NAVIGATEUR } from './porte-base.js';
 import { analyserRequete, sqlLecture, sqlCompte, ErreurPorte, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { modulesActifsMaison } from '../mcp/outils-maison.js';
+import { modulesActifsMaison, reservesDeLaMaison, malFormesDeLaMaison, CODE_RESERVES_MAL_FORMES } from '../mcp/outils-maison.js';
+import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
 import { MODULES_DECLARES } from '../../partage/registre.js';
 import { compterAExaminer } from '../../partage/modules/achatsfactures/compteur-menu.js';
 import { compterSuggestionsDe } from '../../partage/modules/achatsarticles/compteur-menu.js';
@@ -158,9 +162,10 @@ export function clientServeur(cx, catalogue, { lectures = LECTURES_NAVIGATEUR } 
  * Le service, branché dans la route /action de la porte comme un service d'écran (préfixe `compteurs_`). `executer(appelant, demande)` : appelant = { voie, email },
  * demande = { action, cles? } ; `cles` : les compteurs voulus (ceux du menu affiché), tous par défaut. Rend { compteurs: { <cle>: n | null } } (la porte ajoute `ok: true`) :
  * seulement les compteurs demandés ET portés par un module actif.
- * Dépendances : `lireConfiguration`, `ouvrirConnexion` (les mêmes que la porte) ; `lireReglageModules()` → { etat, brut } (coeur/config.js, lireReglageDevisEcran).
+ * Dépendances : `lireConfiguration`, `ouvrirConnexion` (les mêmes que la porte) ; `lireReglageModules()` → { etat, brut, jeromeSeul } (coeur/config.js, lireReglageMaisonEcran) ;
+ * `comptesTitulaires` : comptes_jerome_seul de la fiche de la maison (fonction asynchrone ou tableau), lu seulement si un module est réservé.
  */
-export function creerServiceCompteursMenu({ lireConfiguration, ouvrirConnexion, lireReglageModules, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceCompteursMenu({ lireConfiguration, ouvrirConnexion, lireReglageModules, comptesTitulaires = comptesJeromeSeul, maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -175,7 +180,16 @@ export function creerServiceCompteursMenu({ lireConfiguration, ouvrirConnexion, 
     if (Object.keys(d).some((k) => !['action', 'cles'].includes(k)) || !Array.isArray(cles) || cles.length === 0 || cles.length > CLES_COMPTEURS.length
       || cles.some((c) => !CLES_COMPTEURS.includes(c)) || new Set(cles).size !== cles.length) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     let actifs;
-    try { actifs = modulesPourCompteurs(await lireReglageModules()); } catch (e) { refuser(e instanceof ErreurPorte ? e : new ErreurPorte(503, 'modules_illisibles', MESSAGE_MODULES_ILLISIBLES)); }
+    let reserves = [];
+    try {
+      const reglage = await lireReglageModules();
+      actifs = modulesPourCompteurs(reglage);
+      reserves = reservesDeLaMaison(reglage);
+      const malFormes = malFormesDeLaMaison(reglage); // champ modules_jerome_seul mal formé : une ligne SANS valeur (code + nombre)
+      if (malFormes) journal({ action: ACTION_COMPTEURS_MENU, statut: 'avertissement', code: CODE_RESERVES_MAL_FORMES, reservesMalFormes: malFormes });
+    } catch (e) { refuser(e instanceof ErreurPorte ? e : new ErreurPorte(503, 'modules_illisibles', MESSAGE_MODULES_ILLISIBLES)); }
+    // Modules réservés : retirés pour un compte qui n'est pas titulaire (liste lue seulement s'il y a un module réservé ; illisible = non titulaire).
+    if (reserves.length && !(await emailDans(comptesTitulaires, qui, 'normalisee'))) actifs = actifs.filter((id) => !reserves.includes(id));
     const voulus = COMPTEURS.filter((x) => cles.includes(x.cle) && actifs.includes(x.module));
     if (!voulus.length) { noter('ok', null, { demandes: cles.length, rendus: 0, illisibles: 0 }); return { compteurs: {} }; }
     let config;

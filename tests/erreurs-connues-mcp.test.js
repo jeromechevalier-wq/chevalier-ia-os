@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import {
   OUTILS_ACHATS, PROFILS_LECTURE_ACHATS, PROFILS_ECRITURE_ACHATS, MESSAGE_ACHATS_PAS_BRANCHES, changer_cause_ecart_lecture, lire_erreurs_connues, creer_erreur_connue, rattacher_ecart_erreur,
-  noter_correctif_erreur, classer_erreur_sans_suite, rouvrir_erreur, lire_ecarts_lecture,
+  noter_correctif_erreur, classer_erreur_sans_suite, rouvrir_erreur, lire_ecarts_lecture, prendre_en_compte_erreur,
 } from '../functions/src/mcp/outils/achats.js';
 import { creerGestionnaire } from '../functions/src/mcp/gestionnaire.js';
 import { empreinte, creerMagasin, analyserSecret, trouverJeton } from '../functions/src/securite/jetons.js';
@@ -203,5 +203,44 @@ describe('RBJ9 le chemin RÉEL du serveur MCP : un jeton de bot ne porte jamais 
     assert.ok(ouvertures.n >= 1);
     const ecriture = await s.appeler(JETON_OAUTH_JEROME, 'classer_erreur_sans_suite', { numero: 1 });
     assert.equal(ecriture.isError, false, ecriture.texte);
+  });
+});
+
+describe('RC1B-22 l\'assistant voit le rallumage (migration 116)', () => {
+  /** Une base avec 107 et 116 : l'erreur 1 est rallumée (5 cas), l'erreur 2 prise en compte avec 3 nouveaux cas. */
+  function baseRallumage() {
+    const PRISE = '2026-12-10T10:00:00Z';
+    const lignes = [
+      { ...ETAT, statut: 'reapparue', nb_cas_apres_correctif: 1, nb_recidives: 1, derniere_reapparition_le: '2026-12-12T10:00:00Z', prise_en_compte_le: null, prise_en_compte_par: null, prise_en_compte_phrase: null,
+        rallumage_prise_en_compte_le: PRISE, rallumage_par: JEROME, rallumage_phrase: null, nb_cas_depuis: 5, seuil: 5, rallumee: true },
+      { ...ETAT, erreur_id: '22222222-2222-4222-8222-222222222222', numero: 2, statut: 'reapparue', nb_cas_apres_correctif: 1, nb_recidives: 1, derniere_reapparition_le: '2026-12-12T10:00:00Z',
+        prise_en_compte_le: PRISE, prise_en_compte_par: JEROME, prise_en_compte_phrase: null, rallumage_prise_en_compte_le: PRISE, rallumage_par: JEROME, rallumage_phrase: null, nb_cas_depuis: 3, seuil: 5, rallumee: false },
+    ];
+    return fausseBase({
+      panne: (sql, valeurs) => {
+        if (sql === SQL.SQL_INSTALLE) return { rows: [{ installe: true, suivi_installe: true, rallumage_installe: true }] };
+        if (sql === SQL.SQL_ETAT_TOUS_RALLUMAGE) return { rows: lignes };
+        if (sql === SQL.SQL_ETAT_PAR_NUMERO_RALLUMAGE) return { rows: lignes.filter((x) => x.numero === valeurs[0]) };
+        if (sql === SQL.SQL_ALERTE_SUIVI) return { rows: [{ numero: 1 }] };
+        if (sql === SQL.SQL_GESTES || sql === SQL.SQL_CAS) return { rows: [] };
+        if (sql.includes('public.fournisseurs')) return { rows: [] };
+        return null;
+      },
+    });
+  }
+  test('RC1B-22 lire_erreurs_connues rend `rallumee` et `prise_en_compte.nouveaux_cas` à l\'assistant ; les descriptions le disent ; le nombre d\'outils ne change pas', async () => {
+    const e = service({ base: baseRallumage(), comptes: [JEROME] });
+    const liste = await lire_erreurs_connues.executer(contexte(e.s, 'lire_erreurs_connues'));
+    const [deux, un] = liste.erreurs;
+    assert.equal(un.rallumee.texte, 'Rallumée : 5 nouveaux cas lus depuis la prise en compte du 10/12 (seuil : 5).');
+    assert.deepEqual([deux.prise_en_compte.nouveaux_cas, deux.prise_en_compte.seuil], [3, 5]);
+    assert.deepEqual([liste.alerte.nombre, liste.alerte.numeros], [1, [1]]);
+    const fiche = await lire_erreurs_connues.executer({ ...contexte(e.s, 'lire_erreurs_connues'), args: { vue: 'fiche', numero: 1 } });
+    assert.equal(fiche.erreur.rallumee.nouveaux_cas, 5);
+    assert.match(prendre_en_compte_erreur.description, /5 nouveaux cas/);
+    assert.match(prendre_en_compte_erreur.description, /se rallume alors toute seule, et on peut la prendre en compte de nouveau/);
+    assert.match(lire_erreurs_connues.description, /prise_en_compte\.nouveaux_cas/);
+    assert.match(lire_erreurs_connues.description, /rallumee/);
+    assert.equal(OUTILS_ACHATS.length, 64);
   });
 });

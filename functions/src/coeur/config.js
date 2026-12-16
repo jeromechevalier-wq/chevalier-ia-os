@@ -86,16 +86,30 @@ export async function choixConfiguration(donnees, { racine, membres = null } = {
 // Valeurs brutes, non jugées : c'est devisSurSql (js/os/maison-modules.js) qui décide ('sql' exact, `devis` actif). Lecture seule : ce champ ne s'écrit que par
 // l'administrateur, à la main ; aucun code du serveur ne l'écrit. Copié vers la plateforme des clients (coeur/), où il rend toujours `absent`.
 // `lireModulesEcran` en est une enveloppe (forme d'avant, deux clés).
-/** Rend `{ etat: 'absent' | 'present' | 'indisponible', brut, source }` (brut : la valeur de `modules` quand il est présent ; source : celle de la source des données du Devis, ou undefined). */
-export async function lireReglageDevisEcran(donnees, { maintenant = Date.now } = {}) {
-  if (!donnees || donnees.base) return { etat: 'absent', brut: undefined, source: undefined };
+// Modules réservés au titulaire (16/12/2026) : `lireReglageMaisonEcran` rend EN PLUS la valeur brute du champ facultatif `modules_jerome_seul` (clé `jeromeSeul`), lue dans la
+// MÊME fiche par le MÊME passage par le cache. Valeur brute, non jugée : lireModulesJeromeSeul (js/os/maison-modules.js) décide (elle l'ignore sans le champ `modules`).
+// Lue seulement par le serveur MCP (mcp/gestionnaire.js, mcp/outils-maison.js) et les compteurs du menu (base/compteurs-menu.js) ; les autres lecteurs (Courrier, Trésorerie, porte…)
+// gardent `lireReglageDevisEcran`, dont la forme ne change pas (enveloppe à trois clés). Avec une base (plateforme des clients) : absent, jeromeSeul undefined, zéro lecture.
+/**
+ * Rend `{ etat: 'absent' | 'present' | 'indisponible', brut, source, jeromeSeul }` (brut : la valeur de `modules` quand il est présent ; source : celle de la source des données
+ * du Devis, ou undefined ; jeromeSeul : celle de `modules_jerome_seul`, ou undefined).
+ */
+export async function lireReglageMaisonEcran(donnees, { maintenant = Date.now } = {}) {
+  if (!donnees || donnees.base) return { etat: 'absent', brut: undefined, source: undefined, jeromeSeul: undefined };
   const { fiche, connue } = await lireFicheEcran(donnees, maintenant);
-  if (!connue) return { etat: 'indisponible', brut: undefined, source: undefined };
+  if (!connue) return { etat: 'indisponible', brut: undefined, source: undefined, jeromeSeul: undefined };
   const objet = fiche && typeof fiche === 'object' ? fiche : {};
   const brut = objet.modules;
-  if (brut === undefined || brut === null) return { etat: 'absent', brut: undefined, source: undefined };
+  const jeromeSeul = objet.modules_jerome_seul === undefined || objet.modules_jerome_seul === null ? undefined : objet.modules_jerome_seul;
+  if (brut === undefined || brut === null) return { etat: 'absent', brut: undefined, source: undefined, jeromeSeul };
   const source = objet.source_devis;
-  return { etat: 'present', brut, source: source === undefined || source === null ? undefined : source };
+  return { etat: 'present', brut, source: source === undefined || source === null ? undefined : source, jeromeSeul };
+}
+
+/** Rend `{ etat: 'absent' | 'present' | 'indisponible', brut, source }` (brut : la valeur de `modules` quand il est présent ; source : celle de la source des données du Devis, ou undefined). */
+export async function lireReglageDevisEcran(donnees, { maintenant = Date.now } = {}) {
+  const { etat, brut, source } = await lireReglageMaisonEcran(donnees, { maintenant });
+  return { etat, brut, source };
 }
 
 /** Rend `{ etat: 'absent' | 'present' | 'indisponible', brut }` (brut : la valeur du champ quand il est présent). */
