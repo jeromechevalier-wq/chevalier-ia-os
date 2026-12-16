@@ -1011,7 +1011,7 @@ const NON_RELIEES = () => LIGNES_LF().map((l) => ({ ...l, article_fournisseur_id
 const liens = (raison, n = 6) => [{ facture_id: 'a1', lignes: 6, lignes_reliees: 6 - n, lignes_non_reliees: n, raison }];
 const bulleEtat = (page) => bloc(page, 'lignes').locator('[data-role="etat-etiquettes"] [role="tooltip"]');
 
-test('LF-d raison (constat DG du 16/12) facture « à traiter » lue avant 114 : aucune ligne reliée → « Étiquette « Article » : – ⓘ » avec la bonne raison, sans promesse de minutes', async ({ page }) => {
+test('LF-d raison (constat du 16/12 dans une maison) facture « à traiter » lue avant 114 : aucune ligne reliée → « Étiquette « Article » : – ⓘ » avec la bonne raison, sans promesse de minutes', async ({ page }) => {
   await ouvrir(page, { lignes: NON_RELIEES(), natures: NATURES_LF(), liens: liens('en_attente'), a1: { extraction: EXTRACTION_LF(), created_at: '2026-11-20T08:00:00Z' } });
   const etat = bloc(page, 'lignes').locator('[data-role="etat-etiquettes"]');
   await expect(etat).toContainText('Étiquette « Article » :');
