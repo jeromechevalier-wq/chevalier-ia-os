@@ -3,6 +3,8 @@
 --   1. retire la vue v_fournisseurs_effet_vend (la fiche se replie seule : « nombre non disponible ») ;
 --   2. remet v_articles_nature et articles_a_suggerer À L'IDENTIQUE du texte de 090 (mot pour mot) : la nature redevient coalesce(choix, proposition, « article ») ;
 --   3. remet modifier_fournisseur À L'IDENTIQUE du texte de 062 (mot pour mot) : « vend » redevient un champ_non_modifiable.
+-- ATTENTION : ce script ne remet PAS la règle (a) du tri dans le code (functions/src/base/articles-nature.js, retirée par la même PR) : pour la retrouver, annuler aussi la PR.
+-- Après ce retour arrière (sans annuler la PR), un fournisseur réglé « services » n'a donc PLUS AUCUN EFFET : ni la vue ni le tri ne le regardent.
 -- GARDÉ exprès : la colonne fournisseurs.vend et ses valeurs, le cadenas de 090, la ligne du mode d'emploi (sa phrase reste vraie), le commentaire de la colonne.
 -- Pour tout remettre : migrations/110_vend_fournisseur.sql (rejouable).
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
