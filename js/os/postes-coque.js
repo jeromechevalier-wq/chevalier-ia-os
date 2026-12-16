@@ -117,7 +117,8 @@ export function listeARetenir(route, entrees = []) {
   if (typeof route !== 'string' || route === '') return null;
   if (PAGES_HORS_FAMILLE.some((p) => sousAdresse(route, p))) return null;
   if (!entrees.some((e) => e?.chemin === route)) return null;
-  const p = tousLesPrincipaux().find((x) => x.prefixes.some((pre) => sousAdresse(route, pre)));
+  // Seulement la liste de l'onglet ou une de ses sous-listes (`achatsfactures/liste/a-examiner`) : jamais une autre page du module (`achatsfactures/tableau`, `…/reglages`), même si elle entre un jour au menu.
+  const p = tousLesPrincipaux().find((x) => sousAdresse(route, x.route));
   return p ? { id: p.id, route } : null;
 }
 

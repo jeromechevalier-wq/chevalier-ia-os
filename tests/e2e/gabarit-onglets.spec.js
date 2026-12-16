@@ -97,6 +97,7 @@ test('3 page sans onglet : la recherche défile avec la page, aucune bande vide'
   await expect(page.locator('.coquille')).toHaveClass(/sans-postes/);
   expect((await boite(page, CADRE)).h).toBe(0);
   expect((await boite(page, '#contenu')).haut).toBe((await boite(page, '.barre-outils')).bas);
+  await capture(page, '3-sans-onglet', 360);
   await defiler(page, 80);
   expect((await boite(page, '.barre-outils')).haut).toBe(-80);
   // Liste des factures : rangée visible (« Factures » surligné), le contenu juste dessous, pas de trou.
@@ -108,7 +109,7 @@ test('3 page sans onglet : la recherche défile avec la page, aucune bande vide'
   expect(cadre.h).toBeGreaterThan(0);
   expect(cadre.haut).toBe((await boite(page, '.barre-outils')).bas);
   expect((await boite(page, '#contenu')).haut).toBe(cadre.bas);
-  await capture(page, '3-sans-onglet', 360);
+  await capture(page, '3-liste-onglets-principaux', 360);
 });
 
 test('4 avec le bandeau du serveur de test : les onglets se collent juste dessous, rien n’est recouvert', async ({ page }) => {

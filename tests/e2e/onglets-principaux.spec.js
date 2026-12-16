@@ -134,6 +134,35 @@ test('OP4 une facture ouverte seule (Examiner) puis « Factures » : une liste, 
   await expect(principal(page, 'Fournisseurs')).toHaveAttribute('aria-selected', 'true');
 });
 
+test('OP4 garde de sortie : facture modifiée, clic sur « Factures » puis « Rester » : rien ne change (adresse, onglet actif, onglet principal non surligné)', async ({ page }) => {
+  await versLaListe(page);
+  await ouvrirLigne(page, 'a1');
+  const avant = await hash(page);
+  await page.evaluate(async () => { const r = await import('./js/os/router.js'); window.__retraitGarde = r.ajouterGardeSortie(() => true, { message: 'Des changements ne sont pas enregistrés.' }); });
+  await principal(page, 'Factures').click();
+  await expect(page.locator('.voile-dialogue')).toBeVisible();
+  await page.locator('.voile-dialogue').getByRole('button', { name: /^(Rester|Annuler)$/ }).click();
+  await expect(page.locator('.voile-dialogue')).toHaveCount(0);
+  expect(await hash(page)).toBe(avant);
+  await expect(actif(page)).toHaveCount(1);
+  await expect(principal(page, 'Factures')).toHaveAttribute('aria-selected', 'false');
+  await expect(onglets(page)).toHaveCount(1);
+  await page.evaluate(() => window.__retraitGarde?.());
+});
+
+test('OP12 vrai lien : Ctrl-clic sur « Fournisseurs » ouvre la liste dans un nouvel onglet du navigateur ; l’adresse et la barre de la page d’origine ne bougent pas', async ({ page, context }) => {
+  await versLaListe(page);
+  await ouvrirLigne(page, 'a1');
+  const avant = await hash(page);
+  await expect(principal(page, 'Fournisseurs')).toHaveAttribute('href', '#/achatsfournisseurs/liste');
+  const [nouvelle] = await Promise.all([context.waitForEvent('page'), principal(page, 'Fournisseurs').click({ modifiers: ['ControlOrMeta'] })]);
+  await nouvelle.close();
+  expect(await hash(page)).toBe(avant);
+  await expect(actif(page)).toHaveCount(1);
+  await expect(onglets(page)).toHaveCount(1);
+  await expect(surligne(page)).toHaveCount(0);
+});
+
 test('OP5 menu « Fournisseurs » : « Fournisseurs » surligné, « Factures » non, même ordre ; un clic sur « Factures » ouvre la liste des factures', async ({ page }) => {
   await ouvrirFournisseur(page, 'Alpha Matériaux');
   await ouvrirFournisseur(page, 'Beta Négoce');
@@ -244,6 +273,7 @@ test('OP13 une facture ouverte seule (Examiner) : la rangée Fournisseurs s’af
 
 test('OP14 lisible en clair et en sombre : même apparence que l’onglet de travail actif ; au clavier, Tab atteint chaque onglet principal, Entrée l’ouvre, contour de focus visible', async ({ page }) => {
   await ouvrirFournisseur(page, 'Alpha Matériaux');
+  const fonds = [];
   for (const theme of ['premier', 'second']) {
     await clicMenu(page, 'achatsfactures/liste');
     const sPrinc = await styleActif(principal(page, 'Factures'));
@@ -253,11 +283,13 @@ test('OP14 lisible en clair et en sombre : même apparence que l’onglet de tra
     expect(Number(sPrinc.graisse)).toBeGreaterThan(Number(sNon.graisse)); // texte plus marqué
     await ouvrirFournisseur(page, 'Alpha Matériaux');
     const sPoste = await styleActif(page.locator(`${BARRE} .poste-cadre.actif`));
-    expect({ ...sPrinc, couleur: undefined }).toEqual({ ...sPoste, couleur: undefined }); // trait, fond, graisse identiques à l'onglet de travail actif
+    expect(sPrinc).toEqual(sPoste); // trait, fond, couleur du texte et graisse identiques à l'onglet de travail actif
+    fonds.push(sPrinc.fond);
     await clicMenu(page, 'achatsfactures/liste');
     await capture(page, `OP14-theme-${theme}`);
     if (theme === 'premier') await basculerThemeParMenu(page);
   }
+  expect(fonds[0]).not.toBe(fonds[1]); // le thème a bien changé entre les deux mesures
   await principal(page, 'Factures').focus();
   await page.keyboard.press('Tab');
   await expect(principal(page, 'Fournisseurs')).toBeFocused();

@@ -145,6 +145,11 @@ describe('Onglets principaux : dernière liste vue, définition stricte (OP4, OP
       assert.equal(listeARetenir(route, ENTREES), null, String(route));
     }
   });
+  test('Fable (relecture PR) une autre page du module au menu n’est jamais retenue : seulement la liste de l’onglet ou ses sous-listes', () => {
+    const entrees = [...ENTREES, { chemin: 'achatsfactures/tableau', libelle: 'Tableau' }, { chemin: 'achatsfactures/reglages', libelle: 'Réglages' }, { chemin: 'achatschantiers/carte', libelle: 'Carte' }];
+    for (const route of ['achatsfactures/tableau', 'achatsfactures/reglages', 'achatschantiers/carte']) assert.equal(listeARetenir(route, entrees), null, route);
+    assert.deepEqual(listeARetenir('achatsfactures/liste/a-examiner', entrees), { id: 'factures', route: 'achatsfactures/liste/a-examiner' });
+  });
   test('Fable 1 fournisseur ouvert depuis « Négociations » puis clic sur « Fournisseurs » : la liste complète (rangée toujours là)', () => {
     const retenues = {};
     for (const route of ['achatsfournisseurs/liste/negociations', 'achatsfactures/fournisseur/f1']) { const r = listeARetenir(route, ENTREES); if (r) retenues[r.id] = r.route; }
