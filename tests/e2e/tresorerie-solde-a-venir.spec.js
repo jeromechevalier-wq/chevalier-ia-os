@@ -37,8 +37,8 @@ const JEU_MANQUE = () => [
   ...JEU_4(),
 ];
 
-async function ouvrir(page, { route = 'tresorerie/prevision', lignes = JEU_7(), saisie = SAISIE(), sombre = false, hauteur = 800, modules = ['tresorerie'], compte = JEROME, extra = {}, attendre = true, ...options } = {}) {
-  await page.setViewportSize({ width: 1280, height: hauteur });
+async function ouvrir(page, { route = 'tresorerie/prevision', lignes = JEU_7(), saisie = SAISIE(), sombre = false, hauteur = 800, largeur = 1280, modules = ['tresorerie'], compte = JEROME, extra = {}, attendre = true, ...options } = {}) {
+  await page.setViewportSize({ width: largeur, height: hauteur });
   await page.emulateMedia({ colorScheme: sombre ? 'dark' : 'light' });
   await semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules, ...extra } });
   await poserFauxTresorerie(page, { lignes, prevision: previsionDe(lignes, { saisie }), ...options });
@@ -129,10 +129,11 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
   const eur = (c) => `${c < 0 ? '-' : ''}${(Math.abs(c) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2 })} €`;
   const mot = (c) => (c < 0 ? 'manque' : 'ça passe');
   expect((await zone(page).locator('[data-tuile]').allInnerTexts()).map((t) => n(t).split(' Clic')[0])).toEqual([
-    n(`Solde aujourd’hui ${mot(prev.solde_calcule)} ${eur(prev.solde_calcule)}`), n(`Encore à payer d’ici fin du mois ${eur(-prev.a_payer_fin_mois)}`), n(`Fin du mois ${mot(prev.va_rester)} ${eur(prev.va_rester)}`)]);
+    // « Fin du mois » : le mois finit à 57 000 € mais le compte passe à −20 000 € le 22/12 : la pastille orange le dit (graphique « plus bas / plus haut », G6).
+    n(`Solde aujourd’hui ${mot(prev.solde_calcule)} ${eur(prev.solde_calcule)}`), n(`Encore à payer d’ici fin du mois ${eur(-prev.a_payer_fin_mois)}`), n(`Fin du mois ⚠ passe à −20 000 € le 22/12 ${eur(prev.va_rester)}`)]);
   await expect(zone(page).locator('[data-tuile] .tresorerie-tuile-clic')).toHaveText(Array(3).fill('Clic : voir les lignes'));
-  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : il manquera 20 000 €.');
-  await expect(zone(page).locator('[data-role="legende-barres"]')).toContainText('Vert : ça passe. Rouge : il manquera de l’argent. Clique sur une barre pour voir ses factures.');
+  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : le compte passe à −20 000 €');
+  await expect(zone(page).locator('[data-role="legende-barres"]')).toContainText('Vert au-dessus de 0 €, rouge en dessous. Clique sur une barre');
   const voir = zone(page).locator('[data-role="voir-calcul"]');
   await expect(voir).toHaveText('Voir le détail du calcul');   // la flèche ▸ / ▾ est celle du bloc repliable commun (js/os/bloc-repliable.js)
   await expect(voir).toHaveAttribute('aria-expanded', 'false');
@@ -147,9 +148,9 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
   expect(y.tuiles).toBeLessThan(y.alerte);
   expect(y.alerte).toBeLessThan(y.graphique);
   expect(y.graphique, 'graphique entier visible à 800 px de haut').toBeLessThanOrEqual(800);
-  expect(y.legende, 'légende visible à 800 px de haut').toBeLessThanOrEqual(800);
+  // 16/12/2026 soir (graphique « plus bas / plus haut », dessins validés) : la rangée « Barres : Jour · Semaine · Mois », la durée et la règle du pire s'ajoutent au cadre : la légende et
+  // « Voir le détail du calcul » restent juste sous le graphique, mais ne tiennent plus dans 800 px (écart signalé dans la PR) ; le graphique, lui, reste entier sans défiler.
   expect(y.legende).toBeLessThan(y.voir);
-  expect(y.voir, '« Voir le détail du calcul » visible sans défiler à 800 px de haut').toBeLessThanOrEqual(800);
   expect(y.defile).toBe(0);
   expect(y.voir, 'les pastilles des semaines viennent après « Voir le détail du calcul »').toBeLessThan(y.pastilles);
   expect(y.voir, 'la phrase « Part du solde calculé… » aussi').toBeLessThan(y.phrase);
@@ -245,7 +246,7 @@ test('A9 un clic sur une tuile, un montant du détail ou une barre montre ses li
   await zone(page).locator('[data-role="voir-calcul"]').click();
   await zone(page).locator('[data-role="voir-a-payer"]').click();
   await expect(detail.locator('h3')).toHaveText('Encore à payer d’ici la fin du mois (3)');
-  await zone(page).locator('[data-barre="semaine-1"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-21"]').click();
   await expect(detail.locator('h3')).toHaveText('Factures de la semaine du 21/12 (1)');
   await capturer(page, 'A9-lignes-d-une-barre-clair');
   await detail.locator('[data-role="ouvrir-ligne"]').click();
@@ -374,7 +375,7 @@ test('A14 sur « Solde à venir », aucun « Prévision » ni « recevoir » dan
   await graphiquePret(page);
   await zone(page).locator('[data-role="ouvrir-saisie"]').click();
   await zone(page).locator('[data-role="voir-calcul"]').click();
-  await zone(page).locator('[data-barre="semaine-2"]').click();
+  await zone(page).locator('[data-barre="semaine-2026-12-28"]').click();
   await expect(zone(page).locator('[data-role="detail"]')).toBeVisible();
   const texte = await page$(page).innerText();
   expect(texte).not.toMatch(/pr[ée]vision/i);
@@ -384,4 +385,175 @@ test('A14 sur « Solde à venir », aucun « Prévision » ni « recevoir » dan
   expect(texte).not.toMatch(/Chevalier|Jérôme|Jerome|Charles|\bCRM\b/i);
   const axe = n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label'));
   expect(axe).not.toMatch(/recevoir|reçoit/i);
+});
+
+// ————— G1 à G10 (16/12/2026 soir) : graphique « Le solde, du plus bas au plus haut » (dessins solde-plus-bas-plus-haut 2 à 5 validés par Jérôme). Captures à 900 px de large. —————
+// Le jeu : celui du dessin 7 (100 000 € ; −20 000 € en retard et −50 000 € le 18/12 ; −50 000 € le 22/12 ; +77 000 € le 30/12 ; −15 000 € le 05/01, la dernière facture) et un loyer qui revient
+// chaque mois (−1 000 € le 20/01, le 20/02 et le 20/03 : le 20/03 est après la fin du graphique).
+const JEU_G = () => [
+  ...JEU_7(),
+  ...['2027-01-20', '2027-02-20', '2027-03-20'].map((d, i) => ligne({ nom: 'Société L', numero: `LOYER-${i + 1}`, origine: 'repetition', montant_signe: -100000, date_echeance: d, date_saisie: d })),
+];
+const blocGraphique = (page) => zone(page).locator('[data-role="bloc-semaines"]');
+const capturerG = async (page, nom) => { await blocGraphique(page).scrollIntoViewIfNeeded(); await page.waitForTimeout(300); await blocGraphique(page).screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
+const choisir = async (page, vue) => {
+  await zone(page).locator(`[data-role="choix-barres"] [data-vue="${vue}"]`).click();
+  await expect(zone(page).locator(`[data-role="choix-barres"] [data-vue="${vue}"]`)).toHaveAttribute('aria-pressed', 'true');
+  await graphiquePret(page);
+};
+const nbBarres = async (page) => n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label')).split(' ; ').length;
+
+test('G1 « Barres : Jour · Semaine · Mois », « Semaine » choisie à l’ouverture ; le choix change la taille des barres (91 jours, 14 semaines, 4 mois)', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_G(), largeur: 900, hauteur: 1000 });
+  await graphiquePret(page);
+  const choix = zone(page).locator('[data-role="choix-barres"]');
+  await expect(choix).toContainText('Barres :');
+  await expect(choix.locator('.bascule-vue')).toHaveText(['Jour', 'Semaine', 'Mois']);
+  await expect(choix.locator('[data-vue="semaine"]')).toHaveAttribute('aria-pressed', 'true');
+  expect(await nbBarres(page)).toBe(14);
+  await capturerG(page, 'G1-semaine');
+  await choisir(page, 'jour');
+  expect(await nbBarres(page)).toBe(91);
+  await capturerG(page, 'G1-jour');
+  await choisir(page, 'mois');
+  expect(await nbBarres(page)).toBe(4);
+  await expect(zone(page).locator('[data-role="semaines"] button')).toHaveCount(4);
+  await capturerG(page, 'G1-mois');
+});
+
+test('G2 chaque barre va du plus bas au plus haut, petits traits début / fin ; rouge sous 0 €, vert au-dessus ; la règle du pire et la légende sont écrites sous le graphique', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_G() });
+  await graphiquePret(page);
+  await expect(zone(page).locator('[data-role="regle-calcul"]')).toContainText('Règle de calcul. Dans une même journée, on ne connaît pas l’heure des mouvements.');
+  await expect(zone(page).locator('[data-role="regle-calcul"]')).toContainText('Le plus bas = solde du matin − paiements du jour. Le plus haut = solde du matin + encaissements du jour.');
+  await expect(zone(page).locator('[data-role="legende-barres"]')).toContainText('Petit trait à gauche : solde au début. Petit trait à droite : solde à la fin.');
+  const couleurs = await zone(page).locator('[data-role="graphique"]').evaluate((racine) => {
+    const canvas = racine.querySelector('canvas');
+    const boite = canvas.getBoundingClientRect();
+    const r = canvas.width / boite.width;
+    const c = canvas.getContext('2d', { willReadFrequently: true });
+    const s = getComputedStyle(document.documentElement);
+    const css = (nom) => { const e = document.createElement('i'); e.style.color = s.getPropertyValue(nom); document.body.append(e); const v = getComputedStyle(e).color.match(/\d+/g).slice(0, 3).join(','); e.remove(); return v; };
+    const vus = new Set();
+    const x = 84 + 1.5 * ((boite.width - 108) / 14);   // la semaine du 21/12 : de −20 000 € à 30 000 €
+    for (let y = 30; y < boite.height - 36; y += 1) vus.add([...c.getImageData(Math.round(x * r), Math.round(y * r), 1, 1).data.slice(0, 3)].join(','));
+    return { ok: css('--succes'), retard: css('--retard'), vus: [...vus] };
+  });
+  expect(couleurs.vus).toContain(couleurs.ok);
+  expect(couleurs.vus).toContain(couleurs.retard);
+});
+
+test('G4 au survol, la bulle dit « date · plus bas X · fin Y », puis les paiements avec le vrai nom de la société', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_G(), largeur: 900, hauteur: 1000 });
+  await graphiquePret(page);
+  await choisir(page, 'jour');
+  await blocGraphique(page).scrollIntoViewIfNeeded();
+  // La bulle d'ECharts (le graphique commun) : on la montre sur la barre du 22/12 (8e jour depuis le 15/12) comme le fait le survol de la souris.
+  await zone(page).locator('[data-role="graphique"]').evaluate(async (racine) => {
+    const echarts = await import('/assets/vendor/echarts/echarts.esm.min.js');
+    echarts.getInstanceByDom(racine).dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 7 });
+  });
+  const bulle = zone(page).locator('[data-role="graphique"] div').filter({ hasText: 'plus bas' }).last();
+  await expect(bulle).toBeVisible();
+  const texte = n(await bulle.innerText());
+  expect(texte).toContain('22/12 · plus bas −20 000 € · fin −20 000 €');
+  expect(texte).toContain('Paiements :');
+  expect(texte).toContain('Société D · F-12 · −50 000 €');
+  await capturerG(page, 'G4-bulle-jour');
+});
+
+test('G5 la phrase rouge suit la taille des barres ; elle n’apparaît pas si le compte ne passe jamais sous zéro', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_G() });
+  await graphiquePret(page);
+  const phrase = zone(page).locator('[data-role="phrase-trou"]');
+  await expect(phrase).toHaveText('Semaine du 21/12 : le compte passe à −20 000 €');
+  await choisir(page, 'jour');
+  await expect(phrase).toHaveText('Le 22/12 : le compte passe à −20 000 €');
+  await choisir(page, 'mois');
+  await expect(phrase).toHaveText('Décembre : le compte passe à −20 000 €');
+});
+test('G5 le compte ne passe jamais sous zéro : pas de phrase rouge, quelle que soit la taille des barres', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4() });
+  await graphiquePret(page);
+  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveCount(0);
+  await choisir(page, 'jour');
+  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveCount(0);
+});
+
+test('G6 case « Fin du mois » : « ⚠ passe à −20 000 € le 22/12 » quand le compte passe sous zéro avant la fin du mois ; sinon « ça passe »', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_G() });
+  await graphiquePret(page);
+  const mot = zone(page).locator('[data-tuile="fin"] [data-role="mot-tuile"]');
+  await expect(mot).toHaveText('⚠ passe à −20 000 € le 22/12');
+  await expect(mot).toHaveClass(/tresorerie-tuile-mot-alerte/);
+});
+test('G6 le compte reste au-dessus de zéro tout le mois : « ça passe »', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4() });
+  await graphiquePret(page);
+  await expect(zone(page).locator('[data-tuile="fin"] [data-role="mot-tuile"]')).toHaveText('ça passe');
+});
+
+test('G7 le trait pointillé et la phrase grise « Après le JJ/MM : seulement les dépenses qui reviennent » à la dernière facture connue ; rien si on ne peut pas la calculer', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_G() });
+  await graphiquePret(page);
+  await expect(zone(page).locator('[data-role="derniere-facture"]')).toContainText('Après le 05/01 : seulement les dépenses qui reviennent');
+});
+test('G7 seulement des dépenses qui reviennent (aucune facture datée) : ni trait ni phrase', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_G().filter((l) => l.origine === 'repetition') });
+  await graphiquePret(page);
+  await expect(zone(page).locator('[data-role="derniere-facture"]')).toHaveCount(0);
+});
+
+test('G8 sous le titre « Le solde, du plus bas au plus haut » : « sur 3 mois, du 15/12 au 15/03 »', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_G() });
+  await graphiquePret(page);
+  await expect(blocGraphique(page).locator('h2')).toHaveText('Le solde, du plus bas au plus haut');
+  await expect(zone(page).locator('[data-role="duree"]')).toHaveText('sur 3 mois, du 15/12 au 15/03');
+});
+
+for (const sombre of [false, true]) {
+  test(`G9 Ctrl+P en vue « Jour » (${sombre ? 'depuis le sombre' : 'depuis le clair'}) : le graphique imprimé n’est pas vide, la phrase de la dernière facture et la durée restent, les boutons « Jour · Semaine · Mois » disparaissent`, async ({ page }) => {
+    await ouvrir(page, { lignes: JEU_G(), sombre, largeur: 900, hauteur: 1000 });
+    await graphiquePret(page);
+    if (sombre) await capturerG(page, 'G9-sombre');
+    await choisir(page, 'jour');
+    const pixels = await page.evaluate(async () => {
+      window.dispatchEvent(new Event('beforeprint'));
+      await Promise.resolve();
+      const c = document.querySelector('[data-ecran="solde"] [data-role="graphique"] canvas');
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let p = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 0) p += 1;
+      return p;
+    });
+    expect(pixels).toBeGreaterThan(2000);
+    await page.emulateMedia({ media: 'print', colorScheme: 'light' });
+    await expect(zone(page).locator('[data-role="choix-barres"]')).toBeHidden();
+    await expect(zone(page).locator('[data-role="duree"]')).toBeVisible();
+    await expect(zone(page).locator('[data-role="derniere-facture"]')).toBeVisible();
+    if (!sombre) await capturer(page, 'G9-impression');
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  });
+}
+
+test('G10 rien ne se perd : clic sur une barre (ses factures), « Voir le détail du calcul », pastilles, saisie du solde, tuiles et Excel ; aucun mouvement = barres plates sans phrase rouge', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_G() });
+  await graphiquePret(page);
+  await expect(zone(page).locator('[data-role="voir-calcul"]')).toBeVisible();
+  await expect(zone(page).locator('[data-role="ouvrir-saisie"]')).toBeVisible();
+  await expect(zone(page).locator('button[data-tuile]')).toHaveCount(3);
+  await expect(page$(page).locator('[data-role="excel"]')).toBeVisible();
+  await choisir(page, 'mois');
+  await zone(page).locator('[data-barre="mois-2027-01-01"]').click();
+  await expect(zone(page).locator('[data-role="detail"] h3')).toHaveText('Factures de janvier (2)');
+  await choisir(page, 'semaine');
+  await expect(zone(page).locator('[data-role="detail"]'), 'changer la taille des barres ferme le détail d’une barre').toHaveCount(0);
+});
+test('G10 cas vide : aucun mouvement, des barres plates au niveau du solde, sans phrase rouge', async ({ page }) => {
+  await ouvrir(page, { lignes: [] });
+  await graphiquePret(page);
+  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveCount(0);
+  const puces = (await zone(page).locator('[data-role="semaines"] button').allInnerTexts()).map(n);
+  expect(puces).toHaveLength(14);
+  expect(puces.every((t) => t.endsWith('plus bas 100 000 € · fin 100 000 €'))).toBe(true);
 });

@@ -86,7 +86,7 @@ export function previsionBrute(lignes, { saisie, aujourdhui = AUJOURDHUI } = {})
     semaines.push({ rang: n, debut, fin: finS, a_payer: t(ap), a_recevoir: t(ar), solde_fin: t(cumul) });
   }
   const brutes = lignes.filter((l) => l.montant_signe !== null && (nonRegle(l) || depuis(l))).sort((a, b) => (a.date_echeance ?? '').localeCompare(b.date_echeance ?? '') || (a.nom ?? '').localeCompare(b.nom ?? '', 'fr')).map((l) => ({
-    echeance_id: l.echeance_id, nom: l.nom, numero: l.numero, montant_signe: t(l.montant_signe), date_echeance: l.date_echeance, est_regle: Boolean(l.regle_le), delegation: l.delegation, urgent: l.urgent, a_confirmer: l.a_confirmer, depuis_saisie: Boolean(depuis(l)),
+    echeance_id: l.echeance_id, nom: l.nom, numero: l.numero, montant_signe: t(l.montant_signe), date_echeance: l.date_echeance, est_regle: Boolean(l.regle_le), delegation: l.delegation, urgent: l.urgent, a_confirmer: l.a_confirmer, origine: l.origine, depuis_saisie: Boolean(depuis(l)),
   }));
   return { aujourdhui, resume, semaines, lignes: brutes };
 }

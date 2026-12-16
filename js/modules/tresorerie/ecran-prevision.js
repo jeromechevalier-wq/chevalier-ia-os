@@ -8,18 +8,23 @@
 import { h, icone, iconeInfo, remplir, toast, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { graphique } from '../achatscommun/graphique.js';
+import { basculeVues } from '../crm/barre-liste.js';
 import { messageEcriture } from './logique-fenetres.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import { BULLES, TEXTES, dateCourte, messageErreur } from './logique.js';
 import {
-  BULLES_PREVISION as B, TEXTES_PREVISION as T, barres, descriptionGraphique, euros, eurosPleins, eurosRonds, lireSolde, moins, optionGraphique, phraseTrou, plus, signe, titreSemaine,
+  BULLES_PREVISION as B, TEXTES_PREVISION as T, TEXTES_BAS_HAUT as TB, VUES_BARRES, VUE_BARRES_DEFAUT, calculerJours, creuxDuMois, derniereFacture, descriptionBasHaut, euros, lignesBulle,
+  lireSolde, moins, optionBasHaut, phraseAlerte, phraseDerniereFacture, phraseDuree, plus, regrouper, signe, signeRond, texteCreux, titrePeriode,
 } from './logique-prevision.js';
+
+/** Le texte d'une bulle du graphique, échappé (les noms des sociétés viennent de la base : jamais lus comme du HTML). */
+const echapper = (t) => String(t).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 /** Les couleurs du graphique, lues dans le thème au moment de dessiner (le canvas ne lit pas le CSS) : aucune couleur écrite en dur. Une variable absente = null : on ne dessine pas le graphique (les pastilles restent). */
 function couleursTheme() {
   const s = typeof getComputedStyle === 'function' ? getComputedStyle(document.documentElement) : null;
   const v = (nom) => (s ? (s.getPropertyValue(nom) || '').trim() : '');
-  const c = { ok: v('--succes'), retard: v('--retard'), texte: v('--texte'), texte2: v('--texte2'), bordure: v('--bordure') };
+  const c = { ok: v('--succes'), retard: v('--retard'), texte: v('--texte'), texte2: v('--texte2'), bordure: v('--bordure'), fond: v('--panneau') };
   return Object.values(c).every(Boolean) ? c : null;
 }
 
@@ -47,6 +52,10 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   const boutonCalcul = blocCalcul.element.querySelector('[data-action="basculer-bloc"]');
   if (boutonCalcul) boutonCalcul.dataset.role = 'voir-calcul';
   let derniereListe = null;        // les barres du graphique affiché (pour le recolorer sans le recréer)
+  let vueBarres = VUE_BARRES_DEFAUT;   // « Barres : Jour · Semaine · Mois » : Semaine à chaque ouverture de la page (dessin 3)
+  let jours = [];                  // les jours d'aujourd'hui à la fin de la durée, recalculés à chaque lecture (logique-prevision.js)
+  let periodes = [];               // les barres de la vue choisie
+  let repere = null;               // la date de la dernière facture connue (trait pointillé), ou null
   let themeDessine = themeActuel();
   let enCours = false;
   const saisie = { montant: '', date: '', dateTouchee: false, touche: false };   // ce que la personne tape : gardé quand l'écran se redessine
@@ -57,7 +66,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   // de la recréer : recréée, elle se dessinerait après coup et Ctrl+P imprimerait un graphique vide. Rien ne bouge si le thème reste le même (l'impression en clair depuis le clair).
   function recolorer(entree, couleurs = couleursTheme()) {
     if (!couleurs || !derniereListe || !entree?.instance) return;
-    try { entree.instance.setOption(optionGraphique(derniereListe, couleurs), true); entree.instance.getZr().flush(); } catch { /* écran quitté */ }
+    try { entree.instance.setOption(optionBasHaut(derniereListe, couleurs, { repere, bulle: bulleHtml(couleurs) }), true); entree.instance.getZr().flush(); } catch { /* écran quitté */ }
   }
   const surTheme = typeof MutationObserver === 'function' ? new MutationObserver(() => {
     const t = themeActuel();
@@ -171,10 +180,12 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   }
 
   // ————— ② Les trois tuiles (dessin 2) : un clic montre les lignes du chiffre (les mêmes que la barre « Aujourd'hui » et les montants du détail) —————
-  function tuile({ id, titre, valeur, texte, mot = false, rubriques, titreDetail, bulle = B.aucunSolde }) {
+  function tuile({ id, titre, valeur, texte, mot = false, rubriques, titreDetail, bulle = B.aucunSolde, alerte = null }) {
     const absent = !Number.isInteger(valeur);
     const manque = !absent && mot && valeur < 0;
-    const motCouleur = !absent && mot ? h('span', { class: `tresorerie-tuile-mot${manque ? ' tresorerie-tuile-mot-manque' : ''}`, dataset: { role: 'mot-tuile' } }, manque ? T.manque : T.caPasse) : null;
+    // `alerte` (case « Fin du mois », dessin 2 n° 10) : le mois finit au-dessus de zéro mais le compte passe dessous avant ; la pastille orange le dit, avec le mot (jamais la couleur seule).
+    const motAlerte = !manque && alerte;
+    const motCouleur = !absent && mot ? h('span', { class: `tresorerie-tuile-mot${manque ? ' tresorerie-tuile-mot-manque' : ''}${motAlerte ? ' tresorerie-tuile-mot-alerte' : ''}`, dataset: { role: 'mot-tuile' } }, manque ? T.manque : (motAlerte || T.caPasse)) : null;
     const contenu = [
       h('span', { class: 'tresorerie-tuile-tete' }, h('span', { class: 'tresorerie-tuile-titre' }, titre), motCouleur),
       h('span', { class: 'tresorerie-tuile-montant', dataset: { role: 'montant-tuile' } }, absent ? valeurManquante(bulle, titre) : `${texte} €`),
@@ -193,7 +204,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     return h('div', { class: 'tresorerie-tuiles', role: 'group', 'aria-label': 'Le résumé du mois', dataset: { role: 'tuiles' } },
       tuile({ id: 'solde', titre: T.tuileSolde, valeur: r.solde_calcule, texte: euros(r.solde_calcule), mot: true, rubriques: ['paye', 'recu'], titreDetail: T.titreAujourdhui }),
       tuile({ id: 'a-payer', titre: T.tuileAPayer, valeur: r.a_payer_fin_mois, texte: moins(r.a_payer_fin_mois), rubriques: ['a_payer'], titreDetail: T.aPayer, bulle: B.aPayer }),
-      tuile({ id: 'fin', titre: T.tuileFin, valeur: r.va_rester, texte: euros(r.va_rester), mot: true, rubriques: ['a_payer', 'a_recevoir'], titreDetail: T.titreFin }));
+      tuile({ id: 'fin', titre: T.tuileFin, valeur: r.va_rester, texte: euros(r.va_rester), mot: true, rubriques: ['a_payer', 'a_recevoir'], titreDetail: T.titreFin, alerte: (() => { const c = creuxDuMois(jours, r.fin_mois); return c ? texteCreux(c) : null; })() }));
   }
 
   // ————— ④ Le détail du calcul, replié (dessin 3 en bas) : les cases calculées d'avant, inchangées —————
@@ -237,20 +248,26 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     if (!cle || !rep) return null;
     if (cle.rubrique) return rep.rubriques[cle.rubrique] ? { titre: cle.titre, ids: rep.rubriques[cle.rubrique] } : null;
     if (cle.tuile) return cle.rubriques.every((x) => rep.rubriques[x]) ? { titre: cle.titre, ids: cle.rubriques.flatMap((x) => rep.rubriques[x]) } : null;   // une tuile : les lignes de ses rubriques, jamais un calcul
-    if (cle.barre === 'aujourdhui') return { titre: T.titreAujourdhui, ids: [...rep.rubriques.paye, ...rep.rubriques.recu] };
-    const sem = rep.semaines.find((x) => `semaine-${x.rang}` === cle.barre);
-    return sem ? { titre: titreSemaine(sem), ids: [...sem.a_payer_ids, ...sem.a_recevoir_ids] } : null;
+    const p = periodes.find((x) => x.id === cle.barre);
+    return p ? { titre: titrePeriode(p), ids: [...p.payer_ids, ...p.recevoir_ids] } : null;
   }
   function choisirBarre(id) {
     cle = cle?.barre === id ? null : { barre: id };   // un second clic sur la même barre referme
     majDetail();
+  }
+  /** La bulle au survol d'une barre (texte échappé ; couleurs du thème) : « 22/12 · plus bas … · fin … », puis paiements et encaissements, 3 au plus par sorte. */
+  function bulleHtml(couleurs) {
+    const couleur = { payer: couleurs.retard, recevoir: couleurs.ok };
+    return (p) => lignesBulle(p, rep?.lignes ?? {}).map((l) => (l.sorte === 'tete'
+      ? `<strong>${echapper(l.texte)}</strong>`
+      : (l.texte === TB.paiements || l.texte === TB.encaissements ? `<span style="color:${couleur[l.sorte]};font-weight:600">${echapper(l.texte)}</span>` : echapper(l.texte)))).join('<br>');
   }
   function dessinerGraphique(liste) {
     const couleurs = couleursTheme();
     if (!couleurs) return null;   // pas de variable de thème : pas de graphique (les pastilles dessous donnent les mêmes chiffres)
     derniereListe = liste;
     themeDessine = themeActuel();
-    const racine = graphique(registre, optionGraphique(liste, couleurs), 300, descriptionGraphique(liste));
+    const racine = graphique(registre, optionBasHaut(liste, couleurs, { repere, bulle: bulleHtml(couleurs) }), 320, descriptionBasHaut(liste));
     const entree = registre[registre.length - 1];
     const lier = () => {
       if (!entree.instance) return false;
@@ -266,28 +283,48 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     }
     return racine;
   }
+  /** « Barres : Jour · Semaine · Mois » : les boutons de vue communs (barre-liste.js). Changer de taille redessine le graphique, la phrase rouge et les pastilles ; le détail ouvert d'une barre se ferme. */
+  function changerVue(v) {
+    if (v === vueBarres) return;
+    vueBarres = v;
+    periodes = regrouper(jours, vueBarres);
+    if (cle?.barre) cle = null;
+    dessiner();
+    element.querySelector(`[data-role="choix-barres"] [data-vue="${v}"]`)?.focus?.();
+  }
+  function dessinerChoix() {
+    const groupe = basculeVues({ vues: VUES_BARRES.map(([id, libelle]) => [id, libelle, null]), courante: vueBarres, surChangement: changerVue });
+    groupe.setAttribute('aria-label', 'Taille des barres');
+    return h('div', { class: 'tresorerie-barres-choix', dataset: { role: 'choix-barres' } },
+      h('div', { class: 'tresorerie-barres-ligne' }, h('span', { class: 'tresorerie-barres-libelle' }, TB.barres), groupe),
+      h('p', { class: 'tresorerie-aide' }, TB.aideBarres));
+  }
   function dessinerSemaines() {
-    const liste = barres(rep);
-    const phrase = phraseTrou(rep);
-    const cadre = liste.length
-      ? [phrase ? h('div', { class: 'tresorerie-bandeau', role: 'status', dataset: { role: 'phrase-trou' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, phrase)) : null,
-        dessinerGraphique(liste),
-        h('p', { class: 'tresorerie-aide', dataset: { role: 'legende-barres' } }, T.legendeBarres, ' ', T.clic)]
+    const phrase = phraseAlerte(periodes);
+    const cadre = periodes.length
+      ? [dessinerChoix(),
+        phrase ? h('div', { class: 'tresorerie-bandeau', role: 'status', dataset: { role: 'phrase-trou' } }, icone('triangle-alert', { taille: 18 }), h('span', {}, phrase)) : null,
+        dessinerGraphique(periodes),
+        repere ? h('p', { class: 'tresorerie-repere', dataset: { role: 'derniere-facture' } }, h('span', { 'aria-hidden': 'true' }, '┊ '), phraseDerniereFacture(repere)) : null,
+        h('p', { class: 'tresorerie-regle', dataset: { role: 'regle-calcul' } }, h('strong', {}, TB.regleTitre), ' ', TB.regle),
+        h('p', { class: 'tresorerie-aide', dataset: { role: 'legende-barres' } }, TB.legende, ' ', TB.clic)]
       : [h('p', { class: 'tresorerie-graphique-vide', dataset: { role: 'graphique-vide' } }, valeurManquante(B.graphique, 'Graphique'), ' ', B.aucunSolde)];
     racineSemaines = h('div', { class: 'tresorerie-bloc-prevision tresorerie-bloc-semaines', dataset: { role: 'bloc-semaines' } },
-      h('h2', { class: 'tresorerie-prevision-titre' }, T.titreSemaines),
+      h('h2', { class: 'tresorerie-prevision-titre' }, TB.titre),
+      periodes.length ? h('p', { class: 'tresorerie-duree', dataset: { role: 'duree' } }, phraseDuree(rep.aujourdhui)) : null,
       ...cadre);
     return racineSemaines;
   }
-  /** Sous « Voir le détail du calcul » (16/12/2026, relecture) : les pastilles des semaines (les mêmes chiffres que les barres, pour le clavier et les lecteurs d'écran) et la phrase sur la saisie. */
+  /** Sous « Voir le détail du calcul » : les pastilles des barres de la vue choisie (les mêmes chiffres que les barres, pour le clavier et les lecteurs d'écran ; en vue « Jour », seulement les jours où
+   * l'argent bouge, et aujourd'hui) et la phrase sur la saisie. */
   function dessinerPastilles() {
-    const liste = barres(rep);
+    const liste = vueBarres === 'jour' ? periodes.filter((p) => p.rang === 0 || p.payer_ids.length || p.recevoir_ids.length) : periodes;
     if (!liste.length && !rep.saisie) return null;
     return h('div', { class: 'tresorerie-pied-semaines', dataset: { role: 'pied-semaines' } },
-      liste.length ? h('div', { class: 'tresorerie-semaines', role: 'group', 'aria-label': 'Voir les factures d’une semaine', dataset: { role: 'semaines' } },
-          liste.map((b) => h('button', { type: 'button', class: `tresorerie-semaine${cle?.barre === b.id ? ' actif' : ''}`, 'aria-pressed': String(cle?.barre === b.id), dataset: { barre: b.id }, onclick: () => choisirBarre(b.id) },
-            b.libelle, h('small', {}, `${b.valeur < 0 ? '−' : ''}${eurosRonds(b.valeur)}`)))) : null,
-      rep.saisie ? h('p', { class: 'tresorerie-aide', dataset: { role: 'date-solde' } }, `Part du solde calculé d’aujourd’hui, à partir de la saisie du ${dateCourte(rep.saisie.saisi_jour)}. Une barre = ce qui restera sur le compte à la fin de la semaine, en comptant ce qu’on paie et ce qu’on encaisse.`) : null);
+      liste.length ? h('div', { class: 'tresorerie-semaines', role: 'group', 'aria-label': 'Voir les factures d’une barre', dataset: { role: 'semaines' } },
+          liste.map((p) => h('button', { type: 'button', class: `tresorerie-semaine${cle?.barre === p.id ? ' actif' : ''}`, 'aria-pressed': String(cle?.barre === p.id), dataset: { barre: p.id }, onclick: () => choisirBarre(p.id) },
+            p.nom, h('small', {}, `plus bas ${signeRond(p.bas)} · fin ${signeRond(p.soir)}`)))) : null,
+      rep.saisie ? h('p', { class: 'tresorerie-aide', dataset: { role: 'date-solde' } }, `Part du solde calculé d’aujourd’hui, à partir de la saisie du ${dateCourte(rep.saisie.saisi_jour)}. Une barre va du plus bas au plus haut du compte sur la période, en comptant ce qu’on paie et ce qu’on encaisse.`) : null);
   }
 
   // ————— Les lignes d'un chiffre ou d'une barre —————
@@ -344,12 +381,16 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
       if (!vivant || n !== numero) return;
       const premiere = rep === null;
       rep = r;
+      jours = calculerJours(r);
+      periodes = regrouper(jours, vueBarres);
+      repere = derniereFacture(r);
       if (premiere || reinitialiser) initialiserSaisie();
       surLecture?.(r);
     } catch (e) {
       if (!vivant || n !== numero) return;
       const m = messageErreur(e);
       rep = null;
+      jours = []; periodes = []; repere = null;
       libererGraphique();
       if (m.acces) { dessinerAcces(element, 'reconnexion', () => charger()); return; }
       remplir(element, zoneErreur(m.texte, m.reessayer ? () => charger() : null, TEXTES.reessayer, m.code));

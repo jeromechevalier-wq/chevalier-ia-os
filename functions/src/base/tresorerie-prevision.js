@@ -24,7 +24,7 @@ export const SQL_PREVISION_SEMAINES = 'select rang_semaine::int as rang, debut::
   + 'from public.tresorerie_v_semaines order by rang_semaine';
 // Les lignes qui comptent dans un chiffre : les pas encore réglées (hors délégation), et celles cochées depuis la dernière saisie du solde. Rangées par date d'échéance (les sans date en tête).
 export const SQL_PREVISION_LIGNES = 'select e.echeance_id::text as echeance_id, e.nom, e.numero, e.montant_signe::text as montant_signe, e.date_echeance::text as date_echeance, '
-  + 'e.est_regle, e.delegation, e.urgent, e.a_confirmer, '
+  + 'e.est_regle, e.delegation, e.urgent, e.a_confirmer, e.origine, '
   + `(e.coche_le is not null and e.coche_le > ${SOLDE_COURANT}) as depuis_saisie `
   + 'from public.tresorerie_v_echeances e '
   + `where e.montant_signe is not null and ((not e.est_regle and not e.delegation) or (e.coche_le is not null and e.coche_le > ${SOLDE_COURANT})) `
@@ -33,7 +33,7 @@ export const SQL_PREVISION_LIGNES = 'select e.echeance_id::text as echeance_id, 
 /**
  * Les trois lectures → la réponse de la porte. `enCentimes` : « 123.45 » → 12345 (tresorerie-base.js). Rend :
  * { ok, aujourdhui, fin_mois, saisie: { montant, date, saisi_jour } | null, solde_calcule, paye_depuis, recu_depuis, a_payer_fin_mois, a_recevoir_fin_mois, dont_en_retard, nb_sans_date, va_rester,
- *   semaines: [{ rang, debut, fin, a_payer, a_recevoir, solde_fin, retard? }], lignes: { <echeance_id>: {...} }, rubriques: { paye, recu, a_payer, a_recevoir (ids) }, semaines[i].a_payer_ids / a_recevoir_ids }
+ *   semaines: [{ rang, debut, fin, a_payer, a_recevoir, solde_fin, retard? }], mouvements: [{ id, date | null, montant, repetition }], lignes: { <echeance_id>: {...} }, rubriques: { paye, recu, a_payer, a_recevoir (ids) }, semaines[i].a_payer_ids / a_recevoir_ids }
  * Les montants des lignes sont signés (− à payer, + à recevoir), en centimes.
  */
 export function construirePrevision({ aujourdhui, resume, semaines, lignes }, enCentimes) {
@@ -44,6 +44,7 @@ export function construirePrevision({ aujourdhui, resume, semaines, lignes }, en
   const lignesBrutes = lignes.map((l) => ({
     id: l.echeance_id, nom: texteOuNull(l.nom), numero: texteOuNull(l.numero), montant: enCentimes(l.montant_signe), date_echeance: jour(l.date_echeance),
     regle: l.est_regle === true, delegation: l.delegation === true, urgent: l.urgent === true, a_confirmer: l.a_confirmer === true, depuis_saisie: l.depuis_saisie === true,
+    repetition: l.origine === 'repetition',
   })).filter((l) => l.montant !== null);
   const nonRegle = (l) => !l.regle && !l.delegation;
   const duMois = (l) => l.date_echeance === null || l.date_echeance <= fin;
@@ -65,7 +66,13 @@ export function construirePrevision({ aujourdhui, resume, semaines, lignes }, en
       a_recevoir_ids: ids(lignesBrutes.filter((l) => nonRegle(l) && l.montant > 0 && dans(l))),
     };
   });
-  const utiles = new Set([...Object.values(rubriques).flat(), ...semainesRendues.flatMap((s) => [...s.a_payer_ids, ...s.a_recevoir_ids])]);
+  // Graphique « du plus bas au plus haut » (16/12/2026) : les mouvements pas encore réglés, jour par jour, AUX MÊMES CONDITIONS que les semaines (hors délégation ; à payer sans date = tout de suite ;
+  // à encaisser sans date = non compté, donc absent). L'écran les range par jour (logique-prevision.js) ; `repetition` dit si la ligne vient d'une dépense qui revient (pour la date de la
+  // dernière facture connue). Aucune somme ici. Sans solde saisi : aucun mouvement (comme les semaines).
+  const mouvements = saisi
+    ? lignesBrutes.filter((l) => nonRegle(l) && l.montant !== 0 && !(l.montant > 0 && l.date_echeance === null)).map((l) => ({ id: l.id, date: l.date_echeance, montant: l.montant, repetition: l.repetition }))
+    : [];
+  const utiles = new Set([...Object.values(rubriques).flat(), ...semainesRendues.flatMap((s) => [...s.a_payer_ids, ...s.a_recevoir_ids]), ...mouvements.map((m) => m.id)]);
   const lignesRendues = {};
   for (const l of lignesBrutes) {
     if (!utiles.has(l.id)) continue;
@@ -80,6 +87,6 @@ export function construirePrevision({ aujourdhui, resume, semaines, lignes }, en
     nb_sans_date: Number(resume.nb_sans_date) || 0, va_rester: c(resume.va_rester),
     // Les lignes à recevoir sans date ne sont comptées nulle part (spec) : on le dit (règle « donnée manquante : on le dit »). Non réglées, hors délégation, montant > 0, date nulle.
     nb_a_recevoir_sans_date: lignesBrutes.filter((l) => nonRegle(l) && l.montant > 0 && l.date_echeance === null).length,
-    semaines: semainesRendues, rubriques, lignes: lignesRendues,
+    semaines: semainesRendues, mouvements, rubriques, lignes: lignesRendues,
   };
 }

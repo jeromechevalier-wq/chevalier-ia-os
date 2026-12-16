@@ -238,3 +238,19 @@ describe('T-PR6.P7 la prévision n\'est jamais ouverte à l\'assistant, à n8n n
     }
   });
 });
+
+describe('G-P la porte rend les mouvements du graphique « plus bas / plus haut » (16/12/2026)', () => {
+  test('G-P1 mouvements : les lignes pas encore réglées, hors délégation, à payer sans date comprises, à encaisser sans date exclues ; leur origine dit si elles reviennent', async () => {
+    const r = await lire(service({ base: fausseBase({ lignes: [...LIGNES, L('loyer', 'Société L', '-1000.00', '2027-02-05', { origine: 'repetition' })] }) }));
+    const ids = r.mouvements.map((m) => m.id).sort();
+    assert.deepEqual(ids, ['hors-mois', 'loyer', 'retard', 's0', 's1', 's2', 'sans-date'].sort());
+    assert.deepEqual(r.mouvements.find((m) => m.id === 'loyer'), { id: 'loyer', date: '2027-02-05', montant: -100000, repetition: true });
+    assert.equal(r.mouvements.find((m) => m.id === 's2').repetition, false);
+    assert.ok(r.lignes.loyer, 'chaque mouvement a sa ligne (nom, numéro) pour la bulle et le clic');
+    assert.match(SQL_PREVISION_LIGNES, /e\.origine/);
+  });
+  test('G-P1 sans solde saisi : aucun mouvement (comme les semaines)', async () => {
+    const r = await lire(service({ base: fausseBase({ resume: { ...RESUME, solde_saisi: null, saisi_jour: null, solde_calcule: null, va_rester: null } }) }));
+    assert.deepEqual(r.mouvements, []);
+  });
+});
