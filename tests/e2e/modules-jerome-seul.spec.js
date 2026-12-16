@@ -72,9 +72,11 @@ test('MJ1 bis tous les modules de la maison réservés, compte non titulaire : a
 test('MJ2 même maison, compte TITULAIRE : menu et accueil identiques à une maison sans le champ', async ({ page }) => {
   await semer({ modules: MAISON.modules });
   await poserFauxCourrier(page);
+  const achats = await espionner(page);
   await connecter(page, JEROME, { attendreAccueil: false, route: '' });
   await expect(page.locator('.coquille')).toBeVisible();
   await attendreCalme(page);
+  expect((await achats()).length).toBeGreaterThan(0); // l'espion attrape bien une lecture des Achats (il ne reste pas muet dans MJ1, MJ3 et MJ4)
   const avant = { url: page.url(), blocs: await blocs(page), entrees: await entreesMenu(page) };
   expect(avant.blocs).toContain('achats');
   await semer(MAISON);
@@ -133,9 +135,14 @@ test('MJ4 compte non titulaire : Réglages sans section ni ligne Achats, recherc
   await page.locator('#reglages-modules').scrollIntoViewIfNeeded();
   await capturer(page, 'MJ4-reglages-modules-actifs');
   // Recherche globale : aucun résultat ni aucune lecture des Achats.
-  const recherche = page.locator('[data-role="recherche-globale"] input, input[data-role="recherche-globale"]').first();
+  // Liste déroulante de la barre de recherche, puis la page « Résultats » (la même recherche dans tous les modules de la coque, ouverte par son adresse).
+  const recherche = page.locator('input[data-role="recherche-globale"]');
   await recherche.fill('FA-2026');
-  await recherche.press('Enter');
+  await attendreCalme(page);
+  await expect(page.locator('a[href*="achats"]', { hasText: 'FA-2026' })).toHaveCount(0);
+  await aller(page, 'recherche/resultats/FA-2026');
+  await expect(page).toHaveURL(/#\/recherche\/resultats\/FA-2026$/);
+  await expect(page.locator('[data-role="page-resultats"] [data-role="titre-resultats"]')).toContainText('FA-2026');
   await attendreCalme(page);
   await expect(page.locator('[data-role="resultat"][href*="achats"]')).toHaveCount(0);
   expect(await achats()).toEqual([]);
