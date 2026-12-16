@@ -63,6 +63,10 @@ export const TEXTES_FENETRES = Object.freeze({
   famille: 'Famille (retenue sur la fiche de la société)',
   salaires: 'Salaires (visibles seulement des personnes autorisées)',
   revient: 'Cette dépense revient ?',
+  // Relecture Fable de la PR C : « + Ajouter ▾ › Un encaissement » parle d'argent qui RENTRE (mots de la PR E : « À encaisser »).
+  aEncaisserLe: 'À encaisser le',
+  reglePar: 'Réglé par',
+  revientEncaissement: 'Cet encaissement revient ?',
   revientAide: 'La ligne que tu enregistres compte pour la première fois ; les lignes du mois en cours et des deux suivants sont créées tout de suite (« montant à confirmer »), les suivantes chaque jour. Tu retrouves la dépense dans « Dépenses qui reviennent ».',
 });
 

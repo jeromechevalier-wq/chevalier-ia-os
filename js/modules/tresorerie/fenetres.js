@@ -316,6 +316,9 @@ export function boutonAjouter({ donnees, surFait }) {
 export async function ouvrirFenetreAjouter({ donnees, surFait, sens = null }) {
   const avecSens = sens === 'sortie' || sens === 'entree';
   const titre = !avecSens ? T.titreAjouter : sens === 'sortie' ? T.titreDecaissement : T.titreEncaissement;
+  // Les mots suivent le sens : « Un encaissement » dit « À encaisser le », « Réglé par », « Cet encaissement revient ? » (relecture Fable de la PR C).
+  const entree = sens === 'entree';
+  const mots = { date: entree ? T.aEncaisserLe : T.aPayerLe, moyen: entree ? T.reglePar : T.moyen, revient: entree ? T.revientEncaissement : T.revient };
   let data;
   try { data = await donnees.lireFenetre(); } catch (e) { await dialogue({ titre, contenu: h('p', { class: 'erreur', role: 'alert' }, T.erreurLecture), boutons: [{ libelle: T.fermer, valeur: true }] }); return; }
   const societes = societesDuChoix(data.societes, []).filter((s) => s.societe_id);
@@ -377,7 +380,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = null }) {
   // Aucune société dans la base (cas vide) : « + Nouvelle société » est choisie d'office, ses cases sont ouvertes (PR C : c'est ici qu'on crée la première société).
   if (!societes.length) { f.nouveau = true; const sel = selectSociete.querySelector?.('select') ?? selectSociete; sel.value = '__nouvelle__'; }
   majSens(); dessinerNouvelle(); dessinerFamille();
-  zoneRevient.append(h('h3', {}, T.revient), pastilles({ nom: 'tresorerie-revient', options: REPETITIONS_CHOIX, valeur: f.repetition, role: 'revient', surChoix: (v) => { f.repetition = v; majBouton(); } }), h('p', { class: 'tresorerie-aide' }, T.revientAide));
+  zoneRevient.append(h('h3', {}, mots.revient), pastilles({ nom: 'tresorerie-revient', options: REPETITIONS_CHOIX, valeur: f.repetition, role: 'revient', surChoix: (v) => { f.repetition = v; majBouton(); } }), h('p', { class: 'tresorerie-aide' }, T.revientAide));
 
   racine.append(
     alerteDoublon,
@@ -386,8 +389,8 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = null }) {
       ligneChamp(T.numero, saisie('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, dataset: { role: 'saisie-numero' }, onchange: () => verifierDoublon() }))),
       ligneChamp(T.dateFacture, saisie('date_piece', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-date-piece' } }))),
       ligneChamp(T.montant, saisie('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', placeholder: '0,00', dataset: { role: 'saisie-montant' } }))),
-      ligneChamp(T.aPayerLe, saisie('date_echeance', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-echeance' } }))),
-      ligneChamp(T.moyen, saisie('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, '', T.sansMoyen)))),
+      ligneChamp(mots.date, saisie('date_echeance', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-echeance' } }))),
+      ligneChamp(mots.moyen, saisie('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, '', T.sansMoyen)))),
       avecSens ? phraseSens : h('label', { class: 'tresorerie-case-a-cocher' }, saisie('avoir', h('input', { type: 'checkbox', dataset: { role: 'saisie-avoir' } })), T.avoir)),
     h('section', { class: 'tresorerie-bloc-neuf pile' }, zoneFamille, zoneRevient));
 

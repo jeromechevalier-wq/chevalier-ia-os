@@ -5,7 +5,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { RPC_NAVIGATEUR, RPC_INTERDITES_N8N, RPC_ASSISTANT, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
+import { RPC_NAVIGATEUR, RPC_INTERDITES_N8N, RPC_ASSISTANT, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, creerGestionnaireBasePorte, validerConfiguration } from '../functions/src/base/porte-base.js';
+import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 
 const RACINE = new URL('..', import.meta.url).pathname;
 const lire = (chemin) => readFileSync(join(RACINE, chemin), 'utf8');
@@ -75,5 +76,73 @@ describe('P8 préférences par personne : la migration 059', () => {
   });
   test('P8.1 empreinte-schema.sql et porte-requetes.js ne sont pas touchés par cette migration', () => {
     assert.ok(!/empreinte/.test(sql.replace(/--.*$/gm, '')));
+  });
+});
+
+// Relecture Fable de la PR C (Trésorerie, « Mes vues ») : un compte de `comptes_tresorerie` qui N'EST PAS le titulaire (ni Jérôme) range et relit SES vues de l'Échéancier
+// (`p_type_liste: 'tresorerie'`) sous SON e-mail ; la porte ne demande aucun droit de titulaire pour les préférences et ne passe jamais une autre personne à la base.
+describe('PR C Trésorerie : « Mes vues » d\'un compte de comptes_tresorerie qui n\'est pas le titulaire', () => {
+  const ESPACE = 'espace-essai';
+  const ORIGINE = 'https://site-essai.web.app';
+  const CONFIG = validerConfiguration(JSON.stringify({
+    instance: 'projet-essai:europe-west9:base', base: 'achats', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: ESPACE,
+    bucket: 'reserve-essai', cle_liens: 'k'.repeat(48), origines: [ORIGINE],
+  }));
+  const FONCTIONS = [
+    { nom: 'lister_preferences_personnes', ensemble: true, composite: true, vide: false, noms: ['p_type_liste', 'genre', 'type_liste', 'cle', 'contenu'], modes: ['i', 't', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'jsonb'] },
+    { nom: 'enregistrer_preference_personne', ensemble: false, composite: false, vide: false, noms: ['p_genre', 'p_type_liste', 'p_cle', 'p_contenu'], modes: [], types: ['text', 'text', 'text', 'jsonb'] },
+    { nom: 'retirer_preference_personne', ensemble: false, composite: false, vide: false, noms: ['p_genre', 'p_type_liste', 'p_cle'], modes: [], types: ['text', 'text', 'text'] },
+  ];
+  const TITULAIRE = 'titulaire@exemple.fr';
+  const COMPTABLE = 'comptable@exemple.fr';   // dans comptes_tresorerie (et comptes_autorises), pas titulaire
+  function porte() {
+    const journal = [];
+    const ouvrir = async () => ({
+      async interroger(sql, valeurs) {
+        journal.push({ sql, valeurs });
+        if (sql === SQL_CATALOGUE_RELATIONS) return { rows: [] };
+        if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONCTIONS };
+        if (/^(begin|commit|rollback|set local role|savepoint|release savepoint|rollback to savepoint)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
+        if (/lister_preferences_personnes/.test(sql)) return { rows: [{ genre: 'vue', type_liste: 'tresorerie', cle: 'Mes retards', contenu: { vue: 'en_retard' } }] };
+        return { rows: [{ valeur: true }] };
+      },
+      liberer() {},
+    });
+    const gestionnaire = creerGestionnaireBasePorte({
+      lireConfiguration: async () => CONFIG, lireCleN8n: async () => 'n'.repeat(64),
+      verifierJeton: async (j) => ({ email: j === 'comptable' ? COMPTABLE : TITULAIRE, email_verified: true, role: 'authenticated', espace_base: ESPACE }),
+      estCompteAutorise: async (email) => [TITULAIRE, COMPTABLE].includes(email),
+      ouvrirConnexion: ouvrir, originesParDefaut: () => [ORIGINE], stockage: { async ecrire() {}, async lire() { return null; } },
+      maintenant: () => 1_800_000_000_000, journal: () => {},
+    });
+    return { gestionnaire, journal };
+  }
+  async function appeler(p, f, corps) {
+    const h = { authorization: 'Bearer comptable', origin: ORIGINE };
+    const res = { statut: null, corps: undefined, status(s) { this.statut = s; return this; }, set() { return this; }, send(b) { this.corps = b; return this; }, end() { return this; } };
+    await p.gestionnaire({ method: 'POST', originalUrl: `/rest/v1/rpc/${f}`, url: `/rest/v1/rpc/${f}`, headers: h, body: corps, get: (n) => h[n.toLowerCase()] }, res);
+    return res;
+  }
+  const CORPS = {
+    lister_preferences_personnes: { p_type_liste: 'tresorerie' },
+    enregistrer_preference_personne: { p_genre: 'vue', p_type_liste: 'tresorerie', p_cle: 'Mes retards', p_contenu: { vue: 'en_retard', colonnes: { par: { valeurs: ['VIR'] } }, tri: { colonne: 'montant', sens: 'desc' } } },
+    retirer_preference_personne: { p_genre: 'vue', p_type_liste: 'tresorerie', p_cle: 'Mes retards' },
+  };
+  test('PR C les trois appels sont acceptés et la personne passée à la base est le compte appelant, jamais le titulaire', async () => {
+    for (const f of TROIS) {
+      const p = porte();
+      const r = await appeler(p, f, CORPS[f]);
+      assert.equal(r.statut, 200, `${f} : ${r.corps}`);
+      const pose = p.journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'"));
+      assert.equal(pose.valeurs[1], COMPTABLE, `${f} : la personne est celle du jeton`);
+      assert.ok(!p.journal.some((j) => (j.valeurs ?? []).includes(TITULAIRE)), `${f} : l'e-mail du titulaire n'est jamais passé à la base`);
+      assert.ok(p.journal.some((j) => j.sql.includes(f) && (j.valeurs ?? []).includes('tresorerie')), `${f} : appelée pour la liste « tresorerie »`);
+    }
+  });
+  test('PR C un paramètre « personne » qui désignerait le titulaire est refusé avant la base', async () => {
+    const p = porte();
+    const r = await appeler(p, 'lister_preferences_personnes', { ...CORPS.lister_preferences_personnes, p_personne: TITULAIRE });
+    assert.equal(r.statut, 400);
+    assert.ok(!p.journal.some((j) => j.sql.includes('lister_preferences_personnes')));
   });
 });

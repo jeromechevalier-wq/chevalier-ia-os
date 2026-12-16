@@ -73,6 +73,9 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
         onclick: () => { fermer(); surRetirer(v.id); } }, icone('trash-2', { taille: 14 })) : null);
       for (const g of (typeof groupes === 'function' ? groupes() : groupes).filter((x) => x.vues?.length)) {
         items.push({ texte: g.titre });
+        // Relecture Fable de la PR C : dès qu'une vue du groupe porte un rond ou un ⓘ, TOUTES ses vues prennent deux cases de largeur fixe (rond, ⓘ), vides au besoin, pour que les montants
+        // restent alignés en colonne. Un groupe sans rond ni ⓘ (les Achats) garde l'entrée d'avant.
+        const riche = g.vues.some((v) => v.lisible !== false && !(v.retirable && surRetirer) && (v.rond || v.info));
         for (const v of g.vues) {
           if (v.lisible === false) {
             items.push({ noeud: h('div', { class: 'menu-vue-illisible', ...(v.retirable ? { role: 'none' } : {}), dataset: { vue: v.id } },
@@ -80,13 +83,15 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
           } else if (v.retirable && surRetirer) {
             items.push({ noeud: h('div', { class: 'menu-vue-perso', role: 'none', dataset: { vue: v.id } },
               h('button', { type: 'button', class: 'menu-pop-entree', role: 'menuitem', onclick: () => { fermer(); surChoix(v.id); } }, v.id === courante ? icone('check', { taille: 16 }) : null, v.nom), corbeille(v)) });
-          } else if (v.rond || v.info) {
-            // PR C (Trésorerie, 16/12/2026) : une vue peut porter un ROND plein avec son nombre (« 3 à traiter ») et un ⓘ ; sans ces deux options, l'entrée est celle d'avant (Achats inchangés).
+          } else if (riche) {
+            // PR C (Trésorerie, 16/12/2026) : une vue peut porter un ROND plein avec son nombre (« 3 à traiter ») et un ⓘ ; sans ces deux options dans le groupe, l'entrée est celle d'avant
+            // (Achats inchangés).
             items.push({ noeud: h('div', { class: 'menu-vue-riche', role: 'none', dataset: { vue: v.id } },
               h('button', { type: 'button', class: 'menu-pop-entree', role: 'menuitem', onclick: () => { fermer(); surChoix(v.id); } },
                 v.id === courante ? icone('check', { taille: 16 }) : null, h('span', { class: 'menu-vue-nom' }, v.nom),
-                v.nombre !== undefined && v.nombre !== null ? h('span', { class: 'menu-pop-nombre' }, String(v.nombre)) : null, rondDeVue(v.rond)),
-              v.info ? iconeInfo(v.info, v.nom) : null) });
+                v.nombre !== undefined && v.nombre !== null ? h('span', { class: 'menu-pop-nombre' }, String(v.nombre)) : null,
+                h('span', { class: 'menu-vue-case-rond', dataset: { role: 'case-rond' } }, rondDeVue(v.rond))),
+              h('span', { class: 'menu-vue-case-info', dataset: { role: 'case-info' } }, v.info ? iconeInfo(v.info, v.nom) : null)) });
           } else {
             items.push({ libelle: v.nom, nombre: v.nombre, icone: v.id === courante ? 'check' : null, action: () => surChoix(v.id) });
           }

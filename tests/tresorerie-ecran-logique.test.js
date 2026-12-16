@@ -151,9 +151,9 @@ describe('L look façon Excel : logique pure', () => {
   });
   // PR C : la barre « Filtrer » est remplacée par la liste des vues (tests/tresorerie-vues-ecran.test.js) ; le compte de la barre d'état reste.
   test('L8 barre d\'état : nombre de lignes ; texte du retard à l\'impression', () => {
-    assert.equal(texteNbLignes(8, 8), '8 lignes');
-    assert.equal(texteNbLignes(1, 1), '1 ligne');
-    assert.equal(texteNbLignes(3, 8), '3 sur 8 lignes');
+    assert.equal(texteNbLignes(8, 8), '8 factures');
+    assert.equal(texteNbLignes(1, 1), '1 facture');
+    assert.equal(texteNbLignes(3, 8), '3 sur 8 factures');
     assert.equal(texteRetardImpression(0, 0), '');
     assert.match(texteRetardImpression(2, 20000), /^2 factures en retard, 200,00\s€\.$/);
   });

@@ -103,13 +103,6 @@ export async function imprimer({ fenetre = window, attendre = deuxImages, ...opt
   etat.surNettoyage(() => ['afterprint', 'focus', 'pointerdown'].forEach((n) => fenetre.removeEventListener?.(n, filet)));
 }
 
-/** Le bouton « Excel » (barre du titre) : occupé pendant la préparation, jamais un second clic. */
-export function boutonExcel(options = {}) {
-  const b = h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'excel' }, onclick: () => exporterExcel({ ...options, occupe: (oui) => { b.disabled = oui; b.setAttribute('aria-busy', String(oui)); b.lastChild.textContent = oui ? TEXTES_EXCEL.occupe : TEXTES_EXCEL.bouton; } }) },
-    icone('download', { taille: 16 }), h('span', {}, TEXTES_EXCEL.bouton));
-  return b;
-}
-
 /**
  * PR C (16/12/2026, décision de Jérôme) : le bouton d'export de l'Échéancier et de « Solde à venir » porte le NOM du fichier, « ⬇ 2026-12-16 tresorerie.xlsx », pour qu'on sache qu'on
  * télécharge le fichier Excel. Même geste que le bouton « Excel » d'avant (`exporterExcel` : tous les mois et le Solde à venir, PAS la sauvegarde complète des Réglages), même état « occupé »,

@@ -26,7 +26,7 @@ import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import {
   BULLES, BULLE_MONTANT_VUE, BULLE_VUE_ILLISIBLE, COLONNES_FILTRE, LEGENDE, MOT_ETAT, TEXTES, TOTAUX_AFFICHES, TOUT_EFFACER, VUES_TABLEAU, VUE_DELEGATION, VUE_DEPART, bulleManquante, cleNom,
   dateCourte, entreesVues, etatEtReglement, etatVueValide, etiquetteEcheance, eurosTotal, filtrerRecherche, libelleMoyen, libelleOnglet, mentionEtat, messageErreur, montantCase, nomVue, sousTitre,
-  texteFiltresGroupes, texteNbLignes, texteRetardImpression, texteVide, totauxAffiches, vueTableau,
+  nbFacturesAffichees, texteFiltresGroupes, texteNbLignes, texteRetardImpression, texteVide, totauxAffiches, vueTableau,
 } from './logique.js';
 import { boutonAjouter, ouvrirDoublons, ouvrirFenetreModifier, ouvrirRetirees, TEXTES_AJOUTER, TEXTE_ATTENTE_BASE } from './fenetres.js';
 import { TEXTES_DOUBLONS, etatBandeauDoublons } from './logique-doublons.js';
@@ -80,8 +80,11 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
 
   // « Mes vues » (code commun des listes à vues, migration 059 : table des préférences par personne, sans lien avec les Achats) : une vue enregistrée garde la vue fournie de départ, les filtres
   // de colonne et le tri, jamais la recherche ni le mois (une vue du mois suit le mois affiché). Lecture facultative : la liste ne l'attend pas et reste utilisable si elle échoue.
+  // Les noms des vues fournies (refusés comme nom d'une de mes vues) : les noms génériques ET ceux du mois affiché (« À payer en décembre 26 »), remis à jour à chaque dessin (relecture Fable).
+  const nomsFournis = VUES_TABLEAU.map((v) => nomVue(v.id, null));
+  const majNomsFournis = (mois) => nomsFournis.splice(0, nomsFournis.length, ...new Set([...VUES_TABLEAU.map((v) => nomVue(v.id, null)), ...VUES_TABLEAU.map((v) => nomVue(v.id, mois))]));
   const prefs = creerPreferencesListe({
-    typeListe: 'tresorerie', colonnes: COLONNES_PREFERENCES, etatValide: etatVueValide, nomsFournis: VUES_TABLEAU.map((v) => nomVue(v.id, null)), raisonIllisible: BULLE_VUE_ILLISIBLE,
+    typeListe: 'tresorerie', colonnes: COLONNES_PREFERENCES, etatValide: etatVueValide, nomsFournis, raisonIllisible: BULLE_VUE_ILLISIBLE,
     lireEtat: () => { const e = lireEtat(); return { typeListe: 'tresorerie', vue: e.vue, colonnes: e.colonnes, tri: e.tri, recherche: e.recherche }; },
     colonneTriee: () => lireEtat().tri?.colonne ?? null, vueFournie: () => VUE_COLONNES,
   });
@@ -179,6 +182,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   // sous son en-tête : il n'y a pas de seconde fenêtre de filtres.
   function majBoutonFiltres() {
     filtresBouton.majCompte(reponse ? filtresColonnes().length : 0);
+    boutonFiltres.disabled = !reponse;   // pas de feuille (chargement, erreur, accès refusé) : rien à filtrer
   }
   function ouvrirMenuFiltres() {
     if (!reponse) return;
@@ -362,7 +366,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function dessinerBarreEtat(lignes) {
     return h('div', { class: 'tresorerie-barre-etat', dataset: { role: 'barre-etat' } },
       h('div', { class: 'tresorerie-barre-etat-gauche' }, dessinerLienRetirees(), dessinerCopie(),
-        h('span', { class: 'tresorerie-nb-lignes', dataset: { role: 'nb-lignes' } }, texteNbLignes(lignes.length, reponse.lignes.length))),
+        h('span', { class: 'tresorerie-nb-lignes', dataset: { role: 'nb-lignes' } }, texteNbLignes(nbFacturesAffichees(lignes), nbFacturesAffichees(reponse.lignes)))),
       dessinerPied(lignes));
   }
 
@@ -422,6 +426,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
 
   /** `defileGarde` : le défilement du cadre à reprendre (second dessin de `verifierPastilles`, dont le cadre neuf est revenu au coin ; D1). */
   function dessiner(defileGarde = null) {
+    majNomsFournis(moisAffiche());
     majTitre();
     majBoutonFiltres();
     if (!vivant || !reponse) { majSousTitre([]); return; }
@@ -534,6 +539,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   // ————— Les gestes —————
   /** Une vue de la liste (ou de « Mes vues ») : si elle demande une autre lecture au serveur (autre `vue`), le tableau est relu ; sinon redessiné. La recherche et les filtres restent. */
   function choisirVue(id) {
+    if (!reponse) return;   // pas de feuille : rien à choisir (relecture Fable)
     if (estIdDeVuePerso(id)) { ouvrirVuePerso(id); return; }
     const v = vueTableau(id);
     if (!v) return;

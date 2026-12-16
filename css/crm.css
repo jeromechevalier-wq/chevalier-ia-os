@@ -671,6 +671,9 @@ th[aria-sort='ascending'] .tri, th[aria-sort='descending'] .tri { color: var(--t
 .menu-vue-riche { display: flex; align-items: center; gap: var(--esp-2); }
 .menu-vue-riche .menu-pop-entree { flex: 1 1 auto; min-width: 0; }
 .menu-vue-riche .menu-pop-nombre { padding-left: var(--esp-6); }
+/* Relecture Fable de la PR C : deux cases de largeur fixe (rond, ⓘ) sur chaque vue d'un groupe qui en a, vides au besoin : les montants restent en colonne. */
+.menu-vue-case-rond { flex: none; display: inline-flex; justify-content: center; width: 34px; }
+.menu-vue-case-info { flex: none; display: inline-flex; justify-content: center; width: 24px; }
 .menu-vue-rond { flex: none; display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; font-size: var(--fs-petit); font-weight: var(--poids-moyen); line-height: 1; font-variant-numeric: tabular-nums; color: var(--sur-retard); }
 .menu-vue-rond--rouge { background: var(--retard); }
 .menu-vue-rond--orange { background: var(--attention); }

@@ -124,7 +124,10 @@ test('C2 boutonVue sait dessiner un rond (nombre dedans, texte lu, couleurs du t
   assert.match(src, /export function rondDeVue\(rond\)/);
   assert.match(src, /\['rouge', 'orange', 'gris'\]\.includes\(rond\.couleur\)/, 'seulement trois couleurs');
   assert.match(src, /class: 'sr-only' \}, ` \$\{rond\.texte \?\? rond\.nombre\}`/, 'le texte lu (« 3 à traiter ») accompagne la couleur');
-  assert.match(src, /\} else if \(v\.rond \|\| v\.info\) \{/, 'branche à part : les vues sans rond ni ⓘ gardent l\'entrée d\'avant');
+  assert.match(src, /const riche = g\.vues\.some\(\(v\) => v\.lisible !== false && !\(v\.retirable && surRetirer\) && \(v\.rond \|\| v\.info\)\);/, 'un groupe est « riche » seulement si une de ses vues a un rond ou un ⓘ');
+  assert.match(src, /\} else if \(riche\) \{/, 'branche à part : un groupe sans rond ni ⓘ (Achats) garde l\'entrée d\'avant');
+  assert.match(src, /class: 'menu-vue-case-rond'/, 'case fixe du rond');
+  assert.match(src, /class: 'menu-vue-case-info'/, 'case fixe du ⓘ');
   assert.match(src, /items\.push\(\{ libelle: v\.nom, nombre: v\.nombre, icone: v\.id === courante \? 'check' : null, action: \(\) => surChoix\(v\.id\) \}\);/, 'entrée des Achats inchangée');
   const css = lire('css/crm.css');
   for (const c of ['rouge', 'orange', 'gris']) assert.match(css, new RegExp(`\\.menu-vue-rond--${c} \\{ background: var\\(--`), `rond ${c} : une variable du thème, jamais une couleur en dur`);

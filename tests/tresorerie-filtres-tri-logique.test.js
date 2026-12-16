@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {
   valeursDeColonne, ligneGardee, trierLignes, filtrerEtTrier, filtreColonneActif, texteFiltreColonne, centimesSaisis, numerosDeLignes, cleValeur,
 } from '../js/os/feuille-excel.js';
-import { COLONNES_FILTRE, totauxAffiches, totalSigne, texteCompte } from '../js/modules/tresorerie/logique.js';
+import { COLONNES_FILTRE, totauxAffiches } from '../js/modules/tresorerie/logique.js';
 import { construireTableau } from '../functions/src/base/tresorerie-onglets.js';
 
 const DEF = Object.fromEntries(COLONNES_FILTRE.map((d) => [d.id, d]));
@@ -108,13 +108,10 @@ describe('A14 Trésorerie : totaux des lignes affichées', () => {
     }
     assert.equal(totauxAffiches(tableau().lignes).delegation, 25000, 'facture 300 € moins avoir 50 €, ligne client exclue');
   });
-  test('A14-L8 avec un filtre : totaux, total signé et ligne de compte des seules lignes affichées', () => {
+  test('A14-L8 avec un filtre : totaux des seules lignes affichées (la phrase sous le titre : tests/tresorerie-vues-ecran.test.js)', () => {
     const lignes = tableau().lignes;
     const b = filtrerEtTrier(lignes, COLONNES_FILTRE, { filtres: { nom: { exclus: ['societe a', 'societe c', 'societe d', 'societe e', 'societe f', ''] } } });
     assert.deepEqual(totauxAffiches(b), { a_payer: 20000, a_recevoir: 0, delegation: 0 });
-    assert.equal(totalSigne(b), -20000);
-    assert.match(texteCompte(1, 4, -10000), /^1 facture affichée sur 4 · -100,00\s€$/);
-    assert.match(texteCompte(2, 4, -30000), /^2 factures affichées sur 4/);
   });
   test('D1-L1 « garder seulement Société A » : valeurs GARDÉES (inclus), qui tiennent d\'un onglet à l\'autre ; « sauf … » reste en exclus ; une clé par colonne (cleNom)', () => {
     const lignes = tableau().lignes;

@@ -162,8 +162,6 @@ export function etatVueValide(etat) {
 }
 export const BULLE_VUE_ILLISIBLE = 'Cette vue ne peut pas s’afficher pour le moment.';
 
-export const TITRE_DELEGATION = 'Délégation (payée par les clients)';
-
 export const TEXTES = Object.freeze({
   titre: 'Trésorerie',
   copie: 'Copie de secours : jamais faite',
@@ -198,9 +196,10 @@ export function etatEtReglement(ligne) {
   return { mot, date };
 }
 
-/** La barre d'état (en bas de la feuille) : « 8 lignes », ou « 3 lignes sur 8 » quand un filtre en cache. */
+/** La barre d'état (en bas de la feuille) : « 8 factures », ou « 3 sur 8 factures » quand un filtre en cache. Des FACTURES (une facture coupée en parts compte une fois), comme la phrase sous
+ * le titre (relecture Fable de la PR C : un seul mot, un seul compte sur l'écran) ; l'appelant passe `nbFacturesAffichees(...)`. */
 export function texteNbLignes(visibles, total) {
-  const n = (x) => `${x} ${x > 1 ? 'lignes' : 'ligne'}`;
+  const n = (x) => `${x} ${x > 1 ? 'factures' : 'facture'}`;
   return visibles < total ? `${visibles} sur ${n(total)}` : n(visibles);
 }
 
@@ -304,15 +303,6 @@ export function totauxAffiches(lignes) {
     a_recevoir: abs(avecMontant.filter((l) => l.boutons?.includes('a_recevoir'))),
     delegation: 0 - avecMontant.filter((l) => l.etat === 'delegation' && l.sens === 'fournisseur').reduce((t, l) => t + l.montant, 0),
   };
-}
-
-/** Le total signé des lignes affichées (ligne de compte au-dessus de la feuille) : « -300,00 € ». Les lignes sans montant ne comptent pas. */
-export const totalSigne = (lignes) => lignes.reduce((t, l) => t + (Number.isInteger(l.montant) ? l.montant : 0), 0);
-
-/** La ligne de compte : « 1 facture affichée sur 4 · -100,00 € ». */
-export function texteCompte(affichees, total, somme) {
-  const mot = (n) => (n > 1 ? 'factures affichées' : 'facture affichée');
-  return `${affichees} ${mot(affichees)} sur ${total} · ${eurosTotal(somme)}`;
 }
 
 /** Le titre au-dessus des totaux de la barre d'état : ceux de l'onglet, ou ceux des lignes affichées dès qu'un filtre en cache. */

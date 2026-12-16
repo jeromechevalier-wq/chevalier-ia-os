@@ -227,10 +227,10 @@ test('L8 version A : plus de bandeau rouge ; les retards : un rond rouge sur « 
   expect(await rond.evaluate((e) => { const t = document.createElement('i'); t.style.backgroundColor = 'var(--retard)'; document.body.append(t); const c = getComputedStyle(t).backgroundColor; t.remove(); return getComputedStyle(e).backgroundColor === c; })).toBe(true);
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-role="barre-etat"] [data-role="lien-retirees"]')).toBeVisible();
-  await expect(page.locator('[data-role="barre-etat"] [data-role="nb-lignes"]')).toHaveText(/\d+ lignes/);
+  await expect(page.locator('[data-role="barre-etat"] [data-role="nb-lignes"]')).toHaveText(/\d+ factures/);
   await page.locator('[data-role="barre-etat"] [data-role="total-delegation"]').click();
   await expect(page.locator('[data-action="ouvrir-vues"]')).toContainText('Délégation (payée par les clients)');
-  await expect(page.locator('[data-role="nb-lignes"]')).toHaveText(/1 sur \d+ lignes/);
+  await expect(page.locator('[data-role="nb-lignes"]')).toHaveText(/1 sur \d+ factures/);
   // Les flèches ‹ › des onglets font défiler la bande.
   const bande = page.locator('[data-role="onglets"]');
   await bande.evaluate((b) => { b.scrollLeft = 0; });

@@ -251,7 +251,7 @@ describe('T-PR7.X5 donnée manquante : « – » et la raison', () => {
   test('T-PR7.X5 les mots de l\'onglet « Prévision » et des totaux sont ceux de l\'écran (TEXTES_PREVISION, BULLES_PREVISION, totaux du tableau)', () => {
     assert.equal(TEXTES.aPayer, ecran.TEXTES.totalPayer);
     assert.equal(TEXTES.aRecevoir, ecran.TEXTES.totalRecevoir);
-    assert.equal(TEXTES.delegation, ecran.TITRE_DELEGATION);
+    assert.equal(TEXTES.delegation, ecran.VUE_DELEGATION.libelle);
     assert.equal(TEXTES.aucunSolde, BULLES_PREVISION.aucunSolde);
     const prev = ouvrir(fichier().octets).feuille(NOM_ONGLET_PREVISION);
     assert.ok(prev.texte('A5').startsWith(TEXTES_PREVISION.soldeBanque), prev.texte('A5'));
@@ -267,7 +267,7 @@ describe('T-PR7.X5 donnée manquante : « – » et la raison', () => {
     assert.equal(prev.texte('C8'), TEXTES_PREVISION.calcule);
     const dec = ouvrir(fichier().octets).feuille('Décembre 2026');
     const dernier = dec.derniere;
-    assert.deepEqual([dec.texte(`A${dernier - 2}`), dec.texte(`A${dernier - 1}`), dec.texte(`A${dernier}`)], [ecran.TEXTES.totalPayer, ecran.TEXTES.totalRecevoir, ecran.TITRE_DELEGATION]);
+    assert.deepEqual([dec.texte(`A${dernier - 2}`), dec.texte(`A${dernier - 1}`), dec.texte(`A${dernier}`)], [ecran.TEXTES.totalPayer, ecran.TEXTES.totalRecevoir, ecran.VUE_DELEGATION.libelle]);
   });
   test('T-PR7.X5 une facture des Achats non lue dit « La facture n\'a pas pu être lue »', () => {
     const lignes = [ligne({ origine: 'achats', nom: null, numero: null, date_piece: null, montant_signe: null, date_echeance: '2026-12-20' })];

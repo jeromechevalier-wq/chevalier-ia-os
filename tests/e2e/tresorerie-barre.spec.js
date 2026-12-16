@@ -80,6 +80,13 @@ test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge
   await expect(ligneVue(page, 'a_encaisser_7j').locator('.bouton-info')).toHaveCount(1);
   await expect(page.locator('#menu-vues').getByText('Mes vues')).toHaveCount(0);   // aucune vue enregistrée : pas de groupe vide
   await expect(page.locator('#menu-vues [data-action="enregistrer-vue"]')).toBeVisible();
+  // Relecture Fable : chaque vue du groupe a ses deux cases (rond, ⓘ), vides au besoin ; les montants finissent tous au même bord droit.
+  await expect(page.locator('#menu-vues .menu-vue-riche')).toHaveCount(8);
+  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-rond"]')).toHaveCount(8);
+  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-info"]')).toHaveCount(8);
+  const bords = await page.locator('#menu-vues .menu-vue-riche .menu-pop-nombre').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)));
+  expect(bords.length).toBe(8);
+  expect(new Set(bords).size).toBe(1);
   await capturer(page, 'C2-menu-clair');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'sombre'));
@@ -87,10 +94,14 @@ test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge
 });
 
 test('C3 « À payer en retard » : titre, « tous les mois · … », onglets cachés, la barre d\'état ne bouge pas', async ({ page }) => {
-  await ouvrir(page);
+  const r = await ouvrir(page);
   const avant = await ecran(page).locator('[data-role="barre-etat"]').boundingBox();
   await choisirVue(page, 'À payer en retard');
   await expect(sousTitre(page)).toHaveText(/^tous les mois · \d+ factures? · /);
+  // Le montant de la phrase est celui de la liste des vues (le serveur), au centime près.
+  const total = r['|mois'].vues.en_retard.total;
+  expect(Number.isInteger(total)).toBe(true);
+  expect(sansEspaces(await sousTitre(page).textContent())).toContain(sansEspaces((total / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })));
   await expect(ecran(page).locator('button.tresorerie-onglet')).toHaveCount(0);
   await expect(ecran(page).locator('[data-role="onglets-barre"]')).toHaveAttribute('data-cache', 'true');
   const apres = await ecran(page).locator('[data-role="barre-etat"]').boundingBox();
@@ -196,6 +207,18 @@ test('C9 nouvelle société : le sens est proposé selon le menu (encaissement �
   await d.locator('[data-role="choix-societe"]').selectOption('__nouvelle__');
   await expect(d.locator('[data-role="sens"] input[value="client"]')).toBeChecked();
   await expect(d.locator('[data-role="phrase-sens"]')).toContainText('Encaissement d’un client');
+  // Relecture Fable : les mots suivent le sens (argent qui rentre).
+  await expect(d.getByText('À encaisser le', { exact: true })).toBeVisible();
+  await expect(d.getByText('Réglé par', { exact: true })).toBeVisible();
+  await expect(d.getByText('Cet encaissement revient ?', { exact: true })).toBeVisible();
+  await expect(d.getByText('À payer le', { exact: true })).toHaveCount(0);
+  await expect(d.getByText('Cette dépense revient ?', { exact: true })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await ecran(page).locator('[data-role="ajouter"]').click();
+  await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: 'décaissement' }).click();
+  await expect(d.getByText('À payer le', { exact: true })).toBeVisible();
+  await expect(d.getByText('Payée par', { exact: true })).toBeVisible();
+  await expect(d.getByText('Cette dépense revient ?', { exact: true })).toBeVisible();
 });
 
 test('C10 restent : clic sur une ligne → « Modifier une facture », ⚠ urgent, « Retirées », Délégation (un clic filtre, un second revient), légende, numéros', async ({ page }) => {
@@ -225,31 +248,53 @@ test('C11 la copie de secours est dans la barre d\'état, après « Retirées »
   await capturer(page, 'C11-copie-barre-etat');
 });
 
-test('C11 copie jamais faite : « jamais faite ⓘ » ; illisible : « – ⓘ »', async ({ page }) => {
+test('C11 copie jamais faite : « jamais faite » suivi du ⓘ', async ({ page }) => {
   await ouvrir(page, { copie: { derniere: null, nb_copies: 0 } });
   await expect(ecran(page).locator('[data-role="copie"]')).toContainText('jamais');
   await expect(ecran(page).locator('[data-role="copie"] .bouton-info')).toHaveCount(1);
 });
 
-test('C12 « Enregistrer comme nouvelle vue… » garde la vue et les filtres ; elle revient après rechargement ; la corbeille la retire', async ({ page }) => {
+test('C12 « Enregistrer comme nouvelle vue… » garde la vue, le filtre « Réglé par » et le tri ; après rechargement, ouvrir la vue remet tout (jamais la recherche) ; la corbeille la retire', async ({ page }) => {
   await ouvrir(page, {}, { preferences: { preferences: [] } });
   await choisirVue(page, 'À payer en retard');
+  // Un filtre « Réglé par : VIR » (fenêtre de la colonne) et un tri du montant, de Z à A.
+  const fen = page.locator('[data-role="fenetre-colonne"]');
+  await page.locator('th[data-colonne="par"] .feuille-excel-filtre').click();
+  await fen.locator('[data-role="tout-selectionner"]').uncheck();
+  await fen.locator('label', { hasText: 'VIR' }).locator('input').check();
+  await fen.locator('[data-role="ok-filtre-colonne"]').click();
+  await expect(fen).toHaveCount(0);
+  await page.locator('th[data-colonne="montant"] .feuille-excel-filtre').click();
+  await fen.locator('[data-role="trier-desc"]').click();
+  if (await fen.count()) await page.keyboard.press('Escape');
+  await expect(page.locator('th[data-colonne="montant"]')).toHaveAttribute('aria-sort', 'descending');
   await titre(page).click();
-  page.once('dialog', () => {});
   await page.locator('#menu-vues [data-action="enregistrer-vue"]').click();
   const d = page.getByRole('dialog');
-  await d.locator('input').first().fill('Mes retards');
-  await d.getByRole('button', { name: /Enregistrer/ }).click();
+  await d.getByLabel('Nom de la vue').fill('Mes retards');
+  await d.getByRole('button', { name: 'Enregistrer' }).click();
   await expect.poll(() => page.evaluate(() => window.__appelsPreferences.filter((a) => a.fonction === 'enregistrer_preference_personne').length)).toBe(1);
   const enregistre = await page.evaluate(() => window.__appelsPreferences.find((a) => a.fonction === 'enregistrer_preference_personne').corps);
   expect(enregistre.p_type_liste).toBe('tresorerie');
-  expect(JSON.stringify(enregistre.p_contenu)).toContain('en_retard');
-  expect(JSON.stringify(enregistre.p_contenu)).not.toContain('recherche":"x');
+  // Rechargement : l'état de la session repart de « Tout » ; la vue enregistrée est relue par la porte.
   await page.reload();
-  await expect(titre(page)).toBeVisible();
+  await expect(titre(page)).toContainText('Tout');
   await titre(page).click();
   await expect(page.locator('#menu-vues').getByText('Mes vues')).toBeVisible();
-  await expect(page.locator('#menu-vues').getByText('Mes retards')).toBeVisible();
+  await page.locator('#menu-vues [role="menuitem"]').filter({ hasText: 'Mes retards' }).click();
+  await expect(titre(page)).toContainText('Mes retards');
+  const groupe = page.locator('[data-role="filtres-groupes"]');
+  if (await groupe.count()) await groupe.click();
+  await expect(page.locator('[data-role="pastille-par"]')).toHaveText(/Réglé par/);
+  await expect(page.locator('th[data-colonne="montant"]')).toHaveAttribute('aria-sort', 'descending');
+  await expect(page.locator('[data-role="onglets-barre"]')).toHaveAttribute('data-cache', 'true');   // « À payer en retard » : tous les mois, onglets cachés
+  const etat = await page.evaluate(async () => { const { lireEtat } = await import('/js/modules/tresorerie/etat.js'); return JSON.parse(JSON.stringify(lireEtat())); });
+  expect(etat.vue).toBe('en_retard');
+  expect(etat.colonnes.par).toBeTruthy();
+  expect(etat.tri).toMatchObject({ colonne: 'montant', sens: 'desc' });
+  expect(etat.recherche).toBe('');
+  await capturer(page, 'C12-vue-perso-rouverte');
+  await titre(page).click();
   await page.locator('#menu-vues [data-action="retirer-vue"]').click();
   await page.getByRole('dialog').getByRole('button', { name: 'Retirer' }).click();   // la confirmation commune des listes à vues
   await expect.poll(() => page.evaluate(() => window.__appelsPreferences.filter((a) => a.fonction === 'retirer_preference_personne').length)).toBe(1);
