@@ -1,6 +1,6 @@
 // Module Trésorerie, PR 7 : LE fabricant du fichier Excel (le seul). Utilisé par le bouton « Excel » de l'écran et par la section « Sauvegarde » (action `tresorerie_exporter_excel`) ; la copie de nuit
 // vers OneDrive (PR 8) l'appellera telle quelle. FONCTION PURE : des lignes et une prévision en entrée, les octets d'un .xlsx en sortie ; aucune base, aucun réseau, aucune horloge (« aujourd'hui » est
-// donné). Le classeur est fabriqué ICI à partir de rien (jamais le fichier du client) : un onglet par mois, de janvier de l'année en cours au mois de la dernière échéance connue, puis « Prévision ».
+// donné). Le classeur est fabriqué ICI à partir de rien (jamais le fichier du client) : un onglet par mois, de janvier de l'année en cours au mois de la dernière échéance connue, puis « Solde à venir ».
 // Des VALEURS, jamais de formule. Les lignes de chaque mois viennent de `construireTousLesMois` (tresorerie-onglets.js) : la même règle que l'écran, écrite une seule fois ; un test compare les deux.
 // Aucune dépendance de plus : l'écrivain de zip et les outils XML sont ceux du noyau commun (functions/src/excel-commun/). Les textes (états, moyens, bulles) sont les mêmes que ceux de l'écran
 // (js/modules/tresorerie/logique.js) : un test les compare mot pour mot, le serveur ne peut pas importer le dossier js/.
@@ -9,7 +9,7 @@ import { encoderTexte, encoderAttribut } from '../excel-commun/xml.js';
 import { construireTousLesMois } from './tresorerie-onglets.js';
 
 export const TYPE_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-export const NOM_ONGLET_PREVISION = 'Prévision';
+export const NOM_ONGLET_PREVISION = 'Solde à venir';
 /** Nom du fichier : « 2026-12-15 tresorerie.xlsx » (la date est celle de la base, heure de Paris). Le même nom pour la copie de nuit (PR 8). */
 export const nomFichierExcel = (aujourdhui) => `${aujourdhui} tresorerie.xlsx`;
 /** T1a : la sauvegarde complète porte un autre nom (on ne la confond pas avec le fichier du bouton « Excel »). */
@@ -18,7 +18,7 @@ export const nomFichierSauvegarde = (aujourdhui) => `${aujourdhui} tresorerie (s
 // ————— Textes : les mêmes que l'écran —————
 const MOIS_LONGS = ['Janvier', 'Février', 'Mars', 'Avril', 'Mai', 'Juin', 'Juillet', 'Août', 'Septembre', 'Octobre', 'Novembre', 'Décembre'];
 const MOIS_ABREGES = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-export const MOT_ETAT = Object.freeze({ a_payer: 'à payer', impaye: 'IMPAYÉ', paye: 'PAYÉ', a_recevoir: 'à recevoir', recu: 'REÇU', delegation: 'DÉLÉGATION', delegation_reglee: 'DÉLÉGATION' });
+export const MOT_ETAT = Object.freeze({ a_payer: 'à payer', impaye: 'IMPAYÉ', paye: 'PAYÉ', a_recevoir: 'à encaisser', recu: 'ENCAISSÉ', delegation: 'DÉLÉGATION', delegation_reglee: 'DÉLÉGATION' });
 export const LIBELLES_MOYENS = Object.freeze({ virement: 'VIR', prelevement: 'PREL', cb: 'CB', cheque: 'CHQ', traite: 'TRAITE', non_renseigne: 'non renseigné' });
 export const COLONNES = Object.freeze(['FOURN. / CLIENT', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ LE', 'RÉGLÉ PAR', 'REMARQUE']);   // « RÉGLÉ PAR » comme l'écran (16/12/2026, décision 5 du look façon Excel)
 export const BULLES = Object.freeze({
@@ -34,7 +34,7 @@ export const BULLES = Object.freeze({
 });
 export const TEXTES = Object.freeze({
   aucuneFacture: 'Aucune facture ce mois-ci.',
-  aPayer: 'À payer', aRecevoir: 'À recevoir', delegation: 'Délégation (payée par les clients)',
+  aPayer: 'À payer', aRecevoir: 'À encaisser', delegation: 'Délégation (payée par les clients)',
   aucunSolde: 'Tape le solde lu à la banque.',
   indisponible: 'Calcul indisponible.',
   illisible: 'Valeur illisible.',
@@ -62,7 +62,7 @@ export function etiquetteLue(etiquette) {
 export function mentionEtat(l) {
   if (l.etat === 'delegation_reglee') return l.regle_le ? `réglée par le client le ${jourMois(l.regle_le)}` : '';
   if (!l.paye_en) return '';
-  return `${l.etat === 'recu' ? 'reçue' : 'payée'} en ${moisAbrege(l.paye_en)}`;
+  return `${l.etat === 'recu' ? 'encaissée' : 'payée'} en ${moisAbrege(l.paye_en)}`;
 }
 const bulleManquante = (l, cas) => (l.origine === 'achats' && ['nom', 'numero', 'date', 'montant'].includes(cas) ? BULLES.nonLue : BULLES[cas]);
 
@@ -227,7 +227,7 @@ function ongletMois(m, { st, aujourdhui }) {
   return { nom: libelleMois(m.mois), xml: (actif) => feuilleXml({ lignes, largeurs: [30, 16, 11, 15, 12, 14, 11, 14, 60], gel: 4, filtre: m.lignes.length ? { premiere: 4, derniere } : null, actif }) };
 }
 
-// ————— L'onglet « Prévision » —————
+// ————— L'onglet « Solde à venir » (ex-« Prévision ») —————
 function ongletPrevision(prevision, { st, aujourdhui }) {
   const p = prevision;
   const saisie = p?.saisie ?? null;
@@ -246,7 +246,7 @@ function ongletPrevision(prevision, { st, aujourdhui }) {
   };
   const sansSolde = !saisie;
   const lignes = [
-    [cTexte('Trésorerie : Prévision', st.xf({ police: 'titre' }))],
+    [cTexte('Trésorerie : Solde à venir', st.xf({ police: 'titre' }))],
     [cTexte(`Fichier fabriqué par l’application le ${dateCourte(aujourdhui)}. ${TEXTES.note}`, st.xf({ police: 'note' }))],
     [],
     [cTexte('Ligne', entete), cTexte('Montant (€)', entete), cTexte('Nature', entete), cTexte('REMARQUE', entete)],
@@ -258,7 +258,7 @@ function ongletPrevision(prevision, { st, aujourdhui }) {
   lignes.push(ligne('Solde calculé aujourd’hui', sansSolde ? null : p.solde_calcule, { signe: 0, gras: true, format: 'solde', depend: true }));
   lignes.push(ligne('Encore à payer d’ici la fin du mois', p?.a_payer_fin_mois, { signe: -1, pourquoi: p?.nb_sans_date > 0 ? `dont ${p.nb_sans_date} ${p.nb_sans_date > 1 ? 'lignes sans date, comptées' : 'ligne sans date, comptée'} à payer` : '' }));
   const retard = entier(p?.dont_en_retard) && p.dont_en_retard > 0 ? `dont en retard : ${euros(p.dont_en_retard)}` : '';
-  const sansDateARecevoir = p?.nb_a_recevoir_sans_date > 0 ? `${p.nb_a_recevoir_sans_date} ${p.nb_a_recevoir_sans_date > 1 ? 'lignes à recevoir sans date, non comptées' : 'ligne à recevoir sans date, non comptée'}` : '';
+  const sansDateARecevoir = p?.nb_a_recevoir_sans_date > 0 ? `${p.nb_a_recevoir_sans_date} ${p.nb_a_recevoir_sans_date > 1 ? 'lignes à encaisser sans date, non comptées' : 'ligne à encaisser sans date, non comptée'}` : '';
   lignes.push(ligne('Encore à encaisser d’ici la fin du mois', p?.a_recevoir_fin_mois, { signe: 1, pourquoi: [retard, sansDateARecevoir].filter(Boolean).join(' · ') }));
   lignes.push(ligne('Va rester à la fin du mois', sansSolde ? null : p.va_rester, { signe: 0, gras: true, format: 'solde', depend: true }));
   lignes.push([]);
@@ -266,7 +266,7 @@ function ongletPrevision(prevision, { st, aujourdhui }) {
   if (sansSolde || !p.semaines?.length) {
     lignes.push([cTexte('–', manquant), cTexte(sansSolde ? TEXTES.aucunSolde : TEXTES.indisponible, st.xf({ police: 'note' }))]);
   } else {
-    lignes.push(['Semaine', 'Du', 'Au', 'À payer (€)', 'À recevoir (€)', 'Ce qui restera sur le compte (€)', 'REMARQUE'].map((c) => cTexte(c, entete)));
+    lignes.push(['Semaine', 'Du', 'Au', 'À payer (€)', 'À encaisser (€)', 'Ce qui restera sur le compte (€)', 'REMARQUE'].map((c) => cTexte(c, entete)));
     const calcule = (format, police = 'normal') => st.xf({ police, fond: 'calcule', bord: true, format });
     lignes.push([cTexte('Aujourd’hui', etiquette), null, null, null, null, cMontant(p.solde_calcule, calcule('solde', 'gras')), remarque('le solde calculé')]);
     for (const s of p.semaines) {

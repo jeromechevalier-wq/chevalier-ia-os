@@ -63,7 +63,7 @@ for (const sombre of [false, true]) {
     expect(fichier.suggestedFilename()).toBe('2026-12-15 tresorerie.xlsx');
     const f = await lireFichier(fichier);
     expect(f.octets.subarray(0, 2).toString('latin1')).toBe('PK');
-    expect(f.noms).toEqual(['Janvier 2026', 'Février 2026', 'Mars 2026', 'Avril 2026', 'Mai 2026', 'Juin 2026', 'Juillet 2026', 'Août 2026', 'Septembre 2026', 'Octobre 2026', 'Novembre 2026', 'Décembre 2026', 'Prévision']);
+    expect(f.noms).toEqual(['Janvier 2026', 'Février 2026', 'Mars 2026', 'Avril 2026', 'Mai 2026', 'Juin 2026', 'Juillet 2026', 'Août 2026', 'Septembre 2026', 'Octobre 2026', 'Novembre 2026', 'Décembre 2026', 'Solde à venir']);
     expect(await exports(page)).toBe(1);
     await expect(toast(page).filter({ hasText: 'Fichier Excel téléchargé' })).toBeVisible();
     await expect(bouton).toBeEnabled();
@@ -306,7 +306,7 @@ test('T-PR7.E5 la Prévision imprimée (thème sombre) : thème clair attendu av
   await page.emulateMedia({ media: 'print', colorScheme: 'light' });
   const prev = tout(page).locator('.tresorerie-prevision');
   await expect(prev).toBeVisible();
-  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : Prévision, le 15/12/26');
+  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : Solde à venir, le 15/12/26');
   for (const sel of ['.bouton', '.tresorerie-semaines', '.tresorerie-aide', '.bouton-info']) {
     if (sel !== '.bouton-info') expect(await prev.locator(sel).count(), `${sel} existe à l'écran`).toBeGreaterThan(0);   // (les ⓘ n'existent que s'il manque une donnée)
     for (const el of await prev.locator(sel).all()) await expect(el, sel).toBeHidden();
@@ -331,7 +331,7 @@ test('T-PR7.E5 le titre d\'impression suit ce qui est affiché : un autre mois, 
   await tout(page).locator('[data-bouton="en_retard"]').click();
   await expect(titre).toHaveText('Trésorerie : En retard : tous les mois, le 15/12/26');
   await page.locator('[data-role="onglet-prevision"]').click();
-  await expect(titre).toHaveText('Trésorerie : Prévision, le 15/12/26');
+  await expect(titre).toHaveText('Trésorerie : Solde à venir, le 15/12/26');
 });
 
 // ————— T-PR7.E6 la section « Sauvegarde » —————
@@ -347,7 +347,7 @@ for (const sombre of [false, true]) {
     await expect(section).toContainText('Cette copie n’est pas encore en service.');
     await expect(section).toContainText('Ce sont des valeurs, sans formule');
     await expect(section).toContainText('puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis.');   // T1a : la sauvegarde contient tout
-    await expect(section).toContainText('Le bouton « Excel » du tableau, lui, télécharge seulement les mois et la Prévision.');
+    await expect(section).toContainText('Le fichier Excel de l’Échéancier, lui, contient seulement les mois et le Solde à venir.');
     await expect(section).not.toContainText(/CRM/);
     await section.scrollIntoViewIfNeeded();
     await capturer(page, `T-PR7.E6-sauvegarde-${sombre ? 'sombre' : 'clair'}`);
@@ -355,7 +355,7 @@ for (const sombre of [false, true]) {
     const [fichier] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
     expect(fichier.suggestedFilename()).toBe('2026-12-15 tresorerie (sauvegarde complète).xlsx');
     const f = await lireFichier(fichier);
-    expect(f.noms.slice(-6)).toEqual(['Prévision', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
+    expect(f.noms.slice(-6)).toEqual(['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
     expect(f.noms).toHaveLength(18);
     await expect(toast(page).filter({ hasText: 'Fichier Excel téléchargé' })).toBeVisible();
     expect(await exports(page)).toBe(1);
@@ -381,8 +381,8 @@ test('T-PR7.E7 aucune facture : le fichier se télécharge quand même (mois en 
   const f = await lireFichier(fichier);
   expect(f.noms.at(-2)).toBe('Décembre 2026');
   expect(f.feuille('Décembre 2026').texte('A5')).toBe('Aucune facture ce mois-ci.');
-  expect(f.feuille('Prévision').texte('B5')).toBe('–');
-  expect(f.feuille('Prévision').texte('D5')).toBe('Tape le solde lu à la banque.');
+  expect(f.feuille('Solde à venir').texte('B5')).toBe('–');
+  expect(f.feuille('Solde à venir').texte('D5')).toBe('Tape le solde lu à la banque.');
   await capturer(page, 'T-PR7.E7-cas-vide-clair');
 });
 

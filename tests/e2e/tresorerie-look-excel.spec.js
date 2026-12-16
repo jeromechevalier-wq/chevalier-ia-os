@@ -183,7 +183,7 @@ test('L5 + L9 « RÉGLÉ PAR » : bouton carré ▾ bien visible dans l\'en-têt
 test('L6 la légende des couleurs est au-dessus de la feuille, chaque couleur avec son mot', async ({ page }) => {
   await ouvrir(page);
   const legende = page.locator('[data-role="legende"]');
-  await expect(legende.locator('li')).toHaveText(['IMPAYÉ (date passée)', 'à payer', 'PAYÉ / REÇU', 'à recevoir', 'DÉLÉGATION']);
+  await expect(legende.locator('li')).toHaveText(['IMPAYÉ (date passée)', 'à payer', 'PAYÉ / ENCAISSÉ', 'à encaisser', 'DÉLÉGATION']);
   const [l, f] = await Promise.all([legende.boundingBox(), page.locator('[data-role="fenetre"]').boundingBox()]);
   expect(l.y + l.height).toBeLessThanOrEqual(f.y);
   // Les pastilles ont les mêmes fonds que les lignes.

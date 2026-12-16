@@ -53,7 +53,7 @@ export const libelleMoyen = (m) => MOYENS.find((x) => x.valeur === m)?.libelle ?
 
 /** Ce que l'état s'écrit (le mot porte le sens, la couleur seulement l'accompagne). */
 export const MOT_ETAT = Object.freeze({
-  a_payer: 'à payer', impaye: 'IMPAYÉ', paye: 'PAYÉ', a_recevoir: 'à recevoir', recu: 'REÇU', delegation: 'DÉLÉGATION', delegation_reglee: 'DÉLÉGATION',
+  a_payer: 'à payer', impaye: 'IMPAYÉ', paye: 'PAYÉ', a_recevoir: 'à encaisser', recu: 'ENCAISSÉ', delegation: 'DÉLÉGATION', delegation_reglee: 'DÉLÉGATION',
 });
 
 /** Les huit boutons-filtres, dans l'ordre du dessin. `mode` : 'total' (une somme), 'complet' (Tout). `nombre` : le nombre s'écrit entre parenthèses. */
@@ -63,7 +63,7 @@ export const BOUTONS = Object.freeze([
   { id: 'tout', libelle: 'Tout', nombre: false, mode: 'complet' },
   { id: 'urgent', libelle: 'Urgent', nombre: false, mode: 'total' },
   { id: 'a_payer', libelle: 'À payer', nombre: false, mode: 'total' },
-  { id: 'a_recevoir', libelle: 'À recevoir', nombre: false, mode: 'total' },
+  { id: 'a_recevoir', libelle: 'À encaisser', nombre: false, mode: 'total' },
   { id: 'cotisations', libelle: 'Cotisations', nombre: false, mode: 'total' },
   { id: 'tva', libelle: 'TVA', nombre: false, mode: 'total' },
 ]);
@@ -82,7 +82,7 @@ export const TEXTES = Object.freeze({
   reessayer: 'Réessayer',
   totauxOnglet: 'Totaux de l’onglet',
   totalPayer: 'À payer',
-  totalRecevoir: 'À recevoir',
+  totalRecevoir: 'À encaisser',
   filtreMoyen: 'Réglé par',
   retirerFiltre: 'Retirer le filtre',
   urgent: 'urgent',
@@ -96,8 +96,8 @@ export const BOUTONS_FAMILLES = Object.freeze(['urgent', 'a_payer', 'a_recevoir'
 
 /** La légende des couleurs des lignes (au-dessus de la feuille) : le MOT dit le sens, la pastille de couleur l'accompagne. `etat` : la classe d'état dont la pastille prend le fond. */
 export const LEGENDE = Object.freeze([
-  { etat: 'impaye', texte: 'IMPAYÉ (date passée)' }, { etat: 'a_payer', texte: 'à payer' }, { etat: 'paye', texte: 'PAYÉ / REÇU' },
-  { etat: 'a_recevoir', texte: 'à recevoir' }, { etat: 'delegation', texte: 'DÉLÉGATION' },
+  { etat: 'impaye', texte: 'IMPAYÉ (date passée)' }, { etat: 'a_payer', texte: 'à payer' }, { etat: 'paye', texte: 'PAYÉ / ENCAISSÉ' },
+  { etat: 'a_recevoir', texte: 'à encaisser' }, { etat: 'delegation', texte: 'DÉLÉGATION' },
 ]);
 
 /**
@@ -138,7 +138,7 @@ export function etiquetteEcheance(etiquette) {
 export function mentionEtat(ligne) {
   if (ligne.etat === 'delegation_reglee') return ligne.regle_le ? `réglée par le client le ${jourMois(ligne.regle_le)}` : '';
   if (!ligne.paye_en) return '';
-  return `${ligne.etat === 'recu' ? 'reçue' : 'payée'} en ${moisAbrege(ligne.paye_en)}`;
+  return `${ligne.etat === 'recu' ? 'encaissée' : 'payée'} en ${moisAbrege(ligne.paye_en)}`;
 }
 
 // Bulles des cases manquantes (textes de la spec).

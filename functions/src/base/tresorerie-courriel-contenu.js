@@ -10,8 +10,8 @@ import { FORME_ID_DRIVE } from './tresorerie-sauvegarde-drive.js';
 
 export const OBJET_COURRIEL = 'Trésorerie, les factures à ne pas oublier';
 export const BOUTON_COURRIEL = 'Ouvrir la trésorerie';
-export const PHRASE_SANS_SOLDE = 'Aucun solde tapé : tape le solde lu à la banque dans la Prévision.';
-export const RAISON_SOLDE_ABSENT = 'pas assez de données : vérifie le solde tapé dans la Prévision';
+export const PHRASE_SANS_SOLDE = 'Aucun solde tapé : tape le solde lu à la banque dans le Solde à venir.';
+export const RAISON_SOLDE_ABSENT = 'pas assez de données : vérifie le solde tapé dans le Solde à venir';
 export const TEXTE_MONTANT_ABSENT = '– montant à confirmer';
 /** La pièce jointe (le classeur Excel) : jointe, ou absente parce que trop grosse / non fabriquée (le bouton de l'e-mail reste le recours). */
 export const PIECE_ABSENTE = 'Le classeur Excel n\'a pas pu être joint à cet e-mail : télécharge-le depuis la trésorerie (Réglages, Sauvegarde).';
@@ -33,7 +33,7 @@ export const RUBRIQUES = Object.freeze([
   { id: 'en_retard', titre: 'En retard', vide: 'Rien en retard' },
   { id: 'a_payer', titre: `À payer dans les ${JOURS_PROCHE} jours`, vide: `Rien à payer dans les ${JOURS_PROCHE} jours` },
   { id: 'lettres', titre: `Lettres de change dans les ${JOURS_TRAITE / 7} semaines`, vide: `Aucune lettre de change dans les ${JOURS_TRAITE / 7} semaines` },
-  { id: 'a_recevoir', titre: `À recevoir d'ici ${JOURS_PROCHE} jours, retards compris`, vide: `Rien à recevoir d'ici ${JOURS_PROCHE} jours` },
+  { id: 'a_recevoir', titre: `À encaisser d'ici ${JOURS_PROCHE} jours, retards compris`, vide: `Rien à encaisser d'ici ${JOURS_PROCHE} jours` },
   { id: 'sans_date', titre: 'Date à compléter', vide: 'Aucune facture sans date' },
 ]);
 const rubriqueDe = (id) => RUBRIQUES.find((r) => r.id === id);
@@ -119,7 +119,7 @@ export function construireCourriel({ lignes, prevision, aujourdhui, lien, piece 
 
 const echapper = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' })[c]);
 const montantTexte = (centimes) => (centimes === null ? TEXTE_MONTANT_ABSENT : euros(centimes));
-const MOT_COTE = Object.freeze({ payer: 'à payer', recevoir: 'à recevoir', delegation: 'délégation' });
+const MOT_COTE = Object.freeze({ payer: 'à payer', recevoir: 'à encaisser', delegation: 'délégation' });
 /** « Société A, facture F1, prévue le 30/09 » : le côté (à payer, à recevoir) s'écrit quand il n'est pas évident (date à compléter, à recevoir). */
 export const libelleLigne = (l, rubriqueId) => `${l.nom ?? TEXTE_SOCIETE_ABSENTE}${l.numero ? `, facture ${l.numero}` : ''}, ${l.quand}${rubriqueId === 'sans_date' || rubriqueId === 'a_recevoir' ? ` (${MOT_COTE[l.cote]})` : ''}`;
 export const montantLigne = montantTexte;
@@ -128,7 +128,7 @@ export const montantLigne = montantTexte;
 export function enteteRubrique(r) {
   if (r.nb === 0 && r.lignes.length === 0) return r.titre;
   if (r.id === 'sans_date') {
-    const t = [r.totaux.a_payer > 0 ? `à payer ${euros(r.totaux.a_payer)}` : null, r.totaux.a_recevoir > 0 ? `à recevoir ${euros(r.totaux.a_recevoir)}` : null].filter(Boolean).join(', ');
+    const t = [r.totaux.a_payer > 0 ? `à payer ${euros(r.totaux.a_payer)}` : null, r.totaux.a_recevoir > 0 ? `à encaisser ${euros(r.totaux.a_recevoir)}` : null].filter(Boolean).join(', ');
     return `${r.titre} : ${pluriel(r.nb, 'facture', 'factures')}${t ? ` (${t})` : ''}`;
   }
   return `${r.titre} : ${pluriel(r.nb, 'facture', 'factures')}, ${euros(r.total)}`;

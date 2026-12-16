@@ -110,7 +110,7 @@ test('T-PR9.E7 le HTML de l\'e-mail tel qu\'un lecteur de courrier l\'affiche : 
   const c = construireCourriel({ lignes: LIGNES(), prevision: previsionDe(LIGNES(), {}), aujourdhui: AUJOURDHUI, lien: 'https://app.exemple.test/#/tresorerie/tableau', piece: { nom: '2026-12-15 tresorerie.xlsx' } });
   await page.setContent(c.html);
   const titres = await page.locator('body div[style*="font-weight:700"]').allInnerTexts();
-  expect(titres.map((t) => t.replace(/^[^A-Za-zÀ-ÿ]+/, '').split(' :')[0])).toEqual(['En retard', 'À payer dans les 7 jours', 'Lettres de change dans les 3 semaines', 'À recevoir d\'ici 7 jours, retards compris', 'Date à compléter']);
+  expect(titres.map((t) => t.replace(/^[^A-Za-zÀ-ÿ]+/, '').split(' :')[0])).toEqual(['En retard', 'À payer dans les 7 jours', 'Lettres de change dans les 3 semaines', 'À encaisser d\'ici 7 jours, retards compris', 'Date à compléter']);
   await expect(page.getByRole('link', { name: 'Ouvrir la trésorerie' })).toBeVisible();
   await expect(page.getByText('joint à cet e-mail')).toBeVisible();
   expect(await page.locator('img, script').count()).toBe(0);
