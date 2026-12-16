@@ -2,6 +2,8 @@
 -- Fournisseur A, chantiers « Chantier X… »). Exemples à 100 €. Chaque message d'erreur commence par le numéro du critère du brief (AF1.1 à AF1.18 ; AF1.15 est le test
 -- Node de la porte, tests/achats-affectation-porte.test.js). Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
+-- AF1 vérifie 100 seule ; 108 a son propre test (AF3a_repartition_rangee.sql) : son retour arrière est joué d'abord.
+\ir ../scripts/108-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 
