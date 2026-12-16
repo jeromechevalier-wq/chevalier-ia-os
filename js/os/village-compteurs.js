@@ -6,16 +6,19 @@
 import { clientBase, actionsBase, connexionPrete } from './acces-base.js';
 import { creerDonnees } from '../modules/achatsfactures/donnees.js';
 import { avecDelai } from './maison-village.js';
-import { lireAExaminerPartage } from '../modules/achatsfactures/compteur-menu.js';
+import { promessesCompteurs } from './badges.js';
+import { lireAExaminerPartage, CLE_COMPTEUR_FACTURES } from '../modules/achatsfactures/compteur-menu.js';
 
 export const DELAI_COMPTEUR = 20000;
 
+// PERF1 · P2 (16/12/2026) : le même nombre que « Nouvelles factures » du menu, par l'appel unique des compteurs (js/os/badges.js : la réponse du menu reste servie 60 s,
+// aucune requête de plus quand les deux s'affichent ensemble) ; en repli (porte sans l'action, base Supabase), la lecture d'avant, partagée avec le menu (lireAExaminerPartage).
+const lireFacturesAvant = () => lireAExaminerPartage(async () => {
+  await connexionPrete();
+  return creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider();
+});
 const LECTURES = {
-  // Même lecture que le compteur « Nouvelles factures » du menu Achats (30/11/2026) : partagée, une seule requête quand les deux s'affichent ensemble.
-  factures_a_valider: () => lireAExaminerPartage(async () => {
-    await connexionPrete();
-    return creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider();
-  }),
+  factures_a_valider: () => promessesCompteurs([CLE_COMPTEUR_FACTURES], { lireModule: lireFacturesAvant, delai: DELAI_COMPTEUR })[CLE_COMPTEUR_FACTURES],
 };
 
 /** Nombre (entier >= 0) du compteur `id`, ou null (inconnu, erreur, lecture incomplète ou trop lente). */

@@ -195,7 +195,9 @@ describe('A5 verrous du code', () => {
     assert.match(code, /getIdTokenResult\(Boolean\(forcer\)\)/);
     assert.match(code, /export async function testerAvec\(connexion\)[\s\S]*lireConnexion: \(\) => connexion/);
     assert.match(code, /chargerConnexion\(\)/);
-    assert.deepEqual([...code.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]).sort(), ['actionsBase', 'clientBase', 'connexionPrete', 'obtenirBadge', 'testerAvec', 'verifierAcces']);
+    assert.deepEqual([...code.matchAll(/^export (?:async )?(?:function|const) (\w+)/gm)].map((m) => m[1]).sort(), ['actionsBase', 'clientBase', 'compteursServeurPermis', 'connexionPrete', 'obtenirBadge', 'testerAvec', 'verifierAcces']);
+    // PERF1 · P2 : l'appel unique des compteurs du menu, toujours permis hors émulateurs (le crochet ne fait que l'ouvrir aux faux réseaux qui le connaissent).
+    assert.match(code, /export const compteursServeurPermis = \(\) => !MODE_EMULATEURS \|\| crochet\(\)\?\.compteursMenu === true;/);
   });
   test('A5 le badge simulé du crochet porte exactement ce que la couche exige : le crochet ne sert que sous MODE_EMULATEURS (hors émulateurs, ignoré)', () => {
     const code = sansComm(lire('js/os/acces-base.js'));

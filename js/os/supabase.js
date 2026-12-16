@@ -96,7 +96,8 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
   // Préférences d'affichage de la personne (colonnes, vues) : elles ne changent aucune donnée lue par les écrans.
   'enregistrer_preference_personne', 'retirer_preference_personne']);
 // Relecture Fable (PR 1158) : sur la porte, seulement les deux lectures connues (la recherche des achats ; la demande d'« état », sur les deux actions qui en ont une).
-const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats'
+// PERF1 · P2 : `compteurs_menu` (les chiffres du menu, lecture seule) : relu chaque minute, il ne doit pas vider les instantanés des écrans.
+const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats' || nom === 'compteurs_menu'
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];

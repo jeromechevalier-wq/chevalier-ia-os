@@ -86,13 +86,14 @@ test('P3.3 le chiffre du menu = le nombre de lignes de la liste : base, menu et 
 test('P3.4 une seule définition : plus de littéral « à valider » dans compteur-menu.js ni de filtre écrit en dur dans les deux fonctions de donnees.js', () => {
   assert.equal(sansComm(lire('js/modules/achatsfactures/compteur-menu.js')).includes("'a_valider'"), false);
   const d = sansComm(lire('js/modules/achatsfactures/donnees.js'));
-  for (const nom of ['compterFacturesAValider', 'listerAValider']) {
-    const debut = d.indexOf(`async function ${nom}`);
-    assert.ok(debut > 0, nom);
-    const corps = d.slice(debut, d.indexOf('\n  }', debut));
+  // PERF1 · P2 : le comptage vit dans compteur-menu.js (compterAExaminer), lu par l'écran ET par le serveur ; donnees.js le délègue.
+  const c = sansComm(lire('js/modules/achatsfactures/compteur-menu.js'));
+  const corpsDe = (texte, nom, fin) => { const debut = texte.indexOf(`async function ${nom}`); assert.ok(debut > 0, nom); return texte.slice(debut, texte.indexOf(fin, debut)); };
+  for (const [nom, corps] of [['listerAValider', corpsDe(d, 'listerAValider', '\n  }')], ['compterAExaminer', corpsDe(c, 'compterAExaminer', '\n}')]]) {
     assert.equal(corps.includes("['statut', 'eq', 'a_valider']"), false, nom);
     assert.ok(corps.includes('filtresBaseDeLaVue'), nom);
   }
+  assert.ok(corpsDe(d, 'compterFacturesAValider', '\n  }').includes('compterAExaminer('), 'compterFacturesAValider délègue à compterAExaminer');
   assert.deepEqual(filtresBaseDeLaVue(vueParId('a-controler')), [['statut', 'eq', 'a_valider'], ['archivee_le', 'is', null]]);
   assert.equal(filtresBaseDeLaVue(vueParId('archivees')), null);
   assert.equal(filtresBaseDeLaVue(vueParId('acceptees-malgre-alerte')), null);

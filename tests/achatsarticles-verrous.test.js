@@ -33,7 +33,9 @@ describe('V2 lecture seule par la couche d’accès, écritures par les actions 
     for (const f of fichiers) {
       const code = sansComm(lire(f));
       const nom = f.split('/').pop();
-      if (nom !== 'donnees.js') assert.doesNotMatch(code, /clientBase|\.lire\(/, f);
+      // PERF1 · P2 (16/12/2026) : compteur-menu.js compte les suggestions avec le client QU'ON LUI DONNE (écran : donnees.js ; serveur : la porte), jamais clientBase.
+      if (nom === 'compteur-menu.js') assert.doesNotMatch(code, /clientBase|acces-base/, f);
+      else if (nom !== 'donnees.js') assert.doesNotMatch(code, /clientBase|\.lire\(/, f);
       // C3-2a : donnees.js appelle UNE lecture par /rpc (unite_reference_impact, une lecture : RPC_DE_LECTURE de js/os/supabase.js) ; aucune autre.
       const sansImpact = nom === 'donnees.js' ? code.replace("client.appeler('unite_reference_impact',", '') : code;
       if (nom !== 'actions.js') assert.doesNotMatch(sansImpact, /actionsBase|appelerActionMetier|\.appeler\(/, f);

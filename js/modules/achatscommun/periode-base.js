@@ -13,6 +13,12 @@ export const VUE_HAUSSES_A_TRAITER = 'v_hausses_a_traiter';
 /** Le chiffre de l'entrée de menu « Négociations » : les FOURNISSEURS montrés par son filtre (statuts-fournisseurs.js). (Le compteur « achats.negociations-a-traiter » de l'ancien écran est retiré : N5, 11/12/2026.) */
 export const CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS = 'achats.negociations-fournisseurs';
 
+/**
+ * PERF1 · P2 (16/12/2026) : LE comptage des hausses à décider (lignes de v_hausses_a_traiter, compté par la base ; la règle vit dans la vue), commun à l'écran (recomptage ici,
+ * tableauachats/donnees.js) ET au serveur (action `compteurs_menu` de la porte, functions/src/base/compteurs-menu.js). `c` = { compter(vue, colonne) } ; une erreur est levée.
+ */
+export const compterHaussesAvec = (c) => c.compter(VUE_HAUSSES_A_TRAITER, 'article_fournisseur_id');
+
 /** Vue absente de la base (base encore en 043, Supabase) : 404, relation inconnue ou lecture refusée. Une autre erreur est une panne (relecture Fable, mineur 5). */
 export const vueAbsente = (e) => Boolean(e && typeof e === 'object' && (e.statut === 404 || e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee'));
 
@@ -42,7 +48,7 @@ export async function recompterHaussesATraiter({ c = null, annoncer = null, four
   const dire = annoncer ?? (await import('../../os/badges.js')).annoncerCompteur;
   try {
     if (!c) { const a = await acces(); await a.connexionPrete(); c = a.clientBase(); }
-    dire(CLE_COMPTEUR_HAUSSES_A_TRAITER, await c.compter(VUE_HAUSSES_A_TRAITER, 'article_fournisseur_id'));
+    dire(CLE_COMPTEUR_HAUSSES_A_TRAITER, await compterHaussesAvec(c));
   } catch (e) {
     console.warn('Hausses à décider : compteur non relu', e?.code ?? e?.message);
     dire(CLE_COMPTEUR_HAUSSES_A_TRAITER, null);
@@ -93,8 +99,8 @@ export async function recompterNegociations({ c = null, annoncer = null, fournis
 /** Recompte le chiffre du menu « Négociations » (fournisseurs à décider, à négocier ou en négociation). Une source illisible : compteur inconnu, jamais un nombre partiel. */
 export async function recompterFournisseursNegociations({ c = null, annoncer }) {
   try {
-    const { lireStatutsFournisseurs, nombreFournisseursEnCours } = await import('./statuts-fournisseurs.js');
-    annoncer(CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, nombreFournisseursEnCours(await lireStatutsFournisseurs(c, new Date(), { sansJournal: true, consommateur: 'recompte' })));
+    const { compterFournisseursEnCours } = await import('./statuts-fournisseurs.js');
+    annoncer(CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, await compterFournisseursEnCours(c, new Date(), { consommateur: 'recompte' }));
   } catch (e) {
     console.warn('Négociations : compteur du menu non relu', e?.code ?? e?.message);
     annoncer(CLE_COMPTEUR_FOURNISSEURS_NEGOCIATIONS, null);

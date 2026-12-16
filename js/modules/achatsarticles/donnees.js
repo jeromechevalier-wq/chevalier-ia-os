@@ -5,7 +5,7 @@
 // sont lus séparément et reliés ici, en JavaScript. Le résultat a la même forme que celui du code d'origine (voir la tête de logique.js).
 import { TEXTE_ERREUR_LECTURE } from './logique.js';
 import { villesParArticle } from './association.js';
-import { nombreSuggestions } from './compteur-menu.js';
+import { compterSuggestionsDe } from './compteur-menu.js';
 import { lirePeriodeAchats } from '../achatscommun/periode-base.js';
 import { attendreNomsCourts, dictionnaireDe, invaliderNomsCourts } from '../achatscommun/noms-courts.js';
 
@@ -296,12 +296,7 @@ export async function lireTousSurcoutsArticles(client) {
  */
 export async function compterSuggestions(client) {
   if (!client) client = await clientParDefaut();
-  const [a, r] = await Promise.all([
-    client.lire('articles_fournisseur', { colonnes: ['id'], tri: ['id'] }),
-    client.lire('rapprochements_articles', { colonnes: ['article_fournisseur_id', 'article_reference_id', 'valide_le'], tri: ['article_fournisseur_id'] }),
-  ]);
-  if (a.tronque || r.tronque) return null;
-  return nombreSuggestions(a.lignes, r.lignes);
+  return compterSuggestionsDe(client); // PERF1 · P2 : la lecture commune à l'écran et au serveur (compteur-menu.js)
 }
 
 /**
