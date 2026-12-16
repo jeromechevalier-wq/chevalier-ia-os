@@ -2,7 +2,7 @@
 // Les réponses sont CALCULÉES ICI, dans Node, par les vraies règles du serveur (functions/src/base/tresorerie-onglets.js) à partir de lignes brutes inventées : l'écran reçoit donc exactement
 // ce que le serveur rend. Aucune vraie base, aucune vraie identité. Données inventées (« Société A », 100 / 1 000 €).
 import { ecrireDocument } from './outils.js';
-import { construireTableau } from '../../functions/src/base/tresorerie-onglets.js';
+import { construireTableau, VUES } from '../../functions/src/base/tresorerie-onglets.js';
 import { construirePrevision } from '../../functions/src/base/tresorerie-prevision.js';
 import { centimesEnTexte } from '../../functions/src/base/tresorerie-ecritures.js';
 import { enCentimes, complementsDepuis } from '../../functions/src/base/tresorerie-base.js';
@@ -137,8 +137,12 @@ export async function poserFauxTresorerie(page, options = {}) {
   const mois = construireTableau(lignes, { aujourdhui }).onglets.map((o) => o.mois);
   for (const m of mois) if (!(options.sansMois ?? []).includes(m)) reponses[`${m}|mois`] = construireTableau(lignes, { aujourdhui, mois: m });
   reponses['|mois'] = construireTableau(lignes, { aujourdhui });
-  for (const vue of ['en_retard', 'sans_date']) reponses[`|${vue}`] = construireTableau(lignes, { aujourdhui, vue });
+  // Toutes les vues « tous les mois » de VUES (B, 16/12/2026), sous « |vue » ; la page les recopie aussi sous « mois|vue » (l'écran peut envoyer le mois avec une vue qui l'ignore).
+  for (const vue of VUES.filter((v) => v !== 'mois')) reponses[`|${vue}`] = construireTableau(lignes, { aujourdhui, vue });
   await page.addInitScript(({ reponses: pre, opts }) => {
+    // Recopie dans la page (pas de données en double à transmettre) : chaque vue « tous les mois » est aussi servie sous « <mois>|<vue> », pour chaque onglet.
+    const moisConnus = Object.keys(pre).filter((k) => k.endsWith('|mois') && k !== '|mois').map((k) => k.slice(0, -'|mois'.length));
+    for (const k of Object.keys(pre).filter((x) => x.startsWith('|') && x !== '|mois')) for (const m of moisConnus) pre[`${m}${k}`] = pre[k];
     window.__appels = [];
     window.__lectures = 0;
     const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json' } });
