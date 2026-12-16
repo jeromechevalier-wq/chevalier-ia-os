@@ -181,6 +181,8 @@ begin
      and not (c.relname = 'ecarts_causes' and a.attname = 'ecart_id')
      -- 092 : erreurs_connues_ecarts.ecart_id désigne une ligne d'ecarts_lecture OU de factures_corrections (selon source_ecart) : pas de clé étrangère possible ; le déclencheur ba_erreurs_connues_ecarts_garde vérifie qu'elle existe (test 92). erreur_id a sa clé : pas d'exception.
      and not (c.relname = 'erreurs_connues_ecarts' and a.attname = 'ecart_id')
+     -- 107 : ecarts_acquittements.ecart_id désigne une ligne d'ecarts_lecture OU de factures_corrections (selon source_ecart) : pas de clé étrangère possible ; le déclencheur ba_ecarts_acquittements_garde vérifie qu'elle existe (test 107).
+     and not (c.relname = 'ecarts_acquittements' and a.attname = 'ecart_id')
      and not exists (select 1 from pg_constraint k where k.conrelid = c.oid and k.contype = 'f' and a.attnum = any (k.conkey));
   if v_liste is not null then raise exception 'Règle 9 : colonnes sans clé étrangère : %', v_liste; end if;
 

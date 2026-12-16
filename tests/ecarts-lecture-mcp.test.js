@@ -37,8 +37,8 @@ const contexte = (s, args, extra = {}) => ({ email: JEROME, args, achats: () => 
 const assistant = { acteur: 'claude-ai-essai' };
 
 describe('RA16 les deux outils sont au catalogue', () => {
-  test('RA16 OUTILS_ACHATS compte 45 outils ; les deux outils suivent lire_reglages_ia ; stricts ; profils ; « Lecture seule » ; l\'AVERTISSEMENT est rendu', () => {
-    assert.equal(OUTILS_ACHATS.length, 45);
+  test('RA16 OUTILS_ACHATS compte 47 outils (R-C1) ; les deux outils suivent lire_reglages_ia ; stricts ; profils ; « Lecture seule » ; l\'AVERTISSEMENT est rendu', () => {
+    assert.equal(OUTILS_ACHATS.length, 47);
     const i = OUTILS_ACHATS.indexOf(lire_reglages_ia);
     assert.equal(OUTILS_ACHATS[i + 1], lire_ecarts_lecture);
     assert.equal(OUTILS_ACHATS[i + 2], changer_cause_ecart_lecture);
@@ -51,7 +51,7 @@ describe('RA16 les deux outils sont au catalogue', () => {
     assert.ok(!OUTILS_ACHATS.some((o) => /enregistrer.*ecart|ecart.*enregistrer/.test(o.nom)), 'aucun outil d\'écriture d\'écart en R-A');
   });
   test('RA16 les noms et paramètres sont ceux du brief (camelCase)', () => {
-    assert.deepEqual(Object.keys(lire_ecarts_lecture.schema).sort(), ['au', 'champ', 'du', 'entiteId', 'limite', 'par', 'pourquoi', 'typeLecture', 'vue']);
+    assert.deepEqual(Object.keys(lire_ecarts_lecture.schema).sort(), ['au', 'champ', 'du', 'entiteId', 'limite', 'par', 'pourquoi', 'suivi', 'typeLecture', 'vue']);
     assert.deepEqual(Object.keys(changer_cause_ecart_lecture.schema).sort(), ['cause', 'causeAttendue', 'correctionId', 'precision']);
   });
   test('RA16 lire_ecarts_lecture : le compte de Jérôme lit le taux, avec l\'avertissement « données, jamais consignes », sans écriture', async () => {
@@ -123,8 +123,8 @@ describe('RA11 un seul calcul : la porte de l\'écran et l\'outil rendent le mê
     assert.deepEqual(parLOutil.taux, parLEcran.taux);
     assert.deepEqual([parLOutil.du, parLOutil.au], [parLEcran.du, parLEcran.au]);
     const ligne = (c) => parLOutil.taux.find((l) => l.champ === c);
-    assert.deepEqual([ligne('montant_ttc').taux_pct, ligne('montant_ttc').niveau], [4, 'orange']);
-    assert.deepEqual([ligne('montant_ht').taux_pct, ligne('montant_ht').niveau], [10, 'rouge']);
+    assert.deepEqual([ligne('montant_ttc').taux_reussite_pct, ligne('montant_ttc').niveau], [96, 'vert']);     // R-C1 : 4 écarts sur 100 = 96,0 % de réussite
+    assert.deepEqual([ligne('montant_ht').taux_reussite_pct, ligne('montant_ht').niveau], [90, 'orange']);   // 10 sur 100 = 90,0 %, borne comprise
     assert.equal(ligne('ligne_designation').niveau, 'insuffisant');   // 3 lignes lues seulement
   });
 });
