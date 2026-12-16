@@ -8,7 +8,7 @@ import { jourParis } from './qui-quand.js';
 import { negociationOuverte } from './etat-articles.js';
 import { lignesEcran, negociationDe, jourSeul } from './negociations-lignes.js';
 import { inactiviteNegociation, plusAncienneInactivite } from './negociations.js';
-import { VUE_NEGOCIATIONS, vueAbsente } from './negociations-donnees.js';
+import { VUE_NEGOCIATIONS, VUE_NEGOCIATIONS_ETATS, vueAbsente } from './negociations-donnees.js';
 import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from './hausses-etat-lecture.js';
 
 export const STATUTS_FOURNISSEUR = Object.freeze(['a_decider', 'a_negocier', 'en_negociation', 'termine']);
@@ -119,11 +119,46 @@ export async function lireTout(c, vue, options) {
   return r.lignes ?? [];
 }
 
+/** Les douze colonnes d'état lues pour les statuts (les mêmes dans v_negociations_etats et dans v_negociations). */
+const COLONNES_ETATS = Object.freeze(['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'etat', 'depuis', 'decide_le', 'decision_archivee_le', 'terminee_sans_resultat',
+  'designation', 'reference_fournisseur', 'saisi_le', 'fin_le']);
+
 /**
- * Les lectures : v_negociations (tous les états) jointe à v_discussions, v_hausses_a_traiter + v_hausses_etat (les « À décider »), le fournisseur de ces articles
- * (articles_fournisseur, jamais par le nom) et le journal (inactivité seulement). Rend la Map de `statutsParFournisseur`, ou null si une source ne se lit pas. Ne lève jamais.
+ * PERF1 · P3 (106) : la mémoire de l'absence de la vue légère, par BASE (clé `client.cleBase()`, comme noms-courts.js). Une fois la vue vue absente pour une base,
+ * les lectures suivantes de la page vont droit à v_negociations (pas d'erreur 404 à chaque montage du menu). Client sans clé (tests) : pas de mémoire.
+ * Elle se vide au rechargement de la page (après l'installation de 106, le gain arrive au rechargement suivant).
+ */
+const vueLegereAbsente = new Set();
+const cleBaseDe = (client) => { try { return typeof client?.cleBase === 'function' ? client.cleBase() : null; } catch { return null; } };
+/** Pour les tests : oublie les bases où la vue légère manquait. */
+export function oublierVueLegereAbsente() { vueLegereAbsente.clear(); }
+
+/**
+ * Les négociations, pour les statuts : la vue légère v_negociations_etats (106), sinon (vue absente : 404, relation inconnue, lecture refusée) v_negociations, sans message.
+ * Toute autre erreur (panne, lecture coupée) remonte : on ne double pas la charge d'une base en difficulté.
+ */
+export async function lireEtatsNegociations(c) {
+  const options = { colonnes: [...COLONNES_ETATS], tri: ['decision_id'] };
+  const cle = cleBaseDe(c);
+  if (!(cle && vueLegereAbsente.has(cle))) {
+    try {
+      return await lireTout(c, VUE_NEGOCIATIONS_ETATS, options);
+    } catch (e) {
+      if (!vueAbsente(e)) throw e;
+      if (cle) vueLegereAbsente.add(cle);
+    }
+  }
+  return lireTout(c, VUE_NEGOCIATIONS, options);
+}
+
+/**
+ * Les lectures : les négociations (tous les états : v_negociations_etats, sinon v_negociations) jointes à v_discussions, les « À décider » (v_hausses_a_traiter, ou les candidats
+ * `aDeciderIds`), le fournisseur de ces articles (articles_fournisseur, jamais par le nom) et le journal (inactivité seulement). Rend la Map de `statutsParFournisseur`, ou null
+ * si une source ne se lit pas. Ne lève jamais.
+ * Sans `aDeciderIds` (poids A), v_hausses_etat n'est PAS relue (PERF1 · P3) : la colonne « a_traiter » vient d'être lue dans v_hausses_a_traiter, et une négociation ouverte
+ * l'emporte déjà dans `statutsParFournisseur` (avant « À décider »). Avec `aDeciderIds` (Kanban, poids autre que A), v_hausses_etat est lue par lots comme avant.
  * `aDeciderIds` ne se combine jamais avec `consommateur` (la lecture partagée est celle du poids A, celle du menu).
- * Base sans la migration 052 (v_discussions absente) : les états se déduisent exactement de v_negociations.
+ * Base sans la migration 052 (v_discussions absente) : les états se déduisent exactement des négociations.
  */
 export async function lireStatutsFournisseurs(client = null, maintenant = new Date(), { sansJournal = false, consommateur = null, aDeciderIds = null, negociationsLues = null } = {}) {
   try {
@@ -147,7 +182,7 @@ export async function lireStatutsFournisseurs(client = null, maintenant = new Da
       };
       const [negos, disc, aVoir] = await Promise.all([
         // `negociationsLues` : la fiche d'UN fournisseur a déjà lu ses négociations (seule sa ligne est alors juste).
-        negociationsLues ?? lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'fournisseur_id', 'etat', 'depuis', 'decide_le', 'decision_archivee_le', 'terminee_sans_resultat', 'designation', 'reference_fournisseur', 'saisi_le', 'fin_le'], tri: ['decision_id'] }),
+        negociationsLues ?? lireEtatsNegociations(c),
         discussions(),
         // `aDeciderIds` (Kanban, « Poids € » autre que A) : les candidats choisis à la place de v_hausses_a_traiter, qui ne rend que le poids A.
         aDeciderIds ? aDeciderIds.map((id) => ({ article_fournisseur_id: id })) : lireTout(c, 'v_hausses_a_traiter', { colonnes: ['article_fournisseur_id'], tri: ['article_fournisseur_id'] }),
@@ -157,7 +192,10 @@ export async function lireStatutsFournisseurs(client = null, maintenant = new Da
       let aDecider = new Set();
       let fournisseurDe = new Map();
       if (ids.length) {
-        const hausses = (await lireParLots(c, VUE_HAUSSES, 'article_fournisseur_id', ids, { colonnes: [...COLONNES_HAUSSES], tri: ['article_fournisseur_id'] })).map(enEtatHausse);
+        // Sans `aDeciderIds` : pas de relecture de v_hausses_etat (voir plus haut) ; la règle reste celle de aTraiter, sans état de hausse.
+        const hausses = aDeciderIds
+          ? (await lireParLots(c, VUE_HAUSSES, 'article_fournisseur_id', ids, { colonnes: [...COLONNES_HAUSSES], tri: ['article_fournisseur_id'] })).map(enEtatHausse)
+          : [];
         aDecider = aTraiter(new Set(ids), hausses, negociations);
         if (aDecider.size) {
           const articles = await lireParLots(c, 'articles_fournisseur', 'id', [...aDecider], { colonnes: ['id', 'fournisseur_id'], tri: ['id'] });

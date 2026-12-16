@@ -570,7 +570,8 @@ describe('fiche : bandeaux, confirmation, nouvelle série', () => {
     assert.deepEqual([apresConfirmation.patchRdv.etat, apresConfirmation.patchRdv.creneauChoisi, apresConfirmation.patchRdv.confirmeLe], ['en_attente', null, null], 'après la pluie, une nouvelle série est possible et retire le créneau choisi');
     assert.match(L.planNouvelleSerie({ ...rdv, archive: true }, [futur(4)], maintenant).erreur, /plus ouvert/);
     assert.match(L.planNouvelleSerie({ ...rdv, annule: true }, [futur(4)], maintenant).erreur, /plus ouvert/);
-    assert.equal(L.validerCreneaux([futur(4), futur(4)], maintenant).erreurs[0], 'Deux créneaux sont identiques.');
+    const memeCreneau = futur(4);  // une seule date : deux appels à futur() peuvent tomber sur deux millisecondes différentes (test instable, PR 1164)
+    assert.equal(L.validerCreneaux([memeCreneau, memeCreneau], maintenant).erreurs[0], 'Deux créneaux sont identiques.');
   });
   test('L les créneaux déjà passés ne sont jamais proposés à la confirmation (égalité : le plus tôt)', () => {
     const maintenant = new Date().toISOString();

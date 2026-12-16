@@ -1,13 +1,16 @@
-// Les REQUÊTES et les TEXTES du registre des erreurs connues de la lecture IA (PR R-B2, base : migration 092). Aucune logique ici : le service (erreurs-connues.js) les assemble, les faux PostgreSQL
+// Les REQUÊTES et les TEXTES du registre des erreurs connues de la lecture IA (PR R-B2, base : migration 092 ; « pris en compte » : PR R-C1, migration 107). Aucune logique ici : le service (erreurs-connues.js) les assemble, les faux PostgreSQL
 // des tests les comparent texte pour texte (elles sont exportées). Toute date est rendue en TEXTE `AAAA-MM-JJ` par la requête (to_char) : aucun analyseur de type n'est posé dans `functions/src/base`,
 // un objet `Date` à minuit local décalerait d'un jour sur une machine à l'heure de Paris. Les horodatages restent en ISO (le service les convertit).
 
-/** Les statuts d'une erreur : un mot, un symbole ET une phrase (la couleur ne porte jamais seule le sens). Le statut est CALCULÉ par la base (vue v_erreurs_connues_etat). */
+/**
+ * Les statuts d'une erreur : un mot, un symbole ET une phrase (la couleur ne porte jamais seule le sens). Le statut est CALCULÉ par la base (vue v_erreurs_connues_etat).
+ * R-C1 : seuls les MOTS changent (« Revenue » au lieu de « Réapparue », « Ignorée » au lieu de « Classée sans suite ») ; les codes `reapparue` et `classee_sans_suite` restent tels quels.
+ */
 export const STATUTS = Object.freeze({
   ouverte: Object.freeze({ code: 'ouverte', mot: 'Ouverte', symbole: '●', phrase: 'Pas encore corrigée : aucun correctif n\'est en ligne, ou sa date de mise en ligne n\'est pas notée.' }),
   corrigee: Object.freeze({ code: 'corrigee', mot: 'Corrigée', symbole: '✓', phrase: 'Corrigée : aucun écart rattaché n\'a été lu depuis la mise en ligne du correctif.' }),
-  reapparue: Object.freeze({ code: 'reapparue', mot: 'Réapparue', symbole: '▲', phrase: 'Réapparue : au moins un écart rattaché a été lu depuis la mise en ligne du correctif.' }),
-  classee_sans_suite: Object.freeze({ code: 'classee_sans_suite', mot: 'Classée sans suite', symbole: '–', phrase: 'Classée sans suite : on ne la suit plus.' }),
+  reapparue: Object.freeze({ code: 'reapparue', mot: 'Revenue', symbole: '▲', phrase: 'Revenue : au moins un écart rattaché a été lu depuis la mise en ligne du correctif.' }),
+  classee_sans_suite: Object.freeze({ code: 'classee_sans_suite', mot: 'Ignorée', symbole: '–', phrase: 'Ignorée : on ne la suit plus.' }),
 });
 export const LISTE_STATUTS = Object.freeze(Object.keys(STATUTS));
 
@@ -23,12 +26,15 @@ export const MESSAGES = Object.freeze({
   porte_non_branchee: 'La base n’est pas encore branchée.',
   echec: 'L\'opération n\'a pas pu être faite. Réessaie.',
   conflit: 'Cette opération entre en conflit avec une autre : relis l\'erreur et réessaie.',
-  erreur_classee: 'Cette erreur est classée sans suite : rouvre-la d\'abord.',
+  erreur_classee: 'Cette erreur est ignorée : rouvre-la d\'abord.',
   erreur_date_anterieure: 'La date de mise en ligne précède celle du correctif du cycle précédent.',
   erreur_date_deja_dementie: 'Un écart déjà rattaché a été lu après cette date : cette mise en ligne serait aussitôt démentie. Donne la date réelle du nouveau correctif.',
-  erreur_rien_a_rouvrir: 'Rien à rouvrir : aucun correctif n\'est en vigueur et l\'erreur n\'est pas classée.',
-  erreur_deja_classee: 'Cette erreur est déjà classée sans suite.',
-  erreur_reapparition_injustifiee: 'Cette erreur n\'est pas réapparue, ou sa réapparition est déjà notée.',
+  erreur_rien_a_rouvrir: 'Rien à rouvrir : aucun correctif n\'est en vigueur et l\'erreur n\'est pas ignorée.',
+  erreur_deja_classee: 'Cette erreur est déjà ignorée.',
+  erreur_reapparition_injustifiee: 'Cette erreur n\'est pas revenue, ou son retour est déjà noté.',
+  erreur_rien_a_prendre_en_compte: 'Cette erreur est corrigée : rien à prendre en compte.',
+  erreur_deja_prise_en_compte: 'Cette erreur est déjà prise en compte.',
+  prise_en_compte_non_installee: 'L\'acquittement des écarts n\'est pas encore installé dans cette base.',
   rattachement_ecart_introuvable: 'Cet écart n\'existe pas.',
   rattachement_type_champ_different: 'Le type de lecture ou le champ de cet écart n\'est pas celui de l\'erreur.',
   rattachement_entite_differente: 'L\'erreur vise un autre fournisseur que celui de cet écart.',
@@ -46,12 +52,15 @@ export const MESSAGES = Object.freeze({
   date_de_lecture_inconnue: 'Date de lecture inconnue : cet écart ne peut pas être compté comme un retour de l\'erreur.',
   cycle_sans_date: 'Pas de date de mise en ligne pour ce cycle : les retours ne peuvent pas être comptés.',
   ecart_introuvable: 'Cet écart n\'est plus dans l\'historique des corrections.',
-  reapparition_non_tracee: 'Erreur réapparue, geste pas encore écrit : il le sera au prochain geste sur cette erreur.',
-  alerte_aucune: 'Aucune erreur connue n\'est réapparue.',
+  reapparition_non_tracee: 'Erreur revenue, geste pas encore écrit : il le sera au prochain geste sur cette erreur.',
+  alerte_aucune: 'Aucune erreur connue n\'est revenue.',
 });
 
 // ------------------------------------------------------------------ requêtes
-export const SQL_INSTALLE = 'select (to_regclass(\'public.erreurs_connues\') is not null and to_regclass(\'public.v_erreurs_connues_etat\') is not null) as installe';
+// `suivi_installe` (107) : la vue des prises en compte existe et la porte peut la lire (le retour arrière 107-revenir.sql retire ce droit : « pas installé »). Lu dans la MÊME requête, avant toute autre.
+export const SQL_INSTALLE = 'select (to_regclass(\'public.erreurs_connues\') is not null and to_regclass(\'public.v_erreurs_connues_etat\') is not null) as installe, '
+  + 'coalesce(has_table_privilege(to_regclass(\'public.v_erreurs_connues_suivi\'), \'select\') and has_table_privilege(to_regclass(\'public.erreurs_connues_journal\'), \'select\') '
+  + 'and has_table_privilege(to_regclass(\'public.erreurs_connues\'), \'select\'), false) as suivi_installe';
 export const SQL_VERROU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
 export const SQL_ID_PAR_NUMERO = 'select e.id::text as erreur_id from public.erreurs_connues e where e.numero = $1';
 
@@ -62,8 +71,22 @@ const COLONNES_ETAT = 's.erreur_id::text as erreur_id, s.numero, s.libelle, s.ty
 export const SQL_ETAT_TOUS = `select ${COLONNES_ETAT} from public.v_erreurs_connues_etat s order by s.numero desc`;
 export const SQL_ETAT_PAR_NUMERO = `select ${COLONNES_ETAT} from public.v_erreurs_connues_etat s where s.numero = $1`;
 export const SQL_ETAT_PAR_ID = `select ${COLONNES_ETAT} from public.v_erreurs_connues_etat s where s.erreur_id = $1::uuid`;
-/** L'alerte seule (fiche, geste) : le nombre et les numéros des erreurs « réapparue ». */
+/** L'alerte seule (fiche, geste) : le nombre et les numéros des erreurs « revenues » (code `reapparue`). Sans 107 : toutes. */
 export const SQL_ALERTE = 'select s.numero from public.v_erreurs_connues_etat s where s.statut = \'reapparue\' order by s.numero';
+
+// ------------------------------------------------------------------ avec la migration 107 (vue NEUVE v_erreurs_connues_suivi : v_erreurs_connues_etat n'est pas modifiée)
+const COLONNES_SUIVI = 'p.prise_en_compte_le, p.prise_en_compte_par, p.prise_en_compte_phrase';
+const JOINTURE_SUIVI = 'public.v_erreurs_connues_etat s left join public.v_erreurs_connues_suivi p on p.erreur_id = s.erreur_id';
+export const SQL_ETAT_TOUS_SUIVI = `select ${COLONNES_ETAT}, ${COLONNES_SUIVI} from ${JOINTURE_SUIVI} order by s.numero desc`;
+export const SQL_ETAT_PAR_NUMERO_SUIVI = `select ${COLONNES_ETAT}, ${COLONNES_SUIVI} from ${JOINTURE_SUIVI} where s.numero = $1`;
+export const SQL_ETAT_PAR_ID_SUIVI = `select ${COLONNES_ETAT}, ${COLONNES_SUIVI} from ${JOINTURE_SUIVI} where s.erreur_id = $1::uuid`;
+/** L'alerte avec 107 : les erreurs revenues SANS prise en compte en vigueur. */
+const SANS_PRISE_EN_COMPTE = 'not exists (select 1 from public.v_erreurs_connues_suivi p where p.erreur_id = s.erreur_id)';
+export const SQL_ALERTE_SUIVI = `select s.numero from public.v_erreurs_connues_etat s where s.statut = 'reapparue' and ${SANS_PRISE_EN_COMPTE} order by s.numero`;
+/** La vue `alerte` (pastille et bandeau) : les erreurs de l'alerte, avec de quoi les nommer. */
+const COLONNES_ALERTE = 's.numero, s.libelle, to_char(s.mis_en_ligne_le, \'YYYY-MM-DD\') as mis_en_ligne_le, s.nb_cas_apres_correctif';
+export const SQL_ALERTE_DETAIL = `select ${COLONNES_ALERTE} from public.v_erreurs_connues_etat s where s.statut = 'reapparue' order by s.numero`;
+export const SQL_ALERTE_DETAIL_SUIVI = `select ${COLONNES_ALERTE} from public.v_erreurs_connues_etat s where s.statut = 'reapparue' and ${SANS_PRISE_EN_COMPTE} order by s.numero`;
 
 /** Les gestes d'une erreur, du plus ancien au plus récent (l'ordre est celui, sûr, de la base) ; `jour` = le jour de Paris du geste. */
 export const SQL_GESTES = `select j.geste, j.cycle, j.cree_par as par, j.cree_le as quand, to_char(j.cree_le at time zone 'Europe/Paris', 'YYYY-MM-DD') as jour, j.par_ou as voie,

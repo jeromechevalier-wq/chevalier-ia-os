@@ -42,11 +42,11 @@ export function rendreDirigeant(ctx, d) {
         { cle: 'pct_budget_consomme', titre: '% du budget', format: 'pourcent1', droite: true, couleur: (l) => (l.niveau === 'depasse' ? 'mauvais' : l.niveau === 'a_surveiller' ? 'attention' : null) }] }));
 }
 
-/** Pilotage : Période et Chantier. `d` = { factures, facturesToutePeriode, chantiers, filtre }. */
+/** Pilotage : Période et Chantier. `d` = { factures, facturesToutePeriode, parts, partsToutePeriode (AF2 : les parts des factures affectées), chantiers, filtre }. */
 export function rendrePilotage(ctx, d) {
   const { factures, facturesToutePeriode, chantiers, filtre } = d, c = ctx.couleurs();
   const estVide = factures.length === 0;
-  const delai = K.delaiMedianJours(factures), sc = K.sansChantier(facturesToutePeriode), ma = K.malgreAlerteCeMois(factures);
+  const delai = K.delaiMedianJours(factures), sc = K.sansChantier(d.partsToutePeriode ?? facturesToutePeriode), ma = K.malgreAlerteCeMois(factures);
   const avecBudget = chantiers.filter((x) => x.budget_renseigne);
   ctx.exporter(fichierChantiers(avecBudget));
   return h('div', { class: 'ta-grille', dataset: { onglet: 'pilotage' } },
@@ -55,7 +55,7 @@ export function rendrePilotage(ctx, d) {
     chiffre({ titre: 'Sans chantier', aide: 'Montant des factures non refusées qui n’ont aucun chantier : elles ne comptent dans aucun budget. Toutes les périodes : la Période ne s’applique pas ici (le filtre Chantier, lui, oui).', valeur: sc.montant_ht, format: 'euros0', sous: `${sc.nb} ${sc.nb === 1 ? 'facture' : 'factures'}`, couleur: sc.nb === 0 ? 'bon' : 'attention', vide: facturesToutePeriode.length === 0 }),
     chiffre({ titre: 'Acceptées malgré alerte', aide: 'Factures acceptées ce mois-ci alors qu’un contrôle avait donné une alerte.', valeur: ma, format: 'entier', couleur: ma === 0 ? 'bon' : 'attention', vide: estVide }),
     carteGraphique(ctx, { titre: 'Budget consommé par chantier', aide: 'Part du budget déjà acceptée, sur toute la vie du chantier (le filtre Chantier s’applique ; la Période ne les concerne pas).', option: O.budgetsOption(chantiers, c), hauteur: Math.max(200, 56 + avecBudget.length * 30), vide: avecBudget.length === 0, filtre, large: 'pleine' }),
-    carteGraphique(ctx, { titre: 'Dépenses par mois et par chantier', aide: 'Factures acceptées, hors taxes. Les chantiers les plus petits sont regroupés dans « Autres ».', option: O.empile(K.depensesMoisChantier(factures).map((l) => ({ mois: l.mois, cle: l.chantier, valeur: l.total_ht })), c, { format: euros, max: 6 }), vide: estVide, filtre, large: 'pleine', hauteur: 320 }),
+    carteGraphique(ctx, { titre: 'Dépenses par mois et par chantier', aide: 'Factures acceptées, hors taxes. Les chantiers les plus petits sont regroupés dans « Autres ».', option: O.empile(K.depensesMoisChantier(d.parts ?? factures).map((l) => ({ mois: l.mois, cle: l.chantier, valeur: l.total_ht })), c, { format: euros, max: 6 }), vide: estVide, filtre, large: 'pleine', hauteur: 320 }),
     carteGraphique(ctx, { titre: 'Factures par mois et par statut', option: O.empile(K.facturesParMoisStatut(factures).map((l) => ({ mois: l.mois, cle: l.statut_fr, valeur: l.nb_factures })), c, { format: (v) => String(v), couleurs: { Acceptée: c.bon, 'À valider': c.attention, Refusée: c.mauvais } }), vide: estVide, filtre }),
     carteGraphique(ctx, { titre: 'Taux de refus par mois', aide: 'Refusées sur décidées. Un mois sans décision n’a pas de point.', option: O.ligneTaux(K.tauxRefusParMois(factures), c), vide: estVide, filtre }),
     carteGraphique(ctx, { titre: 'Attente par ancienneté', aide: 'Factures à valider, par durée d’attente. Toutes les périodes : la Période ne s’applique pas ici, pour qu’aucune facture à valider ne soit cachée (le filtre Chantier, lui, oui).', option: O.barresSimples(K.attenteParTranche(facturesToutePeriode).map((x) => ({ nom: x.tranche, valeur: x.nb_factures })), c, 'Factures', (v) => String(v)), vide: facturesToutePeriode.length === 0, filtre }));

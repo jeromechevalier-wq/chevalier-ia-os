@@ -502,14 +502,14 @@ export const lire_reglages_ia = {
 };
 
 /**
- * La mesure des écarts de la lecture de l'IA (migration 091, PR R-A) : DEUX outils, même porte que l'écran (`ecarts_*`). Le serveur contrôle l'e-mail à chaque appel : la LECTURE est réservée
- * au compte de Jérôme, quel que soit le profil ; les autres comptes reçoivent un refus.
+ * La mesure des écarts de la lecture de l'IA (migration 091, PR R-A ; acquittement : migration 107, PR R-C1) : TROIS outils, même porte que l'écran (`ecarts_*`). Le serveur contrôle l'e-mail
+ * à chaque appel : la LECTURE et l'ACQUITTEMENT sont réservés au compte de Jérôme, quel que soit le profil ; les autres comptes reçoivent un refus.
  */
 export const lire_ecarts_lecture = {
   nom: 'lire_ecarts_lecture',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lecture seule : le TAUX D'ERREUR de la lecture de l'IA (vue = taux : une ligne par champ lu, avec le nombre d'écarts, le nombre de lectures et le niveau ok, orange ou rouge) ou la LISTE des corrections faites par une personne sur ce que l'IA avait lu (vue = liste, 200 au plus, la valeur lue d'origine et la valeur corrigée). Réservé au compte du propriétaire de la maison : tout autre compte est refusé. typeLecture : facture_achat. Période : les 3 derniers mois civils (de Paris) si du et au sont absents ; du et au en ISO, 24 mois au plus. par : champ (défaut) ou entite_champ (par fournisseur). pourquoi : ia_trompee (défaut : seules les erreurs de l'IA comptent), autre ou toutes. Une donnée manquante est rendue { valeur: null, raison, message } : redis le message, ne l'invente pas. Pour savoir si une erreur déjà corrigée est revenue, appelle aussi lire_erreurs_connues. ${CONSIGNE}`,
+  description: `Lecture seule : le TAUX DE RÉUSSITE de la lecture de l'IA (vue = taux : une ligne par champ lu, avec le nombre d'écarts, le nombre de lectures, le taux de réussite et le niveau : vert à partir de 95 %, orange de 90 à 95 %, rouge sous 90 % ; moins de 5 lectures : pas assez de données) ou la LISTE des corrections faites par une personne sur ce que l'IA avait lu (vue = liste, 200 au plus, la valeur lue d'origine et la valeur corrigée, l'état de suivi de chaque écart et les compteurs « à regarder » et « traités »). L'écran « Réglages › Lecture IA » montre les mêmes chiffres : lisez-les ensemble. Réservé au compte du propriétaire de la maison : tout autre compte est refusé. typeLecture : facture_achat. Période : les 3 derniers mois civils (de Paris) si du et au sont absents ; du et au en ISO, 24 mois au plus. par : champ (défaut) ou entite_champ (par fournisseur). pourquoi : ia_trompee (défaut : seules les erreurs de l'IA comptent), autre ou toutes. suivi (liste seulement) : a_regarder (défaut : ni rattachés à une erreur connue, ni acquittés), traites ou tous. Une donnée manquante est rendue { valeur: null, raison, message } : redis le message, ne l'invente pas. Pour savoir si une erreur déjà corrigée est revenue, appelle aussi lire_erreurs_connues. ${CONSIGNE}`,
   schema: {
     typeLecture: z.enum(['facture_achat']).describe('Le type de lecture : facture_achat.'),
     vue: z.enum(['taux', 'liste']).optional().describe('taux (défaut) ou liste.'),
@@ -520,6 +520,7 @@ export const lire_ecarts_lecture = {
     entiteId: z.string().min(1).max(80).optional().describe('Un seul fournisseur (son identifiant).'),
     pourquoi: z.enum(['ia_trompee', 'autre', 'toutes']).optional().describe('ia_trompee (défaut), autre ou toutes (liste seulement).'),
     limite: z.number().int().min(1).max(200).optional().describe('Nombre de lignes de la liste (200 au plus).'),
+    suivi: z.enum(['a_regarder', 'traites', 'tous']).optional().describe('Liste seulement : a_regarder (défaut), traites ou tous.'),
   },
   executer: (contexte) => service(contexte).lireEcartsLecture({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur) }),
 };
@@ -528,7 +529,7 @@ export const changer_cause_ecart_lecture = {
   nom: 'changer_cause_ecart_lecture',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Change le « POURQUOI » d'une correction de facture : « L'IA s'est trompée » (ia_trompee, le défaut : seule cette cause compte dans le taux d'erreur) ou « Autre » (autre, avec une précision facultative : par exemple le fournisseur a lui-même changé le document). correctionId : le correctionId rendu par lire_corrections_achat. causeAttendue : la cause que tu crois voir en ce moment ; si elle a changé entre-temps, rien n'est écrit et la réponse donne la cause actuelle. Une ligne est ajoutée, l'ancienne reste. ${NON_ANNULABLE}`,
+  description: `Change le « POURQUOI » d'une correction de facture : « L'IA s'est trompée » (ia_trompee, le défaut : seule cette cause compte dans le taux de réussite) ou « Autre » (autre, avec une précision facultative : par exemple le fournisseur a lui-même changé le document). correctionId : le correctionId rendu par lire_corrections_achat. causeAttendue : la cause que tu crois voir en ce moment ; si elle a changé entre-temps, rien n'est écrit et la réponse donne la cause actuelle. Une ligne est ajoutée, l'ancienne reste. ${NON_ANNULABLE}`,
   schema: {
     correctionId: uuid.describe('Identifiant de la correction (correctionId de lire_corrections_achat).'),
     cause: z.enum(['ia_trompee', 'autre']).describe('La nouvelle cause.'),
@@ -543,14 +544,14 @@ export const changer_cause_ecart_lecture = {
  * chaque appel (lecture comprise), quel que soit le profil ; les autres comptes reçoivent un refus. Codes : `acces_refuse` (adresse vide ou compte non autorisé), `voie_refusee` (compte autorisé qui n'est pas Jérôme).
  */
 const RESERVE_JEROME = 'Réservé au compte du propriétaire de la maison (tout autre compte reçoit un refus).';
-const PROFIL_STATUT = 'statut : ouverte, corrigee, reapparue ou classee_sans_suite (calculé par la base).';
+const PROFIL_STATUT = 'statut : ouverte, corrigee, reapparue (affichée « Revenue ») ou classee_sans_suite (affichée « Ignorée ») (calculé par la base).';
 export const lire_erreurs_connues = {
   nom: 'lire_erreurs_connues',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Lecture seule : le REGISTRE des erreurs connues de la lecture de l'IA (E1, E2…). vue = liste (défaut : une ligne par erreur, les réapparues d'abord, 200 au plus) ou fiche (numero obligatoire : l'état, les cycles, les gestes, les écarts rattachés). ${RESERVE_JEROME} Appelle-le pour savoir si une erreur corrigée est réapparue : la réponse porte toujours \`alerte\` { nombre, numeros, message }. Filtres de la liste : statut (${PROFIL_STATUT} ou toutes), typeLecture, champ. Une donnée manquante est rendue { valeur: null, raison, message } : redis le message, ne l'invente pas. ${CONSIGNE}`,
+  description: `Lecture seule : le REGISTRE des erreurs connues de la lecture de l'IA (E1, E2…). vue = liste (défaut : une ligne par erreur, les revenues d'abord, 200 au plus), fiche (numero obligatoire : l'état, les cycles, les gestes, les écarts rattachés) ou alerte (aucun autre argument : seulement les erreurs revenues pas encore prises en compte). ${RESERVE_JEROME} Appelle-le pour savoir si une erreur corrigée est revenue : la réponse porte toujours \`alerte\` { nombre, numeros, message }. Une erreur revenue « prise en compte » (prendre_en_compte_erreur) garde son statut mais sort de l'alerte. Filtres de la liste : statut (${PROFIL_STATUT} ou toutes), typeLecture, champ. Une donnée manquante est rendue { valeur: null, raison, message } : redis le message, ne l'invente pas. ${CONSIGNE}`,
   schema: {
-    vue: z.enum(['liste', 'fiche']).optional().describe('liste (défaut) ou fiche.'),
+    vue: z.enum(['liste', 'fiche', 'alerte']).optional().describe('liste (défaut), fiche ou alerte.'),
     numero: z.number().int().min(1).max(2147483647).optional().describe('Le numéro de l\'erreur (3 pour E3) : obligatoire avec la vue fiche, refusé avec la liste.'),
     statut: z.enum(['ouverte', 'corrigee', 'reapparue', 'classee_sans_suite', 'toutes']).optional().describe('Liste seulement : le statut cherché (défaut toutes).'),
     typeLecture: z.enum(['facture_achat']).optional().describe('Liste seulement : le type de lecture.'),
@@ -579,7 +580,7 @@ export const rattacher_ecart_erreur = {
   nom: 'rattacher_ecart_erreur',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Rattache un écart (une correction faite par une personne sur ce que l'IA avait lu) à une erreur connue, ou le RETIRE (retirer = vrai). ${RESERVE_JEROME} Un écart n'a qu'un motif à la fois ; le type de lecture et le champ doivent être ceux de l'erreur (et le fournisseur, si l'erreur en vise un). Où trouver ecartId : \`ecart_id\` de lire_ecarts_lecture (vue liste, avec champ et entiteId pour les écarts candidats), ou \`correctionId\` de lire_corrections_achat avec sourceEcart = factures_corrections. Attention : retirer un écart rattaché ailleurs ne le rend pas à son ancien motif. Rattacher peut faire passer l'erreur à « réapparue » : la réponse porte alors \`reapparition_constatee\` et \`alerte\`. ${NON_ANNULABLE}`,
+  description: `Rattache un écart (une correction faite par une personne sur ce que l'IA avait lu) à une erreur connue, ou le RETIRE (retirer = vrai). ${RESERVE_JEROME} Un écart n'a qu'un motif à la fois ; le type de lecture et le champ doivent être ceux de l'erreur (et le fournisseur, si l'erreur en vise un). Où trouver ecartId : \`ecart_id\` de lire_ecarts_lecture (vue liste, avec champ et entiteId pour les écarts candidats), ou \`correctionId\` de lire_corrections_achat avec sourceEcart = factures_corrections. Attention : retirer un écart rattaché ailleurs ne le rend pas à son ancien motif. Rattacher peut faire passer l'erreur à « revenue » : la réponse porte alors \`reapparition_constatee\` et \`alerte\`. ${NON_ANNULABLE}`,
   schema: {
     numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
     sourceEcart: z.enum(['ecarts_lecture', 'factures_corrections']).describe('D\'où vient l\'écart.'),
@@ -593,7 +594,7 @@ export const noter_correctif_erreur = {
   nom: 'noter_correctif_erreur',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Note le correctif d'une erreur connue. La date de mise en ligne (misEnLigneLe, AAAA-MM-JJ) est le jour où le correctif tourne en PRODUCTION, pas celui de la fusion ; un écart lu après ce jour, ou ce jour-là après la note, compte comme un retour ; une date fausse peut écrire une réapparition qui ne s'efface pas : lis la fiche (lire_erreurs_connues, vue fiche) AVANT et fais confirmer la date à la personne. Sans date : accepté, l'erreur reste ouverte. reapparition_constatee vrai peut venir du rattrapage d'une réapparition de l'ANCIEN correctif, faite juste avant la note. Une seconde note dans le même cycle remplace la première (le journal garde les deux). ${RESERVE_JEROME} correctifType : code, regle_livre ou autre ; correctifRef : facultatif (80 caractères) ; description : 1 à 300 caractères. ${NON_ANNULABLE}`,
+  description: `Note le correctif d'une erreur connue. La date de mise en ligne (misEnLigneLe, AAAA-MM-JJ) est le jour où le correctif tourne en PRODUCTION, pas celui de la fusion ; un écart lu après ce jour, ou ce jour-là après la note, compte comme un retour ; une date fausse peut écrire un retour qui ne s'efface pas : lis la fiche (lire_erreurs_connues, vue fiche) AVANT et fais confirmer la date à la personne. Sans date : accepté, l'erreur reste ouverte. reapparition_constatee vrai peut venir du rattrapage d'un retour de l'ANCIEN correctif, faite juste avant la note. Une seconde note dans le même cycle remplace la première (le journal garde les deux). ${RESERVE_JEROME} correctifType : code, regle_livre ou autre ; correctifRef : facultatif (80 caractères) ; description : 1 à 300 caractères. ${NON_ANNULABLE}`,
   schema: {
     numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
     correctifType: z.enum(['code', 'regle_livre', 'autre']).describe('Le genre de correctif.'),
@@ -608,7 +609,7 @@ export const classer_erreur_sans_suite = {
   nom: 'classer_erreur_sans_suite',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Classe une erreur connue « sans suite » : on ne la suit plus ; rien n'est effacé (rouvrir_erreur la remet en route). Déjà classée : rien n'est écrit. ${RESERVE_JEROME} description facultative (1 à 300 caractères). ${NON_ANNULABLE}`,
+  description: `Classe une erreur connue « sans suite » (affichée « Ignorée ») : on ne la suit plus ; rien n'est effacé (rouvrir_erreur la remet en route). Déjà classée : rien n'est écrit. ${RESERVE_JEROME} description facultative (1 à 300 caractères). ${NON_ANNULABLE}`,
   schema: {
     numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
     description: z.string().min(1).max(300).optional().describe('Facultatif : pourquoi.'),
@@ -620,12 +621,39 @@ export const rouvrir_erreur = {
   nom: 'rouvrir_erreur',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Rouvre une erreur connue : classée sans suite, ou corrigée dont le correctif est retiré ; elle repart de « ouverte » (l'historique reste). Rien à rouvrir : refusé. ${RESERVE_JEROME} description facultative (1 à 300 caractères). ${NON_ANNULABLE}`,
+  description: `Rouvre une erreur connue : ignorée (classée sans suite), ou corrigée dont le correctif est retiré ; elle repart de « ouverte » (l'historique reste). Rien à rouvrir : refusé. ${RESERVE_JEROME} description facultative (1 à 300 caractères). ${NON_ANNULABLE}`,
   schema: {
     numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
     description: z.string().min(1).max(300).optional().describe('Facultatif : pourquoi.'),
   },
   executer: (contexte) => service(contexte).rouvrirErreur({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
+};
+
+/** R-C1 (migration 107) : acquitter un écart et prendre en compte une erreur connue. Même porte que l'écran ; réservés au compte de Jérôme, contrôlé par le serveur à chaque appel. */
+export const acquitter_ecart_lecture = {
+  nom: 'acquitter_ecart_lecture',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Acquitte un écart de lecture (une correction faite par une personne sur ce que l'IA avait lu) : resolu (c'est résolu), ignore (on l'ignore), pris_en_compte (on l'a pris en compte), ou remis_a_regarder (le remet dans « à regarder »). Une phrase facultative est gardée au journal ; rien n'est effacé, le dernier geste fait foi. L'acquittement ne change JAMAIS le taux de réussite (ignore n'est pas le « pourquoi » « Autre » : pour cela, changer_cause_ecart_lecture). Le même geste deux fois : rien n'est écrit. ${RESERVE_JEROME} Où trouver ecartId et sourceEcart : \`ecart_id\` et \`source_ecart\` de lire_ecarts_lecture (vue liste). phrase : 1 à 300 caractères. ${NON_ANNULABLE}`,
+  schema: {
+    sourceEcart: z.enum(['ecarts_lecture', 'factures_corrections']).describe('D\'où vient l\'écart (source_ecart de lire_ecarts_lecture).'),
+    ecartId: uuid.describe('L\'identifiant de l\'écart (ecart_id de lire_ecarts_lecture).'),
+    geste: z.enum(['resolu', 'ignore', 'pris_en_compte', 'remis_a_regarder']).describe('Le geste.'),
+    phrase: z.string().min(1).max(300).optional().describe('Facultatif : ce qu\'on en dit (300 caractères au plus).'),
+  },
+  executer: (contexte) => service(contexte).acquitterEcartLecture({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
+};
+
+export const prendre_en_compte_erreur = {
+  nom: 'prendre_en_compte_erreur',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Note qu'une erreur connue est « prise en compte » : on la connaît, pas de correctif pour l'instant. Son statut ne change pas (une erreur revenue reste « Revenue ») mais elle sort de l'alerte, jusqu'au prochain correctif, à la prochaine réouverture ou au prochain classement. Refusé sur une erreur corrigée (rien à prendre en compte) ou ignorée (la rouvrir d'abord). Déjà prise en compte : rien n'est écrit. ${RESERVE_JEROME} description facultative (1 à 300 caractères). ${NON_ANNULABLE}`,
+  schema: {
+    numero: z.number().int().min(1).max(2147483647).describe('Le numéro de l\'erreur (3 pour E3).'),
+    description: z.string().min(1).max(300).optional().describe('Facultatif : pourquoi, ce qu\'on en sait.'),
+  },
+  executer: (contexte) => service(contexte).prendreEnCompteErreur({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
 
 /**
@@ -672,6 +700,6 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   corriger_facture_achat, corriger_ligne_facture_achat, ajouter_ligne_facture_achat, remettre_valeur_lue_facture_achat, lire_corrections_achat, // 074 et 075 (M16) : corriger ce qui a été lu
   choisir_nature_article_achat, // 090 (SIA) : « C'est un article »
   lire_suggestions_articles_achat, lancer_suggestions_articles_achat, // 090 (SIA) : les suggestions de l'IA par le serveur, une vague par appel
-  lire_reglages_ia, lire_ecarts_lecture, changer_cause_ecart_lecture, lire_erreurs_connues, creer_erreur_connue, rattacher_ecart_erreur, noter_correctif_erreur, classer_erreur_sans_suite, rouvrir_erreur, // 092 (R-B2) : le registre des erreurs connues (six outils, Jérôme seul) ; 088 (R0) : le réglage de l'IA, LECTURE seulement ; 091 (R-A) : la mesure des écarts de lecture (deux outils) (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
+  lire_reglages_ia, lire_ecarts_lecture, changer_cause_ecart_lecture, lire_erreurs_connues, creer_erreur_connue, rattacher_ecart_erreur, noter_correctif_erreur, classer_erreur_sans_suite, rouvrir_erreur, acquitter_ecart_lecture, prendre_en_compte_erreur, // 092 (R-B2) : le registre des erreurs connues (six outils, Jérôme seul) ; 107 (R-C1) : acquitter un écart et prendre en compte une erreur (Jérôme seul) ; 088 (R0) : le réglage de l'IA, LECTURE seulement ; 091 (R-A) : la mesure des écarts de lecture (deux outils) (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur
   noter_appel_negociation_achat, annuler_contact_negociation_achat]; // 079 (N2) : noter un appel, annuler un contact

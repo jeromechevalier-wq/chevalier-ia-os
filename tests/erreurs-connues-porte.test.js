@@ -7,7 +7,7 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { creerGestionnaireBasePorte, validerConfiguration, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
-import { creerServiceErreurs, ACTIONS_ERREURS, ACTION_LIRE, ACTION_CREER, ACTION_RATTACHER, ACTION_NOTER_CORRECTIF, ACTION_CLASSER, ACTION_ROUVRIR } from '../functions/src/base/erreurs-connues.js';
+import { creerServiceErreurs, ACTIONS_ERREURS, ACTION_LIRE, ACTION_CREER, ACTION_RATTACHER, ACTION_NOTER_CORRECTIF, ACTION_CLASSER, ACTION_ROUVRIR, ACTION_PRENDRE_EN_COMPTE } from '../functions/src/base/erreurs-connues.js';
 import { construireCycles } from '../functions/src/base/erreurs-connues-cycles.js';
 import * as SQL from '../functions/src/base/erreurs-connues-sql.js';
 import { DECLARATIONS, SQL_NOMS_FOURNISSEURS } from '../functions/src/base/ecarts-lecture-declarations.js';
@@ -46,7 +46,7 @@ const ligne = (sur = {}) => ({
  * Faux `pg` : l'état des erreurs est fixé par l'essai (et peut changer après un geste, par `apres`). Une requête inattendue LÈVE une erreur.
  * `erreurSur` : un morceau de SQL dont la requête échoue avec `erreur`.
  */
-function fausseBase({ installe = true, etats = [ligne()], gestes = [], cas = [], precedente = null, courant = null, noms = [], constat = false, apres = [], apres_ = () => {}, erreurSur = null, erreur = null } = {}) {
+function fausseBase({ installe = true, suivi = false, etats = [ligne()], gestes = [], cas = [], precedente = null, courant = null, noms = [], constat = false, apres = [], apres_ = () => {}, erreurSur = null, erreur = null } = {}) {
   const journal = [];
   const ecrits = { erreurs: [], gestes: [], rattachements: [], constats: [] };
   const ouvrir = async () => ({
@@ -55,13 +55,21 @@ function fausseBase({ installe = true, etats = [ligne()], gestes = [], cas = [],
       if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
       if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       if (erreurSur && sql.includes(erreurSur)) throw erreur ?? Object.assign(new Error('détail interne editeur@exemple.test mdp-essai'), { code: '57P01' });
-      if (sql === SQL.SQL_INSTALLE) return { rows: [{ installe }] };
+      if (sql === SQL.SQL_INSTALLE) return { rows: [suivi ? { installe, suivi_installe: true } : { installe }] };   // `suivi` : la migration 107 est installée (R-C1)
       if (sql === SQL.SQL_VERROU) return { rows: [{}] };
       if (sql === SQL.SQL_ID_PAR_NUMERO) { const e = etats.find((x) => x.numero === valeurs[0]); return { rows: e ? [{ erreur_id: e.erreur_id }] : [] }; }
       if (sql === SQL.SQL_ETAT_TOUS) return { rows: etats };
       if (sql === SQL.SQL_ETAT_PAR_NUMERO) return { rows: etats.filter((x) => x.numero === valeurs[0]) };
       if (sql === SQL.SQL_ETAT_PAR_ID) return { rows: etats.filter((x) => x.erreur_id === valeurs[0]) };
       if (sql === SQL.SQL_ALERTE) return { rows: etats.filter((x) => x.statut === 'reapparue').map((x) => ({ numero: x.numero })) };
+      // R-C1 (107) : les mêmes lectures, jointes à la vue des prises en compte (une ligne d'état porte alors `prise_en_compte_le`).
+      if (suivi && sql === SQL.SQL_ETAT_TOUS_SUIVI) return { rows: etats };
+      if (suivi && sql === SQL.SQL_ETAT_PAR_NUMERO_SUIVI) return { rows: etats.filter((x) => x.numero === valeurs[0]) };
+      if (suivi && sql === SQL.SQL_ETAT_PAR_ID_SUIVI) return { rows: etats.filter((x) => x.erreur_id === valeurs[0]) };
+      if (suivi && sql === SQL.SQL_ALERTE_SUIVI) return { rows: etats.filter((x) => x.statut === 'reapparue' && !x.prise_en_compte_le).map((x) => ({ numero: x.numero })) };
+      const detail = (x) => ({ numero: x.numero, libelle: x.libelle, mis_en_ligne_le: x.mis_en_ligne_le, nb_cas_apres_correctif: x.nb_cas_apres_correctif });
+      if (sql === SQL.SQL_ALERTE_DETAIL) return { rows: etats.filter((x) => x.statut === 'reapparue').map(detail) };
+      if (suivi && sql === SQL.SQL_ALERTE_DETAIL_SUIVI) return { rows: etats.filter((x) => x.statut === 'reapparue' && !x.prise_en_compte_le).map(detail) };
       if (sql === SQL.SQL_GESTES) return { rows: gestes };
       if (sql === SQL.SQL_CAS) return { rows: cas };
       if (sql === SQL.SQL_DATE_PRECEDENTE) return { rows: [{ precedente }] };
@@ -87,11 +95,14 @@ function service({ base = fausseBase(), configuration = async () => CONFIG, decl
 }
 /** Une erreur corrigée (correctif en vigueur) : permet tous les gestes, rouvrir compris. */
 const corrigee = () => ({ etats: [ligne({ statut: 'corrigee', correctif_ordre: '3', correctif_type: 'code', correctif_description: 'x', mis_en_ligne_le: '2026-12-05' })] });
+/** R-C1 : de quoi faire passer CHACUNE des sept actions (107 installée ; l'erreur 2 est ouverte : on peut la prendre en compte). */
+const pourTous = () => ({ suivi: true, etats: [...corrigee().etats, ligne({ erreur_id: ID2, numero: 2, libelle: 'Montant HT lu de travers', champ: 'montant_ht' })] });
 const DEMANDES_VALIDES = {
   [ACTION_LIRE]: { vue: 'liste' }, [ACTION_CREER]: { type_lecture: 'facture_achat', champ: 'montant_ttc', libelle: 'Essai' }, [ACTION_RATTACHER]: { numero: 1, source_ecart: 'ecarts_lecture', ecart_id: ECART },
   [ACTION_NOTER_CORRECTIF]: { numero: 1, correctif_type: 'code', description: 'Essai', mis_en_ligne_le: '2026-12-10' }, [ACTION_CLASSER]: { numero: 1 }, [ACTION_ROUVRIR]: { numero: 1 },
+  [ACTION_PRENDRE_EN_COMPTE]: { numero: 2 },
 };
-const METHODE = { [ACTION_LIRE]: 'lire', [ACTION_CREER]: 'creer', [ACTION_RATTACHER]: 'rattacher', [ACTION_NOTER_CORRECTIF]: 'noterCorrectif', [ACTION_CLASSER]: 'classerSansSuite', [ACTION_ROUVRIR]: 'rouvrir' };
+const METHODE = { [ACTION_LIRE]: 'lire', [ACTION_CREER]: 'creer', [ACTION_RATTACHER]: 'rattacher', [ACTION_NOTER_CORRECTIF]: 'noterCorrectif', [ACTION_CLASSER]: 'classerSansSuite', [ACTION_ROUVRIR]: 'rouvrir', [ACTION_PRENDRE_EN_COMPTE]: 'prendreEnCompte' };
 
 describe('RBJ1 Jérôme seul, identité d\'abord', () => {
   const QUATRE_CAS = {
@@ -118,7 +129,7 @@ describe('RBJ1 Jérôme seul, identité d\'abord', () => {
     await assert.rejects(p.s.executer({ ...QUATRE_CAS['lecteur (écran)'], aBlanc: true }, { action: ACTION_LIRE }), refuse(403, 'voie_refusee'));
   });
   test('RBJ1 Jérôme à l\'écran : permis (casse ignorée) ; n8n refusé avant la base ; liste réservée illisible ou vide : tous refusés', async () => {
-    const p = service({ base: fausseBase(corrigee()) });
+    const p = service({ base: fausseBase(pourTous()) });
     for (const action of ACTIONS_ERREURS) assert.equal((await p.s.executer({ voie: 'navigateur', email: 'Proprietaire@Exemple.TEST' }, { action, ...DEMANDES_VALIDES[action] })).ok, true, action);
     for (const action of ACTIONS_ERREURS) {
       const n = service();
@@ -137,7 +148,7 @@ describe('RBJ1 Jérôme seul, identité d\'abord', () => {
         const p = service();
         assert.equal((await p.s.lire({ voie, utilisateur: PROPRIETAIRE, profil }, {})).installe, true);
         for (const action of ACTIONS_ERREURS.filter((a) => a !== ACTION_LIRE)) {
-          const q = service({ base: fausseBase(corrigee()) });
+          const q = service({ base: fausseBase(pourTous()) });
           const appel = q.s.executer({ voie, utilisateur: PROPRIETAIRE, profil }, { action, ...DEMANDES_VALIDES[action] });
           if (profil === 'ecriture' || profil === 'complet') assert.equal((await appel).ok, true, `${voie} ${profil} ${action}`);
           else { await assert.rejects(appel, refuse(403, 'profil_insuffisant'), `${voie} ${profil} ${action}`); assert.equal(q.base.journal.length, 0); }
@@ -332,19 +343,19 @@ describe('RBJ4 alerte', () => {
   ];
   test('RBJ4 la liste ET la fiche portent `alerte` : zéro (nombre 0 et le message), deux réapparues (numéros triés), une seule (singulier)', async () => {
     const p = service();
-    for (const r of [await p.s.lire(ECRAN, {}), await p.s.lire(ECRAN, { vue: 'fiche', numero: 1 })]) assert.deepEqual(r.alerte, { nombre: 0, numeros: [], message: 'Aucune erreur connue n\'est réapparue.' });
+    for (const r of [await p.s.lire(ECRAN, {}), await p.s.lire(ECRAN, { vue: 'fiche', numero: 1 })]) assert.deepEqual(r.alerte, { nombre: 0, numeros: [], message: 'Aucune erreur connue n\'est revenue.' });
     const q = service({ base: fausseBase({ etats: trois() }) });
     for (const r of [await q.s.lire(ECRAN, {}), await q.s.lire(ECRAN, { vue: 'fiche', numero: 1 })]) {
-      assert.deepEqual(r.alerte, { nombre: 2, numeros: [3, 7], message: '2 erreurs corrigées sont réapparues : E3, E7.' });
+      assert.deepEqual(r.alerte, { nombre: 2, numeros: [3, 7], message: '2 erreurs corrigées sont revenues : E3, E7.' });
     }
     const un = service({ base: fausseBase({ etats: [trois()[1]] }) });
-    assert.equal((await un.s.lire(ECRAN, {})).alerte.message, '1 erreur corrigée est réapparue : E3.');
+    assert.equal((await un.s.lire(ECRAN, {})).alerte.message, '1 erreur corrigée est revenue : E3.');
   });
   test('RBJ4 la liste : réapparues d\'abord puis numéro décroissant ; statut « réapparue » avec 0 récidive : reapparition_non_tracee ; filtres', async () => {
     const q = service({ base: fausseBase({ etats: trois() }) });
     const r = await q.s.lire(ECRAN, {});
     assert.deepEqual(r.erreurs.map((e) => e.numero), [7, 3, 1]);
-    assert.deepEqual(r.erreurs[0].derniere_reapparition_le, { valeur: null, raison: 'reapparition_non_tracee', message: 'Erreur réapparue, geste pas encore écrit : il le sera au prochain geste sur cette erreur.' });
+    assert.deepEqual(r.erreurs[0].derniere_reapparition_le, { valeur: null, raison: 'reapparition_non_tracee', message: 'Erreur revenue, geste pas encore écrit : il le sera au prochain geste sur cette erreur.' });
     assert.equal(r.erreurs[1].derniere_reapparition_le, '2026-12-11T09:00:00.000Z');
     assert.equal(r.erreurs[2].derniere_reapparition_le, null);
     assert.deepEqual((await q.s.lire(ECRAN, { statut: 'corrigee' })).erreurs.map((e) => e.numero), [1]);
@@ -459,7 +470,8 @@ describe('RBJ6 « donnée manquante », cas vides, noms courts, dates en texte',
   });
   test('RBJ6 les statuts ont un mot, un symbole ET une phrase ; aucun prénom, e-mail ni valeur dans un message', async () => {
     const mots = Object.values(SQL.STATUTS).map((s) => [s.code, s.mot, s.symbole]);
-    assert.deepEqual(mots, [['ouverte', 'Ouverte', '●'], ['corrigee', 'Corrigée', '✓'], ['reapparue', 'Réapparue', '▲'], ['classee_sans_suite', 'Classée sans suite', '–']]);
+    // R-C1 : « Revenue » au lieu de « Réapparue », « Ignorée » au lieu de « Classée sans suite » (seuls les mots changent, les codes restent).
+    assert.deepEqual(mots, [['ouverte', 'Ouverte', '●'], ['corrigee', 'Corrigée', '✓'], ['reapparue', 'Revenue', '▲'], ['classee_sans_suite', 'Ignorée', '–']]);
     for (const s of Object.values(SQL.STATUTS)) assert.ok(s.phrase.length > 10);
     for (const m of Object.values(SQL.MESSAGES)) assert.doesNotMatch(m, /@|mdp|exemple|\bpg\b|jérôme|charles|ingrid/i);
   });
@@ -487,7 +499,7 @@ describe('RBJ7 la porte HTTP : branchement, n8n refusé, noms jamais lisibles en
   const NAV = { Authorization: 'Bearer bon', Origin: ORIGINE };
   const ENTETE_N8N = { 'X-Porte-Cle': CLE_N8N };
   test('RBJ7 les six actions sont servies à l\'écran à Jérôme ; une action du même préfixe hors liste : « Action inconnue » (404) ; un autre compte : 403', async () => {
-    const g = porte({ base: fausseBase(corrigee()) });
+    const g = porte({ base: fausseBase(pourTous()) });
     for (const action of ACTIONS_ERREURS) {
       const r = await appelerHttp(g, 'POST', `/action/${action}`, { entetes: NAV, corps: DEMANDES_VALIDES[action] });
       assert.equal(r.statut, 200, action);
@@ -525,7 +537,7 @@ describe('RBJ7 la porte HTTP : branchement, n8n refusé, noms jamais lisibles en
     });
     for (const nom of ACTIONS_ERREURS) assert.equal((await appelerHttp(g, 'POST', `/action/${nom}`, { entetes: NAV, corps: {} })).statut, 404);
     const s = service().s;
-    assert.deepEqual([...s.actions], [ACTION_LIRE, ACTION_CREER, ACTION_RATTACHER, ACTION_NOTER_CORRECTIF, ACTION_CLASSER, ACTION_ROUVRIR]);
+    assert.deepEqual([...s.actions], [ACTION_LIRE, ACTION_CREER, ACTION_RATTACHER, ACTION_NOTER_CORRECTIF, ACTION_CLASSER, ACTION_ROUVRIR, ACTION_PRENDRE_EN_COMPTE]);
     assert.ok(Object.isFrozen(s.actions));
     assert.deepEqual([s.prefixe, s.ecranSeulement], ['erreurs_', true]);
   });

@@ -1,11 +1,13 @@
-// Le TAUX D'ERREUR de la lecture de l'IA (PR R-A, migration 091) : UN seul endroit pour les seuils et le calcul, lu par la porte, par l'outil de l'assistant et par les tests
-// (règle de cohérence de Jérôme : une même information se calcule de la même façon partout). Fonctions PURES : aucune base, aucune date du jour.
-// Exemple chiffré (inventé) : 100 lectures, 4 écarts « L'IA s'est trompée » : 4,0 % (orange) ; 2 sur 100 : 2,0 % (ok) ; 10 sur 100 : 10,0 % (rouge) ; 3 sur 100 : orange (borne comprise) ;
-// 3 sur 4 lectures : pas assez de données (jamais zéro). Le « 100 € » du dépôt ne s'applique pas ici : aucun prix n'est affiché.
+// Le TAUX DE RÉUSSITE de la lecture de l'IA (PR R-A, migration 091 ; seuils de RÉUSSITE depuis R-C1, décision de Jérôme du 15/12/2026) : UN seul endroit pour les seuils et le calcul,
+// lu par la porte, par l'outil de l'assistant et par les tests (règle de cohérence de Jérôme : une même information se calcule de la même façon partout). Fonctions PURES : aucune base,
+// aucune date du jour.
+// Exemples chiffrés (inventés) : 100 lectures, 4 écarts « L'IA s'est trompée » : 96,0 % (vert) ; 6 écarts : 94,0 % (orange) ; 10 écarts : 90,0 % (orange, borne comprise) ;
+// 11 écarts : 89,0 % (rouge) ; 0 écart : 100 % ; 4 lectures : pas assez de données (jamais zéro). Le « 100 € » du dépôt ne s'applique pas ici : aucun prix n'est affiché.
+// Affichage ARRONDI VERS LE BAS à 0,1 % (décision prise seul, R-C1) : 1 écart sur 10 000 lectures s'affiche 99,9 %, jamais « 100 % » tant qu'il reste un écart.
 
 export const SEUIL_MIN_LECTURES = 5;
-export const SEUIL_ORANGE_PCT = 3;
-export const SEUIL_ROUGE_PCT = 10;
+export const SEUIL_VERT_PCT = 95;      // vert « ✓ bon » à partir de 95 % de réussite (compris)
+export const SEUIL_ORANGE_PCT = 90;    // orange « ● à surveiller » de 90 % (compris) à 95 % (exclu) ; rouge « ▲ trop bas » sous 90 %
 export const PERIODE_DEFAUT_MOIS = 3;
 export const PERIODE_MAX_MOIS = 24;
 export const FUSEAU = 'Europe/Paris';
@@ -14,17 +16,20 @@ export const FUSEAU = 'Europe/Paris';
 const entier = (v) => (Number.isInteger(v) && v >= 0 ? v : null);
 
 /**
- * `calculerTaux({ nb_ecarts, nb_lus })` → { nb_ecarts, nb_lus, taux_pct, niveau }.
- * `niveau` : 'insuffisant' (nb_lus inconnu ou < 5 : taux_pct null, JAMAIS zéro), 'ok', 'orange' (>= 3 %), 'rouge' (>= 10 %). Les seuils se comparent sur le rapport EXACT, pas sur l'arrondi.
+ * `calculerTaux({ nb_ecarts, nb_lus })` → { nb_ecarts, nb_lus, taux_reussite_pct, niveau }.
+ * `niveau` : 'insuffisant' (nb_lus inconnu ou < 5 : taux_reussite_pct null, JAMAIS zéro), 'vert' (>= 95 %), 'orange' (>= 90 %), 'rouge' (< 90 %).
+ * Les seuils se comparent sur le rapport EXACT, en entiers, jamais sur l'arrondi.
  */
 export function calculerTaux({ nb_ecarts, nb_lus } = {}) {
   const e = entier(nb_ecarts) ?? 0;
   const lus = entier(nb_lus);
-  if (lus === null || lus < SEUIL_MIN_LECTURES) return { nb_ecarts: e, nb_lus: lus, taux_pct: null, niveau: 'insuffisant' };
-  const taux = Math.round((1000 * e) / lus) / 10;
-  // Comparaison en entiers : e / lus >= 10 / 100 équivaut à 100 * e >= 10 * lus (aucune erreur de virgule).
-  const niveau = 100 * e >= SEUIL_ROUGE_PCT * lus ? 'rouge' : 100 * e >= SEUIL_ORANGE_PCT * lus ? 'orange' : 'ok';
-  return { nb_ecarts: e, nb_lus: lus, taux_pct: taux, niveau };
+  if (lus === null || lus < SEUIL_MIN_LECTURES) return { nb_ecarts: e, nb_lus: lus, taux_reussite_pct: null, niveau: 'insuffisant' };
+  const reussies = Math.max(lus - e, 0);
+  // Arrondi vers le bas à 0,1 % (en entiers : aucune erreur de virgule).
+  const taux = Math.floor((1000 * reussies) / lus) / 10;
+  // Comparaison en entiers : (lus - e) / lus >= 95 / 100 équivaut à 100 * (lus - e) >= 95 * lus.
+  const niveau = 100 * reussies >= SEUIL_VERT_PCT * lus ? 'vert' : 100 * reussies >= SEUIL_ORANGE_PCT * lus ? 'orange' : 'rouge';
+  return { nb_ecarts: e, nb_lus: lus, taux_reussite_pct: taux, niveau };
 }
 
 /** Le décalage de Paris (en minutes) à un instant donné, d'après les règles du fuseau (jamais écrit en dur : heure d'été comprise). */

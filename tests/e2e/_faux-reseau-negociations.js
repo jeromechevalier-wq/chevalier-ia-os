@@ -109,11 +109,12 @@ export async function poserBase(page, modes = {}) {
         const debut = Number(u.searchParams.get('offset') || 0);
         const lot = Number(u.searchParams.get('limit') || 1000);
         const page1 = (lignes, total = lignes.length) => { const part = lignes.slice(debut, debut + lot); return rep(200, part, { 'Content-Range': part.length ? `${debut}-${debut + part.length - 1}/${total}` : `*/${total}` }); };
-        if (vue === 'v_negociations' || vue === 'v_negociations_a_traiter') {
+        // 106 (P3) : la vue légère v_negociations_etats rend les mêmes lignes que v_negociations (le navigateur ne lit que ses douze colonnes) ; mêmes pannes, même absence.
+        if (vue === 'v_negociations' || vue === 'v_negociations_etats' || vue === 'v_negociations_a_traiter') {
           if (window.__mode.panneNegociations) return rep(500, { message: 'panne simulée' });
           if (!window.__mode.negociations) return rep(404, { code: '42P01', message: 'relation inconnue' });
           const toutes = window.__mode.negociations;
-          const lignes = vue === 'v_negociations' ? toutes : toutes.filter((x) => x.etat === 'a_negocier').map((x) => ({ decision_id: x.decision_id }));
+          const lignes = vue !== 'v_negociations_a_traiter' ? toutes : toutes.filter((x) => x.etat === 'a_negocier').map((x) => ({ decision_id: x.decision_id }));
           return page1(lignes, vue === 'v_negociations_a_traiter' ? (window.__mode.aTraiter ?? lignes.length) : lignes.length);
         }
         // 052 : les cinq états, la facture d'origine, le prix de référence gardé, la somme remboursée. `discussions` null = base sans 052 (404) ; `panneDiscussions` = 500.
