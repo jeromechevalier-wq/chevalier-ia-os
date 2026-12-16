@@ -141,6 +141,13 @@ describe('AF1 la porte affecter_facture', () => {
     assert.equal(avec.appels().length, 2);
   });
 
+  test('AF3b.25 la répartition en panne (108, repartition_non_rangee) : 409 et sa phrase, jamais la phrase générale', async () => {
+    const e = await refus(service(base({ refus: 'repartition_non_rangee' })).executer(ECRAN, DEMANDE));
+    assert.deepEqual([e.statut, e.code, e.message], [409, 'repartition_non_rangee', MESSAGES_AFFECTATION.repartition_non_rangee]);
+    assert.equal(MESSAGES_AFFECTATION.repartition_non_rangee, 'L\'affectation n\'a pas pu être enregistrée : la répartition de cette facture est en panne. Réessaie plus tard.');
+    assert.ok(!/refusée/.test(MESSAGES_AFFECTATION.facture_refusee), 'le mot permis est « rejetée »');
+  });
+
   test('AF1.N7 chaque refus de la base a sa phrase en français ; le texte interne de pg ne sort jamais', async () => {
     for (const [code, [statut, message]] of Object.entries(REFUS_AFFECTATION)) {
       const e = await refus(service(base({ refus: code })).executer(ECRAN, DEMANDE));
@@ -157,9 +164,10 @@ describe('AF1 la porte affecter_facture', () => {
 describe('AF1 lectures et refus de relecture', () => {
   // Décision prise seul : les deux vues s'ouvrent avec l'écran qui les lit (AF3), puis l'assistant (AF6) ; deux règles de base-porte.test.js l'exigent (3.1c : chaque vue
   // de l'écran est lue par un écran ; l'assistant lit un sous-ensemble de l'écran). Ce test sera retourné par AF3.
-  test('AF1.N8 rien n’est ouvert à la lecture avant l’écran (AF3) ; jamais la table affectations_achats', () => {
+  // AF3b (16/12/2026) : attente retournée (l'écran de l'étape « Chantiers » est livré) : les deux vues sont ouvertes au navigateur, pas encore à l'assistant (AF6).
+  test('AF1.N8 les deux vues sont ouvertes à l’écran (AF3b), pas à l’assistant (AF6) ; jamais la table affectations_achats', () => {
     for (const v of ['v_affectation_lignes', 'v_affectation_endroits']) {
-      assert.ok(!LECTURES_NAVIGATEUR.includes(v), `${v} : ouverte avec l’écran qui la lit (AF3)`);
+      assert.ok(LECTURES_NAVIGATEUR.includes(v), `${v} : ouverte avec l’écran qui la lit (AF3b)`);
       assert.ok(!LECTURES_ASSISTANT.includes(v), `${v} : ouverte à l’assistant après l’écran (AF6)`);
     }
     assert.ok(!LECTURES_NAVIGATEUR.includes('affectations_achats'));

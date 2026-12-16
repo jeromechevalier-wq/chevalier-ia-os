@@ -49,12 +49,62 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   categorie_inconnue: 'Cette catégorie n\'existe pas.',
   bon_inconnu: 'Ce bon de livraison n\'est pas sur cette facture.',
   ligne_inconnue: 'Cette ligne n\'existe plus : recharge la page.',
-  facture_refusee: 'Cette facture est refusée : on ne l\'affecte pas.',
+  // AF3b (16/12/2026) : le mot permis est « rejetée » (spec 10). Le code `facture_refusee` et la base ne changent pas.
+  facture_refusee: 'Cette facture est rejetée : son affectation ne se change plus.',
   facture_archivee: 'La facture est archivée, sors-la d\'abord des archives.',
   reponse_interdite: 'Cette réponse n\'est pas permise à cet endroit de la facture.',
   voie_refusee: 'Une facture s\'affecte par l\'écran ou par l\'assistant d\'une personne.',
   personne_obligatoire: 'Une facture est affectée par une personne : reconnecte-toi puis réessaie.',
   affectation_hors_fonction: 'Une facture s\'affecte seulement depuis sa fiche.',
+  // AF3b (16/12/2026) : la répartition rangée (108) a échoué ; la base refuse le geste avec ce détail.
+  repartition_non_rangee: 'L\'affectation n\'a pas pu être enregistrée : la répartition de cette facture est en panne. Réessaie plus tard.',
   lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : remets-le sur « Comme au-dessus » pour relire.',
 });
 export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'est pas encore installée dans cette base.';
+
+// AF3b (16/12/2026) : les mots de l'étape « Chantiers » de la fiche d'une facture (écrits une fois ici ; l'écran est dans affectation-etape.js).
+export const MOTS_ETAPE = Object.freeze({
+  titre: 'Les lignes · étape Chantiers',
+  rondBons: '1 · Bons de livraison',
+  rondChantiers: '2 · Chantiers',
+  rondCategories: '3 · Catégories',
+  rondComptes: 'Comptes',
+  aVenir: 'à venir',
+  plusTard: 'plus tard',
+  bulleBons: 'À venir : les bons reçus ne sont pas encore suivis.',
+  bulleSansMontant: 'Pas de montant lu sur cette facture : le pourcentage ne se calcule pas. Le nombre de lignes à choisir reste juste.',
+  legendeIci: 'choisie ici',
+  legendeDessus: 'comme au-dessus',
+  legendeAFaire: 'à faire',
+  colLigne: 'Ligne', colQte: 'Qté', colTotal: 'Total HT', colOu: 'Où',
+  toute: 'Toute la facture',
+  aideToute: 'la réponse descend sur tous les bons et lignes ; ce qui est posé plus bas reste',
+  autres: 'Autres lignes (sans bon)',
+  lignesFacture: 'Lignes de la facture',
+  chercher: 'Chercher un chantier',
+  creer: 'Créer un chantier',
+  aucunResultat: 'Aucun chantier trouvé.',
+  aChoisirGris: 'à choisir',
+  ligneIgnoree: 'ligne ignorée',
+  enCours: 'Enregistrement…',
+  chargement: 'Lecture de l\'affectation…',
+  vide: 'Cette facture n\'a pas encore de lignes lues : l\'affectation se fait sur toute la facture.',
+  lignesIllisibles: 'Les lignes n\'ont pas pu être lues : l\'affectation se fait sur toute la facture.',
+  erreur: 'L\'affectation de cette facture n\'a pas pu être lue.',
+  reessayer: 'Réessayer',
+  partageARevoir: 'La quantité de cette ligne a changé : son partage est à refaire.',
+  voirEtape: 'voir l\'étape Chantiers',
+  plusieurs: 'Plusieurs',
+  reprendre: 'Reprendre',
+  avantReouverture: 'Avant la réouverture',
+  chantierInconnu: 'Chantier inconnu',
+  listeChantiersIllisible: 'La liste des chantiers n\'a pas pu être lue.',
+  qteAbsente: 'Quantité non lue sur la facture.',
+  ligneSansRangee: 'Cette ligne n\'est pas encore dans la répartition : recharge la page.',
+});
+/** « Reste : N lignes à choisir » (rien quand N = 0). */
+export const phraseReste = (n) => (n > 0 ? `Reste : ${n} ligne${n > 1 ? 's' : ''} à choisir` : '');
+/** « N choix faits plus bas, gardés » (rien quand N = 0). */
+export const phraseChoixPlusBas = (n) => (n > 0 ? `${n} choix fait${n > 1 ? 's' : ''} plus bas, gardé${n > 1 ? 's' : ''}` : '');
+/** Un choix posé sur un bon qui n'est plus sur la facture. */
+export const phraseChoixARevoir = (n, bon, destination) => `${n} choix à revoir : BL n° ${bon}, ${destination}. Ce bon n'est plus sur la facture : son choix ne s'applique à aucune ligne.`;

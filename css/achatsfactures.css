@@ -267,3 +267,63 @@ html body .corr-historique table.corr-tableau-historique th, html body .corr-his
 .historique-facture-gris { color: var(--texte2); font-style: italic; }
 .historique-facture-total { display: flex; justify-content: space-between; gap: var(--esp-4); padding-block-start: var(--esp-3); font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
 .historique-facture-message { margin: 0; color: var(--texte2); }
+
+/* AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture (ronds, cases « Où », lignes en gris). Couleurs du thème seulement (clair et sombre). */
+.etape-ronds-zone { display: flex; flex-direction: column; gap: var(--esp-2); margin-block: var(--esp-2) var(--esp-3); }
+.etape-ronds-zone > p { margin: 0; }
+.etape-ronds { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; }
+.etape-rond { display: inline-flex; align-items: center; gap: var(--esp-2); min-height: var(--h-ctrl); padding: 0 var(--esp-3); border: 1px solid var(--bordure); border-radius: 999px; background: var(--panneau); color: var(--texte); font: inherit; font-size: var(--fs-menu); white-space: nowrap; }
+.etape-rond.eteint { color: var(--texte2); border-style: dashed; }
+.etape-rond small { color: var(--texte2); }
+button.etape-rond { cursor: pointer; }
+.etape-rond-actif.ouvert { border: 2px solid var(--attention); }
+.etape-rond-actif.complet b { color: var(--succes); }
+.etape-rond-dessin { width: 16px; height: 16px; border-radius: 50%; flex: none; border: 1px solid var(--bordure-forte); background: conic-gradient(var(--succes) calc(var(--pct, 0) * 1%), transparent 0); }
+.etape-rond-dessin.eteint { background: transparent; }
+.etape-reste { align-self: flex-start; min-height: var(--h-ctrl); padding: 0 var(--esp-3); border: 1px solid var(--attention); border-radius: 999px; background: color-mix(in srgb, var(--attention) 14%, transparent); color: var(--texte); font: inherit; font-size: var(--fs-menu); cursor: pointer; }
+.etape-legende { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-1); margin: 0; color: var(--texte2); font-size: var(--fs-menu); }
+.etape-case { display: inline-flex; align-items: center; gap: var(--esp-1); min-height: var(--h-ctrl); max-width: 100%; padding: 0 var(--esp-3); border-radius: var(--rayon); background: var(--panneau); color: var(--texte); font: inherit; font-size: var(--fs-menu); text-align: start; cursor: pointer; }
+.etape-case.exemple { min-height: 0; padding: 0 var(--esp-2); cursor: default; }
+.etape-case-ici { border: 1px solid var(--bordure-forte); }
+.etape-case-dessus { border: 1px dashed var(--bordure-forte); color: var(--texte2); }
+.etape-case-afaire { border: 2px solid var(--attention); font-weight: var(--poids-moyen); }
+.etape-case:disabled { cursor: not-allowed; opacity: .6; }
+.etape-case.en-cours { opacity: 1; font-style: italic; }
+.etape-chevron, .etape-fleche { color: var(--texte2); }
+.etape-case-zone { position: relative; display: inline-block; max-width: 100%; }
+.etape-menu { position: absolute; z-index: 30; top: calc(100% + 4px); inset-inline-end: 0; width: 280px; max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; gap: var(--esp-1);
+  padding: var(--esp-2); border: 1px solid var(--bordure-forte); border-radius: var(--rayon); background: var(--panneau); box-shadow: 0 6px 24px color-mix(in srgb, var(--texte) 18%, transparent); }
+.etape-menu-chercher { width: 100%; }
+.etape-menu-liste { display: flex; flex-direction: column; }
+.etape-menu-entree { display: block; width: 100%; padding: var(--esp-2) var(--esp-3); border: 0; border-radius: var(--rayon); background: none; color: var(--texte); font: inherit; font-size: var(--fs-menu); text-align: start; cursor: pointer; }
+.etape-menu-entree:hover, .etape-menu-entree:focus-visible { background: var(--panneau2); }
+.etape-menu-separation { width: 100%; margin: var(--esp-1) 0; border: 0; border-top: 1px solid var(--bordure); }
+.etape-menu-vide { margin: var(--esp-2) var(--esp-3); }
+.tableau-etape .etape-rang-facture th, .tableau-etape .etape-rang-bon th { text-align: start; }
+.tableau-etape .etape-rang-facture, .tableau-etape .etape-rang-facture > th, .tableau-etape .etape-rang-facture > td { background: color-mix(in srgb, var(--attention) 8%, var(--panneau)); }
+.tableau-etape .etape-rang-bon, .tableau-etape .etape-rang-bon > th, .tableau-etape .etape-rang-bon > td { background: var(--panneau2); }
+.tableau-etape .etape-ou { white-space: normal; }
+.tableau-etape .etape-ligne td:first-child { padding-inline-start: var(--esp-5); }
+.etape-titre-facture { font-weight: var(--poids-moyen); }
+.etape-aide { display: block; font-weight: var(--poids-normal); }
+.etape-plus-bas { padding: 0 var(--esp-2); border: 1px solid var(--attention); border-radius: 999px; background: none; color: var(--texte); font: inherit; font-size: var(--fs-micro); cursor: pointer; }
+.etape-gris { color: var(--texte2); font-size: var(--fs-menu); }
+.etape-gris-afaire { font-style: normal; }
+.etape-part { display: block; }
+.etape-reprise { display: block; margin-top: var(--esp-1); }
+.etape-lien { padding: 0; border: 0; background: none; color: var(--accent-trait); text-decoration: underline; font: inherit; cursor: pointer; }
+.etape-lien:disabled { cursor: not-allowed; opacity: .6; }
+.tableau-etape tr.etape-surligne { outline: 2px solid var(--attention); outline-offset: -2px; background: color-mix(in srgb, var(--attention) 16%, transparent); }
+.tableau-etape tr[data-etape-cle] { scroll-margin-top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes, 0px) + var(--esp-7)); }
+.etape-destination { margin: 0; }
+.etape-bloque { font-weight: var(--poids-moyen); }
+.tableau-etape td.montant { white-space: nowrap; }
+.tableau-etape .etape-case { white-space: nowrap; }
+/* AF3b, relecture : le menu d'une case déborde du tableau (comme la liste « Famille » des devis) ; titres de colonnes comme le dessin ; le « – ⓘ » à côté du rond. */
+.zone-tableau:has(.etape-menu) { overflow: visible; }
+.tableau-etape thead th { text-transform: uppercase; font-size: var(--fs-micro); letter-spacing: .04em; }
+.etape-rond-groupe { display: inline-flex; align-items: center; gap: var(--esp-1); }
+.etape-rond-manque { color: var(--texte2); font-size: var(--fs-menu); }
+.etape-menu-libelle { display: block; }
+.etape-menu-sous-titre { display: block; color: var(--texte2); font-size: var(--fs-micro); }
+.etape-destination .etape-reprise { display: block; }

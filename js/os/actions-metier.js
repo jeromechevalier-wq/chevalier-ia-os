@@ -93,6 +93,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   reconnaitre_iban: 'reconnaitre_iban', retirer_iban_reconnu: 'retirer_iban_reconnu',
   // 097 (C3-2a) : les notes d'un article interne et le changement de son unité de référence (n'existent que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   ajouter_note_article_reference: 'ajouter_note_article_reference', changer_unite_reference: 'changer_unite_reference',
+  // 100 (AF1), écran AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  affecter_facture: 'affecter_facture',
 });
 /** Champs renommés pour la porte (le corps du webhook de Supabase, lui, ne change pas). */
 const CHAMPS_POUR_LA_PORTE = Object.freeze({
@@ -106,7 +108,7 @@ export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'm
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'reconnaitre_iban', 'retirer_iban_reconnu',
-  'ajouter_note_article_reference', 'changer_unite_reference']);
+  'ajouter_note_article_reference', 'changer_unite_reference', 'affecter_facture']);
 /**
  * PR A57 : action de la porte qui a, pour une base Supabase (la maison de Jérôme), une action d'avant qui fait le même geste. Son n8n ne connaît pas
  * annuler_refus_suggestion, mais sa base garde encore le refus : « reprendre_suggestion » remet la même suggestion (même référence, même coefficient).
