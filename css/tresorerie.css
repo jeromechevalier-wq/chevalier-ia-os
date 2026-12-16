@@ -46,10 +46,11 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 /* La barre des filtres (16/12/2026, dessin validé par l'utilisateur « Les boutons de filtre de la Trésorerie ») : de VRAIS boutons, plus grands, tous de la MÊME largeur, sur une ligne à 1440 px
    (à la ligne proprement sur un écran plus étroit) ; plus de titre « Filtrer ». Chaque bouton : bord gris de 1 px, petite ombre dessous, fond blanc en clair (« panneau » de l'appli en sombre :
    la barre et ses boutons suivent le thème), coin comme les autres boutons de l'appli. Le choisi : jaune (accent de l'appli), enfoncé (ombre intérieure), « ✓ » devant le libellé. Un trait sépare
-   les 3 vues des 5 familles. La largeur est FIXE : choisir un bouton ne change ni sa taille ni la place des autres (le ✓ se loge dans la même case). */
+   les 3 vues des 5 familles. La largeur est FIXE : choisir un bouton ne change ni sa taille ni la place des autres (le ✓ se loge dans la même case). Police normale de l'appli (celle du
+   dessin) : les 8 boutons tiennent sur une ligne au plus tard dès 1450 px de fenêtre avec le menu latéral ouvert, et 1275 px avec le menu fermé (mesuré le 16/12/2026). */
 .tresorerie-barre-filtrer { --tresorerie-largeur-filtre: 132px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); padding: var(--esp-3); min-width: 0;
-  background: var(--panneau2); color: var(--texte); border-bottom: 1px solid var(--bordure); }
-.tresorerie-filtres { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--esp-3); min-width: 0; }
+  background: var(--panneau2); color: var(--texte); font-family: var(--police-texte); border-bottom: 1px solid var(--bordure); }
+.tresorerie-filtres { display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--esp-2); min-width: 0; }
 .tresorerie-filtres-trait { flex: none; align-self: stretch; width: 1px; margin: var(--esp-1) var(--esp-2); background: var(--bordure-champ); }
 .tresorerie-filtre { flex: none; box-sizing: border-box; width: var(--tresorerie-largeur-filtre); min-height: 48px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
   padding: var(--esp-2) var(--esp-4); border: 1px solid var(--bordure-champ); border-radius: var(--rayon-petit); background: var(--panneau); color: var(--texte);
@@ -76,8 +77,8 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-filtre.actif .tresorerie-urgent { color: var(--sur-accent); }
 
 /* Filtre de colonne actif : étiquette retirable au bout de la barre « Filtrer » (« Réglé par : VIR ✕ »). */
-.tresorerie-pastilles { display: flex; align-items: center; gap: var(--esp-3); margin-left: auto; padding-left: var(--esp-3); }
-.tresorerie-pastille-filtre { display: inline-flex; align-items: center; gap: var(--esp-2); padding: 2px var(--esp-4); border: 1px solid var(--feuille-trait-fort); border-radius: 999px; background: var(--feuille-filtre-actif); color: var(--feuille-texte); font: inherit; font-size: var(--fs-petit); white-space: nowrap; cursor: pointer; }
+.tresorerie-pastilles { display: flex; align-items: center; gap: var(--esp-3); margin-left: auto; }
+.tresorerie-pastille-filtre { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 2px var(--esp-3); border: 1px solid var(--feuille-trait-fort); border-radius: 999px; background: var(--feuille-filtre-actif); color: var(--feuille-texte); font: inherit; font-size: var(--fs-petit); white-space: nowrap; cursor: pointer; }
 .tresorerie-pastille-filtre:hover { background: var(--feuille-fond); }
 .tresorerie-pastille-filtre:focus-visible { outline: 2px solid var(--feuille-texte); outline-offset: 1px; }
 .tresorerie-titre-vue { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
