@@ -256,7 +256,8 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'creer_fournisseur', 'chercher_entreprise',
       'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1) : achatsarticles-notes-unite.test.js
-      'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
+      'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'rejeter_facture', 'annuler_rejet_facture', // 113 : achats-rejet-porte.test.js
+      'relier_chantier', 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
       'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'noter_resultat_decision',
       'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',

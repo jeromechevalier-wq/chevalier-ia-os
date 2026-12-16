@@ -371,7 +371,8 @@ describe('3 ce que chaque voie peut faire', () => {
     // 078 (N1, 11/12/2026) : les contacts d'un fournisseur sont ouverts AVANT l'écran de la fiche fournisseur (N3), qui vide cette liste d'attente.
     // 097 (C3-1, 15/12/2026) : les notes d'un article interne sont ouvertes à la lecture AVANT l'écran de la fiche (C3-2a), qui vide cette liste d'attente.
     // R1 (15/12/2026, migration 104) : l'état calculé d'une facture et ses cases sont ouverts AVANT les écrans (R2 et PR D de Factures), qui vident cette liste d'attente.
-    const ATTENDENT_L_ECRAN = ['notes_articles_reference', 'factures_etat_ia', 'factures_cases_ia'];
+    // 113 (spec 10, PR 10a) : les rejets sont ouverts AVANT l'écran (PR 10b), qui vide cette liste d'attente.
+    const ATTENDENT_L_ECRAN = ['notes_articles_reference', 'factures_etat_ia', 'factures_cases_ia', 'factures_rejets'];
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {
