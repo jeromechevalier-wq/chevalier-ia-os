@@ -1113,3 +1113,143 @@ describe('B34 Objectif « chiffre d’affaires encaissé » : les factures PAYÉ
     assert.deepEqual(r.map((m) => m.montant), [0, 300]);
   });
 });
+
+describe('B35 Écran « Paiements » (16/12/2026) : échéance, retard, étapes de la facture, filtre du mois et du client, tri, totaux', () => {
+  const AUJ = '2026-12-16';
+  const fac = (extra = {}) => ({ id: 'f', libelle: '', montant: 100, dateEnvoi: null, datePaiement: null, statut: 'a_payer', ...extra });
+  const pr = (id, factures, extra = {}) => ({ id, titre: `Projet ${id}`, factures, ...extra });
+  const lignes = (projets, opts = {}) => P.lignesPaiements(projets, { aujourdhui: AUJ, client: (p) => (p.organisationId ? { id: `o:${p.organisationId}`, nom: p.organisationId } : null), ...opts });
+  // Même forme que les vrais tests du 16/12/2026 (noms remplacés : dépôt public).
+  const REELS = [
+    pr('pa', [fac({ id: 's1', montant: 1440, dateEnvoi: '2026-12-16' })], { organisationId: 'orgA' }),
+    pr('pb', [fac({ id: 'd1', montant: 180, dateEnvoi: '2026-12-11', datePaiement: '2026-12-11', statut: 'payee' }), fac({ id: 'd2', montant: 200, dateEnvoi: '2026-12-16' }), fac({ id: 'd3', montant: 220, dateEnvoi: '2026-12-16' })], { organisationId: 'orgB' }),
+  ];
+
+  test('B35 délai de paiement : réglage entier de 0 à 365, sinon 30 jours', () => {
+    assert.equal(P.delaiPaiementJours({}), 30);
+    assert.equal(P.delaiPaiementJours(undefined), 30);
+    assert.equal(P.delaiPaiementJours({ delaiPaiementJours: 45 }), 45);
+    assert.equal(P.delaiPaiementJours({ delaiPaiementJours: '' }), 30);
+    assert.equal(P.delaiPaiementJours({ delaiPaiementJours: 'abc' }), 30);
+    assert.equal(P.delaiPaiementJours({ delaiPaiementJours: 400 }), 30);
+  });
+  test('B35 échéance = date d’envoi + délai ; sans date d’envoi, pas d’échéance', () => {
+    assert.equal(P.echeanceFacture(fac({ dateEnvoi: '2026-12-16' })), '2027-01-15');
+    assert.equal(P.echeanceFacture(fac({ dateEnvoi: '2026-12-16' }), 10), '2026-12-26');
+    assert.equal(P.echeanceFacture(fac()), null);
+  });
+  test('B35 état : payée, abandonnée, en retard (échéance passée), à payer, demandée (demandée sans envoi au client)', () => {
+    assert.equal(P.etatPaiement(fac({ statut: 'payee', datePaiement: AUJ }), AUJ), 'payee');
+    assert.equal(P.etatPaiement(fac({ statut: 'abandonnee' }), AUJ), 'abandonnee');
+    assert.equal(P.etatPaiement(fac({ dateEnvoi: '2026-11-01' }), AUJ), 'retard'); // échéance 01/12 < 16/12
+    assert.equal(P.etatPaiement(fac({ dateEnvoi: '2026-11-16' }), AUJ), 'a_payer'); // échéance 16/12 : pas encore en retard
+    assert.equal(P.etatPaiement(fac({ dateEnvoi: '2026-11-15' }), AUJ), 'retard');
+    assert.equal(P.etatPaiement(fac(), AUJ), 'a_payer', 'sans date d’envoi : jamais en retard');
+    assert.equal(P.etatPaiement(fac({ dateDemande: '2026-12-10' }), AUJ), 'demandee');
+    assert.equal(P.etatPaiement(fac({ dateDemande: '2026-12-10', dateEnvoi: '2026-12-12' }), AUJ), 'a_payer');
+    assert.equal(P.etatPaiement(fac({ sansFacture: true, dateDemande: '2026-12-10' }), AUJ), 'a_payer', 'sans facture : jamais « Demandée »');
+  });
+  test('B35 les pastilles portent toujours un mot, dans l’ordre de la vie d’une facture', () => {
+    assert.deepEqual(P.ETATS_PAIEMENT.map((e) => e.libelle), ['Demandée', 'À payer', 'En retard', 'Payé', 'Abandonné']);
+    for (const e of P.ETATS_PAIEMENT) assert.ok(e.libelle && e.couleur);
+  });
+  test('B35 données réelles du 16/12/2026 : décembre = 180 € reçus, 1 860 € à recevoir, rien en retard', () => {
+    const l = P.filtrerPaiements(lignes(REELS), { mois: '2026-12' });
+    assert.equal(l.length, 4);
+    assert.deepEqual(P.totauxPaiements(l), { recu: 180, aRecevoir: 1860, enRetard: 0, total: 2040 });
+    assert.equal(P.recuDuFiltre({ affaires: [], projets: REELS }, '2026-12'), L.CALCULS.ca_encaisse.calculer({ affaires: [], projets: REELS }, '2026-12'));
+  });
+  test('B35 filtre du mois : payées du mois, abandonnées du mois, à payer envoyées ce mois-là ou avant ; sans date, partout', () => {
+    const projets = [pr('a', [
+      fac({ id: 'p-oct', statut: 'payee', dateEnvoi: '2026-10-01', datePaiement: '2026-10-20' }),
+      fac({ id: 'p-dec', statut: 'payee', dateEnvoi: '2026-11-01', datePaiement: '2026-12-02' }),
+      fac({ id: 'a-oct', dateEnvoi: '2026-10-03' }),
+      fac({ id: 'a-jan', dateEnvoi: '2027-01-03' }),
+      fac({ id: 'sans-date' }),
+      fac({ id: 'dem-nov', dateDemande: '2026-11-20' }),
+      fac({ id: 'ab-nov', statut: 'abandonnee', dateEnvoi: '2026-09-01', dateAbandon: '2026-11-05' }),
+    ])];
+    const ids = (mois) => P.filtrerPaiements(lignes(projets), { mois }).map((l) => l.facture.id).sort();
+    assert.deepEqual(ids('2026-12'), ['a-oct', 'dem-nov', 'p-dec', 'sans-date']);
+    assert.deepEqual(ids('2026-11'), ['a-oct', 'ab-nov', 'dem-nov', 'sans-date']);
+    assert.deepEqual(ids('2026-10'), ['a-oct', 'p-oct', 'sans-date']);
+    assert.equal(ids(P.TOUS_LES_MOIS).length, 7);
+  });
+  test('B35 filtre du client : un client, ou les lignes sans client', () => {
+    const projets = [...REELS, pr('x', [fac({ id: 'x1' })])];
+    assert.deepEqual(P.filtrerPaiements(lignes(projets), { clientId: 'o:orgA' }).map((l) => l.facture.id), ['s1']);
+    assert.deepEqual(P.filtrerPaiements(lignes(projets), { clientId: P.SANS_CLIENT }).map((l) => l.facture.id), ['x1']);
+    assert.equal(P.filtrerPaiements(lignes(projets), {}).length, 5);
+  });
+  test('B35 tri : en retard, puis à payer par échéance, puis demandées, puis payées (récentes d’abord), puis abandonnées', () => {
+    const projets = [pr('a', [
+      fac({ id: 'payee-ancienne', statut: 'payee', datePaiement: '2026-12-01' }),
+      fac({ id: 'abandon', statut: 'abandonnee', dateAbandon: '2026-12-02' }),
+      fac({ id: 'a-payer-tard', dateEnvoi: '2026-12-10' }),
+      fac({ id: 'a-payer-sans-date' }),
+      fac({ id: 'demandee', dateDemande: '2026-12-12' }),
+      fac({ id: 'retard', dateEnvoi: '2026-10-01' }),
+      fac({ id: 'a-payer-tot', dateEnvoi: '2026-12-01' }),
+      fac({ id: 'payee-recente', statut: 'payee', datePaiement: '2026-12-15' }),
+    ])];
+    assert.deepEqual(P.trierPaiements(lignes(projets)).map((l) => l.facture.id),
+      ['retard', 'a-payer-tot', 'a-payer-tard', 'a-payer-sans-date', 'demandee', 'payee-recente', 'payee-ancienne', 'abandon']);
+  });
+  test('B35 totaux : abandonnées jamais comptées ; demandées et retards dans « à recevoir » ; essais exclus (lignes visibles quand même)', () => {
+    const projets = [
+      pr('a', [fac({ montant: 100, statut: 'payee', datePaiement: AUJ }), fac({ montant: 50, dateEnvoi: '2026-10-01' }), fac({ montant: 30, dateDemande: AUJ }), fac({ montant: 999, statut: 'abandonnee' })]),
+      pr('t', [fac({ montant: 1000, statut: 'payee', datePaiement: AUJ }), fac({ montant: 500 })], { test: true }),
+    ];
+    const l = lignes(projets);
+    assert.equal(l.length, 6, 'les lignes d’essai restent dans le tableau');
+    assert.deepEqual(P.totauxPaiements(l), { recu: 100, aRecevoir: 80, enRetard: 50, total: 180 });
+    assert.equal(P.recuDuFiltre({ projets }, '2026-12'), 100, 'Reçu = ca_encaisse : essais exclus');
+  });
+  test('B35 « Reçu » pour tous les mois = somme de ca_encaisse sur chaque mois (anciens encaissements des affaires compris)', () => {
+    const projets = [pr('a', [fac({ montant: 100, statut: 'payee', datePaiement: '2026-11-03' }), fac({ montant: 40, statut: 'payee', datePaiement: '2026-12-03' })])];
+    const affaires = [{ encaissements: [{ date: new Date('2026-10-12T10:00:00Z'), montant: 500 }] }];
+    assert.equal(P.recuDuFiltre({ affaires, projets }, P.TOUS_LES_MOIS), 640);
+    assert.equal(P.recuDuFiltre({ affaires, projets }, '2026-10'), 500);
+  });
+  test('B35 mois proposés : du mois courant (ou d’un mois à venir saisi) au plus ancien mois connu', () => {
+    assert.deepEqual(P.moisProposes([], '2026-12'), ['2026-12']);
+    assert.deepEqual(P.moisProposes([pr('a', [fac({ dateEnvoi: '2026-10-03' })])], '2026-12'), ['2026-12', '2026-11', '2026-10']);
+    assert.deepEqual(P.moisProposes([pr('a', [fac({ dateEnvoi: '2027-01-03' })])], '2026-12'), ['2027-01', '2026-12']);
+  });
+
+  test('B35 étapes : ajouter une facture avec dateDemande ou « pas de facture » ; sans ces champs, la ligne ne change pas de forme', () => {
+    const c = ctx('2026-12-16T09:00:00Z');
+    const simple = P.ajouterFacture(projet(), { montant: 100 }, c).facture;
+    assert.equal('dateDemande' in simple, false);
+    assert.equal('sansFacture' in simple, false);
+    assert.equal(P.ajouterFacture(projet(), { montant: 100, dateDemande: '2026-12-12' }, c).facture.dateDemande, '2026-12-12');
+    const direct = P.ajouterFacture(projet(), { montant: 100, sansFacture: true, dateDemande: '2026-12-12' }, c).facture;
+    assert.equal(direct.sansFacture, true);
+    assert.equal('dateDemande' in direct, false, 'pas de facture : pas de date de demande');
+    assert.ok(P.ajouterFacture(projet(), { montant: 100, dateDemande: '12/12/2026' }, c).erreurs.dateDemande);
+    assert.ok(P.ajouterFacture(projet(), { montant: 100, dateDemande: '2026-12-12', dateEnvoi: '2026-12-10' }, c).erreurs.dateEnvoi, 'envoi avant la demande : refusé');
+  });
+  test('B35 étapes : modifier pose ou retire dateDemande et sansFacture, sans toucher au reste', () => {
+    const c = ctx('2026-12-16T09:00:00Z');
+    const p = { ...projet(), factures: [fac({ id: 'f1', dateEnvoi: '2026-12-16' })] };
+    const r1 = P.modifierFacture(p, 'f1', { sansFacture: true }, c);
+    assert.equal(r1.facture.sansFacture, true);
+    assert.equal(r1.facture.dateEnvoi, '2026-12-16');
+    const p2 = { ...p, ...r1.patch };
+    const r2 = P.modifierFacture(p2, 'f1', { sansFacture: false, dateDemande: '2026-12-12' }, c);
+    assert.equal('sansFacture' in r2.facture, false);
+    assert.equal(r2.facture.dateDemande, '2026-12-12');
+    assert.equal(P.modifierFacture(p, 'f1', {}, c).evenements.length, 0, 'rien de donné : rien ne change');
+  });
+  test('B35 « Envoyée au client » : pose la date d’envoi (aujourd’hui par défaut) ; refusé pour une payée, une abandonnée ou un paiement sans facture', () => {
+    const c = ctx('2026-12-16T09:00:00Z');
+    const p = { ...projet(), factures: [fac({ id: 'f1', dateDemande: '2026-12-12' }), fac({ id: 'f2', statut: 'payee', datePaiement: '2026-12-01' }), fac({ id: 'f3', sansFacture: true }), fac({ id: 'f4', statut: 'abandonnee' })] };
+    const r = P.noterFactureEnvoyee(p, 'f1', {}, c);
+    assert.equal(r.facture.dateEnvoi, '2026-12-16');
+    assert.equal(r.evenements[0].type, 'facture_envoyee');
+    assert.equal(P.noterFactureEnvoyee(p, 'f1', { dateEnvoi: '2026-12-14' }, c).facture.dateEnvoi, '2026-12-14');
+    assert.ok(P.noterFactureEnvoyee(p, 'f1', { dateEnvoi: '2026-12-01' }, c).erreurs.dateEnvoi, 'avant la demande : refusé');
+    for (const id of ['f2', 'f3', 'f4', 'inconnue']) assert.ok(P.noterFactureEnvoyee(p, id, {}, c).erreurs.facture, id);
+    assert.equal(P.planNoterFactureEnvoyee(p, 'f1', {}, c).ecritures.length > 0, true);
+  });
+});

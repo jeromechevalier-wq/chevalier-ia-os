@@ -1,17 +1,19 @@
 // Module Projets : tout ce qui DESSINE (étape 4B du temps de chargement, 05/12/2026). Chargé à l'ouverture d'un écran du module, de ses réglages ou du « + Projet » :
 // index.js (léger) le fait venir par js/os/ecrans-differes.js.
-// Routes : projets/projets[/id], projets/archives, projets/modeles[/id].
+// Routes : projets/projets[/id], projets/archives, projets/modeles[/id], projets/paiements.
 import { vider, h, icone } from '../../os/ui.js';
 import { naviguer } from '../../os/router.js';
 import { rendreProjets, ouvrirCreationProjet } from './projets.js';
 import { rendreFicheProjet } from './fiche-projet.js';
 import { rendreModeles, rendreFicheModele } from './modeles.js';
+import { rendrePaiements } from './paiements.js';
 import { reglagesExportProjets } from './export.js';
 
 const VUES = {
   projets: (conteneur, id) => (id ? rendreFicheProjet(conteneur, id) : rendreProjets(conteneur)),
   archives: (conteneur) => rendreProjets(conteneur, { archives: true }),
   modeles: (conteneur, id) => (id ? rendreFicheModele(conteneur, id) : rendreModeles(conteneur)),
+  paiements: (conteneur) => rendrePaiements(conteneur), // toutes les factures de tous les projets (16/12/2026)
 };
 
 /**

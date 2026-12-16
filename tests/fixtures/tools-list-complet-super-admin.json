@@ -2567,7 +2567,7 @@
  },
  {
   "name": "ajouter_facture",
-  "description": "Disponible seulement si l'option « Suivi des paiements » est allumée dans cet espace (lire_reglages, configuration.options). Ajoute une facture à un projet (une ligne par échéance : 30 % à la commande, 30 % en cours, 40 % à la fin = trois factures). montant en euros (> 0), libelle (ex. « Acompte 30 % »), dateEnvoi. Avec datePaiement, la facture est créée déjà payée. La clôture du projet attend que toutes soient payées ou abandonnées.",
+  "description": "Disponible seulement si l'option « Suivi des paiements » est allumée dans cet espace (lire_reglages, configuration.options). Ajoute une facture à un projet (une ligne par échéance : 30 % à la commande, 30 % en cours, 40 % à la fin = trois factures). montant en euros (> 0), libelle (ex. « Acompte 30 % »), dateEnvoi (date d'envoi de la facture AU CLIENT : l'échéance de paiement part de cette date). Facultatifs : dateDemande (date où la facture a été demandée à la société qui facture ; sans dateEnvoi, la ligne est « Demandée »), sansFacture: true pour un paiement sans facture (paiement direct, abonnement payé par le client). Avec datePaiement, la facture est créée déjà payée. La clôture du projet attend que toutes soient payées ou abandonnées.",
   "inputSchema": {
    "$schema": "http://json-schema.org/draft-07/schema#",
    "type": "object",
@@ -2595,11 +2595,106 @@
      "type": "string",
      "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
      "description": "Date AAAA-MM-JJ."
+    },
+    "dateDemande": {
+     "description": "Facultatif : date où la facture a été demandée à la société qui facture.",
+     "type": "string",
+     "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+    },
+    "sansFacture": {
+     "description": "Facultatif : true pour un paiement sans facture (paiement direct) ; n’envoie rien sinon.",
+     "type": "boolean"
     }
    },
    "required": [
     "projetId",
     "montant"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  },
+  "execution": {
+   "taskSupport": "forbidden"
+  }
+ },
+ {
+  "name": "noter_facture_envoyee",
+  "description": "Disponible seulement si l'option « Suivi des paiements » est allumée dans cet espace (lire_reglages, configuration.options). Note qu'une facture à payer a été envoyée au client (dateEnvoi, date du jour par défaut) : l'échéance de paiement part de cette date. Refusé pour une facture payée, abandonnée ou un paiement sans facture.",
+  "inputSchema": {
+   "$schema": "http://json-schema.org/draft-07/schema#",
+   "type": "object",
+   "properties": {
+    "projetId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "factureId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "dateEnvoi": {
+     "type": "string",
+     "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+     "description": "Date AAAA-MM-JJ."
+    }
+   },
+   "required": [
+    "projetId",
+    "factureId"
+   ]
+  },
+  "annotations": {
+   "readOnlyHint": false,
+   "destructiveHint": false,
+   "idempotentHint": false,
+   "openWorldHint": false
+  },
+  "execution": {
+   "taskSupport": "forbidden"
+  }
+ },
+ {
+  "name": "modifier_facture",
+  "description": "Disponible seulement si l'option « Suivi des paiements » est allumée dans cet espace (lire_reglages, configuration.options). Modifie les étapes d'une facture (seuls les champs donnés changent) : dateDemande (date où la facture a été demandée à la société qui facture ; null pour l'effacer) et sansFacture (true : paiement sans facture, la date de demande est alors effacée ; false : c'est une facture). Une facture abandonnée ne se modifie pas.",
+  "inputSchema": {
+   "$schema": "http://json-schema.org/draft-07/schema#",
+   "type": "object",
+   "properties": {
+    "projetId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "factureId": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "dateDemande": {
+     "anyOf": [
+      {
+       "type": "string",
+       "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+       "description": "Date AAAA-MM-JJ."
+      },
+      {
+       "type": "null"
+      }
+     ]
+    },
+    "sansFacture": {
+     "type": "boolean"
+    }
+   },
+   "required": [
+    "projetId",
+    "factureId"
    ]
   },
   "annotations": {

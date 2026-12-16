@@ -21,6 +21,12 @@ async function ou(action, defaut) {
 /** Chiffre d'affaires encaissé du mois courant (avant/après un paiement : compteur de la célébration). */
 const encaisseDuMois = () => L.CALCULS.ca_encaisse.calculer({ affaires: CRM.etat.affaires, projets: D.etat.projets }, L.moisCourant());
 
+/** « envoyée le 12/12 », mais « envoyée aujourd’hui » ou « hier » (et non « envoyée le Aujourd’hui »). */
+function quand(verbe, jour) {
+  const date = L.formatJourCourt(jour, aujourdhui());
+  return /^\d/.test(date) ? `${verbe} le ${date}` : `${verbe} ${date.toLowerCase()}`;
+}
+
 /** Marque une facture payée (date proposée, modifiable ; une facture se paie en entier) puis célèbre le paiement. Rend true quand c'est fait. */
 export async function marquerPayee(p, f) {
   const date = h('input', { class: 'champ', type: 'date', 'aria-label': 'Date du paiement', value: aujourdhui(), autofocus: true });
@@ -53,24 +59,65 @@ export async function marquerPayee(p, f) {
   return true;
 }
 
+/** Note que la facture a été envoyée au client (date proposée : aujourd'hui, modifiable) : son échéance part de cette date. Rend true quand c'est fait. */
+export async function noterEnvoyee(p, f) {
+  const date = h('input', { class: 'champ', type: 'date', 'aria-label': 'Date d’envoi au client', value: aujourdhui(), autofocus: true });
+  const erreur = h('p', { class: 'erreur', role: 'alert' });
+  let reussi = false;
+  const r = await dialogue({
+    titre: `Facture envoyée au client : ${P.libelleFacture(f)}`,
+    contenu: h('div', { class: 'pile' },
+      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Envoyée au client le'), date),
+      h('p', { class: 'aide' }, 'L’échéance de paiement part de cette date.'),
+      erreur),
+    boutons: [{ libelle: 'Annuler', valeur: false }, {
+      libelle: 'Enregistrer', valeur: true, style: 'principal',
+      avantFermeture: async () => {
+        const plan = await ou(() => D.noterFactureEnvoyee(p.id, f.id, { dateEnvoi: date.value }), 'Enregistrement impossible');
+        if (!plan) return false;
+        if (Object.keys(plan.erreurs || {}).length) { erreur.textContent = premiereErreur(plan.erreurs); return false; }
+        reussi = true;
+        return true;
+      },
+    }],
+    auMontage: ({ boutons }) => date.addEventListener('keydown', (e) => { if (e.key === 'Enter') boutons.at(-1).click(); }),
+  });
+  if (!r || !reussi) return false;
+  toast('Envoi au client enregistré');
+  return true;
+}
+
+/** Case « Pas de facture (paiement direct) » : cochée, la date de demande n'a plus de sens et se grise. */
+function caseSansFacture(cochee, champDemande) {
+  const boite = h('input', { type: 'checkbox', checked: !!cochee, dataset: { champ: 'sans-facture' } });
+  const maj = () => { champDemande.disabled = boite.checked; if (boite.checked) champDemande.value = ''; };
+  boite.addEventListener('change', maj);
+  maj();
+  return { boite, element: h('label', { class: 'case' }, boite, 'Pas de facture (paiement direct)') };
+}
+
 async function modifier(p, f) {
   const libelle = h('input', { class: 'champ', type: 'text', 'aria-label': 'Libellé de la facture', value: f.libelle || '', autofocus: true });
   const montant = h('input', { class: 'champ', type: 'number', min: '0', step: '0.01', inputmode: 'decimal', 'aria-label': 'Montant en euros', value: f.montant });
   const envoi = h('input', { class: 'champ', type: 'date', 'aria-label': 'Date d’envoi', value: f.dateEnvoi || '' });
   const paiement = f.statut === 'payee' ? h('input', { class: 'champ', type: 'date', 'aria-label': 'Date du paiement', value: f.datePaiement || '' }) : null;
+  const demande = h('input', { class: 'champ', type: 'date', 'aria-label': P.LIBELLE_DEMANDE_LE, value: f.dateDemande || '', dataset: { champ: 'date-demande' } });
+  const sans = caseSansFacture(f.sansFacture, demande);
   const erreur = h('p', { class: 'erreur', role: 'alert' });
   await dialogue({
     titre: 'Modifier la facture',
     contenu: h('div', { class: 'pile' },
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Libellé'), libelle),
       h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Montant (€)'), montant),
-      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Date d’envoi'), envoi),
+      sans.element,
+      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, P.LIBELLE_DEMANDE_LE), demande),
+      h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Envoyée au client le'), envoi),
       paiement ? h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette' }, 'Date du paiement'), paiement) : null,
       erreur),
     boutons: [{ libelle: 'Annuler', valeur: false }, {
       libelle: 'Enregistrer', valeur: true, style: 'principal',
       avantFermeture: async () => {
-        const plan = await ou(() => D.modifierFacture(p.id, f.id, { libelle: libelle.value, montant: montant.value, dateEnvoi: envoi.value, ...(paiement ? { datePaiement: paiement.value } : {}) }), 'Modification impossible');
+        const plan = await ou(() => D.modifierFacture(p.id, f.id, { libelle: libelle.value, montant: montant.value, dateEnvoi: envoi.value, dateDemande: sans.boite.checked ? '' : demande.value, sansFacture: sans.boite.checked, ...(paiement ? { datePaiement: paiement.value } : {}) }), 'Modification impossible');
         if (!plan) return false;
         if (Object.keys(plan.erreurs || {}).length) { erreur.textContent = premiereErreur(plan.erreurs); return false; }
         return true;
@@ -125,6 +172,7 @@ async function remettre(p, f) {
 
 function menuFacture(p, f) {
   return [
+    ...(f.statut === 'a_payer' && !f.dateEnvoi && !f.sansFacture ? [{ libelle: 'Envoyée au client…', icone: 'mail-check', action: () => noterEnvoyee(p, f) }] : []),
     ...(f.statut === 'a_payer' ? [{ libelle: 'Marquer payée…', icone: 'circle-check', action: () => marquerPayee(p, f) }] : []),
     ...(f.statut !== 'abandonnee' ? [{ libelle: 'Modifier…', icone: 'pencil', action: () => modifier(p, f) }] : []),
     ...(f.statut === 'a_payer' ? [{ libelle: 'Abandonner…', icone: 'ban', action: () => abandonner(p, f) }] : []),
@@ -144,10 +192,13 @@ export function sectionFactures(p) {
   const champLibelle = h('input', { class: 'champ', type: 'text', 'aria-label': 'Libellé de la facture', placeholder: 'Libellé (ex. Acompte 30 %)' });
   const champMontant = h('input', { class: 'champ champ-court', type: 'number', min: '0', step: '0.01', inputmode: 'decimal', 'aria-label': 'Montant de la facture en euros', placeholder: 'Montant (€)' });
   const champEnvoi = h('input', { class: 'champ champ-court', type: 'date', 'aria-label': 'Date d’envoi de la facture', value: '' });
+  const champDemande = h('input', { class: 'champ champ-court', type: 'date', 'aria-label': P.LIBELLE_DEMANDE_LE, title: P.LIBELLE_DEMANDE_LE, value: '', dataset: { champ: 'date-demande' } });
+  const caseSans = caseSansFacture(false, champDemande);
   // « Factures  + Ajouter » : le formulaire n'apparaît qu'après le clic (une facture à la fois), et se referme dès qu'elle est ajoutée.
   const ouvrirAjout = () => { ajout.hidden = false; ligneOuvrir.hidden = true; champLibelle.focus(); };
   const fermerAjout = () => {
-    [champLibelle, champMontant, champEnvoi].forEach((c) => { c.value = ''; });
+    [champLibelle, champMontant, champEnvoi, champDemande].forEach((c) => { c.value = ''; });
+    caseSans.boite.checked = false; champDemande.disabled = false;
     champMontant.classList.remove('invalide');
     ajout.hidden = true; ligneOuvrir.hidden = false;
   };
@@ -159,8 +210,10 @@ export function sectionFactures(p) {
       h('div', { class: 'facture-texte' },
         h('strong', {}, P.libelleFacture(f)),
         h('span', { class: 'aide' }, [
-          f.dateEnvoi ? `envoyée le ${L.formatJourCourt(f.dateEnvoi, aujourdhui())}` : 'pas encore envoyée',
-          f.statut === 'payee' && f.datePaiement ? `payée le ${L.formatJourCourt(f.datePaiement, aujourdhui())}` : null,
+          f.sansFacture ? 'pas de facture (paiement direct)' : null,
+          !f.sansFacture && f.dateDemande ? quand('demandée', f.dateDemande) : null,
+          f.dateEnvoi ? quand('envoyée', f.dateEnvoi) : f.sansFacture ? null : 'pas encore envoyée',
+          f.statut === 'payee' && f.datePaiement ? quand('payée', f.datePaiement) : null,
           f.statut === 'abandonnee' && f.raison ? `raison : ${f.raison}` : null,
         ].filter(Boolean).join(' · '))),
       h('span', { class: 'facture-montant' }, L.formatEuros(f.montant)),
@@ -173,25 +226,23 @@ export function sectionFactures(p) {
   async function ajouter() {
     const courant = D.projet(p.id);
     if (!courant) return;
-    const plan = await ou(() => D.ajouterFacture(courant.id, { libelle: champLibelle.value, montant: champMontant.value, dateEnvoi: champEnvoi.value }), 'Ajout impossible');
+    const plan = await ou(() => D.ajouterFacture(courant.id, { libelle: champLibelle.value, montant: champMontant.value, dateEnvoi: champEnvoi.value, dateDemande: caseSans.boite.checked ? '' : champDemande.value, sansFacture: caseSans.boite.checked }), 'Ajout impossible');
     if (!plan) return;
     if (Object.keys(plan.erreurs || {}).length) {
       toast(premiereErreur(plan.erreurs), { type: 'erreur' });
       if (plan.erreurs.montant) champMontant.classList.add('invalide');
       return;
     }
-    champLibelle.value = '';
-    champMontant.value = '';
-    champEnvoi.value = '';
-    champMontant.classList.remove('invalide');
-    fermerAjout();
+    fermerAjout(); // vide aussi les champs
     toast('Facture ajoutée');
     majListe();
   }
-  const ajout = h('div', { class: 'ligne-ajout ligne-ajout-facture', hidden: true }, champLibelle, champMontant, champEnvoi,
+  const ajout = h('div', { class: 'ligne-ajout ligne-ajout-facture', hidden: true }, champLibelle, champMontant,
+    h('label', { class: 'champ-date-etiquete' }, h('span', { class: 'aide' }, P.LIBELLE_DEMANDE_LE), champDemande),
+    h('label', { class: 'champ-date-etiquete' }, h('span', { class: 'aide' }, 'Envoyée au client le'), champEnvoi), caseSans.element,
     h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', 'data-action': 'ajouter-facture', onclick: ajouter }, 'Ajouter'),
     h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', 'data-action': 'annuler-ajout-facture', onclick: fermerAjout }, 'Annuler'));
-  [champLibelle, champMontant, champEnvoi].forEach((c) => c.addEventListener('keydown', (e) => { if (e.key === 'Enter') ajouter(); else if (e.key === 'Escape') fermerAjout(); }));
+  [champLibelle, champMontant, champEnvoi, champDemande].forEach((c) => c.addEventListener('keydown', (e) => { if (e.key === 'Enter') ajouter(); else if (e.key === 'Escape') fermerAjout(); }));
   ligneOuvrir.after(ajout); // le formulaire prend la place de la ligne « + Ajouter »
 
   function majListe() {

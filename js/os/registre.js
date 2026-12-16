@@ -128,6 +128,8 @@ export const MODULES_DECLARES = geler([
     groupe: 'crm',
     ecrans: [
       { route: 'projets/projets', libelle: 'Projets', icone: 'folder-kanban' },
+      // Paiements (16/12/2026) : toutes les factures des projets ; l'entrée est cachée quand l'option « Suivi des paiements » est éteinte (projets/index.js, classe `paiements-eteints`).
+      { route: 'projets/paiements', libelle: 'Paiements', icone: 'euro' },
     ],
     reglages: { sections: [{ id: 'reglages-modeles-projets', libelle: 'Modèles de projets' }, { id: 'reglages-export-projets', libelle: 'Sauvegarde des projets' }] },
     collections: ['projets_projets', 'projets_taches', 'projets_modeles'],
@@ -135,7 +137,7 @@ export const MODULES_DECLARES = geler([
       'lister_projets', 'lire_projet', 'lister_modeles_projet',
       'creer_projet', 'creer_projet_depuis_affaire', 'modifier_projet', 'ajouter_livrable_projet', 'terminer_livrable_projet', 'changer_phase_projet',
       'terminer_projet', 'rouvrir_projet', 'archiver_projet',
-      'ajouter_facture', 'marquer_facture_payee', 'abandonner_facture', 'supprimer_projet',
+      'ajouter_facture', 'marquer_facture_payee', 'abandonner_facture', 'noter_facture_envoyee', 'modifier_facture', 'supprimer_projet',
     ],
     dependances: ['affaires'],
   },
@@ -571,10 +573,10 @@ export const GROUPES_MENU = geler([
     libelleMenu: 'Affaires et projets',
     iconeMenu: 'users',
     modules: ['affaires', 'projets'],
-    ordreMenu: ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires', 'projets/projets'],
+    ordreMenu: ['crm/accueil', 'crm/personnes', 'crm/organisations', 'crm/affaires', 'projets/projets', 'projets/paiements'],
     // Blocs du menu séparés par une fine ligne (pas de titres de groupes, 18/10/2026) : Accueil | Personnes, Organisations | Affaires, Projets.
     // Une entrée qui n'est pas listée (module éteint) laisse simplement son bloc plus court ; un bloc vide disparaît avec sa ligne.
-    sectionsMenu: [['crm/accueil'], ['crm/personnes', 'crm/organisations'], ['crm/affaires', 'projets/projets']],
+    sectionsMenu: [['crm/accueil'], ['crm/personnes', 'crm/organisations'], ['crm/affaires', 'projets/projets', 'projets/paiements']],
     ordreReglages: [
       'reglages-etapes', 'reglages-phases', 'reglages-options', 'reglages-modeles-affaire', 'reglages-modeles-projets', 'reglages-objectifs',
       'reglages-offres', 'reglages-secteurs', 'reglages-sources', 'reglages-etiquettes', 'reglages-filtres', 'reglages-debut', 'reglages-projets', 'reglages-fichiers', 'reglages-export-projets', 'reglages-export',
