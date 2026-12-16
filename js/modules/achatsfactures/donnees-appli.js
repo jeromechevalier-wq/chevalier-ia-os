@@ -36,7 +36,7 @@ export function creerDonneesAppli({ client, actions }) {
   const factures = creerDonnees({ client, actions });
   // A53 : la fiche fournisseur commune, branchée sur les lectures de l'application Factures (les mêmes qu'avant).
   const fiche = creerDonneesFiche({ client, actions, chargerFactures: factures.chargerFactures, objetsModeEmploi: Object.values(OBJET_DU_VOLET) });
-  const { lireFournisseurs, lireFacturesFournisseur, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence } = fiche;
+  const { lireFournisseurs, lireFacturesFournisseur, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, lireEffetVend, enregistrerVend, enregistrerAgence, ajouterAgence } = fiche;
 
   /** Chantiers non archivés, par nom. Lecture coupée par le plafond : erreur (jamais une liste tronquée présentée comme complète). */
   async function lireChantiers() {
@@ -89,6 +89,6 @@ export function creerDonneesAppli({ client, actions }) {
 
   return {
     lireFournisseurs, lireFacturesFournisseur, lireChantiers, lireArticles, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois, lireDetailSurcout, lireNegociation, gestesNegociation, creerFournisseur, creerChantier, gestesFournisseur, enregistrerChantier, chargerFactures: factures.chargerFactures,
-    peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference, lireUnites,
+    peutModifierFiches, enregistrerFournisseur, enregistrerEssai, lireEffetVend, enregistrerVend, enregistrerAgence, ajouterAgence, lireReferences, creerReference, renommerReference, lireUnites,
   };
 }

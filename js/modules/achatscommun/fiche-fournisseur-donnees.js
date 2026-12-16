@@ -21,6 +21,9 @@ export const COLONNES_EMAILS = ['id', 'email'];
 /** Migration 110 (spec 13, PR 13a) : par fournisseur, ce que changerait « Ce fournisseur vend » (confirmation de la fiche). Nom posé ici dès 13a (ouverte à l'écran par la porte) ;
  *  lue par la PR 13b (lecture À PART, de secours, comme les e-mails). Colonnes : fournisseur_id, articles_listes, articles_ranges, articles_retires_par_reglage. */
 export const VUE_EFFET_VEND = 'v_fournisseurs_effet_vend';
+export const COLONNES_EFFET_VEND = ['fournisseur_id', 'articles_listes', 'articles_ranges', 'articles_retires_par_reglage'];
+/** PR LF-b : « ce que vend le fournisseur » (colonne de 090, écrite par 110), lu À PART comme les e-mails : un échec ne casse jamais la liste (COLONNES_FOURNISSEURS_FICHE reste verrouillée). */
+export const COLONNES_VEND = ['id', 'vend'];
 /** Mode d'emploi de la base (migration 013) : lu par la porte comme les autres tables (liste LECTURES_NAVIGATEUR). */
 export const TABLE_MODE_OBJETS = 'mode_emploi_objets';
 export const TABLE_MODE_CHAMPS = 'mode_emploi_champs';
@@ -41,12 +44,13 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
     const c = valeur(client);
     const fo = await c.lire(TABLE_FOURNISSEURS_FICHE, { colonnes: COLONNES_FOURNISSEURS_FICHE, tri: ['id'] });
     if (fo.tronque) throw new Error(fo.message || 'Liste des fournisseurs incomplète.');
-    const [ag, fa, em, es, nc] = await Promise.allSettled([
+    const [ag, fa, em, es, nc, ve] = await Promise.allSettled([
       c.lire(TABLE_AGENCES_FICHE, { colonnes: COLONNES_AGENCES_FICHE, tri: ['id'] }),
       chargerFactures(),
       lireEmails(c),
       lireEssais(c), // A41 : la case « fournisseur d'essai » (027) ; null = colonne absente ou illisible (aucune case montrée)
       attendreNomsCourts(c), // 062 : le dictionnaire des noms courts (jamais d'exception ; vide après un délai court : vrais noms)
+      lireVends(c), // PR LF-b : « Ce fournisseur vend » ; null = colonne illisible (la ligne dit « – ⓘ »)
     ]);
     const emails = em.status === 'fulfilled' ? em.value : null; // null : base sans 021, Supabase, ou lecture en échec (la fiche garde l'e-mail de la dernière facture)
     return {
@@ -57,7 +61,18 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
       factures: fa.status === 'fulfilled' && fa.value.complete ? fa.value.liste : null,
       essais: es.status === 'fulfilled' ? es.value : null,
       nomsCourts: nc.status === 'fulfilled' ? nc.value : null,
+      vends: ve.status === 'fulfilled' ? ve.value : null,
     };
+  }
+
+  /** PR LF-b : « ce que vend » chaque fournisseur (Map id → valeur ou null), ou null : jamais demandé à une base Supabase ; colonne inconnue, refus ou lecture coupée → null. */
+  async function lireVends(c) {
+    if (estBaseSupabase(c)) return null;
+    try {
+      const r = await c.lire(TABLE_FOURNISSEURS_FICHE, { colonnes: COLONNES_VEND, tri: ['id'] });
+      if (r.tronque) return null;
+      return new Map(r.lignes.map((x) => [x.id, typeof x.vend === 'string' && x.vend ? x.vend : null]));
+    } catch { return null; }
   }
 
   /** Les e-mails saisis (Map id → e-mail), ou null : jamais demandés à une base Supabase (pas de colonne) ; colonne inconnue (021 pas installée), refus ou lecture coupée → null. */
@@ -112,6 +127,25 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
     await valeur(actions).appelerActionMetier('modifier_fournisseur', { id: origine.id, champs: { essai: essai === true } });
     return true;
   }
+  /**
+   * PR LF-b : ce que changerait « Ce fournisseur vend » pour le fournisseur `id` (une ligne de v_fournisseurs_effet_vend, migration 110), lu À PART et de secours :
+   * base Supabase, vue absente, refus, panne ou réponse vide → null (la fenêtre dit « – ⓘ » et laisse confirmer).
+   */
+  async function lireEffetVend(id) {
+    const c = valeur(client);
+    if (estBaseSupabase(c)) return null;
+    try {
+      const r = await c.lire(VUE_EFFET_VEND, { colonnes: COLONNES_EFFET_VEND, filtres: [['fournisseur_id', 'eq', id]], tri: ['fournisseur_id'] });
+      return r.tronque ? null : (r.lignes.find((x) => String(x.fournisseur_id) === String(id)) ?? null);
+    } catch { return null; }
+  }
+  /** PR LF-b : « Ce fournisseur vend » (porte `modifier_fournisseur`, champ `vend` : `materiaux`, `services`, `les_deux` ou null pour revenir à « inconnu »). Renvoie false si rien n'a changé. */
+  async function enregistrerVend(origine, vend) {
+    const v = vend ?? null;
+    if ((origine.vend ?? null) === v) return false;
+    await valeur(actions).appelerActionMetier('modifier_fournisseur', { id: origine.id, champs: { vend: v } });
+    return true;
+  }
   /** `modifier_agence` : seulement ce qui a changé (nom de l'agence, ville ; SIRET seulement s'il était vide). Renvoie false si rien n'a changé. */
   async function enregistrerAgence(origine, saisie) {
     const champs = champsAgenceModifies(origine, saisie);
@@ -136,7 +170,7 @@ export function creerDonneesFiche({ client, actions, chargerFactures, objetsMode
   /** Les factures du bloc « Factures de ce fournisseur » (factures-fournisseur.js). */
   const lireFacturesFournisseur = (id) => lireFacturesDuFournisseur(valeur(client), id);
 
-  return { lireFournisseurs, lireFacturesFournisseur, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois: lireSurcoutMoisFournisseur, lireDetailSurcout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, enregistrerAgence, ajouterAgence };
+  return { lireFournisseurs, lireFacturesFournisseur, lireModeEmploi, lireSurcoutFournisseur, lireSurcoutMois: lireSurcoutMoisFournisseur, lireDetailSurcout, lireNegociation, gestesNegociation, peutModifierFiches, enregistrerFournisseur, enregistrerEssai, lireEffetVend, enregistrerVend, enregistrerAgence, ajouterAgence };
 }
 
 // ———————————— Écran Fournisseurs (A53) : la lecture que la fiche attend, pour un écran qui n'a pas celles de l'application Factures.

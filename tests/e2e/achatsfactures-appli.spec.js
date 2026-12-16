@@ -1196,7 +1196,7 @@ test('K10 clés sous cadenas (A17), sans mode d\'emploi : le SIRET de l\'agence 
   await page.mouse.move(0, 0);
   await siret.focus(); // au clavier aussi
   await expect(siret.locator('[role="tooltip"]')).toBeVisible();
-  await expect(fiche(page).locator('input')).toHaveCount(0);
+  await expect(fiche(page).locator('input:not([type="radio"])')).toHaveCount(0); // en lecture, aucun champ à taper (les deux ronds « Ce fournisseur vend », PR LF-b, sont un réglage, pas un champ)
   expect(await sansDefilementHorizontal(page)).toBe(true);
   // Liste Articles : une seule bulle, à côté de la recherche.
   await volet(page).locator('[data-action="retour-liste-volet"]').click();
@@ -2011,4 +2011,13 @@ test('S33-B5b le volet montre le même bloc « Payé en trop, mois par mois » (
   const lecturesDetail = () => page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/v_hausses_calcul_surcout').length);
   expect(await lecturesDetail()).toBe(0); // l'ⓘ ne lit rien avant le clic
   await capturer(page, info, 'S33-B5b-volet-bloc-surcout');
+});
+
+test('LF-b « Ce fournisseur vend » marche depuis le volet de Factures : « Autre chose » puis « Confirmer » envoie modifier_fournisseur { vend }', async ({ page }) => {
+  await ouvrirAppli(page);
+  await ouvrirFicheFournisseur(page);
+  await fiche(page).locator('[data-action="vend-services"]').click();
+  await page.locator('.ff-vend-dialogue button', { hasText: 'Confirmer' }).click();
+  await expect(fiche(page).locator('[data-action="vend-services"]')).toBeChecked();
+  expect((await appelsVers(page, '/action/modifier_fournisseur')).map((c) => c.champs)).toEqual([{ vend: 'services' }]);
 });
