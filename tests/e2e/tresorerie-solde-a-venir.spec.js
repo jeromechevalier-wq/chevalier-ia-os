@@ -101,6 +101,7 @@ test('A3 chaque entrée s’allume seule sur sa page ; une adresse inconnue revi
 for (const route of ['tresorerie/prevision', 'tresorerie/tableau']) {
   test(`A4 un compte hors comptes_tresorerie, adresse tapée à la main (${route}) : ni bloc, ni entrée, ni titre de rubrique Trésorerie, aucune lecture de la prévision`, async ({ page }) => {
     await ouvrir(page, { route, modules: ['tresorerie', 'achatsfactures'], compte: CHARLES, extra: { comptes_tresorerie: [] }, attendre: false });
+    await expect(page.locator('[data-role="page-introuvable"]')).toBeVisible();   // l'adresse tapée à la main mène à « Page introuvable »
     await menuElargi(page, true);
     await expect(bloc(page)).toHaveCount(0);
     await expect(page.locator('.menu a.menu-entree[data-chemin^="tresorerie/"]')).toHaveCount(0);
@@ -133,19 +134,25 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
   await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : il manquera 20 000 €.');
   await expect(zone(page).locator('[data-role="legende-barres"]')).toContainText('Vert : ça passe. Rouge : il manquera de l’argent. Clique sur une barre pour voir ses factures.');
   const voir = zone(page).locator('[data-role="voir-calcul"]');
-  await expect(voir).toHaveText('Voir le détail du calcul ▸');
+  await expect(voir).toHaveText('Voir le détail du calcul');   // la flèche ▸ / ▾ est celle du bloc repliable commun (js/os/bloc-repliable.js)
   await expect(voir).toHaveAttribute('aria-expanded', 'false');
+  await expect(zone(page).locator('[data-role="calcul-repliable"]')).toHaveAttribute('data-ouvert', '0');
   await expect(zone(page).locator('[data-role="bloc-calcul"]')).toBeHidden();
-  // Ordre vertical du dessin 2 et « sans défiler » : bande < tuiles < alerte < graphique < légende, tout au-dessus de 800 px.
+  // Ordre vertical du dessin 2 et « sans défiler » : bande < tuiles < alerte < graphique < légende < « Voir le détail du calcul » < pastilles des semaines, le bouton au-dessus de 800 px.
   const y = await page.evaluate(() => {
     const b = (s) => document.querySelector(`[data-ecran="solde"] ${s}`).getBoundingClientRect();
-    return { bande: b('[data-role="bloc-saisie"]').top, tuiles: b('[data-role="tuiles"]').top, alerte: b('[data-role="phrase-trou"]').top, graphique: b('[data-role="graphique"]').bottom, legende: b('[data-role="legende-barres"]').bottom, defile: document.scrollingElement.scrollTop };
+    return { bande: b('[data-role="bloc-saisie"]').top, tuiles: b('[data-role="tuiles"]').top, alerte: b('[data-role="phrase-trou"]').top, graphique: b('[data-role="graphique"]').bottom, legende: b('[data-role="legende-barres"]').bottom, voir: b('[data-role="voir-calcul"]').bottom, pastilles: b('[data-role="semaines"]').top, phrase: b('[data-role="date-solde"]').top, defile: document.scrollingElement.scrollTop };
   });
   expect(y.bande).toBeLessThan(y.tuiles);
   expect(y.tuiles).toBeLessThan(y.alerte);
   expect(y.alerte).toBeLessThan(y.graphique);
   expect(y.graphique, 'graphique entier visible à 800 px de haut').toBeLessThanOrEqual(800);
   expect(y.legende, 'légende visible à 800 px de haut').toBeLessThanOrEqual(800);
+  expect(y.legende).toBeLessThan(y.voir);
+  expect(y.voir, '« Voir le détail du calcul » visible sans défiler à 800 px de haut').toBeLessThanOrEqual(800);
+  expect(y.defile).toBe(0);
+  expect(y.voir, 'les pastilles des semaines viennent après « Voir le détail du calcul »').toBeLessThan(y.pastilles);
+  expect(y.voir, 'la phrase « Part du solde calculé… » aussi').toBeLessThan(y.phrase);
   await capturer(page, 'A6-solde-a-venir-clair');
 });
 
@@ -188,7 +195,8 @@ test('A8 « Voir le détail du calcul ▸ » ouvre les lignes calculées avec le
   const voir = zone(page).locator('[data-role="voir-calcul"]');
   await voir.click();
   await expect(voir).toHaveAttribute('aria-expanded', 'true');
-  await expect(voir).toHaveText('Voir le détail du calcul ▾');
+  await expect(voir).toHaveText('Voir le détail du calcul');
+  await expect(zone(page).locator('[data-role="calcul-repliable"]')).toHaveAttribute('data-ouvert', '1');
   await expect(voir).toBeFocused();
   const calcul = zone(page).locator('[data-role="bloc-calcul"]');
   await expect(calcul).toBeVisible();
@@ -207,6 +215,11 @@ test('A8 « Voir le détail du calcul ▸ » ouvre les lignes calculées avec le
   await expect(calcul.locator('p.tresorerie-aide')).toHaveText(['jaune : on écrit dedans. gris : se calcule tout seul.', 'Quand on retape le solde de la banque, le calcul repart de ce nouveau chiffre. Les anciennes saisies sont gardées.', 'Clique sur un montant calculé pour voir ses lignes.']);
   await calcul.scrollIntoViewIfNeeded();
   await capturer(page, 'A8-detail-du-calcul-clair');
+  // Ouvrir la saisie APRÈS le détail redessine la page : le détail reste ouvert.
+  await zone(page).locator('[data-role="ouvrir-saisie"]').click();
+  await expect(zone(page).locator('[data-role="saisie-solde"]')).toBeVisible();
+  await expect(calcul).toBeVisible();
+  await expect(voir).toHaveAttribute('aria-expanded', 'true');
   await voir.click();
   await expect(calcul).toBeHidden();
   await expect(voir).toHaveAttribute('aria-expanded', 'false');
@@ -214,7 +227,7 @@ test('A8 « Voir le détail du calcul ▸ » ouvre les lignes calculées avec le
 
 // ————— A9 les lignes d'un chiffre —————
 test('A9 un clic sur une tuile, un montant du détail ou une barre montre ses lignes ; un clic sur une ligne ouvre « Modifier une facture » ; après l’enregistrement, les chiffres sont relus', async ({ page }) => {
-  const avant = JEU_7();
+  const avant = [...JEU_7(), ...JEU_4().filter((l) => l.regle_le)];   // + les 2 factures réglées depuis la saisie du jeu du dessin 4 (Société A payée, Société E encaissée)
   const apres = avant.map((l) => (l.numero === 'F-12' ? { ...l, date_echeance: '2027-02-15', date_saisie: '2027-02-15' } : l));
   await ouvrir(page, { lignes: avant, previsionApres: previsionDe(apres, { saisie: SAISIE() }) });
   await graphiquePret(page);
@@ -227,7 +240,8 @@ test('A9 un clic sur une tuile, un montant du détail ou une barre montre ses li
   await zone(page).locator('button[data-tuile="fin"]').click();
   await expect(detail, 'un second clic sur la tuile referme').toHaveCount(0);
   await zone(page).locator('button[data-tuile="solde"]').click();
-  await expect(detail.locator('h3')).toHaveText(/^Payé et encaissé depuis cette saisie \(\d+\)$/);
+  await expect(detail.locator('h3')).toHaveText('Payé et encaissé depuis cette saisie (2)');
+  await expect(detail.locator('[data-role="ouvrir-ligne"]')).toHaveText(['Société A', 'Société E']);
   await zone(page).locator('[data-role="voir-calcul"]').click();
   await zone(page).locator('[data-role="voir-a-payer"]').click();
   await expect(detail.locator('h3')).toHaveText('Encore à payer d’ici la fin du mois (3)');
@@ -286,25 +300,42 @@ test('A11 sur le tableau, l’entrée allumée dit « Échéancier » ; sur la p
 });
 
 // ————— A12 Ctrl+P —————
-test('A12 Ctrl+P sur « Solde à venir » : la page s’imprime avec le titre « Solde à venir », le détail du calcul compris (même replié), sans boutons', async ({ page }) => {
-  await ouvrir(page, { sombre: true });
-  await graphiquePret(page);
-  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));   // ce que fait le navigateur à Ctrl+P
-  await expect(page.locator('body')).toHaveClass(/impression-tresorerie/);
-  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('clair');
-  await page.emulateMedia({ media: 'print', colorScheme: 'light' });
-  await expect(page$(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : Solde à venir, le 15/12/26');
-  await expect(page$(page).locator('[data-role="titre-impression"]')).toBeVisible();
-  await expect(zone(page).locator('[data-role="bloc-calcul"]')).toBeVisible();
-  await expect(page$(page).locator('.tresorerie-tete')).toBeHidden();
-  await expect(zone(page).locator('[data-role="voir-calcul"]')).toBeHidden();
-  await expect(zone(page).locator('[data-role="ouvrir-saisie"]')).toBeHidden();
-  await expect(page.locator('.menu-nav')).toBeHidden();
-  await page.emulateMedia({ media: 'screen' });
-  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
-  await expect(page.locator('body')).not.toHaveClass(/impression-tresorerie/);
-  expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe('sombre');
-});
+for (const sombre of [true, false]) {
+  test(`A12 Ctrl+P sur « Solde à venir » (${sombre ? 'depuis le sombre' : 'depuis le clair'}) : le graphique n’est pas vide sur le papier, la page s’imprime avec le titre « Solde à venir », le détail du calcul compris (même replié), sans boutons`, async ({ page }) => {
+    await ouvrir(page, { sombre });
+    await graphiquePret(page);
+    // Juste après `beforeprint` (ce que fait le navigateur à Ctrl+P), le canvas du graphique est relu : le MÊME canvas (instance mise à jour, pas recréée) et une image non vide.
+    const lu = await page.evaluate(async () => {
+      const toile = () => document.querySelector('[data-ecran="solde"] [data-role="graphique"] canvas');
+      const avant = toile();
+      window.dispatchEvent(new Event('beforeprint'));
+      await Promise.resolve();   // l'observateur du thème (une micro-tâche) passe ici, avant que la page ne soit figée
+      const c = toile();
+      if (!c) return { meme: false, pixels: 0 };
+      const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data;
+      let pixels = 0;
+      for (let i = 3; i < d.length; i += 4) if (d[i] > 0) pixels += 1;
+      return { meme: c === avant, pixels, theme: document.documentElement.dataset.theme };
+    });
+    expect(lu.meme, 'le graphique n’est pas recréé').toBe(true);
+    expect(lu.pixels, 'le graphique imprimé n’est pas vide').toBeGreaterThan(2000);
+    expect(lu.theme).toBe('clair');
+    await expect(page.locator('body')).toHaveClass(/impression-tresorerie/);
+    await page.emulateMedia({ media: 'print', colorScheme: 'light' });
+    await expect(page$(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : Solde à venir, le 15/12/26');
+    await expect(page$(page).locator('[data-role="titre-impression"]')).toBeVisible();
+    await expect(zone(page).locator('[data-role="bloc-calcul"]')).toBeVisible();
+    await expect(page$(page).locator('.tresorerie-tete')).toBeHidden();
+    await expect(zone(page).locator('[data-role="voir-calcul"]')).toBeHidden();
+    await expect(zone(page).locator('[data-role="ouvrir-saisie"]')).toBeHidden();
+    await expect(page.locator('.menu-nav')).toBeHidden();
+    await capturer(page, `A12-impression-${sombre ? 'depuis-sombre' : 'depuis-clair'}`);
+    await page.emulateMedia({ media: 'screen' });
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    await expect(page.locator('body')).not.toHaveClass(/impression-tresorerie/);
+    expect(await page.evaluate(() => document.documentElement.dataset.theme)).toBe(sombre ? 'sombre' : 'clair');
+  });
+}
 
 // ————— A13 thèmes clair et sombre —————
 for (const sombre of [false, true]) {

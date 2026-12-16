@@ -318,11 +318,9 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
 .tresorerie-tuile-ok .tresorerie-tuile-montant { color: color-mix(in srgb, var(--succes) 75%, var(--texte)); }
 .tresorerie-tuile-manque .tresorerie-tuile-montant { color: color-mix(in srgb, var(--retard) 75%, var(--texte)); }
 .tresorerie-tuile-clic { color: var(--texte2); font-size: var(--fs-petit); }
-.tresorerie-calcul-repli { display: flex; flex-direction: column; gap: var(--esp-4); }
-.tresorerie-voir-calcul { align-self: stretch; padding: var(--esp-4) var(--esp-6); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); color: var(--texte); font: inherit; font-weight: var(--poids-moyen); text-align: left; cursor: pointer; }
-.tresorerie-voir-calcul:hover { background: var(--survol); }
-.tresorerie-voir-calcul:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
-.tresorerie-calcul-zone[hidden] { display: none; }
+.tresorerie-prevision > .tresorerie-calcul-repli { margin-block-start: 0; }   /* « Voir le détail du calcul » : le bloc repliable commun (os.css) ; l'espace entre les cartes vient de la zone */
+.tresorerie-calcul-zone { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
+.tresorerie-pied-semaines { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; }
 
 /* PR 7 : bouton « Excel » occupé (le même geste que les autres boutons : grisé et curseur d'attente, le texte dit « en préparation »). */
 .tresorerie-outils .bouton[aria-busy="true"], .tresorerie-sauvegarde .bouton[aria-busy="true"] { opacity: .6; cursor: progress; }
@@ -360,8 +358,8 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
   body.impression-tresorerie .tresorerie-prevision .bouton-info, body.impression-tresorerie .tresorerie-prevision .tresorerie-champ-case > .icone { display: none !important; }
   body.impression-tresorerie .tresorerie-prevision input { border: 0 !important; background: none !important; box-shadow: none !important; appearance: none; -webkit-appearance: none; padding: 0 !important; color: inherit; }
   body.impression-tresorerie .tresorerie-prevision input::-webkit-calendar-picker-indicator { display: none; }
-  body.impression-tresorerie .tresorerie-calcul-zone[hidden] { display: flex !important; }   /* « Solde à venir » : le détail du calcul s'imprime même replié à l'écran */
-  body.impression-tresorerie .tresorerie-voir-calcul, body.impression-tresorerie .tresorerie-tuile-clic { display: none !important; }
+  body.impression-tresorerie .tresorerie-calcul-repli > .bloc-repliable-corps[hidden] { display: flex !important; }   /* « Solde à venir » : le détail du calcul s'imprime même replié à l'écran */
+  body.impression-tresorerie .tresorerie-calcul-repli > .bloc-repliable-entete, body.impression-tresorerie .tresorerie-tuile-clic { display: none !important; }
   body.impression-tresorerie .tresorerie-pied-entier { display: inline; font-weight: var(--poids-moyen); }
   body.impression-tresorerie .zone-tableau { overflow: visible !important; border: none; }
   body.impression-tresorerie .tableau th { position: static; }

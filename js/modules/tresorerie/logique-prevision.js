@@ -9,8 +9,6 @@ export const ACTION_SAISIR_SOLDE = 'tresorerie_saisir_solde';
 export const TEXTES_PREVISION = Object.freeze({
   onglet: 'SOLDE À VENIR',   // l'onglet du tableau, jusqu'à son retrait (PR C)
   titrePage: 'Solde à venir',
-  titreSaisie: 'Ce que je tape',
-  titreCalcul: 'Ce que l’application calcule',
   titreSemaines: 'Le compte semaine par semaine',
   soldeBanque: 'Solde lu à la banque, le',
   aTaper: 'à taper',
@@ -35,7 +33,6 @@ export const TEXTES_PREVISION = Object.freeze({
   soldeBande: 'Solde banque :',
   saisiLe: 'saisi le',
   saisirSolde: 'Saisir le solde',
-  fermerSaisie: 'Fermer',
   voirCalcul: 'Voir le détail du calcul',
   tuileSolde: 'Solde aujourd’hui',
   tuileAPayer: 'Encore à payer d’ici fin du mois',
@@ -56,6 +53,7 @@ export const TEXTES_PREVISION = Object.freeze({
 /** Les bulles « – ⓘ » (règle du 02/12/2026 : une information absente dit pourquoi, la ligne ne disparaît jamais). */
 export const BULLES_PREVISION = Object.freeze({
   aucunSolde: 'Tape le solde lu à la banque.',
+  aPayer: 'Le montant à payer d’ici la fin du mois n’a pas pu être calculé : recharge la page.',
   graphique: 'Tape le solde lu à la banque : sans lui, le compte semaine par semaine ne peut pas être calculé.',
   recevoirSansDate: 'Ces factures à encaisser n’ont pas de date d’encaissement : on ne sait pas quand l’argent arrive, elles ne sont donc pas comptées. Ajoute leur date avec « Changer la date ».',
   sansDate: 'Ces factures n’ont pas de date de paiement : elles sont comptées à payer tout de suite, jamais à encaisser. Ajoute leur date avec « Changer la date ».',
