@@ -20,7 +20,7 @@
 // réponse illisible) écrit tout de suite un scan « lecture:courrier » avec extraction_erreur : Factures garde son texte actuel (7b.2).
 // Sans base, sans les tables ou le rôle de la 058 (migration pas encore appliquée), sans modèle choisi, ou sans scan : la routine finit SANS erreur, une ligne de journal « lecture : rien à lire » (7b.16).
 // Jamais : `courrier_trier` ni `achats_recevoir_piece_courrier` n'appellent la lecture (7b.13) ; aucun secret ni texte de facture dans le journal.
-import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE, UTILISATEUR_ROBOT_REGLES, refusEssaiABlancImpossible } from './porte-base.js';
+import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE, UTILISATEUR_ROBOT_REGLES, UTILISATEUR_ROUTINE, refusEssaiABlancImpossible } from './porte-base.js';
 import { SQL_CASES_INSTALLEES, SQL_RATTRAPER_CASES } from './cases-arrivee.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
 import { ErreurPorte } from './porte-requetes.js';
@@ -171,6 +171,10 @@ function traduire(e) {
  */
 /** R1 : au plus tant de factures reçoivent leurs cases par passage de la routine (les plus anciennes d'abord). */
 export const RATTRAPAGE_CASES_PAR_PASSAGE = 200;
+/** 114 (spec 10, E) : au plus tant de factures voient leurs lignes reliées à leurs articles par passage de la routine (les plus anciennes d'abord). */
+export const LIENS_ARTICLES_PAR_PASSAGE = 50;
+export const SQL_LIENS_INSTALLES = "select to_regprocedure('public.relier_lignes_en_attente(integer)') is not null as installe";
+export const SQL_RELIER_EN_ATTENTE = 'select public.relier_lignes_en_attente($1::integer) as n';
 
 export function creerServiceLecture({
   lireConfiguration, ouvrirConnexion, stockage, lireSecret, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES,
@@ -561,6 +565,22 @@ export function creerServiceLecture({
   }
 
   /**
+   * 114 (spec 10, E) : la PASSE DES LIENS D'ARTICLES. Les lignes « à valider » écrites par la lecture (rôle de lecture) ou par n8n, qui n'ont pas le droit de créer un article, sont
+   * reliées ici à l'article de leur fournisseur (reconnu par le SIREN lu), par la base (relier_lignes_en_attente : les fonctions de l'acceptation). Voie « routine » (rôle porte,
+   * robot:routine). Les lignes d'avant l'installation de 114 seulement si l'interrupteur du rattrapage est allumé dans la base. Ne fait jamais échouer la routine : sans la
+   * migration 114, ou en cas d'erreur, rien (le passage suivant réessaie). Une ligne de journal seulement si des factures ont été reliées.
+   */
+  async function relierLignes(config, debut) {
+    try {
+      const n = await acces.dansTransaction(config, { voie: 'routine', utilisateur: UTILISATEUR_ROUTINE }, false, async (cx) => {
+        if (!(await cx.interroger(SQL_LIENS_INSTALLES)).rows[0]?.installe) return 0;
+        return Number((await cx.interroger(SQL_RELIER_EN_ATTENTE, [LIENS_ARTICLES_PAR_PASSAGE])).rows[0]?.n ?? 0);
+      });
+      if (n > 0) journal({ action: 'liens_articles', statut: 'ok', code: 'lignes_reliees', nombre: n, dureeMs: maintenant() - debut });
+    } catch { /* jamais bloquant : le passage suivant réessaie */ }
+  }
+
+  /**
    * LA ROUTINE (toutes les 2 minutes). Rend un bilan { lus, ... } et journalise UNE ligne : « lecture : rien à lire » quand il n'y avait rien à faire (sans base, sans les tables de la 058, sans
    * modèle choisi, sans scan). Ne lève que pour une panne inattendue de la lecture de la liste (l'ordonnanceur la voit) ; un scan qui échoue est compté et isolé (une transaction par scan).
    */
@@ -571,6 +591,7 @@ export function creerServiceLecture({
     let config;
     try { config = await lireConfiguration(); } catch (e) { return rien(e instanceof ConfigurationAbsente ? 'pas_branchee' : 'configuration_illisible'); }
     await rattraperCases(config, debut);
+    await relierLignes(config, debut);
     if (!modeleChoisi()) return rien('modele_non_choisi');
     const cleLimite = `${jourDeParis(maintenant())}-${await limiteDuJour()}`;
     if (vusLimite.cle !== cleLimite) vusLimite = { cle: cleLimite, ids: new Set() };
