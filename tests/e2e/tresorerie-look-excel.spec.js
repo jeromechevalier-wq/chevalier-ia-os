@@ -75,13 +75,16 @@ test('L2 numéros de ligne comme Excel : 1 à N ; un filtre garde les numéros d
   expect(await numeros(page)).toEqual(Array.from({ length: n }, (_, i) => String(i + 1)));
   // Filtre « RÉGLÉ PAR » : pareil.
   await page.locator('[data-role="entonnoir"]').click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'PREL' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
-  await expect(page.locator('[data-role="fenetre-moyen"]')).toHaveCount(0);
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « PREL », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'PREL' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
+  await expect(page.locator('[data-role="fenetre-colonne"]')).toHaveCount(0);
   const prel = (await numeros(page)).map(Number);
   expect(prel.length).toBeLessThan(n);
   expect(prel[0]).toBeGreaterThan(1);
   await expect(page.locator('table.feuille-excel')).toHaveClass(/feuille-excel--numeros-filtres/);
   await capturer(page, 'L2-filtre-numeros-bleus-1280-sombre');
+  if (await page.locator('[data-role="filtres-groupes"]').count() && !(await page.locator('[data-role="liste-filtres"]').count())) await page.locator('[data-role="filtres-groupes"]').click();   // A14 : pastilles regroupées en « N filtres ▾ » quand elles ne tiennent pas au bout de la rangée
   await page.locator('[data-role="pastille-par"]').click();
   // Vue « En retard » : sa propre numérotation de 1 à N, en noir.
   await page.locator('button[data-bouton="en_retard"]').click();
@@ -161,12 +164,15 @@ test('L5 + L9 « RÉGLÉ PAR » : bouton carré ▾ bien visible dans l\'en-têt
   expect(await bouton.evaluate((b) => getComputedStyle(b).borderTopStyle)).toBe('solid');
   const fondAvant = await th.evaluate((e) => getComputedStyle(e).backgroundColor);
   await bouton.click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'VIR' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
-  await expect(page.locator('[data-role="fenetre-moyen"]')).toHaveCount(0);
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'VIR' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
+  await expect(page.locator('[data-role="fenetre-colonne"]')).toHaveCount(0);
   await expect(th).toHaveClass(/feuille-excel-th-filtre--actif/);
   expect(await th.evaluate((e) => getComputedStyle(e).backgroundColor), 'en-tête teinté').not.toBe(fondAvant);
   await expect(bouton).toHaveAttribute('aria-label', /filtre actif/);
   const pastille = page.locator('[data-role="barre-filtrer"] [data-role="pastille-par"]');
+  if (await page.locator('[data-role="filtres-groupes"]').count() && !(await page.locator('[data-role="liste-filtres"]').count())) await page.locator('[data-role="filtres-groupes"]').click();   // A14 : pastilles regroupées en « N filtres ▾ » quand elles ne tiennent pas au bout de la rangée
   await expect(pastille).toHaveText(/Réglé par : VIR/);
   await capturer(page, 'L9-filtre-regle-par-1280-sombre');
   await pastille.click();
