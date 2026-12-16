@@ -929,7 +929,8 @@ grant execute on function pg_temp.empreinte_92() to public;
 create temp table empreintes_92 (quand text, quoi text, valeur text);
 -- Les trois vues, les trois tables et les fonctions de 092 sont retirées (base d'essai jetable) ; l'empreinte « avant » est prise SANS elles ; 092 est jouée DEUX fois ; les empreintes sont comparées.
 -- 107 : ses deux vues de suivi lisent les tables du registre : les retirer d'abord (elles ne sont pas remises : la fin du fichier ne lit que 092).
-drop view if exists public.v_ecarts_suivi, public.v_erreurs_connues_suivi;
+-- 116 : sa vue lit v_erreurs_connues_cas ; les retirer d'abord (elles ne sont pas remises : la fin du fichier ne les lit pas).
+drop view if exists public.v_ecarts_suivi, public.v_erreurs_connues_suivi, public.v_erreurs_connues_rallumage;
 drop view if exists public.v_erreurs_connues_etat, public.v_erreurs_connues_cas, public.v_erreurs_connues_correctifs;
 drop table public.erreurs_connues_ecarts, public.erreurs_connues_journal, public.erreurs_connues;
 do $$

@@ -346,7 +346,7 @@ select to_regclass('public.ecarts_lecture') is not null as installe, coalesce(ha
 -- DECL-SQL-FIN ecarts_installe
 -- DECL-SQL-DEBUT erreurs_installe
 prepare rc_erreurs_installe as
-select (to_regclass('public.erreurs_connues') is not null and to_regclass('public.v_erreurs_connues_etat') is not null) as installe, coalesce(has_table_privilege(to_regclass('public.v_erreurs_connues_suivi'), 'select') and has_table_privilege(to_regclass('public.erreurs_connues_journal'), 'select') and has_table_privilege(to_regclass('public.erreurs_connues'), 'select'), false) as suivi_installe;
+select (to_regclass('public.erreurs_connues') is not null and to_regclass('public.v_erreurs_connues_etat') is not null) as installe, coalesce(has_table_privilege(to_regclass('public.v_erreurs_connues_suivi'), 'select') and has_table_privilege(to_regclass('public.erreurs_connues_journal'), 'select') and has_table_privilege(to_regclass('public.erreurs_connues'), 'select'), false) as suivi_installe, coalesce(has_table_privilege(to_regclass('public.v_erreurs_connues_rallumage'), 'select') and has_table_privilege(to_regclass('public.v_erreurs_connues_cas'), 'select'), false) as rallumage_installe;
 -- DECL-SQL-FIN erreurs_installe
 -- DECL-SQL-DEBUT liste_suivi
 prepare rc_liste_suivi (text, timestamptz, timestamptz, text, text, text, text, integer) as

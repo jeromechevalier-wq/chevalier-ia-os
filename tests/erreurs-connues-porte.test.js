@@ -46,7 +46,7 @@ const ligne = (sur = {}) => ({
  * Faux `pg` : l'état des erreurs est fixé par l'essai (et peut changer après un geste, par `apres`). Une requête inattendue LÈVE une erreur.
  * `erreurSur` : un morceau de SQL dont la requête échoue avec `erreur`.
  */
-function fausseBase({ installe = true, suivi = false, etats = [ligne()], gestes = [], cas = [], precedente = null, courant = null, noms = [], constat = false, apres = [], apres_ = () => {}, erreurSur = null, erreur = null } = {}) {
+function fausseBase({ installe = true, suivi = false, rallumage, etats = [ligne()], gestes = [], cas = [], precedente = null, courant = null, noms = [], constat = false, apres = [], apres_ = () => {}, erreurSur = null, erreur = null } = {}) {
   const journal = [];
   const ecrits = { erreurs: [], gestes: [], rattachements: [], constats: [] };
   const ouvrir = async () => ({
@@ -55,7 +55,8 @@ function fausseBase({ installe = true, suivi = false, etats = [ligne()], gestes 
       if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
       if (/^(begin|commit|rollback|set local role)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       if (erreurSur && sql.includes(erreurSur)) throw erreur ?? Object.assign(new Error('détail interne editeur@exemple.test mdp-essai'), { code: '57P01' });
-      if (sql === SQL.SQL_INSTALLE) return { rows: [suivi ? { installe, suivi_installe: true } : { installe }] };   // `suivi` : la migration 107 est installée (R-C1)
+      // `suivi` : la migration 107 est installée (R-C1) ; `rallumage` (R-C1 bis) : la colonne rallumage_installe de 116 (absente si l'option n'est pas donnée, comme une base d'avant).
+      if (sql === SQL.SQL_INSTALLE) return { rows: [{ ...(suivi ? { installe, suivi_installe: true } : { installe }), ...(rallumage === undefined ? {} : { rallumage_installe: rallumage }) }] };
       if (sql === SQL.SQL_VERROU) return { rows: [{}] };
       if (sql === SQL.SQL_ID_PAR_NUMERO) { const e = etats.find((x) => x.numero === valeurs[0]); return { rows: e ? [{ erreur_id: e.erreur_id }] : [] }; }
       if (sql === SQL.SQL_ETAT_TOUS) return { rows: etats };
@@ -66,6 +67,10 @@ function fausseBase({ installe = true, suivi = false, etats = [ligne()], gestes 
       if (suivi && sql === SQL.SQL_ETAT_TOUS_SUIVI) return { rows: etats };
       if (suivi && sql === SQL.SQL_ETAT_PAR_NUMERO_SUIVI) return { rows: etats.filter((x) => x.numero === valeurs[0]) };
       if (suivi && sql === SQL.SQL_ETAT_PAR_ID_SUIVI) return { rows: etats.filter((x) => x.erreur_id === valeurs[0]) };
+      // R-C1 bis (116) : les mêmes lectures, jointes en plus à la vue du rallumage (une ligne porte alors seuil, nb_cas_depuis, rallumee, rallumage_*).
+      if (rallumage === true && sql === SQL.SQL_ETAT_TOUS_RALLUMAGE) return { rows: etats };
+      if (rallumage === true && sql === SQL.SQL_ETAT_PAR_NUMERO_RALLUMAGE) return { rows: etats.filter((x) => x.numero === valeurs[0]) };
+      if (rallumage === true && sql === SQL.SQL_ETAT_PAR_ID_RALLUMAGE) return { rows: etats.filter((x) => x.erreur_id === valeurs[0]) };
       if (suivi && sql === SQL.SQL_ALERTE_SUIVI) return { rows: etats.filter((x) => x.statut === 'reapparue' && !x.prise_en_compte_le).map((x) => ({ numero: x.numero })) };
       const detail = (x) => ({ numero: x.numero, libelle: x.libelle, mis_en_ligne_le: x.mis_en_ligne_le, nb_cas_apres_correctif: x.nb_cas_apres_correctif });
       if (sql === SQL.SQL_ALERTE_DETAIL) return { rows: etats.filter((x) => x.statut === 'reapparue').map(detail) };
@@ -605,5 +610,137 @@ describe('RBJ10 un second type FICTIF marche sans toucher au code de facture_ach
     const l = await p.s.lire(ECRAN, { type_lecture: 'courrier_essai', champ: 'titre' });
     assert.deepEqual([l.erreurs.length, l.erreurs[0].libelle_champ], [1, 'Titre']);
     await assert.rejects(p.s.creer(ECRAN, { type_lecture: 'courrier_essai', champ: 'montant_ttc', libelle: 'x' }), refuse(400, 'demande_invalide'));
+  });
+});
+
+// ------------------------------------------------------------------ R-C1 bis (migration 116) : une prise en compte se RALLUME après 5 nouveaux cas lus après elle. Les critères de la base
+// (RC1B-1 à RC1B-14) sont dans outils/base/tests/116_erreurs_rallumage.sql. Le seuil est LU dans la ligne (colonne `seuil` de la vue) : les 5 ci-dessous sont des données d'essai.
+describe('RC1B le rallumage d\'une prise en compte (migration 116)', () => {
+  const REVENUE = { statut: 'reapparue', cycle_courant: 2, nb_cas: 2, nb_cas_apres_correctif: 1, nb_recidives: 1, derniere_reapparition_le: '2026-12-12T10:00:00Z', correctif_ordre: '3',
+    correctif_type: 'code', correctif_description: 'x', mis_en_ligne_le: '2026-12-05' };
+  const PRISE = '2026-12-10T10:00:00Z';
+  /** Une prise en compte EN VIGUEUR avec 116 : la ligne de suivi ET la ligne de rallumage. */
+  const enVigueur = (n, sur = {}) => ligne({ ...REVENUE, prise_en_compte_le: PRISE, prise_en_compte_par: PROPRIETAIRE, prise_en_compte_phrase: 'On le sait',
+    rallumage_prise_en_compte_le: PRISE, rallumage_par: PROPRIETAIRE, rallumage_phrase: 'On le sait', nb_cas_depuis: n, seuil: 5, rallumee: false, ...sur });
+  /** Une prise en compte RALLUMÉE : plus de ligne de suivi (prise_en_compte_le nul), la ligne de rallumage reste. */
+  const allumee = (sur = {}) => ligne({ ...REVENUE, prise_en_compte_le: null, prise_en_compte_par: null, prise_en_compte_phrase: null,
+    rallumage_prise_en_compte_le: PRISE, rallumage_par: PROPRIETAIRE, rallumage_phrase: 'On le sait', nb_cas_depuis: 5, seuil: 5, rallumee: true, ...sur });
+  const sansRallumage = (x) => Object.fromEntries(Object.entries(x).filter(([k]) => !['rallumage_prise_en_compte_le', 'rallumage_par', 'rallumage_phrase', 'nb_cas_depuis', 'seuil', 'rallumee'].includes(k)));
+
+  test('RC1B-15 sans 116 (colonne absente ou fausse, avec et sans 107) : aucune requête de 116, réponses identiques (liste, fiche, alerte, geste)', async () => {
+    for (const suivi of [false, true]) {
+      const etats = () => [ligne({ ...REVENUE }), ligne({ erreur_id: ID2, numero: 2, libelle: 'Montant HT lu de travers', champ: 'montant_ht' })];
+      const reponses = [];
+      for (const rallumage of [undefined, false]) {
+        const b = fausseBase({ suivi, rallumage, etats: etats() });
+        const p = service({ base: b });
+        const r = {
+          liste: await p.s.lire(ECRAN, {}), fiche: await p.s.lire(ECRAN, { vue: 'fiche', numero: 1 }), alerte: await p.s.lire(ECRAN, { vue: 'alerte' }),
+          geste: await p.s.classerSansSuite(ECRAN, { numero: 2 }),
+        };
+        assert.ok(!b.sqls().some((q) => /v_erreurs_connues_rallumage/.test(q) && q !== SQL.SQL_INSTALLE), `suivi=${suivi} rallumage=${rallumage} : aucune requête de 116`);
+        assert.ok(!JSON.stringify(r).match(/nouveaux_cas|rallumee|"seuil"/), 'aucune clé de 116 dans les réponses');
+        reponses.push(r);
+      }
+      assert.deepEqual(reponses[0], reponses[1], `suivi=${suivi} : réponses identiques avec la colonne absente ou fausse`);
+    }
+    // 116 sans 107 (suivi faux, rallumage vrai : 107-revenir joué seul) : le service garde les requêtes d'avant 107.
+    const b = fausseBase({ suivi: false, rallumage: true, etats: [ligne({ ...REVENUE })] });
+    const p = service({ base: b });
+    assert.equal((await p.s.lire(ECRAN, {})).alerte.nombre, 1);
+    assert.ok(!b.sqls().some((q) => /v_erreurs_connues_(rallumage|suivi)/.test(q) && q !== SQL.SQL_INSTALLE));
+    // Une ligne de 116 SANS seuil (aucune prise en compte non périmée) : la réponse est celle d'avant 116.
+    const avec = service({ base: fausseBase({ suivi: true, rallumage: true, etats: [ligne({ ...REVENUE, nb_cas_depuis: null, seuil: null, rallumee: null })] }) });
+    const sans = service({ base: fausseBase({ suivi: true, etats: [ligne({ ...REVENUE })] }) });
+    assert.deepEqual((await avec.s.lire(ECRAN, { vue: 'fiche', numero: 1 })).erreur, (await sans.s.lire(ECRAN, { vue: 'fiche', numero: 1 })).erreur);
+  });
+
+  test('RC1B-16 avec 116, prise en compte en vigueur : nouveaux_cas, seuil et le texte exact à 0, 1 et 3 cas ; hors de l\'alerte ; le texte d\'avant ne change pas', async () => {
+    const textes = {
+      0: 'Aucun nouveau cas lu depuis. L\'alerte se rallume à 5 nouveaux cas.', 1: '1 nouveau cas lu depuis : l\'alerte se rallume à 5.', 3: '3 nouveaux cas lus depuis : l\'alerte se rallume à 5.',
+    };
+    for (const [n, texte] of Object.entries(textes)) {
+      const b = fausseBase({ suivi: true, rallumage: true, etats: [enVigueur(Number(n))] });
+      const p = service({ base: b });
+      for (const r of [(await p.s.lire(ECRAN, {})).erreurs[0], (await p.s.lire(ECRAN, { vue: 'fiche', numero: 1 })).erreur]) {
+        assert.deepEqual([r.prise_en_compte.nouveaux_cas, r.prise_en_compte.seuil, r.prise_en_compte.texte_nouveaux_cas], [Number(n), 5, texte], `${n} cas`);
+        assert.equal(r.prise_en_compte.texte, 'Prise en compte le 10/12 : pas de correctif pour l\'instant.');
+        assert.equal(r.prise_en_compte_le, '2026-12-10T10:00:00.000Z');
+        assert.equal(r.rallumee, undefined);
+      }
+      assert.equal((await p.s.lire(ECRAN, { vue: 'alerte' })).alerte.nombre, 0, `${n} cas : hors de l'alerte`);
+      assert.ok(b.sqls().includes(SQL.SQL_ETAT_TOUS_RALLUMAGE) && b.sqls().includes(SQL.SQL_ALERTE_DETAIL_SUIVI));
+    }
+    // Le seuil vient de la ligne, jamais du code : un seuil de 7 (donnée d'essai) se lit tel quel.
+    const sept = await service({ base: fausseBase({ suivi: true, rallumage: true, etats: [enVigueur(2, { seuil: 7 })] }) }).s.lire(ECRAN, {});
+    assert.equal(sept.erreurs[0].prise_en_compte.texte_nouveaux_cas, '2 nouveaux cas lus depuis : l\'alerte se rallume à 7.');
+  });
+
+  test('RC1B-17 avec 116, erreur revenue rallumée : pas de prise_en_compte, `rallumee` complet et son texte exact, « Revenue », dans l\'alerte (liste, fiche, alerte)', async () => {
+    const p = service({ base: fausseBase({ suivi: true, rallumage: true, etats: [allumee()] }) });
+    const liste = await p.s.lire(ECRAN, {});
+    const fiche = await p.s.lire(ECRAN, { vue: 'fiche', numero: 1 });
+    const alerte = await p.s.lire(ECRAN, { vue: 'alerte' });
+    for (const r of [liste.erreurs[0], fiche.erreur]) {
+      assert.equal(r.prise_en_compte_le, null);
+      assert.equal(Object.hasOwn(r, 'prise_en_compte'), false);
+      assert.deepEqual(r.rallumee, { prise_en_compte_le: '2026-12-10T10:00:00.000Z', par: PROPRIETAIRE, description: 'On le sait', nouveaux_cas: 5, seuil: 5,
+        texte: 'Rallumée : 5 nouveaux cas lus depuis la prise en compte du 10/12 (seuil : 5).' });
+      assert.equal(r.statut.mot, 'Revenue');
+    }
+    for (const r of [liste, fiche, alerte]) assert.deepEqual([r.alerte.nombre, r.alerte.numeros], [1, [1]]);
+  });
+
+  test('RC1B-18 avec 116, erreur ouverte rallumée : `rallumee` présent, statut « ouverte », jamais dans l\'alerte', async () => {
+    const ouverte = allumee({ statut: 'ouverte', cycle_courant: 1, nb_recidives: 0, derniere_reapparition_le: null, correctif_ordre: null, correctif_type: null, correctif_description: null, mis_en_ligne_le: null });
+    const p = service({ base: fausseBase({ suivi: true, rallumage: true, etats: [ouverte] }) });
+    const liste = await p.s.lire(ECRAN, {});
+    assert.equal(liste.erreurs[0].statut.code, 'ouverte');
+    assert.equal(liste.erreurs[0].rallumee.nouveaux_cas, 5);
+    assert.equal(liste.alerte.nombre, 0);
+    assert.equal((await p.s.lire(ECRAN, { vue: 'alerte' })).alerte.nombre, 0);
+    assert.equal((await p.s.lire(ECRAN, { vue: 'fiche', numero: 1 })).alerte.nombre, 0);
+  });
+
+  test('RC1B-19 prendre en compte une erreur rallumée : le geste est ÉCRIT, la réponse montre 0 nouveau cas, l\'alerte baisse de 1 ; en vigueur : inchange, rien d\'écrit', async () => {
+    const apres_ = (quoi, valeurs, etats) => {
+      if (quoi !== 'geste' || valeurs[1] !== 'pris_en_compte') return;
+      const e = etats.find((x) => x.erreur_id === valeurs[0]);
+      Object.assign(e, { prise_en_compte_le: '2026-12-15T10:00:00Z', prise_en_compte_par: PROPRIETAIRE, prise_en_compte_phrase: valeurs[4], rallumage_prise_en_compte_le: '2026-12-15T10:00:00Z',
+        rallumage_par: PROPRIETAIRE, rallumage_phrase: valeurs[4], nb_cas_depuis: 0, rallumee: false });
+    };
+    const b = fausseBase({ suivi: true, rallumage: true, etats: [allumee()], apres_ });
+    const p = service({ base: b });
+    assert.equal((await p.s.lire(ECRAN, { vue: 'alerte' })).alerte.nombre, 1);
+    const r = await p.s.executer(ECRAN, { action: ACTION_PRENDRE_EN_COMPTE, numero: 1, description: 'Toujours pas' });
+    assert.equal(r.inchange, undefined);
+    assert.deepEqual(b.ecrits.gestes, [[ID1, 'pris_en_compte', null, null, 'Toujours pas', null]]);
+    assert.deepEqual([r.erreur.prise_en_compte.nouveaux_cas, r.erreur.prise_en_compte.texte_nouveaux_cas, r.alerte.nombre], [0, 'Aucun nouveau cas lu depuis. L\'alerte se rallume à 5 nouveaux cas.', 0]);
+    assert.equal(r.erreur.rallumee, undefined);
+    // En vigueur (4 cas) : inchange, rien d'écrit.
+    const v = fausseBase({ suivi: true, rallumage: true, etats: [enVigueur(4)] });
+    const q = service({ base: v });
+    const deja = await q.s.executer(ECRAN, { action: ACTION_PRENDRE_EN_COMPTE, numero: 1 });
+    assert.equal(deja.inchange, true);
+    assert.equal(v.ecrits.gestes.length, 0);
+    assert.equal(deja.erreur.prise_en_compte.nouveaux_cas, 4);
+  });
+
+  test('RC1B-20 droits inchangés avec 116 : éditeur, lecteur, jeton de bot, assistant d\'un autre compte refusés (403) sur la lecture et la prise en compte, base jamais ouverte ; aucun texte ne porte d\'adresse', async () => {
+    const QUATRE = [{ voie: 'navigateur', email: EDITEUR }, { voie: 'navigateur', email: LECTEUR }, { voie: 'assistant', profil: 'complet' }, { voie: 'assistant_claude', utilisateur: EDITEUR, profil: 'complet' }];
+    for (const appelant of QUATRE) {
+      for (const demande of [{ action: ACTION_LIRE }, { action: ACTION_LIRE, vue: 'alerte' }, { action: ACTION_PRENDRE_EN_COMPTE, numero: 1 }]) {
+        const b = fausseBase({ suivi: true, rallumage: true, etats: [allumee()] });
+        const p = service({ base: b });
+        await assert.rejects(p.s.executer(appelant, demande), refuse(403, 'voie_refusee'), JSON.stringify([appelant, demande]));
+        assert.equal(b.journal.length, 0);
+        assert.equal(p.lectures.n, 0);
+      }
+    }
+    const p = service({ base: fausseBase({ suivi: true, rallumage: true, etats: [allumee(), enVigueur(3, { erreur_id: ID2, numero: 2 })] }) });
+    const liste = await p.s.lire(ECRAN, {});
+    const textes = [liste.erreurs[0].prise_en_compte?.texte_nouveaux_cas, liste.erreurs[1].rallumee?.texte].filter(Boolean);
+    assert.equal(textes.length, 2);
+    for (const t of textes) assert.doesNotMatch(t, /@|exemple|J[ée]r[ôo]me|On le sait/i, t);
   });
 });
