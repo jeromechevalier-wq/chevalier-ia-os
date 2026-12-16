@@ -347,11 +347,13 @@ begin
   perform pg_temp.egal(pg_temp.detail_de(format($q$select pg_temp.annuler(%L, 'ab')$q$, f)), 'motif_obligatoire', 'A8 : phrase de 2 caractères : refusée');
   perform pg_temp.egal(pg_temp.detail_de(format($q$select pg_temp.annuler(%L, %L)$q$, f, repeat('x', 501))), 'motif_obligatoire', 'A8 : phrase de 501 caractères : refusée');
   perform pg_temp.egal(pg_temp.detail_de(format($q$select public.annuler_rejet_facture(%L, 'Une phrase', '  ')$q$, f)), 'qui_obligatoire', 'A8 : la personne est obligatoire');
-  perform pg_temp.egal(pg_temp.detail_de(format($q$select public.annuler_rejet_facture(%L, 'Une phrase', 'inconnu-113@exemple.fr')$q$, f)), 'decideur_manquant',
-    'A8 : une personne inconnue de l''espace (personne_id nul) : refusé');
+  -- personne_id (022) n'est nul que pour un e-mail vide (déjà refusé : qui_obligatoire) : un e-mail jamais vu reçoit son identifiant calculé ; le refus
+  -- decideur_manquant des deux fonctions est une défense qui ne se déclenche pas par ces chemins (voir la PR).
+  perform pg_temp.egal(public.personne_id('inconnu-113@exemple.fr') is not null, true, 'A1 / A8 : un e-mail jamais vu a un identifiant calculé (personne_id jamais nul)');
   perform pg_temp.egal(pg_temp.detail_de(format($q$select public.rejeter_facture(%L, 'erreur', 'Une phrase', null, 'a_valider', 'inconnu-113@exemple.fr')$q$, pg_temp.fa('A8-inconnu'))),
-    'decideur_manquant', 'A1 : rejeter par une personne inconnue de l''espace (personne_id nul) : refusé');
-  perform pg_temp.egal(pg_temp.statut(pg_temp.id('A8-inconnu')), 'a_valider', 'A1 : rien n''est écrit');
+    'ok', 'A1 : rejeter par une personne jamais vue : permis, avec son identifiant');
+  perform pg_temp.egal((select decide_par_id from public.factures_decisions where facture_id = pg_temp.id('A8-inconnu')), public.personne_id('inconnu-113@exemple.fr'),
+    'A1 : le décideur est l''identifiant calculé de cet e-mail (jamais nul)');
   perform pg_temp.egal(pg_temp.statut(f), 'refusee', 'A8 : toujours rejetée après les refus');
   perform pg_temp.annuler(f, 'C''était bien une facture');
   perform pg_temp.egal((select string_agg(decision, ',' order by decision) from public.journal_decisions where facture_id = f), 'refuser,rejet_annule', 'A8 : journal : une ligne refuser et une ligne rejet_annule');
