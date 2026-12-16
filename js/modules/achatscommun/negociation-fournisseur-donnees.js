@@ -21,10 +21,10 @@ import { attendreNomsCourts } from './noms-courts.js';
 import { vueAbsente } from './negociations-donnees.js';
 import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from './hausses-etat-lecture.js';
 
-import { VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES, TRI_FACTURES_LETTRES } from './contestations-donnees.js';
+import { VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES, TRI_FACTURES_LETTRES } from './negociations-donnees.js';
 
 const acces = () => import('../../os/acces-base.js');
-// PERF1 · P5 : la lecture des lettres (table, colonnes, tri) dans contestations-donnees.js (lu aussi par le serveur), réexportée ici telle quelle.
+// PERF1 · P5 : la lecture des lettres (table, colonnes, tri) dans negociations-donnees.js (lu aussi par le serveur), réexportée ici telle quelle.
 export { VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES };
 export const TABLE_ARTICLES = 'articles_fournisseur';
 export const VUE_JOURNAL = 'v_journal_negociation';

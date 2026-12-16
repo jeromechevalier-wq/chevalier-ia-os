@@ -93,3 +93,9 @@ export async function lireResultatsDecisions(decisions, client) {
 export async function lireTousResultatsDecisions(client) {
   return lireVue(VUE_RESULTATS_DECISIONS, { colonnes: [...COLONNES_RESULTATS_DECISIONS], tri: [{ col: 'saisi_le', asc: true }, 'id'] }, client, 'de l’historique des résultats');
 }
+
+// PERF1 · P5 (16/12/2026) : la lecture des lettres A, B, C (table, colonnes, tri), à UN seul endroit : lue par l'écran (negociation-fournisseur-donnees.js la réexporte
+// telle quelle) ET par le serveur (achatsfactures/lectures-page.js, action `page_facture`).
+export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
+export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisseur_id', 'fournisseur', 'date_ref', 'montant_ht']);
+export const TRI_FACTURES_LETTRES = Object.freeze([Object.freeze({ col: 'date_ref', asc: false }), 'facture_id']);

@@ -11,7 +11,7 @@ import {
   COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
   TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES,
 } from './logique.js';
-import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST, VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES, TRI_FACTURES_LETTRES } from '../achatscommun/contestations-donnees.js';
+import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/contestations-donnees.js';
 import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu } from './controles.js';
 import { LIMITE_HISTORIQUE } from './pastilles.js';
 import { factureAffichee, VUE_ETAT, COLONNES_ETAT, VUE_LIGNES_DETAIL, COLONNES_LIGNES_DETAIL, VUE_HISTORIQUE, COLONNES_HISTORIQUE, VUE_VIGUEUR, COLONNES_VIGUEUR, VUE_DOUBLONS, COLONNES_DOUBLONS,
@@ -24,7 +24,7 @@ import { VUE_LIGNES_PRIX_REFERENCE, COLONNES_LIGNES_PRIX_REFERENCE, VUE_CONTESTA
 import { enDiscussion, petitsBandeaux, bandeauxFacture } from '../achatscommun/a-negocier.js';
 import { VUE_DISCUSSIONS, COLONNES_DISCUSSIONS, VUE_DISCUSSIONS_SUIVI, COLONNES_SUIVI, COLONNES_DECISIONS_ECRAN, avecSuivis, suivisDeLignes } from '../achatscommun/a-negocier-donnees.js';
 import { COLONNES_SUIVIS_CORRECTION, TRI_SUIVIS_CORRECTION } from '../achatscommun/correction-suivis.js';
-import { VUE_NEGOCIATIONS } from '../achatscommun/negociations-donnees.js';
+import { VUE_NEGOCIATIONS, VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES, TRI_FACTURES_LETTRES } from '../achatscommun/negociations-donnees.js';
 
 /** Le nom de l'action de lecture de la porte (route POST /action/page_facture). */
 export const ACTION_PAGE_FACTURE = 'page_facture';

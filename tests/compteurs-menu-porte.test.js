@@ -490,7 +490,7 @@ describe('PERF1 · P5 · V5 garde-fous du serveur de la page d’une facture', a
     assert.equal(sous.lectures[0].lignes.length, 2);
   });
   test('V5 le plan du serveur est le fichier de l’écran, copié tel quel (scripts/preparer-fonctions.js), jamais vers la plateforme des clients ; branché avant le service des noms', () => {
-    for (const f of ['achatsfactures/lectures-page.js', 'achatsfactures/logique.js', 'achatscommun/contestations-donnees.js']) {
+    for (const f of ['achatsfactures/lectures-page.js', 'achatsfactures/logique.js', 'achatscommun/contestations-donnees.js', 'achatscommun/negociations-donnees.js']) {
       assert.equal(readFileSync(new URL(`../functions/partage/modules/${f}`, import.meta.url), 'utf8'), readFileSync(new URL(`../js/modules/${f}`, import.meta.url), 'utf8'), f);
     }
     assert.equal(existsSync(new URL('../functions-plateforme/src/base/page-facture.js', import.meta.url)), false);

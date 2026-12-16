@@ -57,7 +57,7 @@ export async function lireTousResultatsContestations(client) {
 }
 
 // ---------------------------------------------------------------- PERF1 · P5 (16/12/2026) : tables et colonnes communes que lit la page d'une facture
-// À UN seul endroit, dans ce fichier PUR déjà chargé au démarrage : lues par l'écran (essai.js et negociation-fournisseur-donnees.js les réexportent telles quelles) ET par le
+// À UN seul endroit, dans ce fichier PUR déjà chargé au démarrage : lues par l'écran (essai.js les réexporte telles quelles) ET par le
 // serveur (achatsfactures/lectures-page.js, plan de lectures de l'action `page_facture`). Jamais de copie à la main.
 // ——— venues de essai.js (fournisseurs d'essai, factures de test)
 export const TABLE_FOURNISSEURS_ESSAI = 'fournisseurs';
@@ -66,8 +66,3 @@ export const COLONNES_ESSAI = ['id', 'siren', 'essai'];
 /** A64 : la vue des factures de test (036) : une ligne par facture de test, marquée à la main (`marquee`) ou par son fournisseur de test (`par_fournisseur`). */
 export const VUE_FACTURES_TEST = 'v_factures_test';
 export const COLONNES_FACTURES_TEST = ['facture_id', 'marquee', 'par_fournisseur'];
-
-// ——— venues de negociation-fournisseur-donnees.js (les lettres A, B, C des fournisseurs)
-export const VUE_FACTURES_FOURNISSEURS = 'v_td_fournisseurs_factures';
-export const COLONNES_FACTURES_LETTRES = Object.freeze(['facture_id', 'fournisseur_id', 'fournisseur', 'date_ref', 'montant_ht']);
-export const TRI_FACTURES_LETTRES = Object.freeze([Object.freeze({ col: 'date_ref', asc: false }), 'facture_id']);
