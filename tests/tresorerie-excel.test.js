@@ -182,7 +182,11 @@ describe('T-PR7.X3 cohérence avec le tableau', () => {
 
 describe('T-PR7.X4 les colonnes et les couleurs du tableau', () => {
   test('T-PR7.X4 les colonnes du tableau dans l\'ordre, puis REMARQUE ; la société sur chaque ligne', () => {
-    assert.deepEqual(COLONNES.slice(0, 8), Object.values(ecran.TEXTES.colonnes));
+    // 16/12/2026 : l'écran dit « RÉGLÉ PAR » (décision 5 du look façon Excel) ; le fichier Excel, fabriqué par le serveur (functions/src/base/tresorerie-excel.js), dit encore « PAR » :
+    // le serveur n'est pas touché par la PR du look (écart déclaré). Les 7 premières colonnes restent identiques ; la 8e sera alignée par une PR serveur.
+    assert.deepEqual(COLONNES.slice(0, 7), Object.values(ecran.TEXTES.colonnes).slice(0, 7));
+    assert.equal(ecran.TEXTES.colonnes.par, 'RÉGLÉ PAR');
+    assert.equal(COLONNES[7], 'PAR');
     const dec = ouvrir(fichier().octets).feuille('Décembre 2026');
     assert.deepEqual(dec.ligneDe(EN_TETE).map((c) => c?.texte), COLONNES);
     const noms = []; for (let r = EN_TETE + 1; r <= EN_TETE + 12; r += 1) { const t = dec.texte(`A${r}`); if (t) noms.push(t); }
