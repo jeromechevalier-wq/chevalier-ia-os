@@ -25,3 +25,33 @@ export function regleDuFournisseur({ nom = null, siret = null, siren = null, tex
   }
   return null;
 }
+
+// ---------------------------------------------------------------- description pour l'écran (PR R-D, 16/12/2026)
+// Réglages › Lecture IA › « Règles de lecture » montre, en LECTURE SEULE, ce que chaque fichier de ce dossier déclare (champ `regles`). Version simple voulue par le propriétaire :
+// `node scripts/fabriquer-regles-lecture.js` écrit le résultat de `decrireReglesFournisseurs()` dans js/os/regles-lecture-donnees.js, que l'onglet charge ; tests/lecture-ia-regles.test.js
+// échoue si ce fichier n'est pas à jour, ou si un fichier de ce dossier n'est pas branché ici ou n'a pas de `regles`. Rien de ceci ne change la lecture des factures.
+
+/** « 123456789 » → « 123 456 789 ». */
+const sirenLisible = (s) => String(s).replace(/\D/g, '').replace(/(\d{3})(?=\d)/g, '$1 ');
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
+ * Les règles écrites dans le code, pour les montrer : [{ id, nom, reconnu_par, lecture_par_code, consigne_ia, regles: [{ code, nom, quoi, depuis, ref }], depuis }], triées par nom.
+ * Jamais une expression régulière brute (un en-tête est décrit par une phrase). Une règle de fournisseur sans `regles` est une erreur (message clair) : rien d'invisible.
+ */
+export function decrireReglesFournisseurs(regles = REGLES_FOURNISSEURS) {
+  return regles.map((r) => {
+    if (!Array.isArray(r.regles) || !r.regles.length) {
+      throw new Error(`Règle du fournisseur « ${r.id ?? r.nom ?? '?'} » sans description : ajoute son champ \`regles\` (ce que fait chaque règle, depuis quand) dans son fichier de fournisseurs/.`);
+    }
+    const reconnu = [
+      ...(r.sirens ?? []).filter(Boolean).map((s) => `SIREN ${sirenLisible(s)}`),
+      ...((r.entetes ?? []).length ? ['un en-tête propre à ses factures'] : []),
+      ...((r.motsNom ?? []).length ? ['son nom dans une facture électronique (Factur-X)'] : []),
+    ];
+    const consigne = String(r.consigne ?? '').split('\n').slice(1).map((l) => l.replace(/^\s*-\s*/, '').trim()).filter(Boolean);
+    const liste = r.regles.map((x) => ({ code: x.code, nom: x.nom ?? null, quoi: x.quoi, depuis: DATE.test(x.depuis ?? '') ? x.depuis : null, ref: x.ref ?? null }));
+    const dates = liste.map((x) => x.depuis).filter(Boolean).sort();
+    return { id: r.id, nom: r.nom, reconnu_par: reconnu, lecture_par_code: typeof r.lire === 'function', consigne_ia: consigne, regles: liste, depuis: dates[0] ?? null };
+  }).sort((a, b) => a.nom.localeCompare(b.nom, 'fr', { sensitivity: 'base' }));
+}

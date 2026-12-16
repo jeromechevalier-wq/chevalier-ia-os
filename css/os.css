@@ -1392,6 +1392,16 @@ body.page-espace { background: #241b2e; color: #fff; }
 .li-rattache, .li-traite { font-weight: var(--poids-moyen); }
 .li-erreur-champ { margin: 0; color: var(--retard); }
 .li-form { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 380px; }
+/* Lecture IA › « Règles de lecture » (PR R-D, 16/12/2026) : lecture seule, une carte par fournisseur. */
+.lr-intro { margin: var(--esp-2) 0 0; }
+.lr-liste { display: flex; flex-direction: column; gap: var(--esp-5); margin-top: var(--esp-5); }
+.lr-nom { margin: 0; font-size: var(--fs-texte); min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lr-depuis { white-space: nowrap; }
+.lr-tableau .lr-col-regle { width: 26%; }
+.lr-tableau th.lr-col-date, .lr-tableau td.lr-col-date { width: 110px; white-space: nowrap; }
+.lr-consigne summary { cursor: pointer; color: var(--texte); font-weight: var(--poids-moyen); }
+.lr-consigne ul { margin: var(--esp-3) 0 0; padding-left: var(--esp-6); color: var(--texte); }
+.lr-consigne li + li { margin-top: var(--esp-2); }
 .li-champ-form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
 .li-champ-form > span:first-child { min-width: 120px; color: var(--texte2); }
 .li-champ-form input, .li-champ-form select { flex: 1 1 160px; min-width: 0; }
