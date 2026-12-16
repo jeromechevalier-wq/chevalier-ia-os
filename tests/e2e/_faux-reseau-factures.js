@@ -26,8 +26,8 @@ export async function poserFauxReseau(page, options = {}) {
   const { preferences = {}, ...reste } = options;
   options = reste;
   await poserFauxPreferences(page, preferences);
-  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux }) => {
-    const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux };
+  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux, pageFacture }) => {
+    const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux, pageFacture };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -37,7 +37,25 @@ export async function poserFauxReseau(page, options = {}) {
       const pref = window.__fauxPreferences?.traiter(u, init);
       if (pref) return pref;
       const corps = init.body ? JSON.parse(init.body) : null;
-      window.__appels.push({ methode: init.method, hote: u.hostname, chemin: u.pathname, select: u.searchParams.get('select'), corps });
+      if (!init.interne) window.__appels.push({ methode: init.method, hote: u.hostname, chemin: u.pathname, select: u.searchParams.get('select'), corps });
+      // PERF1 · P5 : l'action de lecture de la page d'une facture (`pageFacture` : true = la porte la connaît ; false = 404 ; 'panne' = 500 ; 'lent' = 6 s). Elle joue le MÊME plan
+      // (js/modules/achatsfactures/lectures-page.js, importé dans la page) contre les fausses tables de ce fichier, par des lectures internes jamais notées dans __appels.
+      if (u.pathname === '/action/page_facture' && init.method === 'POST' && !init.interne) {
+        const mode = window.__faux.pageFacture;
+        if (mode === 'panne') return rep({ code: 'erreur_base', message: 'La base a un souci, réessaie dans un instant.' }, 500);
+        if (mode !== true && mode !== 'lent') return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
+        if (mode === 'lent') await new Promise((ok) => { setTimeout(ok, 6000); });
+        if (!window.__clientPageFacture) {
+          const [{ creerClient }] = await Promise.all([import('/js/os/supabase.js')]);
+          const interne = (url2, init2 = {}) => fetchImpl(url2, { ...init2, interne: true });
+          window.__clientPageFacture = creerClient({ lireConnexion: () => ({ adresseBase: u.origin, clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: {} }),
+            obtenirBadge: async () => ({ jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } }), fetchImpl: interne });
+        }
+        const { jouerPlan } = await import('/js/modules/achatsfactures/lectures-page.js');
+        const j = await jouerPlan(window.__clientPageFacture, corps.facture_id);
+        window.__faux.pageFactureRendues = (window.__faux.pageFactureRendues ?? 0) + j.rendues;
+        return rep({ ok: true, lectures: j.lectures });
+      }
       if (u.pathname === '/rest/v1/factures') {
         const analyses = (u.searchParams.get('select') ?? '') === 'id,extraction';
         if (analyses) {
@@ -99,8 +117,8 @@ export async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/rest/v1/ibans_faux') return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       return rep({ message: 'inconnu' }, 404);
     };
-    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ibansFaux: null, ...options });
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, ...(pageFacture === undefined ? {} : { pageFacture: true }) };
+  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ibansFaux: null, pageFacture: undefined, ...options });
 }
 export const appels = (page) => page.evaluate(() => window.__appels);
 export const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);

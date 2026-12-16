@@ -119,7 +119,9 @@ describe('P1 mémoire des instantanés', () => {
   test('P1.0 chaque module a SA mémoire, vidée à l’arrêt du module ; le dossier commun ne garde aucune donnée', () => {
     for (const [mod, nom] of [['achatsarticles', 'memoireArticles'], ['achatsfactures', 'memoireFactures'], ['achatschantiers', 'memoireChantiers'], ['achatsfournisseurs', 'memoireFournisseurs'], ['tableauachats', 'memoireTableau']]) {
       assert.match(lire(`js/modules/${mod}/memoire.js`), new RegExp(`export const ${nom} = creerMemoire\\(\\)`), mod);
-      assert.match(lire(`js/modules/${mod}/ecrans.js`), new RegExp(`export function arreterEcrans\\(\\) \\{ quitter\\(\\); ${nom}\\.vider\\(\\); \\}`), mod);
+      // PERF1 · P5 : les Factures oublient aussi la réserve, les enregistreurs et les chargements de la page d'une facture (oublierPageRapide), au même arrêt.
+      const fin = mod === 'achatsfactures' ? ' oublierPageRapide\\(\\);' : '';
+      assert.match(lire(`js/modules/${mod}/ecrans.js`), new RegExp(`export function arreterEcrans\\(\\) \\{ quitter\\(\\); ${nom}\\.vider\\(\\);${fin} \\}`), mod);
     }
     assert.doesNotMatch(lire('js/modules/achatscommun/instantanes.js'), /^(export )?(const|let) [a-z]+ = creerMemoire/m);
     assert.match(lire('js/modules/achatsarticles/memoire.js'), /surArticlesModifies\(\(\) => \{ memoireArticles\.vider\(\); \}\)/);
@@ -132,5 +134,49 @@ describe('P1 mémoire des instantanés', () => {
     arret();
     await pendantUneEcriture(async () => 1)();
     assert.equal(n, 1);
+  });
+});
+
+// ---------------------------------------------------------------- PERF1 · P5 (16/12/2026) : l'instantané de la page d'une facture (js/modules/achatsfactures/page-rapide.js).
+describe('PERF1 · P5 · l’instantané de la page d’une facture', async () => {
+  const pr = await import('../js/modules/achatsfactures/page-rapide.js');
+  const pause = () => new Promise((ok) => { setImmediate(ok); });
+  const LIRE = { colonnes: ['id', 'statut'], filtres: [['id', 'eq', 'f1']], tri: ['id'] };
+  const fauxClient = () => {
+    const lectures = [];
+    return { lectures, cleBase: () => 'base-essai', estSupabase: () => false, action: async () => { throw Object.assign(new Error('inconnue'), { statut: 404 }); },
+      async lire(t, o) { lectures.push(t); return { lignes: [{ id: 'f1', statut: 'a_valider' }], tronque: false, message: '' }; } };
+  };
+  test('P5 la page lue est gardée sous « facture/<id> » (lectures notées), redéposée au retour : servie sans réseau ; une écriture pendant la lecture : rien n’est gardé', async () => {
+    const memoire = creerMemoire();
+    pr.oublierPageRapide();
+    pr.reglerPageRapide({ memoire, permis: () => true });
+    const c = fauxClient();
+    assert.equal(pr.cleFacture(c, 'f1'), cleInstantane(c, 'facture/f1'));
+    const page = pr.creerPageRapide('f1', { clientBase: () => c });
+    assert.equal(page.retourImmediat(), false, 'rien de gardé : pas de retour immédiat');
+    await page.avantLecture();
+    await page.client(c).lire('factures', { ...LIRE });
+    page.ranger();
+    assert.equal(memoire.retrouver(pr.cleFacture(c, 'f1')).valeur.lectures.length, 1);
+    page.arreter();
+    // Retour : l'instantané est redéposé, la page le lit sans réseau.
+    const retour = pr.creerPageRapide('f1', { clientBase: () => c });
+    assert.equal(retour.retourImmediat(), true);
+    await retour.avantLecture();
+    const n = c.lectures.length;
+    await retour.client(c).lire('factures', { ...LIRE });
+    assert.equal(c.lectures.length, n);
+    retour.arreter();
+    // Une écriture pendant la lecture : la mémoire est vidée et rien n'est rangé ensuite.
+    memoire.vider();
+    const autre = pr.creerPageRapide('f1', { clientBase: () => c });
+    await autre.avantLecture();
+    await autre.client(c).lire('factures', { ...LIRE });
+    await pendantUneEcriture(async () => 1)();
+    autre.ranger();
+    assert.equal(memoire.retrouver(pr.cleFacture(c, 'f1')), null);
+    autre.arreter();
+    await pause();
   });
 });

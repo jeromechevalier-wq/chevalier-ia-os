@@ -1037,6 +1037,8 @@ test('C10 les bandeaux de la facture précédente ne restent pas au-dessus de la
   const bandeau = page.locator('[data-role="nouveau-fournisseur"]');
   await expect(bandeau).toContainText('Ferronnerie du Verdon');
   await retenir(page, 'facture-a1', { chemin: '/rest/v1/factures', id: 'a1' });
+  // PERF1 · P5 : a1 a déjà été vue (instantané) et se réafficherait tout de suite ; l'instantané est oublié pour garder le cas « la suivante charge encore ».
+  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); });
   await passer(page);
   // La facture suivante se montre alors qu'elle charge encore (au bout de 1,5 s) : plus aucun bandeau de la précédente au-dessus.
   await expect(page.locator('[data-role="pile-facture"][data-facture="a1"]:not(.af-attend)')).toBeVisible();

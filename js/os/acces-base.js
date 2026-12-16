@@ -26,6 +26,11 @@ const reseauSimule = () => {
  * d'un test doit l'accepter (`window.__accesBase.compteursMenu === true`) : les faux réseaux d'avant ne le connaissent pas et gardent ainsi les lectures module par module.
  */
 export const compteursServeurPermis = () => !MODE_EMULATEURS || crochet()?.compteursMenu === true;
+/**
+ * PERF1 · P5 (16/12/2026) : l'appel unique de la page d'une facture (action `page_facture`, js/modules/achatsfactures/page-rapide.js) : même règle que les compteurs du menu.
+ * En mode émulateurs, seulement si le faux réseau du test l'accepte (`window.__accesBase.pageFacture === true`) : les faux réseaux d'avant gardent les lectures d'avant.
+ */
+export const pageFacturePermis = () => !MODE_EMULATEURS || crochet()?.pageFacture === true;
 
 /** Badge de la session : { jeton, claims }. `forcer` = true demande un badge neuf au serveur de connexion (après avoir reçu l'accès). Lève une erreur lisible sans session. */
 export async function obtenirBadge(forcer = false) {
