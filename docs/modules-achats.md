@@ -56,7 +56,9 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 | `lister_chantiers_achat` | Liste les chantiers (par défaut ceux qui acceptent des factures) | lecture, ecriture, complet |
 | `lister_agences_achat` | Liste les agences des fournisseurs (il en faut une pour accepter) | lecture, ecriture, complet |
 | `valider_facture_achat` | Accepte une facture « à valider » ; s'il y a des alertes, il faut un motif | ecriture, complet |
-| `refuser_facture_achat` | Refuse une facture « à valider », avec un motif | ecriture, complet |
+| `refuser_facture_achat` | Refuse une facture « à valider », avec un motif ; avec `motifType` (fraude, erreur, pas_une_facture, doublon), fait comme `rejeter_facture_achat` (migration 113) | ecriture, complet |
+| `rejeter_facture_achat` | Rejette une facture (à traiter, en cours ou dont l'agence est choisie) avec un motif : fraude, erreur, pas_une_facture, doublon (migration 113) | ecriture, complet |
+| `annuler_rejet_facture_achat` | Annule un rejet, avec une phrase ; l'agence est remise si c'est encore possible, sinon la facture revient à traiter et la raison est dite (migration 113) | ecriture, complet |
 | `archiver_facture_achat` | Archive une facture déjà acceptée ou refusée | ecriture, complet |
 | `relier_facture_achat_chantier` | Relie une facture acceptée à un chantier ouvert | ecriture, complet |
 | `creer_agence_achat` | Crée une agence de fournisseur (et le fournisseur s'il n'existe pas) | ecriture, complet |

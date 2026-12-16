@@ -8,7 +8,7 @@ import { rendreHauteur } from './hauteur-retenue.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
 import { creerBarreSousPostes } from './barre-sous-postes.js';
-import { cleDeChoseDeRoute, entreesAllumees, appliquerRouteSure, cibleDeFermeture, cibleSansOnglet, creerPostesDeEcran, familleAffichee, pageParDefaut } from './postes-coque.js';
+import { cleDeChoseDeRoute, entreesAllumees, appliquerRouteSure, cibleDeFermeture, cibleSansOnglet, creerPostesDeEcran, familleAffichee, pageParDefaut, ongletsPrincipaux, listeARetenir } from './postes-coque.js';
 import { modulesDuPortail, PORTAIL_DEVIS_ACTIF } from './portail.js';
 import { modeTestAllume, definirModeTest, surModeTest } from './mode-test.js';
 import { connexionNeutre, maisonNeutre, nomAfficheMaison, logoMaison } from './identite-maison.js';
@@ -482,14 +482,18 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   // Un geste sur les onglets (clic, « ▾ N autres », ✕) affiche la page EN HAUT, recherche et « + » visibles (bug du 09/12/2026). La hauteur retenue ne vaut plus que pour le retour arrière et les liens.
   let versLeHaut = false;
   const allerAUnOnglet = (adresse) => { if (adresseActuelle(adresse)) return; versLeHaut = true; location.hash = adresse; };
-  // UNE barre par famille (06/12/2026) : la barre ne montre que les onglets de la famille affichée ; aucun onglet à montrer = rangée masquée (`.coquille.sans-postes` : hauteur 0).
+  // UNE barre par famille (06/12/2026) : la barre ne montre que les onglets de la famille affichée, à gauche ses onglets principaux (16/12/2026) ; rien à montrer = rangée masquée (`.coquille.sans-postes` : hauteur 0).
   const familleCourante = () => { try { return familleAffichee(magasinPostes, routeCourante, accueil || null); } catch { return null; } };
+  // Onglets principaux (16/12/2026) : la dernière liste vue de chaque onglet principal (en mémoire seulement, rien au rechargement ; seulement une entrée du menu : `listeARetenir`).
+  const dernieresListes = {};
   const dessinerPostes = () => {
     try {
       const famille = familleCourante();
       const postes = famille ? magasinPostes.liste(famille) : [];
-      barrePostes.maj(postes, magasinPostes.actif()?.cle ?? null);
-      coquille?.classList.toggle('sans-postes', postes.length === 0);
+      const actif = magasinPostes.actif();
+      const principaux = ongletsPrincipaux({ famille, route: routeCourante, actif: Boolean(actif), entrees: descriptionsEntrees(), derniereListe: dernieresListes, lienDe: (x) => lien(x) });
+      barrePostes.maj(postes, actif?.cle ?? null, principaux);
+      coquille?.classList.toggle('sans-postes', postes.length === 0 && principaux.length === 0);
     } catch (e) { console.warn('onglets : barre non mise à jour', e?.message); }
     try { // deuxième niveau : la rangée des sous-onglets de l'onglet actif (cachée pour un onglet ordinaire)
       const a = magasinPostes.actif();
@@ -587,7 +591,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   surBascule.addEventListener?.('change', majRepli);
   nav.addEventListener('click', (e) => { if (e.target.closest('a') && estTelephone()) ouvrirMobile(false); });
   marqueNom.addEventListener('click', () => { if (estTelephone()) ouvrirMobile(false); }); // tiroir du téléphone : il se referme sur l'accueil
-  // Le menu et le logo = une PAGE (décision de Jérôme du 06/12/2026) : un clic n'ouvre jamais d'onglet, rien à marquer.
+  // Le menu et le logo = une PAGE (décision de Jérôme du 06/12/2026) : un clic n'ouvre jamais d'onglet de chose, rien à marquer (la liste a son onglet principal fixe, 16/12/2026).
   const arretAnnulation = surNavigationAnnulee(() => { fermetureEnAttente = []; }); // « Rester » dans la garde de sortie : rien n'a bougé
   // P6 : ce qu'un écran de module sait de son onglet (demande de poste, état en attente) : logique pure dans postes-coque.js, sans minuteur ; la coque lui passe ses gestes.
   // Une navigation annulée (« Rester » dans la garde de sortie) efface la demande et l'attente : second abonnement, le premier garde son texte.
@@ -695,6 +699,8 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
       if (fermetureSousEnAttente) { const { cle, cleSous } = fermetureSousEnAttente; fermetureSousEnAttente = null; try { magasinPostes.fermerSous(cle, cleSous); } catch (e) { console.warn('onglets : sous-onglet non fermé', e?.message); } }
       const r = appliquerRouteSure(magasinPostes, route, contexteDePostes(laDemande));
       if (r.action === 'erreur') console.warn('onglets : règle non appliquée', r.message);
+      const retenue = listeARetenir(routeCourante, descriptionsEntrees());
+      if (retenue) dernieresListes[retenue.id] = retenue.route;
     } catch (e) { console.warn('onglets : erreur', e?.message); }
     postesDeEcran.rangerEtatEnAttente();
     dessinerPostes();

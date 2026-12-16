@@ -1690,7 +1690,10 @@ test('PA1 cadre à la forme d\'une feuille A4 : à 100 %, la page entière se vo
   expect(Math.abs(hauteur / largeur - Math.SQRT2)).toBeLessThan(0.03);
   for (const cote of ['haut', 'bas', 'gauche', 'droite']) expect(m[cote], cote).toBeGreaterThanOrEqual(0);
   expect(bas).toBeLessThanOrEqual(800);
-  expect(hauteur).toBeGreaterThan(560); // presque toute la hauteur de l'écran sous l'en-tête
+  // presque toute la hauteur de l'écran sous l'en-tête et les barres d'onglets (16/12/2026 : la facture ouverte seule a maintenant la rangée de ses onglets principaux, « Factures » surligné)
+  const barres = await page.locator('.barres-collantes').evaluate((e) => e.getBoundingClientRect().height);
+  expect(barres).toBeLessThanOrEqual(40); // une seule rangée (pas de sous-onglets) : la soustraction ne peut pas cacher un cadre écrasé
+  expect(hauteur).toBeGreaterThan(560 - barres);
 });
 
 test('PA2 « Page 1 sur N » et ‹ › : éteintes aux bouts, flèches du clavier, le numéro suit la molette ; une seule page : les deux éteintes', async ({ page }) => {

@@ -12,6 +12,9 @@ import { emettreLienDepot, DUREE_DEPOT_MS, TAILLE_DEPOT_MAX_OCTETS } from '../..
 import { voieDeLAssistant } from '../voie-assistant.js';
 import { rechercher_achats } from './recherche-achats.js';
 
+/** 113 (spec 10) : les motifs d'un rejet. Recopiés de MOTIFS_REJET (base/achats-base.js), car ce dossier est copié chez les clients sans base/ ; un test vérifie qu'ils sont égaux. */
+export const MOTIFS_REJET_OUTIL = Object.freeze(['fraude', 'erreur', 'pas_une_facture', 'doublon']);
+
 export const PROFILS_LECTURE_ACHATS = Object.freeze(['lecture', 'ecriture', 'complet']);
 export const PROFILS_ECRITURE_ACHATS = Object.freeze(['ecriture', 'complet']);
 export const MESSAGE_ACHATS_PAS_BRANCHES = 'Les achats ne sont pas branchés sur ce serveur.';
@@ -113,8 +116,41 @@ export const refuser_facture_achat = {
   schema: {
     factureId: uuid.describe('Identifiant de la facture.'),
     motif: z.string().min(1).max(500).describe('Pourquoi la facture est refusée (3 à 500 caractères).'),
+    motifType: z.enum(MOTIFS_REJET_OUTIL).optional().describe('Facultatif : le motif du rejet (fraude, erreur, pas_une_facture, doublon). Avec lui, le geste est celui de rejeter_facture_achat.'),
   },
-  executer: (contexte) => service(contexte).refuserFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, motif: contexte.args.motif, reserver: reserver(contexte) }),
+  executer: (contexte) => service(contexte).refuserFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, motif: contexte.args.motif,
+    ...(contexte.args.motifType ? { motifType: contexte.args.motifType } : {}), reserver: reserver(contexte) }),
+};
+
+// 113 (spec 10, PR 10a) : rejeter une facture et annuler le rejet (descriptions sans les mots retirés de l'écran : voir la spec).
+export const rejeter_facture_achat = {
+  nom: 'rejeter_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `REJETTE une facture d'achat (à traiter, en cours, ou dont l'agence est déjà choisie), avec un motif : « fraude » ou « erreur » (phrase obligatoire, 3 à 500 caractères), « pas_une_facture » ou « doublon » (phrase facultative ; pour un doublon, originalId peut désigner la facture d'origine, de cet espace et non rejetée). Une facture rejetée ne compte plus dans aucun chiffre ; son agence, son chantier, ses cases et ses articles restent tels quels. Le rejet s'annule avec annuler_rejet_facture_achat. Si la réponse dit qu'un suivi de prix est en cours, dis-le à la personne. Demande toujours son accord avant de rejeter.`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture.'),
+    motifType: z.enum(MOTIFS_REJET_OUTIL).describe('Motif : fraude, erreur, pas_une_facture ou doublon.'),
+    phrase: z.string().max(500).optional().describe('Explication (obligatoire pour fraude et erreur : 3 à 500 caractères).'),
+    originalId: uuid.optional().describe('Seulement pour un doublon : la facture d’origine (facultatif).'),
+  },
+  executer: (contexte) => {
+    const { factureId, motifType, phrase, originalId } = contexte.args;
+    return service(contexte).rejeterFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId, motifType, phrase, originalId, reserver: reserver(contexte) });
+  },
+};
+
+export const annuler_rejet_facture_achat = {
+  nom: 'annuler_rejet_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `ANNULE le rejet d'une facture d'achat, avec une phrase obligatoire (3 à 500 caractères). Une facture qui avait son agence choisie la retrouve (même agence, même chantier) si c'est encore possible ; sinon elle revient « à traiter » et la réponse dit pourquoi (raisonMessage) : dis-le à la personne. Demande toujours son accord avant d'annuler.`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture rejetée.'),
+    phrase: z.string().min(1).max(500).describe('Pourquoi le rejet est annulé (3 à 500 caractères).'),
+  },
+  executer: (contexte) => service(contexte).annulerRejetFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId,
+    phrase: contexte.args.phrase, reserver: reserver(contexte) }),
 };
 
 export const archiver_facture_achat = {
@@ -784,7 +820,7 @@ export const choisir_nature_article_achat = {
 };
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
-  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
+  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)

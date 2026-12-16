@@ -213,6 +213,25 @@ export const MESSAGES_MOTIF = Object.freeze({
   accepter_facture: Object.freeze([409, 'Explique pourquoi tu acceptes malgré l’alerte (au moins 3 caractères).']),
 });
 
+/**
+ * 113 (spec 10, PR 10a) : rejeter une facture (4 motifs) et annuler le rejet. Les motifs, les statuts « vus » et les refus de la base, en français (aucun code montré).
+ */
+export const MOTIFS_REJET = Object.freeze(['fraude', 'erreur', 'pas_une_facture', 'doublon']);
+export const STATUTS_VUS_REJET = Object.freeze(['a_valider', 'acceptee', 'refusee']);
+export const MESSAGE_REJET_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison.';
+export const REFUS_REJET = Object.freeze({
+  motif_inconnu: [400, 'Choisis un motif : fraude, erreur, ce n’est pas une facture, ou doublon.'],
+  motif_obligatoire: [409, 'Écris une phrase pour expliquer (de 3 à 500 caractères).'],
+  phrase_invalide: [400, 'La phrase doit faire de 3 à 500 caractères.'],
+  deja_rejetee: [409, 'Cette facture est déjà rejetée.'],
+  a_change: [409, 'Cette facture vient de changer : recharge la page.'],
+  original_invalide: [409, 'La facture d’origine choisie ne convient pas : choisis une autre facture de cet espace, qui n’est pas rejetée.'],
+  facture_non_rejetee: [409, 'Cette facture n’est pas rejetée : il n’y a rien à annuler.'],
+  decideur_manquant: [403, 'Ce geste demande une personne connue de cet espace.'],
+  qui_obligatoire: [403, 'Ce geste demande une personne.'],
+});
+export const RETOURS_ANNULATION_REJET = Object.freeze(['acceptee', 'a_traiter']);
+
 /** Voies acceptées (le rôle Postgres de chacune est dans ROLES de porte-base.js). */
 export const VOIES_ACHATSBASE = Object.freeze(['navigateur', 'n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt']);
 export const VOIES_ASSISTANT = Object.freeze(['assistant', 'assistant_claude', 'assistant_chatgpt']);
@@ -299,6 +318,18 @@ const DEFINITIONS = Object.freeze({
   rouvrir_facture: Object.freeze({
     fonction: 'rouvrir_facture', personne: true,
     cles: Object.freeze({ facture_id: 'uuid', motif: 'texte' }), args: (d) => ({ p_facture_id: d.facture_id, p_motif: d.motif }),
+  }),
+  // 113 (spec 10) : rejeter (facture à traiter ou dont l'agence est choisie) et annuler le rejet. Jamais n8n. La base contrôle tout (motif, phrase, statut vu, original).
+  // Base sans 113 : la fonction est absente du catalogue : « pas encore installé ». Réponses en LISTE BLANCHE (reponseRejet, reponseAnnulationRejet).
+  rejeter_facture: Object.freeze({
+    fonction: 'rejeter_facture', personne: true, rendRejet: true, pasInstalle: MESSAGE_REJET_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', motif_type: 'motif_rejet', phrase: 'phrase_rejet?', original_id: 'uuid?', ancien_statut_vu: 'statut_vu_rejet' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_motif_type: d.motif_type, p_phrase: d.phrase ?? null, p_original_id: d.original_id ?? null,
+      p_ancien_statut_vu: d.ancien_statut_vu }),
+  }),
+  annuler_rejet_facture: Object.freeze({
+    fonction: 'annuler_rejet_facture', personne: true, rendAnnulationRejet: true, pasInstalle: MESSAGE_REJET_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', phrase: 'texte' }), args: (d) => ({ p_facture_id: d.facture_id, p_phrase: d.phrase }),
   }),
   relier_chantier: Object.freeze({
     fonction: 'relier_facture_chantier', personne: true,
@@ -589,6 +620,10 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'decision_hausse') return typeof v === 'string' && DECISIONS_HAUSSE.includes(v);
   // 048 : un prix facultatif, le résultat d'une négociation (liste fermée), une note facultative (texte, NOTE_MAX caractères au plus, sans caractère nul : PostgreSQL ne le range pas, refus propre en 400 ici).
   if (sorte === 'prix?') return v === undefined || v === null || valeurPermise('prix', v);
+  // 113 : motif de rejet (liste fermée), statut lu par l'écran, phrase facultative (absente, null, vide, ou 500 caractères au plus : la base refait le contrôle).
+  if (sorte === 'motif_rejet') return typeof v === 'string' && MOTIFS_REJET.includes(v);
+  if (sorte === 'statut_vu_rejet') return typeof v === 'string' && STATUTS_VUS_REJET.includes(v);
+  if (sorte === 'phrase_rejet?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 1000 && !v.includes('\u0000'));
   if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
   if (sorte === 'resultat_contestation') return typeof v === 'string' && RESULTATS_CONTESTATION.includes(v); // 051
   // 053 : une note OBLIGATOIRE (la note de suivi) : texte non vide après `trim`, NOTE_MAX caractères au plus, sans caractère nul.
@@ -649,6 +684,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2)
   'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1)
   'affecter_facture', // 100 (AF1)
+  'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
 export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
@@ -739,6 +775,8 @@ export const REFUS_AFFECTATION = Object.freeze({
 });
 const DETAILS_PAR_ACTION = Object.freeze({
   affecter_facture: REFUS_AFFECTATION,
+  rejeter_facture: REFUS_REJET, // 113
+  annuler_rejet_facture: REFUS_REJET, // 113
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
@@ -961,6 +999,8 @@ function reponseDe(def, rendu) {
   if (def.rendCorrection) return reponseCorrection(rendu, def.rendCorrection); // M16 : la base rend un objet (jsonb)
   if (def.rendAppel) return reponseAppel(rendu); // 079 : la base rend un objet (jsonb)
   if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
+  if (def.rendRejet) return reponseRejet(rendu); // 113
+  if (def.rendAnnulationRejet) return reponseAnnulationRejet(rendu); // 113
   if (!def.rend) return { ok: true };
   if (typeof def.rend === 'string') return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
   const ligne = Array.isArray(rendu) ? rendu[0] : rendu;
@@ -1001,6 +1041,39 @@ export function reponseAffectation(rendu) {
   if (typeof rendu.reponse === 'string' && REPONSES_AFFECTATION.includes(rendu.reponse)) r.reponse = rendu.reponse;
   return r;
 }
+
+/** 113 : la réponse de rejeter_facture en LISTE BLANCHE : statut (refusee), ancien_statut (a_valider | acceptee), suivis_en_cours (entier >= 0). */
+export function reponseRejet(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (rendu.statut === 'refusee') r.statut = 'refusee';
+  if (['a_valider', 'acceptee'].includes(rendu.ancien_statut)) r.ancien_statut = rendu.ancien_statut;
+  r.suivis_en_cours = Number.isSafeInteger(rendu.suivis_en_cours) && rendu.suivis_en_cours >= 0 ? rendu.suivis_en_cours : 0;
+  return r;
+}
+/**
+ * 113 : la réponse de annuler_rejet_facture en LISTE BLANCHE : retour (acceptee | a_traiter) et raison (un code simple de la base, ou null), traduite en phrase
+ * (raison_message) avec les cartes connues ; une raison inconnue donne la phrase générale, jamais le code brut seul.
+ */
+export function reponseAnnulationRejet(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (RETOURS_ANNULATION_REJET.includes(rendu.retour)) r.retour = rendu.retour;
+  const raison = typeof rendu.raison === 'string' && /^[a-z0-9_]{1,64}$/.test(rendu.raison) ? rendu.raison : null;
+  r.raison = raison;
+  if (raison) {
+    const carte = MESSAGES_RAISON_REMISE[raison] ?? (Object.hasOwn(DETAILS_PAR_ACTION.accepter_facture, raison) ? DETAILS_PAR_ACTION.accepter_facture[raison]
+      : (Object.hasOwn(DETAILS_REFUS, raison) ? DETAILS_REFUS[raison] : null));
+    r.raison_message = carte ? carte[1] : MESSAGE_REMISE_IMPOSSIBLE;
+  }
+  return r;
+}
+export const MESSAGE_REMISE_IMPOSSIBLE = 'La facture est revenue « à traiter » : choisis de nouveau son agence.';
+const MESSAGES_RAISON_REMISE = Object.freeze({
+  doublon_deja_acceptee: [409, 'Une autre facture avec ce numéro a déjà son agence : celle-ci reste à traiter.'],
+  remise_impossible: [409, MESSAGE_REMISE_IMPOSSIBLE],
+  refus_base: [409, MESSAGE_REMISE_IMPOSSIBLE],
+});
 
 /** A49 : la réponse de l'annuaire, liste blanche de champs et de formes (jamais une valeur inattendue renvoyée à l'écran). */
 export function reponseAnnuaire(r) {
@@ -1130,7 +1203,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         }
         const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendAffectation ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));

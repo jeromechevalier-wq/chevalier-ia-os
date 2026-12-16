@@ -96,7 +96,7 @@ const familleValide = (famille) => {
 
 export function creerMagasinPostes() {
   let postes = []; // dans l'ordre d'ouverture (gauche à droite)
-  let cleActive = null; // null = aucun onglet actif : une PAGE est affichée (le menu ne crée jamais d'onglet, décision du 06/12/2026)
+  let cleActive = null; // null = aucun onglet actif : une PAGE est affichée (le menu ne crée jamais d'onglet de chose, décision du 06/12/2026 ; l'onglet principal fixe d'une liste, 16/12/2026, n'est pas rangé ici)
   // Mémoire de PAGE (06/12/2026) : l'état d'une page de liste (filtres, tri, vue, défilement…), rangé par clé de page, sans onglet. En mémoire seulement (O12).
   const pages = new Map();
   // Hauteur de défilement retenue (A13) : par poste, puis par adresse (la fiche et chaque sous-onglet ont la leur). Rangée à part de `etat` ; un poste fermé puis rouvert est un

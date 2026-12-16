@@ -91,12 +91,25 @@ test('2 après défilement : la recherche est partie, onglets et sous-onglets re
 
 test('3 page sans onglet : la recherche défile avec la page, aucune bande vide', async ({ page }) => {
   await demarrer(page, { hauteur: 360 });
-  await versLaListe(page);
+  // 16/12/2026 (onglet principal fixe) : la liste des factures a maintenant sa rangée (onglets principaux) ; une page HORS famille (Devis) n'a toujours aucune bande.
+  await entree(page, 'devis/liste').click();
+  await expect(entree(page, 'devis/liste')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.coquille')).toHaveClass(/sans-postes/);
   expect((await boite(page, CADRE)).h).toBe(0);
   expect((await boite(page, '#contenu')).haut).toBe((await boite(page, '.barre-outils')).bas);
   await capture(page, '3-sans-onglet', 360);
   await defiler(page, 80);
   expect((await boite(page, '.barre-outils')).haut).toBe(-80);
+  // Liste des factures : rangée visible (« Factures » surligné), le contenu juste dessous, pas de trou.
+  await defiler(page, 0);
+  await versLaListe(page);
+  await expect(page.locator('[data-role="onglets-principaux"] [aria-selected="true"]')).toHaveText('Factures');
+  const cadre = await boite(page, CADRE);
+  expect(cadre.h).toBe((await boite(page, '.barre-postes-cadre')).h);
+  expect(cadre.h).toBeGreaterThan(0);
+  expect(cadre.haut).toBe((await boite(page, '.barre-outils')).bas);
+  expect((await boite(page, '#contenu')).haut).toBe(cadre.bas);
+  await capture(page, '3-liste-onglets-principaux', 360);
 });
 
 test('4 avec le bandeau du serveur de test : les onglets se collent juste dessous, rien n’est recouvert', async ({ page }) => {
