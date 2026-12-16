@@ -226,7 +226,8 @@ describe('P5.18 statique : fichiers purs, CSS sans couleur en dur ni règle tél
     assert.match(shell, /surNavigationAnnulee\(/);
     assert.doesNotMatch(shell, /localStorage|sessionStorage/);
     for (const f of ['js/main.js', 'js/os/router.js', 'js/os/espace-modules.js']) assert.doesNotMatch(lire(f), /barre-postes|postes-coque|creerMagasinPostes/, f);
-    assert.doesNotMatch(sansComm(lire('js/os/barre-postes.js')), /data-onglet|class: 'onglet|dataset: \{ onglet/);
+    // La classe `onglet` SEULE (quels que soient les guillemets, accents graves compris) et `data-onglet` sont réservées à js/os/onglets.js ; `onglet-principal` (16/12/2026) est permise.
+    assert.doesNotMatch(sansComm(lire('js/os/barre-postes.js')), /data-onglet|class: [`'"](?:[^`'"]*\s)?onglet(?![-\w])|dataset: \{ onglet/);
   });
   test('1 le menu = une page : plus de drapeau « vient du menu » (ni clic du menu, ni logo, ni menu du compte) ; une navigation annulée vide la liste des fermetures en attente ; jamais de minuteur', () => {
     const shell = sansComm(lire('js/os/shell.js'));
