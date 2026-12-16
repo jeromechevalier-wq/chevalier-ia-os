@@ -212,10 +212,12 @@ export function archiverProjet(projet, archive, ctx) {
 // « clôturer avec impayé » abandonne les factures restantes. Une facture abandonnée ne compte jamais dans l'encaissé. Seules les factures PAYÉES comptent
 // dans l'objectif « chiffre d'affaires encaissé » (`CALCULS.ca_encaisse`, qui lit aussi les projets).
 
+/** Gris d'une facture abandonnée (décision de Jérôme du 16/12/2026 : « Abandonné » est gris partout, fiche projet comme écran Paiements). Une seule valeur. */
+export const COULEUR_ABANDONNEE = '#8d8993';
 export const STATUTS_FACTURE = [
   { id: 'a_payer', libelle: 'À payer', couleur: '#ecbc06' },
   { id: 'payee', libelle: 'Payée', couleur: '#3fbf7f' },
-  { id: 'abandonnee', libelle: 'Abandonnée', couleur: '#fd6455' },
+  { id: 'abandonnee', libelle: 'Abandonnée', couleur: COULEUR_ABANDONNEE },
 ];
 export const libelleStatutFacture = (id) => STATUTS_FACTURE.find((s) => s.id === id)?.libelle ?? id;
 
@@ -468,7 +470,7 @@ export const ETATS_PAIEMENT = Object.freeze([
   { id: 'a_payer', libelle: 'À payer', symbole: '⏱', couleur: '#ecbc06' },
   { id: 'retard', libelle: 'En retard', symbole: '⚠', couleur: '#fd6455' },
   { id: 'payee', libelle: 'Payé', symbole: '✓', couleur: '#3fbf7f' },
-  { id: 'abandonnee', libelle: 'Abandonné', symbole: '', couleur: '#8d8993' },
+  { id: 'abandonnee', libelle: 'Abandonné', symbole: '', couleur: COULEUR_ABANDONNEE },
 ]);
 export const etatPaiementDe = (id) => ETATS_PAIEMENT.find((e) => e.id === id) ?? ETATS_PAIEMENT[1];
 /** Une ligne qui attend encore de l'argent (À recevoir) : demandée, à payer ou en retard. */

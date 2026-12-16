@@ -181,3 +181,20 @@ test('P9 Réglages : « Société qui fait les factures » (sous « Suivi des pa
   await allerA(page, 'Paiements');
   await expect(ligne(page, '2 journées').locator('.etape-facture').first()).toHaveText(/Demandée à Société X : –/);
 });
+
+test('P10 fiche projet : la pastille « Abandonnée » est grise, comme sur l’écran Paiements (décision du 16/12/2026)', async ({ page }) => {
+  await creerProjet('pr1', { titre: 'Audit Lilas', phase: 'livraison', factures: [
+    { id: 'f1', libelle: 'Acompte', montant: 300, dateEnvoi: jour(-5), datePaiement: jour(-2), statut: 'payee' },
+    { id: 'f2', libelle: 'Solde', montant: 700, dateEnvoi: jour(-5), datePaiement: null, statut: 'abandonnee', raison: 'Geste commercial', dateAbandon: jour(-1) },
+  ] });
+  await connecter(page);
+  await attendreModeles();
+  await page.evaluate(() => { location.hash = '#/projets/projets/pr1'; });
+  const pastille = page.locator('.ligne-facture', { hasText: 'Solde' }).locator('.statut-facture-abandonnee');
+  await expect(pastille).toHaveText('Abandonnée');
+  const couleur = await pastille.evaluate((el) => getComputedStyle(el).getPropertyValue('--couleur').trim());
+  if (!process.env.CAPTURE_AVANT) expect(couleur.toLowerCase()).toBe('#8d8993');
+  await page.locator('[data-section="projet-factures"]').scrollIntoViewIfNeeded();
+  await page.mouse.move(1300, 880);
+  await page.locator('[data-section="projet-factures"]').screenshot({ path: `${DOSSIER.replace(/\/?$/, '/')}P10-fiche-abandonnee-${process.env.CAPTURE_AVANT ? 'avant' : 'apres'}.png`, animations: 'disabled' });
+});
