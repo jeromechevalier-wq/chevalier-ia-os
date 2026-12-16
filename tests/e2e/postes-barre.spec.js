@@ -85,9 +85,9 @@ test('P5.3 « Factures » et « Nouvelles factures » : la même page, aucun ong
   expect(await noms(page)).toEqual([]);
   await clicMenu(page, 'achatsfactures/liste');
   expect(await noms(page)).toEqual([]);
-  // 16/12/2026 (onglet principal fixe, décision de Jérôme) : la rangée n'est plus masquée sur la liste des factures ; seuls les onglets principaux « Factures » et « Fournisseurs » y sont, sans « Tout fermer ».
+  // 16/12/2026 (onglet principal fixe, décision de Jérôme) : la rangée n'est plus masquée sur la liste des factures ; seul l'onglet principal « Factures » y est (un seul à la fois), sans « Tout fermer ».
   await expect(page.locator(CADRE)).toBeVisible();
-  await expect(page.locator('[data-role="onglets-principaux"] [role="tab"]')).toHaveText(['Factures', 'Fournisseurs']);
+  await expect(page.locator('[data-role="onglets-principaux"] [role="tab"]')).toHaveText(['Factures']);
   await expect(toutFermer(page)).toBeHidden();
   await capture(page, 'P5.3-aucun-onglet-factures');
 });
