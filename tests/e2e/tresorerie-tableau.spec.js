@@ -254,15 +254,15 @@ test('T-PR3.30 totaux : trois totaux sous le tableau (ceux du serveur), la dél�
 });
 
 // ————— T-PR3.31 filtre PAR —————
-test('T-PR3.31 filtre PAR : liste à cases (VIR, PREL, CB, CHQ, TRAITE, non renseigné ; pas de liste déroulante ni de champ de recherche), cocher retire les autres lignes, les totaux ne bougent pas ; la liste n\'est jamais coupée', async ({ page }) => {
+test('T-PR3.31 filtre PAR (fenêtre commune A14) : cases VIR, PREL, CB, CHQ, TRAITE, (non renseigné) avec leur nombre, « Tout sélectionner » et une recherche ; garder VIR retire les autres lignes, les totaux suivent les lignes affichées ; la fenêtre n\'est jamais coupée', async ({ page }) => {
   await ouvrir(page);
   const pied = await page.locator('[data-role="pied"]').innerText();
   await page.locator('[data-role="entonnoir"]').click();
-  const fenetre = page.locator('[data-role="fenetre-moyen"]');
+  const fenetre = page.locator('[data-role="fenetre-colonne"]');
   await expect(fenetre).toBeVisible();
-  await expect(fenetre.locator('input[type="checkbox"]')).toHaveCount(6);
-  await expect(fenetre.locator('label')).toHaveText(['VIR', 'PREL', 'CB', 'CHQ', 'TRAITE', 'non renseigné']);
-  await expect(fenetre.locator('input[type="search"]')).toBeHidden();
+  await expect(fenetre.locator('input[type="checkbox"]')).toHaveCount(7);   // « Tout sélectionner » + 6 valeurs (A14)
+  await expect(fenetre.locator('label')).toHaveText(['Tout sélectionner', /^VIR \(\d+\)$/, /^PREL \(\d+\)$/, /^CB \(\d+\)$/, /^CHQ \(\d+\)$/, /^TRAITE \(\d+\)$/, /^\(non renseigné\) \(\d+\)$/]);
+  await expect(fenetre.locator('input[type="search"]')).toBeVisible();   // A14 : la même fenêtre pour toutes les colonnes (recherche comprise)
   await expect(page.locator('[data-module="tresorerie"] select')).toHaveCount(0);
   const boite = await fenetre.boundingBox();
   expect(boite.y + boite.height, 'la liste tient dans la fenêtre du navigateur').toBeLessThanOrEqual(900);
@@ -270,15 +270,21 @@ test('T-PR3.31 filtre PAR : liste à cases (VIR, PREL, CB, CHQ, TRAITE, non rens
   expect(coupee, 'aucun parent ne coupe la liste').toBe(false);
   await capturer(page, 'T-PR3.31-filtre-par-liste-sombre');
   const avant = await rangees(page).count();
-  await fenetre.locator('label', { hasText: 'VIR' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'VIR' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
   await expect.poll(() => rangees(page).count()).toBeLessThan(avant);
   await expect(page.locator('tr[data-echeance]:not(:has([data-role="par"]:has-text("VIR")))')).toHaveCount(0);
-  expect(await page.locator('[data-role="pied"]').innerText()).toBe(pied);
+  // A14 (brief du 16/12) : la barre d'état donne les totaux des lignes AFFICHÉES ; « Totaux des lignes affichées ».
+  expect(await page.locator('[data-role="pied"]').innerText()).not.toBe(pied);
+  await expect(page.locator('[data-role="pied-titre"]')).toHaveText('Totaux des lignes affichées :');
 });
 test('T-PR3.31 filtre PAR : un filtre qui vide la liste garde l\'en-tête du tableau (on peut le retirer)', async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-role="entonnoir"]').click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'TRAITE' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « TRAITE », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'TRAITE' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
   await expect(page.locator('[data-etat="vide"]')).toContainText('Rien ici.');
   await expect(page.locator('thead th:visible')).toHaveCount(8);
   await expect(page.locator('[data-role="entonnoir"]')).toBeVisible();
@@ -459,14 +465,19 @@ test('T-PR3.40 boutons : « Excel » et « Imprimer » ne sont plus grisés depu
 test('T-PR3.41 filtre RÉGLÉ PAR visible : entonnoir et en-tête teinté, étiquette « Réglé par : VIR ✕ » retirable ; le filtre survit au changement d\'onglet et de bouton', async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-role="entonnoir"]').click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'VIR' }).locator('input').click();   // la liste se referme dès qu'une valeur est choisie (16/12/2026)
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'VIR' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
   await expect(page.locator('[data-role="entonnoir"]')).toHaveClass(/actif/);
+  if (await page.locator('[data-role="filtres-groupes"]').count() && !(await page.locator('[data-role="liste-filtres"]').count())) await page.locator('[data-role="filtres-groupes"]').click();   // A14 : pastilles regroupées en « N filtres ▾ » quand elles ne tiennent pas au bout de la rangée
   await expect(page.locator('[data-role="pastille-par"]')).toContainText('Réglé par : VIR');
   await expect(page.locator('th[data-colonne="par"]')).toHaveClass(/feuille-excel-th-filtre--actif/);
   await capturer(page, 'T-PR3.41-pastille-sombre');
   await page.locator('button[data-bouton="a_payer"]').click();
+  if (await page.locator('[data-role="filtres-groupes"]').count() && !(await page.locator('[data-role="liste-filtres"]').count())) await page.locator('[data-role="filtres-groupes"]').click();   // A14 : pastilles regroupées en « N filtres ▾ » quand elles ne tiennent pas au bout de la rangée
   await expect(page.locator('[data-role="pastille-par"]')).toBeVisible();
   await page.locator('button[data-mois="2026-09"]').click();
+  if (await page.locator('[data-role="filtres-groupes"]').count() && !(await page.locator('[data-role="liste-filtres"]').count())) await page.locator('[data-role="filtres-groupes"]').click();   // A14 : pastilles regroupées en « N filtres ▾ » quand elles ne tiennent pas au bout de la rangée
   await expect(page.locator('[data-role="pastille-par"]')).toBeVisible();
   await expect(page.locator('[data-role="entonnoir"]')).toHaveClass(/actif/);
   await page.locator('[data-role="pastille-par"]').click();
