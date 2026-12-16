@@ -7,6 +7,9 @@ import { positionApresGlissement, defilementApresZoom, estDoubleAppui, zoomApres
 
 const PAS = 0.25;
 const RENOUVELLEMENT_MS = 8 * 60 * 1000;
+// Décodeurs d'images en WebAssembly vendus avec pdf.js (même paquet, LISEZMOI.txt) : sans eux, les scans de photocopieur (CCITT, JBIG2) et les images JPEG 2000
+// sont sautés et la page reste blanche (16/12/2026). L'adresse finit par « / » : pdf.js y ajoute le nom du fichier (jbig2.wasm, openjpeg.wasm, qcms_bg.wasm).
+const DOSSIER_WASM = new URL('../../../assets/vendor/pdfjs/wasm/', import.meta.url).href;
 let promessePdfjs = null;
 
 /** Charge la bibliothèque vendue (une seule fois). */
@@ -68,7 +71,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       return;
     }
     if (!vivant || mon !== numero) return;
-    const tache = pdfjs.getDocument({ url });
+    const tache = pdfjs.getDocument({ url, wasmUrl: DOSSIER_WASM });
     let doc;
     try { doc = await tache.promise; } catch (e) {
       console.warn("PDF illisible", e?.name); // jamais le message : il peut contenir le lien signé
