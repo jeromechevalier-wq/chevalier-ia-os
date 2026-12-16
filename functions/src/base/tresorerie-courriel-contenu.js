@@ -4,7 +4,7 @@
 // (tresorerie-onglets.js : mêmes qualités et mêmes seuils que l'écran). Chaque ligne est dans UNE seule rubrique (règle « comptée une seule fois »).
 // L'e-mail contient TOUT, salaires compris (spec §10) : il ne part qu'à des personnes autorisées (tresorerie-courriel.js). Montants en euros, jamais de dollars. Un montant absent s'écrit « – montant à
 // confirmer » et n'entre dans aucun total. Aucune image distante, aucun script ; tout texte inséré est échappé.
-import { construireTableau, construireProchaines, sommeDelegation, JOURS_PROCHE, JOURS_TRAITE } from './tresorerie-onglets.js';
+import { construireTableau, construireProchaines, sommeDelegation, nbFactures, JOURS_PROCHE, JOURS_TRAITE } from './tresorerie-onglets.js';
 import { PHRASE_ROTATION_COURTE } from './tresorerie-sauvegarde-rotation.js';
 import { FORME_ID_DRIVE } from './tresorerie-sauvegarde-drive.js';
 
@@ -61,7 +61,6 @@ export function lignesSauvegarde(s) {
   return [{ texte: SAUVEGARDE_DEBUT, lien, lienTexte: SAUVEGARDE_LIEN }, { texte: `${SAUVEGARDE_DERNIERE}${jour}` }];
 }
 const somme = (lignes) => lignes.reduce((t, x) => t + (Number.isInteger(x.montant) ? x.montant : 0), 0);
-const nbFactures = (brutes) => new Set(brutes.map((x) => x.ligne_id ?? x.echeance_id)).size;
 
 /** Une ligne de l'écran → une ligne de l'e-mail (montant en valeur absolue, le côté se dit par un mot). */
 function ligneDeCourriel(x, aujourdhui, coteParDefaut) {
