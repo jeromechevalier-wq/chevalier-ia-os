@@ -3,6 +3,7 @@
 // Les cases à écrire sont jaune clair avec un crayon ; les cases calculées restent grises. Une donnée manquante s'écrit « – » suivi d'un ⓘ qui dit pourquoi.
 import { h, icone, dialogue, confirmer, toast, valeurManquante, vider } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
+import { moduleRetireAuCompte } from '../../os/comptes-maison.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { BULLES, bulleManquante, cleNom, dateCourte } from './logique.js';
 import {
@@ -201,7 +202,9 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     const bloque = (el) => { if (achats) { el.disabled = true; el.classList.remove('tresorerie-case-ecrire'); } return el; };
     const saisir = (cle, el) => { el.addEventListener('input', () => { c[cle] = el.type === 'checkbox' ? el.checked : el.value; if (cle === 'montant') c.montant = parseEuros(el.value); majPhrase(); majBouton(); }); return el; };
     return h('div', { class: 'tresorerie-panneau', dataset: { role: 'corriger' } },
-      achats ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-achats' } }, T.corrigerAchatsAide, ' ', h('a', { href: lien('achatsfactures/liste'), dataset: { role: 'lien-achats' } }, T.corrigerAchats)) : null,
+      // Achats retirés au compte (réservés au titulaire, `modules_jerome_seul`, 16/12/2026) : l'aide reste, sans lien vers un module que ce compte ne voit pas.
+      achats ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-achats' } }, T.corrigerAchatsAide,
+        ...(!moduleRetireAuCompte('achatsfactures') ? [' ', h('a', { href: lien('achatsfactures/liste'), dataset: { role: 'lien-achats' } }, T.corrigerAchats)] : [])) : null,
       e.nb_parts > 1 ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-parts' } }, T.partsDejaFaites) : null,
       rangee(T.montant, bloque(champEcrire(saisir('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', value: Number.isInteger(c.montant) ? eurosChamp(c.montant) : '', dataset: { role: 'saisie-montant' } }))))),
       rangee(T.numero, bloque(champEcrire(saisir('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, value: c.numero ?? '', dataset: { role: 'saisie-numero' } }))))),

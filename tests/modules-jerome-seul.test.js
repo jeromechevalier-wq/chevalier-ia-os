@@ -1,11 +1,12 @@
 // Modules réservés au titulaire (16/12/2026, PR A) : champ facultatif `modules_jerome_seul` de reglages_maison/ecran, logique pure de js/os/maison-modules.js.
-// Sans réseau ni émulateur, aucune adresse réelle. Le serveur (assistant, compteurs du menu) : tests/modules-jerome-seul-serveur.test.js ; le script : tests/modules-jerome-seul-script.test.js.
+// PR B (écran) : MJ7, MJ8, MJ15 ; parcours dans le navigateur : tests/e2e/modules-jerome-seul.spec.js. Sans réseau ni émulateur, aucune adresse réelle. Le serveur (assistant, compteurs du menu) : tests/modules-jerome-seul-serveur.test.js ; le script : tests/modules-jerome-seul-script.test.js.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   lireModulesJeromeSeul, modulesReservesEffectifs, sansModulesJeromeSeul, achatsReserves, MODULES_ACHATS, modulesDeLaMaison, moduleDeLaRoute,
 } from '../js/os/maison-modules.js';
 import { MODULES_DECLARES, GROUPES_MENU } from '../js/os/registre.js';
+import { remplirComptesMaison, viderComptesMaison, modulesReservesEcranBrut, modulesEcranBrut, definirModulesRetires, oublierModulesRetires, moduleRetireAuCompte } from '../js/os/comptes-maison.js';
 
 const TOUS = MODULES_DECLARES.map((d) => ({ id: d.id, ...(d.seulJerome ? { seulJerome: true } : {}), ...(d.surReglage ? { surReglage: true } : {}) }));
 const ids = (r) => r.modules.map((m) => m.id);
@@ -71,5 +72,53 @@ describe('MJ6 logique pure du réglage « modules_jerome_seul »', () => {
 
   test('MJ6 les cinq modules Achats sont ceux du groupe de menu « achats » du registre', () => {
     assert.deepEqual([...MODULES_ACHATS].sort(), [...GROUPES_MENU.find((g) => g.id === 'achats').modules].sort());
+  });
+});
+
+// ---------------------------------------------------------------- PR B (écran) : lecture du champ par l'écran et liens vers un module retiré
+
+describe('MJ7 écran : le champ « modules_jerome_seul » lu et copié comme modules_masques, vidé à la déconnexion', () => {
+  test('MJ7 copie (rien ne remonte vers le document lu), absent = undefined, vidé par viderComptesMaison', () => {
+    const fiche = { personnes: [], comptes_jerome_seul: ['titulaire@exemple.test'], modules: ['courrier', ...MODULES_ACHATS], modules_jerome_seul: [...MODULES_ACHATS] };
+    remplirComptesMaison(fiche);
+    const lu = modulesReservesEcranBrut();
+    assert.deepEqual(lu, MODULES_ACHATS);
+    lu.push('devis');
+    assert.deepEqual(modulesReservesEcranBrut(), MODULES_ACHATS, 'copie : la mémoire ne change pas');
+    assert.deepEqual(fiche.modules_jerome_seul, MODULES_ACHATS, 'le document lu ne change pas');
+    assert.deepEqual(modulesEcranBrut(), ['courrier', ...MODULES_ACHATS], 'le champ `modules` (lu par le Courrier) ne change pas');
+    viderComptesMaison();
+    assert.equal(modulesReservesEcranBrut(), undefined);
+    remplirComptesMaison({ personnes: [], modules_jerome_seul: null });
+    assert.equal(modulesReservesEcranBrut(), undefined, 'null = absent');
+    remplirComptesMaison({ personnes: [], modules_jerome_seul: 'achatsfactures' });
+    assert.equal(modulesReservesEcranBrut(), 'achatsfactures', 'mal formé : rendu tel quel, rangé par lireModulesJeromeSeul (rien de réservé)');
+    viderComptesMaison();
+  });
+
+  test('MJ15 champ `modules` absent : rien n’est retiré à l’écran, un avertissement', () => {
+    remplirComptesMaison({ personnes: [], modules_jerome_seul: [...MODULES_ACHATS] });
+    const r = lireModulesJeromeSeul(modulesReservesEcranBrut(), { modulesBrut: modulesEcranBrut() });
+    assert.deepEqual(r.reserves, []);
+    assert.equal(r.avertissements.length, 1);
+    const c = choix();
+    assert.equal(sansModulesJeromeSeul(c, { titulaire: false, reserves: r.reserves }), c);
+    viderComptesMaison();
+  });
+});
+
+describe('MJ8 liens d’un autre module vers un module retiré (js/os/comptes-maison.js)', () => {
+  test('MJ8 aucune session : rien n’est retiré ; liste posée : seuls ces modules ; oubli = rien', () => {
+    oublierModulesRetires();
+    assert.equal(moduleRetireAuCompte('achatsfactures'), false);
+    definirModulesRetires(modulesReservesEffectifs([...MODULES_ACHATS], ['tresorerie']));
+    assert.equal(moduleRetireAuCompte('achatsfactures'), true, 'réservé même s’il n’est pas allumé : jamais de lien vers lui');
+    assert.equal(moduleRetireAuCompte('tresorerie'), false);
+    assert.equal(moduleRetireAuCompte(null), false, 'route inconnue : le lien reste');
+    definirModulesRetires('achatsfactures');
+    assert.equal(moduleRetireAuCompte('achatsfactures'), false, 'pas une liste : rien');
+    definirModulesRetires(['achatsfactures']);
+    oublierModulesRetires();
+    assert.equal(moduleRetireAuCompte('achatsfactures'), false);
   });
 });
