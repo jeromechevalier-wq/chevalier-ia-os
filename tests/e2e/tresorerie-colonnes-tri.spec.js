@@ -64,6 +64,7 @@ test('D1 « Colonnes » est juste après « Filtres » ; sa fenêtre liste les 7
   await expect(boutonColonnes(page)).toHaveText('Colonnes');
   await expect(menuTri(page)).toHaveValue('classeur');   // par défaut : « Ordre du classeur »
   await expect(flecheTri(page)).toBeDisabled();   // pas de sens pour l'ordre du classeur
+  await expect(flecheTri(page)).toHaveAttribute('title', 'Pas de sens pour ce critère');
   await boutonColonnes(page).click();
   const lignes = dialogue(page).locator('.colonnes-ligne');
   expect(await textes(lignes.locator('label'))).toEqual(['FOURN. / CLIENT (toujours affichée)', 'N° FACTURE', 'DATE', 'MONTANT TTC', 'ÉCHÉANCE', 'ÉTAT', 'RÉGLÉ PAR']);
@@ -264,4 +265,89 @@ test('D2 un filtre posé sur une colonne qu\'on cache reste actif ; la fenêtre 
   await expect(th(page, 'par')).toHaveCount(0);
   await expect(ecran(page).locator('[data-role="pastille-par"]')).toBeVisible();
   expect((await noms(page)).length).toBe(filtrees);
+});
+
+test('D2 RÉGLÉ PAR cachée › « Filtres » › RÉGLÉ PAR : la fenêtre s\'ouvre sous « Filtres » et filtre ; Échap la referme', async ({ page }) => {
+  await ouvrir(page);
+  await cacher(page, 'RÉGLÉ PAR');
+  const avant = (await noms(page)).length;
+  await ecran(page).locator('[data-action="filtres"]').click();
+  await page.locator('#menu-filtres [role="menuitem"]').filter({ hasText: 'RÉGLÉ PAR' }).click();
+  const fen = page.locator('[data-role="fenetre-colonne"]');
+  await expect(fen).toBeVisible();
+  const bouton = await ecran(page).locator('[data-action="filtres"]').boundingBox();
+  const boite = await fen.boundingBox();
+  expect(Math.abs(boite.y - (bouton.y + bouton.height))).toBeLessThanOrEqual(2);   // juste sous le bouton « Filtres »
+  await capturer(page, 'D2-filtre-colonne-cachee');
+  await page.keyboard.press('Escape');
+  await expect(fen).toHaveCount(0);
+  await expect(ecran(page).locator('[data-action="filtres"]')).toBeFocused();
+  await ecran(page).locator('[data-action="filtres"]').click();
+  await page.locator('#menu-filtres [role="menuitem"]').filter({ hasText: 'RÉGLÉ PAR' }).click();
+  await fen.locator('[data-role="tout-selectionner"]').uncheck();
+  await fen.locator('label', { hasText: 'VIR' }).locator('input').check();
+  await fen.locator('[data-role="ok-filtre-colonne"]').click();
+  await expect(fen).toHaveCount(0);
+  await expect(ecran(page).locator('[data-role="pastille-par"]')).toBeVisible();
+  expect((await noms(page)).length).toBeLessThan(avant);
+  await expect(th(page, 'par')).toHaveCount(0);
+});
+
+test('D1 l\'ordre des colonnes : ÉCHÉANCE montée avant DATE change l\'ordre des titres et des cases ; la colonne des noms reste la première', async ({ page }) => {
+  await ouvrir(page);
+  await boutonColonnes(page).click();
+  const echeance = dialogue(page).locator('.colonnes-ligne[data-colonne="echeance"]');
+  await echeance.locator('[data-action="monter-colonne"]').click();
+  await echeance.locator('[data-action="monter-colonne"]').click();
+  await dialogue(page).getByRole('button', { name: 'Appliquer' }).click();
+  const titres = await ecran(page).locator('thead th[data-colonne]').evaluateAll((els) => els.filter((e) => getComputedStyle(e).display !== 'none').map((e) => e.dataset.colonne));
+  expect(titres).toEqual(['nom', 'numero', 'echeance', 'date', 'montant', 'etatRegle', 'par']);
+  const cases = await ecran(page).locator('tr[data-echeance]').first().evaluate((tr) => [...tr.cells].filter((c) => getComputedStyle(c).display !== 'none' && c.dataset.role !== 'numero-ligne').map((c) => c.dataset.role));
+  expect(cases).toEqual(['nom', 'numero', 'echeance', 'date', 'montant', 'etat', 'par']);
+});
+
+test('D1 cas vide : une vue sans ligne garde « Colonnes » et « Trier par » utilisables', async ({ page }) => {
+  await ouvrir(page, { lignes: [{ ...(await import('./_tresorerie-faux.js')).ligne({ nom: 'Société A', date_echeance: '2026-12-20', date_saisie: '2026-12-20' }) }] });
+  await choisirVue(page, 'À payer en retard');
+  await expect(ecran(page).locator('[data-etat="vide"]')).toContainText('Rien ici.');
+  await expect(boutonColonnes(page)).toBeEnabled();
+  await expect(menuTri(page)).toBeEnabled();
+  await trierPar(page, 'Échéance');
+  await expect(sousTitre(page)).toContainText('trié par Échéance ↑');
+  await cacher(page, 'DATE');
+  await expect(th(page, 'date')).toHaveCount(0);
+  await expect(th(page, 'nom')).toHaveCount(1);
+});
+
+test('D3 colonnes choisies : elles ne s\'affichent jamais un instant au premier dessin (préférences attendues)', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.__vuPar = false;
+    new MutationObserver(() => { if (document.querySelector('[data-module="tresorerie"] th[data-colonne="par"]')) window.__vuPar = true; }).observe(document, { subtree: true, childList: true });
+  });
+  await ouvrir(page, {}, { preferences: { preferences: [{ genre: 'colonnes', type_liste: 'tresorerie', cle: 'defaut', contenu: { colonnes: ['nom', 'numero', 'date', 'montant', 'echeance', 'etatRegle'], connues: ['nom', 'numero', 'date', 'montant', 'echeance', 'etatRegle', 'par'] } }] } });
+  await expect(th(page, 'par')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__vuPar)).toBe(false);
+});
+
+test('D2 trois filtres posés (1280 px) : les pastilles prennent toute la largeur sous la barre, la barre et la feuille ne bougent pas', async ({ page }) => {
+  await ouvrir(page);
+  const barre = ecran(page).locator('.tresorerie-barre');
+  const avant = await barre.boundingBox();
+  const cadre = await ecran(page).locator('[data-role="feuille-cadre"]').boundingBox();
+  const fen = page.locator('[data-role="fenetre-colonne"]');
+  for (const id of ['par', 'nom', 'etatRegle']) {
+    await th(page, id).locator('.feuille-excel-filtre').click();
+    await fen.locator('[data-role="valeur-colonne"]').first().uncheck();
+    await fen.locator('[data-role="ok-filtre-colonne"]').click();
+    await expect(fen).toHaveCount(0);
+  }
+  await trierPar(page, 'Échéance');
+  await expect(ecran(page).locator('[data-action="filtres"] .compteur-filtres')).toHaveText('3');
+  const apres = await barre.boundingBox();
+  expect(Math.abs(apres.height - avant.height)).toBeLessThanOrEqual(0.5);
+  const cadreApres = await ecran(page).locator('[data-role="feuille-cadre"]').boundingBox();
+  expect(Math.abs(cadreApres.y - cadre.y)).toBeLessThanOrEqual(0.5);
+  const zone = await ecran(page).locator('[data-role="zone-pastilles"]').boundingBox();
+  expect(Math.abs(zone.width - apres.width)).toBeLessThanOrEqual(1);   // la ligne des pastilles a toute la largeur de la barre
+  await capturer(page, 'D2-trois-filtres-1280');
 });

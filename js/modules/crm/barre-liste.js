@@ -138,6 +138,8 @@ export function boutonColonnes({ auClic }) {
  * classeur ») : la flèche est grisée. `surChangement({ critere, sens })` est appelé quand on choisit un critère ou quand on inverse.
  * Renvoie { element, maj(options, valeur, sens) } : `maj` remet le menu à l'état réel (après un clic de colonne, par exemple).
  */
+/** La bulle de la flèche grisée d'un critère sans sens (« Ordre du classeur »). */
+export const SANS_SENS = 'Pas de sens pour ce critère';
 export function selecteurTri({ options, valeur, sens, surChangement }) {
   let etat = { critere: valeur, sens };
   let courantes = options;
@@ -158,7 +160,9 @@ export function selecteurTri({ options, valeur, sens, surChangement }) {
     fleche.title = `Sens du tri : ${texte}`;
     fleche.dataset.sens = sensActuel;
     remplir(fleche, icone(sensActuel === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 16 }));
-    fleche.disabled = Boolean(courantes.find((o) => o.id === critere)?.sansSens);
+    const sansSens = Boolean(courantes.find((o) => o.id === critere)?.sansSens);
+    fleche.disabled = sansSens;
+    if (sansSens) { fleche.title = SANS_SENS; fleche.setAttribute('aria-label', SANS_SENS); }
   }
   maj(options, valeur, sens);
   return { element: h('div', { class: 'selecteur-tri' }, menu, fleche), maj };

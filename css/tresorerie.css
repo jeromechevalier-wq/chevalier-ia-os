@@ -47,12 +47,13 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-tete .tresorerie-sous-titre { margin: var(--esp-1) 0 0; }
 .tresorerie-tete .tresorerie-sous-titre .valeur-manquante { color: inherit; }
 .tresorerie-tete .page-actions .bouton[aria-busy="true"] { opacity: .6; cursor: progress; }
-.tresorerie-barre > .barre-filtres { flex: 1 1 auto; }
-/* PR D2 : « Trier par » (à droite) reste sur la même ligne que la recherche, « Filtres » et « Colonnes » : la barre ne passe jamais à la ligne (sinon la feuille bougerait quand des pastilles
-   apparaissent) ; c'est la ligne des pastilles qui rétrécit (elles se regroupent en « N filtres ▾ »). */
-.tresorerie-barre { flex-wrap: nowrap; }
-.tresorerie-barre > .barre-filtres { min-width: 0; }
-.tresorerie-barre > .selecteur-tri { flex: none; }
+/* PR D2 (relecture Fable) : la barre est une grille. 1re ligne : recherche, « Filtres », « Colonnes » à gauche, le menu de tri à droite ; 2e ligne : les pastilles et la légende sur TOUTE la
+   largeur (elles ne se serrent pas sous la recherche). La barre ne change jamais de hauteur : la feuille ne bouge pas quand des pastilles apparaissent. */
+.tresorerie-barre { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--esp-4); align-items: start; }
+.tresorerie-barre > .barre-filtres { display: contents; }
+.tresorerie-barre .barre-filtres-ligne { grid-column: 1; grid-row: 1; min-width: 0; }
+.tresorerie-barre > .selecteur-tri { grid-column: 2; grid-row: 1; }
+.tresorerie-barre .tresorerie-zone-pastilles { grid-column: 1 / -1; grid-row: 2; min-width: 0; }
 /* La ligne sous la recherche : les pastilles des filtres de colonne à gauche, la légende des couleurs ; hauteur FIXE (celle d'une pastille), qu'il y ait des filtres ou non. */
 .tresorerie-zone-pastilles { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--esp-4); min-height: 34px; margin-top: var(--esp-2); }
 .tresorerie-zone-pastilles > .tresorerie-pastilles { flex: 0 1 auto; }

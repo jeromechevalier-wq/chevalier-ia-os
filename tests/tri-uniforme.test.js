@@ -133,7 +133,7 @@ describe('3 ordre : accents, valeurs vides en dernier, sens, stabilité', () => 
 describe('6 un seul composant, le même vocabulaire', () => {
   const source = (f) => readFileSync(new URL(`../js/modules/${f}`, import.meta.url), 'utf8');
   test('6 les quatre écrans utilisent selecteurTri et aucun ne reconstruit son propre menu « Trier par »', () => {
-    for (const f of ['crm/affaires.js', 'crm/personnes.js', 'crm/organisations.js', 'projets/projets.js']) {
+    for (const f of ['crm/affaires.js', 'crm/personnes.js', 'crm/organisations.js', 'projets/projets.js', 'tresorerie/ecran-tableau.js']) {   // PR Trésorerie D2 : l'Échéancier aussi
       assert.match(source(f), /selecteurTri\(\{/, f);
       assert.doesNotMatch(source(f), /Trier par/, f);
     }

@@ -197,7 +197,8 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
     /** Pose (ou retire, avec null) la vue de la personne affichée. */
     activer: (vue) => { active = vue ?? null; },
     ecouter: (f) => { ecouteur = typeof f === 'function' ? f : () => {}; },
-    charger: (forcer = false) => { void charger(forcer); }, enregistrerNouvelle, retirer,
+    /** Lance la lecture ; rend sa promesse (jamais rejetée : vrai si lue), qu'un écran peut attendre un court moment avant son premier dessin (PR Trésorerie D2). */
+    charger: (forcer = false) => charger(forcer), enregistrerNouvelle, retirer,
     arreter: () => { vivant = false; },
     /** PERF1 · P1 : ce qui a été lu (pour l'instantané de l'écran), ou null tant que la lecture n'a pas réussi. */
     instantane: () => (lecture === 'ok' ? { choixListe, parVue, brut, vues } : null),

@@ -12,7 +12,7 @@
 // recherche puis les filtres de colonne s'ajoutent ensuite. Pastilles « Fourn. / client : Société A ✕ » sous la recherche (regroupées en « N filtres ▾ » quand elles ne tiennent plus sur la
 // ligne), totaux de la barre d'état sur les lignes affichées. Vue, mois, recherche, filtres et tri restent le temps de la session (etat.js), jamais sur le disque.
 // PR D2 (16/12/2026, dessin « écran complet ») : « Colonnes » (bouton commun des listes à vues, choix gardé PAR PERSONNE par la porte, la colonne des noms jamais cachable ; l'export Excel,
-// fait par le serveur, garde toutes les colonnes ; l'impression montre ce qu'on voit) et « Trier par : <critère> » (menu commun `selecteurTri`, le MÊME tri que le ▾ de chaque colonne).
+// fait par le serveur, garde toutes les colonnes ; l'impression montre ce qu'on voit) et le menu de tri de la barre (menu commun `selecteurTri`, le MÊME tri que le ▾ de chaque colonne).
 import { h, icone, iconeInfo, ouvrirMenu, remplir, vider, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { verifierAcces } from '../../os/acces-base.js';
@@ -54,6 +54,8 @@ const LARGEURS = Object.freeze({ nom: '170px', numero: '18%', date: '11%', monta
 const MINIMUMS = Object.freeze({ nom: 170, numero: 120, date: 76, montant: 104, echeance: 150, etatRegle: 140, etat: 110, regleLe: 76, par: 76 });
 /** Marge gardée sous la fenêtre de la feuille (pixels) quand sa hauteur est calculée pour que les onglets et la barre d'état restent visibles. Hauteur minimale du cadre : quelques lignes. */
 const MARGE_BAS = 16;
+/** PR D2 : le premier dessin attend les colonnes choisies au plus ce temps (millisecondes) ; au-delà, colonnes par défaut puis redessin quand elles arrivent. */
+const ATTENTE_PREFERENCES = 400;
 const HAUTEUR_MIN_CADRE = 220;
 
 /** Un mot qui garde TOUJOURS la largeur de sa version en gras (css/tresorerie.css, `.tresorerie-mot-fixe::after`) : un bouton ou un onglet choisi ne s'élargit jamais. */
@@ -105,7 +107,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   const boutonFiltres = filtresBouton.element;
   boutonFiltres.setAttribute('aria-haspopup', 'menu');
   const zonePastilles = h('div', { class: 'tresorerie-zone-pastilles', dataset: { role: 'zone-pastilles' } });
-  // « Trier par : <critère> » + flèche du sens (composant commun) : il écrit le même `tri` que le ▾ des colonnes ; il est remis à l'état réel à chaque dessin (un tri par un ▾ le met à jour).
+  // Le menu de tri de la barre + flèche du sens (composant commun) : il écrit le même `tri` que le ▾ des colonnes ; il est remis à l'état réel à chaque dessin (un tri par un ▾ le met à jour).
   const choixTri = selecteurTri({ options: OPTIONS_TRI, valeur: critereDuTri(lireEtat().tri), sens: lireEtat().tri?.sens ?? 'asc',
     surChangement: (t) => { poserEtat({ tri: triDuCritere(t) }); fenetreColonne = null; dessiner(); } });
   const barre = barreListe({
@@ -330,8 +332,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     });
     fenetreColonne = { id, element };
     dessiner();
-    element.querySelector('[data-role="recherche-colonne"]')?.focus({ preventScroll: true });   // le clavier est dans la fenêtre (Échap la referme)
     placerFenetre();
+    element.querySelector('[data-role="recherche-colonne"]')?.focus({ preventScroll: true });   // le clavier est dans la fenêtre (Échap la referme)
   }
 
   function dessinerTableau(lignes) {
@@ -449,7 +451,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     if (!vivant || !reponse) { majSousTitre([]); return; }
     barre.element.hidden = false;
     const { tri } = lireEtat();
-    choixTri.maj(OPTIONS_TRI, critereDuTri(tri), tri?.sens ?? 'asc');   // un tri posé par un ▾ (ou une de « Mes vues ») met « Trier par » à jour
+    choixTri.maj(OPTIONS_TRI, critereDuTri(tri), tri?.sens ?? 'asc');   // un tri posé par un ▾ (ou une de « Mes vues ») met le menu de tri à jour
     fichier.majNom(reponse.aujourdhui);
     if (barre.champ.value !== (lireEtat().recherche ?? '')) barre.champ.value = lireEtat().recherche ?? '';
     const lignes = lignesVisibles();
@@ -533,12 +535,16 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     fenetreColonne = null;
     listeFiltresOuverte = false;
     dessiner();
-    if (id) corps.querySelector(`th[data-colonne="${id}"] .feuille-excel-filtre`)?.focus();
+    if (id) (corps.querySelector(`th[data-colonne="${id}"] .feuille-excel-filtre`) ?? boutonFiltres).focus();   // colonne cachée : le clavier revient sur « Filtres »
   }
   /** La fenêtre ▾ flotte sous son titre (position fixe : jamais coupée par le cadre qui défile) ; replacée à chaque dessin et quand la page ou le cadre défile. */
+  // PR D2 : la colonne peut être cachée (« Colonnes ») tout en restant filtrable par « Filtres » : sa fenêtre n'a alors pas de titre où se poser ; elle flotte sous le bouton « Filtres ».
   function placerFenetre() {
     if (!fenetreColonne) return;
-    placerSousTitre(fenetreColonne.element, fenetreColonne.element.closest('th'));
+    const { element } = fenetreColonne;
+    const titreColonne = element.closest('th');
+    if (!titreColonne && !element.isConnected) corps.append(element);
+    placerSousTitre(element, titreColonne ?? boutonFiltres);
   }
   function centrerOnglet() {
     const actif = corps.querySelector('.tresorerie-onglet.actif');
@@ -587,7 +593,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   // ————— La lecture —————
-  async function lire(reprise = false) {
+  /** `attente` (première lecture seulement) : les colonnes choisies, lues en même temps, attendues un court moment avant le premier dessin (une colonne cachée ne s'affiche pas un instant). */
+  async function lire(reprise = false, attente = null) {
     const n = ++numero;
     const { mois } = lireEtat();
     const v = vueCourante();
@@ -595,6 +602,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     try {
       // Le mois part aussi pour une vue « tous les mois » : ses lignes n'en dépendent pas, mais le montant des deux vues du mois (dans la liste) est celui du mois affiché.
       const rep = await donnees.lireTableau({ mois, vue: v.serveur });
+      if (attente) await attente;
       if (!vivant || n !== numero) return;
       reponse = rep;
       fenetreColonne = null;   // de nouvelles données : la fenêtre ▾ ne reste pas ouverte
@@ -622,8 +630,9 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     // « + Ajouter ▾ » lit la base dès le clic : inactif tant que l'accès n'est pas vérifié (D1 : un clic pendant le chargement donnait « Impossible de lire les factures »).
     ajouter.activer(etat === 'connecte');
     if (etat !== 'connecte') { reponse = null; barre.element.hidden = true; majSousTitre([]); dessinerAcces(corps, etat, demarrer); return; }
-    prefs.charger();   // « Mes vues » : lecture facultative, la liste ne l'attend pas
-    await lire();
+    // « Colonnes » et « Mes vues » : lecture facultative, lancée en même temps que le tableau ; le premier dessin l'attend au plus ATTENTE_PREFERENCES ms (ensuite, la liste ne l'attend pas).
+    const preferences = prefs.charger();
+    await lire(false, Promise.race([preferences, new Promise((fin) => { setTimeout(fin, ATTENTE_PREFERENCES); })]));
     lireDoublons();   // T2 : après le tableau, sans le retarder
   }
 
