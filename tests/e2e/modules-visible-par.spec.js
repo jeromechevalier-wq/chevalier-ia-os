@@ -1,4 +1,4 @@
-// « Visible par : Moi seul / Tout le monde » (D11, 17/12/2026) : Réglages › Modules actifs, vue CATALOGUE du titulaire dans la maison d'un client ; interrupteur à gauche,
+// « Visible par : Personne / Moi seul / Tout le monde » (D11, 17/12/2026 ; trois cases le même jour) : Réglages › Modules actifs, vue CATALOGUE du titulaire dans la maison d'un client ; interrupteur à gauche,
 // colonne « Visible par », lecture seule. La valeur vient du champ existant `modules_jerome_seul` de reglages_maison/ecran (aucun nouveau champ ; le retrait du menu, de l'accueil et
 // des adresses pour un compte non titulaire est déjà verrouillé par tests/e2e/modules-jerome-seul.spec.js, MJ1 à MJ5). Un test par critère (le nom commence par son numéro).
 // Comptes des parcours (outils.js) : JEROME = titulaire (comptes_jerome_seul) ; CHARLES = un autre compte de la maison. Format ordinateur seulement. Données inventées.
@@ -12,6 +12,7 @@ const DOSSIER = fileURLToPath(new URL('./captures/modules-visible-par/', import.
 const HOTE = new URL(FIRESTORE).host;
 const ACHATS = ['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles'];
 // Courrier et Achats allumés pour tout le monde, Trésorerie allumée pour le titulaire seul (« Moi seul »), le CRM éteint.
+const AIDE = 'Visible par : « Personne » retire le module du menu de tout le monde, toi compris (il continue de tourner) ; « Moi seul » le garde dans ton menu seulement ; « Tout le monde » : tous les comptes le voient. Ces réglages se changent par l’administrateur.';
 const MAISON = { modules: ['courrier', 'tresorerie', ...ACHATS], modules_jerome_seul: ['tresorerie'] };
 const semer = (champs) => semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, ...champs } });
 const ligne = (page, id) => page.locator(`.reglages-module-ligne[data-module="${id}"]`);
@@ -25,17 +26,17 @@ async function capturer(page, nom, { menu = false } = {}) {
 
 test.beforeEach(async ({ page }) => { await page.setViewportSize({ width: 1180, height: 900 }); });
 
-async function ouvrirCatalogue(page) {
-  await semer(MAISON);
+async function ouvrirCatalogue(page, maison = MAISON) {
+  await semer(maison);
   await poserFauxCourrier(page);
   await connecter(page, JEROME, { attendreAccueil: false, route: 'reglages/modules' });
   await expect(page.locator('[data-reglages="espace:modules"]')).toBeVisible();
   await expect(page.locator('[data-role="modules-catalogue"]')).toBeVisible();
 }
 
-test('VP1 catalogue du titulaire : en-têtes « Allumé | Module | Visible par », interrupteur à gauche en lecture seule, choix « Moi seul » / « Tout le monde »', async ({ page }) => {
+test('VP1 catalogue du titulaire : en-têtes « Allumé | Module | Visible par », interrupteur à gauche en lecture seule, choix « Personne » / « Moi seul » / « Tout le monde »', async ({ page }) => {
   await ouvrirCatalogue(page);
-  await expect(page.locator('[data-role="modules-visible-par-aide"]')).toHaveText('Visible par : “Moi seul” garde le module dans ton menu seulement ; les autres comptes ne le voient pas.');
+  await expect(page.locator('[data-role="modules-visible-par-aide"]')).toHaveText(AIDE);
   await expect(page.locator('.reglages-modules-entetes > span')).toHaveText(['Allumé', 'Module', 'Visible par']);
   // Interrupteur : le PREMIER élément de la ligne, désactivé, avec son libellé accessible, et le mot écrit à côté.
   for (const [id, allume] of [['courrier', true], ['tresorerie', true], ['achats', true], ['crm', false]]) {
@@ -57,6 +58,7 @@ test('VP1 catalogue du titulaire : en-têtes « Allumé | Module | Visible par �
   await expect(visible('courrier').locator('.bascule-vue.actif')).toHaveText('Tout le monde');
   await expect(visible('achats')).toHaveAttribute('data-valeur', 'tous');
   await expect(visible('courrier').locator('[role="img"]')).toHaveAttribute('aria-label', 'Visible par : tout le monde');
+  await expect(visible('courrier').locator('.bascule-vue')).toHaveText(['Personne', 'Moi seul', 'Tout le monde']);
   // Lecture seule : aucun bouton ni case dans la colonne « Visible par ».
   await expect(page.locator('[data-role="visible-par"] button, [data-role="visible-par"] input')).toHaveCount(0);
   await expect(page.locator('#reglages-modules button:not([data-interrupteur]), #reglages-modules input')).toHaveCount(0);
@@ -116,3 +118,36 @@ test('VP5 titulaire : le module « Moi seul » reste dans son menu, comme avant'
   await expect(page.locator('.coquille')).toBeVisible();
   await expect(page.locator('.menu .menu-entree[data-chemin^="tresorerie"]')).not.toHaveCount(0);
 });
+
+// VP6 (trois cases) : Courrier caché (`modules_masques` : « Personne »), Trésorerie réservée (« Moi seul »), Achats normal (« Tout le monde »). Le module caché reste listé
+// dans le catalogue du titulaire, allumé, mais il est hors de son menu.
+const MAISON_VP6 = { ...MAISON, modules_masques: ['courrier'] };
+
+for (const theme of ['clair', 'sombre']) {
+  test(`VP6 trois cases en ${theme} : un module caché (« Personne »), un réservé (« Moi seul »), un normal (« Tout le monde »)`, async ({ page }) => {
+    await ouvrirCatalogue(page, MAISON_VP6);
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await expect(page.locator('[data-role="modules-visible-par-aide"]')).toHaveText(AIDE);
+    const visible = (id) => ligne(page, id).locator('[data-role="visible-par"]');
+    // le module caché reste listé, allumé
+    await expect(ligne(page, 'courrier')).toHaveCount(1);
+    await expect(ligne(page, 'courrier')).toHaveAttribute('data-etat', 'allume');
+    for (const [id, valeur, mot] of [['courrier', 'personne', 'Personne'], ['tresorerie', 'moi', 'Moi seul'], ['achats', 'tous', 'Tout le monde']]) {
+      await expect(visible(id)).toHaveAttribute('data-valeur', valeur);
+      await expect(visible(id).locator('.bascule-vue')).toHaveText(['Personne', 'Moi seul', 'Tout le monde']);
+      await expect(visible(id).locator('.bascule-vue.actif')).toHaveCount(1);
+      await expect(visible(id).locator('.bascule-vue.actif')).toHaveText(mot);
+      const actif = visible(id).locator('.bascule-vue.actif');
+      await expect(actif.locator('svg')).toHaveCount(1); // la coche accompagne la couleur
+      const [texte, fond] = await actif.evaluate((e) => { const st = getComputedStyle(e); return [st.color, st.backgroundColor]; });
+      expect(texte).not.toBe(fond);
+    }
+    await expect(visible('courrier').locator('[role="img"]')).toHaveAttribute('aria-label', 'Visible par : personne');
+    // lecture seule
+    await expect(page.locator('[data-role="visible-par"] button, [data-role="visible-par"] input')).toHaveCount(0);
+    // le module caché n'est pas dans le menu du titulaire ; le module réservé, si
+    await expect(page.locator('.menu .menu-entree[data-chemin^="courrier"]')).toHaveCount(0);
+    await expect(page.locator('.menu .menu-entree[data-chemin^="tresorerie"]')).not.toHaveCount(0);
+    await page.locator('#reglages-modules').screenshot({ path: `${DOSSIER}VP6-trois-cases-${theme}.png`, animations: 'disabled' });
+  });
+}
