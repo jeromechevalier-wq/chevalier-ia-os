@@ -131,12 +131,53 @@ test('T-PR3.26 tableau : les parts d\'une facture : « 1 sur 3 » sous le numér
   await ouvrir(page, { lignes: [...LIGNES(), ...parts] });
   await expect(page.locator('[data-role="parts"]')).toHaveText(['1 sur 3', '2 sur 3', '3 sur 3']);
 });
-test('T-PR3.26 tableau : un nom répété n\'est écrit que sur la première ligne de la société', async ({ page }) => {
+// 17/12/2026 : le nom répété n'est plus une case vide : il s'écrit en gris clair (classe « tresorerie-nom-repete ») ; la première ligne de la société garde le nom normal.
+test('T-PR3.26 tableau : un nom répété (casse comprise) est marqué « répété » sur les lignes suivantes, la première ligne de la société garde le nom normal', async ({ page }) => {
   const deux = [ligne({ nom: 'Société Z', numero: 'Z-1', date_echeance: '2026-12-21', date_saisie: '2026-12-21' }), ligne({ nom: 'société z', numero: 'Z-2', date_echeance: '2026-12-22', date_saisie: '2026-12-22' })];
   await ouvrir(page, { lignes: deux });
   expect(await noms(page)).toEqual(['Z-1', 'Z-2']);
-  await expect(page.locator('td[data-role="nom"] .tresorerie-nom-texte')).toHaveCount(1);
+  await expect(page.locator('td[data-role="nom"] .tresorerie-nom-texte')).toHaveCount(2);
+  await expect(page.locator('td.tresorerie-nom-repete')).toHaveCount(1);
+  await expect(ligneDe(page, 'Z-1').locator('td[data-role="nom"]')).not.toHaveClass(/tresorerie-nom-repete/);
+  await expect(ligneDe(page, 'Z-2').locator('td[data-role="nom"]')).toHaveClass(/tresorerie-nom-repete/);
 });
+
+// ————— NG1 (17/12/2026, décision du fondateur) : le nom de la société répété s'écrit en gris clair, toujours cliquable —————
+for (const theme of ['clair', 'sombre']) {
+  test(`NG1 (${theme}) deux lignes de la même société à la suite : la seconde montre le nom en gris (classe des noms répétés, contraste ≥ 4,5:1), garde ⚠ urgent, et un clic ouvre SA facture`, async ({ page }) => {
+    const lignes = [
+      ligne({ nom: 'Société G', numero: 'G-1', date_echeance: '2026-12-21', date_saisie: '2026-12-21', montant_signe: -30000 }),
+      ligne({ nom: 'Société G', numero: 'G-2', date_echeance: '2026-12-22', date_saisie: '2026-12-22', montant_signe: -20000, urgent: true }),
+    ];
+    await page.emulateMedia({ colorScheme: theme === 'sombre' ? 'dark' : 'light' });
+    await ouvrir(page, { lignes });
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+    await attendreCalme(page);
+    const premiere = ligneDe(page, 'G-1').locator('td[data-role="nom"]');
+    const seconde = ligneDe(page, 'G-2').locator('td[data-role="nom"]');
+    await expect(premiere).not.toHaveClass(/tresorerie-nom-repete/);
+    await expect(seconde).toHaveClass(/tresorerie-nom-repete/);
+    const lien = seconde.locator('button[data-role="lien-societe"]');
+    await expect(lien).toHaveText('Société G');
+    await expect(lien).toHaveAttribute('title', 'Société G');
+    await expect(lien).toHaveClass(/tresorerie-lien/);
+    await expect(seconde.locator('[data-role="urgent"]')).toHaveCount(1);   // le signe urgent reste dans la case du nom
+    await expect(ligneDe(page, 'G-2').locator('td[data-role="numero"] [data-role="urgent"]')).toHaveCount(0);   // et n'est plus doublé dans la case du n°
+    // Gris : une autre couleur que le nom de la première ligne, lisible (≥ 4,5:1 sur le fond réel de la case).
+    const couleur = (loc) => loc.locator('button[data-role="lien-societe"]').evaluate((b) => getComputedStyle(b).color);
+    expect(await couleur(seconde)).not.toBe(await couleur(premiere));
+    const idG2 = await ligneDe(page, 'G-2').getAttribute('data-echeance');
+    const contraste = await contrasteDe(page, `tr[data-echeance="${idG2}"] td[data-role="nom"] button[data-role="lien-societe"]`);
+    expect(contraste, 'contraste du nom répété').toBeGreaterThanOrEqual(4.5);
+    await capturer(page, `NG1-nom-repete-gris-${theme}`);
+    await lien.click();
+    const fen = page.locator('.dialogue-tresorerie');
+    await expect(fen.getByRole('heading', { name: 'Modifier une facture' })).toBeVisible();
+    await expect(fen.locator('[data-role="choix-facture"] input:checked')).toHaveValue(idG2);
+    await expect(fen.locator('[data-role="apercu"]')).toContainText('200,00');
+  });
+}
 
 // ————— T-PR3.27 onglets —————
 test('T-PR3.27 onglets : de janvier 2026 au dernier mois, onglet courant repéré ; un mois passé montre l\'impayée en gris IMPAYÉ avec « 76 j » ; l\'onglet cliqué est visible ; la bande défile seule', async ({ page }) => {
