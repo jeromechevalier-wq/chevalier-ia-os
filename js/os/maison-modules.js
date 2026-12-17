@@ -172,3 +172,21 @@ export function sansModulesJeromeSeul(choix, { titulaire = false, reserves = [],
   }
   return { ...choix, modules, accueil };
 }
+
+/**
+ * « Visible par » d'une ligne de Réglages › Modules actifs (D11, 17/12/2026, vue catalogue du titulaire), lu dans `modules_jerome_seul` (le réglage qui retire déjà le module
+ * à un compte non titulaire : sansModulesJeromeSeul). `ids` = modules de la ligne (un bloc comme Achats en a plusieurs) ; `actifs` = modules allumés ; `effectifs` = sortie de
+ * modulesReservesEffectifs. Rend { valeur, reserves } : 'moi' (tous ses modules allumés sont réservés), 'tous' (aucun, ou ligne éteinte), 'partie' (une partie seulement) ;
+ * `reserves` = noms des modules réservés de la ligne. Lecture seule : rien n'est écrit depuis l'écran.
+ */
+/** Modules « Moi seul » EFFECTIFS (réservés au titulaire, et ceux qui en dépendent parmi `actifs`), lus dans `modules_jerome_seul` : raccourci pour l'écran Modules actifs. */
+export function modulesTitulaireSeulEffectifs(brut, { modulesBrut, actifs = [] } = {}) {
+  return modulesReservesEffectifs(lireModulesJeromeSeul(brut, { modulesBrut }).reserves, actifs);
+}
+
+export function visibiliteDesModules(ids = [], { actifs = [], effectifs = [] } = {}) {
+  const allumes = ids.filter((id) => actifs.includes(id));
+  const reserves = allumes.filter((id) => effectifs.includes(id));
+  const valeur = !reserves.length ? 'tous' : (reserves.length === allumes.length ? 'moi' : 'partie');
+  return { valeur, reserves: reserves.map((id) => moduleDeclare(id)?.nom ?? id) };
+}

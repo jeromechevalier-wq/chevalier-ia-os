@@ -20,8 +20,8 @@ import { nomEspaceRacine, maisonNeutre, logoMaison, identiteMaisonModifiable } f
 import { sectionMonEspaceMaison } from './mon-espace-maison.js';
 import { identiteLegaleVisible } from './identite-legale.js';
 import { carteIdentiteLegale } from './identite-legale-ecran.js';
-import { modulesEcranBrut, modulesMasquesEcranBrut } from './comptes-maison.js';
-import { lireModulesMaison, lireModulesMasques } from './maison-modules.js';
+import { modulesEcranBrut, modulesMasquesEcranBrut, modulesReservesEcranBrut } from './comptes-maison.js';
+import { lireModulesMaison, lireModulesMasques, modulesTitulaireSeulEffectifs, visibiliteDesModules } from './maison-modules.js';
 import { defauts as defautsAccueil, apresClic } from './village-preferences-logique.js';
 import { estServeurTest } from './serveur.js';
 import { reglagesDesModules, sectionsEspaceVisibles, interrupteursDuClient, interrupteursDeLaMaison, cibleReglages, moduleDeclare } from './registre.js';
@@ -175,6 +175,16 @@ const modulesCaches = (ctx) => (ctx.chezClient ? lireModulesMasques(undefined) :
 const pastilleMenu = (cache) => h('span', { class: `badge badge-menu${cache ? ' badge-cache' : ' badge-dans-menu'}`, dataset: { role: 'pastille-menu', etat: cache ? 'cache' : 'menu' } },
   icone(cache ? 'eye-off' : 'eye', { taille: 14 }), cache ? 'Caché' : 'Dans le menu');
 
+/** Choix à deux cases « Moi seul » / « Tout le monde », en LECTURE SEULE (aspect de la bascule Kanban | Liste, aucun bouton) ; la case active est mise en valeur. */
+function choixVisiblePar(vis, { compte }) {
+  const moi = vis.valeur !== 'tous';
+  const libelle = `Visible par : ${moi ? 'moi seul' : 'tout le monde'}${vis.valeur === 'partie' ? ` (en partie : ${vis.reserves.join(', ')})` : ''}${compte ? '' : ', sans effet : module éteint'}`;
+  const caseChoix = (id, texte, actif) => h('span', { class: `bascule-vue${actif ? ' actif' : ''}`, dataset: { choix: id }, 'aria-hidden': 'true' }, actif ? icone('check', { taille: 14 }) : null, texte);
+  return h('span', { class: 'reglages-module-visible', dataset: { role: 'visible-par', valeur: vis.valeur, compte: compte ? 'oui' : 'non' } },
+    h('span', { class: 'bascule-vues', role: 'img', 'aria-label': libelle }, caseChoix('moi', 'Moi seul', moi), caseChoix('tous', 'Tout le monde', !moi)),
+    vis.valeur === 'partie' ? h('span', { class: 'aide', dataset: { role: 'visible-par-partie' } }, `Moi seul : ${vis.reserves.join(', ')}`) : null);
+}
+
 function sectionModules(ctx) {
   const caches = modulesCaches(ctx); // champ absent : aucune pastille (rien ne change à l'écran)
   // Maison d'un client (27/11/2026) : l'état vrai (reglages_maison/ecran.modules, déjà appliqué à `actifs`) ; le catalogue entier pour le seul titulaire
@@ -191,21 +201,50 @@ function sectionModules(ctx) {
       : 'Ici tous les modules sont allumés : cet espace n’a pas d’interrupteur par module.');
   return [section('reglages-modules', 'Modules actifs', 'layout-dashboard',
     h('p', { class: 'aide', dataset: maison ? { role: catalogue ? 'modules-catalogue' : 'modules-allumes' } : {} }, aide),
+    catalogue ? h('p', { class: 'aide', dataset: { role: 'modules-visible-par-aide' } }, 'Visible par : “Moi seul” garde le module dans ton menu seulement ; les autres comptes ne le voient pas.') : null,
     ctx.chezClient || (maison && !catalogue) ? h('p', { class: 'aide', dataset: { role: 'modules-administrateur' } }, 'Pour changer de module, contacte ton administrateur') : null,
     maison && !lignes.length ? h('p', { class: 'aide', dataset: { role: 'modules-aucun' } }, 'Aucun module n’est allumé dans cet espace pour l’instant.') : null,
-    h('ul', { class: 'reglages-modules' }, lignes.map((l) => {
-      const noms = l.modules.map((id) => moduleDeclare(id).nom).join(', ');
-      const groupe = l.modules.length > 1 || moduleDeclare(l.modules[0]).nom !== l.libelle; // un bloc de plusieurs modules (Achats) : on dit lesquels, même s'il n'en reste qu'un d'allumé
+    catalogue ? listeCatalogue(ctx, lignes, caches) : h('ul', { class: 'reglages-modules' }, lignes.map((l) => {
       const etat = l.actif ? 'Allumé' : 'Éteint';
       return h('li', { class: 'reglages-module-ligne', dataset: { module: l.id } },
         h('label', { class: 'case' },
           h('input', { type: 'checkbox', role: 'switch', checked: l.actif, disabled: true, dataset: { interrupteur: l.id }, 'aria-label': `${l.libelle} : ${etat.toLowerCase()}` }),
           h('strong', {}, l.libelle)),
-        h('span', { class: 'aide', dataset: { role: 'modules-du-bloc' } }, groupe ? `${noms}${l.actif && !l.complet ? ' (une partie seulement est allumée)' : ''}` : ''),
+        modulesDuBloc(l),
         caches.reglage && l.actif // les deux pastilles restent ensemble (téléphone)
           ? h('span', { class: 'reglages-module-etats' }, h('span', { class: 'badge badge-actif' }, etat), pastilleMenu(l.modules.filter((id) => ctx.actifs.includes(id)).every((id) => caches.masques.includes(id))))
           : h('span', { class: `badge${l.actif ? ' badge-actif' : ''}` }, etat));
     })))];
+}
+
+/** Noms des modules d'un bloc (Achats) : on dit lesquels, même s'il n'en reste qu'un d'allumé ; rien pour un module seul. */
+function modulesDuBloc(l) {
+  const noms = l.modules.map((id) => moduleDeclare(id).nom).join(', ');
+  const groupe = l.modules.length > 1 || moduleDeclare(l.modules[0]).nom !== l.libelle;
+  return h('span', { class: 'aide', dataset: { role: 'modules-du-bloc' } }, groupe ? `${noms}${l.actif && !l.complet ? ' (une partie seulement est allumée)' : ''}` : '');
+}
+
+/**
+ * Vue CATALOGUE du titulaire, dans la maison d'un client (D11, 17/12/2026) : trois colonnes « Allumé », « Module », « Visible par ». L'interrupteur, à gauche, est en lecture
+ * seule (désactivé, avec son libellé et le mot « Allumé » ou « Éteint ») ; une ligne éteinte est grisée, son « Visible par » ne compte pas. Rien ne s'écrit d'ici (PR serveur plus tard).
+ */
+function listeCatalogue(ctx, lignes, caches) {
+  // champ `modules` absent ou valeur mal formée : réglage ignoré, tout est « Tout le monde »
+  const effectifs = modulesTitulaireSeulEffectifs(modulesReservesEcranBrut(), { modulesBrut: modulesEcranBrut(), actifs: ctx.actifs });
+  return h('div', { class: 'reglages-modules-catalogue', dataset: { role: 'modules-catalogue-liste' } },
+    h('div', { class: 'reglages-modules-entetes', 'aria-hidden': 'true' },
+      h('span', {}, 'Allumé'), h('span', {}, 'Module'), h('span', {}, 'Visible par')),
+    h('ul', { class: 'reglages-modules' }, lignes.map((l) => {
+      const etat = l.actif ? 'Allumé' : 'Éteint';
+      const bouton = interrupteur({ valeur: l.actif, libelle: `${l.libelle} : ${etat.toLowerCase()}`, role: 'interrupteur-module', desactive: true }).element;
+      bouton.dataset.interrupteur = l.id;
+      const cache = caches.reglage && l.actif;
+      return h('li', { class: `reglages-module-ligne reglages-module-catalogue${l.actif ? '' : ' reglages-module-eteint'}`, dataset: { module: l.id, etat: l.actif ? 'allume' : 'eteint' } },
+        h('span', { class: 'reglages-module-allume' }, bouton, h('span', { class: `badge${l.actif ? ' badge-actif' : ''}` }, etat)),
+        h('span', { class: 'reglages-module-nom' }, h('strong', {}, l.libelle), modulesDuBloc(l),
+          cache ? pastilleMenu(l.modules.filter((id) => ctx.actifs.includes(id)).every((id) => caches.masques.includes(id))) : null),
+        choixVisiblePar(visibiliteDesModules(l.modules, { actifs: ctx.actifs, effectifs }), { compte: l.actif }));
+    })));
 }
 
 // « Mon accueil » (27/11/2026) : une carte de plus, après l'apparence, dans les trois cas de « Mon espace » (null dans le portail devis).
