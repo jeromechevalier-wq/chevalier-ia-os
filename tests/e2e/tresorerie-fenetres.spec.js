@@ -547,3 +547,201 @@ test('T2.E7 migration 101 absente (`installee: false`) : aucun bandeau, aucun me
   await expect(bandeauDoublons(page)).toHaveCount(0);
   await expect(page.locator('[data-module="tresorerie"] table')).toBeVisible();
 });
+
+// ————— AD1 à AD4 (17/12/2026, décisions du fondateur) : la fenêtre « + Ajouter ▾ › Un décaissement / Un encaissement » plus simple. Captures dans tests/e2e/captures/tresorerie-fenetres/. —————
+/** Le thème de l'application, posé comme dans tresorerie-mode-clair.spec.js (le système du navigateur ET le réglage de l'application), pour des captures vraiment claires ou sombres. */
+async function themeAD(page, t) {
+  await page.emulateMedia({ colorScheme: t === 'sombre' ? 'dark' : 'light' });
+  await page.evaluate((x) => { document.documentElement.dataset.theme = x; }, t);
+  await expect(page.locator('html')).toHaveAttribute('data-theme', t);
+}
+const corpsAjout = async (page) => (await ecritures(page)).find((x) => x.nom === 'tresorerie_ajouter_ligne')?.corps;
+
+test('AD1 plus de cadre « Famille » dans les deux fenêtres ; rien n\'est envoyé (la fiche de la société garde sa famille, une nouvelle société prend « normal » côté serveur)', async ({ page }) => {
+  await ouvrir(page);
+  await themeAD(page, 'clair');
+  for (const sens of ['encaissement', 'décaissement']) {
+    await ouvrirAjouter(page, sens);
+    await expect(fenetre(page).locator('[data-role="choix-societe"]')).toBeVisible();
+    await expect(fenetre(page).locator('[data-role="famille"]')).toHaveCount(0);
+    await expect(fenetre(page).getByText('Famille', { exact: false })).toHaveCount(0);
+    if (sens === 'encaissement') { await fermer(page); await expect(fenetre(page)).toHaveCount(0); }
+  }
+  await capturer(page, 'AD1-sans-famille');
+  await fenetre(page).locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });   // une société « cotisations » : sa fiche n'est pas touchée
+  await fenetre(page).locator('[data-role="saisie-montant"]').fill('100');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const corps = await corpsAjout(page);
+  expect(corps).toMatchObject({ societe_id: 's-Société C', montant: 10000 });
+  expect(Object.keys(corps)).not.toContain('famille');
+});
+
+test('AD2 plus de case « Salaires » dans les deux fenêtres ; une nouvelle société n\'envoie ni famille ni salaires (par défaut : normal, pas de salaires)', async ({ page }) => {
+  await ouvrir(page);
+  await themeAD(page, 'clair');
+  await ouvrirAjouter(page, 'encaissement');
+  await expect(fenetre(page).locator('[data-role="saisie-salaires"]')).toHaveCount(0);
+  await fermer(page);
+  await expect(fenetre(page)).toHaveCount(0);
+  await ouvrirAjouter(page);
+  await fenetre(page).locator('[data-role="choix-societe"]').selectOption('__nouvelle__');
+  await fenetre(page).locator('[data-role="saisie-nom"]').fill('Société N');
+  await fenetre(page).locator('[data-role="saisie-montant"]').fill('100');
+  await expect(fenetre(page).locator('[data-role="saisie-salaires"]')).toHaveCount(0);
+  await expect(fenetre(page).getByText('Salaires', { exact: false })).toHaveCount(0);
+  await capturer(page, 'AD2-sans-salaires-nouvelle-societe');
+  await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(fenetre(page)).toHaveCount(0);
+  const corps = await corpsAjout(page);
+  expect(corps).toMatchObject({ societe: { nom: 'Société N', sens: 'fournisseur' }, montant: 10000 });
+  expect(Object.keys(corps)).not.toContain('salaires');
+  expect(Object.keys(corps)).not.toContain('famille');
+});
+
+test('AD3 étoiles : Société * et Montant TTC *, « * obligatoire » en bas au-dessus des boutons ; la règle d\'activation ne change pas', async ({ page }) => {
+  await ouvrir(page);
+  await themeAD(page, 'clair');
+  await ouvrirAjouter(page);
+  const f = fenetre(page);
+  await expect(f.locator('h3', { hasText: 'Société' })).toHaveText('Société *');
+  await expect(f.locator('.tresorerie-champ-libelle', { hasText: 'Montant TTC' })).toHaveText('Montant TTC *');
+  await expect(f.locator('.tresorerie-champ-libelle', { hasText: 'À payer le' })).toHaveText('À payer le');   // pas d'étoile tant que la dépense ne revient pas
+  await expect(f.locator('[data-role="obligatoire"]')).toHaveText('* obligatoire');
+  // « * obligatoire » est la dernière ligne du contenu, juste au-dessus des boutons.
+  const basObligatoire = await f.locator('[data-role="obligatoire"]').evaluate((el) => el.getBoundingClientRect().bottom);
+  const hautBoutons = await f.getByRole('button', { name: 'Enregistrer' }).evaluate((el) => el.getBoundingClientRect().top);
+  expect(basObligatoire).toBeLessThanOrEqual(hautBoutons);
+  expect(await f.locator('[data-role="fenetre-ajouter"] > *').last().getAttribute('data-role')).toBe('obligatoire');
+  await expect(f.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
+  await f.locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
+  await expect(f.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();   // société sans montant : pas prêt
+  await f.locator('[data-role="saisie-montant"]').fill('100');
+  await expect(f.getByRole('button', { name: 'Enregistrer' })).toBeEnabled();    // sans date ni numéro : prêt (une dépense qui ne revient pas)
+  await capturer(page, 'AD3-etoiles-clair');
+});
+
+test('AD3 la fenêtre d\'ajout se lit en thème sombre (étoiles, « * obligatoire », question « revient » en haut)', async ({ page }) => {
+  await ouvrir(page, {}, { sombre: true });
+  await themeAD(page, 'sombre');
+  await ouvrirAjouter(page);
+  await fenetre(page).locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
+  await fenetre(page).locator('[data-role="saisie-montant"]').fill('100');
+  await expect(fenetre(page).locator('[data-role="obligatoire"]')).toBeVisible();
+  await capturer(page, 'AD3-etoiles-sombre');
+});
+
+test('AD4 « revient ? » juste après la société ; un rythme cache le n° et la date de la facture, « Première échéance le * » ; « Non » les rend avec la saisie', async ({ page }) => {
+  await ouvrir(page);
+  await themeAD(page, 'clair');
+  await ouvrirAjouter(page);
+  const f = fenetre(page);
+  // L'ordre : Société, puis la question « revient ? », puis le n° de facture.
+  const ordre = await f.locator('[data-role="fenetre-ajouter"]').evaluate((r) => [...r.querySelectorAll('[data-role="choix-societe"], [data-role="revient"], [data-role="saisie-numero"], [data-role="saisie-montant"]')].map((x) => x.dataset.role));
+  expect(ordre).toEqual(['choix-societe', 'revient', 'saisie-numero', 'saisie-montant']);
+  await f.locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
+  await f.locator('[data-role="saisie-numero"]').fill('F-777');
+  await f.locator('[data-role="saisie-date-piece"]').fill('2026-12-01');
+  await f.locator('[data-role="saisie-montant"]').fill('100');
+  await capturer(page, 'AD4-non');
+  await f.locator('[data-role="revient"] input[value="mois"]').check();
+  await expect(f.locator('[data-role="saisie-numero"]')).toBeHidden();
+  await expect(f.locator('[data-role="saisie-date-piece"]')).toBeHidden();
+  await expect(f.locator('.tresorerie-champ-libelle', { hasText: 'échéance' })).toHaveText('Première échéance le *');
+  await expect(f.getByText('À payer le', { exact: true })).toHaveCount(0);
+  await expect(f.getByText('Tu retrouves la dépense dans', { exact: false })).toBeVisible();   // le texte d'aide reste sous la question
+  await expect(f.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();   // la première échéance est exigée
+  await f.locator('[data-role="saisie-echeance"]').fill('2027-01-31');
+  await expect(f.getByRole('button', { name: 'Enregistrer' })).toBeEnabled();
+  await capturer(page, 'AD4-chaque-mois');
+  // Retour à « Non » : les deux champs reviennent avec ce qui avait été tapé.
+  await f.locator('[data-role="revient"] input[value="non"]').check();
+  await expect(f.locator('[data-role="saisie-numero"]')).toHaveValue('F-777');
+  await expect(f.locator('[data-role="saisie-date-piece"]')).toHaveValue('2026-12-01');
+  await expect(f.locator('.tresorerie-champ-libelle', { hasText: 'À payer le' })).toHaveText('À payer le');
+});
+
+test('AD4 une dépense qui revient n\'envoie ni numéro ni date de la facture, même tapés avant (décaissement et encaissement)', async ({ page }) => {
+  await ouvrir(page);
+  await themeAD(page, 'clair');
+  for (const [sens, libelle] of [['décaissement', 'À payer le'], ['encaissement', 'À encaisser le']]) {
+    await ouvrirAjouter(page, sens);
+    const f = fenetre(page);
+    await expect(f.locator('.tresorerie-champ-libelle', { hasText: libelle })).toHaveText(libelle);
+    await f.locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
+    await f.locator('[data-role="saisie-numero"]').fill('F-778');
+    await f.locator('[data-role="saisie-date-piece"]').fill('2026-12-02');
+    await f.locator('[data-role="saisie-montant"]').fill('100');
+    await f.locator('[data-role="revient"] input[value="trimestre"]').check();
+    await expect(f.locator('.tresorerie-champ-libelle', { hasText: 'échéance' })).toHaveText('Première échéance le *');
+    await f.locator('[data-role="saisie-echeance"]').fill('2027-01-15');
+    await f.getByRole('button', { name: 'Enregistrer' }).click();
+    await expect(f).toHaveCount(0);
+  }
+  const envois = (await ecritures(page)).filter((x) => x.nom === 'tresorerie_ajouter_ligne').map((x) => x.corps);
+  expect(envois).toHaveLength(2);
+  for (const corps of envois) {
+    expect(corps).toMatchObject({ societe_id: 's-Société C', montant: 10000, repetition: 'trimestre', date_echeance: '2027-01-15' });
+    expect(Object.keys(corps)).not.toContain('numero');
+    expect(Object.keys(corps)).not.toContain('date_piece');
+  }
+});
+
+test('AD5 « Un décaissement » : « Payée par le client (délégation) » après « Payée par » ; cochée = la ligne est créée PUIS mise en délégation (porte existante, échéance créée)', async ({ page }) => {
+  await ouvrir(page);
+  await themeAD(page, 'clair');
+  await ouvrirAjouter(page, 'encaissement');
+  await expect(fenetre(page).locator('[data-role="saisie-delegation"]')).toHaveCount(0);   // pas dans l'encaissement
+  await fermer(page);
+  await expect(fenetre(page)).toHaveCount(0);
+  await ouvrirAjouter(page);
+  const f = fenetre(page);
+  // Placée juste après « Payée par ».
+  const ordre = await f.locator('[data-role="fenetre-ajouter"]').evaluate((r) => [...r.querySelectorAll('[data-role="saisie-moyen"], [data-role="saisie-delegation"]')].map((x) => x.dataset.role));
+  expect(ordre).toEqual(['saisie-moyen', 'saisie-delegation']);
+  await expect(f.locator('[data-role="zone-delegation"]')).toHaveText('Payée par le client (délégation)');
+  // Incompatible avec une dépense qui revient : cachée.
+  await f.locator('[data-role="revient"] input[value="mois"]').check();
+  await expect(f.locator('[data-role="saisie-delegation"]')).toBeHidden();
+  await f.locator('[data-role="revient"] input[value="non"]').check();
+  await expect(f.locator('[data-role="saisie-delegation"]')).toBeVisible();
+  await f.locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
+  await f.locator('[data-role="saisie-montant"]').fill('100');
+  await f.locator('[data-role="saisie-delegation"]').check();
+  await capturer(page, 'AD5-delegation-clair');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f).toHaveCount(0);
+  const w = await ecritures(page);
+  expect(w.map((x) => x.nom)).toEqual(['tresorerie_ajouter_ligne', 'tresorerie_delegation']);
+  expect(w[1].corps).toEqual({ echeance_id: 'e-cree', delegation: true });
+  expect(Object.keys(w[0].corps)).not.toContain('delegation');   // la création ne change pas : la délégation passe par sa propre porte
+});
+
+test('AD5 la délégation échoue après la création : la ligne reste créée, la fenêtre se ferme, le message dit quoi faire', async ({ page }) => {
+  await ouvrir(page, { refusDelegation: true });
+  await themeAD(page, 'clair');
+  await ouvrirAjouter(page);
+  const f = fenetre(page);
+  await f.locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
+  await f.locator('[data-role="saisie-montant"]').fill('100');
+  await f.locator('[data-role="saisie-delegation"]').check();
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f).toHaveCount(0);
+  await expect(page.locator('.toast', { hasText: 'Ligne créée, mais la délégation n’a pas pu être posée : ouvre la ligne et choisis Délégation.' })).toBeVisible();
+  expect((await ecritures(page)).map((x) => x.nom)).toEqual(['tresorerie_ajouter_ligne', 'tresorerie_delegation']);
+}, ATTENDUES);
+
+test('AD5 case cochée puis dépense qui revient : aucune délégation n\'est demandée', async ({ page }) => {
+  await ouvrir(page);
+  await themeAD(page, 'clair');
+  await ouvrirAjouter(page);
+  const f = fenetre(page);
+  await f.locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
+  await f.locator('[data-role="saisie-montant"]').fill('100');
+  await f.locator('[data-role="saisie-delegation"]').check();
+  await f.locator('[data-role="revient"] input[value="mois"]').check();
+  await f.locator('[data-role="saisie-echeance"]').fill('2027-01-31');
+  await f.getByRole('button', { name: 'Enregistrer' }).click();
+  await expect(f).toHaveCount(0);
+  expect((await ecritures(page)).map((x) => x.nom)).toEqual(['tresorerie_ajouter_ligne']);
+});

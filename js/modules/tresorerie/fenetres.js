@@ -7,7 +7,7 @@ import { moduleRetireAuCompte } from '../../os/comptes-maison.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
 import { BULLES, bulleManquante, cleNom, dateCourte } from './logique.js';
 import {
-  FAMILLES_CHOIX, MOYENS_CHOIX, libelleMoyen, REPETITIONS_CHOIX, TEXTES_FENETRES as T, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
+  MOYENS_CHOIX, libelleMoyen, REPETITIONS_CHOIX, TEXTES_FENETRES as T, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
   messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix, avoirSelonSens, sensPropose,
 } from './logique-fenetres.js';
 import { TEXTES_DOUBLONS as TD, casesDeCote, clePaire, texteRaison } from './logique-doublons.js';
@@ -23,7 +23,9 @@ export function pastilles({ nom, options, valeur, role, surChoix }) {
   return groupe;
 }
 /** Une ligne « libellé à gauche, case à écrire à droite » (dessin 5). */
-export const ligneChamp = (libelle, ...contenu) => h('label', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, libelle), h('span', { class: 'tresorerie-champ-case' }, ...contenu, icone('pencil', { taille: 14 })));
+export const ligneChamp = (libelle, ...contenu) => h('label', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, ...[libelle].flat()), h('span', { class: 'tresorerie-champ-case' }, ...contenu, icone('pencil', { taille: 14 })));
+/** L'étoile d'un champ obligatoire (17/12/2026), expliquée par la ligne « * obligatoire » en bas de la fenêtre. */
+const etoile = () => h('span', { class: 'tresorerie-etoile', dataset: { role: 'etoile' } }, ' *');
 const rangee = (libelle, ...contenu) => h('label', { class: 'tresorerie-champ' }, h('span', { class: 'tresorerie-champ-libelle' }, libelle), ...contenu);
 export const choix = (options, valeur, vide = null) => [...(vide ? [h('option', { value: '' }, vide)] : []), ...options.map((o) => h('option', { value: o.valeur, selected: o.valeur === valeur }, o.libelle))];
 
@@ -322,7 +324,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = null }) {
   let data;
   try { data = await donnees.lireFenetre(); } catch (e) { await dialogue({ titre, contenu: h('p', { class: 'erreur', role: 'alert' }, T.erreurLecture), boutons: [{ libelle: T.fermer, valeur: true }] }); return; }
   const societes = societesDuChoix(data.societes, []).filter((s) => s.societe_id);
-  const f = { cle: '', nouveau: false, nom: '', sens: avecSens ? sensPropose(sens) : 'fournisseur', famille: 'normal', salaires: false, numero: '', date_piece: '', montant: null, date_echeance: '', moyen: '', avoir: false, repetition: 'non' };
+  const f = { cle: '', nouveau: false, nom: '', sens: avecSens ? sensPropose(sens) : 'fournisseur', numero: '', date_piece: '', montant: null, date_echeance: '', moyen: '', avoir: false, repetition: 'non', delegation: false };
   // La phrase grise (fenêtre à sens) : ce qui sera enregistré, selon la société choisie (ou le sens proposé pour une nouvelle société).
   const phraseSens = h('p', { class: 'tresorerie-aide tresorerie-phrase-sens', role: 'status', dataset: { role: 'phrase-sens' } });
   const majSens = () => {
@@ -341,7 +343,7 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = null }) {
     alerteDoublon.hidden = true;
     const s = societeChoisie();
     const numero = f.numero.trim();
-    if (!numero || (!s && !(f.nouveau && f.nom.trim()))) return;
+    if (f.repetition !== 'non' || !numero || (!s && !(f.nouveau && f.nom.trim()))) return;
     try {
       const r = await donnees.chercherDoublon({ societeId: s?.societe_id ?? null, nom: s?.nom ?? (f.nom.trim() || null), numero });
       if (!r.doublons.length) return;
@@ -367,42 +369,72 @@ export async function ouvrirFenetreAjouter({ donnees, surFait, sens = null }) {
     f.cle = f.nouveau ? '' : v;
     const s = societeChoisie();
     // Piège (relecture du 16/12) : le sens de la société existante remplace `f.sens`, mais le sens choisi au menu reste la règle : l'avoir est recalculé (`majSens`), jamais le menu oublié.
-    if (s) { f.sens = s.sens ?? 'fournisseur'; f.famille = s.famille ?? 'normal'; f.salaires = s.salaires === true; } else if (avecSens) f.sens = sensPropose(sens);
-    majSens(); dessinerNouvelle(); dessinerFamille(); majBouton(); verifierDoublon();
+    if (s) f.sens = s.sens ?? 'fournisseur'; else if (avecSens) f.sens = sensPropose(sens);
+    majSens(); dessinerNouvelle(); majBouton(); verifierDoublon();
   } }, h('option', { value: '' }, T.choisirSociete), societes.map((s) => h('option', { value: s.societe_id }, s.nom)), h('option', { value: '__nouvelle__' }, T.nouvelleSociete)));
-  const zoneFamille = h('div', { class: 'tresorerie-famille tresorerie-bloc-neuf pile' });
+  // 17/12/2026 (décision du fondateur) : plus de cadre « Famille » ni de case « Salaires » ici ; les deux se règlent sur la fiche de la société (Références › Sociétés). Rien n'est envoyé : la porte
+  // laisse la fiche d'une société existante telle quelle et donne à une nouvelle société les valeurs par défaut (famille « normal », pas de salaires).
   const zoneRevient = h('div', { class: 'pile' });
-  function dessinerFamille() {
-    zoneFamille.replaceChildren(h('h3', {}, T.famille),
-      pastilles({ nom: 'tresorerie-famille', options: FAMILLES_CHOIX, valeur: f.famille, role: 'famille', surChoix: (v) => { f.famille = v; } }),
-      h('label', { class: 'tresorerie-case-a-cocher' }, h('input', { type: 'checkbox', checked: f.salaires, dataset: { role: 'saisie-salaires' }, onchange: (ev) => { f.salaires = ev.target.checked; } }), T.salaires));
-  }
   // Aucune société dans la base (cas vide) : « + Nouvelle société » est choisie d'office, ses cases sont ouvertes (PR C : c'est ici qu'on crée la première société).
   if (!societes.length) { f.nouveau = true; const sel = selectSociete.querySelector?.('select') ?? selectSociete; sel.value = '__nouvelle__'; }
-  majSens(); dessinerNouvelle(); dessinerFamille();
-  zoneRevient.append(h('h3', {}, mots.revient), pastilles({ nom: 'tresorerie-revient', options: REPETITIONS_CHOIX, valeur: f.repetition, role: 'revient', surChoix: (v) => { f.repetition = v; majBouton(); } }), h('p', { class: 'tresorerie-aide' }, T.revientAide));
+  majSens(); dessinerNouvelle();
+
+  // Les champs de la pièce : gardés en variables pour être cachés quand la dépense revient (17/12/2026) ; leur saisie reste dans `f` et réapparaît au retour à « Non ».
+  const ligneNumero = ligneChamp(T.numero, saisie('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, dataset: { role: 'saisie-numero' }, onchange: () => verifierDoublon() })));
+  const ligneDatePiece = ligneChamp(T.dateFacture, saisie('date_piece', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-date-piece' } })));
+  const ligneEcheance = ligneChamp(mots.date, saisie('date_echeance', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-echeance' } })));
+  const libelleEcheance = ligneEcheance.querySelector('.tresorerie-champ-libelle');
+  const caseEcheance = ligneEcheance.querySelector('input');
+  // 17/12/2026 : « Payée par le client (délégation) », dans « Un décaissement » seulement, cachée (et sans effet) quand la dépense revient.
+  const avecDelegation = sens === 'sortie';
+  const caseDelegation = avecDelegation ? h('label', { class: 'tresorerie-case-a-cocher', dataset: { role: 'zone-delegation' } },
+    h('input', { type: 'checkbox', dataset: { role: 'saisie-delegation' }, onchange: (ev) => { f.delegation = ev.target.checked; } }), T.delegationAjout) : null;
+  function majRevient() {
+    const revient = f.repetition !== 'non';
+    ligneNumero.hidden = revient;
+    ligneDatePiece.hidden = revient;
+    if (caseDelegation) caseDelegation.hidden = revient;
+    libelleEcheance.replaceChildren(...(revient ? [T.premiereEcheance, etoile()] : [mots.date]));
+    if (revient) { caseEcheance.setAttribute('aria-required', 'true'); alerteDoublon.hidden = true; } else { caseEcheance.removeAttribute('aria-required'); verifierDoublon(); }
+  }
+  zoneRevient.append(h('h3', {}, mots.revient), pastilles({ nom: 'tresorerie-revient', options: REPETITIONS_CHOIX, valeur: f.repetition, role: 'revient', surChoix: (v) => { f.repetition = v; majRevient(); majBouton(); } }), h('p', { class: 'tresorerie-aide' }, T.revientAide));
+  const caseMontant = saisie('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', placeholder: '0,00', 'aria-required': 'true', dataset: { role: 'saisie-montant' } }));
+  selectSociete.setAttribute('aria-required', 'true');
+  majRevient();
 
   racine.append(
     alerteDoublon,
-    h('section', { class: 'tresorerie-question' }, h('h3', {}, 'Société'), selectSociete, zoneNouvelle),
+    h('section', { class: 'tresorerie-question' }, h('h3', {}, T.societe, etoile()), selectSociete, zoneNouvelle),
+    h('section', { class: 'tresorerie-bloc-neuf pile', dataset: { role: 'zone-revient' } }, zoneRevient),
     h('section', { class: 'tresorerie-question' },
-      ligneChamp(T.numero, saisie('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, dataset: { role: 'saisie-numero' }, onchange: () => verifierDoublon() }))),
-      ligneChamp(T.dateFacture, saisie('date_piece', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-date-piece' } }))),
-      ligneChamp(T.montant, saisie('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', placeholder: '0,00', dataset: { role: 'saisie-montant' } }))),
-      ligneChamp(mots.date, saisie('date_echeance', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-echeance' } }))),
+      ligneNumero,
+      ligneDatePiece,
+      ligneChamp([T.montant, etoile()], caseMontant),
+      ligneEcheance,
       ligneChamp(mots.moyen, saisie('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, '', T.sansMoyen)))),
+      caseDelegation,
       avecSens ? phraseSens : h('label', { class: 'tresorerie-case-a-cocher' }, saisie('avoir', h('input', { type: 'checkbox', dataset: { role: 'saisie-avoir' } })), T.avoir)),
-    h('section', { class: 'tresorerie-bloc-neuf pile' }, zoneFamille, zoneRevient));
+    h('p', { class: 'tresorerie-aide tresorerie-obligatoire', dataset: { role: 'obligatoire' } }, T.obligatoire));
 
   const pret = () => (societeChoisie() !== null || (f.nouveau && f.nom.trim() !== '')) && Number.isInteger(f.montant) && f.montant > 0 && (f.repetition === 'non' || /^\d{4}-\d{2}-\d{2}$/.test(f.date_echeance));
   async function executer() {
     const s = societeChoisie();
+    const revient = f.repetition !== 'non';   // la dépense revient : le numéro et la date de la pièce, cachés, ne partent pas (même s'ils avaient été tapés avant)
     const corps = {
       ...(s ? { societe_id: s.societe_id } : { societe: { nom: f.nom.trim(), sens: f.sens } }),
-      famille: f.famille, salaires: f.salaires, montant: f.montant, avoir: f.avoir, repetition: f.repetition,
-      ...(f.numero.trim() ? { numero: f.numero.trim() } : {}), ...(f.date_piece ? { date_piece: f.date_piece } : {}), ...(f.date_echeance ? { date_echeance: f.date_echeance } : {}), ...(f.moyen ? { moyen: f.moyen } : {}),
+      montant: f.montant, avoir: f.avoir, repetition: f.repetition,
+      ...(!revient && f.numero.trim() ? { numero: f.numero.trim() } : {}), ...(!revient && f.date_piece ? { date_piece: f.date_piece } : {}), ...(f.date_echeance ? { date_echeance: f.date_echeance } : {}), ...(f.moyen ? { moyen: f.moyen } : {}),
     };
-    return donnees.ajouter(corps);
+    const r = await donnees.ajouter(corps);
+    // La ligne est créée : la délégation est posée ensuite par la porte de « Modifier une facture » (aucune porte nouvelle). Son échec ne perd jamais la ligne : il est dit, la fenêtre se ferme.
+    if (avecDelegation && f.delegation && !revient) {
+      try {
+        if (typeof r?.echeance_id !== 'string' || !r.echeance_id) throw new Error('echeance_id absent');
+        const d = await donnees.delegation(r.echeance_id, true);
+        return { ...r, avertissements: [...(r?.avertissements ?? []), ...(d?.avertissements ?? [])] };
+      } catch { toast(T.delegationEchec, { type: 'erreur', duree: 10000 }); }
+    }
+    return r;
   }
   const resultat = await fenetreAction({
     titre, classe: 'dialogue-formulaire dialogue-tresorerie', libelle: T.enregistrer, libelleRetour: T.fermer,
