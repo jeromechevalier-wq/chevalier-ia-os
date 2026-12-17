@@ -206,7 +206,7 @@ test('C7 bis il n’en reste plus (ou on ne vient pas d’une liste) : la liste 
   await expect(page).toHaveURL(/achatsfactures\/liste\/a-examiner$/);
   const vignette = page.locator('.toast').filter({ hasText: 'rejetée' });
   await vignette.getByRole('button', { name: 'Annuler' }).click();
-  await expect(page.locator('.toast-erreur')).toHaveText('Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Rouvrir la facture ».');
+  await expect(page.locator('.toast-erreur')).toHaveText('Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Annuler le rejet ».');
   expect(await statut(page, 'a1')).toBe('refusee');
   await capturer(page, 'C7-annulation-en-echec');
 });

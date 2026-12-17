@@ -26,7 +26,7 @@ export const TEXTES_REJET = Object.freeze({
   erreur: 'Le rejet n’a pas pu être enregistré. Réessaie.',
   aChange: 'Cette facture vient de changer : recharge la page.',
   annulationPhrase: 'Rejet annulé tout de suite après',
-  annulationErreur: 'Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Rouvrir la facture ».', // relecture Fable (10) : « Annuler le rejet » n'arrive qu'avec la PR 10d
+  annulationErreur: 'Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Annuler le rejet ».', // PR 10d : le bouton de la fiche d'une facture rejetée
   annulationIndisponible: 'Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».', // C11 (réponse `raison` de la porte)
   annulationReouverture: 'Rejet annulé : la facture est « À traiter », son agence et son chantier sont à choisir de nouveau.', // base sans la porte du rejet : l'annulation passe par l'ancienne réouverture, qui les vide
   avertDoublon: 'Une facture identique existe déjà : tu veux peut-être choisir « Doublon ».',

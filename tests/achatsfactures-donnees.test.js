@@ -246,13 +246,17 @@ function tablesPlan() {
   const fa = { id: 'fa', statut: 'a_valider', fournisseur: 'Fournisseur Essai', fournisseur_siren: SIREN_ESSAI, chantier_id: 'c1', montant_ht: 100, montant_ttc: 120, extraction: { fournisseur: { siren: SIREN_ESSAI } } };
   const fb = { id: 'fb', statut: 'acceptee', fournisseur: 'Lieferant Test', fournisseur_siren: null, chantier_id: null, montant_ht: 100, montant_ttc: 119, extraction: { fournisseur: { tva_ue: 'DE123456789' } } };
   const fc = { id: 'fc', statut: 'a_valider', fournisseur: 'Artisan Sans Numero', fournisseur_siren: null, chantier_id: null, montant_ht: 100, montant_ttc: 120, extraction: { fournisseur: {} } };
+  // Spec 10, PR 10d : une facture REJETÉE (la lecture de son rejet, `factures_rejets`, n'est faite que pour elle).
+  const fd = { id: 'fd', statut: 'refusee', fournisseur: 'Artisan Rejete', fournisseur_siren: null, chantier_id: null, montant_ht: 100, montant_ttc: 120, extraction: { fournisseur: {} } };
   const voisines = [
     { id: 'va', statut: 'acceptee', fournisseur: 'Fournisseur Essai', fournisseur_siren: SIREN_ESSAI, montant_ht: 100, montant_ttc: 120 },
     { id: 'vb', statut: 'acceptee', fournisseur: 'Lieferant Test', fournisseur_siren: null, montant_ht: 100, montant_ttc: 119, extraction: { fournisseur: { tva_ue: 'DE123456789' } } },
     { id: 'vc', statut: 'a_valider', fournisseur: 'Artisan Sans Numero', fournisseur_siren: null, montant_ht: 100, montant_ttc: 120, extraction: { fournisseur: {} } },
   ];
   return {
-    factures: [fa, fb, fc, ...voisines],
+    factures: [fa, fb, fc, fd, ...voisines],
+    factures_etat_ia: [{ facture_id: 'fa', statut: 'a_valider', cases_attendues: 2, cases_decidees: 1, marquee_traitee: false }, { facture_id: 'fd', statut: 'refusee', cases_attendues: 2, cases_decidees: 0, marquee_traitee: false }],
+    factures_rejets: [{ facture_id: 'fd', motif_type: 'doublon', motif_refus: 'Doublon', original_id: 'fa', original_numero: 'F-1', rejetee_le: '2026-12-15T10:00:00Z', rejetee_par: 'essai@exemple.fr' }],
     v_factures_corrections_etat: [{ facture_id: 'fb', siren_saisi_a_la_main: null }],
     chantiers: [{ id: 'c1', nom: 'Chantier essai' }],
     etablissements_fournisseur: [{ id: 'e1', fournisseur_id: 'F1' }],
@@ -340,7 +344,8 @@ async function lecturesDeLaPage(client, factureId) {
     dn.lireNomsCourts(),
     etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null),
     dn.lireNaturesLignes(f.id),
-    dn.lireIbansReconnusAvecEtat(siren ? { siren } : tvaPlan(f.extraction) ? { tvaUe: tvaPlan(f.extraction) } : null)]);
+    dn.lireIbansReconnusAvecEtat(siren ? { siren } : tvaPlan(f.extraction) ? { tvaUe: tvaPlan(f.extraction) } : null),
+    dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null)]); // spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée
   let voisinesLues = me.status === 'fulfilled' ? me.value : null;
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {
     const testsTous = await dn.lireTestFacture(null).catch(() => null);
@@ -354,7 +359,7 @@ const tableDe = (cle) => JSON.parse(cle)[0];
 
 describe('PERF1 · P5 T-PLAN (V3) : le plan de lectures de la page d’une facture dit vrai', () => {
   const vues = new Set();
-  for (const [factureId, quoi] of [['fa', 'à valider, SIREN, dépassement de prix'], ['fb', 'acceptée, corrigée à la main, TVA de l’UE seule'], ['fc', 'nom seul'], ['inconnue', 'introuvable']]) {
+  for (const [factureId, quoi] of [['fa', 'à valider, SIREN, dépassement de prix'], ['fb', 'acceptée, corrigée à la main, TVA de l’UE seule'], ['fc', 'nom seul'], ['fd', 'rejetée (spec 10, PR 10d : son rejet est lu)'], ['inconnue', 'introuvable']]) {
     test(`V3 ${quoi} : mêmes lectures (table, options, nombre) pour la page et pour le plan`, async () => {
       const page = clientPlan(tablesPlan());
       await lecturesDeLaPage(page.client, factureId);
@@ -369,14 +374,14 @@ describe('PERF1 · P5 T-PLAN (V3) : le plan de lectures de la page d’une factu
   }
   test('V3 chaque branche du plan est traversée par le jeu d’essai (une table du plan jamais demandée fait échouer le test)', async () => {
     const noms = new Set();
-    for (const id of ['fa', 'fb', 'fc']) {
+    for (const id of ['fa', 'fb', 'fc', 'fd']) {
       const R = new Map();
       const { client } = clientPlan(tablesPlan());
       await jouerPlan(client, id, { etape: (fid, res) => { for (const [k, v] of res) R.set(k, v); const d = etapeSuivante(fid, res); d.forEach((x) => noms.add(x.nom)); return d; } });
     }
     for (const n of ['facture', 'etat', 'chantier', 'voisines', 'voisines_nom', 'tests_voisines', 'contenu_0', 'tests_contenu', 'ibans', 'origines_0', 'tests_ibans', 'reprise', 'natures', 'rapprochements',
       'articles_reference', 'liens_articles', 'historique_total', 'affectation_endroits', 'discussions_articles', 'suivis_articles', 'negociations', 'lettres', 'corr_lignes', 'corr_vigueur',
-      'corr_doublons', 'corr_suivis_lignes', 'noms_courts_0', 'noms_courts_1']) expect(noms.has(n)).toBe(true);
+      'corr_doublons', 'corr_suivis_lignes', 'noms_courts_0', 'noms_courts_1', 'etat_ia', 'rejet']) expect(noms.has(n)).toBe(true);
   });
   test('V3 deux descripteurs identiques (v_factures_test jusqu’à 3 fois) : UNE requête par jouerPlan, rendue autant de fois que le plan la compte', async () => {
     const { client, appels } = clientPlan(tablesPlan());

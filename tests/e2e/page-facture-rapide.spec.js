@@ -241,7 +241,7 @@ test('V9 jamais un ancien état après une écriture : rejeter (spec 10), partir
   await aller(page, 'achatsfactures/examiner/a1');
   await attendreComplete(page);
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
-  await expect(page.locator('.page-examiner')).toContainText('Refusée');
+  await expect(page.locator('.page-examiner')).toContainText('Rejetée');
 });
 
 test('V9 bis une écriture PENDANT la relecture d’arrière-plan : réseau retenu, Rejeter (spec 10), puis le réseau est relâché : revenue sur la facture, l’état rejeté est affiché', async ({ page }) => {
@@ -257,16 +257,16 @@ test('V9 bis une écriture PENDANT la relecture d’arrière-plan : réseau rete
   await page.evaluate(() => { window.__mode = null; window.__lacher(); });
   await expect(page).not.toHaveURL(/examiner\/a1$/); // la facture suivante s'ouvre
   await aller(page, 'achatsfactures/examiner/a1'); // revenue : jamais l'instantané d'avant le rejet
-  await expect(page.locator('.page-examiner')).toContainText('Refusée');
+  await expect(page.locator('.page-examiner')).toContainText('Rejetée');
   await page.waitForTimeout(1500); // la relecture partie avant l'écriture a fini : elle ne remet jamais l'état d'avant
-  await expect(page.locator('.page-examiner')).toContainText('Refusée');
+  await expect(page.locator('.page-examiner')).toContainText('Rejetée');
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
   // Relecture Fable (9) : une fois la relecture retenue finie, quitter et rouvrir encore : toujours l'état rejeté (aucun instantané d'avant rangé entre-temps).
   await aller(page, 'achatsfactures/liste');
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await aller(page, 'achatsfactures/examiner/a1');
   await attendreComplete(page);
-  await expect(page.locator('.page-examiner')).toContainText('Refusée');
+  await expect(page.locator('.page-examiner')).toContainText('Rejetée');
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
 });
 
@@ -282,9 +282,9 @@ test('V9 ter une écriture PENDANT la relecture d’arrière-plan, avec un geste
   await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('acceptee');
   await page.evaluate(() => { window.__mode = null; window.__lacher(); });
   await expect(page).toHaveURL(/examiner\/a1$/); // on reste sur la facture
-  await expect(page.locator('.page-examiner')).toContainText('Acceptée');
+  await expect(page.locator('.page-examiner')).toContainText('Traitée');
   await page.waitForTimeout(1500); // la relecture partie avant l'écriture a fini : elle ne remet jamais l'état d'avant
-  await expect(page.locator('.page-examiner')).toContainText('Acceptée');
+  await expect(page.locator('.page-examiner')).toContainText('Traitée');
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
 });
 

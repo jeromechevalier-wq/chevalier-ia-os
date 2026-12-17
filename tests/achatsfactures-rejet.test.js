@@ -100,7 +100,7 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
     assert.equal(texteVignetteRejet(''), 'Facture rejetée');
     assert.equal(texteOuvrir('Fournisseur B 2026-118'), 'Ouvrir Fournisseur B 2026-118');
     assert.equal(TEXTES_REJET.annulationPhrase, 'Rejet annulé tout de suite après');
-    assert.equal(TEXTES_REJET.annulationErreur, 'Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Rouvrir la facture ».', 'relecture Fable (10) : « Annuler le rejet » arrive en 10d');
+    assert.equal(TEXTES_REJET.annulationErreur, 'Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Annuler le rejet ».', 'relecture Fable (10) : « Annuler le rejet » arrive en 10d');
     assert.equal(DUREE_ANNULATION, 8000, 'relecture Fable (14) : la vignette dure 8 s');
     // C11 (relecture Fable 5) : la réponse de la porte dit si l'agence ou le chantier d'avant a disparu.
     assert.equal(texteRemise({ ok: true, retour: 'acceptee', raison: null }), MESSAGE_REMIS);
@@ -130,7 +130,7 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
     assert.doesNotMatch(examiner, /'Refuser : c’est un doublon'|dataset: \{ action: 'refuser' \}|dataset: \{ action: 'refuser-doublon' \}/, 'les deux anciens boutons sont retirés');
     // Aucun prénom : les textes de la fenêtre ne nomment personne (seuls ces mots commencent par une majuscule).
     const majuscules = new Set([...Object.values(TEXTES_REJET), ...MOTIFS_REJET.flatMap((m) => [m.libelle, m.aide ?? ''])].join(' ').match(/\b[A-ZÉ][a-zé]+/g));
-    assert.deepEqual([...majuscules].sort(), ['Ce', 'Cette', 'Choisis', 'Doublon', 'Erreur', 'Explique', 'Fraude', 'Le', 'Ouvre', 'Pourquoi', 'Rejet', 'Rejeter', 'Rouvrir', 'Réessaie', 'Une'].sort());
+    assert.deepEqual([...majuscules].sort(), ['Annuler', 'Ce', 'Cette', 'Choisis', 'Doublon', 'Erreur', 'Explique', 'Fraude', 'Le', 'Ouvre', 'Pourquoi', 'Rejet', 'Rejeter', 'Réessaie', 'Une'].sort());
   });
 
   test('C7 la vue d’où l’on a ouvert la ligne (relecture Fable 1) : l’ordre noté, ouvert par le même chemin, la facture rejetée en sort', () => {

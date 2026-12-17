@@ -497,7 +497,7 @@ test('AF3b.23b « Accepter » avec l’étape : la décision n’envoie plus de 
   await ouvrirEtape(page);
   await choisir(page, caseFacture(page), 'chantier B');
   await page.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   const corps = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/accepter_facture').map((a) => a.corps));
   expect(corps).toHaveLength(1);
   expect(corps[0].chantier_id ?? null).toBeNull();
