@@ -523,16 +523,16 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .badge-dans-menu { background: color-mix(in srgb, var(--succes) 18%, transparent); color: var(--succes); } /* modules cachés (A51) : pastille affichée, non cliquable */
 .badge-cache { background: transparent; color: var(--texte2); border: 1px dashed var(--bordure-forte); }
 .reglages-module-etats { display: inline-flex; flex-wrap: wrap; gap: var(--esp-2); }
-/* Modules actifs, vue catalogue du titulaire dans la maison d'un client (D11, 17/12/2026) : colonnes « Allumé | Module | Visible par » ; interrupteur et choix en lecture seule ;
+/* Modules actifs, vue catalogue du titulaire dans la maison d'un client (D11, 17/12/2026) : colonnes « Allumé | Module | Visible par » (Personne | Moi seul | Tout le monde) ; interrupteur et choix en lecture seule ;
    ligne éteinte grisée (le mot « Éteint » reste écrit, la couleur ne porte jamais seule le sens). Variables du thème seulement (clair et sombre). */
 .reglages-modules-entetes, .reglages-module-catalogue { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--esp-4); }
 .reglages-modules-entetes { padding: var(--esp-2) 0; border-bottom: 1px solid var(--bordure-forte); color: var(--texte2); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
-.reglages-modules-entetes > :last-child { min-width: 13.5rem; }
+.reglages-modules-entetes > :last-child { min-width: 19rem; }
 .reglages-module-allume { display: inline-flex; align-items: center; gap: var(--esp-2); }
 .reglages-module-allume .interrupteur:disabled { opacity: 1; cursor: default; }
 .reglages-module-nom { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); min-width: 0; }
 .reglages-module-nom .aide { flex: 0 1 auto; }
-.reglages-module-visible { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--esp-1); min-width: 13.5rem; }
+.reglages-module-visible { display: inline-flex; flex-direction: column; align-items: flex-start; gap: var(--esp-1); min-width: 19rem; }
 .reglages-module-visible .bascule-vue { padding: var(--esp-1) var(--esp-3); font-size: var(--fs-petit); cursor: default; }
 .reglages-module-visible .bascule-vue.actif { background: var(--accent-a26); color: var(--texte); }
 .reglages-module-eteint > * { opacity: .5; }

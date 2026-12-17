@@ -173,20 +173,24 @@ export function sansModulesJeromeSeul(choix, { titulaire = false, reserves = [],
   return { ...choix, modules, accueil };
 }
 
-/**
- * « Visible par » d'une ligne de Réglages › Modules actifs (D11, 17/12/2026, vue catalogue du titulaire), lu dans `modules_jerome_seul` (le réglage qui retire déjà le module
- * à un compte non titulaire : sansModulesJeromeSeul). `ids` = modules de la ligne (un bloc comme Achats en a plusieurs) ; `actifs` = modules allumés ; `effectifs` = sortie de
- * modulesReservesEffectifs. Rend { valeur, reserves } : 'moi' (tous ses modules allumés sont réservés), 'tous' (aucun, ou ligne éteinte), 'partie' (une partie seulement) ;
- * `reserves` = noms des modules réservés de la ligne. Lecture seule : rien n'est écrit depuis l'écran.
- */
 /** Modules « Moi seul » EFFECTIFS (réservés au titulaire, et ceux qui en dépendent parmi `actifs`), lus dans `modules_jerome_seul` : raccourci pour l'écran Modules actifs. */
 export function modulesTitulaireSeulEffectifs(brut, { modulesBrut, actifs = [] } = {}) {
   return modulesReservesEffectifs(lireModulesJeromeSeul(brut, { modulesBrut }).reserves, actifs);
 }
 
-export function visibiliteDesModules(ids = [], { actifs = [], effectifs = [] } = {}) {
+/**
+ * « Visible par » d'une ligne de Réglages › Modules actifs (D11, 17/12/2026, vue catalogue du titulaire), en trois cases « Personne » | « Moi seul » | « Tout le monde ».
+ * `ids` = modules de la ligne (un bloc comme Achats en a plusieurs) ; `actifs` = modules allumés ; `effectifs` = sortie de modulesReservesEffectifs (`modules_jerome_seul`) ;
+ * `masques` = modules cachés (`modules_masques`, A51 : hors du menu de TOUS les comptes, titulaire compris, mais démarrés). Rend { valeur, reserves, caches } :
+ *  - 'personne' : au moins un module allumé de la ligne est caché (Personne l'emporte sur Moi seul) ; `caches` = leurs noms (la liste s'affiche si c'est une partie seulement) ;
+ *  - sinon 'moi' (tous ses modules allumés sont réservés), 'partie' (une partie seulement), 'tous' (aucun, ou ligne éteinte) ; `reserves` = noms des réservés non cachés.
+ * Lecture seule : rien n'est écrit depuis l'écran.
+ */
+export function visibiliteDesModules(ids = [], { actifs = [], effectifs = [], masques = [] } = {}) {
   const allumes = ids.filter((id) => actifs.includes(id));
-  const reserves = allumes.filter((id) => effectifs.includes(id));
-  const valeur = !reserves.length ? 'tous' : (reserves.length === allumes.length ? 'moi' : 'partie');
-  return { valeur, reserves: reserves.map((id) => moduleDeclare(id)?.nom ?? id) };
+  const caches = allumes.filter((id) => masques.includes(id));
+  const reserves = allumes.filter((id) => effectifs.includes(id) && !caches.includes(id));
+  const valeur = caches.length ? 'personne' : (!reserves.length ? 'tous' : (reserves.length === allumes.length ? 'moi' : 'partie'));
+  const nom = (id) => moduleDeclare(id)?.nom ?? id;
+  return { valeur, reserves: reserves.map(nom), caches: caches.map(nom), partiel: caches.length > 0 && caches.length < allumes.length };
 }
