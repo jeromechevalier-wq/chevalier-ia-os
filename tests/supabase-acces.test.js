@@ -630,3 +630,261 @@ describe('PERF1 · P4 · moins de lectures simultanées vers la base', async () 
     assert.match(acces, /pendantUneEcriture\(actions\[nom\]\)/);
   });
 });
+
+// ---------------------------------------------------------------- PERF1 · P5 (16/12/2026) : la réserve de lectures de la page d'une facture (js/modules/achatsfactures/page-rapide.js), V10.
+describe('PERF1 · P5 · V10 la réserve ne sert jamais deux fois ni un état périmé', async () => {
+  const { cleDeLecture, etatLectures } = await import('../js/os/supabase.js');
+  const pr = await import('../js/modules/achatsfactures/page-rapide.js');
+  const { creerMemoire } = await import('../js/modules/achatscommun/instantanes.js');
+  const pause = () => new Promise((ok) => { setImmediate(ok); });
+  let horloge = 1_000_000;
+  const memoire = creerMemoire();
+  const regler = (extra = {}) => { pr.oublierPageRapide(); memoire.vider(); horloge = 1_000_000; pr.reglerPageRapide({ maintenant: () => horloge, permis: () => true, memoire, delai: 5000, ...extra }); };
+  const LIRE = { colonnes: ['id', 'statut'], filtres: [['id', 'eq', 'f1']], tri: ['id'] };
+  /** Faux réseau : les GET rendent `[{ id, source: 'reseau' }]` ; POST /action/page_facture rend `lectures` (ou le statut demandé). */
+  function reseau({ lectures = [{ table: 'factures', options: LIRE, lignes: [{ id: 'f1', statut: 'a_valider', source: 'action' }] }], statutAction = 200, retenir = false } = {}) {
+    const appels = [];
+    let liberer = null;
+    const f = async (url, init) => {
+      const u = new URL(url);
+      appels.push({ u, init });
+      if (init.method === 'GET') return { ok: true, status: 200, headers: { get: () => null }, json: async () => [{ id: 'f1', source: 'reseau' }] };
+      if (u.pathname.endsWith('/action/page_facture')) {
+        if (retenir) await new Promise((ok) => { liberer = ok; });
+        const corps = statutAction === 200 ? { ok: true, lectures } : { ok: false, code: statutAction === 404 ? 'action_inconnue' : 'erreur', message: 'non' };
+        return { ok: statutAction === 200, status: statutAction, headers: { get: () => null }, json: async () => corps };
+      }
+      if (u.pathname.startsWith('/storage/')) return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ signedURL: '/object/sign/pdf/a.pdf?token=t' }) };
+      return { ok: true, status: 200, headers: { get: () => null }, json: async () => ({ ok: true }) };
+    };
+    return { f, appels, liberer: () => liberer?.(), gets: () => appels.filter((a) => a.init.method === 'GET').length, posts: () => appels.filter((a) => a.u.pathname.endsWith('/action/page_facture')).length };
+  }
+  const clientSur = (r, extra = {}) => creerClient({ lireConnexion: connexion, obtenirBadge: badgeBon, fetchImpl: r.f, ...extra });
+
+  test('V10 une entrée déposée est servie UNE fois (sans réseau), puis la lecture repart au réseau ; la copie servie modifiée ne change ni la réserve ni l’instantané', async () => {
+    regler();
+    const r = reseau();
+    const c = clientSur(r);
+    const cle = pr.cleFacture(c, 'f1');
+    const lignes = [{ id: 'f1', statut: 'a_valider' }];
+    pr.deposer(cle, [{ table: 'factures', options: LIRE, lignes }, { table: 'factures', options: LIRE, lignes }]);
+    const rc = pr.clientAvecReserve(c, cle);
+    const rec = pr.enregistrerLectures(cle);
+    const a = await rc.lire('factures', { ...LIRE });
+    a.lignes[0].statut = 'modifié par l’écran';
+    const b = await rc.lire('factures', { ...LIRE });
+    assert.equal(b.lignes[0].statut, 'a_valider', 'la 2e entrée déposée n’est pas touchée');
+    assert.equal(lignes[0].statut, 'a_valider');
+    assert.equal(r.gets(), 0);
+    const c3 = await rc.lire('factures', { ...LIRE });
+    assert.equal(c3.lignes[0].source, 'reseau');
+    assert.equal(r.gets(), 1);
+    assert.equal(rec.arreter()[0].lignes[0].statut, 'a_valider', 'l’instantané garde ce qui a été servi, pas la copie modifiée');
+  });
+
+  test('V10 une écriture vide la réserve (surEcritureFaite) ; un POST de lecture (page_facture, lien du PDF) ne la vide pas', async () => {
+    regler();
+    const r = reseau();
+    const c = clientSur(r);
+    const cle = pr.cleFacture(c, 'f1');
+    pr.deposer(cle, [{ table: 'factures', options: LIRE, lignes: [] }]);
+    await c.action('page_facture', { facture_id: 'f1' });
+    await c.lienPdf('pdf', 'a.pdf');
+    assert.equal(pr.tailleReserve(cle), 1);
+    await c.action('archiver_facture', { facture_id: 'f1' });
+    assert.equal(pr.tailleReserve(cle), 0);
+  });
+
+  test('V10 une écriture annoncée pendant `prechauffer` : rien n’est déposé ; un nouveau dépôt remplace l’ancien ; « jeter » vide la réserve (boucle `ecrit`)', async () => {
+    regler();
+    const r = reseau({ retenir: true });
+    const c = clientSur(r);
+    const cle = pr.cleFacture(c, 'f1');
+    const p = pr.prechauffer(c, 'f1');
+    await pause(); await pause();
+    await c.action('archiver_facture', { facture_id: 'f1' });
+    r.liberer();
+    assert.equal(await p, null);
+    assert.equal(pr.tailleReserve(cle), 0);
+    pr.deposer(cle, [{ table: 'factures', options: LIRE, lignes: [] }, { table: 'chantiers', options: { colonnes: ['id'], tri: ['id'] }, lignes: [] }]);
+    pr.deposer(cle, [{ table: 'factures', options: LIRE, lignes: [] }]);
+    assert.equal(pr.tailleReserve(cle), 1);
+    pr.jeterReserve(cle);
+    assert.equal(pr.tailleReserve(cle), 0);
+  });
+
+  test('V10 une entrée non servie disparaît après 30 s', async () => {
+    regler();
+    const r = reseau();
+    const c = clientSur(r);
+    const cle = pr.cleFacture(c, 'f1');
+    pr.deposer(cle, [{ table: 'factures', options: LIRE, lignes: [{ id: 'f1' }] }]);
+    horloge += pr.DUREE_RESERVE_MS + 1;
+    assert.equal(pr.tailleReserve(cle), 0);
+    const x = await pr.clientAvecReserve(c, cle).lire('factures', { ...LIRE });
+    assert.equal(x.lignes[0].source, 'reseau');
+  });
+
+  test('V10 une lecture servie par la réserve ne prend pas de place dans la file de 3', async () => {
+    regler();
+    const retenues = [];
+    const f = (url, init) => new Promise((ok) => { retenues.push(() => ok({ ok: true, status: 200, headers: { get: () => null }, json: async () => [] })); });
+    const c = creerClient({ lireConnexion: connexion, obtenirBadge: badgeBon, fetchImpl: f });
+    const cle = pr.cleFacture(c, 'f1');
+    pr.deposer(cle, [{ table: 'factures', options: LIRE, lignes: [{ id: 'f1' }] }]);
+    const enVol = [1, 2, 3, 4].map((i) => c.lire(`t${i}`, { colonnes: ['id'] }));
+    await pause();
+    assert.equal(etatLectures().enAttente >= 1, true);
+    const servie = await pr.clientAvecReserve(c, cle).lire('factures', { ...LIRE });
+    assert.deepEqual(servie.lignes, [{ id: 'f1' }]);
+    while (retenues.length) { retenues.shift()(); await pause(); await pause(); }
+    await Promise.all(enVol);
+  });
+
+  test('V10 cleDeLecture : la même clé que les normalisations de `lire` (tri, lot borné, valeurs) ; elle refuse ce que `lire` refuse', async () => {
+    assert.equal(cleDeLecture('factures', { colonnes: ['id'], tri: ['id'] }), cleDeLecture('factures', { colonnes: ['id'], tri: [{ col: 'id', asc: true }], tailleLot: 5000 }));
+    assert.equal(cleDeLecture('factures', { colonnes: ['id'], filtres: [['id', 'eq', 1]], tri: ['id'] }), cleDeLecture('factures', { colonnes: ['id'], filtres: [['id', 'eq', '1']], tri: ['id'] }));
+    assert.notEqual(cleDeLecture('factures', { colonnes: ['id'], tri: ['id'] }), cleDeLecture('factures', { colonnes: ['id'], tri: [{ col: 'id', asc: false }] }));
+    assert.notEqual(cleDeLecture('factures', { colonnes: ['id'], tri: ['id'], pagesMax: 1 }), cleDeLecture('factures', { colonnes: ['id'], tri: ['id'] }));
+    // Mêmes adresses : deux lectures de même clé fabriquent la même requête au réseau.
+    const r = reseau();
+    const c = clientSur(r);
+    await c.lire('factures', { colonnes: ['id'], tri: ['id'], tailleLot: 5000 });
+    await c.lire('factures', { colonnes: ['id'], tri: [{ col: 'id' }] });
+    assert.equal(r.appels[0].u.search, r.appels[1].u.search);
+    for (const [t, o] of [['factures; drop', { colonnes: ['id'] }], ['factures', { colonnes: [] }], ['factures', { colonnes: ['id'], filtres: [['id', 'eq', undefined]] }], ['factures', { colonnes: ['id'], filtres: [['id', 'xx', 1]] }]]) {
+      assert.throws(() => cleDeLecture(t, o), ErreurBase);
+      await assert.rejects(c.lire(t, o), ErreurBase);
+    }
+  });
+
+  test('V10 repli de l’appel unique : 404 retenu pour la base (plus redemandé), 500 et délai dépassé redemandés, réponse tardive jetée, base Supabase jamais appelée, non permis jamais appelé', async () => {
+    regler();
+    const r404 = reseau({ statutAction: 404 });
+    assert.equal(await pr.prechauffer(clientSur(r404), 'f1'), null);
+    assert.equal(await pr.prechauffer(clientSur(r404), 'f2'), null);
+    assert.equal(r404.posts(), 1, '404 : plus redemandée jusqu’au rechargement');
+    regler();
+    const r500 = reseau({ statutAction: 500 });
+    await pr.prechauffer(clientSur(r500), 'f1');
+    await pr.prechauffer(clientSur(r500), 'f2');
+    assert.equal(r500.posts(), 2);
+    regler({ delai: 20 });
+    const lent = reseau({ retenir: true });
+    const cl = clientSur(lent);
+    assert.equal(await pr.prechauffer(cl, 'f1'), null);
+    lent.liberer();
+    await pause(); await pause();
+    assert.equal(pr.tailleReserve(pr.cleFacture(cl, 'f1')), 0, 'la réponse tardive est jetée');
+    regler();
+    const sb = reseau();
+    await pr.prechauffer(creerClient({ lireConnexion: () => ({ ...connexion(), adresseBase: ['https', '://essai-invente.supabase.co'].join('') }), obtenirBadge: badgeBon, fetchImpl: sb.f }), 'f1');
+    assert.equal(sb.posts(), 0);
+    regler({ permis: () => false });
+    const np = reseau();
+    await pr.prechauffer(clientSur(np), 'f1');
+    assert.equal(np.posts(), 0);
+    regler();
+    const ok = reseau();
+    const co = clientSur(ok);
+    assert.equal((await pr.prechauffer(co, 'f1')).length, 1);
+    assert.equal(pr.tailleReserve(pr.cleFacture(co, 'f1')), 1);
+  });
+
+  test('V10 un chargement par facture (promesse partagée), rangé dans la mémoire avec l’époque du départ (chargement de fond) : une écriture pendant, rien n’est rangé', async () => {
+    regler();
+    const r = reseau({ retenir: true });
+    const c = clientSur(r);
+    const a = pr.chargerFacture(c, 'f1', { fond: true });
+    const b = pr.chargerFacture(c, 'f1', { fond: true });
+    assert.equal(a, b);
+    await pause(); await pause();
+    r.liberer();
+    await a;
+    assert.equal(r.posts(), 1);
+    assert.ok(memoire.retrouver(pr.cleFacture(c, 'f1')));
+    // Sans `fond` (l'écran lit lui-même la page) : l'action est appelée, rien n'est rangé (l'écran range ce qu'il a lu).
+    regler();
+    const r3 = reseau({ retenir: true });
+    const c3 = clientSur(r3);
+    const q = pr.chargerFacture(c3, 'f1');
+    await pause(); await pause();
+    r3.liberer();
+    assert.ok(Array.isArray(await q));
+    assert.equal(memoire.retrouver(pr.cleFacture(c3, 'f1')), null);
+    regler();
+    const r2 = reseau({ retenir: true });
+    const c2 = clientSur(r2);
+    const p = pr.chargerFacture(c2, 'f1', { fond: true });
+    await pause(); await pause();
+    await c2.action('archiver_facture', { facture_id: 'f1' });
+    r2.liberer();
+    await p;
+    assert.equal(memoire.retrouver(pr.cleFacture(c2, 'f1')), null);
+  });
+
+  // Relecture Fable de la PR 1208 (16/12/2026).
+  const { etapeSuivante, optionsDe } = await import('../js/modules/achatsfactures/lectures-page.js');
+  const lectureFacture = (lignes) => { const d = etapeSuivante('f1', new Map())[0]; return { table: d.table, options: optionsDe(d), lignes }; };
+  const attendre = (ms) => new Promise((ok) => { setTimeout(ok, ms); });
+
+  test('V9 (Fable 1) une écriture annoncée PENDANT la relecture d’arrière-plan : rien n’est déposé, rien n’est rangé, la page n’est jamais redessinée', async () => {
+    regler();
+    const r = reseau({ retenir: true, lectures: [lectureFacture([{ id: 'f1', statut: 'a_valider', source: 'action' }])] });
+    const c = clientSur(r);
+    const cle = pr.cleFacture(c, 'f1');
+    memoire.garder(cle, { lectures: [lectureFacture([{ id: 'f1', statut: 'ancien' }])] }, { epoque: memoire.epoque() });
+    let redessine = 0;
+    const page = pr.creerPageRapide('f1', { clientBase: () => c, redessiner: () => { redessine += 1; } });
+    assert.equal(page.retourImmediat(), true);
+    await page.avantLecture();
+    await pr.clientAvecReserve(c, cle).lire(lectureFacture().table, lectureFacture().options); // la page lit la réserve
+    page.ranger(); // relecture d'arrière-plan : l'action est retenue
+    await pause(); await pause();
+    assert.equal(r.posts(), 1);
+    await c.action('refuser_facture', { facture_id: 'f1' }); // l'écriture arrive pendant la relecture
+    r.liberer();
+    await attendre(50);
+    assert.equal(redessine, 0, 'jamais redessinée avec un état d’avant l’écriture');
+    assert.equal(pr.tailleReserve(cle), 0, 'rien n’est déposé');
+    assert.equal(memoire.retrouver(cle), null, 'rien n’est rangé');
+    page.arreter();
+  });
+
+  test('V10 (Fable 2) un chargement d’une autre époque n’est jamais partagé : après une écriture, un chargement neuf part', async () => {
+    regler();
+    const r = reseau({ retenir: true });
+    const c = clientSur(r);
+    const a = pr.chargerFacture(c, 'f1', { fond: true });
+    await pause(); await pause();
+    await c.action('archiver_facture', { facture_id: 'f1' });
+    const b = pr.chargerFacture(c, 'f1', { fond: true });
+    assert.notEqual(a, b);
+    r.liberer(); await pause(); await pause(); r.liberer();
+    assert.equal(await a, null, 'le chargement d’avant l’écriture ne rend rien');
+    await b;
+  });
+
+  test('V10 (Fable 3) l’arrêt du module (oublierPageRapide) : un chargement de fond parti avant ne range plus rien', async () => {
+    regler();
+    const r = reseau({ retenir: true });
+    const c = clientSur(r);
+    const a = pr.chargerFacture(c, 'f1', { fond: true });
+    await pause(); await pause();
+    pr.oublierPageRapide();
+    r.liberer();
+    assert.equal(await a, null);
+    assert.equal(memoire.retrouver(pr.cleFacture(c, 'f1')), null);
+  });
+
+  test('V10 (Fable 5) memesLectures : une clé en erreur d’un côté et avec des lignes de l’autre est « différente »', () => {
+    const f = lectureFacture([{ id: 'f1' }]);
+    const avecLignes = [f, { table: 'v_historique_facture', options: LIRE, lignes: [] }];
+    const enErreur = [f, { table: 'v_historique_facture', options: LIRE, erreur: { statut: 404, code: 'vue_absente' } }];
+    assert.equal(pr.memesLectures(avecLignes, enErreur, 'f1'), false);
+    assert.equal(pr.memesLectures(enErreur, avecLignes, 'f1'), false);
+    assert.equal(pr.memesLectures(enErreur, enErreur, 'f1'), true);
+    assert.equal(pr.memesLectures(avecLignes, avecLignes, 'f1'), true);
+  });
+
+});

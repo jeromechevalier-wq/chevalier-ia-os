@@ -76,7 +76,7 @@ export function phrasesApercu(rep) {
   const t = a.totaux_nouvelles ?? {};
   const phrases = [
     `${pluriel(a.nouvelles, 'ligne serait reprise', 'lignes seraient reprises')} sur ${pluriel(a.nb, 'ligne', 'lignes')} du fichier.`,
-    `À payer : ${eurosTotal(t.a_payer)} · À recevoir : ${eurosTotal(t.a_recevoir)}${t.delegation > 0 ? ` · Délégation : ${eurosTotal(t.delegation)}` : ''}.`,
+    `À payer : ${eurosTotal(t.a_payer)} · À encaisser : ${eurosTotal(t.a_recevoir)}${t.delegation > 0 ? ` · Délégation : ${eurosTotal(t.delegation)}` : ''}.`,
   ];
   if (t.nb_payees > 0) phrases.push(`${pluriel(t.nb_payees, 'ligne déjà payée', 'lignes déjà payées')} (reprises comme payées, à la date du classeur).`);
   if (a.societes_creees > 0) phrases.push(`${pluriel(a.societes_creees, 'société serait créée', 'sociétés seraient créées')}.`);

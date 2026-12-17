@@ -19,12 +19,12 @@ export function enteteListe({ titre, compteur = null, retour = null, actions = [
     actions.length ? h('div', { class: 'page-actions' }, actions) : null);
 }
 
-/** Groupe de boutons de vue : `vues` = [[id, libellé, icône]], `courante` = id actif. Même structure que les anciennes bascules (data-vue, aria-pressed). */
+/** Groupe de boutons de vue : `vues` = [[id, libellé, icône]] (icône facultative : sans elle, le mot seul, ex. « Jour · Semaine · Mois » de la Trésorerie), `courante` = id actif. Même structure que les anciennes bascules (data-vue, aria-pressed). */
 export function basculeVues({ vues, courante, surChangement }) {
   return h('div', { class: 'bascule-vues', role: 'group', 'aria-label': 'Vue' }, vues.map(([id, libelle, ic]) => h('button', {
     type: 'button', class: `bascule-vue${courante === id ? ' actif' : ''}`, 'aria-pressed': String(courante === id), dataset: { vue: id },
     onclick: () => surChangement(id),
-  }, icone(ic, { taille: 16 }), h('span', {}, libelle))));
+  }, ic ? icone(ic, { taille: 16 }) : null, h('span', {}, libelle))));
 }
 
 /**
@@ -55,6 +55,15 @@ export function groupeChoixEtTri(choixFiltre, tri = null) {
  * petite corbeille qui appelle `surRetirer(id)`. Sans ces deux fonctions, le menu est celui d'avant.
  */
 export const LIBELLE_ENREGISTRER_VUE = 'Enregistrer comme nouvelle vue…';
+/**
+ * Le rond d'une vue (option `rond: { couleur, nombre, texte }`, PR C) : un rond plein de couleur (« rouge », « orange » ou « gris », variables du thème : lisible en clair et en sombre) avec le
+ * NOMBRE dedans ; `texte` est ce qui est lu (« 3 à traiter ») : la couleur n'est jamais seule à porter le sens. Rien sans rond.
+ */
+export function rondDeVue(rond) {
+  if (!rond || !['rouge', 'orange', 'gris'].includes(rond.couleur)) return null;
+  return h('span', { class: `menu-vue-rond menu-vue-rond--${rond.couleur}`, dataset: { role: 'rond', couleur: rond.couleur } },
+    h('span', { 'aria-hidden': 'true' }, String(rond.nombre)), h('span', { class: 'sr-only' }, ` ${rond.texte ?? rond.nombre}`));
+}
 export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnregistrer = null, surRetirer = null }) {
   const bouton = h('button', { type: 'button', class: 'bouton-vue', 'aria-haspopup': 'menu', 'aria-expanded': 'false', dataset: { action: 'ouvrir-vues' },
     onclick: () => {
@@ -64,6 +73,9 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
         onclick: () => { fermer(); surRetirer(v.id); } }, icone('trash-2', { taille: 14 })) : null);
       for (const g of (typeof groupes === 'function' ? groupes() : groupes).filter((x) => x.vues?.length)) {
         items.push({ texte: g.titre });
+        // Relecture Fable de la PR C : dès qu'une vue du groupe porte un rond ou un ⓘ, TOUTES ses vues prennent deux cases de largeur fixe (rond, ⓘ), vides au besoin, pour que les montants
+        // restent alignés en colonne. Un groupe sans rond ni ⓘ (les Achats) garde l'entrée d'avant.
+        const riche = g.vues.some((v) => v.lisible !== false && !(v.retirable && surRetirer) && (v.rond || v.info));
         for (const v of g.vues) {
           if (v.lisible === false) {
             items.push({ noeud: h('div', { class: 'menu-vue-illisible', ...(v.retirable ? { role: 'none' } : {}), dataset: { vue: v.id } },
@@ -71,6 +83,15 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
           } else if (v.retirable && surRetirer) {
             items.push({ noeud: h('div', { class: 'menu-vue-perso', role: 'none', dataset: { vue: v.id } },
               h('button', { type: 'button', class: 'menu-pop-entree', role: 'menuitem', onclick: () => { fermer(); surChoix(v.id); } }, v.id === courante ? icone('check', { taille: 16 }) : null, v.nom), corbeille(v)) });
+          } else if (riche) {
+            // PR C (Trésorerie, 16/12/2026) : une vue peut porter un ROND plein avec son nombre (« 3 à traiter ») et un ⓘ ; sans ces deux options dans le groupe, l'entrée est celle d'avant
+            // (Achats inchangés).
+            items.push({ noeud: h('div', { class: 'menu-vue-riche', role: 'none', dataset: { vue: v.id } },
+              h('button', { type: 'button', class: 'menu-pop-entree', role: 'menuitem', onclick: () => { fermer(); surChoix(v.id); } },
+                v.id === courante ? icone('check', { taille: 16 }) : null, h('span', { class: 'menu-vue-nom' }, v.nom),
+                v.nombre !== undefined && v.nombre !== null ? h('span', { class: 'menu-pop-nombre' }, String(v.nombre)) : null,
+                h('span', { class: 'menu-vue-case-rond', dataset: { role: 'case-rond' } }, rondDeVue(v.rond))),
+              h('span', { class: 'menu-vue-case-info', dataset: { role: 'case-info' } }, v.info ? iconeInfo(v.info, v.nom) : null)) });
           } else {
             items.push({ libelle: v.nom, nombre: v.nombre, icone: v.id === courante ? 'check' : null, action: () => surChoix(v.id) });
           }
@@ -85,6 +106,19 @@ export function boutonVue({ nom, groupes = [], courante = null, surChoix, surEnr
       if (menu) menu.style.left = `${Math.max(8, Math.min(bouton.getBoundingClientRect().left, window.innerWidth - menu.offsetWidth - 8))}px`;
     } }, h('span', { class: 'bouton-vue-nom' }, nom), h('span', { class: 'bouton-vue-fleche', 'aria-hidden': 'true' }, '▾'));
   return h('h1', { class: 'titre-vue' }, bouton);
+}
+
+/**
+ * Bouton « Filtres » commun à toutes les listes et à l'historique des fiches : icône entonnoir, texte « Filtres », pastille de compte
+ * quand des filtres sont posés. `majCompte(n)` met la pastille à jour ; `petit` donne la version compacte (titre d'un bloc).
+ */
+export function boutonFiltres({ auClic, petit = false }) {
+  const element = h('button', { type: 'button', class: `bouton bouton-secondaire${petit ? ' bouton-petit' : ''}`, 'data-action': 'filtres', onclick: auClic });
+  function majCompte(n = 0) {
+    remplir(element, icone('funnel', { taille: 16 }), 'Filtres', n ? h('span', { class: 'compteur-filtres' }, String(n)) : null);
+  }
+  majCompte(0);
+  return { element, majCompte };
 }
 
 /**

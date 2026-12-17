@@ -86,7 +86,7 @@ test('P6.1 clic sur une ligne d’une facture d’un fournisseur reconnu : l’o
   const grille = await page.locator('[data-role="examiner-grille"]').boundingBox();
   expect(grille.width).toBeGreaterThanOrEqual(contenu.width * 0.85); // la facture a TOUTE la page
   await expect(page.locator('[data-action="accepter"]')).toBeVisible();
-  await expect(page.locator('[data-action="refuser"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toBeVisible();
   await expect(page.locator('[data-role="fiche"]')).toHaveCount(0); // plus de fiche écrasée au-dessus de la facture
   await expect(page.locator('tbody tr[data-facture]')).toHaveCount(0); // aucune liste de fournisseurs ni de factures derrière
   await expect(page.locator('.page-fournisseurs')).toHaveCount(0);

@@ -44,7 +44,7 @@ for (const sombre of [false, true]) {
     await capturer(page, section, `T1.E1-section-sauvegarde-${theme}`);
     const [complet] = await Promise.all([page.waitForEvent('download'), section.locator('[data-action="exporter-excel"]').click()]);
     expect(complet.suggestedFilename()).toBe('2026-12-15 tresorerie (sauvegarde complète).xlsx');
-    expect((await noms(complet)).slice(-6)).toEqual(['Prévision', ...ONGLETS_DE_PLUS]);
+    expect((await noms(complet)).slice(-6)).toEqual(['Solde à venir', ...ONGLETS_DE_PLUS]);
     await expect(page.locator('.toast').filter({ hasText: 'Fichier Excel téléchargé' })).toBeVisible();
     await capturer(page, section, `T1.E1-sauvegarde-telechargee-${theme}`);
     // Le bouton « Excel » du tableau : toujours l'ancien fichier, sans `complet`.
@@ -53,7 +53,7 @@ for (const sombre of [false, true]) {
     await expect(excel).toBeEnabled();
     const [ancien] = await Promise.all([page.waitForEvent('download'), excel.click()]);
     expect(ancien.suggestedFilename()).toBe('2026-12-15 tresorerie.xlsx');
-    expect((await noms(ancien)).at(-1)).toBe('Prévision');
+    expect((await noms(ancien)).at(-1)).toBe('Solde à venir');
     const appels = await page.evaluate(() => window.__appels.filter((a) => a.chemin.includes('exporter_excel')).map((a) => a.corps));
     expect(appels).toEqual([{ complet: true }, {}]);
     expect(await page.evaluate(() => window.__ecritures ?? [])).toEqual([]);

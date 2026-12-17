@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone, creerOrganisation, creerAffaire, imposerPreferencesAccueil, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
+import { rejeter } from './_rejet.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/village-or/', import.meta.url));
 const capturer = (page, info, nom) => page.screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, fullPage: false, animations: 'disabled' });
@@ -58,7 +59,7 @@ const lignesTable = () => listeComplete().map((f) => { const { chantiers, etabli
 
 async function poserFauxReseau(page) {
   await page.addInitScript(({ factures, agences, fournisseurs, lignesA1 }) => {
-    const faux = { factures: structuredClone(factures) };
+    const faux = { factures: structuredClone(factures) }; window.__faux = faux; // spec 10 (PR 10c) : le test lit le statut écrit (après un rejet, la facture suivante s’ouvre)
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const liste = (lignes) => rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length}` });
@@ -82,7 +83,7 @@ async function poserFauxReseau(page) {
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       const f = corps ? faux.factures.find((x) => x.id === corps.facture_id) : null;
       // PR A1 (29/11/2026) : la décision passe par la porte (POST /action/accepter_facture ou refuser_facture) ; le webhook « validation » reste pour une base Supabase.
-      const decision = /^\/action\/(accepter|refuser)_facture$/.exec(u.pathname)?.[1] ?? (u.pathname === '/validation' ? corps.decision : null);
+      const decision = { accepter: 'accepter', refuser: 'refuser', rejeter: 'refuser' }[/^\/action\/(accepter|refuser|rejeter)_facture$/.exec(u.pathname)?.[1]] ?? (u.pathname === '/validation' ? corps.decision : null); // spec 10 (PR 10c) : « Rejeter » remplace « Refuser »
       if (decision) {
         if (decision === 'accepter') Object.assign(f, { statut: 'acceptee', etablissement_id: corps.etablissement_id, date_decision: '2026-11-27T10:00:00Z', decide_par: 'test@exemple.example' });
         else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-27T10:00:00Z', decide_par: 'test@exemple.example' });
@@ -206,9 +207,9 @@ test.describe('accueil village : pièces d’or', () => {
     await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a14'; });
     await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
     if (estTelephone(page)) await page.locator('[data-onglet="verifications"]').click();
-    await page.locator('[data-bloc="decision"] [data-action="refuser-doublon"]').click();
-    await page.getByRole('dialog').getByRole('button', { name: 'Refuser' }).click();
-    await expect(page.locator('[data-role="statut"]')).toHaveText('Refusée');
+    await rejeter(page, { zone: page.locator('[data-bloc="decision"]'), motif: 'doublon', phrase: '' });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a14').statut)).toBe('refusee');
     await page.waitForTimeout(300);
     expect(demandes).toHaveLength(1);
   });

@@ -4,8 +4,8 @@ import { surveillerTableaux } from './os/tableaux-ajustes.js';
 import { appliquerTheme, afficherConnexion, monterCoquille, ESPACE_RACINE, espaceRacineAffiche, nommerOngletMaison } from './os/shell.js';
 import { surveillerCompte, connecter, deconnecter, preparerCrm, reprendreEspaceDuLien, MESSAGE_REFUS } from './os/auth.js';
 import { MESSAGE_UTILISER_LIEN } from './os/connexion-logique.js';
-import { MESSAGE_PUBLIC_ABSENT, MESSAGE_PANNE_REGLAGES, configurationNeutre, voitTresorerie, sansTresorerieSiNonAutorise, voitPrevisionnel, sansPrevisionnelSiNonAutorise, modulesEcranBrut, modulesMasquesEcranBrut, besoinsEcranBrut } from './os/comptes-maison.js';
-import { modulesDeLaMaison, lireModulesMasques, modulesDeLaCoquille, moduleDeLaRoute } from './os/maison-modules.js';
+import { MESSAGE_PUBLIC_ABSENT, MESSAGE_PANNE_REGLAGES, configurationNeutre, voitTresorerie, sansTresorerieSiNonAutorise, voitPrevisionnel, sansPrevisionnelSiNonAutorise, modulesEcranBrut, modulesMasquesEcranBrut, modulesReservesEcranBrut, besoinsEcranBrut, estCompteTitulaire, definirModulesRetires, oublierModulesRetires } from './os/comptes-maison.js';
+import { modulesDeLaMaison, lireModulesMasques, modulesDeLaCoquille, moduleDeLaRoute, lireModulesJeromeSeul, sansModulesJeromeSeul, modulesReservesEffectifs } from './os/maison-modules.js';
 import { lireBesoinsMaison, ROUTE_VILLAGE, routeDuBesoin } from './os/maison-village.js';
 import { monterVillage } from './os/village-ecran.js';
 import { besoinsServis } from './os/village-damier.js';
@@ -146,7 +146,15 @@ async function ouvrirSession(compte) {
   // Trésorerie (12/12/2026) : un compte sans le droit ne la voit pas du tout (ni menu, ni route) ; montre ou cache seulement, le serveur et la base contrôlent la personne (js/os/comptes-maison.js).
   const choixTreso = sansTresorerieSiNonAutorise(modulesDeLaMaison(MODULES_TOUS, { titulaire: peutVoirConsole(compte), brut: modulesEcranBrut(), masques: caches.masques }), { voit: voitTresorerie(compte?.email), masques: caches.masques, moduleDeLaRoute });
   // Prévisionnel (12/12/2026) : même masquage, avec sa propre liste de comptes.
-  const choix = sansPrevisionnelSiNonAutorise(choixTreso, { voit: voitPrevisionnel(compte?.email), masques: caches.masques, moduleDeLaRoute });
+  const choixPrev = sansPrevisionnelSiNonAutorise(choixTreso, { voit: voitPrevisionnel(compte?.email), masques: caches.masques, moduleDeLaRoute });
+  // Modules réservés au titulaire (16/12/2026, champ facultatif `modules_jerome_seul`, js/os/maison-modules.js) : n'agit que si le champ `modules` existe ; un compte non titulaire
+  // ne voit ni le module ni ceux qui en dépendent (ni menu, ni route, ni compteur, jamais l'accueil). Un module retiré n'est ni monté ni démarré : aucune lecture de ses tables.
+  const jeromeSeul = lireModulesJeromeSeul(modulesReservesEcranBrut(), { modulesBrut: modulesEcranBrut() });
+  for (const a of jeromeSeul.avertissements) console.warn(a);
+  const titulaire = estCompteTitulaire(compte?.email);
+  const choix = sansModulesJeromeSeul(choixPrev, { titulaire, reserves: jeromeSeul.reserves, masques: caches.masques });
+  // Les liens d'un autre module vers un module retiré disparaissent (le texte reste) : js/os/comptes-maison.js.
+  definirModulesRetires(titulaire ? [] : modulesReservesEffectifs(jeromeSeul.reserves, choixPrev.modules.map((m) => m.id)));
   // Serveur de test (J5, 06/12/2026) : Achats et Courrier seulement ; ni Devis, ni village, ni Console. Les réglages `modules` et `besoins` de Firestore sont ceux de la production (partagés) : ils ne décident pas ici.
   const serveurTest = serveurDuNavigateur() === SERVEUR_TEST;
   if (serveurTest) { choix.modules = modulesDuServeur(choix.modules, SERVEUR_TEST); choix.accueil = accueilDuServeurTest(choix.modules); }
@@ -217,6 +225,7 @@ function fermerSession() {
   preferencesAccueil = defautsAccueil();
   accueilClassique = ROUTE_DEFAUT;
   modulesCachesSession = [];
+  oublierModulesRetires();
   if (!session) return;
   arretRoute?.();
   arretRoute = null;

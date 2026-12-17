@@ -11,6 +11,11 @@
 // Source des données du Devis (30/11/2026) : champ FACULTATIF `source_devis` de reglages_maison/ecran. Fermé par défaut : SQL seulement si le champ `modules`
 // existe, que `devis` y est actif ET que la valeur est exactement 'sql' (devisSurSql) ; tout le reste = Firebase. Ce champ n'est jamais écrit par un navigateur
 // ni par un outil (assistant, Console, n8n, script) : seul l'administrateur le pose, à la main, par le SDK d'administration.
+// Modules réservés au titulaire (16/12/2026) : champ FACULTATIF `modules_jerome_seul` de reglages_maison/ecran (liste d'identifiants de MODULES_DECLARES). Il n'agit QUE SI le champ
+// `modules` existe dans la même fiche (sinon ignoré, avec un avertissement) : un module listé (et tout module allumé qui en dépend) disparaît pour tout compte qui n'est pas
+// dans comptes_jerome_seul de CETTE maison ; le titulaire le voit comme avant. Absent, null ou [] = rien ne change ; pas une liste = rien de réservé ; inconnu ou « console » = ignoré.
+// Si UN SEUL des cinq modules Achats est réservé, TOUS les outils Achats de l'assistant sont retirés (ils forment un seul catalogue). Lu par le serveur (mcp/outils-maison.js,
+// base/compteurs-menu.js) ; à l'écran, sansModulesJeromeSeul (branchée par une PR suivante). Jamais écrit par le navigateur : seul le script scripts/modules-jerome-seul.js l'écrit.
 // Ce fichier ne fait que montrer ou cacher : les vraies barrières restent les règles Firestore, la porte de la base et les contrôles du serveur (Console : `consoleEtat`).
 import { MODULES_DECLARES, moduleDeclare, verifierActivation } from './registre.js';
 
@@ -106,4 +111,64 @@ function premierNonCache(modules, masques) {
 export function modulesDeLaCoquille(modules, apis, { masques = [], idsPortail = null } = {}) {
   const garde = (id) => !masques.includes(id) && (!idsPortail || idsPortail.includes(id));
   return { modules: modules.filter((m) => garde(m.id)), apis: new Map([...apis].filter(([id]) => garde(id))) };
+}
+
+// ---------------------------------------------------------------- modules réservés au titulaire (`modules_jerome_seul`, 16/12/2026)
+
+/** Les cinq modules Achats : un seul catalogue d'outils pour l'assistant (règle A2 : un seul réservé = tous les outils Achats retirés). */
+export const MODULES_ACHATS = Object.freeze(['achatsfactures', 'tableauachats', 'achatschantiers', 'achatsfournisseurs', 'achatsarticles']);
+
+/**
+ * Range la valeur brute de `modules_jerome_seul` : { reglage, reserves, avertissements }. `modulesBrut` = valeur du champ `modules` de la MÊME fiche :
+ * absent (undefined ou null) = réglage ignoré (reglage faux) avec un avertissement s'il y avait quelque chose à réserver. Absent ou null = rien ; pas une liste = rien de réservé.
+ */
+export function lireModulesJeromeSeul(brut, { modulesBrut } = {}) {
+  if (brut === undefined || brut === null) return { reglage: false, reserves: [], avertissements: [] };
+  if (modulesBrut === undefined || modulesBrut === null) {
+    return { reglage: false, reserves: [], avertissements: ['reglages_maison/ecran : « modules_jerome_seul » est ignoré : le champ « modules » est absent de la fiche.'] };
+  }
+  if (!Array.isArray(brut)) return { reglage: true, reserves: [], avertissements: ['reglages_maison/ecran : le champ « modules_jerome_seul » doit être une liste d’identifiants de modules ; aucun module n’est réservé.'] };
+  const reserves = [];
+  const avertissements = [];
+  for (const v of brut) {
+    const id = typeof v === 'string' ? v.trim() : '';
+    if (id === ID_CONSOLE) { avertissements.push('reglages_maison/ecran : « console » ne se réserve pas par « modules_jerome_seul » (elle l’est déjà) : ignorée.'); continue; }
+    if (!id || !moduleDeclare(id)) { avertissements.push(`reglages_maison/ecran : module réservé inconnu ignoré : « ${String(v)} ».`); continue; }
+    if (!reserves.includes(id)) reserves.push(id);
+  }
+  return { reglage: true, reserves, avertissements };
+}
+
+/** Les modules réservés EFFECTIFS : les réservés, plus les modules de `actifs` dont une dépendance (même lointaine) est réservée. Ordre de MODULES_DECLARES. */
+export function modulesReservesEffectifs(reserves = [], actifs = []) {
+  const effectifs = new Set(reserves);
+  for (let change = true; change;) {
+    change = false;
+    for (const id of actifs) {
+      if (effectifs.has(id)) continue;
+      if ((moduleDeclare(id)?.dependances ?? []).some((d) => effectifs.has(d))) { effectifs.add(id); change = true; }
+    }
+  }
+  return MODULES_DECLARES.map((m) => m.id).filter((id) => effectifs.has(id));
+}
+
+/** Vrai si un des cinq modules Achats est parmi `effectifs` : alors TOUS les outils Achats de l'assistant sont retirés (règle A2). */
+export const achatsReserves = (effectifs = []) => effectifs.some((id) => MODULES_ACHATS.includes(id));
+
+/**
+ * Retire les modules réservés (et ceux qui en dépendent) pour un compte qui n'est pas titulaire : ni menu, ni route, jamais l'accueil.
+ * Généralisation de sansTresorerieSiNonAutorise (js/os/comptes-maison.js). `choix` : { modules, accueil } ; `titulaire` : le compte est dans comptes_jerome_seul ;
+ * `reserves` : sortie de lireModulesJeromeSeul ; `masques` : modules cachés (A51). Titulaire ou rien de réservé : le MÊME objet. Nouvel accueil : premier écran du premier module
+ * restant qui n'est ni caché ni la Console ; sinon 'reglages'.
+ */
+export function sansModulesJeromeSeul(choix, { titulaire = false, reserves = [], masques = [] } = {}) {
+  if (titulaire === true || !reserves.length) return choix;
+  const effectifs = modulesReservesEffectifs(reserves, choix.modules.map((m) => m.id));
+  const modules = choix.modules.filter((m) => !effectifs.includes(m.id));
+  let accueil = choix.accueil;
+  if (effectifs.includes(moduleDeLaRoute(accueil ?? ROUTE_DEFAUT_MAISON))) {
+    const d = modules.map((x) => moduleDeclare(x.id)).find((x) => x && x.id !== ID_CONSOLE && !masques.includes(x.id) && x.ecrans.length);
+    accueil = d ? (d.entreeMenu || d.ecrans[0].route) : 'reglages';
+  }
+  return { ...choix, modules, accueil };
 }

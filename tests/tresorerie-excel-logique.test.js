@@ -106,7 +106,7 @@ describe('T-PR7.L4 lire la réponse de la porte', () => {
 describe('T-PR7.L5 titre de l\'impression', () => {
   test('T-PR7.L5 « Trésorerie : <ce qui est affiché> », puis les filtres entre parenthèses, puis « , le JJ/MM/AA » (date de la base)', () => {
     assert.equal(titreImpression('DÉCEMBRE 26', { aujourdhui: '2026-12-15' }), 'Trésorerie : DÉCEMBRE 26, le 15/12/26');
-    assert.equal(titreImpression('Prévision', { aujourdhui: '2026-12-15' }), 'Trésorerie : Prévision, le 15/12/26');
+    assert.equal(titreImpression('Solde à venir', { aujourdhui: '2026-12-15' }), 'Trésorerie : Solde à venir, le 15/12/26');
     assert.equal(titreImpression('DÉCEMBRE 26', { filtres: ['À payer', 'PAR : CHQ'], aujourdhui: '2026-12-15' }), 'Trésorerie : DÉCEMBRE 26 (À payer, PAR : CHQ), le 15/12/26');
     assert.equal(titreImpression('DÉCEMBRE 26', { filtres: [null, 'PAR : VIR, CHQ'], aujourdhui: '2026-12-15' }), 'Trésorerie : DÉCEMBRE 26 (PAR : VIR, CHQ), le 15/12/26');
   });

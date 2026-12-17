@@ -8,14 +8,12 @@ import { estCompteTitulaire } from '../../os/comptes-maison.js';
 import { h } from '../../os/ui.js';
 import { estBaseSupabase } from './base-supabase.js';
 
-export const TABLE_FOURNISSEURS_ESSAI = 'fournisseurs';
-/** Lue À PART (colonne absente avant 027, et chez Supabase) : un échec ne casse jamais une liste. */
-export const COLONNES_ESSAI = ['id', 'siren', 'essai'];
+import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from './base-supabase.js';
+
+// PERF1 · P5 : tables et colonnes dans base-supabase.js (lu aussi par le serveur), réexportées ici telles quelles.
+export { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST };
 export const LIBELLE_CASE_ESSAI = 'Fournisseur de test';
 export const AIDE_ESSAI = 'Fournisseur fictif, pour les tests : son SIRET n’est pas cherché dans l’annuaire officiel. Ses factures sont des factures de test.';
-/** A64 : la vue des factures de test (036) : une ligne par facture de test, marquée à la main (`marquee`) ou par son fournisseur de test (`par_fournisseur`). */
-export const VUE_FACTURES_TEST = 'v_factures_test';
-export const COLONNES_FACTURES_TEST = ['facture_id', 'marquee', 'par_fournisseur'];
 
 /**
  * Les fournisseurs d'essai de cette base : { ids: Set, sirens: Set }, ou null (Supabase, colonne inconnue car 027 pas installée, refus, lecture coupée).
@@ -51,7 +49,7 @@ export async function lireFacturesTest(c, factureId = null) {
   if (!c || estBaseSupabase(c)) return null;
   try {
     const filtres = factureId ? [['facture_id', 'eq', factureId]] : [];
-    const r = await c.lire('v_factures_test', { colonnes: COLONNES_FACTURES_TEST, filtres, tri: ['facture_id'] });
+    const r = await c.lire(VUE_FACTURES_TEST, { colonnes: COLONNES_FACTURES_TEST, filtres, tri: ['facture_id'] });
     if (r.tronque) return null;
     return new Map(r.lignes.filter((x) => x.facture_id).map((x) => [x.facture_id, { marquee: x.marquee === true, parFournisseur: x.par_fournisseur === true }]));
   } catch { return null; }

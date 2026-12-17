@@ -4,6 +4,8 @@
 
 export const VUE_HISTORIQUE_FACTURE = 'v_historique_facture';
 export const VUE_HISTORIQUE_TOTAL = 'v_historique_facture_total';
+/** PERF1 · P5 : le tri de la lecture de l'historique (exporté : le plan de la page d'une facture le lit aussi). */
+export const TRI_HISTORIQUE_FACTURE = Object.freeze([Object.freeze({ col: 'quand', asc: false }), Object.freeze({ col: 'rang', asc: false })]);
 export const COLONNES_HISTORIQUE_FACTURE = Object.freeze(['facture_id', 'quand', 'genre', 'chemin', 'modeles', 'resultat', 'raison', 'cout_eur', 'nb_appels', 'nb_appels_sans_cout', 'cout_relie', 'document_suivant', 'rang']);
 export const COLONNES_HISTORIQUE_TOTAL = Object.freeze(['facture_id', 'cout_eur', 'nb_appels', 'nb_appels_sans_cout', 'cout_non_relie_eur', 'cout_ancien_circuit_eur', 'nb_factures_meme_courriel']);
 

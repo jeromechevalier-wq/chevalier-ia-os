@@ -30,6 +30,12 @@ async function ouvrir(page, { sombre = false, route = 'tresorerie/tableau', ...o
   await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, sombre ? 'sombre' : 'clair');
   if (route === 'tresorerie/tableau') await expect(tout(page).locator('[data-role="corps"] table, [data-etat="vide"], [data-etat="erreur"]').first()).toBeVisible();
 }
+/** PR C : la liste « <vue> ▾ » remplace les 8 boutons de filtre. */
+async function choisirVue(page, nom) {
+  await tout(page).locator('[data-action="ouvrir-vues"]').click();
+  await page.locator('#menu-vues [role="menuitem"]').filter({ hasText: new RegExp(`^\\s*${nom}`) }).first().click();
+  await expect(tout(page).locator('[data-action="ouvrir-vues"]')).toContainText(nom);
+}
 const exports = (page) => page.evaluate(() => window.__exports ?? 0);
 const toast = (page) => page.locator('.toast');
 
@@ -57,17 +63,17 @@ for (const sombre of [false, true]) {
     await ouvrir(page, { sombre });
     const bouton = page.locator('[data-role="excel"]');
     await expect(bouton).toBeEnabled();
-    await expect(bouton).toContainText('Excel');
+    await expect(bouton).toContainText('2026-12-15 tresorerie.xlsx');   // PR C : le bouton porte le nom du fichier
     await capturer(page, `T-PR7.E1-bouton-excel-${sombre ? 'sombre' : 'clair'}`);
     const [fichier] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
     expect(fichier.suggestedFilename()).toBe('2026-12-15 tresorerie.xlsx');
     const f = await lireFichier(fichier);
     expect(f.octets.subarray(0, 2).toString('latin1')).toBe('PK');
-    expect(f.noms).toEqual(['Janvier 2026', 'Février 2026', 'Mars 2026', 'Avril 2026', 'Mai 2026', 'Juin 2026', 'Juillet 2026', 'Août 2026', 'Septembre 2026', 'Octobre 2026', 'Novembre 2026', 'Décembre 2026', 'Prévision']);
+    expect(f.noms).toEqual(['Janvier 2026', 'Février 2026', 'Mars 2026', 'Avril 2026', 'Mai 2026', 'Juin 2026', 'Juillet 2026', 'Août 2026', 'Septembre 2026', 'Octobre 2026', 'Novembre 2026', 'Décembre 2026', 'Solde à venir']);
     expect(await exports(page)).toBe(1);
     await expect(toast(page).filter({ hasText: 'Fichier Excel téléchargé' })).toBeVisible();
     await expect(bouton).toBeEnabled();
-    await expect(bouton).toContainText('Excel');
+    await expect(bouton).toContainText('2026-12-15 tresorerie.xlsx');   // PR C : le bouton porte le nom du fichier
     await capturer(page, `T-PR7.E1-fichier-telecharge-${sombre ? 'sombre' : 'clair'}`);
     // La porte appelée est la bonne, en POST, sans aucun paramètre ; aucune écriture.
     const appels = await page.evaluate(() => window.__appels.filter((a) => a.chemin.includes('exporter_excel')));
@@ -184,8 +190,9 @@ test('T-PR7.E5 « Imprimer » : l\'impression ne garde que le tableau du mois (t
   await expect(tout(page).locator('th[data-colonne="etatRegle"]')).toBeHidden();
   await expect(tout(page).locator('[data-role="numero-ligne"]').first()).toBeHidden();
   await expect(tout(page).locator('[data-role="retard-impression"]')).toBeVisible();   // ce que disait le bandeau rouge reste imprimé
-  for (const role of ['outils', 'filtres', 'onglets', 'barre-filtrer', 'legende', 'onglets-barre', 'nb-lignes']) await expect(tout(page).locator(`[data-role="${role}"]`)).toBeHidden();
+  for (const role of ['excel', 'ajouter', 'sous-titre', 'onglets', 'legende', 'onglets-barre', 'nb-lignes']) await expect(tout(page).locator(`[data-role="${role}"]`)).toBeHidden();
   await expect(page.locator('[data-role="copie"]')).toBeHidden();
+  await expect(page.locator('[data-action="ouvrir-vues"], [data-action="filtres"]').first()).toBeHidden();   // PR C : la barre (titre de vue, recherche, Filtres) ne s'imprime pas
   await expect(page.locator('.menu-nav')).toBeHidden();
   await expect(tout(page).locator('[data-role="pied"]')).toBeVisible();   // les totaux de l'onglet restent
   await expect(tout(page).locator('[data-role="pied-entier"]')).toHaveCount(0);   // aucun filtre : rien à préciser
@@ -205,12 +212,14 @@ const brancherImpression = (page, comportement = 'rien') => page.evaluate(([c, p
   window.print = () => { window.__impressions.push(window.__etat()); if (c === 'plante') throw new Error('impression impossible'); };
 }, [comportement, POSE.toString()]);
 const etat = (page) => page.evaluate(() => window.__etat());
+// PR C (16/12/2026) : le bouton « Imprimer » du titre est retiré (Ctrl+P reste) ; la fonction `imprimer()` qu'il appelait est essayée directement, pour garder ce que ces tests prouvaient.
+const lancerImprimer = (page) => page.evaluate(() => import('/js/modules/tresorerie/export-excel.js').then((m) => { m.imprimer().catch(() => {}); }));
 
-test('T-PR7.E5 le bouton « Imprimer » pose l\'état d\'impression (thème clair même en sombre, classe, A4 paysage), attend le dessin, lance l\'impression, et ne remet rien avant `afterprint`', async ({ page }) => {
+test('T-PR7.E5 l\'impression (fonction du bouton d\'avant) pose l\'état d\'impression (thème clair même en sombre, classe, A4 paysage), attend le dessin, lance l\'impression, et ne remet rien avant `afterprint`', async ({ page }) => {
   await ouvrir(page, { sombre: true });
   await brancherImpression(page);
   await page.evaluate(() => { window.__images = 0; const t = () => { window.__images += 1; window.__suite = requestAnimationFrame(t); }; t(); });
-  await page.locator('[data-role="imprimer"]').click();
+  await lancerImprimer(page);
   await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
   expect(await page.evaluate(() => window.__impressions)).toEqual([{ theme: 'clair', classe: true, regles: ['@page { size: A4 landscape; margin: 10mm; }'] }]);
   expect(await page.evaluate(() => window.__images)).toBeGreaterThanOrEqual(2);   // au moins deux images dessinées entre le clic et l'impression
@@ -222,7 +231,7 @@ test('T-PR7.E5 le bouton « Imprimer » pose l\'état d\'impression (thème clai
 test('T-PR7.E5 `afterprint` (impression faite OU annulée) remet le thème, la classe et la règle de page ; et une seule impression par clic', async ({ page }) => {
   await ouvrir(page, { sombre: true });
   await brancherImpression(page);
-  await page.locator('[data-role="imprimer"]').click();
+  await lancerImprimer(page);
   await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
   expect(await etat(page)).toMatchObject({ theme: 'clair', classe: true });
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));   // la personne a annulé (ou imprimé) : le navigateur le dit
@@ -235,13 +244,13 @@ test('T-PR7.E5 `afterprint` (impression faite OU annulée) remet le thème, la c
 test('T-PR7.E5 filet : sans `afterprint`, le premier retour dans la page (clic) remet l\'état ; et un `print()` qui plante remet tout de suite', async ({ page }) => {
   await ouvrir(page, { sombre: true });
   await brancherImpression(page);
-  await page.locator('[data-role="imprimer"]').click();
+  await lancerImprimer(page);
   await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
   expect(await etat(page)).toMatchObject({ classe: true });
   await page.locator('[data-role="titre-impression"]').dispatchEvent('pointerdown');
   expect(await etat(page)).toEqual(REMIS);
   await brancherImpression(page, 'plante');
-  await page.locator('[data-role="imprimer"]').click();
+  await lancerImprimer(page);
   await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
   await expect.poll(() => etat(page)).toEqual(REMIS);
 });
@@ -261,14 +270,16 @@ test('T-PR7.E5 Ctrl+P : `beforeprint` pose le même état que le bouton, `afterp
   expect(await etat(page)).toEqual(REMIS);   // l'écran du tableau n'est plus monté : il ne touche plus à la page
 });
 
-test('T-PR7.E5 la feuille dit ses filtres : titre « (À payer, PAR : CHQ) », date du jour, et « Totaux de l\'onglet entier » dans le pied', async ({ page }) => {
+test('T-PR7.E5 la feuille dit ses filtres : titre « (À payer en décembre 26, PAR : VIR) », date du jour, et « Totaux de l\'onglet entier » dans le pied', async ({ page }) => {
   await ouvrir(page);
-  await tout(page).locator('[data-bouton="a_payer"]').click();
+  await choisirVue(page, 'À payer en décembre 26');
   await page.locator('[data-role="entonnoir"]').click();
-  await page.locator('[data-role="fenetre-moyen"] label', { hasText: 'VIR' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="tout-selectionner"]').uncheck();   // A14 : la fenêtre commune (toutes les valeurs cochées au départ) : on garde la seule « VIR », puis « OK »
+  await page.locator('[data-role="fenetre-colonne"]').locator('label', { hasText: 'VIR' }).locator('input').check();
+  await page.locator('[data-role="fenetre-colonne"]').locator('[data-role="ok-filtre-colonne"]').click();
   await page.evaluate(() => { document.body.classList.add('impression-tresorerie'); });
   await page.emulateMedia({ media: 'print', colorScheme: 'light' });
-  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer, Réglé par : VIR), le 15/12/26');
+  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer en décembre 26, Réglé par : VIR), le 15/12/26');
   await expect(tout(page).locator('[data-role="pied-entier"]')).toBeVisible();
   await expect(tout(page).locator('[data-role="pied-entier"]')).toHaveText('Totaux de l’onglet entier :');
   await capturer(page, 'T-PR7.E5-impression-filtres-clair');
@@ -279,14 +290,17 @@ test('T-PR7.E5 la feuille dit ses filtres : titre « (À payer, PAR : CHQ) », d
 test('T-PR7.E5 la Prévision imprimée (thème sombre) : thème clair attendu avant `print()` (le graphique est dessiné en clair, pareil que le graphique clair), ni boutons, ni pastilles, ni ⓘ, cases à écrire en texte simple', async ({ page }) => {
   const lignes = LIGNES();
   await ouvrir(page, { sombre: true, lignes, prevision: previsionDe(lignes, { saisie: SAISIE }), saisieExcel: SAISIE });
-  await page.locator('[data-role="onglet-prevision"]').click();
+  await page.evaluate(() => { location.hash = '#/tresorerie/prevision'; });   // PR C : la prévision est la page « Solde à venir » (plus un onglet de l'Échéancier)
+  await expect(page.locator('[data-ecran="solde"]')).toBeVisible();
   const canvas = tout(page).locator('[data-role="corps"] canvas').first();
   await expect(canvas).toBeVisible();
+  await tout(page).locator('[data-role="ouvrir-saisie"]').click();   // 16/12/2026 : la saisie est repliée dans la bande ; ouverte, ses cases s'impriment en texte simple
+  await expect(tout(page).locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();   // le graphique est redessiné avec la bande ouverte
   await page.evaluate(() => {
     window.__impressions = [];
     window.print = () => { const c = document.querySelector('[data-module="tresorerie"] canvas'); window.__impressions.push({ theme: document.documentElement.dataset.theme, image: c ? c.toDataURL() : null }); };
   });
-  await page.locator('[data-role="imprimer"]').click();
+  await lancerImprimer(page);
   await expect.poll(() => page.evaluate(() => window.__impressions.length)).toBe(1);
   const imprime = await page.evaluate(() => window.__impressions[0]);
   expect(imprime.theme).toBe('clair');
@@ -302,7 +316,7 @@ test('T-PR7.E5 la Prévision imprimée (thème sombre) : thème clair attendu av
   await page.emulateMedia({ media: 'print', colorScheme: 'light' });
   const prev = tout(page).locator('.tresorerie-prevision');
   await expect(prev).toBeVisible();
-  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText('Trésorerie : Prévision, le 15/12/26');
+  await expect(tout(page).locator('[data-role="titre-impression"]')).toHaveText(/^Trésorerie : Solde à venir, le 15\/12\/26$/);   // le titre de la page « Solde à venir » (PR A)
   for (const sel of ['.bouton', '.tresorerie-semaines', '.tresorerie-aide', '.bouton-info']) {
     if (sel !== '.bouton-info') expect(await prev.locator(sel).count(), `${sel} existe à l'écran`).toBeGreaterThan(0);   // (les ⓘ n'existent que s'il manque une donnée)
     for (const el of await prev.locator(sel).all()) await expect(el, sel).toBeHidden();
@@ -316,18 +330,17 @@ test('T-PR7.E5 la Prévision imprimée (thème sombre) : thème clair attendu av
   await capturer(page, 'T-PR7.E5-prevision-impression-clair');
 });
 
-test('T-PR7.E5 le titre d\'impression suit ce qui est affiché : un autre mois, la vue « En retard », le filtre, l\'onglet Prévision', async ({ page }) => {
+test('T-PR7.E5 le titre d\'impression suit ce qui est affiché : un autre mois, la vue « À payer en retard », la vue du mois', async ({ page }) => {
   await ouvrir(page);
   const titre = tout(page).locator('[data-role="titre-impression"]');
   await tout(page).locator('.tresorerie-onglet', { hasText: /SEPTEMBRE/i }).click();
   await expect(titre).toHaveText('Trésorerie : SEPTEMBRE 26, le 15/12/26');
   await tout(page).locator('.tresorerie-onglet.courant').click();
-  await tout(page).locator('[data-bouton="a_payer"]').click();
-  await expect(titre).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer), le 15/12/26');
-  await tout(page).locator('[data-bouton="en_retard"]').click();
-  await expect(titre).toHaveText('Trésorerie : En retard : tous les mois, le 15/12/26');
-  await page.locator('[data-role="onglet-prevision"]').click();
-  await expect(titre).toHaveText('Trésorerie : Prévision, le 15/12/26');
+  await choisirVue(page, 'À payer en décembre 26');
+  await expect(titre).toHaveText('Trésorerie : DÉCEMBRE 26 (À payer en décembre 26), le 15/12/26');
+  await choisirVue(page, 'À payer en retard');
+  await expect(titre).toHaveText('Trésorerie : À payer en retard : tous les mois, le 15/12/26');
+  // PR C : plus d'onglet PRÉVISION dans le tableau ; la page « Solde à venir » (PR A) a son propre titre d'impression (tests/e2e/tresorerie-solde-a-venir.spec.js).
 });
 
 // ————— T-PR7.E6 la section « Sauvegarde » —————
@@ -343,7 +356,7 @@ for (const sombre of [false, true]) {
     await expect(section).toContainText('Cette copie n’est pas encore en service.');
     await expect(section).toContainText('Ce sont des valeurs, sans formule');
     await expect(section).toContainText('puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis.');   // T1a : la sauvegarde contient tout
-    await expect(section).toContainText('Le bouton « Excel » du tableau, lui, télécharge seulement les mois et la Prévision.');
+    await expect(section).toContainText('Le fichier Excel de l’Échéancier, lui, contient seulement les mois et le Solde à venir.');
     await expect(section).not.toContainText(/CRM/);
     await section.scrollIntoViewIfNeeded();
     await capturer(page, `T-PR7.E6-sauvegarde-${sombre ? 'sombre' : 'clair'}`);
@@ -351,7 +364,7 @@ for (const sombre of [false, true]) {
     const [fichier] = await Promise.all([page.waitForEvent('download'), bouton.click()]);
     expect(fichier.suggestedFilename()).toBe('2026-12-15 tresorerie (sauvegarde complète).xlsx');
     const f = await lireFichier(fichier);
-    expect(f.noms.slice(-6)).toEqual(['Prévision', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
+    expect(f.noms.slice(-6)).toEqual(['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
     expect(f.noms).toHaveLength(18);
     await expect(toast(page).filter({ hasText: 'Fichier Excel téléchargé' })).toBeVisible();
     expect(await exports(page)).toBe(1);
@@ -377,8 +390,8 @@ test('T-PR7.E7 aucune facture : le fichier se télécharge quand même (mois en 
   const f = await lireFichier(fichier);
   expect(f.noms.at(-2)).toBe('Décembre 2026');
   expect(f.feuille('Décembre 2026').texte('A5')).toBe('Aucune facture ce mois-ci.');
-  expect(f.feuille('Prévision').texte('B5')).toBe('–');
-  expect(f.feuille('Prévision').texte('D5')).toBe('Tape le solde lu à la banque.');
+  expect(f.feuille('Solde à venir').texte('B5')).toBe('–');
+  expect(f.feuille('Solde à venir').texte('D5')).toBe('Tape le solde lu à la banque.');
   await capturer(page, 'T-PR7.E7-cas-vide-clair');
 });
 
@@ -387,13 +400,13 @@ test('T-PR7.E8 à 1280 px la barre du titre tient (aucun défilement horizontal)
   await ouvrir(page);
   const largeur = await page.evaluate(() => ({ page: document.documentElement.scrollWidth, fenetre: window.innerWidth }));
   expect(largeur.page).toBeLessThanOrEqual(largeur.fenetre);
-  const barre = await tout(page).locator('[data-role="outils"]').boundingBox();
+  const barre = await tout(page).locator('.page-tete .page-actions').boundingBox();   // PR C : les boutons « ⬇ <fichier> » et « + Ajouter ▾ »
   expect(barre.x + barre.width).toBeLessThanOrEqual(1280);
-  await expect(tout(page).locator('[data-role="outils"]')).not.toContainText(/CRM/);
+  await expect(tout(page).locator('.page-tete')).not.toContainText(/CRM/);
   await expect(tout(page)).not.toContainText(PRENOMS);
-  for (const role of ['excel', 'imprimer', 'lien-societes', 'lien-repetitions', 'modifier-facture', 'ajouter-facture']) await expect(page.locator(`[data-role="${role}"]`)).toBeVisible();
+  for (const role of ['excel', 'ajouter']) await expect(page.locator(`[data-role="${role}"]`)).toBeVisible();   // PR C : Sociétés et Dépenses sont dans le menu de gauche (PR A), « Modifier » = clic sur une ligne, Imprimer = Ctrl+P
   await capturer(page, 'T-PR7.E8-barre-1280-clair');
   const appels = await page.evaluate(() => window.__appels.map((a) => a.chemin));
   expect(appels.length).toBeGreaterThan(0);
-  expect(appels.every((c) => c === '/action/tresorerie_lire_tableau' || c === '/action/tresorerie_lire_doublons')).toBe(true);   // T2 : le bandeau des doublons est une lecture   // charger l'écran ne fabrique aucun fichier
+  expect(appels.every((c) => c === '/action/tresorerie_lire_tableau' || c === '/action/tresorerie_lire_doublons' || c === '/rest/v1/rpc/lister_preferences_personnes')).toBe(true);   // PR C : « Mes vues » est une lecture   // T2 : le bandeau des doublons est une lecture   // charger l'écran ne fabrique aucun fichier
 });

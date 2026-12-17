@@ -434,6 +434,28 @@ describe('Chantier 0 : les comptes viennent de la fiche reglages_maison/maison',
     }
     assert.deepEqual(await lireEcranAdmin(), ecran, 'la fiche ecran ne bouge pas');
   });
+  test('MJ9 modules réservés au titulaire (16/12/2026) : ni l\'éditeur ni le lecteur de la maison ne créent ou ne modifient reglages_maison/ecran avec modules_jerome_seul ; get inchangé', async () => {
+    const lireEcranAdmin = async () => { let d; await env.withSecurityRulesDisabled(async (ctx) => { d = (await getDoc(doc(ctx.firestore(), 'reglages_maison', 'ecran'))).data(); }); return d; };
+    // Fiche absente : la créer avec le champ est refusé.
+    for (const email of COMPTES) {
+      await assertFails(setDoc(doc(contexte(email), 'reglages_maison', 'ecran'), { modules_jerome_seul: ['achatsfactures'] }));
+      await assertFails(setDoc(doc(contexte(email), 'reglages_maison', 'ecran'), { modules_jerome_seul: ['achatsfactures'] }, { merge: true }));
+    }
+    assert.equal(await lireEcranAdmin(), undefined, 'aucune fiche créée');
+    // Fiche présente : COMPTES[0] = le titulaire (éditeur), COMPTES[1] = l'autre compte de la maison (lecteur). Ni l'un ni l'autre n'écrit le champ ; tous deux lisent la fiche.
+    const ecran = { personnes: COMPTES.map((email) => ({ email, nom: email, portrait: '' })), comptes_jerome_seul: [COMPTES[0]], modules: ['achatsfactures', 'devis'], modules_jerome_seul: ['achatsfactures'] };
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), 'reglages_maison', 'ecran'), ecran));
+    for (const email of COMPTES) {
+      const db = contexte(email);
+      await assertSucceeds(getDoc(doc(db, 'reglages_maison', 'ecran')));
+      await assertFails(updateDoc(doc(db, 'reglages_maison', 'ecran'), { modules_jerome_seul: [] }));
+      await assertFails(updateDoc(doc(db, 'reglages_maison', 'ecran'), { modules_jerome_seul: ['devis'] }));
+      await assertFails(setDoc(doc(db, 'reglages_maison', 'ecran'), { ...ecran, modules_jerome_seul: [] }));
+      await assertFails(setDoc(doc(db, 'reglages_maison', 'ecran'), { modules_jerome_seul: [] }, { merge: true }));
+      await assertFails(deleteDoc(doc(db, 'reglages_maison', 'ecran')));
+    }
+    assert.deepEqual(await lireEcranAdmin(), ecran, 'la fiche ecran ne bouge pas');
+  });
   test('K8 tableau de conformité (28/11/2026) : conformite/x, son historique et conformite_passages/x ne se lisent ni ne s\'écrivent depuis un navigateur, même par Jérôme (firestore.rules inchangé)', async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'reglages_maison', 'registre_console', 'conformite', 'x'), { cle: 'x' });

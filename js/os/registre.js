@@ -230,7 +230,9 @@ export const MODULES_DECLARES = geler([
     surReglage: true,
     reglages: { sections: [{ id: 'reglages-export-tresorerie', libelle: 'Sauvegarde' }, { id: 'reglages-courriel-tresorerie', libelle: 'E-mail hebdomadaire' }, { id: 'reglages-reprise-tresorerie', libelle: 'Reprise du classeur' }], resume: 'Le tableau se lit dans la base de l’espace.' }, // PR 7 : l'export Excel est dans Réglages > Trésorerie > Sauvegarde
     entreeMenu: 'tresorerie/tableau',
-    ecrans: [{ route: 'tresorerie/tableau', libelle: 'Trésorerie', icone: 'euro' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }],
+    // 16/12/2026 (PR « Trésorerie A », décision de Jérôme) : le tableau s'appelle « Échéancier » et la Prévision devient une page à elle, « Solde à venir » (adresse `tresorerie/prevision` gardée) ;
+    // le menu montre ces écrans en 3 rubriques titrées (GROUPES_MENU, groupe `tresorerie`).
+    ecrans: [{ route: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { route: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }],
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // jamais d'outil MCP : la trésorerie contient des salaires
     dependances: [],
@@ -629,6 +631,30 @@ export const GROUPES_MENU = geler([
       ] },
       { titre: 'Pilotage', entrees: [
         { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
+      ] },
+    ],
+    ordreReglages: [],
+  },
+  {
+    // Trésorerie (16/12/2026, dessin « écran complet » validé par Jérôme, point 1) : UN seul module, montré en 3 rubriques titrées comme le bloc Achats (2e exception à « pas de titres
+    // de groupes », docs/consignes-ui.md). L'identifiant du groupe = celui du module : « Modules actifs », Réglages › Trésorerie et le masquage par compte (comptes-maison.js) ne changent pas.
+    // CHAQUE entrée porte `module: 'tresorerie'` (blocsDuMenu ne garde une entrée de rubrique que si son module est actif). « Échéancier » est la seule à porter le préfixe : une adresse
+    // inconnue du module l'allume ; les trois autres s'allument par leur chemin exact (entreesAllumees).
+    id: 'tresorerie',
+    nom: 'Trésorerie',
+    libelleMenu: 'Trésorerie',
+    iconeMenu: 'euro',
+    modules: ['tresorerie'],
+    rubriques: [
+      { titre: 'Suivre l’argent', entrees: [
+        { module: 'tresorerie', chemin: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar', prefixe: 'tresorerie' },
+      ] },
+      { titre: 'Prévoir', entrees: [
+        { module: 'tresorerie', chemin: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' },
+      ] },
+      { titre: 'Références', entrees: [
+        { module: 'tresorerie', chemin: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' },
+        { module: 'tresorerie', chemin: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' },
       ] },
     ],
     ordreReglages: [],

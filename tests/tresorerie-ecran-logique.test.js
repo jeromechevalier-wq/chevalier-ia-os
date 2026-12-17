@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
   libelleOnglet, moisAbrege, dateCourte, jourMois, montantCase, eurosTotal, cleNom, etiquetteEcheance, mentionEtat, messageErreur, texteVide, texteBandeau, MESSAGES_ERREUR, BULLES,
-  BOUTONS, TEXTES, MESSAGE_ERREUR_DEFAUT, bulleManquante, BOUTONS_VUES, BOUTONS_FAMILLES, LEGENDE, etatEtReglement, texteNbLignes, texteRetardImpression,
+  VUES_TABLEAU, TEXTES, MESSAGE_ERREUR_DEFAUT, bulleManquante, LEGENDE, etatEtReglement, texteNbLignes, texteRetardImpression,
 } from '../js/modules/tresorerie/logique.js';
 import { numerosDeLignes, largeurMinimale, LARGEUR_NUMEROS } from '../js/os/feuille-excel.js';
 import { creerDonnees } from '../js/modules/tresorerie/donnees.js';
@@ -40,7 +40,7 @@ describe('T-PR3.37 formats', () => {
   });
   test('T-PR3.37 mentions d\'état', () => {
     assert.equal(mentionEtat({ etat: 'paye', paye_en: '2026-12' }), 'payée en déc.');
-    assert.equal(mentionEtat({ etat: 'recu', paye_en: '2026-11' }), 'reçue en nov.');
+    assert.equal(mentionEtat({ etat: 'recu', paye_en: '2026-11' }), 'encaissée en nov.');
     assert.equal(mentionEtat({ etat: 'delegation_reglee', regle_le: '2026-09-30' }), 'réglée par le client le 30/09');
     assert.equal(mentionEtat({ etat: 'a_payer', paye_en: null }), '');
   });
@@ -105,9 +105,9 @@ describe('T-PR3.37 aucune règle métier, aucun prénom, aucun réseau direct da
     const code = sansComm(readFileSync(new URL('ecran-tableau.js', DOSSIER), 'utf8'));
     assert.doesNotMatch(code, /\.reduce\(|montant\s*\+|\+=\s*l\.montant/);
   });
-  test('T-PR3.37 les boutons de filtre sont ceux du dessin, dans l\'ordre', () => {
-    assert.deepEqual(BOUTONS.map((b) => b.libelle), ['En retard', 'Sans date', 'Tout', 'Urgent', 'À payer', 'À recevoir', 'Cotisations', 'TVA']);
-    assert.equal(TEXTES.titre, 'Trésorerie');
+  // PR C (16/12/2026, dessin validé « écran complet ») : les 8 boutons de filtre sont remplacés par les 8 vues de la liste « <vue> ▾ » (Urgent, Cotisations et TVA retirés, décision de Jérôme).
+  test('T-PR3.37 les vues de la liste sont celles du dessin, dans l\'ordre', () => {
+    assert.deepEqual(VUES_TABLEAU.map((v) => v.id), ['tout', 'clients_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'a_payer', 'a_recevoir', 'sans_date']);
   });
 });
 
@@ -138,7 +138,7 @@ describe('L look façon Excel : logique pure', () => {
   });
   test('L4 ÉTAT et RÉGLÉ LE réunis : « PAYÉ » + « le 12/11/26 » ; IMPAYÉ sans date ; délégation réglée : la date est déjà dans sa mention', () => {
     assert.deepEqual(etatEtReglement({ etat: 'paye', regle_le: '2026-11-12' }), { mot: 'PAYÉ', date: 'le 12/11/26' });
-    assert.deepEqual(etatEtReglement({ etat: 'recu', regle_le: '2026-12-03' }), { mot: 'REÇU', date: 'le 03/12/26' });
+    assert.deepEqual(etatEtReglement({ etat: 'recu', regle_le: '2026-12-03' }), { mot: 'ENCAISSÉ', date: 'le 03/12/26' });
     assert.deepEqual(etatEtReglement({ etat: 'impaye', regle_le: null }), { mot: 'IMPAYÉ', date: '' });
     assert.deepEqual(etatEtReglement({ etat: 'delegation_reglee', regle_le: '2026-09-30' }), { mot: 'DÉLÉGATION', date: '' });
   });
@@ -147,14 +147,13 @@ describe('L look façon Excel : logique pure', () => {
     assert.equal(TEXTES.filtreMoyen, 'Réglé par');
   });
   test('L6 légende : cinq couleurs, chacune avec son mot', () => {
-    assert.deepEqual(LEGENDE.map((l) => l.texte), ['IMPAYÉ (date passée)', 'à payer', 'PAYÉ / REÇU', 'à recevoir', 'DÉLÉGATION']);
+    assert.deepEqual(LEGENDE.map((l) => l.texte), ['IMPAYÉ (date passée)', 'à payer', 'PAYÉ / ENCAISSÉ', 'à encaisser', 'DÉLÉGATION']);
   });
-  test('L8 barre « Filtrer » : les 3 vues puis les 5 familles, les 8 boutons y sont tous (aucun perdu)', () => {
-    assert.deepEqual([...BOUTONS_VUES, ...BOUTONS_FAMILLES].sort(), BOUTONS.map((b) => b.id).sort());
-    assert.deepEqual(BOUTONS_VUES, ['tout', 'en_retard', 'sans_date']);
-    assert.equal(texteNbLignes(8, 8), '8 lignes');
-    assert.equal(texteNbLignes(1, 1), '1 ligne');
-    assert.equal(texteNbLignes(3, 8), '3 sur 8 lignes');
+  // PR C : la barre « Filtrer » est remplacée par la liste des vues (tests/tresorerie-vues-ecran.test.js) ; le compte de la barre d'état reste.
+  test('L8 barre d\'état : nombre de lignes ; texte du retard à l\'impression', () => {
+    assert.equal(texteNbLignes(8, 8), '8 factures');
+    assert.equal(texteNbLignes(1, 1), '1 facture');
+    assert.equal(texteNbLignes(3, 8), '3 sur 8 factures');
     assert.equal(texteRetardImpression(0, 0), '');
     assert.match(texteRetardImpression(2, 20000), /^2 factures en retard, 200,00\s€\.$/);
   });

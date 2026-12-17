@@ -3,7 +3,7 @@
 // LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, refuser, créer une agence, archiver, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
 import { h, icone, iconeInfo, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
-import { lien } from '../../os/router.js';
+import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { annoncer } from '../../os/bonnes-nouvelles.js';
@@ -34,10 +34,19 @@ import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MI
 import { dessinerEtatAcces } from './ecran.js';
 import { navigateurDocuments } from '../achatscommun/navigateur-documents.js';
 import { creerSuiviLecture, saisieEnCours, TEXTE_LECTURE_LONGUE } from './suivi-lecture.js';
-import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, BULLES_FACTURE, lecturePasFinie } from './logique.js';
+import { LIBELLE_STATUT, actionArchivage, textesArchivage, euros, eurosFacture, dateFr, dateHeureFr, estAvoir, nomFournisseur, nomFournisseurAffiche, nomLuDifferent, nomAConfirmer, DUREE_MESSAGE, DUREE_ANNULATION, BULLES_FACTURE, lecturePasFinie } from './logique.js';
+// Spec 10, PR 10c : « ✕ Rejeter » (fenêtre commune fenetre-rejet.js), la facture suivante et la vignette « Annuler » de 8 s.
+import { fenetreRejet } from './fenetre-rejet.js';
+import { TEXTES_REJET, DUREE_ERREUR_ANNULATION, corpsRejet, motifEnTexte, factureApresRejet, nomFactureRejetee, texteVignetteRejet, texteOuvrir, texteRemise } from './rejet-logique.js';
+import { ordreAutour, ouvrirParLaListe, retirerDeOrdre, annoncerFactureRemise, surFactureRemise } from './suite-factures.js';
+import { adresseFacture } from './onglets-liens.js';
+import { adresseDeVue } from './vues.js';
 import { bulleEtatEtiquettes, LIBELLE_ETAT_ETIQUETTES } from '../achatscommun/nature-ligne.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
-import { prixAvecUnite } from '../achatscommun/prix-unite.js';
+// LF-d (16/12/2026) : dans CE tableau, l'unité s'écrit une fois, dans « Qté » (« 33,6 m »), et plus dans les prix (exception écrite dans docs/consignes-ui.md).
+import { libelleUniteAchat, BULLE_UNITE_NON_LUE } from '../achatscommun/unite-achat.js';
+import { quantiteUnite } from '../achatscommun/contestations.js';
+import { formater } from '../achatscommun/formats-prix.js';
 import { creerCorrections } from './corrections.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
@@ -45,6 +54,8 @@ import { BULLE_SIREN, BULLE_LIGNE_VIDE, BULLE_AJOUTEE, correctionEnVigueur } fro
 // AF3b (16/12/2026) : l'étape « Chantiers » (ronds, toute la facture, bon par bon), dans ses propres fichiers.
 import { creerEtapeChantiers } from './affectation-etape.js';
 import { creerDonneesAffectation } from './affectation-donnees.js';
+// PERF1 · P5 : la page d'une facture vite (réserve de lectures, appel unique, instantané, chargement qui survit à l'écran) : page-rapide.js.
+import { creerPageRapide } from './page-rapide.js';
 
 const CLASSE_STATUT = { a_valider: 'badge-attention', acceptee: 'badge-succes', refusee: 'badge-retard' };
 const MESSAGE_LECTURE = 'Impossible de charger cette facture. Vérifie ta connexion, puis réessaie.';
@@ -85,6 +96,28 @@ export const ecritArchivage = (archivee) => ({
   corriger: (f) => ({ ...f, archivee_le: archivee ? (f.archivee_le ?? new Date().toISOString()) : null }),
 });
 const nombre = (n) => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('fr-FR', { maximumFractionDigits: 3 }) : '—');
+/** A21 : le chiffre du menu suit chaque écriture réussie (jamais attendu, jamais bloquant). Hors de la page : la vignette du rejet s'en sert aussi après l'arrêt de la page. */
+const relireCompteurMenu = () => { void relireApresDecision(() => creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider(), annoncerCompteur); };
+/** Spec 10 (C7) : la vue ouverte après un rejet quand il n'y a pas de facture suivante : « À traiter ou en cours » (aujourd'hui la vue `a-controler`, renommée par la PR de la liste). */
+export const VUE_APRES_REJET = 'a-controler';
+/**
+ * Spec 10, PR 10c (C7, dessin 4) : la vignette « ✓ Facture <nom> rejetée · Annuler » pendant 8 s (le message commun de ui.js, comme « Facture archivée · Annuler » de la liste).
+ * Elle survit à la page (la facture suivante est déjà ouverte) : « Annuler » annule le rejet par la porte, avec la phrase fixe du journal, puis « Remis en place » et le lien « Ouvrir <nom> » ;
+ * on reste sur la page ouverte. Une annulation ratée : message rouge 6 s (la facture reste rejetée, rien n'est perdu).
+ */
+export function vignetteRejet(id, nom, { avaitChoix = false, annuler = (factureId, phrase, options) => creerDonneesExaminer({ client: clientBase, actions: actionsBase }).annulerRejet(factureId, phrase, options) } = {}) {
+  toast(texteVignetteRejet(nom), { duree: DUREE_ANNULATION, action: { libelle: 'Annuler', surClic: async () => {
+    let reponse;
+    try { reponse = await annuler(id, TEXTES_REJET.annulationPhrase, { avaitChoix }); } catch (e) {
+      console.warn('Rejet : annulation impossible', e?.code ?? e?.message);
+      toast(TEXTES_REJET.annulationErreur, { type: 'erreur', duree: DUREE_ERREUR_ANNULATION });
+      return;
+    }
+    relireCompteurMenu();
+    annoncerFactureRemise(id); // relecture Fable (6) : la liste des factures, ou la fiche de cette facture, si elle est à l'écran, se relit (la ligne revient)
+    toast(texteRemise(reponse), { duree: DUREE_MESSAGE, lien: { href: lien(adresseFacture(id)), libelle: texteOuvrir(nom) } }); // C11 : la réponse dit si l'agence ou le chantier d'avant a disparu
+  } } });
+}
 // M16 : quand la ligne se corrige, la bulle d'une case vide dit quoi faire.
 const BULLE_QUANTITE = 'Cette ligne n’a pas de quantité lue : clique ✎ pour la saisir.';
 const BULLE_PRIX = 'Cette ligne n’a pas de prix lu : clique ✎ pour le saisir.';
@@ -190,7 +223,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (message) toast(message, { type: 'erreur', duree: DUREE_MESSAGE });
     surPerimee();
   }
-  const donnees = () => creerDonneesExaminer({ client: clientBase(), actions: actionsBase() });
+  const rapide = creerPageRapide(factureId, { clientBase, sousOuvert: options.sousOuvert, peutRedessiner: () => !occupe && !saisieEnCours(racine) && !corrections.enSaisie(),
+    redessiner: () => { if (vivant) void charger(true); }, enEchec: () => { if (vivant && d) { peutEtreAncienne = true; rendre(); } } });
+  const donnees = () => creerDonneesExaminer({ client: rapide.client(clientBase()), actions: actionsBase() });
   // M16 : corriger à la main ce qui a été lu (crayons, saisie, avertissements, historique : corrections.js). Après chaque écriture la fiche est relue.
   const corrections = creerCorrections({
     d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => charger(true), rouvrir: () => { void rouvrir(); },
@@ -201,26 +236,30 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     surSirenCorrige: () => { if (agenceDevinee) { choixAgence = null; agenceDevinee = false; } },
   });
   // Brique A (105) : le bloc « Historique » (arrivée, lectures de l'IA, modèle, coût), lu à part de la facture : une panne ne bloque jamais la fiche.
-  const historique = creerHistoriqueFacture({ client: () => clientBase() });
+  const historique = creerHistoriqueFacture({ client: () => rapide.client(clientBase()) });
   // AF3b : l'étape « Chantiers », lue à part de la facture (une panne ne bloque jamais la fiche). Sur une base sans la migration 100, la fiche reste celle d'avant.
   // `reprise` : le chantier d'avant la réouverture (068) est proposé sous « Toute la facture » (« Reprendre »), au lieu d'être posé dans un champ.
   const etape = creerEtapeChantiers({
-    donnees: () => creerDonneesAffectation({ client: clientBase(), actions: actionsBase() }), redessiner: () => { if (lecture === 'ok' && d) rendre(); },
+    donnees: () => creerDonneesAffectation({ client: rapide.client(clientBase()), actions: actionsBase() }), redessiner: () => { if (lecture === 'ok' && d) rendre(); },
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
   });
   // Courrier V1, PR 8 (critère 8.9) : le navigateur « ‹ N sur M › » est le SEUL ajout de cet écran (option `navigateur` : lecture de la liste des factures à valider, navigateur.js).
   // Il est lu une fois, après l'affichage de la facture (jamais avant), et une lecture en échec n'ajoute rien.
   let navFactures = null;
+  let navInfo = null; // spec 10 (C7) : la liste d'où l'on vient (`ids`, dans son ordre), pour ouvrir la facture suivante après un rejet
   let navLue = false;
   async function chargerNavigateur() {
     if (!navigateur || navLue) return;
     navLue = true;
     const n = await navigateur();
     if (!vivant || !n) return;
+    navInfo = n;
     // Les flèches sont éteintes pendant une écriture ET tant qu'un choix n'est pas validé (chantier, agence choisie à la main, motif) : on ne perd jamais ce qui est saisi.
     const choixNonValides = () => Boolean(d?.f?.statut === 'a_valider' && ((choixChantier && !chantierRepris) || motifAccept.trim() || (choixAgence && !agenceDevinee && !agenceReprise)));
     navFactures = navigateurDocuments(n, { enCours: () => occupe || choixNonValides() || corrections.enSaisie() });
-    rendre();
+    // PERF1 · P5 : après un retour immédiat, on peut déjà écrire quand le navigateur arrive : la page n'est redessinée qu'une fois la saisie quittée.
+    const afficherNav = () => { if (!vivant) return; if (saisieEnCours(racine)) { setTimeout(afficherNav, 400); return; } rendre(); };
+    afficherNav();
   }
 
   const racine = h('div', { class: 'page page-examiner page-achats-factures', dataset: { module: 'achats', role: 'examiner' } });
@@ -228,13 +267,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const retour = sansRetour ? null : h('a', { class: 'bouton-icone retour-liste', href: lien('achatsfactures/liste'), 'aria-label': 'Retour aux factures', dataset: { action: 'retour-liste' } }, icone('chevron-left', { taille: 18 }));
 
   // ------------------------------------------------------------ lecture
-  async function verifier(forcer = false) {
-    etatAcces = 'chargement'; lecture = 'chargement'; rendre();
+  async function verifier(forcer = false, enArrierePlan = false) {
+    if (!enArrierePlan) { etatAcces = 'chargement'; lecture = 'chargement'; rendre(); }
     let etat = 'illisible';
     try { etat = (await verifierAcces(forcer)).etat; } catch (e) { console.warn('Accès à la base : vérification impossible', e?.code ?? e?.message); }
     if (!vivant) return;
     etatAcces = etat;
-    if (etat === 'connecte') await charger(false); else rendre();
+    if (etat === 'connecte') await charger(enArrierePlan); else rendre();
   }
 
   /** Lit la facture (obligatoire), puis le reste (facultatif : un échec rend le contrôle concerné « non vérifié », jamais vert). `silencieux` : relecture après une écriture.
@@ -259,6 +298,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   async function lirePage(silencieux, ecrit = null, { attendrePrix = false } = {}) {
     const n = ++numeroLecture;
     if (!silencieux) { lecture = 'chargement'; rendre(); }
+    await rapide.avantLecture();
+    if (!vivant || n !== numeroLecture) return;
     const dn = donnees();
     let f;
     let etatCorrection = null;
@@ -268,6 +309,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         if (!f || ecrit.attendu(f)) break;
         await attendre(ms);
         if (!vivant || n !== numeroLecture) return;
+        rapide.jeter();
         f = await dn.lireFacture(factureId);
       }
       etatCorrection = f?.etatCorrection ?? null;
@@ -345,6 +387,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = true; }
     }
     rendre();
+    rapide.ranger();
     void chargerNavigateur();
   }
 
@@ -476,7 +519,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const comptees = lignes.filter((l) => !l.ligne_vide && !l.ajoutee_a_la_main); // une ligne ajoutée à la main n'a rien de lu : elle n'est reliée à aucun article, sans que ce soit un manque
     const natures = d.natures ?? { etat: 'absente', parLigne: new Map() };
     const inconnues = comptees.filter((l) => { const n = l.id ? natures.parLigne.get(l.id) : null; return !n || n.article === null; }).length;
-    const bulle = bulleEtatEtiquettes({ etat: natures.etat, inconnues, total: comptees.length });
+    // LF-d : la raison de la vue de 114 ne vaut que si une ligne COMPTÉE n'a pas d'article (une ligne ajoutée à la main ou ignorée n'en a jamais).
+    const sansArticle = comptees.some((l) => !(l.id && natures.parLigne.get(l.id)?.articleId));
+    const bulle = bulleEtatEtiquettes({ etat: natures.etat, inconnues, total: comptees.length, raisonLiens: sansArticle ? natures.raisonLiens ?? null : null, lueLe: d.f.created_at ?? null });
     return bulle ? h('p', { class: 'aide etat-etiquettes', dataset: { role: 'etat-etiquettes' } }, LIBELLE_ETAT_ETIQUETTES, valeurManquante(bulle, 'Étiquette « Article »')) : null;
   }
   function blocLignes() {
@@ -493,19 +538,37 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const peutCorriger = Boolean(d.correction?.lignes) && !d.f.archivee_le;
     // Une ligne ignorée ou ajoutée à la main le dit UNE fois (à côté de sa désignation) : ses cases vides n'ont pas chacune leur ⓘ.
     const muette = (l, valeur = null) => (l.ligne_vide || l.ajoutee_a_la_main) && (valeur === null || valeur === undefined || valeur === '—');
-    const celluleCatalogue = (l) => { const p = prixImprime(lu, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, prixAvecUnite(p, l.unite, { libelle: 'Prix un. HT' }) ?? '—'); };
+    // LF-d (LF-2) : un prix de ce tableau s'écrit sans « / unité » (l'unité est dans « Qté », sur la même ligne) ; le nombre ne se coupe jamais. Prix absent : null.
+    const prixSeul = (p) => { const t = formater(p, 'prix'); return t === '' ? null : h('span', { class: 'prix-nombre' }, t); };
+    const celluleCatalogue = (l) => { const p = prixImprime(lu, 'prix_catalogue', l.position); return h('td', { class: 'montant', dataset: { libelle: 'Prix un. HT', role: 'prix-catalogue' } }, prixSeul(p) ?? '—'); };
     const cellulePrix = (l) => {
       const dep = l.id ? audessus.get(l.id) : null;
       const efface = l.champs_corriges?.includes('ligne_prix_unitaire_ht');
       const prix = l.prix_unitaire_ht ?? (efface || l.ajoutee_a_la_main ? null : prixImprime(lu, 'eco_unitaires', l.position)); // éco-contribution : le montant unitaire imprimé
-      if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, prixAvecUnite(prix, l.unite, { libelle: nomPrix }) ?? (l.ligne_vide || l.ajoutee_a_la_main ? '—' : peutCorriger ? ouManque(euros(prix), BULLE_PRIX, nomPrix) : ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix)));
-      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixAvecUnite(l.prix_unitaire_ht, l.unite, { libelle: nomPrix }) ?? euros(l.prix_unitaire_ht)),
+      if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, prixSeul(prix) ?? (l.ligne_vide || l.ajoutee_a_la_main ? '—' : peutCorriger ? ouManque(euros(prix), BULLE_PRIX, nomPrix) : ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix)));
+      return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixSeul(l.prix_unitaire_ht) ?? euros(l.prix_unitaire_ht)),
         h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
     };
-    const celluleDesignation = (l) => h('td', { dataset: { libelle: 'Désignation' } }, (l.ligne_vide || l.ajoutee_a_la_main) && !l.designation ? null : ouManque(champOuTiret(l.designation), BULLES_FACTURE.nonLu, 'Désignation'),
-      l.ajoutee_a_la_main && !l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ajoutee' } }, 'ajoutée à la main', iconeInfo(BULLE_AJOUTEE, 'Ligne ajoutée à la main')) : null,
-      l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ignoree' } }, 'ligne ignorée', iconeInfo(BULLE_LIGNE_VIDE, 'Ligne ignorée')) : null,
-      etiquetteArticle(l));
+    // LF-d (LF-3, décision du 16/12) : la désignation n'est JAMAIS coupée (2 ou 3 lignes s'il le faut) ; l'étiquette « Article » la suit, sur sa dernière ligne, comme le dessin.
+    const texteDesignation = (l, pilule) => (champOuTiret(l.designation) === '—' ? ouManque('—', BULLES_FACTURE.nonLu, 'Désignation')
+      : h('span', { class: 'designation-texte', dataset: { role: 'designation' } }, String(l.designation).trim(), pilule));
+    const celluleDesignation = (l) => {
+      const pilule = etiquetteArticle(l);
+      const avecTexte = !((l.ligne_vide || l.ajoutee_a_la_main) && !l.designation) && champOuTiret(l.designation) !== '—';
+      const rangee = h('div', { class: 'designation-rangee' }, (l.ligne_vide || l.ajoutee_a_la_main) && !l.designation ? null : texteDesignation(l, avecTexte ? pilule : null),
+        l.ajoutee_a_la_main && !l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ajoutee' } }, 'ajoutée à la main', iconeInfo(BULLE_AJOUTEE, 'Ligne ajoutée à la main')) : null,
+        l.ligne_vide ? h('small', { class: 'aide corr-mention', dataset: { role: 'ligne-ignoree' } }, 'ligne ignorée', iconeInfo(BULLE_LIGNE_VIDE, 'Ligne ignorée')) : null,
+        avecTexte ? null : pilule);
+      return h('td', { dataset: { libelle: 'Désignation' } }, rangee);
+    };
+    // LF-d (LF-1) : la quantité et son unité, une fois, traduite comme dans Articles (« 33,6 m », « 3 unités ») ; unité absente : le nombre puis l'ⓘ commun (sauf ligne ajoutée ou ignorée).
+    const celluleQuantite = (l) => {
+      const u = libelleUniteAchat(l.unite);
+      // Une unité que la table ne traduit pas et écrite en majuscules (« PAL », « BT ») est un code imprimé : jamais de « s » ajouté (« 4 PAL »).
+      if (u && u === String(l.unite).trim() && /\p{Lu}/u.test(u) && u === u.toUpperCase()) return `${quantiteUnite(l.quantite, '')} ${u}`;
+      if (u) return quantiteUnite(l.quantite, u);
+      return muette(l) ? quantiteUnite(l.quantite, '') : h('span', { class: 'qte-sans-unite' }, quantiteUnite(l.quantite, ''), ' ', iconeInfo(BULLE_UNITE_NON_LUE, 'Qté : unité'));
+    };
     const utiles = colonnesUtiles(d.lignes ?? []);
     const colonnes = ['Réf.', 'Désignation', 'Qté', deuxPrix ? 'Prix un. HT' : null, nomPrix, utiles.remise ? 'Remise' : null, 'Total HT', utiles.tva ? 'TVA' : null].filter(Boolean);
     // LF-a (A-7) : le crayon existe aussi sur une facture archivée (il n'y ouvre que la case « Article »).
@@ -519,7 +582,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: l.ligne_vide ? 'ligne-vide' : null, dataset: { ligne: String(l.position) } },
       // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
       h('td', { dataset: { libelle: 'Réf.' } }, l.ligne_vide || l.ajoutee_a_la_main ? champOuTiret(l.reference_fournisseur) : ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), celluleDesignation(l),
-      h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? muette(l) ? '—' : ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté') : `${nombre(l.quantite)}${l.unite ? ` ${l.unite}` : ''}`), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
+      h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? muette(l) ? '—' : [ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté'), libelleUniteAchat(l.unite) ? ` ${libelleUniteAchat(l.unite)}` : null] : celluleQuantite(l)), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
       utiles.remise ? h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—') : null, h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, muette(l, l.montant_ht) ? '—' : ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
       utiles.tva ? h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? muette(l) ? '—' : ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`) : null,
       corrections.celluleCrayon(l));
@@ -680,20 +743,17 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     });
     const champCh = champChantier(listesPretes);
     if (!listesPretes) champAgence.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer au-dessus)
-    const doublonNumero = controles.find((c) => c.id === 'doublon' && (c.etat === 'anomalie' || c.etat === 'alerte'));
-    const doublon = doublonNumero ?? controles.find((c) => c.id === 'doublon_contenu' && (c.etat === 'anomalie' || c.etat === 'alerte'));
     const cadre = (cle, titre, badge, ...enfants) => h('section', { class: 'carte-section examiner-bloc cadre-decision', dataset: { cadre: cle } },
       h('h2', {}, titre, badge ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, badge) : null), ...enfants);
     remplir(zoneDecision,
-      listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux refuser la facture, mais pas l’accepter pour l’instant.',
+      listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux rejeter la facture, mais pas l’accepter pour l’instant.',
         h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: () => charger(true) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
       // A : Ta décision, tout en haut (07/12/2026) : boutons sous le titre (avec ce qui explique leur état), puis points d'attention, puis motif
       cadre('decision', 'Ta décision',
         null,
         h('div', { class: 'actions-decision' },
           h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, dataset: { action: 'accepter' }, onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
-          h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser' }, onclick: () => refuser(doublonNumero ? 'Doublon d’une facture déjà reçue.' : '') }, icone('x', { taille: 16 }), 'Refuser'),
-          doublon ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'refuser-doublon' }, onclick: () => refuser('Doublon d’une facture déjà reçue.') }, 'Refuser : c’est un doublon') : null),
+          boutonRejeter()),
         !choixAgence ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null,
         chantierFerme ? h('p', { class: 'aide', dataset: { role: 'aide-chantier-ferme' } }, `« Accepter » est grisé. ${chantierFerme}`) : null,
         (agenceDevinee || agenceReprise) && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-a-verifier' } }, `Agence proposée : ${choixAgence.libelle}, vérifie-la plus bas`) : null,
@@ -732,6 +792,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       f.statut === 'acceptee' ? h('p', { dataset: { role: 'chantier-decide' } }, h('b', {}, 'Chantier : '), etape.ancienCadre() ? f.chantiers?.nom ?? 'Aucun chantier' : etape.destination(d)) : null,
       erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
       h('div', { class: 'actions-decision' },
+        f.statut === 'acceptee' && !donnees().estSupabase() ? boutonRejeter() : null, // spec 10 (C1) : « ✕ Rejeter » aussi sur une facture dont l'agence est choisie (Traitée comprise) ; base Supabase (sans la porte) : l'ancien refus ne vaut que pour une facture à valider
         rouvr === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'rouvrir' }, onclick: rouvrir }, icone('refresh-cw', { taille: 16 }), 'Rouvrir la facture') : null,
         lia === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'relier' }, onclick: relier }, icone('link', { taille: 16 }), 'Relier à un chantier') : null,
         chg !== 'aucune' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe || chg === 'grise', title: chg === 'grise' ? RAISON_CHANGEMENT_SUPABASE : null,
@@ -747,7 +808,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // ------------------------------------------------------------ actions (écritures par la couche des actions ; la page est relue après)
   /** Acceptation ou refus réussi : dans la pile, on passe à la facture suivante (aucune relecture) ; sinon la page est relue. */
   /** A21 : le nombre « Nouvelles factures » du menu suit chaque écriture réussie de la page (jamais attendu, jamais bloquant). */
-  const majCompteurMenu = () => { void relireApresDecision(() => creerDonnees({ client: clientBase, actions: actionsBase }).compterFacturesAValider(), annoncerCompteur); };
+  const majCompteurMenu = relireCompteurMenu;
 
   async function decisionFaite(message, decision, ecrit) {
     if (!surDecision) { await apresEcriture(message, ecrit); return; }
@@ -761,7 +822,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Écriture réussie. `ecrit` (A30) = { attendu, corriger } : la page montre TOUT DE SUITE ce que le serveur a confirmé, puis relit la facture (voir `charger`). */
   async function apresEcriture(message, ecrit = null) {
     majCompteurMenu();
-    navFactures?.arreter(); navFactures = null; navLue = false; // le navigateur est relu avec la facture (la liste des factures à valider a changé)
+    navFactures?.arreter(); navFactures = null; navInfo = null; navLue = false; // le navigateur est relu avec la facture (la liste des factures à valider a changé)
     poserOccupe(false); erreurDecision = '';
     if (ecrit && d && vivant) { d = { ...d, f: ecrit.corriger(d.f) }; rendre(); }
     await charger(true, ecrit);
@@ -796,20 +857,49 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     await decisionFaite('Facture acceptée', 'acceptee', ecrit);
   }
 
-  async function refuser(motifInitial) {
-    if (occupe) return;
-    const r = await fenetreMotif({
-      titre: 'Refuser la facture', consigne: 'Explique pourquoi tu refuses cette facture.', libelle: 'Refuser', style: 'danger', texteInitial: motifInitial,
-      executer: async (motif) => {
+  /** Spec 10 (C1) : le bouton « ✕ Rejeter » de « Ta décision » (à la place de « Refuser » et « Refuser : c'est un doublon »). */
+  const boutonRejeter = () => h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'rejeter' }, onclick: () => { void rejeter(); } },
+    icone('x', { taille: 16 }), TEXTES_REJET.bouton);
+
+  /**
+   * Spec 10, PR 10c (C2 à C7) : la fenêtre « Rejeter la facture », puis (hors de la pile) la facture suivante de la liste d'où l'on vient (« ‹ n sur N › », lue AVANT le rejet),
+   * ou la liste « À traiter ou en cours » s'il n'en reste pas ou si on n'est pas venu d'une liste ; enfin la vignette « Annuler » de 8 s. Dans la pile : `surDecision`, comme avant.
+   * C6 : motif « Doublon » et contrôle « Doublon » qui a trouvé une facture : elle part comme original ; si la base la refuse (`original_invalide`), le rejet repart sans elle.
+   */
+  async function rejeter() {
+    if (occupe || !d) return;
+    const f = d.f;
+    const controles = controlesDe();
+    const trouve = (id) => controles.find((c) => c.id === id && (c.etat === 'anomalie' || c.etat === 'alerte')) ?? null;
+    const doublonNumero = trouve('doublon');
+    const r = await fenetreRejet({
+      f, doublonVu: !!(doublonNumero || trouve('doublon_contenu')), lireNumeroOriginalDe: () => donnees().lireNumeroOriginalDe(f.id),
+      executer: async ({ code, phrase }) => {
         poserOccupe(true); // la pile désactive « Passer » pendant l'écriture
-        try { await donnees().decider(d.f.id, 'refuser', motif, [], null); } catch (e) { if (e?.code === 'deja_traitee') { erreurDecision = messageDe(e); return { perime: true }; } throw e; } finally { poserOccupe(false); }
-        return { perime: false, motif };
+        try {
+          const corps = corpsRejet({ f, code, phrase, autreId: doublonNumero?.autreId ?? null });
+          try { await donnees().rejeter(corps); } catch (e) {
+            if (e?.code === 'deja_traitee' && surPerimee) return { perime: messageDe(e) }; // dans la pile : la facture n'y est plus (comme avant le rejet), on passe à la suivante
+            if (!corps.original_id || e?.code !== 'original_invalide') throw e;
+            const { original_id: _sans, ...sansOriginal } = corps;
+            await donnees().rejeter(sansOriginal);
+          }
+        } finally { poserOccupe(false); }
+        return { code, phrase };
       },
     });
-    if (!vivant || !r?.ok) return;
-    if (r.resultat?.perime && surPerimee) { quitterPerimee(erreurDecision); return; }
-    if (r.resultat?.perime) { await finEcriture(r, ''); return; }
-    await decisionFaite('Facture refusée', 'refusee', ecritRefusee(r.resultat?.motif ?? null));
+    if (!r?.ok) return;
+    if (r.resultat?.perime) { if (vivant) quitterPerimee(r.resultat.perime); return; }
+    if (surDecision) { await decisionFaite('Facture rejetée', 'refusee', ecritRefusee(motifEnTexte(r.resultat?.code, r.resultat?.phrase))); return; }
+    // Relecture Fable (11) : l'ordre est lu APRÈS la fenêtre (il a pu arriver pendant qu'elle était ouverte) ; d'abord celui de la vue d'où l'on a ouvert la ligne (suite-factures.js), sinon « ‹ n sur N › ».
+    const ids = ordreAutour(f.id)?.ids ?? navInfo?.ids ?? null;
+    const suivante = factureApresRejet(ids, f.id);
+    retirerDeOrdre(f.id);
+    relireCompteurMenu();
+    vignetteRejet(f.id, nomFactureRejetee(nomFournisseurAffiche(f), f.numero), { avaitChoix: !!(f.etablissement_id || f.chantier_id) });
+    if (!vivant) return; // relecture Fable (7) : la page a été quittée pendant l'écriture : compteur et vignette quand même, pas de navigation
+    if (suivante && ouvrirParLaListe(suivante)) return; // la suivante, par le même chemin qu'un clic sur sa ligne (onglet du fournisseur, facture seule…)
+    naviguer(suivante ? adresseFacture(suivante) : adresseDeVue(VUE_APRES_REJET));
   }
 
   async function rouvrir() {
@@ -1020,9 +1110,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     corrections.apresDessin(racine);
   }
 
-  rendre();
-  void verifier(false);
-  const arreter = () => { vivant = false; suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
+  const instant = rapide.retourImmediat();
+  if (!instant) rendre();
+  void verifier(false, instant);
+  // Relecture Fable (6) : « Annuler » d'un rejet a remis CETTE facture en place pendant qu'elle est à l'écran : elle se relit.
+  const sansRemise = surFactureRemise((id) => { if (vivant && !occupe && d?.f?.id === id) void charger(true); });
+  const arreter = () => { vivant = false; sansRemise(); rapide.arreter(); suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };

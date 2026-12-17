@@ -45,10 +45,17 @@ describe('U3 chaque écran passe par la fonction commune', () => {
     ['tableau de comparaison', 'js/modules/achatsarticles/tableau-groupe.js', 'prixAvecUnite'],
     ['fenêtre Groupe', 'js/modules/achatsarticles/ecran-association.js', 'contenuPrix'],
     ['hausses (Prix et hausses)', 'js/modules/tableauachats/onglet-prix.js', 'prixAvecUnite'],
-    ['page Examiner d’une facture', 'js/modules/achatsfactures/examiner.js', 'prixAvecUnite'],
+    // LF-d (16/12/2026, exception écrite dans docs/consignes-ui.md) : dans le tableau « Les lignes » d'une facture, l'unité s'écrit une fois, dans « Qté », traduite par la table commune.
+    ['page Examiner d’une facture (unité dans « Qté »)', 'js/modules/achatsfactures/examiner.js', 'libelleUniteAchat'],
     ['courbes', 'js/modules/achatscommun/courbe-groupe.js', 'libelleUniteAchat'],
   ];
   for (const [nom, fichier, mot] of ecrans) test(`U3 ${nom} appelle ${mot}`, () => assert.ok(lire(fichier).includes(mot), fichier));
+  test('U3 (LF-d) le tableau des lignes d’une facture n’écrit plus « / unité » dans ses cases de prix : plus de prixAvecUnite ni de « / » dans examiner.js', () => {
+    const examiner = lire('js/modules/achatsfactures/examiner.js');
+    assert.ok(!examiner.includes('prixAvecUnite') && !examiner.includes('avecUnite('), 'les prix du tableau sont écrits seuls');
+    assert.ok(!/` \/ \$\{/.test(examiner), 'aucun « / <unité> » construit à la main');
+    assert.match(examiner, /quantiteUnite\(l\.quantite, u\)/, 'la quantité porte l’unité traduite');
+  });
   test('U3 plus d’ancienne fonction « par unité » à côté du prix dans la liste des Articles', () => {
     assert.ok(!lire('js/modules/achatsarticles/ecran.js').includes("const parUnite = (unite) =>"));
     assert.ok(!lire('js/modules/tableauachats/onglet-prix.js').includes('export const prixUnite'));

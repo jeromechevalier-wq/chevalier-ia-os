@@ -32,8 +32,12 @@ const LIGNES = () => [L(1, { date_echeance: '2026-09-30', date_saisie: '2026-09-
 const RESUME = { solde_saisi: '100000.00', date_solde: '2026-12-08', saisi_jour: '2026-12-08', paye_depuis: '100.00', recu_depuis: '50.00', solde_calcule: '99950.00', a_payer_fin_mois: '2000.00', nb_sans_date: 1, a_recevoir_fin_mois: '1000.00', dont_en_retard: '200.00', va_rester: '98950.00', fin_mois: '2026-12-31' };
 const SEMAINES = [{ rang: 0, debut: '2026-12-14', fin: '2026-12-20', a_payer: '1000.00', a_recevoir: '0.00', solde_fin: '98950.00' }];
 const PREVISION = () => construirePrevision({ aujourdhui: AUJ, resume: RESUME, semaines: SEMAINES, lignes: [] }, enCentimes);
-// L'empreinte du fichier d'AVANT T1a (calculée sur main avant le changement, même entrée) : le bouton « Excel » et la pièce jointe du lundi ne changent pas d'un octet.
-const EMPREINTE_AVANT_T1A = '04361de413ade1b35ea4d98796201ceece8261eb9b4b532b76c60ea3ce0e80e7';
+// L'empreinte de RÉFÉRENCE du fichier sans compléments (au départ celle d'avant T1a, calculée sur main, même entrée) : le bouton « Excel » et la pièce jointe du lundi ne changent pas d'un octet.
+// Recalculée le 16/12/2026 pour UN seul changement voulu : l'en-tête de la 8e colonne passe de « PAR » à « RÉGLÉ PAR » (ancienne : 04361de4…80e7).
+// Recalculée le 16/12/2026 (PR « Trésorerie A ») pour UN seul changement voulu : les mots de l'onglet Prévision suivent l'écran, « Encaissé depuis cette saisie » et « Encore à encaisser
+// d'ici la fin du mois » (test T-PR7.X5 : mêmes mots qu'à l'écran) (ancienne : 1c49d904…9353).
+// Recalculée le 16/12/2026 (PR « Trésorerie E ») pour les seuls mots : « à encaisser », « ENCAISSÉ », onglet « Solde à venir » (ancienne : f498219f…7759).
+const EMPREINTE_REFERENCE_16_12 = '1d1e245a9101a3320db59e48c5cb11d89f7b3f88367a8216315499563d557237';
 
 // Les lignes brutes de la base (dates et montants en texte, comme les rend `pg`) pour les cinq lectures.
 const BRUT = () => ({
@@ -89,7 +93,7 @@ describe('T1.X1 le classeur complet', () => {
   test('T1.X1 les onglets des mois, « Prévision », puis les cinq onglets dans cet ordre', () => {
     const f = complet();
     const o = ouvrir(f.octets);
-    assert.deepEqual(o.noms.slice(-6), ['Prévision', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
+    assert.deepEqual(o.noms.slice(-6), ['Solde à venir', 'Retirées', 'Historique', 'Sociétés', 'Dépenses qui reviennent', 'Soldes saisis']);
     assert.equal(o.noms[0], 'Janvier 2026');
     assert.deepEqual(f.onglets.slice(-5), Object.values(ONGLETS_SAUVEGARDE));
     assert.equal(f.nom, '2026-12-15 tresorerie (sauvegarde complète).xlsx');
@@ -142,9 +146,9 @@ describe('T1.X1 le classeur complet', () => {
 describe('T1.X2 sans compléments : le fichier d\'avant', () => {
   test('T1.X2 sans `complements` : octets identiques au classeur d\'avant T1a (empreinte)', () => {
     const f = fabriquerClasseurTresorerie({ lignes: LIGNES(), prevision: PREVISION(), aujourdhui: AUJ });
-    assert.equal(createHash('sha256').update(f.octets).digest('hex'), EMPREINTE_AVANT_T1A);
+    assert.equal(createHash('sha256').update(f.octets).digest('hex'), EMPREINTE_REFERENCE_16_12);
     assert.equal(f.nom, nomFichierExcel(AUJ));
-    assert.equal(ouvrir(f.octets).noms.at(-1), 'Prévision');
+    assert.equal(ouvrir(f.octets).noms.at(-1), 'Solde à venir');
     const g = fabriquerClasseurTresorerie({ lignes: LIGNES(), prevision: PREVISION(), aujourdhui: AUJ, complements: undefined });
     assert.ok(g.octets.equals(f.octets));
   });
@@ -298,14 +302,14 @@ describe('T1.X7 `complet` booléen strict', () => {
     const r = await exporter(service(), { complet: true });
     assert.equal(r.nom, '2026-12-15 tresorerie (sauvegarde complète).xlsx');
     assert.equal(r.mime, TYPE_XLSX);
-    assert.deepEqual(ouvrir(Buffer.from(r.contenu, 'base64')).noms.slice(-6), ['Prévision', ...Object.values(ONGLETS_SAUVEGARDE)]);
+    assert.deepEqual(ouvrir(Buffer.from(r.contenu, 'base64')).noms.slice(-6), ['Solde à venir', ...Object.values(ONGLETS_SAUVEGARDE)]);
   });
   for (const corps of [{}, { complet: false }]) {
     test(`T1.X7b absent ou \`false\` → ancien (${JSON.stringify(corps)}) : aucune lecture de la sauvegarde, le fichier d'avant`, async () => {
       const p = service();
       const r = await exporter(p, corps);
       assert.equal(r.nom, '2026-12-15 tresorerie.xlsx');
-      assert.equal(ouvrir(Buffer.from(r.contenu, 'base64')).noms.at(-1), 'Prévision');
+      assert.equal(ouvrir(Buffer.from(r.contenu, 'base64')).noms.at(-1), 'Solde à venir');
       assert.deepEqual(p.base.metier(), [SQL_AUJOURDHUI, SQL_ECHEANCES, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES]);
     });
   }
@@ -349,7 +353,7 @@ describe('T1.L l\'écran envoie `complet` seulement depuis la section « Sauvega
   test('T1.L5 le bouton de la section « Sauvegarde » demande `complet: true`, le bouton « Excel » du tableau non', () => {
     const src = readFileSync(new URL('../js/modules/tresorerie/export-excel.js', import.meta.url), 'utf8');
     const section = src.slice(src.indexOf('export function reglagesSauvegarde'));
-    const barre = src.slice(src.indexOf('export function boutonExcel'), src.indexOf('export function reglagesSauvegarde'));
+    const barre = src.slice(src.indexOf('export function boutonFichierExcel'), src.indexOf('export function reglagesSauvegarde'));
     assert.match(section, /exporterExcel\(\{ complet: true,/);
     assert.doesNotMatch(barre, /complet/);
   });

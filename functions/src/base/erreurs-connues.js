@@ -1,8 +1,10 @@
-// Le REGISTRE DES ERREURS CONNUES de la lecture IA (PR R-B2, base : migration 092 ; R-C1 : migration 107) : SEPT portes `erreurs_*`, communes à l'écran et aux assistants (serveur MCP),
+// Le REGISTRE DES ERREURS CONNUES de la lecture IA (PR R-B2, base : migration 092 ; R-C1 : migration 107 ; R-C1 bis : migration 116) : SEPT portes `erreurs_*`, communes à l'écran et aux assistants (serveur MCP),
 // jamais à n8n ni aux robots :
 //  - `erreurs_lire` (liste, fiche ou alerte) ; `erreurs_creer` ; `erreurs_rattacher` (rattacher ou retirer un écart) ; `erreurs_noter_correctif` ; `erreurs_classer_sans_suite` (« Ignorée ») ;
-//    `erreurs_rouvrir` ; `erreurs_prendre_en_compte` (R-C1 : « on le sait, pas de correctif pour l'instant » ; ne change pas le statut, éteint l'alerte tant qu'elle est en vigueur).
+//    `erreurs_rouvrir` ; `erreurs_prendre_en_compte` (R-C1 : « on le sait, pas de correctif pour l'instant » ; ne change pas le statut, éteint l'alerte tant qu'elle est en vigueur : jusqu'au prochain correctif, réouverture ou classement, OU (migration 116) jusqu'à ce que 5 nouveaux
+//    cas rattachés soient lus après elle : elle se « rallume » alors toute seule, calculé par la base, rien n'est écrit).
 // Alerte : les erreurs revenues (code `reapparue`) SANS prise en compte en vigueur ; sans la migration 107 (ou après son retour arrière) : toutes les revenues, comme avant. Aucun e-mail.
+// Sans 116 (ou après son retour arrière) : les réponses sont celles d'avant, texte pour texte, et aucune requête de 116 n'est envoyée ; l'alerte ne change pas de code (c'est la vue de la base qui change).
 // Sans 107, le service le sait AVANT de lancer ses requêtes (SQL_INSTALLE) : il garde les requêtes d'avant (jamais une colonne absente : tout le registre tomberait), et
 // `erreurs_prendre_en_compte` répond 503 `non_installe` avant d'écrire.
 // La règle métier est ICI, écrite une fois ; la base ajoute ses cadenas (voie, personne, machine à états, listes fermées, verrou par erreur). Modèle : ecarts-lecture.js.
@@ -24,6 +26,7 @@ import {
   MESSAGES, STATUTS, LISTE_STATUTS, SQL_INSTALLE, SQL_VERROU, SQL_ID_PAR_NUMERO, SQL_ETAT_TOUS, SQL_ETAT_PAR_NUMERO, SQL_ETAT_PAR_ID, SQL_ALERTE, SQL_GESTES, SQL_CAS, SQL_CAS_APRES, SQL_DATE_PRECEDENTE,
   SQL_RATTACHEMENT_COURANT, SQL_AJOUT_ERREUR, SQL_AJOUT_GESTE, SQL_AJOUT_RATTACHEMENT, SQL_CONSTATER,
   SQL_ETAT_TOUS_SUIVI, SQL_ETAT_PAR_NUMERO_SUIVI, SQL_ETAT_PAR_ID_SUIVI, SQL_ALERTE_SUIVI, SQL_ALERTE_DETAIL, SQL_ALERTE_DETAIL_SUIVI,
+  SQL_ETAT_TOUS_RALLUMAGE, SQL_ETAT_PAR_NUMERO_RALLUMAGE, SQL_ETAT_PAR_ID_RALLUMAGE,
 } from './erreurs-connues-sql.js';
 
 export { MESSAGES, STATUTS };
@@ -152,17 +155,44 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
       // R-C1 : la prise en compte EN VIGUEUR (null sans 107 ou sans prise en compte). Le statut ne change pas : une erreur revenue et prise en compte reste « Revenue ».
       prise_en_compte_le: r.prise_en_compte_le ? dateIso(r.prise_en_compte_le) : null,
       ...(r.prise_en_compte_le ? { prise_en_compte: { le: dateIso(r.prise_en_compte_le), par: r.prise_en_compte_par ?? null, description: r.prise_en_compte_phrase ?? null,
-        texte: `Prise en compte le ${jourMoisParis(r.prise_en_compte_le)} : pas de correctif pour l'instant.` } } : {}),
+        texte: `Prise en compte le ${jourMoisParis(r.prise_en_compte_le)} : pas de correctif pour l'instant.`, ...nouveauxCas(r) } } : {}),
+      ...rallumee(r),
     };
   }
-  /** Les requêtes d'état : avec 107 (jointure sur la vue de suivi) ou sans (les requêtes d'avant, texte pour texte). */
-  const sqlEtat = (suivi) => (suivi
-    ? { tous: SQL_ETAT_TOUS_SUIVI, parNumero: SQL_ETAT_PAR_NUMERO_SUIVI, parId: SQL_ETAT_PAR_ID_SUIVI, alerte: SQL_ALERTE_SUIVI, alerteDetail: SQL_ALERTE_DETAIL_SUIVI }
-    : { tous: SQL_ETAT_TOUS, parNumero: SQL_ETAT_PAR_NUMERO, parId: SQL_ETAT_PAR_ID, alerte: SQL_ALERTE, alerteDetail: SQL_ALERTE_DETAIL });
-  /** Une seule lecture par transaction : le registre est-il installé, et la migration 107 ? */
+  /** R-C1 bis (116) : le seuil est LU dans la ligne (jamais écrit ici) ; sans 116, ou sans prise en compte non périmée par un geste, `seuil` est absent : rien de plus. */
+  const avecSeuil = (r) => r.seuil !== undefined && r.seuil !== null;
+  /** Prise en compte EN VIGUEUR avec 116 : combien de nouveaux cas lus depuis, et à combien l'alerte se rallume. */
+  function nouveauxCas(r) {
+    if (!avecSeuil(r) || r.rallumee === true) return {};   // une ligne qui se contredit (base à moitié en 116) : on ne dit rien de plus que 107
+    const n = Number(r.nb_cas_depuis ?? 0);
+    const seuil = Number(r.seuil);
+    const texte = n === 0 ? `Aucun nouveau cas lu depuis. L'alerte se rallume à ${seuil} nouveaux cas.`
+      : n === 1 ? `1 nouveau cas lu depuis : l'alerte se rallume à ${seuil}.` : `${n} nouveaux cas lus depuis : l'alerte se rallume à ${seuil}.`;
+    return { nouveaux_cas: n, seuil, texte_nouveaux_cas: texte };
+  }
+  /** Prise en compte RALLUMÉE (116) : elle n'est plus en vigueur (`prise_en_compte_le` reste nul) ; on dit pourquoi. */
+  function rallumee(r) {
+    // `prise_en_compte_le` présent : la vue de suivi dit « en vigueur » (base à moitié en 116, par exemple 107 rejouée sans 116) ; elle fait foi, rien n'est dit de rallumé.
+    if (!avecSeuil(r) || r.rallumee !== true || !r.rallumage_prise_en_compte_le || r.prise_en_compte_le) return {};
+    const n = Number(r.nb_cas_depuis ?? 0);
+    const seuil = Number(r.seuil);
+    return { rallumee: { prise_en_compte_le: dateIso(r.rallumage_prise_en_compte_le), par: r.rallumage_par ?? null, description: r.rallumage_phrase ?? null, nouveaux_cas: n, seuil,
+      texte: `Rallumée : ${n} nouveaux cas lus depuis la prise en compte du ${jourMoisParis(r.rallumage_prise_en_compte_le)} (seuil : ${seuil}).` } };
+  }
+  /**
+   * Les requêtes d'état : sans 107 (les requêtes d'avant, texte pour texte), avec 107 (jointure sur la vue de suivi), avec 107 et 116 (plus la vue du rallumage).
+   * L'alerte est la même avec ou sans 116 : elle lit v_erreurs_connues_suivi, que 116 redéfinit dans la base.
+   */
+  const sqlEtat = ({ suivi, rallumage }) => (rallumage
+    ? { tous: SQL_ETAT_TOUS_RALLUMAGE, parNumero: SQL_ETAT_PAR_NUMERO_RALLUMAGE, parId: SQL_ETAT_PAR_ID_RALLUMAGE, alerte: SQL_ALERTE_SUIVI, alerteDetail: SQL_ALERTE_DETAIL_SUIVI }
+    : suivi
+      ? { tous: SQL_ETAT_TOUS_SUIVI, parNumero: SQL_ETAT_PAR_NUMERO_SUIVI, parId: SQL_ETAT_PAR_ID_SUIVI, alerte: SQL_ALERTE_SUIVI, alerteDetail: SQL_ALERTE_DETAIL_SUIVI }
+      : { tous: SQL_ETAT_TOUS, parNumero: SQL_ETAT_PAR_NUMERO, parId: SQL_ETAT_PAR_ID, alerte: SQL_ALERTE, alerteDetail: SQL_ALERTE_DETAIL });
+  /** Une seule lecture par transaction : le registre est-il installé, et les migrations 107 et 116 ? (116 ne compte que si 107 est là.) */
   async function installation(cx) {
     const r = (await cx.interroger(SQL_INSTALLE)).rows[0];
-    return { installe: r?.installe === true, suivi: r?.suivi_installe === true };
+    const suivi = r?.suivi_installe === true;
+    return { installe: r?.installe === true, suivi, rallumage: suivi && r?.rallumage_installe === true };
   }
   async function nomsEntites(cx, d) {
     const noms = new Map();
@@ -192,7 +222,7 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
       return await acces.dansTransaction(config, { voie: appelant.voie, utilisateur }, true, async (cx) => {
         const inst = await installation(cx);
         if (!inst.installe) return { ...base, installe: false, message: MESSAGES.non_installe };
-        const q = sqlEtat(inst.suivi);
+        const q = sqlEtat(inst);
         if (vue === 'alerte') {
           const rows = (await cx.interroger(q.alerteDetail)).rows;
           return { ...base, installe: true, alerte: { ...alerteDe(rows.map((x) => x.numero)),
@@ -252,7 +282,7 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
         const inst = await installation(cx);
         if (!inst.installe) throw refus(503, 'non_installe');
         if (exigeSuivi && !inst.suivi) throw refus(503, 'non_installe', MESSAGES.prise_en_compte_non_installee);   // AVANT toute lecture et toute écriture
-        const q = sqlEtat(inst.suivi);
+        const q = sqlEtat(inst);
         const id = (await cx.interroger(SQL_ID_PAR_NUMERO, [args.numero])).rows[0]?.erreur_id;
         if (!id) throw refus(404, 'erreur_introuvable');
         await cx.interroger(SQL_VERROU, [`erreurs_connues|${config.espace}|${id.toLowerCase()}`]);
@@ -359,7 +389,8 @@ export function creerServiceErreurs({ lireConfiguration, ouvrirConnexion, compte
 
   /**
    * `erreurs_prendre_en_compte` (R-C1) : « on le sait, pas de correctif pour l'instant ». Refusé sur une erreur ignorée (classée) ou corrigée ; déjà en vigueur : `inchange` (lu AVANT d'écrire).
-   * La trace d'un retour en retard est rattrapée AVANT le geste (même ordre que les autres gestes) ; l'alerte n'en dépend pas (définition « en vigueur » de la migration 107).
+   * La trace d'un retour en retard est rattrapée AVANT le geste (même ordre que les autres gestes) ; l'alerte n'en dépend pas (définition « en vigueur » de la migration 107, et de 116 :
+   * une prise en compte rallumée par 5 nouveaux cas n'est plus en vigueur, `prise_en_compte_le` est nul et le geste s'écrit de nouveau).
    */
   async function prendreEnCompte(appelant, args = {}) {
     await controler(appelant, true);

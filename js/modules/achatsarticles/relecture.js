@@ -103,6 +103,37 @@ export function ecritRefusOublie(id, referenceId) {
   };
 }
 
+/**
+ * LF-c : étiquette « Article » retirée au crayon de la liste : l'article (et ses lignes) quitte la liste ; il compte parmi les lignes qui ne sont pas des articles.
+ * Un article qui a une ligne de rapprochement (validée, « sans équivalent » ou suggestion de l'IA) a sa case grisée : `rapprochements` n'est donc pas touché.
+ */
+export function ecritHorsListe(id) {
+  return {
+    attendu: (d) => !(d.articles ?? []).some((a) => a.id === id),
+    corriger: (d) => (!(d.articles ?? []).some((a) => a.id === id) ? d : {
+      ...d, articles: d.articles.filter((a) => a.id !== id), lignes: (d.lignes ?? []).filter((l) => l.article_fournisseur_id !== id), horsArticles: (d.horsArticles ?? 0) + 1,
+    }),
+  };
+}
+
+/**
+ * LF-c : « Annuler » juste après le retrait (ou étiquette posée sur un article rapproché) : l'article revient dans la liste avec ses lignes, telles qu'elles étaient lues avant.
+ * @param {object} article  l'article tel qu'il était lu (donnees.articles)
+ * @param {object[]} lignes  ses lignes telles qu'elles étaient lues (donnees.lignes)
+ */
+export function ecritDansListe(article, lignes = []) {
+  const id = article.id;
+  const sansEtiquette = (d) => d.pasArticles instanceof Map && d.pasArticles.has(id);
+  return {
+    attendu: (d) => (d.articles ?? []).some((a) => a.id === id) && !sansEtiquette(d),
+    corriger: (d) => {
+      const pasArticles = sansEtiquette(d) ? new Map([...d.pasArticles].filter(([k]) => k !== id)) : d.pasArticles;
+      if ((d.articles ?? []).some((a) => a.id === id)) return { ...d, pasArticles };
+      return { ...d, pasArticles, articles: [...(d.articles ?? []), article], lignes: [...(d.lignes ?? []), ...lignes], horsArticles: Math.max(0, (d.horsArticles ?? 0) - 1) };
+    },
+  };
+}
+
 /** Plusieurs écritures d'un même geste (valider PUIS faire sortir) : toutes attendues, appliquées dans l'ordre. Les `null` sont ignorés ; rien = null. */
 export function ecritsEnchaines(...ecrits) {
   const liste = ecrits.filter(Boolean);

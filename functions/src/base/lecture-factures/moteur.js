@@ -254,8 +254,12 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
   const sirenLu = siretFournisseur || inversion || estLeClient || duClient || identite.tva_ue || (candidatSiren && chiffresTvaUe.includes(candidatSiren)) ? null : candidatSiren;
   // Deux SIREN différents écrits sur la facture : SIRET de 14 chiffres ≠ clé « siren », « siret » de 9 chiffres ≠ clé « siren », SIREN lu ≠ SIREN du n° de TVA. Le plus fiable est gardé, le désaccord signalé.
   const sirenCle = chiffresDe(l.siren ?? l.fournisseur_siren ?? (l.fournisseur && typeof l.fournisseur === 'object' ? l.fournisseur.siren : null));
-  const desaccord = (siretFournisseur && sirenCle.length === 9 && sirenCle !== siretFournisseur.slice(0, 9))
-    || (siret.length === 9 && sirenCle.length === 9 && sirenCle !== siret)
+  // (C) Relecture d'identité seulement (décision du 16/12/2026) : le SIREN CONNU de l'espace (Réglages) lu dans la clé « siren » (ou un « siret » de 9 chiffres) ne fait pas un désaccord : il est ignoré.
+  // Seulement `sirenEspace`, JAMAIS `destinataire.siren` : un destinataire lu par l'IA n'est pas un numéro « qu'on connaît ». Sans l'option (toute lecture normale), rien ne change.
+  const sansClient = espace?.doutesSansNumerosClient === true;
+  const duClientSeul = (c) => sansClient && sirenEspace !== '' && c === sirenEspace;
+  const desaccord = (siretFournisseur && sirenCle.length === 9 && !duClientSeul(sirenCle) && sirenCle !== siretFournisseur.slice(0, 9))
+    || (siret.length === 9 && sirenCle.length === 9 && !duClientSeul(sirenCle) && !duClientSeul(siret) && sirenCle !== siret)
     || (sirenLu && identite.siren && identite.siren !== sirenLu);
   const avertissementsIdentite = desaccord ? [...identite.avertissements, 'identifiants_differents'] : identite.avertissements;
   const origine = sirenLu ? 'siren_lu' : identite.origine;

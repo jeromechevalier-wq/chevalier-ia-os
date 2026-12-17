@@ -63,7 +63,7 @@ for (const sombre of [false, true]) {
     await section.locator('[data-action="reprise-verifier"]').click();
     const fenetre = page.locator('.dialogue');
     await expect(fenetre).toContainText('3 lignes seraient reprises sur 3 lignes du fichier.');
-    await expect(fenetre).toContainText(/À payer : 100,00.€ · À recevoir : 1.000,00.€/);
+    await expect(fenetre).toContainText(/À payer : 100,00.€ · À encaisser : 1.000,00.€/);
     await expect(fenetre).toContainText('1 ligne déjà payée');
     await expect(fenetre).toContainText('2 sociétés seraient créées.');
     await expect(fenetre.locator('[data-role="reprise-phrase-attendue"]')).toHaveText(PHRASE);

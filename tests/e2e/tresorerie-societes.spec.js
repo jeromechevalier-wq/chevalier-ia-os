@@ -208,7 +208,7 @@ test('T-PR5.21 modifier une dépense qui revient : seuls les champs changés par
   const fen = fenetre(page);
   await expect(fen.getByRole('button', { name: 'Enregistrer' })).toBeDisabled();
   await fen.locator('[data-role="saisie-montant"]').fill('120,50');
-  await expect(fen.locator('[data-role="avant-arret"]')).toContainText('restent dans le tableau et dans la prévision');
+  await expect(fen.locator('[data-role="avant-arret"]')).toContainText('restent dans le tableau et dans le solde à venir');
   await capturer(page, 'R4-fiche-depense-ordinateur');
   await fen.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(fen).toBeHidden();
@@ -227,8 +227,9 @@ test('T-PR5.22 une dépense arrêtée se lit seulement ; le menu et le tableau m
   await expect(fenetre(page).getByRole('button', { name: 'Enregistrer' })).toHaveCount(0);
   await fenetre(page).getByRole('button', { name: 'Fermer' }).first().click();
   await page.locator('[data-role="retour"]').click();
-  await expect(page.locator('[data-role="lien-societes"]')).toBeVisible();
-  await expect(page.locator('[data-role="lien-repetitions"]')).toBeVisible();
-  await page.locator('[data-role="lien-societes"]').click();
+  // PR C : le retour mène au tableau ; les liens « Sociétés » et « Répétitions » du titre sont retirés (ils sont dans le menu de gauche, PR A) : on passe par l'adresse.
+  await expect(page.locator('.page-tresorerie [data-action="ouvrir-vues"]')).toBeVisible();
+  await expect(page.locator('[data-role="lien-societes"], [data-role="lien-repetitions"]')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/tresorerie/societes'; });
   await expect(page.locator('[data-ecran="societes"]')).toBeVisible();
 });

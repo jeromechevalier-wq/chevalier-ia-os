@@ -7,9 +7,16 @@ export const TYPE_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsh
 export const OCTETS_MAX = 12 * 1024 * 1024;
 
 export const ACTION_LIRE_COPIE = 'tresorerie_lire_copie';
+/**
+ * PR C : le bouton d'export porte le NOM du fichier (« ⬇ 2026-12-16 tresorerie.xlsx »). Même fonction que le serveur (functions/src/base/tresorerie-excel.js, `nomFichierExcel`), recopiée ici
+ * parce que l'écran ne peut pas importer functions/ : un test compare les deux. `aujourdhui` vient de la réponse du tableau (heure de Paris), jamais de l'horloge du navigateur.
+ */
+export const nomFichierExcel = (aujourdhui) => `${aujourdhui} tresorerie.xlsx`;
 
 export const TEXTES_EXCEL = Object.freeze({
   bouton: 'Excel',
+  boutonSansNom: 'Fichier Excel',
+  boutonTitre: 'Télécharger le fichier Excel d’aujourd’hui : tous les mois et le solde à venir',   // PR C : le nom du fichier n'est pas encore connu (avant la première lecture du tableau)
   occupe: 'Excel en préparation…',
   fait: 'Fichier Excel téléchargé',
   imprimer: 'Imprimer',
@@ -17,8 +24,8 @@ export const TEXTES_EXCEL = Object.freeze({
   totauxEntier: 'Totaux de l’onglet entier',
   sauvegardeTitre: 'Sauvegarde',
   // T1a : le bouton de la section « Sauvegarde » télécharge la sauvegarde COMPLÈTE (cinq onglets de plus) ; le bouton « Excel » du tableau garde le fichier d'avant.
-  sauvegardeAide: 'Télécharge un fichier Excel avec toute la trésorerie : un onglet par mois de janvier à la dernière échéance, la Prévision, puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis. Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
-  sauvegardeAide2: 'Le bouton « Excel » du tableau, lui, télécharge seulement les mois et la Prévision.',
+  sauvegardeAide: 'Télécharge un fichier Excel avec toute la trésorerie : un onglet par mois de janvier à la dernière échéance, le Solde à venir, puis les lignes retirées, l’historique des modifications, les sociétés, les dépenses qui reviennent et les soldes saisis. Ce sont des valeurs, sans formule : une modification faite dans ce fichier ne remonte pas dans l’application.',
+  sauvegardeAide2: 'Le fichier Excel de l’Échéancier, lui, contient seulement les mois et le Solde à venir.',
   sauvegardeBouton: 'Télécharger le fichier Excel',
   copieTitre: 'Copie de secours de chaque nuit',
   copieAide: 'Chaque nuit, une copie de ce fichier doit être rangée dans le dossier de l’entreprise.',

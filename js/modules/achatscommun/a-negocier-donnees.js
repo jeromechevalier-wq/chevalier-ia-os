@@ -26,11 +26,13 @@ async function lireSuivis(c, filtres) {
   try {
     const r = await c.lire(VUE_DISCUSSIONS_SUIVI, { colonnes: [...COLONNES_SUIVI], ...(filtres ? { filtres } : {}), tri: ['decision_id'] });
     if (!r || r.tronque) return new Map();
-    return new Map((r.lignes ?? []).filter((x) => x?.decision_id && x.note_suivi).map((x) => [String(x.decision_id), { note_suivi: x.note_suivi, note_suivi_le: x.note_suivi_le ?? null, note_suivi_par: x.note_suivi_par ?? null }]));
+    return suivisDeLignes(r.lignes);
   } catch { return new Map(); }
 }
-/** Pose les trois champs de la note de suivi sur les lignes de v_discussions qui en ont une (les autres n'ont pas ces champs : l'écran lit null). */
-const avecSuivis = (lignes, suivis) => (lignes ?? []).map((x) => {
+/** Les notes de suivi lues (lignes de v_discussions_suivi) : Map decision_id → { note_suivi, note_suivi_le, note_suivi_par }. Exportée pour le plan de la page d'une facture (PERF1 · P5). */
+export const suivisDeLignes = (lignes) => new Map((lignes ?? []).filter((x) => x?.decision_id && x.note_suivi).map((x) => [String(x.decision_id), { note_suivi: x.note_suivi, note_suivi_le: x.note_suivi_le ?? null, note_suivi_par: x.note_suivi_par ?? null }]));
+/** Pose les trois champs de la note de suivi sur les lignes de v_discussions qui en ont une (les autres n'ont pas ces champs : l'écran lit null). Exportée pour le plan (PERF1 · P5). */
+export const avecSuivis = (lignes, suivis) => (lignes ?? []).map((x) => {
   const s = suivis.get(String(x?.decision_id));
   return s ? { ...x, note_suivi: s.note_suivi, note_suivi_le: s.note_suivi_le, note_suivi_par: s.note_suivi_par } : x; // sans note : la ligne reste telle que la base l'a rendue
 });

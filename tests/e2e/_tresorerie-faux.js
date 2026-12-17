@@ -2,7 +2,7 @@
 // Les réponses sont CALCULÉES ICI, dans Node, par les vraies règles du serveur (functions/src/base/tresorerie-onglets.js) à partir de lignes brutes inventées : l'écran reçoit donc exactement
 // ce que le serveur rend. Aucune vraie base, aucune vraie identité. Données inventées (« Société A », 100 / 1 000 €).
 import { ecrireDocument } from './outils.js';
-import { construireTableau } from '../../functions/src/base/tresorerie-onglets.js';
+import { construireTableau, VUES } from '../../functions/src/base/tresorerie-onglets.js';
 import { construirePrevision } from '../../functions/src/base/tresorerie-prevision.js';
 import { centimesEnTexte } from '../../functions/src/base/tresorerie-ecritures.js';
 import { enCentimes, complementsDepuis } from '../../functions/src/base/tresorerie-base.js';
@@ -56,6 +56,11 @@ const t = (c) => (c === null ? null : centimesEnTexte(c));
  * Les trois lectures brutes d'une prévision. `saisie` : { montant (centimes), date, saisi_jour } ou null. `lignes` : les lignes brutes du tableau (forme de `ligne()`) ; une ligne réglée depuis la saisie est celle dont
  * `regle_le` est APRÈS `saisi_jour`. Chiffres mis en forme comme la base (texte « 123.45 »).
  */
+/** Miroir de la formule de la base (migration 084) : le dernier jour où les dépenses qui reviennent sont créées = 1er du mois + 3 mois − 1 jour. */
+export function finRepetitions(aujourdhui) {
+  const [a, m] = aujourdhui.split('-').map(Number);
+  return new Date(Date.UTC(a, m - 1 + 3, 0)).toISOString().slice(0, 10);
+}
 export function previsionBrute(lignes, { saisie, aujourdhui = AUJOURDHUI } = {}) {
   const fin = finDuMois(aujourdhui);
   const lundi = lundiDe(aujourdhui);
@@ -73,6 +78,7 @@ export function previsionBrute(lignes, { saisie, aujourdhui = AUJOURDHUI } = {})
     solde_saisi: saisie ? t(saisie.montant) : null, date_solde: saisie ? saisie.date : null, saisi_jour: saisie ? saisie.saisi_jour : null, paye_depuis: t(payeDepuis), recu_depuis: t(recuDepuis), solde_calcule: t(solde),
     a_payer_fin_mois: t(aPayerFin), nb_sans_date: lignes.filter((l) => aPayer(l) && !l.date_echeance).length, a_recevoir_fin_mois: t(aRecevoirFin),
     dont_en_retard: t(somme(lignes.filter((l) => aRecevoir(l) && l.date_echeance && l.date_echeance < aujourdhui))), va_rester: saisie ? t(solde - aPayerFin + aRecevoirFin) : null, fin_mois: fin,
+    fin_repetitions: finRepetitions(aujourdhui),
   };
   const semaines = [];
   let cumul = solde;
@@ -86,7 +92,7 @@ export function previsionBrute(lignes, { saisie, aujourdhui = AUJOURDHUI } = {})
     semaines.push({ rang: n, debut, fin: finS, a_payer: t(ap), a_recevoir: t(ar), solde_fin: t(cumul) });
   }
   const brutes = lignes.filter((l) => l.montant_signe !== null && (nonRegle(l) || depuis(l))).sort((a, b) => (a.date_echeance ?? '').localeCompare(b.date_echeance ?? '') || (a.nom ?? '').localeCompare(b.nom ?? '', 'fr')).map((l) => ({
-    echeance_id: l.echeance_id, nom: l.nom, numero: l.numero, montant_signe: t(l.montant_signe), date_echeance: l.date_echeance, est_regle: Boolean(l.regle_le), delegation: l.delegation, urgent: l.urgent, a_confirmer: l.a_confirmer, depuis_saisie: Boolean(depuis(l)),
+    echeance_id: l.echeance_id, nom: l.nom, numero: l.numero, montant_signe: t(l.montant_signe), date_echeance: l.date_echeance, est_regle: Boolean(l.regle_le), delegation: l.delegation, urgent: l.urgent, a_confirmer: l.a_confirmer, origine: l.origine, depuis_saisie: Boolean(depuis(l)),
   }));
   return { aujourdhui, resume, semaines, lignes: brutes };
 }
@@ -137,13 +143,19 @@ export async function poserFauxTresorerie(page, options = {}) {
   const mois = construireTableau(lignes, { aujourdhui }).onglets.map((o) => o.mois);
   for (const m of mois) if (!(options.sansMois ?? []).includes(m)) reponses[`${m}|mois`] = construireTableau(lignes, { aujourdhui, mois: m });
   reponses['|mois'] = construireTableau(lignes, { aujourdhui });
-  for (const vue of ['en_retard', 'sans_date']) reponses[`|${vue}`] = construireTableau(lignes, { aujourdhui, vue });
+  // Toutes les vues « tous les mois » de VUES (B, 16/12/2026), sous « |vue » ; la page les recopie aussi sous « mois|vue » (l'écran peut envoyer le mois avec une vue qui l'ignore).
+  for (const vue of VUES.filter((v) => v !== 'mois')) reponses[`|${vue}`] = construireTableau(lignes, { aujourdhui, vue });
   await page.addInitScript(({ reponses: pre, opts }) => {
+    // Recopie dans la page (pas de données en double à transmettre) : chaque vue « tous les mois » est aussi servie sous « <mois>|<vue> », pour chaque onglet.
+    const moisConnus = Object.keys(pre).filter((k) => k.endsWith('|mois') && k !== '|mois').map((k) => k.slice(0, -'|mois'.length));
+    for (const k of Object.keys(pre).filter((x) => x.startsWith('|') && x !== '|mois')) for (const m of moisConnus) pre[`${m}${k}`] = pre[k];
     window.__appels = [];
     window.__lectures = 0;
     const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json' } });
     const fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
+      const pref = window.__fauxPreferences?.traiter(u, init);   // PR C : « Mes vues » (tests/e2e/_faux-preferences.js, posé avant ce faux réseau)
+      if (pref) return pref;
       const corps = init.body ? JSON.parse(init.body) : null;
       window.__appels.push({ methode: init.method ?? 'GET', chemin: u.pathname, corps });
       if (u.pathname === '/action/tresorerie_lire_tableau' && init.method === 'POST') {

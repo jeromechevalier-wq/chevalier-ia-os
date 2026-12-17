@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, villageParDefaut } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
+import { rejeter } from './_rejet.js';
 import { LISTE_UNITES } from './_faux-base-articles.js';
 
 // Depuis le 28/11/2026 l'accueil par défaut est le menu classique : ces parcours du village remettent le village par défaut (crochet de test, docs/accueil-village.md).
@@ -96,10 +97,11 @@ async function poserFauxReseau(page, options = {}) {
       if (/ibans_confirmes|ibans_faux|ibans_saisis|v_ibans_saisis_etat|v_factures_ibans_arrivee|\/action\/(iban_|saisir_iban)/.test(u.pathname)) { (window.__appelsRetires ??= []).push(u.pathname); return rep({ message: 'endpoint retiré (12/12/2026)' }, 500); }
       // PR A1 (29/11/2026) : les gestes des Achats passent par la porte (POST /action/<nom>, sans ticket ni webhook). Le faux réseau leur applique la règle de
       // l'ancien webhook (appel interne, jamais noté dans __appels) et rend un refus sous la forme de la porte ({ code, message }).
-      const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
+      const geste = /^\/action\/(accepter_facture|refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
-        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];
-        const ancien = decision ? ['/validation', { ...corps, decision }] : ['/actions', { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
+        const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
+        const ancien = decision ? ['/validation', geste[1] === 'rejeter_facture' ? { facture_id: corps.facture_id, decision, motif: corps.phrase || corps.motif_type } : { ...corps, decision }]
+          : ['/actions', geste[1] === 'annuler_rejet_facture' ? { facture_id: corps.facture_id, motif: corps.phrase, action: 'rouvrir' } : { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
         const r = await fetchImpl(`${u.origin}${ancien[0]}`, { method: 'POST', body: JSON.stringify(ancien[1]), interne: true });
         if (r.ok) return r;
         const j = await r.json().catch(() => ({}));
@@ -222,7 +224,7 @@ async function poserFauxReseau(page, options = {}) {
 }
 const appelsVers = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
 /** PR A1 : les gestes partis par la porte (POST /action/<nom>), remis sous la forme de l'ancien webhook (`decision` ou `action` ajouté) pour comparer aux corps d'avant. */
-const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
+const decisionsPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(accepter|refuser|rejeter)_facture$/.test(a.chemin)).map((a) => ({ ...a.corps, decision: a.chemin.includes('accepter') ? 'accepter' : 'refuser' })));
 const gestesPorte = (page) => page.evaluate(() => window.__appels.filter((a) => /^\/action\/(rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.test(a.chemin))
   .map((a) => ({ ...a.corps, action: a.chemin === '/action/rouvrir_facture' ? 'rouvrir' : a.chemin.slice('/action/'.length) })));
 /** Retient les réponses du faux réseau pour ce chemin (et cette facture) jusqu'à `lacher(page, cle)` : le test regarde l'écran pendant qu'il attend. */
@@ -257,12 +259,9 @@ async function attendreFacture(page, num) {
 }
 const passer = (page) => page.locator('[data-action="passer"]').click();
 async function accepter(page) { await versVerifications(page); await bloc(page, 'decision').locator('[data-action="accepter"]').click(); }
-async function refuser(page, motif = 'Facture refusée pour essai') {
+async function refuser(page, motif = 'Facture refusée pour essai') { // spec 10 (PR 10c) : le refus passe par « ✕ Rejeter » et sa fenêtre
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="refuser"]').click();
-  const fenetre = page.getByRole('dialog');
-  await fenetre.locator('[data-champ="motif"]').fill(motif);
-  await fenetre.getByRole('button', { name: 'Refuser' }).click();
+  await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: motif });
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 /** Le grand bouton « Fournisseurs, Chantiers, Articles » : dans l'en-tête sur ordinateur, en bas de l'écran sur téléphone. */
@@ -599,9 +598,9 @@ test('9 plein écran « concentration » : bouton, touches V = valider, R = refu
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await champ.fill('');
   await page.locator('[data-role="focus-restantes"]').click(); // sortir du champ
-  // R = refuser : la fenêtre du motif s'ouvre ; Échap ferme la fenêtre, PAS le mode.
+  // R = rejeter (spec 10) : la fenêtre « Rejeter la facture » s'ouvre ; Échap ferme la fenêtre, PAS le mode.
   await page.keyboard.press('r');
-  await expect(page.getByRole('dialog')).toContainText('Refuser la facture');
+  await expect(page.getByRole('dialog')).toContainText('Rejeter la facture');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(appli).toHaveClass(/af-focus/);
@@ -747,7 +746,7 @@ test('11 animations de la maquette : tampon (−12°, 1,6× à 1×, 350 ms), gli
   // Refuser : tampon « Refusée », même glissement.
   await page.evaluate(() => { window.__anims = []; });
   await refuser(page, 'Doublon d’une facture déjà reçue.');
-  await expect(page.locator('.toast').filter({ hasText: 'Facture refusée' }).getByRole('button', { name: 'Annuler' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: 'Facture rejetée' }).getByRole('button', { name: 'Annuler' })).toBeVisible();
   await attendreFacture(page, 'FQ-100');
   expect(await animations(page, 'tampon')).toEqual([{ quoi: 'tampon', nom: 'af-tampon', duree: '0.35s', courbe: 'ease' }]);
   expect(await animations(page, 'sortie')).toEqual([{ quoi: 'sortie', nom: 'af-sort-gauche', duree: '0.7s', courbe: 'ease' }]);
@@ -884,7 +883,7 @@ test('C4 « Annuler » pendant qu\'une décision s\'écrit sur la facture suivan
   await passer(page); await attendreFacture(page, 'FQ-100'); // ordre de la séance : FQ-100, puis FA-2026-0412, puis FA-2026-0300
   await retenir(page, 'validation-a1', { chemin: '/validation', factureId: 'a1' });
   await refuser(page);
-  const annuler = page.locator('.toast').filter({ hasText: 'Facture refusée' }).getByRole('button', { name: 'Annuler' });
+  const annuler = page.locator('.toast').filter({ hasText: 'Facture rejetée' }).getByRole('button', { name: 'Annuler' });
   await attendreFacture(page, 'FA-2026-0412');
   await marquer(page);
   await accepter(page); // l'écriture part, et reste en attente
@@ -1037,6 +1036,8 @@ test('C10 les bandeaux de la facture précédente ne restent pas au-dessus de la
   const bandeau = page.locator('[data-role="nouveau-fournisseur"]');
   await expect(bandeau).toContainText('Ferronnerie du Verdon');
   await retenir(page, 'facture-a1', { chemin: '/rest/v1/factures', id: 'a1' });
+  // PERF1 · P5 : a1 a déjà été vue (instantané) et se réafficherait tout de suite ; l'instantané est oublié pour garder le cas « la suivante charge encore ».
+  await page.evaluate(async () => { (await import('/js/modules/achatsfactures/memoire.js')).memoireFactures.vider(); });
   await passer(page);
   // La facture suivante se montre alors qu'elle charge encore (au bout de 1,5 s) : plus aucun bandeau de la précédente au-dessus.
   await expect(page.locator('[data-role="pile-facture"][data-facture="a1"]:not(.af-attend)')).toBeVisible();

@@ -2,7 +2,9 @@
 // Le rendu dans le navigateur (ordinateur et téléphone) : tests/e2e/menu-metiers.spec.js.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blocsDuMenu, GROUPES_MENU, VUES_APPLI_FACTURES_BRANCHEES } from '../js/os/registre.js';
+import { blocsDuMenu, GROUPES_MENU, VUES_APPLI_FACTURES_BRANCHEES, interrupteursDeLaMaison, reglagesDesModules, moduleDeRoute } from '../js/os/registre.js';
+import { entreesAllumees, posteDeRoute } from '../js/os/postes-coque.js';
+import { sansTresorerieSiNonAutorise } from '../js/os/comptes-maison.js';
 import { annoncerCompteur, compteurDe, surCompteur, texteCompteur, compteurValide, avecDelai } from '../js/os/badges.js';
 import { criteresDuFiltre, filtreEncorePose as factureFiltrePose, nombreAExaminer, FILTRE_A_EXAMINER } from '../js/modules/achatsfactures/compteur-menu.js';
 import { CRITERES_VIDES } from '../js/modules/achatsfactures/logique.js';
@@ -173,4 +175,66 @@ test('3 après une décision, le nombre « Nouvelles factures » est relu (lectu
   await relireApresDecision(async () => { throw new Error('panne'); }, annoncer);
   await relireApresDecision(async () => null, annoncer);
   assert.equal(annonces.length, 1);
+});
+
+// ————— Trésorerie A (16/12/2026, dessin « écran complet » validé par Jérôme, point 1) : le bloc Trésorerie en 3 rubriques titrées —————
+const TRESO = () => blocsDuMenu(['tresorerie']).find((b) => b.id === 'tresorerie');
+const resumeTreso = (b) => b.sections.map((l, i) => [b.titres[i], l.map((e) => [e.libelle, e.chemin])]);
+const ATTENDU_TRESO = [
+  ['Suivre l’argent', [['Échéancier', 'tresorerie/tableau']]],
+  ['Prévoir', [['Solde à venir', 'tresorerie/prevision']]],
+  ['Références', [['Sociétés', 'tresorerie/societes'], ['Dépenses qui reviennent', 'tresorerie/repetitions']]],
+];
+
+test('A1 le bloc Trésorerie : « Suivre l’argent » (Échéancier), « Prévoir » (Solde à venir), « Références » (Sociétés, Dépenses qui reviennent), dans cet ordre ; chaque entrée porte le module (sinon le bloc disparaît)', () => {
+  const b = TRESO();
+  assert.ok(b, 'le bloc existe');
+  assert.deepEqual(resumeTreso(b), ATTENDU_TRESO);
+  const g = GROUPES_MENU.find((x) => x.id === 'tresorerie');
+  assert.deepEqual(g.modules, ['tresorerie']);
+  assert.ok(g.rubriques.flatMap((r) => r.entrees).every((e) => e.module === 'tresorerie'));
+  assert.deepEqual([g.nom, g.libelleMenu, g.iconeMenu], ['Trésorerie', 'Trésorerie', 'euro']);
+  assert.deepEqual([b.libelle, b.icone], ['Trésorerie', 'euro']);
+  // Une seule entrée « de référence » porte le préfixe du module : « Échéancier ».
+  assert.deepEqual(b.sections.flat().filter((e) => e.prefixe).map((e) => [e.libelle, e.prefixe]), [['Échéancier', 'tresorerie']]);
+});
+
+test('A3 chaque entrée s’allume seule sur sa page ; une adresse inconnue du module allume « Échéancier » ; le poste prend le nom de l’entrée', () => {
+  const entrees = TRESO().sections.flat().map((e) => ({ chemin: e.chemin, prefixe: e.prefixe, libelle: e.libelle }));
+  const allume = (route) => entrees.filter((_, i) => entreesAllumees(route, entrees)[i]).map((e) => e.libelle);
+  assert.deepEqual(allume('tresorerie/tableau'), ['Échéancier']);
+  assert.deepEqual(allume('tresorerie/prevision'), ['Solde à venir']);
+  assert.deepEqual(allume('tresorerie/societes'), ['Sociétés']);
+  assert.deepEqual(allume('tresorerie/repetitions'), ['Dépenses qui reviennent']);
+  assert.deepEqual(allume('tresorerie/xyz'), ['Échéancier']);
+  const titre = (route) => posteDeRoute(route, { entrees, lienDe: (x) => `#/${x}` }).titre;
+  assert.equal(titre('tresorerie/tableau'), 'Échéancier');   // A11 : le poste (onglet de l’application) dit « Échéancier »
+  assert.equal(titre('tresorerie/prevision'), 'Solde à venir');
+});
+
+test('A4 un compte sans le droit : ni le bloc, ni une entrée, ni un titre de rubrique Trésorerie (le module est retiré avant le menu) ; « Modules actifs » et Réglages › Trésorerie ne changent pas', () => {
+  const choix = { accueil: 'tresorerie/prevision', modules: [{ id: 'tresorerie', entreeMenu: 'tresorerie/tableau' }, { id: 'achatsfactures', entreeMenu: 'achatsfactures/liste' }] };
+  const moduleDeLaRoute = (r) => moduleDeRoute(String(r).split('/')[0])?.id ?? null;
+  const sans = sansTresorerieSiNonAutorise(choix, { voit: false, moduleDeLaRoute });
+  assert.deepEqual(sans.modules.map((m) => m.id), ['achatsfactures']);
+  assert.equal(sans.accueil, 'achatsfactures/liste', 'l’accueil « Solde à venir » passe au premier module visible');
+  const blocs = blocsDuMenu(sans.modules.map((m) => m.id));
+  assert.equal(blocs.some((b) => b.id === 'tresorerie'), false);
+  assert.equal(blocs.flatMap((b) => b.sections.flat()).some((e) => String(e.chemin ?? '').startsWith('tresorerie/')), false);
+  // L’identifiant du groupe = celui du module : une seule ligne « Trésorerie » dans « Modules actifs », les 3 sections de Réglages dans le même ordre.
+  assert.deepEqual(interrupteursDeLaMaison(['tresorerie']).map((l) => [l.id, l.libelle, l.modules]), [['tresorerie', 'Trésorerie', ['tresorerie']]]);
+  const r = reglagesDesModules(['tresorerie']).find((x) => x.id === 'tresorerie');
+  assert.deepEqual(r.sections.map((x) => x.id), ['reglages-export-tresorerie', 'reglages-courriel-tresorerie', 'reglages-reprise-tresorerie']);
+  assert.equal(r.libelle, 'Trésorerie');
+  assert.equal(r.ouvrir, 'tresorerie/tableau');
+});
+
+test('A5 seule la Trésorerie allumée : le même menu à 3 rubriques ; avec les Achats : le menu Achats ne change pas et les deux blocs ont chacun leurs « Références »', () => {
+  assert.deepEqual(resumeTreso(TRESO()), ATTENDU_TRESO);
+  const blocs = blocsDuMenu([...ACHATS, 'tresorerie']);
+  assert.deepEqual(blocs.map((b) => b.id).sort(), ['achats', 'tresorerie']);   // l’ordre des blocs reste celui des modules déclarés (inchangé)
+  const achats = blocs.find((b) => b.id === 'achats');
+  assert.deepEqual(achats.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
+  assert.deepEqual(achats.sections, blocsDuMenu(ACHATS)[0].sections);
+  assert.deepEqual(resumeTreso(blocs.find((b) => b.id === 'tresorerie')), ATTENDU_TRESO);
 });

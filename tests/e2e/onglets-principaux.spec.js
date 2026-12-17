@@ -1,4 +1,4 @@
-// Onglets PRINCIPAUX des listes (décisions de Jérôme du 16/12/2026) : chaque liste qui ouvre des onglets de fiches (Factures et Fournisseurs côte à côte, Chantiers, Articles) a un onglet
+// Onglets PRINCIPAUX des listes (décisions de Jérôme du 16/12/2026) : chaque liste qui ouvre des onglets de fiches (Factures, Fournisseurs, Chantiers, Articles ; UN SEUL affiché à la fois, voir onglet-principal-seul.spec.js) a un onglet
 // fixe, à gauche de la barre, à son nom, sans croix, surligné quand sa liste est affichée. Un test par critère (le nom commence par son numéro OPn), ordinateur seulement, captures dans
 // captures/onglets-principaux/ (jamais commitées). Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js). Noms inventés ; aucun prénom, aucune vraie donnée.
 // OP11 (module absent) et OP12 (chez un client) sont dans onglets-principaux-client.spec.js (règles de la plateforme chargées le temps du fichier).
@@ -57,16 +57,15 @@ const styleActif = (locator) => locator.evaluate((e) => { const s = getComputedS
 
 test.beforeEach(async ({ page }) => { await demarrer(page); });
 
-test('OP1 menu « Factures » : à gauche « Factures » puis « Fournisseurs » (icône liste, sans croix), « Factures » surligné ; les onglets de fournisseurs suivent ; la liste garde ses colonnes et ses boutons', async ({ page }) => {
+test('OP1 menu « Factures » : à gauche seulement « Factures » (icône liste, sans croix ; un seul onglet principal, 16/12/2026), surligné ; les onglets de fournisseurs suivent ; la liste garde ses colonnes et ses boutons', async ({ page }) => {
   await versLaListe(page);
   const colonnesAvant = await page.locator('#contenu thead th').count();
   await ouvrirLigne(page, 'a1');
   await versLaListe(page);
   await ouvrirLigne(page, 'a12');
   await versLaListe(page);
-  await expect(principaux(page)).toHaveText(['Factures', 'Fournisseurs']);
+  await expect(principaux(page)).toHaveText(['Factures']);
   await expect(principal(page, 'Factures')).toHaveAttribute('aria-selected', 'true');
-  await expect(principal(page, 'Fournisseurs')).toHaveAttribute('aria-selected', 'false');
   await expect(actif(page)).toHaveCount(0);
   await expect(onglets(page)).toHaveCount(2);
   for (const o of await principaux(page).all()) {
@@ -84,11 +83,11 @@ test('OP1 menu « Factures » : à gauche « Factures » puis « Fournisseurs »
   await capture(page, 'OP1-factures-avec-onglets');
 });
 
-test('OP2 rien d’ouvert : la rangée est visible avec « Factures » et « Fournisseurs », sans « Tout fermer » ni « ▾ N autres »', async ({ page }) => {
+test('OP2 rien d’ouvert : la rangée est visible avec « Factures » seul, sans « Tout fermer » ni « ▾ N autres »', async ({ page }) => {
   await versLaListe(page);
   await expect(page.locator(CADRE)).toBeVisible();
   await expect(page.locator('.coquille')).not.toHaveClass(/sans-postes/);
-  await expect(principaux(page)).toHaveText(['Factures', 'Fournisseurs']);
+  await expect(principaux(page)).toHaveText(['Factures']);
   await expect(onglets(page)).toHaveCount(0);
   await expect(toutFermer(page)).toBeHidden();
   await expect(page.locator('[data-role="postes-autres"]')).toBeHidden();
@@ -97,7 +96,7 @@ test('OP2 rien d’ouvert : la rangée est visible avec « Factures » et « Fou
 test('OP3 une ligne ouvre l’onglet du fournisseur avec la facture en sous-onglet : « Factures » reste à gauche, non surligné ; l’onglet du fournisseur est surligné ; les sous-onglets ne changent pas', async ({ page }) => {
   await versLaListe(page);
   await ouvrirLigne(page, 'a12');
-  await expect(principaux(page)).toHaveText(['Factures', 'Fournisseurs']);
+  await expect(principaux(page)).toHaveText(['Factures']); // la liste d'où l'on vient
   await expect(surligne(page)).toHaveCount(0);
   await expect(actif(page)).toHaveCount(1);
   await expect(page.locator(`${SOUS} [role="tab"]:visible`)).toHaveCount(2); // « Fiche fournisseur » + la facture
@@ -151,8 +150,8 @@ test('OP4 garde de sortie : facture modifiée, clic sur « Factures » puis « R
 });
 
 test('OP12 vrai lien : Ctrl-clic sur « Fournisseurs » ouvre la liste dans un nouvel onglet du navigateur ; l’adresse et la barre de la page d’origine ne bougent pas', async ({ page, context }) => {
-  await versLaListe(page);
-  await ouvrirLigne(page, 'a1');
+  await clicMenu(page, 'achatsfournisseurs/liste'); // un seul onglet principal : celui de la liste d'où l'on vient
+  await ouvrirFournisseur(page, 'Alpha Matériaux');
   const avant = await hash(page);
   await expect(principal(page, 'Fournisseurs')).toHaveAttribute('href', '#/achatsfournisseurs/liste');
   const [nouvelle] = await Promise.all([context.waitForEvent('page'), principal(page, 'Fournisseurs').click({ modifiers: ['ControlOrMeta'] })]);
@@ -163,17 +162,16 @@ test('OP12 vrai lien : Ctrl-clic sur « Fournisseurs » ouvre la liste dans un n
   await expect(surligne(page)).toHaveCount(0);
 });
 
-test('OP5 menu « Fournisseurs » : « Fournisseurs » surligné, « Factures » non, même ordre ; un clic sur « Factures » ouvre la liste des factures', async ({ page }) => {
+test('OP5 menu « Fournisseurs » : seulement « Fournisseurs », surligné ; le menu « Factures » ne montre ensuite que « Factures »', async ({ page }) => {
   await ouvrirFournisseur(page, 'Alpha Matériaux');
   await ouvrirFournisseur(page, 'Beta Négoce');
   await clicMenu(page, 'achatsfournisseurs/liste');
-  await expect(principaux(page)).toHaveText(['Factures', 'Fournisseurs']);
+  await expect(principaux(page)).toHaveText(['Fournisseurs']);
   await expect(principal(page, 'Fournisseurs')).toHaveAttribute('aria-selected', 'true');
-  await expect(principal(page, 'Factures')).toHaveAttribute('aria-selected', 'false');
   await expect(onglets(page)).toHaveCount(2);
   await capture(page, 'OP5-fournisseurs-avec-onglets');
-  await principal(page, 'Factures').click();
-  await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste');
+  await clicMenu(page, 'achatsfactures/liste');
+  await expect(principaux(page)).toHaveText(['Factures']);
   await expect(principal(page, 'Factures')).toHaveAttribute('aria-selected', 'true');
 });
 
@@ -217,7 +215,7 @@ test('OP8 « Tout fermer » ferme les onglets de choses de la famille, jamais un
   await toutFermer(page).click();
   await expect.poll(() => hash(page)).toBe('#/achatsfournisseurs/liste');
   await expect(onglets(page)).toHaveCount(0);
-  await expect(principaux(page)).toHaveText(['Factures', 'Fournisseurs']);
+  await expect(principaux(page)).toHaveText(['Fournisseurs']);
   await expect(toutFermer(page)).toBeHidden();
 });
 
@@ -265,23 +263,22 @@ test('OP13 une facture ouverte seule (Examiner) : la rangée Fournisseurs s’af
   await aller(page, 'achatsfactures/examiner/a12');
   await attendreFacture(page);
   await expect(page.locator(CADRE)).toBeVisible();
-  await expect(principaux(page)).toHaveText(['Factures', 'Fournisseurs']);
+  await expect(principaux(page)).toHaveText(['Factures']);
   await expect(principal(page, 'Factures')).toHaveAttribute('aria-selected', 'true');
   await expect(onglets(page)).toHaveCount(0);
   await capture(page, 'OP13-facture-seule');
 });
 
-test('OP14 lisible en clair et en sombre : même apparence que l’onglet de travail actif ; au clavier, Tab atteint chaque onglet principal, Entrée l’ouvre, contour de focus visible', async ({ page }) => {
-  await ouvrirFournisseur(page, 'Alpha Matériaux');
-  const fonds = [];
+test('OP14 lisible en clair et en sombre : même apparence que l’onglet de travail actif ; au clavier, l’onglet principal prend le focus, Entrée l’ouvre, contour de focus visible', async ({ page }) => {
+  const fonds = []; // l'onglet du fournisseur est ouvert depuis « Factures » (son onglet principal sera « Factures », d'accord avec le menu)
   for (const theme of ['premier', 'second']) {
     await clicMenu(page, 'achatsfactures/liste');
     const sPrinc = await styleActif(principal(page, 'Factures'));
-    const sNon = await styleActif(principal(page, 'Fournisseurs'));
     expect(sPrinc.epaisseur).toBe('2px');
+    await ouvrirFournisseur(page, 'Alpha Matériaux');
+    const sNon = await styleActif(principal(page, 'Factures')); // un seul onglet principal : non surligné quand l'onglet de chose est actif
     expect(sPrinc.fond).not.toBe(sNon.fond); // fond plus clair
     expect(Number(sPrinc.graisse)).toBeGreaterThan(Number(sNon.graisse)); // texte plus marqué
-    await ouvrirFournisseur(page, 'Alpha Matériaux');
     const sPoste = await styleActif(page.locator(`${BARRE} .poste-cadre.actif`));
     expect(sPrinc).toEqual(sPoste); // trait, fond, couleur du texte et graisse identiques à l'onglet de travail actif
     fonds.push(sPrinc.fond);
@@ -290,12 +287,14 @@ test('OP14 lisible en clair et en sombre : même apparence que l’onglet de tra
     if (theme === 'premier') await basculerThemeParMenu(page);
   }
   expect(fonds[0]).not.toBe(fonds[1]); // le thème a bien changé entre les deux mesures
+  await ouvrirFournisseur(page, 'Alpha Matériaux');
   await principal(page, 'Factures').focus();
+  await page.keyboard.press('Shift+Tab'); // au clavier : Tab revient sur l'onglet principal (contour de focus du clavier)
   await page.keyboard.press('Tab');
-  await expect(principal(page, 'Fournisseurs')).toBeFocused();
-  expect(await principal(page, 'Fournisseurs').evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('solid');
+  await expect(principal(page, 'Factures')).toBeFocused();
+  expect(await principal(page, 'Factures').evaluate((e) => getComputedStyle(e).outlineStyle)).toBe('solid');
   await page.keyboard.press('Enter');
-  await expect.poll(() => hash(page)).toBe('#/achatsfournisseurs/liste');
+  await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste');
 });
 
 test('OP15 page « Résultats » de la recherche : aucun onglet principal ; une chose ouverte ensuite : l’onglet principal de sa famille à gauche, non surligné', async ({ page }) => {
@@ -312,7 +311,7 @@ test('OP16 rechargement : aucun onglet de chose gardé, les onglets principaux d
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
   await page.reload();
   await expect(page.locator('.coquille')).toBeVisible();
-  await expect(principaux(page)).toHaveText(['Factures', 'Fournisseurs']);
+  await expect(principaux(page)).toHaveText(['Factures']);
   await expect(onglets(page)).toHaveCount(0);
   const stockage = await page.evaluate(() => JSON.stringify({ ...localStorage }) + JSON.stringify({ ...sessionStorage }));
   expect(stockage).not.toContain('Alpha Matériaux');

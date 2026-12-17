@@ -15,7 +15,16 @@ export const JOURS_TRAITE = 21;
 /** Une échéance à venir est orange jusqu'à ce nombre de jours (l'écran lit `jours`). */
 export const JOURS_PROCHE = 7;
 
-export const VUES = Object.freeze(['mois', 'en_retard', 'sans_date']);
+/**
+ * Les vues que sert la porte (`vue`). « Tout », « À payer (mois) » et « À encaisser (mois) » sont la vue `mois`, filtrée par l'écran (appartenance `boutons` de chaque ligne).
+ * Les autres sont « tous les mois » (chaque échéance une fois) : `en_retard` = « À payer en retard » (id gardé : l'e-mail du lundi s'en sert), `clients_en_retard`, `a_payer_7j`,
+ * `a_encaisser_7j` (« sous 7 jours » : de aujourd'hui à aujourd'hui + JOURS_PROCHE, peut déborder sur le mois suivant ; les retards n'y sont PAS, ils ont leur vue) et `sans_date`.
+ */
+export const VUES = Object.freeze(['mois', 'en_retard', 'sans_date', 'clients_en_retard', 'a_payer_7j', 'a_encaisser_7j']);
+/** Les 8 vues de la barre (16/12/2026), dans l'ordre du dessin validé, avec la couleur de leur rond (null = jamais de rond). Le rond n'apparaît que si le nombre dépasse 0. */
+export const ROND_DES_VUES = Object.freeze({
+  tout: null, clients_en_retard: 'rouge', en_retard: 'rouge', a_payer_7j: 'orange', a_encaisser_7j: null, a_payer: null, a_recevoir: null, sans_date: 'gris',
+});
 export class MoisHorsPlage extends Error {
   constructor() { super('mois hors des onglets'); this.name = 'MoisHorsPlage'; }
 }
@@ -88,18 +97,34 @@ function dateAVerifier(l, q, aujourdhui, apresPlafond) {
   return l.date_lue > dateApresMois(aujourdhui, MOIS_DATE_INVRAISEMBLABLE);
 }
 
-/** Les boutons dont une ligne fait partie (calculé ici : l'écran filtre par appartenance, jamais par une règle à lui). */
-function boutonsDe(l, q, etat) {
+/**
+ * « Sous 7 jours » (vues `a_payer_7j` et `a_encaisser_7j`) : non soldée, hors délégation en cours, avec une date, de aujourd'hui (0 j) à aujourd'hui + JOURS_PROCHE (même seuil que l'orange
+ * de l'écran). Les retards n'y sont pas (une facture n'est que dans UNE vue d'alerte) ; les lettres de change y sont comme les autres sommes à payer. L'e-mail du lundi garde ses propres
+ * rubriques (`construireProchaines` : « à recevoir » retards compris, lettres de change à JOURS_TRAITE jours) : différence voulue, notée dans .github/A-FAIRE.md.
+ */
+function sousSeptJours(q, aujourdhui) {
+  if (q.solde || q.delegationEnCours || q.sansDate) return false;
+  const jours = joursEntre(aujourdhui, q.dateEch);
+  return jours >= 0 && jours <= JOURS_PROCHE;
+}
+
+/** Les boutons (vues) dont une ligne fait partie (calculé ici : l'écran filtre par appartenance, jamais par une règle à lui). */
+function boutonsDe(l, q, etat, aujourdhui) {
   const b = ['tout'];
   if (q.passee && q.signe < 0) b.push('en_retard');
+  if (q.passee && q.signe > 0) b.push('clients_en_retard');   // c'est le SIGNE qui décide : un avoir de fournisseur en retard (argent qu'on nous doit) est ici
   if (q.sansDate && !q.solde) b.push('sans_date');
   if (l.urgent === true && !q.solde) b.push('urgent');
   if (!q.solde && !q.delegationEnCours && q.signe < 0) {
     b.push('a_payer');
     if (l.famille === 'cotisations') b.push('cotisations');
     if (l.famille === 'tva') b.push('tva');
+    if (sousSeptJours(q, aujourdhui)) b.push('a_payer_7j');
   }
-  if (!q.solde && !q.delegationEnCours && q.signe > 0) b.push('a_recevoir');
+  if (!q.solde && !q.delegationEnCours && q.signe > 0) {
+    b.push('a_recevoir');
+    if (sousSeptJours(q, aujourdhui)) b.push('a_encaisser_7j');
+  }
   if (etat === 'delegation') b.push('delegation');
   return b;
 }
@@ -145,6 +170,7 @@ function ligneDeSortie(l, q, plan, aujourdhui, extra) {
   const apresPlafond = dm !== null && dm > plan.dernier;
   return {
     echeance_id: l.echeance_id, ligne_id: l.ligne_id, societe_id: l.societe_id ?? null, origine: l.origine ?? null,
+    sens: l.sens ?? null,   // « fournisseur » ou « client » : pas affiché à l'écran, sert au total des délégations (seules les lignes fournisseur y comptent)
     nom: typeof l.nom === 'string' && l.nom.trim() !== '' ? l.nom : null,
     premiere_de_societe: false,
     numero: l.numero ?? null, date_piece: l.date_piece ?? null, montant: Number.isInteger(l.montant_signe) ? l.montant_signe : null,
@@ -159,13 +185,21 @@ function ligneDeSortie(l, q, plan, aujourdhui, extra) {
     urgent: l.urgent === true, famille: l.famille ?? 'normal', a_confirmer: l.a_confirmer === true,
     sans_date: q.sansDate, sans_montant: !Number.isInteger(l.montant_signe),
     date_a_verifier: dateAVerifier(l, q, aujourdhui, apresPlafond),
-    boutons: boutonsDe(l, q, etat),
+    boutons: boutonsDe(l, q, etat, aujourdhui),
     _signe: q.signe, _delegationEnCours: q.delegationEnCours, _solde: q.solde, _cle: cleNom(l.nom),
   };
 }
 
 const sansTotal = (x) => !Number.isInteger(x.montant);
+/** Nombre de FACTURES d'une liste d'échéances (une facture coupée en parts compte une fois). Une seule règle : l'écran (vues, bandeau) et l'e-mail du lundi. */
+export const nbFactures = (lignes) => new Set(lignes.map((x) => x.ligne_id ?? x.echeance_id)).size;
 const somme = (lignes) => lignes.reduce((t, x) => t + Math.abs(x.montant), 0);
+/**
+ * Total NET des délégations (16/12/2026) : seules les lignes FOURNISSEUR comptent. Une facture du fournisseur (montant négatif : on la doit) s'ajoute, un avoir du fournisseur
+ * (montant positif : on nous le rend) se RETIRE. Une ligne client marquée « délégation » n'entre pas dans ce total. Un total négatif (que des avoirs) est rendu tel quel.
+ * Les lignes sans montant ne comptent pas. Même règle à l'écran, dans le fichier Excel et dans le courriel du lundi (d'où l'export).
+ */
+export const sommeDelegation = (lignes) => 0 - lignes.reduce((t, x) => t + (x.sens === 'fournisseur' && Number.isInteger(x.montant) ? x.montant : 0), 0);
 
 /** Ordre du tableau : nom (français, sans accents ni casse), puis échéance (sans date en dernier). Les lignes sans nom vont à la fin. */
 function trier(lignes) {
@@ -192,14 +226,15 @@ function trier(lignes) {
 const totauxDe = (affichees) => ({
   a_payer: somme(affichees.filter((x) => x.boutons.includes('a_payer') && !sansTotal(x))),
   a_recevoir: somme(affichees.filter((x) => x.boutons.includes('a_recevoir') && !sansTotal(x))),
-  delegation: somme(affichees.filter((x) => x.etat === 'delegation' && !sansTotal(x))),
+  delegation: sommeDelegation(affichees.filter((x) => x.etat === 'delegation' && !sansTotal(x))),
 });
 
 const nettoyer = (x) => { const { _signe, _delegationEnCours, _solde, _cle, ...propre } = x; return propre; };
 
 /**
  * `construireTableau(lignesBrutes, { aujourdhui, mois, vue })` → la réponse de la porte (sans `ok`).
- * `mois` : 'AAAA-MM' (défaut : le mois courant) ; `vue` : 'mois' (défaut), 'en_retard' ou 'sans_date' (toutes les lignes concernées, tous mois confondus, une fois chacune).
+ * `mois` : 'AAAA-MM' (défaut : le mois courant) ; `vue` : 'mois' (défaut) ou une vue « tous les mois » de VUES (toutes les lignes concernées, tous mois confondus, une fois chacune).
+ * `boutons` (ancienne barre) reste tel quel tant que l'écran le lit ; `vues` (nouvelle barre) donne pour les 8 vues { nb, nb_lignes, total, rond }.
  * Lève MoisHorsPlage si le mois demandé n'est pas un onglet.
  */
 export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue = 'mois' }) {
@@ -209,7 +244,7 @@ export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue =
   if (!plan.mois.includes(moisAffiche)) throw new MoisHorsPlage();
 
   const parMois = new Map(plan.mois.map((m) => [m, []]));
-  const ensemble = [];   // chaque échéance UNE fois (boutons « En retard » et « Sans date »)
+  const ensemble = [];   // chaque échéance UNE fois (vues « tous les mois »)
   for (const l of lignesBrutes) {
     const q = qualites(l, aujourdhui);
     for (const p of placements(l, q, plan)) parMois.get(p.mois).push(ligneDeSortie(l, q, plan, aujourdhui, p));
@@ -219,10 +254,11 @@ export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue =
   const dansLeMois = parMois.get(moisAffiche);
   const total = (liste) => ({ nb: liste.length, total: somme(liste.filter((x) => !sansTotal(x))) });
   const duMois = (nom) => dansLeMois.filter((x) => x.boutons.includes(nom));
-  const retards = ensemble.filter((x) => x.boutons.includes('en_retard'));
-  const sansDate = ensemble.filter((x) => x.boutons.includes('sans_date'));
+  const deTousLesMois = (nom) => ensemble.filter((x) => x.boutons.includes(nom));
+  const retards = deTousLesMois('en_retard');
+  const sansDate = deTousLesMois('sans_date');
   const partAPayer = (liste) => liste.filter((x) => x._signe < 0 && !x._delegationEnCours);
-  const enRetard = { nb: new Set(retards.map((x) => x.ligne_id)).size, total: somme(retards.filter((x) => !sansTotal(x))) };
+  const enRetard = { nb: nbFactures(retards), total: somme(retards.filter((x) => !sansTotal(x))) };
   const boutons = {
     en_retard: enRetard,
     sans_date: { nb: sansDate.length, total: somme(partAPayer(sansDate).filter((x) => !sansTotal(x))) },
@@ -234,14 +270,31 @@ export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue =
     tva: total(duMois('tva')),
   };
 
-  const affichees = vue === 'en_retard' ? retards : vue === 'sans_date' ? sansDate : dansLeMois;
+  // Les 8 vues de la barre : nb = factures, nb_lignes = échéances, total en centimes sans signe (une ligne sans montant n'entre dans aucun total), rond seulement si nb > 0.
+  // Mêmes chiffres que les anciens boutons : en_retard = bandeau ; a_payer, a_recevoir, sans_date : total et nb_lignes = ceux de `boutons`.
+  const vueDe = (id, liste, totalVue = somme(liste.filter((x) => !sansTotal(x)))) => {
+    const nb = nbFactures(liste);
+    return { nb, nb_lignes: liste.length, total: totalVue, rond: nb > 0 ? ROND_DES_VUES[id] : null };
+  };
+  const vues = {
+    tout: vueDe('tout', dansLeMois, null),   // « complet » : pas de montant (dessin validé)
+    clients_en_retard: vueDe('clients_en_retard', deTousLesMois('clients_en_retard')),
+    en_retard: vueDe('en_retard', retards, enRetard.total),
+    a_payer_7j: vueDe('a_payer_7j', deTousLesMois('a_payer_7j')),
+    a_encaisser_7j: vueDe('a_encaisser_7j', deTousLesMois('a_encaisser_7j')),
+    a_payer: vueDe('a_payer', duMois('a_payer'), boutons.a_payer.total),
+    a_recevoir: vueDe('a_recevoir', duMois('a_recevoir'), boutons.a_recevoir.total),
+    sans_date: vueDe('sans_date', sansDate, boutons.sans_date.total),   // la part à payer, comme le bouton d'aujourd'hui
+  };
+
+  const affichees = vue === 'mois' ? dansLeMois : deTousLesMois(vue);
   const totaux = totauxDe(affichees);
   const lignes = trier([...affichees]).map(nettoyer);
 
   return {
     aujourdhui, mois_courant: plan.courantEffectif, mois: moisAffiche, vue,
     onglets: plan.mois.map((m) => ({ mois: m, nb: parMois.get(m).length })),
-    boutons, bandeau: { nb: enRetard.nb, total: enRetard.total },
+    boutons, vues, bandeau: { nb: enRetard.nb, total: enRetard.total },
     lignes, totaux,
   };
 }

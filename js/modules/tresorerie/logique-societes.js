@@ -137,7 +137,7 @@ export const TEXTES_REPETITIONS = Object.freeze({
   aideCreation: 'Les lignes du mois en cours et des deux mois suivants sont créées tout de suite, « montant à confirmer ». Les suivantes se créent chaque jour.',
   aideModif: 'Les lignes déjà créées ne changent pas : corrige-les une par une dans le tableau. Le nouveau montant servira à la prochaine ligne créée.',
   arretee: 'Cette dépense ne revient plus. Ses lignes déjà créées restent dans le tableau.',
-  avantArret: '« Elle ne revient plus » arrête les prochaines créations. Les lignes déjà créées restent dans le tableau et dans la prévision tant que tu ne les retires pas, une par une.',
+  avantArret: '« Elle ne revient plus » arrête les prochaines créations. Les lignes déjà créées restent dans le tableau et dans le solde à venir tant que tu ne les retires pas, une par une.',
   etatEnCours: 'en cours',
   etatArretee: 'arrêtée',
   pasEnregistre: 'Rien n’a été enregistré.',

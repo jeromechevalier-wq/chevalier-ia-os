@@ -11,7 +11,10 @@
 //    et que la porte devisBase) : les 8 outils du catalogue Firestore (OUTILS_CATALOGUE_FIREBASE) sont retirés et les outils `*_vente` (`outilsDevisBase`) ajoutés, une seule fois.
 //    Source absente ou autre valeur : rien ne change.
 // L'ordre est celui de `outils`, puis celui de `outilsAchats`, puis celui de `outilsDevisBase`, puis celui de `outilsCourrier`.
-import { devisSurSql, lireModulesMaison } from '../../partage/maison-modules.js';
+//  - Modules réservés au titulaire (16/12/2026, champ facultatif `modules_jerome_seul`, valeur `reglage.jeromeSeul` de lireReglageMaisonEcran) : pour un appelant qui n'est PAS
+//    `titulaire`, les outils des modules réservés effectifs (réservés + modules allumés qui en dépendent) sont retirés ; si UN des cinq modules Achats est réservé, TOUS les outils
+//    Achats le sont. Champ absent, [] ou sans le champ `modules` : rien ne change. `titulaire` vaut faux par défaut (fermé) ; il n'agit que si quelque chose est réservé.
+import { devisSurSql, lireModulesMaison, lireModulesJeromeSeul, modulesReservesEffectifs, achatsReserves } from '../../partage/maison-modules.js';
 import { MODULES_DECLARES, SOCLE, verifierActivation } from '../../partage/registre.js';
 
 export const MODULE_ACHATS_ASSISTANT = 'achatsfactures';
@@ -35,19 +38,44 @@ export function modulesActifsMaison(brut) {
 }
 
 /**
+ * Modules réservés EFFECTIFS de la maison (réservés + modules allumés qui en dépendent), seulement ceux qui sont allumés, d'après `reglage` (lireReglageMaisonEcran) :
+ * [] si le champ `modules` est absent, si la fiche est indisponible ou si aucun module allumé n'est réservé. Le serveur n'appelle le contrôle du titulaire que si cette liste n'est pas vide.
+ */
+export function reservesDeLaMaison(reglage) {
+  if (!reglage || reglage.etat !== 'present') return [];
+  const { reserves } = lireModulesJeromeSeul(reglage.jeromeSeul, { modulesBrut: reglage.brut });
+  if (!reserves.length) return [];
+  const actifs = modulesActifsMaison(reglage.brut);
+  return modulesReservesEffectifs(reserves, actifs).filter((id) => actifs.includes(id)); // un module réservé mais éteint ne change rien (aucune lecture en plus)
+}
+
+/**
+ * Nombre d'avertissements de lecture du champ `modules_jerome_seul` (liste mal formée, module inconnu, « console », champ `modules` absent) : 0 si la fiche n'est pas lue
+ * ou si le champ est absent. Sert à une ligne de journal SANS valeur (code `modules_reserves_mal_formes` et ce nombre) : un champ mal formé rend le module visible pour tous,
+ * il doit laisser une trace (relecture Fable du 16/12).
+ */
+export const CODE_RESERVES_MAL_FORMES = 'modules_reserves_mal_formes';
+export function malFormesDeLaMaison(reglage) {
+  if (!reglage || reglage.etat !== 'present') return 0;
+  return lireModulesJeromeSeul(reglage.jeromeSeul, { modulesBrut: reglage.brut }).avertissements.length;
+}
+
+/**
  * `outils` : le catalogue du serveur (OUTILS) ; `outilsAchats` : le catalogue à part des outils Achats ; `outilsDevisBase` : celui du catalogue de vente (OUTILS_DEVISBASE) ; `outilsCourrier` : celui du Courrier (OUTILS_COURRIER, lecture seule) ;
  * `reglage` : `{ etat, brut, source }` de lireReglageDevisEcran (coeur/config.js) ; `source` : la source des données du Devis (valeur brute, jugée par devisSurSql).
+ * `titulaire` : l'appelant est-il titulaire de la maison (comptes_jerome_seul, contrôlé par le serveur) ; sert seulement si `reglage.jeromeSeul` réserve un module.
  * Rend la liste des outils à proposer (avant le filtre par profil, fait par servirMcp).
  */
-export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], reglage }) {
+export function outilsDeLaMaison({ outils, outilsAchats = [], outilsDevisBase = [], outilsCourrier = [], reglage, titulaire = false }) {
   if (!reglage || reglage.etat !== 'present') return outils;
-  const actifs = modulesActifsMaison(reglage.brut);
-  const sql = devisSurSql({ modules: reglage.brut, source: reglage.source });
+  const reserves = titulaire === true ? [] : reservesDeLaMaison(reglage);
+  const actifs = modulesActifsMaison(reglage.brut).filter((id) => !reserves.includes(id));
+  const sql = !reserves.includes('devis') && devisSurSql({ modules: reglage.brut, source: reglage.source });
   const noms = new Set(['qui_suis_je']);
   for (const m of MODULES_DECLARES) if (actifs.includes(m.id)) for (const n of m.outilsMcp) noms.add(n);
   if (MODULES_DECLARES.some((m) => actifs.includes(m.id) && m.socle === true)) for (const n of SOCLE.outilsMcp) noms.add(n);
   if (actifs.some((id) => MODULES_DIAGNOSTIC.includes(id))) noms.add('diagnostiquer_fichiers');
   const gardes = outils.filter((o) => noms.has(o.nom) && !(sql && OUTILS_CATALOGUE_FIREBASE.includes(o.nom)));
   const vente = actifs.includes(MODULE_DEVISBASE_ASSISTANT) || sql;
-  return [...gardes, ...(actifs.includes(MODULE_ACHATS_ASSISTANT) ? outilsAchats : []), ...(vente ? outilsDevisBase : []), ...(actifs.includes(MODULE_COURRIER_ASSISTANT) ? outilsCourrier : [])];
+  return [...gardes, ...(actifs.includes(MODULE_ACHATS_ASSISTANT) && !achatsReserves(reserves) ? outilsAchats : []), ...(vente ? outilsDevisBase : []), ...(actifs.includes(MODULE_COURRIER_ASSISTANT) ? outilsCourrier : [])];
 }

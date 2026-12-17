@@ -182,9 +182,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // migration 110 (spec 13, 16/12/2026) : par fournisseur, le nombre d'articles qui quitteraient, resteraient ou reviendraient dans la liste Articles si l'on change « Ce fournisseur vend »
   // (confirmation de la fiche fournisseur). Lecture de secours (base sans 110 : « – ⓘ »). Écran seulement : pas pour l'assistant.
   'v_fournisseurs_effet_vend',
-  // 114 (spec 10, E, 16/12/2026) : les articles dont toutes les lignes sont sur des factures rejetées (cachés de la liste Articles, lecture de secours). La vue
-  // v_factures_liens_articles (lignes pas encore reliées et pourquoi) s'ouvrira avec l'écran qui la lit (PR LF), comme toute vue de cette liste.
-  'v_articles_rejetes_seulement',
+  // 114 (spec 10, E, 16/12/2026) : les articles dont toutes les lignes sont sur des factures rejetées (cachés de la liste Articles, lecture de secours), et (PR LF-d) par
+  // facture, les lignes pas encore reliées à un article et pourquoi (la bulle « Étiquette « Article » : – ⓘ » de la page d'une facture, lecture de secours). Écran seulement.
+  'v_articles_rejetes_seulement', 'v_factures_liens_articles',
   // A2-2 (15/12/2026, migration 093) : les IBAN reconnus encore valables (une ligne par fournisseur et IBAN), lus par les contrôles de l'écran. SEULE la vue est lue : la table ibans_reconnus
   // n'entre dans AUCUNE liste (ni lecture, ni écriture générique) ; les écritures passent par les deux portes reconnaitre_iban et retirer_iban_reconnu.
   'v_ibans_reconnus',

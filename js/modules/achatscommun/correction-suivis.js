@@ -4,13 +4,17 @@ import { VUE_CONTESTATIONS } from './contestations-donnees.js';
 import { lireDiscussionsFacture } from './a-negocier-donnees.js';
 import { vueAbsente } from './negociations-donnees.js';
 
-const COLONNES = ['contestation_id', 'ligne_id', 'facture_id', 'article_fournisseur_id', 'resultat_id', 'etat'];
+/** Colonnes de v_contestations lues pour les suivis d'une facture (exportées : le plan de la page d'une facture les lit aussi, PERF1 · P5). */
+export const COLONNES_SUIVIS_CORRECTION = ['contestation_id', 'ligne_id', 'facture_id', 'article_fournisseur_id', 'resultat_id', 'etat'];
+const COLONNES = COLONNES_SUIVIS_CORRECTION;
+/** Le tri de cette lecture (exporté pour le plan de la page d'une facture, PERF1 · P5). */
+export const TRI_SUIVIS_CORRECTION = ['contestation_id'];
 
 /** Les suivis nés de CETTE facture : { contestations, discussions }. Ne lève jamais (la base refuse de toute façon une ligne bloquée, avec sa phrase). */
 export async function lireSuivisFacture(client, factureId) {
   const vide = (e) => { if (!vueAbsente(e)) console.warn('Facture : suivis des lignes illisibles', e?.code ?? e?.message); return []; };
   const [contestations, discussions] = await Promise.all([
-    (async () => (await client.lire(VUE_CONTESTATIONS, { colonnes: COLONNES, filtres: [['facture_id', 'eq', factureId]], tri: ['contestation_id'] })).lignes)().catch(vide),
+    (async () => (await client.lire(VUE_CONTESTATIONS, { colonnes: COLONNES, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_SUIVIS_CORRECTION] })).lignes)().catch(vide),
     (async () => (await lireDiscussionsFacture(factureId, client)).lignes)().catch(vide),
   ]);
   return { contestations, discussions };

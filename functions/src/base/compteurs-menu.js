@@ -14,12 +14,16 @@
 //  4. seulement les compteurs des MODULES ACTIFS de la maison (même règle que l'écran : champ `modules` de reglages_maison/ecran ; absent = les modules d'avant, sans ceux
 //     « surReglage ») ; réglage illisible = 503, jamais « aucun module » à la place d'une panne ;
 //  5. un compteur illisible vaut null (pastille vide, jamais 0) sans faire tomber les autres (un point de reprise par compteur) ;
-//  6. journal : action, statut, code, durée, nombres de compteurs ; jamais une valeur, un nom ni un e-mail.
+//  6. journal : action, statut, code, durée, nombres de compteurs ; jamais une valeur, un nom ni un e-mail ;
+//  7. modules réservés au titulaire (16/12/2026, champ `modules_jerome_seul` de reglages_maison/ecran, mcp/outils-maison.js) : pour un compte qui n'est pas dans
+//     comptes_jerome_seul (`comptesTitulaires`, casse et espaces ignorés ; fiche illisible = non titulaire), les clés des modules réservés effectifs sont retirées de la réponse,
+//     même demandées ; la liste des titulaires n'est lue que si un module est réservé.
 // Réservé à la maison qui a la base (basePorte, RESERVEES_JEROME) : rien dans functions-plateforme/ (.github/A-FAIRE.md).
 import { creerAccesBase, ConfigurationAbsente, LECTURES_NAVIGATEUR } from './porte-base.js';
 import { analyserRequete, sqlLecture, sqlCompte, ErreurPorte, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
-import { modulesActifsMaison } from '../mcp/outils-maison.js';
+import { modulesActifsMaison, reservesDeLaMaison, malFormesDeLaMaison, CODE_RESERVES_MAL_FORMES } from '../mcp/outils-maison.js';
+import { comptesJeromeSeul, emailDans } from '../securite/reglages-maison.js';
 import { MODULES_DECLARES } from '../../partage/registre.js';
 import { compterAExaminer } from '../../partage/modules/achatsfactures/compteur-menu.js';
 import { compterSuggestionsDe } from '../../partage/modules/achatsarticles/compteur-menu.js';
@@ -65,15 +69,25 @@ export function modulesPourCompteurs(reglage) {
   throw new ErreurPorte(503, 'modules_illisibles', MESSAGE_MODULES_ILLISIBLES);
 }
 
-/** Valeur d'un filtre au format de la porte (le même que js/os/supabase.js : `in` prend une liste, `is` null/true/false). Opérateurs : liste fermée `eq`, `in`, `is` (ceux des compteurs). */
+/**
+ * Opérateurs permis côté serveur : liste FERMÉE. `eq`, `in`, `is` (les compteurs) ; `neq` et `ilike` (PERF1 · P5 : la page d'une facture). Jamais `like`, `gt`… tant
+ * qu'aucune lecture partagée ne les emploie.
+ */
+export const OPERATEURS_SERVEUR = Object.freeze(['eq', 'neq', 'in', 'is', 'ilike']);
+
+/**
+ * Valeur d'un filtre au format de la porte, EXACTEMENT comme `valeurFiltre` de js/os/supabase.js : `in` prend une liste, `is` null/true/false ; `ilike` : « \ » → « \\ » et
+ * « * » → « \* » (l'étoile est littérale, comme au navigateur) ; `eq` et `neq` : la valeur telle quelle (une valeur absente est refusée, comme au navigateur).
+ */
 function valeurFiltre(op, v) {
-  if (!['eq', 'in', 'is'].includes(op)) throw new ErreurPorte(400, 'filtre_refuse', 'Filtre non pris en charge par les compteurs.');
-  if (op === 'eq' && (v === null || v === undefined)) throw new ErreurPorte(400, 'filtre_refuse', 'Le filtre « eq » attend une valeur.');
+  if (!OPERATEURS_SERVEUR.includes(op)) throw new ErreurPorte(400, 'filtre_refuse', 'Filtre non pris en charge par les lectures du serveur.');
+  if (v === undefined || (v === null && op !== 'is')) throw new ErreurPorte(400, 'filtre_refuse', `Le filtre « ${op} » attend une valeur.`);
   if (op === 'in') {
     if (!Array.isArray(v)) throw new ErreurPorte(400, 'filtre_refuse', 'Le filtre « in » attend une liste.');
     return `(${v.map((x) => `"${String(x).replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`).join(',')})`;
   }
   if (op === 'is') return v === null ? 'null' : String(Boolean(v));
+  if (op === 'ilike') return String(v).replaceAll('\\', '\\\\').replaceAll('*', '\\*');
   return String(v);
 }
 
@@ -101,27 +115,36 @@ export function clientServeur(cx, catalogue, { lectures = LECTURES_NAVIGATEUR } 
     if (!lectures.includes(table)) throw refus(403, 'lecture_refusee', 'Lecture refusée pour cette table.');
     if (!catalogue?.relations?.get(table)) throw refus(404, 'relation_inconnue', 'Table ou vue inconnue.');
   };
-  async function lire(table, { colonnes, filtres = [], tri = [] } = {}) {
+  /** Les paires de la requête (`select`, filtres, `order`), comme l'adresse que fabrique `lire` du navigateur : exportées pour le test croisé (PERF1 · P5). */
+  function paires(table, { colonnes, filtres = [], tri = [] } = {}) {
     ouverte(table);
     if (!Array.isArray(colonnes) || colonnes.length === 0) throw refus(400, 'colonnes_absentes', 'Il faut nommer les colonnes à lire.');
     const base = [['select', colonnes.join(',')]];
     for (const [col, op, val] of filtres) base.push([col, `${op}.${valeurFiltre(op, val)}`]);
     const cles = tri.map((t) => (typeof t === 'string' ? { col: t, asc: true } : { col: t.col, asc: t.asc !== false }));
     if (cles.length) base.push(['order', cles.map((t) => `${t.col}.${t.asc ? 'asc' : 'desc'}`).join(',')]);
+    return { base, triee: cles.length > 0 };
+  }
+  // `tailleLot` et `pagesMax` (PERF1 · P5) : la MÊME sémantique que `lire` du navigateur derrière la porte (lot borné entre 1 et 1 000, page non pleine = fin, pas de 2e page sans
+  // tri) ; sans eux, exactement comme avant (pages de 1 000 lignes, 20 au plus) : les compteurs ne changent pas.
+  async function lire(table, { colonnes, filtres = [], tri = [], tailleLot = LIMITE_MAX, pagesMax = PAGES_MAX } = {}) {
+    const { base, triee } = paires(table, { colonnes, filtres, tri });
+    const lot = Math.min(LIMITE_MAX, Math.max(1, Math.floor(Number(tailleLot)) || LIMITE_MAX));
+    const maxPages = Math.min(PAGES_MAX, Math.max(1, Math.floor(Number(pagesMax)) || PAGES_MAX));
     const lignes = [];
     let plein = false;
     let pages = 0;
-    while (pages < PAGES_MAX) {
-      if (pages >= 1 && cles.length === 0) throw refus(400, 'tri_absent', 'Lecture sur plusieurs pages sans tri : refusée.');
-      const a = analyserRequete([...base, ['limit', String(LIMITE_MAX)], ['offset', String(pages * LIMITE_MAX)]], catalogue, table);
+    while (pages < maxPages) {
+      if (pages >= 1 && !triee) throw refus(400, 'tri_absent', 'Lecture sur plusieurs pages sans tri : refusée.');
+      const a = analyserRequete([...base, ['limit', String(lot)], ['offset', String(pages * lot)]], catalogue, table);
       const l = sqlLecture(table, a);
       const r = (await interroger(l.sql, l.valeurs)).rows;
       lignes.push(...r);
       pages += 1;
-      plein = r.length >= LIMITE_MAX;
+      plein = r.length >= lot;
       if (!plein) break;
     }
-    return { lignes, tronque: plein && pages >= PAGES_MAX };
+    return { lignes, tronque: plein && pages >= maxPages };
   }
   async function compter(table, colonne) {
     ouverte(table);
@@ -132,16 +155,17 @@ export function clientServeur(cx, catalogue, { lectures = LECTURES_NAVIGATEUR } 
     return total;
   }
   async function fermer() { ferme = true; await file; }
-  return { lire, compter, fermer };
+  return { lire, compter, fermer, paires };
 }
 
 /**
  * Le service, branché dans la route /action de la porte comme un service d'écran (préfixe `compteurs_`). `executer(appelant, demande)` : appelant = { voie, email },
  * demande = { action, cles? } ; `cles` : les compteurs voulus (ceux du menu affiché), tous par défaut. Rend { compteurs: { <cle>: n | null } } (la porte ajoute `ok: true`) :
  * seulement les compteurs demandés ET portés par un module actif.
- * Dépendances : `lireConfiguration`, `ouvrirConnexion` (les mêmes que la porte) ; `lireReglageModules()` → { etat, brut } (coeur/config.js, lireReglageDevisEcran).
+ * Dépendances : `lireConfiguration`, `ouvrirConnexion` (les mêmes que la porte) ; `lireReglageModules()` → { etat, brut, jeromeSeul } (coeur/config.js, lireReglageMaisonEcran) ;
+ * `comptesTitulaires` : comptes_jerome_seul de la fiche de la maison (fonction asynchrone ou tableau), lu seulement si un module est réservé.
  */
-export function creerServiceCompteursMenu({ lireConfiguration, ouvrirConnexion, lireReglageModules, maintenant = Date.now, journal = () => {} }) {
+export function creerServiceCompteursMenu({ lireConfiguration, ouvrirConnexion, lireReglageModules, comptesTitulaires = comptesJeromeSeul, maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -156,7 +180,16 @@ export function creerServiceCompteursMenu({ lireConfiguration, ouvrirConnexion, 
     if (Object.keys(d).some((k) => !['action', 'cles'].includes(k)) || !Array.isArray(cles) || cles.length === 0 || cles.length > CLES_COMPTEURS.length
       || cles.some((c) => !CLES_COMPTEURS.includes(c)) || new Set(cles).size !== cles.length) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
     let actifs;
-    try { actifs = modulesPourCompteurs(await lireReglageModules()); } catch (e) { refuser(e instanceof ErreurPorte ? e : new ErreurPorte(503, 'modules_illisibles', MESSAGE_MODULES_ILLISIBLES)); }
+    let reserves = [];
+    try {
+      const reglage = await lireReglageModules();
+      actifs = modulesPourCompteurs(reglage);
+      reserves = reservesDeLaMaison(reglage);
+      const malFormes = malFormesDeLaMaison(reglage); // champ modules_jerome_seul mal formé : une ligne SANS valeur (code + nombre)
+      if (malFormes) journal({ action: ACTION_COMPTEURS_MENU, statut: 'avertissement', code: CODE_RESERVES_MAL_FORMES, reservesMalFormes: malFormes });
+    } catch (e) { refuser(e instanceof ErreurPorte ? e : new ErreurPorte(503, 'modules_illisibles', MESSAGE_MODULES_ILLISIBLES)); }
+    // Modules réservés : retirés pour un compte qui n'est pas titulaire (liste lue seulement s'il y a un module réservé ; illisible = non titulaire).
+    if (reserves.length && !(await emailDans(comptesTitulaires, qui, 'normalisee'))) actifs = actifs.filter((id) => !reserves.includes(id));
     const voulus = COMPTEURS.filter((x) => cles.includes(x.cle) && actifs.includes(x.module));
     if (!voulus.length) { noter('ok', null, { demandes: cles.length, rendus: 0, illisibles: 0 }); return { compteurs: {} }; }
     let config;

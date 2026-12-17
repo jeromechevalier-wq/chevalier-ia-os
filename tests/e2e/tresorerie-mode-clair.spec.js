@@ -135,12 +135,14 @@ for (const theme of THEMES) {
     await capturer(page, `T3.1-tableau-decembre-${theme}`);
     await page.locator('button[data-mois="2026-09"]').click();
     await expect(page.locator('tr[data-etat="impaye"]').first()).toBeVisible();
-    await expect(page.locator('button[data-bouton="en_retard"]')).toHaveClass(/tresorerie-filtre-retard-oui/);   // 16/12 : plus de bandeau, les retards sont en rouge sur le bouton
     expect.soft(await texteSousLeSeuil(page, '[data-module="tresorerie"]'), `septembre (IMPAYÉ, en retard), thème ${theme}`).toEqual([]);
     await capturer(page, `T3.1-tableau-septembre-${theme}`);
     await page.locator('button[data-mois="2026-12"]').click();
-    await page.locator('button[data-bouton="urgent"]').click();
-    expect.soft(await texteSousLeSeuil(page, '[data-module="tresorerie"]'), `filtre actif, thème ${theme}`).toEqual([]);
+    // PR C : une vue choisie dans la liste « <vue> ▾ » (le bouton « Urgent » est retiré) ; la liste ouverte, avec ses ronds, se lit aussi.
+    await page.locator('[data-action="ouvrir-vues"]').click();
+    expect.soft(await texteSousLeSeuil(page, '#menu-vues'), `liste des vues, thème ${theme}`).toEqual([]);
+    await page.locator('#menu-vues [role="menuitem"]').filter({ hasText: /^\s*À payer en décembre 26/ }).first().click();
+    expect.soft(await texteSousLeSeuil(page, '[data-module="tresorerie"]'), `vue choisie, thème ${theme}`).toEqual([]);
     await capturer(page, `T3.1-filtre-actif-${theme}`);
   });
 
@@ -186,8 +188,11 @@ for (const theme of THEMES) {
   test(`T3.3 (${theme}) Prévision : cases saisies et cases calculées lisibles et distinguables ; graphique redessiné au changement de thème`, async ({ page }) => {
     const lignes = TOUS_LES_ETATS();
     await ouvrir(page, theme, { lignes, prevision: previsionDe(lignes, { saisie: { montant: 10000000, date: '2026-12-08', saisi_jour: '2026-12-08' } }) });
-    await page.locator('[data-role="onglet-prevision"]').click();
+    await page.evaluate(() => { location.hash = '#/tresorerie/prevision'; });   // PR C : la page « Solde à venir » (plus un onglet de l'Échéancier)
     await expect(page.locator('[data-role="prevision"] [data-role="bloc-saisie"]')).toBeVisible();
+    // 16/12/2026 (« graphique d'abord ») : la saisie et le détail du calcul sont repliés ; on les déplie pour comparer les deux cases.
+    await page.locator('[data-role="prevision"] [data-role="ouvrir-saisie"]').click();
+    await page.locator('[data-role="prevision"] [data-role="voir-calcul"]').click();
     await expect(page.locator('[data-role="prevision"] [data-role="graphique"][data-pret="1"]')).toBeVisible();
     expect.soft(await texteSousLeSeuil(page, '[data-module="tresorerie"]'), `prévision, thème ${theme}`).toEqual([]);
     // Case saisie (jaune clair, crayon, « à taper ») et case calculée (grise, « calculé ») : la TEINTE les sépare (en sombre leurs luminances sont presque égales, un rapport de luminance ne
@@ -238,13 +243,14 @@ for (const theme of THEMES) {
     await capturer(page, `T3.4-historique-${theme}`);
   });
 
-  test(`T3.4 (${theme}) fenêtres « + Facture » et « Retirées » : lisibles`, async ({ page }) => {
+  test(`T3.4 (${theme}) fenêtres « + Ajouter ▾ › Un décaissement » et « Retirées » : lisibles`, async ({ page }) => {
     const retirees = [
       { ligne_id: 'r1', nom: 'Société A', numero: 'F-1', date_piece: '2026-12-01', montant: 10000, signe: -1, origine: 'saisie', raison: 'Doublon', auto: false, retiree_le: '2026-12-10 10:00:00+00' },
       { ligne_id: 'r2', nom: 'Société B', numero: null, date_piece: null, montant: null, signe: 1, origine: 'achats', raison: null, auto: true, retiree_le: '2026-12-11 10:00:00+00' },
     ];
     await ouvrir(page, theme, { retirees });
-    await page.locator('[data-role="ajouter-facture"]').click();
+    await page.locator('[data-role="ajouter"]').click();   // PR C : « + Ajouter ▾ » remplace « + Facture »
+    await page.locator('#menu-ajouter [role="menuitem"]').first().click();
     await fenetre(page).locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
     await fenetre(page).locator('[data-role="saisie-numero"]').fill('F-900');
     await fenetre(page).locator('[data-role="saisie-montant"]').fill('100,00');
@@ -304,9 +310,8 @@ test('T3.6 css/tresorerie.css n\'a aucune couleur écrite en dur (ni hexadécima
 
 test('T3.6 l\'impression se fait toujours en thème clair, même depuis le thème sombre', async ({ page }) => {
   await ouvrir(page, 'sombre');
-  await page.evaluate(() => { window.__themeImprime = null; window.print = () => { window.__themeImprime = document.documentElement.dataset.theme; }; });
-  await page.locator('[data-role="imprimer"]').click();
-  await expect.poll(() => page.evaluate(() => window.__themeImprime)).toBe('clair');
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));   // PR C : Ctrl+P (le bouton « Imprimer » est retiré)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'clair');
   await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'sombre');
 });
@@ -454,13 +459,13 @@ test('A.5 (dessin A du 16/12) la barre « Filtrer », les onglets et la barre d\
     const panneau = await couleurCalculee(page, 'var(--panneau)');
     couleurs[theme] = {
       fenetre: await lireStyle(page, '[data-role="fenetre"]', 'backgroundColor'),
-      filtre: await lireStyle(page, '.tresorerie-filtre:not(.actif)', 'color'),
-      filtreRetard: await lireStyle(page, '.tresorerie-filtre-retard-oui .tresorerie-filtre-libelle', 'color'),
+      filtre: await lireStyle(page, '.page-tresorerie [data-action="filtres"]', 'color'),   // PR C : le bouton commun « Filtres » de la barre des listes
+      vue: await lireStyle(page, '.page-tresorerie [data-action="ouvrir-vues"]', 'color'),
       onglet: await lireStyle(page, '.tresorerie-onglet:not(.actif)', 'backgroundColor'),
       pied: await lireStyle(page, '[data-role="pied"] .tresorerie-total', 'color'),
       legende: await lireStyle(page, '[data-role="legende"]', 'color'),
     };
-    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre"] > :not(.feuille-excel-cadre)'), `fenêtre (barre, onglets, barre d'état), thème ${theme}`).toEqual([]);
+    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre"] > :not([data-role="zone-feuille"])'), `fenêtre (barre, onglets, barre d'état), thème ${theme}`).toEqual([]);
     expect.soft(await texteSousLeSeuil(page, '[data-role="legende"]'), `légende, thème ${theme}`).toEqual([]);
     // La bulle ⓘ ouverte dans la feuille garde ses couleurs (fond foncé, texte clair) et la police de l'application.
     await montrerMois(page, '2026-12');
@@ -473,25 +478,25 @@ test('A.5 (dessin A du 16/12) la barre « Filtrer », les onglets et la barre d\
     await page.keyboard.press('Escape');
     // La liste « PAR » s'ouvre dans les couleurs du thème (fond --panneau), avec la police de l'application.
     await page.locator('[data-role="entonnoir"]').click();
-    const fenetreMoyen = page.locator('[data-role="fenetre-moyen"]');
+    const fenetreMoyen = page.locator('[data-role="fenetre-colonne"]');
     await expect(fenetreMoyen).toBeVisible();
-    expect(await lireStyle(page, '[data-role="fenetre-moyen"]', 'backgroundColor'), `liste PAR, thème ${theme}`).toBe(panneau);
+    expect(await lireStyle(page, '[data-role="fenetre-colonne"]', 'backgroundColor'), `liste PAR, thème ${theme}`).toBe(panneau);
     await expect(fenetreMoyen).not.toHaveCSS('font-family', /Aptos Narrow/);
-    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre-moyen"]'), `liste PAR, thème ${theme}`).toEqual([]);
+    expect.soft(await texteSousLeSeuil(page, '[data-role="fenetre-colonne"]'), `liste PAR, thème ${theme}`).toEqual([]);
     if (theme === 'sombre') await capturerFeuille(page, 'A5-liste-par-sombre');
     await page.locator('[data-role="entonnoir"]').click();   // un second clic referme la liste
     await expect(fenetreMoyen).toHaveCount(0);
   }
-  for (const cle of ['fenetre', 'filtre', 'filtreRetard', 'onglet', 'pied']) expect(couleurs.clair[cle], `${cle} : la fenêtre façon Excel reste claire dans les deux thèmes`).toBe(couleurs.sombre[cle]);
+  for (const cle of ['fenetre', 'onglet', 'pied']) expect(couleurs.clair[cle], `${cle} : la fenêtre façon Excel reste claire dans les deux thèmes`).toBe(couleurs.sombre[cle]);
+  // PR C (dessin « écran complet » du 16/12) : la barre des listes (« Tout ▾ », « Filtres ») suit le thème, comme dans les autres modules.
+  for (const cle of ['filtre', 'vue']) expect(couleurs.clair[cle], `${cle} : la barre des listes suit le thème`).not.toBe(couleurs.sombre[cle]);
   expect(couleurs.clair.legende, 'le texte de la légende suit le thème').not.toBe(couleurs.sombre.legende);
 });
 test('A.6 l\'impression est inchangée : thème clair imposé, A4 paysage, la feuille blanche et son bandeau sont imprimés, les outils cachés', async ({ page }) => {
   await ouvrir(page, 'sombre', { lignes: TOUS_LES_ETATS() });
   await montrerMois(page, '2026-12');
   const titreEcran = await lireStyle(page, 'table.feuille-excel thead th', 'backgroundColor');
-  await page.evaluate(() => { window.__imprime = false; window.print = () => { window.__imprime = true; }; });
-  await page.locator('[data-role="imprimer"]').click();
-  await expect.poll(() => page.evaluate(() => window.__imprime)).toBe(true);
+  await page.evaluate(() => window.dispatchEvent(new Event('beforeprint')));   // PR C : Ctrl+P (le bouton « Imprimer » est retiré)
   // Pendant l'impression (le script a posé la classe, le thème clair et la règle de page), on lit la page comme l'imprimante la voit.
   await page.emulateMedia({ media: 'print' });
   const imp = await page.evaluate(() => {
@@ -501,7 +506,7 @@ test('A.6 l\'impression est inchangée : thème clair imposé, A4 paysage, la fe
       theme: document.documentElement.dataset.theme, classe: document.body.classList.contains('impression-tresorerie'),
       page: [...document.querySelectorAll('style')].some((st) => /size:\s*A4\s+landscape/i.test(st.textContent)),
       fond: getComputedStyle(td).backgroundColor, texte: getComputedStyle(td).color, couleurExacte: getComputedStyle(th).printColorAdjust,
-      filtres: getComputedStyle(document.querySelector('[data-role="filtres"]')).display, onglets: getComputedStyle(document.querySelector('[data-role="onglets"]')).display,
+      filtres: getComputedStyle(document.querySelector('.tresorerie-barre')).display, onglets: getComputedStyle(document.querySelector('[data-role="onglets"]')).display,
       titre: getComputedStyle(document.querySelector('[data-role="titre-impression"]')).display,
     };
   });
@@ -536,7 +541,7 @@ test('A.8 une ligne survolée garde la bulle ⓘ dans la fenêtre, juste sous le
 
 /** Les couleurs calculées de tout ce qui est posé DANS les cases (liens, mots, étiquettes, ⓘ, boutons), sauf les bulles ⓘ et la liste « PAR » (elles suivent le thème). */
 const elementsDesCases = (page) => page.evaluate(() => [...document.querySelectorAll('table.feuille-excel *')]
-  .filter((el) => !el.closest('.bulle-info, [data-role="fenetre-moyen"], colgroup') && !el.matches('th, td, tr, thead, tbody'))
+  .filter((el) => !el.closest('.bulle-info, [data-role="fenetre-colonne"], colgroup') && !el.matches('th, td, tr, thead, tbody'))
   .map((el) => { const s = getComputedStyle(el); return { el: `${el.tagName}.${typeof el.className === 'string' ? el.className : ''}`, couleur: s.color, fond: s.backgroundColor, bord: `${s.borderTopColor} ${s.borderLeftColor}` }; }));
 
 test('A.7 en thème clair, la feuille est identique à celle du thème sombre (fonds, texte, traits, police)', async ({ page }) => {
