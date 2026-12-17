@@ -578,4 +578,10 @@ export const TABLE_ARTICLES_REFERENCE = 'articles_reference';
 export const COLONNES_ARTICLES_REFERENCE = ['id', 'nom'];
 export const VUE_LIENS_ARTICLES = 'v_factures_liens_articles';
 export const COLONNES_LIENS_ARTICLES = ['facture_id', 'lignes', 'lignes_reliees', 'lignes_non_reliees', 'raison'];
+// Spec 10, PR 10d (C8, C9) : l'état calculé de la facture ouverte (vue `factures_etat_ia`, 104 et 109 : le mot est tiré par etatAffiche de etat-ia.js) et son rejet
+// (vue `factures_rejets`, 113 : motif, phrase, original d'un doublon, date et auteur ; `original_de` : les factures rejetées comme doublon de celle-ci).
+export const VUE_ETAT_IA = 'factures_etat_ia';
+export const COLONNES_ETAT_IA = ['facture_id', 'statut', 'cases_attendues', 'cases_decidees', 'marquee_traitee'];
+export const VUE_REJETS = 'factures_rejets';
+export const COLONNES_REJET = ['facture_id', 'motif_type', 'motif_refus', 'original_id', 'original_numero', 'rejetee_le', 'rejetee_par'];
 

@@ -132,11 +132,11 @@ test('4 cas d’erreur : une vraie erreur de lecture dit « Le calcul n’a pas 
   await capture(page, '4-erreur-dans-le-bloc');
 });
 
-test('5 la pastille « À valider » de l’en-tête de la facture a la taille des autres pastilles de l’application (12 px, comme .pastille-statut)', async ({ page }) => {
+test('5 la pastille d’état (« À traiter ») de l’en-tête de la facture a la taille des autres pastilles de l’application (12 px, comme .pastille-statut)', async ({ page }) => {
   await demarrer(page, {}, { route: 'achatsfactures/fournisseur/fo1/a1', attendre: '[data-action="accepter"]' });
   await expect(page.locator('[data-action="accepter"]')).toBeVisible();
   const badge = page.locator('[data-role="statut"]').first();
-  await expect(badge).toHaveText('À valider');
+  await expect(badge).toHaveText('À traiter');
   const mesure = await badge.evaluate((e) => {
     const c = getComputedStyle(e);
     const ref = document.createElement('span'); ref.className = 'pastille-statut'; ref.style.cssText = 'position:absolute;visibility:hidden'; document.body.append(ref);

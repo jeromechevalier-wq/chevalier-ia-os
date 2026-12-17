@@ -37,9 +37,9 @@ describe('décision : corps envoyé au serveur', () => {
 });
 
 describe('relier et rouvrir', () => {
-  test('relier : seulement une facture ACCEPTÉE et SANS chantier ; archivée : on dit de la sortir des archives', () => {
+  test('relier : seulement une facture ACCEPTÉE et SANS chantier (spec 10, PR 10d : plus d’état « archivée »)', () => {
     expect(offreLiaison({ statut: 'acceptee', chantier_id: null, archivee_le: null })).toBe('bouton');
-    expect(offreLiaison({ statut: 'acceptee', chantier_id: null, archivee_le: '2026-11-01' })).toBe('archivee');
+    expect(offreLiaison({ statut: 'acceptee', chantier_id: null, archivee_le: '2026-11-01' })).toBe('bouton');
     expect(offreLiaison({ statut: 'acceptee', chantier_id: 'c1' })).toBe('aucune');
     expect(offreLiaison({ statut: 'a_valider', chantier_id: null })).toBe('aucune');
     assert.throws(() => corpsLiaison('f1', null));
@@ -49,7 +49,7 @@ describe('relier et rouvrir', () => {
   test('rouvrir : pas pour une facture à valider ; motif de 3 à 500 caractères', () => {
     expect(offreRouverture({ statut: 'a_valider' })).toBe('aucune');
     expect(offreRouverture({ statut: 'refusee', archivee_le: null })).toBe('bouton');
-    expect(offreRouverture({ statut: 'acceptee', archivee_le: '2026-11-01' })).toBe('archivee');
+    expect(offreRouverture({ statut: 'acceptee', archivee_le: '2026-11-01' })).toBe('bouton');
     expect(corpsRouverture('f1', ' erreur de saisie ')).toEqual({ facture_id: 'f1', motif: 'erreur de saisie' });
     assert.throws(() => corpsRouverture('f1', 'ab'));
   });

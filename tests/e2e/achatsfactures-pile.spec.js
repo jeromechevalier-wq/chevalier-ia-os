@@ -164,7 +164,7 @@ test('P1 une facture à la fois, la plus ancienne d\'abord, avec PDF, montants e
   await expect(page).toHaveURL(/achatsfactures\/pile$/);
   await attendreFacture(page, 'FA-2026-0412'); // a1, arrivée la première
   await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
   await expect(restantes(page)).toHaveText('3 restantes');
   await expect(page.locator('canvas.pdf-page').first()).toBeVisible({ timeout: 15000 });
   await capturer(page, info, 'P1-pile-premiere');
@@ -194,7 +194,7 @@ test('A1-11 P2 après « Accepter » (par la porte), la facture suivante s\'affi
   await attendreFacture(page, 'FA-2026-0300'); // a14, sans aucun clic
   await expect(page).toHaveURL(/achatsfactures\/pile$/);
   await expect(restantes(page)).toHaveText('2 restantes');
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
   await expect(page.locator('.toast')).toContainText('Facture acceptée');
   expect(await decisionsPorte(page)).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
   expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
@@ -222,7 +222,7 @@ test('A1-13 P3 si le serveur refuse la décision, on reste sur la même facture 
   await expect(bloc(page, 'decision').locator('[data-erreur="decision"]')).toContainText('déjà été traitée par une autre personne');
   await expect(numero(page)).toContainText('FA-2026-0412');
   await expect(restantes(page)).toHaveText('3 restantes');
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
   // Le refus aussi : la fenêtre garde le message, la facture ne change pas.
   const fenetre = await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: 'Essai de refus' });
   await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('déjà été traitée par une autre personne');
@@ -336,21 +336,21 @@ test('A1-13 P9 facture déjà traitée par quelqu\'un d\'autre (acceptation ou r
   await capturer(page, info, 'P9-deja-traitee-refus');
 });
 
-test('P9 facture décidée entre-temps puis archivée depuis la pile : message en toast, elle quitte la pile, compteur à jour', async ({ page }, info) => {
+// Spec 10, PR 10d (C12) : la fiche n'a plus « Archiver » (les factures ne s'archivent plus) ; une facture décidée entre-temps se passe avec « Passer ».
+test('P9 facture décidée entre-temps : plus de bouton « Archiver » dans la pile (spec 10), « Passer » montre la suivante, aucun archivage n’est appelé', async ({ page }, info) => {
   await ouvrirPile(page, { fantome: 'h1' });
   // h1 (déjà décidée) est donnée « à valider » par la liste : elle passe en tête (date d'arrivée la plus ancienne)
   await attendreFacture(page, 'BD-55102');
-  await expect(page.locator('[data-role="statut"]')).not.toHaveText('À valider');
+  await expect(page.locator('[data-role="statut"]')).not.toHaveText('À traiter');
   await expect(restantes(page)).toHaveText('4 restantes');
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-action="archiver"]').click();
-  await page.getByRole('dialog').getByRole('button', { name: /Archiver/ }).click();
+  await expect(bloc(page, 'decision').locator('[data-action="archiver"], [data-action="desarchiver"]')).toHaveCount(0);
+  await expect(bloc(page, 'decision').getByText(/Archiver|Désarchiver|archives/)).toHaveCount(0);
+  await capturer(page, info, 'P9-decidee-sans-archiver');
+  await page.locator('[data-action="passer"]').click();
   await attendreFacture(page, 'FA-2026-0412');
-  await expect(restantes(page)).toHaveText('3 restantes');
-  await expect(page.locator('.toast')).toBeVisible();
-  expect(await appelsVers(page, '/action/archiver_facture')).toEqual([{ facture_id: 'h1' }]); // PR A6 : par la porte
+  expect(await appelsVers(page, '/action/archiver_facture')).toEqual([]);
   expect(await gestesPorte(page)).toHaveLength(0);
-  await capturer(page, info, 'P9-archivee-quitte-la-pile');
 });
 
 test('P10 focus clavier : sur le titre de la facture suivante après chaque décision, puis sur « Voir la liste des factures »', async ({ page }, info) => {
@@ -388,7 +388,7 @@ test('D2 (pile débranchée) une facture à valider se décide une à une depuis
   await ouvrirListe(page);
   await page.goto(page.url().replace(/achatsfactures\/liste$/, 'achatsfactures/examiner/a1'));
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
   await versVerifications(page);
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();

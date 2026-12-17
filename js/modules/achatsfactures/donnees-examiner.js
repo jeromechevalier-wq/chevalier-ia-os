@@ -1,5 +1,5 @@
 // Données de la page « Examiner » du module Achats « Factures » (PR 8b). Les LECTURES passent seulement par le client de la base (js/os/supabase.js : tables nommées, colonnes nommées, tri obligatoire, plafond de pages) ;
-// les ÉCRITURES qui comptent (valider, refuser, créer une agence, archiver, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : porte de la base,
+// les ÉCRITURES qui comptent (valider, rejeter, créer une agence, rouvrir, relier, ajouter une facture) seulement par la couche des actions (js/os/actions-metier.js : porte de la base,
 // une porte par action depuis la PR A1 du 29/11/2026, ou webhook avec un ticket neuf pour une base Supabase ; la base garde les règles : rien n'est recopié ici). Le lien du PDF vient du client (`lienPdf` : adresse signée, jamais écrite en dur). Aucun appel réseau n'est écrit ici.
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
 import { LIMITE_HISTORIQUE } from './pastilles.js';
@@ -18,14 +18,14 @@ import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur
 import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
 import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE,
   COLONNES_CHANTIER_NOM, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS, TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE,
-  VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES } from './logique.js';
+  VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET } from './logique.js';
 import { voisinesMemeTvaUe, voisinesMemeNom } from './lectures-page.js';
 
 // PERF1 · P5 : les tables et colonnes lues par la page vivent dans logique.js (lu aussi par le serveur, action `page_facture`) ; réexportées ici telles quelles.
 export { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE };
 export const DOSSIER_PDF = 'factures';
-/** 113 (spec 10) : la vue des rejets (motif, original d'un doublon, `original_de`), ouverte au navigateur par la porte. */
-export const VUE_REJETS = 'factures_rejets';
+/** 113 (spec 10) : la vue des rejets (motif, original d'un doublon, `original_de`), ouverte au navigateur par la porte (nom dans logique.js, lu aussi par le plan de lectures). */
+export { VUE_REJETS };
 export const SECONDES_LIEN_PDF = 600;
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
@@ -227,8 +227,6 @@ export function creerDonneesExaminer({ client, actions }) {
   const creerAgence = (champs) => valeur(actions).appelerActionMetier('creer_agence', corpsCreationAgence(champs));
   /** Crée un chantier depuis la page Examiner (action `creer_chantier`, la même que l'écran Chantiers et le volet : aucune porte nouvelle). Réponse `{ ok, chantier_id }`. */
   const creerChantier = (champs) => valeur(actions).appelerActionMetier('creer_chantier', corpsCreationChantier(champs));
-  const archiver = (id) => valeur(actions).appelerActionMetier('archiver', { facture_id: id });
-  const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
   /** A2-3 : « Je reconnais ce nouvel IBAN » (la facture seule : aucun IBAN dans le corps) et son retrait (identifiant de la reconnaissance). */
   const reconnaitreIban = (id) => valeur(actions).appelerActionMetier('reconnaitre_iban', { facture_id: id });
   const retirerIbanReconnu = (reconnaissanceId) => valeur(actions).appelerActionMetier('retirer_iban_reconnu', { id: reconnaissanceId });
@@ -272,6 +270,36 @@ export function creerDonneesExaminer({ client, actions }) {
       throw e;
     }
   }
+  /**
+   * Spec 10, PR 10d (C8) : l'état calculé de la facture (une ligne de `factures_etat_ia`, 104). Rend { installe: true, etat: ligne | null } ; base Supabase, vue absente ou lecture
+   * en panne : { installe: false, etat: null } (l'étiquette prend alors le mot de repli de R1, tiré du statut seul). Ne lève jamais : une panne ne bloque pas la fiche.
+   */
+  async function lireEtatIa(id) {
+    try {
+      const c = valeur(client);
+      if (estBaseSupabase(c)) return { installe: false, etat: null };
+      const r = await c.lire(VUE_ETAT_IA, { colonnes: COLONNES_ETAT_IA, filtres: [['facture_id', 'eq', id]], tri: ['facture_id'] });
+      return { installe: true, etat: r.lignes?.[0] ?? null };
+    } catch (e) {
+      console.warn('Facture : état calculé indisponible', e?.code ?? e?.message);
+      return { installe: false, etat: null };
+    }
+  }
+  /**
+   * Spec 10, PR 10d (C9) : le rejet d'une facture rejetée (une ligne de `factures_rejets`, 113 : motif, phrase, original d'un doublon et son numéro, date et auteur), ou null
+   * (base Supabase, base sans 113, lecture en panne, ligne absente : le bandeau lit alors la facture seule, comme un ancien refus). Ne lève jamais.
+   */
+  async function lireRejet(id) {
+    try {
+      const c = valeur(client);
+      if (estBaseSupabase(c)) return null;
+      const r = await c.lire(VUE_REJETS, { colonnes: COLONNES_REJET, filtres: [['facture_id', 'eq', id]], tri: ['facture_id'] });
+      return r.lignes?.[0] ?? null;
+    } catch (e) {
+      console.warn('Facture : rejet illisible', e?.code ?? e?.message);
+      return null;
+    }
+  }
   /** Le numéro d'une facture déjà rejetée comme doublon de `id` (vue `factures_rejets`, 113 : `original_de`), ou null (aucune, base sans 113, lecture en panne). Ne lève jamais. */
   async function lireNumeroOriginalDe(id) {
     try {
@@ -289,8 +317,8 @@ export function creerDonneesExaminer({ client, actions }) {
     }
   }
 
-  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
-    changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+    changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 
 /**

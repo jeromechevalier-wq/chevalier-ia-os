@@ -114,7 +114,7 @@ async function accepterFacture(page, id = 'a1') {
   const decision = page.locator('[data-bloc="decision"]');
   await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/);
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
 }
 /** Annonce une bonne nouvelle comme le ferait un module (même fichier js/os/bonnes-nouvelles.js). */
 const annoncer = (page, source, detail) => page.evaluate(async ([s, d]) => { (await import(new URL('js/os/bonnes-nouvelles.js', document.baseURI).href)).annoncer(s, d); }, [source, detail]);
@@ -303,7 +303,7 @@ test.describe('accueil village : pièces d’or', () => {
     await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/);
     const debut = Date.now();
     await decision.locator('[data-action="accepter"]').click();
-    await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée', { timeout: 1000 });
+    await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée', { timeout: 1000 });
     expect(Date.now() - debut).toBeLessThan(1000);
     await expect.poll(() => demandes.length).toBe(2);
     await page.waitForTimeout(3500); // la panne finit par répondre (500) : toujours rien à l'écran

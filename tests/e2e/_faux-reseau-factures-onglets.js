@@ -110,16 +110,29 @@ export async function poserFauxReseau(page, options = {}) {
           (faux.rejetsRecus ??= []).push(structuredClone(corps));
           const avant = fr.statut;
           Object.assign(fr, { avant_rejet: avant, statut: 'refusee', motif_refus: corps.phrase ? `${corps.motif_type} : ${corps.phrase}` : corps.motif_type, date_decision: maintenant(), decide_par: 'test@exemple.example' });
+          // Spec 10, PR 10d : la ligne de la vue `factures_rejets` (motif, phrase, original et son numéro, date, auteur), comme la migration 113 ; l'annulation la retire.
+          const libelle = { fraude: 'Fraude', erreur: 'Erreur', pas_une_facture: 'Ce n\'est pas une facture', doublon: 'Doublon' }[corps.motif_type];
+          const original = corps.original_id ? faux.factures.find((x) => x.id === corps.original_id) ?? null : null;
+          faux.rejets = [...(faux.rejets ?? []).filter((x) => x.facture_id !== fr.id || x.original_de), { facture_id: fr.id, motif_type: corps.motif_type, motif_refus: corps.phrase ? `${libelle} : ${corps.phrase}` : libelle,
+            original_id: original?.id ?? null, original_numero: original?.numero ?? null, rejetee_le: fr.date_decision, rejetee_par: 'test@exemple.example' }];
           return rep({ ok: true, statut: 'refusee', ancien_statut: avant, suivis_en_cours: 0 });
         }
         if (faux.refusAnnulation) return rep({ ok: false, ...faux.refusAnnulation }, 409);
         if (fr.statut !== 'refusee') return rep({ code: 'facture_non_rejetee', message: 'Cette facture n’est pas rejetée : il n’y a rien à annuler.' }, 409);
         (faux.annulationsRecues ??= []).push(structuredClone(corps));
         const avant = fr.avant_rejet ?? 'a_valider';
+        faux.rejets = (faux.rejets ?? []).filter((x) => x.facture_id !== fr.id || x.original_de);
         Object.assign(fr, { statut: avant, motif_refus: null, date_decision: avant === 'acceptee' ? maintenant() : null, decide_par: avant === 'acceptee' ? 'test@exemple.example' : null });
         return rep({ ok: true, retour: avant === 'acceptee' ? 'acceptee' : 'a_traiter', raison: faux.raisonAnnulation ?? null }) // `faux.raisonAnnulation` : l'agence ou le chantier d'avant a disparu (C11);
       }
       if (u.pathname === '/rest/v1/factures_rejets') return liste(filtre(faux.rejets ?? [], u, ['facture_id']));
+      // Spec 10, PR 10d : la vue de l'état calculé (104). Absente par défaut (base sans 104 : l'étiquette prend le mot de repli) ; `faux.etatsIa` = { idFacture: { cases_attendues, cases_decidees, marquee_traitee } } :
+      // une ligne par facture connue (2 cases attendues, aucune décidée, sauf indication), avec le statut du moment ; `faux.etatIaEnPanne` : la lecture échoue (500).
+      if (u.pathname === '/rest/v1/factures_etat_ia') {
+        if (faux.etatIaEnPanne) return rep({ code: 'panne', message: 'Panne.' }, 500);
+        if (!faux.etatsIa) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+        return liste(filtre(faux.factures.map((x) => ({ facture_id: x.id, statut: x.statut, cases_attendues: 2, cases_decidees: 0, marquee_traitee: false, ...(faux.etatsIa[x.id] ?? {}) })), u, ['facture_id']));
+      }
       const geste = /^\/action\/(accepter_facture|refuser_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
         const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser' }[geste[1]];

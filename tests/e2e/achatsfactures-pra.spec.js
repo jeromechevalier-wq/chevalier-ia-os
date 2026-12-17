@@ -217,7 +217,7 @@ test('A.4 Examiner : ni barre « Score de confiance », ni « / 100 », ni lien 
   await capturer(page, info, 'A4-examiner-a-valider-sans-score');
   // Facture déjà décidée : pas de score non plus.
   await autreExaminer(page, 'h1');
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   expect(await TEXTE_ECRAN(page)).not.toMatch(/Score de confiance|\/ 100/);
   await capturer(page, info, 'A4-examiner-decidee-sans-score');
 });
