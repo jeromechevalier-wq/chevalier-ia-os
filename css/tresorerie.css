@@ -255,6 +255,11 @@ html:has(.page-tresorerie) { scrollbar-gutter: stable; }
 .tresorerie-prevision-numero { display: inline-flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; border-radius: 50%; background: var(--accent); color: var(--sur-accent); font-size: var(--fs-petit); }
 .tresorerie-saisie-ligne { display: grid; grid-template-columns: max-content minmax(9em, 11em) minmax(9em, 12em) max-content max-content; align-items: center; gap: var(--esp-4); }
 .tresorerie-saisie-ligne .tresorerie-champ-case { min-width: 0; }
+/* 17/12/2026 : la date du solde saisi est toujours celle du jour, en lecture seule : case figée (fond de la page, texte gris, trait pointillé, comme `champ-fige` des Chantiers), jamais jaune
+   (le jaune veut dire « on écrit dedans »). Le libellé porte son ⓘ qui dit pourquoi. */
+.tresorerie-case-fige { background: var(--fond); color: var(--texte2); border-color: var(--bordure); border-style: dashed; cursor: default; font-variant-numeric: tabular-nums; }
+.tresorerie-case-fige:focus { outline: none; box-shadow: none; }
+.tresorerie-saisie-etiquette { display: inline-flex; align-items: center; gap: var(--esp-2); }
 .tresorerie-prevision-saisie { text-align: right; font-weight: var(--poids-moyen); font-variant-numeric: tabular-nums; }
 .tresorerie-prevision-nature { color: var(--texte2); font-size: var(--fs-petit); white-space: nowrap; }
 .tresorerie-prevision-nature-ecrire { font-weight: var(--poids-moyen); color: var(--texte); }

@@ -28,6 +28,9 @@ function couleursTheme() {
   return Object.values(c).every(Boolean) ? c : null;
 }
 
+/** « 2026-12-17 » → « 17/12/2026 » (la date du jour écrite en entier dans la case en lecture seule). */
+const dateLongue = (iso) => (/^\d{4}-\d{2}-\d{2}$/.test(iso ?? '') ? iso.split('-').reverse().join('/') : '');
+
 /** Le thème affiché (clair / sombre) : sert à ne recolorer le graphique que s'il a vraiment changé. */
 const themeActuel = () => document.documentElement.dataset.theme ?? '';
 
@@ -59,7 +62,11 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   let repereRepetitions = null;    // le dernier jour où les dépenses qui reviennent sont déjà créées en base (second trait), ou null
   let themeDessine = themeActuel();
   let enCours = false;
-  const saisie = { montant: '', date: '', dateTouchee: false, touche: false };   // ce que la personne tape : gardé quand l'écran se redessine
+  // Ce que la personne tape : gardé quand l'écran se redessine. La date n'est plus choisie (décision du 17/12/2026) : c'est toujours le jour même, car le calcul part du MOMENT de la
+  // saisie (vue tresorerie_v_prevision), pas de la date écrite ; un solde d'un jour passé donnerait un résultat faux.
+  const saisie = { montant: '', touche: false };
+  // « Aujourd'hui » vient TOUJOURS du serveur (règle du module : aucune horloge dans l'écran, test T-PR3.37). La saisie ne se dessine qu'une fois la lecture reçue : la date est donc là.
+  const dateDuJour = () => rep?.aujourdhui ?? '';
   let registre = [];
   const observateurs = [];
 
@@ -82,13 +89,12 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   const valeurSaisie = () => lireSolde(saisie.montant);
   const modifie = () => {
     const c = valeurSaisie();
-    if (c === null || !saisie.date) return false;
-    return saisie.touche || !rep.saisie || c !== rep.saisie.montant || saisie.date !== rep.saisie.date;   // une personne qui retape exactement le même solde le même jour est entendue (nouvelle lecture de la banque)
+    if (c === null || !dateDuJour()) return false;
+    return saisie.touche || !rep.saisie || c !== rep.saisie.montant;   // une personne qui retape exactement le même solde est entendue (nouvelle lecture de la banque) ; l'ancien chiffre affiché à l'ouverture ne s'enregistre pas tout seul
   };
   function messagePourSaisie() {
     if (saisie.montant.trim() === '') return rep.saisie ? '' : T.montantVide;
     if (valeurSaisie() === null) return T.montantInvalide;
-    if (!saisie.date) return T.dateVide;
     return '';
   }
   async function enregistrer() {
@@ -97,7 +103,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     erreurSaisie = '';
     dessiner();
     try {
-      await donnees.saisirSolde(valeurSaisie(), saisie.date);
+      await donnees.saisirSolde(valeurSaisie(), dateDuJour());   // toujours la date du jour
     } catch (e) {
       enCours = false;
       if (!vivant) return;
@@ -113,37 +119,33 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   }
   function initialiserSaisie() {
     saisie.montant = rep?.saisie ? euros(rep.saisie.montant) : '';
-    saisie.date = rep?.saisie?.date ?? rep?.aujourdhui ?? '';
-    saisie.dateTouchee = false;
     saisie.touche = false;
   }
 
   function dessinerSaisie() {
     const message = messagePourSaisie();
-    const futur = saisie.date && rep.aujourdhui && saisie.date > rep.aujourdhui;
     const champMontant = h('input', {
       type: 'text', inputmode: 'decimal', class: 'champ tresorerie-case-ecrire tresorerie-prevision-saisie', value: saisie.montant, placeholder: '0,00', autocomplete: 'off', 'aria-label': 'Solde lu à la banque, en euros',
       dataset: { role: 'saisie-solde' },
       oninput: (ev) => {
         saisie.montant = ev.target.value;
         saisie.touche = true;
-        if (!saisie.dateTouchee && rep?.aujourdhui) { saisie.date = rep.aujourdhui; const d = element.querySelector('[data-role="saisie-date-solde"]'); if (d) d.value = saisie.date; }   // une nouvelle lecture du solde est datée d'aujourd'hui, sauf si la personne choisit un autre jour
         majBoutonEtMessage();
       },
       onkeydown: (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); enregistrer(); } },
     });
+    // La date du jour, en lecture seule (case figée grise, pas de calendrier) : elle se lit, elle ne se change pas.
+    const jour = dateDuJour();
     const champDate = h('input', {
-      type: 'date', class: 'champ tresorerie-case-ecrire', value: saisie.date, 'aria-label': 'Date du solde lu à la banque', dataset: { role: 'saisie-date-solde' },
-      oninput: (ev) => { saisie.date = ev.target.value; saisie.dateTouchee = true; saisie.touche = true; majBoutonEtMessage(); },
+      type: 'text', class: 'champ tresorerie-case-fige', value: dateLongue(jour), readOnly: true, 'aria-readonly': 'true', tabindex: '-1',
+      'aria-label': 'Date du solde lu à la banque : aujourd’hui, non modifiable', dataset: { role: 'saisie-date-solde', jour },
     });
     const bouton = h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { role: 'enregistrer-solde' }, onclick: enregistrer }, enCours ? 'Enregistrement…' : T.enregistrer);
     const aide = h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-saisie' }, role: 'status' }, message);
-    const futurMot = h('p', { class: 'tresorerie-aide tresorerie-aide-attention', dataset: { role: 'date-future' }, role: 'status' }, futur ? T.dateFuture : '');
     function majBoutonEtMessage() {
       bouton.disabled = enCours || !modifie();
       bouton.setAttribute('aria-disabled', String(bouton.disabled));
       aide.textContent = messagePourSaisie();
-      futurMot.textContent = saisie.date && rep.aujourdhui && saisie.date > rep.aujourdhui ? T.dateFuture : '';
     }
     majBoutonEtMessage();
     const derniere = rep.saisie
@@ -151,12 +153,12 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
       : null;
     return h('div', { class: 'tresorerie-bande-saisie', dataset: { role: 'saisie-ouverte' } },
       h('div', { class: 'tresorerie-saisie-ligne' },
-        h('span', { class: 'tresorerie-saisie-libelle' }, T.soldeBanque),
+        h('span', { class: 'tresorerie-saisie-etiquette' }, h('span', { class: 'tresorerie-saisie-libelle' }, T.soldeBanqueAujourdhui), iconeInfo(B.dateDuJour, 'Solde du jour', { roleTexte: 'bulle-date-du-jour' })),
         h('span', { class: 'tresorerie-champ-case' }, champDate),
         h('span', { class: 'tresorerie-champ-case' }, champMontant, icone('pencil', { taille: 14 })),
         h('span', { class: 'tresorerie-prevision-nature tresorerie-prevision-nature-ecrire' }, T.aTaper),
         bouton),
-      aide, futurMot, derniere,
+      aide, derniere,
       erreurSaisie ? h('p', { class: 'mon-espace-erreur', role: 'alert', dataset: { role: 'erreur-saisie' } }, icone('triangle-alert', { taille: 16 }), ' ', erreurSaisie) : null);
   }
 
