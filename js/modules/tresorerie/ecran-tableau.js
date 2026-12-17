@@ -245,12 +245,13 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
 
   // ————— Une ligne —————
+  // 17/12/2026 (demande du fondateur) : un clic sur le nom ouvre la facture de la ligne, exactement comme le n° de facture et le reste de la ligne (avant : la société seule).
   function celluleNom(l, precedente) {
     const meme = precedente && l.nom && cleNom(precedente.nom) === cleNom(l.nom);
     if (!l.nom) return h('td', { class: 'tresorerie-nom', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } }, valeurManquante(bulleManquante(l, 'nom'), TEXTES.colonnes.nom), l.urgent ? signeUrgent() : null);
     if (meme) return h('td', { class: 'tresorerie-nom tresorerie-nom-repete', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } });
     return h('td', { class: 'tresorerie-nom', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } },
-      h('button', { type: 'button', class: 'tresorerie-lien tresorerie-nom-texte', title: l.nom, dataset: { role: 'lien-societe' }, onclick: (ev) => { ev.stopPropagation(); ouvrirModifier({ societeCle: l.nom }); } }, l.nom), l.urgent ? signeUrgent() : null);
+      h('button', { type: 'button', class: 'tresorerie-lien tresorerie-nom-texte', title: l.nom, dataset: { role: 'lien-societe' }, onclick: (ev) => { ev.stopPropagation(); ouvrirModifier({ echeanceId: l.echeance_id }); } }, l.nom), l.urgent ? signeUrgent() : null);
   }
 
   function celluleNumero(l, precedente) {
