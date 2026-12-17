@@ -249,16 +249,15 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   function celluleNom(l, precedente) {
     const meme = precedente && l.nom && cleNom(precedente.nom) === cleNom(l.nom);
     if (!l.nom) return h('td', { class: 'tresorerie-nom', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } }, valeurManquante(bulleManquante(l, 'nom'), TEXTES.colonnes.nom), l.urgent ? signeUrgent() : null);
-    if (meme) return h('td', { class: 'tresorerie-nom tresorerie-nom-repete', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } });
-    return h('td', { class: 'tresorerie-nom', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } },
+    // 17/12/2026 (décision du fondateur) : la société répétée (même nom que la ligne au-dessus) s'écrit en gris clair au lieu d'une case vide, pour savoir à qui est la ligne
+    // après une recherche ou un filtre ; même bouton, même action, même signe urgent que le nom normal (la première ligne du bloc ne change pas).
+    return h('td', { class: meme ? 'tresorerie-nom tresorerie-nom-repete' : 'tresorerie-nom', dataset: { libelle: TEXTES.colonnes.nom, role: 'nom' } },
       h('button', { type: 'button', class: 'tresorerie-lien tresorerie-nom-texte', title: l.nom, dataset: { role: 'lien-societe' }, onclick: (ev) => { ev.stopPropagation(); ouvrirModifier({ echeanceId: l.echeance_id }); } }, l.nom), l.urgent ? signeUrgent() : null);
   }
 
-  function celluleNumero(l, precedente) {
-    const nomRepete = precedente && l.nom && cleNom(precedente.nom) === cleNom(l.nom);
+  function celluleNumero(l) {
     const parts = l.nb_parts > 1 ? h('small', { class: 'tresorerie-parts', dataset: { role: 'parts' } }, `${l.rang} sur ${l.nb_parts}`) : null;
     return h('td', { dataset: { libelle: TEXTES.colonnes.numero, role: 'numero' } },
-      nomRepete && l.urgent ? signeUrgent() : null,
       l.numero ? h('button', { type: 'button', class: 'tresorerie-lien', dataset: { role: 'lien-facture' }, onclick: (ev) => { ev.stopPropagation(); ouvrirModifier({ echeanceId: l.echeance_id }); } }, l.numero) : valeurManquante(bulleManquante(l, 'numero'), TEXTES.colonnes.numero), parts);
   }
 
