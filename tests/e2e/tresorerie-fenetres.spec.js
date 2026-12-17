@@ -6,7 +6,7 @@ import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } fr
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxTresorerie, LIGNES, ligne } from './_tresorerie-faux.js';
 
-const DOSSIER = fileURLToPath(new URL('./captures/tresorerie-fenetres/', import.meta.url));
+const DOSSIER = process.env.DOSSIER_CAPTURES ? `${process.env.DOSSIER_CAPTURES.replace(/\/$/, '')}/` : fileURLToPath(new URL('./captures/tresorerie-fenetres/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
 const HOTE = new URL(FIRESTORE).host;
 const ATTENDUES = { annotation: { type: 'erreurs-reseau-attendues', description: 'le faux serveur répond une erreur' } };
@@ -48,17 +48,55 @@ test('T-PR4.30 « + Ajouter ▾ » et le fichier Excel sont prêts ; un clic sur
   await capturer(page, 'T-PR4.30-modifier-ouverte');
 });
 
-test('T-PR4.31 un clic sur le NOM choisit la société ; un clic sur le numéro ou ailleurs choisit la société ET la facture', async ({ page }) => {
+test('T-PR4.31 un clic sur le NOM, sur le numéro ou ailleurs choisit la société ET la facture de la ligne (17/12/2026 : le nom fait comme le reste de la ligne)', async ({ page }) => {
   await ouvrir(page);
-  await ligneDe(page, 'Société B').locator('[data-role="lien-societe"]').click();
+  const ligneB = ligneDe(page, 'FA-202');
+  const idB = await ligneB.getAttribute('data-echeance');
+  await ligneB.locator('[data-role="lien-societe"]').click();
   await expect(fenetre(page).locator('[data-role="choix-societe"]')).toHaveValue('societe b');
-  await expect(fenetre(page).locator('[data-role="choix-facture"] input:checked')).toHaveCount(1);   // une seule facture à payer : choisie d'office
-  await fermer(page);
-  await ligneDe(page, 'FA-202').locator('[data-role="lien-facture"]').click();
   await expect(fenetre(page).locator('[data-role="choix-facture"] input:checked')).toHaveCount(1);
+  await expect(fenetre(page).locator('[data-role="choix-facture"] input:checked')).toHaveValue(idB);
+  await expect(fenetre(page).locator('[data-role="apercu"]')).toContainText('1 000,00');
+  await fermer(page);
+  await ligneB.locator('[data-role="lien-facture"]').click();
+  await expect(fenetre(page).locator('[data-role="choix-facture"] input:checked')).toHaveCount(1);
+  await expect(fenetre(page).locator('[data-role="choix-facture"] input:checked')).toHaveValue(idB);
   await expect(fenetre(page).locator('[data-role="apercu"]')).toContainText('1 000,00');
   await expect(fenetre(page).locator('[data-role="actions"] [data-action="payer"]')).toBeVisible();
   await capturer(page, 'T-PR4.31-facture-choisie');
+});
+
+// CN1 (17/12/2026, demande du fondateur) : « toujours le même comportement » quand on clique une ligne. Société K a DEUX factures à payer (K-1 à 300 €, K-2 à 200 €) ; le nom s'affiche sur la ligne K-1
+// (la ligne K-2, regroupée sous elle, a la case du nom vide) : avant, un clic sur le nom ouvrait la société SANS choisir de facture (deux au choix) ; maintenant il choisit K-1, comme le n° et les autres cases.
+test('CN1 un clic sur le nom, sur le n° ou sur une autre case de la MÊME ligne ouvre « Modifier une facture » sur la MÊME facture (même échéance)', async ({ page }) => {
+  const lignes = [
+    ligne({ nom: 'Société K', numero: 'K-1', date_echeance: '2026-12-18', date_saisie: '2026-12-18', montant_signe: -30000 }),
+    ligne({ nom: 'Société L', numero: 'L-1', date_echeance: '2026-12-19', date_saisie: '2026-12-19', montant_signe: -10000 }),
+    ligne({ nom: 'Société K', numero: 'K-2', date_echeance: '2026-12-22', date_saisie: '2026-12-22', montant_signe: -20000 }),
+  ];
+  await ouvrir(page, { lignes });
+  const ligneK1 = ligneDe(page, 'K-1');
+  await expect(ligneK1).toHaveCount(1);
+  await expect(ligneK1.locator('[data-role="lien-societe"]')).toHaveText('Société K');
+  const id = await ligneK1.getAttribute('data-echeance');
+  const choisie = () => fenetre(page).locator('[data-role="choix-facture"] input:checked');
+  const verifier = async () => {
+    await expect(fenetre(page).getByRole('heading', { name: 'Modifier une facture' })).toBeVisible();
+    await expect(fenetre(page).locator('[data-role="choix-societe"]')).toHaveValue('societe k');
+    await expect(fenetre(page).locator('[data-role="choix-facture"] input')).toHaveCount(2);   // les deux factures de la société restent au choix
+    await expect(choisie()).toHaveCount(1);
+    await expect(choisie()).toHaveValue(id);
+    await expect(fenetre(page).locator('[data-role="apercu"]')).toContainText('300,00');
+  };
+  await ligneK1.locator('[data-role="lien-societe"]').click();
+  await verifier();
+  await capturer(page, 'CN1-clic-nom-facture-de-la-ligne');
+  await fermer(page);
+  await ligneK1.locator('[data-role="lien-facture"]').click();
+  await verifier();
+  await fermer(page);
+  await ligneK1.locator('td[data-role="montant"]').click();
+  await verifier();
 });
 
 test('T-PR4.32 « Elle est payée » : la phrase grise, la date du jour, UN appel à la porte, puis le tableau est relu', async ({ page }) => {
