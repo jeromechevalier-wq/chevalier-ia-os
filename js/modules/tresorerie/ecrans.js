@@ -7,6 +7,7 @@ import { rendreTableau } from './ecran-tableau.js';
 import { rendreSocietes } from './ecran-societes.js';
 import { rendreRepetitions } from './ecran-repetitions.js';
 import { rendreSolde } from './ecran-solde.js';
+import { rendreHistorique } from './ecran-historique.js';
 import { creerDonnees } from './donnees.js';
 import { ROUTE_TABLEAU } from './logique.js';
 import { ajouterFeuille } from './feuille.js';
@@ -24,7 +25,7 @@ function quitter() {
 }
 
 export function afficher(conteneur, segs) {
-  const rendus = { tableau: rendreTableau, prevision: rendreSolde, societes: rendreSocietes, repetitions: rendreRepetitions };   // `prevision` : la page « Solde à venir » (16/12/2026, adresse gardée)
+  const rendus = { tableau: rendreTableau, prevision: rendreSolde, societes: rendreSocietes, repetitions: rendreRepetitions, historique: rendreHistorique };   // `historique` : H1 (17/12/2026)   // `prevision` : la page « Solde à venir » (16/12/2026, adresse gardée)
   if (segs.length !== 1 || !Object.hasOwn(rendus, segs[0])) { naviguer(ROUTE_TABLEAU, { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();

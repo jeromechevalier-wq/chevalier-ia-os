@@ -181,7 +181,7 @@ test('3 après une décision, le nombre « Nouvelles factures » est relu (lectu
 const TRESO = () => blocsDuMenu(['tresorerie']).find((b) => b.id === 'tresorerie');
 const resumeTreso = (b) => b.sections.map((l, i) => [b.titres[i], l.map((e) => [e.libelle, e.chemin])]);
 const ATTENDU_TRESO = [
-  ['Suivre l’argent', [['Échéancier', 'tresorerie/tableau']]],
+  ['Suivre l’argent', [['Échéancier', 'tresorerie/tableau'], ['Historique', 'tresorerie/historique']]],   // H1 (17/12/2026) : « Historique » juste sous « Échéancier »
   ['Prévoir', [['Solde à venir', 'tresorerie/prevision']]],
   ['Références', [['Sociétés', 'tresorerie/societes'], ['Dépenses qui reviennent', 'tresorerie/repetitions']]],
 ];
@@ -206,10 +206,12 @@ test('A3 chaque entrée s’allume seule sur sa page ; une adresse inconnue du m
   assert.deepEqual(allume('tresorerie/prevision'), ['Solde à venir']);
   assert.deepEqual(allume('tresorerie/societes'), ['Sociétés']);
   assert.deepEqual(allume('tresorerie/repetitions'), ['Dépenses qui reviennent']);
+  assert.deepEqual(allume('tresorerie/historique'), ['Historique']);   // H1-1
   assert.deepEqual(allume('tresorerie/xyz'), ['Échéancier']);
   const titre = (route) => posteDeRoute(route, { entrees, lienDe: (x) => `#/${x}` }).titre;
   assert.equal(titre('tresorerie/tableau'), 'Échéancier');   // A11 : le poste (onglet de l’application) dit « Échéancier »
   assert.equal(titre('tresorerie/prevision'), 'Solde à venir');
+  assert.equal(titre('tresorerie/historique'), 'Historique');
 });
 
 test('A4 un compte sans le droit : ni le bloc, ni une entrée, ni un titre de rubrique Trésorerie (le module est retiré avant le menu) ; « Modules actifs » et Réglages › Trésorerie ne changent pas', () => {

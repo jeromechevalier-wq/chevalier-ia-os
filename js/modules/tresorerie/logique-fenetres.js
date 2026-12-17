@@ -11,6 +11,7 @@ export const ACTIONS_ECRITURE = Object.freeze({
 });
 export const ACTIONS_LECTURE = Object.freeze({
   fenetre: 'tresorerie_lire_fenetre', historique: 'tresorerie_lire_historique', retirees: 'tresorerie_lire_retirees', doublon: 'tresorerie_chercher_doublon',
+  historiqueGlobal: 'tresorerie_lire_historique_global',   // H1 (17/12/2026) : l'écran « Historique »
 });
 
 export const TEXTES_FENETRES = Object.freeze({
@@ -242,6 +243,9 @@ export function resumeHistorique(entree) {
     // T2 (migration 101) : la ligne retirée porte « reliee_a_id » ; la ligne gardée (celle des Achats) reprend le paiement de la ligne saisie.
     case 'relier': return champ(apres, 'reliee_a_id') ? 'Reliée à la facture reçue par les Achats (cette ligne est retirée)' : 'Reliée à la ligne saisie : son paiement est repris ici';
     case 'pas_doublon': return 'Marquées : ce sont deux factures';
+    // H1 (17/12/2026) : deux changements sans ligne, montrés seulement par l'écran « Historique » (jamais dans la fenêtre d'une ligne).
+    case 'solde': return `Solde de la banque saisi au ${jourMois(champ(apres, 'date_solde')) || 'sans date'}`;
+    case 'regler_depart': return `Date de départ du tableau : ${jourMois(champ(apres, 'depart_le')) || 'sans date'}`;
     default: return 'Modifiée';
   }
 }

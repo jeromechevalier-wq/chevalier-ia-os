@@ -233,6 +233,7 @@ describe('T-PR3.18 demandes', () => {
       'tresorerie_creer_societe', 'tresorerie_modifier_societe', 'tresorerie_fusionner_societes', 'tresorerie_creer_repetition', 'tresorerie_modifier_repetition', 'tresorerie_arreter_repetition',
       'tresorerie_saisir_solde', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel',
       'tresorerie_lire_doublons', 'tresorerie_relier', 'tresorerie_pas_doublon',
+      'tresorerie_lire_historique_global',   // H1 (17/12/2026) : l'écran « Historique »
       'tresorerie_reprise_apercu', 'tresorerie_reprise_lire', 'tresorerie_reprise_appliquer', 'tresorerie_reprise_annuler']);
     assert.ok(Object.isFrozen(ACTIONS_TRESORERIE));
     const { s } = service();

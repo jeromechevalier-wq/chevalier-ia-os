@@ -26,6 +26,8 @@ export function creerDonnees({ client }) {
     lireFenetre: ({ echeanceId = null } = {}) => appeler(R.fenetre, echeanceId ? { echeance_id: echeanceId } : {}),
     lireHistorique: (ligneId) => appeler(R.historique, { ligne_id: ligneId }),
     lireRetirees: () => appeler(R.retirees),
+    // H1 (17/12/2026) : l'écran « Historique » (toutes les lignes, sur une période). `avant` : le numéro d'ordre de la dernière entrée déjà reçue (page suivante).
+    lireHistoriqueGlobal: ({ du, au, avant = null, limite = 100 }) => appeler(R.historiqueGlobal, { du, au, ...(avant ? { avant } : {}), limite }),
     chercherDoublon: ({ societeId = null, nom = null, numero }) => appeler(R.doublon, { ...(societeId ? { societe_id: societeId } : {}), ...(nom ? { nom } : {}), numero }),
     // Écritures : le centime reste un entier, la date un texte AAAA-MM-JJ
     regler: (echeanceId, date = null, moyen = null) => appeler(W.regler, { echeance_id: echeanceId, ...(date ? { date } : {}), ...(moyen ? { moyen } : {}) }),

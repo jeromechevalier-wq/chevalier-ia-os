@@ -88,6 +88,7 @@ const DEMANDES = {
   tresorerie_apercu_courriel: {},   // PR 9
   // T2 : les doublons possibles
   tresorerie_lire_doublons: {},
+  tresorerie_lire_historique_global: { du: '2026-12-15', au: '2026-12-15' },   // H1 (17/12/2026) : l'écran « Historique » (tests propres : tresorerie-historique-global-porte.test.js)
   tresorerie_relier: { ligne_achats_id: U1, ligne_autre_id: U2 },
   tresorerie_pas_doublon: { ligne_a_id: U1, ligne_b_id: U2 },
   tresorerie_saisir_solde: { montant: 125000, date: '2026-12-15' },
@@ -196,7 +197,7 @@ describe('T-PR4.4 une écriture = UNE transaction « begin » ; une lecture = «
     test(`T-PR4.4 ${action} : transaction en lecture seule`, async () => {
       const p = service();
       await p.s.executer(NAV(), { action, ...DEMANDES[action] });
-      const debut = ['tresorerie_exporter_excel', 'tresorerie_apercu_courriel'].includes(action) ? 'begin isolation level repeatable read read only' : 'begin read only';   // l'Excel : cinq lectures du même état (PR 7)
+      const debut = ['tresorerie_exporter_excel', 'tresorerie_apercu_courriel', 'tresorerie_lire_historique_global'].includes(action) ? 'begin isolation level repeatable read read only' : 'begin read only';   // l'Excel : cinq lectures du même état (PR 7)
       assert.equal(p.base.sqls().filter((x) => x === debut).length, 1);
       assert.equal(p.base.sqls().filter((x) => x === 'begin').length, 0);
     });
