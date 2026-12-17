@@ -262,7 +262,7 @@ test('SIA-7 (LF-a A-2) lignes reliées à aucun article, ou vue des étiquettes 
 test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois lignes et contrôles (ni score, ni message d\'e-mail)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
   await expect(page.locator('canvas.pdf-page').first()).toBeVisible({ timeout: 15000 });
   await capturer(page, info, 'E1-examiner-pdf');
   await versVerifications(page);
@@ -410,12 +410,12 @@ test('A1-11 E3 accepter (par la porte, zéro webhook) : l\'agence est proposée 
   await expect(bloc(page, 'decision').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/);
   await capturer(page, info, 'E3-decision');
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   const corps = await decisionsPorte(page);
   expect(corps).toHaveLength(1);
   expect(corps[0]).toEqual({ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' });
   expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
-  await expect(bloc(page, 'decision').locator('[data-role="decision-prise"]')).toContainText('Acceptée');
+  await expect(bloc(page, 'decision').locator('[data-role="decision-prise"]')).toContainText('Traitée');
 });
 
 test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Nouvelles factures » du menu baisse tout de suite', async ({ page }) => {
@@ -426,7 +426,7 @@ test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Nouvelles 
   expect(avant).toBeGreaterThan(0);
   await versVerifications(page);
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   await expect(entreeMenu).toHaveAttribute('data-compteur', String(avant - 1));
 });
 
@@ -463,7 +463,7 @@ test('E5 accepter malgré une alerte : le bouton attend un motif d\'au moins 3 c
   await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
   await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   const corps = (await decisionsPorte(page))[0];
   expect(corps.etablissement_id).toBe('ag2');
   expect(corps.motif).toBe('Vérifié avec le fournisseur par téléphone');
@@ -486,7 +486,7 @@ test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, 
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-1-iban-different-${info.project.name}.png` });
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   const corps = (await decisionsPorte(page))[0];
   expect(corps.motif ?? null).toBeNull();
   expect((corps.alertes ?? []).some((a) => /iban/i.test(a.code ?? ''))).toBe(false);
@@ -508,7 +508,7 @@ test('C2-3 clé de contrôle incorrecte (clé fausse, souvent mal lu) : UNE lign
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-3-iban-invalide-${info.project.name}.png` });
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   const corps = (await decisionsPorte(page))[0];
   expect(corps.motif ?? null).toBeNull();
   expect((corps.alertes ?? []).some((a) => /iban/i.test(a.code ?? ''))).toBe(false);
@@ -530,7 +530,7 @@ test('A1-11 E6 facture décidée (par la porte) : relier à un chantier, puis ro
   await ouvrirExaminer(page, 'h1');
   await versVerifications(page);
   const decision = bloc(page, 'decision');
-  await expect(decision.locator('[data-role="decision-prise"]')).toContainText('Acceptée');
+  await expect(decision.locator('[data-role="decision-prise"]')).toContainText('Traitée');
   await decision.locator('[data-action="relier"]').click();
   const fenetre = page.getByRole('dialog');
   await expect(fenetre.getByRole('button', { name: 'Relier', exact: true })).toBeDisabled();
@@ -548,7 +548,7 @@ test('A1-11 E6 facture décidée (par la porte) : relier à un chantier, puis ro
   const motif = page.getByRole('dialog').locator('[data-champ="motif"]');
   await motif.fill('Erreur de saisie');
   await page.getByRole('dialog').getByRole('button', { name: 'Rouvrir' }).click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
   expect((await gestesPorte(page)).at(-1)).toMatchObject({ facture_id: 'h1', action: 'rouvrir', motif: 'Erreur de saisie' });
   expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
   await capturer(page, info, 'E6-rouverte');
@@ -739,7 +739,7 @@ test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne
   const decision = bloc(page, 'decision');
   await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   await expect(controles.locator('[data-role="synthese"]')).toContainText('relevé');
   await expect(controles.locator('[data-role="synthese"]')).not.toContainText('à vérifier'); // la synthèse seulement : la phrase du SIRET relu sur l'image contient « à vérifier »
   expect(await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''))).toEqual(etatsAvant);
@@ -747,20 +747,17 @@ test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne
   await capturer(page, info, 'T2-acceptee-sans-avant-accepter');
 });
 
-test('A6-9 Examiner : « Archiver » puis « Désarchiver » passent par la porte (POST /action/…), sans ticket ni webhook ; mêmes messages qu\'avant', async ({ page }, info) => {
+// Spec 10, PR 10d (C12) : « Archiver » et « Désarchiver » sont retirés de la fiche (les factures ne s'archivent plus) ; le test garde son numéro et vérifie leur absence.
+test('A6-9 Examiner : plus de « Archiver » ni de « Désarchiver » sur la fiche (spec 10, C12) ; aucun appel d\'archivage, ni ticket ni webhook', async ({ page }, info) => {
   await ouvrirExaminer(page, 'h1');
   const decision = bloc(page, 'decision');
   await versVerifications(page);
-  await decision.locator('[data-action="archiver"]').click();
-  await page.getByRole('dialog').getByRole('button', { name: /Archiver/ }).click();
-  await expect(page.locator('.toast')).toContainText('Facture archivée');
-  await expect(decision.locator('[data-action="desarchiver"]')).toBeVisible();
-  await capturer(page, info, 'A6-9-examiner-archivee');
-  await decision.locator('[data-action="desarchiver"]').click();
-  await expect(page.locator('.toast').last()).toContainText('Facture désarchivée');
-  await expect(decision.locator('[data-action="archiver"]')).toBeVisible();
-  expect(await appelsVers(page, '/action/archiver_facture')).toEqual([{ facture_id: 'h1' }]);
-  expect(await appelsVers(page, '/action/desarchiver_facture')).toEqual([{ facture_id: 'h1' }]);
+  await expect(decision.locator('[data-action="rouvrir"]')).toBeVisible();
+  await expect(decision.locator('[data-action="archiver"], [data-action="desarchiver"]')).toHaveCount(0);
+  await expect(decision.getByText(/Archiver|Désarchiver|archives/)).toHaveCount(0);
+  await capturer(page, info, 'A6-9-examiner-sans-archiver');
+  expect(await appelsVers(page, '/action/archiver_facture')).toEqual([]);
+  expect(await appelsVers(page, '/action/desarchiver_facture')).toEqual([]);
   expect((await gestesPorte(page)).filter((c) => /archiver/.test(c.action))).toEqual([]);
   expect(await appelsVers(page, '/rest/v1/rpc/demander_ticket_n8n')).toEqual([]);
 });
@@ -774,7 +771,7 @@ test('A1-12 base Supabase : « Accepter » part par le webhook « validation » 
   await ouvrirExaminer(page, 'a1', SUPABASE());
   await versVerifications(page);
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   expect(await appelsVers(page, '/validation')).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
   expect(await authsVers(page, '/validation')).toEqual(['Bearer ticket-essai']);
   expect((await appelsVers(page, '/rest/v1/rpc/demander_ticket_n8n')).length).toBeGreaterThanOrEqual(1);
@@ -800,7 +797,7 @@ test('A1-12 base Supabase : « Rejeter » (spec 10) part en ancien refus par le 
 // Le faux service répond « ok » tout de suite mais la base ne montre le changement qu'après `retardEcriture` : la page doit se mettre à jour SANS rechargement.
 test('3 (relecture Fable) base Supabase : une facture dont l’agence est choisie n’a pas « ✕ Rejeter » (l’ancien refus ne vaut que pour une facture à valider)', async ({ page }) => {
   await ouvrirExaminer(page, 'h1', SUPABASE());
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toHaveCount(0);
   await expect(bloc(page, 'decision').locator('[data-action="rouvrir"]')).toBeVisible(); // l'ancien geste reste
 });
@@ -852,7 +849,7 @@ for (const [mode, options] of [['porte (Cloud SQL)', RETARD], ['Supabase (webhoo
     await decision.locator('[data-action="rouvrir"]').click();
     await page.getByRole('dialog').locator('[data-champ="motif"]').fill('Erreur de saisie');
     await page.getByRole('dialog').getByRole('button', { name: 'Rouvrir' }).click();
-    await expect(page.locator('[data-role="statut"]')).toHaveText('À valider', { timeout: 500 });
+    await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter', { timeout: 500 });
     await expect(decision.locator('[data-action="rejeter"]')).toBeVisible();
     await expect(decision.locator('[data-action="rouvrir"]')).toHaveCount(0);
     await sansRechargement(page);
@@ -865,12 +862,12 @@ test('A30 accepter (page Examiner seule, service en retard) : statut et décisio
   await poserMarque(page);
   const decision = bloc(page, 'decision');
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée', { timeout: 500 });
-  await expect(decision.locator('[data-role="decision-prise"]')).toContainText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée', { timeout: 500 });
+  await expect(decision.locator('[data-role="decision-prise"]')).toContainText('Traitée');
   await expect(decision.locator('[data-action="accepter"]')).toHaveCount(0);
   await expect(decision.locator('[data-action="relier"]')).toBeVisible(); // acceptée sans chantier : le bouton est proposé
   await page.waitForTimeout(1300);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   await sansRechargement(page);
 });
 
@@ -884,8 +881,8 @@ test('A30 rejeter (spec 10, page Examiner seule, service en retard) : la facture
   await expect(page.locator('.toast').filter({ hasText: 'rejetée' })).toBeVisible();
   await page.waitForTimeout(1300);
   await page.evaluate(() => { location.hash = location.hash.replace(/achatsfactures\/.*$/, 'achatsfactures/examiner/a14'); });
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Refusée');
-  await expect(bloc(page, 'decision')).toContainText('doublon');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Rejetée');
+  await expect(bloc(page, 'decision')).toContainText(/doublon/i);
   await sansRechargement(page);
 });
 
@@ -958,7 +955,7 @@ test('A32-2 « Changer de chantier » : même choix que pour relier, confirmatio
   await expect(ligneChantier(decision)).toContainText('Maison Brévent');
   await expect(page.locator('.toast')).toContainText('Chantier de la facture changé');
   // L'état de la facture ne change pas : toujours acceptée, même décision (date, personne).
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   expect(await decision.locator('[data-role="decision-prise"]').innerText()).toBe(decisionAvant);
   await expect(decision.locator('[data-action="rouvrir"]')).toBeVisible();
   await expect(decision.locator('[data-action="changer-chantier"]')).toBeVisible();
@@ -1134,7 +1131,7 @@ test('8.17 Examiner : navigateur « N sur M » sur une facture à valider (flèc
   await expect(page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]')).not.toHaveText(texte);
   // Une facture déjà décidée n'a pas de navigateur.
   await page.goto(page.url().replace(/examiner\/[^/]+$/, 'examiner/h9'));
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0);
 });
 
@@ -1155,7 +1152,7 @@ test('8.17 après une décision le navigateur se relit : la facture décidée n�
   const total = Number((await nav.innerText()).trim().split(' ')[2]);
   await versVerifications(page);
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0); // décidée : plus de navigateur
   await page.evaluate((id) => { location.hash = `#/achatsfactures/examiner/${id}`; }, autre);
   await expect(page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]')).toHaveText(new RegExp(`^\\d+ sur ${total - 1}$`));
@@ -1204,7 +1201,7 @@ test('LA-1 « Ta décision » tout en haut de la colonne de droite : boutons sou
   await expect(cadre(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
   await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').fill('Vérifié au téléphone');
   await cadre(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toContainText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toContainText('Traitée');
   await expect(panneau.locator(':scope > [data-bloc]').first()).toHaveAttribute('data-bloc', 'decision');
 });
 
@@ -1254,7 +1251,7 @@ test('5.2 le cadre Chantier porte le badge « facultatif » ; on peut accepter s
   await expect(c).toContainText('Tu peux accepter sans chantier et relier la facture plus tard, depuis cet écran.');
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   expect((await decisionsPorte(page))[0].chantier_id).toBeNull();
 });
 
@@ -1296,7 +1293,7 @@ test('5.4 la dernière ligne de chaque liste ouverte est « Créer … » ; aucu
   await expect(page.locator('.toast')).toContainText('Chantier ajouté : École des essais'); // comme le « + Chantier » du volet
   expect((await gestesPorte(page)).filter((g) => g.action === 'creer_chantier')).toEqual([{ nom: 'École des essais', statut: 'en_preparation', action: 'creer_chantier' }]);
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   expect((await decisionsPorte(page))[0].chantier_id).toBe('ch-neuf'); // la valeur créée était bien choisie
 });
 
@@ -1501,7 +1498,7 @@ async function rouvrirIci(page) {
   await bloc(page, 'decision').locator('[data-action="rouvrir"]').click();
   await page.getByRole('dialog').locator('[data-champ="motif"]').fill('Erreur de saisie');
   await page.getByRole('dialog').getByRole('button', { name: 'Rouvrir' }).click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
   await expect(bloc(page, 'decision').locator('[data-cadre]')).toHaveCount(3);
 }
 
@@ -1554,7 +1551,7 @@ test('RP6 deux réouvertures : la dernière décision est reprise', async ({ pag
   const motif = bloc(page, 'decision').locator('[data-champ="motif-acceptation"]');
   if (await motif.count()) await motif.fill('Vérifié avec le fournisseur');
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText(/Acceptée/);
+  await expect(page.locator('[data-role="statut"]')).toHaveText(/Traitée/);
   await rouvrirIci(page);
   await expect(champAgenceDe(page)).toHaveValue(/Agence Nord/);
   await expect(champChantierDe(page)).toHaveValue(/Villa Orvaline/);
@@ -1570,7 +1567,7 @@ for (const [cas, code] of [['panne', 500], ['refus 403 de la porte', 403]]) test
   await expect(mentionAgence(page)).toHaveCount(0);
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await expect(bloc(page, 'decision').locator('[role="alert"]')).toHaveCount(0);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À valider');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
   await capturerCadres(page, info, `RP7-lecture-en-echec-${code}`);
 });
 

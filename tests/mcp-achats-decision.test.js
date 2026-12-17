@@ -10,10 +10,10 @@ import {
 } from '../functions/src/mcp/outils/achats.js';
 import { annotationsDe } from '../functions/src/mcp/outils/index.js';
 import { erreurLisible } from '../functions/src/mcp/gestionnaire.js';
-import { MESSAGE_ACCES_REFUSE, MESSAGE_ADRESSE, MESSAGE_DEJA_TRAITEE, MESSAGE_AGENCE_INUTILISABLE } from '../functions/src/base/assistant-achats.js';
+import { MESSAGE_ACCES_REFUSE, MESSAGE_ADRESSE, MESSAGE_DEJA_TRAITEE, MESSAGE_AGENCE_INUTILISABLE, PHRASE_LIAISON_ARCHIVEE } from '../functions/src/base/assistant-achats.js';
 // Les fonctions de l'ÉCRAN (originaux, pas les copies du serveur) : le serveur doit trouver exactement la même chose.
 import { controlerFacture, alertesAffichees } from '../js/modules/achatsfactures/controles.js';
-import { alerteNomFournisseur, construireCorps, PHRASE_LIAISON_ARCHIVEE } from '../js/modules/achatsfactures/decision.js';
+import { alerteNomFournisseur, construireCorps } from '../js/modules/achatsfactures/decision.js';
 import { phraseChantierFerme, corpsCreationAgence } from '../js/modules/achatsfactures/agences.js';
 import { SQL_CATALOGUE_RELATIONS } from '../functions/src/base/porte-requetes.js';
 import {

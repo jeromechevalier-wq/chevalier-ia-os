@@ -50,13 +50,12 @@ export const BULLE_AUCUN_CHANTIER = 'Aucun chantier relié : choisis-en un dans 
 export const BULLE_AGENCE_MANQUANTE = 'Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour accepter.';
 export const MENTION_REPRISE = 'Repris de la décision précédente : vérifie que c’est bon';
 export const AIDE_ACCEPTER_GRISE = '« Accepter » est grisé tant que l’agence n’est pas choisie.';
-export const PHRASE_LIAISON_ARCHIVEE = 'Sors-la des archives pour la relier à un chantier.';
 export const MESSAGE_RELIEE = 'Facture reliée au chantier';
 
-/** Ce que l'écran propose pour une facture décidée : 'aucune', 'bouton' (« Relier à un chantier ») ou 'archivee' (« sors-la des archives »). Seule une facture ACCEPTÉE et SANS chantier se relie. */
+/** Ce que l'écran propose pour une facture décidée : 'aucune' ou 'bouton' (« Relier à un chantier »). Seule une facture ACCEPTÉE et SANS chantier se relie.
+ *  Spec 10 (PR 10d, C12) : les factures ne s'archivent plus ; l'offre n'a plus que deux valeurs. */
 export function offreLiaison(f) {
-  if (f.statut !== 'acceptee' || f.chantier_id) return 'aucune';
-  return f.archivee_le ? 'archivee' : 'bouton';
+  return f.statut !== 'acceptee' || f.chantier_id ? 'aucune' : 'bouton';
 }
 
 /** Valeur du champ « Chantier » : l'option « Aucun chantier » quand rien n'est choisi. */
@@ -82,9 +81,9 @@ export const PHRASE_MEME_CHANTIER = 'C’est déjà le chantier de cette facture
  *  A66 (034) : `chantier_a_change` = quelqu'un a déplacé la facture entre-temps ; relue, la page montre le vrai chantier (le nouvel « Ancien »). */
 export const CODES_CHANGEMENT_PERIME = new Set(['facture_sans_chantier', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable', 'chantier_a_change']);
 
-/** Ce que l'écran propose pour changer de chantier : 'aucune' (pas acceptée, sans chantier ou archivée), 'bouton', ou 'grise' (base Supabase : bouton grisé avec sa raison). */
+/** Ce que l'écran propose pour changer de chantier : 'aucune' (pas acceptée ou sans chantier), 'bouton', ou 'grise' (base Supabase : bouton grisé avec sa raison). */
 export function offreChangementChantier(f, { supabase = false } = {}) {
-  if (f.statut !== 'acceptee' || !f.chantier_id || f.archivee_le) return 'aucune';
+  if (f.statut !== 'acceptee' || !f.chantier_id) return 'aucune';
   return supabase ? 'grise' : 'bouton';
 }
 
@@ -98,15 +97,13 @@ export function corpsChangementChantier(factureId, ancienId, nouveauId) {
 }
 
 // ------------------------------------------------------------------ rouvrir une facture décidée
-export const PHRASE_ARCHIVEE = 'Sors-la des archives pour la rouvrir.';
 export const TEXTE_CONFIRMATION = 'La facture repasse « À valider ». L’ancienne décision reste dans le journal.';
 export const MESSAGE_MOTIF = `Explique pourquoi tu rouvres la facture (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères).`;
 export const MESSAGE_ROUVERTE = 'Facture rouverte : elle est de nouveau « À valider »';
 
-/** Ce que l'écran propose pour une facture : 'aucune' (à valider), 'bouton' ou 'archivee'. */
+/** Ce que l'écran propose pour une facture : 'aucune' (à valider) ou 'bouton' (spec 10, PR 10d : plus d'état « archivée » ; sur une facture rejetée, le bouton est « Annuler le rejet »). */
 export function offreRouverture(f) {
-  if (f.statut === 'a_valider') return 'aucune';
-  return f.archivee_le ? 'archivee' : 'bouton';
+  return f.statut === 'a_valider' ? 'aucune' : 'bouton';
 }
 
 /** Motif rogné ; lève un message français s'il n'a pas de 3 à 500 caractères. */

@@ -36,7 +36,7 @@ import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObje
 import { ErreurConnexionBase } from './cloudsql.js';
 import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, tvaUeDe, avecSirenAffiche, synthese, candidatsContenu, cleNomFournisseur } from '../../partage/achats-controles.js';
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
-import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX, PHRASE_LIAISON_ARCHIVEE } from '../../partage/achats-decision.js';
+import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
 import { normaliser } from '../../partage/achats-logique.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
@@ -323,6 +323,8 @@ async function lireEtatsIa(lire, ids) {
   const r = await lire(VUE_ETAT_IA, { colonnes: ['facture_id', 'statut', 'cases_attendues', 'cases_decidees', 'marquee_traitee'], filtres: [['facture_id', `in.(${propres.join(',')})`]], tri: ['facture_id'] });
   return new Map(r.lignes.map((l) => [l.facture_id, l]));
 }
+/** Le refus de relier une facture archivée (phrase d'avant, inchangée : elle vivait dans decision.js jusqu'à la PR 10d de la spec 10). */
+export const PHRASE_LIAISON_ARCHIVEE = 'Sors-la des archives pour la relier à un chantier.';
 /** 113 (spec 10) : les rejets en vigueur de ces factures (Map par identifiant : motif, phrase, original d'un doublon), vide sans la vue (base sans 113). */
 export const VUE_REJETS = 'factures_rejets';
 async function lireRejets(lire, ids) {
@@ -1101,8 +1103,9 @@ export function creerAssistantAchats({
       f: await lireUneFacture(lire, factureId, ['id', 'statut', 'chantier_id', 'archivee_le']),
       chantier: await lireUnChantier(lire, chantierId),
     }));
+    // Spec 10, PR 10d : l'écran n'a plus d'archivage (decision.js n'a plus d'état « archivée ») ; ce refus de l'assistant reste ICI, tel quel, jusqu'à la PR de la fin de l'archivage.
     const offre = offreLiaison(f);
-    if (offre === 'archivee') throw new ErreurAchats(PHRASE_LIAISON_ARCHIVEE, 'liaison_facture_archivee');
+    if (offre === 'bouton' && f.archivee_le) throw new ErreurAchats(PHRASE_LIAISON_ARCHIVEE, 'liaison_facture_archivee');
     if (offre !== 'bouton') {
       if (f.statut !== 'acceptee') throw new ErreurAchats('Seule une facture acceptée peut être reliée à un chantier.', 'liaison_facture_non_acceptee');
       throw new ErreurAchats('Cette facture est déjà reliée à un chantier.', 'facture_deja_reliee');

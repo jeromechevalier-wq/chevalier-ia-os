@@ -64,10 +64,10 @@ const LIGNES = { af1: lignesDe('af1', 13), af2: lignesDe('af2', 13).map((l) => (
 // L'agence de « Fournisseur A » (SIRET lu sur le modèle) : seulement avec l'option `agences` (sinon « Accepter » reste grisé, agence à choisir).
 const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null });
 
-/** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences }. Pendant le test : `window.__faux.chantiersEnPanne`. */
+/** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; });
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
     const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
@@ -170,11 +170,19 @@ async function poserFauxReseau(page, options = {}) {
         sessionStorage.setItem('af3b-endroits', JSON.stringify({ endroits: faux.endroits, ordre: faux.ordre }));
         return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: ecrit });
       }
+      // Spec 10, PR 10d (relecture Opus du 17/12, constat 2) : la vue de l'état calculé (104), seulement avec l'option `etatIa` (sinon absente : 404, le mot de repli).
+      // Petite règle du jeu d'essai : une case « chantier » est décidée dès qu'une personne a posé un endroit sur la facture.
+      if (u.pathname === '/rest/v1/factures_etat_ia') {
+        if (!etatIa) return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
+        const f = faux.factures.find((x) => x.id === eq(u, 'facture_id'));
+        if (!f) return liste([]);
+        return liste([{ facture_id: f.id, statut: f.statut, cases_attendues: 2, cases_decidees: poses(f.id).some((e) => e.origine === 'personne') ? 1 : 0, marquee_traitee: false }]);
+      }
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, ...options });
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 
@@ -297,6 +305,19 @@ test('AF3b.5 AF3b.8 un chantier sur « Toute la facture » : bons et lignes l’
   await ouvrirEtape(page);
   await expect(caseBon(page, '8824')).toHaveAttribute('data-style', 'dessus');
   await expect(grisDe(page, 'af1-l2')).toHaveText('chantier A');
+});
+
+test('C8 (relecture Opus du 17/12) l’étiquette d’état suit un geste de l’étape « Chantiers » sans relire la page : « À traiter » devient « En cours »', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { etatIa: true });
+  const etiquette = page.locator('.page-examiner [data-role="statut"]');
+  await expect(etiquette).toHaveText('À traiter');
+  await ouvrirEtape(page);
+  await choisir(page, caseFacture(page), 'chantier A');
+  await expect(etiquette).toHaveText('En cours');
+  await expect(etiquette).toHaveClass(/badge-info/);
+  // L'étape reste ouverte (pas de rechargement de la fiche) et l'état a bien été relu dans la vue.
+  await expect(etape(page)).toBeVisible();
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures_etat_ia').length)).toBeGreaterThanOrEqual(2);
 });
 
 test('AF3b.6 AF3b.7 un autre chantier sur un bon : ses lignes le suivent, « 1 choix fait plus bas, gardé » le surligne ; changer la facture ne change pas ce bon ; la même valeur qu’au-dessus ne crée pas de choix', async ({ page }) => {
@@ -497,7 +518,7 @@ test('AF3b.23b « Accepter » avec l’étape : la décision n’envoie plus de 
   await ouvrirEtape(page);
   await choisir(page, caseFacture(page), 'chantier B');
   await page.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Acceptée');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   const corps = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/accepter_facture').map((a) => a.corps));
   expect(corps).toHaveLength(1);
   expect(corps[0].chantier_id ?? null).toBeNull();
