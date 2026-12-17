@@ -74,6 +74,8 @@ describe('H1-5 « Défaire » : une seule règle, la même que la base (migratio
     const actions = tableau[1].split(',').map((x) => x.trim().replace(/^'|'$/g, ''));
     assert.deepEqual([...actions].sort(), [...ACTIONS_DEFAISABLES].sort());
     assert.ok(corps.includes("x.action not in ('defaire', 'date_lue')"), '083 saute « defaire » et « date_lue »');
+    assert.ok(corps.includes('x.ligne_id = v_h.ligne_id and x.ordre > v_h.ordre'), '083 cherche un changement PLUS RÉCENT de la MÊME ligne');
+    assert.ok(corps.includes('d.annule_id = v_h.id'), '083 refuse une entrée déjà défaite');
     const plusRecentes = readdirSync(MIGRATIONS).filter((f) => /^\d{3}_.*\.sql$/.test(f) && Number(f.slice(0, 3)) > 83);
     for (const f of plusRecentes) {
       assert.ok(!/function\s+public\.tresorerie_defaire\s*\(/.test(readFileSync(new URL(f, MIGRATIONS), 'utf8')),
@@ -186,10 +188,21 @@ describe('H1-4 la réponse : centimes entiers, signe, objet, aucun texte en fran
     ], lignes: [] });
     assert.deepEqual(r.entrees.map((e) => e.objet), ['solde', 'repetition', 'societe', 'reglage']);
   });
-  test('H1-4 le SQL : colonnes nommées, jointures par égalité, filtre par jour en heure de Paris, une ligne de plus que la limite', () => {
+  test('H1-4 le SQL : colonnes nommées, jointures par égalité, filtre par jour en heure de Paris, une ligne de plus que la limite ; la page est choisie AVANT les jointures', () => {
     assert.ok(!/select \*|\.\*/.test(SQL_HISTORIQUE_GLOBAL));
-    assert.ok(SQL_HISTORIQUE_GLOBAL.includes("(h.quand at time zone 'Europe/Paris')::date between $1::date and $2::date"));
-    assert.ok(SQL_HISTORIQUE_GLOBAL.includes('order by h.ordre desc limit ($4::int + 1)'));
+    // La page (filtre, curseur, ordre, limite) est choisie dans la seule table de l'historique, dans le CTE `page` ; les jointures viennent après, sur ces lignes.
+    const fin = SQL_HISTORIQUE_GLOBAL.indexOf(') select ');
+    assert.ok(SQL_HISTORIQUE_GLOBAL.startsWith('with page as (select ') && fin > 0);
+    const page = SQL_HISTORIQUE_GLOBAL.slice(0, fin);
+    const suite = SQL_HISTORIQUE_GLOBAL.slice(fin);
+    assert.ok(page.includes("from public.tresorerie_historique h where (h.quand at time zone 'Europe/Paris')::date between $1::date and $2::date and ($3::bigint is null or h.ordre < $3::bigint)"));
+    assert.ok(page.endsWith('order by h.ordre desc limit ($4::int + 1)'));
+    assert.ok(!/join/.test(page), 'aucune jointure dans le choix de la page');
+    assert.ok(!/factures|tresorerie_lignes/.test(page));
+    assert.ok(suite.includes('from page h left join public.tresorerie_lignes l on l.id = h.ligne_id'));
+    assert.ok(suite.includes('left join public.factures f on f.id = l.facture_id'));
+    assert.ok(suite.endsWith('order by h.ordre desc'));
+    assert.ok(!/\$[1-4]/.test(suite), 'les paramètres ne servent qu\'au choix de la page');
     assert.ok(SQL_HISTORIQUE_DES_LIGNES.includes('where ligne_id = any($1::uuid[]) order by ligne_id, ordre desc limit 20001'));
   });
 });

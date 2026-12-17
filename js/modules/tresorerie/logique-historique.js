@@ -70,7 +70,8 @@ export function surQuoi(e) {
   const achats = e.origine === 'achats';
   if (e.objet === 'ligne') {
     const ouvrir = e.retiree ? 'retirees' : e.echeance_ouvrir ? 'ligne' : null;
-    if (!e.societe && !e.numero && !Number.isInteger(e.montant)) return { nom: manque(BULLES_HISTORIQUE.ligneIntrouvable, T.colonnes.surQuoi), details: [], ouvrir };
+    // Ligne introuvable seulement si la ligne elle-même n'a pas été lue (`origine` vide) ; une facture des Achats non lue garde la bulle « nonLue » (relecture Opus du 17/12).
+    if (!e.origine && !e.societe && !e.numero && !Number.isInteger(e.montant)) return { nom: manque(BULLES_HISTORIQUE.ligneIntrouvable, T.colonnes.surQuoi), details: [], ouvrir };
     const montant = montantSigne(e);
     return {
       nom: e.societe ? { texte: e.societe } : manque(achats ? BULLES_HISTORIQUE.nonLue : BULLES_HISTORIQUE.nom, T.colonnes.societe),

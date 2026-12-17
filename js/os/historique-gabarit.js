@@ -194,10 +194,10 @@ export function creerEcranHistorique(conteneur, {
 
   async function lancerDefaire(e, b) {
     if (enDefaire) return;
-    const oui = await confirmer(T.titreConfirmer, phraseDefaire(e), { libelleOk: T.defaire });
-    if (!oui || !vivant) return;
-    enDefaire = true;
+    enDefaire = true;   // verrou posé AVANT la confirmation : deux clics rapprochés n'ouvrent qu'une fenêtre (relecture Opus du 17/12)
     b.disabled = true;
+    const oui = await confirmer(T.titreConfirmer, phraseDefaire(e), { libelleOk: T.defaire });
+    if (!oui || !vivant) { enDefaire = false; b.disabled = false; return; }
     try {
       await defaire(e);
       toast(T.defaitOk, { type: 'succes' });

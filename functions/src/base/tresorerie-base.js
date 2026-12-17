@@ -279,16 +279,21 @@ export function entreesDeHistorique(rows) {
 // tout l'historique de chaque ligne (jamais sur la seule page : une entrée d'hier peut avoir un changement plus récent aujourd'hui).
 export const HISTORIQUE_GLOBAL = Object.freeze({ limiteDefaut: 100, limiteMax: 200, joursMax: 400, lignesMax: 20_000 });
 const SIGNE_HISTORIQUE = `case when h.ligne_id is null then 1 else (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) end`;
-export const SQL_HISTORIQUE_GLOBAL = 'select h.id::text as id, h.ordre::text as ordre, h.action, h.qui, h.par_ou, to_char(h.quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\') as quand, '
+// Relecture Opus du 17/12 : la PAGE est choisie d'abord dans la seule table de l'historique (filtre par jour, curseur, ordre, limite), PUIS les jointures (dont la vue `factures`) ne
+// portent que sur ces 201 lignes au plus. Pas d'index ajouté (aucune migration).
+export const SQL_HISTORIQUE_GLOBAL = 'with page as (select h.id, h.ordre, h.action, h.qui, h.par_ou, h.quand, h.avant, h.apres, h.annule_id, h.ligne_id, h.echeance_id, h.societe_id, h.solde_id, h.repetition_id '
+  + 'from public.tresorerie_historique h '
+  + 'where (h.quand at time zone \'Europe/Paris\')::date between $1::date and $2::date and ($3::bigint is null or h.ordre < $3::bigint) '
+  + 'order by h.ordre desc limit ($4::int + 1)) '
+  + 'select h.id::text as id, h.ordre::text as ordre, h.action, h.qui, h.par_ou, to_char(h.quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\') as quand, '
   + 'h.avant, h.apres, h.annule_id::text as annule_id, h.ligne_id::text as ligne_id, h.echeance_id::text as echeance_id, h.societe_id::text as societe_id, h.solde_id::text as solde_id, '
   + 'h.repetition_id::text as repetition_id, coalesce(s.nom, f.fournisseur) as societe, coalesce(l.numero, f.numero) as numero, coalesce(l.montant_ttc, f.montant_ttc, o.montant)::text as montant, '
   + `${SIGNE_HISTORIQUE} as signe, l.origine, l.archive_le is not null as retiree, a.action as defait_action, a.avant as defait_avant, a.apres as defait_apres, `
   + '(select e.id::text from public.tresorerie_echeances e where e.ligne_id = l.id and e.remplacee_le is null order by coalesce(e.id = h.echeance_id, false) desc, e.rang limit 1) as echeance_ouvrir '
-  + 'from public.tresorerie_historique h left join public.tresorerie_lignes l on l.id = h.ligne_id left join public.tresorerie_repetitions r on r.id = h.repetition_id '
+  + 'from page h left join public.tresorerie_lignes l on l.id = h.ligne_id left join public.tresorerie_repetitions r on r.id = h.repetition_id '
   + 'left join public.tresorerie_societes s on s.id = coalesce(l.societe_id, h.societe_id, r.societe_id) left join public.factures f on f.id = l.facture_id '
   + 'left join public.tresorerie_soldes o on o.id = h.solde_id left join public.tresorerie_historique a on a.id = h.annule_id '
-  + 'where (h.quand at time zone \'Europe/Paris\')::date between $1::date and $2::date and ($3::bigint is null or h.ordre < $3::bigint) '
-  + 'order by h.ordre desc limit ($4::int + 1)';
+  + 'order by h.ordre desc';
 export const SQL_HISTORIQUE_DES_LIGNES = 'select id::text as id, ligne_id::text as ligne_id, action, annule_id::text as annule_id from public.tresorerie_historique '
   + `where ligne_id = any($1::uuid[]) order by ligne_id, ordre desc limit ${HISTORIQUE_GLOBAL.lignesMax + 1}`;
 

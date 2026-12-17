@@ -67,7 +67,12 @@ describe('H1-3 / H1-15 Sur quoi', () => {
     assert.equal(achats.details[1].manque, BULLES_HISTORIQUE.nonLue);
     assert.equal(surQuoi(ligne({ montant: null })).details[1].manque, 'Le montant n’est pas encore connu : il est à confirmer sur la ligne.');
     assert.equal(surQuoi(ligne({ societe: null })).nom.manque, 'Société non renseignée.');
-    assert.equal(surQuoi(ligne({ societe: null, numero: null, montant: null })).nom.manque, 'La ligne de ce changement n’a pas été retrouvée.');
+    assert.equal(surQuoi(ligne({ origine: null, societe: null, numero: null, montant: null })).nom.manque, 'La ligne de ce changement n’a pas été retrouvée.');
+    // Une facture des Achats non lue (ni société, ni numéro, ni montant) : la bulle « nonLue » partout, jamais « ligne introuvable » (relecture Opus du 17/12).
+    const nonLue = surQuoi(ligne({ origine: 'achats', societe: null, numero: null, montant: null }));
+    assert.deepEqual([nonLue.nom.manque, nonLue.details[0].manque, nonLue.details[1].manque], [BULLES_HISTORIQUE.nonLue, BULLES_HISTORIQUE.nonLue, BULLES_HISTORIQUE.nonLue]);
+    // Une ligne saisie dont tout manque : les bulles de chaque case, pas « introuvable ».
+    assert.equal(surQuoi(ligne({ societe: null, numero: null, montant: null })).nom.manque, 'Société non renseignée.');
   });
   test('H1-4 solde, société, dépense qui revient, réglage', () => {
     assert.deepEqual(surQuoi({ objet: 'solde', montant: 100000 }), { nom: { texte: 'Solde de la banque' }, details: [{ texte: '1\u202f000,00 €' }], ouvrir: null });
