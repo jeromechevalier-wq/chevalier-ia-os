@@ -236,9 +236,24 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // AF3b : l'étape « Chantiers », lue à part de la facture (une panne ne bloque jamais la fiche). Sur une base sans la migration 100, la fiche reste celle d'avant.
   // `reprise` : le chantier d'avant la réouverture (068) est proposé sous « Toute la facture » (« Reprendre »), au lieu d'être posé dans un champ.
   const etape = creerEtapeChantiers({
-    donnees: () => creerDonneesAffectation({ client: rapide.client(clientBase()), actions: actionsBase() }), redessiner: () => { if (lecture === 'ok' && d) rendre(); },
+    donnees: () => creerDonneesAffectation({ client: rapide.client(clientBase()), actions: actionsBase() }), redessiner: () => { void redessinerApresEtape(); },
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
   });
+  // Relecture Opus du 17/12 (constat 2) : un geste de l'étape « Chantiers » change l'état calculé (104 : case « chantier ») ; l'étiquette d'état est relue avant de redessiner,
+  // sinon elle resterait périmée jusqu'à la relecture suivante. Lecture en échec : `lireEtatIa` rend null (mot de repli), jamais d'erreur.
+  // La page est redessinée tout de suite (comme avant : l'étape et le défilement ne bougent pas), puis une seconde fois seulement si l'état relu a changé.
+  async function redessinerApresEtape() {
+    if (!(lecture === 'ok' && d)) return;
+    rendre();
+    const id = d.f?.id;
+    const avant = d.etatIa;
+    let etatIa = avant;
+    try { const dn = donnees(); if (typeof dn.lireEtatIa === 'function') etatIa = await dn.lireEtatIa(id); } catch (e) { console.warn('État de la facture : relecture impossible', e?.message); }
+    if (!vivant || !(lecture === 'ok' && d) || d.f?.id !== id || d.etatIa !== avant) return;
+    if (JSON.stringify(etatIa ?? null) === JSON.stringify(avant ?? null)) return;
+    d = { ...d, etatIa };
+    rendre();
+  }
   // Courrier V1, PR 8 (critère 8.9) : le navigateur « ‹ N sur M › » est le SEUL ajout de cet écran (option `navigateur` : lecture de la liste des factures à valider, navigateur.js).
   // Il est lu une fois, après l'affichage de la facture (jamais avant), et une lecture en échec n'ajoute rien.
   let navFactures = null;

@@ -4,7 +4,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { etatDeFiche, motEtatDeFiche, CLASSE_ETAT, bandeauRejet, titreBandeauRejet, texteOriginal, valeurCaseRejetee, phraseAnnulationValide, messageErreurAnnulation,
-  texteFinAnnulation, ecritRejetAnnule, TEXTES_FICHE_REJETEE } from '../js/modules/achatsfactures/fiche-rejetee-logique.js';
+  texteFinAnnulation, ecritRejetAnnule, TEXTES_FICHE_REJETEE, TEXTE_ANNULATION_SANS_REPRISE } from '../js/modules/achatsfactures/fiche-rejetee-logique.js';
 import { etatAffiche, ETATS_IA, RAISON_ETAT_INCONNU } from '../js/modules/achatsfactures/etat-ia.js';
 import { TEXTES_REJET } from '../js/modules/achatsfactures/rejet-logique.js';
 import { creerDonneesExaminer } from '../js/modules/achatsfactures/donnees-examiner.js';
@@ -130,6 +130,17 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
     assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison: null }, 'Rejetée'), 'Rejet annulé : la facture est « À traiter »', 'jamais « Rejetée » après une annulation réussie');
     assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison: 'agence_inactive' }, 'À traiter'), 'Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».');
     assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison: 'reouverture' }, 'À traiter'), TEXTES_REJET.annulationReouverture);
+    // Relecture Opus du 17/12 (constat 3) : « l'agence ou le chantier d'avant n'est plus disponible » seulement pour une raison d'agence ou de chantier (agence_*, chantier_*) ;
+    // toute autre raison de la porte 113 : la facture est « À traiter », sans reprise de la décision d'avant.
+    const indisponible = 'Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».';
+    for (const raison of ['agence_inactive', 'agence_introuvable', 'agence_obligatoire', 'chantier_archive', 'chantier_termine', 'chantier_suspendu', 'chantier_introuvable', 'chantier_ferme']) {
+      assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison }, 'À traiter'), indisponible, raison);
+    }
+    const sansReprise = 'Rejet annulé : la facture est « À traiter » (elle n’a pas pu reprendre sa décision d’avant).';
+    assert.equal(TEXTE_ANNULATION_SANS_REPRISE, sansReprise);
+    for (const raison of ['iban_faux_ailleurs_non_confirme', 'doublon_deja_acceptee', 'refus_base', 'remise_impossible', 'autre_raison_inconnue']) {
+      assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison }, 'En cours'), sansReprise, raison);
+    }
     // Erreurs : la phrase générale (plus celle du serveur) ; la facture a bougé : « recharge la page ».
     assert.equal(messageErreurAnnulation(new Error('')), 'Le rejet n’a pas pu être annulé. Réessaie.');
     assert.equal(messageErreurAnnulation(Object.assign(new Error('Ce geste demande une personne.'), { code: 'qui_obligatoire' })), 'Le rejet n’a pas pu être annulé. Réessaie. Ce geste demande une personne.');

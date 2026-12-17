@@ -99,13 +99,20 @@ export function messageErreurAnnulation(e, messageParDefaut = '') {
   return serveur && serveur !== messageParDefaut && serveur !== general ? `${general} ${serveur}` : general;
 }
 
+/** Relecture Opus du 17/12 (constat 3) : la phrase « l'agence ou le chantier d'avant n'est plus disponible » ne vaut que pour une raison d'agence ou de chantier (agence_*, chantier_*). */
+export const TEXTE_ANNULATION_SANS_REPRISE = 'Rejet annulé : la facture est « À traiter » (elle n’a pas pu reprendre sa décision d’avant).';
+const raisonAgenceOuChantier = (raison) => /^(agence|chantier)_/.test(String(raison));
+
 /**
- * Le message de fin, d'après la réponse de la porte ({ retour, raison }) et le mot d'état relu : « Rejet annulé : la facture est « <état> » » ; `raison` non nulle
- * (l'agence ou le chantier d'avant n'est plus disponible) : la phrase C11 ; `raison: 'reouverture'` (base sans la porte du rejet : ancienne réouverture) : agence et chantier à choisir de nouveau.
+ * Le message de fin, d'après la réponse de la porte ({ retour, raison }) et le mot d'état relu : « Rejet annulé : la facture est « <état> » » ; `raison` d'agence ou de chantier
+ * (agence_*, chantier_* : l'agence ou le chantier d'avant n'est plus disponible) : la phrase C11 ; `raison: 'reouverture'` (base sans la porte du rejet : ancienne réouverture) :
+ * agence et chantier à choisir de nouveau ; toute autre raison (iban_faux_ailleurs_non_confirme, doublon_deja_acceptee, refus_base, remise_impossible…) : la facture est « À traiter »,
+ * sans reprise de la décision d'avant.
  */
 export function texteFinAnnulation(reponse, mot) {
   const raison = reponse && typeof reponse === 'object' ? reponse.raison ?? null : null;
-  if (raison) return raison === 'reouverture' ? TEXTES_REJET.annulationReouverture : TEXTES_REJET.annulationIndisponible;
+  if (raison === 'reouverture') return TEXTES_REJET.annulationReouverture;
+  if (raison) return raisonAgenceOuChantier(raison) ? TEXTES_REJET.annulationIndisponible : TEXTE_ANNULATION_SANS_REPRISE;
   return `Rejet annulé : la facture est « ${mot && mot !== '–' && mot !== 'Rejetée' ? mot : 'À traiter'} »`;
 }
 
