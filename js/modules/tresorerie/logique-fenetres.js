@@ -61,8 +61,12 @@ export const TEXTES_FENETRES = Object.freeze({
   dateFacture: 'Date de la facture',
   montant: 'Montant TTC',
   aPayerLe: 'À payer le',
-  famille: 'Famille (retenue sur la fiche de la société)',
-  salaires: 'Salaires (visibles seulement des personnes autorisées)',
+  // 17/12/2026 : la famille et la marque « Salaires » ne se choisissent plus dans la fenêtre d'ajout, seulement sur la fiche de la société (Références › Sociétés).
+  societe: 'Société',
+  premiereEcheance: 'Première échéance le',
+  obligatoire: '* obligatoire',
+  delegationAjout: 'Payée par le client (délégation)',
+  delegationEchec: 'Ligne créée, mais la délégation n’a pas pu être posée : ouvre la ligne et choisis Délégation.',
   revient: 'Cette dépense revient ?',
   // Relecture Fable de la PR C : « + Ajouter ▾ › Un encaissement » parle d'argent qui RENTRE (mots de la PR E : « À encaisser »).
   aEncaisserLe: 'À encaisser le',

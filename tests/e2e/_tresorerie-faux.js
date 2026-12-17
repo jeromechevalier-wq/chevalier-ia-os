@@ -295,11 +295,12 @@ export async function poserFauxTresorerie(page, options = {}) {
         if (nom === 'tresorerie_lire_societes') return rep({ ok: true, societes: opts.societes, fournisseurs_libres: opts.fournisseursLibres });
         if (nom === 'tresorerie_lire_repetitions') return rep({ ok: true, aujourdhui: opts.aujourdhui, societes: opts.societesCourtes, repetitions: opts.repetitions });
         if (opts.refusEcriture) return rep({ code: opts.refusEcriture.code, message: opts.refusEcriture.message }, opts.refusEcriture.statut);
+        if (nom === 'tresorerie_delegation' && opts.refusDelegation) { window.__ecritures = [...(window.__ecritures ?? []), { nom, corps, refusee: true }]; return rep({ code: 'refus', message: 'Refusé.' }, 409); }   // AD5 : la délégation échoue après la création
         if (nom === 'tresorerie_relier') window.__doublonsRetirees = [...(window.__doublonsRetirees ?? []), corps.ligne_autre_id];
         if (nom === 'tresorerie_pas_doublon') window.__doublonsFaits = [...(window.__doublonsFaits ?? []), `${corps.ligne_a_id}|${corps.ligne_b_id}`];
         window.__previsionApresSaisie = true;   // une écriture du tableau : la prévision relue est la version « après » du jeu d'essai
         window.__ecritures = [...(window.__ecritures ?? []), { nom, corps }];   // l'écriture est notée ici ; le tableau relu reste celui du jeu d'essai
-        return rep({ ok: true, id: 'x', creees: opts.creees, avertissements: opts.avertissements });
+        return rep({ ok: true, id: 'x', ...(nom === 'tresorerie_ajouter_ligne' ? { echeance_id: 'e-cree' } : {}), creees: opts.creees, avertissements: opts.avertissements });   // AD5 : la création rend l'échéance créée, comme la vraie porte
       }
       return rep({ code: 'introuvable', message: 'Introuvable.' }, 404);
     };
@@ -310,7 +311,7 @@ export async function poserFauxTresorerie(page, options = {}) {
     historiqueGlobal: Boolean(options.historiqueGlobal), refusHistorique: options.refusHistorique ?? null, porteHistoriqueAbsente: options.porteHistoriqueAbsente === true,
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], doublonsPossibles: options.doublonsPossibles ?? [], doublonsPlus: options.doublonsPlus === true, doublonsPasInstalles: options.doublonsPasInstalles === true, refusDoublons: options.refusDoublons ?? null, societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
-    societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
+    societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, refusDelegation: options.refusDelegation === true, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
     courriel: options.courriel ?? { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }, refusCourriel: options.refusCourriel ?? null, refusApercu: options.refusApercu ?? null, apercuCourriel, reprise: options.reprise ?? { reprises: [], apercu: null, phrase_confirmation: '', identifiant: '', refus: null, refusEcriture: null, nouvelle: null },
   } });
   return reponses;
