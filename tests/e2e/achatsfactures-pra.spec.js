@@ -213,7 +213,7 @@ test('A.4 Examiner : ni barre « Score de confiance », ni « / 100 », ni lien 
   await expect(page.locator('.score-barre')).toHaveCount(0);
   expect(await TEXTE_ECRAN(page)).not.toMatch(/Score de confiance|\/ 100|Voir le détail|Calculé à partir de nos/);
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeVisible();
-  await expect(bloc(page, 'decision').locator('[data-action="refuser"]')).toBeVisible();
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeVisible();
   await capturer(page, info, 'A4-examiner-a-valider-sans-score');
   // Facture déjà décidée : pas de score non plus.
   await autreExaminer(page, 'h1');

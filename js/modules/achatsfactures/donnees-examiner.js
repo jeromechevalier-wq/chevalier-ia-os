@@ -10,8 +10,9 @@ import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe } from './control
 import { marquerAttenteLecture } from './logique.js';
 import { corpsCreationChantier } from './logique-appli.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
-import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier } from './decision.js';
+import { corpsLiaison, corpsRouverture, construireCorps, corpsChangementChantier, MOTIF_MAX } from './decision.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
+import { motifEnTexte } from './rejet-logique.js';
 import { lireDepassementsFacture, lireDiscussionsArticles, lireDiscussionsFacture, lireNegociationsDecisions, geste, noterSuivi as noterSuiviGeste } from '../achatscommun/a-negocier-donnees.js';
 import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur-donnees.js';
 import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
@@ -23,6 +24,8 @@ import { voisinesMemeTvaUe, voisinesMemeNom } from './lectures-page.js';
 // PERF1 · P5 : les tables et colonnes lues par la page vivent dans logique.js (lu aussi par le serveur, action `page_facture`) ; réexportées ici telles quelles.
 export { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE };
 export const DOSSIER_PDF = 'factures';
+/** 113 (spec 10) : la vue des rejets (motif, original d'un doublon, `original_de`), ouverte au navigateur par la porte. */
+export const VUE_REJETS = 'factures_rejets';
 export const SECONDES_LIEN_PDF = 600;
 
 const valeur = (x) => (typeof x === 'function' ? x() : x);
@@ -246,9 +249,48 @@ export function creerDonneesExaminer({ client, actions }) {
   const noterResultat = (corps) => geste('noter_resultat_decision', corps, valeur(actions));
   // La note seule (053) : sa propre phrase quand la base ne l'a pas (celle de `geste` parle d'accepter le nouveau prix : fausse ici).
   const noterSuivi = (corps) => noterSuiviGeste(corps, valeur(actions));
+  /**
+   * Spec 10, PR 10c : rejeter (porte `rejeter_facture`, 113) et annuler le rejet (`annuler_rejet_facture`). Une base Supabase (maison d'avant, sans cette porte) garde l'ancien geste :
+   * le refus avec le motif écrit en texte (« Fraude : … »), et l'annulation par la réouverture. Les deux passent par la couche des actions (l'écriture est annoncée : les instantanés sont oubliés).
+   */
+  // Relecture Fable (2) : une base Cloud SQL sans la migration 113 répond `pas_installe` : une facture « à valider » est alors refusée à l'ancienne, l'annulation passe par la réouverture.
+  // Relecture Fable (15) : le motif écrit en texte ne dépasse jamais MOTIF_MAX.
+  const ancienRefus = (corps) => decider(corps.facture_id, 'refuser', motifEnTexte(corps.motif_type, corps.phrase).slice(0, MOTIF_MAX).trim(), [], null);
+  async function rejeter(corps) {
+    if (estSupabase()) return ancienRefus(corps);
+    try { return await valeur(actions).appelerActionMetier('rejeter', corps); } catch (e) {
+      if (e?.code === 'pas_installe' && corps.ancien_statut_vu === 'a_valider') return ancienRefus(corps);
+      throw e;
+    }
+  }
+  /** Réponse { retour, raison } ; par l'ancienne réouverture (qui vide l'agence et le chantier) : `raison: 'reouverture'` si la facture en avait (`avaitChoix`), sinon null. */
+  async function annulerRejet(id, phrase, { avaitChoix = false } = {}) {
+    const parReouverture = async () => { await rouvrir(id, phrase); return { ok: true, retour: 'a_traiter', raison: avaitChoix ? 'reouverture' : null }; };
+    if (estSupabase()) return parReouverture();
+    try { return await valeur(actions).appelerActionMetier('annuler_rejet', { facture_id: id, phrase }); } catch (e) {
+      if (e?.code === 'pas_installe') return parReouverture();
+      throw e;
+    }
+  }
+  /** Le numéro d'une facture déjà rejetée comme doublon de `id` (vue `factures_rejets`, 113 : `original_de`), ou null (aucune, base sans 113, lecture en panne). Ne lève jamais. */
+  async function lireNumeroOriginalDe(id) {
+    try {
+      const c = valeur(client);
+      if (estBaseSupabase(c)) return null;
+      const r = await c.lire(VUE_REJETS, { colonnes: ['facture_id', 'original_de'], filtres: [['facture_id', 'eq', id]], tri: ['facture_id'] });
+      const autres = (r.lignes?.[0]?.original_de ?? []).filter((x) => typeof x === 'string' && x && x !== id);
+      if (!autres.length) return null;
+      const n = await c.lire(TABLE_FACTURES, { colonnes: ['id', 'numero'], filtres: [['id', 'in', autres]], tri: ['id'] });
+      const numeros = (n.lignes ?? []).map((x) => x.numero).filter(Boolean);
+      return numeros.length ? numeros.join(', ') : null;
+    } catch (e) {
+      console.warn('Rejet : factures déjà rejetées comme doublon illisibles', e?.code ?? e?.message);
+      return null;
+    }
+  }
 
   return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, archiver, desarchiver, rouvrir, relier,
-    changerChantier, estSupabase, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+    changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 
 /**

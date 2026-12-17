@@ -659,6 +659,7 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .dialogue-tete { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-5); padding: var(--esp-7) var(--esp-7) 0 var(--esp-8); }
 .dialogue-corps { padding: var(--esp-6) var(--esp-8); display: flex; flex-direction: column; gap: var(--esp-5); }
 .dialogue-pied { display: flex; justify-content: flex-end; gap: var(--esp-4); padding: 0 var(--esp-8) 15px; flex-wrap: wrap; }
+.dialogue > .sous-boutons { margin: calc(-1 * var(--esp-2)) 0 0; padding: 0 var(--esp-8) 15px; text-align: right; } /* fenetreAction, option sousBoutons (spec 10, PR 10c) : la raison d'un bouton grisé, écrite sous les boutons */
 @keyframes fondu { from { opacity: 0; } }
 @keyframes monte { from { opacity: 0; transform: translateY(10px) scale(.98); } }
 

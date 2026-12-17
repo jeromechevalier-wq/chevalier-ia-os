@@ -11,8 +11,9 @@ const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_
  * Fenêtre dont le bouton principal écrit. `executer()` renvoie une promesse : si elle lève, la fenêtre RESTE ouverte avec le message ; sinon elle se ferme et la promesse de `fenetreAction` rend { ok: true, resultat }.
  * Fermer sans valider rend null. `pret()` (facultatif) dit si le bouton peut être cliqué ; `majBouton()` est à rappeler quand ce que `pret` ou `libelleDe` lit change.
  * `libelleDe()` (facultatif) : le texte du bouton principal quand il suit la saisie. `autre` (facultatif) : { libelle, executer }, un second bouton qui écrit, entre « Annuler » et le principal, avec les mêmes règles.
+ * `sousBoutons` (facultatif, spec 10 PR 10c) : un élément posé SOUS la rangée des boutons (ex. la raison d'un bouton grisé, écrite dessous comme sur le dessin validé).
  */
-export function fenetreAction({ titre, classe = 'dialogue-formulaire', contenu, libelle, libelleDe = null, libelleRetour = 'Annuler', style = 'principal', executer, autre = null, pret = null, apres = null, messageErreur = null }) {
+export function fenetreAction({ titre, classe = 'dialogue-formulaire', contenu, libelle, libelleDe = null, libelleRetour = 'Annuler', style = 'principal', executer, autre = null, pret = null, apres = null, messageErreur = null, sousBoutons = null }) {
   const erreur = h('p', { class: 'erreur', role: 'alert', hidden: true, dataset: { erreur: 'fenetre' } });
   let bouton = null;
   let boutonAutre = null;
@@ -39,7 +40,11 @@ export function fenetreAction({ titre, classe = 'dialogue-formulaire', contenu, 
     boutons: [{ libelle: libelleRetour, valeur: null },
       ...(autre ? [{ libelle: autre.libelle, valeur: 'ok', avantFermeture: ecrivant(autre.executer) }] : []),
       { libelle, valeur: 'ok', style, avantFermeture: ecrivant(executer) }],
-    auMontage: ({ boutons, fermer }) => { bouton = boutons.at(-1); boutonAutre = autre ? boutons[1] : null; fermerFenetre = () => fermer(null); majBouton(); apres?.({ majBouton, dire }); },
+    auMontage: ({ boutons, fermer }) => {
+      bouton = boutons.at(-1); boutonAutre = autre ? boutons[1] : null; fermerFenetre = () => fermer(null);
+      if (sousBoutons && bouton?.parentElement) bouton.parentElement.after(sousBoutons);
+      majBouton(); apres?.({ majBouton, dire });
+    },
   });
   return p.then((v) => (v === 'ok' ? { ok: true, resultat } : null));
 }
