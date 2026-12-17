@@ -3,6 +3,7 @@
 // (par les actions métier), favoris, export, « + Facture », et la page « Examiner » d'une facture (PDF, contrôles, décision).
 // Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/article/<id>/<facture> (idem pour un article interne, rang 3), achatsfactures/article-seul/<article du fournisseur>/<facture> (idem pour un article jamais rapproché), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux), et « l'application Factures » (appli.js, 27/11/2026) :
 // achatsfactures/tableau (tableau de bord des factures) et achatsfactures/reglages (réglages des factures).
+import { noterOrdre, oublierOrdre } from './suite-factures.js';
 import { naviguer, remplacerAdresse } from '../../os/router.js';
 import { VUES_APPLI_FACTURES_BRANCHEES } from '../../os/registre.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
@@ -59,7 +60,7 @@ function quitter() {
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
+export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); oublierOrdre(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
 
 // Crochet de test (émulateurs seulement, comme window.__accesBase) : `window.__pileFactures = true` rouvre la route de la pile pour que ses tests (code gardé) tournent encore.
 // Il ne remet jamais le bouton « Valider à la suite ». Hors émulateurs, il est ignoré.
@@ -74,7 +75,8 @@ const listeAVues = () => (LISTE_FACTURES_A_VUES && !(MODE_EMULATEURS && window._
 
 /** Ce que fait l'ouverture d'une ligne de la page à vues : l'onglet du fournisseur (ou de la facture seule) par la coque ; sans coque ou sans onglet possible, la page Examiner comme avant. */
 function ouvrirLigneDe(poste) {
-  return (f, { fichesLues = true } = {}) => {
+  const ouvrir = (f, { fichesLues = true, ordre = null } = {}) => {
+    if (ordre) noterOrdre(ordre, (l) => ouvrir(l, { fichesLues })); // spec 10 (C7) : l'ordre de la vue, pour ouvrir la facture suivante après un rejet par ce même chemin
     let cible = null;
     try { cible = poste ? posteDeLigne(f, { fichesLues }) : null; } catch (e) { console.warn('Factures : onglet de la ligne non calculé', e?.message); }
     if (cible) {
@@ -82,6 +84,7 @@ function ouvrirLigneDe(poste) {
     }
     naviguer(adresseFacture(f.id));
   };
+  return ouvrir;
 }
 
 /** La tête d'une facture ouverte seule dans son onglet (M10, Q9) : « Facture [du <date>] Fournisseur : – ⓘ », la bulle dit pourquoi. */

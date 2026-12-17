@@ -336,3 +336,11 @@ button.etape-rond { cursor: pointer; }
 .etape-menu-libelle { display: block; }
 .etape-menu-sous-titre { display: block; color: var(--texte2); font-size: var(--fs-micro); }
 .etape-destination .etape-reprise { display: block; }
+/* Spec 10, PR 10c : fenêtre « Rejeter la facture » (fenetre-rejet.js). Cases : `.case` commune ; avertissements : le cadre `.corr-attention` des corrections. */
+.dialogue-rejet .rejet-motifs { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
+.dialogue-rejet .rejet-motifs legend { padding: 0; margin-bottom: var(--esp-3); }
+.dialogue-rejet .rejet-motif .aide { margin: 0; }
+.dialogue-rejet .rejet-avertissements { display: flex; flex-direction: column; gap: var(--esp-3); }
+.dialogue-rejet .rejet-avertissements:empty { display: none; }
+.dialogue-rejet .rejet-avertissement { margin: 0; }
+.dialogue-rejet .rejet-avertissement svg { vertical-align: -3px; color: var(--attention); }
