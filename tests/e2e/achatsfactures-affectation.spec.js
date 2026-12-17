@@ -1,7 +1,9 @@
-// AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture, Lot 1 (toute la facture et bon par bon). Un test par critère (le nom commence par son numéro).
+// AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture, Lot 1 (toute la facture et bon par bon) et Lot 2 (AF3b-2 : ligne par ligne, partage d'une ligne en
+// quantités, bandeau « Partage retiré · Annuler »). Un test par critère (le nom commence par son numéro).
 // Aucun réseau réel : la base et la porte sont un faux réseau posé par le crochet de test `window.__accesBase` (émulateurs seulement). Données inventées (dépôt public) :
 // « Fournisseur A », « chantier A » à « chantier E », 100 € par ligne. Le faux réseau rend les deux vues à partir de ce qui est posé (petite règle du jeu d'essai seulement :
-// la ligne, sinon son bon, sinon la facture, sinon le cadre ; sans partage), comme le ferait la vue v_affectation_lignes de la base.
+// la ligne, sinon son bon, sinon la facture, sinon le cadre ; un partage de ligne coupé au centime, la dernière part prend le reste), comme le ferait la vue
+// v_affectation_lignes de la base.
 // Captures dans tests/e2e/captures/achatsfactures-affectation/ (non commitées), 900 px de large, la barre latérale rognée.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, ecrireDocument, attendreCalme } from './outils.js';
@@ -56,7 +58,9 @@ function factures() {
     avec('af5', { statut: 'acceptee', chantier_id: A, date_decision: '2026-12-10T09:00:00Z', decide_par: 'personne@exemple.test' }),
     avec('af6', { montant_ht: null, montant_tva: null, lignes_somme_ht: null }, { bons: [], lignes_lues: [null, null], montant_ht: null, montant_tva: null })];
 }
-const LIGNES = { af1: lignesDe('af1', 13), af2: lignesDe('af2', 13), af3: [], af4: lignesDe('af4', 13), af5: lignesDe('af5', 13), af6: lignesDe('af6', 2).map((l) => ({ ...l, montant_ht: null })) };
+// af2 : sa dernière ligne n'a pas de quantité lue (AF3b-2 : elle ne peut pas se partager).
+// af2 : sa ligne 12 a une quantité lue à 0 (« Quantité négative ou nulle »).
+const LIGNES = { af1: lignesDe('af1', 13), af2: lignesDe('af2', 13).map((l) => (l.position === 13 ? { ...l, quantite: null } : l.position === 12 ? { ...l, quantite: 0 } : l)), af3: [], af4: lignesDe('af4', 13), af5: lignesDe('af5', 13), af6: lignesDe('af6', 2).map((l) => ({ ...l, montant_ht: null })) };
 // L'agence de « Fournisseur A » (SIRET lu sur le modèle) : seulement avec l'option `agences` (sinon « Accepter » reste grisé, agence à choisir).
 const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_agence: 'Agence Nord', ville: 'Valmoran', actif: true, fusionne_dans: null });
 
@@ -84,12 +88,23 @@ async function poserFauxReseau(page, options = {}) {
       const vf = valeurFacture(f);
       const ls = faux.lignes[f.id] ?? [];
       const avecBons = (f.extraction?.bons ?? []).length > 0;
-      const rangs = ls.map((l) => {
+      const rangs = ls.flatMap((l) => {
         const el = poses(f.id).find((e) => e.niveau === 'ligne' && e.ligne_id === l.id && e.reponse !== 'comme_au_dessus');
         const eb = avecBons ? poses(f.id).find((e) => e.niveau === 'bon' && e.bon_numero === bonDe(l.position) && e.reponse !== 'comme_au_dessus') : null;
+        const base = { facture_id: f.id, rangee: 'ligne', ligne_id: l.id, position: l.position, montant_ht: l.montant_ht, quantite: l.quantite, ou_ordre: null };
+        if (el && el.reponse === 'partage') {
+          // Partage : une rangée par part ; ne fait plus la quantité de la ligne : « à choisir », partage_a_revoir.
+          const somme = el.parts.reduce((t, x) => t + Number(x.quantite), 0);
+          if (!(l.quantite > 0) || Math.abs(somme - l.quantite) > 0.001) return [{ ...base, ou: 'a_choisir', chantier_id: null, part_quantite: l.quantite, part_montant_ht: l.montant_ht, ou_vient_de: 'ligne', partage_a_revoir: true }];
+          let deja = 0;
+          return el.parts.map((x, i) => {
+            const m = l.montant_ht === null ? null : i === el.parts.length - 1 ? Math.round((l.montant_ht - deja) * 100) / 100 : Math.round(l.montant_ht * Number(x.quantite) / l.quantite * 100) / 100;
+            if (m !== null) deja += m;
+            return { ...base, ou: x.ou, chantier_id: x.chantier_id ?? null, part_quantite: Number(x.quantite), part_montant_ht: m, ou_vient_de: 'ligne', partage_a_revoir: false };
+          });
+        }
         const v = el ? { ou: el.reponse, chantier_id: el.chantier_id, vient: 'ligne' } : eb ? { ou: eb.reponse, chantier_id: eb.chantier_id, vient: 'bon' } : vf;
-        return { facture_id: f.id, rangee: 'ligne', ligne_id: l.id, position: l.position, montant_ht: l.montant_ht, quantite: l.quantite, ou: v.ou, chantier_id: v.chantier_id ?? null, part_quantite: l.quantite,
-          part_montant_ht: l.montant_ht, ou_vient_de: v.vient, ou_ordre: null, partage_a_revoir: false };
+        return [{ ...base, ou: v.ou, chantier_id: v.chantier_id ?? null, part_quantite: l.quantite, part_montant_ht: l.montant_ht, ou_vient_de: v.vient, partage_a_revoir: false }];
       });
       if (!ls.length) rangs.push({ facture_id: f.id, rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: f.montant_ht, quantite: null, ou: vf.ou, chantier_id: vf.chantier_id, part_quantite: null, part_montant_ht: f.montant_ht, ou_vient_de: vf.vient, ou_ordre: null, partage_a_revoir: false });
       return rangs;
@@ -132,21 +147,28 @@ async function poserFauxReseau(page, options = {}) {
       if (u.pathname === '/action/affecter_facture' && init.method === 'POST') {
         const f = faux.factures.find((x) => x.id === corps.facture_id);
         if (f.statut === 'refusee') return rep({ code: 'facture_refusee', message: 'Cette facture est rejetée : son affectation ne se change plus.' }, 409);
-        const ici = poses(f.id).find((e) => e.niveau === corps.niveau && (e.bon_numero ?? null) === (corps.bon_numero ?? null));
+        const ici = poses(f.id).find((e) => e.niveau === corps.niveau && (e.bon_numero ?? null) === (corps.bon_numero ?? null) && (e.ligne_id ?? null) === (corps.ligne_id ?? null));
         if ((ici?.ordre ?? null) !== (corps.ordre_vu ?? null) || (corps.niveau === 'facture' && (f.chantier_id ?? null) !== (corps.chantier_id_vu ?? null))) {
           return rep({ code: 'a_change', message: 'Cette facture vient de changer : recharge la page.' }, 409);
         }
-        if (corps.niveau === 'bon' && corps.reponse !== 'comme_au_dessus') {
+        // « Même valeur qu'au-dessus = pas d'exception » (bon et ligne) : sans choix propre, rien n'est écrit ; avec un choix propre (un partage compris), on écrit « Comme au-dessus ».
+        let ecrit = corps.reponse;
+        if (corps.niveau !== 'facture' && !['comme_au_dessus', 'partage'].includes(corps.reponse)) {
           const vf = valeurFacture(f);
+          const eb = corps.niveau === 'ligne' ? poses(f.id).find((e) => e.niveau === 'bon' && e.bon_numero === bonDe(faux.lignes[f.id].find((l) => l.id === corps.ligne_id)?.position) && e.reponse !== 'comme_au_dessus') : null;
+          const dessus = eb ? { ou: eb.reponse, chantier_id: eb.chantier_id } : vf;
           const propre = ici && ici.reponse !== 'comme_au_dessus';
-          if (vf.ou === corps.reponse && (vf.chantier_id ?? null) === (corps.chantier_id ?? null) && !propre) return rep({ ok: true, resultat: 'comme_au_dessus', ordre: ici?.ordre ?? null, reponse: 'comme_au_dessus' });
+          if (dessus.ou === corps.reponse && (dessus.chantier_id ?? null) === (corps.chantier_id ?? null)) {
+            if (!propre) return rep({ ok: true, resultat: 'comme_au_dessus', ordre: ici?.ordre ?? null, reponse: 'comme_au_dessus' });
+            ecrit = 'comme_au_dessus';
+          }
         }
         faux.ordre += 1;
-        const e = { facture_id: f.id, question: 'ou', niveau: corps.niveau, bon_numero: corps.bon_numero ?? null, ligne_id: null, ligne_position: null, ordre: faux.ordre, reponse: corps.reponse,
-          chantier_id: corps.chantier_id ?? null, parts: null, origine: 'personne' };
+        const e = { facture_id: f.id, question: 'ou', niveau: corps.niveau, bon_numero: corps.bon_numero ?? null, ligne_id: corps.ligne_id ?? null, ligne_position: corps.ligne_position ?? null, ordre: faux.ordre,
+          reponse: ecrit, chantier_id: ecrit === 'chantier' ? corps.chantier_id ?? null : null, parts: ecrit === 'partage' ? corps.parts : null, origine: 'personne' };
         faux.endroits = [...faux.endroits.filter((x) => x !== ici), e];
         sessionStorage.setItem('af3b-endroits', JSON.stringify({ endroits: faux.endroits, ordre: faux.ordre }));
-        return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: corps.reponse });
+        return rep({ ok: true, resultat: 'ecrit', ordre: faux.ordre, reponse: ecrit });
       }
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       return rep({ message: 'inconnu' }, 404);
@@ -209,9 +231,11 @@ test('AF3b.2 AF3b.3 le même tableau groupé par bon, 4 colonnes ; une case sur 
   await expect(etape(page).locator('tr[data-role="bon"]')).toHaveCount(5);
   await expect(etape(page).locator('tr[data-role="bon"]').first()).toContainText('BL n° 8812 · 02/12');
   await expect(etape(page).locator('tr[data-role="autres-lignes"]')).toHaveText('Autres lignes (sans bon)');
-  await expect(etape(page).locator('[data-role="case-ou"]')).toHaveCount(6);
+  // AF3b-2 (dessins -9a-, -9b-) : la ligne hors bon (« Autres lignes ») a toujours sa case ; les lignes des bons repliés n'en ont pas.
+  await expect(etape(page).locator('[data-role="case-ou"]')).toHaveCount(7);
   await expect(etape(page).locator('tr.etape-ligne')).toHaveCount(13);
-  await expect(etape(page).locator('tr.etape-ligne [data-role="case-ou"]')).toHaveCount(0);
+  await expect(etape(page).locator('tr.etape-ligne [data-role="case-ou"]')).toHaveCount(1);
+  await expect(etape(page).locator('tr[data-etape-cle="ligne:af1-l13"] [data-role="case-ou"]')).toHaveCount(1);
   await expect(grisDe(page, 'af1-l1')).toHaveText('à choisir');
   await expect(caseFacture(page)).toHaveAttribute('data-style', 'afaire');
   await expect(caseFacture(page)).toContainText('À choisir');
@@ -264,7 +288,9 @@ test('AF3b.5 AF3b.8 un chantier sur « Toute la facture » : bons et lignes l’
   await expect(caseFacture(page)).toHaveAttribute('data-style', 'ici');
   await expect(caseBon(page, '8812')).toHaveAttribute('data-style', 'dessus');
   await expect(caseBon(page, '8812')).toContainText('↳ chantier A');
-  await expect(grisDe(page, 'af1-l13')).toHaveText('chantier A');
+  // AF3b-2 : la ligne hors bon a sa case (dessins -9a-, -9b-), « comme au-dessus ».
+  await expect(grisDe(page, 'af1-l13').locator('[data-role="case-ou"]')).toHaveAttribute('data-style', 'dessus');
+  await expect(grisDe(page, 'af1-l13').locator('[data-role="case-ou"]')).toContainText('chantier A');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('100 % ✓');
   await page.reload();
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
@@ -311,9 +337,9 @@ test('AF3b.9 AF3b.10 le rond « Chantiers » en pourcentage du montant (99 % au 
   await capturer(page, 'AF3b-10-reste-surligne', bon, 'center');
   for (const n of ['8813', '8817', '8820', '8824']) await choisir(page, caseBon(page, n), 'Aucun chantier');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('92 %'); // la ligne hors bon (100 €) reste à choisir
-  // Elle n'a pas de bon : « Reste » surligne alors « Toute la facture ».
+  // Elle n'a pas de bon : AF3b-2, sa case est visible (« Autres lignes ») : « Reste » surligne la ligne elle-même.
   await ronds(page).locator('[data-role="reste"]').click();
-  await expect(etape(page).locator('[data-role="toute-la-facture"]')).toHaveClass(/etape-surligne/);
+  await expect(etape(page).locator('tr[data-etape-cle="ligne:af1-l13"]')).toHaveClass(/etape-surligne/);
   await choisir(page, caseFacture(page), 'Stock');
   await expect(ronds(page).locator('[data-rond="chantiers"]')).toContainText('2 · Chantiers 100 % ✓');
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveCount(0);
@@ -354,7 +380,7 @@ test('AF3b.11 le cadre « Chantier » du haut dit la destination ; plusieurs : �
 test('AF3b.12 cas vide : sans bon lisible, un seul groupe « Lignes de la facture » ; sans ligne, la phrase et « Toute la facture » seule', async ({ page }) => {
   await ouvrirFiche(page, 'af2');
   await ouvrirEtape(page);
-  await expect(etape(page).locator('tr[data-role="lignes-facture"]')).toHaveText('Lignes de la facture');
+  await expect(etape(page).locator('tr[data-role="lignes-facture"] th')).toHaveText('Lignes de la facture');
   await expect(etape(page).locator('[data-role="case-ou"]')).toHaveCount(1);
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af3'; });
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
@@ -476,4 +502,255 @@ test('AF3b.23b « Accepter » avec l’étape : la décision n’envoie plus de 
   expect(corps).toHaveLength(1);
   expect(corps[0].chantier_id ?? null).toBeNull();
   await expect(page.locator('[data-role="chantier-decide"]')).toContainText('Chantier : chantier B');
+});
+
+// ------------------------------------------------------------------ Lot 2 (AF3b-2) : ligne par ligne, partage d'une ligne en quantités, bandeau « Partage retiré · Annuler »
+const caseLigne = (page, id) => etape(page).locator(`tr[data-etape-cle="ligne:${id}"] [data-role="case-ou"]`);
+const detailler = (page, n) => etape(page).locator(`tr[data-bon="${n}"] [data-role="detailler"]`);
+const posee = (o) => ({ facture_id: 'af1', question: 'ou', bon_numero: null, ligne_id: null, ligne_position: null, chantier_id: null, parts: null, origine: 'personne', ...o });
+const PARTAGE_3_3_4 = [{ ou: 'chantier', chantier_id: '00000001-0000-4000-8000-00000000000c', quantite: 3 }, { ou: 'chantier', chantier_id: '00000002-0000-4000-8000-00000000000c', quantite: 3 }, { ou: 'stock', quantite: 4 }];
+
+test('AF3b.14 « … » (Détailler par ligne) ouvre une case par ligne de CE bon ; il devient « Replier » ; replier ne perd rien', async ({ page }) => {
+  await ouvrirFiche(page, 'af1');
+  await ouvrirEtape(page);
+  await expect(detailler(page, '8812')).toHaveText('…');
+  await expect(detailler(page, '8812')).toHaveAttribute('title', 'Détailler par ligne');
+  await expect(caseLigne(page, 'af1-l1')).toHaveCount(0);
+  await detailler(page, '8812').click();
+  for (const id of ['af1-l1', 'af1-l2', 'af1-l3']) await expect(caseLigne(page, id)).toHaveCount(1);
+  await expect(caseLigne(page, 'af1-l4')).toHaveCount(0); // les autres bons restent repliés
+  await expect(detailler(page, '8812')).toHaveText('Replier');
+  await choisir(page, caseLigne(page, 'af1-l2'), 'chantier B');
+  expect((await affectations(page)).at(-1)).toEqual({ facture_id: 'af1', question: 'ou', niveau: 'ligne', reponse: 'chantier', ordre_vu: null, ligne_id: 'af1-l2', ligne_position: 2, chantier_id: B });
+  await expect(caseLigne(page, 'af1-l2')).toHaveAttribute('data-style', 'ici');
+  await expect(caseLigne(page, 'af1-l1')).toHaveAttribute('data-style', 'afaire');
+  await capturer(page, 'AF3b-14-bon-detaille', etape(page).locator('tr[data-bon="8812"]'));
+  await detailler(page, '8812').click();
+  await expect(caseLigne(page, 'af1-l2')).toHaveCount(0);
+  await expect(grisDe(page, 'af1-l2')).toHaveText('chantier B'); // replié : rien n'est perdu
+  await expect(detailler(page, '8812')).toHaveText('…');
+});
+
+test('AF3b.15 un bon dont une ligne a son propre choix s’ouvre tout seul et dit « 1 ligne différente » ; replié, il le dit encore', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'ligne', ligne_id: 'af1-l8', ligne_position: 8, ordre: 3, reponse: 'chantier', chantier_id: A })] });
+  await ouvrirEtape(page);
+  const bon = etape(page).locator('tr[data-bon="8820"]');
+  await expect(bon.locator('[data-role="lignes-differentes"]')).toContainText('1 ligne différente');
+  await expect(caseLigne(page, 'af1-l8')).toHaveCount(1); // ouvert tout seul
+  await expect(detailler(page, '8820')).toHaveText('Replier');
+  await expect(etape(page).locator('tr[data-bon="8817"] [data-role="lignes-differentes"]')).toHaveCount(0);
+  await detailler(page, '8820').click();
+  await expect(caseLigne(page, 'af1-l8')).toHaveCount(0);
+  await expect(bon.locator('[data-role="lignes-differentes"]')).toContainText('1 ligne différente');
+  await expect(grisDe(page, 'af1-l8')).toHaveText('chantier A');
+  await capturer(page, 'AF3b-15-bon-replie-ligne-differente', bon);
+});
+
+test('AF3b.16 dernière entrée du menu d’une LIGNE : « Partager cette ligne en quantités… » (ou « Modifier le partage (N parts)… ») ; jamais sur un bon ni sur toute la facture ; sans quantité : grisée avec ⓘ', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'ligne', ligne_id: 'af1-l4', ligne_position: 4, ordre: 3, reponse: 'partage', parts: PARTAGE_3_3_4 })] });
+  await ouvrirEtape(page);
+  const menu = page.locator('[data-role="menu-case"]');
+  await caseFacture(page).click();
+  await expect(menu.locator('[data-role="partager-ligne"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await caseBon(page, '8812').click();
+  await expect(menu.locator('[data-role="partager-ligne"]')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await detailler(page, '8812').click();
+  await caseLigne(page, 'af1-l1').click();
+  await expect(menu.getByRole('option')).toHaveText(['↺ Comme au-dessus : à choisir', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D']);
+  await expect(menu.locator('[data-role="partager-ligne"]')).toHaveText('Partager cette ligne en quantités…');
+  await expect(menu.locator('[data-role="partager-ligne"]')).toBeEnabled();
+  await expect(menu).not.toContainText('null');
+  await capturer(page, 'AF3b-16-menu-ligne', etape(page).locator('tr[data-etape-cle="ligne:af1-l1"]'));
+  await page.keyboard.press('Escape');
+  await caseLigne(page, 'af1-l4').click(); // déjà partagée (bon 8813 ouvert tout seul)
+  await expect(menu.locator('[data-role="partager-ligne"]')).toHaveText('Modifier le partage (3 parts)…');
+  await page.keyboard.press('Escape');
+  // Une ligne sans quantité : l'entrée est grisée, le ⓘ dit pourquoi.
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af2'; });
+  await ouvrirEtape(page);
+  await etape(page).locator('tr[data-role="lignes-facture"] [data-role="detailler"]').click();
+  await caseLigne(page, 'af2-l13').click();
+  await expect(menu.locator('[data-role="partager-ligne"]')).toBeDisabled();
+  await expect(menu.locator('.etape-menu-partage [data-role="info"]')).toHaveAttribute('aria-label', /Pas de quantité : cette ligne ne peut pas se partager\./);
+  await page.keyboard.press('Escape');
+  // Une quantité lue à 0 : la raison est différente.
+  await caseLigne(page, 'af2-l12').click();
+  await expect(menu.locator('[data-role="partager-ligne"]')).toBeDisabled();
+  await expect(menu.locator('.etape-menu-partage [data-role="info"]')).toHaveAttribute('aria-label', /Quantité négative ou nulle : cette ligne ne peut pas se partager\./);
+  expect(await affectations(page)).toEqual([]);
+});
+
+test('AF3b.17 AF3b.18 la fenêtre de partage : 2 parts, la dernière suit le reste, 3 + 3 + 4, contrôles, ne se ferme que par ses boutons ; les parts s’affichent en retrait (30 €, 30 €, 40 €)', async ({ page }) => {
+  await ouvrirFiche(page, 'af1');
+  await ouvrirEtape(page);
+  await choisir(page, caseFacture(page), 'chantier A');
+  await detailler(page, '8812').click();
+  await caseLigne(page, 'af1-l1').click();
+  await page.locator('[data-role="menu-case"] [data-role="partager-ligne"]').click();
+  const fenetre = page.getByRole('dialog', { name: 'Partager « Sac de mortier 25 kg » en quantités' });
+  await expect(fenetre).toBeVisible();
+  const qte = fenetre.locator('[data-role="quantite-part"]');
+  const ou = fenetre.locator('[data-role="destination-part"]');
+  const valider = fenetre.locator('[data-action="valider-partage"]');
+  await expect(qte).toHaveCount(2);
+  await expect(qte.nth(0)).toHaveValue('5');
+  await expect(qte.nth(1)).toHaveValue('5');
+  await expect(ou.nth(0)).toHaveValue(`chantier:${A}`); // la destination actuelle de la ligne
+  await expect(fenetre.locator('[data-role="le-reste"]').nth(1)).toHaveText('= le reste');
+  await expect(valider).toBeDisabled(); // la 2e part n'a pas de destination
+  await expect(fenetre.locator('[data-role="raison-partage"]')).toHaveText('Choisis où va chaque part.');
+  // Le menu des parts : Aucun chantier, Stock, chantiers (pas de partage dans un partage).
+  expect(await ou.nth(1).locator('option').allInnerTexts()).toEqual(['À choisir', 'Aucun chantier', 'Stock', 'chantier A', 'chantier B', 'chantier C', 'chantier D']);
+  await qte.nth(0).fill('3');
+  await expect(qte.nth(1)).toHaveValue('7');
+  await fenetre.locator('[data-action="ajouter-part"]').click();
+  await expect(qte).toHaveCount(3);
+  await expect(qte.nth(1)).toHaveValue('3');
+  await expect(qte.nth(2)).toHaveValue('4');
+  await ou.nth(1).selectOption(`chantier:${B}`);
+  await ou.nth(2).selectOption(`chantier:${B}`);
+  await expect(valider).toBeDisabled();
+  await expect(fenetre.locator('[data-role="raison-partage"]')).toHaveText(/Deux parts vont au même endroit/);
+  await ou.nth(2).selectOption('stock');
+  await expect(fenetre.locator('[data-role="total-partage"]')).toHaveText('Total : 10 sur 10 u ✓');
+  await expect(valider).toBeEnabled();
+  // Une part à 0, un total faux, une quantité à virgule.
+  await qte.nth(2).fill('0');
+  await expect(valider).toBeDisabled();
+  await expect(fenetre.locator('[data-role="raison-partage"]')).toHaveText('Chaque part doit être plus grande que 0.');
+  await qte.nth(2).fill('3,5');
+  await expect(fenetre.locator('[data-role="total-partage"]')).toHaveText('Total : 9,5 sur 10 u');
+  await expect(fenetre.locator('[data-role="raison-partage"]')).toHaveText('Il manque 0,5 u pour arriver à 10 u.');
+  await qte.nth(2).fill('4');
+  await expect(valider).toBeEnabled();
+  // Ni Échap ni un clic à côté ne la ferment ; pas de croix.
+  await page.keyboard.press('Escape');
+  await page.mouse.click(5, 5);
+  await expect(fenetre).toBeVisible();
+  await expect(fenetre.getByRole('button', { name: 'Fermer' })).toBeHidden();
+  await capturer(page, 'AF3b-17-fenetre-partage');
+  await valider.click();
+  await expect(fenetre).toHaveCount(0);
+  expect((await affectations(page)).at(-1)).toEqual({ facture_id: 'af1', question: 'ou', niveau: 'ligne', reponse: 'partage', ordre_vu: null, ligne_id: 'af1-l1', ligne_position: 1,
+    parts: [{ ou: 'chantier', chantier_id: A, quantite: 3 }, { ou: 'chantier', chantier_id: B, quantite: 3 }, { ou: 'stock', quantite: 4 }] });
+  // AF3b.18 : les parts en retrait, quantité, montant de la part (lu dans la vue), destination.
+  const parts = etape(page).locator('tr[data-role="part-ligne"][data-ligne-id="af1-l1"]');
+  await expect(parts).toHaveCount(3);
+  await expect(parts.nth(0)).toContainText('↳ une part');
+  await expect(parts.locator('td:nth-child(2)')).toHaveText(['3 u', '3 u', '4 u']);
+  await expect(parts.locator('td:nth-child(3)')).toHaveText(['30,00 €', '30,00 €', '40,00 €']);
+  await expect(parts.locator('td:nth-child(4)')).toHaveText(['chantier A', 'chantier B', 'Stock']);
+  await expect(caseLigne(page, 'af1-l1')).toHaveText(/3 parts/);
+  const retrait = await parts.nth(0).locator('.etape-part-ou').evaluate((el) => getComputedStyle(el).marginInlineStart);
+  expect(retrait).toBe('28px');
+  await capturer(page, 'AF3b-18-parts-en-retrait', etape(page).locator('tr[data-bon="8812"]'));
+  // « Annuler » de la fenêtre ne change rien.
+  await caseLigne(page, 'af1-l1').click();
+  await page.locator('[data-role="menu-case"] [data-role="partager-ligne"]').click();
+  await expect(page.getByRole('dialog').locator('[data-role="quantite-part"]')).toHaveCount(3); // « Modifier » rouvre les parts posées
+  const n = (await affectations(page)).length;
+  await page.getByRole('dialog').locator('[data-action="annuler-partage-fenetre"]').click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect((await affectations(page)).length).toBe(n);
+});
+
+test('AF3b.19 une seule valeur sur une ligne partagée retire le partage : bandeau « Partage retiré · Annuler » ; « Annuler » le remet ; il part au geste suivant et après 6 secondes', async ({ page }) => {
+  await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'ligne', ligne_id: 'af1-l1', ligne_position: 1, ordre: 3, reponse: 'partage', parts: PARTAGE_3_3_4 })] });
+  await ouvrirEtape(page);
+  await expect(etape(page).locator('tr[data-role="part-ligne"]')).toHaveCount(3);
+  await choisir(page, caseLigne(page, 'af1-l1'), 'Stock');
+  const bandeau = page.locator('[data-role="bandeau-partage"]');
+  await expect(bandeau).toContainText('Partage retiré · Ligne « Sac de mortier 25 kg »');
+  await expect(etape(page).locator('tr[data-role="part-ligne"]')).toHaveCount(0);
+  await expect(caseLigne(page, 'af1-l1')).toContainText('Stock');
+  await capturer(page, 'AF3b-19-bandeau-annuler');
+  await bandeau.locator('[data-action="annuler-retrait-partage"]').click();
+  await expect(bandeau).toHaveCount(0);
+  await expect(etape(page).locator('tr[data-role="part-ligne"]')).toHaveCount(3);
+  expect((await affectations(page)).at(-1)).toMatchObject({ niveau: 'ligne', ligne_id: 'af1-l1', reponse: 'partage', parts: PARTAGE_3_3_4 });
+  // « ↺ Comme au-dessus » retire aussi le partage ; le geste suivant fait partir le bandeau (un seul niveau).
+  await caseLigne(page, 'af1-l1').click();
+  await page.locator('[data-role="menu-case"] [data-role="entree-comme_au_dessus"]').click();
+  await expect(bandeau).toBeVisible();
+  await choisir(page, caseBon(page, '8813'), 'chantier C');
+  await expect(bandeau).toHaveCount(0);
+  // Il part tout seul après 6 secondes.
+  await choisir(page, caseLigne(page, 'af1-l1'), 'chantier D');
+  await caseLigne(page, 'af1-l1').click();
+  await page.locator('[data-role="menu-case"] [data-role="partager-ligne"]').click();
+  const fenetre = page.getByRole('dialog');
+  await fenetre.locator('[data-role="destination-part"]').nth(1).selectOption('stock');
+  await fenetre.locator('[data-action="valider-partage"]').click();
+  await choisir(page, caseLigne(page, 'af1-l1'), 'Aucun chantier');
+  await expect(bandeau).toBeVisible();
+  await page.waitForTimeout(4000);
+  await expect(bandeau).toBeVisible(); // encore là après 4 secondes
+  // Un menu ouvert avant l'échéance reste ouvert quand le bandeau part (pas de nouveau dessin).
+  await caseBon(page, '8817').click();
+  const menu = page.locator('[data-role="menu-case"]');
+  await expect(menu).toBeVisible();
+  await expect(bandeau).toHaveCount(0, { timeout: 5000 });
+  await expect(menu).toBeVisible();
+});
+
+test('AF3b.17c deux personnes : la ligne change pendant que la fenêtre de partage est ouverte ; elle reste ouverte avec la phrase de la porte, la saisie gardée ; le second clic enregistre', async ({ page }) => {
+  await ouvrirFiche(page, 'af1');
+  await ouvrirEtape(page);
+  await detailler(page, '8812').click();
+  await caseLigne(page, 'af1-l1').click();
+  await page.locator('[data-role="menu-case"] [data-role="partager-ligne"]').click();
+  const fenetre = page.getByRole('dialog');
+  const qte = fenetre.locator('[data-role="quantite-part"]');
+  const ou = fenetre.locator('[data-role="destination-part"]');
+  await qte.nth(0).fill('3');
+  await fenetre.locator('[data-action="ajouter-part"]').click();
+  await ou.nth(0).selectOption(`chantier:${A}`);
+  await ou.nth(1).selectOption(`chantier:${B}`);
+  await ou.nth(2).selectOption('stock');
+  // Quelqu'un d'autre pose « Stock » sur cette ligne pendant que la fenêtre est ouverte.
+  await page.evaluate(() => { window.__faux.endroits.push({ facture_id: 'af1', question: 'ou', niveau: 'ligne', bon_numero: null, ligne_id: 'af1-l1', ligne_position: 1, ordre: 500, reponse: 'stock', chantier_id: null, parts: null, origine: 'personne' }); });
+  await fenetre.locator('[data-action="valider-partage"]').click();
+  await expect(fenetre).toBeVisible();
+  await expect(fenetre.locator('[data-erreur="fenetre"]')).toHaveText('Cette facture vient de changer : recharge la page.');
+  await expect(qte).toHaveCount(3);
+  await expect(qte.nth(0)).toHaveValue('3');
+  await expect(qte.nth(2)).toHaveValue('4');
+  await expect(fenetre.locator('[data-action="annuler-partage-fenetre"]')).toBeEnabled();
+  expect(await page.evaluate(() => window.__faux.endroits.filter((e) => e.ligne_id === 'af1-l1').map((e) => e.reponse))).toEqual(['stock']);
+  // L'étape s'est relue : le second clic part avec le bon ordre et enregistre le partage.
+  await fenetre.locator('[data-action="valider-partage"]').click();
+  await expect(fenetre).toHaveCount(0);
+  expect((await affectations(page)).at(-1)).toMatchObject({ niveau: 'ligne', ligne_id: 'af1-l1', reponse: 'partage', ordre_vu: 500 });
+  await expect(etape(page).locator('tr[data-role="part-ligne"][data-ligne-id="af1-l1"]')).toHaveCount(3);
+});
+
+test('AF3b.20 un partage qui ne fait plus la quantité : « à choisir » avec « – ⓘ », compté dans « Reste »', async ({ page }) => {
+  // 3 + 3 + 2 = 8 sur une ligne de 10 : la vue dit partage_a_revoir.
+  const faux = PARTAGE_3_3_4.map((p, i) => (i === 2 ? { ...p, quantite: 2 } : p));
+  await ouvrirFiche(page, 'af1', { endroits: [posee({ niveau: 'facture', ordre: 2, reponse: 'stock' }), posee({ niveau: 'ligne', ligne_id: 'af1-l1', ligne_position: 1, ordre: 3, reponse: 'partage', parts: faux })] });
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
+  await ouvrirEtape(page);
+  await expect(caseLigne(page, 'af1-l1')).toHaveAttribute('data-style', 'afaire');
+  await expect(caseLigne(page, 'af1-l1')).toContainText('À choisir');
+  const info = etape(page).locator('tr[data-etape-cle="ligne:af1-l1"] [data-role="donnee-manquante"] [data-role="info"]');
+  await expect(info).toHaveAttribute('aria-label', /La quantité de cette ligne a changé : son partage est à refaire\./);
+  await capturer(page, 'AF3b-20-partage-a-revoir', etape(page).locator('tr[data-bon="8812"]'));
+  // Replié : le texte gris du Lot 1 (« à choisir » + « – ⓘ »).
+  await detailler(page, '8812').click();
+  await expect(grisDe(page, 'af1-l1')).toContainText('à choisir');
+  await expect(grisDe(page, 'af1-l1').locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  // « Modifier le partage » rouvre les parts posées ; la dernière suit le reste (4).
+  await detailler(page, '8812').click();
+  await caseLigne(page, 'af1-l1').click();
+  await expect(page.locator('[data-role="menu-case"] [data-role="partager-ligne"]')).toHaveText('Modifier le partage (3 parts)…');
+  await page.locator('[data-role="menu-case"] [data-role="partager-ligne"]').click();
+  await expect(page.getByRole('dialog').locator('[data-role="quantite-part"]').nth(2)).toHaveValue('4');
+  await page.getByRole('dialog').locator('[data-action="annuler-partage-fenetre"]').click();
+  // Retirer un partage déjà à refaire : le bandeau le dit, sans « Annuler » (on ne remet pas un partage faux).
+  await choisir(page, caseLigne(page, 'af1-l1'), 'chantier A');
+  const bandeau = page.locator('[data-role="bandeau-partage"]');
+  await expect(bandeau).toContainText('Partage retiré');
+  await expect(bandeau.locator('[data-action="annuler-retrait-partage"]')).toHaveCount(0);
 });

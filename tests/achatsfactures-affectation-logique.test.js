@@ -4,8 +4,10 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { endroitsOu, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
-  libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, caseDeLaLigne } from '../js/modules/achatsfactures/affectation-logique.js';
-import { MOTS_ETAPE, MESSAGES_AFFECTATION, MOTS_OU, phraseReste, phraseChoixPlusBas, phraseChoixARevoir } from '../js/modules/achatsfactures/affectation-mots.js';
+  libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, caseDeLaLigne, ligneDifferente, lignesDifferentes, cleGroupe, groupeOuvert,
+  etatCaseLigne, cibleReste, lireQuantite, codeDestination, remplirDerniere, partsDeDepart, ajouterPart, retirerPart, verifierPartage, partsPourLaPorte } from '../js/modules/achatsfactures/affectation-logique.js';
+import { MOTS_ETAPE, MESSAGES_AFFECTATION, MOTS_OU, phraseReste, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage, phraseTitrePartage,
+  phraseTotalPartage, phraseManquePartage, phraseTropPartage, phraseBandeauPartage } from '../js/modules/achatsfactures/affectation-mots.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
 const A = 'aaaaaaaa-0000-4000-8000-00000000000a';
@@ -109,8 +111,10 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
   });
 
   test('AF3b.22 aucun mot interdit, aucun prénom (liste de prénoms courants) dans les fichiers neufs de l’étape ; aucun calcul d’héritage ; les mots viennent de affectation-mots.js', () => {
-    const fichiers = ['js/modules/achatsfactures/affectation-etape.js', 'js/modules/achatsfactures/affectation-logique.js', 'js/modules/achatsfactures/affectation-donnees.js'];
-    const interdits = [/\bValider\b/, /\bAccepter\b/, /acceptée/i, /à valider/i, /\bRefuser\b/, /refusée/, /\bArchiver\b/, /\bArchives\b/, /Archivées/, /Kanban/, /Nouvelles factures/, /\bFrais\b/, /\bCharge\b/,
+    const fichiers = ['js/modules/achatsfactures/affectation-etape.js', 'js/modules/achatsfactures/affectation-logique.js', 'js/modules/achatsfactures/affectation-donnees.js',
+      'js/modules/achatsfactures/affectation-partage.js'];
+    // AF3b-2 : « Valider le partage » est le bouton de la fenêtre de partage (critère AF3b.17, dessin -4a-) ; tout autre « Valider » reste interdit (« ✓ Valider » : AF5).
+    const interdits = [/\bValider\b(?! le partage)/, /✓ Valider/, /\bAccepter\b/, /acceptée/i, /à valider/i, /\bRefuser\b/, /refusée/, /\bArchiver\b/, /\bArchives\b/, /Archivées/, /Kanban/, /Nouvelles factures/, /\bFrais\b/, /\bCharge\b/,
       /Frais généraux/i, /Pas de chantier/i, /Sans chantier/i, /à relier/i, /héritée du dessus/i, /exceptions gardées/i, /rien ne reste/i, /✨/, /\bCRM\b/, /Matériaux/, /Pas des articles/];
     for (const f of fichiers) {
       const texte = lire(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
@@ -165,5 +169,109 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     assert.equal(corpsAffectation({ factureId: 'f1', niveau: 'bon', bonNumero: ' 8812 ', reponse: 'stock' }).bon_numero, '8812');
     assert.equal(endroitsOu([{ question: 'ou', niveau: 'bon', bon_numero: '8812 ', reponse: 'stock' }]).bons.get('8812').reponse, 'stock');
     assert.deepEqual(choixPlusBas([{ question: 'ou', niveau: 'bon', bon_numero: ' 8812', reponse: 'stock' }]), ['bon:8812']);
+  });
+
+  // ---------------------------------------------------------------- Lot 2 (AF3b-2)
+  test('AF3b.14 AF3b.15 une ligne différente (choix propre ou partage, ligne présente) ; un bon s’ouvre tout seul s’il en a, sinon le choix de la personne ; « Autres lignes » toujours ouvert', () => {
+    assert.equal(ligneDifferente({ reponse: 'chantier' }), true);
+    assert.equal(ligneDifferente({ reponse: 'partage' }), true);
+    assert.equal(ligneDifferente({ reponse: 'comme_au_dessus' }), false);
+    assert.equal(ligneDifferente({ reponse: 'stock', endroit_existe: false }), false);
+    assert.equal(ligneDifferente(null), false);
+    const g = { type: 'bon', numero: ' 8812 ', lignes: [{ l: { id: 'l1' } }, { l: { id: 'l2' } }, { l: { id: 'l3' } }] };
+    const poses = endroitsOu([{ question: 'ou', niveau: 'ligne', ligne_id: 'l2', reponse: 'stock' }, { question: 'ou', niveau: 'ligne', ligne_id: 'l3', reponse: 'comme_au_dessus' }]).lignes;
+    assert.equal(lignesDifferentes(g, poses), 1);
+    assert.equal(cleGroupe(g), 'bon:8812');
+    assert.equal(groupeOuvert(g, 1, new Map()), true);
+    assert.equal(groupeOuvert(g, 0, new Map()), false);
+    assert.equal(groupeOuvert(g, 1, new Map([['bon:8812', false]])), false); // replié par la personne : rien n'est perdu, l'en-tête le dit
+    assert.equal(groupeOuvert({ type: 'autres', lignes: [] }, 0, new Map([['autres', false]])), true);
+    assert.equal(groupeOuvert({ type: 'toutes', lignes: [] }, 0, new Map([['toutes', true]])), true);
+    assert.equal(phraseLignesDifferentes(1), '1 ligne différente');
+    assert.equal(phraseLignesDifferentes(3), '3 lignes différentes');
+    assert.equal(phraseLignesDifferentes(0), '');
+  });
+
+  test('AF3b.16 AF3b.20 la case d’une ligne : choisie ici, « N parts », « À choisir » si le partage est à refaire, sinon la valeur LUE dans la vue (comme au-dessus / à faire)', () => {
+    const vA = { reponse: 'chantier', chantier_id: A };
+    assert.deepEqual(etatCaseLigne(null, [rang({ ou: 'chantier', chantier_id: A, ou_vient_de: 'bon' })], vA), { reponse: 'chantier', chantier_id: A, style: 'dessus', propre: false, nbParts: 0, aRevoir: false });
+    assert.equal(etatCaseLigne({ reponse: 'comme_au_dessus' }, [rang({ ou: 'a_choisir' })], vA).style, 'afaire');
+    assert.deepEqual(etatCaseLigne({ reponse: 'stock' }, [rang({ ou: 'stock', ou_vient_de: 'ligne' })], vA), { reponse: 'stock', chantier_id: null, style: 'ici', propre: true, nbParts: 0, aRevoir: false });
+    const partage = { reponse: 'partage', parts: [{ ou: 'stock', quantite: 3 }, { ou: 'aucun', quantite: 7 }] };
+    assert.deepEqual(etatCaseLigne(partage, [rang({ ou: 'stock' }), rang({ ou: 'aucun' })], vA), { reponse: 'partage', chantier_id: null, style: 'ici', propre: true, nbParts: 2, aRevoir: false });
+    assert.deepEqual(etatCaseLigne(partage, [rang({ ou: 'a_choisir', partage_a_revoir: true })], vA), { reponse: 'partage', chantier_id: null, style: 'afaire', propre: true, nbParts: 2, aRevoir: true });
+    assert.equal(etatCaseLigne(null, [], vA).style, 'dessus'); // sans rangée : la valeur du dessus
+    assert.equal(entreesFixes('ligne')[0], 'comme_au_dessus');
+    assert.equal(phraseParts(3), '3 parts');
+    assert.equal(phraseModifierPartage(3), 'Modifier le partage (3 parts)…');
+    assert.equal(MOTS_ETAPE.partager, 'Partager cette ligne en quantités…');
+    assert.equal(MOTS_ETAPE.partageSansQuantite, 'Pas de quantité : cette ligne ne peut pas se partager.');
+    assert.equal(MOTS_ETAPE.partageQuantiteNulle, 'Quantité négative ou nulle : cette ligne ne peut pas se partager.');
+    assert.equal(MOTS_ETAPE.partageARevoir, 'La quantité de cette ligne a changé : son partage est à refaire.');
+  });
+
+  test('AF3b.17 la fenêtre : 2 parts au départ (la moitié arrondie en dessous sur la destination actuelle), la dernière suit le reste, 10 = 3 + 3 + 4, contrôles dans l’ordre', () => {
+    const permises = ['aucun', 'stock', `chantier:${A}`, `chantier:${B}`];
+    let p = partsDeDepart({ quantite: 10, destination: `chantier:${A}`, permises });
+    assert.deepEqual(p.map((x) => [x.quantite, x.destination]), [[5, `chantier:${A}`], [5, '']]);
+    assert.deepEqual(partsDeDepart({ quantite: 7, destination: 'chantier:ferme', permises }).map((x) => [x.quantite, x.destination]), [[3, ''], [4, '']]);
+    assert.deepEqual(partsDeDepart({ quantite: 1.5 }).map((x) => x.quantite), [0.75, 0.75]);
+    p[0] = { ...p[0], quantite: 3 };
+    p = remplirDerniere(p, 10);
+    assert.equal(p[1].quantite, 7);
+    p = ajouterPart(p, 10);
+    assert.deepEqual(p.map((x) => x.quantite), [3, 3, 4]);
+    assert.equal(p[2].touchee, false);
+    assert.deepEqual(verifierPartage(p, 10).raison, 'partSansDestination');
+    p = p.map((x, i) => ({ ...x, destination: [`chantier:${A}`, `chantier:${B}`, `chantier:${B}`][i] }));
+    assert.equal(verifierPartage(p, 10).raison, 'partEnDouble');
+    p[2] = { ...p[2], destination: 'stock' };
+    assert.deepEqual(verifierPartage(p, 10), { somme: 10, ok: true, raison: null });
+    assert.equal(verifierPartage([{ ...p[0], quantite: 0 }, p[1], p[2]], 10).raison, 'partNulle');
+    assert.deepEqual(verifierPartage([p[0], p[1], { ...p[2], quantite: 3.5 }], 10).raison, { manque: 0.5 });
+    assert.deepEqual(verifierPartage([p[0], p[1], { ...p[2], quantite: 5 }], 10).raison, { trop: 1 });
+    assert.equal(verifierPartage([p[0]], 10).raison, 'partUneSeule');
+    assert.deepEqual(partsPourLaPorte(p), [{ ou: 'chantier', chantier_id: A, quantite: 3 }, { ou: 'chantier', chantier_id: B, quantite: 3 }, { ou: 'stock', quantite: 4 }]);
+    // Retirer une part : la nouvelle dernière suit le reste ; « Modifier » : les parts posées, la dernière suit le reste.
+    assert.deepEqual(retirerPart(p, 1, 10).map((x) => x.quantite), [3, 7]);
+    assert.deepEqual(partsDeDepart({ quantite: 10, partsPosees: [{ ou: 'stock', quantite: 3 }, { ou: 'aucun', quantite: 3 }, { ou: 'chantier', chantier_id: A, quantite: 2 }], permises })
+      .map((x) => [x.quantite, x.destination]), [[3, 'stock'], [3, 'aucun'], [4, `chantier:${A}`]]);
+    // Les quantités à virgule.
+    assert.equal(lireQuantite('2,5'), 2.5);
+    assert.equal(lireQuantite(' 4 '), 4);
+    assert.equal(lireQuantite(''), null);
+    assert.equal(lireQuantite('abc'), null);
+    assert.equal(codeDestination('chantier', A), `chantier:${A}`);
+    assert.equal(codeDestination('a_choisir', null), '');
+    assert.equal(phraseTitrePartage('Sac de mortier 25 kg'), 'Partager « Sac de mortier 25 kg » en quantités');
+    assert.equal(phraseTotalPartage('10', '10', 'sacs', true), 'Total : 10 sur 10 sacs ✓');
+    assert.equal(phraseManquePartage('0,5', '10', 'u'), 'Il manque 0,5 u pour arriver à 10 u.');
+    assert.equal(phraseTropPartage('1', '10', 'u'), 'Il y a 1 u en trop : le total doit faire 10 u.');
+    assert.equal(MOTS_ETAPE.validerPartage, 'Valider le partage');
+  });
+
+  test('AF3b.17b le corps d’un geste sur une ligne : `ligne_id`, `ligne_position` (entier positif seulement), `parts` pour un partage ; jamais de chantier_id_vu', () => {
+    const parts = [{ ou: 'stock', quantite: 3 }, { ou: 'aucun', quantite: 7 }];
+    assert.deepEqual(corpsAffectation({ factureId: 'f1', niveau: 'ligne', ligneId: 'l1', lignePosition: 4, reponse: 'partage', parts, ordreVu: 9, chantierIdVu: A }),
+      { facture_id: 'f1', question: 'ou', niveau: 'ligne', reponse: 'partage', ordre_vu: 9, ligne_id: 'l1', ligne_position: 4, parts });
+    assert.equal('ligne_position' in corpsAffectation({ factureId: 'f1', niveau: 'ligne', ligneId: 'l1', lignePosition: null, reponse: 'stock' }), false);
+    assert.deepEqual(corpsAffectation({ factureId: 'f1', niveau: 'ligne', ligneId: 'l1', lignePosition: '2', reponse: 'chantier', chantierId: B }).ligne_position, 2);
+  });
+
+  test('AF3b.10c « Reste » surligne la ligne si son groupe montre ses cases, sinon la case de son bon replié, sinon « Toute la facture »', () => {
+    const lignes = [1, 2, 3].map((p) => ({ id: `l${p}`, position: p }));
+    const g = groupesEtape(lignes, [{ numero: '8812', premiere_ligne: 1, derniere_ligne: 2 }]);
+    assert.equal(cibleReste(g, 'l2', () => false), 'bon:8812');
+    assert.equal(cibleReste(g, 'l2', () => true), 'ligne:l2');
+    assert.equal(cibleReste(g, 'l3', (x) => x.type === 'autres'), 'ligne:l3');
+    assert.equal(cibleReste(groupesEtape(lignes, []), 'l1', () => false), 'facture');
+  });
+
+  test('AF3b.19 le bandeau : « Partage retiré · Ligne « … » » (les mots viennent de affectation-mots.js)', () => {
+    assert.equal(phraseBandeauPartage('Sac de mortier 25 kg'), 'Partage retiré · Ligne « Sac de mortier 25 kg »');
+    assert.equal(MOTS_ETAPE.annuler, 'Annuler');
+    // Une ligne sans désignation a son propre mot (jamais « ↳ une part »).
+    assert.equal(MOTS_ETAPE.ligneSansNom, 'ligne sans désignation');
+    assert.equal(phraseBandeauPartage(MOTS_ETAPE.ligneSansNom), 'Partage retiré · Ligne « ligne sans désignation »');
   });
 });

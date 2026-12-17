@@ -336,6 +336,32 @@ button.etape-rond { cursor: pointer; }
 .etape-menu-libelle { display: block; }
 .etape-menu-sous-titre { display: block; color: var(--texte2); font-size: var(--fs-micro); }
 .etape-destination .etape-reprise { display: block; }
+/* AF3b-2 (16/12/2026) : ligne par ligne (« … » / « Replier »), parts en retrait, fenêtre de partage, bandeau « Partage retiré · Annuler ». Couleurs du thème seulement. */
+.etape-ou-bon { display: inline-flex; align-items: center; gap: var(--esp-2); flex-wrap: nowrap; max-width: 100%; }
+.etape-detail { white-space: nowrap; }
+.etape-diff { font-weight: var(--poids-moyen); }
+.tableau-etape .etape-ligne-case .etape-ou .etape-ou-ligne { display: inline-flex; align-items: center; gap: var(--esp-1); margin-inline-start: 14px; }
+.tableau-etape .etape-part-rang td { padding-block: 2px; }
+.tableau-etape .etape-part-rang td:first-child { padding-inline-start: calc(var(--esp-5) + 28px); color: var(--texte2); font-size: var(--fs-menu); }
+.tableau-etape .etape-part-rang .etape-part-ou { display: inline-block; margin-inline-start: 28px; }
+.tableau-etape .etape-part-rang td.montant { color: var(--texte2); font-size: var(--fs-menu); }
+.etape-menu-pied { display: flex; flex-direction: column; }
+.etape-menu-partage { display: flex; align-items: center; gap: var(--esp-1); }
+.etape-menu-partage .etape-menu-entree { flex: 1; }
+.etape-menu-entree:disabled { color: var(--texte2); cursor: not-allowed; }
+.etape-fenetre-partage .dialogue-tete .bouton-icone { display: none; } /* la fenêtre se ferme seulement par « Valider le partage » ou « Annuler » */
+.etape-partage-parts { display: flex; flex-direction: column; gap: var(--esp-2); }
+.etape-partage-part { display: grid; grid-template-columns: 4em 6em auto minmax(10em, 1fr) auto 6em; align-items: center; gap: var(--esp-2); }
+.etape-partage-qte { text-align: end; font-variant-numeric: tabular-nums; }
+.etape-partage-unite { color: var(--texte2); }
+.etape-partage-retirer { min-width: 0; padding: 0 var(--esp-2); }
+.etape-partage-total { margin: 0; padding: var(--esp-2) var(--esp-3); border: 1px solid var(--bordure); border-radius: var(--rayon); font-variant-numeric: tabular-nums; }
+.etape-partage-total.juste { border-color: var(--succes); background: color-mix(in srgb, var(--succes) 12%, transparent); }
+.etape-partage-raison { margin: 0; }
+.etape-bandeau { position: fixed; z-index: 90; bottom: 20px; left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; gap: var(--esp-4); max-width: calc(100vw - 32px);
+  padding: var(--esp-3) var(--esp-5); border: 1px solid var(--bordure-forte); border-radius: 999px; background: var(--panneau); color: var(--texte); box-shadow: var(--ombre); font-size: var(--fs-menu); }
+.etape-bandeau-annuler { padding: 2px var(--esp-4); border: 1px solid var(--attention); border-radius: 999px; background: none; color: var(--texte); font: inherit; font-weight: var(--poids-moyen); cursor: pointer; }
+.etape-bandeau-annuler:disabled { cursor: not-allowed; opacity: .6; }
 /* Spec 10, PR 10c : fenêtre « Rejeter la facture » (fenetre-rejet.js). Cases : `.case` commune ; avertissements : le cadre `.corr-attention` des corrections. */
 .dialogue-rejet .rejet-motifs { border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--esp-1); }
 .dialogue-rejet .rejet-motifs legend { padding: 0; margin-bottom: var(--esp-3); }
