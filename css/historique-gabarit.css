@@ -1,0 +1,22 @@
+/* Gabarit « Historique » commun (H1, 17/12/2026 ; js/os/historique-gabarit.js). Chargé au premier affichage par le gabarit lui-même (index.html inchangé).
+   Peu de règles : compteur à côté du titre, ligne grise du jour, canal en petit sous l'e-mail, pastille « défait », colonne d'action étroite à droite.
+   Couleurs : seulement les variables de css/tokens.css (lisibles en clair ET en sombre). Ordinateur seulement : aucune règle pour le téléphone. */
+.historique-tete > div:first-child { display: flex; align-items: baseline; gap: var(--esp-4); flex-wrap: wrap; }
+.historique-compteur { color: var(--texte2); font-size: var(--fs-texte); }
+.historique-dates { display: inline-flex; align-items: flex-end; gap: var(--esp-3); }
+.historique-dates[hidden] { display: none; }
+.historique-aide-dates { margin: 0; }
+.historique-aide-dates[hidden] { display: none; }
+
+.tableau-historique { width: 100%; }
+.tableau-historique td { vertical-align: top; }
+.tableau-historique .historique-jour th { padding: var(--esp-3) var(--esp-5); background: var(--survol); color: var(--texte); font-weight: var(--poids-moyen); text-align: left; text-transform: none; letter-spacing: 0; }
+.tableau-historique .historique-quand { white-space: nowrap; }
+.historique-canal, .historique-details { color: var(--texte2); font-size: var(--fs-petit); }
+.historique-nom { font-weight: var(--poids-moyen); }
+.historique-lien { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--poids-moyen); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.historique-lien:hover { color: var(--accent-trait); }
+.historique-defait { display: inline-block; margin-left: var(--esp-2); padding: 0 var(--esp-3); border-radius: 999px; background: var(--survol); color: var(--texte2); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
+.tableau-historique .historique-action { width: 1%; white-space: nowrap; text-align: right; }
+.historique-vide { border: 1px dashed var(--bordure-forte); border-radius: var(--rayon-carte); }
+.historique-pied { margin-top: var(--esp-4); }

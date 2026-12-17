@@ -201,6 +201,36 @@ try {
     assert.equal(e.regle_le, '2026-12-11');
     assert.equal(e.moyen, 'cheque');
   });
+  // H1 (17/12/2026) : l'écran « Historique ». La règle « défaisable » de la porte globale = celle de la base (083) : une date lue posée par la routine APRÈS un paiement ne l'empêche pas
+  // d'être défait ; un changement plus ancien de la même ligne sort « plus_recent » et la base le refuse.
+  await verifier('H1-5 porte globale : regler suivi d\'une date lue de la routine reste défaisable (la base l\'accepte) ; un changement plus ancien sort plus_recent (la base le refuse)', async () => {
+    const n = await A('tresorerie_ajouter_ligne', { societe: { nom: 'Société H', sens: 'fournisseur' }, numero: 'F-H1', date_piece: '2026-12-01', montant: 10000, date_echeance: '2026-12-31' });
+    await A('tresorerie_marquer_urgent', { ligne_id: n.id, urgent: true });
+    await A('tresorerie_regler', { echeance_id: n.echeance_id, date: '2026-12-10', moyen: 'virement' });
+    // La routine pose une date lue (insertion directe du propriétaire, comme outils/base/tester-pont.mjs) : une entrée plus récente que le paiement.
+    await admin.query("select set_config('app.espace_id', 'esp-a', false)");
+    await admin.query("insert into public.tresorerie_historique (ligne_id, echeance_id, action, qui, quand, apres) values ($1, $2, 'date_lue', 'base', now(), '{\"date_lue\": \"2026-12-31\"}'::jsonb)", [n.id, n.echeance_id]);
+    const jour = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date());
+    const g = await A('tresorerie_lire_historique_global', { du: jour, au: jour, limite: 200 });
+    const deLaLigne = g.entrees.filter((x) => x.ligne_id === n.id);
+    assert.deepEqual(deLaLigne.map((x) => x.action).slice(0, 3), ['date_lue', 'regler', 'urgent']);
+    const regler = deLaLigne.find((x) => x.action === 'regler');
+    const urgent = deLaLigne.find((x) => x.action === 'urgent');
+    assert.deepEqual([regler.defaisable, regler.raison], [true, null]);
+    assert.deepEqual([urgent.defaisable, urgent.raison], [false, 'plus_recent']);
+    assert.equal(regler.societe, 'Société H');
+    assert.equal(regler.montant, 10000);
+    assert.ok(regler.echeance_ouvrir);
+    await assert.rejects(A('tresorerie_defaire', { historique_id: urgent.id }), (e) => e.statut === 409 && e.code === 'defaire_impossible');
+    await A('tresorerie_defaire', { historique_id: regler.id });
+    const apres = (await A('tresorerie_lire_historique_global', { du: jour, au: jour, limite: 200 })).entrees.filter((x) => x.ligne_id === n.id);
+    assert.equal(apres[0].action, 'defaire');
+    assert.equal(apres[0].defait_de.action, 'regler');
+    assert.deepEqual([apres.find((x) => x.id === regler.id).defait, apres.find((x) => x.id === urgent.id).defaisable], [true, true]);
+    // Même réponse que la lecture d'une ligne (la fenêtre « Modifier une facture ») pour le défaisable.
+    const fenetre = (await A('tresorerie_lire_historique', { ligne_id: n.id })).entrees;
+    for (const x of fenetre) assert.equal(apres.find((y) => y.id === x.id)?.defaisable, x.defaisable, x.action);
+  });
   await admin.end();
   await pool.end();
 } catch (e) {

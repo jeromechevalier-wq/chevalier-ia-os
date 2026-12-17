@@ -5,7 +5,7 @@ import { ecrireDocument } from './outils.js';
 import { construireTableau, VUES } from '../../functions/src/base/tresorerie-onglets.js';
 import { construirePrevision } from '../../functions/src/base/tresorerie-prevision.js';
 import { centimesEnTexte } from '../../functions/src/base/tresorerie-ecritures.js';
-import { enCentimes, complementsDepuis } from '../../functions/src/base/tresorerie-base.js';
+import { enCentimes, complementsDepuis, construireHistoriqueGlobal, etatsDefaire } from '../../functions/src/base/tresorerie-base.js';
 import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation } from '../../functions/src/base/tresorerie-courriel-contenu.js';
 import { fabriquerClasseurTresorerie, nomFichierExcel, nomFichierSauvegarde, TYPE_XLSX } from '../../functions/src/base/tresorerie-excel.js';
 
@@ -112,6 +112,56 @@ export function fenetreDe(lignes, aujourdhui) {
   return { aujourdhui, societes: [...vus.values()], echeances };
 }
 
+// ————— H1 (17/12/2026) : l'écran « Historique » —————
+// Le faux serveur de la porte `tresorerie_lire_historique_global` tourne dans NODE (page.exposeFunction) : la réponse est construite par la VRAIE fonction du serveur
+// (construireHistoriqueGlobal), et `tresorerie_defaire` rejoue la VRAIE règle (etatsDefaire, la même que la base 083). Dates au jour RÉEL du test, heure de Paris.
+const PARIS_JOUR_HEURE = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+/** « AAAA-MM-JJ HH:MM » à Paris, `jours` jours avant maintenant (0 = aujourd'hui), à l'heure `heure` (« 16:05 ») si elle est donnée. */
+export function quandParis(jours = 0, heure = null) {
+  const t = PARIS_JOUR_HEURE.format(new Date(Date.now() - jours * 86_400_000)).replace(',', '');
+  return heure ? `${t.slice(0, 10)} ${heure}` : t;
+}
+export const jourParis = (jours = 0) => quandParis(jours).slice(0, 10);
+let ordreHistorique = 0;
+/** Une entrée brute de l'historique (forme des lectures du serveur). Par défaut : « Ligne créée » sur une ligne de 100 € de « Société A », aujourd'hui, à l'écran. */
+export const entreeHistorique = (sur = {}) => {
+  ordreHistorique += 1;
+  const ligneId = 'ligne_id' in sur ? sur.ligne_id : 'L1';
+  return {
+    id: `h${ordreHistorique}`, ordre: String(ordreHistorique), action: 'creer_ligne', qui: 'gestion@exemple.test', par_ou: 'ecran', quand: quandParis(0, '09:00'), avant: null, apres: null, annule_id: null,
+    ligne_id: ligneId, echeance_id: null, societe_id: null, solde_id: null, repetition_id: null, societe: ligneId ? 'Société A' : null, numero: ligneId ? 'F-2026-100' : null, montant: ligneId ? '100.00' : null,
+    signe: -1, origine: ligneId ? 'saisie' : null, retiree: false, defait_action: null, defait_avant: null, defait_apres: null, echeance_ouvrir: ligneId ? `e-${ligneId}` : null, ...sur,
+  };
+};
+/** Le moteur : `traiter(nom, corps)` → { statut, corps }. `rows` : les entrées brutes (n'importe quel ordre). */
+export function moteurHistorique(rowsDepart, { refusDefaire = null } = {}) {
+  const rows = rowsDepart.map((r) => ({ ...r }));
+  const tri = (liste) => [...liste].sort((a, b) => Number(b.ordre) - Number(a.ordre));
+  return {
+    rows,
+    traiter(nom, corps) {
+      if (nom === 'tresorerie_lire_historique_global') {
+        const limite = corps.limite ?? 100;
+        const page = tri(rows).filter((r) => r.quand.slice(0, 10) >= corps.du && r.quand.slice(0, 10) <= corps.au && (!corps.avant || Number(r.ordre) < Number(corps.avant))).slice(0, limite + 1);
+        const ids = new Set(page.slice(0, limite).map((r) => r.ligne_id).filter(Boolean));
+        const lignes = tri(rows).filter((r) => ids.has(r.ligne_id)).map((r) => ({ id: r.id, ligne_id: r.ligne_id, action: r.action, annule_id: r.annule_id }));
+        return { statut: 200, corps: construireHistoriqueGlobal({ aujourdhui: jourParis(0), rows: page, lignes }, { limite }) };
+      }
+      if (nom === 'tresorerie_defaire') {
+        const cible = rows.find((r) => r.id === corps.historique_id);
+        const deLaLigne = cible?.ligne_id ? tri(rows.filter((r) => r.ligne_id === cible.ligne_id)) : [];
+        if (refusDefaire) return { statut: refusDefaire.statut, corps: { code: refusDefaire.code, message: refusDefaire.message } };
+        if (!cible || !etatsDefaire(deLaLigne).get(cible.id)?.defaisable) return { statut: 409, corps: { code: 'defaire_impossible', message: 'Ce changement ne peut pas être défait.' } };
+        const ordre = Math.max(...rows.map((r) => Number(r.ordre))) + 1;
+        rows.push({ ...cible, id: `d${ordre}`, ordre: String(ordre), action: 'defaire', annule_id: cible.id, quand: quandParis(0), qui: 'gestion@exemple.test', par_ou: 'ecran', avant: null, apres: null,
+          defait_action: cible.action, defait_avant: cible.avant, defait_apres: cible.apres });
+        return { statut: 200, corps: { ok: true } };
+      }
+      return { statut: 404, corps: { code: 'introuvable', message: 'Introuvable.' } };
+    },
+  };
+}
+
 /**
  * `options` : { lignes, aujourdhui, refus: { statut, code, message } (la porte refuse), enAttente (toute lecture ne rend rien tant que `window.__liberer()` n'est pas appelé),
  * retarde: ['2026-11'] (une lecture de ce mois reste en attente jusqu'à `window.__liberer()` : la vraie course entre deux clics), sansMois: ['2026-11'] (ce mois n'existe plus : le serveur répond `demande_invalide`),
@@ -121,6 +171,11 @@ export function fenetreDe(lignes, aujourdhui) {
  * À poser AVANT `connecter`. `window.__appels` : tous les appels (chemin, méthode, corps) ; une écriture serait vue ici.
  */
 export async function poserFauxTresorerie(page, options = {}) {
+  // H1 : `historiqueGlobal` (entrées brutes), `refusHistorique` ({ statut, code, message }), `porteHistoriqueAbsente` (404 action_inconnue), `refusDefaire` (la porte refuse « Défaire »).
+  if (options.historiqueGlobal) {
+    const moteur = moteurHistorique(options.historiqueGlobal, { refusDefaire: options.refusDefaireHistorique ?? null });
+    await page.exposeFunction('__fauxHistoriqueGlobal', (nom, corps) => moteur.traiter(nom, corps));
+  }
   if (!options.sansConnexion) await ecrireDocument('base_parametres/connexion', FICHE());
   const lignes = options.lignes ?? LIGNES();
   const aujourdhui = options.aujourdhui ?? AUJOURDHUI;
@@ -219,6 +274,17 @@ export async function poserFauxTresorerie(page, options = {}) {
         const retirees = window.__doublonsRetirees ?? [];   // une ligne reliée est retirée : TOUTES ses paires disparaissent, comme dans la vraie recherche
         return rep({ ok: true, installee: true, plus: opts.doublonsPlus, paires: opts.doublonsPossibles.filter((p) => !faites.includes(`${p.achats.ligne_id}|${p.autre.ligne_id}`) && !retirees.includes(p.autre.ligne_id)) });
       }
+      if ((u.pathname === '/action/tresorerie_lire_historique_global' || (u.pathname === '/action/tresorerie_defaire' && opts.historiqueGlobal)) && init.method === 'POST') {   // H1 : moteur dans Node
+        const nom = u.pathname.slice('/action/'.length);
+        if (nom === 'tresorerie_lire_historique_global') {
+          window.__lecturesHistorique = [...(window.__lecturesHistorique ?? []), corps];
+          if (opts.porteHistoriqueAbsente) return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
+          if (opts.refusHistorique && !window.__historiqueRepare) return rep({ code: opts.refusHistorique.code, message: opts.refusHistorique.message }, opts.refusHistorique.statut);
+          if (!opts.historiqueGlobal) return rep({ ok: true, aujourdhui: '', entrees: [], curseur: null, fini: true });
+        } else window.__defaires = [...(window.__defaires ?? []), corps];
+        const r = await window.__fauxHistoriqueGlobal(nom, corps);
+        return rep(r.corps, r.statut);
+      }
       if (u.pathname.startsWith('/action/tresorerie_') && init.method === 'POST') {
         const nom = u.pathname.slice('/action/'.length);
         if (nom === 'tresorerie_lire_fenetre') return rep({ ...opts.fenetre, ok: true });
@@ -241,6 +307,7 @@ export async function poserFauxTresorerie(page, options = {}) {
   }, { reponses, opts: {
     copie: options.copie ?? { derniere: null, echec: null, nb_copies: 0 }, copieTableau: 'copieTableau' in options ? options.copieTableau : undefined, refusCopie: options.refusCopie ?? null,
     excel, excelComplet, refusSauvegarde: options.refusSauvegarde ?? null, refusExcel: options.refusExcel ?? null, excelEnAttente: options.excelEnAttente === true,
+    historiqueGlobal: Boolean(options.historiqueGlobal), refusHistorique: options.refusHistorique ?? null, porteHistoriqueAbsente: options.porteHistoriqueAbsente === true,
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], doublonsPossibles: options.doublonsPossibles ?? [], doublonsPlus: options.doublonsPlus === true, doublonsPasInstalles: options.doublonsPasInstalles === true, refusDoublons: options.refusDoublons ?? null, societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
     societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],

@@ -232,7 +232,7 @@ export const MODULES_DECLARES = geler([
     entreeMenu: 'tresorerie/tableau',
     // 16/12/2026 (PR « Trésorerie A », décision de Jérôme) : le tableau s'appelle « Échéancier » et la Prévision devient une page à elle, « Solde à venir » (adresse `tresorerie/prevision` gardée) ;
     // le menu montre ces écrans en 3 rubriques titrées (GROUPES_MENU, groupe `tresorerie`).
-    ecrans: [{ route: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { route: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }],
+    ecrans: [{ route: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar' }, { route: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' }, { route: 'tresorerie/societes', libelle: 'Sociétés', icone: 'building-2' }, { route: 'tresorerie/repetitions', libelle: 'Dépenses qui reviennent', icone: 'refresh-cw' }, { route: 'tresorerie/historique', libelle: 'Historique', icone: 'history' }],   // `historique` : H1 (17/12/2026)
     collections: [], // données dans la base de l'espace
     outilsMcp: [], // jamais d'outil MCP : la trésorerie contient des salaires
     dependances: [],
@@ -648,6 +648,7 @@ export const GROUPES_MENU = geler([
     rubriques: [
       { titre: 'Suivre l’argent', entrees: [
         { module: 'tresorerie', chemin: 'tresorerie/tableau', libelle: 'Échéancier', icone: 'calendar', prefixe: 'tresorerie' },
+        { module: 'tresorerie', chemin: 'tresorerie/historique', libelle: 'Historique', icone: 'history' },   // H1 (17/12/2026) : tous les changements, juste sous « Échéancier »
       ] },
       { titre: 'Prévoir', entrees: [
         { module: 'tresorerie', chemin: 'tresorerie/prevision', libelle: 'Solde à venir', icone: 'chart-column' },

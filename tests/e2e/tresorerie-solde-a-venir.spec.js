@@ -56,30 +56,30 @@ async function menuElargi(page, elargi = true) {
 }
 
 // ————— A1 menu déplié —————
-test('A1 menu déplié : le bloc Trésorerie montre « Suivre l’argent » puis Échéancier, « Prévoir » puis Solde à venir, « Références » puis Sociétés et Dépenses qui reviennent', async ({ page }) => {
+test('A1 menu déplié : le bloc Trésorerie montre « Suivre l’argent » puis Échéancier et Historique (H1, 17/12/2026), « Prévoir » puis Solde à venir, « Références » puis Sociétés et Dépenses qui reviennent', async ({ page }) => {
   await ouvrir(page);
   await menuElargi(page, true);
   await expect(bloc(page).locator('.menu-titre-rubrique')).toHaveText(['Suivre l’argent', 'Prévoir', 'Références']);
   await expect(bloc(page).locator('.menu-titre-rubrique').first()).toBeVisible();
   expect(await bloc(page).locator('.menu-titre-rubrique').first().evaluate((e) => getComputedStyle(e).textTransform), 'petites capitales comme les Achats').toBe('uppercase');
-  await expect(bloc(page).locator('.menu-entree > .menu-texte')).toHaveText(['Échéancier', 'Solde à venir', 'Sociétés', 'Dépenses qui reviennent']);
+  await expect(bloc(page).locator('.menu-entree > .menu-texte')).toHaveText(['Échéancier', 'Historique', 'Solde à venir', 'Sociétés', 'Dépenses qui reviennent']);
   const ordre = await bloc(page).locator('.menu-section').evaluateAll((s) => s.map((x) => [x.dataset.rubrique, [...x.querySelectorAll('.menu-entree')].map((a) => a.dataset.chemin)]));
-  expect(ordre).toEqual([['Suivre l’argent', ['tresorerie/tableau']], ['Prévoir', ['tresorerie/prevision']], ['Références', ['tresorerie/societes', 'tresorerie/repetitions']]]);
+  expect(ordre).toEqual([['Suivre l’argent', ['tresorerie/tableau', 'tresorerie/historique']], ['Prévoir', ['tresorerie/prevision']], ['Références', ['tresorerie/societes', 'tresorerie/repetitions']]]);
   await expect(bloc(page)).not.toContainText(/Prévision|Tableau des factures/);
   await page.waitForTimeout(500);   // le graphique suit la nouvelle largeur de la page (menu élargi)
   await capturer(page, 'A1-menu-deplie-clair');
 });
 
 // ————— A2 menu replié —————
-test('A2 menu replié : les 4 mêmes entrées en icônes, sans les titres, avec leur infobulle', async ({ page }) => {
+test('A2 menu replié : les 5 mêmes entrées en icônes, sans les titres, avec leur infobulle', async ({ page }) => {
   await ouvrir(page);
   await menuElargi(page, false);
   const entrees = bloc(page).locator('a.menu-entree');
-  await expect(entrees).toHaveCount(4);
+  await expect(entrees).toHaveCount(5);   // H1 (17/12/2026) : + « Historique »
   for (const e of await entrees.all()) await expect(e).toBeVisible();
-  expect(await entrees.evaluateAll((a) => a.map((x) => x.dataset.infobulle))).toEqual(['Échéancier', 'Solde à venir', 'Sociétés', 'Dépenses qui reviennent']);
+  expect(await entrees.evaluateAll((a) => a.map((x) => x.dataset.infobulle))).toEqual(['Échéancier', 'Historique', 'Solde à venir', 'Sociétés', 'Dépenses qui reviennent']);
   for (const t of await bloc(page).locator('.menu-titre-rubrique').all()) await expect(t).toBeHidden();
-  await entrees.nth(1).hover();
+  await entrees.nth(2).hover();   // « Solde à venir » (H1 : « Historique » passe en 2e)
   await capturer(page, 'A2-menu-replie-clair');
 });
 

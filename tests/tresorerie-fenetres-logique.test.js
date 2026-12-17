@@ -169,7 +169,7 @@ describe('T-PR4.26 règles de code des fichiers de l\'écran', () => {
   });
   test('T-PR4.26 les noms d\'actions de l\'écran sont ceux de la porte (liste fermée de 17 actions hors tableau)', () => {
     assert.equal(Object.keys(ACTIONS_ECRITURE).length, 13);
-    assert.equal(Object.keys(ACTIONS_LECTURE).length, 4);
+    assert.equal(Object.keys(ACTIONS_LECTURE).length, 5);   // H1 (17/12/2026) : + historiqueGlobal (écran « Historique »)
     for (const nom of [...Object.values(ACTIONS_ECRITURE), ...Object.values(ACTIONS_LECTURE)]) assert.match(nom, /^tresorerie_[a-z_]+$/);
   });
   test('T-PR4.26 aucune phrase de l\'écran ne cite un prénom, un client ou « CRM »', () => {

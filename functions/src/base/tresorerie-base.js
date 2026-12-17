@@ -20,7 +20,7 @@ import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
-export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel', 'tresorerie_reprise_apercu', 'tresorerie_reprise_lire', 'tresorerie_lire_doublons']);
+export const ACTIONS_LECTURE_TRESORERIE = Object.freeze(['tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel', 'tresorerie_reprise_apercu', 'tresorerie_reprise_lire', 'tresorerie_lire_doublons', 'tresorerie_lire_historique_global']);
 export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_lire_tableau', 'tresorerie_lire_fenetre', 'tresorerie_lire_historique', 'tresorerie_lire_retirees', 'tresorerie_chercher_doublon', 'tresorerie_lire_societes', 'tresorerie_lire_repetitions', 'tresorerie_lire_prevision',
   'tresorerie_regler', 'tresorerie_remettre_a_payer', 'tresorerie_changer_date', 'tresorerie_decouper', 'tresorerie_redecouper_reste', 'tresorerie_marquer_urgent', 'tresorerie_corriger_ligne',
@@ -30,6 +30,8 @@ export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_lire_courriel', 'tresorerie_apercu_courriel',
   // T2 : les doublons possibles (bandeau du tableau) : une lecture et deux écritures (migration 101).
   'tresorerie_lire_doublons', 'tresorerie_relier', 'tresorerie_pas_doublon',
+  // H1 (17/12/2026) : l'écran « Historique » (tout ce qui a été changé sur une période), lecture seule.
+  'tresorerie_lire_historique_global',
   // PR 10 : la reprise du classeur (réservée à la personne qui administre l'espace : voir ACTIONS_REPRISE).
   ...ACTIONS_REPRISE,
 ]);
@@ -233,7 +235,23 @@ const coteDeDoublon = (r, x) => ({
 /** Une paire lue → { achats, autre, raison } (montants en centimes entiers, dates en texte). */
 export const paireDeDoublon = (r) => ({ achats: coteDeDoublon(r, 'a'), autre: coteDeDoublon(r, 'b'), raison: r.raison === 'numero' ? 'numero' : 'mois' });
 
-const ACTIONS_DEFAISABLES = Object.freeze(['changer_date', 'regler', 'remettre_a_payer', 'urgent', 'delegation', 'corriger', 'retirer', 'remettre']);
+/** Les 8 gestes qu'on peut défaire : la MÊME liste que `tresorerie_defaire` (migration 083, verrouillée par tests/tresorerie-historique-global-porte.test.js, H1-5). */
+export const ACTIONS_DEFAISABLES = Object.freeze(['changer_date', 'regler', 'remettre_a_payer', 'urgent', 'delegation', 'corriger', 'retirer', 'remettre']);
+/** Les entrées qui ne comptent pas comme « un changement plus récent » (083 : `x.action not in ('defaire', 'date_lue')`) : un « défaire », et la date lue posée par la base. */
+export const ACTIONS_SANS_EFFET_SUR_DEFAIRE = Object.freeze(['defaire', 'date_lue']);
+/**
+ * La règle « défaisable », écrite UNE fois (la même que la base, migration 083, qui la revérifie au clic). `rows` : TOUTES les entrées d'UNE ligne, du plus récent au plus ancien
+ * (champs `id, action, annule_id`). Rend une Map id → { defait, defaisable } : défait = une entrée de la ligne l'annule ; défaisable = c'est le dernier changement qui n'est ni un « défaire »,
+ * ni une date lue, ni déjà défait, ET son action est une des 8.
+ */
+export function etatsDefaire(rows) {
+  const liste = Array.isArray(rows) ? rows : [];
+  const annulees = new Set(liste.map((r) => r.annule_id).filter(Boolean));
+  const dernier = liste.find((r) => !ACTIONS_SANS_EFFET_SUR_DEFAIRE.includes(r.action) && !annulees.has(r.id));
+  const etats = new Map();
+  for (const r of liste) etats.set(r.id, { defait: annulees.has(r.id), defaisable: dernier?.id === r.id && ACTIONS_DEFAISABLES.includes(r.action) });
+  return etats;
+}
 const collateurFr = new Intl.Collator('fr', { sensitivity: 'base' });
 
 /** Une échéance de la vue pour la fenêtre : dates en texte, montants en centimes entiers. */
@@ -249,12 +267,83 @@ export function echeanceDeFenetre(r) {
 
 /** Quel changement de l'historique peut être défait : le DERNIER qui n'est ni un « défaire » ni déjà défait, s'il est d'une action défaisable (même règle que la base, qui la revérifie). `entrees` : du plus récent au plus ancien. */
 export function entreesDeHistorique(rows) {
-  const annulees = new Set(rows.map((r) => r.annule_id).filter(Boolean));
-  const dernier = rows.find((r) => r.action !== 'defaire' && r.action !== 'date_lue' && !annulees.has(r.id));   // la date lue sur la facture est écrite par la base : jamais « le dernier changement » de la personne
+  const etats = etatsDefaire(rows);   // H1 : la règle est écrite une fois (etatsDefaire) ; la réponse de la fenêtre ne change pas d'un octet
   return rows.map((r) => ({
-    id: r.id, action: r.action, qui: r.qui, par_ou: r.par_ou ?? null, quand: r.quand, avant: r.avant ?? null, apres: r.apres ?? null, defait: annulees.has(r.id),
-    defaisable: dernier?.id === r.id && ACTIONS_DEFAISABLES.includes(r.action),
+    id: r.id, action: r.action, qui: r.qui, par_ou: r.par_ou ?? null, quand: r.quand, avant: r.avant ?? null, apres: r.apres ?? null, defait: etats.get(r.id).defait,
+    defaisable: etats.get(r.id).defaisable,
   }));
+}
+
+// ————— H1 (17/12/2026) : l'écran « Historique » de la Trésorerie (tout ce qui a été changé sur une période, toutes lignes confondues). Lecture seule, DEUX lectures simples :
+// (1) les entrées de la période, filtrées par jour (heure de Paris), une page à la fois (curseur = `ordre`) ; (2) TOUTES les entrées des lignes de la page, pour dire « défaisable » sur
+// tout l'historique de chaque ligne (jamais sur la seule page : une entrée d'hier peut avoir un changement plus récent aujourd'hui).
+export const HISTORIQUE_GLOBAL = Object.freeze({ limiteDefaut: 100, limiteMax: 200, joursMax: 400, lignesMax: 20_000 });
+const SIGNE_HISTORIQUE = `case when h.ligne_id is null then 1 else (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) end`;
+export const SQL_HISTORIQUE_GLOBAL = 'select h.id::text as id, h.ordre::text as ordre, h.action, h.qui, h.par_ou, to_char(h.quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\') as quand, '
+  + 'h.avant, h.apres, h.annule_id::text as annule_id, h.ligne_id::text as ligne_id, h.echeance_id::text as echeance_id, h.societe_id::text as societe_id, h.solde_id::text as solde_id, '
+  + 'h.repetition_id::text as repetition_id, coalesce(s.nom, f.fournisseur) as societe, coalesce(l.numero, f.numero) as numero, coalesce(l.montant_ttc, f.montant_ttc, o.montant)::text as montant, '
+  + `${SIGNE_HISTORIQUE} as signe, l.origine, l.archive_le is not null as retiree, a.action as defait_action, a.avant as defait_avant, a.apres as defait_apres, `
+  + '(select e.id::text from public.tresorerie_echeances e where e.ligne_id = l.id and e.remplacee_le is null order by coalesce(e.id = h.echeance_id, false) desc, e.rang limit 1) as echeance_ouvrir '
+  + 'from public.tresorerie_historique h left join public.tresorerie_lignes l on l.id = h.ligne_id left join public.tresorerie_repetitions r on r.id = h.repetition_id '
+  + 'left join public.tresorerie_societes s on s.id = coalesce(l.societe_id, h.societe_id, r.societe_id) left join public.factures f on f.id = l.facture_id '
+  + 'left join public.tresorerie_soldes o on o.id = h.solde_id left join public.tresorerie_historique a on a.id = h.annule_id '
+  + 'where (h.quand at time zone \'Europe/Paris\')::date between $1::date and $2::date and ($3::bigint is null or h.ordre < $3::bigint) '
+  + 'order by h.ordre desc limit ($4::int + 1)';
+export const SQL_HISTORIQUE_DES_LIGNES = 'select id::text as id, ligne_id::text as ligne_id, action, annule_id::text as annule_id from public.tresorerie_historique '
+  + `where ligne_id = any($1::uuid[]) order by ligne_id, ordre desc limit ${HISTORIQUE_GLOBAL.lignesMax + 1}`;
+
+const FORME_JOUR_HISTORIQUE = /^(\d{4})-(\d{2})-(\d{2})$/;
+/** « AAAA-MM-JJ » d'une date qui existe (jamais le 31 février) → nombre de jours depuis 1970 ; sinon null. */
+function jourHistorique(v) {
+  const m = typeof v === 'string' ? FORME_JOUR_HISTORIQUE.exec(v) : null;
+  if (!m) return null;
+  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const d = new Date(t);
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) ? t / 86_400_000 : null;
+}
+/** La demande de l'écran : `du` et `au` (obligatoires, 400 jours au plus), `avant` (le numéro d'ordre de la dernière entrée reçue, en texte), `limite` (1 à 200, défaut 100). */
+export function validerHistoriqueGlobal(d) {
+  const du = jourHistorique(d.du);
+  const au = jourHistorique(d.au);
+  if (du === null || au === null || du > au || au - du > HISTORIQUE_GLOBAL.joursMax) throw new DemandeInvalide();
+  if (d.avant !== undefined && d.avant !== null && (typeof d.avant !== 'string' || !/^\d{1,18}$/.test(d.avant))) throw new DemandeInvalide();
+  if (d.limite !== undefined && (!Number.isInteger(d.limite) || d.limite < 1 || d.limite > HISTORIQUE_GLOBAL.limiteMax)) throw new DemandeInvalide();
+  return { du: d.du, au: d.au, avant: d.avant ?? null, limite: d.limite ?? HISTORIQUE_GLOBAL.limiteDefaut };
+}
+
+/** L'objet d'une entrée : une ligne, sinon un solde, une dépense qui revient, une société, sinon un réglage du tableau (date de départ). */
+const objetHistorique = (r) => (r.ligne_id ? 'ligne' : r.solde_id ? 'solde' : r.repetition_id ? 'repetition' : r.societe_id ? 'societe' : 'reglage');
+
+/**
+ * Ce que les deux lectures ont rendu → la réponse de la porte (fonction PURE, réutilisée telle quelle par le faux serveur des essais dans le navigateur).
+ * `lu` : { aujourdhui, rows (lecture 1, `limite` + 1 lignes au plus), lignes (lecture 2 : toutes les entrées des lignes de la page) } ; `params` : { limite }.
+ * Aucun texte en français : l'écran écrit les phrases. `defaisable` et `raison` sont décidés ICI (l'écran ne calcule jamais « défaisable »).
+ */
+export function construireHistoriqueGlobal(lu, { limite = HISTORIQUE_GLOBAL.limiteDefaut } = {}) {
+  if (typeof lu?.aujourdhui !== 'string' || !FORME_JOUR_HISTORIQUE.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
+  const rows = Array.isArray(lu.rows) ? lu.rows : [];
+  const lignes = Array.isArray(lu.lignes) ? lu.lignes : [];
+  if (lignes.length > HISTORIQUE_GLOBAL.lignesMax) throw refus(500, 'trop_de_lignes');   // jamais une coupe silencieuse
+  const parLigne = new Map();
+  for (const x of lignes) {
+    if (!parLigne.has(x.ligne_id)) parLigne.set(x.ligne_id, []);
+    parLigne.get(x.ligne_id).push(x);
+  }
+  const etats = new Map();
+  for (const liste of parLigne.values()) for (const [id, e] of etatsDefaire(liste)) etats.set(id, e);
+  const fini = rows.length <= limite;
+  const entrees = rows.slice(0, limite).map((r) => {
+    const ligneId = texteOuNull(r.ligne_id);
+    const etat = ligneId ? (etats.get(r.id) ?? { defait: false, defaisable: false }) : { defait: false, defaisable: false };
+    const raison = etat.defaisable ? null : etat.defait ? 'deja_defait' : (!ligneId || !ACTIONS_DEFAISABLES.includes(r.action)) ? 'pas_ici' : 'plus_recent';
+    return {
+      id: r.id, ordre: texteOuNull(r.ordre), quand: texteOuNull(r.quand), qui: texteOuNull(r.qui), par_ou: texteOuNull(r.par_ou), action: texteOuNull(r.action), avant: r.avant ?? null, apres: r.apres ?? null,
+      ligne_id: ligneId, echeance_ouvrir: ligneId ? texteOuNull(r.echeance_ouvrir) : null, retiree: r.retiree === true, origine: texteOuNull(r.origine), societe: texteOuNull(r.societe), numero: texteOuNull(r.numero),
+      montant: enCentimes(r.montant), signe: Number(r.signe) === 1 ? 1 : -1, objet: objetHistorique(r), defait: etat.defait, defaisable: etat.defaisable, raison,
+      defait_de: r.action === 'defaire' && typeof r.defait_action === 'string' ? { action: r.defait_action, avant: r.defait_avant ?? null, apres: r.defait_apres ?? null } : null,
+    };
+  });
+  return { ok: true, aujourdhui: lu.aujourdhui, entrees, curseur: fini ? null : (entrees.at(-1)?.ordre ?? null), fini };
 }
 
 // ————— PR 5 : l'écran « Sociétés » et les dépenses qui reviennent (lectures) —————
@@ -582,6 +671,20 @@ const LECTURES = Object.freeze({
     valider: (d) => ({ ligneId: uuid(d.ligne_id) }),
     lire: async (cx, p) => (await cx.interroger(SQL_HISTORIQUE, [p.ligneId])).rows,
     construire: (rows) => ({ ok: true, entrees: entreesDeHistorique(rows.slice(0, 200)), tronque: rows.length > 200 }),
+  },
+  // H1 : l'écran « Historique » (toutes les lignes, sur une période). Deux lectures du MÊME état (repeatable read) : la page, puis tout l'historique des lignes de la page.
+  tresorerie_lire_historique_global: {
+    cles: ['du', 'au', 'avant', 'limite'],
+    valider: validerHistoriqueGlobal,
+    repeatableRead: true,
+    async lire(cx, p) {
+      const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
+      const rows = (await cx.interroger(SQL_HISTORIQUE_GLOBAL, [p.du, p.au, p.avant, p.limite])).rows;
+      const ids = [...new Set(rows.slice(0, p.limite).map((r) => r.ligne_id).filter((x) => typeof x === 'string' && x !== ''))];
+      const lignes = ids.length ? (await cx.interroger(SQL_HISTORIQUE_DES_LIGNES, [ids])).rows : [];
+      return { aujourdhui, rows, lignes };
+    },
+    construire: (lu, p) => construireHistoriqueGlobal(lu, p),
   },
   tresorerie_lire_retirees: {
     cles: [],
