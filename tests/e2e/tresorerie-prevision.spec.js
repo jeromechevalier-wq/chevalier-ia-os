@@ -94,7 +94,8 @@ test('T-PR6.2 la case à taper est jaune avec son crayon et le mot « à taper �
   await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
   const saisie = zone(page).locator('[data-role="bloc-saisie"]');
   await expect(saisie.locator('[data-role="saisie-solde"]')).toHaveClass(/tresorerie-case-ecrire/);
-  await expect(saisie.locator('[data-role="saisie-date-solde"]')).toHaveClass(/tresorerie-case-ecrire/);
+  await expect(saisie.locator('[data-role="saisie-date-solde"]'), '17/12/2026 : la date du jour est figée (grise), seule la case du montant est jaune').toHaveClass(/tresorerie-case-fige/);
+  await expect(saisie.locator('[data-role="saisie-date-solde"]')).not.toHaveClass(/tresorerie-case-ecrire/);
   await expect(saisie.locator('.icone').first()).toBeVisible();
   await expect(saisie).toContainText('à taper');
   await expect(saisie.locator('input')).toHaveCount(2);
@@ -117,7 +118,7 @@ test('T-PR6.3 les chiffres calculés (dessin 4, 100 € partout) : payé -100,00
   const attendu = { paye: '-100,00', recu: '+100,00', 'solde-calcule': '100,00', 'a-payer': '-100,00', 'a-recevoir': '+100,00', 'va-rester': '100,00' };
   for (const [role, texte] of Object.entries(attendu)) await expect(calcule(page, role), role).toHaveText(texte);
   await expect(zone(page).locator('[data-role="saisie-solde"]')).toHaveValue('100,00');
-  await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('2026-12-08');
+  await expect(zone(page).locator('[data-role="saisie-date-solde"]'), 'la case date dit toujours le jour même (17/12/2026)').toHaveValue('15/12/2026');
   await expect(zone(page).locator('[data-role="sans-date"]'), 'à zéro, « dont 0 ligne sans date » est masqué').toHaveCount(0);
   await expect(zone(page).locator('[data-role="recevoir-sans-date"]')).toHaveCount(0);
   await capturer(page, 'P3-chiffres-dessin-4-clair');
@@ -144,10 +145,10 @@ test('T-PR6.4 « dont en retard : X € » sous « à recevoir » et le nombre d
 });
 
 // ————— T-PR6.5 la date de la saisie —————
-test('T-PR6.5 la date de la dernière saisie est affichée : dans la case « Solde lu à la banque, le » et dans la phrase « Dernière saisie »', async ({ page }) => {
+test('T-PR6.5 la date de la dernière saisie est affichée dans la phrase « Dernière saisie » ; la case date, elle, dit le jour même (« Solde lu à la banque aujourd’hui, le », 17/12/2026)', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
-  await expect(zone(page).locator('.tresorerie-saisie-libelle')).toHaveText('Solde lu à la banque, le');
-  await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('2026-12-08');
+  await expect(zone(page).locator('.tresorerie-saisie-libelle')).toHaveText('Solde lu à la banque aujourd’hui, le');
+  await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('15/12/2026');
   await expect(zone(page).locator('[data-role="derniere-saisie"]')).toHaveText(/Dernière saisie : le 08\/12\/26 \(solde lu à la banque le 08\/12\/26, 100,00 €\)\./);
   await expect(zone(page).locator('[data-role="date-solde"]')).toContainText('saisie du 08/12/26');
 });
@@ -165,7 +166,7 @@ test('T-PR6.6 taper un nouveau solde : envoyé en centimes entiers avec sa date,
   expect(await ecrits(page)).toEqual([{ montant: 125000, date: '2026-12-15' }]);
   await expect(zone(page).locator('[data-role="derniere-saisie"]')).toContainText('Dernière saisie : le 15/12/26');
   expect(n(await zone(page).locator('[data-role="saisie-solde"]').inputValue())).toBe('1 250,00');
-  await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('2026-12-15');
+  await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('15/12/2026');
   await expect(bouton).toBeDisabled();
   expect(await page.evaluate(() => (window.__appels ?? []).filter((a) => /tresorerie_(modifier|retirer|supprimer|defaire)/.test(a.chemin)).length), 'aucune modification ni suppression d\'une saisie').toBe(0);
   await expect(zone(page).getByRole('button', { name: /supprimer|retirer|modifier la saisie/i })).toHaveCount(0);
@@ -179,21 +180,23 @@ test('T-PR6.6 un solde négatif (compte à découvert) est accepté ; le montant
   await expect.poll(() => ecrits(page)).toEqual([{ montant: -30050, date: '2026-12-15' }]);
 });
 
-test('T-PR6.7 la date d\'une nouvelle saisie est celle d\'aujourd\'hui (donnée par le serveur) tant que la personne n\'en choisit pas une autre ; un autre jour choisi est gardé', async ({ page }) => {
+test('T-PR6.7 la date d\'une nouvelle saisie est toujours celle d\'aujourd\'hui (donnée par le serveur), en lecture seule : on ne peut pas en choisir une autre (17/12/2026)', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
   const date = zone(page).locator('[data-role="saisie-date-solde"]');
-  await expect(date).toHaveValue('2026-12-08');
-  await zone(page).locator('[data-role="saisie-solde"]').fill('120');
-  await expect(date).toHaveValue(AUJOURDHUI);
-  await date.fill('2026-12-14');
+  await expect(date).toHaveValue('15/12/2026');
+  await expect(date).toHaveAttribute('data-jour', AUJOURDHUI);
+  await expect(date).not.toBeEditable();
+  await expect(date).toHaveAttribute('type', 'text');   // pas de calendrier qui s'ouvre
+  await date.click({ force: true });
+  await page.keyboard.type('2026-12-14');
+  await expect(date).toHaveValue('15/12/2026');
   await zone(page).locator('[data-role="saisie-solde"]').fill('130');
-  await expect(date).toHaveValue('2026-12-14');
   await zone(page).locator('[data-role="enregistrer-solde"]').click();
-  await expect.poll(() => ecrits(page)).toEqual([{ montant: 13000, date: '2026-12-14' }]);
+  await expect.poll(() => ecrits(page)).toEqual([{ montant: 13000, date: AUJOURDHUI }]);
 });
 
 // ————— T-PR6.8 avertir sans bloquer —————
-test('T-PR6.8 un montant vide ou illisible : message et bouton grisé ; une date dans le futur : avertissement, mais on peut enregistrer (le dernier mot reste à la personne)', async ({ page }) => {
+test('T-PR6.8 un montant vide ou illisible : message et bouton grisé ; un montant lisible s\'enregistre à la date du jour (plus de date à choisir, donc plus de date dans le futur)', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_4(), saisie: null });
   const champ = zone(page).locator('[data-role="saisie-solde"]');
   const bouton = zone(page).locator('[data-role="enregistrer-solde"]');
@@ -206,11 +209,9 @@ test('T-PR6.8 un montant vide ou illisible : message et bouton grisé ; une date
   await champ.fill('1 000');
   await expect(aide).toHaveText('');
   await expect(bouton).toBeEnabled();
-  await zone(page).locator('[data-role="saisie-date-solde"]').fill('2026-12-31');
-  await expect(zone(page).locator('[data-role="date-future"]')).toContainText('dans le futur');
-  await expect(bouton).toBeEnabled();
+  await expect(zone(page).locator('[data-role="date-future"]')).toHaveCount(0);
   await bouton.click();
-  await expect.poll(() => ecrits(page)).toEqual([{ montant: 100000, date: '2026-12-31' }]);
+  await expect.poll(() => ecrits(page)).toEqual([{ montant: 100000, date: AUJOURDHUI }]);
 });
 
 // ————— T-PR6.9 erreurs de la saisie —————
@@ -567,4 +568,52 @@ test('T-PR6.19 les noms ne sont jamais écrits avec un prénom : aucun prénom, 
   await zone(page).locator('[data-barre="semaine-2026-12-21"]').click();
   const texte = await zone(page).innerText();
   expect(texte).not.toMatch(/Chevalier|Jérôme|Jerome|Charles|\bCRM\b/i);
+});
+
+// ————— DS : la date du solde saisi est toujours celle du jour (décision du 17/12/2026) —————
+// Le calcul (vue tresorerie_v_prevision) part du MOMENT de la saisie, pas de la date écrite : un solde daté d'un jour passé donnait un résultat faux. La case date est donc la date du jour,
+// en lecture seule (grise, sans calendrier), et l'enregistrement envoie toujours cette date.
+const capturerSaisie = async (page, nom) => { const bloc = zone(page).locator('[data-role="saisie-ouverte"]'); await bloc.scrollIntoViewIfNeeded(); await bloc.screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
+for (const sombre of [false, true]) {
+  test(`DS1 la case date est en lecture seule et vaut le jour donné par le serveur ; « Enregistrer le solde » envoie la date du jour (thème ${sombre ? 'sombre' : 'clair'})`, async ({ page }) => {
+    await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000), sombre });
+    const date = zone(page).locator('[data-role="saisie-date-solde"]');
+    await expect(zone(page).locator('.tresorerie-saisie-libelle')).toHaveText('Solde lu à la banque aujourd’hui, le');
+    await expect(date).toHaveValue('15/12/2026');
+    await expect(date).toHaveAttribute('data-jour', AUJOURDHUI);
+    await expect(date).toHaveAttribute('readonly', '');
+    await expect(date).toHaveAttribute('aria-readonly', 'true');
+    await expect(date).not.toBeEditable();
+    await expect(date).toHaveAttribute('type', 'text');   // pas de calendrier
+    await expect(date).toHaveClass(/tresorerie-case-fige/);
+    await expect(date).not.toHaveClass(/tresorerie-case-ecrire/);
+    // la case figée n'a pas le fond jaune de la case à taper, et son texte se lit (contraste avec son fond)
+    const fonds = await page.evaluate(() => {
+      const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+      const rvb = (coul) => { c.clearRect(0, 0, 1, 1); c.fillStyle = '#000'; c.fillStyle = coul; c.fillRect(0, 0, 1, 1); return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)]; };
+      const d = document.querySelector('[data-role="saisie-date-solde"]');
+      const m = document.querySelector('[data-role="saisie-solde"]');
+      return { date: rvb(getComputedStyle(d).backgroundColor), texte: rvb(getComputedStyle(d).color), montant: rvb(getComputedStyle(m).backgroundColor) };
+    });
+    expect(fonds.date, 'la date figée n’a pas le fond jaune de la case à taper').not.toEqual(fonds.montant);
+    const lum = ([r, v, b]) => 0.2126 * r + 0.7152 * v + 0.0722 * b;
+    expect(Math.abs(lum(fonds.date) - lum(fonds.texte)), 'le texte de la date se détache de son fond').toBeGreaterThan(60);
+    await capturerSaisie(page, `DS1-date-du-jour-${sombre ? 'sombre' : 'clair'}`);
+    await zone(page).locator('[data-role="saisie-solde"]').fill('2 500,00');
+    await zone(page).locator('[data-role="enregistrer-solde"]').click();
+    await expect.poll(() => ecrits(page)).toEqual([{ montant: 250000, date: AUJOURDHUI }]);
+  });
+}
+
+test('DS2 le ⓘ du libellé explique pourquoi la date est celle du jour (le calcul part du moment de l’enregistrement)', async ({ page }) => {
+  await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
+  const etiquette = zone(page).locator('.tresorerie-saisie-etiquette');
+  await expect(etiquette.locator('.bouton-info')).toHaveCount(1);
+  await etiquette.locator('.bouton-info').click();
+  const bulle = etiquette.locator('[data-role="bulle-date-du-jour"]');
+  await expect(bulle).toBeVisible();
+  await expect(bulle).toHaveText('Tape le solde affiché par ta banque aujourd’hui. Le calcul part du moment où tu l’enregistres : un solde d’un autre jour donnerait un résultat faux.');
+  await expect(etiquette.locator('.bouton-info')).toHaveAttribute('aria-label', /Explication : Solde du jour : Tape le solde affiché par ta banque aujourd’hui/);
+  await page.waitForTimeout(200);
+  await capturer(page, 'DS2-bulle-date-du-jour-clair');
 });

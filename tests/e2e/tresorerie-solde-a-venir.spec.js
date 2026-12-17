@@ -166,7 +166,7 @@ test('A7 « Saisir le solde » ouvre la saisie dans la bande ; « Fermer ▴ » 
   await ouvrirSaisie.click();
   await expect(zone(page).locator('[data-role="saisie-solde"]')).toBeFocused();
   await expect(zone(page).locator('[data-role="saisie-solde"]')).toHaveValue('100,00');
-  await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('2026-12-08');
+  await expect(zone(page).locator('[data-role="saisie-date-solde"]'), 'la date est celle du jour, en lecture seule (17/12/2026)').toHaveValue('15/12/2026');
   await expect(zone(page).locator('[data-role="enregistrer-solde"]')).toHaveText('Enregistrer le solde');
   await expect(zone(page).locator('[data-role="derniere-saisie"]')).toHaveText('Dernière saisie : le 08/12/26 (solde lu à la banque le 08/12/26, 100,00 €).');
   const fermer = zone(page).locator('[data-role="fermer-saisie"]');

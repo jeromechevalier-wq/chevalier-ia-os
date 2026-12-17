@@ -10,7 +10,8 @@ export const TEXTES_PREVISION = Object.freeze({
   onglet: 'SOLDE À VENIR',   // l'onglet du tableau, jusqu'à son retrait (PR C)
   titrePage: 'Solde à venir',
   titreSemaines: 'Le compte semaine par semaine',
-  soldeBanque: 'Solde lu à la banque, le',
+  soldeBanque: 'Solde lu à la banque, le',   // mot commun avec l'export Excel (la dernière saisie, d'un jour passé)
+  soldeBanqueAujourdhui: 'Solde lu à la banque aujourd’hui, le',   // la saisie : toujours datée du jour (17/12/2026), la date ne se choisit plus
   aTaper: 'à taper',
   calcule: 'calculé',
   enregistrer: 'Enregistrer le solde',
@@ -45,14 +46,14 @@ export const TEXTES_PREVISION = Object.freeze({
   rienDansLaListe: 'Aucune facture.',
   montantVide: 'Tape le montant lu à la banque.',
   montantInvalide: 'Ce n’est pas un montant : écris par exemple 1 250,00 (ou -300 si le compte est à découvert).',
-  dateVide: 'Choisis la date du solde.',
-  dateFuture: 'Cette date est dans le futur : le calcul repart tout de même de ce chiffre.',
   enregistre: 'Solde enregistré.',
 });
 
 /** Les bulles « – ⓘ » (règle du 02/12/2026 : une information absente dit pourquoi, la ligne ne disparaît jamais). */
 export const BULLES_PREVISION = Object.freeze({
   aucunSolde: 'Tape le solde lu à la banque.',
+  // 17/12/2026 : le calcul (vue tresorerie_v_prevision) part du MOMENT de la saisie, pas de la date écrite : la date est donc toujours celle du jour, en lecture seule.
+  dateDuJour: 'Tape le solde affiché par ta banque aujourd’hui. Le calcul part du moment où tu l’enregistres : un solde d’un autre jour donnerait un résultat faux.',
   aPayer: 'Le montant à payer d’ici la fin du mois n’a pas pu être calculé : recharge la page.',
   graphique: 'Tape le solde lu à la banque : sans lui, le compte semaine par semaine ne peut pas être calculé.',
   pasEncore: 'Graphique pas encore disponible : recharge la page dans quelques minutes.',
