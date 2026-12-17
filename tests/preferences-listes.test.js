@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   GENRE_COLONNES, GENRE_VUE, CLE_COLONNES, PREFIXE_VUE_PERSO, TAILLE_MAX_CONTENU, BULLE_COLONNES_ILLISIBLES, TEXTES_PREFERENCES,
   colonnesVisibles, contenuColonnes, contenuVue, contenuTropGros, deplacerLigne, apresChoixDeVue, colonnesDeVueFournie, defautDeLaVue, estIdDeVuePerso, etatDeVue, idDeVuePerso, idsParDefaut,
-  lignesFenetreColonnes, nomPropre, preferencesDeReponse, verifierNomVue, tailleEnBase, texteTriCache, DETAIL_CONTENU_TROP_GROS,
+  lignesFenetreColonnes, nomPropre, preferencesDeReponse, verifierNomVue, tailleEnBase, texteTriCache, texteFiltreCache, DETAIL_CONTENU_TROP_GROS,
 } from '../js/modules/achatscommun/preferences-listes.js';
 import { etatInitial as etatFactures, etatValide as etatFacturesValide } from '../js/modules/achatsfactures/etat-vues.js';
 import { etatInitial as etatHausses, etatValide as etatHaussesValide } from '../js/modules/tableauachats/etat-hausses.js';
@@ -187,6 +187,9 @@ test('P8.27 la page rangée dans une vue : jamais un 0 pour Factures et Négocia
   assert.match(sansComm(lire('js/modules/tableauachats/onglet-prix.js')), /creerPreferencesListe\(\{ typeListe: 'hausse'[^\n]*pageDeDepart: 0/);
   assert.doesNotMatch(sansComm(lire('js/modules/achatsfactures/ecran.js')), /pageDeDepart/);
   assert.equal(texteTriCache('Var.'), 'Le tri porte sur une colonne cachée (« Var. ») : il continue de s’appliquer.');
+  // PR Trésorerie D2 : un filtre posé sur une colonne cachée reste actif, la fenêtre « Colonnes » le dit.
+  assert.equal(texteFiltreCache(['RÉGLÉ PAR']), 'Un filtre porte sur une colonne cachée (« RÉGLÉ PAR ») : il continue de s’appliquer.');
+  assert.equal(texteFiltreCache(['DATE', 'RÉGLÉ PAR']), 'Des filtres portent sur des colonnes cachées (« DATE », « RÉGLÉ PAR ») : ils continuent de s’appliquer.');
 });
 
 // ── Colonnes par vue fournie (07/12/2026) ──

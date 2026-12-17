@@ -132,6 +132,43 @@ export function boutonColonnes({ auClic }) {
 }
 
 /**
+ * Menu « Trier par : <critère> » et bouton flèche qui inverse le sens : le même sur Affaires, Projets, Personnes, Organisations et l'Échéancier de la Trésorerie (déplacé de crm/composants.js,
+ * qui le ré-exporte, par la PR Trésorerie D2 : la Trésorerie ne tire pas le module Affaires).
+ * `options` : [{ id, libelle, sens?, sansSens? }] ; `sens` : le sens donné quand on choisit ce critère (croissant sinon) ; `sansSens` (PR D2, facultatif) : ce critère n'a pas de sens (ex. « Ordre du
+ * classeur ») : la flèche est grisée. `surChangement({ critere, sens })` est appelé quand on choisit un critère ou quand on inverse.
+ * Renvoie { element, maj(options, valeur, sens) } : `maj` remet le menu à l'état réel (après un clic de colonne, par exemple).
+ */
+/** La bulle de la flèche grisée d'un critère sans sens (« Ordre du classeur »). */
+export const SANS_SENS = 'Pas de sens pour ce critère';
+export function selecteurTri({ options, valeur, sens, surChangement }) {
+  let etat = { critere: valeur, sens };
+  let courantes = options;
+  const menu = h('select', { class: 'champ champ-tri', 'aria-label': 'Trier par', onchange: (e) => {
+    const c = courantes.find((o) => o.id === e.target.value);
+    etat = { critere: e.target.value, sens: c?.sens || 'asc' };
+    surChangement({ ...etat });
+  } });
+  const fleche = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', 'data-action': 'inverser-tri',
+    onclick: () => { etat = { critere: etat.critere, sens: etat.sens === 'asc' ? 'desc' : 'asc' }; maj(courantes, etat.critere, etat.sens); surChangement({ ...etat }); } });
+  function maj(nouvelles, critere, sensActuel) {
+    courantes = nouvelles;
+    etat = { critere, sens: sensActuel };
+    remplir(menu, courantes.map((o) => h('option', { value: o.id, selected: o.id === critere }, `Trier par : ${o.libelle}`)));
+    menu.value = critere;
+    const texte = sensActuel === 'asc' ? 'croissant' : 'décroissant';
+    fleche.setAttribute('aria-label', `Sens du tri : ${texte}. Inverser le sens`);
+    fleche.title = `Sens du tri : ${texte}`;
+    fleche.dataset.sens = sensActuel;
+    remplir(fleche, icone(sensActuel === 'asc' ? 'arrow-up' : 'arrow-down', { taille: 16 }));
+    const sansSens = Boolean(courantes.find((o) => o.id === critere)?.sansSens);
+    fleche.disabled = sansSens;
+    if (sansSens) { fleche.title = SANS_SENS; fleche.setAttribute('aria-label', SANS_SENS); }
+  }
+  maj(options, valeur, sens);
+  return { element: h('div', { class: 'selecteur-tri' }, menu, fleche), maj };
+}
+
+/**
  * Fenêtre « Colonnes » : une case par colonne (cochée = affichée), deux flèches pour monter ou descendre une colonne, « Revenir aux colonnes par défaut » en bas.
  * `lignes` : [{ id, libelle, visible, fixe }] dans l'ordre montré (la première, `fixe`, est le nom de la chose : elle ne se décoche pas et ne bouge pas) ; `parDefaut()` rend les lignes de départ ;
  * `deplacer(lignes, id, sens)` rend la liste après un déplacement (logique pure donnée par l'écran) ; `avertir(idsVisibles)` (facultatif) rend une phrase d'avertissement, ou '' (ex. le tri

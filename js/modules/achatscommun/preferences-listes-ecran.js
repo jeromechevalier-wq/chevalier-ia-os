@@ -10,7 +10,7 @@ import { clientBase } from '../../os/acces-base.js';
 import { boutonColonnes, fenetreColonnes, fenetreNouvelleVue } from '../crm/barre-liste.js';
 import {
   GENRE_COLONNES, GENRE_VUE, CLE_COLONNES, TITRE_MES_VUES, BULLE_COLONNES_ILLISIBLES, TEXTES_PREFERENCES, DETAIL_CONTENU_TROP_GROS, colonnesVisibles, contenuColonnes, contenuVue, contenuTropGros,
-  deplacerLigne, apresChoixDeVue, colonnesDeVueFournie, defautDeLaVue, etatDeVue, idDeVuePerso, lignesFenetreColonnes, nomPropre, preferencesDeReponse, texteTriCache, verifierNomVue,
+  deplacerLigne, apresChoixDeVue, colonnesDeVueFournie, defautDeLaVue, etatDeVue, idDeVuePerso, lignesFenetreColonnes, nomPropre, preferencesDeReponse, texteFiltreCache, texteTriCache, verifierNomVue,
 } from './preferences-listes.js';
 
 const RESUME_VUE = 'La vue garde les filtres, le tri et les colonnes que tu vois maintenant. La recherche n’est pas gardée.';
@@ -22,8 +22,9 @@ const RELECTURES_MAX = 5;
  * `pageDeDepart` : la page rangée dans une vue enregistrée (null, ou 0 pour une liste dont les pages se comptent à partir de 0) ; `colonneTriee()` : l'identifiant de la colonne du tri en cours (ou null).
  *  `vueFournie()` : la vue fournie en cours { id, colonnes? (ses colonnes par défaut) }.
  * `ecouter(f)` : `f(quoi)` est appelée quand l'écran doit se redessiner (`quoi` : 'colonnes', 'vues' ou 'vue-retiree').
+ * `colonnesFiltrees()` (facultatif, PR Trésorerie D2) : les identifiants des colonnes qui portent un filtre actif ; la fenêtre « Colonnes » dit alors qu'un filtre sur une colonne cachée reste actif.
  */
-export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFournis = [], lireEtat, raisonIllisible = '', client = clientBase, pageDeDepart = null, colonneTriee = () => null, vueFournie, depart = null }) {
+export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFournis = [], lireEtat, raisonIllisible = '', client = clientBase, pageDeDepart = null, colonneTriee = () => null, colonnesFiltrees = () => [], vueFournie, depart = null }) {
   // PERF1 · P1 : `depart` = les préférences déjà lues à la visite d'avant (instantané de l'écran) : les colonnes et « Mes vues » s'affichent tout de suite ; la lecture
   // (`charger`) a quand même lieu et remplace ces valeurs. Une écriture attend toujours une lecture réussie de CETTE visite (règle de sûreté ci-dessus).
   const dep = depart && typeof depart === 'object' ? depart : null;
@@ -98,9 +99,13 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
     const triee = colonneTriee();
     const colonneDuTri = colonnes.find((c) => c.id === triee) ?? null;
     const fournie = vueFournie(); // la vue affichée à l'ouverture de la fenêtre
+    const filtrees = colonnes.filter((c) => (colonnesFiltrees() ?? []).includes(c.id));
     const choisies = await fenetreColonnes({
       lignes: lignesFenetreColonnes(colonnes, ids()), parDefaut: () => lignesFenetreColonnes(colonnes, defautDeLaVue(colonnes, fournie)), deplacer: deplacerLigne,
-      avertir: (visibles) => (colonneDuTri && !visibles.includes(colonneDuTri.id) ? texteTriCache(colonneDuTri.libelle) : ''),
+      avertir: (visibles) => {
+        const cachees = filtrees.filter((c) => !visibles.includes(c.id)).map((c) => c.libelle);
+        return [colonneDuTri && !visibles.includes(colonneDuTri.id) ? texteTriCache(colonneDuTri.libelle) : '', cachees.length ? texteFiltreCache(cachees) : ''].filter(Boolean).join(' ');
+      },
     });
     if (!choisies || !vivant) return;
     const contenu = contenuColonnes(colonnes, choisies);
@@ -192,7 +197,8 @@ export function creerPreferencesListe({ typeListe, colonnes, etatValide, nomsFou
     /** Pose (ou retire, avec null) la vue de la personne affichée. */
     activer: (vue) => { active = vue ?? null; },
     ecouter: (f) => { ecouteur = typeof f === 'function' ? f : () => {}; },
-    charger: (forcer = false) => { void charger(forcer); }, enregistrerNouvelle, retirer,
+    /** Lance la lecture ; rend sa promesse (jamais rejetée : vrai si lue), qu'un écran peut attendre un court moment avant son premier dessin (PR Trésorerie D2). */
+    charger: (forcer = false) => charger(forcer), enregistrerNouvelle, retirer,
     arreter: () => { vivant = false; },
     /** PERF1 · P1 : ce qui a été lu (pour l'instantané de l'écran), ou null tant que la lecture n'a pas réussi. */
     instantane: () => (lecture === 'ok' ? { choixListe, parVue, brut, vues } : null),

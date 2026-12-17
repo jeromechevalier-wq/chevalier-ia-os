@@ -100,7 +100,8 @@ test('T-PR3.25 ouverture (PR C) : titre « Tout ▾ », « Copie de secours : ja
   await expect(retard).toContainText('100,00');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-bouton], [data-role="filtres"]')).toHaveCount(0);   // plus de rangée de 8 boutons
-  await expect(page.locator('[data-module="tresorerie"] select')).toHaveCount(0);
+  await expect(page.locator('[data-module="tresorerie"] select')).toHaveCount(1);   // PR D2 : un seul menu déroulant, « Trier par » de la barre commune
+  await expect(page.locator('[data-module="tresorerie"] .selecteur-tri select')).toHaveCount(1);
   await expect(page.locator('button[data-mois="2026-12"]')).toHaveAttribute('aria-selected', 'true');
   await capturer(page, 'T-PR3.25-ouverture-sombre');
 });
@@ -253,7 +254,8 @@ test('T-PR3.31 filtre PAR (fenêtre commune A14) : cases VIR, PREL, CB, CHQ, TRA
   await expect(fenetre.locator('input[type="checkbox"]')).toHaveCount(7);   // « Tout sélectionner » + 6 valeurs (A14)
   await expect(fenetre.locator('label')).toHaveText(['Tout sélectionner', /^VIR \(\d+\)$/, /^PREL \(\d+\)$/, /^CB \(\d+\)$/, /^CHQ \(\d+\)$/, /^TRAITE \(\d+\)$/, /^\(non renseigné\) \(\d+\)$/]);
   await expect(fenetre.locator('input[type="search"]')).toBeVisible();   // A14 : la même fenêtre pour toutes les colonnes (recherche comprise)
-  await expect(page.locator('[data-module="tresorerie"] select')).toHaveCount(0);
+  await expect(page.locator('[data-module="tresorerie"] select')).toHaveCount(1);   // PR D2 : un seul menu déroulant, « Trier par » de la barre commune
+  await expect(page.locator('[data-module="tresorerie"] .selecteur-tri select')).toHaveCount(1);
   const boite = await fenetre.boundingBox();
   expect(boite.y + boite.height, 'la liste tient dans la fenêtre du navigateur').toBeLessThanOrEqual(900);
   const coupee = await fenetre.evaluate((f) => { let n = f.parentElement; while (n && n !== document.body) { if (getComputedStyle(n).overflowY !== 'visible' && n.scrollHeight > n.clientHeight + 1 && n.contains(f) && f.getBoundingClientRect().bottom > n.getBoundingClientRect().bottom) return true; n = n.parentElement; } return false; });
