@@ -10,6 +10,8 @@ import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
 import { rendreExaminer } from './examiner.js';
 import { rendreAppli } from './appli.js';
+import { rendreHistoriqueAchats } from './ecran-historique.js';
+import { oublierCriteresHistorique } from './etat-historique.js';
 import { VUES_APPLI, PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { reglagesExportFactures, fichierFactures } from './export.js';
 import { reglagesLectureFactures } from '../achatscommun/reglage-lecture.js';
@@ -60,7 +62,7 @@ function quitter() {
 }
 
 /** Arrêt du module (index.js, `arreter`) : l'écran monté. */
-export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); oublierOrdre(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
+export function arreterEcrans() { quitter(); memoireFactures.vider(); oublierPageRapide(); oublierOrdre(); oublierCriteresHistorique(); } // PERF1 · P1 et P5 : la mémoire des onglets, la réserve et les chargements de la page d'une facture sont oubliés (déconnexion, changement d'espace)
 
 // Crochet de test (émulateurs seulement, comme window.__accesBase) : `window.__pileFactures = true` rouvre la route de la pile pour que ses tests (code gardé) tournent encore.
 // Il ne remet jamais le bouton « Valider à la suite ». Hors émulateurs, il est ignoré.
@@ -114,11 +116,17 @@ export function afficher(conteneur, segs, ctx = {}) {
   // Facture ouverte dans l'onglet d'un article jamais rapproché : achatsfactures/article-seul/<article du fournisseur>/<facture> ; sans facture : sa fiche.
   const dansArticleSeul = segs[0] === 'article-seul' && segs.length === 3 && segs.slice(1).every((x) => x !== '');
   if (segs[0] === 'article-seul' && segs.length === 2 && segs[1] !== '') { naviguer(adresseArticleSeul(decodeURIComponent(segs[1])), { remplacer: true }); return quitter; }
+  const historique = segs[0] === 'historique' && segs.length === 1;   // H2 (18/12/2026) : l'écran « Historique » des Achats
   const aVues = listeAVues();
   const vuesPage = segs[0] === 'dev' || (segs[0] === 'liste' && aVues);
-  if (segs[0] !== 'liste' && !examiner && !appli && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
+  if (segs[0] !== 'liste' && !examiner && !appli && !vuesPage && !fournisseur && !dansChantier && !dansArticle && !dansArticleSeul && !historique) { naviguer('achatsfactures/liste', { remplacer: true }); return quitter; }
   quitter();
   ajouterFeuille();
+  if (historique) {
+    montee = rendreHistoriqueAchats(conteneur);
+    conteneur.scrollTop = 0;
+    return quitter;
+  }
   if (dansChantier) {
     // Ouverte à froid, l'onglet du haut s'appelle « Chantier » : la facture lue donne le nom du chantier (si le titre est encore provisoire).
     const surFactureLue = (f) => { const nom = f?.chantiers?.nom; if (nom && poste?.nommer && poste.titre === TITRE_CHANTIER_PAR_DEFAUT) poste.nommer(nom); };

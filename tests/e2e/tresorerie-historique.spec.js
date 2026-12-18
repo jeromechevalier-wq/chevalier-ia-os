@@ -162,7 +162,9 @@ test('H1-10 le menu « Période » : les périodes habituelles ; « Semaine cour
   await ouvrirJeu(page);
   const choix = ecran(page).locator('select').first();
   const valeurs = await choix.locator('option').evaluateAll((o) => o.map((x) => x.value));
-  for (const v of ['aujourdhui', 'hier', 'semaine', 'mois', 'douze_mois', 'annee', 'personnalise']) expect(valeurs).toContain(v);
+  for (const v of ['aujourdhui', 'hier', 'semaine', 'mois', 'personnalise']) expect(valeurs).toContain(v);
+  // H2 (décision 12, 92 jours) : « 12 derniers mois » et « Année courante » ne sont plus proposées ici.
+  for (const v of ['douze_mois', 'annee']) expect(valeurs).not.toContain(v);
   await expect(ecran(page).locator('[data-role="historique-dates"]')).toBeHidden();
   await choix.selectOption('semaine');
   await expect.poll(async () => (await lectures(page)).length).toBe(2);

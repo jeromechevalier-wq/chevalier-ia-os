@@ -474,6 +474,7 @@ export const MODULES_DECLARES = geler([
     entreeMenu: 'achatsfactures/liste',
     ecrans: [
       { route: 'achatsfactures/liste', libelle: 'Factures', icone: 'file-text' },
+      { route: 'achatsfactures/historique', libelle: 'Historique', icone: 'history' },   // H2 (18/12/2026) : tout ce qui a été fait sur les factures, sur une période
     ],
     collections: [],
     outilsMcp: [],
@@ -631,6 +632,7 @@ export const GROUPES_MENU = geler([
       ] },
       { titre: 'Pilotage', entrees: [
         { module: 'tableauachats', chemin: 'tableauachats/tableau', libelle: 'Tableau de bord des achats', icone: 'chart-column', prefixe: 'tableauachats' },
+        { module: 'achatsfactures', chemin: 'achatsfactures/historique', libelle: 'Historique', icone: 'history' },   // H2 (18/12/2026) : sans `prefixe` (celui de « Factures » reste sur « Factures »)
       ] },
     ],
     ordreReglages: [],
