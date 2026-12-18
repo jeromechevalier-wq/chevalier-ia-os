@@ -2,7 +2,7 @@
 // de vue, de nombre, de rond ni de report ; il choisit des classes à partir de `etat`, `etiquette` et `report`, et filtre par appartenance (`boutons` de chaque ligne), jamais par une règle à lui.
 // On ne tape jamais dans le tableau : les écritures se font dans les fenêtres « Modifier une facture » (clic sur une ligne) et « + Ajouter ▾ » (fenetres.js), qui appellent les portes du
 // serveur ; le tableau est ensuite relu en entier. Le bouton « ⬇ <nom du fichier>.xlsx » (export-excel.js) et Ctrl+P (feuille d'impression de css/tresorerie.css) ne changent aucune donnée.
-// PR C (16/12/2026, dessin validé « écran complet ») : la barre des listes de l'appli (js/modules/crm/barre-liste.js) : un titre « <vue> ▾ » qui ouvre la liste des 8 vues (montant et rond de
+// PR C (16/12/2026, dessin validé « écran complet ») : la barre des listes de l'appli (js/modules/crm/barre-liste.js) : un titre « <vue> ▾ » qui ouvre la liste des 9 vues (montant et rond de
 // couleur rendus par le serveur), « Mes vues » et « Enregistrer comme nouvelle vue… » (préférences par personne, code commun), une phrase sous le titre (« 5 lignes · 12 300,00 € ») ; dessous,
 // la recherche « Rechercher une ligne » et « Filtres » ; à droite, « ⬇ <nom du fichier>.xlsx » et UN bouton jaune « + Ajouter ▾ ». Plus de titre « Trésorerie » ni de boutons dans le titre,
 // plus de rangée de 8 boutons, plus d'onglet PRÉVISION (la page « Solde à venir » a sa propre adresse), plus d'Urgent / Cotisations / TVA (la marque ⚠ « urgent » reste sur les lignes).
@@ -136,7 +136,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   /** Le mois du nom des deux vues du mois (« À payer en décembre 26 ») : celui affiché. */
   const moisAffiche = () => reponse?.mois ?? lireEtat().mois;
 
-  // Le titre « <vue> ▾ » (bouton commun des listes à vues) : la liste des 8 vues avec leur montant et leur rond (rendus par le serveur), puis « Mes vues », puis « Enregistrer comme nouvelle vue… ».
+  // Le titre « <vue> ▾ » (bouton commun des listes à vues) : la liste des 9 vues avec leur montant et leur rond (rendus par le serveur), puis « Mes vues », puis « Enregistrer comme nouvelle vue… ».
   function groupesDeVues() {
     const vues = entreesVues(reponse?.vues, moisAffiche()).map((e) => ({ id: e.id, nom: e.nom, nombre: e.montant ?? '–', rond: e.rond, info: e.info }));
     return [{ titre: 'Vues', vues }, prefs.groupeMesVues()];
