@@ -2,7 +2,7 @@
 // un PDF dans le lecteur commun (page entière, « Page 1 sur 2 » et ‹ ›, zoom), une balance Excel en tableau des comptes lus (la ligne éclairée porte ▶).
 // Un PDF n'est JAMAIS obtenu par un lien : l'action `previsionnel_lire_document` rend le fichier en base64, rangé ici dans un objet temporaire du navigateur (libéré au changement de document).
 // Le panneau garde son document tant que celui-ci ne change pas (un redessin du tableau ne recharge pas le PDF). Aucune lecture, aucun calcul : le serveur dit tout.
-import { h, icone, remplir, valeurManquante } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir } from '../../os/ui.js';
 import { creerZonePdf } from '../achatscommun/pdf-lecteur.js';
 import { octetsDeBase64 } from './export-logique.js';
 import { TEXTES, bulleReperage, cadresReperes, messageGeste, montantEuros, nomMois } from './logique.js';
@@ -74,9 +74,9 @@ export function creerPanneau({ donnees, surFermer, surPrecedent, surSuivant }) {
    */
   function afficher(vue) {
     dessinerTete(vue.position ?? null);
-    // PR 12 : « – ⓘ » APRÈS le point final de la phrase quand le chiffre n'est pas surligné sur le PDF (le texte dit pourquoi).
+    // PR 12 : « ⓘ » SEUL (sans tiret : le montant n'est pas manquant, seul le cadre l'est) APRÈS le point final de la phrase quand le chiffre n'est pas surligné sur le PDF (le texte dit pourquoi).
     const bulle = vue.reperage ? bulleReperage(vue.reperage.statut) : null;
-    remplir(intitule, h('h3', { class: 'previsionnel-panneau-nom', dataset: { role: 'panneau-titre' } }, vue.titre), vue.phrase ? h('p', { class: 'aide previsionnel-panneau-phrase', dataset: { role: 'panneau-phrase' } }, vue.phrase, bulle ? ' ' : null, bulle ? valeurManquante(bulle, 'Montant surligné') : null) : null);
+    remplir(intitule, h('h3', { class: 'previsionnel-panneau-nom', dataset: { role: 'panneau-titre' } }, vue.titre), vue.phrase ? h('p', { class: 'aide previsionnel-panneau-phrase', dataset: { role: 'panneau-phrase' } }, vue.phrase, bulle ? ' ' : null, bulle ? h('span', { class: 'previsionnel-reperage-info', dataset: { role: 'reperage-info' } }, iconeInfo(bulle, 'Montant surligné')) : null) : null);
     const doc = vue.document;
     const o = vue.origine;
     reperesVoulus = vue.reperage ? { liste: cadresReperes(vue.reperage), page: vue.reperage.page ?? null } : { liste: [], page: null };

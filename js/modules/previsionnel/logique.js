@@ -120,7 +120,7 @@ export function estASaisir(c) { return (c?.valeur ?? null) === null && !!c?.manq
 export function compterASaisir(rep) { return rep.lignes.filter((l) => !l.calculee && estASaisir(l.case)).length; }
 
 export const TEXTES = Object.freeze({
-  // PR 12 : le chiffre surligné sur le PDF. Les trois bulles qui disent pourquoi il n'y a pas de cadre (affichées après la phrase, avec « – ⓘ »), et ce que lit un lecteur d'écran sur un cadre.
+  // PR 12 : le chiffre surligné sur le PDF. Les trois bulles qui disent pourquoi il n'y a pas de cadre (affichées après la phrase, avec « ⓘ » seul), et ce que lit un lecteur d'écran sur un cadre.
   reperageIntrouvable: 'Repère non trouvé : le montant est lu mais je ne sais pas où il est écrit sur la page.',
   reperagePlusieurs: 'Ce montant est écrit plusieurs fois sur la page : aucun cadre pour ne pas se tromper.',
   reperageScan: 'Document scanné : le montant ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.',
@@ -514,7 +514,7 @@ export function phraseCalcul(o, mois, { surligne = true } = {}) {
   return o.corrigee ? `${p} Corrigé à la main : ${montantEuros(o.valeur)}.` : p;
 }
 
-/** PR 12 : la bulle qui dit pourquoi le chiffre n'est pas surligné sur le PDF (« – ⓘ » après la phrase), ou null quand il l'est (ou que la réponse est attendue). `statut` : celui de `previsionnel_reperer_document`. */
+/** PR 12 : la bulle qui dit pourquoi le chiffre n'est pas surligné sur le PDF (« ⓘ » seul après la phrase), ou null quand il l'est (ou que la réponse est attendue). `statut` : celui de `previsionnel_reperer_document`. */
 export function bulleReperage(statut) {
   if (statut === 'introuvable') return TEXTES.reperageIntrouvable;
   if (statut === 'plusieurs') return TEXTES.reperagePlusieurs;

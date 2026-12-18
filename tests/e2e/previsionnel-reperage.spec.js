@@ -68,7 +68,7 @@ test('12.2 balance PDF : un clic sur un chiffre entoure les nombres imprimés du
   await attendreCanvas(page);
   const phrase = panneauDe(page).locator('[data-role="panneau-phrase"]');
   await expect(phrase).toContainText('(fin février, surligné)');
-  await expect(phrase.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(phrase.locator('[data-role="reperage-info"]')).toHaveCount(0);
   await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(2);
   const [p] = await mesures(page);
   expect(p.reperes[1].x).toBeGreaterThan(p.reperes[0].x);                  // le crédit est à droite du débit
@@ -96,7 +96,7 @@ test('12.1 bulletin : le brut est entouré sur le PDF, puis les charges ', async
   const [brut] = await mesures(page);
   expect(brut.reperes[0].x).toBeGreaterThan(0.45);
   await expect(panneauDe(page).locator('[data-role="panneau-phrase"]')).toHaveText('2 600 € : valeur lue dans le bulletin.');   // phrase actuelle gardée (écart avec B3 noté dans la PR) ; aucune bulle quand le cadre existe
-  await expect(panneauDe(page).locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(panneauDe(page).locator('[data-role="reperage-info"]')).toHaveCount(0);
   await capturer(page, '12.1-bulletin-brut');
   await caseDe(page, 'Charge sociale 1', 10).locator('[data-action="ouvrir-origine"]').click();
   await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(1);
@@ -104,20 +104,20 @@ test('12.1 bulletin : le brut est entouré sur le PDF, puis les charges ', async
   await capturer(page, '12.1-bulletin-charges');
 });
 
-test('12.3 le même chiffre écrit quatre fois : aucun cadre, la phrase perd « surligné » et une bulle « – ⓘ » dit pourquoi', async ({ page }) => {
+test('12.3 le même chiffre écrit quatre fois : aucun cadre, la phrase perd « surligné » et une bulle « ⓘ » seule dit pourquoi', async ({ page }) => {
   await ouvrir(page, { mois: 'Octobre', preparer: async (faux) => { await faux.appeler('previsionnel_deposer_fichier', { nom: 'prevision-2026.xlsx', contenu: b64(Buffer.from(await (await import('../_previsionnel-classeur.js')).fabriquerClasseur().octets)) }); await deposerBulletin(faux, bulletin(['2600.00', '2600.00', '2600.00', '2600.00'])); } });
   await caseDe(page, 'Salarié 1', 10).locator('[data-action="ouvrir-origine"]').click();
   await attendreCanvas(page);
   const phrase = panneauDe(page).locator('[data-role="panneau-phrase"]');
-  await expect(phrase.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(phrase.locator('[data-role="reperage-info"]')).toHaveCount(1);
   await expect(phrase).not.toContainText('surligné');
   await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(0);
-  await phrase.locator('[data-role="donnee-manquante"] button').click();
+  await phrase.locator('[data-role="reperage-info"] button').click();
   await expect(page.getByText('Ce montant est écrit plusieurs fois sur la page : aucun cadre pour ne pas se tromper.')).toBeVisible();
   await capturer(page, '12.3-plusieurs');
 });
 
-test('12.8 chiffre lu mais introuvable sur la page (corrigé dans le fichier) : « – ⓘ » avec le texte « Repère non trouvé »', async ({ page }) => {
+test('12.8 chiffre lu mais introuvable sur la page (corrigé dans le fichier) : « ⓘ » seul avec le texte « Repère non trouvé »', async ({ page }) => {
   const faux = await ouvrir(page, { preparer: deposerBalances });
   // le PDF rangé de février est remplacé par une balance dont les nombres ne sont plus ceux lus à l'origine
   const cle = [...faux.fichiers.keys()].filter((k) => k.endsWith('.pdf')).find((k) => k.includes('fevrier')) ?? [...faux.fichiers.keys()].filter((k) => k.endsWith('.pdf')).at(-1);
@@ -125,9 +125,9 @@ test('12.8 chiffre lu mais introuvable sur la page (corrigé dans le fichier) : 
   await caseDe(page, 'Produit 1', 2).locator('[data-action="ouvrir-origine"]').click();
   await attendreCanvas(page);
   const phrase = panneauDe(page).locator('[data-role="panneau-phrase"]');
-  await expect(phrase.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(phrase.locator('[data-role="reperage-info"]')).toHaveCount(1);
   await expect(phrase).not.toContainText('surligné');
-  await phrase.locator('[data-role="donnee-manquante"] button').click();
+  await phrase.locator('[data-role="reperage-info"] button').click();
   await expect(page.getByText('Repère non trouvé : le montant est lu mais je ne sais pas où il est écrit sur la page.')).toBeVisible();
   await capturer(page, '12.8-introuvable');
 });
@@ -136,8 +136,8 @@ test('12.9 document scanné : aucun cadre, bulle « Document scanné », jamais 
   await ouvrir(page, { mois: 'Octobre', preparer: async (faux) => { await faux.appeler('previsionnel_deposer_fichier', { nom: 'prevision-2026.xlsx', contenu: b64(Buffer.from(await (await import('../_previsionnel-classeur.js')).fabriquerClasseur().octets)) }); await deposerBulletin(faux, bulletin()); faux.fichiers.set([...faux.fichiers.keys()].filter((k) => k.endsWith('.pdf')).at(-1), Buffer.from(pdfLibre([[]]))); } });
   await caseDe(page, 'Salarié 1', 10).locator('[data-action="ouvrir-origine"]').click();
   const phrase = panneauDe(page).locator('[data-role="panneau-phrase"]');
-  await expect(phrase.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
-  await phrase.locator('[data-role="donnee-manquante"] button').click();
+  await expect(phrase.locator('[data-role="reperage-info"]')).toHaveCount(1);
+  await phrase.locator('[data-role="reperage-info"] button').click();
   await expect(page.getByText('Document scanné : le montant ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.')).toBeVisible();
   await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(0);
   await capturer(page, '12.9-scan');
@@ -153,7 +153,7 @@ test('12.10 balance Excel : rien ne change (tableau des comptes, ligne éclairé
   const panneau = panneauDe(page);
   await expect(panneau.locator('[data-role="balance-comptes"] tr.previsionnel-eclairee')).toContainText('700000');
   await expect(panneau.locator('[data-role="panneau-phrase"]')).toContainText('950 € = 8 850 € (fin février, surligné) − 7 900 € (fin janvier)');
-  await expect(panneau.locator('.pdf-repere, [data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(panneau.locator('.pdf-repere, [data-role="reperage-info"]')).toHaveCount(0);
 });
 
 test('12.14 cohérence : le bulletin et la balance utilisent le même cadre (même classe, même jaune, même trait noir), lisible en mode clair et sombre', async ({ page }) => {
