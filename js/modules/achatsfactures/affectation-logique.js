@@ -6,11 +6,11 @@ import { chantierAcceptable } from './agences.js';
 const sansAccents = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 
-/** Les endroits « Où » posés : { facture, bons: Map(numéro → endroit), lignes: Map(id → endroit) }. `ordre` en nombre. */
-export function endroitsOu(endroits) {
+/** Les endroits posés pour UNE question : { facture, bons: Map(numéro → endroit), lignes: Map(id → endroit) }. `ordre` en nombre. Une rangée sans `question` (anciens jeux d'essai) compte pour « ou ». */
+function endroitsDe(endroits, question) {
   const r = { facture: null, bons: new Map(), lignes: new Map() };
   for (const e of endroits ?? []) {
-    if (e.question && e.question !== 'ou') continue;
+    if ((e.question ?? 'ou') !== question) continue;
     const x = { ...e, ordre: num(e.ordre) };
     if (x.niveau === 'facture') r.facture = x;
     else if (x.niveau === 'bon') r.bons.set(String(x.bon_numero ?? '').trim(), x);
@@ -18,6 +18,10 @@ export function endroitsOu(endroits) {
   }
   return r;
 }
+/** Les endroits « Où » posés. */
+export const endroitsOu = (endroits) => endroitsDe(endroits, 'ou');
+/** AF4 : les endroits « Quoi » posés (catégories), même forme. */
+export const endroitsQuoi = (endroits) => endroitsDe(endroits, 'quoi');
 
 /**
  * La valeur de la case « Toute la facture » : lue sur une rangée de la vue qui la reprend (d'où vient = facture, cadre « Chantier » ou rien) ; si aucune rangée ne la
@@ -136,11 +140,12 @@ export function chantiersOuverts(chantiers, saisie = '') {
 export const entreesFixes = (niveau) => [niveau === 'facture' ? 'a_choisir' : 'comme_au_dessus', 'aucun', 'stock'];
 
 /**
- * Le corps de l'action affecter_facture (question « Où »). `ordreVu` : l'ordre lu de CET endroit (vide si rien n'était posé) ; `chantierIdVu` : le cadre lu (toute la facture).
+ * Le corps de l'action affecter_facture. `ordreVu` : l'ordre lu de CET endroit (vide si rien n'était posé) ; `chantierIdVu` : le cadre lu (toute la facture, question « ou »).
  * AF3b-2 : une ligne (`ligneId`, `lignePosition` si c'est un entier positif) et un partage (`parts`, déjà mis en forme par partsPourLaPorte).
+ * AF4 : `question` = 'ou' (défaut) ou 'quoi' ; une catégorie (`reponse: 'categorie'`, `categorie` = un des huit codes). Le corps « ou » ne change pas.
  */
-export function corpsAffectation({ factureId, niveau, bonNumero = null, ligneId = null, lignePosition = null, reponse, chantierId = null, parts = null, ordreVu = null, chantierIdVu = null }) {
-  const corps = { facture_id: factureId, question: 'ou', niveau, reponse, ordre_vu: Number.isSafeInteger(ordreVu) && ordreVu > 0 ? ordreVu : null };
+export function corpsAffectation({ factureId, question = 'ou', niveau, bonNumero = null, ligneId = null, lignePosition = null, reponse, chantierId = null, categorie = null, parts = null, ordreVu = null, chantierIdVu = null }) {
+  const corps = { facture_id: factureId, question, niveau, reponse, ordre_vu: Number.isSafeInteger(ordreVu) && ordreVu > 0 ? ordreVu : null };
   if (niveau === 'bon') corps.bon_numero = String(bonNumero ?? '').trim();
   if (niveau === 'ligne') {
     corps.ligne_id = ligneId;
@@ -148,8 +153,9 @@ export function corpsAffectation({ factureId, niveau, bonNumero = null, ligneId 
     if (Number.isSafeInteger(pos) && pos > 0) corps.ligne_position = pos;
   }
   if (reponse === 'chantier') corps.chantier_id = chantierId;
+  if (reponse === 'categorie') corps.categorie = categorie;
   if (reponse === 'partage') corps.parts = parts;
-  if (niveau === 'facture') corps.chantier_id_vu = chantierIdVu ?? null;
+  if (niveau === 'facture' && question === 'ou') corps.chantier_id_vu = chantierIdVu ?? null;
   return corps;
 }
 
@@ -285,4 +291,86 @@ export function partsPourLaPorte(parts) {
     if (code.startsWith('chantier:')) return { ou: 'chantier', chantier_id: code.slice('chantier:'.length), quantite };
     return { ou: code, quantite };
   });
+}
+
+// ------------------------------------------------------------ AF4 (18/12/2026) : l'étape « Catégories » (« Quoi ? »)
+// Toujours AUCUNE règle d'héritage : `categorie`, `categorie_vient_de` et `categorie_utile` viennent de v_affectation_lignes. On compte, on nomme, on affiche.
+
+/** Les « morceaux » à catégoriser : une ligne (toutes ses parts comptent ensemble) ou, sur une facture sans ligne, toute la facture. Le « reste non réparti » n'est pas une ligne. */
+function morceauxCategories(lignes) {
+  const m = new Map();
+  for (const x of lignes ?? []) {
+    if (x.rangee !== 'ligne' && x.rangee !== 'toute_la_facture') continue;
+    const cle = x.rangee === 'ligne' ? `ligne:${x.ligne_id}` : 'facture';
+    let g = m.get(cle);
+    if (!g) { g = { cle, ligneId: x.rangee === 'ligne' ? String(x.ligne_id) : null, position: num(x.position) ?? Infinity, montant: null, faite: false }; m.set(cle, g); }
+    // La valeur de la ligne est la même sur toutes ses parts : une seule suffit ; les montants des parts s'additionnent.
+    g.faite = Boolean(x.categorie) || x.categorie_utile === false;
+    const mt = num(x.part_montant_ht);
+    if (mt !== null) g.montant = (g.montant ?? 0) + mt;
+  }
+  return [...m.values()];
+}
+
+/**
+ * Une ligne est « faite » pour les catégories si elle a une catégorie (la sienne, ou reprise d'un bon ou de la facture) OU si elle n'en a pas besoin (toutes ses parts vont
+ * sur « Aucun chantier » : `categorie_utile` faux). Une ligne dont le chantier est encore « À choisir » n'est PAS faite tant qu'elle n'a pas de catégorie.
+ */
+export const categorieFaite = (rangee) => Boolean(rangee?.categorie) || rangee?.categorie_utile === false;
+
+/** Le rond « Catégories » : même règle (arrondi en dessous, 99 au plus tant qu'il reste quelque chose, 100 seulement s'il ne reste rien, `pct` null sans montant lu) que `pourcentageChantiers`, par ligne. */
+export function pourcentageCategories(lignes) {
+  const morceaux = morceauxCategories(lignes);
+  const reste = morceaux.some((g) => !g.faite);
+  const montants = morceaux.filter((g) => g.montant !== null);
+  const total = montants.reduce((s, g) => s + g.montant, 0);
+  if (!montants.length || !(total > 0)) return { pct: null, complet: morceaux.length > 0 && !reste };
+  if (!reste) return { pct: 100, complet: true };
+  const fait = montants.filter((g) => g.faite).reduce((s, g) => s + g.montant, 0);
+  return { pct: Math.max(0, Math.min(99, Math.floor((fait / total) * 100))), complet: false };
+}
+
+/** « Reste : N lignes à choisir » pour les catégories : N = lignes pas faites ; `premiere` : la première par position ({ type: 'ligne', ligneId }), ou { type: 'facture' } (facture sans ligne). */
+export function resteACategoriser(lignes) {
+  const afaire = morceauxCategories(lignes).filter((g) => !g.faite);
+  if (!afaire.length) return { n: 0, premiere: null };
+  const lignesAFaire = afaire.filter((g) => g.ligneId !== null).sort((a, b) => a.position - b.position);
+  return { n: afaire.length, premiere: lignesAFaire.length ? { type: 'ligne', ligneId: lignesAFaire[0].ligneId } : { type: 'facture' } };
+}
+
+/** La case « Quoi » de toute la facture : la catégorie posée à son niveau, sinon « à choisir ». `categorie` : le code. */
+export function etatCaseQuoiFacture(endroitFacture) {
+  const code = endroitFacture?.reponse === 'categorie' ? endroitFacture.categorie ?? null : null;
+  return { categorie: code, style: code ? 'ici' : 'afaire' };
+}
+/** La case « Quoi » d'un bon : sa catégorie propre (« ici »), sinon celle de toute la facture reprise (« dessus »), sinon « à choisir ». Un bon qui n'est plus sur la facture se lit comme au-dessus. */
+export function etatCaseQuoiBon(endroitBon, etatFacture) {
+  if (endroitBon && endroitBon.reponse === 'categorie' && endroitBon.endroit_existe !== false && endroitBon.categorie) return { categorie: endroitBon.categorie, style: 'ici', propre: true };
+  return { categorie: etatFacture.categorie, style: etatFacture.categorie ? 'dessus' : 'afaire', propre: false };
+}
+/**
+ * La case « Quoi » d'une ligne, LUE dans la vue (première rangée de la ligne) : `categorie_vient_de` ligne = choisie ici, bon ou facture = reprise d'au-dessus, rien = à choisir.
+ * `sans: true` : la ligne n'a pas de catégorie utile (« – ⓘ »). `manque: true` : la ligne n'a aucune rangée dans la vue.
+ */
+export function etatCaseQuoiLigne(parts) {
+  const r = (parts ?? [])[0];
+  if (!r) return { manque: true, sans: false, categorie: null, style: 'afaire', propre: false };
+  if (r.categorie_utile === false) return { manque: false, sans: true, categorie: r.categorie ?? null, style: 'afaire', propre: false };
+  if (r.categorie && r.categorie_vient_de === 'ligne') return { manque: false, sans: false, categorie: r.categorie, style: 'ici', propre: true };
+  if (r.categorie) return { manque: false, sans: false, categorie: r.categorie, style: 'dessus', propre: false };
+  return { manque: false, sans: false, categorie: null, style: 'afaire', propre: false };
+}
+
+/**
+ * Les messages sous les ronds (Q5). `ouverte` : null | 'chantiers' | 'categories' (aucune ouverte = « Chantiers »). Rend { etat, etape } :
+ * 'reste' (l'étape de travail n'est pas finie : son « Reste »), 'suite' (chantiers finis, catégories pas finies), 'retour' (catégories finies, chantiers pas finis), 'tout' (les deux
+ * finis), ou null (rien à dire : aucune ligne). Les bons de livraison (rond 1) ne comptent pas.
+ */
+export function etatSousRonds({ ouverte, chantiersFinis, categoriesFinies, vide = false }) {
+  if (vide) return null;
+  const travail = ouverte === 'categories' ? 'categories' : 'chantiers';
+  const finie = travail === 'chantiers' ? chantiersFinis : categoriesFinies;
+  if (!finie) return { etat: 'reste', etape: travail };
+  if (chantiersFinis && categoriesFinies) return { etat: 'tout', etape: travail };
+  return { etat: travail === 'chantiers' ? 'suite' : 'retour', etape: travail };
 }

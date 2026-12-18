@@ -81,7 +81,7 @@ export function etapeSuivante(factureId, resultats) {
   // Tour 2 : tout ce qui se lit dès que la facture est là.
   if (f.chantier_id) ajouter('chantier', TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIER_NOM, filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] });
   ajouter('historique', VUE_HISTORIQUE_FACTURE, { colonnes: COLONNES_HISTORIQUE_FACTURE, filtres: parFacture, tri: TRI_HISTORIQUE_FACTURE });
-  ajouter('affectation_endroits', VUE_ENDROITS, { colonnes: COLONNES_ENDROITS, filtres: [['facture_id', 'eq', fid], ['question', 'eq', 'ou']], tri: TRI_ENDROITS });
+  ajouter('affectation_endroits', VUE_ENDROITS, { colonnes: COLONNES_ENDROITS, filtres: [['facture_id', 'eq', fid]], tri: TRI_ENDROITS });
   ajouter('affectation_lignes', VUE_LIGNES_AFFECTEES, { colonnes: COLONNES_LIGNES_AFFECTEES, filtres: parFacture, tri: TRI_LIGNES_AFFECTEES });
   ajouter('depassements', VUE_LIGNES_PRIX_REFERENCE, { colonnes: COLONNES_LIGNES_PRIX_REFERENCE, filtres: parFacture, tri: ['position', 'ligne_id'] });
   const parOrigine = [['facture_origine_id', 'eq', String(fid)]];

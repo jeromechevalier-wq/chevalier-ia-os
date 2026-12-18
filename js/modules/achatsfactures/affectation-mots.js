@@ -64,18 +64,19 @@ export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'es
 // AF3b (16/12/2026) : les mots de l'étape « Chantiers » de la fiche d'une facture (écrits une fois ici ; l'écran est dans affectation-etape.js).
 export const MOTS_ETAPE = Object.freeze({
   titre: 'Les lignes · étape Chantiers',
+  titreCategories: 'Les lignes · étape Catégories',
   rondBons: '1 · Bons de livraison',
   rondChantiers: '2 · Chantiers',
   rondCategories: '3 · Catégories',
   rondComptes: 'Comptes',
-  aVenir: 'à venir',
   plusTard: 'plus tard',
   bulleBons: 'À venir : les bons reçus ne sont pas encore suivis.',
   bulleSansMontant: 'Pas de montant lu sur cette facture : le pourcentage ne se calcule pas. Le nombre de lignes à choisir reste juste.',
   legendeIci: 'choisie ici',
   legendeDessus: 'comme au-dessus',
   legendeAFaire: 'à faire',
-  colLigne: 'Ligne', colQte: 'Qté', colTotal: 'Total HT', colOu: 'Où',
+  colLigne: 'Ligne', colQte: 'Qté', colTotal: 'Total HT', colOu: 'Où', colQuoi: 'Quoi',
+  ouPrefixe: 'Où :',
   toute: 'Toute la facture',
   aideToute: 'la réponse descend sur tous les bons et lignes ; ce qui est posé plus bas reste',
   autres: 'Autres lignes (sans bon)',
@@ -122,6 +123,15 @@ export const MOTS_ETAPE = Object.freeze({
   partTropDeParts: 'Un partage compte au plus 20 parts.',
   partNulle: 'Chaque part doit être plus grande que 0.',
   partSansDestination: 'Choisis où va chaque part.',
+  // AF4 (18/12/2026) : l'étape « Catégories » et les messages sous les ronds.
+  menuCategorie: 'Quelle catégorie',
+  aideTouteLignes: 'la réponse descend sur les lignes',
+  sansCategorie: 'Sans catégorie : cette ligne va sur « Aucun chantier ». Elle n\'a pas de catégorie à choisir.',
+  suiteCategories: 'Suite : Catégories →',
+  resteChantiers: '← Reste l\'étape Chantiers',
+  toutAffecte: 'Tout est affecté ✓',
+  chantiersComplet: 'Chantiers 100 % ✓',
+  categoriesComplet: 'Catégories 100 % ✓',
   partEnDouble: 'Deux parts vont au même endroit : une seule part par chantier, par Stock ou par Aucun chantier.',
 });
 /** « Reste : N lignes à choisir » (rien quand N = 0). */

@@ -331,6 +331,13 @@ button.etape-rond { cursor: pointer; }
 /* AF3b, relecture : le menu d'une case déborde du tableau (comme la liste « Famille » des devis) ; titres de colonnes comme le dessin ; le « – ⓘ » à côté du rond. */
 .zone-tableau:has(.etape-menu) { overflow: visible; }
 .tableau-etape thead th { text-transform: uppercase; font-size: var(--fs-micro); letter-spacing: .04em; }
+/* AF4 : étape « Catégories » : messages sous les ronds, « Où : … » sous le nom d'une ligne, menu des huit mots avec sa case ronde. */
+.etape-etat { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); }
+.etape-fini { color: var(--succes); font-weight: var(--poids-moyen); font-size: var(--fs-menu); }
+.etape-ou-sous { display: block; color: var(--texte2); font-size: var(--fs-menu); }
+.etape-menu-quoi { width: 220px; }
+.etape-radio { display: inline-block; width: 12px; height: 12px; margin-inline-end: var(--esp-2); border: 1px solid var(--bordure-forte); border-radius: 50%; vertical-align: -1px; }
+.etape-radio.coche { background: var(--accent-trait); box-shadow: inset 0 0 0 2px var(--panneau); }
 .etape-rond-groupe { display: inline-flex; align-items: center; gap: var(--esp-1); }
 .etape-rond-manque { color: var(--texte2); font-size: var(--fs-menu); }
 .etape-menu-libelle { display: block; }
