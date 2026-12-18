@@ -31,7 +31,11 @@ import { initiales, masquerIban, PHRASE_IBAN, lignesSelonModeEmploi, saisieSelon
   autresIbans, CHOIX_VEND, TEXTES_VEND, fenetreVend, texteEffetVend, messageRefusVend } from './fiche-fournisseur-logique.js';
 
 /** Bulle du « – ⓘ » de la case E-mail quand rien n'est saisi à la main (PR A d'Achats, A.5, D36). */
-export const BULLE_CONTACTS_FOURNISSEUR = 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.'; // N3 : remplace la bulle de l'ancien champ « E-mail »
+export const BULLE_CONTACTS_FOURNISSEUR = 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.'; // N3 : remplace la bulle de l'ancien champ « E-mail »
+
+/** NG2 : le rappel gris de chaque bloc replié de la fiche (ce qu'on y trouve). « Ce qu'il vend » est une ligne du Résumé (question 1 du brief : laissée dans le Résumé, annoncée ici). */
+export const RAPPEL_RESUME = 'SIREN, SIRET, agences, contacts, IBAN, ce qu’il vend';
+export const RAPPEL_DETAILS = 'factures, dernière facture, dépense';
 
 /** La pastille ronde d'une fiche (initiales ou icône). */
 export const pastille = (texte, couleur) => h('span', { class: 'af-av', 'aria-hidden': 'true', style: couleur ? { '--af-av': couleur } : null }, texte);
@@ -157,14 +161,18 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       modifierBloque: peut ? null : RAISON_SUPABASE,
       disposition: {
         ecran: ECRAN_FICHE,
+        // NG2 (17/12/2026, dessins 3 et 4 validés) : une colonne à toute largeur, sur les trois hôtes (écran Fournisseurs, volet et onglet de Factures) :
+        // les négociations d'abord ; Résumé et Détails repliés côte à côte, chacun avec son rappel gris ; puis « Payé en trop » et « Factures de ce fournisseur ».
+        uneColonne: true,
         groupes: [
-          { cle: 'resume', titre: 'Résumé', lignes: lignesFiche.map((l) => l.cle).filter((c) => !clesDetails.includes(c)) },
-          { cle: 'details', titre: 'Détails', lignes: clesDetails },
+          { cle: 'resume', titre: 'Résumé', resume: RAPPEL_RESUME, lignes: lignesFiche.map((l) => l.cle).filter((c) => !clesDetails.includes(c)) },
+          { cle: 'details', titre: 'Détails', resume: RAPPEL_DETAILS, lignes: clesDetails },
         ],
         entete: (barre) => enteteFournisseur(fo, barre),
         bandeau: null,
         gauche: [],
-        droite: [negociation, blocSurcout(fo), blocFactures(fo)].filter(Boolean),
+        haut: [negociation].filter(Boolean),
+        bas: [blocSurcout(fo), blocFactures(fo)].filter(Boolean),
       },
       surEnregistrer: peut ? async (brute) => {
         // Un champ cadenassé par le mode d'emploi n'est jamais envoyé ; seuls les champs saisis sont vérifiés.

@@ -139,7 +139,7 @@ describe('A.5 l’expéditeur n’est jamais utilisé côté Factures', () => {
     assert.deepEqual([avec.emailSaisi, avec.email], ['compta@exemple.test', 'compta@exemple.test']);
   });
   test('N3 (remplace A.5) la ligne « Contacts » sans contact montre « – » + ⓘ, bulle exacte (composant valeurManquante) ; la liste des colonnes lues par la fiche n’a plus l’e-mail d’envoi', () => {
-    assert.equal(BULLE_CONTACTS_FOURNISSEUR, 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.');
+    assert.equal(BULLE_CONTACTS_FOURNISSEUR, 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.');
     assert.match(lire('js/modules/achatscommun/fiche-fournisseur.js'), /valeurManquante\(BULLE_CONTACTS_FOURNISSEUR, 'Contacts'\)/);
     assert.ok(!COLONNES_FACTURES_FICHE.includes('email_expediteur'));
   });

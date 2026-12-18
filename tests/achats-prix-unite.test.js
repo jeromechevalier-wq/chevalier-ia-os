@@ -76,3 +76,30 @@ describe('U5 les exports gardent l’unité brute', () => {
     for (const f of ['js/modules/tableauachats/csv.js', 'js/modules/tableauachats/negociations-logique.js']) assert.ok(!lire(f).includes('unite-achat'), f);
   });
 });
+
+// NG2 (17/12/2026) : les codes d'unité normalisés des factures électroniques s'écrivent en mots, partout à l'écran ; les exports gardent le code brut ; le menu des unités ne change pas.
+describe('NG-13 les codes normalisés sont traduits', () => {
+  test('NG-13 C62, H87, KGM, MTR, MTK, MTQ, LTR, TNE', () => {
+    for (const [brut, voulu] of [['C62', 'unité'], ['H87', 'unité'], ['KGM', 'kg'], ['MTR', 'm'], ['MTK', 'm²'], ['MTQ', 'm³'], ['LTR', 'L'], ['TNE', 't'], ['c62', 'unité'], [' C62 ', 'unité']]) {
+      assert.equal(libelleUniteAchat(brut), voulu, brut);
+    }
+  });
+  test('NG-13 un prix « 100,00 € » en C62 s’écrit « / unité » ; une unité inconnue reste telle quelle', () => {
+    assert.equal(prixParUnite(100, 'C62'), `100,00${NBSP}€ / unité`);
+    assert.equal(libelleUniteAchat('XYZ'), 'XYZ');
+    assert.equal(libelleUniteAchat('palette'), 'palette');
+  });
+  test('NG-13 les exports n’importent pas la table, et les libellés du Devis (m2, m3, boîte) ne changent pas', async () => {
+    for (const f of ['js/modules/tableauachats/csv.js', 'js/modules/tableauachats/negociations-logique.js', 'js/modules/achatsarticles/export.js']) assert.ok(!lire(f).includes('unite-achat'), f);
+    const { LIBELLES_UNITE_DEVIS } = await import('../js/os/unites-libelles.js');
+    assert.deepEqual({ ...LIBELLES_UNITE_DEVIS }, { m2: 'm²', m3: 'm³', boite: 'boîte' });
+  });
+  test('NG-13 le menu des unités garde le libellé brut d’une unité hors liste (MTR reste MTR)', async () => {
+    const { optionsMenuUnite } = await import('../js/modules/achatscommun/unite-achat.js');
+    const r = optionsMenuUnite({ valeur: 'MTR', unites: ['u', 'm', 'kg'] });
+    assert.deepEqual(r.options.at(-1), { valeur: 'MTR', libelle: 'MTR' });
+  });
+  test('NG-13 la ligne de prix du cadre des négociations passe par la table (plus de « / C62 » brut)', () => {
+    assert.match(lire('js/modules/achatscommun/negociation-fournisseur-simple-vue.js'), /\/ \$\{libelleUniteAchat\(x\.unite\)\}/);
+  });
+});

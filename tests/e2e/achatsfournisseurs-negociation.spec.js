@@ -3,7 +3,7 @@
 // Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs, contacts et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
 // Captures : par défaut tests/e2e/captures/achatsfournisseurs-negociation/ ; la variable CAPTURES_NEGOCIATION_B2 les range ailleurs (elles ne se commitent jamais).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, retenirResumeEtDetailsOuverts } from './outils.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = process.env.CAPTURES_NEGOCIATION_B2 ? `${process.env.CAPTURES_NEGOCIATION_B2.replace(/\/?$/, '/')}` : fileURLToPath(new URL('./captures/achatsfournisseurs-negociation/', import.meta.url));
@@ -55,6 +55,7 @@ function jeu(x = {}) {
 
 /** Pose la connexion et le faux réseau. `window.__mode` : negociations ('panne' | 'absente'), calculs ('panne' | 'absente'), factures ('panne'), totaux ('panne'), journal ('panne' ; absent si le jeu n'en a pas) ; `window.__lectures` compte les lectures par vue. */
 async function poserBase(page, donnees = jeu(), modes = {}) {
+  await retenirResumeEtDetailsOuverts(page); // NG2 : Résumé et Détails sont repliés au départ
   await page.addInitScript(() => { window.__fournisseursAncienne = true; }); // ces tests décrivent l'ancienne fiche dans la page (repli sans onglets) : crochet des émulateurs
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([d, m]) => {
@@ -547,7 +548,7 @@ test.describe('N3-18 cas vides et erreurs', () => {
     await ouvrirN3(page, jeuN3({ contacts: [] }));
     await ouvrirContacter(page);
     await expect(cadre(page).locator('[data-role="contacts-vide"]')).toHaveText('Aucun contact saisi pour ce fournisseur.');
-    await expect(page.locator('[data-role="fiche"] [data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.'); // la ligne « Contacts » de la fiche reste, avec « – ⓘ »
+    await expect(page.locator('[data-role="fiche"] [data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.'); // la ligne « Contacts » de la fiche reste, avec « – ⓘ »
     await expect(cadre(page).locator('[data-action="contact-ajouter"]')).toHaveText('+ Ajouter un contact');
     await rogner(page, info, 'N3-18c-aucun-contact');
   });

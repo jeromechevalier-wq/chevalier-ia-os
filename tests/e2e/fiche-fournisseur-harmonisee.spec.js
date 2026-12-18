@@ -26,7 +26,7 @@ const SURCOUT = {
   mois: [['2026-09', 60], ['2026-10', 100], ['2026-11', 80]].map(([m, v]) => ({ fournisseur_id: 'fo1', fournisseur: 'Point Q Matériaux', article_fournisseur_id: 'ar1', article_reference_id: 'r1', mois: m, nb_achats: 1, quantite: 10, unite: 'sac', ecart_unitaire: v / 10, ecart_unitaire_moyen: v / 20, surcout_mois: v, surcout_mois_moyen: v / 2, periode_mois: 12, mois_couverts: 3 })),
 };
 
-async function demarrer(page, options = {}, { essai = false, theme = null, sansHistorique = false, negociationEnPanne = false, deuxAgences = false } = {}) {
+async function demarrer(page, options = {}, { essai = false, theme = null, sansHistorique = false, negociationEnPanne = false, deuxAgences = false, ouvrirBlocs = true } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true, negociation: NEGOCIATION, surcout: SURCOUT, ...options });
@@ -45,13 +45,13 @@ async function demarrer(page, options = {}, { essai = false, theme = null, sansH
   await expect(page.locator('section[data-role="negociation-fiche"]')).toHaveAttribute('data-etat', /ok|echec/);
   await expect(page.locator('section[data-role="surcout-fiche"]')).toHaveAttribute('data-etat', /ok|echec/);
   if (theme) await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+  // NG2 (17/12/2026) : Résumé et Détails sont REPLIÉS au départ ; les tests qui lisent leurs lignes les ouvrent d'abord (ouvrirBlocs: false pour voir le départ).
+  if (ouvrirBlocs) for (const b of [resume(page), details(page)]) if ((await b.getAttribute('data-ouvert')) === '0') await b.locator('[data-action="basculer-bloc"]').click();
 }
 const fiche = (page) => page.locator('[data-role="fiche"]');
 const tete = (page) => fiche(page).locator('.ff-tete');
 const resume = (page) => fiche(page).locator('section[data-role="fiche-bloc-resume"]');
 const details = (page) => fiche(page).locator('section[data-role="fiche-bloc-details"]');
-const gauche = (page) => fiche(page).locator('.ff-gauche');
-const droite = (page) => fiche(page).locator('.ff-droite');
 const bloc = (page, role) => page.locator(`section[data-role="${role}"]`);
 const appels = (page, chemin) => page.evaluate((c) => window.__appels.filter((a) => a.chemin === c).map((a) => a.corps), chemin);
 const dedans = (interieur, cadre) => interieur.x >= cadre.x - 1 && interieur.y >= cadre.y - 1 && interieur.x + interieur.width <= cadre.x + cadre.width + 1 && interieur.y + interieur.height <= cadre.y + cadre.height + 1;
@@ -96,9 +96,8 @@ test('H2 « Modifier » est en haut à droite (bouton jaune) ; en modification, 
 });
 
 test('H2c « Modifier » avec le Résumé replié : le bloc s’ouvre, les champs ne restent jamais cachés et « Nom » prend le focus', async ({ page }) => {
-  await demarrer(page);
-  await resume(page).locator('[data-action="basculer-bloc"]').click();
-  await expect(resume(page)).toHaveAttribute('data-ouvert', '0');
+  await demarrer(page, {}, { ouvrirBlocs: false });
+  await expect(resume(page)).toHaveAttribute('data-ouvert', '0'); // NG2 : replié au départ
   await tete(page).locator('[data-action="modifier-fiche"]').click();
   await expect(resume(page)).toHaveAttribute('data-ouvert', '1');
   await expect(resume(page).locator('input[data-champ="nom"]')).toBeVisible();
@@ -117,18 +116,20 @@ test('H2b « Modifier » grisé avec sa bulle « Pas encore possible avec cette 
 
 
 
-test('H5 colonne de gauche étroite : bloc Résumé (Nom, Nom court, SIREN, SIRET, Agence(s), Contacts, IBAN) et bloc Détails (Nombre de factures, Dernière facture) ; mêmes lignes qu’avant, plus « Nom court » (062)', async ({ page }) => {
+test('H5 blocs Résumé et Détails (une colonne, NG2) : bloc Résumé (Nom, Nom court, SIREN, SIRET, Agence(s), Contacts, IBAN) et bloc Détails (Nombre de factures, Dernière facture) ; mêmes lignes qu’avant, plus « Nom court » (062)', async ({ page }) => {
   await demarrer(page);
   const libelles = (loc) => loc.locator('.af-fiche-ligne dt').allTextContents();
   expect(await libelles(resume(page))).toEqual(['Nom', 'Nom court', 'SIREN', 'Ce fournisseur vend :', 'SIRET', 'Agence(s)', 'Contacts', 'IBAN']); // N3 : « Contacts » remplace « E-mail » ; 062 : « Nom court » juste après « Nom » ; LF-b : « Ce fournisseur vend : » juste après le SIREN
   expect(await libelles(details(page))).toEqual(['Nombre de factures', 'Dernière facture', 'Dépensé sur 12 mois']); // la dépense était dans la légende du cadre de négociation
-  const g = await gauche(page).boundingBox();
-  const d = await droite(page).boundingBox();
-  expect(g.width).toBeLessThan(d.width); // colonne étroite à gauche, comme l'organisation (5 / 6)
-  expect(d.x).toBeGreaterThan(g.x + g.width - 1);
+  const r = await resume(page).boundingBox();
+  const dt = await details(page).boundingBox();
+  const n = await bloc(page, 'negociation-fiche').boundingBox();
+  expect(r.y).toBeGreaterThan(n.y + n.height - 1); // NG2 : Résumé et Détails sont SOUS le cadre des négociations
+  expect(Math.abs(r.y - dt.y)).toBeLessThan(2); // côte à côte, sur une ligne
+  expect(dt.x).toBeGreaterThan(r.x + r.width - 1);
   await expect(resume(page)).toHaveAttribute('data-ouvert', '1');
   await expect(details(page)).toHaveAttribute('data-ouvert', '1');
-  await capture(page, 'H5-deux-colonnes', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
+  await capture(page, 'H5-une-colonne', { clip: { x: 0, y: 0, width: 1280, height: 800 } });
 });
 
 test('H6 les cadenas du SIREN, du SIRET et de l’IBAN sont toujours là, avec leur bulle', async ({ page }) => {
@@ -208,7 +209,7 @@ test('H9 Contacts sans valeur : « – ⓘ » avec sa bulle (règle du « – �
   await demarrer(page);
   const manque = resume(page).locator('[data-ligne="contacts"] [data-role="donnee-manquante"]');
   await expect(manque).toHaveText('–', { useInnerText: true });
-  await expect(manque.locator('[role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.');
+  await expect(manque.locator('[role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.');
   await manque.locator('button[data-role="info"]').click();
   await expect(manque.locator('[role="tooltip"]')).toBeVisible();
   await capture(page, 'H9-contacts-manquants', { clip: { x: 0, y: 330, width: 640, height: 470 } });
@@ -255,23 +256,25 @@ test('H14c double clic sur la case « Fournisseur de test » : un seul envoi à 
   expect(await appels(page, '/action/modifier_fournisseur')).toHaveLength(1);
 });
 
-test('H15 « Négociations chez ce fournisseur » est dans la colonne de droite, OUVERT au départ (réponse 6), avec ses articles', async ({ page }) => {
+test('H15 « Négociations chez ce fournisseur » est EN HAUT de la fiche, à toute largeur, OUVERT au départ (réponse 6), avec ses articles', async ({ page }) => {
   await demarrer(page);
   const b = bloc(page, 'negociation-fiche');
-  await expect(droite(page).locator('section[data-role="negociation-fiche"]')).toHaveCount(1);
+  await expect(fiche(page).locator('.ff-colonne > section[data-role="negociation-fiche"]')).toHaveCount(1);
   await expect(b).toHaveAttribute('data-ouvert', '1');
   await expect(b.locator('[data-role="ligne-en-cours"], [data-role="ligne-nouvelle-hausse"]')).toHaveCount(2); // N3 : une ligne par article (plus de cartes)
-  const g = await gauche(page).boundingBox();
   const x = await b.boundingBox();
-  expect(x.x).toBeGreaterThan(g.x + g.width - 1);
-  expect(Math.abs(x.y - (await resume(page).boundingBox()).y)).toBeLessThan(2); // les deux colonnes commencent à la même hauteur
+  const cadre = await fiche(page).boundingBox();
+  expect(x.width).toBeGreaterThan(cadre.width * 0.8); // NG2 : toute la largeur de la fiche
+  expect(x.y).toBeLessThan((await resume(page).boundingBox()).y); // et au-dessus de Résumé
   await capture(page, 'H15-a-negocier-ouvert');
 });
 
-test('H16 « Payé en trop, mois par mois » est dans la colonne de droite, REPLIÉ au départ avec son résumé « · 240 € » (réponse 6)', async ({ page }) => {
+test('H16 « Payé en trop, mois par mois » est SOUS Résumé et Détails, REPLIÉ au départ avec son résumé « · 240 € » (réponse 6)', async ({ page }) => {
   await demarrer(page);
   const b = bloc(page, 'surcout-fiche');
-  await expect(droite(page).locator('section[data-role="surcout-fiche"]')).toHaveCount(1);
+  await expect(fiche(page).locator('.ff-colonne > section[data-role="surcout-fiche"]')).toHaveCount(1);
+  const r = await resume(page).boundingBox();
+  expect((await b.boundingBox()).y).toBeGreaterThan(r.y + r.height - 1); // NG2 : après Résumé et Détails
   await expect(b).toHaveAttribute('data-ouvert', '0');
   await expect(b.locator('[data-role="bloc-resume"]')).toHaveText(/·\s*240\s*€/);
   await b.locator('[data-action="basculer-bloc"]').click();
@@ -365,16 +368,19 @@ for (const theme of ['sombre', 'clair']) {
   });
 }
 
-test('E fiche étroite (volet de Factures) : une seule colonne, les blocs de droite viennent sous la colonne de gauche, rien ne déborde', async ({ page }) => {
+test('E fiche étroite (volet de Factures) : toujours une colonne, Résumé et Détails l’un sous l’autre, « Payé en trop » dessous, rien ne déborde', async ({ page }) => {
   await demarrer(page);
   await page.locator('.onglet-fournisseur-fiche').evaluate((e) => { e.style.width = '420px'; });
-  const g = await gauche(page).boundingBox();
-  const d = await droite(page).boundingBox();
-  expect(Math.round(d.x)).toBe(Math.round(g.x)); // même colonne
-  expect(d.y).toBeGreaterThan(g.y + g.height - 2);
-  const dernierGauche = await gauche(page).locator(':scope > section').last().boundingBox();
-  const espace = (await bloc(page, 'negociation-fiche').boundingBox()).y - (dernierGauche.y + dernierGauche.height);
-  expect(Math.round(espace)).toBe(30); // une colonne : entre le dernier bloc de gauche et « À négocier », l'espace commun des blocs (jeton --espace-blocs), pas un double
+  const n = await bloc(page, 'negociation-fiche').boundingBox();
+  const r = await resume(page).boundingBox();
+  const dt = await details(page).boundingBox();
+  const p = await bloc(page, 'surcout-fiche').boundingBox();
+  expect(Math.round(dt.x)).toBe(Math.round(r.x)); // étroit : Résumé et Détails l'un sous l'autre
+  expect(dt.y).toBeGreaterThan(r.y + r.height - 2);
+  expect(r.y).toBeGreaterThan(n.y + n.height - 2);
+  expect(p.y).toBeGreaterThan(dt.y + dt.height - 2);
+  expect(Math.round(r.y - (n.y + n.height))).toBe(30); // l'espace commun des blocs (jeton --espace-blocs), pas un double
+  expect(Math.round(dt.y - (r.y + r.height))).toBe(30);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   const cadre = await fiche(page).boundingBox();
   for (const loc of [tete(page).locator('.ff-actions'), resume(page), details(page), bloc(page, 'negociation-fiche')]) expect(dedans(await loc.boundingBox(), cadre)).toBe(true);

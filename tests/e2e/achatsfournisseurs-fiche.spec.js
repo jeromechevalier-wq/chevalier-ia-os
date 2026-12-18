@@ -11,7 +11,7 @@
 //  A67-3 recharger l'adresse d'une fiche la rouvre (« ← Fournisseurs » mène alors à la liste) ; A67-4 une adresse de fiche inconnue revient à la liste avec un petit message.
 // Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase) : aucun appel réseau réel, base « porte » (Cloud SQL). Données inventées.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, cocherFiltre } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, cocherFiltre, retenirResumeEtDetailsOuverts } from './outils.js';
 import { IBAN, IBAN_BE } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
@@ -83,7 +83,7 @@ async function poserBase(page, donnees = jeu()) {
     };
   }, donnees);
 }
-const ouvrir = async (page) => { await connecter(page, undefined, { route: ROUTE }); await expect(page.locator('tr.ligne-liste').first()).toBeVisible(); };
+const ouvrir = async (page) => { await retenirResumeEtDetailsOuverts(page); await connecter(page, undefined, { route: ROUTE }); await expect(page.locator('tr.ligne-liste').first()).toBeVisible(); };
 const nom = (page, texte) => page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]', { hasText: texte });
 const vueFiche = (page) => page.locator('[data-role="fiche-fournisseur"]');
 const fiche = (page) => vueFiche(page).locator('[data-role="fiche"]');

@@ -23,6 +23,8 @@ const TABLE = Object.freeze({
   l: 'L', lit: 'L',
   t: 't',
   boite: 'boîte',
+  // NG2 (17/12/2026) : les codes d'unité NORMALISÉS (UN/ECE) que portent certaines factures électroniques ; C62 et H87 = « pièce » = unité. Sans effet sur le menu des unités (il garde le libellé brut d'une unité hors liste).
+  c62: 'unité', h87: 'unité', kgm: 'kg', mtr: 'm', mtk: 'm²', mtq: 'm³', ltr: 'L', tne: 't',
 });
 
 /** L'unité écrite pour l'écran des Achats : traduite si la table la connaît, sinon telle quelle (nettoyée des espaces) ; `''` si elle est absente. */
