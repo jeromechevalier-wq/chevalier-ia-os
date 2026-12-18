@@ -75,7 +75,7 @@ describe('H1-3 / H1-15 Sur quoi', () => {
     assert.equal(surQuoi(ligne({ societe: null, numero: null, montant: null })).nom.manque, 'Société non renseignée.');
   });
   test('H1-4 solde, société, dépense qui revient, réglage', () => {
-    assert.deepEqual(surQuoi({ objet: 'solde', montant: 100000 }), { nom: { texte: 'Solde de la banque' }, details: [{ texte: '1\u202f000,00 €' }], ouvrir: null });
+    assert.deepEqual(surQuoi({ objet: 'solde', montant: 100000 }), { nom: { texte: 'Solde de la banque' }, details: [{ texte: '1\u00a0000,00 €' }], ouvrir: null });
     assert.deepEqual(surQuoi({ objet: 'societe', societe: 'Société A' }), { nom: { texte: 'Société A' }, details: [], ouvrir: null });
     assert.deepEqual(surQuoi({ objet: 'repetition', societe: 'Société A' }).ouvrir, null);
     assert.deepEqual(surQuoi({ objet: 'reglage' }), { nom: { texte: 'Réglage du tableau' }, details: [], ouvrir: null });
