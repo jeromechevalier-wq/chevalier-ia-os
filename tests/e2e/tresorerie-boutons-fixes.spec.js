@@ -68,7 +68,7 @@ async function choisirVue(page, nom) {
   await page.locator('#menu-vues [role="menuitem"]').filter({ hasText: new RegExp(`^\\s*${nom}`) }).first().click();
   await expect(page.locator('[data-action="ouvrir-vues"]')).toContainText(nom);
 }
-const VUES_F = ['À payer en retard', 'Sans date', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Clients en retard', 'À payer sous 7 jours', 'Tout'];
+const VUES_F = ['À payer en retard', 'Sans date', 'À payer en décembre 26', 'À encaisser en décembre 26', 'À encaisser en retard', 'À payer sous 7 jours', 'Lettres de change à 30 jours', 'Tout'];
 
 test('F1 boutons fixes : choisir chaque vue de la liste puis 2 onglets ne change ni la position x ni la largeur d\'AUCUN bouton de la barre (à 0,5 px près)', async ({ page }) => {
   await ouvrir(page);

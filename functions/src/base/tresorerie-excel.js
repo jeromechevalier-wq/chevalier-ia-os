@@ -55,7 +55,7 @@ export function etiquetteLue(etiquette) {
   const n = etiquette.jours;
   const jours = `${n} ${n > 1 ? 'jours' : 'jour'}`;
   if (etiquette.type === 'retard') return `${jours} de retard`;
-  if (etiquette.type === 'traite') return n === 0 ? 'lettre de change à payer aujourd’hui' : `lettre de change à payer dans ${jours}`;
+  if (etiquette.type === 'traite') { const verbe = etiquette.recevoir ? 'à encaisser' : 'à payer'; return n === 0 ? `lettre de change ${verbe} aujourd’hui` : `lettre de change ${verbe} dans ${jours}`; }
   return n === 0 ? 'à payer aujourd’hui' : `à payer dans ${jours}`;
 }
 /** « payée en déc. », « réglée par le client le 30/09 » (logique.js, `mentionEtat`). */
