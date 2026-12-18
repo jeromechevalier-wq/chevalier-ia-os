@@ -312,7 +312,6 @@ begin
   perform pg_temp.refuser((select id from t83 where cle = 'refusee'));
   insert into t83 values ('archivee_avant', pg_temp.facture('Fournisseur A', 'FA-12', 100, 'facture', null));
   perform pg_temp.accepter((select id from t83 where cle = 'archivee_avant'));
-  perform public.archiver_facture((select id from t83 where cle = 'archivee_avant'), 'bob@exemple.test');
   insert into t83 values ('retiree_personne', pg_temp.facture('Fournisseur A', 'FA-13', 100, 'facture', null));
   insert into t83 values ('refusee_remise', pg_temp.facture('Fournisseur A', 'FA-14', 100, 'facture', null));
   insert into t83 values ('archivee_apres', pg_temp.facture('Fournisseur A', 'FA-15', 100, 'facture', null));
@@ -347,7 +346,6 @@ reset role;
 -- Facture archivée APRÈS : elle garde sa ligne.
 select pg_temp.entrer('espace-a', 'bob@exemple.test');
 select pg_temp.accepter((select id from t83 where cle = 'archivee_apres'));
-select public.archiver_facture((select id from t83 where cle = 'archivee_apres'), 'bob@exemple.test');
 -- Facture rouverte : la passe remet la ligne.
 select public.rouvrir_facture((select id from t83 where cle = 'refusee'), 'Réouverture (essai)', 'bob@exemple.test');
 set role porte;

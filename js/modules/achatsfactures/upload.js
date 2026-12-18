@@ -5,7 +5,7 @@
 // Le fichier part en multipart (FormData, champ `fichier`) comme dans l'appli d'origine ; la couche des actions de l'OS le transmet tel quel, sans Content-Type (le navigateur pose la frontière), avec le ticket en Bearer.
 // Le délai de 120 s ne COUPE PAS l'envoi (la couche des actions n'a pas de signal d'annulation) : il dit seulement « peut-être en cours de lecture » ; l'envoi continue et le doublon par empreinte protège d'un second envoi. Aucun appel réseau n'est écrit ici.
 // Facture déjà ajoutée (27/11/2026, corrigé après relecture) : refus « doublon » (409, même fichier : empreinte identique) OU réponse « ajoutée » qui désigne une fiche
-// déjà DÉCIDÉE ou ARCHIVÉE (la base range un PDF de même fournisseur et même numéro dans la facture existante) : l'écran le dit avec un lien vers la fiche.
+// déjà DÉCIDÉE (la base range un PDF de même fournisseur et même numéro dans la facture existante) : l'écran le dit avec un lien vers la fiche.
 // Une fiche « à valider » déjà existante (rescan voulu, signalé par le workflow) est un SUCCÈS : sa lecture a été mise à jour. Aucune comparaison avec l'horloge de l'ordinateur.
 import { dateHeureFr } from './logique.js';
 
@@ -46,15 +46,15 @@ export function erreurDoublon(factureId, creeLe, { parNumero = false } = {}) {
   return new ErreurUpload(messageDoublon(quand, { parNumero }), 'doublon', { factureId: id, creeLe: quand });
 }
 
-/** La fiche rendue est-elle déjà décidée (acceptée, refusée…) ou archivée ? Alors un nouveau document ne peut plus la changer : c'est un doublon. Fiche inconnue = non. */
+/** La fiche rendue est-elle déjà décidée (acceptée, refusée…) ? Alors un nouveau document ne peut plus la changer : c'est un doublon. Fiche inconnue = non. */
 export function ficheDecidee(fiche) {
   if (!fiche || typeof fiche !== 'object') return false;
-  return (typeof fiche.statut === 'string' && fiche.statut !== 'a_valider') || !!fiche.archivee_le;
+  return (typeof fiche.statut === 'string' && fiche.statut !== 'a_valider');
 }
 
 /**
  * Que dire d'une réponse « ajoutée » (`rep` : corps du workflow ; `fiche` : fiche relue ou null) ? Aucune horloge.
- *  - 'doublon' : fiche décidée ou archivée, OU le workflow dit `deja_connue` sans que la fiche ait pu être relue (prudence : on invite à l'ouvrir) ;
+ *  - 'doublon' : fiche décidée, OU le workflow dit `deja_connue` sans que la fiche ait pu être relue (prudence : on invite à l'ouvrir) ;
  *  - 'deja_connue' : fiche « à valider » existante que le workflow signale (`deja_connue` ou `fiche_relue`) : succès, lecture mise à jour ;
  *  - 'ajoutee' : tout le reste (fiche neuve, ou impossible à distinguer d'une neuve).
  */
@@ -139,7 +139,7 @@ export async function enBase64(f) {
 /**
  * Envoie le PDF (d'abord à la porte, voir en tête) par `actions.ajouterFacture(corps)`. Lève ErreurUpload (message français) si le serveur refuse.
  * Rend { factureId, lectureReussie, lignesEcrites, dejaConnue }. `delaiMs` : au-delà, message « peut-être en cours de lecture » (on ne sait pas si le serveur a fini : le doublon par empreinte protège d'un second envoi).
- * `lireFiche(id)` (facultatif) relit la fiche rendue ({ statut, created_at, archivee_le }) : une fiche décidée ou archivée lève l'erreur « doublon » (message et lien) ;
+ * `lireFiche(id)` (facultatif) relit la fiche rendue ({ statut, created_at }) : une fiche décidée lève l'erreur « doublon » (message et lien) ;
  * une fiche « à valider » signalée par le workflow rend `dejaConnue: true` (succès). Une relecture en échec ou plus longue que `delaiRelectureMs` (5 s) vaut null.
  */
 /** La question posée à la porte avant l'envoi : taille et empreinte SHA-256 seulement. null = on ne sait pas (ancien chemin). */

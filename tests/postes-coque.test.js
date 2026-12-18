@@ -270,7 +270,7 @@ describe('P6.13b demande de poste', () => {
     assert.equal(demandeCorrespond(DEMANDE, 'achatsfactures/liste', lienDe), false);
     assert.equal(demandeCorrespond(null, 'achatsfactures/liste', lienDe), false);
     const m = creerMagasinPostes();
-    const r = appliquerRoute(m, 'achatsfactures/liste/archivees', CTX({ demande: DEMANDE }));
+    const r = appliquerRoute(m, 'achatsfactures/liste/acceptees-malgre-alerte', CTX({ demande: DEMANDE }));
     assert.equal(r.action, 'page');
     assert.equal(m.liste().length, 0);
   });

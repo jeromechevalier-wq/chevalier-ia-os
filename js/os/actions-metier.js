@@ -45,7 +45,6 @@ export const CODES_A_RECHARGER = new Set([
 /** Actions métier qui passent par la porte (route /action) quand la base n'est pas Supabase : nom de l'écran → nom de l'action de la porte. Table FERMÉE.
  *  12/12/2026 : les gestes IBAN (exact, faux, a changé, saisi à la main) sont retirés de l'écran. */
 export const ACTIONS_PAR_LA_PORTE = Object.freeze({
-  archiver: 'archiver_facture', desarchiver: 'desarchiver_facture',
   // PR A18 : fiches fournisseur et agence, articles de référence (même nom à l'écran et à la porte).
   modifier_fournisseur: 'modifier_fournisseur', modifier_article_fournisseur: 'modifier_article_fournisseur', modifier_agence: 'modifier_agence', ajouter_agence: 'ajouter_agence',
   creer_article_reference: 'creer_article_reference', renommer_reference: 'renommer_reference',

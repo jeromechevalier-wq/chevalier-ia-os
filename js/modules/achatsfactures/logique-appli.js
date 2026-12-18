@@ -174,7 +174,7 @@ export function semaineIso(jour) {
 }
 
 /**
- * Chiffres du tableau de bord, calculés sur la liste des factures déjà lue (aucune autre source) : à valider (non archivées), acceptées et refusées ce mois (date de la décision, heure de Paris),
+ * Chiffres du tableau de bord, calculés sur la liste des factures déjà lue (aucune autre source) : à valider, acceptées et refusées ce mois (date de la décision, heure de Paris),
  * montant TTC accepté ce mois (avoirs en négatif, en centimes), délai moyen entre l'arrivée et l'acceptation (jours ; null si aucune), les 3 fournisseurs du mois et le montant accepté des 4 dernières semaines.
  */
 export function chiffresTableau(factures, maintenant = new Date()) {
@@ -200,7 +200,7 @@ export function chiffresTableau(factures, maintenant = new Date()) {
   }
   return {
     mois,
-    aValider: factures.filter((f) => f.statut === 'a_valider' && !f.archivee_le).length,
+    aValider: factures.filter((f) => f.statut === 'a_valider').length,
     accepteesMois: acceptees.length,
     refuseesMois: decidees.filter((f) => f.statut === 'refusee').length,
     centimesMois: acceptees.reduce((s, f) => s + centimesSignes(f), 0),

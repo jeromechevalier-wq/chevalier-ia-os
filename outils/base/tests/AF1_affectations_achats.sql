@@ -419,11 +419,9 @@ begin
   v_r := pg_temp.fa('REF', jsonb_build_array(pg_temp.lg('Ciment', 1, 100)));
   update public.factures set statut = 'refusee', motif_refus = 'Doublon', decide_par = 'alice@exemple.test', decide_par_id = gen_random_uuid() where id = v_r;
   perform pg_temp.egal(pg_temp.detail_de(pg_temp.aff_sql(v_r, 'ou', 'facture', null, null, 'stock')), 'facture_refusee', 'AF1.10 : facture refusée');
-  -- Facture archivée (acceptée puis archivée).
+  -- (117 : plus de facture archivée, le cas n'existe plus ; la facture acceptée reste pour le compte des factures sans réponse plus bas.)
   v_h := pg_temp.fa('ARC', jsonb_build_array(pg_temp.lg('Ciment', 1, 100)));
   perform pg_temp.accepter(v_h, pg_temp.id('X'));
-  perform public.archiver_facture(v_h, 'alice@exemple.test');
-  perform pg_temp.egal(pg_temp.detail_de(pg_temp.aff_sql(v_h, 'ou', 'facture', null, null, 'stock')), 'facture_archivee', 'AF1.10 : facture archivée');
   perform pg_temp.egal(pg_temp.detail_de(pg_temp.aff_sql(gen_random_uuid(), 'ou', 'facture', null, null, 'stock')), 'facture_introuvable', 'AF1.10 : facture introuvable');
   perform pg_temp.egal(pg_temp.n(), v_n, 'AF1.10 : rien n''est écrit');
 end $$;

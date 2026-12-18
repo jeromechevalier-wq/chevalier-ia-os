@@ -176,18 +176,3 @@ test('P1.3 articles : écriture (accepter une suggestion), départ, retour : la 
   expect(await page.evaluate(() => window.__guetteVu)).toBe(false);
 });
 
-test('P1.3 factures : écriture (archiver), départ, retour : la facture archivée ne réapparaît jamais', async ({ page }) => {
-  const e = ECRANS[1];
-  await ouvrir(page, e);
-  const carte = 'article[data-facture="h1"]';
-  await page.locator(carte).locator('[data-action="menu-facture"]').click();
-  await page.getByRole('menuitem', { name: 'Archiver' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
-  await expect(page.locator('.toast')).toContainText('Facture archivée');
-  await expect(page.locator(carte)).toHaveCount(0);
-  await quitterPuisRegler(page, 'compte', { guetter: carte });
-  await revenir(page, e);
-  await expect(page.locator(e.lignes).first()).toBeVisible();
-  await expect(page.locator(carte)).toHaveCount(0);
-  expect(await page.evaluate(() => window.__guetteVu)).toBe(false);
-});

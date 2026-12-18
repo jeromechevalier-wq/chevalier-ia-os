@@ -41,7 +41,7 @@ describe('lecture de la liste', () => {
     expect(r.complete).toBe(true); expect(r.analysesLues).toBe(true)
     expect(r.liste.map((f) => f.id)).toEqual(['f1', 'f2'])
     expect(r.liste[0].chantiers).toEqual({ nom: 'Villa' }); expect(r.liste[0].etablissements_fournisseur).toEqual({ siret: '50000000500008' })
-    expect(r.liste[1].chantiers).toBeNull(); expect(r.liste[1].archivee_le).toBeNull(); expect(r.liste[1].extraction).toBeNull()
+    expect(r.liste[1].chantiers).toBeNull(); expect(r.liste[1].extraction).toBeNull()
     expect(appels[0].table).toBe(TABLE_FACTURES); expect(appels[0].colonnes).toEqual(COLONNES_FACTURES); expect(appels[0].tri).toBeTruthy()
     expect(COLONNES_FACTURES).not.toContain('extraction'); expect(COLONNES_FACTURES).not.toContain('texte_brut')
     expect(appels.map((a) => a.table)).toEqual([TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_FICHES_FOURNISSEURS, 'fournisseurs', 'articles_fournisseur', 'v_factures_test', 'v_corrections_facture', TABLE_FACTURES]) // 062 : le dictionnaire des noms courts (lecture tolérante) ; A64 : la vue des factures de test (036) ; M16 : les SIREN saisis à la main (lecture tolérante)
@@ -129,11 +129,9 @@ describe('Plus d’IBAN confirmés ; favoris et actions', () => {
     const retire = creerDonnees({ client: fauxClient({ 'rpc:basculer_favori_os': false }).client, actions: {} });
     expect(await retire.basculerFavori('chantier', 'abc')).toBe(false)
   })
-  test('archiver et désarchiver : seulement par les actions métier, avec la seule clé facture_id', async () => {
-    const appelerActionMetier = espion(async () => ({ ok: true }));
-    const d = creerDonnees({ client: fauxClient().client, actions: { appelerActionMetier } });
-    await d.archiver('f9'); await d.desarchiver('f9')
-    expect(appelerActionMetier.appels).toEqual([['archiver', { facture_id: 'f9' }], ['desarchiver', { facture_id: 'f9' }]])
+  test('plus d’archivage : le client des données n’a ni archiver ni desarchiver (18/12/2026)', () => {
+    const d = creerDonnees({ client: fauxClient().client, actions: {} });
+    expect('archiver' in d).toBe(false); expect('desarchiver' in d).toBe(false)
   })
 })
 

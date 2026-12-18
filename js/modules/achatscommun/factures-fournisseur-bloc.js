@@ -1,6 +1,5 @@
 // Fiche d'un fournisseur : le bloc « Factures de ce fournisseur (N) », sous « Payé en trop, mois par mois » (demande du propriétaire, 07/12/2026).
-// `lire()` : factures-fournisseur.js (mêmes rattachements et mêmes repères de test que la liste Factures). Comme dans la liste, les archivées sont à part :
-// elles ne sont pas dans le tableau, une ligne dit combien il y en a. Mêmes mots et mêmes pastilles d'état que la liste Factures.
+// `lire()` : factures-fournisseur.js (mêmes rattachements et mêmes repères de test que la liste Factures). Mêmes mots et mêmes pastilles d'état que la liste Factures.
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
 import { LIBELLE_STATUT_FACTURE, BULLE_NON_LU, montantAffiche } from './factures-fournisseur.js';
@@ -41,8 +40,7 @@ export function creerBlocFactures({ ecran, lire, ouvrir, vivant = () => true }) 
   }
 
   function dessiner({ liste, complete }) {
-    const actives = liste.filter((f) => !f.archivee_le).sort((a, b) => jour(b).localeCompare(jour(a)));
-    const nbArchivees = liste.length - actives.length;
+    const actives = [...liste].sort((a, b) => jour(b).localeCompare(jour(a)));
     nommer(complete ? actives.length : null);
     const montrees = toutes ? actives : actives.slice(0, FACTURES_VISIBLES);
     bloc.element.dataset.etat = 'ok';
@@ -54,7 +52,6 @@ export function creerBlocFactures({ ecran, lire, ouvrir, vivant = () => true }) 
           h('tbody', {}, montrees.map(ligne)))),
       montrees.length < actives.length ? h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'voir-toutes-factures' },
         onclick: () => { toutes = true; dessiner({ liste, complete }); } }, `Voir toutes (${actives.length})`) : null,
-      nbArchivees ? h('p', { class: 'aide', dataset: { role: 'factures-archivees' } }, `${nbArchivees} facture${nbArchivees > 1 ? 's archivées' : ' archivée'} : dans la vue « Archivées » des Factures.`) : null,
     ] });
   }
 

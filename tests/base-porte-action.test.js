@@ -1,4 +1,4 @@
-// PR A6 (28/11/2026) : l'archivage d'une facture d'achat passe par UNE porte, commune à l'écran, au MCP et à n8n (route POST /action/<nom> de basePorte,
+// PR A6 (28/11/2026) : les actions des Achats passent par UNE porte (18/12/2026 : l'archivage n'existe plus, les tests de la machinerie utilisent « démarquer test »), commune à l'écran, au MCP et à n8n (route POST /action/<nom> de basePorte,
 // service functions/src/base/achats-base.js). Faux `pg` en mémoire, faux vérificateur de jeton : aucune base réelle, aucun réseau. Adresses en exemple.fr / exemple.test.
 // Le vrai PostgreSQL (règles de la base, qui et par où réellement écrits) : outils/base/tester-porte.mjs.
 import { test, describe } from 'node:test';
@@ -9,7 +9,7 @@ import { analyserRoute, SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from 
 import {
   MESSAGE_NOM_PRIS, MESSAGE_SANS_SIREN_AGENCE, MESSAGES_FICHES,
   actionDuRefus,
-  creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_A_VALIDER, MESSAGE_DEJA_ARCHIVEE, MESSAGE_PAS_ARCHIVEE, MESSAGE_INTROUVABLE,
+  creerServiceAchatsBase, ligneDeJournalAchatsBase, ACTIONS_ACHATSBASE, DETAILS_REFUS, MESSAGE_TEST_PAR_FOURNISSEUR, MESSAGE_INTROUVABLE,
   MESSAGE_REFUS_BASE, MESSAGE_ACCES_REFUSE, MESSAGE_PERSONNE, MESSAGE_CLE_FIGEE, traduireErreurAchats, MESSAGE_ESSAI_RESERVE,
   NOTE_MAX, MESSAGE_FOURNISSEUR_EXISTE, MESSAGES_CREATION, reponseAnnuaire, MESSAGE_PERIODE_INCONNUE, MESSAGE_REGLAGE_PAR_ECRAN,
   FONCTIONS_ACHATSBASE, MESSAGES_GESTES, MESSAGES_MOTIF, MESSAGE_IBAN_FAUX_AILLEURS, MESSAGE_DEJA_TRAITEE, MESSAGE_DOUBLON_ACCEPTEE, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_AGENCE_NON_CREEE, MESSAGE_CODE_CHANTIER_FIGE,
@@ -27,8 +27,6 @@ const CONFIG = validerConfiguration(JSON.stringify({
 }));
 const F = '00000000-0000-4000-8000-000000000001';
 const FONCTIONS = [
-  { nom: 'archiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
-  { nom: 'desarchiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'confirmer_iban', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
   { nom: 'confirmer_iban_alerte', ensemble: true, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_moyen', 'p_raisons_vues', 'p_qui', 'p_qui_id', 'iban_id', 'existait'], modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't'], types: ['uuid', 'text', 'uuid', 'text', 'text[]', 'text', 'uuid'] },
   { nom: 'declarer_iban_faux', ensemble: false, composite: false, vide: false, noms: ['p_fournisseur_id', 'p_iban', 'p_facture_id', 'p_reponse', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'text', 'text', 'uuid'] },
@@ -104,7 +102,7 @@ function fausseBase(repondre = () => ({ rows: [] }), fonctions = FONCTIONS) {
     };
   };
   const reglages = () => journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'"))?.valeurs ?? null;
-  return { ouvrir, journal, ouvertures, sqls: () => journal.map((j) => j.sql), reglages, appels: () => journal.filter((j) => /"((des)?archiver_facture|confirmer_iban|confirmer_iban_alerte|declarer_iban_faux|revoquer_iban_type)"/.test(j.sql)) };
+  return { ouvrir, journal, ouvertures, sqls: () => journal.map((j) => j.sql), reglages, appels: () => journal.filter((j) => /"(marquer_test_facture|confirmer_iban|confirmer_iban_alerte|declarer_iban_faux|revoquer_iban_type)"/.test(j.sql)) };
 }
 
 const JETONS = {
@@ -150,9 +148,9 @@ const NAV = { Authorization: 'Bearer bon', Origin: ORIGINE };
 const N8N = { 'X-Porte-Cle': CLE_N8N };
 
 describe('A6 route /action de la porte (écran et n8n)', () => {
-  test('A6-1 écran : archiver par la porte, la personne = l’e-mail VÉRIFIÉ du jeton (p_qui et app.utilisateur), par où = ecran, rôle porte, réponse { ok: true }', async () => {
+  test('A6-1 écran : une action de la porte (démarquer « test »), la personne = l’e-mail VÉRIFIÉ du jeton (p_qui et app.utilisateur), par où = ecran, rôle porte, réponse { ok: true }', async () => {
     const p = monter();
-    const r = await appeler(p, 'POST', '/action/archiver_facture', { entetes: NAV, corps: { facture_id: F } });
+    const r = await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes: NAV, corps: { facture_id: F } });
     assert.equal(r.statut, 200, r.corps);
     assert.deepEqual(r.json(), { ok: true });
     const s = p.base.sqls();
@@ -160,35 +158,34 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     assert.equal(s[1], 'set local role porte');
     assert.deepEqual([p.base.reglages()[0], p.base.reglages()[1], p.base.reglages()[4]], [ESPACE, 'lea@exemple.fr', 'ecran']);
     const [appel] = p.base.appels();
-    assert.match(appel.sql, /^select public\."archiver_facture"\("p_facture_id" => \$1::uuid, "p_qui" => \$2::text\)$/);
-    assert.deepEqual(appel.valeurs, [F, 'lea@exemple.fr']);
+    assert.match(appel.sql, /^select public\."marquer_test_facture"\("p_facture_id" => \$1::uuid, "p_test" => \$2::boolean, "p_qui" => \$3::text\)$/);
+    assert.deepEqual(appel.valeurs, [F, false, 'lea@exemple.fr']);
     assert.equal(s.at(-1), 'commit');
   });
 
-  test('A6-3 n8n : POST /action/archiver_facture avec X-Porte-Cle → qui = « n8n », par où = n8n, rôle robot_reflets ; l’ancien appel RPC reste ouvert cette nuit', async () => {
+  test('A6-3 n8n : POST /action/modifier_agence avec X-Porte-Cle → qui = « n8n », par où = n8n, rôle robot_reflets ; un geste « une personne seulement » lui est refusé (403)', async () => {
     const p = monter();
-    const r = await appeler(p, 'POST', '/action/archiver_facture', { entetes: N8N, corps: { facture_id: F } });
+    const r = await appeler(p, 'POST', '/action/modifier_agence', { entetes: N8N, corps: { id: F, champs: { ville: 'Essai' } } });
     assert.equal(r.statut, 200, r.corps);
     assert.equal(p.base.sqls()[1], 'set local role robot_reflets');
     assert.deepEqual([p.base.reglages()[1], p.base.reglages()[4]], ['n8n', 'n8n']);
-    assert.deepEqual(p.base.appels()[0].valeurs, [F, 'n8n']);
-    // Correction Fable 1 : l'ancienne voie (RPC directe par n8n) n'est PAS fermée dans cette PR (PR séparée, après le changement de n8n).
-    assert.ok(!RPC_INTERDITES_N8N.includes('archiver_facture') && !RPC_INTERDITES_N8N.includes('desarchiver_facture'));
     const p2 = monter();
-    const ancien = await appeler(p2, 'POST', '/rest/v1/rpc/desarchiver_facture', { entetes: N8N, corps: { p_facture_id: F, p_qui: 'n8n' } });
-    assert.equal(ancien.statut, 200, ancien.corps);
+    const r2 = await appeler(p2, 'POST', '/action/demarquer_test_facture', { entetes: N8N, corps: { facture_id: F } });
+    assert.equal(r2.statut, 403);
+    assert.equal(r2.json().code, 'personne_obligatoire');
+    assert.equal(p2.base.ouvertures.n, 0);
+    // 18/12/2026 : archiver_facture et desarchiver_facture n'existent plus (migration 117) : plus d'ancien appel RPC à garder ouvert.
+    assert.ok(!RPC_INTERDITES_N8N.includes('archiver_facture') && !RPC_INTERDITES_N8N.includes('desarchiver_facture'));
   });
 
-  test('A6-4 refus de la BASE traduits par leur code : « à valider », déjà archivée, pas archivée, introuvable (autre espace aussi) ; jamais le texte de pg', async () => {
+  test('A6-4 refus de la BASE traduits par leur code : introuvable (autre espace aussi), facture de test par fournisseur, code inconnu ; jamais le texte de pg', async () => {
     const cas = [
-      ['archiver_facture', 'archivage_facture_non_decidee', 409, MESSAGE_A_VALIDER],
-      ['archiver_facture', 'archivage_deja_fait', 409, MESSAGE_DEJA_ARCHIVEE],
-      ['desarchiver_facture', 'facture_non_archivee', 409, MESSAGE_PAS_ARCHIVEE],
-      ['archiver_facture', 'facture_introuvable', 404, MESSAGE_INTROUVABLE],
-      ['desarchiver_facture', 'autre_chose_inconnue', 400, MESSAGE_REFUS_BASE],
+      ['demarquer_test_facture', 'test_par_fournisseur', 409, MESSAGE_TEST_PAR_FOURNISSEUR],
+      ['demarquer_test_facture', 'facture_introuvable', 404, MESSAGE_INTROUVABLE],
+      ['marquer_test_facture', 'autre_chose_inconnue', 400, MESSAGE_REFUS_BASE],
     ];
     for (const [action, detail, statut, message] of cas) {
-      const base = fausseBase((sql) => { if (sql.includes(`"${action}"`)) throw erreurPg(detail); return { rows: [] }; });
+      const base = fausseBase((sql) => { if (sql.includes('"marquer_test_facture"')) throw erreurPg(detail); return { rows: [] }; });
       const p = monter({ base });
       const r = await appeler(p, 'POST', `/action/${action}`, { entetes: NAV, corps: { facture_id: F } });
       assert.equal(r.statut, statut, detail);
@@ -198,24 +195,21 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       assert.ok(base.sqls().includes('rollback'), 'transaction annulée');
       assert.ok(!base.sqls().includes('commit'));
     }
-    // Les deux messages repris de l'assistant (mêmes mots qu'avant).
-    assert.equal(MESSAGE_A_VALIDER, 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.');
-    assert.equal(MESSAGE_DEJA_ARCHIVEE, 'Cette facture est déjà archivée.');
     // Autres erreurs : base injoignable → 503 sans détail ; erreur inconnue → 500, message fixe.
     const coupee = monter({ base: fausseBase(() => { throw new ErreurConnexionBase('x', 'connexion'); }) });
-    const r1 = await appeler(coupee, 'POST', '/action/archiver_facture', { entetes: NAV, corps: { facture_id: F } });
+    const r1 = await appeler(coupee, 'POST', '/action/demarquer_test_facture', { entetes: NAV, corps: { facture_id: F } });
     assert.equal(r1.statut, 503);
     const bizarre = monter({ base: fausseBase(() => { throw Object.assign(new Error('relation "x" secret'), { code: 'XX000' }); }) });
-    const r2 = await appeler(bizarre, 'POST', '/action/archiver_facture', { entetes: NAV, corps: { facture_id: F } });
+    const r2 = await appeler(bizarre, 'POST', '/action/demarquer_test_facture', { entetes: NAV, corps: { facture_id: F } });
     assert.equal(r2.statut, 500);
     assert.ok(!r2.corps.includes('secret'));
   });
 
-  test('A6-5 désarchiver : même route, même personne, même par où', async () => {
+  test('A6-5 marquer « test » : même route, même personne, même par où', async () => {
     const p = monter();
-    const r = await appeler(p, 'POST', '/action/desarchiver_facture', { entetes: NAV, corps: { facture_id: F } });
+    const r = await appeler(p, 'POST', '/action/marquer_test_facture', { entetes: NAV, corps: { facture_id: F } });
     assert.equal(r.statut, 200);
-    assert.deepEqual(p.base.appels()[0].valeurs, [F, 'lea@exemple.fr']);
+    assert.deepEqual(p.base.appels()[0].valeurs, [F, true, 'lea@exemple.fr']);
     assert.equal(p.base.reglages()[4], 'ecran');
   });
 
@@ -223,19 +217,19 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
     const cas = [
       ['POST', '/action/supprimer_facture', NAV, { facture_id: F }, 404],
       ['POST', '/action/poser_socle', N8N, {}, 404],
-      ['GET', '/action/archiver_facture', NAV, undefined, 405],
-      ['PATCH', '/action/archiver_facture', N8N, { facture_id: F }, 405],
-      ['POST', '/action/archiver_facture', NAV, {}, 400],
-      ['POST', '/action/archiver_facture', NAV, { facture_id: 'pas-un-uuid' }, 400],
-      ['POST', '/action/archiver_facture', NAV, { facture_id: 42 }, 400],
-      ['POST', '/action/archiver_facture', NAV, { facture_id: F, p_qui: 'pirate@exemple.fr' }, 400],
-      ['POST', '/action/archiver_facture', N8N, { facture_id: F, qui: 'pirate@exemple.fr' }, 400],
-      ['POST', '/action/archiver_facture', NAV, { facture_id: F, espace_id: 'autre-espace' }, 400],
-      ['POST', '/action/archiver_facture', NAV, [{ facture_id: F }], 400],
-      ['POST', '/action/archiver_facture', { Authorization: 'Bearer autreEspace' }, { facture_id: F }, 403],
-      ['POST', '/action/archiver_facture', {}, { facture_id: F }, 401],
-      ['POST', '/action/archiver_facture/en_trop', NAV, { facture_id: F }, 404],
-      ['POST', '/action/Archiver', NAV, { facture_id: F }, 404],
+      ['GET', '/action/demarquer_test_facture', NAV, undefined, 405],
+      ['PATCH', '/action/demarquer_test_facture', N8N, { facture_id: F }, 405],
+      ['POST', '/action/demarquer_test_facture', NAV, {}, 400],
+      ['POST', '/action/demarquer_test_facture', NAV, { facture_id: 'pas-un-uuid' }, 400],
+      ['POST', '/action/demarquer_test_facture', NAV, { facture_id: 42 }, 400],
+      ['POST', '/action/demarquer_test_facture', NAV, { facture_id: F, p_qui: 'pirate@exemple.fr' }, 400],
+      ['POST', '/action/demarquer_test_facture', N8N, { facture_id: F, qui: 'pirate@exemple.fr' }, 400],
+      ['POST', '/action/demarquer_test_facture', NAV, { facture_id: F, espace_id: 'autre-espace' }, 400],
+      ['POST', '/action/demarquer_test_facture', NAV, [{ facture_id: F }], 400],
+      ['POST', '/action/demarquer_test_facture', { Authorization: 'Bearer autreEspace' }, { facture_id: F }, 403],
+      ['POST', '/action/demarquer_test_facture', {}, { facture_id: F }, 401],
+      ['POST', '/action/demarquer_test_facture/en_trop', NAV, { facture_id: F }, 404],
+      ['POST', '/action/Demarquer', NAV, { facture_id: F }, 404],
     ];
     for (const [methode, url, entetes, corps, statut] of cas) {
       const p = monter();
@@ -244,16 +238,16 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       assert.equal(p.base.ouvertures.n, 0, `${methode} ${url} : base jamais ouverte`);
     }
     const nonAutorise = monter({ comptes: [] });
-    assert.equal((await appeler(nonAutorise, 'POST', '/action/archiver_facture', { entetes: NAV, corps: { facture_id: F } })).statut, 403);
+    assert.equal((await appeler(nonAutorise, 'POST', '/action/demarquer_test_facture', { entetes: NAV, corps: { facture_id: F } })).statut, 403);
     assert.equal(nonAutorise.base.ouvertures.n, 0);
     const sans = monter({ sansService: true });
-    assert.equal((await appeler(sans, 'POST', '/action/archiver_facture', { entetes: NAV, corps: { facture_id: F } })).statut, 404);
+    assert.equal((await appeler(sans, 'POST', '/action/demarquer_test_facture', { entetes: NAV, corps: { facture_id: F } })).statut, 404);
     assert.equal(sans.base.ouvertures.n, 0);
     // La route : un nom simple seulement.
-    assert.deepEqual(analyserRoute('POST', '/action/archiver_facture'), { type: 'action', nom: 'archiver_facture' });
-    assert.deepEqual(analyserRoute('POST', '/basePorte/action/desarchiver_facture'), { type: 'action', nom: 'desarchiver_facture' });
+    assert.deepEqual(analyserRoute('POST', '/action/demarquer_test_facture'), { type: 'action', nom: 'demarquer_test_facture' });
+    assert.deepEqual(analyserRoute('POST', '/basePorte/action/marquer_test_facture'), { type: 'action', nom: 'marquer_test_facture' });
     for (const c of ['/action', '/action/', '/action/a-b', '/action/x/y', `/action/${'a'.repeat(61)}`]) assert.deepEqual(analyserRoute('POST', c), { type: 'inconnu' }, c);
-    assert.deepEqual([...ACTIONS_ACHATSBASE], ['archiver_facture', 'desarchiver_facture', 'creer_fournisseur', 'chercher_entreprise',
+    assert.deepEqual([...ACTIONS_ACHATSBASE], ['creer_fournisseur', 'chercher_entreprise',
       'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
       'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1) : achatsarticles-notes-unite.test.js
       'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'rejeter_facture', 'annuler_rejet_facture', // 113 : achats-rejet-porte.test.js
@@ -270,23 +264,23 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
 
   test('A6-7b porte pas branchée (secret absent) → 503 « pas branchée », rien n’est ouvert', async () => {
     const p = monter({ config: async () => { throw new ConfigurationAbsente('secret introuvable'); } });
-    const r = await appeler(p, 'POST', '/action/archiver_facture', { entetes: NAV, corps: { facture_id: F } });
+    const r = await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes: NAV, corps: { facture_id: F } });
     assert.equal(r.statut, 503);
     assert.equal(p.base.ouvertures.n, 0);
   });
 
   test('A6-10 journaux : ni e-mail, ni identifiant de facture, ni message de pg', async () => {
-    const base = fausseBase((sql) => { if (sql.includes('"archiver_facture"')) throw erreurPg('archivage_deja_fait'); return { rows: [] }; });
+    const base = fausseBase((sql) => { if (sql.includes('"marquer_test_facture"')) throw erreurPg('test_par_fournisseur'); return { rows: [] }; });
     const p = monter({ base });
-    await appeler(p, 'POST', '/action/archiver_facture', { entetes: NAV, corps: { facture_id: F } });
-    await appeler(p, 'POST', '/action/archiver_facture', { entetes: N8N, corps: { facture_id: F, qui: 'pirate@exemple.fr' } });
+    await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes: NAV, corps: { facture_id: F } });
+    await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes: N8N, corps: { facture_id: F, qui: 'pirate@exemple.fr' } });
     const p2 = monter();
-    await appeler(p2, 'POST', '/action/desarchiver_facture', { entetes: NAV, corps: { facture_id: F } });
+    await appeler(p2, 'POST', '/action/marquer_test_facture', { entetes: NAV, corps: { facture_id: F } });
     const lignes = [...p.evenementsService, ...p2.evenementsService].map(ligneDeJournalAchatsBase).join('\n') + JSON.stringify([...p.evenements, ...p2.evenements]);
     assert.ok(p.evenementsService.length >= 2 && p2.evenementsService.length === 1, 'chaque appel est journalisé');
-    assert.deepEqual(Object.keys(JSON.parse(ligneDeJournalAchatsBase({ action: 'archiver_facture', statut: 'ok', dureeMs: 3, email: 'lea@exemple.fr', facture_id: F }))).sort(), ['action', 'dureeMs', 'message', 'severity', 'statut']);
+    assert.deepEqual(Object.keys(JSON.parse(ligneDeJournalAchatsBase({ action: 'demarquer_test_facture', statut: 'ok', dureeMs: 3, email: 'lea@exemple.fr', facture_id: F }))).sort(), ['action', 'dureeMs', 'message', 'severity', 'statut']);
     for (const interdit of ['exemple.fr', F, '00000000', 'pg', '1234', 'secrète']) assert.ok(!lignes.includes(interdit), `${interdit} dans le journal`);
-    assert.match(lignes, /archivage_deja_fait/);
+    assert.match(lignes, /test_par_fournisseur/);
   });
 });
 
@@ -295,10 +289,10 @@ describe('A6 service des Achats : voies d’assistant (appelées dans le process
     for (const [voie, parOu] of [['assistant_claude', 'assistant:claude'], ['assistant_chatgpt', 'assistant:chatgpt'], ['assistant', 'assistant']]) {
       const base = fausseBase();
       const s = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, estCompteAutorise: async (e) => e === 'lea@exemple.fr' });
-      assert.deepEqual(await s.executer({ voie, email: ' Lea@Exemple.fr ' }, { action: 'archiver_facture', facture_id: F }), { ok: true });
+      assert.deepEqual(await s.executer({ voie, email: ' Lea@Exemple.fr ' }, { action: 'demarquer_test_facture', facture_id: F }), { ok: true });
       assert.equal(base.sqls()[1], 'set local role porte');
       assert.deepEqual([base.reglages()[1], base.reglages()[4]], ['lea@exemple.fr', parOu], voie);
-      assert.deepEqual(base.appels()[0].valeurs, [F, 'lea@exemple.fr']);
+      assert.deepEqual(base.appels()[0].valeurs, [F, false, 'lea@exemple.fr']);
     }
   });
 
@@ -307,23 +301,23 @@ describe('A6 service des Achats : voies d’assistant (appelées dans le process
       const base = fausseBase();
       let reserve = 0;
       const s = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, estCompteAutorise });
-      await assert.rejects(s.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr', avantEcriture: async () => { reserve += 1; } }, { action: 'archiver_facture', facture_id: F }), { statut: 403, message: MESSAGE_ACCES_REFUSE });
+      await assert.rejects(s.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr', avantEcriture: async () => { reserve += 1; } }, { action: 'demarquer_test_facture', facture_id: F }), { statut: 403, message: MESSAGE_ACCES_REFUSE });
       assert.equal(base.ouvertures.n, 0);
       assert.equal(reserve, 0);
     }
     const base = fausseBase();
     const s = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, estCompteAutorise: async () => true });
-    for (const voie of ['robot', 'porte', undefined, 'ecran']) await assert.rejects(s.executer({ voie, email: 'lea@exemple.fr' }, { action: 'archiver_facture', facture_id: F }), { code: 'voie_refusee' }, String(voie));
-    await assert.rejects(s.executer({ voie: 'navigateur', email: '' }, { action: 'archiver_facture', facture_id: F }), { code: 'acces_refuse' });
+    for (const voie of ['robot', 'porte', undefined, 'ecran']) await assert.rejects(s.executer({ voie, email: 'lea@exemple.fr' }, { action: 'demarquer_test_facture', facture_id: F }), { code: 'voie_refusee' }, String(voie));
+    await assert.rejects(s.executer({ voie: 'navigateur', email: '' }, { action: 'demarquer_test_facture', facture_id: F }), { code: 'acces_refuse' });
     assert.equal(base.ouvertures.n, 0);
     // Le plafond de l'assistant est réservé APRÈS les contrôles, AVANT d'ouvrir la base ; une erreur du plafond remonte telle quelle.
     const ordre = [];
     const b2 = fausseBase(() => { ordre.push('base'); return { rows: [] }; });
     const s2 = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG, ouvrirConnexion: b2.ouvrir, estCompteAutorise: async () => true });
-    await s2.executer({ voie: 'assistant', email: 'lea@exemple.fr', avantEcriture: async () => { ordre.push('plafond'); } }, { action: 'archiver_facture', facture_id: F });
+    await s2.executer({ voie: 'assistant', email: 'lea@exemple.fr', avantEcriture: async () => { ordre.push('plafond'); } }, { action: 'demarquer_test_facture', facture_id: F });
     assert.deepEqual(ordre, ['plafond', 'base']);
     const limite = Object.assign(new Error('Plafond'), { name: 'ErreurLimite' });
-    await assert.rejects(s2.executer({ voie: 'assistant', email: 'lea@exemple.fr', avantEcriture: async () => { throw limite; } }, { action: 'archiver_facture', facture_id: F }), { name: 'ErreurLimite' });
+    await assert.rejects(s2.executer({ voie: 'assistant', email: 'lea@exemple.fr', avantEcriture: async () => { throw limite; } }, { action: 'demarquer_test_facture', facture_id: F }), { name: 'ErreurLimite' });
   });
 
   test('A6-8b branchement : basePorte reçoit le service des Achats ; aucune nouvelle fonction exportée ; le service n’importe ni pg ni le connecteur', () => {
@@ -334,7 +328,7 @@ describe('A6 service des Achats : voies d’assistant (appelées dans le process
     assert.ok(!/export const achats(?!LireFacturesCourrier|RelireAFond)/i.test(index), 'aucune nouvelle entrée publique (hors les routines planifiées : lecture, PR 7b du Courrier, et relecture à fond, RF-2)');
     const code = readFileSync(new URL('../functions/src/base/achats-base.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
     assert.ok(!/cloud-sql-connector|from ['"]pg['"]/.test(code));
-    assert.ok(!/webhook|demander_ticket/i.test(code), 'plus de ticket ni de webhook pour archiver');
+    assert.ok(!/webhook|demander_ticket/i.test(code), 'plus de ticket ni de webhook pour les actions des Achats');
   });
 });
 
@@ -570,7 +564,7 @@ describe('V5 A18 : les 5 actions par la porte (écran, assistant, n8n)', () => {
       const e = traduireErreurAchats(doublon, action);
       assert.deepEqual([e.statut, e.code, e.message], [409, 'nom_deja_pris', MESSAGE_NOM_PRIS], action);
     }
-    assert.equal(traduireErreurAchats(doublon, 'archiver_facture').statut, 500, 'pas de doublon déclaré : message général');
+    assert.equal(traduireErreurAchats(doublon, 'demarquer_test_facture').statut, 500, 'pas de doublon déclaré : message général');
     const base = fausseBase((sql) => { if (sql.includes('"creer_article_reference"')) throw doublon; return { rows: [] }; });
     const p = monter({ base });
     const r = await appeler(p, 'POST', '/action/creer_article_reference', { entetes: NAV, corps: { nom: 'Ciment', unite_reference: 'sac' } });
@@ -762,7 +756,7 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     const fk = Object.assign(new Error('insert or update violates foreign key constraint "x"'), { code: '23503' });
     const e1 = traduireErreurAchats(fk, 'valider_rapprochement');
     assert.deepEqual([e1.statut, e1.code, e1.message], [409, 'article_introuvable', MESSAGE_ARTICLE_INTROUVABLE]);
-    assert.equal(traduireErreurAchats(fk, 'archiver_facture').statut, 500, 'pas de clé étrangère déclarée : message général');
+    assert.equal(traduireErreurAchats(fk, 'demarquer_test_facture').statut, 500, 'pas de clé étrangère déclarée : message général');
     const e2 = traduireErreurAchats(erreurPg(undefined, 'Siret invalide'), 'creer_agence');
     assert.deepEqual([e2.statut, e2.code, e2.message], [409, 'agence_non_creee', MESSAGE_AGENCE_NON_CREEE]);
     assert.equal(traduireErreurAchats(erreurPg(undefined), 'creer_chantier').code, 'refus_base');
@@ -850,7 +844,6 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
       ['chantier_suspendu', 409, MESSAGES_GESTES.chantier_suspendu[1]],
       ['chantier_archive', 409, MESSAGES_GESTES.chantier_archive[1]],
       ['liaison_facture_non_acceptee', 409, 'Seule une facture acceptée change de chantier.'],
-      ['liaison_facture_archivee', 409, 'Cette facture est archivée : sors-la d’abord des archives pour changer son chantier.'],
       ['facture_introuvable', 404, MESSAGE_INTROUVABLE],
       // A66 (034) : la facture a changé de chantier depuis la lecture de l'appelant.
       ['chantier_a_change', 409, 'Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.'],
@@ -997,9 +990,9 @@ describe('A1 gestes des Achats par la porte (accepter, refuser, rouvrir, relier,
     const e = traduireErreurAchats(Object.assign(new Error('texte interne de pg'), { code: 'P0001', detail: 'cle_metier_figee', hint: 'etablissements_fournisseur.siret' }));
     assert.deepEqual([e.statut, e.code, e.message], [409, 'cle_metier_figee', MESSAGE_CLE_FIGEE]);
     // Par le faux pg, derrière une action (la base refuse au milieu d'une transaction) : même message, transaction annulée.
-    const base = fausseBase((sql) => { if (sql.includes('"archiver_facture"')) throw Object.assign(erreurPg('cle_metier_figee'), { hint: 'articles_fournisseur.designation' }); return { rows: [] }; });
+    const base = fausseBase((sql) => { if (sql.includes('"marquer_test_facture"')) throw Object.assign(erreurPg('cle_metier_figee'), { hint: 'articles_fournisseur.designation' }); return { rows: [] }; });
     const p = monter({ base });
-    const r = await appeler(p, 'POST', '/action/archiver_facture', { entetes: NAV, corps: { facture_id: F } });
+    const r = await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes: NAV, corps: { facture_id: F } });
     assert.deepEqual([r.statut, r.json().code, r.json().message], [409, 'cle_metier_figee', MESSAGE_CLE_FIGEE]);
     assert.ok(!r.corps.includes('designation') && !r.corps.includes('pg'), r.corps);
     assert.ok(base.sqls().includes('rollback'));

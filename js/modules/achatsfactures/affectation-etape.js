@@ -120,6 +120,19 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     return h('span', { dataset: { role: 'destination-facture' } }, `${MOTS_ETAPE.plusieurs} : `, noms, ' · ', lienEtape());
   }
 
+  /**
+   * La destination GARDÉE d'une facture REJETÉE (case grisée « Chantier » de la fiche, 18/12/2026) : les mêmes mots que `destination`, sans le lien vers l'étape ni la reprise ;
+   * null quand rien n'est affecté (toutes les réponses sont « à choisir ») ou que l'étape n'est pas lue : la case dit alors « rien à affecter » ou la valeur de l'identité.
+   */
+  function destinationGardee(d) {
+    if (etat !== 'ok') return null;
+    const liste = destinationsFacture(lignes);
+    const vues = liste.length ? liste : [valeurDeFacture(d)];
+    if (vues.every((v) => v.reponse === 'a_choisir')) return null;
+    const nom = nomChantierDe(d);
+    return h('span', { dataset: { role: 'destination-gardee' } }, vues.flatMap((v, i) => [i ? ', ' : null, libelleDestination(v.reponse, v.chantier_id, nom)]));
+  }
+
   /** Ouvre l'étape et y descend (lien « voir l'étape Chantiers » du cadre du haut). */
   function ouvrir() {
     if (etat !== 'ok' && etat !== 'chargement') return;
@@ -412,7 +425,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   }
 
   return {
-    charger, ronds, bloc, destination, ancienCadre, poseeALEtape, ouvrir,
+    charger, ronds, bloc, destination, destinationGardee, ancienCadre, poseeALEtape, ouvrir,
     /** L'étape remplace le tableau « Les lignes » (seulement quand elle se lit). */
     ouverte: () => ouverte && (etat === 'ok' || etat === 'chargement'),
     etat: () => etat,

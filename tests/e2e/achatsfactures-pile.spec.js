@@ -62,8 +62,8 @@ async function poserFauxReseau(page, options = {}) {
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
     const liste = (lignes) => rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length}` });
-    // Une facture « fantôme » est donnée « à valider » par la lecture de la pile (celle qui filtre archivee_le) tant qu'elle n'est pas archivée.
-    const valeurDe = (l, k, u) => (k === 'statut' && l.id === faux.fantome && !l.archivee_le && u.searchParams.has('archivee_le') ? 'a_valider' : l[k]);
+    // Une facture « fantôme » est donnée « à valider » par la lecture de la pile (celle qui filtre sur le statut « à valider »).
+    const valeurDe = (l, k, u) => (k === 'statut' && l.id === faux.fantome && u.searchParams.get('statut') === 'eq.a_valider' ? 'a_valider' : l[k]);
     const filtre = (lignes, u, cles) => lignes.filter((l) => cles.every((k) => {
       const v = u.searchParams.get(k);
       if (!v) return true;
@@ -123,8 +123,6 @@ async function poserFauxReseau(page, options = {}) {
         else Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' });
         return rep({ ok: true });
       }
-      // Porte de la base (PR A6) : archiver part vers POST /action/archiver_facture, sans ticket ni webhook.
-      if (u.pathname === '/action/archiver_facture' && init.method === 'POST' && f) { f.archivee_le = '2026-11-25T11:00:00Z'; return rep({ ok: true }); }
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
@@ -183,7 +181,6 @@ test('P1 une facture à la fois, la plus ancienne d\'abord, avec PDF, montants e
   await capturer(page, info, 'P1-apres-passer');
   expect(await decisionsPorte(page)).toHaveLength(0);
   expect(await gestesPorte(page)).toHaveLength(0);
-  expect(await appelsVers(page, '/action/archiver_facture')).toHaveLength(0);
 });
 
 test('A1-11 P2 après « Accepter » (par la porte), la facture suivante s\'affiche toute seule dans le même écran, compteur à jour', async ({ page }, info) => {

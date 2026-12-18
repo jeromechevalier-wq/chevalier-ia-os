@@ -125,7 +125,7 @@ function vueEcran(d) {
 
 describe('C5-1 : les articles des Achats lus par l’assistant', () => {
   test('C1 trois outils après lancer_suggestions_articles_achat, puis les neuf écritures de C5-2, puis lire_reglages_ia ; stricts ; profils de lecture ; arguments inconnus refusés', () => {
-    assert.equal(OUTILS_ACHATS.length, 64); // C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc
+    assert.equal(OUTILS_ACHATS.length, 63); // C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc
     const i = OUTILS_ACHATS.indexOf(lancer_suggestions_articles_achat);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 4), [lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat]);
     assert.equal(OUTILS_ACHATS[i + 4].nom, 'rapprocher_articles_achat'); // C5-2 : les neuf écritures suivent les trois lectures

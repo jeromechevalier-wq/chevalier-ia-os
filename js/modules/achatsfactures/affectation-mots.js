@@ -51,7 +51,6 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   ligne_inconnue: 'Cette ligne n\'existe plus : recharge la page.',
   // AF3b (16/12/2026) : le mot permis est « rejetée » (spec 10). Le code `facture_refusee` et la base ne changent pas.
   facture_refusee: 'Cette facture est rejetée : son affectation ne se change plus.',
-  facture_archivee: 'La facture est archivée, sors-la d\'abord des archives.',
   reponse_interdite: 'Cette réponse n\'est pas permise à cet endroit de la facture.',
   voie_refusee: 'Une facture s\'affecte par l\'écran ou par l\'assistant d\'une personne.',
   personne_obligatoire: 'Une facture est affectée par une personne : reconnecte-toi puis réessaie.',

@@ -124,7 +124,6 @@ begin
   update public.factures set statut = 'acceptee', etablissement_id = v_ag, decide_par = v_qui, decide_par_id = v_qid
    where id in (f1, f2, f3, f5, f7, f8);
   update public.factures set statut = 'refusee', motif_refus = 'Refus PR5', decide_par = v_qui, decide_par_id = v_qid where id = f4;
-  perform public.archiver_facture(f3, v_qui, v_qid);
   perform public.rouvrir_facture(f5, 'Erreur PR5', v_qui, v_qid);
   update public.factures set statut = 'refusee', motif_refus = 'Refus PR5', decide_par = v_qui, decide_par_id = v_qid where id = f5;
   select id into af1 from public.articles_fournisseur where reference = 'REF-PR5';

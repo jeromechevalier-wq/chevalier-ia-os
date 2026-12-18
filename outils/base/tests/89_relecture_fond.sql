@@ -160,7 +160,6 @@ begin
   -- archivée
   v_a := pg_temp.facture(v_s, 'D-2');
   perform public.decider_facture(v_a, 'refuser', null, null, 'Pas pour nous', null, 'alice@exemple.test');
-  perform public.archiver_facture(v_a, 'alice@exemple.test');
   perform pg_temp.doit_echouer(format('select pg_temp.fond(%L)', v_a), 'relecture_refusee');
   -- corrigée à la main : refus ; correction annulée : accepté
   v_c := pg_temp.facture(v_s, 'D-3');

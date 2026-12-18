@@ -643,7 +643,7 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
     .sort((a, b) => (Date.parse(b.reconnu_le) || 0) - (Date.parse(a.reconnu_le) || 0))[0] ?? null; // plus récent d'abord (texte ou objet Date)
   const vertReconnu = () => ({ ...base, etat: 'ok', phrase: phraseIbanReconnu(reconnu.reconnu_le), reconnuLe: reconnu.reconnu_le ?? null, reconnuPar: reconnu.reconnu_par ?? null, parOu: reconnu.par_ou ?? null, reconnaissanceId: reconnu.id ?? null });
   if (memeFournisseur === null) return reconnu ? vertReconnu() : { ...base, etat: 'indisponible', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
-  // Seules les factures ACCEPTÉES comptent (une facture refusée ou à valider n'apprend rien ; une facture acceptée puis archivée compte encore, l'archivage est un simple rangement) ;
+  // Seules les factures ACCEPTÉES comptent (une facture refusée ou à valider n'apprend rien) ;
   // comparaison sur l'IBAN normalisé (espaces, casse). Le « 2 » compte des factures DISTINCTES : ni avoir, ni facture de test, et une copie (même n° normalisé, ou même date et même TTC) ne compte qu'une fois.
   const compte = (a) => a.statut === 'acceptee' && !estAvoirDocIban(a) && a.test !== true;
   const acceptees = memeFournisseur.filter((a) => a.id !== f.id && compte(a) && (!ue || a.tva_ue === undefined || a.tva_ue === ue));

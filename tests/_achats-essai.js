@@ -24,7 +24,7 @@ export const CONFIG = validerConfiguration(JSON.stringify({
 export const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 export const F1 = id(1); // à valider
 export const F2 = id(2); // acceptée, sans chantier
-export const F3 = id(3); // refusée, archivée
+export const F3 = id(3); // refusée
 export const CH_OUVERT = id(101);
 export const CH_TERMINE = id(102);
 export const AG_ACTIVE = id(201);
@@ -43,9 +43,6 @@ export const RELATIONS = Object.entries(TABLES_COLONNES).flatMap(([t, cols]) => 
 export const FONCTIONS = [
   { nom: 'demander_ticket_n8n', ensemble: false, composite: false, vide: false, noms: ['p_usage'], modes: [], types: ['text'] },
   { nom: 'rouvrir_facture', ensemble: false, composite: false, vide: false, noms: ['p_id'], modes: [], types: ['uuid'] },
-  // PR A6 : archiver passe par le service des Achats, qui appelle ces fonctions de la base (005) ; le faux pg en joue la règle (archiverDansLaFausseBase).
-  { nom: 'archiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
-  { nom: 'desarchiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   // PR A1 : les gestes qui quittaient n8n (022 et 005).
   { nom: 'decider_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_decision', 'p_etablissement_id', 'p_chantier_id', 'p_motif', 'p_alertes', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid', 'uuid', 'text', 'jsonb', 'text', 'uuid'] },
   { nom: 'relier_facture_chantier', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_chantier_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
@@ -81,22 +78,6 @@ function testDansLaFausseBase(donnees, [factureId, test]) {
 export const AG_CREEE = id(250);
 export const FO_CREE = id(350);
 const refusBase = (detail) => Object.assign(new Error(`refus de la base (${detail})`), { code: 'P0001', detail });
-/** Règle de archiver_facture / desarchiver_facture (005), jouée en mémoire : mêmes refus (P0001 + detail) que la vraie base. */
-function archiverDansLaFausseBase(donnees, fonction, factureId, qui) {
-  const f = (donnees.factures ?? []).find((x) => x.id === factureId);
-  if (!f) throw refusBase('facture_introuvable');
-  if (fonction === 'archiver_facture') {
-    if (f.statut === 'a_valider') throw refusBase('archivage_facture_non_decidee');
-    if (f.archivee_le) throw refusBase('archivage_deja_fait');
-    f.archivee_le = '2026-11-28T20:00:00Z';
-    f.archivee_par = qui;
-  } else {
-    if (!f.archivee_le) throw refusBase('facture_non_archivee');
-    f.archivee_le = null;
-    f.archivee_par = null;
-  }
-  return { rows: [] };
-}
 
 /**
  * Règle des gestes de la PR A1 (decider_facture de 022, relier_facture_chantier et creer_agence_et_fournisseur de 005), jouée en mémoire (simplifiée) :
@@ -141,7 +122,7 @@ export function donneesDeBase() {
     factures: [
       { id: F1, fournisseur: 'Matériaux Essai', numero: 'FA-1', date_facture: '2026-11-20', montant_ht: 100, montant_tva: 20, montant_ttc: 120, statut: 'a_valider', archivee_le: null, type_document: 'facture', chantier_id: CH_OUVERT, extraction_erreur: null, created_at: '2026-11-20T10:00:00Z', extraction, fichier_path: 'espace-essai/2026/fa-1.pdf', decide_par: null, archivee_par: null, alertes_a_la_decision: null, fournisseur_siren: '123456789', numero_normalise: 'FA1', iban_normalise: null, etablissement_id: AG_ACTIVE, email_expediteur: 'factures@fournisseur.exemple.test' },
       { id: F2, fournisseur: 'Bois Essai', numero: 'FB-2', date_facture: '2026-11-18', montant_ht: 50, montant_ttc: 60, statut: 'acceptee', archivee_le: null, type_document: 'facture', chantier_id: null, extraction_erreur: 'echec', created_at: '2026-11-18T10:00:00Z', extraction: null, fichier_path: null, decide_par: 'chef@exemple.test', archivee_par: null },
-      { id: F3, fournisseur: 'Peinture Essai', numero: 'FC-3', date_facture: '2026-10-01', montant_ht: 10, montant_ttc: 12, statut: 'refusee', archivee_le: '2026-11-01T00:00:00Z', type_document: 'facture', chantier_id: null, extraction_erreur: null, created_at: '2026-10-01T10:00:00Z', archivee_par: 'chef@exemple.test' },
+      { id: F3, fournisseur: 'Peinture Essai', numero: 'FC-3', date_facture: '2026-10-01', montant_ht: 10, montant_ttc: 12, statut: 'refusee', archivee_le: null, type_document: 'facture', chantier_id: null, extraction_erreur: null, created_at: '2026-10-01T10:00:00Z', archivee_par: 'chef@exemple.test' },
     ],
     chantiers: [
       { id: CH_OUVERT, nom: 'Maison Dupont', client: 'Dupont', adresse: '1 rue Essai', statut: 'en_cours', code: 'C-1', archive: false },
@@ -214,8 +195,6 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
       if (/^(commit|rollback|set local role|savepoint |release savepoint )/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       if (sql.includes('"demander_ticket_n8n"')) { tickets += 1; return { rows: [{ valeur: ticket ? ticket(valeurs[0]) : `ticket-${tickets}` }] }; }
       if (/^(insert|update|delete)/i.test(sql)) throw new Error(`écriture SQL interdite à l'assistant : ${sql.slice(0, 60)}`);
-      const archive = sql.match(/^select public\."((?:des)?archiver_facture)"\(/);
-      if (archive) return archiverDansLaFausseBase(donnees, archive[1], valeurs[0], valeurs[1]);
       if (/^select public\."marquer_test_facture"\(/.test(sql)) return testDansLaFausseBase(donnees, valeurs);
       const geste = sql.match(/^select (?:\* from )?public\."(decider_facture|relier_facture_chantier|creer_agence_et_fournisseur)"\(/);
       if (geste) return gesteDansLaFausseBase(donnees, geste[1], valeurs);

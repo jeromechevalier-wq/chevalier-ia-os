@@ -66,8 +66,8 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
   test('C9 le bandeau : motif, auteur, date ; doublon avec son original ; phrase écrite ou absente', () => {
     const f = { statut: 'refusee', decide_par: 'autre@exemple.fr', date_decision: '2026-12-01T08:00:00Z', motif_refus: 'Doublon' };
     const doublon = bandeauRejet(f, { motif_type: 'doublon', motif_refus: 'Doublon', original_id: 'f0', original_numero: '2026-117', rejetee_le: '2026-12-15', rejetee_par: 'essai@exemple.fr' });
-    assert.deepEqual(doublon, { motif: 'Doublon', par: 'essai@exemple.fr', le: '2026-12-15', phrase: null, original: { id: 'f0', numero: '2026-117' } });
-    assert.deepEqual(titreBandeauRejet(doublon, dateFr), { fort: 'Rejetée : Doublon', suite: ', par essai@exemple.fr le 15/12/2026.' });
+    assert.deepEqual(doublon, { motif: 'Doublon', par: 'Essai', le: '2026-12-15', phrase: null, original: { id: 'f0', numero: '2026-117' } });
+    assert.deepEqual(titreBandeauRejet(doublon, dateFr), { fort: 'Rejetée : Doublon', suite: ', par Essai le 15/12/2026.' });
     assert.equal(texteOriginal(doublon.original), 'facture 2026-117');
     assert.equal(texteOriginal({ id: 'f0', numero: null }), 'facture sans numéro');
     // Sans original gardé : pas de ligne « Original gardé ».
@@ -84,6 +84,38 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
     assert.equal(TEXTES_FICHE_REJETEE.explication, 'Explication :');
   });
 
+  test('C9 « par » montre le NOM, jamais l’adresse (relecture Fable 1215) : nom de l’espace s’il est connu, sinon le nom tiré de l’adresse', () => {
+    const f = { statut: 'refusee', decide_par: 'marie.dupont@exemple.fr', date_decision: '2026-12-01T08:00:00Z', motif_refus: 'Doublon' };
+    assert.equal(bandeauRejet(f, null).par, 'Marie');
+    assert.equal(bandeauRejet(f, null, { nomDe: (a) => (a === 'marie.dupont@exemple.fr' ? 'Marie Dupont' : null) }).par, 'Marie Dupont');
+    assert.equal(bandeauRejet(f, null, { nomDe: () => null }).par, 'Marie');
+    assert.equal(bandeauRejet({ ...f, decide_par: 'n8n' }, null).par, 'n8n', 'une voie sans adresse reste telle quelle');
+    for (const r of [null, { motif_type: 'doublon', motif_refus: 'Doublon', rejetee_par: 'x.y@exemple.fr' }]) assert.ok(!String(bandeauRejet(f, r).par).includes('@'));
+  });
+
+  test('C9 « non précisé » et vieux doublon sans original (relecture Fable 1215) : le bandeau tient debout, aucun original inventé', () => {
+    const f = { statut: 'refusee', decide_par: 'essai@exemple.fr', date_decision: '2026-12-01T08:00:00Z', motif_refus: 'Doublon' };
+    const vieux = bandeauRejet(f, { motif_type: 'doublon', motif_refus: 'Doublon', original_id: null, rejetee_le: '2026-12-01', rejetee_par: 'essai@exemple.fr' });
+    assert.equal(vieux.motif, 'Doublon');
+    assert.equal(vieux.original, null);
+    assert.equal(vieux.phrase, null);
+    assert.deepEqual(titreBandeauRejet(vieux, dateFr), { fort: 'Rejetée : Doublon', suite: ', par Essai le 01/12/2026.' });
+    assert.equal(bandeauRejet(f, { motif_type: 'doublon', motif_refus: 'Doublon', original_id: 'f0', original_numero: '  ' }).original.numero, null);
+    assert.equal(texteOriginal({ id: 'f0', numero: null }), 'facture sans numéro');
+    // 113 range les anciens refus sans motif sous « non_precise » : l'écran n'a pas ce motif, il n'en invente aucun (comme un ancien refus en texte libre).
+    const np = bandeauRejet(f, { motif_type: 'non_precise', motif_refus: 'Rejet sans motif', original_id: 'f0', rejetee_par: 'essai@exemple.fr' });
+    assert.equal(np.motif, null);
+    assert.equal(np.original, null);
+    assert.equal(np.phrase, 'Rejet sans motif');
+    assert.equal(np.par, 'Essai');
+    assert.deepEqual(titreBandeauRejet(np, () => '01/12/2026'), { fort: 'Rejetée', suite: ', par Essai le 01/12/2026.' });
+  });
+
+  test('C11 la fenêtre « Annuler le rejet » dit qu’une facture dont l’agence était choisie peut revenir « Traitée »', () => {
+    assert.match(TEXTES_FICHE_REJETEE.consigneAnnulation, /« À traiter », « En cours » ou « Traitée »/);
+    assert.match(TEXTES_FICHE_REJETEE.consigneAnnulation, /agence était choisie peut revenir « Traitée »/);
+  });
+
   test('C9 ancien refus en texte libre (motif_type nul) : « Rejetée, par … le … », son texte en explication, aucun motif deviné', () => {
     const f = { statut: 'refusee', decide_par: 'essai@exemple.fr', date_decision: '2026-11-03T09:00:00Z', motif_refus: 'Doublon de la facture du mois dernier' };
     for (const rejet of [{ motif_type: null, motif_refus: 'Doublon de la facture du mois dernier', original_id: null, rejetee_le: '2026-11-03T09:00:00Z', rejetee_par: 'essai@exemple.fr' }, null]) {
@@ -91,7 +123,7 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
       assert.equal(b.motif, null, 'le mot « Doublon » du texte libre ne devient pas un motif');
       assert.equal(b.phrase, 'Doublon de la facture du mois dernier');
       assert.equal(b.original, null);
-      assert.deepEqual(titreBandeauRejet(b, () => '03/11/2026'), { fort: 'Rejetée', suite: ', par essai@exemple.fr le 03/11/2026.' });
+      assert.deepEqual(titreBandeauRejet(b, () => '03/11/2026'), { fort: 'Rejetée', suite: ', par Essai le 03/11/2026.' });
     }
     // Un motif inconnu de l'écran : pas de motif inventé non plus.
     assert.equal(bandeauRejet(f, { motif_type: 'autre_chose', motif_refus: 'Texte' }).motif, null);
@@ -117,7 +149,7 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
   test('C11 la fenêtre « Annuler le rejet » : textes, phrase de 3 à 500 caractères, message de fin et messages d’erreur', () => {
     const T = TEXTES_FICHE_REJETEE;
     assert.equal(T.titreAnnulation, 'Annuler le rejet');
-    assert.equal(T.consigneAnnulation, 'La facture revient dans la liste : « À traiter » ou « En cours » selon ses cases. Le rejet reste dans le journal.');
+    assert.equal(T.consigneAnnulation, 'La facture revient dans la liste : « À traiter », « En cours » ou « Traitée » selon ses cases (une facture dont l’agence était choisie peut revenir « Traitée »). Le rejet reste dans le journal.');
     assert.equal(T.pourquoi, 'Pourquoi ?');
     assert.equal(T.pourquoiAide, '(de 3 à 500 caractères)');
     assert.equal(T.garder, 'Garder le rejet');
@@ -174,10 +206,9 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
     const texteDecision = lire('js/modules/achatsfactures/decision.js');
     assert.doesNotMatch(texteDecision, /'archivee'|PHRASE_ARCHIVEE|PHRASE_LIAISON_ARCHIVEE|[Ss]ors-la des archives/);
     for (const nom of ['PHRASE_ARCHIVEE', 'PHRASE_LIAISON_ARCHIVEE']) assert.equal(nom in decision, false);
-    const archivee = { archivee_le: '2026-11-01T10:00:00Z' };
-    assert.equal(decision.offreRouverture({ statut: 'acceptee', ...archivee }), 'bouton');
-    assert.equal(decision.offreLiaison({ statut: 'acceptee', chantier_id: null, ...archivee }), 'bouton');
-    assert.equal(decision.offreChangementChantier({ statut: 'acceptee', chantier_id: 'c1', ...archivee }), 'bouton');
+    assert.equal(decision.offreRouverture({ statut: 'acceptee' }), 'bouton');
+    assert.equal(decision.offreLiaison({ statut: 'acceptee', chantier_id: null }), 'bouton');
+    assert.equal(decision.offreChangementChantier({ statut: 'acceptee', chantier_id: 'c1' }), 'bouton');
     // I17 : sur une facture rejetée, la fiche n'offre plus « Rouvrir la facture » : le bloc d'une rejetée n'a que « Annuler le rejet ».
     const i = examiner.indexOf('function blocRejetee');
     const blocRejetee = examiner.slice(i, examiner.indexOf('function blocDejaDecidee', i));
@@ -194,7 +225,7 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
     assert.doesNotMatch(lire('js/modules/achatsfactures/fiche-rejetee-logique.js').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(acceptee|refusee|a_valider)'/g, ''), interdits);
     // Aucun prénom : seuls ces mots commencent par une majuscule dans les textes neufs. Le mot « CRM » n'y est pas.
     const textes = Object.values(TEXTES_FICHE_REJETEE).join(' ');
-    assert.deepEqual([...new Set(textes.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu))].sort(), ['Agence', 'Annuler', 'Aucune', 'Chantier', 'En', 'Explication', 'Facture', 'Garder', 'La', 'Le', 'Original', 'Pourquoi', 'Rejetée', 'Réessaie'].sort());
+    assert.deepEqual([...new Set(textes.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu))].sort(), ['Agence', 'Annuler', 'Aucune', 'Chantier', 'En', 'Explication', 'Facture', 'Garder', 'La', 'Le', 'Original', 'Pourquoi', 'Rejetée', 'Réessaie', 'Traitée'].sort());
     assert.doesNotMatch(textes, /CRM/);
   });
 });

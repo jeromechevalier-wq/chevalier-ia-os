@@ -117,23 +117,26 @@ describe('Achats par l’assistant : lectures', () => {
   test('B6 liste : filtres, plafond dit, total', async () => {
     const e = service();
     const tout = await e.s.listerFactures({ email: EMAIL });
-    assert.deepEqual(tout.factures.map((f) => f.id), [F1, F2], 'non archivées, plus récentes d’abord');
-    assert.equal(tout.total, 2);
+    assert.deepEqual(tout.factures.map((f) => f.id), [F1, F2, F3], 'toutes, plus récentes d’abord (plus d’archivage depuis le 18/12/2026)');
+    assert.equal(tout.total, 3);
     assert.equal(tout.incomplet, false);
     assert.deepEqual((await e.s.listerFactures({ email: EMAIL, statut: 'acceptee' })).factures.map((f) => f.id), [F2]);
-    assert.deepEqual((await e.s.listerFactures({ email: EMAIL, archivees: true })).factures.map((f) => f.id), [F3]);
+    assert.deepEqual((await e.s.listerFactures({ email: EMAIL, statut: 'refusee' })).factures.map((f) => f.id), [F3]);
     assert.deepEqual((await e.s.listerFactures({ email: EMAIL, chantierId: CH_OUVERT })).factures.map((f) => f.id), [F1]);
     assert.deepEqual((await e.s.listerFactures({ email: EMAIL, fournisseur: 'bois' })).factures.map((f) => f.id), [F2]);
     assert.deepEqual((await e.s.listerFactures({ email: EMAIL, fournisseur: '%' })).factures, [], 'les jokers tapés restent littéraux');
     // plafond atteint : incomplet vrai, total exact, message qui dit la page suivante
     const page1 = await e.s.listerFactures({ email: EMAIL, limite: 1 });
     assert.equal(page1.factures.length, 1);
-    assert.equal(page1.total, 2);
+    assert.equal(page1.total, 3);
     assert.equal(page1.incomplet, true);
     assert.match(page1.message, /page 2/);
     const page2 = await e.s.listerFactures({ email: EMAIL, limite: 1, page: 2 });
     assert.deepEqual(page2.factures.map((f) => f.id), [F2]);
-    assert.equal(page2.incomplet, false);
+    assert.equal(page2.incomplet, true);
+    const page3 = await e.s.listerFactures({ email: EMAIL, limite: 1, page: 3 });
+    assert.deepEqual(page3.factures.map((f) => f.id), [F3]);
+    assert.equal(page3.incomplet, false);
     // le schéma refuse une limite au-delà de 100
     const schema = z.strictObject(lister_factures_achat.schema);
     assert.equal(LIMITE_LISTE_MAX, 100);
@@ -255,7 +258,7 @@ describe('Achats par l’assistant : lectures', () => {
     assert.equal(e.base.tickets(), 0, 'une lecture ne demande jamais de ticket');
   });
 
-  test('B2 qui a décidé : decidePar et archiveePar rendus (garde-fou levé par Jérôme le 28/11/2026)', async () => {
+  test('B2 qui a décidé : decidePar rendu (garde-fou levé par Jérôme le 28/11/2026)', async () => {
     const donnees = donneesDeBase();
     donnees.factures[1].date_decision = '2026-11-19T09:00:00Z';
     const e = service({ base: fausseBase({ donnees }) });
@@ -264,15 +267,13 @@ describe('Achats par l’assistant : lectures', () => {
     assert.equal(f2.facture.dateDecision, '2026-11-19T09:00:00Z');
     assert.equal(f2.avertissement, AVERTISSEMENT_FACTURE, 'c’est une donnée');
     const f3 = await e.s.lireFacture({ email: EMAIL, factureId: F3 });
-    assert.equal(f3.facture.archiveePar, 'chef@exemple.test');
+    assert.equal('archiveePar' in f3.facture, false, 'plus d’archivage depuis le 18/12/2026');
     const liste = await e.s.listerFactures({ email: EMAIL });
     const l2 = liste.factures.find((f) => f.id === F2);
     assert.equal(l2.decidePar, 'chef@exemple.test');
     assert.equal(l2.dateDecision, '2026-11-19T09:00:00Z');
-    const archivees = await e.s.listerFactures({ email: EMAIL, archivees: true });
-    assert.equal(archivees.factures.find((f) => f.id === F3).archiveePar, 'chef@exemple.test');
     assert.equal(liste.factures.find((f) => f.id === F1).decidePar, null, 'pas encore décidée');
-    for (const outil of [lister_factures_achat, lire_facture_achat]) assert.match(outil.description, /decidePar \/ archiveePar : e-mail de la personne qui a décidé ou archivé/, outil.nom);
+    for (const outil of [lister_factures_achat, lire_facture_achat]) assert.match(outil.description, /decidePar : e-mail de la personne qui a décidé/, outil.nom);
   });
 
   test('B11 journal propre', async () => {

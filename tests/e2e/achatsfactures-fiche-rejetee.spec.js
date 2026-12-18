@@ -91,7 +91,7 @@ test('C8 repli : base sans la vue de l’état, ou lecture en panne : le mot tir
 
 test('C9 doublon avec original : le bandeau rouge dit le motif, l’auteur, la date, l’original gardé (lien vers sa fiche) et « Explication : – ⓘ »', async ({ page }) => {
   await demarrer(page, 'h2', poserRejet, { ligne: rejetDe({ motif_type: 'doublon', motif_refus: 'Doublon', original_id: 'h9', original_numero: 'FA-2026-0300' }) });
-  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toHaveText(`Rejetée : Doublon, par ${QUI} le 15/12/2026.`);
+  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toHaveText(`Rejetée : Doublon, par Test le 15/12/2026.`);
   await expect(bandeau(page).locator('[data-role="rejet-titre"] svg')).toHaveCount(1); // la croix accompagne le mot (la couleur n'est jamais seule)
   const original = bandeau(page).locator('[data-role="rejet-original"]');
   await expect(original).toHaveText('Original gardé : facture FA-2026-0300');
@@ -112,7 +112,7 @@ test('C9 doublon avec original : le bandeau rouge dit le motif, l’auteur, la d
 
 test('C9 ancien refus en texte libre (sans motif) : « Rejetée, par … le … » puis son texte en explication ; aucun motif deviné, pas d’« Original gardé »', async ({ page }) => {
   await demarrer(page, 'h2', poserRejet, { ligne: rejetDe({ motif_type: null, motif_refus: 'Doublon de la facture du mois dernier, vu avec le fournisseur.', rejetee_le: '2026-11-09T16:20:00Z' }) });
-  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toHaveText(`Rejetée, par ${QUI} le 09/11/2026.`);
+  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toHaveText(`Rejetée, par Test le 09/11/2026.`);
   await expect(bandeau(page).locator('[data-role="rejet-explication"]')).toHaveText('Explication : Doublon de la facture du mois dernier, vu avec le fournisseur.');
   await expect(bandeau(page).locator('[data-role="rejet-original"]')).toHaveCount(0);
   await expect(bandeau(page).locator('[data-role="donnee-manquante"]')).toHaveCount(0);
@@ -124,13 +124,13 @@ test('C9 ancien refus en texte libre (sans motif) : « Rejetée, par … le … 
   await attendreFiche(page, 'a1');
   await aller(page, 'achatsfactures/examiner/h2');
   await attendreFiche(page, 'h2');
-  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toContainText(`Rejetée, par ${QUI} le `);
+  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toContainText(`Rejetée, par Test le `);
   await expect(bandeau(page).locator('[data-role="rejet-explication"]')).toHaveText('Explication : Doublon.');
 });
 
 test('C9 sans explication : « Explication : – ⓘ » et sa bulle ; avec une phrase : la phrase seule, sans le libellé du motif', async ({ page }) => {
   await demarrer(page, 'h2', poserRejet, { ligne: rejetDe({ motif_type: 'pas_une_facture', motif_refus: 'Ce n\'est pas une facture' }) });
-  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toHaveText(`Rejetée : Ce n’est pas une facture, par ${QUI} le 15/12/2026.`);
+  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toHaveText(`Rejetée : Ce n’est pas une facture, par Test le 15/12/2026.`);
   const explication = bandeau(page).locator('[data-role="rejet-explication"]');
   await expect(explication.locator('[data-role="donnee-manquante"]')).toHaveCount(1);
   await explication.locator('[data-role="info"]').hover();
@@ -144,7 +144,7 @@ test('C9 sans explication : « Explication : – ⓘ » et sa bulle ; avec une p
   await attendreFiche(page, 'a1');
   await aller(page, 'achatsfactures/examiner/h2');
   await attendreFiche(page, 'h2');
-  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toHaveText(`Rejetée : Fraude, par ${QUI} le 15/12/2026.`);
+  await expect(bandeau(page).locator('[data-role="rejet-titre"]')).toHaveText(`Rejetée : Fraude, par Test le 15/12/2026.`);
   await expect(explication).toHaveText('Explication : IBAN inconnu du fournisseur, facture de 100,00 €.');
 });
 
@@ -185,7 +185,7 @@ test('C11 la fenêtre « Annuler le rejet » : textes, phrase obligatoire, « Ga
   await bandeau(page).locator('[data-action="annuler-rejet"]').click();
   const f = page.getByRole('dialog');
   await expect(f.getByRole('heading')).toHaveText('Annuler le rejet');
-  await expect(f.locator('[data-role="consigne-annulation"]')).toHaveText('La facture revient dans la liste : « À traiter » ou « En cours » selon ses cases. Le rejet reste dans le journal.');
+  await expect(f.locator('[data-role="consigne-annulation"]')).toHaveText('La facture revient dans la liste : « À traiter », « En cours » ou « Traitée » selon ses cases (une facture dont l’agence était choisie peut revenir « Traitée »). Le rejet reste dans le journal.');
   await expect(f.locator('label.bloc-champ > span')).toHaveText('Pourquoi ? (de 3 à 500 caractères)');
   const valider = f.getByRole('button', { name: 'Annuler le rejet' });
   const garder = f.getByRole('button', { name: 'Garder le rejet' });
@@ -252,8 +252,7 @@ test('C12 plus d’« Archiver / Désarchiver » ni de « sors-la des archives �
   await expect(page.locator('.page-examiner [data-action="archiver"], .page-examiner [data-action="desarchiver"]')).toHaveCount(0);
   for (const mot of ['Archiver', 'Désarchiver', 'archives']) await expect(page.locator('.page-examiner').getByText(mot)).toHaveCount(0);
   await capturer(page, 'C12-fiche-agence-choisie');
-  // Une facture rejetée ET archivée avant la spec 10 (h2) : pas de phrase « sors-la des archives », le bouton « Annuler le rejet » est là.
-  expect(await faux(page, () => window.__faux.factures.find((x) => x.id === 'h2').archivee_le)).toBeTruthy();
+  // Une facture rejetée (h2) : le bouton « Annuler le rejet » est là, ni « Rouvrir » ni mot d'archivage.
   await aller(page, 'achatsfactures/examiner/h2');
   await attendreFiche(page, 'h2');
   await expect(bandeau(page).locator('[data-action="annuler-rejet"]')).toBeEnabled();

@@ -324,8 +324,7 @@ begin
   perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', pg_temp.lig(v_ref, 1), 'ligne_reference', 'X'), 'facture_decidee_rouvrir');
   v_arch := pg_temp.fa('F10-ARCH', v_j - 3, jsonb_build_array(pg_temp.lg('R10', 'Article dix', 1, 100)));
   perform public.decider_facture(v_arch, 'refuser', null, null, 'Pas pour nous', null, 'alice@exemple.test');
-  perform public.archiver_facture(v_arch, 'alice@exemple.test');
-  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', pg_temp.lig(v_arch, 1), 'ligne_designation', 'X'), 'facture_archivee');
+  -- 117 : plus de facture archivée (le cas « archivée : tout est refusé » n'existe plus).
 
   -- 11 : ligne « à négocier » : code, unité, quantité, prix, remise et montant refusés ; désignation et TVA permises.
   v_n1 := pg_temp.fa('F11-NEG', v_j - 2, jsonb_build_array(pg_temp.lg('REF-NEG', 'Article à négocier', 10, 1050), pg_temp.lg('REF-NEG', 'Article à négocier bis', 1, 100)));

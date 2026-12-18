@@ -211,7 +211,7 @@ export const baseAccorderAcces = onCallProduction(
 // « Client Cloud SQL », « Accesseur de secrets » sur BASE_PORTE et BASE_PORTE_N8N, « Administrateur des objets Storage » sur la réserve des factures, et le droit de lire les comptes
 // Firebase (révocation du jeton). Absente de la plateforme (RESERVEES_JEROME, .github/A-FAIRE.md). Le seul fichier qui charge le connecteur et `pg` : base/cloudsql.js.
 const lecteurSecretsPorte = creerLecteurSecrets();
-// Route /action de la porte (PR A6, 28/11/2026, « une porte par action ») : archiver et désarchiver une facture d'achat, pour l'écran (jeton vérifié) ET pour n8n (clé),
+// Route /action de la porte (PR A6, 28/11/2026, « une porte par action ») : les gestes sur une facture d'achat (rejeter, relier, marquer comme test…), pour l'écran (jeton vérifié) ET pour n8n (clé),
 // par le service des Achats (base/achats-base.js) : qui = l'e-mail vérifié (ou « n8n »), par où = la voie. Même connecteur et même configuration que la porte.
 const ouvreurPorte = creerOuvreurCloudSql();
 // Recherche des achats (H5) : la même pour l'écran (action `rechercher_achats` de la porte) et pour l'assistant ; lecture seule (base/recherche-achats.js).
@@ -571,8 +571,8 @@ export const basePorteTest = SERVEUR_TEST_EN_SERVICE ? onRequest(
 ) : undefined;
 
 // Service des achats d'une maison pour l'assistant (outils MCP *_facture_achat, et dépôt d'une facture par lien d'envoi) : il ouvre lui-même la base (rôle `porte`, voie interne,
-// même configuration que la porte ci-dessus) et passe par n8n pour les autres écritures (ticket neuf, webhooks de base_parametres/connexion sur l'hôte de n8n_url) ; archiver
-// passe par le service des Achats (base/achats-base.js, le même que la route /action de la porte), dans ce processus, avec la voie de l'assistant (PR A6). Inerte sans base
+// même configuration que la porte ci-dessus) et passe par n8n pour les autres écritures (ticket neuf, webhooks de base_parametres/connexion sur l'hôte de n8n_url) ; les gestes sur une facture
+// passent par le service des Achats (base/achats-base.js, le même que la route /action de la porte), dans ce processus, avec la voie de l'assistant (PR A6). Inerte sans base
 // (« pas branchée »). Droits du compte `mcp-serveur` À DONNER dans la maison qui a la base : « Client Cloud SQL » et « Accesseur de secrets » sur le secret de configuration de la porte.
 // Le compte du dépôt (`depotdocument`) a déjà ces droits (même compte que la porte). Aucune valeur n'est écrite dans les journaux (action, statut, code seulement).
 const assistantAchats = creerAssistantAchats({

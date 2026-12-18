@@ -150,14 +150,6 @@ async function poserFauxReseau(page, options = {}) {
         else ecrire(() => Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' }));
         return rep({ ok: true });
       }
-      // Porte de la base (PR A6) : archiver et désarchiver partent vers POST /action/<nom>, sans ticket ni webhook.
-      const porte = /^\/action\/((?:des)?archiver_facture)$/.exec(u.pathname);
-      if (porte && init.method === 'POST') {
-        const fa = faux.factures.find((x) => x.id === corps.facture_id);
-        if (!fa) return rep({ code: 'facture_introuvable', message: 'Facture introuvable.' }, 404);
-        fa.archivee_le = porte[1] === 'archiver_facture' ? '2026-11-25T09:00:00Z' : null;
-        return rep({ ok: true });
-      }
       if (u.pathname === '/actions') {
         if (corps.action === 'rouvrir') { (faux.reprises ??= {})[f.id] = { facture_id: f.id, chantier_id: f.chantier_id, etablissement_id: f.etablissement_id }; ecrire(() => Object.assign(f, { statut: 'a_valider', date_decision: null, decide_par: null, chantier_id: null, etablissement_id: null })); return rep({ ok: true }); }
         if (corps.action === 'relier_chantier') { ecrire(() => { f.chantier_id = corps.chantier_id; }); return rep({ ok: true }); }
@@ -226,23 +218,6 @@ test('SIA-6 (LF-a A-1) les lignes d\'article portent l\'étiquette grise « Arti
   await expect(lignes.locator('[data-role="nature-ligne"], [data-action="cest-un-article"], [data-role="etat-etiquettes"]')).toHaveCount(0);
   expect(await lignes.innerText()).not.toMatch(MOTS_CACHES);
   await capturer(page, info, 'SIA-6-etiquette-article');
-});
-
-test('SIA-6b (LF-a A-7) sur une facture archivée, l\'étiquette « Article » reste affichée et la case du crayon existe (le crayon cliquable et sa case « Article » : test 8 de achatsfactures-corrections)', async ({ page }, info) => {
-  await page.addInitScript(() => { window.__naturesE2E = { nature: 'charge', origine: 'regle', raison: 'libellé de charge : « abonnement »' }; });
-  await ouvrirListe(page);
-  await page.evaluate(() => { const f = window.__faux.factures.find((x) => x.id === 'a1'); f.archivee_le = '2026-11-25T09:00:00Z'; });
-  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a1'; });
-  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
-  await versVerifications(page);
-  const lignes = bloc(page, 'lignes');
-  await expect(lignes.locator('[data-role="etiquette-article"]')).toHaveCount(2);
-  await expect(lignes.locator('td.corr-cellule')).toHaveCount(3); // le crayon existe aussi sur une facture archivée
-  expect(await lignes.innerText()).not.toMatch(MOTS_CACHES);
-  await lignes.scrollIntoViewIfNeeded();
-  await capturer(page, info, 'SIA-6b-facture-archivee-sombre');
-  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
-  await capturer(page, info, 'SIA-6b-facture-archivee-clair');
 });
 
 test('SIA-7 (LF-a A-2) lignes reliées à aucun article, ou vue des étiquettes illisible : aucune étiquette ET la ligne « Étiquette « Article » : – ⓘ » avec sa bulle', async ({ page }) => {

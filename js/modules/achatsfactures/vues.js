@@ -1,7 +1,7 @@
 // Vues de la liste des Factures (spec vues, listes et onglets, PR P2) : LA définition des 4 vues fournies, à un seul endroit. Logique PURE (testée par node, tests/achatsfactures-vues.test.js) :
 // aucun écran, aucun réseau. La page « facture-dev » les lit ; le menu et le chiffre du menu les liront à l'étape suivante (P3).
-// Les critères d'une vue sont un petit objet DÉDIÉ { statuts, archivees, malgreAlerte } ; les filtres que la personne AJOUTE gardent la forme de CRITERES_VIDES (logique.js).
-import { CRITERES_VIDES, LIBELLE_STATUT, STATUTS, CRITERES_TRI, BULLES_FACTURE, estArchivee, estTest, pastillesFiltres, dateFr } from './logique.js';
+// Les critères d'une vue sont un petit objet DÉDIÉ { statuts, malgreAlerte } ; les filtres que la personne AJOUTE gardent la forme de CRITERES_VIDES (logique.js).
+import { CRITERES_VIDES, LIBELLE_STATUT, STATUTS, CRITERES_TRI, BULLES_FACTURE, estTest, pastillesFiltres, dateFr } from './logique.js';
 import {
   construirePhrase, BULLE_LISTE_INCOMPLETE, BULLE_VUE_ILLISIBLE, MOTS_EFFACER,
 } from '../achatscommun/vues-communes.js';
@@ -16,22 +16,19 @@ const vue = (v) => Object.freeze({ ...v, criteres: Object.freeze({ ...v.criteres
 /** Textes d'une vue sans aucune ligne quand la base a des factures (la base entière vide a son propre texte : TEXTE_BASE_VIDE). */
 export const TEXTES_VIDE_VUE = Object.freeze({
   'a-controler': 'Rien à contrôler : toutes les factures reçues ont été décidées.',
-  toutes: 'Toutes les factures sont archivées.',
+  toutes: 'Aucune facture.',
   'acceptees-malgre-alerte': 'Aucune facture acceptée malgré une alerte.',
-  archivees: 'Aucune facture archivée.',
 });
 export const TEXTE_BASE_VIDE = 'Aucune facture pour l’instant. Elles arrivent par e-mail.';
 
 /** Les 4 vues fournies, dans l'ordre du bouton « Vue ▾ ». `tri: null` = le tri de la personne ; `compteur` : seulement une vue « à traiter » (D9). */
 export const VUES_FACTURES = Object.freeze([
   vue({ id: 'a-controler', nom: 'Nouvelles factures', libelleMenu: 'Nouvelles factures', typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
-    criteres: { statuts: ['a_valider'], archivees: false, malgreAlerte: null }, tri: null, compteur: { cle: 'achats.factures-a-examiner' }, texteVide: TEXTES_VIDE_VUE['a-controler'] }),
+    criteres: { statuts: ['a_valider'], malgreAlerte: null }, tri: null, compteur: { cle: 'achats.factures-a-examiner' }, texteVide: TEXTES_VIDE_VUE['a-controler'] }),
   vue({ id: 'toutes', nom: 'Factures', libelleMenu: 'Factures', typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
-    criteres: { statuts: [], archivees: false, malgreAlerte: null }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.toutes }),
+    criteres: { statuts: [], malgreAlerte: null }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.toutes }),
   vue({ id: 'acceptees-malgre-alerte', nom: 'Acceptées malgré alerte', libelleMenu: null, typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
-    criteres: { statuts: ['acceptee'], archivees: false, malgreAlerte: true }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['acceptees-malgre-alerte'] }),
-  vue({ id: 'archivees', nom: 'Archivées', libelleMenu: null, typeListe: TYPE_LISTE_FACTURES, origine: 'fournie',
-    criteres: { statuts: [], archivees: true, malgreAlerte: null }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE.archivees }),
+    criteres: { statuts: ['acceptee'], malgreAlerte: true }, tri: null, compteur: null, texteVide: TEXTES_VIDE_VUE['acceptees-malgre-alerte'] }),
 ]);
 export const VUE_PAR_DEFAUT = 'a-controler';
 
@@ -43,12 +40,12 @@ export function appliquerVue(factures, v) {
   const c = v.criteres;
   return factures.filter((f) => {
     if (c.statuts.length && !c.statuts.includes(f.statut)) return false;
-    if (estArchivee(f) !== c.archivees) return false;
     if (c.malgreAlerte === true && f.acceptee_malgre_alerte !== true) return false;
     return true;
   });
 }
 
+// `archivees` : clé de l'ancienne vue « Archivées » (retirée le 18/12/2026) ; une vue personnelle qui la porte encore reste lisible si elle vaut false, illisible si elle vaut true (elle ne montrerait plus rien de ce qu'elle disait).
 const CLES_CRITERES = ['statuts', 'archivees', 'malgreAlerte'];
 /** M9 : la vue peut-elle s'afficher ? Faux (jamais d'exception) pour un identifiant vide, une clé inconnue ou un statut inconnu. */
 export function vueLisible(v) {
@@ -57,18 +54,17 @@ export function vueLisible(v) {
     const c = v.criteres;
     if (!c || typeof c !== 'object' || Object.keys(c).some((k) => !CLES_CRITERES.includes(k))) return false;
     if (!Array.isArray(c.statuts) || c.statuts.some((s) => !STATUTS.some((x) => x.id === s))) return false;
-    if (typeof c.archivees !== 'boolean') return false;
+    if (c.archivees !== undefined && c.archivees !== false) return false;
     return c.malgreAlerte === null || c.malgreAlerte === true || c.malgreAlerte === undefined;
   } catch { return false; }
 }
 
-/** Les critères d'une vue en toutes lettres : « Statut = À valider, non archivées ». */
+/** Les critères d'une vue en toutes lettres : « Statut = À valider ». */
 export function texteCriteres(c) {
   const morceaux = [];
   if (c.statuts?.length) morceaux.push(`Statut = ${c.statuts.map((s) => LIBELLE_STATUT[s] ?? s).join(' ou ')}`);
   if (c.malgreAlerte === true) morceaux.push('« malgré alerte » = oui');
-  morceaux.push(c.archivees ? 'archivées' : 'non archivées');
-  return morceaux.join(', ');
+  return morceaux.join(', ') || 'toutes les factures';
 }
 
 /** M1 à M5 (cases sans information du tableau de la page facture-dev). M2 et M4 seulement pour une facture « à valider » ; sinon BULLE_SANS_CHANTIER_DECIDEE / BULLES_FACTURE.nonLu. */
@@ -161,14 +157,13 @@ export const vueDuCompteur = (cle) => VUES_FACTURES.find((v) => v.compteur?.cle 
 
 /**
  * Les critères d'une vue en filtres de lecture de la base : [[colonne, opérateur, valeur]…]. null quand la base ne sait pas filtrer cette vue
- * (« malgré alerte », « archivées ») : le compteur du menu n'existe que pour une vue « à traiter » (D9).
+ * (« malgré alerte ») : le compteur du menu n'existe que pour une vue « à traiter » (D9).
  */
 export function filtresBaseDeLaVue(v) {
   const c = v?.criteres;
-  if (!c || c.archivees !== false || c.malgreAlerte) return null;
+  if (!c || c.malgreAlerte) return null;
   const filtres = [];
   if (c.statuts.length === 1) filtres.push(['statut', 'eq', c.statuts[0]]);
   else if (c.statuts.length > 1) filtres.push(['statut', 'in', [...c.statuts]]);
-  filtres.push(['archivee_le', 'is', null]);
   return filtres;
 }

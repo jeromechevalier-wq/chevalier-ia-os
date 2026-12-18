@@ -83,21 +83,19 @@ describe('P6.9 adresses canoniques, alias et vues inconnues', () => {
     assert.equal(adresseDeVue('a-controler', true), 'achatsfactures/liste/a-examiner');
     assert.equal(adresseDeVue('toutes', true), 'achatsfactures/liste');
     assert.equal(adresseDeVue('acceptees-malgre-alerte', true), 'achatsfactures/liste/acceptees-malgre-alerte');
-    assert.equal(adresseDeVue('archivees', true), 'achatsfactures/liste/archivees');
     for (const [adresse, id] of Object.entries(ANCIENNES_ADRESSES)) assert.equal(adresseDeVue(id, true), `achatsfactures/${adresse}`);
   });
   test('P6.19 interrupteur VRAI (livré) : les adresses canoniques de la liste', () => {
     assert.equal(LISTE_FACTURES_A_VUES, true);
     assert.equal(adresseDeVue('a-controler'), 'achatsfactures/liste/a-examiner');
     assert.equal(adresseDeVue('toutes'), 'achatsfactures/liste');
-    assert.equal(adresseDeVue('archivees'), 'achatsfactures/liste/archivees');
     assert.equal(adresseDeVue('toutes', false), 'achatsfactures/dev/toutes');
   });
   test('P6.9 vueDeSegments (vrai) : adresses canoniques gardées ; alias et dev/… remplacés ; vue inconnue : vue par défaut de la famille et avis', () => {
     const v = (...segs) => vueDeSegments(segs, true);
     assert.deepEqual(v('liste'), { vue: 'toutes', canonique: true, inconnue: false });
     assert.deepEqual(v('liste', 'a-examiner'), { vue: 'a-controler', canonique: true, inconnue: false });
-    assert.deepEqual(v('liste', 'archivees'), { vue: 'archivees', canonique: true, inconnue: false });
+    assert.deepEqual(v('liste', 'archivees'), { vue: 'toutes', canonique: false, inconnue: true }, '18/12/2026 : l’ancienne adresse Archivées est une vue inconnue');
     assert.deepEqual(v('liste', 'acceptees-malgre-alerte'), { vue: 'acceptees-malgre-alerte', canonique: true, inconnue: false });
     assert.deepEqual(v('liste', 'a-controler'), { vue: 'a-controler', canonique: false, inconnue: false });
     assert.deepEqual(v('liste', 'toutes'), { vue: 'toutes', canonique: false, inconnue: false });
@@ -115,14 +113,14 @@ describe('P6.9 adresses canoniques, alias et vues inconnues', () => {
     assert.equal(vueDeAdresseInconnue(['dev', 'zzz']), true);
     assert.equal(vueDeAdresseInconnue(['dev', 'toutes']), false);
     assert.equal(vueDeAdresseInconnue(['dev']), false);
-    assert.equal(etatDepuisAdresse(['dev', 'archivees']).vue, 'archivees');
+    assert.equal(etatDepuisAdresse(['dev', 'archivees']).vue, 'a-controler', '18/12/2026 : l’ancienne vue Archivées retombe sur la vue par défaut');
     assert.equal(etatDepuisAdresse(['dev']).vue, 'a-controler');
   });
   test('P6.9 jamais d’exception sur des segments absurdes ; vueDeAdresse (menu, P3) ne change pas de résultat', () => {
     for (const segs of [null, undefined, [], [''], ['liste', ''], ['dev', null], ['liste', 12]]) assert.doesNotThrow(() => vueDeSegments(segs, true));
     assert.equal(vueDeAdresse('achatsfactures/liste'), 'toutes');
     assert.equal(vueDeAdresse('achatsfactures/liste/a-examiner'), 'a-controler');
-    assert.equal(vueDeAdresse('achatsfactures/dev/archivees'), 'archivees');
+    assert.equal(vueDeAdresse('achatsfactures/dev/archivees'), null);
     assert.equal(vueDeAdresse('achatsfactures/dev/zzz'), null);
   });
 });

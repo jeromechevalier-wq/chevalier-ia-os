@@ -3,6 +3,7 @@
 // Le mot d'état vient TOUJOURS de `etatAffiche` (etat-ia.js, moteur de règles R1) : une seule définition pour l'écran, l'assistant et les tests.
 import { etatAffiche, expliquerEtat } from './etat-ia.js';
 import { MOTIFS_REJET, PHRASE_MIN, PHRASE_MAX, TEXTES_REJET } from './rejet-logique.js';
+import { prenomDe } from '../achatscommun/qui-quand.js';
 
 // ------------------------------------------------------------------ C8 : l'étiquette d'état (À traiter · En cours · Traitée · Rejetée)
 /** La couleur de chaque mot d'état (toujours écrite AVEC le mot, jamais seule) : classes communes des badges. */
@@ -38,7 +39,7 @@ export const TEXTES_FICHE_REJETEE = Object.freeze({
   chantierIllisible: 'Le chantier gardé n’a pas pu être lu : recharge la page.',
   // C11 : la fenêtre « Annuler le rejet »
   titreAnnulation: 'Annuler le rejet',
-  consigneAnnulation: 'La facture revient dans la liste : « À traiter » ou « En cours » selon ses cases. Le rejet reste dans le journal.',
+  consigneAnnulation: 'La facture revient dans la liste : « À traiter », « En cours » ou « Traitée » selon ses cases (une facture dont l’agence était choisie peut revenir « Traitée »). Le rejet reste dans le journal.',
   pourquoi: 'Pourquoi ?',
   pourquoiAide: `(de ${PHRASE_MIN} à ${PHRASE_MAX} caractères)`,
   garder: 'Garder le rejet',
@@ -51,8 +52,9 @@ const apostropheDroite = (t) => String(t ?? '').replace(/[’ʼ]/g, '\'').trim()
  * Ce que dit le bandeau. `f` : la facture (statut `refusee`) ; `rejet` : sa ligne de `factures_rejets` (113), ou null (base sans 113, base d'avant, lecture en panne : on lit
  * alors la facture seule, comme un ancien refus). Un ANCIEN refus en texte libre (`motif_type` nul) n'a pas de motif : rien n'est deviné, son texte est l'explication.
  * Rend { motif: libellé | null, par, le, phrase: texte | null, original: { id, numero } | null }.
+ * `par` est le NOM de la personne, jamais son adresse (18/12/2026, relecture Fable de la PR 1215) : `nomDe(adresse)` (le nom d'un membre de l'espace, s'il est connu), sinon le nom tiré de l'adresse (même outil que « validée par »).
  */
-export function bandeauRejet(f, rejet = null) {
+export function bandeauRejet(f, rejet = null, { nomDe = () => null } = {}) {
   const m = rejet?.motif_type ? MOTIFS_REJET.find((x) => x.code === rejet.motif_type) ?? null : null;
   const texte = String(rejet?.motif_refus ?? f?.motif_refus ?? '').trim();
   let phrase = texte || null;
@@ -64,7 +66,9 @@ export function bandeauRejet(f, rejet = null) {
     else if (t.startsWith(`${libelle} : `)) phrase = texte.slice(libelle.length + 3).trim() || null; // même longueur : seule l'apostrophe a été comparée autrement
   }
   const original = m?.code === 'doublon' && rejet?.original_id ? { id: String(rejet.original_id), numero: String(rejet.original_numero ?? '').trim() || null } : null;
-  return { motif: m ? m.libelle : null, par: String(rejet?.rejetee_par ?? f?.decide_par ?? '').trim() || null, le: rejet?.rejetee_le ?? f?.date_decision ?? null, phrase, original };
+  const brut = String(rejet?.rejetee_par ?? f?.decide_par ?? '').trim();
+  const par = !brut ? null : brut.includes('@') ? (String(nomDe(brut) ?? '').trim() || prenomDe(brut)) : brut;
+  return { motif: m ? m.libelle : null, par, le: rejet?.rejetee_le ?? f?.date_decision ?? null, phrase, original };
 }
 
 /** La première ligne du bandeau, en morceaux : { fort: « Rejetée : Doublon » ou « Rejetée », suite: « , par <nom> le <date>. » } (`dateFr` : la mise en forme de l'écran). */

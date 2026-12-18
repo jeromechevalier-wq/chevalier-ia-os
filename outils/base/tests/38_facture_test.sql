@@ -92,15 +92,13 @@ begin
   insert into f38 values ('AV-1', v_av);
   perform public.marquer_test_facture(v_av, true, 'bob-marqa@exemple.test');
   perform public.marquer_test_facture(v_ref, true, 'bob-marqa@exemple.test');
-  perform public.archiver_facture(v_acc, 'bob-marqa@exemple.test');
   perform public.marquer_test_facture(v_acc, true, 'bob-marqa@exemple.test');
-  perform pg_temp.egal((select string_agg(f.statut::text || ':' || (f.archivee_le is not null)::text, ',' order by f.statut::text)
+  perform pg_temp.egal((select string_agg(f.statut::text, ',' order by f.statut::text)
                           from public.factures f join public.v_factures_test t on t.facture_id = f.id),
-                       'a_valider:false,acceptee:true,refusee:false', 'A64-9 : à valider, refusée, acceptée archivée : marquées');
+                       'a_valider,acceptee,refusee', 'A64-9 : à valider, refusée, acceptée : marquées');
   perform public.marquer_test_facture(v_av, false, 'bob-marqa@exemple.test');
   perform public.marquer_test_facture(v_ref, false, 'bob-marqa@exemple.test');
   perform public.marquer_test_facture(v_acc, false, 'bob-marqa@exemple.test');
-  perform public.desarchiver_facture(v_acc, 'bob-marqa@exemple.test');
   perform pg_temp.egal((select count(*)::int from public.v_factures_test), 0, 'A64-9 : toutes démarquées');
 end $$;
 

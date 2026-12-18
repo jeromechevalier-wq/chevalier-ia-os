@@ -459,57 +459,19 @@ try {
     assert.ok(r2.statut === 204 || r2.statut === 200, JSON.stringify(r2.json));
     assert.equal(admin(`select statut from public.factures where id = '${fRefusee}'`), 'refusee');
   });
-  await verifier('A6-1 écran : POST /action/archiver_facture → archivée, archivee_par = l’e-mail du jeton, par_ou = ecran, le journal note cet e-mail', async () => {
-    const r = await appel('POST', '/action/archiver_facture', NAV('lea'), { facture_id: fRefusee });
-    assert.equal(r.statut, 200, JSON.stringify(r.json));
-    assert.deepEqual(r.json, { ok: true });
-    assert.equal(traces(fRefusee), 'lea@exemple.fr|ecran|true');
-    assert.match(journalArchivage(fRefusee), /archiver:lea@exemple\.fr/);
-    assert.equal(admin(`select archivee_par from public.factures where id = '${fRefusee}'`), 'lea@exemple.fr');
-  });
-  await verifier('A6-4 refus de la BASE traduits : déjà archivée, « à valider », introuvable, pas archivée ; jamais le texte de pg', async () => {
-    const deja = await appel('POST', '/action/archiver_facture', NAV('lea'), { facture_id: fRefusee });
-    assert.deepEqual([deja.statut, deja.json.code, deja.json.message], [409, 'archivage_deja_fait', 'Cette facture est déjà archivée.']);
-    const aValider = await appel('POST', '/action/archiver_facture', NAV('lea'), { facture_id: fAValider });
-    assert.deepEqual([aValider.statut, aValider.json.code], [409, 'archivage_facture_non_decidee']);
-    assert.equal(aValider.json.message, 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.');
-    const absente = await appel('POST', '/action/archiver_facture', NAV('lea'), { facture_id: '00000000-0000-4000-8000-0000000000ff' });
-    assert.deepEqual([absente.statut, absente.json.code, absente.json.message], [404, 'facture_introuvable', 'Facture introuvable.']);
-    const pasArchivee = await appel('POST', '/action/desarchiver_facture', N, { facture_id: fAValider });
-    assert.deepEqual([pasArchivee.statut, pasArchivee.json.code, pasArchivee.json.message], [409, 'facture_non_archivee', 'Cette facture n\'est pas archivée.']);
-    for (const x of [deja, aValider, absente, pasArchivee]) assert.ok(!/Archivage refusé|Désarchivage refusé|Facture introuvable :/.test(JSON.stringify(x.json)), 'jamais le texte de pg');
-    assert.equal(traces(fAValider), '|n8n|false', 'rien n’a changé (par où reste celui de l’ajout par n8n)');
-  });
-  await verifier('A6-5 écran : désarchiver par la même route ; la base note le désarchivage avec l’e-mail', async () => {
-    const r = await appel('POST', '/action/desarchiver_facture', NAV('lea'), { facture_id: fRefusee });
-    assert.equal(r.statut, 200, JSON.stringify(r.json));
-    assert.equal(traces(fRefusee).split('|')[2], 'false');
-    assert.equal(traces(fRefusee).split('|')[1], 'ecran');
-    assert.match(journalArchivage(fRefusee), /lea@exemple\.fr/);
-  });
-  await verifier('A6-3 n8n : POST /action/archiver_facture → archivee_par = n8n, par_ou = n8n ; l’ancien appel RPC desarchiver_facture par n8n marche encore (voie gardée cette nuit)', async () => {
-    const r = await appel('POST', '/action/archiver_facture', N, { facture_id: fRefusee });
-    assert.equal(r.statut, 200, JSON.stringify(r.json));
-    assert.equal(traces(fRefusee), 'n8n|n8n|true');
-    const ancien = await appel('POST', '/rest/v1/rpc/desarchiver_facture', N, { p_facture_id: fRefusee, p_qui: 'n8n' });
-    assert.equal(ancien.statut, 200, JSON.stringify(ancien.json));
-    assert.equal(traces(fRefusee).split('|')[2], 'false');
-    const ancienArchiver = await appel('POST', '/rest/v1/rpc/archiver_facture', N, { p_facture_id: fRefusee, p_qui: 'n8n' });
-    assert.equal(ancienArchiver.statut, 200, JSON.stringify(ancienArchiver.json));
-    assert.equal((await appel('POST', '/action/desarchiver_facture', N, { facture_id: fRefusee })).statut, 200);
-  });
-  await verifier('A6-2 assistants (service appelé directement, comme le serveur MCP) : par_ou = assistant:claude, assistant:chatgpt, assistant ; archivee_par = l’e-mail de la connexion', async () => {
-    for (const [voie, parOu] of [['assistant_claude', 'assistant:claude'], ['assistant_chatgpt', 'assistant:chatgpt'], ['assistant', 'assistant']]) {
-      assert.deepEqual(await achats.executer({ voie, email: 'Lea@Exemple.fr' }, { action: 'archiver_facture', facture_id: fRefusee }), { ok: true });
-      assert.equal(traces(fRefusee), `lea@exemple.fr|${parOu}|true`, voie);
-      await achats.executer({ voie, email: 'lea@exemple.fr' }, { action: 'desarchiver_facture', facture_id: fRefusee });
-      assert.equal(traces(fRefusee).split('|')[1], parOu, voie);
+  await verifier('A6-1 (117) l\'archivage n\'existe plus : la route /action/archiver_facture et l\'ancien appel RPC sont refusés, rien n\'est archivé, l\'assistant refuse l\'action', async () => {
+    for (const nom of ['archiver_facture', 'desarchiver_facture']) {
+      const r = await appel('POST', `/action/${nom}`, NAV('lea'), { facture_id: fRefusee });
+      assert.ok(r.statut >= 400 && r.statut < 500, `${nom} : ${r.statut} ${JSON.stringify(r.json)}`);
+      const rpc = await appel('POST', `/rest/v1/rpc/${nom}`, N, { p_facture_id: fRefusee, p_qui: 'n8n' });
+      assert.ok(rpc.statut >= 400, `rpc ${nom} : ${rpc.statut}`);
     }
-    // Compte non autorisé : refusé avant d'ouvrir la base (rien ne change).
-    comptesAssistant = [];
-    await assert.rejects(achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'archiver_facture', facture_id: fRefusee }), { statut: 403 });
-    comptesAssistant = ['lea@exemple.fr'];
     assert.equal(traces(fRefusee).split('|')[2], 'false');
+    assert.equal(traces(fAValider).split('|')[2], 'false');
+    await assert.rejects(achats.executer({ voie: 'assistant_claude', email: 'lea@exemple.fr' }, { action: 'archiver_facture', facture_id: fRefusee }));
+    assert.equal(traces(fRefusee).split('|')[2], 'false');
+    assert.equal(admin(`select count(*) from public.factures where archivee_le is not null`), '0');
+    assert.equal(journalArchivage(fRefusee).includes('archiver'), false);
   });
   // ———————————————— PR A15-1 : les trois gestes IBAN par la porte ; qui = e-mail vérifié, par où = la voie ; n8n refusé avant la base (la base exige une personne)
   const AIDES = path.join(RACINE_DEPOT, 'outils/base/tests/aides.inc');
@@ -825,14 +787,6 @@ try {
     espace = 'esp-a';
     assert.deepEqual([f.statut, f.json.code, a.statut, a.json.code, r.statut, r.json.code], [404, 'fournisseur_introuvable', 404, 'agence_introuvable', 404, 'reference_introuvable']);
     assert.equal(admin(`select nom from public.fournisseurs where id = '${i6.four}'`), 'Fournisseur V5');
-    await propre();
-  });
-  await verifier('A6-6 autre espace : la facture de A est introuvable (404), rien ne change ; connexion propre', async () => {
-    espace = 'esp-b';
-    const r = await appel('POST', '/action/archiver_facture', NAV('lea'), { facture_id: fRefusee });
-    assert.deepEqual([r.statut, r.json.code], [404, 'facture_introuvable']);
-    espace = 'esp-a';
-    assert.equal(traces(fRefusee).split('|')[2], 'false');
     await propre();
   });
   await verifier('10 autre espace : ne voit rien de A, même avec un filtre espace_id ; ne peut pas modifier un chantier de A', async () => {
