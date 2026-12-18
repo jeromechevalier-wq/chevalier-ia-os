@@ -68,6 +68,8 @@ import { creerVillageOr } from './coeur/village-or.js';
 import { creerVerificateurAchat } from './base/village-achats.js';
 import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
+import { creerCrmsqlBase } from './base/crmsql-base.js';
+import { creerAppelCrmsqlBase, ligneDeJournalCrmsqlBase } from './crmsqlbase-appel.js';
 import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
@@ -701,6 +703,28 @@ export const devisPreparerEmail = onCallProduction(OPTIONS_DEVIS, (requete) => {
 export const devisPreparerEmailEtat = onCallProduction(OPTIONS_DEVIS, (requete) => {
   if (!getApps().length) initializeApp();
   return creerAppelEtatPreparerEmail({ sortie: sortieN8nDevis })(requete);
+});
+
+// `crmsqlBase` (répertoire cœur du socle, C2, 18/12/2026) : les fiches des personnes et des organisations (et leurs étiquettes) se lisent et s'écrivent dans la base Cloud SQL de la maison
+// par CETTE fonction (service base/crmsql-base.js : rôle porte, par_ou = ecran pour l'écran, listes fermées, aucune suppression : une fiche s'archive), jamais par n8n. Aucun écran pour l'instant.
+// Les règles métier (doublons, SIREN, étiquettes protégées, journal) sont dans les fonctions de la base (migration 120) ; le service contrôle la forme et traduit les refus.
+// Contrôle côté serveur à chaque appel, avant d'ouvrir la base : compte autorisé, configuration de la base (secret de la porte lu à l'exécution, jamais defineSecret), mentions role/espace_base du jeton.
+// Pas d'interrupteur de module : c'est le socle. Même compte `porte-serveur` que devisBase : le compte du propriétaire du produit seul peut demander un essai à blanc (secret de la porte).
+// Absente de la plateforme annexe (RESERVEES_JEROME) : pas de Cloud SQL de ce côté.
+const serviceCrmsqlBase = creerCrmsqlBase({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: creerOuvreurCloudSql(),
+  // Voies d'assistant (outils MCP, plus tard) : compte autorisé de la maison exigé dans le service.
+  estCompteAutorise: (email) => emailDans(comptesAutorises, email, 'minuscules'),
+  comptesEssaiABlanc: COMPTES_BASE,
+  journal: (e) => process.stdout.write(`${ligneDeJournalCrmsqlBase(e)}\n`),
+});
+export const crmsqlBase = onCallProduction(OPTIONS_DEVIS, (requete) => {
+  if (!getApps().length) initializeApp();
+  return creerAppelCrmsqlBase({
+    service: serviceCrmsqlBase,
+    journal: (e) => process.stdout.write(`${ligneDeJournalCrmsqlBase(e)}\n`),
+  })(requete);
 });
 
 // Module Rendez-vous (14/11/2026) : les SMS partent DIRECTEMENT par l'API de ClickSend (coeur/sms-direct.js), sans n8n. La connexion (identifiant, clé, jeton de l'adresse de réponse) est dans Secret Manager

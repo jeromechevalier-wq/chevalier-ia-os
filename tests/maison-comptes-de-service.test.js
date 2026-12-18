@@ -39,6 +39,7 @@ const AVANT_OS = Object.freeze({
   depotdocument: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   devisArchiver: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   devisBase: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 28/11/2026 (Devis 0.2.0), compte déjà existant
+  crmsqlBase: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com", // ajoutée le 18/12/2026 (répertoire cœur, C2), compte déjà existant
   devisChangerStatut: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   devisChoisirAffaire: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
   devisEnregistrerEnvoi: "porte-serveur@chevalier-ia-os.iam.gserviceaccount.com",
