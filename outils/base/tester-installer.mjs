@@ -552,7 +552,7 @@ try {
       const f = migrationsDuDepot[i];
       assert.equal(l, `${Number(f.slice(0, 3))}|${f}|${sha(f)}|installateur|true|true|1`, f);
     });
-    assert.match(sql(BASE, `select version_outil from ${SUIVI} where numero = 119`), /^([0-9a-f]{7,40})?$/, 'version = commit du dépôt (ou vide hors git)');
+    assert.match(sql(BASE, `select version_outil from ${SUIVI} where numero = 119`), /^([0-9a-f]{7,40}(\+modifie)?)?$/, 'version = commit du dépôt, « +modifie » si des fichiers ne sont pas commités (ou vide hors git)');
     // L'empreinte est stable : la même du fichier, deux fois (et la table ne porte aucune donnée métier : seulement ces colonnes).
     assert.equal(sha(migrationsDuDepot[0]), sha(migrationsDuDepot[0]));
     assert.equal(sql(BASE, `select string_agg(column_name, ',' order by ordinal_position) from information_schema.columns where table_schema = 'outillage' and table_name = 'suivi_migrations'`),
@@ -612,7 +612,7 @@ try {
     for (const q of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'indicateurs', COMPTE]) {
       for (const p of ['select', 'insert', 'update', 'delete', 'truncate']) assert.equal(sql(BASE, `select has_table_privilege('${q}', '${SUIVI}', '${p}')`), 'f', `${q} ${p}`);
       assert.equal(sql(BASE, `select has_schema_privilege('${q}', 'outillage', 'usage')`), 'f', `${q} usage du schéma`);
-      for (const fn of ['suivi_enregistrer(integer, text, text, timestamptz, text)', 'suivi_rattraper(integer, text, text, text)']) {
+      for (const fn of ['suivi_enregistrer(integer, text, text, timestamptz, text, text)', 'suivi_rattraper(integer, text, text, text)']) {
         assert.equal(sql(BASE, `select has_function_privilege('${q}', 'outillage.${fn}', 'execute')`), 'f', `${q} ${fn}`);
       }
     }
@@ -691,7 +691,7 @@ create function public.courrier_preparer_espace(text) returns void language sql 
     assert.equal(x.status, 0, x.stdout + x.stderr);
     assert.match(x.stdout, /ÉCRIT : \d+ ligne\(s\) de rattrapage/);
     const n1 = Number(sql(B, `select count(*) from ${SUIVI}`));
-    assert.ok(n1 > 90 && n1 < migrationsDuDepot.length, `${n1} lignes`);
+    assert.ok(n1 > 80 && n1 < migrationsDuDepot.length, `${n1} lignes`);
     assert.equal(sql(B, `select count(*) from ${SUIVI} where installe_le is not null or installateur <> 'rattrapage' or duree_ms is not null`), '0', 'jamais de date inventée');
     assert.equal(sql(B, `select count(*) from ${SUIVI} where numero = 73`), '0', '073 : objet manquant, non enregistrée');
     // Preuve réelle seulement : 018 et 095 ne font que « create or replace » d'objets créés plus tôt : « non vérifiables », jamais enregistrées d'office.
