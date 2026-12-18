@@ -1057,3 +1057,19 @@ test('LF-d captures du tableau en clair et en sombre (recette, rien d’autre)',
     await capturerLfd(page, `LFd-tableau-${theme}`, bloc(page, 'lignes'));
   }
 });
+
+// Relecture Fable de la PR 1231 (I2, 18/12/2026) : sur une facture REJETÉE, le crayon propose « Annuler le rejet » (jamais « Rouvrir » : l'ancienne porte vide l'agence et le chantier).
+test('14 facture rejetée : le crayon du numéro dit « Annuler le rejet », la fenêtre de l’annulation s’ouvre, aucun appel à rouvrir ; l’agence et le chantier gardés ne bougent pas', async ({ page }) => {
+  await ouvrir(page, { a1: { statut: 'refusee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', motif_refus: 'Erreur : mauvais montant.', chantier_id: 'c1', etablissement_id: 'ag1' } });
+  await crayonChamp(page, 'numero').click();
+  const bouton = champ(page, 'numero').locator('[data-action="rouvrir-pour-corriger"]');
+  await expect(bouton).toHaveText('Annuler le rejet');
+  await expect(champ(page, 'numero').locator('[data-role="a-rouvrir"]')).not.toContainText(/rouvre/i);
+  await bouton.click();
+  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Annuler le rejet');
+  expect(await page.evaluate(() => window.__appels.filter((a) => /rouvrir/.test(`${a.chemin} ${JSON.stringify(a.corps ?? '')}`)))).toEqual([]);
+  await page.getByRole('dialog').getByRole('button', { name: 'Garder le rejet' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const f = await page.evaluate(() => window.__faux.factures.find((x) => x.id === 'a1'));
+  expect([f.statut, f.etablissement_id, f.chantier_id]).toEqual(['refusee', 'ag1', 'c1']);
+});

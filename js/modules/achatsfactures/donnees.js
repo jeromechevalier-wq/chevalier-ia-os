@@ -98,7 +98,7 @@ export function rattacher(factures, chantiers, agences, fiches = [], nomsCourts 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
 export function creerDonnees({ client, actions }) {
   /**
-   * Toutes les factures (archivées comprises : l'écran sépare les vues), avec le nom du chantier et le SIRET de l'agence, puis les analyses des factures « à valider ».
+   * Toutes les factures, avec le nom du chantier et le SIRET de l'agence, puis les analyses des factures « à valider ».
    * Renvoie { liste, complete, analysesLues, message, fichesLues }. `complete` = false si le plafond de lecture est atteint (la liste est dite incomplète à l'écran) ;
    * `analysesLues` = false si la 2e lecture (analyses) échoue : la liste reste utilisable, les pastilles des factures à valider restent grises.
    * A64 : `testsLus` = true si la vue des factures de test (036) a été lue : le menu « Marquer comme test » et le filtre « Tests » n'existent qu'alors.

@@ -59,7 +59,7 @@ begin
   perform set_config('app.desarchive_qui_id', '', true);
 end $$;
 
--- Les droits d'avant (007 : « grant execute » aux seuls rôles qui appellent les portes ; ici la porte et n8n).
+-- Les droits d'avant (007 donnait le droit à porte, robot_reflets et indicateurs ; ici seul porte le reçoit : plus étroit, donc plus sûr).
 revoke all on function public.archiver_facture(uuid, text, uuid) from public;
 revoke all on function public.desarchiver_facture(uuid, text, uuid) from public;
 grant execute on function public.archiver_facture(uuid, text, uuid), public.desarchiver_facture(uuid, text, uuid) to porte;

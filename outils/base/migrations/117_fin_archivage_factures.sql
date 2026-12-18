@@ -23,7 +23,7 @@
 --
 -- EN-TÊTE DE MISE EN SERVICE (à relire avant d'installer) :
 --   (1) Installable SEULE, après 004, 005, 013 et 050 (sinon elle s'arrête avec une erreur claire).
---   (2) APRÈS UN REJEU DE 005 (ou de 004 / 074) : rejouer 117 (005 recrée archiver_facture et desarchiver_facture ; le déclencheur les empêche d'agir, mais elles réapparaîtraient).
+--   (2) APRÈS UN REJEU DE 005, 004, 074 ou 013 (013 remet le mode d'emploi de archive_le à « modifiable après décision ») : rejouer 117 (005 recrée archiver_facture et desarchiver_facture ; le déclencheur les empêche d'agir, mais elles réapparaîtraient).
 --   (3) Après tout rejeu de 007 (droits) : rien à refaire (aucune fonction ni vue neuve).
 --   (4) scripts/117-revenir.sql remet les deux fonctions de 005 (mot pour mot) et retire le déclencheur ; il NE RÉ-ARCHIVE PAS (les dates d'origine sont dans le journal).
 -- Rejouable : au second passage, plus aucune facture archivée, plus de ligne écrite.

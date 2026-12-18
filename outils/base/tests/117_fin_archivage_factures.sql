@@ -91,7 +91,16 @@ select pg_temp.entrer('espace-a', 'alice-finaa@exemple.test');
 select pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'factures' and action = 'desarchiver'), :journal_a, '117-4 : un second passage n''écrit rien (espace A)');
 select pg_temp.entrer('espace-b', 'alice-finab@exemple.test');
 select pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'factures' and action = 'desarchiver'), :journal_b, '117-4 : un second passage n''écrit rien (espace B)');
-select pg_temp.egal((select modifiable from public.mode_emploi_champs where objet = 'factures_identite' and champ = 'archive_le'), 'non', '117-4 : le mode d''emploi dit « non »');
+-- Le mode d'emploi se lit dans l'espace modèle (sécurité par ligne forcée en « --comme-cloudsql ») ; l'espace courant est remis ensuite.
+create or replace function pg_temp.mode_archive_le() returns text language plpgsql as $f$
+declare v_avant text := current_setting('app.espace_id', true); v_r text;
+begin
+  perform set_config('app.espace_id', public.espace_modele(), false);
+  select modifiable into v_r from public.mode_emploi_champs where objet = 'factures_identite' and champ = 'archive_le' limit 1;
+  perform set_config('app.espace_id', v_avant, false);
+  return v_r;
+end $f$;
+select pg_temp.egal(pg_temp.mode_archive_le(), 'non', '117-4 : le mode d''emploi dit « non »');
 
 \ir ../scripts/117-revenir.sql
 select pg_temp.entrer('espace-a', 'alice-finaa@exemple.test');
@@ -100,7 +109,7 @@ begin
   perform pg_temp.egal(to_regprocedure('public.archiver_facture(uuid,text,uuid)') is not null and to_regprocedure('public.desarchiver_facture(uuid,text,uuid)') is not null, true, '117-5 : les deux fonctions sont revenues');
   perform pg_temp.egal((select count(*)::int from pg_trigger where tgname = 'aa_fin_archivage' and not tgisinternal), 0, '117-5 : le déclencheur est retiré');
   perform pg_temp.egal((select count(*)::int from public.factures where archivee_le is not null), 0, '117-5 : le retour arrière ne ré-archive rien');
-  perform pg_temp.egal((select modifiable from public.mode_emploi_champs where objet = 'factures_identite' and champ = 'archive_le'), 'apres_decision', '117-5 : le mode d''emploi de 013 est revenu');
+  perform pg_temp.egal(pg_temp.mode_archive_le(), 'apres_decision', '117-5 : le mode d''emploi de 013 est revenu');
 end $$;
 \ir ../migrations/117_fin_archivage_factures.sql
 select set_config('app.par_ou', 'ecran', false);

@@ -17,10 +17,10 @@ async function capturer(page, nom, element = null) {
 
 const QUI = 'test@exemple.example';
 /** Démarre sur la liste, prépare les fausses tables (`preparer` tourne dans la page), puis ouvre la fiche `id`. */
-async function demarrer(page, id, preparer = null, arg = null) {
+async function demarrer(page, id, preparer = null, arg = null, optionsReseau = {}) {
   await page.setViewportSize({ width: 1440, height: 900 });
   await ecrireDocument('base_parametres/connexion', FICHE());
-  await poserFauxReseau(page, { toutesAValider: true });
+  await poserFauxReseau(page, { toutesAValider: true, ...optionsReseau });
   await page.addInitScript(() => { window.__facturesVues = true; });
   await connecter(page, undefined, { route: 'achatsfactures/liste' });
   await expect.poll(() => page.evaluate(() => !!window.__faux)).toBe(true);
@@ -260,4 +260,28 @@ test('C12 plus d’« Archiver / Désarchiver » ni de « sors-la des archives �
   for (const mot of ['Archiver', 'Désarchiver', 'archives', 'Rouvrir la facture']) await expect(page.locator('.page-examiner').getByText(mot)).toHaveCount(0);
   expect((await faux(page, () => window.__appels)).filter((a) => /archiver/.test(a.chemin))).toEqual([]);
   await capturer(page, 'C12-fiche-rejetee');
+});
+
+// Relecture Fable de la PR 1231 (I2, 18/12/2026) : les deux correctifs de la relecture 1215 qui n'avaient pas de test.
+test('C10b la case « Chantier » grisée lit la destination de l’étape « Chantiers » (Stock, plusieurs destinations), pas seulement l’identité', async ({ page }) => {
+  const ligne = (ou, chantier_id, position) => ({ facture_id: 'h2', rangee: 'ligne', ligne_id: `h2-p${position}`, position, montant_ht: 50, quantite: 1, part_quantite: 1, part_montant_ht: 50, ou, chantier_id, ou_vient_de: 'ligne', ou_ordre: null, partage_a_revoir: false });
+  await demarrer(page, 'h2', (l) => {
+    Object.assign(window.__faux.factures.find((f) => f.id === 'h2'), { decide_par: 'test@exemple.example', chantier_id: null });
+    window.__faux.rejets = [l.rejet];
+    window.__faux.affectationDe = { h2: l.lignes };
+  }, { rejet: rejetDe({ motif_type: 'erreur', motif_refus: 'Erreur : mauvais montant.' }), lignes: [ligne('stock', null, 1), ligne('chantier', 'c1', 2)] }, { affectation: true });
+  const valeur = uneCase(page, 'chantier').locator('[data-role="valeur-gardee"]');
+  await expect(valeur.locator('[data-role="destination-gardee"]')).toContainText('Stock');
+  await expect(valeur.locator('[data-role="destination-gardee"]')).toContainText('Villa Orvaline');
+  await expect(valeur.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+});
+
+test('C10c l’étape « Chantiers » ne se lit pas (erreur de lecture) : la case « Chantier » grisée dit « – ⓘ » (chantier illisible), jamais « rien à affecter »', async ({ page }) => {
+  await demarrer(page, 'h2', (l) => {
+    Object.assign(window.__faux.factures.find((f) => f.id === 'h2'), { decide_par: 'test@exemple.example', chantier_id: null });
+    window.__faux.rejets = [l];
+    window.__faux.affectationDe = { h2: 'panne' };
+  }, rejetDe({ motif_type: 'erreur', motif_refus: 'Erreur : mauvais montant.' }), { affectation: true });
+  await expect(uneCase(page, 'chantier').locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(uneCase(page, 'chantier').locator('[data-role="info"]')).toHaveAttribute('aria-label', /Le chantier gardé n’a pas pu être lu/);
 });

@@ -426,6 +426,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
 
   return {
     charger, ronds, bloc, destination, destinationGardee, ancienCadre, poseeALEtape, ouvrir,
+    /** L'étape n'a pas pu être lue (relecture Fable 1231, M10) : la case grisée d'une facture rejetée dit « – ⓘ », jamais « rien à affecter ». */
+    enErreur: () => etat === 'erreur',
     /** L'étape remplace le tableau « Les lignes » (seulement quand elle se lit). */
     ouverte: () => ouverte && (etat === 'ok' || etat === 'chargement'),
     etat: () => etat,

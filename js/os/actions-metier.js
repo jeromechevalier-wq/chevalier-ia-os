@@ -1,7 +1,7 @@
 // Actions métier : LE SEUL fichier de js/ qui appelle n8n (verrou : tests/supabase-acces.test.js).
 // Chaque appel utilise un TICKET NEUF à usage unique (60 s) demandé à la base, envoyé en « Authorization: Bearer <ticket> » : jamais le badge Firebase, jamais un ticket réutilisé.
 // Tout vient de l'extérieur : lireConnexion() (adresses des webhooks), demanderTicket(usage), fetchImpl (faux réseau des tests), action(nom, corps) (porte de la base).
-// PR A6 (28/11/2026, « une porte par action ») : derrière une base Cloud SQL (pas Supabase), archiver et désarchiver passent par la PORTE (client.action :
+// PR A6 (28/11/2026, « une porte par action ») : derrière une base Cloud SQL (pas Supabase), les actions passent par la PORTE (client.action :
 // route /action, sans ticket ni webhook ; la personne et le « par où » sont posés par le serveur). Base Supabase (la maison de Jérôme) : webhook, comme avant.
 // PR A1 (29/11/2026, règle de Jérôme du 28/11 « n8n = seulement le pont ») : derrière une base Cloud SQL, accepter, refuser, rouvrir, relier à un chantier,
 // créer une agence, créer et modifier un chantier et les 4 gestes des articles passent aussi par la porte ; restent à n8n : l'ajout d'une facture et les
@@ -193,7 +193,7 @@ export function creerActions({ lireConnexion, demanderTicket, fetchImpl, modeEmu
   }
 
   /**
-   * Action métier : `nom` + ses champs (archiver, créer un chantier, rapprocher un article…). Les actions de ACTIONS_PAR_LA_PORTE passent par la porte quand la base n'est
+   * Action métier : `nom` + ses champs (créer un chantier, rapprocher un article…). Les actions de ACTIONS_PAR_LA_PORTE passent par la porte quand la base n'est
    * pas Supabase (et que l'action de la porte est fournie) ; tout le reste, et tout chez Jérôme (Supabase), part vers le webhook « actions » exactement comme avant
    * (sauf une action qui n'existe que par la porte : refusée, rien n'est envoyé).
    */

@@ -52,9 +52,9 @@ const apostropheDroite = (t) => String(t ?? '').replace(/[’ʼ]/g, '\'').trim()
  * Ce que dit le bandeau. `f` : la facture (statut `refusee`) ; `rejet` : sa ligne de `factures_rejets` (113), ou null (base sans 113, base d'avant, lecture en panne : on lit
  * alors la facture seule, comme un ancien refus). Un ANCIEN refus en texte libre (`motif_type` nul) n'a pas de motif : rien n'est deviné, son texte est l'explication.
  * Rend { motif: libellé | null, par, le, phrase: texte | null, original: { id, numero } | null }.
- * `par` est le NOM de la personne, jamais son adresse (18/12/2026, relecture Fable de la PR 1215) : `nomDe(adresse)` (le nom d'un membre de l'espace, s'il est connu), sinon le nom tiré de l'adresse (même outil que « validée par »).
+ * `par` est le NOM de la personne, jamais son adresse (18/12/2026, relecture Fable de la PR 1215) : le nom tiré de l'adresse (même outil que « validée par »).
  */
-export function bandeauRejet(f, rejet = null, { nomDe = () => null } = {}) {
+export function bandeauRejet(f, rejet = null) {
   const m = rejet?.motif_type ? MOTIFS_REJET.find((x) => x.code === rejet.motif_type) ?? null : null;
   const texte = String(rejet?.motif_refus ?? f?.motif_refus ?? '').trim();
   let phrase = texte || null;
@@ -67,7 +67,7 @@ export function bandeauRejet(f, rejet = null, { nomDe = () => null } = {}) {
   }
   const original = m?.code === 'doublon' && rejet?.original_id ? { id: String(rejet.original_id), numero: String(rejet.original_numero ?? '').trim() || null } : null;
   const brut = String(rejet?.rejetee_par ?? f?.decide_par ?? '').trim();
-  const par = !brut ? null : brut.includes('@') ? (String(nomDe(brut) ?? '').trim() || prenomDe(brut)) : brut;
+  const par = !brut ? null : brut.includes('@') ? prenomDe(brut) : brut;
   return { motif: m ? m.libelle : null, par, le: rejet?.rejetee_le ?? f?.date_decision ?? null, phrase, original };
 }
 

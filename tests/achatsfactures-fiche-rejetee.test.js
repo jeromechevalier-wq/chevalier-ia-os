@@ -84,11 +84,9 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
     assert.equal(TEXTES_FICHE_REJETEE.explication, 'Explication :');
   });
 
-  test('C9 « par » montre le NOM, jamais l’adresse (relecture Fable 1215) : nom de l’espace s’il est connu, sinon le nom tiré de l’adresse', () => {
+  test('C9 « par » montre le NOM, jamais l’adresse (relecture Fable 1215) : le nom tiré de l’adresse (même outil que « validée par »)', () => {
     const f = { statut: 'refusee', decide_par: 'marie.dupont@exemple.fr', date_decision: '2026-12-01T08:00:00Z', motif_refus: 'Doublon' };
     assert.equal(bandeauRejet(f, null).par, 'Marie');
-    assert.equal(bandeauRejet(f, null, { nomDe: (a) => (a === 'marie.dupont@exemple.fr' ? 'Marie Dupont' : null) }).par, 'Marie Dupont');
-    assert.equal(bandeauRejet(f, null, { nomDe: () => null }).par, 'Marie');
     assert.equal(bandeauRejet({ ...f, decide_par: 'n8n' }, null).par, 'n8n', 'une voie sans adresse reste telle quelle');
     for (const r of [null, { motif_type: 'doublon', motif_refus: 'Doublon', rejetee_par: 'x.y@exemple.fr' }]) assert.ok(!String(bandeauRejet(f, r).par).includes('@'));
   });

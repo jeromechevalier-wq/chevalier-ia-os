@@ -29,7 +29,7 @@ export const ROBOT_IDENTITE = Object.freeze({ voie: 'robot_lecture', utilisateur
 export const REFUS_IDENTITE = Object.freeze({
   pas_installee: [503, 'La relecture d\'identité n\'est pas encore installée dans la base.'],
   introuvable: [404, 'Facture introuvable.'],
-  archivee: [409, 'Facture archivée : elle n\'est pas relue.'],
+  archivee: [409, 'Facture encore marquée archivée (ancien archivage) : elle n\'est pas relue.'],
   decidee: [409, 'Seule une facture « À valider » est relue.'],
   rouverte: [409, 'Facture rouverte (déjà décidée une fois) : elle n\'est pas relue.'],
   corrigee: [409, 'Facture corrigée à la main (ou SIREN ou numéro corrigé un jour) : elle n\'est pas relue.'],

@@ -339,11 +339,11 @@ begin
   perform pg_temp.egal(pg_temp.nb_histo(v_r.id, 'creer_ligne'), 1, 'T-PR2.6 : la ligne reste dans l''historique : création');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_historique where ligne_id = v_r.id and action = 'retrait_auto' and qui = 'robot:routine'), 1, 'T-PR2.12 : et son retrait, au nom de la routine');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_v_echeances where facture_id = (select id from t83 where cle = 'refusee')), 0, 'T-PR2.6 : une ligne retirée n''est plus dans la vue');
-  -- Archivée : elle garde sa ligne, et en reçoit une si elle n'en avait pas.
-  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where facture_id = (select id from t83 where cle = 'archivee_avant') and archive_le is null), 1, 'T-PR2.6 : une facture archivée avant la passe reçoit sa ligne');
+  -- Acceptée avant la passe : elle garde sa ligne, et en reçoit une si elle n'en avait pas.
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where facture_id = (select id from t83 where cle = 'archivee_avant') and archive_le is null), 1, 'T-PR2.6 : une facture acceptée avant la passe reçoit sa ligne');
 end $$;
 reset role;
--- Facture archivée APRÈS : elle garde sa ligne.
+-- Facture acceptée APRÈS : elle garde sa ligne.
 select pg_temp.entrer('espace-a', 'bob@exemple.test');
 select pg_temp.accepter((select id from t83 where cle = 'archivee_apres'));
 -- Facture rouverte : la passe remet la ligne.
@@ -365,7 +365,7 @@ begin
   perform pg_temp.egal(v_r.archive_le is null, true, 'T-PR2.6 : la ligne rouverte est de nouveau visible');
   perform pg_temp.egal(v_r.retrait_auto, false, 'T-PR2.6 : plus de retrait automatique');
   perform pg_temp.egal((select count(*)::int from public.tresorerie_historique where ligne_id = v_r.id and action = 'remise_auto' and qui = 'robot:routine'), 1, 'T-PR2.12 : la remise est historisée au nom de la routine');
-  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where facture_id = (select id from t83 where cle = 'archivee_apres') and archive_le is null), 1, 'T-PR2.6 : une facture archivée garde sa ligne');
+  perform pg_temp.egal((select count(*)::int from public.tresorerie_lignes where facture_id = (select id from t83 where cle = 'archivee_apres') and archive_le is null), 1, 'T-PR2.6 : une facture acceptée garde sa ligne');
 end $$;
 -- Une personne retire une ligne : la routine ne la remet JAMAIS, même facture valable.
 do $$

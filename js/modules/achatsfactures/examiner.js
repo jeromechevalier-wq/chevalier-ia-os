@@ -826,6 +826,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         // Relecture Fable de la PR 1215 (18/12/2026) : comme « Chantier : » d'une facture décidée, la case lit la destination de l'étape « Chantiers » (Frais généraux, Stock, plusieurs chantiers) ;
         // `f.chantier_id` seul disait « rien à affecter » à tort. Ancien cadre (base sans la migration 100) : la valeur de l'identité, comme avant.
         uneCase('chantier', T.chantier, (() => {
+          if (etape.enErreur()) return { manque: T.chantierIllisible };
           const gardee = etape.ancienCadre() ? null : etape.destinationGardee(d);
           return gardee ? { texte: gardee } : valeurCaseRejetee(f.chantier_id, chantierGarde ? libelleChantier(chantierGarde) : f.chantiers?.nom ?? null, T.chantierIllisible);
         })())),

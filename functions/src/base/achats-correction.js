@@ -65,7 +65,7 @@ export const MESSAGES_CORRECTION = Object.freeze({
   correction_invalide: [400, MESSAGE_CORRECTION_INVALIDE],
   champ_inconnu: [400, 'Ce champ ne se corrige pas.'],
   motif_inconnu: [400, 'Demande invalide.'],
-  facture_archivee: [409, 'Cette facture est archivée : sors-la d\'abord des archives pour la corriger.'],
+  facture_archivee: [409, 'Cette facture est encore marquée archivée (ancien archivage) : elle ne peut pas être corrigée tant que la mise à jour de la base n\'est pas faite.'],
   facture_decidee_rouvrir: [409, 'Cette facture est déjà acceptée ou refusée : rouvre-la d\'abord pour corriger ce champ.'],
   facture_refusee_corrigee: [409, 'Cette facture est refusée : rouvre-la d\'abord pour corriger ce champ.'],
   ligne_verrouillee_etat: [409, 'Cette ligne est contestée ou à négocier : tant que c\'est en cours, seuls son taux de TVA et sa désignation (si elle a un code ou un article) se corrigent.'],

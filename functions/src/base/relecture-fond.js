@@ -21,7 +21,7 @@ export const SOURCE_FOND = 'relecture:fond';
 export const REFUS_FOND = Object.freeze({
   pas_installee: [503, 'La relecture à fond n\'est pas encore installée dans la base.'],
   introuvable: [404, 'Facture introuvable.'],
-  archivee: [409, 'Facture archivée : elle n\'est pas relue.'],
+  archivee: [409, 'Facture encore marquée archivée (ancien archivage) : elle n\'est pas relue.'],
   decidee: [409, 'Seule une facture « À valider » peut être relue à fond.'],
   rouverte: [409, 'Facture rouverte (déjà décidée une fois) : elle n\'est pas relue à fond.'],
   corrigee: [409, 'Facture corrigée à la main : elle n\'est pas relue.'],
