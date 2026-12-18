@@ -20,7 +20,7 @@ test('2. état standard = adresse nue ; chaque critère seul fait l’aller-reto
     avec('toutes', { decideeDu: '2026-02-01', decideeAu: '2026-02-28' }),
     avec('toutes', { controles: 'oui' }), avec('toutes', { controles: 'non' }),
     avec('toutes', { tests: 'exclure' }), avec('toutes', { tests: 'seulement' }),
-    avec('toutes', {}, { recherche: 'dupont' }),
+    avec('toutes', {}, { recherche: 'exemple' }),
     avec('a-controler', { statuts: ['acceptee'], numero: 'F', montantDe: '-100', tests: 'seulement' }, { recherche: 'x y', tri: { critere: 'fournisseur', sens: 'desc' } }),
   ];
   for (const e of cas) {
@@ -35,7 +35,7 @@ test('2. état standard = adresse nue ; chaque critère seul fait l’aller-reto
 
 test('2. un état non standard écrit toujours tri et sens ; les montants font l’aller-retour en valeur (centimes)', () => {
   assert.equal(requeteDeEtat(avec('toutes', { statuts: ['refusee'] })), 'tri=date&sens=desc&statut=refusee');
-  assert.equal(requeteDeEtat(avec('toutes', {}, { tri: { critere: 'montant', sens: 'desc' }, recherche: 'dupont' })), 'tri=montant&sens=desc&q=dupont');
+  assert.equal(requeteDeEtat(avec('toutes', {}, { tri: { critere: 'montant', sens: 'desc' }, recherche: 'exemple' })), 'tri=montant&sens=desc&q=exemple');
   const r = requeteDeEtat(avec('toutes', { montantDe: '100,50', montantA: '1 000' }));
   const lu = etatDeRequete(r, 'toutes').etat.filtresAjoutes;
   assert.equal(centimesSaisis(lu.montantDe), 10050);
@@ -81,4 +81,13 @@ test('4. l’ancien « inclure » de l’état de l’écran est écrit comme st
 
 test('les noms de paramètres sont ceux du brief (jamais renommés)', () => {
   assert.deepEqual(SCHEMA_FACTURES.map((c) => c.param), ['tri', 'sens', 'statut', 'fournisseur', 'chantier', 'numero', 'date_du', 'date_au', 'montant_min', 'montant_max', 'decidee_du', 'decidee_au', 'controles', 'tests', 'q']);
+});
+
+test('2. une seule lecture d’un montant : celle des filtres de l’écran (« 1e3 », « .5 », « 100. » comme à l’écran) ; au-delà de 12 chiffres, ignoré', () => {
+  assert.equal(etatDeRequete('montant_min=1e3', 'toutes').etat.filtresAjoutes.montantDe, '1000');
+  assert.equal(etatDeRequete('montant_min=.5', 'toutes').etat.filtresAjoutes.montantDe, '0.5');
+  assert.equal(centimesSaisis(etatDeRequete('montant_max=100.', 'toutes').etat.filtresAjoutes.montantA), 10000);
+  assert.equal(etatDeRequete(`montant_min=${'9'.repeat(20)}`, 'toutes').reconnus, false);
+  const e = avec('toutes', { montantDe: '1e3' });
+  assert.match(requeteDeEtat(e), /montant_min=1000$/); // un montant que l'écran sait lire est écrit (plus de filtre « invisible » dans l'adresse)
 });

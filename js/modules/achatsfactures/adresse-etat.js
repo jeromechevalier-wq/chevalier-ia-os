@@ -2,7 +2,7 @@
 // défauts du logiciel) et la correspondance entre l'objet d'état O1 de l'écran (etat-vues.js) et les valeurs plates de l'outil commun. Logique PURE.
 // La vue (« à contrôler », « toutes »…) reste dans le CHEMIN de l'adresse (vues.js) : pas de paramètre « vue ». Colonnes choisies, page, ligne ouverte : hors adresse (étape 2).
 // Les noms de paramètres ne sont jamais renommés (des liens et des assistants les utilisent).
-import { CRITERES_TRI, TRI_DEFAUT, STATUTS } from './logique.js';
+import { CRITERES_TRI, TRI_DEFAUT, STATUTS, centimesSaisis } from './logique.js';
 import { etatInitial, etatValide } from './etat-vues.js';
 import { requeteVersValeurs, etatVersRequete } from '../../os/etat-adresse.js';
 
@@ -18,17 +18,14 @@ export const SCHEMA_FACTURES = Object.freeze([
   { cle: 'numero', param: 'numero', type: 'texte', max: 60, defaut: '' },
   { cle: 'du', param: 'date_du', type: 'date', defaut: '' },
   { cle: 'au', param: 'date_au', type: 'date', defaut: '' },
-  { cle: 'montantDe', param: 'montant_min', type: 'montant', defaut: '' },
-  { cle: 'montantA', param: 'montant_max', type: 'montant', defaut: '' },
+  { cle: 'montantDe', param: 'montant_min', type: 'montant', centimes: centimesSaisis, defaut: '' }, // la lecture d'un montant est celle des filtres de l'écran
+  { cle: 'montantA', param: 'montant_max', type: 'montant', centimes: centimesSaisis, defaut: '' },
   { cle: 'decideeDu', param: 'decidee_du', type: 'date', defaut: '' },
   { cle: 'decideeAu', param: 'decidee_au', type: 'date', defaut: '' },
   { cle: 'controles', param: 'controles', type: 'choix', choix: ['oui', 'non'], defaut: '' },
   { cle: 'tests', param: 'tests', type: 'choix', choix: ['exclure', 'seulement'], equivalents: { inclure: '' }, defaut: '' }, // « inclure » (Tout) = standard, jamais écrit
   { cle: 'recherche', param: 'q', type: 'texte', max: 200, defaut: '' },
 ]);
-
-/** Le nom du paramètre de recherche (l'écran l'écrit avec un délai après la frappe). */
-export const PARAM_RECHERCHE = 'q';
 
 /** Valeurs plates d'un état O1 (l'état de l'écran). */
 export function etatVersValeurs(etat) {

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { routeDepuisHash, requeteDepuisHash, estSousPrefixe, lien, adresseAvecRequete, ROUTE_DEFAUT } from '../js/os/router.js';
+import { definirPrefixe, routeDepuisHash, requeteDepuisHash, estSousPrefixe, lien, adresseAvecRequete, remplacerAdresse, surAdresseRemplacee, ROUTE_DEFAUT } from '../js/os/router.js';
 import { etatVersRequete, requeteVersValeurs, estStandard, centimesDeTexte, ECRANS_BRANCHES, LONGUEUR_ECRITE_MAX, LONGUEUR_LUE_MAX } from '../js/os/etat-adresse.js';
 
 const RACINE = fileURLToPath(new URL('..', import.meta.url));
@@ -64,12 +64,53 @@ const SCHEMA = Object.freeze([
 ]);
 const lire = (r) => requeteVersValeurs(r, SCHEMA);
 
+describe('AM3 · remplacerAdresse prévient la coque seulement quand la ROUTE change', () => {
+  test('1. requête seule = aucun abonné appelé ; chemin changé = abonné appelé ; adresse identique = rien', () => {
+    const avant = { location: globalThis.location, history: globalThis.history };
+    globalThis.location = { hash: '#/crm/accueil', pathname: '/', search: '' };
+    globalThis.history = { state: null, replaceState: (_e, _t, url) => { globalThis.location.hash = url.slice(url.indexOf('#')); } };
+    const appels = [];
+    const retirer = surAdresseRemplacee((route) => appels.push(route));
+    try {
+      remplacerAdresse('achatsfactures/liste'); // le chemin change
+      assert.deepEqual(appels, ['achatsfactures/liste']);
+      remplacerAdresse('achatsfactures/liste', { requete: 'tri=montant&sens=desc' }); // seule la requête change
+      remplacerAdresse('achatsfactures/liste', { requete: 'tri=montant&sens=desc&q=exemple' });
+      assert.equal(globalThis.location.hash, '#/achatsfactures/liste?tri=montant&sens=desc&q=exemple');
+      assert.deepEqual(appels, ['achatsfactures/liste'], 'aucun abonné pour une requête seule');
+      remplacerAdresse('achatsfactures/liste', { requete: 'tri=montant&sens=desc&q=exemple' }); // identique
+      remplacerAdresse('achatsfactures/liste/a-examiner', { requete: 'tri=montant&sens=desc' }); // le chemin change (la vue)
+      assert.deepEqual(appels, ['achatsfactures/liste', 'achatsfactures/liste/a-examiner']);
+    } finally { retirer(); globalThis.location = avant.location; globalThis.history = avant.history; }
+  });
+});
+
+describe('AM3 · préfixe client', () => {
+  test('7. chez un client, l’adresse écrite garde le préfixe espace/<client>, la requête est lue et la route rendue est celle du module', () => {
+    const avant = { location: globalThis.location, history: globalThis.history };
+    globalThis.location = { hash: '#/espace/acme/crm/accueil', pathname: '/', search: '' };
+    globalThis.history = { state: null, replaceState: (_e, _t, url) => { globalThis.location.hash = url.slice(url.indexOf('#')); } };
+    definirPrefixe('espace/acme');
+    const appels = [];
+    const retirer = surAdresseRemplacee((route) => appels.push(route));
+    try {
+      remplacerAdresse('achatsfactures/liste', { requete: 'tri=montant&sens=desc&statut=refusee' });
+      assert.equal(globalThis.location.hash, '#/espace/acme/achatsfactures/liste?tri=montant&sens=desc&statut=refusee');
+      assert.deepEqual(appels, ['achatsfactures/liste']);
+      assert.equal(routeDepuisHash(globalThis.location.hash, 'espace/acme'), 'achatsfactures/liste');
+      assert.equal(requeteDepuisHash(globalThis.location.hash), 'tri=montant&sens=desc&statut=refusee');
+      remplacerAdresse('achatsfactures/liste', { requete: 'tri=date&sens=desc&q=exemple' });
+      assert.deepEqual(appels, ['achatsfactures/liste'], 'requête seule : aucun abonné');
+    } finally { retirer(); definirPrefixe(''); globalThis.location = avant.location; globalThis.history = avant.history; }
+  });
+});
+
 describe('AM3 · outil commun', () => {
   test('2. aller-retour exact : chaque réglage seul, puis tous ensemble ; l’état standard donne une requête vide', () => {
     const std = lire('').valeurs;
     assert.equal(etatVersRequete(std, SCHEMA), '');
     assert.equal(estStandard(std, SCHEMA), true);
-    const cas = [{ statuts: ['a', 'c'] }, { noms: ['Fournisseur Exemple', 'Autre & Cie'] }, { du: '2026-03-01' }, { mini: '100.5' }, { tests: 'exclure' }, { q: 'dupont é' }, { tri: 'montant', sens: 'asc' }];
+    const cas = [{ statuts: ['a', 'c'] }, { noms: ['Fournisseur Exemple', 'Autre & Cie'] }, { du: '2026-03-01' }, { mini: '100.5' }, { tests: 'exclure' }, { q: 'exemple é' }, { tri: 'montant', sens: 'asc' }];
     for (const c of [...cas, Object.assign({}, ...cas)]) {
       const v = { ...std, ...c };
       const r = etatVersRequete(v, SCHEMA);
@@ -124,7 +165,7 @@ describe('AM3 · outil commun', () => {
   });
   test('5. plus de 1 500 caractères : seuls les réglages entiers qui tiennent sont écrits, jamais d’erreur ; la requête écrite se relit', () => {
     const noms = Array.from({ length: 50 }, (_, i) => `Fournisseur Exemple numéro ${i} ${'x'.repeat(40)}`);
-    const v = { ...lire('').valeurs, noms, statuts: ['a'], q: 'dupont' };
+    const v = { ...lire('').valeurs, noms, statuts: ['a'], q: 'exemple' };
     let r;
     assert.doesNotThrow(() => { r = etatVersRequete(v, SCHEMA); });
     assert.ok(r.length <= LONGUEUR_ECRITE_MAX, String(r.length));

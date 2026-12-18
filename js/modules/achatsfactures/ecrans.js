@@ -25,7 +25,7 @@ import { lireNavigationFactures } from './navigateur.js';
 import { etatDepartDuPoste, etatDepartAvecDemande } from './etat-vues.js';
 import { prendreFiltreFacturesDemande } from '../achatscommun/filtre-factures-demande.js';
 import { adresseDeVue, vueParId, vueDeSegments, LISTE_FACTURES_A_VUES } from './vues.js';
-import { etatDeRequete } from './adresse-etat.js';
+import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
 import { rendreOngletFournisseur } from './onglet-fournisseur.js';
 import { monterFactureSous } from './onglet-facture-sous.js';
 import { posteDeLigne, adresseFacture, titreFactureDansOnglet, TYPE_POSTE_FACTURE } from './onglets-liens.js';
@@ -163,8 +163,10 @@ export function afficher(conteneur, segs, ctx = {}) {
     if (lue.ignores.length) console.warn('Adresse des factures : réglages ignorés :', lue.ignores.join(', '));
     // L'adresse l'emporte : au moins un réglage reconnu = l'état de départ vient ENTIÈREMENT d'elle (état gardé de l'onglet, tri préféré et demande Q6 oubliés ; la demande est consommée).
     const demande = prendreFiltreFacturesDemande();
-    const etatDepart = lue.reconnus ? lue.etat
-      : etatDepartAvecDemande(etatDepartDuPoste(poste?.etat ?? null, v.vue), v.vue, demande); // Q6 : filtre demandé par un autre écran (fiche chantier) ; Q5 : l'état gardé de l'onglet si c'est la même vue, sinon sans filtres ni recherche (tri gardé)
+    const garde = etatDepartDuPoste(poste?.etat ?? null, v.vue);
+    // (L'état gardé de l'onglet ne sert que s'il dit la même chose que l'adresse : une adresse incomplète — trop longue, montant retapé — ne fait pas perdre l'état complet au Retour.)
+    const etatDepart = lue.reconnus ? (garde && requeteDeEtat(garde) === requeteDeEtat(lue.etat) ? garde : lue.etat)
+      : etatDepartAvecDemande(garde, v.vue, demande); // Q6 : filtre demandé par un autre écran (fiche chantier) ; Q5 : l'état gardé de l'onglet si c'est la même vue, sinon sans filtres ni recherche (tri gardé)
     montee = rendreEcran(conteneur, { vues: {
       vueId: v.vue, aVues, avis: v.inconnue ? `Cette vue n’existe pas : la vue « ${vueParId(v.vue).nom} » est affichée.` : null,
       etatDepart, etatDansAdresse: true,

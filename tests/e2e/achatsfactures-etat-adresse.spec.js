@@ -14,9 +14,10 @@ const texteDe = async (loc) => (await loc.innerText()).replace(/\s+/g, ' ').trim
 const champ = (page) => page.getByLabel('Rechercher une facture');
 const ids = (page) => lignes(page).evaluateAll((els) => els.map((e) => e.dataset.facture));
 const historique = (page) => page.evaluate(() => history.length);
+const actifPoste = (page) => page.locator('[data-role="barre-postes"] [role="tab"][aria-selected="true"]');
 const entree = (page, chemin) => page.locator(`.menu a.menu-entree[data-chemin="${chemin}"]`);
 
-/** Connecte Jérôme directement sur `route` (adresse avec requête comprise) et attend la liste. `avant` : script d'initialisation (préférences…). */
+/** Connecte la personne de test directement sur `route` (adresse avec requête comprise) et attend la liste. `avant` : script d'initialisation (préférences…). */
 async function ouvrir(page, route = 'achatsfactures/liste', { options = {}, avant = null, attendreLignes = true } = {}) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
@@ -67,22 +68,24 @@ test('8. gestes → adresse : trier, filtrer, chercher écrivent l’adresse ; h
   await capture(page, '8-liste-filtree');
 });
 
-test('9. lien partagé ouvert dans un AUTRE onglet (réglages locaux différents) : mêmes lignes, même ordre, même phrase, même adresse', async ({ page }) => {
+test('9. lien partagé reçu par quelqu’un d’autre (stockage du navigateur entièrement vidé) : mêmes lignes, même ordre, même phrase, même adresse, aucune préférence écrite', async ({ page }) => {
   await ouvrir(page, 'achatsfactures/liste?tri=montant&sens=asc&statut=refusee&statut=acceptee');
   const lu = { ids: await ids(page), phrase: await texteDe(phrase(page)) };
   const adresse = await hash(page);
   await page.evaluate(() => localStorage.setItem('chevalier-os.tri.achatsfactures', 'fournisseur:desc')); // la préférence de la personne n'a aucun poids sur un lien
-  const autre = await page.context().newPage();
-  await poserFauxReseau(autre, { toutesAValider: true });
-  await autre.setViewportSize({ width: 1280, height: 800 });
-  await autre.goto(`/?emulateurs=1${adresse}`);
-  await expect(lignes(autre).first()).toBeVisible();
-  expect(await ids(autre)).toEqual(lu.ids);
-  expect(await texteDe(phrase(autre))).toBe(lu.phrase);
-  expect(await hash(autre)).toBe(adresse);
-  expect(await autre.evaluate(() => localStorage.getItem('chevalier-os.tri.achatsfactures'))).toBe('fournisseur:desc'); // et le lien n'écrit rien dans les préférences
-  await capture(autre, '9-autre-onglet');
-  await autre.close();
+  // Navigateur « neuf » : on vide tout ce que le navigateur garde (stockages, connexion, cookies), puis on rouvre le lien et on se connecte comme une autre personne arrivant dessus.
+  await page.evaluate(async () => {
+    localStorage.clear(); sessionStorage.clear();
+    await new Promise((ok) => { const q = indexedDB.deleteDatabase('firebaseLocalStorageDb'); q.onsuccess = ok; q.onerror = ok; q.onblocked = ok; });
+  });
+  await page.context().clearCookies();
+  await page.goto('/?emulateurs=1&neuf=1#/'); // un vrai rechargement (la requête change), puis l'ouverture du lien
+  await ouvrir(page, adresse.replace(/^#\//, ''));
+  expect(await ids(page)).toEqual(lu.ids);
+  expect(await texteDe(phrase(page))).toBe(lu.phrase);
+  expect(await hash(page)).toBe(adresse);
+  expect(await page.evaluate(() => localStorage.getItem('chevalier-os.tri.achatsfactures'))).toBeNull(); // le lien n'écrit rien dans les préférences
+  await capture(page, '9-navigateur-neuf');
 });
 
 test('10. même fenêtre : coller une autre adresse de la même liste met l’écran à jour', async ({ page }) => {
@@ -257,7 +260,7 @@ test('22. demande venue d’une fiche chantier (Q6) : adresse nue = la demande s
   await capture(page, '22-demande-q6');
 });
 
-test('23. recherche : « q » s’écrit après la dernière frappe, à la sortie du champ et à Entrée ; un clic sur une facture juste après la frappe garde le q', async ({ page }) => {
+test('23. recherche : « q » s’écrit après la dernière frappe, à la sortie du champ et à Entrée ; un clic sur une facture juste après la frappe garde le q et s’ouvre dans le BON onglet ; un clic sur un onglet juste après la frappe n’est pas perdu', async ({ page }) => {
   await ouvrir(page);
   await champ(page).pressSequentially('poi', { delay: 60 });
   expect(await hash(page)).toBe('#/achatsfactures/liste'); // pas encore : 0,4 s après la dernière frappe
@@ -266,18 +269,35 @@ test('23. recherche : « q » s’écrit après la dernière frappe, à la sorti
   await page.locator('h1').first().click(); // sortie du champ
   await expect.poll(() => hash(page), { timeout: 300 }).toContain('q=point+q');
   await champ(page).fill('point');
+  await champ(page).press('Enter'); // Entrée : écriture immédiate
+  expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=point');
+  await champ(page).fill('point');
   await lignes(page).first().locator('td[data-role="date"]').click(); // clic juste après la frappe : l'écriture en attente part AVANT l'ouverture
   await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(actifPoste(page)).toHaveText('Point Q Maté…'); // la facture s'est ouverte dans le bon onglet (celui du fournisseur)
   await page.goBack();
   await expect(lignes(page).first()).toBeVisible();
   expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=point');
   await capture(page, '23-recherche');
+  // Un clic sur l'onglet du fournisseur juste après une frappe : la barre d'onglets n'est pas reconstruite sous la souris (seule la requête change).
+  await champ(page).fill('');
+  await champ(page).pressSequentially('po', { delay: 30 });
+  await page.locator('[data-role="barre-postes"] [role="tab"]').filter({ hasText: 'Point Q Maté…' }).click();
+  await expect(page.locator('[data-action="accepter"]')).toBeVisible();
+  await expect(actifPoste(page)).toHaveText('Point Q Maté…');
 });
 
-test('24. l’écriture en attente est annulée quand l’écran est quitté : aucune écriture d’adresse après', async ({ page }) => {
+test('24. l’écriture en attente est annulée quand l’écran est quitté : aucun replaceState d’adresse de la liste après, et la nouvelle page reste en place', async ({ page }) => {
   await ouvrir(page);
+  await page.evaluate(() => {
+    window.__ecritures = [];
+    const origine = history.replaceState.bind(history);
+    history.replaceState = (etat, titre, url) => { window.__ecritures.push(String(url)); return origine(etat, titre, url); };
+  });
   await champ(page).pressSequentially('abc', { delay: 30 });
   await page.evaluate(() => { location.hash = '#/crm/accueil'; });
-  await page.waitForTimeout(900);
+  await page.waitForTimeout(900); // bien plus que les 0,4 s de l'anti-rebond
   expect(await hash(page)).toBe('#/crm/accueil');
+  const apres = await page.evaluate(() => window.__ecritures.filter((u) => u.includes('achatsfactures')));
+  expect(apres).toEqual([]);
 });

@@ -27,7 +27,7 @@ export function routeDepuisHash(hash, pref = '') {
 
 const sansRequete = (hash) => { const i = hash.indexOf('?'); return i < 0 ? hash : hash.slice(0, i); };
 
-/** La requête (texte après le premier « ? » littéral, sans le « ? », sans « # » de fin) d'une adresse, ou '' : jamais d'exception. Fonction pure. */
+/** La requête (texte après le premier « ? » littéral, sans le « ? ») d'une adresse, ou '' : jamais d'exception. Fonction pure. */
 export function requeteDepuisHash(hash) {
   try {
     const t = String(hash ?? '');
@@ -93,7 +93,9 @@ export function remplacerAdresse(chemin, { requete = '' } = {}) {
   // AM3 : la cadence de replaceState est limitée par certains navigateurs (Safari lève une erreur) : on ne casse rien, l'adresse restera celle d'avant.
   try { history.replaceState(history.state, '', `${location.pathname}${location.search}${cible}`); } catch (e) { console.warn('adresse non remplacée', e?.message); return; }
   derniereAdresse = cible;
+  const avant = routeDeSuivi;
   routeDeSuivi = routeCourante();
+  if (routeDeSuivi === avant) return; // AM3 : seule la requête a changé : le menu et la barre d'onglets n'ont rien à rallumer (sinon un clic juste après une frappe pourrait se perdre)
   // L'écran n'est pas relu, mais le menu allume l'entrée de la nouvelle adresse (sinon « Nouvelles factures » resterait allumé et « Toutes les factures » ne ferait rien).
   for (const rappel of [...abonnesRemplacement]) { try { rappel(routeDeSuivi); } catch (e) { console.warn('adresse remplacée : abonné en erreur', e?.message); } }
 }

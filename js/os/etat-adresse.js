@@ -10,7 +10,7 @@
 //   type 'texte'   : { max = 200 }                                      texte libre (espaces de bord retirés, tronqué)
 //   type 'liste'   : { autorises?: [...], maxValeurs = 50, max = 200 }  paramètre répété (doublons retirés ; `autorises` : une valeur inconnue est ignorée)
 //   type 'date'    : AAAA-MM-JJ réellement valable
-//   type 'montant' : nombre (négatif accepté : les avoirs existent), point ou virgule à la lecture, point à l'écriture, 12 chiffres au plus
+//   type 'montant' : nombre (négatif accepté : les avoirs existent), point ou virgule à la lecture, point à l'écriture, 12 chiffres au plus ; `centimes(texte)` (facultatif) : la lecture d'un montant PROPRE à l'écran, pour qu'il n'y en ait qu'une (celle de ses filtres)
 //   `ecrireSiNonStandard: true` : écrit dès que l'état n'est pas standard, même égal à son défaut (le tri et son sens : état déterministe pour une machine)
 //   `defautSelon(valeurs)`      : défaut qui dépend d'un autre champ déjà lu (le sens naturel d'une colonne), utilisé seulement à la lecture
 // Les défauts du schéma sont ceux du LOGICIEL, jamais la préférence de la personne.
@@ -49,6 +49,9 @@ function dateValable(t) {
 }
 
 /** Lit UNE valeur de champ simple : { ok, valeur }. `ok` faux = valeur invalide (ignorée). */
+const PLAFOND_CENTIMES = 10 ** (CHIFFRES_MAX + 2); // 12 chiffres d'euros au plus, quelle que soit la lecture de l'écran
+const centimesDu = (champ, texte) => { const c = (champ.centimes ?? centimesDeTexte)(texte); return c !== null && Math.abs(c) < PLAFOND_CENTIMES ? c : null; };
+
 function lireSimple(champ, brut) {
   switch (champ.type) {
     case 'choix': {
@@ -62,7 +65,7 @@ function lireSimple(champ, brut) {
     }
     case 'date': return dateValable(brut) ? { ok: true, valeur: brut } : { ok: false };
     case 'montant': {
-      const c = centimesDeTexte(brut);
+      const c = centimesDu(champ, brut);
       return c === null ? { ok: false } : { ok: true, valeur: texteDeCentimes(c) };
     }
     default: return { ok: false };
@@ -124,7 +127,7 @@ export function requeteVersValeurs(requete, schema) {
 
 function egal(champ, a, b) {
   if (champ.type === 'liste') return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
-  if (champ.type === 'montant') return centimesDeTexte(a) === centimesDeTexte(b) || (!String(a ?? '').trim() && !String(b ?? '').trim());
+  if (champ.type === 'montant') return centimesDu(champ, a) === centimesDu(champ, b) || (!String(a ?? '').trim() && !String(b ?? '').trim());
   return (a ?? '') === (b ?? '');
 }
 
@@ -140,7 +143,7 @@ function pairesDuChamp(champ, valeur, ecrireTout) {
   if (!different && !(ecrireTout && champ.ecrireSiNonStandard)) return [];
   switch (champ.type) {
     case 'liste': return (Array.isArray(v) ? v : []).filter((x) => typeof x === 'string' && x !== '').slice(0, champ.maxValeurs ?? VALEURS_MAX).map((x) => [champ.param, x]);
-    case 'montant': { const c = centimesDeTexte(v); return c === null ? [] : [[champ.param, texteDeCentimes(c)]]; }
+    case 'montant': { const c = centimesDu(champ, v); return c === null ? [] : [[champ.param, texteDeCentimes(c)]]; }
     case 'texte': { const t = String(v ?? '').trim().slice(0, champ.max ?? TEXTE_MAX).trim(); return t === '' ? [] : [[champ.param, t]]; }
     case 'date': return dateValable(v) ? [[champ.param, v]] : [];
     case 'choix': return v === '' || v === undefined || v === null ? [] : [[champ.param, String(v)]];
@@ -166,13 +169,6 @@ export function etatVersRequete(valeurs, schema) {
     longueur += ajout;
   }
   return new URLSearchParams(garde).toString();
-}
-
-/** Deux requêtes disent-elles la même chose ? (même texte une fois relues : sert à ne pas réécrire une adresse équivalente). */
-export function memeRequete(a, b, schema) {
-  const va = requeteVersValeurs(a, schema).valeurs;
-  const vb = requeteVersValeurs(b, schema).valeurs;
-  return etatVersRequete(va, schema) === etatVersRequete(vb, schema);
 }
 
 /** Les écrans (dossiers de js/modules/) qui ont branché l'état dans l'adresse. L'étape suivante allonge cette liste d'UNE ligne par écran ; un test relit tout js/ contre elle. */

@@ -12,7 +12,7 @@
 import { surFactureRemise } from './suite-factures.js';
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { ouManque, badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
-import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
+import { lien, naviguer, remplacerAdresse, segments } from '../../os/router.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_FACTURES, ROUTE_LISTE, criteresDuFiltre, filtreEncorePose, nombreAExaminer } from './compteur-menu.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
@@ -215,6 +215,8 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   function ecrireAdresse() {
     if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; }
     if (!adr || !vivant || etatAcces !== 'connecte' || lecture !== 'ok') return;
+    const s = segments(); // l'adresse actuelle est-elle encore celle de la liste ? (jamais d'écriture par-dessus une autre page)
+    if (s[0] !== 'achatsfactures' || (s[1] !== 'liste' && s[1] !== 'dev')) return;
     remplacerAdresse(adresseDeVue(vueId, vues.aVues), { requete: requeteDeEtat(etatCourant()) });
   }
   /** Écrit tout de suite une écriture d'adresse en attente (avant d'ouvrir une facture, à la sortie du champ de recherche, à Entrée). */
