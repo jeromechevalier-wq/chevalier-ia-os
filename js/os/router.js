@@ -14,7 +14,9 @@ export function definirPrefixe(p = '') {
 
 /** Route (sans le « # » ni le préfixe) lue dans une adresse de la forme #/…. Fonction pure, testée seule. */
 export function routeDepuisHash(hash, pref = '') {
-  const brut = decodeURIComponent(String(hash ?? '').replace(/^#\/?/, '')).replace(/\/+$/, '');
+  // AM3 : une adresse peut porter une requête (#/achatsfactures/liste?tri=montant). Le « ? » LITTÉRAL (avant tout décodage) la sépare du chemin ; un « ? » faisant partie d'un identifiant
+  // arrive toujours encodé (%3F, encodeURIComponent) et reste donc dans la route. Sans « ? » littéral : résultat identique à celui d'avant.
+  const brut = decodeURIComponent(sansRequete(String(hash ?? '')).replace(/^#\/?/, '')).replace(/\/+$/, '');
   if (!pref) return brut || ROUTE_DEFAUT;
   const bas = brut.toLowerCase();
   const p = pref.toLowerCase();
@@ -23,9 +25,25 @@ export function routeDepuisHash(hash, pref = '') {
   return '';
 }
 
-/** L'adresse (#/…) est-elle déjà sous ce préfixe de client ? */
+const sansRequete = (hash) => { const i = hash.indexOf('?'); return i < 0 ? hash : hash.slice(0, i); };
+
+/** La requête (texte après le premier « ? » littéral, sans le « ? ») d'une adresse, ou '' : jamais d'exception. Fonction pure. */
+export function requeteDepuisHash(hash) {
+  try {
+    const t = String(hash ?? '');
+    const i = t.indexOf('?');
+    return i < 0 ? '' : t.slice(i + 1);
+  } catch { return ''; }
+}
+
+/** La requête de l'adresse actuelle ('' sans requête, ou hors navigateur). Les écrans qui ne la lisent pas ne la voient pas. */
+export function requeteCourante() {
+  return typeof location === 'undefined' ? '' : requeteDepuisHash(location.hash);
+}
+
+/** L'adresse (#/…) est-elle déjà sous ce préfixe de client ? (Une requête éventuelle est ignorée.) */
 export function estSousPrefixe(hash, pref) {
-  const bas = String(hash ?? '').replace(/^#\/?/, '').toLowerCase();
+  const bas = sansRequete(String(hash ?? '')).replace(/^#\/?/, '').toLowerCase();
   const p = String(pref ?? '').toLowerCase();
   return Boolean(p) && (bas === p || bas.startsWith(`${p}/`));
 }
@@ -36,6 +54,12 @@ export function lien(chemin, pref = prefixe) {
   return `#/${pref ? `${pref}/` : ''}${c}`.replace(/\/+$/, '');
 }
 
+/** Adresse d'un chemin AVEC une requête (sans « ? » ; vide = adresse nue). La requête est toujours un argument à part : `lien()` ne devine jamais une requête dans un chemin. */
+export function adresseAvecRequete(chemin, requete = '', pref = prefixe) {
+  const r = String(requete ?? '').replace(/^\?/, '');
+  return `${lien(chemin, pref)}${r ? `?${r}` : ''}`;
+}
+
 export function routeCourante() {
   return routeDepuisHash(location.hash, prefixe);
 }
@@ -44,8 +68,8 @@ export function segments(route = routeCourante()) {
   return route.split('/').filter(Boolean);
 }
 
-export function naviguer(chemin, { remplacer = false } = {}) {
-  const cible = lien(chemin);
+export function naviguer(chemin, { remplacer = false, requete = '' } = {}) {
+  const cible = adresseAvecRequete(chemin, requete);
   if (location.hash === cible) return;
   if (remplacer) {
     remplacement = true;
@@ -63,14 +87,24 @@ export function naviguer(chemin, { remplacer = false } = {}) {
  * éteint le filtre remet l'adresse sans filtre, pour qu'un rechargement ou un signet redonne ce qu'elle voit. Aucune entrée d'historique en plus (le retour arrière
  * ramène à la page d'avant), aucun événement « hashchange » (l'écran n'est pas relu).
  */
-export function remplacerAdresse(chemin) {
-  const cible = lien(chemin);
-  if (location.hash === cible) return;
-  history.replaceState(history.state, '', `${location.pathname}${location.search}${cible}`);
+export function remplacerAdresse(chemin, { requete = '' } = {}) {
+  const cible = adresseAvecRequete(chemin, requete);
+  if (memeAdresse(location.hash, cible)) return;
+  // AM3 : la cadence de replaceState est limitée par certains navigateurs (Safari lève une erreur) : on ne casse rien, l'adresse restera celle d'avant.
+  try { history.replaceState(history.state, '', `${location.pathname}${location.search}${cible}`); } catch (e) { console.warn('adresse non remplacée', e?.message); return; }
   derniereAdresse = cible;
+  const avant = routeDeSuivi;
   routeDeSuivi = routeCourante();
+  if (routeDeSuivi === avant) return; // AM3 : seule la requête a changé : le menu et la barre d'onglets n'ont rien à rallumer (sinon un clic juste après une frappe pourrait se perdre)
   // L'écran n'est pas relu, mais le menu allume l'entrée de la nouvelle adresse (sinon « Nouvelles factures » resterait allumé et « Toutes les factures » ne ferait rien).
   for (const rappel of [...abonnesRemplacement]) { try { rappel(routeDeSuivi); } catch (e) { console.warn('adresse remplacée : abonné en erreur', e?.message); } }
+}
+
+/** Deux adresses sont-elles les mêmes ? Le navigateur peut les encoder autrement (shell.js, adresseActuelle) : on compare aussi décodées. */
+function memeAdresse(a, b) {
+  if (a === b) return true;
+  if (requeteDepuisHash(a) !== requeteDepuisHash(b)) return false; // la requête se compare telle quelle (décoder « %26 » changerait son sens)
+  try { return decodeURIComponent(sansRequete(a)) === decodeURIComponent(sansRequete(b)); } catch { return false; }
 }
 
 const abonnesRemplacement = new Set();

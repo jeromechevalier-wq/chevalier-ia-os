@@ -4,7 +4,7 @@
 // Routes : achatsfactures/chantier/<id>/<facture> (une facture ouverte dans l'onglet d'un chantier, rang 2 des onglets à deux niveaux), achatsfactures/article/<id>/<facture> (idem pour un article interne, rang 3), achatsfactures/article-seul/<article du fournisseur>/<facture> (idem pour un article jamais rapproché), achatsfactures/liste, achatsfactures/examiner/<id>, achatsfactures/dev[/<vue>] (page à vues) et achatsfactures/fournisseur/<id>[/<facture>] (onglet d'un fournisseur, P6), achatsfactures/fournisseur-sans-fiche/<nom>[/<facture>] (fournisseur lu sur la facture, sans fiche : même gabarit à deux niveaux), et « l'application Factures » (appli.js, 27/11/2026) :
 // achatsfactures/tableau (tableau de bord des factures) et achatsfactures/reglages (réglages des factures).
 import { noterOrdre, oublierOrdre } from './suite-factures.js';
-import { naviguer, remplacerAdresse } from '../../os/router.js';
+import { naviguer, remplacerAdresse, requeteCourante } from '../../os/router.js';
 import { VUES_APPLI_FACTURES_BRANCHEES } from '../../os/registre.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
@@ -25,6 +25,7 @@ import { lireNavigationFactures } from './navigateur.js';
 import { etatDepartDuPoste, etatDepartAvecDemande } from './etat-vues.js';
 import { prendreFiltreFacturesDemande } from '../achatscommun/filtre-factures-demande.js';
 import { adresseDeVue, vueParId, vueDeSegments, LISTE_FACTURES_A_VUES } from './vues.js';
+import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
 import { rendreOngletFournisseur } from './onglet-fournisseur.js';
 import { monterFactureSous } from './onglet-facture-sous.js';
 import { posteDeLigne, adresseFacture, titreFactureDansOnglet, TYPE_POSTE_FACTURE } from './onglets-liens.js';
@@ -155,10 +156,20 @@ export function afficher(conteneur, segs, ctx = {}) {
   }
   if (vuesPage) {
     const v = vueDeSegments(segs, aVues);
-    if (!v.canonique || v.inconnue) remplacerAdresse(adresseDeVue(v.vue, aVues)); // alias ou vue inconnue : l'adresse canonique, sans entrée d'historique
+    // AM3 : la requête de l'adresse est lue AVANT la réécriture d'un alias (sinon elle serait perdue) et reportée dans l'adresse canonique.
+    const requete = requeteCourante();
+    const lue = etatDeRequete(requete, v.vue);
+    if (!v.canonique || v.inconnue) remplacerAdresse(adresseDeVue(v.vue, aVues), { requete }); // alias ou vue inconnue : l'adresse canonique, sans entrée d'historique
+    if (lue.ignores.length) console.warn('Adresse des factures : réglages ignorés :', lue.ignores.join(', '));
+    // L'adresse l'emporte : au moins un réglage reconnu = l'état de départ vient ENTIÈREMENT d'elle (état gardé de l'onglet, tri préféré et demande Q6 oubliés ; la demande est consommée).
+    const demande = prendreFiltreFacturesDemande();
+    const garde = etatDepartDuPoste(poste?.etat ?? null, v.vue);
+    // (L'état gardé de l'onglet ne sert que s'il dit la même chose que l'adresse : une adresse incomplète — trop longue, montant retapé — ne fait pas perdre l'état complet au Retour.)
+    const etatDepart = lue.reconnus ? (garde && requeteDeEtat(garde) === requeteDeEtat(lue.etat) ? garde : lue.etat)
+      : etatDepartAvecDemande(garde, v.vue, demande); // Q6 : filtre demandé par un autre écran (fiche chantier) ; Q5 : l'état gardé de l'onglet si c'est la même vue, sinon sans filtres ni recherche (tri gardé)
     montee = rendreEcran(conteneur, { vues: {
       vueId: v.vue, aVues, avis: v.inconnue ? `Cette vue n’existe pas : la vue « ${vueParId(v.vue).nom} » est affichée.` : null,
-      etatDepart: etatDepartAvecDemande(etatDepartDuPoste(poste?.etat ?? null, v.vue), v.vue, prendreFiltreFacturesDemande()), // Q6 : filtre demandé par un autre écran (fiche chantier) ; Q5 : l'état gardé de l'onglet si c'est la même vue, sinon sans filtres ni recherche (tri gardé)
+      etatDepart, etatDansAdresse: true,
       surEtat: poste ? (etat) => poste.garder(etat) : null,
       ouvrirLigne: ouvrirLigneDe(poste),
     } });

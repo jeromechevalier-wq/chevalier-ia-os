@@ -115,7 +115,7 @@ test('P2.11 un filtre ajouté : « + ton filtre » dans la phrase, le nombre bai
   await page.getByRole('dialog').getByRole('button', { name: 'Appliquer' }).click();
   expect(await texteDe(phrase(page))).toBe('1 facture dont 1 de test · trié par Date de la facture ↓ · vue : Statut = À valider + ton filtre : Fournisseur = Loxbel Location');
   await expect(titre(page)).toContainText(A_CONTROLER);
-  expect(page.url()).toBe(adresse);
+  expect(page.url()).toBe(`${adresse}?tri=date&sens=desc&fournisseur=Loxbel+Location`); // AM3 : l'état de la liste s'écrit dans l'adresse (requête), la vue du chemin ne change pas
   await expect(lignes(page)).toHaveCount(1);
   await capturer(page, 'P2.11-filtre-ajoute');
   await page.locator('.phrase-retrait').click();
@@ -130,7 +130,7 @@ test('P2.12 la recherche change le nombre, pas le titre ni l’adresse ; « 0 fa
   await champ(page).fill('loxbel');
   expect(await texteDe(phrase(page))).toBe('1 facture dont 1 de test · trié par Date de la facture ↓ · vue : Statut = À valider');
   await expect(titre(page)).toContainText(A_CONTROLER);
-  expect(page.url()).toBe(adresse);
+  expect(page.url().split('#')[1].split('?')[0]).toBe(adresse.split('#')[1]); // AM3 : le chemin ne change pas (la recherche s'écrit dans la requête 0,4 s après la frappe)
   await champ(page).fill('zzz');
   await expect(page.locator('[data-action="effacer-phrase"]')).toHaveText('Effacer la recherche');
   expect(await texteDe(phrase(page.locator('body')))).toContain('0 facture pour « zzz » dans cette vue.');
