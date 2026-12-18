@@ -32,15 +32,23 @@ export function jourMois(date) {
   return m ? `${m[3]}/${m[2]}` : '';
 }
 
+/**
+ * LE format des montants de la Trésorerie à l'écran (liste des vues, phrase sous le titre, cases du tableau, totaux) : espace INSÉCABLE des milliers (U+00A0, toujours dessinée, au contraire de l'espace
+ * fine U+202F que `toLocaleString` écrit et que certaines polices rendent vide), virgule décimale, deux décimales. Sans signe (`signe` : garde le « - » d'un négatif). `centimes` : entier.
+ */
+export function nombreMilliers(centimes, signe = false) {
+  const valeur = (Math.abs(centimes) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[\u202f\u00a0 ]/g, '\u00a0');
+  return `${signe && centimes < 0 ? '-' : ''}${valeur}`;
+}
+
 /** Montant d'une case du tableau : signe toujours écrit, sans « € » (« -100,00 », « +100,00 »). `centimes` : entier signé. */
 export function montantCase(centimes) {
   if (!Number.isInteger(centimes)) return '';
-  const valeur = (Math.abs(centimes) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `${centimes < 0 ? '-' : '+'}${valeur}`;
+  return `${centimes < 0 ? '-' : '+'}${nombreMilliers(centimes)}`;
 }
 
 /** Total des boutons, du bandeau et du pied : en euros, sans signe (comme les autres écrans de l'application). */
-export const eurosTotal = (centimes) => ((Number.isInteger(centimes) ? centimes : 0) / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+export const eurosTotal = (centimes) => `${nombreMilliers(Number.isInteger(centimes) ? centimes : 0, true)}\u00a0€`;
 
 /** Nom sans casse ni accents : deux lignes dont le nom est « le même » se regroupent (l'écran n'écrit le nom que sur la première ligne visible du groupe). */
 export const cleNom = (nom) => String(nom ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');

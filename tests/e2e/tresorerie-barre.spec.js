@@ -87,6 +87,11 @@ test('C2 la liste des vues : 9 vues dans l\'ordre, leur montant, les ronds rouge
   const bords = await page.locator('#menu-vues .menu-vue-riche .menu-pop-nombre').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)));
   expect(bords.length).toBe(9);
   expect(new Set(bords).size).toBe(1);
+  // PR « milliers » : un montant de 1 000 € ou plus s'écrit comme dans le tableau (« 1 000,00 € » : espace insécable des milliers), jamais « 1000,00 € ».
+  const montants = await page.locator('#menu-vues .menu-vue-riche .menu-pop-nombre').allTextContents();
+  expect(montants.filter((m) => /\d{4,}/.test(m))).toEqual([]);
+  expect(montants.some((m) => /\d\u00a0\d{3},\d{2}\u00a0€/.test(m))).toBe(true);
+  expect(montants.some((m) => m.includes('\u202f'))).toBe(false);
   await capturer(page, 'C2-menu-clair');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'sombre'));
