@@ -150,7 +150,7 @@ test('P8.11 « + Enregistrer comme nouvelle vue… » : un nom ; la vue garde fi
   await fenetre(page).getByRole('button', { name: 'Enregistrer' }).click();
   await expect(fenetre(page)).toHaveCount(0);
   await expect(titre(page)).toContainText('Locations à contrôler');
-  await expect(page).toHaveURL(/#\/achatsfactures\/dev(\/a-controler)?$/); // l'adresse reste celle de la vue fournie de départ
+  await expect(page).toHaveURL(/#\/achatsfactures\/dev(\/a-controler)?(\?.*)?$/); // l'adresse reste celle de la vue fournie de départ (AM3 : la requête décrit le tri et les filtres)
   const ecrit = (await appelsPreferences(page)).filter((a) => a.fonction === 'enregistrer_preference_personne').at(-1).corps;
   expect(ecrit.p_genre).toBe('vue');
   expect(ecrit.p_type_liste).toBe('facture');

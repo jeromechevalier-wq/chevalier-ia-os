@@ -455,7 +455,7 @@ test('P6.19 interrupteur livré (allumé), SANS crochet : `liste` = la page à v
   await attendreFournisseur(page);
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
   await page.goBack();
-  expect(await hash(page)).toBe('#/achatsfactures/liste');
+  expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=FA-2026'); // AM3 : l'adresse de la liste porte son état (recherche comprise), Retour la rouvre à l'identique
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
   await page.locator('[data-action="ouvrir-vues"]').click();
   await page.locator('.menu-pop').getByRole('menuitem', { name: /Acceptées malgré alerte/ }).click();

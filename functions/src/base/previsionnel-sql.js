@@ -68,6 +68,17 @@ export const SQL = Object.freeze({
   // PR 11 : le coût de chaque appel à une IA, rangé avec le document concerné (workflow « previsionnel »). Écrit sous le rôle `robot_lecture` (le seul qui écrit cette table), après la transaction du geste.
   cout_ia: "insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) "
     + "values (null, null, $1, 'previsionnel', $2, 'manuel', $3, $4, $5, $6, $7, $8, $9, $10, 'openrouter', $11)",
+  // PR 12b (migration 125) : les repères du surlignage, notés à la lecture du PDF et lus au clic. Le code marche SANS la migration : la présence de la table est demandée avant chaque écriture ou lecture (jamais gardée).
+  reperes_installee: "select to_regclass('public.previsionnel_reperes') is not null as installe",
+  reperes_point_reprise: 'savepoint reperes',
+  reperes_liberer_point: 'release savepoint reperes',
+  reperes_retour_point: 'rollback to savepoint reperes',
+  f_noter_reperes: 'select public.previsionnel_noter_reperes($1::uuid, $2::jsonb, $3::boolean) as r',
+  reperes_lire: 'select r.nature, r.page::int as page, r.x::text as x, r.y::text as y, r.largeur::text as largeur, r.hauteur::text as hauteur from public.previsionnel_reperes r '
+    + "join public.previsionnel_documents d on d.espace_id = r.espace_id and d.id = r.document_id where r.document_id = $1::uuid and r.archive_le is null and d.etat = 'actif' "
+    + 'and (r.valeur_lue_id = $2::uuid or (r.valeur_lue_id is null and r.cle = any($3::text[]))) order by r.page, r.y, r.x',
+  // Le rattrapage : les valeurs lues d'un document (la plus récente de chaque ligne et de chaque mois d'abord).
+  valeurs_lues_document: 'select v.id::text as id, v.ligne_id::text as ligne_id, v.mois::int as mois, v.montant::text as montant, v.lecteur from public.previsionnel_valeurs_lues v where v.document_id = $1::uuid order by v.ordre desc',
   // L'export : tout, sans le contenu des fichiers.
   export_fichiers: 'select id::text as id, annee::int as annee, nom, sha256, taille_octets::text as taille, cases_changees_client::int as cases_changees, cree_le::text as cree_le, cree_par from public.previsionnel_fichiers order by annee, cree_le',
   export_rubriques: 'select id::text as id, annee::int as annee, cle, titre, role, ordre::int as ordre, archive_le::text as archive_le from public.previsionnel_rubriques order by annee, ordre, cle',

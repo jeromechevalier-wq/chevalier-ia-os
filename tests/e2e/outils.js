@@ -19,6 +19,8 @@ const separer = (h) => ({ hote: h.slice(0, h.lastIndexOf(':')), port: Number(h.s
 /** Ce que l'appli lit (window.__emulateurs) en mode test pour parler au bon projet et aux bons ports. */
 export const EMULATEURS_APPLI = { projet: PROJET, auth: separer(HOTE_AUTH), firestore: separer(HOTE_FIRESTORE), sansPrechargementEcrans: true }; // sansPrechargementEcrans : crochet lu par js/main.js et js/os/espace-modules.js (chargement-prechargement.spec.js le rallume)
 export const JEROME = 'jerome.chevalier@gmail.com';
+/** Le compte d'essai du titulaire, sous un nom neutre (à préférer dans les nouveaux tests). */
+export const COMPTE_TITULAIRE = JEROME;
 export const CHARLES = 'jeromebot.chevalierbot@gmail.com';
 export const URL_APP = '/?emulateurs=1';
 /** Fiche reglages_maison/maison des parcours (chantier 0) : les mêmes comptes qu'avant (Jérôme et Charles ; Jérôme seul pour la Console et la base). */

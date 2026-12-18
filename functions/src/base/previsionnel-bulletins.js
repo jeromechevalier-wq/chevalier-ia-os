@@ -8,7 +8,7 @@
 //    sous le rôle `robot_lecture` (le seul à pouvoir écrire cette table), avec le coût converti en euros au taux fixe de la maison ;
 //  - rien n'est gardé de ce qui est lu en dehors des montants (matricule : colonne `matricule_lu` du document) : ni le nom, ni la société, ni le texte extrait, ni le message envoyé, ni la réponse.
 import { randomUUID } from 'node:crypto';
-import { lirePdf } from './lecture-factures/pdf.js';
+import { extrairePages } from './previsionnel-balance-pdf.js';
 import { creerClientIA, jsonDeReponse, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
@@ -62,12 +62,16 @@ export function creerContexteBulletins({ lireSecret = null, creerClient = ({ cle
   return ctx;
 }
 
-/** Le texte d'un PDF rangé par rangées : { pages } ou { illisible: true }. Lit les 80 premières pages au plus (pdf.js). */
+/**
+ * Le texte d'un PDF rangé par rangées : { pages, positions } ou { illisible: true }. Lit les 80 premières pages au plus (pdf.js). PR 12b : UNE seule extraction, avec les positions (`positions` : les morceaux avec leur cadre
+ * sur la page) ; `pages` en est le texte, rangée par rangée, morceaux joints par « | » : exactement ce que rendait `rangsDePage` du lecteur commun (un test le verrouille).
+ */
 export async function lireRangeesPdf(octets) {
   try {
     if (!octets?.length || octets.length > TAILLE_MAX_BULLETIN) return { illisible: true };
-    const { rangs } = await lirePdf(octets);
-    return { pages: rangs };
+    const e = await extrairePages(octets, { cadres: true, tronquer: true });
+    if (e.illisible) return { illisible: true };
+    return { pages: e.pages.map((page) => page.map((rangee) => rangee.map((m) => m.t).join(' | '))), positions: e.pages };
   } catch { return { illisible: true }; }
 }
 
@@ -78,7 +82,7 @@ export async function lireIdentite(octets) {
   const lecture = lireBulletin(p.pages);
   if (!lecture.texte) return { statut: 'illisible', motif: 'scan' };
   if (lecture.plusieurs) return { statut: 'illisible', motif: 'plusieurs' };
-  return { statut: 'ok', lecture };
+  return { statut: 'ok', lecture, positions: p.positions };
 }
 
 const enEuros = (centimes) => Number((centimes / 100).toFixed(2));
@@ -149,7 +153,7 @@ export async function lireMontants(lecture, ctx, piece = null, moisDepot = null)
 export async function lireParLeCode(octets) {
   const id = await lireIdentite(octets);
   if (id.statut !== 'ok') return id;
-  return { statut: 'ok', lecture: id.lecture, montants: { brut: id.lecture.brut, patronal: id.lecture.patronal }, lecteur: 'code' };
+  return { statut: 'ok', lecture: id.lecture, positions: id.positions, montants: { brut: id.lecture.brut, patronal: id.lecture.patronal }, lecteur: 'code' };
 }
 
 /** Lecture complète d'un PDF : identité puis montants. Rend { statut: 'ok', lecture, montants, lecteur, modele, motif? } ou { statut: 'illisible', motif }. */
@@ -157,7 +161,7 @@ export async function lireBulletinPdf(octets, ctx, piece = null, moisDepot = nul
   const id = await lireIdentite(octets);
   if (id.statut !== 'ok') return id;
   const m = await lireMontants(id.lecture, ctx, piece, moisDepot);
-  return { statut: 'ok', lecture: id.lecture, ...m };
+  return { statut: 'ok', lecture: id.lecture, positions: id.positions, ...m };
 }
 
 /** « Essai à blanc » : ce qui PARTIRAIT vers l'IA pour ce PDF, sans rien envoyer. Rend { partirait, rangees, motif? } : aucun texte, aucun nombre. Sert le script hors dépôt. */

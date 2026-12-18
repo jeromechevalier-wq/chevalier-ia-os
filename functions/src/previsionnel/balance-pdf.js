@@ -20,7 +20,7 @@ const joursDuMois = (annee, mois) => new Date(Date.UTC(annee, mois, 0)).getUTCDa
 const centre = (c) => c.x + (c.w || 0) / 2;
 const texteDeRangee = (r) => r.map((c) => c.t).join(' ');
 /** Un montant écrit dans une cellule, avec le signe devant, entre parenthèses ou DERRIÈRE (« 234,56- »). null si on ne le comprend pas. */
-function montantPdf(t) {
+export function montantPdf(t) {
   const s = String(t).trim();
   const fin = /^(.*\d)\s*[-–]$/.exec(s);
   const c = texteEnCentimes(fin ? `-${fin[1]}` : s);
@@ -60,8 +60,8 @@ function lireMontants(rangee, e) {
   const argent = e.groupes.filter((g) => g.type === 'debit' || g.type === 'credit').map((g) => g.centre).sort((a, b) => a - b);
   const pas = argent.length > 1 ? Math.min(...argent.slice(1).map((v, k) => v - argent[k])) : 60;
   const gauche = argent[0] - pas / 2;   // à gauche de cette limite, on est dans les libellés : un nombre qui y traîne (« … 2026 ») n'est jamais un montant
-  const sortie = { debit: [], credit: [], ambigu: false, nombres: [], illisible: false, horsColonnes: false };
-  for (const c of rangee.slice(1)) {   // la première cellule porte le compte
+  const sortie = { debit: [], credit: [], ambigu: false, nombres: [], illisible: false, horsColonnes: false, celluleDebit: null, celluleCredit: null };
+  for (const [k, c] of rangee.slice(1).entries()) {   // la première cellule porte le compte ; `k + 1` : le rang de la cellule dans la rangée (PR 12 : le surlignage cadre CETTE cellule)
     if (!/\d/.test(c.t)) continue;
     const distances = centres.map((k, i) => ({ i, d: Math.abs(centre(c) - k) })).sort((a, b) => a.d - b.d);
     const proche = distances[0], second = distances[1];
@@ -80,8 +80,8 @@ function lireMontants(rangee, e) {
     if (montant === null) { sortie.illisible = true; continue; }
     sortie.nombres.push(montant);
     if (second && proche.d > 0.7 * second.d && (second.i !== proche.i) && ['debit', 'credit'].includes(e.groupes[second.i].type)) sortie.ambigu = true;
-    if (groupe === e.debit) sortie.debit.push(montant);
-    else if (groupe === e.credit) sortie.credit.push(montant);
+    if (groupe === e.debit) { sortie.debit.push(montant); sortie.celluleDebit ??= k + 1; }
+    else if (groupe === e.credit) { sortie.credit.push(montant); sortie.celluleCredit ??= k + 1; }
     else sortie.horsColonnes = true;
   }
   if (sortie.debit.length > 1 || sortie.credit.length > 1) sortie.ambigu = true;
@@ -92,7 +92,7 @@ function lireMontants(rangee, e) {
  * Lit la balance par le code. Rend :
  *   { scan: true } si aucun texte ; { colonnesIntrouvables: true } si aucun titre de colonnes reconnu ;
  *   sinon { periode, lus: Map compte → { compte, debit, credit }, repli: [{ compte, nombres (centimes), texte (la rangée) et pos [page, rangée] : pour la garde seulement, jamais gardés ni rendus }], nonLus: [comptes 6/7 sans montant sûr],
- *           autres: { debit, credit } (somme des autres classes, nombres seuls), imprimes: { general, classes }, avertissements }.
+ *           positions: Map compte → { debit: [page, rangée, cellule] | null, credit: … } (PR 12), autres: { debit, credit } (somme des autres classes, nombres seuls), imprimes: { general, classes }, avertissements }.
  */
 export function lireBalancePdf(pages, { moisDebutExercice = 1 } = {}) {
   const avertissements = [];
@@ -101,6 +101,7 @@ export function lireBalancePdf(pages, { moisDebutExercice = 1 } = {}) {
   let layout = null, premiereEntete = null;
   const textesHaut = [];
   const lus = new Map(), repli = [], nonLus = [];
+  const positions = new Map();   // PR 12 : par compte lu, la cellule retenue comme débit et comme crédit : [page, rangée, cellule] (la dernière rangée du compte, comme `lus`)
   const autresParCompte = new Map();   // classes 1 à 5 : par compte, pour ne compter qu'une fois les sous-totaux
   const imprimes = { general: null, classes: new Map() };
   let plusieursColonnes = false, sansTitres = 0;
@@ -144,6 +145,7 @@ export function lireBalancePdf(pages, { moisDebutExercice = 1 } = {}) {
       if (interesse) {
         if (lus.has(compte)) avertissements.push(`Le compte ${compte} apparaît plusieurs fois : je garde la dernière rangée.`);
         lus.set(compte, { compte, debit, credit });
+        positions.set(compte, { debit: m.celluleDebit ? [pi, ri, m.celluleDebit] : null, credit: m.celluleCredit ? [pi, ri, m.celluleCredit] : null });
       } else autresParCompte.set(compte, { debit, credit });
     }
   }
@@ -161,7 +163,7 @@ export function lireBalancePdf(pages, { moisDebutExercice = 1 } = {}) {
   const autres = { debit: 0, credit: 0 };
   for (const [k, v] of autresParCompte) if (!noms.some((o) => o !== k && o.startsWith(k))) { autres.debit += v.debit; autres.credit += v.credit; }
   const trop = repli.length > REPLI_MAX;   // plus de 40 rangées ambiguës : aucune n'est envoyée, toutes restent « non lues »
-  return { periode, lus, repli: trop ? [] : repli, nonLus: [...new Set([...nonLus, ...(trop ? repli.map((r) => r.compte) : [])])].sort(), autres, imprimes, avertissements };
+  return { periode, lus, positions, repli: trop ? [] : repli, nonLus: [...new Set([...nonLus, ...(trop ? repli.map((r) => r.compte) : [])])].sort(), autres, imprimes, avertissements };
 }
 
 const euros = (c) => `${(c / 100).toFixed(2).replace('.', ',')} €`;

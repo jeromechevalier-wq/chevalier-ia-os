@@ -111,6 +111,7 @@ Constat qui a fait naître la règle : dans l'espace pilote, la page Fournisseur
 - `npm run precharger -- --verifier` (dossier `tests/`) doit être **vert** avant d'ouvrir la PR : il vérifie la liste des fichiers préchargés par l'index (`scripts/prechargement.js`). Un fichier js ajouté, renommé ou retiré sans mettre cette liste à jour rend la PR rouge ou ralentit l'accueil. Rappelé aussi dans `docs/tests.md`.
 
 ## Même comportement partout
+- **État d'une liste dans l'adresse (18/12/2026, AM3)** : vue, tri, filtres et recherche d'une liste se lisent dans l'adresse du navigateur (Factures d'abord). La règle est dans « Écrans de liste », sous-section « L'état d'une liste vit dans l'adresse ».
 - **Bouton occupé (18/12/2026, AM2)** : tout bouton dont le clic lance un appel est occupé tant que l'appel dure, partout pareil (rond, gris plein, voisin grisé). La règle et ses limites sont dans « Boutons » plus bas (sous-section « Bouton occupé »).
 - Affaire et projet fonctionnent pareil (même ordre des blocs, mêmes boutons, mêmes listes déroulantes). Livrable et activité (bloc « À faire ») aussi : clic sur le texte = modifier sur place ; clic sur la date = changer la date ; rond = terminer ; menu « … » = actions rares seulement. Peu de clics. *(2026-10-17)*
 - Une liste déroulante change l'étape ou la phase ; la bande en haut est un simple indicateur. *(2026-10-17)*
@@ -424,6 +425,17 @@ Décision de Jérôme (captures de ses écrans Devis et Projets) : tous les écr
 - **Où il vit** : le composant est commun à tous les écrans de liste, mais son fichier est rangé dans le dossier d'un module (`js/modules/crm/barre-liste.js`) et ses classes CSS s'appellent encore `.barre-affaires` (`css/crm.css`) : ces noms sont hérités, ils ne veulent pas dire « réservé aux Affaires ». Les renommer n'est pas fait.
 - **Trésorerie (Échéancier), deux exceptions décidées par Jérôme le 16/12/2026** : (1) le bouton jaune s'appelle **« + Ajouter ▾ »** (et non « + <nom du module> ») et ouvre un petit menu « Un décaissement » / « Un encaissement » : deux sens, un seul bouton jaune ; (2) le bouton d'export porte le **nom du fichier** téléchargé, **« ⬇ <date> tresorerie.xlsx »** (et non « Exporter »), pour qu'on sache qu'on télécharge le fichier Excel. Le reste de la barre est la barre commune (titre « <vue> ▾ » avec la liste des vues, leur montant et leur rond de couleur, « Mes vues », recherche, « Filtres »).
 - **Tout nouveau module de liste utilise ce composant**, sauf décision écrite de Jérôme. Le test `tests/barre-liste.test.js` échoue si un écran de liste pose un champ `type: 'search'` ou ses boutons de vue à la main.
+
+### L'état d'une liste vit dans l'adresse (18/12/2026, AM3)
+1. **Pourquoi** : un lien rouvre la même liste, Retour revient sur la liste filtrée, la liste se met en favori, et une machine (un assistant) pilote la vue en ouvrant une adresse.
+2. **Forme** : la vue reste dans le chemin (`achatsfactures/liste/a-examiner`), le reste est une requête en français lisible (`?tri=montant&sens=desc&statut=refusee&q=exemple`). État standard = adresse nue ; dès que l'état n'est pas standard, `tri` et `sens` sont TOUJOURS écrits (état déterministe pour une machine).
+3. **L'adresse l'emporte** sur l'état gardé de l'onglet, sur le tri préféré et sur une demande venue d'un autre écran. Un lien reçu n'écrit JAMAIS dans les préférences de celui qui l'ouvre.
+4. **Aucune entrée d'historique** pour un geste de liste : l'adresse est remplacée (`remplacerAdresse`), jamais ajoutée. Rien n'est écrit tant que la liste n'est pas prête (une base en panne laisse l'adresse reçue intacte). La recherche s'écrit 0,4 s après la dernière frappe, à la sortie du champ et à Entrée.
+5. **Brancher une liste** : elle fournit son schéma (noms de paramètres, valeurs permises, défauts du logiciel) à `js/os/etat-adresse.js` et active l'option `etatDansAdresse` de son écran ; elle s'ajoute à `ECRANS_BRANCHES`. Branchée : Factures. À brancher : Fournisseurs et Négociations, Articles, Prix et hausses, tableau de la Trésorerie.
+6. **Les noms de paramètres ne sont jamais renommés** (des liens et des assistants les utilisent).
+7. **Valeur inconnue ou invalide** : ignorée sans erreur ni message (un `console.warn` d'une ligne). Adresse de plus de 1 500 caractères : seuls les réglages entiers qui tiennent sont écrits.
+8. **La requête n'est jamais devinée dans un chemin** : le routeur la reçoit en argument à part (`remplacerAdresse(chemin, { requete })`, `adresseAvecRequete`), un « ? » d'un identifiant reste encodé (`%3F`).
+9. **Étape suivante** : colonnes choisies et pagination ne sont pas dans l'adresse.
 
 ## Recherche globale : le champ du haut, la liste, la page « Résultats » (décisions de Jérôme du 05/12/2026, dessins validés pages 6 à 9)
 - **Le champ est sur TOUTES les pages** (décision 7), centré, 560 px au plus, « / » écrit dedans ; le « + » reste à droite. Seules les « applications de module » (`PAGES_APPLICATION`, en-tête à elles) n'ont pas la barre (décision 8). Plus de liste blanche de pages dans `js/os/shell.js`.

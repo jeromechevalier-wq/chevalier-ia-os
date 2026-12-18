@@ -58,7 +58,9 @@ describe('Q6 filtre demandé à la liste des Factures', () => {
     assert.match(fiche, /demanderFiltreFactures\(FILTRE_SANS_CHANTIER\);\s*naviguer\(ROUTE_FACTURES\)/); // une PAGE : aucun onglet de liste (B1 du 06/12/2026)
     assert.doesNotMatch(fiche, /cleDeListe/);
     const ecrans = sansComm(lire('js/modules/achatsfactures/ecrans.js'));
-    assert.match(ecrans, /etatDepartAvecDemande\(etatDepartDuPoste\(poste\?\.etat \?\? null, v\.vue\), v\.vue, prendreFiltreFacturesDemande\(\)\)/);
+    assert.match(ecrans, /const demande = prendreFiltreFacturesDemande\(\);/); // AM3 : la demande est consommée dans tous les cas (l'adresse, si elle porte des réglages, l'emporte)
+    assert.match(ecrans, /const garde = etatDepartDuPoste\(poste\?\.etat \?\? null, v\.vue\);/);
+    assert.match(ecrans, /etatDepartAvecDemande\(garde, v\.vue, demande\)/);
     // le module Chantiers n'importe pas le module Factures : il passe par achatscommun
     assert.doesNotMatch(fiche, /from '\.\.\/achatsfactures/);
   });
