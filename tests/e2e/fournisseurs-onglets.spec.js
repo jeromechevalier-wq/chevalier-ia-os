@@ -3,7 +3,7 @@
 // ordinateur seulement, UNE capture par critère dans captures/fournisseurs-onglets/. Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js) + la liste des fournisseurs lue ici.
 // Les noms sont inventés (« Point Q Matériaux ») ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, cocherFiltre } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre, retenirResumeEtDetailsOuverts } from './outils.js';
 import { FICHE, poserFauxReseau, SIREN_PP } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/fournisseurs-onglets/', import.meta.url));
@@ -35,6 +35,7 @@ const LIGNES_LISTE = (siren) => [
 
 /** Connecte Jérôme sur l'Accueil avec le faux réseau de Factures + la liste des fournisseurs. `ancienne` : le crochet des émulateurs qui rejoue l'ancienne fiche dans la page (P7). */
 async function demarrer(page, { ancienne = false, route } = {}) {
+  await retenirResumeEtDetailsOuverts(page); // NG2 : Résumé et Détails de la fiche fournisseur sont repliés au départ
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await poserFauxReseau(page, { toutesAValider: true });

@@ -28,6 +28,8 @@ const MESSAGE_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.'
  *   Avec elle, la fiche est tout le gabarit à deux colonnes : { ecran, groupes: [{ cle, titre, lignes: [clés des lignes] }] (blocs repliables ouverts au départ, le premier porte la note),
  *   entete(barre) (le nœud du haut : titre et boutons ; `barre` est la rangée « boutons de lecture + Modifier » ou « Annuler / Enregistrer », à poser en haut à droite),
  *   bandeau (nœud sous le titre, pleine largeur), gauche (nœuds sous les blocs de lignes), droite (nœuds de la colonne de droite) }.
+ *   `uneColonne: true` (NG2, 17/12/2026, fiche fournisseur seulement) : une seule colonne à toute largeur : `haut` (nœuds), la rangée des blocs `groupes` (repliés au départ, côte à côte ; `resume` de chaque groupe =
+ *   le rappel gris du bloc replié), puis `bas` (nœuds). `droite` n'est pas lu dans ce mode.
  *   La fiche garde son `data-role="fiche"` et son `data-mode` : c'est elle qui contient tout, boutons compris.
  * Renvoie { element, modifier(), enModification() }.
  */
@@ -42,12 +44,19 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
   // Disposition à deux colonnes : une liste `dl` par groupe (Résumé, Détails), chacune dans son bloc repliable ; sans disposition, la liste unique d'avant.
   const groupes = disposition ? disposition.groupes.map((g, i) => {
     const liste = h('dl', { class: 'af-fiche-dl' });
-    const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: true, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
-    bloc.mettre({ corps: [liste, i === 0 && note ? h('p', { class: 'aide af-fiche-note ff-note' }, note) : null] });
+    const bloc = creerBlocRepliable({ ecran: disposition.ecran, cle: g.cle, titre: g.titre, ouvertParDefaut: !disposition.uneColonne, role: `fiche-bloc-${g.cle}`, classe: 'ff-bloc' });
+    bloc.mettre({ corps: [liste, i === 0 && note ? h('p', { class: 'aide af-fiche-note ff-note' }, note) : null], ...(g.resume ? { resume: g.resume } : {}) });
     return { ...g, liste, bloc };
   }) : null;
   const listes = groupes ? groupes.map((g) => g.liste) : [dl];
-  const element = disposition
+  // NG2 (17/12/2026, fiche fournisseur) : « une colonne » = `haut` (nœuds à toute largeur), puis les blocs des groupes côte à côte sur une ligne (repliés au départ), puis `bas`.
+  const element = disposition?.uneColonne
+    ? h('div', { class: 'af-fiche ff ff-une-colonne', dataset: { role: 'fiche', mode: modification ? 'modification' : 'lecture' } },
+      disposition.entete(bas), disposition.bandeau ?? null,
+      h('div', { class: 'ff-colonne' }, erreur, ...(disposition.haut ?? []),
+        h('div', { class: 'ff-rangee-blocs', dataset: { role: 'fiche-rangee-blocs' } }, ...groupes.map((g) => g.bloc.element)),
+        ...(disposition.gauche ?? []), ...(disposition.bas ?? [])))
+    : disposition
     ? h('div', { class: 'af-fiche ff', dataset: { role: 'fiche', mode: modification ? 'modification' : 'lecture' } },
       disposition.entete(bas), disposition.bandeau ?? null,
       h('div', { class: 'ff-grille' },
@@ -139,7 +148,8 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
     if (modification || !modifiables.length || modifierBloque) return;
     modification = true; montrerErreur(null); dessiner();
     // Un bloc replié qui porte un champ à modifier s'ouvre : jamais de champs cachés (relecture du 05/12/2026).
-    if (groupes) for (const g of groupes) if (lignes.some((l) => l.modifiable && g.lignes.includes(l.cle))) g.bloc.ouvrir();
+    // Une colonne (NG2) : « Modifier » ouvre pour cet affichage seulement (`retenir: false`) : l'état retenu par la personne ne devient pas « ouvert pour toujours » ; son propre clic sur le titre, lui, se retient.
+    if (groupes) for (const g of groupes) if (lignes.some((l) => l.modifiable && g.lignes.includes(l.cle))) g.bloc.ouvrir(disposition.uneColonne ? { retenir: false } : undefined);
     champs.values().next().value?.focus();
   }
 

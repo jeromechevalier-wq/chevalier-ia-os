@@ -144,7 +144,7 @@ export function phraseAlarme(a, { lettre = '', moi = '' } = {}) {
   const plusieurs = a.nbLignes > 1;
   const jusqua = plusieurs && !a.memePrix ? 'jusqu’à ' : '';
   const compte = `${jusqua}${prix(a.prix_facture)}${plusieurs ? ` sur ${a.nbLignes} lignes` : ''}`;
-  const ecart = `${jusqua}${signe(a.ecart_unitaire)} par ${texte(a.unite_prix)?.trim() || 'unité'}`;
+  const ecart = `${jusqua}${signe(a.ecart_unitaire)} par ${libelleUniteAchat(a.unite_prix) || 'unité'}`;
   return `${debut} Cette facture compte ${compte} : ${ecart}, ${signe(a.ecart_montant)} sur la facture.`;
 }
 /** La phrase du bandeau orange : « Ciment CEM II 35 kg : prix de référence 95,00 € chez A, facturé 100,00 € · +50,00 € sur cette facture. » */
@@ -255,7 +255,7 @@ export function contexteResultat(d, a = null, factureId = '', details = null, de
   return {
     // Note seule : possible tant que la ligne est « À négocier » ou « En discussion » (la porte refuse dès qu'un résultat existe). `noteSuivi` pré-remplit la case « Note » d'une ligne sans résultat.
     noteSeule: d.etat === 'a_negocier' || d.etat === 'en_discussion', noteSuivi: noteSuiviVisible(d) ?? '',
-    unite: texte(a?.unite_prix)?.trim() || 'unité', ecart, rappel, dernierPrix, prixPropose: francais(d.etat === 'accord' && d.prix_obtenu !== null ? d.prix_obtenu : dernierPrix), avecFacture,
+    unite: libelleUniteAchat(a?.unite_prix) || 'unité', ecart, rappel, dernierPrix, prixPropose: francais(d.etat === 'accord' && d.prix_obtenu !== null ? d.prix_obtenu : dernierPrix), avecFacture,
     entete: [origine, a ? articleAvecReference(a) : '', a?.fournisseur ?? ''].filter(Boolean).join(' · '),
     resultatEnCours: d.etat === 'accord' || d.etat === 'refusee'
       ? { resultat: d.etat === 'accord' ? 'obtenu' : 'refuse', prix: francais(d.prix_obtenu), somme: francais(d.somme_remboursee), dateFin: jourSeul(details?.date_fin) ?? '', note: texte(details?.note) ?? '' } : null,
@@ -414,7 +414,7 @@ export function texteEcartContact(l) {
   const facturé = l.facture_origine_id && l.prix_facture_origine !== null ? l.prix_facture_origine : l.prix_avant;
   if (facturé === null || facturé === undefined || l.prix_reference_garde === null) return null;
   const unitaire = arrondi2(facturé - l.prix_reference_garde);
-  const u = texte(l.unite_prix)?.trim() || 'unité';
+  const u = libelleUniteAchat(l.unite_prix) || 'unité';
   if (l.facture_origine_id && l.quantite_origine !== null && l.ecart_demande !== null) return `${signe(unitaire)} × ${quantiteUnite(l.quantite_origine, l.unite_prix)} = ${signe(l.ecart_demande)} HT`;
   return `${signe(unitaire)} par ${u}`;
 }

@@ -7,7 +7,7 @@
 import { h, valeurManquante, toast, confirmer, icone, iconeInfo } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE } from './negociations.js';
-import { prixParUnite } from './unite-achat.js';
+import { prixParUnite, libelleUniteAchat } from './unite-achat.js';
 import { formater } from './formats-prix.js';
 import { hausseFournisseur, hausseArticle, celluleHausse, LIBELLE_HAUSSE, bulleHausse, RAISONS_MONTANT, raisonHausse } from './hausse-an.js';
 import { TEXTES, libelleMoyenTexte, phraseNegociees, bullesSurcout } from './negociation-fournisseur.js';
@@ -363,7 +363,7 @@ export function creerCorpsSimple(ctx) {
       const paye = x.paye !== null && x.paye !== undefined
         ? h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'prix-paye', decision: x.id }, onclick: () => { champ.value = String(x.paye).replace('.', ','); brouillon.prix.set(x.id, champ.value); majEtat(); } }, `(payé : ${prixEuro(x.paye)})`)
         : h('span', { dataset: { role: 'paye-inconnu' } }, '(payé : ', valeurManquante(TEXTES_SIMPLE.bullePayeInconnu, 'Dernier prix payé'), ')');
-      return h('li', { class: 'nf-prix-ligne', dataset: { role: 'ligne-prix', decision: x.id } }, h('b', {}, x.nom), ' ', champ, ` € ${x.unite ? `/ ${x.unite}` : ''} `, paye);
+      return h('li', { class: 'nf-prix-ligne', dataset: { role: 'ligne-prix', decision: x.id } }, h('b', {}, x.nom), ' ', champ, ` € ${x.unite ? `/ ${libelleUniteAchat(x.unite)}` : ''} `, paye);
     };
     const bloc = h('div', { class: 'nf-note-appel', dataset: { role: 'note-appel-bloc' } },
       h('label', { class: 'nf-legende-titre' }, TEXTES_SIMPLE.noteQuestion), note,
