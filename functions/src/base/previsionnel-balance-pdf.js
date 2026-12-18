@@ -92,18 +92,19 @@ const SENS = { 0: 'gd', 90: 'hb', 180: 'dg', 270: 'bh' };
 
 /**
  * Le texte d'un PDF, page par page, avec les positions : { pages } ou { illisible: motif }. Le temps est borné ; la tâche du lecteur est toujours détruite.
- * `cadres` (PR 12) : ajoute à chaque morceau son cadre sur la page vue à l'écran (le surlignage) ; `delaiMs` : le temps accordé (les essais l'écourtent).
+ * `cadres` (PR 12) : ajoute à chaque morceau son cadre sur la page vue à l'écran (le surlignage) ; `delaiMs` : le temps accordé (les essais l'écourtent) ; `tronquer` (PR 12b, le bulletin) : au-delà de 80 pages,
+ * seules les 80 premières sont lues (comme `lirePdf`), au lieu de refuser le document.
  */
-export async function extrairePages(octets, { cadres = false, delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
+export async function extrairePages(octets, { cadres = false, delaiMs = DELAI_LECTURE_PDF_MS, tronquer = false } = {}) {
   let doc = null, minuterie;
   try {
     const fin = Date.now() + delaiMs;   // la lecture d'un PDF peut ne jamais rendre la main : le délai est aussi contrôlé entre deux pages
     const limite = new Promise((_, rejeter) => { minuterie = setTimeout(() => rejeter(new Error('PDF trop long à lire')), delaiMs); });
     const travail = (async () => {
       doc = await ouvrirPdf(octets);
-      if (doc.numPages > PAGES_LECTURE_MAX) return { illisible: 'trop_longue' };
+      if (doc.numPages > PAGES_LECTURE_MAX && !tronquer) return { illisible: 'trop_longue' };
       const pages = [];
-      for (let n = 1; n <= doc.numPages; n += 1) {
+      for (let n = 1; n <= Math.min(doc.numPages, PAGES_LECTURE_MAX); n += 1) {   // `tronquer` (le bulletin) : les 80 premières pages, comme le lecteur commun des factures
         if (Date.now() > fin) throw new Error('PDF trop long à lire');
         const page = await doc.getPage(n);
         let vue = null;
@@ -129,7 +130,7 @@ const enEuros = (centimes) => Number((centimes / 100).toFixed(2));
  * La lecture PAR LE CODE d'un PDF : { statut: 'illisible', motif, message } ou { statut: 'ok', lecture, pages }. Aucun appel à une IA. `lecture.repli` : les rangées que le code ne sait pas ranger.
  */
 export async function lireParLeCode(octets) {
-  const e = await extrairePages(octets);
+  const e = await extrairePages(octets, { cadres: true });   // PR 12b : les cadres des chiffres sont calculés ICI, à la lecture (le clic n'ouvre plus le PDF)
   if (e.illisible) return { statut: 'illisible', motif: e.illisible, message: e.illisible === 'trop_longue' ? MESSAGE_TROP_LONGUE : MESSAGE_PDF_ILLISIBLE };
   let lecture;
   try { lecture = lireBalancePdf(e.pages); } catch { return { statut: 'illisible', motif: 'pdf_illisible', message: MESSAGE_PDF_ILLISIBLE }; }

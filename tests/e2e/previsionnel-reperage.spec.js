@@ -1,4 +1,4 @@
-// Module Prévisionnel, PR 12 : le chiffre surligné sur le PDF quand on clique un nombre du tableau. Un test par critère visible (le nom commence par 12.<n>), une capture par critère, en thème sombre ET clair,
+// Module Prévisionnel, PR 12b : le chiffre surligné sur le PDF quand on clique un nombre du tableau (cadres rangés à la lecture du PDF, lus au clic). Un test par critère visible (le nom commence par 12b.<n>), une capture par critère, en thème sombre ET clair,
 // à comparer aux dessins B3 (bulletin) et B4 (balance). Ordinateur seulement. Aucun réseau réel : la porte est le VRAI service du serveur sur une fausse base (tests/e2e/_previsionnel-faux.js). Données inventées.
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, COMPTE_TITULAIRE, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
@@ -31,10 +31,10 @@ const bulletin = (brut = ['2600.00'], patronal = '880.00') => Buffer.from(pdfLib
   { x: 40, y: 660, t: 'TOTAL PATRONAL', taille: 12 }, { x: 300, y: 660, t: patronal, taille: 12 },
 ]]));
 
-async function ouvrir(page, { mois = 'Février', preparer = null } = {}) {
+async function ouvrir(page, { mois = 'Février', preparer = null, faux: optionsFaux = {} } = {}) {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await semerFicheEmulateur({ projet: PROJET, hote: HOTE, document: 'ecran', fiche: { ...ECRAN_PARCOURS, modules: ['previsionnel'] } });
-  const faux = await poserFauxPrevisionnel(page, { email: COMPTE });
+  const faux = await poserFauxPrevisionnel(page, { email: COMPTE, ...optionsFaux });
   faux.depose = (genre, nom, octets, m) => faux.appeler('previsionnel_deposer_document', { genre, nom, contenu: b64(octets), annee: 2026, mois: m });
   if (preparer) await preparer(faux);
   await connecter(page, COMPTE, { route: 'previsionnel/tableau' });
@@ -62,7 +62,7 @@ const mesures = (page) => page.evaluate(() => [...document.querySelectorAll('.pd
 }).filter((p) => p.reperes.length));
 const attendreCanvas = (page) => expect(panneauDe(page).locator('canvas.pdf-page').first()).toBeVisible();
 
-test('12.2 balance PDF : un clic sur un chiffre entoure les nombres imprimés du compte (débit et crédit), la phrase garde « surligné », le cadre tombe sur la bonne ligne', async ({ page }) => {
+test('12b.2 balance PDF : un clic sur un chiffre entoure les nombres imprimés du compte (débit et crédit), la phrase garde « surligné », le cadre tombe sur la bonne ligne', async ({ page }) => {
   await ouvrir(page, { preparer: deposerBalances });
   await caseDe(page, 'Produit 1', 2).locator('[data-action="ouvrir-origine"]').click();
   await attendreCanvas(page);
@@ -74,7 +74,7 @@ test('12.2 balance PDF : un clic sur un chiffre entoure les nombres imprimés du
   expect(p.reperes[1].x).toBeGreaterThan(p.reperes[0].x);                  // le crédit est à droite du débit
   expect(Math.abs(p.reperes[0].y - p.reperes[1].y)).toBeLessThan(0.002);   // sur la même ligne du compte
   expect(p.reperes.every((r) => r.l > 0.02 && r.l < 0.2 && r.h > 0.004 && r.h < 0.05)).toBe(true);
-  await capturer(page, '12.2-balance');
+  await capturer(page, '12b.2-balance');
   await panneauDe(page).locator('[data-action="zoom-plus"]').click();
   await panneauDe(page).locator('[data-action="zoom-plus"]').click();
   await expect(panneauDe(page).locator('[data-action="zoom-100"]')).toHaveText('150 %');
@@ -85,10 +85,10 @@ test('12.2 balance PDF : un clic sur un chiffre entoure les nombres imprimés du
     expect(Math.abs(z.reperes[0].x - p.reperes[0].x)).toBeLessThan(0.003);   // les cadres suivent le zoom : mêmes fractions de la page
     expect(Math.abs(z.reperes[0].y - p.reperes[0].y)).toBeLessThan(0.003);
   }
-  await capturer(page, '12.2-balance-zoom');
+  await capturer(page, '12b.2-balance-zoom');
 });
 
-test('12.1 bulletin : le brut est entouré sur le PDF, puis les charges ', async ({ page }) => {
+test('12b.1 bulletin : le brut est entouré sur le PDF, puis les charges ', async ({ page }) => {
   await ouvrir(page, { mois: 'Octobre', preparer: async (faux) => { await faux.appeler('previsionnel_deposer_fichier', { nom: 'prevision-2026.xlsx', contenu: b64(Buffer.from(await (await import('../_previsionnel-classeur.js')).fabriquerClasseur().octets)) }); await deposerBulletin(faux, bulletin()); } });
   await caseDe(page, 'Salarié 1', 10).locator('[data-action="ouvrir-origine"]').click();
   await attendreCanvas(page);
@@ -97,14 +97,14 @@ test('12.1 bulletin : le brut est entouré sur le PDF, puis les charges ', async
   expect(brut.reperes[0].x).toBeGreaterThan(0.45);
   await expect(panneauDe(page).locator('[data-role="panneau-phrase"]')).toHaveText('2 600 € : valeur lue dans le bulletin.');   // phrase actuelle gardée (écart avec B3 noté dans la PR) ; aucune bulle quand le cadre existe
   await expect(panneauDe(page).locator('[data-role="reperage-info"]')).toHaveCount(0);
-  await capturer(page, '12.1-bulletin-brut');
+  await capturer(page, '12b.1-bulletin-brut');
   await caseDe(page, 'Charge sociale 1', 10).locator('[data-action="ouvrir-origine"]').click();
   await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(1);
   await expect.poll(async () => (await mesures(page))[0].reperes[0].y).toBeGreaterThan(brut.reperes[0].y);   // les charges sont plus bas
-  await capturer(page, '12.1-bulletin-charges');
+  await capturer(page, '12b.1-bulletin-charges');
 });
 
-test('12.3 le même chiffre écrit quatre fois : aucun cadre, la phrase perd « surligné » et une bulle « ⓘ » seule dit pourquoi', async ({ page }) => {
+test('12b.9 le même chiffre écrit quatre fois sur la rangée : aucun cadre rangé, la phrase perd « surligné » et un « ⓘ » seul dit « Repère non trouvé »', async ({ page }) => {
   await ouvrir(page, { mois: 'Octobre', preparer: async (faux) => { await faux.appeler('previsionnel_deposer_fichier', { nom: 'prevision-2026.xlsx', contenu: b64(Buffer.from(await (await import('../_previsionnel-classeur.js')).fabriquerClasseur().octets)) }); await deposerBulletin(faux, bulletin(['2600.00', '2600.00', '2600.00', '2600.00'])); } });
   await caseDe(page, 'Salarié 1', 10).locator('[data-action="ouvrir-origine"]').click();
   await attendreCanvas(page);
@@ -113,37 +113,49 @@ test('12.3 le même chiffre écrit quatre fois : aucun cadre, la phrase perd « 
   await expect(phrase).not.toContainText('surligné');
   await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(0);
   await phrase.locator('[data-role="reperage-info"] button').click();
-  await expect(page.getByText('Ce montant est écrit plusieurs fois sur la page : aucun cadre pour ne pas se tromper.')).toBeVisible();
-  await capturer(page, '12.3-plusieurs');
+  await expect(page.getByText('Repère non trouvé : le montant est lu mais je ne sais pas où il est écrit sur la page.')).toBeVisible();
+  await capturer(page, '12b.9-repli');
 });
 
-test('12.8 chiffre lu mais introuvable sur la page (corrigé dans le fichier) : « ⓘ » seul avec le texte « Repère non trouvé »', async ({ page }) => {
+test('12b.9 document lu avant la migration (aucun repère rangé) : « ⓘ » seul avec le texte « Repère non trouvé »', async ({ page }) => {
   const faux = await ouvrir(page, { preparer: deposerBalances });
-  // le PDF rangé de février est remplacé par une balance dont les nombres ne sont plus ceux lus à l'origine
-  const cle = [...faux.fichiers.keys()].filter((k) => k.endsWith('.pdf')).find((k) => k.includes('fevrier')) ?? [...faux.fichiers.keys()].filter((k) => k.endsWith('.pdf')).at(-1);
-  faux.fichiers.set(cle, balance('28/02/2026', [['601000', 'Achats 1', 3411 * E, 211 * E], ['700000', 'Produit 1', 151 * E, 9011 * E]]));
+  faux.base.etat().reperes.length = 0;   // comme un document lu avant la migration 125 : les repères ne sont pas rangés
   await caseDe(page, 'Produit 1', 2).locator('[data-action="ouvrir-origine"]').click();
   await attendreCanvas(page);
   const phrase = panneauDe(page).locator('[data-role="panneau-phrase"]');
   await expect(phrase.locator('[data-role="reperage-info"]')).toHaveCount(1);
   await expect(phrase).not.toContainText('surligné');
+  await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(0);
   await phrase.locator('[data-role="reperage-info"] button').click();
   await expect(page.getByText('Repère non trouvé : le montant est lu mais je ne sais pas où il est écrit sur la page.')).toBeVisible();
-  await capturer(page, '12.8-introuvable');
+  await capturer(page, '12b.9-sans-repere');
 });
 
-test('12.9 document scanné : aucun cadre, bulle « Document scanné », jamais d\'erreur', async ({ page }) => {
-  await ouvrir(page, { mois: 'Octobre', preparer: async (faux) => { await faux.appeler('previsionnel_deposer_fichier', { nom: 'prevision-2026.xlsx', contenu: b64(Buffer.from(await (await import('../_previsionnel-classeur.js')).fabriquerClasseur().octets)) }); await deposerBulletin(faux, bulletin()); faux.fichiers.set([...faux.fichiers.keys()].filter((k) => k.endsWith('.pdf')).at(-1), Buffer.from(pdfLibre([[]]))); } });
+test('12b.9 document scanné (réponse simulée du serveur) : aucun cadre, bulle « Document scanné », jamais d\'erreur', async ({ page }) => {
+  await ouvrir(page, { mois: 'Octobre', faux: { transformer: (nom, r) => (nom === 'previsionnel_lire_origine_case' ? { ...r, reperes: [], motif_reperes: 'scan' } : r) }, preparer: async (faux) => { await faux.appeler('previsionnel_deposer_fichier', { nom: 'prevision-2026.xlsx', contenu: b64(Buffer.from(await (await import('../_previsionnel-classeur.js')).fabriquerClasseur().octets)) }); await deposerBulletin(faux, bulletin()); faux.fichiers.set([...faux.fichiers.keys()].filter((k) => k.endsWith('.pdf')).at(-1), Buffer.from(pdfLibre([[]]))); } });
   await caseDe(page, 'Salarié 1', 10).locator('[data-action="ouvrir-origine"]').click();
   const phrase = panneauDe(page).locator('[data-role="panneau-phrase"]');
   await expect(phrase.locator('[data-role="reperage-info"]')).toHaveCount(1);
   await phrase.locator('[data-role="reperage-info"] button').click();
   await expect(page.getByText('Document scanné : le montant ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.')).toBeVisible();
   await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(0);
-  await capturer(page, '12.9-scan');
+  await capturer(page, '12b.9-scan');
 });
 
-test('12.10 balance Excel : rien ne change (tableau des comptes, ligne éclairée, aucun cadre, aucune bulle)', async ({ page }) => {
+test('12b.6 un seul cadre par chiffre : deux comptes au même solde, chacun n\'entoure que SA ligne (jamais deux cadres pour le même chiffre)', async ({ page }) => {
+  const meme = () => balance('28/02/2026', [['700000', 'Produit 1', 3000 * E, 200 * E], ['700001', 'Produit 2', 3000 * E, 200 * E]]);
+  await ouvrir(page, { preparer: async (faux) => { await faux.depose('balance', 'balance-janvier.pdf', JANVIER(), 1); await faux.depose('balance', 'balance-fevrier.pdf', meme(), 2); } });
+  await caseDe(page, 'Produit 1', 2).locator('[data-action="ouvrir-origine"]').click();
+  await attendreCanvas(page);
+  await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(2);
+  const [a] = await mesures(page);
+  await caseDe(page, 'Produit 2', 2).locator('[data-action="ouvrir-origine"]').click();
+  await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(2);
+  await expect.poll(async () => (await mesures(page))[0].reperes[0].y).toBeGreaterThan(a.reperes[0].y);   // la ligne du second compte est plus bas : ce n'est pas le même cadre
+  await capturer(page, '12b.6-un-seul-cadre');
+});
+
+test('12b.2 balance Excel : rien ne change (tableau des comptes, ligne éclairée, aucun cadre, aucune bulle)', async ({ page }) => {
   const { balance: xlsx, HAUT } = await import('../_previsionnel-balance.js');
   await ouvrir(page, { preparer: async (faux) => {
     await faux.depose('balance', 'balance-janvier.xlsx', xlsx({ haut: HAUT('01/01/2026', '31/01/2026'), lignes: [[601000, 'Achats 1', 3000 * E, 200 * E], [700000, 'Produit 1', 100 * E, 8000 * E]] }), 1);
@@ -156,7 +168,7 @@ test('12.10 balance Excel : rien ne change (tableau des comptes, ligne éclairé
   await expect(panneau.locator('.pdf-repere, [data-role="reperage-info"]')).toHaveCount(0);
 });
 
-test('12.14 cohérence : le bulletin et la balance utilisent le même cadre (même classe, même jaune, même trait noir), lisible en mode clair et sombre', async ({ page }) => {
+test('12b.16 cohérence : le bulletin et la balance utilisent le même cadre (même classe, même jaune, même trait noir), lisible en mode clair et sombre', async ({ page }) => {
   await ouvrir(page, { preparer: deposerBalances });
   await caseDe(page, 'Produit 1', 2).locator('[data-action="ouvrir-origine"]').click();
   await attendreCanvas(page);

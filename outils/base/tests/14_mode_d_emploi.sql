@@ -459,6 +459,8 @@ begin
   perform public.previsionnel_ajouter_correspondance('compte', '641100', v_l, 2026);
   perform public.previsionnel_poser_question('autre', 'essai', 'Une question d''essai du mode d''emploi ?', v_l, 3);
   perform public.previsionnel_valider_mois(2026, 3);
+  -- 125 : un repère (cadre du chiffre sur la page du PDF) de la balance d'essai, rangé par la fonction de la voie écran.
+  perform public.previsionnel_noter_reperes(v_d, jsonb_build_array(jsonb_build_object('nature', 'debit', 'cle', '641100', 'page', 1, 'x', 0.5, 'y', 0.15, 'largeur', 0.05, 'hauteur', 0.01)));
 end $$;
 
 do $$

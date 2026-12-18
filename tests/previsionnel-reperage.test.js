@@ -165,8 +165,8 @@ describe('PR 12 : repérer le chiffre sur une balance', () => {
     const r = repere(pages, [attendu('601000', 310000, 0), attendu('701000', 0, 9000), attendu('606000', 100, 0)]);
     assert.equal(r.statut, 'trouve');
     assert.deepEqual(r.reperes.map((x) => x.role), ['debit', 'credit', 'debit']);
-    assert.deepEqual(r.reperes[0], { page: 1, ...pages[0][1][2].cadre, role: 'debit' });
-    assert.deepEqual(r.reperes[1], { page: 1, ...pages[0][2][2].cadre, role: 'credit' });
+    assert.deepEqual(r.reperes[0], { page: 1, ...pages[0][1][2].cadre, role: 'debit', compte: '601000' });
+    assert.deepEqual(r.reperes[1], { page: 1, ...pages[0][2][2].cadre, role: 'credit', compte: '701000' });
     assert.equal(r.reperes.length, 3, 'le crédit à 0,00 du compte 606000 n\'a pas de cadre');
   });
 
@@ -188,7 +188,7 @@ describe('PR 12 : repérer le chiffre sur une balance', () => {
     const pages = [[TITRES(800), compte(780, '601000', '310 000,00', null), total]];
     const r = repere(pages, [attendu('601000', 310000, 0)]);
     assert.equal(r.reperes.length, 1);
-    assert.deepEqual(r.reperes[0], { page: 1, ...pages[0][1][2].cadre, role: 'debit' });
+    assert.deepEqual(r.reperes[0], { page: 1, ...pages[0][1][2].cadre, role: 'debit', compte: '601000' });
     assert.notEqual(r.reperes[0].y, pages[0][2][1].cadre.y);
   });
 
@@ -202,7 +202,7 @@ describe('PR 12 : repérer le chiffre sur une balance', () => {
     const pages = [[TITRES(800), compte(780, '601000', '234,56-', null)]];
     const r = repererBalance({ pages, lecture: lireBalancePdf(pages), attendus: [{ compte: '601000', debit: -23456, credit: 0 }], valeurDeCellule: montantPdf });
     assert.equal(r.statut, 'trouve');
-    assert.deepEqual(r.reperes[0], { page: 1, ...pages[0][1][2].cadre, role: 'debit' });
+    assert.deepEqual(r.reperes[0], { page: 1, ...pages[0][1][2].cadre, role: 'debit', compte: '601000' });
   });
 });
 

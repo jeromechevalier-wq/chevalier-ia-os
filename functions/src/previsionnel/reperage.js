@@ -1,4 +1,4 @@
-// Module Prévisionnel, PR 12 : où est écrit, sur le PDF, le chiffre d'une case ? Module PUR : aucune base, aucun réseau, aucun fichier ; il reçoit le texte du PDF AVEC les positions (previsionnel-balance-pdf.js,
+// Module Prévisionnel, PR 12 / 12b : où est écrit, sur le PDF, le chiffre lu ? Module PUR : aucune base, aucun réseau, aucun fichier ; il reçoit le texte du PDF AVEC les positions (previsionnel-balance-pdf.js,
 // `extrairePages(octets, { cadres: true })`) et ce que la lecture a retenu (rangée du bulletin, cellules de la balance), et rend des cadres en FRACTIONS de la page (origine en haut à gauche).
 // Règle (brief 12) : on cadre seulement ce dont on est sûr ; un faux surlignage est pire que pas de surlignage. Statuts : `trouve` (au moins un cadre), `plusieurs` (le chiffre est écrit à plusieurs endroits
 // ou la rangée est douteuse : AUCUN cadre, mais `page` dit où regarder), `introuvable` (pas de cadre), `scan` (décidé par l'appelant : aucun texte). Jamais de texte du PDF dans la réponse : des nombres de position.
@@ -165,7 +165,7 @@ export function repererBalance({ pages, lecture, attendus, valeurDeCellule }) {
       const [p, r, k] = pos[role];
       const piece = pages?.[p]?.[r]?.[k];
       if (!piece?.cadre || valeurDeCellule(piece.t) !== voulu) continue;
-      reperes.push({ page: p + 1, ...piece.cadre, role });
+      reperes.push({ page: p + 1, ...piece.cadre, role, compte: a.compte });
     }
   }
   return reperes.length ? { statut: 'trouve', reperes } : introuvable();

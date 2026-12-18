@@ -19,7 +19,7 @@ export const ACTIONS = Object.freeze({
   choisirDoublon: 'previsionnel_choisir_doublon',
   lireDocument: 'previsionnel_lire_document',
   lireOrigineCase: 'previsionnel_lire_origine_case',
-  reperer: 'previsionnel_reperer_document',
+  rattraperReperes: 'previsionnel_rattraper_reperes',
   lireMoisDocument: 'previsionnel_lire_mois_document',
   repondreQuestion: 'previsionnel_repondre_question',
 });
@@ -122,7 +122,6 @@ export function compterASaisir(rep) { return rep.lignes.filter((l) => !l.calcule
 export const TEXTES = Object.freeze({
   // PR 12 : le chiffre surligné sur le PDF. Les trois bulles qui disent pourquoi il n'y a pas de cadre (affichées après la phrase, avec « ⓘ » seul), et ce que lit un lecteur d'écran sur un cadre.
   reperageIntrouvable: 'Repère non trouvé : le montant est lu mais je ne sais pas où il est écrit sur la page.',
-  reperagePlusieurs: 'Ce montant est écrit plusieurs fois sur la page : aucun cadre pour ne pas se tromper.',
   reperageScan: 'Document scanné : le montant ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.',
   reperageRoles: Object.freeze({ debit: 'Montant au débit', credit: 'Montant au crédit', brut: 'Salaire brut', charges: 'Charges patronales' }),
   reperageCadre: 'Montant surligné',
@@ -514,10 +513,9 @@ export function phraseCalcul(o, mois, { surligne = true } = {}) {
   return o.corrigee ? `${p} Corrigé à la main : ${montantEuros(o.valeur)}.` : p;
 }
 
-/** PR 12 : la bulle qui dit pourquoi le chiffre n'est pas surligné sur le PDF (« ⓘ » seul après la phrase), ou null quand il l'est (ou que la réponse est attendue). `statut` : celui de `previsionnel_reperer_document`. */
+/** PR 12 : la bulle qui dit pourquoi le chiffre n'est pas surligné sur le PDF (« ⓘ » seul après la phrase), ou null quand il l'est (ou que la réponse est attendue). `statut` : « introuvable » (aucun cadre rangé pour ce chiffre) ou « scan » (document scanné : jamais rendu par le serveur aujourd'hui, gardé pour plus tard). */
 export function bulleReperage(statut) {
   if (statut === 'introuvable') return TEXTES.reperageIntrouvable;
-  if (statut === 'plusieurs') return TEXTES.reperagePlusieurs;
   if (statut === 'scan') return TEXTES.reperageScan;
   return null;
 }

@@ -277,21 +277,12 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
   /** PR 12 : le surlignage ne vaut que pour la case ouverte d'un PDF (bulletin ou balance) d'où vient la valeur lue ; ni Excel, ni case saisie à la main, ni document ouvert par les flèches. */
   const reperagePossible = (doc, o) => !!(doc && o && o.source === 'document' && doc.format !== 'xlsx' && (doc.genre === 'bulletin' || doc.genre === 'balance') && o.document?.id === doc.id && Number.isInteger(o.valeur_lue));
-  /** Demande au serveur où est écrit le chiffre ; la réponse d'une case refermée, d'un autre document ou d'un autre chiffre est ignorée. Rien n'est redemandé pour le même document, la même case et le même chiffre. */
+  /** PR 12b : les cadres viennent AVEC la réponse de l'origine de la case (déjà rangés à la lecture du PDF) : rien à demander, aucune attente. Aucun cadre rangé : « ⓘ » seul, avec sa bulle. */
   function lancerReperage(p) {
     const o = p.origine;
     if (p.genre !== 'case' || !reperagePossible(o?.document, o)) { p.reperage = null; return; }
-    const cle = `${o.document.id}|${p.ligneId}|${p.mois}|${o.valeur_lue}`;
-    if (p.reperage?.cle === cle) return;
-    p.reperage = { cle, statut: 'attente', reperes: [] };
-    donnees.reperer({ documentId: o.document.id, ligneId: p.ligneId, mois: p.mois }).then(
-      (r) => ({ statut: ['trouve', 'plusieurs', 'scan'].includes(r?.statut) ? r.statut : 'introuvable', reperes: Array.isArray(r?.reperes) ? r.reperes : [], page: Number.isInteger(r?.page) ? r.page : null }),
-      () => ({ statut: 'introuvable', reperes: [], page: null }),
-    ).then((r) => {
-      if (!vivant || panneau !== p || p.reperage?.cle !== cle) return;
-      p.reperage = { cle, ...r };
-      rafraichirPanneau();
-    });
+    const reperes = Array.isArray(o.reperes) ? o.reperes : [];
+    p.reperage = { cle: `${o.document.id}|${p.ligneId}|${p.mois}|${o.valeur_lue}`, statut: reperes.length ? 'trouve' : (o.motif_reperes === 'scan' ? 'scan' : 'introuvable'), reperes, page: null };
   }
   function rafraichirPanneau() {
     if (!panneau || !reponse || reponse.aucun_fichier) return;

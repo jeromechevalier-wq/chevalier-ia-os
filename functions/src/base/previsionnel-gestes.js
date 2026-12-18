@@ -12,6 +12,7 @@ import { creerContexteBalance, lireParLeCode, terminer, periodeDuPdf, MESSAGE_PD
 import { refus } from './previsionnel-erreurs.js';
 import { lireIdentite, lireMontants, lireParLeCode as lireBulletinParLeCode, creerContexteBulletins, MESSAGE_LECTURE_IMPOSSIBLE, MESSAGE_LECTURE_NON_REGLEE, MESSAGE_LECTURE_IA_IMPOSSIBLE, MESSAGE_PLUSIEURS_BULLETINS } from './previsionnel-bulletins.js';
 import { matriculeDeBase } from '../previsionnel/bulletin.js';
+import { noterReperes, reperesBulletin, reperesBalance, lireReperes } from './previsionnel-reperes.js';
 
 export const TAILLE_MAX = 10 * 1024 * 1024;
 export const MOTIFS = Object.freeze({
@@ -469,7 +470,7 @@ export async function ciblesMatricule(cx, annee, matricule) {
  * Range les montants lus sur un bulletin sur les lignes du salarié. Matricule inconnu : une question, rien d'écrit, AUCUNE lecture (donc aucun appel IA).
  * `lire` : async () => { montants: { brut, patronal }, deLIA?, modele? } appelée seulement quand le document sera vraiment utilisé. Un montant absent n'est pas écrit (la case reste « – »).
  */
-async function appliquerBulletin(cx, { annee, mois, documentId, matricule, lire: lireLe }) {
+async function appliquerBulletin(cx, { annee, mois, documentId, matricule, lire: lireLe, reperes = null }) {
   const { brut, charges } = await ciblesMatricule(cx, annee, matricule);
   if (!brut) {
     const ouvertes = new Set((await lire(cx, 'questions')).filter((q) => q.etat === 'ouverte').map((q) => q.objet));
@@ -478,11 +479,14 @@ async function appliquerBulletin(cx, { annee, mois, documentId, matricule, lire:
   }
   const b = await lireLe();
   const avertissements = []; let rangees = 0;
-  for (const [ligneId, centimesLus, parIA] of [[brut, b.montants.brut, b.deLIA?.brut === true], [charges, b.montants.patronal, b.deLIA?.patronal === true]]) {
+  const lues = [];   // PR 12b : ce qui vient d'être lu, pour noter où c'est écrit sur le PDF (dans la même transaction, sans relire le fichier)
+  for (const [ligneId, centimesLus, parIA, cle] of [[brut, b.montants.brut, b.deLIA?.brut === true, 'salaire_brut'], [charges, b.montants.patronal, b.deLIA?.patronal === true, 'charges_patronales']]) {
     if (!ligneId || centimesLus === null || centimesLus === undefined) continue;
     const r = await appeler(cx, 'f_ajouter_valeur_lue', [ligneId, mois, euros(centimesLus), documentId, parIA ? 'ia' : 'code', parIA ? String(b.modele ?? 'ia').slice(0, 100) : null, null, null, null, null, null, null]);
     avertissements.push(...(r.avertissements ?? [])); rangees += 1;
+    lues.push({ cle, centimes: centimesLus, valeurLueId: r.valeur_lue_id });
   }
+  if (reperes?.positions && reperes.lecture && lues.length) await noterReperes(cx, documentId, reperesBulletin({ pages: reperes.positions, lecture: reperes.lecture, valeurs: lues }));
   return { rangees, motif: null, lu: b, avertissements };
 }
 
@@ -491,7 +495,7 @@ async function relireEtAppliquerBulletin(cx, env, d) {
   if (!d.periode || !d.matricule_lu) return { avertissements: [] };
   const l = await lireBulletinParLeCode(await octetsDe(env, d.chemin));
   if (l.statut !== 'ok' || !l.lecture.matricule || matriculeDeBase(l.lecture.matricule) !== d.matricule_lu) return { avertissements: [] };
-  return appliquerBulletin(cx, { annee: anneeMois(d).annee, mois: anneeMois(d).mois, documentId: d.id, matricule: d.matricule_lu, lire: async () => l });
+  return appliquerBulletin(cx, { annee: anneeMois(d).annee, mois: anneeMois(d).mois, documentId: d.id, matricule: d.matricule_lu, lire: async () => l, reperes: { positions: l.positions, lecture: l.lecture } });
 }
 
 async function deposerBulletin(cx, env, { nom, octets, annee, mois, confirme, empreinte, chemin, identite }) {
@@ -515,7 +519,7 @@ async function deposerBulletin(cx, env, { nom, octets, annee, mois, confirme, em
   if (!matricule) return illisible(MESSAGE_LECTURE_IMPOSSIBLE);
   // Seul un document UTILISÉ (bon mois, pas un doublon) écrit des valeurs ; l'IA n'est appelée que pour lui, et seulement si le matricule est déjà relié à une ligne.
   if (etat !== 'actif') return { ...sortie, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
-  const r = await appliquerBulletin(cx, { annee, mois, documentId: d.document_id, matricule, lire: () => lireMontants(lecture, iaDe(env), d.document_id, { annee, mois }) });
+  const r = await appliquerBulletin(cx, { annee, mois, documentId: d.document_id, matricule, lire: () => lireMontants(lecture, iaDe(env), d.document_id, { annee, mois }), reperes: { positions: identite.positions, lecture } });
   avertissements.push(...r.avertissements);
   if (r.motif) return { ...sortie, lecture: 'sans_ligne', motif: 'Nouveau salarié : choisis sa ligne une fois, elle sera reconnue ensuite.', avertissements: [...new Set(avertissements)] };
   if (r.rangees === 0) return illisible(MOTIFS_LECTURE[r.lu?.motif] ?? MESSAGE_LECTURE_IMPOSSIBLE);
@@ -610,6 +614,7 @@ async function deposerBalancePdf(cx, env, { pdfLu, documentId, etat, annee, mois
   const sortie = { ecrit: true, document_id: documentId, etat, ...rangeePour, lecteur: lu.lecteur, total: lu.controle, comptes_non_lus: lu.nonLus.slice(0, 50), ...(lu.motifIA ? { motif_ia: lu.motifIA } : {}) };
   if (!lu.comptes.length) return { ...sortie, lecture: 'illisible', motif: MESSAGE_PDF_ILLISIBLE, avertissements: [...new Set(avertissements)] };
   for (const c of lu.comptes) await appeler(cx, 'f_ajouter_solde', [documentId, c.compte, euros(c.debit), euros(c.credit)]);
+  await noterReperes(cx, documentId, reperesBalance({ pages: pdfLu.pages, lecture: pdfLu.lecture, comptes: lu.comptes }));   // PR 12b : où est écrit chaque solde lu par le code, même pour un doublon écarté (prêt s'il est choisi ensuite)
   if (lu.comptesIA.length || lu.nonLus.length) await cx.interroger(SQL.document_noter_lecture, [documentId, lu.comptesIA.length ? lu.comptesIA : null, lu.modele ?? null, lu.nonLus.length ? lu.nonLus : null]);   // l'origine et les comptes NON LUS restent en base : leurs lignes ne seront jamais remplies
   if (etat !== 'actif') return { ...sortie, lecture: 'gardee', avertissements: [...new Set(avertissements)] };
   const r = await appliquerBalanceEtSuivant(cx, annee, moisRange);
@@ -630,6 +635,7 @@ async function relireBalancePdf(cx, env, { pdfLu, actif, documentId, etat, range
   const dejaEcrits = new Set((await lire(cx, 'soldes', [actif.id])).map((r) => r.compte));
   const nouveaux = lu.comptes.filter((c) => !dejaEcrits.has(c.compte) && lec.nonLus.has(c.compte));
   for (const c of nouveaux) await appeler(cx, 'f_ajouter_solde', [actif.id, c.compte, euros(c.debit), euros(c.credit)]);
+  await noterReperes(cx, actif.id, reperesBalance({ pages: pdfLu.pages, lecture: pdfLu.lecture, comptes: nouveaux }));   // PR 12b : seulement les comptes ajoutés
   const par_ia = [...new Set([...lec.comptes, ...nouveaux.map((c) => c.compte).filter((c) => lu.comptesIA.includes(c))])];
   const restent = [...lec.nonLus].filter((c) => !nouveaux.some((n) => n.compte === c));
   if (nouveaux.length) await cx.interroger(SQL.document_noter_lecture, [actif.id, par_ia.length ? par_ia : null, lu.modele ?? lec.modele ?? null, restent.length ? restent : null]);
@@ -952,7 +958,7 @@ export async function lireOrigineCase(cx, { ligneId, mois }) {
   const l = await ligneDe(cx, ligneId);
   const c = (await chargerBase(cx, l.annee)).cases.get(`${ligneId}:${mois}`) ?? null;
   const lue = (await lire(cx, 'valeur_lue_une', [ligneId, mois]))[0] ?? null;
-  const base = { ligne_id: ligneId, mois, valeur: c?.montant ?? null, valeur_lue: lue ? centimes(lue.montant) : null, nb_changements: c?.nbChangements ?? 0 };
+  const base = { ligne_id: ligneId, mois, valeur: c?.montant ?? null, valeur_lue: lue ? centimes(lue.montant) : null, nb_changements: c?.nbChangements ?? 0, reperes: [] };
   const corrigee = !!lue && c !== null && c.origine !== 'document' && c.origine !== 'vide';
   if (!lue) return { ...base, source: c && c.montant !== null ? (c.origine === 'main' ? 'main' : 'fichier') : 'aucune', corrigee: false, document: null, precedent: null, calcul: null };
   const documents = await lire(cx, 'documents_annee', [l.annee]);
@@ -965,7 +971,10 @@ export async function lireOrigineCase(cx, { ligneId, mois }) {
     const comptes = lue.comptes.map((compte) => ({ compte, cumul: fin.get(compte) ?? 0, cumul_precedent: avant.get(compte) ?? 0 }));
     calcul = { comptes, total_cumul: comptes.reduce((t, x) => t + x.cumul, 0), total_precedent: comptes.reduce((t, x) => t + x.cumul_precedent, 0) };
   }
-  return { ...base, source: 'document', corrigee, document, precedent, calcul };
+  // PR 12b : les cadres du chiffre LU sur le PDF d'où il vient (jamais celui du mois d'avant), déjà rangés à la lecture : une simple lecture de la table, le fichier n'est pas ouvert.
+  const reperes = document && document.format === 'pdf' && (document.genre === 'bulletin' || document.genre === 'balance')
+    ? await lireReperes(cx, { documentId: document.id, valeurLueId: document.genre === 'bulletin' ? lue.id : null, comptes: document.genre === 'balance' ? lue.comptes : null }) : [];
+  return { ...base, source: 'document', corrigee, document, precedent, calcul, reperes };
 }
 
 // ------------------------------------------------------------------ télécharger, afficher, exporter
