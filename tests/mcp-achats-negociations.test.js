@@ -7,7 +7,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { lister_negociations_achat, noter_resultat_negociation_achat, PROFILS_ECRITURE_ACHATS, PROFILS_LECTURE_ACHATS, OUTILS_ACHATS,
-  noter_appel_negociation_achat, annuler_contact_negociation_achat, decider_hausse_achat, mettre_a_negocier_facture_achat } from '../functions/src/mcp/outils/achats.js';
+  noter_appel_negociation_achat, annuler_contact_negociation_achat, decider_hausse_achat, mettre_a_negocier_facture_achat, accepter_hausses_achat } from '../functions/src/mcp/outils/achats.js';
 import { COLONNES_JOURNAL_NEGOCIATION, COLONNES_NEGOCIATIONS, COLONNES_NEGOCIATIONS_TOTAUX, COLONNES_DISCUSSIONS, COLONNES_DISCUSSIONS_SUIVI, MESSAGE_FOURNISSEUR_TROP_LARGE, MESSAGE_NEGOCIATIONS_ABSENTES, MESSAGE_A_NEGOCIER_ABSENT, MESSAGE_TERMINEES_SANS_052, FILTRES_NEGOCIATIONS } from '../functions/src/base/assistant-achats.js';
 import { BULLE_SANS_NOUVELLES_ILLISIBLE, TEXTES_MANQUANTS } from '../js/modules/achatscommun/negociations.js';
 import { RAISONS_SURCOUT } from '../js/modules/achatscommun/calcul-surcout.js';
@@ -381,3 +381,91 @@ describe('079 (N2) : noter un appel et annuler un contact par l’assistant ; pl
     assert.match(readFileSync(new URL('docs/modules-achats.md', ici), 'utf8'), /à partir de 7 jours/);
   });
 });
+
+describe('118 (NG1) : accepter les N hausses d’un coup par l’assistant (NG-12k)', () => {
+  const A1 = id(711), A2 = id(712), A3 = id(713), DEC1 = id(961), DEC2 = id(962);
+  const HAUSSES = [{ articleFournisseurId: A1, dateDernier: '2026-11-20', prixDernier: 112 }, { articleFournisseurId: A2, dateDernier: '2026-11-21', prixDernier: 112.5 }];
+  /** Une base avec 118 : chaque appel à accepter_hausses est noté ; `panne` (une erreur Postgres) est levée à la place de la réponse. */
+  const baseAvec118 = (rendu, panne = null) => {
+    const base = fausseBase({ fonctions: FONCTIONS });
+    const vrai = base.ouvrir;
+    base.ouvrir = async (...a) => {
+      const cx = await vrai(...a); const lire = cx.interroger;
+      return { ...cx, interroger: async (sql, v) => {
+        if (!sql.includes('"accepter_hausses"')) return lire(sql, v);
+        base.journal.push({ sql, valeurs: v });
+        if (panne) throw panne;
+        return { rows: [{ valeur: rendu }] };
+      } };
+    };
+    return base;
+  };
+  const refusDe = (detail, hint) => Object.assign(new Error('texte interne de pg : facture 1234 secrète'), { code: 'P0001', detail, ...(hint ? { hint } : {}) });
+
+  test('NG-12k accepter_hausses_achat : une seule fonction de la base, par la porte, qui = la personne, par où = assistant:claude ; rend nb et decisionIds dans l’ordre ; un lot compte UNE écriture du jeton', async () => {
+    const base = baseAvec118({ decision_ids: [DEC1, DEC2], nb: 2 });
+    const { s } = service({ base });
+    let reservees = 0;
+    const r = await accepter_hausses_achat.executer(contexte(s, { hausses: HAUSSES }, { acteur: 'claude-ai-essai', reserverEcriture: async () => { reservees += 1; } }));
+    assert.deepEqual(r, { ok: true, nb: 2, decisionIds: [DEC1, DEC2] });
+    assert.equal(reservees, 1, 'un lot de N articles compte une écriture, comme noter_appel_negociation_achat');
+    const appels = base.journal.filter((j) => j.sql.includes('"accepter_hausses"'));
+    assert.equal(appels.length, 1);
+    assert.deepEqual(JSON.parse(appels[0].valeurs[0]), [{ article_fournisseur_id: A1, date_prix_vu: '2026-11-20', prix_vu: 112 }, { article_fournisseur_id: A2, date_prix_vu: '2026-11-21', prix_vu: 112.5 }]);
+    assert.equal(appels[0].valeurs[1], EMAIL);
+    const reglage = base.journal.find((j) => j.sql.startsWith("select set_config('app.espace_id'"));
+    assert.equal(reglage.valeurs[1], EMAIL);
+    assert.equal(reglage.valeurs[4], 'assistant:claude');
+    assert.ok(base.journal.some((j) => j.sql === 'set local role porte'), 'rôle porte');
+  });
+
+  test('NG-12k le refus prix_change rend l’identifiant de l’article à l’assistant, avec la phrase du lot ; rien d’autre de la base', async () => {
+    const { s } = service({ base: baseAvec118(null, refusDe('prix_change', A3)) });
+    await assert.rejects(accepter_hausses_achat.executer(contexte(s, { hausses: HAUSSES })), (e) => {
+      assert.equal(e.code, 'prix_change');
+      assert.equal(e.articleFournisseurId, A3);
+      assert.match(e.message, /Le prix d’un des articles a changé depuis l’affichage : relis-les\. Article en cause : /);
+      assert.ok(e.message.endsWith(`Article en cause : ${A3}.`));
+      assert.doesNotMatch(e.message, /secrète|pg/);
+      return true;
+    });
+    // Sans article en cause (hint absent ou illisible) : la phrase seule, aucune propriété inventée.
+    for (const hint of [null, 'pas un identifiant']) {
+      const { s: s2 } = service({ base: baseAvec118(null, refusDe('pas_en_hausse', hint)) });
+      await assert.rejects(accepter_hausses_achat.executer(contexte(s2, { hausses: HAUSSES })), (e) => e.code === 'pas_en_hausse' && !('articleFournisseurId' in e) && !/Article en cause/.test(e.message));
+    }
+  });
+
+  test('NG-12k base sans 118 : « pas encore installé » ; compte non autorisé ou jeton sans e-mail : refusé avant la base', async () => {
+    const { s } = service({ base: fausseBase({ fonctions: FONCTIONS.filter((f) => f.nom !== 'accepter_hausses') }) });
+    await assert.rejects(accepter_hausses_achat.executer(contexte(s, { hausses: HAUSSES })), /Accepter plusieurs hausses d’un coup n’est pas encore installé/);
+    const base = baseAvec118({ decision_ids: [], nb: 0 });
+    const { s: s2 } = service({ base });
+    await assert.rejects(accepter_hausses_achat.executer({ ...contexte(s2, { hausses: HAUSSES }), email: '' }));
+    assert.equal(base.journal.filter((j) => j.sql.includes('"accepter_hausses"')).length, 0);
+  });
+
+  test('NG-12k l’outil : profils d’écriture, strict, juste après decider_hausse_achat ; 1 à 100 articles, les mêmes noms que decider_hausse_achat ; la description demande l’accord, avertit « négociation CLOSE » et dit ce que compte nb', () => {
+    assert.deepEqual(accepter_hausses_achat.profils, [...PROFILS_ECRITURE_ACHATS]);
+    assert.equal(accepter_hausses_achat.stricte, true);
+    const noms = OUTILS_ACHATS.map((o) => o.nom);
+    assert.equal(noms.indexOf('accepter_hausses_achat'), noms.indexOf('decider_hausse_achat') + 1);
+    const schema = z.strictObject(accepter_hausses_achat.schema);
+    const bon = { hausses: HAUSSES };
+    assert.equal(schema.safeParse(bon).success, true);
+    assert.equal(schema.safeParse({ hausses: Array.from({ length: 100 }, (_, i) => ({ ...HAUSSES[0], articleFournisseurId: id(2000 + i) })) }).success, true);
+    for (const mauvais of [{}, { hausses: [] }, { hausses: Array.from({ length: 101 }, (_, i) => ({ ...HAUSSES[0], articleFournisseurId: id(2000 + i) })) },
+      { ...bon, qui: 'pirate@exemple.test' }, { ...bon, email: 'pirate@exemple.test' }, { hausses: [{ ...HAUSSES[0], decision: 'acceptee' }] }, { hausses: [{ ...HAUSSES[0], prixDernier: 0 }] },
+      { hausses: [{ ...HAUSSES[0], dateDernier: '20/11/2026' }] }, { hausses: [{ ...HAUSSES[0], articleFournisseurId: '1 or 1=1' }] }, { hausses: [(({ prixDernier, ...x }) => x)(HAUSSES[0])] }]) {
+      assert.equal(schema.safeParse(mauvais).success, false, JSON.stringify(mauvais));
+    }
+    const d = accepter_hausses_achat.description;
+    assert.match(d, /accord/);
+    assert.match(d, /TOUT OU RIEN/);
+    assert.match(d, /la CLÔT, sans retour possible/);
+    assert.match(d, /liste ces articles à part et obtiens l'accord de la personne AVANT d'appeler/);
+    assert.match(d, /nb = le nombre d'articles du lot \(pas le nombre de lignes écrites/);
+    assert.match(d, /restaurer_depuis_audit ne l'annule pas/);
+  });
+});
+
