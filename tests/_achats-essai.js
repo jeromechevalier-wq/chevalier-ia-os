@@ -193,7 +193,7 @@ export function fausseBase({ donnees = donneesDeBase(), panne = null, ticket = n
       if (panne) { const r = panne(sql, valeurs); if (r) return r; }
       if (sql === SQL_CATALOGUE_RELATIONS) return { rows: relations };
       if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: fonctions }; // `fonctions` : un catalogue plus petit = une base à laquelle une migration (052) manque
-      if (sql.startsWith('begin')) { transactions.push({ lectureSeule: sql === 'begin read only' }); return { rows: [] }; }
+      if (sql.startsWith('begin')) { transactions.push({ lectureSeule: /^begin (isolation level repeatable read )?read only$/.test(sql), ...(sql.includes('repeatable read') ? { figee: true } : {}) }); return { rows: [] }; }
       if (/^(commit|rollback|set local role|savepoint |release savepoint )/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
       if (sql.includes('"demander_ticket_n8n"')) { tickets += 1; return { rows: [{ valeur: ticket ? ticket(valeurs[0]) : `ticket-${tickets}` }] }; }
       if (/^(insert|update|delete)/i.test(sql)) throw new Error(`écriture SQL interdite à l'assistant : ${sql.slice(0, 60)}`);

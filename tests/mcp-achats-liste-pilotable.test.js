@@ -15,7 +15,8 @@ import { MESSAGE_ACCES_REFUSE } from '../functions/src/base/assistant-achats.js'
 import { CRITERES_TRI, STATUTS, filtrer, trier, CRITERES_VIDES } from '../js/modules/achatsfactures/logique.js';
 import { etatDeRequete } from '../js/modules/achatsfactures/adresse-etat.js';
 import { service, EMAIL, INTRUS, CONFIG } from './_achats-essai.js';
-import { baseAvec, factures12, factures20, idF, CH_ALPHA, CH_BETA, CHANTIERS_LISTE } from './_achats-liste-essai.js';
+import { baseAvec, vuesRichesListe, factures12, factures20, idF, CH_ALPHA, CH_BETA, CHANTIERS_LISTE } from './_achats-liste-essai.js';
+import { id } from './_achats-essai.js';
 
 const e12 = () => service({ base: baseAvec(factures12()) });
 const lister = (e, args = {}) => e.s.listerFactures({ email: EMAIL, ...args });
@@ -112,6 +113,14 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
       [{ page: 0 }, /« page » refusé/],
       [{ statut: 'brouillon' }, /« statut » refusé.*a_valider, acceptee, refusee/s],
     ];
+    const PAR_OUTIL_SEULEMENT = [[{ fournisseur: 'b' }, /« fournisseur » refusé.*2 à 80/s]]; // le service reste large comme avant (un test d'avant lui envoie « % »)
+    for (const [args, motif] of PAR_OUTIL_SEULEMENT) {
+      const e = e12();
+      await assert.rejects(parOutil(e, args), (err) => motif.test(err.message));
+      assert.equal(e.base.journal.length, 0);
+    }
+    await assert.rejects(parOutil(e12(), { fournisseur: 'x'.repeat(81) }), /« fournisseur » refusé/);
+    await assert.rejects(lister(e12(), { ['x'.repeat(300)]: 1 }), (err) => err.message.length < 700 && /…/.test(err.message));
     for (const [args, motif] of CAS) {
       const e = e12();
       await assert.rejects(parOutil(e, args), (err) => motif.test(err.message) && erreurLisible(err), JSON.stringify(args));
@@ -146,6 +155,13 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
       assert.deepEqual(cles, nom === 'fournisseur' ? ['adresse_ecran', 'adresse_ecran_etat'] : ['adresse_ecran'], `${nom} : seule l’adresse s’ajoute`);
     }
     assert.equal((await lister(e)).adresse_ecran, '#/achatsfactures/liste');
+    // Avec une facture de test, une facture corrigée et une facture rejetée (relecture Fable, mineur 12) : les champs test, corrigee, motifType, originalId, originalNumero d'avant.
+    const riche = JSON.parse(readFileSync(new URL('./fixtures/mcp-liste-factures-avant-riche.json', import.meta.url), 'utf8'));
+    const r = await lister(service({ base: baseAvec(factures12(), vuesRichesListe()) }));
+    assert.deepEqual(SANS_ADRESSE(r), riche);
+    assert.equal(r.factures.find((f) => f.id === idF(7)).test, true);
+    assert.equal(r.factures.find((f) => f.id === idF(5)).corrigee, true);
+    assert.equal(r.factures.find((f) => f.id === idF(4)).motifType, 'doublon');
   });
 
   test('B5 période : bornes incluses, facture sans date écartée ET comptée', async () => {
@@ -252,6 +268,39 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.match(tout.adresse_ecran, /^#\/achatsfactures\/liste/);
   });
 
+  test('B10bis compter : les factures de TEST ne comptent pas dans le total (règle A64) et sont rendues à part ; les factures sans montant sont dites', async () => {
+    const e = service({ base: baseAvec(factures12(), vuesRichesListe()) }); // la facture 7 (avoir de 100 €, sans test) est marquée « test »
+    const r = await lister(e, { compter: true });
+    const reste = factures12().filter((f) => f.id !== idF(7));
+    assert.equal(r.total, 11);
+    assert.equal(r.montantTotal, Math.round(reste.reduce((s2, f) => s2 + (TTC(f) ?? 0) * 100, 0)) / 100);
+    assert.deepEqual(r.tests, { nombre: 1, montantTotal: -100 });
+    assert.match(r.message, /1 de test non comptée dans le total/);
+    assert.match(r.message, /tous statuts confondus, refusées comprises/);
+    assert.equal(r.sansMontant, 1, 'la facture sans montant est dite même sans filtre de montant');
+    assert.match(r.message, /1 sans montant, comptée pour 0 €/);
+    const unStatut = await lister(e, { compter: true, statut: 'acceptee' });
+    assert.doesNotMatch(unStatut.message, /tous statuts/);
+    const sansTest = await lister(service({ base: baseAvec(factures12(), { v_factures_test: [] }) }), { compter: true });
+    assert.equal(sansTest.tests, undefined);
+    assert.equal(sansTest.total, 12);
+  });
+
+  test('B10ter la lecture par paquets voit un état figé de la base (repeatable read) ; la lecture simple non ; au-delà de 10 000, le message dit la vraie limite', async () => {
+    const e = e12();
+    await lister(e, { tri: 'montant' });
+    assert.ok(e.base.transactions.every((t) => t.figee && t.lectureSeule));
+    const f = e12();
+    await lister(f, {});
+    assert.ok(f.base.transactions.every((t) => !t.figee));
+    const beaucoup = Array.from({ length: 10_200 }, (_, i) => ({ ...factures12()[i % 12], id: id(100_000 + i) }));
+    const g = service({ base: baseAvec(beaucoup) });
+    const r = await lister(g, { compter: true, date_du: '2026-11-01' });
+    assert.equal(r.incomplet, true);
+    assert.match(r.message, /10.000 plus récentes factures sur 10.200.*ne la réduisent pas.*affine avec statut, fournisseur ou chantier/);
+    assert.doesNotMatch(r.message, /affine les filtres/);
+  });
+
   test('B11 champs : seulement ceux demandés (et l’identifiant), liste complète par défaut', async () => {
     const e = e12();
     for (const args of [{ champs: ['numero', 'montantTtc'] }, { champs: ['numero', 'montantTtc'], tri: 'montant' }]) {
@@ -286,6 +335,24 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.equal((await lister(e, { fournisseur: 'bois' })).adresse_ecran_etat.startsWith('approchée'), true);
     assert.equal((await lister(e, { statut: 'acceptee' })).adresse_ecran_etat, undefined);
     assert.ok(!/controles=/.test((await lister(e, { tri: 'statut' })).adresse_ecran), 'le MCP n’écrit jamais « controles »');
+    // tri fournisseur : l'écart avec l'écran est dit (relecture Fable, point 3)
+    assert.match((await lister(e, { tri: 'fournisseur' })).adresse_ecran_etat, /nom court du fournisseur.*l'ordre peut différer/);
+    assert.equal((await lister(e, { tri: 'montant' })).adresse_ecran_etat, undefined);
+    // chantierId sans aucune facture : l'adresse porte quand même le NOM du chantier (lu par son identifiant)
+    const vide = await lister(e, { chantierId: CH_ALPHA, statut: 'refusee' });
+    assert.equal(vide.total, 0);
+    assert.match(vide.adresse_ecran, /chantier=Chantier\+Alpha/);
+    assert.equal(vide.adresse_ecran_etat, undefined);
+    // chantier inexistant : l'adresse ne le filtre pas, et la raison dite est la bonne
+    const inconnu = await lister(e, { chantierId: id(9999) });
+    assert.doesNotMatch(inconnu.adresse_ecran, /chantier=/);
+    assert.match(inconnu.adresse_ecran_etat, /n'existe pas ou n'a pas de nom/);
+    // deux chantiers du même nom : l'écran filtre sur le nom, la réserve le dit
+    const jumeaux = [...CHANTIERS_LISTE, { ...CHANTIERS_LISTE[0], id: id(1103), code: 'C-A2' }];
+    const h = service({ base: baseAvec(factures12(), {}, jumeaux) });
+    assert.match((await lister(h, { chantierId: CH_ALPHA })).adresse_ecran_etat, /plusieurs chantiers portent ce nom/);
+    // sur la voie avancée aussi
+    assert.match((await lister(h, { chantierId: CH_ALPHA, tri: 'montant' })).adresse_ecran, /chantier=Chantier\+Alpha/);
   });
 
   test('B12bis sans_chantier : les factures sans chantier sur la fiche, refus avec chantierId, adresse « Chantier non affecté »', async () => {
@@ -314,7 +381,7 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     const e = e12();
     await lister(e, { tri: 'montant', compter: false, date_du: '2026-11-01' });
     const sqls = e.base.sqls();
-    assert.equal(sqls[0], 'begin read only');
+    assert.equal(sqls[0], 'begin isolation level repeatable read read only', 'état figé pour la lecture par paquets');
     assert.equal(sqls[1], 'set local role porte');
     assert.ok(e.base.journal[2].valeurs.includes(CONFIG.espace), 'espace du secret, jamais de la demande');
     assert.ok(e.base.transactions.every((t) => t.lectureSeule));
@@ -339,7 +406,7 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
       'lister_chantiers_achat', 'lister_classements_posts', 'lister_contacts_fournisseur_achat', 'lister_courrier', 'lister_devis', 'lister_documents', 'lister_familles_vente', 'lister_hausses_achat', 'lister_idees',
       'lister_liens_vente', 'lister_modeles_projet', 'lister_negociations_achat', 'lister_pistes', 'lister_projets', 'lister_propositions', 'lister_sources_inspiration', 'lister_tableau_de_bord', 'lister_unites_vente'];
     const catalogue = () => [...OUTILS, ...OUTILS_ACHATS, ...OUTILS_COURRIER, ...OUTILS_DEVISBASE];
-    const sansSocle = (outils) => [...new Set(outils.filter((o) => (/^lister_/.test(o.nom) || o.liste !== undefined) && !(o.liste && typeof o.liste === 'object')).map((o) => o.nom))].filter((nom) => !LISTES_SANS_SOCLE.includes(nom));
+    const sansSocle = (outils) => [...new Set(outils.filter((o) => (/^lister_/.test(o.nom) || o.liste !== undefined) && !(o.liste && typeof o.liste === 'object' && Array.isArray(o.liste.tris) && Number.isInteger(o.liste.limiteMax) && ['limite', 'page', 'tri', 'sens', 'compter', 'champs'].every((c) => o.schema && c in o.schema))).map((o) => o.nom))].filter((nom) => !LISTES_SANS_SOCLE.includes(nom));
     assert.deepEqual(sansSocle(catalogue()), [], 'chaque outil de liste a le socle OU figure dans le tableau');
     assert.ok(!LISTES_SANS_SOCLE.includes('lister_factures_achat'));
     assert.ok(typeof catalogue().find((o) => o.nom === 'lister_factures_achat').liste === 'object', 'lister_factures_achat déclare sa liste');
@@ -348,7 +415,9 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     for (const nom of LISTES_SANS_SOCLE) assert.ok(noms.has(nom), `${nom} existe`);
     // essai à la main : un faux outil de liste sans socle fait échouer la garde
     assert.deepEqual(sansSocle([...catalogue(), { nom: 'lister_essai', profils: ['lecture'] }]), ['lister_essai']);
-    assert.deepEqual(sansSocle([...catalogue(), { nom: 'voir_essai', liste: PARAMETRES_FACTURES.declaration, profils: ['lecture'] }]), [], 'un outil qui déclare sa liste est accepté');
+    assert.deepEqual(sansSocle([...catalogue(), { nom: 'voir_essai', liste: PARAMETRES_FACTURES.declaration, schema: PARAMETRES_FACTURES.schema, profils: ['lecture'] }]), [], 'un outil qui déclare sa liste et prend le socle est accepté');
+    assert.deepEqual(sansSocle([...catalogue(), { nom: 'lister_vide', liste: {}, schema: {}, profils: ['lecture'] }]), ['lister_vide'], 'une déclaration vide ne suffit pas');
+    assert.deepEqual(sansSocle([...catalogue(), { nom: 'lister_sans_cles', liste: PARAMETRES_FACTURES.declaration, schema: { page: 1 }, profils: ['lecture'] }]), ['lister_sans_cles'], 'la déclaration sans les clés du socle ne suffit pas');
     assert.deepEqual(sansSocle([...catalogue(), { nom: 'voir_essai2', liste: true, profils: ['lecture'] }]), ['voir_essai2'], 'liste: true sans déclaration : refusé');
     // les autres listes ne bougent pas : leurs clés de schéma ne contiennent aucun réglage du socle
     for (const o of catalogue()) if (o.nom !== 'lister_factures_achat' && /^lister_/.test(o.nom)) for (const c of ['tri', 'sens', 'compter', 'champs', 'date_du', 'montant_min']) assert.ok(!(o.schema && c in o.schema), `${o.nom}.${c}`);

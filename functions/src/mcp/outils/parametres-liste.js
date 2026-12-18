@@ -28,7 +28,8 @@ export function montrer(valeur) {
 /** I4 : refus qui cite le réglage, la valeur reçue, les valeurs possibles et un exemple. Lève toujours. */
 export function refuser(parametre, valeur, autorises, exemple) {
   const possibles = Array.isArray(autorises) ? autorises.join(', ') : String(autorises);
-  throw new ErreurParametre(`Réglage « ${parametre} » refusé : valeur reçue ${montrer(valeur)}. Valeurs possibles : ${possibles}. Exemple : ${exemple}.`, parametre);
+  const nom = String(parametre).length > 40 ? `${String(parametre).slice(0, 37)}…` : parametre;
+  throw new ErreurParametre(`Réglage « ${nom} » refusé : valeur reçue ${montrer(valeur)}. Valeurs possibles : ${possibles}. Exemple : ${exemple}.`, parametre);
 }
 
 const dateReelle = (t) => {
@@ -60,8 +61,8 @@ export function creerParametresListe(declaration) {
       date_au: z.string().max(20).optional().describe('Jusqu\'à ce jour inclus (AAAA-MM-JJ).'),
     } : {}),
     ...(d.champMontant ? {
-      montant_min: z.union([z.number(), z.string().max(30)]).optional().describe(`${d.champMontant}, au moins (euros).`),
-      montant_max: z.union([z.number(), z.string().max(30)]).optional().describe('Au plus (euros).'),
+      montant_min: z.union([z.number(), z.string().max(30)]).optional().describe(`${d.champMontant}, au moins (euros, un nombre).`),
+      montant_max: z.union([z.number(), z.string().max(30)]).optional().describe('Au plus (euros, un nombre).'),
     } : {}),
     compter: z.boolean().optional().describe('Vrai : renvoie seulement le nombre et le total, sans lister.'),
     champs: z.array(z.string().max(40)).max(40).optional().describe('Champs à rendre (liste légère par défaut).'),

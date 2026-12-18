@@ -588,10 +588,10 @@ export function creerAssistantAchats({
   }
 
   /** Une transaction rôle `porte` ; `travail(lire, cx, catalogue, config)`. Toute erreur qui n'est pas la nôtre devient un message général (jamais le texte de `pg`). */
-  async function transaction(email, lectureSeule, action, travail) {
+  async function transaction(email, lectureSeule, action, travail, options = {}) {
     const config = await configuration();
     try {
-      return await acces.dansTransaction(config, { voie: 'assistant', utilisateur: email }, lectureSeule, (cx, cat) => travail(lecteurAssistant(cx, cat), cx, cat, config));
+      return await acces.dansTransaction(config, { voie: 'assistant', utilisateur: email }, lectureSeule, (cx, cat) => travail(lecteurAssistant(cx, cat), cx, cat, config), null, options);
     } catch (e) {
       if (e instanceof ErreurAchats) throw e;
       if (e?.code === 'P0001') {
@@ -753,12 +753,18 @@ export function creerAssistantAchats({
   });
 
   /** MCP1-B (I5) : l'adresse de l'écran des Factures qui montre la même liste, écrite avec le schéma de l'écran (AM3). Rend { adresse, approximation } (approximation : texte ou null). */
-  function adresseEcranFactures(p, nomChantier) {
+  function adresseEcranFactures(p, chantier) {
     const tri = p.tri ?? TRI_DEFAUT_ECRAN.critere;
     const reserves = [];
     let chantiers = [];
     if (p.sansChantier) chantiers = [SANS_CHANTIER];
-    else if (p.chantierId) { if (nomChantier) chantiers = [nomChantier]; else reserves.push('le chantier demandé n\'a pas de nom connu : l\'adresse ne le filtre pas'); }
+    else if (p.chantierId) {
+      if (chantier) {
+        chantiers = [chantier.nom];
+        if (chantier.homonymes) reserves.push('plusieurs chantiers portent ce nom : l\'écran filtre sur le nom et peut montrer les factures de tous');
+      } else reserves.push('le chantier demandé n\'existe pas ou n\'a pas de nom : l\'adresse ne le filtre pas');
+    }
+    if (p.tri === 'fournisseur') reserves.push('l\'écran range sur le nom court du fournisseur, le serveur sur le nom lu sur la facture : l\'ordre peut différer');
     if (p.fournisseur) reserves.push('le texte « fournisseur » est porté par la recherche de l\'écran (elle cherche aussi dans le numéro et le chantier) : l\'écran peut montrer quelques factures de plus');
     const requete = requeteDeValeursFactures({
       tri, sens: p.sens ?? SENS_NATUREL_ECRAN[tri], statuts: p.statut ? [p.statut] : [], fournisseurs: [], chantiers, numero: '', du: p.dateDu ?? '', au: p.dateAu ?? '',
@@ -784,28 +790,36 @@ export function creerAssistantAchats({
       return { chantiers: new Map(ch.map((c) => [c.id, c])), tests: await lireTests(lire, idsFactures), etats: await lireEtatsCorrections(lire, idsFactures),
         etatsIa: await lireEtatsIa(lire, idsFactures), rejets: await lireRejets(lire, idsFactures) };
     };
-    const reponse = (corps, nomChantier) => {
-      const { adresse, approximation } = adresseEcranFactures(p, nomChantier);
+    /** Le chantier demandé (par son identifiant) : son nom et s'il a des homonymes, pour l'adresse de l'écran ; null s'il n'existe pas. */
+    const chantierDemande = async (lire) => {
+      if (!p.chantierId || p.sansChantier) return null;
+      const c = (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `eq.${p.chantierId}`]], tri: ['id'], limite: 1 })).lignes[0];
+      if (!c?.nom) return null;
+      const memes = (await lire('chantiers', { colonnes: ['id'], filtres: [['nom', `eq.${c.nom}`]], tri: ['id'], limite: 2 })).lignes.length;
+      return { nom: c.nom, homonymes: memes > 1 };
+    };
+    const reponse = (corps, chantier) => {
+      const { adresse, approximation } = adresseEcranFactures(p, chantier);
       return { ...corps, adresse_ecran: adresse, ...(approximation ? { adresse_ecran_etat: `approchée : ${approximation}` } : {}), avertissement: AVERTISSEMENT };
     };
 
     if (!p.demandeAvancee) {
       // Comme avant MCP1-B : une page lue par la base, dans l'ordre d'avant ; seuls s'ajoutent adresse_ecran et le choix des champs.
-      const { lignes, total, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire) => {
+      const { lignes, total, chantier, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire) => {
         const r = await lire('factures', { colonnes: COLONNES_LISTE, filtres, tri: ['date_facture.desc.nullslast', 'created_at.desc', 'id'], limite: n, decalage, compter: true });
-        return { lignes: r.lignes, total: r.total, ...(await enrichir(lire, r.lignes)) };
+        return { lignes: r.lignes, total: r.total, ...(await enrichir(lire, r.lignes)), chantier: await chantierDemande(lire) };
       });
       const factures = lignes.map((f) => garderChamps(factureDeListe(f, contexteListe), p.champs));
       const incomplet = decalage + factures.length < total;
       const message = total === 0 ? 'Aucune facture ne correspond à ces critères.'
         : incomplet ? `${factures.length} factures rendues sur ${total} : demande la page suivante (page ${Math.floor(decalage / n) + 2}) pour la suite.`
           : `${total} facture${total > 1 ? 's' : ''}.`;
-      return reponse({ factures, total, incomplet, message }, p.chantierId ? contexteListe.chantiers.get(p.chantierId)?.nom ?? null : null);
+      return reponse({ factures, total, incomplet, message }, chantier);
     }
 
     // Réglage de tri, de période, de montant ou « compter » : lecture légère de tout ce qui correspond aux filtres de la base (par paquets de 1 000, 10 000 au plus),
     // puis EXACTEMENT les fonctions de l'écran (filtrer, trier : functions/partage/achats-logique.js), jamais un calcul de plus.
-    const { page: morceau, filtrees, totalBase, tronque, sansDate, sansMontant, nomChantier, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire) => {
+    const { page: morceau, filtrees, totalBase, tronque, sansDate, sansMontant, chantier, testsIds, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire) => {
       const lues = [];
       let totalBase = 0;
       for (let debut = 0; ; debut += LIMITE_MAX) {
@@ -827,19 +841,29 @@ export function creerAssistantAchats({
       const sansDate = p.dateDu || p.dateAu ? rattachees.filter((f) => !f.date_facture).length : 0;
       const sansMontant = p.montantMin !== null || p.montantMax !== null ? rattachees.filter((f) => f.montant_ttc === null || f.montant_ttc === undefined).length : 0;
       const page = p.compter ? { lignes: [] } : decouperPage(filtrees, n, p.page);
-      return { page, filtrees, totalBase, tronque, sansDate, sansMontant, nomChantier: p.chantierId ? noms.get(p.chantierId)?.nom ?? null : null, ...(await enrichir(lire, page.lignes)) };
-    });
-    const resume = resumer(filtrees, centimesSignes);
+      // Compter : les factures de TEST ne comptent dans aucun chiffre (règle A64) ; lues par paquets de 200 parmi celles qui restent.
+      const testsIds = new Set();
+      if (p.compter) for (let i = 0; i < filtrees.length; i += 200) for (const t of await lireTests(lire, filtrees.slice(i, i + 200).map((f) => f.id))) testsIds.add(t);
+      return { page, filtrees, totalBase, tronque, sansDate, sansMontant, chantier: await chantierDemande(lire), testsIds, ...(await enrichir(lire, page.lignes)) };
+    }, { repeatableRead: true }); // plusieurs lectures qui doivent voir le MÊME état de la base : une facture qui arrive entre deux paquets ne décale rien
+    const lesTests = p.compter ? filtrees.filter((f) => testsIds.has(f.id)) : [];
+    const comptees = p.compter ? filtrees.filter((f) => !testsIds.has(f.id)) : filtrees;
+    const resume = resumer(comptees, centimesSignes);
     const ecartees = [...(sansDate ? [`${sansDate} sans date de facture écartée${sansDate > 1 ? 's' : ''} de la période`] : []), ...(sansMontant ? [`${sansMontant} sans montant écartée${sansMontant > 1 ? 's' : ''} du filtre de montant`] : [])];
     const dit = (t) => (ecartees.length ? `${t} (${ecartees.join(' ; ')}).` : `${t}.`);
-    const limite = tronque ? ` Lecture limitée aux ${PLAFOND_LECTURE.toLocaleString('fr-FR')} premières factures sur ${totalBase.toLocaleString('fr-FR')} : affine les filtres.` : '';
+    const limite = tronque ? ` Lecture limitée aux ${PLAFOND_LECTURE.toLocaleString('fr-FR')} plus récentes factures sur ${totalBase.toLocaleString('fr-FR')} : la période et le montant sont appliqués sur cette lecture et ne la réduisent pas ; affine avec statut, fournisseur ou chantier.` : '';
     if (p.compter) {
+      const euros = (c) => (c / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+      const sansMontantCompte = p.montantMin === null && p.montantMax === null ? comptees.filter((f) => f.montant_ttc === null || f.montant_ttc === undefined).length : 0;
+      const testsDit = lesTests.length ? ` ; ${lesTests.length} de test non comptée${lesTests.length > 1 ? 's' : ''} dans le total` : '';
+      const sansMontantDit = sansMontantCompte ? ` ; ${sansMontantCompte} sans montant, comptée${sansMontantCompte > 1 ? 's' : ''} pour 0 €` : '';
       const corps = {
         total: resume.nombre, montantTotal: resume.centimes / 100, incomplet: tronque,
-        message: dit(`${resume.nombre} facture${resume.nombre > 1 ? 's' : ''}, total TTC ${(resume.centimes / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })} (avoirs déduits)`) + limite,
-        ...(sansDate ? { sansDate } : {}), ...(sansMontant ? { sansMontant } : {}),
+        message: dit(`${resume.nombre} facture${resume.nombre > 1 ? 's' : ''}, total TTC ${euros(resume.centimes)} (avoirs déduits${p.statut ? '' : ', tous statuts confondus, refusées comprises'})${testsDit}${sansMontantDit}`) + limite,
+        ...(lesTests.length ? { tests: { nombre: lesTests.length, montantTotal: resumer(lesTests, centimesSignes).centimes / 100 } } : {}),
+        ...(sansDate ? { sansDate } : {}), ...(sansMontant || sansMontantCompte ? { sansMontant: sansMontant || sansMontantCompte } : {}),
       };
-      return reponse(corps, nomChantier);
+      return reponse(corps, chantier);
     }
     const factures = morceau.lignes.map((f) => garderChamps(factureDeListe(f, contexteListe), p.champs));
     const incomplet = morceau.incomplet || tronque;
@@ -847,7 +871,7 @@ export function creerAssistantAchats({
       : factures.length === 0 ? dit(`Page ${p.page} hors limites : ${resume.nombre} facture${resume.nombre > 1 ? 's' : ''} sur ${Math.ceil(resume.nombre / n)} page${Math.ceil(resume.nombre / n) > 1 ? 's' : ''}`)
         : morceau.incomplet ? dit(`${factures.length} factures rendues sur ${resume.nombre} : demande la page suivante (page ${morceau.pageSuivante}) pour la suite`)
           : dit(`${resume.nombre} facture${resume.nombre > 1 ? 's' : ''}`);
-    return reponse({ factures, total: resume.nombre, incomplet, message: message + limite, ...(sansDate ? { sansDate } : {}), ...(sansMontant ? { sansMontant } : {}) }, nomChantier);
+    return reponse({ factures, total: resume.nombre, incomplet, message: message + limite, ...(sansDate ? { sansDate } : {}), ...(sansMontant ? { sansMontant } : {}) }, chantier);
   }
 
   async function lireFacture({ email, factureId }) {

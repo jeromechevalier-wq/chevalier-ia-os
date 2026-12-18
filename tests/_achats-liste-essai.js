@@ -45,10 +45,25 @@ export function factures20() {
   return toutes.sort((a, b) => (a.date_facture === null) - (b.date_facture === null) || String(b.date_facture).localeCompare(String(a.date_facture)) || String(b.created_at).localeCompare(String(a.created_at)) || a.id.localeCompare(b.id));
 }
 
-/** Une fausse base avec ces factures (et deux chantiers). */
-export function baseAvec(factures) {
+/** Les vues facultatives lues par la liste (migrations 036, 074/075 et 113) : leurs colonnes, pour le catalogue de la fausse base. */
+const VUES_FACULTATIVES = {
+  v_factures_test: ['facture_id', 'marquee', 'par_fournisseur'],
+  v_factures_corrections_etat: ['facture_id', 'fournisseur_siren_affiche', 'fournisseur_siret_affiche', 'siren_saisi_a_la_main', 'nb_corrections_en_vigueur', 'lecture_corrigee'],
+  factures_rejets: ['facture_id', 'motif_type', 'original_id', 'original_numero'],
+};
+/** Une fausse base avec ces factures (et deux chantiers) ; `vues` : lignes de ces vues facultatives ({ v_factures_test: [...] }), absentes du catalogue si on n'en donne pas. */
+export function baseAvec(factures, vues = {}, chantiers = CHANTIERS_LISTE) {
   const donnees = donneesDeBase();
   donnees.factures = factures;
-  donnees.chantiers = CHANTIERS_LISTE;
-  return fausseBase({ donnees });
+  donnees.chantiers = chantiers;
+  const colonnesEnPlus = {};
+  for (const [nom, lignes] of Object.entries(vues)) { donnees[nom] = lignes; colonnesEnPlus[nom] = VUES_FACULTATIVES[nom]; }
+  return fausseBase({ donnees, colonnesEnPlus });
 }
+
+/** Les trois vues du jeu « avec test, corrigée et rejetée » : la facture 7 est de test, la 5 est corrigée, la 4 est rejetée comme doublon de la 1. */
+export const vuesRichesListe = () => ({
+  v_factures_test: [{ facture_id: idF(7), marquee: true, par_fournisseur: false }],
+  v_factures_corrections_etat: [{ facture_id: idF(5), fournisseur_siren_affiche: null, fournisseur_siret_affiche: null, siren_saisi_a_la_main: false, nb_corrections_en_vigueur: 1, lecture_corrigee: true }],
+  factures_rejets: [{ facture_id: idF(4), motif_type: 'doublon', original_id: idF(1), original_numero: 'FA-101' }],
+});

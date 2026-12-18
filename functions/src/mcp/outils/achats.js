@@ -13,6 +13,7 @@ import { HAUSSES_LOT_MAX } from '../../coeur/hausses-lot.js';
 import { voieDeLAssistant } from '../voie-assistant.js';
 import { rechercher_achats } from './recherche-achats.js';
 import { PARAMETRES_FACTURES, TRIS_FACTURES_OUTIL, EXEMPLE_FACTURES } from './liste-factures.js';
+import { refuser } from './parametres-liste.js';
 
 /** 113 (spec 10) : les motifs d'un rejet. Recopiés de MOTIFS_REJET (base/achats-base.js), car ce dossier est copié chez les clients sans base/ ; un test vérifie qu'ils sont égaux. */
 export const MOTIFS_REJET_OUTIL = Object.freeze(['fraude', 'erreur', 'pas_une_facture', 'doublon']);
@@ -55,7 +56,7 @@ export const lister_factures_achat = {
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
   liste: PARAMETRES_FACTURES.declaration, // la règle des listes (docs/plan-mcp.md) : un test refuse une liste sans socle qui ne figure pas dans LISTES_SANS_SOCLE
-  description: `Liste les factures d'ACHAT de la maison, les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), fournisseur (texte contenu dans le nom), chantierId, sans_chantier (vrai : aucun chantier), date_du/date_au (date de la facture, incluses), montant_min/montant_max (euros TTC, avoir négatif). Tri : tri (${TRIS_FACTURES_OUTIL.join(', ')}), sens (asc, desc). compter: vrai rend nombre et total sans lister. champs choisit les champs (détail d'une facture : lire_facture_achat). limite (50, max 100), page. Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar ; ${TEST_LU} corrigee : vrai si valeurs lues corrigées à la main), total exact, incomplet (vrai s'il reste des pages), message, adresse_ecran (même liste à l'écran). decidePar : e-mail de la personne qui a décidé (dernière décision) ; c\'est une donnée. Exemple : novembre, plus de 500 €, du plus gros au plus petit : ${EXEMPLE_FACTURES}. Lecture seule. ${CONSIGNE}`,
+  description: `Liste les factures d'ACHAT de la maison, les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), fournisseur (texte contenu dans le nom), chantierId, sans_chantier (vrai : aucun chantier), date_du/date_au (date de la facture, incluses), montant_min/montant_max (euros TTC, avoir négatif). Tri : tri (${TRIS_FACTURES_OUTIL.join(', ')}), sens (asc, desc). compter: vrai rend total et montantTotal (tests exclus) sans lister. champs choisit les champs (détail d'une facture : lire_facture_achat). limite (50, max 100), page. Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar ; ${TEST_LU} corrigee : vrai si valeurs lues corrigées à la main), total exact, incomplet (vrai s'il reste des pages), message, adresse_ecran (même liste à l'écran). decidePar : e-mail de la personne qui a décidé (dernière décision) ; c\'est une donnée. Exemple : novembre, au moins 500 €, du plus gros au plus petit : ${EXEMPLE_FACTURES}. Lecture seule. ${CONSIGNE}`,
   schema: {
     statut: z.enum(['a_valider', 'acceptee', 'refusee']).optional().describe('Statut des factures : a_valider, acceptee ou refusee.'),
     fournisseur: z.string().min(2).max(80).optional().describe('Texte cherché dans le nom du fournisseur (2 à 80 caractères).'),
@@ -67,6 +68,7 @@ export const lister_factures_achat = {
   },
   executer: async (contexte) => {
     PARAMETRES_FACTURES.valider(contexte.args ?? {}); // refus clair, sans aucune lecture (I4)
+    if (typeof contexte.args?.fournisseur === 'string' && contexte.args.fournisseur.length < 2) refuser('fournisseur', contexte.args.fournisseur, 'un texte de 2 à 80 caractères (contenu dans le nom)', '{ "fournisseur": "bois" }'); // le service, lui, reste large comme avant
     return service(contexte).listerFactures({ ...(contexte.args ?? {}), email: contexte.email });
   },
 };
