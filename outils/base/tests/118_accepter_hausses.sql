@@ -249,7 +249,7 @@ end $$;
 
 -- ------------------------------------------------------------------ NG-12b : les refus de forme
 do $$
-declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_n int := pg_temp.nb_dec(); v_j int := pg_temp.nb_jou(); v_el jsonb := pg_temp.elem(e || '/H9'); v_101 jsonb; v_id text := pg_temp.id(e || '/H9')::text;
+declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_n int := pg_temp.nb_dec(); v_j int := pg_temp.nb_jou(); v_el jsonb := pg_temp.elem(e || '/H9'); v_26 jsonb; v_id text := pg_temp.id(e || '/H9')::text;
 begin
   perform pg_temp.doit_echouer(format('select public.accepter_hausses(%L::jsonb, %L)', pg_temp.lot(array[e || '/H9']), ' '), 'qui_obligatoire');
   perform pg_temp.doit_echouer(format('select public.accepter_hausses(%L::jsonb, null)', pg_temp.lot(array[e || '/H9'])), 'qui_obligatoire');
@@ -258,10 +258,10 @@ begin
   perform pg_temp.doit_echouer(format('select public.accepter_hausses(null, %L)', q), 'liste_vide');
   perform pg_temp.refus('{}'::jsonb, 'liste_vide');
   perform pg_temp.refus('"abc"'::jsonb, 'liste_vide');
-  select jsonb_agg(jsonb_build_object('article_fournisseur_id', gen_random_uuid(), 'date_prix_vu', '2026-01-02', 'prix_vu', 100)) into v_101 from generate_series(1, 26);
-  perform pg_temp.refus(v_101, 'trop_d_articles');
+  select jsonb_agg(jsonb_build_object('article_fournisseur_id', gen_random_uuid(), 'date_prix_vu', '2026-01-02', 'prix_vu', 100)) into v_26 from generate_series(1, 26);
+  perform pg_temp.refus(v_26, 'trop_d_articles');
   -- 25 articles inconnus : le plafond est passé, c'est un article inconnu qui est refusé (jamais trop_d_articles).
-  perform pg_temp.refus((select jsonb_agg(x order by n) from jsonb_array_elements(v_101) with ordinality t(x, n) where n <= 25), 'article_introuvable');
+  perform pg_temp.refus((select jsonb_agg(x order by n) from jsonb_array_elements(v_26) with ordinality t(x, n) where n <= 25), 'article_introuvable');
   perform pg_temp.refus(jsonb_build_array(v_el, v_el), 'doublon');
   perform pg_temp.refus(jsonb_build_array(v_el, jsonb_set(v_el, '{article_fournisseur_id}', to_jsonb(upper(v_id)))), 'doublon');
   perform pg_temp.refus(jsonb_build_array(v_el || '{"en_trop": 1}'::jsonb), 'liste_invalide');

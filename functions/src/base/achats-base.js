@@ -1083,7 +1083,7 @@ export function reponseAppel(rendu) {
 }
 
 /**
- * 118 : la réponse de « accepter plusieurs hausses » (jsonb de la base) en LISTE BLANCHE : decision_ids (100 uuid au plus, chaque valeur vérifiée) et nb (entier >= 0 : le nombre
+ * 118 : la réponse de « accepter plusieurs hausses » (jsonb de la base) en LISTE BLANCHE : decision_ids (25 uuid au plus, chaque valeur vérifiée) et nb (entier >= 0 : le nombre
  * d'articles du lot, pas le nombre de lignes écrites). Une valeur mal formée n'est pas rendue (jsonb mal formé : { ok: true, decision_ids: [], nb: 0 }).
  */
 export function reponseHausses(rendu) {

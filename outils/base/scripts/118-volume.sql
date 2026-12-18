@@ -5,7 +5,7 @@
 --   psql -X -v ON_ERROR_STOP=1 -v espace=<espace> -v porte=1 -d <base> -f outils/base/scripts/118-volume.sql
 -- « -v porte=1 » (conseillé) : la mesure se fait sous le rôle porte, comme le vrai service. Un passage par espace.
 -- Il rend le nombre d'articles en hausse « à décider », puis (message NOTICE) la durée totale et par article de la lecture de v_hausses_etat pour un lot réel de 25 articles au plus
--- (la recherche de chaque article est comprise, donc le chiffre est un majorant). Aucun nom, aucune valeur lue : des nombres seulement. Rien n'est écrit.
+-- (la durée compte une lecture de la vue pour choisir les articles, puis une lecture par clé pour chacun ; elle ne compte ni écritures, ni verrous, ni journal de decider_hausse, impossibles en lecture seule : le vrai lot sera un peu plus long ; avec moins de 25 hausses, multiplier la moyenne par 25). Aucun nom, aucune valeur lue : des nombres seulement. Rien n'est écrit.
 \set ON_ERROR_STOP on
 begin transaction read only;
 \if :{?porte}
