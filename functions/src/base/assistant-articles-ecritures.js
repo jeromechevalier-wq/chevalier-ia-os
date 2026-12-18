@@ -14,7 +14,7 @@ import { rognerNoteArticle } from './achats-base.js';
 export const ARTICLES_MAX = 20;
 export const NOM_MAX = 120;
 export const UNITE_MAX = 30;
-/** C5-3 (décision de Jérôme du 15/12/2026) : une note venant de l'assistant fait 5 mots au plus. Cette limite ne vit QUE dans l'outil (l'écran et la porte n'en ont pas). */
+/** C5-3 (décision du 15/12/2026) : une note venant de l'assistant fait 5 mots au plus. Cette limite ne vit QUE dans l'outil (l'écran et la porte n'en ont pas). */
 export const NOTE_MOTS_MAX = 5;
 export const IDENTIFIANTS_REVOIR_MAX = 50;
 /** Au-dessus de 50 % d'écart (et jusqu'à ×5), l'écriture se fait avec un avertissement. */
@@ -82,7 +82,7 @@ const rapportAffiche = (r, d = 1) => Math.ceil(r * 10 ** d) / 10 ** d;
 const prixValide = (p) => typeof p === 'number' && Number.isFinite(p) && p > 0;
 
 /**
- * Fabrique les neuf écritures. Injections (du service de l'assistant, assistant-achats.js) : controler(email, 'ecrire') (compte autorisé AVANT la base) ; transaction(email, lectureSeule,
+ * Fabrique les onze écritures. Injections (du service de l'assistant, assistant-achats.js) : controler(email, 'ecrire') (compte autorisé AVANT la base) ; transaction(email, lectureSeule,
  * action, travail) ; geste(e, voie, reserver, demande, action) (le service des Achats, voie de l'assistant ; traduit les refus de la porte en ErreurAchats, laisse remonter le plafond
  * du jeton) ; lireDerniersPrix et lireUnites (les aides des lectures C5-1, jamais recopiées) ; journal ; ErreurAchats ; AVERTISSEMENT.
  */
@@ -105,7 +105,7 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
   const exigerUuid = (v, message, action) => { if (!UUID.test(String(v ?? ''))) throw refus(action, message, 'introuvable'); };
 
   /** liste_unites() dans un point de sauvegarde : une liste illisible rend null (la base décidera, comme le repli de l'écran) sans casser la transaction. */
-  async function unitesProtegees(cx, cat) {
+  async function unitesProtegees(cx, cat, action = 'rapprocher_articles') {
     await cx.interroger('savepoint c5_2_unites');
     try {
       const v = await lireUnites(cx, cat);
@@ -115,7 +115,7 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
       if (err instanceof ErreurAchats) throw err;
       await cx.interroger('rollback to savepoint c5_2_unites');
       await cx.interroger('release savepoint c5_2_unites');
-      journal({ action: 'rapprocher_articles', statut: 'erreur', code: 'unites_illisibles' });
+      journal({ action, statut: 'erreur', code: 'unites_illisibles' });
       return null;
     }
   }
@@ -572,7 +572,7 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
       const interne = await lireInterne(lire, articleInterneId);
       if (!interne) throw refus(action, introuvable, 'introuvable');
       const liens = await lireLiensInterne(lire, interne.id, action);
-      const unites = await unitesProtegees(cx, cat);
+      const unites = await unitesProtegees(cx, cat, action);
       if (Array.isArray(unites) && !unites.includes(unitePropre)) return { uniteInconnue: unites };
       return { interne, validesIds: liens.filter((l) => l.valide_le).map((l) => l.article_fournisseur_id) };
     });

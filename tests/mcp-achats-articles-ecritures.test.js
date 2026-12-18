@@ -771,7 +771,7 @@ describe('C5-3 : l’assistant ajoute une note et change l’unité d’un artic
     assert.match(r2.message, /u → planche\. Aucun article validé : rien à revoir\.$/);
   });
 
-  test('C5-3.8 Q5 : article interne relié au Catalogue de vente : la base refuse, la phrase de Jérôme est redite mot pour mot, suivie de la suite pour l’assistant ; rien n’est écrit', async () => {
+  test('C5-3.8 Q5 : article interne relié au Catalogue de vente : la base refuse, la phrase décidée le 15/12 est redite mot pour mot, suivie de la suite pour l’assistant ; rien n’est écrit', async () => {
     const PHRASE = 'Cet article interne est relié à un article du Catalogue de vente (module Devis) : retire d’abord le lien dans le module Devis.';
     assert.equal(MESSAGE_UNITE_LIEE_VENTE, PHRASE);
     const b = base({ rpc: (nom) => { if (nom === 'changer_unite_reference') throw refusBase('unite_liee_vente'); return null; } });
@@ -834,7 +834,8 @@ describe('C5-3 : l’assistant ajoute une note et change l’unité d’un artic
   });
 
   test('C5-3.14 non-régression : les neuf outils de C5-2 gardent leurs portes (E1 à E22 de ce fichier passent avec onze outils)', () => {
-    assert.deepEqual(ONZE.slice(0, 9).map((o) => CAS[o.nom][1].length > 0), Array(9).fill(true));
-    assert.deepEqual(Object.keys(METHODES).length, 11);
+    assert.deepEqual(ONZE.slice(0, 9).map((o) => CAS[o.nom][1]), [['valider_rapprochement'], ['valider_rapprochement'], ['valider_rapprochement'], ['refuser_suggestion', 'refuser_suggestion'],
+      ['oublier_refus_suggestion'], ['dissocier_rapprochement'], ['defaire_groupe'], ['renommer_reference'], ['marquer_sans_equivalent']], 'les portes appelées par les neuf outils de C5-2 n’ont pas bougé');
+    assert.equal(Object.keys(METHODES).length, 11);
   });
 });
