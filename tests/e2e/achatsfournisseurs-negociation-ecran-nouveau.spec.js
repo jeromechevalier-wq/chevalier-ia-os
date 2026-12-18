@@ -95,7 +95,7 @@ test('NG-6 « En négociation (1) » : ligne de titre (nom, prix, %, Hausse sur 
   await expect(l).toContainText('Ciment 35 kg');
   await expect(l.locator('[data-role="pourcent"]')).toHaveText(/\+12 %/);
   await expect(l.locator('[data-role="pourcent"]')).toHaveAttribute('data-fort', '1');
-  expect(esp(await l.locator('[data-role="hausse-article"]').innerText())).toMatch(/1 320 €\s*\/ an/);
+  expect(esp(await l.locator('[data-role="hausse-article"]').innerText())).toMatch(/^≈ 1 320 € \/ an/);
   await expect(l.locator('[data-role="voir-detail-article"] summary')).toHaveText('détail');
   const fil = l.locator('[data-role="fil-ligne"]');
   expect(await fil.count()).toBeGreaterThanOrEqual(4);
@@ -118,6 +118,7 @@ test('NG-7 « À décider » : trié par Perdu / an, petites hausses (< 50 €) 
   await expect(c.locator('[data-role="petites-titre"]')).toContainText('6 petites hausses, moins de 50 € par an chacune');
   expect(esp(await c.locator('[data-role="petites-titre"]').innerText())).toContain('220 €');
   await expect(c.locator('[data-action="accepter-les-n"]')).toHaveText('Accepter les 6');
+  await expect(c.locator('[data-role="petites-suite"]')).not.toHaveAttribute('open', ''); // replié au départ, ouvert au clic (dessin 4)
   await expect(c.locator('[data-role="petites-tableau"]')).toBeHidden();
   await c.locator('[data-role="petites-titre"]').click();
   await expect(c.locator('[data-role="petites-tableau"] [data-role="ligne-nouvelle-hausse"]')).toHaveCount(6);

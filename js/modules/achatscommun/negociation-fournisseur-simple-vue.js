@@ -309,7 +309,7 @@ export function creerCorpsSimple(ctx) {
     const statut = Object.entries(r.hausse.ligne?.statuts ?? {}).find(([, l]) => l.some((a) => String(a.id) === String(articleId)))?.[0];
     const x = hausseArticle(statut, String(articleId), r.hausse.details);
     return h('span', { class: 'nf-perdu-an', title: LIBELLE_HAUSSE, dataset: { role: 'hausse-article', article: String(articleId), ...(decisionId ? { decision: String(decisionId) } : {}) } },
-      x.total === null ? valeurManquante(raisonHausse(x), LIBELLE_HAUSSE) : `${eur0(x.total)}${TEXTES_ECRAN.parAn}`);
+      x.total === null ? valeurManquante(raisonHausse(x), LIBELLE_HAUSSE) : `≈ ${eur0(x.total)}${TEXTES_ECRAN.parAn}`);
   }
   /** « +12 % » (rouge dès 5 %, avec un mot pour le lecteur d'écran) ; un prix qui manque : « – ⓘ » avec sa raison. */
   function cellulePourcent(avant, nouveau) {
