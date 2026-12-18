@@ -1411,6 +1411,28 @@ export function creerAssistantAchats({
   }
 
   /**
+   * 118 (NG1) : accepter d'un coup 1 à 100 hausses (tout ou rien) par le service des Achats (voie de l'assistant). Même porte que l'écran. `geste()` jette `err.details` (commune à tous les
+   * gestes, non modifiée) : ici on appelle le service comme elle et on recopie l'article en cause (details.article_fournisseur_id, seulement si c'est un uuid) dans le message et la
+   * propriété `articleFournisseurId`. Le plafond d'écritures du jeton compte UNE écriture par appel d'outil : un lot de 100 compte 1 (comme noter_appel_negociation_achat).
+   */
+  async function accepterHausses({ email, hausses, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const demande = { action: 'accepter_hausses', hausses: (Array.isArray(hausses) ? hausses : []).map((h) => ({ article_fournisseur_id: h?.articleFournisseurId, date_prix_dernier: h?.dateDernier, prix_dernier: h?.prixDernier })) };
+    try {
+      const r = await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver }, demande);
+      journal({ action: 'accepter_hausses', statut: 'ok' });
+      return { ok: true, nb: Number.isSafeInteger(r?.nb) ? r.nb : 0, decisionIds: Array.isArray(r?.decision_ids) ? r.decision_ids : [] };
+    } catch (err) {
+      if (err instanceof ErreurPorte) {
+        journal({ action: 'accepter_hausses', statut: 'refus', code: err.code });
+        const article = typeof err.details?.article_fournisseur_id === 'string' && UUID.test(err.details.article_fournisseur_id) ? err.details.article_fournisseur_id : null;
+        throw new ErreurAchats(article ? `${err.message} Article en cause : ${article}.` : err.message, CODES_GESTES[err.code] ?? err.code, { statut: err.statut, ...(article ? { articleFournisseurId: article } : {}) });
+      }
+      throw err;
+    }
+  }
+
+  /**
    * « À négocier » (048 + 052) : les négociations et leurs totaux. `filtre` : en_cours (défaut : a_negocier, en_discussion, accord), a_negocier, en_discussion, accord,
    * refusee, terminee, toutes ; `fournisseur` : un texte que le nom contient (jokers tapés gardés littéraux).
    * Avec 052 : on lit v_discussions (les cinq états, la facture d'origine, le prix convenu, la somme remboursée), la plus récente d'abord, puis v_negociations pour les MÊMES décisions
@@ -1763,7 +1785,7 @@ export function creerAssistantAchats({
   }
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
-    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

@@ -20,9 +20,9 @@ function baseRegles({ installe = true, lignes = [] } = {}) {
 const contexte = (s, args, extra = {}) => ({ email: EMAIL, args, achats: () => s, ...extra });
 
 describe('R0.14 lire_reglages_ia', () => {
-  test('R0.14 l\'outil est dans le catalogue (63 outils depuis la fin de l’archivage, 18/12/2026), lecture seule, profils de lecture ouverts, aucun outil d\'écriture de réglage', () => {
+  test('R0.14 l\'outil est dans le catalogue (64 outils depuis NG1 et la fin de l’archivage), lecture seule, profils de lecture ouverts, aucun outil d\'écriture de réglage', () => {
     assert.ok(OUTILS_ACHATS.includes(lire_reglages_ia));
-    assert.equal(OUTILS_ACHATS.length, 63); // 18/12/2026 : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc ; C5-1 : + lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat
+    assert.equal(OUTILS_ACHATS.length, 64); // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc ; C5-1 : + lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat
     assert.equal(lire_reglages_ia.stricte, true);
     assert.ok(lire_reglages_ia.profils.includes('lecture'));
     assert.ok(!OUTILS_ACHATS.some((o) => /regler|modifier_reglages_ia|ecrire_reglages/.test(o.nom)));

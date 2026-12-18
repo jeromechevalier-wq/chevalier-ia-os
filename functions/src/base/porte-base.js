@@ -290,6 +290,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
   'affecter_facture', // 100 (AF1) : affecter une facture (chantier, Stock, catégorie), geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
+  'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact']); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par

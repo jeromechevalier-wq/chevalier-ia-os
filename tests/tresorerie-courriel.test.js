@@ -203,7 +203,7 @@ describe('T-PR9.S4 le jour dit : UN envoi, jamais deux', () => {
     assert.equal(p.envois.length, 1);
     const e = p.envois[0];
     assert.deepEqual(e.a, ['a@exemple.test']); assert.deepEqual(e.cc, ['b@exemple.test']);
-    assert.equal(e.objet, OBJET_COURRIEL); assert.match(e.texte, /En retard/); assert.match(e.html, /site-essai\.web\.app\/#\/tresorerie\/tableau/);
+    assert.equal(e.objet, OBJET_COURRIEL); assert.match(e.texte, /À payer en retard/); assert.match(e.html, /site-essai\.web\.app\/#\/tresorerie\/tableau/);
     assert.doesNotMatch(p.evenements.map(ligneDeJournalCourriel).join('\n'), AUCUN_DETAIL);
   });
   test('T-PR9.S4 un deuxième passage le même jour (ordonnanceur en double) : le verrou du jour l\'arrête, un seul e-mail parti', async () => {

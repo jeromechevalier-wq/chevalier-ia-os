@@ -1,10 +1,9 @@
 // Module Trésorerie, PR 9 : LE CONTENU de l'e-mail du lundi (fonctions pures : aucune base, aucun réseau, aucune horloge, aucun envoi). Le même contenu sert l'e-mail (HTML et texte) ET l'aperçu de l'écran
-// (Réglages > Trésorerie > « E-mail du lundi ») : un seul endroit pour les règles. Les CHIFFRES sont ceux de l'écran : « En retard » et « Date à compléter » sont les vues `en_retard` et `sans_date` de
-// `construireTableau` (mêmes lignes, mêmes totaux que les boutons), le solde est celui de la Prévision (`construirePrevision`), les lignes qui s'approchent viennent de `construireProchaines`
-// (tresorerie-onglets.js : mêmes qualités et mêmes seuils que l'écran). Chaque ligne est dans UNE seule rubrique (règle « comptée une seule fois »).
+// (Réglages > Trésorerie > « E-mail du lundi ») : un seul endroit pour les règles. Les 6 rubriques sont les vues de la barre (À encaisser en retard, À payer en retard, À payer sous 7 jours, À encaisser sous 7 jours, Lettres de change à 30 jours, Sans date) :
+// mêmes mots, mêmes lignes, mêmes nombres et mêmes totaux (en_retard et sans_date par `construireTableau`, le reste par `construireProchaines`) ; le solde est celui de la Prévision (`construirePrevision`). Chaque ligne est dans UNE seule rubrique, sauf une délégation sans date (aussi dans Sans date, comme dans la barre).
 // L'e-mail contient TOUT, salaires compris (spec §10) : il ne part qu'à des personnes autorisées (tresorerie-courriel.js). Montants en euros, jamais de dollars. Un montant absent s'écrit « – montant à
 // confirmer » et n'entre dans aucun total. Aucune image distante, aucun script ; tout texte inséré est échappé.
-import { construireTableau, construireProchaines, sommeDelegation, nbFactures, JOURS_PROCHE, JOURS_TRAITE } from './tresorerie-onglets.js';
+import { construireTableau, construireProchaines, sommeDelegation, nbFactures, JOURS_PROCHE, JOURS_LETTRE_A_VENIR } from './tresorerie-onglets.js';
 import { PHRASE_ROTATION_COURTE } from './tresorerie-sauvegarde-rotation.js';
 import { FORME_ID_DRIVE } from './tresorerie-sauvegarde-drive.js';
 
@@ -30,11 +29,12 @@ const lienStrict = (v) => typeof v === 'string' && v.startsWith(PREFIXE_DOSSIER)
 
 /** Les rubriques, dans l'ordre de l'e-mail. `vide` : la phrase écrite quand il n'y a rien (l'e-mail part même quand il n'y a rien). */
 export const RUBRIQUES = Object.freeze([
-  { id: 'en_retard', titre: 'En retard', vide: 'Rien en retard' },
-  { id: 'a_payer', titre: `À payer dans les ${JOURS_PROCHE} jours`, vide: `Rien à payer dans les ${JOURS_PROCHE} jours` },
-  { id: 'lettres', titre: `Lettres de change dans les ${JOURS_TRAITE / 7} semaines`, vide: `Aucune lettre de change dans les ${JOURS_TRAITE / 7} semaines` },
-  { id: 'a_recevoir', titre: `À encaisser d'ici ${JOURS_PROCHE} jours, retards compris`, vide: `Rien à encaisser d'ici ${JOURS_PROCHE} jours` },
-  { id: 'sans_date', titre: 'Date à compléter', vide: 'Aucune facture sans date' },
+  { id: 'a_encaisser_en_retard', titre: 'À encaisser en retard', vide: 'Rien à encaisser en retard' },
+  { id: 'en_retard', titre: 'À payer en retard', vide: 'Rien à payer en retard' },
+  { id: 'a_payer', titre: `À payer sous ${JOURS_PROCHE} jours`, vide: `Rien à payer sous ${JOURS_PROCHE} jours` },
+  { id: 'a_recevoir', titre: `À encaisser sous ${JOURS_PROCHE} jours`, vide: `Rien à encaisser sous ${JOURS_PROCHE} jours` },
+  { id: 'lettres', titre: `Lettres de change à ${JOURS_LETTRE_A_VENIR} jours`, vide: `Aucune lettre de change à ${JOURS_LETTRE_A_VENIR} jours` },
+  { id: 'sans_date', titre: 'Sans date', vide: 'Aucune facture sans date' },
 ]);
 const rubriqueDe = (id) => RUBRIQUES.find((r) => r.id === id);
 
@@ -72,6 +72,7 @@ function ligneDeCourriel(x, aujourdhui, coteParDefaut) {
     quand: x.echeance ? `prévue le ${dateCourte(x.echeance, aujourdhui)}` : 'sans date',
     montant: Number.isInteger(x.montant) ? Math.abs(x.montant) : null,
     cote,
+    lettre: x.moyen === 'traite',
   };
 }
 
@@ -87,19 +88,22 @@ export function construireCourriel({ lignes, prevision, aujourdhui, lien, piece 
     const mails = brutes.map((x) => ligneDeCourriel(x, aujourdhui, cote));
     return { id, titre: rubriqueDe(id).titre, vide: rubriqueDe(id).vide, nb: nbFactures(brutes), total: somme(mails), lignes: mails, ...plus };
   };
-  const brutesSansDate = sansDate.lignes.filter((x) => x.etat !== 'delegation');
-  const sansDateMails = brutesSansDate.map((x) => ligneDeCourriel(x, aujourdhui, null));
+  // « Sans date » : EXACTEMENT la vue `sans_date` de la barre (délégations sans date comprises) : même nombre de factures, un seul montant « dont à payer ».
+  const sansDateMails = sansDate.lignes.map((x) => ligneDeCourriel(x, aujourdhui, null));
   const sansDateRubrique = {
-    id: 'sans_date', titre: rubriqueDe('sans_date').titre, vide: rubriqueDe('sans_date').vide, nb: nbFactures(brutesSansDate), total: null, lignes: sansDateMails,
-    totaux: { a_payer: somme(sansDateMails.filter((l) => l.cote === 'payer')), a_recevoir: somme(sansDateMails.filter((l) => l.cote === 'recevoir')) },
+    id: 'sans_date', titre: rubriqueDe('sans_date').titre, vide: rubriqueDe('sans_date').vide, nb: sansDate.vues.sans_date.nb, total: sansDate.vues.sans_date.total, lignes: sansDateMails,
   };
+  const lettres = rubrique('lettres', proches.lettres, null);
+  lettres.totaux = { a_payer: somme(lettres.lignes.filter((l) => l.cote === 'payer')), a_recevoir: somme(lettres.lignes.filter((l) => l.cote === 'recevoir')) };
+  lettres.total = lettres.totaux.a_payer;
   const rubriques = [
+    rubrique('a_encaisser_en_retard', proches.a_encaisser_en_retard, 'recevoir'),
     // « En retard » : le nombre et le total du bandeau de l'écran (une facture coupée en parts ne compte qu'une fois).
     rubrique('en_retard', retard.lignes, 'payer', { nb: retard.bandeau.nb, total: retard.bandeau.total }),
     rubrique('a_payer', proches.a_payer, 'payer'),
-    rubrique('lettres', proches.lettres, 'payer'),
     rubrique('a_recevoir', proches.a_recevoir, 'recevoir'),
-    // « Date à compléter » : la vue `sans_date` de l'écran, MOINS les délégations de paiement (elles ont leur propre ligne : une facture n'est comptée qu'une fois). Les totaux à payer et à recevoir restent séparés.
+    // Lettres de change : deux sens, jamais additionnés en un seul chiffre (à payer / à encaisser séparés) ; `total` = la part à payer, comme « dont à payer » de la barre.
+    lettres,
     sansDateRubrique,
   ];
   // Délégation : seules les lignes FOURNISSEUR (même règle que le total de l'écran) ; total NET : un avoir se retire, une ligne client marquée délégation ne compte pas (16/12/2026).
@@ -121,16 +125,16 @@ const echapper = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp
 const montantTexte = (centimes) => (centimes === null ? TEXTE_MONTANT_ABSENT : euros(centimes));
 const MOT_COTE = Object.freeze({ payer: 'à payer', recevoir: 'à encaisser', delegation: 'délégation' });
 /** « Société A, facture F1, prévue le 30/09 » : le côté (à payer, à recevoir) s'écrit quand il n'est pas évident (date à compléter, à recevoir). */
-export const libelleLigne = (l, rubriqueId) => `${l.nom ?? TEXTE_SOCIETE_ABSENTE}${l.numero ? `, facture ${l.numero}` : ''}, ${l.quand}${rubriqueId === 'sans_date' || rubriqueId === 'a_recevoir' ? ` (${MOT_COTE[l.cote]})` : ''}`;
+export const libelleLigne = (l, rubriqueId) => `${l.nom ?? TEXTE_SOCIETE_ABSENTE}${l.numero ? `, facture ${l.numero}` : ''}, ${l.quand}${rubriqueId === 'sans_date' || rubriqueId === 'a_recevoir' || rubriqueId === 'a_encaisser_en_retard' || rubriqueId === 'lettres' ? ` (${MOT_COTE[l.cote]})` : ''}${l.lettre && rubriqueId !== 'lettres' ? ' (lettre de change)' : ''}`;
 export const montantLigne = montantTexte;
 
 /** Le titre d'une rubrique avec son nombre et son total (« En retard : 8 factures, 100 € »). */
 export function enteteRubrique(r) {
   if (r.nb === 0 && r.lignes.length === 0) return r.titre;
   if (r.id === 'sans_date') {
-    const t = [r.totaux.a_payer > 0 ? `à payer ${euros(r.totaux.a_payer)}` : null, r.totaux.a_recevoir > 0 ? `à encaisser ${euros(r.totaux.a_recevoir)}` : null].filter(Boolean).join(', ');
-    return `${r.titre} : ${pluriel(r.nb, 'facture', 'factures')}${t ? ` (${t})` : ''}`;
+    return `${r.titre} : ${pluriel(r.nb, 'facture', 'factures')}, dont à payer ${euros(r.total)}`;
   }
+  if (r.id === 'lettres') return `${r.titre} : ${pluriel(r.nb, 'facture', 'factures')}, à payer ${euros(r.totaux.a_payer)}, à encaisser ${euros(r.totaux.a_recevoir)}`;
   return `${r.titre} : ${pluriel(r.nb, 'facture', 'factures')}, ${euros(r.total)}`;
 }
 /** Les phrases du solde (la Prévision) : « – » et la raison quand aucun solde n'est tapé. */
@@ -165,7 +169,7 @@ const ROUGE = '#b42318';
 
 function htmlDe(c) {
   const bloc = (r) => {
-    const rouge = r.id === 'en_retard' && r.nb > 0;
+    const rouge = (r.id === 'en_retard' || r.id === 'a_encaisser_en_retard') && r.nb > 0;
     const titre = `<div style="font-weight:700;margin:20px 0 6px;color:${rouge ? ROUGE : TEXTE}">${rouge ? '&#9679; ' : ''}${echapper(enteteRubrique(r))}</div>`;
     if (r.lignes.length === 0) return `${titre}<div style="color:${DISCRET};padding:4px 0">${echapper(r.vide)}</div>`;
     const lignes = r.lignes.map((l) => `<tr><td style="padding:6px 0;border-bottom:1px solid ${FILET};color:${TEXTE}">${echapper(libelleLigne(l, r.id))}</td>`

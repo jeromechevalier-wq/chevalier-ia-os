@@ -68,6 +68,8 @@ export const ACTIONS_PAR_LA_PORTE = Object.freeze({
   oublier_refus_suggestion: 'oublier_refus_suggestion',
   // 043 (idée 13) : décider d'une hausse de prix (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
   decider_hausse: 'decider_hausse',
+  // 118 (NG1) : accepter plusieurs hausses d'un coup, tout ou rien (n'existe que par la porte, voir ACTIONS_PORTE_SEULEMENT).
+  accepter_hausses: 'accepter_hausses',
   // 044 (plan C8) : la période de comparaison des prix de l'espace (12 ou 24 mois), réglée depuis l'écran Réglages (n'existe que par la porte).
   regler_periode_achats: 'regler_periode_achats',
   // 058 : quelle lecture des factures (Réglages > Achats, titulaire seul : le serveur refuse les autres ; n'existe que par la porte).
@@ -104,7 +106,7 @@ const CHAMPS_POUR_LA_PORTE = Object.freeze({
 });
 /** Actions qui n'existent QUE par la porte : jamais envoyées au webhook d'une base Supabase (son n8n ne les connaît pas). */
 export const ACTIONS_PORTE_SEULEMENT = Object.freeze(['modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'changer_chantier', 'defaire_groupe', 'creer_fournisseur', 'chercher_entreprise',
-  'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
+  'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'decider_hausse', 'accepter_hausses', 'regler_periode_achats', 'regler_lecture_factures_moteur', 'noter_resultat_decision',
   'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
   'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
   'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',

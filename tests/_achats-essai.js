@@ -51,6 +51,8 @@ export const FONCTIONS = [
   { nom: 'marquer_test_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_test', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'boolean', 'text', 'uuid'] },
   // 043 (idée 13) : décider d'une hausse (rend l'identifiant de la décision) ; le faux pg ne la joue pas : un test la sert par `panne`.
   { nom: 'decider_hausse', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_decision', 'p_date_prix_vu', 'p_prix_vu', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'date', 'numeric', 'text', 'uuid'] },
+  // 118 (NG1) : accepter plusieurs hausses d'un coup (rend { decision_ids, nb }) ; le faux pg ne la joue pas : un test la sert par `baseAvec`.
+  { nom: 'accepter_hausses', ensemble: false, composite: false, vide: false, noms: ['p_hausses', 'p_qui', 'p_qui_id'], modes: [], types: ['jsonb', 'text', 'uuid'] },
   // 048 : noter le résultat d'une négociation.
   { nom: 'noter_resultat_decision', ensemble: false, composite: false, vide: false, noms: ['p_decision_id', 'p_resultat', 'p_prix_obtenu', 'p_date_fin', 'p_note', 'p_qui', 'p_qui_id', 'p_somme_remboursee'], modes: [], types: ['uuid', 'text', 'numeric', 'date', 'text', 'text', 'uuid', 'numeric'] },
   // 052 (« À négocier ») : mettre une ligne à négocier, noter le contact.

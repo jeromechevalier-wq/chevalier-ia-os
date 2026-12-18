@@ -1202,6 +1202,21 @@ try {
     assert.equal(admin('select count(*) from public.decisions_hausses'), avant, 'rien n’est écrit');
     await propre();
   });
+  // ———————————————— 118 (NG1) : accepter plusieurs hausses d'un coup. Le jeu d'essai n'a pas de vraie hausse : on prouve ici les refus de la VRAIE porte devant une vraie base (rien n'est écrit) ;
+  // l'acceptation de 6 articles, le tout ou rien et la trace sont prouvés par outils/base/tests/118_accepter_hausses.sql.
+  await verifier('NG-P8 écran : accepter_hausses : un lot dont un article n’est pas en hausse → 409 pas_en_hausse avec l’article en cause, rien n’est écrit ; liste vide, doublon, clé en trop : 400 ; n8n 403', async () => {
+    const avant = admin('select count(*) from public.decisions_hausses');
+    const h = { article_fournisseur_id: a1.art, date_prix_dernier: '2026-11-20', prix_dernier: 1 };
+    const r = await appel('POST', '/action/accepter_hausses', NAV('lea'), { hausses: [h] });
+    assert.deepEqual([r.statut, r.json.code], [409, 'pas_en_hausse'], JSON.stringify(r.json));
+    assert.deepEqual(r.json.details, { article_fournisseur_id: a1.art }, JSON.stringify(r.json));
+    assert.deepEqual((await appel('POST', '/action/accepter_hausses', NAV('lea'), { hausses: [] })).json.code, 'liste_vide');
+    assert.deepEqual((await appel('POST', '/action/accepter_hausses', NAV('lea'), { hausses: [h, h] })).json.code, 'doublon');
+    assert.equal((await appel('POST', '/action/accepter_hausses', NAV('lea'), { hausses: [{ ...h, p_qui: 'pirate@exemple.fr' }] })).json.code, 'demande_invalide');
+    assert.equal((await appel('POST', '/action/accepter_hausses', N, { hausses: [h] })).statut, 403);
+    assert.equal(admin('select count(*) from public.decisions_hausses'), avant, 'rien n’est écrit');
+    await propre();
+  });
   // ———————————————— 048 (négociation des hausses) : noter le résultat d'une négociation (une personne seulement), lire les 4 vues par la porte
   let ng = null; // la décision « À négocier » (insérée par l'administrateur : aucune hausse réelle dans ce jeu d'essai) et le résultat noté par l'écran
   await verifier('NG-P1 écran : les 4 vues de 048 se lisent par la porte (colonnes nommées) ; la table resultats_decisions jamais en direct', async () => {
@@ -1528,13 +1543,14 @@ try {
       ['oublier_refus_suggestion', { article_fournisseur_id: a1.art, article_reference_id: refV5 }], // + 040
       ['decider_hausse', { article_fournisseur_id: a1.art, decision: 'acceptee', date_prix_dernier: '2026-11-20', prix_dernier: 1 }], // + 043
       ['noter_resultat_decision', { decision_id: ng.decision, resultat: 'obtenu', prix_obtenu: 90 }], // + 048
-      ['noter_appel_fournisseur', { fournisseur_id: a1.art, note: 'Appel par n8n' }], ['noter_contacts_groupes', { decision_ids: [ng.decision] }], ['annuler_contacts_groupes', { decision_ids: [ng.decision] }]]) { // + 079
+      ['noter_appel_fournisseur', { fournisseur_id: a1.art, note: 'Appel par n8n' }], ['noter_contacts_groupes', { decision_ids: [ng.decision] }], ['annuler_contacts_groupes', { decision_ids: [ng.decision] }],
+      ['accepter_hausses', { hausses: [{ article_fournisseur_id: a1.art, date_prix_dernier: '2026-11-20', prix_dernier: 1 }] }]]) { // + 079, 118
       const r = await appel('POST', `/action/${action}`, N, corps);
       assert.deepEqual([r.statut, r.json.code], [403, 'personne_obligatoire'], action);
     }
     assert.equal(facture(a1.f2).split('|')[0], 'a_valider');
     assert.equal(facture(a1.f1).split('|')[0], 'acceptee');
-    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, {})).statut, 403, f);
+    for (const f of ['decider_facture', 'personne_id', 'fermer_voie_n8n', 'rouvrir_voie_n8n', 'defaire_groupe', 'annuler_refus_suggestion', 'marquer_sans_equivalent', 'oublier_refus_suggestion', 'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', 'accepter_hausses']) assert.equal((await appel('POST', `/rest/v1/rpc/${f}`, N, {})).statut, 403, f);
     await propre();
   });
   await verifier('A1-7 voie n8n encore ouverte (023 installée, pas de bascule) : l’ancien PATCH de décision et l’ancien /rpc/rouvrir_facture marchent encore', async () => {

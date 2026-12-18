@@ -58,6 +58,15 @@ export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore inst
 export const MESSAGE_CONTACTS_PAS_INSTALLES = 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.';
 /** 079 : la base de cette maison n'a pas encore « noter un appel » ni « Annuler » un contact. */
 export const MESSAGE_APPEL_PAS_INSTALLE = 'La note d’appel n’est pas encore installée dans la base de cette maison.';
+/** 118 (NG1) : la base de cette maison n'a pas encore « accepter plusieurs hausses d'un coup ». */
+export const MESSAGE_HAUSSES_PAS_INSTALLE = 'Accepter plusieurs hausses d’un coup n’est pas encore installé dans la base de cette maison.';
+/** 118 : le lot a dépassé le délai de la porte (code Postgres 57014) : rien n'est accepté. */
+export const MESSAGE_HAUSSES_TROP_LONG = 'Trop de hausses d’un coup : accepte-les en plusieurs fois.';
+export const MESSAGE_HAUSSES_VIDE = 'Aucune hausse à accepter.';
+export const MESSAGE_HAUSSES_TROP = 'Pas plus de 100 hausses à la fois.';
+export const MESSAGE_HAUSSES_DOUBLON = 'Un article est deux fois dans la liste.';
+/** 118 : le plafond d'un lot (la base refait le même contrôle). */
+export const HAUSSES_LOT_MAX = 100;
 /** 079 (décision de Jérôme du 11/12/2026) : plus de refus noté ; le dernier prix facturé se note s'il ne baisse pas. La base garde « refuse » pour les anciennes données. */
 export const MESSAGE_REFUS_RETIRE = 'Il n’y a plus de refus : note le prix que tu vas payer (le dernier prix facturé s’il ne baisse pas).';
 /** 079 : un appel sans note ni prix. */
@@ -407,6 +416,20 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ article_fournisseur_id: 'uuid', decision: 'decision_hausse', date_prix_dernier: 'date', prix_dernier: 'prix' }),
     args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_decision: d.decision, p_date_prix_vu: d.date_prix_dernier, p_prix_vu: d.prix_dernier }),
   }),
+  // 118 (NG1, spec « fiche fournisseur et négociation » §7) : accepter d'un coup 1 à 100 hausses, tout ou rien, en appelant decider_hausse(…, 'acceptee', …) pour chaque article (la règle
+  // métier reste écrite une seule fois). Une personne seulement (écran ou assistant), jamais n8n. Un lot peut mêler plusieurs fournisseurs. Un article EN NÉGOCIATION accepté par lot voit sa
+  // négociation CLOSE (décision de Jérôme du 18/12/2026, comme l'écran). Les clés sont celles de decider_hausse ; la base reçoit date_prix_vu et prix_vu. Réponse en LISTE BLANCHE (reponseHausses).
+  accepter_hausses: Object.freeze({
+    fonction: 'accepter_hausses', personne: true, rendHausses: true, pasInstalle: MESSAGE_HAUSSES_PAS_INSTALLE,
+    cles: Object.freeze({ hausses: 'hausses' }),
+    controle: (d) => {
+      if (d.hausses.length === 0) return { statut: 400, code: 'liste_vide', message: MESSAGE_HAUSSES_VIDE };
+      if (d.hausses.length > HAUSSES_LOT_MAX) return { statut: 400, code: 'trop_d_articles', message: MESSAGE_HAUSSES_TROP };
+      if (new Set(d.hausses.map((x) => x.article_fournisseur_id.toLowerCase())).size !== d.hausses.length) return { statut: 400, code: 'doublon', message: MESSAGE_HAUSSES_DOUBLON };
+      return null;
+    },
+    args: (d) => ({ p_hausses: d.hausses.map((x) => ({ article_fournisseur_id: x.article_fournisseur_id, date_prix_vu: x.date_prix_dernier, prix_vu: x.prix_dernier })) }),
+  }),
   // 048 (négociation des hausses) : noter le résultat d'une décision « À négocier » : obtenu (prix plus bas que le prix de la décision, date de fin
   // facultative, jamais passée) ou refusé (sans prix ni date). La base copie les prix d'avant, archive l'ancien résultat (historique gardé) et refuse si la
   // décision a changé entre-temps. Une personne seulement (un geste de la personne qui a négocié), jamais n8n. La note : 20 000 caractères au plus.
@@ -652,6 +675,10 @@ const valeurPermise = (sorte, v) => {
     && v.every((x) => objetSimple(x) && Object.keys(x).every((k) => ['ou', 'chantier_id', 'quantite'].includes(k))
       && typeof x.ou === 'string' && DESTINATIONS_PART.includes(x.ou) && valeurPermise('uuid?', x.chantier_id)
       && typeof x.quantite === 'number' && Number.isFinite(x.quantite)));
+  // 118 : les hausses d'un lot : 0 à 200 objets simples exactement { article_fournisseur_id (uuid), date_prix_dernier (date qui existe), prix_dernier (prix) } : la FORME seulement ;
+  // liste vide, plus de 100 et doublon ont leur propre refus (`controle`), la base refait tout.
+  if (sorte === 'hausses') return Array.isArray(v) && v.length <= 200
+    && v.every((x) => objetSimple(x) && Object.keys(x).length === 3 && valeurPermise('uuid', x.article_fournisseur_id) && valeurPermise('date', x.date_prix_dernier) && valeurPermise('prix', x.prix_dernier));
   if (sorte === 'prix_articles?') return v === undefined || v === null || (Array.isArray(v) && v.length <= 200
     && v.every((x) => objetSimple(x) && Object.keys(x).length === 2 && valeurPermise('uuid', x.decision_id) && valeurPermise('prix', x.prix))
     && new Set(v.map((x) => x.decision_id.toLowerCase())).size === v.length);
@@ -678,6 +705,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1)
   'affecter_facture', // 100 (AF1)
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
+  'accepter_hausses', // 118 (NG1)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
 export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
@@ -873,6 +901,18 @@ const DETAILS_PAR_ACTION = Object.freeze({
     prix_change: [409, 'Le prix de la facture a changé depuis l’affichage : recharge la page.'],
   }),
   // 079 (N2) : noter un appel, « message copié » pour plusieurs articles, « Annuler » un contact.
+  // 118 (NG1) : accepter plusieurs hausses d'un coup. Les refus de decider_hausse, au pluriel ; la base rend l'article en cause dans `hint` (rendu en details.article_fournisseur_id).
+  accepter_hausses: Object.freeze({
+    qui_obligatoire: [403, MESSAGE_PERSONNE],
+    prix_change: [409, 'Le prix d’un des articles a changé depuis l’affichage : relis-les.'],
+    pas_en_hausse: [409, 'Le prix d’un des articles n’est plus en hausse sur la période : recharge la page.'],
+    aucun_achat: [409, 'Un des articles n’a aucun achat sur la période : il n’y a pas de prix à accepter. Recharge la page.'],
+    article_introuvable: [404, 'Un des articles n’existe pas (ou plus) : recharge la page.'],
+    liste_vide: [400, MESSAGE_HAUSSES_VIDE],
+    trop_d_articles: [400, MESSAGE_HAUSSES_TROP],
+    doublon: [400, MESSAGE_HAUSSES_DOUBLON],
+    liste_invalide: [400, 'La liste des hausses est mal formée : recharge la page.'],
+  }),
   noter_appel_fournisseur: Object.freeze({
     qui_obligatoire: [403, MESSAGE_PERSONNE],
     fournisseur_introuvable: [404, 'Ce fournisseur n’existe pas (ou plus) : recharge la page.'],
@@ -950,6 +990,8 @@ export function traduireErreurAchats(e, action = null, d = null) {
   }
   if (e instanceof ErreurConnexionBase) return new ErreurPorte(503, 'base_injoignable', MESSAGE_SOUCI);
   const code = typeof e?.code === 'string' ? e.code : '';
+  // 118 : un lot qui dépasse le délai de la porte (57014) : rien n'est accepté, la personne en fait plusieurs.
+  if (code === '57014' && action === 'accepter_hausses') return new ErreurPorte(503, 'trop_long', MESSAGE_HAUSSES_TROP_LONG);
   const cleRefus = actionDuRefus(action, d);
   const propres = cleRefus && Object.hasOwn(DETAILS_PAR_ACTION, cleRefus) ? DETAILS_PAR_ACTION[cleRefus] : {};
   const def = action && Object.hasOwn(DEFINITIONS, action) ? DEFINITIONS[action] : null;
@@ -963,6 +1005,11 @@ export function traduireErreurAchats(e, action = null, d = null) {
     if (detail === 'fournisseur_existe') {
       const [statut, message] = DETAILS_REFUS.fournisseur_existe;
       return new ErreurPorte(statut, detail, message, typeof e.hint === 'string' && UUID.test(e.hint) ? e.hint : null);
+    }
+    // 118 : le refus d'un lot rend l'article en cause (hint de la base) dans `details`, seulement s'il a la forme d'un uuid ; sinon `details` vaut null.
+    if (action === 'accepter_hausses' && Object.hasOwn(propres, detail)) {
+      const [statut, message] = propres[detail];
+      return new ErreurPorte(statut, detail, message, typeof e.hint === 'string' && UUID.test(e.hint) ? { article_fournisseur_id: e.hint.toLowerCase() } : null);
     }
     if (Object.hasOwn(propres, detail)) { const [statut, message] = propres[detail]; return new ErreurPorte(statut, detail, message); }
     if (Object.hasOwn(DETAILS_REFUS, detail)) { const [statut, message] = DETAILS_REFUS[detail]; return new ErreurPorte(statut, detail, message); }
@@ -988,6 +1035,7 @@ export function traduireErreurAchats(e, action = null, d = null) {
 function reponseDe(def, rendu) {
   if (def.rendCorrection) return reponseCorrection(rendu, def.rendCorrection); // M16 : la base rend un objet (jsonb)
   if (def.rendAppel) return reponseAppel(rendu); // 079 : la base rend un objet (jsonb)
+  if (def.rendHausses) return reponseHausses(rendu); // 118
   if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
   if (def.rendRejet) return reponseRejet(rendu); // 113
   if (def.rendAnnulationRejet) return reponseAnnulationRejet(rendu); // 113
@@ -1018,6 +1066,18 @@ export function reponseAppel(rendu) {
     .slice(0, 500)
     .map((a) => ({ decision_id: a.decision_id, ferme: a.ferme, prix: typeof a.prix === 'number' && Number.isFinite(a.prix) ? a.prix : null,
       a_relancer_le: jour(a.a_relancer_le) ? a.a_relancer_le : null }));
+  return r;
+}
+
+/**
+ * 118 : la réponse de « accepter plusieurs hausses » (jsonb de la base) en LISTE BLANCHE : decision_ids (100 uuid au plus, chaque valeur vérifiée) et nb (entier >= 0 : le nombre
+ * d'articles du lot, pas le nombre de lignes écrites). Une valeur mal formée n'est pas rendue (jsonb mal formé : { ok: true, decision_ids: [], nb: 0 }).
+ */
+export function reponseHausses(rendu) {
+  const r = { ok: true, decision_ids: [], nb: 0 };
+  if (!objetSimple(rendu)) return r;
+  if (Array.isArray(rendu.decision_ids)) r.decision_ids = rendu.decision_ids.filter((x) => typeof x === 'string' && UUID.test(x)).slice(0, HAUSSES_LOT_MAX);
+  if (Number.isSafeInteger(rendu.nb) && rendu.nb >= 0) r.nb = rendu.nb;
   return r;
 }
 
@@ -1193,7 +1253,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         }
         const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));

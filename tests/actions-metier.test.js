@@ -200,6 +200,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'marquer_sans_equivalent', // + A75
       'oublier_refus_suggestion', // + 040 (voir R12)
       'decider_hausse', // + 043 (voir H-A1)
+      'accepter_hausses', // + 118 (NG1)
       'regler_periode_achats', // + 044 (plan C8-2, voir C8-12)
       'regler_lecture_factures_moteur', // 058 : le réglage de la lecture des factures
       'noter_resultat_decision', // + 048 (voir NG-A1)

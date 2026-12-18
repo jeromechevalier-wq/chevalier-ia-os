@@ -346,6 +346,7 @@ describe('3 ce que chaque voie peut faire', () => {
     assert.ok(RPC_INTERDITES_N8N.includes('annuler_refus_suggestion'), 'A57 : le retour en arrière est un geste de personne, jamais n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('marquer_sans_equivalent'), 'A75 : « Sans équivalent » est un geste de personne, jamais n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('decider_hausse'), '043 : décider d’une hausse est un geste de personne, jamais n8n');
+    assert.ok(RPC_INTERDITES_N8N.includes('accepter_hausses'), '118 : accepter les N hausses d’un coup est un geste de personne, jamais n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('regler_periode_achats'), '044 : la période des Achats se règle depuis l’écran, jamais par n8n');
     assert.ok(RPC_INTERDITES_N8N.includes('noter_resultat_decision'), '048 : noter le résultat d’une négociation est un geste de personne, jamais n8n');
     for (const f of ['contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne']) assert.ok(RPC_INTERDITES_N8N.includes(f), `S9 (051) : ${f} est un geste de personne, jamais n8n`);
