@@ -91,6 +91,7 @@ export const MESSAGES_AFFECTATION_ASSISTANT = Object.freeze({
   a_change_suite: 'Relis avec lire_affectation_facture_achat, puis recommence ce geste.',
   incertain: 'Ce geste n\'est peut-être pas fait : relis avec lire_affectation_facture_achat.',
   sans_montant: 'Pas de montant lu sur cette ligne.',
+  sans_montant_facture: 'Pas de montant lu sur cette facture.',
   sans_designation: 'Désignation non lue.',
   ordre_illisible: 'Ordre illisible : relis plus tard.',
   endroit_disparu: 'Ce bon ou cette ligne n\'est plus sur la facture : cette réponse ne s\'applique à rien.',
@@ -1137,7 +1138,7 @@ export function creerAssistantAchats({
     const e = await controler(email, 'lire');
     const l = await transaction(e, true, 'lire_affectation', async (lire) => {
       if (!aVue(lire, VUE_AFFECTATION_ENDROITS, 'facture_id') || !aVue(lire, VUE_AFFECTATION_LIGNES, 'facture_id')) return null;
-      const f = await lireUneFacture(lire, factureId, ['id', 'statut', 'chantier_id', 'type_document', 'extraction']);
+      const f = await lireUneFacture(lire, factureId, ['id', 'statut', 'chantier_id', 'extraction']);
       const filtre = [['facture_id', `eq.${f.id}`]];
       const endroits = await lire(VUE_AFFECTATION_ENDROITS, { colonnes: [...COLONNES_AFFECTATION_ENDROITS], filtres: filtre, tri: [...TRI_AFFECTATION_ENDROITS], limite: LIMITE_AFFECTATION_ENDROITS, compter: true });
       const lignes = await lire(VUE_AFFECTATION_LIGNES, { colonnes: [...COLONNES_AFFECTATION_LIGNES], filtres: filtre, tri: [...TRI_AFFECTATION_LIGNES], limite: LIMITE_AFFECTATION_LIGNES, compter: true });
@@ -1148,6 +1149,7 @@ export function creerAssistantAchats({
       note(f.chantier_id);
       for (const x of endroits.lignes) { note(x.chantier_id); for (const p of Array.isArray(x.parts) ? x.parts : []) note(p?.chantier_id); }
       for (const x of lignes.lignes) note(x.chantier_id);
+      // Au plus LIMITE_REFERENTIEL (200) noms : au-delà (cas irréel sur une seule facture), les suivants sortent « Chantier inconnu ».
       const chantiers = ids.size
         ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${[...ids].join(',')})`]], tri: ['id'], limite: LIMITE_REFERENTIEL })).lignes
         : [];
@@ -1175,7 +1177,7 @@ export function creerAssistantAchats({
         reponse: x.reponse,
         ...(x.reponse === 'chantier' ? { chantier: chantierDe(x.chantier_id) } : {}),
         ...(x.reponse === 'categorie' ? { categorie: x.categorie ?? null, categorieMot: motCategorie(x.categorie) } : {}),
-        ...(x.reponse === 'partage' ? { parts: (Array.isArray(x.parts) ? x.parts : []).map((p) => ({ ou: p?.ou ?? null, chantierId: p?.chantier_id ?? null, ...(p?.ou === 'chantier' ? { nom: chantierDe(p?.chantier_id)?.nom ?? null } : {}), quantite: nombreOuNull(p?.quantite) })) } : {}),
+        ...(x.reponse === 'partage' ? { parts: (Array.isArray(x.parts) ? x.parts : []).map((p) => ({ ou: p?.ou ?? null, chantierId: p?.chantier_id ?? null, ...(p?.ou === 'chantier' ? { nom: chantierDe(p?.chantier_id)?.nom ?? null } : {}), quantite: nombreOuNull(p?.quantite), ...(nombreOuNull(p?.quantite) === null ? { quantiteExplication: MOTS_ETAPE.qteAbsente } : {}) })) } : {}),
         origine: x.origine ?? null, ordre,
         ...(ordre === null ? { ordreExplication: MESSAGES_AFFECTATION_ASSISTANT.ordre_illisible } : {}),
         existe: x.endroit_existe !== false,
@@ -1204,15 +1206,16 @@ export function creerAssistantAchats({
         montantHt: montant, ...(montant === null ? { montantHtExplication: MESSAGES_AFFECTATION_ASSISTANT.sans_montant } : {}),
         ou: parts.map((p) => {
           const m = montantRendu(p.part_montant_ht);
-          return { ou: p.ou, ...(p.ou === 'chantier' ? { chantier: chantierDe(p.chantier_id) } : {}), quantite: nombreOuNull(p.part_quantite), montantHt: m, ...(m === null ? { montantHtExplication: MESSAGES_AFFECTATION_ASSISTANT.sans_montant } : {}), vientDe: p.ou_vient_de };
+          return { ou: p.ou, ...(p.ou === 'chantier' ? { chantier: chantierDe(p.chantier_id) } : {}), quantite: nombreOuNull(p.part_quantite), ...(nombreOuNull(p.part_quantite) === null ? { quantiteExplication: MOTS_ETAPE.qteAbsente } : {}), montantHt: m, ...(m === null ? { montantHtExplication: MESSAGES_AFFECTATION_ASSISTANT.sans_montant } : {}), vientDe: p.ou_vient_de };
         }),
         ...(x.partage_a_revoir === true ? { partageARevoir: true, partageARevoirExplication: MOTS_ETAPE.partageARevoir } : {}),
         categorie: x.categorie ?? null, categorieMot: motCategorie(x.categorie), categorieVientDe: x.categorie_vient_de ?? null, categorieUtile: x.categorie_utile !== false,
       };
     });
     const reste = lignes.lignes.find((r) => r.rangee === 'reste' || r.rangee === 'toute_la_facture');
+    const montantReste = reste ? montantRendu(reste.part_montant_ht ?? reste.montant_ht) : null;
     const resteNonReparti = reste ? {
-      sorte: reste.rangee, montantHt: montantRendu(reste.part_montant_ht ?? reste.montant_ht), ou: reste.ou, ...(reste.ou === 'chantier' ? { chantier: chantierDe(reste.chantier_id) } : {}),
+      sorte: reste.rangee, montantHt: montantReste, ...(montantReste === null ? { montantHtExplication: MESSAGES_AFFECTATION_ASSISTANT.sans_montant_facture } : {}), ou: reste.ou, ...(reste.ou === 'chantier' ? { chantier: chantierDe(reste.chantier_id) } : {}),
       vientDe: reste.ou_vient_de, categorie: reste.categorie ?? null, categorieMot: motCategorie(reste.categorie),
     } : null;
     // « Reste : N lignes à choisir », le même décompte que l'écran (affectation-logique.js, resteAChoisir) ; un test de parité le garde.
@@ -1222,7 +1225,7 @@ export function creerAssistantAchats({
     const sansLigne = parLigne.size === 0;
     const phrases = [];
     if (sansLigne) phrases.push(MESSAGES_AFFECTATION_ASSISTANT.facture_vide);
-    phrases.push(nbAChoisir > 0 ? phraseAChoisir(nbAChoisir) : MESSAGES_AFFECTATION_ASSISTANT.tout_choisi);
+    if (nbAChoisir > 0) phrases.push(phraseAChoisir(nbAChoisir)); else if (!incomplet) phrases.push(MESSAGES_AFFECTATION_ASSISTANT.tout_choisi);
     if (incomplet) phrases.push(MESSAGES_AFFECTATION_ASSISTANT.incomplet);
     const modifiable = f.statut !== 'refusee';
     const cadre = f.chantier_id ? chantierDe(f.chantier_id) : null;
@@ -1282,8 +1285,10 @@ export function creerAssistantAchats({
     const partiel = ecrits >= 1 && !tous;
     const nb = (n) => `${n} geste${n > 1 ? 's' : ''} enregistré${n > 1 ? 's' : ''}`;
     const echec = resultats.find((r) => r.phrase);
+    const panne = resultats.some((r) => r.etat === 'incertain');
+    const debut = partiel ? `${nb(ecrits)} avant ${panne ? 'la panne' : 'le refus'} ; les suivants n'ont pas été essayés.` : (panne ? 'Aucun geste confirmé.' : 'Aucun geste enregistré.');
     const message = tous ? `${nb(ecrits)} sur ${gestes.length}. ${MESSAGES_AFFECTATION_ASSISTANT.relis}`
-      : `${partiel ? `${nb(ecrits)} avant le refus ; les suivants n'ont pas été essayés.` : 'Aucun geste enregistré.'} ${echec?.phrase ?? ''} ${MESSAGES_AFFECTATION_ASSISTANT.relis}`.replace(/\s+/g, ' ').trim();
+      : `${debut} ${echec?.phrase ?? ''} ${MESSAGES_AFFECTATION_ASSISTANT.relis}`.replace(/\s+/g, ' ').trim();
     return { ok: tous, partiel, ecrits, resultats, message, avertissement: AVERTISSEMENT };
   }
 

@@ -204,6 +204,10 @@ describe('AF6 lire_affectation_facture_achat', () => {
     assert.equal(r2.resteNonReparti.sorte, 'toute_la_facture');
     assert.ok(r2.message.startsWith(MOTS_ETAPE.vide));
     assert.deepEqual(r2.reste, { ouAChoisir: 1 });
+    // facture sans ligne ni montant lu : le reste non réparti dit pourquoi
+    const d3 = jeu({ factures: [fac(3, { montant_ht: null })], v_affectation_lignes: [{ ...rangee(3, 1), rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: null, part_montant_ht: null }] });
+    const r3 = await lire_affectation_facture_achat.executer(ctx(service({ base: base({ donnees: d3 }) }).s, { factureId: fid(3) }));
+    assert.deepEqual([r3.resteNonReparti.montantHt, r3.resteNonReparti.montantHtExplication], [null, MESSAGES_AFFECTATION_ASSISTANT.sans_montant_facture]);
   });
 
   test('AF6.5 limites et pannes : coupure dite (incomplet), base sans la migration, facture inconnue, e-mail jamais donné par l’assistant, panne sans réponse vide', async () => {
@@ -346,6 +350,10 @@ describe('AF6 affecter_lignes_facture_achat', () => {
     assert.deepEqual(r8.resultats.map((x) => x.etat), ['ecrit', 'incertain', 'pas_tente']);
     assert.equal(r8.resultats[1].phrase, MESSAGES_AFFECTATION_ASSISTANT.incertain);
     assert.equal(r8.partiel, true);
+    assert.match(r8.message, /^1 geste enregistré avant la panne/);
+    const b9 = base({ rpc: () => { throw new Error('connexion perdue : texte interne'); } });
+    const r9 = await affecter_lignes_facture_achat.executer(ctx(service({ base: b9 }).s, trois));
+    assert.match(r9.message, /^Aucun geste confirmé\. Ce geste n'est peut-être pas fait/);
     assert.ok(!JSON.stringify(r8).includes('texte interne'));
   });
 

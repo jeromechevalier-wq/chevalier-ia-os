@@ -645,7 +645,7 @@ describe('C5-3 : l’assistant ajoute une note et change l’unité d’un artic
   const appelsDe = (b, nom) => b.appels.filter((a) => a.nom === nom);
   const NBSP = '\u00a0', FINE = '\u202f';
 
-  test('C5-3.1 les deux outils : juste après marquer_sans_equivalent_achat, avant lire_reglages_ia ; stricts ; profils d’écriture ; annotés en écriture ; 66 outils', () => {
+  test('C5-3.1 les deux outils : juste après marquer_sans_equivalent_achat, avant lire_reglages_ia ; stricts ; profils d’écriture ; annotés en écriture ; 68 outils', () => {
     assert.equal(OUTILS_ACHATS.length, 68); // 66 + 2 = 68 : AF6
     const i = OUTILS_ACHATS.indexOf(marquer_sans_equivalent_achat);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 3), [noter_article_interne_achat, changer_unite_article_interne_achat]);
