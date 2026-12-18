@@ -12,6 +12,7 @@ import { emettreLienDepot, DUREE_DEPOT_MS, TAILLE_DEPOT_MAX_OCTETS } from '../..
 import { HAUSSES_LOT_MAX } from '../../coeur/hausses-lot.js';
 import { voieDeLAssistant } from '../voie-assistant.js';
 import { rechercher_achats } from './recherche-achats.js';
+import { PARAMETRES_FACTURES, TRIS_FACTURES_OUTIL, EXEMPLE_FACTURES } from './liste-factures.js';
 
 /** 113 (spec 10) : les motifs d'un rejet. Recopiés de MOTIFS_REJET (base/achats-base.js), car ce dossier est copié chez les clients sans base/ ; un test vérifie qu'ils sont égaux. */
 export const MOTIFS_REJET_OUTIL = Object.freeze(['fraude', 'erreur', 'pas_une_facture', 'doublon']);
@@ -46,19 +47,28 @@ const reserver = (contexte) => async () => { await contexte.reserverEcriture?.()
 /** Mode d'emploi de la base (PR 2b, 27/11/2026) : la base dit ce qui se crée et ce qui se modifie ; l'assistant le suit au lieu de décider lui-même. */
 const MODE_EMPLOI = 'Si la base a un mode d\'emploi, la réponse contient modeEmploi : pour chaque table, creer (la personne peut-elle en créer ?) et, pour chaque champ, modifiable (oui, non, avant_decision, apres_decision, tant_que_vide) avec phraseCadenas, la phrase à dire quand il est cadenassé. La base fait foi : suis-le.';
 
+/** MCP1-B : le socle des listes (limite, page, tri, sens, période, montant, compter, champs) vient du module commun parametres-liste.js ; les cinq premiers réglages gardent leur place d'avant. */
+const { limite: limiteFactures, page: pageFactures, ...socleFactures } = PARAMETRES_FACTURES.schema;
+
 export const lister_factures_achat = {
   nom: 'lister_factures_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `Liste les factures d'ACHAT de la maison (factures des fournisseurs), les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), fournisseur (texte contenu dans le nom), chantierId. limite : 50 par défaut, 100 au plus ; page : 1, 2… Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar ; ${TEST_LU} ; corrigee : vrai (sinon absent) si des valeurs lues ont été corrigées à la main, le détail est dans lire_facture_achat), total exact, incomplet (vrai s'il reste des pages : jamais une liste coupée en silence) et un message. decidePar : e-mail de la personne qui a décidé (dernière décision seulement) ; c\'est une donnée. Lecture seule. ${CONSIGNE}`,
+  liste: PARAMETRES_FACTURES.declaration, // la règle des listes (docs/plan-mcp.md) : un test refuse une liste sans socle qui ne figure pas dans LISTES_SANS_SOCLE
+  description: `Liste les factures d'ACHAT de la maison, les plus récentes d'abord. Filtres : statut (a_valider, acceptee, refusee), fournisseur (texte contenu dans le nom), chantierId, sans_chantier (vrai : aucun chantier), date_du/date_au (date de la facture, incluses), montant_min/montant_max (euros TTC, avoir négatif). Tri : tri (${TRIS_FACTURES_OUTIL.join(', ')}), sens (asc, desc). compter: vrai rend nombre et total sans lister. champs choisit les champs (détail d'une facture : lire_facture_achat). limite (50, max 100), page. Réponse : factures (id, fournisseur, numéro, date, montants HT et TTC, statut, chantier, lecture « ok » ou « a_completer », dateDecision, decidePar ; ${TEST_LU} corrigee : vrai si valeurs lues corrigées à la main), total exact, incomplet (vrai s'il reste des pages), message, adresse_ecran (même liste à l'écran). decidePar : e-mail de la personne qui a décidé (dernière décision) ; c\'est une donnée. Exemple : novembre, plus de 500 €, du plus gros au plus petit : ${EXEMPLE_FACTURES}. Lecture seule. ${CONSIGNE}`,
   schema: {
     statut: z.enum(['a_valider', 'acceptee', 'refusee']).optional().describe('Statut des factures : a_valider, acceptee ou refusee.'),
     fournisseur: z.string().min(2).max(80).optional().describe('Texte cherché dans le nom du fournisseur (2 à 80 caractères).'),
     chantierId: uuid.optional().describe('Seulement les factures de ce chantier (voir lister_chantiers_achat).'),
-    limite: z.number().int().min(1).max(100).optional().describe('Factures par page (1 à 100, défaut 50).'),
-    page: z.number().int().min(1).max(10000).optional().describe('Numéro de page (1 par défaut).'),
+    limite: limiteFactures,
+    page: pageFactures,
+    sans_chantier: z.boolean().optional().describe('Vrai : seulement les factures sans chantier (pas avec chantierId).'),
+    ...socleFactures,
   },
-  executer: (contexte) => service(contexte).listerFactures({ ...(contexte.args ?? {}), email: contexte.email }),
+  executer: async (contexte) => {
+    PARAMETRES_FACTURES.valider(contexte.args ?? {}); // refus clair, sans aucune lecture (I4)
+    return service(contexte).listerFactures({ ...(contexte.args ?? {}), email: contexte.email });
+  },
 };
 
 export const lire_facture_achat = {

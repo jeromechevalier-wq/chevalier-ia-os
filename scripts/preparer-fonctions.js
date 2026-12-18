@@ -159,6 +159,18 @@ for (const [source, copie] of COPIES_ACHATS) {
 }
 console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js, achats-upload.js, achats-affectation-mots.js, achats-etat-ia.js et achats-historique-facture.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
 
+// MCP1-B (19/12/2026) : l'adresse de l'écran pour l'assistant (`adresse_ecran` de lister_factures_achat) : le MÊME schéma et la MÊME écriture que l'écran (AM3). Deux fichiers, copiés avec leurs imports
+// réécrits (adresse-schema.js : ./logique.js et l'outil commun js/os/etat-adresse.js, qui n'importe rien). Tout autre import est refusé. Pas vers la plateforme clients (functions/src/base/ n'y existe pas).
+const outilAdresse = readFileSync(join(racine, 'js', 'os', 'etat-adresse.js'), 'utf8');
+if (/^import /m.test(outilAdresse)) throw new Error('js/os/etat-adresse.js : ce fichier doit rester sans import (il est copié tel quel dans functions/partage/)');
+writeFileSync(join(destination, 'achats-etat-adresse.js'), outilAdresse);
+const schemaAdresse = readFileSync(join(dossierAchats, 'adresse-schema.js'), 'utf8');
+if (/^import .*from '(?!\.\/logique\.js'|\.\.\/\.\.\/os\/etat-adresse\.js')/m.test(schemaAdresse) || !schemaAdresse.includes("from './logique.js'") || !schemaAdresse.includes("from '../../os/etat-adresse.js'")) {
+  throw new Error('js/modules/achatsfactures/adresse-schema.js : seuls les imports de ./logique.js et ../../os/etat-adresse.js sont attendus');
+}
+writeFileSync(join(destination, 'achats-adresse-schema.js'), schemaAdresse.replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from '../../os/etat-adresse.js'", "from './achats-etat-adresse.js'"));
+console.log('functions/partage/achats-etat-adresse.js et achats-adresse-schema.js mis à jour (copies de js/os/etat-adresse.js et js/modules/achatsfactures/adresse-schema.js, imports réécrits)');
+
 // J5 (07/12/2026) : l'identité attendue du destinataire, même règle à l'écran et pour l'assistant (fichier pur, sans import).
 copyFileSync(join(racine, 'js', 'modules', 'achatscommun', 'identite-destinataire.js'), join(destination, 'achats-identite.js'));
 

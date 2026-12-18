@@ -220,6 +220,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/telecharger-csv.js',
     'js/modules/achatscommun/unite-achat.js',
     'js/modules/achatsfactures/adresse-etat.js',
+    'js/modules/achatsfactures/adresse-schema.js',
     'js/modules/achatsfactures/affectation-donnees.js',
     'js/modules/achatsfactures/affectation-etape.js',
     'js/modules/achatsfactures/affectation-logique.js',

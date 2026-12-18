@@ -41,7 +41,10 @@ import { controlerFacture, alertesAffichees, problemeLecture, sirenDe, tvaUeDe, 
 import { PHRASES_AVERTISSEMENTS, MESSAGE_CORRECTION_PAS_INSTALLEE } from './achats-correction.js';
 import { construireCorps, corpsLiaison, motifValide, alerteNomFournisseur, offreLiaison, MOTIF_MIN, MOTIF_MAX } from '../../partage/achats-decision.js';
 import { chantierAcceptable, phraseChantierFerme, agencesProposables, sirenDeAgence, agenceEffective, verifierChampsAgence, corpsCreationAgence } from '../../partage/achats-agences.js';
-import { normaliser } from '../../partage/achats-logique.js';
+import { normaliser, filtrer as filtrerFactures, trier as trierFactures, centimesSignes, CRITERES_VIDES as CRITERES_VIDES_ECRAN, CRITERES_TRI, TRI_DEFAUT as TRI_DEFAUT_ECRAN, SANS_CHANTIER } from '../../partage/achats-logique.js';
+import { requeteDeValeurs as requeteDeValeursFactures } from '../../partage/achats-adresse-schema.js';
+import { PARAMETRES_FACTURES } from '../mcp/outils/liste-factures.js';
+import { decouperPage, resumer, garderChamps, PLAFOND_LECTURE } from '../mcp/outils/parametres-liste.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
@@ -103,6 +106,9 @@ export const MESSAGES_AFFECTATION_ASSISTANT = Object.freeze({
 });
 const phraseAChoisir = (n) => `${n} ligne${n > 1 ? 's' : ''} à choisir.`;
 const phraseCategoriesAChoisir = (n) => `${n} catégorie${n > 1 ? 's' : ''} à choisir.`; // AF4c
+
+/** Le sens habituel de chaque colonne triée, celui de l'écran (MCP1-B). */
+const SENS_NATUREL_ECRAN = Object.freeze(Object.fromEntries(CRITERES_TRI.map((c) => [c.id, c.sens])));
 
 /** Tailles et plafonds de l'assistant. */
 export const LIMITE_LISTE_DEFAUT = 50;
@@ -734,37 +740,114 @@ export function creerAssistantAchats({
     });
   }
 
-  async function listerFactures({ email, statut, fournisseur, chantierId, limite = LIMITE_LISTE_DEFAUT, page = 1 }) {
-    const e = await controler(email, 'lire');
-    const n = Math.min(Math.max(1, Math.floor(limite)), LIMITE_LISTE_MAX);
-    const decalage = (Math.max(1, Math.floor(page)) - 1) * n;
-    const filtres = [];
-    if (statut) filtres.push(['statut', `eq.${statut}`]);
-    if (fournisseur) filtres.push(['fournisseur', motifContient(fournisseur)]);
-    if (chantierId) filtres.push(['chantier_id', `eq.${chantierId}`]);
-    const { lignes, total, chantiers, tests, etats, etatsIa, rejets } = await transaction(e, true, 'lister_factures', async (lire) => {
-      const r = await lire('factures', { colonnes: COLONNES_LISTE, filtres, tri: ['date_facture.desc.nullslast', 'created_at.desc', 'id'], limite: n, decalage, compter: true });
-      const ids = [...new Set(r.lignes.map((f) => f.chantier_id).filter((id) => UUID.test(String(id ?? ''))))];
-      const ch = ids.length ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'] })).lignes : [];
-      const idsFactures = r.lignes.map((f) => f.id);
-      return { lignes: r.lignes, total: r.total, chantiers: new Map(ch.map((c) => [c.id, c])), tests: await lireTests(lire, idsFactures), etats: await lireEtatsCorrections(lire, idsFactures),
-        etatsIa: await lireEtatsIa(lire, idsFactures), rejets: await lireRejets(lire, idsFactures) };
+  /** La facture telle que la liste la rend (les mêmes champs, les mêmes valeurs qu'avant MCP1-B). */
+  const factureDeListe = (f, { chantiers, tests, etats, etatsIa, rejets }) => ({
+    id: f.id, fournisseur: f.fournisseur ?? null, numero: f.numero ?? null, dateFacture: f.date_facture ?? null, montantHt: f.montant_ht ?? null, montantTtc: f.montant_ttc ?? null,
+    statut: f.statut, etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), typeDocument: f.type_document ?? null,
+    chantier: f.chantier_id ? { id: f.chantier_id, nom: chantiers.get(f.chantier_id)?.nom ?? null } : null,
+    lecture: f.extraction_erreur ? 'a_completer' : 'ok', creeLe: f.created_at ?? null,
+    dateDecision: f.date_decision ?? null, decidePar: f.decide_par ?? null,
+    ...(tests.has(f.id) ? { test: true } : {}), // A64 : seulement quand c'est vrai (une facture de test ne compte dans aucun chiffre)
+    ...(etats.get(f.id)?.lecture_corrigee ? { corrigee: true } : {}), // M16 : le détail est dans lire_facture_achat
+    ...champsRejet(rejets, f.id), // 113 : le motif du rejet et l'original d'un doublon
+  });
+
+  /** MCP1-B (I5) : l'adresse de l'écran des Factures qui montre la même liste, écrite avec le schéma de l'écran (AM3). Rend { adresse, approximation } (approximation : texte ou null). */
+  function adresseEcranFactures(p, nomChantier) {
+    const tri = p.tri ?? TRI_DEFAUT_ECRAN.critere;
+    const reserves = [];
+    let chantiers = [];
+    if (p.sansChantier) chantiers = [SANS_CHANTIER];
+    else if (p.chantierId) { if (nomChantier) chantiers = [nomChantier]; else reserves.push('le chantier demandé n\'a pas de nom connu : l\'adresse ne le filtre pas'); }
+    if (p.fournisseur) reserves.push('le texte « fournisseur » est porté par la recherche de l\'écran (elle cherche aussi dans le numéro et le chantier) : l\'écran peut montrer quelques factures de plus');
+    const requete = requeteDeValeursFactures({
+      tri, sens: p.sens ?? SENS_NATUREL_ECRAN[tri], statuts: p.statut ? [p.statut] : [], fournisseurs: [], chantiers, numero: '', du: p.dateDu ?? '', au: p.dateAu ?? '',
+      montantDe: p.montantMin === null ? '' : String(p.montantMin), montantA: p.montantMax === null ? '' : String(p.montantMax), decideeDu: '', decideeAu: '', controles: '', tests: '', recherche: p.fournisseur ?? '',
     });
-    const factures = lignes.map((f) => ({
-      id: f.id, fournisseur: f.fournisseur ?? null, numero: f.numero ?? null, dateFacture: f.date_facture ?? null, montantHt: f.montant_ht ?? null, montantTtc: f.montant_ttc ?? null,
-      statut: f.statut, etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), typeDocument: f.type_document ?? null,
-      chantier: f.chantier_id ? { id: f.chantier_id, nom: chantiers.get(f.chantier_id)?.nom ?? null } : null,
-      lecture: f.extraction_erreur ? 'a_completer' : 'ok', creeLe: f.created_at ?? null,
-      dateDecision: f.date_decision ?? null, decidePar: f.decide_par ?? null,
-      ...(tests.has(f.id) ? { test: true } : {}), // A64 : seulement quand c'est vrai (une facture de test ne compte dans aucun chiffre)
-      ...(etats.get(f.id)?.lecture_corrigee ? { corrigee: true } : {}), // M16 : le détail est dans lire_facture_achat
-      ...champsRejet(rejets, f.id), // 113 : le motif du rejet et l'original d'un doublon
-    }));
-    const incomplet = decalage + factures.length < total;
-    const message = total === 0 ? 'Aucune facture ne correspond à ces critères.'
-      : incomplet ? `${factures.length} factures rendues sur ${total} : demande la page suivante (page ${Math.floor(decalage / n) + 2}) pour la suite.`
-        : `${total} facture${total > 1 ? 's' : ''}.`;
-    return { factures, total, incomplet, message, avertissement: AVERTISSEMENT };
+    return { adresse: `#/achatsfactures/liste${requete ? `?${requete}` : ''}`, approximation: reserves.length ? reserves.join(' ; ') : null };
+  }
+
+  async function listerFactures({ email, ...reglages }) {
+    const p = PARAMETRES_FACTURES.valider(reglages); // refus clair avant toute lecture (I4)
+    const e = await controler(email, 'lire');
+    const n = p.limite;
+    const decalage = (p.page - 1) * n;
+    const filtres = [];
+    if (p.statut) filtres.push(['statut', `eq.${p.statut}`]);
+    if (p.fournisseur) filtres.push(['fournisseur', motifContient(p.fournisseur)]);
+    if (p.chantierId) filtres.push(['chantier_id', `eq.${p.chantierId}`]);
+    if (p.sansChantier) filtres.push(['chantier_id', 'is.null']);
+    const enrichir = async (lire, lignes) => {
+      const ids = [...new Set(lignes.map((f) => f.chantier_id).filter((id) => UUID.test(String(id ?? ''))))];
+      const ch = ids.length ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'] })).lignes : [];
+      const idsFactures = lignes.map((f) => f.id);
+      return { chantiers: new Map(ch.map((c) => [c.id, c])), tests: await lireTests(lire, idsFactures), etats: await lireEtatsCorrections(lire, idsFactures),
+        etatsIa: await lireEtatsIa(lire, idsFactures), rejets: await lireRejets(lire, idsFactures) };
+    };
+    const reponse = (corps, nomChantier) => {
+      const { adresse, approximation } = adresseEcranFactures(p, nomChantier);
+      return { ...corps, adresse_ecran: adresse, ...(approximation ? { adresse_ecran_etat: `approchée : ${approximation}` } : {}), avertissement: AVERTISSEMENT };
+    };
+
+    if (!p.demandeAvancee) {
+      // Comme avant MCP1-B : une page lue par la base, dans l'ordre d'avant ; seuls s'ajoutent adresse_ecran et le choix des champs.
+      const { lignes, total, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire) => {
+        const r = await lire('factures', { colonnes: COLONNES_LISTE, filtres, tri: ['date_facture.desc.nullslast', 'created_at.desc', 'id'], limite: n, decalage, compter: true });
+        return { lignes: r.lignes, total: r.total, ...(await enrichir(lire, r.lignes)) };
+      });
+      const factures = lignes.map((f) => garderChamps(factureDeListe(f, contexteListe), p.champs));
+      const incomplet = decalage + factures.length < total;
+      const message = total === 0 ? 'Aucune facture ne correspond à ces critères.'
+        : incomplet ? `${factures.length} factures rendues sur ${total} : demande la page suivante (page ${Math.floor(decalage / n) + 2}) pour la suite.`
+          : `${total} facture${total > 1 ? 's' : ''}.`;
+      return reponse({ factures, total, incomplet, message }, p.chantierId ? contexteListe.chantiers.get(p.chantierId)?.nom ?? null : null);
+    }
+
+    // Réglage de tri, de période, de montant ou « compter » : lecture légère de tout ce qui correspond aux filtres de la base (par paquets de 1 000, 10 000 au plus),
+    // puis EXACTEMENT les fonctions de l'écran (filtrer, trier : functions/partage/achats-logique.js), jamais un calcul de plus.
+    const { page: morceau, filtrees, totalBase, tronque, sansDate, sansMontant, nomChantier, ...contexteListe } = await transaction(e, true, 'lister_factures', async (lire) => {
+      const lues = [];
+      let totalBase = 0;
+      for (let debut = 0; ; debut += LIMITE_MAX) {
+        const r = await lire('factures', { colonnes: COLONNES_LISTE, filtres, tri: ['date_facture.desc.nullslast', 'created_at.desc', 'id'], limite: LIMITE_MAX, decalage: debut, compter: debut === 0 });
+        if (debut === 0) totalBase = r.total;
+        lues.push(...r.lignes);
+        if (r.lignes.length < LIMITE_MAX || lues.length >= PLAFOND_LECTURE) break;
+      }
+      const tronque = lues.length < totalBase;
+      const ids = [...new Set(lues.map((f) => f.chantier_id).filter((id) => UUID.test(String(id ?? ''))))];
+      const noms = new Map();
+      for (let i = 0; i < ids.length; i += 200) {
+        for (const c of (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${ids.slice(i, i + 200).join(',')})`]], tri: ['id'] })).lignes) noms.set(c.id, c);
+      }
+      const rattachees = lues.map((f) => ({ ...f, chantiers: f.chantier_id && noms.has(f.chantier_id) ? { nom: noms.get(f.chantier_id).nom } : null }));
+      const criteres = { ...CRITERES_VIDES_ECRAN, du: p.dateDu ?? '', au: p.dateAu ?? '', montantDe: p.montantMin === null ? '' : String(p.montantMin), montantA: p.montantMax === null ? '' : String(p.montantMax) };
+      const critere = p.tri ?? TRI_DEFAUT_ECRAN.critere;
+      const filtrees = trierFactures(filtrerFactures(rattachees, criteres), { critere, sens: p.sens ?? SENS_NATUREL_ECRAN[critere] });
+      const sansDate = p.dateDu || p.dateAu ? rattachees.filter((f) => !f.date_facture).length : 0;
+      const sansMontant = p.montantMin !== null || p.montantMax !== null ? rattachees.filter((f) => f.montant_ttc === null || f.montant_ttc === undefined).length : 0;
+      const page = p.compter ? { lignes: [] } : decouperPage(filtrees, n, p.page);
+      return { page, filtrees, totalBase, tronque, sansDate, sansMontant, nomChantier: p.chantierId ? noms.get(p.chantierId)?.nom ?? null : null, ...(await enrichir(lire, page.lignes)) };
+    });
+    const resume = resumer(filtrees, centimesSignes);
+    const ecartees = [...(sansDate ? [`${sansDate} sans date de facture écartée${sansDate > 1 ? 's' : ''} de la période`] : []), ...(sansMontant ? [`${sansMontant} sans montant écartée${sansMontant > 1 ? 's' : ''} du filtre de montant`] : [])];
+    const dit = (t) => (ecartees.length ? `${t} (${ecartees.join(' ; ')}).` : `${t}.`);
+    const limite = tronque ? ` Lecture limitée aux ${PLAFOND_LECTURE.toLocaleString('fr-FR')} premières factures sur ${totalBase.toLocaleString('fr-FR')} : affine les filtres.` : '';
+    if (p.compter) {
+      const corps = {
+        total: resume.nombre, montantTotal: resume.centimes / 100, incomplet: tronque,
+        message: dit(`${resume.nombre} facture${resume.nombre > 1 ? 's' : ''}, total TTC ${(resume.centimes / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })} (avoirs déduits)`) + limite,
+        ...(sansDate ? { sansDate } : {}), ...(sansMontant ? { sansMontant } : {}),
+      };
+      return reponse(corps, nomChantier);
+    }
+    const factures = morceau.lignes.map((f) => garderChamps(factureDeListe(f, contexteListe), p.champs));
+    const incomplet = morceau.incomplet || tronque;
+    const message = resume.nombre === 0 ? dit('Aucune facture ne correspond à ces critères')
+      : factures.length === 0 ? dit(`Page ${p.page} hors limites : ${resume.nombre} facture${resume.nombre > 1 ? 's' : ''} sur ${Math.ceil(resume.nombre / n)} page${Math.ceil(resume.nombre / n) > 1 ? 's' : ''}`)
+        : morceau.incomplet ? dit(`${factures.length} factures rendues sur ${resume.nombre} : demande la page suivante (page ${morceau.pageSuivante}) pour la suite`)
+          : dit(`${resume.nombre} facture${resume.nombre > 1 ? 's' : ''}`);
+    return reponse({ factures, total: resume.nombre, incomplet, message: message + limite, ...(sansDate ? { sansDate } : {}), ...(sansMontant ? { sansMontant } : {}) }, nomChantier);
   }
 
   async function lireFacture({ email, factureId }) {

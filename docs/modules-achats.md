@@ -50,7 +50,7 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 
 | Outil | Ce qu'il fait | Profils |
 |---|---|---|
-| `lister_factures_achat` | Liste les factures (filtres : statut, fournisseur, chantier ; 50 par page, 100 au plus ; dit s'il reste des pages) | lecture, ecriture, complet |
+| `lister_factures_achat` | Liste les factures (filtres : statut, fournisseur, chantier, `sans_chantier`, période `date_du` / `date_au`, montant `montant_min` / `montant_max` ; tri `tri` / `sens` ; `compter`, `champs` ; 50 par page, 100 au plus ; dit s'il reste des pages ; rend `adresse_ecran`, l'adresse de l'écran des Factures qui montre la même liste) | lecture, ecriture, complet |
 | `rechercher_achats` | La recherche du champ du haut : fournisseurs, factures, chantiers, articles, par nom, numéro ou référence (8 par type, 200 avec `tout`) ; lecture seule (service `functions/src/base/recherche-achats.js`, action de la porte du même nom pour l'écran) | lecture, ecriture, complet |
 | `lire_facture_achat` | Lit une facture : champs, lignes, vérifications, alertes, et un lien vers le PDF valable 10 minutes | lecture, ecriture, complet |
 | `lister_chantiers_achat` | Liste les chantiers (par défaut ceux qui acceptent des factures) | lecture, ecriture, complet |
@@ -605,3 +605,12 @@ Les factures déjà dans « À valider » peuvent être **relues à fond avec le
 - **Une porte par action** : « Accepter les N » appelle la porte `accepter_hausses` (migration 118, `HAUSSES_LOT_MAX` = 25) en UN appel. Le corps est `{ hausses: [{ article_fournisseur_id, date_prix_dernier, prix_dernier }] }` (les mêmes valeurs que « Accepter » d'une hausse seule). Un refus (`prix_change`, `pas_en_hausse`, `aucun_achat`) est dit avec le nom de l'article ; une base sans la migration répond `pas_installe` (« Pas disponible pour l’instant. », bouton grisé).
 - **Fil daté** : une ligne par événement (hausse vue, mise « À négocier », contact, note), deux événements du même jour et du même type sont fusionnés, « ⚠ à relancer » à (dernière nouvelle + 7 jours), la ligne « auj. » dit l'attente ; 6 lignes visibles, les plus anciennes dans « voir les N plus anciennes ».
 - **Tri des hausses à décider** : « Perdu / an » décroissant, à égalité par nom, les hausses sans calcul en bas ; une hausse est « petite » en dessous de 50 € par an (49,99 petite, 50 grosse).
+
+## Factures par l'assistant : liste pilotable (MCP1-B, 19/12/2026)
+
+- **`lister_factures_achat` suit la règle des listes** (`docs/plan-mcp.md`, « Règle des listes ») : `tri` (`date`, `fournisseur`, `montant`, `numero`, `chantier`, `statut`, `decision`) et `sens`, `date_du` / `date_au` (date de la facture, incluses), `montant_min` / `montant_max` (TTC signé : un avoir est négatif), `sans_chantier` (aucun chantier sur la fiche ; refusé avec `chantierId`), `compter` (nombre et total TTC, sans lister), `champs`, `adresse_ecran`. Mêmes noms que l'adresse de l'écran (AM3).
+- **Sans nouveau réglage, la réponse est celle d'avant** (mêmes champs, mêmes valeurs, même ordre) plus le seul champ `adresse_ecran` ; `adresse_ecran_etat` s'ajoute seulement quand l'adresse ne dit pas tout (le texte « fournisseur » devient la recherche de l'écran, qui cherche aussi dans le numéro et le chantier).
+- **Une facture sans date n'entre pas dans une période, une facture sans montant n'entre pas dans un filtre de montant** (comme à l'écran) : elles sont comptées et dites dans `message` (`sansDate`, `sansMontant`). La lecture complète est limitée à 10 000 factures (`incomplet` le dit).
+- **Rien de calculé en plus** : filtre, tri et total passent par les fonctions de l'écran (`functions/partage/achats-logique.js`) ; le schéma de l'adresse est `js/modules/achatsfactures/adresse-schema.js` (sorti de `adresse-etat.js`, copié par `scripts/preparer-fonctions.js`). Ni `anomalie` ni `controles` (statut de contrôle : chantier séparé).
+- **Tri « fournisseur »** : le serveur trie sur le nom lu de la facture (la vue n'a pas le nom court ajouté par l'écran) ; l'ordre peut différer de l'écran quand un nom court existe.
+- **Chez les clients** : absent (les Achats vivent dans la base de la maison ; `mcp/` est copié, pas `base/` ni `partage/achats-*`) ; l'outil y répond « pas branché ».

@@ -477,3 +477,25 @@ Connecteur déjà branché dans l'assistant (ChatGPT et Claude). Ne joins que de
 5. **Cas vide** : dans l'un des deux, sans rien joindre : « Utilise l'outil diagnostiquer_fichiers. » La réponse doit dire qu'aucun fichier n'a été reçu.
 
 Rapporte à Claude les 4 ou 5 phrases telles quelles. Si un assistant répond qu'il ne trouve pas l'outil ou ne sait pas passer le fichier, note-le aussi : c'est une réponse utile.
+
+
+## Règle des listes (MCP1-B, 19/12/2026)
+
+**Règle** : toute liste offerte par le MCP se trie, se filtre et se pagine « d'office », sans jamais couper une liste en silence. Le **socle** est écrit une seule fois dans `functions/src/mcp/outils/parametres-liste.js` (zod seulement, aucun import de `base/`, `partage/` ni `coeur/` : le dossier `mcp/` est copié chez les clients) :
+
+| Réglage | Sens |
+|---|---|
+| `limite`, `page` | taille et numéro de page (le plafond de `limite` est celui de l'outil) |
+| `tri`, `sens` | colonne triée (déclarée par l'outil) et `asc` / `desc` ; `sens` sans `tri` est refusé ; sans `sens`, le sens habituel de la colonne à l'écran |
+| `date_du`, `date_au` | période, bornes incluses, AAAA-MM-JJ réels entre 2000 et 2100, 3 660 jours au plus (seulement si le champ date existe et a un sens) |
+| `montant_min`, `montant_max` | euros, au centime, entre -10 000 000 et 10 000 000 (seulement si le champ montant existe) |
+| `compter` | vrai : seulement le nombre et le total, sans lister (refusé avec `page`, `limite`, `champs`) |
+| `champs` | les champs à rendre (liste légère par défaut, `id` toujours rendu) |
+
+Chaque réponse dit `total`, `incomplet` (et la page suivante dans `message`) et `adresse_ecran` (l'adresse relative de l'écran qui montre la même liste). Une demande invalide est refusée par une erreur qui cite le réglage, la valeur reçue (courte), les valeurs possibles et un exemple (`ErreurParametre`) : jamais de plantage, jamais d'injection (les valeurs voyagent en paramètres).
+
+**Le MCP ne calcule rien de métier** : la période, le montant et le tri passent par les fonctions de l'écran (`filtrer`, `trier` de `js/modules/achatsfactures/logique.js`, copiées dans `functions/partage/`). Ni `anomalie` ni `controles` : le statut de contrôle est un chantier séparé.
+
+**Garde `LISTES_SANS_SOCLE`** (`tests/mcp-achats-liste-pilotable.test.js`, B15) : chaque outil `lister_*` (ou marqué `liste`) déclare sa liste (`liste: PARAMETRES.declaration`) OU figure dans ce tableau écrit en dur. Un nouvel outil de liste hors tableau, sans socle, fait échouer le test ; un outil qui prend le socle sort du tableau. Les autres listes (MCP8) gardent leur ordre et leurs réglages d'aujourd'hui, un outil à la fois.
+
+**Incohérences d'avant, signalées et non corrigées** : plafonds de `limite` variables (50 à 500) ; seuls `lister_factures_achat`, `lister_articles_achat` et `lister_courrier` ont `page` ; `lire_ecarts_lecture` a `du` / `au` (avec `au` exclu) alors que le socle a `date_du` / `date_au` (inclus) ; mélange tiret bas / camelCase dans les réglages.

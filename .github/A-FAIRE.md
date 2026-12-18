@@ -782,3 +782,8 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 
 ## Trésorerie : graphique « plus bas / plus haut » (PR 1210, 16/12/2026)
 - **Dernière facture connue : se fonder sur `repetition_id` (migration)** : aujourd'hui la porte lit `origine = 'repetition'` des lignes ; une colonne tirée de `repetition_id` dans `tresorerie_v_echeances` serait plus sûre (une ligne de répétition modifiée à la main garde son lien).
+
+## Factures par l'assistant : liste pilotable (MCP1-B, 19/12/2026)
+- **`lister_factures_achat` pilotable (`functions/src/mcp/outils/parametres-liste.js`, `liste-factures.js`, service `functions/src/base/assistant-achats.js`, `tests/mcp-achats-liste-pilotable.test.js`) : absent chez les clients**, car les Achats vivent dans la base de la maison (`base/` et `partage/achats-*` ne sont pas copiés ; l'outil y répond « pas branché »). Le socle `parametres-liste.js` est copié avec `mcp/` et attend ses autres listes (MCP1-C `lister_articles_achat`, puis MCP8 : une liste à la fois, en la retirant de `LISTES_SANS_SOCLE`).
+- **À essayer avec ChatGPT et Claude (non vérifié par le codeur)** : l'exemple de la description (novembre, plus de 500 €, du plus gros au plus petit), l'affichage des nouveaux réglages, `adresse_ecran` ouverte sur l'écran (l'origine du site n'est pas dans la réponse : adresse relative seulement), et le comportement sur la vraie base d'un espace (volumes).
+- **Tri « fournisseur » sur le nom court** : la vue serveur n'a que le nom lu ; pour trier exactement comme l'écran, il faudrait joindre les noms courts côté serveur.
