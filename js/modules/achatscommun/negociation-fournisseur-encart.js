@@ -178,7 +178,7 @@ export function creerEncartNegociation({ gestes, vivant = () => true, apresEcrit
     /** Boutons selon les cases : « Copier » et « C'est fait » inactifs sans aucun article coché. */
     const regler = () => {
       const n = cochesDe(o).length;
-      valider.textContent = envoi ? TEXTES_ENCART.envoi : unSeul ? TEXTES_CONTACT.fait : libelleFait(n);
+      valider.textContent = unSeul ? TEXTES_CONTACT.fait : libelleFait(n);
       for (const b of [copier, valider]) {
         b.disabled = envoi || n === 0;
         b.title = n === 0 ? TEXTES_ENCART.aucunCoche : '';

@@ -161,7 +161,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       }).catch((e) => { console.warn('Fiche article : décision non chargée', e?.message); element.replaceChildren(h('p', { class: 'aide', role: 'alert' }, 'La décision sur le prix n’a pas pu être chargée.')); });
     }
     bloc.mettre({ corps: mode === 'fiche' && modele.automatiquesNonLus ? [h('p', { class: 'aide', role: 'alert', dataset: { role: 'automatiques-non-lus' } }, 'Les articles rapprochés automatiquement n’ont pas pu être lus. ',
-      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-automatiques' }, onclick: () => { void charger(true); } }, 'Réessayer')), zoneDecision.element] : zoneDecision.element });
+      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-automatiques' }, onclick: () => charger(true) }, 'Réessayer')), zoneDecision.element] : zoneDecision.element });
     return bloc.element;
   }
   /** « Détail des achats » de tous les fournisseurs de l'article interne : la lettre, la date, la facture (un clic l'ouvre en sous-onglet). */
@@ -364,7 +364,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       remplir(zone, h('div', { class: 'fa-champ-crayon' }, champ,
         h('span', { class: 'groupe-boutons' },
           h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-nom-article' }, onclick: fermer }, 'Annuler'),
-          h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-nom-article' }, onclick: () => { void enregistrer(); } }, 'Enregistrer')),
+          h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-nom-article' }, onclick: () => enregistrer() }, 'Enregistrer')),
         erreur));
       champ.focus(); champ.select();
     }
@@ -400,7 +400,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       let choisie = modele.unite ?? '';
       let occupe = false;
       const fermer = () => { if (occupe) return; ouverte = false; crayonOuvert = null; majCrayons(); lecture(); finEdition(); };
-      const ok = h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-unite' }, onclick: () => { void enregistrer(); } }, 'Enregistrer');
+      const ok = h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-unite' }, onclick: () => enregistrer() }, 'Enregistrer');
       const non = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-unite' }, onclick: fermer }, 'Annuler');
       const touches = (e) => {
         if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); fermer(); }
@@ -546,7 +546,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       remplir(td, h('span', { class: 'fa-champ-crayon fa-contenu-edition', onclick: arret }, h('span', { class: 'fa-contenu-champ' }, champ, modele.unite ? h('span', { class: 'aide' }, ` ${motUnite(modele.unite)}`) : null),
         h('span', { class: 'groupe-boutons' },
           h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-contenu' }, onclick: fermer }, 'Annuler'),
-          h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-contenu' }, onclick: () => { void enregistrer(); } }, 'Enregistrer')),
+          h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-contenu' }, onclick: () => enregistrer() }, 'Enregistrer')),
         erreur));
       champ.focus(); champ.select();
     }
@@ -744,7 +744,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
         h('small', { class: 'aide af-champ-aide', dataset: { role: 'aide-nom-court' } }, AIDE_NOM_COURT), avertissement, erreur,
         h('span', { class: 'groupe-boutons' },
           h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'annuler-nom-court' }, onclick: lecture }, 'Annuler'),
-          h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'enregistrer-nom-court' }, onclick: () => { void enregistrer(); } }, 'Enregistrer'))));
+          h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'enregistrer-nom-court' }, onclick: () => enregistrer() }, 'Enregistrer'))));
       champ.focus();
     }
     lecture();
@@ -823,7 +823,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const infoFactures = iconeInfo(`Les achats de cet article sur les factures acceptées, du plus récent au plus ancien.${ouvrable ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures où il apparaît');
     if (lu.lignes === null) {
       factures.mettre({ info: infoFactures, resume: valeurManquante(BULLES.achatsNonLus, 'Factures'), corps: h('p', { class: 'aide', role: 'status', dataset: { role: 'achats-non-lus' } }, 'Les achats n’ont pas pu être lus. ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer' }, onclick: () => { void charger(true); } }, 'Réessayer')) });
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer' }, onclick: () => charger(true) }, 'Réessayer')) });
     } else if (lignesLu.length === 0) {
       factures.mettre({ info: infoFactures, resume: valeurManquante(BULLES.depense, 'Factures'), corps: h('p', { class: 'aide', dataset: { role: 'aucune-facture-lu' } }, valeurManquante(BULLES.depense, 'Factures'), ' Aucun achat de cet article.') });
     } else {
@@ -865,12 +865,12 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     if (etat === 'chargement') { remplir(corps, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTE_CHARGEMENT_FICHE))); return; }
     if (etat === 'acces') {
       remplir(corps, h('section', { class: 'carte-section', role: 'alert', dataset: { role: 'achats-etat', etat: etatAcces } }, h('p', { class: 'mon-espace-erreur' }, texteAcces(etatAcces)),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(false); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger(false) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
       return;
     }
     if (etat === 'erreur') {
       remplir(corps, h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'mon-espace-erreur' }, icone('triangle-alert', { taille: 18 }), TEXTE_LECTURE_FICHE_IMPOSSIBLE),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(false); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger(false) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
       return;
     }
     if (etat === 'introuvable') {

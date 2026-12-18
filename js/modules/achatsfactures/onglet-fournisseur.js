@@ -163,7 +163,8 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
         h('div', { class: 'sans-fiche-titre' },
           h('span', { class: 'sans-fiche-legende' }, 'Fournisseur'),
           h('p', { class: 'sans-fiche-nom' }, h('b', {}, sansNom ? TITRE_SANS_NOM_LISIBLE : nom), ' ', sansNom ? null : h('span', { class: 'poste-etiquette' }, 'fiche à créer'))),
-        h('div', { class: 'sans-fiche-actions' }, h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'creer-fiche' }, onclick: () => { void creer(); } }, 'Créer la fiche'))),
+        // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
+        h('div', { class: 'sans-fiche-actions' }, h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'creer-fiche' }, onclick: () => creer() }, 'Créer la fiche'))),
       h('p', { class: 'aide' }, sansNom ? [TEXTE_SANS_FICHE_INCONNU, ' Nom lu sur la facture : ', ouManque(null, BULLE_NOM_ILLISIBLE, 'Nom lu sur la facture')] : TEXTE_SANS_FICHE)));
     return arreter;
   }
@@ -206,7 +207,7 @@ export function rendreOngletFournisseur(conteneur, { fournisseurId, factureId = 
       remplir(corpsFiche, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
     } else if (etat.etat === 'erreur') {
       remplir(corpsFiche, blocEtat('alert', 'erreur', h('p', { class: 'mon-espace-erreur' }, TEXTE_FICHE_ILLISIBLE),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-fiche' }, onclick: () => { void lireFiche().then(dessinerFiche); dessinerFiche(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-fiche' }, onclick: () => { const lu = lireFiche().then(dessinerFiche); dessinerFiche(); return lu; } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
     } else {
       remplir(corpsFiche, blocEtat('status', 'vide', h('p', {}, TEXTE_FICHE_INTROUVABLE)));
     }

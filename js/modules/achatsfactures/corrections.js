@@ -146,7 +146,7 @@ export function creerCorrections(page) {
   }
 
   const boutonsSaisie = (enregistrer) => h('div', { class: 'corr-boutons' },
-    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), dataset: { action: 'enregistrer-correction' }, onclick: () => { void enregistrer(); } }, 'Enregistrer'),
+    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), dataset: { action: 'enregistrer-correction' }, onclick: () => enregistrer() }, 'Enregistrer'),
     h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', disabled: page.occupe(), dataset: { action: 'annuler-correction' }, onclick: fermer }, 'Annuler'));
 
   // ---------------------------------------------------------------- en-tête
@@ -421,13 +421,13 @@ export function creerCorrections(page) {
     // La base ne sait pas encore ajouter une ligne : le bouton reste, grisé, et la phrase le dit (on ne le sait qu'après un premier essai).
     const bloque = Boolean(raison) || ajoutIndisponible;
     const ajouter = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: page.occupe(), 'aria-disabled': bloque ? 'true' : null,
-      dataset: { action: 'ajouter-ligne' }, onclick: () => { if (!bloque) void ajouterLigne(); } }, icone('plus', { taille: 14 }), 'Ajouter une ligne');
+      dataset: { action: 'ajouter-ligne' }, onclick: () => (bloque ? undefined : ajouterLigne()) }, icone('plus', { taille: 14 }), 'Ajouter une ligne');
     const avecAjout = ajoutDeLignePossible();
     if (!avecAjout && !lot && !erreurLignes) return null;
     return h('div', { class: 'corr-sous-tableau' },
       lot ? h('p', { class: 'corr-lot', role: 'status', dataset: { role: 'lot' } }, `${lot.nombre} lignes mises à jour · `,
         h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', disabled: page.occupe(), dataset: { action: 'annuler-lot' },
-          onclick: () => { const l = lot; void geste(() => page.gestes().revenirLot(facture().id, l.lotId), (m) => { erreurLignes = m; }, { message: `Modification annulée sur les ${l.nombre} lignes` }); } }, `Annuler pour ces ${lot.nombre} lignes`)) : null,
+          onclick: () => { const l = lot; return geste(() => page.gestes().revenirLot(facture().id, l.lotId), (m) => { erreurLignes = m; }, { message: `Modification annulée sur les ${l.nombre} lignes` }); } }, `Annuler pour ces ${lot.nombre} lignes`)) : null,
       erreurLignes ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'lignes' } }, erreurLignes) : null,
       avecAjout ? h('div', { class: 'corr-ajout' }, ajouter, raison ? iconeInfo(raison, 'Ajouter une ligne') : null) : null,
       edition?.genre === 'rouvrir' && edition.champ === 'ajout' ? blocRouvrir(rejetee() ? PHRASE_ANNULER_REJET_AJOUT : PHRASE_ROUVRIR_AJOUT) : null);

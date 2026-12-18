@@ -98,7 +98,7 @@ export function blocNotesArticle({ refId, surEtat = null, surEdition = null, lir
       if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) gererTouches(e, { enregistrer, annuler });
     });
     const boutonNon = h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'annuler-note' }, onclick: annuler }, 'Annuler');
-    const boutonOk = h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-note' }, onclick: () => { void enregistrer(); } }, 'Ajouter la note');
+    const boutonOk = h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'enregistrer-note' }, onclick: () => enregistrer() }, 'Ajouter la note');
     remplir(crayonZone, crayon());
     remplir(corps, h('div', { class: 'fa-note-edition', dataset: { role: 'note-edition' } }, zone,
       h('div', { class: 'fa-note-pied' }, compteur, h('span', { class: 'aide' }, 'Ctrl + Entrée pour ajouter, Échap pour annuler.'), h('span', { class: 'groupe-boutons' }, boutonNon, boutonOk)),

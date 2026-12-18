@@ -191,11 +191,12 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const boite = champRecherche({ placeholder: 'Rechercher…', libelleAria: `Rechercher dans ${TITRE[onglet]}`, valeur: recherche, surSaisie: (v) => { recherche = v; if (zoneArticles) zoneArticles(); else remplir(zone, lignes()); } });
     const zone = h('div', { class: 'af-liste-zone' });
     const outils = h('div', { class: 'af-volet-outils' }, boite.element,
-      PLUS[onglet] && plus(onglet).montrer ? h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: PLUS[onglet][0] }, onclick: () => (onglet === 'articles' ? void nouvelArticle() : onglet === 'fournisseurs' && peutModifierFiches() ? void nouveauFournisseur() : ouvrirNouveau(null, onglet)) }, icone('plus', { taille: 16 }), PLUS[onglet][1]) : sansPlus(onglet));
+      // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
+      PLUS[onglet] && plus(onglet).montrer ? h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: PLUS[onglet][0] }, onclick: () => (onglet === 'articles' ? nouvelArticle() : onglet === 'fournisseurs' && peutModifierFiches() ? nouveauFournisseur() : ouvrirNouveau(null, onglet)) }, icone('plus', { taille: 16 }), PLUS[onglet][1]) : sansPlus(onglet));
     function lignes() {
       if (e.etat === 'chargement' || e.etat === 'vide') return h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…'));
       if (e.etat === 'erreur') return etatBloc('alert', { etat: 'erreur' }, h('p', { class: 'mon-espace-erreur' }, ERREUR[onglet]),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(onglet, true); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger(onglet, true) }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
       if (e.lignes.length === 0) return etatBloc('status', { etat: 'vide' }, h('p', {}, VIDE_SANS_PLUS[onglet] && !plus(onglet).montrer ? VIDE_SANS_PLUS[onglet] : VIDE[onglet]));
       const visibles = e.lignes.filter((x) => correspond(texteDe(x), recherche));
       if (visibles.length === 0) return etatBloc('status', { etat: 'sans-resultat' }, h('p', {}, 'Rien ne correspond à ta recherche.'));
@@ -225,7 +226,7 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
     const attr = (etat) => ({ etat, liste: quoi });
     if (c.etat === 'chargement' || c.etat === 'vide') return h('div', { class: 'chargement-bloc', role: 'status', dataset: attr('chargement') }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…'));
     if (c.etat === 'erreur') return etatBloc('alert', attr('erreur'), h('p', { class: 'mon-espace-erreur' }, ERREUR[quoi]),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(quoi, true); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger(quoi, true) }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
     if (c.lignes.length === 0) return etatBloc('status', attr('vide'), h('p', {}, VIDE[quoi]));
     const visibles = c.lignes.filter((x) => correspond(texteDe(x, quoi), recherche));
     if (visibles.length === 0) return etatBloc('status', attr('sans-resultat'), h('p', {}, 'Rien ne correspond à ta recherche.'));
@@ -267,12 +268,12 @@ export function creerVolet({ donnees, etatFournisseurs, rechargerFournisseurs, s
 
   /** Une liste gardée après une relecture en échec : un mot, et « Réessayer ». */
   const notePerimee = (quoi) => (quoi !== 'fournisseurs' && cache[quoi]?.perime ? h('p', { class: 'aide af-perime', role: 'status', dataset: { role: 'liste-perimee' } }, NOTE_PERIMEE, ' ',
-    h('button', { type: 'button', class: 'af-lien-mini', dataset: { action: 'reessayer' }, onclick: () => { if (!saisieEnCours()) void charger(quoi, true); } }, 'Réessayer')) : null); // jamais par-dessus une saisie en cours (elle serait jetée)
+    h('button', { type: 'button', class: 'af-lien-mini', dataset: { action: 'reessayer' }, onclick: () => (saisieEnCours() ? undefined : charger(quoi, true)) }, 'Réessayer')) : null); // jamais par-dessus une saisie en cours (elle serait jetée)
   const roue = () => h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, 'Chargement…'));
   const introuvable = (type) => { teteFiche(type); remplir(corps, etatBloc('status', { etat: 'vide' }, h('p', {}, 'Cette fiche est introuvable : elle a peut-être été retirée.'))); };
   /** La fiche ne peut pas être montrée parce que la lecture a échoué (ce n'est PAS « introuvable ») : le message, et « Réessayer ». */
   const ficheIllisible = (type, quoi = type) => { teteFiche(type); remplir(corps, etatBloc('alert', { etat: 'erreur' }, h('p', { class: 'mon-espace-erreur' }, ERREUR[quoi]),
-    h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(quoi, true); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'))); };
+    h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger(quoi, true) }, icone('refresh-cw', { taille: 16 }), 'Réessayer'))); };
 
   /**
    * PR A18 : fiche d'un article de référence. « Modifier » change le NOM seul (même identifiant : les articles déjà liés suivent) ; l'unité de référence est sous cadenas
