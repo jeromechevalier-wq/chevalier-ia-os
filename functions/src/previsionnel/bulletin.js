@@ -111,7 +111,7 @@ function matriculesLus(rangees) {
  */
 export function lireBulletin(pages) {
   const rangees = [];
-  for (const page of pages ?? []) for (const brut of page) { const maj = majuscules(brut); if (maj) rangees.push({ brut, maj }); }
+  (pages ?? []).forEach((page, pi) => page.forEach((brut, ri) => { const maj = majuscules(brut); if (maj) rangees.push({ brut, maj, pos: [pi, ri] }); }));   // `pos` : [page, rangée] dans `pages` (PR 12 : le surlignage retrouve la rangée lue)
   const sortie = { texte: rangees.length > 0, plusieurs: false, mois: null, matricule: null, societe: null, nom: null, brut: null, patronal: null, ambigus: {}, rangees: {}, trouve: { salaire_brut: false, charges_patronales: false } };
   if (!rangees.length) return sortie;
   sortie.mois = moisDeBulletin(rangees);
@@ -127,7 +127,7 @@ export function lireBulletin(pages) {
     if (i === -1) i = trouverRangee(rangees, motifs);
     if (i === -1) continue;
     sortie.trouve[cle] = true;
-    sortie.rangees[cle] = { index: i };
+    sortie.rangees[cle] = { index: i, pos: rangees[i].pos };
     const nombres = nombresDeRangee(texteApres(rangees[i], motifs.filter((re) => re.test(rangees[i].maj))));
     const distincts = [...new Set(nombres)];
     if (distincts.length === 1) sortie[cle === 'salaire_brut' ? 'brut' : 'patronal'] = distincts[0];

@@ -1,5 +1,5 @@
 -- 81 : la base du module Prévisionnel (migration 081). Données INVENTÉES seulement (« Salarié 1 », comptes 6xxxxx / 7xxxxx, montants en euros).
---   4.1  espace_id, sécurité par ligne forcée, registre, mode d'emploi, douze tables, ajout seul sur six, aucun journal automatique ;
+--   4.1  espace_id, sécurité par ligne forcée, registre, mode d'emploi, treize tables, ajout seul sur six, aucun journal automatique ;
 --   4.2  rejouable (la migration est rejouée ici une troisième fois) ; le mode « comme Cloud SQL » rejoue ce même fichier avec un compte sans superutilisateur ;
 --   4.3  un changement complet (qui, quand, mois, ligne, ancienne, nouvelle, par où, origine) ; UPDATE et DELETE refusés ;
 --   4.4  la valeur lue est conservée ; « revenir à la valeur lue » AJOUTE un changement ;
@@ -66,7 +66,7 @@ declare v text; t text;
   v_tables text[] := array['previsionnel_fichiers', 'previsionnel_rubriques', 'previsionnel_lignes', 'previsionnel_mois', 'previsionnel_documents', 'previsionnel_soldes',
                            'previsionnel_valeurs_lues', 'previsionnel_changements', 'previsionnel_confirmations', 'previsionnel_correspondances', 'previsionnel_questions', 'previsionnel_gestes_mois'];
 begin
-  perform pg_temp.egal((select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'previsionnel\_%'), 12, '4.1 : douze tables du module');
+  perform pg_temp.egal((select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' and c.relname like 'previsionnel\_%'), 13, '4.1 : treize tables du module');
   foreach t in array v_tables loop
     perform pg_temp.egal((select c.relrowsecurity and c.relforcerowsecurity from pg_class c where c.oid = ('public.' || t)::regclass), true, '4.1 : sécurité par ligne forcée sur ' || t);
     perform pg_temp.egal((select a.attnotnull from pg_attribute a where a.attrelid = ('public.' || t)::regclass and a.attname = 'espace_id'), true, '4.1 : espace_id obligatoire sur ' || t);
@@ -97,8 +97,8 @@ select public.preparer_espace('espace-a');
 select pg_temp.entrer('espace-a', 'alice-prev@exemple.test');
 do $$
 begin
-  perform pg_temp.egal((select count(*)::int from public.registre_tables where espace_id = 'espace-a' and nom_table like 'previsionnel\_%' and nature = 'source' and archive_le is null), 12, '4.1 : douze tables au registre de l''espace');
-  perform pg_temp.egal((select count(*)::int from public.mode_emploi_objets where espace_id = 'espace-a' and objet like 'previsionnel\_%'), 12, '4.1 : douze objets au mode d''emploi');
+  perform pg_temp.egal((select count(*)::int from public.registre_tables where espace_id = 'espace-a' and nom_table like 'previsionnel\_%' and nature = 'source' and archive_le is null), 13, '4.1 : treize tables au registre de l''espace');
+  perform pg_temp.egal((select count(*)::int from public.mode_emploi_objets where espace_id = 'espace-a' and objet like 'previsionnel\_%'), 13, '4.1 : treize objets au mode d''emploi');
   perform pg_temp.egal((select count(*)::int from public.mode_emploi_champs c where c.espace_id = 'espace-a' and c.objet like 'previsionnel\_%'),
     (select count(*)::int from pg_attribute a join pg_class k on k.oid = a.attrelid where k.relnamespace = 'public'::regnamespace and k.relname like 'previsionnel\_%' and k.relkind = 'r' and a.attnum > 0 and not a.attisdropped),
     '4.1 : une ligne du mode d''emploi par colonne');
@@ -106,7 +106,7 @@ end $$;
 select pg_temp.entrer(public.espace_modele(), 'migration');
 do $$
 begin
-  perform pg_temp.egal((select count(*)::int from public.registre_tables where espace_id = public.espace_modele() and nom_table like 'previsionnel\_%'), 12, '4.1 : douze tables au registre du modèle');
+  perform pg_temp.egal((select count(*)::int from public.registre_tables where espace_id = public.espace_modele() and nom_table like 'previsionnel\_%'), 13, '4.1 : treize tables au registre du modèle');
 end $$;
 select pg_temp.entrer('espace-a', 'alice-prev@exemple.test');
 
@@ -172,7 +172,7 @@ begin
   perform pg_temp.egal(v, 'previsionnel_correspondances, previsionnel_documents, previsionnel_lignes, previsionnel_mois, previsionnel_questions, previsionnel_rubriques',
     '4.3 : update seulement sur six tables');
   perform pg_temp.egal((select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relname like 'previsionnel\_%' and c.relkind = 'r'
-                          and has_table_privilege('porte', c.oid, 'SELECT') and has_table_privilege('porte', c.oid, 'INSERT')), 12, '4.3 : select et insert sur les douze tables');
+                          and has_table_privilege('porte', c.oid, 'SELECT') and has_table_privilege('porte', c.oid, 'INSERT')), 13, '4.3 : select et insert sur les treize tables');
 end $$;
 -- Les triggers d'ajout seul refusent aussi un compte qui passerait la sécurité par ligne (superutilisateur : le mode « comme Cloud SQL » n'a pas ce passe-droit).
 do $$
@@ -601,12 +601,23 @@ reset role;
 select set_config('app.par_ou', '', false);
 -- (b) Le rejeu de 081 referme tout.
 \ir ../migrations/081_previsionnel.sql
+-- Le piège (relecture 12b) : après un rejeu de 007 puis de 081 SANS 125, robot_reflets a un droit de lecture sur previsionnel_reperes (081 ne referme que ses douze tables).
+do $$ begin perform pg_temp.egal(has_table_privilege('robot_reflets', 'public.previsionnel_reperes', 'SELECT'), true, '4.9 : le piège : sans 125 rejouée, robot_reflets garde un droit de lecture sur les repères'); end $$;
+select pg_temp.entrer('espace-a', 'alice-prev@exemple.test');
+set role robot_reflets;
+select set_config('app.par_ou', 'ecran', false);
+do $$ begin perform pg_temp.egal((select count(*)::int from public.previsionnel_reperes), 0, '4.9 : le piège : la sécurité par ligne tient (le robot ne lit aucune ligne)'); end $$;
+select pg_temp.doit_echouer($q$insert into public.previsionnel_reperes (document_id, nature, cle, page, x, y, largeur, hauteur) values (gen_random_uuid(), 'debit', '601000', 1, 0.1, 0.1, 0.1, 0.1)$q$, null);
+reset role;
+select set_config('app.par_ou', '', false);
+-- 125 referme sa propre table : après un rejeu de 007 puis de 081, on rejoue 125 (REGLES.md).
+\ir ../migrations/125_previsionnel_reperes.sql
 select pg_temp.entrer('espace-a', 'alice-prev@exemple.test');
 do $$
 declare v text; t text; r text; f record; v_tables text[];
 begin
   select array_agg(c.relname::text order by c.relname) into v_tables from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'v') and (c.relname like 'previsionnel\_%' or c.relname = 'v_previsionnel_cases');
-  perform pg_temp.egal(array_length(v_tables, 1), 13, '4.9 : douze tables et une vue');
+  perform pg_temp.egal(array_length(v_tables, 1), 14, '4.9 : treize tables et une vue');
   -- Aucun droit, d'aucune sorte (tables et colonnes), pour les quatre autres rôles.
   select string_agg(r2.rolname || ' ' || t2 || ' ' || p.p, ', ') into v
     from unnest(array['robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture']) r2(rolname), unnest(v_tables) t2,
@@ -633,13 +644,13 @@ begin
    where p.pronamespace = 'public'::regnamespace and p.proname like 'liste\_previsionnel\_%'
      and not (has_function_privilege('porte', p.oid, 'EXECUTE') and has_function_privilege('robot_reflets', p.oid, 'EXECUTE'));
   if v is not null then raise exception '4.9 : listes non exécutables par porte et robot_reflets : %', v; end if;
-  perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'liste\_previsionnel\_%'), 13, '4.9 : treize listes fermées');
+  perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'liste\_previsionnel\_%'), 14, '4.9 : quatorze listes fermées');
   -- Les droits de porte après le rejeu : les mêmes qu'avant.
   select string_agg(c.relname || ':' || p.p, ', ') into v from pg_class c cross join (values ('DELETE'), ('TRUNCATE'), ('REFERENCES'), ('TRIGGER')) p(p)
    where c.relname = any (v_tables) and has_table_privilege('porte', c.oid, p.p);
   if v is not null then raise exception '4.9 : porte a des droits en trop : %', v; end if;
   perform pg_temp.egal((select count(*)::int from pg_class c where c.relname = any (v_tables) and c.relkind = 'r' and has_table_privilege('porte', c.oid, 'UPDATE')), 6, '4.9 : update sur six tables');
-  perform pg_temp.egal((select count(*)::int from pg_policy p where p.polrelid::regclass::text like 'previsionnel\_%'), 24, '4.9 : deux règles par table, rien de plus après le rejeu');
+  perform pg_temp.egal((select count(*)::int from pg_policy p where p.polrelid::regclass::text like 'previsionnel\_%'), 26, '4.9 : deux règles par table, rien de plus après le rejeu');
 end $$;
 
 -- (c) Les autres rôles ne lisent rien et ne lancent rien, même en posant « ecran » eux-mêmes.
