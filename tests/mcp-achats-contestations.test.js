@@ -304,6 +304,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'acquitter_ecart_lecture', 'prendre_en_compte_erreur',
       // 112 : l'ordre en bloc « Traitée » par l'assistant (trois outils, Jérôme seul).
       'essayer_ordre_traitee_achat', 'lancer_ordre_traitee_achat', 'annuler_ordre_traitee_achat',
+      // AF6 (18/12/2026) : lire et affecter une facture (deux outils), avant les contacts.
+      'lire_affectation_facture_achat', 'affecter_lignes_facture_achat',
       // 078 (N1) : les contacts d'un fournisseur, ajoutés à la fin.
       'lister_contacts_fournisseur_achat', 'ajouter_contact_fournisseur_achat', 'modifier_contact_fournisseur_achat', 'retirer_contact_fournisseur_achat',
       // 079 (N2) : noter un appel, annuler un contact, ajoutés à la fin.

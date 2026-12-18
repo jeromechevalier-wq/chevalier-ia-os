@@ -57,6 +57,8 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   affectation_hors_fonction: 'Une facture s\'affecte seulement depuis sa fiche.',
   // AF3b (16/12/2026) : la répartition rangée (108) a échoué ; la base refuse le geste avec ce détail.
   repartition_non_rangee: 'L\'affectation n\'a pas pu être enregistrée : la répartition de cette facture est en panne. Réessaie plus tard.',
+  // AF6 (18/12/2026) : l'ancien archivage n'existe plus ; une facture encore marquée archivée ne s'affecte pas (la carte de la correction disait « corrigée »).
+  facture_archivee: 'Cette facture est encore marquée archivée (ancien archivage) : elle ne peut pas être affectée tant que la mise à jour de la base n\'est pas faite.',
   lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : remets-le sur « Comme au-dessus » pour relire.',
 });
 export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'est pas encore installée dans cette base.';

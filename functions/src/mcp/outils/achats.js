@@ -16,6 +16,12 @@ import { rechercher_achats } from './recherche-achats.js';
 /** 113 (spec 10) : les motifs d'un rejet. Recopiés de MOTIFS_REJET (base/achats-base.js), car ce dossier est copié chez les clients sans base/ ; un test vérifie qu'ils sont égaux. */
 export const MOTIFS_REJET_OUTIL = Object.freeze(['fraude', 'erreur', 'pas_une_facture', 'doublon']);
 
+/** AF6 (18/12/2026) : les huit catégories de « Quoi ? » (code, mot). Recopiées de CATEGORIES_AFFECTATION (js/modules/achatsfactures/affectation-mots.js), car ce dossier est copié chez les clients sans base/ ni partage/ ; un test vérifie qu'elles sont égales. */
+export const CATEGORIES_AFFECTATION_OUTIL = Object.freeze([
+  ['materiaux', 'Matériaux'], ['fournitures', 'Fournitures'], ['outils', 'Outils'], ['equipements', 'Équipements'], ['engins', 'Engins'], ['locations', 'Locations'], ['sous_traitants', 'Sous-traitants'], ['autres', 'Autres'],
+].map(([code, mot]) => Object.freeze({ code, mot })));
+const CODES_CATEGORIES_OUTIL = CATEGORIES_AFFECTATION_OUTIL.map((c) => c.code);
+
 export const PROFILS_LECTURE_ACHATS = Object.freeze(['lecture', 'ecriture', 'complet']);
 export const PROFILS_ECRITURE_ACHATS = Object.freeze(['ecriture', 'complet']);
 export const MESSAGE_ACHATS_PAS_BRANCHES = 'Les achats ne sont pas branchés sur ce serveur.';
@@ -348,12 +354,55 @@ export const relier_facture_achat_chantier = {
   nom: 'relier_facture_achat_chantier',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Relie à un chantier une facture d'achat ACCEPTÉE qui n'en a pas. Le chantier doit accepter des factures (en préparation ou en cours, non archivé : lister_chantiers_achat). ${NON_ANNULABLE}`,
+  description: `Relie à un chantier une facture d'achat ACCEPTÉE qui n'en a pas. Le chantier doit accepter des factures (en préparation ou en cours, non archivé : lister_chantiers_achat). Pour affecter par bon de livraison, par ligne, au Stock ou à Aucun chantier, ou donner une catégorie : lire_affectation_facture_achat puis affecter_lignes_facture_achat. ${NON_ANNULABLE}`,
   schema: {
     factureId: uuid.describe('Identifiant de la facture.'),
     chantierId: uuid.describe('Identifiant du chantier (voir lister_chantiers_achat).'),
   },
   executer: (contexte) => service(contexte).relierChantier({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, chantierId: contexte.args.chantierId, reserver: reserver(contexte) }),
+};
+
+/**
+ * AF6 (18/12/2026) : lire et affecter une facture d'achat (« Où ? » les chantiers, le Stock ou aucun chantier ; « Quoi ? » la catégorie), sur toute la facture, un bon de livraison ou une ligne.
+ * La règle est dans la base (fonction affecter_facture) et la porte, la même que l'écran : ces deux outils ne font que lire, appeler la porte et traduire. n8n n'a aucun droit d'écriture ici.
+ */
+export const lire_affectation_facture_achat = {
+  nom: 'lire_affectation_facture_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Lit ce qui est AFFECTÉ sur UNE facture d'achat : pour chaque morceau (toute la facture, un bon de livraison, une ligne), OÙ il va (un chantier, le Stock, Aucun chantier, ou « à choisir ») et QUELLE catégorie. Réponse : facture (id, statut, modifiable : faux pour une facture rejetée, avec pourquoi), chantierCadre (le chantier de la fiche, à recopier en chantierCadreVu pour une réponse « Où » sur toute la facture ; null = le cadre est vide), categories (les huit : code, mot), bons (numero, premiereLigne, derniereLigne ; absent = pas relevés, n'invente aucun numéro), endroits (chaque réponse posée : question, niveau, bonNumero ou ligneId, reponse, chantier, categorie, parts, origine, ordre = À RENVOYER en ordreVu pour la changer, existe : faux = ce bon ou cette ligne n'est plus sur la facture et la réponse ne s'applique à rien, posePar, poseLe, parOu), lignes (chaque ligne : ligneId, position, designation, bonNumero, quantite, montantHt, ou = une entrée par part avec son chantier, sa quantité, son montant et vientDe (ligne, bon, facture, cadre_chantier ou rien), partageARevoir, categorie, categorieMot, categorieVientDe, categorieUtile : faux si toute la ligne reste chez nous, la catégorie n'y a pas de sens), resteNonReparti (la part du montant d'en-tête qui n'est dans aucune ligne), reste.ouAChoisir (le nombre de lignes encore à choisir : le même que l'écran), incomplet (vrai si la liste est coupée : jamais une coupure silencieuse) et un message. Un montant ou une quantité non lus valent null avec une explication à côté : ne mets jamais 0. Base sans l'affectation par ligne : etat « absent » et sa phrase, à redire telle quelle. Lecture seule. ${CONSIGNE}`,
+  schema: { factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).') },
+  executer: (contexte) => service(contexte).lireAffectation({ email: contexte.email, factureId: contexte.args.factureId }),
+};
+
+const gesteAffectation = z.object({
+  question: z.enum(['ou', 'quoi']).describe('« ou » : où va ce morceau (chantier, stock, aucun). « quoi » : quelle catégorie.'),
+  niveau: z.enum(['facture', 'bon', 'ligne']).describe('Où poser la réponse : toute la facture, un bon de livraison (bonNumero) ou une ligne (ligneId).'),
+  bonNumero: z.string().min(1).max(80).optional().describe('Numéro du bon (celui de bons dans lire_affectation_facture_achat), seulement pour niveau « bon ».'),
+  ligneId: uuid.optional().describe('Identifiant de la ligne (ligneId de lire_affectation_facture_achat), seulement pour niveau « ligne ».'),
+  lignePosition: z.number().int().min(1).max(100000).optional().describe('Position de la ligne (simple trace), seulement pour niveau « ligne ».'),
+  reponse: z.enum(['chantier', 'stock', 'aucun', 'partage', 'categorie', 'comme_au_dessus', 'a_choisir']).describe('chantier (avec chantierId), stock, aucun (Aucun chantier), partage (parts, une ligne seulement), categorie (avec categorie), comme_au_dessus (retire le choix propre à ce bon ou cette ligne), a_choisir (toute la facture seulement).'),
+  chantierId: uuid.optional().describe('Le chantier (lister_chantiers_achat), seulement avec reponse « chantier ».'),
+  categorie: z.enum(CODES_CATEGORIES_OUTIL).optional().describe('Le code de la catégorie (categories de lire_affectation_facture_achat), seulement avec reponse « categorie ».'),
+  parts: z.array(z.object({
+    ou: z.enum(['chantier', 'stock', 'aucun']).describe('Où va cette part.'),
+    chantierId: uuid.optional().describe('Le chantier de cette part (seulement avec ou « chantier »).'),
+    quantite: z.number().positive().describe('La quantité de cette part, plus grande que 0.'),
+  }).strict()).min(2).max(20).optional().describe('Le partage d\'une ligne en quantités (2 à 20 parts, total exact de la quantité de la ligne, une seule part par chantier, Stock ou Aucun chantier), seulement avec reponse « partage ».'),
+  ordreVu: z.number().int().min(1).optional().describe('L\'ordre de CET endroit tel que lire_affectation_facture_achat le rend (endroits[].ordre). Absent = rien n\'était posé sur cet endroit.'),
+  chantierCadreVu: uuid.optional().describe('Seulement pour question « ou » et niveau « facture » : le chantierCadre.id lu. Absent = le cadre était vide.'),
+}).strict();
+
+export const affecter_lignes_facture_achat = {
+  nom: 'affecter_lignes_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Affecte une facture d'achat, comme l'écran « Chantiers » de la fiche : un lot de 1 à 20 gestes, joués UN PAR UN dans l'ordre donné, et on s'arrête au premier refus (les suivants ne sont pas essayés : la réponse dit ce qui est écrit, ecrits, et partiel). Deux questions séparées : « Où ? » (question ou : un chantier ouvert, Stock, ou Aucun chantier = ça reste chez nous) et « Quoi ? » (question quoi : une des huit catégories ${CATEGORIES_AFFECTATION_OUTIL.map((c) => `${c.mot} (${c.code})`).join(', ')}). Trois niveaux : toute la facture, un bon de livraison, une ligne. La réponse descend : ce qui est posé sur la facture vaut pour tous ses bons et lignes, sauf là où un choix plus bas a été fait ; ne pose plus bas que pour l'exception. « comme_au_dessus » retire le choix propre à un bon ou une ligne (c'est AUSSI la façon d'annuler) ; « a_choisir » ne se pose que sur toute la facture. Une ligne se partage en quantités (reponse partage, parts : au moins 2, total exact de la quantité de la ligne, une seule part par chantier, Stock ou Aucun chantier) ; il n'existe PAS de partage de toute la facture en pourcentages. Pour chaque geste sur un endroit déjà posé, renvoie ordreVu = l'ordre lu avec lire_affectation_facture_achat (absent = rien n'était posé) ; pour « ou » sur toute la facture, chantierCadreVu = chantierCadre.id lu (absent = cadre vide). Si la base répond « a changé » (code a_change), relis puis recommence ce geste. Une facture rejetée ne s'affecte plus. Une facture dont des lignes ou des bons ont leur propre chantier ou catégorie ne peut plus être relue par l'IA : remets-les sur « comme_au_dessus » pour relire. AVANT d'appeler : lis la facture (lire_affectation_facture_achat), montre à la personne ce qui va changer (l'endroit, la valeur d'avant, la valeur d'après) et demande son accord ; n'invente aucun chantier, aucun bon, aucune quantité ; ne devine jamais une catégorie. Les chantiers fermés (terminés, suspendus, archivés) sont refusés par la base. ${NON_ANNULABLE} ${CONSIGNE}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).'),
+    gestes: z.array(gesteAffectation).min(1).max(20).describe('De 1 à 20 gestes, joués dans l\'ordre ; au plus un geste par endroit et par question dans un même appel.'),
+  },
+  executer: (contexte) => service(contexte).affecterLignes({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId, gestes: contexte.args.gestes, reserver: reserver(contexte) }),
 };
 
 export const creer_agence_achat = {
@@ -992,5 +1041,6 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   noter_article_interne_achat, changer_unite_article_interne_achat, // C5-3 : une note (5 mots au plus) et le changement d'unité d'un article interne
   lire_reglages_ia, lire_ecarts_lecture, changer_cause_ecart_lecture, lire_erreurs_connues, creer_erreur_connue, rattacher_ecart_erreur, noter_correctif_erreur, classer_erreur_sans_suite, rouvrir_erreur, acquitter_ecart_lecture, prendre_en_compte_erreur, // 092 (R-B2) : le registre des erreurs connues (six outils, Jérôme seul) ; 107 (R-C1) : acquitter un écart et prendre en compte une erreur (Jérôme seul) ; 088 (R0) : le réglage de l'IA, LECTURE seulement ; 091 (R-A) : la mesure des écarts de lecture (deux outils) (placé avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   essayer_ordre_traitee_achat, lancer_ordre_traitee_achat, annuler_ordre_traitee_achat, // 112 : l'ordre en bloc « Traitée » par l'assistant (Jérôme seul) ; placés avant les outils de N1 et N2
+  lire_affectation_facture_achat, affecter_lignes_facture_achat, // AF6 (18/12/2026) : lire et affecter les factures (placés avant les outils de N1 et N2 : leurs tests lisent la fin de la liste)
   lister_contacts_fournisseur_achat, ajouter_contact_fournisseur_achat, modifier_contact_fournisseur_achat, retirer_contact_fournisseur_achat, // 078 (N1) : les contacts d'un fournisseur
   noter_appel_negociation_achat, annuler_contact_negociation_achat]; // 079 (N2) : noter un appel, annuler un contact

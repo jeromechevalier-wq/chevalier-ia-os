@@ -136,9 +136,11 @@ test('N11-fiche : chaque article en cours est une ligne « nom · ancien → nou
   d.discussions[1].contacte_le = `${jour(-3)}T09:00:00Z`;
   await poserBase(page, d);
   await ouvrir(page);
-  await expect(ligne(page, 'd-par').locator('[data-role="contacte"]')).toHaveText('pas encore contacté');
-  await expect(ligne(page, 'd-sab').locator('[data-role="contacte"]')).toHaveText('contacté il y a 3 jours');
-  await expect(ligne(page, 'd-sab').locator('[data-role="note-suivi-ligne"]')).toContainText('Rappeler jeudi');
+  // NG3 : l'état de contact se lit sur la ligne « auj. » du fil ; la note est dans « détail » (et dans le fil quand le journal la date).
+  await expect(ligne(page, 'd-par').locator('[data-type="aujourdhui"]')).toContainText('À contacter');
+  await expect(ligne(page, 'd-sab').locator('[data-type="aujourdhui"]')).toContainText('En attente de sa réponse · 3 jours');
+  await ligne(page, 'd-sab').locator('[data-role="voir-detail-article"] summary').click();
+  await expect(ligne(page, 'd-sab').locator('[data-role="note-suivi"]')).toContainText('Rappeler jeudi');
   await ligne(page, 'd-par').locator('[data-role="voir-detail-article"] summary').click();
   await expect(ligne(page, 'd-par').locator('[data-role="ouvrir-facture"]')).toHaveAttribute('href', /achatsfactures\/examiner\/fac-1$/);
   await expect(ligne(page, 'd-par')).toContainText('FA-1042');
@@ -215,7 +217,7 @@ for (const theme of ['sombre', 'clair']) {
     await ouvrir(page);
     await cadre(page).locator('[data-action="contacter-groupe"]').click();
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
-    await expect(ligne(page, 'd-sab').locator('[data-role="note-suivi-ligne"]')).toBeVisible();
+    await expect(ligne(page, 'd-sab').locator('[data-role="fil"]')).toBeVisible(); // NG3 : la note est dans le fil et dans « détail »
     await capturer(page, `N16-fiche-${theme}`);
   });
 }
@@ -242,7 +244,7 @@ test('N18-sans-date-ni-note : « contacté – ⓘ » sans date ; sans facture d
   d.discussions[1].contacte_le = null;
   await poserBase(page, d, { suivi: 'absente' });
   await ouvrir(page);
-  await expect(cadre(page).locator('[data-role="note-suivi-ligne"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="note-suivi"]')).toHaveCount(0); // NG3 : la note ne s'affiche plus sur la ligne (fil et « détail »)
   await expect(ligne(page, 'd-sab').locator('[data-role="ouvrir-facture"]')).toHaveCount(0);
   await capturer(page, 'N18-sans-date-ni-note');
 });
@@ -344,7 +346,8 @@ test('N27-vide : « Aucune négociation terminée chez ce fournisseur. »', asyn
   await poserBase(page);
   await ouvrir(page);
   await expect(cadre(page).locator('[data-role="terminees-vide"]')).toHaveText('Aucune négociation terminée chez ce fournisseur.');
-  await expect(terminees(page)).toHaveCount(0);
+  await expect(terminees(page)).toHaveCount(1); // NG3 : le tiroir « Négociations terminées (0) » est toujours là, la phrase est dedans
+  await expect(terminees(page).locator('summary')).toHaveText('Négociations terminées (0)');
 });
 
 test('N26-correction sans détail lu (v_discussions en panne) : « Changer le prix » n’est pas proposé, « – ⓘ » dit pourquoi, rien n’est effacé', async ({ page }) => {

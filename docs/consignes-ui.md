@@ -525,3 +525,14 @@ Un devis finalisé peut exister sans affaire (PR 1, 07/11). On peut lui en chois
 - Pas de grandes marges vides quand un tableau manque de place.
 
 - **Fin de l'archivage des factures (18/12/2026, décision de Jérôme : « supprime l'archivage de bout en bout »)** : plus de « Archiver / Désarchiver » dans le menu « … » des factures ni sur la fiche, plus de vue « Archives » dans la liste des Factures ni dans les vues enregistrées (une vue enregistrée qui demandait les archivées est ignorée), plus de compteur « archivées ». Une facture n'est jamais cachée à cause de l'archivage. L'archivage des chantiers, devis, projets et négociations reste.
+
+## Cadre des négociations d'un fournisseur (17/12/2026, dessins validés, PR NG3)
+
+- **Un seul cadre pour quatre endroits** : la fiche fournisseur (écran Fournisseurs, panneau et onglet des Factures) et le cadre du Tableau de bord affichent le même écran (`negociation-fournisseur-simple-vue.js`).
+- **Ordre fixe** : deux chiffres (« En jeu dans les négociations en cours » et « En jeu si tu ouvres les autres », dont la somme est l'ancien total « Leurs hausses te coûtent… »), la barre des 4 étapes (Décider, Contacter, Sa réponse, Gagné), la bannière « À faire maintenant » (une seule action : relancer, décider, contacter, noter sa réponse, ou rien), « En négociation (N) » (une ligne de titre et un fil daté par article, une note d'appel, un prix par article, le score « Avant / Il voulait / Tu obtiens »), « À décider (N) · triées par euros perdus sur un an » (tableau ; les hausses de moins de 50 € par an repliées sur une ligne avec « Accepter les N »), puis les tiroirs « Négociations terminées (N) » et « Historique (N) », **toujours présents**, même à (0).
+- **Le cadre n'est plus replié d'office quand il est vide** : la phrase « Aucune hausse à décider ni négociation chez ce fournisseur. » se lit tout de suite.
+- **Rouge dès 5 %** (`ecartFort`), avec un mot pour le lecteur d'écran (« hausse forte : 5 % ou plus ») : la couleur n'est jamais seule.
+- **Donnée manquante** : « – ⓘ » avec la raison (journal illisible, quantité inconnue, statuts non lus) ; la ligne reste toujours.
+- **« Accepter les N »** : une confirmation, UN seul appel de la porte `accepter_hausses` (tout ou rien, 25 articles au plus par appel : au-delà, « Accepter les 25 premières » et les autres restent à décider), un message « N nouveaux prix acceptés. ». Les boutons sont grisés dès le clic.
+- **Le score est un aperçu** : (il voulait − tu obtiens) × quantité d'un an, jamais négatif ; le chiffre définitif est calculé par la base à l'enregistrement (la bulle le dit). Un prix pas plus bas que ce qu'il voulait est accepté (0 € gagné), sans blocage.
+- **Mots interdits** : jamais « refusé », « Terminer » ni « perdu » pour une négociation (« Perdu / an » désigne des euros) ; jamais de prénom ; ordinateur seulement.
