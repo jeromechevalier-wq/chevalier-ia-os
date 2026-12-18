@@ -1,7 +1,7 @@
 // Module Trésorerie (PR 6) : FORMATS, TEXTES et petites fonctions pures de la page « Solde à venir » (ex-onglet « Prévision », renommée le 16/12/2026) et de son graphique par semaine. AUCUNE règle de calcul : le solde calculé, ce qui reste à payer
 // et à recevoir et le cumul par semaine sont calculés dans la base (vues de la migration 082) et rendus par la porte `tresorerie_lire_prevision` ; ici on les écrit et on les dessine.
 // Logique pure : aucun import de réseau, aucune horloge (« aujourd'hui » vient du serveur).
-import { jourMois } from './logique.js';
+import { jourMois, nombreMilliers, eurosTotal } from './logique.js';
 
 export const ACTION_LIRE_PREVISION = 'tresorerie_lire_prevision';
 export const ACTION_SAISIR_SOLDE = 'tresorerie_saisir_solde';
@@ -61,14 +61,14 @@ export const BULLES_PREVISION = Object.freeze({
   sansDate: 'Ces factures n’ont pas de date de paiement : elles sont comptées à payer tout de suite, jamais à encaisser. Ajoute leur date avec « Changer la date ».',
 });
 
-/** Centimes → « 1 234,56 » (valeur absolue, sans « € »). */
-const fmt = (c) => (Math.abs(c) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-/** Euros pleins pour le graphique et les phrases (« 20 000 € », « 10,50 € » : les centimes ne s'écrivent que s'il y en a), avec des espaces simples (le canvas et les lecteurs d'écran les lisent mieux). */
-export const eurosPleins = (c) => `${Math.abs(c) % 100 === 0 ? (Math.abs(c) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 0 }) : fmt(c)} €`.replace(/[\u00a0\u202f]/g, ' ');
-/** Euros arrondis à l'euro, pour le graphique et ses pastilles (« 20 000 € ») : les centimes restent dans les cases et les lignes. */
-export const eurosRonds = (c) => `${Math.round(Math.abs(c) / 100).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} €`.replace(/[\u00a0\u202f]/g, ' ');
+/** Centimes → « 1 234,56 » (valeur absolue, sans « € »), au format du tableau de la Trésorerie (espace insécable U+00A0 des milliers, virgule, deux décimales). */
+const fmt = (c) => nombreMilliers(c);
+/** Euros pour le graphique et les phrases : EXACTEMENT le format du tableau (« 20 000,00 € », U+00A0 des milliers et avant « € »), valeur absolue (le signe s'écrit à part). */
+export const eurosPleins = (c) => eurosTotal(Math.abs(c));
+/** Idem pour le graphique et ses pastilles (même format que le tableau : les centimes s'écrivent, rien n'est arrondi en silence). */
+export const eurosRonds = (c) => eurosTotal(Math.abs(c));
 /** Un solde : le signe « - » seulement s'il est négatif (« 100,00 », « -50,00 »). Rien si le chiffre manque. */
-export const euros = (c) => (Number.isInteger(c) ? `${c < 0 ? '-' : ''}${fmt(c)}` : '');
+export const euros = (c) => (Number.isInteger(c) ? nombreMilliers(c, true) : '');
 /** Une somme à retirer du compte (« -100,00 ») ; zéro s'écrit « 0,00 » sans signe. */
 export const moins = (c) => (Number.isInteger(c) ? (c === 0 ? '0,00' : `-${fmt(c)}`) : '');
 /** Une somme à ajouter au compte (« +100,00 »). */
@@ -437,7 +437,7 @@ export function optionBasHaut(periodes, couleurs, { repere = null, repereRepetit
       markLine: {
         silent: true, symbol: 'none',
         data: [
-          { yAxis: 0, lineStyle: { color: couleurs.texte, type: 'solid', width: 1.5 }, label: { show: true, position: 'end', formatter: '0 €', color: couleurs.texte, fontWeight: 'bold' } },
+          { yAxis: 0, lineStyle: { color: couleurs.texte, type: 'solid', width: 1.5 }, label: { show: true, position: 'end', formatter: eurosTotal(0), color: couleurs.texte, fontWeight: 'bold' } },
           ...traits.map(([d, type, i]) => ({ xAxis: periodes[i].id, lineStyle: { color: couleurs.texte2, type, width: 1 }, label: { show: true, position: 'end', formatter: jourMois(d), color: couleurs.texte, fontWeight: 'bold' } })),
         ],
       },

@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  euros, moins, plus, signe, lireSolde, libelleSemaine, sousBarre, phraseTrou, barres, optionGraphique, descriptionGraphique, titreSemaine, TEXTES_PREVISION, BULLES_PREVISION,
+  eurosPleins, eurosRonds, signeRond, euros, moins, plus, signe, lireSolde, libelleSemaine, sousBarre, phraseTrou, barres, optionGraphique, descriptionGraphique, titreSemaine, TEXTES_PREVISION, BULLES_PREVISION,
   ACTION_LIRE_PREVISION, ACTION_SAISIR_SOLDE,
 } from '../js/modules/tresorerie/logique-prevision.js';
 import { creerDonnees } from '../js/modules/tresorerie/donnees.js';
@@ -16,6 +16,17 @@ const PREV = { solde_calcule: 10000000, semaines: [SEM(0, '2026-12-14', 7000000,
 const COULEURS = { ok: '#00aa00', retard: '#cc0000', texte: '#111111', texte2: '#666666', bordure: '#dddddd' };
 
 describe('T-PR6.20 formats', () => {
+  test('T-PR6.20 une somme s\u2019écrit comme dans le tableau de la Trésorerie : « 1\u00a0000,00\u00a0€ », U+00A0 des milliers et avant « € », jamais U+202F', () => {
+    for (const t of [eurosPleins(100000), eurosRonds(100000), signeRond(100000), euros(100000)]) assert.ok(!/\u202f/.test(t), 'pas d\u2019espace fine');
+    assert.equal(eurosPleins(100000), '1\u00a0000,00\u00a0€');
+    assert.equal(eurosRonds(100000), '1\u00a0000,00\u00a0€');
+    assert.equal(signeRond(-100000), '−1\u00a0000,00\u00a0€');
+    assert.equal(eurosPleins(-1050), '10,50\u00a0€');
+    assert.equal(euros(100000), '1\u00a0000,00');
+    assert.equal(euros(-100000), '-1\u00a0000,00');
+    assert.equal(moins(100000), '-1\u00a0000,00');
+    assert.equal(plus(100000), '+1\u00a0000,00');
+  });
   test('T-PR6.20 euros, moins, plus, signe : le signe est écrit comme dans le tableau, zéro sans signe', () => {
     assert.equal(euros(10000), '100,00');
     assert.equal(euros(-5000), '-50,00');
@@ -32,7 +43,7 @@ describe('T-PR6.20 formats', () => {
     assert.equal(lireSolde('1 250,00'), 125000);
     assert.equal(lireSolde('100'), 10000);
     assert.equal(lireSolde('100,5'), 10050);
-    assert.equal(lireSolde('100.50 €'), 10050);
+    assert.equal(lireSolde('100.50\u00a0€'), 10050);
     assert.equal(lireSolde('-300'), -30000);
     assert.equal(lireSolde('−300,50'), -30050);
     assert.equal(lireSolde('0'), 0);
@@ -53,20 +64,20 @@ describe('T-PR6.21 les barres et les phrases', () => {
     assert.deepEqual(barres(null), []);
   });
   test('T-PR6.21 sous chaque barre : ce qu\'on paie, ce qu\'on encaisse (mot du 16/12/2026), ou « rien de prévu »', () => {
-    assert.equal(sousBarre(SEM(1, '2026-12-21', 5000000, 0, 0)), 'paie 50 000 €');
-    assert.equal(sousBarre(SEM(2, '2026-12-28', 0, 7700000, 0)), 'encaisse 77 000 €');
-    assert.equal(sousBarre(SEM(2, '2026-12-28', 1050, 2000, 0)), 'paie 11 €\nencaisse 20 €');
+    assert.equal(sousBarre(SEM(1, '2026-12-21', 5000000, 0, 0)), 'paie 50\u00a0000,00\u00a0€');
+    assert.equal(sousBarre(SEM(2, '2026-12-28', 0, 7700000, 0)), 'encaisse 77\u00a0000,00\u00a0€');
+    assert.equal(sousBarre(SEM(2, '2026-12-28', 1050, 2000, 0)), 'paie 10,50\u00a0€\nencaisse 20,00\u00a0€');
     assert.equal(sousBarre(SEM(4, '2027-01-11', 0, 0, 0)), 'rien de prévu');
     assert.equal(libelleSemaine(SEM(0, '2026-12-14')), 'Cette semaine');
   });
   test('T-PR6.21 la phrase rouge : la première semaine sous zéro, avec son manque ; rien si tout passe', () => {
-    assert.equal(phraseTrou(PREV), 'Semaine du 21/12 : il manquera 20 000 €.');
+    assert.equal(phraseTrou(PREV), 'Semaine du 21/12 : il manquera 20\u00a0000,00\u00a0€.');
     assert.equal(phraseTrou({ semaines: [SEM(0, '2026-12-14', 0, 0, 0), SEM(1, '2026-12-21', 0, 0, 100)] }), null);
     assert.equal(phraseTrou({ semaines: [] }), null);
     assert.equal(phraseTrou(null), null);
   });
   test('T-PR6.21 la phrase rouge : la semaine en cours, et le nombre d\'autres semaines sous zéro', () => {
-    assert.equal(phraseTrou({ semaines: [SEM(0, '2026-12-14', 0, 0, -1000), SEM(1, '2026-12-21', 0, 0, -2000)] }), 'Cette semaine : il manquera 10 € (1 autre semaine est aussi sous zéro).');
+    assert.equal(phraseTrou({ semaines: [SEM(0, '2026-12-14', 0, 0, -1000), SEM(1, '2026-12-21', 0, 0, -2000)] }), 'Cette semaine : il manquera 10,00\u00a0€ (1 autre semaine est aussi sous zéro).');
     assert.match(phraseTrou({ semaines: [SEM(1, '2026-12-21', 0, 0, -1000), SEM(2, '2026-12-28', 0, 0, -2000), SEM(3, '2027-01-04', 0, 0, -3000)] }), /\(2 autres semaines sont aussi sous zéro\)\.$/);
   });
   test('T-PR6.21 les titres de détail', () => {
@@ -84,8 +95,8 @@ describe('T-PR6.22 l\'option du graphique', () => {
     assert.deepEqual(d.map((x) => x.itemStyle.color), ['#00aa00', '#00aa00', '#cc0000', '#00aa00', '#00aa00']);
     assert.equal(d[2].label.position, 'bottom');
     assert.equal(d[0].label.position, 'top');
-    assert.equal(o.series[0].label.formatter({ value: -20000 }), '−20 000 €');
-    assert.match(o.series[0].label.formatter({ value: 100000 }), /^100 000 €$/);
+    assert.equal(o.series[0].label.formatter({ value: -20000 }), '−20\u00a0000,00\u00a0€');
+    assert.match(o.series[0].label.formatter({ value: 100000 }), /^100\u00a0000,00\u00a0€$/);
   });
   test('T-PR6.22 la ligne du zéro est tracée à part et l\'axe des semaines reste en bas (les noms ne touchent pas une barre rouge)', () => {
     assert.equal(o.xAxis.axisLine.onZero, false);
@@ -104,7 +115,7 @@ describe('T-PR6.22 l\'option du graphique', () => {
   test('T-PR6.22 le nom de chaque semaine et sa ligne « paie / encaisse » sont sur l\'axe', () => {
     const f = o.xAxis.axisLabel.formatter;
     assert.equal(f('aujourdhui'), 'Aujourd’hui');
-    assert.equal(f('semaine-1'), 'Sem. du 21/12\npaie 50 000 €');
+    assert.equal(f('semaine-1'), 'Sem. du 21/12\npaie 50\u00a0000,00\u00a0€');
   });
   test('T-PR6.22 aucune couleur écrite en dur dans le code de l\'écran ni de la logique : elles sont lues dans le thème', () => {
     for (const f of ['logique-prevision.js', 'ecran-prevision.js']) {
@@ -114,7 +125,7 @@ describe('T-PR6.22 l\'option du graphique', () => {
     }
   });
   test('T-PR6.22 le graphique se lit aussi à voix haute : une phrase avec chaque barre', () => {
-    assert.equal(descriptionGraphique(liste), 'Ce qui restera sur le compte : Aujourd’hui 100 000 €, Cette semaine 30 000 €, Sem. du 21/12 moins 20 000 €, Sem. du 28/12 57 000 €, Sem. du 04/01 42 000 €.');
+    assert.equal(descriptionGraphique(liste), 'Ce qui restera sur le compte : Aujourd’hui 100\u00a0000,00\u00a0€, Cette semaine 30\u00a0000,00\u00a0€, Sem. du 21/12 moins 20\u00a0000,00\u00a0€, Sem. du 28/12 57\u00a0000,00\u00a0€, Sem. du 04/01 42\u00a0000,00\u00a0€.');
   });
 });
 
@@ -147,7 +158,7 @@ import {
 } from '../js/modules/tresorerie/logique-prevision.js';
 
 const M = (id, date, montant, repetition = false) => ({ id, date, montant, repetition });
-/** Le jeu du dessin : 100 000 € aujourd'hui (16/12) ; −90 000 € le 18/12 (il reste 10 000 € le matin du 22/12) ; le 22/12 : −30 000 € (Société B) et +15 000 € (Société E) ; puis des factures
+/** Le jeu du dessin : 100 000,00 € aujourd'hui (16/12) ; −90 000,00 € le 18/12 (il reste 10 000,00 € le matin du 22/12) ; le 22/12 : −30 000,00 € (Société B) et +15 000,00 € (Société E) ; puis des factures
  * jusqu'au 15/01 et un loyer qui revient chaque mois. */
 const JEU = () => ({
   aujourdhui: '2026-12-16', fin_mois: '2026-12-31', solde_calcule: 10000000,
@@ -179,20 +190,20 @@ describe('G graphique « plus bas / plus haut »', () => {
     const o = optionBasHaut([s], COUL);
     const serie = o.series[0];
     assert.equal(serie.type, 'custom');
-    assert.equal(serie.markLine.data[0].yAxis, 0, 'la ligne 0 € est marquée');
-    assert.equal(serie.markLine.data[0].label.formatter, '0 €');
+    assert.equal(serie.markLine.data[0].yAxis, 0, 'la ligne 0,00 € est marquée');
+    assert.equal(serie.markLine.data[0].label.formatter, '0,00\u00a0€');
     const api = { value: (k) => serie.data[0].value[k], coord: ([, v]) => [100, v === 0 ? 0 : -v], size: () => [40, 0] };
     const dessin = serie.renderItem({}, api).children;
     const rects = dessin.filter((d) => d.type === 'rect');
     assert.deepEqual(rects.map((r) => r.style.fill), [COUL.ok, COUL.retard], 'vert au-dessus, rouge dessous');
     const verte = rects[0].shape; const rouge = rects[1].shape;
-    assert.deepEqual([verte.y, verte.y + verte.height], [-25000, 0], 'verte de 0 € à 25 000 €');
-    assert.deepEqual([rouge.y, rouge.y + rouge.height], [0, 20000], 'rouge de −20 000 € à 0 €');
+    assert.deepEqual([verte.y, verte.y + verte.height], [-25000, 0], 'verte de 0,00\u00a0€ à 25\u00a0000,00\u00a0€');
+    assert.deepEqual([rouge.y, rouge.y + rouge.height], [0, 20000], 'rouge de −20\u00a0000,00\u00a0€ à 0,00\u00a0€');
     const traits = dessin.filter((d) => d.type === 'line');
     assert.equal(traits.length, 2);
-    assert.ok(traits[0].shape.x2 <= rects[0].shape.x && traits[0].shape.y1 === -10000, 'petit trait à gauche : 10 000 € (début)');
-    assert.ok(traits[1].shape.x1 >= rects[0].shape.x + rects[0].shape.width && traits[1].shape.y1 === 5000, 'petit trait à droite : −5 000 € (fin)');
-    assert.ok(dessin.some((d) => d.type === 'text' && /plus bas −20 000 € \(le 22\/12\)/.test(n(d.style.text))), 'le mot accompagne le rouge');
+    assert.ok(traits[0].shape.x2 <= rects[0].shape.x && traits[0].shape.y1 === -10000, 'petit trait à gauche : 10\u00a0000,00\u00a0€ (début)');
+    assert.ok(traits[1].shape.x1 >= rects[0].shape.x + rects[0].shape.width && traits[1].shape.y1 === 5000, 'petit trait à droite : −5\u00a0000,00\u00a0€ (fin)');
+    assert.ok(dessin.some((d) => d.type === 'text' && /plus bas −20 000,00 € \(le 22\/12\)/.test(n(d.style.text))), 'le mot accompagne le rouge');
   });
   test('G3 l’exemple du dessin : matin 10 000 €, paiement −30 000 €, encaissement +15 000 € → plus bas −20 000 €, plus haut 25 000 €, fin du jour −5 000 €', () => {
     const j = JOURS().find((d) => d.jour === '2026-12-22');
@@ -219,21 +230,21 @@ describe('G graphique « plus bas / plus haut »', () => {
   });
   test('G4 la bulle : « date · plus bas X · fin Y », puis les paiements et les encaissements avec le vrai nom, 3 au plus par sorte, puis « + N autres »', () => {
     const j = regrouper(JOURS(), 'jour').find((p) => p.debut === '2026-12-22');
-    assert.deepEqual(lignesBulle(j, JEU().lignes).map((l) => n(l.texte)), ['22/12 · plus bas −20 000 € · fin −5 000 €', 'Paiements :', 'Société B · FA-202 · −30 000 €', 'Encaissements :', 'Société E · FC-77 · +15 000 €']);
+    assert.deepEqual(lignesBulle(j, JEU().lignes).map((l) => n(l.texte)), ['22/12 · plus bas −20 000,00 € · fin −5 000,00 €', 'Paiements :', 'Société B · FA-202 · −30 000,00 €', 'Encaissements :', 'Société E · FC-77 · +15 000,00 €']);
     const lignes = Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((x, i) => [x, { nom: `Société ${x.toUpperCase()}`, numero: null, montant: -(i + 1) * 100 }]));
     const p = { taille: 'semaine', rang: 1, nom: 'Semaine du 21/12', debut: '2026-12-21', bas: -1500, soir: -1500, payer_ids: ['a', 'b', 'c', 'd', 'e'], recevoir_ids: [] };
-    assert.deepEqual(lignesBulle(p, lignes).map((l) => n(l.texte)), ['Semaine du 21/12 · plus bas −15 € · fin −15 €', 'Paiements :', 'Société E · −5 €', 'Société D · −4 €', 'Société C · −3 €', '+ 2 autres']);
+    assert.deepEqual(lignesBulle(p, lignes).map((l) => n(l.texte)), ['Semaine du 21/12 · plus bas −15,00 € · fin −15,00 €', 'Paiements :', 'Société E · −5,00 €', 'Société D · −4,00 €', 'Société C · −3,00 €', '+ 2 autres']);
   });
   test('G5 la phrase rouge suit la taille des barres ; rien si le compte ne passe jamais sous zéro', () => {
-    assert.equal(n(phraseAlerte(regrouper(JOURS(), 'jour'))), 'Le 22/12 : le compte passe à −20 000 €');
-    assert.equal(n(phraseAlerte(regrouper(JOURS(), 'semaine'))), 'Semaine du 21/12 : le compte passe à −20 000 €');
-    assert.equal(n(phraseAlerte(regrouper(JOURS(), 'mois'))), 'Décembre : le compte passe à −20 000 €');
+    assert.equal(n(phraseAlerte(regrouper(JOURS(), 'jour'))), 'Le 22/12 : le compte passe à −20 000,00 €');
+    assert.equal(n(phraseAlerte(regrouper(JOURS(), 'semaine'))), 'Semaine du 21/12 : le compte passe à −20 000,00 €');
+    assert.equal(n(phraseAlerte(regrouper(JOURS(), 'mois'))), 'Décembre : le compte passe à −20 000,00 €');
     assert.equal(phraseAlerte(regrouper(calculerJours({ ...JEU(), solde_calcule: 99000000 }), 'semaine')), null);
   });
   test('G6 case « Fin du mois » : « ⚠ passe à −20 000 € le 22/12 » si le plus bas passe sous zéro avant la fin du mois ; sinon rien (« ça passe »)', () => {
     const c = creuxDuMois(JOURS(), '2026-12-31');
     assert.deepEqual(c, { montant: -2000000, jour: '2026-12-22' });
-    assert.equal(n(texteCreux(c)), '⚠ passe à −20 000 € le 22/12');
+    assert.equal(n(texteCreux(c)), '⚠ passe à −20 000,00 € le 22/12');
     assert.equal(creuxDuMois(calculerJours({ ...JEU(), solde_calcule: 99000000 }), '2026-12-31'), null);
     const tard = calculerJours({ aujourdhui: '2026-12-16', solde_calcule: 1000, mouvements: [M('x', '2027-01-05', -5000)] });
     assert.equal(creuxDuMois(tard, '2026-12-31'), null, 'un creux du mois suivant ne compte pas pour ce mois');
@@ -261,7 +272,7 @@ describe('G graphique « plus bas / plus haut »', () => {
     assert.equal(titrePeriode(s1), 'Factures de la semaine du 21/12');
     assert.equal(titrePeriode(regrouper(JOURS(), 'jour')[6]), 'Factures du 22/12');
     assert.equal(titrePeriode(regrouper(JOURS(), 'mois')[1]), 'Factures de janvier');
-    assert.match(n(descriptionBasHaut([s1])), /^Le solde, du plus bas au plus haut : Semaine du 21\/12, de −20 000 € à 25 000 €, fin −5 000 €\.$/);
+    assert.match(n(descriptionBasHaut([s1])), /^Le solde, du plus bas au plus haut : Semaine du 21\/12, de −20 000,00 € à 25 000,00 €, fin −5 000,00 €\.$/);
   });
 });
 
@@ -290,7 +301,7 @@ describe('G relecture Fable du 16/12 (PR 1210)', () => {
     assert.deepEqual(placerBulle({ x: 300, large: 20, haut: 150, zero: 200 }, [0, 0], taille), [200, 62]);
     const [x, y] = placerBulle({ x: 300, large: 20, haut: 40, zero: 200 }, [0, 0], taille);
     assert.equal(x, 320);
-    assert.ok(y + 80 <= 200, 'au-dessus de la ligne 0 €');
+    assert.ok(y + 80 <= 200, 'au-dessus de la ligne 0,00\u00a0€');
     assert.equal(placerBulle({ x: 700, large: 20, haut: 40, zero: 200 }, [0, 0], taille)[0], 480, 'trop près du bord droit : à gauche');
     assert.deepEqual(placerBulle({ x: 100, large: 10, haut: 150, zero: 200 }, [0, 0], taille, 84), [84, 62], 'jamais sur les montants de l’axe');
   });

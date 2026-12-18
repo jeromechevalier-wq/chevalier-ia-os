@@ -16,14 +16,14 @@ const bloc = (page) => page.locator('.menu .menu-groupe[data-bloc="tresorerie"]'
 const n = (texte) => String(texte).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
 
 const SAISIE = (montant = 10000000) => ({ montant, date: '2026-12-08', saisi_jour: '2026-12-08' });
-/** Le jeu du dessin 4 de la PR 6 (100 € partout). */
+/** Le jeu du dessin 4 de la PR 6 (100,00 € partout). */
 const JEU_4 = () => [
   ligne({ nom: 'Société A', numero: 'F-1', montant_signe: -10000, date_echeance: '2026-12-05', date_saisie: '2026-12-05', regle_le: '2026-12-10' }),
   ligne({ nom: 'Société E', sens: 'client', numero: 'FC-1', montant_signe: 10000, date_echeance: '2026-12-06', date_saisie: '2026-12-06', regle_le: '2026-12-11' }),
   ligne({ nom: 'Société B', numero: 'F-2', montant_signe: -10000, date_echeance: '2026-12-28', date_saisie: '2026-12-28' }),
   ligne({ nom: 'Société F', sens: 'client', numero: 'FC-2', montant_signe: 10000, date_echeance: '2026-12-29', date_saisie: '2026-12-29' }),
 ];
-/** Le jeu du dessin 7 de la PR 6 : 100 000 € sur le compte, une semaine sous zéro (la semaine du 21/12). */
+/** Le jeu du dessin 7 de la PR 6 : 100 000,00 € sur le compte, une semaine sous zéro (la semaine du 21/12). */
 const JEU_7 = () => [
   ligne({ nom: 'Société B', numero: 'F-10', montant_signe: -2000000, date_echeance: '2026-12-02', date_saisie: '2026-12-02' }),
   ligne({ nom: 'Société C', numero: 'F-11', montant_signe: -5000000, date_echeance: '2026-12-18', date_saisie: '2026-12-18' }),
@@ -130,9 +130,9 @@ test('A6 « Solde à venir » : bande du solde en haut, 3 tuiles, alerte et grap
   const mot = (c) => (c < 0 ? 'manque' : 'ça passe');
   expect((await zone(page).locator('[data-tuile]').allInnerTexts()).map((t) => n(t).split(' Clic')[0])).toEqual([
     // « Fin du mois » : le mois finit à 57 000 € mais le compte passe à −20 000 € le 22/12 : la pastille orange le dit (graphique « plus bas / plus haut », G6).
-    n(`Solde aujourd’hui ${mot(prev.solde_calcule)} ${eur(prev.solde_calcule)}`), n(`Encore à payer d’ici fin du mois ${eur(-prev.a_payer_fin_mois)}`), n(`Fin du mois ⚠ passe à −20 000 € le 22/12 ${eur(prev.va_rester)}`)]);
+    n(`Solde aujourd’hui ${mot(prev.solde_calcule)} ${eur(prev.solde_calcule)}`), n(`Encore à payer d’ici fin du mois ${eur(-prev.a_payer_fin_mois)}`), n(`Fin du mois ⚠ passe à −20 000,00 € le 22/12 ${eur(prev.va_rester)}`)]);
   await expect(zone(page).locator('[data-tuile] .tresorerie-tuile-clic')).toHaveText(Array(3).fill('Clic : voir les lignes'));
-  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : le compte passe à −20 000 €');
+  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : le compte passe à −20 000,00 €');
   await expect(zone(page).locator('[data-role="legende-barres"]')).toContainText('Vert au-dessus de 0 €, rouge en dessous. Clique sur une barre');
   const voir = zone(page).locator('[data-role="voir-calcul"]');
   await expect(voir).toHaveText('Voir le détail du calcul');   // la flèche ▸ / ▾ est celle du bloc repliable commun (js/os/bloc-repliable.js)
@@ -460,7 +460,7 @@ test('G2 chaque barre va du plus bas au plus haut, petits traits début / fin ; 
     const s = getComputedStyle(document.documentElement);
     const css = (nom) => { const e = document.createElement('i'); e.style.color = s.getPropertyValue(nom); document.body.append(e); const v = getComputedStyle(e).color.match(/\d+/g).slice(0, 3).join(','); e.remove(); return v; };
     const vus = new Set();
-    const x = 84 + 1.5 * ((boite.width - 108) / 14);   // la semaine du 21/12 : de −20 000 € à 30 000 €
+    const x = 84 + 1.5 * ((boite.width - 108) / 14);   // la semaine du 21/12 : de −20 000,00 € à 30 000,00 €
     for (let y = 30; y < boite.height - 36; y += 1) vus.add([...c.getImageData(Math.round(x * r), Math.round(y * r), 1, 1).data.slice(0, 3)].join(','));
     return { ok: css('--succes'), retard: css('--retard'), vus: [...vus] };
   });
@@ -481,9 +481,9 @@ test('G4 au survol, la bulle dit « date · plus bas X · fin Y », puis les pai
   const bulle = zone(page).locator('[data-role="graphique"] div').filter({ hasText: 'plus bas' }).last();
   await expect(bulle).toBeVisible();
   const texte = n(await bulle.innerText());
-  expect(texte).toContain('22/12 · plus bas −20 000 € · fin −20 000 €');
+  expect(texte).toContain('22/12 · plus bas −20 000,00 € · fin −20 000,00 €');
   expect(texte).toContain('Paiements :');
-  expect(texte).toContain('Société D · F-12 · −50 000 €');
+  expect(texte).toContain('Société D · F-12 · −50 000,00 €');
   await capturerG(page, 'G4-bulle-jour');
 });
 
@@ -491,11 +491,11 @@ test('G5 la phrase rouge suit la taille des barres ; elle n’apparaît pas si l
   await ouvrir(page, { lignes: JEU_G() });
   await graphiquePret(page);
   const phrase = zone(page).locator('[data-role="phrase-trou"]');
-  await expect(phrase).toHaveText('Semaine du 21/12 : le compte passe à −20 000 €');
+  await expect(phrase).toHaveText('Semaine du 21/12 : le compte passe à −20 000,00 €');
   await choisir(page, 'jour');
-  await expect(phrase).toHaveText('Le 22/12 : le compte passe à −20 000 €');
+  await expect(phrase).toHaveText('Le 22/12 : le compte passe à −20 000,00 €');
   await choisir(page, 'mois');
-  await expect(phrase).toHaveText('Décembre : le compte passe à −20 000 €');
+  await expect(phrase).toHaveText('Décembre : le compte passe à −20 000,00 €');
 });
 test('G5 le compte ne passe jamais sous zéro : pas de phrase rouge, quelle que soit la taille des barres', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_4() });
@@ -509,7 +509,7 @@ test('G6 case « Fin du mois » : « ⚠ passe à −20 000 € le 22/12 » quan
   await ouvrir(page, { lignes: JEU_G() });
   await graphiquePret(page);
   const mot = zone(page).locator('[data-tuile="fin"] [data-role="mot-tuile"]');
-  await expect(mot).toHaveText('⚠ passe à −20 000 € le 22/12');
+  await expect(mot).toHaveText('⚠ passe à −20 000,00 € le 22/12');
   await expect(mot).toHaveClass(/tresorerie-tuile-mot-alerte/);
 });
 test('G6 le compte reste au-dessus de zéro tout le mois : « ça passe »', async ({ page }) => {
@@ -589,5 +589,5 @@ test('G10 cas vide : aucun mouvement, des barres plates au niveau du solde, sans
   await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveCount(0);
   const puces = (await zone(page).locator('[data-role="semaines"] button').allInnerTexts()).map(n);
   expect(puces).toHaveLength(14);
-  expect(puces.every((t) => t.endsWith('plus bas 100 000 € · fin 100 000 €'))).toBe(true);
+  expect(puces.every((t) => t.endsWith('plus bas 100 000,00 € · fin 100 000,00 €'))).toBe(true);
 });

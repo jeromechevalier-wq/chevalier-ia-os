@@ -149,7 +149,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     }
     majBoutonEtMessage();
     const derniere = rep.saisie
-      ? h('p', { class: 'tresorerie-aide', dataset: { role: 'derniere-saisie' } }, `Dernière saisie : le ${dateCourte(rep.saisie.saisi_jour)} (solde lu à la banque le ${dateCourte(rep.saisie.date)}, ${euros(rep.saisie.montant)} €).`)
+      ? h('p', { class: 'tresorerie-aide', dataset: { role: 'derniere-saisie' } }, `Dernière saisie : le ${dateCourte(rep.saisie.saisi_jour)} (solde lu à la banque le ${dateCourte(rep.saisie.date)}, ${euros(rep.saisie.montant)}\u00a0€).`)
       : null;
     return h('div', { class: 'tresorerie-bande-saisie', dataset: { role: 'saisie-ouverte' } },
       h('div', { class: 'tresorerie-saisie-ligne' },
@@ -172,7 +172,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   function dessinerBande() {
     const s = rep.saisie;
     const texte = h('p', { class: 'tresorerie-bande-texte', dataset: { role: 'bande-solde' } }, icone('euro', { taille: 16 }), ' ', T.soldeBande, ' ',
-      s ? h('strong', {}, `${euros(s.montant)} €`) : valeurManquante(B.aucunSolde, 'Solde banque'), s ? ` ${T.saisiLe} ${dateCourte(s.saisi_jour)}` : null);
+      s ? h('strong', {}, `${euros(s.montant)}\u00a0€`) : valeurManquante(B.aucunSolde, 'Solde banque'), s ? ` ${T.saisiLe} ${dateCourte(s.saisi_jour)}` : null);
     const bouton = h('button', {
       type: 'button', class: 'bouton bouton-petit bouton-secondaire', 'aria-expanded': String(saisieOuverte), dataset: { role: saisieOuverte ? 'fermer-saisie' : 'ouvrir-saisie' },
       onclick: () => basculerSaisie(!saisieOuverte),
@@ -192,14 +192,14 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     const motCouleur = !absent && mot && (manque || alerte !== undefined || id !== 'fin') ? h('span', { class: `tresorerie-tuile-mot${manque ? ' tresorerie-tuile-mot-manque' : ''}${motAlerte ? ' tresorerie-tuile-mot-alerte' : ''}`, dataset: { role: 'mot-tuile' } }, manque ? T.manque : (motAlerte || T.caPasse)) : null;
     const contenu = [
       h('span', { class: 'tresorerie-tuile-tete' }, h('span', { class: 'tresorerie-tuile-titre' }, titre), motCouleur),
-      h('span', { class: 'tresorerie-tuile-montant', dataset: { role: 'montant-tuile' } }, absent ? valeurManquante(bulle, titre) : `${texte} €`),
+      h('span', { class: 'tresorerie-tuile-montant', dataset: { role: 'montant-tuile' } }, absent ? valeurManquante(bulle, titre) : `${texte}\u00a0€`),
       absent ? null : h('span', { class: 'tresorerie-tuile-clic' }, T.clicTuile),
     ];
     const classe = `tresorerie-tuile${manque ? ' tresorerie-tuile-manque' : ''}${!absent && mot && !manque ? ' tresorerie-tuile-ok' : ''}`;
     if (absent) return h('div', { class: classe, dataset: { tuile: id } }, ...contenu);   // sans chiffre : rien à ouvrir
     const actif = cle?.tuile === id;
     return h('button', {
-      type: 'button', class: `${classe}${actif ? ' actif' : ''}`, 'aria-pressed': String(actif), 'aria-label': `${titre} : ${texte} €${motCouleur ? `, ${motCouleur.textContent}` : ''}. Voir les lignes`, dataset: { tuile: id },
+      type: 'button', class: `${classe}${actif ? ' actif' : ''}`, 'aria-pressed': String(actif), 'aria-label': `${titre} : ${texte}\u00a0€${motCouleur ? `, ${motCouleur.textContent}` : ''}. Voir les lignes`, dataset: { tuile: id },
       onclick: () => { cle = cle?.tuile === id ? null : { tuile: id, rubriques, titre: titreDetail }; majDetail(); montrerDetail(); },
     }, ...contenu);
   }
@@ -230,7 +230,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     const sousSansDate = r.nb_sans_date > 0 ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'sans-date' } }, `dont ${r.nb_sans_date} ${r.nb_sans_date > 1 ? 'lignes sans date' : 'ligne sans date'}, comptée${r.nb_sans_date > 1 ? 's' : ''} à payer `, iconeInfo(B.sansDate, 'Lignes sans date')) : null;
     const n = r.nb_a_recevoir_sans_date ?? 0;
     const sousRetard = [
-      Number.isInteger(r.dont_en_retard) ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'dont-en-retard' } }, `dont en retard : ${euros(r.dont_en_retard)} €`) : null,
+      Number.isInteger(r.dont_en_retard) ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'dont-en-retard' } }, `dont en retard : ${euros(r.dont_en_retard)}\u00a0€`) : null,
       n > 0 ? h('small', { class: 'tresorerie-calcul-sous', dataset: { role: 'recevoir-sans-date' } }, `${n} ${n > 1 ? 'lignes à encaisser sans date, non comptées' : 'ligne à encaisser sans date, non comptée'} `, iconeInfo(B.recevoirSansDate, 'Lignes à encaisser sans date')) : null,
     ];
     return h('div', { class: 'tresorerie-calcul-zone', dataset: { role: 'bloc-calcul' } },
