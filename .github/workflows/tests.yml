@@ -6,7 +6,7 @@
 #   3. lancement à la main avec « complet » coché (par défaut).
 # En plus du rapide et du smoke, la PR rejoue SES propres parcours navigateur : les fichiers tests/e2e/*.spec.js qu'elle ajoute ou modifie (format ordinateur). Les fichiers de test unitaires modifiés tournent déjà dans le niveau rapide.
 # Le test complet (format ordinateur, plus de version téléphone depuis le 01/12/2026) rejoue tout chaque nuit : voir tests-nuit.yml (alerte par issue GitHub si la nuit est rouge).
-# (25/10/2026) Le palier complet est découpé en 7 jobs parallèles (6 parties des parcours navigateur + les séries sans navigateur) au lieu d'un seul job de 25 à 30 minutes ; le job final « Tests » les réunit. Le chemin rapide est inchangé (un seul job, mêmes étapes).
+# (25/10/2026, partie navigateur portée à 8 le 18/12/2026 : mesure sur 18 complets, la plus lente des 6 parties durait 11 à 19 min, la plus rapide 11 à 17 min) Le palier complet est découpé en jobs parallèles (6 parties des parcours navigateur + les séries sans navigateur) au lieu d'un seul job de 25 à 30 minutes ; le job final « Tests » les réunit. Le chemin rapide est inchangé (un seul job, mêmes étapes).
 # (31/10/2026) Voie « Docs » : une PR qui ne change QUE de la documentation (docs/, wiki/, README.md, CLAUDE.md, PROMPT-CONSTRUCTION.md, .github/A-FAIRE.md) ne lance plus le niveau rapide (navigateur, émulateurs) mais seulement les 7 fichiers de test qui lisent docs/ (npm run test:docs, environ 1 à 2 minutes). La décision est dans tests/niveau-de-test.js (testée hors réseau).
 # Le job final « Tests » écrit aussi, dans le résumé du lancement, la durée de chaque job et le total (mesure du temps d'attente).
 # Le résultat est la coche GitHub « Tests » (le dernier job, qui réunit les autres) : on fusionne quand elle est verte. Aucun secret : émulateurs Firebase, projet demo-chevalier-ia-os.
@@ -82,11 +82,11 @@ jobs:
           distribution: temurin
           java-version: 21
       - name: Installer les dépendances (versions figées par package-lock.json)
+        # (18/12/2026) Les installations se font en même temps (mesure : environ 25 à 35 s à la suite) ; une seule qui échoue fait échouer l'étape.
         run: |
-          npm ci --prefix tests
-          npm ci --prefix functions
-          npm ci --prefix functions-plateforme
-          npm ci --prefix scripts/plateforme
+          pids=""
+          for d in tests functions functions-plateforme scripts/plateforme; do npm ci --prefix "$d" & pids="$pids $!"; done
+          ko=0; for p in $pids; do wait "$p" || ko=1; done; exit $ko
       - name: Cache du navigateur Playwright
         id: navigateur
         uses: actions/cache@v4
@@ -161,17 +161,17 @@ jobs:
             scripts/plateforme/package-lock.json
       - name: Installer les dépendances (versions figées par package-lock.json)
         run: |
-          npm ci --prefix tests
-          npm ci --prefix functions
-          npm ci --prefix functions-plateforme
+          pids=""
+          for d in tests functions functions-plateforme; do npm ci --prefix "$d" & pids="$pids $!"; done
+          ko=0; for p in $pids; do wait "$p" || ko=1; done; exit $ko
       # Si wiki/ n'est pas régénéré après un changement de docs/, ce job est rouge (message du test W6 : node scripts/wiki/construire.js).
       - name: Tests qui lisent docs/ (statique, wiki, automatisations, devis par e-mail, menu, déploiement plateforme)
         run: npm run test:docs
         working-directory: tests
 
-  # Palier complet, partie navigateur : les parcours format ordinateur, en 6 parties (Playwright --shard). Chaque partie a ses émulateurs et ses ports sur sa propre machine ; TESTS_DECALAGE sert à les distinguer (jamais 2 ni 7).
+  # Palier complet, partie navigateur : les parcours format ordinateur, en 8 parties (Playwright --shard). Chaque partie a ses émulateurs et ses ports sur sa propre machine ; TESTS_DECALAGE sert à les distinguer (jamais 2 ni 7 ; 10 et 11 ajoutés le 18/12/2026).
   complet-navigateur:
-    name: Complet navigateur ${{ matrix.partie }}/6
+    name: Complet navigateur ${{ matrix.partie }}/8
     needs: niveau
     if: needs.niveau.outputs.complet == 'true'
     runs-on: ubuntu-24.04
@@ -186,6 +186,8 @@ jobs:
           - { partie: 4, decalage: 5 }
           - { partie: 5, decalage: 6 }
           - { partie: 6, decalage: 8 }
+          - { partie: 7, decalage: 10 }
+          - { partie: 8, decalage: 11 }
     env:
       CI: 'true'
       # Le navigateur de test est réglé sur Europe/Paris ; le processus Node doit l'être aussi (sinon les heures attendues par certains tests sont décalées de 2 h).
@@ -210,11 +212,11 @@ jobs:
           distribution: temurin
           java-version: 21
       - name: Installer les dépendances (versions figées par package-lock.json)
+        # (18/12/2026) Les installations se font en même temps (mesure : environ 25 à 35 s à la suite) ; une seule qui échoue fait échouer l'étape.
         run: |
-          npm ci --prefix tests
-          npm ci --prefix functions
-          npm ci --prefix functions-plateforme
-          npm ci --prefix scripts/plateforme
+          pids=""
+          for d in tests functions functions-plateforme scripts/plateforme; do npm ci --prefix "$d" & pids="$pids $!"; done
+          ko=0; for p in $pids; do wait "$p" || ko=1; done; exit $ko
       - name: Cache du navigateur Playwright
         id: navigateur
         uses: actions/cache@v4
@@ -230,8 +232,8 @@ jobs:
         if: steps.navigateur.outputs.cache-hit == 'true'
         run: npx playwright install-deps chromium
         working-directory: tests
-      - name: Parcours navigateur, partie ${{ matrix.partie }} sur 6 (ordinateur)
-        run: node lancer-tout.js --e2e --project=ordinateur --shard=${{ matrix.partie }}/6
+      - name: Parcours navigateur, partie ${{ matrix.partie }} sur 8 (ordinateur)
+        run: node lancer-tout.js --e2e --project=ordinateur --shard=${{ matrix.partie }}/8
         working-directory: tests
       - name: Captures et rapport en cas d'échec
         if: failure()
@@ -276,11 +278,11 @@ jobs:
           distribution: temurin
           java-version: 21
       - name: Installer les dépendances (versions figées par package-lock.json)
+        # (18/12/2026) Les installations se font en même temps (mesure : environ 25 à 35 s à la suite) ; une seule qui échoue fait échouer l'étape.
         run: |
-          npm ci --prefix tests
-          npm ci --prefix functions
-          npm ci --prefix functions-plateforme
-          npm ci --prefix scripts/plateforme
+          pids=""
+          for d in tests functions functions-plateforme scripts/plateforme; do npm ci --prefix "$d" & pids="$pids $!"; done
+          ko=0; for p in $pids; do wait "$p" || ko=1; done; exit $ko
       - name: Cache du navigateur Playwright
         id: navigateur
         uses: actions/cache@v4
@@ -326,7 +328,7 @@ jobs:
   # - le niveau doit avoir réussi ;
   # - niveau « docs » : le job Docs doit avoir réussi, et Rapide et les jobs du complet doivent avoir été sautés ;
   # - niveau « rapide » : le job Rapide doit avoir réussi, et Docs et les jobs du complet doivent avoir été sautés ;
-  # - niveau « complet » : les 6 parties navigateur ET le job sans navigateur doivent avoir réussi, et Rapide et Docs doivent avoir été sautés.
+  # - niveau « complet » : les 8 parties navigateur ET le job sans navigateur doivent avoir réussi, et Rapide et Docs doivent avoir été sautés.
   # Un job échoué, annulé ou sauté à tort => échec. Ne jamais renommer ce job (le nom « Tests » est celui que GitHub exige).
   final:
     name: Tests
