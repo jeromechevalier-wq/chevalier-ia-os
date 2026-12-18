@@ -73,8 +73,8 @@ describe('E4 l’e-mail du lundi', () => {
   test('E4 aucun « recevoir » ni « Prévision » dans le texte et le HTML ; « Solde à venir » à la place ; « À encaisser » dans les rubriques', () => {
     assert.equal(PHRASE_SANS_SOLDE, 'Aucun solde tapé : tape le solde lu à la banque dans le Solde à venir.');
     assert.match(RAISON_SOLDE_ABSENT, /Solde à venir/);
-    assert.match(RUBRIQUES.find((r) => r.id === 'a_recevoir').titre, /^À encaisser d'ici 7 jours/);
-    assert.match(RUBRIQUES.find((r) => r.id === 'a_recevoir').vide, /^Rien à encaisser d'ici 7 jours/);
+    assert.match(RUBRIQUES.find((r) => r.id === 'a_recevoir').titre, /^À encaisser sous 7 jours/);
+    assert.match(RUBRIQUES.find((r) => r.id === 'a_recevoir').vide, /^Rien à encaisser sous 7 jours/);
     for (const p of [{ saisie: null, fin_mois: null }, { saisie: { montant: 100000 }, va_rester: null, solde_calcule: null, fin_mois: null }]) {
       for (const lignes of [LIGNES(), []]) {
         const c = construireCourriel({ lignes, prevision: p, aujourdhui: AUJ, lien: 'https://app.exemple.test/#/tresorerie/tableau' });
@@ -89,7 +89,7 @@ describe('E4 l’e-mail du lundi', () => {
     // Une ligne client sans date dit « (à encaisser) » ; le total des sans date dit « à encaisser ».
     const c = construireCourriel({ lignes: LIGNES(), prevision: { saisie: null, fin_mois: null }, aujourdhui: AUJ, lien: '' });
     assert.match(c.texte, /Société D, facture FC-3, .*\(à encaisser\)/);
-    assert.match(c.texte, /Date à compléter : .*à encaisser 100,00/);
+    assert.match(c.texte, /Sans date : \d+ factures?, dont à payer /);
   });
 });
 

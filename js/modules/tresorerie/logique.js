@@ -32,15 +32,23 @@ export function jourMois(date) {
   return m ? `${m[3]}/${m[2]}` : '';
 }
 
+/**
+ * LE format des montants de la Trésorerie à l'écran (liste des vues, phrase sous le titre, cases du tableau, totaux) : espace INSÉCABLE des milliers (U+00A0, toujours dessinée, au contraire de l'espace
+ * fine U+202F que `toLocaleString` écrit et que certaines polices rendent vide), virgule décimale, deux décimales. Sans signe (`signe` : garde le « - » d'un négatif). `centimes` : entier.
+ */
+export function nombreMilliers(centimes, signe = false) {
+  const valeur = (Math.abs(centimes) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).replace(/[\u202f\u00a0 ]/g, '\u00a0');
+  return `${signe && centimes < 0 ? '-' : ''}${valeur}`;
+}
+
 /** Montant d'une case du tableau : signe toujours écrit, sans « € » (« -100,00 », « +100,00 »). `centimes` : entier signé. */
 export function montantCase(centimes) {
   if (!Number.isInteger(centimes)) return '';
-  const valeur = (Math.abs(centimes) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return `${centimes < 0 ? '-' : '+'}${valeur}`;
+  return `${centimes < 0 ? '-' : '+'}${nombreMilliers(centimes)}`;
 }
 
 /** Total des boutons, du bandeau et du pied : en euros, sans signe (comme les autres écrans de l'application). */
-export const eurosTotal = (centimes) => ((Number.isInteger(centimes) ? centimes : 0) / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+export const eurosTotal = (centimes) => `${nombreMilliers(Number.isInteger(centimes) ? centimes : 0, true)}\u00a0€`;
 
 /** Nom sans casse ni accents : deux lignes dont le nom est « le même » se regroupent (l'écran n'écrit le nom que sur la première ligne visible du groupe). */
 export const cleNom = (nom) => String(nom ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase().replace(/\s+/g, ' ');
@@ -57,27 +65,32 @@ export const MOT_ETAT = Object.freeze({
 });
 
 /**
- * Les 8 vues de l'Échéancier (PR C, 16/12/2026, dessin validé « écran complet » et « ronds »), dans l'ordre de la liste « <vue> ▾ ». Elles remplacent les 8 boutons de filtre.
+ * Les 9 vues de l'Échéancier (PR C, 16/12/2026, dessin validé « écran complet » et « ronds »), dans l'ordre de la liste « <vue> ▾ ». Elles remplacent les 8 boutons de filtre.
  * `serveur` : la vue demandée à la porte (`tresorerie_lire_tableau`, champ `vue`) ; `appartenance` : pour une vue du mois, le mot que porte chaque ligne (`boutons`, rendus par le serveur) ;
  * `tousMois` : la vue ne dépend pas du mois (onglets cachés, « tous les mois » sous le titre) ; `cote` : le total de la barre d'état qui fait son montant quand une recherche ou un filtre cache
  * des lignes (même règle que la barre d'état) ; `info` : la bulle ⓘ de la liste. L'écran ne calcule NI le nombre, NI le montant, NI le rond d'une vue : le serveur les rend (`vues`).
  */
 export const BULLE_SOUS_7_JOURS = 'En fin de mois, cette vue peut montrer des factures du mois suivant.';
+export const BULLE_SANS_DATE = 'Le nombre compte toutes les factures sans date, à payer, à encaisser ou en délégation de paiement. Le montant ne compte que celles à payer.';
+export const BULLE_LETTRES = 'Lettres de change qui arrivent à échéance dans 8 à 30 jours, à payer comme à encaisser (celles à 7 jours ou moins sont dans « sous 7 jours »). Le montant ne compte que celles à payer (les deux sens ne s’additionnent pas).';
 export const BULLE_MONTANT_VUE = 'Le montant n’a pas pu être calculé.';
 export const VUES_TABLEAU = Object.freeze([
   { id: 'tout', libelle: 'Tout', serveur: 'mois', appartenance: null, tousMois: false, cote: null },
-  { id: 'clients_en_retard', libelle: 'Clients en retard', serveur: 'clients_en_retard', appartenance: null, tousMois: true, cote: 'a_recevoir' },
+  { id: 'a_encaisser_en_retard', libelle: 'À encaisser en retard', serveur: 'a_encaisser_en_retard', appartenance: null, tousMois: true, cote: 'a_recevoir' },
   { id: 'en_retard', libelle: 'À payer en retard', serveur: 'en_retard', appartenance: null, tousMois: true, cote: 'a_payer' },
   { id: 'a_payer_7j', libelle: 'À payer sous 7 jours', serveur: 'a_payer_7j', appartenance: null, tousMois: true, cote: 'a_payer', info: BULLE_SOUS_7_JOURS },
   { id: 'a_encaisser_7j', libelle: 'À encaisser sous 7 jours', serveur: 'a_encaisser_7j', appartenance: null, tousMois: true, cote: 'a_recevoir', info: BULLE_SOUS_7_JOURS },
+  { id: 'lettres_30j', libelle: 'Lettres de change à 30 jours', serveur: 'lettres_30j', appartenance: null, tousMois: true, cote: 'a_payer', avantMontant: 'dont à payer ', info: BULLE_LETTRES },
   { id: 'a_payer', libelle: 'À payer en', serveur: 'mois', appartenance: 'a_payer', tousMois: false, cote: 'a_payer', duMois: true },
   { id: 'a_recevoir', libelle: 'À encaisser en', serveur: 'mois', appartenance: 'a_recevoir', tousMois: false, cote: 'a_recevoir', duMois: true },
-  { id: 'sans_date', libelle: 'Sans date', serveur: 'sans_date', appartenance: null, tousMois: true, cote: 'a_payer', avantMontant: 'dont à payer ' },
+  { id: 'sans_date', libelle: 'Sans date', serveur: 'sans_date', appartenance: null, tousMois: true, cote: 'a_payer', avantMontant: 'dont à payer ', info: BULLE_SANS_DATE },
 ]);
 /** « Délégation » n'est pas une vue de la liste : un clic sur « Délégation » dans la barre d'état montre ces lignes (seul accès aux délégations), un second clic revient sur « Tout ». */
 export const VUE_DELEGATION = Object.freeze({ id: 'delegation', libelle: 'Délégation (payée par les clients)', serveur: 'mois', appartenance: 'delegation', tousMois: false, cote: 'delegation' });
 export const VUE_DEPART = 'tout';
-export const vueTableau = (id) => VUES_TABLEAU.find((v) => v.id === id) ?? (id === VUE_DELEGATION.id ? VUE_DELEGATION : null);
+/** Anciens identifiants de vue (une vue enregistrée dans « Mes vues » peut les porter) : lus comme les nouveaux. */
+export const ALIAS_VUES = Object.freeze({ clients_en_retard: 'a_encaisser_en_retard' });
+export const vueTableau = (id) => VUES_TABLEAU.find((v) => v.id === (typeof id === 'string' && Object.hasOwn(ALIAS_VUES, id) ? ALIAS_VUES[id] : id)) ?? (id === VUE_DELEGATION.id ? VUE_DELEGATION : null);
 
 const MOIS_MINUSCULES = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 /** « 2026-12 » → « décembre 26 » (le nom des deux vues du mois : même écriture que les onglets, en minuscules). */
@@ -216,7 +229,7 @@ export function etiquetteEcheance(etiquette) {
   if (!etiquette) return null;
   const n = etiquette.jours;
   if (etiquette.type === 'retard') return { texte: `${n} j`, lu: `${n} ${n > 1 ? 'jours' : 'jour'} de retard`, genre: 'retard' };
-  if (etiquette.type === 'traite') return { texte: n === 0 ? 'traite aujourd’hui' : `traite dans ${n} j`, lu: n === 0 ? 'lettre de change à payer aujourd’hui' : `lettre de change à payer dans ${n} ${n > 1 ? 'jours' : 'jour'}`, genre: 'traite' };
+  if (etiquette.type === 'traite') return { texte: n === 0 ? 'traite aujourd’hui' : `traite dans ${n} j`, lu: n === 0 ? `lettre de change ${etiquette.recevoir ? 'à encaisser' : 'à payer'} aujourd’hui` : `lettre de change ${etiquette.recevoir ? 'à encaisser' : 'à payer'} dans ${n} ${n > 1 ? 'jours' : 'jour'}`, genre: 'traite' };
   if (n === 0) return { texte: 'aujourd’hui', lu: 'à payer aujourd’hui', genre: 'proche' };
   return { texte: `dans ${n} j`, lu: `à payer dans ${n} ${n > 1 ? 'jours' : 'jour'}`, genre: n <= 7 ? 'proche' : 'loin' };
 }

@@ -2,7 +2,7 @@
 // remplacée, la délégation, le doublon et les avertissements sont décidés par la base (fonctions de la migration 082), derrière les portes du serveur. Ici seulement : présenter, lire ce que
 // la personne tape (euros → centimes), proposer des parts égales et dire si leur total tombe juste (affichage seulement : la base compare aussi, et AVERTIT sans bloquer).
 // Logique pure : aucun import de réseau, aucune horloge (« aujourd'hui » vient du serveur dans la réponse de la fenêtre).
-import { cleNom, dateCourte, jourMois, libelleMoyen as moyenCourt } from './logique.js';
+import { cleNom, dateCourte, jourMois, libelleMoyen as moyenCourt, nombreMilliers } from './logique.js';
 
 export const ACTIONS_ECRITURE = Object.freeze({
   regler: 'tresorerie_regler', remettreAPayer: 'tresorerie_remettre_a_payer', changerDate: 'tresorerie_changer_date', decouper: 'tresorerie_decouper', redecouper: 'tresorerie_redecouper_reste',
@@ -96,7 +96,7 @@ export function parseEuros(texte) {
   return Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0') || 0);
 }
 /** Centimes → « 1 234,56 » (valeur d'un champ à écrire, sans « € »). */
-export const eurosChamp = (centimes) => (Number.isInteger(centimes) ? (Math.abs(centimes) / 100).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '');
+export const eurosChamp = (centimes) => (Number.isInteger(centimes) ? nombreMilliers(centimes) : '');
 /** Centimes → « 100,00 € » (texte). */
 export const eurosTexte = (centimes) => (Number.isInteger(centimes) ? `${eurosChamp(centimes)} €` : '–');
 

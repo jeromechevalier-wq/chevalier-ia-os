@@ -57,7 +57,7 @@ test('C1 à l\'ouverture : « Tout ▾ », la phrase « N lignes », l\'onglet d
   await capturer(page, 'C1-ouverture');
 });
 
-test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge / orange / gris avec leur nombre, aucun rond à 0, ⓘ sur les deux « sous 7 jours »', async ({ page }) => {
+test('C2 la liste des vues : 9 vues dans l\'ordre, leur montant, les ronds rouge / orange / gris avec leur nombre, aucun rond à 0, ⓘ sur les deux « sous 7 jours »', async ({ page }) => {
   const lignes = [
     ...LIGNES(),
     ligne({ nom: 'Société I', numero: 'FA-606', date_echeance: '2026-12-18', date_saisie: '2026-12-18', montant_signe: -10000 }),
@@ -66,7 +66,7 @@ test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge
   const vues = r['|mois'].vues;
   await titre(page).click();
   const noms = await page.locator('#menu-vues [role="menuitem"]').evaluateAll((els) => els.map((e) => e.textContent.trim()));
-  const ordre = ['Tout', 'Clients en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Sans date'];
+  const ordre = ['Tout', 'À encaisser en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'Lettres de change à 30 jours', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Sans date'];
   expect(noms.filter((n) => ordre.some((o) => n.startsWith(o))).map((n) => ordre.find((o) => n.startsWith(o)))).toEqual(ordre);
   await expect(entree(page, 'Tout')).toContainText('complet');
   await expect(ligneVue(page, 'en_retard').locator('[data-role="rond"]')).toHaveAttribute('data-couleur', 'rouge');
@@ -74,19 +74,24 @@ test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge
   expect(sansEspaces(await ligneVue(page, 'en_retard').locator('.menu-pop-nombre').textContent())).toBe(sansEspaces((vues.en_retard.total / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })));
   await expect(ligneVue(page, 'a_payer_7j').locator('[data-role="rond"]')).toHaveAttribute('data-couleur', 'orange');
   await expect(ligneVue(page, 'sans_date').locator('[data-role="rond"]')).toHaveAttribute('data-couleur', 'gris');
-  expect(vues.clients_en_retard.nb).toBe(0);
-  await expect(page.locator('#menu-vues [data-vue="clients_en_retard"] [data-role="rond"]')).toHaveCount(0);
+  expect(vues.a_encaisser_en_retard.nb).toBe(0);
+  await expect(page.locator('#menu-vues [data-vue="a_encaisser_en_retard"] [data-role="rond"]')).toHaveCount(0);
   await expect(ligneVue(page, 'a_payer_7j').locator('.bouton-info')).toHaveCount(1);
   await expect(ligneVue(page, 'a_encaisser_7j').locator('.bouton-info')).toHaveCount(1);
   await expect(page.locator('#menu-vues').getByText('Mes vues')).toHaveCount(0);   // aucune vue enregistrée : pas de groupe vide
   await expect(page.locator('#menu-vues [data-action="enregistrer-vue"]')).toBeVisible();
   // Relecture Fable : chaque vue du groupe a ses deux cases (rond, ⓘ), vides au besoin ; les montants finissent tous au même bord droit.
-  await expect(page.locator('#menu-vues .menu-vue-riche')).toHaveCount(8);
-  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-rond"]')).toHaveCount(8);
-  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-info"]')).toHaveCount(8);
+  await expect(page.locator('#menu-vues .menu-vue-riche')).toHaveCount(9);
+  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-rond"]')).toHaveCount(9);
+  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-info"]')).toHaveCount(9);
   const bords = await page.locator('#menu-vues .menu-vue-riche .menu-pop-nombre').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)));
-  expect(bords.length).toBe(8);
+  expect(bords.length).toBe(9);
   expect(new Set(bords).size).toBe(1);
+  // PR « milliers » : un montant de 1 000 € ou plus s'écrit comme dans le tableau (« 1 000,00 € » : espace insécable des milliers), jamais « 1000,00 € ».
+  const montants = await page.locator('#menu-vues .menu-vue-riche .menu-pop-nombre').allTextContents();
+  expect(montants.filter((m) => /\d{4,}/.test(m))).toEqual([]);
+  expect(montants.some((m) => /\d\u00a0\d{3},\d{2}\u00a0€/.test(m))).toBe(true);
+  expect(montants.some((m) => m.includes('\u202f'))).toBe(false);
   await capturer(page, 'C2-menu-clair');
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'sombre'));
@@ -109,6 +114,25 @@ test('C3 « À payer en retard » : titre, « tous les mois · … », onglets c
   const appels = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/tresorerie_lire_tableau').map((a) => a.corps.vue));
   expect(appels.at(-1)).toBe('en_retard');
   await capturer(page, 'C3-en-retard');
+});
+
+test('C16 9e vue « Lettres de change à 30 jours » : les deux sens dans la liste, le montant « dont à payer » ne compte que la part à payer, ⓘ présent', async ({ page }) => {
+  const lignes = [
+    ligne({ nom: 'Société L1', numero: 'LC-1', moyen: 'traite', date_echeance: '2027-01-05', date_saisie: '2027-01-05', montant_signe: -10000 }),
+    ligne({ nom: 'Société L2', numero: 'LC-2', moyen: 'traite', sens: 'client', date_echeance: '2027-01-08', date_saisie: '2027-01-08', montant_signe: 30000 }),
+    ligne({ nom: 'Société L3', numero: 'LC-3', moyen: 'traite', date_echeance: '2027-01-20', date_saisie: '2027-01-20', montant_signe: -5000 }),
+  ];
+  const r = await ouvrir(page, { lignes });
+  await choisirVue(page, 'Lettres de change à 30 jours');
+  await expect(rangees(page)).toHaveCount(2);
+  await expect(rangees(page).filter({ hasText: 'Société L1' })).toHaveCount(1);
+  await expect(rangees(page).filter({ hasText: 'Société L2' })).toHaveCount(1);
+  expect(r['|mois'].vues.lettres_30j.total).toBe(10000);
+  await expect(sousTitre(page)).toContainText('2 factures');
+  expect(sansEspaces(await sousTitre(page).textContent())).toContain('dont à payer 100,00');
+  await titre(page).click();
+  await expect(ligneVue(page, 'lettres_30j').locator('.bouton-info')).toHaveCount(1);
+  await capturer(page, 'C16-lettres-30-jours');
 });
 
 test('C4 « À payer en <mois> » suit le mois affiché', async ({ page }) => {

@@ -3,7 +3,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
-  libelleOnglet, moisAbrege, dateCourte, jourMois, montantCase, eurosTotal, cleNom, etiquetteEcheance, mentionEtat, messageErreur, texteVide, texteBandeau, MESSAGES_ERREUR, BULLES,
+  libelleOnglet, moisAbrege, dateCourte, jourMois, montantCase, eurosTotal, nombreMilliers, cleNom, etiquetteEcheance, mentionEtat, messageErreur, texteVide, texteBandeau, MESSAGES_ERREUR, BULLES,
   VUES_TABLEAU, TEXTES, MESSAGE_ERREUR_DEFAUT, bulleManquante, LEGENDE, etatEtReglement, texteNbLignes, texteRetardImpression,
 } from '../js/modules/tresorerie/logique.js';
 import { numerosDeLignes, largeurMinimale, LARGEUR_NUMEROS } from '../js/os/feuille-excel.js';
@@ -22,11 +22,18 @@ describe('T-PR3.37 formats', () => {
     assert.equal(dateCourte(null), '');
     assert.equal(jourMois('2026-09-30'), '30/09');
     assert.equal(montantCase(-10000), '-100,00');
-    assert.equal(montantCase(100000), '+1 000,00');
+    assert.equal(montantCase(100000), '+1\u00a0000,00');
     assert.equal(montantCase(null), '');
     assert.equal(montantCase(1.5), '');
     assert.match(eurosTotal(10000), /^100,00\s€$/);
     assert.match(eurosTotal(0), /^0,00\s€$/);
+    // PR « milliers » : la liste des vues et la phrase sous le titre écrivent comme le tableau (espace insécable U+00A0, jamais l'espace fine U+202F, virgule, « € »).
+    assert.equal(eurosTotal(100000), '1\u00a0000,00\u00a0€');
+    assert.equal(eurosTotal(280000), '2\u00a0800,00\u00a0€');
+    assert.equal(eurosTotal(1320651), '13\u00a0206,51\u00a0€');
+    assert.equal(nombreMilliers(150000), '1\u00a0500,00');
+    assert.equal(montantCase(150000), `+${nombreMilliers(150000)}`);
+    assert.ok(!/\u202f/.test(eurosTotal(123456789) + montantCase(-123456789)));
     assert.equal(cleNom(' Étoile  Sud '), 'etoile sud');
   });
   test('T-PR3.37 étiquettes d\'échéance : texte lu et genre', () => {
@@ -36,6 +43,8 @@ describe('T-PR3.37 formats', () => {
     assert.deepEqual(etiquetteEcheance({ type: 'a_venir', jours: 30 }).genre, 'loin');
     assert.equal(etiquetteEcheance({ type: 'a_venir', jours: 0 }).texte, 'aujourd’hui');
     assert.equal(etiquetteEcheance({ type: 'traite', jours: 12 }).texte, 'traite dans 12 j');
+    assert.equal(etiquetteEcheance({ type: 'traite', jours: 12 }).lu, 'lettre de change à payer dans 12 jours');
+    assert.equal(etiquetteEcheance({ type: 'traite', jours: 12, recevoir: true }).lu, 'lettre de change à encaisser dans 12 jours');
     assert.equal(etiquetteEcheance(null), null);
   });
   test('T-PR3.37 mentions d\'état', () => {
@@ -107,7 +116,7 @@ describe('T-PR3.37 aucune règle métier, aucun prénom, aucun réseau direct da
   });
   // PR C (16/12/2026, dessin validé « écran complet ») : les 8 boutons de filtre sont remplacés par les 8 vues de la liste « <vue> ▾ » (Urgent, Cotisations et TVA retirés, décision de Jérôme).
   test('T-PR3.37 les vues de la liste sont celles du dessin, dans l\'ordre', () => {
-    assert.deepEqual(VUES_TABLEAU.map((v) => v.id), ['tout', 'clients_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'a_payer', 'a_recevoir', 'sans_date']);
+    assert.deepEqual(VUES_TABLEAU.map((v) => v.id), ['tout', 'a_encaisser_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'lettres_30j', 'a_payer', 'a_recevoir', 'sans_date']);
   });
 });
 
