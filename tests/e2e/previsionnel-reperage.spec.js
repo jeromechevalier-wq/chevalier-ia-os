@@ -1,8 +1,7 @@
 // Module Prévisionnel, PR 12 : le chiffre surligné sur le PDF quand on clique un nombre du tableau. Un test par critère visible (le nom commence par 12.<n>), une capture par critère, en thème sombre ET clair,
 // à comparer aux dessins B3 (bulletin) et B4 (balance). Ordinateur seulement. Aucun réseau réel : la porte est le VRAI service du serveur sur une fausse base (tests/e2e/_previsionnel-faux.js). Données inventées.
 import { fileURLToPath } from 'node:url';
-import * as outils from './outils.js';
-import { test, expect, connecter, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
+import { test, expect, connecter, COMPTE_TITULAIRE, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { poserFauxPrevisionnel } from './_previsionnel-faux.js';
 import { balancePdf } from '../_previsionnel-balance-pdf.js';
@@ -10,7 +9,7 @@ import { pdfLibre } from '../_previsionnel-reperage-pdf.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/previsionnel-reperage/', import.meta.url));
 const HOTE = new URL(FIRESTORE).host;
-const COMPTE = Object.entries(outils).find(([nom]) => nom.startsWith('JER'))[1];   // le compte de l'essai, lu dans les outils communs
+const COMPTE = COMPTE_TITULAIRE;
 const tout = (page) => page.locator('[data-module="previsionnel"]');
 const panneauDe = (page) => tout(page).locator('[data-role="panneau-document"]');
 const capturer = async (page, nom) => {
@@ -79,10 +78,13 @@ test('12.2 balance PDF : un clic sur un chiffre entoure les nombres imprimés du
   await panneauDe(page).locator('[data-action="zoom-plus"]').click();
   await panneauDe(page).locator('[data-action="zoom-plus"]').click();
   await expect(panneauDe(page).locator('[data-action="zoom-100"]')).toHaveText('150 %');
-  await page.waitForTimeout(500);
-  const [z] = await mesures(page);
-  expect(Math.abs(z.reperes[0].x - p.reperes[0].x)).toBeLessThan(0.003);   // les cadres suivent le zoom : mêmes fractions de la page
-  expect(Math.abs(z.reperes[0].y - p.reperes[0].y)).toBeLessThan(0.003);
+  for (const cible of ['300 %', '50 %']) {
+    while ((await panneauDe(page).locator('[data-action="zoom-100"]').innerText()) !== cible) await panneauDe(page).locator(cible === '300 %' ? '[data-action="zoom-plus"]' : '[data-action="zoom-moins"]').click();
+    await page.waitForTimeout(500);
+    const [z] = await mesures(page);
+    expect(Math.abs(z.reperes[0].x - p.reperes[0].x)).toBeLessThan(0.003);   // les cadres suivent le zoom : mêmes fractions de la page
+    expect(Math.abs(z.reperes[0].y - p.reperes[0].y)).toBeLessThan(0.003);
+  }
   await capturer(page, '12.2-balance-zoom');
 });
 

@@ -521,8 +521,8 @@ export function bulleReperage(statut) {
   if (statut === 'scan') return TEXTES.reperageScan;
   return null;
 }
-/** PR 12 : le mot « surligné » de la phrase ne reste que si le chiffre l'est vraiment (ou si la réponse est encore attendue). */
-export const reperageSurligne = (reperage) => !reperage || reperage.statut === 'attente' || reperage.statut === 'trouve';
+/** PR 12 : le mot « surligné » de la phrase ne reste que si le chiffre l'est vraiment (jamais pendant l'attente de la réponse). */
+export const reperageSurligne = (reperage) => !reperage || reperage.statut === 'trouve';
 /** PR 12 : les cadres à poser sur le PDF, avec ce que lit un lecteur d'écran sur chacun. */
 export const cadresReperes = (reperage) => (reperage?.statut === 'trouve' ? reperage.reperes.map((r) => ({ ...r, libelle: `${TEXTES.reperageCadre} : ${TEXTES.reperageRoles[r.role] ?? ''}`.replace(/ : $/, '') })) : []);
 

@@ -108,7 +108,7 @@ test('5 Pilotage : « Tableau de bord des achats » (plus « Tableau de bord 2 �
   const b = blocsDuMenu(ACHATS)[0];
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
   assert.deepEqual(b.sections[2].map((e) => [e.libelle, e.chemin]), [['Fournisseurs', 'achatsfournisseurs/liste'], ['Chantiers', 'achatschantiers/liste'], ['Articles', 'achatsarticles/liste'], ['Factures', 'achatsfactures/liste']]);
-  assert.deepEqual(b.sections[3].map((e) => [e.libelle, e.chemin]), [['Tableau de bord des achats', 'tableauachats/tableau']]);
+  assert.deepEqual(b.sections[3].map((e) => [e.libelle, e.chemin]), [['Tableau de bord des achats', 'tableauachats/tableau'], ['Historique', 'achatsfactures/historique']]);   // H2 (18/12/2026) : « Historique » sous le tableau de bord
   assert.ok(!toutes().some((e) => /Tableau de bord 2/.test(e.libelle)));
   // « Tableau de bord des factures (à décider) » et « Réglages des factures (à décider) » : débranchées le 01/12/2026 (Q62 et Q63 de Jérôme), plus aucune entrée du menu.
   assert.equal(VUES_APPLI_FACTURES_BRANCHEES, false);

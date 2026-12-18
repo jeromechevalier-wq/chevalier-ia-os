@@ -2,6 +2,7 @@
 // (tests/tresorerie-historique-logique.test.js). AUCUNE règle métier : « défaisable » et sa raison viennent du serveur (porte `tresorerie_lire_historique_global`).
 // La phrase d'un changement est celle de la fenêtre « Modifier une facture » (resumeHistorique, la même partout) ; le montant signé s'écrit comme dans « Lignes retirées ».
 import { BULLES } from './logique.js';
+import { canalDe } from '../../os/historique-gabarit-logique.js';
 import { resumeHistorique, montantRetiree, eurosChamp } from './logique-fenetres.js';
 
 export const ROUTE_HISTORIQUE = 'tresorerie/historique';
@@ -29,6 +30,7 @@ export const BULLES_HISTORIQUE = Object.freeze({
   ligneIntrouvable: 'La ligne de ce changement n’a pas été retrouvée.',
   montantSolde: BULLES.montant,
   plusRecent: 'Un changement plus récent existe sur cette ligne : défais-le d’abord.',
+  plusRecentFixe: 'Un changement plus récent existe sur cette ligne ; il ne se défait pas d’ici.',
   pasIci: 'Ce changement ne se défait pas d’ici.',
   suiteCreer: 'Pour enlever la ligne, ouvre-la et choisis « Retirer ».',
   suiteDecouper: 'Pour changer les parts, ouvre la ligne et choisis « Redécouper le reste ».',
@@ -38,15 +40,8 @@ export const BULLES_HISTORIQUE = Object.freeze({
 });
 
 // ————— Qui —————
-/** Le canal, en un mot : « Appli », « Assistant », « Automatique », « Installation » ; sinon null (rien dessous). */
-export function canalHistorique(parOu) {
-  const p = typeof parOu === 'string' ? parOu : '';
-  if (p === 'ecran') return 'Appli';
-  if (p === 'assistant' || p.startsWith('assistant_')) return 'Assistant';
-  if (p === 'base' || p.startsWith('robot:') || p.startsWith('n8n')) return 'Automatique';
-  if (p === 'migration') return 'Installation';
-  return null;
-}
+/** Le canal, en un mot : « Appli », « Assistant », « Automatique », « Installation » ; sinon null. H2 : la fonction est maintenant COMMUNE à tous les écrans Historique (gabarit : `canalDe`). */
+export const canalHistorique = canalDe;
 /** { personne : l'adresse e-mail (sinon null : « – ⓘ »), canal }. */
 export const quiHistorique = (e) => ({ personne: typeof e.qui === 'string' && e.qui.includes('@') ? e.qui : null, canal: canalHistorique(e.par_ou) });
 const parLeLogiciel = (e) => ['Automatique', 'Installation'].includes(canalHistorique(e.par_ou));
@@ -103,6 +98,7 @@ const ACTIONS_ECRAN = ['creer_societe', 'modifier_societe', 'fusionner_societes'
 export function bulleNonDefaisableHistorique(e) {
   if (e.defaisable === true || e.defait === true || e.raison === 'deja_defait') return null;
   if (e.raison === 'plus_recent') return BULLES_HISTORIQUE.plusRecent;
+  if (e.raison === 'plus_recent_fixe') return BULLES_HISTORIQUE.plusRecentFixe;
   let suite = '';
   if (ACTIONS_CREER.includes(e.action)) suite = BULLES_HISTORIQUE.suiteCreer;
   else if (ACTIONS_DECOUPER.includes(e.action)) suite = BULLES_HISTORIQUE.suiteDecouper;

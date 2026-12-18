@@ -131,7 +131,8 @@ const RPC_DE_LECTURE = new Set(['lister_preferences_personnes', 'lister_favoris_
 // Relecture Fable (PR 1158) : sur la porte, seulement les deux lectures connues (la recherche des achats ; la demande d'« état », sur les deux actions qui en ont une).
 // PERF1 · P2 : `compteurs_menu` (les chiffres du menu, lecture seule) : relu chaque minute, il ne doit pas vider les instantanés des écrans.
 // PERF1 · P5 : `page_facture` (toutes les lectures de la page d'une facture, lecture seule) : chaque ouverture d'une facture ne doit pas vider les instantanés ni la réserve.
-const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture'
+// H2 (18/12/2026) : `historique_achats` (l'écran « Historique » des Achats, lecture seule) : même règle.
+const ACTION_DE_LECTURE = (nom, corps) => nom === 'rechercher_achats' || nom === 'compteurs_menu' || nom === 'page_facture' || nom === 'historique_achats'
   || (nom === 'suggestions_articles' && corps?.etape === 'etat') || (nom === 'achats_lancer_lecture_courrier' && corps?.etat === true);
 export function estEcriture(chemin, corps) {
   const c = String(chemin).split('?')[0];

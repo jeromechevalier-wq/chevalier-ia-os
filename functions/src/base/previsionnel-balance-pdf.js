@@ -66,7 +66,7 @@ export function rangeesAvecPositions(items, vue = null) {
   const morceaux = items.filter((i) => i.str?.trim()).map((i) => {
     const m = { x: i.transform[4], y: i.transform[5], w: Number.isFinite(i.width) ? i.width : 0, t: i.str.trim() };
     m.h = Number.isFinite(i.height) && i.height > 0 ? i.height : Math.abs(i.transform[3]) || 8;
-    if (vue) { const c = cadreDuMorceau(m, vue); m.cadre = c.cadre; m.dir = vue.dir; }
+    if (vue && !i.transform[1] && !i.transform[2]) { const c = cadreDuMorceau(m, vue); m.cadre = c.cadre; m.dir = vue.dir; }   // un morceau tourné dans la page : aucun cadre
     return m;
   }).sort((a, b) => b.y - a.y);
   const rangs = [];

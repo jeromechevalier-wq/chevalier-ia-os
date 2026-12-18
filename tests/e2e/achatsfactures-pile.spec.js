@@ -437,7 +437,7 @@ test('2 (vues débranchées) « Tableau de bord des achats » reste au menu (rub
   const erreurs = erreursPage(page);
   await ouvrirListe(page);
   await menuElargi(page);
-  await expect(page.locator('.menu .menu-section[data-rubrique="Pilotage"] .menu-entree > .menu-texte')).toHaveText(['Tableau de bord des achats']);
+  await expect(page.locator('.menu .menu-section[data-rubrique="Pilotage"] .menu-entree > .menu-texte')).toHaveText(['Tableau de bord des achats', 'Historique']);
   const entree = page.locator('.menu .menu-entree[data-chemin="tableauachats/tableau"]');
   await expect(entree).toBeVisible();
   await entree.click();

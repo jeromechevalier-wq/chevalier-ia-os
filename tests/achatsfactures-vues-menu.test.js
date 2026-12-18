@@ -122,7 +122,7 @@ test('P3.6 adresses : vueDeAdresse lit les anciennes et les nouvelles ; les anci
   assert.ok(/liste/.test(index) && /examiner/.test(index));
 });
 
-test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et leurs 11 entrées (l’ancien écran Négociations gardé le temps des essais), le champ « vue » est le seul ajout', () => {
+test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et leurs 12 entrées (H2 : + Historique) (l’ancien écran Négociations gardé le temps des essais), le champ « vue » est le seul ajout', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
   const resume = (e) => ({ libelle: e.libelle, chemin: e.chemin ?? null, icone: e.icone, bientot: e.bientot === true, compteur: e.compteur ? { cle: e.compteur.cle, couleur: e.compteur.couleur, texte: e.compteur.texte } : null });
@@ -139,6 +139,7 @@ test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et leurs 11 e
     { libelle: 'Articles', chemin: 'achatsarticles/liste', icone: 'tag', bientot: false, compteur: null },
     { libelle: 'Factures', chemin: 'achatsfactures/liste', icone: 'file-text', bientot: false, compteur: null },
     { libelle: 'Tableau de bord des achats', chemin: 'tableauachats/tableau', icone: 'chart-column', bientot: false, compteur: null },
+    { libelle: 'Historique', chemin: 'achatsfactures/historique', icone: 'history', bientot: false, compteur: null },   // H2 (18/12/2026) : Pilotage, sous le tableau de bord
   ]);
   const avecChampEnPlus = b.sections.flat().filter((e) => e.vue).map((e) => e.libelle);
   assert.deepEqual(avecChampEnPlus, ['Nouvelles factures', 'Factures']);

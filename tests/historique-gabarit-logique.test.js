@@ -73,12 +73,13 @@ describe('H1-14 / H1-16 cas vides, H1-10 période personnalisée', () => {
     assert.equal(casVide({ filtre: false, periode: 'semaine' }), 'periode');
     assert.equal(casVide({ filtre: true, periode: 'aujourdhui' }), 'filtre');
   });
-  test('H1-10 une période personnalisée : vraies dates, Du ≤ Au, 400 jours au plus', () => {
+  test('H1-10 / H2-22 une période personnalisée : vraies dates, Du ≤ Au, 92 jours au plus', () => {
     assert.equal(plageValide('2026-12-01', '2026-12-17'), true);
     assert.equal(plageValide('2026-12-17', '2026-12-01'), false);
     assert.equal(plageValide('2026-02-31', '2026-03-01'), false);
-    assert.equal(plageValide('2025-11-12', '2026-12-17'), true);
-    assert.equal(plageValide('2025-11-11', '2026-12-17'), false);
+    assert.equal(plageValide('2026-09-16', '2026-12-17'), true, '92 jours d’écart : permis');
+    assert.equal(plageValide('2026-09-15', '2026-12-17'), false, '93 jours d’écart : refusé');
+    assert.equal(plageValide('2025-12-18', '2026-12-17'), false, 'un an : refusé');
     assert.equal(plageValide('', '2026-12-17'), false);
   });
 });

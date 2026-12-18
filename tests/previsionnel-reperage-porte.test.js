@@ -120,7 +120,7 @@ describe('PR 12 : la porte répond où est écrit le chiffre', () => {
     for (const mot of ['SALAIRE', 'MATRICULE', '000099', 'PERIODE', '2600']) assert.ok(!tout.includes(mot), `« ${mot} » ne doit pas sortir`);
   });
 
-  test('l\'action est une lecture : navigateur seulement, jamais n8n, jamais l\'assistant', () => {
+  test('l\'action est déclarée (droits et voies : boucles de tests/_previsionnel-scenarios.js)', () => {
     assert.ok(ACTIONS_PREVISIONNEL.includes('previsionnel_reperer_document'));
   });
 });
@@ -143,6 +143,33 @@ describe('PR 12 : la porte répond où est écrit le chiffre d\'une balance', ()
     assert.deepEqual(rp.reperes.map((x) => x.role), ['debit', 'credit']);
     assert.ok(rc.reperes[1].x > rc.reperes[0].x, 'le crédit est à droite du débit');
     assert.ok(rc.reperes.every((x) => x.page >= 1));
+  });
+
+  const fevrier = () => balancePdf({ lignes: [['601000', 'Achats 1', 3400 * E, 200 * E], ['700000', 'Produit 1', 150 * E, 9000 * E]], tiers: [['401000', 'Fournisseur 1', 100 * E, 900 * E]], pagesNb: 2, periode: 'du 01/01/2026 au 28/02/2026' }).octets;
+
+  test('12.2 le document du mois d\'avant (celui dont dépend la case) est accepté : cadres débit et crédit', async () => {
+    const c = monter();
+    await c.fichier();
+    const jan = await c.deposer('balance', janvier(), 'balance-janvier.pdf', 1);
+    await c.deposer('balance', fevrier(), 'balance-fevrier.pdf', 2);
+    const produit = (await c.etat(2)).lignes.find((l) => l.compte === '700000');
+    const r = await reperer(c, jan.document_id, produit.ligne_id, 2);
+    assert.equal(r.statut, 'trouve');
+    assert.deepEqual(r.reperes.map((x) => x.role), ['debit', 'credit']);
+  });
+
+  test('12.2 une valeur corrigée à la main : le repérage vise toujours la valeur LUE (cadres rendus comme avant)', async () => {
+    const c = monter();
+    await c.fichier();
+    await c.deposer('balance', janvier(), 'balance-janvier.pdf', 1);
+    const fev = await c.deposer('balance', fevrier(), 'balance-fevrier.pdf', 2);
+    const produit = (await c.etat(2)).lignes.find((l) => l.compte === '700000');
+    const avant = await reperer(c, fev.document_id, produit.ligne_id, 2);
+    await c.appeler('previsionnel_changer_montant', { ligne_id: produit.ligne_id, mois: 2, montant: 123400, ancienne_vue: produit.cases[2].valeur });
+    const o = await c.appeler('previsionnel_lire_origine_case', { ligne_id: produit.ligne_id, mois: 2 });
+    assert.equal(o.corrigee, true);
+    assert.deepEqual(await reperer(c, fev.document_id, produit.ligne_id, 2), avant);
+    assert.equal(avant.statut, 'trouve');
   });
 
   test('12.10 une balance Excel : « introuvable » sans cadre, le tableau des comptes reste la seule vue', async () => {
