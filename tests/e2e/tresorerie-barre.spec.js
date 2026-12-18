@@ -111,6 +111,25 @@ test('C3 « À payer en retard » : titre, « tous les mois · … », onglets c
   await capturer(page, 'C3-en-retard');
 });
 
+test('C16 9e vue « Lettres de change à 30 jours » : les deux sens dans la liste, le montant « dont à payer » ne compte que la part à payer, ⓘ présent', async ({ page }) => {
+  const lignes = [
+    ligne({ nom: 'Société L1', numero: 'LC-1', moyen: 'traite', date_echeance: '2027-01-05', date_saisie: '2027-01-05', montant_signe: -10000 }),
+    ligne({ nom: 'Société L2', numero: 'LC-2', moyen: 'traite', sens: 'client', date_echeance: '2027-01-08', date_saisie: '2027-01-08', montant_signe: 30000 }),
+    ligne({ nom: 'Société L3', numero: 'LC-3', moyen: 'traite', date_echeance: '2027-01-20', date_saisie: '2027-01-20', montant_signe: -5000 }),
+  ];
+  const r = await ouvrir(page, { lignes });
+  await choisirVue(page, 'Lettres de change à 30 jours');
+  await expect(rangees(page)).toHaveCount(2);
+  await expect(rangees(page).filter({ hasText: 'Société L1' })).toHaveCount(1);
+  await expect(rangees(page).filter({ hasText: 'Société L2' })).toHaveCount(1);
+  expect(r['|mois'].vues.lettres_30j.total).toBe(10000);
+  await expect(sousTitre(page)).toContainText('2 factures');
+  expect(sansEspaces(await sousTitre(page).textContent())).toContain('dont à payer 100,00');
+  await titre(page).click();
+  await expect(ligneVue(page, 'lettres_30j').locator('.bouton-info')).toHaveCount(1);
+  await capturer(page, 'C16-lettres-30-jours');
+});
+
 test('C4 « À payer en <mois> » suit le mois affiché', async ({ page }) => {
   const lignes = [...LIGNES(), ligne({ nom: 'Société N', numero: 'FA-11', date_echeance: '2026-11-20', date_saisie: '2026-11-20', montant_signe: -10000 })];
   await ouvrir(page, { lignes });

@@ -16,7 +16,7 @@ const RACINE = fileURLToPath(new URL('../', import.meta.url));
 const NBSP = /[\s  ]/g;
 const sansEspaces = (t) => String(t).replace(NBSP, ' ');
 
-describe('C2 les 8 vues de la liste « <vue> ▾ »', () => {
+describe('C2 les 9 vues de la liste « <vue> ▾ »', () => {
   test('C2 ordre et noms du dessin ; les deux vues du mois suivent le mois affiché', () => {
     assert.deepEqual(VUES_TABLEAU.map((v) => nomVue(v.id, '2026-12')), [
       'Tout', 'À encaisser en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'Lettres de change à 30 jours', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Sans date',
@@ -183,5 +183,10 @@ describe('C2b « Sans date » : le nombre et le montant n\'ont pas le même pér
     assert.ok(etatVueValide({ vue: 'clients_en_retard' }));
     assert.equal(vueTableau('constructor'), null);
     assert.match(BULLE_SANS_DATE, /délégation/);
+    const s = sousTitre({ vue: 'lettres_30j', vues: { lettres_30j: { nb: 3, total: 42000 } }, base: [{ ligne_id: 'a' }, { ligne_id: 'b' }, { ligne_id: 'c' }] });
+    assert.equal(s.avant, 'dont à payer ');
+    assert.match(s.montant.replace(/\s/g, ' '), /420,00/);
+    assert.match(s.debut, /tous les mois · 3 factures/);
+    assert.match(entreesVues({}, '2026-12').find((x) => x.id === 'lettres_30j').info, /ne compte que celles à payer/);
   });
 });

@@ -241,7 +241,7 @@ describe('T-PR7.X5 donnée manquante : « – » et la raison', () => {
     for (const [valeur, libelle] of Object.entries(LIBELLES_MOYENS)) assert.equal(ecran.libelleMoyen(valeur), libelle);
     for (const cle of Object.keys(BULLES)) assert.equal(BULLES[cle], ecran.BULLES[cle], cle);
     assert.equal(TEXTES.aucuneFacture, ecran.TEXTES.aucuneFacture);
-    for (const e of [{ type: 'retard', jours: 5 }, { type: 'retard', jours: 1 }, { type: 'traite', jours: 12 }, { type: 'traite', jours: 0 }, { type: 'a_venir', jours: 4 }, { type: 'a_venir', jours: 0 }, { type: 'a_venir', jours: 30 }, { type: 'a_venir', jours: 1 }]) {
+    for (const e of [{ type: 'retard', jours: 5 }, { type: 'retard', jours: 1 }, { type: 'traite', jours: 12 }, { type: 'traite', jours: 12, recevoir: true }, { type: 'traite', jours: 0 }, { type: 'a_venir', jours: 4 }, { type: 'a_venir', jours: 0 }, { type: 'a_venir', jours: 30 }, { type: 'a_venir', jours: 1 }]) {
       assert.equal(etiquetteLue(e), ecran.etiquetteEcheance(e).lu, JSON.stringify(e));
     }
     for (const l of [{ etat: 'paye', paye_en: '2026-12' }, { etat: 'recu', paye_en: '2026-12' }, { etat: 'delegation_reglee', regle_le: '2026-09-30' }, { etat: 'a_payer', paye_en: null }, { etat: 'delegation_reglee', regle_le: null }]) {

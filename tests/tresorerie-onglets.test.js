@@ -230,6 +230,7 @@ describe('T-PR3.8 étiquettes', () => {
     assert.deepEqual(etiq({ moyen: 'traite', date_echeance: AUJ, date_saisie: AUJ }), { type: 'traite', jours: 0 });
     assert.deepEqual(etiq({ moyen: 'traite', date_echeance: '2026-12-10', date_saisie: '2026-12-10' }), { type: 'retard', jours: 5 });
     assert.equal(etiq({ moyen: 'traite', regle_le: '2026-12-01' }), null);
+    assert.deepEqual(etiq({ moyen: 'traite', sens: 'client', montant_signe: 10000, date_echeance: '2026-12-27', date_saisie: '2026-12-27' }), { type: 'traite', jours: 12, recevoir: true }, 'une lettre de change à encaisser le dit');
   });
   test('T-PR3.8 les jours se comptent sur les dates de Paris données (31 décembre, 1er janvier, fin de mois)', () => {
     assert.deepEqual(premiere([ligne({ date_echeance: '2027-01-01', date_saisie: '2027-01-01' })], '2026-12-31').etiquette, { type: 'a_venir', jours: 1 });
@@ -420,8 +421,8 @@ describe('T-PR3.1 la sortie ne contient rien de plus que ce que le brief annonce
   });
 });
 
-// ————— PR « Trésorerie B » (16/12/2026) : les 8 vues de la barre, leurs nombres, montants et ronds (règles pures). —————
-describe('B les 8 vues de la barre (nb, nb_lignes, total, rond)', () => {
+// ————— PR « Trésorerie B » (16/12/2026) : les 9 vues de la barre, leurs nombres, montants et ronds (règles pures). —————
+describe('B les 9 vues de la barre (nb, nb_lignes, total, rond)', () => {
   const CLES_VUES = ['tout', 'a_encaisser_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'lettres_30j', 'a_payer', 'a_recevoir', 'sans_date'];
   const client = (sur = {}) => ligne({ sens: 'client', montant_signe: 10000, ...sur });
   const date = (d) => ({ date_echeance: d, date_saisie: d });
@@ -586,7 +587,7 @@ describe('B les 8 vues de la barre (nb, nb_lignes, total, rond)', () => {
     const { readFileSync } = await import('node:fs');
     const lire = (f) => readFileSync(new URL(`../functions/src/base/${f}`, import.meta.url), 'utf8');
     assert.ok(!/a_encaisser_en_retard|a_payer_7j|a_encaisser_7j|\.vues\b/.test(lire('tresorerie-excel.js')), 'excel');
-    assert.ok(!/JOURS_TRAITE|joursEntre/.test(lire('tresorerie-courriel-contenu.js')), 'l\'e-mail n\'a ni seuil ni calcul de jours à lui');
+    assert.ok(!/joursEntre|JOURS_LETTRE_A_VENIR\s*[-+<>*\/]|\bJOURS_TRAITE\b/.test(lire('tresorerie-courriel-contenu.js')) && /JOURS_LETTRE_A_VENIR/.test(lire('tresorerie-onglets.js')), 'l\'e-mail n\'a ni seuil ni calcul de jours à lui : il lit la constante unique'); 
     const { construireCourriel } = await import('../functions/src/base/tresorerie-courriel-contenu.js');
     const lignes = [ligne({ ligne_id: 'R', ...date('2026-10-02') }), ligne({ ligne_id: 'R', rang: 2, nb_parts: 2, ...date('2026-11-02') }), client({ numero: 'CRET', ...date('2026-12-10') })];
     const c = construireCourriel({ lignes, prevision: { saisie: null, fin_mois: null }, aujourdhui: AUJ, lien: '' });

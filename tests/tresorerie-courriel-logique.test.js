@@ -237,7 +237,13 @@ describe('T-PR9.L5 barre et e-mail du lundi : les MÊMES nombres sur les mêmes 
     assert.deepEqual(rub(c, 'lettres').lignes.filter((x) => ['LR15'].includes(x.numero)).map((x) => x.cote), ['recevoir']);
     assert.match(c.texte, /LR15, prévue le \d\d\/\d\d \(à encaisser\)/);
     assert.match(c.texte, /LP5, prévue le \d\d\/\d\d \(lettre de change\)/);
-    assert.match(c.texte, /LR5, prévue le \d\d\/\d\d \(à encaisser\)/);
+    assert.match(c.texte, /LR5, prévue le \d\d\/\d\d \(à encaisser\) \(lettre de change\)/, 'le mot « lettre de change » aussi côté encaisser');
+    assert.match(c.texte, /LP-3, prévue le \d\d\/\d\d \(lettre de change\)/, 'et en retard');
+    assert.doesNotMatch(c.texte, /LP15[^\n]*lettre de change/, 'inutile dans la rubrique des lettres elle-même');
+    // Les deux sens ne s'additionnent pas : à payer et à encaisser séparés ; `total` = la part à payer, comme « dont à payer » de la barre.
+    assert.deepEqual(rub(c, 'lettres').totaux, { a_payer: 42000, a_recevoir: 16000 });
+    assert.equal(rub(c, 'lettres').total, vues.lettres_30j.total);
+    assert.match(c.texte, /Lettres de change à 30 jours : 5 factures, à payer 420,00\s€, à encaisser 160,00\s€/);
   });
   test('T-PR9.L5 l\'e-mail lit les appartenances de la barre : mêmes nombres de lignes, vue par vue', () => {
     const lignes = jeu();

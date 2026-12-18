@@ -36,6 +36,8 @@ describe('T-PR3.37 formats', () => {
     assert.deepEqual(etiquetteEcheance({ type: 'a_venir', jours: 30 }).genre, 'loin');
     assert.equal(etiquetteEcheance({ type: 'a_venir', jours: 0 }).texte, 'aujourd’hui');
     assert.equal(etiquetteEcheance({ type: 'traite', jours: 12 }).texte, 'traite dans 12 j');
+    assert.equal(etiquetteEcheance({ type: 'traite', jours: 12 }).lu, 'lettre de change à payer dans 12 jours');
+    assert.equal(etiquetteEcheance({ type: 'traite', jours: 12, recevoir: true }).lu, 'lettre de change à encaisser dans 12 jours');
     assert.equal(etiquetteEcheance(null), null);
   });
   test('T-PR3.37 mentions d\'état', () => {

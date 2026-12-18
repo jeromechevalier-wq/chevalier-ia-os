@@ -21,7 +21,7 @@ export const JOURS_PROCHE = 7;
  * `a_encaisser_7j` (« sous 7 jours » : de aujourd'hui à aujourd'hui + JOURS_PROCHE, peut déborder sur le mois suivant ; les retards n'y sont PAS, ils ont leur vue) et `sans_date`.
  */
 export const VUES = Object.freeze(['mois', 'en_retard', 'sans_date', 'a_encaisser_en_retard', 'a_payer_7j', 'a_encaisser_7j', 'lettres_30j']);
-/** Les 8 vues de la barre (16/12/2026), dans l'ordre du dessin validé, avec la couleur de leur rond (null = jamais de rond). Le rond n'apparaît que si le nombre dépasse 0. */
+/** Les 9 vues de la barre (16/12/2026, 9e « Lettres de change à 30 jours » le 18/12), dans l'ordre du dessin validé, avec la couleur de leur rond (null = jamais de rond). Le rond n'apparaît que si le nombre dépasse 0. */
 export const ROND_DES_VUES = Object.freeze({
   tout: null, a_encaisser_en_retard: 'rouge', en_retard: 'rouge', a_payer_7j: 'orange', a_encaisser_7j: null, lettres_30j: null, a_payer: null, a_recevoir: null, sans_date: 'gris',
 });
@@ -87,7 +87,7 @@ function etiquetteDe(l, q, aujourdhui) {
   if (q.solde || q.delegationEnCours || q.sansDate) return null;
   if (q.passee) return { type: 'retard', jours: joursEntre(q.dateEch, aujourdhui) };
   const jours = joursEntre(aujourdhui, q.dateEch);
-  if (l.moyen === 'traite' && jours <= JOURS_LETTRE_A_VENIR) return { type: 'traite', jours };
+  if (l.moyen === 'traite' && jours <= JOURS_LETTRE_A_VENIR) return q.signe > 0 ? { type: 'traite', jours, recevoir: true } : { type: 'traite', jours };
   return { type: 'a_venir', jours };
 }
 
@@ -249,7 +249,7 @@ const nettoyer = (x) => { const { _signe, _delegationEnCours, _solde, _cle, ...p
 /**
  * `construireTableau(lignesBrutes, { aujourdhui, mois, vue })` → la réponse de la porte (sans `ok`).
  * `mois` : 'AAAA-MM' (défaut : le mois courant) ; `vue` : 'mois' (défaut) ou une vue « tous les mois » de VUES (toutes les lignes concernées, tous mois confondus, une fois chacune).
- * `boutons` (ancienne barre) reste tel quel tant que l'écran le lit ; `vues` (nouvelle barre) donne pour les 8 vues { nb, nb_lignes, total, rond }.
+ * `boutons` (ancienne barre) reste tel quel tant que l'écran le lit ; `vues` (nouvelle barre) donne pour les 9 vues { nb, nb_lignes, total, rond }.
  * Lève MoisHorsPlage si le mois demandé n'est pas un onglet.
  */
 export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue = 'mois' }) {
@@ -286,7 +286,7 @@ export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue =
     tva: total(duMois('tva')),
   };
 
-  // Les 8 vues de la barre : nb = factures, nb_lignes = échéances, total en centimes sans signe (une ligne sans montant n'entre dans aucun total), rond seulement si nb > 0.
+  // Les 9 vues de la barre : nb = factures, nb_lignes = échéances, total en centimes sans signe (une ligne sans montant n'entre dans aucun total), rond seulement si nb > 0.
   // Mêmes chiffres que les anciens boutons : en_retard = bandeau ; a_payer, a_recevoir, sans_date : total et nb_lignes = ceux de `boutons`.
   const vueDe = (id, liste, totalVue = somme(liste.filter((x) => !sansTotal(x)))) => {
     const nb = nbFactures(liste);
@@ -298,7 +298,7 @@ export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue =
     en_retard: vueDe('en_retard', retards, enRetard.total),
     a_payer_7j: vueDe('a_payer_7j', deTousLesMois('a_payer_7j')),
     a_encaisser_7j: vueDe('a_encaisser_7j', deTousLesMois('a_encaisser_7j')),
-    lettres_30j: vueDe('lettres_30j', deTousLesMois('lettres_30j')),
+    lettres_30j: vueDe('lettres_30j', deTousLesMois('lettres_30j'), somme(partAPayer(deTousLesMois('lettres_30j')).filter((x) => !sansTotal(x)))),   // « dont à payer », comme Sans date : les deux sens ne s'additionnent pas
     a_payer: vueDe('a_payer', duMois('a_payer'), boutons.a_payer.total),
     a_recevoir: vueDe('a_recevoir', duMois('a_recevoir'), boutons.a_recevoir.total),
     sans_date: vueDe('sans_date', sansDate, boutons.sans_date.total),   // la part à payer, comme le bouton d'aujourd'hui
