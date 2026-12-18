@@ -360,7 +360,10 @@ insert into t87_gardees select (select count(*) from public.tresorerie_lignes), 
 \ir ../scripts/087-revenir.sql
 select pg_temp.entrer('espace-a', 'migration');
 do $$ begin
-  perform pg_temp.egal((select count(*)::int from pg_proc where proname in ('tresorerie_reprise_appliquer', 'tresorerie_reprise_annuler', 'tresorerie_reprise_nom') and pronamespace = 'public'::regnamespace), 0, 'T-PR10.S9 : les trois fonctions sont retirées');
+  perform pg_temp.egal((select count(*)::int from pg_proc where proname in ('tresorerie_reprise_appliquer', 'tresorerie_reprise_annuler') and pronamespace = 'public'::regnamespace), 0, 'T-PR10.S9 : les deux fonctions de la reprise sont retirées');
+  -- Le retour arrière GARDE le nom sans accents : la 101 et les trois index du répertoire cœur (120) s'en servent.
+  perform pg_temp.egal((select count(*)::int from pg_proc where proname = 'tresorerie_reprise_nom' and pronamespace = 'public'::regnamespace), 1, 'T-PR10.S9 : tresorerie_reprise_nom est gardée');
+  perform pg_temp.egal((select count(*)::int from pg_class where relname in ('crmsql_organisations_nom_idx', 'crmsql_personnes_nom_idx', 'crmsql_etiquettes_nom_un') and relnamespace = 'public'::regnamespace), 3, 'T-PR10.S9 : les trois index du répertoire existent toujours');
   perform pg_temp.egal((select count(*) from public.tresorerie_lignes), (select lignes from t87_gardees), 'T-PR10.S9 : aucune ligne perdue');
   perform pg_temp.egal((select count(*) from public.tresorerie_lignes where cle_reprise is not null), (select cles from t87_gardees), 'T-PR10.S9 : aucune clé perdue');
   perform pg_temp.egal((select count(*) from public.tresorerie_historique), (select histo from t87_gardees), 'T-PR10.S9 : aucun historique perdu');
