@@ -357,6 +357,11 @@ select pg_temp.entrer('espace-a', 'migration');
 create temp table t87_gardees (lignes bigint, cles bigint, histo bigint);
 grant select, insert on t87_gardees to public;
 insert into t87_gardees select (select count(*) from public.tresorerie_lignes), (select count(*) from public.tresorerie_lignes where cle_reprise is not null), (select count(*) from public.tresorerie_historique);
+-- 120 (répertoire cœur) : trois index de nom du répertoire (crmsql_*) s'appuient sur tresorerie_reprise_nom ; tant qu'ils existent, le retour arrière de 087 ne peut pas retirer cette fonction
+-- (la Trésorerie doit la garder ou la céder au répertoire, brief C1, décision 3). Cette copie jetable de la base les retire d'abord pour essayer le retour arrière tel qu'il était.
+drop index if exists public.crmsql_organisations_nom_idx;
+drop index if exists public.crmsql_personnes_nom_idx;
+drop index if exists public.crmsql_etiquettes_nom_un;
 \ir ../scripts/087-revenir.sql
 select pg_temp.entrer('espace-a', 'migration');
 do $$ begin
