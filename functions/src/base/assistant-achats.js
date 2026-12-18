@@ -1437,7 +1437,7 @@ export function creerAssistantAchats({
   }
 
   /**
-   * 118 (NG1) : accepter d'un coup 1 à 100 hausses (tout ou rien) par le service des Achats (voie de l'assistant). Même porte que l'écran. `geste()` jette `err.details` (commune à tous les
+   * 118 (NG1) : accepter d'un coup 1 à 25 hausses (tout ou rien) par le service des Achats (voie de l'assistant). Même porte que l'écran. `geste()` jette `err.details` (commune à tous les
    * gestes, non modifiée) : ici on appelle le service comme elle et on recopie l'article en cause (details.article_fournisseur_id, seulement si c'est un uuid) dans le message et la
    * propriété `articleFournisseurId`. Le plafond d'écritures du jeton compte UNE écriture par appel d'outil : un lot de 100 compte 1 (comme noter_appel_negociation_achat).
    */

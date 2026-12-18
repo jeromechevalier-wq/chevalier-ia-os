@@ -32,6 +32,7 @@
 //  6. journal : action, statut, code, durée ; jamais d'e-mail, d'identifiant, de valeur ni de message de `pg`.
 // Ce fichier n'importe ni `pg` ni le connecteur Cloud SQL (seul base/cloudsql.js les charge). Absent chez les clients (pas de Cloud SQL), comme basePorte.
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_N8N, exigerEssaiABlanc, refusEssaiABlancImpossible } from './porte-base.js';
+import { HAUSSES_LOT_MAX } from '../coeur/hausses-lot.js';
 import { ErreurPorte, sqlRpc, resultatRpc, estUniteInconnue, MESSAGE_UNITE_INCONNUE } from './porte-requetes.js';
 /** C2 : la phrase d'une unité hors liste (écrite dans porte-requetes.js, la même sur la voie /rpc). */
 export { MESSAGE_UNITE_INCONNUE };
@@ -63,10 +64,10 @@ export const MESSAGE_HAUSSES_PAS_INSTALLE = 'Accepter plusieurs hausses d’un c
 /** 118 : le lot a dépassé le délai de la porte (code Postgres 57014) : rien n'est accepté. */
 export const MESSAGE_HAUSSES_TROP_LONG = 'Trop de hausses d’un coup : accepte-les en plusieurs fois.';
 export const MESSAGE_HAUSSES_VIDE = 'Aucune hausse à accepter.';
-export const MESSAGE_HAUSSES_TROP = 'Pas plus de 100 hausses à la fois.';
+export const MESSAGE_HAUSSES_TROP = `Pas plus de ${HAUSSES_LOT_MAX} hausses à la fois.`;
 export const MESSAGE_HAUSSES_DOUBLON = 'Un article est deux fois dans la liste.';
-/** 118 : le plafond d'un lot (la base refait le même contrôle). */
-export const HAUSSES_LOT_MAX = 100;
+/** 118 : le plafond d'un lot vit dans coeur/hausses-lot.js (la base refait le même contrôle) ; ré-exporté pour les tests. */
+export { HAUSSES_LOT_MAX };
 /** 079 (décision de Jérôme du 11/12/2026) : plus de refus noté ; le dernier prix facturé se note s'il ne baisse pas. La base garde « refuse » pour les anciennes données. */
 export const MESSAGE_REFUS_RETIRE = 'Il n’y a plus de refus : note le prix que tu vas payer (le dernier prix facturé s’il ne baisse pas).';
 /** 079 : un appel sans note ni prix. */
@@ -423,7 +424,7 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ article_fournisseur_id: 'uuid', decision: 'decision_hausse', date_prix_dernier: 'date', prix_dernier: 'prix' }),
     args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, p_decision: d.decision, p_date_prix_vu: d.date_prix_dernier, p_prix_vu: d.prix_dernier }),
   }),
-  // 118 (NG1, spec « fiche fournisseur et négociation » §7) : accepter d'un coup 1 à 100 hausses, tout ou rien, en appelant decider_hausse(…, 'acceptee', …) pour chaque article (la règle
+  // 118 (NG1, spec « fiche fournisseur et négociation » §7) : accepter d'un coup 1 à 25 hausses, tout ou rien, en appelant decider_hausse(…, 'acceptee', …) pour chaque article (la règle
   // métier reste écrite une seule fois). Une personne seulement (écran ou assistant), jamais n8n. Un lot peut mêler plusieurs fournisseurs. Un article EN NÉGOCIATION accepté par lot voit sa
   // négociation CLOSE (décision de Jérôme du 18/12/2026, comme l'écran). Les clés sont celles de decider_hausse ; la base reçoit date_prix_vu et prix_vu. Réponse en LISTE BLANCHE (reponseHausses).
   accepter_hausses: Object.freeze({
