@@ -80,7 +80,7 @@ const nomDeFichier = (nom) => propre(String(nom ?? '').split(/[\\/]/).pop(), 255
 export const objetRapprochement = (q) => `rapp:${q.type}:${hashCourt(q.id)}`;
 
 // ------------------------------------------------------------------ le fichier rangé et l'état de la base
-async function octetsDe(env, chemin) {
+export async function octetsDe(env, chemin) {
   let l;
   try { l = await env.stockage.lire(env.config.bucket, chemin); } catch { throw refus(503, 'stockage_impossible'); }
   if (!l?.contenu) throw refus(404, 'fichier_introuvable');
@@ -397,7 +397,7 @@ export async function appliquerBalanceEtSuivant(cx, annee, mois) {
 }
 
 const MIME_XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-const estExcel = (d) => String(d.mime ?? '').includes('spreadsheetml') || String(d.chemin ?? '').endsWith('.xlsx');
+export const estExcel = (d) => String(d.mime ?? '').includes('spreadsheetml') || String(d.chemin ?? '').endsWith('.xlsx');
 /** Deux documents du même mois et du même genre qui se font concurrence : le même fichier (même empreinte), ou deux balances Excel de la même période (« Lequel garder ? »). */
 const memeGroupe = (a, b) => a.id !== b.id && a.genre === b.genre && a.periode === b.periode && (a.empreinte === b.empreinte || (a.genre === 'balance' && a.lue === true && b.lue === true)
   || (a.genre === 'bulletin' && !!a.matricule_lu && a.matricule_lu === b.matricule_lu));   // PR 10 : deux bulletins du même salarié (même matricule) et du même mois
@@ -457,7 +457,7 @@ const MOTIFS_IA = new Set(['ia_non_regle', 'garde', 'ia_refus', 'ia_indisponible
 const NOUVEAU_SALARIE = 'Nouveau salarié : productif ou administratif ?';
 
 /** Les lignes d'un matricule : correspondances « <matricule> » (brut) et « <matricule>.charges », la plus récente de chacune, vers une ligne active. */
-async function ciblesMatricule(cx, annee, matricule) {
+export async function ciblesMatricule(cx, annee, matricule) {
   const corr = (await lire(cx, 'correspondances', [annee])).filter((c) => c.genre === 'matricule').sort((a, b) => b.annee_debut - a.annee_debut);
   const lignes = await lire(cx, 'lignes', [annee]);
   const active = (id) => lignes.some((l) => l.id === id && l.etat === 'active' && !l.calculee);
@@ -805,7 +805,7 @@ export async function lireEtat(cx, env, { annee, mois }) {
 }
 
 // ------------------------------------------------------------------ changer un montant, revenir à la valeur lue
-async function ligneDe(cx, ligneId) {
+export async function ligneDe(cx, ligneId) {
   const l = (await lire(cx, 'ligne_une', [ligneId]))[0];
   if (!l) throw refus(404, 'ligne_introuvable');
   return l;

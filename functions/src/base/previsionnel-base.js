@@ -14,6 +14,7 @@ import { emailDans } from '../securite/reglages-maison.js';
 import { lireClasseur } from '../previsionnel/index.js';
 import { refus, traduireErreur } from './previsionnel-erreurs.js';
 import * as G from './previsionnel-gestes.js';
+import { reperer } from './previsionnel-reperage.js';
 
 export const PREFIXE_PREVISIONNEL = 'previsionnel_';
 export const VOIES_PREVISIONNEL = Object.freeze(['navigateur']);
@@ -50,6 +51,7 @@ export const FORMES = Object.freeze({
   previsionnel_repondre_question: { obligatoires: { question_id: 'uuid', reponse: 'reponse_question' }, facultatives: { confirme: 'booleen' } },
   previsionnel_lire_historique_case: { obligatoires: { ligne_id: 'uuid', mois: 'mois' } },
   previsionnel_lire_origine_case: { obligatoires: { ligne_id: 'uuid', mois: 'mois' } },
+  previsionnel_reperer_document: { obligatoires: { document_id: 'uuid', ligne_id: 'uuid', mois: 'mois' } },   // PR 12 : les cadres du chiffre d'une case sur le PDF (lecture seule)
   previsionnel_lire_mois_document: { obligatoires: { document_id: 'uuid' } },
   previsionnel_lire_document: { obligatoires: { document_id: 'uuid' } },
   previsionnel_telecharger_fichier: { facultatives: { annee: 'annee' } },
@@ -57,7 +59,7 @@ export const FORMES = Object.freeze({
 });
 export const ACTIONS_PREVISIONNEL = Object.freeze(Object.keys(FORMES));
 /** Les actions qui ne font que lire : transaction en lecture seule. */
-const LECTURES = Object.freeze(['previsionnel_lire_etat', 'previsionnel_lire_historique_case', 'previsionnel_lire_origine_case', 'previsionnel_lire_mois_document', 'previsionnel_lire_document', 'previsionnel_telecharger_fichier', 'previsionnel_exporter']);
+const LECTURES = Object.freeze(['previsionnel_lire_etat', 'previsionnel_lire_historique_case', 'previsionnel_lire_origine_case', 'previsionnel_reperer_document', 'previsionnel_lire_mois_document', 'previsionnel_lire_document', 'previsionnel_telecharger_fichier', 'previsionnel_exporter']);
 
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && !Buffer.isBuffer(v);
 
@@ -96,7 +98,7 @@ function octetsDe(contenu, { excel = false } = {}) {
  *  - maintenant, journal(evenement).
  * Rend `{ executer(appelant, demande), actions, prefixe, ecranSeulement: true }` ; `appelant` = { voie, email } reçu de la porte (jamais lu dans le corps).
  */
-export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, stockage, comptesPrevisionnel, comptesTitulaires, lireSecret = null, creerClient = undefined, modele = undefined, creerClientBalance = undefined, modeleBalance = undefined, maintenant = Date.now, journal = () => {} }) {
+export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, stockage, comptesPrevisionnel, comptesTitulaires, lireSecret = null, creerClient = undefined, modele = undefined, creerClientBalance = undefined, modeleBalance = undefined, delaiReperageMs = undefined, maintenant = Date.now, journal = () => {} }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
 
   async function executer(appelant, demande) {
@@ -136,7 +138,7 @@ export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, s
     // PR 10 : le contexte de lecture des bulletins ; PR 11 : celui de la lecture d'une balance PDF. La clé de chaque module n'est lue que si l'IA est vraiment demandée ; le coût de chaque appel est écrit après la transaction, sous la voie `robot_lecture`.
     const ia = creerContexteBulletins({ lireSecret, ...(creerClient ? { creerClient } : {}), ...(modele ? { modele } : {}), espace: config.espace });
     const iaBalance = creerContexteBalance({ lireSecret, ...(creerClientBalance ? { creerClient: creerClientBalance } : {}), ...(modeleBalance ? { modele: modeleBalance } : {}), espace: config.espace });
-    const env = { config, stockage, qui, ia, iaBalance, pdfPrelu };
+    const env = { config, stockage, qui, ia, iaBalance, pdfPrelu, delaiReperageMs };
     const noterCouts = async () => {
       if (!ia.appels.length && !iaBalance.appels.length) return;
       try {
@@ -185,6 +187,7 @@ async function gerer(cx, env, action, d, { octets, classeur }) {
       return { ligne_id: d.ligne_id, mois: d.mois, changements: rows.map((r) => ({ id: r.id, ancienne: G.centimes(r.ancienne), nouvelle: G.centimes(r.nouvelle), genre: r.genre, origine: r.origine, quand: r.cree_le, qui: r.cree_par, par_ou: r.par_ou, document_id: r.document_id, fichier_id: r.fichier_id })) };
     }
     case 'previsionnel_lire_origine_case': return G.lireOrigineCase(cx, { ligneId: d.ligne_id, mois: d.mois });
+    case 'previsionnel_reperer_document': return reperer(cx, env, { documentId: d.document_id, ligneId: d.ligne_id, mois: d.mois });
     case 'previsionnel_lire_mois_document': return G.lireMoisDocument(cx, env, d.document_id);
     case 'previsionnel_lire_document': return G.lireDocument(cx, env, d.document_id);
     case 'previsionnel_telecharger_fichier': return G.telechargerFichier(cx, env, { annee: d.annee ?? null });

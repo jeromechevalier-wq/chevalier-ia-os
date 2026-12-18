@@ -21,7 +21,7 @@ import { octetsDeBase64 } from './export-logique.js';
 import {
   TEXTES, adresse, texteAutre, compterASaisir, construireRangees, estASaisir, largeursEnPourcent, messageAncienFichier, messageErreur, messageGeste, phraseCasesNonEcrites, montantCase, nomMois, phraseCaseRetouchee, styleDeCase, texteDonneesIA, titreMois, titreRecapitulatif, montantEuros,
   avertissementsValidation, dateServeur, jourMois, lireMontantSaisi, montantSaisie, nomCase, phraseChangement, titreMoisValide,
-  CLE_PART, PART_TABLEAU_MAX, PART_TABLEAU_MIN, PAS_CLAVIER, bornerPartTableau, documentsNavigables, genreDe, lignesEclairees, lirePartMemorisee, partDepuisPosition, phraseCalcul, phraseRedepot, nbQuestionsAffichees, questionsRedepot, titrePanneau
+  CLE_PART, PART_TABLEAU_MAX, PART_TABLEAU_MIN, PAS_CLAVIER, bornerPartTableau, documentsNavigables, genreDe, lignesEclairees, lirePartMemorisee, partDepuisPosition, phraseCalcul, reperageSurligne, phraseRedepot, nbQuestionsAffichees, questionsRedepot, titrePanneau
 } from './logique.js';
 
 /** Pose des propriétés CSS (venues du fichier) sur un élément. */
@@ -270,9 +270,28 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       const titre = !doc ? `${l?.libelle || 'Ligne'} · ${nomMois(panneau.mois)}`
         : doc.genre === 'balance' ? titrePanneau({ genre: 'balance', mois: dMois }, { mois: dMois, compte: l?.compte })
           : `${genreDe(doc).nom} · ${l?.libelle || doc.nom} · ${nomMois(panneau.mois)} ${reponse.annee}`;
-      return { titre, phrase: o ? phraseCalcul(o, dMois) : '', document: doc ? { ...doc, mois: dMois } : null, position, origine: o, mois: dMois };
+      const reperage = reperagePossible(doc, o) ? panneau.reperage ?? null : null;
+      return { titre, phrase: o ? phraseCalcul(o, dMois, { surligne: reperageSurligne(reperage) }) : '', document: doc ? { ...doc, mois: dMois } : null, position, origine: o, mois: dMois, reperage };
     }
     return { titre: doc ? titrePanneau(doc, { mois: reponse.mois }) : TEXTES.panneauNavigation, phrase: '', document: doc, position, origine: null, mois: reponse.mois };
+  }
+  /** PR 12 : le surlignage ne vaut que pour la case ouverte d'un PDF (bulletin ou balance) d'où vient la valeur lue ; ni Excel, ni case saisie à la main, ni document ouvert par les flèches. */
+  const reperagePossible = (doc, o) => !!(doc && o && o.source === 'document' && doc.format !== 'xlsx' && (doc.genre === 'bulletin' || doc.genre === 'balance') && o.document?.id === doc.id && Number.isInteger(o.valeur_lue));
+  /** Demande au serveur où est écrit le chiffre ; la réponse d'une case refermée, d'un autre document ou d'un autre chiffre est ignorée. Rien n'est redemandé pour le même document, la même case et le même chiffre. */
+  function lancerReperage(p) {
+    const o = p.origine;
+    if (p.genre !== 'case' || !reperagePossible(o?.document, o)) { p.reperage = null; return; }
+    const cle = `${o.document.id}|${p.ligneId}|${p.mois}|${o.valeur_lue}`;
+    if (p.reperage?.cle === cle) return;
+    p.reperage = { cle, statut: 'attente', reperes: [] };
+    donnees.reperer({ documentId: o.document.id, ligneId: p.ligneId, mois: p.mois }).then(
+      (r) => ({ statut: ['trouve', 'plusieurs', 'scan'].includes(r?.statut) ? r.statut : 'introuvable', reperes: Array.isArray(r?.reperes) ? r.reperes : [], page: Number.isInteger(r?.page) ? r.page : null }),
+      () => ({ statut: 'introuvable', reperes: [], page: null }),
+    ).then((r) => {
+      if (!vivant || panneau !== p || p.reperage?.cle !== cle) return;
+      p.reperage = { cle, ...r };
+      rafraichirPanneau();
+    });
   }
   function rafraichirPanneau() {
     if (!panneau || !reponse || reponse.aucun_fichier) return;
@@ -288,7 +307,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   }
   async function ouvrirPanneauCase(l, m) {
     edition = null; historique = null;
-    const p = assurerPanneau('case', { ligneId: l.ligne_id, mois: m, docId: null, origine: null });
+    const p = assurerPanneau('case', { ligneId: l.ligne_id, mois: m, docId: null, origine: null, reperage: null });
     const jeton = ++p.jeton;
     dessiner(); rafraichirPanneau();
     let o;
@@ -299,11 +318,12 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     }
     if (!vivant || panneau !== p || p.jeton !== jeton) return;
     p.origine = o;
+    lancerReperage(p);
     rafraichirPanneau(); dessiner();
   }
   function ouvrirPanneauDocument(docId) {
     edition = null; historique = null;
-    const p = assurerPanneau('document', { ligneId: null, mois: null, docId, origine: null });
+    const p = assurerPanneau('document', { ligneId: null, mois: null, docId, origine: null, reperage: null });
     p.jeton += 1;
     dessiner(); rafraichirPanneau();
   }
@@ -328,7 +348,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
       if (!l) { fermerPanneau(false); return; }
       const p = panneau;
       const jeton = ++p.jeton;
-      donnees.lireOrigineCase({ ligneId: p.ligneId, mois: p.mois }).then((o) => { if (vivant && panneau === p && p.jeton === jeton) { p.origine = o; rafraichirPanneau(); } }, () => {});
+      donnees.lireOrigineCase({ ligneId: p.ligneId, mois: p.mois }).then((o) => { if (vivant && panneau === p && p.jeton === jeton) { p.origine = o; lancerReperage(p); rafraichirPanneau(); } }, () => {});
     }
   }
 

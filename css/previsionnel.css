@@ -165,3 +165,9 @@
 .previsionnel-question[data-type="rubrique-renommee"] .previsionnel-recap-reponses, .previsionnel-question[data-type="meme-ligne"] .previsionnel-recap-reponses { flex-direction: row; min-width: 0; }
 .previsionnel-question[data-type="roles"] { flex-direction: column; align-items: stretch; }
 .previsionnel-question[data-type="roles"] .previsionnel-recap-reponses { max-width: none; width: 100%; }
+
+/* PR 12 : quand le lecteur commun (achatscommun/pdf-lecteur.js) reçoit des repères (seul le Prévisionnel s'en sert : les couleurs en dur sont permises ici, pas dans achatsfactures.css), chaque page est dans un bloc de la largeur de son canvas, avec un calque de cadres posés en pourcentages de la page. Jaune qui laisse lire le chiffre
+   + trait noir (comme la ligne éclairée du tableau) : lisible sur la page blanche du PDF en mode clair comme en mode sombre, puisque la page du PDF reste blanche. */
+.pdf-page-bloc { position: relative; display: block; max-width: none; }
+.pdf-reperes { position: absolute; inset: 0; pointer-events: none; }
+.pdf-repere { position: absolute; box-sizing: border-box; background: rgba(255, 221, 0, .55); border: 2px solid #000; border-radius: 2px; }
