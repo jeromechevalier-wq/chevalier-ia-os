@@ -82,14 +82,14 @@ img { max-width: 100%; }
 }
 .bouton[aria-busy="true"]:hover { transform: translateY(-1px); }   /* même position qu'avant le clic (le bouton survolé était remonté de 1 px) */
 .bouton[aria-busy="true"]::before, .bouton-icone[aria-busy="true"]::before {
-  content: ""; position: absolute; left: 5px; top: 50%; width: 12px; height: 12px; margin-top: -8px; z-index: 2;
-  border: 2px solid var(--sur-gris); border-top-color: transparent; border-radius: 50%; background: var(--gris); box-shadow: 0 0 0 3px var(--gris);
+  content: ""; box-sizing: border-box; position: absolute; left: var(--rond-x, 5px); top: 50%; width: var(--rond-taille, 16px); height: var(--rond-taille, 16px); margin-top: calc(var(--rond-taille, 16px) / -2); z-index: 2;
+  border: 2px solid var(--sur-gris); border-top-color: transparent; border-radius: 50%; background: var(--gris); box-shadow: 0 0 0 var(--rond-pastille, 3px) var(--gris);
   animation: tourne .8s linear infinite;
 }
 /* Avec une icône en tête (« ✓ Accepter ») ou icône seule : le rond prend la PLACE de l'icône (mesurée au clic par h()), le mot reste intact. Sans icône : le rond reste à gauche, par-dessus les 2 premiers caractères. */
 .bouton[aria-busy="true"]:has(> svg.icone:first-child) > svg.icone:first-child, .bouton-icone[aria-busy="true"] > svg.icone:first-child { visibility: hidden; }
 .bouton[aria-busy="true"]:has(> svg.icone:first-child)::before, .bouton-icone[aria-busy="true"]::before {
-  box-sizing: border-box; left: var(--rond-x, calc(50% - 8px)); width: var(--rond-taille, 16px); height: var(--rond-taille, 16px); margin-top: calc(var(--rond-taille, 16px) / -2); box-shadow: none;
+  box-sizing: border-box; left: var(--rond-x, calc(50% - 8px)); box-shadow: none;
 }
 @media (prefers-reduced-motion: reduce) { .bouton[aria-busy="true"]::before, .bouton-icone[aria-busy="true"]::before { animation-duration: 2s; } }   /* le rond reste animé : c'est le seul signal visuel */
 

@@ -29,8 +29,8 @@ test('AM2-2 css/os.css : gris plein par variables, rond ::before animé (tourne)
   assert.match(bloc, /background: var\(--gris\)/);
   assert.match(bloc, /color: color-mix\(in srgb, var\(--sur-gris\) 60%, var\(--gris\)\)/);   // libellé atténué, jamais masqué
   assert.doesNotMatch(bloc.split('\n').filter((l) => !/> svg\.icone:first-child \{ visibility: hidden/.test(l)).join('\n'), /display: none|visibility: hidden|font-size: 0/);   // seule l'ICÔNE de tête est cachée (le rond prend sa place)   // le mot du bouton ne disparaît jamais
-  assert.match(bloc, /left: 5px/);   // le rond est à gauche, toujours à la même marge
-  assert.match(bloc, /box-shadow: 0 0 0 3px var\(--gris\)/);   // pastille de fond (variante 2)
+  assert.match(bloc, /left: var\(--rond-x, 5px\)/);   // le rond est à gauche, toujours à la même marge
+  assert.match(bloc, /box-shadow: 0 0 0 var\(--rond-pastille, 3px\) var\(--gris\)/);   // pastille de fond (variante 2)
   assert.match(bloc, /::before/);
   assert.match(bloc, /animation: tourne/);
   assert.match(bloc, /prefers-reduced-motion/);
@@ -265,7 +265,8 @@ test('AM2-5 un rejet que l\'écran n\'a pas dit est annoncé en toast du bas de 
   process.removeAllListeners('unhandledRejection');
   for (const l of anciens) process.on('unhandledRejection', l);
   const tous = document.body.children.filter((e) => e.attributs.id === 'toasts').map((e) => e.textContent).join(' | ');   // le faux document ne retrouve pas la zone : une par toast
-  assert.match(tous, /⚠ Le serveur a refusé\./);
+  assert.match(tous, /Le serveur a refusé\./);
+  assert.doesNotMatch(tous, /⚠/);   // une seule marque : l'icône du toast
 });
 
 test('AM2-5 le libellé du bouton est identique avant, pendant et après l\'attente (jamais de texte de remplacement)', async () => {

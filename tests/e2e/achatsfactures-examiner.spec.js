@@ -1954,6 +1954,19 @@ test('AM2-18 six boutons RÉELS (les plus serrés : barre du lecteur PDF, « Acc
     expect((await cibles.nth(i).innerText()).trim()).toBe(avant[k].texte);
     mesures.push({ texte: avant[k].texte, largeur: avant[k].rect.w, hauteur: avant[k].rect.h, padGauche: avant[k].pad });
   }
+  // Le rond doit tenir DANS le rectangle du bouton et ne masquer qu'un caractère au plus (boutons sans icône) ; avec icône il prend la place de l'icône (0 caractère masqué).
+  const rond = await page.evaluate(([sel, indices]) => [...document.querySelectorAll(sel)].filter((_, i) => indices.includes(i)).map((b) => {
+    const r = b.getBoundingClientRect(); const cs = getComputedStyle(b, '::before'); const bord = b.clientLeft || 0;
+    const g = r.left + bord + parseFloat(cs.left); const d = g + parseFloat(cs.width); const haut = r.top + r.height / 2;
+    const noeud = [...b.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim()); let masques = 0;
+    if (noeud) { const t = noeud.textContent; const rg = document.createRange(); for (let k = 0; k < t.length; k += 1) { if (!t[k].trim()) continue; rg.setStart(noeud, k); rg.setEnd(noeud, k + 1); const c = rg.getBoundingClientRect(); if (c.left < d - 0.5 && c.right > g + 0.5) masques += 1; } }
+    return { gauche: g - r.left, droite: d - r.left, largeurRond: parseFloat(cs.width), largeurBouton: r.width, dedans: g >= r.left && d <= r.right && haut > r.top && haut < r.bottom, masques, aIcone: !!b.querySelector(':scope > svg.icone:first-child') };
+  }), [SEL, six]);
+  for (const [k, x] of rond.entries()) {
+    expect(x.dedans, `« ${avant[k].texte} » : le rond tient dans le rectangle (${JSON.stringify(x)})`).toBe(true);
+    expect(x.masques, `« ${avant[k].texte} » : au plus 1 caractère masqué (${JSON.stringify(x)})`).toBeLessThanOrEqual(1);
+    mesures[k].rond = x;
+  }
   await writeFile(`${DOSSIER_AM2}six-boutons-reels.json`, JSON.stringify(mesures, null, 1));
   await capturerAm2(page, 'AM2-h-six-boutons-reels-pendant');
 });

@@ -179,13 +179,13 @@ function annoncerOccupe(erreur = null) {
 
 /**
  * UN SEUL endroit pour dire le résultat d'une action de bouton (AM2, à confirmer par Jérôme : aujourd'hui le toast du bas de page, celui du bouton « Annuler »).
- * Réussite : ~5 s. Échec : reste jusqu'à fermeture (bouton « Fermer »). Le symbole (✓ ou ⚠) accompagne toujours le texte ; la couleur n'est jamais seule.
+ * Réussite : ~5 s. Échec : reste jusqu'à fermeture (bouton « Fermer »). Le symbole (✓ ou ⚠) est celui de l'icône du toast (jamais écrit une seconde fois dans le texte) ; la couleur n'est jamais seule.
  * Changer d'endroit (sous le bouton, dans la fiche…) = ne modifier que cette fonction.
  */
 export function annoncerResultat(bouton, ok, texte) {
   if (!texte) return;
-  if (ok) toast(`✓ ${texte}`, { duree: DUREE_REUSSITE_MS, sansEcho: true });
-  else toast(`⚠ ${texte}`, { type: 'erreur', duree: 0, action: { libelle: 'Fermer', surClic: () => {} }, sansEcho: true });
+  if (ok) toast(texte, { duree: DUREE_REUSSITE_MS, sansEcho: true });
+  else toast(texte, { type: 'erreur', duree: 0, action: { libelle: 'Fermer', surClic: () => {} }, sansEcho: true });
 }
 
 /** Un toast est émis pendant qu'un bouton est occupé : l'écran a déjà dit le résultat, pas de doublon (appelé par toast()). */
@@ -199,7 +199,11 @@ function figerTaille(el, restes) {
   const r = el.getBoundingClientRect();
   if (!r.width) return;
   for (const [k, v] of [['width', `${r.width}px`], ['minWidth', `${r.width}px`], ['height', `${r.height}px`], ['minHeight', `${r.height}px`]]) { restes[k] = el.style[k]; el.style[k] = v; }
-  const ic = el.firstElementChild;   // icône de tête : le rond prend SA place (même position, même taille) ; sans icône, la CSS pose le rond à gauche par-dessus le libellé
+  const ic = el.firstElementChild;
+  const sansIcone = !(ic?.tagName?.toLowerCase() === 'svg');
+  if (sansIcone && (r.width < 36 || r.height <= 26)) {   // petit bouton sans icône (zoom « − », « 100 % », « + ») : rond de 10 px collé à gauche, pastille fine, pour ne masquer qu'un caractère au plus
+    for (const [k, v] of [['--rond-taille', '10px'], ['--rond-x', '2px'], ['--rond-pastille', '1px']]) { restes[k] = el.style.getPropertyValue(k); el.style.setProperty(k, v); }
+  }   // icône de tête : le rond prend SA place (même position, même taille) ; sans icône, la CSS pose le rond à gauche par-dessus le libellé
   if (ic?.tagName?.toLowerCase() === 'svg' && typeof ic.getBoundingClientRect === 'function') {
     const ri = ic.getBoundingClientRect();
     if (ri.width) for (const [k, v] of [['--rond-x', `${ri.left - r.left - (el.clientLeft || 0)}px`], ['--rond-taille', `${ri.width}px`]]) { restes[k] = el.style.getPropertyValue(k); el.style.setProperty(k, v); }
