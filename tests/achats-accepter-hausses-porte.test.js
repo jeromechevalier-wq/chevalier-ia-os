@@ -7,7 +7,7 @@ import { creerGestionnaireBasePorte, validerConfiguration, RPC_INTERDITES_N8N } 
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
   creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, FONCTIONS_ACHATSBASE, traduireErreurAchats, reponseHausses,
-  MESSAGE_HAUSSES_PAS_INSTALLE, MESSAGE_HAUSSES_TROP_LONG, MESSAGE_HAUSSES_VIDE, MESSAGE_HAUSSES_TROP, MESSAGE_HAUSSES_DOUBLON, MESSAGE_PERSONNE,
+  MESSAGE_HAUSSES_PAS_INSTALLE, MESSAGE_HAUSSES_TROP_LONG, MESSAGE_HAUSSES_VIDE, MESSAGE_HAUSSES_TROP, MESSAGE_HAUSSES_DOUBLON, HAUSSES_LOT_MAX, MESSAGE_PERSONNE,
 } from '../functions/src/base/achats-base.js';
 
 const ESPACE = 'espace-essai';
@@ -96,11 +96,11 @@ describe('118 (NG1) : accepter les N hausses d’un coup par la porte (écran, a
     assert.ok(ACTIONS_ACHATSBASE_A_BLANC.includes('accepter_hausses'), 'une seule transaction : faisable à blanc');
   });
 
-  test('NG-12g porte : corps refusé AVANT la base : liste vide, 101 articles, doublon (aussi en majuscules) ; clé inconnue, prix négatif ou nul, date impossible, liste trop longue : demande_invalide ; la base n’est jamais ouverte', async () => {
+  test('NG-12g porte : corps refusé AVANT la base : liste vide, 26 articles, doublon (aussi en majuscules) ; clé inconnue, prix négatif ou nul, date impossible, liste trop longue : demande_invalide ; la base n’est jamais ouverte', async () => {
     const cent = (n) => Array.from({ length: n }, (_, i) => hausse(uuidN(0x1000 + i)));
     const refus = [
       [{ hausses: [] }, 'liste_vide', MESSAGE_HAUSSES_VIDE],
-      [{ hausses: cent(101) }, 'trop_d_articles', MESSAGE_HAUSSES_TROP],
+      [{ hausses: cent(HAUSSES_LOT_MAX + 1) }, 'trop_d_articles', MESSAGE_HAUSSES_TROP],
       [{ hausses: [hausse(A1), hausse(A1)] }, 'doublon', MESSAGE_HAUSSES_DOUBLON],
       [{ hausses: [hausse(A1), hausse(A1.toUpperCase())] }, 'doublon', MESSAGE_HAUSSES_DOUBLON],
     ];
@@ -110,9 +110,11 @@ describe('118 (NG1) : accepter les N hausses d’un coup par la porte (écran, a
       assert.deepEqual([r.statut, r.json().code, r.json().message], [400, code, message], code);
       assert.equal(p.base.ouvertures.n, 0, code);
     }
-    // Un lot de 100 passe la forme (la base n'est ouverte que pour lui).
-    const ok = monter({ base: base({ decision_ids: [], nb: 100 }) });
-    assert.equal((await appeler(ok, 'POST', '/action/accepter_hausses', { entetes: NAV, corps: { hausses: cent(100) } })).statut, 200);
+    assert.equal(HAUSSES_LOT_MAX, 25);
+    assert.equal(MESSAGE_HAUSSES_TROP, 'Pas plus de 25 hausses à la fois.');
+    // Un lot de 25 (le plafond) passe la forme (la base n'est ouverte que pour lui).
+    const ok = monter({ base: base({ decision_ids: [], nb: 25 }) });
+    assert.equal((await appeler(ok, 'POST', '/action/accepter_hausses', { entetes: NAV, corps: { hausses: cent(25) } })).statut, 200);
     const mauvais = [
       {}, { hausses: 'texte' }, { hausses: null }, { hausses: cent(201) }, { hausses: [hausse(A1, { qui: 'pirate@exemple.test' })] }, { ...BON, qui: 'pirate@exemple.test' }, { ...BON, p_qui: 'x' },
       { hausses: [hausse(A1, { prix_dernier: -1 })] }, { hausses: [hausse(A1, { prix_dernier: 0 })] }, { hausses: [hausse(A1, { prix_dernier: '112' })] },
@@ -202,7 +204,7 @@ describe('118 (NG1) : accepter les N hausses d’un coup par la porte (écran, a
     assert.deepEqual(reponseHausses({ decision_ids: [D1, 'pas un uuid', 7, null, `${D2}`], nb: 5, secret: 'x' }), { ok: true, decision_ids: [D1, D2], nb: 5 });
     assert.deepEqual(reponseHausses({ decision_ids: [D1], nb: -1 }), { ok: true, decision_ids: [D1], nb: 0 });
     assert.deepEqual(reponseHausses({ decision_ids: [D1], nb: 1.5 }), { ok: true, decision_ids: [D1], nb: 0 });
-    assert.equal(reponseHausses({ decision_ids: Array.from({ length: 150 }, () => D1), nb: 150 }).decision_ids.length, 100);
+    assert.equal(reponseHausses({ decision_ids: Array.from({ length: 150 }, () => D1), nb: 150 }).decision_ids.length, HAUSSES_LOT_MAX);
   });
 
   test('NG-12o essai à blanc : accepter_hausses se fait à blanc (une seule transaction annulée, comme decider_hausse) ; les refus de decider_hausse ne changent pas', () => {

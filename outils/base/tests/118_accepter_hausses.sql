@@ -1,7 +1,7 @@
 -- 118 : ACCEPTER LES N HAUSSES D'UN COUP (migration 118, PR NG1, spec « fiche fournisseur et négociation », critère NG-12). Données INVENTÉES (espaces espace-a et espace-b,
 -- e-mails @exemple.test, sans prénom). Prix à partir de 100 € (100 € puis 112 €). Chaque message d'erreur commence par le critère prouvé :
 --   NG-12a : tout ou rien : 6 hausses acceptées d'un coup (6 lignes, decide_par, par_ou, UNE ligne de journal « creation » par article) ; une refusée sur 6 : rien d'écrit ;
---   NG-12b : refus qui_obligatoire, liste_vide, trop_d_articles (101), doublon (aussi un uuid en majuscules et en minuscules), liste_invalide (jamais une erreur brute) ;
+--   NG-12b : refus qui_obligatoire, liste_vide, trop_d_articles (26 ; 25 passe le contrôle du plafond), doublon (aussi un uuid en majuscules et en minuscules), liste_invalide (jamais une erreur brute) ;
 --   NG-12c : un refus de decider_hausse remonte avec le même code et l'article en cause dans hint (prix_change, pas_en_hausse, aucun_achat, article_introuvable) ;
 --   NG-12d : rejouer le même lot ne réécrit rien et rend les mêmes identifiants ;
 --   NG-12e : droits (porte seule), vrais encore après deux passages de la migration ; retour arrière ; rejeu ;
@@ -249,7 +249,7 @@ end $$;
 
 -- ------------------------------------------------------------------ NG-12b : les refus de forme
 do $$
-declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_n int := pg_temp.nb_dec(); v_j int := pg_temp.nb_jou(); v_el jsonb := pg_temp.elem(e || '/H9'); v_101 jsonb; v_id text := pg_temp.id(e || '/H9')::text;
+declare e text := 'espace-a'; q text := 'achats-marqa@exemple.test'; v_n int := pg_temp.nb_dec(); v_j int := pg_temp.nb_jou(); v_el jsonb := pg_temp.elem(e || '/H9'); v_26 jsonb; v_id text := pg_temp.id(e || '/H9')::text;
 begin
   perform pg_temp.doit_echouer(format('select public.accepter_hausses(%L::jsonb, %L)', pg_temp.lot(array[e || '/H9']), ' '), 'qui_obligatoire');
   perform pg_temp.doit_echouer(format('select public.accepter_hausses(%L::jsonb, null)', pg_temp.lot(array[e || '/H9'])), 'qui_obligatoire');
@@ -258,8 +258,10 @@ begin
   perform pg_temp.doit_echouer(format('select public.accepter_hausses(null, %L)', q), 'liste_vide');
   perform pg_temp.refus('{}'::jsonb, 'liste_vide');
   perform pg_temp.refus('"abc"'::jsonb, 'liste_vide');
-  select jsonb_agg(jsonb_build_object('article_fournisseur_id', gen_random_uuid(), 'date_prix_vu', '2026-01-02', 'prix_vu', 100)) into v_101 from generate_series(1, 101);
-  perform pg_temp.refus(v_101, 'trop_d_articles');
+  select jsonb_agg(jsonb_build_object('article_fournisseur_id', gen_random_uuid(), 'date_prix_vu', '2026-01-02', 'prix_vu', 100)) into v_26 from generate_series(1, 26);
+  perform pg_temp.refus(v_26, 'trop_d_articles');
+  -- 25 articles inconnus : le plafond est passé, c'est un article inconnu qui est refusé (jamais trop_d_articles).
+  perform pg_temp.refus((select jsonb_agg(x order by n) from jsonb_array_elements(v_26) with ordinality t(x, n) where n <= 25), 'article_introuvable');
   perform pg_temp.refus(jsonb_build_array(v_el, v_el), 'doublon');
   perform pg_temp.refus(jsonb_build_array(v_el, jsonb_set(v_el, '{article_fournisseur_id}', to_jsonb(upper(v_id)))), 'doublon');
   perform pg_temp.refus(jsonb_build_array(v_el || '{"en_trop": 1}'::jsonb), 'liste_invalide');

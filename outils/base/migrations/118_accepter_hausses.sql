@@ -3,7 +3,7 @@
 -- Aucune table, aucune vue, aucune colonne ; une seule fonction neuve ; aucune ligne existante n'est réécrite ; aucune fonction « security definer ». Rejouable.
 --
 -- Ce que fait ce fichier : UNE fonction neuve, accepter_hausses(p_hausses jsonb, p_qui text, p_qui_id uuid default null) rend jsonb.
---   - p_hausses = un tableau de 1 à 100 objets { article_fournisseur_id, date_prix_vu, prix_vu } (exactement ces trois clés) ; un lot peut mêler plusieurs fournisseurs ;
+--   - p_hausses = un tableau de 1 à 25 objets { article_fournisseur_id, date_prix_vu, prix_vu } (exactement ces trois clés) ; un lot peut mêler plusieurs fournisseurs ;
 --   - elle appelle decider_hausse(article, 'acceptee', date, prix, qui, qui_id) pour chaque article (jamais recopiée : la règle métier reste écrite une seule fois) ;
 --   - tout ou rien : un refus de decider_hausse (P0001) est relancé avec le MÊME detail (le code du refus) et hint = l'identifiant de l'article en cause ; l'exception
 --     non rattrapée annule toute la transaction (aucune décision, aucune ligne de journal). Seul P0001 est attrapé : toute autre erreur (délai, droits, étreinte mortelle)
@@ -48,8 +48,8 @@ begin
     raise exception 'Aucune hausse à accepter' using errcode = 'P0001', detail = 'liste_vide';
   end if;
   v_n := jsonb_array_length(p_hausses);
-  if v_n > 100 then
-    raise exception 'Pas plus de 100 hausses à la fois' using errcode = 'P0001', detail = 'trop_d_articles';
+  if v_n > 25 then
+    raise exception 'Pas plus de 25 hausses à la fois' using errcode = 'P0001', detail = 'trop_d_articles';
   end if;
   -- La forme de chaque élément, contrôlée AVANT toute conversion (une date impossible ou un prix texte ne donnent jamais une erreur brute).
   for v_e in select x from jsonb_array_elements(p_hausses) x loop
@@ -85,7 +85,7 @@ begin
   end loop;
   return jsonb_build_object('decision_ids', to_jsonb(v_dec), 'nb', v_n);
 end $$;
-comment on function public.accepter_hausses(jsonb, text, uuid) is 'Accepte d''un coup 1 à 100 hausses (tout ou rien) en appelant decider_hausse(…, acceptee, …) pour chaque article ; rend { decision_ids (ordre reçu), nb }. Porte seulement.';
+comment on function public.accepter_hausses(jsonb, text, uuid) is 'Accepte d''un coup 1 à 25 hausses (tout ou rien) en appelant decider_hausse(…, acceptee, …) pour chaque article ; rend { decision_ids (ordre reçu), nb }. Porte seulement.';
 
 -- Les droits (modèle 113 : 007 redonne tout ; ces « revoke » le reprennent à CHAQUE passage) : la porte seule.
 do $$

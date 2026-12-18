@@ -445,7 +445,7 @@ describe('118 (NG1) : accepter les N hausses d’un coup par l’assistant (NG-1
     assert.equal(base.journal.filter((j) => j.sql.includes('"accepter_hausses"')).length, 0);
   });
 
-  test('NG-12k l’outil : profils d’écriture, strict, juste après decider_hausse_achat ; 1 à 100 articles, les mêmes noms que decider_hausse_achat ; la description demande l’accord, avertit « négociation CLOSE » et dit ce que compte nb', () => {
+  test('NG-12k l’outil : profils d’écriture, strict, juste après decider_hausse_achat ; 1 à 25 articles, les mêmes noms que decider_hausse_achat ; la description demande l’accord, avertit « négociation CLOSE » et dit ce que compte nb', () => {
     assert.deepEqual(accepter_hausses_achat.profils, [...PROFILS_ECRITURE_ACHATS]);
     assert.equal(accepter_hausses_achat.stricte, true);
     const noms = OUTILS_ACHATS.map((o) => o.nom);
@@ -453,8 +453,8 @@ describe('118 (NG1) : accepter les N hausses d’un coup par l’assistant (NG-1
     const schema = z.strictObject(accepter_hausses_achat.schema);
     const bon = { hausses: HAUSSES };
     assert.equal(schema.safeParse(bon).success, true);
-    assert.equal(schema.safeParse({ hausses: Array.from({ length: 100 }, (_, i) => ({ ...HAUSSES[0], articleFournisseurId: id(2000 + i) })) }).success, true);
-    for (const mauvais of [{}, { hausses: [] }, { hausses: Array.from({ length: 101 }, (_, i) => ({ ...HAUSSES[0], articleFournisseurId: id(2000 + i) })) },
+    assert.equal(schema.safeParse({ hausses: Array.from({ length: 25 }, (_, i) => ({ ...HAUSSES[0], articleFournisseurId: id(2000 + i) })) }).success, true);
+    for (const mauvais of [{}, { hausses: [] }, { hausses: Array.from({ length: 26 }, (_, i) => ({ ...HAUSSES[0], articleFournisseurId: id(2000 + i) })) },
       { ...bon, qui: 'pirate@exemple.test' }, { ...bon, email: 'pirate@exemple.test' }, { hausses: [{ ...HAUSSES[0], decision: 'acceptee' }] }, { hausses: [{ ...HAUSSES[0], prixDernier: 0 }] },
       { hausses: [{ ...HAUSSES[0], dateDernier: '20/11/2026' }] }, { hausses: [{ ...HAUSSES[0], articleFournisseurId: '1 or 1=1' }] }, { hausses: [(({ prixDernier, ...x }) => x)(HAUSSES[0])] }]) {
       assert.equal(schema.safeParse(mauvais).success, false, JSON.stringify(mauvais));
@@ -462,6 +462,7 @@ describe('118 (NG1) : accepter les N hausses d’un coup par l’assistant (NG-1
     const d = accepter_hausses_achat.description;
     assert.match(d, /accord/);
     assert.match(d, /TOUT OU RIEN/);
+    assert.match(d, /1 à 25 hausses/);
     assert.match(d, /la CLÔT, sans retour possible/);
     assert.match(d, /liste ces articles à part et obtiens l'accord de la personne AVANT d'appeler/);
     assert.match(d, /nb = le nombre d'articles du lot \(pas le nombre de lignes écrites/);
