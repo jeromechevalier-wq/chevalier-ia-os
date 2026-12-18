@@ -59,8 +59,9 @@ test('NG-1 la fiche est en une colonne : négociations à toute largeur, Résum�
   expect(d.x).toBeGreaterThan(r.x + r.width - 1);
   expect(r.y).toBeGreaterThan(n.y + n.height - 1); // sous le cadre des négociations
   expect(p.y).toBeGreaterThan(r.y + r.height - 1); // et au-dessus de « Payé en trop »
-  await expect(resume(page).locator('[data-role="bloc-resume"]')).toHaveText('· SIREN, SIRET, agences, contacts, IBAN, ce qu’il vend');
-  await expect(details(page).locator('[data-role="bloc-resume"]')).toHaveText('· factures, dernière facture, dépense');
+  await expect(resume(page).locator('[data-role="bloc-resume"]')).toHaveText('SIREN, SIRET, agences, contacts, IBAN, ce qu’il vend', { useInnerText: true }); // pas de « · » devant (décision de Jérôme)
+  await expect(resume(page).locator('.bloc-repliable-point')).toBeHidden();
+  await expect(details(page).locator('[data-role="bloc-resume"]')).toHaveText('factures, dernière facture, dépense', { useInnerText: true });
   await expect(resume(page).locator('[data-role="bloc-resume"]')).toBeVisible();
   await expect(fiche(page).locator('.ff-grille, .ff-droite')).toHaveCount(0); // plus de deux colonnes
   await capture(page, 'NG-1-fiche-une-colonne', { fullPage: true });

@@ -136,4 +136,10 @@ describe('NG-17 creerFiche sans l’option rend la même structure qu’avant ; 
     assert.match(fournisseur, /RAPPEL_DETAILS = 'factures, dernière facture, dépense'/);
     for (const f of ['js/modules/achatscommun/fiche-fournisseur.js', 'js/modules/achatscommun/negociation-fournisseur-vue.js']) assert.doesNotMatch(lire(f), /dans la colonne de droite/);
   });
+  test('NG-1 pas de « · » devant le rappel gris en une colonne ; le « · » du composant commun (Chantier, Article) est inchangé', () => {
+    const css = lire('css/achatsfactures-appli.css');
+    assert.match(css, /\.ff-rangee-blocs \.bloc-repliable-point \{ display: none; \}/);
+    assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /(^|\n)\.ff \.bloc-repliable-point \{ display: none/);
+    assert.match(lire('js/os/bloc-repliable.js'), /h\('span', \{ class: 'bloc-repliable-point', 'aria-hidden': 'true' \}, '·'\)/);
+  });
 });

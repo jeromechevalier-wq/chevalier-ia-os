@@ -191,6 +191,7 @@
 .ff-colonne > .ff-rangee-blocs:first-child, .ff-colonne > .erreur[hidden] + .ff-rangee-blocs { margin-block-start: 0; }
 .ff-rangee-blocs > .bloc-repliable { margin-block-start: 0; }
 .ff-rangee-blocs .bloc-repliable-resume { color: var(--texte2); font-weight: normal; }
+.ff-rangee-blocs .bloc-repliable-point { display: none; } /* décision de Jérôme (18/12/2026) : pas de « · » devant le rappel gris en une colonne ; Chantier et Article gardent le leur */
 .ff-rangee-blocs > .bloc-repliable[data-ouvert='1'] .bloc-repliable-resume { display: none; } /* le rappel ne sert que replié */
 .ff-colonne > .erreur:not([hidden]) { margin-block-end: var(--esp-6); }
 @container (max-width: 560px) {
