@@ -113,12 +113,13 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     const peut = peutModifierFiches() && fo.emailsLus === true;
     const libelleAgence = (a) => [a.nom_agence, a.ville].filter((x, i, t) => x && (i === 0 || String(x).toLowerCase() !== String(t[0] ?? '').toLowerCase())).join(' · ') || (a.siret ? `SIRET ${a.siret}` : 'Agence');
     const agencesLues = fo.agences.length ? h('span', { class: 'af-agences', dataset: { role: 'agences' } }, fo.agences.map((a, i) => h('span', { class: 'af-agence', dataset: { agence: a.id } },
-      libelleAgence(a), peut ? h('button', { type: 'button', class: 'af-crayon', 'aria-label': `Modifier l’agence ${libelleAgence(a)}`, title: 'Modifier l’agence',
-        dataset: { action: 'modifier-agence', agence: a.id }, onclick: () => { void fenetreAgence(fo, a); } }, icone('pencil', { taille: 14 })) : null,
+      libelleAgence(a), peut ? h('button', { occupe: false /* sans-occupe : ouvre une fenêtre et attend l'utilisateur */, type: 'button', class: 'af-crayon', 'aria-label': `Modifier l’agence ${libelleAgence(a)}`, title: 'Modifier l’agence',
+        dataset: { action: 'modifier-agence', agence: a.id }, onclick: () => fenetreAgence(fo, a) }, icone('pencil', { taille: 14 })) : null,
       // A46 : l'adresse appartient à l'agence ; elle s'écrit sous elle, seulement si elle a été lue sur une de ses factures.
       a.adresseLue ? h('span', { class: 'af-adresse-agence aide', dataset: { role: 'adresse-agence' } }, a.adresseLue) : null))) : null;
     // Réponse 2 de Jérôme (05/12/2026) : « + Agence » (bouton de la rangée du bas) devient le lien jaune « + Ajouter » SOUS les agences, comme « + Ajouter » des adresses de l'organisation (même classe `prop-vide`).
-    const lienAjouterAgence = peut ? h('button', { type: 'button', class: 'prop-vide af-ajouter-agence', 'aria-label': 'Ajouter une agence', dataset: { action: 'ajouter-agence' }, onclick: () => { void fenetreAgence(fo, null); } }, icone('plus', { taille: 14 }), 'Ajouter') : null;
+    // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
+    const lienAjouterAgence = peut ? h('button', { occupe: false, type: 'button', class: 'prop-vide af-ajouter-agence', 'aria-label': 'Ajouter une agence', dataset: { action: 'ajouter-agence' }, onclick: () => fenetreAgence(fo, null) }, icone('plus', { taille: 14 }), 'Ajouter') : null;
     // Sans agence : « – ⓘ » (la bulle dit pourquoi) reste écrit, suivi du lien ; avec le lien seul, la ligne ne dirait plus « donnée manquante ».
     const agences = agencesLues || lienAjouterAgence
       ? h('div', { class: 'af-agences-bloc' }, agencesLues ?? valeurManquante(bulleLigneFiche(fo, 'agences'), 'Agence(s)'), lienAjouterAgence)
@@ -225,7 +226,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         h('span', { id: `${id}-phrase`, class: 'ff-vend-phrase', dataset: { role: 'vend-explication' } }, c.phrase));
     }));
     const effet = etat.effet ? h('p', { class: 'ff-vend-effet', dataset: { role: 'vend-effet' } }, `${etat.effet.texte} · `,
-      h('button', { type: 'button', class: 'ff-vend-annuler', disabled: !peut || etat.occupe, dataset: { action: 'vend-annuler' }, onclick: () => { void annulerVend(fo, etat); } }, TEXTES_VEND.annuler)) : null;
+      h('button', { type: 'button', class: 'ff-vend-annuler', disabled: !peut || etat.occupe, dataset: { action: 'vend-annuler' }, onclick: () => annulerVend(fo, etat) }, TEXTES_VEND.annuler)) : null;
     const erreur = etat.erreur ? h('p', { class: 'ff-vend-erreur', role: 'alert', dataset: { role: 'vend-erreur' } }, etat.erreur) : null;
     return [ronds, effet, erreur, h('p', { class: 'ff-vend-exception' }, TEXTES_VEND.exception), // la ligne d'effet sous les ronds, avant l'exception
       peut ? null : h('p', { class: 'aide', dataset: { role: 'vend-raison' } }, RAISON_SUPABASE)].filter(Boolean);
@@ -309,7 +310,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     if (!fo.essaiLu || !peutCocherEssai() || !peutModifierFiches()) return [];
     const coche = fo.essai === true;
     const noeud = h('button', { type: 'button', class: 'menu-pop-entree ff-menu-case', role: 'menuitemcheckbox', 'aria-checked': String(coche), dataset: { action: 'case-essai', role: 'case-essai' },
-      onclick: () => { fermerMenu?.(); void cocherEssai(fo); } },
+      onclick: () => { fermerMenu?.(); return cocherEssai(fo); } },
     h('span', { class: 'ff-case', 'aria-hidden': 'true' }, coche ? icone('check', { taille: 14 }) : null), LIBELLE_CASE_ESSAI);
     return [{ noeud }, { texte: AIDE_ESSAI }];
   }

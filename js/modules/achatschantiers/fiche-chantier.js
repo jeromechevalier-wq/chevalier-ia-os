@@ -177,7 +177,7 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     if (factures === null) {
       bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.factures, 'Factures reliées'), corps: [
         h('p', { class: 'aide', role: 'status', dataset: { role: 'factures-illisibles' } }, TEXTE_FACTURES_ILLISIBLES),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-factures' }, onclick: () => { void charger(true); } }, icone('refresh-cw', { taille: 14 }), 'Réessayer')] });
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-factures' }, onclick: () => charger(true) }, icone('refresh-cw', { taille: 14 }), 'Réessayer')] });
     } else if (factures.length === 0) {
       bloc.mettre({ info, resume: valeurManquante(BULLES_FICHE.aucuneFacture, 'Factures reliées'), corps: [
         h('p', { class: 'aide', dataset: { role: 'aucune-facture' } }, valeurManquante(BULLES_FICHE.aucuneFacture, 'Factures reliées'), ` ${TEXTE_AUCUNE_FACTURE}.`),
@@ -231,10 +231,11 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
   }
 
   function boutonsLecture(c) {
-    const favori = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'basculer-favori' }, onclick: () => { void favoris.basculer(GENRE_CHANTIER, c.id); } });
+    const favori = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'basculer-favori' }, onclick: () => favoris.basculer(GENRE_CHANTIER, c.id) });
     boutonFavori = favori;
     majFavori();
-    const modifier = estArchive(c) ? null : h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-chantier' }, disabled: occupe, onclick: () => { void ouvrirFenetre(c); } }, icone('pencil', { taille: 16 }), 'Modifier');
+    // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
+    const modifier = estArchive(c) ? null : h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', dataset: { action: 'modifier-chantier' }, disabled: occupe, onclick: () => ouvrirFenetre(c) }, icone('pencil', { taille: 16 }), 'Modifier');
     return [favorisDispo ? favori : null, modifier].filter(Boolean);
   }
   function majFavori() {
@@ -252,12 +253,12 @@ export function rendreFicheChantier(conteneur, { chantierId, poste = null } = {}
     if (etat === 'chargement') { remplir(corps, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, etatAcces === 'chargement' ? TEXTE_CHARGEMENT : TEXTE_CHARGEMENT_FICHE))); return; }
     if (etat === 'acces') {
       remplir(corps, h('section', { class: 'carte-section', role: 'alert', dataset: { role: 'achats-etat', etat: etatAcces } }, h('p', { class: 'mon-espace-erreur' }, texteAcces(etatAcces)),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(false); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger(false) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
       return;
     }
     if (etat === 'erreur') {
       remplir(corps, h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'mon-espace-erreur' }, icone('triangle-alert', { taille: 18 }), TEXTE_LECTURE_IMPOSSIBLE),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(false); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger(false) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
       return;
     }
     if (etat === 'introuvable') {

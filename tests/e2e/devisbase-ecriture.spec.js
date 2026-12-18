@@ -511,7 +511,7 @@ test('E1 deux clics rapides sur + Article : une seule fenêtre, un seul lister_u
   await ouvrirCatalogue(page);
   const ajout = page.locator('.page-devisbase [data-action="nouvel-article"]');
   await ajout.click();
-  await ajout.click();
+  await ajout.dispatchEvent('click');   // AM2 : le bouton est occupé (désactivé) dès le premier clic, le second n'arrive jamais (un vrai clic attendrait qu'il soit actif)
   await expect(fiche(page).getByRole('heading', { name: 'Ajouter un article' })).toBeVisible();
   await page.waitForTimeout(800);
   await expect(fiche(page)).toHaveCount(1);

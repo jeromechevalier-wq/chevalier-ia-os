@@ -82,13 +82,13 @@ for (const sombre of [false, true]) {
   });
 }
 
-test('T-PR7.E2 le bouton est occupé pendant la préparation (texte « Excel en préparation… », désactivé) et un second clic ne lance pas un second fichier', async ({ page }) => {
+test('T-PR7.E2 le bouton est occupé pendant la préparation (libellé inchangé, désactivé, rond : AM2) et un second clic ne lance pas un second fichier', async ({ page }) => {
   await ouvrir(page, { excelEnAttente: true });
   const bouton = page.locator('[data-role="excel"]');
   await bouton.click();
   await expect(bouton).toBeDisabled();
   await expect(bouton).toHaveAttribute('aria-busy', 'true');
-  await expect(bouton).toContainText('Excel en préparation…');
+  await expect(bouton).not.toContainText('Excel en préparation…');   // AM2 : le libellé ne change pas
   await capturer(page, 'T-PR7.E2-bouton-occupe-clair');
   // Un second geste pendant le premier : le bouton des RÉGLAGES (autre écran, même verrou) ne lance pas un second fichier.
   await page.evaluate(() => { location.hash = '#/reglages'; });

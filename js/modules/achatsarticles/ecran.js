@@ -318,14 +318,14 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
-  const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => { void exporter(); } }, icone('download', { taille: 16 }), 'Exporter');
+  const boutonExporter = h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: true, dataset: { action: 'exporter-articles' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   async function exporter() {
     if (statuts instanceof Map && avoirs === undefined) { boutonExporter.disabled = true; await assurerAvoirs(); if (!vivant) return; boutonExporter.disabled = false; }
     if (statuts instanceof Map && hausses === undefined) { boutonExporter.disabled = true; await assurerHausses(); if (!vivant) return; boutonExporter.disabled = false; }
     exporterListe(affiches(), { surcoutDe: (x) => celluleExportSurcout(caseSurcoutArticle(x)), negociationDe: (x) => cellulesExport(statuts, x), poidsDe: (x) => MOTS_POIDS[x.poids?.classe] ?? '', avoirDe: (x) => celluleExportAvoir(statuts, avoirs, x),
       hausseDe: (x) => (statuts instanceof Map ? exportHausse(hausseDArticle(statuts, hausses, x)) : { valeur: null, remarque: 'Négociations non lues' }) });
   }
-  const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => { void demander(); } }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
+  const boutonSuggestions = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: true, dataset: { action: 'demander-suggestions' }, onclick: () => demander() }, icone('sparkles', { taille: 16 }), 'Demander des suggestions à l’IA');
   // A36 (décision de Jérôme du 29/11/2026) : table reflet des factures des fournisseurs, pas de bouton « + » (on n'y crée rien à la main).
   const zoneTitre = h('div', { class: 'titre-avec-aide zone-titre-vue' });
   const entete = enteteListe({ titre: zoneTitre, compteur, actions: [boutonExporter, boutonSuggestions] });
@@ -344,7 +344,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const barreAction = h('div', { class: 'barre-action-articles', role: 'region', 'aria-label': 'Articles cochés', hidden: true });
   const page = h('div', { class: 'page page-affaires page-rapprochements', dataset: { module: 'achats', ecran: 'articles' } });
 
-  const boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ouvrir-filtres' }, onclick: () => { void ouvrirLesFiltres(); } });
+  // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
+  const boutonFiltres = h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ouvrir-filtres' }, onclick: () => ouvrirLesFiltres() });
   const groupeRapides = h('div', { class: 'filtres-rapides', role: 'group', 'aria-label': 'Filtrer les articles' });
   const zonePastilles = h('div', { class: 'pastilles-actives' });
   // A75 : liste « Poids € » (classes A / B / C), créée UNE fois, à côté des filtres en un clic ; `maj()` la met à jour.
@@ -450,13 +451,13 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     blocSurcouts.hidden = !surcoutManque;
     // « Réessayer » seulement quand une nouvelle lecture peut aider (panne) ; liste trop longue : rien à réessayer (même règle que Fournisseurs).
     if (surcoutManque) remplir(blocSurcouts, h('span', { class: 'aide' }, surcoutsLus === 'trop' ? BULLES_SURCOUT.trop : TEXTE_SURCOUT_PANNE),
-      surcoutsLus === 'panne' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-surcout' }, onclick: () => { void chargerSurcouts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer') : null);
+      surcoutsLus === 'panne' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-surcout' }, onclick: () => chargerSurcouts() }, icone('refresh-cw', { taille: 16 }), 'Réessayer') : null);
     blocTronque.hidden = !(donnees?.tronque || (poidsEtat === 'ok' && poidsLu.tronque));
 
     // Chargement, erreur ou liste vide : un message à la place du contenu.
     if (chargement) remplir(zoneEtat, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT_ARTICLES)));
     else if (erreur) remplir(zoneEtat, h('div', { class: 'carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'erreur' }, erreur),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void charger(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => charger() }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
     else if (prete && toute.length === 0) remplir(zoneEtat, h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } }, h('p', {}, TEXTE_VIDE)));
     else if (!donnees) { /* la carte d'état de l'accès reste affichée */ } else vider(zoneEtat);
     zoneContenu.hidden = !avecDonnees;
@@ -500,7 +501,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const filtreEnAttente = pastillesNegociation(criteres).length > 0 && !(statuts instanceof Map);
     zoneStatuts.hidden = !(filtreEnAttente || (statuts === null && (prefs.ids().some((id) => id === 'negociation' || id === 'nouvelles' || id === 'avoir' || id === 'hausse'))));
     if (!zoneStatuts.hidden) remplir(zoneStatuts, h('span', { class: 'aide' }, [statuts === null ? TEXTE_NEGOCIATIONS_ILLISIBLES : TEXTE_NEGOCIATIONS_EN_LECTURE, filtreEnAttente ? TEXTE_FILTRE_ETAT_NON_APPLIQUE : ''].filter(Boolean).join(' ')),
-      statuts !== null ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-negociations' }, onclick: () => { void chargerStatuts(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
+      statuts !== null ? null : h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-negociations' }, onclick: () => chargerStatuts() }, icone('refresh-cw', { taille: 16 }), 'Réessayer'));
     const toutVoir = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'tout-afficher' }, title: 'Retire les filtres et montre toutes les lignes', onclick: () => { utilisateurAChange = true; criteres = CRITERES_ARTICLES_VIDES; maj(); } }, 'Voir toutes les lignes');
     const vide = nb === 0 ? [h('p', {}, texteAucunResultat(criteres)), (donnees?.horsArticles ?? 0) > 0 && String(criteres.recherche ?? '').trim() ? h('p', { class: 'aide', dataset: { role: 'aucun-frais' } }, TEXTE_PAS_UN_ARTICLE) : null, toutVoir] : null;
     zoneVide.hidden = !vide;
@@ -648,8 +649,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       // Le même bouton-pastille que les autres lignes (un clic ouvre le rapprochement), dit « À valider » : le groupe est déjà dit par la ligne parent.
       pastillesDeLigne([{ sorte: 'a_valider', texte: 'À valider', badge: 'badge-attention', etincelle: false, infobulle: 'Suggestion de l’IA, pas encore validée' }], { etat: 'suggere', nom: x.designationAffichee, ouvrirFiche: () => ouvrirArticleLu(x) }),
       h('span', { class: 'suggestion-boutons' },
-        h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { action: 'accepter-suggestion' }, 'aria-label': `Accepter la suggestion : ${nom}`, onclick: () => { void accepterSuggestion(x); } }, 'Accepter'),
-        h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'refuser-suggestion' }, 'aria-label': `Refuser la suggestion : ${nom}`, onclick: () => { void refuserSuggestionLigne(x); } }, 'Refuser')));
+        h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { action: 'accepter-suggestion' }, 'aria-label': `Accepter la suggestion : ${nom}`, onclick: () => accepterSuggestion(x) }, 'Accepter'),
+        h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { action: 'refuser-suggestion' }, 'aria-label': `Refuser la suggestion : ${nom}`, onclick: () => refuserSuggestionLigne(x) }, 'Refuser')));
   }
   /** Pendant une écriture, les boutons Accepter / Refuser sont grisés (aucun clic perdu en silence) ; la liste relue les remet. */
   function griserGestes(actif) {
@@ -783,7 +784,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
         : analyse.type === 'sans_equivalent'
           ? [h('span', { class: 'baa-aide aide', role: 'status' }, analyse.aide),
             h('button', { type: 'button', class: `bouton bouton-secondaire${sansPorte ? ' desactive' : ''}`, 'aria-disabled': sansPorte ? 'true' : null, dataset: { action: 'sans-equivalent' },
-              onclick: () => { if (!sansPorte) void marquerSansEquivalentCoche(analyse.coches[0]); } }, analyse.libelle),
+              onclick: () => (sansPorte ? undefined : marquerSansEquivalentCoche(analyse.coches[0])) }, analyse.libelle),
             sansPorte ? h('span', { class: 'aide baa-raison', dataset: { role: 'raison-sans-equivalent' } }, TEXTE_POIDS_INDISPONIBLE) : null]
           : h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ouvrir-association' }, onclick: () => ouvrirDepuisBarre(analyse) }, analyse.libelle),
       h('button', { type: 'button', class: 'bouton bouton-discret', dataset: { action: 'tout-decocher' }, onclick: () => { selection = []; maj(); } }, 'Tout décocher'));
@@ -1171,8 +1172,9 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
       b.classList.add('crayon-etiquette');
       return b;
     }
-    return h('button', { type: 'button', class: 'bouton-icone crayon crayon-etiquette', 'aria-label': nom, title: 'Étiquette « Article »', dataset: { action: 'etiquette-article' },
-      onclick: () => { void ouvrirEtiquette(x); } }, icone('pencil', { taille: 14 }));
+    // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
+    return h('button', { occupe: false, type: 'button', class: 'bouton-icone crayon crayon-etiquette', 'aria-label': nom, title: 'Étiquette « Article »', dataset: { action: 'etiquette-article' },
+      onclick: () => ouvrirEtiquette(x) }, icone('pencil', { taille: 14 }));
   }
 
   /**

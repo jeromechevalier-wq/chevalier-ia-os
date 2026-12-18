@@ -112,7 +112,7 @@ export function boutonFichierExcel(options = {}) {
   let texte = TEXTES_EXCEL.boutonSansNom;
   const mot = h('span', { dataset: { role: 'nom-fichier' } }, texte);
   const b = h('button', { type: 'button', class: 'bouton bouton-secondaire', title: TEXTES_EXCEL.boutonTitre, dataset: { role: 'excel' },
-    onclick: () => exporterExcel({ ...options, occupe: (oui) => { b.disabled = oui; b.setAttribute('aria-busy', String(oui)); mot.textContent = oui ? TEXTES_EXCEL.occupe : texte; } }) },
+    onclick: () => exporterExcel({ ...options, occupe: (oui) => { b.disabled = oui; b.setAttribute('aria-busy', String(oui)); /* AM2 : le libellé reste, seul l'état occupé change */ } }) },
   icone('download', { taille: 16 }), mot);
   const majNom = (aujourdhui) => {
     texte = /^\d{4}-\d{2}-\d{2}$/.test(String(aujourdhui ?? '')) ? nomFichierExcel(aujourdhui) : TEXTES_EXCEL.boutonSansNom;
@@ -128,7 +128,7 @@ export function boutonFichierExcel(options = {}) {
 export function reglagesSauvegarde(page, { donnees = creerDonnees({ client: clientBase }), verifier = () => verifierAcces() } = {}) {
   ajouterFeuille();
   const bouton = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-excel' },
-    onclick: () => exporterExcel({ complet: true, occupe: (oui) => { bouton.disabled = oui; bouton.setAttribute('aria-busy', String(oui)); bouton.lastChild.textContent = oui ? TEXTES_EXCEL.occupe : TEXTES_EXCEL.sauvegardeBouton; } }) },
+    onclick: () => exporterExcel({ complet: true, occupe: (oui) => { bouton.disabled = oui; bouton.setAttribute('aria-busy', String(oui)); /* AM2 : le libellé reste, seul l'état occupé change */ } }) },
     icone('download', { taille: 16 }), h('span', {}, TEXTES_EXCEL.sauvegardeBouton));
   // Avant la réponse : un état NEUTRE (« lecture… »), jamais « jamais faite » à tort (la lecture suit la vérification de l'accès).
   const derniere = h('p', { class: 'aide', dataset: { role: 'copie-derniere' } }, `Copie de secours : ${TEXTES_EXCEL.copieLecture}`);

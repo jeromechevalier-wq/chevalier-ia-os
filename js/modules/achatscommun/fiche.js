@@ -131,7 +131,7 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
     if (modification) {
       remplir(bas,
         h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
-        h('button', { type: 'button', class: 'bouton bouton-principal', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => { void enregistrer(); } }, occupe ? 'Envoi…' : libelleEnregistrer));
+        h('button', { type: 'button', class: 'bouton bouton-principal', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => enregistrer() }, occupe ? 'Envoi…' : libelleEnregistrer));
     } else {
       const bloque = modifiables.length && modifierBloque
         ? h('span', { class: 'af-modifier-bloque', dataset: { role: 'modifier-bloque' } },

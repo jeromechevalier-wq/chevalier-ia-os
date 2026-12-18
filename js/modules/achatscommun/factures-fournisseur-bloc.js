@@ -65,7 +65,7 @@ export function creerBlocFactures({ ecran, lire, ouvrir, vivant = () => true }) 
     if (lu) { dessiner(lu); return; }
     bloc.element.dataset.etat = 'echec';
     bloc.mettre({ corps: [h('p', { class: 'aide', role: 'status', dataset: { role: 'factures-illisibles' } }, TEXTE_FACTURES_FOURNISSEUR_ILLISIBLES),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-factures' }, onclick: () => { void charger(); } }, icone('refresh-cw', { taille: 14 }), 'Réessayer')] });
+      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-factures' }, onclick: () => charger() }, icone('refresh-cw', { taille: 14 }), 'Réessayer')] });
   }
   void charger();
   return { element: bloc.element, liberer: () => { libre = true; } };

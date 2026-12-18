@@ -5,6 +5,7 @@
 //  E8 « + Facture » ; 2a/2b facture déjà ajoutée (message daté, lien vers la fiche existante, rien en double) ; 2c nouveau scan d'une facture « à valider » (succès « déjà connue », liste rechargée) ; E9 téléphone (une page à la fois) et thème sombre, sans défilement horizontal ; E10 séparateur au clavier.
 // Captures dans tests/e2e/captures/achatsfactures/ (non commitées), une par état, nommée avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
+import { writeFile } from 'node:fs/promises';
 import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete, IBAN_D, IBAN_E } from '../_donnees-achatsfactures.js';
@@ -90,6 +91,7 @@ async function poserFauxReseau(page, options = {}) {
       }
       const geste = /^\/action\/(accepter_facture|refuser_facture|rejeter_facture|annuler_rejet_facture|rouvrir_facture|relier_chantier|creer_agence|creer_chantier|modifier_chantier|valider_rapprochement|refuser_suggestion|reprendre_suggestion|dissocier_rapprochement)$/.exec(u.pathname);
       if (geste && init.method === 'POST' && !init.interne) {
+        if (faux.latenceAction) await new Promise((r) => { setTimeout(r, faux.latenceAction); }); // AM2 : un faux réseau lent, réglé après le chargement (`window.__faux.latenceAction`, en ms)
         const decision = { accepter_facture: 'accepter', refuser_facture: 'refuser', rejeter_facture: 'refuser' }[geste[1]]; // spec 10 (PR 10c) : le rejet joue l'ancien refus ; son annulation, la réouverture
         const ancien = decision ? ['/validation', geste[1] === 'rejeter_facture' ? { facture_id: corps.facture_id, decision, motif: corps.phrase || corps.motif_type } : { ...corps, decision }]
           : ['/actions', geste[1] === 'annuler_rejet_facture' ? { facture_id: corps.facture_id, motif: corps.phrase, action: 'rouvrir' } : { ...corps, action: geste[1] === 'rouvrir_facture' ? 'rouvrir' : geste[1] }];
@@ -997,7 +999,7 @@ test('A66-1 « Ancien chantier » périmé : quelqu’un a déplacé la facture 
   await fenetre.getByRole('button', { name: 'Oui, changer de chantier' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const decision = bloc(page, 'decision');
-  await expect(decision.locator('[data-erreur="decision"]')).toHaveText('Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.');
+  await expect(decision.locator('[data-erreur="decision"]')).toHaveText('⚠ Le chantier de cette facture a changé entre-temps : relis la facture avant de la déplacer.');   // AM2 : ⚠ devant le message d'échec
   await expect(decision.locator('[data-erreur="decision"]')).not.toContainText(/Annuler/);
   // La facture est relue : la page montre le vrai chantier, rien n'a été enregistré à la place de la personne.
   await expect(ligneChantier(decision)).toContainText('Maison Brévent');
@@ -1786,4 +1788,188 @@ test('N-e2e-3 A13 le document reste traitable : aucune alerte à justifier, « R
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   await expect(bloc(page, 'decision').getByRole('button', { name: 'Rejeter' })).toBeVisible();
   await capturer(page, info, 'A13-decision');
+});
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// AM2 (18/12/2026) : « bouton occupé » commun (règle de h(), css/os.css, docs/consignes-ui.md). Dessin validé : specs/console-pilotabilite/dessins/2026-12-18-bouton-occupe-AM2-*.png.
+// Facture d'exemple du jeu d'essai ; faux réseau lent (`__faux.latenceAction`). Captures clair ET sombre dans tests/e2e/captures/achatsfactures-bouton-occupe/ (non commitées). Ordinateur seulement.
+const DOSSIER_AM2 = fileURLToPath(new URL('./captures/achatsfactures-bouton-occupe/', import.meta.url));
+async function capturerAm2(page, nom) {
+  for (const theme of ['clair', 'sombre']) {
+    await page.emulateMedia({ colorScheme: theme === 'sombre' ? 'dark' : 'light' });
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await page.screenshot({ path: `${DOSSIER_AM2}${nom}-${theme}.png`, fullPage: false, animations: 'disabled' });
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+}
+const zoneOccupe = (page) => page.locator('[data-role="etat-occupe"]');
+
+test('AM2-12 « Accepter » occupé : gris, rond, même mot, même largeur, voisin grisé, aucun texte ajouté, zone invisible « … en cours… », puis boutons rallumés et « Facture acceptée »', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ouvrirExaminer(page, 'a1');
+  await versVerifications(page);
+  const accepter = bloc(page, 'decision').locator('[data-action="accepter"]');
+  const rejeter = bloc(page, 'decision').locator('[data-action="rejeter"]');
+  await expect(accepter).toBeEnabled();
+  const largeurRepos = (await accepter.boundingBox()).width;
+  const texteRepos = (await accepter.innerText()).trim();
+  await capturerAm2(page, 'AM2-a-repos');
+  await page.evaluate(() => { window.__faux.latenceAction = 2500; });
+  await accepter.click();
+  const occupe = bloc(page, 'decision').locator('[data-action="accepter"]');
+  await expect(occupe).toHaveAttribute('aria-busy', 'true');
+  await expect(occupe).toHaveAttribute('data-etat', 'occupe');
+  await expect(occupe).toBeDisabled();
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeDisabled();
+  expect((await occupe.innerText()).trim()).toBe(texteRepos);   // aucun texte ajouté, le mot « Accepter » est gardé
+  expect(Math.abs((await occupe.boundingBox()).width - largeurRepos), 'même largeur qu\'au repos (la place de l\'icône est réservée)').toBeLessThanOrEqual(1);
+  expect(await occupe.evaluate((b) => getComputedStyle(b, '::before').animationName)).toBe('tourne');
+  await expect(zoneOccupe(page)).toHaveText(/^Accepter la facture .+ : en cours…$/);
+  await expect(zoneOccupe(page)).toHaveAttribute('role', 'status');
+  await capturerAm2(page, 'AM2-b-occupe');
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(zoneOccupe(page)).toHaveText('');
+  await expect(page.locator('.toast').filter({ hasText: 'Facture acceptée' })).toBeVisible();
+  await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
+  await capturerAm2(page, 'AM2-c-termine');
+  void rejeter;
+});
+
+test('AM2-13 le serveur refuse : boutons rallumés, message « ⚠ … » visible (role="alert"), on peut réessayer', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ouvrirExaminer(page, 'a1');
+  await versVerifications(page);
+  await page.evaluate(() => { window.__faux.refusValidation = 'Impossible d’accepter. Réessaie.'; window.__faux.latenceAction = 600; });
+  await bloc(page, 'decision').locator('[data-action="accepter"]').click();
+  const erreur = bloc(page, 'decision').locator('[data-erreur="decision"]');
+  await expect(erreur).toBeVisible();
+  await expect(erreur).toHaveAttribute('role', 'alert');
+  await expect(erreur).toContainText('⚠ ');
+  await expect(erreur).toContainText('Impossible d’accepter. Réessaie.');
+  const accepter = bloc(page, 'decision').locator('[data-action="accepter"]');
+  await expect(accepter).toBeEnabled();
+  await expect(accepter).not.toHaveAttribute('aria-busy', 'true');
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
+  await expect(zoneOccupe(page)).toHaveText('');
+  await capturerAm2(page, 'AM2-d-echec');
+  await page.evaluate(() => { window.__faux.refusValidation = ''; });   // on peut réessayer
+  await accepter.click();
+  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+});
+
+test('AM2-14 les boutons de « Ta décision » portent un nom complet qui commence par leur texte visible', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1');
+  await versVerifications(page);
+  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toHaveAttribute('aria-label', /^Accepter la facture \S+/);
+  await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toHaveAttribute('aria-label', /^Rejeter la facture \S+/);
+});
+
+test('AM2-16 un bouton qui ouvre une fenêtre n\'est jamais gris pendant que la fenêtre est ouverte (« Rejeter »)', async ({ page }) => {
+  await ouvrirExaminer(page, 'a1');
+  await versVerifications(page);
+  const rejeter = bloc(page, 'decision').locator('[data-action="rejeter"]');
+  await rejeter.click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await expect(rejeter).not.toHaveAttribute('aria-busy', 'true');
+  await expect(rejeter).not.toHaveAttribute('data-etat', 'occupe');
+});
+
+const rect = async (loc) => { const b = await loc.boundingBox(); return { x: b.x, y: b.y, w: b.width, h: b.height }; };
+
+test('AM2-17 aucun bouton ne bouge d\'un pixel (x, y, largeur, hauteur) entre repos, occupé et fin : « Accepter », « Rejeter » et un bouton frère libre', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ouvrirExaminer(page, 'a1');
+  await page.evaluate(async () => {
+    const { h, icone } = await import('/js/os/ui.js');
+    window.__liberer = [];
+    const attente = () => new Promise((ok) => { window.__liberer.push(ok); });
+    const g = (id, ...boutons) => h('div', { id, class: 'groupe-boutons' }, ...boutons);
+    const zone = h('div', { id: 'essai-am2', style: { position: 'fixed', top: '90px', left: '300px', zIndex: '9999', padding: '16px', background: 'var(--panneau)', border: '1px solid var(--bordure)', display: 'flex', flexDirection: 'column', gap: '12px' } },
+      g('g1', h('button', { type: 'button', class: 'bouton bouton-principal', exclusifs: 'e1', dataset: { cas: 'icone' }, onclick: attente }, icone('check', { taille: 16 }), 'Accepter'), h('button', { type: 'button', class: 'bouton bouton-secondaire', exclusifs: 'e1', dataset: { cas: 'excl' } }, icone('x', { taille: 16 }), 'Rejeter'), h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { cas: 'libre' } }, 'Autre')),
+      g('g2', h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', dataset: { cas: 'petit-icone' }, onclick: attente }, icone('check', { taille: 14 }), 'Accepter')),
+      g('g3', h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { cas: 'sans-icone' }, onclick: attente }, 'Enregistrer')),
+      g('g4', h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { cas: 'petit-sans-icone' }, onclick: attente }, 'Réessayer')),
+      g('g5', h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Modifier', dataset: { cas: 'icone-seule' }, onclick: attente }, icone('pencil', { taille: 18 }))));
+    document.body.append(zone);
+  });
+  const tous = page.locator('#essai-am2 button');
+  const n = await tous.count();
+  const lire = async () => { const r = []; for (let i = 0; i < n; i += 1) r.push(await rect(tous.nth(i))); return r; };
+  const cas = ['icone', 'petit-icone', 'sans-icone', 'petit-sans-icone', 'icone-seule'];
+  const mesures = [];
+  for (const c of cas) {
+    const b = page.locator(`#essai-am2 [data-cas="${c}"]`);
+    await b.hover();
+    await page.waitForTimeout(400);   // la remontée de 1 px au survol (transition) est terminée
+    const avant = await lire();
+    const libelle = (await b.innerText()).trim();
+    await b.click();
+    await expect(b).toHaveAttribute('aria-busy', 'true');
+    await page.waitForTimeout(400);
+    const pendant = await lire();
+    expect((await b.innerText()).trim(), `le mot du bouton reste (${c})`).toBe(libelle);
+    expect(pendant, `occupé : rien ne bouge (${c})`).toEqual(avant);
+    if (c === 'icone') {
+      await expect(page.locator('#essai-am2 [data-cas="excl"]')).toBeDisabled();   // exclusif : grisé
+      await expect(page.locator('#essai-am2 [data-cas="libre"]')).toBeEnabled();    // libre : reste cliquable
+    }
+    mesures.push({ c, rect: avant[(await tous.evaluateAll((l, cc) => l.findIndex((x) => x.dataset.cas === cc), c))] });
+    if (c === 'sans-icone') await capturerAm2(page, 'AM2-f-sans-icone-occupe');
+    await page.evaluate(() => { window.__liberer.shift()(); });
+    await expect(b).not.toHaveAttribute('aria-busy', 'true');
+    await page.waitForTimeout(400);
+    expect(await lire(), `fin : rien ne bouge (${c})`).toEqual(avant);
+  }
+  // La mesure demandée par Jérôme : sur quels boutons RÉELS le rond (16 px + 4 px de marge) ne tient pas dans la marge gauche (boutons sans icône) ?
+  const reels = await page.evaluate(() => [...document.querySelectorAll('.bouton, .bouton-icone')].filter((b) => !b.closest('#essai-am2') && !b.querySelector(':scope > svg.icone:first-child')).map((b) => ({ classe: b.className.replace(/\s+/g, ' '), texte: (b.textContent || '').trim().slice(0, 30), padGauche: parseFloat(getComputedStyle(b).paddingLeft) })));
+  test.info().annotations.push({ type: 'boutons-reels-sans-icone', description: JSON.stringify(reels) });
+  await writeFile(`${DOSSIER_AM2}boutons-reels-sans-icone.json`, JSON.stringify(reels, null, 1));
+  await capturerAm2(page, 'AM2-g-tous-cas-repos');
+  void mesures;
+});
+
+test('AM2-18 six boutons RÉELS (les plus serrés : barre du lecteur PDF, « Accepter », « Rejeter ») : rien ne bouge, le mot reste lisible ; mesures et captures avant / pendant', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ouvrirExaminer(page, 'a1');
+  await expect(page.locator('[data-action="zoom-plus"]')).toBeVisible();
+  await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeVisible();
+  const SEL = '[data-action^="zoom"], [data-bloc="decision"] [data-action="accepter"], [data-bloc="decision"] [data-action="rejeter"]';
+  const cibles = page.locator(SEL);
+  const n = await cibles.count();
+  expect(n).toBeGreaterThanOrEqual(5);
+  const six = Array.from({ length: Math.min(n, 6) }, (_, i) => i);
+  const avant = [];
+  for (const i of six) avant.push({ rect: await rect(cibles.nth(i)), texte: (await cibles.nth(i).innerText()).trim(), pad: await cibles.nth(i).evaluate((b) => getComputedStyle(b).paddingLeft) });
+  await capturerAm2(page, 'AM2-h-six-boutons-reels-avant');
+  await page.evaluate(async ([sel, indices]) => {
+    const { signalerBoutonOccupe } = await import('/js/os/ui.js');
+    const l = [...document.querySelectorAll(sel)];
+    for (const i of indices) signalerBoutonOccupe(l[i]);
+  }, [SEL, six]);
+  await page.waitForTimeout(400);
+  const mesures = [];
+  for (const [k, i] of six.entries()) {
+    expect(await rect(cibles.nth(i)), `bouton réel « ${avant[k].texte} » : rien ne bouge`).toEqual(avant[k].rect);
+    expect((await cibles.nth(i).innerText()).trim()).toBe(avant[k].texte);
+    mesures.push({ texte: avant[k].texte, largeur: avant[k].rect.w, hauteur: avant[k].rect.h, padGauche: avant[k].pad });
+  }
+  await writeFile(`${DOSSIER_AM2}six-boutons-reels.json`, JSON.stringify(mesures, null, 1));
+  await capturerAm2(page, 'AM2-h-six-boutons-reels-pendant');
+});
+
+test('AM2-e/f captures : un petit bouton et un bouton sans icône occupés (même règle, mêmes couleurs, clair et sombre)', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await ouvrirExaminer(page, 'a1');
+  await page.evaluate(async () => {
+    const { h, icone } = await import('/js/os/ui.js');
+    const jamais = () => new Promise(() => {});
+    const zone = h('div', { id: 'essai-am2', style: { position: 'fixed', top: '90px', left: '300px', zIndex: '9999', padding: '16px', background: 'var(--panneau)', border: '1px solid var(--bordure)', display: 'flex', flexDirection: 'column', gap: '12px' } },
+      h('div', { class: 'groupe-boutons' }, h('button', { type: 'button', class: 'bouton bouton-petit bouton-principal', onclick: jamais }, icone('check', { taille: 14 }), 'Accepter'), h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire' }, 'Refuser')),
+      h('div', { class: 'groupe-boutons' }, h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: jamais }, 'Enregistrer'), h('button', { type: 'button', class: 'bouton bouton-secondaire' }, 'Annuler')));
+    document.body.append(zone);
+    for (const b of zone.querySelectorAll('button[class*="bouton-principal"], .groupe-boutons:nth-child(2) button:first-child')) b.click();
+  });
+  await expect(page.locator('#essai-am2 [aria-busy="true"]')).toHaveCount(2);
+  await capturerAm2(page, 'AM2-e-f-petit-et-sans-icone-occupes');
 });

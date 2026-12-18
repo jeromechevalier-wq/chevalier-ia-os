@@ -109,7 +109,7 @@ export function detailAchats({ resume, titre, charger, calculs, lettres = new Ma
       console.warn('Calcul du surcoût : achats illisibles', e?.code ?? e?.message);
       etat = 'erreur';
       corps.replaceChildren(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'detail-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTE_ACHATS_ILLISIBLES, ' ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-detail' }, onclick: () => { void lire(); } }, 'Réessayer')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-detail' }, onclick: () => lire() }, 'Réessayer')));
     }
   };
   const d = h('details', { class: 'cs-detail', dataset: { role: 'voir-achats' } }, h('summary', { class: 'cs-lien' }, resume), corps);

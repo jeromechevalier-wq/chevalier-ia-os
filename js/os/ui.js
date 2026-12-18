@@ -114,8 +114,12 @@ export function icone(nom, { taille = 18, classe = '' } = {}) {
 export function h(tag, attrs = {}, ...enfants) {
   const el = document.createElement(tag);
   for (const [cle, valeur] of Object.entries(attrs || {})) {
+    if (cle === 'exclusifs') { if (valeur) el.dataset.exclusifs = String(valeur); continue; }   // AM2 : nom d'un groupe de boutons qui s'excluent (« Accepter » / « Rejeter ») : l'un occupé grise les autres
+    if (cle === 'occupe' || cle === 'delaiOccupe') continue;   // AM2 : `occupe: false` = sortie de secours ; `delaiOccupe` = durée max d'une action longue (ms) ; jamais écrits dans le DOM
     if (valeur === null || valeur === undefined || valeur === false) continue;
-    if (cle.startsWith('on') && typeof valeur === 'function') {
+    if (cle === 'onclick' && tag === 'button' && typeof valeur === 'function') {
+      el.addEventListener('click', enveloppeOccupe(el, valeur, attrs?.occupe === false, Number(attrs?.delaiOccupe) > 0 ? Number(attrs.delaiOccupe) : DELAI_OCCUPE_DEFAUT_MS));
+    } else if (cle.startsWith('on') && typeof valeur === 'function') {
       el.addEventListener(cle.slice(2).toLowerCase(), valeur);
     } else if (cle === 'class') {
       el.className = valeur;
@@ -138,6 +142,141 @@ export function h(tag, attrs = {}, ...enfants) {
   }
   ajouter(el, enfants);
   return el;
+}
+
+// ---------------------------------------------------------------- bouton occupé (AM2, 18/12/2026, docs/consignes-ui.md « Bouton occupé »)
+// Règle globale : un bouton fabriqué par h() dont le gestionnaire de clic RENVOIE UNE PROMESSE est « occupé » (aria-busy, disabled, data-etat="occupe", voisins grisés)
+// tant qu'elle n'est pas réglée. L'apparence (gris plein, rond) est dans css/os.css ; le texte du bouton ne change jamais.
+export const DELAI_OCCUPE_DEFAUT_MS = 30000;   // sans réponse au bout de 30 s : bouton libéré + « ⚠ Pas de réponse. Réessaie. » (une action longue déclare sa durée : `delaiOccupe`)
+export const TEXTE_SANS_REPONSE = 'Pas de réponse. Réessaie.';
+export const DUREE_REUSSITE_MS = 5000;   // la réussite reste ~5 s ; l'échec reste jusqu'à fermeture
+let zoneEtatOccupe = null;
+let zoneErreurOccupe = null;
+const boutonsOccupes = new Map();   // bouton -> { phrase (lue par l'assistant), aParle (un toast a été émis pendant l'attente), minuteur, restes (styles posés) }
+const gardaitLeFocus = new WeakSet();
+
+function nomDuBouton(el) {
+  const nom = (el.getAttribute('aria-label') || el.textContent || '').replace(/\s+/g, ' ').trim();
+  return nom || 'Action';
+}
+
+function zone(role, classeRole, vivant) {
+  const z = h('div', { class: 'sr-only', role, 'aria-live': vivant, dataset: { role: classeRole } });
+  document.body.append(z);
+  return z;
+}
+
+/** Zones invisibles (sr-only), uniques pour toute la page : l'assistant y lit « <nom> : en cours… » (role="status"), ou l'erreur d'une promesse jamais réglée (role="alert"). */
+function annoncerOccupe(erreur = null) {
+  if (!zoneEtatOccupe || !zoneEtatOccupe.parentNode) zoneEtatOccupe = zone('status', 'etat-occupe', 'polite');
+  const phrases = [...boutonsOccupes.values()].map((e) => e.phrase);
+  zoneEtatOccupe.textContent = phrases.length ? phrases[phrases.length - 1] : '';
+  if (erreur) {
+    if (!zoneErreurOccupe || !zoneErreurOccupe.parentNode) zoneErreurOccupe = zone('alert', 'erreur-occupe', 'assertive');
+    zoneErreurOccupe.textContent = erreur;
+  }
+}
+
+/**
+ * UN SEUL endroit pour dire le résultat d'une action de bouton (AM2, à confirmer par Jérôme : aujourd'hui le toast du bas de page, celui du bouton « Annuler »).
+ * Réussite : ~5 s. Échec : reste jusqu'à fermeture (bouton « Fermer »). Le symbole (✓ ou ⚠) accompagne toujours le texte ; la couleur n'est jamais seule.
+ * Changer d'endroit (sous le bouton, dans la fiche…) = ne modifier que cette fonction.
+ */
+export function annoncerResultat(bouton, ok, texte) {
+  if (!texte) return;
+  if (ok) toast(`✓ ${texte}`, { duree: DUREE_REUSSITE_MS, sansEcho: true });
+  else toast(`⚠ ${texte}`, { type: 'erreur', duree: 0, action: { libelle: 'Fermer', surClic: () => {} }, sansEcho: true });
+}
+
+/** Un toast est émis pendant qu'un bouton est occupé : l'écran a déjà dit le résultat, pas de doublon (appelé par toast()). */
+function noterToast() {
+  for (const e of boutonsOccupes.values()) e.aParle = true;
+}
+
+/** Le bouton garde EXACTEMENT sa taille et sa position (un outil qui capture l'écran puis clique aux coordonnées ne doit rien voir bouger). */
+function figerTaille(el, restes) {
+  if (typeof el.getBoundingClientRect !== 'function') return;
+  const r = el.getBoundingClientRect();
+  if (!r.width) return;
+  for (const [k, v] of [['width', `${r.width}px`], ['minWidth', `${r.width}px`], ['height', `${r.height}px`], ['minHeight', `${r.height}px`]]) { restes[k] = el.style[k]; el.style[k] = v; }
+  const ic = el.firstElementChild;   // icône de tête : le rond prend SA place (même position, même taille) ; sans icône, la CSS pose le rond à gauche par-dessus le libellé
+  if (ic?.tagName?.toLowerCase() === 'svg' && typeof ic.getBoundingClientRect === 'function') {
+    const ri = ic.getBoundingClientRect();
+    if (ri.width) for (const [k, v] of [['--rond-x', `${ri.left - r.left - (el.clientLeft || 0)}px`], ['--rond-taille', `${ri.width}px`]]) { restes[k] = el.style.getPropertyValue(k); el.style.setProperty(k, v); }
+  }
+  if (getComputedStyle(el).position === 'static') { restes.position = el.style.position; el.style.position = 'relative'; }   // le rond d'un bouton sans icône se pose en position absolue
+}
+function rendreTaille(el, restes) {
+  for (const [k, v] of Object.entries(restes)) { if (k.startsWith('--')) { if (v) el.style.setProperty(k, v); else el.style.removeProperty(k); } else el.style[k] = v; }
+}
+
+/** Écran qui REDESSINE ses boutons pendant une écriture (le bouton cliqué n'est plus dans la page) : le nouveau bouton prend l'état occupé, à la même taille. */
+export function signalerBoutonOccupe(el) {
+  if (!el) return;
+  figerTaille(el, {});
+  el.disabled = true;
+  el.setAttribute('aria-busy', 'true');
+  el.dataset.etat = 'occupe';
+}
+
+function marquerOccupe(el, delai) {
+  if (el.dataset.etat === 'occupe') return false;
+  const etat = { phrase: `${nomDuBouton(el)} : en cours…`, aParle: false, restes: {}, minuteur: null };
+  figerTaille(el, etat.restes);   // mesuré AVANT de griser quoi que ce soit
+  el.dataset.avantDisabled = el.disabled ? '1' : '0';   // un gestionnaire écran peut avoir grisé le bouton lui-même, avant de renvoyer sa promesse
+  if (document.activeElement === el) gardaitLeFocus.add(el);   // `disabled` fait perdre le focus : rendu à la libération
+  el.disabled = true;
+  el.setAttribute('aria-busy', 'true');
+  el.dataset.etat = 'occupe';
+  for (const v of Array.from(el.parentNode?.children || [])) {
+    // Seuls les boutons déclarés EXCLUSIFS (même `exclusifs`) sont grisés ; les autres restent cliquables (plusieurs actions presque en même temps). Seul `disabled` change : même taille, même place.
+    if (el.dataset.exclusifs && v !== el && v.tagName === 'BUTTON' && v.dataset?.exclusifs === el.dataset.exclusifs && !v.disabled) { v.disabled = true; v.dataset.occupeVoisin = '1'; }
+  }
+  boutonsOccupes.set(el, etat);
+  annoncerOccupe();
+  etat.minuteur = setTimeout(() => { if (el.dataset.etat === 'occupe') retirerOccupe(el, { sansReponse: true }); }, delai);
+  etat.minuteur.unref?.();
+  return true;
+}
+
+/** `fin` : { ok } ou { erreur } (la promesse est réglée) ou { sansReponse } (délai dépassé) ; rien (une fenêtre s'est ouverte) = pas de message. */
+function retirerOccupe(el, fin = null) {
+  const etat = boutonsOccupes.get(el);
+  boutonsOccupes.delete(el);
+  if (etat) { clearTimeout(etat.minuteur); rendreTaille(el, etat.restes); }
+  if (el.dataset.etat === 'occupe') {
+    el.removeAttribute('aria-busy');
+    if (el.dataset.avantDisabled !== '1') el.disabled = false;
+    el.dataset.etat = 'repos';
+    delete el.dataset.avantDisabled;
+    for (const v of Array.from(el.parentNode?.children || [])) {
+      if (v.dataset?.occupeVoisin === '1') { v.disabled = false; delete v.dataset.occupeVoisin; }
+    }
+    if (gardaitLeFocus.has(el) && el.isConnected && !el.disabled) el.focus?.();
+    gardaitLeFocus.delete(el);
+  }
+  annoncerOccupe(fin?.sansReponse ? `${nomDuBouton(el)} : ${TEXTE_SANS_REPONSE}` : null);
+  if (!fin || !etat) return;
+  if (fin.sansReponse) annoncerResultat(el, false, TEXTE_SANS_REPONSE);
+  else if (fin.erreur !== undefined && !etat.aParle) annoncerResultat(el, false, typeof fin.erreur?.message === 'string' && fin.erreur.message ? fin.erreur.message : 'Impossible de terminer. Réessaie.');   // rejet sans message d'écran : jamais un échec muet
+}
+
+/** Une fenêtre s'ouvre : c'est elle qui travaille, plus le bouton qui l'a ouverte (un bouton ne reste pas gris pendant qu'on remplit une fenêtre). Appelée par dialogue(). */
+export function relacherLesBoutonsOccupes() {
+  for (const el of [...boutonsOccupes.keys()]) retirerOccupe(el);
+}
+
+function enveloppeOccupe(el, gestionnaire, sansOccupe, delai) {
+  return function (evenement) {
+    if (!sansOccupe && el.dataset.etat === 'occupe') return undefined;   // un clic pendant l'attente ne rappelle pas le gestionnaire
+    const r = gestionnaire.call(this, evenement);
+    if (sansOccupe || !r || typeof r.then !== 'function') return r;
+    if (marquerOccupe(el, delai)) {
+      // La copie renvoie le rejet (`throw`) : il reste un rejet non géré, comme avant.
+      Promise.resolve(r).then(() => retirerOccupe(el, { ok: true }), (e) => { retirerOccupe(el, { erreur: e }); throw e; });
+    }
+    return r;
+  };
 }
 
 function ajouter(el, enfants) {
@@ -185,7 +324,7 @@ export function vider(el) {
 // ---------------------------------------------------------------- toasts
 
 /** lien : { libelle, href } ajoute un lien cliquable dans le message (ex. "Ouvrir la fiche"). */
-export function toast(message, { type = 'info', duree = 3200, lien = null, action = null } = {}) {
+export function toast(message, { type = 'info', duree = 3200, lien = null, action = null, sansEcho = false } = {}) {
   let zone = document.getElementById('toasts');
   if (!zone) {
     zone = h('div', { id: 'toasts', class: 'toasts', role: 'status', 'aria-live': 'polite' });
@@ -203,6 +342,7 @@ export function toast(message, { type = 'info', duree = 3200, lien = null, actio
     // Action (ex. « Annuler » après un retrait) : un bouton dans le message, qui le ferme.
     action ? h('button', { type: 'button', class: 'toast-action', dataset: { action: 'toast-action' }, onclick: () => { if (joue) return; joue = true; fermer(); action.surClic(); } }, action.libelle) : null); // l'action part UNE fois : un double clic ne la rejoue pas, et un clic pendant le fondu de sortie (250 ms) compte encore
   zone.append(t);
+  if (!sansEcho) noterToast();   // AM2 : l'écran a dit le résultat lui-même, pas de doublon automatique
   let joue = false; // l'action du message a déjà été lancée (drapeau à part de `ferme` : la sortie du message ne doit pas avaler un clic)
   let ferme = false;
   function fermer() {
@@ -211,7 +351,7 @@ export function toast(message, { type = 'info', duree = 3200, lien = null, actio
     t.classList.add('sortie');
     setTimeout(() => t.remove(), 250);
   }
-  setTimeout(fermer, duree);
+  if (duree > 0) setTimeout(fermer, duree);   // duree 0 : reste jusqu'à fermeture (échec d'un bouton)
 }
 
 // ---------------------------------------------------------------- boîtes de dialogue
@@ -224,6 +364,7 @@ export function toast(message, { type = 'info', duree = 3200, lien = null, actio
  */
 export function dialogue({ titre, contenu, boutons = [{ libelle: 'OK', valeur: true, style: 'principal' }], classe = '', auMontage, peutFermer } = {}) {
   return new Promise((resoudre) => {
+    relacherLesBoutonsOccupes();   // AM2 : le bouton qui a ouvert la fenêtre ne reste pas « occupé » pendant qu'elle est ouverte
     const precedent = document.activeElement;
     const voile = h('div', { class: 'voile-dialogue' });
     const idTitre = `dlg-${Math.random().toString(36).slice(2, 8)}`;
