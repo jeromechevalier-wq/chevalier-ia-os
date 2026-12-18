@@ -428,8 +428,8 @@ describe('OBA.11 bis la migration 112 (lecture du texte, dans la coche « Tests 
 });
 
 describe('OBA.12 le catalogue', () => {
-  test('OBA.12 OUTILS_ACHATS compte 65 outils (112, puis 113, puis C5-2) ; les trois suivent prendre_en_compte_erreur dans l’ordre ; stricts ; profils ; schémas exacts', () => {
-    assert.equal(OUTILS_ACHATS.length, 65); // 118 (NG1) : + accepter_hausses_achat ; C5-2 : + les neuf écritures des articles ; 113 : + rejeter_facture_achat, annuler_rejet_facture_achat
+  test('OBA.12 OUTILS_ACHATS compte 64 outils (112, puis 113, puis C5-2) ; les trois suivent prendre_en_compte_erreur dans l’ordre ; stricts ; profils ; schémas exacts', () => {
+    assert.equal(OUTILS_ACHATS.length, 64); // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 : + rejeter_facture_achat, annuler_rejet_facture_achat
     const i = OUTILS_ACHATS.indexOf(prendre_en_compte_erreur);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 4), TROIS);
     for (const o of TROIS) assert.equal(o.stricte, true, o.nom);

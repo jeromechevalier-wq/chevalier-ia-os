@@ -40,7 +40,6 @@ export function jeuTableauAchats(jour) {
     facture(aciers, c1, { montant: 760, jours: 3, statut: 'a_valider' }), // à valider, récente
     facture(quinc, c2, { montant: 410, jours: 420, statut: 'a_valider' }), // à valider, plus vieille que les douze mois : cachée par la Période, jamais en silence
     facture(negoce, c1, { montant: 230, jours: 60, statut: 'refusee' }),
-    facture(quinc, c1, { montant: 999, jours: 50, statut: 'refusee', archivee: `${jour(-45)}T09:00:00Z` }), // refusée puis archivée : n'apparaît nulle part
   ];
   const v_td_chantiers = [
     { chantier_id: c1.id, chantier: c1.nom, client: c1.client, statut: 'en_cours', statut_fr: 'En cours', archive: false, budget_ht: 5000, budget_renseigne: true, accepte_ht: 4750, en_attente_ht: 760, reste_ht: 250, pct_budget_consomme: 95, niveau: 'a_surveiller' },

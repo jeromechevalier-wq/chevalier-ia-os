@@ -8,7 +8,7 @@ import { lecteurAssistant } from './assistant-achats.js';
 import { fraisPourGain } from '../../partage/village-jeu-regles.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const COLONNES = ['id', 'statut', 'archivee_le', 'date_decision'];
+const COLONNES = ['id', 'statut', 'date_decision'];
 
 /** Date de la base (Date de `pg` ou texte ISO) -> millisecondes ; null sinon. */
 function enMs(v) {
@@ -28,7 +28,7 @@ export function creerVerificateurAchat({ lireConfiguration, ouvrirConnexion, mai
       const { lignes } = await acces.dansTransaction(config, { voie: 'assistant', utilisateur: String(email ?? '').toLowerCase() }, true,
         (cx, catalogue) => lecteurAssistant(cx, catalogue)('factures', { colonnes: COLONNES, filtres: [['id', `eq.${id}`]], tri: ['id'], limite: 1 }));
       const f = lignes[0];
-      if (!f || f.statut !== 'acceptee' || (f.archivee_le !== null && f.archivee_le !== undefined && f.archivee_le !== '')) return 'autre';
+      if (!f || f.statut !== 'acceptee') return 'autre';
       return fraisPourGain('facture-validee', enMs(f.date_decision), maintenant()) ? 'acceptee' : 'trop_ancien';
     } catch {
       return 'indisponible';

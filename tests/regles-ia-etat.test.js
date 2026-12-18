@@ -121,8 +121,7 @@ describe('R1.14 et R1.15 : lister_factures_achat et lire_facture_achat rendent e
   };
   test('R1.14 avec la migration 104 : En cours, Traitée (marquée), Rejetée ; statut inchangé', async () => {
     const s = service({ base: avecIa() });
-    const liste = await s.s.listerFactures({ email: EMAIL, archivees: false });
-    const tout = [...liste.factures, ...(await s.s.listerFactures({ email: EMAIL, archivees: true })).factures];
+    const tout = (await s.s.listerFactures({ email: EMAIL })).factures;
     const parId = new Map(tout.map((f) => [f.id, f]));
     assert.equal(parId.get(F1).etatAffiche, 'En cours');
     assert.equal(parId.get(F1).statut, 'a_valider');

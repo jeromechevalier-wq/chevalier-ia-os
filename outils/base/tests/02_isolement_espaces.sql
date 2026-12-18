@@ -104,7 +104,6 @@ end $$;
 
 -- Fonctions d'écriture : depuis A, une ligne de B est introuvable (même erreur que si elle n'existait pas).
 select pg_temp.doit_echouer(format('select public.rouvrir_facture(%L, %L, %L)', (select facture_id from ids_b), 'motif de test', 'alice@exemple.test'), 'facture_introuvable');
-select pg_temp.doit_echouer(format('select public.archiver_facture(%L, %L)', (select facture_id from ids_b), 'alice@exemple.test'), 'facture_introuvable');
 select pg_temp.doit_echouer(format('select public.relier_facture_chantier(%L, %L, %L)', (select facture_id from ids_b), (select chantier_id from ids_a), 'alice@exemple.test'), 'facture_introuvable');
 select pg_temp.doit_echouer(format('select public.modifier_chantier(%L, %L, %L)', (select chantier_id from ids_b), '{"nom":"vol"}', 'alice@exemple.test'), 'chantier_introuvable');
 select pg_temp.doit_echouer(format('select public.confirmer_iban(%L, %L, %L, %L, %L)', (select fournisseur_id from ids_b), 'FR7630006000011234567890189', (select facture_id from ids_a), 'appel', 'alice@exemple.test'), 'fournisseur_introuvable');

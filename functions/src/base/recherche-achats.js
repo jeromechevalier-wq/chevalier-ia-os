@@ -96,7 +96,7 @@ const CHERCHEURS = Object.freeze({
 
   async factures(saisie, { lire, fiches }) {
     // De la plus récente à la plus ancienne : si la table était trop longue pour être lue en entier, ce sont les vieilles factures qui manqueraient.
-    const factures = await lire('factures', { colonnes: ['id', 'numero', 'fournisseur', 'fournisseur_siren', 'etablissement_id', 'date_facture', 'montant_ttc', 'statut', 'archivee_le', 'type_document'], tri: ['date_facture.desc.nullslast', 'id'] });
+    const factures = await lire('factures', { colonnes: ['id', 'numero', 'fournisseur', 'fournisseur_siren', 'etablissement_id', 'date_facture', 'montant_ttc', 'statut', 'type_document'], tri: ['date_facture.desc.nullslast', 'id'] });
     const fo = await fiches();
     const etablissements = await lire('etablissements_fournisseur', { colonnes: ['id', 'siret', 'fournisseur_id'], tri: ['id'] });
     const essais = await lire('v_factures_test', { colonnes: ['facture_id'], tri: ['facture_id'], facultative: true });
@@ -117,7 +117,7 @@ const CHERCHEURS = Object.freeze({
       // Une saisie qui désigne le NUMÉRO passe avant les factures trouvées par le nom du fournisseur.
       const parNumero = rang(saisie, { numeros: [f.numero] }) !== null;
       trouves.push({ rang: parNumero ? r : r + 3, valeur: {
-        id: f.id, numero: texte(f.numero), dateFacture: f.date_facture ?? null, montantTtc: f.montant_ttc ?? null, avoir: f.type_document === 'avoir', statut: f.statut ?? null, archivee: !!f.archivee_le,
+        id: f.id, numero: texte(f.numero), dateFacture: f.date_facture ?? null, montantTtc: f.montant_ttc ?? null, avoir: f.type_document === 'avoir', statut: f.statut ?? null,
         fournisseurId: fiche?.id ?? null, fournisseur: texte(fiche?.nom) ?? texte(f.fournisseur), fournisseurCourt: texte(fiche?.nom_court), test: tests.has(f.id),
       } });
     }

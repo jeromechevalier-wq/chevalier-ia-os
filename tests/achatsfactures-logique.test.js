@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import { expect, espion } from './_expect-achatsfactures.js';
 import {
   CRITERES_VIDES, CRITERES_TRI, centimesSaisis, colonneFiltree, jourParis, filtrer, lireTri, normaliser, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, texteTete, totaux, trier, triApresClicColonne, valeursDeFiltre,
-  dateFr, dateHeureFr, estAvoir, eurosFacture, montantSigne, dateJourFichier, DUREE_ANNULATION, MESSAGE_ERREUR_PAR_DEFAUT, annulerArchivage, archiverPuisRelire, textesArchivage,
+  dateFr, dateHeureFr, estAvoir, eurosFacture, montantSigne, dateJourFichier, DUREE_ANNULATION, MESSAGE_ERREUR_PAR_DEFAUT,
 } from '../js/modules/achatsfactures/logique.js';
 import { BOM, construireCsv, ENTETES_FACTURES, facturesCsv, formaterCellule, nombreCsv, nomFichierExport, protegerFormule, TEXTE_RIEN_A_EXPORTER } from '../js/modules/achatsfactures/export-csv.js';
 import { clesABasculer, creerMagasinFavoris, clesParNom, cleDeFavori, favorisDeListe, libelleEtoile, MESSAGE_ERREUR_FAVORI, ordonnerAvecFavoris, sirenDeSiret, cleEntreprise } from '../js/modules/achatsfactures/favoris.js';
@@ -197,45 +197,14 @@ describe('avoirs : affichage en négatif', () => {
 
 {
 
-describe('archivage avec confirmation puis « Annuler » 8 s', () => {
-  test('A1 : le délai pour annuler est de 8 secondes, comme dans Chevalier IA OS', () => {
+describe('délai d’annulation (le rejet réutilise le délai de 8 secondes)', () => {
+  test('A1 : le délai pour annuler est de 8 secondes ; le message d’erreur par défaut invite à réessayer', () => {
     expect(DUREE_ANNULATION).toBe(8000)
-  })
-
-  test('A2 : la confirmation tutoie et accorde le texte (facture au féminin)', () => {
-    const f = textesArchivage('Point Q')
-    expect(f.titre).toBe('Archiver cette facture ?')
-    expect(f.message).toBe('« Point Q » ira dans les archives. Tu pourras la désarchiver quand tu veux.')
-    expect(f.fait).toBe('Facture archivée')
-    const c = textesArchivage('')
-    expect(c.message).toBe('Elle ira dans les archives. Tu pourras la désarchiver quand tu veux.')
-    expect(c.libelleOk).toBe('Archiver')
-    expect(f.desarchive).toBe('Facture désarchivée')
-  })
-
-  test('A3 : archiver appelle la fonction d’archivage existante, puis relit l’écran', async () => {
-    const faire = espion(Promise.resolve({ ok: true })); const relire = espion()
-    expect(await archiverPuisRelire(faire, relire)).toEqual({ ok: true, annulable: true })
-    expect(faire).toHaveBeenCalledTimes(1); expect(relire).toHaveBeenCalledTimes(1)
-  })
-
-  test('A4 (cas d’erreur) : le message du serveur est renvoyé tel quel, sans « Annuler », et l’écran est relu', async () => {
-    const relire = espion()
-    expect(await archiverPuisRelire(() => Promise.reject(new Error('Cette facture est déjà archivée.')), relire)).toEqual({ ok: false, message: 'Cette facture est déjà archivée.' })
-    expect(relire).toHaveBeenCalledTimes(1)
-    expect(await archiverPuisRelire(() => Promise.reject('?'), relire)).toEqual({ ok: false, message: MESSAGE_ERREUR_PAR_DEFAUT })
     expect(MESSAGE_ERREUR_PAR_DEFAUT).toMatch(/réessaie/)
   })
-
-  test('A5 : « Annuler » appelle le désarchivage existant, puis relit l’écran', async () => {
-    const defaire = espion(Promise.resolve({ ok: true })); const relire = espion()
-    expect(await annulerArchivage(defaire, relire)).toEqual({ ok: true })
-    expect(defaire).toHaveBeenCalledTimes(1); expect(relire).toHaveBeenCalledTimes(1)
-  })
-
-  test('A6 (cas d’erreur) : si « Annuler » échoue, on le dit au lieu de faire croire que c’est annulé', async () => {
-    const r = await annulerArchivage(() => Promise.reject(new Error('Connexion impossible, réessaie.')), espion())
-    expect(r).toEqual({ ok: false, message: 'Impossible d’annuler : Connexion impossible, réessaie.' })
+  test('A2 (18/12/2026) : l’archivage d’une facture n’existe plus dans la logique de l’écran', async () => {
+    const m = await import('../js/modules/achatsfactures/logique.js')
+    for (const nom of ['annulerArchivage', 'archiverPuisRelire', 'textesArchivage', 'actionArchivage', 'estArchivee', 'selonVue']) expect(nom in m).toBe(false)
   })
 })
 

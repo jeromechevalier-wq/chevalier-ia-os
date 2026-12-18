@@ -47,7 +47,7 @@ export const EN_RESULTAT = Object.freeze({
     id: f.id,
     libelle: f.numero ? `Facture ${f.numero}` : 'Facture sans numéro',
     sousTitre: joindre(f.fournisseurCourt || f.fournisseur || 'Fournisseur inconnu', dateCourte(f.dateFacture),
-      typeof f.montantTtc === 'number' ? enEuros(f.avoir ? -Math.abs(f.montantTtc) : f.montantTtc) : null, STATUTS_FACTURE[f.statut], f.archivee ? 'Archivée' : null, f.test ? 'Test' : null),
+      typeof f.montantTtc === 'number' ? enEuros(f.avoir ? -Math.abs(f.montantTtc) : f.montantTtc) : null, STATUTS_FACTURE[f.statut], f.test ? 'Test' : null),
     // La « chose parente » d'une facture est son fournisseur (D13) : son onglet, avec la facture dessous ; sans fiche, l'onglet du nom lu sur la facture.
     chemin: f.fournisseurId ? liens.adresseFournisseur(f.fournisseurId, f.id) : liens.adresseSansFiche(f.fournisseur, f.id),
   }),

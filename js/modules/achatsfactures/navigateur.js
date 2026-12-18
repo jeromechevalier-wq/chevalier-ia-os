@@ -1,17 +1,17 @@
-// Navigateur « ‹ N sur M › » de l'écran d'une facture (Courrier V1, PR 8, critères 8.9 et 8.17 ; 03/12/2026) : il parcourt les factures « à valider » (non archivées),
+// Navigateur « ‹ N sur M › » de l'écran d'une facture (Courrier V1, PR 8, critères 8.9 et 8.17 ; 03/12/2026) : il parcourt les factures « à valider »,
 // DANS L'ORDRE DE LA LISTE des factures (le tri mémorisé de la liste, le même que celui de l'écran Factures), en réutilisant la logique de la « pile » (la liste des factures à valider)
-// SANS rebrancher la pile (PILE_FACTURES_ACTIVE reste faux). Une facture qui n'est pas « à valider » (déjà décidée, archivée) n'a pas de navigateur. Rien n'est écrit ici.
+// SANS rebrancher la pile (PILE_FACTURES_ACTIVE reste faux). Une facture qui n'est pas « à valider » (déjà décidée) n'a pas de navigateur. Rien n'est écrit ici.
 import { naviguer } from '../../os/router.js';
 import { lirePreference } from '../../os/ui.js';
 import { trier, lireTri, TRI_DEFAUT } from './logique.js';
 
 export const CLE_TRI_FACTURES = 'tri.achatsfactures';
 
-/** Identifiants des factures à valider non archivées, dans l'ordre de la liste. Le tri « Contrôles » demande les pastilles de la liste (non lues ici) : on retombe sur l'ordre par défaut. */
+/** Identifiants des factures à valider, dans l'ordre de la liste. Le tri « Contrôles » demande les pastilles de la liste (non lues ici) : on retombe sur l'ordre par défaut. */
 export function idsAValider(liste, texteTri = '') {
   const tri = lireTri(texteTri);
   const retenu = tri.critere === 'controles' ? { ...TRI_DEFAUT } : tri;
-  const aValider = (liste ?? []).filter((f) => f.statut === 'a_valider' && !f.archivee_le);
+  const aValider = (liste ?? []).filter((f) => f.statut === 'a_valider');
   return trier(aValider, retenu).map((f) => f.id);
 }
 

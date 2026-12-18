@@ -96,7 +96,7 @@ export async function lignesContenuDeLaListe(d, liste, { analysesLues, complete 
 const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i + 1 }));
 
 /** Pastille de chaque facture, calculée une seule fois pour toute la liste (index par SIREN et par IBAN, pas de boucle n × n).
- *  `toutes` : la liste COMPLÈTE (archives comprises), jamais la liste filtrée. `analysesLues` : false si la lecture des analyses a échoué : les factures à valider restent grises (« Contrôles non faits »). `complete` : false si la liste lue est incomplète (factures liées inconnues : contrôles indisponibles, jamais verts).
+ *  `toutes` : la liste COMPLÈTE, jamais la liste filtrée. `analysesLues` : false si la lecture des analyses a échoué : les factures à valider restent grises (« Contrôles non faits »). `complete` : false si la liste lue est incomplète (factures liées inconnues : contrôles indisponibles, jamais verts).
  *  `nombreLignes` : null si leur lecture a échoué : le contrôle « Lignes » est alors écarté (jamais vert, jamais de faux danger), et seul un vrai point des 5 autres contrôles donne un danger.
  *  `identite` : identité de l'espace pour le contrôle « Destinataire » (null = non vérifié, voir controles.js).
  *  `lignesContenu` : Map(identifiant → lignes lues) des factures de `idsAComparerContenu(toutes)`, ou null (lecture échouée) ; absent : pas de contrôle « même contenu » (comme avant).

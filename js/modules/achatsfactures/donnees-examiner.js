@@ -46,7 +46,7 @@ export function creerDonneesExaminer({ client, actions }) {
     if (f.chantier_id) {
       try { const ch = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIER_NOM, filtres: [['id', 'eq', f.chantier_id]], tri: ['id'] }); chantiers = ch.lignes[0] ? { nom: ch.lignes[0].nom } : null; } catch { chantiers = null; }
     }
-    const { liste: [lue] } = await marquerAttenteLecture([{ ...f, archivee_le: f.archivee_le ?? null, chantiers }], actions);
+    const { liste: [lue] } = await marquerAttenteLecture([{ ...f, chantiers }], actions);
     // Non énumérable : la facture garde la même forme qu'avant pour tous ses autres lecteurs.
     return Object.defineProperty(lue, 'etatCorrection', { value: correction, writable: true });
   }

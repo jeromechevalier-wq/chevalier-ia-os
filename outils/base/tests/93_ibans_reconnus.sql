@@ -342,8 +342,7 @@ reset role;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
 begin
-  perform pg_temp.hors(format('update public.factures_identite set archive_le = now(), archive_par = %L where id = %L', 'alice@exemple.test', (select facture_id from ids_a)));
-  perform pg_temp.egal((select archivee_le is not null and statut::text = 'acceptee' from public.factures where id = (select facture_id from ids_a)), true, 'A21.4 : (la facture F-1 est acceptée et archivée)');
+  perform pg_temp.egal((select statut::text = 'acceptee' from public.factures where id = (select facture_id from ids_a)), true, 'A21.4 : (la facture F-1 est acceptée)');
 end $$;
 set role porte;
 do $$

@@ -841,24 +841,22 @@ describe('6.A appels et vérificateur (sans émulateur)', () => {
     }
   });
 
-  test('6.A3 vérificateur des achats : acceptée fraîche oui ; à valider, refusée, archivée, ancienne : trop_ancien ; sans base ou en panne : indisponible ; lecture seule', async () => {
+  test('6.A3 vérificateur des achats : acceptée fraîche oui ; à valider, refusée, ancienne : trop_ancien ; sans base ou en panne : indisponible ; lecture seule', async () => {
     const MAINT = Date.parse('2026-11-27T10:00:00Z');
     const donnees = donneesDeBase();
     const f1 = donnees.factures.find((f) => f.id === F1);
     const f2 = donnees.factures.find((f) => f.id === F2);
     f2.date_decision = new Date(MAINT - HEURE); // acceptée il y a une heure
     const vieille = { ...f2, id: '00000000-0000-4000-8000-000000000009', date_decision: new Date(MAINT - 3 * JOUR) };
-    const archivee = { ...f2, id: '00000000-0000-4000-8000-000000000008', archivee_le: '2026-11-27T09:00:00Z' };
     const texte = { ...f2, id: '00000000-0000-4000-8000-000000000007', date_decision: new Date(MAINT - HEURE).toISOString() };
-    donnees.factures.push(vieille, archivee, texte);
+    donnees.factures.push(vieille, texte);
     const base = fausseBase({ donnees });
     const verifier = creerVerificateurAchat({ lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, maintenant: () => MAINT });
     assert.equal(await verifier(F2, EMAIL), 'acceptee');
     assert.equal(await verifier(texte.id, EMAIL), 'acceptee');
     assert.equal(await verifier(F1, EMAIL), 'autre'); // à valider
-    assert.equal(await verifier(F3, EMAIL), 'autre'); // refusée et archivée
+    assert.equal(await verifier(F3, EMAIL), 'autre'); // refusée
     assert.equal(await verifier(vieille.id, EMAIL), 'trop_ancien'); // acceptée il y a 3 jours (S5)
-    assert.equal(await verifier(archivee.id, EMAIL), 'autre');
     assert.equal(await verifier('00000000-0000-4000-8000-0000000000ff', EMAIL), 'autre'); // inconnue
     assert.equal(await verifier('a1', EMAIL), 'autre'); // pas un UUID : la base n'est pas ouverte
     assert.ok(base.transactions.length > 0 && base.transactions.every((t) => t.lectureSeule), 'transactions en lecture seule');

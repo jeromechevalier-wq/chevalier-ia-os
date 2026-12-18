@@ -174,7 +174,6 @@ begin
   perform pg_temp.doit_echouer(format('select pg_temp.ident(%L, %L)', v_f, jsonb_build_object('siren', v_s)), 'relecture_refusee');
   v_a := pg_temp.recue('C-2');
   perform public.decider_facture(v_a, 'refuser', null, null, 'Pas pour nous', null, 'alice@exemple.test');
-  perform public.archiver_facture(v_a, 'alice@exemple.test');
   perform pg_temp.doit_echouer(format('select pg_temp.ident(%L, %L)', v_a, jsonb_build_object('siren', v_s)), 'relecture_refusee');
   v_c := pg_temp.recue('C-3');
   perform public.corriger_champ(v_c, 'montant_ht', '99');

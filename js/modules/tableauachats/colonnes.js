@@ -24,8 +24,8 @@ export const VUE_POIDS = 'v_td_articles_poids';
 // suggestions de l'IA (les vues v_td_prix_* ne connaissent que les rapprochements validés et les ponts) ; table déjà ouverte au navigateur par la porte (LECTURES_NAVIGATEUR), trois colonnes.
 export const TABLE_RAPPROCHEMENTS = 'rapprochements_articles';
 
-// Colonnes lues (jamais d'étoile) : ni adresse e-mail, ni IBAN, ni chemin de fichier. `archivee_le` ne sert qu'au filtre ci-dessous.
-export const COLONNES_FACTURES = ['facture_id', 'fournisseur', 'numero', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'type_document', 'statut', 'statut_fr', 'montant_ht', 'date_ref', 'mois', 'created_at', 'date_decision', 'nb_alertes', 'acceptee_malgre_alerte', 'jours_attente', 'date_future', 'fournisseur_affiche', 'siret_agence', 'archivee_le'];
+// Colonnes lues (jamais d'étoile) : ni adresse e-mail, ni IBAN, ni chemin de fichier.
+export const COLONNES_FACTURES = ['facture_id', 'fournisseur', 'numero', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'type_document', 'statut', 'statut_fr', 'montant_ht', 'date_ref', 'mois', 'created_at', 'date_decision', 'nb_alertes', 'acceptee_malgre_alerte', 'jours_attente', 'date_future', 'fournisseur_affiche', 'siret_agence'];
 export const COLONNES_DESTINATIONS = ['facture_id', 'ou', 'chantier_id', 'chantier', 'sans_chantier', 'client', 'statut', 'mois', 'date_ref', 'montant_ht', 'affectee'];
 export const COLONNES_CHANTIERS = ['chantier_id', 'chantier', 'client', 'statut', 'statut_fr', 'archive', 'budget_ht', 'budget_renseigne', 'accepte_ht', 'en_attente_ht', 'reste_ht', 'pct_budget_consomme', 'niveau'];
 export const COLONNES_PRIX_LIGNES = ['ligne_id', 'facture_id', 'numero', 'date_prix', 'fournisseur', 'etablissement_id', 'nom_agence', 'ville', 'chantier_id', 'chantier', 'article_fournisseur_id', 'reference_fournisseur', 'designation', 'unite', 'unite_normalisee', 'quantite', 'montant_ht', 'prix_net', 'article_reference_id', 'libelle_reference', 'unite_reference', 'coefficient', 'prix_unite_reference', 'rapproche', 'origine_rapprochement'];
@@ -43,12 +43,6 @@ export const COLONNES_CARTES_HAUSSES = ['article_fournisseur_id', 'periode_mois'
 // L'export « Décisions sur les hausses » (tout l'historique, archives comprises).
 export const COLONNES_DECISIONS_HAUSSES = ['id', 'article_fournisseur_id', 'fournisseur', 'reference_fournisseur', 'designation', 'decision', 'prix_decision', 'date_prix_decision',
   'libelle_reference', 'unite_reference', 'coefficient_decision', 'decide_par', 'decide_le', 'par_ou', 'remplace_id', 'archive_le', 'archive_par'];
-
-/**
- * Une facture REFUSÉE puis ARCHIVÉE ne compte dans aucun montant et ne doit plus apparaître (liste, graphiques, totaux) ; une facture ACCEPTÉE archivée reste.
- * La vue expose `archivee_le` mais ne filtre rien. L'appli d'origine filtrait côté base (« ou ») ; la couche d'accès de l'OS n'a pas de filtre « ou » : le même filtre est fait ici, à la lecture.
- */
-export const factureVisible = (f) => f.archivee_le === null || f.archivee_le === undefined || f.statut !== 'refusee';
 
 const texte = (v) => (v === null || v === undefined ? null : String(v));
 const origine = (v) => (v === 'valide' || v === 'automatique' ? v : null);

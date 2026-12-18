@@ -460,28 +460,6 @@ test('8 facture acceptée : un prix se corrige après confirmation ; fournisseur
   await expect(rang(page, 5)).toContainText('90,00');
 });
 
-test('8 (LF-a A-7) facture archivée : la phrase qui dit pourquoi ; aucun crayon sur les champs ; le crayon d’une ligne n’ouvre que la case « Article » ; aucune des 8 cases ne s’écrit', async ({ page }) => {
-  await ouvrir(page, { a1: { archivee_le: '2026-11-26T10:00:00Z' }, lignes: LIGNES_ARTICLES(), natures: NATURES() });
-  await expect(page.locator('[data-role="correction-archivee"]')).toHaveText('Facture archivée. Désarchive-la d’abord.');
-  await expect(bloc(page, 'champs').locator('[data-action="corriger"]')).toHaveCount(0);
-  await expect(page.locator('[data-action="ajouter-ligne"]')).toHaveCount(0);
-  await expect(bloc(page, 'lignes').locator('[data-action="corriger"]')).toHaveCount(6);
-  await expect(bloc(page, 'lignes').locator('[data-role="etiquette-article"]')).toHaveCount(5); // l'étiquette reste affichée
-  await capturer(page, '08c-archivee', bloc(page, 'champs'));
-  await crayonLigne(page, 6).click();
-  for (const nom of ['ligne_reference', 'ligne_designation', 'ligne_quantite', 'ligne_unite', 'ligne_prix_unitaire_ht', 'ligne_remise_pct', 'ligne_montant_ht', 'ligne_taux_tva']) await expect(saisie(page, nom)).toBeDisabled();
-  await expect(page.locator('[data-role="meme-code"] input')).toHaveCount(0);
-  await expect(page.locator('[data-role="a-rouvrir"]')).toHaveCount(0);
-  const coche = page.locator('[data-role="saisie-etiquette"]');
-  await expect(coche).toBeEnabled();
-  await coche.check();
-  await capturerLfa(page, 'A7-facture-archivee-crayon', page.locator('[data-role="saisie-ligne"]'));
-  await enregistrer(page);
-  await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(1);
-  expect(await gestes(page)).toEqual([]);
-  expect(await choixNature(page)).toEqual([{ etape: 'choisir_nature', article_id: 'art-tr', nature: 'article' }]);
-});
-
 test('9 ligne en négociation : prix, quantité, montant, remise, unité et code grisés avec la raison ; désignation et TVA modifiables', async ({ page }) => {
   await ouvrir(page, { discussions: [{ decision_id: 'd1', facture_origine_id: 'a1', ligne_origine_id: 'li5', article_fournisseur_id: 'art-x', etat: 'a_negocier', decision_archivee_le: null, resultat_id: null }] });
   await crayonLigne(page, 5).click();
@@ -563,7 +541,7 @@ test('13 base sans la correction à la main : la fiche se lit, les crayons sont 
 });
 
 test('13 refus de la porte : sa phrase sous le champ, la saisie reste ; historique en panne : la fiche reste', async ({ page }) => {
-  await ouvrir(page, { refus: { code: 'facture_archivee', message: 'Facture archivée.' }, historiqueEnPanne: true });
+  await ouvrir(page, { refus: { code: 'deja_traitee', message: 'Déjà traitée.' }, historiqueEnPanne: true });
   await expect(bloc(page, 'historique').locator('[data-etat="historique-illisible"]')).toHaveCount(1);
   await crayonChamp(page, 'numero').click();
   await saisie(page, 'numero').fill('X-1');
@@ -1078,4 +1056,20 @@ test('LF-d captures du tableau en clair et en sombre (recette, rien d’autre)',
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await capturerLfd(page, `LFd-tableau-${theme}`, bloc(page, 'lignes'));
   }
+});
+
+// Relecture Fable de la PR 1231 (I2, 18/12/2026) : sur une facture REJETÉE, le crayon propose « Annuler le rejet » (jamais « Rouvrir » : l'ancienne porte vide l'agence et le chantier).
+test('14 facture rejetée : le crayon du numéro dit « Annuler le rejet », la fenêtre de l’annulation s’ouvre, aucun appel à rouvrir ; l’agence et le chantier gardés ne bougent pas', async ({ page }) => {
+  await ouvrir(page, { a1: { statut: 'refusee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', motif_refus: 'Erreur : mauvais montant.', chantier_id: 'c1', etablissement_id: 'ag1' } });
+  await crayonChamp(page, 'numero').click();
+  const bouton = champ(page, 'numero').locator('[data-action="rouvrir-pour-corriger"]');
+  await expect(bouton).toHaveText('Annuler le rejet');
+  await expect(champ(page, 'numero').locator('[data-role="a-rouvrir"]')).not.toContainText(/rouvre/i);
+  await bouton.click();
+  await expect(page.getByRole('dialog').getByRole('heading')).toHaveText('Annuler le rejet');
+  expect(await page.evaluate(() => window.__appels.filter((a) => /rouvrir/.test(`${a.chemin} ${JSON.stringify(a.corps ?? '')}`)))).toEqual([]);
+  await page.getByRole('dialog').getByRole('button', { name: 'Garder le rejet' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const f = await page.evaluate(() => window.__faux.factures.find((x) => x.id === 'a1'));
+  expect([f.statut, f.etablissement_id, f.chantier_id]).toEqual(['refusee', 'ag1', 'c1']);
 });

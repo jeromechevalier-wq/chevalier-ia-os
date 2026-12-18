@@ -97,21 +97,6 @@ export async function poserFauxReseau(page, options = {}) {
         return rep(true);
       }
       if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
-      // Porte de la base (PR A6) : action prévue, réponse { ok: true } ; un refus rend le code et le message de la porte (409).
-      const porte = /^\/action\/((?:des)?archiver_facture)$/.exec(u.pathname);
-      if (porte && init.method === 'POST') {
-        if (faux.refus) return rep({ code: 'archivage_deja_fait', message: faux.refus }, 409);
-        const f = faux.factures.find((x) => x.id === corps.facture_id);
-        if (!f) return rep({ code: 'facture_introuvable', message: 'Facture introuvable.' }, 404);
-        f.archivee_le = porte[1] === 'archiver_facture' ? '2026-11-25T09:00:00Z' : null;
-        return rep({ ok: true });
-      }
-      if (u.pathname === '/actions') {
-        if (faux.refus) return rep({ ok: false, code: 'refus_essai', message: faux.refus }, 400);
-        const f = faux.factures.find((x) => x.id === corps.facture_id);
-        if (corps.action === 'archiver') { f.archivee_le = '2026-11-25T09:00:00Z'; return rep({ ok: true }); }
-        if (corps.action === 'desarchiver') { f.archivee_le = null; return rep({ ok: true }); }
-      }
       // IBAN faux (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
       if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFaux) return liste(faux.ibansFaux); // A80 : déclarations posées par le test
       if (u.pathname === '/rest/v1/ibans_faux') return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);

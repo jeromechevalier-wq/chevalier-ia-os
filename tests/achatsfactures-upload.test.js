@@ -215,10 +215,10 @@ describe('D. facture déjà ajoutée', () => {
     const e = await envoyerFacture(pdf(), { actions: monter(() => reponse(409, { ok: false, code: 'doublon', facture_id: ID })), lireFiche: jamais, delaiRelectureMs: 30 }).catch((x) => x)
     expect(e.message).toBe('Cette facture a déjà été ajoutée. Rien n’a été créé en double.')
   })
-  test('2-D8 ficheDecidee et issueAjout : décidée ou archivée = doublon ; à valider signalée = déjà connue ; sinon ajoutée', () => {
+  test('2-D8 ficheDecidee et issueAjout : décidée = doublon ; à valider signalée = déjà connue ; sinon ajoutée', () => {
     expect(ficheDecidee({ statut: 'acceptee' })).toBe(true)
-    expect(ficheDecidee({ statut: 'a_valider', archivee_le: '2026-11-20T00:00:00Z' })).toBe(true)
-    expect(ficheDecidee({ statut: 'a_valider', archivee_le: null })).toBe(false)
+    expect(ficheDecidee({ statut: 'a_valider', archivee_le: '2026-11-20T00:00:00Z' })).toBe(false) // 18/12/2026 : l'archivage ne compte plus
+    expect(ficheDecidee({ statut: 'a_valider' })).toBe(false)
     expect(ficheDecidee(null)).toBe(false)
     expect(issueAjout({ fiche_relue: true }, { statut: 'refusee' })).toBe('doublon')
     expect(issueAjout({ deja_connue: true }, { statut: 'a_valider' })).toBe('deja_connue')

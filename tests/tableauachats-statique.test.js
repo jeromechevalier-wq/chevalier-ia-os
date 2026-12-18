@@ -98,15 +98,10 @@ describe('S2 les lectures : vues et colonnes nommées, tri stable, plafond dit �
     const d = lire(`${DOSSIER}/donnees.js`);
     assert.equal([...d.matchAll(/tri: /g)].length, 15); // 10 (A87 comprise) + 043 : état des hausses et historique des décisions + 044 : cartes et hausses à traiter + 048 : les dépenses des fournisseurs de l'écran Négociations
     assert.deepEqual(ORDRE_PRIX_LIGNES, [{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }]);
-    assert.doesNotMatch(d, /filtres: \[/, 'aucun filtre « ou » : la couche d\'accès n\'en a pas, le tri des refusées archivées se fait ici');
+    assert.doesNotMatch(d, /filtres: \[/, 'aucun filtre « ou » : la couche d\'accès n\'en a pas');
   });
-  test('S2 (portée de lire.test.ts) : une facture refusée puis archivée est absente, une acceptée archivée est présente, les autres restent', () => {
-    assert.equal(C.factureVisible({ statut: 'refusee', archivee_le: '2026-11-24T10:00:00Z' }), false);
-    assert.equal(C.factureVisible({ statut: 'acceptee', archivee_le: '2026-11-24T10:00:00Z' }), true);
-    assert.equal(C.factureVisible({ statut: 'refusee', archivee_le: null }), true);
-    assert.equal(C.factureVisible({ statut: 'a_valider', archivee_le: null }), true);
-    assert.equal(C.factureVisible({ statut: 'acceptee', archivee_le: null }), true);
-    assert.equal(C.factureVisible({ statut: 'refusee' }), true, 'colonne absente = non archivée');
+  test('S2 (18/12/2026, fin de l’archivage) : plus de filtre « refusée puis archivée » : factureVisible n’existe plus, toutes les factures restent', () => {
+    assert.equal('factureVisible' in C, false);
   });
   test('S2 (A87) état d’un rapprochement : validé si valide_le, sinon suggéré ; « Poids € » : A, B ou C (inconnu = C) ; vue absente ≠ panne passagère', () => {
     assert.deepEqual(C.enEtatRapprochement({ article_fournisseur_id: 'a', article_reference_id: 'r', valide_le: '2026-11-30T10:00:00Z' }), { article_fournisseur_id: 'a', article_reference_id: 'r', etat: 'valide' });

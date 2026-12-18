@@ -153,8 +153,8 @@ export function corpsAffectation({ factureId, niveau, bonNumero = null, ligneId 
   return corps;
 }
 
-/** Pourquoi les cases sont grisées (refus que la porte ferait) : 'facture_refusee' (rejetée), 'facture_archivee', ou null. */
-export const blocageAffectation = (f) => (f?.statut === 'refusee' ? 'facture_refusee' : f?.archivee_le ? 'facture_archivee' : null);
+/** Pourquoi les cases sont grisées (refus que la porte ferait) : 'facture_refusee' (rejetée), ou null. */
+export const blocageAffectation = (f) => (f?.statut === 'refusee' ? 'facture_refusee' : null);
 
 /** La case qui porte la ligne `ligneId` dans les groupes de l'étape : 'bon:<numéro>' si la ligne est dans un bon, sinon 'facture' (« Reste » surligne cette rangée). */
 export function caseDeLaLigne(groupes, ligneId) {

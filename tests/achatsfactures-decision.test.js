@@ -7,7 +7,7 @@ import { expect } from './_expect-achatsfactures.js'
 import { alertesAffichees } from '../js/modules/achatsfactures/controles.js'
 import { alerteNomFournisseur, comparerNomFournisseur, construireCorps, motifValide, CODES_LIAISON_PERIMEE, AUCUN_CHANTIER, chantierDepuisChamp, corpsLiaison, offreLiaison, valeurChampChantier, corpsRouverture, MESSAGE_MOTIF, motifRouverture, offreRouverture,
   offreChangementChantier, corpsChangementChantier, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, MESSAGE_CHANTIER_CHANGE, CODES_CHANGEMENT_PERIME } from '../js/modules/achatsfactures/decision.js'
-import { actionArchivage, valeursDeFiltre, SANS_CHANTIER } from '../js/modules/achatsfactures/logique.js'
+import { valeursDeFiltre, SANS_CHANTIER } from '../js/modules/achatsfactures/logique.js'
 import { creerActions, messageServeur } from '../js/os/actions-metier.js'
 
 const c = (id, etat, extra = {}) => ({ id, titre: `T-${id}`, etat, phrase: 'p', ...extra })
@@ -102,17 +102,13 @@ describe('3 : relier plus tard une facture acceptée à un chantier', () => {
     expect(construireCorps('f1', 'accepter', undefined, undefined, { chantier_id: chantierDepuisChamp(AUCUN_CHANTIER), etablissement_id: 'ag1' }))
       .toEqual({ facture_id: 'f1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' })
   })
-  test('2 : une facture « à valider » ne propose jamais d\'archivage ; une facture acceptée sans chantier s\'archive', () => {
-    expect(actionArchivage({ statut: 'a_valider', archivee_le: null })).toBeNull()
-    expect(actionArchivage({ statut: 'acceptee', archivee_le: null })).toBe('archiver')
-  })
   test('7 : le filtre « Chantier non affecté » existe dans la liste des factures dès qu\'une facture n\'a pas de chantier', () => {
     const f = (id, chantiers) => ({ id, fournisseur: 'ALPHA', chantiers })
     expect(valeursDeFiltre([f('1', null), f('2', { nom: 'Résidence' })]).chantiers).toContain(SANS_CHANTIER)
     expect(valeursDeFiltre([f('2', { nom: 'Résidence' })]).chantiers).not.toContain(SANS_CHANTIER)
   })
   test('3 : un refus « facture déjà reliée / archivée / plus acceptée / introuvable » ferme la fenêtre et relit la facture ; un chantier fermé reste dans la fenêtre', () => {
-    for (const code of ['facture_deja_reliee', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable']) expect(CODES_LIAISON_PERIMEE.has(code)).toBe(true)
+    for (const code of ['facture_deja_reliee', 'liaison_facture_non_acceptee', 'facture_introuvable']) expect(CODES_LIAISON_PERIMEE.has(code)).toBe(true)
     for (const code of ['chantier_termine', 'chantier_suspendu', 'chantier_archive', 'chantier_introuvable']) expect(CODES_LIAISON_PERIMEE.has(code)).toBe(false)
   })
 })
@@ -169,8 +165,8 @@ describe('appel du webhook « actions métier » (couche des actions de l’OS, 
     expect(m.appels).toHaveLength(0)
   })
   test('refus du serveur : phrase française du serveur, code gardé', async () => {
-    const m = monter(409, { ok: false, code: 'rouverture_facture_archivee', erreur: 'Cette facture est archivée : sors-la d’abord des archives pour la rouvrir.' })
-    await assert.rejects(m.rouvrir(ID, 'Motif valable'), (e) => e.code === 'rouverture_facture_archivee' && /archives/.test(e.message))
+    const m = monter(409, { ok: false, code: 'facture_deja_ouverte', erreur: 'Cette facture est déjà à valider.' })
+    await assert.rejects(m.rouvrir(ID, 'Motif valable'), (e) => e.code === 'facture_deja_ouverte' && /à valider/.test(e.message))
   })
   test('erreur 500 : phrase générique, rien de technique', () => {
     expect(messageServeur(500, { erreur: 'détail technique' })).toMatch(/erreur est survenue/)
@@ -196,7 +192,7 @@ describe('A32 changer de chantier', () => {
     assert.throws(() => corpsChangementChantier('f1', 'c1', null), /Choisis le nouveau chantier/)
     assert.throws(() => corpsChangementChantier('f1', 'c1', 'c1'), (e) => e.message === PHRASE_MEME_CHANTIER)
     // Un refus qui dit que la facture a changé : la fenêtre se ferme et la facture est relue.
-    for (const c of ['facture_sans_chantier', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable', 'chantier_a_change']) assert.ok(CODES_CHANGEMENT_PERIME.has(c), c)
+    for (const c of ['facture_sans_chantier', 'liaison_facture_non_acceptee', 'facture_introuvable', 'chantier_a_change']) assert.ok(CODES_CHANGEMENT_PERIME.has(c), c)
     assert.ok(!CODES_CHANGEMENT_PERIME.has('meme_chantier'))
   })
 })

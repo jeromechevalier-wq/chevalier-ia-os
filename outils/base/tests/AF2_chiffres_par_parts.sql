@@ -243,7 +243,6 @@ begin
     perform pg_temp.refuser(pg_temp.fa('J7', jsonb_build_array(pg_temp.lg('Ciment', 1, 100)), 100), pg_temp.id('X'));
     v := pg_temp.fa('J8', jsonb_build_array(pg_temp.lg('Ciment', 1, 100)), 100);
     perform pg_temp.refuser(v, null);
-    perform public.archiver_facture(v, current_setting('app.utilisateur'));
     perform pg_temp.accepter(pg_temp.fa('J9', jsonb_build_array(pg_temp.lg('Ciment', 1, 70), pg_temp.lg('Sable', 1, 30)), null), pg_temp.id('Y'));     -- en-tête vide
     perform pg_temp.accepter(pg_temp.fa('J10', jsonb_build_array(pg_temp.lg('Ciment', 1, 50), pg_temp.lg('Sable', 1, 40)), 100), pg_temp.id('Y'));     -- en-tête ≠ lignes
     perform pg_temp.accepter(pg_temp.fa('J11', jsonb_build_array(pg_temp.lg('Ciment', 2, 100), pg_temp.lg('Palette', 1, null), pg_temp.lg('-', null, null)), 100), pg_temp.id('X'));

@@ -293,13 +293,13 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   await expect(titre(page)).toContainText('Nouvelles factures');
   expect(await hash(page)).toBe('#/achatsfactures/liste/a-examiner');
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
-  await ouvrirAdresse('achatsfactures/liste/archivees');
-  await expect(titre(page)).toContainText('Archivées');
-  expect(await hash(page)).toBe('#/achatsfactures/liste/archivees');
+  await ouvrirAdresse('achatsfactures/liste/acceptees-malgre-alerte');
+  await expect(titre(page)).toContainText('Acceptées malgré alerte');
+  expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
   const historique = () => page.evaluate(() => history.length);
   for (const [alias, canonique, nom] of [['achatsfactures/dev/toutes', '#/achatsfactures/liste', 'Factures'], ['achatsfactures/dev', '#/achatsfactures/liste/a-examiner', 'Nouvelles factures'],
     ['achatsfactures/liste/a-controler', '#/achatsfactures/liste/a-examiner', 'Nouvelles factures'], ['achatsfactures/liste/toutes', '#/achatsfactures/liste', 'Factures']]) {
-    await ouvrirAdresse('achatsfactures/liste/archivees');
+    await ouvrirAdresse('achatsfactures/liste/acceptees-malgre-alerte');
     const avant = await historique();
     await ouvrirAdresse(alias);
     await expect(titre(page)).toContainText(nom);
@@ -314,9 +314,9 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   }
   // « Vue ▾ » : adresse canonique, toujours aucun onglet (la liste est une page)
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Archivées/ }).click();
-  await expect(titre(page)).toContainText('Archivées');
-  expect(await hash(page)).toBe('#/achatsfactures/liste/archivees');
+  await page.locator('.menu-pop').getByRole('menuitem', { name: /Acceptées malgré alerte/ }).click();
+  await expect(titre(page)).toContainText('Acceptées malgré alerte');
+  expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
   expect(await noms(page)).toHaveLength(0); // une page : aucun onglet (le menu = une page, 06/12/2026)
   await expect(actif(page)).toHaveCount(0);
   await capture(page, 'P6.9-adresses');
@@ -458,8 +458,8 @@ test('P6.19 interrupteur livré (allumé), SANS crochet : `liste` = la page à v
   expect(await hash(page)).toBe('#/achatsfactures/liste');
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Archivées/ }).click();
-  expect(await hash(page)).toBe('#/achatsfactures/liste/archivees');
+  await page.locator('.menu-pop').getByRole('menuitem', { name: /Acceptées malgré alerte/ }).click();
+  expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
   await capture(page, 'P6.19-interrupteur-livre');
 });
 

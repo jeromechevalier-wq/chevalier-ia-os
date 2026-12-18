@@ -325,7 +325,6 @@ begin
   perform public.decider_facture(v_acc, 'accepter', v_ag, v_ch, null, null, 'alice@exemple.test');
   perform public.decider_facture(v_ref, 'refuser', null, null, 'Pas pour nous', null, 'alice@exemple.test');
   perform public.decider_facture(v_arch, 'refuser', null, null, 'Pas pour nous', null, 'alice@exemple.test');
-  perform public.archiver_facture(v_arch, 'alice@exemple.test');
 
   -- 10 : acceptée : texte et montants corrigeables, avec l'avertissement des hausses ; les champs de la clé demandent de rouvrir.
   r := public.corriger_champ(v_acc, 'montant_ttc', '120.01');
@@ -348,11 +347,7 @@ begin
     perform pg_temp.doit_echouer(format('select public.corriger_champ(%L, %L, %L)', v_ref, v_champ, case v_champ when 'type_document' then 'avoir' else '123456789' end), 'facture_decidee_rouvrir');
   end loop;
 
-  -- 10 : archivée : tout est refusé.
-  foreach v_champ in array array['fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'siren'] loop
-    perform pg_temp.doit_echouer(format('select public.corriger_champ(%L, %L, %L)', v_arch, v_champ, '100'), 'facture_archivee');
-  end loop;
-  perform pg_temp.egal((select count(*)::int from public.factures_corrections where facture_id = v_arch), 0, '10 : archivée : rien n''est écrit');
+  -- 117 : plus de facture archivée (le cas « archivée : tout est refusé » n'existe plus) ; v_arch reste une facture refusée de plus.
   insert into t74 values ('acc', v_acc);
 end $$;
 

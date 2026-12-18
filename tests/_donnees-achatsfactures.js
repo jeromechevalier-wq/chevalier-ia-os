@@ -60,7 +60,7 @@ export function listeComplete() {
     facture('a14', 'Point Q Matériaux', SIRET_PP, { numero: 'FA-2026-0300', extr: { iban: null } }),
     // Décidées
     facture('h1', 'Bricolo Dépôt', '50000003900007', { numero: 'BD-55102', statut: 'acceptee', date_decision: '2026-11-12T10:00:00Z', decide_par: 'test@exemple.example' }),
-    facture('h2', 'Électro Services', '50000004700018', { numero: 'ES-3071', statut: 'refusee', motif_refus: 'Doublon.', date_decision: '2026-11-09T16:20:00Z', archivee_le: '2026-11-15T09:00:00Z' }),
+    facture('h2', 'Électro Services', '50000004700018', { numero: 'ES-3071', statut: 'refusee', motif_refus: 'Doublon.', date_decision: '2026-11-09T16:20:00Z' }),
     facture('h8', 'Ferronnerie du Verdon', SIRET_FERRO, { numero: 'FQ-099', statut: 'acceptee', iban_normalise: IBAN_D, email_expediteur: 'contact@ferronnerie.example', date_decision: '2026-10-21T09:00:00Z', extr: { iban: IBAN_D } }),
     facture('h9', 'Point Q Matériaux', SIRET_PP, { numero: 'FA-2026-0300', statut: 'acceptee', date_decision: '2026-10-22T09:00:00Z' }),
     // Facture piège REFUSÉE : l'IBAN du fournisseur « Ferronnerie » sur la facture d'un autre SIREN (elle ne doit pas accuser le vrai titulaire, a12).

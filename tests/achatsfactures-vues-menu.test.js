@@ -27,15 +27,14 @@ function controlerEntreeMenu(entree) {
 
 // Un jeu de factures inventées.
 const jeu = [
-  { id: 'a1', statut: 'a_valider', archivee_le: null },
-  { id: 'a2', statut: 'a_valider', archivee_le: null },
-  { id: 'a3', statut: 'a_valider', archivee_le: null, test: true },
-  { id: 'a4', statut: 'a_valider', archivee_le: '2026-11-02' },
-  { id: 'b1', statut: 'acceptee', archivee_le: null },
-  { id: 'b2', statut: 'acceptee', archivee_le: null, acceptee_malgre_alerte: true },
-  { id: 'c1', statut: 'refusee', archivee_le: null },
-  { id: 'd1', statut: 'acceptee', archivee_le: '2026-11-05' },
-  { id: 'd2', statut: 'refusee', archivee_le: '2026-11-06' },
+  { id: 'a1', statut: 'a_valider' },
+  { id: 'a2', statut: 'a_valider' },
+  { id: 'a3', statut: 'a_valider', test: true },
+  { id: 'b1', statut: 'acceptee' },
+  { id: 'b2', statut: 'acceptee', acceptee_malgre_alerte: true },
+  { id: 'c1', statut: 'refusee' },
+  { id: 'd1', statut: 'acceptee' },
+  { id: 'd2', statut: 'refusee' },
 ];
 
 /** Un faux client qui APPLIQUE les filtres eq, is et in. */
@@ -94,10 +93,10 @@ test('P3.4 une seule définition : plus de littéral « à valider » dans compt
     assert.ok(corps.includes('filtresBaseDeLaVue'), nom);
   }
   assert.ok(corpsDe(d, 'compterFacturesAValider', '\n  }').includes('compterAExaminer('), 'compterFacturesAValider délègue à compterAExaminer');
-  assert.deepEqual(filtresBaseDeLaVue(vueParId('a-controler')), [['statut', 'eq', 'a_valider'], ['archivee_le', 'is', null]]);
-  assert.equal(filtresBaseDeLaVue(vueParId('archivees')), null);
+  assert.deepEqual(filtresBaseDeLaVue(vueParId('a-controler')), [['statut', 'eq', 'a_valider']]);
+  assert.equal(vueParId('archivees'), null);
   assert.equal(filtresBaseDeLaVue(vueParId('acceptees-malgre-alerte')), null);
-  assert.deepEqual(filtresBaseDeLaVue({ criteres: { statuts: ['acceptee', 'refusee'], archivees: false, malgreAlerte: null } }), [['statut', 'in', ['acceptee', 'refusee']], ['archivee_le', 'is', null]]);
+  assert.deepEqual(filtresBaseDeLaVue({ criteres: { statuts: ['acceptee', 'refusee'], malgreAlerte: null } }), [['statut', 'in', ['acceptee', 'refusee']]]);
   assert.equal(filtresBaseDeLaVue(null), null);
 });
 
@@ -114,7 +113,7 @@ test('P3.5 compatibilité : criteresDuFiltre, filtreEncorePose et nombreAExamine
 test('P3.6 adresses : vueDeAdresse lit les anciennes et les nouvelles ; les anciennes sont gelées et toujours servies par index.js', () => {
   assert.equal(vueDeAdresse('achatsfactures/liste/a-examiner'), 'a-controler');
   assert.equal(vueDeAdresse('achatsfactures/liste'), 'toutes');
-  assert.equal(vueDeAdresse('achatsfactures/dev/archivees'), 'archivees');
+  assert.equal(vueDeAdresse('achatsfactures/dev/archivees'), null, '18/12/2026 : l’adresse de l’ancienne vue Archivées n’existe plus');
   assert.equal(vueDeAdresse('achatsfactures/dev'), VUE_PAR_DEFAUT);
   for (const r of ['achatsfactures/dev/zzz', 'achatsfactures/examiner/abc', '', 'autre/liste', undefined]) assert.equal(vueDeAdresse(r), null, String(r));
   assert.ok(Object.isFrozen(ANCIENNES_ADRESSES));

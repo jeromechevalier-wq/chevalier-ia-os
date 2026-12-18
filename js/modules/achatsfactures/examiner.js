@@ -97,7 +97,7 @@ const relireCompteurMenu = () => { void relireApresDecision(() => creerDonnees({
 /** Spec 10 (C7) : la vue ouverte après un rejet quand il n'y a pas de facture suivante : « À traiter ou en cours » (aujourd'hui la vue `a-controler`, renommée par la PR de la liste). */
 export const VUE_APRES_REJET = 'a-controler';
 /**
- * Spec 10, PR 10c (C7, dessin 4) : la vignette « ✓ Facture <nom> rejetée · Annuler » pendant 8 s (le message commun de ui.js, comme « Facture archivée · Annuler » de la liste).
+ * Spec 10, PR 10c (C7, dessin 4) : la vignette « ✓ Facture <nom> rejetée · Annuler » pendant 8 s (le message commun de ui.js, comme les autres vignettes « Annuler »).
  * Elle survit à la page (la facture suivante est déjà ouverte) : « Annuler » annule le rejet par la porte, avec la phrase fixe du journal, puis « Remis en place » et le lien « Ouvrir <nom> » ;
  * on reste sur la page ouverte. Une annulation ratée : message rouge 6 s (la facture reste rejetée, rien n'est perdu).
  */
@@ -124,7 +124,7 @@ const BULLE_PRIX = 'Cette ligne n’a pas de prix lu : clique ✎ pour le saisir
  * `surDecision()` = appelée après une acceptation ou un refus RÉUSSI, à la place de la relecture de la page (la pile montre alors la facture suivante).
  * Un échec garde la page telle quelle, avec son message, comme sans `options`.
  * `surOccupation(vrai/faux)` = prévenue quand une écriture commence ou finit (la pile désactive alors « Passer » : quitter la page en pleine décision perdrait le résultat).
- * `surPerimee()` = la facture n'est plus à valider ici (déjà traitée par quelqu'un d'autre, ou archivée) : le message est montré en toast, puis la pile relit sa liste.
+ * `surPerimee()` = la facture n'est plus à valider ici (déjà traitée par quelqu'un d'autre) : le message est montré en toast, puis la pile relit sa liste.
  * `focusTitre` = poser le focus clavier sur le titre (h1) dès que la facture est affichée (la pile, après une décision ou « Passer »).
  * Application Factures (27/11/2026) : `surDecision({ decision, facture, message })` reçoit la décision prise ('acceptee' | 'refusee') et la facture ; c'est la pile qui dit le message (avec « Annuler ») ;
  * `sansRetour` = pas de flèche vers la liste ; `titreTete(f)` = contenu du titre (le nom du fournisseur devient un bouton qui ouvre sa fiche) ;
@@ -224,7 +224,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const donnees = () => creerDonneesExaminer({ client: rapide.client(clientBase()), actions: actionsBase() });
   // M16 : corriger à la main ce qui a été lu (crayons, saisie, avertissements, historique : corrections.js). Après chaque écriture la fiche est relue.
   const corrections = creerCorrections({
-    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => charger(true), rouvrir: () => { void rouvrir(); },
+    // `rouvrir` : sur une facture REJETÉE, « Annuler le rejet » (la porte rouvrir_facture vide agence et chantier : jamais pour un rejet).
+    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => charger(true), rouvrir: () => { void (d?.f?.statut === 'refusee' ? annulerLeRejet() : rouvrir()); },
     gestes: () => donnees().gestesDeCorrection(),
     // LF-a : la case « Article » du crayon (porte `suggestions_articles`, étape `choisir_nature`).
     choisirNature: (articleId, nature) => donnees().choisirNatureArticle(articleId, nature),
@@ -511,7 +512,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const fiche = d.correction?.fiche ?? null;
     // Sans SIRET écrit : le SIREN lu ailleurs (mentions légales, n° de TVA) ou, pour un fournisseur de l'UE, son n° de TVA ; sinon « – ⓘ ». Même lecture que le contrôle « SIRET du fournisseur » (controles.js).
     const numero = numeroFournisseurAffiche(f, fiche);
-    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'), corrections.messageArchivee(), corrections.bandeau(),
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'champs' } }, h('h2', {}, 'La facture'), corrections.bandeau(),
       h('div', { class: 'champs-lus' },
         corrigeable('Fournisseur', valeurFournisseur(f), 'fournisseur', 'fournisseur'), corrigeable('Numéro', champOuTiret(f.numero), 'numero', 'numero'),
         corrigeable('Date', dateFr(f.date_facture), 'date', 'date_facture'), corrigeable('Total HT', eurosFacture(f.montant_ht, f), 'ht', 'montant_ht'),
@@ -549,7 +550,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const deuxPrix = aDeuxPrix(lu, lignes);
     const nomPrix = deuxPrix ? 'Prix net HT' : 'Prix unitaire HT';
     // M16 : quand la ligne se corrige, la bulle d'une case vide dit quoi faire.
-    const peutCorriger = Boolean(d.correction?.lignes) && !d.f.archivee_le;
+    const peutCorriger = Boolean(d.correction?.lignes);
     // Une ligne ignorée ou ajoutée à la main le dit UNE fois (à côté de sa désignation) : ses cases vides n'ont pas chacune leur ⓘ.
     const muette = (l, valeur = null) => (l.ligne_vide || l.ajoutee_a_la_main) && (valeur === null || valeur === undefined || valeur === '—');
     // LF-d (LF-2) : un prix de ce tableau s'écrit sans « / unité » (l'unité est dans « Qté », sur la même ligne) ; le nombre ne se coupe jamais. Prix absent : null.
@@ -585,7 +586,6 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     };
     const utiles = colonnesUtiles(d.lignes ?? []);
     const colonnes = ['Réf.', 'Désignation', 'Qté', deuxPrix ? 'Prix un. HT' : null, nomPrix, utiles.remise ? 'Remise' : null, 'Total HT', utiles.tva ? 'TVA' : null].filter(Boolean);
-    // LF-a (A-7) : le crayon existe aussi sur une facture archivée (il n'y ouvre que la case « Article »).
     const avecCrayon = true;
     const nbColonnes = colonnes.length + (avecCrayon ? 1 : 0);
     const bons = bonsDe(lu, nbLues);
@@ -823,7 +823,13 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
           h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-rejet' }, onclick: () => { void annulerLeRejet(); } }, icone('rotate-ccw', { taille: 16 }), T.annuler))),
       h('section', { class: 'carte-section cadre-decision cases-rejetees', dataset: { role: 'cases-rejetees' } },
         uneCase('agence', T.agence, valeurCaseRejetee(f.etablissement_id, agenceGardee ? libelleAgence(agenceGardee) : null, T.agenceIllisible)),
-        uneCase('chantier', T.chantier, valeurCaseRejetee(f.chantier_id, chantierGarde ? libelleChantier(chantierGarde) : f.chantiers?.nom ?? null, T.chantierIllisible))),
+        // Relecture Fable de la PR 1215 (18/12/2026) : comme « Chantier : » d'une facture décidée, la case lit la destination de l'étape « Chantiers » (Frais généraux, Stock, plusieurs chantiers) ;
+        // `f.chantier_id` seul disait « rien à affecter » à tort. Ancien cadre (base sans la migration 100) : la valeur de l'identité, comme avant.
+        uneCase('chantier', T.chantier, (() => {
+          if (etape.enErreur()) return { manque: T.chantierIllisible };
+          const gardee = etape.ancienCadre() ? null : etape.destinationGardee(d);
+          return gardee ? { texte: gardee } : valeurCaseRejetee(f.chantier_id, chantierGarde ? libelleChantier(chantierGarde) : f.chantiers?.nom ?? null, T.chantierIllisible);
+        })())),
     ];
   }
 

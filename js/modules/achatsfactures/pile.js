@@ -6,7 +6,7 @@
 // Après une acceptation ou un refus RÉUSSI : le tampon « Validée » ou « Refusée », la facture glisse à gauche, la suivante arrive ; un message propose « Annuler » pendant 3,2 s
 // (« Annuler » rouvre la facture par l'action métier `rouvrir` : l'ancienne décision reste dans le journal). Un échec laisse la facture affichée avec son message.
 // « Passer » la fait descendre et la met en fin de pile pour cette séance seulement (rien n'est écrit) ; il est désactivé pendant qu'une décision s'écrit (quitter la page perdrait son résultat).
-// Facture traitée entre-temps par quelqu'un d'autre, ou archivée depuis la pile : message en toast (page Examiner), puis la liste est relue (jamais de facture ni de compteur faux).
+// Facture traitée entre-temps par quelqu'un d'autre, depuis la pile : message en toast (page Examiner), puis la liste est relue (jamais de facture ni de compteur faux).
 // Focus clavier : sur le titre de la facture suivante, ou sur « Voir la liste des factures » à la fin. Plus rien à valider : le bilan du jour, avec un lien vers le tableau de bord.
 // LECTURES : seulement par le client de la base ; aucune écriture ici sauf « Annuler » (action métier). Les durées viennent de logique-appli.js (les mêmes que la feuille de style).
 import { h, icone, remplir, toast, reduireAnimations } from '../../os/ui.js';
@@ -132,7 +132,7 @@ export function creerPile(zone, { surCompteur = () => {}, surFacture = () => {},
       },
       surRendu: ({ etat, f }) => { if (etat === 'chargement' || courant?.id !== id) return; lue = true; courant.lue = etat === 'ok'; reveler(); surFacture(f); },
       surDecision: (info) => decisionPrise(id, info),
-      surPerimee: () => { traitees.add(id); passees = passees.filter((x) => x !== id); if (vivant) void avancer({ entree: true }); }, // déjà traitée ailleurs ou archivée : elle n'est plus à valider, on relit la liste
+      surPerimee: () => { traitees.add(id); passees = passees.filter((x) => x !== id); if (vivant) void avancer({ entree: true }); }, // déjà traitée ailleurs : elle n'est plus à valider, on relit la liste
     });
     dejaMontree = true;
   }

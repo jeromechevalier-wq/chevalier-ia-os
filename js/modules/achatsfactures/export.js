@@ -1,4 +1,4 @@
-// Réglages > Factures > « Sauvegarde » (25/11/2026, PR 8a) : un bouton qui télécharge TOUTES les factures de la base (archivées comprises) dans un fichier pour tableur.
+// Réglages > Factures > « Sauvegarde » (25/11/2026, PR 8a) : un bouton qui télécharge TOUTES les factures de la base dans un fichier pour tableur.
 // Lecture seule : l'export n'écrit rien. Les données vivent dans la base de l'espace (pas dans Firebase) : on les lit par la couche d'accès, et on dit clairement si l'accès n'est pas prêt.
 import { h, icone, toast } from '../../os/ui.js';
 import { clientBase, actionsBase, verifierAcces } from '../../os/acces-base.js';
@@ -16,7 +16,7 @@ const lireParDefaut = () => creerDonnees({ client: clientBase(), actions: action
 /** Accès pas prêt : message lisible (montré tel quel). */
 class ErreurAcces extends Error { constructor(message) { super(message); this.name = 'ErreurAcces'; this.saisie = true; } }
 
-/** Lit toutes les factures (archivées comprises) et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message }. Lève une erreur (accès pas prêt : message lisible).
+/** Lit toutes les factures et fabrique le fichier de sauvegarde, sans le télécharger : { nom, contenu, message }. Lève une erreur (accès pas prêt : message lisible).
  *  Sert au bouton ci-dessous ET à la sauvegarde complète des achats (.zip) : même contenu, mêmes colonnes, jamais de coordonnées bancaires. */
 export async function fichierFactures({ verifier = () => verifierAcces(), lire = lireParDefaut } = {}) {
   const { etat } = await verifier();
@@ -63,7 +63,7 @@ export async function exporterCorrections({ verifier = () => verifierAcces(), li
 export function reglagesExportFactures(page) {
   page.append(h('section', { class: 'carte-section', id: 'reglages-export-achatsfactures' },
     h('h2', {}, icone('download', { taille: 18 }), 'Sauvegarde des factures'),
-    h('p', { class: 'aide' }, 'Télécharge toutes tes factures, archivées comprises, dans un fichier pour tableur (sans les coordonnées bancaires). Les factures sont lues dans la base de l’espace : rien n’est écrit.'),
+    h('p', { class: 'aide' }, 'Télécharge toutes tes factures dans un fichier pour tableur (sans les coordonnées bancaires). Les factures sont lues dans la base de l’espace : rien n’est écrit.'),
     h('div', { class: 'ligne-boutons' },
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures-toutes' }, onclick: () => exporterFactures() }, icone('download', { taille: 16 }), 'Exporter mes données'),
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-corrections' }, onclick: () => exporterCorrections() }, icone('download', { taille: 16 }), 'Exporter les corrections'))));
