@@ -4,7 +4,7 @@
 // (tresorerie-onglets.js : mêmes qualités et mêmes seuils que l'écran). Chaque ligne est dans UNE seule rubrique (règle « comptée une seule fois »).
 // L'e-mail contient TOUT, salaires compris (spec §10) : il ne part qu'à des personnes autorisées (tresorerie-courriel.js). Montants en euros, jamais de dollars. Un montant absent s'écrit « – montant à
 // confirmer » et n'entre dans aucun total. Aucune image distante, aucun script ; tout texte inséré est échappé.
-import { construireTableau, construireProchaines, sommeDelegation, nbFactures, JOURS_PROCHE, JOURS_TRAITE } from './tresorerie-onglets.js';
+import { construireTableau, construireProchaines, sommeDelegation, nbFactures, JOURS_PROCHE } from './tresorerie-onglets.js';
 import { PHRASE_ROTATION_COURTE } from './tresorerie-sauvegarde-rotation.js';
 import { FORME_ID_DRIVE } from './tresorerie-sauvegarde-drive.js';
 
@@ -31,9 +31,9 @@ const lienStrict = (v) => typeof v === 'string' && v.startsWith(PREFIXE_DOSSIER)
 /** Les rubriques, dans l'ordre de l'e-mail. `vide` : la phrase écrite quand il n'y a rien (l'e-mail part même quand il n'y a rien). */
 export const RUBRIQUES = Object.freeze([
   { id: 'en_retard', titre: 'En retard', vide: 'Rien en retard' },
+  { id: 'a_encaisser_en_retard', titre: 'À encaisser en retard', vide: 'Rien à encaisser en retard' },
   { id: 'a_payer', titre: `À payer dans les ${JOURS_PROCHE} jours`, vide: `Rien à payer dans les ${JOURS_PROCHE} jours` },
-  { id: 'lettres', titre: `Lettres de change dans les ${JOURS_TRAITE / 7} semaines`, vide: `Aucune lettre de change dans les ${JOURS_TRAITE / 7} semaines` },
-  { id: 'a_recevoir', titre: `À encaisser d'ici ${JOURS_PROCHE} jours, retards compris`, vide: `Rien à encaisser d'ici ${JOURS_PROCHE} jours` },
+  { id: 'a_recevoir', titre: `À encaisser d'ici ${JOURS_PROCHE} jours`, vide: `Rien à encaisser d'ici ${JOURS_PROCHE} jours` },
   { id: 'sans_date', titre: 'Date à compléter', vide: 'Aucune facture sans date' },
 ]);
 const rubriqueDe = (id) => RUBRIQUES.find((r) => r.id === id);
@@ -96,8 +96,8 @@ export function construireCourriel({ lignes, prevision, aujourdhui, lien, piece 
   const rubriques = [
     // « En retard » : le nombre et le total du bandeau de l'écran (une facture coupée en parts ne compte qu'une fois).
     rubrique('en_retard', retard.lignes, 'payer', { nb: retard.bandeau.nb, total: retard.bandeau.total }),
+    rubrique('a_encaisser_en_retard', proches.a_encaisser_en_retard, 'recevoir'),
     rubrique('a_payer', proches.a_payer, 'payer'),
-    rubrique('lettres', proches.lettres, 'payer'),
     rubrique('a_recevoir', proches.a_recevoir, 'recevoir'),
     // « Date à compléter » : la vue `sans_date` de l'écran, MOINS les délégations de paiement (elles ont leur propre ligne : une facture n'est comptée qu'une fois). Les totaux à payer et à recevoir restent séparés.
     sansDateRubrique,
@@ -121,7 +121,7 @@ const echapper = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp
 const montantTexte = (centimes) => (centimes === null ? TEXTE_MONTANT_ABSENT : euros(centimes));
 const MOT_COTE = Object.freeze({ payer: 'à payer', recevoir: 'à encaisser', delegation: 'délégation' });
 /** « Société A, facture F1, prévue le 30/09 » : le côté (à payer, à recevoir) s'écrit quand il n'est pas évident (date à compléter, à recevoir). */
-export const libelleLigne = (l, rubriqueId) => `${l.nom ?? TEXTE_SOCIETE_ABSENTE}${l.numero ? `, facture ${l.numero}` : ''}, ${l.quand}${rubriqueId === 'sans_date' || rubriqueId === 'a_recevoir' ? ` (${MOT_COTE[l.cote]})` : ''}`;
+export const libelleLigne = (l, rubriqueId) => `${l.nom ?? TEXTE_SOCIETE_ABSENTE}${l.numero ? `, facture ${l.numero}` : ''}, ${l.quand}${rubriqueId === 'sans_date' || rubriqueId === 'a_recevoir' || rubriqueId === 'a_encaisser_en_retard' ? ` (${MOT_COTE[l.cote]})` : ''}`;
 export const montantLigne = montantTexte;
 
 /** Le titre d'une rubrique avec son nombre et son total (« En retard : 8 factures, 100 € »). */
@@ -165,7 +165,7 @@ const ROUGE = '#b42318';
 
 function htmlDe(c) {
   const bloc = (r) => {
-    const rouge = r.id === 'en_retard' && r.nb > 0;
+    const rouge = (r.id === 'en_retard' || r.id === 'a_encaisser_en_retard') && r.nb > 0;
     const titre = `<div style="font-weight:700;margin:20px 0 6px;color:${rouge ? ROUGE : TEXTE}">${rouge ? '&#9679; ' : ''}${echapper(enteteRubrique(r))}</div>`;
     if (r.lignes.length === 0) return `${titre}<div style="color:${DISCRET};padding:4px 0">${echapper(r.vide)}</div>`;
     const lignes = r.lignes.map((l) => `<tr><td style="padding:6px 0;border-bottom:1px solid ${FILET};color:${TEXTE}">${echapper(libelleLigne(l, r.id))}</td>`

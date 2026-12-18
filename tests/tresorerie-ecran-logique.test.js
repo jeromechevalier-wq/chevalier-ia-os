@@ -107,7 +107,7 @@ describe('T-PR3.37 aucune règle métier, aucun prénom, aucun réseau direct da
   });
   // PR C (16/12/2026, dessin validé « écran complet ») : les 8 boutons de filtre sont remplacés par les 8 vues de la liste « <vue> ▾ » (Urgent, Cotisations et TVA retirés, décision de Jérôme).
   test('T-PR3.37 les vues de la liste sont celles du dessin, dans l\'ordre', () => {
-    assert.deepEqual(VUES_TABLEAU.map((v) => v.id), ['tout', 'clients_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'a_payer', 'a_recevoir', 'sans_date']);
+    assert.deepEqual(VUES_TABLEAU.map((v) => v.id), ['tout', 'a_encaisser_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'a_payer', 'a_recevoir', 'sans_date']);
   });
 });
 

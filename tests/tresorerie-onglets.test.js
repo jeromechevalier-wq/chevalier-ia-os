@@ -422,12 +422,12 @@ describe('T-PR3.1 la sortie ne contient rien de plus que ce que le brief annonce
 
 // ————— PR « Trésorerie B » (16/12/2026) : les 8 vues de la barre, leurs nombres, montants et ronds (règles pures). —————
 describe('B les 8 vues de la barre (nb, nb_lignes, total, rond)', () => {
-  const CLES_VUES = ['tout', 'clients_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'a_payer', 'a_recevoir', 'sans_date'];
+  const CLES_VUES = ['tout', 'a_encaisser_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'a_payer', 'a_recevoir', 'sans_date'];
   const client = (sur = {}) => ligne({ sens: 'client', montant_signe: 10000, ...sur });
   const date = (d) => ({ date_echeance: d, date_saisie: d });
   const numeros = (t) => t.lignes.map((x) => x.numero).sort();
 
-  test('B1 « Clients en retard » : clients non soldés à échéance passée, tous les mois, une fois chacun ; c\'est le signe qui décide (avoirs)', () => {
+  test('B1 « À encaisser en retard » : clients non soldés à échéance passée, tous les mois, une fois chacun ; c\'est le signe qui décide (avoirs)', () => {
     const lignes = [
       client({ numero: 'CLI-3MOIS', ...date('2026-09-15') }),                                         // en retard de 3 mois : dedans
       client({ numero: 'CLI-PAYE', ...date('2026-11-01'), regle_le: '2026-12-01' }),                 // payé en retard : dehors
@@ -438,12 +438,12 @@ describe('B les 8 vues de la barre (nb, nb_lignes, total, rond)', () => {
       ligne({ numero: 'FOUR-RETARD', ...date('2026-11-20') }),                                        // fournisseur en retard : dans « À payer en retard »
       client({ numero: 'CLI-AVENIR', ...date('2026-12-20') }),                                        // pas encore échu : dehors
     ];
-    const t = tableau(lignes, { vue: 'clients_en_retard' });
-    assert.equal(t.vue, 'clients_en_retard');
+    const t = tableau(lignes, { vue: 'a_encaisser_en_retard' });
+    assert.equal(t.vue, 'a_encaisser_en_retard');
     assert.deepEqual(numeros(t), ['AVOIR-FOUR', 'CLI-3MOIS']);
     assert.equal(new Set(t.lignes.map((x) => x.echeance_id)).size, t.lignes.length, 'chaque échéance une fois');
     assert.deepEqual(numeros(tableau(lignes, { vue: 'en_retard' })), ['AVOIR-CLI', 'FOUR-RETARD']);
-    assert.deepEqual(t.vues.clients_en_retard, { nb: 2, nb_lignes: 2, total: 20000, rond: 'rouge' });
+    assert.deepEqual(t.vues.a_encaisser_en_retard, { nb: 2, nb_lignes: 2, total: 20000, rond: 'rouge' });
   });
 
   test('B2 « À payer en retard » (id en_retard) : même réponse qu\'avant (lignes, totaux, bandeau) sur le jeu chiffré', () => {
@@ -523,18 +523,18 @@ describe('B les 8 vues de la barre (nb, nb_lignes, total, rond)', () => {
     for (const k of CLES_VUES.filter((x) => x !== 'tout')) assert.deepEqual(v[k], { nb: 0, nb_lignes: 0, total: 0, rond: null }, k);
   });
 
-  test('B7 ronds : rouge (clients en retard, à payer en retard), orange (à payer sous 7 jours), gris (sans date), aucun pour les 4 autres', () => {
+  test('B7 ronds : rouge (à encaisser en retard, à payer en retard), orange (à payer sous 7 jours), gris (sans date), aucun pour les 4 autres', () => {
     const lignes = [
       client({ ...date('2026-10-01') }), ligne({ ...date('2026-10-02') }), ligne({ ...date('2026-12-16') }), client({ ...date('2026-12-16') }),
       ligne({ ...date('2026-12-30') }), client({ ...date('2026-12-30') }), ligne({ ...date(null) }),
     ];
     const v = tableau(lignes).vues;
     assert.deepEqual(Object.fromEntries(CLES_VUES.map((k) => [k, v[k].rond])), {
-      tout: null, clients_en_retard: 'rouge', en_retard: 'rouge', a_payer_7j: 'orange', a_encaisser_7j: null, a_payer: null, a_recevoir: null, sans_date: 'gris',
+      tout: null, a_encaisser_en_retard: 'rouge', en_retard: 'rouge', a_payer_7j: 'orange', a_encaisser_7j: null, a_payer: null, a_recevoir: null, sans_date: 'gris',
     });
     for (const k of CLES_VUES) assert.ok(v[k].nb > 0, `${k} a au moins une facture dans ce jeu`);
   });
-  for (const [id, seule] of [['clients_en_retard', ligne({ ...date('2026-10-02') })], ['en_retard', client({ ...date('2026-10-01') })], ['a_payer_7j', client({ ...date('2026-12-16') })], ['sans_date', ligne({ ...date('2026-12-30') })]]) {
+  for (const [id, seule] of [['a_encaisser_en_retard', ligne({ ...date('2026-10-02') })], ['en_retard', client({ ...date('2026-10-01') })], ['a_payer_7j', client({ ...date('2026-12-16') })], ['sans_date', ligne({ ...date('2026-12-30') })]]) {
     test(`B7 jamais de rond à 0 : « ${id} » sans facture n'a pas de rond`, () => {
       const v = tableau([seule]).vues;
       assert.equal(v[id].nb, 0);
@@ -571,7 +571,7 @@ describe('B les 8 vues de la barre (nb, nb_lignes, total, rond)', () => {
     ];
     const dec = tableau(lignes);
     const fev = tableau(lignes, { mois: '2027-02' });
-    for (const k of ['clients_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'sans_date']) {
+    for (const k of ['a_encaisser_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'sans_date']) {
       assert.deepEqual(fev.vues[k], dec.vues[k], k);
       const a = tableau(lignes, { vue: k });
       const b = tableau(lignes, { vue: k, mois: '2027-02' });
@@ -582,35 +582,35 @@ describe('B les 8 vues de la barre (nb, nb_lignes, total, rond)', () => {
     assert.notDeepEqual(fev.vues.a_recevoir, dec.vues.a_recevoir);
   });
 
-  test('B11 l\'e-mail du lundi et le classeur ne lisent pas les nouvelles vues ; « En retard » de l\'e-mail = vues.en_retard ; « à recevoir » de l\'e-mail garde les retards', async () => {
+  test('B11 le classeur ne lit pas les nouvelles vues ; l\'e-mail les lit par les appartenances (construireProchaines), jamais par un calcul à lui ; « En retard » de l\'e-mail = vues.en_retard', async () => {
     const { readFileSync } = await import('node:fs');
-    for (const f of ['tresorerie-courriel-contenu.js', 'tresorerie-excel.js']) {
-      const texte = readFileSync(new URL(`../functions/src/base/${f}`, import.meta.url), 'utf8');
-      assert.ok(!/clients_en_retard|a_payer_7j|a_encaisser_7j|\.vues\b/.test(texte), f);
-    }
+    const lire = (f) => readFileSync(new URL(`../functions/src/base/${f}`, import.meta.url), 'utf8');
+    assert.ok(!/a_encaisser_en_retard|a_payer_7j|a_encaisser_7j|\.vues\b/.test(lire('tresorerie-excel.js')), 'excel');
+    assert.ok(!/JOURS_TRAITE|\.vues\b|joursEntre/.test(lire('tresorerie-courriel-contenu.js')), 'l\'e-mail n\'a ni seuil ni calcul de jours à lui');
     const { construireCourriel } = await import('../functions/src/base/tresorerie-courriel-contenu.js');
     const lignes = [ligne({ ligne_id: 'R', ...date('2026-10-02') }), ligne({ ligne_id: 'R', rang: 2, nb_parts: 2, ...date('2026-11-02') }), client({ numero: 'CRET', ...date('2026-12-10') })];
     const c = construireCourriel({ lignes, prevision: { saisie: null, fin_mois: null }, aujourdhui: AUJ, lien: '' });
     const r = c.rubriques.find((x) => x.id === 'en_retard');
     const v = tableau(lignes).vues.en_retard;
     assert.deepEqual({ nb: r.nb, total: r.total }, { nb: v.nb, total: v.total });
-    assert.equal(c.rubriques.find((x) => x.id === 'a_recevoir').lignes.length, 1, 'l\'e-mail garde « à recevoir sous 7 jours, retards compris » (écart connu, A-FAIRE)');
-    assert.equal(tableau(lignes).vues.a_encaisser_7j.nb, 0, 'la barre, elle, range ce retard dans « Clients en retard »');
+    assert.equal(c.rubriques.find((x) => x.id === 'a_recevoir').lignes.length, 0, 'l\'e-mail s\'aligne sur la barre : ce retard n\'est pas dans « à encaisser d\'ici 7 jours »');
+    assert.equal(c.rubriques.find((x) => x.id === 'a_encaisser_en_retard').lignes.length, 1, 'il est dans « À encaisser en retard », comme dans la barre');
+    assert.equal(tableau(lignes).vues.a_encaisser_7j.nb, 0, 'la barre range ce retard dans « À encaisser en retard »');
   });
 
   test('B12 une ligne sans montant compte dans nb, jamais dans total', () => {
     const t = tableau([ligne({ ...date('2026-12-16'), montant_signe: null }), ligne({ ...date('2026-12-17') }), client({ ...date('2026-10-01'), montant_signe: null })]);
     assert.deepEqual(t.vues.a_payer_7j, { nb: 2, nb_lignes: 2, total: 10000, rond: 'orange' });
-    assert.deepEqual(t.vues.clients_en_retard, { nb: 1, nb_lignes: 1, total: 0, rond: 'rouge' });
+    assert.deepEqual(t.vues.a_encaisser_en_retard, { nb: 1, nb_lignes: 1, total: 0, rond: 'rouge' });
   });
 
   test('B chaque ligne dit à quelles nouvelles vues elle appartient (l\'écran ne refait jamais la règle)', () => {
     const t = tableau([client({ numero: 'CR', ...date('2026-10-01') }), ligne({ numero: 'P7', ...date('2026-12-16') }), client({ numero: 'E7', ...date('2026-12-16') })]);
     const de = (num) => t.lignes.find((x) => x.numero === num).boutons;
-    assert.ok(de('CR').includes('clients_en_retard') && de('CR').includes('a_recevoir') && !de('CR').includes('a_encaisser_7j'));
+    assert.ok(de('CR').includes('a_encaisser_en_retard') && de('CR').includes('a_recevoir') && !de('CR').includes('a_encaisser_7j'));
     assert.ok(de('P7').includes('a_payer_7j') && de('P7').includes('a_payer'));
     assert.ok(de('E7').includes('a_encaisser_7j') && de('E7').includes('a_recevoir'));
-    assert.deepEqual(VUES, ['mois', 'en_retard', 'sans_date', 'clients_en_retard', 'a_payer_7j', 'a_encaisser_7j']);
+    assert.deepEqual(VUES, ['mois', 'en_retard', 'sans_date', 'a_encaisser_en_retard', 'a_payer_7j', 'a_encaisser_7j']);
   });
 
   test('B le comptage des factures est celui de l\'e-mail (nbFactures, ligne_id sinon echeance_id)', () => {

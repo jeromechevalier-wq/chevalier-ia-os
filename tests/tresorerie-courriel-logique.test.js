@@ -59,16 +59,16 @@ describe('T-PR9.L1 « En retard » = la vue de l\'écran', () => {
 });
 
 describe('T-PR9.L2 chaque ligne dans UNE seule rubrique', () => {
-  test('T-PR9.L2 aucun doublon ; délégation et réglées absentes des rubriques ; l\'ordre est celui de la spec (à payer avant les lettres de change)', () => {
+  test('T-PR9.L2 aucun doublon ; délégation et réglées absentes des rubriques ; l\'ordre des rubriques est fixe', () => {
     const c = contenu();
-    assert.deepEqual(c.rubriques.map((r) => r.id), ['en_retard', 'a_payer', 'lettres', 'a_recevoir', 'sans_date']);
+    assert.deepEqual(c.rubriques.map((r) => r.id), ['en_retard', 'a_encaisser_en_retard', 'a_payer', 'a_recevoir', 'sans_date']);
     const numeros = c.rubriques.flatMap((r) => r.lignes.map((l) => l.numero)).filter(Boolean);
     assert.equal(new Set(numeros).size, numeros.length);
     assert.ok(!numeros.includes('FA-303') && !numeros.includes('FA-404') && !numeros.includes('FA-505'));
     assert.equal(c.delegation.nb, 1);
   });
-  test('T-PR9.L2 une lettre de change à 5 jours est dans « Lettres de change » seulement, pas dans « À payer »', () => {
-    assert.deepEqual(ou([L({ numero: 'LC-1', moyen: 'traite', date_echeance: dans(5) })], 'LC-1'), ['lettres']);
+  test('T-PR9.L2 une lettre de change à 5 jours est dans « À payer » (comme dans la barre), jamais dans une rubrique à part', () => {
+    assert.deepEqual(ou([L({ numero: 'LC-1', moyen: 'traite', date_echeance: dans(5) })], 'LC-1'), ['a_payer']);
     assert.deepEqual(ou([L({ numero: 'V-1', moyen: 'virement', date_echeance: dans(5) })], 'V-1'), ['a_payer']);
   });
   test('T-PR9.L2 une délégation sans date n\'est ni dans « Date à compléter » ni comptée deux fois : elle n\'a que sa ligne', () => {
@@ -99,17 +99,17 @@ describe('T-PR9.L2 chaque ligne dans UNE seule rubrique', () => {
 });
 
 describe('T-PR9.L3 les bornes (aujourd\'hui, +7, +8, +21, +22 jours, sans date)', () => {
-  test('T-PR9.L3 à payer : aujourd\'hui et +7 dedans, +8 dehors ; lettres de change : +21 dedans, +22 dehors ; sans date à part', () => {
+  test('T-PR9.L3 à payer : aujourd\'hui et +7 dedans, +8 dehors (lettres de change comprises : même seuil que la barre) ; sans date à part', () => {
     const lignes = [
       L({ numero: 'J0', date_echeance: dans(0) }), L({ numero: 'J7', date_echeance: dans(7) }), L({ numero: 'J8', date_echeance: dans(8) }),
-      L({ numero: 'T21', moyen: 'traite', date_echeance: dans(21) }), L({ numero: 'T22', moyen: 'traite', date_echeance: dans(22) }),
+      L({ numero: 'T7', moyen: 'traite', date_echeance: dans(7) }), L({ numero: 'T8', moyen: 'traite', date_echeance: dans(8) }), L({ numero: 'T21', moyen: 'traite', date_echeance: dans(21) }),
       ligne({ numero: 'SD', date_echeance: null, date_saisie: null }),
     ];
-    for (const [n, attendu] of [['J0', ['a_payer']], ['J7', ['a_payer']], ['J8', []], ['T21', ['lettres']], ['T22', []], ['SD', ['sans_date']]]) assert.deepEqual(ou(lignes, n), attendu, n);
+    for (const [n, attendu] of [['J0', ['a_payer']], ['J7', ['a_payer']], ['J8', []], ['T7', ['a_payer']], ['T8', []], ['T21', []], ['SD', ['sans_date']]]) assert.deepEqual(ou(lignes, n), attendu, n);
   });
-  test('T-PR9.L3 à recevoir : retards compris, +7 dedans, +8 dehors', () => {
+  test('T-PR9.L3 à encaisser : +7 dedans, +8 dehors ; un retard est dans « À encaisser en retard » (comme la barre), jamais dans « À encaisser d\'ici 7 jours »', () => {
     const lignes = [L({ numero: 'R1', sens: 'client', montant_signe: 1000, date_echeance: dans(7) }), L({ numero: 'R2', sens: 'client', montant_signe: 1000, date_echeance: dans(8) }), L({ numero: 'R3', sens: 'client', montant_signe: 1000, date_echeance: dans(-30) })];
-    assert.deepEqual(ou(lignes, 'R1'), ['a_recevoir']); assert.deepEqual(ou(lignes, 'R2'), []); assert.deepEqual(ou(lignes, 'R3'), ['a_recevoir']);
+    assert.deepEqual(ou(lignes, 'R1'), ['a_recevoir']); assert.deepEqual(ou(lignes, 'R2'), []); assert.deepEqual(ou(lignes, 'R3'), ['a_encaisser_en_retard']);
   });
 });
 
@@ -198,5 +198,37 @@ describe('T-PR9.L9 les mots de l\'écran', () => {
     assert.ok(contenu({ piece: null }).texte.includes(PIECE_ABSENTE));
     assert.ok(!contenu().texte.includes(PIECE_ABSENTE));
     assert.doesNotMatch(Object.values(TEXTES_COURRIEL).join(' '), /Jérôme|Gilles|Jana/);
+  });
+});
+
+describe('T-PR9.L5 barre et e-mail du lundi : les MÊMES nombres sur les mêmes données (18/12/2026)', () => {
+  const jeu = () => [
+    L({ numero: 'P0', date_echeance: dans(0) }), L({ numero: 'P7', date_echeance: dans(7) }), L({ numero: 'P8', date_echeance: dans(8) }), L({ numero: 'PR', date_echeance: dans(-3) }),
+    L({ numero: 'LC7', moyen: 'traite', montant_signe: -20000, date_echeance: dans(7) }), L({ numero: 'LC8', moyen: 'traite', date_echeance: dans(8) }), L({ numero: 'LC20', moyen: 'traite', date_echeance: dans(20) }),
+    L({ numero: 'E0', sens: 'client', montant_signe: 30000, date_echeance: dans(0) }), L({ numero: 'E7', sens: 'client', montant_signe: 40000, date_echeance: dans(7) }), L({ numero: 'E8', sens: 'client', montant_signe: 1000, date_echeance: dans(8) }),
+    L({ numero: 'ER', sens: 'client', montant_signe: 50000, date_echeance: dans(-30) }), L({ numero: 'AV', avoir: true, montant_signe: 7000, date_echeance: dans(-2) }),
+    L({ numero: 'PM', montant_signe: null, date_echeance: dans(3) }),
+    L({ numero: 'D', delegation: true, date_echeance: dans(2) }),
+    L({ numero: 'SD', date_echeance: null, date_saisie: null }),
+    L({ numero: 'RG', date_echeance: dans(1), regle_le: dans(0) }),
+  ];
+  test('T-PR9.L5 les 4 rubriques ont, vue par vue, le même nombre et le même total que la barre', () => {
+    const lignes = jeu();
+    const c = construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
+    const { vues } = construireTableau(lignes, { aujourdhui: AUJOURDHUI, vue: 'mois' });
+    for (const [rubrique, vue] of [['en_retard', 'en_retard'], ['a_encaisser_en_retard', 'a_encaisser_en_retard'], ['a_payer', 'a_payer_7j'], ['a_recevoir', 'a_encaisser_7j']]) {
+      assert.deepEqual({ nb: rub(c, rubrique).nb, total: rub(c, rubrique).total }, { nb: vues[vue].nb, total: vues[vue].total }, `${rubrique} = ${vue}`);
+      const deLaVue = construireTableau(lignes, { aujourdhui: AUJOURDHUI, vue }).lignes.map((x) => x.numero).sort();
+      assert.deepEqual(rub(c, rubrique).lignes.map((x) => x.numero).sort(), deLaVue, `${rubrique} : mêmes lignes que la vue ${vue}`);
+    }
+    assert.ok(vues.a_payer_7j.nb >= 4 && vues.a_encaisser_7j.nb === 2 && vues.a_encaisser_en_retard.nb === 2, JSON.stringify([vues.a_payer_7j.nb, vues.a_encaisser_7j.nb, vues.a_encaisser_en_retard.nb]));
+  });
+  test('T-PR9.L5 une seule règle écrite une fois : changer le seuil JOURS_PROCHE déplace la barre ET l\'e-mail ensemble (appartenances lues par construireProchaines)', () => {
+    const lignes = jeu();
+    const p = construireProchaines(lignes, { aujourdhui: AUJOURDHUI });
+    const tableau = construireTableau(lignes, { aujourdhui: AUJOURDHUI, vue: 'mois' });
+    assert.equal(p.a_payer.length, tableau.vues.a_payer_7j.nb_lignes);
+    assert.equal(p.a_recevoir.length, tableau.vues.a_encaisser_7j.nb_lignes);
+    assert.equal(p.a_encaisser_en_retard.length, tableau.vues.a_encaisser_en_retard.nb_lignes);
   });
 });

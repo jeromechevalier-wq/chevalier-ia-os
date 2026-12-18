@@ -442,16 +442,16 @@ describe('B vues de la barre : la porte', () => {
   test('B10 les nouvelles vues sont servies, avec le champ `vues` (8 clés) et sans aucun champ nouveau par ligne', async () => {
     const p = service({ base: fausseBase({ lignes: [ligne(), ligne({ sens: 'client', montant_signe: '100.00', date_echeance: '2026-10-01', date_saisie: '2026-10-01' })] }) });
     const base = await p.s.executer(NAV(ADRESSE), DEMANDE);
-    for (const vue of ['clients_en_retard', 'a_payer_7j', 'a_encaisser_7j']) {
+    for (const vue of ['a_encaisser_en_retard', 'a_payer_7j', 'a_encaisser_7j']) {
       const r = await p.s.executer(NAV(ADRESSE), { ...DEMANDE, vue });
       assert.equal(r.vue, vue);
-      assert.deepEqual(Object.keys(r.vues), ['tout', 'clients_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'a_payer', 'a_recevoir', 'sans_date']);
+      assert.deepEqual(Object.keys(r.vues), ['tout', 'a_encaisser_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'a_payer', 'a_recevoir', 'sans_date']);
       for (const l of r.lignes) assert.deepEqual(Object.keys(l).sort(), Object.keys(base.lignes[0]).sort(), vue);
     }
-    assert.equal((await p.s.executer(NAV(ADRESSE), { ...DEMANDE, vue: 'clients_en_retard' })).lignes.length, 1);
+    assert.equal((await p.s.executer(NAV(ADRESSE), { ...DEMANDE, vue: 'a_encaisser_en_retard' })).lignes.length, 1);
     assert.equal((await p.s.executer(NAV(ADRESSE), { ...DEMANDE, vue: 'a_payer_7j' })).lignes.length, 1);
   });
-  for (const vue of ['clients_en_retard', 'a_payer_7j']) {
+  for (const vue of ['a_encaisser_en_retard', 'a_payer_7j', 'a_encaisser_7j']) {
     test(`B13 droits : vue « ${vue} » : un compte hors des listes est refusé (403 tresorerie_droit_refuse) avant la configuration et la base`, async () => {
       const p = service();
       await assert.rejects(p.s.executer(NAV(INTRUS), { ...DEMANDE, vue }), refuse(403, 'tresorerie_droit_refuse'));

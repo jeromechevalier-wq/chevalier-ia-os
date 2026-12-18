@@ -66,7 +66,7 @@ test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge
   const vues = r['|mois'].vues;
   await titre(page).click();
   const noms = await page.locator('#menu-vues [role="menuitem"]').evaluateAll((els) => els.map((e) => e.textContent.trim()));
-  const ordre = ['Tout', 'Clients en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Sans date'];
+  const ordre = ['Tout', 'À encaisser en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Sans date'];
   expect(noms.filter((n) => ordre.some((o) => n.startsWith(o))).map((n) => ordre.find((o) => n.startsWith(o)))).toEqual(ordre);
   await expect(entree(page, 'Tout')).toContainText('complet');
   await expect(ligneVue(page, 'en_retard').locator('[data-role="rond"]')).toHaveAttribute('data-couleur', 'rouge');
@@ -74,8 +74,8 @@ test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge
   expect(sansEspaces(await ligneVue(page, 'en_retard').locator('.menu-pop-nombre').textContent())).toBe(sansEspaces((vues.en_retard.total / 100).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' })));
   await expect(ligneVue(page, 'a_payer_7j').locator('[data-role="rond"]')).toHaveAttribute('data-couleur', 'orange');
   await expect(ligneVue(page, 'sans_date').locator('[data-role="rond"]')).toHaveAttribute('data-couleur', 'gris');
-  expect(vues.clients_en_retard.nb).toBe(0);
-  await expect(page.locator('#menu-vues [data-vue="clients_en_retard"] [data-role="rond"]')).toHaveCount(0);
+  expect(vues.a_encaisser_en_retard.nb).toBe(0);
+  await expect(page.locator('#menu-vues [data-vue="a_encaisser_en_retard"] [data-role="rond"]')).toHaveCount(0);
   await expect(ligneVue(page, 'a_payer_7j').locator('.bouton-info')).toHaveCount(1);
   await expect(ligneVue(page, 'a_encaisser_7j').locator('.bouton-info')).toHaveCount(1);
   await expect(page.locator('#menu-vues').getByText('Mes vues')).toHaveCount(0);   // aucune vue enregistrée : pas de groupe vide

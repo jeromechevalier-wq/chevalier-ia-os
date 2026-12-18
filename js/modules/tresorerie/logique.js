@@ -63,16 +63,17 @@ export const MOT_ETAT = Object.freeze({
  * des lignes (même règle que la barre d'état) ; `info` : la bulle ⓘ de la liste. L'écran ne calcule NI le nombre, NI le montant, NI le rond d'une vue : le serveur les rend (`vues`).
  */
 export const BULLE_SOUS_7_JOURS = 'En fin de mois, cette vue peut montrer des factures du mois suivant.';
+export const BULLE_SANS_DATE = 'Le nombre compte toutes les factures sans date, à payer comme à encaisser. Le montant ne compte que celles à payer.';
 export const BULLE_MONTANT_VUE = 'Le montant n’a pas pu être calculé.';
 export const VUES_TABLEAU = Object.freeze([
   { id: 'tout', libelle: 'Tout', serveur: 'mois', appartenance: null, tousMois: false, cote: null },
-  { id: 'clients_en_retard', libelle: 'Clients en retard', serveur: 'clients_en_retard', appartenance: null, tousMois: true, cote: 'a_recevoir' },
+  { id: 'a_encaisser_en_retard', libelle: 'À encaisser en retard', serveur: 'a_encaisser_en_retard', appartenance: null, tousMois: true, cote: 'a_recevoir' },
   { id: 'en_retard', libelle: 'À payer en retard', serveur: 'en_retard', appartenance: null, tousMois: true, cote: 'a_payer' },
   { id: 'a_payer_7j', libelle: 'À payer sous 7 jours', serveur: 'a_payer_7j', appartenance: null, tousMois: true, cote: 'a_payer', info: BULLE_SOUS_7_JOURS },
   { id: 'a_encaisser_7j', libelle: 'À encaisser sous 7 jours', serveur: 'a_encaisser_7j', appartenance: null, tousMois: true, cote: 'a_recevoir', info: BULLE_SOUS_7_JOURS },
   { id: 'a_payer', libelle: 'À payer en', serveur: 'mois', appartenance: 'a_payer', tousMois: false, cote: 'a_payer', duMois: true },
   { id: 'a_recevoir', libelle: 'À encaisser en', serveur: 'mois', appartenance: 'a_recevoir', tousMois: false, cote: 'a_recevoir', duMois: true },
-  { id: 'sans_date', libelle: 'Sans date', serveur: 'sans_date', appartenance: null, tousMois: true, cote: 'a_payer', avantMontant: 'dont à payer ' },
+  { id: 'sans_date', libelle: 'Sans date', serveur: 'sans_date', appartenance: null, tousMois: true, cote: 'a_payer', avantMontant: 'dont à payer ', info: BULLE_SANS_DATE },
 ]);
 /** « Délégation » n'est pas une vue de la liste : un clic sur « Délégation » dans la barre d'état montre ces lignes (seul accès aux délégations), un second clic revient sur « Tout ». */
 export const VUE_DELEGATION = Object.freeze({ id: 'delegation', libelle: 'Délégation (payée par les clients)', serveur: 'mois', appartenance: 'delegation', tousMois: false, cote: 'delegation' });
