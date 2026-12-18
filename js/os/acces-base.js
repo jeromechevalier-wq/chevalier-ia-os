@@ -57,10 +57,10 @@ export function clientBase() {
 /** Les gestes de actions-metier.js qui écrivent (ou font écrire n8n ou la porte). Verrou : tests/supabase-acces.test.js (P4.10). */
 const GESTES_QUI_ECRIVENT = Object.freeze(['appelerWebhook', 'appelerActionMetier', 'validerFacture', 'demanderSuggestions', 'suggestionsParLaPorte', 'choisirNature', 'ajouterFacture', 'deposerFacture']);
 
-/** Actions métier : webhooks (chaque appel prend un ticket neuf à usage unique, jamais le badge) ; archiver et désarchiver par la porte (PR A6) derrière une base Cloud SQL. */
+/** Actions métier : webhooks (chaque appel prend un ticket neuf à usage unique, jamais le badge) ; les actions de la porte (PR A6) derrière une base Cloud SQL. */
 export function actionsBase() {
   const client = clientBase();
-  // PR A6 : archiver et désarchiver par la porte (client.action) quand la base n'est pas Supabase ; le reste par les webhooks, avec un ticket neuf.
+  // PR A6 : les actions par la porte (client.action) quand la base n'est pas Supabase ; le reste par les webhooks, avec un ticket neuf.
   const actions = creerActions({ lireConnexion, demanderTicket: (usage) => client.demanderTicket(usage), action: (nom, corps) => client.action(nom, corps), fetchImpl: reseauSimule(), modeEmulateurs: MODE_EMULATEURS });
   // PERF1 · P4 : chaque geste qui écrit (webhook compris) compte comme une écriture pour la file des lectures de supabase.js : une lecture partie avant lui n'est
   // jamais réutilisée après. `suggestionsParLaPorteDisponible` (réponse immédiate) et `etatLecture` (une lecture) restent tels quels.

@@ -63,11 +63,10 @@ test('4 un clic sur la ligne ouvre la facture en sous-onglet, à côté de « Fi
   await capture(page, '2-facture-en-sous-onglet');
 });
 
-test('5 cas vide, et les archivées restent à part comme dans la liste', async ({ page }) => {
-  await demarrer(page, { prevoir: () => { for (const f of window.__faux.factures) if (f.fournisseur_siren === window.__faux.fournisseurs[0].siren) f.archivee_le = '2026-11-25T08:00:00Z'; } });
+test('5 cas vide : aucune facture pour ce fournisseur', async ({ page }) => {
+  await demarrer(page, { prevoir: () => { const siren = window.__faux.fournisseurs[0].siren; window.__faux.factures = window.__faux.factures.filter((f) => f.fournisseur_siren !== siren); } });
   await expect(bloc(page).locator('[data-role="aucune-facture"]')).toHaveText('Aucune facture de ce fournisseur.');
   await expect(bloc(page).locator('.bloc-repliable-titre-texte')).toHaveText('Factures de ce fournisseur (0)');
-  await expect(bloc(page).locator('[data-role="factures-archivees"]')).toContainText('archivées');
 });
 
 test('5b erreur de lecture : message et « Réessayer » ; montant manquant : « – » et ⓘ', async ({ page }) => {

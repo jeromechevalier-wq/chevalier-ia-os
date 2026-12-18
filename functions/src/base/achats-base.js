@@ -26,7 +26,7 @@
 //     une action « personne » (IBAN, décisions sur une facture, rapprochements) est refusée à n8n AVANT la base (décision de Jérôme du 29/11/2026 :
 //     n8n n'accepte ni ne refuse une facture) ;
 //  3. demande : clés permises seulement, chaque valeur contrôlée (uuid, texte de 3 à 500 caractères, nombre, date, alertes…) AVANT d'ouvrir la base ;
-//  4. la RÈGLE reste dans la base (fonctions SQL de 005, 019, 021, 022, 026 : facture « à valider », déjà archivée, agence, chantier, doublon…) : ce fichier n'en recopie aucune ;
+//  4. la RÈGLE reste dans la base (fonctions SQL de 005, 019, 021, 022, 026 : facture « à valider », agence, chantier, doublon…) : ce fichier n'en recopie aucune ;
 //     le SQL est fabriqué par porte-requetes.js (sqlRpc : nom contrôlé par le catalogue, valeurs en paramètres) ;
 //  5. erreurs traduites par le code `detail` de la base (carte fermée DETAILS_REFUS), jamais le texte de `pg` ;
 //  6. journal : action, statut, code, durée ; jamais d'e-mail, d'identifiant, de valeur ni de message de `pg`.
@@ -74,9 +74,6 @@ export const MESSAGE_REFUS_RETIRE = 'Il n’y a plus de refus : note le prix que
 export const MESSAGE_APPEL_VIDE = 'Écris une note ou un prix avant d’enregistrer.';
 export const MESSAGE_SOMME_PAS_INSTALLEE = 'La somme remboursée n’est pas encore installée dans la base de cette maison : note le résultat sans cette somme.';
 export const MESSAGE_ACCES_BASE = 'Accès refusé par la base.';
-export const MESSAGE_A_VALIDER = 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.';
-export const MESSAGE_DEJA_ARCHIVEE = 'Cette facture est déjà archivée.';
-export const MESSAGE_PAS_ARCHIVEE = 'Cette facture n\'est pas archivée.';
 export const MESSAGE_INTROUVABLE = 'Facture introuvable.';
 export const MESSAGE_PERSONNE = 'Ce geste demande une personne.';
 /** 044 : la période des Achats. */
@@ -182,9 +179,7 @@ export const MESSAGES_GESTES = Object.freeze({
   rattachement_impossible: [409, 'Les lignes de la facture n’ont pas pu être rattachées aux articles du fournisseur. Réessaie ; si cela continue, préviens l’assistance.'],
   facture_decidee_figee: [409, 'Cette facture a déjà été acceptée ou refusée : rouvre-la d’abord pour la modifier.'],
   facture_non_decidee: [409, 'Cette facture n’est pas encore décidée : il n’y a rien à rouvrir.'],
-  rouverture_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour la rouvrir.'],
   liaison_facture_non_acceptee: [409, 'Seule une facture acceptée se relie à un chantier après coup.'],
-  liaison_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour la relier à un chantier.'],
   facture_deja_reliee: [409, 'Cette facture est déjà reliée à un chantier. Pour la changer, utilise « Changer de chantier ».'],
   // A32 (026) : changer le chantier d'une facture déjà reliée.
   facture_sans_chantier: [409, 'Cette facture n’a pas encore de chantier : relie-la d’abord à un chantier.'],
@@ -261,8 +256,6 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
  * decider_facture le calcule avec personne_id).
  */
 const DEFINITIONS = Object.freeze({
-  archiver_facture: Object.freeze({ fonction: 'archiver_facture', cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id }) }),
-  desarchiver_facture: Object.freeze({ fonction: 'desarchiver_facture', cles: Object.freeze({ facture_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id }) }),
   // A49 (028) : « + Fournisseur » avant toute facture. 12/12/2026 : plus d'IBAN ni de case « vérifié au téléphone » (la fonction SQL reçoit p_iban null et p_verifie_au_telephone faux).
   creer_fournisseur: Object.freeze({
     fonction: 'creer_fournisseur', personne: true,
@@ -699,7 +692,7 @@ export const ACTIONS_ACHATSBASE = Object.freeze(Object.keys(DEFINITIONS));
  * toute action est dans l'une des deux, et dans une seule).
  */
 export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
-  'archiver_facture', 'desarchiver_facture', 'creer_fournisseur',
+  'creer_fournisseur',
   'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference',
   'accepter_facture', 'refuser_facture', 'rouvrir_facture', 'relier_chantier', 'changer_chantier', 'creer_agence',
   'creer_chantier', 'modifier_chantier', 'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
@@ -722,9 +715,6 @@ export const FONCTIONS_ACHATSBASE = Object.freeze([...new Set(Object.values(DEFI
 
 /** Refus de la base (P0001, champ `detail`) → [statut HTTP, message]. Carte FERMÉE : un autre détail donne MESSAGE_REFUS_BASE. */
 export const DETAILS_REFUS = Object.freeze({
-  archivage_facture_non_decidee: [409, MESSAGE_A_VALIDER],
-  archivage_deja_fait: [409, MESSAGE_DEJA_ARCHIVEE],
-  facture_non_archivee: [409, MESSAGE_PAS_ARCHIVEE],
   facture_introuvable: [404, MESSAGE_INTROUVABLE], // une facture d'un autre espace est invisible (sécurité par ligne) : introuvable aussi
   cle_metier_figee: [409, MESSAGE_CLE_FIGEE],
   ...Object.fromEntries(Object.entries(MESSAGES_IBAN).filter(([k]) => k !== 'facture_introuvable')),
@@ -796,7 +786,6 @@ export const REFUS_AFFECTATION = Object.freeze({
   bon_inconnu: [409, MESSAGES_AFFECTATION.bon_inconnu],
   ligne_inconnue: [409, MESSAGES_AFFECTATION.ligne_inconnue],
   facture_refusee: [409, MESSAGES_AFFECTATION.facture_refusee],
-  facture_archivee: [409, MESSAGES_AFFECTATION.facture_archivee],
   reponse_interdite: [400, MESSAGES_AFFECTATION.reponse_interdite],
   voie_refusee: [403, MESSAGES_AFFECTATION.voie_refusee],
   personne_obligatoire: [403, MESSAGES_AFFECTATION.personne_obligatoire],
@@ -829,7 +818,6 @@ const DETAILS_PAR_ACTION = Object.freeze({
   changer_chantier: Object.freeze({
     chantier_introuvable: [409, 'Ce chantier est introuvable.'],
     liaison_facture_non_acceptee: [409, 'Seule une facture acceptée change de chantier.'],
-    liaison_facture_archivee: [409, 'Cette facture est archivée : sors-la d’abord des archives pour changer son chantier.'],
   }),
   // A40 : le seul champ cadenassé d'un chantier est son code (migration 025).
   modifier_chantier: Object.freeze({ cle_metier_figee: [409, MESSAGE_CODE_CHANTIER_FIGE] }),

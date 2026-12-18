@@ -120,12 +120,9 @@ begin
   perform pg_temp.egal((select montant_ht from public.factures where id = v_f), 105.00::numeric(12,2), 'un scan après la décision ne change rien');
   perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_f), 5, 'scan tardif gardé (4 scans avant la décision, dont ceux de la règle « dernière information »)');
 
-  -- Archiver puis sortir des archives (avec trace au journal).
-  perform public.archiver_facture(v_f, 'alice@exemple.test');
-  -- La personne qui archive est celle de la requête (app.utilisateur), pas le nom envoyé.
-  perform pg_temp.egal((select archivee_par from public.factures where id = v_f), 'alice@exemple.test', 'archivée par');
-  perform public.desarchiver_facture(v_f, 'alice@exemple.test');
-  perform pg_temp.egal((select archivee_le from public.factures where id = v_f), null::timestamptz, 'désarchivée');
+  -- 117 : l'archivage n'existe plus (ni fonction, ni écriture directe) ; la colonne reste, toujours vide.
+  perform pg_temp.egal(to_regprocedure('public.archiver_facture(uuid,text,uuid)') is null and to_regprocedure('public.desarchiver_facture(uuid,text,uuid)') is null, true, '117 : plus de fonction d''archivage');
+  perform pg_temp.egal((select archivee_le from public.factures where id = v_f), null::timestamptz, '117 : la facture n''est pas archivée');
 
   -- Rouvrir : une décision s'AJOUTE, rien n'est effacé ; agence et chantier remis à vide ; liens des lignes gardés (114).
   perform pg_temp.doit_echouer(format('select public.rouvrir_facture(%L, %L, %L)', v_f, '', 'alice@exemple.test'), 'motif_obligatoire');
@@ -151,7 +148,7 @@ begin
   perform pg_temp.doit_echouer(format('update public.factures_identite set chantier_id = %L where id = %L', v_ch, v_f), 'facture_decidee_figee');
   perform pg_temp.doit_echouer(format('insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id) values (%L, %L, %L, %L)', v_f, 'accepter', 'alice@exemple.test', v_qui_id), 'facture_decidee_figee');
   -- v_f2 est encore à valider : pas d'archivage, pas d'acceptation sans agence ni sans décideur, pas de « rouverte ».
-  perform pg_temp.doit_echouer(format('update public.factures_identite set archive_le = now() where id = %L', v_f2), 'archivage_facture_non_decidee');
+  perform pg_temp.doit_echouer(format('update public.factures_identite set archive_le = now() where id = %L', v_f2), 'archivage_supprime');
   perform pg_temp.doit_echouer(format('insert into public.factures_decisions (facture_id, decision, decide_par, decide_par_id) values (%L, %L, %L, %L)', v_f2, 'accepter', 'alice@exemple.test', v_qui_id), 'agence_obligatoire');
   perform pg_temp.doit_echouer(format('insert into public.factures_decisions (facture_id, decision, decide_par) values (%L, %L, %L)', v_f2, 'accepter', 'alice@exemple.test'), 'decideur_manquant');
   perform pg_temp.doit_echouer(format('insert into public.factures_decisions (facture_id, decision, decide_par, motif) values (%L, %L, %L, %L)', v_f2, 'rouverte', 'alice@exemple.test', 'motif'), 'facture_non_decidee');

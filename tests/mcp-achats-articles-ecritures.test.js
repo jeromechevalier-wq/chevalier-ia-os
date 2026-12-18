@@ -148,7 +148,7 @@ const valides = (b) => b.appels.filter((a) => a.nom === 'valider_rapprochement')
 
 describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () => {
   test('E1 neuf outils après lire_article_interne_achat, avant lire_reglages_ia ; stricts ; profils d’écriture ; annotés en écriture', () => {
-    assert.equal(OUTILS_ACHATS.length, 65); // 118 (NG1) : + accepter_hausses_achat ; C5-2 : + les neuf écritures des articles
+    assert.equal(OUTILS_ACHATS.length, 64); // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles
     const i = OUTILS_ACHATS.indexOf(lire_article_interne_achat);
     assert.equal(OUTILS_ACHATS[i - 3], lancer_suggestions_articles_achat);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 10), NEUF);
@@ -619,8 +619,8 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     }
   });
 
-  test('E22 OUTILS_ACHATS compte 65 outils ; le dossier mcp/ n’importe rien de base/ ni de partage/ (outils/achats.js)', async () => {
-    assert.equal(OUTILS_ACHATS.length, 65);
+  test('E22 OUTILS_ACHATS compte 64 outils ; le dossier mcp/ n’importe rien de base/ ni de partage/ (outils/achats.js)', async () => {
+    assert.equal(OUTILS_ACHATS.length, 64);
     const { readFileSync } = await import('node:fs');
     const texte = readFileSync(new URL('../functions/src/mcp/outils/achats.js', import.meta.url), 'utf8');
     assert.doesNotMatch(texte, /from '\.\.\/\.\.\/base\/|from '\.\.\/\.\.\/\.\.\/partage\/|from '\.\.\/\.\.\/partage\//);

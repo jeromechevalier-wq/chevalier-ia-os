@@ -1,5 +1,5 @@
 // Données du module Achats « Factures » (25/11/2026, PR 8a) : les LECTURES passent seulement par le client de la base (js/os/supabase.js : tables nommées, colonnes nommées,
-// tri obligatoire, plafond de pages dit à l'écran) ; les ACTIONS qui comptent (archiver, désarchiver) seulement par la couche des actions (js/os/actions-metier.js : ticket neuf
+// tri obligatoire, plafond de pages dit à l'écran) ; les ACTIONS qui comptent (rejeter, marquer comme test…) seulement par la couche des actions (js/os/actions-metier.js : ticket neuf
 // à usage unique, n8n garde les règles) ; les FAVORIS par les deux fonctions de la base (lister_favoris_os, basculer_favori_os). Aucun appel réseau n'est écrit ici.
 // Le fichier ne connaît pas la coque : `client` et `actions` lui sont donnés (l'écran les prend dans js/os/acces-base.js ; les tests, un faux réseau).
 //
@@ -21,11 +21,11 @@ import { marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, 
 export { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS };
 /** Colonnes légères de la liste : pas le texte brut du PDF ni l'analyse (`extraction`, lourde : lue à part, seulement pour les factures « à valider »). */
 export const COLONNES_FACTURES = ['id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par', 'created_at',
-  'extraction_erreur', 'acceptee_malgre_alerte', 'type_document', 'fournisseur_siren', 'numero_normalise', 'iban_normalise', 'lignes_etat', 'lignes_somme_ht', 'archivee_le',
+  'extraction_erreur', 'acceptee_malgre_alerte', 'type_document', 'fournisseur_siren', 'numero_normalise', 'iban_normalise', 'lignes_etat', 'lignes_somme_ht',
   'chantier_id', 'etablissement_id']; // PR A d'Achats (03/12/2026) : plus de lecture de l'e-mail d'origine côté Factures (D36, D37, D38)
 export const COLONNES_ANALYSES = ['id', 'extraction'];
 /** Colonnes de la pile « Valider à la suite » (pile.js) : juste de quoi ordonner les factures à valider. */
-export const COLONNES_PILE = ['id', 'statut', 'archivee_le', 'created_at'];
+export const COLONNES_PILE = ['id', 'statut', 'created_at'];
 export const COLONNES_CHANTIERS = ['id', 'nom'];
 export const COLONNES_AGENCES = ['id', 'siret', 'fournisseur_id'];
 /** Fiches fournisseurs : seulement pour regrouper le filtre « Fournisseur » par fiche (A38, 29/11/2026). Affichage et filtrage seulement : rien n'est écrit. */
@@ -81,13 +81,12 @@ export function nomCourtDeFacture(f, fiches, agences, nomsCourts) {
   return court ? { nom_court_fournisseur: court } : {};
 }
 
-/** Rattache le nom du chantier, le SIRET de l'agence et la fiche fournisseur aux factures (les jointures de l'appli d'origine), et normalise `archivee_le` / `extraction`. */
+/** Rattache le nom du chantier, le SIRET de l'agence et la fiche fournisseur aux factures (les jointures de l'appli d'origine), et normalise `extraction`. */
 export function rattacher(factures, chantiers, agences, fiches = [], nomsCourts = null) {
   const nomDe = new Map(chantiers.map((c) => [c.id, c.nom]));
   const siretDe = new Map(agences.map((a) => [a.id, a.siret ?? null]));
   return factures.map((f) => ({
     ...f,
-    archivee_le: f.archivee_le ?? null,
     extraction: null,
     chantiers: f.chantier_id && nomDe.has(f.chantier_id) ? { nom: nomDe.get(f.chantier_id) } : null,
     etablissements_fournisseur: f.etablissement_id && siretDe.has(f.etablissement_id) ? { siret: siretDe.get(f.etablissement_id) } : null,
@@ -99,7 +98,7 @@ export function rattacher(factures, chantiers, agences, fiches = [], nomsCourts 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
 export function creerDonnees({ client, actions }) {
   /**
-   * Toutes les factures (archivées comprises : l'écran sépare les vues), avec le nom du chantier et le SIRET de l'agence, puis les analyses des factures « à valider ».
+   * Toutes les factures, avec le nom du chantier et le SIRET de l'agence, puis les analyses des factures « à valider ».
    * Renvoie { liste, complete, analysesLues, message, fichesLues }. `complete` = false si le plafond de lecture est atteint (la liste est dite incomplète à l'écran) ;
    * `analysesLues` = false si la 2e lecture (analyses) échoue : la liste reste utilisable, les pastilles des factures à valider restent grises.
    * A64 : `testsLus` = true si la vue des factures de test (036) a été lue : le menu « Marquer comme test » et le filtre « Tests » n'existent qu'alors.
@@ -189,23 +188,20 @@ export function creerDonnees({ client, actions }) {
     return r === true;
   }
 
-  /** Archive une facture déjà décidée (le serveur refuse une facture « à valider »). Corps : `{ action, facture_id }`, rien d'autre. */
   /**
-   * Nombre de factures « à valider » non archivées (accueil « village » d'une maison, compteur `factures_a_valider` : js/os/village-compteurs.js).
+   * Nombre de factures « à valider » (accueil « village » d'une maison, compteur `factures_a_valider` : js/os/village-compteurs.js).
    * Même lecture que la liste (table `factures`, colonnes nommées) ; renvoie null si la lecture est incomplète (jamais de chiffre inventé). Une erreur de lecture est levée.
    */
   async function compterFacturesAValider() {
     return compterAExaminer(valeur(client)); // PERF1 · P2 : la lecture commune à l'écran et au serveur (compteur-menu.js)
   }
 
-  /** Fiche rendue par « + Facture » (statut, date d'ajout, archivage) : sert à reconnaître une facture déjà ajoutée. null si elle est introuvable. */
+  /** Fiche rendue par « + Facture » (statut, date d'ajout) : sert à reconnaître une facture déjà ajoutée. null si elle est introuvable. */
   async function lireFicheAjoutee(id) {
-    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: ['id', 'statut', 'created_at', 'archivee_le'], filtres: [['id', 'eq', id]], tri: ['id'] });
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: ['id', 'statut', 'created_at'], filtres: [['id', 'eq', id]], tri: ['id'] });
     return r.lignes[0] ?? null;
   }
 
-  const archiver = (id) => valeur(actions).appelerActionMetier('archiver', { facture_id: id });
-  const desarchiver = (id) => valeur(actions).appelerActionMetier('desarchiver', { facture_id: id });
   /** A64 : marquer (`test` vrai) ou démarquer une facture de test, par la porte (actions-metier : marquer_test_facture / demarquer_test_facture). */
   const marquerTest = (id, test) => valeur(actions).appelerActionMetier(test ? 'marquer_test_facture' : 'demarquer_test_facture', { facture_id: id });
   /** A2-3 : « Je reconnais ce nouvel IBAN » (la facture seule : aucun IBAN dans le corps, la base le lit elle-même) et son retrait (l'identifiant de la reconnaissance). */
@@ -213,7 +209,7 @@ export function creerDonnees({ client, actions }) {
   const retirerIbanReconnu = (reconnaissanceId) => valeur(actions).appelerActionMetier('retirer_iban_reconnu', { id: reconnaissanceId });
 
   /**
-   * Pile « Valider à la suite » : les factures « à valider » non archivées, de la plus ancienne à la plus récente (date d'arrivée).
+   * Pile « Valider à la suite » : les factures « à valider », de la plus ancienne à la plus récente (date d'arrivée).
    * Renvoie { ids, complete } ; `complete` = false si le plafond de lecture est atteint (le compteur dit alors « au moins »).
    */
   async function listerAValider() {
@@ -221,7 +217,7 @@ export function creerDonnees({ client, actions }) {
     return { ids: appliquerVue(r.lignes, vueParId('a-controler')).map((f) => f.id), complete: !r.tronque };
   }
 
-  return { listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, archiver, desarchiver, marquerTest, reconnaitreIban, retirerIbanReconnu };
+  return { listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, reconnaitreIban, retirerIbanReconnu };
 }
 
 // ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait

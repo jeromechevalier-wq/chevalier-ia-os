@@ -1,10 +1,10 @@
 // Module Achats « Factures » (25/11/2026, PR 8a, la LISTE seulement) : un test par critère (le nom commence par son numéro). Aucun appel réseau réel : la base et le webhook sont un faux réseau
 // posé par le crochet de test `window.__accesBase` (émulateurs seulement, voir js/os/acces-base.js), qui garde ses données en mémoire dans la page. Fausses données : tests/_donnees-achatsfactures.js (aucune vraie identité).
 //  F1 Kanban (3 colonnes, totaux avec avoir soustrait, étiquette Avoir) ; F2 pastilles de contrôle (couleur, forme, infobulle, jamais vert sans l'identité de l'espace) ; F3 vue Liste : tri par en-tête, recherche, filtres ;
-//  F4 menu « … » : Examiner (ouvre la page), Archiver absent d'une facture à valider ; F5 archiver (confirmation, « Annuler » 8 s), Archives, désarchiver ; F6 favoris dans Filtres ;
+//  F4 menu « … » : Examiner (ouvre la page), F6 favoris dans Filtres ;
 //  F7 cas vide ; F8 cas d'erreur + « Réessayer » ; F9 export ; F10 connexion non réglée ; F11 refus du serveur ; F12 Réglages > Achats > Sauvegarde ; F13 pas de défilement horizontal ;
-//  F14 liste incomplète et analyses non lues dites à l'écran ; F15 aucune écriture hors des actions « archiver » et « desarchiver ».
-// PR A6 (28/11/2026) : derrière une porte (adresse base.exemple.test), archiver et désarchiver partent vers POST /action/<nom> de la base, sans ticket ni webhook ;
+//  F14 liste incomplète et analyses non lues dites à l'écran ; F15 aucune écriture directe dans la base. (18/12/2026 : l'archivage des factures n'existe plus ; F5, A6-6, F11 et F16 sont retirés.)
+// PR A6 (28/11/2026) : derrière une porte (adresse base.exemple.test), les gestes partent vers POST /action/<nom> de la base, sans ticket ni webhook ;
 //  une base Supabase (adresse en …supabase.co, test A6-6) garde le webhook « actions » avec un ticket, comme avant.
 // A64 (30/11/2026) : factures de TEST (vue v_factures_test de la migration 036, simulée par l'option `testsFactures` ; absente par défaut, comme une base sans 036) :
 //  étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test », facture d'un fournisseur de test, filtre « Tests », têtes du Kanban, export.
@@ -25,7 +25,8 @@ const ROUTE = 'achatsfactures/liste';
 // Lignes de la table `factures` (les colonnes de la base, sans les jointures : le module les rattache lui-même).
 const CHANTIER_DE = { a1: 'c1', a12: 'c1', a13: 'c2', h1: 'c1', h8: 'c2' };
 const LIGNES_TABLE = () => {
-  const lignes = listeComplete().map((f) => { const { chantiers, etablissements_fournisseur, ...r } = f; return { ...r, chantier_id: CHANTIER_DE[f.id] ?? null, etablissement_id: null }; });
+  // 18/12/2026 : plus d'archivage ; la facture « h2 » (refusée, seule facture « Électro » du jeu, qui était archivée) n'est plus dans ce jeu.
+  const lignes = listeComplete().filter((f) => f.id !== 'h2').map((f) => { const { chantiers, etablissements_fournisseur, ...r } = f; return { ...r, chantier_id: CHANTIER_DE[f.id] ?? null, etablissement_id: null }; });
   const modele = lignes.find((l) => l.id === 'h1');
   // Un avoir accepté de 20 € : il se SOUSTRAIT dans le total de la colonne « Acceptées ».
   lignes.push({ ...modele, id: 'av1', numero: 'AV-1', numero_normalise: 'AV-1', type_document: 'avoir', montant_ht: 16.67, montant_tva: 3.33, montant_ttc: 20, fournisseur: 'Bricolo Dépôt', date_facture: '2026-11-21', extraction: null });
@@ -58,7 +59,7 @@ async function poserFauxReseau(page, options = {}) {
         }
         if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
         const decalage = Number(u.searchParams.get('offset') ?? 0);
-        const lignes = decalage > 0 ? (tronque ? [{ ...faux.factures.find((x) => x.id === 'h2'), id: `suite-${decalage}`, numero: `S-${decalage}`, numero_normalise: `S-${decalage}`, extraction: null }].map(({ extraction, ...r }) => r) : []) : faux.factures.map((f) => { const { extraction, ...r } = f; return r; });
+        const lignes = decalage > 0 ? (tronque ? [{ ...faux.factures.find((x) => x.id === 'h1'), id: `suite-${decalage}`, numero: `S-${decalage}`, numero_normalise: `S-${decalage}`, extraction: null }].map(({ extraction, ...r }) => r) : []) : faux.factures.map((f) => { const { extraction, ...r } = f; return r; });
         return tronque ? rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${faux.factures.length + 5000}` }) : liste(lignes);
       }
       if (u.pathname === '/rest/v1/chantiers') return liste(faux.chantiers);
@@ -91,21 +92,6 @@ async function poserFauxReseau(page, options = {}) {
         return rep(true);
       }
       if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep('ticket-essai');
-      // Porte de la base (PR A6) : action prévue, réponse { ok: true } ; un refus rend le code et le message de la porte (409).
-      const porte = /^\/action\/((?:des)?archiver_facture)$/.exec(u.pathname);
-      if (porte && init.method === 'POST') {
-        if (faux.refus) return rep({ code: 'archivage_deja_fait', message: faux.refus }, 409);
-        const f = faux.factures.find((x) => x.id === corps.facture_id);
-        if (!f) return rep({ code: 'facture_introuvable', message: 'Facture introuvable.' }, 404);
-        f.archivee_le = porte[1] === 'archiver_facture' ? '2026-11-25T09:00:00Z' : null;
-        return rep({ ok: true });
-      }
-      if (u.pathname === '/actions') {
-        if (faux.refus) return rep({ ok: false, code: 'refus_essai', message: faux.refus }, 400);
-        const f = faux.factures.find((x) => x.id === corps.facture_id);
-        if (corps.action === 'archiver') { f.archivee_le = '2026-11-25T09:00:00Z'; return rep({ ok: true }); }
-        if (corps.action === 'desarchiver') { f.archivee_le = null; return rep({ ok: true }); }
-      }
       // IBAN faux (019 pas installée) : la porte répond 404 avec le code relation_inconnue (seul cas, avec 403 lecture_refusee, lu comme « liste vide »).
       if (u.pathname === '/rest/v1/ibans_faux' && faux.ibansFaux) return liste(faux.ibansFaux); // A80 : déclarations posées par le test
       if (u.pathname === '/rest/v1/ibans_faux') return rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
@@ -140,7 +126,6 @@ test('F1 le Kanban a les trois colonnes avec leurs factures, les totaux (un avoi
   await expect(carte(page, 'av1')).toContainText('Avoir');
   await expect(carte(page, 'av1')).toContainText(/-20,00\s€ TTC|−20,00\s€ TTC/);
   await expect(carte(page, 'h1')).not.toContainText('Avoir');
-  await expect(carte(page, 'h2')).toHaveCount(0); // archivée : pas dans le Kanban
   await expect(page.locator('.compteur-liste')).toHaveText('14 factures');
   await expect(carte(page, 'a4')).toContainText('Ancienne facture sans analyse');
   await expect(carte(page, 'a3')).toContainText('Fournisseur inconnu');
@@ -244,7 +229,7 @@ test('F3 vue Liste : le tableau, le tri par en-tête, la recherche sans accents 
   expect(await nonDecidee.count()).toBeGreaterThan(0);
   await expect(page.locator('tr[data-facture] td[data-libelle="Décidée le/par"] [data-role="donnee-manquante"]')).toHaveCount(0);
   await page.getByLabel('Rechercher une facture').fill('electro');
-  await expect(page.locator('tr[data-facture]')).toHaveCount(0); // la seule facture « Électro » est archivée
+  await expect(page.locator('tr[data-facture]')).toHaveCount(0); // aucune facture « Électro » dans ce jeu
   await expect(page.locator('[data-etat="vide"]')).toContainText('Aucune facture ne correspond à ta recherche.');
   await page.locator('[data-etat="vide"]').getByRole('button', { name: 'Tout effacer' }).click();
   await expect(page.locator('tr[data-facture]')).toHaveCount(14);
@@ -273,7 +258,7 @@ test('F3 vue Liste : le tableau, le tri par en-tête, la recherche sans accents 
   await capturer(page, info, 'F3-liste-filtree');
 });
 
-test('F4 menu « … » : « Examiner » ouvre la page de la facture ; « Archiver » n\'existe pas pour une facture à valider', async ({ page }, info) => {
+test('F4 menu « … » : « Examiner » ouvre la page de la facture ; il n\'y a plus d\'« Archiver »', async ({ page }, info) => {
   await ouvrir(page);
   await carte(page, 'a1').locator('[data-action="menu-facture"]').click();
   await expect(page.getByRole('menuitem')).toHaveText(['Examiner']);
@@ -282,60 +267,12 @@ test('F4 menu « … » : « Examiner » ouvre la page de la facture ; « Archiv
   await page.goBack();
   await expect(page.getByRole('heading', { name: 'Factures', level: 1 })).toBeVisible();
   await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Examiner', 'Archiver']);
+  await expect(page.getByRole('menuitem')).toHaveText(['Examiner']);
   await page.keyboard.press('Escape');
   // Un clic sur la carte ouvre la même page.
   await carte(page, 'a2').click({ position: { x: 20, y: 40 } });
   await expect(page).toHaveURL(/achatsfactures\/examiner\/a2$/);
   await capturer(page, info, 'F4-examiner-ouvert');
-});
-
-test('F5 A6-9 A6-5 archiver par la porte : confirmation, puis « Annuler » ; la facture passe dans Archives ; désarchiver la remet (même route, sans ticket ni webhook)', async ({ page }, info) => {
-  await ouvrir(page);
-  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
-  await page.getByRole('menuitem', { name: 'Archiver' }).click();
-  await expect(page.getByRole('dialog')).toContainText('Archiver cette facture ?');
-  await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
-  await expect(page.locator('.toast')).toContainText('Facture archivée');
-  await expect(carte(page, 'h1')).toHaveCount(0);
-  await capturer(page, info, 'F5-archive-annuler');
-  await page.locator('[data-action="toast-action"]').click(); // « Annuler »
-  await expect(carte(page, 'h1')).toBeVisible();
-  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
-  await page.getByRole('menuitem', { name: 'Archiver' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
-  await expect(carte(page, 'h1')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Archives' }).click();
-  await expect(page.locator('.compteur-liste')).toHaveText('2 factures archivées');
-  await expect(ligne(page, 'h2')).toBeVisible();
-  await capturer(page, info, 'F5-archives');
-  await ligne(page, 'h2').locator('[data-action="menu-facture"]').click();
-  await expect(page.getByRole('menuitem')).toHaveText(['Examiner', 'Désarchiver']);
-  await page.getByRole('menuitem', { name: 'Désarchiver' }).click();
-  await expect(page.locator('.toast').last()).toContainText('Facture désarchivée');
-  await expect(ligne(page, 'h2')).toHaveCount(0);
-  const porte = await appelsPorte(page);
-  expect(porte.map((a) => [a.nom, a.corps.facture_id])).toEqual([['archiver_facture', 'h1'], ['desarchiver_facture', 'h1'], ['archiver_facture', 'h1'], ['desarchiver_facture', 'h2']]);
-  expect(porte.every((a) => a.hote === 'base.exemple.test')).toBe(true); // la porte de la base, pas le service n8n
-  expect(porte.every((a) => Object.keys(a.corps).join() === 'facture_id')).toBe(true); // rien d'autre que l'identifiant : ni la personne, ni le « par où »
-  expect(await appelsActions(page)).toEqual([]); // aucun webhook
-  expect(await tickets(page)).toEqual([]); // aucun ticket
-});
-
-test('A6-6 base Supabase (maison de Jérôme) : archiver et « Annuler » partent toujours vers le webhook « actions » avec un ticket, comme avant', async ({ page }) => {
-  await ouvrir(page, undefined, https('xxxx.supabase.co'));
-  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
-  await page.getByRole('menuitem', { name: 'Archiver' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
-  await expect(page.locator('.toast')).toContainText('Facture archivée');
-  await expect(carte(page, 'h1')).toHaveCount(0);
-  await page.locator('[data-action="toast-action"]').click(); // « Annuler »
-  await expect(carte(page, 'h1')).toBeVisible();
-  const actions = await appelsActions(page);
-  expect(actions.map((a) => [a.action, a.facture_id])).toEqual([['archiver', 'h1'], ['desarchiver', 'h1']]);
-  expect(actions.every((a) => Object.keys(a).sort().join() === 'action,facture_id')).toBe(true);
-  expect((await tickets(page)).length).toBe(2); // un ticket neuf par appel
-  expect(await appelsPorte(page)).toEqual([]);
 });
 
 
@@ -382,7 +319,6 @@ test('F9 export : le fichier part avec le nom du jour, ne contient que ce qui es
   expect(fichier.suggestedFilename()).toMatch(/^factures-\d{4}-\d{2}-\d{2}\.csv$/);
   const texte = await (await import('node:fs/promises')).readFile(await fichier.path(), 'utf8');
   expect(texte).toContain('Point Q Matériaux');
-  expect(texte).not.toContain('Électro Services'); // archivée : pas dans la vue affichée
   expect(texte).not.toMatch(/FR76|FR14/);
   expect(texte).toContain(';-20,00;Avoir;'.replace(';-20,00;', ';-16,67;-3,33;-20,00;')); // l'avoir sort en négatif
   expect(texte.split('\r\n')[0]).toBe('﻿Numéro;Fournisseur;SIREN;Date de la facture;HT;TVA;TTC;Type;Statut;Décideur;Date de décision;Motif de refus;Chantier;Test');
@@ -396,18 +332,6 @@ test('F10 connexion non réglée : l\'écran le dit avec le lien vers Réglages 
   await capturer(page, info, 'F10-non-regle');
 });
 
-test('F11 le serveur refuse l\'archivage : son message est montré sur l\'écran, la liste est relue', async ({ page }, info) => {
-  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la fausse porte refuse exprès (erreur 409)' });
-  await ouvrir(page, { refus: 'Cette facture est déjà archivée.' });
-  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
-  await page.getByRole('menuitem', { name: 'Archiver' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
-  await expect(page.locator('[data-erreur="action"]')).toBeVisible();
-  await expect(page.locator('[data-erreur="action"]')).toContainText('Cette facture est déjà archivée.'); // le message de la porte, tel quel
-  await expect(carte(page, 'h1')).toBeVisible(); // rien n'a changé
-  await capturer(page, info, 'F11-refus');
-});
-
 test('F12 Réglages > Achats > Sauvegarde des factures : un bouton d\'export de toutes les données', async ({ page }, info) => {
   await ouvrir(page);
   await page.evaluate(() => { location.hash = '#/reglages'; });
@@ -418,7 +342,6 @@ test('F12 Réglages > Achats > Sauvegarde des factures : un bouton d\'export de 
   const [fichier] = await Promise.all([page.waitForEvent('download'), page.locator('[data-action="exporter-factures-toutes"]').click()]);
   expect(fichier.suggestedFilename()).toMatch(/^factures-\d{4}-\d{2}-\d{2}\.csv$/);
   const texte = await (await import('node:fs/promises')).readFile(await fichier.path(), 'utf8');
-  expect(texte).toContain('Électro Services'); // l'export des Réglages prend TOUT, archivées comprises
   await capturer(page, info, 'F12-reglages');
 });
 
@@ -427,8 +350,6 @@ test('F13 pas de défilement horizontal, dans les trois vues', async ({ page }) 
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await page.getByRole('button', { name: 'Liste' }).click();
   await expect(page.locator('tr[data-facture]').first()).toBeVisible();
-  expect(await sansDefilementHorizontal(page)).toBe(true);
-  await page.getByRole('button', { name: 'Archives' }).click();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   if (estTelephone(page)) await expect(page.locator('.tableau-factures thead')).toBeVisible(); // en-têtes triables : une rangée de boutons défilante, pas de tableau coupé
 });
@@ -443,24 +364,13 @@ test('F14 liste incomplète et analyses non lues : l\'écran le dit, les pastill
   await capturer(page, info, 'F14-avertissements');
 });
 
-test('F15 la liste n\'écrit rien : seules les actions « archiver » et « desarchiver » partent, jamais une écriture directe dans la base', async ({ page }) => {
+test('F15 la liste n\'écrit rien : jamais une écriture directe dans la base', async ({ page }) => {
   await ouvrir(page);
   await page.getByRole('button', { name: 'Liste' }).click();
   await page.locator('[data-tri="fournisseur"]').click();
   await page.getByLabel('Rechercher une facture').fill('point');
   const ecritures = (await appels(page)).filter((a) => a.methode && a.methode !== 'GET' && !a.chemin.includes('/rpc/'));
   expect(ecritures).toEqual([]);
-});
-
-test('F16 si la relecture après un archivage échoue, un avis dit que la liste n\'est peut-être pas à jour', async ({ page }) => {
-  test.info().annotations.push({ type: 'erreurs-reseau-attendues', description: 'la relecture du faux réseau échoue exprès (erreur 500)' });
-  await ouvrir(page);
-  await page.evaluate(() => { window.__faux.lectureEnPanne = true; });
-  await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
-  await page.getByRole('menuitem', { name: 'Archiver' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Archiver' }).click();
-  await expect(page.locator('[data-role="factures-avis"]')).toContainText('n’a pas pu être relue');
-  await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0); // l'écran garde ce qui était affiché
 });
 
 // ---------------------------------------------------------------- A38 (29/11/2026) : fenêtre « Filtres » sans boîte qui défile ; fournisseur regroupé par fiche.
@@ -796,7 +706,7 @@ test('A64-1 étiquette [TEST] orange sur la carte et sur la ligne, jamais « ESS
   await capturer(page, info, 'A64-1-liste-etiquette-test');
 });
 
-test('A64-3 menu « … » : « Marquer comme test » avant « Archiver » (carte et ligne) ; une facture à valider se marque sans fenêtre ; « Ce n’est plus un test » la démarque', async ({ page }, info) => {
+test('A64-3 menu « … » : « Marquer comme test » (carte et ligne) ; une facture à valider se marque sans fenêtre ; « Ce n’est plus un test » la démarque', async ({ page }, info) => {
   await ouvrirA64(page);
   await carte(page, 'a1').locator('[data-action="menu-facture"]').click();
   expect(await itemsMenu(page)).toEqual(['Examiner', 'Marquer comme test']);
@@ -810,7 +720,7 @@ test('A64-3 menu « … » : « Marquer comme test » avant « Archiver » (cart
   await page.getByRole('menuitem', { name: 'Ce n’est plus un test' }).click();
   await expect(ligne(page, 'a1').locator('[data-badge="test"]')).toHaveCount(0);
   await ligne(page, 'h1').locator('[data-action="menu-facture"]').click();
-  expect(await itemsMenu(page)).toEqual(['Examiner', 'Marquer comme test', 'Archiver']);
+  expect(await itemsMenu(page)).toEqual(['Examiner', 'Marquer comme test']);
   await page.keyboard.press('Escape');
   const porte = await appelsPorte(page);
   expect(porte.map((a) => [a.nom, a.corps])).toEqual([['marquer_test_facture', { facture_id: 'a1' }], ['demarquer_test_facture', { facture_id: 'a1' }]]);
@@ -855,7 +765,7 @@ test('A64-4 facture d’un fournisseur de test : « Ce n’est plus un test » g
   await expect(entree).toHaveAttribute('title', 'Facture d’un fournisseur de test : décoche « Fournisseur de test » dans le menu « … » de sa fiche.');
   await expect(page.locator('.menu-pop .menu-pop-texte')).toHaveText('Facture d’un fournisseur de test : décoche « Fournisseur de test » dans le menu « … » de sa fiche.');
   await expect(page.locator('.menu-pop .icone-info, .menu-pop [data-role="info"]')).toHaveCount(0);
-  expect(await itemsMenu(page)).toEqual(['Examiner', 'Ce n’est plus un test', 'Archiver']);
+  expect(await itemsMenu(page)).toEqual(['Examiner', 'Ce n’est plus un test']);
   await capturer(page, info, 'A64-4-entree-grisee');
   await entree.click({ force: true });
   expect(await appelsPorte(page)).toEqual([]);
@@ -872,7 +782,7 @@ test('A64-4 facture marquée à la main ET d’un fournisseur de test (« + Fact
   expect(await appelsPorte(page)).toEqual([]);
 });
 
-test('A64-5 filtre « Tests » : dernier groupe de la fenêtre ; « Seulement les tests », pastille retirable, ET avec le Statut, en Kanban, Liste et Archives', async ({ page }, info) => {
+test('A64-5 filtre « Tests » : dernier groupe de la fenêtre ; « Seulement les tests », pastille retirable, ET avec le Statut, en Kanban et Liste', async ({ page }, info) => {
   await ouvrirA64(page);
   await enListe(page);
   await page.locator('[data-action="filtres"]').click();
@@ -901,8 +811,6 @@ test('A64-5 filtre « Tests » : dernier groupe de la fenêtre ; « Seulement le
   await appliquer(page);
   await expect(page.locator('article[data-facture]')).toHaveCount(3);
   await page.locator('.pastille-filtre', { hasText: 'Statut' }).getByRole('button').click(); // il reste « Sans les tests »
-  await page.getByRole('button', { name: 'Archives' }).click();
-  await expect(page.locator('tr[data-facture]')).toHaveCount(1); // h2 archivée, réelle
 });
 
 test('A64-5 sans aucune facture de test, la fenêtre « Filtres » n’a pas le groupe « Tests »', async ({ page }) => {
@@ -947,7 +855,7 @@ test('A64-12 base sans la vue des factures de test (036 pas installée) : ni men
   await expect(page.locator('[data-erreur="action"]')).toBeHidden();
   await expect(page.locator('[data-etat="erreur"]')).toHaveCount(0);
   await carte(page, 'h1').locator('[data-action="menu-facture"]').click();
-  expect(await itemsMenu(page)).toEqual(['Examiner', 'Archiver']);
+  expect(await itemsMenu(page)).toEqual(['Examiner']);
   await page.keyboard.press('Escape');
   await page.locator('[data-action="filtres"]').click();
   await expect(fenetre(page).locator('[data-groupe="tests"]')).toHaveCount(0);

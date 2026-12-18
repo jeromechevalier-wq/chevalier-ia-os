@@ -3,7 +3,7 @@
 // et le verrou tests/achats-factures-fournisseur.test.js casse si les deux s'écartent.
 import { lireEssais, lireFacturesTest } from './essai.js';
 
-export const COLONNES_FACTURES_DU_FOURNISSEUR = ['id', 'fournisseur_siren', 'etablissement_id', 'numero', 'date_facture', 'montant_ttc', 'statut', 'type_document', 'acceptee_malgre_alerte', 'archivee_le', 'created_at', 'extraction_erreur'];
+export const COLONNES_FACTURES_DU_FOURNISSEUR = ['id', 'fournisseur_siren', 'etablissement_id', 'numero', 'date_facture', 'montant_ttc', 'statut', 'type_document', 'acceptee_malgre_alerte', 'created_at', 'extraction_erreur'];
 export const MAXIMUM_FACTURES_LUES = 10000;
 export const LIBELLE_STATUT_FACTURE = Object.freeze({ a_valider: 'À valider', acceptee: 'Acceptée', refusee: 'Refusée' });
 export const BULLE_NON_LU = 'Non lu sur la facture.';
@@ -24,7 +24,7 @@ export function idFicheDeFacture(f, fiches, agences) {
   return fiche && fiche.nom?.trim() ? fiche.id : null;
 }
 
-/** { liste, complete } : les factures de la fiche `id`, archivées comprises, marquées `test` comme dans la liste. Une lecture en échec ou coupée des fiches LÈVE (jamais « aucune facture » sur une panne). */
+/** { liste, complete } : les factures de la fiche `id`, marquées `test` comme dans la liste. Une lecture en échec ou coupée des fiches LÈVE (jamais « aucune facture » sur une panne). */
 export async function lireFacturesDuFournisseur(c, id) {
   const [fa, fo, ag] = await Promise.all([
     c.lire('factures', { colonnes: COLONNES_FACTURES_DU_FOURNISSEUR, tri: [{ col: 'created_at', asc: false }, 'id'] }),

@@ -131,7 +131,6 @@ begin
   for r in select * from (values
   -- A57 (030) : revenir en arrière juste après le refus d'une suggestion.
   ('annuler_refus_suggestion(p_article_fournisseur_id uuid, p_article_reference_id uuid, p_coefficient numeric, p_qui text, p_qui_id uuid)'),
-  ('archiver_facture(p_facture_id uuid, p_qui text, p_qui_id uuid)'),
   ('basculer_favori(p_genre text, p_cle text)'),
   ('basculer_favori_os(p_genre text, p_cle text)'),
   ('catalogue_a_rapprocher(p_limite integer)'),
@@ -145,7 +144,6 @@ begin
   -- A43 b (029) : défaire tout un groupe d'un seul geste.
   ('defaire_groupe(p_article_reference_id uuid, p_article_fournisseur_ids uuid[], p_qui text, p_qui_id uuid)'),
   ('desactiver_agence(p_id uuid, p_qui text, p_qui_id uuid)'),
-  ('desarchiver_facture(p_facture_id uuid, p_qui text, p_qui_id uuid)'),
   ('dissocier_rapprochement(p_article_fournisseur_id uuid, p_qui text, p_qui_id uuid)'),
   ('fusionner_agence(p_id uuid, p_dans uuid, p_qui text, p_qui_id uuid)'),
   ('iban_valide(p_iban text)'),

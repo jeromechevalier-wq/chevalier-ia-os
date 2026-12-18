@@ -1,16 +1,16 @@
-// Achats par l'assistant, étape C (26/11/2026) : valider, refuser, archiver une facture d'achat et la relier à un chantier. Archiver passe, depuis la PR A6
+// Achats par l'assistant, étape C (26/11/2026) : valider, refuser une facture d'achat et la relier à un chantier. Archiver passe, depuis la PR A6
 // (28/11/2026), par le service des Achats (la même porte que l'écran) ; accepter, refuser, relier et créer une agence aussi depuis la PR A1 (29/11/2026) :
 // plus aucun webhook ni ticket pour ces gestes (avant : webhooks n8n avec un ticket NEUF par appel). Faux `pg` en mémoire et faux réseau (tests/_achats-essai.js) ; adresses en exemple.test.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import {
-  valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, lister_agences_achat, OUTILS_ACHATS, PROFILS_ECRITURE_ACHATS,
+  valider_facture_achat, refuser_facture_achat, relier_facture_achat_chantier, creer_agence_achat, lister_agences_achat, OUTILS_ACHATS, PROFILS_ECRITURE_ACHATS,
   MESSAGE_ACHATS_PAS_BRANCHES,
 } from '../functions/src/mcp/outils/achats.js';
 import { annotationsDe } from '../functions/src/mcp/outils/index.js';
 import { erreurLisible } from '../functions/src/mcp/gestionnaire.js';
-import { MESSAGE_ACCES_REFUSE, MESSAGE_ADRESSE, MESSAGE_DEJA_TRAITEE, MESSAGE_AGENCE_INUTILISABLE, PHRASE_LIAISON_ARCHIVEE } from '../functions/src/base/assistant-achats.js';
+import { MESSAGE_ACCES_REFUSE, MESSAGE_ADRESSE, MESSAGE_DEJA_TRAITEE, MESSAGE_AGENCE_INUTILISABLE } from '../functions/src/base/assistant-achats.js';
 // Les fonctions de l'ÉCRAN (originaux, pas les copies du serveur) : le serveur doit trouver exactement la même chose.
 import { controlerFacture, alertesAffichees } from '../js/modules/achatsfactures/controles.js';
 import { alerteNomFournisseur, construireCorps } from '../js/modules/achatsfactures/decision.js';
@@ -20,12 +20,11 @@ import {
   service, fausseBase, donneesDeBase, EMAIL, CONNEXION, WEBHOOKS, N8N, F1, F2, F3, CH_OUVERT, CH_TERMINE, AG_ACTIVE, AG_INACTIVE, id, RELATIONS, AG_CREEE,
 } from './_achats-essai.js';
 
-const OUTILS_DECISION = [valider_facture_achat, refuser_facture_achat, archiver_facture_achat, relier_facture_achat_chantier];
+const OUTILS_DECISION = [valider_facture_achat, refuser_facture_achat, relier_facture_achat_chantier];
 const MOTIF = 'Vérifié avec le fournisseur par téléphone';
 const ARGS = {
   valider_facture_achat: { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF },
   refuser_facture_achat: { factureId: F1, motif: MOTIF },
-  archiver_facture_achat: { factureId: F2 },
   relier_facture_achat_chantier: { factureId: F2, chantierId: CH_OUVERT },
 };
 const contexte = (s, args, extra = {}) => ({ email: EMAIL, args, achats: () => s, reserverEcriture: async () => {}, ...extra });
@@ -258,7 +257,6 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
       ['chantier_termine', 'Ce chantier est terminé : choisis un autre chantier.'],
       ['facture_deja_reliee', 'Cette facture est déjà reliée à un chantier. Pour la changer, utilise « Changer de chantier ».'],
       ['chantier_introuvable', 'Ce chantier est introuvable.'],
-      ['liaison_facture_archivee', 'Cette facture est archivée : sors-la d’abord des archives pour la relier à un chantier.'],
     ];
     for (const [detail, message] of cas) {
       const e = service({ base: fausseBase({ panne: (sql) => { if (sql.includes('"relier_facture_chantier"')) throw Object.assign(new Error('pg'), { code: 'P0001', detail }); } }) });
@@ -278,7 +276,6 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     const r = service();
     await r.s.refuserFacture({ email: EMAIL, factureId: F1, motif: MOTIF });
     await e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT });
-    await e.s.archiverFacture({ email: EMAIL, factureId: F2 }); // PR A6 : par la base
     await e.s.creerAgence({ email: EMAIL, nomFournisseur: 'Nouveau Fournisseur', siret: '11111111800015', ville: 'Forcalquier' }); // A1 : création d'agence, même contrôle
     assert.equal(e.reseau.appels.length + r.reseau.appels.length, 0, 'plus aucun appel à n8n');
     const tous = [...gestes(e.base), ...gestes(r.base)];
@@ -290,14 +287,11 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
 
   test('C13 relier : règles de l’écran', async () => {
     const d = donneesDeBase();
-    const ACCEPTEE_ARCHIVEE = id(4);
     const ACCEPTEE_RELIEE = id(5);
-    d.factures.push({ id: ACCEPTEE_ARCHIVEE, statut: 'acceptee', chantier_id: null, archivee_le: '2026-11-02T00:00:00Z' });
-    d.factures.push({ id: ACCEPTEE_RELIEE, statut: 'acceptee', chantier_id: CH_OUVERT, archivee_le: null });
+    d.factures.push({ id: ACCEPTEE_RELIEE, statut: 'acceptee', chantier_id: CH_OUVERT });
     const e = service({ base: fausseBase({ donnees: d }) });
     await assert.rejects(e.s.relierChantier({ email: EMAIL, factureId: F1, chantierId: CH_OUVERT }), { code: 'liaison_facture_non_acceptee' });
     await assert.rejects(e.s.relierChantier({ email: EMAIL, factureId: F3, chantierId: CH_OUVERT }), { code: 'liaison_facture_non_acceptee' });
-    await assert.rejects(e.s.relierChantier({ email: EMAIL, factureId: ACCEPTEE_ARCHIVEE, chantierId: CH_OUVERT }), { message: PHRASE_LIAISON_ARCHIVEE });
     await assert.rejects(e.s.relierChantier({ email: EMAIL, factureId: ACCEPTEE_RELIEE, chantierId: CH_OUVERT }), { code: 'facture_deja_reliee' });
     const ferme = d.chantiers.find((c) => c.id === CH_TERMINE);
     await assert.rejects(e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_TERMINE }), { message: phraseChantierFerme(ferme) });
@@ -306,9 +300,6 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     const r = await e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT });
     assert.deepEqual(r, { ok: true, factureId: F2, statut: 'acceptee', chantier: { id: CH_OUVERT, nom: 'Maison Dupont' } });
     assert.equal(d.factures.find((f) => f.id === F2).chantier_id, CH_OUVERT);
-    // archiver : une facture « à valider » ne s'archive pas, une archivée non plus (règle de la BASE depuis la PR A6 ; mêmes codes qu'avant pour l'assistant)
-    await assert.rejects(e.s.archiverFacture({ email: EMAIL, factureId: F1 }), { code: 'facture_a_valider' });
-    await assert.rejects(e.s.archiverFacture({ email: EMAIL, factureId: F3 }), { code: 'deja_archivee' });
     assert.equal(e.reseau.appels.length, 0);
   });
 
@@ -318,7 +309,6 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
       const e = service();
       await assert.rejects(async () => outil.executer(contexte(e.s, ARGS[outil.nom], { reserverEcriture: async () => { throw new ErreurLimite(); } })), { name: 'ErreurLimite' }, outil.nom);
       assert.equal(gestes(e.base).length, 0, outil.nom);
-      assert.ok(!e.base.sqls().some((q) => q.includes('"archiver_facture"')), outil.nom);
       assert.equal(e.reseau.appels.length, 0, outil.nom);
     }
     // un refus (motif manquant) ne consomme pas le plafond ; le plafond est réservé juste AVANT l'écriture
@@ -345,51 +335,10 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     }
   });
 
-  // ———————————————— PR A6 (28/11/2026) : archiver passe par le service des Achats (une porte par action), plus par n8n
-  /** Réglages de la transaction qui a appelé la fonction d'archivage : [espace, utilisateur, …, par où]. */
-  const reglagesArchivage = (base) => {
-    const i = base.journal.findIndex((j) => /"(des)?archiver_facture"/.test(j.sql));
-    return base.journal.slice(0, i).reverse().find((j) => j.sql.startsWith("select set_config('app.espace_id'")).valeurs;
-  };
-
-  test('A6-2 archiver par l’assistant : la personne = l’e-mail de la connexion, par où = assistant:claude, assistant:chatgpt ou assistant (acteur du jeton vérifié)', async () => {
-    for (const [acteur, parOu] of [['claude-ai-lea', 'assistant:claude'], ['chatgpt-lea', 'assistant:chatgpt'], ['cia_essai', 'assistant'], [undefined, 'assistant']]) {
-      const e = service();
-      const r = await archiver_facture_achat.executer(contexte(e.s, { factureId: F2 }, { acteur }));
-      assert.deepEqual(r, { ok: true, factureId: F2, statut: 'acceptee', archivee: true }, String(acteur));
-      const v = reglagesArchivage(e.base);
-      assert.deepEqual([v[1], v[4]], [EMAIL, parOu], String(acteur));
-      const appel = e.base.journal.find((j) => j.sql.includes('"archiver_facture"'));
-      assert.deepEqual(appel.valeurs, [F2, EMAIL], 'p_qui = l’e-mail vérifié, jamais un argument');
-      assert.equal(e.base.donnees.factures.find((f) => f.id === F2).archivee_par, EMAIL);
-    }
-  });
-
-  test('A6-8 archiver : aucun webhook ni ticket (même sans adresse réglée) ; reserver() avant l’écriture ; « à valider » et « déjà archivée » rendent les messages d’avant ; introuvable', async () => {
-    const ordre = [];
-    const e = service({ connexion: null, n8n: '', base: fausseBase({ panne: (sql) => { if (/"archiver_facture"/.test(sql)) ordre.push('base'); } }) });
-    await archiver_facture_achat.executer(contexte(e.s, { factureId: F2 }, { reserverEcriture: async () => { ordre.push('plafond'); } }));
-    assert.deepEqual(ordre, ['plafond', 'base']);
-    assert.equal(e.reseau.appels.length, 0);
-    assert.equal(e.base.tickets(), 0);
-    const e2 = service();
-    const aValider = await e2.s.archiverFacture({ email: EMAIL, factureId: F1 }).catch((x) => x);
-    assert.equal(aValider.message, 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.');
-    assert.equal(aValider.code, 'facture_a_valider');
-    assert.ok(erreurLisible(aValider));
-    const deja = await e2.s.archiverFacture({ email: EMAIL, factureId: F3 }).catch((x) => x);
-    assert.equal(deja.message, 'Cette facture est déjà archivée.');
-    assert.equal(deja.code, 'deja_archivee');
-    await assert.rejects(e2.s.archiverFacture({ email: EMAIL, factureId: id(999) }), { code: 'introuvable', message: 'Facture introuvable.' });
-    await assert.rejects(e2.s.archiverFacture({ email: EMAIL, factureId: 'pas-un-uuid' }), { code: 'introuvable' });
-    assert.equal(e2.reseau.appels.length, 0);
-    assert.ok(!/n8n/.test(archiver_facture_achat.description), 'la description ne parle plus de n8n');
-  });
-
-  test('A6-8b archiver : compte non autorisé → refus AVANT d’ouvrir la base (contrôle de l’assistant, puis du service, fermé par défaut)', async () => {
-    const e = service({ comptes: [] });
-    await assert.rejects(archiver_facture_achat.executer(contexte(e.s, { factureId: F2 }, { acteur: 'claude-ai-lea' })), { message: MESSAGE_ACCES_REFUSE });
-    assert.equal(e.ouvertures.n, 0);
+  // 18/12/2026 : l'archivage des factures n'existe plus (outil archiver_facture_achat et service archiverFacture retirés).
+  test('A6 (117) plus d’outil ni de service d’archivage', () => {
+    assert.equal(OUTILS_ACHATS.some((o) => o.nom === 'archiver_facture_achat'), false);
+    assert.equal('archiverFacture' in service().s, false);
   });
 
   // ———————————————— A : créer l'agence d'un fournisseur (essai réel Maison Exemple du 28/11/2026 : l'assistant était bloqué sans agence)

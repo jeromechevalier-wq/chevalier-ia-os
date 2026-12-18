@@ -170,8 +170,8 @@ test('8.9 gabarit : les drapeaux precedentPossible / suivantPossible l’emporte
   assert.equal(etatNavigation({ position: 4, total: 3 }), null);
 });
 
-test('8.17 Examiner : les factures à valider non archivées, dans l’ordre de la liste ; une facture décidée n’a pas de navigateur', () => {
-  const liste = [{ id: 'f1', statut: 'a_valider', date_facture: '2026-11-01' }, { id: 'f2', statut: 'acceptee' }, { id: 'f3', statut: 'a_valider', archivee_le: '2026-11-02' }, { id: 'f4', statut: 'a_valider', date_facture: '2026-11-05' }];
+test('8.17 Examiner : les factures à valider, dans l’ordre de la liste ; une facture décidée n’a pas de navigateur', () => {
+  const liste = [{ id: 'f1', statut: 'a_valider', date_facture: '2026-11-01' }, { id: 'f2', statut: 'acceptee' }, { id: 'f4', statut: 'a_valider', date_facture: '2026-11-05' }];
   const ids = idsAValider(liste, '');
   assert.deepEqual([...ids].sort(), ['f1', 'f4']);
   const appels = [];

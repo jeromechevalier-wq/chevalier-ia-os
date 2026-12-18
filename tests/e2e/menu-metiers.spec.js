@@ -21,7 +21,7 @@ const FICHE = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cl
 const ilYA = (n) => new Date(Date.now() - n * 86400000).toISOString().slice(0, 10);
 
 const FACTURES = () => listeComplete().map((f) => { const { chantiers, etablissements_fournisseur, ...r } = f; return { ...r, chantier_id: null, etablissement_id: null }; });
-const NB_A_EXAMINER = () => FACTURES().filter((f) => f.statut === 'a_valider' && !f.archivee_le).length;
+const NB_A_EXAMINER = () => FACTURES().filter((f) => f.statut === 'a_valider').length;
 const ARTICLES = ['a1', 'a2', 'a3', 'a4'].map((id) => ({ id, fournisseur_id: 'fo1', reference_fournisseur: `R-${id}`, designation: `Article fictif ${id}`, unite: 'U', actif: true }));
 const RAPPROCHEMENTS = [
   { article_fournisseur_id: 'a1', article_reference_id: 'r1', coefficient: 1, valide_le: null, valide_par: null, suggere_par_ia: true },

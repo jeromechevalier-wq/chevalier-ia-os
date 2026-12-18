@@ -11,7 +11,7 @@ export const SOURCE_RELECTURE = 'relecture:facture';
 export const REFUS_RELECTURE = Object.freeze({
   pas_installee: [503, 'relecture_pas_installee', 'La relecture n\'est pas encore installée dans la base.'],
   introuvable: [404, 'fiche_introuvable', 'Facture introuvable.'],
-  archivee: [409, 'facture_archivee', 'Facture archivée : elle n\'est pas relue.'],
+  archivee: [409, 'facture_archivee', 'Facture encore marquée archivée (ancien archivage) : elle n\'est pas relue.'],
   decidee: [409, 'facture_decidee', 'Seule une facture « À valider » peut être relue.'],
   corrigee: [409, 'facture_corrigee', 'Facture corrigée à la main : annule les corrections pour la relire.'],
   // AF1 (migration 100) : des lignes affectées une par une, ou un bon qui a son propre chantier ou sa propre catégorie (D-AF-10), ne se remplacent plus.

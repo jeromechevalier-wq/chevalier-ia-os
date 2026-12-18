@@ -103,9 +103,9 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     assert.deepEqual(partsDeLigne([rang({ ligne_id: 'l1' }), rang({ ligne_id: 'l2' }), { rangee: 'reste', ligne_id: null }], 'l1').length, 1);
   });
 
-  test('AF3b.13 une facture rejetée ou archivée : cases grisées, la phrase de la porte (« rejetée », jamais « refusée »)', () => {
+  test('AF3b.13 une facture rejetée : cases grisées, la phrase de la porte (« rejetée », jamais « refusée »)', () => {
     assert.equal(blocageAffectation({ statut: 'refusee' }), 'facture_refusee');
-    assert.equal(blocageAffectation({ statut: 'acceptee', archivee_le: '2026-12-01' }), 'facture_archivee');
+    assert.equal(blocageAffectation({ statut: 'acceptee', archivee_le: '2026-12-01' }), null, '18/12/2026 : l’archivage ne bloque plus rien');
     assert.equal(blocageAffectation({ statut: 'a_valider' }), null);
     assert.equal(MESSAGES_AFFECTATION.facture_refusee, 'Cette facture est rejetée : son affectation ne se change plus.');
   });

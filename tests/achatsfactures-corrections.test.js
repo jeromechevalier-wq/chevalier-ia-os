@@ -94,7 +94,6 @@ describe('M16 avertissements et historique', () => {
     assert.doesNotMatch(csv, /[;,]=1\+1/);
   });
   test('13 les erreurs en phrases : facture changée, base en souci, refus de la base tel quel', () => {
-    assert.equal(phraseErreur({ code: 'facture_archivee' }), PHRASE_CHANGEE);
     assert.equal(phraseErreur({ code: 'reseau' }), PHRASE_SOUCI);
     assert.equal(phraseErreur({ code: 'correction_invalide', message: 'Refus précis.' }), 'Refus précis.');
   });

@@ -81,10 +81,10 @@ describe('R1 R2 résultats groupés', () => {
     assert.deepEqual((await chercher('ciment matex')).articles.resultats.map((a) => a.id), ['af1']);
     assert.deepEqual((await chercher('matex')).articles.resultats, [], 'le fournisseur seul ne fait pas remonter tous ses articles');
   });
-  test('R1.3 les factures d’un fournisseur : par sa fiche (SIREN ou agence), avoir, archive et test dits', async () => {
+  test('R1.3 les factures d’un fournisseur : par sa fiche (SIREN ou agence), avoir et test dits', async () => {
     const { chercher } = monter();
     const [x2] = (await chercher('autre négoce fictif')).factures.resultats;
-    assert.deepEqual([x2.id, x2.fournisseurId, x2.avoir, x2.archivee], ['x2', 'f2', true, true]);
+    assert.deepEqual([x2.id, x2.fournisseurId, x2.avoir], ['x2', 'f2', true]);
     const [x3] = (await chercher('inconnu')).factures.resultats;
     assert.deepEqual([x3.fournisseurId, x3.test], [null, true]);
   });

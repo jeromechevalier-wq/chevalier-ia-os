@@ -53,7 +53,7 @@ async function ouvrirBulle(page, nom) {
 // ---------------------------------------------------------------- faux réseau de la base de l'espace (compteur `factures_a_valider`)
 const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
 const CONNEXION = () => ({ adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hooks.exemple.test', '/actions') } });
-/** `mode` : 'ok' (12 factures à valider non archivées), 'panne' (erreur 500) ou 'lente' (réponse après 5 s, comme une base qui se réveille). Les adresses lues sont gardées dans window.__lectures. */
+/** `mode` : 'ok' (12 factures à valider ), 'panne' (erreur 500) ou 'lente' (réponse après 5 s, comme une base qui se réveille). Les adresses lues sont gardées dans window.__lectures. */
 async function poserBase(page, mode = 'ok') {
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript((m) => {
@@ -67,8 +67,8 @@ async function poserBase(page, mode = 'ok') {
       window.__lectures.push(`${u.pathname}${u.search}`);
       if (m === 'panne') return rep({ message: 'panne' }, 500);
       if (m === 'lente') await new Promise((r) => { setTimeout(r, 5000); });
-      // seules les factures « à valider » non archivées sont comptées : la lecture doit porter les deux filtres
-      if (u.searchParams.get('statut') !== 'eq.a_valider' || u.searchParams.get('archivee_le') !== 'is.null') return rep({ message: 'filtre attendu' }, 400);
+      // seules les factures « à valider »  sont comptées : la lecture porte le filtre du statut
+      if (u.searchParams.get('statut') !== 'eq.a_valider') return rep({ message: 'filtre attendu' }, 400);
       const lignes = Array.from({ length: 12 }, (_, i) => ({ id: `f${i + 1}` }));
       return rep(lignes, 200, { 'Content-Range': '0-11/12' });
     };
@@ -293,7 +293,7 @@ test.describe('accueil village d’une maison', () => {
     await expect(bulle(page)).toBeHidden();
   });
 
-  test('V24 la pastille compte les factures « à valider » non archivées, lues dans la base de l’espace (aucune route nouvelle)', async ({ page }) => {
+  test('V24 la pastille compte les factures « à valider » , lues dans la base de l’espace (aucune route nouvelle)', async ({ page }) => {
     await semer({ besoins: AVEC_COMPTEUR });
     await poserBase(page, 'ok');
     await ouvrir(page);
@@ -304,7 +304,6 @@ test.describe('accueil village d’une maison', () => {
     for (const l of lectures) {
       expect(l).toMatch(/^\/rest\/v1\/factures\?/);
       expect(l).toContain('statut=eq.a_valider');
-      expect(l).toContain('archivee_le=is.null');
     }
   });
 

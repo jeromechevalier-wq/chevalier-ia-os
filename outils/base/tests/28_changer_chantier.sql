@@ -44,7 +44,6 @@ begin
   perform public.decider_facture((select id from f28 where nom = 'C-2'), 'accepter', v_ag, null, null, null, 'alice-marqa@exemple.test');
   perform public.decider_facture((select id from f28 where nom = 'C-3'), 'refuser', null, null, 'Pas pour nous', null, 'alice-marqa@exemple.test');
   perform public.decider_facture((select id from f28 where nom = 'C-4'), 'accepter', v_ag, (select chantier_id from ids_a), null, null, 'alice-marqa@exemple.test');
-  perform public.archiver_facture((select id from f28 where nom = 'C-4'), 'alice-marqa@exemple.test');
   insert into f28 values ('chantier-2', public.creer_chantier('Deuxième chantier MARQA', null, null, null, 0, 'en_cours', null, null, 'alice-marqa@exemple.test'));
 end $$;
 
@@ -98,7 +97,6 @@ begin
   perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', (select facture_id from ids_b), (select chantier_id from ids_a), v_ch1, 'alice-marqa@exemple.test'), 'facture_introuvable');
   perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', (select id from f28 where nom = 'C-2'), (select chantier_id from ids_a), v_ch1, 'alice-marqa@exemple.test'), 'facture_sans_chantier');
   perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', (select id from f28 where nom = 'C-3'), (select chantier_id from ids_a), v_ch1, 'alice-marqa@exemple.test'), 'liaison_facture_non_acceptee');
-  perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', (select id from f28 where nom = 'C-4'), (select chantier_id from ids_a), (select id from f28 where nom = 'chantier-2'), 'alice-marqa@exemple.test'), 'liaison_facture_archivee');
   perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', v_f, (select chantier_id from ids_a), v_ch1, 'alice-marqa@exemple.test'), 'meme_chantier');
   -- Le chantier : inconnu, d'un autre espace (invisible : inconnu), terminé, suspendu, archivé.
   perform pg_temp.doit_echouer(format('select public.changer_chantier_facture(%L, %L, %L, %L)', v_f, (select chantier_id from ids_a), gen_random_uuid(), 'alice-marqa@exemple.test'), 'chantier_introuvable');

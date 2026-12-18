@@ -1,8 +1,8 @@
-// Écran « Factures » du module Achats (25/11/2026, PR 8a) : titre + compteur, « Exporter », barre commune (recherche, Filtres, Kanban | Liste | Archives, tri),
-// puis le Kanban (trois colonnes toujours présentes) ou le tableau. Chaque carte ou ligne porte la pastille des contrôles automatiques et un menu « … » (Examiner, Archiver / Désarchiver).
+// Écran « Factures » du module Achats (25/11/2026, PR 8a) : titre + compteur, « Exporter », barre commune (recherche, Filtres, Kanban | Liste, tri),
+// puis le Kanban (trois colonnes toujours présentes) ou le tableau. Chaque carte ou ligne porte la pastille des contrôles automatiques et un menu « … » (Examiner).
 // « Examiner » (la page d'une facture, le lecteur de PDF : examiner.js, PR 8b) s'ouvre par un clic sur la carte ou la ligne, ou par le menu « … ».
 // Pas de glisser-déposer : le statut d'une facture se décide sur la page Examiner. « + Facture » (bouton jaune de la barre) envoie un PDF par les actions métier (fenetres.js).
-// LECTURES : seulement par le client de la base ; ÉCRITURES (archiver, désarchiver) : seulement par les actions métier (n8n garde les règles) ; la liste est relue après chaque écriture.
+// LECTURES : seulement par le client de la base ; ÉCRITURES (marquer comme test, rejeter…) : seulement par les actions métier (n8n garde les règles) ; la liste est relue après chaque écriture.
 // Les trois cas de l'écran : chargement, cas vide (aucune facture), cas d'erreur (lecture impossible, accès à renouveler, connexion non réglée), tous avec leur bouton.
 // Vue table (A39, règles validées le 29/11/2026) : une fiche = une table ; chaque colonne se filtre selon son type dans la fenêtre « Filtres » (un groupe par colonne,
 // dans l'ordre des colonnes ; types communs de js/os/filtres-colonnes.js) ; l'entonnoir de chaque en-tête ouvre la fenêtre sur le groupe de sa colonne (en couleur quand
@@ -42,8 +42,8 @@ import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
 import { boutonEtoile, selecteurTri, boutonFiltres, etatVide, etatErreur, chargement, telechargerTexte, pastilleControles, etiquetteAvoir } from './composants.js';
 import {
   CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES,
-  actionArchivage, archiverPuisRelire, annulerArchivage, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
-  nomChantier, nomFournisseurAffiche, nomAConfirmer, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, selonVue, texteCompteur, texteTete, texteTri, textesArchivage,
+  colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue,
+  nomChantier, nomFournisseurAffiche, nomAConfirmer, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, texteCompteur, texteTete, texteTri,
   totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS,
   MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite,
 } from './logique.js';
@@ -196,7 +196,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   let lecture = 'chargement'; // chargement | ok | erreur
   let messageLecture = '';
   let numeroLecture = 0; // chaque lecture prend un numéro ; une lecture plus récente rend la précédente caduque (sa réponse tardive est ignorée)
-  let peutEtreAncienne = false; // une relecture silencieuse (après archivage) a échoué : la liste affichée peut ne pas être à jour
+  let peutEtreAncienne = false; // une relecture silencieuse (après un geste) a échoué : la liste affichée peut ne pas être à jour
   let limiteLecture = null; // { limite, nombre } : la limite du jour des lectures par l'IA est atteinte et des factures attendent
   let occupe = false;
   let vueId = dev ? (depart?.vue ?? (vueParId(vues.vueId) ? vues.vueId : VUES_FACTURES[0].id)) : null;
@@ -314,7 +314,6 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
 
   function boutonMenu(f) {
     const titre = nomFournisseurAffiche(f);
-    const archivage = actionArchivage(f);
     return h('button', {
       type: 'button', class: 'bouton-icone carte-menu', 'aria-label': `Actions : ${titre}`, 'aria-haspopup': 'menu', disabled: occupe, dataset: { action: 'menu-facture' },
       onclick: (e) => {
@@ -322,7 +321,6 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
         ouvrirMenu(e.currentTarget, [
           { libelle: 'Examiner', icone: 'file-text', action: () => ouvrirExaminer(f) },
           ...entreesTest(f),
-          ...(archivage ? [{ libelle: archivage === 'archiver' ? 'Archiver' : 'Désarchiver', icone: archivage === 'archiver' ? 'archive' : 'archive-restore', action: () => archiver(f) }] : []),
         ]);
       },
       onkeydown: (e) => e.stopPropagation(),
@@ -330,7 +328,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   }
 
   /**
-   * A64 : entrées « Marquer comme test » / « Ce n'est plus un test » du menu « … » (avant « Archiver »), seulement quand la vue des factures de test est lue.
+   * A64 : entrées « Marquer comme test » / « Ce n'est plus un test » du menu « … » , seulement quand la vue des factures de test est lue.
    * Facture d'un fournisseur de test : « Ce n'est plus un test » grisé (jamais caché), avec la raison en infobulle et en ligne grise dessous.
    */
   function entreesTest(f) {
@@ -494,7 +492,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   const phraseDe = (affichees, dansLaVue) => phraseListe(
     phraseFactures({ vue: vueParId(vueId), affichees, lignesVue: dansLaVue.length, tri, filtresAjoutes: criteres, recherche: criteres.recherche, complete, baseVide: toutes.length === 0 }),
     { surRetirer: (fl) => { criteres = retirerCritere(criteres, fl); rendre(); }, surBouton: effacerPhrase, motsBouton: MOTS_EFFACER });
-  const dansLaVueCourante = () => (dev ? appliquerVue(toutes, vueParId(vueId)) : selonVue(toutes, vue === 'archives'));
+  const dansLaVueCourante = () => (dev ? appliquerVue(toutes, vueParId(vueId)) : toutes);
 
   function rendre() {
     if (!vivant) return;
@@ -534,8 +532,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
       remplir(zone, affiches.length === 0 ? '' : rendreTableau(affiches));
       return;
     }
-    const archives = vue === 'archives';
-    const dansLaVue = selonVue(toutes, archives);
+    const dansLaVue = toutes;
     const affiches = trier(filtrer(dansLaVue, criteres, { pastilles }), tri, { pastilles });
     dernier = { affiches };
     const n = nombreFiltres(criteres);
@@ -546,27 +543,27 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
       pastillesFiltres(criteres, dateFr).map((p) => h('span', { class: 'pastille-filtre' }, p.libelle,
         h('button', { type: 'button', class: 'pastille-retrait', 'aria-label': `Retirer le filtre : ${p.libelle}`, onclick: () => { criteres = retirerCritere(criteres, p); rendre(); } }, icone('x', { taille: 12 })))),
       n > 1 || (n && criteres.recherche) ? h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', onclick: effacer }, 'Tout effacer') : null);
-    remplir(compteur, texteCompteur(dansLaVue.length, affiches.length, archives, criteresActifs(criteres)));
+    remplir(compteur, texteCompteur(dansLaVue.length, affiches.length, criteresActifs(criteres)));
     boutonExport.disabled = affiches.length === 0;
     boutonExport.title = affiches.length === 0 ? TEXTE_RIEN_A_EXPORTER : 'Télécharger ce qui est affiché (fichier pour tableur)';
     if (affiches.length === 0 && vue !== 'kanban') {
-      remplir(zone, videFiltre(effacer, archives));
+      remplir(zone, videFiltre(effacer));
       return;
     }
-    if (affiches.length === 0) remplir(zone, videFiltre(effacer, archives), rendreKanban(affiches));
+    if (affiches.length === 0) remplir(zone, videFiltre(effacer), rendreKanban(affiches));
     else remplir(zone, vue === 'kanban' ? rendreKanban(affiches) : rendreTableau(affiches));
   }
 
-  function videFiltre(effacer, archives) {
+  function videFiltre(effacer) {
     const filtre = criteresActifs(criteres);
     return h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide' } },
-      h('p', {}, filtre ? 'Aucune facture ne correspond à ta recherche.' : archives ? 'Aucune facture archivée.' : 'Toutes les factures sont archivées.'),
+      h('p', {}, filtre ? 'Aucune facture ne correspond à ta recherche.' : 'Aucune facture.'),
       filtre ? h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: effacer }, 'Tout effacer') : null);
   }
 
   function changerVue(v) {
     vue = v; montrerErreurAction(null);
-    if (v !== 'archives') ecrirePreference('vue.achatsfactures', v); // « Archives » n'est jamais la vue par défaut
+    ecrirePreference('vue.achatsfactures', v);
     rendre();
   }
   function changerTri(t) { tri = t; ecrirePreference('tri.achatsfactures', texteTri(t)); rendre(); }
@@ -588,33 +585,6 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   }
 
   // ------------------------------------------------------------ actions
-  /** Archiver (confirmation, puis « Annuler » pendant 8 s) ou désarchiver (direct, sans confirmation) ; la liste est relue après. Le message du serveur est dit tel quel en cas de refus. */
-  async function archiver(f) {
-    if (occupe) return;
-    const t = textesArchivage(nomAConfirmer(f));
-    const action = actionArchivage(f);
-    if (!action) return;
-    montrerErreurAction(null);
-    if (action === 'desarchiver') {
-      occupe = true; rendre();
-      try { await donnees().desarchiver(f.id); } catch (e) { montrerErreurAction(e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT); occupe = false; await charger(true); return; }
-      occupe = false; await charger(true);
-      if (vivant) { toast(t.desarchive, { duree: DUREE_MESSAGE }); refocaliser(f.id, 'menu-facture'); }
-      return;
-    }
-    if (!(await confirmer(t.titre, t.message, { libelleOk: t.libelleOk }))) return;
-    occupe = true; rendre();
-    const res = await archiverPuisRelire(() => donnees().archiver(f.id), () => charger(true));
-    occupe = false;
-    if (!vivant) return;
-    rendre();
-    if (!res.ok) { montrerErreurAction(res.message); return; }
-    toast(t.fait, { duree: DUREE_ANNULATION, action: { libelle: 'Annuler', surClic: async () => {
-      const r = await annulerArchivage(() => donnees().desarchiver(f.id), () => charger(true));
-      if (vivant) toast(r.ok ? MESSAGE_REMIS : r.message, { type: r.ok ? 'info' : 'erreur', duree: r.ok ? DUREE_MESSAGE : 6000 });
-    } } });
-  }
-
   /**
    * A64 : marquer ou démarquer une facture de test, par la porte. Facture acceptée : une fenêtre de confirmation d'abord (elle sort ou rentre dans les chiffres).
    * Refus ou panne : le message dit à l'endroit habituel des erreurs, la liste est relue.

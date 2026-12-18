@@ -125,10 +125,10 @@ describe('2 et 10 tableau de bord des factures et bilan de fin de pile', () => {
   const f = (o) => ({ fournisseur: 'Point Q Matériaux', statut: 'acceptee', montant_ttc: 120, type_document: 'facture', archivee_le: null, created_at: '2026-11-20T08:00:00Z', date_decision: '2026-11-22T08:00:00Z', ...o });
   const factures = [
     f({ id: 1 }), f({ id: 2, fournisseur: 'Zinc et Fer', montant_ttc: 1000, date_decision: '2026-11-27T09:00:00Z', created_at: '2026-11-26T09:00:00Z' }),
-    f({ id: 3, statut: 'refusee', date_decision: '2026-11-27T09:30:00Z' }), f({ id: 4, statut: 'a_valider', date_decision: null }), f({ id: 5, statut: 'a_valider', date_decision: null, archivee_le: '2026-11-01T00:00:00Z' }),
+    f({ id: 3, statut: 'refusee', date_decision: '2026-11-27T09:30:00Z' }), f({ id: 4, statut: 'a_valider', date_decision: null }),
     f({ id: 6, date_decision: '2026-10-30T08:00:00Z', montant_ttc: 999 }), f({ id: 7, type_document: 'avoir', montant_ttc: 20, date_decision: '2026-11-23T08:00:00Z' }),
   ];
-  test('2 chiffres du mois : à valider (hors archives), validées, refusées, montant (avoir en négatif), délai moyen, top 3, quatre semaines', () => {
+  test('2 chiffres du mois : à valider, validées, refusées, montant (avoir en négatif), délai moyen, top 3, quatre semaines', () => {
     const c = chiffresTableau(factures, MAINTENANT);
     assert.equal(c.mois, '2026-11');
     assert.equal(libelleMois(c.mois), 'Novembre 2026');

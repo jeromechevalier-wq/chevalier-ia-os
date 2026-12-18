@@ -1,5 +1,5 @@
 // Menu « Achats » rangé par métiers (A21, 30/11/2026) : le compteur de l'entrée « Nouvelles factures » et le filtre que son adresse allume.
-// Le nombre = factures « à valider » non archivées : la MÊME lecture que la bulle de l'accueil village (donnees.js, compterFacturesAValider) ; lecture incomplète = null (rien n'est montré).
+// Le nombre = factures « à valider » : la MÊME lecture que la bulle de l'accueil village (donnees.js, compterFacturesAValider) ; lecture incomplète = null (rien n'est montré).
 // L'adresse achatsfactures/liste/a-examiner ouvre la liste avec le filtre « Statut : À valider » déjà posé (retirable par sa pastille).
 import { vueParId, vueDuCompteur, appliquerVue, filtresBaseDeLaVue } from './vues.js';
 
@@ -21,7 +21,7 @@ const memesStatuts = (a, b) => a.length === b.length && a.every((x, i) => x === 
  */
 export const filtreEncorePose = (criteres) => Array.isArray(criteres?.statuts) && memesStatuts(criteres.statuts, vueAControler().criteres.statuts);
 
-/** Nombre de factures à examiner dans une liste lue en entier (statut « à valider », non archivées) ; null si la liste est incomplète. */
+/** Nombre de factures à examiner dans une liste lue en entier (statut « à valider ») ; null si la liste est incomplète. */
 export const nombreAExaminer = (factures, complete) => (complete ? appliquerVue(factures, vueAControler()).length : null);
 
 /**
@@ -37,7 +37,7 @@ export async function compterAExaminer(client) {
     return lue.tronque ? null : lue.lignes.length;
   }
   // Garde-fou « filtres null » : la base ne sait pas filtrer cette vue : jamais `filtres: null`, on lit sans filtre et la vue est appliquée ici.
-  const lue = await client.lire('factures', { colonnes: ['id', 'statut', 'archivee_le'], filtres: [], tri: ['id'] });
+  const lue = await client.lire('factures', { colonnes: ['id', 'statut'], filtres: [], tri: ['id'] });
   return lue.tronque || !vue ? null : appliquerVue(lue.lignes, vue).length;
 }
 
@@ -56,7 +56,7 @@ export function lireAExaminerPartage(lire, maintenant = Date.now) {
 }
 
 /**
- * Après une décision (accepter, refuser, rouvrir, archiver… depuis Examiner ou la pile) : le nombre jaune « Nouvelles factures » du menu est relu tout de suite
+ * Après une décision (accepter, rejeter, rouvrir… depuis Examiner ou la pile) : le nombre jaune « Nouvelles factures » du menu est relu tout de suite
  * (lecture neuve, la lecture partagée est oubliée) puis annoncé. Une lecture en échec ne change rien (jamais un faux nombre). `annoncer` = annoncerCompteur de la coque.
  */
 export function relireApresDecision(lire, annoncer) {

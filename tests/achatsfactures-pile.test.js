@@ -33,15 +33,15 @@ describe('ordre de la pile', () => {
 });
 
 describe('lecture des factures à valider', () => {
-  test('P1 une seule lecture, colonnes nommées, filtre « à valider », tri par date d’arrivée croissante ; les archivées sont écartées', async () => {
+  test('P1 une seule lecture, colonnes nommées, filtre « à valider », tri par date d’arrivée croissante', async () => {
     const appels = [];
-    const client = { lire: async (table, opts) => { appels.push({ table, ...opts }); return { lignes: [{ id: 'x', statut: 'a_valider', archivee_le: null }, { id: 'y', statut: 'a_valider', archivee_le: '2026-11-20' }, { id: 'z', statut: 'acceptee', archivee_le: null }], tronque: false }; } };
+    const client = { lire: async (table, opts) => { appels.push({ table, ...opts }); return { lignes: [{ id: 'x', statut: 'a_valider' }, { id: 'z', statut: 'acceptee' }], tronque: false }; } };
     const r = await creerDonnees({ client, actions: {} }).listerAValider();
     expect(r).toEqual({ ids: ['x'], complete: true });
     expect(appels).toHaveLength(1);
     expect(appels[0].table).toBe(TABLE_FACTURES);
     expect(appels[0].colonnes).toEqual(COLONNES_PILE);
-    expect(appels[0].filtres).toEqual([['statut', 'eq', 'a_valider'], ['archivee_le', 'is', null]]); // P5 les archivées sont écartées par la requête elle-même (comme compterFacturesAValider)
+    expect(appels[0].filtres).toEqual([['statut', 'eq', 'a_valider']]); // 18/12/2026 : plus d'archivage, plus de filtre sur archivee_le
     expect(appels[0].tri).toEqual([{ col: 'created_at', asc: true }, 'id']);
   });
 

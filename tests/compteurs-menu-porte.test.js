@@ -28,7 +28,7 @@ const NEG = (id, art, fo, etat, extra = {}) => ({ decision_id: id, article_fourn
 /** Le jeu de données inventé (noms fictifs). Négociations : F1 en négociation, F3 à négocier, F2 à décider (a4 en hausse), F4 terminé seulement : 3 fournisseurs en cours. */
 const TABLES = () => ({
   factures: [
-    { id: 'x1', statut: 'a_valider', archivee_le: null }, { id: 'x2', statut: 'a_valider', archivee_le: '2026-12-01T10:00:00Z' },
+    { id: 'x1', statut: 'a_valider', archivee_le: null },
     { id: 'x3', statut: 'acceptee', archivee_le: null }, { id: 'x4', statut: 'a_valider', archivee_le: null }, { id: 'x5', statut: 'refusee', archivee_le: null },
   ],
   v_hausses_a_traiter: [{ article_fournisseur_id: 'a4' }, { article_fournisseur_id: 'a1' }],

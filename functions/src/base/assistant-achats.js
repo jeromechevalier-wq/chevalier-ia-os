@@ -6,10 +6,10 @@
 //  2. lectures : seulement LECTURES_ASSISTANT, colonnes nommées, tri obligatoire, transaction en lecture seule, aucune requête libre ;
 //  3. fonctions de la base : seulement RPC_ASSISTANT : demander_ticket_n8n (l'ajout d'une facture par le lien d'envoi) et, depuis C5-1 (16/12/2026), liste_unites (lecture
 //     seule : la liste fermée des unités d'un article interne, rendue par lister_articles_achat, base/assistant-articles.js) ;
-//  4. aucune écriture SQL ICI : accepter, refuser, archiver, relier à un chantier, créer une agence et, depuis C5-2 (16/12/2026), les rapprochements d'articles
+//  4. aucune écriture SQL ICI : accepter, rejeter, relier à un chantier, créer une agence et, depuis C5-2 (16/12/2026), les rapprochements d'articles
 //     (base/assistant-articles-ecritures.js : rapprocher, changer un contenu, accepter ou refuser une suggestion, oublier un refus, sortir, défaire, renommer, sans équivalent)
 //     passent par le service des Achats (base/achats-base.js,
-//     le même que la route /action de la porte pour l'écran ; PR A6 pour archiver, PR A1 du 29/11/2026 pour les quatre autres, « une porte par action »),
+//     le même que la route /action de la porte pour l'écran ; PR A1 du 29/11/2026 pour les quatre autres, « une porte par action »),
 //     appelé dans ce processus avec la voie de l'assistant (qui = l'e-mail de la connexion, par où = assistant:claude, assistant:chatgpt ou assistant) ;
 //     la règle est dans la base, plus recopiée ici ; les contrôles d'avant restent ici pour expliquer le refus à l'assistant ;
 //  5. ajout d'une facture (seul geste encore envoyé à n8n : c'est le pont avec la boîte de dépôt) : adresse base_parametres/connexion, en https, hôte EXACTEMENT
@@ -76,12 +76,12 @@ export const DELAI_DECISION_MS = 60_000;
 export const DUREE_LIEN_PDF_S = DUREE_LIEN_MAX_S;
 
 // Colonnes lues (mêmes noms que l'écran : js/modules/achatsfactures/donnees.js et donnees-examiner.js).
-export const COLONNES_LISTE = ['id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_ttc', 'statut', 'archivee_le', 'type_document', 'chantier_id', 'extraction_erreur', 'created_at', 'date_decision', 'decide_par', 'archivee_par'];
+export const COLONNES_LISTE = ['id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_ttc', 'statut', 'type_document', 'chantier_id', 'extraction_erreur', 'created_at', 'date_decision', 'decide_par'];
 export const COLONNES_FACTURE = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
   'fichier_path', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
-  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par'];
+  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht'];
 /** Jamais rendus à l'assistant : l'analyse brute du PDF, le chemin du fichier, les alertes figées à la décision.
- * L'identité des personnes qui ont décidé ou archivé (decide_par, archivee_par) était cachée aussi : Jérôme a levé ce garde-fou le 28/11/2026 (« Oui, montre ») ; elle est rendue (decidePar, archiveePar). */
+ * L'identité de la personne qui a décidé (decide_par) était cachée aussi : Jérôme a levé ce garde-fou le 28/11/2026 (« Oui, montre ») ; elle est rendue (decidePar). */
 export const COLONNES_JAMAIS_RENDUES = Object.freeze(['extraction', 'fichier_path', 'alertes_a_la_decision']);
 export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'montant_ht', 'type_document', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
 /** « Même contenu » : les lignes des voisines de même total (référence, désignation, quantité, montant), 80 factures par requête, lues page par page (la porte rend 1 000 lignes au plus par lecture) ; au-delà de 5 pages, contrôle gris. */
@@ -137,11 +137,6 @@ const contactRendu = (c) => ({ contactId: c.id, fournisseurId: c.fournisseur_id,
 const aVue = (lire, vue, colonne) => typeof lire.aColonne === 'function' && lire.aColonne(vue, colonne);
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-/** Refus du service des Achats (codes de la base) → codes que l'outil archiver_facture_achat rendait déjà avant la PR A6 (inchangés pour l'assistant). */
-export const CODES_ARCHIVAGE = Object.freeze({
-  archivage_facture_non_decidee: 'facture_a_valider', archivage_deja_fait: 'deja_archivee', facture_introuvable: 'introuvable',
-  porte_non_branchee: 'pas_branchee', base_injoignable: 'base', erreur_base: 'base',
-});
 /** A1 : refus du service des Achats propres à la porte → codes que l'assistant rendait déjà (les codes de la base, eux, sont les mêmes que ceux que n8n rendait). */
 export const CODES_GESTES = Object.freeze({
   porte_non_branchee: 'pas_branchee', base_injoignable: 'base', erreur_base: 'base', facture_introuvable: 'introuvable',
@@ -323,8 +318,6 @@ async function lireEtatsIa(lire, ids) {
   const r = await lire(VUE_ETAT_IA, { colonnes: ['facture_id', 'statut', 'cases_attendues', 'cases_decidees', 'marquee_traitee'], filtres: [['facture_id', `in.(${propres.join(',')})`]], tri: ['facture_id'] });
   return new Map(r.lignes.map((l) => [l.facture_id, l]));
 }
-/** Le refus de relier une facture archivée (phrase d'avant, inchangée : elle vivait dans decision.js jusqu'à la PR 10d de la spec 10). */
-export const PHRASE_LIAISON_ARCHIVEE = 'Sors-la des archives pour la relier à un chantier.';
 /** 113 (spec 10) : les rejets en vigueur de ces factures (Map par identifiant : motif, phrase, original d'un doublon), vide sans la vue (base sans 113). */
 export const VUE_REJETS = 'factures_rejets';
 async function lireRejets(lire, ids) {
@@ -705,11 +698,11 @@ export function creerAssistantAchats({
     });
   }
 
-  async function listerFactures({ email, statut, archivees = false, fournisseur, chantierId, limite = LIMITE_LISTE_DEFAUT, page = 1 }) {
+  async function listerFactures({ email, statut, fournisseur, chantierId, limite = LIMITE_LISTE_DEFAUT, page = 1 }) {
     const e = await controler(email, 'lire');
     const n = Math.min(Math.max(1, Math.floor(limite)), LIMITE_LISTE_MAX);
     const decalage = (Math.max(1, Math.floor(page)) - 1) * n;
-    const filtres = [['archivee_le', archivees ? 'not.is.null' : 'is.null']];
+    const filtres = [];
     if (statut) filtres.push(['statut', `eq.${statut}`]);
     if (fournisseur) filtres.push(['fournisseur', motifContient(fournisseur)]);
     if (chantierId) filtres.push(['chantier_id', `eq.${chantierId}`]);
@@ -723,10 +716,10 @@ export function creerAssistantAchats({
     });
     const factures = lignes.map((f) => ({
       id: f.id, fournisseur: f.fournisseur ?? null, numero: f.numero ?? null, dateFacture: f.date_facture ?? null, montantHt: f.montant_ht ?? null, montantTtc: f.montant_ttc ?? null,
-      statut: f.statut, etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), archivee: !!f.archivee_le, typeDocument: f.type_document ?? null,
+      statut: f.statut, etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), typeDocument: f.type_document ?? null,
       chantier: f.chantier_id ? { id: f.chantier_id, nom: chantiers.get(f.chantier_id)?.nom ?? null } : null,
       lecture: f.extraction_erreur ? 'a_completer' : 'ok', creeLe: f.created_at ?? null,
-      dateDecision: f.date_decision ?? null, decidePar: f.decide_par ?? null, archiveeLe: f.archivee_le ?? null, archiveePar: f.archivee_par ?? null,
+      dateDecision: f.date_decision ?? null, decidePar: f.decide_par ?? null,
       ...(tests.has(f.id) ? { test: true } : {}), // A64 : seulement quand c'est vrai (une facture de test ne compte dans aucun chiffre)
       ...(etats.get(f.id)?.lecture_corrigee ? { corrigee: true } : {}), // M16 : le détail est dans lire_facture_achat
       ...champsRejet(rejets, f.id), // 113 : le motif du rejet et l'original d'un doublon
@@ -766,7 +759,7 @@ export function creerAssistantAchats({
     const cases = casesIa ? await casesRendues(casesIa) : null;
     return {
       facture: {
-        ...versCamel(f), etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), archivee: !!f.archivee_le, ...(test ? { test: true } : {}),
+        ...versCamel(f), etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), ...(test ? { test: true } : {}),
         ...champsRejet(rejets, f.id), // 113
         // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
         ...(tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : {}), ...(f.extraction?.origine_identifiant ? { origineIdentifiant: f.extraction.origine_identifiant } : {}),
@@ -962,10 +955,10 @@ export function creerAssistantAchats({
     } catch { return null; }
   }
 
-  /** Fiche relue après un ajout (statut, date d'ajout, archivage), pour reconnaître une facture déjà connue ; null si la relecture échoue. */
+  /** Fiche relue après un ajout (statut, date d'ajout), pour reconnaître une facture déjà connue ; null si la relecture échoue. */
   async function relireFicheAjoutee(email, factureId) {
     try {
-      return await transaction(email, true, 'relire', async (lire) => (await lire('factures', { colonnes: ['id', 'statut', 'created_at', 'archivee_le'], filtres: [['id', `eq.${factureId}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null);
+      return await transaction(email, true, 'relire', async (lire) => (await lire('factures', { colonnes: ['id', 'statut', 'created_at'], filtres: [['id', `eq.${factureId}`]], tri: ['id'], limite: 1 })).lignes[0] ?? null);
     } catch { return null; }
   }
 
@@ -1045,23 +1038,6 @@ export function creerAssistantAchats({
   }
 
   /**
-   * Archiver (PR A6) : plus de ticket ni de webhook. Le contrôle du compte reste ICI (garde-fou 1), puis le service des Achats écrit dans la base avec la voie
-   * de l'assistant (qui = l'e-mail de la connexion, par où = assistant:claude, assistant:chatgpt ou assistant). La règle (« à valider », déjà archivée, introuvable)
-   * est celle de la base ; ses refus gardent les codes d'avant pour l'assistant (CODES_ARCHIVAGE).
-   */
-  async function archiverFacture({ email, factureId, voie = 'assistant', reserver = async () => {} }) {
-    const e = await controler(email, 'ecrire');
-    if (!UUID.test(String(factureId))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
-    try {
-      await achatsBase.executer({ voie: VOIES_ASSISTANT.includes(voie) ? voie : 'assistant', email: e, avantEcriture: reserver }, { action: 'archiver_facture', facture_id: factureId });
-    } catch (err) {
-      if (err instanceof ErreurPorte) throw new ErreurAchats(err.message, CODES_ARCHIVAGE[err.code] ?? err.code);
-      throw err; // plafond du jeton (ErreurLimite) : tel quel
-    }
-    return { ok: true, factureId, statut: await relireStatut(e, factureId), archivee: true };
-  }
-
-  /**
    * A64 (036) : marquer ou démarquer une facture de TEST, par le service des Achats (la même porte que l'écran, voie de l'assistant). Une facture de test ne compte dans
    * aucun chiffre. La règle est dans la base (tous les statuts ; une facture d'un fournisseur de test reste de test : test_par_fournisseur).
    */
@@ -1100,12 +1076,10 @@ export function creerAssistantAchats({
   async function relierChantier({ email, factureId, chantierId, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     const { f, chantier } = await transaction(e, true, 'relier', async (lire) => ({
-      f: await lireUneFacture(lire, factureId, ['id', 'statut', 'chantier_id', 'archivee_le']),
+      f: await lireUneFacture(lire, factureId, ['id', 'statut', 'chantier_id']),
       chantier: await lireUnChantier(lire, chantierId),
     }));
-    // Spec 10, PR 10d : l'écran n'a plus d'archivage (decision.js n'a plus d'état « archivée ») ; ce refus de l'assistant reste ICI, tel quel, jusqu'à la PR de la fin de l'archivage.
     const offre = offreLiaison(f);
-    if (offre === 'bouton' && f.archivee_le) throw new ErreurAchats(PHRASE_LIAISON_ARCHIVEE, 'liaison_facture_archivee');
     if (offre !== 'bouton') {
       if (f.statut !== 'acceptee') throw new ErreurAchats('Seule une facture acceptée peut être reliée à un chantier.', 'liaison_facture_non_acceptee');
       throw new ErreurAchats('Cette facture est déjà reliée à un chantier.', 'facture_deja_reliee');
@@ -1228,7 +1202,7 @@ export function creerAssistantAchats({
       return fin(502, { ok: false, erreur: (code && MESSAGES_UPLOAD[code]) || messageServeur(rep.status, corps).message }, false, code ?? `http_${rep.status}`);
     }
     if (corps.ok !== true || typeof corps.facture_id !== 'string') return fin(502, { ok: false, erreur: 'Réponse inattendue du serveur : la facture n\'est peut-être pas ajoutée. Vérifie la liste « À valider », sinon réessaie.' }, false, 'reponse_inattendue');
-    // Réponse « ajoutée » : sans horloge. Fiche décidée ou archivée = doublon (409) ; fiche « à valider » signalée par le workflow (deja_connue, fiche_relue) = succès,
+    // Réponse « ajoutée » : sans horloge. Fiche décidée = doublon (409) ; fiche « à valider » signalée par le workflow (deja_connue, fiche_relue) = succès,
     // lecture mise à jour ; sinon facture ajoutée. Même règle que l'écran (issueAjout, js/modules/achatsfactures/upload.js).
     const valideId = erreurDoublon(corps.facture_id, null).factureId;
     const fiche = valideId ? await relireFicheAjoutee(e, valideId) : null;
@@ -1811,7 +1785,7 @@ export function creerAssistantAchats({
   }
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
-    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, archiverFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, marquerTestFacture, demarquerTestFacture, relierChantier, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

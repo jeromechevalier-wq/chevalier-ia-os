@@ -442,11 +442,11 @@ describe('Courrier PR 3 : la route /action à plusieurs services, les voies, les
     assert.equal((await appelerPorte(sans.gestionnaire, '/action/courrier_trier', NAV, { piece_id: e.pieces[0], etiquette: 'sans_suite' })).statut, 404);
     // Sans service des Achats : une action des Achats est inconnue (404), le Courrier marche.
     const sansAchats = monterPorte({ avecAchats: false });
-    assert.equal((await appelerPorte(sansAchats.gestionnaire, '/action/archiver_facture', NAV, { facture_id: '00000000-0000-4000-8000-000000000001' })).statut, 404);
+    assert.equal((await appelerPorte(sansAchats.gestionnaire, '/action/demarquer_test_facture', NAV, { facture_id: '00000000-0000-4000-8000-000000000001' })).statut, 404);
     const courrierSeul = await appelerPorte(sansAchats.gestionnaire, '/action/courrier_ajouter_regle', NAV, { debut_objet: 'FA-', etiquette: 'facture' });
     assert.equal(courrierSeul.statut, 200, courrierSeul.corps);
     // Une action d'Achats par le service d'Achats : comme avant (la base est ouverte, le rôle est porte).
-    const av = await appelerPorte(p.gestionnaire, '/action/archiver_facture', NAV, { facture_id: '00000000-0000-4000-8000-000000000001' });
+    const av = await appelerPorte(p.gestionnaire, '/action/demarquer_test_facture', NAV, { facture_id: '00000000-0000-4000-8000-000000000001' });
     assert.notEqual(av.statut, 404, 'l\'action d\'Achats est toujours servie');
   });
 

@@ -164,14 +164,6 @@ async function poserFauxReseau(page, options = {}) {
         else ecrire(() => Object.assign(f, { statut: 'refusee', motif_refus: corps.motif, date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example' }));
         return rep({ ok: true });
       }
-      // Porte de la base (PR A6) : archiver et désarchiver partent vers POST /action/<nom>, sans ticket ni webhook.
-      const porte = /^\/action\/((?:des)?archiver_facture)$/.exec(u.pathname);
-      if (porte && init.method === 'POST') {
-        const fa = faux.factures.find((x) => x.id === corps.facture_id);
-        if (!fa) return rep({ code: 'facture_introuvable', message: 'Facture introuvable.' }, 404);
-        fa.archivee_le = porte[1] === 'archiver_facture' ? '2026-11-25T09:00:00Z' : null;
-        return rep({ ok: true });
-      }
       if (u.pathname === '/actions') {
         if (corps.action === 'rouvrir') { (faux.reprises ??= {})[f.id] = { facture_id: f.id, chantier_id: f.chantier_id, etablissement_id: f.etablissement_id }; ecrire(() => Object.assign(f, { statut: 'a_valider', date_decision: null, decide_par: null, chantier_id: null, etablissement_id: null })); return rep({ ok: true }); }
         if (corps.action === 'relier_chantier') { ecrire(() => { f.chantier_id = corps.chantier_id; }); return rep({ ok: true }); }

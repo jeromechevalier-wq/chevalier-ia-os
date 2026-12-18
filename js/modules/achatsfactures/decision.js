@@ -70,7 +70,7 @@ export function corpsLiaison(factureId, chantierId) {
 }
 
 /** Refus du serveur qui disent que la FACTURE a changé depuis l'ouverture de l'écran : la fenêtre se ferme, le message s'affiche hors de la fenêtre et la facture est relue. */
-export const CODES_LIAISON_PERIMEE = new Set(['facture_deja_reliee', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable']);
+export const CODES_LIAISON_PERIMEE = new Set(['facture_deja_reliee', 'liaison_facture_non_acceptee', 'facture_introuvable']);
 
 // ------------------------------------------------------------------ A32 (29/11/2026) : changer le chantier d'une facture déjà reliée, sans la rouvrir
 export const MESSAGE_CHANTIER_CHANGE = 'Chantier de la facture changé';
@@ -79,7 +79,7 @@ export const RAISON_CHANGEMENT_SUPABASE = 'Pas encore possible avec cette base :
 export const PHRASE_MEME_CHANTIER = 'C’est déjà le chantier de cette facture : choisis-en un autre.';
 /** Refus qui disent que la facture a changé depuis l'ouverture de l'écran (la fenêtre se ferme, le message s'affiche hors de la fenêtre, la facture est relue).
  *  A66 (034) : `chantier_a_change` = quelqu'un a déplacé la facture entre-temps ; relue, la page montre le vrai chantier (le nouvel « Ancien »). */
-export const CODES_CHANGEMENT_PERIME = new Set(['facture_sans_chantier', 'liaison_facture_archivee', 'liaison_facture_non_acceptee', 'facture_introuvable', 'chantier_a_change']);
+export const CODES_CHANGEMENT_PERIME = new Set(['facture_sans_chantier', 'liaison_facture_non_acceptee', 'facture_introuvable', 'chantier_a_change']);
 
 /** Ce que l'écran propose pour changer de chantier : 'aucune' (pas acceptée ou sans chantier), 'bouton', ou 'grise' (base Supabase : bouton grisé avec sa raison). */
 export function offreChangementChantier(f, { supabase = false } = {}) {

@@ -36,7 +36,7 @@ const texte = (v) => (typeof v === 'string' ? v.trim() : '');
 
 /**
  * Vrai si la connexion vise une base Supabase (hôte de `adresseBase` en « .supabase.co ») : la maison de Jérôme, qui reste sur Supabase (sans porte Cloud SQL).
- * PR A6 (28/11/2026) : ailleurs (base Cloud SQL derrière basePorte), archiver et désarchiver passent par la porte (route /action) ; ici, toujours par le service n8n.
+ * PR A6 (28/11/2026) : ailleurs (base Cloud SQL derrière basePorte), les actions passent par la porte (route /action) ; ici, toujours par le service n8n.
  * Adresse illisible ou absente : faux (la couche d'accès la refuse de toute façon).
  */
 export function estConnexionSupabase(connexion) {

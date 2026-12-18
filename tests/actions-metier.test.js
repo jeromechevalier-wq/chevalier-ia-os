@@ -156,7 +156,7 @@ describe('envoi d’un fichier (FormData) : multipart, sans Content-Type posé �
 });
 
 // ─── PR A6 (28/11/2026) : archiver et désarchiver par la PORTE derrière une base Cloud SQL ; par le webhook chez Jérôme (Supabase) ───
-describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supabase)', () => {
+describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plus d’archivage depuis le 18/12/2026', () => {
   const PORTE = ['https', '://base-essai.invalid'].join('');
   const SUPA = ['https', '://xxxx.supabase.co'].join('');
   const cx = (adresseBase) => () => ({ adresseBase, clePublique: 'cle', espace: 'essai', webhooks: { actions: H('a'), validation: H('v'), suggestions: H('s'), ajoutFacture: H('f') } });
@@ -175,19 +175,20 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     return { a, appels, tickets };
   }
 
-  test('A6-5 base Cloud SQL : archiver et désarchiver (et « Annuler ») partent vers /action/<nom> de la porte, avec le badge, sans ticket ni webhook, corps { facture_id } seulement', async () => {
+  test('A6-5 base Cloud SQL : une action de la porte part vers /action/<nom>, avec le badge, sans ticket ni webhook, corps { facture_id } seulement ; archiver et désarchiver ne sont plus des actions de la porte', async () => {
     const { a, appels, tickets } = monterPorte({ repondre: () => ({ status: 200, corps: { ok: true } }) });
-    await a.appelerActionMetier('archiver', { facture_id: 'f1' });
-    await a.appelerActionMetier('desarchiver', { facture_id: 'f1' });
-    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/archiver_facture`, `${PORTE}/action/desarchiver_facture`]);
-    assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [{ facture_id: 'f1' }, { facture_id: 'f1' }]);
+    assert.equal('archiver' in ACTIONS_PAR_LA_PORTE, false);
+    assert.equal('desarchiver' in ACTIONS_PAR_LA_PORTE, false);
+    await a.appelerActionMetier('rouvrir', { facture_id: 'f1' });
+    assert.deepEqual(appels.map((c) => c.url), [`${PORTE}/action/rouvrir_facture`]);
+    assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [{ facture_id: 'f1' }]);
     assert.ok(appels.every((c) => c.init.method === 'POST' && c.init.headers.Authorization === 'Bearer badge-essai' && c.init.redirect === 'error'));
     assert.deepEqual(tickets, [], 'aucun ticket');
     // PR A1 : relier un chantier passe lui aussi par la porte (avant : webhook « actions » avec un ticket).
     await a.appelerActionMetier('relier_chantier', { facture_id: 'f1', chantier_id: 'c1' });
     assert.equal(appels.at(-1).url, `${PORTE}/action/relier_chantier`);
     assert.deepEqual(tickets, []);
-    assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), ['archiver', 'desarchiver',
+    assert.deepEqual(Object.keys(ACTIONS_PAR_LA_PORTE), [
       'modifier_fournisseur', 'modifier_article_fournisseur', 'modifier_agence', 'ajouter_agence', 'creer_article_reference', 'renommer_reference', // + PR A18 (voir V5) ; 062 : nom court
       'rouvrir', 'relier_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier', // + PR A1 (voir A1-11)
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement',
@@ -357,14 +358,13 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
     await assert.rejects(double.appelerActionMetier('creer_fournisseur', { siren: '123456782', nom: 'X' }), (e) => e instanceof ErreurAction && e.code === 'fournisseur_existe' && e.detail === 'fo-existant');
   });
 
-  test('A6-6 base Supabase (maison de Jérôme) : archiver et désarchiver partent vers le webhook « actions » avec un ticket, exactement comme avant ; la porte n’est jamais appelée', async () => {
+  test('A6-6 base Supabase (maison de Jérôme) : une action part vers le webhook « actions » avec un ticket, exactement comme avant ; la porte n’est jamais appelée', async () => {
     const { a, appels, tickets } = monterPorte({ adresseBase: SUPA, repondre: () => ({ status: 200, corps: { ok: true } }) });
-    await a.appelerActionMetier('archiver', { facture_id: 'f1' });
-    await a.appelerActionMetier('desarchiver', { facture_id: 'f1' });
-    assert.deepEqual(appels.map((c) => c.url), [H('a'), H('a')]);
-    assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [{ facture_id: 'f1', action: 'archiver' }, { facture_id: 'f1', action: 'desarchiver' }]);
-    assert.deepEqual(appels.map((c) => c.init.headers.Authorization), ['Bearer ticket-essai', 'Bearer ticket-essai']);
-    assert.deepEqual(tickets, ['actions', 'actions']);
+    await a.appelerActionMetier('rouvrir', { facture_id: 'f1' });
+    assert.deepEqual(appels.map((c) => c.url), [H('a')]);
+    assert.deepEqual(appels.map((c) => JSON.parse(c.init.body)), [{ facture_id: 'f1', action: 'rouvrir' }]);
+    assert.deepEqual(appels.map((c) => c.init.headers.Authorization), ['Bearer ticket-essai']);
+    assert.deepEqual(tickets, ['actions']);
     assert.ok(estConnexionSupabase({ adresseBase: SUPA }));
     assert.ok(!estConnexionSupabase({ adresseBase: PORTE }));
     assert.ok(!estConnexionSupabase({ adresseBase: ['https', '://supabase.co.pirate.invalid'].join('') }));
@@ -484,24 +484,22 @@ describe('A6 archiver et désarchiver : la porte (Cloud SQL) ou le webhook (Supa
 
   test('A6-4 écran : le message traduit de la porte arrive TEL QUEL (avec son code) ; un 5xx garde le message général ; { ok: true } exigé pour un succès', async () => {
     const cas = [
-      [409, 'archivage_deja_fait', 'Cette facture est déjà archivée.'],
-      [409, 'archivage_facture_non_decidee', 'Une facture « à valider » ne s\'archive pas : accepte-la ou refuse-la d\'abord.'],
-      [409, 'facture_non_archivee', 'Cette facture n\'est pas archivée.'],
+      [409, 'deja_traitee', 'Cette facture a déjà été traitée.'],
       [404, 'facture_introuvable', 'Facture introuvable.'],
     ];
     for (const [status, code, message] of cas) {
       const { a } = monterPorte({ repondre: () => ({ status, corps: { code, message, details: null, hint: null } }) });
-      await assert.rejects(a.appelerActionMetier('archiver', { facture_id: 'f1' }), (e) => e instanceof ErreurAction && e.message === message && e.code === code, code);
+      await assert.rejects(a.appelerActionMetier('rouvrir', { facture_id: 'f1' }), (e) => e instanceof ErreurAction && e.message === message && e.code === code, code);
     }
     const { a: panne } = monterPorte({ repondre: () => ({ status: 500, corps: { code: 'erreur_base', message: 'texte qui ne doit pas sortir' } }) });
-    await assert.rejects(panne.appelerActionMetier('archiver', { facture_id: 'f1' }), (e) => e instanceof ErreurAction && e.message === 'La base a un souci, réessaie dans un instant.');
+    await assert.rejects(panne.appelerActionMetier('rouvrir', { facture_id: 'f1' }), (e) => e instanceof ErreurAction && e.message === 'La base a un souci, réessaie dans un instant.');
     for (const corps of [{}, { ok: false }, { ok: 'true' }, null, []]) {
       const { a } = monterPorte({ repondre: () => ({ status: 200, corps }) });
-      await assert.rejects(a.appelerActionMetier('desarchiver', { facture_id: 'f1' }), (e) => e instanceof ErreurAction && e.code === 'reponse_inattendue', JSON.stringify(corps));
+      await assert.rejects(a.appelerActionMetier('rouvrir', { facture_id: 'f1' }), (e) => e instanceof ErreurAction && e.code === 'reponse_inattendue', JSON.stringify(corps));
     }
     // Badge refusé par la porte (401/403) : « Reconnecte-toi ».
     const { a: refuse } = monterPorte({ repondre: () => ({ status: 403, corps: { code: 'acces_refuse', message: 'Accès à la base refusé.' } }) });
-    await assert.rejects(refuse.appelerActionMetier('archiver', { facture_id: 'f1' }), (e) => e instanceof ErreurAction && e.code === 'reconnexion');
+    await assert.rejects(refuse.appelerActionMetier('rouvrir', { facture_id: 'f1' }), (e) => e instanceof ErreurAction && e.code === 'reconnexion');
   });
 
 });

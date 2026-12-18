@@ -31,7 +31,8 @@ const F = '00000000-0000-4000-8000-000000000001';
 
 const RELATIONS = [{ relation: 'factures', colonne: 'id', type: 'uuid' }, { relation: 'factures', colonne: 'numero', type: 'text' }];
 const FONCTIONS = [
-  { nom: 'archiver_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  { nom: 'modifier_agence', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_champs', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'jsonb', 'text', 'uuid'] },
+  { nom: 'marquer_test_facture', ensemble: false, composite: false, vide: true, noms: ['p_facture_id', 'p_test', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'boolean', 'text', 'uuid'] },
   { nom: 'creer_chantier', ensemble: false, composite: false, vide: false, noms: ['p_nom', 'p_code', 'p_client', 'p_adresse', 'p_budget_ht', 'p_statut', 'p_date_debut', 'p_date_fin_prevue', 'p_qui', 'p_qui_id'], modes: [], types: ['text', 'text', 'text', 'text', 'numeric', 'text', 'date', 'date', 'text', 'uuid'] },
   { nom: 'basculer_favori_os', ensemble: false, composite: false, vide: true, noms: ['p_cle'], modes: [], types: ['text'] },
 ];
@@ -246,7 +247,7 @@ describe('EB4 la porte : le mode se demande par un EN-TÊTE, jamais par le corps
   test('EB4.3 le corps ne déclenche JAMAIS le mode : une clé a_blanc / aBlanc / essai_a_blanc dans la demande est une clé inconnue (400), rien n\'est ouvert', async () => {
     for (const cle of ['a_blanc', 'aBlanc', 'essai_a_blanc']) {
       const p = porte();
-      const r = await appeler(p, 'POST', '/action/archiver_facture', { entetes: nav('jerome'), corps: { facture_id: F, [cle]: true } });
+      const r = await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes: nav('jerome'), corps: { facture_id: F, [cle]: true } });
       assert.equal(r.statut, 400, cle);
       assert.equal(r.json().code, 'demande_invalide');
       assert.equal(p.base.ouvertures(), 0);
@@ -261,7 +262,7 @@ describe('EB4 la porte : le mode se demande par un EN-TÊTE, jamais par le corps
   test('EB4.5 en-tête présent avec une autre valeur que « true » : 400, RIEN n\'est fait (jamais « pour de vrai » à la place)', async () => {
     for (const v of ['1', 'oui', 'false', '', 'TRUE!', 'true,true']) {
       const p = porte();
-      const r = await appeler(p, 'POST', '/action/archiver_facture', { entetes: nav('jerome', { 'X-Porte-Essai-A-Blanc': v }), corps: { facture_id: F } });
+      const r = await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes: nav('jerome', { 'X-Porte-Essai-A-Blanc': v }), corps: { facture_id: F } });
       assert.equal(r.statut, 400, JSON.stringify(v));
       assert.equal(r.json().code, 'essai_a_blanc_invalide');
       assert.equal(p.base.ouvertures(), 0);
@@ -295,7 +296,7 @@ describe('EB4 la porte : le mode se demande par un EN-TÊTE, jamais par le corps
 describe('EB5 la porte : refus sans le champ du secret', () => {
   test('EB5 maison fermée (champ absent) + compte de Jérôme + en-tête : 403 essai_a_blanc_refuse sur chaque route ; aucune base ouverte, aucun service appelé, rien fait pour de vrai', async () => {
     const appels = [];
-    for (const [methode, url, corps] of [['POST', '/action/archiver_facture', { facture_id: F }], ['GET', '/rest/v1/factures?select=id', undefined], ['POST', '/rest/v1/rpc/basculer_favori_os', { p_cle: 'x' }], ['POST', '/storage/v1/object/sign/factures/a.pdf', { expiresIn: 60 }]]) {
+    for (const [methode, url, corps] of [['POST', '/action/demarquer_test_facture', { facture_id: F }], ['GET', '/rest/v1/factures?select=id', undefined], ['POST', '/rest/v1/rpc/basculer_favori_os', { p_cle: 'x' }], ['POST', '/storage/v1/object/sign/factures/a.pdf', { expiresIn: 60 }]]) {
       const p = porte({ config: CONFIG_FERMEE });
       const r = await appeler(p, methode, url, { entetes: nav('jerome', A_BLANC), corps });
       assert.equal(r.statut, 403, `${methode} ${url}`);
@@ -312,7 +313,7 @@ describe('EB5 la porte : refus sans le champ du secret', () => {
 describe('EB6 la porte : refus pour chaque identité interdite (maison OUVERTE)', () => {
   const tenter = async (entetes, attendu, code) => {
     const p = porte();
-    const r = await appeler(p, 'POST', '/action/archiver_facture', { entetes, corps: { facture_id: F } });
+    const r = await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes, corps: { facture_id: F } });
     assert.equal(r.statut, attendu, JSON.stringify(entetes));
     assert.equal(r.json().code, code);
     assert.equal(p.base.ouvertures(), 0, 'aucune base ouverte');
@@ -337,7 +338,7 @@ describe('EB6 la porte : refus pour chaque identité interdite (maison OUVERTE)'
   });
   test('EB6.5 liste des comptes vide dans la porte (défaut) : même Jérôme est refusé', async () => {
     const p = porte({ comptesEssaiABlanc: [] });
-    const r = await appeler(p, 'POST', '/action/archiver_facture', { entetes: nav('jerome', A_BLANC), corps: { facture_id: F } });
+    const r = await appeler(p, 'POST', '/action/demarquer_test_facture', { entetes: nav('jerome', A_BLANC), corps: { facture_id: F } });
     assert.equal(r.statut, 403);
     assert.equal(r.json().code, 'essai_a_blanc_refuse');
     assert.equal(p.base.ouvertures(), 0);
@@ -345,7 +346,7 @@ describe('EB6 la porte : refus pour chaque identité interdite (maison OUVERTE)'
   test('EB6.6 assistants : le service des Achats appelé comme par le serveur MCP avec aBlanc (les trois voies, même au nom de Jérôme) refuse 403 avant la base', async () => {
     for (const voie of VOIES_ACHATSBASE.filter((v) => v.startsWith('assistant'))) {
       const p = porte();
-      await assert.rejects(p.serviceAchats.executer({ voie, email: JEROME, aBlanc: true }, { action: 'archiver_facture', facture_id: F }), refuse('essai_a_blanc_refuse', 403), voie);
+      await assert.rejects(p.serviceAchats.executer({ voie, email: JEROME, aBlanc: true }, { action: 'modifier_agence', id: F, champs: { ville: 'Essai' } }), refuse('essai_a_blanc_refuse', 403), voie);
       assert.equal(p.base.ouvertures(), 0, voie);
     }
     assert.equal(VOIES_ACHATSBASE.filter((v) => v.startsWith('assistant')).length, 3);
@@ -353,11 +354,11 @@ describe('EB6 la porte : refus pour chaque identité interdite (maison OUVERTE)'
   test('EB6.7 service des Achats appelé directement : n8n, éditeur et lecteur d\'un client avec aBlanc → 403 avant la base ; maison fermée → 403 même pour Jérôme', async () => {
     for (const appelant of [{ voie: 'n8n' }, { voie: 'navigateur', email: 'lea@exemple.fr' }, { voie: 'navigateur', email: 'max@exemple.fr' }]) {
       const p = porte();
-      await assert.rejects(p.serviceAchats.executer({ ...appelant, aBlanc: true }, { action: 'archiver_facture', facture_id: F }), refuse('essai_a_blanc_refuse', 403), JSON.stringify(appelant));
+      await assert.rejects(p.serviceAchats.executer({ ...appelant, aBlanc: true }, { action: 'modifier_agence', id: F, champs: { ville: 'Essai' } }), refuse('essai_a_blanc_refuse', 403), JSON.stringify(appelant));
       assert.equal(p.base.ouvertures(), 0);
     }
     const p = porte({ config: CONFIG_FERMEE });
-    await assert.rejects(p.serviceAchats.executer({ voie: 'navigateur', email: JEROME, aBlanc: true }, { action: 'archiver_facture', facture_id: F }), refuse('essai_a_blanc_refuse', 403));
+    await assert.rejects(p.serviceAchats.executer({ voie: 'navigateur', email: JEROME, aBlanc: true }, { action: 'modifier_agence', id: F, champs: { ville: 'Essai' } }), refuse('essai_a_blanc_refuse', 403));
     assert.equal(p.base.ouvertures(), 0);
   });
 });
@@ -418,7 +419,7 @@ describe('EB7 les actions qui ne se font pas à blanc sont refusées, avec un me
     assert.equal(p.annuaire.length, 1);
   });
   test('EB7.5 un service sans liste `actionsABlanc` (ou dont la liste ne cite pas l\'action) n\'est jamais appelé à blanc', async () => {
-    for (const actionsABlanc of [undefined, [], ['archiver_facture'], 'creer_chantier']) {
+    for (const actionsABlanc of [undefined, [], ['demarquer_test_facture'], 'creer_chantier']) {
       const appels = [];
       const serviceAchats = { actions: ['creer_chantier'], actionsABlanc, executer: async (a) => { appels.push(a); return { ok: true, a_blanc: true }; } };
       const p = porte({ avecAchats: false, services: { serviceAchats } });

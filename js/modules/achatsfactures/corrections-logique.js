@@ -8,12 +8,16 @@ import { construireCsv } from './export-csv.js';
 export const PHRASE_BASE_PAS_A_JOUR = 'Pas encore possible avec cette base.';
 export const PHRASE_SOUCI = 'La base a un souci, réessaie dans un instant.';
 export const PHRASE_CHANGEE = 'Cette facture a changé : recharge la page.';
-export const PHRASE_ARCHIVEE_CORRECTION = 'Facture archivée. Désarchive-la d’abord.';
+const nomsDeChamps = (libelles) => { const noms = libelles.map((l) => `« ${l} »`); return noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms.at(-1)}` : noms[0]; };
 /** « Pour changer « Numéro », rouvre d’abord la facture. » (`libelles` : le ou les champs). */
 export function phraseRouvrir(...libelles) {
-  const noms = libelles.map((l) => `« ${l} »`);
-  return `Pour changer ${noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms.at(-1)}` : noms[0]}, rouvre d’abord la facture.`;
+  return `Pour changer ${nomsDeChamps(libelles)}, rouvre d’abord la facture.`;
 }
+/** Facture REJETÉE (18/12/2026, relecture Fable de la PR 1215) : on ne la « rouvre » pas (l'ancienne réouverture vide agence et chantier) : on annule d'abord le rejet. */
+export function phraseAnnulerRejet(...libelles) {
+  return `Pour changer ${nomsDeChamps(libelles)}, annule d’abord le rejet.`;
+}
+export const PHRASE_ANNULER_REJET_AJOUT = 'Pour ajouter une ligne, annule d’abord le rejet.';
 export const PHRASE_ROUVRIR_AJOUT = 'Pour ajouter une ligne, rouvre d’abord la facture.';
 // La base ne sait pas encore AJOUTER une ligne (la migration qui le fera n'existe pas) : le bouton est caché. À passer à `true` avec cette migration.
 const AJOUT_DE_LIGNE_INSTALLE = false;
@@ -211,7 +215,7 @@ export function phraseErreur(e, { ajout = false } = {}) {
   const c = e?.code;
   if (c === 'pas_installe') return ajout ? PHRASE_AJOUT_PAS_INSTALLE : PHRASE_PAS_INSTALLEE;
   if (c === 'non_disponible') return PHRASE_BASE_PAS_A_JOUR;
-  if (c === 'facture_archivee' || c === 'ligne_introuvable' || c === 'deja_traitee') return PHRASE_CHANGEE;
+  if (c === 'ligne_introuvable' || c === 'deja_traitee') return PHRASE_CHANGEE;
   if (['reseau', 'refus', 'reponse', 'reponse_inattendue', 'config', 'connexion', 'mode_test'].includes(c) || !c) return PHRASE_SOUCI;
   return e?.message || PHRASE_SOUCI;
 }

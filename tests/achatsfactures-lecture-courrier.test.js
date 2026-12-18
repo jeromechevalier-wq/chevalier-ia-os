@@ -27,8 +27,8 @@ describe('lecture d’une facture venue du Courrier', () => {
     const l = lecturePasFinie(courrier(), T0 + DELAI_LECTURE_DIFFEREE_MS)
     expect(l.etat).toBe('pas_lue'); expect(l.libelle).toBe('Pas lue'); expect(l.bulle).toMatch(/n’a pas abouti/); expect(l.bulle).toMatch(/à la main/)
   })
-  test('LC4 pas lue : facture décidée ou archivée avant d’être lue (le serveur ne lit plus une facture décidée), même tout de suite', () => {
-    for (const o of [{ statut: 'acceptee' }, { statut: 'refusee' }, { archivee_le: '2026-12-07T09:30:00Z' }]) {
+  test('LC4 pas lue : facture décidée avant d’être lue (le serveur ne lit plus une facture décidée), même tout de suite', () => {
+    for (const o of [{ statut: 'acceptee' }, { statut: 'refusee' }]) {
       const l = lecturePasFinie(courrier(o), T0 + MIN)
       expect(l.etat).toBe('pas_lue'); expect(l.bulle).toMatch(/décidée avant d’être lue/)
     }

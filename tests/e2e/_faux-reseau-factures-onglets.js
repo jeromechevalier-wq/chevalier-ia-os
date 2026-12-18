@@ -267,6 +267,8 @@ export async function poserFauxReseau(page, options = {}) {
         const id = (u.searchParams.get('facture_id') ?? '').replace(/^eq\./, '');
         const f = faux.factures.find((x) => x.id === id);
         if (!f) return liste([]);
+        if (faux.affectationDe?.[id] === 'panne') return rep({ message: 'panne' }, 500);
+        if (faux.affectationDe?.[id]) return liste(faux.affectationDe[id]);
         const rien = { facture_id: id, ou: 'a_choisir', chantier_id: null, ou_vient_de: 'rien', ou_ordre: null, partage_a_revoir: false };
         return liste(id === 'a1' ? lignesA1.map((l) => ({ ...rien, rangee: 'ligne', ligne_id: `a1-p${l.position}`, position: l.position, montant_ht: l.montant_ht, quantite: l.quantite, part_quantite: l.quantite, part_montant_ht: l.montant_ht }))
           : [{ ...rien, rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: f.montant_ht, quantite: null, part_quantite: null, part_montant_ht: f.montant_ht }]);

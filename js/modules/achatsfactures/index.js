@@ -23,7 +23,7 @@ export function arreter() {
   E.charges()?.arreterEcrans(); // l'écran monté ; rien à arrêter si aucun écran n'a été ouvert
 }
 
-/** Compteur du menu par métiers (A21) : factures à examiner (« à valider », non archivées), ou null (lecture incomplète). Une erreur de lecture est levée (la coque n'affiche rien). */
+/** Compteur du menu par métiers (A21) : factures à examiner (« à valider »), ou null (lecture incomplète). Une erreur de lecture est levée (la coque n'affiche rien). */
 export async function lireCompteurMenu(cle) {
   if (cle !== CLE_COMPTEUR_FACTURES) return null;
   return lireAExaminerPartage(async () => {

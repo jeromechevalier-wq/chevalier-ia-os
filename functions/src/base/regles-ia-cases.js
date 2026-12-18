@@ -32,7 +32,7 @@ export const MESSAGES_CASES = Object.freeze({
   facture_introuvable: 'Facture introuvable.',
   facture_deja_decidee: 'Cette facture est déjà décidée : rouvre-la pour changer ses cases.',
   facture_rejetee: 'Cette facture est rejetée : ses cases ne se changent plus.',
-  facture_archivee: 'La facture est archivée, sors-la d\'abord des archives.',
+  facture_archivee: 'La facture est encore marquée archivée (ancien archivage) : la mise à jour de la base n\'est pas faite.',
   agence_par_acceptation: 'L\'agence se choisit en acceptant la facture.',
   case_non_attendue: 'Cette case n\'est pas attendue pour cette facture.',
   valeur_invalide: 'Cette valeur n\'existe pas pour cette case.',

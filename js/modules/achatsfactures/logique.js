@@ -1,5 +1,5 @@
 // Logique PURE de l'écran « Factures » du module Achats (25/11/2026, PR 8a) : formats, recherche, filtres, tri, regroupement par statut, compteurs, totaux, pastilles de carte,
-// vues, archivage (textes). Aucun import, aucun réseau, aucun écran : tout est testé dans tests/achatsfactures-logique.test.js.
+// vues. Aucun import, aucun réseau, aucun écran : tout est testé dans tests/achatsfactures-logique.test.js.
 
 // ---------------------------------------------------------------- factures de test (A64, 30/11/2026)
 // Mêmes mots et même règle que le filtre « Tests » des fiches du mode test (js/modules/crm/logique.js) : recopiés, car un module Achats n'importe aucun autre module
@@ -12,7 +12,7 @@ export const OPTIONS_FILTRE_TESTS = Object.freeze([
 ]);
 export const testsCorrespond = (mode, f) => (mode === 'exclure' ? !estTest(f) : mode === 'seulement' ? estTest(f) : true);
 export const libelleFiltreTests = (mode) => OPTIONS_FILTRE_TESTS.find((o) => o.valeur === mode)?.libelle ?? '';
-// Recopiée de la logique de l'appli d'origine (liste-factures, factures, archivage, types) : les règles et les messages ne changent pas.
+// Recopiée de la logique de l'appli d'origine (liste-factures, factures, types) : les règles et les messages ne changent pas.
 
 // ---------------------------------------------------------------- formats
 
@@ -39,7 +39,7 @@ export const BULLES_FACTURE = Object.freeze({
 // Une pièce triée « Facture » dans Courrier est d'abord rangée VIDE (scan `courriel:courrier`, extraction_erreur « lecture non branchée »), puis lue par l'IA côté serveur (quelques minutes ;
 // la routine passe toutes les 2 minutes). Le même chemin sert à « + Facture » par notre moteur. Tant que la lecture n'a rien rendu, la vue `factures` montre ce scan d'origine : c'est lui qui porte la marque ci-dessous. Dès que la
 // lecture écrit son scan `lecture:courrier` (lu ou en erreur), il devient le scan affiché et la marque disparaît : l'écran n'a RIEN à lire de plus et rien ne change pour une facture
-// lue ou ajoutée par un autre chemin. « En cours » ne dure jamais pour toujours : après DELAI_LECTURE_DIFFEREE_MS, ou si la facture est déjà décidée ou archivée (le serveur ne lit plus
+// lue ou ajoutée par un autre chemin. « En cours » ne dure jamais pour toujours : après DELAI_LECTURE_DIFFEREE_MS, ou si la facture est déjà décidée (le serveur ne lit plus
 // une facture décidée), l'écran dit « Pas lue ».
 export const MARQUE_LECTURE_DIFFEREE = 'lecture non branchée';
 /** 8 h : le serveur essaie au plus 3 fois (attentes de 8 minutes, 1 heure puis 6 heures), puis écrit un scan en erreur. NON MESURÉ avec le vrai service. */
@@ -62,7 +62,7 @@ export const TEXTES_LECTURE_DIFFEREE = Object.freeze({
 export const texteLimiteDuJour = (limite) => `En attente : la limite du jour est atteinte (${limite} factures lues par l’IA). Sa lecture reprend toute seule demain.`;
 export const texteBandeauLimite = (limite, nombre) => `Limite du jour atteinte (${limite} factures lues par l’IA) : ${nombre > 1 ? `${nombre} factures attendent, leur lecture reprend` : '1 facture attend, sa lecture reprend'} toute seule demain.`;
 
-const attendSaLecture = (f) => f?.extraction_erreur === MARQUE_LECTURE_DIFFEREE && f.statut === 'a_valider' && !f.archivee_le;
+const attendSaLecture = (f) => f?.extraction_erreur === MARQUE_LECTURE_DIFFEREE && f.statut === 'a_valider';
 
 /**
  * Dit pourquoi des factures attendent : demande au serveur (`actions.etatLecture`) SEULEMENT s'il y en a, et pose `lecture_attente` sur elles ({ limite } si la limite du jour est atteinte,
@@ -92,7 +92,7 @@ export async function marquerAttenteLecture(liste, actions) {
 export function lecturePasFinie(f, maintenant = Date.now()) {
   if (!f || f.extraction_erreur !== MARQUE_LECTURE_DIFFEREE) return null;
   const T = TEXTES_LECTURE_DIFFEREE;
-  const decidee = f.statut !== 'a_valider' || !!f.archivee_le;
+  const decidee = f.statut !== 'a_valider';
   const attente = decidee ? null : f.lecture_attente;
   if (attente && attente.limite !== null) { const t = texteLimiteDuJour(attente.limite); return { etat: 'en_attente', libelle: T.enAttente, bulle: t, phrase: t }; }
   const arrivee = Date.parse(f.created_at ?? '');
@@ -106,7 +106,7 @@ export function lecturePasFinie(f, maintenant = Date.now()) {
 
 // ---------------------------------------------------------------- document qui n'est pas une facture (14/12/2026, A13)
 
-/** Textes du cas « ce document ne semble pas être une facture » : une seule ligne grise, jamais une alerte rouge ou orange. L'humain a le dernier mot (accepter, refuser, archiver restent possibles). */
+/** Textes du cas « ce document ne semble pas être une facture » : une seule ligne grise, jamais une alerte rouge ou orange. L'humain a le dernier mot (accepter, refuser restent possibles). */
 export const TEXTES_NON_FACTURE = Object.freeze({
   libelle: 'Document',
   phrase: 'Ce document ne semble pas être une facture (relevé, devis, bon de livraison…)',
@@ -185,7 +185,7 @@ const sansEspaces = (t) => normaliser(t).replace(/\s+/g, ' ').trim();
 export const nomLuDifferent = (f) => (f.fiche_fournisseur?.nom && f.fournisseur?.trim() && sansEspaces(f.fournisseur) !== sansEspaces(f.fiche_fournisseur.nom) ? f.fournisseur.trim() : null);
 /** Nom du fournisseur dans le filtre « Fournisseur » (A38, 29/11/2026) : celui de sa FICHE (deux orthographes d'un même fournisseur = une seule ligne), le même que dans la liste ; sans fiche, le nom lu. */
 export const nomFiltreFournisseur = (f) => nomFournisseurAffiche(f);
-/** Le nom cité par les confirmations d'archivage : celui qui est affiché, ou '' quand il n'y en a aucun. */
+/** Le nom cité par les confirmations : celui qui est affiché, ou '' quand il n'y en a aucun. */
 export const nomAConfirmer = (f) => (nomFournisseurAffiche(f) === SANS_FOURNISSEUR ? '' : nomFournisseurAffiche(f));
 export const nomChantier = (f) => f.chantiers?.nom?.trim() || SANS_CHANTIER;
 
@@ -451,26 +451,16 @@ export function pastillesCarte(f) {
   return p;
 }
 
-// ---------------------------------------------------------------- archivage et vues
+// ---------------------------------------------------------------- vues
+// 18/12/2026 : l'archivage d'une facture n'existe plus (ni bouton, ni vue « Archives », ni filtre) ; les colonnes archivee_le et archivee_par restent en base, vides, et plus rien ne les lit.
 
-export const estArchivee = (f) => !!f.archivee_le;
-
-/** Vue « Kanban » et « Liste » : seulement les factures NON archivées ; vue « Archives » : seulement les archivées. */
-export const selonVue = (factures, archives) => factures.filter((f) => estArchivee(f) === archives);
-
-/** Bouton d'archivage d'une facture : jamais pour une facture « à valider » (on n'archive que ce qui est décidé) ; « Désarchiver » si elle l'est déjà. */
-export function actionArchivage(f) {
-  if (f.statut === 'a_valider') return null;
-  return estArchivee(f) ? 'desarchiver' : 'archiver';
-}
-
-export const VUES = Object.freeze([['kanban', 'Kanban', 'square-kanban'], ['liste', 'Liste', 'list'], ['archives', 'Archives', 'archive']]);
-/** Relit la vue mémorisée : seuls Kanban et Liste se retiennent (Archives n'est jamais la vue par défaut) ; tout le reste redonne le Kanban. */
+export const VUES = Object.freeze([['kanban', 'Kanban', 'square-kanban'], ['liste', 'Liste', 'list']]);
+/** Relit la vue mémorisée : seuls Kanban et Liste se retiennent ; tout le reste (dont l'ancienne vue « archives ») redonne le Kanban. */
 export const lireVue = (texte) => (texte === 'liste' ? 'liste' : 'kanban');
 
-/** « 13 factures », « 2 factures archivées » ; avec un filtre qui en cache : « 2 sur 13 factures ». `total` = factures de la vue, `visibles` = après filtres. */
-export function texteCompteur(total, visibles, archives, filtre) {
-  const t = `${total} facture${total > 1 ? 's' : ''}${archives ? ` archivée${total > 1 ? 's' : ''}` : ''}`;
+/** « 13 factures » ; avec un filtre qui en cache : « 2 sur 13 factures ». `total` = factures de la vue, `visibles` = après filtres. */
+export function texteCompteur(total, visibles, filtre) {
+  const t = `${total} facture${total > 1 ? 's' : ''}`;
   return filtre ? `${visibles} sur ${t}` : t;
 }
 
@@ -478,31 +468,6 @@ export const DUREE_ANNULATION = 8000;
 export const DUREE_MESSAGE = 4000;
 export const MESSAGE_ERREUR_PAR_DEFAUT = 'Une erreur est survenue, réessaie dans un instant.';
 export const MESSAGE_REMIS = 'Remis en place';
-
-export const textesArchivage = (nom) => ({
-  titre: 'Archiver cette facture ?',
-  message: `${nom ? `« ${nom} » ira` : 'Elle ira'} dans les archives. Tu pourras la désarchiver quand tu veux.`,
-  libelleOk: 'Archiver',
-  fait: 'Facture archivée',
-  desarchive: 'Facture désarchivée',
-});
-
-const messageDe = (e) => (e instanceof Error && e.message ? e.message : MESSAGE_ERREUR_PAR_DEFAUT);
-
-/** Archive (après la confirmation, faite par l'écran). Le message du serveur est renvoyé tel quel en cas de refus. L'écran est relu dans tous les cas. */
-export async function archiverPuisRelire(faire, relire) {
-  let res = { ok: true, annulable: true };
-  try { await faire(); } catch (e) { res = { ok: false, message: messageDe(e) }; }
-  await relire();
-  return res;
-}
-
-/** « Annuler » pendant les 8 secondes : remet la facture telle qu'elle était (désarchivage existant). */
-export async function annulerArchivage(defaire, relire) {
-  try { await defaire(); } catch (e) { return { ok: false, message: `Impossible d’annuler : ${messageDe(e)}` }; }
-  await relire();
-  return { ok: true };
-}
 
 /** Message d'état de la liste quand elle est incomplète ou que les analyses n'ont pas pu être lues (dit à l'écran, jamais en silence). */
 export const MESSAGE_LISTE_INCOMPLETE = 'Liste incomplète : les totaux et la recherche ne portent pas sur toutes les factures.';
@@ -555,7 +520,7 @@ export const COLONNES_ORIGINES_IBAN = ['id', 'statut'];
 // ——— venues de donnees-examiner.js (page d'une facture)
 export const COLONNES_FACTURE_EXAMINER = ['id', 'chantier_id', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'statut', 'motif_refus', 'date_decision', 'decide_par',
   'fichier_path', 'created_at', 'extraction', 'extraction_erreur', 'alertes_a_la_decision', 'acceptee_malgre_alerte', 'motif_acceptation', 'fournisseur_siren', 'numero_normalise',
-  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht', 'archivee_le', 'archivee_par'];
+  'iban_normalise', 'etablissement_id', 'type_document', 'lignes_etat', 'lignes_somme_ht'];
 export const COLONNES_LIEES = ['id', 'statut', 'numero', 'numero_normalise', 'montant_ttc', 'montant_ht', 'type_document', 'date_facture', 'fournisseur', 'fournisseur_siren', 'iban_normalise', 'etablissement_id', 'date_decision'];
 export const COLONNES_CHANTIERS_EXAMINER = ['id', 'nom', 'client', 'adresse', 'statut', 'code', 'archive'];
 /** Le nom du chantier d'une facture (jointure refaite par l'écran). */
