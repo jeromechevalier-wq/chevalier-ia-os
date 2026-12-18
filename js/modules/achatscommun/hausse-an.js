@@ -51,7 +51,7 @@ export function moisCouverts(plusAncien, periode, aujourdhui) {
 }
 
 /** La quantité d'un an d'un article : celle de la négociation si la base la donne, sinon la quantité achetée sur la période (v_hausses_cartes, tout article) ramenée à un an. */
-function quantiteAn(id, nego, details) {
+export function quantiteAn(id, nego, details) {
   let q = nombre(nego?.quantite_an);
   if (q === null) {
     if (!details.quantites || !details.moisCouverts) return { raison: RAISONS_MONTANT.quantiteNonLue };

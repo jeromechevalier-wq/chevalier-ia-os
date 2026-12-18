@@ -44,7 +44,7 @@ export const TEXTES_SIMPLE = Object.freeze({
   detail: 'détail',
   noteQuestion: 'Qu’est-ce qu’il t’a dit ?',
   prixQuestion: 'Il t’a donné un prix ?',
-  aidePrix: 'Pas de prix : laisse vide, la négociation continue. Un prix plus cher qu’avant est accepté.',
+  aidePrix: 'Pas de prix : laisse vide, la négociation continue.',
   enregistrer: 'Enregistrer',
   enregistrement: 'Enregistrement…',
   raisonVide: 'Écris ce qu’il t’a dit ou un prix.',
@@ -149,12 +149,28 @@ export function lignesEnCours({ modele, lignes, discussions, details, evenements
   return [...relancer, ...rangs.filter((x) => x.aRelancer !== true)];
 }
 
+/** Le montant d'une hausse arrondi au centime (« 49,99 » reste petit, « 50 » est gros) ; null quand il n'est pas calculable. */
+const montantPerdu = (l) => (l?.perdu?.montant !== undefined && l.perdu.montant !== null ? Math.round(l.perdu.montant * 100) / 100 : null);
+/**
+ * NG3 : trie les hausses à décider par « Perdu / an » décroissant (les plus grosses en haut), à égalité par nom (ordre alphabétique français) ; une hausse SANS montant calculable vient en bas,
+ * triée par nom. Chaque ligne porte `perdu` : { montant } ou { raison }. Rend une NOUVELLE liste.
+ */
+export function trierParPerdu(lignes) {
+  return [...(lignes ?? [])].sort((x, y) => {
+    const mx = montantPerdu(x), my = montantPerdu(y);
+    if (mx !== null && my !== null) return my - mx || String(x.nom).localeCompare(String(y.nom), 'fr');
+    if (mx !== null) return -1;
+    if (my !== null) return 1;
+    return String(x.nom).localeCompare(String(y.nom), 'fr');
+  });
+}
+
 /**
  * Les « nouvelles hausses » : les articles « à décider » du fournisseur (statuts de la liste des fournisseurs), chacun avec sa ligne de v_hausses_etat (`hausseEtat`, Map article → ligne).
  * « obtenu 28,00 € → facturé 30,00 € » quand une négociation terminée avait donné un prix (étape 8 du dessin) ; sinon « ancien → nouveau » (premier prix de la période si plusieurs
  * dates d'achat). Sans la ligne de v_hausses_etat, les boutons sont grisés (rien à envoyer) : `etat` null.
  */
-export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, articles } = {}) {
+export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, articles, perduDe = null } = {}) {
   const unites = new Map((articles ?? []).filter((a) => a?.id).map((a) => [String(a.id), texte(a.unite)]));
   const ids = (statuts?.a_decider ?? []).map((a) => String(a.id));
   const obtenus = new Map();
@@ -168,7 +184,7 @@ export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, arti
     const avant = obtenus.get(cle);
     if (!avant || String(l.saisi_le ?? '') > String(avant.saisi_le ?? '')) obtenus.set(cle, l);
   }
-  return ids.map((id) => {
+  return trierParPerdu(ids.map((id) => {
     const etat = hausseEtat?.get?.(id) ?? null;
     const fin = obtenus.get(id) ?? null;
     const premier = nombre(etat?.prix_premier);
@@ -178,10 +194,12 @@ export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, arti
       articleId: id, nom, etat, unite: fin?.unite_prix ?? unites.get(id) ?? null,
       obtenu: fin ? nombre(fin.prix_obtenu) : null,
       ancien: fin ? null : (premier !== null && Number(etat?.nb_dates) >= 2 ? premier : null), nouveau,
+      // NG3 : « Perdu / an » de l'article, { montant } ou { raison } (calculé par hausse-an.js et donné par la vue : ce fichier ne calcule rien).
+      perdu: perduDe ? perduDe(id) : { raison: null },
       // La même règle que la carte de Prix en hausse (remplaceNegociation) : une ancienne négociation terminée (accord ou refusée) est remplacée après confirmation.
       remplace: remplaceNegociation(etat, terminees.has(id) ? { etat_discussion: etatDepuisNegociation(terminees.get(id)) } : null),
     };
-  }).sort((a, b) => a.nom.localeCompare(b.nom, 'fr'));
+  }));
 }
 
 /** Le nom des articles d'un fournisseur par identifiant (v_negociations), pour nommer une « nouvelle hausse » qui n'a pas de négociation. */
