@@ -179,7 +179,7 @@ begin
     execute format('revoke all on function %s from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture', f.sig);
     if f.proname like 'liste\_previsionnel\_%' then
       execute format('grant execute on function %s to porte, robot_reflets', f.sig);
-    elsif f.proname = 'previsionnel_noter_reperes' then
+    elsif f.proname in ('previsionnel_noter_reperes', 'previsionnel_reperes_archivage_seul') then
       execute format('grant execute on function %s to porte', f.sig);
     end if;
   end loop;
