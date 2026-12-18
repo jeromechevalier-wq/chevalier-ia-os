@@ -10,7 +10,7 @@ import { creerAccesBase, refusEssaiABlancImpossible } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
-import { construireTableau, MoisHorsPlage, moisValide, VUES } from './tresorerie-onglets.js';
+import { construireTableau, MoisHorsPlage, moisValide, VUES, vueCanonique } from './tresorerie-onglets.js';
 import { ECRITURES as ECRITURES_DE_BASE, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
 import { ECRITURES_REPRISE, LECTURES_REPRISE, ACTIONS_REPRISE } from './tresorerie-reprise-porte.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
@@ -627,8 +627,9 @@ const LECTURES = Object.freeze({
     cles: ['mois', 'vue'],
     valider(d) {
       if (d.mois !== undefined && d.mois !== null && !moisValide(d.mois)) throw new DemandeInvalide();
-      if (d.vue !== undefined && d.vue !== null && !VUES.includes(d.vue)) throw new DemandeInvalide();
-      return { mois: d.mois ?? null, vue: d.vue ?? 'mois' };
+      const vue = vueCanonique(d.vue);
+      if (vue !== undefined && vue !== null && !VUES.includes(vue)) throw new DemandeInvalide();
+      return { mois: d.mois ?? null, vue: vue ?? 'mois' };
     },
     async lire(cx) {
       const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;

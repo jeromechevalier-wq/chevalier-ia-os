@@ -61,7 +61,7 @@ describe('T-PR9.L1 « En retard » = la vue de l\'écran', () => {
 describe('T-PR9.L2 chaque ligne dans UNE seule rubrique', () => {
   test('T-PR9.L2 aucun doublon ; délégation et réglées absentes des rubriques ; l\'ordre des rubriques est fixe', () => {
     const c = contenu();
-    assert.deepEqual(c.rubriques.map((r) => r.id), ['en_retard', 'a_encaisser_en_retard', 'a_payer', 'a_recevoir', 'sans_date']);
+    assert.deepEqual(c.rubriques.map((r) => r.id), ['a_encaisser_en_retard', 'en_retard', 'a_payer', 'a_recevoir', 'lettres', 'sans_date']);
     const numeros = c.rubriques.flatMap((r) => r.lignes.map((l) => l.numero)).filter(Boolean);
     assert.equal(new Set(numeros).size, numeros.length);
     assert.ok(!numeros.includes('FA-303') && !numeros.includes('FA-404') && !numeros.includes('FA-505'));
@@ -71,11 +71,12 @@ describe('T-PR9.L2 chaque ligne dans UNE seule rubrique', () => {
     assert.deepEqual(ou([L({ numero: 'LC-1', moyen: 'traite', date_echeance: dans(5) })], 'LC-1'), ['a_payer']);
     assert.deepEqual(ou([L({ numero: 'V-1', moyen: 'virement', date_echeance: dans(5) })], 'V-1'), ['a_payer']);
   });
-  test('T-PR9.L2 une délégation sans date n\'est ni dans « Date à compléter » ni comptée deux fois : elle n\'a que sa ligne', () => {
+  test('T-PR9.L2 une délégation sans date est dans « Sans date » comme dans la barre (nombre compris), et dans la phrase Délégation', () => {
     const lignes = [ligne({ numero: 'D-1', delegation: true, date_echeance: null, date_saisie: null }), ligne({ numero: 'S-1', date_echeance: null, date_saisie: null, montant_signe: -2000 })];
     const c = construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
-    assert.deepEqual(rub(c, 'sans_date').lignes.map((l) => l.numero), ['S-1']);
-    assert.equal(rub(c, 'sans_date').nb, 1);
+    assert.deepEqual(rub(c, 'sans_date').lignes.map((l) => l.numero).sort(), ['D-1', 'S-1']);
+    assert.equal(rub(c, 'sans_date').nb, 2);
+    assert.equal(rub(c, 'sans_date').total, 2000, 'le montant ne compte que la part à payer (hors délégation)');
     assert.equal(c.delegation.nb, 1);
   });
   test('T-PR9.L2 le total Délégation de l\'e-mail est NET : un avoir en délégation se retire (même règle que l\'écran, 16/12/2026)', () => {
@@ -102,10 +103,10 @@ describe('T-PR9.L3 les bornes (aujourd\'hui, +7, +8, +21, +22 jours, sans date)'
   test('T-PR9.L3 à payer : aujourd\'hui et +7 dedans, +8 dehors (lettres de change comprises : même seuil que la barre) ; sans date à part', () => {
     const lignes = [
       L({ numero: 'J0', date_echeance: dans(0) }), L({ numero: 'J7', date_echeance: dans(7) }), L({ numero: 'J8', date_echeance: dans(8) }),
-      L({ numero: 'T7', moyen: 'traite', date_echeance: dans(7) }), L({ numero: 'T8', moyen: 'traite', date_echeance: dans(8) }), L({ numero: 'T21', moyen: 'traite', date_echeance: dans(21) }),
+      L({ numero: 'T7', moyen: 'traite', date_echeance: dans(7) }), L({ numero: 'T8', moyen: 'traite', date_echeance: dans(8) }), L({ numero: 'T21', moyen: 'traite', date_echeance: dans(21) }), L({ numero: 'T30', moyen: 'traite', date_echeance: dans(30) }), L({ numero: 'T31', moyen: 'traite', date_echeance: dans(31) }),
       ligne({ numero: 'SD', date_echeance: null, date_saisie: null }),
     ];
-    for (const [n, attendu] of [['J0', ['a_payer']], ['J7', ['a_payer']], ['J8', []], ['T7', ['a_payer']], ['T8', []], ['T21', []], ['SD', ['sans_date']]]) assert.deepEqual(ou(lignes, n), attendu, n);
+    for (const [n, attendu] of [['J0', ['a_payer']], ['J7', ['a_payer']], ['J8', []], ['T7', ['a_payer']], ['T8', ['lettres']], ['T21', ['lettres']], ['T30', ['lettres']], ['T31', []], ['SD', ['sans_date']]]) assert.deepEqual(ou(lignes, n), attendu, n);
   });
   test('T-PR9.L3 à encaisser : +7 dedans, +8 dehors ; un retard est dans « À encaisser en retard » (comme la barre), jamais dans « À encaisser d\'ici 7 jours »', () => {
     const lignes = [L({ numero: 'R1', sens: 'client', montant_signe: 1000, date_echeance: dans(7) }), L({ numero: 'R2', sens: 'client', montant_signe: 1000, date_echeance: dans(8) }), L({ numero: 'R3', sens: 'client', montant_signe: 1000, date_echeance: dans(-30) })];
@@ -113,13 +114,15 @@ describe('T-PR9.L3 les bornes (aujourd\'hui, +7, +8, +21, +22 jours, sans date)'
   });
 });
 
-describe('T-PR9.L4 « Date à compléter » = la vue sans_date de l\'écran (moins les délégations)', () => {
-  test('T-PR9.L4 les lignes de la vue, les totaux à payer et à recevoir séparés', () => {
+const c0 = (lignes) => construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' }).texte;
+describe('T-PR9.L4 « Sans date » = la vue sans_date de l\'écran (délégations comprises)', () => {
+  test('T-PR9.L4 les lignes de la vue, le nombre et un seul montant « dont à payer »', () => {
     const lignes = [ligne({ numero: 'A', date_echeance: null, date_saisie: null, montant_signe: -3000 }), ligne({ numero: 'B', sens: 'client', date_echeance: null, date_saisie: null, montant_signe: 4000 })];
     const e = construireTableau(lignes, { aujourdhui: AUJOURDHUI, vue: 'sans_date' });
     const r = rub(construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' }), 'sans_date');
     assert.equal(r.nb, e.boutons.sans_date.nb);
-    assert.deepEqual(r.totaux, { a_payer: e.totaux.a_payer, a_recevoir: e.totaux.a_recevoir });
+    assert.equal(r.total, e.vues.sans_date.total);
+    assert.match(c0(lignes), /Sans date : 2 factures, dont à payer 30,00/);
   });
 });
 
@@ -142,7 +145,7 @@ describe('T-PR9.L6 rubrique vide', () => {
   test('T-PR9.L6 chaque rubrique vide dit « Rien… » ; l\'e-mail existe sans aucune ligne', () => {
     const c = construireCourriel({ lignes: [], prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
     assert.ok(c.rubriques.every((r) => r.nb === 0 && r.lignes.length === 0 && r.vide));
-    assert.match(c.texte, /Rien en retard/); assert.match(c.texte, /Rien à payer dans les 7 jours/);
+    assert.match(c.texte, /Rien à payer en retard/); assert.match(c.texte, /Rien à payer sous 7 jours/);
     assert.equal(c.objet, OBJET_COURRIEL);
   });
 });
@@ -153,7 +156,7 @@ describe('T-PR9.L7 montant absent', () => {
     const r = rub(c, 'sans_date');
     assert.equal(r.lignes[0].montant, null);
     assert.match(c.texte, new RegExp(TEXTE_MONTANT_ABSENT));
-    assert.equal(r.totaux.a_payer + r.totaux.a_recevoir, 0);
+    assert.equal(r.total, 0);
   });
 });
 
@@ -210,25 +213,47 @@ describe('T-PR9.L5 barre et e-mail du lundi : les MÊMES nombres sur les mêmes 
     L({ numero: 'PM', montant_signe: null, date_echeance: dans(3) }),
     L({ numero: 'D', delegation: true, date_echeance: dans(2) }),
     L({ numero: 'SD', date_echeance: null, date_saisie: null }),
+    L({ numero: 'SDP', ligne_id: 'lsdp', echeance_id: 'esdp1', rang: 1, nb_parts: 2, montant_signe: -4000, date_echeance: null, date_saisie: null }), L({ numero: 'SDP', ligne_id: 'lsdp', echeance_id: 'esdp2', rang: 2, nb_parts: 2, montant_signe: -6000, date_echeance: null, date_saisie: null }),
+    L({ numero: 'DSD', delegation: true, date_echeance: null, date_saisie: null }),
+    L({ numero: 'LP5', moyen: 'traite', montant_signe: -9000, date_echeance: dans(5) }), L({ numero: 'LR5', moyen: 'traite', sens: 'client', montant_signe: 8000, date_echeance: dans(5) }),
+    L({ numero: 'LP15', moyen: 'traite', montant_signe: -15000, date_echeance: dans(15) }), L({ numero: 'LR15', moyen: 'traite', sens: 'client', montant_signe: 16000, date_echeance: dans(15) }),
+    L({ numero: 'LP29', ligne_id: 'llp29', echeance_id: 'elp29a', rang: 1, nb_parts: 2, moyen: 'traite', montant_signe: -3000, date_echeance: dans(29) }), L({ numero: 'LP29', ligne_id: 'llp29', echeance_id: 'elp29b', rang: 2, nb_parts: 2, moyen: 'traite', montant_signe: -4000, date_echeance: dans(29) }),
+    L({ numero: 'LR31', moyen: 'traite', sens: 'client', montant_signe: 5000, date_echeance: dans(31) }), L({ numero: 'LP-3', moyen: 'traite', montant_signe: -2000, date_echeance: dans(-3) }),
     L({ numero: 'RG', date_echeance: dans(1), regle_le: dans(0) }),
   ];
   test('T-PR9.L5 les 4 rubriques ont, vue par vue, le même nombre et le même total que la barre', () => {
     const lignes = jeu();
     const c = construireCourriel({ lignes, prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
     const { vues } = construireTableau(lignes, { aujourdhui: AUJOURDHUI, vue: 'mois' });
-    for (const [rubrique, vue] of [['en_retard', 'en_retard'], ['a_encaisser_en_retard', 'a_encaisser_en_retard'], ['a_payer', 'a_payer_7j'], ['a_recevoir', 'a_encaisser_7j']]) {
+    for (const [rubrique, vue] of [['en_retard', 'en_retard'], ['sans_date', 'sans_date'], ['lettres', 'lettres_30j'], ['a_encaisser_en_retard', 'a_encaisser_en_retard'], ['a_payer', 'a_payer_7j'], ['a_recevoir', 'a_encaisser_7j']]) {
       assert.deepEqual({ nb: rub(c, rubrique).nb, total: rub(c, rubrique).total }, { nb: vues[vue].nb, total: vues[vue].total }, `${rubrique} = ${vue}`);
       const deLaVue = construireTableau(lignes, { aujourdhui: AUJOURDHUI, vue }).lignes.map((x) => x.numero).sort();
       assert.deepEqual(rub(c, rubrique).lignes.map((x) => x.numero).sort(), deLaVue, `${rubrique} : mêmes lignes que la vue ${vue}`);
     }
-    assert.ok(vues.a_payer_7j.nb >= 4 && vues.a_encaisser_7j.nb === 2 && vues.a_encaisser_en_retard.nb === 2, JSON.stringify([vues.a_payer_7j.nb, vues.a_encaisser_7j.nb, vues.a_encaisser_en_retard.nb]));
+    assert.ok(vues.a_payer_7j.nb >= 4 && vues.a_encaisser_7j.nb === 3 && vues.a_encaisser_en_retard.nb === 2, JSON.stringify([vues.a_payer_7j.nb, vues.a_encaisser_7j.nb, vues.a_encaisser_en_retard.nb]));
+    // Lettres de change : 8 à 30 jours, deux sens ; à 5 jours dans « sous 7 jours » (avec le mot), à 31 jours dehors, en retard dans « en retard », une facture en 2 parts = 1.
+    assert.deepEqual(rub(c, 'lettres').lignes.map((x) => x.numero).sort(), ['LC8', 'LC20', 'LP15', 'LP29', 'LP29', 'LR15'].sort(), 'lettres 8 à 30 jours');
+    assert.equal(vues.lettres_30j.nb, 5, 'LP29 en 2 parts = 1 facture');
+    assert.deepEqual(rub(c, 'lettres').lignes.filter((x) => ['LR15'].includes(x.numero)).map((x) => x.cote), ['recevoir']);
+    assert.match(c.texte, /LR15, prévue le \d\d\/\d\d \(à encaisser\)/);
+    assert.match(c.texte, /LP5, prévue le \d\d\/\d\d \(lettre de change\)/);
+    assert.match(c.texte, /LR5, prévue le \d\d\/\d\d \(à encaisser\)/);
   });
-  test('T-PR9.L5 une seule règle écrite une fois : changer le seuil JOURS_PROCHE déplace la barre ET l\'e-mail ensemble (appartenances lues par construireProchaines)', () => {
+  test('T-PR9.L5 l\'e-mail lit les appartenances de la barre : mêmes nombres de lignes, vue par vue', () => {
     const lignes = jeu();
     const p = construireProchaines(lignes, { aujourdhui: AUJOURDHUI });
     const tableau = construireTableau(lignes, { aujourdhui: AUJOURDHUI, vue: 'mois' });
     assert.equal(p.a_payer.length, tableau.vues.a_payer_7j.nb_lignes);
     assert.equal(p.a_recevoir.length, tableau.vues.a_encaisser_7j.nb_lignes);
     assert.equal(p.a_encaisser_en_retard.length, tableau.vues.a_encaisser_en_retard.nb_lignes);
+  });
+});
+
+describe('T-PR9.L9 lettre de change et mots de la barre', () => {
+  test('T-PR9.L9 une lettre de change dans « À payer sous 7 jours » le dit sur sa ligne ; les titres sont ceux de la barre', () => {
+    const c = construireCourriel({ lignes: [L({ numero: 'LC-9', moyen: 'traite', date_echeance: dans(5) }), L({ numero: 'V-9', date_echeance: dans(5) })], prevision: prevision(), aujourdhui: AUJOURDHUI, lien: '' });
+    assert.match(c.texte, /LC-9, prévue le \d\d\/\d\d \(lettre de change\)/);
+    assert.doesNotMatch(c.texte, /V-9[^\n]*lettre de change/);
+    assert.deepEqual(c.rubriques.map((r) => r.titre), ['À encaisser en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'Lettres de change à 30 jours', 'Sans date']);
   });
 });

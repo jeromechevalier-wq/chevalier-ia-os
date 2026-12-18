@@ -57,7 +57,7 @@ test('C1 à l\'ouverture : « Tout ▾ », la phrase « N lignes », l\'onglet d
   await capturer(page, 'C1-ouverture');
 });
 
-test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge / orange / gris avec leur nombre, aucun rond à 0, ⓘ sur les deux « sous 7 jours »', async ({ page }) => {
+test('C2 la liste des vues : 9 vues dans l\'ordre, leur montant, les ronds rouge / orange / gris avec leur nombre, aucun rond à 0, ⓘ sur les deux « sous 7 jours »', async ({ page }) => {
   const lignes = [
     ...LIGNES(),
     ligne({ nom: 'Société I', numero: 'FA-606', date_echeance: '2026-12-18', date_saisie: '2026-12-18', montant_signe: -10000 }),
@@ -66,7 +66,7 @@ test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge
   const vues = r['|mois'].vues;
   await titre(page).click();
   const noms = await page.locator('#menu-vues [role="menuitem"]').evaluateAll((els) => els.map((e) => e.textContent.trim()));
-  const ordre = ['Tout', 'À encaisser en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Sans date'];
+  const ordre = ['Tout', 'À encaisser en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'Lettres de change à 30 jours', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Sans date'];
   expect(noms.filter((n) => ordre.some((o) => n.startsWith(o))).map((n) => ordre.find((o) => n.startsWith(o)))).toEqual(ordre);
   await expect(entree(page, 'Tout')).toContainText('complet');
   await expect(ligneVue(page, 'en_retard').locator('[data-role="rond"]')).toHaveAttribute('data-couleur', 'rouge');
@@ -81,11 +81,11 @@ test('C2 la liste des vues : 8 vues dans l\'ordre, leur montant, les ronds rouge
   await expect(page.locator('#menu-vues').getByText('Mes vues')).toHaveCount(0);   // aucune vue enregistrée : pas de groupe vide
   await expect(page.locator('#menu-vues [data-action="enregistrer-vue"]')).toBeVisible();
   // Relecture Fable : chaque vue du groupe a ses deux cases (rond, ⓘ), vides au besoin ; les montants finissent tous au même bord droit.
-  await expect(page.locator('#menu-vues .menu-vue-riche')).toHaveCount(8);
-  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-rond"]')).toHaveCount(8);
-  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-info"]')).toHaveCount(8);
+  await expect(page.locator('#menu-vues .menu-vue-riche')).toHaveCount(9);
+  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-rond"]')).toHaveCount(9);
+  await expect(page.locator('#menu-vues .menu-vue-riche [data-role="case-info"]')).toHaveCount(9);
   const bords = await page.locator('#menu-vues .menu-vue-riche .menu-pop-nombre').evaluateAll((els) => els.map((e) => Math.round(e.getBoundingClientRect().right)));
-  expect(bords.length).toBe(8);
+  expect(bords.length).toBe(9);
   expect(new Set(bords).size).toBe(1);
   await capturer(page, 'C2-menu-clair');
   await page.emulateMedia({ colorScheme: 'dark' });

@@ -19,7 +19,7 @@ const sansEspaces = (t) => String(t).replace(NBSP, ' ');
 describe('C2 les 8 vues de la liste « <vue> ▾ »', () => {
   test('C2 ordre et noms du dessin ; les deux vues du mois suivent le mois affiché', () => {
     assert.deepEqual(VUES_TABLEAU.map((v) => nomVue(v.id, '2026-12')), [
-      'Tout', 'À encaisser en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Sans date',
+      'Tout', 'À encaisser en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'Lettres de change à 30 jours', 'À payer en décembre 26', 'À encaisser en décembre 26', 'Sans date',
     ]);
     assert.equal(nomVue('a_payer', null), 'À payer ce mois-ci');
     assert.equal(moisMinuscule('2027-01'), 'janvier 27');
@@ -29,13 +29,13 @@ describe('C2 les 8 vues de la liste « <vue> ▾ »', () => {
     assert.equal(vueTableau('tva'), null, 'TVA est retiré');
     assert.equal(vueTableau('delegation').libelle, 'Délégation (payée par les clients)', 'Délégation reste, par le total cliquable de la barre d\'état');
   });
-  test('C3 les 5 vues « tous les mois » cachent les onglets ; Tout et les deux vues du mois les gardent', () => {
-    assert.deepEqual(VUES_TABLEAU.filter((v) => v.tousMois).map((v) => v.id), ['a_encaisser_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'sans_date']);
+  test('C3 les 6 vues « tous les mois » cachent les onglets ; Tout et les deux vues du mois les gardent', () => {
+    assert.deepEqual(VUES_TABLEAU.filter((v) => v.tousMois).map((v) => v.id), ['a_encaisser_en_retard', 'en_retard', 'a_payer_7j', 'a_encaisser_7j', 'lettres_30j', 'sans_date']);
   });
   test('C2 montant et rond rendus par le serveur ; Tout dit « complet » ; ⓘ sur les deux vues « sous 7 jours »', () => {
     const vues = {
       tout: { nb: 12, total: null, rond: null }, a_encaisser_en_retard: { nb: 2, total: 30000, rond: 'rouge' }, en_retard: { nb: 3, total: 10000, rond: 'rouge' },
-      a_payer_7j: { nb: 1, total: 5000, rond: 'orange' }, a_encaisser_7j: { nb: 0, total: 0, rond: null }, a_payer: { nb: 4, total: 40000, rond: 'gris' },
+      a_payer_7j: { nb: 1, total: 5000, rond: 'orange' }, a_encaisser_7j: { nb: 0, total: 0, rond: null }, lettres_30j: { nb: 2, total: 7000, rond: null }, a_payer: { nb: 4, total: 40000, rond: 'gris' },
       a_recevoir: { nb: 2, total: 20000, rond: null }, sans_date: { nb: 1, total: 10000, rond: 'gris' },
     };
     const e = entreesVues(vues, '2026-12');
@@ -179,5 +179,9 @@ describe('C2b « Sans date » : le nombre et le montant n\'ont pas le même pér
     assert.equal(e.find((x) => x.id === 'sans_date').info, BULLE_SANS_DATE);
     assert.match(BULLE_SANS_DATE, /toutes les factures sans date/);
     assert.equal(vueTableau('a_encaisser_en_retard').libelle, 'À encaisser en retard');
+    assert.equal(vueTableau('clients_en_retard').id, 'a_encaisser_en_retard', 'alias de lecture : une vue enregistrée avec l\'ancien identifiant');
+    assert.ok(etatVueValide({ vue: 'clients_en_retard' }));
+    assert.equal(vueTableau('constructor'), null);
+    assert.match(BULLE_SANS_DATE, /délégation/);
   });
 });

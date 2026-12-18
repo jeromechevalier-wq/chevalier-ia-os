@@ -65,8 +65,8 @@ for (const sombre of [false, true]) {
     await section.locator('[data-action="apercu-courriel"]').click();
     const apercu = page.locator('[data-role="apercu"]');
     await expect(apercu).toBeVisible();
-    await expect(apercu.locator('[data-rubrique]')).toHaveCount(5);
-    await expect(apercu.locator('[data-rubrique="en_retard"] h3')).toContainText('En retard : 1 facture, 100,00');
+    await expect(apercu.locator('[data-rubrique]')).toHaveCount(6);
+    await expect(apercu.locator('[data-rubrique="en_retard"] h3')).toContainText('À payer en retard : 1 facture, 100,00');
     await expect(apercu.locator('[data-rubrique="en_retard"]')).toContainText('Société A, facture FA-101, prévue le 30/09');
     await expect(apercu.locator('[data-rubrique="sans_date"]')).toContainText('Société H');
     await expect(apercu.locator('[data-rubrique="sans_date"]')).toContainText('– montant à confirmer');
@@ -110,7 +110,7 @@ test('T-PR9.E7 le HTML de l\'e-mail tel qu\'un lecteur de courrier l\'affiche : 
   const c = construireCourriel({ lignes: LIGNES(), prevision: previsionDe(LIGNES(), {}), aujourdhui: AUJOURDHUI, lien: 'https://app.exemple.test/#/tresorerie/tableau', piece: { nom: '2026-12-15 tresorerie.xlsx' } });
   await page.setContent(c.html);
   const titres = await page.locator('body div[style*="font-weight:700"]').allInnerTexts();
-  expect(titres.map((t) => t.replace(/^[^A-Za-zÀ-ÿ]+/, '').split(' :')[0])).toEqual(['En retard', 'À encaisser en retard', 'À payer dans les 7 jours', 'À encaisser d\'ici 7 jours', 'Date à compléter']);
+  expect(titres.map((t) => t.replace(/^[^A-Za-zÀ-ÿ]+/, '').split(' :')[0])).toEqual(['À encaisser en retard', 'À payer en retard', 'À payer sous 7 jours', 'À encaisser sous 7 jours', 'Lettres de change à 30 jours', 'Sans date']);
   await expect(page.getByRole('link', { name: 'Ouvrir la trésorerie' })).toBeVisible();
   await expect(page.getByText('joint à cet e-mail')).toBeVisible();
   expect(await page.locator('img, script').count()).toBe(0);

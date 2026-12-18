@@ -10,8 +10,8 @@ export const PREMIER_MOIS = '2026-01';
 export const MOIS_A_VENIR_MAX = 24;
 /** Une date lue plus de ce nombre de mois après la date de la facture est signalée « à vérifier ». */
 export const MOIS_DATE_INVRAISEMBLABLE = 18;
-/** Étiquette « lettre de change » d'une ligne (jours avant l'échéance) : seulement un mot sur la ligne. Aucune vue ni aucune rubrique d'e-mail n'en dépend (seuil des vues : JOURS_PROCHE). */
-export const JOURS_TRAITE = 21;
+/** Horizon des lettres de change (décision de Jérôme du 18/12/2026) : la vue `lettres_30j` de la barre, la rubrique de l'e-mail du lundi et l'étiquette « traite » d'une ligne le lisent ; écrit ICI une seule fois. */
+export const JOURS_LETTRE_A_VENIR = 30;
 /** Une échéance à venir est orange jusqu'à ce nombre de jours (l'écran lit `jours`). */
 export const JOURS_PROCHE = 7;
 
@@ -20,11 +20,14 @@ export const JOURS_PROCHE = 7;
  * Les autres sont « tous les mois » (chaque échéance une fois) : `en_retard` = « À payer en retard » (id gardé : l'e-mail du lundi s'en sert), `a_encaisser_en_retard`, `a_payer_7j`,
  * `a_encaisser_7j` (« sous 7 jours » : de aujourd'hui à aujourd'hui + JOURS_PROCHE, peut déborder sur le mois suivant ; les retards n'y sont PAS, ils ont leur vue) et `sans_date`.
  */
-export const VUES = Object.freeze(['mois', 'en_retard', 'sans_date', 'a_encaisser_en_retard', 'a_payer_7j', 'a_encaisser_7j']);
+export const VUES = Object.freeze(['mois', 'en_retard', 'sans_date', 'a_encaisser_en_retard', 'a_payer_7j', 'a_encaisser_7j', 'lettres_30j']);
 /** Les 8 vues de la barre (16/12/2026), dans l'ordre du dessin validé, avec la couleur de leur rond (null = jamais de rond). Le rond n'apparaît que si le nombre dépasse 0. */
 export const ROND_DES_VUES = Object.freeze({
-  tout: null, a_encaisser_en_retard: 'rouge', en_retard: 'rouge', a_payer_7j: 'orange', a_encaisser_7j: null, a_payer: null, a_recevoir: null, sans_date: 'gris',
+  tout: null, a_encaisser_en_retard: 'rouge', en_retard: 'rouge', a_payer_7j: 'orange', a_encaisser_7j: null, lettres_30j: null, a_payer: null, a_recevoir: null, sans_date: 'gris',
 });
+/** Anciens identifiants de vue, acceptés par la porte (une demande ou une vue enregistrée peut encore les porter). */
+export const ALIAS_VUES = Object.freeze({ clients_en_retard: 'a_encaisser_en_retard' });
+export const vueCanonique = (v) => (typeof v === 'string' && Object.hasOwn(ALIAS_VUES, v) ? ALIAS_VUES[v] : v);
 export class MoisHorsPlage extends Error {
   constructor() { super('mois hors des onglets'); this.name = 'MoisHorsPlage'; }
 }
@@ -84,7 +87,7 @@ function etiquetteDe(l, q, aujourdhui) {
   if (q.solde || q.delegationEnCours || q.sansDate) return null;
   if (q.passee) return { type: 'retard', jours: joursEntre(q.dateEch, aujourdhui) };
   const jours = joursEntre(aujourdhui, q.dateEch);
-  if (l.moyen === 'traite' && jours <= JOURS_TRAITE) return { type: 'traite', jours };
+  if (l.moyen === 'traite' && jours <= JOURS_LETTRE_A_VENIR) return { type: 'traite', jours };
   return { type: 'a_venir', jours };
 }
 
@@ -108,6 +111,17 @@ function sousSeptJours(q, aujourdhui) {
   return jours >= 0 && jours <= JOURS_PROCHE;
 }
 
+/**
+ * « Lettres de change à 30 jours » (vue `lettres_30j`) : une lettre de change (moyen « traite »), non soldée, hors délégation en cours, avec une date, dont l'échéance est de JOURS_PROCHE + 1 à
+ * JOURS_LETTRE_A_VENIR jours après aujourd'hui, à payer ET à encaisser. Frontière (18/12/2026) : à JOURS_PROCHE jours ou moins, la lettre est déjà dans « sous 7 jours » (avec son mot « lettre de change »),
+ * jamais comptée deux fois ; en retard, elle est dans « en retard ».
+ */
+function lettreAVenir(l, q, aujourdhui) {
+  if (l.moyen !== 'traite' || q.solde || q.delegationEnCours || q.sansDate) return false;
+  const jours = joursEntre(aujourdhui, q.dateEch);
+  return jours > JOURS_PROCHE && jours <= JOURS_LETTRE_A_VENIR;
+}
+
 /** Les boutons (vues) dont une ligne fait partie (calculé ici : l'écran filtre par appartenance, jamais par une règle à lui). */
 function boutonsDe(l, q, etat, aujourdhui) {
   const b = ['tout'];
@@ -125,6 +139,7 @@ function boutonsDe(l, q, etat, aujourdhui) {
     b.push('a_recevoir');
     if (sousSeptJours(q, aujourdhui)) b.push('a_encaisser_7j');
   }
+  if (lettreAVenir(l, q, aujourdhui)) b.push('lettres_30j');
   if (etat === 'delegation') b.push('delegation');
   return b;
 }
@@ -238,6 +253,7 @@ const nettoyer = (x) => { const { _signe, _delegationEnCours, _solde, _cle, ...p
  * Lève MoisHorsPlage si le mois demandé n'est pas un onglet.
  */
 export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue = 'mois' }) {
+  vue = vueCanonique(vue);
   if (!VUES.includes(vue)) throw new Error('vue inconnue');
   const plan = planDesOnglets(lignesBrutes, aujourdhui);
   const moisAffiche = mois ?? plan.courantEffectif;
@@ -282,6 +298,7 @@ export function construireTableau(lignesBrutes, { aujourdhui, mois = null, vue =
     en_retard: vueDe('en_retard', retards, enRetard.total),
     a_payer_7j: vueDe('a_payer_7j', deTousLesMois('a_payer_7j')),
     a_encaisser_7j: vueDe('a_encaisser_7j', deTousLesMois('a_encaisser_7j')),
+    lettres_30j: vueDe('lettres_30j', deTousLesMois('lettres_30j')),
     a_payer: vueDe('a_payer', duMois('a_payer'), boutons.a_payer.total),
     a_recevoir: vueDe('a_recevoir', duMois('a_recevoir'), boutons.a_recevoir.total),
     sans_date: vueDe('sans_date', sansDate, boutons.sans_date.total),   // la part à payer, comme le bouton d'aujourd'hui
@@ -318,13 +335,13 @@ export function construireTousLesMois(lignesBrutes, { aujourdhui }) {
 
 /**
  * L'e-mail du lundi : les lignes qui s'approchent, chacune dans UNE seule rubrique. Il lit EXACTEMENT les mêmes appartenances que la barre (`boutons` de chaque ligne, calculées par `boutonsDe` :
- * même seuil JOURS_PROCHE, même périmètre, une seule règle écrite une fois). Rend { a_payer, a_recevoir, a_encaisser_en_retard, delegation } : a_payer = vue `a_payer_7j` (lettres de change
+ * même seuil JOURS_PROCHE, même périmètre, une seule règle écrite une fois). Rend { a_payer, a_recevoir, a_encaisser_en_retard, lettres, delegation } : a_payer = vue `a_payer_7j` (lettres de change
  * comprises), a_recevoir = vue `a_encaisser_7j` (sans les retards), a_encaisser_en_retard = vue `a_encaisser_en_retard`, delegation = payées par les clients (aucune rubrique à payer, mais visibles).
  * Les retards à payer et les lignes sans date ne sont PAS ici : ils viennent des vues `en_retard` et `sans_date` de `construireTableau`. Payées : nulle part.
  */
 export function construireProchaines(lignesBrutes, { aujourdhui }) {
   const plan = planDesOnglets(lignesBrutes, aujourdhui);
-  const sortie = { a_payer: [], a_recevoir: [], a_encaisser_en_retard: [], delegation: [] };
+  const sortie = { a_payer: [], a_recevoir: [], a_encaisser_en_retard: [], lettres: [], delegation: [] };
   for (const l of lignesBrutes) {
     const q = qualites(l, aujourdhui);
     if (q.solde) continue;
@@ -333,6 +350,7 @@ export function construireProchaines(lignesBrutes, { aujourdhui }) {
     if (x.boutons.includes('a_payer_7j')) sortie.a_payer.push(x);
     if (x.boutons.includes('a_encaisser_7j')) sortie.a_recevoir.push(x);
     if (x.boutons.includes('a_encaisser_en_retard')) sortie.a_encaisser_en_retard.push(x);
+    if (x.boutons.includes('lettres_30j')) sortie.lettres.push(x);
   }
   for (const k of Object.keys(sortie)) sortie[k] = trier(sortie[k]).map(nettoyer);
   return sortie;
