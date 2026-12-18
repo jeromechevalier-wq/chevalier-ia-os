@@ -11,9 +11,23 @@
 --      (et donc n8n) n'y voient rien, sans qu'il faille leur retirer quoi que ce soit un jour.
 --   2. AUCUN rôle ne lit la table (la base n'a pas de rôle d'administration : le compte qui installe, propriétaire de la table, lit et écrit). Rien n'est accordé.
 --   3. Pas de suppression : un déclencheur refuse DELETE et TRUNCATE, même au propriétaire (même esprit que la règle 6).
---   4. Une migration REJOUÉE met sa ligne à jour (nombre d'installations, date du rejeu, empreinte) ; la date de première installation est gardée.
+--   4. Une migration REJOUÉE met sa ligne à jour (nombre d'installations, date du rejeu, empreinte) ; la date de première installation est gardée. Une ligne de rattrapage
+--      rejouée garde sa date VIDE (inconnue) : seule la date du rejeu est remplie.
 --   5. date d'installation NULL = inconnue, permise SEULEMENT pour une ligne de « rattrapage » (migration installée avant la table : on n'invente jamais une date).
+--   6. TROIS sources : « installateur » (installer.js, bases d'essai), « manuel » (installation à la main sur une vraie base : le fichier puis outillage.suivi_enregistrer(…, 'manuel')
+--      dans la même transaction ; la commande exacte est imprimée par outils/base/commande-installation-manuelle.js) et « rattrapage » (installée avant la table, date inconnue).
+--   7. GARDE DE DÉBUT : si des tables existent déjà dans « public », leur propriétaire doit être le compte qui joue 119 (sinon le schéma appartiendrait à un autre compte que celui des tables).
 -- Rejouable (create … if not exists, create or replace). Retour arrière : scripts/119-revenir.sql (retire le schéma ; rien d'autre n'est touché).
+
+do $$
+declare v_autres text;
+begin
+  select string_agg(distinct pg_get_userbyid(c.relowner), ', ') into v_autres from pg_class c
+   where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and pg_get_userbyid(c.relowner) <> current_user;
+  if v_autres is not null then
+    raise exception '119 doit être jouée par le compte qui possède les tables de la base (ici : %), pas par %', v_autres, current_user;
+  end if;
+end $$;
 
 create schema if not exists outillage;
 revoke all on schema outillage from public;
@@ -23,7 +37,7 @@ create table if not exists outillage.suivi_migrations (
   fichier           text        not null check (fichier ~ '^[0-9]{3,4}_[a-z0-9_]+\.sql$'),
   empreinte_sha256  text        not null check (empreinte_sha256 ~ '^[0-9a-f]{64}$'),
   installe_le       timestamptz,
-  installateur      text        not null check (installateur in ('installateur', 'rattrapage')),
+  installateur      text        not null check (installateur in ('installateur', 'manuel', 'rattrapage')),
   version_outil     text        check (version_outil is null or version_outil ~ '^[0-9a-zA-Z._+-]{1,64}$'),
   duree_ms          integer     check (duree_ms is null or duree_ms >= 0),
   nb_installations  integer     not null default 1 check (nb_installations >= 1),
@@ -64,19 +78,21 @@ drop trigger if exists suivi_migrations_pas_de_vidage on outillage.suivi_migrati
 create trigger suivi_migrations_pas_de_vidage before truncate on outillage.suivi_migrations
   for each statement execute function outillage.suivi_migrations_pas_de_suppression();
 
--- L'enregistrement par l'installateur (même transaction que la migration) : première installation ou rejeu.
+-- L'enregistrement (même transaction que la migration) : première installation ou rejeu. p_installateur : 'installateur' (installer.js) ou 'manuel' (installation à la main).
+-- p_debut : l'heure de début de la migration (pour la durée) ; NULL = durée inconnue (installation à la main : une seule commande, pas d'horloge entre les deux).
 create or replace function outillage.suivi_enregistrer(p_numero integer, p_fichier text, p_empreinte text, p_debut timestamptz,
-                                                        p_version text default null) returns void language plpgsql as $$
-declare v_maintenant timestamptz := clock_timestamp(); v_duree integer := greatest(0, round(extract(epoch from (v_maintenant - p_debut)) * 1000))::integer;
+                                                        p_version text default null, p_installateur text default 'installateur') returns void language plpgsql as $$
+declare v_maintenant timestamptz := clock_timestamp(); v_duree integer := case when p_debut is null then null else greatest(0, round(extract(epoch from (v_maintenant - p_debut)) * 1000))::integer end;
 begin
+  if p_installateur not in ('installateur', 'manuel') then
+    raise exception 'suivi_enregistrer : source « % » inconnue (installateur ou manuel ; le rattrapage a sa propre fonction)', p_installateur;
+  end if;
   insert into outillage.suivi_migrations (numero, fichier, empreinte_sha256, installe_le, installateur, version_outil, duree_ms)
-  values (p_numero, p_fichier, p_empreinte, v_maintenant, 'installateur', p_version, v_duree)
+  values (p_numero, p_fichier, p_empreinte, v_maintenant, p_installateur, p_version, v_duree)
   on conflict (numero, fichier) do update
      set empreinte_sha256 = excluded.empreinte_sha256, version_outil = excluded.version_outil, duree_ms = excluded.duree_ms,
-         nb_installations = outillage.suivi_migrations.nb_installations + 1, rejouee_le = v_maintenant,
-         -- une ligne de rattrapage (date inconnue) devient une vraie installation à la date du rejeu ; sinon la première date est gardée
-         installe_le = coalesce(outillage.suivi_migrations.installe_le, v_maintenant),
-         installateur = case when outillage.suivi_migrations.installe_le is null then 'installateur' else outillage.suivi_migrations.installateur end;
+         nb_installations = outillage.suivi_migrations.nb_installations + 1, rejouee_le = v_maintenant;
+  -- La date de première installation et la source d'origine ne changent JAMAIS au rejeu (une ligne de rattrapage garde sa date vide : on n'invente rien).
 end $$;
 
 -- Le rattrapage (migration installée AVANT la table) : date inconnue (NULL), jamais d'écrasement d'une ligne qui existe.
@@ -89,5 +105,5 @@ begin
   get diagnostics v_n = row_count;
   return v_n = 1;
 end $$;
-revoke all on function outillage.suivi_enregistrer(integer, text, text, timestamptz, text) from public;
+revoke all on function outillage.suivi_enregistrer(integer, text, text, timestamptz, text, text) from public;
 revoke all on function outillage.suivi_rattraper(integer, text, text, text) from public;

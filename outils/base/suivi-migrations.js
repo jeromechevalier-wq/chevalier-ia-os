@@ -28,12 +28,14 @@ function listerMigrations(dossier = DOSSIER_MIGRATIONS) {
   });
 }
 
-/** La version de l'outil qui installe : le commit du dépôt (12 caractères) si git répond, sinon null. */
+/** La version de l'outil qui installe : le commit du dépôt (12 caractères) si git répond, sinon null ; « +modifie » si des fichiers suivis sont modifiés sans être commités. */
 function versionOutil(racine = path.join(__dirname, '..', '..')) {
   try {
     const r = spawnSync('git', ['-C', racine, 'rev-parse', '--short=12', 'HEAD'], { encoding: 'utf8', timeout: 5000 });
     const v = (r.stdout || '').trim();
-    return r.status === 0 && /^[0-9a-f]{7,40}$/.test(v) ? v : null;
+    if (r.status !== 0 || !/^[0-9a-f]{7,40}$/.test(v)) return null;
+    const s = spawnSync('git', ['-C', racine, 'status', '--porcelain', '--untracked-files=no', '--', 'outils/base'], { encoding: 'utf8', timeout: 10000 });
+    return s.status === 0 && (s.stdout || '').trim() !== '' ? `${v}+modifie` : v;
   } catch { return null; }
 }
 

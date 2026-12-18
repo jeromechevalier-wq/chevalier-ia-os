@@ -5,13 +5,15 @@
 // NULL (inconnue : on n'invente jamais une date), empreinte = celle du fichier du dépôt aujourd'hui. Méthode du 18/12/2026 (372 objets cherchés un par un), automatisée.
 //   - un objet que le fichier crée mais qu'une migration PLUS RÉCENTE (ou le même fichier, plus bas) retire ne compte pas (il n'existe plus à juste titre) ;
 //   - une migration dont des objets MANQUENT n'est PAS enregistrée et est signalée (ses objets manquants sont listés) ;
+//   - seuls comptent comme preuve les objets que le fichier crée POUR LA PREMIÈRE FOIS (un « create or replace » d'un objet créé par une migration plus ancienne ne prouve rien) ;
 //   - une migration sans aucun objet vérifiable (droits, « create or replace » seuls, données) n'est PAS enregistrée et est listée ; --accepter 007,010 les enregistre
 //     quand Jérôme le décide (note « acceptée sans preuve ») ;
 //   - REJOUABLE : une ligne qui existe n'est jamais touchée (on conflict do nothing) ; deux passages donnent le même état.
+// Sur une vraie base (pas d'essai), --ecrire exige aussi --confirmer <nom exact de la base>.
 // LECTURE SEULE tant qu'on ne passe pas --ecrire (la session psql est alors en lecture seule). Avec --ecrire : UNE transaction, le compte doit pouvoir écrire dans outillage
 // (le compte qui installe). Ne s'utilise qu'APRÈS l'installation de 119 dans la base (sinon : « la table de suivi n'existe pas »).
 //
-// Utilisation :   node outils/base/rattrapage-suivi-migrations.js --base chevalier_ia_<espace>_db [--connexion <fichier>] [--accepter 007,010] [--ecrire]
+// Utilisation :   node outils/base/rattrapage-suivi-migrations.js --base chevalier_ia_<espace>_db [--connexion <fichier>] [--accepter 007,010] [--ecrire [--confirmer <nom de la base>]]
 // Connexion : comme installer.js (INSTALLER_* ou --connexion). Sauvegarde de la base AVANT --ecrire (usage du dépôt), accord de Jérôme pour une vraie base.
 'use strict';
 
@@ -110,11 +112,18 @@ function estRetire(o, retraits) {
   });
 }
 
-/** Les objets d'une migration qui comptent encore : ceux que ni une migration plus récente ni le même fichier (plus bas) ne retirent. */
+const cleObjet = (o) => [o.genre, o.schema, o.nom, o.table || '', o.colonne || ''].join('|');
+
+/**
+ * Les objets d'une migration qui comptent COMME PREUVE : ceux que ce fichier crée POUR LA PREMIÈRE FOIS (un « create or replace » d'une fonction ou d'une vue déjà créée par
+ * une migration plus ancienne ne prouve rien : l'objet existe grâce à l'ancienne), et que ni une migration plus récente ni le même fichier (plus bas) ne retirent.
+ */
 function objetsAVerifier(fichiers, i) {
   const f = fichiers[i];
   const plusRecents = fichiers.slice(i + 1).flatMap((g) => extraireRetraits(g.sql));
+  const dejaCrees = new Set(fichiers.slice(0, i).flatMap((g) => extraireObjets(g.sql)).map(cleObjet));
   return extraireObjets(f.sql).filter((o) => {
+    if (dejaCrees.has(cleObjet(o))) return false;
     if (estRetire(o, plusRecents)) return false;
     const memeFichier = extraireRetraits(f.sql).filter((x) => x.position > o.position);
     return !estRetire(o, memeFichier);
@@ -192,13 +201,13 @@ function lireArgumentsRattrapage(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    if (a === '--base' || a === '--connexion' || a === '--accepter') {
+    if (a === '--base' || a === '--connexion' || a === '--accepter' || a === '--confirmer') {
       if (i + 1 >= argv.length) throw new Refus(`Refus : ${a} attend une valeur.`);
-      const cle = { '--base': 'base', '--connexion': 'connexionFichier', '--accepter': 'accepter' }[a];
+      const cle = { '--base': 'base', '--connexion': 'connexionFichier', '--accepter': 'accepter', '--confirmer': 'confirmer' }[a];
       if (o[cle] !== undefined) throw new Refus(`Refus : ${a} est donné deux fois.`);
       o[cle] = argv[i += 1];
     } else if (a === '--ecrire') o.ecrire = true;
-    else throw new Refus('Refus : argument inconnu. Arguments : --base, --connexion, --accepter <numéros séparés par des virgules>, --ecrire.');
+    else throw new Refus('Refus : argument inconnu. Arguments : --base, --connexion, --accepter <numéros séparés par des virgules>, --ecrire, --confirmer <nom de la base>.');
   }
   verifierNomBaseSuivi(o.base);
   let accepter = new Set();
@@ -206,6 +215,13 @@ function lireArgumentsRattrapage(argv) {
     if (!/^[0-9]{3,4}(,[0-9]{3,4})*$/.test(o.accepter)) throw new Refus('Refus : --accepter attend des numéros de migration à 3 ou 4 chiffres séparés par des virgules (ex. 007,010).');
     accepter = new Set(o.accepter.split(',').map(Number));
   }
+  // Sur une VRAIE base (ni d'essai), écrire exige de redire le nom exact de la base : --confirmer <nom> (comme --remise-a-zero de installer.js).
+  const essai = /^chevalier_ia_[a-z0-9]{3,16}essai_db$/.test(o.base);
+  if (o.confirmer !== undefined && !o.ecrire) throw new Refus('Refus : --confirmer ne sert qu\'avec --ecrire.');
+  if (o.ecrire && !essai && o.confirmer !== o.base) {
+    throw new Refus(`Refus : ${o.base} n'est pas une base d'essai : pour écrire, ajouter --confirmer ${o.base} (le nom exact de la base).`);
+  }
+  if (o.confirmer !== undefined && o.confirmer !== o.base) throw new Refus('Refus : --confirmer doit être le nom exact de la base donnée par --base.');
   return { base: o.base, connexionFichier: o.connexionFichier, accepter, ecrire: !!o.ecrire };
 }
 

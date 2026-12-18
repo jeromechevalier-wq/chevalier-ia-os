@@ -18,7 +18,7 @@ begin
       perform pg_temp.egal(has_schema_privilege(v_role, 'outillage', 'usage'), false, 'SM-2 : ' || v_role || ' n''a pas l''usage du schéma');
       perform pg_temp.egal(has_table_privilege(v_role, 'outillage.suivi_migrations', 'select'), false, 'SM-2 : ' || v_role || ' ne lit pas la table');
       perform pg_temp.egal(has_table_privilege(v_role, 'outillage.suivi_migrations', 'insert'), false, 'SM-2 : ' || v_role || ' n''écrit pas');
-      perform pg_temp.egal(has_function_privilege(v_role, 'outillage.suivi_enregistrer(integer,text,text,timestamptz,text)', 'execute'), false, 'SM-2 : ' || v_role || ' n''enregistre pas');
+      perform pg_temp.egal(has_function_privilege(v_role, 'outillage.suivi_enregistrer(integer,text,text,timestamptz,text,text)', 'execute'), false, 'SM-2 : ' || v_role || ' n''enregistre pas');
       perform pg_temp.egal(has_function_privilege(v_role, 'outillage.suivi_rattraper(integer,text,text,text)', 'execute'), false, 'SM-2 : ' || v_role || ' ne rattrape pas');
     end if;
   end loop;
@@ -52,10 +52,19 @@ begin
   perform pg_temp.egal(r.installateur, 'rattrapage', 'SM-5 : installateur');
   perform pg_temp.egal(r.empreinte_sha256, v_h64, 'SM-5 : la ligne d''origine n''a pas bougé');
   perform pg_temp.egal(r.duree_ms is null, true, 'SM-5 : pas de durée');
-  -- Un rejeu par l'installateur d'une ligne de rattrapage la fait passer en vraie installation, à la date du rejeu.
+  -- Un rejeu d'une ligne de rattrapage garde sa date VIDE (inconnue) et sa source : seule la date du rejeu est remplie (on n'invente rien).
   perform outillage.suivi_enregistrer(9002, '9002_essai.sql', v_h64b, clock_timestamp(), null);
   select * into r from outillage.suivi_migrations where numero = 9002;
-  perform pg_temp.egal(r.installateur || '|' || (r.installe_le is not null)::text, 'installateur|true', 'SM-5 : devenue une vraie installation datée');
+  perform pg_temp.egal(r.installateur || '|' || (r.installe_le is null)::text || '|' || (r.rejouee_le is not null)::text || '|' || r.nb_installations,
+                       'rattrapage|true|true|2', 'SM-5 : rejeu d''une ligne de rattrapage : date toujours inconnue, date du rejeu remplie');
+
+  -- SM-9 : la source « manuel » (installation à la main) : datée, durée inconnue ; une source inconnue est refusée ; le rattrapage a sa propre fonction.
+  perform outillage.suivi_enregistrer(9005, '9005_essai.sql', v_h64, null, 'abc1234+modifie', 'manuel');
+  select * into r from outillage.suivi_migrations where numero = 9005;
+  perform pg_temp.egal(r.installateur || '|' || (r.installe_le is not null)::text || '|' || (r.duree_ms is null)::text || '|' || r.version_outil,
+                       'manuel|true|true|abc1234+modifie', 'SM-9 : ligne « manuel » datée, durée inconnue');
+  perform pg_temp.doit_echouer(format('select outillage.suivi_enregistrer(9006, ''9006_x.sql'', %L, null, null, ''rattrapage'')', v_h64), null);
+  perform pg_temp.doit_echouer(format('select outillage.suivi_enregistrer(9006, ''9006_x.sql'', %L, null, null, ''machin'')', v_h64), null);
 
   -- SM-6 : les contrôles de la table.
   perform pg_temp.doit_echouer(format('insert into outillage.suivi_migrations (numero, fichier, empreinte_sha256, installe_le, installateur) values (9003, ''9003_x.sql'', %L, null, ''installateur'')', v_h64), null);   -- date NULL réservée au rattrapage

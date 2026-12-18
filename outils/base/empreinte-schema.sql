@@ -70,7 +70,7 @@ lignes(l) as (
                 m.ecrit_a_la_main, m.archive_le is not null)
     from public.mode_emploi_champs m where m.espace_id = public.espace_modele()
   union all
-  -- 119 (suivi des migrations) : la STRUCTURE du schéma « outillage » (colonnes, contraintes, déclencheurs, fonctions) et les droits des cinq rôles de l'application, qui n'en ont AUCUN. Jamais les lignes.
+  -- 119 (suivi des migrations) : la STRUCTURE du schéma « outillage » (colonnes, contraintes, déclencheurs, fonctions) et les droits des quatre rôles de la liste « roles » ci-dessus (porte, robot_reflets, indicateurs, robot_courrier ; robot_lecture n'y figure pas, déjà avant 119), qui n'en ont AUCUN. Jamais les lignes.
   select format('outillage_colonne|%s|%s|%s|notnull=%s|defaut=%s', c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid))
     from pg_attribute a join pg_class c on c.oid = a.attrelid left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
    where c.relnamespace = (select oid from pg_namespace where nspname = 'outillage') and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped

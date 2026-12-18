@@ -694,6 +694,9 @@ create function public.courrier_preparer_espace(text) returns void language sql 
     assert.ok(n1 > 90 && n1 < migrationsDuDepot.length, `${n1} lignes`);
     assert.equal(sql(B, `select count(*) from ${SUIVI} where installe_le is not null or installateur <> 'rattrapage' or duree_ms is not null`), '0', 'jamais de date inventée');
     assert.equal(sql(B, `select count(*) from ${SUIVI} where numero = 73`), '0', '073 : objet manquant, non enregistrée');
+    // Preuve réelle seulement : 018 et 095 ne font que « create or replace » d'objets créés plus tôt : « non vérifiables », jamais enregistrées d'office.
+    assert.equal(sql(B, `select count(*) from ${SUIVI} where numero in (18, 26, 95)`), '0', 'create or replace seul : aucune preuve, pas de ligne');
+    assert.match(x.stdout, /018  PAS enregistrée : aucun objet vérifiable/);
     assert.equal(sql(B, `select count(*) from ${SUIVI} where numero = 119`), '1', '119 s\'enregistre en rattrapage');
     const empreintes = sql(B, `select numero || '|' || empreinte_sha256 from ${SUIVI} order by numero`).split('\n');
     for (const l of empreintes) { const [num, e] = l.split('|'); assert.equal(e, sha(migrationsDuDepot.find((f) => Number(f.slice(0, 3)) === Number(num)))); }
@@ -714,7 +717,32 @@ create function public.courrier_preparer_espace(text) returns void language sql 
     assert.match(x.stdout, /073  ABSENTE/);
     assert.match(x.stdout, /dont \d+ par rattrapage, date inconnue/);
     // Refus : mauvais nom de base, option inconnue, --accepter mal écrit.
+    // Écrire sur une base qui n'est pas d'essai exige --confirmer <nom exact> (refus avant toute connexion).
+    const reelle = ['--base', 'chevalier_ia_rattrap_db', '--ecrire'];
+    assert.equal(lancerNode(RATTRAPAGE, reelle).status, 2, 'vraie base sans --confirmer');
+    assert.equal(lancerNode(RATTRAPAGE, [...reelle, '--confirmer', 'chevalier_ia_autre_db']).status, 2, 'mauvais nom confirmé');
     for (const mauvais of [['--base', 'postgres'], [...args, '--force'], [...args, '--accepter', 'sept'], [...args, '--accepter', '7']]) assert.equal(lancerNode(RATTRAPAGE, mauvais).status, 2, mauvais.join(' '));
+  });
+
+  verifier('I-29 INSTALLATION À LA MAIN : le programme imprime la commande (lecture seule) ; jouée telle quelle, elle installe ET inscrit la ligne « manuel » datée, dans une seule transaction', () => {
+    const COMMANDE = path.join(path.dirname(INSTALLER), 'commande-installation-manuelle.js');
+    const B = 'chevalier_ia_manuelessai_db';
+    sql('postgres', `create database ${B}`);
+    const x = lancerNode(COMMANDE, ['--migration', '119', '--base', B]);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.match(x.stdout, /suivi_enregistrer\(119, '119_suivi_migrations\.sql', '[0-9a-f]{64}', null, .*'manuel'\);/);
+    assert.match(x.stdout, /-1 -d chevalier_ia_manuelessai_db -f /);
+    assert.equal(sql(B, "select to_regclass('outillage.suivi_migrations') is null"), 't', 'imprimer ne crée rien');
+    for (const mauvais of [['--migration', '119'], ['--base', B], ['--migration', 'x', '--base', B], ['--migration', '999', '--base', B], ['--migration', '119', '--base', 'postgres']]) {
+      assert.equal(lancerNode(COMMANDE, mauvais).status, 2, mauvais.join(' '));
+    }
+    // On joue les arguments exacts que la commande imprimée donne à psql (même module : ce que le programme imprime est ce qu'il calcule).
+    const { argumentsPsql } = createRequire(import.meta.url)('./commande-installation-manuelle.js');
+    const psqlArgs = argumentsPsql({ migration: '119', base: B }).args;
+    const j = psqlArgs.indexOf('-d');
+    const r = psqlEn(ADMIN, B, [...psqlArgs.slice(0, j), ...psqlArgs.slice(j + 2)]);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(sql(B, `select installateur || '|' || (installe_le is not null) || '|' || (duree_ms is null) || '|' || empreinte_sha256 from ${SUIVI} where numero = 119`), `manuel|true|true|${sha(migrationsDuDepot.find((f) => f.startsWith('119_')))}`);
   });
 
   verifier('I-28 RATTRAPAGE sans la table (119 pas installée) : il le dit et n\'écrit rien', () => {

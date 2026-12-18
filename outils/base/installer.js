@@ -286,7 +286,7 @@ end $$;`);
     const numero = Number(suivi.FORME_FICHIER.exec(nom)[1]);
     l.push('select clock_timestamp()::text as suivi_debut \\gset');
     l.push(`\\i ${entreApostrophes(f)}`);
-    l.push(`select outillage.suivi_enregistrer(${numero}, '${nom}', '${suiviOption.empreintes[f]}', :'suivi_debut'::timestamptz, ${suiviOption.version == null ? 'null' : `'${suiviOption.version}'`});`);
+    l.push(`select outillage.suivi_enregistrer(${numero}, '${nom}', '${suiviOption.empreintes[f]}', :'suivi_debut'::timestamptz, ${suiviOption.version == null ? 'null' : `'${suiviOption.version}'`}, 'installateur');`);
   }
   if (suiviOption) {
     // Preuve, dans la transaction : chaque migration de ce passage a SA ligne, avec l'empreinte de SON fichier.
@@ -519,9 +519,21 @@ function installer(plan, cx, { env = process.env, dire = console.log } = {}) {
       dire('\nRépétition à blanc réussie : RIEN n\'a été écrit. Pour installer : la même commande avec --pour-de-bon.');
       return 0;
     }
+    // Les fichiers n'ont pas changé depuis le calcul des empreintes (sinon la ligne de suivi porterait une empreinte fausse) : contrôle juste avant l'installation pour de bon.
+    const change = () => suivi.listerMigrations().filter((m) => empreintes[m.chemin] !== m.empreinte).map((m) => m.fichier);
+    const avant = change();
+    if (avant.length > 0) {
+      dire(`\nRefus : un fichier de migration a changé pendant la répétition à blanc (${avant.join(', ')}) : rien n'est installé. Relancer la commande.`);
+      return 1;
+    }
     r = jouer('commit');
     if (r.status !== 0) return echec(`l'installation a échoué alors que la répétition avait réussi : la transaction a dû être annulée, mais VÉRIFIER L'ÉTAT DE LA BASE avant de continuer (relancer une répétition à blanc). Si « lock timeout », relancer un peu plus tard.${plan.remiseAZero ? ' La base d\'essai est peut-être VIDE (remise à zéro faite).' : ''}`, r);
     dire('  ok  installation (une transaction, terminée par « commit »)');
+    const apres = change();
+    if (apres.length > 0) {
+      dire(`\nATTENTION : ${apres.join(', ')} a changé PENDANT l'installation : la ligne de suivi peut porter une empreinte qui n'est pas celle du fichier joué. Relancer l'installation, ou le rattrapage après vérification.`);
+      return 1;
+    }
     dire(`  ok  suivi des migrations : ${lignesSuivi.length} lignes écrites (outillage.suivi_migrations)`);
     dire(`  ok  espace ${plan.espace} préparé (registre, mode d'emploi, étiquettes du Courrier)`);
     if (plan.compte) dire(`  ok  ${plan.compte} membre de ${ROLES_DU_COMPTE.join(', ')}`);

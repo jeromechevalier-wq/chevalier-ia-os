@@ -11,6 +11,7 @@ import installeur from '../outils/base/installer.js';
 import suivi from '../outils/base/suivi-migrations.js';
 import rattrapage from '../outils/base/rattrapage-suivi-migrations.js';
 import etatCli from '../outils/base/etat-migrations.js';
+import commandeManuelle from '../outils/base/commande-installation-manuelle.js';
 
 const { ecrireScript, preparerPlan, Refus } = installeur;
 const DOSSIER = new URL('../outils/base/migrations/', import.meta.url).pathname;
@@ -97,7 +98,7 @@ describe('suivi des migrations : l\'installateur', () => {
       // Chaque \i est encadré : horloge avant, enregistrement juste après, avec le bon numéro, le bon nom et la bonne empreinte.
       migrations.forEach((f) => {
         const nom = path.basename(f); const n = Number(nom.slice(0, 3));
-        const motif = `select clock_timestamp()::text as suivi_debut \\gset\n\\i '${f}'\nselect outillage.suivi_enregistrer(${n}, '${nom}', '${empreintes[f]}', :'suivi_debut'::timestamptz, 'abc123def456');\n`;
+        const motif = `select clock_timestamp()::text as suivi_debut \\gset\n\\i '${f}'\nselect outillage.suivi_enregistrer(${n}, '${nom}', '${empreintes[f]}', :'suivi_debut'::timestamptz, 'abc123def456', 'installateur');\n`;
         assert.ok(s.includes(motif), nom);
       });
       // La preuve finale (une ligne par migration) est AVANT la fin de la transaction.
@@ -112,7 +113,7 @@ describe('suivi des migrations : l\'installateur', () => {
     assert.doesNotMatch(sans, /suivi_enregistrer|outillage/);
     assert.deepEqual([...sans.matchAll(/^\\i '(.*)'$/gm)].map((m) => m[1]), migrations);
     const ok = { version: null, empreintes };
-    assert.match(ecrireScript(migrations, { avecCompte: false, fin: 'commit', suivi: ok }), /, null\);\n/, 'version absente : null');
+    assert.match(ecrireScript(migrations, { avecCompte: false, fin: 'commit', suivi: ok }), /, null, 'installateur'\);\n/, 'version absente : null');
     assert.throws(() => ecrireScript(migrations, { avecCompte: false, fin: 'commit', suivi: { version: null, empreintes: { ...empreintes, [migrations[0]]: 'x\'; drop table y; --' } } }), /suivi/);
     assert.throws(() => ecrireScript(migrations, { avecCompte: false, fin: 'commit', suivi: { version: 'a\'b', empreintes } }), /version/);
     assert.throws(() => ecrireScript(migrations.filter((f) => !f.includes('119_')), { avecCompte: false, fin: 'commit', suivi: ok }), /119_suivi_migrations/);
@@ -207,10 +208,62 @@ create table outillage.iota (x int);`;
     assert.throws(() => rattrapage.ecrireScriptRattrapage([{ numero: 7, fichier: '7; drop.sql', empreinte: H('a'), etat: 'a_enregistrer', objets: 1 }]));
   });
 
+  test('SM-U17 la preuve du rattrapage : seulement ce qu\'un fichier crée POUR LA PREMIÈRE FOIS (un « create or replace » d\'un objet déjà créé plus tôt ne prouve rien)', () => {
+    const f = (numero, sql) => ({ numero, fichier: `${String(numero).padStart(3, '0')}_x.sql`, empreinte: H('a'), sql });
+    const fichiers = [
+      f(1, 'create table public.a (x int); create view public.v as select 1; create function public.fn() returns int language sql as \'select 1\';'),
+      f(2, 'create or replace view public.v as select 2; create or replace function public.fn() returns int language sql as \'select 2\';'),
+      f(3, 'create or replace view public.v as select 3; create table public.b (x int);'),
+    ];
+    const noms = (i) => rattrapage.objetsAVerifier(fichiers, i).map((o) => `${o.genre}:${o.nom}`).sort();
+    assert.deepEqual(noms(0), ['func:fn', 'table:a', 'view:v']);
+    assert.deepEqual(noms(1), [], 'que des remplacements : aucune preuve (non vérifiable, --accepter)');
+    assert.deepEqual(noms(2), ['table:b'], 'la vue remplacée ne compte pas, la table neuve compte');
+    // Au 18/12/2026, sur les vraies migrations : les 15 qui ne font que remplacer deviennent non vérifiables (21 au total avec les 6 d\'avant).
+    const reels = suivi.listerMigrations().map((m) => ({ ...m, sql: readFileSync(m.chemin, 'utf8') }));
+    const sansPreuve = reels.filter((m, i) => rattrapage.objetsAVerifier(reels, i).length === 0).map((m) => m.numero);
+    for (const n of [7, 10, 18, 26, 31, 32, 34, 37, 38, 39, 42, 45, 46, 54, 60, 64, 65, 76, 95, 99, 102]) assert.ok(sansPreuve.includes(n), `${n} non vérifiable`);
+    assert.ok(sansPreuve.length >= 21, `${sansPreuve.length} migrations sans preuve`);
+  });
+
+  test('SM-U18 le rattrapage sur une vraie base exige --confirmer <nom exact> ; sur une base d\'essai, non', () => {
+    const vraie = ['--base', 'chevalier_ia_demo_db'];
+    assert.equal(rattrapage.lireArgumentsRattrapage(vraie).ecrire, false, 'lire ne demande rien');
+    assert.throws(() => rattrapage.lireArgumentsRattrapage([...vraie, '--ecrire']), Refus);
+    assert.throws(() => rattrapage.lireArgumentsRattrapage([...vraie, '--ecrire', '--confirmer', 'chevalier_ia_autre_db']), Refus);
+    assert.throws(() => rattrapage.lireArgumentsRattrapage([...vraie, '--confirmer', 'chevalier_ia_demo_db']), Refus, '--confirmer seul (sans --ecrire)');
+    assert.equal(rattrapage.lireArgumentsRattrapage([...vraie, '--ecrire', '--confirmer', 'chevalier_ia_demo_db']).ecrire, true);
+    assert.equal(rattrapage.lireArgumentsRattrapage(['--base', 'chevalier_ia_demoessai_db', '--ecrire']).ecrire, true, 'base d\'essai : sans confirmation');
+  });
+
+  test('SM-U19 la commande d\'installation à la main : lecture seule, une transaction (le fichier PUIS l\'inscription « manuel »), nom de base et numéro contrôlés', () => {
+    const { args, appel, m } = commandeManuelle.argumentsPsql({ migration: '119', base: 'chevalier_ia_demo_db' });
+    assert.ok(args.includes('-1'), 'une seule transaction');
+    assert.ok(args.indexOf('-f') < args.indexOf('-c'), 'le fichier d\'abord, l\'inscription ensuite');
+    assert.equal(args[args.indexOf('-f') + 1], m.chemin);
+    assert.match(appel, new RegExp(`^select outillage\\.suivi_enregistrer\\(119, '119_suivi_migrations\\.sql', '${m.empreinte}', null, (null|'[0-9a-f]{12}(\\+modifie)?'), 'manuel'\\);$`));
+    const texte = commandeManuelle.texteCommande({ migration: '119', base: 'chevalier_ia_demo_db' });
+    assert.match(texte, /^psql -h "\$HOTE"/m);
+    assert.doesNotMatch(texte, /PGPASSWORD=\S/, 'aucun secret');
+    for (const mauvais of [{ migration: '119', base: 'postgres' }, { migration: 'x', base: 'achats' }, { migration: '999', base: 'achats' }, { migration: undefined, base: 'achats' }]) {
+      assert.throws(() => commandeManuelle.argumentsPsql(mauvais), Refus);
+    }
+    assert.throws(() => commandeManuelle.lireArgumentsCommande(['--migration', '119', '--force']), Refus);
+    const source = readFileSync(new URL('../outils/base/commande-installation-manuelle.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /spawn|exec|child_process|writeFile|appendFile/, 'ce programme imprime, il n\'exécute ni n\'écrit rien');
+  });
+
+  test('SM-U20 la version de l\'outil : le commit, avec « +modifie » si des fichiers de outils/base sont modifiés sans commit ; sans git, null', () => {
+    const v = suivi.versionOutil();
+    assert.ok(v === null || /^[0-9a-f]{7,40}(\+modifie)?$/.test(v), String(v));
+    const d = mkdtempSync(path.join(tmpdir(), 'sm-'));
+    try { assert.equal(suivi.versionOutil(d), null, 'hors dépôt : pas de version'); } finally { rmSync(d, { recursive: true, force: true }); }
+  });
+
   test('SM-U14 les arguments : lecture seule par défaut, --ecrire explicite, --accepter des numéros seulement, nom de base contrôlé', () => {
     const a = rattrapage.lireArgumentsRattrapage(['--base', 'chevalier_ia_demo_db']);
     assert.equal(a.ecrire, false); assert.equal(a.accepter.size, 0);
-    const b = rattrapage.lireArgumentsRattrapage(['--base', 'achats', '--accepter', '007,010', '--ecrire']);
+    const b = rattrapage.lireArgumentsRattrapage(['--base', 'achats', '--accepter', '007,010', '--ecrire', '--confirmer', 'achats']);
     assert.equal(b.ecrire, true); assert.deepEqual([...b.accepter], [7, 10]);
     for (const args of [[], ['--base', 'postgres'], ['--base', 'achats', '--force'], ['--base', 'achats', '--accepter', 'sept'], ['--base', 'achats', '--accepter', '7'], ['--base', 'achats', '--accepter', '007;010'],
       ['--base', 'achats', '--accepter', '007', '--accepter', '010'], ['--base', 'achats', '--ecrire=1']]) {
@@ -237,6 +290,8 @@ describe('suivi des migrations : la migration 119 elle-même', () => {
     assert.match(code, /before delete on outillage\.suivi_migrations/);
     assert.match(code, /before truncate on outillage\.suivi_migrations/);
     assert.match(code, /installe_le is not null or installateur = 'rattrapage'/, 'une date inconnue est réservée au rattrapage');
+    assert.match(code, /installateur in \('installateur', 'manuel', 'rattrapage'\)/, 'trois sources');
+    assert.match(code, /pg_get_userbyid\(c\.relowner\) <> current_user/, 'garde de début : même propriétaire que les tables');
   });
 
   test('SM-U16 elle ne dépend d\'aucune autre migration, est rejouable, et ne touche à rien d\'existant', () => {
