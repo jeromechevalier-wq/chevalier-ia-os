@@ -317,6 +317,13 @@ describe('routage chez un client (préfixe espace/<client>) et CRM de Jérôme s
     assert.equal(estSousPrefixe('#/espace/acmeX', 'espace/acme'), false);
     assert.equal(estSousPrefixe('#/crm/personnes', 'espace/acme'), false);
     assert.equal(estSousPrefixe('#/crm/personnes', ''), false);
+    assert.equal(estSousPrefixe('#/espace/acme/achatsfactures/liste?tri=montant', 'espace/acme'), true); // AM3 : une requête ne change rien
+    assert.equal(estSousPrefixe('#/espace/acme?q=a', 'espace/acme'), true);
+  });
+  test('AM3 : une requête dans l\'adresse ne change pas la route lue (avec et sans préfixe)', () => {
+    assert.equal(routeDepuisHash('#/crm/personnes?tri=nom'), 'crm/personnes');
+    assert.equal(routeDepuisHash('#/espace/acme/crm/personnes/p1?q=x', 'espace/acme'), 'crm/personnes/p1');
+    assert.equal(routeDepuisHash('#/espace/acme?q=x', 'espace/acme'), '');
   });
   test('routeDansEspace / cleEspace : l\'écran change, le client non', () => {
     assert.deepEqual(routeDansEspace('espace/Acme'), { client: 'acme', reste: '' });

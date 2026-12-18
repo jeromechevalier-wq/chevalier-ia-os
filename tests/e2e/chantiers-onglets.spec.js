@@ -392,7 +392,7 @@ test('A8 le lien des factures sans chantier ouvre les factures', async ({ page }
   await lien.click();
   await expect(page.locator('tbody tr[data-facture]').first()).toBeVisible();
   await expect(actif(page)).toHaveCount(0); // une page : aucun onglet de liste
-  expect(await hash(page)).toBe('#/achatsfactures/liste');
+  expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&chantier=Chantier+non+affect%C3%A9'); // AM3 : le filtre demandé (Q6) s'écrit dans l'adresse de la liste
   expect(await noms(page)).toEqual([]); // la barre de la famille Fournisseurs : l'onglet du chantier y est CACHÉ, pas perdu
   await ongletListe(page).click();
   await expect.poll(() => noms(page)).toContain('Atelier Sans…'); // de retour dans Chantiers : l'onglet du chantier est toujours là

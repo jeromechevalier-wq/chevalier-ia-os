@@ -25,6 +25,7 @@ import {
   VUES_FACTURES, appliquerVue, vueParId, vueLisible, adresseDeVue, phraseFactures, BULLES_CASES, MOT_CONTROLES_INCONNUS, bulleChantier, bulleDecision, BULLE_VUE_ILLISIBLE, MOTS_EFFACER,
 } from './vues.js';
 import { etatApresChangementDeVue, etatValide, filtresAjoutesVides } from './etat-vues.js';
+import { requeteDeEtat } from './adresse-etat.js';
 import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.js';
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { PILE_FACTURES_ACTIVE } from './logique-appli.js';
@@ -173,7 +174,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
 /** `filtre` (A21) : dernier segment de l'adresse (`a-examiner` = « Statut : À valider » déjà posé, ouvert depuis « Nouvelles factures » du menu).
  * `vues` (PR P2, page facture-dev ; P6 : la liste elle-même) : { vueId, etatDepart = null, surEtat = null, avis = null, aVues, ouvrirLigne = null } allume le mode « vues » : le titre est le bouton « Vue ▾ », la phrase remplace le compteur,
  * pas de Kanban ni de pastilles de filtres. `etatDepart` redessine l'écran à l'identique (objet d'état O1) ; `surEtat(etat)` reçoit l'état après chaque geste ; `avis` : une ligne d'avis ;
- * `aVues` : l'interrupteur de la page à vues (adresses canoniques, vues.js) ; `ouvrirLigne(f, { fichesLues })` : ce que fait l'ouverture d'une ligne. `vues = null` : l'écran d'avant. */
+ * `aVues` : l'interrupteur de la page à vues (adresses canoniques, vues.js) ; `etatDansAdresse` (AM3) : l'état de la liste (tri, filtres, recherche) est écrit dans l'adresse ; `ouvrirLigne(f, { fichesLues })` : ce que fait l'ouverture d'une ligne. `vues = null` : l'écran d'avant. */
 export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = memoireFactures } = {}) {
   const dev = vues !== null;
   const depart = dev && vues.etatDepart && etatValide(vues.etatDepart) ? vues.etatDepart : null;
@@ -205,6 +206,27 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   let vue = lireVue(lirePreference('vue.achatsfactures', ''));
   let tri = depart ? { ...depart.tri } : lireTri(lirePreference('tri.achatsfactures', ''));
   const donnees = () => creerDonnees({ client: clientBase(), actions: actionsBase() });
+  // AM3 : l'état de la liste dans l'adresse. Écrit seulement quand la liste est prête (un lien reçu garde ses réglages si la base est en panne), sans entrée d'historique ;
+  // la recherche attend 0,4 s après la dernière frappe (ou la sortie du champ, ou Entrée) ; rien n'est écrit par un écran quitté.
+  const adr = dev && vues.etatDansAdresse === true;
+  const DELAI_RECHERCHE = 400;
+  let minuterieAdresse = null;
+  let rechercheVue = criteres.recherche; // la recherche à la dernière synchronisation : un changement = une frappe (écriture différée)
+  function ecrireAdresse() {
+    if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; }
+    if (!adr || !vivant || etatAcces !== 'connecte' || lecture !== 'ok') return;
+    remplacerAdresse(adresseDeVue(vueId, vues.aVues), { requete: requeteDeEtat(etatCourant()) });
+  }
+  /** Écrit tout de suite une écriture d'adresse en attente (avant d'ouvrir une facture, à la sortie du champ de recherche, à Entrée). */
+  function purgerAdresse() { if (minuterieAdresse !== null) ecrireAdresse(); }
+  function synchroniserAdresse() {
+    if (!adr) return;
+    if (criteres.recherche !== rechercheVue) {
+      rechercheVue = criteres.recherche;
+      if (minuterieAdresse !== null) clearTimeout(minuterieAdresse);
+      minuterieAdresse = setTimeout(ecrireAdresse, DELAI_RECHERCHE);
+    } else ecrireAdresse();
+  }
   const favoris = creerMagasinFavoris((genre, cle) => donnees().basculerFavori(genre, cle));
   // PR P8 (page à vues seulement) : les colonnes choisies et les vues enregistrées de la personne (lecture facultative, la liste ne l'attend pas).
   const prefs = dev ? creerPreferencesListe({ typeListe: 'facture', colonnes: COLONNES, etatValide, nomsFournis: VUES_FACTURES.map((v) => v.nom), lireEtat: () => etatCourant(), raisonIllisible: BULLE_VUE_ILLISIBLE, colonneTriee: () => tri.critere, vueFournie: () => vueParId(vueId), depart: instantane?.valeur?.prefs ?? null }) : null;
@@ -230,6 +252,10 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   });
   barre.element.hidden = true;
   boutonExport.disabled = true;
+  if (adr) { // AM3 : sortie du champ de recherche et Entrée écrivent tout de suite
+    barre.champ.addEventListener('blur', purgerAdresse);
+    barre.champ.addEventListener('keydown', (e) => { if (e.key === 'Enter') purgerAdresse(); });
+  }
 
   conteneur.replaceChildren(h('div', { class: 'page page-liste page-affaires page-achats-factures', dataset: { module: 'achats' } },
     enteteListe({ titre: dev ? zoneTitre : TITRE, compteur, actions: [boutonExport, boutonPile, boutonAjout] }),
@@ -309,7 +335,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   // Page à vues (P6) : l'ouverture d'une ligne (clic, Entrée, « Examiner » du menu « … » : UN seul chemin) est confiée à `vues.ouvrirLigne` (l'onglet du fournisseur, ou de la facture seule) ;
   // sans elle (autre appelant, tests unitaires) et dans l'ancienne page : la page Examiner, comme avant.
   let affichesVue = []; // spec 10 (C7) : les lignes affichées, dans l'ordre de l'écran (notées à l'ouverture d'une ligne : la facture suivante d'un rejet)
-  const ouvrirExaminer = (f) => { if (dev && typeof vues.ouvrirLigne === 'function') vues.ouvrirLigne(f, { fichesLues, ordre: affichesVue }); else naviguer(`achatsfactures/examiner/${f.id}`); };
+  const ouvrirExaminer = (f) => { purgerAdresse(); if (dev && typeof vues.ouvrirLigne === 'function') vues.ouvrirLigne(f, { fichesLues, ordre: affichesVue }); else naviguer(`achatsfactures/examiner/${f.id}`); };
   const surOuverture = (f) => (e) => { if (e.type === 'click' ? !e.target.closest('a, button') : (e.key === 'Enter' && e.target === e.currentTarget)) ouvrirExaminer(f); };
 
   function boutonMenu(f) {
@@ -501,6 +527,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     if (!dev) remplir(bascule, basculeVues({ vues: VUES, courante: vue, surChangement: changerVue }));
     if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); } // filtre de l'adresse éteint (pastille, « Tout effacer », fenêtre « Filtres »)
     const pret = etatAcces === 'connecte' && lecture === 'ok';
+    if (pret) synchroniserAdresse();
     barre.element.hidden = !(pret && toutes.length > 0);
     alerteListe.hidden = !(pret && !complete);
     alerteListe.textContent = pret && !complete ? [MESSAGE_LISTE_INCOMPLETE, messageLecture].filter(Boolean).join(' ') : '';
@@ -651,5 +678,5 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   void verifier(false, !!instantane?.valeur);
   // Spec 10 (C7) : « Annuler » d'un rejet a remis une facture en place : la liste affichée se relit sans rond (la ligne revient).
   const sansRemise = surFactureRemise(() => { if (vivant && etatAcces === 'connecte') void charger(true, true); });
-  return () => { vivant = false; sansRemise(); arreterFavoris(); prefs?.arreter(); };
+  return () => { vivant = false; if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } sansRemise(); arreterFavoris(); prefs?.arreter(); };
 }
