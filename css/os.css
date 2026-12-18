@@ -73,6 +73,26 @@ img { max-width: 100%; }
 .bouton-icone:disabled { opacity: .35; cursor: not-allowed; }
 .groupe-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-3); align-items: center; }
 
+/* Bouton occupé (AM2, 18/12/2026, docs/consignes-ui.md « Bouton occupé », variante 2 de la maquette validée par Jérôme) : gris plein déjà utilisé pour « éteint » ; le libellé RESTE à sa place,
+   atténué (~60 %), seuls ses premiers caractères passent derrière le rond ; le rond est à gauche, TOUJOURS à la même marge, par-dessus le texte, avec une pastille de fond pour rester lisible.
+   Le bouton garde EXACTEMENT sa taille et sa place (h() fige width/height mesurés au clic ; la position ne change pas, hover compris). Posé APRÈS les règles :disabled ;
+   seulement aria-busy="true" (un "false" écrit par un écran ne déclenche rien). */
+.bouton[aria-busy="true"], .bouton[aria-busy="true"]:disabled, .bouton-icone[aria-busy="true"], .bouton-icone[aria-busy="true"]:disabled {
+  background: var(--gris); border-color: var(--gris); color: color-mix(in srgb, var(--sur-gris) 60%, var(--gris)); opacity: 1; cursor: progress;
+}
+.bouton[aria-busy="true"]:hover { transform: translateY(-1px); }   /* même position qu'avant le clic (le bouton survolé était remonté de 1 px) */
+.bouton[aria-busy="true"]::before, .bouton-icone[aria-busy="true"]::before {
+  content: ""; box-sizing: border-box; position: absolute; left: var(--rond-x, 5px); top: 50%; width: var(--rond-taille, 16px); height: var(--rond-taille, 16px); margin-top: calc(var(--rond-taille, 16px) / -2); z-index: 2;
+  border: 2px solid var(--sur-gris); border-top-color: transparent; border-radius: 50%; background: var(--gris); box-shadow: 0 0 0 var(--rond-pastille, 3px) var(--gris);
+  animation: tourne .8s linear infinite;
+}
+/* Avec une icône en tête (« ✓ Accepter ») ou icône seule : le rond prend la PLACE de l'icône (mesurée au clic par h()), le mot reste intact. Sans icône : le rond reste à gauche, par-dessus les 2 premiers caractères. */
+.bouton[aria-busy="true"]:has(> svg.icone:first-child) > svg.icone:first-child, .bouton-icone[aria-busy="true"] > svg.icone:first-child { visibility: hidden; }
+.bouton[aria-busy="true"]:has(> svg.icone:first-child)::before, .bouton-icone[aria-busy="true"]::before {
+  box-sizing: border-box; left: var(--rond-x, calc(50% - 8px)); box-shadow: none;
+}
+@media (prefers-reduced-motion: reduce) { .bouton[aria-busy="true"]::before, .bouton-icone[aria-busy="true"]::before { animation-duration: 2s; } }   /* le rond reste animé : c'est le seul signal visuel */
+
 /* ---------------------------------------------------------------- champs */
 
 .champ {

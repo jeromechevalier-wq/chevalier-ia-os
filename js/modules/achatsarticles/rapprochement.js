@@ -79,11 +79,11 @@ export function rendreRapprochement(conteneur, { refId = null, jeton, poste = nu
   const carte = (contenu) => remplir(corps, contenu);
   function carteAcces(etat) {
     carte(h('section', { class: 'carte-section', role: 'alert', dataset: { role: 'achats-etat', etat } }, h('p', { class: 'mon-espace-erreur' }, texteAcces(etat)),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void demarrer(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => demarrer() }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
   }
   function carteErreur() {
     carte(h('div', { class: 'etat-vide carte-section', role: 'alert', dataset: { etat: 'erreur' } }, h('p', { class: 'mon-espace-erreur' }, icone('triangle-alert', { taille: 18 }), TEXTE_LECTURE_RAPPROCHEMENT_IMPOSSIBLE),
-      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => { void demarrer(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+      h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer' }, onclick: () => demarrer() }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
   }
   function carteIntrouvable() {
     carte(h('div', { class: 'etat-vide carte-section', role: 'status', dataset: { etat: 'vide', role: 'rapprochement-introuvable' } }, h('p', {}, TEXTE_RAPPROCHEMENT_INTROUVABLE),

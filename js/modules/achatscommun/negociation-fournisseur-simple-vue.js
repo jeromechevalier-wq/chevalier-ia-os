@@ -186,7 +186,7 @@ export function creerCorpsSimple(ctx) {
         mail ? [' ', h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-copier-email' }, onclick: async () => { try { await navigator.clipboard.writeText(c.email); toast('Adresse copiée.'); } catch { toast(TEXTES_SIMPLE.copieImpossible, { type: 'erreur' }); } } }, TEXTES_SIMPLE.copierEmail)] : null,
         gestes ? h('span', { class: 'nf-contact-actions' },
           h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-modifier' }, onclick: () => { ui.edition = c.id; ui.saisieEdition = { nom: c.nom ?? '', telephone: c.telephone ?? '', email: c.email ?? '' }; ui.ajout = false; ui.erreurContact = ''; repeindre(); } }, 'Modifier'),
-          !c.principal ? h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-rendre-principal' }, disabled: ui.envoi.contact, onclick: () => { void ecrireContact(() => gestes.modifierContact({ id: c.id, champs: { principal: true } }), 'Contact principal changé.'); } }, TEXTES_SIMPLE.rendrePrincipal) : null,
+          !c.principal ? h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-rendre-principal' }, disabled: ui.envoi.contact, onclick: () => ecrireContact(() => gestes.modifierContact({ id: c.id, champs: { principal: true } }), 'Contact principal changé.') }, TEXTES_SIMPLE.rendrePrincipal) : null,
           h('button', { type: 'button', class: 'ct-lien', dataset: { action: 'contact-retirer' }, disabled: ui.envoi.contact, onclick: async () => {
             if (!(await confirmer('Retirer ce contact ?', `${c.nom ?? 'Ce contact'} ne sera plus proposé pour ce fournisseur. Tu confirmes ?`, { libelleOk: 'Retirer', danger: true }))) return;
             if (!(await ecrireContact(() => gestes.retirerContact({ id: c.id }), null))) return; // refusé : la phrase de la porte est dite, pas de « Contact retiré »
@@ -425,7 +425,7 @@ export function creerCorpsSimple(ctx) {
     const un = enCours.length === 1;
     const note = h('textarea', { class: 'champ', rows: 3, 'aria-label': TEXTES_SIMPLE.noteQuestion, dataset: { role: 'note-appel' } });
     note.value = brouillon.note;
-    const valider = bouton('bouton-principal', 'enregistrer-appel', libelleBouton(rangees, brouillon.prix, { envoi: ui.envoi.appel }), () => { void enregistrerAppel(rangees, nomFournisseur); });
+    const valider = bouton('bouton-principal', 'enregistrer-appel', libelleBouton(rangees, brouillon.prix), () => { void enregistrerAppel(rangees, nomFournisseur); });
     const raison = h('p', { class: 'cs-note', role: 'status', dataset: { role: 'raison-enregistrer' } });
     const zoneAvert = h('div', { dataset: { role: 'avertissements-appel' } });
     const zoneScore = h('div', { class: 'nf-score-zone', dataset: { role: 'score-zone' } });
@@ -446,7 +446,7 @@ export function creerCorpsSimple(ctx) {
       const e = etatEnregistrer({ note: brouillon.note, rangees, saisies: brouillon.prix, envoi: ui.envoi.appel, disponible: Boolean(gestes) && appelDisponible });
       valider.disabled = !e.actif || ui.envoi.appel;
       valider.title = e.raison || '';
-      valider.textContent = libelleBouton(rangees, brouillon.prix, { envoi: ui.envoi.appel });
+      valider.textContent = libelleBouton(rangees, brouillon.prix);
       raison.textContent = e.raison;
       zoneAvert.replaceChildren(...avertissementsPrix(rangees, brouillon.prix).map((a) => h('p', { class: 'nf-avertissement', role: 'note', dataset: { role: 'avertissement-prix', decision: a.id } },
         '⚠ En enregistrant, la négociation du ', h('strong', {}, a.nom), ' sera fermée à ', h('strong', {}, a.prixTexte), '. Il ne sera plus dans tes négociations.')));
