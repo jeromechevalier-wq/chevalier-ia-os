@@ -2,7 +2,7 @@
 // Réécrit pour l'écran « négociation simplifiée » (N3, 11/12/2026) : les anciennes cartes (« Noter un suivi », « Noter le résultat », « Préparer l'appel », l'encart de contact par cases) n'existent plus ; la PR liste pour chaque ancien test celui qui vérifie la même chose.
 // Un test par critère (le nom commence par son numéro), une capture par critère. Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs et montants inventés. Ordinateur seulement.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, jour } from './outils.js';
+import { test, expect, connecter, ecrireDocument, jour, retenirResumeEtDetailsOuverts } from './outils.js';
 import { jeuTableauAchats } from '../fixtures/achats/tableauachats.js';
 import { IBAN } from '../fixtures/achats/fournisseurs.js';
 
@@ -43,6 +43,7 @@ function jeu(x = {}) {
 
 /** `window.__mode` : discussions ('panne' | 'absente'), suivi ('absente'), refus ({ code, message } : la porte refuse), refusPar ({ 'action:decision': refus }). Les écritures mettent le jeu à jour comme la base. */
 async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
+  await retenirResumeEtDetailsOuverts(page); // NG2 : Résumé et Détails sont repliés au départ
   await ecrireDocument('base_parametres/connexion', CONNEXION());
   await page.addInitScript(([d, m, v]) => {
     const etat = JSON.parse(JSON.stringify(d));

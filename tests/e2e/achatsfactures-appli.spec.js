@@ -9,7 +9,7 @@
 //  C8 alerte IBAN (tests unitaires) ; C9 relecture en échec après un enregistrement réussi ; C10 bandeaux de la facture précédente ; C11 touche V pendant un chargement ou une écriture.
 // Captures dans tests/e2e/captures/achatsfactures-appli/ (non commitées), nommées avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, villageParDefaut } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, villageParDefaut, retenirResumeEtDetailsOuverts } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 import { rejeter } from './_rejet.js';
@@ -239,6 +239,7 @@ const focusDans = (page) => page.evaluate(() => { const a = document.activeEleme
 const coupes = (loc) => loc.evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
 
 async function ouvrirAppli(page, options = {}, route = 'achatsfactures/pile') {
+  await retenirResumeEtDetailsOuverts(page); // NG2 : Résumé et Détails de la fiche fournisseur sont repliés au départ ; ces tests lisent leurs lignes
   await ecrireDocument('base_parametres/connexion', FICHE(options.adresseBase));
   await poserFauxReseau(page, options);
   await connecter(page, undefined, { route });
@@ -1559,7 +1560,7 @@ test('V6 fiche fournisseur : « Modifier » le nom et l\'e-mail ; seul ce qui a 
   // N3 (11/12/2026) : le champ « E-mail » est remplacé par « Contacts » ; sans contact, la ligne reste avec « – » + ⓘ (jamais l'adresse d'envoi d'une facture).
   await expect(fiche(page).locator('[data-ligne="email"]')).toHaveCount(0);
   await expect(fiche(page).locator('[data-ligne="contacts"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(fiche(page).locator('[data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.');
+  await expect(fiche(page).locator('[data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.');
   await capturer(page, info, 'V6-fiche-fournisseur-sans-email');
   await fiche(page).locator('[data-action="modifier-fiche"]').click();
   await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
@@ -1927,7 +1928,7 @@ test('A41-2 A64-2 fournisseur de test : étiquette [TEST] sur la facture (Examin
   await expect(lignesFactures).toHaveCount(3);
   await expect(lignesFactures.locator('[data-badge="test"]')).toHaveCount(3);
   // 05/12/2026 (réponse 5 de Jérôme) : la case « Fournisseur de test » est dans le menu « … » de la fiche (entrée à cocher), plus dans le corps de la fiche.
-  await expect(volet(page).locator('.ff-grille [data-role="case-essai"]')).toHaveCount(0);
+  await expect(volet(page).locator('.ff [data-role="case-essai"]')).toHaveCount(0);
   await volet(page).locator('[data-action="menu-fiche"]').click();
   const caseEssai = page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' });
   await expect(caseEssai).toHaveAttribute('aria-checked', 'true');

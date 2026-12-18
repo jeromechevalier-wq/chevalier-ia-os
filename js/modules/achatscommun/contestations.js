@@ -2,9 +2,12 @@
 // noms d'articles et de factures, unités en mots, une alarme par ARTICLE). Aucun réseau, aucun écran : testé par node (tests/achatscommun-a-negocier.test.js).
 // Ménage du 05/12/2026 (PR 4 du chantier « À négocier ») : les fenêtres, textes et états de la contestation ont été retirés (plus aucun appelant).
 import { nombre } from './formats-prix.js';
+import { libelleUniteAchat } from './unite-achat.js';
 
 const texte = (v) => (v === null || v === undefined || String(v).trim() === '' ? null : String(v));
 const jourSeul = (v) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : null);
+/** NG2 : un code d'unité normalisé de 3 signes (C62, KGM, MTR…) s'écrit en mot dans les phrases ; tout autre texte reste tel quel (jamais deviné). */
+const codeEnMot = (u) => (u && /^[A-Z0-9]{3}$/.test(u) ? libelleUniteAchat(u) : u);
 const arrondi2 = (n) => Math.round(n * 100) / 100;
 
 /** Une ligne de v_lignes_prix_reference (une ligne de facture au-dessus du prix de référence de son article) : nombres en nombres (ou null), textes en textes (ou null). */
@@ -30,7 +33,7 @@ const FEMININES = new Set(['palette', 'tonne', 'pièce', 'piece', 'unité', 'uni
 const MASCULINES = new Set(['sac', 'kg', 'g', 't', 'm', 'ml', 'm2', 'm²', 'm3', 'm³', 'l', 'litre', 'rouleau', 'seau', 'carton', 'lot', 'colis', 'paquet', 'bidon', 'pot', 'tube', 'jour', 'forfait', 'mètre', 'metre', 'kilo']);
 /** « la palette », « le sac », « l’unité » (sans unité connue), sinon « par <unité> » (le genre d'une unité inconnue ne se devine pas). */
 export function articleUnite(unite) {
-  const u = texte(unite)?.trim();
+  const u = codeEnMot(texte(unite)?.trim());
   if (!u) return 'l’unité';
   const b = u.toLowerCase();
   if (b === 'u' || b === 'unité' || b === 'unite') return 'l’unité';
@@ -41,7 +44,7 @@ export function articleUnite(unite) {
 const nombreSimple = (q) => new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 3 }).format(q);
 /** « 10 palettes », « 1 palette », « 250 kg », « 10 » (sans unité) : un mot d'au moins 3 lettres prend un « s » à partir de 2. */
 export function quantiteUnite(q, unite) {
-  const u = texte(unite)?.trim();
+  const u = codeEnMot(texte(unite)?.trim());
   if (!Number.isFinite(q)) return u ?? '';
   if (!u) return nombreSimple(q);
   const pluriel = q >= 2 && /^[a-zà-ÿ]{3,}$/i.test(u) && !/[sxz]$/i.test(u);

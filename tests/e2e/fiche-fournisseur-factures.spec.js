@@ -22,11 +22,11 @@ const ajouter = ({ siren, n }) => {
   for (let i = 1; i <= n; i += 1) window.__faux.factures.push({ ...modele, id: `p${i}`, numero: `P-${String(i).padStart(2, '0')}`, fournisseur_siren: siren, date_facture: `2027-01-${String(i).padStart(2, '0')}` });
 };
 
-test('1 le bloc est sous « Payé en trop, mois par mois », bloc repliable ouvert par défaut ; « Détails » reste inchangé', async ({ page }) => {
+test('1 le bloc est sous « Payé en trop, mois par mois » (une colonne, NG2), bloc repliable ouvert par défaut ; « Détails » reste inchangé', async ({ page }) => {
   await demarrer(page);
   await expect(bloc(page)).toHaveClass(/bloc-repliable/);
   await expect(bloc(page)).toHaveAttribute('data-ouvert', '1');
-  const roles = await page.locator('.ff-droite > section').evaluateAll((s) => s.map((x) => x.dataset.role));
+  const roles = await page.locator('.ff-colonne > section').evaluateAll((s) => s.map((x) => x.dataset.role));
   expect(roles.indexOf('factures-fournisseur')).toBe(roles.indexOf('surcout-fiche') + 1);
   const details = page.locator('section[data-role="fiche-bloc-details"]');
   await expect(details).toContainText('Nombre de factures');

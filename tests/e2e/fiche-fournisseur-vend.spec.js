@@ -26,6 +26,10 @@ async function demarrer(page, { vend, effet = null, theme = null, options = {}, 
   await connecter(page, undefined, { route: 'achatsfactures/fournisseur/fo1' });
   await expect(page.locator('[data-role="fiche"]')).toBeVisible();
   if (theme) await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+  // NG2 (17/12/2026) : « Résumé » (qui porte la ligne « Ce fournisseur vend ») est replié au départ : on l'ouvre pour lire la ligne.
+  const resume = page.locator('section[data-role="fiche-bloc-resume"]');
+  if ((await resume.getAttribute('data-ouvert')) === '0') await resume.locator('[data-action="basculer-bloc"]').click();
+  await expect(resume).toHaveAttribute('data-ouvert', '1');
 }
 const fiche = (page) => page.locator('[data-role="fiche"]');
 const ligne = (page) => fiche(page).locator('[data-ligne="vend"]');

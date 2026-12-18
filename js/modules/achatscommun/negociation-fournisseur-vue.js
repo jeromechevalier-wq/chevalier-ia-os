@@ -219,7 +219,7 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
   function remplirContacts(r) {
     const m = modeleContacts(r?.contacts);
     if (!m.lu) { contacts.replaceChildren(valeurManquante(r?.contacts?.lecture === 'absente' ? 'Pas disponible pour l’instant.' : 'Pas disponible pour l’instant : les contacts n’ont pas pu être lus.', 'Contacts')); return; }
-    if (!m.contacts.length) { contacts.replaceChildren(valeurManquante('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans la colonne de droite.', 'Contacts')); return; } // « – ⓘ » : la ligne reste et dit pourquoi
+    if (!m.contacts.length) { contacts.replaceChildren(valeurManquante('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.', 'Contacts')); return; } // « – ⓘ » : la ligne reste et dit pourquoi
     const p0 = m.contacts[0];
     const ligne = (c) => [c.nom, c.telephone, c.email].filter(Boolean).join(' · ') || 'Contact sans détail';
     // Plusieurs contacts : « (+ 1 autre) » se déplie (HTML natif) et montre la liste ; la gestion complète reste dans « Contacter le fournisseur ».
