@@ -6,6 +6,7 @@ import { boutonVoirCalcul } from './calcul-surcout-vue.js';
 import { eurosCalcul, quantiteCalcul } from './calcul-surcout.js';
 import { formater, nombre } from './formats-prix.js';
 import { vueAbsente } from './negociations-donnees.js';
+import { libelleUniteAchat } from './unite-achat.js';
 
 export const VUE_AVOIRS = 'v_avoirs_envisageables';
 export const COLONNES_AVOIRS = Object.freeze(['decision_id', 'fournisseur_id', 'unite_prix', 'prix_reference', 'reference_source', 'reference_date', 'reference_numero', 'depuis', 'raison', 'total', 'nb_factures', 'rang',
@@ -145,7 +146,7 @@ export function modeleAvoirs(decisions, avoirs, aujourdhui = new Date()) {
 /** La phrase d'une ligne du détail. */
 export function phraseLigne(l, a) {
   const prix = (v) => (v === null ? 'prix inconnu' : formater(v, 'prix'));
-  const unite = a.unite ? ` ${a.unite}` : '';
+  const unite = a.unite ? ` ${libelleUniteAchat(a.unite)}` : '';
   return `Facture ${l.numero} du ${l.date} : prix ${prix(l.prix)}, écart ${prix(l.ecart)} (prix d’avant ${prix(a.reference)}) × ${quantiteCalcul(l.quantite ?? 0)}${unite} = ${eurosCalcul(l.montant ?? 0)}`;
 }
 

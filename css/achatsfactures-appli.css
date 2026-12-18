@@ -183,6 +183,21 @@
 .ff-menu-case { display: flex; align-items: center; gap: var(--esp-3); }
 .ff-case { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border: 1px solid var(--bordure-forte); border-radius: var(--rayon-petit); }
 .ff-menu-case[aria-checked='true'] .ff-case { background: var(--accent); border-color: var(--accent); color: var(--sur-accent); }
+/* NG2 (17/12/2026, dessins 3 et 4) : fiche fournisseur en UNE colonne à toute largeur, sur les trois hôtes (la règle des 760 px ne la concerne plus). Négociations, puis Résumé et Détails côte à côte
+   (l'un sous l'autre quand la fiche est étroite : volet), puis « Payé en trop » et « Factures ». L'espace entre blocs est celui des blocs repliables (--espace-blocs). */
+.ff-colonne { display: flex; flex-direction: column; min-width: 0; }
+.ff-colonne > .bloc-repliable:first-of-type { margin-block-start: 0; }
+.ff-rangee-blocs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espace-blocs); align-items: start; margin-block-start: var(--espace-blocs); }
+.ff-colonne > .ff-rangee-blocs:first-child, .ff-colonne > .erreur[hidden] + .ff-rangee-blocs { margin-block-start: 0; }
+.ff-rangee-blocs > .bloc-repliable { margin-block-start: 0; }
+.ff-rangee-blocs .bloc-repliable-resume { color: var(--texte2); font-weight: normal; }
+.ff-rangee-blocs .bloc-repliable-point { display: none; } /* décision de Jérôme (18/12/2026) : pas de « · » devant le rappel gris en une colonne ; Chantier et Article gardent le leur */
+.ff-rangee-blocs > .bloc-repliable[data-ouvert='1'] .bloc-repliable-resume { display: none; } /* le rappel ne sert que replié */
+.ff-colonne > .erreur:not([hidden]) { margin-block-end: var(--esp-6); }
+@container (max-width: 560px) {
+  .ff-rangee-blocs { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .ff-rangee-blocs > .bloc-repliable + .bloc-repliable { margin-block-start: var(--espace-blocs); }
+}
 @container (min-width: 760px) {
   .ff-grille { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: var(--esp-8); }
   .ff-droite > .bloc-repliable:first-child { margin-block-start: 0; } /* les deux colonnes commencent à la même hauteur */

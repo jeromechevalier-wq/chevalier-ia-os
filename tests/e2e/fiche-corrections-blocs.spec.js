@@ -86,22 +86,23 @@ test('2 les titres des blocs ont la même taille et le même poids, et chacun a 
   await capture(page, '2-titres-et-info');
 });
 
-test('3 le même espace (30 px) entre deux blocs d’une même colonne : « À négocier » et « Payé en trop » ; « À négocier » commence à la hauteur du Résumé (colonne de droite)', async ({ page }) => {
+test('3 le même espace (30 px) entre deux blocs de la colonne unique (NG2) : « À négocier », la rangée Résumé / Détails, « Payé en trop » ; « À négocier » est le premier bloc', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
   const haut = (loc) => loc.evaluate((e) => e.getBoundingClientRect().top);
   const bas = (loc) => loc.evaluate((e) => e.getBoundingClientRect().bottom);
   const neg = bloc(page, NEG);
   const sur = bloc(page, SUR);
-  // « À négocier » ouvert au départ, « Payé en trop » replié : l'espace ne change pas quand on ouvre ou replie.
-  expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30);
+  // « À négocier » ouvert au départ, « Payé en trop » replié : l'espace ne change pas quand on ouvre ou replie (NG2 : la rangée Résumé / Détails est entre les deux).
+  const rangeeAvant = page.locator('.ff-rangee-blocs');
+  expect(Math.round((await haut(sur)) - (await bas(rangeeAvant)))).toBe(30);
   await ouvrirTous(page);
-  expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30);
+  expect(Math.round((await haut(sur)) - (await bas(rangeeAvant)))).toBe(30);
   expect(await sur.evaluate((e) => getComputedStyle(e).marginTop)).toBe('30px');
-  expect(await neg.evaluate((e) => getComputedStyle(e).marginTop)).toBe('0px'); // premier de sa colonne : aligné sur le Résumé de la colonne de gauche
-  expect(Math.abs((await haut(neg)) - (await haut(page.locator('section[data-role="fiche-bloc-resume"]'))))).toBeLessThan(2);
-  const blocsGauche = page.locator('.ff-gauche > .bloc-repliable');
-  expect(Math.round((await haut(blocsGauche.nth(1))) - (await bas(blocsGauche.nth(0))))).toBe(30); // Résumé → Détails : le même espace
+  expect(await neg.evaluate((e) => getComputedStyle(e).marginTop)).toBe('0px'); // premier bloc de la colonne (NG2 : en haut, à toute largeur)
+  const rangee = page.locator('.ff-rangee-blocs');
+  expect(Math.round((await haut(rangee)) - (await bas(neg)))).toBe(30); // « À négocier » → Résumé et Détails : le même espace
+  expect(Math.round((await haut(sur)) - (await bas(rangee)))).toBe(30); // Résumé et Détails → « Payé en trop » : le même espace
   await alaJointure(page);
   await capture(page, '3-espaces');
 });

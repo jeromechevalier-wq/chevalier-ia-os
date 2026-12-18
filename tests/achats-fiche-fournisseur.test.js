@@ -106,3 +106,40 @@ describe('A53 la même fiche sur les deux écrans', () => {
 
 
 
+
+// NG2 (18/12/2026) : la fiche fournisseur passe en UNE colonne (option `uneColonne` de `disposition`) ; les fiches Chantier et Article gardent exactement leur mise en page.
+describe('NG-17 creerFiche sans l’option rend la même structure qu’avant ; seule la fiche fournisseur passe en une colonne', () => {
+  const fiche = lire('js/modules/achatscommun/fiche.js');
+  test('NG-17 sans `uneColonne` : la grille d’avant (ff-grille, ff-gauche, ff-droite) est construite à l’identique', () => {
+    assert.match(fiche, /h\('div', \{ class: 'ff-grille' \},\n\s+h\('div', \{ class: 'ff-gauche' \}, erreur, \.\.\.groupes\.map\(\(g\) => g\.bloc\.element\), \.\.\.\(disposition\.gauche \?\? \[\]\)\),\n\s+h\('div', \{ class: 'ff-droite' \}, \.\.\.\(disposition\.droite \?\? \[\]\)\)\)/);
+    assert.match(fiche, /ouvertParDefaut: !disposition\.uneColonne/); // sans l'option : ouvert au départ, comme avant
+    assert.match(fiche, /g\.bloc\.ouvrir\(disposition\.uneColonne \? \{ retenir: false \} : undefined\)/); // sans l'option : le même appel qu'avant
+  });
+  test('NG-17 les fiches Chantier et Article ne demandent pas `uneColonne` ; la fiche fournisseur le demande, avec `haut` et `bas`', () => {
+    assert.doesNotMatch(lire('js/modules/achatschantiers/fiche-chantier.js'), /uneColonne/);
+    assert.doesNotMatch(lire('js/modules/achatsarticles/fiche-article.js'), /uneColonne/);
+    const fournisseur = lire('js/modules/achatscommun/fiche-fournisseur.js');
+    assert.match(fournisseur, /uneColonne: true,/);
+    assert.match(fournisseur, /haut: \[negociation\]\.filter\(Boolean\),\n\s+bas: \[blocSurcout\(fo\), blocFactures\(fo\)\]\.filter\(Boolean\),/);
+    assert.doesNotMatch(fournisseur, /droite: \[/);
+  });
+  test('NG-1 la feuille de style : la règle des 760 px ne concerne que les deux colonnes d’avant ; la rangée Résumé / Détails passe l’une sous l’autre en fiche étroite ; que des jetons', () => {
+    const css = lire('css/achatsfactures-appli.css');
+    assert.match(css, /\.ff-rangee-blocs \{ display: grid; grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); gap: var\(--espace-blocs\)/);
+    assert.match(css, /@container \(max-width: 560px\) \{\n\s+\.ff-rangee-blocs \{ grid-template-columns: minmax\(0, 1fr\)/);
+    const bloc = css.slice(css.indexOf('/* NG2 (17/12/2026'), css.indexOf('@container (min-width: 760px)'));
+    assert.doesNotMatch(bloc.replace(/\/\*[\s\S]*?\*\//g, ''), /#[0-9a-fA-F]{3,8}\b|rgb\(/);
+  });
+  test('NG-1 les rappels gris des deux blocs repliés et les deux textes « colonne de droite » réécrits', () => {
+    const fournisseur = lire('js/modules/achatscommun/fiche-fournisseur.js');
+    assert.match(fournisseur, /RAPPEL_RESUME = 'SIREN, SIRET, agences, contacts, IBAN, ce qu’il vend'/);
+    assert.match(fournisseur, /RAPPEL_DETAILS = 'factures, dernière facture, dépense'/);
+    for (const f of ['js/modules/achatscommun/fiche-fournisseur.js', 'js/modules/achatscommun/negociation-fournisseur-vue.js']) assert.doesNotMatch(lire(f), /dans la colonne de droite/);
+  });
+  test('NG-1 pas de « · » devant le rappel gris en une colonne ; le « · » du composant commun (Chantier, Article) est inchangé', () => {
+    const css = lire('css/achatsfactures-appli.css');
+    assert.match(css, /\.ff-rangee-blocs \.bloc-repliable-point \{ display: none; \}/);
+    assert.doesNotMatch(css.replace(/\/\*[\s\S]*?\*\//g, ''), /(^|\n)\.ff \.bloc-repliable-point \{ display: none/);
+    assert.match(lire('js/os/bloc-repliable.js'), /h\('span', \{ class: 'bloc-repliable-point', 'aria-hidden': 'true' \}, '·'\)/);
+  });
+});

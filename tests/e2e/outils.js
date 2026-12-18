@@ -468,3 +468,15 @@ export async function cocherFiltre(case_, etat = true) {
   }
   if (etat) await case_.check(); else await case_.uncheck();
 }
+
+/** NG2 (17/12/2026) : « Résumé » et « Détails » de la fiche fournisseur sont REPLIÉS au départ ; ce raccourci simule une personne qui les a déjà ouverts (son choix est retenu par écran) : à poser AVANT `connecter`. */
+export async function retenirResumeEtDetailsOuverts(page) {
+  await page.addInitScript(() => {
+    try {
+      const cle = 'blocs-repliables:v1';
+      const m = JSON.parse(localStorage.getItem(cle) || '{}');
+      m['fiche-fournisseur'] = { ...(m['fiche-fournisseur'] || {}), resume: true, details: true };
+      localStorage.setItem(cle, JSON.stringify(m));
+    } catch { /* sans mémoire locale */ }
+  });
+}
