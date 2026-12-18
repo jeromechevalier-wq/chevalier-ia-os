@@ -307,6 +307,18 @@ do $$ begin
     values ((select id from public.fournisseurs order by cree_le, id limit 1), 'Contact du mode d''emploi', '04 00 00 00 00', 'contact-essai@exemple.test', true);
   perform set_config('app.contacts_fournisseur_porte', '', true);
 end $$;
+-- 121 : la marque « saisie à la main » et un refus de rapprochement (données inventées), écrits sous le rôle de la porte avec la marque que posent les fonctions de la saisie ;
+-- sans cette marque, rien ne s'y écrit (cadenas : c'est ce que l'essai plus bas vérifie).
+do $$
+declare v_a uuid; v_b uuid;
+begin
+  select i.id into v_a from public.factures_identite i order by i.cree_le, i.id limit 1;
+  select i.id into v_b from public.factures_identite i where i.id <> v_a order by i.cree_le, i.id limit 1;
+  perform set_config('app.facture_main_porte', '1', true);
+  insert into public.factures_a_la_main (facture_id) values (v_a);
+  insert into public.factures_meme_refus (manuelle_id, autre_id) values (v_a, v_b);
+  perform set_config('app.facture_main_porte', '', true);
+end $$;
 -- La trésorerie (082) : une ligne dans chaque table, écrites PAR LES FONCTIONS du module (seule façon d'y écrire), sous le rôle de la porte, voie « écran » le temps du bloc
 -- (la règle de sécurité par ligne ne montre rien aux autres voies). Données inventées.
 do $$

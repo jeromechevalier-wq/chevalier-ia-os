@@ -157,6 +157,46 @@ export const annuler_rejet_facture_achat = {
     phrase: contexte.args.phrase, reserver: reserver(contexte) }),
 };
 
+// 121 (A1a) : une facture reçue SANS PDF (saisie à la main) et le rapprochement avec la facture qui arrivera ou qui est arrivée. Écran et assistant seulement (jamais n8n).
+export const ajouter_facture_achat_a_la_main = {
+  nom: 'ajouter_facture_achat_a_la_main',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `ENREGISTRE une facture fournisseur reçue SANS PDF (par exemple lue au téléphone ou sur papier) : fournisseurId (lister_agences_achat donne l'entreprise), dateFacture (AAAA-MM-JJ), montantTtc (obligatoire, supérieur à zéro, deux décimales au plus) et, facultatif, montantHt (la TVA est calculée par le serveur, jamais saisie). La facture reste « à valider » et marquée « à réclamer » (aReclamer) tant qu'aucun PDF n'est rattaché ; elle n'a ni numéro ni agence ni chantier : ils se complètent ensuite. Si la réponse dit doublonProbable, dis-le à la personne (une facture du même fournisseur, du même montant et de la même date existe déjà). Demande toujours l'accord de la personne avant d'enregistrer.`,
+  schema: {
+    fournisseurId: uuid.describe('Identifiant du fournisseur (l\'entreprise de cet espace, non archivée).'),
+    dateFacture: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date : AAAA-MM-JJ.').describe('Date de la facture (AAAA-MM-JJ).'),
+    montantTtc: z.number().positive().max(9_999_999_999).describe('Montant toutes taxes comprises, supérieur à zéro, deux décimales au plus.'),
+    montantHt: z.number().min(0).max(9_999_999_999).optional().describe('Facultatif : montant hors taxes (zéro ou plus, jamais plus que le TTC). La TVA est calculée.'),
+  },
+  executer: (contexte) => {
+    const { fournisseurId, dateFacture, montantTtc, montantHt } = contexte.args;
+    return service(contexte).saisirFactureMain({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), fournisseurId, dateFacture, montantTtc, montantHt, reserver: reserver(contexte) });
+  },
+};
+
+export const lister_meme_facture_possible_achat = {
+  nom: 'lister_meme_facture_possible_achat',
+  profils: [...PROFILS_LECTURE_ACHATS],
+  stricte: true,
+  description: `Liste les couples « C'est la même facture ? » : une facture saisie à la main (à réclamer) et une facture reçue avec son PDF, du même fournisseur et du même montant TTC au centime. Montre chaque couple à la personne ; si elle dit « non, ce sont deux factures », utilise refuser_meme_facture_achat. Lecture seule. ${CONSIGNE}`,
+  schema: {},
+  executer: (contexte) => service(contexte).listerMemeFacturePossible({ email: contexte.email }),
+};
+
+export const refuser_meme_facture_achat = {
+  nom: 'refuser_meme_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Note « Non, ce sont deux factures » pour un couple de lister_meme_facture_possible_achat : le couple n'est plus proposé. Rien d'autre ne change. Demande l'accord de la personne.`,
+  schema: {
+    factureSaisieId: uuid.describe('La facture saisie à la main (factureSaisieId du couple).'),
+    factureRecueId: uuid.describe('La facture reçue avec son PDF (factureRecueId du couple).'),
+  },
+  executer: (contexte) => service(contexte).refuserMemeFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureSaisieId: contexte.args.factureSaisieId,
+    factureRecueId: contexte.args.factureRecueId, reserver: reserver(contexte) }),
+};
+
 export const marquer_test_facture_achat = {
   nom: 'marquer_test_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
@@ -1027,6 +1067,7 @@ export const choisir_nature_article_achat = {
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
   lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
+  ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, // 121 (A1a) : une facture saisie à la main et le rapprochement avec le PDF reçu
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   accepter_hausses_achat, // 118 (NG1) : accepter les N hausses d'un coup (juste après decider_hausse_achat : un test lit les deux derniers outils de la liste)
