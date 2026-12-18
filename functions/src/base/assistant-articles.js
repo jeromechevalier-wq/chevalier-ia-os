@@ -63,9 +63,13 @@ export const RAISONS_ARTICLES = Object.freeze({
   surcout_suggestion: 'Suggestion pas encore validée : le surcoût ne se calcule que pour les articles validés.',
   total_surcout: 'Le total de l’article interne se lit à l’écran des Articles.',
   ventes: 'Pas encore disponible.',
-  notes: 'Les notes de l’article interne se lisent à l’écran des Articles.',
+  notes: 'Les notes ne sont pas disponibles sur cette base pour l’instant.',
+  notes_illisibles: 'Les notes n’ont pas pu être lues : réessaie.',
 });
 
+/** C5-3 : la table des notes d'un article interne (097) et le nombre de notes redites. */
+const TABLE_NOTES = 'notes_articles_reference';
+const NOTES_LUES = 5;
 const nombre = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
 const texte = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -505,12 +509,22 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
         };
       });
       const nbValides = membres.filter((m) => m.etat === 'valide').length;
+      // C5-3 (18/12/2026) : les 5 dernières notes (colonnes nommées, point de sauvegarde : une lecture facultative ne casse jamais la réponse).
+      let champsNotes = { notes: null, raisonNotes: RAISONS_ARTICLES.notes };
+      if (aVue(lire, TABLE_NOTES, 'texte')) {
+        const r = await lectureProtegee(cx, 'c5_notes', 'lire_article_interne', 'notes_indisponibles', async () => lire(TABLE_NOTES, {
+          colonnes: ['texte', 'cree_le', 'cree_par'], filtres: [['article_reference_id', `eq.${ref.id}`]], tri: ['cree_le.desc', 'id'], limite: NOTES_LUES + 1, compter: true }));
+        champsNotes = r.ok
+          ? { notes: r.v.lignes.slice(0, NOTES_LUES).map((n) => ({ texte: n.texte ?? null, le: n.cree_le ?? null, par: n.cree_par ?? null })),
+            nbNotes: Number.isFinite(Number(r.v.total)) ? Number(r.v.total) : r.v.lignes.length, notesIncomplet: r.v.lignes.length > NOTES_LUES }
+          : { notes: null, raisonNotes: RAISONS_ARTICLES.notes_illisibles };
+      }
       return {
         articleInterne: { id: ref.id, nom: ref.nom ?? null, unite: ref.unite_reference ?? null, actif: ref.actif !== false },
         membres, incomplet: prix.coupes.size > 0, ...(prix.coupes.size > 0 ? { raisonIncomplet: RAISONS_ARTICLES.lignes_trop_longues } : {}),
         surcoutAnTotal: null, raisonSurcoutAnTotal: RAISONS_ARTICLES.total_surcout,
         nbArticlesVenteRelies: null, raisonNbArticlesVenteRelies: RAISONS_ARTICLES.ventes,
-        notes: null, raisonNotes: RAISONS_ARTICLES.notes,
+        ...champsNotes,
         message: `${membres.length} article(s) de fournisseurs dans cet article interne : ${nbValides} validé(s), ${membres.length - nbValides} suggéré(s) par l'IA.${comparaison.nbCompares < 2 ? ` ${raisonComparaison}` : ''}`,
         avertissement: AVERTISSEMENT,
       };

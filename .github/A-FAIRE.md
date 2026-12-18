@@ -761,6 +761,7 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 
 ## Articles par l'assistant (C5-1 et C5-2, 16/12/2026)
 - **C5-2 fait** (neuf outils d'écriture des articles, une porte par action). **Absents chez les clients** (pas de `functions/src/base/` dans `functions-plateforme/`) : `rapprocher_articles_achat`, `changer_contenu_article_achat`, `accepter_suggestion_achat`, `refuser_suggestion_achat`, `oublier_refus_achat`, `sortir_article_achat`, `defaire_article_interne_achat`, `renommer_article_interne_achat` et `marquer_sans_equivalent_achat` répondent « Les achats ne sont pas branchés sur ce serveur. ».
+- **C5-3 fait** (18/12/2026 : `noter_article_interne_achat` et `changer_unite_article_interne_achat`, plus les 5 dernières notes dans `lire_article_interne_achat`). **Absents chez les clients** (pas de `functions/src/base/` dans `functions-plateforme/`) : les deux outils répondent « Les achats ne sont pas branchés sur ce serveur. ».
 - C5-1 et C5-2 absents chez les clients : à écrire aussi dans Réglages > Déploiement.
 - **C5-3 à venir** : la note d'un article interne et le changement de son unité par l'assistant.
 - **Mots à revoir dans des outils hors de C5-2** : `lire_facture_achat`, `choisir_nature_article_achat` et `lire_suggestions_articles_achat` disent encore « frais » et « charge » (à remplacer par « pas un article », valeurs techniques inchangées) ; `lire_lignes_article_achat` et les réponses de C5-1 disent encore « achat accepté ».

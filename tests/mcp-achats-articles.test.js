@@ -124,12 +124,12 @@ function vueEcran(d) {
 }
 
 describe('C5-1 : les articles des Achats lus par l’assistant', () => {
-  test('C1 trois outils après lancer_suggestions_articles_achat, puis les neuf écritures de C5-2, puis lire_reglages_ia ; stricts ; profils de lecture ; arguments inconnus refusés', () => {
-    assert.equal(OUTILS_ACHATS.length, 64); // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc
+  test('C1 trois outils après lancer_suggestions_articles_achat, puis les neuf écritures de C5-2 et les deux de C5-3, puis lire_reglages_ia ; stricts ; profils de lecture ; arguments inconnus refusés', () => {
+    assert.equal(OUTILS_ACHATS.length, 66); // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc ; C5-3 : + deux outils
     const i = OUTILS_ACHATS.indexOf(lancer_suggestions_articles_achat);
     assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 4), [lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat]);
     assert.equal(OUTILS_ACHATS[i + 4].nom, 'rapprocher_articles_achat'); // C5-2 : les neuf écritures suivent les trois lectures
-    assert.equal(OUTILS_ACHATS[i + 13], lire_reglages_ia);
+    assert.equal(OUTILS_ACHATS[i + 15], lire_reglages_ia);
     for (const o of [lister_articles_achat, lire_lignes_article_achat, lire_article_interne_achat]) {
       assert.equal(o.stricte, true, o.nom);
       assert.deepEqual([...o.profils], [...PROFILS_LECTURE_ACHATS], o.nom);
@@ -177,7 +177,7 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
   });
 
   test('C4 cinq relations ouvertes à l’assistant, toujours un sous-ensemble de l’écran ; RPC_ASSISTANT = ticket puis liste_unites ; aucun outil ne prend un nom de fonction', () => {
-    for (const t of ['articles_reference', 'rapprochements_articles', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons']) assert.ok(LECTURES_ASSISTANT.includes(t), t);
+    for (const t of ['articles_reference', 'rapprochements_articles', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons', 'notes_articles_reference']) assert.ok(LECTURES_ASSISTANT.includes(t), t); // C5-3 : + les notes
     for (const t of LECTURES_ASSISTANT) assert.ok(LECTURES_NAVIGATEUR.includes(t), t);
     assert.deepEqual([...RPC_ASSISTANT], ['demander_ticket_n8n', 'liste_unites']);
     for (const o of OUTILS_ACHATS) for (const k of Object.keys(o.schema ?? {})) assert.doesNotMatch(k, /^(fonction|rpc|table|sql)/i, `${o.nom}.${k}`);
@@ -444,7 +444,8 @@ describe('C5-1 : les articles des Achats lus par l’assistant', () => {
     const r = await e.s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
     assert.deepEqual([r.surcoutAnTotal, r.raisonSurcoutAnTotal], [null, RAISONS_ARTICLES.total_surcout]);
     assert.deepEqual([r.nbArticlesVenteRelies, r.raisonNbArticlesVenteRelies], [null, 'Pas encore disponible.']);
-    assert.deepEqual([r.notes, r.raisonNotes], [null, RAISONS_ARTICLES.notes]);
+    assert.deepEqual([r.notes, r.raisonNotes], [null, RAISONS_ARTICLES.notes], 'C5-3 : base sans la table des notes (097) : null et raison');
+    assert.equal(RAISONS_ARTICLES.notes, 'Les notes ne sont pas disponibles sur cette base pour l’instant.');
     assert.equal(r.avertissement, AVERTISSEMENT);
     await assert.rejects(e.s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: AUTRE }), { message: 'Article interne introuvable.' });
     assert.deepEqual((await e.s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R2 })).membres, []);
@@ -500,5 +501,40 @@ describe('E12 114 (spec 10, E) : lister_articles cache, comme l’écran, un art
     assert.deepEqual(await ids({ nature: 'toutes' }), [A1, A2, A3, A4, A5].sort(), '« toutes » montre tout');
     const sans = service({ base: base() });
     assert.deepEqual((await sans.s.listerArticlesAchat({ email: EMAIL })).articles.map((a) => a.articleFournisseurId).sort(), [A1, A2, A3, A5].sort(), 'sans la vue (base sans 114) : rien de caché');
+  });
+});
+
+describe('C5-3.11 : les 5 dernières notes d’un article interne, lues par l’assistant', () => {
+  const COLONNES_NOTES = { notes_articles_reference: ['id', 'article_reference_id', 'texte', 'cree_le', 'cree_par'] };
+  const note = (n, x = {}) => ({ id: id(7000 + n), article_reference_id: R1, texte: `Note ${n}`, cree_le: `2026-12-${String(10 + n).padStart(2, '0')}T09:00:00Z`, cree_par: 'achats@exemple.test', ...x });
+  const avecNotes = (notes) => { const d = jeu(); d.notes_articles_reference = notes; return base({ donnees: d, enPlus: COLONNES_NOTES }); };
+
+  test('C5-3.11 les notes rendues : texte, date, e-mail ; nbNotes ; au plus 5, notesIncomplet au-delà ; aucune note : liste vide et 0 ; la lecture est triée du plus récent au plus ancien et nomme ses colonnes', async () => {
+    const b = avecNotes([note(7), note(6), note(5), note(4), note(3), note(2), note(1, { article_reference_id: R2 })]);
+    const r = await service({ base: b }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
+    assert.equal(r.notes.length, 5);
+    assert.deepEqual(r.notes[0], { texte: 'Note 7', le: '2026-12-17T09:00:00Z', par: 'achats@exemple.test' });
+    assert.deepEqual([r.nbNotes, r.notesIncomplet, r.raisonNotes], [6, true, undefined]);
+    const sql = b.sqls().find((q) => q.includes('"notes_articles_reference"') && !q.includes('count(*)'));
+    assert.match(sql, /^select "texte", "cree_le", "cree_par" from public\."notes_articles_reference" where "article_reference_id" = \$1 order by "cree_le" desc, "id" asc limit \$2 offset \$3$/);
+    assert.ok(!/select \*/.test(sql));
+    const peu = await service({ base: avecNotes([note(1), note(2)]) }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
+    assert.deepEqual([peu.notes.length, peu.nbNotes, peu.notesIncomplet], [2, 2, false]);
+    const aucune = await service({ base: avecNotes([]) }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
+    assert.deepEqual([aucune.notes, aucune.nbNotes, aucune.notesIncomplet], [[], 0, false]);
+  });
+
+  test('C5-3.11 table des notes absente ou lecture en panne : notes null + raison, le reste de la réponse est inchangé (jamais d’erreur)', async () => {
+    const normal = await service({ base: avecNotes([]) }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
+    const sans = await service({ base: base() }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
+    assert.deepEqual([sans.notes, sans.raisonNotes], [null, RAISONS_ARTICLES.notes]);
+    const d = jeu(); d.notes_articles_reference = [note(1)];
+    const enPanne = await service({ base: base({ donnees: d, enPlus: COLONNES_NOTES, panne: (sql) => { if (sql.includes('"notes_articles_reference"')) throw new Error('délai'); return null; } }) }).s.lireArticleInterneAchat({ email: EMAIL, articleInterneId: R1 });
+    assert.deepEqual([enPanne.notes, enPanne.raisonNotes], [null, 'Les notes n’ont pas pu être lues : réessaie.']);
+    for (const r of [sans, enPanne]) {
+      const { notes, raisonNotes, nbNotes, notesIncomplet, ...reste } = r;
+      const { notes: n2, raisonNotes: r2, nbNotes: c2, notesIncomplet: i2, ...resteNormal } = normal;
+      assert.deepEqual(reste, resteNormal);
+    }
   });
 });

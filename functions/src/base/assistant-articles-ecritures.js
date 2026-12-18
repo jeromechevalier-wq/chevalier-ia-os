@@ -1,5 +1,5 @@
-// C5-2 (16/12/2026) : les ÉCRITURES des articles des Achats par l'assistant (neuf outils : rapprocher, changer un contenu, accepter ou refuser une suggestion, oublier un refus,
-// sortir un article, défaire un article interne, renommer un article interne, marquer « sans équivalent »).
+// C5-2 (16/12/2026) : les ÉCRITURES des articles des Achats par l'assistant (onze outils : rapprocher, changer un contenu, accepter ou refuser une suggestion, oublier un refus,
+// sortir un article, défaire un article interne, renommer un article interne, marquer « sans équivalent » ; C5-3 du 18/12/2026 : noter un article interne, changer son unité).
 // Une porte par action : chaque écriture est UNE action du service des Achats (achats-base.js, ACTIONS_ACHATSBASE), la même que l'écran des Articles, appelée par `geste`
 // (voie de l'assistant, plafond du jeton juste avant d'écrire). Aucune requête SQL écrite à la main, aucune règle métier recopiée : la base décide et refuse.
 // Les lectures préalables (transaction en LECTURE SEULE, tables de LECTURES_ASSISTANT seulement) servent à expliquer un refus, à convertir le contenu ou à redire ce qui est écrit.
@@ -9,10 +9,14 @@
 import { lireTout, lireParIds, etatsDesArticles, prixRamene, contenuDepuisCoefficient, MESSAGE_ARTICLE_INTROUVABLE, MESSAGE_ARTICLE_INTERNE_INTROUVABLE, RAISONS_ARTICLES } from './assistant-articles.js';
 import { coefficientDepuisContenu, controlerPrixGroupe, nombreFrancais, CONTENU_MIN, CONTENU_MAX, ECART_PRIX_MAX } from './suggestions-articles-consigne.js';
 import { normaliserTexte } from './devis-base.js';
+import { rognerNoteArticle } from './achats-base.js';
 
 export const ARTICLES_MAX = 20;
 export const NOM_MAX = 120;
 export const UNITE_MAX = 30;
+/** C5-3 (décision de Jérôme du 15/12/2026) : une note venant de l'assistant fait 5 mots au plus. Cette limite ne vit QUE dans l'outil (l'écran et la porte n'en ont pas). */
+export const NOTE_MOTS_MAX = 5;
+export const IDENTIFIANTS_REVOIR_MAX = 50;
 /** Au-dessus de 50 % d'écart (et jusqu'à ×5), l'écriture se fait avec un avertissement. */
 export const ECART_AVERTISSEMENT_PCT = 50;
 
@@ -44,6 +48,11 @@ export const MESSAGES_ECRITURES = Object.freeze({
   sorti: 'L’article est sorti de son article interne : il redevient à rapprocher.',
   sans_equivalent: 'L’article est marqué sans équivalent : il est validé seul, dans son propre article interne.',
   interne_non_rendu: 'La base n’a pas rendu l’identifiant de l’article interne.',
+  note_longue: `Note trop longue : ${NOTE_MOTS_MAX} mots au plus.`,
+  note_ajoutee: 'Note ajoutée à l’article interne : elle apparaît sur sa fiche, avec la date et ton e-mail. Elle ne se modifie pas.',
+  note_id_non_rendu: 'La base n’a pas rendu l’identifiant de la note.',
+  unite_identique: 'L’unité était déjà celle-ci : rien n’a été changé.',
+  rien_a_revoir: 'Aucun article validé : rien à revoir.',
 });
 
 /** La phrase « suite » ajoutée au message d'une porte, pour l'assistant (présentation, pas une règle). */
@@ -53,6 +62,7 @@ export const SUITES_PORTE = Object.freeze({
   groupe_a_relire: RELIS, suggestion_introuvable: RELIS, rapprochement_introuvable: RELIS, refus_introuvable: RELIS, deja_rapproche: RELIS, article_introuvable: RELIS, reference_introuvable: RELIS,
   rapprochement_non_valide: 'C’est une suggestion : refuser_suggestion_achat.',
   rapprochement_deja_valide: 'Il est déjà validé : sortir_article_achat.',
+  unite_liee_vente: 'Ne la change pas toi-même : dis-le à la personne.',
 });
 export const NOTE_VOCABULAIRE_PORTE = '(Dans ce message, « article de référence » et « groupe » veulent dire : article interne.)';
 
@@ -530,8 +540,66 @@ export function creerEcrituresArticles({ controler, transaction, geste, lireDern
     };
   }
 
+  // ———————————————————— E9 : noter_article_interne_achat ; E10 : changer_unite_article_interne_achat (C5-3)
+
+  /** Une note de 5 mots au plus (la seule règle de l'outil) ; tout le reste (vide, trop longue, caractère non permis, article introuvable) est refusé par la base. */
+  async function noterArticleInterneAchat({ email, articleInterneId: recu, texte, ...autres }) {
+    const action = 'ajouter_note_article_reference';
+    const e = await controler(email, 'ecrire');
+    const articleInterneId = minuscules(recu);
+    const propre = typeof texte === 'string' ? rognerNoteArticle(texte) : '';
+    const nbMots = propre ? propre.split(/[\s\u00a0\u202f]+/).filter(Boolean).length : 0;
+    if (nbMots > NOTE_MOTS_MAX) throw refus(action, MESSAGES_ECRITURES.note_longue, 'note_longue');
+    const r = await porte(e, quiDe(autres), { action, article_reference_id: articleInterneId, texte });
+    const noteId = typeof r?.note_id === 'string' && UUID.test(r.note_id) ? r.note_id : null;
+    return {
+      ok: true, articleInterneId, noteId, ...(noteId ? {} : { raisonNoteId: MESSAGES_ECRITURES.note_id_non_rendu }), texte: propre,
+      message: MESSAGES_ECRITURES.note_ajoutee, avertissement: AVERTISSEMENT,
+    };
+  }
+
+  /** Changer l'unité : la base refuse (unité hors liste, lien avec le Catalogue de vente). Les contenus déjà validés ne sont PAS recalculés : l'outil rend la liste à revoir. */
+  async function changerUniteArticleInterneAchat({ email, articleInterneId: recu, unite, ...autres }) {
+    const action = 'changer_unite_reference';
+    const e = await controler(email, 'ecrire');
+    const articleInterneId = minuscules(recu);
+    const introuvable = `${MESSAGE_ARTICLE_INTERNE_INTROUVABLE} ${RELIS}`;
+    exigerUuid(articleInterneId, introuvable, action);
+    const unitePropre = typeof unite === 'string' ? unite.trim() : '';
+    if (!unitePropre) throw refus(action, MESSAGES_ECRITURES.unite, 'unite');
+    if (unitePropre.length > UNITE_MAX) throw refus(action, MESSAGES_ECRITURES.unite_longue, 'unite');
+    const lu = await transaction(e, true, action, async (lire, cx, cat) => {
+      const interne = await lireInterne(lire, articleInterneId);
+      if (!interne) throw refus(action, introuvable, 'introuvable');
+      const liens = await lireLiensInterne(lire, interne.id, action);
+      const unites = await unitesProtegees(cx, cat);
+      if (Array.isArray(unites) && !unites.includes(unitePropre)) return { uniteInconnue: unites };
+      return { interne, validesIds: liens.filter((l) => l.valide_le).map((l) => l.article_fournisseur_id) };
+    });
+    if (lu.uniteInconnue) {
+      journal({ action, statut: 'refus', code: 'unite_inconnue' });
+      return { ok: false, enregistre: false, unitesPermises: lu.uniteInconnue, message: MESSAGES_ECRITURES.unite_inconnue, avertissement: AVERTISSEMENT };
+    }
+    await porte(e, quiDe(autres), { action, id: articleInterneId, unite_reference: unitePropre });
+    // On ne devine pas si c'est « la même » unité : on relit (lecture seule). Relecture impossible : on redit ce que la base a accepté.
+    let uniteApres = unitePropre;
+    try { uniteApres = (await transaction(e, true, action, async (lire) => lireInterne(lire, articleInterneId)))?.unite_reference ?? unitePropre; } catch (err) { if (err instanceof ErreurAchats) throw err; journal({ action, statut: 'erreur', code: 'relecture_unite' }); }
+    const uniteAvant = lu.interne.unite_reference ?? null;
+    if (uniteApres === uniteAvant) return { ok: true, change: false, articleInterneId, message: MESSAGES_ECRITURES.unite_identique, avertissement: AVERTISSEMENT };
+    const nb = lu.validesIds.length;
+    const nom = lu.interne.nom ?? null;
+    const aRevoir = nb === 0 ? MESSAGES_ECRITURES.rien_a_revoir
+      : `Les contenus des ${nb} article(s) validé(s) n’ont pas changé : ils sont peut-être faux dans la nouvelle unité. Relis-les avec lire_article_interne_achat et corrige-les un par un avec changer_contenu_article_achat, après l’accord de la personne. Les unités lues sur les factures et les prix ne changent pas. Les décisions de hausse déjà prises restent dans l’ancienne unité : dis-le à la personne.`;
+    return {
+      ok: true, change: true, articleInterne: { id: articleInterneId, nom, uniteAvant, uniteApres },
+      contenusARevoir: { nb, articleFournisseurIds: lu.validesIds.slice(0, IDENTIFIANTS_REVOIR_MAX), ...(nb > IDENTIFIANTS_REVOIR_MAX ? { raisonIncomplet: `Seuls les ${IDENTIFIANTS_REVOIR_MAX} premiers identifiants sont rendus : relis l’article interne.` } : {}) },
+      message: `Unité de l’article interne « ${nom ?? articleInterneId} » : ${uniteAvant ?? '?'} → ${uniteApres}. ${aRevoir}`, avertissement: AVERTISSEMENT,
+    };
+  }
+
   return {
     rapprocherArticlesAchat, changerContenuArticleAchat, accepterSuggestionAchat, refuserSuggestionAchat, oublierRefusAchat,
     sortirArticleAchat, defaireArticleInterneAchat, renommerArticleInterneAchat, marquerSansEquivalentAchat,
+    noterArticleInterneAchat, changerUniteArticleInterneAchat,
   };
 }

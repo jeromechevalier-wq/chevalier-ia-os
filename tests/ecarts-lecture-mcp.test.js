@@ -37,8 +37,8 @@ const contexte = (s, args, extra = {}) => ({ email: JEROME, args, achats: () => 
 const assistant = { acteur: 'claude-ai-essai' };
 
 describe('RA16 les deux outils sont au catalogue', () => {
-  test('RA16 OUTILS_ACHATS compte 64 outils (C5-1, puis 112, puis C5-2) ; les deux outils suivent lire_reglages_ia ; stricts ; profils ; « Lecture seule » ; l\'AVERTISSEMENT est rendu', () => {
-    assert.equal(OUTILS_ACHATS.length, 64); // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc ; C5-1 : + les trois lectures des articles
+  test('RA16 OUTILS_ACHATS compte 66 outils (C5-1, puis 112, puis C5-2) ; les deux outils suivent lire_reglages_ia ; stricts ; profils ; « Lecture seule » ; l\'AVERTISSEMENT est rendu', () => {
+    assert.equal(OUTILS_ACHATS.length, 66); // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; 113 (spec 10) : + rejeter_facture_achat, annuler_rejet_facture_achat ; // 112 : + les trois outils de l'ordre en bloc ; C5-1 : + les trois lectures des articles ; C5-3 : + deux outils
     const i = OUTILS_ACHATS.indexOf(lire_reglages_ia);
     assert.equal(OUTILS_ACHATS[i + 1], lire_ecarts_lecture);
     assert.equal(OUTILS_ACHATS[i + 2], changer_cause_ecart_lecture);

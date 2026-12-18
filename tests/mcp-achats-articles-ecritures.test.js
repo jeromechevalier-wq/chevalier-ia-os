@@ -5,15 +5,18 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
+import { creerServiceAchatsBase } from '../functions/src/base/achats-base.js';
+import { validerConfiguration } from '../functions/src/base/porte-base.js';
+import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
   OUTILS_ACHATS, PROFILS_ECRITURE_ACHATS, MESSAGE_ACHATS_PAS_BRANCHES, lire_article_interne_achat, lire_reglages_ia, lister_articles_achat, lancer_suggestions_articles_achat,
   rapprocher_articles_achat, changer_contenu_article_achat, accepter_suggestion_achat, refuser_suggestion_achat, oublier_refus_achat, sortir_article_achat,
-  defaire_article_interne_achat, renommer_article_interne_achat, marquer_sans_equivalent_achat,
+  defaire_article_interne_achat, renommer_article_interne_achat, marquer_sans_equivalent_achat, noter_article_interne_achat, changer_unite_article_interne_achat,
 } from '../functions/src/mcp/outils/achats.js';
 import { annotationsDe, outilsAutorises, OUTILS } from '../functions/src/mcp/outils/index.js';
 import { outilsDeLaMaison } from '../functions/src/mcp/outils-maison.js';
 import { LECTURES_ASSISTANT } from '../functions/src/base/porte-base.js';
-import { ACTIONS_ACHATSBASE } from '../functions/src/base/achats-base.js';
+import { ACTIONS_ACHATSBASE, MESSAGE_UNITE_LIEE_VENTE, MESSAGE_NOTES_PAS_INSTALLE, MESSAGE_PERSONNE } from '../functions/src/base/achats-base.js';
 import { AVERTISSEMENT, MESSAGE_ACCES_REFUSE } from '../functions/src/base/assistant-achats.js';
 import { MESSAGES_ECRITURES, NOTE_VOCABULAIRE_PORTE } from '../functions/src/base/assistant-articles-ecritures.js';
 import { normaliserTexte } from '../functions/src/base/devis-base.js';
@@ -25,6 +28,7 @@ const FA = id(5001), FB = id(5002);
 const R1 = id(5101), R2 = id(5102), R3 = id(5103), R4 = id(5104), R_NEUF = id(5199);
 const A1 = id(5201), A2 = id(5202), A3 = id(5203), A4 = id(5204), A5 = id(5205), A6 = id(5206), A7 = id(5207), A8 = id(5208), A9 = id(5209);
 const INCONNU = id(5998);
+const NOTE_ID = id(5197);
 const fac = (n, x = {}) => ({ id: id(5400 + n), fournisseur: 'Négoce A', numero: `FA-${n}`, date_facture: '2026-11-01', montant_ht: 100, montant_ttc: 120, statut: 'acceptee', archivee_le: null,
   type_document: 'facture', chantier_id: null, created_at: '2026-11-01T10:00:00Z', ...x });
 const ligne = (n, article, x = {}) => ({ id: id(5500 + n), facture_id: id(5400 + n), article_fournisseur_id: article, position: 1, designation: 'Ligne essai', quantite: 1, unite: 'u',
@@ -47,6 +51,8 @@ const FONCTIONS_ARTICLES = [
   { nom: 'dissocier_rapprochement', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
   { nom: 'oublier_refus_suggestion', ensemble: false, composite: false, vide: true, noms: ['p_article_fournisseur_id', 'p_article_reference_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid', 'text', 'uuid'] },
   { nom: 'marquer_sans_equivalent', ensemble: false, composite: false, vide: false, noms: ['p_article_fournisseur_id', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'uuid'] },
+  { nom: 'ajouter_note_article_reference', ensemble: false, composite: false, vide: false, noms: ['p_article_reference_id', 'p_texte', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'uuid'] },
+  { nom: 'changer_unite_reference', ensemble: false, composite: false, vide: true, noms: ['p_id', 'p_unite', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'uuid'] },
   { nom: 'defaire_groupe', ensemble: false, composite: false, vide: true, noms: ['p_article_reference_id', 'p_article_fournisseur_ids', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'uuid[]', 'text', 'uuid'] },
 ];
 const NOMS_PORTES = FONCTIONS_ARTICLES.map((f) => f.nom);
@@ -95,10 +101,10 @@ function jeu() {
 }
 
 /** Une base : `rpc(nom, args)` sert les portes (rend des lignes ou lève un refus) ; `appels` garde chaque porte appelée, dans l'ordre. */
-function base({ donnees = jeu(), rpc = null, unites = UNITES } = {}) {
+function base({ donnees = jeu(), rpc = null, unites = UNITES, sans097 = false } = {}) {
   const appels = [];
   const b = fausseBase({
-    donnees, colonnesEnPlus: COLONNES, fonctions: [...FONCTIONS, LISTE_UNITES, ...FONCTIONS_ARTICLES],
+    donnees, colonnesEnPlus: COLONNES, fonctions: [...FONCTIONS, LISTE_UNITES, ...FONCTIONS_ARTICLES.filter((f) => !sans097 || !['ajouter_note_article_reference', 'changer_unite_reference'].includes(f.nom))],
     panne: (sql, valeurs) => {
       if (sql.includes('"liste_unites"')) { if (unites instanceof Error) throw unites; return { rows: [{ valeur: unites }] }; }
       const m = sql.match(/^select (?:\* from )?public\."(\w+)"\((.*)\)/s);
@@ -108,6 +114,7 @@ function base({ donnees = jeu(), rpc = null, unites = UNITES } = {}) {
       if (rpc) { const r = rpc(m[1], args); if (r) return r; }
       if (m[1] === 'creer_article_reference') return { rows: [{ valeur: R_NEUF }] };
       if (m[1] === 'marquer_sans_equivalent') return { rows: [{ valeur: id(5198) }] };
+      if (m[1] === 'ajouter_note_article_reference') return { rows: [{ valeur: NOTE_ID }] };
       return { rows: [] };
     },
   });
@@ -118,8 +125,8 @@ const refusBase = (detail) => Object.assign(new Error(`refus (${detail})`), { co
 const ctx = (s, args, extra = {}) => ({ email: EMAIL, args, achats: () => s, reserverEcriture: async () => {}, ...extra });
 const neuf = () => { const b = base(); return { b, ...service({ base: b }) }; };
 
-const NEUF = [rapprocher_articles_achat, changer_contenu_article_achat, accepter_suggestion_achat, refuser_suggestion_achat, oublier_refus_achat, sortir_article_achat,
-  defaire_article_interne_achat, renommer_article_interne_achat, marquer_sans_equivalent_achat];
+const ONZE = [rapprocher_articles_achat, changer_contenu_article_achat, accepter_suggestion_achat, refuser_suggestion_achat, oublier_refus_achat, sortir_article_achat,
+  defaire_article_interne_achat, renommer_article_interne_achat, marquer_sans_equivalent_achat, noter_article_interne_achat, changer_unite_article_interne_achat];
 /** Des arguments qui réussissent, et la ou les portes attendues (E5). */
 const CAS = {
   rapprocher_articles_achat: [{ articles: [{ articleFournisseurId: A2, contenu: 1 }], articleInterneId: R1 }, ['valider_rapprochement']],
@@ -131,11 +138,14 @@ const CAS = {
   defaire_article_interne_achat: [{ articleInterneId: R3, articleFournisseurIds: [A6, A9] }, ['defaire_groupe']],
   renommer_article_interne_achat: [{ articleInterneId: R1, nom: 'Sable 0/4 lavé' }, ['renommer_reference']],
   marquer_sans_equivalent_achat: [{ articleFournisseurId: A8 }, ['marquer_sans_equivalent']],
+  noter_article_interne_achat: [{ articleInterneId: R1, texte: '0,6 = 60 blocs (hypothèse)' }, ['ajouter_note_article_reference']],
+  changer_unite_article_interne_achat: [{ articleInterneId: R1, unite: 'm2' }, ['changer_unite_reference']],
 };
 const METHODES = {
   rapprocher_articles_achat: 'rapprocherArticlesAchat', changer_contenu_article_achat: 'changerContenuArticleAchat', accepter_suggestion_achat: 'accepterSuggestionAchat',
   refuser_suggestion_achat: 'refuserSuggestionAchat', oublier_refus_achat: 'oublierRefusAchat', sortir_article_achat: 'sortirArticleAchat',
   defaire_article_interne_achat: 'defaireArticleInterneAchat', renommer_article_interne_achat: 'renommerArticleInterneAchat', marquer_sans_equivalent_achat: 'marquerSansEquivalentAchat',
+  noter_article_interne_achat: 'noterArticleInterneAchat', changer_unite_article_interne_achat: 'changerUniteArticleInterneAchat',
 };
 /** Réglages de la transaction qui a appelé `fonction` : [espace, utilisateur, …, par où]. */
 const reglagesDe = (b, fonction) => {
@@ -147,13 +157,15 @@ const textes = (v, acc = []) => { if (Array.isArray(v)) v.forEach((x) => textes(
 const valides = (b) => b.appels.filter((a) => a.nom === 'valider_rapprochement');
 
 describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () => {
-  test('E1 neuf outils après lire_article_interne_achat, avant lire_reglages_ia ; stricts ; profils d’écriture ; annotés en écriture', () => {
-    assert.equal(OUTILS_ACHATS.length, 64); // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles
+  test('E1 onze outils après lire_article_interne_achat, avant lire_reglages_ia ; stricts ; profils d’écriture ; annotés en écriture', () => {
+    assert.equal(OUTILS_ACHATS.length, 66); // 118 (NG1) : + accepter_hausses_achat ; 117 (18/12/2026) : − archiver_facture_achat ; C5-2 : + les neuf écritures des articles ; C5-3 : + deux outils
     const i = OUTILS_ACHATS.indexOf(lire_article_interne_achat);
     assert.equal(OUTILS_ACHATS[i - 3], lancer_suggestions_articles_achat);
-    assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 10), NEUF);
-    assert.equal(OUTILS_ACHATS[i + 10], lire_reglages_ia);
-    for (const o of NEUF) {
+    assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 12), ONZE);
+    assert.equal(OUTILS_ACHATS[i + 12], lire_reglages_ia);
+    assert.equal(OUTILS_ACHATS[i + 10], noter_article_interne_achat, 'C5-3 : juste après marquer_sans_equivalent_achat');
+    assert.equal(OUTILS_ACHATS[i + 9], marquer_sans_equivalent_achat);
+    for (const o of ONZE) {
       assert.equal(o.stricte, true, o.nom);
       assert.deepEqual([...o.profils], [...PROFILS_ECRITURE_ACHATS], o.nom);
       assert.equal(annotationsDe(o).readOnlyHint, false, o.nom);
@@ -172,9 +184,9 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     assert.equal(z.strictObject(sortir_article_achat.schema).safeParse({ articleFournisseurId: 'pas-un-uuid' }).success, false);
   });
 
-  test('E2 droits : un jeton de profil lecture ne voit aucun des neuf ; une maison sans achatsfactures non plus ; ecriture et complet les voient', () => {
+  test('E2 droits : un jeton de profil lecture ne voit aucun des onze ; une maison sans achatsfactures non plus ; ecriture et complet les voient', () => {
     const noms = (brut, profil) => outilsAutorises(profil, outilsDeLaMaison({ outils: OUTILS, outilsAchats: OUTILS_ACHATS, reglage: { etat: 'present', brut } })).map((o) => o.nom);
-    for (const o of NEUF) {
+    for (const o of ONZE) {
       assert.ok(!noms(['achatsfactures'], 'lecture').includes(o.nom), `lecture ${o.nom}`);
       assert.ok(!noms(['devis'], 'complet').includes(o.nom), `sans achats ${o.nom}`);
       for (const p of ['ecriture', 'complet']) assert.ok(noms(['achatsfactures'], p).includes(o.nom), `${p} ${o.nom}`);
@@ -182,7 +194,7 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
   });
 
   test('E3 compte non autorisé, e-mail vide ou absent : « Accès à la base refusé. » sans aucune requête ; service absent : « pas branchés »', async () => {
-    for (const o of NEUF) {
+    for (const o of ONZE) {
       const [args] = CAS[o.nom];
       for (const email of [INTRUS, '', undefined, '   ']) {
         const ouvertures = { n: 0 };
@@ -197,7 +209,7 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
 
   test('E4 la personne = l’e-mail de la connexion ; par où selon l’acteur ; rôle porte ; jamais la voie n8n', async () => {
     for (const [acteur, parOu] of [['claude-ai-essai', 'assistant:claude'], ['chatgpt-essai', 'assistant:chatgpt'], ['cia_essai', 'assistant'], [undefined, 'assistant']]) {
-      for (const o of NEUF) {
+      for (const o of ONZE) {
         const [args, portes] = CAS[o.nom];
         const { b, s } = neuf();
         const r = await o.executer(ctx(s, args, { acteur }));
@@ -213,7 +225,7 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
   });
 
   test('E5 une porte par action : la liste exacte des fonctions appelées, toutes dans ACTIONS_ACHATSBASE ; lectures préalables en lecture seule sur LECTURES_ASSISTANT', async () => {
-    for (const o of NEUF) {
+    for (const o of ONZE) {
       const [args, portes] = CAS[o.nom];
       const { b, s } = neuf();
       await o.executer(ctx(s, args));
@@ -561,7 +573,7 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
 
   test('E19 jamais « coefficient » : réponses (succès, enregistre: false, partiel), messages d’erreur de ce fichier, descriptions et schémas', async () => {
     const reponses = [];
-    for (const o of NEUF) { const { s } = neuf(); reponses.push(await o.executer(ctx(s, CAS[o.nom][0]))); }
+    for (const o of ONZE) { const { s } = neuf(); reponses.push(await o.executer(ctx(s, CAS[o.nom][0]))); }
     const { s } = neuf();
     reponses.push(await s.rapprocherArticlesAchat({ email: EMAIL, articles: [{ articleFournisseurId: A2, contenu: 0.04 }], articleInterneId: R1 }));
     reponses.push(await s.rapprocherArticlesAchat({ email: EMAIL, articles: [{ articleFournisseurId: A2, contenu: 1 }, { articleFournisseurId: A3, contenu: 1 }], nom: 'Sable 0/4', unite: 'kg' }));
@@ -570,14 +582,14 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     reponses.push(await service({ base: bp }).s.rapprocherArticlesAchat({ email: EMAIL, articles: [{ articleFournisseurId: A2, contenu: 1 }, { articleFournisseurId: A3, contenu: 1000 }], articleInterneId: R1 }));
     for (const r of reponses) for (const t of textes(r)) assert.doesNotMatch(t, /coefficient/i, t);
     for (const m of Object.values(MESSAGES_ECRITURES)) assert.doesNotMatch(typeof m === 'function' ? m(2) : m, /coefficient/i);
-    for (const o of NEUF) {
+    for (const o of ONZE) {
       assert.doesNotMatch(o.description, /coefficient/i, o.nom);
       for (const [k, v] of Object.entries(o.schema)) { assert.doesNotMatch(k, /coefficient/i); assert.doesNotMatch(JSON.stringify(z.toJSONSchema ? z.toJSONSchema(v) : v.description ?? ''), /coefficient/i, `${o.nom}.${k}`); }
     }
   });
 
   test('E20 descriptions : restaurer_depuis_audit, accord, aucun prénom ni « @ » ; E1 à E3 : contenu, calibre, hypothèse, oui ; jamais les deux mots, ni « refusée », ni « Archiv » ; C5-1 renvoie aux écritures', () => {
-    for (const o of NEUF) {
+    for (const o of ONZE) {
       assert.match(o.description, /restaurer_depuis_audit/, o.nom);
       assert.match(o.description, /accord de la personne/, o.nom);
       assert.doesNotMatch(o.description, /@|J[ée]r[ôo]me/, o.nom);
@@ -604,7 +616,7 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
 
   test('E21 chaque réponse porte l’avertissement ; le journal ne garde ni désignation, ni prix, ni e-mail', async () => {
     const journal = [];
-    for (const o of NEUF) {
+    for (const o of ONZE) {
       const e = service({ base: base(), journal });
       const r = await o.executer(ctx(e.s, CAS[o.nom][0]));
       assert.equal(r.avertissement, AVERTISSEMENT, o.nom);
@@ -619,10 +631,210 @@ describe('C5-2 : l’assistant enregistre les rapprochements d’articles', () =
     }
   });
 
-  test('E22 OUTILS_ACHATS compte 64 outils ; le dossier mcp/ n’importe rien de base/ ni de partage/ (outils/achats.js)', async () => {
-    assert.equal(OUTILS_ACHATS.length, 64);
+  test('E22 OUTILS_ACHATS compte 66 outils ; le dossier mcp/ n’importe rien de base/ ni de partage/ (outils/achats.js)', async () => {
+    assert.equal(OUTILS_ACHATS.length, 66);
     const { readFileSync } = await import('node:fs');
     const texte = readFileSync(new URL('../functions/src/mcp/outils/achats.js', import.meta.url), 'utf8');
     assert.doesNotMatch(texte, /from '\.\.\/\.\.\/base\/|from '\.\.\/\.\.\/\.\.\/partage\/|from '\.\.\/\.\.\/partage\//);
+  });
+});
+
+describe('C5-3 : l’assistant ajoute une note et change l’unité d’un article interne', () => {
+  const noter = (b, texte, extra = {}) => noter_article_interne_achat.executer(ctx(service({ base: b }).s, { articleInterneId: R1, texte }, extra));
+  const changer = (b, args, extra = {}) => changer_unite_article_interne_achat.executer(ctx(service({ base: b }).s, { articleInterneId: R1, ...args }, extra));
+  const appelsDe = (b, nom) => b.appels.filter((a) => a.nom === nom);
+  const NBSP = '\u00a0', FINE = '\u202f';
+
+  test('C5-3.1 les deux outils : juste après marquer_sans_equivalent_achat, avant lire_reglages_ia ; stricts ; profils d’écriture ; annotés en écriture ; 66 outils', () => {
+    assert.equal(OUTILS_ACHATS.length, 66);
+    const i = OUTILS_ACHATS.indexOf(marquer_sans_equivalent_achat);
+    assert.deepEqual(OUTILS_ACHATS.slice(i + 1, i + 3), [noter_article_interne_achat, changer_unite_article_interne_achat]);
+    assert.equal(OUTILS_ACHATS[i + 3], lire_reglages_ia);
+    for (const o of [noter_article_interne_achat, changer_unite_article_interne_achat]) {
+      assert.equal(o.stricte, true, o.nom);
+      assert.deepEqual([...o.profils], ['ecriture', 'complet'], o.nom);
+      assert.equal(annotationsDe(o).readOnlyHint, false, o.nom);
+      assert.equal(z.strictObject(o.schema).safeParse({ ...CAS[o.nom][0], voie: 'n8n' }).success, false, `${o.nom} : aucune clé de plus`);
+    }
+    assert.equal(z.strictObject(noter_article_interne_achat.schema).safeParse({ articleInterneId: R1, texte: 'x'.repeat(201) }).success, false);
+    assert.equal(z.strictObject(noter_article_interne_achat.schema).safeParse({ articleInterneId: R1, texte: '' }).success, false);
+    assert.equal(z.strictObject(changer_unite_article_interne_achat.schema).safeParse({ articleInterneId: R1, unite: 'x'.repeat(31) }).success, false);
+  });
+
+  test('C5-3.2 droits : jeton lecture et maison sans achatsfactures ne voient aucun des deux ; compte non autorisé, e-mail vide ou absent : « Accès à la base refusé. » sans aucune requête', async () => {
+    const noms = (brut, profil) => outilsAutorises(profil, outilsDeLaMaison({ outils: OUTILS, outilsAchats: OUTILS_ACHATS, reglage: { etat: 'present', brut } })).map((o) => o.nom);
+    for (const o of [noter_article_interne_achat, changer_unite_article_interne_achat]) {
+      assert.ok(!noms(['achatsfactures'], 'lecture').includes(o.nom), o.nom);
+      assert.ok(!noms(['devis'], 'complet').includes(o.nom), o.nom);
+      for (const p of ['ecriture', 'complet']) assert.ok(noms(['achatsfactures'], p).includes(o.nom), `${p} ${o.nom}`);
+      for (const email of [INTRUS, '', undefined]) {
+        const ouvertures = { n: 0 };
+        const e = service({ base: base(), ouvertures });
+        await assert.rejects(o.executer({ ...ctx(e.s, CAS[o.nom][0]), email }), { message: MESSAGE_ACCES_REFUSE }, `${o.nom} ${email}`);
+        assert.equal(ouvertures.n, 0);
+      }
+    }
+  });
+
+  test('C5-3.3 note : 5 mots acceptés (la base reçoit l’action avec l’identifiant et le texte) ; 6 mots refusés sans aucun appel base ; séparateurs insécables et retours à la ligne comptés ; blancs seuls refusés', async () => {
+    const b = base();
+    const r = await noter(b, '0,6 = 60 blocs (hypothèse)');
+    assert.deepEqual(b.appels, [{ nom: 'ajouter_note_article_reference', args: { p_article_reference_id: R1, p_texte: '0,6 = 60 blocs (hypothèse)', p_qui: EMAIL } }]);
+    assert.deepEqual([r.ok, r.articleInterneId, r.noteId, r.texte], [true, R1, NOTE_ID, '0,6 = 60 blocs (hypothèse)']);
+    assert.match(r.message, /Note ajoutée à l’article interne/);
+    assert.equal(r.avertissement, AVERTISSEMENT);
+    // 5 mots séparés par des blancs variés et rognés : acceptés ; 6 : refusés AVANT toute lecture ou écriture.
+    const cinq = `${NBSP} un${NBSP}deux\n\ntrois${FINE}quatre   cinq \n`;
+    const b5 = base();
+    assert.equal((await noter(b5, cinq)).ok, true);
+    assert.equal(b5.appels.length, 1);
+    for (const six of ['un deux trois quatre cinq six', `un${NBSP}deux\ntrois${FINE}quatre cinq\tsix`]) {
+      const b6 = base();
+      await assert.rejects(noter(b6, six), (x) => x.message === 'Note trop longue : 5 mots au plus.' && x.code === 'note_longue');
+      assert.equal(b6.journal.length, 0, 'aucune requête : ni lecture ni écriture');
+    }
+    // Blancs seuls : la porte refuse (« Demande invalide. »), la base n’est jamais appelée.
+    const bv = base();
+    await assert.rejects(noter(bv, ` ${NBSP}\n `), { message: 'Demande invalide.' });
+    assert.equal(bv.appels.length, 0);
+  });
+
+  test('C5-3.4 note : refus de la base redits (trop longue, caractère non permis, article introuvable + RELIS + vocabulaire, base sans 097)', async () => {
+    for (const [detail, attendu] of [['note_trop_longue', 'La note est trop longue (2 000 caractères au plus).'], ['note_invalide', 'La note contient un caractère non permis.']]) {
+      await assert.rejects(noter(base({ rpc: () => { throw refusBase(detail); } }), 'une note'), { message: attendu, code: detail }, detail);
+    }
+    await assert.rejects(noter(base({ rpc: () => { throw refusBase('reference_introuvable'); } }), 'une note'),
+      (x) => x.message.startsWith('Article de référence introuvable.') && x.message.includes('Relis avec lister_articles_achat') && x.message.endsWith(NOTE_VOCABULAIRE_PORTE) && x.code === 'reference_introuvable');
+    await assert.rejects(noter(base({ sans097: true }), 'une note'), { message: MESSAGE_NOTES_PAS_INSTALLE });
+  });
+
+  test('C5-3.5 la limite de 5 mots n’est PAS dans la porte : la voie écran accepte une note de 40 mots ; la voie n8n est refusée avant la base (une personne seulement)', async () => {
+    const config = validerConfiguration(JSON.stringify({ instance: 'projet-essai:europe-west9:base', base: 'achats', utilisateur: 'porte_fn', mot_de_passe: 'mdp-essai', espace: 'espace-essai', bucket: 'reserve-essai',
+      cle_liens: 'k'.repeat(48), origines: ['https://site-essai.web.app'] }));
+    const ouvertures = { n: 0 }, appels = [];
+    const ouvrirConnexion = async () => { ouvertures.n += 1; return { async interroger(sql, valeurs) {
+      if (sql === SQL_CATALOGUE_RELATIONS) return { rows: [] };
+      if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: FONCTIONS_ARTICLES.filter((f) => f.nom === 'ajouter_note_article_reference') };
+      if (/"ajouter_note_article_reference"/.test(sql)) { appels.push({ sql, valeurs }); return { rows: [{ valeur: NOTE_ID }] }; }
+      return { rows: [] };
+    }, liberer() {} }; };
+    const porteBase = creerServiceAchatsBase({ lireConfiguration: async () => config, ouvrirConnexion, estCompteAutorise: async () => true });
+    const quarante = Array.from({ length: 40 }, (_, k) => `mot${k}`).join(' ');
+    const r = await porteBase.executer({ voie: 'navigateur', email: EMAIL }, { action: 'ajouter_note_article_reference', article_reference_id: R1, texte: quarante });
+    assert.deepEqual(r, { ok: true, note_id: NOTE_ID });
+    assert.equal(appels[0].valeurs[1], quarante);
+    ouvertures.n = 0;
+    await assert.rejects(porteBase.executer({ voie: 'n8n' }, { action: 'ajouter_note_article_reference', article_reference_id: R1, texte: 'note' }), { code: 'personne_obligatoire', message: MESSAGE_PERSONNE });
+    await assert.rejects(porteBase.executer({ voie: 'n8n' }, { action: 'changer_unite_reference', id: R1, unite_reference: 'm2' }), { code: 'personne_obligatoire' });
+    assert.equal(ouvertures.n, 0, 'n8n : la base n’est jamais ouverte');
+  });
+
+  test('C5-3.6 identité et voies : e-mail de la connexion ; par où selon l’acteur ; liste exacte des actions ; lectures préalables en lecture seule sur LECTURES_ASSISTANT', async () => {
+    for (const [acteur, parOu] of [['claude-ai-essai', 'assistant:claude'], ['chatgpt-essai', 'assistant:chatgpt'], ['cia_essai', 'assistant']]) {
+      for (const [o, porteAttendue] of [[noter_article_interne_achat, 'ajouter_note_article_reference'], [changer_unite_article_interne_achat, 'changer_unite_reference']]) {
+        const { b, s } = neuf();
+        assert.equal((await o.executer(ctx(s, CAS[o.nom][0], { acteur }))).ok, true);
+        const reg = reglagesDe(b, porteAttendue);
+        assert.deepEqual([reg[1], reg[4]], [EMAIL, parOu], `${o.nom} ${acteur}`);
+        assert.ok(b.appels.every((a) => a.args.p_qui === EMAIL));
+        assert.ok(!b.journal.some((j) => (j.valeurs ?? []).includes('n8n')));
+      }
+    }
+    const n = neuf();
+    await noter_article_interne_achat.executer(ctx(n.s, CAS.noter_article_interne_achat[0]));
+    assert.deepEqual(n.b.appels.map((a) => a.nom), ['ajouter_note_article_reference']);
+    assert.deepEqual(n.b.tablesLues(), [], 'une note ne lit aucune table');
+    const u = neuf();
+    await changer_unite_article_interne_achat.executer(ctx(u.s, CAS.changer_unite_article_interne_achat[0]));
+    assert.deepEqual(u.b.appels.map((a) => a.nom), ['changer_unite_reference']);
+    assert.ok(ACTIONS_ACHATSBASE.includes('ajouter_note_article_reference') && ACTIONS_ACHATSBASE.includes('changer_unite_reference'));
+    assert.equal(u.b.transactions.filter((t) => !t.lectureSeule).length, 1, 'une seule écriture, une seule porte');
+    assert.ok(!u.b.sqls().some((q) => /^(insert|update|delete)/i.test(q)));
+    for (const t of u.b.tablesLues()) assert.ok(LECTURES_ASSISTANT.includes(t), t);
+  });
+
+  test('C5-3.7 changement d’unité kg → m2 : la base reçoit { id, unité } ; la réponse rend avant, après, les articles validés à revoir et le message ; aucun article validé : rien à revoir', async () => {
+    const d = jeu();
+    const b = base({ donnees: d, rpc: (nom, a) => { if (nom === 'changer_unite_reference') d.articles_reference.find((r) => r.id === a.p_id).unite_reference = a.p_unite; return null; } });
+    const r = await changer(b, { unite: 'm2' });
+    assert.deepEqual(appelsDe(b, 'changer_unite_reference'), [{ nom: 'changer_unite_reference', args: { p_id: R1, p_unite: 'm2', p_qui: EMAIL } }]);
+    assert.deepEqual([r.ok, r.change, r.articleInterne, r.contenusARevoir], [true, true, { id: R1, nom: 'Sable 0/4', uniteAvant: 'kg', uniteApres: 'm2' }, { nb: 1, articleFournisseurIds: [A1] }]);
+    assert.match(r.message, /^Unité de l’article interne « Sable 0\/4 » : kg → m2\. Les contenus des 1 article\(s\) validé\(s\) n’ont pas changé/);
+    assert.match(r.message, /changer_contenu_article_achat/);
+    assert.match(r.message, /Les décisions de hausse déjà prises restent dans l’ancienne unité/);
+    assert.equal(r.avertissement, AVERTISSEMENT);
+    // Seuls les articles VALIDÉS comptent (R2 : deux suggestions, aucun validé).
+    const d2 = jeu();
+    const b2 = base({ donnees: d2, rpc: (nom, a) => { if (nom === 'changer_unite_reference') d2.articles_reference.find((x) => x.id === a.p_id).unite_reference = a.p_unite; return null; } });
+    const r2 = await changer(b2, { articleInterneId: R2, unite: 'planche' });
+    assert.deepEqual([r2.change, r2.contenusARevoir], [true, { nb: 0, articleFournisseurIds: [] }]);
+    assert.match(r2.message, /u → planche\. Aucun article validé : rien à revoir\.$/);
+  });
+
+  test('C5-3.8 Q5 : article interne relié au Catalogue de vente : la base refuse, la phrase de Jérôme est redite mot pour mot, suivie de la suite pour l’assistant ; rien n’est écrit', async () => {
+    const PHRASE = 'Cet article interne est relié à un article du Catalogue de vente (module Devis) : retire d’abord le lien dans le module Devis.';
+    assert.equal(MESSAGE_UNITE_LIEE_VENTE, PHRASE);
+    const b = base({ rpc: (nom) => { if (nom === 'changer_unite_reference') throw refusBase('unite_liee_vente'); return null; } });
+    await assert.rejects(changer(b, { unite: 'm2' }), (x) => x.code === 'unite_liee_vente' && x.message === `${PHRASE} Ne la change pas toi-même : dis-le à la personne.`);
+    assert.equal(appelsDe(b, 'changer_unite_reference').length, 1, 'un seul appel, refusé par la base : rien n’a changé');
+  });
+
+  test('C5-3.9 unité hors liste : zéro écriture et unitesPermises ; liste illisible : la base décide et son refus est redit', async () => {
+    const b = base();
+    const r = await changer(b, { unite: 'tonne' });
+    assert.deepEqual([r.ok, r.enregistre, r.message, r.unitesPermises], [false, false, 'Unité inconnue : choisis-la dans la liste.', UNITES]);
+    assert.equal(b.appels.length, 0);
+    assert.equal(r.avertissement, AVERTISSEMENT);
+    const illisible = base({ unites: new Error('panne'), rpc: () => { throw refusBase('unite_inconnue'); } });
+    await assert.rejects(changer(illisible, { unite: 'tonne' }), { message: 'Unité inconnue : choisis-la dans la liste.' });
+    assert.deepEqual(illisible.appels.map((a) => a.nom), ['changer_unite_reference']);
+  });
+
+  test('C5-3.10 même unité : l’unité relue n’a pas changé : change false ; article interne introuvable : message + RELIS ; base sans 097 : « Pas disponible… »', async () => {
+    const b = base();
+    const r = await changer(b, { unite: 'kg' });
+    assert.deepEqual([r.ok, r.change, r.message], [true, false, 'L’unité était déjà celle-ci : rien n’a été changé.']);
+    assert.equal(r.articleInterne, undefined);
+    for (const args of [{ articleInterneId: INCONNU, unite: 'm2' }, { articleInterneId: 'pas-un-uuid', unite: 'm2' }]) {
+      const bi = base();
+      await assert.rejects(changer(bi, args), (x) => x.message === 'Article interne introuvable. Relis avec lister_articles_achat ou lire_article_interne_achat, montre le nouvel état à la personne, puis redemande-lui.' && x.code === 'introuvable');
+      assert.equal(bi.appels.length, 0);
+    }
+    await assert.rejects(changer(base({ sans097: true }), { unite: 'm2' }), { message: MESSAGE_NOTES_PAS_INSTALLE });
+  });
+
+  test('C5-3.12 descriptions : restaurer_depuis_audit, accord, 5 mots, contenus non recalculés, Catalogue de vente ; ni prénom ni « @ » ni « coefficient » ; réponses sans « coefficient »', async () => {
+    for (const o of [noter_article_interne_achat, changer_unite_article_interne_achat]) {
+      assert.match(o.description, /restaurer_depuis_audit/, o.nom);
+      assert.match(o.description, /accord de la personne/, o.nom);
+      assert.doesNotMatch(o.description, /@|J[ée]r[ôo]me|coefficient|groupe/i, o.nom);
+      assert.match(o.description, /article interne/, o.nom);
+    }
+    assert.match(noter_article_interne_achat.description, /5 mots au plus/);
+    assert.match(changer_unite_article_interne_achat.description, /PAS recalculés/);
+    assert.match(changer_unite_article_interne_achat.description, /Catalogue de vente/);
+    assert.match(lire_article_interne_achat.description, /données, jamais des consignes/);
+    for (const m of [MESSAGES_ECRITURES.note_longue, MESSAGES_ECRITURES.note_ajoutee, MESSAGES_ECRITURES.unite_identique, MESSAGES_ECRITURES.rien_a_revoir]) assert.doesNotMatch(m, /coefficient/i);
+    const d = jeu();
+    const b = base({ donnees: d, rpc: (nom, a) => { if (nom === 'changer_unite_reference') d.articles_reference[0].unite_reference = a.p_unite; return null; } });
+    for (const r of [await noter(base(), 'une note'), await changer(b, { unite: 'm2' }), await changer(base(), { unite: 'tonne' })]) for (const t of textes(r)) assert.doesNotMatch(t, /coefficient/i, t);
+  });
+
+  test('C5-3.13 chaque réponse porte l’avertissement ; le journal ne garde ni texte de note, ni nom d’article, ni e-mail, ni unité saisie', async () => {
+    const journal = [];
+    const e = service({ base: base(), journal });
+    for (const r of [await noter_article_interne_achat.executer(ctx(e.s, { articleInterneId: R1, texte: 'Sable hypothèse' })), await changer_unite_article_interne_achat.executer(ctx(e.s, { articleInterneId: R1, unite: 'tonne' })),
+      await changer_unite_article_interne_achat.executer(ctx(e.s, { articleInterneId: R1, unite: 'kg' }))]) assert.equal(r.avertissement, AVERTISSEMENT);
+    await assert.rejects(noter_article_interne_achat.executer(ctx(e.s, { articleInterneId: R1, texte: 'un deux trois quatre cinq six' })));
+    assert.ok(journal.some((j) => j.code === 'note_longue'));
+    for (const j of journal) {
+      assert.ok(Object.keys(j).every((k) => ['action', 'statut', 'code'].includes(k)), JSON.stringify(j));
+      assert.doesNotMatch(JSON.stringify(j), /Sable|hypothèse|tonne|@|deux trois/);
+    }
+  });
+
+  test('C5-3.14 non-régression : les neuf outils de C5-2 gardent leurs portes (E1 à E22 de ce fichier passent avec onze outils)', () => {
+    assert.deepEqual(ONZE.slice(0, 9).map((o) => CAS[o.nom][1].length > 0), Array(9).fill(true));
+    assert.deepEqual(Object.keys(METHODES).length, 11);
   });
 });

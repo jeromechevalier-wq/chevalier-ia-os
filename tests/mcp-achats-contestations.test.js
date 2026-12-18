@@ -293,6 +293,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       // C5-2 (16/12/2026) : les neuf écritures des articles, juste après les lectures et avant lire_reglages_ia.
       'rapprocher_articles_achat', 'changer_contenu_article_achat', 'accepter_suggestion_achat', 'refuser_suggestion_achat', 'oublier_refus_achat', 'sortir_article_achat',
       'defaire_article_interne_achat', 'renommer_article_interne_achat', 'marquer_sans_equivalent_achat',
+      // C5-3 (18/12/2026) : une note et le changement d'unité d'un article interne, juste après les neuf écritures.
+      'noter_article_interne_achat', 'changer_unite_article_interne_achat',
       'lire_reglages_ia',
       // 091 (R-A) : la mesure des écarts de lecture de l'IA (deux outils).
       'lire_ecarts_lecture', 'changer_cause_ecart_lecture',
