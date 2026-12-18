@@ -197,7 +197,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // « pas encore installé ». Les tables couts_ia et factures_scans ne sont PAS ouvertes en direct pour autant.
   'v_historique_facture', 'v_historique_facture_total',
   // AF3b (16/12/2026, migration 100) : l'étape « Chantiers » de la fiche d'une facture lit ce qui est posé (toute la facture, chaque bon, chaque ligne) et ce que chaque ligne reçoit
-  // (affectation-donnees.js). Pas l'assistant (AF6), jamais n8n (LECTURES_INTERDITES_N8N) ; la table affectations_achats n'est jamais ouverte ; les écritures passent par affecter_facture.
+  // (affectation-donnees.js). L'assistant les lit aussi depuis AF6 (18/12/2026, lire_affectation_facture_achat), jamais n8n (LECTURES_INTERDITES_N8N) ; la table affectations_achats n'est jamais ouverte ; les écritures passent par affecter_facture.
   'v_affectation_endroits', 'v_affectation_lignes',
 ]);
 /**
@@ -249,10 +249,12 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // articles_vente_references, ni v_td_prix_lignes ou v_hausses_surcout_lignes (les achats ligne par ligne de TOUS les articles).
   'articles_reference', 'rapprochements_articles', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons',
   // C5-3 (18/12/2026) : les 5 dernières notes d'un article interne (lire_article_interne_achat). Lecture seule : jamais d'écriture en direct (la porte ajouter_note_article_reference).
-  'notes_articles_reference']);
-// AF1 (15/12/2026, migration 100) puis AF3b (16/12/2026) : v_affectation_lignes et v_affectation_endroits sont ouvertes à l'ÉCRAN (étape « Chantiers », LECTURES_NAVIGATEUR),
-// pas encore à l'assistant (AF6 : l'assistant ne lit qu'un sous-ensemble de l'écran, règle verrouillée par base-porte.test.js). La table affectations_achats n'est jamais
-// ouverte (verrouillé par tests/achats-affectation-porte.test.js).
+  'notes_articles_reference',
+  // AF6 (18/12/2026) : l'affectation d'une facture (lire_affectation_facture_achat), les deux vues de la migration 100 : ce qui est posé (v_affectation_endroits, les deux questions) et ce que
+  // chaque ligne reçoit (v_affectation_lignes). Lecture seule. Jamais la table affectations_achats ni les vues de répartition (affectations_reparties, v_factures_destinations…).
+  'v_affectation_endroits', 'v_affectation_lignes']);
+// AF1 (15/12/2026, migration 100), AF3b (16/12/2026) puis AF6 (18/12/2026) : v_affectation_lignes et v_affectation_endroits sont ouvertes à l'ÉCRAN (étape « Chantiers », LECTURES_NAVIGATEUR)
+// ET à l'assistant (sous-ensemble de l'écran, règle verrouillée par base-porte.test.js). La table affectations_achats n'est jamais ouverte (verrouillé par tests/achats-affectation-porte.test.js).
 /**
  * Les seules fonctions de la base que l'assistant appelle : un ticket neuf à usage unique pour UN appel à n8n (l'ajout d'une facture par le lien d'envoi), et, depuis C5-1
  * (16/12/2026), liste_unites (009, 095 : la liste fermée des unités d'un article interne, lecture seule, fonction immuable, déjà permise au rôle porte). demander_ticket_n8n
