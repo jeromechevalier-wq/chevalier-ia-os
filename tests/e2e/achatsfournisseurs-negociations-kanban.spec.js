@@ -306,8 +306,11 @@ test('H1 : « Hausse sur un an » : le même montant sur les cartes, dans la lis
   await page.locator('tr.ligne-liste[data-cle="f-un"] [data-action="ouvrir-fiche"]').click();
   const fiche = page.locator('[data-role="negociation-fiche"]').filter({ visible: true });
   // La fiche « négociation simplifiée » (N3) dit le même montant dans sa phrase (plus de cartes par article) ; l'avoir est dans « Pour toi seulement ».
-  await expect(fiche.locator('[data-role="phrase-hausse"]')).toContainText(/environ 400\s€ par an/);
-  await expect(fiche.locator('[data-role="hausse-article"][data-decision="d1"] [data-role="hausse-montant"]')).toHaveText(/^≈ 100\s€$/); // la hausse de chaque article, comme sur sa carte (fonction gardée)
+  // NG3 : le même montant dans le chiffre « En jeu dans les négociations en cours » (les deux chiffres remplacent la phrase) ; la hausse de chaque article s'écrit « 100 € / an » comme dans le dessin validé (avec « ≈ », comme les autres écrans).
+  const enCours = Number((await fiche.locator('[data-role="chiffre-en-cours"] .nf-chiffre-gros strong').innerText()).replace(/[^\d]/g, ''));
+  const aDecider = Number((await fiche.locator('[data-role="chiffre-a-decider"] .nf-chiffre-gros strong').innerText()).replace(/[^\d]/g, ''));
+  expect(enCours + aDecider).toBe(400); // les deux chiffres se partagent l'ancien total
+  await expect(fiche.locator('[data-role="hausse-article"][data-decision="d1"]')).toHaveText(/^≈ 100\s€\s\/ an$/);
   await fiche.locator('[data-action="contacter-groupe"]').click();
   await expect(fiche.locator('[data-role="pour-toi-avoir"]')).toBeVisible();
   await fiche.screenshot({ path: `${DOSSIER}H1-fiche.png`, animations: 'disabled' });

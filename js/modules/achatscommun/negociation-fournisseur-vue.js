@@ -104,7 +104,10 @@ function tiroir({ classe, role, titre, etat = {} }, ...contenu) {
  * `terminaison` : { etat: { ouvert }, surChanger (absent en lecture seule) }.
  */
 function blocTerminees(entrees, m, { etat = {}, surChanger = null } = {}, enTete = null) {
-  if (!entrees.length) return h('p', { class: 'nf-vide', dataset: { role: 'terminees-vide' } }, TEXTES_TERMINEES.vide);
+  // NG3 : le tiroir « Négociations terminées (N) » est TOUJOURS là, même à (0) : la phrase « Aucune négociation terminée… » est DANS le tiroir (on sait où chercher).
+  if (!entrees.length) {
+    return tiroir({ classe: 'nf-terminees', role: 'negociations-terminees', titre: `${TEXTES_TERMINEES.titre} (0)`, etat }, h('p', { class: 'nf-vide', dataset: { role: 'terminees-vide' } }, TEXTES_TERMINEES.vide));
+  }
   const economies = bullesEconomies(m.lignesNegociees, { mois: m.mois, totaux: { dernier: m.economies.brutDernier, moyen: m.economies.brutMoyen } });
   const obtenues = m.nbNegociees === 0 ? h('p', { class: 'nf-economies nf-vide', dataset: { role: 'economies-vide' } }, TEXTES.videNegocie) : [
     h('div', { class: 'nf-economies', dataset: { role: 'economies-fiche' } },
@@ -163,7 +166,6 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
   const repliable = ecran ? creerBlocRepliable({ ecran, cle: 'negociation', titre: TEXTES.titreCadre, ouvertParDefaut, role: 'negociation-fiche' }) : null;
   const element = repliable ? repliable.element : h('section', { class: 'nf-cadre', 'aria-label': TEXTES.titreCadre, dataset: { role: 'negociation-fiche' } });
   const liberer = () => {};
-  let dejaDessine = false; // le bloc sans rien n'est replié qu'au PREMIER dessin complet : ensuite (dernier résultat noté, par exemple) la main est à la personne
   /** Pose le cadre : `corps` (les enfants sous le titre), `resume` (sur la ligne du titre). */
   function poser(info, corps, resume) {
     if (repliable) { repliable.mettre({ info, resume, corps: corps.filter(Boolean) }); return; }
@@ -188,11 +190,9 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
       poser(info, [h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'negociation-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTES.erreurCadre, ' ', reessayer(p))], resumeManque());
       return;
     }
-    const premierDessin = !dejaDessine;
-    dejaDessine = true;
-    const { enfants, resume, rien } = p.rendreSimple();
+    // NG3 : le cadre n'est plus replié d'office quand il est vide (« rien à négocier » se lit d'un coup d'œil dans l'écran lui-même) ; la personne garde la main sur le repli.
+    const { enfants, resume } = p.rendreSimple();
     poser(info, enfants, resume);
-    if (rien && premierDessin) repliable?.replier({ retenir: false }); // rien en cours : replié au PREMIER dessin seulement, ensuite la main est à la personne
   }
   return { element, dessiner, liberer };
 }
