@@ -175,12 +175,12 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const resteCat = resteACategoriser(lignes);
     const rond = (pourcent, eteint = false) => h('span', { class: `etape-rond-dessin${eteint ? ' eteint' : ''}`, 'aria-hidden': 'true', style: { '--pct': String(pourcent ?? 0) } });
     // Un rond d'étape est un bouton. Le « – ⓘ » (pas de montant) est posé À CÔTÉ du bouton du rond, jamais dedans.
-    const rondEtape = (quelle, mot, { pct, complet }) => {
+    const rondEtape = (quelle, mot, { pct, complet, raison }) => {
       const ouvert = etapeOuverte === quelle;
       return h('span', { class: 'etape-rond-groupe' },
         h('button', { type: 'button', class: `etape-rond etape-rond-actif${ouvert ? ' ouvert' : ''}${complet ? ' complet' : ''}`, 'aria-pressed': String(ouvert), dataset: { rond: quelle, action: `etape-${quelle}` }, onclick: () => basculer(quelle) },
           rond(pct), mot, pct === null ? null : [' ', h('b', {}, complet ? `${pct} % ✓` : `${pct} %`)]),
-        pct === null ? h('span', { class: 'etape-rond-manque' }, valeurManquante(MOTS_ETAPE.bulleSansMontant, mot)) : null);
+        pct === null ? h('span', { class: 'etape-rond-manque' }, valeurManquante(raison === 'sans_ligne' ? MOTS_ETAPE.bulleSansLigneCategories : MOTS_ETAPE.bulleSansMontant, mot)) : null);
     };
     const barre = h('div', { class: 'etape-ronds', role: 'group', 'aria-label': 'Étapes de l’affectation' },
       h('span', { class: 'etape-rond', dataset: { rond: 'bons' } }, rond(0, true), MOTS_ETAPE.rondBons, ' ', valeurManquante(MOTS_ETAPE.bulleBons, MOTS_ETAPE.rondBons)),

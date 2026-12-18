@@ -354,15 +354,16 @@ describe('AF4 la logique de l’étape « Catégories »', () => {
     assert.equal(pourcentageCategories(remise).pct, 0);
     // Aucun montant lu : « – ⓘ » sur le rond ; le nombre de lignes à choisir reste juste.
     const sans = [rq({ ligne_id: 'a', position: 1, part_montant_ht: null }), rq({ ligne_id: 'b', position: 2, part_montant_ht: null, categorie: 'autres', categorie_vient_de: 'ligne' })];
-    assert.deepEqual(pourcentageCategories(sans), { pct: null, complet: false });
+    assert.deepEqual(pourcentageCategories(sans), { pct: null, complet: false, raison: 'sans_montant' }); // AF4c.4
     assert.equal(resteACategoriser(sans).n, 1);
     // Facture sans ligne : un seul morceau « toute la facture » ; le reste non réparti n’est pas une ligne.
     const sansLigne = [{ rangee: 'toute_la_facture', ligne_id: null, position: null, part_montant_ht: 100, ou: 'chantier', categorie: null, categorie_vient_de: 'rien', categorie_utile: true }];
     assert.deepEqual(resteACategoriser(sansLigne), { n: 1, premiere: { type: 'facture' } });
-    assert.deepEqual(pourcentageCategories(sansLigne), { pct: 0, complet: false });
+    assert.deepEqual(pourcentageCategories(sansLigne), { pct: null, complet: false, raison: 'sans_ligne' }); // AF4c.1 : « – ⓘ », plus « 0 % »
+    assert.deepEqual(pourcentageCategories([{ ...sansLigne[0], part_montant_ht: null }]), { pct: null, complet: false, raison: 'sans_ligne' }); // AF4c.2 : la raison « sans ligne » passe avant « sans montant »
     const avecReste = [...partagee.slice(2), { rangee: 'reste', ligne_id: null, position: null, part_montant_ht: 50, ou: 'a_choisir', categorie: null, categorie_vient_de: 'rien', categorie_utile: true }];
     assert.deepEqual(pourcentageCategories(avecReste), { pct: 100, complet: true });
-    assert.deepEqual(pourcentageCategories([]), { pct: null, complet: false });
+    assert.deepEqual(pourcentageCategories([]), { pct: null, complet: false, raison: 'sans_ligne' });
     // Même règle d’arrondi que le rond « Chantiers » sur un même jeu : 1 ligne sur 3 faite des deux côtés.
     const jeu = [rq({ ligne_id: 'a', position: 1, part_montant_ht: 100, ou: 'chantier', chantier_id: A, categorie: 'autres', categorie_vient_de: 'ligne' }), rq({ ligne_id: 'b', position: 2, part_montant_ht: 100 }), rq({ ligne_id: 'c', position: 3, part_montant_ht: 100 })];
     assert.equal(pourcentageCategories(jeu).pct, pourcentageChantiers(jeu).pct);

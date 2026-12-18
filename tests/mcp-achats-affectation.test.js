@@ -21,7 +21,7 @@ import {
   AVERTISSEMENT, MESSAGE_ACCES_REFUSE, MESSAGE_INTROUVABLE, MESSAGE_SOUCI, COLONNES_AFFECTATION_ENDROITS, COLONNES_AFFECTATION_LIGNES, MESSAGES_AFFECTATION_ASSISTANT,
 } from '../functions/src/base/assistant-achats.js';
 import { CODES_CATEGORIES, CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE } from '../js/modules/achatsfactures/affectation-mots.js';
-import { resteAChoisir } from '../js/modules/achatsfactures/affectation-logique.js';
+import { resteAChoisir, resteACategoriser } from '../js/modules/achatsfactures/affectation-logique.js';
 import { service, fausseBase, donneesDeBase, EMAIL, INTRUS, FONCTIONS, id } from './_achats-essai.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
@@ -101,23 +101,23 @@ describe('AF6 lire_affectation_facture_achat', () => {
     const d = jeu({
       factures: [fac(1), fac(2, { chantier_id: CH_A })],
       lignes_facture: [ligne(1, 1), ligne(1, 2), ligne(2, 1)],
-      v_affectation_lignes: [rangee(1, 1), rangee(1, 2), rangee(2, 1, { ou: 'chantier', chantier_id: CH_A, ou_vient_de: 'cadre_chantier', ou_ordre: '5' })],
+      v_affectation_lignes: [rangee(1, 1), rangee(1, 2), rangee(2, 1, { ou: 'chantier', chantier_id: CH_A, ou_vient_de: 'cadre_chantier', ou_ordre: '5', categorie: 'autres', categorie_vient_de: 'ligne' })],
     });
     const e = service({ base: base({ donnees: d }) });
     const r1 = await lire_affectation_facture_achat.executer(ctx(e.s, { factureId: fid(1) }));
     assert.deepEqual(r1.endroits, []);
     assert.equal(r1.chantierCadre, null);
     assert.deepEqual(r1.lignes.map((l) => [l.ligneId, l.ou[0].ou, l.ou[0].vientDe]), [[lid(1, 1), 'a_choisir', 'rien'], [lid(1, 2), 'a_choisir', 'rien']]);
-    assert.deepEqual(r1.reste, { ouAChoisir: 2 });
+    assert.deepEqual(r1.reste, { ouAChoisir: 2, categoriesAChoisir: 2 });
     assert.equal(r1.facture.modifiable, true);
     assert.equal('pourquoi' in r1.facture, false);
     assert.deepEqual(r1.categories.map((c) => c.code), CODES_CATEGORIES);
     assert.deepEqual(r1.categories.map((c) => c.mot), CATEGORIES_AFFECTATION.map((c) => c.mot));
-    assert.match(r1.message, /2 lignes à choisir/);
+    assert.match(r1.message, /2 lignes à choisir\. 2 catégories à choisir\./);
     const r2 = await lire_affectation_facture_achat.executer(ctx(e.s, { factureId: fid(2) }));
     assert.deepEqual(r2.chantierCadre, { id: CH_A, nom: 'Chantier A' });
     assert.deepEqual([r2.lignes[0].ou[0].ou, r2.lignes[0].ou[0].chantier, r2.lignes[0].ou[0].vientDe], ['chantier', { id: CH_A, nom: 'Chantier A' }, 'cadre_chantier']);
-    assert.deepEqual(r2.reste, { ouAChoisir: 0 });
+    assert.deepEqual(r2.reste, { ouAChoisir: 0, categoriesAChoisir: 0 });
     assert.equal(r2.message, MESSAGES_AFFECTATION_ASSISTANT.tout_choisi);
   });
 
@@ -195,7 +195,7 @@ describe('AF6 lire_affectation_facture_achat', () => {
     assert.equal(l2.ou[0].chantier.nom, null, 'chantier inconnu : le nom est null, avec sa phrase');
     assert.equal(l2.ou[0].chantier.nomExplication, MESSAGES_AFFECTATION_ASSISTANT.chantier_inconnu);
     assert.deepEqual([r.resteNonReparti.sorte, r.resteNonReparti.montantHt, r.resteNonReparti.ou], ['reste', 40, 'a_choisir']);
-    assert.deepEqual(r.reste, { ouAChoisir: 2 }, 'la ligne à refaire et le reste non réparti');
+    assert.deepEqual(r.reste.ouAChoisir, 2, 'la ligne à refaire et le reste non réparti');
     assert.deepEqual([r.facture.modifiable, r.facture.pourquoi], [false, MESSAGES_AFFECTATION.facture_refusee]);
     // facture sans ligne lue
     const d2 = jeu({ factures: [fac(2)], v_affectation_lignes: [{ ...rangee(2, 1), rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: 300, part_montant_ht: 300 }] });
@@ -203,7 +203,7 @@ describe('AF6 lire_affectation_facture_achat', () => {
     assert.deepEqual(r2.lignes, []);
     assert.equal(r2.resteNonReparti.sorte, 'toute_la_facture');
     assert.ok(r2.message.startsWith(MOTS_ETAPE.vide));
-    assert.deepEqual(r2.reste, { ouAChoisir: 1 });
+    assert.deepEqual(r2.reste, { ouAChoisir: 1, categoriesAChoisir: 1 }); // AF4c : « toute la facture » sans catégorie = 1
     // facture sans ligne ni montant lu : le reste non réparti dit pourquoi
     const d3 = jeu({ factures: [fac(3, { montant_ht: null })], v_affectation_lignes: [{ ...rangee(3, 1), rangee: 'toute_la_facture', ligne_id: null, position: null, montant_ht: null, part_montant_ht: null }] });
     const r3 = await lire_affectation_facture_achat.executer(ctx(service({ base: base({ donnees: d3 }) }).s, { factureId: fid(3) }));
@@ -245,10 +245,41 @@ describe('AF6 lire_affectation_facture_achat', () => {
     assert.deepEqual(r.bons, f.bons.map((b) => ({ numero: b.numero, premiereLigne: b.premiereLigne, derniereLigne: b.derniereLigne })));
     // la même réponse sans aucune ligne « à choisir » : Tout est choisi
     const d2 = factureAvecBons();
-    d2.v_affectation_lignes = [1, 2, 3].map((n) => rangee(1, n, { ou: 'stock', ou_vient_de: 'facture' }));
+    d2.v_affectation_lignes = [1, 2, 3].map((n) => rangee(1, n, { ou: 'stock', ou_vient_de: 'facture', categorie: 'autres', categorie_vient_de: 'facture' }));
     const r2 = await lire_affectation_facture_achat.executer(ctx(service({ base: base({ donnees: d2 }) }).s, { factureId: fid(1) }));
     assert.equal(r2.reste.ouAChoisir, resteAChoisir(d2.v_affectation_lignes).n);
     assert.equal(r2.message, MESSAGES_AFFECTATION_ASSISTANT.tout_choisi);
+  });
+
+  test('AF4c.8 à 13 : catégories restantes = la règle de l\u2019écran (parité), les cas limites, la phrase', async () => {
+    const lire1 = async (rangees) => lire_affectation_facture_achat.executer(ctx(service({ base: base({ donnees: jeu({ factures: [fac(1)], lignes_facture: rangees.filter((r) => r.rangee === 'ligne').map((r) => ligne(1, r.position)), v_affectation_lignes: rangees }) }) }).s, { factureId: fid(1) }));
+    const aucun = { ou: 'aucun', categorie_utile: false };
+    // AF4c.8 : une avec catégorie, une tout « Aucun chantier », une sans catégorie
+    const r8 = [rangee(1, 1, { ou: 'chantier', chantier_id: CH_A, categorie: 'autres', categorie_vient_de: 'ligne' }), rangee(1, 2, aucun), rangee(1, 3, { ou: 'a_choisir' })];
+    const a8 = await lire1(r8);
+    assert.equal(a8.reste.categoriesAChoisir, 1);
+    assert.equal(a8.reste.ouAChoisir, 1);
+    // AF4c.9 : une part « Aucun chantier » et une part sur un chantier, sans catégorie = pas faite ; chantier « à choisir » sans catégorie = pas faite
+    const r9 = [rangee(1, 1, { ou: 'aucun', part_quantite: 5, part_montant_ht: 50 }), rangee(1, 1, { ou: 'chantier', chantier_id: CH_A, part_quantite: 5, part_montant_ht: 50 }), rangee(1, 2, { ou: 'a_choisir' })];
+    assert.equal((await lire1(r9)).reste.categoriesAChoisir, 2);
+    // AF4c.10 : catégorie reprise d'un bon ou de la facture (la vue la donne) = pas comptée
+    const r10 = [rangee(1, 1, { categorie: 'materiaux', categorie_vient_de: 'bon' }), rangee(1, 2, { categorie: 'materiaux', categorie_vient_de: 'facture' })];
+    assert.equal((await lire1(r10)).reste.categoriesAChoisir, 0);
+    // AF4c.11 : facture sans ligne lue : un morceau « toute la facture »
+    const tlf = (x = {}) => ({ ...rangee(1, 1), rangee: 'toute_la_facture', ligne_id: null, position: null, ...x });
+    assert.equal((await lire1([tlf()])).reste.categoriesAChoisir, 1);
+    assert.equal((await lire1([tlf({ categorie: 'autres', categorie_vient_de: 'facture' })])).reste.categoriesAChoisir, 0);
+    // AF4c.12 : parité avec l'écran, dont une facture avec « reste non réparti »
+    const reste = { ...rangee(1, 1), rangee: 'reste', ligne_id: null, position: null, ou: 'a_choisir' };
+    for (const jeuR of [r8, r9, r10, [tlf()], [...r8, reste]]) {
+      assert.equal((await lire1(jeuR)).reste.categoriesAChoisir, resteACategoriser(jeuR).n);
+    }
+    // AF4c.13 : la phrase
+    assert.match(a8.message, /^1 ligne à choisir\. 1 catégorie à choisir\.$/);
+    const fini = await lire1([rangee(1, 1, { ou: 'stock', categorie: 'autres', categorie_vient_de: 'ligne' })]);
+    assert.equal(fini.message, MESSAGES_AFFECTATION_ASSISTANT.tout_choisi);
+    const catSeule = await lire1([rangee(1, 1, { ou: 'stock' })]);
+    assert.equal(catSeule.message, '1 catégorie à choisir.');
   });
 
   test('AF6.17 une désignation ou un nom de chantier est une DONNÉE : rendue telle quelle avec l’avertissement ; aucune clé inattendue', async () => {
@@ -375,6 +406,7 @@ describe('AF6 affecter_lignes_facture_achat', () => {
     assert.equal(ar.resultats[0].phrase, MESSAGES_AFFECTATION.facture_archivee);
     assert.ok(!/corrig/.test(ar.resultats[0].phrase), 'jamais la phrase de la correction');
     assert.equal(REFUS_AFFECTATION.facture_archivee[1], MESSAGES_AFFECTATION.facture_archivee);
+    assert.equal(MESSAGES_AFFECTATION.facture_archivee, "Cette facture est marquée « archivée » : elle ne peut pas être affectée pour l'instant."); // AF4c.14
     // la base sans 100 : la phrase « pas encore installée », rien d'écrit
     const sans = base({ sans100: true });
     await assert.rejects(affecter_lignes_facture_achat.executer(ctx(service({ base: sans }).s, DEMANDE_UN)).then((r) => { throw Object.assign(new Error(r.resultats[0].phrase), { code: r.resultats[0].code }); }), (x) => /pas encore installée/.test(x.message));
