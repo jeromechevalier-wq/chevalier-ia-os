@@ -18,14 +18,14 @@ const calcule = (page, role) => zone(page).locator(`[data-role="${role}"]`).firs
 const n = (texte) => String(texte).replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();   // les espaces des nombres deviennent des espaces simples
 
 const SAISIE = (montant = 10000000) => ({ montant, date: '2026-12-08', saisi_jour: '2026-12-08' });
-/** Le jeu du dessin 4 : une facture payée et une somme reçue depuis la saisie, une facture à payer et une somme à recevoir d'ici la fin du mois (100 € chacune). */
+/** Le jeu du dessin 4 : une facture payée et une somme reçue depuis la saisie, une facture à payer et une somme à recevoir d'ici la fin du mois (100,00 € chacune). */
 const JEU_4 = () => [
   ligne({ nom: 'Société A', numero: 'F-1', montant_signe: -10000, date_echeance: '2026-12-05', date_saisie: '2026-12-05', regle_le: '2026-12-10' }),
   ligne({ nom: 'Société E', sens: 'client', numero: 'FC-1', montant_signe: 10000, date_echeance: '2026-12-06', date_saisie: '2026-12-06', regle_le: '2026-12-11' }),
   ligne({ nom: 'Société B', numero: 'F-2', montant_signe: -10000, date_echeance: '2026-12-28', date_saisie: '2026-12-28' }),
   ligne({ nom: 'Société F', sens: 'client', numero: 'FC-2', montant_signe: 10000, date_echeance: '2026-12-29', date_saisie: '2026-12-29' }),
 ];
-/** Le jeu du dessin 7 : 100 000 € sur le compte ; on paie 70 000 € cette semaine (dont 20 000 € en retard), 50 000 € la suivante, on reçoit 77 000 €, puis on paie 15 000 €. */
+/** Le jeu du dessin 7 : 100 000,00 € sur le compte ; on paie 70 000,00 € cette semaine (dont 20 000,00 € en retard), 50 000,00 € la suivante, on reçoit 77 000,00 €, puis on paie 15 000,00 €. */
 const JEU_7 = () => [
   ligne({ nom: 'Société B', numero: 'F-10', montant_signe: -2000000, date_echeance: '2026-12-02', date_saisie: '2026-12-02' }),
   ligne({ nom: 'Société C', numero: 'F-11', montant_signe: -5000000, date_echeance: '2026-12-18', date_saisie: '2026-12-18' }),
@@ -149,7 +149,7 @@ test('T-PR6.5 la date de la dernière saisie est affichée dans la phrase « Der
   await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
   await expect(zone(page).locator('.tresorerie-saisie-libelle')).toHaveText('Solde lu à la banque aujourd’hui, le');
   await expect(zone(page).locator('[data-role="saisie-date-solde"]')).toHaveValue('15/12/2026');
-  await expect(zone(page).locator('[data-role="derniere-saisie"]')).toHaveText(/Dernière saisie : le 08\/12\/26 \(solde lu à la banque le 08\/12\/26, 100,00 €\)\./);
+  await expect(zone(page).locator('[data-role="derniere-saisie"]')).toHaveText(/Dernière saisie : le 08\/12\/26 \(solde lu à la banque le 08\/12\/26, 100,00\u00a0€\)\./);
   await expect(zone(page).locator('[data-role="date-solde"]')).toContainText('saisie du 08/12/26');
 });
 
@@ -270,12 +270,12 @@ for (const sombre of [false, true]) {
 test('T-PR6.11 le graphique du dessin 7 en barres « plus bas / plus haut » : une barre par semaine sur 3 mois ; phrase rouge sur la première semaine qui passe sous zéro ; les montants sont dans les pastilles et la phrase lue', async ({ page }) => {
   await ouvrir(page);
   await graphiquePret(page);
-  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : le compte passe à −20 000 €');
+  await expect(zone(page).locator('[data-role="phrase-trou"]')).toHaveText('Semaine du 21/12 : le compte passe à −20 000,00 €');
   const puces = (await zone(page).locator('[data-role="semaines"] button').allInnerTexts()).map(n);
   expect(puces).toHaveLength(14);
-  expect(puces.slice(0, 5)).toEqual(['Cette semaine plus bas 30 000 € · fin 30 000 €', 'Semaine du 21/12 plus bas −20 000 € · fin −20 000 €', 'Semaine du 28/12 plus bas −20 000 € · fin 57 000 €', 'Semaine du 04/01 plus bas 42 000 € · fin 42 000 €', 'Semaine du 11/01 plus bas 42 000 € · fin 42 000 €']);
+  expect(puces.slice(0, 5)).toEqual(['Cette semaine plus bas 30 000,00 € · fin 30 000,00 €', 'Semaine du 21/12 plus bas −20 000,00 € · fin −20 000,00 €', 'Semaine du 28/12 plus bas −20 000,00 € · fin 57 000,00 €', 'Semaine du 04/01 plus bas 42 000,00 € · fin 42 000,00 €', 'Semaine du 11/01 plus bas 42 000,00 € · fin 42 000,00 €']);
   const texte = n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label'));
-  expect(texte).toContain('Le solde, du plus bas au plus haut : Cette semaine, de 30 000 € à 100 000 €, fin 30 000 € ; Semaine du 21/12, de −20 000 € à 30 000 €, fin −20 000 €');
+  expect(texte).toContain('Le solde, du plus bas au plus haut : Cette semaine, de 30 000,00 € à 100 000,00 €, fin 30 000,00 € ; Semaine du 21/12, de −20 000,00 € à 30 000,00 €, fin −20 000,00 €');
   await capturerBloc(page, 'P11-graphique-clair');
 });
 
@@ -384,7 +384,7 @@ test('T-PR6.11 un clic au MILIEU d\'une barre (la première, à mi-hauteur) ouvr
   await graphiquePret(page);
   await zone(page).locator('[data-role="graphique"]').scrollIntoViewIfNeeded();
   const boite = await zone(page).locator('[data-role="graphique"]').boundingBox();
-  await page.mouse.click(boite.x + 84 + 0.5 * ((boite.width - 108) / 14), boite.y + 100);   // la première barre (30 000 € → 100 000 €), vers 50 000 €
+  await page.mouse.click(boite.x + 84 + 0.5 * ((boite.width - 108) / 14), boite.y + 100);   // la première barre (30 000,00 € → 100 000,00 €), vers 50 000,00 €
   await expect(zone(page).locator('[data-barre="semaine-2026-12-15"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(zone(page).locator('[data-role="detail"]')).toBeVisible();
 });
@@ -397,8 +397,8 @@ test('T-PR6.11 les deux sens la même semaine, avec des centimes : chacun sur sa
   await ouvrir(page, { lignes, saisie: SAISIE(10000000) });
   await graphiquePret(page);
   const puces = (await zone(page).locator('[data-role="semaines"] button').allInnerTexts()).map(n);
-  expect(puces[0]).toContain('fin 100 950 €');   // 100 000 − 1 050,50 + 2 000 = 100 949,50 : arrondi
-  expect(n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label'))).toContain('fin 100 950 €');
+  expect(puces[0]).toContain('fin 100 949,50 €');   // 100 000 − 1 050,50 + 2 000 = 100 949,50 : arrondi
+  expect(n(await zone(page).locator('[data-role="graphique"]').getAttribute('aria-label'))).toContain('fin 100 949,50 €');
   await capturerBloc(page, 'P11b-deux-sens-meme-semaine-clair');
 });
 
