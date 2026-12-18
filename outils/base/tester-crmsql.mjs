@@ -163,6 +163,9 @@ try {
     assert.ok(o.utilisations_raison.length > 10);
     const p = await lire('personne', persA.id);
     assert.deepEqual(Object.keys(p).sort(), cles);
+    const pMaj = await lire('personne', persA.id.toUpperCase());
+    assert.deepEqual(pMaj.etiquettes, p.etiquettes, 'identifiant en majuscules : mêmes étiquettes');
+    assert.equal(pMaj.id, persA.id);
     assert.deepEqual(p.organisation, { id: orgA.id, nom: 'Société A', archivee: false });
     assert.equal(p.siren, null);
     assert.equal(p.numero_tva, null);

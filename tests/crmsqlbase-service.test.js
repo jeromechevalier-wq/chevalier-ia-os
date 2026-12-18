@@ -165,6 +165,11 @@ describe('C2.3 la traduction des refus de la base', () => {
     const e3 = await service({ base: base3 }).ecran({ action: 'creer_organisation', nom: 'Société A', siren: '552100554' }).catch((x) => x);
     assert.deepEqual([e3.code, e3.details], ['siren_en_double', { fiche_existante: null }]);
   });
+  test('SIREN violé par la contrainte (23505) : details.fiche_existante est présent et vaut null', async () => {
+    const base = fausseBase((sql) => (sql === SQL_ECRITURE.creer_organisation ? Object.assign(new Error('x'), { code: '23505', constraint: 'crmsql_organisations_siren_un' }) : undefined));
+    const e = await service({ base }).ecran({ action: 'creer_organisation', nom: 'Société A', siren: '552100554' }).catch((x) => x);
+    assert.deepEqual([e.code, e.details], ['siren_en_double', { fiche_existante: null }]);
+  });
   test('une panne de connexion devient « base » (message sans détail) ; le journal du service ne garde que action, statut, code, durée', async () => {
     const base = fausseBase((sql) => (sql === SQL_FICHE.personne ? Object.assign(new Error('connexion perdue vers 10.0.0.1'), { code: 'ECONNRESET' }) : undefined));
     const sv = service({ base });
@@ -229,6 +234,16 @@ describe('C2.4 espace neuf et lectures', () => {
     assert.equal(fiche.siren, null);
     assert.equal(fiche.utilisations, null);
     assert.ok(fiche.utilisations_raison);
+    // Identifiant écrit en MAJUSCULES : mêmes étiquettes, identifiant rendu en minuscules (jamais « aucune étiquette » en silence).
+    const hex = 'abcdef01-0000-4000-8000-00000000000a';
+    const base2 = fausseBase((sql) => {
+      if (sql === SQL_FICHE.personne) return { rows: [ligneFiche(hex, 'Personne A')] };
+      if (sql === SQL_ETIQUETTES_FICHES.personne) return { rows: [{ fiche_id: hex, ...ETIQ[0] }] };
+      return undefined;
+    });
+    const maj = await service({ base: base2 }).ecran({ action: 'lire_fiche', genre: 'personne', id: hex.toUpperCase() });
+    assert.deepEqual(maj.fiche.etiquettes.map((e) => e.code), ['client']);
+    assert.equal(maj.fiche.id, hex);
   });
 });
 
@@ -266,18 +281,21 @@ describe('C2.6 lecture du code', () => {
     assert.ok(!/repeatable read|serializable/i.test(source));
   });
   test('chaque lecture d\'une table du répertoire est filtrée sur l\'espace de la session (espace_obligatoire)', () => {
-    const lectures = [...source.matchAll(/(?:from|join) public\.(crmsql_\w+|fournisseurs)\s+(\w+)/g)];
-    assert.ok(lectures.length >= 8);
+    const lectures = [...source.matchAll(/(?:from|join) public\.(crmsql_\w+|fournisseurs|\$\{liens\})\s+(\w+)/g)];
+    assert.ok(lectures.length >= 9);
+    assert.ok(lectures.some((m) => m[1] === '${liens}'), 'les tables de liens sont vues par le test');
     for (const m of lectures) {
       const apres = source.slice(m.index, m.index + 600);
-      assert.ok(new RegExp(`${m[2]}\\.espace_id = (\\$\\{ESPACE\\}|public\\.espace_obligatoire\\(\\))`).test(apres) || /const ESPACE = /.test(source), `${m[1]} sans filtre d'espace`);
+      assert.ok(new RegExp(`${m[2]}\\.espace_id = (\\$\\{ESPACE\\}|public\\.espace_obligatoire\\(\\))`).test(apres), `${m[1]} ${m[2]} sans filtre d'espace`);
     }
     assert.match(source, /const ESPACE = [^;]*espace_obligatoire\(\)/);
   });
   test('les refus de la migration 120 (en-tête « Refus ») sont exactement ceux de la carte du service', () => {
     const sql = readFileSync(new URL('../outils/base/migrations/120_crmsql.sql', import.meta.url), 'utf8');
-    const noms = new Set([...sql.matchAll(/detail\s*=\s*'([a-z_]+)'/g)].map((m) => m[1]));
-    for (const d of Object.keys(REFUS_CRMSQL)) assert.ok(noms.has(d) || sql.includes(`'${d}'`), `refus ${d} absent de la migration`);
+    const entete = sql.slice(sql.indexOf('-- Refus :'), sql.indexOf('Le « hint »'));
+    const noms = [...entete.matchAll(/\b([a-z]+(?:_[a-z]+)+)\b/g)].map((m) => m[1]).filter((n) => !['errcode_p0001', 'le_service'].includes(n));
+    const dansEntete = new Set(noms.filter((n) => Object.hasOwn(REFUS_CRMSQL, n) || ['fiche_par_bouton', 'etiquette_protegee', 'cle_metier_figee'].includes(n)));
+    assert.deepEqual([...dansEntete].sort(), Object.keys(REFUS_CRMSQL).sort(), 'carte du service = refus listés dans la migration (dans les deux sens)');
     assert.equal(Object.keys(REFUS_CRMSQL).length, 21);
   });
   test('le journal de la fonction appelable n\'a qu\'une liste blanche de champs ; aucune clé de configuration de module', () => {

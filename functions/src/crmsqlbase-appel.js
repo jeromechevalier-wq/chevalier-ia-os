@@ -1,7 +1,7 @@
 // Fonction appelable `crmsqlBase` (répertoire cœur, C2, 18/12/2026) : l'écran des fiches (plus tard) lit et écrit les personnes et les organisations dans la base Cloud SQL de la maison
 // par CETTE fonction (service base/crmsql-base.js), jamais directement. Contrôle de l'appelant CÔTÉ SERVEUR, à chaque appel, AVANT d'ouvrir la base :
 //  1. compte Google vérifié, parmi les comptes autorisés de la maison (exigerCompteAutorise, comme devisBase) ;
-//  2. puis le service : configuration de la base (secret), mentions du jeton (role, espace_base), droits du compte.
+//  2. puis le service : configuration de la base (secret), mentions du jeton (role, espace_base) ; pas de droits par compte en C2.
 // Pas d'interrupteur de module : ce n'est pas un module, c'est le socle (décision 49 de la spec « fusion fournisseurs / clients »).
 // La voie est TOUJOURS « navigateur » (rôle porte, par_ou = ecran) : elle n'est jamais lue dans la demande.
 // Limite connue : onCall ne contrôle pas la révocation du jeton (la porte le fait avec verifyIdToken(jeton, true)) ; même niveau que devisBase.
@@ -53,7 +53,12 @@ export function creerAppelCrmsqlBase({ service, comptes, journal = () => {}, mai
     let jeton;
     try {
       jeton = comptes === undefined ? await exigerCompteAutorise(requete) : await exigerCompteAutorise(requete, comptes);
-    } catch (e) { noter('refus', 'compte'); throw e; }
+    } catch (e) {
+      noter('refus', 'compte');
+      // Le texte de `exigerCompteAutorise` parle des devis : pour les fiches, même code, texte propre.
+      if (e?.code === 'permission-denied') throw new HttpsError('permission-denied', 'Ce compte n\'a pas accès à cet espace.');
+      throw e;
+    }
     // Essai à blanc : demandé par l'EN-TÊTE de la requête HTTP seulement (jamais par `data`). Une valeur autre que « true » est refusée : un essai mal demandé n'est jamais fait pour de vrai.
     let aBlanc;
     try { aBlanc = demandeEssaiABlanc((nom) => requete?.rawRequest?.headers?.[nom]); } catch { noter('refus', 'essai_a_blanc_invalide'); throw new HttpsError('invalid-argument', MESSAGE_ESSAI_A_BLANC_INVALIDE); }

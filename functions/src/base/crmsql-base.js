@@ -268,7 +268,7 @@ const entier = (d, k, min, max, defaut) => {
   return d[k];
 };
 const genreDe = (d) => { if (!GENRES_CRMSQL.includes(d.genre)) throw invalide(); return d.genre; };
-const idDe = (d, k = 'id') => { if (!estUuid(d[k])) throw invalide(); return d[k]; };
+const idDe = (d, k = 'id') => { if (!estUuid(d[k])) throw invalide(); return d[k].toLowerCase(); };
 const codeEtiquette = (d) => {
   if (!present(d, 'etiquette_code') || d.etiquette_code === null) return null;
   if (!CODES_ETIQUETTES_PROTEGEES.includes(d.etiquette_code)) throw invalide();
@@ -383,7 +383,7 @@ export function ficheRendue(genre, l, etiquettes) {
 async function lireFiche(cx, genre, id) {
   const r = (await cx.interroger(SQL_FICHE[genre], [id])).rows[0];
   if (!r) return null;
-  const etiquettes = (await lireEtiquettesDeFiches(cx, genre, [id])).get(id) ?? [];
+  const etiquettes = (await lireEtiquettesDeFiches(cx, genre, [id])).get(r.id) ?? [];
   return { fiche: ficheRendue(genre, r, etiquettes), modifiee: r.modifiee === true };
 }
 const ficheOuIntrouvable = async (cx, genre, id) => {
@@ -543,10 +543,10 @@ export function creerCrmsqlBase({ lireConfiguration, ouvrirConnexion, estCompteA
     } catch (e) {
       const t = traduireRefusCrmsql(e);
       let details = null;
-      if (!(e instanceof ErreurCrmsqlBase) && e?.code === 'P0001' && REFUS_AVEC_FICHE_EXISTANTE.includes(t.code)) {
-        // La transaction du refus est annulée : la fiche déjà existante se relit dans une SECONDE transaction de lecture. Un identifiant illisible ou une fiche disparue : null.
+      if (REFUS_AVEC_FICHE_EXISTANTE.includes(t.code)) {
+        // Contrat uniforme : `fiche_existante` est toujours présent (null si inconnue). La transaction du refus est annulée : la fiche déjà existante se relit dans une SECONDE transaction de lecture.
         let existante = null;
-        if (t.hint !== null) {
+        if (!(e instanceof ErreurCrmsqlBase) && e?.code === 'P0001' && t.hint !== null) {
           const genre = t.code === 'siren_en_double' ? 'organisation' : genreDuDoublon(action, a);
           try { existante = await acces.dansTransaction(config, identite, true, (cx) => relireFicheExistante(cx, genre, t.hint)); } catch { existante = null; }
         }

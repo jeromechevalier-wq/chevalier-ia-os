@@ -23,8 +23,9 @@ describe('C2.27 la fonction appelable', () => {
     await assert.rejects(a.appel(requete(null, { action: 'choix_avec_qui' })), code('unauthenticated'));
     await assert.rejects(a.appel(requete({ ...MENTIONS, email_verified: false }, { action: 'choix_avec_qui' })), code('permission-denied'));
     await assert.rejects(a.appel(requete({ ...MENTIONS, email: 'intrus@exemple.test' }, { action: 'choix_avec_qui' })), code('permission-denied'));
+    await assert.rejects(a.appel(requete({ ...MENTIONS, email: 'intrus@exemple.test' }, { action: 'choix_avec_qui' })), (e) => !/devis/i.test(e.message));
     assert.equal(a.vus.length, 0);
-    assert.equal(a.journal.length, 3);
+    assert.equal(a.journal.length, 4);
     assert.ok(a.journal.every((j) => j.statut === 'refus'));
   });
   test('la voie est écrite par le serveur (jamais lue dans la demande) ; les mentions sont celles du jeton', async () => {
