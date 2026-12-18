@@ -58,7 +58,7 @@ export const MESSAGES_AFFECTATION = Object.freeze({
   // AF3b (16/12/2026) : la répartition rangée (108) a échoué ; la base refuse le geste avec ce détail.
   repartition_non_rangee: 'L\'affectation n\'a pas pu être enregistrée : la répartition de cette facture est en panne. Réessaie plus tard.',
   // AF6 (18/12/2026) : l'ancien archivage n'existe plus ; une facture encore marquée archivée ne s'affecte pas (la carte de la correction disait « corrigée »).
-  facture_archivee: 'Cette facture est encore marquée archivée (ancien archivage) : elle ne peut pas être affectée tant que la mise à jour de la base n\'est pas faite.',
+  facture_archivee: 'Cette facture est marquée « archivée » : elle ne peut pas être affectée pour l\'instant.',
   lignes_affectees_a_la_main: 'Une ligne ou un bon de cette facture a son propre chantier (ou sa propre catégorie) : remets-le sur « Comme au-dessus » pour relire.',
 });
 export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'est pas encore installée dans cette base.';
@@ -73,6 +73,7 @@ export const MOTS_ETAPE = Object.freeze({
   rondComptes: 'Comptes',
   plusTard: 'plus tard',
   bulleBons: 'À venir : les bons reçus ne sont pas encore suivis.',
+  bulleSansLigneCategories: 'Aucune ligne lue : il n\'y a pas encore de catégorie à choisir.',
   bulleSansMontant: 'Pas de montant lu sur cette facture : le pourcentage ne se calcule pas. Le nombre de lignes à choisir reste juste.',
   legendeIci: 'choisie ici',
   legendeDessus: 'comme au-dessus',

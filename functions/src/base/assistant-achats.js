@@ -33,6 +33,7 @@ import { creerLecturesArticles } from './assistant-articles.js';
 import { creerEcrituresArticles } from './assistant-articles-ecritures.js';
 import { voieDeLAssistant } from '../mcp/voie-assistant.js';
 import { ErreurLimite } from '../securite/limites.js';
+import { resteACategoriser } from '../../partage/achats-affectation-logique.js';
 import { CATEGORIES_AFFECTATION, MESSAGES_AFFECTATION, MESSAGE_AFFECTATION_PAS_INSTALLEE, MOTS_ETAPE, motCategorie } from '../../partage/achats-affectation-mots.js';
 import { analyserRequete, sqlLecture, sqlCompte, sqlRpc, resultatRpc, cheminObjet, encoderChemin, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -101,6 +102,7 @@ export const MESSAGES_AFFECTATION_ASSISTANT = Object.freeze({
   facture_vide: MOTS_ETAPE.vide,
 });
 const phraseAChoisir = (n) => `${n} ligne${n > 1 ? 's' : ''} à choisir.`;
+const phraseCategoriesAChoisir = (n) => `${n} catégorie${n > 1 ? 's' : ''} à choisir.`; // AF4c
 
 /** Tailles et plafonds de l'assistant. */
 export const LIMITE_LISTE_DEFAUT = 50;
@@ -1221,11 +1223,15 @@ export function creerAssistantAchats({
     // « Reste : N lignes à choisir », le même décompte que l'écran (affectation-logique.js, resteAChoisir) ; un test de parité le garde.
     const nbAChoisir = new Set(lignes.lignes.filter((r) => r.rangee === 'ligne' && r.ou === 'a_choisir').map((r) => String(r.ligne_id))).size
       + (lignes.lignes.some((r) => r.rangee !== 'ligne' && r.ou === 'a_choisir') ? 1 : 0);
+    // AF4c : « catégories restantes », LA règle de l'écran (resteACategoriser, copiée de affectation-logique.js) ; un test de parité la garde.
+    const nbCategories = resteACategoriser(lignes.lignes).n;
     const incomplet = (endroits.total ?? 0) > endroits.lignes.length || (lignes.total ?? 0) > lignes.lignes.length;
     const sansLigne = parLigne.size === 0;
     const phrases = [];
     if (sansLigne) phrases.push(MESSAGES_AFFECTATION_ASSISTANT.facture_vide);
-    if (nbAChoisir > 0) phrases.push(phraseAChoisir(nbAChoisir)); else if (!incomplet) phrases.push(MESSAGES_AFFECTATION_ASSISTANT.tout_choisi);
+    if (nbAChoisir > 0) phrases.push(phraseAChoisir(nbAChoisir));
+    if (nbCategories > 0) phrases.push(phraseCategoriesAChoisir(nbCategories));
+    if (nbAChoisir === 0 && nbCategories === 0 && !incomplet) phrases.push(MESSAGES_AFFECTATION_ASSISTANT.tout_choisi);
     if (incomplet) phrases.push(MESSAGES_AFFECTATION_ASSISTANT.incomplet);
     const modifiable = f.statut !== 'refusee';
     const cadre = f.chantier_id ? chantierDe(f.chantier_id) : null;
@@ -1237,7 +1243,7 @@ export function creerAssistantAchats({
       endroits: endroitsRendus,
       lignes: lignesRendues,
       ...(resteNonReparti ? { resteNonReparti } : {}),
-      reste: { ouAChoisir: nbAChoisir },
+      reste: { ouAChoisir: nbAChoisir, categoriesAChoisir: nbCategories },
       incomplet, message: phrases.join(' '),
       avertissement: AVERTISSEMENT,
     };
