@@ -43,3 +43,22 @@ test('N24-bilan : le résultat est dit article par article', async () => {
   assert.equal(bilanEnvois(4, [{ nom: 'Sable', raison: 'déjà noté' }]), '3 sur 4 enregistrés, 1 non enregistré : Sable : déjà noté');
   assert.equal(bilanEnvois(2, []), '2 sur 2 enregistrés.');
 });
+
+test('NG-12l écran : gestes.accepterHausses appelle la porte accepter_hausses, corps transmis tel quel ; base sans 118 (pas_installe) : « Pas disponible pour l’instant. » ; un refus de la porte garde son code et ses détails', async () => {
+  const appels = [];
+  const corps = { hausses: [{ article_fournisseur_id: '00000000-0000-4000-8000-0000000000a1', date_prix_dernier: '2026-11-20', prix_dernier: 112 }] };
+  const g = creerGestesNegociation({ actions: () => ({ appelerActionMetier: async (nom, c) => { appels.push([nom, c]); return { ok: true, decision_ids: [], nb: 1 }; } }) });
+  assert.deepEqual(await g.accepterHausses(corps), { ok: true, decision_ids: [], nb: 1 });
+  assert.deepEqual(appels, [['accepter_hausses', corps]]);
+  for (const faux of [{ codeServeur: 'pas_installe' }, { code: 'pas_installe' }]) {
+    const sans = creerGestesNegociation({ actions: { appelerActionMetier: async () => { throw Object.assign(new Error('Accepter plusieurs hausses d’un coup n’est pas encore installé dans la base de cette maison.'), faux); } } });
+    await assert.rejects(sans.accepterHausses(corps), (e) => e.message === 'Pas disponible pour l’instant.' && e.code === 'pas_installe');
+  }
+  const refus = Object.assign(new Error('Le prix d’un des articles a changé depuis l’affichage : relis-les.'), { code: 'prix_change', details: { article_fournisseur_id: corps.hausses[0].article_fournisseur_id } });
+  const g2 = creerGestesNegociation({ actions: { appelerActionMetier: async () => { throw refus; } } });
+  await assert.rejects(g2.accepterHausses(corps), (e) => e === refus);
+  assert.match(lire('negociation-fournisseur-gestes.js'), /accepterHausses: \(corps\) => porte\('accepter_hausses', corps, valeur\(actions\)\)/);
+  // Aucun bouton dans cette PR : aucun fichier de vue n'appelle le geste.
+  for (const f of readdirSync(dossier).filter((x) => x.endsWith('.js') && x !== 'negociation-fournisseur-gestes.js')) assert.doesNotMatch(lire(f), /accepterHausses/, f);
+});
+

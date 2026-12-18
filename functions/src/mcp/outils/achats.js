@@ -226,6 +226,25 @@ export const decider_hausse_achat = {
 };
 
 /**
+ * 118 (NG1) : accepter d'un coup les hausses d'une liste (tout ou rien). Même porte que l'écran (bouton « Accepter les N », PR NG3). Un article EN NÉGOCIATION voit sa négociation CLOSE
+ * (décision de Jérôme du 18/12/2026, comme l'écran) : l'assistant les liste à part et obtient l'accord avant d'appeler.
+ */
+export const accepter_hausses_achat = {
+  nom: 'accepter_hausses_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Accepte d'un coup 1 à 100 hausses de prix d'articles d'achat (le choix « acceptee » de decider_hausse_achat pour chaque article), TOUT OU RIEN : si une seule est refusée (prix changé depuis l'affichage, article plus en hausse, article inconnu), aucune n'est acceptée et la réponse nomme l'article en cause (articleFournisseurId). Les articles peuvent venir de plusieurs fournisseurs. AVANT d'appeler : montre à la personne la liste des articles (fournisseur, article, premier et dernier prix, variation, lister_hausses_achat), demande son accord pour CETTE liste ; n'accepte jamais seul. ATTENTION : si un article de la liste a une négociation en cours (« À négocier » ou « En négociation », voir lister_negociations_achat), l'accepter la CLÔT, sans retour possible : liste ces articles à part et obtiens l'accord de la personne AVANT d'appeler. dateDernier et prixDernier de chaque article : exactement ceux rendus par lister_hausses_achat ; si un prix a changé entre-temps, la base refuse tout le lot (relis la liste et remontre-la). Pas deux fois le même article. nb = le nombre d'articles du lot (pas le nombre de lignes écrites : un article déjà accepté au même prix rend son identifiant sans rien écrire) ; decisionIds suit l'ordre donné. ${HAUSSE_REGLES} ${NON_ANNULABLE}`,
+  schema: {
+    hausses: z.array(z.object({
+      articleFournisseurId: uuid.describe('Identifiant de l\'article du fournisseur (voir lister_hausses_achat).'),
+      dateDernier: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Date AAAA-MM-JJ attendue (dateDernier de lister_hausses_achat).').describe('Date du dernier prix vu (dateDernier de lister_hausses_achat).'),
+      prixDernier: z.number().positive().describe('Dernier prix vu (prixDernier de lister_hausses_achat).'),
+    }).strict()).min(1).max(100).describe('Les hausses à accepter, 1 à 100, chacune avec ce que la personne a vu.'),
+  },
+  executer: (contexte) => service(contexte).accepterHausses({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), hausses: contexte.args.hausses, reserver: reserver(contexte) }),
+};
+
+/**
  * « À négocier » (048 + 052, PR 3b du 03/12/2026) : une seule notion, que la hausse vienne d'un article en hausse ou d'une ligne de facture. Mots communs aux outils.
  * Les consignes pour l'assistant vivent ICI (descriptions et réponses des outils), jamais dans un texte à coller chez lui.
  */
@@ -948,6 +967,7 @@ export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à
   lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, archiver_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
+  accepter_hausses_achat, // 118 (NG1) : accepter les N hausses d'un coup (juste après decider_hausse_achat : un test lit les deux derniers outils de la liste)
   lister_negociations_achat, mettre_a_negocier_facture_achat, noter_contact_negociation_achat, noter_suivi_negociation_achat, noter_resultat_negociation_achat, // 048 + 052 + 053 (note de suivi) : « À négocier » (PR 3b : remplace les trois outils de contestation)
   accepter_prix_facture_achat, // 051 : accepter le nouveau prix depuis une facture
   surcout_fournisseurs_achat, // 049 (idée 33) : le surcoût sur un an par fournisseur
