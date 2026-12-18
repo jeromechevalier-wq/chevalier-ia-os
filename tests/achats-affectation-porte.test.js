@@ -164,11 +164,11 @@ describe('AF1 la porte affecter_facture', () => {
 describe('AF1 lectures et refus de relecture', () => {
   // Décision prise seul : les deux vues s'ouvrent avec l'écran qui les lit (AF3), puis l'assistant (AF6) ; deux règles de base-porte.test.js l'exigent (3.1c : chaque vue
   // de l'écran est lue par un écran ; l'assistant lit un sous-ensemble de l'écran). Ce test sera retourné par AF3.
-  // AF3b (16/12/2026) : attente retournée (l'écran de l'étape « Chantiers » est livré) : les deux vues sont ouvertes au navigateur, pas encore à l'assistant (AF6).
-  test('AF1.N8 les deux vues sont ouvertes à l’écran (AF3b), pas à l’assistant (AF6) ; jamais la table affectations_achats', () => {
+  // AF3b (16/12/2026) : attente retournée (l'écran de l'étape « Chantiers » est livré) : les deux vues sont ouvertes au navigateur, à l'assistant depuis AF6 (18/12/2026).
+  test('AF1.N8 les deux vues sont ouvertes à l’écran (AF3b) ET à l’assistant (AF6) ; jamais la table affectations_achats', () => {
     for (const v of ['v_affectation_lignes', 'v_affectation_endroits']) {
       assert.ok(LECTURES_NAVIGATEUR.includes(v), `${v} : ouverte avec l’écran qui la lit (AF3b)`);
-      assert.ok(!LECTURES_ASSISTANT.includes(v), `${v} : ouverte à l’assistant après l’écran (AF6)`);
+      assert.ok(LECTURES_ASSISTANT.includes(v), `${v} : ouverte à l’assistant après l’écran (AF6)`); // retourné par AF6 (18/12/2026)
     }
     assert.ok(!LECTURES_NAVIGATEUR.includes('affectations_achats'));
     assert.ok(!LECTURES_ASSISTANT.includes('affectations_achats'));

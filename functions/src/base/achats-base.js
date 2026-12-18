@@ -515,7 +515,7 @@ const DEFINITIONS = Object.freeze({
   // 100 (AF1, 15/12/2026) : affecter une facture (« Où ? » et « Quoi ? » sur toute la facture, un bon de livraison ou une ligne). Une personne seulement (écran ou assistant),
   // jamais n8n (refusé ICI avant la base ; la base le refait). La base contrôle tout (endroit, chantiers, partage, « a changé ») ; la porte ne vérifie que la forme.
   // Base sans 100 : la fonction repère affectation_achats() est cherchée par to_regprocedure (jamais par le catalogue de la porte) : absente, « pas encore installée ».
-  // Réponse en LISTE BLANCHE (reponseAffectation). Aucun outil d'assistant dans cette PR (AF6).
+  // Réponse en LISTE BLANCHE (reponseAffectation). Outils d'assistant depuis AF6 (18/12/2026) : lire_affectation_facture_achat, affecter_lignes_facture_achat (voies assistant, jamais n8n).
   affecter_facture: Object.freeze({
     fonction: 'affecter_facture', personne: true, rendAffectation: true, pasInstalle: MESSAGE_AFFECTATION_PAS_INSTALLEE,
     repere: 'select to_regprocedure(\'public.affectation_achats()\') is not null as ok',
@@ -786,6 +786,7 @@ export const REFUS_AFFECTATION = Object.freeze({
   bon_inconnu: [409, MESSAGES_AFFECTATION.bon_inconnu],
   ligne_inconnue: [409, MESSAGES_AFFECTATION.ligne_inconnue],
   facture_refusee: [409, MESSAGES_AFFECTATION.facture_refusee],
+  facture_archivee: [409, MESSAGES_AFFECTATION.facture_archivee], // AF6 : phrase d'affectation (la carte de la correction disait « corrigée »)
   reponse_interdite: [400, MESSAGES_AFFECTATION.reponse_interdite],
   voie_refusee: [403, MESSAGES_AFFECTATION.voie_refusee],
   personne_obligatoire: [403, MESSAGES_AFFECTATION.personne_obligatoire],
