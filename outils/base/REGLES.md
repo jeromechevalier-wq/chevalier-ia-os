@@ -303,6 +303,7 @@ node outils/base/installer.js --base chevalier_ia_<espace>essai_db --espace <esp
 | `tests/*.sql` | Les vérifications (voir plus bas). |
 | `tester.js` | Le programme qui essaie tout sur une base jetable. |
 | `tester-devisbase.mjs` | Joue le VRAI service du catalogue de vente (`functions/src/base/devis-base.js`) devant un PostgreSQL 17 jetable où les migrations sont installées (deux espaces, unités, familles, code en double, « modifié entre-temps », « par où », journal, noms des contraintes ; depuis la PR 3c-2, les ouvrages : composer, prix, refus, vraie concurrence, changement de type, espaces). Lancé à part : `node outils/base/tester-devisbase.mjs`. |
+| `tester-crmsql.mjs` | Joue le VRAI service du répertoire cœur (`functions/src/base/crmsql-base.js`, C2) devant un PostgreSQL 17 jetable où toutes les migrations sont installées (deux espaces : garde « modifié entre-temps » à la milliseconde, doublons, SIREN, archiver et remettre, étiquettes, espace neuf, cloisonnement, n8n refusé par la base, essai à blanc, vitesse sur 5 000 fiches, journal « qui a fait quoi », vraie simultanéité). Lancé à part, hors de la coche « Tests » : `node outils/base/tester-crmsql.mjs`. |
 
 ## Les 25 règles de la base, et comment la base les tient
 
@@ -373,7 +374,7 @@ Restent libres, exprès : ce qui est **lu** sur une facture (dont l'unité lue e
 
 ## Les tables
 
-**Les tables du répertoire cœur (120)** : `crmsql_organisations` (nom, SIREN contrôlé, TVA, e-mail, téléphone, adresse), `crmsql_personnes` (rattachée à une organisation du même espace), `crmsql_etiquettes` (six protégées par espace + étiquettes libres), et deux tables de liens (`crmsql_personnes_etiquettes`, `crmsql_organisations_etiquettes`) où retirer une étiquette met `actif` à faux sur la même ligne. Le nom est comparé par `tresorerie_reprise_nom` (087), qui appelle `tresorerie_nom_simple` (082) : le corps de ces deux fonctions ne change plus et aucune des deux ne se retire (la Trésorerie les garde ou les cède au répertoire). Un nom sans aucune lettre latine ni chiffre est refusé.
+**Les tables du répertoire cœur (120)** : `crmsql_organisations` (nom, SIREN contrôlé, TVA, e-mail, téléphone, adresse), `crmsql_personnes` (rattachée à une organisation du même espace), `crmsql_etiquettes` (six protégées par espace + étiquettes libres), et deux tables de liens (`crmsql_personnes_etiquettes`, `crmsql_organisations_etiquettes`) où retirer une étiquette met `actif` à faux sur la même ligne. Le nom est comparé par `tresorerie_reprise_nom` (087), qui appelle `tresorerie_nom_simple` (082) : le corps de ces deux fonctions ne change plus et aucune des deux ne se retire (la Trésorerie les garde ou les cède au répertoire). Un nom sans aucune lettre latine ni chiffre est refusé. Le service `functions/src/base/crmsql-base.js` (fonction `crmsqlBase`) est la seule entrée applicative en écriture ; n8n n'y entre pas.
 
 | Table | Nature | Ce qu'elle garde |
 |---|---|---|
