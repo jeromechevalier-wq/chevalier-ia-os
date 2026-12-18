@@ -111,7 +111,7 @@ function infoBloc({ ligne, lignesMois, lireDetail, nomFournisseur, jour }) {
       console.warn('Surcoût par fournisseur : détail illisible', e?.code ?? e?.message);
       etat = 'erreur';
       corps.replaceChildren(h('p', { class: 'cs-erreur', role: 'alert', dataset: { role: 'calcul-erreur' } }, h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTE_CALCUL_ILLISIBLE, ' ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-calcul-surcout' }, onclick: () => { void lire(); } }, 'Réessayer')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-calcul-surcout' }, onclick: () => lire() }, 'Réessayer')));
     }
   };
   const d = h('details', { class: 'cs-calcul', dataset: { role: 'voir-calcul-fournisseur' } },

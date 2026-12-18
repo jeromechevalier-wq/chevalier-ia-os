@@ -372,11 +372,11 @@ test('A23.6 erreur de la porte : message sobre sous le bouton, bouton de nouveau
   await expect(iban.locator('[data-role="iban-erreur"]')).toHaveCount(0);
 });
 
-test('A23.7 double clic : un seul appel (bouton éteint, « Enregistrement… » pendant l’appel)', async ({ page }) => {
+test('A23.7 double clic : un seul appel (bouton éteint et occupé, libellé inchangé pendant l’appel : AM2)', async ({ page }) => {
   await ouvrirA1(page, { retardReconnaissance: 700 });
   const bouton = ligneIban(page).locator('[data-action="reconnaitre-iban"]');
   await bouton.dblclick();
-  await expect(ligneIban(page).locator('[data-action="reconnaitre-iban"]')).toHaveText('Enregistrement…');
+  await expect(ligneIban(page).locator('[data-action="reconnaitre-iban"]')).toHaveText('Je reconnais ce nouvel IBAN');   // AM2 : le libellé ne change pas
   await expect(ligneIban(page).locator('[data-action="reconnaitre-iban"]')).toBeDisabled();
   await expect(ligneIban(page)).toHaveAttribute('data-etat', 'ok');
   expect((await appelsIban(page)).filter((a) => a.nom === 'reconnaitre_iban')).toHaveLength(1);

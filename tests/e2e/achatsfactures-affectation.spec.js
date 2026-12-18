@@ -1020,7 +1020,9 @@ test('AF4.11 AF4.12 facture rejetée : cases « Quoi » grisées, aucune écritu
   await expect(caseQuoi(page, 'facture')).toBeEnabled();
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 1 ligne à choisir');
   await choisirQuoi(page, caseQuoi(page, 'facture'), 'Autres');
-  await expect(rond(page, 'categories')).toContainText('100 % ✓');
+  // AF4c (18/12/2026) : sans ligne lue, le rond « Catégories » dit « – ⓘ » (plus « 100 % ✓ ») ; le « Reste » tombe à zéro.
+  await expect(rond(page, 'categories')).not.toContainText('%');
+  await expect(ronds(page).locator('[data-role="reste"]')).toHaveCount(0);
   // Aucun montant lu : « – ⓘ » À CÔTÉ du rond (un clic donne la raison, il n'ouvre pas l'étape) ; le nombre de lignes reste juste.
   await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af6'; });
   await expect(rond(page, 'categories')).toBeVisible();
@@ -1028,6 +1030,70 @@ test('AF4.11 AF4.12 facture rejetée : cases « Quoi » grisées, aucune écritu
   await expect(ronds(page).locator('.etape-rond-groupe').nth(1).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
   await ouvrirCategories(page);
   await expect(ronds(page).locator('[data-role="reste"]')).toHaveText('Reste : 2 lignes à choisir');
+});
+
+test('AF4c.1 à 7 : sans ligne lue, le rond « Catégories » dit « – ⓘ » (jamais « 0 % »), avec ou sans montant d\u2019en-tête ; avec des lignes, le pourcentage est inchangé ; le rond reste un bouton ; facture rejetée aussi ; clair et sombre', async ({ page }) => {
+  const bulle = 'Aucune ligne lue : il n\'y a pas encore de catégorie à choisir.';
+  const groupe = () => ronds(page).locator('.etape-rond-groupe').nth(1); // « 3 · Catégories » (le premier groupe est « 2 · Chantiers »)
+  // AF4c.1 : sans ligne lue, avec le montant d'en-tête.
+  await ouvrirFiche(page, 'af3');
+  await expect(rond(page, 'categories')).toBeVisible();
+  await expect(rond(page, 'categories')).not.toContainText('%');
+  await expect(rond(page, 'categories')).toContainText('3 · Catégories');
+  await expect(groupe().locator('[data-role="donnee-manquante"]')).toHaveCount(1);
+  await expect(rond(page, 'chantiers')).toContainText('2 · Chantiers 0 %'); // le rond « Chantiers » ne change pas (écart voulu : Jérôme n'a décidé que « Catégories »)
+  // AF4c.3 : le clic sur le ⓘ ouvre la bulle, mot pour mot ; AF4c.6 : le rond reste un bouton qui ouvre l'étape, « Toute la facture » garde sa case.
+  const info = groupe().locator('[data-role="info"]');
+  await expect(info).toHaveAttribute('aria-label', new RegExp(bulle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
+  await info.click();
+  await expect(groupe().locator('[data-role="bulle-info"]')).toHaveText(bulle);
+  await capturer(page, 'AF4c-1-sans-ligne-avec-montant-clair', ronds(page), 'start');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
+  await capturer(page, 'AF4c-1-sans-ligne-avec-montant-sombre', ronds(page), 'start');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  await expect(rond(page, 'categories')).toBeEnabled();
+  await ouvrirCategories(page);
+  await expect(categories(page).locator('[data-role="case-quoi"]')).toHaveCount(1);
+  await expect(caseQuoi(page, 'facture')).toBeEnabled();
+  // AF4c.2 : sans ligne ET sans montant d'en-tête : la même bulle « Aucune ligne lue », jamais « Pas de montant lu ».
+  await page.evaluate(() => { for (const f of window.__faux.factures) if (f.id === 'af3') { f.montant_ht = null; f.montant_tva = null; f.montant_ttc = null; f.extraction = { ...f.extraction, montant_ht: null, montant_tva: null, montant_ttc: null }; } location.hash = '#/achatsfactures/examiner/af1'; });
+  await expect(rond(page, 'categories')).toContainText('3 · Catégories 0 %'); // AF4c.5 : avec des lignes et des montants, le pourcentage est celui d'avant
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af3'; });
+  await expect(rond(page, 'categories')).toBeVisible();
+  await expect(rond(page, 'categories')).not.toContainText('%');
+  await groupe().locator('[data-role="info"]').click();
+  await expect(groupe().locator('[data-role="bulle-info"]')).toHaveText(bulle);
+  await capturer(page, 'AF4c-2-sans-ligne-sans-montant-clair', ronds(page), 'start');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
+  await capturer(page, 'AF4c-2-sans-ligne-sans-montant-sombre', ronds(page), 'start');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+  // AF4c.4 : des lignes mais aucun montant lu : la bulle « Pas de montant lu » (inchangée).
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af6'; });
+  await expect(rond(page, 'categories')).toBeVisible();
+  await expect(groupe().locator('[data-role="info"]')).toHaveAttribute('aria-label', /Pas de montant lu sur cette facture/);
+  // AF4c.5 (capture de non-régression) : une facture avec des lignes garde son pourcentage.
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af1'; });
+  await expect(rond(page, 'categories')).toContainText('%');
+  await capturer(page, 'AF4c-3-avec-lignes-clair', ronds(page), 'start');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
+  await capturer(page, 'AF4c-3-avec-lignes-sombre', ronds(page), 'start');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
+});
+
+test('AF4c.7 facture rejetée sans ligne lue : le rond « Catégories » dit « – ⓘ » avec la même bulle, la case « Toute la facture » est grisée', async ({ page }) => {
+  await ouvrirFiche(page, 'af4');
+  await page.evaluate(() => { window.__faux.lignes.af4 = []; location.hash = '#/achatsfactures/examiner/af1'; });
+  await expect(rond(page, 'categories')).toBeVisible();
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af4'; });
+  await expect(rond(page, 'categories')).toBeVisible();
+  await expect(rond(page, 'categories')).not.toContainText('%');
+  await expect(ronds(page).locator('.etape-rond-groupe').nth(1).locator('[data-role="info"]')).toHaveAttribute('aria-label', /Aucune ligne lue : il n'y a pas encore de catégorie à choisir\./);
+  await ouvrirCategories(page);
+  for (const c of await categories(page).locator('[data-role="case-quoi"]').all()) await expect(c).toBeDisabled();
+  await capturer(page, 'AF4c-4-rejetee-sans-ligne-clair', ronds(page), 'start');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
+  await capturer(page, 'AF4c-4-rejetee-sans-ligne-sombre', ronds(page), 'start');
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'clair'; });
 });
 
 test('AF4.12b liste des chantiers illisible : « Où : – ⓘ » avec sa raison', async ({ page }) => {

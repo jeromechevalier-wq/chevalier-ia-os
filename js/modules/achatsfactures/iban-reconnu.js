@@ -67,12 +67,12 @@ export function dessinIban(c, { lisible = false, moi = '', enCours = false, erre
   if (c.etat === 'alerte' && c.reconnaissable === true) {
     return { phrase: null, detail: h('div', { class: 'controle-iban-detail', dataset: { role: 'iban-geste' } }, ...lignesDetail(c),
       h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: enCours, 'aria-busy': enCours ? 'true' : 'false', dataset: { action: 'reconnaitre-iban' }, onclick: () => reconnaitre?.() },
-        enCours ? LIBELLE_ENREGISTREMENT : LIBELLE_RECONNAITRE), message) };
+        LIBELLE_RECONNAITRE), message) };
   }
   // Après le clic (et sur TOUTE facture verte par reconnaissance) : la phrase datée, avec le lien discret pour revenir en arrière.
   if (c.etat === 'ok' && c.reconnaissanceId) {
     return { phrase: phraseReconnu(c, moi), detail: h('div', { class: 'controle-iban-detail', dataset: { role: 'iban-geste' } },
-      h('button', { type: 'button', class: 'lien-iban', disabled: enCours, dataset: { action: 'ne-plus-reconnaitre-iban' }, onclick: () => retirer?.() }, enCours ? LIBELLE_ENREGISTREMENT : LIBELLE_NE_PLUS_RECONNAITRE), message) };
+      h('button', { type: 'button', class: 'lien-iban', disabled: enCours, dataset: { action: 'ne-plus-reconnaitre-iban' }, onclick: () => retirer?.() }, LIBELLE_NE_PLUS_RECONNAITRE), message) };
   }
   return { phrase: null, detail: null };
 }

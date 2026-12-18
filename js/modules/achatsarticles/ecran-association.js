@@ -209,7 +209,7 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   // A45 : pourquoi « Enregistrer » est grisé quand il n'y a rien à écrire, dit SOUS le bouton (pied de la fenêtre, sur toute la largeur).
   const blocRien = h('p', { class: 'aide', role: 'status', hidden: true, dataset: { role: 'assoc-rien' }, style: { flexBasis: '100%', margin: '0', textAlign: 'right' } }, TEXTE_RIEN_A_ENREGISTRER);
   const boutonRetour = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'assoc-retour' }, onclick: () => { if (bloque() === true) return; if (confirmer) { confirmer = false; actualiser(); } else fermerFenetre(); } }, 'Annuler');
-  const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => { void enregistrer(); } }, libelleEnregistrer);
+  const boutonEnregistrer = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'assoc-enregistrer' }, onclick: () => enregistrer() }, libelleEnregistrer);
 
   const refusRestants = new Map([...(refus?.parArticle ?? new Map()).entries()].map(([k, v]) => [k, [...v]]));
   const lignes = new Map();
@@ -901,7 +901,7 @@ export function monterAssociation(conteneur, { titre, sousTitre = 'Rapprochement
   const blocConfirmationRefus = h('div', { class: 'avertissement avertissement-fort dg-refus-confirmation', role: 'alertdialog', 'aria-label': 'Refuser cette suggestion', hidden: true, dataset: { role: 'refus-confirmation' } },
     h('b', {}, 'Refuser cette suggestion ?'), ` Les ${nbArticles} articles resteront dans la liste. `,
     h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'refus-annuler' }, onclick: () => { confirmation = false; majRefus(); } }, 'Annuler'),
-    h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'refus-confirmer' }, onclick: () => { void faireRefuser(); } }, 'Refuser'));
+    h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', dataset: { action: 'refus-confirmer' }, onclick: () => faireRefuser() }, 'Refuser'));
   function majRefus() {
     blocConfirmationRefus.hidden = !confirmation;
     const occupe = refusEnCours || a.occupe();

@@ -49,5 +49,5 @@ export async function poserFauxPrevisionnel(page, options = {}) {
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, { refus: options.refus ?? null, enAttente: options.enAttente === true });
-  return { deposer, appeler: appelerTest, fichiers };
+  return { deposer, appeler: appelerTest, fichiers, base };
 }

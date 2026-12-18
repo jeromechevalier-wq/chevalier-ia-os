@@ -2,7 +2,7 @@
 // Sur téléphone : une page à la fois (deux onglets, « Facture » et « Vérifications »), jamais de défilement horizontal.
 // LECTURES : seulement par le client de la base (donnees-examiner.js) ; ÉCRITURES (accepter, rejeter, annuler le rejet, créer une agence, rouvrir, relier, changer de chantier) : seulement par la couche des actions métier ; n8n garde les règles.
 // Une lecture porte un numéro : la réponse d'une lecture plus récente (ou d'un écran quitté) est ignorée. La page est relue après chaque écriture. Trois cas partout : chargement, cas vide (facture introuvable), cas d'erreur avec « Réessayer ».
-import { h, icone, iconeInfo, remplir, confirmer, toast, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
+import { h, icone, iconeInfo, remplir, confirmer, toast, signalerBoutonOccupe, annoncerResultat, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/acces-base.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
@@ -206,8 +206,16 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // lancer le sien) ; `prixEnCours` : le premier contrôle de la page tourne encore (une seule ligne le dit : « Contrôle du prix en cours… » ; N3-A : plus de place réservée pour un bandeau entier).
   let numeroControle = 0;
   let prixEnCours = false;
+  /** Nom complet caché d'un bouton de décision : il COMMENCE par le texte visible (« Accepter la facture F-0001 »). Sans numéro lu : pas d'aria-label inventé. */
+  function nomCompletFacture(texte) {
+    const n = d?.f?.numero;
+    if (!n) return null;
+    return /^(Accepter|Rejeter)$/.test(texte) ? `${texte} la facture ${n}` : `${texte}, facture ${n}`;
+  }
   /** Une écriture commence ou finit : la pile (option `surOccupation`) en est prévenue. */
+  let accepteEnCours = false;   // AM2 : « Accepter » est le bouton qui travaille (le cadre est redessiné pendant l'écriture : le nouveau bouton doit montrer le rond lui aussi)
   function poserOccupe(v) {
+    if (!v) accepteEnCours = false;
     if (occupe === v) return;
     occupe = v;
     try { surOccupation?.(v); } catch (e) { console.warn('Pile : occupation non transmise', e?.message); }
@@ -767,12 +775,12 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       cadre('decision', 'Ta décision',
         null,
         h('div', { class: 'actions-decision' },
-          h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, dataset: { action: 'accepter' }, onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
+          h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, exclusifs: 'decision', dataset: { action: 'accepter' }, 'aria-label': nomCompletFacture(alertes.length ? 'Accepter malgré les alertes' : 'Accepter'), onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
           boutonRejeter()),
         !choixAgence ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null,
         chantierFerme ? h('p', { class: 'aide', dataset: { role: 'aide-chantier-ferme' } }, `« Accepter » est grisé. ${chantierFerme}`) : null,
         (agenceDevinee || agenceReprise) && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-a-verifier' } }, `Agence proposée : ${choixAgence.libelle}, vérifie-la plus bas`) : null,
-        erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
+        erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, `⚠ ${erreurDecision}`) : null,
         alertes.length ? h('div', { class: 'alertes-decision', dataset: { role: 'alertes-decision' } },
           h('p', { class: 'alertes-phrase' }, icone('circle-alert', { taille: 16, classe: 'alertes-icone' }), h('span', {}, h('b', {}, `${alertes.length} point${alertes.length > 1 ? 's' : ''} d’attention`), ` : pour accepter quand même, explique pourquoi (au moins ${MOTIF_MIN} caractères).`)),
           h('ul', {}, alertes.map((a) => h('li', {}, a.message)))) : null,
@@ -790,6 +798,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         h('div', { class: 'bloc-champ' }, avecManque(champAgence, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
         agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,
         agenceReprise && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-reprise' } }, MENTION_REPRISE) : null));
+    if (accepteEnCours) signalerBoutonOccupe(zoneDecision.querySelector('[data-action="accepter"]'));   // AM2 : le cadre vient d'être redessiné pendant l'écriture
   }
 
   /** Spec 10 (C8) : l'étiquette d'état, la même en tête de la fiche et dans le bloc « Décision » : le mot de etatAffiche et sa couleur ; statut inconnu : « – » et sa bulle ⓘ. */
@@ -818,9 +827,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         b.original ? h('p', { dataset: { role: 'rejet-original' } }, `${T.original} `,
           h('a', { href: lien(adresseFacture(b.original.id)), dataset: { action: 'ouvrir-original' } }, texteOriginal(b.original), ' ', icone('external-link', { taille: 14 }))) : null,
         h('p', { dataset: { role: 'rejet-explication' } }, `${T.explication} `, b.phrase ?? valeurManquante(T.sansExplication, 'Explication')),
-        erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
+        erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, `⚠ ${erreurDecision}`) : null,
         h('div', { class: 'actions-decision' },
-          h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-rejet' }, onclick: () => { void annulerLeRejet(); } }, icone('rotate-ccw', { taille: 16 }), T.annuler))),
+          h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-rejet' }, onclick: () => annulerLeRejet() }, icone('rotate-ccw', { taille: 16 }), T.annuler))),
       h('section', { class: 'carte-section cadre-decision cases-rejetees', dataset: { role: 'cases-rejetees' } },
         uneCase('agence', T.agence, valeurCaseRejetee(f.etablissement_id, agenceGardee ? libelleAgence(agenceGardee) : null, T.agenceIllisible)),
         // Relecture Fable de la PR 1215 (18/12/2026) : comme « Chantier : » d'une facture décidée, la case lit la destination de l'étape « Chantiers » (Frais généraux, Stock, plusieurs chantiers) ;
@@ -844,7 +853,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         f.date_decision ? ` le ${dateHeureFr(f.date_decision)}` : '', f.decide_par ? ` par ${f.decide_par}` : ''),
       f.acceptee_malgre_alerte && f.motif_acceptation ? h('p', {}, h('b', {}, 'Pourquoi acceptée malgré l’alerte : '), f.motif_acceptation) : null,
       f.statut === 'acceptee' ? h('p', { dataset: { role: 'chantier-decide' } }, h('b', {}, 'Chantier : '), etape.ancienCadre() ? f.chantiers?.nom ?? 'Aucun chantier' : etape.destination(d)) : null,
-      erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, erreurDecision) : null,
+      erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, `⚠ ${erreurDecision}`) : null,
       h('div', { class: 'actions-decision' },
         f.statut === 'acceptee' && !donnees().estSupabase() ? boutonRejeter() : null, // spec 10 (C1) : « ✕ Rejeter » aussi sur une facture dont l'agence est choisie (Traitée comprise) ; base Supabase (sans la porte) : l'ancien refus ne vaut que pour une facture à valider
         rouvr === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'rouvrir' }, onclick: rouvrir }, icone('refresh-cw', { taille: 16 }), 'Rouvrir la facture') : null,
@@ -890,6 +899,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (e?.code === 'deja_traitee' && surPerimee) { quitterPerimee(messageDe(e)); return; }
     poserOccupe(false);
     erreurDecision = messageDe(e);
+    annoncerResultat(null, false, erreurDecision);   // AM2 : le résultat passe aussi par le toast du bas de page (échec : reste jusqu'à fermeture)
     if (e?.code === 'deja_traitee' || CODES_A_RECHARGER.has(e?.code) || CODES_LIAISON_PERIMEE.has(e?.code)) await charger(true); else majDecision();
   }
 
@@ -898,7 +908,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const alertes = alertesDeDecision(controles);
     let corps;
     try { corps = construireCorps(d.f.id, 'accepter', motifAccept, alertes, { etablissement_id: choixAgence.id, chantier_id: etape.ancienCadre() ? choixChantier?.id ?? null : null }); } catch (e) { erreurDecision = messageDe(e); majDecision(); return; }
-    poserOccupe(true); erreurDecision = ''; majDecision();
+    accepteEnCours = true; poserOccupe(true); erreurDecision = ''; majDecision();
     try { await actionsBase().validerFacture(corps); } catch (e) { await refusServeur(e); return; }
     annoncer('facture-validee', { id: d.f.id }); // or du village (27/11/2026) : APRÈS la réussite, jamais attendu ; le serveur revérifie dans la base
     const chantier = choixChantier && etape.ancienCadre() ? { id: choixChantier.id, nom: d.chantiers?.find((c) => c.id === choixChantier.id)?.nom ?? null } : null;
@@ -908,7 +918,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   }
 
   /** Spec 10 (C1) : le bouton « ✕ Rejeter » de « Ta décision » (à la place de « Refuser » et « Refuser : c'est un doublon »). */
-  const boutonRejeter = () => h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'rejeter' }, onclick: () => { void rejeter(); } },
+  // occupe: false : rejeter() attend la fenêtre « Rejeter la facture » ; c'est elle (ses boutons d'envoi) qui est occupée pendant l'écriture, pas ce bouton.
+  const boutonRejeter = () => h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, occupe: false, exclusifs: 'decision', 'aria-label': nomCompletFacture(TEXTES_REJET.bouton), dataset: { action: 'rejeter' }, onclick: () => rejeter() },
     icone('x', { taille: 16 }), TEXTES_REJET.bouton);
 
   /**

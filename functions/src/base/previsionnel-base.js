@@ -14,6 +14,7 @@ import { emailDans } from '../securite/reglages-maison.js';
 import { lireClasseur } from '../previsionnel/index.js';
 import { refus, traduireErreur } from './previsionnel-erreurs.js';
 import * as G from './previsionnel-gestes.js';
+import { cibleDuRattrapage, prelireRattrapage, rattraperReperes } from './previsionnel-rattrapage.js';
 
 export const PREFIXE_PREVISIONNEL = 'previsionnel_';
 export const VOIES_PREVISIONNEL = Object.freeze(['navigateur']);
@@ -50,6 +51,7 @@ export const FORMES = Object.freeze({
   previsionnel_repondre_question: { obligatoires: { question_id: 'uuid', reponse: 'reponse_question' }, facultatives: { confirme: 'booleen' } },
   previsionnel_lire_historique_case: { obligatoires: { ligne_id: 'uuid', mois: 'mois' } },
   previsionnel_lire_origine_case: { obligatoires: { ligne_id: 'uuid', mois: 'mois' } },
+  previsionnel_rattraper_reperes: { obligatoires: { document_id: 'uuid' }, facultatives: { essai: 'booleen', refaire: 'booleen' } },   // PR 12b : range les repères d'un document lu avant la migration 125 (titulaires seulement)
   previsionnel_lire_mois_document: { obligatoires: { document_id: 'uuid' } },
   previsionnel_lire_document: { obligatoires: { document_id: 'uuid' } },
   previsionnel_telecharger_fichier: { facultatives: { annee: 'annee' } },
@@ -114,6 +116,8 @@ export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, s
     if (!qui || !qui.includes('@')) refuser(refus(403, 'previsionnel_droit_refuse'));
     const autorise = (await emailDans(comptesPrevisionnel, qui, 'minuscules')) || (await emailDans(comptesTitulaires, qui, 'minuscules'));
     if (!autorise) refuser(refus(403, 'previsionnel_droit_refuse'));
+    // PR 12b : le rattrapage des repères relit des PDF de salaires : les titulaires seulement (la liste du module ne suffit pas), avant toute lecture de configuration ou de base.
+    if (action === 'previsionnel_rattraper_reperes' && !(await emailDans(comptesTitulaires, qui, 'minuscules'))) refuser(refus(403, 'previsionnel_droit_refuse'));
     // 3. La forme de la demande, les fichiers reçus : toujours avant la base.
     let d, octets, classeur, pdfPrelu = null;
     try {
@@ -136,7 +140,7 @@ export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, s
     // PR 10 : le contexte de lecture des bulletins ; PR 11 : celui de la lecture d'une balance PDF. La clé de chaque module n'est lue que si l'IA est vraiment demandée ; le coût de chaque appel est écrit après la transaction, sous la voie `robot_lecture`.
     const ia = creerContexteBulletins({ lireSecret, ...(creerClient ? { creerClient } : {}), ...(modele ? { modele } : {}), espace: config.espace });
     const iaBalance = creerContexteBalance({ lireSecret, ...(creerClientBalance ? { creerClient: creerClientBalance } : {}), ...(modeleBalance ? { modele: modeleBalance } : {}), espace: config.espace });
-    const env = { config, stockage, qui, ia, iaBalance, pdfPrelu };
+    const env = { config, stockage, qui, ia, iaBalance, pdfPrelu, prelu: null };
     const noterCouts = async () => {
       if (!ia.appels.length && !iaBalance.appels.length) return;
       try {
@@ -147,6 +151,13 @@ export function creerServicePrevisionnel({ lireConfiguration, ouvrirConnexion, s
       }
       catch { journal({ evenement: 'previsionnel_action', action, statut: 'erreur', code: 'cout_ia_non_ecrit' }); }
     };
+    // PR 12b (rattrapage) : le PDF du document est lu ICI, avant la transaction d'écriture (une première transaction en lecture seule donne seulement le chemin du fichier).
+    if (action === 'previsionnel_rattraper_reperes') {
+      try {
+        const cible = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, true, (cx) => cibleDuRattrapage(cx, d.document_id));
+        env.prelu = await prelireRattrapage(env, cible);
+      } catch (e) { refuser(traduireErreur(e)); }
+    }
     let resultat;
     try {
       resultat = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, LECTURES.includes(action), async (cx) => {
@@ -185,6 +196,7 @@ async function gerer(cx, env, action, d, { octets, classeur }) {
       return { ligne_id: d.ligne_id, mois: d.mois, changements: rows.map((r) => ({ id: r.id, ancienne: G.centimes(r.ancienne), nouvelle: G.centimes(r.nouvelle), genre: r.genre, origine: r.origine, quand: r.cree_le, qui: r.cree_par, par_ou: r.par_ou, document_id: r.document_id, fichier_id: r.fichier_id })) };
     }
     case 'previsionnel_lire_origine_case': return G.lireOrigineCase(cx, { ligneId: d.ligne_id, mois: d.mois });
+    case 'previsionnel_rattraper_reperes': return rattraperReperes(cx, env, { documentId: d.document_id, essai: d.essai !== false, refaire: d.refaire === true });
     case 'previsionnel_lire_mois_document': return G.lireMoisDocument(cx, env, d.document_id);
     case 'previsionnel_lire_document': return G.lireDocument(cx, env, d.document_id);
     case 'previsionnel_telecharger_fichier': return G.telechargerFichier(cx, env, { annee: d.annee ?? null });

@@ -320,11 +320,13 @@ export const categorieFaite = (rangee) => Boolean(rangee?.categorie) || rangee?.
 
 /** Le rond « Catégories » : même règle (arrondi en dessous, 99 au plus tant qu'il reste quelque chose, 100 seulement s'il ne reste rien, `pct` null sans montant lu) que `pourcentageChantiers`, par ligne. */
 export function pourcentageCategories(lignes) {
+  // AF4c (18/12/2026) : une facture sans aucune ligne lue n'a pas de catégorie à choisir : donnée manquante (« – ⓘ »), jamais « 0 % ». La raison passe avant « pas de montant ».
+  if (!(lignes ?? []).some((x) => x.rangee === 'ligne')) return { pct: null, complet: false, raison: 'sans_ligne' };
   const morceaux = morceauxCategories(lignes);
   const reste = morceaux.some((g) => !g.faite);
   const montants = morceaux.filter((g) => g.montant !== null);
   const total = montants.reduce((s, g) => s + g.montant, 0);
-  if (!montants.length || !(total > 0)) return { pct: null, complet: morceaux.length > 0 && !reste };
+  if (!montants.length || !(total > 0)) return { pct: null, complet: morceaux.length > 0 && !reste, raison: 'sans_montant' };
   if (!reste) return { pct: 100, complet: true };
   const fait = montants.filter((g) => g.faite).reduce((s, g) => s + g.montant, 0);
   return { pct: Math.max(0, Math.min(99, Math.floor((fait / total) * 100))), complet: false };

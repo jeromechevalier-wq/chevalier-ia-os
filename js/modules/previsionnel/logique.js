@@ -19,6 +19,7 @@ export const ACTIONS = Object.freeze({
   choisirDoublon: 'previsionnel_choisir_doublon',
   lireDocument: 'previsionnel_lire_document',
   lireOrigineCase: 'previsionnel_lire_origine_case',
+  rattraperReperes: 'previsionnel_rattraper_reperes',
   lireMoisDocument: 'previsionnel_lire_mois_document',
   repondreQuestion: 'previsionnel_repondre_question',
 });
@@ -119,6 +120,11 @@ export function estASaisir(c) { return (c?.valeur ?? null) === null && !!c?.manq
 export function compterASaisir(rep) { return rep.lignes.filter((l) => !l.calculee && estASaisir(l.case)).length; }
 
 export const TEXTES = Object.freeze({
+  // PR 12 : le chiffre surligné sur le PDF. Les trois bulles qui disent pourquoi il n'y a pas de cadre (affichées après la phrase, avec « ⓘ » seul), et ce que lit un lecteur d'écran sur un cadre.
+  reperageIntrouvable: 'Repère non trouvé : le montant est lu mais je ne sais pas où il est écrit sur la page.',
+  reperageScan: 'Document scanné : le montant ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.',
+  reperageRoles: Object.freeze({ debit: 'Montant au débit', credit: 'Montant au crédit', brut: 'Salaire brut', charges: 'Charges patronales' }),
+  reperageCadre: 'Montant surligné',
   chargement: 'Lecture du prévisionnel…',
   reessayer: 'Réessayer',
   aucunFichier: 'Aucun fichier Excel du prévisionnel n’a encore été déposé.',
@@ -494,18 +500,29 @@ export function titrePanneau(doc, { mois, compte } = {}) {
   return `${genreDe(doc).nom} · ${doc.nom}`;
 }
 /** La phrase du calcul, écrite au-dessus du document : « 34 000 € = 310 000 € (fin octobre, surligné) − 276 000 € (fin septembre). » `o` : la réponse de `previsionnel_lire_origine_case`. */
-export function phraseCalcul(o, mois) {
+export function phraseCalcul(o, mois, { surligne = true } = {}) {
   if (!o) return '';
   if (o.source === 'main') return `${TEXTES.saisiAMain}${Number.isInteger(o.valeur) ? ` : ${montantEuros(o.valeur)}` : ''}.`;
   if (o.source === 'fichier') return TEXTES.caseDuFichier;
   if (o.source === 'aucune') return TEXTES.sansSource;
   let p;
   if (o.calcul && Number.isInteger(o.valeur_lue)) {
-    const fin = `${montantEuros(o.calcul.total_cumul)} (fin ${nomMois(mois)}, surligné)`;
+    const fin = `${montantEuros(o.calcul.total_cumul)} (fin ${nomMois(mois)}${surligne ? ', surligné' : ''})`;
     p = o.precedent ? `${montantEuros(o.valeur_lue)} = ${fin} − ${montantEuros(o.calcul.total_precedent)} (fin ${nomMois(mois - 1)}).` : `${montantEuros(o.valeur_lue)} = ${fin}.`;
   } else p = Number.isInteger(o.valeur_lue) ? `${montantEuros(o.valeur_lue)} : valeur lue dans ${genreDe(o.document).un.replace(/^c(e|ette) /, (x) => (x === 'ce ' ? 'le ' : 'la '))}.` : '';
   return o.corrigee ? `${p} Corrigé à la main : ${montantEuros(o.valeur)}.` : p;
 }
+
+/** PR 12 : la bulle qui dit pourquoi le chiffre n'est pas surligné sur le PDF (« ⓘ » seul après la phrase), ou null quand il l'est (ou que la réponse est attendue). `statut` : « introuvable » (aucun cadre rangé pour ce chiffre) ou « scan » (document scanné : jamais rendu par le serveur aujourd'hui, gardé pour plus tard). */
+export function bulleReperage(statut) {
+  if (statut === 'introuvable') return TEXTES.reperageIntrouvable;
+  if (statut === 'scan') return TEXTES.reperageScan;
+  return null;
+}
+/** PR 12 : le mot « surligné » de la phrase ne reste que si le chiffre l'est vraiment (jamais pendant l'attente de la réponse). */
+export const reperageSurligne = (reperage) => !reperage || reperage.statut === 'trouve';
+/** PR 12 : les cadres à poser sur le PDF, avec ce que lit un lecteur d'écran sur chacun. */
+export const cadresReperes = (reperage) => (reperage?.statut === 'trouve' ? reperage.reperes.map((r) => ({ ...r, libelle: `${TEXTES.reperageCadre} : ${TEXTES.reperageRoles[r.role] ?? ''}`.replace(/ : $/, '') })) : []);
 
 /** Les lignes (numéros du fichier) qu'un document éclaire dans le tableau : celles qu'il remplit, seulement s'il n'en remplit que trois au plus (un bulletin : brut et charges) ; une balance en remplit trop pour les éclairer toutes. */
 export const LIGNES_ECLAIREES_MAX = 3;

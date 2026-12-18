@@ -12,8 +12,8 @@ const erreurBase = (detail, code = 'P0001') => Object.assign(new Error('détail 
 const num = (t) => (t === null || t === undefined ? null : centimes(t));
 const txt = (c) => euros(c);
 
-export function fausseBase({ installe = true, panne = null, migration086 = true } = {}) {
-  let etat = { fichiers: [], rubriques: [], lignes: [], mois: [], documents: [], soldes: [], valeursLues: [], changements: [], confirmations: [], correspondances: [], questions: [], gestes: [], couts: [], ordre: 0 };
+export function fausseBase({ installe = true, panne = null, migration086 = true, migration125 = true, echecReperes = false } = {}) {
+  let etat = { fichiers: [], rubriques: [], lignes: [], mois: [], documents: [], soldes: [], valeursLues: [], changements: [], confirmations: [], correspondances: [], questions: [], gestes: [], couts: [], reperes: [], ordre: 0 };
   let sauvegarde = null;
   const session = { role: null, utilisateur: null, par_ou: null };
   let ouvertures = 0;
@@ -139,7 +139,8 @@ export function fausseBase({ installe = true, panne = null, migration086 = true 
       const av = [];
       const m = Number(mois);
       const avant = cases(l, m);
-      etat.valeursLues.push({ id: randomUUID(), ordre: ++etat.ordre, ligne_id: lid, mois: m, montant: num(montant), lecteur, modele, document_id: doc, document_precedent_id: docPrec, comptes, ...stamp() });
+      const idLue = randomUUID();
+      etat.valeursLues.push({ id: idLue, ordre: ++etat.ordre, ligne_id: lid, mois: m, montant: num(montant), lecteur, modele, document_id: doc, document_precedent_id: docPrec, comptes, ...stamp() });
       const apres = cases(l, m);
       if (['main', 'fichier_client'].includes(avant.dernier?.origine) && d.etat === 'actif' && num(montant) !== avant.montant && num(montant) !== avant.valeur_lue) {
         if (!etat.questions.some((q) => q.ligne_id === lid && q.mois === m && q.genre === 'correction_ou_nouveau_chiffre' && q.etat === 'ouverte')) {
@@ -148,7 +149,7 @@ export function fausseBase({ installe = true, panne = null, migration086 = true 
         av.push('question_posee');
       }
       if (apres.montant !== avant.montant) marquerModifie(l.annee, m, av);
-      return [{ r: { ok: true, avertissements: av } }];
+      return [{ r: { ok: true, avertissements: av, valeur_lue_id: idLue } }];
     },
     f_changer_montant: ([lid, mois, nouvelle, genre, vue, fichierVal, fichierId, docId]) => {
       verifVoie();
@@ -242,6 +243,42 @@ export function fausseBase({ installe = true, panne = null, migration086 = true 
       etat.questions.push(q);
       return [{ r: { ok: true, avertissements: [], question_id: q.id } }];
     },
+    // PR 12b (migration 125) : les repères du surlignage (une table par module, un seul cadre actif par chiffre, archivage seul).
+    reperes_installee: () => [{ installe: migration125 }],
+    reperes_point_reprise: () => { etat.pointReperes = JSON.stringify(etat.reperes); return []; },
+    reperes_liberer_point: () => { etat.pointReperes = null; return []; },
+    reperes_retour_point: () => { if (etat.pointReperes) etat.reperes = JSON.parse(etat.pointReperes); etat.pointReperes = null; return []; },
+    f_noter_reperes: ([doc, json, remplacer]) => {
+      verifVoie();
+      if (!migration125) throw erreurBase('table_absente', '42P01');
+      if (echecReperes) throw erreurBase('echec_essai_reperes');
+      const liste = JSON.parse(json);
+      if (!Array.isArray(liste) || liste.length > 5000) throw erreurBase('reperes_invalides');
+      if (!etat.documents.some((d) => d.id === doc && !d.archive_le)) throw erreurBase('document_introuvable');
+      let notes = 0, archives = 0;
+      const archiver = (r) => { r.archive_le = horodatage(); r.archive_par = session.utilisateur; archives += 1; };
+      if (remplacer === true || remplacer === 'true') etat.reperes.filter((r) => r.document_id === doc && !r.archive_le).forEach(archiver);
+      for (const r of liste) {
+        if (!['brut', 'charges', 'debit', 'credit'].includes(r.nature)) throw erreurBase('reperes_invalides');
+        const cle = r.cle ?? null, vl = r.valeur_lue_id ?? null;
+        const coherent = (['brut', 'charges'].includes(r.nature) && cle === null && vl !== null) || (['debit', 'credit'].includes(r.nature) && /^[67][0-9]{1,11}$/.test(cle ?? '') && vl === null);
+        if (!coherent || !(r.page >= 1 && r.page <= 10000) || ![r.x, r.y, r.largeur, r.hauteur].every((v) => v >= 0 && v <= 1) || r.x + r.largeur > 1.0000001 || r.y + r.hauteur > 1.0000001) throw erreurBase('contrainte');
+        if (vl !== null && !etat.valeursLues.some((v) => v.id === vl && v.document_id === doc)) throw erreurBase('valeur_lue_autre_document');
+        if (vl !== null) etat.reperes.filter((a) => a.document_id === doc && !a.archive_le && a.nature === r.nature && a.valeur_lue_id !== null && a.valeur_lue_id !== vl).forEach(archiver);
+        const actif = etat.reperes.find((a) => a.document_id === doc && !a.archive_le && a.nature === r.nature && a.cle === cle && a.valeur_lue_id === vl);
+        if (actif) {
+          if (actif.page === r.page && actif.x === r.x && actif.y === r.y && actif.largeur === r.largeur && actif.hauteur === r.hauteur) continue;
+          archiver(actif);
+        }
+        etat.reperes.push({ id: randomUUID(), document_id: doc, valeur_lue_id: vl, nature: r.nature, cle, page: r.page, x: r.x, y: r.y, largeur: r.largeur, hauteur: r.hauteur, archive_le: null, ...stamp() });
+        notes += 1;
+      }
+      return [{ r: { ok: true, notes, archives } }];
+    },
+    reperes_lire: ([doc, vl, comptes]) => lecture(etat.reperes
+      .filter((r) => r.document_id === doc && !r.archive_le && etat.documents.find((d) => d.id === doc)?.etat === 'actif' && ((vl && r.valeur_lue_id === vl) || (r.valeur_lue_id === null && (comptes ?? []).includes(r.cle))))
+      .sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x).map((r) => ({ nature: r.nature, page: r.page, x: String(r.x), y: String(r.y), largeur: String(r.largeur), hauteur: String(r.hauteur) }))),
+    valeurs_lues_document: ([doc]) => lecture(etat.valeursLues.filter((v) => v.document_id === doc).sort((a, b) => b.ordre - a.ordre).map((v) => ({ id: v.id, ligne_id: v.ligne_id, mois: v.mois, montant: txt(v.montant), lecteur: v.lecteur }))),
     f_repondre_question: ([id, e, reponse]) => {
       verifVoie();
       if (!['repondue', 'sans_objet'].includes(e)) throw erreurBase('etat_refuse');

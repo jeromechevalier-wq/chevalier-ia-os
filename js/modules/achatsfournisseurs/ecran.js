@@ -662,7 +662,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   function blocPlus() {
     const bloque = !creation || creation.supabase === true;
     const raison = creation?.supabase ? RAISON_SUPABASE : null;
-    const b = h('button', { type: 'button', class: 'bouton bouton-principal', disabled: bloque, title: raison, dataset: { action: 'nouveau-fournisseur' }, onclick: () => { void nouveauFournisseur(); } },
+    // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
+    const b = h('button', { occupe: false, type: 'button', class: 'bouton bouton-principal', disabled: bloque, title: raison, dataset: { action: 'nouveau-fournisseur' }, onclick: () => nouveauFournisseur() },
       icone('plus', { taille: 16 }), LIBELLE_PLUS);
     feuilleCommune(); // la raison s'écrit sous le bouton, même sans pastille sur la page
     return raison ? h('span', { class: 'bloc-plus-grise' }, b, h('span', { class: 'aide', dataset: { role: 'raison-plus' } }, raison)) : b;
@@ -871,7 +872,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       if (!surNegociations) { void exporterListe(); return; }
       ouvrirMenu(e.currentTarget, [{ libelle: TEXTE_EXPORT_LISTE, icone: 'download', action: () => { void exporterListe(); } }, { libelle: TEXTE_EXPORT_DETAIL, icone: 'download', action: () => { void exporterDetail(); } }]);
     } }, icone('download', { taille: 16 }), etiquetteExport = h('span', {}, 'Exporter'));
-    boutonFiltres = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => { void ouvrirFiltres(null); } });
+    // occupe: false : ouvre une fenêtre et attend l'utilisateur (la fenêtre travaille, pas ce bouton)
+    boutonFiltres = h('button', { occupe: false, type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'filtres' }, onclick: () => ouvrirFiltres(null) });
     zonePastilles = h('div', { class: 'pastilles-actives' });
     avis = h('p', { class: 'aide', role: 'status', dataset: { role: 'avis-lecture' }, hidden: !message }, message || '');
     choixTri = selecteurTri({ options: CRITERES_TRI_FOURNISSEURS, valeur: tri.critere, sens: tri.sens, surChangement: (t) => changerTri(t) });
@@ -980,7 +982,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     else if (etatFiche.etat === 'chargement' || etatFiche.etat === 'vide') remplir(corpsFiche, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
     else if (etatFiche.etat === 'erreur') {
       remplir(corpsFiche, blocEtat('alert', 'erreur', h('p', { class: 'mon-espace-erreur' }, TEXTE_FICHE_ILLISIBLE),
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-fiche' }, onclick: () => { void lireFiche().then(dessinerFiche); dessinerFiche(); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'reessayer-fiche' }, onclick: () => { const lu = lireFiche().then(dessinerFiche); dessinerFiche(); return lu; } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')));
     } else remplir(corpsFiche, blocEtat('status', 'vide', h('p', {}, TEXTE_FICHE_INTROUVABLE)));
     if (dedans && !document.querySelector('.voile-dialogue')) corpsFiche.querySelector('[data-role="fiche-titre"]')?.focus({ preventScroll: true });
   }
