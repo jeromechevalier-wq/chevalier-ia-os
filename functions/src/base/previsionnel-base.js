@@ -196,7 +196,7 @@ async function gerer(cx, env, action, d, { octets, classeur }) {
       return { ligne_id: d.ligne_id, mois: d.mois, changements: rows.map((r) => ({ id: r.id, ancienne: G.centimes(r.ancienne), nouvelle: G.centimes(r.nouvelle), genre: r.genre, origine: r.origine, quand: r.cree_le, qui: r.cree_par, par_ou: r.par_ou, document_id: r.document_id, fichier_id: r.fichier_id })) };
     }
     case 'previsionnel_lire_origine_case': return G.lireOrigineCase(cx, { ligneId: d.ligne_id, mois: d.mois });
-    case 'previsionnel_rattraper_reperes': return rattraperReperes(cx, env, { documentId: d.document_id, essai: d.essai === true, refaire: d.refaire === true });
+    case 'previsionnel_rattraper_reperes': return rattraperReperes(cx, env, { documentId: d.document_id, essai: d.essai !== false, refaire: d.refaire === true });
     case 'previsionnel_lire_mois_document': return G.lireMoisDocument(cx, env, d.document_id);
     case 'previsionnel_lire_document': return G.lireDocument(cx, env, d.document_id);
     case 'previsionnel_telecharger_fichier': return G.telechargerFichier(cx, env, { annee: d.annee ?? null });

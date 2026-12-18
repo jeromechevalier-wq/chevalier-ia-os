@@ -55,13 +55,36 @@ export function reperesBalance({ pages, lecture, comptes }) {
   return r.reperes.map((c) => ligneDe({ nature: c.role, cle: c.compte, cadre: c })).filter(Boolean);
 }
 
-/** Note les repères d'UN document en UN seul appel (rien si la liste est vide, la table n'est alors pas interrogée). Rend { notes, archives }. */
-export async function noterReperes(cx, documentId, liste, { remplacer = false } = {}) {
+/** Le plafond de la fonction de la base (une liste plus longue y est refusée). */
+export const REPERES_MAX = 5000;
+
+/**
+ * Note les repères d'UN document en UN seul appel (rien si la liste est vide, la table n'est alors pas interrogée). Rend { notes, archives }.
+ * Un repère est un confort : à la LECTURE d'un document (`strict` faux), une erreur d'écriture des repères n'annule JAMAIS le dépôt (point de reprise : on revient avant l'appel, on rend `erreur: true`,
+ * la case montrera « ⓘ » seul) et une liste de plus de 5000 repères n'est pas écrite. Pour le rattrapage (`strict` vrai), l'erreur remonte.
+ */
+export async function noterReperes(cx, documentId, liste, { remplacer = false, strict = false } = {}) {
   if (!liste.length && !remplacer) return { notes: 0, archives: 0 };
+  if (liste.length > REPERES_MAX) {
+    if (strict) throw Object.assign(new Error('reperes_invalides'), { statut: 400, code: 'reperes_invalides' });
+    return { notes: 0, archives: 0, trop: true };
+  }
   if (!(await reperesInstalles(cx))) return { notes: 0, archives: 0, absente: true };
-  const r = (await cx.interroger(SQL.f_noter_reperes, [documentId, JSON.stringify(liste), remplacer === true])).rows[0]?.r;
-  const o = typeof r === 'string' ? JSON.parse(r) : r;
-  return { notes: Number(o?.notes) || 0, archives: Number(o?.archives) || 0 };
+  const ecrire = async () => {
+    const r = (await cx.interroger(SQL.f_noter_reperes, [documentId, JSON.stringify(liste), remplacer === true])).rows[0]?.r;
+    const o = typeof r === 'string' ? JSON.parse(r) : r;
+    return { notes: Number(o?.notes) || 0, archives: Number(o?.archives) || 0 };
+  };
+  if (strict) return ecrire();
+  await cx.interroger(SQL.reperes_point_reprise, []);
+  try {
+    const sortie = await ecrire();
+    await cx.interroger(SQL.reperes_liberer_point, []);
+    return sortie;
+  } catch {
+    await cx.interroger(SQL.reperes_retour_point, []);
+    return { notes: 0, archives: 0, erreur: true };
+  }
 }
 
 const n4 = (t) => Math.round(Number(t) * 10000) / 10000;

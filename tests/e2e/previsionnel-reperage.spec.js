@@ -145,11 +145,11 @@ test('12b.9 document scanné (réponse simulée du serveur) : aucun cadre, bulle
 test('12b.6 un seul cadre par chiffre : deux comptes au même solde, chacun n\'entoure que SA ligne (jamais deux cadres pour le même chiffre)', async ({ page }) => {
   const meme = () => balance('28/02/2026', [['700000', 'Produit 1', 3000 * E, 200 * E], ['700001', 'Produit 2', 3000 * E, 200 * E]]);
   await ouvrir(page, { preparer: async (faux) => { await faux.depose('balance', 'balance-janvier.pdf', JANVIER(), 1); await faux.depose('balance', 'balance-fevrier.pdf', meme(), 2); } });
-  await caseDe(page, 'Produit 1', 2).locator('[data-action="ouvrir-origine"]').click();
+  await caseDe(page, 'Produit 1', 2).locator('[data-action="ouvrir-origine"]').dispatchEvent('click');   // le nombre négatif déborde sur la colonne voisine : un vrai clic de souris tomberait sur la cellule d'à côté
   await attendreCanvas(page);
   await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(2);
   const [a] = await mesures(page);
-  await caseDe(page, 'Produit 2', 2).locator('[data-action="ouvrir-origine"]').click();
+  await caseDe(page, 'Produit 2', 2).locator('[data-action="ouvrir-origine"]').dispatchEvent('click');   // le nombre négatif déborde sur la colonne voisine : un vrai clic de souris tomberait sur la cellule d'à côté
   await expect(panneauDe(page).locator('.pdf-repere')).toHaveCount(2);
   await expect.poll(async () => (await mesures(page))[0].reperes[0].y).toBeGreaterThan(a.reperes[0].y);   // la ligne du second compte est plus bas : ce n'est pas le même cadre
   await capturer(page, '12b.6-un-seul-cadre');

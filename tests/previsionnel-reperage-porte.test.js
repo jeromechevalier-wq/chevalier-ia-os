@@ -25,8 +25,8 @@ const E = 100;
 const F = fabriquerClasseur();
 const b64 = (o) => Buffer.from(o).toString('base64');
 
-function monter({ migration125 = true } = {}) {
-  const base = fausseBase({ migration125 });
+function monter({ migration125 = true, echecReperes = false } = {}) {
+  const base = fausseBase({ migration125, echecReperes });
   const fichiers = new Map();
   let lectures = 0;
   const stockage = { async ecrire(b, nom, contenu) { fichiers.set(nom, Buffer.from(contenu)); }, async lire(b, nom) { lectures += 1; return fichiers.has(nom) ? { contenu: fichiers.get(nom), contentType: 'x' } : null; } };
@@ -133,6 +133,14 @@ describe('PR 12b : les repères d\'un bulletin sont notés à la lecture', () =>
     const milieu = monter();
     const m = await bulletinRelie(milieu, bulletinLibre('2600.00', '880.00', { pages: 90, pageDuBrut: 70 }));
     assert.equal((await milieu.origine(m.brut, 10)).reperes[0].page, 71, 'les 80 premières pages sont lues, comme avant');
+  });
+
+  test('une erreur d\'écriture des repères n\'annule jamais le dépôt (point de reprise) : le bulletin est lu, aucun repère, « ⓘ » seul', async () => {
+    const c = monter({ echecReperes: true });
+    const { brut } = await bulletinRelie(c, bulletinLibre());
+    assert.equal(c.base.etat().reperes.length, 0);
+    assert.ok(c.base.etat().valeursLues.length >= 2, 'les valeurs lues sont bien rangées');
+    assert.deepEqual((await c.origine(brut, 10)).reperes, []);
   });
 
   test('12b.17 base arrêtée sans la migration 125 : dépôt et clic marchent, aucun repère, aucune erreur', async () => {
@@ -261,12 +269,12 @@ describe('PR 12b : le rattrapage des documents déjà lus', () => {
     const essai = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc, essai: true }, TITULAIRE);
     assert.deepEqual([essai.essai, essai.reperes, essai.lecture], [true, 2, 'essai']);
     assert.equal(c.base.etat().reperes.length, 0, 'l\'essai n\'écrit rien');
-    const ecrit = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc }, TITULAIRE);
+    const ecrit = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc, essai: false }, TITULAIRE);
     assert.deepEqual([ecrit.notes, ecrit.archives], [2, 0]);
     assert.equal(c.actifs().length, 2);
-    const encore = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc }, TITULAIRE);
+    const encore = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc, essai: false }, TITULAIRE);
     assert.deepEqual([encore.notes, encore.archives], [0, 0], 'un second passage ne change rien');
-    const refait = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc, refaire: true }, TITULAIRE);
+    const refait = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc, essai: false, refaire: true }, TITULAIRE);
     assert.deepEqual([refait.notes, refait.archives], [2, 2]);
     assert.equal(c.actifs().length, 2);
     assert.equal(c.base.etat().reperes.length, 4, 'les anciens sont archivés, jamais supprimés');
@@ -278,7 +286,7 @@ describe('PR 12b : le rattrapage des documents déjà lus', () => {
     const { doc } = await bulletinRelie(c, bulletinLibre());
     effacer(c);
     c.remplacerPdf(bulletinLibre('2700.00', '880.00'));
-    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc }, TITULAIRE);
+    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc, essai: false }, TITULAIRE);
     assert.equal(r.notes, 1);
     assert.deepEqual(c.actifs().map((x) => x.nature), ['charges']);
   });
@@ -290,7 +298,7 @@ describe('PR 12b : le rattrapage des documents déjà lus', () => {
     effacer(c);
     const s = c.base.etat().soldes.find((x) => x.compte === '601000');
     s.debit += 100;   // la base a gardé un autre débit que celui du PDF
-    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: d.document_id }, TITULAIRE);
+    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: d.document_id, essai: false }, TITULAIRE);
     assert.equal(r.notes, 2, 'seul le compte 700000 est rangé (débit et crédit)');
     assert.ok(c.actifs().every((x) => x.cle === '700000'));
   });
@@ -307,16 +315,34 @@ describe('PR 12b : le rattrapage des documents déjà lus', () => {
     await rejette(c.appeler('previsionnel_rattraper_reperes', { document_id: doc, essai: 'oui' }, TITULAIRE), 400, 'demande_invalide');
     await rejette(c.appeler('previsionnel_rattraper_reperes', { document_id: '11111111-1111-4111-8111-111111111111' }, TITULAIRE), 404, 'document_introuvable');
     for (const voie of ['n8n', 'assistant:claude', 'assistant:chatgpt', 'robot']) await rejette(c.service.executer({ voie, email: TITULAIRE }, { action: 'previsionnel_rattraper_reperes', document_id: doc }), 403, 'voie_refusee');
-    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc }, TITULAIRE);
+    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc, essai: false }, TITULAIRE);
     const tout = JSON.stringify([r, c.journal]);
     for (const mot of ['SALAIRE', 'MATRICULE', '000099', 'PERIODE', '2600']) assert.ok(!tout.includes(mot), `« ${mot} » ne doit pas sortir`);
     assert.deepEqual(Object.keys(r).sort(), ['archives', 'document_id', 'essai', 'lecture', 'notes', 'ok', 'reperes']);
   });
 
+  test('essai par défaut : un appel sans « essai » n\'écrit rien', async () => {
+    const c = monter();
+    const { doc } = await bulletinRelie(c, bulletinLibre());
+    effacer(c);
+    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc }, TITULAIRE);
+    assert.deepEqual([r.essai, r.lecture], [true, 'essai']);
+    assert.equal(c.base.etat().reperes.length, 0);
+  });
+
+  test('refaire avec un PDF illisible ce jour-là : les cadres rangés restent', async () => {
+    const c = monter();
+    const { doc } = await bulletinRelie(c, bulletinLibre());
+    c.remplacerPdf(pdfLibre([[{ x: 40, y: 700, t: 'RIEN' }]]));
+    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc, essai: false, refaire: true }, TITULAIRE);
+    assert.equal(r.archives, 0);
+    assert.equal(c.actifs().length, 2);
+  });
+
   test('12b.13 sans la migration 125 : le rattrapage ne fait rien et le dit', async () => {
     const c = monter({ migration125: false });
     const { doc } = await bulletinRelie(c, bulletinLibre());
-    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc }, TITULAIRE);
+    const r = await c.appeler('previsionnel_rattraper_reperes', { document_id: doc, essai: false }, TITULAIRE);
     assert.equal(r.lecture, 'table_absente');
   });
 });

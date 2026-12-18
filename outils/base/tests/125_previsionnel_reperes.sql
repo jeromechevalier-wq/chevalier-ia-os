@@ -8,7 +8,7 @@
 \ir aides.inc
 
 -- Mise en place : espace A, par la porte, voie écran, données inventées.
-select pg_temp.entrer('espace-a', 'alice-125@exemple.test');
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 set role porte;
 select set_config('app.par_ou', 'ecran', false);
 do $$
@@ -28,7 +28,7 @@ select set_config('app.par_ou', '', false);
 
 -- 125.1
 select public.preparer_espace('espace-a');
-select pg_temp.entrer('espace-a', 'alice-125@exemple.test');
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 do $$
 begin
   perform pg_temp.egal((select c.relrowsecurity and c.relforcerowsecurity from pg_class c where c.oid = 'public.previsionnel_reperes'::regclass), true, '125.1 : sécurité par ligne forcée');
@@ -80,6 +80,18 @@ begin
   perform pg_temp.egal((v_j ->> 'notes')::int, 2, '125.2 : débit et crédit d''un compte rangés');
   perform pg_temp.egal((select count(*)::int from public.previsionnel_reperes where archive_le is null), 3, '125.2 : trois repères actifs');
 end $$;
+-- Un bulletin relu : une NOUVELLE valeur lue du même document ; l'ancien repère (de l'ancienne valeur lue) est archivé, le nouveau actif.
+do $$
+declare v record; v_nouv uuid; v_j jsonb;
+begin
+  select * into v from essai_125;
+  v_nouv := (public.previsionnel_ajouter_valeur_lue((select ligne_id from public.previsionnel_valeurs_lues where id = v.vl), 3, 2700, v.doc_b, 'code', null, null, null, null, null, null, null) ->> 'valeur_lue_id')::uuid;
+  v_j := public.previsionnel_noter_reperes(v.doc_b, jsonb_build_array(jsonb_build_object('nature', 'brut', 'valeur_lue_id', v_nouv, 'page', 2, 'x', 0.4, 'y', 0.2, 'largeur', 0.05, 'hauteur', 0.01)));
+  perform pg_temp.egal((v_j ->> 'notes') || '|' || (v_j ->> 'archives'), '1|1', '125.2 : bulletin relu : l''ancien repère (ancienne valeur lue) est archivé');
+  perform pg_temp.egal((select count(*)::int from public.previsionnel_reperes where document_id = v.doc_b and nature = 'brut' and archive_le is null), 1, '125.2 : un seul repère actif pour le brut');
+  update public.previsionnel_reperes set archive_le = now() where document_id = v.doc_b and nature = 'brut' and archive_le is null;   -- on remet l'état d'avant pour la suite
+  v_j := public.previsionnel_noter_reperes(v.doc_b, jsonb_build_array(jsonb_build_object('nature', 'brut', 'valeur_lue_id', v.vl, 'page', 2, 'x', 0.4, 'y', 0.2, 'largeur', 0.05, 'hauteur', 0.01)));
+end $$;
 -- une valeur lue d'un autre document : refusée ; un document inconnu ; des repères qui ne sont pas un tableau
 select pg_temp.doit_echouer($q$select public.previsionnel_noter_reperes((select doc_c from essai_125), jsonb_build_array(jsonb_build_object('nature', 'brut', 'valeur_lue_id', (select vl from essai_125), 'page', 1, 'x', 0.1, 'y', 0.1, 'largeur', 0.1, 'hauteur', 0.1)))$q$, 'valeur_lue_autre_document');
 select pg_temp.doit_echouer($q$select public.previsionnel_noter_reperes(gen_random_uuid(), '[]'::jsonb)$q$, 'document_introuvable');
@@ -112,6 +124,12 @@ begin
   exception when others then
     if sqlerrm like '125.4%' then raise; end if;
   end;
+  -- Un second archivage ne change pas la date (le socle garde la première, le déclencheur refuse le reste).
+  declare v_date timestamptz := (select archive_le from public.previsionnel_reperes where id = v_id);
+  begin
+    update public.previsionnel_reperes set archive_le = now() + interval '1 day' where id = v_id;
+    perform pg_temp.egal((select archive_le from public.previsionnel_reperes where id = v_id), v_date, '125.4 : la date du premier archivage est gardée');
+  end;
 end $$;
 do $$
 declare v_j jsonb; v_c uuid := (select doc_c from essai_125);
@@ -119,20 +137,20 @@ begin
   v_j := public.previsionnel_noter_reperes(v_c, '[]'::jsonb, true);
   perform pg_temp.egal((v_j ->> 'archives')::int, 1, '125.4 : « remplacer » archive les repères actifs du document (le crédit était déjà archivé)');
   perform pg_temp.egal((select count(*)::int from public.previsionnel_reperes where document_id = v_c and archive_le is null), 0, '125.4 : plus aucun actif sur la balance');
-  perform pg_temp.egal((select count(*)::int from public.previsionnel_reperes), 4, '125.4 : rien n''est supprimé');
+  perform pg_temp.egal((select count(*)::int from public.previsionnel_reperes), 6, '125.4 : rien n''est supprimé');
 end $$;
 reset role;
 select set_config('app.par_ou', '', false);
 
 -- 125.5 : cloisonnement
-select pg_temp.entrer('espace-b', 'bob-125@exemple.test');
+select pg_temp.entrer('espace-b', 'personne-b@exemple.test');
 set role porte;
 select set_config('app.par_ou', 'ecran', false);
 do $$ begin perform pg_temp.egal((select count(*)::int from public.previsionnel_reperes), 0, '125.5 : l''espace B ne voit aucun repère'); end $$;
 select pg_temp.doit_echouer($q$select public.previsionnel_noter_reperes((select doc_b from essai_125), '[]'::jsonb)$q$, 'document_introuvable');   -- le document de A est introuvable pour B
 select pg_temp.doit_echouer($q$insert into public.previsionnel_reperes (document_id, nature, cle, page, x, y, largeur, hauteur) values ((select doc_c from essai_125), 'debit', '601003', 1, 0.1, 0.1, 0.1, 0.1)$q$, null);
 reset role;
-select pg_temp.entrer('espace-a', 'alice-125@exemple.test');
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 set role robot_reflets;
 select pg_temp.doit_echouer($q$select count(*) from public.previsionnel_reperes$q$, null);
 select pg_temp.doit_echouer($q$select public.previsionnel_noter_reperes((select doc_b from essai_125), '[]'::jsonb)$q$, null);
@@ -151,26 +169,31 @@ select set_config('app.par_ou', '', false);
 do $$ begin perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'previsionnel_reperes'), 0, '125.5 : journal_modifications ne contient aucune ligne des repères'); end $$;
 
 -- 125.6 : retour arrière, rejeu
-select pg_temp.entrer('espace-a', 'alice-125@exemple.test');
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 create temp table avant_revenir_125 as select (select count(*) from public.previsionnel_valeurs_lues) as n_vl, (select count(*) from public.previsionnel_soldes) as n_soldes, (select count(*) from public.previsionnel_documents) as n_docs;
 \ir ../scripts/125-revenir.sql
-select pg_temp.entrer('espace-a', 'alice-125@exemple.test');
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 do $$
 begin
   perform pg_temp.egal(to_regclass('public.previsionnel_reperes') is null, true, '125.6 : la table est retirée');
   perform pg_temp.egal(to_regprocedure('public.previsionnel_noter_reperes(uuid, jsonb, boolean)') is null, true, '125.6 : la fonction est retirée');
-  perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'previsionnel_reperes'), 0, '125.6 : plus au registre');
+  perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'previsionnel_reperes' and archive_le is null), 0, '125.6 : plus de ligne ACTIVE au registre (archivées, jamais supprimées)');
+  perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'previsionnel_reperes'), (select count(*)::int from public.registre_tables where nom_table = 'previsionnel_reperes' and archive_le is not null), '125.6 : les lignes du registre sont gardées');
+  perform pg_temp.egal((select count(*)::int from public.mode_emploi_objets where objet = 'previsionnel_reperes' and archive_le is null) + (select count(*)::int from public.mode_emploi_champs where objet = 'previsionnel_reperes' and archive_le is null), 0, '125.6 : plus de ligne ACTIVE au mode d''emploi');
   perform pg_temp.egal((select n_vl || '|' || n_soldes || '|' || n_docs from avant_revenir_125), (select (select count(*) from public.previsionnel_valeurs_lues) || '|' || (select count(*) from public.previsionnel_soldes) || '|' || (select count(*) from public.previsionnel_documents)), '125.6 : aucune autre table n''a changé');
 end $$;
 \ir ../migrations/125_previsionnel_reperes.sql
 \ir ../migrations/125_previsionnel_reperes.sql
 select public.preparer_espace('espace-a');
-select pg_temp.entrer('espace-a', 'alice-125@exemple.test');
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 set role porte;
 select set_config('app.par_ou', 'ecran', false);
 do $$
 begin
   perform pg_temp.egal((select count(*)::int from public.previsionnel_reperes), 0, '125.6 : rejouée, la table est revenue vide');
+  perform pg_temp.egal((select count(*)::int from public.registre_tables where nom_table = 'previsionnel_reperes' and archive_le is null), 1, '125.6 : rejouée, de nouveau active au registre');
+  perform pg_temp.egal((select count(*)::int from public.mode_emploi_objets where objet = 'previsionnel_reperes' and archive_le is null), 1, '125.6 : rejouée, de nouveau active au mode d''emploi (objet)');
+  perform pg_temp.egal((select count(*)::int from public.mode_emploi_champs where objet = 'previsionnel_reperes' and archive_le is null), (select count(*)::int from pg_attribute a where a.attrelid = 'public.previsionnel_reperes'::regclass and a.attnum > 0 and not a.attisdropped), '125.6 : rejouée, les champs sont de nouveau actifs');
   perform pg_temp.egal((public.previsionnel_noter_reperes((select doc_b from essai_125), jsonb_build_array(jsonb_build_object('nature', 'brut', 'valeur_lue_id', (select vl from essai_125), 'page', 1, 'x', 0.5, 'y', 0.15, 'largeur', 0.05, 'hauteur', 0.01))) ->> 'notes')::int, 1, '125.6 : rejouée, la fonction marche');
 end $$;
 reset role;

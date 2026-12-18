@@ -62,6 +62,7 @@ export async function rattraperReperes(cx, env, { documentId, essai = false, ref
   if (!(await reperesInstalles(cx))) return { ...sortie, reperes: 0, lecture: 'table_absente' };
   const liste = d.genre === 'bulletin' ? await listeBulletin(cx, d, prelu) : await listeBalance(cx, d, prelu);
   if (essai === true) return { ...sortie, reperes: liste.length, lecture: 'essai' };
-  const r = await noterReperes(cx, d.id, liste, { remplacer: refaire === true });
+  // `refaire` n'archive que si la relecture d'aujourd'hui a bien rendu des repères (un PDF illisible ce jour-là ne doit pas effacer les cadres rangés).
+  const r = await noterReperes(cx, d.id, liste, { remplacer: refaire === true && prelu.statut === 'ok' && liste.length > 0, strict: true });
   return { ...sortie, reperes: liste.length, notes: r.notes, archives: r.archives, lecture: 'rangee' };
 }

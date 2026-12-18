@@ -601,6 +601,15 @@ reset role;
 select set_config('app.par_ou', '', false);
 -- (b) Le rejeu de 081 referme tout.
 \ir ../migrations/081_previsionnel.sql
+-- Le piège (relecture 12b) : après un rejeu de 007 puis de 081 SANS 125, robot_reflets a un droit de lecture sur previsionnel_reperes (081 ne referme que ses douze tables).
+do $$ begin perform pg_temp.egal(has_table_privilege('robot_reflets', 'public.previsionnel_reperes', 'SELECT'), true, '4.9 : le piège : sans 125 rejouée, robot_reflets garde un droit de lecture sur les repères'); end $$;
+select pg_temp.entrer('espace-a', 'alice-prev@exemple.test');
+set role robot_reflets;
+select set_config('app.par_ou', 'ecran', false);
+do $$ begin perform pg_temp.egal((select count(*)::int from public.previsionnel_reperes), 0, '4.9 : le piège : la sécurité par ligne tient (le robot ne lit aucune ligne)'); end $$;
+select pg_temp.doit_echouer($q$insert into public.previsionnel_reperes (document_id, nature, cle, page, x, y, largeur, hauteur) values (gen_random_uuid(), 'debit', '601000', 1, 0.1, 0.1, 0.1, 0.1)$q$, null);
+reset role;
+select set_config('app.par_ou', '', false);
 -- 125 referme sa propre table : après un rejeu de 007 puis de 081, on rejoue 125 (REGLES.md).
 \ir ../migrations/125_previsionnel_reperes.sql
 select pg_temp.entrer('espace-a', 'alice-prev@exemple.test');

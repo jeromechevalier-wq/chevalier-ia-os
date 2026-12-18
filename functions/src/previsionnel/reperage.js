@@ -9,6 +9,7 @@ import { LIBELLES, majuscules, nombresDeRangee } from './bulletin.js';
 
 export const STATUTS = Object.freeze(['trouve', 'plusieurs', 'introuvable', 'scan']);
 /** Au plus trois cadres pour un même chiffre (base et montant égaux sur la rangée) ; au-delà, on ne sait plus lequel : aucun cadre. */
+// Depuis la 12b l'écran ne demande plus ce calcul au clic : la règle sert à la LECTURE (un seul cadre par chiffre, voir previsionnel-reperes.js). Seuil conservé pour le statut `plusieurs`.
 export const CADRES_MAX = 3;
 /** Deux morceaux sont les deux moitiés d'un même nombre quand l'écart qui les sépare est plus petit que cette part de la hauteur du texte (environ un caractère). */
 export const SEUIL_COLLAGE = 0.8;

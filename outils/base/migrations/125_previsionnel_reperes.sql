@@ -12,6 +12,8 @@
 -- UN SEUL cadre actif par chiffre (index unique partiel). Jamais de suppression : un repère remplacé est ARCHIVÉ (archive_le, archive_par) ; c'est la seule modification permise (droit par colonnes + déclencheur).
 -- Même verrou que les onze autres tables du module (081, sections 3 et 7) : règle de sécurité restrictive « écran seulement » ; aucun accès pour n8n, les assistants, les robots, les indicateurs.
 -- Pas de journal automatique (comme 081 : journal_modifications est lu par d'autres rôles).
+-- PIÈGE DU REJEU : après tout rejeu de 007, REJOUER 125 (081 ne referme que ses douze tables : sans 125, `robot_reflets` garde un droit de lecture sur cette table et `porte` un `update` de table entière ;
+-- la sécurité par ligne et le déclencheur tiennent, mais une défense manque). Un rejeu de 081 SEUL ne casse rien pour 125.
 -- REJEU : tout rejeu va jusqu'à la DERNIÈRE migration. Rejouable (create … if not exists, create or replace, règles et déclencheurs « drop … if exists » puis création, droits recalculés).
 -- Retour arrière : scripts/125-revenir.sql (joué par le test 125). Mesure de volume : scripts/125-volume.sql (lecture seule, base d'essai). Rattrapage des documents déjà lus : scripts/125-rattrapage-reperes.mjs.
 -- Prouvée par le test 125_previsionnel_reperes.sql.
@@ -78,8 +80,8 @@ begin
   if (to_jsonb(new) - array['archive_le', 'archive_par', 'modifie_le', 'modifie_par']) is distinct from (to_jsonb(old) - array['archive_le', 'archive_par', 'modifie_le', 'modifie_par']) then
     raise exception 'Un repère ne se modifie pas : il s''archive' using errcode = 'P0001', detail = 'reperes_archivage_seul';
   end if;
-  if old.archive_le is not null and new.archive_le is null then
-    raise exception 'Un repère archivé ne se désarchive pas' using errcode = 'P0001', detail = 'reperes_archivage_seul';
+  if old.archive_le is not null and new.archive_le is distinct from old.archive_le then
+    raise exception 'Un repère archivé ne se désarchive pas et ne se réarchive pas' using errcode = 'P0001', detail = 'reperes_archivage_seul';
   end if;
   return new;
 end $$;
@@ -129,6 +131,13 @@ begin
     if v_vl is not null and not exists (select 1 from public.previsionnel_valeurs_lues where id = v_vl and document_id = p_document) then
       raise exception 'Cette valeur lue n''est pas celle de ce document' using errcode = 'P0001', detail = 'valeur_lue_autre_document';
     end if;
+    -- Bulletin relu : chaque relecture crée une NOUVELLE valeur lue ; les repères actifs de la même nature qui visent une autre valeur lue de ce document sont archivés.
+    if v_vl is not null then
+      update public.previsionnel_reperes set archive_le = now(), archive_par = public.utilisateur_courant()
+       where document_id = p_document and archive_le is null and nature = v_nature and valeur_lue_id is not null and valeur_lue_id <> v_vl;
+      get diagnostics v_n = row_count;
+      v_archives := v_archives + v_n;
+    end if;
     select * into v_actif from public.previsionnel_reperes
      where document_id = p_document and archive_le is null and nature = v_nature and cle is not distinct from v_cle and valeur_lue_id is not distinct from v_vl;
     if found then
@@ -150,7 +159,7 @@ insert into public.registre_tables (nom_table, nature, verite_ou, robot, a_valid
    'Où est écrit, sur le PDF d''un bulletin ou d''une balance, le chiffre lu : page et cadre en fractions de la page. Notés à la lecture du document, lus au clic sur une case. Archivés, jamais supprimés.',
    'Pas de clé métier verrouillée : un seul cadre actif par document, nature, compte ou valeur lue (index) ; un repère remplacé est archivé.')
 on conflict (espace_id, nom_table) do update set nature = excluded.nature, verite_ou = excluded.verite_ou, robot = excluded.robot,
-  a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication, raison_sans_cle_metier = excluded.raison_sans_cle_metier;
+  a_valider_par_jerome = excluded.a_valider_par_jerome, explication = excluded.explication, raison_sans_cle_metier = excluded.raison_sans_cle_metier, archive_le = null;
 
 select public.poser_contrainte_liste('previsionnel_reperes', 'previsionnel_reperes_nature_liste', 'nature = any (public.liste_previsionnel_natures_reperes())');
 select public.poser_listes_socle('previsionnel_reperes');
@@ -160,6 +169,9 @@ select public.poser_id_fige('previsionnel_reperes');
 
 -- Le mode d'emploi : une ligne par table et par colonne (règles générales de 013).
 select public.remplir_mode_emploi();
+-- Réinstallation après un retour arrière (125-revenir.sql archive ces lignes, il ne les supprime jamais) : elles redeviennent actives.
+update public.mode_emploi_objets set archive_le = null where objet = 'previsionnel_reperes' and archive_le is not null;
+update public.mode_emploi_champs set archive_le = null where objet = 'previsionnel_reperes' and archive_le is not null;
 -- Un repère ne se modifie jamais en direct (seul l'archivage est permis, par la fonction) : toutes les colonnes sont fermées, sauf les deux de l'archivage.
 update public.mode_emploi_champs set modifiable = 'non', ecrit_a_la_main = true,
        phrase_cadenas = 'Un repère ne change jamais : si le PDF est relu autrement, l''ancien repère est archivé et un nouveau est rangé.'

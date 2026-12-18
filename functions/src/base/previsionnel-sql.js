@@ -70,6 +70,9 @@ export const SQL = Object.freeze({
     + "values (null, null, $1, 'previsionnel', $2, 'manuel', $3, $4, $5, $6, $7, $8, $9, $10, 'openrouter', $11)",
   // PR 12b (migration 125) : les repères du surlignage, notés à la lecture du PDF et lus au clic. Le code marche SANS la migration : la présence de la table est demandée avant chaque écriture ou lecture (jamais gardée).
   reperes_installee: "select to_regclass('public.previsionnel_reperes') is not null as installe",
+  reperes_point_reprise: 'savepoint reperes',
+  reperes_liberer_point: 'release savepoint reperes',
+  reperes_retour_point: 'rollback to savepoint reperes',
   f_noter_reperes: 'select public.previsionnel_noter_reperes($1::uuid, $2::jsonb, $3::boolean) as r',
   reperes_lire: 'select r.nature, r.page::int as page, r.x::text as x, r.y::text as y, r.largeur::text as largeur, r.hauteur::text as hauteur from public.previsionnel_reperes r '
     + "join public.previsionnel_documents d on d.espace_id = r.espace_id and d.id = r.document_id where r.document_id = $1::uuid and r.archive_le is null and d.etat = 'actif' "

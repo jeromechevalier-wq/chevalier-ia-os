@@ -12,7 +12,7 @@ const erreurBase = (detail, code = 'P0001') => Object.assign(new Error('détail 
 const num = (t) => (t === null || t === undefined ? null : centimes(t));
 const txt = (c) => euros(c);
 
-export function fausseBase({ installe = true, panne = null, migration086 = true, migration125 = true } = {}) {
+export function fausseBase({ installe = true, panne = null, migration086 = true, migration125 = true, echecReperes = false } = {}) {
   let etat = { fichiers: [], rubriques: [], lignes: [], mois: [], documents: [], soldes: [], valeursLues: [], changements: [], confirmations: [], correspondances: [], questions: [], gestes: [], couts: [], reperes: [], ordre: 0 };
   let sauvegarde = null;
   const session = { role: null, utilisateur: null, par_ou: null };
@@ -245,9 +245,13 @@ export function fausseBase({ installe = true, panne = null, migration086 = true,
     },
     // PR 12b (migration 125) : les repères du surlignage (une table par module, un seul cadre actif par chiffre, archivage seul).
     reperes_installee: () => [{ installe: migration125 }],
+    reperes_point_reprise: () => { etat.pointReperes = JSON.stringify(etat.reperes); return []; },
+    reperes_liberer_point: () => { etat.pointReperes = null; return []; },
+    reperes_retour_point: () => { if (etat.pointReperes) etat.reperes = JSON.parse(etat.pointReperes); etat.pointReperes = null; return []; },
     f_noter_reperes: ([doc, json, remplacer]) => {
       verifVoie();
       if (!migration125) throw erreurBase('table_absente', '42P01');
+      if (echecReperes) throw erreurBase('echec_essai_reperes');
       const liste = JSON.parse(json);
       if (!Array.isArray(liste) || liste.length > 5000) throw erreurBase('reperes_invalides');
       if (!etat.documents.some((d) => d.id === doc && !d.archive_le)) throw erreurBase('document_introuvable');
@@ -260,6 +264,7 @@ export function fausseBase({ installe = true, panne = null, migration086 = true,
         const coherent = (['brut', 'charges'].includes(r.nature) && cle === null && vl !== null) || (['debit', 'credit'].includes(r.nature) && /^[67][0-9]{1,11}$/.test(cle ?? '') && vl === null);
         if (!coherent || !(r.page >= 1 && r.page <= 10000) || ![r.x, r.y, r.largeur, r.hauteur].every((v) => v >= 0 && v <= 1) || r.x + r.largeur > 1.0000001 || r.y + r.hauteur > 1.0000001) throw erreurBase('contrainte');
         if (vl !== null && !etat.valeursLues.some((v) => v.id === vl && v.document_id === doc)) throw erreurBase('valeur_lue_autre_document');
+        if (vl !== null) etat.reperes.filter((a) => a.document_id === doc && !a.archive_le && a.nature === r.nature && a.valeur_lue_id !== null && a.valeur_lue_id !== vl).forEach(archiver);
         const actif = etat.reperes.find((a) => a.document_id === doc && !a.archive_le && a.nature === r.nature && a.cle === cle && a.valeur_lue_id === vl);
         if (actif) {
           if (actif.page === r.page && actif.x === r.x && actif.y === r.y && actif.largeur === r.largeur && actif.hauteur === r.hauteur) continue;

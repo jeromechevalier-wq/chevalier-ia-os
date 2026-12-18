@@ -38,7 +38,7 @@ export function creerDonnees({ client }) {
     /** D'où vient une case : { source, document, precedent, calcul, valeur, valeur_lue, corrigee, reperes: [{ page, x, y, l, h, role }] } (PR 12b : les cadres déjà rangés, fractions de la page). */
     lireOrigineCase: ({ ligneId, mois }) => action(ACTIONS.lireOrigineCase, { ligne_id: ligneId, mois }),
     /** PR 12b : range les repères d'un document lu avant la migration 125 (titulaires seulement ; `essai` : n'écrit rien ; `refaire` : archive puis réécrit). Rend des nombres seulement. */
-    rattraperReperes: ({ documentId, essai = false, refaire = false }) => action(ACTIONS.rattraperReperes, { document_id: documentId, ...(essai ? { essai: true } : {}), ...(refaire ? { refaire: true } : {}) }),
+    rattraperReperes: ({ documentId, essai = true, refaire = false }) => action(ACTIONS.rattraperReperes, { document_id: documentId, essai, ...(refaire ? { refaire: true } : {}) }),
     /** Réponse à une question du mois (ici : garder la correction à la main ou prendre le nouveau chiffre du nouveau document). */
     repondreQuestion: ({ questionId, reponse, confirme = false }) => action(ACTIONS.repondreQuestion, { question_id: questionId, reponse, ...(confirme ? { confirme: true } : {}) }),
     /** Toutes les données du module (réglages > sauvegarde) : valeurs, corrections, réponses du récapitulatif, mois, gestes… */
