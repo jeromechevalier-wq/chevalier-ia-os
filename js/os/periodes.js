@@ -70,9 +70,10 @@ export function periodeCorrespondante(du, au, maintenant = new Date()) {
  * et prévient l'écran (comme si l'utilisateur les avait tapées). Rend `{ element, majDepuisChamps() }` : à appeler quand un champ est modifié à la main
  * (le menu repasse alors sur « Personnalisé »). Choisir « Personnalisé » ne touche pas aux dates.
  */
-export function menuPeriodes({ libelle = 'Période', de = '', a = '', ecrire, maintenant = () => new Date() }) {
+export function menuPeriodes({ libelle = 'Période', de = '', a = '', ecrire, maintenant = () => new Date(), exclure = [] }) {
+  // `exclure` (H2, 18/12/2026) : des périodes que ce menu ne propose pas (écrans Historique : « 12 derniers mois » et « Année courante » dépassent 92 jours). Les autres écrans gardent le menu complet.
   const choix = h('select', { class: 'champ champ-periode', 'aria-label': `${libelle} : période toute faite`, dataset: { role: 'periode-prete' } },
-    PERIODES.map((p) => h('option', { value: p.cle }, p.libelle)));
+    PERIODES.filter((p) => !exclure.includes(p.cle)).map((p) => h('option', { value: p.cle }, p.libelle)));
   choix.value = periodeCorrespondante(de, a, maintenant());
   choix.addEventListener('change', () => {
     const x = calculerPeriode(choix.value, maintenant());

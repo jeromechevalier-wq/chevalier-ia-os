@@ -32,7 +32,7 @@ describe('A1 déclaration : cinq modules réservés à un seul compte, jamais ch
       assert.deepEqual(m.collections, [], id);
       assert.deepEqual(m.outilsMcp, [], id);
       assert.deepEqual(m.dependances, [], id);
-      assert.deepEqual(m.ecrans.map((e) => e.route), [ROUTES[id]], id);
+      assert.deepEqual(m.ecrans.map((e) => e.route), id === 'achatsfactures' ? [ROUTES[id], 'achatsfactures/historique'] : [ROUTES[id]], id);   // H2 : l'écran Historique des Achats
       assert.equal(m.entreeMenu, ROUTES[id], id);
       assert.equal(moduleDeRoute(id)?.id, id);
     }
@@ -72,16 +72,16 @@ describe('A2 menu : un seul bloc « Achats »', () => {
     assert.deepEqual(blocs[0].titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
     assert.deepEqual(blocs[0].sections.map((s) => s.map((e) => e.libelle)), [
       ['Nouvelles factures', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes'], ['Prix en hausse', 'Négociations', 'Articles à rapprocher'],
-      ['Fournisseurs', 'Chantiers', 'Articles', 'Factures'], ['Tableau de bord des achats'], // les deux vues « (à décider) » débranchées le 01/12/2026 (Q62, Q63)
+      ['Fournisseurs', 'Chantiers', 'Articles', 'Factures'], ['Tableau de bord des achats', 'Historique'], // H2 : Historique sous le tableau de bord ; les deux vues « (à décider) » débranchées le 01/12/2026 (Q62, Q63)
     ]);
-    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), ACHATS.map((id) => ROUTES[id])); // les écrans des modules restent déclarés (routes servies)
+    assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), [...ACHATS.map((id) => ROUTES[id]), 'achatsfactures/historique']);   // H2 : + l'écran Historique // les écrans des modules restent déclarés (routes servies)
   });
   test('A2 chaque module reste vendable seul : un seul module actif ne donne que ses entrées du menu par métiers (ses rubriques, sans les autres)', () => {
     const attendu = {
       achatsfournisseurs: [['achatsfournisseurs/liste']],
       achatschantiers: [['achatschantiers/liste']],
       achatsarticles: [['achatsarticles/liste/suggestions'], ['achatsarticles/liste']],
-      achatsfactures: [['achatsfactures/liste/a-examiner', undefined, undefined, undefined], ['achatsfactures/liste']],
+      achatsfactures: [['achatsfactures/liste/a-examiner', undefined, undefined, undefined], ['achatsfactures/liste'], ['achatsfactures/historique']],
       // « Négociations » porte le module qui compte (tableauachats) et mène à la liste des fournisseurs ; ce cas isolé n'existe pas dans une maison réelle (groupe Achats allumé ensemble).
       tableauachats: [['tableauachats/prix-en-hausse', 'achatsfournisseurs/liste/negociations'], ['tableauachats/tableau']],
     };

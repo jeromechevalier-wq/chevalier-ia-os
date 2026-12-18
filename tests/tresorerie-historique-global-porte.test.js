@@ -195,7 +195,7 @@ describe('H1-4 la réponse : centimes entiers, signe, objet, aucun texte en fran
     assert.ok(SQL_HISTORIQUE_GLOBAL.startsWith('with page as (select ') && fin > 0);
     const page = SQL_HISTORIQUE_GLOBAL.slice(0, fin);
     const suite = SQL_HISTORIQUE_GLOBAL.slice(fin);
-    assert.ok(page.includes("from public.tresorerie_historique h where (h.quand at time zone 'Europe/Paris')::date between $1::date and $2::date and ($3::bigint is null or h.ordre < $3::bigint)"));
+    assert.ok(page.includes("from public.tresorerie_historique h where h.quand >= ($1::date)::timestamp at time zone 'Europe/Paris' and h.quand < (($2::date + 1)::timestamp at time zone 'Europe/Paris') and ($3::bigint is null or h.ordre < $3::bigint)"));
     assert.ok(page.endsWith('order by h.ordre desc limit ($4::int + 1)'));
     assert.ok(!/join/.test(page), 'aucune jointure dans le choix de la page');
     assert.ok(!/factures|tresorerie_lignes/.test(page));
@@ -260,7 +260,8 @@ describe('H1-22 une demande invalide est refusée avant la base', () => {
     ['une date qui n\'existe pas (31 février)', { du: '2026-02-31', au: '2026-03-01' }],
     ['une date mal écrite', { du: '17/12/2026', au: '2026-12-17' }],
     ['du après au', { du: '2026-12-18', au: '2026-12-17' }],
-    ['plus de 400 jours', { du: '2025-01-01', au: '2026-12-17' }],
+    ['plus de 92 jours (93)', { du: '2026-09-15', au: '2026-12-17' }],
+    ['un an entier (« 12 derniers mois »)', { du: '2025-12-18', au: '2026-12-17' }],
     ['avant non numérique', { ...DEMANDE, avant: 'abc' }],
     ['avant en nombre', { ...DEMANDE, avant: 51 }],
     ['avant trop long', { ...DEMANDE, avant: '1'.repeat(19) }],
@@ -277,9 +278,10 @@ describe('H1-22 une demande invalide est refusée avant la base', () => {
       assert.equal(p.base.ouvertures(), 0);
     });
   }
-  test('H1-22 « 12 derniers mois » et « Année courante » passent (400 jours au plus) ; la limite par défaut est 100', () => {
-    assert.deepEqual(validerHistoriqueGlobal({ du: '2025-12-18', au: '2026-12-17' }), { du: '2025-12-18', au: '2026-12-17', avant: null, limite: 100 });
-    assert.deepEqual(validerHistoriqueGlobal({ du: '2026-01-01', au: '2026-12-31', avant: '51', limite: 200 }), { du: '2026-01-01', au: '2026-12-31', avant: '51', limite: 200 });
+  test('H1-22 / H2-22 92 jours passent, 93 sont refusés ; la limite par défaut est 100', () => {
+    assert.deepEqual(validerHistoriqueGlobal({ du: '2026-09-16', au: '2026-12-17' }), { du: '2026-09-16', au: '2026-12-17', avant: null, limite: 100 });
+    assert.deepEqual(validerHistoriqueGlobal({ du: '2026-10-01', au: '2026-12-31', avant: '51', limite: 200 }), { du: '2026-10-01', au: '2026-12-31', avant: '51', limite: 200 });
+    assert.throws(() => validerHistoriqueGlobal({ du: '2026-09-15', au: '2026-12-17' }), (e) => e.constructor.name === 'DemandeInvalide');
   });
 });
 

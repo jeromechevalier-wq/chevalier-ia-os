@@ -41,6 +41,7 @@ import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-
 import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCompteursMenu } from './base/compteurs-menu.js';
 import { creerServicePageFacture } from './base/page-facture.js';
+import { creerServiceHistoriqueAchats } from './base/historique-achats.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
@@ -325,6 +326,14 @@ const servicePageFacturePorte = creerServicePageFacture({
   ouvrirConnexion: ouvreurPorte,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'page_facture', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, rendues: e?.rendues, omises: e?.omises, nombre: e?.nombre })}\n`),
 });
+// L'écran « Historique » des Achats (H2, 18/12/2026) : l'action de LECTURE `historique_achats`, écran seulement (service d'écran dont le préfixe est le nom ENTIER de l'action : `v_historique_facture`
+// du bloc « Historique » de la fiche reste lisible). Trois journaux métier des factures lus dans UNE transaction en lecture seule (base/historique-achats.js). Réservé à la maison qui a la base
+// (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes et de la porte de test (l'écran dit alors « pas encore installé »).
+const serviceHistoriqueAchatsPorte = creerServiceHistoriqueAchats({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Copie de nuit de la Trésorerie (PR 8) : DEUX portes pour UN appelant, le robot de copie (voie `robot_copie`, en-tête X-Porte-Cle-Copie, secret BASE_PORTE_COPIE, jamais la clé de n8n) : rendre le fichier Excel du jour
 // et noter le résultat de la copie (réussie / échouée + une cause d'une liste fermée). Le connecteur qui dépose le fichier chez le client reste à construire (n8n, plus tard) : il n'écrit jamais dans la base. Le contrôle
 // des 36 heures (fonction planifiée plus bas) écrit une ligne de journal en ERREUR si la copie manque ; l'alerte e-mail est une alerte de journal (scripts/maison/alerte-copie-tresorerie.js, à lancer avec l'accord de Jérôme).
@@ -514,7 +523,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceHistoriqueAchatsPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

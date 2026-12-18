@@ -85,8 +85,13 @@ export const retirerCase = (choix, cle, valeur) => ({ ...choix, [cle]: (choix?.[
 /** Le cas vide : 'filtre' (filtre ou recherche actifs), 'aujourdhui' (journée vide : bouton « Voir la semaine courante »), sinon 'periode'. */
 export const casVide = ({ filtre, periode }) => (filtre ? 'filtre' : periode === 'aujourdhui' ? 'aujourdhui' : 'periode');
 
+/** La période maximale d'un écran Historique : 92 jours d'écart au plus (décision 12 du fondateur du 18/12/2026). Le serveur a la MÊME constante (functions/src/base/historique-commun.js) : un test les compare. */
+export const JOURS_MAX_HISTORIQUE = 92;
+/** Les périodes toutes faites que le serveur refuserait (plus de 92 jours) : absentes du menu « Période » des écrans Historique. */
+export const PERIODES_EXCLUES = Object.freeze(['douze_mois', 'annee']);
+
 /** Une période personnalisée est-elle valide ? Deux dates « AAAA-MM-JJ », « Du » au plus tard « Au », `max` jours d'écart au plus (calcul sans fuseau). */
-export function plageValide(du, au, max = 400) {
+export function plageValide(du, au, max = JOURS_MAX_HISTORIQUE) {
   const jours = (v) => {
     const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v ?? ''));
     if (!m) return null;
@@ -97,4 +102,27 @@ export function plageValide(du, au, max = 400) {
   const a = jours(du);
   const b = jours(au);
   return a !== null && b !== null && a <= b && b - a <= max;
+}
+
+/**
+ * Le canal d'un changement, en un mot : « Appli », « Assistant », « Automatique », « Installation » ; sinon null (rien dessous). UNE seule écriture de ces mots pour tous les écrans Historique
+ * (H2 : remonté de la Trésorerie). `par_ou` : `ecran` ; `assistant`, `assistant:claude`, `assistant:chatgpt` (forme des Achats) ET `assistant_…` (forme de la Trésorerie) ;
+ * `base`, `robot:…`, `n8n…` : le logiciel ; `migration` : l'installation.
+ */
+export function canalDe(parOu) {
+  const p = typeof parOu === 'string' ? parOu : '';
+  if (p === 'ecran') return 'Appli';
+  if (p === 'assistant' || p.startsWith('assistant:') || p.startsWith('assistant_')) return 'Assistant';
+  if (p === 'base' || p.startsWith('robot:') || p.startsWith('n8n')) return 'Automatique';
+  if (p === 'migration') return 'Installation';
+  return null;
+}
+
+/** Une période gardée en mémoire de session (`lu`) est-elle encore permise ? Une période toute faite que le menu ne propose plus (12 derniers mois, Année courante) et des dates de plus de 92 jours sont IGNORÉES. */
+export const periodeGardeePermise = (cle, exclues = PERIODES_EXCLUES) => !exclues.includes(cle);
+
+/** « 2026-12-18 » → midi LOCAL de ce jour (à l'abri des changements d'heure) : sert à recalculer une période toute faite avec le jour du SERVEUR. Date illisible : null. */
+export function dateDuJour(jour) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(jour ?? ''));
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12, 0, 0, 0) : null;
 }

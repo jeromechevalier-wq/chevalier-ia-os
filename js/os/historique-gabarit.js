@@ -6,7 +6,7 @@
 import { h, icone, remplir, confirmer, toast, iconeInfo, valeurManquante, dialogue } from './ui.js';
 import { listeACases, enListeDeroulante } from './liste-a-cases.js';
 import { barreListe, enteteListe, boutonFiltres } from '../modules/crm/barre-liste.js';
-import { menuPeriodes, calculerPeriode, PERSONNALISE } from './periodes.js';
+import { menuPeriodes, calculerPeriode, jourTexte, PERSONNALISE } from './periodes.js';
 import * as G from './historique-gabarit-logique.js';
 
 /** Textes du gabarit (un module peut en remplacer par `textes`). */
@@ -29,7 +29,7 @@ export const TEXTES_HISTORIQUE = Object.freeze({
   personneAbsente: 'Fait par le logiciel, pas par une personne.',
   du: 'Du',
   au: 'Au',
-  datesInvalides: 'Choisis une date « Du » puis une date « Au » (400 jours d’écart au plus).',
+  datesInvalides: `Choisis une date « Du » puis une date « Au » (${G.JOURS_MAX_HISTORIQUE} jours d’écart au plus).`,
 });
 export const TAILLE_PAGE_HISTORIQUE = 100;
 
@@ -51,12 +51,15 @@ const joindre = (morceaux) => morceaux.flatMap((m, i) => (i ? [' · ', neud(m)] 
  * Monte l'écran dans `conteneur` et rend la fonction d'arrêt.
  * Options : titre, rechercheAide, lire({ du, au, avant, limite }) → { entrees, curseur, fini }, enMots(e) → { phrase, barre }, qui(e) → { personne, canal },
  * objet(e) → { nom, details, ouvrir }, texteRecherche(e), defaire(e) (facultatif : sans lui, pas de colonne d'action), phraseDefaire(e), bulleNonDefaisable(e), refusDefaire(erreur),
+ * demanderDefaire(e) (facultatif, H2 : REMPLACE la confirmation simple quand il existe ; rend false = abandon, true = confirmé (le gabarit appelle `defaire`), 'fait' = le module a déjà
+ * tout fait lui-même (une fenêtre qui reste ouverte sur un refus de la porte) : le gabarit relit seulement),
+ * `enMots(e)` peut aussi rendre `apres` : des morceaux (texte ou nœud) posés APRÈS la phrase, jamais barrés (H2 : « valeur lue : – ⓘ »),
  * filtres [{ cle, libelle, options(entreesChargees), garde(e, cochees) }], textes, erreurSpeciale(erreur) → null | { texte, reessayer, acces }, surAcces() (l'écran d'accès du module,
  * appelé quand `erreurSpeciale` dit `acces`), memoire { lire, ecrire }, maintenant.
  */
 export function creerEcranHistorique(conteneur, {
   titre = 'Historique', rechercheAide = 'Rechercher', lire, enMots, qui, objet, texteRecherche = () => '', defaire = null, phraseDefaire = () => '', bulleNonDefaisable = () => null,
-  refusDefaire = () => '', filtres = [], textes = {}, erreurSpeciale = () => null, surAcces = null, memoire = null, maintenant = () => new Date(),
+  refusDefaire = () => '', demanderDefaire = null, filtres = [], textes = {}, erreurSpeciale = () => null, surAcces = null, memoire = null, maintenant = () => new Date(),
 }) {
   ajouterFeuilleHistorique();
   const T = { ...TEXTES_HISTORIQUE, ...textes };
@@ -77,10 +80,18 @@ export function creerEcranHistorique(conteneur, {
   if (lu && typeof lu === 'object') {
     criteres.recherche = typeof lu.recherche === 'string' ? lu.recherche : '';
     for (const f of filtres) criteres.choix[f.cle] = Array.isArray(lu.choix?.[f.cle]) ? [...lu.choix[f.cle]] : [];
+    // H2 (décision 12, 92 jours) : « 12 derniers mois », « Année courante » et des dates de plus de 92 jours gardées d'avant sont IGNORÉES : retour à « Aujourd'hui ».
     if (lu.periode === PERSONNALISE && G.plageValide(lu.du, lu.au)) Object.assign(criteres, { periode: PERSONNALISE, du: lu.du, au: lu.au });
-    else if (typeof lu.periode === 'string' && calculerPeriode(lu.periode, maintenant())) criteres.periode = lu.periode;
+    else if (typeof lu.periode === 'string' && G.periodeGardeePermise(lu.periode) && calculerPeriode(lu.periode, maintenant())) criteres.periode = lu.periode;
   }
-  if (criteres.periode !== PERSONNALISE) Object.assign(criteres, calculerPeriode(criteres.periode, maintenant()));
+  // H2 (constat F3 de la relecture Fable de H1) : une période toute faite est RECALCULÉE à chaque lecture depuis le début, jamais figée au montage ; `jourDuPoste` = le jour qui a servi à la calculer.
+  let jourDuPoste = '';
+  const recalculerPeriode = (date = maintenant()) => {
+    if (criteres.periode === PERSONNALISE) return;
+    Object.assign(criteres, calculerPeriode(criteres.periode, date));
+    jourDuPoste = jourTexte(date);
+  };
+  recalculerPeriode();
   const memoriser = () => memoire?.ecrire?.({ periode: criteres.periode, du: criteres.du, au: criteres.au, recherche: criteres.recherche, choix: { ...criteres.choix } });
 
   // ————— l'en-tête et la barre (construits une fois : la recherche garde le focus) —————
@@ -96,7 +107,7 @@ export function creerEcranHistorique(conteneur, {
     h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette-borne' }, T.du), champDu),
     h('label', { class: 'bloc-champ' }, h('span', { class: 'etiquette-borne' }, T.au), champAu));
   const aideDates = h('p', { class: 'aide historique-aide-dates', role: 'status', hidden: true, dataset: { role: 'historique-dates-invalides' } }, T.datesInvalides);
-  const menu = menuPeriodes({ de: criteres.du, a: criteres.au, maintenant, ecrire: (du, au) => changerPeriode(menu.choix.value, du, au) });
+  const menu = menuPeriodes({ de: criteres.du, a: criteres.au, maintenant, exclure: G.PERIODES_EXCLUES, ecrire: (du, au) => changerPeriode(menu.choix.value, du, au) });
   menu.choix.value = criteres.periode;
   menu.choix.addEventListener('change', () => {
     if (menu.choix.value !== PERSONNALISE) return;   // une période toute faite passe par `ecrire` (relit la liste)
@@ -168,15 +179,26 @@ export function creerEcranHistorique(conteneur, {
   }
 
   // ————— la lecture —————
-  async function charger(depuisLeDebut) {
+  async function charger(depuisLeDebut, { corrige = false } = {}) {
     const n = ++numero;
     enCours = true;
     erreurSuite = false;
-    if (depuisLeDebut) { entrees = []; curseur = null; fini = false; etat = 'chargement'; special = null; }
+    if (depuisLeDebut) {
+      entrees = []; curseur = null; fini = false; etat = 'chargement'; special = null;
+      if (!corrige && criteres.periode !== PERSONNALISE) { recalculerPeriode(); champDu.value = criteres.du; champAu.value = criteres.au; }   // « Actualiser » après minuit : le jour réel
+    }
     rendre();
     try {
       const r = await lire({ du: criteres.du, au: criteres.au, avant: depuisLeDebut ? null : curseur, limite: TAILLE_PAGE_HISTORIQUE });
       if (!vivant || n !== numero) return;
+      // H2 (F3) : la réponse porte le jour du SERVEUR ; si l'horloge du poste en diffère, la période toute faite est recalculée avec le jour du serveur et la liste relue UNE fois (jamais deux).
+      const jourServeur = typeof r?.aujourdhui === 'string' ? r.aujourdhui : '';
+      if (depuisLeDebut && !corrige && criteres.periode !== PERSONNALISE && jourServeur && jourServeur !== jourDuPoste && G.dateDuJour(jourServeur)) {
+        recalculerPeriode(G.dateDuJour(jourServeur));
+        champDu.value = criteres.du; champAu.value = criteres.au;
+        memoriser();
+        return charger(true, { corrige: true });
+      }
       entrees = G.fusionnerPages(depuisLeDebut ? [] : entrees, Array.isArray(r?.entrees) ? r.entrees : []);
       curseur = typeof r?.curseur === 'string' && r.curseur ? r.curseur : null;
       fini = r?.fini === true || curseur === null;
@@ -196,11 +218,13 @@ export function creerEcranHistorique(conteneur, {
     if (enDefaire) return;
     enDefaire = true;   // verrou posé AVANT la confirmation : deux clics rapprochés n'ouvrent qu'une fenêtre (relecture Opus du 17/12)
     b.disabled = true;
-    const oui = await confirmer(T.titreConfirmer, phraseDefaire(e), { libelleOk: T.defaire });
+    const oui = demanderDefaire ? await demanderDefaire(e) : await confirmer(T.titreConfirmer, phraseDefaire(e), { libelleOk: T.defaire });
     if (!oui || !vivant) { enDefaire = false; b.disabled = false; return; }
     try {
-      await defaire(e);
-      toast(T.defaitOk, { type: 'succes' });
+      if (oui !== 'fait') {   // 'fait' : le module a déjà écrit lui-même (sa fenêtre et son message) ; le gabarit relit seulement
+        await defaire(e);
+        toast(T.defaitOk, { type: 'succes' });
+      }
     } catch (err) {
       toast(refusDefaire(err), { type: 'erreur' });
     } finally {
@@ -221,6 +245,7 @@ export function creerEcranHistorique(conteneur, {
     const phrase = mots.barre
       ? [h('s', {}, mots.phrase), ' ', h('span', { class: 'historique-defait', dataset: { role: 'defait' } }, T.defait)]
       : [mots.phrase];
+    if (Array.isArray(mots.apres) && mots.apres.length) phrase.push(...mots.apres.map(neud));
     let action = null;
     if (defaire) {
       if (e.defaisable === true) {

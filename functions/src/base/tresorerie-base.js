@@ -17,6 +17,7 @@ import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISI
 import { construireCourriel, enteteRubrique, libelleLigne, montantLigne, phrasesSolde, phraseDelegation, lignesSauvegarde } from './tresorerie-courriel-contenu.js';
 import { PHRASE_ROTATION } from './tresorerie-sauvegarde-rotation.js';
 import { fabriquerClasseurTresorerie, TYPE_XLSX } from './tresorerie-excel.js';
+import { JOURS_MAX_HISTORIQUE, LIMITE_DEFAUT, LIMITE_MAX, LIGNES_MAX_HISTORIQUE, periodeValide, limiteValide, limiteEffective, curseurValide, FORME_CURSEUR_ORDRE, bornesParis } from './historique-commun.js';
 
 export const PREFIXE_TRESORERIE = 'tresorerie_';
 // La liste fermée, écrite nom par nom (un test la compare aux lectures et aux écritures).
@@ -248,8 +249,10 @@ export function etatsDefaire(rows) {
   const liste = Array.isArray(rows) ? rows : [];
   const annulees = new Set(liste.map((r) => r.annule_id).filter(Boolean));
   const dernier = liste.find((r) => !ACTIONS_SANS_EFFET_SUR_DEFAIRE.includes(r.action) && !annulees.has(r.id));
+  // H2 (constat F2 de la relecture Fable de H1) : si l'entrée n'est pas la dernière, le changement plus récent se défait-il d'ici (`dernierSeDefait`) ou non ? La bulle n'est pas la même.
+  const dernierSeDefait = dernier !== undefined && ACTIONS_DEFAISABLES.includes(dernier.action);
   const etats = new Map();
-  for (const r of liste) etats.set(r.id, { defait: annulees.has(r.id), defaisable: dernier?.id === r.id && ACTIONS_DEFAISABLES.includes(r.action) });
+  for (const r of liste) etats.set(r.id, { defait: annulees.has(r.id), defaisable: dernier?.id === r.id && ACTIONS_DEFAISABLES.includes(r.action), dernierSeDefait });
   return etats;
 }
 const collateurFr = new Intl.Collator('fr', { sensitivity: 'base' });
@@ -277,13 +280,14 @@ export function entreesDeHistorique(rows) {
 // ————— H1 (17/12/2026) : l'écran « Historique » de la Trésorerie (tout ce qui a été changé sur une période, toutes lignes confondues). Lecture seule, DEUX lectures simples :
 // (1) les entrées de la période, filtrées par jour (heure de Paris), une page à la fois (curseur = `ordre`) ; (2) TOUTES les entrées des lignes de la page, pour dire « défaisable » sur
 // tout l'historique de chaque ligne (jamais sur la seule page : une entrée d'hier peut avoir un changement plus récent aujourd'hui).
-export const HISTORIQUE_GLOBAL = Object.freeze({ limiteDefaut: 100, limiteMax: 200, joursMax: 400, lignesMax: 20_000 });
+// H2 (18/12/2026) : la période passe à 92 jours (décision 12), les règles communes vivent dans historique-commun.js (partagées avec la porte des Achats).
+export const HISTORIQUE_GLOBAL = Object.freeze({ limiteDefaut: LIMITE_DEFAUT, limiteMax: LIMITE_MAX, joursMax: JOURS_MAX_HISTORIQUE, lignesMax: LIGNES_MAX_HISTORIQUE });
 const SIGNE_HISTORIQUE = `case when h.ligne_id is null then 1 else (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) end`;
 // Relecture Opus du 17/12 : la PAGE est choisie d'abord dans la seule table de l'historique (filtre par jour, curseur, ordre, limite), PUIS les jointures (dont la vue `factures`) ne
-// portent que sur ces 201 lignes au plus. Pas d'index ajouté (aucune migration).
+// portent que sur ces 201 lignes au plus. H2 : le filtre par jour est écrit en bornes (indexable, historique-commun.js `bornesParis`) ; les index sont dans la migration 124 (le code marche sans elle).
 export const SQL_HISTORIQUE_GLOBAL = 'with page as (select h.id, h.ordre, h.action, h.qui, h.par_ou, h.quand, h.avant, h.apres, h.annule_id, h.ligne_id, h.echeance_id, h.societe_id, h.solde_id, h.repetition_id '
   + 'from public.tresorerie_historique h '
-  + 'where (h.quand at time zone \'Europe/Paris\')::date between $1::date and $2::date and ($3::bigint is null or h.ordre < $3::bigint) '
+  + `where ${bornesParis('h.quand')} and ($3::bigint is null or h.ordre < $3::bigint) `
   + 'order by h.ordre desc limit ($4::int + 1)) '
   + 'select h.id::text as id, h.ordre::text as ordre, h.action, h.qui, h.par_ou, to_char(h.quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\') as quand, '
   + 'h.avant, h.apres, h.annule_id::text as annule_id, h.ligne_id::text as ligne_id, h.echeance_id::text as echeance_id, h.societe_id::text as societe_id, h.solde_id::text as solde_id, '
@@ -298,22 +302,11 @@ export const SQL_HISTORIQUE_DES_LIGNES = 'select id::text as id, ligne_id::text 
   + `where ligne_id = any($1::uuid[]) order by ligne_id, ordre desc limit ${HISTORIQUE_GLOBAL.lignesMax + 1}`;
 
 const FORME_JOUR_HISTORIQUE = /^(\d{4})-(\d{2})-(\d{2})$/;
-/** « AAAA-MM-JJ » d'une date qui existe (jamais le 31 février) → nombre de jours depuis 1970 ; sinon null. */
-function jourHistorique(v) {
-  const m = typeof v === 'string' ? FORME_JOUR_HISTORIQUE.exec(v) : null;
-  if (!m) return null;
-  const t = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  const d = new Date(t);
-  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]) ? t / 86_400_000 : null;
-}
-/** La demande de l'écran : `du` et `au` (obligatoires, 400 jours au plus), `avant` (le numéro d'ordre de la dernière entrée reçue, en texte), `limite` (1 à 200, défaut 100). */
+/** La demande de l'écran : `du` et `au` (obligatoires, 92 jours d'écart au plus : historique-commun.js), `avant` (le numéro d'ordre de la dernière entrée reçue, en texte), `limite` (1 à 200, défaut 100). */
 export function validerHistoriqueGlobal(d) {
-  const du = jourHistorique(d.du);
-  const au = jourHistorique(d.au);
-  if (du === null || au === null || du > au || au - du > HISTORIQUE_GLOBAL.joursMax) throw new DemandeInvalide();
-  if (d.avant !== undefined && d.avant !== null && (typeof d.avant !== 'string' || !/^\d{1,18}$/.test(d.avant))) throw new DemandeInvalide();
-  if (d.limite !== undefined && (!Number.isInteger(d.limite) || d.limite < 1 || d.limite > HISTORIQUE_GLOBAL.limiteMax)) throw new DemandeInvalide();
-  return { du: d.du, au: d.au, avant: d.avant ?? null, limite: d.limite ?? HISTORIQUE_GLOBAL.limiteDefaut };
+  if (!periodeValide(d.du, d.au)) throw new DemandeInvalide();
+  if (!curseurValide(d.avant, FORME_CURSEUR_ORDRE) || !limiteValide(d.limite)) throw new DemandeInvalide();
+  return { du: d.du, au: d.au, avant: d.avant ?? null, limite: limiteEffective(d.limite) };
 }
 
 /** L'objet d'une entrée : une ligne, sinon un solde, une dépense qui revient, une société, sinon un réglage du tableau (date de départ). */
@@ -340,7 +333,7 @@ export function construireHistoriqueGlobal(lu, { limite = HISTORIQUE_GLOBAL.limi
   const entrees = rows.slice(0, limite).map((r) => {
     const ligneId = texteOuNull(r.ligne_id);
     const etat = ligneId ? (etats.get(r.id) ?? { defait: false, defaisable: false }) : { defait: false, defaisable: false };
-    const raison = etat.defaisable ? null : etat.defait ? 'deja_defait' : (!ligneId || !ACTIONS_DEFAISABLES.includes(r.action)) ? 'pas_ici' : 'plus_recent';
+    const raison = etat.defaisable ? null : etat.defait ? 'deja_defait' : (!ligneId || !ACTIONS_DEFAISABLES.includes(r.action)) ? 'pas_ici' : etat.dernierSeDefait === false ? 'plus_recent_fixe' : 'plus_recent';
     return {
       id: r.id, ordre: texteOuNull(r.ordre), quand: texteOuNull(r.quand), qui: texteOuNull(r.qui), par_ou: texteOuNull(r.par_ou), action: texteOuNull(r.action), avant: r.avant ?? null, apres: r.apres ?? null,
       ligne_id: ligneId, echeance_ouvrir: ligneId ? texteOuNull(r.echeance_ouvrir) : null, retiree: r.retiree === true, origine: texteOuNull(r.origine), societe: texteOuNull(r.societe), numero: texteOuNull(r.numero),
