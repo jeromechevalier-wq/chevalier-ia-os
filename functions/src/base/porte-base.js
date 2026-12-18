@@ -247,7 +247,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   // C5-1 (16/12/2026) : lues par lister_articles_achat, lire_article_interne_achat (base/assistant-articles.js) : les articles internes et leurs liens (jamais le mot « coefficient »
   // dans une réponse), le poids des articles (vue lente, lue en dernier), les refus en cours et la raison des suggestions de l'IA. Jamais les tables suggestions_ia_*, suggestions_refusees,
   // articles_vente_references, ni v_td_prix_lignes ou v_hausses_surcout_lignes (les achats ligne par ligne de TOUS les articles).
-  'articles_reference', 'rapprochements_articles', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons']);
+  'articles_reference', 'rapprochements_articles', 'v_td_articles_poids', 'v_refus_rapprochements', 'v_suggestions_ia_raisons',
+  // C5-3 (18/12/2026) : les 5 dernières notes d'un article interne (lire_article_interne_achat). Lecture seule : jamais d'écriture en direct (la porte ajouter_note_article_reference).
+  'notes_articles_reference']);
 // AF1 (15/12/2026, migration 100) puis AF3b (16/12/2026) : v_affectation_lignes et v_affectation_endroits sont ouvertes à l'ÉCRAN (étape « Chantiers », LECTURES_NAVIGATEUR),
 // pas encore à l'assistant (AF6 : l'assistant ne lit qu'un sous-ensemble de l'écran, règle verrouillée par base-porte.test.js). La table affectations_achats n'est jamais
 // ouverte (verrouillé par tests/achats-affectation-porte.test.js).

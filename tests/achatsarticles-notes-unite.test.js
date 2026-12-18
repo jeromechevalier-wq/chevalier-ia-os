@@ -168,9 +168,9 @@ describe('C3-1.8 les listes de la porte', () => {
     const src = lire('functions/src/base/achats-base.js');
     for (const a of ['ajouter_note_article_reference', 'changer_unite_reference']) assert.match(src, new RegExp(`${a}: Object\\.freeze\\(\\{\\n\\s+fonction: '${a}', personne: true`), a);
   });
-  test('C3-1.8 une seule table ajoutée aux lectures de l’écran (les notes), pas à l’assistant ; une seule fonction ajoutée au /rpc du navigateur (unite_reference_impact) ; aucune pour n8n', () => {
+  test('C3-1.8 une seule table ajoutée aux lectures de l’écran (les notes), ouverte à l’assistant par C5-3 ; une seule fonction ajoutée au /rpc du navigateur (unite_reference_impact) ; aucune pour n8n', () => {
     assert.ok(LECTURES_NAVIGATEUR.includes('notes_articles_reference'));
-    assert.ok(!LECTURES_ASSISTANT.includes('notes_articles_reference'), 'l’assistant : plus tard (C5)');
+    assert.ok(LECTURES_ASSISTANT.includes('notes_articles_reference'), 'l’assistant : ouverte en lecture seule par C5-3 (les 5 dernières notes)');
     assert.ok(RPC_NAVIGATEUR.includes('unite_reference_impact'));
     for (const f of ['ajouter_note_article_reference', 'changer_unite_reference']) assert.ok(!RPC_NAVIGATEUR.includes(f), `${f} : par l’action, jamais par /rpc`);
     assert.ok(RPC_INTERDITES_N8N.includes('unite_reference_impact'));

@@ -1791,5 +1791,5 @@ export function creerAssistantAchats({
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,
     noterAppelNegociation, annulerContactNegociation, // 079 (N2)
     ...lecturesArticles, // C5-1 : listerArticlesAchat, lireLignesArticleAchat, lireArticleInterneAchat
-    ...ecrituresArticles }; // C5-2 : les neuf écritures des articles (rapprocherArticlesAchat … marquerSansEquivalentAchat)
+    ...ecrituresArticles }; // C5-2 : les onze écritures des articles (rapprocherArticlesAchat … changerUniteArticleInterneAchat)
 }
