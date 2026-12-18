@@ -32,7 +32,7 @@ describe('installer.js : seulement une base d\'essai', () => {
 
   test('BI-3 le plan : espace de la base, répétition à blanc par défaut, aucun argument inconnu', () => {
     assert.deepEqual(preparerPlan(['--base', BASE, '--espace', 'demoessai']),
-      { base: BASE, espace: 'demoessai', compte: undefined, pourDeBon: false, creer: false, remiseAZero: false, couper: false, connexionFichier: undefined, voisineReelle: undefined });
+      { base: BASE, espace: 'demoessai', compte: undefined, pourDeBon: false, creer: false, remiseAZero: false, couper: false, connexionFichier: undefined, voisineReelle: undefined, etat: false });
     assert.equal(preparerPlan(['--base', BASE, '--espace', 'demoessai', '--pour-de-bon']).pourDeBon, true);
     for (const args of [
       ['--espace', 'demoessai'], ['--base', BASE], ['--base', BASE, '--espace', 'demo'], ['--base', BASE, '--espace', 'maison01'], ['--base', BASE, '--espace', 'DEMOESSAI'], ['--base', BASE, '--espace', 'demo-essai'], ['--base', BASE, '--espace', 'demoessai '], ['--base', BASE, '--espace', 'demoessai\n'],

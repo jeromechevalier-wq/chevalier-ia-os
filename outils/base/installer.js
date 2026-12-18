@@ -22,6 +22,10 @@
 //      courrier_preparer_espace(<espace>), le geste hors migration (le compte de connexion peut endosser les rôles de la porte : « with inherit false, set true »),
 //      des contrôles, et « rollback » ;
 //   2. seulement avec --pour-de-bon, et seulement si la répétition a réussi : la même séquence terminée par « commit ».
+//   SUIVI DES MIGRATIONS (décision de Jérôme du 18/12/2026) : l'installateur joue d'abord migrations/119_suivi_migrations.sql (elle crée outillage.suivi_migrations ; rejouable), puis écrit,
+//   APRÈS CHAQUE MIGRATION ET DANS LA MÊME TRANSACTION, une ligne (numéro, fichier, SHA-256 du fichier, date, installateur, commit, durée). Une migration qui échoue : aucune ligne
+//   (la transaction entière est annulée). À blanc : rien n'est écrit, le programme dit seulement ce qu'il écrirait.
+//   --etat             LECTURE SEULE (session en lecture seule) : pour chaque migration, installée / absente / modifiée depuis l'installation / inconnue. Mêmes refus de nom de base.
 //   --creer            crée la base si elle n'existe pas encore (vide ; le nom est déjà contrôlé).
 //   --remise-a-zero    SUPPRIME la base d'essai, la recrée vide et rejoue tout. Exige --pour-de-bon ET --confirmer <nom exact de la base>.
 //                      --couper-les-connexions : coupe les connexions ouvertes sur la base d'essai (sinon la suppression est refusée tant qu'il y en a).
@@ -36,6 +40,7 @@
 //
 // Utilisation :
 //   node outils/base/installer.js --base chevalier_ia_<espace>essai_db --espace <espace>essai [--compte <compte de connexion>]                 (à blanc)
+//   node outils/base/installer.js --base … --espace … --etat                                                                                (lecture seule : état du suivi des migrations)
 //   node outils/base/installer.js --base … --espace … [--compte …] --pour-de-bon [--creer]
 //   node outils/base/installer.js --base … --espace … [--compte …] --voisine-reelle <nom exact de la vraie base de l'instance> [--pour-de-bon]   (instance partagée seulement)
 //   node outils/base/installer.js --base … --espace … [--compte …] --pour-de-bon --remise-a-zero --confirmer chevalier_ia_<espace>essai_db
@@ -47,6 +52,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const suivi = require('./suivi-migrations');
 
 const ICI = __dirname;
 const RACINE_DEPOT = path.join(ICI, '..', '..');
@@ -114,7 +120,7 @@ function verifierCompte(compte) {
 /** Lit les arguments. Rend { base, espace, compte, pourDeBon, creer, remiseAZero, confirmer, couper, connexionFichier }. */
 function lireArguments(argv) {
   const avecValeur = { '--base': 'base', '--espace': 'espace', '--compte': 'compte', '--confirmer': 'confirmer', '--connexion': 'connexionFichier', '--voisine-reelle': 'voisineReelle' };
-  const sansValeur = { '--pour-de-bon': 'pourDeBon', '--creer': 'creer', '--remise-a-zero': 'remiseAZero', '--couper-les-connexions': 'couper' };
+  const sansValeur = { '--pour-de-bon': 'pourDeBon', '--creer': 'creer', '--remise-a-zero': 'remiseAZero', '--couper-les-connexions': 'couper', '--etat': 'etat' };
   const o = {};
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
@@ -126,7 +132,7 @@ function lireArguments(argv) {
       o[sansValeur[a]] = true;
     } else {
       // Un argument inconnu n'est jamais ignoré (une faute de frappe sur --pour-de-bon ne doit pas devenir autre chose en silence).
-      throw new Refus('Refus : argument inconnu. Arguments : --base, --espace, --compte, --connexion, --voisine-reelle, --pour-de-bon, --creer, --remise-a-zero, --confirmer, --couper-les-connexions.');
+      throw new Refus('Refus : argument inconnu. Arguments : --base, --espace, --compte, --connexion, --voisine-reelle, --pour-de-bon, --creer, --remise-a-zero, --confirmer, --couper-les-connexions, --etat.');
     }
   }
   return o;
@@ -149,7 +155,10 @@ function preparerPlan(argv) {
     if (o.couper) throw new Refus('Refus : --couper-les-connexions ne sert qu\'avec --remise-a-zero.');
   }
   if (o.creer && !o.pourDeBon) throw new Refus('Refus : --creer ne sert qu\'avec --pour-de-bon (une répétition à blanc ne crée rien).');
-  return { base: o.base, espace, compte, pourDeBon: !!o.pourDeBon, creer: !!o.creer, remiseAZero: !!o.remiseAZero, couper: !!o.couper, connexionFichier: o.connexionFichier, voisineReelle };
+  if (o.etat && (o.pourDeBon || o.creer || o.remiseAZero || o.couper || o.compte || o.voisineReelle)) {
+    throw new Refus('Refus : --etat est une lecture seule : il ne se combine avec aucune option qui écrit (--pour-de-bon, --creer, --remise-a-zero, --couper-les-connexions, --compte, --voisine-reelle).');
+  }
+  return { base: o.base, espace, compte, pourDeBon: !!o.pourDeBon, creer: !!o.creer, remiseAZero: !!o.remiseAZero, couper: !!o.couper, connexionFichier: o.connexionFichier, voisineReelle, etat: !!o.etat };
 }
 
 function estDansLeDepot(fichier) {
@@ -201,8 +210,18 @@ const entreApostrophes = (chemin) => `'${chemin.replace(/\\/g, '\\\\').replace(/
  * Le script joué par psql : UNE transaction. Les valeurs (espace, compte) n'y sont jamais collées : elles arrivent par des variables de psql
  * (:'espace', :'compte'), que psql met lui-même entre apostrophes. `fin` = 'rollback' (à blanc) ou 'commit'.
  */
-function ecrireScript(migrations, { avecCompte, fin, protegerAppartenances = false }) {
+function ecrireScript(migrations, { avecCompte, fin, protegerAppartenances = false, suivi: suiviOption }) {
   if (fin !== 'rollback' && fin !== 'commit') throw new Error('fin invalide');
+  // Le suivi (facultatif) : { version, empreintes: { <chemin d'une migration>: <sha256> } }. Chaque migration joue puis s'enregistre.
+  let socle;
+  if (suiviOption) {
+    socle = migrations.find((f) => path.basename(f) === suivi.FICHIER_SOCLE);
+    if (!socle) throw new Error(`le suivi des migrations demande ${suivi.FICHIER_SOCLE}`);
+    for (const f of migrations) {
+      if (!/^[0-9a-f]{64}$/.test(suiviOption.empreintes[f] || '') || !suivi.FORME_FICHIER.test(path.basename(f))) throw new Error('suivi : empreinte ou nom de migration invalide');
+    }
+    if (suiviOption.version != null && !/^[0-9a-zA-Z._+-]{1,64}$/.test(suiviOption.version)) throw new Error('suivi : version invalide');
+  }
   const l = [];
   l.push('\\set ON_ERROR_STOP 1');
   l.push('begin;');
@@ -257,7 +276,27 @@ begin
 end $$;`);
     }
   }
-  for (const f of migrations) l.push(`\\i ${entreApostrophes(f)}`);
+  if (suiviOption) {
+    // La table de suivi d'abord (elle ne dépend de rien ; rejouable) : une base ancienne ou neuve peut ainsi enregistrer chaque migration.
+    l.push(`\\i ${entreApostrophes(socle)}`);
+  }
+  for (const f of migrations) {
+    if (!suiviOption) { l.push(`\\i ${entreApostrophes(f)}`); continue; }
+    const nom = path.basename(f);
+    const numero = Number(suivi.FORME_FICHIER.exec(nom)[1]);
+    l.push('select clock_timestamp()::text as suivi_debut \\gset');
+    l.push(`\\i ${entreApostrophes(f)}`);
+    l.push(`select outillage.suivi_enregistrer(${numero}, '${nom}', '${suiviOption.empreintes[f]}', :'suivi_debut'::timestamptz, ${suiviOption.version == null ? 'null' : `'${suiviOption.version}'`});`);
+  }
+  if (suiviOption) {
+    // Preuve, dans la transaction : chaque migration de ce passage a SA ligne, avec l'empreinte de SON fichier.
+    const valeurs = migrations.map((f) => `(${Number(suivi.FORME_FICHIER.exec(path.basename(f))[1])}, '${path.basename(f)}', '${suiviOption.empreintes[f]}')`).join(', ');
+    l.push(`do $$ begin
+  if (select count(*) from outillage.suivi_migrations s where (s.numero, s.fichier, s.empreinte_sha256) in (values ${valeurs})) <> ${migrations.length} then
+    raise exception 'installer : le suivi des migrations est incomplet (une migration n''a pas sa ligne de suivi) : rien n''est fait';
+  end if;
+end $$;`);
+  }
   // Les gestes d'installation d'un espace (compte propriétaire) : 050 (registre et mode d'emploi), 055 (étiquettes de départ du Courrier).
   l.push("select public.preparer_espace(:'espace');");
   l.push("select public.courrier_preparer_espace(:'espace');");
@@ -362,7 +401,7 @@ function sansSecret(texte, motDePasse) {
   return motDePasse ? t.split(motDePasse).join('***') : t;
 }
 
-function creerPsql(psql, cx, env) {
+function creerPsql(psql, cx, env, { lectureSeule = false } = {}) {
   // Environnement PROPRE : aucune variable PG* du terminal ; le mot de passe seulement ici, jamais dans les arguments.
   const envPsql = { PATH: env.PATH || '/usr/bin:/bin', HOME: os.homedir(), TMPDIR: os.tmpdir(), LC_ALL: 'C', PGCONNECT_TIMEOUT: '15', PGAPPNAME: 'installer-base-essai' };
   if (cx.motDePasse) envPsql.PGPASSWORD = cx.motDePasse;
@@ -371,7 +410,7 @@ function creerPsql(psql, cx, env) {
   const commun = ['-X', '-q', '-w', '-v', 'ON_ERROR_STOP=1', '-h', cx.hote, '-p', cx.port, '-U', cx.utilisateur];
   // `entree` : le SQL lu par psql sur son entrée (les variables :'nom' de psql n'y sont remplacées que là ou dans un fichier, jamais avec « -c »).
   return (base, args, entree) => {
-    const r = spawnSync(psql, [...commun, '-d', base, ...args], { encoding: 'utf8', input: entree, env: { ...envPsql, PGOPTIONS: '-c client_min_messages=error' }, maxBuffer: 64 * 1024 * 1024 });
+    const r = spawnSync(psql, [...commun, '-d', base, ...args], { encoding: 'utf8', input: entree, env: { ...envPsql, PGOPTIONS: `-c client_min_messages=error${lectureSeule ? ' -c default_transaction_read_only=on' : ''}` }, maxBuffer: 64 * 1024 * 1024 });
     if (r.error) throw r.error;
     return { status: r.status, stdout: sansSecret(r.stdout, cx.motDePasse), stderr: sansSecret(r.stderr, cx.motDePasse) };
   };
@@ -379,11 +418,23 @@ function creerPsql(psql, cx, env) {
 
 /** Joue le plan. `dire` reçoit les lignes à afficher. Rend 0 (réussi) ou 1 (échec) ; les refus d'avant connexion sont levés par preparerPlan. */
 function installer(plan, cx, { env = process.env, dire = console.log } = {}) {
-  const psql = creerPsql(trouverPsql(env), cx, env);
   const migrations = fichiersSql(path.join(ICI, 'migrations'));
   if (migrations.length === 0) throw new Refus('Aucune migration trouvée.');
   // Le nom est revérifié ici : aucune fonction de ce fichier ne parle à une base sans être passée par verifierNomBase.
   verifierNomBase(plan.base);
+  if (plan.etat) {
+    // Lecture seule (session en lecture seule) : rien n'est créé, rien n'est écrit.
+    const lecture = creerPsql(trouverPsql(env), cx, env, { lectureSeule: true });
+    try {
+      const s = suivi.lireSuivi(lecture, plan.base);
+      for (const ligne of suivi.formaterEtat(plan.base, suivi.comparer(suivi.listerMigrations(), s.lignes), { tableAbsente: s.tableAbsente })) dire(ligne);
+      return 0;
+    } catch (e) { dire(`Erreur : ${e.message}`); return 1; }
+  }
+  const psql = creerPsql(trouverPsql(env), cx, env);
+  const lignesSuivi = suivi.listerMigrations();
+  const empreintes = Object.fromEntries(lignesSuivi.map((m) => [m.chemin, m.empreinte]));
+  const suiviOption = { version: suivi.versionOutil(), empreintes };
   const variables = ['-v', `base=${plan.base}`, '-v', `espace=${plan.espace}`, ...(plan.compte ? ['-v', `compte=${plan.compte}`] : [])];
   const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'installer-base-'));
   const echec = (titre, r) => { dire(`\nÉCHEC : ${titre}\n${r.stderr}${r.stdout}`.trimEnd()); return 1; };
@@ -457,12 +508,13 @@ function installer(plan, cx, { env = process.env, dire = console.log } = {}) {
 
     const jouer = (fin) => {
       const script = path.join(dossier, `${fin}.sql`);
-      fs.writeFileSync(script, ecrireScript(migrations, { avecCompte: !!plan.compte, fin, protegerAppartenances: !!plan.voisineReelle }), { mode: 0o600 });
+      fs.writeFileSync(script, ecrireScript(migrations, { avecCompte: !!plan.compte, fin, protegerAppartenances: !!plan.voisineReelle, suivi: suiviOption }), { mode: 0o600 });
       return psql(plan.base, [...variables, '-o', '/dev/null', '-f', script]);   // les résultats des « select » ne sont pas affichés ; les erreurs, si
     };
     let r = jouer('rollback');
     if (r.status !== 0) return echec(`la répétition à blanc a échoué : rien n'a été installé (transaction annulée).${plan.remiseAZero ? ' La base d\'essai est VIDE (remise à zéro faite) : corriger, puis relancer la même commande.' : ''}`, r);
     dire('  ok  répétition à blanc (une transaction, terminée par « rollback »)');
+    dire(`  ok  suivi des migrations : ${lignesSuivi.length} lignes seraient écrites dans outillage.suivi_migrations (une par migration, empreinte SHA-256 du fichier, dans la même transaction) ; à blanc : aucune n'est écrite`);
     if (!plan.pourDeBon) {
       dire('\nRépétition à blanc réussie : RIEN n\'a été écrit. Pour installer : la même commande avec --pour-de-bon.');
       return 0;
@@ -470,6 +522,7 @@ function installer(plan, cx, { env = process.env, dire = console.log } = {}) {
     r = jouer('commit');
     if (r.status !== 0) return echec(`l'installation a échoué alors que la répétition avait réussi : la transaction a dû être annulée, mais VÉRIFIER L'ÉTAT DE LA BASE avant de continuer (relancer une répétition à blanc). Si « lock timeout », relancer un peu plus tard.${plan.remiseAZero ? ' La base d\'essai est peut-être VIDE (remise à zéro faite).' : ''}`, r);
     dire('  ok  installation (une transaction, terminée par « commit »)');
+    dire(`  ok  suivi des migrations : ${lignesSuivi.length} lignes écrites (outillage.suivi_migrations)`);
     dire(`  ok  espace ${plan.espace} préparé (registre, mode d'emploi, étiquettes du Courrier)`);
     if (plan.compte) dire(`  ok  ${plan.compte} membre de ${ROLES_DU_COMPTE.join(', ')}`);
     else dire(`  à faire (compte propriétaire) : relancer avec --compte <compte de connexion> pour le rendre membre de ${ROLES_DU_COMPTE.join(', ')}`);
@@ -492,6 +545,6 @@ function principal() {
   }
 }
 
-module.exports = { verifierNomBase, verifierVoisine, verifierEspace, verifierCompte, lireArguments, preparerPlan, lireConnexion, ecrireScript, installer, Refus, FORME_BASE_ESSAI, ROLES_DU_COMPTE };
+module.exports = { trouverPsql, creerPsql, verifierNomBase, verifierVoisine, verifierEspace, verifierCompte, lireArguments, preparerPlan, lireConnexion, ecrireScript, installer, Refus, FORME_BASE_ESSAI, ROLES_DU_COMPTE };
 
 if (require.main === module) principal();

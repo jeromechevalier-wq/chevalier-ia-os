@@ -10,6 +10,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
@@ -520,6 +521,209 @@ try {
     assert.equal(installer([...COMMUN, '--voisine-reelle', 'achats', '--pour-de-bon']).status, 0);
     assert.equal(appartenances(), apres);
     sql('postgres', 'drop database achats with (force)');
+  });
+
+  // ---------------------------------------------------------------- 5b. Le SUIVI DES MIGRATIONS (migration 119, décision de Jérôme du 18/12/2026)
+  const migrationsDuDepot = fs.readdirSync(path.join(ICI, 'migrations')).filter((x) => x.endsWith('.sql')).sort();
+  const sha = (f) => createHash('sha256').update(fs.readFileSync(path.join(ICI, 'migrations', f))).digest('hex');
+  const ETAT = path.join(ICI, 'etat-migrations.js');
+  const RATTRAPAGE = path.join(ICI, 'rattrapage-suivi-migrations.js');
+  const lancerNode = (script, args, env = ENV_INSTALLER) => {
+    const x = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env });
+    sorties.push(x.stdout, x.stderr);
+    return x;
+  };
+  const jouerSur = (base) => {
+    for (const f of migrationsDuDepot) {
+      const x = psqlEn(ADMIN, base, ['-f', path.join(ICI, 'migrations', f)]);
+      if (x.status) throw new Error(`${f} : ${x.stderr}`);
+    }
+  };
+  const SUIVI = 'outillage.suivi_migrations';
+
+  verifier('I-20 l\'installation écrit UNE ligne par migration, avec l\'empreinte SHA-256 de son fichier, installateur « installateur », une date, une durée', () => {
+    const x = installer([...COMMUN, '--pour-de-bon', '--remise-a-zero', '--confirmer', BASE]);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.match(x.stdout, /suivi des migrations : \d+ lignes écrites/);
+    assert.equal(sql(BASE, `select count(*) from ${SUIVI}`), String(migrationsDuDepot.length), 'une ligne par migration');
+    const lignes = sql(BASE, `select numero || '|' || fichier || '|' || empreinte_sha256 || '|' || installateur || '|' || (installe_le is not null) || '|' || coalesce(duree_ms >= 0, false) || '|' || nb_installations from ${SUIVI} order by numero`).split('\n');
+    assert.equal(lignes.length, migrationsDuDepot.length);
+    lignes.forEach((l, i) => {
+      const f = migrationsDuDepot[i];
+      assert.equal(l, `${Number(f.slice(0, 3))}|${f}|${sha(f)}|installateur|true|true|1`, f);
+    });
+    assert.match(sql(BASE, `select version_outil from ${SUIVI} where numero = 119`), /^([0-9a-f]{7,40})?$/, 'version = commit du dépôt (ou vide hors git)');
+    // L'empreinte est stable : la même du fichier, deux fois (et la table ne porte aucune donnée métier : seulement ces colonnes).
+    assert.equal(sha(migrationsDuDepot[0]), sha(migrationsDuDepot[0]));
+    assert.equal(sql(BASE, `select string_agg(column_name, ',' order by ordinal_position) from information_schema.columns where table_schema = 'outillage' and table_name = 'suivi_migrations'`),
+      'numero,fichier,empreinte_sha256,installe_le,installateur,version_outil,duree_ms,nb_installations,rejouee_le,note,enregistre_le');
+  });
+
+  verifier('I-21 --etat (lecture seule) : tout est « installée » ; la lecture n\'écrit rien et refuse de s\'combiner avec une option qui écrit', () => {
+    const avant = sql(BASE, `select md5(string_agg(t::text, ',' order by numero)) from ${SUIVI} t`);
+    const x = installer(['--base', BASE, '--espace', ESPACE, '--etat']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.match(x.stdout, new RegExp(`Résumé : ${migrationsDuDepot.length} installée\\(s\\) \\(dont 0 par rattrapage, date inconnue\\), 0 absente\\(s\\), 0 modifiée\\(s\\), 0 inconnue\\(s\\)`));
+    assert.equal(sql(BASE, `select md5(string_agg(t::text, ',' order by numero)) from ${SUIVI} t`), avant, 'rien n\'a changé');
+    for (const plus of [['--pour-de-bon'], ['--creer'], ['--remise-a-zero'], ['--compte', COMPTE], ['--voisine-reelle', 'achats']]) {
+      assert.equal(installer([...COMMUN.slice(0, 4), '--etat', ...plus]).status, 2, plus.join(' '));
+    }
+    // Le programme autonome (vraies bases) : même résultat, même lecture seule.
+    const y = lancerNode(ETAT, ['--base', BASE, '--tout']);
+    assert.equal(y.status, 0, y.stdout + y.stderr);
+    assert.match(y.stdout, /119  installée/);
+    for (const mauvais of ['postgres', 'achats; drop table x', 'chevalier_ia_X_db', '']) assert.equal(lancerNode(ETAT, ['--base', mauvais]).status, 2, mauvais);
+    assert.equal(lancerNode(ETAT, ['--base', BASE, '--ecrire']).status, 2, 'aucune option qui écrit');
+  });
+
+  verifier('I-22 --etat détecte : installée, MODIFIÉE (empreinte changée), INCONNUE (ligne sans fichier), ABSENTE (fichier sans ligne) ; une ligne ne se supprime pas', () => {
+    // Pas de suppression, même pour le propriétaire (déclencheurs).
+    const del = psqlEn(ADMIN, BASE, ['-c', `delete from ${SUIVI} where numero = 5`]);
+    assert.notEqual(del.status, 0); assert.match(del.stderr, /ne se supprime pas/);
+    const tr = psqlEn(ADMIN, BASE, ['-c', `truncate ${SUIVI}`]);
+    assert.notEqual(tr.status, 0); assert.match(tr.stderr, /ne se supprime pas/);
+    const faux = 'a'.repeat(64);
+    sql(BASE, `update ${SUIVI} set empreinte_sha256 = '${faux}' where numero = 10`);                                       // modifiée
+    sql(BASE, `insert into ${SUIVI} (numero, fichier, empreinte_sha256, installe_le, installateur) values (998, '998_fantome.sql', '${faux}', now(), 'installateur')`);   // inconnue
+    sql(BASE, `alter table ${SUIVI} disable trigger suivi_migrations_pas_de_suppression`);
+    sql(BASE, `delete from ${SUIVI} where numero = 20`);                                                                     // absente
+    sql(BASE, `alter table ${SUIVI} enable trigger suivi_migrations_pas_de_suppression`);
+    const x = installer(['--base', BASE, '--espace', ESPACE, '--etat']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.match(x.stdout, /010  MODIFIÉE depuis l'installation/);
+    assert.match(x.stdout, /998  INCONNUE/);
+    assert.match(x.stdout, /020  ABSENTE/);
+    assert.match(x.stdout, new RegExp(`Résumé : ${migrationsDuDepot.length - 2} installée\\(s\\) \\(dont 0 par rattrapage, date inconnue\\), 1 absente\\(s\\), 1 modifiée\\(s\\), 1 inconnue\\(s\\)`));
+    assert.doesNotMatch(x.stdout, /\n  005 /, 'une migration installée sans anomalie n\'est pas listée (sans --tout)');
+  });
+
+  verifier('I-23 REJEU : nombre d\'installations +1, date du rejeu, première date gardée, une seule ligne par migration', () => {
+    const avant = sql(BASE, `select installe_le::text from ${SUIVI} where numero = 30`);
+    const x = installer([...COMMUN, '--pour-de-bon']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.equal(sql(BASE, `select installe_le::text || '|' || nb_installations || '|' || (rejouee_le is not null) from ${SUIVI} where numero = 30`), `${avant}|2|true`);
+    assert.equal(sql(BASE, `select count(*) from ${SUIVI} where numero = 30`), '1');
+    // La ligne « modifiée » de 10 a été remise à l'empreinte du fichier par le rejeu ; la ligne « absente » (20) est revenue.
+    assert.equal(sql(BASE, `select empreinte_sha256 from ${SUIVI} where numero = 10`), sha(migrationsDuDepot.find((f) => f.startsWith('010_'))));
+    assert.equal(sql(BASE, `select count(*) from ${SUIVI} where numero = 20`), '1');
+  });
+
+  verifier('I-24 DROITS : aucun droit pour porte, robot_reflets, robot_courrier, robot_lecture, indicateurs ni le compte de connexion ; le propriétaire seul écrit', () => {
+    for (const q of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture', 'indicateurs', COMPTE]) {
+      for (const p of ['select', 'insert', 'update', 'delete', 'truncate']) assert.equal(sql(BASE, `select has_table_privilege('${q}', '${SUIVI}', '${p}')`), 'f', `${q} ${p}`);
+      assert.equal(sql(BASE, `select has_schema_privilege('${q}', 'outillage', 'usage')`), 'f', `${q} usage du schéma`);
+      for (const fn of ['suivi_enregistrer(integer, text, text, timestamptz, text)', 'suivi_rattraper(integer, text, text, text)']) {
+        assert.equal(sql(BASE, `select has_function_privilege('${q}', 'outillage.${fn}', 'execute')`), 'f', `${q} ${fn}`);
+      }
+    }
+    // Pour de vrai : le rôle de la porte, une fois endossé, ne voit même pas le schéma.
+    for (const role of ['porte', 'robot_reflets', 'robot_courrier', 'robot_lecture']) {
+      const x = psqlEn(COMPTE, BASE, ['-c', `set role ${role}; select count(*) from ${SUIVI}`]);
+      assert.notEqual(x.status, 0, role); assert.match(x.stderr, /permission denied for schema outillage/, role);
+    }
+    assert.equal(sql(BASE, `select count(*) from information_schema.table_privileges where table_schema = 'outillage' and grantee <> '${ADMIN}'`), '0', 'aucun droit accordé à quiconque');
+  });
+
+  verifier('I-25 une migration qui ÉCHOUE n\'écrit aucune ligne (même transaction) ; un script réussi les écrit toutes', () => {
+    sql('postgres', 'create database chevalier_ia_cassureessai_db');
+    const tmp = path.join(racine, 'migs'); fs.mkdirSync(tmp, { recursive: true });
+    // Une « migration » de remplacement qui pose le minimum que les gestes de fin d'installation lisent (aucune vraie migration n'est jouée sur cette base).
+    fs.writeFileSync(path.join(tmp, '998_bonne.sql'), `create table public.registre_tables (x int); insert into public.registre_tables values (1);
+create table public.mode_emploi_champs (x int); insert into public.mode_emploi_champs values (1);
+create table public.courrier_etiquettes (x int); insert into public.courrier_etiquettes select generate_series(1, 3);
+create function public.preparer_espace(text) returns void language sql as 'select';
+create function public.courrier_preparer_espace(text) returns void language sql as 'select';
+`);
+    fs.writeFileSync(path.join(tmp, '999_cassee.sql'), 'select 1/0;\n');
+    const socle = path.join(ICI, 'migrations', '119_suivi_migrations.sql');
+    const jouerScript = (fichiers, fin, nom) => {
+      const empreintes = Object.fromEntries(fichiers.map((f) => [f, createHash('sha256').update(fs.readFileSync(f)).digest('hex')]));
+      const script = path.join(racine, nom);
+      fs.writeFileSync(script, ecrireScript(fichiers, { avecCompte: false, fin, suivi: { version: null, empreintes } }));
+      return psqlEn(ADMIN, 'chevalier_ia_cassureessai_db', ['-v', 'base=chevalier_ia_cassureessai_db', '-v', 'espace=cassureessai', '-f', script]);
+    };
+    // 1. La 2e migration échoue : la table n'existe même pas (tout est annulé, la table de suivi comprise).
+    let x = jouerScript([socle, path.join(tmp, '998_bonne.sql'), path.join(tmp, '999_cassee.sql')], 'commit', 'cassee.sql');
+    assert.notEqual(x.status, 0); assert.match(x.stderr, /division by zero/);
+    assert.equal(sql('chevalier_ia_cassureessai_db', "select to_regclass('outillage.suivi_migrations') is null"), 't', 'aucune ligne, aucune table');
+    // 2. Sans la cassée, avec « rollback » (à blanc) : rien n'est écrit non plus.
+    x = jouerScript([socle, path.join(tmp, '998_bonne.sql')], 'rollback', 'blanc.sql');
+    assert.equal(x.status, 0, x.stderr);
+    assert.equal(sql('chevalier_ia_cassureessai_db', "select to_regclass('outillage.suivi_migrations') is null"), 't', 'à blanc : rien d\'écrit');
+    // 3. Avec « commit » : les deux lignes (119 et 998) sont là, 119 s'est enregistrée elle-même.
+    x = jouerScript([socle, path.join(tmp, '998_bonne.sql')], 'commit', 'bonne.sql');
+    assert.equal(x.status, 0, x.stderr);
+    assert.equal(sql('chevalier_ia_cassureessai_db', `select string_agg(numero::text, ',' order by numero) from ${SUIVI}`), '119,998');
+  });
+
+  verifier('I-26 base ANCIENNE (sans la table) : --etat le dit ; l\'installateur la crée d\'abord et enregistre toutes les migrations ; à blanc : rien n\'est créé', () => {
+    const B = 'chevalier_ia_vieilleessai_db';
+    sql('postgres', `create database ${B}`);
+    for (const f of migrationsDuDepot.filter((x) => !x.startsWith('119_'))) {
+      const r = psqlEn(ADMIN, B, ['-f', path.join(ICI, 'migrations', f)]);
+      if (r.status) throw new Error(`${f} : ${r.stderr}`);
+    }
+    assert.equal(sql(B, "select to_regclass('outillage.suivi_migrations') is null"), 't');
+    const args = ['--base', B, '--espace', 'vieilleessai'];
+    let x = installer([...args, '--etat']);
+    assert.equal(x.status, 0, x.stdout + x.stderr); assert.match(x.stdout, /la table de suivi \(outillage\.suivi_migrations\) n'existe pas encore/);
+    x = installer(args);
+    assert.equal(x.status, 0, x.stdout + x.stderr); assert.match(x.stdout, /suivi des migrations : \d+ lignes seraient écrites/);
+    assert.equal(sql(B, "select to_regclass('outillage.suivi_migrations') is null"), 't', 'à blanc : la table n\'est pas créée');
+    x = installer([...args, '--pour-de-bon']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.equal(sql(B, `select count(*) from ${SUIVI}`), String(migrationsDuDepot.length));
+  });
+
+  verifier('I-27 RATTRAPAGE : lecture seule par défaut ; --ecrire n\'enregistre que les migrations dont TOUS les objets existent, sans date ; rejouable ; objet manquant = non enregistrée', () => {
+    const B = 'chevalier_ia_rattrapessai_db';
+    sql('postgres', `create database ${B}`);
+    jouerSur(B);
+    sql(B, 'drop index public.articles_fournisseur_code_fourre_tout');   // un objet de 073 disparaît : 073 ne doit PAS être enregistrée
+    const args = ['--base', B];
+    assert.equal(sql(B, `select count(*) from ${SUIVI}`), '0', 'jouée fichier par fichier : aucune ligne');
+    let x = lancerNode(RATTRAPAGE, args);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.match(x.stdout, /LECTURE SEULE : rien n'a été écrit/);
+    assert.match(x.stdout, /073  PAS enregistrée : il manque en base 1 objet\(s\)/);
+    assert.equal(sql(B, `select count(*) from ${SUIVI}`), '0', 'lecture seule : toujours aucune ligne');
+    x = lancerNode(RATTRAPAGE, [...args, '--ecrire']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.match(x.stdout, /ÉCRIT : \d+ ligne\(s\) de rattrapage/);
+    const n1 = Number(sql(B, `select count(*) from ${SUIVI}`));
+    assert.ok(n1 > 90 && n1 < migrationsDuDepot.length, `${n1} lignes`);
+    assert.equal(sql(B, `select count(*) from ${SUIVI} where installe_le is not null or installateur <> 'rattrapage' or duree_ms is not null`), '0', 'jamais de date inventée');
+    assert.equal(sql(B, `select count(*) from ${SUIVI} where numero = 73`), '0', '073 : objet manquant, non enregistrée');
+    assert.equal(sql(B, `select count(*) from ${SUIVI} where numero = 119`), '1', '119 s\'enregistre en rattrapage');
+    const empreintes = sql(B, `select numero || '|' || empreinte_sha256 from ${SUIVI} order by numero`).split('\n');
+    for (const l of empreintes) { const [num, e] = l.split('|'); assert.equal(e, sha(migrationsDuDepot.find((f) => Number(f.slice(0, 3)) === Number(num)))); }
+    // Rejouable : un deuxième passage ne change rien (même contenu, aucune ligne en plus).
+    const photo = sql(B, `select md5(string_agg(t::text, ',' order by numero)) from ${SUIVI} t`);
+    x = lancerNode(RATTRAPAGE, [...args, '--ecrire']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.equal(sql(B, `select md5(string_agg(t::text, ',' order by numero)) from ${SUIVI} t`), photo, 'deuxième passage : identique');
+    // Les migrations sans objet vérifiable ne sont pas enregistrées d'office, mais --accepter les enregistre (avec sa note).
+    const nonVerif = [...x.stdout.matchAll(/^\s+(\d{3})  PAS enregistrée : aucun objet vérifiable/gm)].map((m) => m[1]);
+    assert.ok(nonVerif.includes('007'), 'la 007 (droits) n\'est pas vérifiable');
+    assert.equal(sql(B, `select count(*) from ${SUIVI} where numero = 7`), '0');
+    x = lancerNode(RATTRAPAGE, [...args, '--accepter', '007', '--ecrire']);
+    assert.equal(x.status, 0, x.stdout + x.stderr);
+    assert.equal(sql(B, `select note from ${SUIVI} where numero = 7`), 'rattrapage : acceptée sans preuve (décision humaine)');
+    // L'état : les lignes de rattrapage sont « installées (date inconnue) », 073 est « absente ».
+    x = lancerNode(ETAT, args);
+    assert.match(x.stdout, /073  ABSENTE/);
+    assert.match(x.stdout, /dont \d+ par rattrapage, date inconnue/);
+    // Refus : mauvais nom de base, option inconnue, --accepter mal écrit.
+    for (const mauvais of [['--base', 'postgres'], [...args, '--force'], [...args, '--accepter', 'sept'], [...args, '--accepter', '7']]) assert.equal(lancerNode(RATTRAPAGE, mauvais).status, 2, mauvais.join(' '));
+  });
+
+  verifier('I-28 RATTRAPAGE sans la table (119 pas installée) : il le dit et n\'écrit rien', () => {
+    const B = 'chevalier_ia_sanstableessai_db';
+    sql('postgres', `create database ${B}`);
+    const x = lancerNode(RATTRAPAGE, ['--base', B, '--ecrire']);
+    assert.equal(x.status, 1, x.stdout + x.stderr);
+    assert.match(x.stdout, /installer d'abord la migration 119/);
+    assert.equal(sql(B, "select to_regclass('outillage.suivi_migrations') is null"), 't');
   });
 
   // ---------------------------------------------------------------- 6. Le secret

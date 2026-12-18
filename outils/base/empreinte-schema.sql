@@ -69,5 +69,21 @@ lignes(l) as (
   select format('mode_emploi_champ|%s|%s|%s|%s|%s|main=%s|archive=%s', m.objet, m.champ, m.categorie, m.modifiable, m.phrase_cadenas,
                 m.ecrit_a_la_main, m.archive_le is not null)
     from public.mode_emploi_champs m where m.espace_id = public.espace_modele()
+  union all
+  -- 119 (suivi des migrations) : la STRUCTURE du schéma « outillage » (colonnes, contraintes, déclencheurs, fonctions) et les droits des cinq rôles de l'application, qui n'en ont AUCUN. Jamais les lignes.
+  select format('outillage_colonne|%s|%s|%s|notnull=%s|defaut=%s', c.relname, a.attname, format_type(a.atttypid, a.atttypmod), a.attnotnull, pg_get_expr(d.adbin, d.adrelid))
+    from pg_attribute a join pg_class c on c.oid = a.attrelid left join pg_attrdef d on d.adrelid = a.attrelid and d.adnum = a.attnum
+   where c.relnamespace = (select oid from pg_namespace where nspname = 'outillage') and c.relkind = 'r' and a.attnum > 0 and not a.attisdropped
+  union all
+  select format('outillage_contrainte|%s|%s|%s', c.relname, k.conname, pg_get_constraintdef(k.oid))
+    from pg_constraint k join pg_class c on c.oid = k.conrelid where c.relnamespace = (select oid from pg_namespace where nspname = 'outillage')
+  union all
+  select format('outillage_declencheur|%s|%s|active=%s', c.relname, pg_get_triggerdef(g.oid), g.tgenabled)
+    from pg_trigger g join pg_class c on c.oid = g.tgrelid where c.relnamespace = (select oid from pg_namespace where nspname = 'outillage') and not g.tgisinternal
+  union all
+  select format('outillage_fonction|%s(%s)|md5=%s', p.proname, pg_get_function_identity_arguments(p.oid), md5(p.prosrc)) from pg_proc p where p.pronamespace = (select oid from pg_namespace where nspname = 'outillage')
+  union all
+  select format('outillage_droit|%s|schema=%s|table=%s', r.r, has_schema_privilege(r.r, 'outillage', 'usage'), has_table_privilege(r.r, 'outillage.suivi_migrations', 'select'))
+    from roles r where to_regclass('outillage.suivi_migrations') is not null
 )
 select l from lignes order by l collate "C";
