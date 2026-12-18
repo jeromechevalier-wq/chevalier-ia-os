@@ -2,6 +2,7 @@
 -- avec l'accord de Jérôme et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : les marques « saisie à la main » et les refus déjà écrits restent (ajout seul),
 -- ainsi que leurs tables, leur cadenas et les corrections déjà posées sur les factures (elles restent lisibles).
 --   Il retire à `porte` le droit d'appeler les fonctions de saisie et de refus, et de lire les deux vues : le serveur répond « pas encore installé ».
+--   ATTENTION : un rejeu de 007 (droits) APRÈS ce retour arrière redonne à `porte` les fonctions et les vues ; les robots restent refusés par la fonction elle-même. Après un rejeu de 007, rejouer ce script.
 -- Pour tout remettre : migrations/121_facture_a_la_main.sql (rejouable).
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$

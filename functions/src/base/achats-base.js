@@ -357,8 +357,8 @@ const DEFINITIONS = Object.freeze({
   // (pas de p_qui). Réponses en liste blanche (reponseSaisieMain).
   saisir_facture_main: Object.freeze({
     fonction: 'factures_saisir_main', personne: true, sansQui: true, rendSaisieMain: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
-    cles: Object.freeze({ fournisseur_id: 'uuid', montant_ttc: 'montant_main', date_facture: 'date', facture_id: 'uuid?', montant_ht: 'montant_main_ht?' }),
-    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_montant_ttc: d.montant_ttc, p_date_facture: d.date_facture, p_facture_id: d.facture_id ?? null, p_montant_ht: d.montant_ht ?? null }),
+    cles: Object.freeze({ fournisseur_id: 'uuid', montant_ttc: 'montant_main', date_facture: 'date', montant_ht: 'montant_main_ht?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_montant_ttc: d.montant_ttc, p_date_facture: d.date_facture, p_facture_id: null, p_montant_ht: d.montant_ht ?? null }),
   }),
   refuser_meme_facture: Object.freeze({
     fonction: 'factures_refuser_meme', personne: true, sansQui: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
@@ -637,7 +637,7 @@ const champsLibres = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Obje
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k)
     && (x === null || typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 500)));
 /** Une date AAAA-MM-JJ qui existe (le 31/02 est refusé). */
-const dateExiste = (v) => {
+export const dateExiste = (v) => {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;

@@ -13,7 +13,7 @@ import { factureDuMemeFichier } from './facture-meme-fichier.js';
 import { nomSecretLecture } from './lecture-courrier.js';
 import { limiteValide } from './lecture-limite.js';
 import { assurerCasesFacture } from './cases-arrivee.js';
-import { REFUS_SAISIE_MAIN } from './achats-base.js';
+import { REFUS_SAISIE_MAIN, dateExiste } from './achats-base.js';
 
 export const ACTION_AJOUTER_FACTURE = 'achats_ajouter_facture';
 /** 121 (A1a) : « + Facture » avec les valeurs saisies À LA MAIN et le PDF joint : le fichier est rangé comme un ajout, puis la saisie s'enregistre dans la MÊME transaction. */
@@ -127,8 +127,9 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
     const chercher = chercheur(config, ref, { contenu: octets });
 
     // 121 : avec une saisie à la main, le fichier n'est rangé que par notre code (la fiche et la saisie se font dans la même transaction) ; sinon refus clair AVANT toute écriture.
-    if (saisie && (await moteur(config, appelant)) !== 'notre_code') throw refus(409, 'main_lecture_n8n');
-    if ((await moteur(config, appelant)) !== 'notre_code') {
+    const moteurLecture = await moteur(config, appelant);
+    if (saisie && moteurLecture !== 'notre_code') throw refus(409, 'main_lecture_n8n');
+    if (moteurLecture !== 'notre_code') {
       // Ancien chemin : seul le contrôle « même fichier » est fait ici ; s'il ne peut pas l'être, l'envoi continue comme avant.
       let deja = null;
       try { deja = await acces.dansTransaction(config, appelant, true, chercher); } catch { journal({ action: 'ajout_direct', statut: 'erreur', code: 'doublon_non_verifie' }); }
@@ -185,7 +186,8 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
   /** Route /action de la porte : { action, nom, contenu (le PDF en base64) }. La porte a déjà reconnu la personne (jeton vérifié, compte autorisé). */
   async function executer(appelant, demande) {
     const debut = maintenant();
-    const noter = (statut, code) => journal({ action: ACTION_AJOUTER_FACTURE, statut, ...(code ? { code } : {}), dureeMs: maintenant() - debut });
+    const d0 = demande && typeof demande === 'object' ? demande : {};
+    const noter = (statut, code) => journal({ action: d0?.action === ACTION_AJOUTER_FACTURE_MAIN ? ACTION_AJOUTER_FACTURE_MAIN : ACTION_AJOUTER_FACTURE, statut, ...(code ? { code } : {}), dureeMs: maintenant() - debut });
     try {
       if (appelant?.voie !== 'navigateur') throw refus(403, 'voie_refusee', 'Accès à la base refusé.');
       if (appelant.aBlanc === true) throw refus(400, 'essai_a_blanc_impossible', 'Cette action ne se fait pas à blanc : elle écrit un fichier. Rien n’a été fait.');
@@ -201,8 +203,9 @@ export function creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage
         const cm = ['action', 'nom', 'contenu', 'fournisseur_id', 'montant_ttc', 'date_facture', 'montant_ht'];
         const centimes = (v) => typeof v === 'number' && Number.isFinite(v) && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
         if (typeof d.contenu !== 'string' || cles.some((k) => !cm.includes(k)) || typeof d.fournisseur_id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(d.fournisseur_id)
-          || !centimes(d.montant_ttc) || d.montant_ttc <= 0 || typeof d.date_facture !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.date_facture) || Number.isNaN(Date.parse(d.date_facture))
+          || !centimes(d.montant_ttc) || d.montant_ttc <= 0 || typeof d.date_facture !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.date_facture)
           || (d.montant_ht !== undefined && d.montant_ht !== null && (!centimes(d.montant_ht) || d.montant_ht < 0))) throw invalide();
+        if (!dateExiste(d.date_facture)) throw refus(400, 'date_invalide', REFUS_SAISIE_MAIN.date_invalide[1]);   // le 31 février : refus clair, jamais une erreur de la base
         saisie = { fournisseurId: d.fournisseur_id.toLowerCase(), montantTtc: d.montant_ttc, dateFacture: d.date_facture, montantHt: d.montant_ht ?? null };
       }
       if (d.contenu === undefined) {   // la question, sans le contenu : { action, taille, empreinte }

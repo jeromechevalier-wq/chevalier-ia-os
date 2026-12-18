@@ -153,6 +153,45 @@ begin
   end loop;
 end $$;
 -- Un rôle de robot qui hérite des droits de la porte n'écrit pas non plus : la fonction le refuse par le rôle, pas seulement par les droits.
+-- ÉTAT « APRÈS UN REJEU DE 007 » : 007 redonne à robot_reflets et indicateurs le droit d'exécuter toutes les fonctions et de lire toutes les vues. Le refus doit alors venir de la FONCTION (voie_refusee)
+-- et du cadenas (facture_main_hors_porte), pas des droits ; puis rejouer 121 reprend les droits.
+create temp table avant007 as select (select count(*) from public.factures_a_la_main) as a, (select count(*) from public.factures_meme_refus) as r, (select count(*) from public.factures_identite) as i;
+grant select on avant007 to public;
+\ir ../migrations/007_droits_et_registre.sql
+do $$
+declare r text; v_four uuid := (select fournisseur_id from ids_a);
+begin
+  perform pg_temp.devant('espace-a');
+  foreach r in array array['robot_reflets', 'indicateurs'] loop
+    perform pg_temp.egal(has_function_privilege(r, 'public.factures_saisir_main(uuid, numeric, date, uuid, numeric)', 'execute'), true, 'A1-19 après 007 : ' || r || ' a retrouvé le droit d''exécuter (le refus doit venir de la fonction)');
+    execute format('set role %I', r);
+    perform set_config('app.par_ou', 'ecran', false);
+    perform pg_temp.egal(pg_temp.detail_de(format('select public.factures_saisir_main(%L, 50, date ''2026-12-01'', null, null)', v_four)), 'voie_refusee', 'A1-19 après 007 : saisie refusée par la fonction (' || r || ')');
+    perform pg_temp.egal(pg_temp.detail_de('select public.factures_refuser_meme(gen_random_uuid(), gen_random_uuid())'), 'voie_refusee', 'A1-19 après 007 : refus de couple refusé par la fonction (' || r || ')');
+    perform set_config('app.facture_main_porte', '1', true);
+    perform pg_temp.doit_echouer(format('insert into public.factures_a_la_main (facture_id) values (%L)', (select facture_id from ids_a)), null);
+    perform set_config('app.facture_main_porte', '', true);
+    reset role;
+  end loop;
+end $$;
+do $$
+declare x record;
+begin
+  select * into x from avant007;
+  perform pg_temp.egal((select count(*) from public.factures_a_la_main), x.a, 'A1-19 après 007 : aucune saisie ajoutée');
+  perform pg_temp.egal((select count(*) from public.factures_meme_refus), x.r, 'A1-19 après 007 : aucun refus ajouté');
+  perform pg_temp.egal((select count(*) from public.factures_identite), x.i, 'A1-19 après 007 : aucune identité ajoutée');
+end $$;
+\ir ../migrations/121_facture_a_la_main.sql
+do $$
+declare r text;
+begin
+  foreach r in array array['robot_reflets', 'indicateurs', 'robot_courrier', 'robot_lecture'] loop
+    perform pg_temp.egal(has_function_privilege(r, 'public.factures_saisir_main(uuid, numeric, date, uuid, numeric)', 'execute'), false, 'A1-19 rejeu de 121 : ' || r || ' n''exécute plus la saisie');
+    perform pg_temp.egal(has_function_privilege(r, 'public.factures_refuser_meme(uuid, uuid)', 'execute'), false, 'A1-19 rejeu de 121 : ' || r || ' n''exécute plus le refus');
+    perform pg_temp.egal(has_table_privilege(r, 'public.v_factures_meme_possible', 'select'), false, 'A1-19 rejeu de 121 : ' || r || ' ne lit plus la vue');
+  end loop;
+end $$;
 set role porte;
 
 -- ------------------------------------------------------------------ A1-8 : écriture directe refusée (cadenas), ajout seul

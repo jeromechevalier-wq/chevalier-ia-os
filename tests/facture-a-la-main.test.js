@@ -82,7 +82,7 @@ describe('121 la porte : saisir une facture à la main, refuser « c\'est la mê
       { ...SAISIE, montant_ttc: '120' }, { ...SAISIE, montant_ttc: 10.123 }, { ...SAISIE, montant_ttc: 0 }, { ...SAISIE, montant_ttc: -4 }, { ...SAISIE, montant_ttc: undefined },
       { ...SAISIE, montant_ttc: Number.POSITIVE_INFINITY }, { ...SAISIE, montant_ht: '10' }, { ...SAISIE, montant_ht: -1 }, { ...SAISIE, montant_ht: 1.005 },
       { ...SAISIE, date_facture: '2026-02-30' }, { ...SAISIE, date_facture: undefined }, { ...SAISIE, date_facture: '01/12/2026' }, { ...SAISIE, fournisseur_id: 'x' },
-      { ...SAISIE, facture_id: 'x' }, { ...SAISIE, p_qui: 'x@exemple.test' }, { ...SAISIE, numero: 'F-1' },
+      { ...SAISIE, facture_id: 'x' }, { ...SAISIE, facture_id: '11111111-1111-4111-8111-111111111111' }, { ...SAISIE, p_qui: 'x@exemple.test' }, { ...SAISIE, numero: 'F-1' },
       { ...REFUS_MEME, manuelle_id: 'x' }, { ...REFUS_MEME, autre_id: undefined }, { ...REFUS_MEME, extra: 1 },
     ];
     for (const corps of mauvaises) {
@@ -197,9 +197,14 @@ describe('121 la saisie AVEC PDF : le fichier, la fiche et la saisie dans la mê
 
   test('forme refusée avant tout : sans fournisseur, TTC en texte, voie autre que l\'écran, essai à blanc, clé en trop', async () => {
     const m = monter();
-    for (const mauvais of [{ fournisseur_id: undefined }, { montant_ttc: '99.9' }, { montant_ttc: 0 }, { date_facture: '2026-13-01' }, { montant_ht: -1 }, { extra: 1 }]) {
+    for (const mauvais of [{ fournisseur_id: undefined }, { montant_ttc: '99.9' }, { montant_ttc: 0 }, { montant_ht: -1 }, { extra: 1 }]) {
       const e = await refus(m.s.executer(APPELANT, corps(mauvais)));
       assert.deepEqual([e?.statut, e?.code], [400, 'demande_invalide'], JSON.stringify(mauvais));
+    }
+    // Le 31 février existe pour Date.parse mais pas dans un calendrier : refus clair en français, jamais une erreur de la base.
+    for (const jour of ['2026-02-31', '2026-13-01']) {
+      const f31 = await refus(m.s.executer(APPELANT, corps({ date_facture: jour })));
+      assert.deepEqual([f31?.statut, f31?.code, f31?.message], [400, 'date_invalide', 'Cette date ne paraît pas juste : vérifie l’année.'], jour);
     }
     for (const voie of ['n8n', 'assistant']) assert.equal((await refus(m.s.executer({ voie, email: APPELANT.email }, corps()))).statut, 403);
     assert.equal((await refus(m.s.executer({ ...APPELANT, aBlanc: true }, corps()))).code, 'essai_a_blanc_impossible');

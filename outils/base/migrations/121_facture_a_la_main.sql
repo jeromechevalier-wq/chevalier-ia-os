@@ -176,7 +176,7 @@ begin
   end if;
 
   -- Les valeurs saisies, par les fonctions de correction (la voie est celle de l'appelant ; motif : une information du fournisseur, jamais une erreur de lecture de l'IA).
-  perform public.corriger_champ(v_id, 'fournisseur', v_nom, 'information_du_fournisseur');
+  perform public.corriger_champ(v_id, 'fournisseur', left(v_nom, 200), 'information_du_fournisseur');
   perform public.corriger_champ(v_id, 'date_facture', to_char(p_date_facture, 'YYYY-MM-DD'), 'information_du_fournisseur');
   perform public.corriger_champ(v_id, 'montant_ttc', p_montant_ttc::text, 'information_du_fournisseur');
   if p_montant_ht is not null then
@@ -203,33 +203,47 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 5. Les couples à proposer
--- Partir des quelques factures à réclamer (la vue factures est lourde), puis des seules factures du même fournisseur (trois voies par index), puis la vue factures sur ces seules lignes.
+-- Calculé UNE fois par fournisseur (pas une fois par saisie) : (1) les quelques factures à réclamer, (2) les identités de leurs fournisseurs (trois voies par index), écartées d'abord par les tables
+-- légères (un scan avec fichier, pas saisie à la main, pas d'essai), (3) seulement ensuite la vue lourde factures, sur ces seules lignes et sur le même TTC.
 create or replace view public.v_factures_meme_possible with (security_invoker = true) as
-select m.espace_id, m.facture_id as manuelle_id, a.id as autre_id, m.fournisseur_id,
-       fo.nom as fournisseur, fm.montant_ttc, fm.date_facture as date_manuelle, a.date_facture as date_autre, a.numero as numero_autre
-  from (select h.espace_id, h.facture_id, public.fournisseur_facture_ia(h.facture_id) as fournisseur_id
-          from public.factures_a_la_main h
-         where public.facture_est_a_reclamer(h.facture_id)
-           and public.statut_de_facture(h.facture_id) <> 'refusee'
-           and not exists (select 1 from public.v_factures_test t where t.facture_id = h.facture_id)) m
-  join public.fournisseurs fo on fo.espace_id = m.espace_id and fo.id = m.fournisseur_id
-  join public.factures fm on fm.id = m.facture_id and fm.montant_ttc is not null
-  cross join lateral (
-    select i.id from public.factures_identite i where i.espace_id = m.espace_id and i.fournisseur_id = m.fournisseur_id
-    union
-    select i.id from public.factures_identite i join public.etablissements_fournisseur e on e.espace_id = i.espace_id and e.id = i.etablissement_id
-     where i.espace_id = m.espace_id and e.fournisseur_id = m.fournisseur_id
-    union
-    select i.id from public.factures_identite i where i.espace_id = m.espace_id and fo.siren is not null and i.fournisseur_siren = fo.siren
-  ) c
-  join public.factures a on a.id = c.id and a.montant_ttc = fm.montant_ttc
- where c.id <> m.facture_id
-   and public.fournisseur_facture_ia(c.id) = m.fournisseur_id
-   and a.statut <> 'refusee'
-   and exists (select 1 from public.factures_scans s where s.espace_id = m.espace_id and s.facture_id = c.id and nullif(btrim(coalesce(s.fichier_path, '')), '') is not null)
-   and not exists (select 1 from public.factures_a_la_main h2 where h2.espace_id = m.espace_id and h2.facture_id = c.id)
-   and not exists (select 1 from public.v_factures_test t where t.facture_id = c.id)
-   and not exists (select 1 from public.factures_meme_refus r where r.espace_id = m.espace_id and r.manuelle_id = m.facture_id and r.autre_id = c.id);
+with m as materialized (
+  select h.espace_id, h.facture_id, public.fournisseur_facture_ia(h.facture_id) as fournisseur_id
+    from public.factures_a_la_main h
+   where public.facture_est_a_reclamer(h.facture_id)
+     and public.statut_de_facture(h.facture_id) <> 'refusee'
+     and not exists (select 1 from public.v_factures_test t where t.facture_id = h.facture_id)
+), fo as materialized (
+  select x.espace_id, x.fournisseur_id, f.siren
+    from (select distinct espace_id, fournisseur_id from m) x
+    join public.fournisseurs f on f.espace_id = x.espace_id and f.id = x.fournisseur_id
+), c as materialized (
+  select u.espace_id, u.fournisseur_id, u.id
+    from (select fo.espace_id, fo.fournisseur_id, i.id from fo join public.factures_identite i on i.espace_id = fo.espace_id and i.fournisseur_id = fo.fournisseur_id
+          union
+          select fo.espace_id, fo.fournisseur_id, i.id from fo join public.etablissements_fournisseur e on e.espace_id = fo.espace_id and e.fournisseur_id = fo.fournisseur_id
+                                                       join public.factures_identite i on i.espace_id = e.espace_id and i.etablissement_id = e.id
+          union
+          select fo.espace_id, fo.fournisseur_id, i.id from fo join public.factures_identite i on i.espace_id = fo.espace_id and fo.siren is not null and i.fournisseur_siren = fo.siren) u
+   where exists (select 1 from public.factures_scans s where s.espace_id = u.espace_id and s.facture_id = u.id and nullif(btrim(coalesce(s.fichier_path, '')), '') is not null)
+     and not exists (select 1 from public.factures_a_la_main h2 where h2.espace_id = u.espace_id and h2.facture_id = u.id)
+     and not exists (select 1 from public.v_factures_test t where t.facture_id = u.id)
+     and public.fournisseur_facture_ia(u.id) = u.fournisseur_id
+) , l as materialized (
+  -- la vue lourde factures, UNE fois, sur les seules lignes utiles (les saisies et leurs candidates) : jamais une fois par couple
+  select f.id, f.montant_ttc, f.date_facture, f.numero, f.statut
+    from public.factures f
+   where f.id in (select facture_id from m union select id from c)
+), ma as materialized (
+  select m.espace_id, m.facture_id, m.fournisseur_id, l.montant_ttc, l.date_facture from m join l on l.id = m.facture_id where l.montant_ttc is not null
+), ca as materialized (
+  select c.espace_id, c.fournisseur_id, c.id, l.montant_ttc, l.date_facture, l.numero from c join l on l.id = c.id where l.statut <> 'refusee'
+)
+select ma.espace_id, ma.facture_id as manuelle_id, ca.id as autre_id, ma.fournisseur_id,
+       fou.nom as fournisseur, ma.montant_ttc, ma.date_facture as date_manuelle, ca.date_facture as date_autre, ca.numero as numero_autre
+  from ma
+  join ca on ca.espace_id = ma.espace_id and ca.fournisseur_id = ma.fournisseur_id and ca.montant_ttc = ma.montant_ttc and ca.id <> ma.facture_id
+  join public.fournisseurs fou on fou.espace_id = ma.espace_id and fou.id = ma.fournisseur_id
+ where not exists (select 1 from public.factures_meme_refus r where r.espace_id = ma.espace_id and r.manuelle_id = ma.facture_id and r.autre_id = ca.id);
 
 -- ------------------------------------------------------------------ 6. « Non, ce sont deux factures »
 create or replace function public.factures_refuser_meme(p_manuelle_id uuid, p_autre_id uuid) returns jsonb
@@ -247,7 +261,8 @@ begin
     raise exception 'Ces deux factures ne vont pas ensemble' using errcode = 'P0001', detail = 'couple_inconnu';
   end if;
   perform set_config('app.facture_main_porte', '1', true);
-  insert into public.factures_meme_refus (manuelle_id, autre_id) values (p_manuelle_id, p_autre_id);
+  insert into public.factures_meme_refus (manuelle_id, autre_id) values (p_manuelle_id, p_autre_id)
+    on conflict (espace_id, manuelle_id, autre_id) do nothing;   -- double clic : le second passage rend « ok » aussi
   perform set_config('app.facture_main_porte', '', true);
   return jsonb_build_object('ok', true);
 end $$;
