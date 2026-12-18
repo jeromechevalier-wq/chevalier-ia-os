@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { endroitsOu, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
   libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, caseDeLaLigne, ligneDifferente, lignesDifferentes, cleGroupe, groupeOuvert,
-  etatCaseLigne, cibleReste, lireQuantite, codeDestination, remplirDerniere, partsDeDepart, ajouterPart, retirerPart, verifierPartage, partsPourLaPorte } from '../js/modules/achatsfactures/affectation-logique.js';
-import { MOTS_ETAPE, MESSAGES_AFFECTATION, MOTS_OU, phraseReste, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage, phraseTitrePartage,
+  etatCaseLigne, cibleReste, endroitsQuoi, pourcentageCategories, resteACategoriser, etatCaseQuoiFacture, etatCaseQuoiBon, etatCaseQuoiLigne, etatSousRonds, categorieFaite, lireQuantite, codeDestination, remplirDerniere, partsDeDepart, ajouterPart, retirerPart, verifierPartage, partsPourLaPorte } from '../js/modules/achatsfactures/affectation-logique.js';
+import { MOTS_ETAPE, MESSAGES_AFFECTATION, MOTS_OU, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage, phraseTitrePartage,
   phraseTotalPartage, phraseManquePartage, phraseTropPartage, phraseBandeauPartage } from '../js/modules/achatsfactures/affectation-mots.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
@@ -273,5 +273,144 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     // Une ligne sans désignation a son propre mot (jamais « ↳ une part »).
     assert.equal(MOTS_ETAPE.ligneSansNom, 'ligne sans désignation');
     assert.equal(phraseBandeauPartage(MOTS_ETAPE.ligneSansNom), 'Partage retiré · Ligne « ligne sans désignation »');
+  });
+});
+
+// AF4 (18/12/2026) : l'étape « Catégories ». Une rangée de la vue porte `categorie`, `categorie_vient_de`, `categorie_utile` ; on ne calcule jamais d'héritage.
+const rq = (o) => rang({ categorie: null, categorie_vient_de: 'rien', categorie_utile: true, ...o });
+describe('AF4 la logique de l’étape « Catégories »', () => {
+  test('AF4.1 les deux questions se séparent : « ou » et « quoi » ne se mélangent jamais ; une rangée sans question compte pour « ou » (parité avec l’ancienne lecture)', () => {
+    const e = [{ question: 'ou', niveau: 'facture', reponse: 'stock', ordre: '3' }, { question: 'quoi', niveau: 'facture', reponse: 'categorie', categorie: 'outils', ordre: '5' },
+      { question: 'quoi', niveau: 'bon', bon_numero: ' 8812 ', reponse: 'categorie', categorie: 'engins', ordre: 6 }, { niveau: 'ligne', ligne_id: 'l1', reponse: 'aucun', ordre: 2 }];
+    assert.equal(endroitsOu(e).facture.reponse, 'stock');
+    assert.deepEqual([...endroitsOu(e).lignes.keys()], ['l1']);
+    assert.equal(endroitsOu(e).bons.size, 0);
+    assert.equal(endroitsQuoi(e).facture.categorie, 'outils');
+    assert.equal(endroitsQuoi(e).facture.ordre, 5);
+    assert.equal(endroitsQuoi(e).bons.get('8812').categorie, 'engins');
+    assert.equal(endroitsQuoi(e).lignes.size, 0);
+    assert.equal(endroitsQuoi(null).facture, null);
+  });
+
+  test('AF4.2 le corps du geste « quoi » : question, catégorie, `ordre_vu` de CET endroit, jamais de chantier ; le corps « ou » ne change pas', () => {
+    assert.deepEqual(corpsAffectation({ factureId: 'f1', question: 'quoi', niveau: 'ligne', ligneId: 'l1', lignePosition: 3, reponse: 'categorie', categorie: 'materiaux', ordreVu: 7 }),
+      { facture_id: 'f1', question: 'quoi', niveau: 'ligne', reponse: 'categorie', ordre_vu: 7, ligne_id: 'l1', ligne_position: 3, categorie: 'materiaux' });
+    assert.deepEqual(corpsAffectation({ factureId: 'f1', question: 'quoi', niveau: 'bon', bonNumero: ' 8812', reponse: 'comme_au_dessus' }),
+      { facture_id: 'f1', question: 'quoi', niveau: 'bon', reponse: 'comme_au_dessus', ordre_vu: null, bon_numero: '8812' });
+    const f = corpsAffectation({ factureId: 'f1', question: 'quoi', niveau: 'facture', reponse: 'categorie', categorie: 'autres', chantierIdVu: A });
+    assert.equal('chantier_id_vu' in f, false);
+    assert.deepEqual(corpsAffectation({ factureId: 'f1', niveau: 'facture', reponse: 'stock', chantierIdVu: A }), { facture_id: 'f1', question: 'ou', niveau: 'facture', reponse: 'stock', ordre_vu: null, chantier_id_vu: A });
+  });
+
+  test('AF4.3 une ligne est faite si elle a une catégorie OU n’en a pas besoin ; une ligne dont le chantier est « à choisir » n’est pas faite sans catégorie', () => {
+    assert.equal(categorieFaite(rq({ categorie: 'outils', categorie_vient_de: 'ligne' })), true);
+    assert.equal(categorieFaite(rq({ ou: 'aucun', categorie_utile: false })), true);
+    assert.equal(categorieFaite(rq({ ou: 'a_choisir' })), false);
+    assert.equal(categorieFaite(rq({ ou: 'chantier', chantier_id: A })), false);
+  });
+
+  test('AF4.4 les cases « quoi » : à choisir, choisie ici, reprise d’au-dessus (lue dans la vue pour une ligne) ; « – ⓘ » sans catégorie utile ; sans rangée : manque', () => {
+    assert.deepEqual(etatCaseQuoiFacture(null), { categorie: null, style: 'afaire' });
+    assert.deepEqual(etatCaseQuoiFacture({ reponse: 'a_choisir' }), { categorie: null, style: 'afaire' });
+    const f = etatCaseQuoiFacture({ reponse: 'categorie', categorie: 'materiaux' });
+    assert.deepEqual(f, { categorie: 'materiaux', style: 'ici' });
+    assert.deepEqual(etatCaseQuoiBon(null, f), { categorie: 'materiaux', style: 'dessus', propre: false });
+    assert.deepEqual(etatCaseQuoiBon({ reponse: 'categorie', categorie: 'engins' }, f), { categorie: 'engins', style: 'ici', propre: true });
+    assert.equal(etatCaseQuoiBon({ reponse: 'categorie', categorie: 'engins', endroit_existe: false }, f).style, 'dessus'); // le bon n'est plus sur la facture
+    assert.equal(etatCaseQuoiBon(null, etatCaseQuoiFacture(null)).style, 'afaire');
+    assert.equal(etatCaseQuoiLigne([rq({ categorie: 'outils', categorie_vient_de: 'ligne' })]).style, 'ici');
+    assert.equal(etatCaseQuoiLigne([rq({ categorie: 'outils', categorie_vient_de: 'bon' })]).style, 'dessus');
+    assert.equal(etatCaseQuoiLigne([rq({ categorie: 'outils', categorie_vient_de: 'facture' })]).style, 'dessus');
+    assert.equal(etatCaseQuoiLigne([rq({})]).style, 'afaire');
+    assert.equal(etatCaseQuoiLigne([rq({ ou: 'aucun', categorie_utile: false })]).sans, true);
+    // Une ligne partagée entre un chantier et « Aucun chantier » (parts : utile) garde sa case.
+    assert.equal(etatCaseQuoiLigne([rq({ ou: 'chantier', categorie_utile: true }), rq({ ou: 'aucun', categorie_utile: true })]).sans, false);
+    assert.equal(etatCaseQuoiLigne([]).manque, true);
+  });
+
+  test('AF4.8 Q4 : les trois exemples (100 €, 100 €, 20 €)', () => {
+    // Exemple 1 : « Aucun chantier » ne retient pas le rond : 100 % ✓ ; Exemple 2 : un chantier « à choisir » sans catégorie : 55 %, reste 1 ; Exemple 3 : tout fait.
+    const ex1 = [rq({ ligne_id: 'a', position: 1, ou: 'chantier', chantier_id: A, categorie: 'materiaux', categorie_vient_de: 'ligne' }), rq({ ligne_id: 'b', position: 2, ou: 'a_choisir', categorie: 'locations', categorie_vient_de: 'ligne' }),
+      rq({ ligne_id: 'c', position: 3, ou: 'aucun', part_montant_ht: 20, categorie_utile: false })];
+    assert.deepEqual(pourcentageCategories(ex1), { pct: 100, complet: true });
+    assert.deepEqual(resteACategoriser(ex1), { n: 0, premiere: null });
+    const ex2 = [ex1[0], rq({ ligne_id: 'b', position: 2, ou: 'a_choisir' }), ex1[2]];
+    assert.deepEqual(pourcentageCategories(ex2), { pct: 54, complet: false }); // 120 sur 220 : arrondi en dessous (le dessin arrondit à 55 : écart connu)
+    assert.deepEqual(resteACategoriser(ex2), { n: 1, premiere: { type: 'ligne', ligneId: 'b' } });
+    const ex3 = [ex1[0], rq({ ligne_id: 'b', position: 2, ou: 'chantier', chantier_id: B, categorie: 'locations', categorie_vient_de: 'bon' }), ex1[2]];
+    assert.deepEqual(pourcentageCategories(ex3), { pct: 100, complet: true });
+  });
+
+  test('AF4.8b le rond suit la règle des chantiers : arrondi en dessous, 99 au plus, une ligne partagée compte UNE fois, une remise compte en moins, sans montant : null, facture sans ligne', () => {
+    // Une ligne partagée (deux rangées) : un seul morceau, les montants des parts s’additionnent.
+    const partagee = [rq({ ligne_id: 'a', position: 1, part_montant_ht: 30, ou: 'chantier', chantier_id: A }), rq({ ligne_id: 'a', position: 1, part_montant_ht: 70, ou: 'aucun' }), rq({ ligne_id: 'b', position: 2, part_montant_ht: 100, categorie: 'autres', categorie_vient_de: 'ligne' })];
+    assert.deepEqual(pourcentageCategories(partagee), { pct: 50, complet: false });
+    assert.equal(resteACategoriser(partagee).n, 1);
+    // 99 % au plus tant qu’il reste quelque chose.
+    const presque = [rq({ ligne_id: 'a', position: 1, part_montant_ht: 9999.99, categorie: 'autres', categorie_vient_de: 'ligne' }), rq({ ligne_id: 'b', position: 2, part_montant_ht: 0.01 })];
+    assert.equal(pourcentageCategories(presque).pct, 99);
+    // Une remise négative compte en moins : total 100 − 20 = 80 ; seule la remise est faite (−20) : le pourcentage est borné à 0.
+    const remise = [rq({ ligne_id: 'a', position: 1, part_montant_ht: 100 }), rq({ ligne_id: 'b', position: 2, part_montant_ht: -20, categorie: 'autres', categorie_vient_de: 'ligne' })];
+    assert.equal(pourcentageCategories(remise).pct, 0);
+    // Aucun montant lu : « – ⓘ » sur le rond ; le nombre de lignes à choisir reste juste.
+    const sans = [rq({ ligne_id: 'a', position: 1, part_montant_ht: null }), rq({ ligne_id: 'b', position: 2, part_montant_ht: null, categorie: 'autres', categorie_vient_de: 'ligne' })];
+    assert.deepEqual(pourcentageCategories(sans), { pct: null, complet: false });
+    assert.equal(resteACategoriser(sans).n, 1);
+    // Facture sans ligne : un seul morceau « toute la facture » ; le reste non réparti n’est pas une ligne.
+    const sansLigne = [{ rangee: 'toute_la_facture', ligne_id: null, position: null, part_montant_ht: 100, ou: 'chantier', categorie: null, categorie_vient_de: 'rien', categorie_utile: true }];
+    assert.deepEqual(resteACategoriser(sansLigne), { n: 1, premiere: { type: 'facture' } });
+    assert.deepEqual(pourcentageCategories(sansLigne), { pct: 0, complet: false });
+    const avecReste = [...partagee.slice(2), { rangee: 'reste', ligne_id: null, position: null, part_montant_ht: 50, ou: 'a_choisir', categorie: null, categorie_vient_de: 'rien', categorie_utile: true }];
+    assert.deepEqual(pourcentageCategories(avecReste), { pct: 100, complet: true });
+    assert.deepEqual(pourcentageCategories([]), { pct: null, complet: false });
+    // Même règle d’arrondi que le rond « Chantiers » sur un même jeu : 1 ligne sur 3 faite des deux côtés.
+    const jeu = [rq({ ligne_id: 'a', position: 1, part_montant_ht: 100, ou: 'chantier', chantier_id: A, categorie: 'autres', categorie_vient_de: 'ligne' }), rq({ ligne_id: 'b', position: 2, part_montant_ht: 100 }), rq({ ligne_id: 'c', position: 3, part_montant_ht: 100 })];
+    assert.equal(pourcentageCategories(jeu).pct, pourcentageChantiers(jeu).pct);
+  });
+
+  test('AF4.9 les quatre états sous les ronds ; les bons de livraison ne comptent pas ; aucune étape ouverte = étape Chantiers ; rien à dire sans ligne', () => {
+    const etat = (ouverte, chantiersFinis, categoriesFinies, vide = false) => etatSousRonds({ ouverte, chantiersFinis, categoriesFinies, vide });
+    assert.deepEqual(etat('chantiers', false, false), { etat: 'reste', etape: 'chantiers' });
+    assert.deepEqual(etat(null, false, true), { etat: 'reste', etape: 'chantiers' });
+    assert.deepEqual(etat('chantiers', true, false), { etat: 'suite', etape: 'chantiers' });
+    assert.deepEqual(etat(null, true, false), { etat: 'suite', etape: 'chantiers' });
+    assert.deepEqual(etat('categories', false, true), { etat: 'retour', etape: 'categories' });
+    assert.deepEqual(etat('categories', true, false), { etat: 'reste', etape: 'categories' });
+    assert.equal(etat('categories', true, true).etat, 'tout');
+    assert.equal(etat('chantiers', true, true).etat, 'tout');
+    assert.equal(etat('chantiers', true, true, true), null);
+  });
+
+  test('AF4.15 les huit mots viennent de la liste commune (même ordre que la base) ; les mots de l’étape Catégories sont écrits une fois', () => {
+    assert.deepEqual(CATEGORIES_AFFECTATION.map((c) => c.mot), ['Matériaux', 'Fournitures', 'Outils', 'Équipements', 'Engins', 'Locations', 'Sous-traitants', 'Autres']);
+    assert.equal(motCategorie('sous_traitants'), 'Sous-traitants');
+    assert.equal(motCategorie('inconnu'), null);
+    assert.equal(MOTS_ETAPE.sansCategorie, 'Sans catégorie : cette ligne va sur « Aucun chantier ». Elle n\'a pas de catégorie à choisir.');
+    assert.equal(MOTS_ETAPE.suiteCategories, 'Suite : Catégories →');
+    assert.equal(MOTS_ETAPE.resteChantiers, '← Reste l\'étape Chantiers');
+    assert.equal(MOTS_ETAPE.toutAffecte, 'Tout est affecté ✓');
+    assert.equal(MOTS_ETAPE.chantiersComplet, 'Chantiers 100 % ✓');
+    assert.equal(MOTS_ETAPE.categoriesComplet, 'Catégories 100 % ✓');
+    assert.equal(MOTS_ETAPE.rondCategories, '3 · Catégories');
+    assert.equal(MOTS_ETAPE.colQuoi, 'Quoi');
+    assert.equal(phraseReste(11), 'Reste : 11 lignes à choisir');
+  });
+
+  test('AF4.6 AF4.16 aucun calcul d’héritage dans les fichiers modifiés ; aucun mot en dur des catégories ; aucun prénom, aucun nom d’outil externe ni nom de client', () => {
+    const fichiers = ['js/modules/achatsfactures/affectation-etape.js', 'js/modules/achatsfactures/affectation-logique.js', 'js/modules/achatsfactures/affectation-donnees.js', 'js/modules/achatsfactures/affectation-mots.js'];
+    // Mots interdits dans l'application (nom d’un outil externe, nom de client) : écrits en morceaux pour que ce test ne les contienne pas lui-même.
+    const interdits = new RegExp([['suivi de', 'chantier'].join(' '), ['suivi', 'chantier'].join(''), ['suivi', 'chantier'].join(' '), ['sc', 'ab'].join('')].join('|'), 'i');
+    const prenoms = /\b(Jérôme|Jerome|Ingrid|Sandrine|Charles|Marie|Pierre|Jean|Sophie|Nathalie|Isabelle|Philippe|Michel|Nicolas|Laurent|Julien|Céline|Camille|Thomas|Julie|Anne|Paul|Luc|Louis|Claire|Léa|Emma)\b/;
+    for (const f of fichiers) { assert.ok(!interdits.test(lire(f)), `${f} : mot interdit`); assert.ok(!prenoms.test(lire(f)), `${f} : prénom`); }
+    for (const v of Object.values(MOTS_ETAPE)) { assert.ok(!interdits.test(v), v); assert.ok(!prenoms.test(v), v); }
+    const etape = lire('js/modules/achatsfactures/affectation-etape.js');
+    assert.ok(!/lignes_du_bon|affectation_au_dessus/.test(etape));
+    // Les huit mots ne sont écrits qu’une fois (affectation-mots.js).
+    for (const c of CATEGORIES_AFFECTATION) for (const f of fichiers.slice(0, 3)) assert.ok(!lire(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n').includes(c.mot), `${f} : « ${c.mot} » en dur`);
+    // Lecture : les trois colonnes des catégories et les deux questions.
+    const donnees = lire('js/modules/achatsfactures/affectation-donnees.js');
+    for (const col of ['categorie', 'categorie_vient_de', 'categorie_utile']) assert.ok(donnees.includes(`'${col}'`), col);
+    assert.ok(!donnees.includes("['question', 'eq', 'ou']"));
+    assert.ok(!lire('js/modules/achatsfactures/lectures-page.js').includes("['question', 'eq', 'ou']"));
   });
 });

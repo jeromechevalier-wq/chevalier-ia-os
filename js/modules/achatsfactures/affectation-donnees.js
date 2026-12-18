@@ -6,8 +6,8 @@ import { vueAbsente } from '../achatscommun/periode-base.js';
 
 export const VUE_ENDROITS = 'v_affectation_endroits';
 export const VUE_LIGNES = 'v_affectation_lignes';
-export const COLONNES_ENDROITS = ['facture_id', 'question', 'niveau', 'bon_numero', 'ligne_id', 'ligne_position', 'ordre', 'reponse', 'chantier_id', 'parts', 'origine', 'endroit_existe'];
-export const COLONNES_LIGNES_AFFECTEES = ['facture_id', 'rangee', 'ligne_id', 'position', 'montant_ht', 'quantite', 'ou', 'chantier_id', 'part_quantite', 'part_montant_ht', 'ou_vient_de', 'ou_ordre', 'partage_a_revoir'];
+export const COLONNES_ENDROITS = ['facture_id', 'question', 'niveau', 'bon_numero', 'ligne_id', 'ligne_position', 'ordre', 'reponse', 'chantier_id', 'categorie', 'parts', 'origine', 'endroit_existe'];
+export const COLONNES_LIGNES_AFFECTEES = ['facture_id', 'rangee', 'ligne_id', 'position', 'montant_ht', 'quantite', 'ou', 'chantier_id', 'part_quantite', 'part_montant_ht', 'ou_vient_de', 'ou_ordre', 'partage_a_revoir', 'categorie', 'categorie_vient_de', 'categorie_utile'];
 
 /** PERF1 · P5 : les tris des deux lectures (exportés : le plan de la page d'une facture les lit aussi). */
 export const TRI_ENDROITS = ['niveau', 'bon_numero', 'ligne_id'];
@@ -17,12 +17,12 @@ const valeur = (x) => (typeof x === 'function' ? x() : x);
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
 export function creerDonneesAffectation({ client, actions }) {
-  /** Ce qui est posé et ce que chaque ligne reçoit, pour UNE facture (question « Où » seulement). { absente: true } si la base n'a pas ces vues. */
+  /** Ce qui est posé et ce que chaque ligne reçoit, pour UNE facture (les deux questions : « Où » et « Quoi »). { absente: true } si la base n'a pas ces vues. */
   async function lireAffectation(factureId) {
     const c = valeur(client);
     try {
       const [e, l] = await Promise.all([
-        c.lire(VUE_ENDROITS, { colonnes: COLONNES_ENDROITS, filtres: [['facture_id', 'eq', factureId], ['question', 'eq', 'ou']], tri: [...TRI_ENDROITS] }),
+        c.lire(VUE_ENDROITS, { colonnes: COLONNES_ENDROITS, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_ENDROITS] }),
         c.lire(VUE_LIGNES, { colonnes: COLONNES_LIGNES_AFFECTEES, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_LIGNES_AFFECTEES] }),
       ]);
       if (e.tronque || l.tronque) throw new Error(e.message || l.message || 'lecture coupée');
