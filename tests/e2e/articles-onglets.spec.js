@@ -132,7 +132,7 @@ async function attendreListe(page) {
   await deplierTout(page); await expect(ligne(page, 'a1')).toBeVisible();
 }
 async function attendreFiche(page) {
-  await expect(page.locator(`${FICHE_AR} [data-role="conclusion"]`)).toBeVisible();
+  await expect(page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`)).toBeVisible();
 }
 /** Ouvre la fiche depuis la liste (clic sur la ligne de l'article a1, groupé). */
 async function ouvrirFiche(page) {
@@ -203,16 +203,15 @@ test('B1 (suite) avec un bandeau fixé en haut, la première ligne reste visible
   await premiereLigneVisible(page, dialogue.locator('table.tableau').first(), 'fenêtre « Article fournisseur »');
 });
 
-test('B2 la phrase de conclusion dit le moins cher (en lettre) et le trop-payé par an', async ({ page }) => {
+test('B2 plus de phrase de conclusion : le moins cher se lit dans le tableau (étiquette) et le total du surcoût dans les Repères', async ({ page }) => {
   await demarrer(page);
   await ouvrirFiche(page);
-  const c = page.locator(`${FICHE_AR} [data-role="conclusion"]`);
-  await expect(c).toContainText('est le moins cher');
-  await expect(c).toContainText(/100,00\s€\s\/\ssac/);
-  await expect(c.locator('[data-role="lettre"]').first()).toHaveText('C');
-  await expect(c).toContainText(/Au même volume, tu paies ≈ 150\s€ de trop par an chez/);
-  await expect(c.locator('[data-role="lettre"]')).toHaveCount(3); // C, puis A et B
-  await capturerHaut(page, 'B2-conclusion-ordinateur', 420);
+  const fiche = page.locator(FICHE_AR);
+  await expect(fiche.locator('[data-role="conclusion"]')).toHaveCount(0);
+  await expect(fiche).not.toContainText('est le moins cher');
+  await expect(fiche.locator('tr[data-membre="a3"] [data-role="moins-cher"]')).toHaveText('Le moins cher'); // C, 100 € le sac
+  await expect(fiche.locator('[data-role="bloc-reperes"]')).toContainText(/≈\s150\s€/); // le total du surcoût (A + B) n'est pas perdu
+  await capturerHaut(page, 'B2-comparaison-ordinateur', 420);
 });
 
 test('B3 UN seul tableau de comparaison : lettres, « Le moins cher », écart rouge dès 5 %', async ({ page }) => {
@@ -221,11 +220,11 @@ test('B3 UN seul tableau de comparaison : lettres, « Le moins cher », écart r
   await expect(page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`)).toHaveCount(1);
   const lignes = page.locator(`${FICHE_AR} [data-role="tableau-comparaison"] tbody tr[data-membre]`);
   await expect(lignes).toHaveCount(3);
-  // le moins cher en premier, puis par prix croissant (dessin B2) : C (100 €), A (105 €), B (110 €), la ligne du moins cher mise en valeur
-  await expect(lignes.nth(0)).toHaveAttribute('data-membre', 'a3');
-  await expect(lignes.nth(1)).toHaveAttribute('data-membre', 'a1');
-  await expect(lignes.nth(2)).toHaveAttribute('data-membre', 'a2');
-  await expect(lignes.nth(0)).toHaveClass(/fa-ligne-moins-cher/);
+  // trié A, B, C (SIMPLIF-FICHE, 19/12/2026) : A (105 €), B (110 €), C (100 €, le moins cher, sa ligne mise en valeur) ; plus de « moins cher en premier »
+  await expect(lignes.nth(0)).toHaveAttribute('data-membre', 'a1');
+  await expect(lignes.nth(1)).toHaveAttribute('data-membre', 'a2');
+  await expect(lignes.nth(2)).toHaveAttribute('data-membre', 'a3');
+  await expect(lignes.nth(2)).toHaveClass(/fa-ligne-moins-cher/);
   await expect(page.locator(`${FICHE_AR} .fa-ligne-moins-cher`)).toHaveCount(1);
   // les lettres restent celles de la dépense : A = 630 € (a1), B = 330 € (a2), C = 100 € (a3)
   await expect(page.locator(`${FICHE_AR} tr[data-membre="a1"]`)).toHaveAttribute('data-lettre', 'A');
@@ -245,7 +244,7 @@ test('B3 UN seul tableau de comparaison : lettres, « Le moins cher », écart r
   await capture(page, 'B3-comparaison-ordinateur', { clip: { x: 0, y: 0, width: 1280, height: 640 } });
 });
 
-test('B4 la quantité est à côté de « Acheté 12 mois » ; le surcoût de l’article est dans le Résumé', async ({ page }) => {
+test('B4 la quantité est à côté de « Acheté 12 mois » ; le surcoût de l’article est dans les Repères', async ({ page }) => {
   await demarrer(page);
   await ouvrirFiche(page);
   const fiche = page.locator(FICHE_AR);
@@ -254,7 +253,7 @@ test('B4 la quantité est à côté de « Acheté 12 mois » ; le surcoût de l�
   const texte = await fiche.innerText();
   expect(texte).toMatch(/Acheté[^\n]*\n?[^\n]*1\s?060\s€\s·\s10 sac/); // 630 + 330 + 100 €, à côté de la quantité
   expect(texte).toMatch(/Surcoût sur un an/);
-  // les DEUX montants comme la fenêtre « Groupe » : au dernier prix (100 + 50) et au prix moyen (90 + 40), la ligne « Calcul : … », « Voir les achats → »
+  // les DEUX montants comme la fenêtre « Groupe » : au dernier prix (100 + 50) et au prix moyen (90 + 40), la ligne « Calcul : … », « Voir le calcul → »
   const deux = fiche.locator('[data-role="deux-montants"]');
   await expect(deux.locator('[data-role="puce-dernier"]')).toContainText(/au dernier prix : ≈\s150\s€/);
   await expect(deux.locator('[data-role="puce-moyen"]')).toContainText(/au prix moyen sur 9 mois : ≈\s130\s€/);
@@ -267,8 +266,8 @@ test('B4 la quantité est à côté de « Acheté 12 mois » ; le surcoût de l�
   await fiche.locator('[data-role="deux-montants"] [data-role="voir-calcul"] summary').click();
   await expect(fiche.locator('[data-role="phrase-grise"]')).toBeVisible();
   await fiche.locator('[data-role="deux-montants"] [data-role="voir-calcul"] summary').click();
-  expect(texte).toMatch(/Article interne · 3/);
-  const resume = fiche.locator('[data-role="fiche-bloc-resume"]');
+  await expect(fiche.locator('[data-role="fiche-bloc-resume"]')).toHaveCount(0); // « Résumé et détails » est supprimé
+  const resume = fiche.locator('[data-role="bloc-reperes"]');
   await resume.scrollIntoViewIfNeeded();
   await resume.screenshot({ path: `${DOSSIER}B4-quantite-surcout-ordinateur.png`, animations: 'disabled' });
 });
@@ -489,12 +488,12 @@ test('M3 l’onglet d’un article allume « Articles » au menu', async ({ page
   await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
 });
 
-test('N33 fiche de l’article : le Résumé et le tableau de comparaison disent « Surcoût sur un an »', async ({ page }) => {
+test('N33 fiche de l’article : les Repères et le tableau de comparaison disent « Surcoût sur un an »', async ({ page }) => {
   await demarrer(page);
   await ouvrirFiche(page);
   const fiche = page.locator(FICHE_AR);
   await expect(fiche.locator('[data-role="tableau-comparaison"] thead th').last()).toHaveText('Surcoût sur un an');
-  await expect(fiche.locator('[data-role="fiche-bloc-resume"]')).toContainText('Surcoût sur un an');
+  await expect(fiche.locator('[data-role="bloc-reperes"]')).toContainText('Surcoût sur un an');
   await expect(fiche).not.toContainText(/Surcoût \/ an|Surcoût par an|En trop/);
   await capture(page, '../vue-negociations/N33-surcout-fiche-article', { clip: { x: 0, y: 0, width: 1280, height: 720 } });
 });

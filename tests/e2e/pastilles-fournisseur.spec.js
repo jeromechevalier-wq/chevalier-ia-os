@@ -127,7 +127,7 @@ async function demarrer(page, { ancienne = false, route = 'achatsarticles/liste'
 }
 
 async function attendreListe(page) { await deplierTout(page); await expect(ligne(page, 'a1')).toBeVisible(); }
-async function attendreFiche(page) { await expect(page.locator(`${FICHE_AR} [data-role="conclusion"]`)).toBeVisible(); }
+async function attendreFiche(page) { await expect(page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`)).toBeVisible(); }
 /** Ouvre la fiche depuis la liste (clic sur la ligne de l'article a1, groupé). */
 async function ouvrirFiche(page) {
   await attendreListe(page);
@@ -302,7 +302,7 @@ test('P13 (suite) le ⓘ d’un « +N » est un bouton : un clic dessus n’ouvr
   });
   await page.locator('tr[data-membre="a1"] [data-role="etat-plus-groupe"] button.bouton-info').click();
   await expect(page.locator(LU_AR)).toHaveCount(0);
-  await expect(page.locator(`${FICHE_AR} [data-role="conclusion"]`)).toBeVisible();
+  await expect(page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`)).toBeVisible();
 });
 
 test('P12 la fiche d’un article sans achats, introuvable ou sans accès reste comme avant (aucune lecture d’état)', async ({ page }) => {
