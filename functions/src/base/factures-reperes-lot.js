@@ -1,0 +1,598 @@
+// TEMPORAIRE : à retirer une fois le rattrapage joué dans les deux espaces à base (voir .github/A-FAIRE.md et docs/outils-reglages.md).
+// Module Achats (factures), PR 12d-1 (migration 130) : le RATTRAPAGE EN LOT des repères de surlignage des anciennes factures, avec un essai sur dix factures puis la suite. Écran seulement, titulaire seul.
+// QUATRE actions d'un seul service (préfixe `achats_reperes_lot_`) : `etat` (lecture), `preparer` (recense les fichiers par le code seul), `traiter` (UN passage par appel), `annuler_essai` (retour arrière exact de l'essai).
+// Le code d'abord : un PDF texte ou un Factur-X se range par le code seul (briques de la 12c : `repererFacture`, `noterReperesFacture`), gratuit. SEUL un PDF scanné peut appeler l'IA (`lecture-factures/reperes-ia.js`) :
+// jamais un PDF texte (re-trié avant l'envoi), jamais une photo (JPG, PNG : `image_non_lue`), jamais un montant ni une quantité dans la consigne. Un appel payant n'a lieu qu'après une RÉSERVATION (issue `en_cours`,
+// `tentatives` + 1, `appel_le`) ; au plus deux appels payants par facture, pour toujours. Le plafond du jour et le coût se comptent dans la table des passages, JAMAIS en relisant `couts_ia` (aucun droit de lecture n'est ajouté).
+// Le rattrapage ne modifie jamais une facture, une ligne, un scan ni un montant : il range des repères (par la fonction de la 127) et ses propres passages. Il ne dépend d'aucune donnée de client.
+// Le journal du serveur ne reçoit que { evenement, action, statut, code, dureeMs } : jamais un nom de fichier, de fournisseur, un numéro, un montant. Les réponses portent des nombres, des identifiants, des mots d'état
+// et, pour la liste de l'essai seulement, le numéro et la date de chaque facture (valeurs lues en base). Titulaire = `comptes_jerome_seul` (jamais COMPTES_BASE) ; fiche illisible = refus.
+import { createHash, randomUUID } from 'node:crypto';
+import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE } from './porte-base.js';
+import { ErreurPorte } from './porte-requetes.js';
+import { ErreurConnexionBase } from './cloudsql.js';
+import { emailDans } from '../securite/reglages-maison.js';
+import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
+import { SQL_LIGNES_POUR_REPERES, noterReperesFacture } from './factures-reperes.js';
+import { repererFacture } from './lecture-factures/reperes.js';
+import { trierFormat, FORMATS } from './lecture-factures/format.js';
+import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
+import { lireCadresParIA, LIGNES_IA_MAX, DELAI_IA_REPERES_MS } from './lecture-factures/reperes-ia.js';
+import { PAGES_LECTURE_MAX } from './lecture-factures/pdf.js';
+import { nomSecretLecture } from './lecture-courrier.js';
+import { LECTURES_IA_PAR_JOUR, limiteValide } from './lecture-limite.js';
+import { nomPourNommer } from '../securite/nom-espace.js';
+
+export const PREFIXE_REPERES_LOT = 'achats_reperes_lot_';
+export const ACTIONS_REPERES_LOT = Object.freeze(['achats_reperes_lot_etat', 'achats_reperes_lot_preparer', 'achats_reperes_lot_traiter', 'achats_reperes_lot_annuler_essai']);
+export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
+export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide.';
+export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
+export const MESSAGE_SOUCI = 'La base a un souci, réessaie dans un instant.';
+export const MESSAGE_NON_INSTALLEE = 'Le rattrapage n\'est pas installé dans cet espace.';
+export const MESSAGE_MOTEUR_N8N = 'La lecture des factures de cet espace n\'est pas encore faite par notre code : le rattrapage attend.';
+export const MESSAGE_PLAFOND_COUT = 'Le coût réel dépasse deux fois l\'estimation : j\'ai arrêté. Rien n\'est perdu.';
+export const MESSAGE_COUT_IMPOSSIBLE = 'Le coût ne peut pas être noté dans cet espace : je n\'appelle pas l\'IA.';
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const CLES = Object.freeze({
+  achats_reperes_lot_etat: ['action'],
+  achats_reperes_lot_preparer: ['action', 'etape', 'lot_id'],
+  achats_reperes_lot_traiter: ['action', 'lot_id', 'confirme'],
+  achats_reperes_lot_annuler_essai: ['action', 'lot_id'],
+});
+export const ESSAI_TAILLE = 10;
+export const ESSAI_VUES_MAX = 60;
+export const PAQUET_RECENSEMENT = 25;
+export const ESSAI_SCANS_MAX = 2;
+export const ESSAI_FACTURX_MAX = 2;
+export const DELAI_EN_COURS_MS = 4 * 60 * 1000;
+export const COUT_ESPACE_MAX_CENTIMES = 100;          // garde-fou : jamais plus de 1 € d'IA pour un espace
+export const NON_RETROUVES_MAX = 0.1;                 // garde-fou : plus de 10 % de repères non retrouvés sur un lot
+export const NON_RETROUVES_MIN_PASSAGES = 5;          // (sous cinq factures mesurées, un pourcentage ne veut rien dire)
+export const SCANS_SANS_COUT_MAX = 2;                 // suite sans coût connu : au plus deux scans pour l'apprendre
+export const MESSAGE_COUT_ESPACE = 'Arrêté : le coût de l\'IA dépasserait 1 € pour cet espace. Je ne reprends rien tout seul. Rien n\'est perdu.';
+export const MESSAGE_NON_RETROUVES = 'Arrêté : plus de 10 % des repères n\'ont pas été retrouvés sur ce lot. Je ne reprends rien tout seul. Rien n\'est perdu.';
+const FINALES = Object.freeze(['trouves', 'aucun_cadre', 'ia_sans_cadre', 'sans_pdf', 'illisible', 'image_non_lue', 'abandon']);
+const LISTE_FINALES_SQL = FINALES.map((f) => `'${f}'`).join(', ');
+
+// ————— Les requêtes (valeurs toujours en paramètres) —————
+const SQL_INSTALLE = "select to_regclass('public.factures_reperes_passages') is not null as installe";
+/** Une facture RATTRAPABLE : un fichier, une ligne lue active (pas ajoutée à la main), aucun repère actif, aucun passage final. Refusée, archivée ou décidée : comme les autres. */
+export const SQL_RATTRAPABLES = 'select f.id, f.date_facture from public.factures f where f.fichier_path is not null '
+  + 'and exists (select 1 from public.lignes_facture_detail d where d.facture_id = f.id and not d.ajoutee_a_la_main) '
+  + 'and not exists (select 1 from public.factures_reperes r where r.facture_id = f.id and r.archive_le is null) '
+  + `and not exists (select 1 from public.factures_reperes_passages p where p.facture_id = f.id and p.issue in (${LISTE_FINALES_SQL}))`;
+const SQL = Object.freeze({
+  installe: SQL_INSTALLE,
+  nb_rattrapables: `select count(*)::int as n from (${SQL_RATTRAPABLES}) x`,
+  lot_suite: "select lot from public.factures_reperes_passages where etape = 'suite' and issue not in ('annule', 'recense') order by cree_le desc, id desc limit 1",
+  lot_suite_ouvert: "select lot from public.factures_reperes_passages where etape = 'suite' and issue <> 'annule' and lot_confirme_le is null order by cree_le desc, id desc limit 1",
+  lot_essai_choisi: "select lot from public.factures_reperes_passages where etape = 'essai' and issue not in ('annule', 'recense') order by cree_le desc, id desc limit 1",
+  lot_essai_ouvert: "select lot from public.factures_reperes_passages where etape = 'essai' and issue <> 'annule' order by cree_le desc, id desc limit 1",
+  lot_etape: 'select etape from public.factures_reperes_passages where lot = $1::uuid limit 1',
+  lot_nb_lignes: "select count(*)::int as n, count(*) filter (where issue <> 'recense')::int as choisies from public.factures_reperes_passages where lot = $1::uuid and issue <> 'annule'",
+  avec_reperes: 'select count(distinct facture_id)::int as n from public.factures_reperes where archive_le is null',
+  sans_cadre: "select count(*)::int as n from public.factures_reperes_passages where issue in ('aucun_cadre', 'ia_sans_cadre')",
+  images_suite: "select count(*)::int as n from public.factures_reperes_passages where lot = $1::uuid and issue <> 'annule' and genre in ('image', 'pdf_scanne')",
+  utilises_aujourdhui: "select count(*)::int as n from public.factures_reperes_passages where appel_le >= date_trunc('day', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris'",
+  cout_connu: 'select coalesce(sum(cout_eur), 0)::float8 as total, avg(cout_eur)::float8 as moyenne from public.factures_reperes_passages where cout_eur is not null',
+  essai_factures: 'select p.facture_id, f.numero, f.date_facture::text as date, p.genre, p.issue, p.nb_reperes, p.cout_eur::float8 as cout_eur from public.factures_reperes_passages p '
+    + "join public.factures f on f.id = p.facture_id where p.lot = $1::uuid and p.issue not in ('recense', 'annule') order by f.date_facture desc nulls last, p.facture_id",
+  candidates: `select x.id from (${SQL_RATTRAPABLES}) x where not exists (select 1 from public.factures_reperes_passages q where q.lot = $1::uuid and q.facture_id = x.id and q.issue <> 'annule') `
+    + 'order by x.date_facture desc nulls last, x.id limit $2::int',
+  restant: `select count(*)::int as n from (${SQL_RATTRAPABLES}) x where not exists (select 1 from public.factures_reperes_passages q where q.lot = $1::uuid and q.facture_id = x.id and q.issue <> 'annule')`,
+  genres_connus: 'select distinct on (facture_id) facture_id, genre from public.factures_reperes_passages where facture_id = any($1::uuid[]) order by facture_id, cree_le desc, id desc',
+  noter: 'select public.factures_passages_noter($1::uuid, $2::text, $3::jsonb) as r',
+  recensees: 'select p.id, p.facture_id, p.genre from public.factures_reperes_passages p join public.factures f on f.id = p.facture_id '
+    + "where p.lot = $1::uuid and p.issue = 'recense' order by f.date_facture desc nulls last, p.facture_id",
+  choisir: "update public.factures_reperes_passages set issue = 'prevu' where id = any($1::uuid[]) and issue = 'recense'",
+  tout_prevoir: "update public.factures_reperes_passages set issue = 'prevu' where lot = $1::uuid and issue = 'recense'",
+  plan_lot: "select genre, count(*)::int as n, count(*) filter (where genre = 'pdf_scanne' and tentatives < 2)::int as appels from public.factures_reperes_passages where lot = $1::uuid and issue not in ('annule', 'recense') group by genre",
+  plan_fige: "select plan_appels, plan_estimation_centimes, lot_confirme_le from public.factures_reperes_passages where lot = $1::uuid and issue <> 'annule' and lot_confirme_le is not null limit 1",
+  figer: "update public.factures_reperes_passages set plan_appels = $2::int, plan_estimation_centimes = $3::int, lot_confirme_le = now() where lot = $1::uuid and issue <> 'annule' and lot_confirme_le is null",
+  progression: "select count(*) filter (where issue <> 'annule' and issue <> 'recense')::int as total, count(*) filter (where issue in (" + LISTE_FINALES_SQL + "))::int as faits, "
+    + "count(*) filter (where issue in ('prevu', 'en_cours', 'erreur', 'plafond'))::int as reste, count(*) filter (where issue in ('prevu', 'plafond', 'en_cours'))::int as avant_erreurs, "
+    + "coalesce(sum(cout_eur), 0)::float8 as cout, count(*) filter (where appel_ia)::int as appels_faits from public.factures_reperes_passages where lot = $1::uuid",
+  prochain: "select id, facture_id, genre, issue, tentatives, appel_le from public.factures_reperes_passages where lot = $1::uuid and genre <> all($2::text[]) "
+    + "and (issue in ('prevu', 'erreur', 'plafond') or (issue = 'en_cours' and appel_le < now() - interval '4 minutes')) "
+    + "order by case issue when 'prevu' then 0 when 'plafond' then 1 else 2 end, cree_le, id limit 1",
+  en_cours_recent: "select count(*)::int as n from public.factures_reperes_passages where lot = $1::uuid and issue = 'en_cours' and appel_le >= now() - interval '4 minutes'",
+  finaliser_direct: 'update public.factures_reperes_passages set issue = $2::text, traite_le = now() where id = $1::uuid',
+  plafonner_scans: "update public.factures_reperes_passages set issue = 'plafond' where lot = $1::uuid and genre = 'pdf_scanne' and issue = 'prevu'",
+  prendre: 'select id, issue, tentatives, appel_le from public.factures_reperes_passages where id = $1::uuid for update skip locked',
+  reserver: "update public.factures_reperes_passages set issue = 'en_cours', tentatives = tentatives + 1, appel_ia = true, appel_le = now() where id = $1::uuid",
+  abandonner: "update public.factures_reperes_passages set issue = 'abandon', traite_le = now() where id = $1::uuid",
+  relire: 'select issue, cout_eur from public.factures_reperes_passages where id = $1::uuid for update',
+  verrou: "select pg_advisory_xact_lock(hashtextextended('factures_reperes:' || $1::text, 0))",
+  actifs: 'select count(*)::int as n from public.factures_reperes where facture_id = $1::uuid and archive_le is null',
+  ids_actifs: 'select id from public.factures_reperes where facture_id = $1::uuid and archive_le is null order by id',
+  clore: 'update public.factures_reperes_passages set issue = $2::text, nb_lignes = $3::int, nb_reperes = $4::int, reperes_ids = $5::uuid[], cout_eur = case when $6::numeric is null then cout_eur else coalesce(cout_eur, 0) + $6::numeric end, traite_le = now() where id = $1::uuid',
+  seul_cout: 'update public.factures_reperes_passages set cout_eur = coalesce(cout_eur, 0) + $2::numeric where id = $1::uuid',
+  erreur: "update public.factures_reperes_passages set issue = $2::text, traite_le = case when $2::text = 'abandon' then now() else traite_le end where id = $1::uuid and issue in ('en_cours', 'prevu', 'erreur', 'plafond')",
+  annuler: 'select public.factures_passages_annuler_essai($1::uuid) as r',
+  suite_non_annulee: "select 1 as n from public.factures_reperes_passages where etape = 'suite' and issue <> 'annule' limit 1",
+  suite_demarree: "select 1 as n from public.factures_reperes_passages where etape = 'suite' and issue <> 'annule' and lot_confirme_le is not null limit 1",
+  autre_lot: "select lot from public.factures_reperes_passages where etape = $1::text and lot <> $2::uuid and issue <> 'annule' limit 1",
+  autres_passages: "select (count(*) filter (where issue in (" + LISTE_FINALES_SQL + ") or (issue = 'en_cours' and appel_le >= now() - interval '4 minutes')))::int as bloque, "
+    + "coalesce(sum(tentatives) filter (where issue <> 'annule'), 0)::int as tentatives from public.factures_reperes_passages where facture_id = $1::uuid and id <> $2::uuid and lot <> $3::uuid",
+  non_retrouves: "select count(*)::int as n, coalesce(sum(nb_lignes), 0)::int as lignes, coalesce(sum(nb_reperes), 0)::int as reperes from public.factures_reperes_passages "
+    + "where lot = $1::uuid and nb_lignes > 0 and ((issue = 'trouves' and nb_reperes > 0) or issue in ('aucun_cadre', 'ia_sans_cadre'))",
+  erreur_gratuit: "update public.factures_reperes_passages set issue = case when tentatives >= 1 then 'abandon' else 'erreur' end, tentatives = tentatives + 1, "
+    + "traite_le = case when tentatives >= 1 then now() else traite_le end where id = $1::uuid and issue in ('en_cours', 'prevu', 'erreur', 'plafond') and tentatives < 2 returning issue",
+  cout_possible: 'select 1 as ok',
+  cout_ia: "insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) "
+    + "values (null, null, $1, 'reperes-factures', 'cadres', 'manuel', $2, $3, $4, $5, $6, $7, $8, $9, 'openrouter', $10)",
+});
+export const SQL_REPERES_LOT = SQL;
+
+const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const empreinteLignes = (lignes) => JSON.stringify(lignes.map((l) => [l.position, l.reference_fournisseur ?? null, l.designation ?? null, l.quantite ?? null, l.montant_ht ?? null, l.ajoutee_a_la_main === true]));
+const nombre = (v) => (v === null || v === undefined ? null : Number(v));
+
+/** Le plan d'un lot : { appels, estimation_centimes (null = inconnue), par_genre }. Estimation = appels × coût moyen réel (des passages), arrondie au centime supérieur ; aucun appel prévu : 0. */
+export function calculerPlan(lignesGenre, moyenneEur) {
+  const par_genre = {};
+  let appels = 0;
+  for (const g of lignesGenre) { par_genre[g.genre] = (par_genre[g.genre] ?? 0) + Number(g.n); appels += Number(g.appels ?? 0); }
+  let estimation_centimes = null;
+  if (appels === 0) estimation_centimes = 0;
+  else if (typeof moyenneEur === 'number' && Number.isFinite(moyenneEur) && moyenneEur >= 0) estimation_centimes = Math.ceil(appels * moyenneEur * 100 - 1e-9);
+  return { appels, estimation_centimes, par_genre };
+}
+/** Le jeton du plan : l'empreinte du lot, des appels et de l'estimation. Il ne change pas au fil des coûts une fois le plan figé. */
+export const jetonDuPlan = (lot, appels, estimationCentimes) => createHash('sha256').update(`${lot}|${appels}|${estimationCentimes ?? 'inconnue'}`).digest('hex').slice(0, 32);
+
+/**
+ * Le choix des dix factures de l'essai (règle écrite, déterministe). `vues` : [{ id, genre }] dans l'ordre (la plus récente d'abord). Jusqu'à 2 scans (au plus `scansMax`), jusqu'à 2 Factur-X,
+ * le reste en PDF texte jusqu'à 10 ; si un genre manque, les places vont au genre suivant (Factur-X en plus, puis PDF texte). Image, sans PDF, illisible : jamais choisis. L'ordre rendu est celui de `vues`.
+ */
+export function choisirEssai(vues, { scansMax = ESSAI_SCANS_MAX, taille = ESSAI_TAILLE } = {}) {
+  const gardes = new Set();
+  const prendre = (genre, max) => { let n = 0; for (const v of vues) { if (gardes.size >= taille || n >= max) break; if (v.genre === genre && !gardes.has(v.id)) { gardes.add(v.id); n += 1; } } };
+  prendre('pdf_scanne', Math.max(0, Math.min(ESSAI_SCANS_MAX, scansMax)));
+  prendre('facturx', ESSAI_FACTURX_MAX);
+  prendre('pdf_texte', taille);
+  prendre('facturx', taille);
+  return vues.filter((v) => gardes.has(v.id)).map((v) => v.id);
+}
+
+/** Le genre d'un fichier lu : { genre, pages, tri }. `octets` null : `sans_pdf`. */
+export async function genreDuFichier(octets) {
+  if (!octets || !octets.length) return { genre: 'sans_pdf', tri: null };
+  let tri;
+  try { tri = await trierFormat({ octets, positions: true }); } catch { return { genre: 'illisible', tri: null }; }
+  if (tri.format === FORMATS.FACTURX) return { genre: 'facturx', tri };
+  if (tri.format === FORMATS.PDF_TEXTE) return tri.pages > PAGES_LECTURE_MAX ? { genre: 'illisible', tri } : { genre: 'pdf_texte', tri };
+  if (tri.format === FORMATS.PDF_SCANNE) return tri.pages > PAGES_LECTURE_MAX ? { genre: 'illisible', tri } : { genre: 'pdf_scanne', tri };
+  if (tri.format === FORMATS.NON_LU_V1 && String(tri.raison).startsWith('image')) return { genre: 'image', tri };
+  return { genre: 'illisible', tri };
+}
+
+/**
+ * Fabrique le service. Tout est injecté : lireConfiguration, ouvrirConnexion, stockage ({ lire }), comptesTitulaires (fonction asynchrone : `comptes_jerome_seul`), lireSecret (clé OpenRouter), lireLimiteJour,
+ * fetchImpl (pour les essais : jamais le vrai service), maintenant, journal. Rend `{ prefixe, ecranSeulement: true, executer(appelant, demande), actions }`.
+ */
+export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stockage, comptesTitulaires, lireSecret = async () => '', lireLimiteJour = async () => undefined, fetchImpl = globalThis.fetch, maintenant = Date.now, journal = () => {} }) {
+  const acces = creerAccesBase({ ouvrirConnexion, maintenant });
+
+  async function executer(appelant, demande) {
+    const debut = maintenant();
+    const action = typeof demande?.action === 'string' ? demande.action : 'inconnue';
+    const noter = (statut, code) => journal({ evenement: 'reperes_lot', action: ACTIONS_REPERES_LOT.includes(action) ? action : 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
+    const refuser = (e) => { noter(e.statut >= 500 ? 'erreur' : 'refus', e.code); throw e; };
+    // 1. Voie, personne, titulaire, demande : AVANT la configuration et la base.
+    if (appelant?.voie !== 'navigateur') refuser(new ErreurPorte(403, 'voie_refusee', MESSAGE_ACCES_REFUSE));
+    const qui = typeof appelant.email === 'string' ? appelant.email.trim().toLowerCase() : '';
+    if (!qui.includes('@')) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
+    if (!(await emailDans(comptesTitulaires, qui, 'minuscules'))) refuser(new ErreurPorte(403, 'acces_refuse', MESSAGE_ACCES_REFUSE));
+    const d = objetSimple(demande) ? demande : null;
+    const cles = d ? CLES[d.action] : null;
+    if (!d || !cles || Object.keys(d).some((k) => !cles.includes(k)) || appelant?.aBlanc === true) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    if (d.lot_id !== undefined && (typeof d.lot_id !== 'string' || !UUID.test(d.lot_id))) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    if (d.action === 'achats_reperes_lot_preparer' && !['essai', 'suite'].includes(d.etape)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    if ((d.action === 'achats_reperes_lot_traiter' || d.action === 'achats_reperes_lot_annuler_essai') && d.lot_id === undefined) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    if (d.confirme !== undefined && (typeof d.confirme !== 'string' || d.confirme.length > 100)) refuser(new ErreurPorte(400, 'demande_invalide', MESSAGE_DEMANDE_INVALIDE));
+    let config;
+    try { config = await lireConfiguration(); } catch (e) { refuser(new ErreurPorte(503, e instanceof ConfigurationAbsente ? 'porte_non_branchee' : 'secret', MESSAGE_PAS_BRANCHEE)); }
+    const identite = { voie: 'navigateur', utilisateur: qui };
+    const robot = { voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE };
+    const ecriture = (travail) => acces.dansTransaction(config, identite, false, travail);
+    const lecture = (travail) => acces.dansTransaction(config, identite, true, travail);
+    const traduire = (e) => {
+      if (e instanceof ErreurPorte) return e;
+      if (e instanceof ErreurConnexionBase) return new ErreurPorte(503, 'base_injoignable', MESSAGE_SOUCI);
+      return new ErreurPorte(503, 'erreur_base', MESSAGE_SOUCI);
+    };
+
+    // — Les briques communes —
+    const limiteDuJour = async () => { try { const v = await lireLimiteJour(); return limiteValide(v) ? v : LECTURES_IA_PAR_JOUR; } catch { return LECTURES_IA_PAR_JOUR; } };
+    const entete = async (cx) => {
+      if ((await cx.interroger(SQL_MOTEUR)).rows[0]?.moteur !== 'notre_code') return 'moteur_n8n';
+      if ((await cx.interroger(SQL.installe)).rows[0]?.installe !== true) return 'non_installe';
+      return null;
+    };
+    const exiger = (probleme) => {
+      if (probleme === 'moteur_n8n') throw new ErreurPorte(409, 'moteur_n8n', MESSAGE_MOTEUR_N8N);
+      if (probleme === 'non_installe') throw new ErreurPorte(409, 'non_installee', MESSAGE_NON_INSTALLEE);
+    };
+    const lireFichier = async (fichierPath) => {
+      try {
+        const f = await stockage.lire(config.bucket, `factures/${fichierPath}`);
+        return f?.contenu?.length ? new Uint8Array(f.contenu) : null;
+      } catch { return null; }
+    };
+    const planDuLot = async (cx, lot) => {
+      const genres = (await cx.interroger(SQL.plan_lot, [lot])).rows;
+      const moyenne = (await cx.interroger(SQL.cout_connu)).rows[0]?.moyenne;
+      return calculerPlan(genres, nombre(moyenne));
+    };
+    /** Le plan vu par l'écran : figé si le lot a déjà démarré, sinon calculé maintenant. */
+    const planAffiche = async (cx, lot) => {
+      const fige = (await cx.interroger(SQL.plan_fige, [lot])).rows[0];
+      const vivant = await planDuLot(cx, lot);
+      if (fige) return { ...vivant, appels: Number(fige.plan_appels), estimation_centimes: nombre(fige.plan_estimation_centimes), fige: true, jeton_plan: jetonDuPlan(lot, Number(fige.plan_appels), nombre(fige.plan_estimation_centimes)) };
+      return { ...vivant, fige: false, jeton_plan: jetonDuPlan(lot, vivant.appels, vivant.estimation_centimes) };
+    };
+
+    try {
+      // ————— etat —————
+      if (d.action === 'achats_reperes_lot_etat') {
+        const r = await lecture(async (cx) => {
+          const probleme = await entete(cx);
+          if (probleme === 'moteur_n8n') return { moteur: 'moteur_n8n' };
+          if (probleme === 'non_installe') return { moteur: 'notre_code', non_installe: true };
+          const suiteLot = (await cx.interroger(SQL.lot_suite)).rows[0]?.lot ?? null;
+          let aRattraper;
+          let suite = null;
+          let images = null;
+          if (suiteLot) {
+            const p = (await cx.interroger(SQL.progression, [suiteLot])).rows[0];
+            aRattraper = Number(p.reste);
+            const plan = await planAffiche(cx, suiteLot);
+            suite = { lot_id: suiteLot, total: Number(p.total), faits: Number(p.faits), reste: Number(p.reste), cout_eur: Number(p.cout), plan_appels: plan.appels, plan_estimation_centimes: plan.estimation_centimes, jeton_plan: plan.jeton_plan, plan_confirme: plan.fige };
+            images = Number((await cx.interroger(SQL.images_suite, [suiteLot])).rows[0]?.n ?? 0);
+          } else {
+            aRattraper = Number((await cx.interroger(SQL.nb_rattrapables)).rows[0]?.n ?? 0);
+          }
+          let essai = null;
+          if (!(await cx.interroger(SQL.suite_demarree)).rows.length) {
+            const lot = (await cx.interroger(SQL.lot_essai_choisi)).rows[0]?.lot ?? null;
+            if (lot) {
+              const factures = (await cx.interroger(SQL.essai_factures, [lot])).rows.map((x) => ({ facture_id: x.facture_id, numero: x.numero ?? null, date: x.date ?? null, genre: x.genre, issue: x.issue, nb_reperes: nombre(x.nb_reperes), cout_eur: nombre(x.cout_eur) }));
+              const p = (await cx.interroger(SQL.progression, [lot])).rows[0];
+              const plan = await planAffiche(cx, lot);
+              const statut = Number(p.reste) === 0 ? 'termine' : (Number(p.faits) > 0 || Number(p.appels_faits) > 0 ? 'en_cours' : 'prepare');
+              essai = { lot_id: lot, statut, factures, cout_eur: Number(p.cout), plan_appels: plan.appels, plan_estimation_centimes: plan.estimation_centimes, jeton_plan: plan.jeton_plan };
+            }
+          }
+          const limite = await limiteDuJour();
+          const utilises = Number((await cx.interroger(SQL.utilises_aujourdhui)).rows[0]?.n ?? 0);
+          const cout = (await cx.interroger(SQL.cout_connu)).rows[0];
+          return {
+            moteur: 'notre_code', a_rattraper: aRattraper, avec_reperes: Number((await cx.interroger(SQL.avec_reperes)).rows[0]?.n ?? 0), sans_cadre_sur: Number((await cx.interroger(SQL.sans_cadre)).rows[0]?.n ?? 0),
+            images, essai, suite, reste_aujourdhui: Math.max(0, limite - utilises), cout_connu_eur: Number(cout?.total ?? 0),
+          };
+        });
+        noter('ok', r.non_installe ? 'non_installe' : (r.moteur === 'moteur_n8n' ? 'moteur_n8n' : 'etat'));
+        return { ok: true, ...r };
+      }
+
+      // ————— annuler_essai —————
+      if (d.action === 'achats_reperes_lot_annuler_essai') {
+        const r = await ecriture(async (cx) => {
+          exiger(await entete(cx));
+          const etape = (await cx.interroger(SQL.lot_etape, [d.lot_id])).rows[0]?.etape;
+          if (!etape) throw new ErreurPorte(404, 'lot_inconnu', MESSAGE_DEMANDE_INVALIDE);
+          if (etape !== 'essai') throw new ErreurPorte(409, 'lot_pas_essai', 'Seul un essai s\'annule.');
+          if ((await cx.interroger(SQL.suite_non_annulee)).rows.length) throw new ErreurPorte(409, 'suite_existe', 'La suite est déjà préparée : l\'essai ne s\'efface plus.');
+          const v = (await cx.interroger(SQL.annuler, [d.lot_id])).rows[0]?.r;
+          return typeof v === 'string' ? JSON.parse(v) : v;
+        });
+        noter('ok', 'annule');
+        return { ok: true, lot_id: d.lot_id, archives: Number(r?.archives ?? 0), annules: Number(r?.annules ?? 0) };
+      }
+
+      // ————— preparer —————
+      if (d.action === 'achats_reperes_lot_preparer') {
+        // (1) lecture : le lot, les factures à recenser, les genres déjà connus.
+        const avant = await ecriture(async (cx) => {
+          exiger(await entete(cx));
+          await cx.interroger(SQL.verrou, [`lot:${d.etape}`]);
+          let lot = d.lot_id ?? null;
+          if (lot) {
+            const etape = (await cx.interroger(SQL.lot_etape, [lot])).rows[0]?.etape;
+            if (etape !== d.etape) throw new ErreurPorte(404, 'lot_inconnu', MESSAGE_DEMANDE_INVALIDE);
+          } else if (d.etape === 'essai') {
+            const existant = (await cx.interroger(SQL.lot_essai_ouvert)).rows[0]?.lot ?? null;
+            if (existant) {
+              if ((await cx.interroger(SQL.lot_nb_lignes, [existant])).rows[0].choisies > 0) throw new ErreurPorte(409, 'essai_existe', 'Un essai existe déjà : efface-le avant d\'en refaire un.');
+              lot = existant;
+            }
+          } else {
+            const essai = (await cx.interroger(SQL.lot_essai_choisi)).rows[0]?.lot ?? null;
+            if (!essai) throw new ErreurPorte(409, 'essai_requis', 'Fais d\'abord l\'essai sur dix factures.');
+            const confirme = (await cx.interroger(SQL.lot_suite)).rows[0]?.lot ?? null;
+            if (confirme) throw new ErreurPorte(409, 'suite_existe', 'La suite est déjà préparée.');
+            lot = (await cx.interroger(SQL.lot_suite_ouvert)).rows[0]?.lot ?? null;
+          }
+          lot ??= randomUUID();
+          const vus = Number((await cx.interroger(SQL.lot_nb_lignes, [lot])).rows[0].n);
+          if (d.etape === 'essai' && (await cx.interroger(SQL.lot_nb_lignes, [lot])).rows[0].choisies > 0) throw new ErreurPorte(409, 'essai_existe', 'Un essai existe déjà : efface-le avant d\'en refaire un.');
+          const place = d.etape === 'essai' ? Math.max(0, ESSAI_VUES_MAX - vus) : PAQUET_RECENSEMENT;
+          const taille = Math.min(PAQUET_RECENSEMENT, place);
+          const candidates = taille > 0 ? (await cx.interroger(SQL.candidates, [lot, taille])).rows.map((x) => x.id) : [];
+          const connus = candidates.length ? new Map((await cx.interroger(SQL.genres_connus, [candidates])).rows.map((x) => [x.facture_id, x.genre])) : new Map();
+          return { lot, candidates, connus };
+        });
+        // (2) hors transaction : le fichier de chaque facture sans genre connu (le code seul, aucune IA).
+        const passages = [];
+        for (const id of avant.candidates) {
+          if (avant.connus.has(id)) { passages.push({ facture_id: id, genre: avant.connus.get(id) }); continue; }
+          const fichier = await lecture(async (cx) => (await cx.interroger(SQL_FACTURE_ET_SCAN, [id])).rows[0]?.fichier_path ?? null);
+          const octets = fichier ? await lireFichier(fichier) : null;
+          passages.push({ facture_id: id, genre: (await genreDuFichier(octets)).genre });
+        }
+        // (3) l'écriture : le recensement, puis (si tout est vu) le choix de l'essai ou la mise en route de la suite.
+        const r = await ecriture(async (cx) => {
+          // Un seul lot par étape : verrou par étape, puis aucun AUTRE lot non annulé de cette étape (deux « préparer » au même instant).
+          await cx.interroger(SQL.verrou, [`lot:${d.etape}`]);
+          if ((await cx.interroger(SQL.autre_lot, [d.etape, avant.lot])).rows.length) throw new ErreurPorte(409, d.etape === 'essai' ? 'essai_existe' : 'suite_existe', d.etape === 'essai' ? 'Un essai existe déjà : efface-le avant d\'en refaire un.' : 'La suite est déjà préparée.');
+          if (passages.length) await cx.interroger(SQL.noter, [avant.lot, d.etape, JSON.stringify(passages)]);
+          const restant = Number((await cx.interroger(SQL.restant, [avant.lot])).rows[0]?.n ?? 0);
+          const vus = Number((await cx.interroger(SQL.lot_nb_lignes, [avant.lot])).rows[0].n);
+          const fini = d.etape === 'essai' ? (restant === 0 || vus >= ESSAI_VUES_MAX) : restant === 0;
+          if (!fini) return { lot_id: avant.lot, etape: d.etape, pret: false, vues: vus, restant };
+          let scansDansEchantillon = null;
+          if (d.etape === 'essai') {
+            const vues = (await cx.interroger(SQL.recensees, [avant.lot])).rows.map((x) => ({ id: x.id, genre: x.genre }));
+            scansDansEchantillon = vues.filter((v) => v.genre === 'pdf_scanne').length;
+            const reste = Math.max(0, (await limiteDuJour()) - Number((await cx.interroger(SQL.utilises_aujourdhui)).rows[0]?.n ?? 0));
+            const choisies = choisirEssai(vues, { scansMax: Math.min(ESSAI_SCANS_MAX, reste) });
+            if (choisies.length) await cx.interroger(SQL.choisir, [choisies]);
+          } else {
+            await cx.interroger(SQL.tout_prevoir, [avant.lot]);
+          }
+          const plan = await planAffiche(cx, avant.lot);
+          return { lot_id: avant.lot, etape: d.etape, pret: true, vues: vus, restant: 0, ...(scansDansEchantillon === null ? {} : { scans_dans_echantillon: scansDansEchantillon }),
+            plan: { genres: plan.par_genre, appels: plan.appels, estimation_centimes: plan.estimation_centimes }, jeton_plan: plan.jeton_plan,
+            ...(d.etape === 'suite' && plan.appels > 0 && plan.estimation_centimes === null ? { cout_inconnu: true } : {}) };
+        });
+        noter('ok', r.pret ? 'pret' : 'recensement');
+        return { ok: true, ...r };
+      }
+
+      // ————— traiter : UN passage —————
+      const lot = d.lot_id;
+      const traiterUn = async (sansScans) => {
+      // (A) lecture et choix du prochain passage.
+      const choix = await ecriture(async (cx) => {
+        exiger(await entete(cx));
+        const p = (await cx.interroger(SQL.progression, [lot])).rows[0];
+        if (!p || Number(p.total) === 0) throw new ErreurPorte(404, 'lot_inconnu', MESSAGE_DEMANDE_INVALIDE);
+        // Le plan : jeton obligatoire dès qu'un appel payant est prévu ; figé au premier traitement.
+        const fige = (await cx.interroger(SQL.plan_fige, [lot])).rows[0];
+        if (fige) {
+          if (Number(fige.plan_appels) > 0 && d.confirme !== jetonDuPlan(lot, Number(fige.plan_appels), nombre(fige.plan_estimation_centimes))) throw new ErreurPorte(409, 'plan_change', 'Le plan a changé : relis-le et confirme de nouveau.');
+        } else {
+          const plan = await planDuLot(cx, lot);
+          if (plan.appels > 0 && d.confirme !== jetonDuPlan(lot, plan.appels, plan.estimation_centimes)) throw new ErreurPorte(409, 'plan_change', 'Le plan a changé : relis-le et confirme de nouveau.');
+          const etape = (await cx.interroger(SQL.lot_etape, [lot])).rows[0]?.etape;
+          await cx.interroger(SQL.figer, [lot, plan.appels, plan.estimation_centimes]);
+        }
+        const figeMaintenant = (await cx.interroger(SQL.plan_fige, [lot])).rows[0];
+        const estimation = nombre(figeMaintenant?.plan_estimation_centimes);
+        // Garde-fous voulus par le propriétaire : jamais de reprise automatique, un message en français simple.
+        const cc = (await cx.interroger(SQL.cout_connu)).rows[0];
+        const coutEspace = Number(cc?.total ?? 0);
+        if ((estimation ?? 0) > COUT_ESPACE_MAX_CENTIMES || coutEspace * 100 > COUT_ESPACE_MAX_CENTIMES) return { arret: 'cout_espace', reste: Number(p.reste), message: MESSAGE_COUT_ESPACE };
+        const nr = (await cx.interroger(SQL.non_retrouves, [lot])).rows[0];
+        if (Number(nr?.n ?? 0) >= NON_RETROUVES_MIN_PASSAGES && Number(nr.lignes) > 0 && (Number(nr.lignes) - Number(nr.reperes)) / Number(nr.lignes) > NON_RETROUVES_MAX) return { arret: 'reperes_manquants', reste: Number(p.reste), message: MESSAGE_NON_RETROUVES };
+        const coutInconnu = cc?.moyenne === null || cc?.moyenne === undefined;
+        const etapeDuLot = (await cx.interroger(SQL.lot_etape, [lot])).rows[0]?.etape;
+        const scansAttendent = etapeDuLot === 'suite' && coutInconnu && Number(p.appels_faits) >= SCANS_SANS_COUT_MAX;
+        // Plafond d'argent : deux fois l'estimation figée (seulement si elle existe et n'est pas nulle).
+        if (estimation && estimation > 0 && Number(p.cout) * 100 > 2 * estimation) return { arret: 'plafond_cout', reste: Number(p.reste), message: MESSAGE_PLAFOND_COUT };
+        const limite = await limiteDuJour();
+        const utilises = Number((await cx.interroger(SQL.utilises_aujourdhui)).rows[0]?.n ?? 0);
+        const plafondJour = utilises >= limite;
+        const exclus = plafondJour || sansScans || scansAttendent ? ['pdf_scanne'] : [];
+        const prochain = (await cx.interroger(SQL.prochain, [lot, exclus.length ? exclus : ['aucun']])).rows[0] ?? null;
+        if (plafondJour) await cx.interroger(SQL.plafonner_scans, [lot]);
+        if (!prochain) {
+          const recent = Number((await cx.interroger(SQL.en_cours_recent, [lot])).rows[0]?.n ?? 0);
+          return { rien: true, deja_en_cours: recent > 0, plafond_atteint: plafondJour, sans_scans: sansScans, cout_inconnu: scansAttendent, reste: Number(p.reste), appels_faits: Number(p.appels_faits) };
+        }
+        if (['sans_pdf', 'illisible', 'image'].includes(prochain.genre)) {
+          const issue = prochain.genre === 'image' ? 'image_non_lue' : prochain.genre;
+          await cx.interroger(SQL.finaliser_direct, [prochain.id, issue]);
+          return { direct: issue, reste: Number(p.reste) - 1 };
+        }
+        const scan = (await cx.interroger(SQL_FACTURE_ET_SCAN, [prochain.facture_id])).rows[0] ?? null;
+        const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [prochain.facture_id])).rows;
+        return { passage: prochain, scan, lignes, reste: Number(p.reste), appels_faits: Number(p.appels_faits), plafond_atteint: plafondJour };
+      });
+      const sortie = (issue, plus = {}) => ({ ok: true, lot_id: lot, fait: true, issue, ...plus });
+      const resteApres = async () => {
+        const p = await lecture(async (cx) => (await cx.interroger(SQL.progression, [lot])).rows[0]);
+        return { reste: Number(p.reste), fini: Number(p.avant_erreurs) === 0 };
+      };
+      if (choix.arret) { noter('ok', choix.arret); return { ok: true, lot_id: lot, fait: false, reste: choix.reste, plafond_atteint: false, fini: true, arret: choix.arret, message: choix.message ?? MESSAGE_PLAFOND_COUT }; }
+      if (choix.rien) {
+        const p = await resteApres();
+        noter('ok', choix.deja_en_cours ? 'deja_en_cours' : 'rien');
+        return { ok: true, lot_id: lot, fait: false, reste: p.reste, plafond_atteint: choix.plafond_atteint === true, fini: p.fini && !choix.deja_en_cours && choix.plafond_atteint !== true && !choix.sans_scans && !choix.cout_inconnu, ...(choix.deja_en_cours ? { deja_en_cours: true } : {}), ...(choix.sans_scans ? { ia_non_reglee: true } : {}), ...(choix.cout_inconnu ? { cout_inconnu: true, message: 'Le coût d\'un appel n\'est pas encore connu : deux scans ont été lus pour l\'apprendre ; les autres attendent.' } : {}) };
+      }
+      if (choix.direct) { const p = await resteApres(); noter('ok', choix.direct); return sortie(choix.direct, { reste: p.reste, fini: p.fini, plafond_atteint: false }); }
+
+      const { passage, scan, lignes } = choix;
+      const lignesLues = lignes.filter((l) => !l.ajoutee_a_la_main);
+      const marquer = async (issue) => ecriture(async (cx) => { await cx.interroger(SQL.erreur, [passage.id, issue]); });
+      // (B) le fichier, lu et re-trié hors de toute transaction.
+      const octets = scan?.fichier_path ? await lireFichier(scan.fichier_path) : null;
+      const { genre, tri } = await genreDuFichier(octets);
+      const finir = async (issue, nbLignes = 0) => {
+        await ecriture(async (cx) => { await cx.interroger(SQL.clore, [passage.id, issue, nbLignes, 0, '{}', null]); });
+        const p = await resteApres(); noter('ok', issue); return sortie(issue, { reste: p.reste, fini: p.fini, plafond_atteint: false });
+      };
+      if (genre === 'sans_pdf') return finir('sans_pdf');
+      if (genre === 'illisible') return finir('illisible');
+      if (genre === 'image') return finir('image_non_lue');
+      if (!lignesLues.length) return finir('aucun_cadre');
+
+      // L'écriture des repères d'un passage (B3) : verrou, repères déjà actifs, lignes inchangées, UN appel de la fonction de la 127, identifiants lus, nombres égaux.
+      const ranger = async (cx, liste, coutEur) => {
+        await cx.interroger(SQL.verrou, [passage.facture_id]);
+        if (Number((await cx.interroger(SQL.actifs, [passage.facture_id])).rows[0].n) > 0) {
+          await cx.interroger(SQL.clore, [passage.id, 'trouves', lignesLues.length, 0, '{}', coutEur]);
+          return { issue: 'trouves', nb: 0 };
+        }
+        const apres = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [passage.facture_id])).rows;
+        if (empreinteLignes(apres.filter((l) => !l.ajoutee_a_la_main)) !== empreinteLignes(lignesLues)) throw new ErreurPorte(409, 'facture_changee', 'La facture a changé pendant la lecture.');
+        const r = liste.length ? await noterReperesFacture(cx, passage.facture_id, liste, { remplacer: false, strict: true }) : { notes: 0 };
+        const ids = liste.length ? (await cx.interroger(SQL.ids_actifs, [passage.facture_id])).rows.map((x) => x.id) : [];
+        if (Number(r.notes) !== ids.length) throw new ErreurPorte(500, 'reperes_incoherents', MESSAGE_SOUCI);
+        const issue = ids.length ? 'trouves' : null;
+        return { issue, ids, nb: ids.length };
+      };
+
+      // (C) PDF texte et Factur-X : le code seul.
+      if (genre === 'pdf_texte' || genre === 'facturx') {
+        let liste = [];
+        const pages = tri?.pages_positionnees;
+        if (Array.isArray(pages) && pages.length === tri.pages) liste = repererFacture({ pages, lignes: lignesLues, bons: scan?.extraction?.bons ?? [], extraction: scan?.extraction });
+        try {
+          const r = await ecriture(async (cx) => {
+            const ligne = (await cx.interroger(SQL.relire, [passage.id])).rows[0];
+            if (!ligne || !['prevu', 'erreur', 'plafond', 'en_cours'].includes(ligne.issue)) return { saute: true };
+            const e = await ranger(cx, liste, null);
+            if (e.issue === 'trouves' && !e.ids) return e;
+            await cx.interroger(SQL.clore, [passage.id, e.issue ?? 'aucun_cadre', lignesLues.length, e.nb, e.ids ?? [], null]);
+            return { issue: e.issue ?? 'aucun_cadre' };
+          });
+          const p = await resteApres();
+          noter('ok', r.saute ? 'deja_traite' : r.issue);
+          return r.saute ? { ok: true, lot_id: lot, fait: false, reste: p.reste, plafond_atteint: false, fini: false, deja_en_cours: true } : sortie(r.issue, { reste: p.reste, fini: p.fini, plafond_atteint: false });
+        } catch (e) {
+          let issue = 'erreur';
+          try { issue = await ecriture(async (cx) => (await cx.interroger(SQL.erreur_gratuit, [passage.id])).rows[0]?.issue ?? 'erreur'); } catch { /* le passage restera prévu */ }
+          const p = await resteApres();
+          noter('erreur', e?.code ?? 'erreur');
+          return sortie(issue, { reste: p.reste, fini: p.fini, plafond_atteint: false });
+        }
+      }
+
+      // (D) PDF scanné : l'IA. Jamais pour un passage qui n'est pas noté « scan » (le fichier a changé depuis le recensement : erreur, sans appel).
+      if (passage.genre !== 'pdf_scanne') {
+        let issue = 'erreur';
+        try { issue = await ecriture(async (cx) => (await cx.interroger(SQL.erreur_gratuit, [passage.id])).rows[0]?.issue ?? 'erreur'); } catch { /* repris plus tard */ }
+        const p = await resteApres(); noter('erreur', 'genre_change');
+        return sortie(issue, { reste: p.reste, fini: p.fini, plafond_atteint: false });
+      }
+      // Trop de lignes : aucun appel.
+      if (lignesLues.length > LIGNES_IA_MAX) return finir('ia_sans_cadre', lignesLues.length);
+      let cle = '';
+      try { cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim(); } catch { cle = ''; }
+      if (!cle) {
+        if (!sansScans) return traiterUn(true);   // la clé manque : les scans attendent, les PDF texte continuent
+        const p = await resteApres();
+        noter('ok', 'ia_non_reglee');
+        return { ok: true, lot_id: lot, fait: false, reste: p.reste, plafond_atteint: false, fini: false, ia_non_reglee: true, message: 'La clé de l\'IA de cet espace n\'est pas réglée : les scans attendent.' };
+      }
+      // Avant le PREMIER appel payant du lot : le coût doit pouvoir être noté.
+      if (Number(choix.appels_faits) === 0) {
+        try { await acces.dansTransaction(config, robot, true, async (cx) => { await cx.interroger(SQL.cout_possible); }); }
+        catch { noter('erreur', 'cout_impossible'); throw new ErreurPorte(409, 'cout_impossible', MESSAGE_COUT_IMPOSSIBLE); }
+      }
+      // La réservation : la ligne est prise, marquée « en cours », une tentative de plus. Un appel payant n'a jamais lieu sans elle.
+      const reservation = await ecriture(async (cx) => {
+        const l = (await cx.interroger(SQL.prendre, [passage.id])).rows[0];
+        if (!l) return { refus: 'deja_en_cours' };
+        // Entre deux lots : verrou de la facture, puis (a) repère déjà actif, (b) passage final ou en cours récent dans un autre lot : rien à payer, le passage se clôt sans appel ; (c) au plus deux appels payés pour toujours.
+        await cx.interroger(SQL.verrou, [passage.facture_id]);
+        const autres = (await cx.interroger(SQL.autres_passages, [passage.facture_id, passage.id, lot])).rows[0] ?? {};
+        if (Number((await cx.interroger(SQL.actifs, [passage.facture_id])).rows[0].n) > 0 || Number(autres.bloque ?? 0) > 0) {
+          await cx.interroger(SQL.clore, [passage.id, 'trouves', lignesLues.length, 0, '{}', null]);
+          return { refus: 'deja_fait' };
+        }
+        const vieux = l.issue === 'en_cours' && l.appel_le && (maintenant() - new Date(l.appel_le).getTime()) >= DELAI_EN_COURS_MS;
+        if (!['prevu', 'erreur', 'plafond'].includes(l.issue) && !vieux) return { refus: 'deja_en_cours' };
+        if (Number(l.tentatives) + Number(autres.tentatives ?? 0) >= 2) { await cx.interroger(SQL.abandonner, [passage.id]); return { refus: 'abandon' }; }
+        // Le plafond du jour se compte sous un verrou commun à tous les lots : deux réservations au même instant ne le dépassent pas.
+        await cx.interroger(SQL.verrou, ['jour']);
+        const limite = await limiteDuJour();
+        if (Number((await cx.interroger(SQL.utilises_aujourdhui)).rows[0]?.n ?? 0) >= limite) { await cx.interroger(SQL.erreur, [passage.id, 'plafond']); return { refus: 'plafond' }; }
+        await cx.interroger(SQL.reserver, [passage.id]);
+        return { tentative: Number(l.tentatives) + 1 };
+      });
+      if (reservation.refus) {
+        const p = await resteApres();
+        noter('ok', reservation.refus);
+        if (reservation.refus === 'deja_fait') return sortie('trouves', { reste: p.reste, fini: p.fini, plafond_atteint: false });
+        return { ok: true, lot_id: lot, fait: reservation.refus === 'abandon', ...(reservation.refus === 'abandon' ? { issue: 'abandon' } : {}), reste: p.reste, plafond_atteint: reservation.refus === 'plafond',
+          fini: false, ...(reservation.refus === 'deja_en_cours' ? { deja_en_cours: true } : {}) };
+      }
+      // L'appel : UN seul, hors de toute transaction.
+      let lu = null;
+      let echec = null;
+      try {
+        const client = creerClientIA({ cle, fetchImpl, delaiMs: DELAI_IA_REPERES_MS });
+        lu = await lireCadresParIA({ client, octets, lignes: lignesLues, nbPages: tri.pages });
+      } catch (e) { echec = e; }
+      if (echec) {
+        const abandon = reservation.tentative >= 2;
+        try { await marquer(abandon ? 'abandon' : 'erreur'); } catch { /* repris plus tard */ }
+        const refusConfig = STATUTS_REFUS.includes(echec?.statut) || echec?.statut === 429;
+        const p = await resteApres();
+        noter('erreur', refusConfig ? 'ia_refusee' : 'ia_erreur');
+        return sortie(abandon ? 'abandon' : 'erreur', { reste: p.reste, fini: p.fini && !refusConfig, plafond_atteint: false, ...(refusConfig ? { arret: 'ia_refusee', message: 'L\'IA a refusé la demande (clé, crédit ou limite) : j\'ai arrêté. Rien n\'est perdu.' } : {}) });
+      }
+      // La ligne de coût (rôle `robot_lecture`), jamais relue.
+      const a = lu.appel;
+      let coutNonEcrit = false;
+      try {
+        await acces.dansTransaction(config, robot, false, async (cx) => {
+          await cx.interroger(SQL.cout_ia, [passage.facture_id, lignesLues.length, a.modele, a.jetons_entree, a.jetons_sortie, `${nomPourNommer(String(config.espace)) ?? config.espace} - achats`,
+            a.cout_eur, a.taux_usd_eur, a.date_taux, a.id ?? `reperes/${randomUUID()}`]);
+        });
+      } catch { coutNonEcrit = true; }
+      // L'écriture finale : le passage relu sous verrou ; s'il n'est plus « en cours » (annulé pendant l'appel), seul le coût est noté.
+      let issueFinale = null;
+      try {
+        issueFinale = await ecriture(async (cx) => {
+          const ligne = (await cx.interroger(SQL.relire, [passage.id])).rows[0];
+          if (!ligne || ligne.issue !== 'en_cours') {
+            if (ligne && a.cout_eur !== null) await cx.interroger(SQL.seul_cout, [passage.id, a.cout_eur]);
+            return ligne ? ligne.issue : null;   // la vraie issue (annulé pendant l'appel, ou déjà finale), jamais « erreur » par défaut
+          }
+          if (!lu.cadres.length) { await cx.interroger(SQL.clore, [passage.id, 'ia_sans_cadre', lignesLues.length, 0, '{}', a.cout_eur]); return 'ia_sans_cadre'; }
+          const e = await ranger(cx, lu.cadres, a.cout_eur);
+          if (e.issue === 'trouves' && !e.ids) return 'trouves';
+          await cx.interroger(SQL.clore, [passage.id, e.issue ?? 'ia_sans_cadre', lignesLues.length, e.nb, e.ids ?? [], a.cout_eur]);
+          return e.issue ?? 'ia_sans_cadre';
+        });
+      } catch {
+        // Le coût d'un appel déjà payé se note quand même.
+        issueFinale = 'erreur';
+        try {
+          issueFinale = await ecriture(async (cx) => {
+            if (a.cout_eur !== null) await cx.interroger(SQL.seul_cout, [passage.id, a.cout_eur]);
+            const l = (await cx.interroger(SQL.relire, [passage.id])).rows[0];
+            if (l && ['en_cours', 'prevu', 'erreur', 'plafond'].includes(l.issue)) { await cx.interroger(SQL.erreur, [passage.id, 'erreur']); return 'erreur'; }
+            return l ? l.issue : 'erreur';
+          });
+        } catch { /* repris plus tard */ }
+      }
+      const p = await resteApres();
+      noter(coutNonEcrit ? 'erreur' : 'ok', coutNonEcrit ? 'cout_non_ecrit' : (issueFinale ?? 'annule'));
+      return sortie(issueFinale ?? 'annule', { reste: p.reste, fini: p.fini && !coutNonEcrit, plafond_atteint: false, ...(coutNonEcrit ? { arret: 'cout_non_ecrit', message: 'Le coût de l\'appel n\'a pas pu être rangé : j\'ai arrêté. Rien n\'est perdu.' } : {}) });
+      };
+      return await traiterUn(false);
+    } catch (e) {
+      refuser(traduire(e));
+    }
+    return null;
+  }
+
+  return { prefixe: PREFIXE_REPERES_LOT, ecranSeulement: true, executer, actions: ACTIONS_REPERES_LOT };
+}
