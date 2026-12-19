@@ -483,6 +483,25 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 .reglages-sections { display: flex; flex-direction: column; gap: var(--esp-7); border: 0; margin: 0; padding: 0; min-inline-size: 0; }
 .reglages-sections:disabled { opacity: .85; }
 .reglages-lecture { display: flex; align-items: center; gap: var(--esp-3); margin: 0; }
+/* TEMPORAIRE (PR 12d-2) : Réglages > Achats > « Outils » (rattrapage des repères), à retirer avec la section (docs/outils-reglages.md). Couleurs par variables : lisible en clair et en sombre. */
+#reglages-outils-reperes .outils-reperes-corps { display: flex; flex-direction: column; gap: var(--esp-5); min-width: 0; }
+#reglages-outils-reperes .outils-reperes-corps p { margin: 0; }
+#reglages-outils-reperes .outils-reperes-titre { font-weight: var(--poids-moyen); }
+#reglages-outils-reperes .outils-reperes-trace { color: var(--texte2); font-size: var(--fs-petit); }
+#reglages-outils-reperes .outils-reperes-ligne { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-5); flex-wrap: wrap; }
+#reglages-outils-reperes .outils-reperes-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-4); }
+#reglages-outils-reperes .outils-reperes-barre, .outils-reperes-fenetre .outils-reperes-barre { height: 8px; border-radius: 999px; background: var(--survol); overflow: hidden; }
+#reglages-outils-reperes .outils-reperes-barre-remplie { display: block; height: 100%; border-radius: 999px; background: var(--accent); }
+#reglages-outils-reperes .outils-reperes-defile { overflow-x: auto; }
+#reglages-outils-reperes .outils-reperes-lien { font-weight: var(--poids-moyen); text-decoration: underline; white-space: nowrap; }
+.outils-reperes-table { width: 100%; border-collapse: collapse; font-size: var(--fs-menu); }
+.outils-reperes-table th { text-align: left; color: var(--texte2); font-weight: var(--poids-moyen); font-size: var(--fs-petit); padding: var(--esp-2) var(--esp-4) var(--esp-2) 0; border-bottom: 1px solid var(--bordure); }
+.outils-reperes-table td { white-space: nowrap; padding: var(--esp-3) var(--esp-4) var(--esp-3) 0; border-bottom: 1px solid var(--bordure); vertical-align: middle; }
+.outils-reperes-table td:last-child, .outils-reperes-table th:last-child { padding-right: 0; }
+.dialogue-outils-reperes { width: min(720px, 100%); }
+.outils-reperes-fenetre { display: flex; flex-direction: column; gap: var(--esp-5); }
+.outils-reperes-fenetre p { margin: 0; }
+.outils-reperes-explication { padding: var(--esp-4) var(--esp-5); border: 1px solid var(--accent-trait); border-radius: var(--rayon-petit); color: var(--texte); }
 /* Réglages > Achats > « Noms du client sur les factures » (PR AL, 15/12/2026, dessin validé) : nom légal en lecture seule, autres noms, saisie et retrait DANS la carte. */
 #reglages-alias-client .alias-sous-titre { margin: var(--esp-4) 0 var(--esp-2); color: var(--texte2); font-size: var(--fs-petit); text-transform: uppercase; letter-spacing: .04em; }
 #reglages-alias-client .alias-legal { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: var(--esp-2) var(--esp-6); margin: 0; padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); }
