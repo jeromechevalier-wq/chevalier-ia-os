@@ -38,9 +38,9 @@ test('AM3e-2 changer le tri et la recherche change l\'adresse sans entrée d\'hi
   await expect.poll(() => hash(page)).toBe('#/tresorerie/tableau?tri=echeance&sens=desc&q=FA-6');
   expect(await page.evaluate(() => history.length)).toBe(avant);
   // Aller ailleurs puis Retour : le tableau revient réglé comme l'adresse le dit.
-  await page.evaluate(() => { location.hash = '#/tresorerie/prevision'; });
-  await expect(page.locator('.page-tresorerie')).toBeVisible();
+  await page.goto('about:blank');
   await page.goBack();
+  await expect(page.locator('table.feuille-excel tbody tr').first()).toBeVisible();
   await expect.poll(() => hash(page)).toBe('#/tresorerie/tableau?tri=echeance&sens=desc&q=FA-6');
   await expect(page.locator('.page-tresorerie input[type="search"]')).toHaveValue('FA-6');
   await expect(page.locator('th[data-colonne="echeance"] [data-role="tri-colonne"]')).toHaveText('↓');
