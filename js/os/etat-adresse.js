@@ -172,4 +172,4 @@ export function etatVersRequete(valeurs, schema) {
 }
 
 /** Les écrans (dossiers de js/modules/) qui ont branché l'état dans l'adresse. L'étape suivante allonge cette liste d'UNE ligne par écran ; un test relit tout js/ contre elle. */
-export const ECRANS_BRANCHES = Object.freeze(['achatsfactures', 'achatsfournisseurs', 'tableauachats']);
+export const ECRANS_BRANCHES = Object.freeze(['achatsfactures', 'achatsfournisseurs', 'tableauachats', 'tresorerie']);

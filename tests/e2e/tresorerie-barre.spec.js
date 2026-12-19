@@ -300,7 +300,8 @@ test('C12 « Enregistrer comme nouvelle vue… » garde la vue, le filtre « Ré
   await expect.poll(() => page.evaluate(() => window.__appelsPreferences.filter((a) => a.fonction === 'enregistrer_preference_personne').length)).toBe(1);
   const enregistre = await page.evaluate(() => window.__appelsPreferences.find((a) => a.fonction === 'enregistrer_preference_personne').corps);
   expect(enregistre.p_type_liste).toBe('tresorerie');
-  // Rechargement : l'état de la session repart de « Tout » ; la vue enregistrée est relue par la porte.
+  // Rechargement : l'état de la session repart de « Tout » ; la vue enregistrée est relue par la porte. AM3e : l'adresse garde désormais l'état (un rechargement le redonne) ; on repart donc d'une adresse nue.
+  await page.evaluate(() => { history.replaceState(null, '', `${location.pathname}${location.search}#/tresorerie/tableau`); });
   await page.reload();
   await expect(titre(page)).toContainText('Tout');
   await titre(page).click();
