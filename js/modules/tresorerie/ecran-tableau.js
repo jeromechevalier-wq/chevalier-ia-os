@@ -14,7 +14,8 @@
 // PR D2 (16/12/2026, dessin « écran complet ») : « Colonnes » (bouton commun des listes à vues, choix gardé PAR PERSONNE par la porte, la colonne des noms jamais cachable ; l'export Excel,
 // fait par le serveur, garde toutes les colonnes ; l'impression montre ce qu'on voit) et le menu de tri de la barre (menu commun `selecteurTri`, le MÊME tri que le ▾ de chaque colonne).
 import { h, icone, iconeInfo, ouvrirMenu, remplir, vider, valeurManquante } from '../../os/ui.js';
-import { lien } from '../../os/router.js';
+import { lien, remplacerAdresse, segments } from '../../os/router.js';
+import { requeteDeEtat } from './adresse-etat.js';
 import { verifierAcces } from '../../os/acces-base.js';
 import {
   CLASSE_ECRAN_SEULEMENT, CLASSE_IMPRESSION_SEULEMENT, colonnesFiltrees, feuilleExcel, fenetreFiltreColonne, filtreColonneActif, filtrerEtTrier, numerosDeLignes, placerSousTitre, texteFiltreColonne,
@@ -26,7 +27,7 @@ import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { lireEtat, poserEtat } from './etat.js';
 import { dessinerAcces, zoneChargement, zoneErreur } from './acces.js';
 import {
-  BULLES, BULLE_MONTANT_VUE, BULLE_VUE_ILLISIBLE, COLONNES_FILTRE, LEGENDE, OPTIONS_TRI, critereDuTri, texteTrie, triDuCritere, MOT_ETAT, TEXTES, TOTAUX_AFFICHES, TOUT_EFFACER, VUES_TABLEAU, VUE_DELEGATION, VUE_DEPART, bulleManquante, cleNom,
+  ROUTE_TABLEAU, BULLES, BULLE_MONTANT_VUE, BULLE_VUE_ILLISIBLE, COLONNES_FILTRE, LEGENDE, OPTIONS_TRI, critereDuTri, texteTrie, triDuCritere, MOT_ETAT, TEXTES, TOTAUX_AFFICHES, TOUT_EFFACER, VUES_TABLEAU, VUE_DELEGATION, VUE_DEPART, bulleManquante, cleNom,
   dateCourte, entreesVues, etatEtReglement, etatVueValide, etiquetteEcheance, eurosTotal, filtrerRecherche, libelleMoyen, libelleOnglet, mentionEtat, messageErreur, montantCase, nomVue, sousTitre,
   nbFacturesAffichees, texteFiltresGroupes, texteNbLignes, texteRetardImpression, texteVide, totauxAffiches, vueTableau,
 } from './logique.js';
@@ -81,6 +82,25 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   let defilementOnglets = 0;   // où la bande des onglets était défilée (gardé d'un dessin à l'autre ; PR A)
   let doublons = { etat: 'rien' };   // T2 : le bandeau des doublons possibles (lu APRÈS le tableau, jamais bloquant)
   let numeroDoublons = 0;
+  // AM3e : l'état du tableau est écrit dans l'adresse quand le tableau est prêt, sans entrée d'historique ; la recherche attend 0,4 s après la dernière frappe (ou la sortie du champ, ou Entrée).
+  const DELAI_RECHERCHE = 400;
+  let minuterieAdresse = null;
+  let rechercheVue = lireEtat().recherche ?? '';
+  function ecrireAdresse() {
+    if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; }
+    if (!vivant || !reponse) return;
+    const s = segments(); // jamais d'écriture par-dessus une autre adresse (autre écran, page « Solde à venir »…)
+    if (s.length !== 2 || `${s[0]}/${s[1]}` !== ROUTE_TABLEAU) return;
+    remplacerAdresse(ROUTE_TABLEAU, { requete: requeteDeEtat(lireEtat(), reponse.mois_courant ?? null) });
+  }
+  function synchroniserAdresse() {
+    const r = lireEtat().recherche ?? '';
+    if (r !== rechercheVue) {
+      rechercheVue = r;
+      if (minuterieAdresse !== null) clearTimeout(minuterieAdresse);
+      minuterieAdresse = setTimeout(ecrireAdresse, DELAI_RECHERCHE);
+    } else ecrireAdresse();
+  }
 
   // « Mes vues » (code commun des listes à vues, migration 059 : table des préférences par personne, sans lien avec les Achats) : une vue enregistrée garde la vue fournie de départ, les filtres
   // de colonne et le tri, jamais la recherche ni le mois (une vue du mois suit le mois affiché). Lecture facultative : la liste ne l'attend pas et reste utilisable si elle échoue.
@@ -115,6 +135,8 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     elements: { filtres: boutonFiltres, colonnes: prefs.bouton, pastilles: zonePastilles }, tri: choixTri.element,
   });
   barre.element.classList.add('tresorerie-barre');
+  barre.champ.addEventListener('blur', () => { if (minuterieAdresse !== null) ecrireAdresse(); });
+  barre.champ.addEventListener('keydown', (e) => { if (e.key === 'Enter' && minuterieAdresse !== null) ecrireAdresse(); });
   barre.element.hidden = true;   // la barre attend la première lecture (pas de recherche sur un écran d'accès ou d'erreur)
   const corps = h('div', { class: 'tresorerie-corps', dataset: { role: 'corps' } });
   page.append(entete, barre.element, corps);
@@ -450,6 +472,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
     majBoutonFiltres();
     if (!vivant || !reponse) { majSousTitre([]); return; }
     barre.element.hidden = false;
+    synchroniserAdresse();
     const { tri } = lireEtat();
     choixTri.maj(OPTIONS_TRI, critereDuTri(tri), tri?.sens ?? 'asc');   // un tri posé par un ▾ (ou une de « Mes vues ») met le menu de tri à jour
     fichier.majNom(reponse.aujourdhui);
@@ -663,7 +686,7 @@ export function rendreTableau(conteneur, { donnees, verifier = verifierAcces }) 
   observateur?.observe(entete);
   observateur?.observe(barre.element);
   document.fonts?.ready?.then(() => { if (vivant) ajusterHauteur(); });
-  return () => { vivant = false; observateur?.disconnect(); prefs.arreter(); arreterImpression(); window.removeEventListener('scroll', placerFenetre, true); window.removeEventListener('resize', placerFenetre); window.removeEventListener('resize', ajusterHauteur); window.removeEventListener('resize', surRedimension); document.removeEventListener('click', clicAilleurs, true); document.removeEventListener('pointerdown', noterAppui, true); document.removeEventListener('keydown', echapListe, true); };
+  return () => { vivant = false; if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } observateur?.disconnect(); prefs.arreter(); arreterImpression(); window.removeEventListener('scroll', placerFenetre, true); window.removeEventListener('resize', placerFenetre); window.removeEventListener('resize', ajusterHauteur); window.removeEventListener('resize', surRedimension); document.removeEventListener('click', clicAilleurs, true); document.removeEventListener('pointerdown', noterAppui, true); document.removeEventListener('keydown', echapListe, true); };
 }
 
 /** Adresse de l'écran (pour les liens de retour). */

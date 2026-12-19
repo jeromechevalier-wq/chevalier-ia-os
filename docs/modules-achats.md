@@ -644,3 +644,7 @@ Les factures déjà dans « À valider » peuvent être **relues à fond avec le
 - **Le compte est contrôlé avant les réglages** : un compte refusé reçoit « accès refusé », jamais le détail des réglages.
 - **Chez les clients** : absent (les Achats vivent dans la base de la maison) ; l'outil y répond « pas branché ».
 
+## L'état du tableau de la Trésorerie vit dans l'adresse (AM3e, 19/12/2026)
+- Même mécanisme que les Factures (AM3) : `tresorerie/tableau` + requête. Schéma : `js/modules/tresorerie/adresse-schema.js` (noms jamais renommés) ; correspondance avec l'état de l'écran (`etat.js`) : `adresse-etat.js` ; lecture dans `ecrans.js`, écriture dans `ecran-tableau.js` (sans entrée d'historique, recherche après 0,4 s).
+- Paramètres : `vue` (les 9 vues et `delegation`), `mois` (AAAA-MM, absent = mois courant), `tri` (colonne, `etatRegle:enPlus` pour « Réglé le ») et `sens`, `q`, puis par colonne les valeurs gardées (`nom`, `numero`, `date`, `montant`, `echeance`, `etat`, `par`, répétés) ou écartées (`<colonne>_sauf`), `_vide` = la case « (sans …) », et les fourchettes `montant_min` / `montant_max`, `date_du` / `date_au`, `echeance_du` / `echeance_au`, `regle_du` / `regle_au`. Les valeurs des colonnes texte sont les clés de l'écran (nom en minuscules sans accents).
+- Hors adresse : « Mes vues », colonnes choisies, fenêtres (Ajouter, Modifier, Retirées, Doublons), préférences par société, défilement. Un filtre « aucune valeur gardée » ne s'écrit pas. Une adresse reçue (au moins un réglage reconnu) l'emporte sur l'état gardé de la session.
