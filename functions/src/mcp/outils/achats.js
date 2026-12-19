@@ -211,6 +211,33 @@ export const refuser_meme_facture_achat = {
     factureRecueId: contexte.args.factureRecueId, reserver: reserver(contexte) }),
 };
 
+export const confirmer_meme_facture_achat = {
+  nom: 'confirmer_meme_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Confirme « Oui, c'est la même facture » pour un couple de lister_meme_facture_possible_achat : rejette la facture reçue comme doublon (annulable par annuler_rejet_facture_achat) et attache son PDF à la facture saisie à la main, qui sera relu dans quelques minutes. À n'appeler qu'après que la personne a confirmé le couple. Ne marche que si la maison lit ses factures elle-même.`,
+  schema: {
+    factureSaisieId: uuid.describe('La facture saisie à la main (factureSaisieId du couple).'),
+    factureRecueId: uuid.describe('La facture reçue avec son PDF (factureRecueId du couple).'),
+  },
+  executer: (contexte) => service(contexte).confirmerMemeFacture({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureSaisieId: contexte.args.factureSaisieId,
+    factureRecueId: contexte.args.factureRecueId, reserver: reserver(contexte) }),
+};
+
+export const trancher_ecart_saisie_facture_achat = {
+  nom: 'trancher_ecart_saisie_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Tranche un écart entre la saisie à la main et le PDF lu (ecartsSaisie de lire_facture_achat) : « garder » la saisie (l'écart n'est plus montré tant que la valeur lue ne change pas) ou prendre la valeur du « pdf » (pour un montant, HT, TVA et TTC sont remis ensemble). Demande l'accord de la personne.`,
+  schema: {
+    factureId: uuid.describe('La facture saisie à la main.'),
+    champ: z.enum(['date_facture', 'montant_ht', 'montant_ttc']).describe('Le champ en écart : date_facture, montant_ht ou montant_ttc.'),
+    choix: z.enum(['garder', 'pdf']).describe('garder (la saisie) ou pdf (la valeur lue).'),
+  },
+  executer: (contexte) => service(contexte).trancherEcartSaisie({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId,
+    champ: contexte.args.champ, choix: contexte.args.choix, reserver: reserver(contexte) }),
+};
+
 export const marquer_test_facture_achat = {
   nom: 'marquer_test_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
@@ -1089,7 +1116,7 @@ export const choisir_nature_article_achat = {
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
   lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
-  ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, // 121 (A1a) : une facture saisie à la main et le rapprochement avec le PDF reçu
+  ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, // 121 (A1a) + 128 (A1b) : une facture saisie à la main et le rapprochement avec le PDF reçu
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées
   accepter_hausses_achat, // 118 (NG1) : accepter les N hausses d'un coup (juste après decider_hausse_achat : un test lit les deux derniers outils de la liste)
