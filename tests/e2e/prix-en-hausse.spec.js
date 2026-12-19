@@ -73,7 +73,7 @@ test('PH2 lettres avec légende, ▸ déplie les articles fournisseurs ; à 900 
   await capture(page, 'PH2-depliee-900');
 });
 
-test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des achats, « Accepter le nouveau prix », « À négocier », « Contacter le fournisseur » grisé avec sa raison', async ({ page }) => {
+test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des achats, « Accepter le nouveau prix », « À négocier », la négociation n’est plus sur la fiche (SIMPLIF-FICHE lot 2)', async ({ page }) => {
   await demarrer(page, { modes: { tables: tables() } });
   await page.locator(ROND).locator('td').nth(1).click();
   await expect.poll(() => hash(page)).toBe('#/achatsarticles/article/ref-rond');
@@ -82,8 +82,9 @@ test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des ach
   const zone = fiche(page).locator('[data-role="decision-prix"] section[data-article="art-rond"]');
   await expect(zone.locator('[data-decision="acceptee"]')).toBeEnabled();
   await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
-  await expect(zone.getByRole('button', { name: /Contacter le fournisseur/ })).toBeDisabled();
-  await expect(zone.locator('[data-role="carte-raison"]')).toBeVisible();
+  await expect(zone.getByRole('button', { name: /Contacter le fournisseur/ })).toHaveCount(0); // lot 2 : contacter vit sur l’écran Négociations
+  await expect(zone.getByRole('button', { name: /Noter le résultat/ })).toHaveCount(0);
+  await expect(zone.locator('[data-role="voir-negociation"]')).toHaveCount(0); // pas encore « À négocier » : pas de lien
   await zone.scrollIntoViewIfNeeded();
   await capture(page, 'PH3-fiche-decision-1280');
   await fiche(page).locator('[data-role="bloc-achats"]').scrollIntoViewIfNeeded();
@@ -121,12 +122,14 @@ async function aNegocier(page, modes) {
   return zone;
 }
 
-test('PH4 « À négocier » sur la fiche passe par decider_hausse ; la négociation est relue : « Contacter le fournisseur » s’active', async ({ page }) => {
+test('PH4 « À négocier » sur la fiche passe par decider_hausse ; puis le lien « Voir la négociation → » mène à l’écran Négociations', async ({ page }) => {
   const zone = await aNegocier(page, {});
   await expect.poll(() => page.evaluate(() => window.__actions.map((a) => a.action))).toEqual(['decider_hausse']);
   expect(await page.evaluate(() => window.__actions[0].corps)).toMatchObject({ article_fournisseur_id: 'art-rond', decision: 'a_negocier' });
   await expect(zone.locator('[data-role="hausse-pastille"]')).toContainText('À négocier');
-  await expect(zone.getByRole('button', { name: /Contacter le fournisseur/ })).toBeEnabled();
+  await expect(zone.getByRole('button', { name: /Contacter le fournisseur/ })).toHaveCount(0);
+  await expect(zone.locator('[data-role="voir-negociation"]')).toHaveText('Voir la négociation →');
+  await expect(zone.locator('[data-role="voir-negociation"]')).toHaveAttribute('href', '#/achatsfournisseurs/liste/negociations');
   await expect(zone).not.toContainText('pas encore lue');
   await zone.scrollIntoViewIfNeeded();
   await capture(page, 'PH4-a-negocier-1280');
@@ -142,7 +145,7 @@ test('PH8 relecture de la négociation en panne : message et « Réessayer », q
   await page.evaluate(() => { window.__mode.panneNegociations = false; });
   await avis.locator('[data-action="reessayer-negociations"]').click();
   await expect(avis).toHaveCount(0);
-  await expect(zone.getByRole('button', { name: /Contacter le fournisseur/ })).toBeEnabled();
+  await expect(zone.locator('[data-role="voir-negociation"]')).toBeVisible();
 });
 
 test('PH9 un article en rapprochement automatique a sa zone de décision (avec la note), ses achats, et la même lettre que dans la liste', async ({ page }) => {

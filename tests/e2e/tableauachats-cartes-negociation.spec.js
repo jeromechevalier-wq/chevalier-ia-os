@@ -27,11 +27,11 @@ async function ouvrirCarteVis(page, modes = {}) {
   return carte;
 }
 
-test('CN1 la pastille de la négociation sur la carte : « En discussion · contacté par toi le … » (bleue) ; la note de suivi se lit sous la pastille', async ({ page }) => {
+test('CN1 la pastille de la négociation sur la carte : « En discussion · contacté par toi le … » (bleue) ; la note de suivi ne s’affiche plus sur la carte (elle se lit sur l’écran Négociations)', async ({ page }) => {
   const carte = await ouvrirCarteVis(page, { note: 'Rappeler le commercial jeudi' });
   await expect(carte).toContainText(/En discussion · contacté par toi le \d\d\/\d\d/);
-  await expect(carte.locator('[data-role="hausse-note"]').first()).toContainText('Rappeler le commercial jeudi');
-  await capture(page, 'CN1-pastille-et-note');
+  await expect(carte.locator('[data-role="hausse-note"]')).toHaveCount(0);
+  await capture(page, 'CN1-pastille');
 });
 
 test('CN2 le pied de carte : « Fiche du fournisseur » (jamais « Voir dans les négociations ») et « Ouvrir la facture » ou « Facture : – ⓘ »', async ({ page }) => {
@@ -44,38 +44,11 @@ test('CN2 le pied de carte : « Fiche du fournisseur » (jamais « Voir dans les
   await capture(page, 'CN2-pied-de-carte');
 });
 
-test('CN3 un accord noté depuis la carte : « Résultat enregistré », et la pastille devient « Négociation terminée · Négocié à … » ; relecture en panne : la carte le dit', async ({ page }) => {
+test('CN3 lot 2 de SIMPLIF-FICHE : la carte n’a plus « Noter le résultat » ni « Contacter le fournisseur » ; « Voir la négociation → » mène à l’écran Négociations', async ({ page }) => {
   const carte = await ouvrirCarteVis(page);
-  await carte.locator('[data-action="noter-resultat"]').click();
-  const f = page.locator('.dialogue-resultat');
-  await page.evaluate(() => { window.__mode.panneNegociations = true; }); // la relecture des négociations tombe en panne
-  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
-  await expect(f).toBeHidden();
-  await expect(page.getByText('Résultat enregistré', { exact: false }).first()).toBeVisible();
-  await expect(page.getByText('la liste n’a pas pu être relue')).toBeVisible();
-  await capture(page, 'CN3-relecture-echec');
-});
-
-test('CN4 un accord noté depuis la carte et relu : la pastille dit « Négociation terminée · Négocié à … » avec le résultat', async ({ page }) => {
-  const carte = await ouvrirCarteVis(page);
-  await carte.locator('[data-action="noter-resultat"]').click();
-  const f = page.locator('.dialogue-resultat');
-  await f.locator('[data-champ="prix-convenu"]').fill('7,5');
-  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
-  await expect(f).toBeHidden();
-  await expect(carte).toContainText(/Négociation terminée · Négocié à 7,50/);
-  await expect(carte.locator('[data-resultat]')).toHaveCount(1);
-  await capture(page, 'CN4-accord-sur-la-carte');
-});
-
-test('CN5 « prix plus haut que le dernier prix payé » : avertissement depuis la carte, « Enregistrer » enregistre quand même', async ({ page }) => {
-  const carte = await ouvrirCarteVis(page);
-  await carte.locator('[data-action="noter-resultat"]').click();
-  const f = page.locator('.dialogue-resultat');
-  await f.locator('[data-champ="prix-convenu"]').fill('9');
-  await expect(f.locator('[data-avertissement="prix"]')).toContainText(/plus haut que le dernier prix/);
-  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
-  await expect(f).toBeHidden();
-  const actions = await page.evaluate(() => window.__actions);
-  expect(actions.map((a) => a.action)).toContain('noter_resultat_decision');
+  await expect(carte.locator('[data-action="noter-resultat"]')).toHaveCount(0);
+  await expect(carte.getByRole('button', { name: /Contacter le fournisseur/ })).toHaveCount(0);
+  await expect(carte.locator('[data-role="voir-negociation"]')).toHaveText('Voir la négociation →');
+  await expect(carte.locator('[data-role="voir-negociation"]')).toHaveAttribute('href', '#/achatsfournisseurs/liste/negociations');
+  await capture(page, 'CN3-lien-negociation');
 });
