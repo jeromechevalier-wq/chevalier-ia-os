@@ -2,6 +2,7 @@
 // Aucun DOM, aucun réseau, aucun calcul : le texte d'un article vient de `texteContact` (le même modèle que la fenêtre d'un seul article), les chiffres de l'appel de `modeleFournisseur`.
 import { texteContact, TEXTES_CONTACT } from './a-negocier.js';
 import { libelleMoyenTexte, phraseNegociees, TEXTES } from './negociation-fournisseur.js';
+import { texteMessage } from './negociation-message.js';
 
 export const TEXTES_ENCART = Object.freeze({
   appel: 'Préparer l’appel',
@@ -38,8 +39,11 @@ function phrasesArticle(l, hausse) {
 
 /**
  * UN seul texte qui reprend tous les articles marqués. `articles` : [{ ligne (négociation + discussion jointes), hausse }]. Un seul article : le texte d'aujourd'hui, mot pour mot.
+ * NGmsg (19/12/2026) : avec `avoirs` (le modèle de `modeleAvoirs` pour ces articles) et, par article, `id` (la décision) et `factures` ({ avant, apres }), c'est le message de négociation précis
+ * (facture avant et après, retour au prix d'avant, demande d'avoir : negociation-message.js). Sans `avoirs` (la fenêtre d'un seul article), le texte d'avant ne change pas.
  */
-export function texteContactGroupe(articles, { entreprise = '' } = {}) {
+export function texteContactGroupe(articles, { entreprise = '', avoirs } = {}) {
+  if (avoirs !== undefined) return texteMessage(articles, { entreprise, avoirs });
   if (articles.length === 1) return texteContact(articles[0].ligne, { entreprise, hausse: articles[0].hausse });
   const societe = String(entreprise ?? '').trim();
   return ['Bonjour,', '', ...articles.flatMap((a) => [...phrasesArticle(a.ligne, a.hausse), '']), QUESTION, 'Cordialement,', ...(societe ? [societe] : [])].join('\n');
