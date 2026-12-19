@@ -1,6 +1,6 @@
 // Module Achats « Tableau de bord 2 », onglet « Prix et hausses » (043, idée 13, proposition A validée par Jérôme le 30/11/2026) : LOGIQUE PURE de la zone de décision
 // d'une carte (boutons « Accepter le nouveau prix », « À négocier » ; pastilles d'état « Prix accepté », « À négocier » ; « Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026 : on gère des achats, pas des commandes). Aucun réseau, aucun écran : testée par node. L'écriture est dans hausses.js (seul fichier qui écrit).
-// La règle (« en hausse », « à décider ») est celle de la base (v_hausses_etat, migration 043) : ce fichier ne la recalcule pas, il dit quoi montrer.
+// La règle (« en hausse », « à décider ») est celle de la base (v_hausses_etat, migration 043 ; 131 : dernier prix au-dessus du prix d'avant, sans seuil) : ce fichier ne la recalcule pas, il dit quoi montrer.
 import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
 import { moisAvant, periodeAchats } from '../achatscommun/periode.js';
@@ -93,6 +93,28 @@ export function phraseRetour(hausse, unite = '', negociation = null) {
   return `La décision du ${quand} portait sur un prix sorti de la période`;
 }
 
+/** 131 : la hausse du prix d'avant au dernier prix, en % (null si un prix manque ou si le prix d'avant n'est pas positif). Pure, testée : la phrase du passage s'en sert. */
+export function variationAvant(hausse) {
+  const a = hausse?.prix_avant, d = hausse?.prix_dernier;
+  if (!Number.isFinite(a) || !Number.isFinite(d) || !(a > 0)) return null;
+  return (100 * (d - a)) / a;
+}
+/** « +21,1 % » ; sous 0,1 % deux décimales (« +0,01 % ») pour ne jamais écrire « +0,0 % » sur une hausse d'un centime. */
+export const texteVariation = (pct) => `${pct < 0 ? '−' : '+'}${formater(Math.abs(pct), Math.abs(pct) >= 0.1 ? 'pourcent1' : 'pourcent2')}`;
+/**
+ * 131 (dessin SIMPLIF-FICHE, page 5) : la phrase sous « Accepter le nouveau prix » : « Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. Accepter en fait ton prix
+ * de référence. » Prix d'avant et dernier prix de la base (v_hausses_avant, v_hausses_etat). Les prix s'écrivent avec 4 décimales quand les deux, arrondis à 2 décimales, seraient
+ * égaux (une hausse d'un centime ne doit jamais se lire « 0,34 € à 0,34 € »). null si l'article n'est pas en hausse ou si le prix d'avant manque (base sans 131).
+ */
+export function phrasePassage(hausse) {
+  if (!hausse || hausse.en_hausse !== true) return null;
+  const pct = variationAvant(hausse);
+  const avant = jjmm(hausse.date_avant), dernier = jjmm(hausse.date_dernier);
+  if (pct === null || !avant || !dernier) return null;
+  const fin = arrondi(hausse.prix_avant, 2) === arrondi(hausse.prix_dernier, 2) ? 'prix4' : 'prix';
+  return `Le prix est passé de ${formater(hausse.prix_avant, fin)} (le ${avant}) à ${formater(hausse.prix_dernier, fin)} (le ${dernier}) : ${texteVariation(pct)}. Accepter en fait ton prix de référence.`;
+}
+
 /**
  * Ce que montre la zone d'une carte. `hausse` : la ligne de v_hausses_etat de l'article (ou rien) ; `carte` : les chiffres de la carte (date et prix du dernier achat) ;
  * `ouvert` : la personne a cliqué « changer » sur la pastille. Rend :
@@ -101,7 +123,7 @@ export function phraseRetour(hausse, unite = '', negociation = null) {
  *  - { genre: 'negocier_seul', phrase, actuelle, pastille } : pas en hausse (stable ou en baisse), pas de négociation : le bouton « À négocier » seul et son avertissement (060) ;
  *  - { genre: 'pastille', pastille } : décision en cours, rien à revoir ;
  *  - { genre: 'filtres', phrase } : il faudrait décider, mais un filtre ou un écart entre la carte et la base l'empêche (« Retire les filtres pour décider ») ;
- *  - { genre: 'boutons', phrase, actuelle } : les trois boutons (actuelle : la décision en cours quand on change d'avis).
+ *  - { genre: 'boutons', phrase, passage, actuelle } : les trois boutons (actuelle : la décision en cours quand on change d'avis ; passage : la phrase « Le prix est passé de … à … », 131).
  */
 export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t = undefined, negociation = null } = {}) {
   // 060 : pas de ligne dans la base (aucun achat sur la période de l'espace) : la carte garde sa zone, le bouton « À négocier » grisé et « – ⓘ » (jamais une zone qui disparaît).
@@ -110,8 +132,10 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
     ? { decision: hausse.decision, libelle: LIBELLES_DECISION[hausse.decision], classe: CLASSES_PASTILLE[hausse.decision], qui: parQui(hausse.decide_par, moi), quand: jjmm(hausse.decide_le) }
     : null;
   // La carte et la base doivent voir les MÊMES deux bouts (premier et dernier prix) : sinon la carte pourrait montrer une baisse sous des boutons de hausse.
+  // 131 : la règle « en hausse » compare au prix d'AVANT le dernier jour : la carte doit voir aussi ce prix-là (tolérant quand la base n'en donne pas : vue v_hausses_avant absente).
+  const memeAvant = () => hausse.date_avant === null || hausse.date_avant === undefined || (carte.date_avant === hausse.date_avant && memePrix(carte.prix_avant, hausse.prix_avant));
   const memeCarte = () => !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
-    && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier);
+    && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier) && memeAvant();
   if (hausse.en_hausse !== true) {
     // 060 : « À négocier » est proposé sur tout article acheté (prix stable ou en baisse compris) ; « Accepter le nouveau prix » reste réservé aux hausses.
     // Une négociation déjà lisible (accord, refus, terminée, en discussion) garde la zone d'avant (« rien » : la pastille de son résultat, voir hausses.js).
@@ -126,7 +150,10 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
   if (!aDecider && pastille && !ouvert) return { genre: 'pastille', pastille };
   const phrase = aDecider ? phraseRetour(hausse, carte?.unite ?? '', negociation) : null;
   if (!memeCarte()) return { genre: 'filtres', phrase, pastille: aDecider ? null : pastille };
-  return { genre: 'boutons', phrase, actuelle: aDecider ? null : hausse.decision };
+  const passage = phrasePassage(hausse);
+  // 131 : la vue des prix d'avant est lue (date_avant défini, ou null) mais n'a rien pour cet article en hausse : « – ⓘ » dit pourquoi (jamais une ligne qui disparaît).
+  const passageManquant = !passage && hausse.en_hausse === true && hausse.date_avant === null;
+  return { genre: 'boutons', phrase, passage, passageManquant, actuelle: aDecider ? null : hausse.decision };
 }
 
 /** Texte de la pastille : « À négocier · par toi le 30/11 » (le lien « changer » est ajouté par l'écran). */
@@ -162,6 +189,8 @@ export function chiffresDeLaBase(etat, carteBase, unite = '') {
   return {
     depense: carteBase.montant_periode, nb_achats: carteBase.nb_achats_periode, prix_premier: etat.prix_premier, prix_dernier: etat.prix_dernier,
     date_premier: etat.date_premier, date_dernier: etat.date_dernier, variation_pct: etat.variation_pct, unite: unite ?? '',
+    // 131 : le prix d'avant le dernier jour (joindreAvant), quand la base le donne.
+    ...(etat.date_avant !== undefined ? { prix_avant: etat.prix_avant ?? null, date_avant: etat.date_avant, en_hausse: etat.en_hausse === true } : {}),
   };
 }
 

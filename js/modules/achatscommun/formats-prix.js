@@ -46,11 +46,15 @@ export function formater(v, f = 'texte') {
     }
     case 'pourcent0': return `${entier.format(n)}${NBSP}%`;
     case 'pourcent1': return `${decimal1.format(n)}${NBSP}%`;
+    // 131 : « pourcent2 » : deux décimales fixes, pour une hausse de quelques centièmes de pour cent (« +0,01 % »).
+    case 'pourcent2': return `${new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n)}${NBSP}%`;
     case 'entier': return entier.format(n);
     case 'decimal2': return decimal2.format(n);
     // Décision de Jérôme (30/11/2026) : dans les écrans Achats, un prix s'écrit avec 2 décimales (plus de « 3,534 € »). Seul un prix non nul qui s'écrirait
     // « 0,00 € » (moins d'un demi-centime : 0,002 € la vis) garde jusqu'à 4 décimales.
     case 'prix': return n !== 0 && Math.abs(n) < 0.005 ? prixFin.format(n) : euros2.format(n);
+    // 131 : « prix4 » : jusqu'à 4 décimales (2 au moins), pour la phrase d'une hausse de quelques millièmes (« 0,34 € » puis « 0,3401 € »).
+    case 'prix4': return prixFin.format(n);
     case 'jours': return `${decimal1.format(n)}${NBSP}${Math.abs(n) <= 1 ? 'jour' : 'jours'}`;
     default: return String(v);
   }

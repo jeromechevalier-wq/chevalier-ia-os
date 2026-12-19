@@ -3,7 +3,7 @@ import { expect } from './_expect-tableauachats.js'
 import { FILTRES_PAR_ONGLET, appliquerChangement, memoireParDefaut, reinitialiser } from '../js/modules/tableauachats/filtrage.js'
 import { chiffresCourbe } from '../js/modules/achatscommun/courbe-prix.js'
 import { chiffresCarte, FILTRES_ETAT, SEUIL_ECART_FORT, ecartFort, classeArticle, classeLigne, comparerDerniersPrix, comptesEtats, etatArticle } from '../js/modules/tableauachats/prix.js'
-import { ORDRE_PRIX_LIGNES, SEUIL_VARIATION, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
+import { ORDRE_PRIX_LIGNES, SEUIL_AFFICHAGE_ZERO, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
 import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
 import * as O from '../js/modules/tableauachats/options.js'
 import { formater } from '../js/modules/tableauachats/formats.js'
@@ -116,17 +116,36 @@ describe('Prix et hausses : calculs', () => {
   it('14 : lecture : les lignes les plus récentes d’abord (au plafond, ce sont les plus anciennes qui manquent) ; la lecture par pages (plafond dit, jamais en silence) est celle de la couche d’accès de l’OS, testée ailleurs', () => {
     expect(ORDRE_PRIX_LIGNES).toEqual([{ col: 'date_prix', asc: false }, { col: 'ligne_id', asc: true }])
   })
-  it('15 : même seuil de hausse partout (0,05 %) : affichage « = 0 % », filtre « hausses seulement » et compteur', () => {
-    expect(SEUIL_VARIATION).toBe(0.05)
-    expect(enHausse({ variation_pct: 0.04 })).toBe(false); expect(variationNulle(0.04)).toBe(true); expect(variationNulle(-0.04)).toBe(true)
-    expect(enHausse({ variation_pct: 0.05 })).toBe(true); expect(variationNulle(0.05)).toBe(false)
-    expect(enHausse({ variation_pct: -3 })).toBe(false); expect(variationNulle(-3)).toBe(false); expect(enHausse({ variation_pct: null })).toBe(false)
-    const lignes = [L({ article_fournisseur_id: 'infime', date_prix: '2026-01-01', quantite: 10000, montant_ht: 10000 }), L({ article_fournisseur_id: 'infime', date_prix: '2026-02-01', quantite: 10000, montant_ht: 10004 }),
-      L({ article_fournisseur_id: 'vraie', date_prix: '2026-01-01', montant_ht: 100 }), L({ article_fournisseur_id: 'vraie', date_prix: '2026-02-01', montant_ht: 101 })]
+  it('15 : « en hausse » SANS SEUIL (131, décision de Jérôme du 19/12/2026) : au moins 2 dates et le dernier prix au-dessus du prix d\u2019avant ; « = 0 % » reste un affichage', () => {
+    // L'affichage de la colonne « Var. » (premier -> dernier) garde son seuil de 0,05 % ; il ne décide plus d'une hausse.
+    expect(SEUIL_AFFICHAGE_ZERO).toBe(0.05)
+    expect(variationNulle(0.04)).toBe(true); expect(variationNulle(-0.04)).toBe(true); expect(variationNulle(0.05)).toBe(false); expect(variationNulle(-3)).toBe(false)
+    expect(enHausse({ en_hausse: true })).toBe(true); expect(enHausse({ en_hausse: false })).toBe(false); expect(enHausse({ variation_pct: 20 })).toBe(false); expect(enHausse({})).toBe(false)
+    const deux = (id, p1, p2) => [L({ article_fournisseur_id: id, date_prix: '2026-01-01', quantite: 10000, montant_ht: p1 * 10000 }), L({ article_fournisseur_id: id, date_prix: '2026-02-01', quantite: 10000, montant_ht: p2 * 10000 })]
+    const lignes = [...deux('infime', 1, 1.0004), ...deux('vraie', 100, 101), ...deux('egal', 5, 5), ...deux('baisse', 8, 7),
+      // 10 -> 12 -> 11 : pas en hausse (11 contre 12) ; 12 -> 10 -> 11 : en hausse (11 contre 10) ; une seule date : jamais.
+      L({ article_fournisseur_id: 'zig-bas', date_prix: '2026-01-01', montant_ht: 10 }), L({ article_fournisseur_id: 'zig-bas', date_prix: '2026-02-01', montant_ht: 12 }), L({ article_fournisseur_id: 'zig-bas', date_prix: '2026-03-01', montant_ht: 11 }),
+      L({ article_fournisseur_id: 'zig-haut', date_prix: '2026-01-01', montant_ht: 12 }), L({ article_fournisseur_id: 'zig-haut', date_prix: '2026-02-01', montant_ht: 10 }), L({ article_fournisseur_id: 'zig-haut', date_prix: '2026-03-01', montant_ht: 11 }),
+      L({ article_fournisseur_id: 'seul', date_prix: '2026-01-01', montant_ht: 10 })]
     const a = evolutionArticles(lignes, [])
-    expect(a.find((x) => x.article_fournisseur_id === 'infime') .variation_pct).toBe(0.04)
-    expect(filtrerArticles(a, { haussesSeulement: true }).map((x) => x.article_fournisseur_id)).toEqual(['vraie'])
-    expect(a.filter(enHausse).length).toBe(1)
+    const de = (id) => a.find((x) => x.article_fournisseur_id === id)
+    expect(de('infime').variation_pct).toBe(0.04) // « = 0 % » à l'écran, mais bien une hausse
+    expect(a.filter(enHausse).map((x) => x.article_fournisseur_id).sort()).toEqual(['infime', 'vraie', 'zig-haut'])
+    expect(de('zig-haut').variation_pct).toBe(-8.33) // négative : le « premier -> dernier » garde son sens
+    expect(de('zig-haut').prix_avant).toBe(10); expect(de('zig-haut').date_avant).toBe('2026-02-01')
+    expect(de('zig-bas').prix_avant).toBe(12); expect(de('seul').prix_avant).toBe(null); expect(de('seul').date_avant).toBe(null)
+    expect(filtrerArticles(a, { haussesSeulement: true }).map((x) => x.article_fournisseur_id).sort()).toEqual(['infime', 'vraie', 'zig-haut'])
+  })
+  it('15 bis : deux achats le même jour comptent pour UNE date ; un groupe est en hausse dès qu\u2019un de ses articles l\u2019est', () => {
+    const r = { rapproche: true, article_reference_id: 'r1', libelle_reference: 'Rond' }
+    const lignes = [L({ article_fournisseur_id: 'a', date_prix: '2026-01-01', quantite: 10, montant_ht: 1000, ...r }), L({ article_fournisseur_id: 'a', date_prix: '2026-02-01', quantite: 10, montant_ht: 1000, ...r }), L({ article_fournisseur_id: 'a', date_prix: '2026-02-01', quantite: 10, montant_ht: 1200, ...r }),
+      L({ article_fournisseur_id: 'b', date_prix: '2026-01-01', quantite: 10, montant_ht: 500, ...r }), L({ article_fournisseur_id: 'b', date_prix: '2026-02-01', quantite: 10, montant_ht: 400, ...r })]
+    const a = evolutionArticles(lignes, [])
+    expect(a.find((x) => x.article_fournisseur_id === 'a').nb_dates).toBe(2) // 110 (moyenne du jour) contre 100 : en hausse
+    expect(a.find((x) => x.article_fournisseur_id === 'a').en_hausse).toBe(true)
+    expect(a.find((x) => x.article_fournisseur_id === 'b').en_hausse).toBe(false)
+    const g = groupesPrix(a)
+    expect(g.length).toBe(1); expect(g[0].en_hausse).toBe(true); expect(g.filter(enHausse).length).toBe(1)
   })
   it('13 : l’onglet « prix » a les filtres Période et Chantier, partagés avec les autres onglets', () => {
     expect(FILTRES_PAR_ONGLET.prix).toEqual(['periode', 'chantier'])
@@ -251,7 +270,7 @@ describe('Courbe des prix d’un groupe (D16)', () => {
   })
   it('F7 résumé : les hausses se comptent sur les lignes affichées (les groupes), pas sur les articles', () => {
     const r = { rapproche: true, article_reference_id: 'r1', libelle_reference: 'Rond' }
-    const tous = [{ article_fournisseur_id: 'a', designation: 'a', fournisseur: 'F', depense: 100, variation_pct: 20, nb_achats: 3, ...r }, { article_fournisseur_id: 'b', designation: 'b', fournisseur: 'F', depense: 100, variation_pct: 10, nb_achats: 3, ...r }, { article_fournisseur_id: 'c', designation: 'c', fournisseur: 'F', depense: 50, variation_pct: -5, nb_achats: 3 }]
+    const tous = [{ article_fournisseur_id: 'a', designation: 'a', fournisseur: 'F', depense: 100, variation_pct: 20, en_hausse: true, nb_achats: 3, ...r }, { article_fournisseur_id: 'b', designation: 'b', fournisseur: 'F', depense: 100, variation_pct: 10, en_hausse: true, nb_achats: 3, ...r }, { article_fournisseur_id: 'c', designation: 'c', fournisseur: 'F', depense: 50, variation_pct: -5, nb_achats: 3 }]
     const g = groupesPrix(tous)
     expect(g.length).toBe(2)
     expect(g.filter(enHausse).length).toBe(1)

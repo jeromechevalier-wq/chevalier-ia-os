@@ -47,7 +47,7 @@ export function teteArticle({ coche, index, lettre, fournisseur, apres = [] }) {
 /** « Réf. CAR60 · « désignation » » (la désignation est omise quand `designation` est vide). */
 export const ligneReference = (reference, designation) => h('span', { class: 'cg-ref' }, [reference ? `Réf. ${reference}` : 'Sans référence', designation ? `« ${designation} »` : null].filter(Boolean).join(' · '));
 
-/** Même seuil que « Prix et hausses » (tableauachats/prix.js, SEUIL_VARIATION) : sous 0,05 %, « = 0 % ». */
+/** Même affichage que « Prix et hausses » (tableauachats/prix.js, SEUIL_AFFICHAGE_ZERO) : sous 0,05 %, « = 0 % » (affichage seulement : une hausse, même de 0,01 %, est signalée par la pastille, pas par ce texte). */
 const variationNulle = (pct) => Math.abs(pct) < 0.05;
 const texteVariation = (pct) => (variationNulle(pct) ? '= 0 %' : `${pct > 0 ? '+' : '−'}${formater(Math.abs(pct), 'pourcent1')}`);
 /** Règle du 02/12/2026 (« – » suivi d'un ⓘ) : le texte de la bulle de chaque chiffre absent d'une carte d'article (les mêmes dans Prix et hausses et dans la fenêtre « Groupe »). */

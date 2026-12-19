@@ -2,7 +2,7 @@
 // l'export « Décisions sur les hausses » (csv.js, export.js) et sa tolérance à une base sans la vue. L'écran est vu dans tests/e2e/tableauachats.spec.js (H-1 à H-5).
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { clotNegociation, BOUTONS_DECISION, CLASSES_PASTILLE, LIBELLES_DECISION, TEXTE_RETIRE_FILTRES, aNegocier, apresDecision, corpsDecision, etatZone, filtresBloquent, jjmm, jourParis, memePrix, parQui, phraseRetour, prenomDe, prixEnvoye, textePastille } from '../js/modules/tableauachats/hausses-logique.js';
+import { clotNegociation, BOUTONS_DECISION, CLASSES_PASTILLE, LIBELLES_DECISION, TEXTE_RETIRE_FILTRES, aNegocier, apresDecision, corpsDecision, etatZone, filtresBloquent, jjmm, jourParis, memePrix, parQui, phrasePassage, phraseRetour, texteVariation, variationAvant, prenomDe, prixEnvoye, textePastille } from '../js/modules/tableauachats/hausses-logique.js';
 import { filtresParDefaut } from '../js/modules/tableauachats/filtrage.js';
 import { fichierDecisionsHausses, LIBELLES_DECISION_CSV } from '../js/modules/tableauachats/csv.js';
 import { csvDe } from '../js/modules/tableauachats/csv.js';
@@ -198,4 +198,47 @@ test('2 négociation inconnue (pas lue) : une décision « À négocier » est t
   assert.equal(clotNegociation(decidee({ decision: 'acceptee' }), null), false);
   assert.equal(clotNegociation(base(), null), false);
   assert.equal(clotNegociation(decidee({ a_traiter: true }), { etat_discussion: 'accord' }), false);
+});
+
+// 131 (« en hausse » sans seuil, 19/12/2026) : la phrase d'où vient la hausse, et la carte qui doit voir le même prix d'avant que la base.
+describe('131 le prix d\u2019avant : phrase et vérification de la carte', () => {
+  const NBSP = '\u00a0';
+  const avec = (x = {}) => base({ prix_avant: 0.38, date_avant: '2026-07-31', prix_dernier: 0.46, date_dernier: '2026-09-30', ...x });
+  test('131 variationAvant : de l\u2019avant au dernier prix, null sans prix d\u2019avant utilisable', () => {
+    assert.equal(Math.round(variationAvant(avec()) * 10) / 10, 21.1);
+    assert.equal(variationAvant(base()), null); assert.equal(variationAvant(avec({ prix_avant: 0 })), null); assert.equal(variationAvant(avec({ prix_dernier: null })), null);
+    assert.equal(variationAvant(avec({ prix_avant: 12, prix_dernier: 11 })) < 0, true);
+  });
+  test('131 texteVariation : une décimale, deux sous 0,1 % (jamais « +0,0 % » sur une hausse d\u2019un centime)', () => {
+    assert.equal(texteVariation(21.1).replace(/\s/g, ' '), '+21,1 %'); assert.equal(texteVariation(0.0099).replace(/\s/g, ' '), '+0,01 %'); assert.equal(texteVariation(-8.33).replace(/\s/g, ' '), '−8,3 %');
+  });
+  test('131 la phrase du dessin SIMPLIF-FICHE (page 5), avec le prix d\u2019avant et le dernier', () => {
+    assert.equal(phrasePassage(avec()).replace(/\s/g, ' '), 'Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. Accepter en fait ton prix de référence.');
+  });
+  test('131 une hausse d\u2019un centime ou de quelques millièmes : quatre décimales quand les prix arrondis seraient égaux', () => {
+    const p = phrasePassage(avec({ prix_avant: 0.3400, prix_dernier: 0.3401 })).replace(/\s/g, ' ');
+    assert.match(p, /de 0,34 € \(le 31\/07\) à 0,3401 € \(le 30\/09\) : \+0,03 %\./);
+    const c = phrasePassage(avec({ prix_avant: 100, prix_dernier: 100.01 })).replace(/\s/g, ' ');
+    assert.match(c, /de 100,00 € \(le 31\/07\) à 100,01 € \(le 30\/09\) : \+0,01 %\./);
+  });
+  test('131 pas de phrase si l\u2019article n\u2019est pas en hausse, ou si le prix d\u2019avant manque (base sans 131)', () => {
+    assert.equal(phrasePassage(avec({ en_hausse: false })), null); assert.equal(phrasePassage(base()), null); assert.equal(phrasePassage(avec({ date_avant: null })), null); assert.equal(phrasePassage(null), null);
+  });
+  test('131 la zone « boutons » porte la phrase du passage ; la carte doit voir le même prix d\u2019avant que la base, sinon « filtres »', () => {
+    const c = carte({ prix_dernier: 0.46, date_dernier: '2026-09-30', prix_avant: 0.38, date_avant: '2026-07-31', prix_premier: 20 });
+    const e = etatZone({ hausse: avec({ prix_premier: 20 }), carte: c, filtres: DEFAUT, moi: MOI });
+    assert.equal(e.genre, 'boutons'); assert.match(e.passage, /^Le prix est passé de 0,38/);
+    assert.equal(etatZone({ hausse: avec({ prix_premier: 20 }), carte: { ...c, prix_avant: 0.4 }, filtres: DEFAUT }).genre, 'filtres');
+    assert.equal(etatZone({ hausse: avec({ prix_premier: 20 }), carte: { ...c, date_avant: '2026-08-15' }, filtres: DEFAUT }).genre, 'filtres');
+    assert.equal(etatZone({ hausse: avec({ prix_premier: 20 }), carte: { ...c, prix_avant: null, date_avant: null }, filtres: DEFAUT }).genre, 'filtres');
+    // Base sans prix d'avant (131 pas installée) : la carte reste acceptée, sans phrase.
+    const sans = etatZone({ hausse: base({ prix_dernier: 0.46, date_dernier: '2026-09-30' }), carte: carte({ prix_dernier: 0.46, date_dernier: '2026-09-30' }), filtres: DEFAUT });
+    assert.equal(sans.genre, 'boutons'); assert.equal(sans.passage, null);
+  });
+  test('131 vue des prix d\u2019avant lue mais rien pour cet article en hausse : « – ⓘ » (passageManquant), jamais une ligne qui disparaît ; vue absente : rien', () => {
+    const c = carte();
+    const lue = etatZone({ hausse: base({ prix_avant: null, date_avant: null }), carte: c, filtres: DEFAUT });
+    assert.equal(lue.genre, 'boutons'); assert.equal(lue.passage, null); assert.equal(lue.passageManquant, true);
+    assert.equal(etatZone({ hausse: base(), carte: c, filtres: DEFAUT }).passageManquant, false);
+  });
 });

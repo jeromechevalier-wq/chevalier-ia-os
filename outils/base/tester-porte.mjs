@@ -1185,6 +1185,10 @@ try {
     const e = await appel('GET', '/rest/v1/v_hausses_etat?select=article_fournisseur_id,en_hausse,a_traiter,decision,prix_dernier,date_dernier&order=article_fournisseur_id', NAV('lea'));
     assert.equal(e.statut, 200, JSON.stringify(e.json));
     assert.ok(Array.isArray(e.json));
+    // 131 : le prix d'avant le dernier jour se lit aussi par la porte (colonnes nommées), et jamais en direct sans passer par la vue.
+    const av = await appel('GET', '/rest/v1/v_hausses_avant?select=article_fournisseur_id,nb_dates,date_avant,prix_avant&order=article_fournisseur_id', NAV('lea'));
+    assert.equal(av.statut, 200, JSON.stringify(av.json));
+    assert.ok(Array.isArray(av.json));
     const d = await appel('GET', '/rest/v1/v_decisions_hausses?select=id,decision,decide_par,archive_le&order=id', NAV('lea'));
     assert.equal(d.statut, 200, JSON.stringify(d.json));
     assert.notEqual((await appel('GET', '/rest/v1/decisions_hausses?select=id&order=id', NAV('lea'))).statut, 200);

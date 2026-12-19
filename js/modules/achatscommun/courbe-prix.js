@@ -45,7 +45,21 @@ export function chiffresPrix(lignes) {
   return {
     depense: ls.reduce((t, l) => t + l.montant_ht, 0), nb_dates: s.length, date_premier: premier.date, date_dernier: dernier.date, prix_premier: premier.prix, prix_dernier: dernier.prix,
     variation_pct: s.length >= 2 && premier.prix !== 0 ? arrondi2((100 * (dernier.prix - premier.prix)) / premier.prix) : null,
+    ...avantLeDernier(s),
   }
+}
+
+/**
+ * Règle « en hausse » (131, décision de Jérôme du 19/12/2026) : au moins 2 dates de prix ET le prix du dernier jour STRICTEMENT supérieur à celui du jour d'achat d'avant (l'avant-dernier
+ * point de la série), aussi peu que ce soit : aucun seuil. Même arrondi (6 décimales) que la base (v_hausses_etat) ; un prix d'avant nul ou négatif ne compte pas. `points` : [{ date, prix }]
+ * par date croissante. Rend { prix_avant, date_avant, en_hausse } (vides et faux avec moins de 2 dates).
+ */
+export function avantLeDernier(points) {
+  const n = points.length
+  if (n < 2) return { prix_avant: null, date_avant: null, en_hausse: false }
+  const avant = points[n - 2], dernier = points[n - 1]
+  const r6 = (x) => Math.round(x * 1e6) / 1e6
+  return { prix_avant: avant.prix, date_avant: avant.date, en_hausse: avant.prix > 0 && r6(dernier.prix) > r6(avant.prix) }
 }
 
 /** Lettre d'un article dans un groupe : A, B, C… selon son rang (après Z : AA, AB…). C12 : déplacée dans lettres.js (règle commune des lettres), réexportée ici. */
@@ -87,6 +101,7 @@ export function chiffresCourbe(serie, fenetre) {
   return {
     prix_premier: p0.prix, prix_dernier: p1.prix, date_premier: p0.date, date_dernier: p1.date, unite: serie.unite ?? '',
     variation_pct: pts.length >= 2 && p0.prix !== 0 ? arrondi2((100 * (p1.prix - p0.prix)) / p0.prix) : null,
+    ...avantLeDernier(pts),
   }
 }
 

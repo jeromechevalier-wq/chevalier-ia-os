@@ -18,6 +18,8 @@
 \ir aides.inc
 -- 053 (note de suivi, 03/12/2026) refait la garde : ce test prouve 052 SEULE (X1 compare la garde, X3 joue 052-revenir, qui refuse tant que 053 est là) ; on repart donc de la base de 052 (le comportement avec 053 est prouvé par le test 54).
 -- 060 (« À négocier » sur tout article, 06/12/2026) a refait decider_hausse : 060-revenir d'abord, pour repartir de la base d'avant 060.
+-- 131 (« en hausse » sans seuil, 19/12/2026) a refait v_hausses_etat et ajouté v_hausses_avant : 131-revenir tout d'abord (ce test prouve la règle d'avant, avec le seuil de 0,05 %).
+\ir ../scripts/131-revenir.sql
 -- 065 (règle d'état des négociations) a refait v_hausses_etat : 065-revenir d'abord.
 \ir ../scripts/066-revenir.sql
 \ir ../scripts/065-revenir.sql

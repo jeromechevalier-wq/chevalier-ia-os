@@ -13,10 +13,18 @@
 --   \ir scripts/044-revenir.sql
 --   commit;
 -- Rejouable. Après un retour arrière, la prochaine installation se refait par migrations/044_periode_achats.sql.
+-- ORDRE avec 131 : 131-revenir AVANT (ce fichier refuse tant que 131 est installée).
 -- ORDRE avec 046 : 046-revenir AVANT 044-revenir (ce fichier refuse tant que 046 est installée : il retirerait sans le dire la vue de 046).
 
 -- Le refus arrête ce fichier (« \quit » : seul ce fichier s'arrête), même si l'appelant a mis ON_ERROR_STOP à 0.
 -- 051 (02/12/2026) : refus tant que 051 est installée (051-revenir d'abord) : 051 a refait v_hausses_etat et v_negociations, et ses vues lisent les tables de 043 et 048.
+-- 131 (19/12/2026) : refus tant que 131 est installée (131-revenir d'abord) : 131 a refait v_hausses_etat (en hausse sans seuil) et ajouté v_hausses_avant ; ce retour arrière remettrait un
+-- texte plus ancien par-dessus sans le dire. Ordre complet : 131-revenir, 065-revenir (ou celles qui sont installées), 051-revenir, 046-revenir, puis celui-ci.
+select (to_regclass('public.v_hausses_avant') is not null) as revenir_044_bloque_131 \gset
+\if :revenir_044_bloque_131
+do $$ begin raise exception '044-revenir : la migration 131 est installée : joue d''abord scripts/131-revenir.sql (rien n''a été fait).'; end $$;
+\quit
+\endif
 select (to_regclass('public.v_prix_reference') is not null) as revenir_044_bloque_051 \gset
 \if :revenir_044_bloque_051
 do $$ begin raise exception '044-revenir : la migration 051 est installée : joue d''abord scripts/051-revenir.sql (rien n''a été fait).'; end $$;

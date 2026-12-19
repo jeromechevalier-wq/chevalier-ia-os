@@ -68,8 +68,9 @@ begin
     pg_temp.l('100','Location 05/10',10), pg_temp.l('B','BL 12 du 05/10 Sable',30), pg_temp.l('3','Gravier BL 2',10), pg_temp.l('77','Mortier BL 2',10), pg_temp.l('4','Joint',2,'m')));
   perform pg_temp.facture73('G-3', 3, 'accepter', jsonb_build_array(pg_temp.l('9','Gants',4), pg_temp.l('8','Scie',3), pg_temp.l(null,'Pinceau',2),
     pg_temp.l('B','BL 13 du 09/10 Sable',30), pg_temp.l('3','Gravier BL 3',10), pg_temp.l('77','Mortier BL 3',10), pg_temp.l('4','Fil',5)));
+  -- 131 : « en hausse » sans seuil : le dernier prix doit dépasser le prix d'avant, d'où une scie à 4 (et non plus 3, égale à la précédente) pour que la décision de la ligne ci-dessous existe.
   perform pg_temp.facture73('G-4', 4, 'accepter', jsonb_build_array(pg_temp.l('7','Pinceau',2), pg_temp.l('7','Rouleau',2), pg_temp.l('7','Bac',2),
-    pg_temp.l('9','Truelle',9), pg_temp.l('8','Scie',3), pg_temp.l('4','Écrou',1)));
+    pg_temp.l('9','Truelle',9), pg_temp.l('8','Scie',4), pg_temp.l('4','Écrou',1)));
   v_ref := public.creer_article_reference('Gants de référence', 'u', v_qui);
   perform public.valider_rapprochement((select id from public.articles_fournisseur where fournisseur_id = p.fournisseur_id and reference = '9'), v_ref, 1, v_qui);
   insert into t73 select 'a' || reference, id from public.articles_fournisseur where fournisseur_id = p.fournisseur_id and reference in ('9','8','7','55','3','77','4','GO');
@@ -127,7 +128,7 @@ begin
   perform pg_temp.egal(pg_temp.fiche((select id from t73 where cle = 'a55')), '55|-|-|Chaux', 'F1 une seule désignation : la référence reste');
   -- F2
   perform pg_temp.egal(pg_temp.fiche(v_huit), '8|-|-|Clou', 'F2 article avec décisions : intact');
-  perform pg_temp.egal(pg_temp.lignes(v_huit), 'Clou 1,Lime 2,Scie 3,Scie 3,Scie 14,Scie 15', 'F2 aucune de ses lignes ne bouge');
+  perform pg_temp.egal(pg_temp.lignes(v_huit), 'Clou 1,Lime 2,Scie 3,Scie 4,Scie 14,Scie 15', 'F2 aucune de ses lignes ne bouge');
   perform pg_temp.egal(pg_temp.decisions(), (select d from d73), 'F2 décisions et contestation inchangées');
   perform pg_temp.egal(public.reference_utile(v_four, '8', 'scie'), '8', 'F2 la scie suivante ira encore là où est son prix négocié');
   -- F3
