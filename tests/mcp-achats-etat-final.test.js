@@ -7,8 +7,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import * as ACHATS from '../functions/src/mcp/outils/achats.js';
-import { OUTILS_ETAT_FINAL, CLES_ETAT_FINAL, PHRASE_ETAT_FINAL, MESSAGE_ETAT_FINAL_ILLISIBLE, etatFinalDe } from '../functions/src/mcp/outils/etat-final.js';
-import { COLONNES_AFFECTATION_ENDROITS, COLONNES_AFFECTATION_LIGNES, MESSAGES_AFFECTATION_ASSISTANT } from '../functions/src/base/assistant-achats.js';
+import { OUTILS_ETAT_FINAL, CLES_ETAT_FINAL, PHRASE_ETAT_FINAL, MESSAGE_ETAT_FINAL_ILLISIBLE, MESSAGE_ETAT_FINAL_ILLISIBLE_SANS_GARANTIE, etatFinalDe } from '../functions/src/mcp/outils/etat-final.js';
+import { COLONNES_AFFECTATION_ENDROITS, COLONNES_AFFECTATION_LIGNES, MESSAGES_AFFECTATION_ASSISTANT, AVERTISSEMENT } from '../functions/src/base/assistant-achats.js';
 import { service, fausseBase, donneesDeBase, EMAIL, INTRUS, FONCTIONS, F1, F2, F3, CH_OUVERT, AG_ACTIVE, id } from './_achats-essai.js';
 
 const { valider_facture_achat, relier_facture_achat_chantier, corriger_facture_achat, affecter_lignes_facture_achat, lister_factures_achat, OUTILS_ACHATS } = ACHATS;
@@ -92,8 +92,9 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     assert.equal(r.statut, 'acceptee');
     const liste = await dansLaListe(e.s, F1);
     assert.equal(liste.statut, 'acceptee');
-    for (const c of ['id', 'statut', 'etatAffiche', 'fournisseur', 'numero', 'montantTtc', 'chantier']) assert.deepEqual(r.etatFinal[c], liste[c], c);
-    assert.deepEqual([r.etatFinal.fournisseur, r.etatFinal.numero, r.etatFinal.montantTtc, r.etatFinal.chantier], ['Matériaux Essai', 'FA-1', 120, null]);
+    for (const c of ['id', 'statut', 'etatAffiche', 'fournisseur', 'numero', 'typeDocument', 'montantTtc', 'chantier']) assert.deepEqual(r.etatFinal[c], liste[c], c);
+    assert.deepEqual([r.etatFinal.fournisseur, r.etatFinal.numero, r.etatFinal.typeDocument, r.etatFinal.montantTtc, r.etatFinal.chantier], ['Matériaux Essai', 'FA-1', 'facture', 120, null]);
+    assert.equal(r.avertissement, AVERTISSEMENT, 'texte venu de PDF de fournisseurs : l’avertissement accompagne la réponse');
     assert.match(r.etatFinal.adresse_ecran, /^#\/achatsfactures\/liste\?.*statut=acceptee/);
     assert.ok(!/controles=/.test(r.etatFinal.adresse_ecran), 'le MCP n’écrit jamais controles= dans l’adresse');
     // avec un chantier choisi à l'acceptation
@@ -112,20 +113,31 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     assert.deepEqual(r.etatFinal.chantier, liste.chantier);
   });
 
-  test('D2c corriger_facture_achat rend l’état final APRÈS la correction (montant relu dans la base, jamais la valeur envoyée)', async () => {
+  test('D2c corriger_facture_achat : l’état final montre le champ corrigé, relu APRÈS la correction (jamais la valeur envoyée) ; un avoir dit son type', async () => {
     const fonctions = [...FONCTIONS, { nom: 'corriger_champ', ensemble: false, composite: false, vide: false, noms: ['p_facture_id', 'p_champ', 'p_valeur', 'p_motif_type', 'p_qui', 'p_qui_id'], modes: [], types: ['uuid', 'text', 'text', 'text', 'text', 'uuid'] }];
-    const donnees = donneesDeBase();
-    const panne = (sql, valeurs) => {
-      if (!/public\."corriger_champ"/.test(sql)) return null;
-      donnees.factures.find((f) => f.id === valeurs[0]).montant_ttc = 777; // la base arrondit ou ajuste : l'assistant doit voir CE chiffre
-      return { rows: [{ valeur: { ok: true, avertissements: [], lignes_touchees: 0 } }] };
-    };
-    const e = service({ base: fausseBase({ donnees, fonctions, panne }) });
-    const r = await corriger_facture_achat.executer(ctx(e.s, { factureId: F1, champ: 'montant_ttc', valeur: 700 }));
-    assert.equal(r.etatFinal.montantTtc, 777);
-    assert.equal(r.etatFinal.id, F1);
-    assert.equal(r.ok, true);
-    assert.ok(r.avertissement, 'l’avertissement d’avant reste');
+    // la « base » écrit une valeur DIFFÉRENTE de celle envoyée : l'assistant doit voir CE qui est dans la table
+    const cas = [['montant_ttc', 700, 'montant_ttc', 777, 'montantTtc'], ['montant_ht', 100, 'montant_ht', 555, 'montantHt'], ['montant_tva', 20, 'montant_tva', 33, 'montantTva'],
+      ['date_facture', '2026-11-01', 'date_facture', '2026-11-02', 'dateFacture'], ['type_document', 'avoir', 'type_document', 'avoir', 'typeDocument'], ['fournisseur', 'Autre', 'fournisseur', 'Fournisseur lu', 'fournisseur']];
+    for (const [champ, envoye, colonne, ecrit, cle] of cas) {
+      const donnees = donneesDeBase();
+      const panne = (sql, valeurs) => {
+        if (!/public\."corriger_champ"/.test(sql)) return null;
+        donnees.factures.find((f) => f.id === valeurs[0])[colonne] = ecrit;
+        return { rows: [{ valeur: { ok: true, avertissements: [], lignes_touchees: 0 } }] };
+      };
+      const e = service({ base: fausseBase({ donnees, fonctions, panne }) });
+      const r = await corriger_facture_achat.executer(ctx(e.s, { factureId: F1, champ, valeur: envoye }));
+      assert.equal(r.etatFinal[cle], ecrit, champ);
+      assert.equal(r.etatFinal.id, F1);
+      assert.ok('dateFacture' in r.etatFinal && 'montantHt' in r.etatFinal && 'montantTva' in r.etatFinal, 'les champs de l’en-tête corrigeable sont tous rendus');
+      assert.equal(r.ok, true);
+      assert.ok(r.avertissement, 'l’avertissement d’avant reste');
+    }
+    // un avoir : le type est rendu à côté du montant (jamais un TTC positif sans son type)
+    const d = donneesDeBase();
+    d.factures.find((f) => f.id === F1).type_document = 'avoir';
+    const r = await valider_facture_achat.executer(ctx(service({ base: fausseBase({ donnees: d }) }).s, { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }));
+    assert.equal(r.etatFinal.typeDocument, 'avoir');
   });
 
   test('D2d affecter_lignes_facture_achat : cadre chantier et lignes encore « à choisir », sans la phrase « relis… »', async () => {
@@ -138,6 +150,7 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     assert.deepEqual([r.etatFinal.id, r.etatFinal.statut, r.etatFinal.montantTtc], [fid(1), 'acceptee', 360]);
     assert.doesNotMatch(r.message, /[Rr]elis/);
     assert.equal(r.message, '1 geste enregistré sur 1.');
+    assert.equal(r.etatFinal.typeDocument, 'facture');
   });
 
   test('D2e affecter, cas partiel : le 2e geste est refusé, l’état final est relu quand même, plus de « relis »', async () => {
@@ -156,21 +169,32 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     assert.doesNotMatch(r0.message, /[Rr]elis/);
   });
 
-  test('D2f affecter, cas incertain (base en panne au geste) : la phrase renvoie à etatFinal si la relecture a marché ; sinon etatFinal null, le dit, et « relis » revient', async () => {
+  test('D2f affecter, cas incertain (base en panne au geste) : la phrase d’avant (« relis avec lire_affectation_facture_achat ») reste, etatFinal est rendu s’il est relu ; relecture en panne : message neutre', async () => {
     const incertain = () => { throw new Error('connexion perdue'); };
     const b = baseAffectation({ rpc: incertain });
     const r = await affecter_lignes_facture_achat.executer(ctx(service({ base: b }).s, { factureId: fid(1), gestes: [geste()] }));
     assert.equal(r.resultats[0].etat, 'incertain');
     assert.ok(r.etatFinal, 'la base répond à la relecture');
-    assert.equal(r.resultats[0].phrase, MESSAGES_AFFECTATION_ASSISTANT.incertain_etat_final);
-    assert.doesNotMatch(r.message, /lire_affectation_facture_achat/);
-    // relecture en panne : la phrase d'avant
+    assert.equal(r.resultats[0].phrase, MESSAGES_AFFECTATION_ASSISTANT.incertain);
+    assert.match(r.message, /Relis avec lire_affectation_facture_achat/, 'le cadre et les compteurs ne disent pas si le geste est passé : « relis » reste');
+    // relecture en panne aussi : message neutre, jamais « l'écriture est faite »
     const bp = baseAffectation({ rpc: incertain, panneLecture: true });
     const rp = await affecter_lignes_facture_achat.executer(ctx(service({ base: bp }).s, { factureId: fid(1), gestes: [geste()] }));
     assert.equal(rp.etatFinal, null);
-    assert.equal(rp.etatFinalMessage, MESSAGE_ETAT_FINAL_ILLISIBLE);
+    assert.equal(rp.etatFinalMessage, MESSAGE_ETAT_FINAL_ILLISIBLE_SANS_GARANTIE);
+    assert.doesNotMatch(rp.etatFinalMessage, /écriture est faite/);
     assert.match(rp.message, /Relis avec lire_affectation_facture_achat/);
     assert.equal(rp.resultats[0].phrase, MESSAGES_AFFECTATION_ASSISTANT.incertain);
+  });
+
+  test('D2f2 affecter, 0 geste écrit + relecture en échec : aucune phrase ne dit que l’écriture est faite', async () => {
+    const b = baseAffectation({ rpc: () => { throw refusBase('facture_archivee'); }, panneLecture: true });
+    const r = await affecter_lignes_facture_achat.executer(ctx(service({ base: b }).s, { factureId: fid(1), gestes: [geste()] }));
+    assert.deepEqual([r.ok, r.ecrits, r.etatFinal], [false, 0, null]);
+    assert.equal(r.etatFinalMessage, MESSAGE_ETAT_FINAL_ILLISIBLE_SANS_GARANTIE);
+    assert.notEqual(r.etatFinalMessage, MESSAGE_ETAT_FINAL_ILLISIBLE);
+    assert.doesNotMatch(JSON.stringify(r), /écriture est faite/);
+    // valider, relier, corriger : l'écriture est bien faite quand on arrive à la relecture, le message le dit (D2g)
   });
 
   test('D2g relecture impossible après une écriture réussie : l’écriture reste vraie, etatFinal est null et le dit (jamais un état inventé)', async () => {
@@ -202,9 +226,11 @@ describe('MCP1-D : état final après écriture (I6)', () => {
   test('D3 les champs d’avant sont inchangés : seul etatFinal (ou etatFinalMessage) s’ajoute', async () => {
     const e = service();
     const v = await valider_facture_achat.executer(ctx(e.s, { factureId: F1, agenceId: AG_ACTIVE, motif: MOTIF }));
-    assert.deepEqual(sans(v, 'etatFinal'), { ok: true, factureId: F1, statut: 'acceptee', accepteeMalgreAlertes: 2 });
+    assert.equal(v.avertissement, AVERTISSEMENT);
+    assert.deepEqual(sans(v, 'etatFinal', 'avertissement'), { ok: true, factureId: F1, statut: 'acceptee', accepteeMalgreAlertes: 2 });
     const r = await relier_facture_achat_chantier.executer(ctx(e.s, { factureId: F2, chantierId: CH_OUVERT }));
-    assert.deepEqual(sans(r, 'etatFinal'), { ok: true, factureId: F2, statut: 'acceptee', chantier: { id: CH_OUVERT, nom: 'Maison Dupont' } });
+    assert.equal(r.avertissement, AVERTISSEMENT);
+    assert.deepEqual(sans(r, 'etatFinal', 'avertissement'), { ok: true, factureId: F2, statut: 'acceptee', chantier: { id: CH_OUVERT, nom: 'Maison Dupont' } });
     const b = baseAffectation();
     const a = await affecter_lignes_facture_achat.executer(ctx(service({ base: b }).s, { factureId: fid(1), gestes: [geste()] }));
     assert.deepEqual(Object.keys(a).sort(), ['avertissement', 'ecrits', 'etatFinal', 'message', 'ok', 'partiel', 'resultats']);
@@ -226,6 +252,7 @@ describe('MCP1-D : état final après écriture (I6)', () => {
     const r = await affecter_lignes_facture_achat.executer(ctx(service({ base: b }).s, { factureId: fid(1), gestes: [geste()] }));
     assert.deepEqual([r.resultats[0].etat, r.resultats[0].code], ['refuse', 'a_change']);
     assert.equal(r.resultats[0].suite, MESSAGES_AFFECTATION_ASSISTANT.a_change_suite, 'ici « relis » reste : il faut l’ordre vu pour recommencer');
+    assert.match(r.message, /Relis avec lire_affectation_facture_achat, puis recommence ce geste/, 'et le message le redit');
   });
 
   test('D5 garde : les onze autres outils d’écriture sont inchangés (description, clés du schéma, profils) et ne rendent pas etatFinal', async () => {
@@ -233,6 +260,7 @@ describe('MCP1-D : état final après écriture (I6)', () => {
       const o = ACHATS[nom];
       assert.equal(createHash('sha256').update(o.description).digest('hex'), avant.sha, `${nom} : description inchangée`);
       assert.deepEqual(Object.keys(o.schema), avant.cles, `${nom} : clés inchangées`);
+      assert.equal(createHash('sha256').update(JSON.stringify(z.toJSONSchema(z.strictObject(o.schema)))).digest('hex'), avant.schemaSha, `${nom} : schéma complet (types, textes) inchangé`);
       assert.deepEqual(o.profils, avant.profils, `${nom} : profils inchangés`);
     }
     // à l'exécution : refuser, rejeter et marquer test ne rendent pas etatFinal

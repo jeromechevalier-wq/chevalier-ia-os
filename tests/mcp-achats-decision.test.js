@@ -114,7 +114,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
     assert.deepEqual([lue.controles.find((c) => c.id === 'iban').etat, lue.controles.find((c) => c.id === 'iban').phrase], ['alerte', 'Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF']);
     assert.ok(!lue.alertes.some((a) => /iban/i.test(a.code)));
-    const { etatFinal: _etatFinal, ...avant } = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }); // MCP1-D : etatFinal s'ajoute (testé en D) ; les champs d'avant sont inchangés
+    const { etatFinal: _etatFinal, avertissement: _av, ...avant } = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }); // MCP1-D : etatFinal s'ajoute (testé en D) ; les champs d'avant sont inchangés
     assert.deepEqual(avant, { ok: true, factureId: F1, statut: 'acceptee' });
   });
 
@@ -138,7 +138,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     f.extraction = { total_ht: 100, total_tva: 20, total_ttc: 120, fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' }, annuaire: { interroge: true, disponible: false } };
     assert.deepEqual(alertesDeLEcran(d, d.etablissements_fournisseur[0]), []);
     const e = service({ base: fausseBase({ donnees: d }) });
-    const { etatFinal: _etatFinal, ...avant } = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }); // MCP1-D : etatFinal s'ajoute (testé en D) ; les champs d'avant sont inchangés
+    const { etatFinal: _etatFinal, avertissement: _av, ...avant } = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }); // MCP1-D : etatFinal s'ajoute (testé en D) ; les champs d'avant sont inchangés
     assert.deepEqual(avant, { ok: true, factureId: F1, statut: 'acceptee' });
     assert.equal(gestes(e.base).length, 1);
   });
@@ -300,7 +300,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     await assert.rejects(e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: id(199) }), { code: 'chantier_introuvable' });
     assert.equal(gestes(e.base).length, 0, 'rien n’est écrit');
     const r = await e.s.relierChantier({ email: EMAIL, factureId: F2, chantierId: CH_OUVERT });
-    const { etatFinal: _etat, ...avantRelier } = r; // MCP1-D : etatFinal s'ajoute (testé en D)
+    const { etatFinal: _etat, avertissement: _avert, ...avantRelier } = r; // MCP1-D : etatFinal et avertissement s'ajoutent (testés en D)
     assert.deepEqual(avantRelier, { ok: true, factureId: F2, statut: 'acceptee', chantier: { id: CH_OUVERT, nom: 'Maison Dupont' } });
     assert.equal(d.factures.find((f) => f.id === F2).chantier_id, CH_OUVERT);
     assert.equal(e.reseau.appels.length, 0);
