@@ -280,6 +280,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/124_historique_index.sql
 \ir ../migrations/125_previsionnel_reperes.sql
 \ir ../migrations/127_factures_reperes.sql
+\ir ../migrations/128_meme_facture_oui.sql
 \ir ../migrations/130_factures_reperes_passages.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
@@ -378,7 +379,7 @@ begin
   perform pg_temp.egal((select count(*)::int from public.factures_scans where source_ref = v || '/' || w), 1, '4.16 (d) : après le rejeu complet, la porte insère encore un scan courriel:courrier');
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (%L, %L)', 'depot', gen_random_uuid()::text), 'reflet_robot_seulement');
   perform pg_temp.doit_echouer('insert into public.factures_scans (fournisseur) values (''Sans source'')', 'MESSAGE:permission denied');
-  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path, facture_id) values (%L, %L, %L, (select id from public.factures limit 1))', 'courriel:courrier', v || '/' || w, 'courrier/' || v || '/' || w), 'MESSAGE:permission denied');
+  perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path, facture_id) values (%L, %L, %L, (select id from public.factures limit 1))', 'courriel:courrier', v || '/' || w, 'courrier/' || v || '/' || w), 'reflet_robot_seulement');   -- 128 : la porte a l'écriture de facture_id (le « Oui, c'est la même facture »), le cadenas refuse cette forme
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path, extraction, fournisseur_siren, numero) values (%L, %L, %L, ''{}''::jsonb, ''123456789'', ''F-1'')', 'courriel:courrier', gen_random_uuid()::text, 'courrier/x/y'), 'MESSAGE:permission denied');
   perform pg_temp.doit_echouer('update public.factures_scans set fournisseur = ''X''', 'MESSAGE:permission denied');
   perform pg_temp.doit_echouer('insert into public.couts_ia (workflow, etape, execution_id, declencheur, modele, cout_eur, taux_usd_eur, date_taux) values (''lecture'', ''x'', ''e'', ''courriel'', ''m'', 0.01, 0.9, date ''2026-11-01'')', 'MESSAGE:permission denied');

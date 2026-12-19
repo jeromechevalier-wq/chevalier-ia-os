@@ -319,6 +319,17 @@ begin
   insert into public.factures_meme_refus (manuelle_id, autre_id) values (v_a, v_b);
   perform set_config('app.facture_main_porte', '', true);
 end $$;
+-- 128 : une confirmation « Oui, c'est la même facture » et un écart gardé (données inventées), même marque que ci-dessus.
+do $$
+declare v_a uuid; v_b uuid;
+begin
+  select i.id into v_a from public.factures_identite i order by i.cree_le, i.id limit 1;
+  select i.id into v_b from public.factures_identite i where i.id <> v_a order by i.cree_le, i.id limit 1;
+  perform set_config('app.facture_main_porte', '1', true);
+  insert into public.factures_meme_confirmes (manuelle_id, autre_id, scan_id) values (v_a, v_b, (select s.id from public.factures_scans s order by s.cree_le, s.id limit 1));
+  insert into public.factures_saisie_ecarts_gardes (facture_id, champ, valeur_lue) values (v_a, 'montant_ttc', '1');
+  perform set_config('app.facture_main_porte', '', true);
+end $$;
 -- La trésorerie (082) : une ligne dans chaque table, écrites PAR LES FONCTIONS du module (seule façon d'y écrire), sous le rôle de la porte, voie « écran » le temps du bloc
 -- (la règle de sécurité par ligne ne montre rien aux autres voies). Données inventées.
 do $$
