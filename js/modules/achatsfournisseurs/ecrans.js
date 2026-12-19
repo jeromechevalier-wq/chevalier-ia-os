@@ -3,7 +3,7 @@
 // Module Achats « Fournisseurs » (24/11/2026) : réservé à un seul compte (`seulJerome`, js/os/registre.js). Les fournisseurs et leurs IBAN sont LUS dans la base de l'espace ;
 // confirmer ou révoquer un IBAN passe par les actions métier (ticket à usage unique). Routes : achatsfournisseurs/liste, et achatsfournisseurs/liste/<identifiant> pour la fiche d'un fournisseur (A67). Aucune donnée dans Firebase.
 import { vider } from '../../os/ui.js';
-import { naviguer, remplacerAdresse } from '../../os/router.js';
+import { naviguer, remplacerAdresse, requeteCourante } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran, lireAdresseFournisseurs, ROUTE_LISTE, ROUTE_NEGOCIATIONS } from './ecran.js';
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
@@ -11,6 +11,7 @@ import { memoireFournisseurs } from './memoire.js';
 import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 // A53 (29/11/2026) : la fiche d'un fournisseur est LA fiche commune des Achats ; sa mise en page (classes af-…) est dans css/achatsfactures-appli.css, chargée ici aussi
@@ -67,7 +68,13 @@ export function afficher(conteneur, segs, ctx = {}) {
     conteneur.scrollTop = 0;
     return quitter;
   }
-  if (montee?.montrerFiche && montee.page && conteneur.firstChild === montee.page) {
+  // AM3c : les réglages de la liste (tri, filtres, recherche, Kanban ou Liste) sont lus dans la requête de l'adresse. Au moins un réglage reconnu : l'adresse l'emporte ENTIÈREMENT (état gardé de
+  // l'onglet et préférences oubliés) ; sinon l'écran d'avant. Une adresse de fiche n'en porte pas. Un écran déjà monté n'est remonté que si l'adresse dit autre chose que ce qu'il a lui-même écrit.
+  const lue = fiche ? { reconnus: false } : etatDeRequete(requeteCourante(), negociation);
+  if (lue.ignores?.length) console.warn('Adresse des fournisseurs : réglages ignorés :', lue.ignores.join(', '));
+  const etatAdresse = lue.reconnus ? lue.etat : null;
+  const venueDAilleurs = lue.reconnus && montee?.requeteEcrite && requeteDeEtat(lue.etat, negociation) !== montee.requeteEcrite();
+  if (montee?.montrerFiche && montee.page && conteneur.firstChild === montee.page && !venueDAilleurs) {
     montee.montrerFiche(fiche);
     montee.regler?.(negociation); // le filtre de l'adresse, sans remonter l'écran (recherche, autres filtres et défilement gardés)
     return quitter;
@@ -75,7 +82,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   quitter();
   vider(conteneur);
   ajouterFeuille();
-  montee = rendreEcran(conteneur, { ficheInitiale: fiche, poste, negociation });
+  montee = rendreEcran(conteneur, { ficheInitiale: fiche, poste, negociation, etatAdresse, etatDansAdresse: true });
   conteneur.scrollTop = 0;
   return quitter;
 }
