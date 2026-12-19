@@ -14,7 +14,8 @@ export { chiffresPrix, enBase100, fenetre12Mois, lettreArticle, seriePrix, serie
  */
 export function chiffresCarte(a, serie, achats, fenetre) {
   const c = chiffresCourbe(serie, fenetre)
-  if (!c) return { depense: a.depense, prix_premier: a.prix_premier, prix_dernier: a.prix_dernier, variation_pct: a.variation_pct, unite: a.unite, date_premier: a.date_premier, date_dernier: a.date_dernier, nb_achats: a.nb_achats }
+  if (!c) return { depense: a.depense, prix_premier: a.prix_premier, prix_dernier: a.prix_dernier, variation_pct: a.variation_pct, unite: a.unite, date_premier: a.date_premier, date_dernier: a.date_dernier, nb_achats: a.nb_achats,
+    prix_avant: a.prix_avant ?? null, date_avant: a.date_avant ?? null, en_hausse: a.en_hausse === true }
   const n = achats.filter((l) => l.article_fournisseur_id === a.article_fournisseur_id && l.date_prix >= fenetre.du && l.date_prix <= fenetre.au).length
   return { depense: a.depense, ...c, nb_achats: n }
 }
@@ -79,6 +80,8 @@ export function groupesPrix(articles) {
       articles: tries, depense: tries.reduce((t, a) => t + a.depense, 0), nb_achats: tries.reduce((t, a) => t + a.nb_achats, 0),
       variation_pct: avecVar.length === 0 ? null : arrondi2(poids > 0 ? avecVar.reduce((t, a) => t + a.variation_pct * a.depense, 0) / poids : avecVar.reduce((t, a) => t + a.variation_pct, 0) / avecVar.length),
       peu_de_donnees: tries.every((a) => a.peu_de_donnees),
+      // 131 : un groupe est « en hausse » dès qu'un de ses articles fournisseur l'est (la règle est celle de l'article : dernier prix > prix d'avant, aucun seuil).
+      en_hausse: tries.some((a) => a.en_hausse === true),
     }
   })
   return trierGroupes(groupes, TRI_GROUPES_DEFAUT)
@@ -188,7 +191,7 @@ export function evolutionArticles(lignes, attributs) {
       unite: texte(a?.unite, l0.unite),
       nb_achats: ls.length, nb_dates: c.nb_dates, date_premier: c.date_premier, date_dernier: c.date_dernier,
       prix_premier: c.prix_premier, prix_dernier: c.prix_dernier, prix_min: Math.min(...prix), prix_max: Math.max(...prix),
-      variation_pct: c.variation_pct,
+      variation_pct: c.variation_pct, prix_avant: c.prix_avant, date_avant: c.date_avant, en_hausse: c.en_hausse,
       depense: c.depense, quantite_totale: ls.reduce((t, l) => t + l.quantite, 0),
       nb_agences: nbAgences, agences_differentes: nbAgences > 1, nb_unites: nbUnites, unites_differentes: nbUnites > 1, peu_de_donnees: ls.length < 3,
       article_reference_id: a?.article_reference_id ?? lr?.article_reference_id ?? null,
@@ -216,12 +219,13 @@ export function correspond(a, recherche) {
   return mots.every((m) => foin.includes(m) || colle.includes(m))
 }
 
-/** Seuil d'une hausse : en dessous de 0,05 %, la variation s'affiche « = 0 % » et ne compte pas comme une hausse (même règle pour l'affichage, le filtre et le compteur). */
-export const SEUIL_VARIATION = 0.05
-export const variationNulle = (pct) => Math.abs(pct) < SEUIL_VARIATION
-export const enHausse = (a) => a.variation_pct !== null && a.variation_pct >= SEUIL_VARIATION
+/** AFFICHAGE seulement : en dessous de 0,05 %, la colonne « Var. » (premier -> dernier prix) s'écrit « = 0 % ». Cela ne décide PAS d'une hausse (131 : plus aucun seuil). */
+export const SEUIL_AFFICHAGE_ZERO = 0.05
+export const variationNulle = (pct) => Math.abs(pct) < SEUIL_AFFICHAGE_ZERO
+/** Une hausse (131, décision de Jérôme du 19/12/2026) : au moins 2 dates de prix ET le dernier prix dépasse le prix d'avant, aussi peu que ce soit (chiffresPrix / avantLeDernier, la règle de v_hausses_etat). */
+export const enHausse = (a) => a.en_hausse === true
 
-/** Filtres propres au tableau : recherche, « hausses seulement » (variation calculable, d'au moins 0,05 %), « cacher peu de données » (moins de 3 achats), A87 : état et « Poids € » de l'article. */
+/** Filtres propres au tableau : recherche, « hausses seulement » (dernier prix au-dessus du prix d'avant, 131), « cacher peu de données » (moins de 3 achats), A87 : état et « Poids € » de l'article. */
 export function filtrerArticles(articles, f) {
   return articles.filter((a) => {
     if (f.haussesSeulement && !enHausse(a)) return false

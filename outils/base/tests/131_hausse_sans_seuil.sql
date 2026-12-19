@@ -1,0 +1,314 @@
+-- 131 : « EN HAUSSE » SANS SEUIL (migration 131, décision de Jérôme du 19/12/2026). Données INVENTÉES (espaces espace-a, espace-b ; e-mails @exemple.test).
+-- La règle : au moins 2 dates de prix ET le prix du dernier jour STRICTEMENT supérieur au prix du jour d'achat d'AVANT (l'achat précédent le dernier), aussi peu que ce soit.
+-- Z-1 : table de vérité (une seule date, prix égaux, un centime, 0,03 %, zigzags 10 -> 12 -> 11 et 12 -> 10 -> 11, même jour à deux prix, baisse, vieux prix hors fenêtre) :
+--       en_hausse, prix_avant, date_avant, nb_dates ; la variation (premier -> dernier) garde son sens (négative pour 12 -> 10 -> 11).
+-- Z-2 : v_hausses_avant et v_hausses_etat disent la même chose pour tous les articles ; v_hausses_a_traiter et v_hausses_cartes suivent (a_traiter implique en_hausse).
+-- Z-3 : decider_hausse : « acceptee » sur un centime passe, sur un zigzag descendant est refusé (pas_en_hausse) ; « À négocier » passe sur les deux (060) ;
+--       une décision déjà prise sur un article qui n'est plus en hausse reste lisible mais n'est jamais « à traiter ».
+-- Z-4 : droits et options de v_hausses_avant (security_invoker, les trois rôles, jamais public) ; isolement entre espaces.
+-- Z-5 : le retour arrière remet le seuil de 0,05 % (un centime n'est plus en hausse, le zigzag 10 -> 12 -> 11 l'est de nouveau) et retire v_hausses_avant ; 131 rejouée remet tout,
+--       deux fois de suite sans rien changer (définition, droits, options).
+\ir aides.inc
+set lock_timeout = '20s';
+set statement_timeout = '180s';
+
+select set_config('app.par_ou', 'ecran', false);
+create temp table jour as select (now() at time zone 'Europe/Paris')::date as j;
+create temp table p131 (nom text primary key, id uuid, txt text);
+grant select on jour to public;
+grant select, insert, update on p131 to public;
+
+-- ------------------------------------------------------------------ Les aides (recopiées du test 49, avec le type de document et les factures « à valider »)
+create or replace function pg_temp.facture(p_four_nom text, p_siren text, p_num text, p_date date, p_lignes jsonb, p_type text default 'facture')
+returns uuid language plpgsql as $$
+declare v_f uuid; v_role text := current_user; v_qui text := current_setting('app.utilisateur'); v_m numeric;
+begin
+  select coalesce(sum((x ->> 'montant_ht')::numeric), 0) into v_m from jsonb_array_elements(p_lignes) x;
+  perform pg_temp.robot('n8n');
+  insert into public.factures (fournisseur, numero, date_facture, montant_ht, montant_tva, montant_ttc, type_document, extraction)
+  values (p_four_nom, p_num, p_date, v_m, 0, v_m, p_type, jsonb_build_object('numero', p_num, 'fournisseur', jsonb_build_object('siren', p_siren)))
+  returning id into v_f;
+  perform public.remplacer_lignes_facture(v_f, p_lignes, 'n8n');
+  perform pg_temp.redevenir(v_role, v_qui);
+  return v_f;
+end $$;
+-- relire(facture, lignes) : le robot relit les lignes d'une facture « à valider » (les anciennes sont archivées, les nouvelles ont de NOUVEAUX identifiants).
+create or replace function pg_temp.relire(p_facture uuid, p_lignes jsonb) returns void language plpgsql as $$
+declare v_role text := current_user; v_qui text := current_setting('app.utilisateur');
+begin
+  perform pg_temp.robot('n8n');
+  perform public.remplacer_lignes_facture(p_facture, p_lignes, 'n8n');
+  perform pg_temp.redevenir(v_role, v_qui);
+end $$;
+create or replace function pg_temp.ligne(p_ref text, p_des text, p_q numeric, p_m numeric) returns jsonb language sql as $$
+  select jsonb_build_object('reference_fournisseur', p_ref, 'designation', p_des, 'quantite', p_q, 'unite', 'palette',
+                            'prix_unitaire_ht', round(p_m / nullif(p_q, 0), 2), 'montant_ht', p_m, 'taux_tva', 20)
+$$;
+create or replace function pg_temp.siret(p_siren text) returns text language plpgsql as $$
+declare i int; v text;
+begin
+  for i in 0..99 loop
+    v := p_siren || '000' || lpad(i::text, 2, '0');
+    if public.luhn_valide(v) then return v; end if;
+  end loop;
+  raise exception 'pas de SIRET';
+end $$;
+create or replace function pg_temp.id(p text) returns uuid language sql as $$ select id from p131 where nom = p $$;
+create or replace function pg_temp.four(p_espace text, p_cle text, p_nom text, p_siren text) returns void language plpgsql as $$
+declare v_s text := pg_temp.siren(p_siren); v_ag uuid; v_fo uuid;
+begin
+  select x.agence_id, x.entreprise_id into v_ag, v_fo
+    from public.creer_agence_et_fournisseur(pg_temp.siret(v_s), null, p_nom, 'Agence ' || p_cle, 'Ville', current_setting('app.utilisateur')) x;
+  insert into p131 values (p_espace || '/AG_' || p_cle, v_ag, null), (p_espace || '/FO_' || p_cle, v_fo, v_s), (p_espace || '/NOM_' || p_cle, null, p_nom);
+end $$;
+-- attente(espace, fournisseur, numéro, date, lignes, type, sans SIREN) : une facture « à valider » ; son identifiant est gardé sous « espace/numéro ».
+create or replace function pg_temp.attente(p_espace text, p_cle text, p_num text, p_date date, p_lignes jsonb, p_type text default 'facture', p_sans_siren boolean default false)
+returns uuid language plpgsql as $$
+declare f uuid;
+begin
+  f := pg_temp.facture((select txt from p131 where nom = p_espace || '/NOM_' || p_cle),
+                       case when p_sans_siren then null else (select txt from p131 where nom = p_espace || '/FO_' || p_cle) end, p_num, p_date, p_lignes, p_type);
+  insert into p131 values (p_espace || '/' || p_num, f, null);
+  return f;
+end $$;
+-- accepter(espace, fournisseur, facture) : l'acceptation de la facture (agence et chantier), comme l'écran.
+create or replace function pg_temp.accepter(p_espace text, p_cle text, p_facture uuid) returns void language plpgsql as $$
+begin
+  update public.factures set statut = 'acceptee', etablissement_id = pg_temp.id(p_espace || '/AG_' || p_cle), chantier_id = pg_temp.id(p_espace || '/CH'),
+         decide_par = current_setting('app.utilisateur'), decide_par_id = gen_random_uuid() where id = p_facture;
+end $$;
+create or replace function pg_temp.achat(p_espace text, p_cle text, p_num text, p_date date, p_lignes jsonb) returns uuid language plpgsql as $$
+declare f uuid;
+begin
+  f := pg_temp.attente(p_espace, p_cle, p_num, p_date, p_lignes);
+  perform pg_temp.accepter(p_espace, p_cle, f);
+  return f;
+end $$;
+create or replace function pg_temp.art(p_espace text, p_cle text, p_ref text) returns uuid language plpgsql as $$
+declare v uuid;
+begin
+  select a.id into v from public.articles_fournisseur a where a.fournisseur_id = pg_temp.id(p_espace || '/FO_' || p_cle) and a.reference = p_ref;
+  if v is null then raise exception 'article % introuvable', p_ref; end if;
+  insert into p131 values (p_espace || '/' || p_ref, v, null);
+  return v;
+end $$;
+create or replace function pg_temp.chantier(p_espace text) returns void language plpgsql as $$
+begin
+  insert into p131 values (p_espace || '/CH', public.creer_chantier('Chantier ' || p_espace, null, 'Client ' || p_espace, 'Adresse', 1000, 'en_cours', null, null,
+                                                                   current_setting('app.utilisateur')), null);
+end $$;
+-- deux(espace, fournisseur, référence, désignation, q1, montant1, jours1, q2, montant2, jours2) : deux achats acceptés d'un article (le 2e est le dernier prix).
+create or replace function pg_temp.deux(p_e text, p_cle text, p_ref text, p_des text, q1 numeric, m1 numeric, j1 int, q2 numeric, m2 numeric, j2 int)
+returns void language plpgsql as $$
+declare v_j date := (select j from jour);
+begin
+  perform pg_temp.achat(p_e, p_cle, 'ACH-' || p_ref || '-1', v_j - j1, jsonb_build_array(pg_temp.ligne(p_ref, p_des, q1, m1)));
+  if q2 is not null then perform pg_temp.achat(p_e, p_cle, 'ACH-' || p_ref || '-2', v_j - j2, jsonb_build_array(pg_temp.ligne(p_ref, p_des, q2, m2))); end if;
+  perform pg_temp.art(p_e, p_cle, p_ref);
+end $$;
+-- decider(espace/référence, décision) : decider_hausse avec le prix vu dans v_hausses_etat (comme l'écran) ; rend l'identifiant de la décision.
+create or replace function pg_temp.decider(p text, p_decision text) returns uuid language plpgsql as $$
+declare v_d date; v_p numeric;
+begin
+  select e.date_dernier, e.prix_dernier into v_d, v_p from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id(p);
+  return public.decider_hausse(pg_temp.id(p), p_decision, v_d, v_p, current_setting('app.utilisateur'));
+end $$;
+create or replace function pg_temp.dec(p text) returns uuid language sql as $$
+  select d.id from public.decisions_hausses d where d.article_fournisseur_id = pg_temp.id(p) and d.archive_le is null
+$$;
+create or replace function pg_temp.a_traiter(p text) returns boolean language sql as $$
+  select e.a_traiter from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id(p)
+$$;
+
+do $$ declare f record; begin
+  for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = pg_my_temp_schema() loop
+    execute format('grant execute on function %s to public', f.sig);
+  end loop;
+end $$;
+
+-- ------------------------------------------------------------------ Les jeux
+-- cas : référence, jours avant aujourd'hui (du plus ancien au plus récent), prix unitaires (quantité 10 à chaque achat), en hausse attendu, prix d'avant attendu (null = aucun)
+create temp table cas (ref text primary key, jours int[], prix numeric[], en_hausse boolean, avant numeric, nb_dates int);
+insert into cas values
+  ('UNE-DATE',   array[20],               array[100],            false, null, 1),
+  ('EGAL',       array[100, 20],          array[100, 100],       false, 100,  2),
+  ('CENTIME',    array[100, 20],          array[100.00, 100.01], true,  100,  2),
+  ('PETITE',     array[100, 20],          array[1000, 1000.30],  true,  1000, 2),
+  ('HAUSSE',     array[100, 20],          array[100, 110],       true,  100,  2),
+  ('BAISSE',     array[100, 20],          array[120, 100],       false, 120,  2),
+  ('ZIGZAG-BAS', array[300, 100, 20],     array[10, 12, 11],     false, 12,   3),
+  ('ZIGZAG-HAUT',array[300, 100, 20],     array[12, 10, 11],     true,  10,   3),
+  ('PREMIER-BAS',array[300, 100, 20],     array[10, 10, 10.5],   true,  10,   3),
+  ('VIEUX',      array[900, 100],         array[90, 100],        false, null, 1),
+  ('VIEUX-3',    array[900, 300, 20],     array[90, 100, 110],   true,  100,  2);
+grant select on cas to public;
+select pg_temp.regler_periode('espace-a', 24);
+set role porte;
+do $$
+declare e text := 'espace-a'; c record; i int; v_j date := (select j from jour);
+begin
+  perform pg_temp.entrer(e, 'achats-marqa@exemple.test');
+  perform pg_temp.chantier(e);
+  perform pg_temp.four(e, 'A', 'Fournisseur de test A', '7660011');
+  for c in select * from cas order by ref loop
+    for i in 1..array_length(c.jours, 1) loop
+      perform pg_temp.achat(e, 'A', 'ACH-' || c.ref || '-' || i, v_j - c.jours[i], jsonb_build_array(
+        jsonb_build_object('reference_fournisseur', c.ref, 'designation', 'Article ' || c.ref, 'quantite', 10, 'unite', 'palette', 'prix_unitaire_ht', c.prix[i],
+                           'montant_ht', c.prix[i] * 10, 'taux_tva', 20)));
+    end loop;
+    perform pg_temp.art(e, 'A', c.ref);
+  end loop;
+  -- MEME-JOUR : deux achats le MÊME jour (100 puis 120, mêmes quantités : le prix du jour est 110) après un achat à 105 : le dernier jour (110) dépasse celui d'avant (105) ;
+  -- ce n'est pas « deux dates » pour le jour double.
+  perform pg_temp.achat(e, 'A', 'ACH-MEME-1', v_j - 100, jsonb_build_array(pg_temp.ligne('MEME-JOUR', 'Article MEME-JOUR', 10, 1050)));
+  perform pg_temp.achat(e, 'A', 'ACH-MEME-2', v_j - 20, jsonb_build_array(pg_temp.ligne('MEME-JOUR', 'Article MEME-JOUR', 10, 1000)));
+  perform pg_temp.achat(e, 'A', 'ACH-MEME-3', v_j - 20, jsonb_build_array(pg_temp.ligne('MEME-JOUR', 'Article MEME-JOUR', 10, 1200)));
+  perform pg_temp.art(e, 'A', 'MEME-JOUR');
+  -- MEME-JOUR-BAS : même jour à 100 et 110 (prix du jour 105) après un achat à 105 : prix égaux, pas de hausse.
+  perform pg_temp.achat(e, 'A', 'ACH-MB-1', v_j - 100, jsonb_build_array(pg_temp.ligne('MEME-BAS', 'Article MEME-BAS', 10, 1050)));
+  perform pg_temp.achat(e, 'A', 'ACH-MB-2', v_j - 20, jsonb_build_array(pg_temp.ligne('MEME-BAS', 'Article MEME-BAS', 10, 1000)));
+  perform pg_temp.achat(e, 'A', 'ACH-MB-3', v_j - 20, jsonb_build_array(pg_temp.ligne('MEME-BAS', 'Article MEME-BAS', 10, 1100)));
+  perform pg_temp.art(e, 'A', 'MEME-BAS');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ Z-1 : la table de vérité
+create or replace function pg_temp.verifier(p_quand text, p_sauf text default '') returns void language plpgsql as $$
+declare c record; x record; v_j date := (select j from jour);
+begin
+  for c in select * from cas where ref <> p_sauf order by ref loop
+    select * into x from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/' || c.ref);
+    perform pg_temp.egal(x.en_hausse, c.en_hausse, p_quand || ' ' || c.ref || ' : en hausse');
+    perform pg_temp.egal(x.nb_dates, c.nb_dates, p_quand || ' ' || c.ref || ' : nombre de dates');
+  end loop;
+end $$;
+grant execute on function pg_temp.verifier(text, text) to public;
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+do $$
+declare c record; x record; a record; v_j date := (select j from jour); v_n int;
+begin
+  perform pg_temp.verifier('Z-1');
+  for c in select * from cas order by ref loop
+    select * into a from public.v_hausses_avant v where v.article_fournisseur_id = pg_temp.id('espace-a/' || c.ref);
+    perform pg_temp.egal(a.prix_avant is not distinct from c.avant, true, 'Z-1 ' || c.ref || ' : prix d''avant (' || coalesce(a.prix_avant::text, 'vide') || ')');
+    perform pg_temp.egal(a.date_avant is null, c.avant is null, 'Z-1 ' || c.ref || ' : date d''avant ' || case when c.avant is null then 'vide' else 'posée' end);
+    if c.avant is not null then
+      perform pg_temp.egal(a.date_avant, v_j - c.jours[array_length(c.jours, 1) - 1], 'Z-1 ' || c.ref || ' : date d''avant');
+    end if;
+    perform pg_temp.egal(a.nb_dates, c.nb_dates, 'Z-1 ' || c.ref || ' : v_hausses_avant, même nombre de dates');
+  end loop;
+  -- MEME-JOUR : deux dates (le jour double compte pour un), prix du dernier jour 110 contre 105 ; MEME-BAS : prix du dernier jour 105 contre 105.
+  select * into x from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/MEME-JOUR');
+  perform pg_temp.egal(x.nb_dates, 2, 'Z-1 MEME-JOUR : deux dates (le jour double compte pour un)');
+  perform pg_temp.egal(x.en_hausse, true, 'Z-1 MEME-JOUR : 110 (moyenne du jour) contre 105 : en hausse');
+  perform pg_temp.egal((select v.prix_avant from public.v_hausses_avant v where v.article_fournisseur_id = pg_temp.id('espace-a/MEME-JOUR')), 105::numeric, 'Z-1 MEME-JOUR : prix d''avant 105');
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/MEME-BAS')), false, 'Z-1 MEME-BAS : 105 contre 105 : pas en hausse');
+  -- La variation garde son sens (premier -> dernier) : négative pour 12 -> 10 -> 11, ce qui n'empêche pas « en hausse » ; nulle pour 10 -> 12 -> 11 (+10 %) mais pas en hausse.
+  perform pg_temp.egal((select e.variation_pct from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/ZIGZAG-HAUT')), -8.33::numeric, 'Z-1 ZIGZAG-HAUT : variation premier -> dernier = -8,33 %, article pourtant en hausse');
+  perform pg_temp.egal((select e.variation_pct from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/ZIGZAG-BAS')), 10::numeric, 'Z-1 ZIGZAG-BAS : variation premier -> dernier = +10 %, article pourtant pas en hausse');
+  perform pg_temp.egal((select e.variation_pct from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/CENTIME')), 0.01::numeric, 'Z-1 CENTIME : variation +0,01 %');
+  -- Z-2 : v_hausses_avant et v_hausses_etat disent la même chose, pour tous les articles de l'espace.
+  select count(*) into v_n from public.v_hausses_etat e join public.v_hausses_avant v using (article_fournisseur_id)
+   where e.nb_dates is distinct from v.nb_dates
+      or e.en_hausse is distinct from coalesce(e.nb_dates >= 2 and v.prix_avant > 0 and round(e.prix_dernier, 6) > round(v.prix_avant, 6), false);
+  perform pg_temp.egal(v_n, 0, 'Z-2 : en_hausse de v_hausses_etat = (2 dates et dernier prix > prix d''avant) lu dans v_hausses_avant, pour tous les articles');
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat), (select count(*)::int from public.v_hausses_avant), 'Z-2 : une ligne par article dans les deux vues');
+  -- Aucun article en hausse n'est « à traiter » sans l'être ; a_traiter implique en_hausse ; sans décision, tout article en hausse est à traiter.
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.a_traiter and not e.en_hausse), 0, 'Z-2 : a_traiter implique en_hausse');
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.en_hausse and e.decision_id is null and not e.a_traiter), 0, 'Z-2 : un article en hausse sans décision est à traiter');
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.en_hausse), 7, 'Z-2 : 7 articles en hausse (CENTIME, PETITE, HAUSSE, ZIGZAG-HAUT, PREMIER-BAS, VIEUX-3, MEME-JOUR)');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ Z-2 bis : le compteur (poids A seulement) et les cartes suivent la même vue
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+do $$
+begin
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_a_traiter t join public.v_hausses_etat e using (article_fournisseur_id) where not e.en_hausse or not e.a_traiter), 0,
+                       'Z-2 bis : v_hausses_a_traiter ne montre que des articles en hausse à traiter');
+end $$;
+
+-- ------------------------------------------------------------------ Z-3 : les décisions
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+do $$
+declare v_d uuid; v_n int;
+begin
+  -- Un centime : « acceptee » passe ; l'article n'est plus à traiter.
+  v_d := pg_temp.decider('espace-a/CENTIME', 'acceptee');
+  perform pg_temp.egal(v_d is not null, true, 'Z-3 : accepter un centime de hausse est possible');
+  perform pg_temp.egal(pg_temp.a_traiter('espace-a/CENTIME'), false, 'Z-3 : après la décision, plus à traiter');
+  -- Zigzag descendant (10 -> 12 -> 11) : « acceptee » refusée, « À négocier » passe (060).
+  perform pg_temp.doit_echouer(format('select pg_temp.decider(%L, %L)', 'espace-a/ZIGZAG-BAS', 'acceptee'), 'pas_en_hausse');
+  perform pg_temp.egal(pg_temp.decider('espace-a/ZIGZAG-BAS', 'a_negocier') is not null, true, 'Z-3 : « À négocier » passe sur un article qui n''est pas en hausse');
+  perform pg_temp.egal(pg_temp.a_traiter('espace-a/ZIGZAG-BAS'), false, 'Z-3 : l''article qui n''est pas en hausse n''est jamais à traiter');
+  perform pg_temp.egal((select e.decision from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/ZIGZAG-BAS')), 'a_negocier', 'Z-3 : la décision reste lisible');
+  -- Le prix remonte après la décision (un centime de plus) : de nouveau à traiter.
+  perform pg_temp.achat('espace-a', 'A', 'ACH-CENTIME-3', (select j from jour) - 1, jsonb_build_array(
+    jsonb_build_object('reference_fournisseur', 'CENTIME', 'designation', 'Article CENTIME', 'quantite', 10, 'unite', 'palette', 'prix_unitaire_ht', 100.02, 'montant_ht', 1000.2, 'taux_tva', 20)));
+  perform pg_temp.egal(pg_temp.a_traiter('espace-a/CENTIME'), true, 'Z-3 : 100,01 accepté puis 100,02 : de nouveau à traiter');
+  -- Puis le prix retombe sous le prix d'avant : plus en hausse, la décision reste.
+  perform pg_temp.achat('espace-a', 'A', 'ACH-CENTIME-4', (select j from jour), jsonb_build_array(
+    jsonb_build_object('reference_fournisseur', 'CENTIME', 'designation', 'Article CENTIME', 'quantite', 10, 'unite', 'palette', 'prix_unitaire_ht', 99, 'montant_ht', 990, 'taux_tva', 20)));
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/CENTIME')), false, 'Z-3 : 100,02 puis 99 : plus en hausse');
+  perform pg_temp.egal((select e.decision from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/CENTIME')), 'acceptee', 'Z-3 : la décision acceptée reste');
+  perform pg_temp.egal(pg_temp.a_traiter('espace-a/CENTIME'), false, 'Z-3 : plus à traiter');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ Z-4 : droits, options, isolement
+do $$
+declare r text;
+begin
+  perform pg_temp.egal((select c.reloptions::text from pg_class c where c.oid = 'public.v_hausses_avant'::regclass), '{security_invoker=true}', 'Z-4 : v_hausses_avant en security_invoker');
+  foreach r in array array['porte', 'robot_reflets', 'indicateurs'] loop
+    perform pg_temp.egal(has_table_privilege(r, 'public.v_hausses_avant', 'select'), true, 'Z-4 : ' || r || ' lit v_hausses_avant');
+    perform pg_temp.egal(has_table_privilege(r, 'public.v_hausses_avant', 'insert') or has_table_privilege(r, 'public.v_hausses_avant', 'update') or has_table_privilege(r, 'public.v_hausses_avant', 'delete'), false, 'Z-4 : ' || r || ' n''écrit pas dans v_hausses_avant');
+  end loop;
+  perform pg_temp.egal((select count(*)::int from pg_class c, aclexplode(c.relacl) a where c.oid = 'public.v_hausses_avant'::regclass and a.grantee = 0), 0, 'Z-4 : jamais public');
+end $$;
+set role porte;
+select pg_temp.entrer('espace-b', 'achats-marqa@exemple.test');
+do $$ begin
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_avant), 0, 'Z-4 : l''espace-b ne voit rien de l''espace-a (v_hausses_avant)');
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat), 0, 'Z-4 : l''espace-b ne voit rien de l''espace-a (v_hausses_etat)');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ Z-5 : retour arrière (le seuil de 0,05 % revient), puis 131 rejouée deux fois
+create or replace function pg_temp.forme() returns text language sql as $$
+  select pg_get_viewdef('public.v_hausses_etat'::regclass) || coalesce(c.relacl::text, '') || coalesce(c.reloptions::text, '')
+         || pg_get_viewdef('public.v_hausses_avant'::regclass) || coalesce(a.relacl::text, '') || coalesce(a.reloptions::text, '')
+    from pg_class c, pg_class a where c.oid = 'public.v_hausses_etat'::regclass and a.oid = 'public.v_hausses_avant'::regclass
+$$;
+create temp table forme_131 as select pg_temp.forme() as f;
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+create temp table nb_avant as select count(*)::int as n from public.v_hausses_etat;
+grant select on nb_avant to public;
+reset role;
+\ir ../scripts/131-revenir.sql
+\ir ../scripts/131-revenir.sql
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+do $$
+declare x record;
+begin
+  perform pg_temp.egal(to_regclass('public.v_hausses_avant') is null, true, 'Z-5 : v_hausses_avant retirée');
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat), (select n from nb_avant), 'Z-5 : v_hausses_etat garde ses lignes');
+  -- La règle d'avant : premier -> dernier, seuil de 0,05 %.
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/PETITE')), false, 'Z-5 : 0,03 % n''est plus en hausse (seuil de 0,05 %)');
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/ZIGZAG-BAS')), true, 'Z-5 : 10 -> 12 -> 11 : +10 % du premier au dernier, en hausse');
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/ZIGZAG-HAUT')), false, 'Z-5 : 12 -> 10 -> 11 : -8,33 %, pas en hausse');
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/HAUSSE')), true, 'Z-5 : +10 % : en hausse');
+end $$;
+reset role;
+\ir ../migrations/131_hausse_sans_seuil.sql
+\ir ../migrations/131_hausse_sans_seuil.sql
+select pg_temp.egal(pg_temp.forme(), (select f from forme_131), '131 rejouée : mêmes vues, mêmes droits, mêmes options');
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+select pg_temp.verifier('Z-5 après', 'CENTIME');
+select pg_temp.egal((select count(*)::int from public.v_hausses_etat), (select n from nb_avant), 'Z-5 : v_hausses_etat garde ses lignes après 131 rejouée');
+reset role;

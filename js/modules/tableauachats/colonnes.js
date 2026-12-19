@@ -2,7 +2,7 @@
 import { nombre } from './formats.js';
 
 // PR « pastilles par fournisseur » (06/12/2026) : la lecture de l'état des hausses vit dans le commun (la fiche de l'article la lit aussi) ; relais, rien ne change pour les écrans.
-export { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from '../achatscommun/hausses-etat-lecture.js';
+export { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse, lireAvant, joindreAvant } from '../achatscommun/hausses-etat-lecture.js';
 export const VUE_FACTURES = 'v_td_factures';
 export const VUE_CHANTIERS = 'v_td_chantiers';
 /** AF2 (migration 103) : une rangée par endroit d'une facture ; le tableau de bord ne lit que celles des factures affectées à la main (filtre affectee = vrai). */

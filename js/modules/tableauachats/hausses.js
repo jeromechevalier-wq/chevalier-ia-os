@@ -205,6 +205,8 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     const avertissement = seul && e.phrase ? h('p', { class: 'ta-hausse-avertissement', dataset: { role: 'hausse-avertissement' } }, e.phrase) : null;
     const ancienne = seul && e.pastille ? h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${e.pastille.classe}`, dataset: { role: 'hausse-pastille', decision: e.pastille.decision } }, textePastille(e.pastille))) : null;
     remplir(racine, res ? pastilleRes() : ancienne, seul ? avertissement : phrase, h('div', { class: 'ta-hausse-boutons', role: 'group', 'aria-label': seul ? 'Décision sur cet article' : 'Décision sur cette hausse' }, boutons, aDecider ? contacterGrise() : null),
+      // 131 (dessin SIMPLIF-FICHE, page 5) : sous les boutons, d'où vient la hausse : « Le prix est passé de … (le jj/mm) à … (le jj/mm) : +…  % ».
+      !seul && e.passage ? h('p', { class: 'ta-hausse-phrase ta-hausse-passage', dataset: { role: 'hausse-passage' } }, e.passage) : null,
       aDecider ? h('p', { class: 'ta-hausse-avertissement', dataset: { role: 'carte-raison' } }, TEXTES_CARTE.marquerDAbord) : null,
       ouvert && neg ? noter() : null,
       ouvert ? h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'hausse-garder' }, onclick: () => { ouvert = false; dessiner(); } }, 'Garder la décision') : null);

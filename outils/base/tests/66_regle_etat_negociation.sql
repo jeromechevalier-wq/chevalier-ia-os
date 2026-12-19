@@ -2,6 +2,8 @@
 -- Chaque article : 100 € à J-100, 110 € à J-20 (en hausse), décision prise au prix de 110 € ; « achat » = un nouvel achat à J-1 ; un résultat est daté J-10.
 -- Les mêmes lignes (a_traiter avant et après) sont reprises par tests/achatscommun-regle-etat.test.js (parité du navigateur).
 \ir aides.inc
+-- 131 (« en hausse » sans seuil) a refait v_hausses_etat : on repart de 065 (ce test prouve la règle d'état de 065 ; la règle 131 est prouvée par le test 131).
+\ir ../scripts/131-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

@@ -223,6 +223,9 @@ export const VUE_HAUSSES = 'v_hausses_etat';
 export const COLONNES_HAUSSES = Object.freeze(['article_fournisseur_id', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id',
   'coefficient', 'a_traiter', 'decision', 'decide_par', 'decide_le', 'prix_decision', 'date_prix_decision']);
 // « changer_fournisseur » n'est plus proposé (retiré à la demande de Jérôme le 30/11/2026) : une ancienne décision de ce type reste visible avec « toutes ».
+/** 131 (« en hausse » sans seuil) : le prix et la date du jour d'achat d'AVANT le dernier, pour dire d'où vient la hausse. Sans la vue (131 pas installée) : pas de prixAvant. */
+export const VUE_HAUSSES_AVANT = 'v_hausses_avant';
+export const COLONNES_HAUSSES_AVANT = Object.freeze(['article_fournisseur_id', 'date_avant', 'prix_avant']);
 export const FILTRES_HAUSSES = Object.freeze(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'toutes']);
 export const MESSAGE_HAUSSES_ABSENTES = 'Les décisions sur les hausses ne sont pas encore installées dans la base de cette maison.';
 /** 044 (plan C8) : la période des Achats de l'espace (une ligne) ; sans la vue (044 pas posée), la fenêtre de la base est encore de 12 mois. */
@@ -1670,7 +1673,7 @@ export function creerAssistantAchats({
   }
 
   /**
-   * 043 (idée 13) : les hausses de prix sur la période de l'espace (v_hausses_etat ; 044 : 12 ou 24 mois, lue dans v_reglages_achats, 24 par défaut), pour que l'assistant MONTRE le prix, la variation et le fournisseur avant de décider avec la
+   * 043 (idée 13 ; 131 : « en hausse » = le dernier prix dépasse celui du jour d'achat d'avant, sans seuil) : les hausses de prix sur la période de l'espace (v_hausses_etat ; 044 : 12 ou 24 mois, lue dans v_reglages_achats, 24 par défaut), pour que l'assistant MONTRE le prix, la variation et le fournisseur avant de décider avec la
    * personne. `filtre` : a_traiter (défaut : en hausse, sans décision ou à revoir), sans_decision, acceptee, a_negocier (décision en cours,
    * déjà traitée), toutes (tout ce qui est en hausse). Colonnes nommées, tri obligatoire. Sans la migration 043 : liste vide et un message (jamais d'erreur).
    */
@@ -1718,6 +1721,17 @@ export function creerAssistantAchats({
           journal({ action: 'lister_hausses', statut: 'erreur', code: 'calcul_surcout_indisponible' });
         }
       }
+      // 131 : le prix d'AVANT le dernier jour, lu EN DERNIER (une panne arrête la transaction : rien ne se lit après) et dans un try : sans lui, la réponse d'avant (pas de prixAvant).
+      let avants = new Map();
+      if (ids.length > 0 && lire.aColonne(VUE_HAUSSES_AVANT, 'prix_avant')) {
+        try {
+          avants = new Map((await lire(VUE_HAUSSES_AVANT, { colonnes: [...COLONNES_HAUSSES_AVANT], filtres: [['article_fournisseur_id', `in.(${ids.join(',')})`]], tri: ['article_fournisseur_id'] })).lignes
+            .map((c) => [c.article_fournisseur_id, c]));
+        } catch (err) {
+          if (err instanceof ErreurAchats) throw err;
+          journal({ action: 'lister_hausses', statut: 'erreur', code: 'prix_avant_indisponible' });
+        }
+      }
       // La vue ne garde que les articles qui ont un surcoût (a) OU (b). Un article absent alors que la vue répond : hors groupe, rien à comparer (rien en plus,
       // comme aujourd'hui) ; sinon les raisons de raisonsHorsCalcul (mêmes mots que l'écran).
       const sansLigne = (h, carte) => {
@@ -1752,6 +1766,7 @@ export function creerAssistantAchats({
           articleFournisseurId: h.article_fournisseur_id, fournisseur: nomFo.get(a.fournisseur_id) ?? null, designation: a.designation ?? null, reference: a.reference ?? null,
           unite: a.unite ?? null, rapproche: h.article_reference_id !== null, coefficient: nombre(h.coefficient),
           datePremier: h.date_premier, prixPremier: nombre(h.prix_premier), dateDernier: h.date_dernier, prixDernier: nombre(h.prix_dernier), variationPct: nombre(h.variation_pct),
+          ...(avants.has(h.article_fournisseur_id) ? { dateAvant: avants.get(h.article_fournisseur_id).date_avant ?? null, prixAvant: nombre(avants.get(h.article_fournisseur_id).prix_avant) } : {}),
           aTraiter: h.a_traiter === true, decision: h.decision ?? null, decidePar: h.decide_par ?? null, decideLe: h.decide_le ?? null,
           prixDecision: nombre(h.prix_decision), datePrixDecision: h.date_prix_decision ?? null,
           ...chiffresCarte,

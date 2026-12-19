@@ -4,7 +4,7 @@
 // les lignes d'achat (Prix et hausses, Lignes et articles, et les articles d'un fournisseur) et les fournisseurs et agences.
 import { clientBase, connexionPrete, verifierAcces } from '../../os/acces-base.js';
 import { nombre } from './formats.js';
-import { lireDestinations, VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, enLignePrix, enAttributs, enPont, enEtatHausse, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
+import { lireDestinations, VUE_FACTURES, VUE_CHANTIERS, VUE_PRIX_LIGNES, VUE_PRIX_ARTICLES, VUE_PRIX_PONTS, VUE_FOURN_FICHES, VUE_FOURN_AGENCES, VUE_FOURN_FACTURES, VUE_POIDS, TABLE_RAPPROCHEMENTS, COLONNES_FACTURES, COLONNES_CHANTIERS, COLONNES_PRIX_LIGNES, COLONNES_PRIX_ARTICLES, COLONNES_PRIX_PONTS, COLONNES_FOURN_FICHES, COLONNES_FOURN_AGENCES, COLONNES_FOURN_FACTURES, COLONNES_POIDS, COLONNES_RAPPROCHEMENTS, VUE_HAUSSES, COLONNES_HAUSSES, VUE_A_TRAITER, COLONNES_A_TRAITER, VUE_CARTES_HAUSSES, COLONNES_CARTES_HAUSSES, enCarteHausse, VUE_DECISIONS_HAUSSES, COLONNES_DECISIONS_HAUSSES, enLignePrix, enAttributs, enPont, enEtatHausse, lireAvant, joindreAvant, enDecisionHausse, enFactureTableau, etatsRapprochements, enPoids, poidsAbsentDeLaBase, messages } from './colonnes.js';
 import { ORDRE_PRIX_LIGNES } from './prix.js';
 import { attendreNomsCourts, surNomsCourtsChanges } from '../achatscommun/noms-courts.js';
 import { enAgence, enFacture, enFiche } from './fournisseurs.js';
@@ -42,8 +42,9 @@ export async function lireDonnees() {
  */
 async function lireHausses(base) {
   try {
-    const r = await base.lire(VUE_HAUSSES, { colonnes: COLONNES_HAUSSES, tri: ['article_fournisseur_id'] });
-    return r.tronque ? null : (r.lignes ?? []).map(enEtatHausse);
+    // 131 : le prix d'AVANT le dernier jour (v_hausses_avant) est lu en même temps ; sans lui (vue absente), les états restent sans prix d'avant.
+    const [r, avant] = await Promise.all([base.lire(VUE_HAUSSES, { colonnes: COLONNES_HAUSSES, tri: ['article_fournisseur_id'] }), lireAvant(base.lire.bind(base))]);
+    return r.tronque ? null : joindreAvant((r.lignes ?? []).map(enEtatHausse), avant);
   } catch (e) {
     console.warn('Prix et hausses : décisions sur les hausses indisponibles', e?.code ?? e?.message);
     return null;

@@ -220,17 +220,20 @@ test('P10 aucune couleur écrite en dur dans les fichiers nouveaux ni dans les r
 const fauxClient = (reponses, appels = []) => ({ lire: async (vue, options) => { appels.push({ vue, options }); const r = reponses[vue]; if (r instanceof Error) throw r; return r ?? { lignes: [] }; } });
 
 test('lecture : vues existantes filtrées sur les articles de la fiche, v_discussions seulement s’il y a une négociation, sans étoile ni vue nouvelle', async () => {
-  const VUES = ['v_hausses_etat', 'v_negociations', 'v_discussions', 'v_discussions_suivi'];
+  // 131 : v_hausses_avant (le prix d'avant le dernier jour) est lue AVEC v_hausses_etat (même filtre sur les articles de la fiche) ; sans elle, les états restent sans prix d'avant.
+  const VUES = ['v_hausses_etat', 'v_hausses_avant', 'v_negociations', 'v_discussions', 'v_discussions_suivi'];
   const appels = [];
-  const c = fauxClient({ v_hausses_etat: { lignes: [{ article_fournisseur_id: 'a1', en_hausse: true, a_traiter: true }] }, v_negociations: { lignes: [] }, v_discussions: { lignes: [] } }, appels);
+  const c = fauxClient({ v_hausses_etat: { lignes: [{ article_fournisseur_id: 'a1', en_hausse: true, a_traiter: true }] }, v_hausses_avant: { lignes: [{ article_fournisseur_id: 'a1', prix_avant: '0.38', date_avant: '2026-07-31' }] }, v_negociations: { lignes: [] }, v_discussions: { lignes: [] } }, appels);
   const r = await lireEtatsArticles(['a1', 'a1', ' ', 'a2'], c);
   assert.equal(r.hausses.length, 1);
+  assert.equal(r.hausses[0].prix_avant, 0.38);
+  assert.equal(r.hausses[0].date_avant, '2026-07-31');
   assert.deepEqual(r.negociations, []);
   // Aucune négociation (cas courant) : ni v_discussions ni v_discussions_suivi ne sont lues.
-  assert.deepEqual(appels.map((a) => a.vue), ['v_hausses_etat', 'v_negociations']);
+  assert.deepEqual(appels.map((a) => a.vue).sort(), ['v_hausses_avant', 'v_hausses_etat', 'v_negociations']);
   // Avec une négociation : les discussions et leurs notes de suivi sont lues aussi.
   const avec = [];
-  const c2 = fauxClient({ v_hausses_etat: { lignes: [] }, v_negociations: { lignes: [{ decision_id: 'd1', article_fournisseur_id: 'a1', etat: 'a_negocier' }] }, v_discussions: { lignes: [] } }, avec);
+  const c2 = fauxClient({ v_hausses_etat: { lignes: [] }, v_hausses_avant: { lignes: [] }, v_negociations: { lignes: [{ decision_id: 'd1', article_fournisseur_id: 'a1', etat: 'a_negocier' }] }, v_discussions: { lignes: [] } }, avec);
   await lireEtatsArticles(['a1'], c2);
   assert.deepEqual(avec.map((a) => a.vue).sort(), [...VUES].sort());
   for (const a of [...appels, ...avec]) {
