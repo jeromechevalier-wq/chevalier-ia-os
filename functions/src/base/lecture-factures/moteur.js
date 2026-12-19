@@ -29,7 +29,7 @@ export const MOTEUR_PDF_NATIF = 'native';
 /** Plafond de sortie : une facture de 127 lignes demande environ 16 000 jetons (mesure du 07/12/2026 sur de vraies factures) ; le double, pour la réflexion et les factures plus longues. */
 export const JETONS_SORTIE_MAX = 32_000;
 const EXTRA_PRINCIPAL = Object.freeze({ reasoning: { effort: 'low' }, max_tokens: JETONS_SORTIE_MAX });
-const EXTRA_SECOURS = Object.freeze({ reasoning: { effort: 'low' }, max_tokens: JETONS_SORTIE_MAX, temperature: undefined });
+export const EXTRA_SECOURS = Object.freeze({ reasoning: { effort: 'low' }, max_tokens: JETONS_SORTIE_MAX, temperature: undefined });
 export const ERREUR_RELEVE = 'Relevé de factures, pas une facture : rien à saisir.';
 export const ERREUR_REPONSE_COUPEE = 'Lecture impossible : la réponse de l\'IA est coupée (facture trop longue).';
 /** Refus de la clé ou du solde : un second modèle serait refusé de la même façon. 429 (trop de demandes) : on s'arrête et on réessaie plus tard, sans payer le secours. */
