@@ -300,15 +300,15 @@ describe('AF6 affecter_lignes_facture_achat', () => {
   const DEMANDE_UN = { factureId: fid(1), gestes: [geste({ niveau: 'bon', bonNumero: 'BL-1', ordreVu: 4, chantierId: CH_B })] };
 
   test('AF6.7 un geste juste : la porte reçoit les arguments nommés (ordre_vu, chantier_id_vu), l’e-mail ajouté par le serveur, la réponse en liste blanche', async () => {
-    const b = base();
+    const b = base({ donnees: factureAvecBons() }); // MCP1-D : l'état final est relu dans la base, il faut donc la facture
     const r = await affecter_lignes_facture_achat.executer(ctx(service({ base: b }).s, DEMANDE_UN));
     assert.equal(b.appels.length, 1);
     const a = b.appels[0];
     assert.deepEqual([a.p_facture_id, a.p_question, a.p_niveau, a.p_bon_numero, a.p_reponse, a.p_chantier_id, a.p_ordre_vu, a.p_chantier_id_vu, a.p_qui], [fid(1), 'ou', 'bon', 'BL-1', 'chantier', CH_B, 4, null, EMAIL]);
     assert.deepEqual([r.ok, r.partiel, r.ecrits], [true, false, 1]);
     assert.deepEqual(r.resultats, [{ rang: 1, question: 'ou', niveau: 'bon', bonNumero: 'BL-1', etat: 'ecrit', reponse: 'chantier', ordre: 11 }]);
-    assert.match(r.message, /^1 geste enregistré sur 1\. Relis avec lire_affectation_facture_achat pour voir le résultat\.$/);
-    assert.deepEqual(Object.keys(r).sort(), ['avertissement', 'ecrits', 'message', 'ok', 'partiel', 'resultats']);
+    assert.match(r.message, /^1 geste enregistré sur 1\.$/); // MCP1-D : l'état final est rendu, la phrase « Relis avec lire_affectation_facture_achat… » est retirée
+    assert.deepEqual(Object.keys(r).sort(), ['avertissement', 'ecrits', 'etatFinal', 'message', 'ok', 'partiel', 'resultats']);
     // un partage de ligne et un cadre vu
     const b2 = base();
     await affecter_lignes_facture_achat.executer(ctx(service({ base: b2 }).s, { factureId: fid(1), gestes: [

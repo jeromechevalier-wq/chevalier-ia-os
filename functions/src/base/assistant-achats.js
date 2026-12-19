@@ -45,6 +45,7 @@ import { normaliser, filtrer as filtrerFactures, trier as trierFactures, centime
 import { requeteDeValeurs as requeteDeValeursFactures } from '../../partage/achats-adresse-schema.js';
 import { PARAMETRES_FACTURES } from '../mcp/outils/liste-factures.js';
 import { decouperPage, resumer, garderChamps, PLAFOND_LECTURE } from '../mcp/outils/parametres-liste.js';
+import { etatFinalDe, MESSAGE_ETAT_FINAL_ILLISIBLE } from '../mcp/outils/etat-final.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
 import { creerServiceAchatsBase, VOIES_ASSISTANT, MESSAGE_CONTACTS_PAS_INSTALLES, MOTIFS_REJET } from './achats-base.js';
 import { lireIbansReconnus } from './ibans-reconnus.js';
@@ -94,6 +95,7 @@ export const MESSAGES_AFFECTATION_ASSISTANT = Object.freeze({
   relis: 'Relis avec lire_affectation_facture_achat pour voir le résultat.',
   a_change_suite: 'Relis avec lire_affectation_facture_achat, puis recommence ce geste.',
   incertain: 'Ce geste n\'est peut-être pas fait : relis avec lire_affectation_facture_achat.',
+  incertain_etat_final: 'Ce geste n\'est peut-être pas fait : regarde etatFinal, relu dans la base.',
   sans_montant: 'Pas de montant lu sur cette ligne.',
   sans_montant_facture: 'Pas de montant lu sur cette facture.',
   sans_designation: 'Désignation non lue.',
@@ -766,6 +768,14 @@ export function creerAssistantAchats({
     ...champsAReclamer(reclamer, f.id), // 121 : saisie à la main, à réclamer ou non
   });
 
+  /** Ce qu'il faut lire autour des factures pour les rendre comme la liste (chantiers, tests, états de correction et de lecture, rejets, « à réclamer »). */
+  const enrichirFactures = async (lire, lignes) => {
+    const ids = [...new Set(lignes.map((f) => f.chantier_id).filter((id) => UUID.test(String(id ?? ''))))];
+    const ch = ids.length ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'] })).lignes : [];
+    const idsFactures = lignes.map((f) => f.id);
+    return { chantiers: new Map(ch.map((c) => [c.id, c])), tests: await lireTests(lire, idsFactures), etats: await lireEtatsCorrections(lire, idsFactures),
+      etatsIa: await lireEtatsIa(lire, idsFactures), rejets: await lireRejets(lire, idsFactures), reclamer: await lireAReclamer(lire, idsFactures) };
+  };
   /** MCP1-B (I5) : l'adresse de l'écran des Factures qui montre la même liste, écrite avec le schéma de l'écran (AM3). Rend { adresse, approximation } (approximation : texte ou null). */
   function adresseEcranFactures(p, chantier) {
     const tri = p.tri ?? TRI_DEFAUT_ECRAN.critere;
@@ -787,6 +797,28 @@ export function creerAssistantAchats({
     return { adresse: `#/achatsfactures/liste${requete ? `?${requete}` : ''}`, approximation: reserves.length ? reserves.join(' ; ') : null };
   }
 
+  /**
+   * MCP1-D (I6) : l'ÉTAT FINAL d'une facture, relu dans la base APRÈS une écriture (les mêmes champs, les mêmes valeurs que la liste des factures : factureDeListe), pour que l'assistant
+   * n'ait pas à relire. `affectation` : le cadre chantier et ce qui reste à choisir, lus comme lire_affectation_facture_achat. Une relecture qui échoue ne défait jamais l'écriture :
+   * { etatFinal: null, etatFinalMessage } le dit.
+   */
+  async function relireEtatFinal(courriel, factureId, { affectation = false } = {}) {
+    try {
+      const email = String(courriel ?? '').trim().toLowerCase(); // déjà contrôlé par l'écriture qui précède
+      const { f, contexte } = await transaction(email, true, 'relire_etat_final', async (lire) => {
+        const ligne = await lireUneFacture(lire, factureId, COLONNES_LISTE);
+        return { f: ligne, contexte: await enrichirFactures(lire, [ligne]) };
+      });
+      const { adresse } = adresseEcranFactures({ statut: f.statut, tri: null, sens: null, fournisseur: null, chantierId: null, sansChantier: false, dateDu: null, dateAu: null, montantMin: null, montantMax: null }, null);
+      const base = etatFinalDe(factureDeListe(f, contexte), adresse);
+      if (!affectation) return { etatFinal: base };
+      let a = null;
+      try { a = await lireAffectation({ email, factureId }); } catch { a = null; }
+      if (!a || a.etat === 'absent' || !a.reste) return { etatFinal: { ...base, reste: null, resteExplication: 'Ce qui reste à choisir n\'a pas pu être relu : vérifie avec lire_affectation_facture_achat.' } };
+      return { etatFinal: { ...base, chantier: a.chantierCadre ?? null, reste: a.reste, ...(a.incomplet ? { resteIncomplet: true } : {}) } };
+    } catch { return { etatFinal: null, etatFinalMessage: MESSAGE_ETAT_FINAL_ILLISIBLE }; }
+  }
+
   async function listerFactures({ email, ...reglages }) {
     const p = PARAMETRES_FACTURES.valider(reglages); // refus clair avant toute lecture (I4)
     const e = await controler(email, 'lire');
@@ -797,13 +829,7 @@ export function creerAssistantAchats({
     if (p.fournisseur) filtres.push(['fournisseur', motifContient(p.fournisseur)]);
     if (p.chantierId) filtres.push(['chantier_id', `eq.${p.chantierId}`]);
     if (p.sansChantier) filtres.push(['chantier_id', 'is.null']);
-    const enrichir = async (lire, lignes) => {
-      const ids = [...new Set(lignes.map((f) => f.chantier_id).filter((id) => UUID.test(String(id ?? ''))))];
-      const ch = ids.length ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'] })).lignes : [];
-      const idsFactures = lignes.map((f) => f.id);
-      return { chantiers: new Map(ch.map((c) => [c.id, c])), tests: await lireTests(lire, idsFactures), etats: await lireEtatsCorrections(lire, idsFactures),
-        etatsIa: await lireEtatsIa(lire, idsFactures), rejets: await lireRejets(lire, idsFactures), reclamer: await lireAReclamer(lire, idsFactures) };
-    };
+    const enrichir = enrichirFactures;
     /** Le chantier demandé (par son identifiant) : son nom et s'il a des homonymes, pour l'adresse de l'écran ; null s'il n'existe pas. */
     const chantierDemande = async (lire) => {
       if (!p.chantierId || p.sansChantier) return null;
@@ -1074,7 +1100,10 @@ export function creerAssistantAchats({
       avertissement: AVERTISSEMENT,
     };
   }
-  const corrigerFacture = ({ factureId, champ, valeur, ...qui }) => corriger(qui, { action: 'corriger_champ', facture_id: factureId, champ, valeur });
+  const corrigerFacture = async ({ factureId, champ, valeur, ...qui }) => {
+    const r = await corriger(qui, { action: 'corriger_champ', facture_id: factureId, champ, valeur });
+    return { ...r, ...(await relireEtatFinal(qui.email, factureId)) }; // MCP1-D (I6) : le serveur relit la facture corrigée (montants, fournisseur), l'assistant ne relit pas
+  };
   const corrigerLigne = ({ ligneId, champ, valeur, appliquerMemeCode, ...qui }) => corriger(qui, { action: 'corriger_ligne', ligne_id: ligneId, champ, valeur, ...(appliquerMemeCode ? { appliquer_meme_code: true } : {}) });
   const ajouterLigneFacture = ({ factureId, ...qui }) => corriger(qui, { action: 'ajouter_ligne', facture_id: factureId });
   const remettreValeurLue = ({ factureId, ligneId, champ, lotId, ...qui }) => corriger(qui, {
@@ -1149,7 +1178,8 @@ export function creerAssistantAchats({
     }
     const { decision, ...corps } = construireCorps(f.id, 'accepter', motif ?? '', alertes, { etablissement_id: agence.id, chantier_id: chantier ? chantier.id : null });
     await geste(e, voie, reserver, { action: `${decision}_facture`, ...corps }, 'valider');
-    return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? 'acceptee', ...(alertes.length ? { accepteeMalgreAlertes: alertes.length } : {}) };
+    const fin = await relireEtatFinal(e, f.id); // MCP1-D (I6)
+    return { ok: true, factureId: f.id, statut: fin.etatFinal?.statut ?? (await relireStatut(e, f.id)) ?? 'acceptee', ...(alertes.length ? { accepteeMalgreAlertes: alertes.length } : {}), ...fin };
   }
 
   async function refuserFacture({ email, factureId, motif, motifType, voie = 'assistant', reserver = async () => {} }) {
@@ -1285,7 +1315,8 @@ export function creerAssistantAchats({
     if (!chantier) throw new ErreurAchats('Chantier introuvable.', 'chantier_introuvable');
     if (!chantierAcceptable(chantier)) throw new ErreurAchats(phraseChantierFerme(chantier), 'chantier_ferme');
     await geste(e, voie, reserver, { action: 'relier_chantier', ...corpsLiaison(f.id, chantier.id) }, 'relier');
-    return { ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? f.statut, chantier: { id: chantier.id, nom: chantier.nom ?? null } };
+    const fin = await relireEtatFinal(e, f.id); // MCP1-D (I6)
+    return { ok: true, factureId: f.id, statut: fin.etatFinal?.statut ?? (await relireStatut(e, f.id)) ?? f.statut, chantier: { id: chantier.id, nom: chantier.nom ?? null }, ...fin };
   }
 
   // ———————————————————— AF6 : lire et affecter les factures (la même porte `affecter_facture` que l'écran)
@@ -1455,9 +1486,14 @@ export function creerAssistantAchats({
     const echec = resultats.find((r) => r.phrase);
     const panne = resultats.some((r) => r.etat === 'incertain');
     const debut = partiel ? `${nb(ecrits)} avant ${panne ? 'la panne' : 'le refus'} ; les suivants n'ont pas été essayés.` : (panne ? 'Aucun geste confirmé.' : 'Aucun geste enregistré.');
-    const message = tous ? `${nb(ecrits)} sur ${gestes.length}. ${MESSAGES_AFFECTATION_ASSISTANT.relis}`
-      : `${debut} ${echec?.phrase ?? ''} ${MESSAGES_AFFECTATION_ASSISTANT.relis}`.replace(/\s+/g, ' ').trim();
-    return { ok: tous, partiel, ecrits, resultats, message, avertissement: AVERTISSEMENT };
+    // MCP1-D (I6) : l'état final est relu par le serveur APRÈS les gestes (aussi en cas de refus, de partiel ou d'incertain) : plus de « relis… » quand il est rendu.
+    const fin = await relireEtatFinal(e, factureId, { affectation: true });
+    const relu = fin.etatFinal !== null;
+    if (relu) for (const r of resultats) if (r.etat === 'incertain') r.phrase = MESSAGES_AFFECTATION_ASSISTANT.incertain_etat_final;
+    const suite = relu ? '' : MESSAGES_AFFECTATION_ASSISTANT.relis;
+    const message = tous ? `${nb(ecrits)} sur ${gestes.length}. ${suite}`.trim()
+      : `${debut} ${(relu && panne ? MESSAGES_AFFECTATION_ASSISTANT.incertain_etat_final : echec?.phrase) ?? ''} ${suite}`.replace(/\s+/g, ' ').trim();
+    return { ok: tous, partiel, ecrits, resultats, message, ...fin, avertissement: AVERTISSEMENT };
   }
 
   /**
