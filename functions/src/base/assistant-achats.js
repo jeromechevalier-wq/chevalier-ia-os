@@ -369,6 +369,19 @@ async function lireRejets(lire, ids) {
   const r = await lire(VUE_REJETS, { colonnes: ['facture_id', 'motif_type', 'original_id', 'original_numero'], filtres: [['facture_id', `in.(${propres.join(',')})`], ['motif_type', 'not.is.null']], tri: ['facture_id'] });
   return new Map(r.lignes.map((l) => [l.facture_id, l]));
 }
+/**
+ * 121 (A1a) : les factures saisies à la main parmi ces factures (Map par identifiant : a_reclamer vrai ou faux), vide sans la vue (base sans 121). Une facture arrivée par courriel ou
+ * par dépôt n'y est jamais : le champ ne se rend alors pas (sans objet), jamais « faux » par défaut.
+ */
+export const VUE_A_RECLAMER = 'v_factures_a_reclamer';
+async function lireAReclamer(lire, ids) {
+  if (!aVue(lire, VUE_A_RECLAMER, 'a_reclamer')) return new Map();
+  const propres = [...new Set(ids.filter((id) => UUID.test(String(id ?? ''))))];
+  if (!propres.length) return new Map();
+  const r = await lire(VUE_A_RECLAMER, { colonnes: ['facture_id', 'a_reclamer'], filtres: [['facture_id', `in.(${propres.join(',')})`]], tri: ['facture_id'] });
+  return new Map(r.lignes.map((l) => [l.facture_id, l.a_reclamer === true]));
+}
+const champsAReclamer = (reclamer, id) => (reclamer.has(id) ? { saisieALaMain: true, aReclamer: reclamer.get(id) } : {});
 /** 113 : les champs du rejet ajoutés à une facture rendue (seulement si elle est rejetée par le geste de 113, avec un motif de la liste MOTIFS_REJET). */
 const champsRejet = (rejets, id) => {
   const r = rejets.get(id);
@@ -741,7 +754,7 @@ export function creerAssistantAchats({
   }
 
   /** La facture telle que la liste la rend (les mêmes champs, les mêmes valeurs qu'avant MCP1-B). */
-  const factureDeListe = (f, { chantiers, tests, etats, etatsIa, rejets }) => ({
+  const factureDeListe = (f, { chantiers, tests, etats, etatsIa, rejets, reclamer }) => ({
     id: f.id, fournisseur: f.fournisseur ?? null, numero: f.numero ?? null, dateFacture: f.date_facture ?? null, montantHt: f.montant_ht ?? null, montantTtc: f.montant_ttc ?? null,
     statut: f.statut, etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), typeDocument: f.type_document ?? null,
     chantier: f.chantier_id ? { id: f.chantier_id, nom: chantiers.get(f.chantier_id)?.nom ?? null } : null,
@@ -750,6 +763,7 @@ export function creerAssistantAchats({
     ...(tests.has(f.id) ? { test: true } : {}), // A64 : seulement quand c'est vrai (une facture de test ne compte dans aucun chiffre)
     ...(etats.get(f.id)?.lecture_corrigee ? { corrigee: true } : {}), // M16 : le détail est dans lire_facture_achat
     ...champsRejet(rejets, f.id), // 113 : le motif du rejet et l'original d'un doublon
+    ...champsAReclamer(reclamer, f.id), // 121 : saisie à la main, à réclamer ou non
   });
 
   /** MCP1-B (I5) : l'adresse de l'écran des Factures qui montre la même liste, écrite avec le schéma de l'écran (AM3). Rend { adresse, approximation } (approximation : texte ou null). */
@@ -788,7 +802,7 @@ export function creerAssistantAchats({
       const ch = ids.length ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${ids.join(',')})`]], tri: ['id'] })).lignes : [];
       const idsFactures = lignes.map((f) => f.id);
       return { chantiers: new Map(ch.map((c) => [c.id, c])), tests: await lireTests(lire, idsFactures), etats: await lireEtatsCorrections(lire, idsFactures),
-        etatsIa: await lireEtatsIa(lire, idsFactures), rejets: await lireRejets(lire, idsFactures) };
+        etatsIa: await lireEtatsIa(lire, idsFactures), rejets: await lireRejets(lire, idsFactures), reclamer: await lireAReclamer(lire, idsFactures) };
     };
     /** Le chantier demandé (par son identifiant) : son nom et s'il a des homonymes, pour l'adresse de l'écran ; null s'il n'existe pas. */
     const chantierDemande = async (lire) => {
@@ -876,7 +890,7 @@ export function creerAssistantAchats({
 
   async function lireFacture({ email, factureId }) {
     const e = await controler(email, 'lire');
-    const { f, chantier, agence, ctx, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
+    const { f, chantier, agence, ctx, config, test, depassements, etat, detail, corrections, natures, etatsIa, casesIa, rejets, historique, reclamer } = await transaction(e, true, 'lire_facture', async (lire, cx, cat, cfg) => {
       const facture = await lireUneFacture(lire, factureId);
       return {
         f: facture, config: cfg,
@@ -891,6 +905,7 @@ export function creerAssistantAchats({
         etatsIa: await lireEtatsIa(lire, [facture.id]), // R1 (104) : l'état calculé (null sans la vue : repli sur le mot d'aujourd'hui)
         casesIa: await lireCasesIa(lire, facture.id),
         rejets: await lireRejets(lire, [facture.id]), // 113 : le motif du rejet (vide sans la vue)
+        reclamer: await lireAReclamer(lire, [facture.id]), // 121 : saisie à la main, à réclamer ou non (vide sans la vue)
         // 051 : lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête).
         depassements: await lireDepassementsPrix(lire, facture.id),
         // Brique A (105) : l'historique (arrivée, lectures de l'IA, modèle, coût), APRÈS tout le reste et sous un point de reprise : une panne ne change rien au reste de la réponse.
@@ -904,6 +919,7 @@ export function creerAssistantAchats({
       facture: {
         ...versCamel(f), etatAffiche: motEtat(etatsIa, f), ...(motEtat(etatsIa, f) === '–' ? { etatExplication: RAISON_ETAT_INCONNU } : {}), ...(test ? { test: true } : {}),
         ...champsRejet(rejets, f.id), // 113
+        ...champsAReclamer(reclamer, f.id), // 121
         // Fournisseur d'un autre pays de l'UE (pas de SIREN) : son n° de TVA ; l'origine d'un identifiant lu ailleurs que sur un SIRET écrit (mentions légales, n° de TVA) : même lecture que l'écran.
         ...(tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : {}), ...(f.extraction?.origine_identifiant ? { origineIdentifiant: f.extraction.origine_identifiant } : {}),
         ...(etat ? { siren: etat.fournisseur_siren_affiche ?? null, siret: etat.fournisseur_siret_affiche ?? null, corrigee: etat.lecture_corrigee === true } : {}),
@@ -1165,6 +1181,45 @@ export function creerAssistantAchats({
       ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? 'refusee', ancienStatut: r.ancien_statut ?? f.statut,
       ...(r.suivis_en_cours > 0 ? { suivisEnCours: r.suivis_en_cours, aDire: `${r.suivis_en_cours} suivi${r.suivis_en_cours > 1 ? 's' : ''} de prix en cours sur cette facture ou ses articles : ${r.suivis_en_cours > 1 ? 'ils restent' : 'il reste'} ouvert${r.suivis_en_cours > 1 ? 's' : ''}.` } : {}),
     };
+  }
+  /**
+   * 121 (A1a) : enregistrer une facture reçue sans PDF (fournisseur, date, montant TTC ; HT facultatif : la TVA est calculée par la base, jamais saisie). La facture reste « À valider »,
+   * marquée « à réclamer » tant qu'aucun PDF n'est rattaché. La base contrôle tout (fournisseur de cet espace, montants, date) ; une facture déjà connue (même fournisseur, même montant,
+   * même date) est enregistrée aussi, avec l'avertissement « doublonProbable » à dire à la personne.
+   */
+  async function saisirFactureMain({ email, fournisseurId, montantTtc, dateFacture, montantHt, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const r = await geste(e, voie, reserver, {
+      action: 'saisir_facture_main', fournisseur_id: fournisseurId, montant_ttc: montantTtc, date_facture: dateFacture,
+      ...(montantHt === undefined || montantHt === null ? {} : { montant_ht: montantHt }),
+    }, 'saisir_facture_main');
+    return {
+      ok: true, factureId: r.facture_id ?? null, aReclamer: true,
+      ...((r.avertissements ?? []).includes('doublon_probable') ? { doublonProbable: true, aDire: 'Une facture du même fournisseur, du même montant et de la même date existe déjà : vérifie qu’il ne s’agit pas d’un doublon.' } : {}),
+    };
+  }
+  /** 121 : les couples « C'est la même facture ? » à examiner (une facture saisie à la main et une facture arrivée avec son PDF : même fournisseur, même montant TTC). Liste vide sans la vue. */
+  async function listerMemeFacturePossible({ email }) {
+    const e = await controler(email, 'lire');
+    const lignes = await transaction(e, true, 'lister_meme_facture', async (lire) => {
+      if (!aVue(lire, 'v_factures_meme_possible', 'manuelle_id')) return null;
+      return (await lire('v_factures_meme_possible', { colonnes: ['manuelle_id', 'autre_id', 'fournisseur', 'montant_ttc', 'date_manuelle', 'date_autre', 'numero_autre'],
+        filtres: [], tri: ['date_manuelle.desc', 'manuelle_id', 'autre_id'], limite: LIMITE_LISTE_MAX })).lignes;
+    });
+    if (lignes === null) return { couples: [], message: 'Cette fonction n’est pas encore installée dans la base de cette maison.', avertissement: AVERTISSEMENT };
+    return {
+      couples: lignes.map((l) => ({ factureSaisieId: l.manuelle_id, factureRecueId: l.autre_id, fournisseur: l.fournisseur ?? null, montantTtc: l.montant_ttc ?? null,
+        dateSaisie: l.date_manuelle ?? null, dateRecue: l.date_autre ?? null, numeroRecue: l.numero_autre ?? null })),
+      message: lignes.length ? `${lignes.length} couple${lignes.length > 1 ? 's' : ''} à examiner.` : 'Aucune facture saisie à la main ne ressemble à une facture reçue.',
+      avertissement: AVERTISSEMENT,
+    };
+  }
+  /** 121 : « Non, ce sont deux factures » : le couple n'est plus proposé. */
+  async function refuserMemeFacture({ email, factureSaisieId, factureRecueId, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    if (!UUID.test(String(factureSaisieId ?? '')) || !UUID.test(String(factureRecueId ?? ''))) throw new ErreurAchats(MESSAGE_INTROUVABLE, 'introuvable');
+    await geste(e, voie, reserver, { action: 'refuser_meme_facture', manuelle_id: factureSaisieId, autre_id: factureRecueId }, 'refuser_meme_facture');
+    return { ok: true, factureSaisieId, factureRecueId };
   }
   /**
    * 113 : annuler un rejet (phrase de 3 à 500 caractères). Une facture qui avait son agence choisie la retrouve (même agence, même chantier) si la règle le permet encore ;
@@ -2100,7 +2155,7 @@ export function creerAssistantAchats({
   }
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
-    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

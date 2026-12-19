@@ -8,7 +8,7 @@ export const SENS_NATUREL_FACTURES = Object.freeze({ date: 'desc', fournisseur: 
 export const STATUTS_FACTURES_OUTIL = Object.freeze(['a_valider', 'acceptee', 'refusee']);
 /** Les champs de la réponse d'aujourd'hui (jamais l'analyse brute du PDF, le chemin du fichier ni les alertes figées). */
 export const CHAMPS_FACTURES = Object.freeze(['id', 'fournisseur', 'numero', 'dateFacture', 'montantHt', 'montantTtc', 'statut', 'etatAffiche', 'etatExplication', 'typeDocument', 'chantier',
-  'lecture', 'creeLe', 'dateDecision', 'decidePar', 'test', 'corrigee', 'motifType', 'originalId', 'originalNumero']);
+  'lecture', 'creeLe', 'dateDecision', 'decidePar', 'test', 'corrigee', 'motifType', 'originalId', 'originalNumero', 'saisieALaMain', 'aReclamer']);
 export const EXEMPLE_FACTURES = '{ "date_du": "2026-11-01", "date_au": "2026-11-30", "montant_min": 500, "tri": "montant", "sens": "desc" }';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
