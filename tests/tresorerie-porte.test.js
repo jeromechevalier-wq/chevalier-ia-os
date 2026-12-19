@@ -234,6 +234,7 @@ describe('T-PR3.18 demandes', () => {
       'tresorerie_saisir_solde', 'tresorerie_exporter_excel', 'tresorerie_lire_copie', 'tresorerie_lire_courriel', 'tresorerie_apercu_courriel',
       'tresorerie_lire_doublons', 'tresorerie_relier', 'tresorerie_pas_doublon',
       'tresorerie_lire_historique_global',   // H1 (17/12/2026) : l'écran « Historique »
+      'tresorerie_ajouter_mouvement',   // D2a (19/12/2026) : « Ajouter un décaissement / un encaissement » (nouveau modèle, migration 122)
       'tresorerie_reprise_apercu', 'tresorerie_reprise_lire', 'tresorerie_reprise_appliquer', 'tresorerie_reprise_annuler']);
     assert.ok(Object.isFrozen(ACTIONS_TRESORERIE));
     const { s } = service();

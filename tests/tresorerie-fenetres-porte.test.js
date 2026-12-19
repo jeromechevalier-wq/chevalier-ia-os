@@ -37,6 +37,7 @@ function fausseBase({ ouvert = true, reponses = () => null, erreurConnexion = fa
         if (sql === 'select public.tresorerie_aujourdhui()::text as aujourdhui') return { rows: [{ aujourdhui: '2026-12-15' }] };
         const r = reponses(sql, valeurs);
         if (r) return r;
+        if (/^select e\.id from public\.tresorerie_echeances e where e\.ligne_id/.test(sql)) return { rows: [{ id: U2 }] };   // D2a : l'échéance du mouvement saisi
         return { rows: [{ r: { ok: true, id: U1, avertissements: [] } }] };
       },
       liberer() {},
@@ -92,6 +93,7 @@ const DEMANDES = {
   tresorerie_relier: { ligne_achats_id: U1, ligne_autre_id: U2 },
   tresorerie_pas_doublon: { ligne_a_id: U1, ligne_b_id: U2 },
   tresorerie_saisir_solde: { montant: 125000, date: '2026-12-15' },
+  tresorerie_ajouter_mouvement: { sens: 'sortie', avec_qui: { genre: 'organisation', id: U1 }, montant: 10000, echeance: '2026-12-31' },   // D2a (tests propres : tresorerie-mouvement-porte.test.js)
 };
 
 describe('T-PR4.1 la liste des actions est fermée et chaque action est servie', () => {

@@ -196,7 +196,7 @@ describe('T1.X4 au-delà des bornes', () => {
     assert.match(SQL_RETIREES, /limit 501$/, 'la requête de l\'écran ne change pas');
     assert.match(SQL_HISTORIQUE, /limit 201$/);
     assert.doesNotMatch(SQL_SAUVEGARDE_HISTORIQUE, /\$1/, 'TOUT l\'historique, pas celui d\'une ligne');
-    assert.match(SQL_SAUVEGARDE_HISTORIQUE, /coalesce\(s\.nom, f\.fournisseur\)/);
+    assert.match(SQL_SAUVEGARDE_HISTORIQUE, /coalesce\(s\.nom, f\.fournisseur, fo\.nom, pe\.nom, og\.nom\)/);   // D2a : le nom de la fiche en face (même ordre que la vue de T1)
     assert.match(SQL_SAUVEGARDE_HISTORIQUE, /at time zone 'Europe\/Paris'/);
     assert.doesNotMatch(SQL_SAUVEGARDE_SOCIETES, /where s\.archive_le is null/, 'archivées comprises');
     assert.doesNotMatch(SQL_SAUVEGARDE_REPETITIONS, /where/, 'arrêtées et archivées comprises');

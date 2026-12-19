@@ -178,6 +178,56 @@ try {
     await assert.rejects(A('tresorerie_saisir_solde', { montant: 1.5, date: aujourdhui }), (e) => e.statut === 400);
     await assert.rejects(A('tresorerie_saisir_solde', { montant: 100, date: '31/12/2026' }), (e) => e.statut === 400);
   });
+  // D2a (TM.14d) : les mouvements du NOUVEAU modèle (migration 122) dans la Prévision : les chiffres d'AVANT ne bougent pas d'un centime ; un décaissement de 100 € et un encaissement de 1 000 € du nouveau
+  // modèle déplacent le solde de EXACTEMENT −100 € et +1 000 €, à la bonne semaine. Aucun fichier de la Prévision n'est touché : les vues de T1 font tout.
+  await verifier('TM.14d Prévision : un décaissement de 100 € et un encaissement de 1 000 € du nouveau modèle déplacent le solde d\'exactement −100 € et +1 000 €, à la bonne semaine ; les lignes d\'avant restent identiques au centime', async () => {
+    const adminFiche = async (sql, valeurs = []) => {
+      const c = await admin.connect();
+      try {
+        await c.query('begin');
+        await c.query("select set_config('app.espace_id', 'esp-a', true), set_config('app.utilisateur', 'semeur@exemple.test', true), set_config('app.par_ou', 'ecran', true)");
+        const r = await c.query(sql, valeurs);
+        await c.query('commit');
+        return r;
+      } catch (e) { await c.query('rollback').catch(() => {}); throw e; } finally { c.release(); }
+    };
+    await adminFiche('select public.crmsql_poser_etiquettes_protegees()');
+    const etiq = async (code) => (await adminFiche("select id from public.crmsql_etiquettes where code = $1 and espace_id = 'esp-a'", [code])).rows[0].id;
+    const avant = await A('tresorerie_lire_prevision', {});
+    const semaineDe = (p, e, cle) => p.semaines.find((w) => w[cle].includes(e));
+    const quand = jourPlus(14);
+    const dec = await A('tresorerie_ajouter_mouvement', { sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche A', etiquette_id: await etiq('tiers') }, montant: 10000, echeance: quand });
+    const apresDec = await A('tresorerie_lire_prevision', {});
+    const wDec = semaineDe(apresDec, dec.echeance_id, 'a_payer_ids');
+    assert.ok(wDec, 'le décaissement est dans une semaine « à payer »');
+    for (const w of apresDec.semaines) {
+      const a = avant.semaines.find((x) => x.rang === w.rang);
+      assert.equal(w.a_recevoir, a.a_recevoir, `semaine ${w.rang} : rien à recevoir de plus`);
+      assert.equal(w.a_payer, a.a_payer + (w.rang === wDec.rang ? 10000 : 0), `semaine ${w.rang} : à payer`);
+      assert.equal(w.solde_fin, a.solde_fin - (w.rang >= wDec.rang ? 10000 : 0), `semaine ${w.rang} : solde de fin (−100 € à partir de la semaine du décaissement)`);
+    }
+    assert.equal(apresDec.solde_calcule, avant.solde_calcule, 'le solde d\'aujourd\'hui ne bouge pas : le mouvement est à venir');
+    const enc = await A('tresorerie_ajouter_mouvement', { sens: 'entree', nouvelle_fiche: { genre: 'personne', nom: 'Fiche B', etiquette_id: await etiq('client') }, montant: 100000, echeance: quand });
+    const apresEnc = await A('tresorerie_lire_prevision', {});
+    const wEnc = semaineDe(apresEnc, enc.echeance_id, 'a_recevoir_ids');
+    assert.ok(wEnc, 'l\'encaissement est dans une semaine « à recevoir »');
+    for (const w of apresEnc.semaines) {
+      const a = apresDec.semaines.find((x) => x.rang === w.rang);
+      assert.equal(w.a_payer, a.a_payer);
+      assert.equal(w.a_recevoir, a.a_recevoir + (w.rang === wEnc.rang ? 100000 : 0), `semaine ${w.rang} : à recevoir`);
+      assert.equal(w.solde_fin, a.solde_fin + (w.rang >= wEnc.rang ? 100000 : 0), `semaine ${w.rang} : solde de fin (+1 000 €)`);
+    }
+    assert.equal(wDec.rang, wEnc.rang, 'même date : même semaine');
+    // les lignes d'AVANT : identiques au centime (même forme, mêmes montants, mêmes semaines)
+    for (const [id, l] of Object.entries(avant.lignes)) assert.deepEqual(apresEnc.lignes[id], l, `ligne d'avant ${id}`);
+    // les deux lignes neuves : nom, sens, signe justes dans la prévision
+    assert.deepEqual([apresEnc.lignes[dec.echeance_id].montant, apresEnc.lignes[enc.echeance_id].montant], [-10000, 100000]);
+    assert.deepEqual([apresEnc.lignes[dec.echeance_id].nom, apresEnc.lignes[enc.echeance_id].nom], ['Fiche A', 'Fiche B']);
+    // « à payer / à recevoir d'ici la fin du mois » : les deux nouveaux mouvements y entrent seulement si leur date est dans le mois
+    const dansLeMois = quand.slice(0, 7) === aujourdhui.slice(0, 7);
+    assert.equal(apresEnc.a_payer_fin_mois, avant.a_payer_fin_mois + (dansLeMois ? 10000 : 0));
+    assert.equal(apresEnc.a_recevoir_fin_mois, avant.a_recevoir_fin_mois + (dansLeMois ? 100000 : 0));
+  });
   await admin.end();
   await pool.end();
 } catch (e) {
