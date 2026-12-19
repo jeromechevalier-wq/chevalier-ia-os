@@ -78,7 +78,7 @@ test('P8.19 Prix et hausses (page à vues) : « Colonnes » cache et déplace le
   expect(await texteDe(phrase(page))).toBe(phraseVoulue);
   await expect(lignes(page)).toHaveCount(nombre);
   expect(await entetes(page)).toEqual(choisies);
-  expect(await page.evaluate(() => location.hash)).toBe('#/tableauachats/tableau/hausses/tous'); // l'adresse de la vue fournie de départ (adresse canonique : « dev/ » est remplacé, interrupteur allumé)
+  expect(await page.evaluate(() => location.hash)).toBe('#/tableauachats/tableau/hausses/tous?tri=ecart_pct&sens=desc&hausses=oui'); // la vue fournie de départ (adresse canonique : « dev/ » est remplacé, interrupteur allumé) ; depuis AM3b, le tri et la pastille sont dans l'adresse
 });
 
 test('P8.20 Prix et hausses, interrupteur éteint : l’ancienne page ne change pas (ni « Colonnes », ni « Vue ▾ », aucun appel aux préférences) ; préférences en panne sur la page à vues = ⓘ et tableau utilisable', async ({ page }) => {

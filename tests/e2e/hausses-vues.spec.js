@@ -112,7 +112,7 @@ test('P9.8 « Vue ▾ » : 5 vues, coche sur la courante, adresse remplacée san
   const avant = await page.evaluate(() => history.length);
   await menu.getByRole('menuitem', { name: 'Tous les prix', exact: true }).click();
   await expect(boutonVue(page)).toContainText('Tous les prix');
-  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/tous');
+  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses/tous?tri=ecart_pct&sens=desc'); // AM3b : le tri gardé est dans l'adresse
   expect(await page.evaluate(() => history.length)).toBe(avant);
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('');
   await expect(prix(page).locator('[data-role="detail-groupe"]')).toHaveCount(0);
@@ -162,7 +162,7 @@ test('P9.10 filtres : « Hausses seulement », « Voir toutes les lignes » ; «
   await versHausses(page);
   await prix(page).locator('[data-filtre="hausses"]').click();
   await expect(phrase(page)).toHaveText(`2 articles fournisseurs dans 1 article interne · ${T_A_TRAITER} + ton filtre : Hausses seulement`, { useInnerText: true });
-  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
+  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses?tri=depense&sens=desc&hausses=oui'); // AM3b : la pastille « Hausses seulement » est dans l'adresse
   await expect(boutonVue(page)).toContainText('À décider');
   await expect(prix(page).locator('[data-filtre="en-discussion"]')).toHaveCount(0);
   await prix(page).locator('[data-role="recherche"]').fill('zzz');
@@ -277,15 +277,15 @@ test('P9.15 adresse des hausses depuis « Tous les prix » : « À décider », 
   await prix(page).locator('[data-role="recherche"]').fill('rond');
   await clicMenu(page, MENU_NEG);
   await allerHausses(page);
-  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
+  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses?tri=ecart_pct&sens=desc'); // AM3b : le tri gardé est dans l'adresse
   await expect(boutonVue(page)).toContainText('À décider');
   await expect(prix(page).locator('[data-role="recherche"]')).toHaveValue('');
   await expect(prix(page).locator('thead th[aria-sort]:not([aria-sort="none"])')).toContainText('Écart');
   expect(await noms(page)).toEqual([]); // le menu = une page : aucun onglet « Prix en hausse »
   await onglet(page, 'dirigeant').click();
-  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
+  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses?tri=ecart_pct&sens=desc'); // AM3b : l'état de la liste (tri gardé) reste dans l'adresse
   await onglet(page, 'prix').click();
-  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses');
+  expect(await hash(page)).toBe('#/tableauachats/tableau/hausses?tri=ecart_pct&sens=desc');
   await capture(page, 'P9.15-menu');
   // 07/12/2026 : l'entrée de menu « Prix en hausse » ouvre la table des articles, plus cet onglet.
   await entree(page, MENU_HAUSSES).click();

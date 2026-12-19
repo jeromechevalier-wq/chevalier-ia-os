@@ -28,7 +28,8 @@ import { lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { boutonVoirCalcul, bulleCalcul, detailAchats, lignesDeuxMontants, lectureDeuxMontants, surcoutNonLu } from '../achatscommun/calcul-surcout-vue.js';
 import { badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
 import { boutonVue, phraseListe } from '../crm/barre-liste.js';
-import { remplacerAdresse } from '../../os/router.js';
+import { remplacerAdresse, segments } from '../../os/router.js';
+import { requeteDeEtat } from './adresse-etat.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { VUES_HAUSSES, VUE_DE_L_ONGLET, vueParId, vueLisible, vueDEtatDeNegociation, etatLigneDeLaVue, idsDeLaVue, phraseHausses, adresseDeVue, filtresAjoutesEnListe, BULLE_VUE_ILLISIBLE, MOTS_EFFACER } from './vues-hausses.js';
 import { etatInitial, etatValide, etatApresChangementDeVue, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
@@ -338,7 +339,30 @@ export function rendrePrix(ctx, donnees, filtres) {
       recherche: etat.recherche, tri: { critere: etat.tri.cle, sens: etat.tri.sens }, page: etat.page, ligneOuverte: etat.choisi ?? null, masques: JSON.parse(JSON.stringify(etat.masques)),
     };
   }
-  function notifierEtat() { if (vues && typeof vues.surEtat === 'function') { try { vues.surEtat(etatCourant()); } catch { /* l'état n'est pas gardé, l'écran marche */ } } }
+  function notifierEtat() { if (vues && typeof vues.surEtat === 'function') { try { vues.surEtat(etatCourant()); } catch { /* l'état n'est pas gardé, l'écran marche */ } } synchroniserAdresse(); }
+  // AM3b : l'état de la liste (vue du chemin, tri, filtres, recherche) dans l'adresse, sans entrée d'historique (même mécanique que les Factures). Écrit seulement quand la liste est dessinée (un lien reçu
+  // garde ses réglages si la lecture échoue) ; la recherche attend 0,4 s après la dernière frappe (ou la sortie du champ, ou Entrée) ; rien n'est écrit par un écran quitté ou par une autre page.
+  const adr = vues?.etatDansAdresse === true && vues.surHausses === true;
+  if (adr && !vues.adr) {
+    vues.adr = { minuterie: null, frappe: false, arrete: false };
+    ctx.surArret?.(() => { vues.adr.arrete = true; if (vues.adr.minuterie !== null) { clearTimeout(vues.adr.minuterie); vues.adr.minuterie = null; } });
+  }
+  function ecrireAdresse() {
+    if (!adr) return;
+    const A = vues.adr;
+    if (A.minuterie !== null) { clearTimeout(A.minuterie); A.minuterie = null; }
+    if (A.arrete || vues.avisIllisible) return; // vue de remplacement (la vue demandée ne peut pas s'afficher) : l'adresse REÇUE reste, comme pour une base en panne
+    const s = segments(); // l'adresse actuelle est-elle encore celle de la liste ? (jamais d'écriture par-dessus une autre page)
+    if (s[0] !== 'tableauachats' || !(s[1] === 'prix-en-hausse' || (s[1] === 'tableau' && s[2] === 'hausses'))) return;
+    remplacerAdresse(adresseVue(etat.vue), { requete: requeteDeEtat(etatCourant()) });
+  }
+  /** Écrit tout de suite une écriture d'adresse en attente (sortie du champ de recherche, Entrée). */
+  function purgerAdresse() { if (adr && vues.adr.minuterie !== null) ecrireAdresse(); }
+  function synchroniserAdresse() {
+    if (!adr) return;
+    const A = vues.adr;
+    if (A.frappe) { A.frappe = false; if (A.minuterie !== null) clearTimeout(A.minuterie); A.minuterie = setTimeout(ecrireAdresse, 400); } else ecrireAdresse();
+  }
   /** Le chiffre de chaque vue dans le menu : les articles de la vue sur la sélection du haut (le même nombre que « N articles » de la phrase sans filtre ajouté) ; « … » tant que les négociations ne sont pas lues ; rien pour « Tous les prix ». */
   const nombreDeVue = (v) => {
     if (v.id === 'tous' || !vueLisible(v, donnees)) return undefined;
@@ -443,7 +467,8 @@ export function rendrePrix(ctx, donnees, filtres) {
   // A87 (relecture Fable 10) : le tableau (six colonnes) prend toute la largeur ; le détail d'une ligne choisie s'ouvre DESSOUS, pleine largeur.
   const corps = h('div', { class: 'ta-prix-corps' }, zoneTable, zoneDetail);
   const champRecherche = h('input', { class: 'ta-fb-recherche ta-prix-recherche', type: 'search', placeholder: 'Recherche : article, référence, fournisseur', 'aria-label': 'Recherche dans les articles', value: etat.recherche, dataset: { role: 'recherche' },
-    oninput: (e) => { etat.recherche = e.target.value; etat.page = 0; agir(false); } });
+    oninput: (e) => { etat.recherche = e.target.value; etat.page = 0; if (adr) vues.adr.frappe = true; agir(false); } });
+  if (adr) { champRecherche.addEventListener('blur', purgerAdresse); champRecherche.addEventListener('keydown', (e) => { if (e.key === 'Enter') purgerAdresse(); }); }
   const fournisseursChoisis = () => (etat.locaux.fournisseur && etat.locaux.fournisseur.type === 'liste' ? etat.locaux.fournisseur.choix : []);
   const baseFiltree = () => { const f = fournisseursChoisis(); return f.length ? evolutionArticles(filtrerLignesPrix(lignes, {}, { fournisseurs: f }), donnees.attributs) : tous; };
   // Relecture Fable 4 : les filtres EFFECTIFS (une pastille dont la lecture a échoué ou n'est pas finie n'agit pas, et ne s'affiche pas comme allumée).

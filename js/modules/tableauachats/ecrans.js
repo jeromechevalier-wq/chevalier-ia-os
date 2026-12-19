@@ -2,7 +2,7 @@
 // index.js (léger) le fait venir par js/os/ecrans-differes.js. Six onglets de graphiques et de tableaux LUS dans la base de l'espace (lecture seule, rien n'est écrit), et « Négociations ».
 // Routes : tableauachats/tableau[/hausses…], tableauachats/negociations[…]. Réglages : une section « Sauvegarde » (export des factures lues ; 043 : et des décisions sur les hausses).
 import { h, vider } from '../../os/ui.js';
-import { naviguer, remplacerAdresse, lien } from '../../os/router.js';
+import { naviguer, remplacerAdresse, lien, requeteCourante } from '../../os/router.js';
 import { rendreEcran } from './ecran.js';
 import { memoireTableau } from './memoire.js';
 import { reglagesExportTableauAchats, fichierSauvegarde, fichierSauvegardeDecisions, fichierSauvegardeResultats, fichierSauvegardeContestations, fichierSauvegardeResultatsContestations } from './export.js';
@@ -16,6 +16,7 @@ import { demanderEvidence, oublierEvidence, poserAvisListe, AVIS_DECISION_INTROU
 import { HAUSSES_A_VUES, adresseDeVue as adresseDeVueHausses, vueDeSegments as vueDeSegmentsHausses, estVueRetiree, AVIS_VUE_RETIREE } from './vues-hausses.js';
 import { etatDepartDuPoste as etatDepartHausses, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
 import { haussesAVues, etatGardeDeTest } from '../achatscommun/hausses-vues-branche.js';
+import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
 function ajouterFeuille() {
@@ -84,21 +85,36 @@ function ouvrirArticleDe(poste) {
   };
 }
 
+/**
+ * AM3b : l'état de départ d'une liste « Prix et hausses » quand l'adresse porte des réglages (tri, filtres, recherche). L'adresse l'emporte : au moins un réglage reconnu = l'état de départ vient ENTIÈREMENT d'elle
+ * (état gardé de l'onglet et conversion de l'ancienne pastille oubliés), sauf si l'état gardé dit la même chose (il garde alors ses courbes masquées, sa page et sa ligne ouverte : Retour retrouve tout).
+ * Rend { etat: null } quand l'adresse ne porte rien de lisible (l'écran suit alors sa règle d'avant). Valeur inconnue : ignorée, avertissement en console.
+ */
+function etatDeLAdresse(requete, vueId, gardeBrute) {
+  const lue = etatDeRequete(requete, vueId);
+  if (lue.ignores.length) console.warn('Adresse de Prix et hausses : réglages ignorés :', lue.ignores.join(', '));
+  if (!lue.reconnus) return { etat: null };
+  const garde = etatDepartHausses(gardeBrute, vueId);
+  return { etat: garde && requeteDeEtat(garde) === requeteDeEtat(lue.etat) ? garde : lue.etat };
+}
+
 /** Menu « Prix en hausse » (décision du 07/12/2026) : la liste des articles au gabarit à vues, les mêmes vues, filtres, colonnes, états et export que « Prix et hausses ». */
 function afficherPrixEnHausse(conteneur, segs, poste) {
   quitter();
   vider(conteneur);
   ajouterFeuille();
   const famille = vueDeSegmentsHausses(segs, true);
-  if (famille.inconnue || segs[0] === famille.vue && adresseListe(famille.vue) === ROUTE_PRIX_EN_HAUSSE) remplacerAdresse(adresseListe(famille.vue));
+  const requete = requeteCourante(); // AM3b : lue AVANT la réécriture d'un alias (sinon elle serait perdue) et reportée dans l'adresse canonique
+  if (famille.inconnue || segs[0] === famille.vue && adresseListe(famille.vue) === ROUTE_PRIX_EN_HAUSSE) remplacerAdresse(adresseListe(famille.vue), { requete });
   const surPremierNombre = (promesse) => {
     nombreDeLEcran = promesse;
     promesse.then(() => { if (nombreDeLEcran === promesse) nombreDeLEcran = null; });
   };
-  const etatDepart = etatDepartHausses(etatSansPastilleDiscussion(poste?.etat ?? null).etat, famille.vue);
+  const dansAdresse = etatDeLAdresse(requete, famille.vue, etatSansPastilleDiscussion(poste?.etat ?? null).etat);
+  const etatDepart = dansAdresse.etat ?? etatDepartHausses(etatSansPastilleDiscussion(poste?.etat ?? null).etat, famille.vue);
   montee = rendreEcran(conteneur, { hausses: true, surPremierNombre, liste: { deplis, ouvrir: ouvrirArticleDe(poste) }, vues: {
     aVues: true, vueId: famille.vue, surHausses: true, adresseDe: adresseListe, avis: avisDeVueInconnue(famille) ?? (segs.length === 0 && estVueRetiree(poste?.etat?.vue) ? AVIS_VUE_RETIREE : null),
-    etatDepart, surEtat: poste ? garderDe(poste) : null,
+    etatDepart, etatDansAdresse: true, surEtat: poste ? garderDe(poste) : null,
   } });
   conteneur.scrollTop = 0;
   return quitter;
@@ -168,18 +184,21 @@ export function afficher(conteneur, segs, ctx = {}) {
   } else {
     // B1 : la page à vues reste dans la famille d'adresses où elle a été montée (la clé du poste ne change pas, l'état gardé survit). Sur `hausses…` : la vue de l'adresse ; sur `tableau` : aucune vue d'adresse.
     const famille = surHausses ? vueDeSegmentsHausses(segs.slice(2), aVuesHausses) : null;
-    if (famille && !famille.canonique) remplacerAdresse(adresseDeVueHausses(famille.vue, aVuesHausses)); // alias ou vue inconnue : adresse canonique, sans entrée d'historique
+    const requete = requeteCourante(); // AM3b : lue AVANT la réécriture d'un alias, reportée dans l'adresse canonique
+    if (famille && !famille.canonique) remplacerAdresse(adresseDeVueHausses(famille.vue, aVuesHausses), { requete }); // alias ou vue inconnue : adresse canonique, sans entrée d'historique
     // 06/12/2026 : un état gardé d'avant avec la pastille « En discussion » devient la vue « En discussion » ; l'adresse suit (sinon elle dirait une autre vue, et un rechargement y reviendrait).
     // Crochet de test (émulateurs seulement, hausses-vues-branche.js) : il peut tenir lieu d'état gardé du poste.
     const gardeBrute = etatGardeDeTest() || poste?.etat || null;
     const conversion = etatSansPastilleDiscussion(gardeBrute);
     let vueAdresse = famille ? famille.vue : null;
     // L'adresse gagne (comme avant) : la conversion ne vaut que si l'adresse n'a pas de vue ou dit la même vue que l'état gardé ; sinon la vue de l'adresse s'applique normalement (etatDepartDuPoste).
-    const convertirIci = conversion.converti && famille && (!famille.vue || famille.vue === gardeBrute?.vue);
-    if (convertirIci) { vueAdresse = 'en-discussion'; remplacerAdresse(adresseDeVueHausses('en-discussion', aVuesHausses)); }
-    const etatDepart = etatDepartHausses(conversion.converti && famille && !convertirIci ? gardeBrute : conversion.etat, vueAdresse);
+    // AM3b : des réglages dans l'adresse l'emportent sur tout (état gardé, conversion de l'ancienne pastille) ; hors de la liste (`tableau` sans `hausses`), l'adresse n'a rien à dire.
+    const dansAdresse = famille ? etatDeLAdresse(requete, famille.vue, conversion.etat) : { etat: null };
+    const convertirIci = !dansAdresse.etat && conversion.converti && famille && (!famille.vue || famille.vue === gardeBrute?.vue);
+    if (convertirIci) { vueAdresse = 'en-discussion'; remplacerAdresse(adresseDeVueHausses('en-discussion', aVuesHausses), { requete }); }
+    const etatDepart = dansAdresse.etat ?? etatDepartHausses(conversion.converti && famille && !convertirIci ? gardeBrute : conversion.etat, vueAdresse);
     montee = rendreEcran(conteneur, { hausses: surHausses, surPremierNombre, vues: {
-      aVues: aVuesHausses, vueId: vueAdresse ?? (etatDepart?.vue ?? null), surHausses, avis: conversion.converti && (!famille || convertirIci) ? AVIS_DISCUSSION_EN_VUE : avisDeVueInconnue(famille) ?? (famille && segs.slice(2).length === 0 && estVueRetiree(gardeBrute?.vue) ? AVIS_VUE_RETIREE : null), etatDepart, surEtat: poste ? garderDe(poste) : null,
+      aVues: aVuesHausses, vueId: vueAdresse ?? (etatDepart?.vue ?? null), surHausses, avis: !dansAdresse.etat && conversion.converti && (!famille || convertirIci) ? AVIS_DISCUSSION_EN_VUE : avisDeVueInconnue(famille) ?? (famille && segs.slice(2).length === 0 && estVueRetiree(gardeBrute?.vue) ? AVIS_VUE_RETIREE : null), etatDepart, etatDansAdresse: Boolean(famille), surEtat: poste ? garderDe(poste) : null,
     } });
   }
   conteneur.scrollTop = 0;
