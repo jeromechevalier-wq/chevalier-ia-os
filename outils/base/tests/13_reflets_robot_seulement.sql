@@ -30,8 +30,10 @@ begin
   -- … mais n'en écrit aucun.
   for r in select nom_table from pg_temp.registre() where nature = 'reflet' loop
     if r.nom_table = 'factures_scans' then
+      -- 128 (A1b) : la porte a AUSSI le droit d'écrire la colonne facture_id (le « Oui, c'est la même facture » rattache le scan à la saisie) ; seul le cadenas (marque posée par
+      -- la fonction du « Oui ») laisse passer cette forme de scan : voir outils/base/tests/128_meme_facture_oui.sql (A1b-5).
       -- 057 (Courrier PR 4, D22 = A) : la porte n'écrit qu'UNE chose dans ce reflet : l'AJOUT d'un scan venu de Courrier (« courriel:courrier »), jamais une modification.
-      if not has_column_privilege('porte', 'public.factures_scans', 'source_nom', 'INSERT') or has_column_privilege('porte', 'public.factures_scans', 'facture_id', 'INSERT') or has_table_privilege('porte', 'public.factures_scans', 'UPDATE')
+      if not has_column_privilege('porte', 'public.factures_scans', 'source_nom', 'INSERT') or has_table_privilege('porte', 'public.factures_scans', 'UPDATE')
          or has_table_privilege('porte', 'public.factures_scans', 'DELETE') then
         raise exception 'La porte doit avoir l''ajout seul sur factures_scans (057)';
       end if;
