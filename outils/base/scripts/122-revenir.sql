@@ -1,9 +1,11 @@
 -- 122 : RETOUR ARRIÈRE. Remet MOT POUR MOT la vue tresorerie_v_echeances de 082 et retire le droit de la fonction tresorerie_ajouter_mouvement au rôle porte (plus aucun appel).
--- Ce n'est PAS une migration (joué par le test 122 et par tester-tresorerie-rejeu.mjs).
+-- Ce n'est PAS une migration (joué seulement par tester-tresorerie-rejeu.mjs, lancé à la main).
 -- ATTENTION : si des mouvements du nouveau modèle existent, la vue d'avant les lit « fournisseur », sans nom, en famille « normal » (elle ne connaît ni la colonne « sens », ni les
 -- fiches) : à ne jouer que si personne n'en a écrit (aucune porte du serveur n'en écrit avant T2). Ce script ne refuse pas de s'exécuter.
 -- GARDÉ exprès : les quatre colonnes (personne_id, sens, fournisseur_id, organisation_id), toutes les lignes (rien n'est effacé), les règles neuves, les index, la fonction elle-même.
 -- Il NE repose PAS la règle « société OU facture » : elle ne se reposerait de toute façon qu'en l'absence de la colonne personne_id, qui reste (reprise R7 de 082).
+-- Ne JAMAIS jouer scripts/120-revenir.sql sans avoir joué AVANT scripts/122-revenir.sql : la vue des échéances lit les cinq tables crmsql_ avec les droits de porte ; sans eux, toute la trésorerie est illisible.
+-- Après ce script, ne rejouer NI 007, NI 083, NI 085 seuls : ils redonneraient à porte le droit d'exécuter la fonction neuve. Restent aussi (« GARDÉ ») : le commentaire de table, l'explication du registre et la phrase du mode d'emploi « À SUPPRIMER pour les mouvements » sur tresorerie_societes.
 -- Pour réinstaller : migrations/122_tresorerie_modele_neuf.sql (elle refait la vue et remet le droit).
 -- Utilisation : compte propriétaire des tables, psql -X -v ON_ERROR_STOP=1, depuis outils/base, en une transaction (set local lock_timeout = '5s'). Rejouable.
 

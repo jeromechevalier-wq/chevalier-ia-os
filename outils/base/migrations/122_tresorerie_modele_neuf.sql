@@ -23,6 +23,8 @@
 -- montant_invalide, date_obligatoire. Posés par les règles : tresorerie_par_fonction (écriture hors des fonctions).
 --
 -- À NE PAS FAIRE : retirer, renommer ou changer le corps de tresorerie_reprise_nom (087) ou de tresorerie_nom_simple (082) : trois index du répertoire cœur (120) en dépendent.
+-- Ne JAMAIS jouer scripts/120-revenir.sql sans avoir joué AVANT scripts/122-revenir.sql : la vue des échéances lit les cinq tables crmsql_ avec les droits de porte ; sans eux, toute la trésorerie est illisible.
+-- Pour T2 et T3 : ne pas recopier le bloc « update mode_emploi_objets … like 'tresorerie\_%' » d'ici (il effacerait la phrase « À SUPPRIMER » des sociétés) ; la fiche cherchée n'est pas verrouillée (for share) : une fiche archivée entre le contrôle et l'écriture reste possible, sans risque d'intégrité (le service de T2 peut tenir le verrou).
 -- La reprise du classeur (087) et « relier » (101) joignent encore la société en jointure interne : un mouvement du nouveau modèle leur est INVISIBLE (jamais d'erreur).
 -- Le serveur lit encore l'ancien modèle : tant que T2 n'est pas livrée, personne n'écrit de mouvement du nouveau modèle.
 -- REJEU : rejouable (add column if not exists, contraintes retirées puis reposées, create or replace). Après un rejeu de 082 : rejouer 083 et la suite jusqu'à la 122 (082 refait l'ancienne
