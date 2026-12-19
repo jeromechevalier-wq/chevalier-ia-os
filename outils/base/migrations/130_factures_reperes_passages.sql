@@ -204,11 +204,12 @@ begin
     raise exception 'Seul un essai s''annule' using errcode = 'P0001', detail = 'lot_pas_essai';
   end if;
   perform pg_advisory_xact_lock(hashtextextended('factures_reperes_lot:' || p_lot::text, 0));
+  -- D'abord les passages (cette mise à jour ATTEND le verrou d'une écriture finale en cours : si elle écrit des repères, ses identifiants sont alors visibles), ensuite seulement les repères.
+  update public.factures_reperes_passages set issue = 'annule', annule_le = now() where lot = p_lot and issue <> 'annule';
+  get diagnostics v_annules = row_count;
   update public.factures_reperes r set archive_le = now(), archive_par = public.utilisateur_courant()
    where r.archive_le is null and r.id in (select unnest(p.reperes_ids) from public.factures_reperes_passages p where p.lot = p_lot);
   get diagnostics v_archives = row_count;
-  update public.factures_reperes_passages set issue = 'annule', annule_le = now() where lot = p_lot and issue <> 'annule';
-  get diagnostics v_annules = row_count;
   return jsonb_build_object('ok', true, 'archives', v_archives, 'annules', v_annules);
 end $$;
 

@@ -136,6 +136,8 @@ export async function lireCadresParIA({ client, octets, lignes, nbPages, nomFich
   });
   const appel = coutDeLAppel(rep);
   if (rep?.tronquee === true) return { cadres: [], appel, tronquee: true };
-  const json = jsonDeReponse(rep?.texte);
-  return { cadres: json ? validerCadres({ json, envoyees, nbPages }) : [], appel, tronquee: false };
+  // Le coût est déjà connu : une réponse illisible ou une validation qui échoue ne le fait jamais perdre (aucun cadre, le coût est noté).
+  let cadres = [];
+  try { const json = jsonDeReponse(rep?.texte); cadres = json ? validerCadres({ json, envoyees, nbPages }) : []; } catch { cadres = []; }
+  return { cadres, appel, tronquee: false };
 }
