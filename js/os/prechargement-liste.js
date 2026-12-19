@@ -215,6 +215,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/preferences-listes.js',
     'js/modules/achatscommun/qui-quand.js',
     'js/modules/achatscommun/reglage-lecture.js',
+    'js/modules/achatscommun/reglage-outils-reperes-logique.js',
+    'js/modules/achatscommun/reglage-outils-reperes.js',
     'js/modules/achatscommun/sauvegarde-logique.js',
     'js/modules/achatscommun/sauvegarde.js',
     'js/modules/achatscommun/statuts-fournisseurs.js',
