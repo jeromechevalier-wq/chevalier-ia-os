@@ -196,7 +196,7 @@ try {
     const avant = await A('tresorerie_lire_prevision', {});
     const semaineDe = (p, e, cle) => p.semaines.find((w) => w[cle].includes(e));
     const quand = jourPlus(14);
-    const dec = await A('tresorerie_ajouter_mouvement', { sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche A', etiquette_id: await etiq('tiers') }, montant: 10000, echeance: quand });
+    const dec = await A('tresorerie_ajouter_mouvement', { sens: 'sortie', nouvelle_fiche: { nom: 'Fiche A', etiquette_id: await etiq('organisme') }, montant: 10000, echeance: quand });
     const apresDec = await A('tresorerie_lire_prevision', {});
     const wDec = semaineDe(apresDec, dec.echeance_id, 'a_payer_ids');
     assert.ok(wDec, 'le décaissement est dans une semaine « à payer »');
@@ -207,7 +207,7 @@ try {
       assert.equal(w.solde_fin, a.solde_fin - (w.rang >= wDec.rang ? 10000 : 0), `semaine ${w.rang} : solde de fin (−100 € à partir de la semaine du décaissement)`);
     }
     assert.equal(apresDec.solde_calcule, avant.solde_calcule, 'le solde d\'aujourd\'hui ne bouge pas : le mouvement est à venir');
-    const enc = await A('tresorerie_ajouter_mouvement', { sens: 'entree', nouvelle_fiche: { genre: 'personne', nom: 'Fiche B', etiquette_id: await etiq('client') }, montant: 100000, echeance: quand });
+    const enc = await A('tresorerie_ajouter_mouvement', { sens: 'entree', nouvelle_fiche: { nom: 'Fiche B', etiquette_id: await etiq('client_particulier') }, montant: 100000, echeance: quand });
     const apresEnc = await A('tresorerie_lire_prevision', {});
     const wEnc = semaineDe(apresEnc, enc.echeance_id, 'a_recevoir_ids');
     assert.ok(wEnc, 'l\'encaissement est dans une semaine « à recevoir »');

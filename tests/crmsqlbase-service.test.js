@@ -6,8 +6,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  creerCrmsqlBase, ErreurCrmsqlBase, ACTIONS_CRMSQL, ACTIONS_ASSISTANT_CRMSQL, ACTIONS_CRMSQL_A_BLANC, CODES_ETIQUETTES_PROTEGEES, REFUS_CRMSQL, traduireRefusCrmsql, controlerDemande,
-  SQL_COMPTER_PROTEGEES, SQL_POSER_PROTEGEES, SQL_ETIQUETTES, SQL_FICHE, SQL_ETIQUETTES_FICHES, SQL_ECRITURE, SQL_CHERCHER_FICHES, SQL_FICHE_EXISTANTE, SQL_FOURNISSEURS_PRESENTS,
+  creerCrmsqlBase, ErreurCrmsqlBase, ACTIONS_CRMSQL, ACTIONS_ASSISTANT_CRMSQL, ACTIONS_CRMSQL_A_BLANC, CODES_ETIQUETTES_PROTEGEES, GENRE_DU_TYPE, REFUS_CRMSQL, traduireRefusCrmsql, controlerDemande,
+  SQL_COMPTER_PROTEGEES, SQL_POSER_PROTEGEES, SQL_ETIQUETTES, SQL_FICHE, SQL_ETIQUETTES_FICHES, SQL_ECRITURE, SQL_CHERCHER_FICHES, SQL_FICHE_EXISTANTE, SQL_FOURNISSEURS_PRESENTS, SQL_CHOIX_FOURNISSEURS,
   SQL_CHOIX_ORGANISATIONS, SQL_CHOIX_PERSONNES, MESSAGE_ACCES_REFUSE, MESSAGE_PAS_INSTALLE,
 } from '../functions/src/base/crmsql-base.js';
 import { validerConfiguration, ConfigurationAbsente } from '../functions/src/base/porte-base.js';
@@ -149,6 +149,7 @@ describe('C2.3 la traduction des refus de la base', () => {
     const base = fausseBase((sql) => {
       if (sql === SQL_ECRITURE.creer_organisation) { ecritures += 1; return p0001('doublon_nom', uuid(9)); }
       if (sql === SQL_FICHE_EXISTANTE.organisation) return { rows: [existante] };
+      if (sql === SQL_FICHE_EXISTANTE.personne) return { rows: [] };
       return undefined;
     });
     const sv = service({ base });
@@ -161,7 +162,7 @@ describe('C2.3 la traduction des refus de la base', () => {
     const e2 = await service({ base: base2 }).ecran({ action: 'creer_organisation', nom: 'Société A' }).catch((x) => x);
     assert.equal(e2.code, 'doublon_nom');
     assert.deepEqual(e2.details, { fiche_existante: null });
-    const base3 = fausseBase((sql) => (sql === SQL_ECRITURE.creer_organisation ? p0001('siren_en_double', uuid(9)) : (sql === SQL_FICHE_EXISTANTE.organisation ? { rows: [] } : undefined)));
+    const base3 = fausseBase((sql) => (sql === SQL_ECRITURE.creer_organisation ? p0001('siren_en_double', uuid(9)) : ((sql === SQL_FICHE_EXISTANTE.organisation || sql === SQL_FICHE_EXISTANTE.personne) ? { rows: [] } : undefined)));
     const e3 = await service({ base: base3 }).ecran({ action: 'creer_organisation', nom: 'Société A', siren: '552100554' }).catch((x) => x);
     assert.deepEqual([e3.code, e3.details], ['siren_en_double', { fiche_existante: null }]);
   });
@@ -188,18 +189,18 @@ describe('C2.3 la traduction des refus de la base', () => {
 describe('C2.4 espace neuf et lectures', () => {
   const lecteur = (protegees) => fausseBase((sql) => {
     if (sql === SQL_COMPTER_PROTEGEES) return { rows: [{ n: protegees }] };
-    if (sql === SQL_POSER_PROTEGEES) return { rows: [{ n: 6 }] };
+    if (sql === SQL_POSER_PROTEGEES) return { rows: [{ n: 5 }] };
     if (sql === SQL_ETIQUETTES) return { rows: ETIQ };
     if (sql === SQL_FOURNISSEURS_PRESENTS) return { rows: [{ present: false }] };
     if (sql === SQL_CHOIX_ORGANISATIONS || sql === SQL_CHOIX_PERSONNES) return { rows: [] };
     if (sql === SQL_CHERCHER_FICHES) return { rows: [] };
     return undefined;
   });
-  test('6 étiquettes déjà posées : une seule transaction de lecture, aucune écriture', async () => {
-    const base = lecteur(6);
+  test('5 types déjà posés : une seule transaction de lecture, aucune écriture', async () => {
+    const base = lecteur(5);
     const r = await service({ base }).ecran({ action: 'choix_avec_qui' });
     assert.equal(r.ok, true);
-    assert.equal(r.etiquettes.length, 6);
+    assert.equal(r.etiquettes.length, 5);
     assert.deepEqual(r.fournisseurs, []);
     assert.equal(base.ecritures().length, 0);
     assert.equal(base.sqls().filter((s) => /^begin/i.test(s)).length, 1);
@@ -207,7 +208,7 @@ describe('C2.4 espace neuf et lectures', () => {
   test('espace neuf : l\'action entière est rejouée dans UNE transaction d\'écriture qui pose les étiquettes d\'abord', async () => {
     const base = lecteur(0);
     const r = await service({ base }).ecran({ action: 'chercher_fiches' });
-    assert.equal(r.etiquettes.length, 6);
+    assert.equal(r.etiquettes.length, 5);
     assert.equal(base.sqls().filter((s) => s === SQL_POSER_PROTEGEES).length, 1);
     assert.equal(base.sqls().filter((s) => /^begin/i.test(s)).length, 2);
     assert.ok(base.sqls().indexOf(SQL_POSER_PROTEGEES) < base.sqls().lastIndexOf(SQL_ETIQUETTES));
@@ -230,7 +231,8 @@ describe('C2.4 espace neuf et lectures', () => {
     const { fiche } = await service({ base }).ecran({ action: 'lire_fiche', genre: 'personne', id: uuid(1) });
     assert.equal(fiche.modifie_le, T0);
     assert.deepEqual(fiche.organisation, { id: uuid(2), nom: 'Société A', archivee: false });
-    assert.deepEqual(fiche.etiquettes.map((e) => e.code), ['client']);
+    assert.deepEqual(fiche.etiquettes.map((e) => e.code), ['client_particulier']);
+    assert.equal(fiche.type.code, 'client_particulier');
     assert.equal(fiche.siren, null);
     assert.equal(fiche.utilisations, null);
     assert.ok(fiche.utilisations_raison);
@@ -242,8 +244,56 @@ describe('C2.4 espace neuf et lectures', () => {
       return undefined;
     });
     const maj = await service({ base: base2 }).ecran({ action: 'lire_fiche', genre: 'personne', id: hex.toUpperCase() });
-    assert.deepEqual(maj.fiche.etiquettes.map((e) => e.code), ['client']);
+    assert.deepEqual(maj.fiche.etiquettes.map((e) => e.code), ['client_particulier']);
     assert.equal(maj.fiche.id, hex);
+  });
+});
+
+describe('C2.7 les cinq types de fiche (D2c, migration 129)', () => {
+  test('TD.12 les cinq codes, le genre déduit du type (une seule table), jamais « Autre » ni les anciennes étiquettes', () => {
+    assert.deepEqual([...CODES_ETIQUETTES_PROTEGEES].sort(), ['client_entreprise', 'client_particulier', 'fournisseur', 'organisme', 'salarie']);
+    assert.deepEqual(GENRE_DU_TYPE, { client_particulier: 'personne', salarie: 'personne', client_entreprise: 'organisation', fournisseur: 'organisation', organisme: 'organisation' });
+    for (const ancien of ['client', 'prospect', 'tiers', 'cotisations', 'tva']) assert.ok(!CODES_ETIQUETTES_PROTEGEES.includes(ancien), ancien);
+    assert.throws(() => controlerDemande('choix_avec_qui', { action: 'choix_avec_qui', etiquette_code: 'tiers' }), (e) => e.code === 'demande_invalide');
+    assert.equal(controlerDemande('choix_avec_qui', { action: 'choix_avec_qui', etiquette_code: 'organisme' }).etiquette_code, 'organisme');
+  });
+  test('TD.12 une fiche porte UN type : une liste de deux étiquettes est une demande invalide avant toute connexion ; la liste vide passe (la base dit type_obligatoire)', () => {
+    assert.throws(() => controlerDemande('creer_organisation', { action: 'creer_organisation', nom: 'A', etiquettes: [uuid(5), uuid(6)] }), (e) => e.code === 'demande_invalide');
+    assert.throws(() => controlerDemande('poser_etiquettes', { action: 'poser_etiquettes', genre: 'personne', id: uuid(1), etiquettes: [uuid(5), uuid(6)] }), (e) => e.code === 'demande_invalide');
+    assert.deepEqual(controlerDemande('creer_personne', { action: 'creer_personne', nom: 'A' }).etiquettes, []);
+  });
+  test('TD.12 les trois refus du type ont leur phrase ; le doublon de nom ne parle plus de « même type »', () => {
+    for (const code of ['type_obligatoire', 'type_unique', 'type_incoherent']) {
+      const t = traduireRefusCrmsql(p0001(code, null));
+      assert.equal(t.code, code);
+      assert.ok(t.message.length > 5);
+    }
+    assert.equal(REFUS_CRMSQL.type_obligatoire.message, 'Choisis le type de la fiche.');
+    assert.doesNotMatch(REFUS_CRMSQL.doublon_nom.message, /même type/);
+  });
+  test('TD.12 chaque ligne du choix porte son type ; un filtre sur un autre type que « fournisseur » ne lit pas les fournisseurs des Achats', async () => {
+    const orgs = [{ id: uuid(1), nom: 'Société A', siren: null }];
+    const fabrique = () => fausseBase((sql) => {
+      if (sql === SQL_COMPTER_PROTEGEES) return { rows: [{ n: 5 }] };
+      if (sql === SQL_ETIQUETTES) return { rows: ETIQ };
+      if (sql === SQL_FOURNISSEURS_PRESENTS) return { rows: [{ present: true }] };
+      if (sql === SQL_CHOIX_FOURNISSEURS) return { rows: [{ id: uuid(7), nom: 'Fournisseur A', nom_court: null, siren: null }] };
+      if (sql === SQL_CHOIX_ORGANISATIONS) return { rows: orgs };
+      if (sql === SQL_CHOIX_PERSONNES) return { rows: [] };
+      if (sql === SQL_ETIQUETTES_FICHES.organisation) return { rows: [{ fiche_id: uuid(1), ...ETIQ.find((e) => e.code === 'organisme') }] };
+      return undefined;
+    });
+    const b1 = fabrique();
+    const r1 = await service({ base: b1 }).ecran({ action: 'choix_avec_qui', etiquette_code: 'organisme' });
+    assert.equal(r1.organisations[0].type.code, 'organisme');
+    assert.deepEqual(r1.fournisseurs, []);
+    assert.equal(b1.sqls().includes(SQL_CHOIX_FOURNISSEURS), false);
+    const b2 = fabrique();
+    const r2 = await service({ base: b2 }).ecran({ action: 'choix_avec_qui' });
+    assert.equal(r2.fournisseurs.length, 1);
+    const b3 = fabrique();
+    await service({ base: b3 }).ecran({ action: 'choix_avec_qui', etiquette_code: 'fournisseur' });
+    assert.equal(b3.sqls().includes(SQL_CHOIX_FOURNISSEURS), true);
   });
 });
 
@@ -290,13 +340,14 @@ describe('C2.6 lecture du code', () => {
     }
     assert.match(source, /const ESPACE = [^;]*espace_obligatoire\(\)/);
   });
-  test('les refus de la migration 120 (en-tête « Refus ») sont exactement ceux de la carte du service', () => {
+  test('les refus des migrations 120 et 129 (en-têtes « Refus ») sont exactement ceux de la carte du service', () => {
     const sql = readFileSync(new URL('../outils/base/migrations/120_crmsql.sql', import.meta.url), 'utf8');
-    const entete = sql.slice(sql.indexOf('-- Refus :'), sql.indexOf('Le « hint »'));
+    const sql129 = readFileSync(new URL('../outils/base/migrations/129_types_de_fiche.sql', import.meta.url), 'utf8');
+    const entete = sql.slice(sql.indexOf('-- Refus :'), sql.indexOf('Le « hint »')) + sql129.slice(sql129.indexOf('-- Refus ajoutés'), sql129.indexOf('doublon_nom garde'));
     const noms = [...entete.matchAll(/\b([a-z]+(?:_[a-z]+)+)\b/g)].map((m) => m[1]).filter((n) => !['errcode_p0001', 'le_service'].includes(n));
     const dansEntete = new Set(noms.filter((n) => Object.hasOwn(REFUS_CRMSQL, n) || ['fiche_par_bouton', 'etiquette_protegee', 'cle_metier_figee'].includes(n)));
     assert.deepEqual([...dansEntete].sort(), Object.keys(REFUS_CRMSQL).sort(), 'carte du service = refus listés dans la migration (dans les deux sens)');
-    assert.equal(Object.keys(REFUS_CRMSQL).length, 21);
+    assert.equal(Object.keys(REFUS_CRMSQL).length, 24);
   });
   test('le journal de la fonction appelable n\'a qu\'une liste blanche de champs ; aucune clé de configuration de module', () => {
     assert.match(appel, /CHAMPS_JOURNAL = \['action', 'statut', 'code', 'dureeMs'\]/);

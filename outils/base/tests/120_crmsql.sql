@@ -49,7 +49,8 @@ begin
       execute format('select count(*)::int from public.%I where espace_id = %L', v_t, v_e) into v_n;
       v_s := v_s || v_n || '/';
     end loop;
-    select count(*)::int into v_n from public.journal_modifications where espace_id = v_e and table_nom like 'crmsql\_%';
+    select count(*)::int into v_n from public.journal_modifications where espace_id = v_e and table_nom like 'crmsql\_%'
+                                                                           and table_nom <> 'crmsql_etiquettes';   -- (depuis la 129, rejouer 120 puis 129 repose puis retire les cinq anciennes étiquettes : le journal des étiquettes n'est pas comparé ; leurs lignes, elles, le sont)
     v_s := v_s || v_n || ';';
   end loop;
   perform set_config('app.espace_id', '', true);
@@ -77,10 +78,10 @@ begin
     perform pg_temp.doit_echouer(v_upd, p_detail);
     perform set_config('app.crmsql_porte', '', true);
   end loop;
-  perform pg_temp.doit_echouer('select public.crmsql_creer_organisation(''Société robot'', null, null, null, null, null, null, null, null, ''{}''::uuid[], false, ''n8n'')', p_detail);
+  perform pg_temp.doit_echouer('select public.crmsql_creer_organisation(''Société robot'', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, ''n8n'')', p_detail);
   perform set_config('app.crmsql_porte', '1', true);
-  perform pg_temp.doit_echouer('select public.crmsql_creer_organisation(''Société robot'', null, null, null, null, null, null, null, null, ''{}''::uuid[], false, ''n8n'')', p_detail);
-  perform pg_temp.doit_echouer('select public.crmsql_creer_personne(''Personne robot'', null, null, null, null, null, null, null, ''{}''::uuid[], false, ''n8n'')', p_detail);
+  perform pg_temp.doit_echouer('select public.crmsql_creer_organisation(''Société robot'', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, ''n8n'')', p_detail);
+  perform pg_temp.doit_echouer('select public.crmsql_creer_personne(''Personne robot'', null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_particulier'')], false, ''n8n'')', p_detail);
   perform set_config('app.crmsql_porte', '', true);
   reset role;
 end $$;
@@ -132,7 +133,7 @@ begin
                        'organisation_id:uuid:true,etiquette_id:uuid:true,actif:boolean:true', 'C1-1 colonnes des liens des organisations');
   -- Aucun SECURITY DEFINER dans les fonctions du répertoire.
   perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'crmsql\_%' and p.prosecdef), 0, 'C1-1 aucune fonction « security definer »');
-  perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'crmsql\_%'), 19, 'C1-1 les 19 fonctions du répertoire');
+  perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'crmsql\_%'), 20, 'C1-1 les 20 fonctions du répertoire');
   -- Les clés étrangères passent par (espace_id, ...).
   perform pg_temp.egal((select count(*)::int from pg_constraint k where k.contype = 'f' and k.conrelid in (select ('public.' || x)::regclass from unnest(pg_temp.tables120()) x)
                            and (select array_agg(a.attname::text order by a.attname) from pg_attribute a where a.attrelid = k.conrelid and a.attnum = any (k.conkey)) @> array['espace_id']), 5,
@@ -156,24 +157,25 @@ begin
   -- Avant la première création, l'espace n'a aucune étiquette (« à la première utilisation »).
   perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes), 0, 'C1-4 avant tout geste, l''espace n''a aucune étiquette');
   v_n := (select count(*)::int from public.journal_modifications where table_nom = 'crmsql_organisations');
+  perform public.crmsql_poser_etiquettes_protegees();   -- depuis la 129 un type est obligatoire : les cinq types doivent exister avant la 1re fiche (l'écran les pose en les listant)
   v_o := public.crmsql_creer_organisation('  Société   A ', ' ' || substr(v_siren, 1, 3) || ' ' || substr(v_siren, 4) || ' ', 'fr 12 345678901', 'contact@exemple.test', '04 00 00 00 01',
-                                          '1 rue des Essais', '04100', 'Ville A', 'Une note', '{}', false, 'personne-a@exemple.test');
-  perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes where code is not null), 6, 'C1-4 la 1re création pose les six étiquettes protégées');
+                                          '1 rue des Essais', '04100', 'Ville A', 'Une note', array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes where code is not null), 5, 'C1-4 la 1re création pose les cinq types protégés');
   perform pg_temp.egal((select string_agg(code || ':' || nom, ',' order by code) from public.crmsql_etiquettes where code is not null),
-                       'client:Client,cotisations:Cotisations,prospect:Prospect,salarie:Salarié,tiers:Tiers,tva:TVA', 'C1-4 les noms et les codes attendus');
-  perform pg_temp.egal((select string_agg(couleur, ',' order by code) from public.crmsql_etiquettes where code is not null), '#b98ee0,#8a9bb4,#fd6455,#ecbc06,#3fbf7f,#e3cdee', 'C1-4 les couleurs de la palette, dans l''ordre');
+                       'client_entreprise:Client entreprise,client_particulier:Client particulier,fournisseur:Fournisseur,organisme:Organisme,salarie:Salarié', 'C1-4 les noms et les codes attendus');
+  perform pg_temp.egal((select string_agg(couleur, ',' order by code) from public.crmsql_etiquettes where code is not null), '#8a9bb4,#3fbf7f,#fd6455,#b98ee0,#ecbc06', 'C1-4 les couleurs de la palette, dans l''ordre');
   perform pg_temp.egal((select nom || '|' || siren || '|' || numero_tva || '|' || email || '|' || espace_id || '|' || cree_par || '|' || par_ou from public.crmsql_organisations where id = v_o),
                        'Société A|' || v_siren || '|FR12345678901|contact@exemple.test|espace-a|personne-a@exemple.test|ecran', 'C1-2 l''organisation est créée, rangée, avec l''espace, la personne et la voie');
-  select e.id into v_client from public.crmsql_etiquettes e where e.code = 'client';
+  select e.id into v_client from public.crmsql_etiquettes e where e.code = 'client_particulier';
   v_p := public.crmsql_creer_personne('Personne A', v_o, 'personne@exemple.test', null, null, null, null, null, array[v_client], false, 'personne-a@exemple.test');
   perform pg_temp.egal((select p.organisation_id::text || '|' || p.par_ou from public.crmsql_personnes p where p.id = v_p), v_o::text || '|ecran', 'C1-2 la personne est créée, liée à l''organisation');
   perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes l where l.personne_id = v_p and l.etiquette_id = v_client and l.actif), 1, 'C1-2 la personne porte l''étiquette demandée');
   -- Espaces invisibles (insécable, fine insécable, fine, cadratin) : devenus des espaces ; largeur nulle et repère d'ordre des octets : retirés.
-  v_inv := public.crmsql_creer_organisation(chr(160) || 'Société' || chr(8239) || 'Invisible' || chr(8203) || chr(65279) || chr(8195), null, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  v_inv := public.crmsql_creer_organisation(chr(160) || 'Société' || chr(8239) || 'Invisible' || chr(8203) || chr(65279) || chr(8195), null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
   perform pg_temp.egal((select nom from public.crmsql_organisations where id = v_inv), 'Société Invisible', 'C1-2 les espaces invisibles du nom sont retirés ou ramenés à une espace');
   -- Par l'assistant : par_ou = la voie utilisée.
   perform set_config('app.par_ou', 'assistant:claude', false);
-  insert into t120 values ('org_assistant', public.crmsql_creer_organisation('Société Assistant', null, null, null, null, null, null, null, null, array[v_client], false, 'personne-a@exemple.test'));
+  insert into t120 values ('org_assistant', public.crmsql_creer_organisation('Société Assistant', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test'));
   perform pg_temp.egal((select par_ou from public.crmsql_organisations where id = (select id from t120 where cle = 'org_assistant')), 'assistant:claude', 'C1-2 voie assistant:claude');
   perform pg_temp.egal((select par_ou from public.crmsql_organisations_etiquettes where organisation_id = (select id from t120 where cle = 'org_assistant')), 'assistant:claude', 'C1-2 le lien d''étiquette porte la voie');
   perform set_config('app.par_ou', 'ecran', false);
@@ -184,7 +186,7 @@ begin
                            and qui = 'personne-a@exemple.test' and par_ou = 'ecran' and apres ->> 'nom' = 'Société A' and avant is null), 1, 'C1-3 la ligne explicite (qui, voie, après)');
   perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'crmsql_personnes' and enregistrement_id = v_p), 2, 'C1-3 une personne : une ligne automatique + une explicite');
   perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'crmsql_personnes_etiquettes'), 1, 'C1-3 le lien d''étiquette : une ligne automatique');
-  perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'crmsql_etiquettes'), 6, 'C1-3 les six étiquettes : une ligne automatique chacune');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where table_nom = 'crmsql_etiquettes'), 5, 'C1-3 les cinq types : une ligne automatique chacune');
   insert into t120 values ('org', v_o), ('pers', v_p), ('client', v_client);
 end $$;
 -- Les six étiquettes, vues depuis un autre espace : aucune (chaque espace a les siennes).
@@ -196,11 +198,12 @@ begin
   perform pg_temp.egal((select count(*)::int from public.crmsql_organisations), 0, 'C1-8 espace-b ne lit aucune organisation de espace-a');
   perform pg_temp.egal((select count(*)::int from public.crmsql_personnes), 0, 'C1-8 espace-b ne lit aucune personne de espace-a');
   perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes), 0, 'C1-8 espace-b ne lit aucun lien de espace-a');
-  v_o := public.crmsql_creer_organisation('Société B', pg_temp.siren('1200002'), null, null, null, null, null, null, null, '{}', false, 'personne-b@exemple.test');
-  v_p := public.crmsql_creer_personne('Personne B', v_o, null, null, null, null, null, null, '{}', false, 'personne-b@exemple.test');
-  insert into t120 values ('org_b', v_o), ('pers_b', v_p), ('client_b', (select e.id from public.crmsql_etiquettes e where e.code = 'client'));
-  perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes where code is not null), 6, 'C1-4 espace-b a ses propres six étiquettes à sa 1re création');
-  perform pg_temp.egal((select id from public.crmsql_etiquettes where code = 'client') <> (select id from t120 where cle = 'client'), true, 'C1-4 des étiquettes distinctes par espace');
+  perform public.crmsql_poser_etiquettes_protegees();
+  v_o := public.crmsql_creer_organisation('Société B', pg_temp.siren('1200002'), null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-b@exemple.test');
+  v_p := public.crmsql_creer_personne('Personne B', v_o, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_particulier')], false, 'personne-b@exemple.test');
+  insert into t120 values ('org_b', v_o), ('pers_b', v_p), ('client_b', (select e.id from public.crmsql_etiquettes e where e.code = 'client_particulier'));
+  perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes where code is not null), 5, 'C1-4 espace-b a ses propres cinq types à sa 1re création');
+  perform pg_temp.egal((select id from public.crmsql_etiquettes where code = 'client_particulier') <> (select id from t120 where cle = 'client'), true, 'C1-4 des étiquettes distinctes par espace');
 end $$;
 select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 
@@ -214,12 +217,12 @@ begin
   -- La marque posée, une écriture directe vers une ligne d'un autre espace est quand même refusée (clé étrangère par espace).
   perform set_config('app.crmsql_porte', '1', true);
   perform pg_temp.doit_echouer(format('update public.crmsql_personnes set organisation_id = %L where id = %L', v_ob, v_p), 'MESSAGE:crmsql_personnes_organisation_fk');
-  perform pg_temp.doit_echouer(format('insert into public.crmsql_personnes_etiquettes (personne_id, etiquette_id) values (%L, %L)', v_p, v_cb), 'MESSAGE:crmsql_personnes_etiquettes_etiquette_fk');
-  perform pg_temp.doit_echouer(format('insert into public.crmsql_personnes_etiquettes (personne_id, etiquette_id) values (%L, %L)', v_pb, (select id from t120 where cle = 'client')), 'MESSAGE:crmsql_personnes_etiquettes_personne_fk');
-  perform pg_temp.doit_echouer(format('insert into public.crmsql_organisations_etiquettes (organisation_id, etiquette_id) values (%L, %L)', v_ob, (select id from t120 where cle = 'client')), 'MESSAGE:crmsql_organisations_etiquettes_organisation_fk');
+  perform pg_temp.doit_echouer(format('insert into public.crmsql_personnes_etiquettes (personne_id, etiquette_id, actif) values (%L, %L, false)', v_p, v_cb), 'MESSAGE:crmsql_personnes_etiquettes_etiquette_fk');
+  perform pg_temp.doit_echouer(format('insert into public.crmsql_personnes_etiquettes (personne_id, etiquette_id, actif) values (%L, %L, false)', v_pb, (select id from t120 where cle = 'client')), 'MESSAGE:crmsql_personnes_etiquettes_personne_fk');
+  perform pg_temp.doit_echouer(format('insert into public.crmsql_organisations_etiquettes (organisation_id, etiquette_id, actif) values (%L, %L, false)', v_ob, (select id from t120 where cle = 'client')), 'MESSAGE:crmsql_organisations_etiquettes_organisation_fk');
   perform set_config('app.crmsql_porte', '', true);
   -- Les fonctions : introuvable depuis l'autre espace.
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_personne(%L, %L, null, null, null, null, null, null, ''{}'', false, %L)', 'Personne X', v_ob, 'personne-a@exemple.test'), 'organisation_introuvable');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_personne(%L, %L, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_particulier'')], false, %L)', 'Personne X', v_ob, 'personne-a@exemple.test'), 'organisation_introuvable');
   perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, array[%L]::uuid[], false, %L)', 'Société X', v_cb, 'personne-a@exemple.test'), 'etiquette_introuvable');
   perform pg_temp.doit_echouer(format('select public.crmsql_modifier_organisation(%L, ''{"note": "x"}'', null, false, %L)', v_ob, 'personne-a@exemple.test'), 'fiche_introuvable');
   perform pg_temp.doit_echouer(format('select public.crmsql_archiver_personne(%L, %L)', v_pb, 'personne-a@exemple.test'), 'fiche_introuvable');
@@ -233,10 +236,11 @@ select pg_temp.entrer('espace-c', 'personne-c@exemple.test');
 do $$
 begin
   perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes), 0, 'C1-4 espace-c : aucune étiquette avant son premier geste');
-  perform public.crmsql_creer_personne('Personne C', null, null, null, null, null, null, null, '{}', false, 'personne-c@exemple.test');
-  perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes where code is not null), 6, 'C1-4 espace-c : six étiquettes à la première création');
-  perform public.crmsql_creer_personne('Personne C bis', null, null, null, null, null, null, null, '{}', false, 'personne-c@exemple.test');
-  perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes), 6, 'C1-4 espace-c : jamais de doublon d''étiquette');
+  perform public.crmsql_poser_etiquettes_protegees();
+  perform public.crmsql_creer_personne('Personne C', null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_particulier')], false, 'personne-c@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes where code is not null), 5, 'C1-4 espace-c : cinq types à la première création');
+  perform public.crmsql_creer_personne('Personne C bis', null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_particulier')], false, 'personne-c@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes), 5, 'C1-4 espace-c : jamais de doublon d''étiquette');
 end $$;
 select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 
@@ -246,8 +250,8 @@ declare v_t text; v_ins text; v_upd text;
 begin
   foreach v_t in array pg_temp.tables120() loop
     v_ins := case v_t
-      when 'crmsql_personnes_etiquettes' then format('insert into public.crmsql_personnes_etiquettes (personne_id, etiquette_id) values (%L, %L)', (select id from t120 where cle = 'pers'), (select id from public.crmsql_etiquettes where code = 'tva'))
-      when 'crmsql_organisations_etiquettes' then format('insert into public.crmsql_organisations_etiquettes (organisation_id, etiquette_id) values (%L, %L)', (select id from t120 where cle = 'org'), (select id from public.crmsql_etiquettes where code = 'tva'))
+      when 'crmsql_personnes_etiquettes' then format('insert into public.crmsql_personnes_etiquettes (personne_id, etiquette_id) values (%L, %L)', (select id from t120 where cle = 'pers'), (select id from public.crmsql_etiquettes where code = 'fournisseur'))
+      when 'crmsql_organisations_etiquettes' then format('insert into public.crmsql_organisations_etiquettes (organisation_id, etiquette_id) values (%L, %L)', (select id from t120 where cle = 'org'), (select id from public.crmsql_etiquettes where code = 'fournisseur'))
       else format('insert into public.%I (nom) values (%L)', v_t, 'Direct ' || v_t) end;
     v_upd := case when v_t in ('crmsql_personnes_etiquettes', 'crmsql_organisations_etiquettes') then format('update public.%I set actif = false', v_t) else format('update public.%I set nom = nom || %L', v_t, ' x') end;
     perform pg_temp.doit_echouer(v_ins, 'fiche_par_bouton');
@@ -264,11 +268,11 @@ end $$;
 do $$
 declare v_s text := pg_temp.siren('1200003'); v_s2 text := pg_temp.siren('1200004'); v_o uuid; v_arch uuid; v_autre uuid; v_hint text; v_detail text;
 begin
-  v_o := public.crmsql_creer_organisation('Société SIREN', v_s, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  v_o := public.crmsql_creer_organisation('Société SIREN', v_s, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
   insert into t120 values ('org_siren', v_o);
   -- Même SIREN, même espace : refusé, le hint porte l'identifiant de la fiche (jamais un nom).
   begin
-    perform public.crmsql_creer_organisation('Autre société', v_s, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+    perform public.crmsql_creer_organisation('Autre société', v_s, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
     raise exception 'C1-9 le même SIREN aurait dû être refusé';
   exception when others then
     get stacked diagnostics v_detail = pg_exception_detail, v_hint = pg_exception_hint;
@@ -277,20 +281,20 @@ begin
   end;
   -- Même SIREN dans un autre espace : accepté.
   perform pg_temp.entrer('espace-b', 'personne-b@exemple.test');
-  perform public.crmsql_creer_organisation('Société SIREN B', v_s, null, null, null, null, null, null, null, '{}', false, 'personne-b@exemple.test');
+  perform public.crmsql_creer_organisation('Société SIREN B', v_s, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-b@exemple.test');
   perform pg_temp.entrer('espace-a', 'personne-a@exemple.test');
   -- Clé de contrôle fausse, longueur fausse, lettres : refusé.
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, %L, null, null, null, null, null, null, null, ''{}'', false, %L)', 'Société S1', substr(v_s, 1, 8) || ((substr(v_s, 9, 1)::int + 1) % 10)::text, 'personne-a@exemple.test'), 'siren_invalide');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, %L, null, null, null, null, null, null, null, ''{}'', false, %L)', 'Société S2', '12345678', 'personne-a@exemple.test'), 'siren_invalide');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, %L, null, null, null, null, null, null, null, ''{}'', false, %L)', 'Société S3', '12345678A', 'personne-a@exemple.test'), 'siren_invalide');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, %L, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', 'Société S1', substr(v_s, 1, 8) || ((substr(v_s, 9, 1)::int + 1) % 10)::text, 'personne-a@exemple.test'), 'siren_invalide');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, %L, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', 'Société S2', '12345678', 'personne-a@exemple.test'), 'siren_invalide');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, %L, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', 'Société S3', '12345678A', 'personne-a@exemple.test'), 'siren_invalide');
   -- SIREN vide : accepté plusieurs fois.
-  perform public.crmsql_creer_organisation('Société sans SIREN 1', null, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
-  perform public.crmsql_creer_organisation('Société sans SIREN 2', '  ', null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  perform public.crmsql_creer_organisation('Société sans SIREN 1', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
+  perform public.crmsql_creer_organisation('Société sans SIREN 2', '  ', null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
   -- Une fiche ARCHIVÉE garde son SIREN : le reprendre est refusé, le hint porte l'identifiant de la fiche archivée.
-  v_arch := public.crmsql_creer_organisation('Société archivée', v_s2, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  v_arch := public.crmsql_creer_organisation('Société archivée', v_s2, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
   perform public.crmsql_archiver_organisation(v_arch, 'personne-a@exemple.test');
   begin
-    perform public.crmsql_creer_organisation('Société reprise', v_s2, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+    perform public.crmsql_creer_organisation('Société reprise', v_s2, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
     raise exception 'C1-9 le SIREN d''une fiche archivée aurait dû être refusé';
   exception when others then
     get stacked diagnostics v_detail = pg_exception_detail, v_hint = pg_exception_hint;
@@ -300,14 +304,14 @@ begin
   -- Modifier : le SIREN d'une autre fiche est refusé, le sien est accepté.
   perform pg_temp.doit_echouer(format('select public.crmsql_modifier_organisation(%L, jsonb_build_object(''siren'', %L), null, false, %L)', (select id from t120 where cle = 'org'), v_s, 'personne-a@exemple.test'), 'siren_en_double');
   -- TVA : majuscules, sans espaces ; invalide refusée.
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, %L, null, null, null, null, null, null, ''{}'', false, %L)', 'Société T1', 'F', 'personne-a@exemple.test'), 'tva_invalide');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, %L, null, null, null, null, null, ''{}'', false, %L)', 'Société E1', 'pas-un-email', 'personne-a@exemple.test'), 'email_invalide');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, %L, null, null, null, null, ''{}'', false, %L)', 'Société P1', '06 AB 00', 'personne-a@exemple.test'), 'telephone_invalide');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, %L, null, null, null, ''{}'', false, %L)', 'Société L1', repeat('x', 501), 'personne-a@exemple.test'), 'texte_trop_long');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, ''{}'', false, %L)', repeat('x', 201), 'personne-a@exemple.test'), 'texte_trop_long');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, ''{}'', false, %L)', '   ', 'personne-a@exemple.test'), 'nom_obligatoire');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, ''{}'', false, %L)', '--- !!', 'personne-a@exemple.test'), 'nom_invalide');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, ''{}'', false, %L)', 'Société Q', '  '), 'qui_obligatoire');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, %L, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', 'Société T1', 'F', 'personne-a@exemple.test'), 'tva_invalide');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, %L, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', 'Société E1', 'pas-un-email', 'personne-a@exemple.test'), 'email_invalide');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, %L, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', 'Société P1', '06 AB 00', 'personne-a@exemple.test'), 'telephone_invalide');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, %L, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', 'Société L1', repeat('x', 501), 'personne-a@exemple.test'), 'texte_trop_long');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', repeat('x', 201), 'personne-a@exemple.test'), 'texte_trop_long');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', '   ', 'personne-a@exemple.test'), 'nom_obligatoire');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', '--- !!', 'personne-a@exemple.test'), 'nom_invalide');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', 'Société Q', '  '), 'qui_obligatoire');
   perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, array[gen_random_uuid()], false, %L)', 'Société Y', 'personne-a@exemple.test'), 'etiquette_introuvable');
   perform pg_temp.doit_echouer(format('select public.crmsql_modifier_organisation(%L, %L, null, false, %L)', v_o, '{"fonction": "x"}', 'personne-a@exemple.test'), 'champ_inconnu');
   perform pg_temp.doit_echouer(format('select public.crmsql_modifier_organisation(%L, %L, null, false, %L)', v_o, '{}', 'personne-a@exemple.test'), 'champs_invalides');
@@ -322,32 +326,33 @@ declare v_o uuid := (select id from t120 where cle = 'org'); v_detail text; v_hi
 begin
   -- « même nom » = sans majuscules, accents ni espaces en trop.
   begin
-    perform public.crmsql_creer_organisation('SOCIÉTÉ  a', null, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+    perform public.crmsql_creer_organisation('SOCIÉTÉ  a', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
     raise exception 'C1-10 le doublon de nom aurait dû être refusé';
   exception when others then
     get stacked diagnostics v_detail = pg_exception_detail, v_hint = pg_exception_hint;
     perform pg_temp.egal(v_detail, 'doublon_nom', 'C1-10 doublon de nom : le code');
     perform pg_temp.egal(v_hint, v_o::text, 'C1-10 doublon de nom : le hint est l''identifiant de la fiche existante');
   end;
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, ''{}'', false, %L)', 'societe a', 'personne-a@exemple.test'), 'doublon_nom');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_personne(%L, null, null, null, null, null, null, null, ''{}'', false, %L)', 'personne a', 'personne-a@exemple.test'), 'doublon_nom');
-  -- Une personne et une organisation peuvent porter le même nom (deux tables).
-  perform public.crmsql_creer_personne('Société A', null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_organisation(%L, null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, %L)', 'societe a', 'personne-a@exemple.test'), 'doublon_nom');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_personne(%L, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_particulier'')], false, %L)', 'personne a', 'personne-a@exemple.test'), 'doublon_nom');
+  -- Depuis la 129 le garde-fou cherche dans les DEUX tables : une personne ne peut pas reprendre le nom d'une organisation (sauf confirmation).
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_personne(%L, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_particulier'')], false, %L)', 'Société A', 'personne-a@exemple.test'), 'doublon_nom');
+  perform public.crmsql_creer_personne('Société A', null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_particulier')], true, 'personne-a@exemple.test');
   -- Avec confirmation : accepté.
-  v_n := public.crmsql_creer_organisation('Société A', null, null, null, null, null, null, null, null, '{}', true, 'personne-a@exemple.test');
+  v_n := public.crmsql_creer_organisation('Société A', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], true, 'personne-a@exemple.test');
   perform pg_temp.egal(v_n <> v_o, true, 'C1-10 avec confirmation, la création a lieu');
   insert into t120 values ('org_doublon', v_n);
   -- Le verrou : tenu par la séance après la création (clé hashtextextended('crmsql_nom:' || espace, 0), même clé pour les deux tables).
   v_k := hashtextextended('crmsql_nom:espace-a', 0);
   perform pg_temp.egal((select count(*)::int from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted
                           and classid::bigint = ((v_k >> 32) & 4294967295) and objid::bigint = (v_k & 4294967295) and objsubid = 1), 1, 'C1-10 le verrou du nom est tenu après la création');
-  perform public.crmsql_creer_personne('Personne verrou', null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  perform public.crmsql_creer_personne('Personne verrou', null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_particulier')], false, 'personne-a@exemple.test');
   perform pg_temp.egal((select count(*)::int from pg_locks where locktype = 'advisory' and pid = pg_backend_pid() and granted
                           and classid::bigint = ((v_k >> 32) & 4294967295) and objid::bigint = (v_k & 4294967295) and objsubid = 1), 1, 'C1-10 une seule clé par espace pour les deux tables');
   -- Une fiche archivée ne compte pas pour le doublon.
-  v_n := public.crmsql_creer_organisation('Société à archiver', null, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  v_n := public.crmsql_creer_organisation('Société à archiver', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
   perform public.crmsql_archiver_organisation(v_n, 'personne-a@exemple.test');
-  perform public.crmsql_creer_organisation('Société à archiver', null, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  perform public.crmsql_creer_organisation('Société à archiver', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
   -- Modifier : changer le nom vers un nom pris est refusé (confirmation possible) ; changer seulement la casse ne l'est pas.
   perform pg_temp.doit_echouer(format('select public.crmsql_modifier_organisation(%L, %L, null, false, %L)', (select id from t120 where cle = 'org_assistant'), '{"nom": "société a"}', 'personne-a@exemple.test'), 'doublon_nom');
   perform public.crmsql_modifier_organisation((select id from t120 where cle = 'org_assistant'), '{"nom": "société a"}', null, true, 'personne-a@exemple.test');
@@ -400,9 +405,9 @@ declare v_attend boolean;
 begin
   if not (select possible from deux120) then return; end if;
   set local role porte;
-  perform public.crmsql_creer_organisation('Société course', null, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  perform public.crmsql_creer_organisation('Société course', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
   reset role;
-  perform essai_dblink.dblink_send_query('c2', 'select public.crmsql_creer_organisation(''Société course'', null, null, null, null, null, null, null, null, ''{}'', false, ''personne-a@exemple.test'')');
+  perform essai_dblink.dblink_send_query('c2', 'select public.crmsql_creer_organisation(''Société course'', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_entreprise'')], false, ''personne-a@exemple.test'')');
   v_attend := pg_temp.c2_attend_verrou();
   perform pg_temp.egal(v_attend, true, 'C1-10 la 2e création du même nom ATTEND la 1re (verrou court par espace)');
 end $$;
@@ -440,7 +445,7 @@ begin
   perform pg_temp.doit_echouer(format('select public.crmsql_modifier_organisation(%L, %L, null, false, %L)', v_o, '{"note": "x"}', 'personne-a@exemple.test'), 'fiche_archivee');
   perform pg_temp.doit_echouer(format('select public.crmsql_poser_etiquettes_organisation(%L, ''{}''::uuid[], %L)', v_o, 'personne-a@exemple.test'), 'fiche_archivee');
   -- Un nouveau fiche reprend le nom de l'archivée : accepté (l'archivée ne compte pas), puis la remettre est refusée.
-  perform public.crmsql_creer_organisation('Société A', null, null, null, null, null, null, null, null, '{}', true, 'personne-a@exemple.test');   -- (déjà 2 actives du même nom : confirmé)
+  perform public.crmsql_creer_organisation('Société A', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], true, 'personne-a@exemple.test');   -- (déjà 2 actives du même nom : confirmé)
   perform pg_temp.doit_echouer(format('select public.crmsql_remettre_organisation(%L, false, %L)', v_o, 'personne-a@exemple.test'), 'doublon_nom');
   perform public.crmsql_remettre_organisation(v_o, true, 'personne-a@exemple.test');   -- avec confirmation
   perform pg_temp.egal((select archive_le is null and archive_par is null from public.crmsql_organisations where id = v_o), true, 'C1-11 remise : archive_le et archive_par vidés');
@@ -454,7 +459,7 @@ begin
   -- Une personne ne peut pas être rattachée à une organisation archivée.
   perform public.crmsql_archiver_organisation((select id from t120 where cle = 'org_siren'), 'personne-a@exemple.test');
   perform pg_temp.doit_echouer(format('select public.crmsql_modifier_personne(%L, jsonb_build_object(''organisation_id'', %L), null, false, %L)', v_p, (select id from t120 where cle = 'org_siren'), 'personne-a@exemple.test'), 'organisation_introuvable');
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_personne(%L, %L, null, null, null, null, null, null, ''{}'', false, %L)', 'Personne D', (select id from t120 where cle = 'org_siren'), 'personne-a@exemple.test'), 'organisation_introuvable');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_personne(%L, %L, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_particulier'')], false, %L)', 'Personne D', (select id from t120 where cle = 'org_siren'), 'personne-a@exemple.test'), 'organisation_introuvable');
   perform public.crmsql_remettre_organisation((select id from t120 where cle = 'org_siren'), false, 'personne-a@exemple.test');
 end $$;
 
@@ -465,19 +470,19 @@ begin
   -- Le cadenas est posé par les fonctions ; ici, la marque est posée à la main (pour la porte) afin de voir ce que refuse CHAQUE règle, pas seulement le « par bouton ».
   perform set_config('app.crmsql_porte', '1', true);
   perform pg_temp.doit_echouer(format('update public.crmsql_etiquettes set nom = %L where id = %L', 'Autre nom', v_client), 'etiquette_protegee');
-  perform pg_temp.doit_echouer(format('update public.crmsql_etiquettes set code = %L where id = %L', 'tiers', v_client), 'etiquette_protegee');
+  perform pg_temp.doit_echouer(format('update public.crmsql_etiquettes set code = %L where id = %L', 'fournisseur', v_client), 'etiquette_protegee');
   perform pg_temp.doit_echouer(format('update public.crmsql_etiquettes set code = null where id = %L', v_client), 'etiquette_protegee');
   perform pg_temp.doit_echouer(format('update public.crmsql_etiquettes set archive_le = now() where id = %L', v_client), 'etiquette_protegee');
   perform pg_temp.doit_echouer(format('delete from public.crmsql_etiquettes where id = %L', v_client), null);
   -- Un code hors liste est refusé ; une couleur hors palette aussi.
-  perform pg_temp.doit_echouer('insert into public.crmsql_etiquettes (nom, code) values (''Fournisseur'', ''fournisseur'')', 'MESSAGE:crmsql_etiquettes_code_liste');
+  perform pg_temp.doit_echouer('insert into public.crmsql_etiquettes (nom, code) values (''Tiers'', ''tiers'')', 'MESSAGE:crmsql_etiquettes_code_liste');
   perform pg_temp.doit_echouer('insert into public.crmsql_etiquettes (nom, couleur) values (''Rouge vif'', ''#ff0000'')', 'MESSAGE:crmsql_etiquettes_couleur_liste');
   -- Un nom d'étiquette en double (sans casse ni accents, non archivée) est refusé ; un code en double aussi.
   perform pg_temp.doit_echouer('insert into public.crmsql_etiquettes (nom) values (''SALARIE'')', 'MESSAGE:crmsql_etiquettes_nom_un');
-  perform pg_temp.doit_echouer('insert into public.crmsql_etiquettes (nom, code) values (''Autre client'', ''client'')', 'MESSAGE:crmsql_etiquettes_code_un');
+  perform pg_temp.doit_echouer('insert into public.crmsql_etiquettes (nom, code) values (''Autre client'', ''client_particulier'')', 'MESSAGE:crmsql_etiquettes_code_un');
   -- Une étiquette LIBRE (code vide) peut être créée par le propriétaire des fonctions plus tard ; elle ne peut pas devenir protégée, et ses règles de nom valent.
   insert into public.crmsql_etiquettes (nom, couleur) values ('Libre A', '#3fbf7f') returning id into v_t;
-  perform pg_temp.doit_echouer(format('update public.crmsql_etiquettes set code = %L where id = %L', 'tva', v_t), 'etiquette_protegee');
+  perform pg_temp.doit_echouer(format('update public.crmsql_etiquettes set code = %L where id = %L', 'fournisseur', v_t), 'etiquette_protegee');
   update public.crmsql_etiquettes set couleur = '#fd6455' where id = v_client;   -- la couleur d'une protégée peut changer (décision prise seul)
   update public.crmsql_etiquettes set couleur = '#b98ee0' where id = v_client;
   update public.crmsql_etiquettes set archive_le = now() where id = v_t;   -- une libre s'archive ; son nom est alors libre
@@ -490,52 +495,55 @@ select pg_temp.entrer('espace-d', 'personne-d@exemple.test');
 do $$
 begin
   perform set_config('app.crmsql_porte', '1', true);
-  insert into public.crmsql_etiquettes (nom) values ('client');
+  insert into public.crmsql_etiquettes (nom) values ('client particulier');
   perform set_config('app.crmsql_porte', '', true);
-  perform pg_temp.doit_echouer(format('select public.crmsql_creer_personne(%L, null, null, null, null, null, null, null, ''{}'', false, %L)', 'Personne D', 'personne-d@exemple.test'), 'nom_deja_pris');
+  perform pg_temp.doit_echouer(format('select public.crmsql_creer_personne(%L, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = ''client_particulier'')], false, %L)', 'Personne D', 'personne-d@exemple.test'), 'nom_deja_pris');
   perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes where code is not null), 0, 'C1-12 aucune étiquette protégée posée après le refus');
 end $$;
 rollback;
 select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 
--- ------------------------------------------------------------------ C1-13 : les étiquettes d'une fiche
+-- ------------------------------------------------------------------ C1-13 : les étiquettes d'une fiche (un seul type par fiche, depuis la 129)
 do $$
 declare v_p uuid := (select id from t120 where cle = 'pers'); v_o uuid := (select id from t120 where cle = 'org');
-  v_client uuid := (select id from t120 where cle = 'client'); v_tva uuid := (select id from public.crmsql_etiquettes where code = 'tva'); v_tiers uuid := (select id from public.crmsql_etiquettes where code = 'tiers');
+  v_client uuid := (select id from t120 where cle = 'client'); v_sal uuid := (select id from public.crmsql_etiquettes where code = 'salarie');
+  v_ent uuid := (select id from public.crmsql_etiquettes where code = 'client_entreprise'); v_four uuid := (select id from public.crmsql_etiquettes where code = 'fournisseur');
   v_n integer; v_l uuid;
 begin
-  perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes where personne_id = v_p and actif), 1, 'C1-13 départ : une étiquette active');
+  perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes where personne_id = v_p and actif), 1, 'C1-13 départ : un type actif');
   select l.id into v_l from public.crmsql_personnes_etiquettes l where l.personne_id = v_p and l.etiquette_id = v_client;
-  -- Remplacer : tva et tiers ; client passe à faux (même ligne), jamais effacée.
-  perform public.crmsql_poser_etiquettes_personne(v_p, array[v_tva, v_tiers, v_tva], 'personne-a@exemple.test');
-  perform pg_temp.egal((select string_agg(e.code, ',' order by e.code) from public.crmsql_personnes_etiquettes l join public.crmsql_etiquettes e on e.id = l.etiquette_id where l.personne_id = v_p and l.actif), 'tiers,tva', 'C1-13 la liste est remplacée');
+  -- Remplacer : salarie ; client_particulier passe à faux (même ligne), jamais effacée.
+  perform public.crmsql_poser_etiquettes_personne(v_p, array[v_sal, v_sal], 'personne-a@exemple.test');
+  perform pg_temp.egal((select string_agg(e.code, ',' order by e.code) from public.crmsql_personnes_etiquettes l join public.crmsql_etiquettes e on e.id = l.etiquette_id where l.personne_id = v_p and l.actif), 'salarie', 'C1-13 le type est remplacé');
   perform pg_temp.egal((select actif from public.crmsql_personnes_etiquettes where id = v_l), false, 'C1-13 le retrait = actif à faux sur la même ligne');
-  perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes where personne_id = v_p), 3, 'C1-13 aucune ligne effacée, une seule par couple');
-  -- Remettre client : la même ligne repasse à vrai.
-  perform public.crmsql_poser_etiquettes_personne(v_p, array[v_client, v_tva], 'personne-a@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes where personne_id = v_p), 2, 'C1-13 aucune ligne effacée, une seule par couple');
+  -- Remettre client_particulier : la même ligne repasse à vrai.
+  perform public.crmsql_poser_etiquettes_personne(v_p, array[v_client], 'personne-a@exemple.test');
   perform pg_temp.egal((select actif from public.crmsql_personnes_etiquettes where id = v_l), true, 'C1-13 la remise réutilise la même ligne');
-  perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes where personne_id = v_p), 3, 'C1-13 toujours trois lignes');
-  -- Même liste : rien d'écrit. Une ligne de journal par geste, avec la liste avant / après.
+  perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes where personne_id = v_p), 2, 'C1-13 toujours deux lignes');
+  -- Même liste : rien d'écrit.
   v_n := (select count(*)::int from public.journal_modifications where enregistrement_id = v_p or table_nom = 'crmsql_personnes_etiquettes');
-  perform public.crmsql_poser_etiquettes_personne(v_p, array[v_tva, v_client], 'personne-a@exemple.test');
+  perform public.crmsql_poser_etiquettes_personne(v_p, array[v_client], 'personne-a@exemple.test');
   perform pg_temp.egal((select count(*)::int from public.journal_modifications where enregistrement_id = v_p or table_nom = 'crmsql_personnes_etiquettes'), v_n, 'C1-13 la même liste n''écrit rien');
-  perform public.crmsql_poser_etiquettes_personne(v_p, '{}', 'personne-a@exemple.test');
-  perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes where personne_id = v_p and actif), 0, 'C1-13 une liste vide retire tout');
-  perform pg_temp.egal((select count(*)::int from public.journal_modifications where enregistrement_id = v_p and action = 'modification' and avant ? 'etiquettes' and apres ? 'etiquettes'), 3, 'C1-13 une ligne de journal par geste (avant / après)');
+  -- Depuis la 129 : zéro type et deux types sont refusés ; un type de l'autre genre aussi.
+  perform pg_temp.doit_echouer(format('select public.crmsql_poser_etiquettes_personne(%L, ''{}''::uuid[], %L)', v_p, 'personne-a@exemple.test'), 'type_obligatoire');
+  perform pg_temp.doit_echouer(format('select public.crmsql_poser_etiquettes_personne(%L, array[%L, %L]::uuid[], %L)', v_p, v_client, v_sal, 'personne-a@exemple.test'), 'type_unique');
+  perform pg_temp.doit_echouer(format('select public.crmsql_poser_etiquettes_personne(%L, array[%L]::uuid[], %L)', v_p, v_four, 'personne-a@exemple.test'), 'type_incoherent');
+  perform pg_temp.egal((select count(*)::int from public.journal_modifications where enregistrement_id = v_p and action = 'modification' and avant ? 'etiquettes' and apres ? 'etiquettes'), 2, 'C1-13 une ligne de journal par geste (avant / après)');
   perform pg_temp.doit_echouer(format('select public.crmsql_poser_etiquettes_personne(%L, null, %L)', v_p, 'personne-a@exemple.test'), 'champs_invalides');
   perform pg_temp.doit_echouer(format('select public.crmsql_poser_etiquettes_personne(%L, array[gen_random_uuid()], %L)', v_p, 'personne-a@exemple.test'), 'etiquette_introuvable');
   -- Les organisations, de même.
-  perform public.crmsql_poser_etiquettes_organisation(v_o, array[v_client, v_tiers], 'personne-a@exemple.test');
-  perform pg_temp.egal((select string_agg(e.code, ',' order by e.code) from public.crmsql_organisations_etiquettes l join public.crmsql_etiquettes e on e.id = l.etiquette_id where l.organisation_id = v_o and l.actif), 'client,tiers', 'C1-13 organisations : la liste est remplacée');
-  perform public.crmsql_poser_etiquettes_organisation(v_o, array[v_tiers], 'personne-a@exemple.test');
+  perform public.crmsql_poser_etiquettes_organisation(v_o, array[v_four], 'personne-a@exemple.test');
+  perform pg_temp.egal((select string_agg(e.code, ',' order by e.code) from public.crmsql_organisations_etiquettes l join public.crmsql_etiquettes e on e.id = l.etiquette_id where l.organisation_id = v_o and l.actif), 'fournisseur', 'C1-13 organisations : le type est remplacé');
+  perform pg_temp.doit_echouer(format('select public.crmsql_poser_etiquettes_organisation(%L, array[%L, %L]::uuid[], %L)', v_o, v_ent, v_four, 'personne-a@exemple.test'), 'type_unique');
   perform pg_temp.egal((select count(*)::int from public.crmsql_organisations_etiquettes where organisation_id = v_o), 2, 'C1-13 organisations : aucune ligne effacée');
   -- Un lien ne change ni de fiche ni d'étiquette ; il ne s'archive pas (même avec la marque).
   perform set_config('app.crmsql_porte', '1', true);
-  perform pg_temp.doit_echouer(format('update public.crmsql_personnes_etiquettes set etiquette_id = %L where id = %L', v_tiers, v_l), 'cle_metier_figee');
+  perform pg_temp.doit_echouer(format('update public.crmsql_personnes_etiquettes set etiquette_id = %L where id = %L', v_sal, v_l), 'cle_metier_figee');
   perform pg_temp.doit_echouer(format('update public.crmsql_personnes_etiquettes set personne_id = %L where id = %L', (select p.id from public.crmsql_personnes p where p.id <> v_p limit 1), v_l), 'cle_metier_figee');
   perform pg_temp.doit_echouer(format('update public.crmsql_personnes_etiquettes set archive_le = now() where id = %L', v_l), 'cle_metier_figee');
   perform pg_temp.doit_echouer(format('update public.crmsql_organisations_etiquettes set organisation_id = %L where organisation_id = %L', (select id from t120 where cle = 'org_assistant'), v_o), 'cle_metier_figee');
-  perform pg_temp.doit_echouer(format('insert into public.crmsql_personnes_etiquettes (personne_id, etiquette_id) values (%L, %L)', v_p, v_tva), 'MESSAGE:crmsql_personnes_etiquettes_un');
+  perform pg_temp.doit_echouer(format('insert into public.crmsql_personnes_etiquettes (personne_id, etiquette_id) values (%L, %L)', v_p, v_sal), 'MESSAGE:crmsql_personnes_etiquettes_un');
   perform set_config('app.crmsql_porte', '', true);
 end $$;
 
@@ -543,7 +551,7 @@ end $$;
 do $$
 declare v_o uuid; v_m timestamptz; v_t timestamptz;
 begin
-  v_o := public.crmsql_creer_organisation('Société garde', null, null, null, null, null, null, null, null, '{}', false, 'personne-a@exemple.test');
+  v_o := public.crmsql_creer_organisation('Société garde', null, null, null, null, null, null, null, null, array[(select e.id from public.crmsql_etiquettes e where e.code = 'client_entreprise')], false, 'personne-a@exemple.test');
   select modifie_le into v_m from public.crmsql_organisations where id = v_o;
   v_t := date_trunc('milliseconds', v_m);   -- le pilote JS tronque à la milliseconde
   perform pg_temp.egal(v_t <= v_m and v_m < v_t + interval '1 millisecond', true, 'C1-14 (la date tronquée est bien celle de la base, à la milliseconde)');
@@ -585,6 +593,8 @@ select pg_temp.entrer(null, '');
 select pg_temp.egal(pg_temp.total120(), (select v from repere120 where cle = 'total'), 'C1-6 état B : aucune ligne écrite (ni dans les tables, ni au journal)');
 -- État C : après un rejeu de 120 seule.
 \ir ../migrations/120_crmsql.sql
+-- (depuis la 129 : tout rejeu de 120 va jusqu'à la 129)
+\ir ../migrations/129_types_de_fiche.sql
 \ir aides.inc
 select pg_temp.egal(pg_temp.droits120(), pg_temp.droits120_attendus('A'), 'C1-6 droits à l''état C');
 select pg_temp.essai_robot('robot_reflets', null);
@@ -608,10 +618,14 @@ select pg_temp.entrer(null, '');
 create temp table repere120b as select pg_temp.total120() as t;
 grant select on repere120b to public;
 \ir ../migrations/120_crmsql.sql
+-- (depuis la 129 : tout rejeu de 120 va jusqu'à la 129)
+\ir ../migrations/129_types_de_fiche.sql
 \ir aides.inc
 select pg_temp.egal(pg_temp.total120(), (select t from repere120b), 'C1-15 120 rejouée : mêmes lignes (aucune étiquette en double)');
 \ir ../migrations/007_droits_et_registre.sql
 \ir ../migrations/120_crmsql.sql
+-- (depuis la 129 : tout rejeu de 120 va jusqu'à la 129)
+\ir ../migrations/129_types_de_fiche.sql
 \ir aides.inc
 select pg_temp.egal(pg_temp.total120(), (select t from repere120b), 'C1-15 007 puis 120 rejouées : mêmes lignes');
 select pg_temp.entrer(null, '');
@@ -689,6 +703,8 @@ select pg_temp.entrer(null, '');
 select pg_temp.egal(pg_temp.total120(), (select t from repere120c), 'C1-19 après le rejeu de 007 : toujours aucune écriture');
 -- Réinstallation : les droits de porte reviennent, sans étiquette en double.
 \ir ../migrations/120_crmsql.sql
+-- (depuis la 129 : tout rejeu de 120 va jusqu'à la 129)
+\ir ../migrations/129_types_de_fiche.sql
 \ir aides.inc
 select pg_temp.egal(pg_temp.droits120(), pg_temp.droits120_attendus('A'), 'C1-19 réinstallation : les droits sont ceux de l''état A');
 select pg_temp.egal(pg_temp.total120(), (select t from repere120c), 'C1-19 réinstallation : aucune étiquette en double, mêmes lignes');
@@ -713,6 +729,8 @@ end $$;
 create temp table repere120d as select pg_temp.comptes_autres() as c, pg_temp.total120() as t;
 grant select on repere120d to public;
 \ir ../migrations/120_crmsql.sql
+-- (depuis la 129 : tout rejeu de 120 va jusqu'à la 129)
+\ir ../migrations/129_types_de_fiche.sql
 \ir aides.inc
 select pg_temp.egal(pg_temp.comptes_autres(), (select c from repere120d), 'C1-20 aucune autre table n''a changé (comptes identiques avant / après le rejeu)');
 select pg_temp.egal(pg_temp.total120(), (select t from repere120d), 'C1-20 les cinq tables : mêmes lignes');
@@ -723,8 +741,8 @@ declare v_e text;
 begin
   foreach v_e in array array['espace-a', 'espace-b', 'espace-c'] loop
     perform set_config('app.espace_id', v_e, true);
-    perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes where espace_id = v_e and code is not null), 6, 'C1-4 six étiquettes protégées dans ' || v_e || ' après les rejeux');
-    perform pg_temp.egal((select count(distinct code)::int from public.crmsql_etiquettes where espace_id = v_e and code is not null), 6, 'C1-4 six codes distincts dans ' || v_e);
+    perform pg_temp.egal((select count(*)::int from public.crmsql_etiquettes where espace_id = v_e and code is not null), 5, 'C1-4 cinq types protégés dans ' || v_e || ' après les rejeux');
+    perform pg_temp.egal((select count(distinct code)::int from public.crmsql_etiquettes where espace_id = v_e and code is not null), 5, 'C1-4 cinq codes distincts dans ' || v_e);
   end loop;
   perform set_config('app.espace_id', '', true);
 end $$;

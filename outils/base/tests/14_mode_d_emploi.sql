@@ -357,13 +357,14 @@ end $$;
 -- 120 : le répertoire cœur (crmsql_) : une ligne dans chacune des cinq tables, écrites PAR LES FONCTIONS (seule façon d'y écrire : le cadenas refuse tout insert direct), voie « écran »
 -- le temps du bloc. Les étiquettes protégées se posent à la première création. Données inventées.
 do $$
-declare v_avant text := coalesce(current_setting('app.par_ou', true), ''); v_o uuid; v_p uuid; v_e uuid;
+declare v_avant text := coalesce(current_setting('app.par_ou', true), ''); v_o uuid; v_p uuid; v_e uuid; v_f uuid;
 begin
   perform set_config('app.par_ou', 'ecran', false);
   perform public.crmsql_poser_etiquettes_protegees();
-  select e.id into v_e from public.crmsql_etiquettes e where e.code = 'client';
+  select e.id into v_e from public.crmsql_etiquettes e where e.code = 'client_entreprise';
+  select e.id into v_f from public.crmsql_etiquettes e where e.code = 'client_particulier';
   v_o := public.crmsql_creer_organisation('Société du mode d''emploi', null, null, null, null, null, null, null, null, array[v_e], false, 'personne-a@exemple.test');
-  v_p := public.crmsql_creer_personne('Personne du mode d''emploi', v_o, null, null, null, null, null, null, array[v_e], false, 'personne-a@exemple.test');
+  v_p := public.crmsql_creer_personne('Personne du mode d''emploi', v_o, null, null, null, null, null, null, array[v_f], false, 'personne-a@exemple.test');
   perform set_config('app.par_ou', v_avant, false);
 end $$;
 -- 088 : le réglage de l'IA (reglages_ia) : une ligne, écrite par une PERSONNE à l'écran (donnée inventée), puis la voie et la personne d'avant sont remises.

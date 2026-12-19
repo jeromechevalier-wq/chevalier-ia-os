@@ -26,4 +26,8 @@ begin
       execute format('revoke all on function public.%s from porte', f);
     end if;
   end loop;
+  -- Toute autre fonction du répertoire (celles des migrations suivantes, ex. crmsql_type_selon_genre de la 129) : même retrait. Ordre normal : 129-revenir, puis 122-revenir, puis ce script.
+  for f in select p.oid::regprocedure::text from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'crmsql\_%' loop
+    execute format('revoke all on function %s from porte', f);
+  end loop;
 end $$;

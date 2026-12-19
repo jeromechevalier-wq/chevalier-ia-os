@@ -45,7 +45,15 @@ export const ACTIONS_ECRITURE_CRMSQL = Object.freeze(ACTIONS_CRMSQL.filter((a) =
 export const ACTIONS_CRMSQL_A_BLANC = Object.freeze([...ACTIONS_CRMSQL]);
 export const ACTIONS_CRMSQL_REFUSEES_A_BLANC = Object.freeze([]);
 export const GENRES_CRMSQL = Object.freeze(['personne', 'organisation']);
-export const CODES_ETIQUETTES_PROTEGEES = Object.freeze(['client', 'prospect', 'salarie', 'tiers', 'cotisations', 'tva']);
+/**
+ * Les CINQ types de fiche (migration 129) : des étiquettes protégées, un seul par fiche, obligatoire. Le genre (personne ou organisation) n'est jamais demandé : il se DÉDUIT du type
+ * (une seule règle, écrite ici ; la base la redit par un déclencheur). Les anciennes étiquettes client, prospect, tiers, cotisations et tva n'existent plus.
+ */
+export const GENRE_DU_TYPE = Object.freeze({
+  client_particulier: 'personne', salarie: 'personne',
+  client_entreprise: 'organisation', fournisseur: 'organisation', organisme: 'organisation',
+});
+export const CODES_ETIQUETTES_PROTEGEES = Object.freeze(Object.keys(GENRE_DU_TYPE));
 
 /** Clés permises dans la demande, par action (en plus de `action`). Toute autre clé (dont `espace`, `espace_id`, `par_ou`, `voie`, `qui`) : demande_invalide. */
 export const CLES_DEMANDE_CRMSQL = Object.freeze({
@@ -71,7 +79,8 @@ export const LIMITE_MAX_CRMSQL = 100;
 export const DECALAGE_MAX = 100_000;
 export const TEXTE_RECHERCHE_MAX = 100;
 export const TEXTE_MAX = 5000;
-export const ETIQUETTES_MAX = 50;
+/** Une fiche n'a qu'un type (la liste d'étiquettes de la demande tient donc en un seul élément ; la base refuse zéro ou plusieurs : type_obligatoire, type_unique). */
+export const ETIQUETTES_MAX = 1;
 
 /** Les seules fonctions de la base appelées pour écrire (migration 120) : action (+ genre) → fonction. Jamais un nom venu de la demande. */
 export const FONCTIONS_CRMSQL = Object.freeze({
@@ -93,7 +102,7 @@ const TEXTE_DANS = (nom) => `(not $2::boolean or (public.tresorerie_reprise_nom(
 const A_UNE_ETIQUETTE = (liens, colonne, fiche, code, id) => `exists (select 1 from public.${liens} l join public.crmsql_etiquettes e on e.espace_id = ${ESPACE} and e.id = l.etiquette_id`
   + ` where l.espace_id = ${ESPACE} and l.${colonne} = ${fiche}.id and l.actif and e.archive_le is null and (${code}::text is null or e.code = ${code}::text)${id ? ` and (${id}::uuid is null or e.id = ${id}::uuid)` : ''})`;
 
-/** Combien d'étiquettes protégées l'espace a-t-il ? (moins de 6 : espace neuf). */
+/** Combien d'étiquettes protégées l'espace a-t-il ? (moins de 5 : espace neuf). */
 export const SQL_COMPTER_PROTEGEES = `select count(*)::int as n from public.crmsql_etiquettes e where e.espace_id = ${ESPACE} and e.code is not null`;
 /** Pose les étiquettes protégées qui manquent (idempotente ; elle gère elle-même la marque du cadenas). Appelée seulement dans une transaction d'écriture. */
 export const SQL_POSER_PROTEGEES = `select public.${FONCTION_ETIQUETTES_PROTEGEES}() as n`;
@@ -177,7 +186,7 @@ export const SQL_ECRITURE = Object.freeze({
 // ———————————————————— refus : la carte fermée « detail de la base → code d'appel et message »
 
 /**
- * Les 21 `detail` de la migration 120 (18 levés par les fonctions, 3 par le cadenas). Aucun message ne porte un identifiant, un nom de fiche ni une valeur saisie.
+ * Les 24 `detail` des migrations 120 et 129 (21 de la 120 : 18 levés par les fonctions, 3 par le cadenas ; type_obligatoire, type_unique et type_incoherent de la 129). Aucun message ne porte un identifiant, un nom de fiche ni une valeur saisie.
  * `appel` : le code de la fonction appelable (HttpsError). Le code du SERVICE d'un refus métier est le `detail` lui-même.
  */
 export const REFUS_CRMSQL = Object.freeze({
@@ -192,7 +201,10 @@ export const REFUS_CRMSQL = Object.freeze({
   champs_invalides: { appel: 'invalid-argument', message: MESSAGE_CHAMP_INCONNU },
   qui_obligatoire: { appel: 'permission-denied', message: 'Ton identité n\'a pas pu être vérifiée.' },
   siren_en_double: { appel: 'already-exists', message: 'Une organisation porte déjà ce SIREN.' },
-  doublon_nom: { appel: 'already-exists', message: 'Une fiche du même type porte déjà ce nom : c\'est peut-être la même.' },
+  doublon_nom: { appel: 'already-exists', message: 'Une fiche porte déjà ce nom : c\'est peut-être la même.' },
+  type_obligatoire: { appel: 'invalid-argument', message: 'Choisis le type de la fiche.' },
+  type_unique: { appel: 'invalid-argument', message: 'Une fiche n\'a qu\'un seul type.' },
+  type_incoherent: { appel: 'invalid-argument', message: 'Ce type demande une autre fiche : crée-la avec ce type.' },
   modifie_entre_temps: { appel: 'aborted', message: 'Quelqu\'un a modifié cette fiche entre-temps : recharge-la.' },
   fiche_introuvable: { appel: 'not-found', message: MESSAGE_FICHE_INTROUVABLE },
   organisation_introuvable: { appel: 'not-found', message: 'Organisation introuvable.' },
@@ -244,12 +256,17 @@ export function traduireRefusCrmsql(e) {
   return { code: 'base', message: MESSAGE_SOUCI, journal: /^[0-9A-Z]{5}$/.test(code) ? code : 'erreur', hint: null };
 }
 
-/** Relit la fiche déjà existante d'un refus de doublon (nom, archivée) : { genre, id, nom, archivee } ou null si elle a disparu. À jouer dans une transaction de LECTURE neuve (celle du refus est annulée). */
-export async function relireFicheExistante(cx, genre, id) {
-  if (!GENRES_CRMSQL.includes(genre) || !estUuid(id)) return null;
-  const r = await cx.interroger(SQL_FICHE_EXISTANTE[genre], [id]);
-  const l = r.rows[0];
-  return l ? { genre, id: l.id, nom: l.nom, archivee: l.archivee === true } : null;
+/**
+ * Relit la fiche déjà existante d'un refus de doublon (nom, archivée) : { genre, id, nom, archivee } ou null si elle a disparu. Le garde-fou de nom cherche dans les DEUX tables
+ * (migration 129) : le genre n'est donc plus connu d'avance, on cherche l'identifiant dans les deux. À jouer dans une transaction de LECTURE neuve (celle du refus est annulée).
+ */
+export async function relireFicheExistante(cx, id) {
+  if (!estUuid(id)) return null;
+  for (const genre of ['organisation', 'personne']) {   // un identifiant n'existe que dans UNE des deux tables
+    const l = (await cx.interroger(SQL_FICHE_EXISTANTE[genre], [id])).rows[0];
+    if (l) return { genre, id: l.id, nom: l.nom, archivee: l.archivee === true };
+  }
+  return null;
 }
 
 // ———————————————————— validation de la forme (aucune règle métier : la base reste juge)
@@ -359,6 +376,8 @@ export function controlerDemande(action, d) {
 /** Texte ISO 8601 à la milliseconde (la forme que `modifie_le` doit garder pour la garde « modifié entre-temps »). */
 export const isoMs = (v) => (v instanceof Date ? v.toISOString() : (typeof v === 'string' && v ? new Date(v).toISOString() : null));
 const etiquetteRendue = (l) => ({ id: l.id, nom: l.nom, couleur: l.couleur ?? null, code: l.code ?? null });
+/** Le type d'une fiche = son étiquette protégée (une seule) ; null pour une fiche d'avant la 129 qui n'en a pas (l'écran dit « Type à choisir »). */
+export const typeDe = (etiquettes) => etiquettes.find((e) => e.code !== null && Object.hasOwn(GENRE_DU_TYPE, e.code)) ?? null;
 const rangerEtiquettes = (lignes) => {
   const parFiche = new Map();
   for (const l of lignes) { if (!parFiche.has(l.fiche_id)) parFiche.set(l.fiche_id, []); parFiche.get(l.fiche_id).push(etiquetteRendue(l)); }
@@ -375,7 +394,7 @@ export function ficheRendue(genre, l, etiquettes) {
     genre, id: l.id, nom: l.nom, siren: l.siren ?? null, numero_tva: l.numero_tva ?? null, email: l.email ?? null, telephone: l.telephone ?? null, adresse: l.adresse ?? null,
     code_postal: l.code_postal ?? null, ville: l.ville ?? null, note: l.note ?? null,
     organisation: genre === 'personne' ? organisationRendue(l) : null,
-    etiquettes, archivee: l.archivee === true, modifie_le: isoMs(l.modifie_le), cree_le: isoMs(l.cree_le),
+    etiquettes, type: typeDe(etiquettes), archivee: l.archivee === true, modifie_le: isoMs(l.modifie_le), cree_le: isoMs(l.cree_le),
     utilisations: null, utilisations_raison: RAISON_UTILISATIONS,
   };
 }
@@ -392,12 +411,12 @@ const ficheOuIntrouvable = async (cx, genre, id) => {
   return l;
 };
 const ficheResumee = (l, etiquettes) => ({
-  genre: l.genre, id: l.id, nom: l.nom, siren: l.siren ?? null, organisation: l.genre === 'personne' ? organisationRendue(l) : null, etiquettes, archivee: l.archivee === true,
+  genre: l.genre, id: l.id, nom: l.nom, siren: l.siren ?? null, organisation: l.genre === 'personne' ? organisationRendue(l) : null, etiquettes, type: typeDe(etiquettes), archivee: l.archivee === true,
 });
 
 // ———————————————————— les portes (une transaction chacune ; `qui` = l'e-mail vérifié)
 
-/** Marqueur : l'espace n'a pas encore ses 6 étiquettes protégées (à rejouer dans une transaction d'écriture). */
+/** Marqueur : l'espace n'a pas encore ses 5 types protégés (à rejouer dans une transaction d'écriture). */
 const ESPACE_NEUF = Symbol('espace_neuf');
 const PROTEGEES_ATTENDUES = CODES_ETIQUETTES_PROTEGEES.length;
 
@@ -413,7 +432,8 @@ async function choixAvecQui(cx, a, { assurer }) {
   const plus1 = a.limite + 1;
   const coupe = (lignes) => ({ lignes: lignes.slice(0, a.limite), plus: lignes.length > a.limite });
   let fournisseurs = { lignes: [], plus: false };
-  if ((await cx.interroger(SQL_FOURNISSEURS_PRESENTS)).rows[0]?.present === true) {
+  // Les fournisseurs des Achats sont des fournisseurs : un filtre sur un autre type les écarte.
+  if ((a.etiquette_code === null || a.etiquette_code === 'fournisseur') && (await cx.interroger(SQL_FOURNISSEURS_PRESENTS)).rows[0]?.present === true) {
     fournisseurs = coupe((await cx.interroger(SQL_CHOIX_FOURNISSEURS, [a.texte, a.filtrer, plus1])).rows);
   }
   const organisations = coupe((await cx.interroger(SQL_CHOIX_ORGANISATIONS, [a.texte, a.filtrer, a.etiquette_code, plus1])).rows);
@@ -423,8 +443,8 @@ async function choixAvecQui(cx, a, { assurer }) {
   const etiquettes = (await cx.interroger(SQL_ETIQUETTES)).rows.map(etiquetteRendue);
   return {
     fournisseurs: fournisseurs.lignes.map((l) => ({ id: l.id, nom: l.nom, nom_court: l.nom_court ?? null, siren: l.siren ?? null })),
-    organisations: organisations.lignes.map((l) => ({ id: l.id, nom: l.nom, siren: l.siren ?? null, etiquettes: etiqOrg.get(l.id) ?? [] })),
-    personnes: personnes.lignes.map((l) => ({ id: l.id, nom: l.nom, organisation: organisationRendue(l), etiquettes: etiqPers.get(l.id) ?? [] })),
+    organisations: organisations.lignes.map((l) => ({ id: l.id, nom: l.nom, siren: l.siren ?? null, etiquettes: etiqOrg.get(l.id) ?? [], type: typeDe(etiqOrg.get(l.id) ?? []) })),
+    personnes: personnes.lignes.map((l) => ({ id: l.id, nom: l.nom, organisation: organisationRendue(l), etiquettes: etiqPers.get(l.id) ?? [], type: typeDe(etiqPers.get(l.id) ?? []) })),
     etiquettes,
     plus: { fournisseurs: fournisseurs.plus, organisations: organisations.plus, personnes: personnes.plus },
   };
@@ -476,8 +496,6 @@ const PORTES = Object.freeze({
   choix_avec_qui: choixAvecQui, creer_personne: creerPersonne, creer_organisation: creerOrganisation, lire_fiche: lireFicheAction, chercher_fiches: chercherFiches,
   modifier_fiche: modifierFiche, archiver_fiche: archiverFiche, remettre_fiche: remettreFiche, poser_etiquettes: poserEtiquettes,
 });
-/** Le genre de la fiche d'un refus de doublon de nom (pour relire la fiche déjà existante). */
-const genreDuDoublon = (action, a) => (action === 'creer_organisation' ? 'organisation' : (action === 'creer_personne' ? 'personne' : a.genre));
 
 /**
  * Le service. Tout est injecté : lireConfiguration (async → configuration validée de la porte), ouvrirConnexion, estCompteAutorise(email) (voies d'assistant, fermé par défaut),
@@ -534,7 +552,7 @@ export function creerCrmsqlBase({ lireConfiguration, ouvrirConnexion, estCompteA
     try {
       const porte = PORTES[action];
       if (action === 'choix_avec_qui' || action === 'chercher_fiches') {
-        // Espace neuf : lecture seule d'abord ; moins de 6 étiquettes protégées → l'action entière est rejouée dans UNE transaction d'écriture (annulée à blanc).
+        // Espace neuf : lecture seule d'abord ; moins de 5 types protégés → l'action entière est rejouée dans UNE transaction d'écriture (annulée à blanc).
         resultat = await acces.dansTransaction(config, identite, true, (cx) => porte(cx, a, { qui: email, assurer: false }));
         if (resultat === ESPACE_NEUF) resultat = await acces.dansTransaction(config, identite, false, (cx) => porte(cx, a, { qui: email, assurer: true }));
       } else {
@@ -547,8 +565,7 @@ export function creerCrmsqlBase({ lireConfiguration, ouvrirConnexion, estCompteA
         // Contrat uniforme : `fiche_existante` est toujours présent (null si inconnue). La transaction du refus est annulée : la fiche déjà existante se relit dans une SECONDE transaction de lecture.
         let existante = null;
         if (!(e instanceof ErreurCrmsqlBase) && e?.code === 'P0001' && t.hint !== null) {
-          const genre = t.code === 'siren_en_double' ? 'organisation' : genreDuDoublon(action, a);
-          try { existante = await acces.dansTransaction(config, identite, true, (cx) => relireFicheExistante(cx, genre, t.hint)); } catch { existante = null; }
+          try { existante = await acces.dansTransaction(config, identite, true, (cx) => relireFicheExistante(cx, t.hint)); } catch { existante = null; }
         }
         details = { fiche_existante: existante };
       }

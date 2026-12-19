@@ -10,20 +10,22 @@ import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { creerServiceTresorerie, ACTIONS_TRESORERIE, SQL_ACCES, SQL_DOUBLONS_INSTALLES, REFUS_BASE, SQL_ECHEANCES, SQL_FENETRE_ECHEANCES, SQL_RETIREES, SQL_HISTORIQUE_GLOBAL, SQL_SAUVEGARDE_RETIREES, SQL_SAUVEGARDE_HISTORIQUE } from '../functions/src/base/tresorerie-base.js';
 import { ECRITURES, ACTIONS_ECRITURE, REFUS_MOUVEMENT, MESSAGE_GESTE_NON_PERMIS, traduireRefusMouvement } from '../functions/src/base/tresorerie-ecritures.js';
-import { REFUS_CRMSQL } from '../functions/src/base/crmsql-base.js';
+import { REFUS_CRMSQL, SQL_FICHE_EXISTANTE } from '../functions/src/base/crmsql-base.js';
 
 const ADRESSE = 'alice@exemple.test';
 const INTRUS = 'intrus@exemple.test';
 const U1 = '11111111-1111-4111-8111-111111111111';
 const U2 = '22222222-2222-4222-8222-222222222222';
 const U3 = '33333333-3333-4333-8333-333333333333';
-const ETIQ = '44444444-4444-4444-8444-444444444444';
+const ETIQ = '44444444-4444-4444-8444-444444444444';          // un type d'organisation (le faux serveur répond « organisme »)
+const ETIQ_PERSONNE = '55555555-5555-4555-8555-555555555555';   // un type de personne (« client_particulier »)
 const NAV = (email = ADRESSE) => ({ voie: 'navigateur', email });
 const ACTION = 'tresorerie_ajouter_mouvement';
 const SQL_FICHE_ORG = /^select public\.crmsql_creer_organisation\(/;
 const SQL_FICHE_PERS = /^select public\.crmsql_creer_personne\(/;
 const SQL_MOUVEMENT = /^select public\.tresorerie_ajouter_mouvement\(/;
 const SQL_ECHEANCE = /^select e\.id from public\.tresorerie_echeances e where e\.ligne_id/;
+const SQL_CODE_ETIQUETTE = /^select e\.code from public\.crmsql_etiquettes e where/;
 const SQL_LIGNES_NEUVES = /^select exists \(select 1 from public\.tresorerie_lignes l where l\.id = any/;
 
 /** Une erreur de la base comme `pg` la rend : errcode, detail, hint (et un texte qui cite des valeurs, jamais rendu). */
@@ -46,6 +48,7 @@ function fausseBase({ ouvert = true, reponses = () => null } = {}) {
           if (sql === SQL_DOUBLONS_INSTALLES) return { rows: [{ installee: true }] };
           const r = reponses(sql, valeurs);
           if (r) return r;
+          if (SQL_CODE_ETIQUETTE.test(sql)) return { rows: [{ code: valeurs[0] === ETIQ_PERSONNE ? 'client_particulier' : 'organisme' }] };
           if (SQL_FICHE_ORG.test(sql) || SQL_FICHE_PERS.test(sql)) return { rows: [{ id: U3 }] };
           if (SQL_MOUVEMENT.test(sql)) return { rows: [{ r: { ok: true, id: U1, avertissements: [{ code: 'date_passee', message: 'Cette date est déjà passée' }] } }] };
           if (SQL_ECHEANCE.test(sql)) return { rows: [{ id: U2 }] };
@@ -64,7 +67,7 @@ function service({ base = fausseBase(), tresorerie = [ADRESSE] } = {}) {
   return { s, base, evenements, lectures: () => lectures };
 }
 const DEMANDE = { sens: 'sortie', avec_qui: { genre: 'organisation', id: U1 }, montant: 12345, echeance: '2026-12-31' };
-const DEMANDE_FICHE = { sens: 'entree', nouvelle_fiche: { genre: 'personne', nom: 'Fiche A', etiquette_id: ETIQ }, montant: 100000, echeance: '2026-12-31' };
+const DEMANDE_FICHE = { sens: 'entree', nouvelle_fiche: { nom: 'Fiche A', etiquette_id: ETIQ_PERSONNE }, montant: 100000, echeance: '2026-12-31' };
 
 describe('TM.1 la porte : liste fermée, clés permises, voie et personne', () => {
   test('TM.1 la liste des actions gagne exactement une action, n\'en perd aucune', () => {
@@ -136,7 +139,7 @@ describe('TM.1 la porte : liste fermée, clés permises, voie et personne', () =
     });
   }
   const mauvaisesFiches = [
-    ['un genre de fiche « fournisseur »', { genre: 'fournisseur' }], ['un nom vide', { nom: '   ' }], ['un nom de 201 caractères', { nom: 'x'.repeat(201) }],
+    ['un genre envoyé (il se déduit du type)', { genre: 'personne' }], ['un nom vide', { nom: '   ' }], ['un nom de 201 caractères', { nom: 'x'.repeat(201) }],
     ['une étiquette qui n\'est pas un uuid', { etiquette_id: 'tiers' }], ['une étiquette absente', { etiquette_id: undefined }], ['un doublon confirmé en texte', { confirmer_doublon: 'oui' }],
     ['une clé de plus', { email: 'x@exemple.test' }],
   ];
@@ -163,7 +166,7 @@ describe('TM.1 la porte : liste fermée, clés permises, voie et personne', () =
 describe('TM.2 « + Créer » : la fiche puis le mouvement, dans la MÊME transaction, avec le « qui » vérifié', () => {
   test('TM.2 organisation : crmsql_creer_organisation (13 arguments) puis le mouvement avec la fiche créée, un seul begin et un seul commit', async () => {
     const p = service();
-    const r = await p.s.executer(NAV('Alice@Exemple.test'), { action: ACTION, sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche A', etiquette_id: ETIQ, confirmer_doublon: true }, montant: 5000, echeance: '2026-12-31', delegation: true });
+    const r = await p.s.executer(NAV('Alice@Exemple.test'), { action: ACTION, sens: 'sortie', nouvelle_fiche: { nom: 'Fiche A', etiquette_id: ETIQ, confirmer_doublon: true }, montant: 5000, echeance: '2026-12-31', delegation: true });
     assert.equal(r.ok, true);
     const sqls = p.base.sqls();
     assert.equal(sqls.filter((x) => x === 'begin').length, 1);
@@ -181,7 +184,7 @@ describe('TM.2 « + Créer » : la fiche puis le mouvement, dans la MÊME transa
     await p.s.executer(NAV(), { action: ACTION, ...DEMANDE_FICHE });
     const f = p.base.appels(SQL_FICHE_PERS)[0].valeurs;
     assert.equal(f.length, 12);
-    assert.deepEqual(f, ['Fiche A', null, null, null, null, null, null, null, [ETIQ], false, ADRESSE, null]);
+    assert.deepEqual(f, ['Fiche A', null, null, null, null, null, null, null, [ETIQ_PERSONNE], false, ADRESSE, null]);
     assert.deepEqual(p.base.appels(SQL_MOUVEMENT)[0].valeurs, ['client', null, U3, null, '1000.00', '2026-12-31']);
     assert.equal(p.base.appels(/^select public\.tresorerie_delegation\(/).length, 0);
   });
@@ -218,8 +221,13 @@ describe('TM.2 « + Créer » : la fiche puis le mouvement, dans la MÊME transa
 });
 
 describe('TM.3 chaque refus est traduit en français simple (jamais le texte brut de pg), jamais un 500 pour un refus connu', () => {
-  const refus = async (err, demande = DEMANDE_FICHE) => {
-    const base = fausseBase({ reponses: (sql) => (SQL_MOUVEMENT.test(sql) || SQL_FICHE_PERS.test(sql) || SQL_FICHE_ORG.test(sql) ? (() => { throw err; })() : null) });
+  // La fiche déjà existante d'un doublon : relue dans une SECONDE transaction de lecture, dans les deux tables (D2c) ; ici elle est une personne (`ou`) ou une organisation.
+  const refus = async (err, demande = DEMANDE_FICHE, ou = 'personne') => {
+    const base = fausseBase({ reponses: (sql) => {
+      if (sql === SQL_FICHE_EXISTANTE[ou]) return { rows: [{ id: U2, nom: 'Fiche A', archivee: false }] };
+      if (sql === SQL_FICHE_EXISTANTE.organisation || sql === SQL_FICHE_EXISTANTE.personne) return { rows: [] };
+      return SQL_MOUVEMENT.test(sql) || SQL_FICHE_PERS.test(sql) || SQL_FICHE_ORG.test(sql) ? (() => { throw err; })() : null;
+    } });
     const p = service({ base });
     return p.s.executer(NAV(), { action: ACTION, ...demande }).then(() => { throw new Error('devait être refusé'); }, (e) => e);
   };
@@ -260,8 +268,11 @@ describe('TM.3 chaque refus est traduit en français simple (jamais le texte bru
     const e = await refus(erreurPg('P0001', 'doublon_nom', { hint: U2 }));
     assert.deepEqual([e.statut, e.code], [409, 'doublon_nom']);
     assert.deepEqual(e.details, { fiche_existante: { genre: 'personne', id: U2 } });
-    const o = await refus(erreurPg('P0001', 'doublon_nom', { hint: U2 }), { ...DEMANDE_FICHE, nouvelle_fiche: { ...DEMANDE_FICHE.nouvelle_fiche, genre: 'organisation' } });
-    assert.equal(o.details.fiche_existante.genre, 'organisation');
+    const o = await refus(erreurPg('P0001', 'doublon_nom', { hint: U2 }), { ...DEMANDE_FICHE, nouvelle_fiche: { ...DEMANDE_FICHE.nouvelle_fiche, etiquette_id: ETIQ } }, 'organisation');
+    assert.deepEqual(o.details, { fiche_existante: { genre: 'organisation', id: U2 } }, 'le genre vient de la relecture dans les deux tables, pas de la demande');
+    const disparue = fausseBase({ reponses: (sql) => (sql === SQL_FICHE_EXISTANTE.organisation || sql === SQL_FICHE_EXISTANTE.personne ? { rows: [] } : (SQL_FICHE_PERS.test(sql) ? (() => { throw erreurPg('P0001', 'doublon_nom', { hint: U2 }); })() : null)) });
+    const d = await service({ base: disparue }).s.executer(NAV(), { action: ACTION, ...DEMANDE_FICHE }).then(() => { throw new Error('devait être refusé'); }, (e) => e);
+    assert.deepEqual(d.details, { fiche_existante: null }, 'une fiche disparue entre-temps : null');
     for (const hint of ['Fiche A', "'; drop table x;--", '', undefined, null, 12]) {
       const x = await refus(erreurPg('P0001', 'doublon_nom', { hint }));
       assert.deepEqual(x.details, { fiche_existante: null }, String(hint));
