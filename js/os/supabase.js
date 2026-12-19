@@ -268,6 +268,11 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
 
   /** Code d'un refus lu dans le corps de la réponse (ex. « archivage_deja_fait ») : jamais un texte libre ; null sinon. */
   const codeDuCorps = (c) => (c && typeof c === 'object' && typeof c.code === 'string' && /^[a-z][a-z0-9_]{1,59}$/.test(c.code) ? c.code : null);
+  /** D2b (19/12/2026) : un refus de doublon de nom (409 `doublon_nom` / `siren_en_double`) porte `details.fiche_existante` = { genre, id } (jamais un nom) : l'écran propose « Utiliser celle-ci ». Forme contrôlée, sinon null. */
+  const ficheExistanteDuCorps = (c) => {
+    const f = c && typeof c === 'object' && c.details && typeof c.details === 'object' ? c.details.fiche_existante : null;
+    return f && typeof f === 'object' && typeof f.id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(f.id) && (f.genre === 'personne' || f.genre === 'organisation') ? { genre: f.genre, id: f.id } : null;
+  };
 
   /** Un appel à la base. Renvoie { statut, corps, entetes }. 401/403 : « Reconnecte-toi ». */
   async function appel(methode, chemin, { requete, corps, entetes: en = {} } = {}) {
@@ -309,6 +314,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
       const e = new ErreurBase(messageBase(rep.status, contenu), 'refus', rep.status, detail);
       // Code du refus (ex. « archivage_deja_fait ») : lu par action() et par l'écran ; jamais un texte libre.
       e.codeServeur = codeDuCorps(contenu);
+      e.ficheExistante = ficheExistanteDuCorps(contenu);
       // Message du refus (4xx seulement), gardé à part : action() le montre tel quel (la porte écrit ses messages elle-même, jamais le texte de la base).
       e.messageServeur = rep.status < 500 && contenu && typeof contenu === 'object' && typeof contenu.message === 'string' && contenu.message ? contenu.message.slice(0, 300) : null;
       throw e;
@@ -414,6 +420,7 @@ export function creerClient({ lireConnexion, obtenirBadge, fetchImpl, modeEmulat
       if (!(e instanceof ErreurBase) || (e.code !== 'refus' && !reserve) || !e.messageServeur) throw e;
       const refus = new ErreurBase(e.messageServeur, 'refus', e.statut, e.detail);
       refus.codeServeur = e.codeServeur;
+      refus.ficheExistante = e.ficheExistante ?? null;
       throw refus;
     }
     if (!r.corps || typeof r.corps !== 'object' || r.corps.ok !== true) throw new ErreurBase('Réponse inattendue de la base : l’action n’est peut-être pas faite.', 'reponse');

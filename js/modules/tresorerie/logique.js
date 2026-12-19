@@ -252,10 +252,22 @@ export const BULLES = Object.freeze({
   dateAVerifier: 'Date lue à vérifier : elle semble éloignée de la date de la facture.',
   nom: 'Société non renseignée.',
   montant: 'Montant non renseigné.',
+  // D2b (19/12/2026) : un mouvement saisi avec « + Ajouter » n'a jamais de facture : la bulle le dit au lieu de parler d'une facture « non renseignée » (dessin 16).
+  saisieMain: 'Ce mouvement a été saisi à la main, sans facture : il n’a ni numéro ni date de facture.',
 });
 
-/** La bulle d'une case manquante : celle de la lecture ratée pour une ligne des Achats (société, numéro, date, montant), sinon celle de la case. */
-export const bulleManquante = (ligne, cas) => (ligne.origine === 'achats' && ['nom', 'numero', 'date', 'montant'].includes(cas) ? BULLES.nonLue : BULLES[cas]);
+/**
+ * D2b : un mouvement du nouveau modèle (migration 122) = saisi à la main (origine « saisie ») et rattaché à une fiche en face, jamais à une société (`societe_id` nul). Une ligne saisie avec
+ * l'ancienne fenêtre (société) garde ses bulles d'avant. Règle écrite ICI une seule fois (tableau, fenêtre « Modifier une facture »).
+ */
+export const estMouvementSaisi = (ligne) => ligne?.origine === 'saisie' && ligne.societe_id === null;   // la clé doit être présente et nulle (une ligne sans la clé n'est pas jugée)
+
+/** La bulle d'une case manquante : celle de la lecture ratée pour une ligne des Achats (société, numéro, date, montant) ; pour un mouvement saisi à la main, « saisi à la main, sans facture » (numéro, date) ; sinon celle de la case. */
+export const bulleManquante = (ligne, cas) => {
+  if (ligne.origine === 'achats' && ['nom', 'numero', 'date', 'montant'].includes(cas)) return BULLES.nonLue;
+  if (estMouvementSaisi(ligne) && ['numero', 'date'].includes(cas)) return BULLES.saisieMain;
+  return BULLES[cas];
+};
 
 /** Messages d'erreur d'après le code du serveur (`erreur.codeServeur`), lu AVANT tout traitement « reconnexion » : un compte non autorisé ne lit jamais « Reconnecte-toi ». */
 export const MESSAGES_ERREUR = Object.freeze({

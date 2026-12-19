@@ -85,18 +85,25 @@ describe('122 : le fichier de la migration', () => {
     assert.doesNotMatch(CODE, /grant[^;]*to[^;]*(robot_|indicateurs|public)/i);
   });
 
-  test('T1-14 personne ne branche la fonction neuve dans un ÉCRAN avant D2b : aucun fichier de js/, ni d\'ailleurs hors la porte de D2a, ses essais, la 122 et les listes d\'appels des tests 82 et 83', () => {
-    // D2a (19/12/2026) : la porte du serveur (tresorerie-base.js, tresorerie-ecritures.js) et ses essais sont les SEULS appelants permis ; js/ (les écrans) reste interdit jusqu'à D2b.
-    const permis = ['base-tresorerie-modele.test.js', '122_tresorerie_modele_neuf.sql', '122_tresorerie_modele_neuf.sql', '122-revenir.sql', 'tester-tresorerie-rejeu.mjs', '82_tresorerie.sql', '83_tresorerie_pont.sql',
+  test('T1-14 la fonction neuve n\'est citée que par la porte du serveur, ses essais et, côté écran, par UN SEUL fichier de D2b (chemins complets, plus de nom de fichier seul)', () => {
+    // D2a (19/12/2026) : la porte du serveur et ses essais. D2b (19/12/2026, mineur M1 de la relecture de D2a) : la liste est par CHEMIN COMPLET ; sous js/, seuls les fichiers de D2b y ont droit.
+    const serveur = ['functions/src/base/tresorerie-base.js', 'functions/src/base/tresorerie-ecritures.js'];
+    const ecransD2b = ['js/modules/tresorerie/logique-fenetres.js'];   // seul le fichier des textes et des noms de portes cite la fonction (ACTIONS_ECRITURE) ; les autres fichiers de D2b passent par ce nom
+    const basenomsEssais = ['base-tresorerie-modele.test.js', '122_tresorerie_modele_neuf.sql', '122_tresorerie_modele_neuf.sql', '122-revenir.sql', 'tester-tresorerie-rejeu.mjs', '82_tresorerie.sql', '83_tresorerie_pont.sql',
       'tresorerie-base.js', 'tresorerie-ecritures.js', 'tresorerie-mouvement-porte.test.js', 'tresorerie-fenetres-porte.test.js', 'tresorerie-porte.test.js', 'tester-tresorerie-ecriture.mjs', 'tester-tresorerie-prevision.mjs'];
+    const nomsDeBase = [...basenomsEssais, 'tresorerie-ajout.spec.js', '_tresorerie-faux.js', 'tresorerie-avec-qui-logique.test.js', 'tresorerie-barre.spec.js', 'tresorerie-solde-a-venir.spec.js'];
+    const permis = (rel) => serveur.includes(rel) || ecransD2b.includes(rel)
+      || ((rel.startsWith('tests/') || rel.startsWith('outils/base/')) && nomsDeBase.includes(rel.split('/').at(-1)))
+      || rel.startsWith('outils/base/migrations/122_');
     for (const d of ['functions/', 'functions-plateforme/', 'js/', 'tests/', 'outils/']) {
       let dossier;
       try { dossier = new URL(d, RACINE); statSync(dossier); } catch { continue; }
       for (const f of fichiers(dossier)) {
         if (!/\.(js|mjs|cjs|sql|html|json)$/.test(f.pathname)) continue;
-        if (permis.some((p) => f.pathname.endsWith('/' + p))) continue;
-        if (f.pathname.includes('/migrations/122_')) continue;
-        assert.ok(!readFileSync(f, 'utf8').includes('tresorerie_ajouter_mouvement'), `${f.pathname} cite tresorerie_ajouter_mouvement`);
+        const rel = f.pathname.slice(RACINE.pathname.length);
+        if (!readFileSync(f, 'utf8').includes('tresorerie_ajouter_mouvement')) continue;
+        assert.ok(permis(rel), `${rel} cite tresorerie_ajouter_mouvement`);
+        if (rel.startsWith('js/')) assert.ok(ecransD2b.includes(rel), `${rel} : sous js/, seul le fichier des noms de portes (D2b) y a droit`);
       }
     }
   });

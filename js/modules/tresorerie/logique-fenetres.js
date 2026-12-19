@@ -2,32 +2,31 @@
 // remplacée, la délégation, le doublon et les avertissements sont décidés par la base (fonctions de la migration 082), derrière les portes du serveur. Ici seulement : présenter, lire ce que
 // la personne tape (euros → centimes), proposer des parts égales et dire si leur total tombe juste (affichage seulement : la base compare aussi, et AVERTIT sans bloquer).
 // Logique pure : aucun import de réseau, aucune horloge (« aujourd'hui » vient du serveur dans la réponse de la fenêtre).
-import { cleNom, dateCourte, jourMois, libelleMoyen as moyenCourt, nombreMilliers } from './logique.js';
+import { cleNom, dateCourte, estMouvementSaisi, jourMois, libelleMoyen as moyenCourt, nombreMilliers } from './logique.js';
 
 export const ACTIONS_ECRITURE = Object.freeze({
   regler: 'tresorerie_regler', remettreAPayer: 'tresorerie_remettre_a_payer', changerDate: 'tresorerie_changer_date', decouper: 'tresorerie_decouper', redecouper: 'tresorerie_redecouper_reste',
   urgent: 'tresorerie_marquer_urgent', corriger: 'tresorerie_corriger_ligne', delegation: 'tresorerie_delegation', delegationPayee: 'tresorerie_delegation_payee',
-  retirer: 'tresorerie_retirer_ligne', remettre: 'tresorerie_remettre_ligne', defaire: 'tresorerie_defaire', ajouter: 'tresorerie_ajouter_ligne',
+  retirer: 'tresorerie_retirer_ligne', remettre: 'tresorerie_remettre_ligne', defaire: 'tresorerie_defaire', ajouterMouvement: 'tresorerie_ajouter_mouvement',   // D2b : « + Ajouter ▾ » (nouveau modèle)
 });
 export const ACTIONS_LECTURE = Object.freeze({
-  fenetre: 'tresorerie_lire_fenetre', historique: 'tresorerie_lire_historique', retirees: 'tresorerie_lire_retirees', doublon: 'tresorerie_chercher_doublon',
+  fenetre: 'tresorerie_lire_fenetre', historique: 'tresorerie_lire_historique', retirees: 'tresorerie_lire_retirees',
   historiqueGlobal: 'tresorerie_lire_historique_global',   // H1 (17/12/2026) : l'écran « Historique »
 });
 
 export const TEXTES_FENETRES = Object.freeze({
   titreModifier: 'Modifier une facture',
-  titreAjouter: 'Ajouter une facture',
-  // PR C (16/12/2026) : « + Ajouter ▾ » ouvre la même fenêtre avec un SENS choisi au menu ; le signe est porté par (sens de la société, avoir), comme le serveur le veut (spec §5).
+  // D2b (19/12/2026) : « + Ajouter ▾ » ouvre une fenêtre simple (Bénéficiaire ou Payeur, Montant, Échéance) ; le sens est celui du menu, jamais déduit d'une société.
   titreDecaissement: 'Ajouter un décaissement',
   titreEncaissement: 'Ajouter un encaissement',
   titreRetirees: 'Lignes retirées',
   fermer: 'Fermer',
+  annuler: 'Annuler',
   enregistrer: 'Enregistrer',
   question1: 'Quelle société ?',
   question2: 'Quelle facture ? (seulement celles pas payées)',
   question3: 'Que veux-tu faire ?',
   choisirSociete: 'Choisis une société',
-  nouvelleSociete: '+ Nouvelle société…',
   aucuneSociete: 'Aucune société : crée-la avec « + Ajouter ».',
   rienAPayer: 'Rien à payer pour cette société.',
   nouvelleDate: 'Nouvelle date',
@@ -52,27 +51,60 @@ export const TEXTES_FENETRES = Object.freeze({
   pasEnregistre: 'Rien n’a été enregistré. Réessaie.',
   chargement: 'Chargement…',
   erreurLecture: 'Impossible de lire les factures. Réessaie dans un instant.',
-  doublonTitre: 'Celle-ci existe déjà ?',
   avoir: 'C’est un avoir (une somme qu’on nous rend ou qu’on rend)',
-  fournisseur: 'Fournisseur (on le paie)',
-  client: 'Client (il nous paie)',
-  nomSociete: 'Nom de la société',
   numero: 'N° de facture',
   dateFacture: 'Date de la facture',
   montant: 'Montant TTC',
   aPayerLe: 'À payer le',
-  // 17/12/2026 : la famille et la marque « Salaires » ne se choisissent plus dans la fenêtre d'ajout, seulement sur la fiche de la société (Références › Sociétés).
-  societe: 'Société',
-  premiereEcheance: 'Première échéance le',
   obligatoire: '* obligatoire',
-  delegationAjout: 'Payée par le client (délégation)',
-  delegationEchec: 'Ligne créée, mais la délégation n’a pas pu être posée : ouvre la ligne et choisis Délégation.',
-  revient: 'Cette dépense revient ?',
-  // Relecture Fable de la PR C : « + Ajouter ▾ › Un encaissement » parle d'argent qui RENTRE (mots de la PR E : « À encaisser »).
-  aEncaisserLe: 'À encaisser le',
-  reglePar: 'Réglé par',
-  revientEncaissement: 'Cet encaissement revient ?',
-  revientAide: 'La ligne que tu enregistres compte pour la première fois ; les lignes du mois en cours et des deux suivants sont créées tout de suite (« montant à confirmer »), les suivantes chaque jour. Tu retrouves la dépense dans « Dépenses qui reviennent ».',
+});
+
+/**
+ * D2b (19/12/2026) : les mots des fenêtres « Ajouter un décaissement / un encaissement » et de la case « avec qui ». Tous ici (aucun prénom, aucun nom de client), euros partout.
+ * Le décaissement parle d'un Bénéficiaire, l'encaissement d'un Payeur (décision 61) ; seule la case change de libellé.
+ */
+export const TEXTES_AJOUT = Object.freeze({
+  beneficiaire: 'Bénéficiaire',
+  payeur: 'Payeur',
+  tapeUnNom: 'Tape un nom…',
+  montant: 'Montant',   // décision 34 : « Montant », pas « Montant TTC »
+  echeance: 'Échéance',
+  groupeFournisseurs: 'Fournisseurs',
+  groupeFiches: 'Fiches',
+  chargement: 'Chargement…',
+  erreurListe: 'Impossible de lire la liste. Réessaie dans un instant.',
+  listeVide: 'Aucun fournisseur ni fiche pour l’instant : tape un nom pour en créer une.',
+  tapePourAffinerFiches: 'Tape pour affiner : d’autres fiches correspondent',
+  tapePourAffinerFournisseurs: 'Tape pour affiner : d’autres fournisseurs correspondent',
+  creer: (texte) => `+ Créer « ${texte} »`,
+  motFournisseur: 'Fournisseur',   // un fournisseur des Achats n'a pas d'étiquette : le mot dit d'où il vient (dessin 5)
+  survolFournisseur: 'Fournisseur des Achats',
+  survolPersonne: 'Personne',
+  survolPersonneDe: (organisation) => `Personne de ${organisation}`,
+  survolOrganisation: 'Organisation',
+  sansEtiquette: 'Cette fiche n’a pas d’étiquette',
+  nom: 'Nom',
+  type: 'Type',
+  personne: 'Personne',
+  organisation: 'Organisation',
+  etiquette: 'Étiquette',
+  etiquetteProposee: 'proposée',
+  aideEtiquette: 'L’étiquette range le mouvement : Cotisations et TVA ont leur onglet.',
+  nomDejaPris: 'Une fiche porte déjà ce nom.',
+  utiliserCelleCi: 'Utiliser celle-ci',
+  creerQuandMeme: 'Créer quand même',
+  fichePerdue: 'Cette fiche n’a pas pu être relue. Cherche-la dans la liste.',
+  inconnuEnregistre: 'On ne sait pas si c’est enregistré : regarde le tableau avant de recommencer.',
+  changerPersonne: 'Pour changer la personne : retire ce mouvement, puis crée-en un autre.',
+  corrigerSaisi: 'Corriger le montant, l’échéance ou le moyen',
+  nonPropose: 'Pas encore possible sur ce mouvement',
+  changerBeneficiaire: 'Changer de bénéficiaire',
+  changerPayeur: 'Changer de payeur',
+  avoir: 'Avoir',
+  numeroDateFacture: 'N° / date de facture',
+  depenseQuiRevient: 'Dépense qui revient',
+  relier: 'Relier',
+  mouvementSaisi: 'mouvement saisi à la main',
 });
 
 /** Les moyens de paiement du choix « Payée par ». */
@@ -83,9 +115,6 @@ export const MOYENS_CHOIX = Object.freeze([
 /** Le moyen en toutes lettres (« Virement »), pour les phrases ; le tableau garde l'abréviation. */
 export const libelleMoyen = (m) => MOYENS_CHOIX.find((x) => x.valeur === m)?.libelle ?? moyenCourt(m);
 export const FAMILLES_CHOIX = Object.freeze([{ valeur: 'normal', libelle: 'Normal' }, { valeur: 'cotisations', libelle: 'Cotisations' }, { valeur: 'tva', libelle: 'TVA' }]);
-export const REPETITIONS_CHOIX = Object.freeze([
-  { valeur: 'non', libelle: 'Non' }, { valeur: 'mois', libelle: 'Chaque mois' }, { valeur: 'trimestre', libelle: 'Chaque trimestre' }, { valeur: 'annee', libelle: 'Chaque année' },
-]);
 
 // ————— Euros tapés ↔ centimes —————
 /** « 1 234,56 », « 100 », « 100,5 », « 100.50 » → centimes entiers ; null si ce n'est pas un montant (ou négatif : le signe vient de la société et de l'avoir, jamais de la saisie). */
@@ -157,20 +186,33 @@ export function libelleFacture(e) {
   return morceaux.join(', ');
 }
 
-/** Les actions proposées pour une facture : liste de { id, libelle }. Une ligne payée se remet à payer ; une délégation en cours se clôt ou se retire. */
+/**
+ * Les actions proposées pour une facture : liste de { id, libelle }. Une ligne payée se remet à payer ; une délégation en cours se clôt ou se retire.
+ * D2b : sur un mouvement saisi à la main (nouveau modèle), « Corriger une erreur » s'appelle « Corriger le montant, l'échéance ou le moyen » (dessin 15) : le N°, la date de facture, l'avoir
+ * et le bénéficiaire ne s'y corrigent pas (le service refuse ces gestes : « Cette action n'est pas encore possible sur ce mouvement »).
+ */
+/** Vrai pour de l'argent qui rentre (le montant signé est positif ; à défaut, société « client »). */
+export const estEncaissement = (e) => (Number.isInteger(e.montant_signe) ? e.montant_signe > 0 : e.sens === 'client');
 export function actionsPossibles(e) {
-  const recu = Number.isInteger(e.montant_signe) ? e.montant_signe > 0 : e.sens === 'client';
-  if (e.solde && !e.delegation) return [{ id: 'remettre_a_payer', libelle: 'Remettre à payer' }, { id: 'payer', libelle: 'Corriger la date ou le moyen du paiement' }, { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'retirer', libelle: 'Retirer la ligne' }];
-  if (e.solde) return [{ id: 'delegation_fin', libelle: 'Retirer la délégation' }, { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'retirer', libelle: 'Retirer la ligne' }];
+  const recu = estEncaissement(e);
+  const corriger = { id: 'corriger', libelle: estMouvementSaisi(e) ? TEXTES_AJOUT.corrigerSaisi : 'Corriger une erreur' };
+  if (e.solde && !e.delegation) return [{ id: 'remettre_a_payer', libelle: 'Remettre à payer' }, { id: 'payer', libelle: 'Corriger la date ou le moyen du paiement' }, corriger, { id: 'retirer', libelle: 'Retirer la ligne' }];
+  if (e.solde) return [{ id: 'delegation_fin', libelle: 'Retirer la délégation' }, corriger, { id: 'retirer', libelle: 'Retirer la ligne' }];
   if (e.delegation) {
     return [{ id: 'delegation_payee', libelle: 'Payée par le client' }, { id: 'delegation_fin', libelle: 'Retirer la délégation' }, { id: 'date', libelle: 'Changer la date' },
-      { id: 'urgent', libelle: e.urgent ? 'Enlever « urgent »' : 'Marquer urgent' }, { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'retirer', libelle: 'Retirer la ligne' }];
+      { id: 'urgent', libelle: e.urgent ? 'Enlever « urgent »' : 'Marquer urgent' }, corriger, { id: 'retirer', libelle: 'Retirer la ligne' }];
   }
   return [
     { id: 'payer', libelle: recu ? 'Elle est encaissée' : 'Elle est payée' }, { id: 'date', libelle: 'Changer la date' },
     { id: 'plusieurs', libelle: e.nb_parts > 1 ? 'Redécouper le reste' : 'Payer en plusieurs fois' }, { id: 'urgent', libelle: e.urgent ? 'Enlever « urgent »' : 'Marquer urgent' },
-    { id: 'corriger', libelle: 'Corriger une erreur' }, { id: 'delegation', libelle: 'Délégation (le client paie)' }, { id: 'retirer', libelle: 'Retirer la ligne' },
+    corriger, { id: 'delegation', libelle: 'Délégation (le client paie)' }, { id: 'retirer', libelle: 'Retirer la ligne' },
   ];
+}
+/** Les gestes barrés (non proposés) d'un mouvement saisi à la main, dans l'ordre du dessin 15 ; « Changer de payeur » pour un encaissement. Aucun si la ligne n'est pas un mouvement saisi. */
+export function gestesBarres(e) {
+  if (!estMouvementSaisi(e)) return [];
+  const T = TEXTES_AJOUT;
+  return [estEncaissement(e) ? T.changerPayeur : T.changerBeneficiaire, T.avoir, T.numeroDateFacture, T.depenseQuiRevient, T.relier];
 }
 
 /**
@@ -179,7 +221,7 @@ export function actionsPossibles(e) {
  */
 export function phraseConfirmation(e, action, saisie = {}) {
   const montant = Number.isInteger(e.montant) ? eurosTexte(e.montant) : 'montant inconnu';
-  const ligne1 = [`${e.nom ?? 'Société inconnue'}, ${e.avoir ? 'avoir' : 'facture'} ${e.numero ?? 'sans numéro'}, `, { fort: montant }];
+  const ligne1 = [`${e.nom ?? 'Société inconnue'}, ${estMouvementSaisi(e) ? TEXTES_AJOUT.mouvementSaisi : `${e.avoir ? 'avoir' : 'facture'} ${e.numero ?? 'sans numéro'}`}, `, { fort: montant }];
   const avant = e.date_echeance ? dateCourte(e.date_echeance) : 'sans date';
   let ligne2 = [];
   if (action === 'payer') ligne2 = [`${e.solde ? `payée le ${e.regle_le ? dateCourte(e.regle_le) : '…'}` : `à payer le ${avant}`} → ${Number.isInteger(e.montant_signe) && e.montant_signe > 0 ? 'encaissée' : 'payée'} le ${dateCourte(saisie.date) || '…'}${saisie.moyen ? ` (${libelleMoyen(saisie.moyen)})` : ''}`];
@@ -269,19 +311,3 @@ export function messageEcriture(erreur) {
 }
 /** Avertissements de la base (ne bloquent jamais) : les phrases, sans doublon. */
 export const phrasesAvertissements = (resultat) => [...new Set((resultat?.avertissements ?? []).map((a) => a.message))];
-
-/**
- * PR C : la fenêtre ouverte depuis « + Ajouter ▾ » a un sens (« sortie » = décaissement, « entree » = encaissement). Le serveur ne connaît que (sens de la société, avoir) : un décaissement vers un
- * client et un encaissement d'un fournisseur sont donc des avoirs. Rend { avoir, phrase } ; `sensSociete` : « fournisseur » ou « client » (celui de la société choisie, ou proposé pour une nouvelle).
- */
-export function avoirSelonSens(sens, sensSociete) {
-  const fournisseur = sensSociete !== 'client';
-  if (sens === 'sortie') {
-    return fournisseur ? { avoir: false, phrase: 'Décaissement à un fournisseur : une facture à payer.' }
-      : { avoir: true, phrase: 'Décaissement à un client : enregistré comme un avoir (une somme qu’on lui rend).' };
-  }
-  return fournisseur ? { avoir: true, phrase: 'Encaissement d’un fournisseur : enregistré comme un avoir (une somme qu’il nous rend).' }
-    : { avoir: false, phrase: 'Encaissement d’un client : une facture à encaisser.' };
-}
-/** Le sens proposé pour une nouvelle société : « fournisseur » pour un décaissement, « client » pour un encaissement. */
-export const sensPropose = (sens) => (sens === 'entree' ? 'client' : 'fournisseur');

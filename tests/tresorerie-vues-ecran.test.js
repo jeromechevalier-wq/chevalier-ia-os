@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import {
   VUES_TABLEAU, VUE_DEPART, BULLE_SOUS_7_JOURS, BULLE_SANS_DATE, BULLE_MONTANT_VUE, entreesVues, etatVueValide, filtrerRecherche, ligneCorrespond, moisMinuscule, nomVue, sousTitre, vueTableau,
 } from '../js/modules/tresorerie/logique.js';
-import { avoirSelonSens, sensPropose, TEXTES_FENETRES } from '../js/modules/tresorerie/logique-fenetres.js';
+import { TEXTES_FENETRES } from '../js/modules/tresorerie/logique-fenetres.js';
 import { nomFichierExcel } from '../js/modules/tresorerie/logique-excel.js';
 import { nomFichierExcel as nomFichierServeur } from '../functions/src/base/tresorerie-excel.js';
 
@@ -124,15 +124,8 @@ describe('C12 « Mes vues » : ce qu\'une vue enregistrée garde', () => {
   });
 });
 
-describe('C9 « + Ajouter ▾ » : le sens choisi décide de l\'avoir (4 cas)', () => {
-  test('C9 décaissement à un fournisseur / client, encaissement d\'un fournisseur / client', () => {
-    assert.deepEqual(avoirSelonSens('sortie', 'fournisseur').avoir, false);
-    assert.deepEqual(avoirSelonSens('sortie', 'client').avoir, true);
-    assert.deepEqual(avoirSelonSens('entree', 'fournisseur').avoir, true);
-    assert.deepEqual(avoirSelonSens('entree', 'client').avoir, false);
-    for (const [s, c] of [['sortie', 'fournisseur'], ['sortie', 'client'], ['entree', 'fournisseur'], ['entree', 'client']]) assert.ok(avoirSelonSens(s, c).phrase.endsWith('.'));
-    assert.equal(sensPropose('sortie'), 'fournisseur');
-    assert.equal(sensPropose('entree'), 'client');
+describe('C9 « + Ajouter ▾ » : le sens du menu (D2b : plus d\'avoir déduit d\'une société)', () => {
+  test('C9 les titres des deux fenêtres', () => {
     assert.equal(TEXTES_FENETRES.titreDecaissement, 'Ajouter un décaissement');
     assert.equal(TEXTES_FENETRES.titreEncaissement, 'Ajouter un encaissement');
   });

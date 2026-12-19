@@ -400,12 +400,13 @@ test('C14 « Solde à venir » a le même « ⬇ <fichier>.xlsx » et le même �
   await capturer(page, 'C14-menu-ajouter-clair');
   await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: 'décaissement' }).click();
   const f = page.locator('.dialogue-tresorerie');
-  await f.locator('[data-role="choix-societe"]').selectOption({ index: 1 });
+  await f.locator('[data-role="saisie-avec-qui"]').fill('Fiche neuve');
+  await f.locator('[data-role="creer"]').click();
   await f.locator('[data-role="saisie-montant"]').fill('100');
   await f.locator('[data-role="saisie-echeance"]').fill('2026-12-31');
   await f.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(f).toHaveCount(0);
-  await expect.poll(() => page.evaluate(() => (window.__ecritures ?? []).map((x) => x.nom))).toContain('tresorerie_ajouter_ligne');
+  await expect.poll(() => page.evaluate(() => (window.__ecritures ?? []).map((x) => x.nom))).toContain('tresorerie_ajouter_mouvement');
   await expect.poll(() => page.evaluate(() => window.__lecturesPrevision)).toBe(lectures + 1);   // la page relit la prévision
 });
 

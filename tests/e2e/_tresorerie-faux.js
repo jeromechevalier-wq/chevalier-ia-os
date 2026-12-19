@@ -102,7 +102,7 @@ export const previsionDe = (lignes, options = {}) => construirePrevision(previsi
 /** Ce que rend la porte `tresorerie_lire_fenetre` : les sociétés des fiches et les factures (montant positif en centimes, `solde` = déjà payée), classées par nom puis échéance. */
 export function fenetreDe(lignes, aujourdhui) {
   const echeances = lignes.map((l) => ({
-    echeance_id: l.echeance_id, ligne_id: l.ligne_id, societe_id: l.nom ? `s-${l.nom}` : null, origine: l.origine, nom: l.nom, sens: l.sens, famille: l.famille, salaires: false, numero: l.numero, date_piece: l.date_piece,
+    echeance_id: l.echeance_id, ligne_id: l.ligne_id, societe_id: l.societe_id === null ? null : (l.nom ? `s-${l.nom}` : null), origine: l.origine, nom: l.nom, sens: l.sens, famille: l.famille, salaires: false, numero: l.numero, date_piece: l.date_piece,
     montant: l.montant_signe === null ? null : Math.abs(l.montant_signe), montant_piece: l.montant_signe === null ? null : lignes.filter((x) => x.ligne_id === l.ligne_id).reduce((somme, x) => somme + Math.abs(x.montant_signe ?? 0), 0), montant_signe: l.montant_signe, avoir: l.avoir, date_lue: l.date_lue,
     date_saisie: l.date_saisie, date_echeance: l.date_echeance, regle_le: l.regle_le, moyen: l.moyen, delegation: l.delegation, delegation_payee_le: l.delegation_payee_le, urgent: l.urgent, a_confirmer: l.a_confirmer,
     rang: l.rang, nb_parts: l.nb_parts, sans_montant: l.montant_signe === null, solde: l.regle_le !== null,
@@ -171,6 +171,8 @@ export function moteurHistorique(rowsDepart, { refusDefaire = null } = {}) {
  * À poser AVANT `connecter`. `window.__appels` : tous les appels (chemin, méthode, corps) ; une écriture serait vue ici.
  */
 export async function poserFauxTresorerie(page, options = {}) {
+  // D2b : le faux répertoire (case « avec qui ») est posé avec le faux de la Trésorerie ; ses demandes se lisent dans `page.__crmsql.appels` ; `options.crmsql` règle son comportement.
+  page.__crmsql = await poserFauxCrmsql(page, options.crmsql ?? {});
   // H1 : `historiqueGlobal` (entrées brutes), `refusHistorique` ({ statut, code, message }), `porteHistoriqueAbsente` (404 action_inconnue), `refusDefaire` (la porte refuse « Défaire »).
   if (options.historiqueGlobal) {
     const moteur = moteurHistorique(options.historiqueGlobal, { refusDefaire: options.refusDefaireHistorique ?? null });
@@ -294,13 +296,16 @@ export async function poserFauxTresorerie(page, options = {}) {
         if ((nom === 'tresorerie_lire_societes' || nom === 'tresorerie_lire_repetitions') && opts.refusLecture) return rep({ code: opts.refusLecture.code, message: opts.refusLecture.message }, opts.refusLecture.statut);
         if (nom === 'tresorerie_lire_societes') return rep({ ok: true, societes: opts.societes, fournisseurs_libres: opts.fournisseursLibres });
         if (nom === 'tresorerie_lire_repetitions') return rep({ ok: true, aujourdhui: opts.aujourdhui, societes: opts.societesCourtes, repetitions: opts.repetitions });
-        if (opts.refusEcriture) return rep({ code: opts.refusEcriture.code, message: opts.refusEcriture.message }, opts.refusEcriture.statut);
+        if (opts.reseauEcriture) { window.__ecritures = [...(window.__ecritures ?? []), { nom, corps, perdue: true }]; throw new TypeError('Failed to fetch'); }   // D2b : la réponse d'une écriture se perd (réseau coupé)
+        if (opts.delaiEcriture) await new Promise((r) => setTimeout(r, opts.delaiEcriture));
+        // `refusEcriture.unefois` (D2b) : seule la PREMIÈRE écriture est refusée (« Créer quand même » passe ensuite) ; `details` : le détail du refus (fiche déjà existante).
+        if (opts.refusEcriture && !(opts.refusEcriture.unefois && window.__refusFait)) { window.__refusFait = true; const re = opts.refusEcriture; return rep({ code: re.code, message: re.message, ...(re.details ? { details: re.details } : {}) }, re.statut); }
         if (nom === 'tresorerie_delegation' && opts.refusDelegation) { window.__ecritures = [...(window.__ecritures ?? []), { nom, corps, refusee: true }]; return rep({ code: 'refus', message: 'Refusé.' }, 409); }   // AD5 : la délégation échoue après la création
         if (nom === 'tresorerie_relier') window.__doublonsRetirees = [...(window.__doublonsRetirees ?? []), corps.ligne_autre_id];
         if (nom === 'tresorerie_pas_doublon') window.__doublonsFaits = [...(window.__doublonsFaits ?? []), `${corps.ligne_a_id}|${corps.ligne_b_id}`];
         window.__previsionApresSaisie = true;   // une écriture du tableau : la prévision relue est la version « après » du jeu d'essai
         window.__ecritures = [...(window.__ecritures ?? []), { nom, corps }];   // l'écriture est notée ici ; le tableau relu reste celui du jeu d'essai
-        return rep({ ok: true, id: 'x', ...(nom === 'tresorerie_ajouter_ligne' ? { echeance_id: 'e-cree' } : {}), creees: opts.creees, avertissements: opts.avertissements });   // AD5 : la création rend l'échéance créée, comme la vraie porte
+        return rep({ ok: true, id: 'x', ...(nom === 'tresorerie_ajouter_ligne' || nom === 'tresorerie_ajouter_mouvement' ? { echeance_id: 'e-cree' } : {}), creees: opts.creees, avertissements: opts.avertissements });   // AD5 : la création rend l'échéance créée, comme la vraie porte
       }
       return rep({ code: 'introuvable', message: 'Introuvable.' }, 404);
     };
@@ -311,8 +316,50 @@ export async function poserFauxTresorerie(page, options = {}) {
     historiqueGlobal: Boolean(options.historiqueGlobal), refusHistorique: options.refusHistorique ?? null, porteHistoriqueAbsente: options.porteHistoriqueAbsente === true,
     refus: options.refus ?? null, enAttente: options.enAttente === true, retarde: options.retarde ?? [], fenetre: fenetreDe(lignes, aujourdhui), historique: options.historique ?? [], retirees: options.retirees ?? [],
     doublons: options.doublons ?? [], doublonsPossibles: options.doublonsPossibles ?? [], doublonsPlus: options.doublonsPlus === true, doublonsPasInstalles: options.doublonsPasInstalles === true, refusDoublons: options.refusDoublons ?? null, societes: options.societes ?? [], fournisseursLibres: options.fournisseursLibres ?? [], repetitions: options.repetitions ?? [], creees: options.creees ?? 0, aujourdhui,
-    societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, refusDelegation: options.refusDelegation === true, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
+    societesCourtes: (options.societes ?? []).map((x) => ({ id: x.id, nom: x.nom, sens: x.sens })), refusEcriture: options.refusEcriture ?? null, reseauEcriture: options.reseauEcriture === true, delaiEcriture: options.delaiEcriture ?? 0, refusDelegation: options.refusDelegation === true, prevision: options.prevision ?? null, previsionApres: options.previsionApres ?? null, refusPrevision: options.refusPrevision ?? null, previsionEnAttente: options.previsionEnAttente === true, refusSaisie: options.refusSaisie ?? null, refusLecture: options.refusLecture ?? null, avertissements: options.avertissements ?? [],
     courriel: options.courriel ?? { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }, refusCourriel: options.refusCourriel ?? null, refusApercu: options.refusApercu ?? null, apercuCourriel, reprise: options.reprise ?? { reprises: [], apercu: null, phrase_confirmation: '', identifiant: '', refus: null, refusEcriture: null, nouvelle: null },
   } });
   return reponses;
+}
+
+// ————— D2b (19/12/2026) : le faux « répertoire » (fonction appelable `crmsqlBase`) pour la case « avec qui » ; données inventées, aucun vrai nom.
+const ENTETES_CRMSQL = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
+export const ETIQUETTES_ESSAI = () => [
+  { id: 'et-tiers', nom: 'Tiers', couleur: '#8a9bb4', code: 'tiers' }, { id: 'et-client', nom: 'Client', couleur: '#3fbf7f', code: 'client' },
+  { id: 'et-salarie', nom: 'Salarié', couleur: '#ecbc06', code: 'salarie' }, { id: 'et-cotis', nom: 'Cotisations', couleur: '#b98ee0', code: 'cotisations' },
+  { id: 'et-tva', nom: 'TVA', couleur: '#fd6455', code: 'tva' },
+];
+export const REPONSE_CHOIX = () => ({
+  ok: true,
+  fournisseurs: [{ id: 'f1', nom: 'Fournisseur Essai A', nom_court: null, siren: null }, { id: 'f2', nom: 'Fournisseur Essai B', nom_court: null, siren: null }],
+  organisations: [{ id: 'o1', nom: 'Organisation Essai A', siren: null, etiquettes: [{ id: 'et-tiers', nom: 'Tiers', couleur: '#8a9bb4', code: 'tiers' }] },
+    { id: 'o2', nom: 'Organisation Essai B', siren: null, etiquettes: [{ id: 'et-client', nom: 'Client', couleur: '#3fbf7f', code: 'client' }, { id: 'et-tiers', nom: 'Tiers', couleur: '#8a9bb4', code: 'tiers' }, { id: 'et-cotis', nom: 'Cotisations', couleur: '#b98ee0', code: 'cotisations' }] }],
+  personnes: [{ id: 'p1', nom: 'Personne Essai A', organisation: { id: 'o1', nom: 'Organisation Essai A', archivee: false }, etiquettes: [{ id: 'et-salarie', nom: 'Salarié', couleur: '#ecbc06', code: 'salarie' }] },
+    { id: 'p2', nom: 'Personne Essai B', organisation: null, etiquettes: [] }],
+  etiquettes: ETIQUETTES_ESSAI(), plus: { fournisseurs: false, organisations: false, personnes: false },
+});
+/**
+ * Pose le faux `crmsqlBase` dans la page. options : { choix (réponse de choix_avec_qui, par défaut REPONSE_CHOIX), vide (liste vide), erreur (la lecture échoue), retardChoix(texte) → ms, fiche (réponse de lire_fiche) }.
+ * Rend { appels } : les demandes reçues (tableau vivant).
+ */
+export async function poserFauxCrmsql(page, options = {}) {
+  const appels = [];
+  await page.route('**/crmsqlBase', async (route) => {
+    if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: ENTETES_CRMSQL });
+    const c = route.request().postDataJSON()?.data ?? {};
+    appels.push(c);
+    const ok = (donnees) => route.fulfill({ status: 200, headers: ENTETES_CRMSQL, contentType: 'application/json', body: JSON.stringify({ result: donnees }) });
+    if (c.action === 'choix_avec_qui') {
+      const ms = options.retardChoix?.(c.texte ?? '');
+      if (ms) await new Promise((r) => setTimeout(r, ms));
+      if (options.erreur) return route.fulfill({ status: 500, headers: ENTETES_CRMSQL, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INTERNAL', message: 'panne' } }) });
+      const base = options.vide ? { ...REPONSE_CHOIX(), fournisseurs: [], organisations: [], personnes: [] } : (options.choix ?? REPONSE_CHOIX());
+      const t = String(c.texte ?? '').toLowerCase();
+      const filtre = (l) => !t || l.nom.toLowerCase().includes(t);
+      return ok({ ...base, fournisseurs: base.fournisseurs.filter(filtre), organisations: base.organisations.filter(filtre), personnes: base.personnes.filter(filtre) });
+    }
+    if (c.action === 'lire_fiche') return ok(options.fiche ?? { ok: true, fiche: { genre: c.genre, id: c.id, nom: 'Organisation Essai A', siren: null, organisation: null, etiquettes: [{ id: 'et-tiers', nom: 'Tiers', couleur: '#8a9bb4', code: 'tiers' }], archivee: false } });
+    return route.fulfill({ status: 400, headers: ENTETES_CRMSQL, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'inconnue' } }) });
+  });
+  return { appels };
 }

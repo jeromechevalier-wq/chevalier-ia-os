@@ -199,51 +199,26 @@ test('C8 « + Ajouter ▾ » est le seul bouton jaune et ouvre « Un décaisseme
   await expect(page.getByRole('dialog').getByRole('heading', { name: 'Ajouter un encaissement' })).toBeVisible();
 });
 
-for (const [menu, societe, avoir, mot] of [
-  ['décaissement', 'Société A', false, 'Décaissement à un fournisseur'],
-  ['décaissement', 'Société E', true, 'Décaissement à un client'],
-  ['encaissement', 'Société E', false, 'Encaissement d’un client'],
-  ['encaissement', 'Société A', true, 'Encaissement d’un fournisseur'],
-]) {
-  test(`C9 ${menu} + ${societe} : avoir ${avoir} envoyé à la porte, la phrase grise le dit`, async ({ page }) => {
+// D2b (19/12/2026) : l'ancien C9 (société + avoir déduit du sens) est remplacé : le sens du menu est ENVOYÉ tel quel (« sortie » / « entree »), la case s'appelle Bénéficiaire ou Payeur, et il n'y a plus
+// ni société, ni avoir, ni « revient » (voir aussi tresorerie-ajout.spec.js).
+for (const [menu, sens, mot, autre] of [['décaissement', 'sortie', 'Bénéficiaire', 'Payeur'], ['encaissement', 'entree', 'Payeur', 'Bénéficiaire']]) {
+  test(`C9 ${menu} : la case s'appelle « ${mot} », le sens « ${sens} » part à la porte, ni société ni avoir`, async ({ page }) => {
     await ouvrir(page);
     await ecran(page).locator('[data-role="ajouter"]').click();
     await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: menu }).click();
     const d = page.getByRole('dialog');
-    const choix = d.locator('[data-role="choix-societe"]');
-    const valeur = await choix.locator('option').filter({ hasText: new RegExp(`^${societe}$`) }).first().getAttribute('value');
-    await choix.selectOption(valeur);
-    await expect(d.locator('[data-role="phrase-sens"]')).toContainText(mot);
-    await expect(d.locator('[data-role="saisie-avoir"]')).toHaveCount(0);
+    await expect(d.getByRole('heading', { name: mot })).toBeVisible();
+    await expect(d.getByRole('heading', { name: autre })).toHaveCount(0);
+    for (const role of ['choix-societe', 'phrase-sens', 'saisie-avoir', 'saisie-numero', 'revient', 'saisie-delegation', 'saisie-moyen']) await expect(d.locator(`[data-role="${role}"]`)).toHaveCount(0);
+    await d.locator('[data-role="saisie-avec-qui"]').fill('Nouvelle fiche');
+    await d.locator('[data-role="creer"]').click();
     await d.locator('[data-role="saisie-montant"]').fill('100');
-    if (avoir && societe === 'Société E') await capturer(page, 'C9-avoir-decaissement-client');
-    if (avoir && societe === 'Société A') await capturer(page, 'C9-avoir-encaissement-fournisseur');
+    await d.locator('[data-role="saisie-echeance"]').fill('2026-12-31');
+    await capturer(page, `C9-${sens}`);
     await d.getByRole('button', { name: /Enregistrer/ }).click();
-    await expect.poll(() => page.evaluate(() => (window.__ecritures ?? []).find((e) => e.nom === 'tresorerie_ajouter_ligne')?.corps?.avoir)).toBe(avoir);
+    await expect.poll(() => page.evaluate(() => (window.__ecritures ?? []).find((e) => e.nom === 'tresorerie_ajouter_mouvement')?.corps?.sens)).toBe(sens);
   });
 }
-
-test('C9 nouvelle société : le sens est proposé selon le menu (encaissement → client)', async ({ page }) => {
-  await ouvrir(page);
-  await ecran(page).locator('[data-role="ajouter"]').click();
-  await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: 'encaissement' }).click();
-  const d = page.getByRole('dialog');
-  await d.locator('[data-role="choix-societe"]').selectOption('__nouvelle__');
-  await expect(d.locator('[data-role="sens"] input[value="client"]')).toBeChecked();
-  await expect(d.locator('[data-role="phrase-sens"]')).toContainText('Encaissement d’un client');
-  // Relecture Fable : les mots suivent le sens (argent qui rentre).
-  await expect(d.getByText('À encaisser le', { exact: true })).toBeVisible();
-  await expect(d.getByText('Réglé par', { exact: true })).toBeVisible();
-  await expect(d.getByText('Cet encaissement revient ?', { exact: true })).toBeVisible();
-  await expect(d.getByText('À payer le', { exact: true })).toHaveCount(0);
-  await expect(d.getByText('Cette dépense revient ?', { exact: true })).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await ecran(page).locator('[data-role="ajouter"]').click();
-  await page.locator('#menu-ajouter [role="menuitem"]').filter({ hasText: 'décaissement' }).click();
-  await expect(d.getByText('À payer le', { exact: true })).toBeVisible();
-  await expect(d.getByText('Payée par', { exact: true })).toBeVisible();
-  await expect(d.getByText('Cette dépense revient ?', { exact: true })).toBeVisible();
-});
 
 test('C10 restent : clic sur une ligne → « Modifier une facture », ⚠ urgent, « Retirées », Délégation (un clic filtre, un second revient), légende, numéros', async ({ page }) => {
   await ouvrir(page);
