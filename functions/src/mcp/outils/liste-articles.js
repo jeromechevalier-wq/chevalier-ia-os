@@ -8,12 +8,14 @@ import { creerParametresListe } from './parametres-liste.js';
 /** Les tris de l'écran des Articles que le serveur sait tenir pour TOUS les articles (CRITERES_TRI_ARTICLES de logique.js), et le sens pris quand on choisit la colonne.
  *  Hors de cette liste, volontairement : « lignes » (nombre de lignes d'achat), « prix » (dernier prix) et « surcout » : ils demandent de lire les lignes d'achat de chaque article. */
 export const TRIS_ARTICLES_OUTIL = Object.freeze(['designation', 'fournisseur', 'achete', 'poids', 'etat']);
+/** Les tris de l'écran que l'assistant ne tient pas : refusés avec leur raison (CRITERES_TRI_ARTICLES = TRIS_ARTICLES_OUTIL + ceux-ci, vérifié par un test). */
+export const TRIS_ECRAN_NON_TENUS = Object.freeze(['lignes', 'prix', 'surcout']);
 export const SENS_NATUREL_ARTICLES = Object.freeze({ designation: 'asc', fournisseur: 'asc', achete: 'desc', poids: 'asc', etat: 'asc' });
 /** Les champs de la réponse d'aujourd'hui (la raison d'une valeur absente, « raison… », suit toujours son champ). */
 export const CHAMPS_ARTICLES = Object.freeze(['designation', 'nomCourt', 'reference', 'unite', 'fournisseurId', 'fournisseur', 'fournisseurNomCourt', 'etat', 'nature', 'natureRaison',
   'poids', 'depensePeriode', 'nbFacturesPeriode', 'dernierPrix', 'dernierPrixLe', 'articleInterne', 'contenu', 'prixRamene', 'suggestion', 'refus']);
 /** Le champ de raison qui accompagne un champ quand sa valeur manque (jamais un champ qui disparaît : « donnée manquante : on le dit »). */
-export const RAISONS_DES_CHAMPS = Object.freeze({ poids: ['raisonPoids'], depensePeriode: ['raisonDepensePeriode'], nbFacturesPeriode: [], dernierPrix: ['raisonDernierPrix'], contenu: ['raisonContenu'], prixRamene: ['raisonPrixRamene'] });
+export const RAISONS_DES_CHAMPS = Object.freeze({ poids: ['raisonPoids'], depensePeriode: ['raisonDepensePeriode'], nbFacturesPeriode: ['raisonPoids'], dernierPrix: ['raisonDernierPrix'], dernierPrixLe: ['raisonDernierPrix'], contenu: ['raisonContenu'], prixRamene: ['raisonPrixRamene'] });
 /** Les champs qui demandent la lecture des lignes d'achat (dernier prix) : sans eux, cette lecture est évitée. */
 export const CHAMPS_AVEC_PRIX = Object.freeze(['dernierPrix', 'dernierPrixLe', 'prixRamene']);
 export const EXEMPLE_ARTICLES = '{ "etat": "a_rapprocher", "tri": "achete", "sens": "desc", "limite": 20 }';

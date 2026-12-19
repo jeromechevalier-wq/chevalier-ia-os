@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { OUTILS_ACHATS, lister_articles_achat } from '../functions/src/mcp/outils/achats.js';
 import { annotationsDe } from '../functions/src/mcp/outils/index.js';
-import { PARAMETRES_ARTICLES, TRIS_ARTICLES_OUTIL, SENS_NATUREL_ARTICLES, CHAMPS_ARTICLES, RAISONS_DES_CHAMPS, ADRESSE_ECRAN_ARTICLES, ETAT_ADRESSE_ARTICLES, garderChampsArticle } from '../functions/src/mcp/outils/liste-articles.js';
+import { PARAMETRES_ARTICLES, TRIS_ARTICLES_OUTIL, TRIS_ECRAN_NON_TENUS, SENS_NATUREL_ARTICLES, CHAMPS_ARTICLES, RAISONS_DES_CHAMPS, ADRESSE_ECRAN_ARTICLES, ETAT_ADRESSE_ARTICLES, garderChampsArticle } from '../functions/src/mcp/outils/liste-articles.js';
 import { ErreurParametre } from '../functions/src/mcp/outils/parametres-liste.js';
 import { MESSAGE_ACCES_REFUSE } from '../functions/src/base/assistant-achats.js';
 import { RAISONS_ARTICLES, PAGES_MAX_TABLE, TAILLE_PAGE_LECTURE, SANS_FOURNISSEUR_ECRAN } from '../functions/src/base/assistant-articles.js';
@@ -38,6 +38,8 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
   test('C2 erreurs qui disent quoi corriger : réglage, valeur reçue, valeurs possibles, exemple ; aucune lecture de la base', async () => {
     const demandes = [
       [{ tri: 'prix' }, /« tri »/, /« prix »/, /designation, fournisseur, achete, poids, etat/],
+      [{ tri: 'surcout' }, /« tri »/, /« surcout » est un tri de l'écran que l'assistant ne tient pas/, /lire les lignes d'achat de chaque article/],
+      [{ tri: 'lignes' }, /« tri »/, /« lignes » est un tri de l'écran/, /Tris possibles : designation/],
       [{ tri: 'Designation' }, /« tri »/, /« Designation »/, /designation/],
       [{ sens: 'desc' }, /« sens »/, /il faut aussi « tri »/, /designation/],
       [{ tri: 'etat', sens: 'descendant' }, /« sens »/, /« descendant »/, /asc, desc/],
@@ -57,6 +59,10 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
       await assert.rejects(lister(e, args), (err) => err instanceof ErreurParametre && motifs.every((m) => m.test(err.message)) && /Exemple : \{/.test(err.message), JSON.stringify(args));
       assert.equal(e.ouvertures.n, 0, `${JSON.stringify(args)} : aucune ouverture de la base`);
       assert.equal(e.base.journal.length, 0, `${JSON.stringify(args)} : aucune requête`);
+    }
+    // le compte est contrôlé AVANT les réglages : un compte refusé reçoit « accès refusé », jamais le détail des réglages
+    for (const args of [{ tri: 'prix' }, { tri: 'inconnu' }, { date_du: '2026-01-01' }]) {
+      await assert.rejects(service({ base: base() }).s.listerArticlesAchat({ email: INTRUS, ...args }), (x) => x.message === MESSAGE_ACCES_REFUSE && x.code === 'acces_refuse', JSON.stringify(args));
     }
     // une clé de 300 caractères n'est jamais recopiée en entier ; une valeur immense non plus
     const e = service({ base: base() });
@@ -80,6 +86,10 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
     assert.deepEqual(ids(await lister(e, { nature: 'toutes' })), [A2, A1, A5, A4, A3]);
     const sansPoids = service({ base: base({ sans: ['v_td_articles_poids'] }) });
     assert.deepEqual(ids(await lister(sansPoids, { nature: 'toutes' })), [A5, A4, A1, A2, A3]);
+    // seul écart de texte avec l'avant (cas dégénéré, dit dans la PR) : la page hors limites est dite, la liste reste vide
+    const hors = await lister(e, { page: 99 });
+    assert.deepEqual([hors.articles.length, hors.total, hors.incomplet], [0, 4, false]);
+    assert.match(hors.message, /^4 article\(s\) de fournisseurs pour ces filtres ; page 99 : 0 article\(s\)\. Page hors limites : il y a 1 page \(50 par page\)\./);
     // passer `tri: designation` n'est pas « sans réglage » : l'ordre implicite reste celui d'avant tant qu'on ne demande rien
     assert.deepEqual(ids(await lister(e, { nature: 'toutes', champs: ['designation'] })), [A2, A1, A5, A4, A3], 'champs seul ne change pas l’ordre');
     // par l'outil : mêmes réponses qu'avec le service
@@ -112,6 +122,23 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
     // les constantes recopiées sont celles de l'écran (C13)
     for (const c of TRIS_ARTICLES_OUTIL) assert.equal(SENS_NATUREL_ARTICLES[c], CRITERES_TRI_ARTICLES.find((x) => x.id === c).sens, c);
     assert.equal(SANS_FOURNISSEUR_ECRAN, SANS_FOURNISSEUR);
+    assert.deepEqual([...TRIS_ARTICLES_OUTIL, ...TRIS_ECRAN_NON_TENUS].sort(), CRITERES_TRI_ARTICLES.map((c) => c.id).sort(), 'tris tenus + tris refusés = tous les tris de l’écran');
+    // un jeu plus riche : nom court vide ou avec espaces, accents, ex aequo complet, fournisseur absent : même rangement que l'écran
+    const r = jeu();
+    r.articles_fournisseur.push(
+      { id: id(3280), fournisseur_id: FA, reference: null, designation: 'Équerre', unite: 'u', nom_court: '   ' },
+      { id: id(3281), fournisseur_id: FA, reference: null, designation: 'Equerre', unite: 'u', nom_court: null },
+      { id: id(3282), fournisseur_id: FB, reference: null, designation: 'Vis', unite: 'u', nom_court: '  Boulon  ' },
+      { id: id(3283), fournisseur_id: FB, reference: null, designation: 'Vis', unite: 'u', nom_court: '  Boulon  ' },
+      { id: id(3284), fournisseur_id: null, reference: null, designation: 'Zinc', unite: 'u', nom_court: '' });
+    r.v_td_articles_poids.push({ article_fournisseur_id: id(3282), achete_ht_12_mois: 310, nb_factures_12_mois: 1, poids: 'B' }, { article_fournisseur_id: id(3283), achete_ht_12_mois: 310, nb_factures_12_mois: 1, poids: 'B' });
+    const poidsR = new Map(r.v_td_articles_poids.map((p) => [p.article_fournisseur_id, { achete: p.achete_ht_12_mois, nbFactures: p.nb_factures_12_mois, classe: p.poids }]));
+    const ecranR = construireListe(r.articles_fournisseur.map((a) => ({ ...a, fournisseurs: r.fournisseurs.find((f) => f.id === a.fournisseur_id) })), r.rapprochements_articles, r.articles_reference, new Map())
+      .map((x) => ({ ...x, poids: poidsR.get(x.article.id) ?? { achete: 0, nbFactures: 0, classe: 'C' } }));
+    const eR = service({ base: base({ donnees: r }) });
+    for (const critere of TRIS_ARTICLES_OUTIL) for (const sens of ['asc', 'desc']) {
+      assert.deepEqual(ids(await lister(eR, { nature: 'toutes', tri: critere, sens, limite: 100 })), trierArticles(ecranR, { critere, sens }).map((x) => x.article.id), `jeu riche : ${critere} ${sens}`);
+    }
     // un fournisseur inconnu : le texte de l'écran, rangé avec lui ; un article ex aequo garde un ordre stable (identifiant)
     const g = jeu();
     g.articles_fournisseur.push({ id: id(3290), fournisseur_id: null, reference: null, designation: 'Colle', unite: 'u', nom_court: null }, { id: id(3291), fournisseur_id: null, reference: null, designation: 'Colle', unite: 'u', nom_court: null });
@@ -155,8 +182,20 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
     const g = jeu();
     g.articles_fournisseur = Array.from({ length: PAGES_MAX_TABLE * TAILLE_PAGE_LECTURE + 1 }, (_, i) => ({ id: id(100000 + i), fournisseur_id: FA, reference: null, designation: `Article ${i}`, unite: 'u', nom_court: null }));
     const rg = await lister(service({ base: base({ donnees: g }) }), { compter: true });
-    assert.deepEqual([rg.incomplet, rg.raisonIncomplet], [true, RAISONS_ARTICLES.trop_long]);
+    assert.deepEqual([rg.incomplet, rg.raisonIncomplet], [true, RAISONS_ARTICLES.trop_long_avance]);
     assert.match(rg.message, /le total est un minimum/);
+    assert.equal(rg.raisonIncomplet, RAISONS_ARTICLES.trop_long_avance);
+    assert.doesNotMatch(JSON.stringify(rg), /précise un filtre/, 'compter : jamais deux consignes contraires');
+    // compter ne lit ni la vue lente du poids, ni les raisons de l'IA, ni les unités, ni la période (sauf le filtre poids, qui lit la vue)
+    const leger = service({ base: base() });
+    await lister(leger, { compter: true });
+    for (const t of ['v_td_articles_poids', 'v_suggestions_ia_raisons', 'v_reglages_achats']) assert.ok(!leger.base.tablesLues().includes(t), t);
+    assert.ok(!leger.base.sqls().some((q) => q.includes('liste_unites')), 'pas de liste des unités');
+    const avecPoids = service({ base: base() });
+    assert.equal((await lister(avecPoids, { compter: true, poids: 'A' })).total, 1);
+    assert.ok(avecPoids.base.tablesLues().includes('v_td_articles_poids'), 'le filtre poids lit la vue');
+    // compter n'a pas besoin du tri : « achete » sur une base sans poids ne le refuse pas
+    assert.equal((await lister(service({ base: base({ sans: ['v_td_articles_poids'] }) }), { compter: true, tri: 'achete' })).total, 4);
     // le poids absent ou en panne n'empêche pas de compter
     assert.equal((await lister(service({ base: base({ sans: ['v_td_articles_poids'] }) }), { compter: true })).total, 4);
   });
@@ -180,6 +219,20 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
     assert.equal(m.get(A3).dernierPrix, null);
     assert.equal(m.get(A3).raisonDernierPrix, RAISONS_ARTICLES.aucun_achat, 'la raison suit le champ');
     assert.equal(m.get(A3).raisonContenu, RAISONS_ARTICLES.pas_rapproche);
+    // dernierPrixLe et nbFacturesPeriode gardent la raison de leur valeur absente
+    const le = await lister(service({ base: base() }), { nature: 'toutes', champs: ['dernierPrixLe'] });
+    const a3 = le.articles.find((a) => a.articleFournisseurId === A3);
+    assert.deepEqual([a3.dernierPrixLe, a3.raisonDernierPrix], [null, RAISONS_ARTICLES.aucun_achat]);
+    const nb = await lister(service({ base: base({ sans: ['v_td_articles_poids'] }) }), { nature: 'toutes', champs: ['nbFacturesPeriode'] });
+    for (const a of nb.articles) assert.deepEqual([a.nbFacturesPeriode, a.raisonPoids], [null, RAISONS_ARTICLES.poids_absent]);
+    // règle générale : demandé seul, un null est toujours accompagné d'un champ « raison… » (sauf les champs dont le vide est une information)
+    const VIDE_INFORMATION = ['nomCourt', 'reference', 'fournisseurNomCourt', 'natureRaison', 'articleInterne', 'suggestion', 'unite', 'fournisseurId', 'fournisseur'];
+    for (const base_ of [base(), base({ sans: ['v_td_articles_poids'] })]) {
+      for (const c of CHAMPS_ARTICLES.filter((x) => !VIDE_INFORMATION.includes(x))) {
+        const rr = await lister(service({ base: base_ }), { nature: 'toutes', champs: [c], limite: 100 });
+        for (const a of rr.articles) if (a[c] === null) assert.ok(Object.keys(a).some((k) => /^raison/.test(k)), `${c} null sans raison`);
+      }
+    }
     // les champs autorisés sont exactement ceux de la réponse d'aujourd'hui (aux raisons près)
     const complet = (await lister(service({ base: base() }), { nature: 'toutes', limite: 100 })).articles;
     const vus = new Set(complet.flatMap((a) => Object.keys(a)));
@@ -211,6 +264,15 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
     assert.equal(vus.length, 120);
     assert.equal(new Set(vus).size, 120, 'aucun doublon entre les pages');
     assert.deepEqual(vus, Array.from({ length: 120 }, (_, i) => id(10119 - i)), 'du dernier au premier');
+    // lecture coupée : une demande avancée ne dit jamais « précise un filtre » ; la demande d'avant garde son texte
+    const g = jeu();
+    g.articles_fournisseur = Array.from({ length: PAGES_MAX_TABLE * TAILLE_PAGE_LECTURE + 1 }, (_, i) => ({ id: id(100000 + i), fournisseur_id: FA, reference: null, designation: `Article ${i}`, unite: 'u', nom_court: null }));
+    const eg = service({ base: base({ donnees: g }) });
+    const coupe = await lister(eg, { tri: 'fournisseur', limite: 1 });
+    assert.equal(coupe.raisonIncomplet, RAISONS_ARTICLES.trop_long_avance);
+    assert.doesNotMatch(JSON.stringify(coupe), /précise un filtre/);
+    assert.match(coupe.message, /le tri ne porte que sur les 10 000 premiers articles lus/);
+    assert.equal((await lister(eg, { limite: 1 })).raisonIncomplet, RAISONS_ARTICLES.trop_long, 'la demande d’avant garde son texte');
     const p9 = await lister(e, { tri: 'designation', page: 9 });
     assert.deepEqual([p9.articles.length, p9.total, p9.incomplet], [0, 120, false]);
     assert.match(p9.message, /Page hors limites : il y a 3 pages \(50 par page\)\./);
@@ -287,6 +349,8 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
     for (const mot of ['tri', 'sens', 'compter', 'champs', 'adresse_ecran', 'Pas de période ni de montant', 'Exemple', 'Lecture seule']) assert.ok(description.includes(mot), mot);
     assert.equal((description.match(/Exemple :/g) ?? []).length, 1, 'un seul exemple');
     for (const t of TRIS_ARTICLES_OUTIL) assert.ok(description.includes(t), t);
+    assert.doesNotMatch(description, /liste légère/, 'ici les champs sont tous rendus par défaut : champs allège');
+    assert.match(lister_articles_achat.schema.champs.description, new RegExp(`tous par défaut.*${CHAMPS_ARTICLES.join(', ')}`));
     assert.doesNotMatch(description, /coefficient|\bfrais\b|\bcharges?\b|@/i, 'vocabulaire : jamais « frais », « charge » ni « coefficient »');
     assert.doesNotMatch(JSON.stringify(ajoute), /coefficient/i);
     const d = jeu();
@@ -306,6 +370,6 @@ describe('MCP1-C · lister_articles_achat pilotable', () => {
     console.log(`TRANSCRIPTION 3 ${JSON.stringify(trois)}`);
     assert.deepEqual(un.articles.map((a) => a.designation), ['Ciment gris 35 kg', 'Tuile plate 165']);
     assert.equal(deux.total, 5);
-    assert.match(trois.erreur, /Réglage « tri » refusé : valeur reçue « prix »\. Valeurs possibles : designation, fournisseur, achete, poids, etat\. Exemple : /);
+    assert.match(trois.erreur, /Réglage « tri » refusé : « prix » est un tri de l'écran que l'assistant ne tient pas .*Tris possibles : designation, fournisseur, achete, poids, etat\. Exemple : /);
   });
 });

@@ -9,8 +9,8 @@
 import { RPC_ASSISTANT } from './porte-base.js';
 import { sqlRpc, resultatRpc } from './porte-requetes.js';
 import { normaliser } from '../../partage/achats-logique.js';
-import { PARAMETRES_ARTICLES, garderChampsArticle, CHAMPS_AVEC_PRIX, SENS_NATUREL_ARTICLES, ADRESSE_ECRAN_ARTICLES, ETAT_ADRESSE_ARTICLES } from '../mcp/outils/liste-articles.js';
-import { decouperPage, resumer } from '../mcp/outils/parametres-liste.js';
+import { PARAMETRES_ARTICLES, TRIS_ECRAN_NON_TENUS, TRIS_ARTICLES_OUTIL, garderChampsArticle, CHAMPS_AVEC_PRIX, SENS_NATUREL_ARTICLES, ADRESSE_ECRAN_ARTICLES, ETAT_ADRESSE_ARTICLES } from '../mcp/outils/liste-articles.js';
+import { decouperPage, resumer, ErreurParametre } from '../mcp/outils/parametres-liste.js';
 import { COLONNES_CALCUL_SURCOUT, RAISONS_SURCOUT, raisonsHorsCalcul, lireCalcul, raisonsSurcout } from '../../partage/achats-calcul-surcout.js';
 
 /** La fonction de la base qui rend la liste fermée des unités d'un article interne (009, 095) : nommée par la liste blanche, jamais par un argument. */
@@ -47,6 +47,7 @@ export const MESSAGE_ARTICLE_INTROUVABLE = 'Article introuvable.';
 export const MESSAGE_ARTICLE_INTERNE_INTROUVABLE = 'Article interne introuvable.';
 export const RAISONS_ARTICLES = Object.freeze({
   trop_long: 'Liste trop longue pour être lue en entier : précise un filtre.',
+  trop_long_avance: 'Liste trop longue pour être lue en entier : les filtres ne réduisent pas la lecture ; le total est un minimum et le tri ne porte que sur les 10 000 premiers articles lus.',
   pages: 'Il reste des pages : demande la page suivante.',
   poids_absent: 'Poids pas encore possible avec cette base.',
   poids_panne: 'Poids indisponible pour l’instant.',
@@ -305,8 +306,11 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
     // MCP1-C (I4) : les réglages du socle (tri, sens, compter, champs) sont contrôlés AVANT toute lecture, avec un refus qui dit quoi corriger. `limite` et `page` gardent la tolérance
     // d'avant (une limite trop grande est ramenée au plafond), sauf avec `compter`, qui refuse « page », « limite » et « champs ».
     const { limite: _l, page: _p, ...sansPages } = reglages;
+    const e = await controler(email, 'lire'); // le compte d'abord : un compte refusé ne reçoit jamais le détail des réglages
+    if (TRIS_ECRAN_NON_TENUS.includes(reglages.tri)) {
+      throw new ErreurParametre(`Réglage « tri » refusé : « ${reglages.tri} » est un tri de l'écran que l'assistant ne tient pas (il faudrait lire les lignes d'achat de chaque article). Tris possibles : ${TRIS_ARTICLES_OUTIL.join(', ')}. Exemple : { "tri": "designation", "sens": "asc" }.`, 'tri');
+    }
     const reg = PARAMETRES_ARTICLES.valider(reglages.compter === true ? reglages : sansPages);
-    const e = await controler(email, 'lire');
     const n = Number.isInteger(limite) ? Math.min(Math.max(limite, 1), LIMITE_LISTE_MAX) : LIMITE_LISTE_DEFAUT;
     const p = Number.isInteger(page) && page >= 1 ? page : 1;
     if (etat !== undefined && !ETATS_ARTICLE.includes(etat)) throw new ErreurAchats('État inconnu : a_rapprocher, suggere ou valide.', 'filtre_inconnu');
@@ -326,16 +330,17 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       const natures = avecNatures ? await tout(VUE_NATURES, { colonnes: ['article_fournisseur_id', 'nature', 'raison'], filtres: [['nature', 'in.(frais,charge)']], tri: ['article_fournisseur_id'] }) : [];
       const rejetes = aVue(lire, VUE_REJETES, 'article_fournisseur_id')
         ? new Set((await tout(VUE_REJETES, { colonnes: ['article_fournisseur_id'], tri: ['article_fournisseur_id'] })).map((x) => x.article_fournisseur_id)) : new Set();
-      const lectureRaisons = await lireRaisonsIa(lire);
+      // Un simple compte n'a besoin ni des raisons de l'IA, ni de la période, ni des unités, ni du poids (sauf pour filtrer par poids) : ces lectures sont sautées.
+      const lectureRaisons = reg.compter ? null : await lireRaisonsIa(lire);
       if (lectureRaisons?.coupe) coupe = true;
-      const periodeMois = await lirePeriode(lire);
+      const periodeMois = reg.compter ? 12 : await lirePeriode(lire);
       // liste_unites dans un point de sauvegarde : un échec rend null + « Liste des unités illisible. », la suite se lit quand même.
-      const lectureUnites = await lectureProtegee(cx, 'c5_unites', 'lister_articles', 'unites_illisibles', () => lireUnites(cx, cat));
+      const lectureUnites = reg.compter ? { ok: true, v: null } : await lectureProtegee(cx, 'c5_unites', 'lister_articles', 'unites_illisibles', () => lireUnites(cx, cat));
       const unitesPermises = lectureUnites.ok ? lectureUnites.v : null;
       // Le poids (vue LENTE, 035 / 044) en dernier des lectures entières, dans un point de sauvegarde : une panne laisse la liste sortir, poids null + raison.
       let etatPoids = 'absent';
       let poidsParArticle = null;
-      if (aVue(lire, VUE_POIDS, 'poids')) {
+      if (aVue(lire, VUE_POIDS, 'poids') && !(reg.compter && poids === undefined)) {
         const r = await lectureProtegee(cx, 'c5_poids', 'lister_articles', 'poids_indisponible',
           () => lireTout(lire, VUE_POIDS, { colonnes: ['article_fournisseur_id', 'achete_ht_12_mois', 'nb_factures_12_mois', 'poids'], tri: ['article_fournisseur_id'] }));
         if (r.ok) {
@@ -348,7 +353,7 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
         throw new ErreurAchats(`Le filtre « poids » est impossible : ${etatPoids === 'absent' ? RAISONS_ARTICLES.poids_absent : RAISONS_ARTICLES.poids_panne} Relance sans ce filtre.`, 'poids_indisponible');
       }
 
-      if ((reg.tri === 'achete' || reg.tri === 'poids') && etatPoids !== 'ok') {
+      if (!reg.compter && (reg.tri === 'achete' || reg.tri === 'poids') && etatPoids !== 'ok') {
         throw new ErreurAchats(`Le tri « ${reg.tri} » est impossible : ${etatPoids === 'absent' ? RAISONS_ARTICLES.poids_absent : RAISONS_ARTICLES.poids_panne} Choisis un autre tri (designation, fournisseur, etat).`, 'poids_indisponible');
       }
 
@@ -398,8 +403,9 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       if (reg.compter) {
         // I1 : le nombre, calculé ici sur l'ensemble filtré ; jamais la liste. La lecture coupée est dite : le total est alors un minimum.
         const masque = nature === 'article' ? ' Ce qui n\'est pas un article et pas encore traité est masqué (nature: toutes pour tout compter).' : '';
-        const minimum = coupe ? ` Lecture limitée : ${RAISONS_ARTICLES.trop_long.replace(' : précise un filtre.', '')}, le total est un minimum (les filtres ne réduisent pas la lecture).` : '';
-        return { total, incomplet: coupe, ...(coupe ? { raisonIncomplet: RAISONS_ARTICLES.trop_long } : {}), message: `${total} article${total > 1 ? 's' : ''} de fournisseurs pour ces filtres.${masque}${minimum}`, ...adresse, avertissement: AVERTISSEMENT };
+        // « le total est un minimum » : vrai tant que chaque table liée a au plus une ligne par article (cas d'aujourd'hui) ; à revoir si une table liée dépasse 10 000 lignes avant les articles.
+        const minimum = coupe ? ` ${RAISONS_ARTICLES.trop_long_avance}` : '';
+        return { total, incomplet: coupe, ...(coupe ? { raisonIncomplet: RAISONS_ARTICLES.trop_long_avance } : {}), message: `${total} article${total > 1 ? 's' : ''} de fournisseurs pour ces filtres.${masque}${minimum}`, ...adresse, avertissement: AVERTISSEMENT };
       }
       const morceau = decouperPage(liste, n, p);
       const pageListe = morceau.lignes;
@@ -432,11 +438,11 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       const incomplet = coupe || morceau.incomplet;
       const phrases = [`${total} article(s) de fournisseurs pour ces filtres ; page ${p} : ${rendus.length} article(s).`];
       if (rendus.length === 0 && total > 0) phrases.push(`Page hors limites : il y a ${Math.ceil(total / n)} page${Math.ceil(total / n) > 1 ? 's' : ''} (${n} par page).`);
-      if (coupe && reg.demandeAvancee) phrases.push('Lecture limitée : les filtres et le tri ne la réduisent pas, le total est un minimum.');
+      if (coupe && reg.demandeAvancee) phrases.push(RAISONS_ARTICLES.trop_long_avance);
       if (!avecRefusVue || !avecNatures || !lectureRaisons) phrases.push(RAISONS_ARTICLES.vues_absentes);
       if (etatPoids !== 'ok') phrases.push(etatPoids === 'absent' ? RAISONS_ARTICLES.poids_absent : RAISONS_ARTICLES.poids_panne);
       return {
-        articles: rendus, total, page: p, limite: n, incomplet, ...(incomplet ? { raisonIncomplet: coupe ? RAISONS_ARTICLES.trop_long : RAISONS_ARTICLES.pages } : {}),
+        articles: rendus, total, page: p, limite: n, incomplet, ...(incomplet ? { raisonIncomplet: coupe ? (reg.demandeAvancee ? RAISONS_ARTICLES.trop_long_avance : RAISONS_ARTICLES.trop_long) : RAISONS_ARTICLES.pages } : {}),
         periodeMois, unitesPermises, ...(unitesPermises === null ? { raisonUnitesPermises: RAISONS_ARTICLES.unites_illisibles } : {}),
         message: phrases.join(' '), ...adresse, avertissement: AVERTISSEMENT,
       };

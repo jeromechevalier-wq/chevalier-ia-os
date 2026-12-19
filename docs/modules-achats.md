@@ -629,6 +629,9 @@ Les factures déjà dans « À valider » peuvent être **relues à fond avec le
 - **`champs`** : sans `dernierPrix`, `dernierPrixLe` ni `prixRamene`, la lecture des lignes d'achat est évitée (réponse plus légère et plus rapide).
 - **Adresse** : `#/achatsarticles/liste`, la liste sans requête, dite « liste seule » dans `adresse_ecran_etat` (l'écran des Articles n'a pas d'adresse pour les filtres ni le tri) ; l'outil d'adresse n'est pas étendu aux Articles.
 - **Lecture figée** : une demande avancée (tri ou compter) se fait dans une transaction à état figé (`repeatable read`) ; la demande d'avant garde la lecture simple.
-- **Les filtres ne réduisent pas la lecture** : l'outil lit chaque table en entier (10 pages de 1 000 lignes au plus) puis filtre en mémoire ; le message d'une lecture coupée le dit pour une demande avancée.
+- **Les filtres ne réduisent pas la lecture** : l'outil lit chaque table en entier (10 pages de 1 000 lignes au plus) puis filtre en mémoire ; pour une demande avancée, une lecture coupée dit (`raisonIncomplet` et `message`) que les filtres ne la réduisent pas, que le total est un minimum et que le tri ne porte que sur les 10 000 premiers articles lus ; la demande d'avant garde son texte.
+- **Tris de l'écran refusés avec leur raison** : `lignes`, `prix`, `surcout` (il faudrait lire les lignes d'achat de chaque article) ; un test garde l'égalité « tris tenus + tris refusés = tris de l'écran ».
+- **`champs`** : tous les champs par défaut (c'est `champs` qui allège) ; `dernierPrixLe` et `nbFacturesPeriode` gardent la raison de leur valeur absente. **`compter`** ne lit ni la vue lente du poids (sauf filtre `poids`), ni les raisons de l'IA, ni les unités, ni la période ; il n'a pas besoin du tri.
+- **Le compte est contrôlé avant les réglages** : un compte refusé reçoit « accès refusé », jamais le détail des réglages.
 - **Chez les clients** : absent (les Achats vivent dans la base de la maison) ; l'outil y répond « pas branché ».
 
