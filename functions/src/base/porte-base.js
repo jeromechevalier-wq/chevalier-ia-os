@@ -116,6 +116,8 @@ export const RPC_NAVIGATEUR = Object.freeze(['lister_favoris_os', 'basculer_favo
 export const LECTURES_NAVIGATEUR = Object.freeze([
   'articles_fournisseur', 'articles_reference', 'chantiers', 'etablissements_fournisseur', 'factures', 'fournisseurs',
   'lignes_facture', 'mode_emploi_champs', 'mode_emploi_objets', 'rapprochements_articles',
+  // 12c-2 (19/12/2026, migration 127) : les repères (cadres) des lignes d'une facture, lus avec la page Examiner ; positions seulement, jamais de texte. Pas pour l'assistant, qui ne lit que des textes et des montants.
+  'factures_reperes',
   // 097 (C3-1, 15/12/2026) : les notes d'un article interne (fiche de l'article et bloc « Ranger dans ») ; écrites seulement par l'action ajouter_note_article_reference.
   'notes_articles_reference',
   // 12/12/2026 : l'IBAN n'est plus qu'une information lue sur les factures : les tables et vues du circuit de vérification (ibans_confirmes, ibans_faux, ibans_saisis,

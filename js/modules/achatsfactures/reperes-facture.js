@@ -1,0 +1,89 @@
+// PR 12c-2 (19/12/2026) : le CADRE JAUNE sur le PDF d'une facture. Logique PURE de l'écran Examiner (aucun DOM, aucun réseau, aucun texte du PDF) : mettre en forme les repères lus avec la page
+// (table `factures_reperes`, migration 127 : page et cadre en fractions de la page, notés à la lecture de la facture), retrouver ceux d'une ligne ou d'un bon, dire quand il n'y en a pas.
+// Règle de fond : « un faux cadre est pire que pas de cadre » : un repère n'est montré que pour une ligne AFFICHÉE et lue (jamais une ligne ajoutée à la main), et un repère ambigu (deux cadres pour le
+// même élément) est ignoré. Le clic ne lit rien de plus : tout est déjà là.
+// Le format d'un cadre est celui du lecteur commun (achatscommun/pdf-lecteur.js, `poserReperes`) : { page, x, y, l, h, role, libelle }, fractions de la page.
+
+export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'chantier']);
+
+export const TEXTES_REPERES = Object.freeze({
+  introuvable: 'Repère non trouvé : l\'élément est lu mais je ne sais pas où il est écrit sur la page.',
+  scan: 'Document scanné : l\'élément ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.',
+  libelles: Object.freeze({ ligne: 'Ligne de la facture', bl: 'Numéro de BL', chantier: 'Chantier' }),
+  voirLigne: 'Voir cette ligne sur la facture',
+  voirBon: 'Voir ce bon sur la facture',
+});
+
+const arrondi = (v) => Math.round(Number(v) * 10000) / 10000;   // 4 décimales (le lecteur arrondit lui-même l'affichage)
+
+/**
+ * Les lignes brutes de la lecture (`ligne_id, nature, page, x, y, largeur, hauteur` ; les nombres décimaux reviennent en texte) mises en forme : { ligne_id, nature, page, x, y, l, h }.
+ * Un repère mal formé (nature inconnue, page absente, nombre illisible, cadre qui sort de la page) est écarté : jamais deviné.
+ */
+export function reperesLus(lignes) {
+  if (!Array.isArray(lignes)) return [];
+  const sortie = [];
+  for (const r of lignes) {
+    const page = Number(r?.page);
+    const [x, y, l, h] = [r?.x, r?.y, r?.largeur, r?.hauteur].map((v) => (v === null || v === undefined || v === '' ? NaN : arrondi(v)));
+    if (!r?.ligne_id || !NATURES_REPERES.includes(r.nature) || !Number.isInteger(page) || page < 1) continue;
+    if (![x, y, l, h].every((v) => Number.isFinite(v)) || x < 0 || y < 0 || l <= 0 || h <= 0 || x + l > 1.0001 || y + h > 1.0001) continue;
+    sortie.push({ ligne_id: String(r.ligne_id), nature: r.nature, page, x, y, l, h });
+  }
+  return sortie;
+}
+
+/**
+ * Les repères rangés par ligne lue : Map(identifiant de ligne → { ligne, bl, chantier }). Deux repères pour le même couple (ligne, nature) : AUCUN des deux (ambigu = aucun cadre ; la base
+ * l'interdit déjà, c'est un filet).
+ */
+export function indexerReperes(reperes) {
+  const parLigne = new Map();
+  const vus = new Set();
+  const ambigus = new Set();
+  for (const r of Array.isArray(reperes) ? reperes : []) {
+    const k = `${r.ligne_id}|${r.nature}`;
+    if (vus.has(k)) { ambigus.add(k); continue; }
+    vus.add(k);
+    if (!parLigne.has(r.ligne_id)) parLigne.set(r.ligne_id, {});
+    parLigne.get(r.ligne_id)[r.nature] = r;
+  }
+  for (const k of ambigus) { const [id, nature] = k.split('|'); if (parLigne.get(id)) delete parLigne.get(id)[nature]; }
+  return parLigne;
+}
+
+const cadre = (r) => ({ page: r.page, x: r.x, y: r.y, l: r.l, h: r.h, role: r.nature, libelle: TEXTES_REPERES.libelles[r.nature] });
+
+/** Une rangée peut-elle être cliquée ? Seulement une ligne LUE (jamais ajoutée à la main ni ignorée), reconnue (elle a son identifiant) et seulement si les lignes enregistrées sont celles qui ont été lues. */
+export const rangeeReperable = (ligne, lectureColle) => Boolean(lectureColle && ligne && ligne.id && !ligne.ajoutee_a_la_main && !ligne.ligne_vide);
+
+/** Le cadre d'une ligne ([] s'il n'y en a pas). `index` : le résultat de `indexerReperes`, ou null (lecture manquante : aucun cadre). */
+export const cadresDeLigne = (index, ligneId) => { const r = ligneId ? index?.get(String(ligneId))?.ligne : null; return r ? [cadre(r)] : []; };
+
+/** Les cadres d'un bon (le numéro de BL, puis la ligne du chantier s'il y en a une), rattachés à la première ligne du bon ; jamais plus d'un cadre par nature. */
+export function cadresDeBon(index, premiereLigneId) {
+  const e = premiereLigneId ? index?.get(String(premiereLigneId)) : null;
+  return [e?.bl, e?.chantier].filter(Boolean).map(cadre);
+}
+
+/** La ligne affichée qui ouvre un bon (`premiere_ligne` = position de la ligne lue), ou null. Les lignes ajoutées à la main n'ont pas de position lue. */
+export const ligneDuBon = (lignes, bon) => (Array.isArray(lignes) ? lignes.find((l) => !l.ajoutee_a_la_main && Number(l.position) === Number(bon?.premiere_ligne)) ?? null : null) ?? null;
+
+/**
+ * Le statut d'un clic : 'trouve' (au moins un cadre), 'scan' (aucun cadre et le PDF est un scan : l'extraction le dit), sinon 'introuvable' (aucun cadre : lecture manquante, facture pas encore reprise,
+ * rangée ambiguë). Aujourd'hui la lecture ne note pas le format du PDF dans l'extraction : le cas « scan » ne s'allume que si elle le fait un jour (`extraction.format === 'pdf_scanne'`).
+ */
+export function statutReperes(cadres, extraction) {
+  if (Array.isArray(cadres) && cadres.length) return 'trouve';
+  return extraction?.format === 'pdf_scanne' ? 'scan' : 'introuvable';
+}
+
+/** La bulle du ⓘ (dit pourquoi il n'y a pas de cadre), ou null quand le cadre est posé. */
+export const bulleReperes = (statut) => (statut === 'scan' ? TEXTES_REPERES.scan : statut === 'introuvable' ? TEXTES_REPERES.introuvable : null);
+
+/** L'étiquette courte d'une ligne (« Ligne 3 ») et d'un bon (« BL n° … » ; un retour de marchandise : « Retour n° … »). Jamais de texte lu sur le PDF autre que le numéro du bon déjà affiché. */
+export const etiquetteLigne = (ligne) => `Ligne ${ligne.position}`;
+export const etiquetteBon = (bon) => `${bon.type === 'AV' ? 'Retour' : 'BL'} n° ${bon.numero}`;
+
+/** La phrase sous le tableau : « Ligne 3 : cadre posé sur la facture. » ou « Ligne 3 » (l'écran ajoute alors le ⓘ SEUL, sans tiret). */
+export const phraseReperes = (etiquette, statut) => (statut === 'trouve' ? `${etiquette} : cadre posé sur la facture.` : etiquette);
