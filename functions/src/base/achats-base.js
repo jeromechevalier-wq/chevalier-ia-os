@@ -235,6 +235,25 @@ export const REFUS_REJET = Object.freeze({
   decideur_manquant: [403, 'Ce geste demande une personne connue de cet espace.'],
   qui_obligatoire: [403, 'Ce geste demande une personne.'],
 });
+/**
+ * 121 (A1a) : saisir une facture fournisseur « à la main » (sans PDF d'abord) et refuser « c'est la même facture ». Refus de la base en français (aucun code montré).
+ * AVERTISSEMENTS_SAISIE_MAIN : la liste fermée des avertissements rendus (jamais un texte inventé par la base).
+ */
+export const MESSAGE_SAISIE_MAIN_PAS_INSTALLEE = 'La saisie d’une facture à la main n’est pas encore installée dans la base de cette maison.';
+export const AVERTISSEMENTS_SAISIE_MAIN = Object.freeze(['doublon_probable']);
+export const REFUS_SAISIE_MAIN = Object.freeze({
+  fournisseur_introuvable: [404, 'Ce fournisseur est introuvable ou archivé : choisis-en un autre.'],
+  montant_invalide: [400, 'Le montant doit être supérieur à zéro, avec au plus deux décimales.'],
+  montant_ht_invalide: [400, 'Le montant hors taxes ne peut pas être négatif, avec au plus deux décimales.'],
+  montant_ht_superieur_ttc: [400, 'Le montant hors taxes ne peut pas dépasser le montant toutes taxes comprises.'],
+  date_obligatoire: [400, 'La date de la facture est obligatoire.'],
+  date_invalide: [400, 'Cette date ne paraît pas juste : vérifie l’année.'],
+  facture_introuvable: [409, 'Cette facture n’est pas disponible pour une saisie à la main.'],
+  deja_a_la_main: [409, 'Cette facture est déjà enregistrée à la main.'],
+  couple_inconnu: [409, 'Ces deux factures ne vont plus ensemble : recharge la page.'],
+  voie_refusee: [403, 'Une facture se saisit à l’écran ou par l’assistant d’une personne.'],
+  qui_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
+});
 export const RETOURS_ANNULATION_REJET = Object.freeze(['acceptee', 'a_traiter']);
 
 /** Voies acceptées (le rôle Postgres de chacune est dans ROLES de porte-base.js). */
@@ -333,6 +352,17 @@ const DEFINITIONS = Object.freeze({
   annuler_rejet_facture: Object.freeze({
     fonction: 'annuler_rejet_facture', personne: true, rendAnnulationRejet: true, pasInstalle: MESSAGE_REJET_PAS_INSTALLE,
     cles: Object.freeze({ facture_id: 'uuid', phrase: 'texte' }), args: (d) => ({ p_facture_id: d.facture_id, p_phrase: d.phrase }),
+  }),
+  // 121 (A1a) : une facture saisie à la main (fournisseur, TTC, date ; HT facultatif) et « Non, ce sont deux factures ». Jamais n8n. Les fonctions lisent la personne dans la séance
+  // (pas de p_qui). Réponses en liste blanche (reponseSaisieMain).
+  saisir_facture_main: Object.freeze({
+    fonction: 'factures_saisir_main', personne: true, sansQui: true, rendSaisieMain: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
+    cles: Object.freeze({ fournisseur_id: 'uuid', montant_ttc: 'montant_main', date_facture: 'date', montant_ht: 'montant_main_ht?' }),
+    args: (d) => ({ p_fournisseur_id: d.fournisseur_id, p_montant_ttc: d.montant_ttc, p_date_facture: d.date_facture, p_facture_id: null, p_montant_ht: d.montant_ht ?? null }),
+  }),
+  refuser_meme_facture: Object.freeze({
+    fonction: 'factures_refuser_meme', personne: true, sansQui: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
+    cles: Object.freeze({ manuelle_id: 'uuid', autre_id: 'uuid' }), args: (d) => ({ p_manuelle_id: d.manuelle_id, p_autre_id: d.autre_id }),
   }),
   relier_chantier: Object.freeze({
     fonction: 'relier_facture_chantier', personne: true,
@@ -607,7 +637,7 @@ const champsLibres = (v) => objetSimple(v) && Object.keys(v).length >= 1 && Obje
   && Object.entries(v).every(([k, x]) => /^[a-z][a-z_]{0,39}$/.test(k)
     && (x === null || typeof x === 'boolean' || (typeof x === 'number' && Number.isFinite(x)) || (typeof x === 'string' && x.length <= 500)));
 /** Une date AAAA-MM-JJ qui existe (le 31/02 est refusé). */
-const dateExiste = (v) => {
+export const dateExiste = (v) => {
   if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
   const d = new Date(`${v}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
@@ -641,6 +671,9 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'motif_rejet') return typeof v === 'string' && MOTIFS_REJET.includes(v);
   if (sorte === 'statut_vu_rejet') return typeof v === 'string' && STATUTS_VUS_REJET.includes(v);
   if (sorte === 'phrase_rejet?') return v === undefined || v === null || (typeof v === 'string' && v.length <= 1000 && !v.includes('\u0000'));
+  // 121 : un montant saisi à la main : un nombre fini (jamais un texte), au plus deux décimales ; le TTC est supérieur à zéro, le HT facultatif est de zéro ou plus (la base refait tout).
+  if (sorte === 'montant_main') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
+  if (sorte === 'montant_main_ht?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
   if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
   if (sorte === 'resultat_contestation') return typeof v === 'string' && RESULTATS_CONTESTATION.includes(v); // 051
   // 053 : une note OBLIGATOIRE (la note de suivi) : texte non vide après `trim`, NOTE_MAX caractères au plus, sans caractère nul.
@@ -706,6 +739,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1)
   'affecter_facture', // 100 (AF1)
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
+  'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
   'accepter_hausses', // 118 (NG1)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
@@ -798,6 +832,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
   affecter_facture: REFUS_AFFECTATION,
   rejeter_facture: REFUS_REJET, // 113
   annuler_rejet_facture: REFUS_REJET, // 113
+  saisir_facture_main: REFUS_SAISIE_MAIN, // 121
+  refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
@@ -1040,6 +1076,7 @@ function reponseDe(def, rendu) {
   if (def.rendHausses) return reponseHausses(rendu); // 118
   if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
   if (def.rendRejet) return reponseRejet(rendu); // 113
+  if (def.rendSaisieMain) return reponseSaisieMain(rendu); // 121
   if (def.rendAnnulationRejet) return reponseAnnulationRejet(rendu); // 113
   if (!def.rend) return { ok: true };
   if (typeof def.rend === 'string') return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
@@ -1094,6 +1131,14 @@ export function reponseAffectation(rendu) {
   return r;
 }
 
+/** 121 : la réponse de factures_saisir_main en LISTE BLANCHE : facture_id (uuid) et avertissements (liste fermée AVERTISSEMENTS_SAISIE_MAIN, sans doublon). */
+export function reponseSaisieMain(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (typeof rendu.facture_id === 'string' && UUID.test(rendu.facture_id)) r.facture_id = rendu.facture_id.toLowerCase();
+  r.avertissements = Array.isArray(rendu.avertissements) ? [...new Set(rendu.avertissements.filter((x) => AVERTISSEMENTS_SAISIE_MAIN.includes(x)))] : [];
+  return r;
+}
 /** 113 : la réponse de rejeter_facture en LISTE BLANCHE : statut (refusee), ancien_statut (a_valider | acceptee), suivis_en_cours (entier >= 0). */
 export function reponseRejet(rendu) {
   const r = { ok: true };
@@ -1255,7 +1300,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         }
         const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet || def.rendSaisieMain ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));
