@@ -73,6 +73,13 @@ test('D2b.2 la liste (dessin 4) : fournisseurs puis fiches, pastilles (deux au p
   await expect(option(page, 'Personne Essai A')).toHaveAttribute('title', 'Personne de Organisation Essai A');
   const noms = await f.locator('[data-role="option-avec-qui"] .tresorerie-avec-qui-nom').allTextContents();
   expect(noms.slice(2)).toEqual([...noms.slice(2)].sort((a, b) => a.localeCompare(b, 'fr')));   // les fiches, personnes et organisations mêlées, par ordre alphabétique
+  // Dessin 4 : avec un texte tapé, « + Créer « … » » est la DERNIÈRE ligne, et le survol dit « Personne de … ».
+  await caseQui(page).fill('Essai');
+  const creer = f.locator('[data-role="creer"]');
+  await expect(creer).toBeVisible();
+  await expect(creer).toContainText('Essai');
+  expect(await f.locator('[data-role="liste-avec-qui"] > li').last().getAttribute('data-role')).toBe('creer');
+  await option(page, 'Personne Essai A').hover();
   await capturer(page, 'd2b-4-liste');
   await caseQui(page).fill('Personne');
   await expect(f.locator('[data-role="option-avec-qui"]')).toHaveCount(2);
