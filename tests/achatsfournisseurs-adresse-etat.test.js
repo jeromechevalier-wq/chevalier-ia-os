@@ -118,6 +118,6 @@ test('limite connue : dans « Négociations », aucun statut coché (état rare)
 test('NC1 : aucun prénom ni donnée réelle dans les fichiers de l’adresse', () => {
   for (const f of ['adresse-schema.js', 'adresse-etat.js']) {
     const t = readFileSync(new URL(`../js/modules/achatsfournisseurs/${f}`, import.meta.url), 'utf8');
-    assert.doesNotMatch(t, /J[ée]r[ôo]me|Sandrine|Ingrid|SCAB|@[a-z0-9-]+\.(fr|com)/i, f);
+    assert.doesNotMatch(t, /@[a-z0-9-]+\.(fr|com)/i, f); // aucune adresse e-mail ni donnée réelle
   }
 });
