@@ -830,3 +830,8 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 - **M5** : « Garder » le TTC puis « Prendre la valeur du PDF » sur le HT remet le TTC lu **seulement si le PDF l'a lu** (corrigé en A1b) ; le cas « TTC gardé puis HT remis » donne un TTC gardé et un HT lu : à montrer à Jérôme avant l'écran.
 - **M6** : l'avertissement `doublon_possible` de `corriger_champ` n'est pas filtré par le « Oui » (le filtre du couple confirmé est dans `lireContexteControles`, pas dans `corriger_champ`).
 - **M2** : la vue des écarts retient les saisies à la main qui ont une lecture `lecture:courrier` (et non le motif `information_du_fournisseur`) : équivalent en pratique (seul le « Oui » joint un scan à une saisie).
+
+## Achats : PR 12c-2, le cadre jaune sur le PDF d'une facture (19/12/2026)
+- **Rien à installer** : aucune migration, aucun réglage. Le cadre n'apparaît que pour les factures qui ont des repères (migration 127 installée, puis lecture d'une facture ou rattrapage `scripts/127-rattrapage-reperes-factures.mjs`, voir la PR 12c-1). Sans repère : un « ⓘ » seul au clic, aucune erreur.
+- **Plateforme clients (sans base SQL)** : non concernée (l'écran Examiner des factures vit avec la base).
+- **Non vérifié** : le ressenti sur de vraies factures (PDF fabriqués seulement dans ce dépôt public) ; la mesure de vitesse est faite sur une facture fabriquée de 4 lignes, pas sur 127 lignes.

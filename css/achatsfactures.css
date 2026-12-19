@@ -91,6 +91,14 @@ html body .examiner-bloc table.tableau-lignes td[data-libelle='Réf.'] { color: 
 html body .examiner-bloc table.tableau-lignes td[data-role='prix-catalogue'] { color: var(--texte2); }
 html body .examiner-bloc table.tableau-lignes td.montant[data-libelle='Total HT'] { color: var(--texte); font-weight: var(--poids-moyen); }
 html body .examiner-bloc table.tableau-lignes tr.ligne-bon > th { background: var(--survol); border-top: 2px solid var(--bordure-forte); font-weight: var(--poids-moyen); color: var(--texte); }
+/* PR 12c-2 : une rangée LUE (ou le titre d'un bon) se clique pour poser le cadre jaune sur le PDF : curseur main, léger fond au survol ; la rangée active porte un liseré à gauche ET du gras (la couleur ne porte jamais seule le sens). */
+html body .examiner-bloc table.tableau-lignes tr.ligne-reperable { cursor: pointer; }
+html body .examiner-bloc table.tableau-lignes tr.ligne-reperable:hover > td, html body .examiner-bloc table.tableau-lignes tr.ligne-reperable:hover > th { background: var(--survol); }
+html body .examiner-bloc table.tableau-lignes tr.ligne-reperable:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+html body .examiner-bloc table.tableau-lignes tr.repere-actif > td, html body .examiner-bloc table.tableau-lignes tr.repere-actif > th { background: var(--survol); font-weight: var(--poids-moyen); }
+html body .examiner-bloc table.tableau-lignes tr.repere-actif > td:first-child, html body .examiner-bloc table.tableau-lignes tr.repere-actif > th:first-child { box-shadow: inset 4px 0 0 var(--texte); }
+.repere-phrase { margin: var(--esp-2) 0 0; }
+.repere-phrase[hidden] { display: none; }
 /* La désignation n'est jamais coupée (décision du 16/12) ; l'étiquette « Article » la suit sur sa dernière ligne, les mentions viennent après. */
 .tableau-lignes .designation-rangee { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--esp-2); row-gap: 2px; min-width: 0; }
 .tableau-lignes .designation-rangee > .corr-mention { margin-left: 0; }
@@ -180,6 +188,12 @@ html body .examiner-bloc .tableau-tres-serre table.tableau-lignes td[data-libell
 .pdf-pagination { white-space: nowrap; font-size: var(--fs-menu); }
 .pdf-pages { display: flex; flex-direction: column; align-items: center; gap: var(--esp-3); }
 .pdf-page { display: block; max-width: none; background: var(--panneau); box-shadow: var(--ombre); }
+/* PR 12 / 12c-2 : quand le lecteur commun (achatscommun/pdf-lecteur.js) reçoit des repères (le Prévisionnel et la page Examiner d'une facture), chaque page est dans un bloc de la largeur de son canvas, avec un calque de cadres
+   posés en pourcentages de la page. Règles déplacées de css/previsionnel.css sans changer une valeur ; les deux couleurs viennent de css/tokens.css (aucune couleur écrite en dur dans cette feuille). Jaune qui laisse lire
+   le chiffre + trait noir : lisible sur la page blanche du PDF en mode clair comme en mode sombre, puisque la page du PDF reste blanche. */
+.pdf-page-bloc { position: relative; display: block; max-width: none; }
+.pdf-reperes { position: absolute; inset: 0; pointer-events: none; }
+.pdf-repere { position: absolute; box-sizing: border-box; background: var(--cadre-repere-fond); border: 2px solid var(--cadre-repere-trait); border-radius: 2px; }
 .pdf-indispo { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--esp-2); height: 100%; padding: var(--esp-6); text-align: center; color: var(--texte2); }
 
 @media (max-width: 767px) {

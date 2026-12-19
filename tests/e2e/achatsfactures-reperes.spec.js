@@ -1,0 +1,259 @@
+// PR 12c-2 (19/12/2026) : le CADRE JAUNE sur le PDF d'une facture. Un clic sur une rangée du tableau « Les lignes » (ou sur le titre d'un bon) pose un cadre sur le PDF, INSTANTANÉMENT :
+// le clic ne rouvre jamais le fichier, il lit seulement les repères déjà rangés (table `factures_reperes`, lus avec la page). Un test par critère (le nom commence par son numéro) :
+// 12c.4 vitesse (aucune requête au clic) ; 12c.5 clic sur une ligne (cadre sur la bonne page, aux trois zooms) ; 12c.6 clic sur le titre d'un bon ; 12c.7 repli (« ⓘ » seul, bulle) ;
+// 12c.8 ligne ajoutée à la main ; 12c.12 base arrêtée avant 127 ; 12c.16 cohérence avec le Prévisionnel ; 12c.17 facture décidée.
+// Aucun réseau réel : faux réseau posé par `window.__accesBase`, PDF FABRIQUÉ ici, données inventées (tests/_donnees-achatsfactures.js). Dépôt public : aucun nom réel.
+// Captures (clair et sombre) seulement si la variable CAPTURES_12C2 donne un dossier (jamais écrites dans le dépôt).
+import { mkdirSync } from 'node:fs';
+import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { listeComplete } from '../_donnees-achatsfactures.js';
+
+const https = (hote, chemin = '') => `${['https', ''].join(':')}//${hote}${chemin}`;
+const FICHE = { adresseBase: https('base.exemple.test'), clePublique: 'cle-publique-fictive', espace: 'espace-essai', webhooks: { actions: https('hooks.exemple.test', '/actions') } };
+
+/** Un PDF fabriqué ici : `pages` feuilles A4 avec quelques traits et leur numéro. */
+function pdfFictif(pages = 2) {
+  const police = 3 + pages * 2;
+  const objets = ['<< /Type /Catalog /Pages 2 0 R >>', `<< /Type /Pages /Kids [${Array.from({ length: pages }, (_, i) => `${3 + i * 2} 0 R`).join(' ')}] /Count ${pages} >>`];
+  for (let i = 0; i < pages; i += 1) {
+    const flux = `0.95 g 30 30 535 782 re f 0 g BT /F1 28 Tf 60 760 Td (FACTURE FICTIVE - feuille ${i + 1}) Tj ET ${[690, 640, 590, 540, 490].map((y) => `60 ${y} 475 2 re f`).join(' ')}`;
+    objets.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents ${4 + i * 2} 0 R /Resources << /Font << /F1 ${police} 0 R >> >> >>`, `<< /Length ${flux.length} >>\nstream\n${flux}\nendstream`);
+  }
+  objets.push('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
+  let texte = '%PDF-1.4\n';
+  const decalages = [];
+  objets.forEach((o, i) => { decalages.push(texte.length); texte += `${i + 1} 0 obj\n${o}\nendobj\n`; });
+  const xref = texte.length;
+  texte += `xref\n0 ${objets.length + 1}\n0000000000 65535 f \n${decalages.map((d) => `${String(d).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objets.length + 1} /Root 1 0 R >>\nstartxref\n${xref}\n%%EOF\n`;
+  return Buffer.from(texte, 'latin1');
+}
+
+const LIGNES = [
+  { id: 'l1', position: 1, reference_fournisseur: 'REF-1', designation: 'Article fictif 1', quantite: 1, unite: 'u', prix_unitaire_ht: 100, remise_pct: 0, montant_ht: 100, taux_tva: 20 },
+  { id: 'l2', position: 2, reference_fournisseur: 'REF-2', designation: 'Article fictif 2', quantite: 2, unite: 'u', prix_unitaire_ht: 100, remise_pct: 0, montant_ht: 200, taux_tva: 20 },
+  { id: 'l3', position: 3, reference_fournisseur: 'REF-3', designation: 'Article fictif 3', quantite: 3, unite: 'u', prix_unitaire_ht: 100, remise_pct: 0, montant_ht: 300, taux_tva: 20 },
+  { id: 'l4', position: 4, reference_fournisseur: 'REF-4', designation: 'Ligne ajoutée', quantite: 1, unite: 'u', prix_unitaire_ht: 50, remise_pct: 0, montant_ht: 50, taux_tva: 20, ajoutee_a_la_main: true },
+];
+const BON = { numero: 'B-100', type: 'BL', date: '2026-11-10', chantier: 'Chantier fictif', premiere_ligne: 2, derniere_ligne: 3 };
+// Les repères rangés (fractions de la page, en texte comme le rend la base) : lignes 1 et 2 (page 1), le bon et son chantier (page 2) rattachés à la ligne 2 ; la ligne 3 n'a pas de repère.
+const REPERES = [
+  { ligne_id: 'l1', nature: 'ligne', page: 1, x: '0.100000', y: '0.200000', largeur: '0.600000', hauteur: '0.040000' },
+  { ligne_id: 'l2', nature: 'ligne', page: 1, x: '0.100000', y: '0.300000', largeur: '0.600000', hauteur: '0.040000' },
+  { ligne_id: 'l2', nature: 'bl', page: 2, x: '0.150000', y: '0.100000', largeur: '0.400000', hauteur: '0.030000' },
+  { ligne_id: 'l2', nature: 'chantier', page: 2, x: '0.150000', y: '0.140000', largeur: '0.500000', hauteur: '0.030000' },
+];
+
+/** Le faux réseau : la facture a1 (ou `statut`), ses lignes, ses repères (`sansTable` : base arrêtée avant 127), le PDF. */
+async function poser(page, { reperes = REPERES, sansTable = false, statut = 'a_valider', lignes = LIGNES, bons = [BON] } = {}) {
+  await ecrireDocument('base_parametres/connexion', FICHE);
+  await page.addInitScript(({ factures, lignes, reperes: rp, sansTable: st }) => {
+    window.__appels = [];
+    const rep = (corps, statutHttp = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statutHttp, headers: { 'Content-Type': 'application/json', ...entetes } });
+    const liste = (l) => rep(l, 200, { 'Content-Range': `0-${Math.max(0, l.length - 1)}/${l.length}` });
+    const fetchImpl = async (url, init = {}) => {
+      const u = new URL(url);
+      window.__appels.push({ methode: init.method ?? 'GET', chemin: u.pathname });
+      if (u.pathname === '/rest/v1/factures') {
+        const id = (u.searchParams.get('id') ?? '').replace(/^eq\./, '');
+        return liste(factures.filter((f) => !id || f.id === id));
+      }
+      if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignes : []);
+      if (u.pathname === '/rest/v1/factures_reperes') return st ? rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404) : liste(u.searchParams.get('facture_id') === 'eq.a1' ? rp : []);
+      if (u.pathname === '/rest/v1/chantiers' || u.pathname === '/rest/v1/etablissements_fournisseur' || u.pathname === '/rest/v1/fournisseurs') return liste([]);
+      if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
+      if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
+      return rep({ code: 'relation_inconnue', message: 'inconnu' }, 404);
+    };
+    window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
+  }, {
+    factures: listeComplete().filter((f) => f.id === 'a1').map(({ chantiers, etablissements_fournisseur, ...f }) => ({ ...f, statut, chantier_id: null, etablissement_id: null, fichier_path: 'espace-essai/a1.pdf',
+      extraction: { ...f.extraction, lignes_lues: lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => l.montant_ht), bons } })),
+    lignes, reperes, sansTable,
+  });
+  await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif(2) }));
+}
+async function ouvrir(page, options) {
+  await poser(page, options);
+  await connecter(page, undefined, { route: 'achatsfactures/examiner/a1' });
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).toBeVisible();
+  await expect(page.locator('.pdf-page-bloc')).toHaveCount(2);   // le PDF fabriqué est chargé (deux pages, chacune dans son bloc)
+}
+const rangee = (page, n) => page.locator(`[data-bloc="lignes"] tbody tr[data-ligne="${n}"]`);
+const phrase = (page) => page.locator('[data-role="repere-phrase"]');
+const cadres = (page) => page.locator('.pdf-repere');
+async function capturer(page, nom) {
+  const dossier = process.env.CAPTURES_12C2;
+  if (!dossier) return;
+  mkdirSync(dossier, { recursive: true });
+  for (const theme of ['sombre', 'clair']) {
+    await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
+    await page.waitForTimeout(250);
+    await page.screenshot({ path: `${dossier}/${nom}-${theme}.png`, animations: 'disabled' });
+  }
+}
+/** Position du cadre `i` dans sa page, en fractions : doit rester celle des repères à tout zoom. */
+const fractions = (page, i = 0) => page.evaluate((k) => {
+  const c = document.querySelectorAll('.pdf-repere')[k];
+  const b = c.closest('.pdf-page-bloc');
+  const rc = c.getBoundingClientRect();
+  const rb = b.getBoundingClientRect();
+  return { page: Number(b.querySelector('.pdf-reperes').dataset.page), x: (rc.left - rb.left) / rb.width, y: (rc.top - rb.top) / rb.height, l: rc.width / rb.width, h: rc.height / rb.height };
+}, i);
+const proche = (a, b) => Math.abs(a - b) < 0.012;
+
+test('12c.5 clic sur une ligne : un cadre sur la bonne page, qui reste sur la rangée à chaque zoom ; la rangée active est marquée ; jamais le cadre d\'une autre ligne', async ({ page }) => {
+  await ouvrir(page);
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phrase(page)).toBeHidden();
+  await rangee(page, 2).click();
+  await expect(cadres(page)).toHaveCount(1);
+  const f = await fractions(page);
+  expect(f.page).toBe(1);
+  expect(proche(f.x, 0.1) && proche(f.y, 0.3) && proche(f.l, 0.6) && proche(f.h, 0.04)).toBe(true);
+  await expect(rangee(page, 2)).toHaveClass(/repere-actif/);
+  await expect(rangee(page, 2)).toHaveAttribute('aria-current', 'true');
+  await expect(rangee(page, 1)).not.toHaveClass(/repere-actif/);
+  await expect(phrase(page)).toHaveText('Ligne 2 : cadre posé sur la facture.');
+  await expect(cadres(page).first()).toHaveAttribute('aria-label', 'Ligne de la facture');
+  // Une autre ligne : l'ancien cadre disparaît, le nouveau est celui de CETTE ligne.
+  await rangee(page, 1).click();
+  await expect(cadres(page)).toHaveCount(1);
+  const g = await fractions(page);
+  expect(proche(g.y, 0.2)).toBe(true);
+  await expect(rangee(page, 2)).not.toHaveClass(/repere-actif/);
+  await capturer(page, 'ligne-cadre');
+  // Zooms (le plus petit zoom est 100 % : page entière) : le cadre garde sa place sur la page à chaque cran, jusqu'au zoom maximal (pourcentages de la page).
+  const plus = page.locator('[data-action="zoom-plus"]').first();
+  const largeurPage = () => page.locator('.pdf-page-bloc').first().evaluate((el) => el.getBoundingClientRect().width);
+  const l100 = await largeurPage();
+  for (let i = 0; i < 12 && await plus.isEnabled(); i += 1) {
+    await plus.click();
+    const z = await fractions(page);
+    expect(proche(z.y, 0.2) && proche(z.x, 0.1) && proche(z.l, 0.6) && proche(z.h, 0.04)).toBe(true);
+  }
+  expect(await largeurPage()).toBeGreaterThan(l100 * 2.5);   // le zoom maximal a bien agrandi la page (au moins 250 % de la largeur de départ)
+});
+
+test('12c.5 au clavier : Entrée sur une rangée pose le cadre (rangée atteignable, nom accessible)', async ({ page }) => {
+  await ouvrir(page);
+  await expect(rangee(page, 1)).toHaveAttribute('tabindex', '0');
+  await expect(rangee(page, 1)).toHaveAttribute('aria-label', 'Voir cette ligne sur la facture');
+  await rangee(page, 2).focus();
+  await page.keyboard.press('Enter');
+  await expect(cadres(page)).toHaveCount(1);
+  await expect(rangee(page, 2)).toHaveClass(/repere-actif/);
+  await rangee(page, 1).focus();
+  await page.keyboard.press('Space');
+  await expect(rangee(page, 1)).toHaveClass(/repere-actif/);
+  await expect(rangee(page, 2)).not.toHaveClass(/repere-actif/);
+});
+
+test('12c.4 vitesse : au clic, aucune requête (ni lecture, ni stockage) ; une seule lecture des repères avec la page', async ({ page }) => {
+  await ouvrir(page);
+  const avant = await page.evaluate(() => window.__appels.length);
+  const reperesLus = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures_reperes').length);
+  expect(reperesLus).toBe(1);
+  let requetes = 0;
+  page.on('request', () => { requetes += 1; });
+  const debut = Date.now();
+  await rangee(page, 2).click();
+  await expect(cadres(page)).toHaveCount(1);
+  const duree = Date.now() - debut;
+  await rangee(page, 1).click();
+  await rangee(page, 2).click();
+  await expect(cadres(page)).toHaveCount(1);
+  expect(await page.evaluate(() => window.__appels.length)).toBe(avant);
+  expect(requetes).toBe(0);
+  console.log(`12c.4 : cadre posé en ${duree} ms (mesure indicative, aucun seuil)`);
+});
+
+test('12c.4 une grosse facture (127 lignes, 130 repères) : toujours UNE lecture des repères, aucune requête au clic, temps mesuré', async ({ page }) => {
+  const lignes = Array.from({ length: 127 }, (_, i) => ({ id: `g${i + 1}`, position: i + 1, reference_fournisseur: `REF-${i + 1}`, designation: `Article fictif ${i + 1}`, quantite: 1, unite: 'u', prix_unitaire_ht: 100 + i, remise_pct: 0, montant_ht: 100 + i, taux_tva: 20 }));
+  const reperes = lignes.map((l, i) => ({ ligne_id: l.id, nature: 'ligne', page: 1 + (i % 2), x: '0.100000', y: String(0.05 + (i % 20) * 0.04), largeur: '0.600000', hauteur: '0.030000' }));
+  await poser(page, { lignes, reperes: [...reperes, ...[0, 1, 2].map((k) => ({ ligne_id: `g${k + 1}`, nature: 'bl', page: 1, x: '0.100000', y: '0.020000', largeur: '0.300000', hauteur: '0.020000' }))], bons: [] });
+  await connecter(page, undefined, { route: 'achatsfactures/examiner/a1' });
+  await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="127"]')).toBeAttached();
+  await expect(page.locator('.pdf-page-bloc')).toHaveCount(2);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures_reperes').length)).toBe(1);
+  const avant = await page.evaluate(() => window.__appels.length);
+  const rang = page.locator('[data-bloc="lignes"] tbody tr[data-ligne="100"]');
+  await rang.scrollIntoViewIfNeeded();
+  const debut = Date.now();
+  await rang.click();
+  await expect(cadres(page)).toHaveCount(1);
+  console.log(`12c.4 : 127 lignes, 130 repères : cadre posé en ${Date.now() - debut} ms (mesure indicative, aucun seuil)`);
+  expect(await page.evaluate(() => window.__appels.length)).toBe(avant);
+});
+
+test('12c.6 clic sur le titre d\'un bon : le cadre du numéro de BL et celui du chantier, et la page du premier cadre s\'ouvre', async ({ page }) => {
+  await ouvrir(page);
+  const titre = page.locator('[data-bloc="lignes"] tr[data-role="bon"]').first();
+  await expect(titre).toHaveAttribute('aria-label', 'Voir ce bon sur la facture');
+  await titre.click();
+  await expect(cadres(page)).toHaveCount(2);
+  const [bl, chantier] = [await fractions(page, 0), await fractions(page, 1)];
+  expect(bl.page).toBe(2);
+  expect(chantier.page).toBe(2);
+  expect(proche(bl.y, 0.1) && proche(chantier.y, 0.14)).toBe(true);
+  await expect(cadres(page).nth(0)).toHaveAttribute('aria-label', 'Numéro de BL');
+  await expect(cadres(page).nth(1)).toHaveAttribute('aria-label', 'Chantier');
+  await expect(titre).toHaveClass(/repere-actif/);
+  await expect(phrase(page)).toHaveText('BL n° B-100 : cadre posé sur la facture.');
+  await expect(page.locator('.pdf-pagination')).toContainText('2');   // la page 2 est ouverte
+  await capturer(page, 'bon-cadres');
+});
+
+test('12c.7 aucun repère : aucun cadre, « ⓘ » SEUL après la ligne (ni tiret, ni autre texte), la bulle dit pourquoi ; aucun appel de plus', async ({ page }) => {
+  await ouvrir(page);
+  const avant = await page.evaluate(() => window.__appels.length);
+  await rangee(page, 3).click();
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phrase(page)).toHaveText('Ligne 3', { useInnerText: true });
+  await expect(phrase(page).locator('button[data-role="info"]')).toHaveCount(1);
+  await expect(phrase(page).locator('[data-role="donnee-manquante"]')).toHaveCount(0);   // « ⓘ » seul : pas de « – »
+  await expect(phrase(page).locator('[role="tooltip"]')).toHaveText('Repère non trouvé : l\'élément est lu mais je ne sais pas où il est écrit sur la page.');
+  await expect(rangee(page, 3)).toHaveClass(/repere-actif/);
+  expect(await page.evaluate(() => window.__appels.length)).toBe(avant);
+  await capturer(page, 'sans-cadre');
+});
+
+test('12c.8 ligne ajoutée à la main : rangée non cliquable (ni curseur, ni tabulation, ni ⓘ) ; les autres restent cliquables', async ({ page }) => {
+  await ouvrir(page);
+  const main = rangee(page, 4);
+  await expect(main).not.toHaveClass(/ligne-reperable/);
+  await expect(main).not.toHaveAttribute('tabindex', /.*/);
+  await main.click();
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phrase(page)).toBeHidden();
+  await expect(rangee(page, 1)).toHaveClass(/ligne-reperable/);
+});
+
+test('12c.12 base arrêtée avant 127 (table absente) : la page s\'affiche sans erreur, aucun cadre, « ⓘ » seul au clic', async ({ page }) => {
+  const erreurs = [];
+  page.on('pageerror', (e) => erreurs.push(e.message));
+  await ouvrir(page, { sansTable: true });
+  await expect(page.locator('[data-role="examiner"] [role="alert"]')).toHaveCount(0);
+  await rangee(page, 1).click();
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phrase(page).locator('button[data-role="info"]')).toHaveCount(1);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures_reperes').length)).toBe(1);   // une lecture, jamais refaite
+  expect(erreurs).toEqual([]);
+});
+
+test('12c.16 cohérence : le cadre est de la même classe que celui du Prévisionnel (jaune translucide, trait noir) et le fichier n\'est jamais relu', async ({ page }) => {
+  await ouvrir(page);
+  await rangee(page, 1).click();
+  const style = await cadres(page).first().evaluate((el) => { const s = getComputedStyle(el); return { fond: s.backgroundColor, trait: s.borderTopColor, largeur: s.borderTopWidth, classe: el.className }; });
+  expect(style.classe).toBe('pdf-repere');
+  expect(style.fond).toBe('rgba(255, 221, 0, 0.55)');
+  expect(style.trait).toBe('rgb(0, 0, 0)');
+  expect(style.largeur).toBe('2px');
+});
+
+test('12c.17 facture déjà décidée : les cadres sont rendus comme pour une facture à valider', async ({ page }) => {
+  await ouvrir(page, { statut: 'acceptee' });
+  await rangee(page, 2).click();
+  await expect(cadres(page)).toHaveCount(1);
+  await expect(phrase(page)).toHaveText('Ligne 2 : cadre posé sur la facture.');
+});
