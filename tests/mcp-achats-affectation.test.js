@@ -453,7 +453,7 @@ describe('AF6 affecter_lignes_facture_achat', () => {
   });
 
   test('AF6.13 catalogue : 68 outils, les deux noms avant lister_contacts_fournisseur_achat, profils, stricts, noms uniques, annotations', () => {
-    assert.equal(OUTILS_ACHATS.length, 71);
+    assert.equal(OUTILS_ACHATS.length, 73);
     const noms = OUTILS_ACHATS.map((o) => o.nom);
     const i = noms.indexOf('lire_affectation_facture_achat');
     assert.deepEqual(noms.slice(i, i + 3), ['lire_affectation_facture_achat', 'affecter_lignes_facture_achat', 'lister_contacts_fournisseur_achat']);

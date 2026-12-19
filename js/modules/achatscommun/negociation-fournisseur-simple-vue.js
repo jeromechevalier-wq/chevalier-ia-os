@@ -12,6 +12,7 @@ import { formater } from './formats-prix.js';
 import { hausseArticle, LIBELLE_HAUSSE, RAISONS_MONTANT, raisonHausse, quantiteAn, negociationDArticle } from './hausse-an.js';
 import { TEXTES, libelleMoyenTexte, phraseNegociees, bullesSurcout } from './negociation-fournisseur.js';
 import { texteContactGroupe, texteAppel } from './negociation-fournisseur-contact.js';
+import { detailEcran } from './negociation-message.js';
 import { ligneContact } from './negociation-fournisseur-suivi.js';
 import { chiffreAvoir, modeleAvoirs } from './negociation-fournisseur-avoir.js';
 import { boutonVoirCalcul } from './calcul-surcout-vue.js';
@@ -244,9 +245,12 @@ export function creerCorpsSimple(ctx) {
 
   // ---------------------------------------------------------------- le message à envoyer
   /** Le texte du message pour les articles cochés (vide si aucun). */
+  // NGmsg (19/12/2026) : l'avoir du message est CELUI de « Avoir possible » du bloc « Pour toi seulement » : le même `modeleAvoirs` (vue v_avoirs_envisageables), ici pour les seuls articles cochés.
+  const modeleAvoirsDe = (articles) => modeleAvoirs(articles.map((a) => ({ id: a.id, nom: a.nom })), rendu?.r?.avoirs);
+  const texteDeArticles = (choisis, entreprise) => texteContactGroupe(choisis.map((a) => ({ id: a.id, ligne: ligneContact(a.ligne, a.d), hausse: a.hausse, factures: a.factures })), { entreprise, avoirs: modeleAvoirsDe(choisis) });
   const texteDesCoches = (o) => {
     const choisis = o.articles.filter((a) => o.coches.has(a.id));
-    return choisis.length ? texteContactGroupe(choisis.map((a) => ({ ligne: ligneContact(a.ligne, a.d), hausse: a.hausse })), { entreprise: o.entreprise }) : '';
+    return choisis.length ? texteDeArticles(choisis, o.entreprise) : '';
   };
   async function preparerMessage(cle, articles, nomEntreprise) {
     const [entreprise, lus] = await Promise.all([nomEntreprise(), Promise.all(articles.map(async (a) => {
@@ -255,7 +259,11 @@ export function creerCorpsSimple(ctx) {
     }))]).catch(() => [null, null]);
     if (ui.message?.cle !== cle || !vivant()) return;
     if (!lus) { ui.message = { cle, phase: 'echec', texte: '', articles: [], coches: new Set() }; repeindre(); return; } // « pas disponible » : jamais une zone vide
-    ui.message = { cle, phase: 'pret', articles: lus, coches: new Set(lus.map((a) => a.id)), entreprise, texte: texteContactGroupe(lus.map((a) => ({ ligne: ligneContact(a.ligne, a.d), hausse: a.hausse })), { entreprise }) };
+    // Les factures « avant » et « après » : UNE seule lecture pour tous les articles en hausse (jamais une par article, jamais au rendu).
+    const factures = await (gestes.lireFactures?.(lus.filter((a) => a.hausse).map((a) => ({ articleId: a.ligne.article_fournisseur_id, hausse: a.hausse }))) ?? new Map()).catch(() => new Map());
+    if (ui.message?.cle !== cle || !vivant()) return;
+    for (const a of lus) a.factures = factures.get(String(a.ligne.article_fournisseur_id)) ?? { avant: null, apres: null };
+    ui.message = { cle, phase: 'pret', articles: lus, coches: new Set(lus.map((a) => a.id)), entreprise, texte: texteDeArticles(lus, entreprise) };
     repeindre();
   }
   function blocMessage(r, articles, nomFournisseur) {
@@ -278,6 +286,7 @@ export function creerCorpsSimple(ctx) {
     if (ui.copieImpossible) queueMicrotask(() => { if (zone.isConnected) { zone.focus(); zone.select(); } });
     const nbCoches = o.articles.filter((a) => o.coches.has(a.id)).length;
     const copier = bouton('bouton-secondaire', 'copier-texte', [icone('copy', { taille: 16 }), 'Copier'], () => { void copierMessage(); }, { disabled: !gestes || ui.envoi.copie || nbCoches === 0 || r.journal?.appelDisponible !== true, title: nbCoches === 0 ? 'Coche au moins un article.' : r.journal?.appelDisponible !== true ? TEXTES_SIMPLE.pasDisponible : null });
+    const avoirsEcran = modeleAvoirsDe(o.articles);
     const cases = h('ul', { class: 'nf-encart-articles nf-encart-coches', dataset: { role: 'articles-contactes' } }, o.articles.map((a) => {
       const c = h('input', { type: 'checkbox', disabled: ui.envoi.copie, dataset: { role: 'case-article' } });
       c.checked = o.coches.has(a.id);
@@ -286,7 +295,13 @@ export function creerCorpsSimple(ctx) {
         if (!o.retouche) o.texte = texteDesCoches(o); // un texte retouché à la main n'est jamais écrasé : l'avertissement dit comment le refaire
         ui.copieImpossible = false; repeindre();
       });
-      return h('li', { dataset: { decision: a.id } }, h('label', {}, c, ' ', h('b', {}, a.nom)));
+      // Sous chaque case : la référence du fournisseur et l'avoir demandé ; une donnée manquante reste visible (« – » suivi d'un ⓘ qui dit pourquoi).
+      const d = detailEcran({ id: a.id, ligne: ligneContact(a.ligne, a.d), hausse: a.hausse, factures: a.factures }, avoirsEcran);
+      return h('li', { dataset: { decision: a.id } }, h('label', {}, c, ' ', h('b', {}, a.nom)),
+        h('span', { class: 'nf-message-detail', dataset: { role: 'detail-message-article' } },
+          ' · Réf. ', d.reference ?? valeurManquante(d.refPourquoi, 'Référence'),
+          ' · Avoir ', d.avoir.texte ?? valeurManquante(d.avoir.pourquoi, 'Avoir'),
+          d.factureManque ? [' · ', valeurManquante(d.factureManque, 'Facture'), ' Facture non retrouvée'] : null));
     }));
     const noteContact = ui.copie ? h('p', { class: 'nf-bilan', role: 'status', dataset: { role: 'copie-notee' } }, TEXTES_SIMPLE.contacteNote, ' ',
       ui.copie.appelId ? bouton('bouton-secondaire', 'annuler-copie', TEXTES_SIMPLE.annuler, () => { void annulerCopie(); }, { disabled: ui.envoi.annul }) : null) : null;
@@ -510,9 +525,10 @@ export function creerCorpsSimple(ctx) {
   }
   function bandeauAction(action) {
     const faire = {
-      contacter: () => { ui.ouvert = true; repeindre(); queueMicrotask(() => racine?.querySelector('[data-role="encart-contact"]')?.scrollIntoView?.({ block: 'center' })); },
-      commencer: () => { const cible = racine?.querySelector('[data-role="a-decider-tableau"]'); cible?.scrollIntoView?.({ block: 'start' }); racine?.querySelector('[data-action="negocier-hausse"]:not([disabled])')?.focus(); },
-      noter: () => { const zone = racine?.querySelector('[data-role="note-appel"]'); zone?.scrollIntoView?.({ block: 'center' }); zone?.focus(); },
+      // Les trois gestes défilent de la même façon (NGmsg.13) : le haut de la cible se pose SOUS le bandeau fixe de la page (marge `scroll-margin-top` de css/achatscommun.css), jamais dessous.
+      contacter: () => { ui.ouvert = true; repeindre(); queueMicrotask(() => racine?.querySelector('[data-role="encart-contact"]')?.scrollIntoView?.({ block: 'start' })); },
+      commencer: () => { const cible = racine?.querySelector('[data-role="a-decider-tableau"]'); cible?.scrollIntoView?.({ block: 'start' }); racine?.querySelector('[data-action="negocier-hausse"]:not([disabled])')?.focus({ preventScroll: true }); },
+      noter: () => { const zone = racine?.querySelector('[data-role="note-appel"]'); zone?.scrollIntoView?.({ block: 'start' }); zone?.focus({ preventScroll: true }); },
     };
     return h('div', { class: `nf-bandeau nf-bandeau-${action.cle}`, dataset: { role: 'a-faire', action: action.cle } },
       h('span', { class: 'nf-bandeau-icone', 'aria-hidden': 'true' }, action.cle === 'rien' ? '✓' : '👉'),
