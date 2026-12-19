@@ -154,7 +154,8 @@ test('NS8 le code : aucune écriture directe de la note, une seule porte (noter_
   for (const f of ['achatscommun/a-negocier.js', 'achatscommun/fenetre-resultat.js', 'tableauachats/hausses.js', 'achatsfactures/examiner.js', 'achatsfactures/bandeau-prix.js']) {
     assert.doesNotMatch(lire(f), /Enregistrer le résultat/, f);
   }
-  // Les trois appelants choisissent leur message avec resultat.suivi.
-  for (const f of ['tableauachats/hausses.js', 'achatsfactures/examiner.js']) assert.match(lire(f), /resultat\?\.suivi/, f);
+  // Les appelants choisissent leur message avec resultat.suivi (lot 2 de SIMPLIF-FICHE : la carte de hausses n'écrit plus le résultat, l'écran Négociations le fait).
+  for (const f of ['achatscommun/negociation-fournisseur-vue.js', 'achatsfactures/examiner.js']) assert.match(lire(f), /resultat\?\.suivi/, f);
+  assert.doesNotMatch(lire('tableauachats/hausses.js'), /noter_suivi_decision|noter_resultat_decision/, 'la carte et la fiche n’écrivent plus de résultat de négociation');
   assert.match(lire('achatsfactures/examiner.js'), /noterSuivi\(corps\)/);
 });

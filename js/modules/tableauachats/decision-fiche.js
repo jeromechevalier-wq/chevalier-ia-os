@@ -79,7 +79,6 @@ export function zoneDecisionFiche({ membres, surChange = () => {} }) {
       const zone = zoneDecision({ articleId: m.id, carte, hausses: donnees.hausses, filtres, donnees, dernierAchat: achats[0] ?? null, fournisseurId: a?.fournisseur_id ?? m.fournisseurId ?? null,
         negociation: (id, decisionId) => negociationDe(donnees.negociations ?? [], id, decisionId), libelleMoyen: () => libelleMoyenCourt(moisDeLaListe(donnees.negociations ?? [])),
         surDecision: () => { recompter(); void lireNegociations(donnees); surChange(); },
-        surResultat: () => { recompter(); surChange(); return lireNegociations(donnees); },
         surPerime: () => { toast('Le prix a changé : la fiche est relue.'); void charger(); } });
       const pont = pontDe(donnees.ponts, m.id);
       return h('section', { class: 'ta-fiche-decision-article', dataset: { article: m.id } }, m.entete, a ? signaux(a) : null,

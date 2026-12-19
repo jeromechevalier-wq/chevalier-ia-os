@@ -498,22 +498,15 @@ test('P9.14 (suite) lignes inchangées : le détail ouvert et le focus restent',
   await expect(prix(page).locator('[data-role="recherche"]')).toBeFocused();
 });
 
-test('P9.18 (suite) un résultat noté : la carte reste avec son nouvel état, la ligne ne sort qu’au prochain dessin', async ({ page }) => {
+test('P9.18 (suite) lot 2 de SIMPLIF-FICHE : la carte d’une hausse « En discussion » n’a plus « Noter le résultat » ; un lien mène à l’écran Négociations', async ({ page }) => {
   await demarrer(page);
   await versHausses(page);
   await choisirVue(page, 'En discussion');
   await expect(phrase(page)).toContainText('1 article fournisseur dans 1 article interne');
   await page.locator('tr[data-groupe="art:art-vis"]').click();
   const carte = prix(page).locator('.ta-prix-carte[data-article="art-vis"]');
-  await carte.locator('[data-action="noter-resultat"]').click();
-  const f = page.locator('.dialogue-resultat');
-  await f.getByRole('button', { name: /Clore la négociation|Corriger le prix/ }).click();
-  await expect(f).toBeHidden();
-  await expect.poll(() => page.evaluate(() => window.__actions.map((a) => a.action))).toContain('noter_resultat_decision');
-  await expect(phrase(page)).toContainText('0 ✓ · Aucune hausse en discussion.'); // comme « À décider » : « En discussion » est une vue, le nombre baisse tout de suite (le résultat la sort de la vue), la ligne reste jusqu'au prochain dessin
-  await expect(carte).toBeVisible();
-  await expect(carte).toContainText('Négociation terminée');
-  await expect(prix(page).locator('tr[data-groupe="art:art-vis"]')).toHaveCount(1);
+  await expect(carte.locator('[data-role="voir-negociation"]')).toHaveText('Voir la négociation →');
+  await expect(carte.locator('[data-action="noter-resultat"]')).toHaveCount(0);
 });
 
 test('P9.15 (suite) écran ouvert par « Tableau de bord des achats » : aller-retour de poste, la vue et la recherche sont retrouvées', async ({ page }) => {
