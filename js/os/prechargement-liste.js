@@ -19,6 +19,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/unite-achat.js',
   ], ecrans: [
     'js/modules/achatsarticles/actions.js',
+    'js/modules/achatsarticles/adresse-etat.js',
+    'js/modules/achatsarticles/adresse-schema.js',
     'js/modules/achatsarticles/arbre.js',
     'js/modules/achatsarticles/articles-modifies.js',
     'js/modules/achatsarticles/comparaison-groupe-logique.js',
@@ -88,6 +90,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/statuts-fournisseurs.js',
     'js/modules/achatscommun/telecharger-csv.js',
     'js/os/bloc-repliable.js',
+    'js/os/etat-adresse.js',
     'js/os/poids-euros.js',
     'js/os/zip.js',
   ] },
