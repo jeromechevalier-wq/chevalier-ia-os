@@ -235,4 +235,10 @@ describe('131 le prix d\u2019avant : phrase et vérification de la carte', () =>
     const sans = etatZone({ hausse: base({ prix_dernier: 0.46, date_dernier: '2026-09-30' }), carte: carte({ prix_dernier: 0.46, date_dernier: '2026-09-30' }), filtres: DEFAUT });
     assert.equal(sans.genre, 'boutons'); assert.equal(sans.passage, null);
   });
+  test('131 vue des prix d\u2019avant lue mais rien pour cet article en hausse : « – ⓘ » (passageManquant), jamais une ligne qui disparaît ; vue absente : rien', () => {
+    const c = carte();
+    const lue = etatZone({ hausse: base({ prix_avant: null, date_avant: null }), carte: c, filtres: DEFAUT });
+    assert.equal(lue.genre, 'boutons'); assert.equal(lue.passage, null); assert.equal(lue.passageManquant, true);
+    assert.equal(etatZone({ hausse: base(), carte: c, filtres: DEFAUT }).passageManquant, false);
+  });
 });

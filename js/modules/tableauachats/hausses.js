@@ -207,6 +207,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     remplir(racine, res ? pastilleRes() : ancienne, seul ? avertissement : phrase, h('div', { class: 'ta-hausse-boutons', role: 'group', 'aria-label': seul ? 'Décision sur cet article' : 'Décision sur cette hausse' }, boutons, aDecider ? contacterGrise() : null),
       // 131 (dessin SIMPLIF-FICHE, page 5) : sous les boutons, d'où vient la hausse : « Le prix est passé de … (le jj/mm) à … (le jj/mm) : +…  % ».
       !seul && e.passage ? h('p', { class: 'ta-hausse-phrase ta-hausse-passage', dataset: { role: 'hausse-passage' } }, e.passage) : null,
+      !seul && e.passageManquant ? h('p', { class: 'ta-hausse-phrase ta-hausse-passage', dataset: { role: 'hausse-passage-manquant' } }, 'Prix d\u2019avant ', valeurManquante('Prix d\u2019avant non lu : la base n\u2019a pas donné le prix du dernier achat précédent pour cet article.', 'Prix d\u2019avant')) : null,
       aDecider ? h('p', { class: 'ta-hausse-avertissement', dataset: { role: 'carte-raison' } }, TEXTES_CARTE.marquerDAbord) : null,
       ouvert && neg ? noter() : null,
       ouvert ? h('button', { type: 'button', class: 'ta-lien', dataset: { action: 'hausse-garder' }, onclick: () => { ouvert = false; dessiner(); } }, 'Garder la décision') : null);

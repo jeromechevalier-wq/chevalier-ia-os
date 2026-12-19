@@ -150,7 +150,10 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
   if (!aDecider && pastille && !ouvert) return { genre: 'pastille', pastille };
   const phrase = aDecider ? phraseRetour(hausse, carte?.unite ?? '', negociation) : null;
   if (!memeCarte()) return { genre: 'filtres', phrase, pastille: aDecider ? null : pastille };
-  return { genre: 'boutons', phrase, passage: phrasePassage(hausse), actuelle: aDecider ? null : hausse.decision };
+  const passage = phrasePassage(hausse);
+  // 131 : la vue des prix d'avant est lue (date_avant défini, ou null) mais n'a rien pour cet article en hausse : « – ⓘ » dit pourquoi (jamais une ligne qui disparaît).
+  const passageManquant = !passage && hausse.en_hausse === true && hausse.date_avant === null;
+  return { genre: 'boutons', phrase, passage, passageManquant, actuelle: aDecider ? null : hausse.decision };
 }
 
 /** Texte de la pastille : « À négocier · par toi le 30/11 » (le lien « changer » est ajouté par l'écran). */

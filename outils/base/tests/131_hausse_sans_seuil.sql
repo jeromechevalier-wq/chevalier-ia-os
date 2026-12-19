@@ -169,6 +169,23 @@ begin
   perform pg_temp.achat(e, 'A', 'ACH-MB-2', v_j - 20, jsonb_build_array(pg_temp.ligne('MEME-BAS', 'Article MEME-BAS', 10, 1000)));
   perform pg_temp.achat(e, 'A', 'ACH-MB-3', v_j - 20, jsonb_build_array(pg_temp.ligne('MEME-BAS', 'Article MEME-BAS', 10, 1100)));
   perform pg_temp.art(e, 'A', 'MEME-BAS');
+  -- TOLÉRANCE D'ARRONDI (décision de la session du 19/12/2026) : l'écart de prix × la quantité du dernier jour doit valoir au moins 0,01 €.
+  -- ARRONDI : 7 u = 10,00 € (1,4286 € l'unité) puis 3 u = 4,29 € (1,43 €) : 0,004 € d'écart au total, bruit d'arrondi du fournisseur, PAS une hausse.
+  perform pg_temp.achat(e, 'A', 'ACH-ARR-1', v_j - 100, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'ARRONDI', 'designation', 'Article ARRONDI', 'quantite', 7, 'unite', 'palette',
+                        'prix_unitaire_ht', 1.4286, 'montant_ht', 10.00, 'taux_tva', 20)));
+  perform pg_temp.achat(e, 'A', 'ACH-ARR-2', v_j - 20, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'ARRONDI', 'designation', 'Article ARRONDI', 'quantite', 3, 'unite', 'palette',
+                        'prix_unitaire_ht', 1.43, 'montant_ht', 4.29, 'taux_tva', 20)));
+  perform pg_temp.art(e, 'A', 'ARRONDI');
+  -- GROS-MONTANT : +0,03 % sur 1 000 u (30 € de plus au total) : une vraie hausse, même petite : reste signalée.
+  perform pg_temp.achat(e, 'A', 'ACH-GROS-1', v_j - 100, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'GROS-MONTANT', 'designation', 'Article GROS', 'quantite', 1000, 'unite', 'palette',
+                        'prix_unitaire_ht', 100, 'montant_ht', 100000, 'taux_tva', 20)));
+  perform pg_temp.achat(e, 'A', 'ACH-GROS-2', v_j - 20, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'GROS-MONTANT', 'designation', 'Article GROS', 'quantite', 1000, 'unite', 'palette',
+                        'prix_unitaire_ht', 100.03, 'montant_ht', 100030, 'taux_tva', 20)));
+  perform pg_temp.art(e, 'A', 'GROS-MONTANT');
+  -- RACHAT : 100 puis 110 (en hausse), à négocier, prix OBTENU 105 ; puis un rachat à 111 le jour même (voir Z-3 bis).
+  perform pg_temp.achat(e, 'A', 'ACH-RACH-1', v_j - 100, jsonb_build_array(pg_temp.ligne('RACHAT', 'Article RACHAT', 10, 1000)));
+  perform pg_temp.achat(e, 'A', 'ACH-RACH-2', v_j - 20, jsonb_build_array(pg_temp.ligne('RACHAT', 'Article RACHAT', 10, 1100)));
+  perform pg_temp.art(e, 'A', 'RACHAT');
 end $$;
 reset role;
 
@@ -211,13 +228,18 @@ begin
   -- Z-2 : v_hausses_avant et v_hausses_etat disent la même chose, pour tous les articles de l'espace.
   select count(*) into v_n from public.v_hausses_etat e join public.v_hausses_avant v using (article_fournisseur_id)
    where e.nb_dates is distinct from v.nb_dates
-      or e.en_hausse is distinct from coalesce(e.nb_dates >= 2 and v.prix_avant > 0 and round(e.prix_dernier, 6) > round(v.prix_avant, 6), false);
-  perform pg_temp.egal(v_n, 0, 'Z-2 : en_hausse de v_hausses_etat = (2 dates et dernier prix > prix d''avant) lu dans v_hausses_avant, pour tous les articles');
+      or (e.en_hausse and not coalesce(e.nb_dates >= 2 and v.prix_avant > 0 and round(e.prix_dernier, 6) > round(v.prix_avant, 6), false));
+  perform pg_temp.egal(v_n, 0, 'Z-2 : un article en hausse a 2 dates et un dernier prix au-dessus du prix d''avant lu dans v_hausses_avant, pour tous les articles');
+  -- Les seuls articles au-dessus du prix d'avant mais PAS en hausse sont ceux de la tolérance d'arrondi (écart × quantité < 0,01 €) : ici ARRONDI, et lui seul.
+  perform pg_temp.egal((select array_agg(e.article_fournisseur_id) from public.v_hausses_etat e join public.v_hausses_avant v using (article_fournisseur_id)
+                         where not e.en_hausse and v.prix_avant > 0 and round(e.prix_dernier, 6) > round(v.prix_avant, 6)), array[pg_temp.id('espace-a/ARRONDI')], 'Z-2 : seul ARRONDI est au-dessus du prix d''avant sans être en hausse');
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/ARRONDI')), false, 'Z-1 ARRONDI : 7 u = 10,00 € puis 3 u = 4,29 € : bruit d''arrondi, pas une hausse');
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/GROS-MONTANT')), true, 'Z-1 GROS-MONTANT : +0,03 % sur 1 000 u : reste une hausse');
   perform pg_temp.egal((select count(*)::int from public.v_hausses_etat), (select count(*)::int from public.v_hausses_avant), 'Z-2 : une ligne par article dans les deux vues');
   -- Aucun article en hausse n'est « à traiter » sans l'être ; a_traiter implique en_hausse ; sans décision, tout article en hausse est à traiter.
   perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.a_traiter and not e.en_hausse), 0, 'Z-2 : a_traiter implique en_hausse');
   perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.en_hausse and e.decision_id is null and not e.a_traiter), 0, 'Z-2 : un article en hausse sans décision est à traiter');
-  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.en_hausse), 7, 'Z-2 : 7 articles en hausse (CENTIME, PETITE, HAUSSE, ZIGZAG-HAUT, PREMIER-BAS, VIEUX-3, MEME-JOUR)');
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.en_hausse), 9, 'Z-2 : 9 articles en hausse (CENTIME, PETITE, HAUSSE, ZIGZAG-HAUT, PREMIER-BAS, VIEUX-3, MEME-JOUR, GROS-MONTANT, RACHAT)');
 end $$;
 reset role;
 
@@ -254,6 +276,32 @@ begin
   perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/CENTIME')), false, 'Z-3 : 100,02 puis 99 : plus en hausse');
   perform pg_temp.egal((select e.decision from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/CENTIME')), 'acceptee', 'Z-3 : la décision acceptée reste');
   perform pg_temp.egal(pg_temp.a_traiter('espace-a/CENTIME'), false, 'Z-3 : plus à traiter');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ Z-3 bis : « obtenu » puis rachat (le prix obtenu 105 ; le rachat à 111 dépasse l'avant-dernier 110 : en hausse)
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+do $$
+begin
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/RACHAT')), true, 'Z-3 bis : RACHAT 100 -> 110 : en hausse');
+  perform pg_temp.decider('espace-a/RACHAT', 'a_negocier');
+  perform public.noter_resultat_decision(pg_temp.dec('espace-a/RACHAT'), 'obtenu', 105, null, null, current_setting('app.utilisateur'));
+  perform pg_temp.egal(pg_temp.a_traiter('espace-a/RACHAT'), false, 'Z-3 bis : prix obtenu 105 : plus à traiter');
+end $$;
+reset role;
+-- Le résultat est noté « il y a 3 jours » (la garde force saisi_le à maintenant : l'administrateur du test la coupe le temps d'une écriture, comme le test 52).
+alter table public.resultats_decisions disable trigger ab_resultats_decisions_garde;
+update public.resultats_decisions r set saisi_le = now() - interval '3 days' where r.archive_le is null and r.decision_id = (select d.id from public.decisions_hausses d where d.article_fournisseur_id = (select id from p131 where nom = 'espace-a/RACHAT') and d.archive_le is null);
+alter table public.resultats_decisions enable trigger ab_resultats_decisions_garde;
+set role porte;
+select pg_temp.entrer('espace-a', 'achats-marqa@exemple.test');
+do $$
+begin
+  -- Rachat à 111 (aujourd'hui, après le résultat obtenu à 105) : plus cher que l'avant-dernier prix (110) ET que le prix obtenu : en hausse et à traiter.
+  perform pg_temp.achat('espace-a', 'A', 'ACH-RACH-3', (select j from jour), jsonb_build_array(pg_temp.ligne('RACHAT', 'Article RACHAT', 10, 1110)));
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/RACHAT')), true, 'Z-3 bis : rachat à 111 contre 110 : en hausse');
+  perform pg_temp.egal(pg_temp.a_traiter('espace-a/RACHAT'), true, 'Z-3 bis : obtenu 105 puis rachat à 111 : de nouveau à traiter');
 end $$;
 reset role;
 

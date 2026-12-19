@@ -30,7 +30,7 @@ export async function lireAvant(lire, ids = null) {
 }
 
 /** 131 : les états de hausses avec leur prix d'avant (prix_avant, date_avant) ; sans lecture de l'avant (null), ils restent tels quels (prix_avant null). */
-export const joindreAvant = (etats, avant) => (etats && avant ? etats.map((e) => ({ ...e, ...(avant.get(e.article_fournisseur_id) ?? {}) })) : etats);
+export const joindreAvant = (etats, avant) => (etats && avant ? etats.map((e) => ({ ...e, ...(avant.get(e.article_fournisseur_id) ?? { prix_avant: null, date_avant: null }) })) : etats); // vue lue mais article absent : prix_avant null (« – ⓘ »)
 
 /** 043 : une ligne de v_hausses_etat, en données sûres (nombres, booléens, textes). */
 export const enEtatHausse = (x) => ({

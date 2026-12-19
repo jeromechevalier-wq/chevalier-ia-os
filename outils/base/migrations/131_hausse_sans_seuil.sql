@@ -1,7 +1,7 @@
 -- 131 : « EN HAUSSE » SANS SEUIL (décision de Jérôme du 19/12/2026 : « il faut qu'il y ait eu une hausse, aussi petite soit-elle, on doit le signaler »).
 -- La règle d'avant (043, 044, 051, 065) : au moins 2 dates de prix ET une variation du PREMIER au dernier prix d'au moins 0,05 % (« variation_pct >= 0.05 »).
 -- La règle d'aujourd'hui : au moins 2 dates de prix ET le prix du dernier jour est STRICTEMENT supérieur au prix du jour d'achat d'AVANT (l'achat précédent le dernier),
--- au même arrondi (6 décimales) que les décisions ; plus aucun seuil. Un prix d'avant nul ou négatif (avoir) ne compte pas (comme avant, où la variation restait vide).
+-- au même arrondi (6 décimales) que les décisions ; plus aucun seuil en %, seulement une tolérance d'arrondi (écart × quantité du dernier jour >= 0,01 €). Un prix d'avant nul ou négatif (avoir) ne compte pas (comme avant, où la variation restait vide).
 -- Zigzag 10 -> 12 -> 11 : pas en hausse (11 contre 12) ; 12 -> 10 -> 11 : en hausse (11 contre 10). Décision prise seul (19/12) : « prix d'avant » = l'achat précédent
 -- le dernier ; l'autre voie, comparer au premier prix de la période, ne change qu'une condition.
 -- Ce que fait ce fichier, et RIEN d'autre (aucune table, colonne, fonction, droit ni donnée) :
@@ -15,7 +15,7 @@
 -- tester.js, et les tests 45 à 54 qui repartent d'avant) échoueraient (« cannot drop columns from view »). Une vue à part se retire sans rien casser.
 -- Les vues v_hausses_a_traiter (compteur « Prix en hausse » du menu), v_hausses_cartes et la fonction decider_hausse LISENT v_hausses_etat : elles suivent sans être touchées
 -- (une seule définition de « en hausse », jamais deux).
--- Effet sur les données : AUCUNE ligne écrite. Le NOMBRE d'articles en hausse change (il monte : les hausses sous 0,05 % entrent ; certains zigzags sortent ou entrent) :
+-- Effet sur les données : AUCUNE ligne écrite. Le NOMBRE d'articles en hausse change (il peut monter OU baisser : les hausses sous 0,05 % entrent ; 10 -> 12 -> 12 et certains zigzags sortent) :
 -- à dire à Jérôme avec les comptages avant / après (règle du 15/12/2026). Une décision déjà prise reste telle quelle (acceptee, a_negocier) ; sur un article qui n'est plus
 -- en hausse elle ne se lit plus que par sa pastille (comportement de etatZone, hausses-logique.js).
 -- Application : avec le compte propriétaire des vues, en une transaction (psql -1, lock_timeout=5s), APRÈS 065 (et 051). Rejouable.
@@ -38,19 +38,21 @@ with l as materialized (
    where x.article_fournisseur_id is not null
      and x.date_prix >= (((now() at time zone 'Europe/Paris')::date - make_interval(months => (select public.periode_mois())))::date)
    order by x.ligne_id
-), jours as (
-  select l.article_fournisseur_id, l.date_prix, sum(l.prix * l.quantite) / nullif(sum(l.quantite), 0) as prix_jour
+), jours0 as (
+  select l.article_fournisseur_id, l.date_prix, sum(l.prix * l.quantite) / nullif(sum(l.quantite), 0) as prix_jour, sum(l.quantite) as quantite_jour
     from l where l.prix is not null and l.quantite > 0
    group by l.article_fournisseur_id, l.date_prix
+), jours as (
+  -- 131 : le jour d'achat PRÉCÉDENT (date et prix) par fonction de fenêtre : une seule passe triée, au lieu d'une recherche par article.
+  select j.*, lag(j.date_prix) over w as date_avant, lag(j.prix_jour) over w as prix_avant
+    from jours0 j window w as (partition by j.article_fournisseur_id order by j.date_prix)
 ), bornes as (
   select j.article_fournisseur_id, max(j.date_prix) as date_dernier, count(*)::integer as nb_dates
     from jours j group by j.article_fournisseur_id
 )
-select b.article_fournisseur_id, b.nb_dates, j3.date_prix as date_avant, j3.prix_jour as prix_avant
+select b.article_fournisseur_id, b.nb_dates, j2.date_avant, j2.prix_avant
   from bornes b
-  left join lateral (select j.date_prix, j.prix_jour from jours j
-                      where j.article_fournisseur_id = b.article_fournisseur_id and j.date_prix < b.date_dernier
-                      order by j.date_prix desc limit 1) j3 on true;
+  join jours j2 on j2.article_fournisseur_id = b.article_fournisseur_id and j2.date_prix = b.date_dernier;
 
 -- Droits comme les autres vues des hausses (043) : les trois rôles lisent, jamais public.
 revoke all on public.v_hausses_avant from public, porte, robot_reflets, indicateurs;
@@ -66,10 +68,14 @@ with l as materialized (
    where x.article_fournisseur_id is not null
      and x.date_prix >= (((now() at time zone 'Europe/Paris')::date - make_interval(months => (select public.periode_mois())))::date)
    order by x.ligne_id
-), jours as (
-  select l.article_fournisseur_id, l.date_prix, sum(l.prix * l.quantite) / nullif(sum(l.quantite), 0) as prix_jour
+), jours0 as (
+  select l.article_fournisseur_id, l.date_prix, sum(l.prix * l.quantite) / nullif(sum(l.quantite), 0) as prix_jour, sum(l.quantite) as quantite_jour
     from l where l.prix is not null and l.quantite > 0
    group by l.article_fournisseur_id, l.date_prix
+), jours as (
+  -- 131 : le jour d'achat PRÉCÉDENT (date et prix) par fonction de fenêtre : une seule passe triée, au lieu d'une recherche par article.
+  select j.*, lag(j.date_prix) over w as date_avant, lag(j.prix_jour) over w as prix_avant
+    from jours0 j window w as (partition by j.article_fournisseur_id order by j.date_prix)
 ), bornes as (
   select j.article_fournisseur_id, min(j.date_prix) as date_premier, max(j.date_prix) as date_dernier, count(*)::integer as nb_dates
     from jours j group by j.article_fournisseur_id
@@ -84,15 +90,15 @@ with l as materialized (
          j1.prix_jour as prix_premier, j2.prix_jour as prix_dernier,
          case when b.nb_dates >= 2 then round(100 * (j2.prix_jour - j1.prix_jour) / nullif(j1.prix_jour, 0), 2) end as variation_pct,
          r.article_reference_id, r.coefficient,
-         -- 131 : « en hausse » = au moins 2 dates de prix ET le prix du dernier jour dépasse celui du jour d'achat d'avant (le dernier jour AVANT date_dernier), aussi peu
-         -- que ce soit : plus aucun seuil. Même arrondi à 6 décimales que les décisions ; un prix d'avant nul ou négatif (avoir) ne compte pas (comme avant : variation vide).
-         coalesce(b.nb_dates >= 2 and j3.prix_jour > 0 and round(j2.prix_jour, 6) > round(j3.prix_jour, 6), false) as est_hausse
+         -- 131 : « en hausse » = au moins 2 dates de prix ET le prix du dernier jour dépasse celui du jour d'achat d'avant (j2.prix_avant), sans seuil en pourcentage : une
+         -- hausse réelle, même petite, est signalée. Seule TOLÉRANCE : le bruit d'arrondi au centime du fournisseur (décision de la session du 19/12/2026) : l'écart de prix
+         -- multiplié par la quantité du dernier jour doit valoir au moins 0,01 € (7 u = 10,00 € puis 3 u = 4,29 € : 0,004 € d'écart, pas une hausse). Même arrondi à 6 décimales
+         -- que les décisions ; un prix d'avant nul ou négatif (avoir) ne compte pas (comme avant : variation vide).
+         coalesce(b.nb_dates >= 2 and j2.prix_avant > 0 and round(j2.prix_jour, 6) > round(j2.prix_avant, 6)
+                  and round((j2.prix_jour - j2.prix_avant) * j2.quantite_jour, 6) >= 0.01, false) as est_hausse
     from bornes b
     join jours j1 on j1.article_fournisseur_id = b.article_fournisseur_id and j1.date_prix = b.date_premier
     join jours j2 on j2.article_fournisseur_id = b.article_fournisseur_id and j2.date_prix = b.date_dernier
-    left join lateral (select j.prix_jour from jours j
-                        where j.article_fournisseur_id = b.article_fournisseur_id and j.date_prix < b.date_dernier
-                        order by j.date_prix desc limit 1) j3 on true
     left join rapprochement r on r.article_fournisseur_id = b.article_fournisseur_id
 )
 select c.article_fournisseur_id, c.nb_dates, c.date_premier, c.date_dernier, c.prix_premier, c.prix_dernier, c.variation_pct,
