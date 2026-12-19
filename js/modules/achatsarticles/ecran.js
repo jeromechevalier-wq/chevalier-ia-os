@@ -21,7 +21,8 @@ import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { libelleAvecSurvol } from '../achatscommun/noms-courts.js';
 import { entonnoirColonne } from '../../os/filtres-colonnes.js';
 import { comboPoids, comptesPoids, poidsDeDepart, MOTS_POIDS, TEXTE_POIDS_CLASSES, TEXTE_POIDS_ERREUR, TEXTE_POIDS_INDISPONIBLE } from '../../os/poids-euros.js';
-import { lien, naviguer, remplacerAdresse } from '../../os/router.js';
+import { lien, naviguer, remplacerAdresse, segments } from '../../os/router.js';
+import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
 import { annoncerCompteur } from '../../os/badges.js';
 import { CLE_COMPTEUR_ARTICLES, FILTRE_SUGGESTIONS, ROUTE_LISTE, filtreEncorePose } from './compteur-menu.js';
 import { obtenirBadge, verifierAcces } from '../../os/acces-base.js';
@@ -140,7 +141,7 @@ export function departGarde(etat) {
 /** `poste` : l'onglet de travail donné par la coque (onglets à deux niveaux) : un clic de ligne d'un article groupé ouvre l'ONGLET de l'article ; sans lui, la fenêtre « Groupe » comme avant (repli). Il garde aussi la recherche, les filtres, le tri et le défilement de la liste (`poste.garder`).
  *  `ouvrirGroupe` : identifiant d'un article interne (adresse `achatsarticles/liste/groupe/<id>`, « Modifier » de la fiche) : la fenêtre « Groupe » s'ouvre dès la première lecture, puis l'adresse redevient celle de la liste. */
 /** `filtre` (A21) : dernier segment de l'adresse (`suggestions` = filtre « Suggestions IA à valider » déjà allumé, ouvert depuis « Articles à grouper » du menu). */
-export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireTousLesSurcouts = lireTousSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesHausses = lireDetailsHausse, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true, memoire = memoireArticles } = {}) {
+export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoids = lirePoids, lireLesVilles = lireVilles, lireLesPrix = lirePrixArticles, lireLesSurcouts = lireSurcoutsArticles, lireTousLesSurcouts = lireTousSurcoutsArticles, lireLesCalculs = lireCalculsSurcout, lireLeDetail = lireDetailSurcout, lireLesStatuts = () => lireStatutsFournisseurs(null, new Date(), { consommateur: 'articles' }), lireLesAvoirs = lireAvoirsListe, lireLesHausses = lireDetailsHausse, chargerEcharts, filtre = null, seul = null, poste = null, ouvrirGroupe = null, ongletArticle = true, ongletRapprochement = true, memoire = memoireArticles, requete = '' } = {}) {
   let vivant = true;
   // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
   const cleMemoire = () => cleInstantane({ cleBase: cleBaseArticles }, 'articles-liste');
@@ -196,13 +197,19 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   // « liste/groupe/<id> » n'est qu'une adresse de passage : la liste reprend quand même son état. Rang 4 : « liste/suggestions » (Articles à grouper) reprend le sien aussi (recherche, filtres, tri, défilement,
   // départ « Poids € » déjà posé) au retour d'un onglet de rapprochement, tant que le filtre « Suggestions IA à valider » que l'adresse demande est encore allumé dans l'état gardé (sinon l'adresse l'emporte).
   const gardeBrute = seul === null ? departGarde(poste?.etat) : null;
-  const gardeDepart = gardeBrute && (filtre === null || (filtre === FILTRE_SUGGESTIONS && filtreEncorePose(gardeBrute.criteres))) ? gardeBrute : null;
+  const gardeCandidate = gardeBrute && (filtre === null || (filtre === FILTRE_SUGGESTIONS && filtreEncorePose(gardeBrute.criteres))) ? gardeBrute : null;
+  // AM3d : la liste seule (`achatsarticles/liste`, sans filtre d'adresse) lit ses réglages dans l'adresse (tri, filtres, recherche). L'adresse l'emporte : au moins un réglage reconnu = l'état de départ vient ENTIÈREMENT d'elle
+  // (état gardé de l'onglet oublié), sauf si l'état gardé dit la même chose (il garde alors ses lignes dépliées, ses cases cochées et son défilement : Retour retrouve tout). Valeur inconnue : ignorée, avertissement en console.
+  const lueAdresse = requete && filtre === null && seul === null && ouvrirGroupe === null ? etatDeRequete(requete) : null;
+  if (lueAdresse?.ignores.length) console.warn('Adresse des Articles : réglages ignorés :', lueAdresse.ignores.join(', '));
+  const dansAdresse = lueAdresse?.reconnus === true;
+  const gardeDepart = dansAdresse && !(gardeCandidate && requeteDeEtat(gardeCandidate.criteres, gardeCandidate.tri ?? TRI_ARTICLES_DEFAUT) === requeteDeEtat(lueAdresse.criteres, lueAdresse.tri)) ? null : gardeCandidate;
   let defilementRepris = false;
   let retourVersArticle = null; // { id, nom } : la fenêtre « Groupe » a été ouverte par « Modifier » d'une fiche d'article ; sa fermeture ramène à cet onglet
   let dernierDefilement = Number.isFinite(gardeDepart?.defilement) ? gardeDepart.defilement : 0; // la DERNIÈRE position vue : garderEtat ne réécrit jamais celle du montage
-  let criteres = gardeDepart ? gardeDepart.criteres : filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : CRITERES_ARTICLES_VIDES;
-  let filtreAdresse = filtreEncorePose(criteres); // filtre venu de l'adresse : éteint, l'adresse redevient celle de la liste sans filtre
-  let tri = gardeDepart?.tri ?? TRI_ARTICLES_DEFAUT;
+  let criteres = gardeDepart ? gardeDepart.criteres : dansAdresse ? lueAdresse.criteres : filtre === FILTRE_SUGGESTIONS ? appliquerFiltreRapide(CRITERES_ARTICLES_VIDES, 'suggere') : CRITERES_ARTICLES_VIDES;
+  let filtreAdresse = !dansAdresse && filtreEncorePose(criteres); // filtre venu de l'adresse : éteint, l'adresse redevient celle de la liste sans filtre
+  let tri = gardeDepart?.tri ?? (dansAdresse ? lueAdresse.tri : TRI_ARTICLES_DEFAUT);
   let selection = gardeDepart?.selection ? [...gardeDepart.selection] : []; // les cases cochées reviennent avec la liste (rang 4) ; celles d'articles déjà rapprochés sont retirées au premier chargement
   // Les lignes d'article interne ouvertes ou fermées À LA MAIN (identifiant → vrai / faux), gardées dans l'onglet ; sans choix : repliée, sauf si la recherche ou le fournisseur l'ouvre (ouvertDOffice).
   let deplis = new Map(Object.entries(gardeDepart?.deplis ?? {}));
@@ -314,7 +321,24 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   };
   // Mode « seul » (ouvert depuis la recherche globale) : un geste sur la recherche ou sur un filtre rend la liste entière (l'adresse redevient celle de la liste), sans remonter l'écran.
   const sortirDuSeul = () => { if (seul === null) return; seul = null; remplacerAdresse(ROUTE_LISTE); };
-  let utilisateurAChange = filtreAdresse || seul !== null || gardeDepart !== null; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
+  let utilisateurAChange = filtreAdresse || seul !== null || gardeDepart !== null || dansAdresse; // A21 : un filtre venu de l'adresse est un choix ; le départ « Poids € » ne le remplace pas
+  // AM3d : l'état de la liste (tri, filtres, recherche) dans l'adresse, sans entrée d'historique (même mécanique que les Factures). Écrit seulement quand la liste est dessinée et que la personne a agi (ou que l'adresse
+  // portait des réglages) : l'adresse nue reste nue tant que rien n'a changé (le départ « Poids € » n'y est jamais écrit) ; un lien reçu garde ses réglages si la lecture échoue. La recherche attend 0,4 s après la dernière
+  // frappe (ou la sortie du champ, ou Entrée) ; rien n'est écrit par une autre adresse (fiche d'un article, suggestions, un seul article).
+  const adr = { minuterie: null, frappe: false };
+  function ecrireAdresse() {
+    if (adr.minuterie !== null) { clearTimeout(adr.minuterie); adr.minuterie = null; }
+    if (!vivant || !utilisateurAChange || seul !== null || ouvrirGroupe !== null || chargement || erreur || !donnees) return;
+    const s = segments();
+    if (s.length !== 2 || s[0] !== 'achatsarticles' || s[1] !== 'liste') return; // jamais d'écriture par-dessus une autre page
+    remplacerAdresse(ROUTE_LISTE, { requete: requeteDeEtat(criteres, tri) });
+  }
+  function synchroniserAdresse() {
+    if (adr.frappe) { adr.frappe = false; if (adr.minuterie !== null) clearTimeout(adr.minuterie); adr.minuterie = setTimeout(ecrireAdresse, 400); } else ecrireAdresse();
+  }
+  const surChampRecherche = (e) => { if (adr.minuterie !== null && e.target?.matches?.('input[type="search"]') && (e.type === 'focusout' || e.key === 'Enter')) ecrireAdresse(); };
+  conteneur.addEventListener('focusout', surChampRecherche);
+  conteneur.addEventListener('keydown', surChampRecherche);
 
   // ---------------------------------------------------------------- éléments fixes
   const compteur = h('span', { class: 'compteur-liste', 'aria-live': 'polite' });
@@ -355,7 +379,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     onchange: (e) => { const c = criteresDeTri().find((x) => x.id === e.target.value); if (c) { utilisateurAChange = true; tri = { critere: c.id, sens: c.sens }; maj(); } } });
   const boutonSens = h('button', { type: 'button', class: 'bouton-icone bouton-tri-sens', dataset: { action: 'sens-tri' }, onclick: () => { utilisateurAChange = true; tri = { critere: tri.critere, sens: tri.sens === 'asc' ? 'desc' : 'asc' }; maj(); } });
   const barre = barreListe({
-    recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', valeur: criteres.recherche, surSaisie: (v) => { sortirDuSeul(); utilisateurAChange = true; criteres = { ...criteres, recherche: v }; maj(); } },
+    recherche: { placeholder: 'Rechercher un article', libelleAria: 'Rechercher un article', valeur: criteres.recherche, surSaisie: (v) => { sortirDuSeul(); utilisateurAChange = true; criteres = { ...criteres, recherche: v }; adr.frappe = true; maj(); } },
     elements: { filtres: boutonFiltres, colonnes: prefs.bouton, vues: vuesEtPoids, pastilles: zonePastilles },
     tri: h('div', { class: 'selecteur-tri' }, selecteurTri, boutonSens),
   });
@@ -433,6 +457,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const prete = !chargement && !erreur && !!donnees;
     if (prete && !donnees.tronque) annoncerCompteur(CLE_COMPTEUR_ARTICLES, comptesFiltres(toute).suggere); // le compteur du menu suit la liste lue (A21)
     if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); }
+    synchroniserAdresse();
     const avecDonnees = prete && toute.length > 0;
     boutonExporter.disabled = !avecDonnees;
     boutonSuggestions.disabled = suggestionsEnCours || !!passeAilleurs || chargement || !!erreur || !donnees;
@@ -1413,5 +1438,5 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (ids.length > 0) selection = selection.filter((i) => !ids.includes(String(i)));
     void charger(true);
   });
-  return () => { vivant = false; clearTimeout(minuteurEtat); prefs.arreter(); arretCompteur(); fenetre?.fermer(); fenetre = null; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
+  return () => { vivant = false; clearTimeout(minuteurEtat); if (adr.minuterie !== null) clearTimeout(adr.minuterie); conteneur.removeEventListener('focusout', surChampRecherche); conteneur.removeEventListener('keydown', surChampRecherche); prefs.arreter(); arretCompteur(); fenetre?.fermer(); fenetre = null; conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); };
 }

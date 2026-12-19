@@ -3,7 +3,7 @@
 // Module Achats « Articles » : relier les articles des fournisseurs à ses articles internes (rapprochements, coefficients, suggestions de l'IA).
 // Réservé à un seul compte (`seulJerome`, js/os/registre.js). Routes : achatsarticles/liste, achatsarticles/article/<id> (la fiche d'un article interne, onglets à deux niveaux), achatsarticles/lu/<id>/<article du fournisseur> achatsarticles/seul/<article du fournisseur> (jamais rapproché) et achatsarticles/rapprochement/[<id>/]<jeton> (le sous-onglet « Rapprochement »). Lecture par js/os/acces-base.js (donnees.js), écritures par les actions métier (actions.js).
 // Réglages > Achats > « Sauvegarde » : export de tous les articles (règle du 27/10/2026). Aucun autre module n'est importé (seuls le code commun des Achats et la barre de liste commune).
-import { naviguer } from '../../os/router.js';
+import { naviguer, requeteCourante } from '../../os/router.js';
 import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { rendreEcran } from './ecran.js';
 import { rendreFicheArticle, rendreArticleLu, rendreArticleSeul } from './fiche-article.js';
@@ -100,7 +100,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   // `liste/groupe/<article interne>` (« Gérer les articles du groupe » de la fiche d'un article, ex-« Modifier ») : la liste s'ouvre avec la fenêtre « Groupe » de cet article, puis redevient `liste`.
   const groupe = segs[1] === 'groupe' && segs.length === 3 && segs[2] !== '' ? segs[2] : null;
   const seul = !groupe && segs[1] && segs[1] !== FILTRE_SUGGESTIONS && segs[1] !== 'groupe' ? segs[1] : null;
-  montee = rendreEcran(conteneur, { filtre: seul || groupe ? null : (segs[1] ?? null), seul, poste, ouvrirGroupe: groupe, ongletArticle, ongletRapprochement });
+  montee = rendreEcran(conteneur, { filtre: seul || groupe ? null : (segs[1] ?? null), seul, poste, ouvrirGroupe: groupe, ongletArticle, ongletRapprochement, requete: segs.length === 1 ? requeteCourante() : '' });
   conteneur.scrollTop = 0;
   return quitter;
 }
