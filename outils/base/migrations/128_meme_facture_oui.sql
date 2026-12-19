@@ -466,7 +466,9 @@ begin
   end if;
   v_liste := case p_champ when 'date_facture' then array['date_facture'] else array['montant_ht', 'montant_tva', 'montant_ttc'] end;
   foreach v_c in array v_liste loop
-    if exists (select 1 from public.corrections_entete_en_vigueur(p_facture_id) e where e.champ = v_c) then
+    -- Un champ frère que le PDF n'a pas lu (valeur lue vide) garde la saisie : on ne la remplace jamais par du vide.
+    if exists (select 1 from public.corrections_entete_en_vigueur(p_facture_id) e where e.champ = v_c)
+       and public.valeur_lue_entete(p_facture_id, v_c) is not null then
       perform public.revenir_valeur_lue(p_facture_id, null, v_c, null);
       v_remis := array_append(v_remis, v_c);
     end if;

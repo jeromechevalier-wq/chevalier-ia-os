@@ -37,6 +37,10 @@ begin
          or has_table_privilege('porte', 'public.factures_scans', 'DELETE') then
         raise exception 'La porte doit avoir l''ajout seul sur factures_scans (057)';
       end if;
+      -- 128 (A1b) : exactement SIX colonnes en écriture pour la porte : les cinq de 057 et facture_id (jamais une de plus : type_document, montants…).
+      if (select count(*) from information_schema.column_privileges c where c.grantee = 'porte' and c.table_schema = 'public' and c.table_name = 'factures_scans' and c.privilege_type = 'INSERT') <> 6 then
+        raise exception 'La porte doit avoir exactement 6 colonnes en écriture sur factures_scans (057 + facture_id de 128)';
+      end if;
     elsif has_table_privilege('porte', ('public.' || r.nom_table)::regclass, 'INSERT') or has_table_privilege('porte', ('public.' || r.nom_table)::regclass, 'UPDATE') then
       raise exception 'La porte peut encore écrire le reflet %', r.nom_table;
     end if;

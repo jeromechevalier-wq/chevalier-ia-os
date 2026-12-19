@@ -1,4 +1,4 @@
--- 128 : RETOUR ARRIÈRE (pas une migration ; joué par le test 128). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'),
+-- 128 : RETOUR ARRIÈRE (pas une migration ; joué par le test 128 : critères A1b-14 et A1b-24). Compte propriétaire des tables, EN UNE TRANSACTION (psql -X -1 -v ON_ERROR_STOP=1, set local lock_timeout = '5s'),
 -- avec l'accord de Jérôme et une sauvegarde avant. Rejouable. N'ÉCRIT NI NE RETIRE AUCUNE LIGNE : les confirmations « Oui, c'est la même facture » et les écarts gardés déjà écrits
 -- restent (ajout seul), ainsi que leurs tables ; les scans déjà joints aux saisies restent lisibles (le fichier est celui de la facture reçue : aucun code ne supprime un fichier
 -- de factures/ tant qu'un scan le désigne).
@@ -8,6 +8,14 @@
 --   elle ne laisse passer que la marque posée par la fonction du « Oui », que plus personne ne peut appeler) ; (3) VÉRIFIER qu'AUCUNE migration plus récente que 111 ne redéfinit
 --   factures_scans_cadenas (sinon la rejouer à la place de 111) : grep -l "function public.factures_scans_cadenas" outils/base/migrations/*.sql. Pour tout remettre : migrations/128_meme_facture_oui.sql (rejouable).
 --   ATTENTION : un rejeu de 007 (droits) APRÈS ce retour arrière redonne les fonctions et la vue à `porte` (les robots restent refusés par la fonction elle-même) ; rejouer ce script.
+-- GARDE : le cadenas des scans doit n'être redéfini après 111 que par 128 (sinon rejouer 111 ne remettrait pas le bon corps) : le script s'arrête avant toute écriture. Lancé depuis la racine du dépôt, outils/base/scripts ou outils/base/tests.
+\set presents `[ -n "$(for x in ../migrations outils/base/migrations migrations; do [ -f "$x/111_relecture_identite.sql" ] && echo "$x" && break; done)" ] && echo 1 || echo 0`
+\set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/111_relecture_identite.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -l "function public.factures_scans_cadenas" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 111 && $1+0 != 128' | wc -l || echo 0`
+select ((:'autres')::int > 0 or (:'presents')::int = 0) as stop \gset
+\if :stop
+  \echo ARRÊT : une migration plus récente que 111 (autre que 128) redéfinit factures_scans_cadenas, ou le dossier des migrations est introuvable (lancer depuis la racine du dépôt, outils/base/scripts ou outils/base/tests).
+  select 1/0;
+\endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 do $$
 declare f text;

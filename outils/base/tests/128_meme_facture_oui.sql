@@ -456,3 +456,170 @@ begin
   perform pg_temp.egal(has_function_privilege('robot_lecture', 'public.factures_confirmer_meme(uuid, uuid)', 'execute'), false, 'A1b-14 : robot_lecture n''exécute pas le « Oui »');
   perform pg_temp.egal((select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('factures_confirmer_meme', 'factures_trancher_ecart_saisie') and p.prosecdef), 0, 'A1b-14 : aucune des deux fonctions n''est « security definer »');
 end $$;
+
+-- ------------------------------------------------------------------ I1 (relecture Fable) : « Prendre la valeur du PDF » sur le HT ne remet un champ frère QUE si le PDF l'a lu
+-- Saisie : TTC 1 200, HT 1 000. Le PDF lit HT 1 004,17 et RIEN pour le TTC : le TTC saisi reste 1 200 (jamais remplacé par du vide).
+do $$
+declare v_four uuid := (select fournisseur_id from ids_a); m uuid; a record; v_scan uuid; v_r jsonb;
+begin
+  perform pg_temp.devant('espace-a');
+  m := pg_temp.saisie(v_four, 1200, date '2026-12-14', 1000);
+  select * into a from pg_temp.arrivee('7121001', 1200, date '2026-12-14', 'FA-I1');
+  perform pg_temp.oui(m, a.facture_id);
+  v_scan := (select id from public.factures_scans where facture_id = m and source_nom = 'courriel:courrier' order by rang desc limit 1);
+  perform pg_temp.lire_scan(v_scan, pg_temp.siren('7121001'), 'FA-I1', null, date '2026-12-14', 1004.17, 'facture', null, null, 1, true);
+  v_r := pg_temp.trancher(m, 'montant_ht', 'pdf');
+  perform pg_temp.egal((select f.montant_ht from public.factures f where f.id = m), 1004.17::numeric, 'I1 : le HT lu est repris');
+  perform pg_temp.egal((select f.montant_ttc from public.factures f where f.id = m), 1200::numeric, 'I1 : le TTC saisi reste 1 200 (le PDF ne l''a pas lu)');
+  perform pg_temp.egal(v_r -> 'champs_remis', '["montant_ht"]'::jsonb, 'I1 : seul le HT est remis (les frères non lus gardent la saisie)');
+end $$;
+
+-- ------------------------------------------------------------------ A1b-10 : l'annulation du rejet de A (cas 14) : A revient, M garde son PDF, aucune nouvelle proposition
+do $$
+declare v_four uuid := (select fournisseur_id from ids_a); m uuid; a record; v_fichier text; v_n_scans int;
+begin
+  perform pg_temp.devant('espace-a');
+  m := pg_temp.saisie(v_four, 1250, date '2026-12-10');
+  select * into a from pg_temp.arrivee('7121001', 1250, date '2026-12-10', 'FA-1250');
+  perform pg_temp.oui(m, a.facture_id);
+  perform pg_temp.egal(public.statut_de_facture(a.facture_id)::text, 'refusee', 'A1b-10 : A est rejetée avant l''annulation');
+  v_n_scans := (select count(*)::int from public.factures_scans where facture_id = m);
+  set role porte;
+  perform public.annuler_rejet_facture(a.facture_id, 'Essai : annulation du rejet', 'alice-marqa@exemple.test', null);
+  reset role;
+  perform pg_temp.egal(public.statut_de_facture(a.facture_id)::text, 'a_valider', 'A1b-10 : A revient « à valider »');
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = m), v_n_scans, 'A1b-10 : M garde son scan (aucun ajouté, aucun retiré)');
+  perform pg_temp.egal(public.facture_est_a_reclamer(m), false, 'A1b-10 : M a toujours son PDF (n''est pas « à réclamer »)');
+  perform pg_temp.egal((select count(*)::int from public.factures_meme_confirmes c where c.manuelle_id = m and c.autre_id = a.facture_id), 1, 'A1b-10 : la trace du « Oui » reste (ajout seul)');
+  perform pg_temp.egal(pg_temp.nombre(format('select count(*)::int from public.v_factures_meme_possible where manuelle_id = %L', m)), 0, 'A1b-10 : aucune nouvelle proposition pour M');
+  perform pg_temp.egal(pg_temp.nombre(format('select count(*)::int from public.v_factures_meme_possible where autre_id = %L', a.facture_id)), 0, 'A1b-10 : A n''est plus proposée contre une saisie');
+end $$;
+
+-- ------------------------------------------------------------------ A1b-21 : pas de pollution des écarts de lecture (091, 107) : ni la saisie, ni le « Oui », ni l'arbitrage ne comptent
+do $$
+declare v_four uuid := (select fournisseur_id from ids_a); m uuid; a record; v_scan uuid; v_av jsonb; v_taux_av int;
+begin
+  perform pg_temp.devant('espace-a');
+  v_taux_av := pg_temp.nombre('select count(*)::int from public.v_ecarts_lecture where compte_dans_taux');
+  v_av := pg_temp.compter();
+  m := pg_temp.saisie(v_four, 1350, date '2026-12-09', 1100);
+  select * into a from pg_temp.arrivee('7121001', 1350, date '2026-12-09', 'FA-1350');
+  perform pg_temp.oui(m, a.facture_id);
+  v_scan := (select id from public.factures_scans where facture_id = m and source_nom = 'courriel:courrier' order by rang desc limit 1);
+  perform pg_temp.lire_scan(v_scan, pg_temp.siren('7121001'), 'FA-1350', 1360, date '2026-12-08', 1110, 'facture', null, null, 1, true);
+  perform pg_temp.trancher(m, 'date_facture', 'pdf');
+  perform pg_temp.trancher(m, 'montant_ttc', 'garder');
+  perform pg_temp.egal(pg_temp.nombre(format('select count(*)::int from public.v_ecarts_lecture where objet_id::text = %L and compte_dans_taux', m::text)), 0, 'A1b-21 : aucune ligne de la saisie ne compte dans le taux d''erreurs de l''IA');
+  perform pg_temp.egal(pg_temp.nombre(format('select count(*)::int from public.v_ecarts_lecture where objet_id::text = %L and source_ecart <> ''factures_corrections''', m::text)), 0, 'A1b-21 : rien n''est écrit dans la table des écarts déclarés (091)');
+  perform pg_temp.egal(pg_temp.nombre('select count(*)::int from public.v_ecarts_lecture where compte_dans_taux'), v_taux_av, 'A1b-21 : les statistiques d''erreurs de l''IA ne bougent pas');
+  perform pg_temp.egal((pg_temp.compter() ->> 'ecarts_lecture')::int, (v_av ->> 'ecarts_lecture')::int, 'A1b-21 : la table des écarts n''est pas écrite');
+end $$;
+
+-- ------------------------------------------------------------------ A1b-27 (seconde moitié) : après un « Oui » valide, une relecture qui rend « avoir » ne change pas le type de la saisie
+do $$
+declare v_four uuid := (select fournisseur_id from ids_a); m uuid; a record; v_scan uuid;
+begin
+  perform pg_temp.devant('espace-a');
+  m := pg_temp.saisie(v_four, 1450, date '2026-12-07');
+  select * into a from pg_temp.arrivee('7121001', 1450, date '2026-12-07', 'FA-1450');
+  perform pg_temp.oui(m, a.facture_id);
+  v_scan := (select id from public.factures_scans where facture_id = m and source_nom = 'courriel:courrier' order by rang desc limit 1);
+  perform pg_temp.lire_scan(v_scan, pg_temp.siren('7121001'), 'FA-1450', 1450, date '2026-12-07', null, 'avoir', null, null, 1, true);
+  perform pg_temp.egal((select f.type_document from public.factures f where f.id = m), 'facture', 'A1b-27 : une relecture « avoir » ne change pas le type de la saisie');
+  perform pg_temp.egal((select f.montant_ttc from public.factures f where f.id = m), 1450::numeric, 'A1b-27 : le montant (donc le signe) de la saisie ne change pas');
+end $$;
+
+-- ------------------------------------------------------------------ A1b-14 (état « juste après un rejeu de 007 »), A1b-24 (retour arrière puis rejeu de 111), A1b-15 d (après 121-revenir, un scan de Courrier entre encore)
+-- Les TROIS ÉTATS des droits : (1) 128 posée (tout ce qui précède) ; (2) juste après un rejeu de 007 : les robots retrouvent l'exécution, le refus doit venir des FONCTIONS ; (3) après 128-revenir puis 111 : la voie G est refusée.
+reset role;
+select pg_temp.devant('espace-a');
+do $$
+declare v_four uuid := (select fournisseur_id from ids_a); m uuid; a record;
+begin
+  m := pg_temp.saisie(v_four, 1550, date '2026-12-06');
+  select * into a from pg_temp.arrivee('7121001', 1550, date '2026-12-06', 'FA-1550');
+  perform pg_temp.garder('M_ETATS', m::text); perform pg_temp.garder('A_ETATS', a.facture_id::text); perform pg_temp.garder('SCAN_ETATS', a.scan_id::text);
+end $$;
+-- État « après 128-revenir puis 111 » (A1b-24) : la voie G est refusée de nouveau, rien n'est retiré
+reset role;
+select pg_temp.entrer('espace-a', 'migration');
+do $$
+begin
+  perform set_config('app.espace_id', 'espace-a', false);
+end $$;
+create temp table avant_revenir as select (select count(*) from public.factures_meme_confirmes) as c, (select count(*) from public.factures_saisie_ecarts_gardes) as g, (select count(*) from public.factures_scans) as s;
+grant select on avant_revenir to public;
+\ir ../scripts/128-revenir.sql
+\ir ../migrations/111_relecture_identite.sql
+do $$
+declare v_four uuid := (select fournisseur_id from ids_a); m uuid; a record; x record; v_ref text; v_sql text;
+begin
+  perform pg_temp.devant('espace-a');
+  m := pg_temp.saisie(v_four, 1650, date '2026-12-05');
+  select * into a from pg_temp.arrivee('7121001', 1650, date '2026-12-05', 'FA-1650');
+  v_ref := m || '/' || a.scan_id;
+  v_sql := format('insert into public.factures_scans (source_nom, source_ref, facture_id, fichier_path, piece_jointe, extraction_erreur) select ''courriel:courrier'', %L, %L, fichier_path, piece_jointe, ''lecture non branchée'' from public.factures_scans where id = %L', v_ref, m, a.scan_id);
+  select * into x from avant_revenir;
+  perform pg_temp.egal(has_function_privilege('porte', 'public.factures_confirmer_meme(uuid, uuid)', 'execute'), false, 'A1b-24 : la porte n''exécute plus le « Oui »');
+  perform pg_temp.egal(has_function_privilege('porte', 'public.factures_trancher_ecart_saisie(uuid, text, text)', 'execute'), false, 'A1b-24 : la porte n''exécute plus l''arbitrage');
+  perform pg_temp.egal(has_table_privilege('porte', 'public.v_factures_saisie_ecarts', 'select'), false, 'A1b-24 : la porte ne lit plus la vue des écarts');
+  perform pg_temp.egal(has_column_privilege('porte', 'public.factures_scans', 'facture_id', 'insert'), false, 'A1b-24 : la porte n''écrit plus facture_id');
+  perform pg_temp.egal(has_table_privilege('porte', 'public.factures_meme_confirmes', 'insert'), false, 'A1b-24 : la porte n''écrit plus les confirmations');
+  perform pg_temp.egal(pg_temp.detail_de(format('select pg_temp.oui(%L, %L)', m, a.facture_id)), 'sqlstate:42501', 'A1b-24 : le « Oui » est refusé (droit retiré)');
+  -- la voie G elle-même : refusée par les droits (porte) et par le cadenas de 111 (même la marque posée, même le compte propriétaire)
+  perform set_config('app.par_ou', 'ecran', false);
+  perform set_config('app.meme_facture_porte', m::text, false);
+  set role porte;
+  perform pg_temp.egal(pg_temp.detail_de(v_sql), 'sqlstate:42501', 'A1b-24 : la porte ne peut plus écrire le scan de voie G');
+  reset role;
+  -- le cadenas SEUL (on redonne la colonne à la porte le temps de l'essai) : la marque ne suffit plus
+  grant insert (facture_id) on public.factures_scans to porte;
+  set role porte;
+  perform pg_temp.egal(pg_temp.detail_de(v_sql), 'reflet_robot_seulement', 'A1b-24 : le cadenas de 111 refuse la voie G, marque posée');
+  reset role;
+  revoke insert (facture_id) on public.factures_scans from porte;
+  perform set_config('app.meme_facture_porte', '', false);
+  perform pg_temp.egal(strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), '128 : début de la branche'), 0, 'A1b-24 : le cadenas redit celui de 111 (plus de branche 128)');
+  -- aucune ligne retirée
+  perform pg_temp.egal((select count(*) from public.factures_meme_confirmes), x.c, 'A1b-24 : aucune confirmation retirée');
+  perform pg_temp.egal((select count(*) from public.factures_saisie_ecarts_gardes), x.g, 'A1b-24 : aucun écart gardé retiré');
+  perform pg_temp.egal((select count(*) from public.factures_scans), x.s + 2, 'A1b-24 : aucun scan retiré (les deux de la nouvelle arrivée et de sa lecture seulement)');
+end $$;
+-- A1b-15 d : après 121-revenir, un scan de Courrier entre encore (la porte garde ses cinq colonnes d'ajout)
+\ir ../scripts/121-revenir.sql
+do $$
+declare a record;
+begin
+  perform pg_temp.devant('espace-a');
+  select * into a from pg_temp.arrivee('7121001', 1700, date '2026-12-04', 'FA-1700', 'facture', null, false);
+  perform pg_temp.egal(a.scan_id is not null, true, 'A1b-15 d : après 121-revenir, un scan de Courrier entre encore');
+end $$;
+-- remise en état pour la suite : 121 puis 128
+\ir ../migrations/121_facture_a_la_main.sql
+\ir ../migrations/128_meme_facture_oui.sql
+select pg_temp.devant('espace-a');
+select pg_temp.egal(has_function_privilege('porte', 'public.factures_confirmer_meme(uuid, uuid)', 'execute'), true, 'A1b-24 : rejouer 128 rend le « Oui » à la porte');
+select pg_temp.egal(strpos(pg_get_functiondef('public.factures_scans_cadenas()'::regprocedure), '128 : début de la branche') > 0, true, 'A1b-24 : rejouer 128 remet la branche du cadenas');
+
+-- État « après 007 »
+\ir ../migrations/007_droits_et_registre.sql
+do $$
+declare r text; v_m uuid := pg_temp.lu('M_ETATS')::uuid; v_a uuid := pg_temp.lu('A_ETATS')::uuid; v text;
+begin
+  perform pg_temp.devant('espace-a');
+  foreach r in array array['robot_reflets', 'indicateurs'] loop
+    perform pg_temp.egal(has_function_privilege(r, 'public.factures_confirmer_meme(uuid, uuid)', 'execute'), true, 'A1b-14 après 007 : ' || r || ' a retrouvé le droit d''exécuter (le refus doit venir de la fonction)');
+    execute format('set role %I', r);
+    perform set_config('app.par_ou', 'ecran', false);
+    v := pg_temp.detail_de(format('select public.factures_confirmer_meme(%L, %L)', v_m, v_a));
+    perform pg_temp.egal(v in ('voie_refusee', 'acces_refuse'), true, 'A1b-14 après 007 : le « Oui » est refusé par la fonction (' || r || ') : ' || v);
+    v := pg_temp.detail_de(format('select public.factures_trancher_ecart_saisie(%L, ''montant_ttc'', ''garder'')', v_m));
+    perform pg_temp.egal(v in ('voie_refusee', 'acces_refuse'), true, 'A1b-14 après 007 : l''arbitrage est refusé par la fonction (' || r || ') : ' || v);
+    reset role;
+  end loop;
+  perform pg_temp.egal((select count(*)::int from public.factures_meme_confirmes c where c.manuelle_id = v_m), 0, 'A1b-14 après 007 : aucune confirmation écrite');
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_m), 0, 'A1b-14 après 007 : aucun scan joint à la saisie');
+end $$;
+\ir ../migrations/128_meme_facture_oui.sql
+select pg_temp.devant('espace-a');
+select pg_temp.egal((pg_temp.oui(pg_temp.lu('M_ETATS')::uuid, pg_temp.lu('A_ETATS')::uuid) ->> 'ok')::boolean, true, 'A1b-14 : rejouer 128 après 007 rend le « Oui » à la porte');
