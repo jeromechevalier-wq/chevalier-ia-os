@@ -47,7 +47,7 @@ function rangerAMain(liste, tri, sens) {
 
 describe('MCP1-B · le module commun parametres-liste.js', () => {
   test('pur : zod seulement, aucun import de base/, partage/ ni coeur/ (B14)', () => {
-    for (const fichier of ['parametres-liste.js', 'liste-factures.js']) {
+    for (const fichier of ['parametres-liste.js', 'liste-factures.js', 'liste-articles.js']) { // MCP1-C : liste-articles.js suit la même règle
       const t = readFileSync(new URL(`../functions/src/mcp/outils/${fichier}`, import.meta.url), 'utf8');
       for (const m of t.matchAll(/^import .* from '([^']+)'/gm)) assert.ok(m[1] === 'zod' || /^\.\/(parametres-liste)\.js$/.test(m[1]), `${fichier} importe ${m[1]}`);
     }
@@ -391,18 +391,19 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.equal(lister_factures_achat.stricte, true);
   });
 
-  test('B14 garde de périmètre : seul lister_factures_achat change de schéma ; rien d’autre dans le module commun', () => {
+  test('B14 garde de périmètre : seuls lister_factures_achat (et, depuis MCP1-C, lister_articles_achat : tri, sens, compter, champs) changent de schéma ; rien d’autre dans le module commun', () => {
     const NOUVEAUX = ['sans_chantier', 'tri', 'sens', 'date_du', 'date_au', 'montant_min', 'montant_max', 'compter', 'champs'];
+    const ARTICLES = ['tri', 'sens', 'compter', 'champs']; // MCP1-C : ni sans_chantier, ni période, ni montant
     for (const o of OUTILS_ACHATS) {
       if (o.nom === 'lister_factures_achat') continue;
-      for (const c of NOUVEAUX) assert.ok(!(o.schema && c in o.schema), `${o.nom} n'a pas ${c}`);
+      for (const c of NOUVEAUX) assert.ok(o.nom === 'lister_articles_achat' && ARTICLES.includes(c) ? (o.schema && c in o.schema) : !(o.schema && c in o.schema), `${o.nom} ${c}`);
     }
     assert.equal(OUTILS_ACHATS.length, 71, 'aucun outil de plus ni de moins');
   });
 
   test('B15 garde du socle : une liste sans socle doit figurer dans LISTES_SANS_SOCLE', () => {
-    // Les listes qui n'ont PAS encore le socle (MCP8 les reprendra une à une). Tiré du catalogue réel le 19/12/2026 (mis à jour après A1a : + lister_meme_facture_possible_achat) ; lister_factures_achat n'y est pas (il a le socle).
-    const LISTES_SANS_SOCLE = ['lister_activites', 'lister_affaires', 'lister_agences_achat', 'lister_articles', 'lister_articles_achat', 'lister_articles_internes_vente', 'lister_articles_vente', 'lister_automatisations',
+    // Les listes qui n'ont PAS encore le socle (MCP8 les reprendra une à une). Tiré du catalogue réel le 19/12/2026 (mis à jour après A1a : + lister_meme_facture_possible_achat) ; lister_factures_achat (MCP1-B) et lister_articles_achat (MCP1-C) n'y sont pas (ils ont le socle).
+    const LISTES_SANS_SOCLE = ['lister_activites', 'lister_affaires', 'lister_agences_achat', 'lister_articles', 'lister_articles_internes_vente', 'lister_articles_vente', 'lister_automatisations',
       'lister_chantiers_achat', 'lister_classements_posts', 'lister_contacts_fournisseur_achat', 'lister_courrier', 'lister_devis', 'lister_documents', 'lister_familles_vente', 'lister_hausses_achat', 'lister_idees',
       'lister_liens_vente', 'lister_meme_facture_possible_achat', 'lister_modeles_projet', 'lister_negociations_achat', 'lister_pistes', 'lister_projets', 'lister_propositions', 'lister_sources_inspiration', 'lister_tableau_de_bord', 'lister_unites_vente'];
     const catalogue = () => [...OUTILS, ...OUTILS_ACHATS, ...OUTILS_COURRIER, ...OUTILS_DEVISBASE];
@@ -410,6 +411,8 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.deepEqual(sansSocle(catalogue()), [], 'chaque outil de liste a le socle OU figure dans le tableau');
     assert.ok(!LISTES_SANS_SOCLE.includes('lister_factures_achat'));
     assert.ok(typeof catalogue().find((o) => o.nom === 'lister_factures_achat').liste === 'object', 'lister_factures_achat déclare sa liste');
+    assert.ok(!LISTES_SANS_SOCLE.includes('lister_articles_achat'), 'MCP1-C : lister_articles_achat est sorti du tableau');
+    assert.ok(typeof catalogue().find((o) => o.nom === 'lister_articles_achat').liste === 'object', 'lister_articles_achat déclare sa liste');
     // chaque nom du tableau existe encore (un outil renommé ou retiré ne reste pas dans le tableau)
     const noms = new Set(catalogue().map((o) => o.nom));
     for (const nom of LISTES_SANS_SOCLE) assert.ok(noms.has(nom), `${nom} existe`);
@@ -420,7 +423,7 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.deepEqual(sansSocle([...catalogue(), { nom: 'lister_sans_cles', liste: PARAMETRES_FACTURES.declaration, schema: { page: 1 }, profils: ['lecture'] }]), ['lister_sans_cles'], 'la déclaration sans les clés du socle ne suffit pas');
     assert.deepEqual(sansSocle([...catalogue(), { nom: 'voir_essai2', liste: true, profils: ['lecture'] }]), ['voir_essai2'], 'liste: true sans déclaration : refusé');
     // les autres listes ne bougent pas : leurs clés de schéma ne contiennent aucun réglage du socle
-    for (const o of catalogue()) if (o.nom !== 'lister_factures_achat' && /^lister_/.test(o.nom)) for (const c of ['tri', 'sens', 'compter', 'champs', 'date_du', 'montant_min']) assert.ok(!(o.schema && c in o.schema), `${o.nom}.${c}`);
+    for (const o of catalogue()) if (o.nom !== 'lister_factures_achat' && o.nom !== 'lister_articles_achat' && /^lister_/.test(o.nom)) for (const c of ['tri', 'sens', 'compter', 'champs', 'date_du', 'montant_min']) assert.ok(!(o.schema && c in o.schema), `${o.nom}.${c}`);
   });
 
   test('B16 poids : description ≤ 1 500 caractères, schéma ajouté ≤ 1 500, nombre d’outils inchangé, réponse ≤ 120 000 octets', async () => {
