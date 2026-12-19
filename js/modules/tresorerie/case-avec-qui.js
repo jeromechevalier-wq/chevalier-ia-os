@@ -1,5 +1,5 @@
 // Module Trésorerie, D2b (19/12/2026), D2c (types de fiche) : la case « Bénéficiaire » (décaissement) ou « Payeur » (encaissement) de la fenêtre d'ajout. UNE seule liste qui se cherche en tapant : les
-// fournisseurs des Achats et les fiches du répertoire (personnes et organisations mêlées, chacune avec UNE pastille : son type), une rangée de filtres « Je cherche un : Tous · Fournisseur · … » en haut,
+// fournisseurs des Achats et les fiches de la base des fiches (personnes et organisations mêlées, chacune avec UNE pastille : son type), une rangée de filtres « Je cherche un : Tous · Fournisseur · … » en haut,
 // puis « + Créer « … » » qui ouvre, SOUS la case, un petit bloc (Nom, Type : cinq choix, aucun préchoisi sans filtre). Le genre (personne / organisation) n'apparaît nulle part. Aucune écriture ici et
 // aucune règle métier : le choix (ou la création) est rendu à la fenêtre (`etat`), qui l'envoie par UNE porte (corpsAjout, logique-avec-qui.js). Les classes de la liste sont celles des autres cases
 // de l'application (css/os.css : suggestions, suggestion-groupe, suggestion-creer…) pour que tout se ressemble.
