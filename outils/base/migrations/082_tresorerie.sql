@@ -138,7 +138,13 @@ alter table public.tresorerie_lignes drop constraint if exists tresorerie_lignes
 alter table public.tresorerie_lignes add constraint tresorerie_lignes_repetition_fk
   foreign key (espace_id, repetition_id) references public.tresorerie_repetitions (espace_id, id);
 alter table public.tresorerie_lignes drop constraint if exists tresorerie_lignes_societe_ou_facture;
-alter table public.tresorerie_lignes add constraint tresorerie_lignes_societe_ou_facture check (societe_id is not null or facture_id is not null);
+-- REPRISE R7 (T1) : la règle « une société OU une facture » est reposée seulement sur une base qui n'a pas encore passé T1. T1 (122) la retire et ajoute
+-- tresorerie_lignes.personne_id : sa présence (une condition de STRUCTURE, jamais de données) dit « T1 est passée », et le rejeu ne la remet plus.
+do $r7$ begin
+  if not exists (select 1 from pg_attribute where attrelid = 'public.tresorerie_lignes'::regclass and attname = 'personne_id' and not attisdropped) then
+    alter table public.tresorerie_lignes add constraint tresorerie_lignes_societe_ou_facture check (societe_id is not null or facture_id is not null);
+  end if;
+end $r7$;
 -- Décision 5 : une ligne venue d'Achats ne porte ni numéro, ni date, ni montant (ils se lisent dans public.factures, rien n'est recopié).
 alter table public.tresorerie_lignes drop constraint if exists tresorerie_lignes_achats_sans_copie;
 alter table public.tresorerie_lignes add constraint tresorerie_lignes_achats_sans_copie

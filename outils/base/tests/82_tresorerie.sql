@@ -144,6 +144,7 @@ begin
     format('select public.tresorerie_creer_societe(%L, %L)', 'Société X', 'client'),
     format('select public.tresorerie_modifier_societe(%L, %L::jsonb)', s, '{"nom": "Société Y"}'),
     format('select public.tresorerie_ajouter_ligne(%L, %L, null, 100)', s, 'F-X'),
+    format('select public.tresorerie_ajouter_mouvement(%L, null, %L, null, 100, %L)', 'client', gen_random_uuid(), public.tresorerie_aujourdhui()::text),
     format('select public.tresorerie_ajouter_ligne_facture(%L)', (select facture from t82_achats)),
     format('select public.tresorerie_regler(%L)', e),
     format('select public.tresorerie_remettre_a_payer(%L)', e),

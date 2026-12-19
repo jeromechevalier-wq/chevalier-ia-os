@@ -456,6 +456,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/119_suivi_migrations.sql
 \ir ../migrations/120_crmsql.sql
 \ir ../migrations/121_facture_a_la_main.sql
+\ir ../migrations/122_tresorerie_modele_neuf.sql
 \ir ../migrations/124_historique_index.sql
 \ir ../migrations/125_previsionnel_reperes.sql
 \ir aides.inc
