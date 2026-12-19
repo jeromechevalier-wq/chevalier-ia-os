@@ -3,7 +3,7 @@ import { h, icone, vider, remplir, lirePreference, ecrirePreference, estTelephon
 import { MODULES } from './modules.js';
 import { blocsDuMenu, routeArriveeMenu, moduleDeRoute, COMPTEURS_SUIVIS } from './registre.js';
 import { badgeDe, definirBadge, surBadge, texteBadge, phraseBadge, compteurDe, compteurValide, annoncerCompteur, surCompteur, texteCompteur, suivreCompteurs, promessesCompteurs, oublierCompteursServeur } from './badges.js';
-import { naviguer, lien, surAdresseRemplacee, surNavigationAnnulee, estUnRemplacement } from './router.js';
+import { naviguer, lien, routeCourante as routeDeLAdresse, requeteCourante, surAdresseRemplacee, surNavigationAnnulee, estUnRemplacement } from './router.js';
 import { rendreHauteur } from './hauteur-retenue.js';
 import { creerMagasinPostes } from './postes.js';
 import { creerBarrePostes } from './barre-postes.js';
@@ -194,6 +194,8 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
         }
         const a = h('a', { class: 'menu-entree', href: lien(e.chemin), dataset: { infobulle: e.libelle, chemin: e.chemin, ...(e.prefixe ? { prefixe: e.prefixe } : {}) } },
           icone(e.icone), h('span', { class: 'menu-texte' }, e.libelle));
+        // AM3 : l'adresse d'une liste porte maintenant son état (?tri=…). Cliquer l'entrée de la page où l'on est déjà ne fait rien, comme avant (sinon l'adresse « nue » du lien diffère de l'adresse actuelle et l'écran se remonte).
+        a.addEventListener('click', (ev) => { if (ev.button === 0 && !ev.ctrlKey && !ev.metaKey && !ev.shiftKey && !ev.altKey && requeteCourante() !== '' && routeDeLAdresse() === e.chemin) ev.preventDefault(); });
         if (e.compteur) {
           // Compteur (A21) : jaune ou gris, la coche verte à 0, RIEN tant que le nombre n'est pas connu (lecture en cours ou en échec : jamais un faux 0 ni un faux ✓).
           const c = h('span', { class: `menu-compteur menu-compteur-${e.compteur.couleur === 'jaune' ? 'jaune' : 'gris'}`, hidden: true, dataset: { role: 'compteur-menu', cle: e.compteur.cle } },
