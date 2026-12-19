@@ -165,6 +165,11 @@
 .nf-encart textarea.champ { inline-size: 100%; box-sizing: border-box; resize: vertical; }
 .nf-encart-articles { margin: 0; padding-left: var(--esp-5); display: flex; flex-direction: column; gap: var(--esp-3); overflow-wrap: anywhere; }
 .nf-encart-coches { list-style: none; padding-left: 0; }
+/* NGmsg.13 : « Commencer ↓ », « Contacter » et « Noter sa réponse ↓ » posent leur cible SOUS le bandeau fixe (onglets de la page), jamais dessous : un seul réglage pour les trois gestes (comme les autres écrans : css/pilotage.css). */
+.nf-ecran [data-role="a-decider-tableau"], .nf-ecran [data-role="encart-contact"], .nf-ecran [data-role="note-appel"] { scroll-margin-top: calc(var(--h-bandeaux, 0px) + var(--h-barres-postes, 0px) + var(--esp-7)); }
+.nf-message-detail { color: var(--texte2); font-size: var(--fs-petit); }
+/* NGmsg : le tableau du message est aligné par des espaces : la zone du message à envoyer s'écrit en police à chasse fixe, pour que les colonnes se lisent à l'écran comme dans le texte copié. */
+.nf-message textarea[data-role="texte-contact"] { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: var(--fs-petit); line-height: 1.45; }
 .nf-encart-coches label { display: inline-flex; align-items: center; gap: var(--esp-3); cursor: pointer; }
 .nf-encart-coches input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--accent-trait); cursor: pointer; }
 .nf-nom { display: block; font-weight: var(--poids-moyen); overflow-wrap: anywhere; }

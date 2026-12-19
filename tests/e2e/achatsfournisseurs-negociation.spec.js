@@ -316,13 +316,14 @@ test('N3-04 la croix retire un contact après confirmation ; « Annuler » du ba
   await rogner(page, info, 'N3-04-retire-remis');
 });
 
-test('N3-05 le texte copié ne contient aucun chiffre de « Pour toi seulement »', async ({ page }, info) => {
+test('N3-05 le texte copié ne contient aucun chiffre de « Pour toi seulement » (surcoût, moins cher, dépense) ; NGmsg : seule la demande d’avoir y est, sans montant quand un article n’a pas de calcul', async ({ page }, info) => {
   await ouvrirN3(page, jeuN3({ avoirs: AVOIRS() }));
   await ouvrirContacter(page);
   const message = await cadre(page).locator('[data-role="texte-contact"]').inputValue();
   expect(message).toContain(NOM_PAR);
   expect(message).toContain(NOM_CIM);
-  expect(message).not.toMatch(/avoir|surcoût|moins cher|dépense/i);
+  expect(message).not.toMatch(/surcoût|moins cher|dépense/i);
+  expect(message).toMatch(/Pouvez-vous établir un avoir correspondant à l’écart facturé depuis la hausse \?/); // un article (le ciment) n'a aucun calcul d'avoir : demande sans montant, aucun total
   const interne = await cadre(page).locator('[data-role="pour-toi"]').innerText();
   for (const chiffre of interne.match(/\d[\d  ]*(,\d+)?\s?€/g) ?? []) expect(message.includes(chiffre.trim())).toBe(false);
   await rogner(page, info, 'N3-05-message-sans-interne');

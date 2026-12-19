@@ -113,8 +113,9 @@ begin
   select count(*)::int into v_n_avant from public.factures_identite;
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_ref, fichier_path) values (%L, %L)', v_c || '/' || v_p2, 'courrier/x/y'), 'reflet_robot_seulement');
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (%L, %L)', 'depot', v_c || '/' || v_p2), 'reflet_robot_seulement');
+  -- 128 : (facture_id n'est plus dans cette liste : la porte l'écrit depuis la 128, le cadenas refuse toute forme autre que celle du « Oui » : 56 et 128_meme_facture_oui.sql.)
   -- 057 (relecture) : seules cinq colonnes sont ouvertes à la porte ; une fiche existante, une extraction, un SIREN, un numéro ou un montant ne s'écrivent pas par ce chemin.
-  for v_col in select unnest(array['facture_id', 'extraction', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'fournisseur_siren', 'email_expediteur', 'courriel_id']) loop
+  for v_col in select unnest(array['extraction', 'fournisseur', 'numero', 'date_facture', 'montant_ht', 'montant_tva', 'montant_ttc', 'type_document', 'fournisseur_siren', 'email_expediteur', 'courriel_id']) loop
     perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref, fichier_path, %I) select %L, %L, %L, null', v_col, 'courriel:courrier', v_c || '/' || v_p2, 'courrier/' || v_c || '/' || v_p2), 'MESSAGE:permission denied');
   end loop;
   perform pg_temp.doit_echouer(format('insert into public.factures_scans (source_nom, source_ref) values (%L, %L)', 'courriel', v_c || '/' || v_p2), 'reflet_robot_seulement');

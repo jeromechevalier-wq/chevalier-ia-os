@@ -815,6 +815,13 @@ Déjà validés par Jérôme : 280, 282, et le 26/10/2026 : 309 (retour visuel p
 - **Suivi « optimisation MCP »** : l'écran des Articles a une adresse pour « Suggestions IA à valider » (`#/achatsarticles/liste/suggestions`) : pour `etat: suggere`, `adresse_ecran` pourrait la rendre. Piste MCP8 : un `montant_min` / `montant_max` sur la dépense de la période serait possible sans lire les lignes d'achat (la valeur est déjà lue pour tous les articles). La description de `lister_articles_achat` (3 911 caractères) est la plus lourde du catalogue : à inscrire dans l'allègement (A91).
 - **L'état du tableau de la Trésorerie dans l'adresse, PR AM3e (19/12/2026) : `js/modules/tresorerie/adresse-schema.js` et `adresse-etat.js`, `tests/tresorerie-adresse-etat.test.js`, `tests/e2e/tresorerie-etat-adresse.spec.js`.** Aucun changement visible. **Non couverts** : « Mes vues », colonnes choisies, fenêtres et préférences par société (hors adresse) ; filtre « aucune valeur gardée » (non écrit). `tresorerie` ajouté à `ECRANS_BRANCHES`.
 
+## A1b : à savoir pour l'écran A2 (relecture du 19/12/2026, notés seulement)
+- **M3** : un PDF qui contient un SECOND document (deuxième lecture du même fichier) : la lecture de l'écart ne compare que la lecture de la saisie ; le « Oui » d'un second document répond `pdf_introuvable`. À prévoir côté écran A2.
+- **M4** : dans `v_factures_saisie_ecarts`, les CTE `m`, `l`, `c` sont `materialized` : à surveiller si le nombre de saisies à la main grossit beaucoup (`scripts/128-volume.sql`).
+- **M5** : « Garder » le TTC puis « Prendre la valeur du PDF » sur le HT remet le TTC lu **seulement si le PDF l'a lu** (corrigé en A1b) ; le cas « TTC gardé puis HT remis » donne un TTC gardé et un HT lu : à montrer à Jérôme avant l'écran.
+- **M6** : l'avertissement `doublon_possible` de `corriger_champ` n'est pas filtré par le « Oui » (le filtre du couple confirmé est dans `lireContexteControles`, pas dans `corriger_champ`).
+- **M2** : la vue des écarts retient les saisies à la main qui ont une lecture `lecture:courrier` (et non le motif `information_du_fournisseur`) : équivalent en pratique (seul le « Oui » joint un scan à une saisie).
+
 ## Achats : PR 12c-2, le cadre jaune sur le PDF d'une facture (19/12/2026)
 - **Rien à installer** : aucune migration, aucun réglage. Le cadre n'apparaît que pour les factures qui ont des repères (migration 127 installée, puis lecture d'une facture ou rattrapage `scripts/127-rattrapage-reperes-factures.mjs`, voir la PR 12c-1). Sans repère : un « ⓘ » seul au clic, aucune erreur.
 - **Plateforme clients (sans base SQL)** : non concernée (l'écran Examiner des factures vit avec la base).

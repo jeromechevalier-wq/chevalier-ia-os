@@ -2,6 +2,7 @@
 // (écran Fournisseurs, volet de Factures, onglet Fournisseurs du Tableau de bord). Aucune règle ni porte nouvelle : les helpers communs de a-negocier-donnees.js (`geste`, `noterSuivi`,
 // lecture de l'agence et de la hausse). `client` et `actions` sont facultatifs (valeur ou fonction) ; sans eux, ils sont chargés à la demande par os/acces-base.
 import { geste, noterSuivi, lireAgenceFacture, lireHausseArticle } from './a-negocier-donnees.js';
+import { lireFacturesHausse } from './negociation-message-donnees.js';
 
 const PAS_DISPONIBLE = 'Pas disponible pour l’instant.';
 /** Un appel de porte de N1/N2 : une base qui n'a pas encore la migration répond `pas_installe` : un message vrai, la saisie reste. */
@@ -30,6 +31,7 @@ export function creerGestesNegociation({ client, actions } = {}) {
     noterSuivi: (corps) => noterSuivi(corps, valeur(actions)),
     lireAgence: (factureId) => lireAgenceFacture(factureId, valeur(client)),
     lireHausse: (articleId) => lireHausseArticle(articleId, valeur(client)),
+    lireFactures: (items) => lireFacturesHausse(items, valeur(client)),
     lireNomEntreprise: () => lireNomEntreprise(),
     // N1 : les contacts du fournisseur
     ajouterContact: (corps) => porte('ajouter_contact_fournisseur', corps, valeur(actions)),

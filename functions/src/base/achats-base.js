@@ -254,6 +254,28 @@ export const REFUS_SAISIE_MAIN = Object.freeze({
   voie_refusee: [403, 'Une facture se saisit à l’écran ou par l’assistant d’une personne.'],
   qui_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
 });
+/**
+ * 128 (A1b) : « Oui, c'est la même facture » et la comparaison de la saisie avec le PDF. Refus de la base en français (aucun code montré).
+ * CHAMPS_ECART_SAISIE et CHOIX_ECART_SAISIE : les listes fermées des deux gestes du ⓘ ; REFUS_MEME_OUI : un code de la 128 (ou de 074 pour la reprise du PDF) = sa phrase.
+ */
+export const MESSAGE_MEME_OUI_PAS_INSTALLE = 'Le « Oui, c’est la même facture » n’est pas encore installé dans la base de cette maison.';
+export const CHAMPS_ECART_SAISIE = Object.freeze(['date_facture', 'montant_ht', 'montant_ttc']);
+export const CHOIX_ECART_SAISIE = Object.freeze(['garder', 'pdf']);
+export const REFUS_MEME_OUI = Object.freeze({
+  ...REFUS_SAISIE_MAIN,
+  deja_rattachee: [409, 'Cette facture a déjà son PDF.'],
+  saisie_decidee: [409, 'Cette facture a déjà été traitée : rouvre-la avant de lui joindre le PDF.'],
+  a_change: [409, 'Cette facture vient d’être modifiée. Recharge la liste.'],
+  pdf_introuvable: [409, 'Le PDF de la facture reçue ne peut pas être relu ici.'],
+  lecture_n8n: [409, 'Cette maison ne lit pas encore ses factures elle-même : le PDF ne peut pas être joint à la saisie.'],
+  autre_pas_facture: [409, 'Le document reçu est un avoir : il ne peut pas compléter une facture saisie à la main.'],
+  champ_invalide: [400, 'Ce champ ne se compare pas avec le PDF.'],
+  choix_invalide: [400, 'Choisis « Garder ma saisie » ou « Prendre la valeur du PDF ».'],
+  pas_d_ecart: [409, 'Il n’y a plus d’écart à trancher : recharge la page.'],
+  facture_decidee: [409, 'Cette facture a déjà été traitée : rouvre-la pour changer ce montant.'],
+  facture_decidee_rouvrir: [409, 'Cette facture a déjà été traitée : rouvre-la pour changer ce montant.'],
+  facture_archivee: [409, 'Cette facture est archivée : elle ne peut plus être modifiée.'],
+});
 export const RETOURS_ANNULATION_REJET = Object.freeze(['acceptee', 'a_traiter']);
 
 /** Voies acceptées (le rôle Postgres de chacune est dans ROLES de porte-base.js). */
@@ -363,6 +385,16 @@ const DEFINITIONS = Object.freeze({
   refuser_meme_facture: Object.freeze({
     fonction: 'factures_refuser_meme', personne: true, sansQui: true, pasInstalle: MESSAGE_SAISIE_MAIN_PAS_INSTALLEE,
     cles: Object.freeze({ manuelle_id: 'uuid', autre_id: 'uuid' }), args: (d) => ({ p_manuelle_id: d.manuelle_id, p_autre_id: d.autre_id }),
+  }),
+  // 128 (A1b) : « Oui, c'est la même facture » (la facture reçue est rejetée comme doublon, son PDF est joint à la saisie) et les deux gestes du ⓘ d'écart. Jamais n8n.
+  confirmer_meme_facture: Object.freeze({
+    fonction: 'factures_confirmer_meme', personne: true, sansQui: true, rendMemeOui: true, pasInstalle: MESSAGE_MEME_OUI_PAS_INSTALLE,
+    cles: Object.freeze({ manuelle_id: 'uuid', autre_id: 'uuid' }), args: (d) => ({ p_manuelle_id: d.manuelle_id, p_autre_id: d.autre_id }),
+  }),
+  trancher_ecart_saisie_facture: Object.freeze({
+    fonction: 'factures_trancher_ecart_saisie', personne: true, sansQui: true, rendTrancherEcart: true, pasInstalle: MESSAGE_MEME_OUI_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', champ: 'champ_ecart_saisie', choix: 'choix_ecart_saisie' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_champ: d.champ, p_choix: d.choix }),
   }),
   relier_chantier: Object.freeze({
     fonction: 'relier_facture_chantier', personne: true,
@@ -674,6 +706,9 @@ const valeurPermise = (sorte, v) => {
   // 121 : un montant saisi à la main : un nombre fini (jamais un texte), au plus deux décimales ; le TTC est supérieur à zéro, le HT facultatif est de zéro ou plus (la base refait tout).
   if (sorte === 'montant_main') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
   if (sorte === 'montant_main_ht?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
+  // 128 : les deux listes fermées du ⓘ d'écart (la base refait le contrôle).
+  if (sorte === 'champ_ecart_saisie') return typeof v === 'string' && CHAMPS_ECART_SAISIE.includes(v);
+  if (sorte === 'choix_ecart_saisie') return typeof v === 'string' && CHOIX_ECART_SAISIE.includes(v);
   if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
   if (sorte === 'resultat_contestation') return typeof v === 'string' && RESULTATS_CONTESTATION.includes(v); // 051
   // 053 : une note OBLIGATOIRE (la note de suivi) : texte non vide après `trim`, NOTE_MAX caractères au plus, sans caractère nul.
@@ -740,6 +775,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'affecter_facture', // 100 (AF1)
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
+  'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
   'accepter_hausses', // 118 (NG1)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
@@ -834,6 +870,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
   annuler_rejet_facture: REFUS_REJET, // 113
   saisir_facture_main: REFUS_SAISIE_MAIN, // 121
   refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
+  confirmer_meme_facture: REFUS_MEME_OUI, // 128
+  trancher_ecart_saisie_facture: REFUS_MEME_OUI, // 128
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
@@ -1077,6 +1115,8 @@ function reponseDe(def, rendu) {
   if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
   if (def.rendRejet) return reponseRejet(rendu); // 113
   if (def.rendSaisieMain) return reponseSaisieMain(rendu); // 121
+  if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
+  if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
   if (def.rendAnnulationRejet) return reponseAnnulationRejet(rendu); // 113
   if (!def.rend) return { ok: true };
   if (typeof def.rend === 'string') return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
@@ -1137,6 +1177,26 @@ export function reponseSaisieMain(rendu) {
   if (!objetSimple(rendu)) return r;
   if (typeof rendu.facture_id === 'string' && UUID.test(rendu.facture_id)) r.facture_id = rendu.facture_id.toLowerCase();
   r.avertissements = Array.isArray(rendu.avertissements) ? [...new Set(rendu.avertissements.filter((x) => AVERTISSEMENTS_SAISIE_MAIN.includes(x)))] : [];
+  return r;
+}
+/** 128 : la réponse de factures_confirmer_meme en LISTE BLANCHE : facture_id et rejetee_id (uuid), lecture (en_attente), ancien statut de la facture reçue, suivis en cours (entier >= 0). */
+export function reponseMemeOui(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  for (const cle of ['facture_id', 'rejetee_id']) if (typeof rendu[cle] === 'string' && UUID.test(rendu[cle])) r[cle] = rendu[cle].toLowerCase();
+  r.lecture = 'en_attente';
+  if (['a_valider', 'acceptee'].includes(rendu.autre_ancien_statut)) r.autre_ancien_statut = rendu.autre_ancien_statut;
+  r.autre_suivis_en_cours = Number.isSafeInteger(rendu.autre_suivis_en_cours) && rendu.autre_suivis_en_cours >= 0 ? rendu.autre_suivis_en_cours : 0;
+  return r;
+}
+/** 128 : la réponse de factures_trancher_ecart_saisie en LISTE BLANCHE : champ et choix (listes fermées), champs remis (liste fermée : date, HT, TVA, TTC). */
+export function reponseTrancherEcart(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (CHAMPS_ECART_SAISIE.includes(rendu.champ)) r.champ = rendu.champ;
+  if (CHOIX_ECART_SAISIE.includes(rendu.choix)) r.choix = rendu.choix;
+  const permis = ['date_facture', 'montant_ht', 'montant_tva', 'montant_ttc'];
+  r.champs_remis = Array.isArray(rendu.champs_remis) ? [...new Set(rendu.champs_remis.filter((x) => permis.includes(x)))] : [];
   return r;
 }
 /** 113 : la réponse de rejeter_facture en LISTE BLANCHE : statut (refusee), ancien_statut (a_valider | acceptee), suivis_en_cours (entier >= 0). */
@@ -1300,7 +1360,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         }
         const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet || def.rendSaisieMain ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));

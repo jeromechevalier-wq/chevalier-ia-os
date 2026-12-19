@@ -73,7 +73,7 @@ describe('AF2.18 la porte', () => {
       assert.ok(!LECTURES_NAVIGATEUR.includes(nom), nom);
       assert.ok(!LECTURES_ASSISTANT.includes(nom), nom);
     }
-    assert.deepEqual([...LECTURES_INTERDITES_N8N], ['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts']);  // AF3a : + les deux de 108 ; 113 : + factures_rejets ; 121 : + les deux vues de la saisie à la main
+    assert.deepEqual([...LECTURES_INTERDITES_N8N], ['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts']);  // AF3a : + les deux de 108 ; 113 : + factures_rejets ; 121 : + les deux vues de la saisie à la main
     assert.ok(Object.isFrozen(LECTURES_INTERDITES_N8N));
   });
   test('AF2.18 n8n : 403 lecture_refusee, sans aucun SQL, pour chacune des six relations d\'affectation (quatre vues de 100 et 103, deux de 108)', async () => {
