@@ -27,7 +27,7 @@ const D = path.join(racine, 'd');
 const port = 55001 + Math.floor(Math.random() * 4900);
 let demarre = false;
 let echecs = 0;
-const verifier = (nom, fn) => Promise.resolve().then(fn).then(() => console.log(`ok   ${nom}`), (e) => { echecs += 1; console.log(`ÉCHEC ${nom} : ${e.message}`); });
+const verifier = (nom, fn) => Promise.resolve().then(fn).then(() => console.log(`ok   ${nom}`), (e) => { echecs += 1; { console.log(`ÉCHEC ${nom} : ${e.message}`); if (process.env.DEBUG_STACK) console.log(e.stack); }; });
 
 try {
   let r = lancer('initdb', ['-D', D, '-U', 'plan_admin', '--auth=trust', '-E', 'UTF8', '--locale=C', '--no-instructions']);
@@ -230,6 +230,292 @@ try {
     // Même réponse que la lecture d'une ligne (la fenêtre « Modifier une facture ») pour le défaisable.
     const fenetre = (await A('tresorerie_lire_historique', { ligne_id: n.id })).entrees;
     for (const x of fenetre) assert.equal(apres.find((y) => y.id === x.id)?.defaisable, x.defaisable, x.action);
+  });
+
+  // ———————————————————————————————————————————————————————————————————————————————————————
+  // D2a (TM.14) : « Ajouter un décaissement / un encaissement » : la porte `tresorerie_ajouter_mouvement` contre la VRAIE base (migrations 120 et 122). Données inventées.
+  // ———————————————————————————————————————————————————————————————————————————————————————
+  const jourParis = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date());
+  const plus = (n) => { const d = new Date(`${jourParis}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+  await admin.query("select set_config('app.espace_id', 'esp-a', false)");
+  await admin.query('select public.crmsql_poser_etiquettes_protegees()');
+  const etiq = async (code, esp = 'esp-a') => { await admin.query("select set_config('app.espace_id', $1, false)", [esp]); return (await admin.query('select id from public.crmsql_etiquettes where code = $1 and espace_id = $2', [code, esp])).rows[0].id; };
+  const ETIQ_TIERS = await etiq('tiers');
+  const ETIQ_CLIENT = await etiq('client');
+  const ETIQ_COTIS = await etiq('cotisations');
+  await admin.query("select set_config('app.espace_id', 'esp-a', false)");
+  const nbFiches = async () => (await lire("select (select count(*) from public.crmsql_organisations where espace_id = 'esp-a') + (select count(*) from public.crmsql_personnes where espace_id = 'esp-a') as n"))[0].n * 1;
+  const nbLignes = async () => (await lire("select count(*)::int as n from public.tresorerie_lignes where espace_id = 'esp-a'"))[0].n;
+  const M = (d) => A('tresorerie_ajouter_mouvement', d);
+  // Une écriture directe dans le répertoire par le propriétaire de la base (semeur du test) : l'espace et la personne sont posés pour la transaction.
+  const adminFiche = async (sql, valeurs, esp = 'esp-a') => {
+    const c = await admin.connect();
+    try {
+      await c.query('begin');
+      await c.query("select set_config('app.espace_id', $1, true), set_config('app.utilisateur', 'semeur@exemple.test', true), set_config('app.par_ou', 'ecran', true)", [esp]);
+      const r = await c.query(sql, valeurs);
+      await c.query('commit');
+      return r;
+    } catch (e) { await c.query('rollback').catch(() => {}); throw e; } finally { c.release(); }
+  };
+  const fournisseur = (await admin.query("insert into public.fournisseurs (espace_id, nom) values ('esp-a', 'Fournisseur A') returning id")).rows[0].id;
+  const sortie = (qui, montant = 10000, echeance = plus(10)) => M({ sens: 'sortie', avec_qui: qui, montant, echeance });
+  const ligneDe = async (id) => (await lire('select sens, fournisseur_id, personne_id, organisation_id, societe_id, facture_id, montant_ttc::text as montant, origine, avoir from public.tresorerie_lignes where id = $1', [id]))[0];
+  let orgA = null;
+  let persA = null;
+  await verifier('TM.14a « + Créer » une organisation et le décaissement : UNE transaction, fiche et mouvement écrits, étiquette posée, par_ou = ecran, échéance rendue', async () => {
+    const f0 = await nbFiches();
+    const r = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche A', etiquette_id: ETIQ_TIERS }, montant: 12345, echeance: plus(10) });
+    assert.equal(r.ok, true);
+    assert.ok(r.id && r.echeance_id);
+    assert.deepEqual(Object.keys(r).sort(), ['avertissements', 'echeance_id', 'id', 'ok']);
+    assert.equal(await nbFiches(), f0 + 1);
+    const l = await ligneDe(r.id);
+    assert.equal(l.sens, 'fournisseur');
+    assert.equal(l.montant, '123.45');
+    assert.equal(l.origine, 'saisie');
+    assert.equal(l.societe_id, null);
+    orgA = l.organisation_id;
+    assert.ok(orgA);
+    assert.equal((await lire('select count(*)::int as n from public.crmsql_organisations_etiquettes where organisation_id = $1 and etiquette_id = $2 and actif', [orgA, ETIQ_TIERS]))[0].n, 1);
+    const e = await lire('select id, rang, date_saisie::text as d from public.tresorerie_echeances where ligne_id = $1 and remplacee_le is null', [r.id]);
+    assert.deepEqual([e.length, e[0].id, e[0].rang, e[0].d], [1, r.echeance_id, 1, plus(10)]);
+    const h = await lire('select action, par_ou from public.tresorerie_historique where ligne_id = $1', [r.id]);
+    assert.deepEqual(h.map((x) => [x.action, x.par_ou]), [['creer_ligne', 'ecran']]);
+  });
+  await verifier('TM.14a « + Créer » une personne et l\'encaissement (sens entrée), avec une étiquette « Client »', async () => {
+    const r = await M({ sens: 'entree', nouvelle_fiche: { genre: 'personne', nom: 'Fiche B', etiquette_id: ETIQ_CLIENT }, montant: 100000, echeance: plus(5) });
+    const l = await ligneDe(r.id);
+    assert.equal(l.sens, 'client');
+    persA = l.personne_id;
+    assert.ok(persA && !l.organisation_id && !l.fournisseur_id);
+    assert.equal(l.montant, '1000.00');
+  });
+  await verifier('TM.14a la fiche choisie (sans « + Créer ») : fournisseur des Achats, personne, organisation ; sens et clé justes ; rien d\'autre n\'est écrit', async () => {
+    const f0 = await nbFiches();
+    const a = await ligneDe((await sortie({ genre: 'fournisseur', id: fournisseur })).id);
+    const b = await ligneDe((await M({ sens: 'entree', avec_qui: { genre: 'personne', id: persA }, montant: 5000, echeance: plus(3) })).id);
+    const c = await ligneDe((await sortie({ genre: 'organisation', id: orgA })).id);
+    assert.deepEqual([a.sens, a.fournisseur_id, a.personne_id, a.organisation_id], ['fournisseur', fournisseur, null, null]);
+    assert.deepEqual([b.sens, b.personne_id, b.fournisseur_id, b.organisation_id], ['client', persA, null, null]);
+    assert.deepEqual([c.sens, c.organisation_id, c.fournisseur_id, c.personne_id], ['fournisseur', orgA, null, null]);
+    assert.equal(await nbFiches(), f0);
+  });
+  await verifier('TM.14a tout ou rien : le mouvement est refusé (montant 0, date absente, étiquette inconnue) → AUCUNE fiche, AUCUN mouvement ; chaque refus est traduit', async () => {
+    const f0 = await nbFiches();
+    const l0 = await nbLignes();
+    const h0 = (await lire('select count(*)::int as n from public.journal_modifications'))[0].n;
+    const nouvelle = { genre: 'organisation', nom: 'Fiche Z', etiquette_id: ETIQ_TIERS };
+    await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: nouvelle, montant: 0, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'montant_invalide' && /supérieur à 0/.test(e.message));
+    await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: nouvelle, montant: 100 }), (e) => e.statut === 400 && e.code === 'date_obligatoire' && /échéance/.test(e.message));
+    await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { ...nouvelle, etiquette_id: '00000000-0000-4000-8000-000000000000' }, montant: 100, echeance: plus(1) }), (e) => e.statut === 404 && e.code === 'etiquette_introuvable');
+    await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { ...nouvelle, nom: '---' }, montant: 100, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'nom_invalide');
+    assert.equal(await nbFiches(), f0, 'aucune fiche créée');
+    assert.equal(await nbLignes(), l0, 'aucun mouvement');
+    assert.equal((await lire('select count(*)::int as n from public.journal_modifications'))[0].n, h0, 'aucun journal');
+  });
+  await verifier('TM.14a refus de T1 traduits : avec_qui, fiche introuvable, fiche archivée, montant à trois décimales ; jamais un 500, jamais le texte brut', async () => {
+    const inconnue = '11111111-1111-4111-8111-111111111111';
+    await assert.rejects(sortie({ genre: 'personne', id: inconnue }), (e) => e.statut === 404 && e.code === 'fiche_introuvable' && /n'existe plus/.test(e.message));
+    await assert.rejects(sortie({ genre: 'fournisseur', id: inconnue }), (e) => e.statut === 404 && e.code === 'fiche_introuvable');
+    const arch = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche Archivee', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1) });
+    const idArch = (await ligneDe(arch.id)).organisation_id;
+    await adminFiche('select public.crmsql_archiver_organisation($1::uuid, $2::text, null)', [idArch, 'semeur@exemple.test']);
+    const l0 = await nbLignes();
+    await assert.rejects(sortie({ genre: 'organisation', id: idArch }), (e) => e.statut === 409 && e.code === 'fiche_archivee' && /archivée/.test(e.message));
+    assert.equal(await nbLignes(), l0);
+    await assert.rejects(M({ sens: 'sortie', montant: 100, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'demande_invalide');   // ni avec_qui ni nouvelle_fiche : refusé AVANT la base
+    await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, nouvelle_fiche: { genre: 'organisation', nom: 'Fiche Y', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'demande_invalide');   // les deux : refusé
+  });
+  await verifier('TM.14a doublon de nom : 409 doublon_nom, details.fiche_existante = { genre, id } SANS nom ; rien n\'est créé ; « Créer quand même » (confirmer_doublon) crée la fiche ET le mouvement', async () => {
+    const f0 = await nbFiches();
+    const l0 = await nbLignes();
+    const e = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'fiche  a', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1) }).catch((x) => x);
+    assert.equal(e.statut, 409);
+    assert.equal(e.code, 'doublon_nom');
+    assert.deepEqual(e.details, { fiche_existante: { genre: 'organisation', id: orgA } });
+    assert.ok(!/Fiche A/i.test(JSON.stringify([e.message, e.details])), 'aucun nom dans l\'erreur');
+    assert.equal(await nbFiches(), f0);
+    assert.equal(await nbLignes(), l0);
+    const r = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'fiche  a', etiquette_id: ETIQ_TIERS, confirmer_doublon: true }, montant: 100, echeance: plus(1) });
+    assert.equal(await nbFiches(), f0 + 1);
+    assert.equal(await nbLignes(), l0 + 1);
+    assert.notEqual((await ligneDe(r.id)).organisation_id, orgA);
+  });
+  await verifier('TM.14a avec delegation : la fiche, le mouvement et la délégation en UNE transaction (délégation posée sur l\'échéance rendue) ; refusée pour un encaissement', async () => {
+    const r = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'personne', nom: 'Fiche D', etiquette_id: ETIQ_TIERS }, montant: 20000, echeance: plus(8), delegation: true });
+    const e = (await lire('select delegation from public.tresorerie_echeances where id = $1', [r.echeance_id]))[0];
+    assert.equal(e.delegation, true);
+    assert.deepEqual((await histo(r.id)), ['creer_ligne', 'delegation']);
+    await assert.rejects(M({ sens: 'entree', avec_qui: { genre: 'personne', id: persA }, montant: 100, echeance: plus(1), delegation: true }), (x) => x.statut === 400 && x.code === 'demande_invalide');
+    // Une délégation qui échoue annule TOUT (ici : la personne en face est introuvable avant même la délégation ; on prouve l'inverse par la fiche créée ci-dessus : une seule fois).
+    assert.equal((await lire("select count(*)::int as n from public.crmsql_personnes where nom = 'Fiche D'"))[0].n, 1);
+  });
+  await verifier('TM.14a les clés interdites (qui, espace, par_ou, voie) et inconnues sont refusées AVANT la base', async () => {
+    for (const k of ['qui', 'espace', 'espace_id', 'par_ou', 'voie', 'societe_id', 'numero']) {
+      const v0 = await nbLignes();
+      await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: 100, echeance: plus(1), [k]: 'x' }), (e) => e.statut === 400 && e.code === 'demande_invalide', k);
+      assert.equal(await nbLignes(), v0);
+    }
+    await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'societe', id: orgA }, montant: 100, echeance: plus(1) }), (e) => e.statut === 400);
+    await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: 10.5, echeance: plus(1) }), (e) => e.statut === 400);
+    await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: -100, echeance: plus(1) }), (e) => e.statut === 400);
+    await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, montant: 100, echeance: '2026-02-30' }), (e) => e.statut === 400);
+  });
+  await verifier('TM.14e deux espaces : une fiche (ou un fournisseur) de l\'autre espace = fiche_introuvable, rien d\'écrit ; une « + Créer » dans l\'autre espace y reste (même nom permis)', async () => {
+    const l0 = await nbLignes();
+    espace = 'esp-b';
+    try {
+      await assert.rejects(sortie({ genre: 'organisation', id: orgA }), (e) => e.statut === 404 && e.code === 'fiche_introuvable');
+      await assert.rejects(sortie({ genre: 'personne', id: persA }), (e) => e.statut === 404 && e.code === 'fiche_introuvable');
+      await assert.rejects(sortie({ genre: 'fournisseur', id: fournisseur }), (e) => e.statut === 404 && e.code === 'fiche_introuvable');
+      // l'étiquette de l'espace a n'existe pas dans l'espace b : refusée, rien d'écrit
+      await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche X', etiquette_id: ETIQ_TIERS }, montant: 1, echeance: plus(1) }), (e) => e.statut === 404 && e.code === 'etiquette_introuvable');
+      // les étiquettes protégées de l'espace b se posent à la première utilisation du répertoire
+      await adminFiche('select public.crmsql_poser_etiquettes_protegees()', [], 'esp-b');
+      const etiqB = (await adminFiche("select id from public.crmsql_etiquettes where code = 'tiers' and espace_id = 'esp-b'", [], 'esp-b')).rows[0].id;
+      await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche A', etiquette_id: etiqB }, montant: 100, echeance: plus(1) });   // même nom que celle de l'espace a : pas un doublon
+      assert.equal((await adminFiche("select count(*)::int as n from public.crmsql_organisations where nom = 'Fiche A' and espace_id = 'esp-b'", [], 'esp-b')).rows[0].n, 1);
+    } finally { espace = 'esp-a'; }
+    assert.equal(await nbLignes(), l0, 'rien dans l\'espace a');
+    assert.equal((await lire("select count(*)::int as n from public.crmsql_organisations where nom = 'Fiche A' and espace_id = 'esp-a'"))[0].n, 1, 'une seule Fiche A dans l\'espace a');
+  });
+  await verifier('TM.14f le « qui » du journal des fiches = l\'e-mail VÉRIFIÉ de l\'appelant (jamais lu dans la demande)', async () => {
+    const r = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche Q', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1) });
+    const id = (await ligneDe(r.id)).organisation_id;
+    const j = await lire("select qui, action from public.journal_modifications where table_nom = 'crmsql_organisations' and enregistrement_id = $1 order by 1", [id]);
+    assert.ok(j.length >= 1 && j.every((x) => x.qui === 'alice@exemple.test'), JSON.stringify(j));
+    await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche R', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1), qui: 'intrus@exemple.test' }), (e) => e.statut === 400);
+    assert.equal((await lire("select count(*)::int as n from public.crmsql_organisations where nom = 'Fiche R'"))[0].n, 0);
+  });
+
+  // (b) Les gestes de « Modifier une facture » sur un mouvement du nouveau modèle, pour chacun des trois genres : chacun est PROUVÉ, puis son « défaire » ; les gestes refusés le sont par le service.
+  const PERMIS = async (genre, id, nom) => {
+    const r = await sortie({ genre, id }, 30000, plus(7));
+    const ligne = r.id;
+    const ech = r.echeance_id;
+    const derniere = async () => (await A('tresorerie_lire_historique', { ligne_id: ligne })).entrees.find((x) => x.defaisable);
+    const echeance = async () => (await lire('select date_saisie::text as d, regle_le::text as regle, moyen, delegation, delegation_payee_le::text as dp from public.tresorerie_echeances where id = $1', [ech]))[0];
+    const fiche = async () => (await ligneDe(ligne));
+    const ligneUrgent = async () => (await lire('select urgent, montant_ttc::text as m, archive_le is not null as retiree from public.tresorerie_lignes where id = $1', [ligne]))[0];
+    // changer la date, puis défaire
+    await A('tresorerie_changer_date', { echeance_id: ech, date: plus(20) });
+    assert.equal((await echeance()).d, plus(20), `${nom} changer_date`);
+    await A('tresorerie_defaire', { historique_id: (await derniere()).id });
+    assert.equal((await echeance()).d, plus(7), `${nom} défaire changer_date`);
+    // urgent
+    await A('tresorerie_marquer_urgent', { ligne_id: ligne, urgent: true });
+    assert.equal((await ligneUrgent()).urgent, true, `${nom} urgent`);
+    await A('tresorerie_defaire', { historique_id: (await derniere()).id });
+    assert.equal((await ligneUrgent()).urgent, false, `${nom} défaire urgent`);
+    // payé / reçu, remettre à payer
+    await A('tresorerie_regler', { echeance_id: ech, date: jourParis, moyen: 'virement' });
+    assert.equal((await echeance()).regle, jourParis, `${nom} regler`);
+    await A('tresorerie_remettre_a_payer', { echeance_id: ech });
+    assert.equal((await echeance()).regle, null, `${nom} remettre à payer`);
+    await A('tresorerie_defaire', { historique_id: (await derniere()).id });   // défait la remise à payer : redevient payé
+    assert.equal((await echeance()).regle, jourParis, `${nom} défaire remettre_a_payer`);
+    await A('tresorerie_remettre_a_payer', { echeance_id: ech });
+    // corriger le montant, l'échéance et le moyen (PERMIS), puis défaire
+    await A('tresorerie_corriger_ligne', { ligne_id: ligne, champs: { montant: 45000, date_echeance: plus(12), moyen: 'cheque' } });
+    assert.equal((await ligneUrgent()).m, '450.00', `${nom} corriger montant`);
+    assert.deepEqual([(await echeance()).d, (await echeance()).moyen], [plus(12), 'cheque'], `${nom} corriger échéance et moyen`);
+    assert.equal((await fiche()).sens, 'fournisseur');
+    await A('tresorerie_defaire', { historique_id: (await derniere()).id });
+    assert.equal((await ligneUrgent()).m, '300.00', `${nom} défaire corriger`);
+    assert.equal((await echeance()).d, plus(7), `${nom} défaire corriger (échéance)`);
+    // couper en parts
+    await A('tresorerie_decouper', { ligne_id: ligne, parts: [{ date: plus(7), montant: 10000 }, { date: plus(30), montant: 20000 }] });
+    assert.equal((await lire('select count(*)::int as n from public.tresorerie_echeances where ligne_id = $1 and remplacee_le is null', [ligne]))[0].n, 2, `${nom} découper`);
+    // « couper en parts » ne se défait pas (la liste ACTIONS_DEFAISABLES de la 083 ne le contient pas) : le service ne le propose pas, la base non plus. On le redécoupe.
+    assert.equal((await derniere()), undefined, `${nom} : découper n'est pas défaisable`);
+    await A('tresorerie_redecouper_reste', { ligne_id: ligne, parts: [{ date: plus(7), montant: 15000 }, { date: plus(30), montant: 15000 }] });
+    assert.deepEqual((await lire('select montant::text as m from public.tresorerie_echeances where ligne_id = $1 and remplacee_le is null order by rang', [ligne])).map((x) => x.m), ['150.00', '150.00'], `${nom} redécouper`);
+    // délégation, payée par le client
+    const e1 = (await lire('select id from public.tresorerie_echeances where ligne_id = $1 and remplacee_le is null order by rang', [ligne]))[0].id;
+    await A('tresorerie_delegation', { echeance_id: e1, delegation: true });
+    assert.equal((await lire('select delegation from public.tresorerie_echeances where id = $1', [e1]))[0].delegation, true, `${nom} délégation`);
+    await A('tresorerie_defaire', { historique_id: (await derniere()).id });
+    assert.equal((await lire('select delegation from public.tresorerie_echeances where id = $1', [e1]))[0].delegation, false, `${nom} défaire délégation`);
+    await A('tresorerie_delegation', { echeance_id: e1, delegation: true });
+    await A('tresorerie_delegation_payee', { echeance_id: e1, date: jourParis });   // « payée par le client » : pas défaisable (la liste de la 083), mais permise
+    assert.equal((await lire('select delegation_payee_le::text as d from public.tresorerie_echeances where id = $1', [e1]))[0].d, jourParis, `${nom} délégation payée`);
+    // retirer, remettre, historique
+    await A('tresorerie_retirer_ligne', { ligne_id: ligne, raison: 'Essai' });
+    assert.equal((await ligneUrgent()).retiree, true, `${nom} retirer`);
+    await A('tresorerie_defaire', { historique_id: (await derniere()).id });
+    assert.equal((await ligneUrgent()).retiree, false, `${nom} défaire retirer`);
+    await A('tresorerie_retirer_ligne', { ligne_id: ligne, raison: 'Essai' });
+    await A('tresorerie_remettre_ligne', { ligne_id: ligne });
+    assert.equal((await ligneUrgent()).retiree, false, `${nom} remettre`);
+    assert.ok((await A('tresorerie_lire_historique', { ligne_id: ligne })).entrees.length >= 10);
+    // refusés PAR LE SERVICE (aucune ligne ne change) : personne en face, avoir, numéro, date de pièce, relier
+    const avant = JSON.stringify(await fiche());
+    for (const champs of [{ societe_id: '11111111-1111-4111-8111-111111111111' }, { avoir: true }, { numero: 'F-1' }, { date_piece: '2026-12-01' }, { montant: 500, numero: 'F-2' }]) {
+      await assert.rejects(A('tresorerie_corriger_ligne', { ligne_id: ligne, champs }), (e) => e.statut === 409 && e.code === 'geste_non_permis' && /pas encore possible sur ce mouvement/.test(e.message), `${nom} ${JSON.stringify(champs)}`);
+    }
+    await assert.rejects(A('tresorerie_relier', { ligne_achats_id: ligne, ligne_autre_id: '22222222-2222-4222-8222-222222222222' }), (e) => e.statut === 409 && e.code === 'geste_non_permis', `${nom} relier`);
+    assert.equal(JSON.stringify(await fiche()), avant, `${nom} : rien n'a changé`);
+    return ligne;
+  };
+  const lignesGestes = {};
+  for (const [genre, id, nom] of [['fournisseur', null, 'fournisseur'], ['personne', null, 'personne'], ['organisation', null, 'organisation']]) {
+    await verifier(`TM.14b gestes permis puis défaits, gestes refusés par le service : mouvement vers ${nom}`, async () => {
+      const cle = genre === 'fournisseur' ? fournisseur : genre === 'personne' ? persA : orgA;
+      lignesGestes[genre] = await PERMIS(genre, cle, nom);
+    });
+  }
+  await verifier('TM.14b une ligne du VIEUX modèle garde toutes ses corrections (société, numéro, date de pièce) : le service n\'y touche pas', async () => {
+    const x = await A('tresorerie_ajouter_ligne', { societe: { nom: 'Société V', sens: 'fournisseur' }, numero: 'F-V1', date_piece: '2026-12-01', montant: 5000, date_echeance: plus(9) });
+    await A('tresorerie_corriger_ligne', { ligne_id: x.id, champs: { numero: 'F-V2', date_piece: '2026-12-02', avoir: true } });
+    const l = await ligneDe(x.id);
+    assert.equal(l.avoir, true);
+    assert.equal(l.sens, null);
+  });
+
+  // (c) Les lectures directes adaptées : lignes retirées, historique global, sauvegarde complète LUE SOUS L'IDENTITÉ DU ROBOT DE COPIE : nom, sens et signe justes.
+  await verifier('TM.14c lignes retirées, historique d\'une ligne, historique global : nom actuel de la fiche, sens et signe justes (sortie −, entrée +) pour les trois genres', async () => {
+    const e = await M({ sens: 'entree', avec_qui: { genre: 'organisation', id: orgA }, montant: 7777, echeance: plus(4) });
+    await A('tresorerie_retirer_ligne', { ligne_id: e.id, raison: 'Doublon' });
+    await A('tresorerie_retirer_ligne', { ligne_id: lignesGestes.fournisseur, raison: 'Doublon' });
+    await A('tresorerie_retirer_ligne', { ligne_id: lignesGestes.personne, raison: 'Doublon' });
+    const ret = (await A('tresorerie_lire_retirees')).lignes;
+    const de = (id) => ret.find((x) => x.ligne_id === id);
+    assert.deepEqual([de(e.id).nom, de(e.id).signe, de(e.id).montant], ['Fiche A', 1, 7777]);
+    assert.deepEqual([de(lignesGestes.fournisseur).nom, de(lignesGestes.fournisseur).signe], ['Fournisseur A', -1]);
+    assert.deepEqual([de(lignesGestes.personne).nom, de(lignesGestes.personne).signe], ['Fiche B', -1]);
+    const g = (await A('tresorerie_lire_historique_global', { du: jourParis, au: jourParis, limite: 200 })).entrees;
+    const ent = g.find((x) => x.ligne_id === e.id && x.action === 'retirer');
+    assert.deepEqual([ent.societe, ent.signe, ent.montant], ['Fiche A', 1, 7777]);
+    const sortieG = g.find((x) => x.ligne_id === lignesGestes.fournisseur && x.action === 'retirer');
+    assert.deepEqual([sortieG.societe, sortieG.signe], ['Fournisseur A', -1]);
+    // le nom lu est celui d'AUJOURD'HUI (décision 58) : une fiche renommée se lit sous son nouveau nom
+    const fiche = (await lire('select modifie_le from public.crmsql_organisations where id = $1', [orgA]))[0];
+    await adminFiche('select public.crmsql_modifier_organisation($1::uuid, $2::jsonb, $3::timestamptz, false, $4::text, null)', [orgA, JSON.stringify({ nom: 'Fiche A renommée' }), fiche.modifie_le, 'semeur@exemple.test']);
+    assert.equal((await A('tresorerie_lire_retirees')).lignes.find((x) => x.ligne_id === e.id).nom, 'Fiche A renommée');
+    await A('tresorerie_remettre_ligne', { ligne_id: e.id });
+  });
+  await verifier('TM.14c sauvegarde complète : par l\'écran PUIS sous l\'identité du ROBOT DE COPIE (rôle porte) : les lignes retirées et l\'historique des trois genres portent le bon nom et le bon signe', async () => {
+    const acces = pb.creerAccesBase({ ouvrirConnexion: ouvrir });
+    const ROBOT = { voie: 'robot_copie', utilisateur: pb.UTILISATEUR_ROBOT_COPIE };
+    const lu = await acces.dansTransaction(await configuration(), ROBOT, true, async (cx) => { await cx.interroger('select public.tresorerie_entrer_copie()'); return tb.lireDonneesSauvegarde(cx); }, null, { repeatableRead: true });
+    const c = tb.complementsDepuis(lu.complements);
+    const noms = c.retirees.lignes.map((x) => [x.nom, x.montant]);
+    assert.ok(noms.some(([n]) => n === 'Fournisseur A') && noms.some(([n]) => n === 'Fiche B'), JSON.stringify(noms));
+    assert.ok(c.retirees.lignes.filter((x) => x.nom === 'Fournisseur A').every((x) => x.montant < 0), 'une sortie est négative');
+    const h = c.historique.lignes.filter((x) => x.action === 'creer_ligne').map((x) => x.societe);
+    assert.ok(h.includes('Fournisseur A') && h.includes('Fiche B') && h.includes('Fiche A renommée'), JSON.stringify(h));
+    const rows = lu.rows.filter((x) => x.nom === 'Fiche B');   // le tableau (vue de T1) lu par le robot : l'encaissement vers la personne
+    assert.ok(rows.length >= 1 && rows.every((x) => x.sens === 'client'));
+    const ecran = await acces.dansTransaction(await configuration(), { voie: 'navigateur', utilisateur: 'alice@exemple.test' }, true, (cx) => tb.lireDonneesSauvegarde(cx), null, { repeatableRead: true });
+    assert.deepEqual(tb.complementsDepuis(ecran.complements).retirees.lignes.map((x) => x.nom).sort(), c.retirees.lignes.map((x) => x.nom).sort());
+    const x = await service.executer(NAV('alice@exemple.test'), { action: 'tresorerie_exporter_excel', complet: true });
+    assert.match(x.nom, /sauvegarde complète/);
+  });
+  await verifier('TM.14c le tableau, la fenêtre : un mouvement du nouveau modèle apparaît avec son nom, son sens et son signe (les vues de T1, lues telles quelles)', async () => {
+    const t = await A('tresorerie_lire_tableau', { mois: jourParis.slice(0, 7) });
+    const f = t.lignes.filter((x) => x.nom === 'Fiche B' && x.sens === 'client');
+    assert.ok(f.some((x) => x.montant === 100000), JSON.stringify(f.map((x) => [x.nom, x.sens, x.montant])));   // un encaissement : signe +
   });
   await admin.end();
   await pool.end();

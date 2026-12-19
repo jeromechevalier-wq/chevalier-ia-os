@@ -4,6 +4,9 @@
 // Les montants que la porte reçoit sont des CENTIMES entiers ; ils deviennent un texte « 123.45 » (sans virgule flottante) pour la base.
 // Le service (tresorerie-base.js) contrôle le droit de la personne, ouvre UNE transaction et appelle `executer` ; les refus de la base sont traduits là-bas par leur code `detail`.
 
+import { ErreurPorte } from './porte-requetes.js';
+import { SQL_ECRITURE as SQL_FICHES, REFUS_CRMSQL, traduireRefusCrmsql } from './crmsql-base.js';
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 export const MOYENS_PERMIS = Object.freeze(['virement', 'prelevement', 'cb', 'cheque', 'traite']);
@@ -51,6 +54,68 @@ export function centimesEnTexte(c) {
 /** Le nombre JSON d'un montant de part (la fonction de la base l'arrondit au centime) : 12345 → 123.45. */
 const nombreDeCentimes = (c) => Number(centimesEnTexte(c));
 
+
+// ————— D2a : le mouvement saisi à la main (nouveau modèle) —————
+/** Les refus de la base de T1 (migration 122) pour `tresorerie_ajouter_mouvement` SEULEMENT, consultés avant `REFUS_BASE` (qui garde les phrases des autres fenêtres). */
+export const REFUS_MOUVEMENT = Object.freeze({
+  avec_qui_obligatoire: [400, 'Choisis un bénéficiaire (ou un payeur).'],
+  avec_qui_unique: [400, 'Une seule personne en face : choisis-en une seule.'],
+  fiche_introuvable: [404, 'Cette fiche n\'existe plus. Choisis-en une autre.'],
+  fiche_archivee: [409, 'Cette fiche est archivée : on ne peut plus lui rattacher de mouvement.'],
+  montant_invalide: [400, 'Le montant doit être supérieur à 0, avec deux décimales au plus, et inférieur à 10 milliards.'],
+  date_obligatoire: [400, 'Indique l\'échéance.'],
+  sens_invalide: [400, 'Une erreur s\'est produite. Réessaie.'],
+});
+/** Le statut d'un refus venu des fiches (`crmsql_creer_*`) : déduit du type d'erreur d'appel de la carte REFUS_CRMSQL (une seule carte, jamais recopiée). */
+const STATUT_DE_APPEL = Object.freeze({ 'invalid-argument': 400, 'permission-denied': 403, 'already-exists': 409, 'not-found': 404, 'failed-precondition': 409, aborted: 409 });
+export const MESSAGE_GESTE_NON_PERMIS = 'Cette action n\'est pas encore possible sur ce mouvement.';
+const refusGeste = () => new ErreurPorte(409, 'geste_non_permis', MESSAGE_GESTE_NON_PERMIS);
+/** Les identifiants d'une fiche déjà existante d'un refus de doublon : l'identifiant (uuid seul) vient du `hint` de la base ; aucun nom. */
+const detailsDoublon = (genre, hint) => ({ fiche_existante: hint ? { genre, id: hint } : null });
+
+/**
+ * Traduit une erreur de la base pour CETTE action : (1) les refus de T1 ; (2) les refus des fiches (`traduireRefusCrmsql` de crmsql-base.js, avec la fiche déjà existante d'un doublon) ;
+ * sinon null (le service applique alors `REFUS_BASE`, puis le défaut). Jamais le texte brut de `pg`. `params` : ce que `valider` a rendu (genre demandé d'une nouvelle fiche).
+ */
+export function traduireRefusMouvement(e, params = null) {
+  if (e instanceof ErreurPorte) return e;
+  if (e?.code === 'P0001') {
+    const detail = typeof e.detail === 'string' ? e.detail : '';
+    if (Object.hasOwn(REFUS_MOUVEMENT, detail)) return new ErreurPorte(REFUS_MOUVEMENT[detail][0], detail, REFUS_MOUVEMENT[detail][1]);
+  }
+  const t = traduireRefusCrmsql(e);
+  if (!Object.hasOwn(REFUS_CRMSQL, t.code)) return null;
+  const statut = STATUT_DE_APPEL[REFUS_CRMSQL[t.code].appel] ?? 400;
+  if (t.code === 'doublon_nom' || t.code === 'siren_en_double') {
+    const genre = t.code === 'siren_en_double' ? 'organisation' : (params?.nouvelleFiche?.genre ?? null);
+    return new ErreurPorte(409, t.code, t.message, detailsDoublon(genre, t.hint));
+  }
+  return new ErreurPorte(statut, t.code, t.message);
+}
+
+const SENS_DE_L_ECRAN = Object.freeze({ sortie: 'fournisseur', entree: 'client' });
+const GENRES_EN_FACE = Object.freeze(['fournisseur', 'personne', 'organisation']);
+const GENRES_DE_FICHE = Object.freeze(['personne', 'organisation']);
+function avecQui(v) {
+  if (!objet(v) || Object.keys(v).some((k) => !['genre', 'id'].includes(k))) return non();
+  return { genre: dans(GENRES_EN_FACE, v.genre), id: uuid(v.id) };
+}
+function nouvelleFiche(v) {
+  if (!objet(v) || Object.keys(v).some((k) => !['genre', 'nom', 'etiquette_id', 'confirmer_doublon'].includes(k))) return non();
+  return { genre: dans(GENRES_DE_FICHE, v.genre), nom: texte(v.nom, 200), etiquetteId: uuid(v.etiquette_id), confirmer: booleenOuDefaut(v.confirmer_doublon, false) };
+}
+/** Les arguments de `crmsql_creer_*` : tous les champs non saisis à null, UNE étiquette, le « qui » vérifié (jamais lu dans la demande). */
+function creerLaFiche(cx, f, qui) {
+  if (typeof qui !== 'string' || !qui.includes('@')) throw new Error('personne non vérifiée');
+  return f.genre === 'organisation'
+    ? cx.interroger(SQL_FICHES.creer_organisation, [f.nom, null, null, null, null, null, null, null, null, [f.etiquetteId], f.confirmer, qui, null])
+    : cx.interroger(SQL_FICHES.creer_personne, [f.nom, null, null, null, null, null, null, null, [f.etiquetteId], f.confirmer, qui, null]);
+}
+/** Vrai si l'une de ces lignes est du nouveau modèle (elle porte un sens). Lu dans la transaction, AVANT d'appeler la fonction de la base. */
+const estMouvementNeuf = async (cx, ids) => (await cx.interroger(SQL.lignesNeuves, [ids])).rows[0]?.nouveau === true;
+/** Les champs d'une correction qui n'ont pas de sens pour un mouvement du nouveau modèle (personne en face, avoir, pièce) : refusés par le service. */
+const CHAMPS_REFUSES_SUR_MOUVEMENT = Object.freeze(['societe_id', 'avoir', 'numero', 'date_piece']);
+
 /** Une ligne de la fonction → { id, echeance_id?, avertissements } (jamais le texte brut d'une erreur). */
 function lireResultat(rows) {
   const r = rows?.[0]?.r;
@@ -86,6 +151,11 @@ const SQL = Object.freeze({
   genererMaintenant: 'select public.tresorerie_generer_maintenant($1::uuid) as r',
   modifierSociete: 'select public.tresorerie_modifier_societe($1::uuid, $2::jsonb) as r',
   societeDeFiche: 'select famille, salaires from public.tresorerie_societes where id = $1::uuid and archive_le is null',
+  // D2a : un mouvement du nouveau modèle (migration 122) ; l'échéance créée (rang 1, la base ne la rend pas) se relit dans la MÊME transaction.
+  ajouterMouvement: 'select public.tresorerie_ajouter_mouvement($1::text, $2::uuid, $3::uuid, $4::uuid, $5::numeric, $6::date) as r',
+  echeanceDeLigne: 'select e.id from public.tresorerie_echeances e where e.ligne_id = $1::uuid and e.remplacee_le is null order by e.rang limit 1',
+  // Un mouvement du nouveau modèle = une ligne qui porte un sens (la 122 : sens, une seule personne en face, ni société ni facture).
+  lignesNeuves: 'select exists (select 1 from public.tresorerie_lignes l where l.id = any($1::uuid[]) and l.sens is not null) as nouveau',
   ajouterLigne: 'select public.tresorerie_ajouter_ligne($1::uuid, $2::text, $3::date, $4::numeric, $5::boolean, $6::date, $7::text, $8::boolean) as r',
   saisirSolde: 'select public.tresorerie_saisir_solde($1::numeric, $2::date) as r',
   creerRepetition: 'select public.tresorerie_creer_repetition($1::uuid, $2::text, $3::integer, $4::numeric, $5::text, $6::boolean) as r',
@@ -213,7 +283,11 @@ export const ECRITURES = Object.freeze({
   tresorerie_corriger_ligne: {
     cles: ['ligne_id', 'champs'],
     valider: (d) => ({ id: uuid(d.ligne_id), champs: champsCorrection(d.champs) }),
-    executer: (cx, p) => appeler(cx, SQL.corriger, [p.id, JSON.stringify(p.champs)]),
+    executer: async (cx, p) => {
+      // D2a : un mouvement du nouveau modèle n'a ni société, ni numéro, ni date de pièce, ni « avoir » : ces corrections sont refusées ICI (le montant, l'échéance et le moyen restent permis).
+      if (CHAMPS_REFUSES_SUR_MOUVEMENT.some((k) => Object.hasOwn(p.champs, k)) && await estMouvementNeuf(cx, [p.id])) throw refusGeste();
+      return appeler(cx, SQL.corriger, [p.id, JSON.stringify(p.champs)]);
+    },
   },
   tresorerie_delegation: {
     cles: ['echeance_id', 'delegation'],
@@ -245,7 +319,10 @@ export const ECRITURES = Object.freeze({
   tresorerie_relier: {
     cles: ['ligne_achats_id', 'ligne_autre_id'],
     valider: (d) => { const [a, b] = deuxLignes(d.ligne_achats_id, d.ligne_autre_id); return { achats: a, autre: b }; },
-    executer: (cx, p) => appeler(cx, SQL.relier, [p.achats, p.autre]),
+    executer: async (cx, p) => {
+      if (await estMouvementNeuf(cx, [p.achats, p.autre])) throw refusGeste();   // D2a : « relier » ne connaît pas encore le nouveau modèle (refait par T3)
+      return appeler(cx, SQL.relier, [p.achats, p.autre]);
+    },
   },
   // « Ce sont deux factures » : la paire n'est plus proposée (ordre indifférent, rejouable).
   tresorerie_pas_doublon: {
@@ -298,6 +375,38 @@ export const ECRITURES = Object.freeze({
     cles: ['repetition_id'],
     valider: (d) => ({ id: uuid(d.repetition_id) }),
     executer: (cx, p) => appeler(cx, SQL.arreterRepetition, [p.id]),
+  },
+
+  // D2a : « Ajouter un décaissement / un encaissement » (nouveau modèle de T1). `sens` : 'sortie' (l'argent sort) | 'entree' ; la personne en face : `avec_qui` = { genre, id } (fournisseur des Achats, personne ou
+  // organisation du répertoire) OU `nouvelle_fiche` = { genre, nom, etiquette_id, confirmer_doublon } (créée dans la MÊME transaction : tout ou rien) ; `montant` en centimes ; `echeance` AAAA-MM-JJ
+  // (absente : la base refuse `date_obligatoire`) ; `delegation` (décaissement seulement) : posée sur l'échéance créée, dans la même transaction. Rend { id, echeance_id, avertissements }.
+  tresorerie_ajouter_mouvement: {
+    cles: ['sens', 'avec_qui', 'nouvelle_fiche', 'montant', 'echeance', 'delegation'],
+    valider: (d) => {
+      const sens = dans(Object.keys(SENS_DE_L_ECRAN), d.sens);
+      const present = (v) => v !== undefined && v !== null;
+      if (present(d.avec_qui) === present(d.nouvelle_fiche)) non();   // l'une ou l'autre, jamais les deux ni aucune
+      const delegation = booleenOuDefaut(d.delegation, false);
+      if (delegation && sens !== 'sortie') non();
+      return { sens, sensBase: SENS_DE_L_ECRAN[sens], avecQui: present(d.avec_qui) ? avecQui(d.avec_qui) : null, nouvelleFiche: present(d.nouvelle_fiche) ? nouvelleFiche(d.nouvelle_fiche) : null,
+        montant: centimes(d.montant), echeance: dateOuNull(d.echeance), delegation };
+    },
+    executer: async (cx, p, { qui } = {}) => {
+      let { genre, id } = p.avecQui ?? { genre: null, id: null };
+      if (p.nouvelleFiche) {
+        genre = p.nouvelleFiche.genre;
+        id = (await creerLaFiche(cx, p.nouvelleFiche, qui)).rows[0]?.id;
+        if (typeof id !== 'string' || !UUID.test(id)) throw new Error('résultat inattendu de la base');
+      }
+      const m = lireResultat((await cx.interroger(SQL.ajouterMouvement, [p.sensBase, genre === 'fournisseur' ? id : null, genre === 'personne' ? id : null, genre === 'organisation' ? id : null,
+        centimesEnTexte(p.montant), p.echeance])).rows);
+      const echeanceId = (await cx.interroger(SQL.echeanceDeLigne, [m.id])).rows[0]?.id;
+      if (typeof echeanceId !== 'string') throw new Error('résultat inattendu de la base');
+      const avertissements = [...m.avertissements];
+      if (p.delegation) avertissements.push(...(await appeler(cx, SQL.delegation, [echeanceId, true])).avertissements);
+      return { id: m.id, echeance_id: echeanceId, avertissements };
+    },
+    traduire: traduireRefusMouvement,
   },
 
   // « + Facture » : société existante (`societe_id`) OU nouvelle (`societe`: { nom, sens }), famille et marque Salaires, la pièce, et si besoin la dépense qui revient. UNE transaction : tout ou rien.

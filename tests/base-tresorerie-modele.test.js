@@ -85,8 +85,10 @@ describe('122 : le fichier de la migration', () => {
     assert.doesNotMatch(CODE, /grant[^;]*to[^;]*(robot_|indicateurs|public)/i);
   });
 
-  test('T1-14 personne ne branche la fonction neuve avant T2 : aucun fichier du serveur, de l\'écran ou des tests (hors ceux de la 122 et des listes d\'appels des tests 82 et 83)', () => {
-    const permis = ['base-tresorerie-modele.test.js', '122_tresorerie_modele_neuf.sql', '122_tresorerie_modele_neuf.sql', '122-revenir.sql', 'tester-tresorerie-rejeu.mjs', '82_tresorerie.sql', '83_tresorerie_pont.sql'];
+  test('T1-14 personne ne branche la fonction neuve dans un ÉCRAN avant D2b : aucun fichier de js/, ni d\'ailleurs hors la porte de D2a, ses essais, la 122 et les listes d\'appels des tests 82 et 83', () => {
+    // D2a (19/12/2026) : la porte du serveur (tresorerie-base.js, tresorerie-ecritures.js) et ses essais sont les SEULS appelants permis ; js/ (les écrans) reste interdit jusqu'à D2b.
+    const permis = ['base-tresorerie-modele.test.js', '122_tresorerie_modele_neuf.sql', '122_tresorerie_modele_neuf.sql', '122-revenir.sql', 'tester-tresorerie-rejeu.mjs', '82_tresorerie.sql', '83_tresorerie_pont.sql',
+      'tresorerie-base.js', 'tresorerie-ecritures.js', 'tresorerie-mouvement-porte.test.js', 'tresorerie-fenetres-porte.test.js', 'tresorerie-porte.test.js', 'tester-tresorerie-ecriture.mjs', 'tester-tresorerie-prevision.mjs'];
     for (const d of ['functions/', 'functions-plateforme/', 'js/', 'tests/', 'outils/']) {
       let dossier;
       try { dossier = new URL(d, RACINE); statSync(dossier); } catch { continue; }

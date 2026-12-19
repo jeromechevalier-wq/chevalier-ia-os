@@ -33,6 +33,8 @@ export const ACTIONS_TRESORERIE = Object.freeze([
   'tresorerie_lire_doublons', 'tresorerie_relier', 'tresorerie_pas_doublon',
   // H1 (17/12/2026) : l'écran « Historique » (tout ce qui a été changé sur une période), lecture seule.
   'tresorerie_lire_historique_global',
+  // D2a : « Ajouter un décaissement / un encaissement » (nouveau modèle de T1, une seule porte).
+  'tresorerie_ajouter_mouvement',
   // PR 10 : la reprise du classeur (réservée à la personne qui administre l'espace : voir ACTIONS_REPRISE).
   ...ACTIONS_REPRISE,
 ]);
@@ -150,8 +152,10 @@ export function ligneBrute(r) {
 }
 
 /** Les pannes et les refus de la base, traduits (jamais le texte de `pg`, qui peut citer une valeur). */
-export function traduireErreurTresorerie(e) {
+export function traduireErreurTresorerie(e, traduireAction = null) {
   if (e instanceof ErreurPorte) return e;
+  const propre = typeof traduireAction === 'function' ? traduireAction(e) : null;   // D2a : les phrases propres à l'action d'abord (REFUS_MOUVEMENT, refus des fiches)
+  if (propre) return propre;
   if (e instanceof ErreurConnexionBase) return refus(503, 'base_injoignable');
   const code = typeof e?.code === 'string' ? e.code : '';
   if (code === 'P0001') {
@@ -177,13 +181,17 @@ export const SQL_FENETRE_ECHEANCES = 'select echeance_id::text as echeance_id, l
   + `from public.tresorerie_v_echeances where not est_solde or echeance_id = $1::uuid limit ${LIMITE_FENETRE + 1}`;
 export const SQL_HISTORIQUE = 'select id::text as id, ordre::text as ordre, action, qui, par_ou, to_char(quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\') as quand, avant, apres, annule_id::text as annule_id, '
   + 'echeance_id::text as echeance_id from public.tresorerie_historique h where h.ligne_id = $1::uuid order by h.ordre desc limit 201';
-const SENS_RETIREE = "case when l.societe_id is null then 'fournisseur' else s.sens end";
+// D2a : le sens se lit sur la ligne d'abord (nouveau modèle, migration 122), sinon comme avant. Le nom : la société, le fournisseur de la facture, puis la fiche en face (MÊME ordre que la vue de T1).
+const SENS_RETIREE = "coalesce(l.sens, case when l.societe_id is null then 'fournisseur' else s.sens end)";
+const NOM_EN_FACE = 'coalesce(s.nom, f.fournisseur, fo.nom, pe.nom, og.nom)';
+const JOINTURES_EN_FACE = 'left join public.fournisseurs fo on fo.espace_id = l.espace_id and fo.id = l.fournisseur_id left join public.crmsql_personnes pe on pe.espace_id = l.espace_id and pe.id = l.personne_id '
+  + 'left join public.crmsql_organisations og on og.espace_id = l.espace_id and og.id = l.organisation_id ';
 const AVOIR_RETIREE = "case when l.facture_id is not null then coalesce(f.type_document = 'avoir', false) else l.avoir end";
 // Le signe (+1 : on reçoit, -1 : on paie) est calculé ICI : un client reçoit, un avoir inverse.
-export const SQL_RETIREES = `select l.id::text as ligne_id, coalesce(s.nom, f.fournisseur) as nom, ${SENS_RETIREE} as sens, coalesce(l.numero, f.numero) as numero, `
+export const SQL_RETIREES = `select l.id::text as ligne_id, ${NOM_EN_FACE} as nom, ${SENS_RETIREE} as sens, coalesce(l.numero, f.numero) as numero, `
   + 'coalesce(l.date_piece, f.date_facture)::text as date_piece, coalesce(l.montant_ttc, f.montant_ttc)::text as montant, '
   + `${AVOIR_RETIREE} as avoir, (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) as signe, l.origine, l.commentaire_retrait, l.retrait_auto, l.archive_le::text as retiree_le `
-  + 'from public.tresorerie_lignes l left join public.tresorerie_societes s on s.id = l.societe_id left join public.factures f on f.id = l.facture_id '
+  + `from public.tresorerie_lignes l left join public.tresorerie_societes s on s.id = l.societe_id left join public.factures f on f.id = l.facture_id ${JOINTURES_EN_FACE}`
   + 'where l.archive_le is not null order by l.archive_le desc limit 501';
 export const SQL_DOUBLON = 'select distinct on (e.ligne_id) e.ligne_id::text as ligne_id, e.nom, e.numero, e.date_piece::text as date_piece, e.montant_piece::text as montant, e.origine, '
   + 'coalesce(e.date_echeance, e.regle_le)::text as repere from public.tresorerie_v_echeances e '
@@ -291,11 +299,11 @@ export const SQL_HISTORIQUE_GLOBAL = 'with page as (select h.id, h.ordre, h.acti
   + 'order by h.ordre desc limit ($4::int + 1)) '
   + 'select h.id::text as id, h.ordre::text as ordre, h.action, h.qui, h.par_ou, to_char(h.quand at time zone \'Europe/Paris\', \'YYYY-MM-DD HH24:MI\') as quand, '
   + 'h.avant, h.apres, h.annule_id::text as annule_id, h.ligne_id::text as ligne_id, h.echeance_id::text as echeance_id, h.societe_id::text as societe_id, h.solde_id::text as solde_id, '
-  + 'h.repetition_id::text as repetition_id, coalesce(s.nom, f.fournisseur) as societe, coalesce(l.numero, f.numero) as numero, coalesce(l.montant_ttc, f.montant_ttc, o.montant)::text as montant, '
+  + `h.repetition_id::text as repetition_id, ${NOM_EN_FACE} as societe, coalesce(l.numero, f.numero) as numero, coalesce(l.montant_ttc, f.montant_ttc, o.montant)::text as montant, `
   + `${SIGNE_HISTORIQUE} as signe, l.origine, l.archive_le is not null as retiree, a.action as defait_action, a.avant as defait_avant, a.apres as defait_apres, `
   + '(select e.id::text from public.tresorerie_echeances e where e.ligne_id = l.id and e.remplacee_le is null order by coalesce(e.id = h.echeance_id, false) desc, e.rang limit 1) as echeance_ouvrir '
   + 'from page h left join public.tresorerie_lignes l on l.id = h.ligne_id left join public.tresorerie_repetitions r on r.id = h.repetition_id '
-  + 'left join public.tresorerie_societes s on s.id = coalesce(l.societe_id, h.societe_id, r.societe_id) left join public.factures f on f.id = l.facture_id '
+  + `left join public.tresorerie_societes s on s.id = coalesce(l.societe_id, h.societe_id, r.societe_id) left join public.factures f on f.id = l.facture_id ${JOINTURES_EN_FACE}`
   + 'left join public.tresorerie_soldes o on o.id = h.solde_id left join public.tresorerie_historique a on a.id = h.annule_id '
   + 'order by h.ordre desc';
 export const SQL_HISTORIQUE_DES_LIGNES = 'select id::text as id, ligne_id::text as ligne_id, action, annule_id::text as annule_id from public.tresorerie_historique '
@@ -362,17 +370,17 @@ export const SQL_REPETITIONS = 'select r.id::text as id, r.societe_id::text as s
 // l'onglet le dit en première ligne (« Seulement les 5 000 … les plus récentes »), jamais une coupe silencieuse. Du plus récent au plus ancien : au-delà de la borne, on garde les plus récents.
 export const SAUVEGARDE_MAX = Object.freeze({ retirees: 5_000, historique: 5_000, societes: 5_000, repetitions: 5_000, soldes: 5_000 });
 const PARIS = (col, forme) => `to_char(${col} at time zone 'Europe/Paris', '${forme}')`;
-export const SQL_SAUVEGARDE_RETIREES = `select coalesce(s.nom, f.fournisseur) as nom, coalesce(l.numero, f.numero) as numero, coalesce(l.date_piece, f.date_facture)::text as date_piece, `
+export const SQL_SAUVEGARDE_RETIREES = `select ${NOM_EN_FACE} as nom, coalesce(l.numero, f.numero) as numero, coalesce(l.date_piece, f.date_facture)::text as date_piece, `
   + `coalesce(l.montant_ttc, f.montant_ttc)::text as montant, (case when ${SENS_RETIREE} = 'client' then 1 else -1 end) * (case when ${AVOIR_RETIREE} then -1 else 1 end) as signe, `
   + `l.commentaire_retrait, l.retrait_auto, ${PARIS('l.archive_le', 'YYYY-MM-DD')} as retiree_le `
-  + 'from public.tresorerie_lignes l left join public.tresorerie_societes s on s.id = l.societe_id left join public.factures f on f.id = l.facture_id '
+  + `from public.tresorerie_lignes l left join public.tresorerie_societes s on s.id = l.societe_id left join public.factures f on f.id = l.facture_id ${JOINTURES_EN_FACE}`
   + `where l.archive_le is not null order by l.archive_le desc, l.id limit ${SAUVEGARDE_MAX.retirees + 1}`;
 // TOUT l'historique (celui de l'écran est celui d'UNE ligne, borné à 201) : la société et le n° de facture par la même règle que les lignes retirées (la société de la ligne, sinon celle du
 // changement, sinon celle de la dépense qui revient ; sinon le fournisseur lu sur la facture des Achats).
-export const SQL_SAUVEGARDE_HISTORIQUE = `select ${PARIS('h.quand', 'YYYY-MM-DD HH24:MI')} as quand, h.qui, h.par_ou, h.action, coalesce(s.nom, f.fournisseur) as societe, `
+export const SQL_SAUVEGARDE_HISTORIQUE = `select ${PARIS('h.quand', 'YYYY-MM-DD HH24:MI')} as quand, h.qui, h.par_ou, h.action, ${NOM_EN_FACE} as societe, `
   + 'coalesce(l.numero, f.numero) as numero, h.avant, h.apres '
   + 'from public.tresorerie_historique h left join public.tresorerie_lignes l on l.id = h.ligne_id left join public.tresorerie_repetitions r on r.id = h.repetition_id '
-  + 'left join public.tresorerie_societes s on s.id = coalesce(l.societe_id, h.societe_id, r.societe_id) left join public.factures f on f.id = l.facture_id '
+  + `left join public.tresorerie_societes s on s.id = coalesce(l.societe_id, h.societe_id, r.societe_id) left join public.factures f on f.id = l.facture_id ${JOINTURES_EN_FACE}`
   + `order by h.ordre desc limit ${SAUVEGARDE_MAX.historique + 1}`;
 // Toutes les sociétés, archivées comprises (les plus récentes d'abord ; l'onglet les range ensuite par nom).
 export const SQL_SAUVEGARDE_SOCIETES = 'select s.nom, s.sens, s.famille, s.salaires, fo.nom as fournisseur, '
@@ -771,10 +779,10 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
     try {
       lu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, !ecriture, async (cx) => {
         if ((await cx.interroger(SQL_ACCES)).rows[0]?.ouvert !== true) throw refus(403, 'tresorerie_droit_refuse');
-        return ecriture ? ecriture.executer(cx, params) : LECTURES[action].lire(cx, params);
+        return ecriture ? ecriture.executer(cx, params, { qui }) : LECTURES[action].lire(cx, params);
       }, null, { repeatableRead: !ecriture && LECTURES[action].repeatableRead === true });
     } catch (e) {
-      refuser(traduireErreurTresorerie(e));
+      refuser(traduireErreurTresorerie(e, typeof ecriture?.traduire === 'function' ? (x) => ecriture.traduire(x, params) : null));
     }
     if (!ecriture && LECTURES[action].horsBase === true) {
       try { lu = typeof lireEtatCourriel === 'function' ? await lireEtatCourriel(config) : { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }; } catch { refuser(refus(500, 'erreur_base')); }
