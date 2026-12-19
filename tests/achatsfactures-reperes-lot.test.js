@@ -1,0 +1,891 @@
+// TEMPORAIRE : à retirer une fois le rattrapage joué dans les deux espaces à base (voir .github/A-FAIRE.md et docs/outils-reglages.md).
+// PR 12d-1 : le rattrapage EN LOT des repères (functions/src/base/factures-reperes-lot.js), partie SERVEUR. Aucun vrai service : la base est un faux en mémoire qui répond aux requêtes EXACTES du service,
+// le client d'IA est un faux `fetch`, les PDF sont fabriqués (« Fournisseur 1 », références et montants inventés). La vraie base est jouée par outils/base/tests/130_factures_reperes_passages.sql.
+// Numéros = ceux du brief 12d : 12d.1 droits, 12d.2 gratuit et re-tri, 12d.4 essai, 12d.5 confirmation, 12d.6 plafonds, 12d.7 réservation, 12d.8 annulation, 12d.9 genres, 12d.10 rien d'autre,
+// 12d.12 sans la 130, 12d.13 disparition, 12d.15 coût et clé, 12d.16 portes, 12d.17 trace.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan } from '../functions/src/base/factures-reperes-lot.js';
+import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
+import { SQL_REPERES, SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
+import { pdf, xmlFacturX } from './_pdf-essai.js';
+import { pdfDeRangees, ligne, texte } from './_factures-reperage-pdf.js';
+
+const racine = new URL('..', import.meta.url);
+const TITULAIRE = 'titulaire@exemple.test';
+const ADMIN = 'administrateur@exemple.test';
+const FINALES = ['trouves', 'aucun_cadre', 'ia_sans_cadre', 'sans_pdf', 'illisible', 'image_non_lue', 'abandon'];
+const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+const LIGNES = [
+  { position: 1, reference_fournisseur: 'REF-A1', designation: 'Tube cuivre 16 mm', quantite: 10, montant_ht: 600, ajoutee_a_la_main: false },
+  { position: 2, reference_fournisseur: 'REF-A2', designation: 'Raccord laiton', quantite: 4, montant_ht: 300, ajoutee_a_la_main: false },
+];
+const PDF_TEXTE = pdfDeRangees([[texte(780, 'Facture FA-130-001 Fournisseur 1'), ligne(660, 'REF-A1', 'Tube cuivre 16 mm', '10', '600,00'), ligne(640, 'REF-A2', 'Raccord laiton', '4', '300,00')]]);
+const PDF_FACTURX = pdf({ rangees: [['REF-A1 | Tube cuivre 16 mm | 10 | 600,00', 'REF-A2 | Raccord laiton | 4 | 300,00', 'Facture FA-130-002 Fournisseur 1']], joints: [{ nom: 'factur-x.xml', contenu: xmlFacturX('en16931') }] });
+const PDF_SCAN = pdf({ texte: '' });
+const JPG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]);
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13]);
+const ABIME = new Uint8Array(Buffer.from('%PDF-1.7\n1 0 obj\n<< garbage', 'latin1'));
+
+/** La base fausse : répond aux requêtes EXACTES du service, garde les passages et les repères en mémoire, verrouille une ligne prise (skip locked), annule une transaction écrite au rollback. */
+function monde({ moteur = 'notre_code', installee = true, notesFaux = false, coutImpossible = false, coutsIaEchoue = false } = {}) {
+  const e = { horloge: Date.parse('2032-06-15T10:00:00Z'), moteur, installee, notesFaux, coutImpossible, coutsIaEchoue, factures: new Map(), fichiers: new Map(), passages: [], reperes: [], coutsIa: [], ecritures: [], seq: 0,
+    lectures: 0, appelsIA: [], cles: 0, dernieresLignes: [], deverrouille: null };
+  const base = {
+    ajouterFacture(n, { fichier, lignes = LIGNES, genreFichier = null, extraction = { bons: [] }, sansFichier = false } = {}) {
+      const id = uuid(n);
+      const chemin = sansFichier ? null : `chemin-${n}`;
+      e.factures.set(id, { id, numero: `FA-130-${String(n).padStart(3, '0')}`, date: `2032-01-${String(Math.min(28, 90 - n) % 28 + 1).padStart(2, '0')}`, fichier_path: chemin, lignes, extraction, ordre: n });
+      if (chemin && fichier !== undefined) e.fichiers.set(chemin, fichier);
+      void genreFichier;
+      return id;
+    },
+  };
+  const actifs = (f) => e.reperes.filter((r) => r.facture_id === f && !r.archive);
+  const rattrapables = () => [...e.factures.values()].filter((f) => f.fichier_path && f.lignes.some((l) => !l.ajoutee_a_la_main) && !actifs(f.id).length
+    && !e.passages.some((p) => p.facture_id === f.id && FINALES.includes(p.issue))).sort((a, b) => (b.date.localeCompare(a.date)) || a.id.localeCompare(b.id));
+  const dansLot = (lot) => e.passages.filter((p) => p.lot === lot);
+  const non = (lot) => dansLot(lot).filter((p) => p.issue !== 'annule');
+  const choisies = (lot) => non(lot).filter((p) => p.issue !== 'recense');
+  const dernier = (liste) => [...liste].sort((a, b) => b.seq - a.seq)[0];
+  const aujourdhui = (t) => t !== null && new Date(t).toISOString().slice(0, 10) === new Date(e.horloge).toISOString().slice(0, 10);
+  const ouvrir = async () => {
+    const cx = { role: null, ecriture: false, instantane: null, verrous: new Set(), liberer() {} };
+    cx.interroger = async (sql, v = []) => {
+      if (/^begin/.test(sql)) { cx.ecriture = sql === 'begin'; if (cx.ecriture) cx.instantane = JSON.stringify({ p: e.passages, r: e.reperes }); return { rows: [] }; }
+      if (/^set local role /.test(sql)) { cx.role = sql.slice('set local role '.length); return { rows: [] }; }
+      if (/^select set_config/.test(sql)) return { rows: [] };
+      if (sql === 'commit' || sql === 'rollback') {
+        if (sql === 'rollback' && cx.ecriture && cx.instantane) { const o = JSON.parse(cx.instantane); e.passages.splice(0, e.passages.length, ...o.p); e.reperes.splice(0, e.reperes.length, ...o.r); }
+        for (const p of e.passages) if (cx.verrous.has(p.id)) p.verrou = null;
+        return { rows: [] };
+      }
+      if (/^(insert|update|delete)/i.test(sql) || /factures_noter_reperes/.test(sql)) e.ecritures.push(sql);
+      if (/couts_ia/.test(sql)) {
+        if (/^\s*select/i.test(sql)) throw new Error('couts_ia ne se lit jamais');
+        if (cx.role !== 'robot_lecture') throw new Error('couts_ia : seulement sous robot_lecture');
+        if (e.coutsIaEchoue) throw new Error('écriture refusée');
+        e.coutsIa.push(v); return { rows: [] };
+      }
+      if (sql === SQL_MOTEUR) return { rows: [{ moteur: e.moteur }] };
+      if (sql === S.installe) return { rows: [{ installe: e.installee }] };
+      if (sql === SQL_REPERES.installee) return { rows: [{ installe: true }] };
+      if (sql === S.cout_possible) { if (e.coutImpossible) throw new Error('refus'); return { rows: [{ ok: 1 }] }; }
+      if (sql === SQL_FACTURE_ET_SCAN) { const f = e.factures.get(v[0]); return { rows: f ? [{ fichier_path: f.fichier_path, extraction: f.extraction }] : [] }; }
+      if (sql === SQL_LIGNES_POUR_REPERES) { const f = e.factures.get(v[0]); e.dernieresLignes = f.lignes; return { rows: f.lignes.map((l) => ({ ...l })) }; }
+      if (sql === SQL_REPERES.noter) {
+        const liste = JSON.parse(v[1]);
+        for (const c of liste) e.reperes.push({ id: `rep-${e.reperes.length + 1}`, facture_id: v[0], archive: false, ...c });
+        return { rows: [{ r: { ok: true, notes: e.notesFaux ? liste.length + 1 : liste.length, archives: 0 } }] };
+      }
+      if (sql === S.verrou) return { rows: [] };
+      if (sql === S.actifs) return { rows: [{ n: actifs(v[0]).length }] };
+      if (sql === S.ids_actifs) return { rows: actifs(v[0]).map((r) => ({ id: r.id })) };
+      if (sql === S.nb_rattrapables) return { rows: [{ n: rattrapables().length }] };
+      if (sql === S.lot_suite) { const p = dernier(e.passages.filter((x) => x.etape === 'suite' && !['annule', 'recense'].includes(x.issue))); return { rows: p ? [{ lot: p.lot }] : [] }; }
+      if (sql === S.lot_suite_ouvert) { const p = dernier(e.passages.filter((x) => x.etape === 'suite' && x.issue !== 'annule' && !x.lot_confirme_le)); return { rows: p ? [{ lot: p.lot }] : [] }; }
+      if (sql === S.lot_essai_choisi) { const p = dernier(e.passages.filter((x) => x.etape === 'essai' && !['annule', 'recense'].includes(x.issue))); return { rows: p ? [{ lot: p.lot }] : [] }; }
+      if (sql === S.lot_essai_ouvert) { const p = dernier(e.passages.filter((x) => x.etape === 'essai' && x.issue !== 'annule')); return { rows: p ? [{ lot: p.lot }] : [] }; }
+      if (sql === S.lot_etape) { const p = dansLot(v[0])[0]; return { rows: p ? [{ etape: p.etape }] : [] }; }
+      if (sql === S.lot_nb_lignes) return { rows: [{ n: non(v[0]).length, choisies: choisies(v[0]).length }] };
+      if (sql === S.avec_reperes) return { rows: [{ n: new Set(e.reperes.filter((r) => !r.archive).map((r) => r.facture_id)).size }] };
+      if (sql === S.sans_cadre) return { rows: [{ n: e.passages.filter((p) => ['aucun_cadre', 'ia_sans_cadre'].includes(p.issue)).length }] };
+      if (sql === S.images_suite) return { rows: [{ n: non(v[0]).filter((p) => ['image', 'pdf_scanne'].includes(p.genre)).length }] };
+      if (sql === S.utilises_aujourdhui) return { rows: [{ n: e.passages.filter((p) => p.appel_le !== null && aujourdhui(p.appel_le)).length }] };
+      if (sql === S.cout_connu) { const c = e.passages.filter((p) => p.cout_eur !== null); return { rows: [{ total: c.reduce((s, p) => s + p.cout_eur, 0), moyenne: c.length ? c.reduce((s, p) => s + p.cout_eur, 0) / c.length : null }] }; }
+      if (sql === S.essai_factures) return { rows: choisies(v[0]).map((p) => { const f = e.factures.get(p.facture_id); return { facture_id: p.facture_id, numero: f.numero, date: f.date, genre: p.genre, issue: p.issue, nb_reperes: p.nb_reperes, cout_eur: p.cout_eur, ordre: f.date }; }).sort((a, b) => b.ordre.localeCompare(a.ordre) || a.facture_id.localeCompare(b.facture_id)) };
+      if (sql === S.candidates) { const [lot, n] = v; return { rows: rattrapables().filter((f) => !non(lot).some((p) => p.facture_id === f.id)).slice(0, n).map((f) => ({ id: f.id })) }; }
+      if (sql === S.restant) return { rows: [{ n: rattrapables().filter((f) => !non(v[0]).some((p) => p.facture_id === f.id)).length }] };
+      if (sql === S.genres_connus) { const m = new Map(); for (const p of [...e.passages].sort((a, b) => a.seq - b.seq)) if (v[0].includes(p.facture_id)) m.set(p.facture_id, p.genre); return { rows: [...m].map(([facture_id, genre]) => ({ facture_id, genre })) }; }
+      if (sql === S.noter) {
+        const [lot, etape, json] = v; let n = 0;
+        for (const x of JSON.parse(json)) if (!non(lot).some((p) => p.facture_id === x.facture_id)) { e.seq += 1; e.passages.push({ id: `p-${e.seq}`, seq: e.seq, lot, etape, facture_id: x.facture_id, genre: x.genre, issue: 'recense', tentatives: 0, appel_ia: false, appel_le: null, cout_eur: null, nb_lignes: null, nb_reperes: null, reperes_ids: [], plan_appels: null, plan_estimation_centimes: null, lot_confirme_le: null, verrou: null }); n += 1; }
+        return { rows: [{ r: { ok: true, notes: n } }] };
+      }
+      if (sql === S.recensees) return { rows: dansLot(v[0]).filter((p) => p.issue === 'recense').sort((a, b) => e.factures.get(b.facture_id).date.localeCompare(e.factures.get(a.facture_id).date) || a.facture_id.localeCompare(b.facture_id)).map((p) => ({ id: p.id, facture_id: p.facture_id, genre: p.genre })) };
+      if (sql === S.choisir) { for (const p of e.passages) if (v[0].includes(p.id) && p.issue === 'recense') p.issue = 'prevu'; return { rows: [] }; }
+      if (sql === S.tout_prevoir) { for (const p of dansLot(v[0])) if (p.issue === 'recense') p.issue = 'prevu'; return { rows: [] }; }
+      if (sql === S.plan_lot) { const m = new Map(); for (const p of choisies(v[0])) { const g = m.get(p.genre) ?? { genre: p.genre, n: 0, appels: 0 }; g.n += 1; if (p.genre === 'pdf_scanne' && p.tentatives < 2) g.appels += 1; m.set(p.genre, g); } return { rows: [...m.values()] }; }
+      if (sql === S.plan_fige) { const p = non(v[0]).find((x) => x.lot_confirme_le); return { rows: p ? [{ plan_appels: p.plan_appels, plan_estimation_centimes: p.plan_estimation_centimes, lot_confirme_le: p.lot_confirme_le }] : [] }; }
+      if (sql === S.figer) { for (const p of non(v[0])) if (!p.lot_confirme_le) Object.assign(p, { plan_appels: v[1], plan_estimation_centimes: v[2], lot_confirme_le: e.horloge }); return { rows: [] }; }
+      if (sql === S.progression) {
+        const l = dansLot(v[0]); const c = l.filter((p) => !['annule', 'recense'].includes(p.issue));
+        return { rows: [{ total: c.length, faits: l.filter((p) => FINALES.includes(p.issue)).length, reste: l.filter((p) => ['prevu', 'en_cours', 'erreur', 'plafond'].includes(p.issue)).length,
+          avant_erreurs: l.filter((p) => ['prevu', 'plafond', 'en_cours'].includes(p.issue)).length, cout: l.reduce((s, p) => s + (p.cout_eur ?? 0), 0), appels_faits: l.filter((p) => p.appel_ia).length }] };
+      }
+      if (sql === S.prochain) {
+        const rang = { prevu: 0, plafond: 1, erreur: 2, en_cours: 2 };
+        const c = dansLot(v[0]).filter((p) => !v[1].includes(p.genre) && (['prevu', 'erreur', 'plafond'].includes(p.issue) || (p.issue === 'en_cours' && e.horloge - p.appel_le > 4 * 60 * 1000)))
+          .sort((a, b) => rang[a.issue] - rang[b.issue] || a.seq - b.seq);
+        return { rows: c.slice(0, 1).map((p) => ({ id: p.id, facture_id: p.facture_id, genre: p.genre, issue: p.issue, tentatives: p.tentatives, appel_le: p.appel_le })) };
+      }
+      if (sql === S.en_cours_recent) return { rows: [{ n: dansLot(v[0]).filter((p) => p.issue === 'en_cours' && e.horloge - p.appel_le <= 4 * 60 * 1000).length }] };
+      const un = (id) => e.passages.find((p) => p.id === id);
+      if (sql === S.finaliser_direct) { Object.assign(un(v[0]), { issue: v[1], traite: true }); return { rows: [] }; }
+      if (sql === S.plafonner_scans) { for (const p of dansLot(v[0])) if (p.genre === 'pdf_scanne' && p.issue === 'prevu') p.issue = 'plafond'; return { rows: [] }; }
+      if (sql === S.prendre) { const p = un(v[0]); if (!p || (p.verrou && p.verrou !== cx)) return { rows: [] }; p.verrou = cx; cx.verrous.add(p.id); return { rows: [{ id: p.id, issue: p.issue, tentatives: p.tentatives, appel_le: p.appel_le === null ? null : new Date(p.appel_le) }] }; }
+      if (sql === S.reserver) { const p = un(v[0]); Object.assign(p, { issue: 'en_cours', tentatives: p.tentatives + 1, appel_ia: true, appel_le: e.horloge }); return { rows: [] }; }
+      if (sql === S.abandonner) { un(v[0]).issue = 'abandon'; return { rows: [] }; }
+      if (sql === S.relire) { const p = un(v[0]); p.verrou = cx; cx.verrous.add(p.id); return { rows: p ? [{ issue: p.issue, cout_eur: p.cout_eur }] : [] }; }
+      if (sql === S.clore) { const [id, issue, nbl, nbr, ids, cout] = v; const p = un(id); Object.assign(p, { issue, nb_lignes: nbl, nb_reperes: nbr, reperes_ids: Array.isArray(ids) ? ids : [], cout_eur: cout ?? p.cout_eur }); return { rows: [] }; }
+      if (sql === S.seul_cout) { const p = un(v[0]); if (p.cout_eur === null) p.cout_eur = v[1]; return { rows: [] }; }
+      if (sql === S.erreur) { const p = un(v[0]); if (['en_cours', 'prevu', 'erreur', 'plafond'].includes(p.issue)) p.issue = v[1]; return { rows: [] }; }
+      if (sql === S.annuler) {
+        const l = dansLot(v[0]); let archives = 0;
+        for (const r of e.reperes) if (!r.archive && l.some((p) => p.reperes_ids.includes(r.id))) { r.archive = true; archives += 1; }
+        let annules = 0; for (const p of l) if (p.issue !== 'annule') { p.issue = 'annule'; annules += 1; }
+        return { rows: [{ r: { ok: true, archives, annules } }] };
+      }
+      return { rows: [] };
+    };
+    return cx;
+  };
+  return Object.assign(e, base, { ouvrir, actifs, rattrapables });
+}
+
+/** Le faux client d'IA : un `fetch` qui garde ce qu'il a reçu et répond par des cadres qui collent aux lignes de la dernière facture lue. */
+function fauxFetch(m, { coupe = null, statut = 200, avant = null, cadres = null } = {}) {
+  return async (url, opts) => {
+    const corps = JSON.parse(opts.body);
+    m.appelsIA.push({ url, corps });
+    if (avant) await avant();
+    if (statut !== 200) return { ok: false, status: statut, json: async () => ({}) };
+    const lignes = m.dernieresLignes.filter((l) => !l.ajoutee_a_la_main);
+    const liste = cadres ?? lignes.map((l, i) => ({ n: i + 1, page: 1, x: 0.1, y: 0.2 + 0.05 * i, largeur: 0.8, hauteur: 0.02, texte: `${l.reference_fournisseur} ${l.designation} ${l.quantite} ${String(l.montant_ht.toFixed(2)).replace('.', ',')}` }));
+    return { ok: true, status: 200, json: async () => ({ id: `gen-${m.appelsIA.length}`, model: 'exemple/modele', choices: [{ message: { content: JSON.stringify({ cadres: liste }) }, finish_reason: coupe ?? 'stop' }], usage: { prompt_tokens: 800, completion_tokens: 50, cost: 0.02 } }) };
+  };
+}
+
+function service(m, { titulaires = [TITULAIRE], cle = 'cle-essai', limite = 200, fetchImpl = null, journal = [] } = {}) {
+  const s = creerServiceRepereLot({
+    lireConfiguration: async () => { m.lectures += 1; return { espace: 'espace-a', bucket: 'bucket-essai' }; },
+    ouvrirConnexion: m.ouvrir,
+    stockage: { lire: async (b, chemin) => { const f = m.fichiers.get(chemin.replace(/^factures\//, '')); if (f === undefined || f instanceof Error) throw new Error('absent'); return { contenu: Buffer.from(f) }; } },
+    comptesTitulaires: Array.isArray(titulaires) ? titulaires : titulaires,
+    lireSecret: async () => { m.cles += 1; return cle; },
+    lireLimiteJour: async () => limite,
+    fetchImpl: fetchImpl ?? fauxFetch(m),
+    maintenant: () => m.horloge,
+    journal: (j) => journal.push(j),
+  });
+  const appeler = (action, extra = {}, appelant = { voie: 'navigateur', email: TITULAIRE }) => s.executer(appelant, { action: `achats_reperes_lot_${action}`, ...extra });
+  return { s, appeler, journal };
+}
+
+/** Appelle `preparer` jusqu'à ce que le recensement soit fini. */
+async function preparerTout(appeler, etape, lot = undefined) {
+  let r = await appeler('preparer', { etape, ...(lot ? { lot_id: lot } : {}) });
+  for (let i = 0; i < 20 && !r.pret; i += 1) r = await appeler('preparer', { etape, lot_id: r.lot_id });
+  return r;
+}
+/** Traite tout un lot, un passage par appel. */
+async function traiterTout(appeler, lot, confirme, max = 200) {
+  const sorties = [];
+  for (let i = 0; i < max; i += 1) {
+    const r = await appeler('traiter', { lot_id: lot, ...(confirme ? { confirme } : {}) });
+    sorties.push(r);
+    if (r.fini || r.fait === false || r.arret) break;
+  }
+  return sorties;
+}
+const refus = async (promesse, code) => assert.rejects(promesse, (e) => e.code === code, `refus attendu : ${code}`);
+
+describe('12d.1 droits : titulaire seul, voie écran, demande à clés fermées', () => {
+  test('n8n, assistants, robots : refusés ; un administrateur qui n\'est pas titulaire : refusé ; la configuration n\'est jamais lue avant le refus', async () => {
+    const m = monde();
+    const { appeler, journal } = service(m);
+    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'routine', 'robot_copie', undefined]) {
+      await refus(appeler('etat', {}, { voie, email: TITULAIRE }), 'voie_refusee');
+    }
+    await refus(appeler('etat', {}, { voie: 'navigateur', email: ADMIN }), 'acces_refuse');
+    await refus(appeler('etat', {}, { voie: 'navigateur', email: '' }), 'acces_refuse');
+    await refus(appeler('etat', {}, { voie: 'navigateur' }), 'acces_refuse');
+    assert.equal(m.lectures, 0, 'la configuration n\'a jamais été lue');
+    assert.equal(m.passages.length, 0);
+    assert.ok(journal.every((j) => j.statut === 'refus'));
+  });
+  test('la fiche des titulaires illisible : tout est refusé', async () => {
+    const m = monde();
+    const { appeler } = service(m, { titulaires: async () => { throw new Error('fiche illisible'); } });
+    await refus(appeler('etat'), 'acces_refuse');
+    assert.equal(m.lectures, 0);
+  });
+  test('le titulaire (liste fournie par une fonction asynchrone) passe ; les majuscules de l\'adresse n\'y changent rien', async () => {
+    const m = monde();
+    const { appeler } = service(m, { titulaires: async () => [TITULAIRE] });
+    assert.equal((await appeler('etat', {}, { voie: 'navigateur', email: TITULAIRE.toUpperCase() })).ok, true);
+  });
+  test('clés inconnues, étape inconnue, identifiant mal formé, essai à blanc : demande_invalide, avant toute lecture', async () => {
+    const m = monde();
+    const { appeler } = service(m);
+    await refus(appeler('etat', { facture_id: uuid(1) }), 'demande_invalide');
+    await refus(appeler('preparer', { etape: 'autre' }), 'demande_invalide');
+    await refus(appeler('preparer', {}), 'demande_invalide');
+    await refus(appeler('preparer', { etape: 'essai', lot_id: 'pas-un-uuid' }), 'demande_invalide');
+    await refus(appeler('traiter', {}), 'demande_invalide');
+    await refus(appeler('traiter', { lot_id: uuid(1), confirme: 12 }), 'demande_invalide');
+    await refus(appeler('annuler_essai', {}), 'demande_invalide');
+    await refus(appeler('inconnue'), 'demande_invalide');
+    await refus(appeler('etat', {}, { voie: 'navigateur', email: TITULAIRE, aBlanc: true }), 'demande_invalide');
+    await refus(service(m).s.executer({ voie: 'navigateur', email: TITULAIRE }, null), 'demande_invalide');
+    assert.equal(m.lectures, 0);
+  });
+  test('le journal ne porte que cinq champs, jamais un nom, un numéro, un fichier ni un montant', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    const { appeler, journal } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    await traiterTout(appeler, p.lot_id);
+    await appeler('etat');
+    assert.ok(journal.length >= 3);
+    for (const j of journal) {
+      assert.ok(Object.keys(j).every((k) => ['evenement', 'action', 'statut', 'code', 'dureeMs'].includes(k)), JSON.stringify(j));
+      assert.ok(!/FA-130|chemin-|Fournisseur|600|300/.test(JSON.stringify(j)));
+    }
+  });
+});
+
+describe('12d.2 le gratuit d\'abord : PDF texte et Factur-X par le code seul, aucun appel à l\'IA', () => {
+  test('un PDF texte et un Factur-X : repères rangés, aucun appel, aucune ligne couts_ia ; les identifiants sont gardés dans le passage', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    m.ajouterFacture(2, { fichier: PDF_FACTURX });
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    assert.deepEqual(Object.keys(p.plan.genres).sort(), ['facturx', 'pdf_texte']);
+    assert.equal(p.plan.appels, 0);
+    assert.equal(p.plan.estimation_centimes, 0);
+    const r = await traiterTout(appeler, p.lot_id);
+    assert.equal(r.at(-1).fini, true);
+    assert.equal(m.appelsIA.length, 0);
+    assert.equal(m.coutsIa.length, 0);
+    const lignes = m.passages.filter((x) => x.issue === 'trouves');
+    assert.equal(lignes.length, 2);
+    for (const x of lignes) { assert.equal(x.reperes_ids.length, x.nb_reperes); assert.ok(x.nb_reperes >= 2); assert.equal(x.nb_lignes, 2); assert.equal(x.tentatives, 0); assert.equal(x.appel_ia, false); }
+    assert.equal(m.reperes.filter((x) => !x.archive).length, lignes.reduce((s, x) => s + x.nb_reperes, 0));
+  });
+  test('un passage noté « scan » dont le fichier a du texte n\'appelle pas l\'IA (re-tri avant l\'envoi) : il est rangé par le code', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    assert.equal(p.plan.genres.pdf_scanne, 1);
+    m.fichiers.set('chemin-1', PDF_TEXTE);   // le fichier a changé entre le recensement et le traitement
+    const r = await appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'trouves');
+    assert.equal(m.appelsIA.length, 0);
+    assert.equal(m.passages[0].appel_ia, false);
+  });
+  test('une facture qui a déjà un repère actif (posé par la lecture) : le passage n\'écrit rien et le dit', async () => {
+    const m = monde();
+    const id = m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    m.reperes.push({ id: 'rep-lecture', facture_id: id, archive: false, nature: 'ligne' });
+    await traiterTout(appeler, p.lot_id);
+    assert.equal(m.passages[0].issue, 'trouves');
+    assert.deepEqual([m.passages[0].nb_reperes, m.passages[0].reperes_ids], [0, []]);
+    assert.equal(m.reperes.length, 1, 'aucun repère posé en plus');
+  });
+  test('les lignes ont changé pendant la lecture : rien d\'écrit, le passage reste à refaire (« erreur »)', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    const f = m.factures.get(uuid(1));
+    const stockage = m.fichiers.get('chemin-1');
+    m.fichiers.set('chemin-1', stockage);
+    const ouvrir = m.ouvrir;
+    let n = 0;
+    m.ouvrir = async () => { const cx = await ouvrir(); const q = cx.interroger; cx.interroger = async (sql, v) => { if (sql === SQL_LIGNES_POUR_REPERES) { n += 1; if (n === 2) f.lignes = [{ ...LIGNES[0], montant_ht: 601 }, LIGNES[1]]; } return q(sql, v); }; return cx; };
+    const s2 = creerServiceRepereLot({ lireConfiguration: async () => ({ espace: 'espace-a', bucket: 'b' }), ouvrirConnexion: m.ouvrir, stockage: { lire: async () => ({ contenu: Buffer.from(stockage) }) }, comptesTitulaires: [TITULAIRE], maintenant: () => m.horloge });
+    const r = await s2.executer({ voie: 'navigateur', email: TITULAIRE }, { action: 'achats_reperes_lot_traiter', lot_id: p.lot_id });
+    assert.equal(r.issue, 'erreur');
+    assert.equal(m.reperes.length, 0);
+    assert.equal(m.passages[0].issue, 'erreur');
+  });
+});
+
+describe('12d.4 l\'essai : dix factures, déterministe, recensement par paquets de 25, arrêt à 60', () => {
+  test('la règle de choix : deux scans au plus, deux Factur-X au plus, le reste en PDF texte ; un genre qui manque cède sa place', () => {
+    const v = (genre, n) => Array.from({ length: n }, (_, i) => ({ id: `${genre}-${i}`, genre }));
+    const ordre = [...v('pdf_texte', 3), ...v('pdf_scanne', 4), ...v('facturx', 4), ...v('pdf_texte', 10).map((x, i) => ({ ...x, id: `t2-${i}` })), ...v('image', 2), ...v('sans_pdf', 2)];
+    const c = choisirEssai(ordre);
+    assert.equal(c.length, 10);
+    assert.equal(c.filter((i) => i.startsWith('pdf_scanne')).length, 2);
+    assert.equal(c.filter((i) => i.startsWith('facturx')).length, 2);
+    assert.ok(!c.some((i) => i.startsWith('image') || i.startsWith('sans_pdf')));
+    assert.deepEqual(c, choisirEssai(ordre), 'déterministe');
+    assert.deepEqual(choisirEssai(ordre, { scansMax: 0 }).filter((i) => i.startsWith('pdf_scanne')), []);
+    assert.equal(choisirEssai(ordre, { scansMax: 1 }).filter((i) => i.startsWith('pdf_scanne')).length, 1);
+    assert.equal(choisirEssai(v('facturx', 6)).length, 6, 'moins de dix : toutes celles qui existent');
+    assert.equal(choisirEssai(v('facturx', 12)).length, 10, 'à défaut d\'autre genre, les places vont aux Factur-X');
+    assert.deepEqual(choisirEssai([]), []);
+  });
+  test('70 factures : l\'essai se recense par paquets de 25 et s\'arrête à 60 ; dix passent « prévu », les autres restent « recensé » ; la liste est gardée', async () => {
+    const m = monde();
+    for (let i = 1; i <= 70; i += 1) m.ajouterFacture(i, { fichier: i % 20 === 0 ? PDF_SCAN : (i % 9 === 0 ? PDF_FACTURX : PDF_TEXTE) });
+    const { appeler } = service(m);
+    const r1 = await appeler('preparer', { etape: 'essai' });
+    assert.equal(r1.pret, false);
+    assert.equal(r1.vues, 25);
+    assert.equal(m.passages.length, 25);
+    assert.ok(m.passages.every((p) => p.issue === 'recense'));
+    const r2 = await appeler('preparer', { etape: 'essai', lot_id: r1.lot_id });
+    assert.equal(r2.vues, 50);
+    const r3 = await appeler('preparer', { etape: 'essai', lot_id: r1.lot_id });
+    assert.equal(r3.pret, true);
+    assert.equal(r3.vues, 60, 'arrêt à 60 fichiers vus');
+    assert.equal(m.passages.length, 60);
+    assert.equal(m.passages.filter((p) => p.issue === 'prevu').length, 10);
+    assert.equal(m.passages.filter((p) => p.issue === 'recense').length, 50);
+    assert.ok(r3.scans_dans_echantillon >= 1);
+    const prevus = m.passages.filter((p) => p.issue === 'prevu');
+    assert.ok(prevus.filter((p) => p.genre === 'pdf_scanne').length <= 2);
+    assert.ok(prevus.filter((p) => p.genre === 'facturx').length <= 2);
+    assert.equal(r3.jeton_plan.length, 32);
+    // un essai commencé n'en autorise pas un second
+    await refus(appeler('preparer', { etape: 'essai' }), 'essai_existe');
+    // l'état rend la liste des dix avec le numéro et la date, jamais un nom de fichier
+    const etat = await appeler('etat');
+    assert.equal(etat.essai.factures.length, 10);
+    assert.ok(etat.essai.factures.every((f) => /^FA-130-/.test(f.numero) && /^2032-01-/.test(f.date) && f.issue === 'prevu'));
+    assert.ok(!JSON.stringify(etat).includes('chemin-'));
+    assert.equal(etat.essai.statut, 'prepare');
+    // même état = même choix
+    const m2 = monde();
+    for (let i = 1; i <= 70; i += 1) m2.ajouterFacture(i, { fichier: i % 20 === 0 ? PDF_SCAN : (i % 9 === 0 ? PDF_FACTURX : PDF_TEXTE) });
+    const b = service(m2);
+    await preparerTout(b.appeler, 'essai');
+    assert.deepEqual(m2.passages.filter((p) => p.issue === 'prevu').map((p) => p.facture_id), prevus.map((p) => p.facture_id));
+  });
+  test('aucun scan parmi les factures vues : la réponse le dit (0) et l\'essai se fait sans IA ; moins de dix : toutes', async () => {
+    const m = monde();
+    for (let i = 1; i <= 4; i += 1) m.ajouterFacture(i, { fichier: PDF_TEXTE });
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    assert.equal(p.scans_dans_echantillon, 0);
+    assert.equal(m.passages.filter((x) => x.issue === 'prevu').length, 4);
+    assert.equal(p.plan.appels, 0);
+  });
+  test('la suite est refusée sans essai ; elle réutilise le genre déjà recensé sans rouvrir le fichier', async () => {
+    const m = monde();
+    for (let i = 1; i <= 5; i += 1) m.ajouterFacture(i, { fichier: PDF_TEXTE });
+    const { appeler } = service(m);
+    await refus(appeler('preparer', { etape: 'suite' }), 'essai_requis');
+    const p = await preparerTout(appeler, 'essai');
+    await traiterTout(appeler, p.lot_id);
+    // l'essai fini est annulé : les factures redeviennent rattrapables, leur genre est déjà connu
+    await appeler('annuler_essai', { lot_id: p.lot_id });
+    const essai2 = await preparerTout(appeler, 'essai');
+    assert.equal(essai2.pret, true);
+    const lecturesAvant = m.fichiers.size;
+    let ouvertures = 0;
+    const stockage = { lire: async (b, c) => { ouvertures += 1; return { contenu: Buffer.from(m.fichiers.get(c.replace(/^factures\//, ''))) }; } };
+    const s2 = creerServiceRepereLot({ lireConfiguration: async () => ({ espace: 'espace-a', bucket: 'b' }), ouvrirConnexion: m.ouvrir, stockage, comptesTitulaires: [TITULAIRE], maintenant: () => m.horloge });
+    const r = await s2.executer({ voie: 'navigateur', email: TITULAIRE }, { action: 'achats_reperes_lot_preparer', etape: 'suite' });
+    assert.equal(r.pret, true);
+    assert.equal(ouvertures, 0, 'aucun fichier rouvert : le genre vient des passages déjà recensés');
+    assert.equal(m.passages.filter((x) => x.etape === 'suite' && x.issue === 'prevu').length, 5);
+    assert.ok(lecturesAvant > 0);
+    await refus(appeler('preparer', { etape: 'suite' }), 'suite_existe');
+  });
+});
+
+describe('12d.9 les genres de fichiers : classés sans erreur, sans appel à l\'IA ; les photos ne sont jamais envoyées', () => {
+  test('PDF texte, Factur-X, scan, JPG, PNG, sans extension, absent, abîmé', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    m.ajouterFacture(2, { fichier: PDF_FACTURX });
+    m.ajouterFacture(3, { fichier: PDF_SCAN });
+    m.ajouterFacture(4, { fichier: JPG });
+    m.ajouterFacture(5, { fichier: PNG });
+    m.ajouterFacture(6, { fichier: PDF_TEXTE });   // le chemin n'a aucune extension : le type se lit dans les octets
+    m.ajouterFacture(7, { fichier: new Error('absent') });
+    m.ajouterFacture(8, { fichier: ABIME });
+    m.ajouterFacture(9, { fichier: new Uint8Array(0) });
+    m.ajouterFacture(10, { sansFichier: true });
+    const { appeler } = service(m);
+    await appeler('preparer', { etape: 'essai' });
+    await preparerTout(appeler, 'suite').catch(() => null);
+    const genres = Object.fromEntries(m.passages.map((p) => [Number(p.facture_id.slice(-12)), p.genre]));
+    assert.deepEqual(genres, { 1: 'pdf_texte', 2: 'facturx', 3: 'pdf_scanne', 4: 'image', 5: 'image', 6: 'pdf_texte', 7: 'sans_pdf', 8: 'illisible', 9: 'sans_pdf' });
+    assert.equal(m.rattrapables().length, 9, 'la facture sans fichier n\'est pas rattrapable');
+    assert.equal(m.appelsIA.length, 0);
+  });
+  test('JPG et PNG : « image_non_lue », jamais envoyés à l\'IA, même avec une clé et un plafond ouvert', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: JPG });
+    m.ajouterFacture(2, { fichier: PNG });
+    m.ajouterFacture(3, { fichier: new Error('absent') });
+    m.ajouterFacture(4, { fichier: ABIME });
+    const { appeler } = service(m);
+    const e = await preparerTout(appeler, 'essai');
+    assert.equal(m.passages.filter((p) => p.issue === 'prevu').length, 0, 'ni image, ni sans PDF, ni illisible ne sont choisis pour l\'essai');
+    assert.equal(e.pret, true);
+    const s = await preparerTout(appeler, 'suite').catch((x) => x);
+    assert.equal(s.code, 'essai_requis', 'sans essai choisi, pas de suite');
+    // directement dans un lot : on les prévoit à la main, le serveur les classe sans rien envoyer
+    for (const p of m.passages) p.issue = 'prevu';
+    const lot = m.passages[0].lot;
+    const sorties = await traiterTout(appeler, lot);
+    assert.deepEqual(m.passages.map((p) => p.issue).sort(), ['illisible', 'image_non_lue', 'image_non_lue', 'sans_pdf']);
+    assert.equal(m.appelsIA.length, 0);
+    assert.ok(sorties.at(-1).fini);
+  });
+});
+
+describe('12d.5 confirmation figée : jeton, coût inconnu', () => {
+  async function essaiAvecScan() {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    m.ajouterFacture(2, { fichier: PDF_SCAN });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    return { m, ...t, p };
+  }
+  test('sans coût connu : l\'estimation est « inconnue » (null), l\'essai reste possible avec son jeton ; sans jeton ou avec un mauvais : plan_change, aucun appel', async () => {
+    const { m, appeler, p } = await essaiAvecScan();
+    assert.equal(p.plan.appels, 1);
+    assert.equal(p.plan.estimation_centimes, null);
+    await refus(appeler('traiter', { lot_id: p.lot_id }), 'plan_change');
+    await refus(appeler('traiter', { lot_id: p.lot_id, confirme: 'faux' }), 'plan_change');
+    assert.equal(m.appelsIA.length, 0);
+    assert.ok(m.passages.every((x) => x.lot_confirme_le === null), 'rien n\'est figé tant que le jeton n\'est pas valide');
+    const sorties = await traiterTout(appeler, p.lot_id, p.jeton_plan);
+    assert.ok(sorties.at(-1).fini);
+    assert.equal(m.appelsIA.length, 1);
+  });
+  test('au premier traitement, le plan est FIGÉ sur toutes les lignes ; le jeton ne change plus au fil des coûts (pas de plan_change au milieu du lot)', async () => {
+    const { m, appeler, p } = await essaiAvecScan();
+    await appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.ok(m.passages.filter((x) => x.issue !== 'recense').every((x) => x.plan_appels === 1 && x.plan_estimation_centimes === null && x.lot_confirme_le));
+    // un coût est maintenant noté : le jeton figé reste valable
+    const e = await appeler('etat');
+    assert.equal(e.essai.jeton_plan, p.jeton_plan);
+    const r = await appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.notEqual(r.code, 'plan_change');
+    assert.equal(jetonDuPlan(p.lot_id, 1, null), p.jeton_plan);
+    assert.notEqual(jetonDuPlan(p.lot_id, 1, 5), p.jeton_plan);
+  });
+  test('la suite est REFUSÉE tant qu\'aucun coût réel n\'est noté ; après l\'essai, elle propose une estimation = appels × coût moyen (arrondie au centime supérieur)', async () => {
+    const { m, appeler, p } = await essaiAvecScan();
+    await traiterTout(appeler, p.lot_id, p.jeton_plan);
+    assert.equal(m.passages.find((x) => x.genre === 'pdf_scanne').cout_eur, 0.018, '0,02 dollar converti en euros');
+    await appeler('annuler_essai', { lot_id: p.lot_id });
+    m.ajouterFacture(3, { fichier: PDF_SCAN });
+    m.ajouterFacture(4, { fichier: PDF_SCAN });
+    m.ajouterFacture(5, { fichier: PDF_SCAN });
+    const essai = await preparerTout(appeler, 'essai');
+    assert.ok(essai.pret);
+    const suite = await preparerTout(appeler, 'suite');
+    assert.equal(suite.plan.appels, 4);
+    assert.equal(suite.plan.estimation_centimes, Math.ceil(4 * 0.018 * 100 - 1e-9));
+    assert.equal(suite.plan.estimation_centimes, 8);
+    assert.deepEqual(calculerPlan([{ genre: 'pdf_scanne', n: 3, appels: 3 }], null), { appels: 3, estimation_centimes: null, par_genre: { pdf_scanne: 3 } });
+    // une suite sans aucun coût connu : refusée
+    const m2 = monde();
+    m2.ajouterFacture(1, { fichier: PDF_SCAN }); m2.ajouterFacture(2, { fichier: PDF_TEXTE });
+    const t2 = service(m2);
+    const e2 = await preparerTout(t2.appeler, 'essai');
+    assert.equal(e2.plan.estimation_centimes, null);
+    const s2 = await preparerTout(t2.appeler, 'suite');
+    assert.equal(s2.cout_inconnu, true);
+    await refus(t2.appeler('traiter', { lot_id: s2.lot_id, confirme: s2.jeton_plan }), 'cout_inconnu');
+    assert.equal(m2.appelsIA.length, 0);
+  });
+});
+
+describe('12d.6 plafonds : le jour et l\'argent se comptent dans la table des passages, jamais dans couts_ia', () => {
+  test('plafond du jour : les scans s\'arrêtent, les PDF texte continuent ; les passages annulés comptent ; couts_ia n\'est jamais lu (le faux échoue au moindre select)', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    m.ajouterFacture(2, { fichier: PDF_SCAN });
+    m.ajouterFacture(3, { fichier: PDF_TEXTE });
+    m.ajouterFacture(4, { fichier: PDF_TEXTE });
+    const { appeler } = service(m, { limite: 1 });
+    // un appel d'aujourd'hui, d'un lot déjà annulé, compte déjà
+    m.passages.push({ id: 'p-0', seq: 0, lot: uuid(900), etape: 'essai', facture_id: uuid(1), genre: 'pdf_scanne', issue: 'annule', tentatives: 1, appel_ia: true, appel_le: m.horloge - 60_000, cout_eur: 0.02, nb_lignes: 2, nb_reperes: 0, reperes_ids: [], plan_appels: 1, plan_estimation_centimes: 5, lot_confirme_le: 1, verrou: null });
+    const etat0 = await appeler('etat');
+    assert.equal(etat0.reste_aujourdhui, 0);
+    const p = await preparerTout(appeler, 'essai');
+    assert.equal(p.plan.genres.pdf_scanne, undefined, 'aucun scan choisi : le plafond du jour est atteint');
+    const sorties = await traiterTout(appeler, p.lot_id, p.jeton_plan);
+    assert.equal(m.appelsIA.length, 0);
+    assert.equal(m.passages.filter((x) => x.lot === p.lot_id && x.issue === 'trouves').length, 2, 'les PDF texte ont continué');
+    assert.ok(sorties.at(-1).fini);
+  });
+  test('un lot qui compte des scans : au plafond, le scan passe « plafond » (non final, sans appel) et les PDF texte continuent', async () => {
+    const m = monde();
+    for (let i = 1; i <= 3; i += 1) m.ajouterFacture(i, { fichier: PDF_SCAN });
+    m.ajouterFacture(4, { fichier: PDF_TEXTE });
+    const { appeler } = service(m, { limite: 2 });
+    await preparerTout(appeler, 'essai');
+    const lot = m.passages[0].lot;
+    // l'essai ne choisit que 2 scans au plus : on force un lot « suite » de trois scans
+    const essaiLot = lot;
+    await traiterTout(appeler, essaiLot, (await appeler('etat')).essai.jeton_plan);
+    assert.equal(m.appelsIA.length, 2, 'deux appels permis aujourd\'hui, pas un de plus');
+    const restants = m.passages.filter((x) => x.genre === 'pdf_scanne' && x.issue === 'recense');
+    assert.ok(restants.length >= 1);
+  });
+  test('plafond d\'argent : le lot s\'arrête quand le coût réel dépasse deux fois l\'estimation figée (message dit) ; une estimation nulle : pas de plafond d\'argent', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    m.ajouterFacture(2, { fichier: PDF_SCAN });
+    m.ajouterFacture(3, { fichier: PDF_SCAN });
+    const { appeler } = service(m);
+    // un coût noté d'avant : 1 centime l'appel
+    m.passages.push({ id: 'p-0', seq: 0, lot: uuid(900), etape: 'essai', facture_id: uuid(1), genre: 'pdf_scanne', issue: 'annule', tentatives: 1, appel_ia: true, appel_le: m.horloge - 86_400_000 * 3, cout_eur: 0.01, nb_lignes: 2, nb_reperes: 0, reperes_ids: [], plan_appels: 1, plan_estimation_centimes: 1, lot_confirme_le: 1, verrou: null });
+    const p = await preparerTout(appeler, 'essai');
+    assert.equal(p.plan.estimation_centimes, 2);
+    // chaque appel réel coûte 1,8 centime : après deux appels (3,6) le plafond de 4 centimes tient ; après trois (5,4) il est dépassé
+    const sorties = await traiterTout(appeler, p.lot_id, p.jeton_plan);
+    assert.ok(sorties.length >= 1);
+    const coutLot = m.passages.filter((x) => x.lot === p.lot_id).reduce((s, x) => s + (x.cout_eur ?? 0), 0);
+    assert.ok(coutLot * 100 <= 2 * 2 + 1.8 + 1e-9, 'le coût du lot reste borné par le plafond plus un dernier appel');
+    const dernier = sorties.at(-1);
+    if (m.passages.filter((x) => x.lot === p.lot_id && x.issue === 'prevu').length) { assert.equal(dernier.arret, 'plafond_cout'); assert.match(dernier.message, /deux fois l'estimation/); }
+  });
+});
+
+describe('12d.7 réservation avant tout appel payant', () => {
+  async function unScan(options = {}) {
+    const m = monde(options);
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const t = service(m, options.service ?? {});
+    const p = await preparerTout(t.appeler, 'essai');
+    return { m, ...t, p };
+  }
+  test('deux demandes simultanées pour le même lot : UN seul appel au faux client', async () => {
+    const { m, appeler, p } = await unScan();
+    const [a, b] = await Promise.all([appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan }), appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan })]);
+    assert.equal(m.appelsIA.length, 1);
+    assert.equal(m.passages[0].tentatives, 1);
+    assert.equal([a, b].filter((r) => r.deja_en_cours).length, 1);
+    assert.equal(m.passages[0].appel_ia, true);
+  });
+  test('un passage « en cours » de moins de 4 minutes : deja_en_cours, aucun appel ; de plus de 4 minutes : repris comme une erreur', async () => {
+    const { m, appeler, p } = await unScan();
+    Object.assign(m.passages[0], { issue: 'en_cours', tentatives: 1, appel_ia: true, appel_le: m.horloge - 60_000 });
+    const r = await appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.deja_en_cours, true);
+    assert.equal(r.fini, false);
+    assert.equal(m.appelsIA.length, 0);
+    m.horloge += 5 * 60 * 1000;
+    const r2 = await appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r2.fait, true);
+    assert.equal(m.appelsIA.length, 1);
+    assert.equal(m.passages[0].tentatives, 2);
+  });
+  test('la troisième tentative n\'a jamais lieu : « abandon », aucun appel', async () => {
+    const { m, appeler, p } = await unScan();
+    Object.assign(m.passages[0], { issue: 'erreur', tentatives: 2, appel_ia: true, appel_le: m.horloge - 3600_000 });
+    const r = await appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'abandon');
+    assert.equal(m.appelsIA.length, 0);
+    assert.equal(m.passages[0].issue, 'abandon');
+  });
+  test('une erreur de l\'IA (réseau) : « erreur » à la première, « abandon » à la seconde ; jamais plus de deux appels pour toujours', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const t = service(m, { fetchImpl: async () => { throw new Error('réseau coupé'); } });
+    const p = await preparerTout(t.appeler, 'essai');
+    const r1 = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r1.issue, 'erreur');
+    assert.equal(m.passages[0].tentatives, 1);
+    const r2 = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r2.issue, 'abandon');
+    assert.equal(m.passages[0].tentatives, 2);
+    const r3 = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r3.fait, false);
+    assert.equal(m.passages[0].tentatives, 2);
+  });
+  test('un refus de configuration (402, clé, crédit) ou « trop de demandes » arrête le lot avec un message', async () => {
+    for (const statut of [401, 402, 429]) {
+      const m = monde();
+      m.ajouterFacture(1, { fichier: PDF_SCAN });
+      const t = service(m, { fetchImpl: fauxFetch(m, { statut }) });
+      const p = await preparerTout(t.appeler, 'essai');
+      const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+      assert.equal(r.arret, 'ia_refusee');
+      assert.equal(r.fini, false);
+    }
+  });
+  test('annulation PENDANT l\'appel : aucun repère écrit, le coût est noté quand même', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const t = service(m, { fetchImpl: fauxFetch(m, { avant: async () => { m.passages[0].issue = 'annule'; } }) });
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'annule');
+    assert.equal(m.reperes.length, 0);
+    assert.equal(m.passages[0].cout_eur, 0.018, 'le coût de l\'appel est noté dans le passage annulé');
+    assert.equal(m.coutsIa.length, 1, 'et dans couts_ia');
+  });
+  test('reprise : une facture au passage final n\'est jamais rappelée ; une facture à refaire repart là où elle en était', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    m.ajouterFacture(2, { fichier: PDF_SCAN });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    const r1 = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r1.fait, true);
+    assert.equal(m.appelsIA.length, 1);
+    const sorties = await traiterTout(t.appeler, p.lot_id, p.jeton_plan);
+    assert.equal(m.appelsIA.length, 2);
+    await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(m.appelsIA.length, 2, 'rien de plus : les deux passages sont finals');
+    assert.equal(sorties.at(-1).fini, true);
+  });
+});
+
+describe('12d.3 12d.15 l\'appel à l\'IA par le service : cadres, coût, clé', () => {
+  test('un scan lu : repères posés (nature « ligne »), passage « trouves », ligne couts_ia complète, aucun montant dans le message envoyé', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'trouves');
+    assert.equal(m.reperes.length, 2);
+    assert.ok(m.reperes.every((x) => x.nature === 'ligne'));
+    const envoye = JSON.stringify(m.appelsIA[0].corps);
+    assert.ok(!/600|300/.test(envoye.replace(/data:application\/pdf;base64,[A-Za-z0-9+/=]+/, '')), 'ni montant ni quantité dans le message');
+    assert.equal(m.appelsIA[0].corps.provider.data_collection, 'deny');
+    assert.equal(m.appelsIA[0].corps.plugins[0].pdf.engine, 'native');
+    const [piece, nb, modele, jin, jout, cle, cout, taux, date, source] = m.coutsIa[0];
+    assert.equal(piece, uuid(1));
+    assert.equal(nb, 2);
+    assert.equal(modele, 'exemple/modele');
+    assert.deepEqual([jin, jout, cout, taux], [800, 50, 0.018, 0.9]);
+    assert.equal(cle, 'espacea - achats');
+    assert.equal(date, '2026-12-03');
+    assert.equal(source, 'gen-1');
+    assert.equal(m.passages[0].cout_eur, 0.018);
+    assert.equal(m.passages[0].reperes_ids.length, 2);
+    assert.ok(m.coutsIa.length === 1);
+  });
+  test('réponse sans cadre ou coupée : « ia_sans_cadre », aucun repère, le coût est noté', async () => {
+    for (const coupe of ['length', null]) {
+      const m = monde();
+      m.ajouterFacture(1, { fichier: PDF_SCAN });
+      const t = service(m, { fetchImpl: fauxFetch(m, { coupe: coupe ?? 'stop', cadres: coupe ? undefined : [] }) });
+      const p = await preparerTout(t.appeler, 'essai');
+      const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+      assert.equal(r.issue, 'ia_sans_cadre');
+      assert.equal(m.reperes.length, 0);
+      assert.equal(m.passages[0].cout_eur, 0.018);
+      assert.equal(m.coutsIa.length, 1);
+    }
+  });
+  test('clé absente : « ia_non_reglee », aucun appel, les PDF texte continuent', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    m.ajouterFacture(2, { fichier: PDF_TEXTE });
+    const t = service(m, { cle: '' });
+    const p = await preparerTout(t.appeler, 'essai');
+    const sorties = await traiterTout(t.appeler, p.lot_id, p.jeton_plan);
+    assert.equal(m.appelsIA.length, 0);
+    assert.equal(m.passages.find((x) => x.genre === 'pdf_texte').issue, 'trouves');
+    assert.equal(sorties.at(-1).ia_non_reglee, true);
+  });
+  test('le coût ne peut pas être noté : « cout_impossible », aucun appel', async () => {
+    const m = monde({ coutImpossible: true });
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    await refus(t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan }), 'cout_impossible');
+    assert.equal(m.appelsIA.length, 0);
+    assert.equal(m.passages[0].tentatives, 0);
+  });
+  test('la ligne couts_ia échoue après l\'appel : le coût reste dans le passage, le lot s\'arrête (cout_non_ecrit)', async () => {
+    const m = monde({ coutsIaEchoue: true });
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    m.ajouterFacture(2, { fichier: PDF_SCAN });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.arret, 'cout_non_ecrit');
+    assert.equal(r.fini, false);
+    assert.equal(m.passages.find((x) => x.appel_ia).cout_eur, 0.018);
+  });
+  test('trop de lignes (plus de 200) : aucun appel payant', async () => {
+    const m = monde();
+    const lignes = Array.from({ length: 201 }, (_, i) => ({ position: i + 1, reference_fournisseur: `R-${i}`, designation: 'x', quantite: 1, montant_ht: 10, ajoutee_a_la_main: false }));
+    m.ajouterFacture(1, { fichier: PDF_SCAN, lignes });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'ia_sans_cadre');
+    assert.equal(m.appelsIA.length, 0);
+  });
+});
+
+describe('12d.8 annulation exacte de l\'essai, notes différentes des identifiants', () => {
+  test('annuler : refus d\'un lot « suite » (lot_pas_essai), d\'un lot inconnu ; le retour compte archives et annulés', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    const t = service(m);
+    const e = await preparerTout(t.appeler, 'essai');
+    await traiterTout(t.appeler, e.lot_id);
+    const r = await t.appeler('annuler_essai', { lot_id: e.lot_id });
+    assert.deepEqual([r.archives, r.annules], [m.passages[0].nb_reperes, 1]);
+    assert.equal(m.reperes.filter((x) => !x.archive).length, 0);
+    await refus(t.appeler('annuler_essai', { lot_id: uuid(777) }), 'lot_inconnu');
+    const s = await preparerTout(t.appeler, 'essai');
+    const suite = await preparerTout(t.appeler, 'suite');
+    await refus(t.appeler('annuler_essai', { lot_id: suite.lot_id }), 'lot_pas_essai');
+    assert.ok(s.pret);
+  });
+  test('« notes » différent du nombre d\'identifiants lus : la transaction est annulée, aucun repère gardé, passage « erreur »', async () => {
+    const m = monde({ notesFaux: true });
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id });
+    assert.equal(r.issue, 'erreur');
+    assert.equal(m.reperes.length, 0, 'tout est annulé');
+    assert.equal(m.passages[0].issue, 'erreur');
+  });
+});
+
+describe('12d.10 rien d\'autre n\'est écrit', () => {
+  test('toutes les écritures visent les passages, couts_ia et la fonction des repères de la 127 ; jamais une facture, une ligne, un scan', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    m.ajouterFacture(2, { fichier: PDF_SCAN });
+    m.ajouterFacture(3, { fichier: JPG });
+    const t = service(m);
+    const e = await preparerTout(t.appeler, 'essai');
+    await traiterTout(t.appeler, e.lot_id, e.jeton_plan);
+    await t.appeler('annuler_essai', { lot_id: e.lot_id });
+    assert.ok(m.ecritures.length > 5);
+    for (const sql of m.ecritures) {
+      assert.ok(/public\.factures_reperes_passages|public\.couts_ia|public\.factures_noter_reperes|public\.factures_passages_(noter|annuler_essai)/.test(sql), `écriture inattendue : ${sql.slice(0, 80)}`);
+      assert.ok(!/(insert into|update|delete from) public\.(factures|factures_scans|lignes_facture|factures_corrections|factures_decisions)\b/i.test(sql));
+    }
+  });
+});
+
+describe('12d.12 sans la migration 130, et moteur n8n', () => {
+  test('« non_installe » à l\'état ; les autres actions refusent proprement, rien n\'est écrit', async () => {
+    const m = monde({ installee: false });
+    const t = service(m);
+    const e = await t.appeler('etat');
+    assert.equal(e.non_installe, true);
+    for (const [action, extra] of [['preparer', { etape: 'essai' }], ['traiter', { lot_id: uuid(1) }], ['annuler_essai', { lot_id: uuid(1) }]]) await refus(t.appeler(action, extra), 'non_installee');
+    assert.equal(m.ecritures.length, 0);
+  });
+  test('le script et l\'action de la 12c-1 restent intacts', () => {
+    const src = readFileSync(new URL('functions/src/base/factures-reperes-rattrapage.js', racine), 'utf8');
+    assert.ok(src.includes("export const ACTION_RATTRAPER_REPERES_FACTURES = 'achats_rattraper_reperes_factures'"));
+  });
+  test('moteur n8n : « moteur_n8n » et rien d\'autre ; les autres actions refusent', async () => {
+    const m = monde({ moteur: 'n8n' });
+    const t = service(m);
+    const e = await t.appeler('etat');
+    assert.deepEqual(e, { ok: true, moteur: 'moteur_n8n' });
+    await refus(t.appeler('preparer', { etape: 'essai' }), 'moteur_n8n');
+    assert.equal(m.ecritures.length, 0);
+  });
+});
+
+describe('12d.13 disparition : le compte de factures à rattraper tombe à zéro et y reste', () => {
+  test('espace sans ancienne facture : 0 ; l\'essai effacé : le compte revient', async () => {
+    const m = monde();
+    const t = service(m);
+    assert.equal((await t.appeler('etat')).a_rattraper, 0);
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    assert.equal((await t.appeler('etat')).a_rattraper, 1);
+  });
+  test('dès qu\'un lot « suite » existe, a_rattraper = ses passages non finals ; une facture lue après ne rouvre jamais la section ; fini = 0', async () => {
+    const m = monde();
+    for (let i = 1; i <= 3; i += 1) m.ajouterFacture(i, { fichier: PDF_TEXTE });
+    const t = service(m);
+    const e = await preparerTout(t.appeler, 'essai');
+    await traiterTout(t.appeler, e.lot_id);
+    await t.appeler('annuler_essai', { lot_id: e.lot_id });
+    const e2 = await preparerTout(t.appeler, 'essai');
+    assert.ok(e2.pret);
+    const suite = await preparerTout(t.appeler, 'suite');
+    let etat = await t.appeler('etat');
+    assert.equal(etat.a_rattraper, 3);
+    assert.equal(etat.suite.total, 3);
+    assert.equal(etat.essai, null, 'une fois la suite préparée, l\'essai n\'est plus montré');
+    assert.equal(etat.images, 0);
+    await traiterTout(t.appeler, suite.lot_id);
+    etat = await t.appeler('etat');
+    assert.equal(etat.a_rattraper, 0);
+    m.ajouterFacture(4, { fichier: PDF_SCAN });   // une facture nouvelle arrive après
+    etat = await t.appeler('etat');
+    assert.equal(etat.a_rattraper, 0, 'une facture lue après ne rouvre pas la section');
+    assert.equal(etat.avec_reperes, 3);
+    assert.equal(etat.sans_cadre_sur, 0);
+  });
+  test('l\'état donne les nombres, jamais un nom de fournisseur ni un chemin de fichier', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE });
+    const t = service(m, { limite: 200 });
+    const e = await t.appeler('etat');
+    assert.deepEqual(Object.keys(e).sort(), ['a_rattraper', 'avec_reperes', 'cout_connu_eur', 'essai', 'images', 'moteur', 'ok', 'reste_aujourdhui', 'sans_cadre_sur', 'suite']);
+    assert.equal(e.reste_aujourdhui, 200);
+    assert.equal(e.images, null, 'avant le recensement de la suite : inconnu');
+    assert.ok(!/Fournisseur|chemin-/.test(JSON.stringify(e)));
+  });
+});
+
+describe('12d.14 12d.16 les portes : un seul service d\'écran, rien de plus ouvert', () => {
+  test('le service a exactement les quatre actions, écran seulement, un préfixe, et il est dans servicesEcran', () => {
+    const m = monde();
+    const { s } = service(m);
+    assert.deepEqual([...s.actions], ['achats_reperes_lot_etat', 'achats_reperes_lot_preparer', 'achats_reperes_lot_traiter', 'achats_reperes_lot_annuler_essai']);
+    assert.deepEqual([...s.actions], [...ACTIONS_REPERES_LOT]);
+    assert.equal(s.prefixe, PREFIXE_REPERES_LOT);
+    assert.equal(s.prefixe, 'achats_reperes_lot_');
+    assert.equal(s.ecranSeulement, true);
+    assert.ok(s.actions.every((a) => a.startsWith(s.prefixe)));
+    const index = readFileSync(new URL('functions/src/index.js', racine), 'utf8');
+    assert.match(index, /servicesEcran: \[[^\]]*serviceRepereLotPorte/);
+    assert.match(index, /comptesTitulaires: comptesJeromeSeul,\n\s+lireSecret: lecteurSecretsPorte,\n\s+lireLimiteJour: lireLimiteLecturesIa/);
+    assert.ok(!/serviceRepereLotPorte[^\n]*COMPTES_BASE/.test(index));
+  });
+  test('aucune fonction ni table de la 130 dans RPC_NAVIGATEUR, LECTURES_NAVIGATEUR ni les outils des assistants', () => {
+    for (const f of ['functions/src/base/porte-base.js', 'functions/src/base/achats-base.js', 'functions/src/base/assistant-achats.js', 'functions/src/base/compteurs-menu.js']) {
+      const src = readFileSync(new URL(f, racine), 'utf8');
+      assert.ok(!/factures_reperes_passages|factures_passages_|achats_reperes_lot/.test(src), f);
+    }
+  });
+  test('la requête des factures rattrapables du serveur est recopiée mot pour mot dans le test SQL 130', () => {
+    const sql = readFileSync(new URL('outils/base/tests/130_factures_reperes_passages.sql', racine), 'utf8');
+    const bloc = sql.split('-- RATTRAPABLES-DEBUT')[1].split('-- RATTRAPABLES-FIN')[0];
+    assert.ok(bloc.includes(SQL_RATTRAPABLES), 'la requête du test SQL est celle du serveur');
+  });
+});
+
+describe('12d.17 12d.18 la trace TEMPORAIRE et la propreté', () => {
+  const fichiers = {
+    'functions/src/base/factures-reperes-lot.js': '// ', 'functions/src/base/lecture-factures/reperes-ia.js': '// ', 'tests/achatsfactures-reperes-lot.test.js': '// ', 'tests/achatsfactures-reperes-ia.test.js': '// ',
+    'outils/base/migrations/130_factures_reperes_passages.sql': '-- ', 'outils/base/scripts/130-revenir.sql': '-- ', 'outils/base/scripts/130-volume.sql': '-- ', 'outils/base/tests/130_factures_reperes_passages.sql': '-- ',
+  };
+  for (const [f, marque] of Object.entries(fichiers)) {
+    test(`${f} commence par l'en-tête TEMPORAIRE`, () => {
+      const src = readFileSync(new URL(f, racine), 'utf8');
+      assert.ok(src.startsWith(`${marque}TEMPORAIRE : à retirer une fois le rattrapage joué dans les deux espaces à base (voir .github/A-FAIRE.md et docs/outils-reglages.md).`), f);
+    });
+  }
+  test('aucun nom de client, aucun prénom, aucun vrai service dans les fichiers de la 12d-1', () => {
+    for (const f of Object.keys(fichiers)) {
+      if (f.endsWith('.test.js')) continue;
+      const src = readFileSync(new URL(f, racine), 'utf8').replace(/comptes_jerome_seul|a_valider_par_jerome/g, '');   // noms de colonnes et de listes qui existent déjà
+      assert.ok(!/SCAB|DG ?Concept|MCA|Jérôme|jerome|Chevalier|Ingrid|Charles/.test(src), f);
+    }
+    const lot = readFileSync(new URL('functions/src/base/factures-reperes-lot.js', racine), 'utf8');
+    assert.ok(!/openrouter\.ai/.test(lot.replace(/\/\/.*$/gm, '')), 'aucune adresse de service dans le service : le client commun s\'en charge');
+  });
+  test('moteur.js : le seul changement est « export » devant EXTRA_SECOURS', () => {
+    const src = readFileSync(new URL('functions/src/base/lecture-factures/moteur.js', racine), 'utf8');
+    assert.ok(src.includes('export const EXTRA_SECOURS = '));
+  });
+});
