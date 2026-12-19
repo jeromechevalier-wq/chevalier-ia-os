@@ -1,0 +1,172 @@
+{
+ "onze": {
+  "ajouter_facture_achat": {
+   "sha": "8498f3a51f86840413d2d2a0095922b72093d31bfc29c40360ee62e798d13e34",
+   "cles": [
+    "nom"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "c98959fa788707978c1596b34152f6e523427bb95e5dca8959f943b484d9e94b"
+  },
+  "refuser_facture_achat": {
+   "sha": "7a34d57cfd1817a5a7fc0b7e9c66af9fe7b787ed760e85693ec85b7a5ca59e0c",
+   "cles": [
+    "factureId",
+    "motif",
+    "motifType"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "d66ff72eb8cddb434009ba4309313df7c7925fe31b53121121aeef8c897c70e2"
+  },
+  "rejeter_facture_achat": {
+   "sha": "5ee55e64c50c2be1db0403a979c9eb1e58a43e8455397443b223d0b571741aad",
+   "cles": [
+    "factureId",
+    "motifType",
+    "phrase",
+    "originalId"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "3212c93864be8643fb37aecb5192ad813c43cabefd2c62bc5351c6d0ef6011b7"
+  },
+  "annuler_rejet_facture_achat": {
+   "sha": "7e0066aeaff73b536c8d08cfa7d197b0e2b86b146eb63fac8e5e7a4b23d940e1",
+   "cles": [
+    "factureId",
+    "phrase"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "13c646b95dbce3863f122a362daf92f7f7511136af2c6d904eb46094319a9862"
+  },
+  "marquer_test_facture_achat": {
+   "sha": "79fd9ebb92a25aad8adcad15d03aa0f22881e992b175c28d6add91b2e9b9092f",
+   "cles": [
+    "factureId"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "35d9b28287af6288760c2aac980a2b21b54c3b02c47f884e98439f56922a0255"
+  },
+  "demarquer_test_facture_achat": {
+   "sha": "b4d576d3300e7b4abbef76bfb9c74968073032065a77d85f4df7d531161bdab5",
+   "cles": [
+    "factureId"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "35d9b28287af6288760c2aac980a2b21b54c3b02c47f884e98439f56922a0255"
+  },
+  "mettre_a_negocier_facture_achat": {
+   "sha": "19c614ac133d570a89d7defb38c3f053293cb65a259686dbdd4971f2531bc2b0",
+   "cles": [
+    "ligneId",
+    "prixFacture"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "d6579924bf42dc217207174223f675fb00a7e99b3eec714521db5f9d137e41e8"
+  },
+  "accepter_prix_facture_achat": {
+   "sha": "6f803c2bd4861b5d406d46ab6bb1d46d2271140cc1867c292b0adeb95360ba00",
+   "cles": [
+    "ligneId",
+    "prixFacture"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "d6579924bf42dc217207174223f675fb00a7e99b3eec714521db5f9d137e41e8"
+  },
+  "corriger_ligne_facture_achat": {
+   "sha": "2ba227af5562c537888a719d86383386e658bd251d82e7c47192e2f69bc88f91",
+   "cles": [
+    "ligneId",
+    "champ",
+    "valeur",
+    "appliquerMemeCode"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "d7b03a351061da853981db465014b5cbb1365cd44f48dc0950745a41a062fbf2"
+  },
+  "ajouter_ligne_facture_achat": {
+   "sha": "75c73bb25c29e9aa8e2689bf1b040682ebd91fd0e808df5966e98e185f7d658e",
+   "cles": [
+    "factureId"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "35d9b28287af6288760c2aac980a2b21b54c3b02c47f884e98439f56922a0255"
+  },
+  "remettre_valeur_lue_facture_achat": {
+   "sha": "ce067859648fcadaa45dfc7873609b58bf5c2de5b79057dfea7ed437fb1158c1",
+   "cles": [
+    "factureId",
+    "ligneId",
+    "champ",
+    "lotId"
+   ],
+   "profils": [
+    "ecriture",
+    "complet"
+   ],
+   "schemaSha": "69893f557b7927d914f1b642886ecf735b049f1da49d8bdbaf7e0fb8821cbf34"
+  }
+ },
+ "quatre": {
+  "valider_facture_achat": {
+   "longueurAvant": 812,
+   "cles": [
+    "factureId",
+    "agenceId",
+    "chantierId",
+    "motif"
+   ]
+  },
+  "relier_facture_achat_chantier": {
+   "longueurAvant": 506,
+   "cles": [
+    "factureId",
+    "chantierId"
+   ]
+  },
+  "affecter_lignes_facture_achat": {
+   "longueurAvant": 2448,
+   "cles": [
+    "factureId",
+    "gestes"
+   ]
+  },
+  "corriger_facture_achat": {
+   "longueurAvant": 1446,
+   "cles": [
+    "factureId",
+    "champ",
+    "valeur"
+   ]
+  }
+ }
+}
