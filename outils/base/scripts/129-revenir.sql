@@ -95,19 +95,21 @@ select x.*,
 
 
 -- 4. Retrait des quatre types neufs (déclencheur du socle coupé puis remis)
-alter table public.crmsql_etiquettes disable trigger aa_socle_pas_de_suppression;
 do $$
-declare v_e text; v_avant text := coalesce(current_setting('app.espace_id', true), '');
+declare v_e text; v_n integer; v_avant text := coalesce(current_setting('app.espace_id', true), '');
 begin
+  execute 'alter table public.crmsql_etiquettes disable trigger aa_socle_pas_de_suppression';
   foreach v_e in array public.espaces_connus() loop
     perform set_config('app.espace_id', v_e, true);
     perform set_config('app.crmsql_porte', '1', true);
-    delete from public.crmsql_etiquettes where espace_id = v_e and code = any (array['client_particulier', 'client_entreprise', 'fournisseur', 'organisme']);
+    execute 'delete from public.crmsql_etiquettes where espace_id = $1 and code = any (array[''client_particulier'', ''client_entreprise'', ''fournisseur'', ''organisme''])' using v_e;
+    get diagnostics v_n = row_count;
     perform set_config('app.crmsql_porte', '', true);
+    raise notice '129-revenir, espace % : % type(s) retiré(s)', v_e, v_n;
   end loop;
+  execute 'alter table public.crmsql_etiquettes enable trigger aa_socle_pas_de_suppression';
   perform set_config('app.espace_id', v_avant, true);
 end $$;
-alter table public.crmsql_etiquettes enable trigger aa_socle_pas_de_suppression;
 
 -- 5. La liste fermée à six codes
 select public.poser_contrainte_liste('crmsql_etiquettes', 'crmsql_etiquettes_code_liste',

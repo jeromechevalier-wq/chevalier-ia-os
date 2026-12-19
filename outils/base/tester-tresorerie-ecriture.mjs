@@ -350,7 +350,19 @@ try {
       assert.deepEqual([l.personne_id !== null, l.organisation_id !== null], genre === 'personne' ? [true, false] : [false, true], code);
       const table = genre === 'personne' ? 'crmsql_personnes' : 'crmsql_organisations';
       assert.equal((await lire(`select count(*)::int as n from public.${table} where id = $1`, [l.personne_id ?? l.organisation_id]))[0].n, 1, `${code} : dans la table ${table}`);
+      // TD.16 (base jetable) : la fenêtre « Modifier une facture » rend le type de la ligne, lu par la vraie requête SQL_TYPES_DES_LIGNES.
+      const fen = await A('tresorerie_lire_fenetre', { echeance_id: r.echeance_id });
+      const ligne = fen.echeances.find((e) => e.ligne_id === r.id);
+      assert.ok(ligne, `${code} : la ligne est dans la fenêtre`);
+      assert.equal(ligne.type?.code, code, `${code} : type rendu par la fenêtre`);
+      assert.equal(ligne.type_raison, null);
     }
+    // Un fournisseur des Achats (pas une fiche du répertoire) est lu « fournisseur » ; une ligne de l'ancien modèle (société) dit « ancien_modele ».
+    const rf = await sortie({ genre: 'fournisseur', id: fournisseur });
+    const fenF = await A('tresorerie_lire_fenetre', { echeance_id: rf.echeance_id });
+    assert.equal(fenF.echeances.find((e) => e.ligne_id === rf.id)?.type?.code, 'fournisseur', 'fournisseur des Achats');
+    const ancien = fenF.echeances.find((e) => e.type_raison === 'ancien_modele');
+    if (ancien) assert.equal(ancien.type, null, 'ancien modèle : pas de type');
     await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche Genre', etiquette_id: ETIQ_ORGA }, montant: 100, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'demande_invalide');
     await adminFiche("do $$ begin perform set_config('app.crmsql_porte', '1', true); insert into public.crmsql_etiquettes (nom, couleur) values ('Libre D2c', '#3fbf7f'); end $$");
     const libre = (await lire("select id from public.crmsql_etiquettes where nom = 'Libre D2c' and espace_id = 'esp-a'"))[0].id;

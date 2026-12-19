@@ -102,8 +102,8 @@ const TEXTE_DANS = (nom) => `(not $2::boolean or (public.tresorerie_reprise_nom(
 const A_UNE_ETIQUETTE = (liens, colonne, fiche, code, id) => `exists (select 1 from public.${liens} l join public.crmsql_etiquettes e on e.espace_id = ${ESPACE} and e.id = l.etiquette_id`
   + ` where l.espace_id = ${ESPACE} and l.${colonne} = ${fiche}.id and l.actif and e.archive_le is null and (${code}::text is null or e.code = ${code}::text)${id ? ` and (${id}::uuid is null or e.id = ${id}::uuid)` : ''})`;
 
-/** Combien d'étiquettes protégées l'espace a-t-il ? (moins de 5 : espace neuf). */
-export const SQL_COMPTER_PROTEGEES = `select count(*)::int as n from public.crmsql_etiquettes e where e.espace_id = ${ESPACE} and e.code is not null`;
+/** Combien des cinq types l'espace a-t-il ? (les cinq CODES, pas « un code non nul » : moins de 5 = espace neuf). */
+export const SQL_COMPTER_PROTEGEES = `select count(*)::int as n from public.crmsql_etiquettes e where e.espace_id = ${ESPACE} and e.code = any (array[${Object.keys(GENRE_DU_TYPE).map((c) => `'${c}'`).join(', ')}])`;
 /** Pose les étiquettes protégées qui manquent (idempotente ; elle gère elle-même la marque du cadenas). Appelée seulement dans une transaction d'écriture. */
 export const SQL_POSER_PROTEGEES = `select public.${FONCTION_ETIQUETTES_PROTEGEES}() as n`;
 export const SQL_FOURNISSEURS_PRESENTS = 'select to_regclass(\'public.fournisseurs\') is not null as present';

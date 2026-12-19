@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
-  creerServiceTresorerie, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, SQL_ACCES, SQL_DOUBLONS_INSTALLES, SQL_SOCIETES, SQL_FENETRE_ECHEANCES, SQL_HISTORIQUE, SQL_RETIREES, SQL_DOUBLON, REFUS_BASE, entreesDeHistorique,
+  creerServiceTresorerie, ACTIONS_TRESORERIE, ACTIONS_LECTURE_TRESORERIE, SQL_ACCES, SQL_DOUBLONS_INSTALLES, SQL_SOCIETES, SQL_FENETRE_ECHEANCES, SQL_TYPES_DES_LIGNES, SQL_HISTORIQUE, SQL_RETIREES, SQL_DOUBLON, REFUS_BASE, entreesDeHistorique,
 } from '../functions/src/base/tresorerie-base.js';
 import { ECRITURES, ACTIONS_ECRITURE, centimesEnTexte } from '../functions/src/base/tresorerie-ecritures.js';
 import { ACTIONS_REPRISE, ACTIONS_REPRISE_ECRITURE } from '../functions/src/base/tresorerie-reprise-porte.js';
@@ -377,6 +377,26 @@ describe('T-PR4.9 les lectures des fenêtres', () => {
     assert.deepEqual(r.societes, [{ id: 's1', nom: 'Société A', sens: 'fournisseur', famille: 'cotisations', salaires: true }]);
     assert.deepEqual(base.journal.find((j) => j.sql === SQL_FENETRE_ECHEANCES).valeurs, [U1]);
     assert.ok(!/select\s+\*|\.\*/i.test(SQL_FENETRE_ECHEANCES) && SQL_FENETRE_ECHEANCES.includes('date_echeance::text') && SQL_FENETRE_ECHEANCES.includes('montant_signe::text'));
+  });
+  test('TD.16 fenêtre : le type de chaque ligne vient de UNE requête (lue avec les identifiants des lignes), l\'ancien modèle et « sans type » disent pourquoi', async () => {
+    const rows = ['l1', 'l2', 'l3', 'l1'].map((ligne, i) => ({ echeance_id: `e${i + 1}`, ligne_id: ligne, nom: `Fiche ${i + 1}`, sens: 'fournisseur', famille: 'normal', montant: '10.00', montant_signe: '-10.00', date_echeance: '2026-12-20', rang: 1, nb_parts: 1 }));
+    const types = [
+      { ligne_id: 'l1', ancien_modele: false, code: 'organisme', nom: 'Organisme', couleur: '#8a9bb4' },
+      { ligne_id: 'l2', ancien_modele: false, code: null, nom: null, couleur: null },
+      { ligne_id: 'l3', ancien_modele: true, code: null, nom: null, couleur: null },
+    ];
+    const base = fausseBase({ reponses: (sql) => (sql === SQL_SOCIETES ? { rows: [] } : sql === SQL_FENETRE_ECHEANCES ? { rows } : sql === SQL_TYPES_DES_LIGNES ? { rows: types } : null) });
+    const r = await service({ base }).s.executer(NAV(), { action: 'tresorerie_lire_fenetre', echeance_id: U1 });
+    const par = Object.fromEntries(r.echeances.map((e) => [e.echeance_id, [e.type?.code ?? null, e.type_raison]]));
+    assert.deepEqual(par, { e1: ['organisme', null], e2: [null, 'sans_type'], e3: [null, 'ancien_modele'], e4: ['organisme', null] });
+    const appels = base.journal.filter((j) => j.sql === SQL_TYPES_DES_LIGNES);
+    assert.equal(appels.length, 1, 'une seule lecture des types pour toute la fenêtre');
+    assert.deepEqual(appels[0].valeurs, [['l1', 'l2', 'l3']], 'les identifiants de lignes, sans doublon');
+    // La requête ne lit que les types protégés (code rempli), des liens ACTIFS, dans l'espace courant, et jamais « select * ».
+    assert.ok(/e\.code is not null/.test(SQL_TYPES_DES_LIGNES) && /\.actif/.test(SQL_TYPES_DES_LIGNES) && /espace_obligatoire\(\)/.test(SQL_TYPES_DES_LIGNES) && !/select\s+\*|\.\*/i.test(SQL_TYPES_DES_LIGNES));
+    const vide = fausseBase({ reponses: (sql) => (sql === SQL_SOCIETES ? { rows: [] } : sql === SQL_FENETRE_ECHEANCES ? { rows: [] } : null) });
+    await service({ base: vide }).s.executer(NAV(), { action: 'tresorerie_lire_fenetre', echeance_id: U1 });
+    assert.equal(vide.journal.filter((j) => j.sql === SQL_TYPES_DES_LIGNES).length, 0, 'aucune ligne : aucune lecture des types');
   });
   test('T-PR4.9 historique : seul le DERNIER changement non défait est défaisable (même règle que la base)', () => {
     const rows = [

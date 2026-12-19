@@ -138,6 +138,14 @@ select public.crmsql_poser_etiquettes_protegees();
 select pg_temp.direct('insert into public.crmsql_etiquettes (nom, couleur) values (''Fournisseur'', ''#3fbf7f'')');
 select pg_temp.doit_echouer((select t from fichier_129), 'nom_de_type_pris');
 rollback;
+-- Une ligne d'étiquette dont le code n'est dans aucune liste : la liste fermée resterait « non validée » ; la 129 doit s'arrêter au contrôle de fin (jamais acceptée en silence).
+begin;
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
+select public.crmsql_poser_etiquettes_protegees();
+select pg_temp.direct('alter table public.crmsql_etiquettes drop constraint crmsql_etiquettes_code_liste');
+select pg_temp.direct('insert into public.crmsql_etiquettes (nom, couleur, code) values (''Hors liste'', ''#3fbf7f'', ''hors_liste'')');
+select pg_temp.doit_echouer((select t from fichier_129), 'liste_non_validee');
+rollback;
 -- Les messages ne donnent que des nombres et l'espace : jamais un nom ni un identifiant de fiche.
 begin;
 select pg_temp.entrer('espace-a', 'personne-a@exemple.test');

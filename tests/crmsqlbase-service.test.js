@@ -250,6 +250,10 @@ describe('C2.4 espace neuf et lectures', () => {
 });
 
 describe('C2.7 les cinq types de fiche (D2c, migration 129)', () => {
+  test('TD.12 le compte des types protégés compte les CINQ codes (pas « un code non nul »)', () => {
+    for (const code of Object.keys(GENRE_DU_TYPE)) assert.ok(SQL_COMPTER_PROTEGEES.includes(`'${code}'`), code);
+    assert.ok(/e\.code = any \(array\[/.test(SQL_COMPTER_PROTEGEES) && !/is not null/.test(SQL_COMPTER_PROTEGEES));
+  });
   test('TD.12 les cinq codes, le genre déduit du type (une seule table), jamais « Autre » ni les anciennes étiquettes', () => {
     assert.deepEqual([...CODES_ETIQUETTES_PROTEGEES].sort(), ['client_entreprise', 'client_particulier', 'fournisseur', 'organisme', 'salarie']);
     assert.deepEqual(GENRE_DU_TYPE, { client_particulier: 'personne', salarie: 'personne', client_entreprise: 'organisation', fournisseur: 'organisation', organisme: 'organisation' });

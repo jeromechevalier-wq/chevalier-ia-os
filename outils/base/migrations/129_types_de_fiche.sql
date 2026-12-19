@@ -88,19 +88,25 @@ begin
 end $$;
 
 -- ------------------------------------------------------------------ 2. Retrait des cinq anciennes étiquettes (exception écrite à « jamais de suppression » : lignes de semis sans lien, contrôle 1)
-alter table public.crmsql_etiquettes disable trigger aa_socle_pas_de_suppression;
+-- Désactivation, suppression et réactivation du déclencheur dans UN SEUL bloc (modèle de 050-revenir) : si le delete échoue, rien ne reste coupé.
 do $$
-declare v_e text; v_avant text := coalesce(current_setting('app.espace_id', true), '');
+declare v_e text; v_n integer; v_avant text := coalesce(current_setting('app.espace_id', true), '');
 begin
+  execute 'alter table public.crmsql_etiquettes disable trigger aa_socle_pas_de_suppression';
   foreach v_e in array public.espaces_connus() loop
     perform set_config('app.espace_id', v_e, true);
     perform set_config('app.crmsql_porte', '1', true);
-    delete from public.crmsql_etiquettes where espace_id = v_e and code = any (array['client', 'prospect', 'tiers', 'cotisations', 'tva']);
+    execute 'delete from public.crmsql_etiquettes where espace_id = $1 and code = any (array[''client'', ''prospect'', ''tiers'', ''cotisations'', ''tva''])' using v_e;
+    get diagnostics v_n = row_count;
     perform set_config('app.crmsql_porte', '', true);
+    raise notice '129, espace % : % ancienne(s) étiquette(s) retirée(s)', v_e, v_n;
+    if v_n > 5 then
+      raise exception '129 : % lignes retirées dans l''espace % (cinq au plus attendues) : on arrête tout', v_n, v_e using errcode = 'P0001', detail = 'retrait_trop_large';
+    end if;
   end loop;
+  execute 'alter table public.crmsql_etiquettes enable trigger aa_socle_pas_de_suppression';
   perform set_config('app.espace_id', v_avant, true);
 end $$;
-alter table public.crmsql_etiquettes enable trigger aa_socle_pas_de_suppression;
 
 -- ------------------------------------------------------------------ 3. La liste fermée des codes : les cinq types (le retrait des anciennes lignes vient AVANT)
 select public.poser_contrainte_liste('crmsql_etiquettes', 'crmsql_etiquettes_code_liste',
@@ -317,6 +323,10 @@ begin
   if (select count(*) from pg_trigger t where t.tgname = 'ac_crmsql_type_genre' and t.tgenabled = 'O') <> 2
      or to_regclass('public.crmsql_personnes_etiquettes_un_actif') is null or to_regclass('public.crmsql_organisations_etiquettes_un_actif') is null then
     raise exception '129 : le déclencheur de cohérence type / genre ou les index d''unicité manquent : tout est annulé';
+  end if;
+  -- La liste fermée des codes doit être VALIDÉE (jamais « not valid » en silence : une ligne hors liste existerait).
+  if not exists (select 1 from pg_constraint k where k.conrelid = 'public.crmsql_etiquettes'::regclass and k.conname = 'crmsql_etiquettes_code_liste' and k.convalidated) then
+    raise exception '129 : la liste fermée des codes d''étiquette n''est pas validée (des lignes hors liste existent) : tout est annulé' using errcode = 'P0001', detail = 'liste_non_validee';
   end if;
 end $$;
 
