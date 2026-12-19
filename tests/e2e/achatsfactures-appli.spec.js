@@ -1755,12 +1755,17 @@ test('C2.11 « + Article » d’une facture : le menu des unités (planche compr
   await expect(menu).toHaveJSProperty('tagName', 'SELECT');
   await expect(menu).toHaveValue('');
   await expect(menu.locator('option:checked')).toHaveText('Choisis une unité');
-  expect(await menu.locator('option:not([disabled])').evaluateAll((os) => os.map((o) => o.value))).toEqual(LISTE_UNITES);
+  expect((await menu.locator('option:not([disabled])').evaluateAll((os) => os.map((o) => o.value))).sort()).toEqual([...LISTE_UNITES].sort()); // les mêmes codes, rangés par familles (UNITES)
+  expect(await menu.locator('optgroup').evaluateAll((gs) => gs.map((g) => g.label))).toEqual(['Poids', 'Longueur', 'Surface', 'Volume', 'Emballages et comptage', 'Temps']);
   await f.locator('[data-champ="nom-reference"]').fill('Planche de coffrage 27x200');
   await f.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(f.locator('[data-erreur="fenetre"]')).toHaveText('Choisis l’unité dans la liste.');
   expect(await appelsPorte(page)).toEqual([]);
   await f.screenshot({ path: `${DOSSIER_C2}C2-11-facture-nouvel-article-${info.project.name}.png`, animations: 'disabled' });
+  // U8 : la même liste dans « + Article » ; la liste native ouverte ne se photographie pas : le menu est déplié (size) le temps de la capture.
+  await menu.evaluate((m) => { m.size = m.options.length + m.querySelectorAll('optgroup').length; });
+  await f.screenshot({ path: `${DOSSIER_C2}U8-facture-liste-depliee-${info.project.name}.png`, animations: 'disabled' });
+  await menu.evaluate((m) => { m.size = 0; m.removeAttribute('size'); });
   await menu.selectOption('planche');
   await f.getByRole('button', { name: 'Enregistrer' }).click();
   await expect(fenetre(page)).toHaveCount(0);

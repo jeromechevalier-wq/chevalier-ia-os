@@ -3,7 +3,7 @@
 // « Unité de référence » (C3). Les règles (options, choix de départ, contrôle) sont PURES, dans unites.js ; ici, le rendu et le chargeur de la liste.
 // Repli (la liste n'a pas pu être lue) : le champ texte d'avant, avec une ligne d'info ; aucune fonction perdue, la base reste le juge.
 import { h } from '../../os/ui.js';
-import { MESSAGE_LISTE_UNITES_ILLISIBLE, optionsMenuUnite, unitesLues } from './unite-achat.js';
+import { MESSAGE_LISTE_UNITES_ILLISIBLE, groupesMenuUnite, unitesLues } from './unite-achat.js';
 
 /**
  * Chargeur de la liste des unités, créé UNE fois par ouverture d'écran (comme chargeurUnites de Devis 0.2) : un seul appel à la base, gardé en mémoire ;
@@ -47,9 +47,12 @@ export const chargeurUnitesBase = () => creerChargeurUnites(async () => {
  * `attributs` : id, dataset, aria-label… posés sur le <select>. La valeur du <select> est toujours un CODE de la base (ou '' : rien de choisi).
  */
 export function menuUniteAchat({ valeur = '', depart = '', unites = [], surChoix = null, attributs = {} } = {}) {
-  const { options, choisie } = optionsMenuUnite({ valeur, depart, unites });
+  const { groupes, placeholder, choisie } = groupesMenuUnite({ valeur, depart, unites });
+  const option = (o) => h('option', { value: o.valeur, disabled: o.grisee === true }, o.libelle);
+  // UNITES (19/12/2026) : des <optgroup> natifs (titres non choisissables) ; « Choisis une unité » reste tout en haut, hors de tout groupe.
   const select = h('select', { class: 'champ', ...attributs, onchange: (e) => surChoix?.(e.target.value) },
-    ...options.map((o) => h('option', { value: o.valeur, disabled: o.grisee === true }, o.libelle)));
+    ...(placeholder ? [option(placeholder)] : []),
+    ...groupes.map((g) => h('optgroup', { label: g.titre }, ...g.options.map(option))));
   select.value = choisie;
   return select;
 }
