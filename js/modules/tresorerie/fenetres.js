@@ -334,7 +334,7 @@ export function boutonAjouter({ donnees, surFait }) {
 
 /**
  * D2b (19/12/2026) : « Ajouter un décaissement » / « Ajouter un encaissement ». Trois choses seulement : le Bénéficiaire (ou le Payeur), le Montant, l'Échéance (obligatoire). La personne en face se
- * cherche dans la case (fournisseurs des Achats, fiches du répertoire) ou se crée sur place (« + Créer »). Le sens est celui du menu « + Ajouter ▾ ». Un seul appel à la porte
+ * cherche dans la case (fournisseurs des Achats, fiches du CRM SQL) ou se crée sur place (« + Créer »). Le sens est celui du menu « + Ajouter ▾ ». Un seul appel à la porte
  * la porte d’ajout du serveur (donnees.ajouterMouvement) : la base décide (signe, fiche archivée, doublon de nom, un seul « en face ») ; ici seulement la forme et les messages.
  * Plus de société, de numéro, de date de facture, d'avoir, de moyen, de délégation ni de « dépense qui revient » (décisions 62 à 64 du 19/12/2026).
  */

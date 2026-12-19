@@ -1,5 +1,5 @@
 // Module Trésorerie, D2b (19/12/2026) : la case « Bénéficiaire » (décaissement) ou « Payeur » (encaissement) de la fenêtre d'ajout. Une liste qui se cherche en tapant : les fournisseurs des Achats, puis
-// les fiches du répertoire (personnes et organisations, avec leurs pastilles d'étiquette), puis « + Créer « … » » qui ouvre, SOUS la case, un petit bloc (Nom, Type, Étiquette). Aucune écriture ici et
+// les fiches du CRM SQL (personnes et organisations, avec leurs pastilles d'étiquette), puis « + Créer « … » » qui ouvre, SOUS la case, un petit bloc (Nom, Type, Étiquette). Aucune écriture ici et
 // aucune règle métier : le choix (ou la création) est rendu à la fenêtre (`etat`), qui l'envoie par UNE porte (corpsAjout, logique-avec-qui.js). Les classes de la liste sont celles des autres cases
 // de l'application (css/os.css : suggestions, suggestion-groupe, suggestion-creer…) pour que tout se ressemble.
 import { h, icone, valeurManquante } from '../../os/ui.js';

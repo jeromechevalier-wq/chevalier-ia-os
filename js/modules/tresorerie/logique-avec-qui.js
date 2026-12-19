@@ -1,5 +1,5 @@
 // Module Trésorerie, D2b (19/12/2026) : la LOGIQUE PURE de la case « avec qui » (Bénéficiaire d'un décaissement, Payeur d'un encaissement) et du bloc « + Créer ». Aucun import de réseau, aucune horloge,
-// aucun écran : on y décide seulement comment ranger les réponses de la porte `choix_avec_qui` (fournisseurs des Achats, puis fiches du répertoire : personnes et organisations mélangées),
+// aucun écran : on y décide seulement comment ranger les réponses de la porte `choix_avec_qui` (fournisseurs des Achats, puis fiches du CRM SQL : personnes et organisations mélangées),
 // quand montrer « + Créer », quelle étiquette proposer, si « Enregistrer » est prêt et ce qu'on envoie. La règle métier (sens, une seule personne en face, montant, fiche archivée, doublon de
 // nom) est dans la base : ici on ne fait que présenter et contrôler la FORME de ce que la personne tape.
 import { cleNom } from './logique.js';
