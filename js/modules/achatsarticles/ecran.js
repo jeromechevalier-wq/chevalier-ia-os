@@ -132,7 +132,7 @@ export function departGarde(etat) {
     if (ancien) criteres.statuts = vueEtStatutsDAvant(etat.vue, criteres.statuts).statuts;
     const vues = VUES_ARTICLES.some((v) => v.id === etat.vue) || ancien ? { vue: VUE_TOUS, ...(typeof etat.perso === 'string' ? { perso: etat.perso } : {}) } : {};
     const deplis = etat.deplis && typeof etat.deplis === 'object' ? Object.fromEntries(Object.entries(etat.deplis).filter(([, v]) => typeof v === 'boolean').slice(0, 500)) : {};
-    return { ...vues, ...(Object.keys(deplis).length ? { deplis } : {}), criteres, tri: t, defilement: Number.isFinite(etat.defilement) ? etat.defilement : 0, selection: Array.isArray(etat.selection) ? etat.selection.filter((i) => typeof i === 'string' || typeof i === 'number').slice(0, 500) : [] };
+    return { ...vues, ...(Object.keys(deplis).length ? { deplis } : {}), criteres, tri: t, defilement: Number.isFinite(etat.defilement) ? etat.defilement : 0, ...(typeof etat.requeteDepart === 'string' ? { requeteDepart: etat.requeteDepart } : {}), selection: Array.isArray(etat.selection) ? etat.selection.filter((i) => typeof i === 'string' || typeof i === 'number').slice(0, 500) : [] };
   } catch { return null; }
 }
 
@@ -311,13 +311,15 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
   const bandeaux = new Set();
   /** A75 : le filtre et le tri de départ du « Poids € » ne se posent qu'UNE fois, au premier chargement réussi (jamais aux relectures ni après un choix de la personne). */
   let departPose = false;
+  /** AM3d : la requête du départ « Poids € » tel qu'il a été posé (gardée avec l'onglet) : tant que l'état est celui-là, l'adresse reste nue (le départ du logiciel n'est jamais écrit dans l'adresse). */
+  let requeteDepart = gardeDepart?.requeteDepart ?? null;
   /** Vrai dès que la personne touche à la recherche, aux filtres (en un clic, fenêtre, pastilles, « Tout effacer », « Tout afficher », Poids €) ou au tri :
    *  le départ « Poids € » ne se pose plus (un booléen, pas une comparaison d'objets : « Tout afficher » remet le même objet vide). */
   // Garde l'état de la liste dans son onglet (recherche, filtres, tri, défilement) ; la vue d'un seul article ou l'ouverture d'un groupe (adresses de passage) n'écrasent jamais l'état de la liste.
   const garderEtat = (avecDefilement = false) => {
     if (seul !== null || ouvrirGroupe !== null || !poste?.garder) return;
     if (avecDefilement) dernierDefilement = Math.max(0, Math.round(conteneur.scrollTop));
-    try { poste.garder({ vue: vueId, ...((prefs.active()?.id ?? persoAttendu) ? { perso: prefs.active()?.id ?? persoAttendu } : {}), criteres: JSON.parse(JSON.stringify(criteres)), tri: { critere: tri.critere, sens: tri.sens }, defilement: dernierDefilement, selection: [...selection], ...(deplis.size ? { deplis: Object.fromEntries(deplis) } : {}) }); } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
+    try { poste.garder({ vue: vueId, ...((prefs.active()?.id ?? persoAttendu) ? { perso: prefs.active()?.id ?? persoAttendu } : {}), criteres: JSON.parse(JSON.stringify(criteres)), tri: { critere: tri.critere, sens: tri.sens }, defilement: dernierDefilement, ...(requeteDepart !== null ? { requeteDepart } : {}), selection: [...selection], ...(deplis.size ? { deplis: Object.fromEntries(deplis) } : {}) }); } catch { /* l'état de l'onglet n'est pas gardé : la liste marche quand même */ }
   };
   // Mode « seul » (ouvert depuis la recherche globale) : un geste sur la recherche ou sur un filtre rend la liste entière (l'adresse redevient celle de la liste), sans remonter l'écran.
   const sortirDuSeul = () => { if (seul === null) return; seul = null; remplacerAdresse(ROUTE_LISTE); };
@@ -331,7 +333,8 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     if (!vivant || !utilisateurAChange || seul !== null || ouvrirGroupe !== null || chargement || erreur || !donnees) return;
     const s = segments();
     if (s.length !== 2 || s[0] !== 'achatsarticles' || s[1] !== 'liste') return; // jamais d'écriture par-dessus une autre page
-    remplacerAdresse(ROUTE_LISTE, { requete: requeteDeEtat(criteres, tri) });
+    const r = requeteDeEtat(criteres, tri);
+    remplacerAdresse(ROUTE_LISTE, { requete: r === requeteDepart ? '' : r });
   }
   function synchroniserAdresse() {
     if (adr.frappe) { adr.frappe = false; if (adr.minuterie !== null) clearTimeout(adr.minuterie); adr.minuterie = setTimeout(ecrireAdresse, 400); } else ecrireAdresse();
@@ -975,6 +978,7 @@ export function rendreEcran(conteneur, { lire: lireTout = lireDonnees, lireLePoi
     const depart = poidsDeDepart(comptesPoids(liste().map((x) => x.poids?.classe)));
     criteres = { ...criteres, poids: depart };
     tri = TRI_ARTICLES_ACHETE;
+    requeteDepart = requeteDeEtat(criteres, tri);
   }
 
   let numeroPoids = 0;
