@@ -43,6 +43,7 @@ import { creerServiceCompteursMenu } from './base/compteurs-menu.js';
 import { creerServicePageFacture } from './base/page-facture.js';
 import { creerServiceHistoriqueAchats } from './base/historique-achats.js';
 import { creerServiceRattrapageReperesFactures } from './base/factures-reperes-rattrapage.js';
+import { creerServiceRepereLot } from './base/factures-reperes-lot.js';
 import { creerServiceCourrierActions } from './base/courrier-actions.js';
 import { creerServiceTresorerie } from './base/tresorerie-base.js';
 import { creerServiceCopieTresorerie, ligneDeJournalCopie, MESSAGE_ALERTE_COPIE_ECHEC } from './base/tresorerie-copie.js';
@@ -374,6 +375,18 @@ const servicePrevisionnelPorte = creerServicePrevisionnel({
 // Réservé au CRM de Jérôme (pas de Cloud SQL ailleurs), comme basePorte (RESERVEES_JEROME, .github/A-FAIRE.md).
 // Limite des factures lues par l'IA par jour (base/lecture-limite.js) : 200, sauf champ `lectures_ia_par_jour` de reglages_maison/maison.
 const lireLimiteLecturesIa = async () => (await lireReglagesMaison()).lectures_ia_par_jour;
+
+// TEMPORAIRE (PR 12d-1, migration 130 ; à retirer une fois le rattrapage joué, voir .github/A-FAIRE.md) : le rattrapage EN LOT des repères (essai sur dix factures, puis la suite), écran seulement, TITULAIRE seul
+// (`comptes_jerome_seul`, jamais COMPTES_BASE). Un PDF texte se range par le code ; seul un PDF scanné appelle l'IA (clé `<ESPACE>_OPENROUTER_ACHATS`, plafond du jour de la lecture des factures).
+const serviceRepereLotPorte = creerServiceRepereLot({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  comptesTitulaires: comptesJeromeSeul,
+  lireSecret: lecteurSecretsPorte,
+  lireLimiteJour: lireLimiteLecturesIa,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: e?.evenement, action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),
+});
 // Plafond d'argent d'une passe de suggestions de l'IA (base/suggestions-articles.js) : 2 €, sauf champ `suggestions_ia_plafond_eur` de reglages_maison/maison.
 const lirePlafondSuggestions = async () => (await lireReglagesMaison()).suggestions_ia_plafond_eur;
 const serviceLecturePorte = creerServiceLecture({
@@ -535,7 +548,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceHistoriqueAchatsPorte, serviceRattrapageReperesFacturesPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceHistoriqueAchatsPorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

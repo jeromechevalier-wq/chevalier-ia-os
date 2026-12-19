@@ -132,6 +132,60 @@ export function optionsMenuUnite({ valeur = '', depart = '', unites = [] } = {})
   return { options, choisie };
 }
 
+// UNITES (19/12/2026, proposition B de Jérôme) : le menu range les unités par FAMILLES et écrit chaque unité avec son nom complet (« tonne (t) »). Cette table ne fait que
+// RANGER et NOMMER : la liste vient toujours de la base (liste_unites) ; un code que la table ne connaît pas va dans « Divers » (jamais ignoré), avec son mot court.
+export const TITRE_VALEUR_ACTUELLE = 'Valeur actuelle';
+export const TITRE_DIVERS = 'Divers';
+/** Les familles, dans l'ordre d'affichage ; l'ordre des codes de chaque famille est celui du menu. */
+export const FAMILLES_UNITES = Object.freeze([
+  { titre: 'Poids', codes: ['g', 'kg', 't'] },
+  { titre: 'Longueur', codes: ['mm', 'cm', 'm', 'ml', 'km'] },
+  { titre: 'Surface', codes: ['m2'] },
+  { titre: 'Volume', codes: ['m3', 'l', 'cl'] },
+  { titre: 'Emballages et comptage', codes: ['u', 'lot', 'kit', 'ens', 'paire', 'sac', 'paquet', 'carton', 'boite', 'palette', 'rouleau', 'seau', 'bidon', 'pot', 'tube', 'cartouche', 'plaque', 'planche', 'barre', 'botte', 'forfait'] },
+  { titre: 'Temps', codes: ['h', 'jour'] },
+]);
+/** Code → nom complet et abréviation, tel qu'on le lit dans la liste ouverte. */
+export const LIBELLES_COMPLETS_UNITES = Object.freeze({
+  g: 'gramme (g)', kg: 'kilogramme (kg)', t: 'tonne (t)',
+  mm: 'millimètre (mm)', cm: 'centimètre (cm)', m: 'mètre (m)', ml: 'mètre linéaire (ml)', km: 'kilomètre (km)',
+  m2: 'mètre carré (m²)', m3: 'mètre cube (m³)', l: 'litre (L)', cl: 'centilitre (cl)',
+  u: 'unité', lot: 'lot', kit: 'kit', ens: 'ensemble (ens)', paire: 'paire', sac: 'sac', paquet: 'paquet', carton: 'carton', boite: 'boîte', palette: 'palette', rouleau: 'rouleau',
+  seau: 'seau', bidon: 'bidon', pot: 'pot', tube: 'tube', cartouche: 'cartouche', plaque: 'plaque', planche: 'planche', barre: 'barre', botte: 'botte', forfait: 'forfait',
+  h: 'heure (h)', jour: 'jour',
+});
+
+/**
+ * Le menu rangé par familles. Mêmes règles de choix que `optionsMenuUnite` (valeur enregistrée, unité lue, jamais perdue), mais :
+ *   - la première option grisée « Choisis une unité » est à part (`placeholder`), hors de tout groupe ;
+ *   - une valeur enregistrée hors liste est dans un groupe « Valeur actuelle » en tête, choisie, avec son texte tel quel ;
+ *   - un code de la liste inconnu de la table va dans « Divers » en fin de liste, avec son mot court ; une famille sans code n'est pas rendue.
+ * Pour une « unité conseillée » (C), il suffira d'ajouter un groupe en tête de `groupes`.
+ * @returns {{ groupes: { titre: string, options: { valeur: string, libelle: string }[] }[], placeholder: { valeur: string, libelle: string, grisee: true }|null, choisie: string }}
+ */
+export function groupesMenuUnite({ valeur = '', depart = '', unites = [] } = {}) {
+  const liste = Array.isArray(unites) ? unites : [];
+  const dispo = new Set(liste);
+  const groupes = [];
+  const brute = String(valeur ?? '').trim();
+  let choisie = '';
+  if (brute) {
+    choisie = codeDansListe(brute, liste);
+    if (!choisie) { groupes.push({ titre: TITRE_VALEUR_ACTUELLE, options: [{ valeur: brute, libelle: brute }] }); choisie = brute; }
+  } else {
+    choisie = codeDansListe(depart, liste);
+  }
+  const rangees = new Set();
+  for (const f of FAMILLES_UNITES) {
+    const options = f.codes.filter((c) => dispo.has(c)).map((c) => { rangees.add(c); return { valeur: c, libelle: LIBELLES_COMPLETS_UNITES[c] ?? libelleUniteMenu(c) }; });
+    if (options.length) groupes.push({ titre: f.titre, options });
+  }
+  const divers = liste.filter((c) => !rangees.has(c)).map((c) => ({ valeur: c, libelle: libelleUniteMenu(c) }));
+  if (divers.length) groupes.push({ titre: TITRE_DIVERS, options: divers });
+  const placeholder = choisie ? null : { valeur: '', libelle: TEXTE_CHOISIS_UNE_UNITE, grisee: true };
+  return { groupes, placeholder, choisie };
+}
+
 /**
  * Contrôle de l'unité au moment d'enregistrer. `unites` = la liste lue (menu) ou `null` (repli : champ texte) ; `max` = longueur permise de l'écran.
  * Menu : vide ou hors liste → « Choisis l’unité dans la liste. ». Repli : vide → le texte d'avant ; trop long → refus ; le reste, la base en juge.

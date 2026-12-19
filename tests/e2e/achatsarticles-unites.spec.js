@@ -32,12 +32,27 @@ test('C2.8 le menu : la liste de la base (planche comprise), les mots de la tabl
   const menu = champUnite(page);
   await expect(menu).toHaveJSProperty('tagName', 'SELECT');
   await expect(menu).toHaveValue('sac');
+  await expect(menu.locator('option:checked')).toHaveText('sac');
   const options = await menu.locator('option').evaluateAll((os) => os.map((o) => [o.value, o.textContent]));
-  expect(options.map(([v]) => v)).toEqual(LISTE_UNITES);
+  // UNITES (19/12/2026) : les mêmes codes que la base (une fois chacun), rangés par familles, avec les noms complets.
+  const codes = options.map(([v]) => v).filter((v) => v !== '');
+  expect([...codes].sort()).toEqual([...LISTE_UNITES].sort());
+  expect(await menu.locator('optgroup').evaluateAll((gs) => gs.map((g) => g.label))).toEqual(['Poids', 'Longueur', 'Surface', 'Volume', 'Emballages et comptage', 'Temps']);
+  expect(codes.slice(0, 3)).toEqual(['g', 'kg', 't']);
   const mot = Object.fromEntries(options);
-  expect([mot.u, mot.m2, mot.ml, mot.l, mot.boite, mot.planche]).toEqual(['unité', 'm²', 'ml', 'L', 'boîte', 'planche']);
+  expect([mot.u, mot.m2, mot.ml, mot.l, mot.t, mot.kg, mot.boite, mot.planche]).toEqual(['unité', 'mètre carré (m²)', 'mètre linéaire (ml)', 'litre (L)', 'tonne (t)', 'kilogramme (kg)', 'boîte', 'planche']);
   expect(await page.evaluate(() => window.__lecturesUnites)).toBe(1);
   await capturer(page, info, 'C2-8-articles-menu-unites');
+  // U1 U2 : la liste native ouverte ne se photographie pas ; le menu est déplié (size) le temps de la capture.
+  await menu.evaluate((m) => { m.size = m.options.length + m.querySelectorAll('optgroup').length; });
+  await capturer(page, info, 'U1-groupe-liste-depliee');
+  await menu.evaluate((m) => { m.size = 0; m.removeAttribute('size'); });
+  // U7 : la recherche au clavier (taper le début du nom) atteint « tonne » ; la liste native garde son comportement.
+  await menu.focus();
+  await page.keyboard.type('tonne');
+  await expect(menu).toHaveValue('t');
+  await expect(menu.locator('option:checked')).toHaveText('tonne (t)');
+  await menu.selectOption('sac');
   await menu.selectOption('planche');
   await page.locator('[data-role="assoc-coef"]').nth(0).fill('1');
   await page.locator('[data-role="assoc-coef"]').nth(1).fill('1');
@@ -55,6 +70,9 @@ test('C2.9 unité lue hors liste : « Choisis une unité », « Enregistrer » g
   await expect(page.locator('.dialogue-association')).toContainText('Choisis l’unité dans la liste.');
   await expect(enregistrer(page)).toBeDisabled();
   await capturer(page, info, 'C2-9-unite-a-choisir');
+  await menu.evaluate((m) => { m.size = m.options.length + m.querySelectorAll('optgroup').length; });
+  await capturer(page, info, 'U5-U6-placeholder-liste-depliee');
+  await menu.evaluate((m) => { m.size = 0; m.removeAttribute('size'); });
   await menu.selectOption('m');
   await expect(page.locator('.dialogue-association')).not.toContainText('Choisis l’unité dans la liste.');
   await expect(page.locator('.dialogue-association')).toContainText('Unité : m.');
