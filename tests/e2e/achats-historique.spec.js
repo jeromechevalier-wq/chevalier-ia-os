@@ -175,11 +175,13 @@ test('H2-27b la porte n’est pas encore installée : le texte dit « pas encore
 });
 
 test('H2-25 le serveur dit un autre jour que le poste : la période « Aujourd’hui » est relue UNE fois avec le jour du serveur', async ({ page }) => {
-  await ouvrir(page, { journal: jeu().journal, jourServeur: '2026-12-19' });
+  // Le jour du serveur est toujours « demain » par rapport au poste (jamais une date écrite en dur : le test cassait à minuit).
+  const demain = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris' }).format(new Date(Date.now() + 36 * 3600 * 1000));
+  await ouvrir(page, { journal: jeu().journal, jourServeur: demain });
   await expect.poll(async () => (await lectures(page)).length).toBeGreaterThanOrEqual(2);
   const l = await lectures(page);
   expect(l.length).toBeLessThanOrEqual(2);
-  expect(l[1].du).toBe('2026-12-19');
+  expect(l[1].du).toBe(demain);
 });
 
 test('H2-12 150 changements : « Charger les changements plus anciens » ajoute la suite sans doublon ; à la fin « Tout est chargé pour cette période (150 changements). »', async ({ page }) => {
