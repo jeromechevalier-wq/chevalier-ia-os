@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import {
-  optionsMenuUnite, erreurUnite, codeDansListe, normaliserUnite, unitesLues, MESSAGE_CHOISIS_UNITE, MESSAGE_UNITE_INCONNUE, MESSAGE_LISTE_UNITES_ILLISIBLE, TEXTE_CHOISIS_UNE_UNITE,
+  optionsMenuUnite, groupesMenuUnite, FAMILLES_UNITES, LIBELLES_COMPLETS_UNITES, erreurUnite, codeDansListe, normaliserUnite, unitesLues, MESSAGE_CHOISIS_UNITE, MESSAGE_UNITE_INCONNUE, MESSAGE_LISTE_UNITES_ILLISIBLE, TEXTE_CHOISIS_UNE_UNITE,
 } from '../js/modules/achatscommun/unite-achat.js';
 import { creerChargeurUnites } from '../js/modules/achatscommun/menu-unite.js';
 import { champUniteCreation, uniteDeCreation } from '../js/modules/achatsarticles/association.js';
@@ -22,12 +22,67 @@ const LISTE = ['u', 'm', 'ml', 'm2', 'm3', 'cm', 'mm', 'km', 'kg', 'g', 't', 'l'
 const article = (id, unite) => ({ article: { id, unite, designation: `Article ${id}` } });
 
 describe('C2.8 le menu : la liste de la base, les mots de la table unique, le code envoyé', () => {
-  test('C2.8 options = la liste lue (planche comprise), dans son ordre ; mots « unité », « m² », « ml », « L », « boîte » ; la valeur reste le code', () => {
+  test('C2.8 optionsMenuUnite (vue à plat) = la liste lue (planche comprise), dans son ordre ; mots « unité », « m² », « ml », « L », « boîte » ; la valeur reste le code', () => {
     const { options, choisie } = optionsMenuUnite({ depart: 'm2', unites: LISTE });
     assert.deepEqual(options.map((o) => o.valeur), LISTE);
     assert.equal(choisie, 'm2');
     const mot = Object.fromEntries(options.map((o) => [o.valeur, o.libelle]));
     assert.deepEqual([mot.u, mot.m2, mot.m3, mot.ml, mot.m, mot.l, mot.boite, mot.planche, mot.sac], ['unité', 'm²', 'm³', 'ml', 'm', 'L', 'boîte', 'planche', 'sac']);
+  });
+  test('U1 U2 U3 la liste rangée par familles : 6 titres dans l’ordre, les 35 codes une fois chacun, noms complets', () => {
+    const { groupes, placeholder, choisie } = groupesMenuUnite({ unites: LISTE });
+    assert.deepEqual(groupes.map((g) => g.titre), ['Poids', 'Longueur', 'Surface', 'Volume', 'Emballages et comptage', 'Temps']);
+    assert.deepEqual(groupes[0].options.map((o) => o.libelle), ['gramme (g)', 'kilogramme (kg)', 'tonne (t)']);
+    assert.deepEqual(groupes[1].options.map((o) => o.valeur), ['mm', 'cm', 'm', 'ml', 'km']);
+    assert.equal(groupes[4].options[0].valeur, 'u', '« unité » est la première des emballages et du comptage');
+    const codes = groupes.flatMap((g) => g.options.map((o) => o.valeur));
+    assert.equal(LISTE.length, 35);
+    assert.deepEqual([...codes].sort(), [...LISTE].sort(), 'les 35 codes de la base, une fois chacun, aucun en trop');
+    assert.equal(new Set(codes).size, codes.length);
+    const mot = Object.fromEntries(groupes.flatMap((g) => g.options.map((o) => [o.valeur, o.libelle])));
+    assert.deepEqual([mot.t, mot.kg, mot.m2, mot.m3, mot.l, mot.ml, mot.boite, mot.planche, mot.u, mot.ens, mot.h], ['tonne (t)', 'kilogramme (kg)', 'mètre carré (m²)', 'mètre cube (m³)', 'litre (L)', 'mètre linéaire (ml)', 'boîte', 'planche', 'unité', 'ensemble (ens)', 'heure (h)']);
+    assert.deepEqual(placeholder, { valeur: '', libelle: TEXTE_CHOISIS_UNE_UNITE, grisee: true }, 'U6 : « Choisis une unité » grisée, hors groupe');
+    assert.equal(choisie, '');
+  });
+  test('U3 la table des familles : chaque code dans UNE famille, un nom complet pour chacun, aucun code renommé', () => {
+    const tous = FAMILLES_UNITES.flatMap((f) => f.codes);
+    assert.deepEqual([...tous].sort(), [...LISTE].sort());
+    assert.deepEqual(Object.keys(LIBELLES_COMPLETS_UNITES).sort(), [...LISTE].sort());
+  });
+  test('U1 un départ « PCE » choisit u (pas de « Choisis une unité ») ; une valeur choisie rend placeholder null', () => {
+    const r = groupesMenuUnite({ depart: 'PCE', unites: LISTE });
+    assert.equal(r.choisie, 'u');
+    assert.equal(r.placeholder, null);
+  });
+  test('U4 un code de la base inconnu de la table est rangé sous « Divers », en fin, avec son mot court', () => {
+    const r = groupesMenuUnite({ unites: [...LISTE, 'zorglub', 'ea2'] });
+    const dernier = r.groupes.at(-1);
+    assert.equal(dernier.titre, 'Divers');
+    assert.deepEqual(dernier.options, [{ valeur: 'zorglub', libelle: 'zorglub' }, { valeur: 'ea2', libelle: 'ea2' }]);
+    assert.equal(r.groupes.flatMap((g) => g.options).length, LISTE.length + 2);
+  });
+  test('U5 une valeur enregistrée hors liste (« MTR ») : groupe « Valeur actuelle » en tête, choisie, texte tel quel', () => {
+    const r = groupesMenuUnite({ valeur: 'MTR', unites: LISTE });
+    assert.deepEqual(r.groupes[0], { titre: 'Valeur actuelle', options: [{ valeur: 'MTR', libelle: 'MTR' }] });
+    assert.equal(r.choisie, 'MTR');
+    assert.equal(r.placeholder, null);
+    assert.equal(groupesMenuUnite({ valeur: 'Sacs', unites: LISTE }).groupes[0].titre, 'Poids', 'une valeur qui tombe dans la liste n’ajoute aucun groupe');
+  });
+  test('U1 famille vide : son titre n’est pas rendu ; liste réduite : seulement les familles présentes', () => {
+    const r = groupesMenuUnite({ unites: ['kg', 'h'] });
+    assert.deepEqual(r.groupes.map((g) => g.titre), ['Poids', 'Temps']);
+    assert.deepEqual(groupesMenuUnite({ unites: [] }).groupes, []);
+  });
+  test('U8 U9 les trois écrans passent par menuUniteAchat (aucune liste ni datalist propre) ; les mots courts ne changent pas', () => {
+    const volet = lire('js/modules/achatsfactures/volet.js');
+    const fiche = lire('js/modules/achatsarticles/fiche-article.js');
+    assert.match(volet, /menuUniteAchat\(\{ unites, attributs: attributsUnite \}\)/);
+    assert.match(fiche, /menuUniteAchat\(\{ valeur:/);
+    for (const f of ['js/modules/achatsfactures/volet.js', 'js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsarticles/ecran-association.js']) {
+      assert.doesNotMatch(lire(f), /datalist|<option|h\('option'|optionsMenuUnite|groupesMenuUnite/, f);
+    }
+    assert.match(lire('js/modules/achatscommun/menu-unite.js'), /h\('optgroup'/);
+    assert.deepEqual([libelleUniteMenu('t'), libelleUniteMenu('kg'), libelleUniteMenu('m2'), libelleUniteMenu('ml')], ['t', 'kg', 'm²', 'ml']);
   });
   test('C2.8 l’écran Articles n’a plus de champ texte ni de suggestions pour l’unité : le menu commun', () => {
     const e = lire('js/modules/achatsarticles/ecran-association.js');
@@ -109,7 +164,10 @@ describe('C2.14 une seule liste (la base), une seule table de mots', () => {
   test('C2.14 aucune liste d’unités d’achat écrite à la main dans js/ ni functions/src (seul Devis 0.1, js/modules/devis/, garde la sienne)', () => {
     // C3-2b : seule exception, le GENRE des mots (« Prix à la plaque », « Prix au sac ») de libellePrixAu dans unite-achat.js : ce n'est pas une liste d'unités proposées
     // (le menu vient toujours de la base) ; une unité absente de ces listes s'écrit « Prix par <mot> ».
-    const sansGenres = (p) => (p === 'js/modules/achatscommun/unite-achat.js' ? lire(p).replace(/const (FEMININS|MASCULINS) = new Set\([^)]*\);/g, '') : lire(p));
+    // UNITES (19/12/2026) : seconde exception, la table de PRÉSENTATION du menu (familles et noms complets) : elle range et nomme les codes de la base, elle ne les propose pas.
+    const sansGenres = (p) => (p === 'js/modules/achatscommun/unite-achat.js'
+      ? lire(p).replace(/const (FEMININS|MASCULINS) = new Set\([^)]*\);/g, '').replace(/export const FAMILLES_UNITES = [\s\S]*?\n\]\);/, '').replace(/export const LIBELLES_COMPLETS_UNITES = [\s\S]*?\n\}\);/, '')
+      : lire(p));
     const fautifs = [...fichiers('js'), ...fichiers('functions/src')].filter((p) => !p.startsWith('js/modules/devis/'))
       .filter((p) => /['"]plaque['"]/.test(sansGenres(p)) && /['"]cartouche['"]/.test(sansGenres(p)));
     assert.deepEqual(fautifs, []);
