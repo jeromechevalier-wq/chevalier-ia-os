@@ -4,6 +4,7 @@
 // les lignes sont REMPLACÉES (les anciennes archivées) par `relecture_remplacer_lignes`, qui refait les contrôles en base.
 // Sinon rien n'est supprimé ni modifié : un scan « relecture:facture » est AJOUTÉ, copie exacte du scan affiché (montants, fournisseur, expéditeur, fichier), son `extraction` complétée des seuls relevés.
 // La décision, l'agence et le chantier ne sont jamais écrits ; les lignes seulement dans le cas ci-dessus. La base refait ces contrôles (cadenas de factures_scans, 070).
+import { noterReperesFacture, reperesDeLaLecture } from './factures-reperes.js';
 import { ErreurPorte } from './porte-requetes.js';
 
 export const SOURCE_RELECTURE = 'relecture:facture';
@@ -154,7 +155,7 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
   if (!fichier?.contenu?.length) throw refus('fichier');
   const client = { completer: async () => { throw new Error('sans IA'); } };
   let lu = null;
-  try { lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele: 'aucun', modeleSecours: 'aucun', client, espace }); } catch { /* seule l'IA saurait lire */ }
+  try { lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele: 'aucun', modeleSecours: 'aucun', client, espace, positions: true }); } catch { /* seule l'IA saurait lire */ }
   if (!lu?.ok) throw refus('rien');
   const documents = [lu, ...(lu.autres ?? [])].filter((d) => d.scan.extraction.lecture === 'code');
   if (!documents.length) throw refus('rien');
@@ -191,6 +192,9 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
         throw e;
       }
     }
+    // PR 12c-1 : les repères du PDF relu (lignes, numéros de BL, chantier), dans la même transaction, en un appel ; lignes remplacées : tous les anciens repères sont archivés. Jamais bloquant.
+    const reperes = reperesDeLaLecture({ pages: lu.pages_positionnees, lignes: document.lignes, extraction: document.scan.extraction });
+    if (reperes.length) await noterReperesFacture(cx, factureId, reperes, { remplacer: Boolean(remplace) });   // rien de sûr à ranger : la base n'est pas interrogée
     const bons = Number(ecrit.bons);
     const plus = remplace ? { lignes_remplacees: remplace } : {};
     await cx.interroger(SQL_JOURNAL, [ecrit.id, qui, JSON.stringify({ scan: apres.scan.id }), JSON.stringify({ relecture_de: factureId, demandee_par_ou: 'ecran', bons, ...plus })]);

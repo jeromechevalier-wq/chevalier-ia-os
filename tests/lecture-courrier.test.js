@@ -198,7 +198,7 @@ describe('PR 7b : l\'interrupteur lecture_factures_moteur (7b.6)', () => {
     const lecteurs = [];
     const parcourir = (c) => { for (const e of readdirSync(c, { withFileTypes: true })) { const p = join(c, e.name); if (e.isDirectory()) parcourir(p); else if (e.name.endsWith('.js') && /lecture_factures_moteur|moteur_lecture_factures|reglages_lecture_factures/.test(readFileSync(p, 'utf8'))) lecteurs.push(p.slice(dossier.length + 1)); } };
     parcourir(dossier);
-    assert.deepEqual(lecteurs.sort(), ['base/achats-base.js', 'base/ajout-facture.js', 'base/porte-base.js'], 'son écriture, et un seul lecteur : l\'ajout direct');
+    assert.deepEqual(lecteurs.sort(), ['base/achats-base.js', 'base/ajout-facture.js', 'base/factures-reperes-rattrapage.js', 'base/porte-base.js'], 'son écriture, un lecteur : l\'ajout direct, et le rattrapage des repères (12c-1 : il lit l\'interrupteur seulement pour ne rien ranger chez une maison dont le moteur est n8n)');
     assert.ok(!/lecture_factures_moteur/.test(lire('functions/src/base/lecture-courrier.js').replace(/\/\/.*$/gm, '')), 'la lecture venue de Courrier ne dépend pas de l\'interrupteur (7b.7)');
   });
 });

@@ -1,0 +1,598 @@
+// Module Achats (factures), PR 12c-1 : les REPÈRES de la lecture des factures (où est écrite chaque ligne lue, chaque numéro de BL, la ligne du chantier), partie BASE ET SERVEUR (rien de visible).
+// Un vrai PDF fabriqué (tests/_factures-reperage-pdf.js), la vraie lecture avec positions, la vraie règle de recherche ; la base est simulée par des requêtes reconnues (la vraie base est jouée par
+// outils/base/tests/127_factures_reperes.sql). Données INVENTÉES, aucun réseau, aucune IA.
+// Numéros = ceux du brief 12c : 12c.1 écriture à la lecture, 12c.2 bl et chantier, 12c.3 un seul cadre, 12c.9 remplacement, 12c.10 droits et secret, 12c.12 sans migration, 12c.13 rattrapage,
+// 12c.14 inchangé, 12c.15 cas limites du PDF, 12c.18 moteur n8n, 12c.19 pas de faux cadre, 12c.21 refus.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { lirePdf, rangsDePage, PAGES_LECTURE_MAX } from '../functions/src/base/lecture-factures/pdf.js';
+import { rangeesAvecPositions } from '../functions/src/base/pdf-positions.js';
+import { rangeesAvecPositions as rangeesBalance } from '../functions/src/base/previsionnel-balance-pdf.js';
+import { repererFacture, lectureQuiColle } from '../functions/src/base/lecture-factures/reperes.js';
+import { lectureQuiColle as lectureQuiCollePage } from '../js/modules/achatsfactures/lignes-facture.js';
+import { lectureQuiColle as lectureQuiColleAssistant } from '../functions/src/base/assistant-achats.js';
+import { bonsDesLignes } from '../functions/src/base/lecture-factures/bons-livraison.js';
+import { noterReperesFacture, reperesDeLaLecture, facturesReperesInstalles, SQL_REPERES, REPERES_FACTURES_MAX } from '../functions/src/base/factures-reperes.js';
+import { creerServiceRattrapageReperesFactures, SQL_FACTURE_ET_SCAN, ACTION_RATTRAPER_REPERES_FACTURES, PREFIXE_RATTRAPAGE_REPERES } from '../functions/src/base/factures-reperes-rattrapage.js';
+import { relireFacture } from '../functions/src/base/relecture-facture.js';
+import { relireAFond } from '../functions/src/base/relecture-fond.js';
+import { creerServiceLecture } from '../functions/src/base/lecture-courrier.js';
+import { pdfDeRangees, ligne, texte, hautFraction } from './_factures-reperage-pdf.js';
+
+const FACTURE = '22222222-2222-4222-8222-222222222222';
+const ADMIN = 'administrateur@exemple.test';
+const racine = new URL('..', import.meta.url);
+
+/** Les lignes d'une facture A : deux lignes dans le bon 100201 (chantier CH-45), une dans le bon 100202 (chantier CH-77 écrit dans la même rangée que l'en-tête). */
+function factureA({ doublon = false } = {}) {
+  const page1 = [
+    texte(780, 'Facture FA-127-001 Fournisseur 1'),
+    texte(700, 'BL n° 100201 du 05/11/2032'),
+    texte(685, 'Chantier CH-45'),
+    ligne(660, 'REF-A1', 'Tube cuivre 16 mm', '10', '600,00'),
+    ligne(640, 'REF-A2', 'Raccord laiton', '4', '300,00'),
+    texte(560, 'BL n° 100202 du 06/11/2032 CH-77'),
+    ligne(540, 'REF-B1', 'Vis inox', '2', '150,00'),
+    ...(doublon ? [ligne(400, 'REF-A1', 'Tube cuivre 16 mm', '10', '600,00')] : []),
+    [{ x: 40, y: 500, t: 'TOTAL HT' }, { x: 480, y: 500, t: '1050,00' }],
+  ];
+  return pdfDeRangees([page1]);
+}
+const LIGNES_A = [
+  { position: 1, reference_fournisseur: 'REF-A1', designation: 'Tube cuivre 16 mm', quantite: 10, montant_ht: 600 },
+  { position: 2, reference_fournisseur: 'REF-A2', designation: 'Raccord laiton', quantite: 4, montant_ht: 300 },
+  { position: 3, reference_fournisseur: 'REF-B1', designation: 'Vis inox', quantite: 2, montant_ht: 150 },
+];
+const BONS_A = [
+  { type: 'BL', numero: '100201', date: '2032-11-05', commande: null, chantier: 'CH-45', premiere_ligne: 1, derniere_ligne: 2 },
+  { type: 'BL', numero: '100202', date: '2032-11-06', commande: null, chantier: 'CH-77', premiere_ligne: 3, derniere_ligne: 3 },
+];
+const EXTRACTION_A = { bons: BONS_A, lignes_lues: [600, 300, 150] };
+const pagesDe = async (octets) => (await lirePdf(octets, { positions: true })).pages_positionnees;
+const parNature = (liste, nature) => liste.filter((r) => r.nature === nature);
+const dansLaPage = (r) => r.x >= 0 && r.y >= 0 && r.largeur > 0 && r.hauteur > 0 && r.x + r.largeur <= 1 + 1e-9 && r.y + r.hauteur <= 1 + 1e-9;
+const proche = (a, b, t = 0.02) => Math.abs(a - b) <= t;
+
+/** Une page à la main : chaque rangée = des morceaux { t, cadre }. `cadre` posé à la hauteur `y` (fraction), colonne `x`. */
+const morceau = (t, y, x = 0.1, { sansCadre = false } = {}) => ({ t, x: 0, y: 0, w: 0, h: 8, ...(sansCadre ? {} : { cadre: { x, y, l: 0.08, h: 0.012 } }) });
+const rangee = (y, ...textes) => textes.map((t, i) => morceau(t, y, 0.1 + 0.2 * i));
+const ligneRef = (position, ref, montant, extra = {}) => ({ position, reference_fournisseur: ref, designation: 'Désignation inventée', quantite: 4, montant_ht: montant, ...extra });
+
+describe('12c.2 les lignes, le BL et le chantier retrouvés sur un vrai PDF', () => {
+  test('un cadre par ligne, par numéro de BL, par chantier (fractions de la page, rien hors de la page)', async () => {
+    const pages = await pagesDe(factureA());
+    const liste = repererFacture({ pages, lignes: LIGNES_A, bons: BONS_A, extraction: EXTRACTION_A });
+    assert.equal(parNature(liste, 'ligne').length, 3);
+    assert.deepEqual(parNature(liste, 'bl').map((r) => r.position), [1, 3]);
+    assert.deepEqual(parNature(liste, 'chantier').map((r) => r.position), [1, 3]);
+    assert.ok(liste.every(dansLaPage), 'tous les cadres tiennent dans la page');
+    assert.ok(liste.every((r) => r.page === 1));
+    const ligne1 = parNature(liste, 'ligne').find((r) => r.position === 1);
+    assert.ok(proche(ligne1.y + ligne1.hauteur / 2, hautFraction(663), 0.015), `la ligne 1 est à la hauteur de sa rangée (${ligne1.y})`);
+    assert.ok(ligne1.x < 0.1 && ligne1.x + ligne1.largeur > 0.8, 'le cadre couvre toute la rangée');
+    const bl1 = parNature(liste, 'bl').find((r) => r.position === 1);
+    assert.ok(proche(bl1.y + bl1.hauteur / 2, hautFraction(703), 0.015), 'le BL est sur sa rangée d\'en-tête');
+    const chantier1 = parNature(liste, 'chantier').find((r) => r.position === 1);
+    assert.ok(proche(chantier1.y + chantier1.hauteur / 2, hautFraction(688), 0.015), 'le chantier est sur sa propre rangée');
+    // BL et chantier écrits dans la même rangée : le même cadre, deux repères de natures différentes.
+    const bl3 = parNature(liste, 'bl').find((r) => r.position === 3), chantier3 = parNature(liste, 'chantier').find((r) => r.position === 3);
+    assert.deepEqual({ ...bl3, nature: null }, { ...chantier3, nature: null });
+  });
+  test('les repères ne contiennent que des positions : jamais un texte de la facture', async () => {
+    const liste = repererFacture({ pages: await pagesDe(factureA()), lignes: LIGNES_A, bons: BONS_A, extraction: EXTRACTION_A });
+    for (const r of liste) assert.deepEqual(Object.keys(r).sort(), ['hauteur', 'largeur', 'nature', 'page', 'position', 'x', 'y']);
+    assert.ok(!/REF-|Tube|CH-45|100201/.test(JSON.stringify(liste)));
+  });
+  test('12c.14 les repères d\'un bon sont ceux que la lecture du texte a trouvés (même règle que bonsDesLignes)', async () => {
+    const lu = await lirePdf(factureA(), { positions: true });
+    const { bons } = bonsDesLignes({ lignes: LIGNES_A, rangs: lu.rangs.flat(), numeroFacture: 'FA-127-001' });
+    assert.deepEqual(bons.map((b) => [b.numero, b.premiere_ligne, b.derniere_ligne]), [['100201', 1, 2], ['100202', 3, 3]]);
+  });
+});
+
+describe('12c.3 un seul cadre, jamais deviné', () => {
+  test('une référence écrite deux fois avec le même montant : aucun cadre pour cette ligne, les autres gardent le leur', async () => {
+    const liste = repererFacture({ pages: await pagesDe(factureA({ doublon: true })), lignes: LIGNES_A, bons: BONS_A, extraction: EXTRACTION_A });
+    assert.deepEqual(parNature(liste, 'ligne').map((r) => r.position), [2, 3]);
+  });
+  test('un numéro de BL écrit deux fois dans le PDF : aucun repère de BL ni de chantier pour ce bon', () => {
+    const pages = [[rangee(0.1, 'BL n° 100201 du 05/11/2032'), rangee(0.2, 'REF-1', '600,00'), rangee(0.3, 'BL n° 100201 du 05/11/2032')]];
+    const liste = repererFacture({ pages, lignes: [ligneRef(1, 'REF-1', 600)], bons: [{ numero: '100201', chantier: null, premiere_ligne: 1, derniere_ligne: 1 }], extraction: { lignes_lues: [600] } });
+    assert.deepEqual(parNature(liste, 'bl'), []);
+    assert.equal(parNature(liste, 'ligne').length, 1);
+  });
+  test('un chantier écrit deux fois dans le bloc du bon : aucun repère de chantier', () => {
+    const pages = [[rangee(0.1, 'BL n° 100201 du 05/11/2032'), rangee(0.15, 'Chantier CH-45'), rangee(0.2, 'Chantier CH-45'), rangee(0.3, 'REF-1', '600,00')]];
+    const liste = repererFacture({ pages, lignes: [ligneRef(1, 'REF-1', 600)], bons: [{ numero: '100201', chantier: 'CH-45', premiere_ligne: 1, derniere_ligne: 1 }], extraction: { lignes_lues: [600] } });
+    assert.deepEqual(parNature(liste, 'chantier'), []);
+    assert.equal(parNature(liste, 'bl').length, 1);
+  });
+  test('un chantier écrit dans un AUTRE bloc que celui du bon : aucun repère de chantier', () => {
+    const pages = [[rangee(0.1, 'BL n° 100201 du 05/11/2032'), rangee(0.2, 'REF-1', '600,00'), rangee(0.3, 'BL n° 100202 du 06/11/2032'), rangee(0.4, 'Chantier CH-45')]];
+    const liste = repererFacture({ pages, lignes: [ligneRef(1, 'REF-1', 600)], bons: [{ numero: '100201', chantier: 'CH-45', premiere_ligne: 1, derniere_ligne: 1 }], extraction: { lignes_lues: [600] } });
+    assert.deepEqual(parNature(liste, 'chantier'), []);
+  });
+});
+
+describe('12c.19 un faux cadre est pire que pas de cadre', () => {
+  const un = (rangees, ligneLue) => repererFacture({ pages: [rangees], lignes: [ligneLue] });
+  test('la référence est la première cellule ET la rangée porte le montant HT de la ligne', () => {
+    assert.equal(un([rangee(0.2, 'REF-1', '600,00')], ligneRef(1, 'REF-1', 600)).length, 1);
+    assert.equal(un([rangee(0.2, 'REF-1', '601,00')], ligneRef(1, 'REF-1', 600)).length, 0, 'autre montant : rien');
+    assert.equal(un([rangee(0.2, 'Désignation', 'REF-1', '600,00')], ligneRef(1, 'REF-1', 600)).length, 0, 'la référence n\'est pas la première cellule : rien');
+  });
+  test('à défaut de montant, la quantité, seulement avec une référence ; jamais la quantité si le montant existe', () => {
+    assert.equal(un([rangee(0.2, 'REF-1', '4')], ligneRef(1, 'REF-1', null)).length, 1);
+    assert.equal(un([rangee(0.2, 'REF-1', '4')], ligneRef(1, 'REF-1', 600)).length, 0, 'montant connu, seule la quantité correspond : rien');
+    assert.equal(un([rangee(0.2, 'Tube cuivre 16', '4')], { position: 1, reference_fournisseur: null, designation: 'Tube cuivre 16', quantite: 4, montant_ht: null }).length, 0, 'sans référence, jamais la quantité seule');
+  });
+  test('sans référence : la désignation (6 caractères au moins) ET le montant', () => {
+    const l = { position: 1, reference_fournisseur: null, designation: 'Tube cuivre 16 mm', quantite: 1, montant_ht: 600 };
+    assert.equal(un([rangee(0.2, 'Tube cuivre 16 mm', '600,00')], l).length, 1);
+    assert.equal(un([rangee(0.2, 'Tube cuivre 16 mm', '700,00')], l).length, 0);
+    assert.equal(un([rangee(0.2, 'Tube', '600,00')], { ...l, designation: 'Tube' }).length, 0, 'désignation trop courte');
+  });
+  test('un report, un total de page et un en-tête de bon ne sont jamais une ligne', () => {
+    const l = ligneRef(1, 'REF-1', 600);
+    const avec = (r) => un([r, rangee(0.4, 'REF-1', '600,00')], l);
+    assert.equal(avec(rangee(0.2, 'Report', 'REF-1', '600,00')).length, 1, 'le report est écarté : la vraie rangée reste seule');
+    assert.deepEqual(avec(rangee(0.2, 'REPORT', '600,00')).map((r) => r.y), [0.4]);
+    assert.equal(avec(rangee(0.2, 'Total page', '600,00')).length, 1);
+    assert.equal(avec(rangee(0.2, 'Total à reporter', '600,00')).length, 1);
+    assert.equal(un([rangee(0.2, 'BL n° 100201 du 05/11/2032')], { ...ligneRef(1, null, 100), designation: 'BL n° 100201 du 05/11/2032' }).length, 0, 'un en-tête de bon n\'est pas une ligne');
+  });
+  test('un montant de 0,00 : aucun repère ; un texte tourné (sans cadre) : aucun repère', () => {
+    assert.equal(un([rangee(0.2, 'REF-1', '0,00')], ligneRef(1, 'REF-1', 0)).length, 0);
+    assert.equal(un([[morceau('REF-1', 0.2, 0.1, { sansCadre: true }), morceau('600,00', 0.2, 0.3)]], ligneRef(1, 'REF-1', 600)).length, 0);
+  });
+  test('un cadre qui déborde de la page est ramené dans la page', () => {
+    const debord = [[{ ...morceau('REF-1', 0.9), cadre: { x: 0.9, y: 0.9, l: 0.3, h: 0.3 } }, morceau('600,00', 0.9, 0.5)]];
+    const [r] = repererFacture({ pages: [debord], lignes: [ligneRef(1, 'REF-1', 600)] });
+    assert.ok(r && dansLaPage(r), JSON.stringify(r));
+  });
+  test('une ligne ajoutée à la main n\'a jamais de repère ; des lignes qui ne collent plus à l\'analyse : rien', () => {
+    const pages = [[rangee(0.2, 'REF-1', '600,00')]];
+    assert.deepEqual(repererFacture({ pages, lignes: [ligneRef(1, 'REF-1', 600, { ajoutee_a_la_main: true })] }), []);
+    assert.equal(repererFacture({ pages, lignes: [ligneRef(1, 'REF-1', 600)], extraction: { lignes_lues: [600] } }).length, 1);
+    assert.deepEqual(repererFacture({ pages, lignes: [ligneRef(1, 'REF-1', 600)], extraction: { lignes_lues: [999] } }), [], 'les lignes ne collent plus : rien');
+  });
+  test('12c.14 lectureQuiColle du serveur dit comme l\'écran et comme l\'assistant sur les mêmes jeux', () => {
+    const ligneLue = (position, montant, extra = {}) => ({ position, montant_ht: montant, ...extra });
+    const jeux = [
+      [{ lignes_lues: [100, 200] }, [ligneLue(1, 100), ligneLue(2, 200)]],
+      [{ lignes_lues: [100, 200] }, [ligneLue(1, 100), ligneLue(2, 201)]],
+      [{ lignes_lues: [100, 200] }, [ligneLue(1, 100)]],
+      [{ lignes_lues: [100] }, [ligneLue(1, 999, { valeur_lue_montant_ht: 100 })]],
+      [{ lignes_lues: [100] }, [ligneLue(1, 100), ligneLue(2, 50, { ajoutee_a_la_main: true })]],
+      [{}, [ligneLue(1, 100)]], [null, [ligneLue(1, 100)]], [{ lignes_lues: [] }, []], [{ lignes_lues: [100] }, [ligneLue(2, 100)]],
+    ];
+    for (const [extraction, lignes] of jeux) {
+      const a = lectureQuiColle(extraction, lignes) !== null, b = lectureQuiCollePage(extraction, lignes) !== null, c = lectureQuiColleAssistant(extraction, lignes) !== null;
+      assert.deepEqual([a, b, c], [b, b, b], JSON.stringify([extraction, lignes]));
+    }
+  });
+});
+
+describe('12c.14 la lecture du PDF d\'avant ne change pas', () => {
+  test('sans l\'option, lirePdf rend exactement les cinq clés d\'avant ; avec l\'option, une clé de plus', async () => {
+    const octets = factureA();
+    assert.deepEqual(Object.keys(await lirePdf(octets)).sort(), ['images', 'joints', 'pages', 'rangs', 'texte']);
+    assert.deepEqual(Object.keys(await lirePdf(octets, { positions: false })).sort(), ['images', 'joints', 'pages', 'rangs', 'texte']);
+    const avec = await lirePdf(octets, { positions: true });
+    assert.deepEqual(Object.keys(avec).sort(), ['images', 'joints', 'pages', 'pages_positionnees', 'rangs', 'texte']);
+    const sans = await lirePdf(octets);
+    assert.deepEqual({ ...avec, pages_positionnees: undefined }, { ...sans, pages_positionnees: undefined }, 'le texte et les rangées sont les mêmes');
+  });
+  test('les rangées avec positions disent les mêmes mots, dans le même ordre, que les rangées d\'avant', async () => {
+    const avec = await lirePdf(factureA(), { positions: true });
+    assert.deepEqual(avec.pages_positionnees.map((rangs) => rangs.map((r) => r.map((m) => m.t).join(' | '))), avec.rangs);
+    assert.equal(rangeesAvecPositions, rangeesBalance, 'la balance et les factures se servent du même module');
+  });
+  test('le module des positions ne dépend de rien (jamais d\'import circulaire)', () => {
+    assert.ok(!/^import /m.test(readFileSync(new URL('functions/src/base/pdf-positions.js', racine), 'utf8')));
+  });
+});
+
+describe('12c.15 cas limites du PDF', () => {
+  test('une facture de 18 pages : le repère est sur la page 18', async () => {
+    const pages = Array.from({ length: 18 }, (_, p) => (p === 17 ? [ligne(600, 'REF-Z9', 'Dernière ligne', '1', '700,00')] : [texte(780, `Page ${p + 1}`)]));
+    const liste = repererFacture({ pages: await pagesDe(pdfDeRangees(pages)), lignes: [ligneRef(1, 'REF-Z9', 700)] });
+    assert.equal(liste.length, 1);
+    assert.equal(liste[0].page, 18);
+  });
+  test('plus de 80 pages : le PDF n\'est lu qu\'en partie, le serveur ne note aucun repère', async () => {
+    const octets = pdfDeRangees(Array.from({ length: PAGES_LECTURE_MAX + 1 }, (_, p) => [texte(780, `Page ${p + 1}`)]));
+    const lu = await lirePdf(octets, { positions: true });
+    assert.equal(lu.pages, PAGES_LECTURE_MAX + 1);
+    assert.equal(lu.pages_positionnees.length, PAGES_LECTURE_MAX);
+    const s = montageRattrapage({ octets });
+    const r = await s.service.executer({ voie: 'navigateur', email: ADMIN }, { action: ACTION_RATTRAPER_REPERES_FACTURES, facture_id: FACTURE, essai: false });
+    assert.equal(r.lecture, 'pdf_sans_positions');
+    assert.equal(s.notes.length, 0);
+  });
+  test('un PDF illisible ou absent : aucun repère, aucune erreur', async () => {
+    assert.deepEqual(reperesDeLaLecture({ pages: undefined, lignes: LIGNES_A, extraction: EXTRACTION_A }), []);
+    assert.deepEqual(reperesDeLaLecture({ pages: [], lignes: LIGNES_A, extraction: EXTRACTION_A }), []);
+    assert.deepEqual(reperesDeLaLecture({ pages: [[[null]]], lignes: LIGNES_A, extraction: EXTRACTION_A }), [], 'une règle qui plante ne perd jamais une lecture');
+    const s = montageRattrapage({ octets: new Uint8Array([1, 2, 3]) });
+    assert.equal((await s.service.executer({ voie: 'navigateur', email: ADMIN }, { action: ACTION_RATTRAPER_REPERES_FACTURES, facture_id: FACTURE })).lecture, 'pdf_sans_positions');
+    const absent = montageRattrapage({ octets: null });
+    assert.equal((await absent.service.executer({ voie: 'navigateur', email: ADMIN }, { action: ACTION_RATTRAPER_REPERES_FACTURES, facture_id: FACTURE })).lecture, 'pdf_sans_positions');
+  });
+  test('une page tournée de 90 degrés : les cadres sont ceux de la page vue à l\'écran, dans la page', async () => {
+    const liste = repererFacture({ pages: await pagesDe(pdfDeRangees([[ligne(600, 'REF-1', 'Ligne', '1', '600,00')]], { rotation: 90 })), lignes: [ligneRef(1, 'REF-1', 600)] });
+    assert.equal(liste.length, 1);
+    assert.ok(dansLaPage(liste[0]));
+  });
+});
+
+/** Une base simulée : reconnaît les requêtes des repères par leur texte exact et note tout ce qui se passe. */
+function fausseBase({ installee = true, erreurNoter = null, moteur = 'notre_code' } = {}) {
+  const sqls = [];
+  const notes = [];
+  const ouvrir = async () => ({
+    liberer() {},
+    async interroger(sql, v = []) {
+      sqls.push(sql);
+      if (sql === SQL_REPERES.installee) return { rows: [{ installe: installee }] };
+      if (sql === SQL_REPERES.noter) { if (erreurNoter) throw erreurNoter; notes.push({ facture: v[0], liste: JSON.parse(v[1]), remplacer: v[2] }); return { rows: [{ r: { ok: true, notes: JSON.parse(v[1]).length, archives: v[2] ? 1 : 0 } }] }; }
+      if (sql.includes('moteur_lecture_factures')) return { rows: [{ moteur }] };
+      return { rows: [] };
+    },
+  });
+  return { ouvrir, sqls, notes };
+}
+
+describe('12c.1 12c.9 12c.12 l\'écriture des repères : un appel, point de reprise, jamais bloquante', () => {
+  const cx = (base) => base.ouvrir();
+  test('12c.1 un seul appel pour toute la facture, avec la liste des cadres ; 12c.9 « remplacer » est transmis', async () => {
+    const base = fausseBase();
+    const c = await cx(base);
+    const liste = [{ nature: 'ligne', position: 1, page: 1, x: 0.1, y: 0.2, largeur: 0.8, hauteur: 0.02 }, { nature: 'bl', position: 1, page: 1, x: 0.1, y: 0.1, largeur: 0.4, hauteur: 0.02 }];
+    const r = await noterReperesFacture(c, FACTURE, liste, { remplacer: true });
+    assert.deepEqual(r, { notes: 2, archives: 1 });
+    assert.equal(base.notes.length, 1);
+    assert.deepEqual([base.notes[0].facture, base.notes[0].remplacer], [FACTURE, true]);
+    assert.deepEqual(base.sqls.filter((s) => s.includes('savepoint')), [SQL_REPERES.point_reprise, SQL_REPERES.liberer_point]);
+  });
+  test('12c.12 sans la migration : aucun repère, aucune erreur, la fonction n\'est jamais appelée', async () => {
+    const base = fausseBase({ installee: false });
+    const c = await cx(base);
+    assert.equal(await facturesReperesInstalles(c), false);
+    const r = await noterReperesFacture(c, FACTURE, [{ nature: 'ligne', position: 1, page: 1, x: 0, y: 0, largeur: 0.1, hauteur: 0.1 }]);
+    assert.deepEqual(r, { notes: 0, archives: 0, absente: true });
+    assert.equal(base.notes.length, 0);
+  });
+  test('une liste vide sans « remplacer » n\'interroge même pas la base', async () => {
+    const base = fausseBase();
+    await noterReperesFacture(await cx(base), FACTURE, []);
+    assert.deepEqual(base.sqls, []);
+  });
+  test('une erreur d\'écriture des repères n\'annule jamais la lecture : retour au point de reprise, erreur notée', async () => {
+    const base = fausseBase({ erreurNoter: Object.assign(new Error('refus'), { code: 'P0001', detail: 'reperes_invalides' }) });
+    const r = await noterReperesFacture(await cx(base), FACTURE, [{ nature: 'ligne', position: 1, page: 1, x: 0, y: 0, largeur: 0.1, hauteur: 0.1 }]);
+    assert.equal(r.erreur, true);
+    assert.deepEqual(base.sqls.filter((s) => s.includes('savepoint')), [SQL_REPERES.point_reprise, SQL_REPERES.retour_point]);
+    // en mode strict (rattrapage), l'erreur remonte
+    await assert.rejects(noterReperesFacture(await cx(fausseBase({ erreurNoter: new Error('refus') })), FACTURE, [{ nature: 'ligne' }], { strict: true }));
+  });
+  test('plus de 5000 repères : rien n\'est écrit (la lecture continue) ; en mode strict, refus', async () => {
+    const base = fausseBase();
+    const trop = Array.from({ length: REPERES_FACTURES_MAX + 1 }, () => ({}));
+    assert.equal((await noterReperesFacture(await cx(base), FACTURE, trop)).trop, true);
+    assert.equal(base.notes.length, 0);
+    await assert.rejects(noterReperesFacture(await cx(base), FACTURE, trop, { strict: true }), (e) => e.code === 'reperes_invalides');
+  });
+});
+
+describe('12c.1 la lecture du Courrier range les repères dans la MÊME transaction que les lignes', () => {
+  const SCAN = Object.freeze({ id: '33333333-3333-4333-8333-333333333333', facture_id: FACTURE, fichier_path: 'courrier/exemple.pdf', piece_jointe: 'exemple' });
+  const monter = async ({ installee = true, avecPages = true } = {}) => {
+    const base = fausseBase({ installee });
+    const sqls = [];
+    const ouvrir = async () => {
+      const c = await base.ouvrir();
+      return { liberer() {}, async interroger(sql, v = []) {
+        sqls.push(sql);
+        if (sql.includes('as lue')) return { rows: [{ lue: false }] };
+        if (sql.includes('statut_de_facture($1)')) return { rows: [{ statut: 'a_valider' }] };
+        if (sql.includes('remplacer_lignes_facture($1')) return { rows: [{ n: 3 }] };
+        return c.interroger(sql, v);
+      } };
+    };
+    const lu = { ok: true, appels: [], lignes: LIGNES_A.map(({ position: _p, ...l }) => l), autres: [], scan: { fournisseur: 'Fournisseur 1', extraction: EXTRACTION_A },
+      ...(avecPages ? { pages_positionnees: await pagesDe(factureA()) } : {}) };
+    const s = creerServiceLecture({ lireConfiguration: async () => ({}), ouvrirConnexion: ouvrir, stockage: { lire: async () => null }, lireSecret: async () => 'x', modele: 'exemple/modele' });
+    return { base, sqls, resultat: s.ecrire({ espace: 'espace-essai' }, SCAN, 1, lu, 'planifie') };
+  };
+  test('lignes écrites puis repères, avant le commit, en un seul appel', async () => {
+    const m = await monter();
+    assert.equal(await m.resultat, 'lue');
+    assert.equal(m.base.notes.length, 1);
+    const i = m.sqls.findIndex((q) => q.includes('remplacer_lignes_facture($1')), j = m.sqls.indexOf(SQL_REPERES.noter), k = m.sqls.lastIndexOf('commit');
+    assert.ok(i >= 0 && j > i && k > j, 'les repères sont rangés après les lignes et avant le commit');
+    assert.equal(m.base.notes[0].remplacer, true);
+    assert.equal(m.base.notes[0].facture, FACTURE);
+    assert.deepEqual(parNature(m.base.notes[0].liste, 'ligne').map((r) => r.position), [1, 2, 3]);
+    assert.ok(m.base.notes[0].liste.every((r) => !('ligne_id' in r) && !('scan_id' in r) && !('facture_id' in r)), 'le serveur n\'envoie jamais d\'identifiant de ligne ni de scan');
+  });
+  test('sans la migration : la lecture est écrite comme avant, sans repère et sans erreur', async () => {
+    const m = await monter({ installee: false });
+    assert.equal(await m.resultat, 'lue');
+    assert.equal(m.base.notes.length, 0);
+  });
+  test('sans pages (PDF non lu avec positions) : la base n\'est pas interrogée de plus (mêmes requêtes qu\'avant)', async () => {
+    const m = await monter({ avecPages: false });
+    assert.equal(await m.resultat, 'lue');
+    assert.ok(!m.sqls.includes(SQL_REPERES.installee) && !m.sqls.includes(SQL_REPERES.noter));
+  });
+});
+
+/** Le rattrapage : une base simulée qui répond aux requêtes du service par leur texte. */
+function montageRattrapage({ octets, moteur = 'notre_code', installee = true, lignes = LIGNES_A, extraction = EXTRACTION_A, scan = true, lignesApres = null } = {}) {
+  const base = fausseBase({ installee, moteur });
+  const journal = [];
+  const lus = [];
+  let passage = 0;
+  const ouvrir = async () => {
+    const c = await base.ouvrir();
+    return { liberer() {}, async interroger(sql, v = []) {
+      if (sql === SQL_FACTURE_ET_SCAN) return { rows: scan ? [{ fichier_path: 'courrier/exemple.pdf', extraction }] : [] };
+      if (sql.includes('lignes_facture_detail d where d.facture_id')) { passage += 1; return { rows: (passage > 1 && lignesApres ? lignesApres : lignes).map((l) => ({ ajoutee_a_la_main: false, ...l })) }; }
+      return c.interroger(sql, v);
+    } };
+  };
+  const stockage = { async lire(bucket, nom) { lus.push(nom); return octets ? { contenu: Buffer.from(octets) } : null; } };
+  const service = creerServiceRattrapageReperesFactures({ lireConfiguration: async () => ({ espace: 'espace-essai', bucket: 'reserve-essai' }), ouvrirConnexion: ouvrir, stockage, comptes: [ADMIN], journal: (e) => journal.push(e) });
+  return { service, base, notes: base.notes, journal, lus };
+}
+const appeler = (m, demande = {}, email = ADMIN) => m.service.executer({ voie: 'navigateur', email }, { action: ACTION_RATTRAPER_REPERES_FACTURES, facture_id: FACTURE, ...demande });
+
+describe('12c.13 le rattrapage des factures déjà lues', () => {
+  test('essai (par défaut) : dit combien de repères seraient rangés, n\'écrit rien', async () => {
+    const m = montageRattrapage({ octets: factureA() });
+    const r = await appeler(m);
+    assert.deepEqual([r.ok, r.essai, r.lignes, r.reperes, r.lecture], [true, true, 3, 7, 'essai']);
+    assert.equal(m.notes.length, 0);
+    assert.ok(!m.base.sqls.includes(SQL_REPERES.noter));
+    assert.deepEqual(m.lus, ['factures/courrier/exemple.pdf'], 'le chemin du PDF vient de la base');
+  });
+  test('essai: false : range les repères en un appel (sans « refaire » : rien n\'est archivé d\'avance)', async () => {
+    const m = montageRattrapage({ octets: factureA() });
+    const r = await appeler(m, { essai: false });
+    assert.deepEqual([r.lecture, r.reperes, r.notes, r.archives], ['rangee', 7, 7, 0]);
+    assert.equal(m.notes.length, 1);
+    assert.equal(m.notes[0].remplacer, false);
+    assert.equal(m.notes[0].liste.length, 7);
+  });
+  test('« refaire » archive d\'abord les repères actifs, seulement si la relecture d\'aujourd\'hui en rend', async () => {
+    const m = montageRattrapage({ octets: factureA() });
+    const r = await appeler(m, { essai: false, refaire: true });
+    assert.deepEqual([m.notes[0].remplacer, r.archives], [true, 1]);
+    const vide = montageRattrapage({ octets: pdfDeRangees([[texte(780, 'Rien')]]) });
+    await appeler(vide, { essai: false, refaire: true });
+    assert.equal(vide.notes.length, 0, 'aucun repère trouvé : rien n\'est archivé ni écrit');
+  });
+  test('la réponse et le journal ne contiennent que des nombres et des mots d\'état : jamais un texte du PDF', async () => {
+    const m = montageRattrapage({ octets: factureA() });
+    const r = await appeler(m, { essai: false });
+    const tout = JSON.stringify([r, m.journal]);
+    assert.ok(!/REF-|Tube|CH-45|100201|Fournisseur|600/.test(tout), tout);
+    assert.ok(Object.values(r).every((v) => ['number', 'string', 'boolean'].includes(typeof v)));
+  });
+  test('facture changée entre la lecture du PDF et l\'écriture : refus 409, rien d\'écrit', async () => {
+    const m = montageRattrapage({ octets: factureA(), lignesApres: [{ ...LIGNES_A[0], montant_ht: 601 }, LIGNES_A[1], LIGNES_A[2]] });
+    await assert.rejects(appeler(m, { essai: false }), (e) => e.statut === 409 && e.code === 'facture_changee');
+    assert.equal(m.notes.length, 0);
+  });
+  test('table absente, sans scan, sans ligne : un mot d\'état, rien d\'écrit', async () => {
+    assert.equal((await appeler(montageRattrapage({ octets: factureA(), installee: false }), { essai: false })).lecture, 'table_absente');
+    assert.equal((await appeler(montageRattrapage({ octets: factureA(), scan: false }), { essai: false })).lecture, 'sans_scan');
+    assert.equal((await appeler(montageRattrapage({ octets: factureA(), lignes: [] }), { essai: false })).lecture, 'sans_lignes');
+  });
+  test('les lignes corrigées gardent le repère de leur valeur LUE ; une ligne ajoutée à la main n\'en a pas', async () => {
+    const m = montageRattrapage({ octets: factureA(), lignes: [...LIGNES_A, { position: 4, reference_fournisseur: null, designation: 'Ajout', quantite: 1, montant_ht: 50, ajoutee_a_la_main: true }] });
+    const r = await appeler(m, { essai: false });
+    assert.equal(r.lignes, 3);
+    assert.ok(parNature(m.notes[0].liste, 'ligne').every((x) => x.position <= 3));
+  });
+});
+
+describe('12c.18 une maison dont le moteur de lecture est n8n n\'a aucun repère', () => {
+  test('le rattrapage ne lit pas le PDF et n\'écrit rien', async () => {
+    const m = montageRattrapage({ octets: factureA(), moteur: 'n8n' });
+    const r = await appeler(m, { essai: false });
+    assert.equal(r.lecture, 'moteur_n8n');
+    assert.deepEqual([m.lus.length, m.notes.length], [0, 0]);
+  });
+  test('la lecture et les relectures de notre code ne servent que si le moteur est « notre_code » (aucun code n8n n\'écrit dans la base)', () => {
+    const src = readFileSync(new URL('functions/src/base/factures-reperes.js', racine), 'utf8') + readFileSync(new URL('functions/src/base/lecture-courrier.js', racine), 'utf8');
+    assert.ok(!/n8n.*factures_noter_reperes|factures_noter_reperes.*n8n/.test(src));
+  });
+});
+
+describe('12c.21 refus : voie, personne, demande, essai à blanc', () => {
+  const interdite = () => { const t = { touche: 0 }; return { t, service: creerServiceRattrapageReperesFactures({ lireConfiguration: async () => { t.touche += 1; throw new Error('configuration lue'); }, ouvrirConnexion: async () => { t.touche += 1; throw new Error('base ouverte'); }, stockage: { lire: async () => { t.touche += 1; return null; } }, comptes: [ADMIN] }) }; };
+  test('n8n, assistants, robots : refusés AVANT la configuration et la base', async () => {
+    const { t, service } = interdite();
+    for (const voie of ['n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt', 'robot_courrier', 'robot_lecture', 'routine', undefined]) {
+      await assert.rejects(service.executer({ voie, email: ADMIN }, { action: ACTION_RATTRAPER_REPERES_FACTURES, facture_id: FACTURE }), (e) => e.statut === 403 && e.code === 'voie_refusee', String(voie));
+    }
+    assert.equal(t.touche, 0);
+  });
+  test('un compte qui n\'est pas administrateur est refusé AVANT la base', async () => {
+    const { t, service } = interdite();
+    for (const email of ['autre@exemple.test', '', undefined]) {
+      await assert.rejects(service.executer({ voie: 'navigateur', email }, { action: ACTION_RATTRAPER_REPERES_FACTURES, facture_id: FACTURE }), (e) => e.statut === 403);
+    }
+    assert.equal(t.touche, 0);
+  });
+  test('demande invalide (clé inconnue, espace dans la demande, identifiant faux, booléen faux, essai à blanc) : 400 avant la base', async () => {
+    const { t, service } = interdite();
+    const ecran = { voie: 'navigateur', email: ADMIN };
+    const base = { action: ACTION_RATTRAPER_REPERES_FACTURES, facture_id: FACTURE };
+    for (const d of [{ ...base, espace: 'autre' }, { ...base, chemin: 'x.pdf' }, { ...base, facture_id: 'pas-un-uuid' }, { action: base.action }, { ...base, essai: 'oui' }, { ...base, refaire: 1 }, { ...base, action: 'autre' }, null, []]) {
+      await assert.rejects(service.executer(ecran, d), (e) => e.statut === 400, JSON.stringify(d));
+    }
+    await assert.rejects(service.executer({ ...ecran, aBlanc: true }, base), (e) => e.statut === 400);
+    assert.equal(t.touche, 0);
+  });
+  test('le service est un service d\'écran à préfixe, branché dans index.js ; aucun outil MCP de plus', () => {
+    const s = creerServiceRattrapageReperesFactures({ lireConfiguration: async () => ({}), ouvrirConnexion: async () => ({}), stockage: {}, comptes: [] });
+    assert.equal(s.ecranSeulement, true);
+    assert.deepEqual(s.actions, [ACTION_RATTRAPER_REPERES_FACTURES]);
+    assert.equal(s.prefixe, PREFIXE_RATTRAPAGE_REPERES);
+    assert.match(s.prefixe, /^[a-z][a-z0-9_]{2,40}$/);
+    assert.ok(s.actions.every((a) => a.startsWith(s.prefixe)));
+    const index = readFileSync(new URL('functions/src/index.js', racine), 'utf8');
+    assert.match(index, /servicesEcran: \[[^\]]*serviceRattrapageReperesFacturesPorte/);
+    assert.ok(!readFileSync(new URL('functions/src/base/achats-base.js', racine), 'utf8').includes('achats_rattraper_reperes_factures'), 'jamais une action d\'assistant');
+  });
+});
+
+describe('12c.10 droits et secret : le serveur n\'écrit que par la porte', () => {
+  const source = (f) => readFileSync(new URL(f, racine), 'utf8');
+  test('le serveur n\'envoie jamais d\'identifiant de ligne, de scan ni d\'espace, et n\'écrit jamais directement dans la table', () => {
+    const code = source('functions/src/base/factures-reperes.js') + source('functions/src/base/factures-reperes-rattrapage.js') + source('functions/src/base/lecture-factures/reperes.js');
+    assert.ok(!/insert into public\.factures_reperes|update public\.factures_reperes|delete from public\.factures_reperes/i.test(code));
+    assert.ok(!/ligne_id|scan_id/.test(source('functions/src/base/lecture-factures/reperes.js')));
+  });
+  test('la migration ne donne aucun droit à n8n, aux assistants, au courrier ni aux indicateurs, et n\'a ni SECURITY DEFINER ni delete', () => {
+    const m = source('outils/base/migrations/127_factures_reperes.sql');
+    assert.match(m, /revoke all on public\.factures_reperes from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture/);
+    assert.ok(!/security\s+definer/i.test(m.replace(/--.*$/gm, '')));
+    assert.ok(!/grant[^;]*\bdelete\b/i.test(m));
+    assert.ok(!/grant[^;]*(robot_reflets|indicateurs|robot_courrier)[^;]*factures_reperes|grant[^;]*factures_reperes[^;]*to[^;]*(robot_reflets|indicateurs|robot_courrier)/i.test(m.replace(/revoke[^;]*;/gi, '')));
+  });
+  test('aucun nom propre, aucun logiciel de suivi dans les fichiers de cette PR', () => {
+    for (const f of ['functions/src/base/factures-reperes.js', 'functions/src/base/factures-reperes-rattrapage.js', 'functions/src/base/lecture-factures/reperes.js', 'functions/src/base/pdf-positions.js',
+      'outils/base/migrations/127_factures_reperes.sql', 'outils/base/scripts/127-rattrapage-reperes-factures.mjs', 'outils/base/tests/127_factures_reperes.sql']) {
+      assert.ok(!/@gmail|jerome|chevalier/i.test(source(f).replace(/Chevalier IA OS|RESERVEES_JEROME|a_valider_par_jerome/g, '')), f);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// I3 (relecture Fable du 19/12/2026) : les deux relectures rangent aussi les repères, dans leur transaction, en un appel, sans jamais être bloquées.
+describe('12c.9 les relectures rangent leurs repères (relecture « À valider », relecture à fond)', () => {
+  const ROBOT = { voie: 'robot_lecture', utilisateur: 'robot:lecture' };
+  const CONFIG = { espace: 'espace-a', bucket: 'b' };
+  const AFFICHE = { id: 'S0', fichier_path: 'f/x.pdf', numero: 'FA-127-001', date_facture: '2032-11-05', fournisseur: 'Fournisseur 1', montant_ht: 1050, montant_tva: 210, montant_ttc: 1260, type_document: 'facture', extraction: {} };
+  const stockage = { lire: async () => ({ contenu: Buffer.from('%PDF') }) };
+  const lueA = async (lignes) => ({ ok: true, appels: [], autres: [], lignes, pages_positionnees: await pagesDe(factureA()),
+    scan: { numero: 'FA-127-001', date_facture: '2032-11-05', fournisseur: 'Fournisseur 1', montant_ht: 1050, montant_tva: 210, montant_ttc: 1260, type_document: 'facture', extraction: { lecture: 'code', ...EXTRACTION_A } } });
+  const LIGNES_LUES = LIGNES_A.map(({ position: _p, ...l }) => l);
+  const enveloppe = (base, enregistrees, extra = () => null) => ({
+    async dansTransaction(_c, _r, lectureSeule, travail) {
+      const cx = await base.ouvrir();
+      const propre = {
+        liberer() {},
+        async interroger(sql, v = []) {
+          const mien = extra(sql, v);
+          if (mien) return mien;
+          if (/to_regprocedure\(.public\.(relecture_factures|relecture_remplacer_lignes|facture_a_corrections_en_vigueur)/.test(sql)) return { rows: [{ ok: true }] };
+          if (sql.includes('from public.factures_identite i cross join')) return { rows: [{ archivee: false, statut: 'a_valider', corrigee: false, ligne_ajoutee: false, cles_a_jour: true }] };
+          if (sql.includes('from public.factures_scans s where s.facture_id')) return { rows: [AFFICHE] };
+          if (sql.includes('from public.lignes_facture l where')) return { rows: enregistrees };
+          if (sql.includes('insert into public.factures_scans')) return { rows: [{ id: 'S1', bons: 2 }] };
+          if (sql.includes('relecture_remplacer_lignes($1')) return { rows: [{ n: 3 }] };
+          if (/pg_advisory_xact_lock|for update|journaliser_modification/.test(sql)) return { rows: [] };
+          return cx.interroger(sql, v);
+        },
+      };
+      return travail(propre);
+    },
+  });
+  const relire = (base, lu, enregistrees) => relireFacture({ lireFacture: async () => lu, acces: enveloppe(base, enregistrees), robot: ROBOT, config: CONFIG, factureId: FACTURE, qui: ADMIN, stockage, espace: 'espace-a' });
+  const bonnes = [{ position: 1, montant_ht: 600 }, { position: 2, montant_ht: 300 }, { position: 3, montant_ht: 150 }];
+
+  test('(a) relecture « À valider » dont les lignes collent : un appel, sans « remplacer »', async () => {
+    const base = fausseBase();
+    const r = await relire(base, await lueA(LIGNES_LUES), bonnes);
+    assert.equal(r.bons, 2);
+    assert.equal(base.notes.length, 1);
+    assert.equal(base.notes[0].remplacer, false);
+    assert.equal(parNature(base.notes[0].liste, 'ligne').length, 3);
+  });
+  test('(b) relecture qui REMPLACE les lignes : l\'appel vient APRÈS le remplacement, avec « remplacer »', async () => {
+    const base = fausseBase();
+    const ordre = [];
+    const lue = await lueA(LIGNES_LUES);
+    const acces = enveloppe(base, [{ position: 1, montant_ht: 100 }], (sql) => { ordre.push(sql.includes('relecture_remplacer_lignes($1') ? 'remplacer' : sql === SQL_REPERES.noter ? 'reperes' : null); return null; });
+    const r = await relireFacture({ lireFacture: async () => lue, acces, robot: ROBOT, config: CONFIG, factureId: FACTURE, qui: ADMIN, stockage, espace: 'espace-a' });
+    assert.deepEqual(r.lignes_remplacees, { avant: 1, apres: 3 });
+    assert.equal(base.notes[0].remplacer, true);
+    assert.ok(ordre.indexOf('remplacer') >= 0 && ordre.indexOf('reperes') > ordre.indexOf('remplacer'));
+  });
+  test('(c) relecture à fond : un appel après les lignes, avec « remplacer »', async () => {
+    const base = fausseBase();
+    const ecrit = [];
+    const acces = { async dansTransaction(_c, _r, lectureSeule, travail) {
+      const cx = await base.ouvrir();
+      return travail({ liberer() {}, async interroger(sql, v = []) {
+        if (/to_regprocedure/.test(sql)) return { rows: [{ ok: true }] };
+        if (/from public.factures_identite i where i.id/.test(sql)) return { rows: [{ archivee: false, statut: 'a_valider', fournisseur_siren: '732829320', numero_normalise: 'N-1', corrigee: false, ligne_ajoutee: false, decidee_un_jour: false, lecture_en_attente: false, deja_relue: false }] };
+        if (/from public.factures_scans s where s.facture_id = \$1 order by/.test(sql)) return { rows: [{ ...AFFICHE, id: 'S0', numero: 'N-1', montant_ht: 100, montant_tva: 20, montant_ttc: 120, fournisseur_siren: '732829320', iban_normalise: null, extraction: { numero: 'N-1', fournisseur: { nom: 'Fournisseur 1', siren: '732829320' } } }] };
+        if (/from public.lignes_facture l where/.test(sql)) return { rows: [{ position: 1, reference_fournisseur: null, designation: 'Ciment', quantite: 1, unite: 'sac', prix_unitaire_ht: 100, remise_pct: null, montant_ht: 100, taux_tva: 20 }] };
+        if (/insert into public.factures_scans/.test(sql)) return { rows: [{ id: 'S1' }] };
+        if (/relecture_fond_remplacer_lignes/.test(sql)) { ecrit.push('lignes'); return { rows: [{ n: 1 }] }; }
+        if (/pg_advisory_xact_lock|for update|journaliser_modification|savepoint cout_lie/.test(sql)) return { rows: [] };
+        if (sql === SQL_REPERES.noter) ecrit.push('reperes');
+        return cx.interroger(sql, v);
+      } });
+    } };
+    const lu = { ok: true, appels: [], autres: [], lignes: [{ reference_fournisseur: 'C1', designation: 'Ciment gris', quantite: 2, unite: 'sac', prix_unitaire_ht: 50, remise_pct: 0, montant_ht: 100, taux_tva: 20 }],
+      pages_positionnees: await pagesDe(pdfDeRangees([[ligne(600, 'C1', 'Ciment gris', '2', '100,00')]])),
+      scan: { numero: 'N-1', date_facture: '2032-11-05', fournisseur: 'Fournisseur 1', montant_ht: 100, montant_tva: 20, montant_ttc: 120, type_document: 'facture', extraction: { numero: 'N-1', fournisseur: { nom: 'Fournisseur 1', siren: '732829320' }, plus: 'neuf' } } };
+    await relireAFond({ lireFacture: async () => lu, acces, robot: ROBOT, config: CONFIG, factureId: FACTURE, version: 1, stockage, identite: { siren: '356000000', siret: null, noms: ['Client Exemple'] }, client: {}, modele: 'm', modeleSecours: 's' });
+    assert.deepEqual(ecrit, ['lignes', 'reperes']);
+    assert.equal(base.notes[0].remplacer, true);
+    assert.equal(base.notes[0].liste.length, 1);
+  });
+  test('(d) une erreur de la fonction de la base laisse la relecture réussir (point de reprise)', async () => {
+    const base = fausseBase({ erreurNoter: Object.assign(new Error('refus'), { code: 'P0001', detail: 'reperes_invalides' }) });
+    const r = await relire(base, await lueA(LIGNES_LUES), bonnes);
+    assert.equal(r.bons, 2);
+    assert.ok(base.sqls.includes(SQL_REPERES.retour_point));
+  });
+  test('(e) table absente : la relecture réussit, la fonction n\'est jamais appelée', async () => {
+    const base = fausseBase({ installee: false });
+    const r = await relire(base, await lueA(LIGNES_LUES), bonnes);
+    assert.equal(r.bons, 2);
+    assert.equal(base.notes.length, 0);
+  });
+});
+
+describe('Relecture Fable du 19/12/2026 : I1, I2, I4', () => {
+  test('I1 le calcul des positions est dans un filet : une exception rend « aucune position », jamais un PDF illisible', async () => {
+    const code = readFileSync(new URL('functions/src/base/lecture-factures/pdf.js', racine), 'utf8');
+    assert.match(code, /try \{ pagesPositionnees\.push\(rangeesAvecPositions\([^\n]*\} catch \{ pagesPositionnees = null; \}/);
+    assert.match(code, /pages_positionnees = pagesPositionnees \?\? \[\]/);
+    const octets = factureA();
+    const sans = await lirePdf(octets);
+    const lu = await lirePdf(octets, { positions: true });
+    assert.deepEqual([lu.texte, lu.rangs], [sans.texte, sans.rangs]);
+    assert.deepEqual(reperesDeLaLecture({ pages: [], lignes: LIGNES_A, extraction: EXTRACTION_A }), [], 'une liste de positions vide donne « aucun repère »');
+  });
+  test('I2 le rattrapage relit exactement le fichier et l\'analyse de la vue « factures » (jamais « le dernier scan »)', () => {
+    assert.match(SQL_FACTURE_ET_SCAN, /from public\.factures f where f\.id = \$1/);
+    assert.ok(!/factures_scans|rang/.test(SQL_FACTURE_ET_SCAN));
+  });
+  test('I2 une vue sans fichier ou sans analyse : « sans_scan », rien d\'écrit', async () => {
+    const m = montageRattrapage({ octets: factureA(), scan: false });
+    assert.equal((await appeler(m, { essai: false })).lecture, 'sans_scan');
+    assert.equal(m.notes.length, 0);
+  });
+  test('I4 une analyse sans « lignes_lues » : repères de lignes rendus, aucun repère de BL ni de chantier', async () => {
+    const pages = await pagesDe(factureA());
+    const liste = repererFacture({ pages, lignes: LIGNES_A, bons: BONS_A, extraction: { bons: BONS_A } });
+    assert.equal(parNature(liste, 'ligne').length, 3);
+    assert.deepEqual([parNature(liste, 'bl').length, parNature(liste, 'chantier').length], [0, 0]);
+  });
+  test('M4 une référence d\'un ou deux caractères ne suffit pas : il faut la désignation ET le montant', () => {
+    const l = { position: 1, reference_fournisseur: '1', designation: 'Tube cuivre 16', quantite: 1, montant_ht: 600 };
+    assert.equal(repererFacture({ pages: [[rangee(0.2, '1', '600,00')]], lignes: [l] }).length, 0);
+    assert.equal(repererFacture({ pages: [[rangee(0.2, '1', 'Tube cuivre 16', '600,00')]], lignes: [l] }).length, 1, 'la désignation ET le montant suffisent');
+  });
+});

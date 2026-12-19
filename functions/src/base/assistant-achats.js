@@ -469,7 +469,7 @@ const lignesLues = (lignes) => lignes.filter((l) => !l.ajoutee_a_la_main);
  * l'écran (lignes-facture.js). M16 : on compare le montant LU (valeur_lue_montant_ht) et on ignore les lignes ajoutées à la main : une correction ne fait pas
  * disparaître les bons ni les prix imprimés.
  */
-function lectureQuiColle(extraction, toutes) {
+export function lectureQuiColle(extraction, toutes) {
   const lues = extraction?.lignes_lues;
   const lignes = lignesLues(toutes);
   const cts = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
