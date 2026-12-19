@@ -259,7 +259,7 @@ test('A67-2 le bouton « retour » du navigateur referme la fiche et revient à 
   await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive');
   await page.goBack();
   await expect(vueFiche(page)).toBeHidden();
-  expect(await adresse(page)).toBe(`#/${ROUTE}`);
+  expect(await adresse(page)).toBe(`#/${ROUTE}?tri=defaut&sens=asc&fournisseur=Quincaillerie+Fictive&q=Quinc`); // AM3c : Retour revient sur la liste réglée (réglages dans l'adresse)
   await expect(page.locator('tr.ligne-liste')).toHaveCount(1); // la liste n'a pas été redessinée : recherche et filtre sont toujours là
   await expect(recherche(page)).toHaveValue('Quinc');
   await expect(page.locator('.pastille-filtre')).toHaveCount(1);
@@ -269,7 +269,7 @@ test('A67-2 le bouton « retour » du navigateur referme la fiche et revient à 
   await expect.poll(() => adresse(page)).toBe(`#/${ROUTE}/f-quinc`);
   await vueFiche(page).locator('[data-action="retour-liste"]').click();
   await expect(vueFiche(page)).toBeHidden();
-  expect(await adresse(page)).toBe(`#/${ROUTE}`);
+  expect(await adresse(page)).toBe(`#/${ROUTE}?tri=defaut&sens=asc&fournisseur=Quincaillerie+Fictive&q=Quinc`); // AM3c : « ← Fournisseurs » garde les réglages dans l'adresse
   await expect(recherche(page)).toHaveValue('Quinc');
   await expect(page.locator('.pastille-filtre')).toHaveCount(1);
   await page.goForward(); // la fiche est revenue avec « avancer »

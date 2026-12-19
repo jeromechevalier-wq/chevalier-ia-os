@@ -119,7 +119,7 @@ test('N1-menu-ouvre-la-liste A15-1 : « Négociations » du menu ouvre la liste 
   await poserBase(page);
   await ouvrir(page);
   await entree(page, MENU_NEG).click();
-  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations$/);
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
   await expect(titre(page)).toHaveText('Négociations');
   await expect(pastilles(page)).toHaveCount(0); // les statuts de la vue ne sont pas des filtres ajoutés
   await expect(lignes(page)).toHaveCount(4);
@@ -145,7 +145,7 @@ test('N2-nombres A15-3 : la colonne « Négociations » dit une ligne par statut
   await capturer(page, 'A15-3-colonne');
 });
 
-test('N3-filtre A15-4 : décocher « Terminé » le cache (sans pastille) ; les statuts de la vue se décochent dans « Filtres » ; cocher ou décocher ne change JAMAIS l’adresse', async ({ page }) => {
+test('N3-filtre A15-4 : décocher « Terminé » le cache (sans pastille) ; les statuts de la vue se décochent dans « Filtres » ; cocher ou décocher ne change JAMAIS le chemin de l’adresse (AM3c : la requête dit les statuts)', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page, MENU_NEG);
   await page.locator('[data-action="filtres"]').click();
@@ -154,7 +154,8 @@ test('N3-filtre A15-4 : décocher « Terminé » le cache (sans pastille) ; les 
   await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(3);
   await expect(pastilles(page)).toHaveCount(0); // les statuts de la vue ne sont pas des filtres ajoutés
-  await expect(page).toHaveURL(/liste\/negociations$/);
+  await expect(page).toHaveURL(/liste\/negociations(\?.*)?$/); // AM3c : les statuts cochés sont dans la REQUÊTE de l'adresse (jamais dans le chemin)
+  expect(await page.evaluate(() => location.hash)).toContain('statut=a_decider&statut=a_negocier&statut=en_negociation');
   await capturer(page, 'A15-4-termine-decoche');
   await page.locator('[data-action="filtres"]').click();
   await (await cocher(page, 'a_decider')).uncheck(); // « Terminé » est déjà décoché depuis l'étape d'avant
@@ -162,7 +163,7 @@ test('N3-filtre A15-4 : décocher « Terminé » le cache (sans pastille) ; les 
   await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(5);
   await expect(phrase(page)).toContainText('vue : tous les fournisseurs');
-  await expect(page).toHaveURL(/liste\/negociations$/);
+  await expect(page).toHaveURL(/liste\/negociations(\?.*)?$/);
   await entree(page, MENU_FOURN).click();
   // « Tous les fournisseurs » : cocher « Terminé » montre les terminés, avec sa pastille retirable (le filtre de la liste, pas ceux de la vue).
   await page.locator('[data-action="filtres"]').click();
@@ -170,7 +171,7 @@ test('N3-filtre A15-4 : décocher « Terminé » le cache (sans pastille) ; les 
   await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(1);
   await expect(pastilles(page)).toHaveText(['Statut : Terminé']);
-  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste(\?.*)?$/);
   await capturer(page, 'A15-4-termine-coche');
   await pastilles(page).first().getByRole('button', { name: /Retirer le filtre/ }).click();
   await expect(lignes(page)).toHaveCount(5);
@@ -178,7 +179,7 @@ test('N3-filtre A15-4 : décocher « Terminé » le cache (sans pastille) ; les 
   await (await cocher(page, 'a_negocier')).check();
   await page.locator('.dialogue-filtres').getByRole('button', { name: 'Appliquer' }).click();
   await expect(lignes(page)).toHaveCount(2);
-  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste(\?.*)?$/);
 });
 
 test('N4-vide : rien en cours : le texte et « Voir tous les fournisseurs »', async ({ page }) => {
@@ -188,7 +189,7 @@ test('N4-vide : rien en cours : le texte et « Voir tous les fournisseurs »', a
   await capturer(page, 'N4-vide');
   await page.getByRole('button', { name: 'Voir tous les fournisseurs' }).click();
   await expect(lignes(page)).toHaveCount(5);
-  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste(\?.*)?$/);
   await expect(titre(page)).toHaveText('Tous les fournisseurs');
 });
 
@@ -305,12 +306,12 @@ test('N8-adresses : les adresses d’avant gardent leur sens ; la fiche sous « 
   // N5-02 : les adresses de l'ancien écran « Négociations » ouvrent la liste des négociations (jamais une page vide).
   for (const ancienne of ['tableauachats/negociations', 'tableauachats/negociations/en-cours', 'tableauachats/negociations/toutes', 'tableauachats/negociations/a-traiter', 'tableauachats/negociations/dev', 'tableauachats/negociations/dev/toutes']) {
     await page.evaluate((r) => { location.hash = `#/${r}`; }, ancienne);
-    await expect(page, ancienne).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations$/);
+    await expect(page, ancienne).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
     await expect(page.locator('.page-fournisseurs'), ancienne).toBeVisible();
   }
   // N5-03 : une décision connue ouvre la fiche de son fournisseur, la ligne de l'article en évidence ; une décision inconnue ouvre la liste avec l'avis.
   await page.evaluate(() => { location.hash = '#/tableauachats/negociations/decision/inconnue'; });
-  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations$/);
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
   await expect(page.locator('[data-role="avis-negociation-introuvable"]')).toHaveText('Cette négociation n’a pas été retrouvée : voici la liste des négociations.');
   await capturer(page, 'N5-03-decision-introuvable');
   await page.evaluate(() => { location.hash = '#/tableauachats/negociations/decision/d1'; });
@@ -470,7 +471,7 @@ test('V1 vues : « Vue ▾ » propose les deux vues (et le nombre de fournisseur
   await expect(page.locator('#menu-vues')).toContainText(/Tous les fournisseurs[\s\S]*Négociations\s*3[\s\S]*Enregistrer comme nouvelle vue/);
   await capturer(page, 'V1-menu-vue');
   await page.locator('#menu-vues').getByRole('menuitem', { name: /^Négociations/ }).click();
-  await expect(page).toHaveURL(/liste\/negociations$/);
+  await expect(page).toHaveURL(/liste\/negociations(\?.*)?$/);
   await expect(titre(page)).toHaveText('Négociations');
   await expect.poll(() => allumees(page)).toEqual(['Négociations']);
   await expect(page.getByRole('searchbox', { name: 'Rechercher un fournisseur' })).toHaveValue('test');
@@ -480,7 +481,7 @@ test('V1 vues : « Vue ▾ » propose les deux vues (et le nombre de fournisseur
   await expect(page.locator('[data-action="exporter-fournisseurs"]')).toBeVisible();
   await capturer(page, 'V1-negociations');
   await choisirVue(page, 'Tous les fournisseurs');
-  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste(\?.*)?$/);
   await expect.poll(() => entetes(page)).toEqual(TOUTES_COLONNES);
   await expect(page.locator('[data-role="phrase-liste"]')).toContainText('Par défaut');
 });
@@ -508,7 +509,7 @@ test('V2 colonnes par vue : cacher ou ajouter une colonne dans « Négociations 
   await expect(titre(page)).toHaveText('Mes relances');
   await choisirVue(page, 'Tous les fournisseurs');
   await choisirVue(page, 'Mes relances');
-  await expect(page).toHaveURL(/liste\/negociations$/);
+  await expect(page).toHaveURL(/liste\/negociations(\?.*)?$/);
   await expect(titre(page)).toHaveText('Mes relances');
   await expect.poll(() => entetes(page)).toEqual([...COLONNES_NEG, 'factures']);
   await expect(lignes(page)).toHaveCount(4);
