@@ -6,6 +6,7 @@
 // listée avec sa raison (REFUS_FOND). La base refait les contrôles qui la protègent (cadenas de factures_scans, 089), quel que soit le chemin.
 // Réservé à la maison qui a une base (comme lecture-courrier.js) : absent de functions-plateforme/ (aucune base chez les clients de la plateforme).
 // Appelant : le robot de lecture (voie `robot_lecture`, par où « robot:lecture »), par le pilotage de la routine ; aucun écran, aucun outil de l'assistant.
+import { noterReperesFacture, reperesDeLaLecture } from './factures-reperes.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { UTILISATEUR_ROBOT_LECTURE } from './porte-base.js';
 import { nomPourNommer } from '../securite/nom-espace.js';
@@ -188,7 +189,7 @@ export async function relireAFond({
   };
   let lu;
   try {
-    lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele, modeleSecours, delais, client, espace, noterAppels: noterCouts });
+    lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele, modeleSecours, delais, client, espace, noterAppels: noterCouts, positions: true });
   } catch (e) {
     if (e instanceof ErreurIaTransitoire) await noterCouts(e.appels ?? []).catch(() => {});
     throw e;   // inattendu : le pilotage arrête le lot ; la marque « commencée » empêche de repayer cette facture
@@ -254,6 +255,9 @@ export async function relireAFond({
       if (apres.scan.id !== ancien.id || apres.lignes.length !== avant.lignes.length) throw non('changee');
       const ecrit = (await cx.interroger(SQL_SCAN, [reference, JSON.stringify(extraction), ancien.id, nouveau.fournisseur, nouveau.numero])).rows[0];
       await cx.interroger(SQL_LIGNES, [factureId, JSON.stringify(doc.lignes), UTILISATEUR_ROBOT_LECTURE]);
+      // PR 12c-1 : les repères des lignes remplacées (anciens archivés), dans la même transaction, en un appel ; jamais bloquant.
+      const reperes = reperesDeLaLecture({ pages: lu.pages_positionnees, lignes: doc.lignes, extraction: doc.scan.extraction });
+      if (reperes.length) await noterReperesFacture(cx, factureId, reperes, { remplacer: true });   // rien de sûr à ranger : la base n'est pas interrogée
       // Des COMPTES et des états seulement : jamais un numéro, un montant ni un nom.
       await cx.interroger(SQL_JOURNAL, [ecrit.id, UTILISATEUR_ROBOT_LECTURE, JSON.stringify({ scan: ancien.id }),
         JSON.stringify({ relecture_de: factureId, demandee_par: 'routine', lignes, siren, controles_avant: controles.avant, controles_apres: controles.apres })]);

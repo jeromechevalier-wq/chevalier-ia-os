@@ -30,6 +30,7 @@ import { lireFacture, ErreurIaTransitoire, MODELE_LECTURE_FACTURES, MODELE_SECOU
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './lecture-factures/conversion.js';
 import { relireFacture } from './relecture-facture.js';
+import { noterReperesFacture, reperesDeLaLecture } from './factures-reperes.js';
 import { LECTURES_IA_PAR_JOUR, MESSAGE_ALERTE_LIMITE, limiteValide, jourDeParis } from './lecture-limite.js';
 import { identiteDestinataire } from '../../partage/achats-identite.js';
 import { randomUUID } from 'node:crypto';
@@ -333,16 +334,24 @@ export function creerServiceLecture({
    * Remplace les lignes d'une facture par celles qui viennent d'être lues. Un point de reprise autour de l'appel : sans lui, un refus de la base annule TOUTE la
    * transaction (scan compris). Lignes corrigées à la main ou affectées une par une : elles restent, le scan est gardé, la lecture est notée (donc pas retentée). Toute autre erreur remonte.
    */
-  async function ecrireLignes(cx, factureId, lignes) {
+  async function ecrireLignes(cx, factureId, lignes, reperes = null) {
     await cx.interroger('savepoint lignes_lues');
+    let ecrites = true;
     try {
       await cx.interroger(SQL_LIGNES, [factureId, JSON.stringify(lignes), UTILISATEUR_ROBOT_LECTURE]);
     } catch (e) {
       if (!Object.hasOwn(LIGNES_GARDEES, e?.detail ?? '')) throw e;
       await cx.interroger('rollback to savepoint lignes_lues');
       journal({ action: 'lecture_planifiee', statut: 'refus', code: e.detail, message: LIGNES_GARDEES[e.detail], factureId });
+      ecrites = false;
     }
     await cx.interroger('release savepoint lignes_lues');
+    // PR 12c-1 : les repères de ces lignes (où elles sont écrites sur le PDF), dans la MÊME transaction, en UN appel. Jamais de blocage : une erreur laisse la lecture telle quelle.
+    if (ecrites && reperes) {
+      const liste = reperesDeLaLecture({ pages: reperes.pages, lignes, extraction: reperes.extraction });
+      const r = liste.length ? await noterReperesFacture(cx, factureId, liste, { remplacer: true }) : {};   // rien de sûr à ranger : la base n'est pas interrogée
+      if (r.erreur) journal({ action: 'lecture_planifiee', statut: 'erreur', code: 'reperes_factures_non_notes', factureId });
+    }
   }
 
   /**
@@ -363,7 +372,7 @@ export function creerServiceLecture({
       try {
         const fiche = (await cx.interroger(SQL_SCAN_SUIVANT, [`${scan.id}/${essai}/${i + 2}`, scan.fichier_path, scan.piece_jointe,
           d.fournisseur, d.numero, d.date_facture, d.montant_ht, d.montant_tva, d.montant_ttc, d.type_document, extraction])).rows[0].facture_id;
-        if (lignes.length) await ecrireLignes(cx, fiche, lignes);
+        if (lignes.length) await ecrireLignes(cx, fiche, lignes, { pages: lu.pages_positionnees, extraction: d.extraction });
         await cx.interroger('release savepoint document_suivant');
       } catch (e) {
         await cx.interroger('rollback to savepoint document_suivant');
@@ -430,7 +439,7 @@ export function creerServiceLecture({
       await cx.interroger(SQL_SCAN_LECTURE, [`${scan.id}/${essai}`, scan.facture_id, scan.fichier_path, scan.piece_jointe,
         s?.fournisseur ?? null, s?.numero ?? null, s?.date_facture ?? null, s?.montant_ht ?? null, s?.montant_tva ?? null, s?.montant_ttc ?? null, s?.type_document ?? 'facture',
         s ? JSON.stringify(s.extraction) : null, lu.ok ? null : String(lu.erreur).slice(0, 300)]);
-      if (lu.ok && lu.lignes.length) await ecrireLignes(cx, scan.facture_id, lu.lignes);
+      if (lu.ok && lu.lignes.length) await ecrireLignes(cx, scan.facture_id, lu.lignes, { pages: lu.pages_positionnees, extraction: s?.extraction });
       return 'lue';
     })));
   }
@@ -469,7 +478,7 @@ export function creerServiceLecture({
       if (!f?.contenu?.length) return null;
       let ia = false;
       const client = { completer: async () => { ia = true; throw new Error('sans IA'); } };
-      const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: await identiteEspace() });
+      const lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, client, espace: await identiteEspace(), positions: true });
       return { lu, ia };
     } catch { return null; }
   }
@@ -517,7 +526,7 @@ export function creerServiceLecture({
       if (!lu) {
         const f = await stockage.lire(config.bucket, `factures/${scan.fichier_path}`);
         if (!f || !f.contenu || f.contenu.length === 0) throw new ErreurIaTransitoire('fichier introuvable', []);
-        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await identiteEspace(), noterAppels,
+        lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(f.contenu) }, modele, modeleSecours, delais, client, espace: await identiteEspace(), noterAppels, positions: true,
           signaler: (code) => journal({ action: 'lecture_planifiee', statut: 'erreur', code }) });
       }
     } catch (e) {

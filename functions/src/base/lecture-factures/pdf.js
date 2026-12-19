@@ -1,4 +1,6 @@
 // Lecteur de PDF (PR 7a) : texte et pièces jointes intégrées, avec pdfjs-dist (version exacte dans functions/package.json). Aucun appel réseau, aucune exécution de script du PDF.
+import { rangeesAvecPositions, vueDePage } from '../pdf-positions.js';
+
 let pdfjs = null;
 async function charger() {
   if (!pdfjs) pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
@@ -57,8 +59,10 @@ export async function ouvrirPdf(octets) {
 /**
  * Texte des premières pages (espaces réduits), rangées de TOUTES les pages (80 au plus), nombre de pages et pièces jointes intégrées [{ nom, octets }] : SEULES les pièces « .xml » de 2 Mo au plus sont recopiées.
  * Le temps est borné (Promise.race, `delaiMs`) : au-delà, la tâche pdfjs est détruite et la lecture échoue (« PDF trop long à lire »).
+ * `positions` (PR 12c-1) : rend EN PLUS `pages_positionnees` (les mêmes pages, en rangées de morceaux avec leur cadre sur la page vue à l'écran), dans la MÊME boucle de pages et avec les MÊMES morceaux ;
+ * sans l'option, l'objet rendu a exactement les cinq clés d'avant et `getViewport` n'est pas appelé.
  */
-export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
+export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS, positions = false } = {}) {
   const lib = await charger();
   const { tache, promesse } = ouvrir(octets, lib);
   let minuterie;
@@ -67,6 +71,7 @@ export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
     const doc = await promesse;
     let texte = '';
     const rangs = [];
+    let pagesPositionnees = positions === true ? [] : null;
     // La première page porte-t-elle une image (logo, en-tête du fournisseur en image) ? null = on n'a pas pu le voir.
     let images = null;
     for (let n = 1; n <= Math.min(doc.numPages, PAGES_LECTURE_MAX); n++) {
@@ -74,6 +79,9 @@ export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
       const contenu = await page.getTextContent();
       if (n <= PAGES_TEXTE) texte += `${contenu.items.map((i) => i.str ?? '').join(' ')}\n`;
       rangs.push(rangsDePage(contenu.items));
+      if (positions === true && pagesPositionnees) {
+        try { pagesPositionnees.push(rangeesAvecPositions(contenu.items, vueDePage(page))); } catch { pagesPositionnees = null; }   // une position qui plante ne perd jamais une lecture
+      }
       if (n === 1) images = await pageAvecImage(page, lib);
     }
     const joints = [];
@@ -82,7 +90,9 @@ export async function lirePdf(octets, { delaiMs = DELAI_LECTURE_PDF_MS } = {}) {
       const nom = String(p?.filename || cle);
       if (p?.content && /\.xml$/i.test(nom) && p.content.byteLength <= TAILLE_MAX_PIECE_XML) joints.push({ nom, octets: new Uint8Array(p.content) });
     }
-    return { texte: texte.replace(/\s+/g, ' ').trim(), pages: doc.numPages, rangs, joints, images };
+    const sortie = { texte: texte.replace(/\s+/g, ' ').trim(), pages: doc.numPages, rangs, joints, images };
+    if (positions === true) sortie.pages_positionnees = pagesPositionnees ?? [];
+    return sortie;
   })();
   travail.catch(() => {}); // une lecture qui finit après le délai ne laisse pas d'erreur non rattrapée
   try {

@@ -485,6 +485,9 @@ begin
   perform public.previsionnel_valider_mois(2026, 3);
   -- 125 : un repère (cadre du chiffre sur la page du PDF) de la balance d'essai, rangé par la fonction de la voie écran.
   perform public.previsionnel_noter_reperes(v_d, jsonb_build_array(jsonb_build_object('nature', 'debit', 'cle', '641100', 'page', 1, 'x', 0.5, 'y', 0.15, 'largeur', 0.05, 'hauteur', 0.01)));
+  -- 127 : un repère (cadre d'une ligne sur la page du PDF) de la facture d'essai, rangé par la fonction de la voie écran.
+  perform public.factures_noter_reperes((select facture_id from ids_a), jsonb_build_array(jsonb_build_object('nature', 'ligne', 'position',
+    (select min(l."position") from public.lignes_facture_lues l where l.facture_id = (select facture_id from ids_a) and l.archive_le is null), 'page', 1, 'x', 0.1, 'y', 0.3, 'largeur', 0.8, 'hauteur', 0.02)));
 end $$;
 
 do $$

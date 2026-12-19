@@ -453,10 +453,20 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, no
  * Un PDF à plusieurs documents (lecture par code) : les suivants sont dans `autres` [{ scan, lignes, avertissements }].
  * `modele` vide : lève une Error claire (la lecture est refusée, voir MODELE_LECTURE_FACTURES).
  */
-export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null, noterAppels = null, signaler = () => {} }) {
+export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null, noterAppels = null, signaler = () => {}, positions = false }) {
+  const suivi = { pages: null };
+  const lu = await lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions: positions === true, suivi });
+  // PR 12c-1 : sans l'option `positions`, la réponse est EXACTEMENT celle d'avant (aucune clé de plus). Avec elle : `pages_positionnees` (les pages en rangées de morceaux avec leur cadre), la MÊME lecture du PDF que
+  // celle du texte ; null si le PDF n'a pas été lu en entier (plus de 80 pages) ou pas lu du tout. Jamais gardée dans la base : elle ne sert qu'à noter les repères.
+  if (positions !== true || !lu || typeof lu !== 'object') return lu;
+  return { ...lu, pages_positionnees: Array.isArray(suivi.pages) && suivi.pages.length === suivi.nbPages ? suivi.pages : null };
+}
+
+async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions, suivi }) {
   const appels = [];
   if (typeof modele !== 'string' || !modele.trim()) throw new Error('Modèle de lecture non choisi : la lecture automatique des factures est refusée.');
-  const tri = await analyserFichier({ nom: fichier.nom, octets: fichier.octets });
+  const tri = await analyserFichier({ nom: fichier.nom, octets: fichier.octets, ...(positions ? { positions: true } : {}) });
+  if (positions) { suivi.pages = tri.pages_positionnees ?? null; suivi.nbPages = tri.pages; }
   const avertissements = tri.xml_ignore ? [`xml_ignore:${tri.xml_ignore.code}`] : [];
   // Règle propre à un fournisseur : reconnue AVANT l'appel (texte du PDF, ou XML Factur-X), jamais par un appel de plus ; sinon la consigne est celle de tout le monde.
   const reconnaitre = (indices) => regleDuFournisseur(indices);

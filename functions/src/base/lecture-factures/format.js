@@ -27,7 +27,7 @@ const estJpeg = (o) => o[0] === 0xff && o[1] === 0xd8 && o[2] === 0xff;
  * Classe un fichier. Entrée : { nom, type_mime?, octets }. Sortie : { format, raison, pages?, facturx? (lecture du XML) , xml_nom? }.
  * Ne fait AUCUN appel réseau ni à l'IA.
  */
-export async function trierFormat({ nom = '', type_mime = '', octets }) {
+export async function trierFormat({ nom = '', type_mime = '', octets, positions = false }) {
   const o = octets instanceof Uint8Array ? octets : new Uint8Array(octets ?? []);
   const nomMin = String(nom).toLowerCase();
   const mime = String(type_mime).toLowerCase();
@@ -35,26 +35,26 @@ export async function trierFormat({ nom = '', type_mime = '', octets }) {
 
   if (nomPdf) {
     if (!commencePdf(o)) return { format: FORMATS.TYPE_NON_ENREGISTRE, raison: 'Le fichier se dit PDF mais ne commence pas par %PDF-.' };
-    return trierPdf(o);
+    return trierPdf(o, positions);
   }
   if (nomMin.endsWith('.xml') || mime.includes('xml')) return { format: FORMATS.NON_LU_V1, raison: 'xml_seul : lu en V2 seulement (Q4).' };
   if (/\.(jpe?g|png|gif|tiff?|webp|heic)$/.test(nomMin) || mime.startsWith('image/') || estPng(o) || estJpeg(o)) {
     return { format: FORMATS.NON_LU_V1, raison: 'image : lue en V2 seulement (Q4).' };
   }
-  if (commencePdf(o)) return trierPdf(o); // nom sans extension, contenu PDF
+  if (commencePdf(o)) return trierPdf(o, positions); // nom sans extension, contenu PDF
   return { format: FORMATS.TYPE_NON_ENREGISTRE, raison: 'Type de fichier non enregistré.' };
 }
 
-async function trierPdf(o) {
+async function trierPdf(o, positions = false) {
   if (o.byteLength > TAILLE_MAX_PDF) return { format: FORMATS.PDF_ILLISIBLE, raison: `PDF trop gros (${o.byteLength} octets, maximum ${TAILLE_MAX_PDF}).` };
   let lu;
-  try { lu = await lirePdf(o); } catch (e) { return { format: FORMATS.PDF_ILLISIBLE, raison: `PDF illisible : ${e.message}` }; }
+  try { lu = await lirePdf(o, positions ? { positions: true } : {}); } catch (e) { return { format: FORMATS.PDF_ILLISIBLE, raison: `PDF illisible : ${e.message}` }; }
   const xml = choisirXmlFacture(lu.joints);
   let xml_ignore = null;
   if (xml) {
     try {
       const objet = lireXmlSur(xml.octets);
-      if (estCii(objet)) return { format: FORMATS.FACTURX, raison: 'XML de facture intégré au PDF.', pages: lu.pages, scanne: lu.texte.length < TEXTE_MINIMUM, xml_nom: xml.nom, xml_octets: xml.octets };
+      if (estCii(objet)) return { format: FORMATS.FACTURX, raison: 'XML de facture intégré au PDF.', pages: lu.pages, scanne: lu.texte.length < TEXTE_MINIMUM, xml_nom: xml.nom, xml_octets: xml.octets, ...(positions ? { pages_positionnees: lu.pages_positionnees } : {}) };
     } catch (e) {
       // Décision prise seul (PR 7b, règle « l'outil avertit, il ne bloque pas ») : un XML joint douteux (DTD, entité, trop gros, illisible) n'empêche pas de lire le PDF lisible :
       // le XML est IGNORÉ (jamais lu, jamais exécuté), le PDF est lu comme un PDF, et un avertissement `xml_ignore` garde la trace.
@@ -64,7 +64,7 @@ async function trierPdf(o) {
   const format = lu.texte.length >= TEXTE_MINIMUM ? FORMATS.PDF_TEXTE : FORMATS.PDF_SCANNE;
   return {
     format, raison: format === FORMATS.PDF_TEXTE ? `${lu.texte.length} caractères de texte.` : 'Moins de 40 caractères de texte : lecture des images des pages.', pages: lu.pages, texte: lu.texte, rangs: lu.rangs, images: lu.images,
-    ...(xml_ignore ? { xml_ignore } : {}),
+    ...(xml_ignore ? { xml_ignore } : {}), ...(positions ? { pages_positionnees: lu.pages_positionnees } : {}),
   };
 }
 

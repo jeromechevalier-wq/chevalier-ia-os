@@ -6,11 +6,12 @@
 // une ligne retrouvée avant le premier en-tête (BL cité en pied de bloc), un trou, ou un BL de l'IA qui contredit le texte : AUCUN BL n'est rangé et `bl_a_verifier` est posé.
 // Un BL donné par l'IA n'est accepté que s'il figure dans le texte (quand il y en a un) et ne contredit pas le code.
 
-const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+/** PR 12c-1 : exportées sans changer leur comportement (la recherche des repères d'une facture s'en sert : mêmes règles que `bonsDesLignes`). */
+export const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const compact = (s) => norm(s).replace(/ /g, '');
 const RE_LABEL = /^\s*(?:B\.?\s?L\b\.?|bon\s+de\s+livraison|bordereau\s+de\s+livraison|votre\s+livraison|livraison\s+n[°o˚º])\s*/i;
 // Ferment un bloc : les totaux de la facture. « Total page », « Total à reporter », « Sous-total » NE ferment PAS (le bloc continue après un saut de page).
-const RE_FIN_DE_BLOC = /^(total ht|total tva|total ttc|total general|total facture|net a payer|montant ht|base ht|tva|recapitulatif)\b/;
+export const RE_FIN_DE_BLOC = /^(total ht|total tva|total ttc|total general|total facture|net a payer|montant ht|base ht|tva|recapitulatif)\b/;
 const RE_DATE = /\bdu\s+(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b/i;
 const RE_CELLULE_NOMBRE = /^-?\d[\d ]*(?:[.,]\d+)?$/;
 const chiffres = (s) => (String(s).match(/\d/g) ?? []).length;
@@ -45,7 +46,7 @@ export function blDeLIa(v) {
   return t.length >= 3 && t.length <= 40 && chiffres(t) > 0 && !/^(null|none|n\/a|nan|undefined)$/i.test(t) ? t : null;
 }
 
-const nombresDe = (rang) => {
+export const nombresDe = (rang) => {
   const out = [];
   for (const c of String(rang).split('|')) {
     for (const x of [c.replace(/\s/g, ''), ...c.split(/\s+/)]) {
