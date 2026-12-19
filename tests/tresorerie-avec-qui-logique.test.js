@@ -6,7 +6,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  ajoutPret, classerEchecAjout, corpsAjout, creationComplete, dateReelle, etiquetteParDefaut, ligneCreerVisible, ligneDeFiche, libelleAvecQui, pastillesDe, rangerChoix, texteAffiner, NOM_MAX,
+  ajoutPret, classerEchecAjout, corpsAjout, creationComplete, dateReelle, etiquetteDuType, ligneCreerVisible, ligneDeFiche, libelleAvecQui, phraseDuFiltre, rangerChoix, texteAffiner, typeParDefaut,
+  NOM_DU_TYPE, NOM_MAX, TYPES_A_LA_CREATION, TYPES_DU_FILTRE, compteDuType,
 } from '../js/modules/tresorerie/logique-avec-qui.js';
 import { ACTIONS_AVEC_QUI, creerDonneesAvecQui } from '../js/modules/tresorerie/donnees-avec-qui.js';
 import { actionsPossibles, gestesBarres, phraseConfirmation, TEXTES_AJOUT } from '../js/modules/tresorerie/logique-fenetres.js';
@@ -16,42 +17,51 @@ const RACINE = fileURLToPath(new URL('..', import.meta.url));
 const et = (code, nom, couleur = '#8a9bb4') => ({ id: `et-${code}`, nom, couleur, code });
 const REPONSE = () => ({
   fournisseurs: [{ id: 'f1', nom: 'Fournisseur Essai A' }],
-  organisations: [{ id: 'o2', nom: 'Zeta Essai', etiquettes: [et('tiers', 'Tiers'), et('client', 'Client'), et('tva', 'TVA')] }, { id: 'o1', nom: 'Alpha Essai', etiquettes: [] }],
-  personnes: [{ id: 'p1', nom: 'Beta Essai', organisation: { id: 'o1', nom: 'Alpha Essai', archivee: false }, etiquettes: [et('salarie', 'Salarié')] }, { id: 'p2', nom: 'alpha essai', organisation: null, etiquettes: [] }],
-  etiquettes: [et('tiers', 'Tiers'), et('client', 'Client')], plus: { fournisseurs: false, organisations: false, personnes: true },
+  organisations: [{ id: 'o2', nom: 'Zeta Essai', etiquettes: [et('organisme', 'Organisme')], type: et('organisme', 'Organisme', '#b98ee0') }, { id: 'o1', nom: 'Alpha Essai', etiquettes: [], type: null }],
+  personnes: [{ id: 'p1', nom: 'Beta Essai', organisation: { id: 'o1', nom: 'Alpha Essai', archivee: false }, etiquettes: [et('salarie', 'Salarié')], type: et('salarie', 'Salarié', '#ecbc06') },
+    { id: 'p2', nom: 'alpha essai', organisation: null, etiquettes: [], type: et('client_particulier', 'Client particulier', '#3fbf7f') }],
+  etiquettes: [et('fournisseur', 'Fournisseur', '#fd6455'), et('client_particulier', 'Client particulier'), et('client_entreprise', 'Client entreprise')], plus: { fournisseurs: false, organisations: false, personnes: true },
 });
 
-describe('TM.1 la liste rangée', () => {
-  test('TM.1 fournisseurs d\'abord, puis UN groupe de fiches (personnes et organisations mêlées) par nom simplifié, puis genre, puis identifiant', () => {
+describe('TM.1 la liste rangée (D2c : UNE seule liste, un seul type par ligne)', () => {
+  test('TM.1 une seule liste : fournisseurs des Achats, organisations et personnes mêlés, par nom simplifié, puis genre, puis identifiant', () => {
     const r = rangerChoix(REPONSE());
-    assert.deepEqual(r.fournisseurs.map((l) => l.nom), ['Fournisseur Essai A']);
-    assert.deepEqual(r.fiches.map((l) => `${l.genre}:${l.id}`), ['organisation:o1', 'personne:p2', 'personne:p1', 'organisation:o2']);   // « Alpha » ×2 (organisation avant personne), « Beta », « Zeta »
-    assert.equal(r.plus.fiches, true);
-    assert.equal(r.plus.fournisseurs, false);
+    assert.deepEqual(r.lignes.map((l) => `${l.genre}:${l.id}`), ['organisation:o1', 'personne:p2', 'personne:p1', 'fournisseur:f1', 'organisation:o2']);   // un seul classement par nom : « Alpha » ×2 (organisation avant personne), « Beta », « Fournisseur Essai A » (des Achats, mêlé aux autres), « Zeta »
+    assert.equal(r.plus, true);
+    assert.ok(!('fournisseurs' in r) && !('fiches' in r), 'plus de groupes');
   });
-  test('TM.1 le survol : « Personne de <organisation> », « Organisation », « Personne », « Fournisseur des Achats »', () => {
+  test('TM.1 chaque ligne porte UN type (ou null : « – ⓘ ») ; un fournisseur des Achats est un « Fournisseur », teinte de l\'étiquette de l\'espace', () => {
     const r = rangerChoix(REPONSE());
-    assert.equal(r.fiches.find((l) => l.id === 'p1').survol, 'Personne de Alpha Essai');
-    assert.equal(r.fiches.find((l) => l.id === 'p2').survol, 'Personne');
-    assert.equal(r.fiches.find((l) => l.id === 'o1').survol, 'Organisation');
-    assert.equal(r.fournisseurs[0].survol, 'Fournisseur des Achats');
+    const l = (id) => r.lignes.find((x) => x.id === id);
+    assert.deepEqual(l('f1').type, { code: 'fournisseur', nom: 'Fournisseur', couleur: '#fd6455' });
+    assert.deepEqual(l('o2').type, { code: 'organisme', nom: 'Organisme', couleur: '#b98ee0' });
+    assert.equal(l('p1').type.nom, 'Salarié');
+    assert.equal(l('o1').type, null);
+    for (const x of r.lignes) assert.ok(!('etiquettes' in x), 'plus de pastilles d\'étiquette');
   });
-  test('TM.1 une réponse illisible rend des listes vides, sans exception', () => {
+  test('TM.1 le survol : « Rattachée à <organisation> » ou le type ; le genre n\'est jamais dit', () => {
+    const r = rangerChoix(REPONSE());
+    assert.equal(r.lignes.find((l) => l.id === 'p1').survol, 'Rattachée à Alpha Essai');
+    assert.equal(r.lignes.find((l) => l.id === 'p2').survol, 'Client particulier');
+    assert.equal(r.lignes.find((l) => l.id === 'f1').survol, 'Fournisseur des Achats');
+    assert.doesNotMatch(JSON.stringify(r.lignes.map((l) => l.survol)), /Personne|Organisation/);
+  });
+  test('TM.1 une réponse illisible rend une liste vide, sans exception ; un code de type inconnu n\'est pas un type', () => {
     for (const x of [null, undefined, 3, 'x', {}, { fournisseurs: 'x', personnes: [null, { id: 3 }] }]) {
       const r = rangerChoix(x);
-      assert.deepEqual([r.fournisseurs, r.fiches, r.etiquettes], [[], [], []]);
+      assert.deepEqual([r.lignes, r.etiquettes], [[], []]);
     }
+    assert.equal(rangerChoix({ organisations: [{ id: 'o', nom: 'A', type: { code: 'tiers', nom: 'Tiers' } }] }).lignes[0].type, null);
+  });
+  test('TM.1 les cinq types, écrits une fois : l\'ordre de « + Créer » et l\'ordre du filtre (décisions 71 et 72), aucun « Autre »', () => {
+    assert.deepEqual([...TYPES_A_LA_CREATION], ['client_particulier', 'client_entreprise', 'fournisseur', 'salarie', 'organisme']);
+    assert.deepEqual([...TYPES_DU_FILTRE], ['fournisseur', 'organisme', 'client_particulier', 'client_entreprise', 'salarie']);
+    assert.deepEqual(Object.keys(NOM_DU_TYPE).sort(), [...TYPES_A_LA_CREATION].sort());
+    assert.deepEqual(TYPES_A_LA_CREATION.map((c) => NOM_DU_TYPE[c]), ['Client particulier', 'Client entreprise', 'Fournisseur', 'Salarié', 'Organisme']);
   });
 });
 
-describe('TM.2 pastilles, « + Créer », étiquette proposée', () => {
-  test('TM.2 deux pastilles au plus, puis « +N »', () => {
-    const o = rangerChoix(REPONSE()).fiches.find((l) => l.id === 'o2');
-    const p = pastillesDe(o.etiquettes);
-    assert.equal(p.visibles.length, 2);
-    assert.equal(p.reste, 1);
-    assert.deepEqual(pastillesDe([]), { visibles: [], reste: 0 });
-  });
+describe('TM.2 « + Créer », filtre par type', () => {
   test('TM.2 « + Créer » : texte non vide et aucune ligne du même nom (simplifié) ; jamais pour un texte vide', () => {
     const r = rangerChoix(REPONSE());
     assert.equal(ligneCreerVisible('', r), false);
@@ -61,23 +71,34 @@ describe('TM.2 pastilles, « + Créer », étiquette proposée', () => {
     assert.equal(ligneCreerVisible('Alpha', r), true);   // seulement le même nom EXACT (simplifié), pas un début de nom
     assert.equal(ligneCreerVisible('fournisseur essai a', r), false);
   });
-  test('TM.2 l\'étiquette proposée suit le sens et se lit par son code ; à défaut la première ; aucune si l\'espace n\'en a pas', () => {
-    const liste = [et('client', 'Cliente renommée'), et('tiers', 'Autre nom')];
-    assert.equal(etiquetteParDefaut(liste, 'sortie').code, 'tiers');
-    assert.equal(etiquetteParDefaut(liste, 'entree').code, 'client');
-    assert.equal(etiquetteParDefaut([et('tva', 'TVA')], 'sortie').code, 'tva');
-    assert.equal(etiquetteParDefaut([], 'sortie'), null);
+  test('TM.2 le type proposé dans « + Créer » : celui du filtre actif, jamais un type préchoisi sans filtre ; l\'étiquette se retrouve par son CODE', () => {
+    assert.equal(typeParDefaut(null), null);
+    assert.equal(typeParDefaut('organisme'), 'organisme');
+    assert.equal(typeParDefaut('tiers'), null);
+    const r = rangerChoix(REPONSE());
+    assert.equal(etiquetteDuType(r.etiquettes, 'fournisseur'), 'et-fournisseur');
+    assert.equal(etiquetteDuType(r.etiquettes, 'organisme'), '');
+  });
+  test('TM.2 sous la liste : « 3 organismes. Taper un nom affine… » ; une seule : singulier ; liste coupée : sans décompte ; vide : « Aucun résultat pour… » ; sans filtre : rien', () => {
+    const trois = { lignes: [1, 2, 3], plus: false };
+    assert.equal(phraseDuFiltre('organisme', trois), '3 organismes. Taper un nom affine ensuite dans cette liste. Un clic sur « Tous » remet tout.');
+    assert.equal(compteDuType('organisme', 1), '1 organisme');
+    assert.equal(compteDuType('client_particulier', 2), '2 clients particuliers');
+    assert.equal(compteDuType('salarie', 2), '2 salariés');
+    assert.equal(phraseDuFiltre('fournisseur', { lignes: [1], plus: true }), 'Taper un nom affine ensuite dans cette liste. Un clic sur « Tous » remet tout.');
+    assert.equal(phraseDuFiltre('salarie', { lignes: [], plus: false }), 'Aucun résultat pour « Salarié ». Tape un nom pour créer une fiche de ce type.');
+    assert.equal(phraseDuFiltre(null, trois), null);
   });
   test('TM.2 « Tape pour affiner » quand le serveur a coupé une liste', () => {
     assert.match(texteAffiner(rangerChoix(REPONSE())), /autres fiches/);
     assert.equal(texteAffiner(rangerChoix({ ...REPONSE(), plus: {} })), null);
-    assert.match(texteAffiner(rangerChoix({ ...REPONSE(), plus: { fournisseurs: true } })), /fournisseurs/);
+    assert.match(texteAffiner(rangerChoix({ ...REPONSE(), plus: { fournisseurs: true } })), /autres fiches/);
   });
 });
 
 describe('TM.3 prêt à enregistrer et corps envoyé', () => {
   const choix = { genre: 'organisation', id: 'o1' };
-  const creation = { nom: 'Fiche Neuve', type: 'organisation', etiquetteId: 'et-tiers' };
+  const creation = { nom: 'Fiche Neuve', type: 'organisme', etiquetteId: 'et-organisme' };
   test('TM.3 prêt : une personne en face, un montant entier > 0, une échéance RÉELLE', () => {
     const base = { choix, creation: null, montant: 100, echeance: '2026-12-31' };
     assert.equal(ajoutPret(base), true);
@@ -92,18 +113,21 @@ describe('TM.3 prêt à enregistrer et corps envoyé', () => {
     assert.equal(dateReelle('2026-02-29'), false);
     assert.equal(dateReelle('31/12/2026'), false);
   });
-  test('TM.3 un « + Créer » incomplet n\'est pas prêt (nom vide ou trop long, type inconnu, pas d\'étiquette)', () => {
+  test('TM.3 un « + Créer » incomplet n\'est pas prêt (nom vide ou trop long, AUCUN type choisi, type inconnu, pas d\'étiquette)', () => {
     assert.equal(creationComplete(creation), true);
     assert.equal(creationComplete({ ...creation, nom: '  ' }), false);
     assert.equal(creationComplete({ ...creation, nom: 'x'.repeat(NOM_MAX + 1) }), false);
+    assert.equal(creationComplete({ ...creation, type: null }), false);
     assert.equal(creationComplete({ ...creation, type: 'societe' }), false);
+    assert.equal(creationComplete({ ...creation, type: 'tiers' }), false);
     assert.equal(creationComplete({ ...creation, etiquetteId: '' }), false);
     assert.equal(creationComplete(null), false);
   });
   test('TM.3 le corps : le sens, UNE personne en face, des centimes entiers, l\'échéance ; rien d\'autre ; la confirmation seulement après « Créer quand même »', () => {
     assert.deepEqual(corpsAjout({ sens: 'sortie', choix, montant: 123456, echeance: '2026-12-31' }), { sens: 'sortie', avec_qui: { genre: 'organisation', id: 'o1' }, montant: 123456, echeance: '2026-12-31' });
     assert.deepEqual(corpsAjout({ sens: 'entree', creation: { ...creation, nom: '  Fiche Neuve ' }, montant: 5, echeance: '2027-01-01' }),
-      { sens: 'entree', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche Neuve', etiquette_id: 'et-tiers' }, montant: 5, echeance: '2027-01-01' });
+      { sens: 'entree', nouvelle_fiche: { nom: 'Fiche Neuve', etiquette_id: 'et-organisme' }, montant: 5, echeance: '2027-01-01' });
+    assert.ok(!('genre' in corpsAjout({ sens: 'entree', creation, montant: 5, echeance: '2027-01-01' }).nouvelle_fiche), 'jamais de genre : le serveur le déduit du type');
     assert.equal(corpsAjout({ sens: 'sortie', creation, montant: 5, echeance: '2027-01-01', confirmerDoublon: true }).nouvelle_fiche.confirmer_doublon, true);
     const c = corpsAjout({ sens: 'sortie', choix, montant: 5, echeance: '2027-01-01' });
     for (const k of ['societe', 'societe_id', 'avoir', 'numero', 'date_piece', 'moyen', 'repetition', 'delegation', 'nouvelle_fiche']) assert.ok(!(k in c), k);
@@ -131,7 +155,7 @@ describe('TM.4 les échecs', () => {
     assert.equal(ligneDeFiche({ genre: 'organisation', id: 'o1', nom: 'Alpha', archivee: true, etiquettes: [] }), null);
     assert.equal(ligneDeFiche({ genre: 'fournisseur', id: 'f', nom: 'A' }), null);
     assert.equal(ligneDeFiche(null), null);
-    assert.equal(ligneDeFiche({ genre: 'organisation', id: 'o1', nom: 'Alpha', archivee: false, etiquettes: [et('tiers', 'Tiers')] }).cle, 'organisation:o1');
+    assert.equal(ligneDeFiche({ genre: 'organisation', id: 'o1', nom: 'Alpha', archivee: false, etiquettes: [et('organisme', 'Organisme')], type: et('organisme', 'Organisme') }).cle, 'organisation:o1');
   });
 });
 
@@ -177,8 +201,11 @@ describe('TM.6 verrous', () => {
     const d = creerDonneesAvecQui({ appeler: async (x) => { vus.push(x); return {}; } });
     await d.choisir('  Alpha  ');
     await d.choisir('');
+    await d.choisir('Beta', 'organisme');
+    await d.choisir('', 'salarie');
     await d.lireFiche('organisation', 'o1');
-    assert.deepEqual(vus, [{ action: 'choix_avec_qui', texte: 'Alpha' }, { action: 'choix_avec_qui' }, { action: 'lire_fiche', genre: 'organisation', id: 'o1' }]);
+    assert.deepEqual(vus, [{ action: 'choix_avec_qui', texte: 'Alpha' }, { action: 'choix_avec_qui' }, { action: 'choix_avec_qui', texte: 'Beta', etiquette_code: 'organisme' },
+      { action: 'choix_avec_qui', etiquette_code: 'salarie' }, { action: 'lire_fiche', genre: 'organisation', id: 'o1' }]);
     const code = readFileSync(join(RACINE, 'js/modules/tresorerie/donnees-avec-qui.js'), 'utf8');
     assert.doesNotMatch(code, /creer_(personne|organisation)|modifier_fiche|archiver_fiche|poser_etiquettes/);
   });

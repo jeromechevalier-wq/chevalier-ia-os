@@ -18,8 +18,8 @@ export async function appelerRepertoire(demande) {
 /** `appeler` : injectable (les essais donnent un faux). */
 export function creerDonneesAvecQui({ appeler = appelerRepertoire } = {}) {
   return {
-    /** La liste de la case : sans texte, les premiers de chaque groupe ; avec texte, ceux qui le contiennent (le serveur coupe à 30 par groupe et dit `plus`). */
-    choisir: (texte = '') => { const t = String(texte ?? '').trim().slice(0, TEXTE_MAX); return appeler({ action: 'choix_avec_qui', ...(t ? { texte: t } : {}) }); },
+    /** La liste de la case : sans texte, les premiers de chaque liste ; avec texte, ceux qui le contiennent (le serveur coupe à 30 par liste et dit `plus`). `type` : le code du type cherché (filtre « Je cherche un : »), ou rien = « Tous ». */
+    choisir: (texte = '', type = null) => { const t = String(texte ?? '').trim().slice(0, TEXTE_MAX); return appeler({ action: 'choix_avec_qui', ...(t ? { texte: t } : {}), ...(typeof type === 'string' && type ? { etiquette_code: type } : {}) }); },
     /** Une fiche entière (nom, étiquettes, organisation…) : rend `{ fiche }`. */
     lireFiche: (genre, id) => appeler({ action: 'lire_fiche', genre, id }),
   };

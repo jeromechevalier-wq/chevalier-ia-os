@@ -10,7 +10,7 @@ import {
   MOYENS_CHOIX, libelleMoyen, TEXTES_FENETRES as T, TEXTES_AJOUT as TA, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
   messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix, gestesBarres, estEncaissement,
 } from './logique-fenetres.js';
-import { creerCaseAvecQui } from './case-avec-qui.js';
+import { creerCaseAvecQui, pastilleDeType } from './case-avec-qui.js';
 import { creerDonneesAvecQui } from './donnees-avec-qui.js';
 import { ajoutPret, classerEchecAjout, corpsAjout } from './logique-avec-qui.js';
 import { TEXTES_DOUBLONS as TD, casesDeCote, clePaire, texteRaison } from './logique-doublons.js';
@@ -274,7 +274,9 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
       const dispo = pasPayees();
       racine.append(
         h('section', { class: 'tresorerie-question', dataset: { role: 'en-face' } }, h('h3', {}, estEncaissement(e) ? TA.payeur : TA.beneficiaire),
-          h('div', { class: 'tresorerie-verrouille', dataset: { role: 'en-face-verrouille' } }, e.nom ? h('span', { class: 'tresorerie-verrouille-nom' }, e.nom) : valeurManquante(BULLES.nom, TA.beneficiaire), icone('lock', { taille: 14 })),
+          h('div', { class: 'tresorerie-verrouille', dataset: { role: 'en-face-verrouille' } }, e.nom ? h('span', { class: 'tresorerie-verrouille-nom' }, e.nom) : valeurManquante(BULLES.nom, TA.beneficiaire),
+            // D2c : le TYPE de la fiche, en lecture seule (il ne se change pas ici) ; « – ⓘ » avec sa raison quand la fiche n'en a pas.
+            h('span', { class: 'tresorerie-type-lecture', title: TA.typeDeLaFiche, dataset: { role: 'type-fiche' } }, pastilleDeType(e.type ?? null, { raison: e.type_raison === 'ancien_modele' ? TA.sansTypeAncienModele : TA.sansType })), icone('lock', { taille: 14 })),
           h('p', { class: 'tresorerie-aide' }, TA.changerPersonne)),
         h('section', { class: 'tresorerie-question' },
           ...(dispo.length > 1 ? [h('h3', {}, T.question2), selectFacture()] : []),

@@ -5,7 +5,7 @@
 // Le service (tresorerie-base.js) contrôle le droit de la personne, ouvre UNE transaction et appelle `executer` ; les refus de la base sont traduits là-bas par leur code `detail`.
 
 import { ErreurPorte } from './porte-requetes.js';
-import { SQL_ECRITURE as SQL_FICHES, REFUS_CRMSQL, traduireRefusCrmsql } from './crmsql-base.js';
+import { SQL_ECRITURE as SQL_FICHES, REFUS_CRMSQL, traduireRefusCrmsql, GENRE_DU_TYPE } from './crmsql-base.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
@@ -70,12 +70,12 @@ export const REFUS_MOUVEMENT = Object.freeze({
 const STATUT_DE_APPEL = Object.freeze({ 'invalid-argument': 400, 'permission-denied': 403, 'already-exists': 409, 'not-found': 404, 'failed-precondition': 409, aborted: 409 });
 export const MESSAGE_GESTE_NON_PERMIS = 'Cette action n\'est pas encore possible sur ce mouvement.';
 const refusGeste = () => new ErreurPorte(409, 'geste_non_permis', MESSAGE_GESTE_NON_PERMIS);
-/** Les identifiants d'une fiche déjà existante d'un refus de doublon : l'identifiant (uuid seul) vient du `hint` de la base ; aucun nom. */
+/** Les identifiants d'une fiche déjà existante d'un refus de doublon : l'identifiant (uuid seul) vient du `hint` de la base ; aucun nom. Le garde-fou cherche dans les DEUX tables (129) : le genre est inconnu ici (null), le service le complète par une relecture. */
 const detailsDoublon = (genre, hint) => ({ fiche_existante: hint ? { genre, id: hint } : null });
 
 /**
  * Traduit une erreur de la base pour CETTE action : (1) les refus de T1 ; (2) les refus des fiches (`traduireRefusCrmsql` de crmsql-base.js, avec la fiche déjà existante d'un doublon) ;
- * sinon null (le service applique alors `REFUS_BASE`, puis le défaut). Jamais le texte brut de `pg`. `params` : ce que `valider` a rendu (genre demandé d'une nouvelle fiche).
+ * sinon null (le service applique alors `REFUS_BASE`, puis le défaut). Jamais le texte brut de `pg`. `params` : ce que `valider` a rendu.
  */
 export function traduireRefusMouvement(e, params = null) {
   if (e instanceof ErreurPorte) return e;
@@ -87,27 +87,26 @@ export function traduireRefusMouvement(e, params = null) {
   if (!Object.hasOwn(REFUS_CRMSQL, t.code)) return null;
   const statut = STATUT_DE_APPEL[REFUS_CRMSQL[t.code].appel] ?? 400;
   if (t.code === 'doublon_nom' || t.code === 'siren_en_double') {
-    const genre = t.code === 'siren_en_double' ? 'organisation' : (params?.nouvelleFiche?.genre ?? null);
-    return new ErreurPorte(409, t.code, t.message, detailsDoublon(genre, t.hint));
+    return new ErreurPorte(409, t.code, t.message, detailsDoublon(t.code === 'siren_en_double' ? 'organisation' : null, t.hint));
   }
   return new ErreurPorte(statut, t.code, t.message);
 }
 
 const SENS_DE_L_ECRAN = Object.freeze({ sortie: 'fournisseur', entree: 'client' });
 const GENRES_EN_FACE = Object.freeze(['fournisseur', 'personne', 'organisation']);
-const GENRES_DE_FICHE = Object.freeze(['personne', 'organisation']);
 function avecQui(v) {
   if (!objet(v) || Object.keys(v).some((k) => !['genre', 'id'].includes(k))) return non();
   return { genre: dans(GENRES_EN_FACE, v.genre), id: uuid(v.id) };
 }
+/** Une nouvelle fiche : son nom et son TYPE (l'étiquette). Le genre n'est plus envoyé (une clé `genre` est refusée) : il se déduit du type, côté serveur (GENRE_DU_TYPE). */
 function nouvelleFiche(v) {
-  if (!objet(v) || Object.keys(v).some((k) => !['genre', 'nom', 'etiquette_id', 'confirmer_doublon'].includes(k))) return non();
-  return { genre: dans(GENRES_DE_FICHE, v.genre), nom: texte(v.nom, 200), etiquetteId: uuid(v.etiquette_id), confirmer: booleenOuDefaut(v.confirmer_doublon, false) };
+  if (!objet(v) || Object.keys(v).some((k) => !['nom', 'etiquette_id', 'confirmer_doublon'].includes(k))) return non();
+  return { nom: texte(v.nom, 200), etiquetteId: uuid(v.etiquette_id), confirmer: booleenOuDefaut(v.confirmer_doublon, false) };
 }
-/** Les arguments de `crmsql_creer_*` : tous les champs non saisis à null, UNE étiquette, le « qui » vérifié (jamais lu dans la demande). */
-function creerLaFiche(cx, f, qui) {
+/** Les arguments de `crmsql_creer_*` : tous les champs non saisis à null, UNE étiquette (le type), le « qui » vérifié (jamais lu dans la demande). `genre` : déduit du type. */
+function creerLaFiche(cx, f, genre, qui) {
   if (typeof qui !== 'string' || !qui.includes('@')) throw new Error('personne non vérifiée');
-  return f.genre === 'organisation'
+  return genre === 'organisation'
     ? cx.interroger(SQL_FICHES.creer_organisation, [f.nom, null, null, null, null, null, null, null, null, [f.etiquetteId], f.confirmer, qui, null])
     : cx.interroger(SQL_FICHES.creer_personne, [f.nom, null, null, null, null, null, null, null, [f.etiquetteId], f.confirmer, qui, null]);
 }
@@ -153,6 +152,7 @@ const SQL = Object.freeze({
   societeDeFiche: 'select famille, salaires from public.tresorerie_societes where id = $1::uuid and archive_le is null',
   // D2a : un mouvement du nouveau modèle (migration 122) ; l'échéance créée (rang 1, la base ne la rend pas) se relit dans la MÊME transaction.
   ajouterMouvement: 'select public.tresorerie_ajouter_mouvement($1::text, $2::uuid, $3::uuid, $4::uuid, $5::numeric, $6::date) as r',
+  codeDeLEtiquette: 'select e.code from public.crmsql_etiquettes e where e.espace_id = public.espace_obligatoire() and e.id = $1::uuid and e.archive_le is null',
   echeanceDeLigne: 'select e.id from public.tresorerie_echeances e where e.ligne_id = $1::uuid and e.remplacee_le is null order by e.rang limit 1',
   // Un mouvement du nouveau modèle = une ligne qui porte un sens (la 122 : sens, une seule personne en face, ni société ni facture).
   lignesNeuves: 'select exists (select 1 from public.tresorerie_lignes l where l.id = any($1::uuid[]) and l.sens is not null) as nouveau',
@@ -378,7 +378,7 @@ export const ECRITURES = Object.freeze({
   },
 
   // D2a : « Ajouter un décaissement / un encaissement » (nouveau modèle de T1). `sens` : 'sortie' (l'argent sort) | 'entree' ; la personne en face : `avec_qui` = { genre, id } (fournisseur des Achats, personne ou
-  // organisation du répertoire) OU `nouvelle_fiche` = { genre, nom, etiquette_id, confirmer_doublon } (créée dans la MÊME transaction : tout ou rien) ; `montant` en centimes ; `echeance` AAAA-MM-JJ
+  // organisation du répertoire) OU `nouvelle_fiche` = { nom, etiquette_id (le type), confirmer_doublon } (créée dans la MÊME transaction : tout ou rien) ; `montant` en centimes ; `echeance` AAAA-MM-JJ
   // (absente : la base refuse `date_obligatoire`) ; `delegation` (décaissement seulement) : posée sur l'échéance créée, dans la même transaction. Rend { id, echeance_id, avertissements }.
   tresorerie_ajouter_mouvement: {
     cles: ['sens', 'avec_qui', 'nouvelle_fiche', 'montant', 'echeance', 'delegation'],
@@ -394,8 +394,13 @@ export const ECRITURES = Object.freeze({
     executer: async (cx, p, { qui } = {}) => {
       let { genre, id } = p.avecQui ?? { genre: null, id: null };
       if (p.nouvelleFiche) {
-        genre = p.nouvelleFiche.genre;
-        id = (await creerLaFiche(cx, p.nouvelleFiche, qui)).rows[0]?.id;
+        // Le genre se déduit du type (le code de l'étiquette) ; étiquette absente ou archivée : etiquette_introuvable ; étiquette sans code : type_obligatoire (rien n'est écrit).
+        const etiquette = (await cx.interroger(SQL.codeDeLEtiquette, [p.nouvelleFiche.etiquetteId])).rows[0];
+        if (!etiquette) throw new ErreurPorte(STATUT_DE_APPEL[REFUS_CRMSQL.etiquette_introuvable.appel], 'etiquette_introuvable', REFUS_CRMSQL.etiquette_introuvable.message);   // absente, archivée ou d'un autre espace
+        const code = etiquette.code;
+        genre = typeof code === 'string' && Object.hasOwn(GENRE_DU_TYPE, code) ? GENRE_DU_TYPE[code] : null;
+        if (genre === null) throw new ErreurPorte(400, 'type_obligatoire', REFUS_CRMSQL.type_obligatoire.message);   // une étiquette libre (sans code) n'est pas un type
+        id = (await creerLaFiche(cx, p.nouvelleFiche, genre, qui)).rows[0]?.id;
         if (typeof id !== 'string' || !UUID.test(id)) throw new Error('résultat inattendu de la base');
       }
       const m = lireResultat((await cx.interroger(SQL.ajouterMouvement, [p.sensBase, genre === 'fournisseur' ? id : null, genre === 'personne' ? id : null, genre === 'organisation' ? id : null,

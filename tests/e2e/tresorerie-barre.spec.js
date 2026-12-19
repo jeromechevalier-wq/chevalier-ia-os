@@ -212,6 +212,7 @@ for (const [menu, sens, mot, autre] of [['décaissement', 'sortie', 'Bénéficia
     for (const role of ['choix-societe', 'phrase-sens', 'saisie-avoir', 'saisie-numero', 'revient', 'saisie-delegation', 'saisie-moyen']) await expect(d.locator(`[data-role="${role}"]`)).toHaveCount(0);
     await d.locator('[data-role="saisie-avec-qui"]').fill('Nouvelle fiche');
     await d.locator('[data-role="creer"]').click();
+    await d.locator('[data-role="creation-type"] label', { hasText: 'Organisme' }).click();   // D2c : un type est obligatoire, aucun n'est préchoisi
     await d.locator('[data-role="saisie-montant"]').fill('100');
     await d.locator('[data-role="saisie-echeance"]').fill('2026-12-31');
     await capturer(page, `C9-${sens}`);

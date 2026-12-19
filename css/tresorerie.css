@@ -431,3 +431,15 @@ div.tresorerie-tuile .tresorerie-tuile-montant { text-decoration: none; }
 
 /* Dessin 4 : si la liste défile, « + Créer » reste épinglée en bas. */
 .tresorerie-avec-qui .suggestions .suggestion-creer { position: sticky; bottom: 0; background: var(--panneau); }
+
+/* D2c (19/12/2026) : les types de fiche. La rangée « Je cherche un : » en haut de la liste (le type actif porte un ✓ : le sens ne tient pas à la couleur ; clair ET sombre par les variables du thème),
+   la pastille de type en lecture seule de « Modifier une facture », et le titre du bloc « Créer une fiche ». */
+.tresorerie-avec-qui .suggestions .tresorerie-filtre-ligne { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-3); padding: var(--esp-3) var(--esp-4); background: var(--panneau); border-bottom: 1px solid var(--bordure); list-style: none; }
+.tresorerie-filtre-libelle { color: var(--texte2); font-size: var(--fs-petit); }
+.tresorerie-filtre-types { display: inline-flex; flex-wrap: wrap; gap: var(--esp-2); }
+.tresorerie-filtre-type { font: inherit; font-size: var(--fs-petit); cursor: pointer; padding: 0 var(--esp-3); min-height: 24px; border: 1px solid var(--bordure-forte); border-radius: 999px; background: transparent; color: var(--texte); }
+.tresorerie-filtre-type:hover { background: var(--survol); }
+.tresorerie-filtre-type.actif { border-color: var(--accent-trait); background: color-mix(in srgb, var(--accent) 22%, var(--panneau)); font-weight: var(--poids-moyen); }
+.tresorerie-filtre-type:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 1px; }
+.tresorerie-type-lecture { display: inline-flex; align-items: center; }
+

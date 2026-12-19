@@ -106,6 +106,8 @@ export function fenetreDe(lignes, aujourdhui) {
     montant: l.montant_signe === null ? null : Math.abs(l.montant_signe), montant_piece: l.montant_signe === null ? null : lignes.filter((x) => x.ligne_id === l.ligne_id).reduce((somme, x) => somme + Math.abs(x.montant_signe ?? 0), 0), montant_signe: l.montant_signe, avoir: l.avoir, date_lue: l.date_lue,
     date_saisie: l.date_saisie, date_echeance: l.date_echeance, regle_le: l.regle_le, moyen: l.moyen, delegation: l.delegation, delegation_payee_le: l.delegation_payee_le, urgent: l.urgent, a_confirmer: l.a_confirmer,
     rang: l.rang, nb_parts: l.nb_parts, sans_montant: l.montant_signe === null, solde: l.regle_le !== null,
+    // D2c : le type de la fiche (lecture seule dans « Modifier une facture ») ; le serveur dit pourquoi il manque (ancien modèle = une société, sinon la fiche n'a pas de type).
+    type: l.type ?? null, type_raison: l.type ? null : (l.societe_id === null ? 'sans_type' : 'ancien_modele'),
   })).sort((a, b) => (a.nom ?? '').localeCompare(b.nom ?? '', 'fr') || String(a.date_echeance).localeCompare(String(b.date_echeance)));
   const vus = new Map();
   for (const e of echeances) if (e.societe_id && !vus.has(e.societe_id)) vus.set(e.societe_id, { id: e.societe_id, nom: e.nom, sens: e.sens, famille: e.famille, salaires: false });
@@ -324,18 +326,21 @@ export async function poserFauxTresorerie(page, options = {}) {
 
 // ————— D2b (19/12/2026) : le faux « répertoire » (fonction appelable `crmsqlBase`) pour la case « avec qui » ; données inventées, aucun vrai nom.
 const ENTETES_CRMSQL = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST, OPTIONS' };
-export const ETIQUETTES_ESSAI = () => [
-  { id: 'et-tiers', nom: 'Tiers', couleur: '#8a9bb4', code: 'tiers' }, { id: 'et-client', nom: 'Client', couleur: '#3fbf7f', code: 'client' },
-  { id: 'et-salarie', nom: 'Salarié', couleur: '#ecbc06', code: 'salarie' }, { id: 'et-cotis', nom: 'Cotisations', couleur: '#b98ee0', code: 'cotisations' },
-  { id: 'et-tva', nom: 'TVA', couleur: '#fd6455', code: 'tva' },
-];
+// D2c (19/12/2026) : les CINQ types de fiche (un seul type par fiche) ; le serveur rend, pour chaque ligne, son `type` ({ code, nom, couleur } ou null) ; filtre `etiquette_code`.
+const TYPE = (code, nom, couleur) => ({ id: `et-${code}`, nom, couleur, code });
+const T_PART = TYPE('client_particulier', 'Client particulier', '#3fbf7f');
+const T_ENTR = TYPE('client_entreprise', 'Client entreprise', '#8a9bb4');
+const T_FOUR = TYPE('fournisseur', 'Fournisseur', '#fd6455');
+const T_SALA = TYPE('salarie', 'Salarié', '#ecbc06');
+const T_ORGA = TYPE('organisme', 'Organisme', '#b98ee0');
+export const ETIQUETTES_ESSAI = () => [T_PART, T_ENTR, T_FOUR, T_SALA, T_ORGA].map((t) => ({ ...t }));
 export const REPONSE_CHOIX = () => ({
   ok: true,
   fournisseurs: [{ id: 'f1', nom: 'Fournisseur Essai A', nom_court: null, siren: null }, { id: 'f2', nom: 'Fournisseur Essai B', nom_court: null, siren: null }],
-  organisations: [{ id: 'o1', nom: 'Organisation Essai A', siren: null, etiquettes: [{ id: 'et-tiers', nom: 'Tiers', couleur: '#8a9bb4', code: 'tiers' }] },
-    { id: 'o2', nom: 'Organisation Essai B', siren: null, etiquettes: [{ id: 'et-client', nom: 'Client', couleur: '#3fbf7f', code: 'client' }, { id: 'et-tiers', nom: 'Tiers', couleur: '#8a9bb4', code: 'tiers' }, { id: 'et-cotis', nom: 'Cotisations', couleur: '#b98ee0', code: 'cotisations' }] }],
-  personnes: [{ id: 'p1', nom: 'Personne Essai A', organisation: { id: 'o1', nom: 'Organisation Essai A', archivee: false }, etiquettes: [{ id: 'et-salarie', nom: 'Salarié', couleur: '#ecbc06', code: 'salarie' }] },
-    { id: 'p2', nom: 'Personne Essai B', organisation: null, etiquettes: [] }],
+  organisations: [{ id: 'o1', nom: 'Organisation Essai A', siren: null, etiquettes: [{ ...T_ORGA }], type: { ...T_ORGA } },
+    { id: 'o2', nom: 'Organisation Essai B', siren: null, etiquettes: [{ ...T_ENTR }], type: { ...T_ENTR } }],
+  personnes: [{ id: 'p1', nom: 'Personne Essai A', organisation: { id: 'o1', nom: 'Organisation Essai A', archivee: false }, etiquettes: [{ ...T_SALA }], type: { ...T_SALA } },
+    { id: 'p2', nom: 'Personne Essai B', organisation: null, etiquettes: [{ ...T_PART }], type: { ...T_PART } }],
   etiquettes: ETIQUETTES_ESSAI(), plus: { fournisseurs: false, organisations: false, personnes: false },
 });
 /**
@@ -355,10 +360,12 @@ export async function poserFauxCrmsql(page, options = {}) {
       if (options.erreur) return route.fulfill({ status: 500, headers: ENTETES_CRMSQL, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INTERNAL', message: 'panne' } }) });
       const base = options.vide ? { ...REPONSE_CHOIX(), fournisseurs: [], organisations: [], personnes: [] } : (options.choix ?? REPONSE_CHOIX());
       const t = String(c.texte ?? '').toLowerCase();
+      const code = c.etiquette_code ?? null;
       const filtre = (l) => !t || l.nom.toLowerCase().includes(t);
-      return ok({ ...base, fournisseurs: base.fournisseurs.filter(filtre), organisations: base.organisations.filter(filtre), personnes: base.personnes.filter(filtre) });
+      const duType = (l) => !code || l.type?.code === code;   // le serveur filtre sur le type (D2c) ; les fournisseurs des Achats n'existent que sans filtre ou avec « fournisseur »
+      return ok({ ...base, fournisseurs: (!code || code === 'fournisseur') ? base.fournisseurs.filter(filtre) : [], organisations: base.organisations.filter(filtre).filter(duType), personnes: base.personnes.filter(filtre).filter(duType) });
     }
-    if (c.action === 'lire_fiche') return ok(options.fiche ?? { ok: true, fiche: { genre: c.genre, id: c.id, nom: 'Organisation Essai A', siren: null, organisation: null, etiquettes: [{ id: 'et-tiers', nom: 'Tiers', couleur: '#8a9bb4', code: 'tiers' }], archivee: false } });
+    if (c.action === 'lire_fiche') return ok(options.fiche ?? { ok: true, fiche: { genre: c.genre, id: c.id, nom: 'Organisation Essai A', siren: null, organisation: null, etiquettes: [{ ...T_ORGA }], type: { ...T_ORGA }, archivee: false } });
     return route.fulfill({ status: 400, headers: ENTETES_CRMSQL, contentType: 'application/json', body: JSON.stringify({ error: { status: 'INVALID_ARGUMENT', message: 'inconnue' } }) });
   });
   return { appels };

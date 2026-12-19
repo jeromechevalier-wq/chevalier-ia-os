@@ -11,6 +11,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { construireTableau, MoisHorsPlage, moisValide, VUES, vueCanonique } from './tresorerie-onglets.js';
+import { relireFicheExistante } from './crmsql-base.js';
 import { ECRITURES as ECRITURES_DE_BASE, DemandeInvalide, uuid, uuidOuNull, texteOuNull as texteBorneOuNull } from './tresorerie-ecritures.js';
 import { ECRITURES_REPRISE, LECTURES_REPRISE, ACTIONS_REPRISE } from './tresorerie-reprise-porte.js';
 import { construirePrevision, SQL_PREVISION, SQL_PREVISION_SEMAINES, SQL_PREVISION_LIGNES, LIGNES_PREVISION_MAX } from './tresorerie-prevision.js';
@@ -184,6 +185,22 @@ export const SQL_HISTORIQUE = 'select id::text as id, ordre::text as ordre, acti
 // D2a : le sens se lit sur la ligne d'abord (nouveau modèle, migration 122), sinon comme avant. Le nom : la société, le fournisseur de la facture, puis la fiche en face (MÊME ordre que la vue de T1).
 const SENS_RETIREE = "coalesce(l.sens, case when l.societe_id is null then 'fournisseur' else s.sens end)";
 const NOM_EN_FACE = 'coalesce(s.nom, f.fournisseur, fo.nom, pe.nom, og.nom)';
+/**
+ * D2c : le TYPE de la fiche en face de chaque ligne de la fenêtre ($1 uuid[], une seule lecture). Le type = l'étiquette protégée ACTIVE de la personne ou de l'organisation ; un fournisseur
+ * des Achats est un fournisseur ; une ligne de l'ancien modèle (société) n'a pas de type. La vue (SQL_FENETRE_ECHEANCES) ne change pas : le type vient de cette lecture, dans la MÊME transaction.
+ */
+export const SQL_TYPES_DES_LIGNES = 'select l.id::text as ligne_id, (l.sens is null) as ancien_modele, t.code, t.nom, t.couleur from public.tresorerie_lignes l'
+  + ' left join lateral (select e.code, e.nom, e.couleur from ('
+  + 'select pe.etiquette_id from public.crmsql_personnes_etiquettes pe where pe.espace_id = public.espace_obligatoire() and pe.personne_id = l.personne_id and pe.actif'
+  + ' union all select oe.etiquette_id from public.crmsql_organisations_etiquettes oe where oe.espace_id = public.espace_obligatoire() and oe.organisation_id = l.organisation_id and oe.actif'
+  + " union all select e2.id from public.crmsql_etiquettes e2 where e2.espace_id = public.espace_obligatoire() and e2.code = 'fournisseur' and l.fournisseur_id is not null"
+  + ') x join public.crmsql_etiquettes e on e.espace_id = public.espace_obligatoire() and e.id = x.etiquette_id and e.archive_le is null and e.code is not null limit 1) t on true'
+  + ' where l.id = any($1::uuid[])';
+/** Le type rendu d'une ligne de la fenêtre : { type: {code, nom, couleur} | null, type_raison: null | 'ancien_modele' | 'sans_type' }. */
+export function typeDeLigne(r) {
+  if (r && typeof r.code === 'string') return { type: { code: r.code, nom: r.nom, couleur: r.couleur ?? null }, type_raison: null };
+  return { type: null, type_raison: r?.ancien_modele === true ? 'ancien_modele' : 'sans_type' };
+}
 const JOINTURES_EN_FACE = 'left join public.fournisseurs fo on fo.espace_id = l.espace_id and fo.id = l.fournisseur_id left join public.crmsql_personnes pe on pe.espace_id = l.espace_id and pe.id = l.personne_id '
   + 'left join public.crmsql_organisations og on og.espace_id = l.espace_id and og.id = l.organisation_id ';
 const AVOIR_RETIREE = "case when l.facture_id is not null then coalesce(f.type_document = 'avoir', false) else l.avoir end";
@@ -662,12 +679,14 @@ const LECTURES = Object.freeze({
       const aujourdhui = (await cx.interroger(SQL_AUJOURDHUI)).rows[0]?.aujourdhui;
       const societes = (await cx.interroger(SQL_SOCIETES)).rows;
       const rows = (await cx.interroger(SQL_FENETRE_ECHEANCES, [p.echeanceId])).rows;
-      return { aujourdhui, societes, rows };
+      const ids = [...new Set(rows.map((r) => r.ligne_id).filter((x) => typeof x === 'string'))];
+      const types = new Map((ids.length ? (await cx.interroger(SQL_TYPES_DES_LIGNES, [ids])).rows : []).map((r) => [r.ligne_id, r]));
+      return { aujourdhui, societes, rows, types };
     },
     construire(lu) {
       if (typeof lu.aujourdhui !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(lu.aujourdhui)) throw refus(500, 'erreur_base');
       if (lu.rows.length > LIMITE_FENETRE || lu.societes.length > 5000) throw refus(500, 'trop_de_lignes');
-      const echeances = lu.rows.map(echeanceDeFenetre).sort((a, b) => collateurFr.compare(a.nom ?? '', b.nom ?? '')
+      const echeances = lu.rows.map((r) => ({ ...echeanceDeFenetre(r), ...typeDeLigne(lu.types?.get(r.ligne_id)) })).sort((a, b) => collateurFr.compare(a.nom ?? '', b.nom ?? '')
         || (a.date_echeance === null) - (b.date_echeance === null) || String(a.date_echeance).localeCompare(String(b.date_echeance)) || a.rang - b.rang);
       const societes = lu.societes.map((x) => ({ id: x.id, nom: x.nom, sens: x.sens, famille: x.famille, salaires: x.salaires === true }));
       return { ok: true, aujourdhui: lu.aujourdhui, societes, echeances };
@@ -782,7 +801,16 @@ export function creerServiceTresorerie({ lireConfiguration, ouvrirConnexion, com
         return ecriture ? ecriture.executer(cx, params, { qui }) : LECTURES[action].lire(cx, params);
       }, null, { repeatableRead: !ecriture && LECTURES[action].repeatableRead === true });
     } catch (e) {
-      refuser(traduireErreurTresorerie(e, typeof ecriture?.traduire === 'function' ? (x) => ecriture.traduire(x, params) : null));
+      const erreur = traduireErreurTresorerie(e, typeof ecriture?.traduire === 'function' ? (x) => ecriture.traduire(x, params) : null);
+      // D2c : le garde-fou de nom cherche dans les DEUX tables ; la fiche déjà existante arrive sans genre. La transaction du refus est annulée : on relit dans une SECONDE transaction de lecture
+      // (échec = `fiche_existante: null`, jamais un genre inventé).
+      const existante = erreur?.details?.fiche_existante;
+      if (existante && existante.genre === null && typeof existante.id === 'string') {
+        let relue = null;
+        try { relue = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui }, true, (cx) => relireFicheExistante(cx, existante.id)); } catch { relue = null; }
+        erreur.details = { ...erreur.details, fiche_existante: relue ? { genre: relue.genre, id: relue.id } : null };
+      }
+      refuser(erreur);
     }
     if (!ecriture && LECTURES[action].horsBase === true) {
       try { lu = typeof lireEtatCourriel === 'function' ? await lireEtatCourriel(config) : { destinataires: 0, copie: 0, refusees: 0, jour: 1, heure: 7, envoi_branche: false }; } catch { refuser(refus(500, 'erreur_base')); }

@@ -240,9 +240,9 @@ try {
   await admin.query("select set_config('app.espace_id', 'esp-a', false)");
   await admin.query('select public.crmsql_poser_etiquettes_protegees()');
   const etiq = async (code, esp = 'esp-a') => { await admin.query("select set_config('app.espace_id', $1, false)", [esp]); return (await admin.query('select id from public.crmsql_etiquettes where code = $1 and espace_id = $2', [code, esp])).rows[0].id; };
-  const ETIQ_TIERS = await etiq('tiers');
-  const ETIQ_CLIENT = await etiq('client');
-  const ETIQ_COTIS = await etiq('cotisations');
+  const ETIQ_ORGA = await etiq('organisme');             // D2c : les cinq types ; un type d'organisation, un type de personne (le genre se déduit du type : plus de « genre » dans nouvelle_fiche)
+  const ETIQ_PART = await etiq('client_particulier');
+  const ETIQ_ENTR = await etiq('client_entreprise');
   await admin.query("select set_config('app.espace_id', 'esp-a', false)");
   const nbFiches = async () => (await lire("select (select count(*) from public.crmsql_organisations where espace_id = 'esp-a') + (select count(*) from public.crmsql_personnes where espace_id = 'esp-a') as n"))[0].n * 1;
   const nbLignes = async () => (await lire("select count(*)::int as n from public.tresorerie_lignes where espace_id = 'esp-a'"))[0].n;
@@ -265,7 +265,7 @@ try {
   let persA = null;
   await verifier('TM.14a « + Créer » une organisation et le décaissement : UNE transaction, fiche et mouvement écrits, étiquette posée, par_ou = ecran, échéance rendue', async () => {
     const f0 = await nbFiches();
-    const r = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche A', etiquette_id: ETIQ_TIERS }, montant: 12345, echeance: plus(10) });
+    const r = await M({ sens: 'sortie', nouvelle_fiche: { nom: 'Fiche A', etiquette_id: ETIQ_ORGA }, montant: 12345, echeance: plus(10) });
     assert.equal(r.ok, true);
     assert.ok(r.id && r.echeance_id);
     assert.deepEqual(Object.keys(r).sort(), ['avertissements', 'echeance_id', 'id', 'ok']);
@@ -277,14 +277,14 @@ try {
     assert.equal(l.societe_id, null);
     orgA = l.organisation_id;
     assert.ok(orgA);
-    assert.equal((await lire('select count(*)::int as n from public.crmsql_organisations_etiquettes where organisation_id = $1 and etiquette_id = $2 and actif', [orgA, ETIQ_TIERS]))[0].n, 1);
+    assert.equal((await lire('select count(*)::int as n from public.crmsql_organisations_etiquettes where organisation_id = $1 and etiquette_id = $2 and actif', [orgA, ETIQ_ORGA]))[0].n, 1);
     const e = await lire('select id, rang, date_saisie::text as d from public.tresorerie_echeances where ligne_id = $1 and remplacee_le is null', [r.id]);
     assert.deepEqual([e.length, e[0].id, e[0].rang, e[0].d], [1, r.echeance_id, 1, plus(10)]);
     const h = await lire('select action, par_ou from public.tresorerie_historique where ligne_id = $1', [r.id]);
     assert.deepEqual(h.map((x) => [x.action, x.par_ou]), [['creer_ligne', 'ecran']]);
   });
   await verifier('TM.14a « + Créer » une personne et l\'encaissement (sens entrée), avec une étiquette « Client »', async () => {
-    const r = await M({ sens: 'entree', nouvelle_fiche: { genre: 'personne', nom: 'Fiche B', etiquette_id: ETIQ_CLIENT }, montant: 100000, echeance: plus(5) });
+    const r = await M({ sens: 'entree', nouvelle_fiche: { nom: 'Fiche B', etiquette_id: ETIQ_PART }, montant: 100000, echeance: plus(5) });
     const l = await ligneDe(r.id);
     assert.equal(l.sens, 'client');
     persA = l.personne_id;
@@ -305,7 +305,7 @@ try {
     const f0 = await nbFiches();
     const l0 = await nbLignes();
     const h0 = (await lire('select count(*)::int as n from public.journal_modifications'))[0].n;
-    const nouvelle = { genre: 'organisation', nom: 'Fiche Z', etiquette_id: ETIQ_TIERS };
+    const nouvelle = { nom: 'Fiche Z', etiquette_id: ETIQ_ORGA };
     await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: nouvelle, montant: 0, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'montant_invalide' && /supérieur à 0/.test(e.message));
     await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: nouvelle, montant: 100 }), (e) => e.statut === 400 && e.code === 'date_obligatoire' && /échéance/.test(e.message));
     await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { ...nouvelle, etiquette_id: '00000000-0000-4000-8000-000000000000' }, montant: 100, echeance: plus(1) }), (e) => e.statut === 404 && e.code === 'etiquette_introuvable');
@@ -318,32 +318,68 @@ try {
     const inconnue = '11111111-1111-4111-8111-111111111111';
     await assert.rejects(sortie({ genre: 'personne', id: inconnue }), (e) => e.statut === 404 && e.code === 'fiche_introuvable' && /n'existe plus/.test(e.message));
     await assert.rejects(sortie({ genre: 'fournisseur', id: inconnue }), (e) => e.statut === 404 && e.code === 'fiche_introuvable');
-    const arch = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche Archivee', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1) });
+    const arch = await M({ sens: 'sortie', nouvelle_fiche: { nom: 'Fiche Archivee', etiquette_id: ETIQ_ORGA }, montant: 100, echeance: plus(1) });
     const idArch = (await ligneDe(arch.id)).organisation_id;
     await adminFiche('select public.crmsql_archiver_organisation($1::uuid, $2::text, null)', [idArch, 'semeur@exemple.test']);
     const l0 = await nbLignes();
     await assert.rejects(sortie({ genre: 'organisation', id: idArch }), (e) => e.statut === 409 && e.code === 'fiche_archivee' && /archivée/.test(e.message));
     assert.equal(await nbLignes(), l0);
     await assert.rejects(M({ sens: 'sortie', montant: 100, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'demande_invalide');   // ni avec_qui ni nouvelle_fiche : refusé AVANT la base
-    await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, nouvelle_fiche: { genre: 'organisation', nom: 'Fiche Y', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'demande_invalide');   // les deux : refusé
+    await assert.rejects(M({ sens: 'sortie', avec_qui: { genre: 'organisation', id: orgA }, nouvelle_fiche: { nom: 'Fiche Y', etiquette_id: ETIQ_ORGA }, montant: 100, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'demande_invalide');   // les deux : refusé
   });
   await verifier('TM.14a doublon de nom : 409 doublon_nom, details.fiche_existante = { genre, id } SANS nom ; rien n\'est créé ; « Créer quand même » (confirmer_doublon) crée la fiche ET le mouvement', async () => {
     const f0 = await nbFiches();
     const l0 = await nbLignes();
-    const e = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'fiche  a', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1) }).catch((x) => x);
+    const e = await M({ sens: 'sortie', nouvelle_fiche: { nom: 'fiche  a', etiquette_id: ETIQ_ORGA }, montant: 100, echeance: plus(1) }).catch((x) => x);
     assert.equal(e.statut, 409);
     assert.equal(e.code, 'doublon_nom');
     assert.deepEqual(e.details, { fiche_existante: { genre: 'organisation', id: orgA } });
     assert.ok(!/Fiche A/i.test(JSON.stringify([e.message, e.details])), 'aucun nom dans l\'erreur');
     assert.equal(await nbFiches(), f0);
     assert.equal(await nbLignes(), l0);
-    const r = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'fiche  a', etiquette_id: ETIQ_TIERS, confirmer_doublon: true }, montant: 100, echeance: plus(1) });
+    const r = await M({ sens: 'sortie', nouvelle_fiche: { nom: 'fiche  a', etiquette_id: ETIQ_ORGA, confirmer_doublon: true }, montant: 100, echeance: plus(1) });
     assert.equal(await nbFiches(), f0 + 1);
     assert.equal(await nbLignes(), l0 + 1);
     assert.notEqual((await ligneDe(r.id)).organisation_id, orgA);
   });
+  await verifier('TD.15 les cinq types : chaque type crée la fiche dans la bonne table (genre déduit du type) ; une clé « genre » est refusée ; une étiquette libre (sans code) = type_obligatoire ; doublon croisé personne / organisation = 409 avec le BON genre', async () => {
+    const attendu = { client_particulier: 'personne', salarie: 'personne', client_entreprise: 'organisation', fournisseur: 'organisation', organisme: 'organisation' };
+    for (const [code, genre] of Object.entries(attendu)) {
+      const r = await M({ sens: 'sortie', nouvelle_fiche: { nom: `Type ${code}`, etiquette_id: await etiq(code) }, montant: 100, echeance: plus(2) });
+      const l = await ligneDe(r.id);
+      assert.deepEqual([l.personne_id !== null, l.organisation_id !== null], genre === 'personne' ? [true, false] : [false, true], code);
+      const table = genre === 'personne' ? 'crmsql_personnes' : 'crmsql_organisations';
+      assert.equal((await lire(`select count(*)::int as n from public.${table} where id = $1`, [l.personne_id ?? l.organisation_id]))[0].n, 1, `${code} : dans la table ${table}`);
+      // TD.16 (base jetable) : la fenêtre « Modifier une facture » rend le type de la ligne, lu par la vraie requête SQL_TYPES_DES_LIGNES.
+      const fen = await A('tresorerie_lire_fenetre', { echeance_id: r.echeance_id });
+      const ligne = fen.echeances.find((e) => e.ligne_id === r.id);
+      assert.ok(ligne, `${code} : la ligne est dans la fenêtre`);
+      assert.equal(ligne.type?.code, code, `${code} : type rendu par la fenêtre`);
+      assert.equal(ligne.type_raison, null);
+    }
+    // Un fournisseur des Achats (pas une fiche du répertoire) est lu « fournisseur » ; une ligne de l'ancien modèle (société) dit « ancien_modele ».
+    const rf = await sortie({ genre: 'fournisseur', id: fournisseur });
+    const fenF = await A('tresorerie_lire_fenetre', { echeance_id: rf.echeance_id });
+    assert.equal(fenF.echeances.find((e) => e.ligne_id === rf.id)?.type?.code, 'fournisseur', 'fournisseur des Achats');
+    const ancien = fenF.echeances.find((e) => e.type_raison === 'ancien_modele');
+    if (ancien) assert.equal(ancien.type, null, 'ancien modèle : pas de type');
+    await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche Genre', etiquette_id: ETIQ_ORGA }, montant: 100, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'demande_invalide');
+    await adminFiche("do $$ begin perform set_config('app.crmsql_porte', '1', true); insert into public.crmsql_etiquettes (nom, couleur) values ('Libre D2c', '#3fbf7f'); end $$");
+    const libre = (await lire("select id from public.crmsql_etiquettes where nom = 'Libre D2c' and espace_id = 'esp-a'"))[0].id;
+    await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { nom: 'Fiche Libre', etiquette_id: libre }, montant: 100, echeance: plus(1) }), (e) => e.statut === 400 && e.code === 'type_obligatoire');
+    // Doublon croisé : « Fiche B » est une PERSONNE ; une organisation du même nom est un doublon, et la fiche trouvée est dite « personne ».
+    const x = await M({ sens: 'sortie', nouvelle_fiche: { nom: 'FICHE  b', etiquette_id: ETIQ_ORGA }, montant: 100, echeance: plus(1) }).catch((e) => e);
+    assert.equal(x.statut, 409);
+    assert.deepEqual([x.code, x.details.fiche_existante.genre, x.details.fiche_existante.id], ['doublon_nom', 'personne', persA]);
+    assert.ok(!/Fiche B/i.test(JSON.stringify([x.message, x.details])), 'aucun nom dans l\'erreur');
+    // Et l'inverse : « Fiche A » est une ORGANISATION ; une personne du même nom est un doublon, la fiche trouvée est dite « organisation ».
+    const y = await M({ sens: 'sortie', nouvelle_fiche: { nom: 'fiche a', etiquette_id: ETIQ_PART }, montant: 100, echeance: plus(1) }).catch((e) => e);
+    assert.deepEqual([y.statut, y.code, y.details.fiche_existante.genre, y.details.fiche_existante.id], [409, 'doublon_nom', 'organisation', orgA]);
+    const z = await M({ sens: 'sortie', nouvelle_fiche: { nom: 'fiche a', etiquette_id: ETIQ_PART, confirmer_doublon: true }, montant: 100, echeance: plus(1) });
+    assert.ok((await ligneDe(z.id)).personne_id, '« Créer quand même » crée la personne');
+  });
   await verifier('TM.14a avec delegation : la fiche, le mouvement et la délégation en UNE transaction (délégation posée sur l\'échéance rendue) ; refusée pour un encaissement', async () => {
-    const r = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'personne', nom: 'Fiche D', etiquette_id: ETIQ_TIERS }, montant: 20000, echeance: plus(8), delegation: true });
+    const r = await M({ sens: 'sortie', nouvelle_fiche: { nom: 'Fiche D', etiquette_id: ETIQ_PART }, montant: 20000, echeance: plus(8), delegation: true });
     const e = (await lire('select delegation from public.tresorerie_echeances where id = $1', [r.echeance_id]))[0];
     assert.equal(e.delegation, true);
     assert.deepEqual((await histo(r.id)), ['creer_ligne', 'delegation']);
@@ -370,22 +406,22 @@ try {
       await assert.rejects(sortie({ genre: 'personne', id: persA }), (e) => e.statut === 404 && e.code === 'fiche_introuvable');
       await assert.rejects(sortie({ genre: 'fournisseur', id: fournisseur }), (e) => e.statut === 404 && e.code === 'fiche_introuvable');
       // l'étiquette de l'espace a n'existe pas dans l'espace b : refusée, rien d'écrit
-      await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche X', etiquette_id: ETIQ_TIERS }, montant: 1, echeance: plus(1) }), (e) => e.statut === 404 && e.code === 'etiquette_introuvable');
+      await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { nom: 'Fiche X', etiquette_id: ETIQ_ORGA }, montant: 1, echeance: plus(1) }), (e) => e.statut === 404 && e.code === 'etiquette_introuvable');
       // les étiquettes protégées de l'espace b se posent à la première utilisation du répertoire
       await adminFiche('select public.crmsql_poser_etiquettes_protegees()', [], 'esp-b');
-      const etiqB = (await adminFiche("select id from public.crmsql_etiquettes where code = 'tiers' and espace_id = 'esp-b'", [], 'esp-b')).rows[0].id;
-      await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche A', etiquette_id: etiqB }, montant: 100, echeance: plus(1) });   // même nom que celle de l'espace a : pas un doublon
+      const etiqB = (await adminFiche("select id from public.crmsql_etiquettes where code = 'organisme' and espace_id = 'esp-b'", [], 'esp-b')).rows[0].id;
+      await M({ sens: 'sortie', nouvelle_fiche: { nom: 'Fiche A', etiquette_id: etiqB }, montant: 100, echeance: plus(1) });   // même nom que celle de l'espace a : pas un doublon
       assert.equal((await adminFiche("select count(*)::int as n from public.crmsql_organisations where nom = 'Fiche A' and espace_id = 'esp-b'", [], 'esp-b')).rows[0].n, 1);
     } finally { espace = 'esp-a'; }
     assert.equal(await nbLignes(), l0, 'rien dans l\'espace a');
     assert.equal((await lire("select count(*)::int as n from public.crmsql_organisations where nom = 'Fiche A' and espace_id = 'esp-a'"))[0].n, 1, 'une seule Fiche A dans l\'espace a');
   });
   await verifier('TM.14f le « qui » du journal des fiches = l\'e-mail VÉRIFIÉ de l\'appelant (jamais lu dans la demande)', async () => {
-    const r = await M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche Q', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1) });
+    const r = await M({ sens: 'sortie', nouvelle_fiche: { nom: 'Fiche Q', etiquette_id: ETIQ_ORGA }, montant: 100, echeance: plus(1) });
     const id = (await ligneDe(r.id)).organisation_id;
     const j = await lire("select qui, action from public.journal_modifications where table_nom = 'crmsql_organisations' and enregistrement_id = $1 order by 1", [id]);
     assert.ok(j.length >= 1 && j.every((x) => x.qui === 'alice@exemple.test'), JSON.stringify(j));
-    await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { genre: 'organisation', nom: 'Fiche R', etiquette_id: ETIQ_TIERS }, montant: 100, echeance: plus(1), qui: 'intrus@exemple.test' }), (e) => e.statut === 400);
+    await assert.rejects(M({ sens: 'sortie', nouvelle_fiche: { nom: 'Fiche R', etiquette_id: ETIQ_ORGA }, montant: 100, echeance: plus(1), qui: 'intrus@exemple.test' }), (e) => e.statut === 400);
     assert.equal((await lire("select count(*)::int as n from public.crmsql_organisations where nom = 'Fiche R'"))[0].n, 0);
   });
 

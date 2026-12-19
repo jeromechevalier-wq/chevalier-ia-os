@@ -58,6 +58,12 @@ end $$;
 create temp table t122 (cle text primary key, id uuid);
 grant select, insert, update on t122 to public;
 create or replace function pg_temp.k(p_cle text) returns uuid language sql as $$ select id from t122 where cle = p_cle $$;
+-- L'identifiant d'un type de fiche de l'espace courant (les cinq types sont posés si l'espace n'a encore rien : depuis la 129 un type est obligatoire).
+create or replace function pg_temp.type_id(p_code text) returns uuid language plpgsql as $$
+begin
+  perform public.crmsql_poser_etiquettes_protegees();
+  return (select e.id from public.crmsql_etiquettes e where e.code = p_code);
+end $$;
 -- Un mouvement du nouveau modèle, par la vraie fonction, vers une personne qui porte les étiquettes données ; rend l'identifiant de la ligne.
 create or replace function pg_temp.mouvement_personne(p_nom text, p_codes text[], p_sens text default 'fournisseur') returns uuid language plpgsql as $$
 declare v_p uuid; v_e uuid[];
@@ -101,14 +107,14 @@ with n as (insert into public.fournisseurs (nom) values ('Fournisseur B') return
 set role porte;
 select set_config('app.par_ou', 'ecran', false);
 select pg_temp.devant('espace-b', 'alice@exemple.test');
-insert into t122 values ('personne_b', public.crmsql_creer_personne('Personne B', null, null, null, null, null, null, null, '{}', false, 'alice@exemple.test'));
-insert into t122 values ('organisation_b', public.crmsql_creer_organisation('Société B', null, null, null, null, null, null, null, null, '{}', false, 'alice@exemple.test'));
+insert into t122 values ('personne_b', public.crmsql_creer_personne('Personne B', null, null, null, null, null, null, null, array[pg_temp.type_id('client_particulier')], false, 'alice@exemple.test'));
+insert into t122 values ('organisation_b', public.crmsql_creer_organisation('Société B', null, null, null, null, null, null, null, null, array[pg_temp.type_id('client_entreprise')], false, 'alice@exemple.test'));
 insert into t122 select 'mouvement_b', pg_temp.id_de(public.tresorerie_ajouter_mouvement('client', null, pg_temp.k('personne_b'), null, 70, pg_temp.aujourdhui() + 2));
 select pg_temp.devant('espace-a', 'alice@exemple.test');
-insert into t122 values ('personne_a', public.crmsql_creer_personne('Personne A', null, null, null, null, null, null, null, '{}', false, 'alice@exemple.test'));
-insert into t122 values ('organisation_a', public.crmsql_creer_organisation('Société A', null, null, null, null, null, null, null, null, '{}', false, 'alice@exemple.test'));
-insert into t122 values ('personne_archivee', public.crmsql_creer_personne('Personne Archivée', null, null, null, null, null, null, null, '{}', false, 'alice@exemple.test'));
-insert into t122 values ('organisation_archivee', public.crmsql_creer_organisation('Société Archivée', null, null, null, null, null, null, null, null, '{}', false, 'alice@exemple.test'));
+insert into t122 values ('personne_a', public.crmsql_creer_personne('Personne A', null, null, null, null, null, null, null, array[pg_temp.type_id('client_particulier')], false, 'alice@exemple.test'));
+insert into t122 values ('organisation_a', public.crmsql_creer_organisation('Société A', null, null, null, null, null, null, null, null, array[pg_temp.type_id('client_entreprise')], false, 'alice@exemple.test'));
+insert into t122 values ('personne_archivee', public.crmsql_creer_personne('Personne Archivée', null, null, null, null, null, null, null, array[pg_temp.type_id('client_particulier')], false, 'alice@exemple.test'));
+insert into t122 values ('organisation_archivee', public.crmsql_creer_organisation('Société Archivée', null, null, null, null, null, null, null, null, array[pg_temp.type_id('client_entreprise')], false, 'alice@exemple.test'));
 select public.crmsql_archiver_personne(pg_temp.k('personne_archivee'), 'alice@exemple.test');
 select public.crmsql_archiver_organisation(pg_temp.k('organisation_archivee'), 'alice@exemple.test');
 reset role;
@@ -372,40 +378,28 @@ begin
                        'T1-10 : toutes les trois sont des jointures EXTERNES (une ligne ne disparaît jamais parce qu''un nom manque)');
 end $$;
 
--- ------------------------------------------------------------------ T1-11 : famille et salaires du nouveau modèle, lus sur les étiquettes ACTIVES de la fiche
+-- ------------------------------------------------------------------ T1-11 : famille et salaires du nouveau modèle (depuis la 129 : la famille cotisations / TVA n'existe plus ; salaires = le type salarie)
 set role porte;
 select pg_temp.devant('espace-a', 'alice@exemple.test');
 do $$
-declare v_l uuid; v_p uuid; v_cot uuid; v_tva uuid; v_sal uuid; v_s uuid; v_ls uuid;
+declare v_l uuid; v_s uuid; v_ls uuid;
 begin
-  select e.id into v_cot from public.crmsql_etiquettes e where e.code = 'cotisations';
-  select e.id into v_tva from public.crmsql_etiquettes e where e.code = 'tva';
-  select e.id into v_sal from public.crmsql_etiquettes e where e.code = 'salarie';
-  v_l := pg_temp.mouvement_personne('Personne Cot', array['cotisations']);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'cotisations|false', 'T1-11 : étiquette cotisations : famille cotisations');
-  v_l := pg_temp.mouvement_personne('Personne Tva', array['tva']);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'tva|false', 'T1-11 : étiquette tva : famille tva');
-  v_l := pg_temp.mouvement_personne('Personne Les Deux', array['cotisations', 'tva']);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille'), 'cotisations', 'T1-11 : cotisations ET tva : cotisations l''emporte');
   v_l := pg_temp.mouvement_personne('Personne Salariée', array['salarie']);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'normal|true', 'T1-11 : étiquette salarie : salaires vrai, famille normale');
-  v_l := pg_temp.mouvement_personne('Personne Salariée Tva', array['salarie', 'tva']);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'tva|true', 'T1-11 : salarie est indépendante de la famille');
-  v_l := pg_temp.mouvement_personne('Personne Sans Étiquette', array[]::text[]);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'normal|false', 'T1-11 : sans étiquette : normal, salaires faux');
-  v_l := pg_temp.mouvement_personne('Personne Client', array['client', 'tiers']);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'normal|false', 'T1-11 : d''autres étiquettes protégées ne changent rien');
-  -- Une étiquette RETIRÉE (actif faux) ne compte plus.
-  v_l := pg_temp.mouvement_personne('Personne Retirée', array['cotisations', 'salarie']);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'cotisations|true', 'T1-11 : avant le retrait');
-  perform public.crmsql_poser_etiquettes_personne(pg_temp.k('p:Personne Retirée'), '{}'::uuid[], 'alice@exemple.test');
-  perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes pe where pe.personne_id = pg_temp.k('p:Personne Retirée') and not pe.actif), 2, 'T1-11 : les deux liens sont retirés (actif faux), pas effacés');
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'normal|false', 'T1-11 : une étiquette retirée ne compte plus');
-  -- Une organisation : mêmes règles.
-  v_l := pg_temp.mouvement_organisation('Société Tva', array['tva']);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'tva|false', 'T1-11 : organisation tva');
-  v_l := pg_temp.mouvement_organisation('Société Salariale', array['salarie', 'cotisations', 'tva']);
-  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'cotisations|true', 'T1-11 : organisation cotisations + tva + salarie');
+  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'normal|true', 'T1-11 : type salarie : salaires vrai, famille normale');
+  v_l := pg_temp.mouvement_personne('Personne Cliente', array['client_particulier']);
+  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'normal|false', 'T1-11 : type client_particulier : normal, salaires faux');
+  v_l := pg_temp.mouvement_organisation('Société Fournisseuse', array['fournisseur']);
+  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'normal|false', 'T1-11 : organisation fournisseur : normal, salaires faux');
+  v_l := pg_temp.mouvement_organisation('Société Organisme', array['organisme']);
+  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'normal|false', 'T1-11 : organisation organisme : normal, salaires faux (plus de famille TVA / cotisations)');
+  v_l := pg_temp.mouvement_organisation('Société Entreprise', array['client_entreprise']);
+  perform pg_temp.egal(pg_temp.vue(v_l, 'famille') || '|' || pg_temp.vue(v_l, 'salaires'), 'normal|false', 'T1-11 : organisation client_entreprise : normal, salaires faux');
+  -- Un type RETIRÉ (lien inactif) ne compte plus : on passe de salarie à client_particulier sur la même fiche.
+  v_l := pg_temp.mouvement_personne('Personne Reclassée', array['salarie']);
+  perform pg_temp.egal(pg_temp.vue(v_l, 'salaires'), 'true', 'T1-11 : avant le changement de type');
+  perform public.crmsql_poser_etiquettes_personne(pg_temp.k('p:Personne Reclassée'), array[pg_temp.type_id('client_particulier')], 'alice@exemple.test');
+  perform pg_temp.egal((select count(*)::int from public.crmsql_personnes_etiquettes pe where pe.personne_id = pg_temp.k('p:Personne Reclassée') and not pe.actif), 1, 'T1-11 : l''ancien lien est retiré (actif faux), pas effacé');
+  perform pg_temp.egal(pg_temp.vue(v_l, 'salaires'), 'false', 'T1-11 : un type retiré ne compte plus');
   -- Un mouvement vers un FOURNISSEUR DES ACHATS : pas d'étiquette à lire, famille normale, salaires faux.
   perform pg_temp.egal(pg_temp.vue(pg_temp.k('mouvement_fournisseur'), 'famille') || '|' || pg_temp.vue(pg_temp.k('mouvement_fournisseur'), 'salaires'), 'normal|false',
                        'T1-11 : fournisseur des Achats : normal, salaires faux');

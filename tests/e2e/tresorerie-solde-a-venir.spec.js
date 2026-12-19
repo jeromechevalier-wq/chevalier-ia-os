@@ -402,6 +402,7 @@ test('C14 « Solde à venir » a le même « ⬇ <fichier>.xlsx » et le même �
   const f = page.locator('.dialogue-tresorerie');
   await f.locator('[data-role="saisie-avec-qui"]').fill('Fiche neuve');
   await f.locator('[data-role="creer"]').click();
+  await f.locator('[data-role="creation-type"] label', { hasText: 'Organisme' }).click();   // D2c : un type est obligatoire
   await f.locator('[data-role="saisie-montant"]').fill('100');
   await f.locator('[data-role="saisie-echeance"]').fill('2026-12-31');
   await f.getByRole('button', { name: 'Enregistrer' }).click();

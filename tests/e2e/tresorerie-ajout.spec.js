@@ -37,6 +37,8 @@ async function remplir(page, { montant = '1 234,56', echeance = '2026-12-31' } =
   await fenetre(page).locator('[data-role="saisie-montant"]').fill(montant);
   await fenetre(page).locator('[data-role="saisie-echeance"]').fill(echeance);
 }
+const choisirType = (page, nom) => fenetre(page).locator('[data-role="creation-type"] label', { hasText: nom }).click();
+const filtre = (page, nom) => fenetre(page).locator('[data-role="filtre-type"]', { hasText: nom });
 async function creerNom(page, nom) {
   await caseQui(page).fill(nom);
   await fenetre(page).locator('[data-role="creer"]').click();
@@ -59,31 +61,70 @@ test('D2b.1 ouverture (dessins 1 et 2) : Bénéficiaire *, Montant *, Échéance
   await capturer(page, 'd2b-1-ouverture-decaissement');
 });
 
-test('D2b.2 la liste (dessin 4) : fournisseurs puis fiches, pastilles (deux au plus puis « +N »), « – ⓘ » sans étiquette, « Fournisseur » ; le texte filtre', async ({ page }) => {
-  await ouvrir(page);
+test('D2c.1 la liste : UNE seule liste (fournisseurs des Achats et fiches mêlés), une pastille de type par ligne, « – ⓘ » sans type, rangée « Je cherche un : » ; le texte filtre', async ({ page }) => {
+  const choix = REPONSE_CHOIX();
+  choix.personnes.push({ id: 'p3', nom: 'Personne Essai C', organisation: null, etiquettes: [], type: null });
+  await ouvrir(page, { crmsql: { choix } });
   await ouvrirAjouter(page);
   await caseQui(page).click();
   const f = fenetre(page);
-  await expect(f.locator('.suggestion-groupe')).toHaveText(['Fournisseurs', 'Fiches']);
-  await expect(option(page, 'Fournisseur Essai A').locator('[data-role="pastille"]')).toHaveCount(0);   // dans la liste, le groupe « Fournisseurs » le dit déjà
-  const org = option(page, 'Organisation Essai B');
-  await expect(org.locator('[data-role="pastille"]')).toHaveCount(2);
-  await expect(org.locator('[data-role="pastille-plus"]')).toHaveText('+1');
-  await expect(option(page, 'Personne Essai B').locator('[data-role="donnee-manquante"]')).toBeVisible();
-  await expect(option(page, 'Personne Essai A')).toHaveAttribute('title', 'Personne de Organisation Essai A');
+  await expect(f.locator('.suggestion-groupe')).toHaveCount(0);   // plus de groupes « Fournisseurs » / « Fiches » : une seule liste
+  await expect(f.locator('[data-role="filtre-type"]')).toHaveText(['✓ Tous', 'Fournisseur', 'Organisme', 'Client particulier', 'Client entreprise', 'Salarié']);
+  await expect(f.locator('[data-role="filtre-types"]')).toHaveAttribute('role', 'radiogroup');
+  await expect(option(page, 'Fournisseur Essai A').locator('[data-role="pastille"]')).toHaveText('Fournisseur');
+  await expect(option(page, 'Organisation Essai B').locator('[data-role="pastille"]')).toHaveText('Client entreprise');
+  await expect(option(page, 'Organisation Essai B').locator('[data-role="pastille"]')).toHaveCount(1);   // UN seul type par fiche
+  await expect(option(page, 'Personne Essai C').locator('[data-role="donnee-manquante"]')).toBeVisible();   // sans type : « – ⓘ », la ligne reste
+  await expect(option(page, 'Personne Essai A')).toHaveAttribute('title', 'Rattachée à Organisation Essai A');
+  await expect(f.getByText(/Personne de|Organisation$/)).toHaveCount(0);   // le genre n'apparaît nulle part
   const noms = await f.locator('[data-role="option-avec-qui"] .tresorerie-avec-qui-nom').allTextContents();
-  expect(noms.slice(2)).toEqual([...noms.slice(2)].sort((a, b) => a.localeCompare(b, 'fr')));   // les fiches, personnes et organisations mêlées, par ordre alphabétique
-  // Dessin 4 : avec un texte tapé, « + Créer « … » » est la DERNIÈRE ligne, et le survol dit « Personne de … ».
+  expect(noms).toEqual([...noms].sort((a, b) => a.localeCompare(b, 'fr')));   // un seul classement alphabétique
   await caseQui(page).fill('Essai');
   const creer = f.locator('[data-role="creer"]');
-  await expect(creer).toBeVisible();
   await expect(creer).toContainText('Essai');
   expect(await f.locator('[data-role="liste-avec-qui"] > li').last().getAttribute('data-role')).toBe('creer');
-  await option(page, 'Personne Essai A').hover();
-  await capturer(page, 'd2b-4-liste');
+  await capturer(page, 'd2c-1-liste');
   await caseQui(page).fill('Personne');
-  await expect(f.locator('[data-role="option-avec-qui"]')).toHaveCount(2);
+  await expect(f.locator('[data-role="option-avec-qui"]')).toHaveCount(3);
   await expect(f.locator('[data-role="creer"]')).toContainText('+ Créer « Personne »');
+});
+
+test('D2c.2 le filtre par type : un clic relit la liste avec le type (le texte tapé est gardé), « Tous » remet tout, flèches au clavier, phrase sous la liste', async ({ page }) => {
+  const faux = {};
+  await ouvrir(page, { crmsql: faux });
+  await ouvrirAjouter(page);
+  await caseQui(page).click();
+  const f = fenetre(page);
+  await filtre(page, 'Organisme').click();
+  await expect(filtre(page, 'Organisme')).toHaveAttribute('aria-checked', 'true');
+  await expect(filtre(page, 'Organisme')).toContainText('✓');
+  await expect(f.locator('[data-role="option-avec-qui"]')).toHaveCount(1);
+  await expect(option(page, 'Organisation Essai A')).toBeVisible();
+  await expect(f.locator('[data-role="phrase-filtre"]')).toHaveText('1 organisme. Taper un nom affine ensuite dans cette liste. Un clic sur « Tous » remet tout.');
+  await capturer(page, 'd2c-2-filtre-organisme');
+  await filtre(page, 'Organisme').focus();
+  await page.keyboard.press('ArrowLeft');   // flèches : le choix voisin DU CHOIX ACTIF dans le groupe (ordre : Tous, Fournisseur, Organisme…)
+  await expect(filtre(page, 'Fournisseur')).toHaveAttribute('aria-checked', 'true');
+  await expect(f.locator('[data-role="option-avec-qui"]')).toHaveCount(2);
+  await filtre(page, 'Tous').click();
+  await expect(f.locator('[data-role="option-avec-qui"]')).toHaveCount(6);
+  await caseQui(page).fill('Personne');
+  await filtre(page, 'Salarié').click();
+  await expect(caseQui(page)).toHaveValue('Personne');   // le texte est gardé
+  await expect(f.locator('[data-role="option-avec-qui"]')).toHaveCount(1);
+});
+
+test('D2c.3 un filtre sans résultat le dit, et « + Créer » préchoisit le type du filtre', async ({ page }) => {
+  await ouvrir(page, { crmsql: { vide: true } });
+  await ouvrirAjouter(page);
+  await caseQui(page).click();
+  const f = fenetre(page);
+  await filtre(page, 'Salarié').click();
+  await expect(f.locator('[data-role="phrase-filtre"]')).toHaveText('Aucun résultat pour « Salarié ». Tape un nom pour créer une fiche de ce type.');
+  await caseQui(page).fill('Fiche Neuve');
+  await f.locator('[data-role="creer"]').click();
+  await expect(f.locator('[data-role="creation-type"] input[value="salarie"]')).toBeChecked();
+  await capturer(page, 'd2c-3-creer-type-du-filtre');
 });
 
 test('D2b.3 fiche choisie (dessin 5) : le nom et sa pastille ; UN appel avec la fiche, des centimes entiers et l\'échéance ; rien de l\'ancienne fenêtre', async ({ page }) => {
@@ -92,7 +133,7 @@ test('D2b.3 fiche choisie (dessin 5) : le nom et sa pastille ; UN appel avec la 
   await caseQui(page).click();
   await option(page, 'Organisation Essai A').click();
   await expect(caseQui(page)).toHaveValue('Organisation Essai A');
-  await expect(fenetre(page).locator('[data-role="choisi"] [data-role="pastille"]')).toHaveText('Tiers');
+  await expect(fenetre(page).locator('[data-role="choisi"] [data-role="pastille"]')).toHaveText('Organisme');
   await expect(enregistrer(page)).toBeDisabled();
   await remplir(page);
   await expect(enregistrer(page)).toBeEnabled();
@@ -116,37 +157,39 @@ test('D2b.4 un fournisseur des Achats se choisit comme une fiche (genre « fourn
   expect((await mouvements(page))[0].corps).toMatchObject({ avec_qui: { genre: 'fournisseur', id: 'f2' }, montant: 5000 });
 });
 
-test('D2b.5 « + Créer » (dessins 6 et 7) : le bloc s\'ouvre sous la case ; Nom, Type, Étiquette « Tiers » proposée ; « Annuler » ne crée rien ; l\'envoi porte la nouvelle fiche', async ({ page }) => {
+test('D2c.4 « + Créer » : Nom et Type seulement ; aucun type préchoisi sans filtre ; « Enregistrer » éteint tant qu\'aucun type n\'est choisi ; « Annuler » ne crée rien ; l\'envoi porte le type, jamais le genre', async ({ page }) => {
   await ouvrir(page);
   await ouvrirAjouter(page);
   await creerNom(page, 'Fiche Neuve');
   const f = fenetre(page);
   await expect(f.locator('[data-role="creation-nom"]')).toHaveValue('Fiche Neuve');
-  await expect(f.locator('[data-role="creation-type"] input[value="organisation"]')).toBeChecked();
-  await expect(f.locator('[data-role="creation-etiquette"]')).toHaveValue('et-tiers');
-  await expect(f.getByText('L’étiquette range le mouvement : Cotisations et TVA ont leur onglet.')).toBeVisible();
-  await capturer(page, 'd2b-6-creer-bloc');
-  await f.locator('[data-role="creation-type"] label', { hasText: 'Personne' }).click();
-  await f.locator('[data-role="creation-etiquette"]').selectOption('et-cotis');
-  await capturer(page, 'd2b-7-creer-etiquette');
+  await expect(f.locator('[data-role="creation-type"] label')).toHaveText(['Client particulier', 'Client entreprise', 'Fournisseur', 'Salarié', 'Organisme']);
+  await expect(f.locator('[data-role="creation-type"] input:checked')).toHaveCount(0);   // aucun type préchoisi
+  await expect(f.getByText(/Étiquette|Personne|Organisation\b/)).toHaveCount(0);   // ni étiquette ni genre dans le bloc
+  await expect(f.getByText('Le type range la fiche : il sert à filtrer la liste.')).toBeVisible();
+  await remplir(page);
+  await expect(enregistrer(page)).toBeDisabled();   // sans type
+  await capturer(page, 'd2c-4-creer-bloc');
+  await choisirType(page, 'Salarié');
+  await expect(enregistrer(page)).toBeEnabled();
+  await capturer(page, 'd2c-5-creer-type-choisi');
   await f.locator('[data-role="creation-annuler"]').click();
   await expect(f.locator('[data-role="creation"]')).toHaveCount(0);
   await expect(caseQui(page)).toHaveValue('Fiche Neuve');
   expect(await ecritures(page)).toEqual([]);   // « Annuler » ne crée rien
-  await caseQui(page).click();   // la liste se rouvre au clic
+  await caseQui(page).click();
   await f.locator('[data-role="creer"]').click();
-  await f.locator('[data-role="creation-type"] label', { hasText: 'Personne' }).click();
-  await f.locator('[data-role="creation-etiquette"]').selectOption('et-cotis');
-  await remplir(page);
+  await choisirType(page, 'Client particulier');
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
-  expect((await mouvements(page))[0].corps).toEqual({ sens: 'sortie', nouvelle_fiche: { genre: 'personne', nom: 'Fiche Neuve', etiquette_id: 'et-cotis' }, montant: 123456, echeance: '2026-12-31' });
+  expect((await mouvements(page))[0].corps).toEqual({ sens: 'sortie', nouvelle_fiche: { nom: 'Fiche Neuve', etiquette_id: 'et-client_particulier' }, montant: 123456, echeance: '2026-12-31' });
 });
 
 test('D2b.6 un nom déjà pris (dessin 8) : « Une fiche porte déjà ce nom. » ; « Utiliser celle-ci » choisit la fiche existante, rien n\'est créé', async ({ page }) => {
   await ouvrir(page, { crmsql: {}, refusEcriture: { unefois: true, statut: 409, code: 'doublon_nom', message: 'Une fiche porte déjà ce nom.', details: { fiche_existante: { genre: 'organisation', id: FICHE_EXISTANTE } } } });
   await ouvrirAjouter(page);
   await creerNom(page, 'Nom Pris');
+  await choisirType(page, 'Organisme');
   await remplir(page);
   await enregistrer(page).click();
   const f = fenetre(page);
@@ -163,19 +206,20 @@ test('D2b.6 un nom déjà pris (dessin 8) : « Une fiche porte déjà ce nom. »
   expect((await mouvements(page)).at(-1).corps).toMatchObject({ avec_qui: { genre: 'organisation', id: FICHE_EXISTANTE } });
 });
 
-test('D2b.7 « Créer quand même » renvoie la demande avec la confirmation', async ({ page }) => {
+test('D2b.7 « Créer quand même » renvoie la demande avec la confirmation (et le type, jamais le genre)', async ({ page }) => {
   await ouvrir(page, { refusEcriture: { unefois: true, statut: 409, code: 'doublon_nom', message: 'Une fiche porte déjà ce nom.', details: { fiche_existante: { genre: 'organisation', id: FICHE_EXISTANTE } } } });
   await ouvrirAjouter(page);
   await creerNom(page, 'Nom Pris');
+  await choisirType(page, 'Organisme');
   await remplir(page);
   await enregistrer(page).click();
   await fenetre(page).locator('[data-role="creer-quand-meme"]').click();
   await expect(fenetre(page)).toHaveCount(0);
   const m = await mouvements(page);
-  expect(m.at(-1).corps.nouvelle_fiche).toEqual({ genre: 'organisation', nom: 'Nom Pris', etiquette_id: 'et-tiers', confirmer_doublon: true });
+  expect(m.at(-1).corps.nouvelle_fiche).toEqual({ nom: 'Nom Pris', etiquette_id: 'et-organisme', confirmer_doublon: true });
 });
 
-test('D2b.8 encaissement (dessins 9 et 10) : « Payeur », « Ajouter un encaissement », étiquette « Client » proposée, sens « entree »', async ({ page }) => {
+test('D2b.8 encaissement (dessins 9 et 10) : « Payeur », « Ajouter un encaissement », aucun type préchoisi, sens « entree »', async ({ page }) => {
   await ouvrir(page);
   await ouvrirAjouter(page, 'encaissement');
   const f = fenetre(page);
@@ -184,12 +228,13 @@ test('D2b.8 encaissement (dessins 9 et 10) : « Payeur », « Ajouter un encaiss
   await expect(f.getByRole('heading', { name: /Bénéficiaire/ })).toHaveCount(0);
   await capturer(page, 'd2b-9-encaissement');
   await creerNom(page, 'Payeur Neuf');
-  await expect(f.locator('[data-role="creation-etiquette"]')).toHaveValue('et-client');
+  await expect(f.locator('[data-role="creation-type"] input:checked')).toHaveCount(0);   // la même liste de types qu'au décaissement, aucun préchoisi
+  await choisirType(page, 'Client entreprise');
   await capturer(page, 'd2b-10-encaissement-creer');
   await remplir(page);
   await enregistrer(page).click();
   await expect(fenetre(page)).toHaveCount(0);
-  expect((await mouvements(page))[0].corps).toMatchObject({ sens: 'entree', nouvelle_fiche: { genre: 'organisation', nom: 'Payeur Neuf', etiquette_id: 'et-client' } });
+  expect((await mouvements(page))[0].corps).toMatchObject({ sens: 'entree', nouvelle_fiche: { nom: 'Payeur Neuf', etiquette_id: 'et-client_entreprise' } });
 });
 
 test('D2b.9 l\'échéance est obligatoire (décision 64) ; une date impossible ne passe pas ; montant nul refusé', async ({ page }) => {
@@ -318,13 +363,15 @@ for (const [theme, n] of [['sombre', 13]]) {
 }
 
 test('D2b.14 « Modifier une facture » sur un mouvement saisi à la main (dessin 15) : bénéficiaire verrouillé, N° et date en « – ⓘ », cinq gestes barrés, correction du montant seulement', async ({ page }) => {
-  await ouvrir(page, { lignes: [...LIGNES(), ligne({ nom: 'Fiche Saisie', societe_id: null, origine: 'saisie', numero: null, date_piece: null, montant_signe: -25000 })] });
+  await ouvrir(page, { lignes: [...LIGNES(), ligne({ nom: 'Fiche Saisie', societe_id: null, origine: 'saisie', numero: null, date_piece: null, montant_signe: -25000, type: { code: 'fournisseur', nom: 'Fournisseur', couleur: '#fd6455' } })] });
   await page.locator('tr[data-echeance]', { hasText: 'Fiche Saisie' }).locator('td[data-role="montant"]').click();
   const f = fenetre(page);
   await expect(f.getByRole('heading', { name: 'Modifier une facture' })).toBeVisible();
   await expect(f.locator('[data-role="en-face-verrouille"]')).toContainText('Fiche Saisie');
   await expect(f.getByRole('heading', { name: 'Bénéficiaire' })).toBeVisible();
   await expect(f.getByText('Pour changer la personne : retire ce mouvement, puis crée-en un autre.')).toBeVisible();
+  await expect(f.locator('[data-role="type-fiche"]')).toHaveAttribute('title', 'Type de la fiche');
+  await expect(f.locator('[data-role="type-fiche"] [data-role="pastille"]')).toHaveText('Fournisseur');   // le type, en lecture seule (il se change dans la fiche)
   await expect(f.locator('[data-role="numero-verrouille"] [data-role="donnee-manquante"]')).toBeVisible();
   await expect(f.locator('[data-role="date-verrouillee"] [data-role="donnee-manquante"]')).toBeVisible();
   await expect(f.locator('[data-role="choix-societe"]')).toHaveCount(0);
@@ -341,6 +388,17 @@ test('D2b.14 « Modifier une facture » sur un mouvement saisi à la main (dessi
   const w = (await ecritures(page)).find((x) => x.nom === 'tresorerie_corriger_ligne');
   expect(Object.keys(w.corps)).not.toContain('numero');
   expect(JSON.stringify(w.corps)).not.toMatch(/numero|date_piece|avoir/);
+});
+
+test('D2c.5 « Modifier une facture » : une fiche sans type montre « – ⓘ » avec sa raison ; le type ne se change pas ici', async ({ page }) => {
+  await ouvrir(page, { lignes: [...LIGNES(), ligne({ nom: 'Fiche Sans Type', societe_id: null, origine: 'saisie', numero: null, date_piece: null, montant_signe: -25000 })] });
+  await page.locator('tr[data-echeance]', { hasText: 'Fiche Sans Type' }).locator('td[data-role="montant"]').click();
+  const t = fenetre(page).locator('[data-role="type-fiche"]');
+  await expect(t.locator('[data-role="donnee-manquante"]')).toBeVisible();
+  await t.locator('.bouton-info').click();
+  await expect(t.locator('.bulle-info')).toContainText('Type à choisir : cette fiche n’a pas encore de type.');
+  await expect(fenetre(page).locator('[data-role="type-fiche"] input, [data-role="type-fiche"] select, [data-role="type-fiche"] button:not(.bouton-info)')).toHaveCount(0);
+  await capturer(page, 'd2c-6-modifier-sans-type');
 });
 
 test('D2b.15 une ligne de l\'ancienne fenêtre (société) garde son « Modifier une facture » d\'avant', async ({ page }) => {
