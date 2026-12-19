@@ -81,11 +81,12 @@ test('C3a.1 nom : ✎ à droite du titre, vide refusé, nom pris refusé (la sai
   expect((await appels(page)).filter((a) => a.action === 'renommer_reference').at(-1)).toEqual({ action: 'renommer_reference', article_reference_id: 'r3', nom: 'Colle à bois vinylique' });
 });
 
-test('C3a.2 unité de référence : sous le titre et dans le Résumé, aide, confirmation avec le nombre d’articles, de suggestions et de décisions, puis « m² » partout ; l’unité lue des articles ne change pas', async ({ page }) => {
+test('C3a.2 unité de référence : sous le titre (plus de Résumé : SIMPLIF-FICHE), aide, confirmation avec le nombre d’articles, de suggestions et de décisions, puis « m² » partout ; l’unité lue des articles ne change pas', async ({ page }) => {
   await demarrer(page, { c3: { decisions: { r3: 1 } } });
   await lecturesFaites(page);
   await expect(fiche(page).locator('[data-role="unite-ligne"] [data-role="unite-valeur"]')).toHaveText('unité'); // le mot du menu des unités (C2)
-  await expect(fiche(page).locator('[data-ligne="unite"]')).toContainText('Unité de référence');
+  await expect(fiche(page).locator('[data-role="unite-ligne"]')).toContainText('Unité de référence');
+  await expect(fiche(page).locator('[data-ligne="unite"]')).toHaveCount(0); // « Résumé et détails » est supprimé : une seule place, sous le titre
   await fiche(page).locator('[data-role="unite-ligne"] [data-action="modifier-unite"]').click();
   await expect(fiche(page).locator('[data-role="aide-unite"]')).toHaveText('L’unité dans laquelle on compare les prix. Elle ne change pas l’unité écrite sur les factures.');
   const menu = fiche(page).locator('[data-champ="unite-reference"]');
@@ -101,7 +102,6 @@ test('C3a.2 unité de référence : sous le titre et dans le Résumé, aide, con
   expect((await appels(page)).filter((a) => a.action === 'changer_unite_reference')).toEqual([]);
   await page.getByRole('button', { name: 'Oui, changer l’unité' }).click();
   await expect(fiche(page).locator('[data-role="unite-ligne"] [data-role="unite-valeur"]')).toHaveText('m²');
-  await expect(fiche(page).locator('[data-ligne="unite"] [data-role="unite-valeur"]')).toHaveText('m²');
   expect(await appels(page)).toEqual([{ action: 'changer_unite_reference', id: 'r3', unite_reference: 'm2' }]); // UN appel, rien d'autre (aucun article, aucun lien touché)
   // Les liens validés avant le changement sont marqués « Coefficient d’avant le changement d’unité ».
   await expect(fiche(page).locator('[data-role="coef-avant-changement"]')).toHaveCount(3);
@@ -196,9 +196,7 @@ test('C3a.5 base sans la 097 : Notes « – ⓘ » et crayon grisé, crayon de l
   await expect(notes(page)).toHaveAttribute('data-etat', 'definitif');
   await expect(notes(page).locator('[data-role="notes-indisponibles"] .bouton-info')).toHaveAttribute('aria-label', /Pas disponible sur cette base pour l’instant\./);
   await expect(notes(page).locator('[data-action="ajouter-note"]')).toHaveAttribute('data-role', 'crayon-grise');
-  for (const place of ['unite-ligne', 'fiche-bloc-resume']) {
-    await expect(fiche(page).locator(`[data-role="${place}"] [data-action="modifier-unite"]`)).toHaveAttribute('data-role', 'crayon-grise');
-  }
+  await expect(fiche(page).locator('[data-role="unite-ligne"] [data-action="modifier-unite"]')).toHaveAttribute('data-role', 'crayon-grise');
   await expect(fiche(page).locator('[data-action="renommer-article"]')).toBeEnabled();
   await page.screenshot({ path: `${DOSSIER}C3a-5-sans-097-ordinateur.png`, animations: 'disabled' });
 });

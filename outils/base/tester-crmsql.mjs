@@ -101,8 +101,17 @@ try {
   const service = creer(false);
   const serviceBlanc = creer(true);
   const ecran = (email = EMAIL_A, extra = {}) => ({ voie: 'navigateur', email, mentions: { role: 'authenticated', espace_base: espace }, ...extra });
-  const ex = (demande, extra) => service.executer(ecran(EMAIL_A, extra), demande);
-  const ass = (demande, voie = 'assistant_claude', email = EMAIL_B) => service.executer({ voie, email }, demande);
+  // D2c : une fiche porte UN type, obligatoire à la création. Une demande de création sans `etiquettes` reçoit ici un type par défaut (Client entreprise / Client particulier) : les essais qui ne
+  // portent pas sur le type n'ont ainsi pas à le répéter ; ceux qui portent sur le type envoient leur propre liste (`etiquettes` présent, même vide).
+  const TYPE_PAR_DEFAUT = { creer_organisation: 'client_entreprise', creer_personne: 'client_particulier' };
+  const typer = async (d) => {
+    if (!TYPE_PAR_DEFAUT[d.action] || 'etiquettes' in d) return d;
+    let id = (await admin('select id from public.crmsql_etiquettes where espace_id = $1 and code = $2', [espace, TYPE_PAR_DEFAUT[d.action]]))[0]?.id;
+    if (!id) { await service.executer(ecran(), { action: 'chercher_fiches' }); id = (await admin('select id from public.crmsql_etiquettes where espace_id = $1 and code = $2', [espace, TYPE_PAR_DEFAUT[d.action]]))[0].id; }
+    return { ...d, etiquettes: [id] };
+  };
+  const ex = async (demande, extra) => service.executer(ecran(EMAIL_A, extra), await typer(demande));
+  const ass = async (demande, voie = 'assistant_claude', email = EMAIL_B) => service.executer({ voie, email }, await typer(demande));
   const blanc = (demande) => serviceBlanc.executer(ecran(EMAIL_A, { aBlanc: true }), demande);
   const ok = (x) => { assert.equal(x.ok, true, JSON.stringify(x)); return x; };
   const refus = (p, code) => assert.rejects(p, (e) => { assert.ok(e instanceof cs.ErreurCrmsqlBase, `${e?.name} ${e?.message}`); assert.equal(e.code, code, `attendu ${code}, reçu ${e.code}`); return true; });
@@ -126,16 +135,20 @@ try {
   let orgA = null;
   let persA = null;
   await verifier('C2.13 créations : organisation et personne avec étiquettes ; SIREN valide accepté, invalide refusé, en double refusé, le même SIREN accepté dans l\'autre espace', async () => {
-    const liste = ok(await ex({ action: 'chercher_fiches' })); // espace neuf : pose les 6 étiquettes
-    assert.equal(liste.etiquettes.length, 6);
-    const client = liste.etiquettes.find((e) => e.code === 'client');
-    const prospect = liste.etiquettes.find((e) => e.code === 'prospect');
+    const liste = ok(await ex({ action: 'chercher_fiches' })); // espace neuf : pose les 5 types
+    assert.equal(liste.etiquettes.length, 5);
+    const client = liste.etiquettes.find((e) => e.code === 'client_entreprise');
+    const particulier = liste.etiquettes.find((e) => e.code === 'client_particulier');
     const S = siren('12345678');
-    orgA = await creerOrg('Société A', { siren: S, numero_tva: 'fr12 345678901', email: 'contact-a@exemple.test', telephone: '04 00 00 00 00', etiquettes: [client.id, prospect.id] });
+    orgA = await creerOrg('Société A', { siren: S, numero_tva: 'fr12 345678901', email: 'contact-a@exemple.test', telephone: '04 00 00 00 00', etiquettes: [client.id] });
     assert.equal(orgA.siren, S);
     assert.equal(orgA.numero_tva, 'FR12345678901');
-    assert.deepEqual(orgA.etiquettes.map((e) => e.code).sort(), ['client', 'prospect']);
-    persA = await creerPers('Personne A', { organisation_id: orgA.id, etiquettes: [client.id] });
+    assert.deepEqual(orgA.etiquettes.map((e) => e.code), ['client_entreprise']);
+    persA = await creerPers('Personne A', { organisation_id: orgA.id, etiquettes: [particulier.id] });
+    await refus(ex({ action: 'creer_personne', nom: 'Personne Sans Type', etiquettes: [] }), 'type_obligatoire');
+    await refus(ex({ action: 'creer_personne', nom: 'Personne Deux Types', etiquettes: [particulier.id, liste.etiquettes.find((e) => e.code === 'salarie').id] }), 'demande_invalide');   // deux types : refusé par le service avant la base (au plus UN élément)
+    await refus(ex({ action: 'creer_personne', nom: 'Personne Type Orga', etiquettes: [client.id] }), 'type_incoherent');
+    await refus(ex({ action: 'creer_organisation', nom: 'Société Type Personne', etiquettes: [particulier.id] }), 'type_incoherent');
     assert.deepEqual(persA.organisation, { id: orgA.id, nom: 'Société A', archivee: false });
     await refus(ex({ action: 'creer_organisation', nom: 'Société Z', siren: '123456789' }), 'siren_invalide');
     const e = await ex({ action: 'creer_organisation', nom: 'Société Y', siren: S }).catch((x) => x);
@@ -152,7 +165,7 @@ try {
 
   // ————————————————————————————————————————————— C2.21 la fiche rendue
   await verifier('C2.21 lire_fiche rend toutes les clés (null explicite), les étiquettes actives seulement, l\'organisation, archivee, modifie_le ISO à la milliseconde, utilisations null et sa raison', async () => {
-    const cles = ['adresse', 'archivee', 'code_postal', 'cree_le', 'email', 'etiquettes', 'genre', 'id', 'modifie_le', 'nom', 'note', 'numero_tva', 'organisation', 'siren', 'telephone', 'utilisations', 'utilisations_raison', 'ville'];
+    const cles = ['adresse', 'archivee', 'code_postal', 'cree_le', 'email', 'etiquettes', 'genre', 'id', 'modifie_le', 'nom', 'note', 'numero_tva', 'organisation', 'siren', 'telephone', 'type', 'utilisations', 'utilisations_raison', 'ville'];
     const o = await lire('organisation', orgA.id);
     assert.deepEqual(Object.keys(o).sort(), cles);
     assert.equal(o.organisation, null);
@@ -169,7 +182,8 @@ try {
     assert.deepEqual(p.organisation, { id: orgA.id, nom: 'Société A', archivee: false });
     assert.equal(p.siren, null);
     assert.equal(p.numero_tva, null);
-    assert.deepEqual(p.etiquettes.map((e) => e.code), ['client']);
+    assert.deepEqual(p.etiquettes.map((e) => e.code), ['client_particulier']);
+    assert.deepEqual(p.type, p.etiquettes[0], 'le type rendu est l\'unique étiquette');
     for (const e of p.etiquettes) assert.deepEqual(Object.keys(e).sort(), ['code', 'couleur', 'id', 'nom']);
   });
 
@@ -240,21 +254,24 @@ try {
   });
 
   // ————————————————————————————————————————————— C2.15 étiquettes
-  await verifier('C2.15 poser_etiquettes : remplace la liste ; liste vide retire tout (lignes gardées, actif faux) ; deux fois la même liste n\'écrit rien ; étiquette inconnue ou d\'un autre espace refusée ; etiquettes absente refusée', async () => {
+  await verifier('C2.15 poser_etiquettes : UN type, remplace l\'ancien (lignes gardées, actif faux) ; deux fois le même type n\'écrit rien ; vide, deux types, type d\'un autre genre, étiquette inconnue ou d\'un autre espace refusés ; etiquettes absente refusée', async () => {
     const f = await creerOrg('Société Étiquetée');
-    const client = await etiquetteDe('espace-a', 'client');
-    const tiers = await etiquetteDe('espace-a', 'tiers');
-    const tva = await etiquetteDe('espace-a', 'tva');
-    const r1 = ok(await ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [client, tiers] }));
-    assert.deepEqual(r1.fiche.etiquettes.map((e) => e.code).sort(), ['client', 'tiers']);
-    const r2 = ok(await ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [tva, tiers] }));
-    assert.deepEqual(r2.fiche.etiquettes.map((e) => e.code).sort(), ['tiers', 'tva']);
+    const entreprise = await etiquetteDe('espace-a', 'client_entreprise');
+    const fournisseur = await etiquetteDe('espace-a', 'fournisseur');
+    const organisme = await etiquetteDe('espace-a', 'organisme');
+    const particulier = await etiquetteDe('espace-a', 'client_particulier');
+    const r1 = ok(await ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [fournisseur] }));
+    assert.deepEqual(r1.fiche.etiquettes.map((e) => e.code), ['fournisseur']);
+    const r2 = ok(await ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [organisme] }));
+    assert.deepEqual(r2.fiche.etiquettes.map((e) => e.code), ['organisme']);
     const c0 = await comptes('espace-a');
-    ok(await ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [tva, tiers] }));
-    assert.equal(await comptes('espace-a'), c0, 'poser deux fois la même liste : rien d\'écrit');
-    const r3 = ok(await ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [] }));
-    assert.deepEqual(r3.fiche.etiquettes, []);
-    assert.equal((await admin('select count(*)::int as n from public.crmsql_organisations_etiquettes where organisation_id = $1 and not actif', [f.id]))[0].n, 3, 'les lignes de lien restent, actif à faux');
+    ok(await ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [organisme] }));
+    assert.equal(await comptes('espace-a'), c0, 'poser deux fois le même type : rien d\'écrit');
+    await refus(ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [] }), 'type_obligatoire');
+    await refus(ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [entreprise, organisme] }), 'demande_invalide');   // idem : le service refuse deux types ; `type_unique` ne se lève que par la base directe (testé dans tests/129_types_de_fiche.sql)
+    await refus(ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [particulier] }), 'type_incoherent');
+    assert.equal(await comptes('espace-a'), c0, 'les refus n\'ont rien écrit');
+    assert.equal((await admin('select count(*)::int as n from public.crmsql_organisations_etiquettes where organisation_id = $1 and not actif', [f.id]))[0].n, 2, 'les lignes de lien restent, actif à faux');
     await refus(ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: ['00000000-0000-4000-8000-000000000001'] }), 'etiquette_introuvable');
     const dB = await dans('espace-b', () => ex({ action: 'chercher_fiches' }));
     await refus(ex({ action: 'poser_etiquettes', genre: 'organisation', id: f.id, etiquettes: [dB.etiquettes[0].id] }), 'etiquette_introuvable');
@@ -262,12 +279,12 @@ try {
   });
 
   // ————————————————————————————————————————————— C2.16 espace neuf
-  await verifier('C2.16 espace neuf : les 6 étiquettes protégées rendues ; un second appel n\'écrit rien ; une création marche sans avoir listé avant ; deux premiers appels simultanés : 6 étiquettes, jamais 12', async () => {
+  await verifier('C2.16 espace neuf : les 5 types rendus ; un second appel n\'écrit rien ; une création marche sans avoir listé avant ; deux premiers appels simultanés : 5 types, jamais 10', async () => {
     await dans('espace-neuf1', async () => {
       assert.equal(await comptes('espace-neuf1'), '0/0/0/0/0/0');
       const c = ok(await ex({ action: 'choix_avec_qui' }));
-      assert.deepEqual(c.etiquettes.map((e) => e.code).sort(), ['client', 'cotisations', 'prospect', 'salarie', 'tiers', 'tva']);
-      assert.deepEqual(c.etiquettes.map((e) => e.nom).sort(), ['Client', 'Cotisations', 'Prospect', 'Salarié', 'TVA', 'Tiers']);
+      assert.deepEqual(c.etiquettes.map((e) => e.code).sort(), ['client_entreprise', 'client_particulier', 'fournisseur', 'organisme', 'salarie']);
+      assert.deepEqual(c.etiquettes.map((e) => e.nom).sort(), ['Client entreprise', 'Client particulier', 'Fournisseur', 'Organisme', 'Salarié']);
       const apres = await comptes('espace-neuf1');
       ok(await ex({ action: 'choix_avec_qui' }));
       ok(await ex({ action: 'chercher_fiches' }));
@@ -276,13 +293,13 @@ try {
     await dans('espace-neuf2', async () => {
       const f = await creerOrg('Société Neuve');
       assert.equal(f.nom, 'Société Neuve');
-      assert.equal((await admin("select count(*)::int as n from public.crmsql_etiquettes where espace_id = 'espace-neuf2'"))[0].n, 6);
+      assert.equal((await admin("select count(*)::int as n from public.crmsql_etiquettes where espace_id = 'espace-neuf2'"))[0].n, 5);
     });
     await dans('espace-neuf3', async () => {
       const [x, y] = await Promise.all([ex({ action: 'chercher_fiches' }), ex({ action: 'choix_avec_qui' })]);
-      assert.equal(x.etiquettes.length, 6);
-      assert.equal(y.etiquettes.length, 6);
-      assert.equal((await admin("select count(*)::int as n from public.crmsql_etiquettes where espace_id = 'espace-neuf3'"))[0].n, 6);
+      assert.equal(x.etiquettes.length, 5);
+      assert.equal(y.etiquettes.length, 5);
+      assert.equal((await admin("select count(*)::int as n from public.crmsql_etiquettes where espace_id = 'espace-neuf3'"))[0].n, 5);
     });
   });
 
@@ -315,7 +332,7 @@ try {
     // nom_deja_pris : une étiquette LIBRE nommée comme une protégée, dans un espace où les six ne sont pas encore posées.
     await dans('espace-np', async () => {
       await admin("select set_config('app.espace_id', 'espace-np', false), set_config('app.crmsql_porte', '1', false)");
-      await admin("insert into public.crmsql_etiquettes (nom) values ('Client')");
+      await admin("insert into public.crmsql_etiquettes (nom) values ('Fournisseur')");
       await admin("select set_config('app.crmsql_porte', '', false), set_config('app.espace_id', '', false)");
       await refus(ex({ action: 'creer_organisation', nom: 'Société N' }), 'nom_deja_pris');
       assert.equal((await admin("select count(*)::int as n from public.crmsql_organisations where espace_id = 'espace-np'"))[0].n, 0);
@@ -339,7 +356,7 @@ try {
       const choix = ok(await ex({ action: 'choix_avec_qui' }));
       assert.ok(![...choix.organisations, ...choix.personnes].some((f) => f.id === orgA.id || f.id === persA.id));
       const idsA = new Set((await admin("select id from public.crmsql_etiquettes where espace_id = 'espace-a'")).map((l) => l.id));
-      assert.ok(!choix.etiquettes.some((e) => idsA.has(e.id)) && choix.etiquettes.length === 6);
+      assert.ok(!choix.etiquettes.some((e) => idsA.has(e.id)) && choix.etiquettes.length === 5);
     });
   });
 
@@ -347,7 +364,7 @@ try {
   await verifier('C2.22 chercher_fiches : sans accents ni majuscules, par étiquette, par genre, avec pages ; ordre stable ; total correct ; signes seulement = zéro ; % et _ ne font pas joker', async () => {
     await dans('espace-r', async () => {
       const liste = ok(await ex({ action: 'chercher_fiches' }));
-      const client = liste.etiquettes.find((e) => e.code === 'client');
+      const client = liste.etiquettes.find((e) => e.code === 'organisme');   // un type que les autres fiches de cet essai (typées par défaut) n'ont pas
       const e1 = await creerOrg('Électricité A', { etiquettes: [client.id] });
       await creerOrg('Plomberie B');
       await creerOrg('Prix_C 100%');
@@ -357,7 +374,7 @@ try {
       assert.equal(ok(await ex({ action: 'chercher_fiches', texte: 'élec', genre: 'organisation' })).total, 1);
       assert.equal(ok(await ex({ action: 'chercher_fiches', texte: 'élec', genre: 'personne' })).fiches[0].genre, 'personne');
       assert.deepEqual(ok(await ex({ action: 'chercher_fiches', etiquette_id: client.id })).fiches.map((f) => f.id), [e1.id]);
-      assert.deepEqual(ok(await ex({ action: 'chercher_fiches', etiquette_code: 'client' })).fiches.map((f) => f.id), [e1.id]);
+      assert.deepEqual(ok(await ex({ action: 'chercher_fiches', etiquette_code: 'organisme' })).fiches.map((f) => f.id), [e1.id]);
       for (const signes of ['---', '%', '_', '%%', ' - ']) {
         const z = ok(await ex({ action: 'chercher_fiches', texte: signes }));
         assert.equal(z.total, 0, `« ${signes} » ne trouve rien (aucun joker)`);
@@ -398,11 +415,11 @@ try {
       await admin('update public.fournisseurs set archive_le = now() where id = $1', [f3]);
       const avantF = JSON.stringify(await admin("select id, nom, nom_court, siren, modifie_le from public.fournisseurs where espace_id = 'espace-c' order by id"));
       const liste = ok(await ex({ action: 'chercher_fiches' }));
-      const client = liste.etiquettes.find((e) => e.code === 'client');
-      const oc = await creerOrg('Société Cliente', { etiquettes: [client.id] });
-      await creerOrg('Société Libre');
-      const pc = await creerPers('Personne Cliente', { organisation_id: oc.id, etiquettes: [client.id] });
-      await creerPers('Personne Libre');
+      const type = (code) => liste.etiquettes.find((e) => e.code === code).id;
+      const oc = await creerOrg('Société Cliente', { etiquettes: [type('client_entreprise')] });
+      await creerOrg('Société Libre', { etiquettes: [type('organisme')] });
+      const pc = await creerPers('Personne Cliente', { organisation_id: oc.id, etiquettes: [type('client_particulier')] });
+      await creerPers('Personne Libre', { etiquettes: [type('salarie')] });
       const oa = await creerOrg('Société Archivée');
       ok(await ex({ action: 'archiver_fiche', genre: 'organisation', id: oa.id }));
       const c = ok(await ex({ action: 'choix_avec_qui' }));
@@ -415,11 +432,21 @@ try {
       assert.deepEqual(c.personnes.map((p) => p.nom), ['Personne Cliente', 'Personne Libre']);
       assert.deepEqual(c.personnes[0].organisation, { id: oc.id, nom: 'Société Cliente', archivee: false });
       assert.equal(c.personnes[1].organisation, null);
-      assert.equal(c.etiquettes.length, 6);
-      const k = ok(await ex({ action: 'choix_avec_qui', etiquette_code: 'client' }));
+      assert.equal(c.etiquettes.length, 5);
+      assert.deepEqual(c.organisations.map((o) => o.type.code), ['client_entreprise', 'organisme'], 'chaque ligne rend son type');
+      assert.deepEqual(c.personnes.map((p) => p.type.code), ['client_particulier', 'salarie']);
+      assert.ok(c.organisations.every((o) => o.etiquettes.length === 1), 'une seule étiquette par fiche');
+      const k = ok(await ex({ action: 'choix_avec_qui', etiquette_code: 'client_entreprise' }));
       assert.deepEqual(k.organisations.map((o) => o.id), [oc.id]);
-      assert.deepEqual(k.personnes.map((p) => p.id), [pc.id]);
-      assert.equal(k.fournisseurs.length, 2, 'les fournisseurs n\'ont pas d\'étiquette : ils ne sont pas filtrés');
+      assert.deepEqual(k.personnes, []);
+      assert.deepEqual(k.fournisseurs, [], 'un filtre autre que « fournisseur » ne lit pas les fournisseurs des Achats');
+      const kp = ok(await ex({ action: 'choix_avec_qui', etiquette_code: 'client_particulier' }));
+      assert.deepEqual(kp.personnes.map((p) => p.id), [pc.id]);
+      assert.deepEqual(kp.organisations, []);
+      const kf = ok(await ex({ action: 'choix_avec_qui', etiquette_code: 'fournisseur' }));
+      assert.equal(kf.fournisseurs.length, 2, 'le filtre « fournisseur » garde les fournisseurs des Achats');
+      assert.deepEqual(kf.organisations, []);
+      await refus(ex({ action: 'choix_avec_qui', etiquette_code: 'tiers' }), 'demande_invalide');
       assert.equal(ok(await ex({ action: 'choix_avec_qui', texte: 'alphacourt' })).fournisseurs[0].id, f1);
       assert.equal(ok(await ex({ action: 'choix_avec_qui', texte: 'gamma' })).fournisseurs.length, 0, 'un fournisseur archivé n\'apparaît pas');
       const l1 = ok(await ex({ action: 'choix_avec_qui', limite: 1 }));
@@ -479,13 +506,14 @@ try {
       const p = await creerPers('Personne Blanche');
       const arch = await creerPers('Personne Rangée');
       ok(await ex({ action: 'archiver_fiche', genre: 'personne', id: arch.id }));
-      const client = await etiquetteDe('espace-bl', 'client');
+      const client = await etiquetteDe('espace-bl', 'client_entreprise');
+      const particulier = await etiquetteDe('espace-bl', 'client_particulier');
       const avant = await comptes('espace-bl');
       const demandes = [
         { action: 'choix_avec_qui' }, { action: 'lire_fiche', genre: 'organisation', id: f.id }, { action: 'chercher_fiches', texte: 'blanche' },
-        { action: 'creer_organisation', nom: 'Société Blanche Neuve', etiquettes: [client] }, { action: 'creer_personne', nom: 'Personne Blanche Neuve', organisation_id: f.id },
+        { action: 'creer_organisation', nom: 'Société Blanche Neuve', etiquettes: [client] }, { action: 'creer_personne', nom: 'Personne Blanche Neuve', organisation_id: f.id, etiquettes: [particulier] },
         { action: 'modifier_fiche', genre: 'personne', id: p.id, champs: { ville: 'Ville B' }, modifie_le: p.modifie_le }, { action: 'archiver_fiche', genre: 'personne', id: p.id },
-        { action: 'remettre_fiche', genre: 'personne', id: arch.id }, { action: 'poser_etiquettes', genre: 'personne', id: p.id, etiquettes: [client] },
+        { action: 'remettre_fiche', genre: 'personne', id: arch.id }, { action: 'poser_etiquettes', genre: 'personne', id: p.id, etiquettes: [await etiquetteDe('espace-bl', 'salarie')] },
       ];
       assert.deepEqual(demandes.map((d) => d.action).sort(), [...cs.ACTIONS_CRMSQL].sort());
       for (const d of demandes) {
@@ -493,13 +521,12 @@ try {
         assert.equal(x.a_blanc, true, d.action);
         assert.equal(await comptes('espace-bl'), avant, `${d.action} : rien d'écrit`);
       }
-      // Un espace neuf, à blanc : les 6 étiquettes sont rendues, rien n'est écrit.
+      // Un espace neuf, à blanc : les 5 types sont rendus, rien n'est écrit.
       await dans('espace-bl2', async () => {
         const x = ok(await blanc({ action: 'choix_avec_qui' }));
-        assert.equal(x.etiquettes.length, 6);
+        assert.equal(x.etiquettes.length, 5);
         assert.equal(await comptes('espace-bl2'), '0/0/0/0/0/0');
-        const y = ok(await blanc({ action: 'creer_organisation', nom: 'Société Blanche' }));
-        assert.equal(y.a_blanc, true);
+        await refus(blanc({ action: 'creer_organisation', nom: 'Société Blanche' }), 'type_obligatoire');   // à blanc comme pour de vrai : un type est obligatoire
         assert.equal(await comptes('espace-bl2'), '0/0/0/0/0/0');
       });
       // Sans l'autorisation : le secret sans le champ, un autre compte, une voie d'assistant.

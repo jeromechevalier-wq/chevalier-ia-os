@@ -266,6 +266,8 @@ function tablesPlan() {
       { id: 'l1', facture_id: 'fa', position: 1, article_fournisseur_id: 'a1' }, { id: 'l2', facture_id: 'fa', position: 2, article_fournisseur_id: null },
       { id: 'l3', facture_id: 'fb', position: 1, article_fournisseur_id: 'a1' }, { id: 'l4', facture_id: 'va', position: 1 }, { id: 'l5', facture_id: 'vb', position: 1 }, { id: 'l6', facture_id: 'vc', position: 1 },
     ],
+    // PR 12c-2 : les repères (cadres du PDF) de la facture, lus avec la page.
+    factures_reperes: [{ facture_id: 'fa', ligne_id: 'l1', nature: 'ligne', page: 1, x: '0.100000', y: '0.200000', largeur: '0.500000', hauteur: '0.030000', archive_le: null }, { facture_id: 'fa', ligne_id: 'l2', nature: 'ligne', page: 1, x: '0.1', y: '0.3', largeur: '0.5', hauteur: '0.03', archive_le: '2026-12-01T10:00:00Z' }],
     v_articles_nature: [{ article_fournisseur_id: 'a1', nature: 'article' }],
     rapprochements_articles: [{ article_fournisseur_id: 'a1', article_reference_id: 'r1' }],
     articles_reference: [{ id: 'r1', nom: 'Article interne' }],
@@ -343,7 +345,7 @@ async function lecturesDeLaPage(client, factureId) {
     etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null),
     dn.lireNaturesLignes(f.id),
     dn.lireIbansReconnusAvecEtat(siren ? { siren } : tvaPlan(f.extraction) ? { tvaUe: tvaPlan(f.extraction) } : null),
-    dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null)]); // spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée
+    dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null), dn.lireReperes(f.id)]); // spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
   let voisinesLues = me.status === 'fulfilled' ? me.value : null;
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {
     const testsTous = await dn.lireTestFacture(null).catch(() => null);

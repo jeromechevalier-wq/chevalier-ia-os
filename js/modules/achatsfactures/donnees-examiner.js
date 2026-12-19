@@ -18,7 +18,8 @@ import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur
 import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
 import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE,
   COLONNES_CHANTIER_NOM, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS, TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE,
-  VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET } from './logique.js';
+  VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES } from './logique.js';
+import { reperesLus } from './reperes-facture.js';
 import { voisinesMemeTvaUe, voisinesMemeNom } from './lectures-page.js';
 
 // PERF1 · P5 : les tables et colonnes lues par la page vivent dans logique.js (lu aussi par le serveur, action `page_facture`) ; réexportées ici telles quelles.
@@ -300,6 +301,18 @@ export function creerDonneesExaminer({ client, actions }) {
       return null;
     }
   }
+  /**
+   * PR 12c-2 : les repères actifs de la facture (où est écrite chaque ligne lue sur le PDF), lus AVEC la page (une requête, indépendante du nombre de repères ; jamais au clic, jamais le fichier).
+   * Rend la liste (même vide) ou null quand la lecture manque (table absente : base arrêtée avant 127 ; refus ; panne) : l'écran tient alors la liste pour vide, sans erreur et sans nouvel essai. Ne lève jamais.
+   */
+  async function lireReperes(factureId) {
+    try {
+      const c = valeur(client);
+      if (estBaseSupabase(c)) return null;
+      const r = await c.lire(TABLE_REPERES, { colonnes: COLONNES_REPERES, filtres: [['facture_id', 'eq', factureId], ['archive_le', 'is', null]], tri: TRI_REPERES });
+      return reperesLus(r.lignes);
+    } catch { return null; }
+  }
   /** Le numéro d'une facture déjà rejetée comme doublon de `id` (vue `factures_rejets`, 113 : `original_de`), ou null (aucune, base sans 113, lecture en panne). Ne lève jamais. */
   async function lireNumeroOriginalDe(id) {
     try {
@@ -317,7 +330,7 @@ export function creerDonneesExaminer({ client, actions }) {
     }
   }
 
-  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

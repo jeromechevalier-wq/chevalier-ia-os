@@ -85,7 +85,7 @@ describe('Q3-4 UNE seule implémentation du tableau', () => {
   });
 });
 
-describe('Q3-5 « Premier → dernier prix » par lettre (toujours visible, hors du bloc repliable)', () => {
+describe('Q3-5 premierDernier : le calcul reste (la ligne « Premier → dernier prix » est supprimée de l’écran le 19/12/2026, SIMPLIF-FICHE)', () => {
   const series = [
     { id: 'a', lettre: 'A', rang: 0, unite: 'm', points: [{ date: '2026-01-10', prix: 10 }, { date: '2026-03-10', prix: 11 }] },
     { id: 'b', lettre: 'B', rang: 1, unite: 'm', points: [{ date: '2026-02-10', prix: 12 }] },

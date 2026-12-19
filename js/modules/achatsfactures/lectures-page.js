@@ -8,7 +8,7 @@
 import {
   TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN,
   COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_CHANTIER_NOM, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE,
-  COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
+  COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
   TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
@@ -88,6 +88,8 @@ export function etapeSuivante(factureId, resultats) {
   ajouter('discussions_facture', VUE_DISCUSSIONS, { colonnes: COLONNES_DISCUSSIONS, filtres: parOrigine, tri: ['decision_id'] });
   ajouter('suivis_facture', VUE_DISCUSSIONS_SUIVI, { colonnes: COLONNES_SUIVI, filtres: parOrigine, tri: ['decision_id'] });
   ajouter('lignes', TABLE_LIGNES_FACTURE, { colonnes: COLONNES_LIGNE, filtres: parFacture, tri: ['position'] });
+  // PR 12c-2 : les repères actifs de la facture (cadres du PDF) : une seule lecture, quel que soit leur nombre ; table absente (base arrêtée avant 127) : lecture omise, la page le tient pour « aucun repère ».
+  ajouter('reperes', TABLE_REPERES, { colonnes: COLONNES_REPERES, filtres: [['facture_id', 'eq', fid], ['archive_le', 'is', null]], tri: TRI_REPERES });
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   const tva = tvaUeDe(f.extraction);
   const nomCle = cleNomFournisseur(f.fournisseur);

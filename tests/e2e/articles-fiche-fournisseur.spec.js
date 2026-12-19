@@ -35,17 +35,24 @@ async function demarrer(page, { route = 'achatsarticles/liste', adresseBase, ...
   await installerFausseBase(page, { ancienne: false, tables: tables(), ...options });
   await connecter(page, undefined, { route });
 }
-const attendre = (page, zone) => expect(page.locator(`${zone} [data-role="bloc-resume-lu"]`)).toBeVisible();
+const attendre = (page, zone) => expect(page.locator(`${zone} [data-role="bloc-reperes"]`)).toBeVisible();
 const aucunBoutonDeRapprochement = async (page, zone) => {
   await expect(page.locator(`${zone} button`).filter({ hasText: /Rapprocher|Sans équivalent|Modifier|Enregistrer/ })).toHaveCount(0);
 };
 
-test('1 « Résumé et détails » : les six lignes d’avant puis les quatre lignes de prix', async ({ page }) => {
+test('1 SIMPLIF-FICHE : plus de « Résumé et détails » ; l’identité (six lignes d’avant) sous le titre, puis les quatre lignes de prix dans « Repères »', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/lu/r1/a1' });
   await attendre(page, LU);
-  await expect(page.locator(`${LU} [data-role="bloc-resume-lu"]`)).toContainText('Résumé et détails');
-  expect(await page.locator(`${LU} [data-role="bloc-resume-lu"] [data-ligne]`).evaluateAll((els) => els.map((e) => e.dataset.ligne)))
-    .toEqual(['designation', 'nom-court', 'reference', 'unite', 'fournisseur', 'article-interne', 'prix-moyen', 'plus-bas', 'dernier', 'achete']);
+  await expect(page.locator(`${LU} [data-role="bloc-resume-lu"]`)).toHaveCount(0);
+  await expect(page.locator(`${LU} [data-role="bloc-reperes"]`)).toContainText('Repères');
+  expect(await page.locator(`${LU} [data-role="identite-lu"] [data-ligne]`).evaluateAll((els) => els.map((e) => e.dataset.ligne)))
+    .toEqual(['designation', 'nom-court', 'reference', 'unite', 'fournisseur', 'article-interne']);
+  expect(await page.locator(`${LU} [data-role="reperes"] [data-ligne]`).evaluateAll((els) => els.map((e) => e.dataset.ligne)))
+    .toEqual(['prix-moyen', 'plus-bas', 'dernier', 'achete']);
+  // même ordre que la fiche de l'article interne : [décision | évolution des prix], les factures, puis les Repères
+  const y = async (sel) => (await page.locator(`${LU} ${sel}`).first().boundingBox()).y;
+  expect(await y('[data-role="bloc-courbe"]')).toBeLessThan(await y('[data-role="bloc-factures-lu"]'));
+  expect(await y('[data-role="bloc-factures-lu"]')).toBeLessThan(await y('[data-role="bloc-reperes"]'));
   await expect(champ(page, LU, 'prix-moyen')).toHaveText(/106,00\s€/);
   await expect(champ(page, LU, 'plus-bas')).toHaveText(/100,00\s€/);
   await expect(champ(page, LU, 'achete')).toHaveText(/530\s€ · 5 u/);
@@ -57,7 +64,7 @@ test('2 « Dernier prix » montre le prix et la date', async ({ page }) => {
   await attendre(page, LU);
   const date = jour(30).split('-').reverse().join('/');
   await expect(page.locator(`${LU} [data-role="dernier-prix-lu"]`)).toHaveText(new RegExp(`^110,00\\s€ / unité · le ${date}$`));
-  await page.locator(`${LU} [data-role="bloc-resume-lu"]`).screenshot({ path: `${DOSSIER}2-resume.png`, animations: 'disabled' });
+  await page.locator(`${LU} [data-role="bloc-reperes"]`).screenshot({ path: `${DOSSIER}2-resume.png`, animations: 'disabled' });
 });
 
 test('3 aucun bloc « Prix », aucun « moins cher », aucun « Surcoût »', async ({ page }) => {
@@ -105,13 +112,14 @@ test('6 achats illisibles : quatre « – ⓘ », « Réessayer » sur la courbe
   await capture(page, '6-achats-illisibles');
 });
 
-test('6 (suite) unités différentes sur les factures : prix, courbe et « Premier → dernier prix » en « – ⓘ » ; achats hors période : « Aucun achat »', async ({ page }) => {
+test('6 (suite) unités différentes sur les factures : prix et courbe en « – ⓘ » ; achats hors période : « Aucun achat »', async ({ page }) => {
   const t = tables();
   t.v_td_prix_lignes = [achat('p1', 'a7', 100, 2, 200, 'Gap'), { ...achat('p2', 'a7', 20, 3, 330, 'Gap'), unite: 'boîte' }, achat('p9', 'a3', 900, 1, 100, 'Gap')];
   await demarrer(page, { route: 'achatsarticles/seul/a7', tables: t });
   await attendre(page, SEUL);
   for (const cle of ['prix-moyen', 'plus-bas', 'dernier', 'achete']) expect(await champ(page, SEUL, cle).innerHTML()).toContain('n’emploient pas la même unité');
-  for (const role of ['courbe-unites-melangees', 'premier-dernier']) expect(await page.locator(`${SEUL} [data-role="${role}"]`).innerHTML()).toContain('n’emploient pas la même unité');
+  expect(await page.locator(`${SEUL} [data-role="courbe-unites-melangees"]`).innerHTML()).toContain('n’emploient pas la même unité');
+  await expect(page.locator(`${SEUL} [data-role="premier-dernier"]`)).toHaveCount(0); // la ligne « Premier → dernier prix » est supprimée
   await page.evaluate(() => { location.hash = '#/achatsarticles/seul/a3'; });
   await expect(page.locator(`${SEUL} [data-role="fiche-titre"]`)).toContainText('Vis inox');
   expect(await champ(page, SEUL, 'dernier').innerHTML()).toContain('Aucun achat de cet article sur la période.');
@@ -162,19 +170,18 @@ test('10 même présentation, « Article interne » en « – ⓘ », aucun bout
   await expect(page.locator(`${SEUL} [data-role="bloc-courbe"]`)).toBeVisible();
   await expect(page.locator(`${SEUL} [data-role="bloc-factures-lu"]`)).toBeVisible();
   await aucunBoutonDeRapprochement(page, SEUL);
-  await page.locator(`${SEUL} [data-role="bloc-resume-lu"]`).screenshot({ path: `${DOSSIER}10-resume-seul.png`, animations: 'disabled' });
+  await page.locator(`${SEUL} [data-role="bloc-reperes"]`).screenshot({ path: `${DOSSIER}10-resume-seul.png`, animations: 'disabled' });
 });
 
-test('11 villes d’achat et « Premier → dernier prix » ; sans achat, « – ⓘ »', async ({ page }) => {
+test('11 villes d’achat (sous le titre) ; sans achat, « – ⓘ » ; plus de « Premier → dernier prix »', async ({ page }) => {
   await demarrer(page, { route: 'achatsarticles/seul/a7' });
   await attendre(page, SEUL);
   await expect(champ(page, SEUL, 'villes')).toHaveText('Gap, Manosque');
-  await expect(page.locator(`${SEUL} [data-role="premier-dernier"]`)).toContainText(/100,00\s€ → 110,00\s€/);
-  await capture(page, '11-villes-premier-dernier');
+  await expect(page.locator(`${SEUL} [data-role="premier-dernier"]`)).toHaveCount(0);
+  await capture(page, '11-villes');
   await page.evaluate(() => { location.hash = '#/achatsarticles/seul/a3'; });
   await expect(page.locator(`${SEUL} [data-role="fiche-titre"]`)).toContainText('Vis inox');
   await expect(champ(page, SEUL, 'villes')).toContainText('–');
-  await expect(page.locator(`${SEUL} [data-role="premier-dernier"]`)).toContainText('–');
 });
 
 test('12 refus : la ligne et « Autoriser l’IA à le reproposer » ; un seul appel ; la ligne et la pastille disparaissent', async ({ page }) => {

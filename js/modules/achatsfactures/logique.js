@@ -531,6 +531,11 @@ export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
 export const TABLE_LIGNES_FACTURE = 'lignes_facture';
 // Négociation des hausses, partie 2 (02/12/2026) : `id` = l'identifiant de la ligne, pour retrouver celles qui dépassent le prix de référence (prix en rouge).
 export const COLONNES_LIGNE = ['id', 'position', 'reference_fournisseur', 'designation', 'quantite', 'unite', 'prix_unitaire_ht', 'remise_pct', 'montant_ht', 'taux_tva'];
+// PR 12c-2 (19/12/2026) : les REPÈRES de la facture (migration 127) : où chaque ligne lue, chaque numéro de BL et la ligne du chantier sont écrits sur le PDF (page, cadre en fractions de la page).
+// Lus AVEC la page (une lecture de plus au plan de lectures, jamais au clic) ; seulement les repères actifs ; `x`, `y`, `largeur`, `hauteur` reviennent en texte (numeric) : l'écran les convertit.
+export const TABLE_REPERES = 'factures_reperes';
+export const COLONNES_REPERES = ['ligne_id', 'nature', 'page', 'x', 'y', 'largeur', 'hauteur'];
+export const TRI_REPERES = ['ligne_id', 'nature'];
 export const VUE_REPRISE = 'v_reprise_reouverture';
 export const COLONNES_REPRISE = ['facture_id', 'chantier_id', 'etablissement_id'];
 // LF-a / LF-d : l'étiquette « Article » des lignes (natures, rapprochements, noms des articles internes, raison des lignes non reliées).

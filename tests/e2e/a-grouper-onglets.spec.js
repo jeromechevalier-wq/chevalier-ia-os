@@ -209,7 +209,7 @@ test('C4 « Enregistrer » remplace l’onglet par celui de l’article, « Rapp
   expect(await appels(page)).toEqual(['valider_rapprochement', 'valider_rapprochement', 'valider_rapprochement']);
   await expect(onglets(page).filter({ hasText: /^Ciment gris/ })).toHaveCount(1);
   await expect(ongletNouveau(page)).toHaveCount(0);
-  await expect(page.locator('[data-role="onglet-article"] [data-role="conclusion"], [data-role="onglet-article"]').first()).toBeVisible();
+  await expect(page.locator('[data-role="onglet-article"]').first()).toBeVisible();
   expect(await sousNoms(page)).toEqual(['Fiche de l’article interne']);
   expect(await hash(page)).toBe('#/achatsarticles/article/r1');
   await capture(page, 'C4-enregistre-ordinateur');

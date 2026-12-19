@@ -180,6 +180,8 @@ function principal() {
   const n122 = neuves.find((f) => f.startsWith('122'));
   const n007 = neuves.find((f) => f.startsWith('007'));
   const n082 = neuves.find((f) => f.startsWith('082'));
+  const n129 = neuves.find((f) => f.startsWith('129'));   // D2c : types de fiche ; redéfinit la vue des échéances et se rejoue après 122
+  if (!n129) throw new Error('129 introuvable dans outils/base/migrations');
   if (!n122 || !n007 || !n082) throw new Error('007, 082 ou 122 introuvable dans outils/base/migrations');
   const ancienne082 = fs.readFileSync(path.join(ANCIEN, 'migrations', n082), 'utf8');
   const nouvelle082 = fs.readFileSync(path.join(dossierNeuf, n082), 'utf8');
@@ -293,7 +295,7 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
     throw new Error(`différences\n  seulement dans A : ${seulA.join('\n    ')}\n  seulement dans B : ${seulB.join('\n    ')}`);
   });
   verifier('T1-1 la vue après le rejeu est celle de la 122 (même texte que juste après la première installation)', () => {
-    egal(md5Vue('base_a'), md5Vue('base_a_blanc'), 'texte de la vue');
+    egal(md5Vue('base_a'), md5Vue('base_b'), 'texte de la vue (celle d\'une base neuve : la 129 a repris la vue de la 122)');
   });
 
   // ———— T1-17 : retour arrière sur une copie.
@@ -301,6 +303,8 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
   const md5Neuve = md5Vue('base_rev');
   const colonnesLignes = sql('base_rev', "select string_agg(attname, ',' order by attnum) from pg_attribute where attrelid = 'public.tresorerie_lignes'::regclass and attnum > 0 and not attisdropped");
   const nbLignes = jouerEnPorte('base_rev', ESPACES[0], 'alice@exemple.test', "select 'R|n|' || count(*) from public.tresorerie_lignes;", 'n.sql');
+  // D2c : l'ordre des retours arrière est 129, puis 122 (jamais l'inverse).
+  exiger(psql('base_rev', ['-1', '-f', path.join(ICI, 'scripts', '129-revenir.sql')]), 'retour arrière 129');
   exiger(psql('base_rev', ['-1', '-f', path.join(ICI, 'scripts', '122-revenir.sql')]), 'retour arrière');
   verifier('T1-17 le retour arrière remet mot pour mot la vue d\'avant, retire le droit de la fonction, GARDE les colonnes et les lignes', () => {
     egal(md5Vue('base_rev'), viewAvant, 'texte de la vue d\'avant');
@@ -310,8 +314,10 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
     egal(jouerEnPorte('base_rev', ESPACES[0], 'alice@exemple.test', "select 'R|n|' || count(*) from public.tresorerie_lignes;", 'n.sql'), nbLignes, 'aucune ligne effacée');
     egal(aLaRegle('base_rev'), '0', 'la vieille règle n\'est pas reposée');
   });
+  exiger(psql('base_rev', ['-1', '-f', path.join(ICI, 'scripts', '129-revenir.sql')]), 'retour arrière 129 rejoué');
   exiger(psql('base_rev', ['-1', '-f', path.join(ICI, 'scripts', '122-revenir.sql')]), 'retour arrière rejoué');
   jouer('base_rev', f122);
+  jouer('base_rev', path.join(dossierNeuf, n129));
   verifier('T1-17 rejouer la 122 après le retour arrière remet la vue et le droit ; le mouvement se lit de nouveau', () => {
     egal(md5Vue('base_rev'), md5Neuve, 'texte de la vue de la 122');
     egal(peutExecuter('base_rev', 'porte'), 't', 'porte exécute de nouveau la fonction');
@@ -320,6 +326,7 @@ select 'R|neuf_vue|' || count(*) || '|' || coalesce(string_agg(v.nom || '|' || v
   copier('base_a', 'base_007');
   jouer('base_007', path.join(dossierNeuf, n007));
   jouer('base_007', f122);
+  jouer('base_007', path.join(dossierNeuf, n129));
   verifier('T1-17 après un rejeu de 007 seul, rejouer la 122 referme l\'exécution des quatre robots et laisse porte', () => {
     for (const ro of ROBOTS) egal(peutExecuter('base_007', ro), 'f', `${ro} après 007 puis 122`);
     egal(peutExecuter('base_007', 'porte'), 't', 'porte');

@@ -5,13 +5,12 @@
 //    pourcentage ARRONDI à 0,1 % (comme `bandeEcartForte`), le même seuil que Prix et hausses ;
 //  - dépense d'un fournisseur : somme des montants HT des lignes PRISES (quantité et montant positifs) de la période de l'espace (la lettre est celle de `lettresDuGroupe`, classée par la dépense de toutes les lignes) ; « Dépensé » et « Acheté » comptent les mêmes lignes ;
 //  - « en trop / an » : `surcout_an` de la base (v_hausses_cartes), arrondi par `arrondiSurcout` ; seulement si la base compare le même moins cher ET sur la même période (mêmes règles que `bilanSurcoutGroupe`, cas G2 et G3) ;
-//  - surcoût TOTAL du groupe (conclusion ET Résumé) : UN SEUL calcul, `bilanSurcoutGroupe` (la même fonction que la fenêtre « Groupe ») ; somme incomplète : « au moins ≈ X € » ; impossible : « – ⓘ » ;
+//  - surcoût TOTAL du groupe (les Repères ; la phrase de conclusion a été supprimée le 19/12/2026) : UN SEUL calcul, `bilanSurcoutGroupe` (la même fonction que la fenêtre « Groupe ») ; somme incomplète : « au moins ≈ X € » ; impossible : « – ⓘ » ;
 //  - prix moyen : dépense de la période ÷ quantité de la période en unité de l'article interne (quantité ÷ coefficient, ou montant ÷ prix en unité de référence de la base).
 import { estLienValide, comparerPrix, bilanSurcoutGroupe } from './association.js';
 import { ecartDe, enTropDe } from './comparaison-groupe-logique.js';
 import { lettresDuGroupe } from '../achatscommun/lettres.js';
 import { chiffresPrix, seriesGroupe } from '../achatscommun/courbe-prix.js';
-import { formater } from '../achatscommun/formats-prix.js';
 
 export const TEXTE_ARTICLE_INTROUVABLE = 'Cet article est introuvable : il a peut-être été retiré ou n’est plus groupé.';
 export const TEXTE_LECTURE_FICHE_IMPOSSIBLE = 'Impossible de charger cet article. Vérifie ta connexion, puis réessaie.';
@@ -101,7 +100,7 @@ export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetr
     };
   }).sort((a, b) => a.rang - b.rang);
   const unite = reference.unite_reference ?? '';
-  // UN SEUL calcul du surcoût total du groupe, pour la conclusion et le Résumé : celui de la fenêtre « Groupe » (bilanSurcoutGroupe : cas G2 moins cher différent, G3 période différente, G4 lecture ou ligne
+  // UN SEUL calcul du surcoût total du groupe, pour les Repères : celui de la fenêtre « Groupe » (bilanSurcoutGroupe : cas G2 moins cher différent, G3 période différente, G4 lecture ou ligne
   // absente, G5 0 €). Fiche = groupe enregistré : rien à envoyer, tout est validé et coché. Somme incomplète (un article plus cher sans chiffre de la base) : `partiel`, « au moins ≈ X € ».
   const etat = { aEnvoyer: [], sortants: [], coefficientsChanges: [] };
   const bilan = comparaison ? bilanSurcoutGroupe({ comparaison, cartes: cartes ?? null, etat, xs: membres, saisies, refId, periode: periodeMois }) : null;
@@ -113,16 +112,6 @@ export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetr
     if (bilan.raison === 'G5') return { valeur: 0, partiel: false, raison: null };
     return { valeur: null, partiel: false, raison: bilan.raison, lecture: cartes === null };
   })();
-  // Conclusion (dessin B2) : « C est le moins cher (90 €). Au même volume, tu paies ≈ 100 € de trop par an chez A et B. »
-  let conclusion = { manque: true };
-  if (comparaison) {
-    const min = rows.find((r) => r.id === comparaison.idMin);
-    const autres = rows.filter((r) => r.enTrop.valeur > 0).map((r) => r.lettre);
-    conclusion = {
-      egal: comparaison.egal, lettre: min?.lettre ?? '', prix: prixMin, autres: surcout?.valeur > 0 ? autres : [], total: surcout?.valeur > 0 ? surcout.valeur : null, partiel: surcout?.partiel === true,
-      manqueSurcout: !comparaison.egal && surcout?.valeur === null,
-    };
-  }
   const points = (rows.length ? seriesGroupe(duGroupe, rows.map((r) => ({ article_fournisseur_id: r.id, fournisseur: r.fournisseur, unite_reference: unite, unite: r.unite, coefficient: r.coefficient })), lettres) : []).flatMap((s) => s.points.filter((p) => !fenetre || (p.date >= fenetre.du && p.date <= fenetre.au)).map((p) => ({ ...p, lettre: s.lettre })));
   const plusBas = points.length ? points.reduce((m, p) => (p.prix < m.prix ? p : m)) : null;
   const dernier = points.length ? points.reduce((m, p) => (p.date >= m.date ? p : m)) : null;
@@ -136,11 +125,11 @@ export function modeleFiche({ liste, refId, lignes = [], surcouts = null, fenetr
   const seriesAutomatiques = rowsAuto.length ? seriesGroupe(lignesAutomatiques, rowsAuto.map((r) => ({ article_fournisseur_id: r.id, fournisseur: r.fournisseur, unite_reference: unite, unite: r.unite, coefficient: r.coefficient })), lettres) : [];
   return {
     automatiques: rowsAuto, lignesAutomatiques, seriesAutomatiques, automatiquesNonLus: automatiques === null,
-    refId, reference, nom: nomReference(reference), unite, membres: rows, comparaison, conclusion, lettres, periodeMois, bilan,
+    refId, reference, nom: nomReference(reference), unite, membres: rows, comparaison, lettres, periodeMois, bilan,
     resume: {
       groupe: rows.length, prixMoyen: qteTotale > 0 ? depenseTotale / qteTotale : null, plusBas: plusBas ? { prix: plusBas.prix, lettre: plusBas.lettre } : null,
       dernier: dernier ? { prix: dernier.prix, lettre: dernier.lettre, date: dernier.date } : null, achete: depenseTotale > 0 ? { montant: depenseTotale, quantite: Math.round(qteTotale * 100) / 100 } : null,
-      surcout, // { valeur, partiel, raison } ou null (pas de comparaison) : le MÊME chiffre que la conclusion
+      surcout, // { valeur, partiel, raison } ou null (pas de comparaison) : le chiffre des Repères (le même que la fenêtre « Groupe »)
     },
     series: rows.length ? seriesGroupe(duGroupe, rows.map((r) => ({ article_fournisseur_id: r.id, fournisseur: r.fournisseur, unite_reference: unite, unite: r.unite, coefficient: r.coefficient })), lettres) : [],
   };
@@ -151,17 +140,6 @@ export function initialesArticle(nom) {
   const mots = String(nom ?? '').replace(/[^\p{L}\p{N} ]/gu, ' ').split(/\s+/).filter(Boolean);
   const i = (mots.length > 1 ? mots[0][0] + mots[1][0] : (mots[0] ?? 'A').slice(0, 2)).toUpperCase();
   return i || 'A';
-}
-
-/** La phrase de conclusion, en texte simple (les lettres sont mises en pastille par l'écran ; ce texte sert aux tests, au nom accessible et à l'export). */
-export function texteConclusion(c, unite = '') {
-  if (!c || c.manque) return '';
-  const u = unite ? ` / ${unite}` : '';
-  const prix = formater(c.prix, 'prix');
-  if (c.egal) return `Les fournisseurs sont au même prix (${prix}${u}).`;
-  const base = `${c.lettre} est le moins cher (${prix}${u}).`;
-  if (!c.total) return base;
-  return `${base} Au même volume, tu paies ${c.partiel ? 'au moins ' : ''}≈ ${formater(c.total, 'euros0')} de trop par an chez ${c.autres.join(' et ')}.`;
 }
 
 /**

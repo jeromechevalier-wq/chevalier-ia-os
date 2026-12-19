@@ -15,6 +15,7 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
+import { TEXTES_REPERES, indexerReperes, rangeeReperable, cadresDeLigne, cadresDeBon, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -140,6 +141,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let lecture = 'chargement'; // chargement | ok | introuvable | erreur
   let numeroLecture = 0;
   let d = null; // { f, lignes, meme, chantiers, agences, noteListes }
+  // PR 12c-2 : le repère choisi par un clic sur une rangée du tableau « Les lignes » ou sur le titre d'un bon : { type: 'ligne' | 'bon', ligneId, etiquette }. Les cadres se retrouvent à chaque dessin d'après `d.reperes` (jamais relus).
+  let repereChoisi = null;
   let peutEtreAncienne = false;
   let occupe = false;
   let onglet = 'facture';
@@ -352,7 +355,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const controle = lirePrixSur(dn, f);
     if (!attendrePrix) void controle.then((prixLu) => appliquerPrix(prixLu, c));
     const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
-    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj] = await Promise.allSettled([
+    const [li, me, ch, ag, es, te, rp, qui, nc, co, nl, ir, ei, rj, rpr] = await Promise.allSettled([
       dn.listerLignes(f.id),
       siren ? dn.listerMemeFournisseur(siren, f.id) : tvaUeDe(f.extraction) && typeof dn.listerMemeTvaUe === 'function' ? dn.listerMemeTvaUe(tvaUeDe(f.extraction), f.fournisseur, f.id) : Promise.resolve([]),
       dn.listerChantiers(), dn.listerAgences(),
@@ -368,7 +371,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         : typeof dn.listerIbansReconnus === 'function' ? dn.listerIbansReconnus(siren ? { siren } : tvaUeDe(f.extraction) ? { tvaUe: tvaUeDe(f.extraction) } : null).then((liste) => ({ liste, lisible: false })) : Promise.resolve({ liste: [], lisible: false }),
       // Spec 10, PR 10d : l'état calculé (étiquette d'état, C8) et, pour une facture rejetée, son rejet (bandeau, C9). Aucune des deux ne lève ; absentes : mot de repli, bandeau sans motif.
       typeof dn.lireEtatIa === 'function' ? dn.lireEtatIa(f.id) : Promise.resolve(null),
-      f.statut === 'refusee' && typeof dn.lireRejet === 'function' ? dn.lireRejet(f.id) : Promise.resolve(null)]);
+      f.statut === 'refusee' && typeof dn.lireRejet === 'function' ? dn.lireRejet(f.id) : Promise.resolve(null),
+      // PR 12c-2 : les repères (cadres du PDF) lus avec la page, une seule requête ; lecture manquante (table absente, panne) : liste vide, sans erreur ni nouvel essai.
+      typeof dn.lireReperes === 'function' ? dn.lireReperes(f.id) : Promise.resolve(null)]);
     if (!vivant || n !== numeroLecture) return;
     if (attendrePrix) {
       const prixLu = await controle;
@@ -387,7 +392,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const contenu = await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
     if (!vivant || n !== numeroLecture) return;
-    d = { f, etatIa: val(ei), rejet: val(rj), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true };
+    d = { f, etatIa: val(ei), rejet: val(rj), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr)) };
+    // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
+    if (repereChoisi && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
     d.f = nommer(d.f);
     ibanErreur = ''; // la ligne a été relue : l'ancien message ne vaut plus
     // A2-3 : « par toi » (l'adresse de la personne connectée) ; une lecture qui échoue laisse `moi` vide (le texte dit alors « par <début de l'adresse> »).
@@ -598,10 +605,23 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const nbColonnes = colonnes.length + (avecCrayon ? 1 : 0);
     const bons = bonsDe(lu, nbLues);
     const titres = intertitres(bons, nbLues);
-    const rangsBons = (position) => (titres.get(position) ?? []).map((t) => h('tr', { class: 'ligne-bon', dataset: { role: 'bon' } }, h('th', { scope: 'colgroup', colspan: String(nbColonnes) }, t)));
+    // PR 12c-2 : le titre d'un bon est cliquable (cadre du numéro de BL et de la ligne du chantier) quand les lignes enregistrées sont celles qui ont été lues ; « Autres lignes » ne l'est pas.
+    const rangsBons = (position) => (titres.get(position) ?? []).map((t, j) => {
+      const bon = bons.filter((b) => b.premiere_ligne === position)[j] ?? null;
+      const ligneBon = bon && lu !== null ? ligneDuBon(lignes, bon) : null;
+      const reperable = Boolean(ligneBon?.id);
+      const choix = reperable ? { type: 'bon', ligneId: String(ligneBon.id), etiquette: etiquetteBon(bon) } : null;
+      return h('tr', { class: reperable ? `ligne-bon ligne-reperable${repereActif('bon', choix.ligneId) ? ' repere-actif' : ''}` : 'ligne-bon', dataset: { role: 'bon', ...(reperable ? { bonLigneId: choix.ligneId } : {}) },
+        ...(reperable ? { 'aria-current': repereActif('bon', choix.ligneId) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirBon, onclick: (e) => { if (!surCelluleCliquable(e)) voirRepere(choix); }, onkeydown: (e) => touchesRepere(e, choix) } : {}) },
+      h('th', { scope: 'colgroup', colspan: String(nbColonnes) }, t));
+    });
     const blNonReleve = !bons.length && lignes?.length && aDesBonsLisibles(d.f)
       ? h('p', { class: 'bl-non-releve', dataset: { role: 'bl-non-releve' } }, 'Numéros de BL : ', ouManque('—', BULLE_BL_NON_RELEVE, 'Numéros de BL')) : null;
-    const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: l.ligne_vide ? 'ligne-vide' : null, dataset: { ligne: String(l.position) } },
+    // PR 12c-2 : une rangée LUE est cliquable (pas de bouton ni de colonne de plus) : un cadre jaune sur le PDF. Une ligne ajoutée à la main, ignorée, ou des lignes qui ne sont plus celles qui ont été lues : rangée non cliquable.
+    const rang = (l) => corrections.rangSaisie(l, nbColonnes) ?? h('tr', { class: [l.ligne_vide ? 'ligne-vide' : null, rangeeReperable(l, lu !== null) ? 'ligne-reperable' : null, rangeeReperable(l, lu !== null) && repereActif('ligne', String(l.id)) ? 'repere-actif' : null].filter(Boolean).join(' ') || null,
+      dataset: { ligne: String(l.position), ...(rangeeReperable(l, lu !== null) ? { ligneId: String(l.id) } : {}) },
+      ...(rangeeReperable(l, lu !== null) ? { 'aria-current': repereActif('ligne', String(l.id)) ? 'true' : null, tabIndex: 0, 'aria-label': TEXTES_REPERES.voirLigne, onclick: (e) => { if (!surCelluleCliquable(e)) voirRepere({ type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }); },
+        onkeydown: (e) => touchesRepere(e, { type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }) } : {}) },
       // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
       h('td', { dataset: { libelle: 'Réf.' } }, l.ligne_vide || l.ajoutee_a_la_main ? champOuTiret(l.reference_fournisseur) : ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), celluleDesignation(l),
       h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? muette(l) ? '—' : [ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté'), libelleUniteAchat(l.unite) ? ` ${libelleUniteAchat(l.unite)}` : null] : celluleQuantite(l)), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
@@ -615,7 +635,47 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau tableau-lignes' },
           h('thead', {}, h('tr', {}, colonnes.map((t) => h('th', { scope: 'col' }, t)), avecCrayon ? h('th', { scope: 'col', class: 'corr-cellule', 'aria-label': 'Corriger' }) : null)),
           h('tbody', {}, lignes.flatMap((l, i) => [...rangsBons(i + 1), rang(l)]))));
-    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), lignes === null ? null : etatEtiquettes(lignes), blNonReleve, corps, lignes === null ? null : corrections.sousLeTableau());
+    const phrase = h('p', { class: 'aide repere-phrase', role: 'status', dataset: { role: 'repere-phrase' } });
+    remplirPhraseRepere(phrase);
+    return h('section', { class: 'carte-section examiner-bloc', dataset: { bloc: 'lignes' } }, h('h2', {}, 'Les lignes'), lignes === null ? null : etatEtiquettes(lignes), blNonReleve, corps, lignes === null ? null : phrase, lignes === null ? null : corrections.sousLeTableau());
+  }
+
+  // ------------------------------------------------------------ PR 12c-2 : le cadre jaune
+  /** Les cadres du repère choisi, d'après les repères lus avec la page (aucune lecture, aucun appel). Aucun repère choisi, ou aucun cadre rangé : liste vide. */
+  function cadresChoisis() {
+    if (!repereChoisi || !d) return [];
+    return repereChoisi.type === 'bon' ? cadresDeBon(d.reperes, repereChoisi.ligneId) : cadresDeLigne(d.reperes, repereChoisi.ligneId);
+  }
+  const repereActif = (type, ligneId) => repereChoisi?.type === type && repereChoisi.ligneId === ligneId;
+  /** Un clic sur le crayon, un ⓘ, un lien ou un champ ne pose pas de cadre. */
+  const surCelluleCliquable = (e) => Boolean(e.target?.closest?.('button, a, input, select, textarea, label, [role="tooltip"]'));
+  function touchesRepere(e, choix) {
+    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
+    e.preventDefault();
+    voirRepere(choix);
+  }
+  /** Le clic : le cadre est posé tout de suite sur le lecteur (le fichier n'est jamais rouvert) ; la rangée active et la phrase sous le tableau sont mises à jour sur place. */
+  function voirRepere(choix) {
+    if (!vivant || !d) return;
+    repereChoisi = choix;
+    zonePdf?.poserReperes([]);   // un second clic sur la même rangée ramène le lecteur au cadre (la même liste ne rouvre pas la page)
+    zonePdf?.poserReperes(cadresChoisis());
+    for (const tr of racine.querySelectorAll('tr[data-ligne-id], tr[data-bon-ligne-id]')) {
+      const actif = tr.dataset.ligneId ? repereActif('ligne', tr.dataset.ligneId) : repereActif('bon', tr.dataset.bonLigneId);
+      tr.classList.toggle('repere-actif', actif);
+      if (actif) tr.setAttribute('aria-current', 'true'); else tr.removeAttribute('aria-current');
+    }
+    const phrase = racine.querySelector('[data-role="repere-phrase"]');
+    if (phrase) remplirPhraseRepere(phrase);
+  }
+  /** « Ligne 3 : cadre posé sur la facture. » ; sans cadre : « Ligne 3 » suivi du ⓘ SEUL (sans tiret), dont la bulle dit pourquoi. */
+  function remplirPhraseRepere(p) {
+    if (!repereChoisi) { p.hidden = true; p.replaceChildren(); return; }
+    const statut = statutReperes(cadresChoisis(), d?.f?.extraction);
+    const bulle = bulleReperes(statut);
+    p.hidden = false;
+    p.dataset.statut = statut;
+    p.replaceChildren(phraseReperes(repereChoisi.etiquette, statut), ...(bulle ? [' ', iconeInfo(bulle, 'Repère')] : []));
   }
 
   /** A2-3 : le clic « Je reconnais ce nouvel IBAN » : la facture seule part à la porte ; puis relecture SILENCIEUSE (la ligne passe au vert, la page ne remonte pas). Un refus : sa phrase sous le bouton, l'avertissement reste orange. */
@@ -1124,8 +1184,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (cheminPdf !== f.fichier_path || !zonePdf) {
       zonePdf?.arreter();
       cheminPdf = f.fichier_path;
-      zonePdf = creerZonePdf({ chemin: f.fichier_path ?? null, lienPdf: (c) => donnees().lienPdf(c), pageEntiere: true });
+      zonePdf = creerZonePdf({ chemin: f.fichier_path ?? null, lienPdf: (c) => donnees().lienPdf(c), pageEntiere: true, reperes: [] });   // PR 12c-2 : le lecteur porte un calque de cadres (sans eux, rien ne change)
     }
+    zonePdf.poserReperes(cadresChoisis());   // même liste que la dernière fois : rien n'est redessiné ni rouvert
     return zonePdf.element;
   }
 
