@@ -5,11 +5,14 @@ import { h, icone, dialogue, confirmer, toast, valeurManquante, vider, ouvrirMen
 import { lien } from '../../os/router.js';
 import { moduleRetireAuCompte } from '../../os/comptes-maison.js';
 import { fenetreAction } from '../achatscommun/fenetre-action.js';
-import { BULLES, bulleManquante, cleNom, dateCourte } from './logique.js';
+import { BULLES, bulleManquante, cleNom, dateCourte, estMouvementSaisi } from './logique.js';
 import {
-  MOYENS_CHOIX, libelleMoyen, REPETITIONS_CHOIX, TEXTES_FENETRES as T, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
-  messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix, avoirSelonSens, sensPropose,
+  MOYENS_CHOIX, libelleMoyen, TEXTES_FENETRES as T, TEXTES_AJOUT as TA, actionsPossibles, comparerParts, dateHeure, datesDesParts, eurosChamp, eurosTexte, facturesDeSociete, libelleFacture, libellePar,
+  messageEcriture, montantRetiree, parseEuros, partsEgales, phraseConfirmation, phrasesAvertissements, resumeHistorique, societesDuChoix, gestesBarres, estEncaissement,
 } from './logique-fenetres.js';
+import { creerCaseAvecQui } from './case-avec-qui.js';
+import { creerDonneesAvecQui } from './donnees-avec-qui.js';
+import { ajoutPret, classerEchecAjout, corpsAjout } from './logique-avec-qui.js';
 import { TEXTES_DOUBLONS as TD, casesDeCote, clePaire, texteRaison } from './logique-doublons.js';
 
 export const champEcrire = (el) => { el.classList.add('tresorerie-case-ecrire'); return el; };
@@ -97,11 +100,12 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   function corrections(e) {
     const c = etat.champs;
     const achats = e.origine === 'achats';
+    const saisi = estMouvementSaisi(e);   // D2b : le service refuse numéro, date de facture et avoir sur un mouvement saisi à la main : on ne les envoie jamais
     const liste = [];
     if (!achats && Number.isInteger(c.montant) && c.montant !== (e.montant_piece ?? e.montant)) liste.push(['montant', c.montant, `montant ${eurosTexte(c.montant)}`]);
-    if (!achats && (c.numero ?? '') !== (e.numero ?? '') && c.numero !== '') liste.push(['numero', c.numero, `numéro ${c.numero}`]);
-    if (!achats && c.date_piece && c.date_piece !== e.date_piece) liste.push(['date_piece', c.date_piece, `date de la facture ${dateCourte(c.date_piece)}`]);
-    if (!achats && c.avoir !== e.avoir) liste.push(['avoir', c.avoir, c.avoir ? 'avoir' : 'plus un avoir']);
+    if (!achats && !saisi && (c.numero ?? '') !== (e.numero ?? '') && c.numero !== '') liste.push(['numero', c.numero, `numéro ${c.numero}`]);
+    if (!achats && !saisi && c.date_piece && c.date_piece !== e.date_piece) liste.push(['date_piece', c.date_piece, `date de la facture ${dateCourte(c.date_piece)}`]);
+    if (!achats && !saisi && c.avoir !== e.avoir) liste.push(['avoir', c.avoir, c.avoir ? 'avoir' : 'plus un avoir']);
     if (!e.solde && c.date_echeance && c.date_echeance !== e.date_echeance && e.nb_parts <= 1) liste.push(['date_echeance', c.date_echeance, `échéance ${dateCourte(c.date_echeance)}`]);
     if (!e.solde && (c.moyen ?? '') !== (e.moyen ?? '')) liste.push(['moyen', c.moyen === '' ? null : c.moyen, `moyen ${c.moyen ? libelleMoyen(c.moyen) : 'non précisé'}`]);
     return liste;
@@ -200,6 +204,7 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
 
   function panneauCorriger(e) {
     const achats = e.origine === 'achats';
+    const saisi = estMouvementSaisi(e);
     const c = etat.champs;
     const bloque = (el) => { if (achats) { el.disabled = true; el.classList.remove('tresorerie-case-ecrire'); } return el; };
     const saisir = (cle, el) => { el.addEventListener('input', () => { c[cle] = el.type === 'checkbox' ? el.checked : el.value; if (cle === 'montant') c.montant = parseEuros(el.value); majPhrase(); majBouton(); }); return el; };
@@ -209,11 +214,11 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
         ...(!moduleRetireAuCompte('achatsfactures') ? [' ', h('a', { href: lien('achatsfactures/liste'), dataset: { role: 'lien-achats' } }, T.corrigerAchats)] : [])) : null,
       e.nb_parts > 1 ? h('p', { class: 'tresorerie-aide', dataset: { role: 'aide-parts' } }, T.partsDejaFaites) : null,
       rangee(T.montant, bloque(champEcrire(saisir('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', value: Number.isInteger(c.montant) ? eurosChamp(c.montant) : '', dataset: { role: 'saisie-montant' } }))))),
-      rangee(T.numero, bloque(champEcrire(saisir('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, value: c.numero ?? '', dataset: { role: 'saisie-numero' } }))))),
-      rangee(T.dateFacture, bloque(champEcrire(saisir('date_piece', h('input', { type: 'date', class: 'champ', value: c.date_piece ?? '', dataset: { role: 'saisie-date-piece' } }))))),
+      saisi ? null : rangee(T.numero, bloque(champEcrire(saisir('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, value: c.numero ?? '', dataset: { role: 'saisie-numero' } }))))),
+      saisi ? null : rangee(T.dateFacture, bloque(champEcrire(saisir('date_piece', h('input', { type: 'date', class: 'champ', value: c.date_piece ?? '', dataset: { role: 'saisie-date-piece' } }))))),
       e.nb_parts > 1 || e.solde ? null : rangee(T.aPayerLe, champEcrire(saisir('date_echeance', h('input', { type: 'date', class: 'champ', value: c.date_echeance ?? '', dataset: { role: 'saisie-echeance' } })))),
       e.solde ? null : rangee(T.moyen, champEcrire(saisir('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, c.moyen ?? '', T.sansMoyen))))),
-      h('label', { class: 'tresorerie-case-a-cocher' }, bloque(saisir('avoir', h('input', { type: 'checkbox', checked: c.avoir === true, dataset: { role: 'saisie-avoir' } }))), T.avoir));
+      saisi ? null : h('label', { class: 'tresorerie-case-a-cocher' }, bloque(saisir('avoir', h('input', { type: 'checkbox', checked: c.avoir === true, dataset: { role: 'saisie-avoir' } }))), T.avoir));
   }
 
   const phrase = h('div', { class: 'tresorerie-phrase', dataset: { role: 'phrase' }, 'aria-live': 'polite' });
@@ -263,14 +268,31 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
   function dessiner() {
     const e = courante();
     vider(racine);
-    racine.append(
-      h('section', { class: 'tresorerie-question' }, h('h3', {}, `1. ${T.question1}`), selectSociete()),
-      h('section', { class: 'tresorerie-question' }, h('h3', {}, `2. ${T.question2}`), selectFacture(), e ? apercuFacture(e) : null),
-    );
+    if (e && estMouvementSaisi(e)) {
+      // D2b (dessin 15) : un mouvement saisi à la main n'a ni société ni facture : la personne en face est montrée verrouillée (cadre gris, cadenas), le N° et la date de facture sont grisés
+      // avec leur « – ⓘ ». La liste des factures n'apparaît que s'il y en a plusieurs à payer pour ce nom.
+      const dispo = pasPayees();
+      racine.append(
+        h('section', { class: 'tresorerie-question', dataset: { role: 'en-face' } }, h('h3', {}, estEncaissement(e) ? TA.payeur : TA.beneficiaire),
+          h('div', { class: 'tresorerie-verrouille', dataset: { role: 'en-face-verrouille' } }, e.nom ? h('span', { class: 'tresorerie-verrouille-nom' }, e.nom) : valeurManquante(BULLES.nom, TA.beneficiaire), icone('lock', { taille: 14 })),
+          h('p', { class: 'tresorerie-aide' }, TA.changerPersonne)),
+        h('section', { class: 'tresorerie-question' },
+          ...(dispo.length > 1 ? [h('h3', {}, T.question2), selectFacture()] : []),
+          h('div', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, T.numero), h('span', { class: 'tresorerie-champ-case tresorerie-verrouille', dataset: { role: 'numero-verrouille' } }, valeurManquante(BULLES.saisieMain, T.numero))),
+          h('div', { class: 'tresorerie-champ tresorerie-champ-ligne' }, h('span', { class: 'tresorerie-champ-libelle' }, T.dateFacture), h('span', { class: 'tresorerie-champ-case tresorerie-verrouille', dataset: { role: 'date-verrouillee' } }, valeurManquante(BULLES.saisieMain, T.dateFacture))),
+          apercuFacture(e)));
+    } else {
+      racine.append(
+        h('section', { class: 'tresorerie-question' }, h('h3', {}, `1. ${T.question1}`), selectSociete()),
+        h('section', { class: 'tresorerie-question' }, h('h3', {}, `2. ${T.question2}`), selectFacture(), e ? apercuFacture(e) : null),
+      );
+    }
     if (e) {
-      racine.append(h('section', { class: 'tresorerie-question' }, h('h3', {}, `3. ${T.question3}`),
+      racine.append(h('section', { class: 'tresorerie-question' }, h('h3', {}, estMouvementSaisi(e) ? T.question3 : `3. ${T.question3}`),
         h('div', { class: 'tresorerie-actions', role: 'radiogroup', 'aria-label': T.question3, dataset: { role: 'actions' } }, actionsPossibles(e).map((a) => h('label', { class: `tresorerie-action${etat.action === a.id ? ' choisie' : ''}`, dataset: { action: a.id } },
           h('input', { type: 'radio', name: 'tresorerie-action', value: a.id, checked: etat.action === a.id, onchange: () => { etat.action = a.id; etat.date = a.id === 'date' ? (e.date_echeance ?? data.aujourdhui) : (a.id === 'payer' && e.solde ? (e.regle_le ?? data.aujourdhui) : data.aujourdhui); if (a.id === 'payer') etat.moyen = e.moyen ?? ''; dessiner(); } }), a.libelle))),
+        // D2b (dessin 15) : les gestes pas encore possibles sur un mouvement saisi à la main restent VISIBLES, grisés et barrés, avec leur raison au survol (le service les refuse aussi).
+        ...(gestesBarres(e).length ? [h('ul', { class: 'tresorerie-gestes-barres', dataset: { role: 'gestes-barres' } }, gestesBarres(e).map((g) => h('li', { class: 'tresorerie-geste-barre', title: TA.nonPropose, 'aria-disabled': 'true' }, g)))] : []),
         panneauAction(e)), phrase, zoneHistorique);
       majPhrase();
       chargerHistorique();
@@ -311,136 +333,49 @@ export function boutonAjouter({ donnees, surFait }) {
 }
 
 /**
- * `sens` (PR C) : « sortie » (décaissement) ou « entree » (encaissement), choisi au menu « + Ajouter ▾ ». Le sens choisi l'emporte TOUJOURS : choisir une société existante ne l'efface pas ; l'avoir
- * est déduit de (sens choisi, sens de la société) (`avoirSelonSens`) et une phrase grise dit ce qui sera enregistré, à la place de la case « C'est un avoir ». Sans `sens` (ancien appelant),
- * la fenêtre est celle d'avant (case « C'est un avoir »).
+ * D2b (19/12/2026) : « Ajouter un décaissement » / « Ajouter un encaissement ». Trois choses seulement : le Bénéficiaire (ou le Payeur), le Montant, l'Échéance (obligatoire). La personne en face se
+ * cherche dans la case (fournisseurs des Achats, fiches du répertoire) ou se crée sur place (« + Créer »). Le sens est celui du menu « + Ajouter ▾ ». Un seul appel à la porte
+ * la porte d’ajout du serveur (donnees.ajouterMouvement) : la base décide (signe, fiche archivée, doublon de nom, un seul « en face ») ; ici seulement la forme et les messages.
+ * Plus de société, de numéro, de date de facture, d'avoir, de moyen, de délégation ni de « dépense qui revient » (décisions 62 à 64 du 19/12/2026).
  */
-export async function ouvrirFenetreAjouter({ donnees, surFait, sens = null }) {
-  const avecSens = sens === 'sortie' || sens === 'entree';
-  const titre = !avecSens ? T.titreAjouter : sens === 'sortie' ? T.titreDecaissement : T.titreEncaissement;
-  // Les mots suivent le sens : « Un encaissement » dit « À encaisser le », « Réglé par », « Cet encaissement revient ? » (relecture Fable de la PR C).
+export async function ouvrirFenetreAjouter({ donnees, surFait, sens = 'sortie', avecQui = null }) {
   const entree = sens === 'entree';
-  const mots = { date: entree ? T.aEncaisserLe : T.aPayerLe, moyen: entree ? T.reglePar : T.moyen, revient: entree ? T.revientEncaissement : T.revient };
-  let data;
-  try { data = await donnees.lireFenetre(); } catch (e) { await dialogue({ titre, contenu: h('p', { class: 'erreur', role: 'alert' }, T.erreurLecture), boutons: [{ libelle: T.fermer, valeur: true }] }); return; }
-  const societes = societesDuChoix(data.societes, []).filter((s) => s.societe_id);
-  const f = { cle: '', nouveau: false, nom: '', sens: avecSens ? sensPropose(sens) : 'fournisseur', numero: '', date_piece: '', montant: null, date_echeance: '', moyen: '', avoir: false, repetition: 'non', delegation: false };
-  // La phrase grise (fenêtre à sens) : ce qui sera enregistré, selon la société choisie (ou le sens proposé pour une nouvelle société).
-  const phraseSens = h('p', { class: 'tresorerie-aide tresorerie-phrase-sens', role: 'status', dataset: { role: 'phrase-sens' } });
-  const majSens = () => {
-    if (!avecSens) return;
-    const r = avoirSelonSens(sens, f.sens);
-    f.avoir = r.avoir;
-    phraseSens.textContent = r.phrase;
-    phraseSens.dataset.avoir = String(r.avoir);
-  };
-  const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-ajouter' } });
-  const alerteDoublon = h('div', { class: 'tresorerie-doublon', role: 'status', hidden: true, dataset: { role: 'doublon' } });
+  const titre = entree ? T.titreEncaissement : T.titreDecaissement;
+  const f = { montant: null, echeance: '', confirmerDoublon: false };
   let majBouton = () => {};
-  const societeChoisie = () => societes.find((s) => s.societe_id === f.cle) ?? null;
-
-  async function verifierDoublon() {
-    alerteDoublon.hidden = true;
-    const s = societeChoisie();
-    const numero = f.numero.trim();
-    if (f.repetition !== 'non' || !numero || (!s && !(f.nouveau && f.nom.trim()))) return;
-    try {
-      const r = await donnees.chercherDoublon({ societeId: s?.societe_id ?? null, nom: s?.nom ?? (f.nom.trim() || null), numero });
-      if (!r.doublons.length) return;
-      alerteDoublon.hidden = false;
-      alerteDoublon.replaceChildren(icone('triangle-alert', { taille: 16 }), h('div', {}, h('strong', {}, T.doublonTitre),
-        ...r.doublons.map((d) => h('p', {}, `Même société, même numéro${d.origine === 'achats' ? ', reçue par les Achats' : ''}${d.date_piece ? ` (facture du ${dateCourte(d.date_piece)})` : ''}${Number.isInteger(d.montant) ? `, ${eurosTexte(d.montant)}` : ''}.`))));
-    } catch { /* la vérification ne bloque jamais */ }
-  }
-
-  const saisie = (cle, el, apres = null) => { el.addEventListener('input', () => { f[cle] = el.type === 'checkbox' ? el.checked : (cle === 'montant' ? parseEuros(el.value) : el.value); apres?.(); majBouton(); }); return champEcrire(el); };
-  const zoneNouvelle = h('div', { class: 'tresorerie-nouvelle-societe pile', dataset: { role: 'nouvelle-societe' } });
-  function dessinerNouvelle() {
-    zoneNouvelle.hidden = !f.nouveau;
-    zoneNouvelle.replaceChildren(...(f.nouveau ? [
-      ligneChamp(T.nomSociete, saisie('nom', h('input', { type: 'text', class: 'champ', maxlength: 200, value: f.nom, dataset: { role: 'saisie-nom' } }))),
-      h('h3', {}, 'C’est un… (demandé seulement pour une nouvelle société)'),
-      pastilles({ nom: 'tresorerie-sens', options: [{ valeur: 'fournisseur', libelle: T.fournisseur }, { valeur: 'client', libelle: T.client }], valeur: f.sens, role: 'sens', surChoix: (v) => { f.sens = v; majSens(); } }),
-    ] : []));
-  }
-  const selectSociete = champEcrire(h('select', { class: 'champ', dataset: { role: 'choix-societe' }, onchange: (ev) => {
-    const v = ev.target.value;
-    f.nouveau = v === '__nouvelle__';
-    f.cle = f.nouveau ? '' : v;
-    const s = societeChoisie();
-    // Piège (relecture du 16/12) : le sens de la société existante remplace `f.sens`, mais le sens choisi au menu reste la règle : l'avoir est recalculé (`majSens`), jamais le menu oublié.
-    if (s) f.sens = s.sens ?? 'fournisseur'; else if (avecSens) f.sens = sensPropose(sens);
-    majSens(); dessinerNouvelle(); majBouton(); verifierDoublon();
-  } }, h('option', { value: '' }, T.choisirSociete), societes.map((s) => h('option', { value: s.societe_id }, s.nom)), h('option', { value: '__nouvelle__' }, T.nouvelleSociete)));
-  // 17/12/2026 (décision du fondateur) : plus de cadre « Famille » ni de case « Salaires » ici ; les deux se règlent sur la fiche de la société (Références › Sociétés). Rien n'est envoyé : la porte
-  // laisse la fiche d'une société existante telle quelle et donne à une nouvelle société les valeurs par défaut (famille « normal », pas de salaires).
-  const zoneRevient = h('div', { class: 'pile' });
-  // Aucune société dans la base (cas vide) : « + Nouvelle société » est choisie d'office, ses cases sont ouvertes (PR C : c'est ici qu'on crée la première société).
-  if (!societes.length) { f.nouveau = true; const sel = selectSociete.querySelector?.('select') ?? selectSociete; sel.value = '__nouvelle__'; }
-  majSens(); dessinerNouvelle();
-
-  // Les champs de la pièce : gardés en variables pour être cachés quand la dépense revient (17/12/2026) ; leur saisie reste dans `f` et réapparaît au retour à « Non ».
-  const ligneNumero = ligneChamp(T.numero, saisie('numero', h('input', { type: 'text', class: 'champ', maxlength: 100, dataset: { role: 'saisie-numero' }, onchange: () => verifierDoublon() })));
-  const ligneDatePiece = ligneChamp(T.dateFacture, saisie('date_piece', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-date-piece' } })));
-  const ligneEcheance = ligneChamp(mots.date, saisie('date_echeance', h('input', { type: 'date', class: 'champ', dataset: { role: 'saisie-echeance' } })));
-  const libelleEcheance = ligneEcheance.querySelector('.tresorerie-champ-libelle');
-  const caseEcheance = ligneEcheance.querySelector('input');
-  // 17/12/2026 : « Payée par le client (délégation) », dans « Un décaissement » seulement, cachée (et sans effet) quand la dépense revient.
-  const avecDelegation = sens === 'sortie';
-  const caseDelegation = avecDelegation ? h('label', { class: 'tresorerie-case-a-cocher', dataset: { role: 'zone-delegation' } },
-    h('input', { type: 'checkbox', dataset: { role: 'saisie-delegation' }, onchange: (ev) => { f.delegation = ev.target.checked; } }), T.delegationAjout) : null;
-  function majRevient() {
-    const revient = f.repetition !== 'non';
-    ligneNumero.hidden = revient;
-    ligneDatePiece.hidden = revient;
-    if (caseDelegation) caseDelegation.hidden = revient;
-    libelleEcheance.replaceChildren(...(revient ? [T.premiereEcheance, etoile()] : [mots.date]));
-    if (revient) { caseEcheance.setAttribute('aria-required', 'true'); alerteDoublon.hidden = true; } else { caseEcheance.removeAttribute('aria-required'); verifierDoublon(); }
-  }
-  zoneRevient.append(h('h3', {}, mots.revient), pastilles({ nom: 'tresorerie-revient', options: REPETITIONS_CHOIX, valeur: f.repetition, role: 'revient', surChoix: (v) => { f.repetition = v; majRevient(); majBouton(); } }), h('p', { class: 'tresorerie-aide' }, T.revientAide));
+  const racine = h('div', { class: 'tresorerie-fenetre pile', dataset: { role: 'fenetre-ajouter' } });
+  const donneesQui = avecQui ?? creerDonneesAvecQui();
+  const caseQui = creerCaseAvecQui({ sens, donnees: donneesQui, surChange: () => majBouton() });
+  const saisie = (cle, el) => { el.addEventListener('input', () => { f[cle] = cle === 'montant' ? parseEuros(el.value) : el.value; majBouton(); }); return champEcrire(el); };
   const caseMontant = saisie('montant', h('input', { type: 'text', inputmode: 'decimal', class: 'champ', placeholder: '0,00', 'aria-required': 'true', dataset: { role: 'saisie-montant' } }));
-  selectSociete.setAttribute('aria-required', 'true');
-  majRevient();
-
+  const caseEcheance = saisie('echeance', h('input', { type: 'date', class: 'champ', 'aria-required': 'true', dataset: { role: 'saisie-echeance' } }));
   racine.append(
-    alerteDoublon,
-    h('section', { class: 'tresorerie-question' }, h('h3', {}, T.societe, etoile()), selectSociete, zoneNouvelle),
-    h('section', { class: 'tresorerie-bloc-neuf pile', dataset: { role: 'zone-revient' } }, zoneRevient),
-    h('section', { class: 'tresorerie-question' },
-      ligneNumero,
-      ligneDatePiece,
-      ligneChamp([T.montant, etoile()], caseMontant),
-      ligneEcheance,
-      ligneChamp(mots.moyen, saisie('moyen', h('select', { class: 'champ', dataset: { role: 'saisie-moyen' } }, choix(MOYENS_CHOIX, '', T.sansMoyen)))),
-      caseDelegation,
-      avecSens ? phraseSens : h('label', { class: 'tresorerie-case-a-cocher' }, saisie('avoir', h('input', { type: 'checkbox', dataset: { role: 'saisie-avoir' } })), T.avoir)),
+    h('section', { class: 'tresorerie-question' }, h('h3', {}, caseQui.libelle, etoile()), caseQui.element),
+    h('section', { class: 'tresorerie-question' }, ligneChamp([TA.montant, etoile()], caseMontant), ligneChamp([TA.echeance, etoile()], caseEcheance)),
     h('p', { class: 'tresorerie-aide tresorerie-obligatoire', dataset: { role: 'obligatoire' } }, T.obligatoire));
 
-  const pret = () => (societeChoisie() !== null || (f.nouveau && f.nom.trim() !== '')) && Number.isInteger(f.montant) && f.montant > 0 && (f.repetition === 'non' || /^\d{4}-\d{2}-\d{2}$/.test(f.date_echeance));
+  const pret = () => ajoutPret({ choix: caseQui.etat.choix, creation: caseQui.etat.creation, montant: f.montant, echeance: f.echeance });
+  let inconnu = false;   // la réponse d'un envoi s'est perdue : on ne sait pas si c'est enregistré
   async function executer() {
-    const s = societeChoisie();
-    const revient = f.repetition !== 'non';   // la dépense revient : le numéro et la date de la pièce, cachés, ne partent pas (même s'ils avaient été tapés avant)
-    const corps = {
-      ...(s ? { societe_id: s.societe_id } : { societe: { nom: f.nom.trim(), sens: f.sens } }),
-      montant: f.montant, avoir: f.avoir, repetition: f.repetition,
-      ...(!revient && f.numero.trim() ? { numero: f.numero.trim() } : {}), ...(!revient && f.date_piece ? { date_piece: f.date_piece } : {}), ...(f.date_echeance ? { date_echeance: f.date_echeance } : {}), ...(f.moyen ? { moyen: f.moyen } : {}),
-    };
-    const r = await donnees.ajouter(corps);
-    // La ligne est créée : la délégation est posée ensuite par la porte de « Modifier une facture » (aucune porte nouvelle). Son échec ne perd jamais la ligne : il est dit, la fenêtre se ferme.
-    if (avecDelegation && f.delegation && !revient) {
-      try {
-        if (typeof r?.echeance_id !== 'string' || !r.echeance_id) throw new Error('echeance_id absent');
-        const d = await donnees.delegation(r.echeance_id, true);
-        return { ...r, avertissements: [...(r?.avertissements ?? []), ...(d?.avertissements ?? [])] };
-      } catch { toast(T.delegationEchec, { type: 'erreur', duree: 10000 }); }
-    }
-    return r;
+    const { choix: ch, creation } = caseQui.etat;
+    return donnees.ajouterMouvement(corpsAjout({ sens, choix: ch, creation: ch ? null : creation, montant: f.montant, echeance: f.echeance, confirmerDoublon: f.confirmerDoublon }));
   }
+  // Un refus de nom déjà pris : la ligne « Une fiche porte déjà ce nom » avec ses deux boutons (rien n'est écrit) ; une réponse perdue : le tableau est relu et la fenêtre reste ouverte.
+  const messageErreur = (e) => {
+    const c = classerEchecAjout(e);
+    if (c.sorte === 'doublon') {
+      caseQui.montrerDoublon({ ficheExistante: c.ficheExistante, creerQuandMeme: () => { f.confirmerDoublon = true; racine.closest('.dialogue')?.querySelector('.dialogue-pied .bouton-principal')?.click(); } });
+      return '';
+    }
+    if (c.sorte === 'inconnu') { inconnu = true; surFait?.(null); return TA.inconnuEnregistre; }
+    return messageEcriture(e);
+  };
   const resultat = await fenetreAction({
-    titre, classe: 'dialogue-formulaire dialogue-tresorerie', libelle: T.enregistrer, libelleRetour: T.fermer,
-    contenu: (maj) => { majBouton = maj; return racine; }, pret, executer, messageErreur: messageEcriture,
+    titre, classe: 'dialogue-formulaire dialogue-tresorerie', libelle: T.enregistrer, libelleRetour: T.annuler,
+    contenu: (maj) => { majBouton = maj; return racine; }, pret, executer, messageErreur,
   });
   if (resultat?.resultat) { direAvertissements(resultat.resultat); surFait?.(resultat.resultat); }
+  return inconnu;
 }
 
 // ————— Lignes retirées —————

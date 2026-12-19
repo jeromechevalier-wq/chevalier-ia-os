@@ -28,7 +28,6 @@ export function creerDonnees({ client }) {
     lireRetirees: () => appeler(R.retirees),
     // H1 (17/12/2026) : l'écran « Historique » (toutes les lignes, sur une période). `avant` : le numéro d'ordre de la dernière entrée déjà reçue (page suivante).
     lireHistoriqueGlobal: ({ du, au, avant = null, limite = 100 }) => appeler(R.historiqueGlobal, { du, au, ...(avant ? { avant } : {}), limite }),
-    chercherDoublon: ({ societeId = null, nom = null, numero }) => appeler(R.doublon, { ...(societeId ? { societe_id: societeId } : {}), ...(nom ? { nom } : {}), numero }),
     // Écritures : le centime reste un entier, la date un texte AAAA-MM-JJ
     regler: (echeanceId, date = null, moyen = null) => appeler(W.regler, { echeance_id: echeanceId, ...(date ? { date } : {}), ...(moyen ? { moyen } : {}) }),
     remettreAPayer: (echeanceId) => appeler(W.remettreAPayer, { echeance_id: echeanceId }),
@@ -42,7 +41,8 @@ export function creerDonnees({ client }) {
     retirer: (ligneId, raison) => appeler(W.retirer, { ligne_id: ligneId, raison }),
     remettre: (ligneId) => appeler(W.remettre, { ligne_id: ligneId }),
     defaire: (historiqueId) => appeler(W.defaire, { historique_id: historiqueId }),
-    ajouter: (corps) => appeler(W.ajouter, corps),
+    // D2b (19/12/2026) : « + Ajouter ▾ » = UNE porte, la porte d’ajout du serveur (sens, une personne en face OU une nouvelle fiche, montant en centimes, échéance) ; l'écran n'envoie que ce que logique-avec-qui.js (corpsAjout) fabrique.
+    ajouterMouvement: (corps) => appeler(W.ajouterMouvement, corps),
     // PR 6 : la Prévision (lecture) et le solde lu à la banque (ajout seul : une saisie de plus, les anciennes restent) ; `montant` en centimes entiers, `date` AAAA-MM-JJ
     lirePrevision: () => appeler(ACTION_LIRE_PREVISION),
     saisirSolde: (montant, date) => appeler(ACTION_SAISIR_SOLDE, { montant, date }),

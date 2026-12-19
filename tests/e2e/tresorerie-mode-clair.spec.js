@@ -251,8 +251,8 @@ for (const theme of THEMES) {
     await ouvrir(page, theme, { retirees });
     await page.locator('[data-role="ajouter"]').click();   // PR C : « + Ajouter ▾ » remplace « + Facture »
     await page.locator('#menu-ajouter [role="menuitem"]').first().click();
-    await fenetre(page).locator('[data-role="choix-societe"]').selectOption({ label: 'Société C' });
-    await fenetre(page).locator('[data-role="saisie-numero"]').fill('F-900');
+    await fenetre(page).locator('[data-role="saisie-avec-qui"]').fill('Fournisseur Essai');   // D2b : la case « Bénéficiaire » ; la liste ouverte est lue aussi
+    await expect(fenetre(page).locator('[data-role="option-avec-qui"]').first()).toBeVisible();
     await fenetre(page).locator('[data-role="saisie-montant"]').fill('100,00');
     expect.soft(await texteSousLeSeuil(page, '.dialogue-tresorerie'), '+ Facture').toEqual([]);
     await capturer(page, `T3.4-ajouter-${theme}`);
