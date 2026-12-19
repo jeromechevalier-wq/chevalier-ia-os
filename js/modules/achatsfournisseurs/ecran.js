@@ -20,7 +20,8 @@
 import { h, icone, remplir, vider, toast, dialogue, iconeInfo, valeurManquante, lirePreference, ecrirePreference, ouvrirMenu } from '../../os/ui.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
 import { groupeContient, groupeIntervalle, amenerGroupe, entonnoirColonne } from '../../os/filtres-colonnes.js';
-import { lien, naviguer, remplacerAdresse, routePrecedente } from '../../os/router.js';
+import { lien, naviguer, remplacerAdresse, routePrecedente, segments } from '../../os/router.js';
+import { requeteDeEtat } from './adresse-etat.js';
 import { verifierAcces, clientBase } from '../../os/acces-base.js';
 import { memoireFournisseurs } from './memoire.js';
 
@@ -237,7 +238,7 @@ function criteresDepart(etat) {
  * Monte l'écran dans `conteneur`. Renvoie la fonction d'arrêt (la réponse tardive d'un écran quitté est ignorée).
  * `lire`, `surcout` (idée 33 : promesse de la Map des surcoûts, ou null), `depenses` (promesse des factures acceptées pour le total dépensé, ou null), `verifier`, `fiche` (promesse des données de la fiche, A53) se remplacent dans les tests.
  */
-export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, lireDetail = lireDetailNegociations, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe, memoire = memoireFournisseurs } = {}) {
+export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation = gestesFournisseur, verifier = verifierAcces, surcout = lireSurcouts, negociationsLues = lireNegociationsFournisseurs, negociation = null, depenses = lireFacturesDepense, poidsADecider = lirePoidsADecider, detailsKanban = lireDetailsKanban, lireDetail = lireDetailNegociations, fiche = donneesFiche, ficheInitiale = null, aller: allerInjecte = null, poste = null, lireLesAvoirs = lireAvoirsListe, memoire = memoireFournisseurs, etatAdresse = null, etatDansAdresse = false } = {}) {
   // PERF1 · P1 : le dernier état lu de la liste (mémoire du module), montré tout de suite au retour dans l'onglet ; la liste est relue en arrière-plan.
   const cleMemoire = () => cleInstantane(clientBase(), 'fournisseurs-liste');
   const instantane = memoire?.retrouver(cleMemoire()) ?? null;
@@ -246,13 +247,14 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   let relectureRatee = false;
   // Onglets à deux niveaux : avec un onglet de travail (`poste`), ouvrir un fournisseur = ouvrir SON onglet (même clé que depuis Factures) ; erreur ou sans onglet : la fiche dans la page (repli).
   const aller = allerInjecte ?? ((id, options) => {
+    purgerAdresse(); // AM3c : une écriture d'adresse en attente (recherche) part avant de quitter la liste
     if (id != null && poste?.ouvrirOnglet && ongletsPossibles()) {
       try { garderEtat(true); poste.ouvrirOnglet(posteDeFournisseur(id, toutes.find((x) => String(x.fournisseurId) === String(id))?.nom)); return; } catch (e) { console.warn('Fournisseurs : onglet non ouvert', e?.message); }
     }
     allerParAdresse(id, options);
   });
   // A67 : change l'adresse (fiche `id`, ou la liste si `id` est null) ; l'écran suit l'adresse (ecrans.js → montrerFiche). Arrivé par « Négociations », on reste sur ses adresses.
-  const allerParAdresse = (id, options) => naviguer(id == null ? routeDeLaListe() : `${routeDeLaListe()}/${encodeURIComponent(String(id))}`, options);
+  const allerParAdresse = (id, options) => naviguer(id == null ? routeDeLaListe() : `${routeDeLaListe()}/${encodeURIComponent(String(id))}`, id == null && etatDansAdresse ? { ...options, requete: requeteDeLEtat() } : options); // AM3c : revenir à la liste garde ses réglages dans l'adresse
   const routeDeLaListe = () => (surNegociations ? ROUTE_NEGOCIATIONS : ROUTE_LISTE);
   const garderEtat = (avecDefilement = false) => {
     try {
@@ -306,6 +308,32 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   const affichees = () => (surNegociations && !poidsParDefaut() ? negociationsPoids : negociations);
   // Kanban ou Liste : seulement dans la vue FOURNIE « Négociations » (une de « Mes vues » est une liste).
   let vueNeg = ['kanban', 'liste'].includes(poste?.etat?.vueNeg) ? poste.etat.vueNeg : lirePreference(PREFERENCE_VUE_NEGOCIATIONS, 'kanban') === 'liste' ? 'liste' : 'kanban';
+  // AM3c : l'adresse (réglages lus d'un lien) l'emporte ENTIÈREMENT sur l'état gardé de l'onglet et sur les préférences, quand elle a au moins un réglage reconnu ; sinon l'écran d'avant.
+  if (etatAdresse) { criteres = { ...etatAdresse.criteres }; tri = { ...etatAdresse.tri }; if (surNegociations) vueNeg = etatAdresse.vueNeg; }
+  const requeteDeLEtat = () => requeteDeEtat({ criteres, tri, vueNeg }, surNegociations);
+  // L'état de la liste est écrit dans l'adresse quand la liste est prête, sans entrée d'historique ; la recherche attend 0,4 s après la dernière frappe (ou la sortie du champ, ou Entrée).
+  const DELAI_RECHERCHE = 400;
+  let minuterieAdresse = null;
+  let rechercheVue = criteres.recherche;
+  let requeteEcrite = requeteDeLEtat(); // la dernière requête (canonique) que cet écran a mise dans l'adresse ou lue d'elle : ecrans.js la compare à une adresse arrivée d'ailleurs
+  function ecrireAdresse() {
+    if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; }
+    if (!etatDansAdresse || !vivant || !zone || rLu === null) return;
+    const s = segments(); // jamais d'écriture par-dessus une autre adresse (fiche ouverte, autre écran, vue changée pas encore suivie)
+    const attendu = surNegociations ? ['achatsfournisseurs', 'liste', 'negociations'] : ['achatsfournisseurs', 'liste'];
+    if (s.length !== attendu.length || attendu.some((x, i) => s[i] !== x)) return;
+    requeteEcrite = requeteDeLEtat();
+    remplacerAdresse(routeDeLaListe(), { requete: requeteEcrite });
+  }
+  function purgerAdresse() { if (minuterieAdresse !== null) ecrireAdresse(); }
+  function synchroniserAdresse() {
+    if (!etatDansAdresse) return;
+    if (criteres.recherche !== rechercheVue) {
+      rechercheVue = criteres.recherche;
+      if (minuterieAdresse !== null) clearTimeout(minuterieAdresse);
+      minuterieAdresse = setTimeout(ecrireAdresse, DELAI_RECHERCHE);
+    } else ecrireAdresse();
+  }
   const avecBascule = () => surNegociations && !prefs.active();
   const enKanban = () => avecBascule() && vueNeg === 'kanban';
   // Montants et dates de contact des cartes : lus seulement en Kanban, une fois par lecture des statuts.
@@ -558,7 +586,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     }
     choixTri?.maj(tri.critere, tri.sens);
     majTitre(); dessinerZone();
-    if (change) naviguer(surNegociations ? ROUTE_NEGOCIATIONS : ROUTE_LISTE, { remplacer: true }); // l'écran n'est pas remonté ; le menu suit
+    if (change) { naviguer(surNegociations ? ROUTE_NEGOCIATIONS : ROUTE_LISTE, { remplacer: true }); ecrireAdresse(); } // l'écran n'est pas remonté ; le menu suit ; l'adresse de la nouvelle vue dit l'état
     zoneTitre.querySelector('button')?.focus();
   }
   prefs.ecouter((quoi) => {
@@ -791,6 +819,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     if (!zone) return;
     majTitre();
     garderEtat();
+    synchroniserAdresse();
     const visibles = trier();
     majPhrase(visibles);
     barre.style.display = toutes.length ? '' : 'none';
@@ -882,6 +911,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       elements: { filtres: boutonFiltres, colonnes: h('span', { class: 'bouton-colonnes-vue' }, prefs.bouton, raisonColonnes), signet: zonePoids, vues: zoneBascule, pastilles: zonePastilles }, tri: choixTri.element,
     });
     barre = b.element; champRecherche = b.champ;
+    if (etatDansAdresse) { champRecherche.addEventListener('blur', purgerAdresse); champRecherche.addEventListener('keydown', (e) => { if (e.key === 'Enter') purgerAdresse(); }); }
     remplir(zonePoids, comboDuPoids.element);
     zone = h('div', { class: 'zone-affaires' });
     fermerFiche({ sansFocus: true }); // une liste redessinée en entier : la fiche se referme
@@ -1088,9 +1118,10 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       void demarrer(false, true);
     });
   } else demarrer(false);
-  const arreter = () => { vivant = false; prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); };
+  const arreter = () => { vivant = false; if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); };
   arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
   arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner
+  arreter.requeteEcrite = () => requeteEcrite; // AM3c : ecrans.js sait si une adresse arrivée est celle que l'écran a lui-même écrite
   arreter.regler = regler; // …y compris le filtre de statut de l'adresse (liste/negociations)
   return arreter;
 }
