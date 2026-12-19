@@ -264,7 +264,7 @@ const actionsNc = (page) => page.evaluate(() => window.__actionsNc);
 async function ouvrirArticleLu(page) {
   await deplierTout(page); await expect(ligneArticle(page, 'a1')).toBeVisible();
   await ligneArticle(page, 'a1').locator('td').nth(2).click();
-  await expect(page.locator(`${FICHE_AR} [data-role="conclusion"]`)).toBeVisible();
+  await expect(page.locator(`${FICHE_AR} [data-role="tableau-comparaison"]`)).toBeVisible();
   await page.locator(`${FICHE_AR} tr[data-membre="a1"] td`).nth(1).click();
   await expect(page.locator(`${LU_AR} [data-role="fiche-titre"]`)).toBeVisible();
 }

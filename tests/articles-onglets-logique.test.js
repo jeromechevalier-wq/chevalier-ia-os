@@ -1,5 +1,5 @@
 // PR « Tous les articles sur les onglets à deux niveaux » (rang 3 sur 4, 05/12/2026) : tests logiques, sans serveur ni navigateur.
-//  B1 un clic de ligne vise le poste de l'article interne (une clé par article, une adresse par sous-onglet) ; B2 la phrase de conclusion ; B3 le tableau unique, les lettres et le seuil de 5 % ;
+//  B1 un clic de ligne vise le poste de l'article interne (une clé par article, une adresse par sous-onglet) ; B2 le moins cher et le surcoût total (la phrase de conclusion est supprimée, SIMPLIF-FICHE 19/12/2026) ; B3 le tableau unique, les lettres et le seuil de 5 % ;
 //  B4 la quantité à côté de « Acheté » ; B5 la courbe en euros ; B6 l'article lu ; B9 la coque (extension à éléments multiples, rétrocompatible) ; verrous de code (modules, prénoms, aucune nouvelle porte).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { posteDeArticle, posteDeArticleSeul, adresseArticle, adresseLueDeArticle, adresseFactureDeArticle, titreSousLu } from '../js/modules/achatscommun/onglet-article-liens.js';
-import { modeleFiche, modeleLu, texteConclusion, lignesDeLu, totalQuantites, initialesArticle, BULLES_FICHE_ARTICLE } from '../js/modules/achatsarticles/fiche-article-logique.js';
+import { modeleFiche, modeleLu, lignesDeLu, totalQuantites, initialesArticle, BULLES_FICHE_ARTICLE } from '../js/modules/achatsarticles/fiche-article-logique.js';
 import { construireListe, statistiquesLignes } from '../js/modules/achatsarticles/logique.js';
 import { posteDeChose, POSTES_DE_CHOSE } from '../js/os/postes-coque.js';
 import { cleDeChose } from '../js/os/postes.js';
@@ -94,23 +94,23 @@ describe('Tous les articles sur les onglets', () => {
     assert.ok(POSTES_DE_CHOSE.some((t) => t.type === 'article'));
   });
 
-  test('B2 la conclusion de l’exemple à 100 € : C est le moins cher (100 €), 150 € de trop par an chez A et B', () => {
+  test('B2 l’exemple à 100 € : C est le moins cher (100 €), 150 € de trop par an chez A et B ; plus de phrase de conclusion dans le modèle', () => {
     const m = modeleFiche(groupe());
-    assert.equal(m.conclusion.lettre, 'C');
-    assert.equal(m.conclusion.prix, 100);
-    assert.deepEqual(m.conclusion.autres, ['A', 'B']);
-    assert.equal(m.conclusion.total, 150);
-    assert.equal(texteConclusion(m.conclusion, 'sac').replace(/\s/g, ' '), 'C est le moins cher (100,00 € / sac). Au même volume, tu paies ≈ 150 € de trop par an chez A et B.');
+    assert.equal(m.membres.find((r) => r.moinsCher).lettre, 'C');
+    assert.equal(m.membres.find((r) => r.moinsCher).prix, 100);
+    assert.deepEqual(m.membres.filter((r) => r.enTrop.valeur > 0).map((r) => r.lettre), ['A', 'B']);
+    assert.equal(m.resume.surcout.valeur, 150);
+    assert.equal('conclusion' in m, false, 'SIMPLIF-FICHE : la phrase de conclusion est supprimée');
   });
 
-  test('B2 conclusion sans comparaison possible ou prix égaux : « – » (donnée manquante) ou « même prix »', () => {
+  test('B2 sans comparaison possible : pas de surcoût (« – » avec sa raison, la bulle de la liste des Articles reste) ; prix égaux : 0 €', () => {
     const seul = groupe();
     const un = modeleFiche({ ...seul, lignes: seul.lignes.filter((l) => l.article_fournisseur_id === 'a1') });
-    assert.equal(un.conclusion.manque, true);
+    assert.equal(un.resume.surcout, null);
     assert.ok(BULLES_FICHE_ARTICLE.conclusion.length > 10);
     const egal = modeleFiche({ ...groupe({ prixB: 100 }), lignes: groupe({ prixB: 100 }).lignes.map((l) => (l.article_fournisseur_id === 'a1' ? { ...l, montant_ht: 600, prix_unite_reference: 100 } : l)) });
-    assert.equal(egal.conclusion.egal, true);
-    assert.match(texteConclusion(egal.conclusion, 'sac'), /même prix/);
+    assert.equal(egal.comparaison.egal, true);
+    assert.equal(egal.resume.surcout.valeur, 0);
   });
 
   test('B3 UN tableau : lettres classées par dépense, un seul « moins cher », écart rouge dès 5 % (5,0 % rouge, 4,9 % non)', () => {
@@ -137,12 +137,11 @@ describe('Tous les articles sur les onglets', () => {
     const sans = modeleFiche(groupe({ surcouts: {} }));
     assert.equal(sans.membres.find((r) => r.id === 'a1').enTrop.manque, true);
     assert.equal(sans.membres.find((r) => r.id === 'a1').enTrop.lecture, false);
-    assert.equal(sans.conclusion.total, null);
+    assert.equal(sans.resume.surcout.valeur, null);
     const illisible = modeleFiche({ ...groupe(), surcouts: null });
     assert.equal(illisible.membres.find((r) => r.id === 'a1').enTrop.lecture, true);
     assert.equal(illisible.resume.surcout.valeur, null);
     assert.equal(illisible.resume.surcout.lecture, true);
-    assert.equal(illisible.conclusion.manqueSurcout, true);
   });
 
   test('B4 la quantité est à côté de « Acheté » : 10 sacs pour 1 060 € (6 + 3 + 1 sacs)', () => {
@@ -152,7 +151,6 @@ describe('Tous les articles sur les onglets', () => {
     assert.equal(m.resume.groupe, 3);
     assert.equal(m.resume.surcout.valeur, 150);
     assert.equal(m.resume.surcout.partiel, false);
-    assert.equal(m.resume.surcout.valeur, m.conclusion.total, 'UN seul calcul : la conclusion et le Résumé disent le même chiffre');
     assert.equal(Math.round(m.resume.prixMoyen * 100) / 100, 106);
   });
 
@@ -180,8 +178,6 @@ describe('Tous les articles sur les onglets', () => {
     const m = modeleFiche(groupe({ surcouts: { a2: 50 } }));
     assert.equal(m.resume.surcout.valeur, 50);
     assert.equal(m.resume.surcout.partiel, true);
-    assert.equal(m.conclusion.partiel, true);
-    assert.match(texteConclusion(m.conclusion, 'sac').replace(/\s/g, ' '), /au moins ≈ 50 € de trop/);
   });
 
   test('Fable 3 : la base qui calcule sur une AUTRE période (24 mois pour 12) = « – » avec sa raison (cas G3 de la fenêtre « Groupe »)', () => {
@@ -191,8 +187,6 @@ describe('Tous les articles sur les onglets', () => {
     assert.equal(m.resume.surcout.valeur, null);
     assert.equal(m.resume.surcout.raison, 'G3');
     assert.equal(m.membres.find((r) => r.id === 'a1').enTrop.manque, true);
-    assert.equal(m.conclusion.total, null);
-    assert.equal(m.conclusion.manqueSurcout, true);
   });
 
   test('B5 sans prix en unité de référence dans la base : la quantité et le prix moyen se calculent avec le coefficient enregistré', () => {
@@ -255,10 +249,30 @@ describe('verrous de code (suite)', () => {
     assert.match(ecrans, /const poste = ctx\?\.poste \?\? null/);
     assert.match(ecrans, /ongletArticle/);
   });
-  test('Fable 7 : la fiche montre les deux montants, le calcul, « Voir les achats » et « Voir dans Prix et hausses » (même calcul que la fenêtre « Groupe »)', () => {
+  test('Fable 7 : la fiche montre les deux montants, le calcul, « Voir le calcul » et « Voir dans Prix et hausses » (même calcul que la fenêtre « Groupe »)', () => {
     const f = sansComm(lire('js/modules/achatsarticles/fiche-article.js'));
     for (const m of [/lignesDeuxMontants/, /detailAchats/, /Calcul : /, /Voir dans Prix et hausses/, /resumeGroupe/, /calculsDuGroupe/]) assert.match(f, m);
     assert.match(sansComm(lire('js/modules/achatsarticles/ecran-association.js')), /surcout-groupe\.js/);
+  });
+
+  test('SIMPLIF-FICHE lot 1 : ni « Résumé et détails », ni phrase de conclusion, ni « Premier → dernier prix » ; Repères, Notes tout en bas, tri A, B, C', () => {
+    const f = sansComm(lire('js/modules/achatsarticles/fiche-article.js'));
+    for (const m of [/Résumé et détails/, /fa-conclusion/, /conclusion\(\)/, /lignePremierDernier/, /Premier → dernier/, /bloc-resume-lu/]) assert.doesNotMatch(f, m);
+    for (const m of [/bloc-reperes/, /'Repères'/, /Voir le calcul →/]) assert.match(f, m);
+    // Notes tout en bas : la fiche les pose après le détail des achats et les Repères.
+    assert.match(f, /fiche\.element\.append\(blocAchats\(\), blocReperes\(\), notesBloc\.element\)/);
+    // Les deux autres endroits de la ligne « Premier → dernier prix » (fenêtre « Groupe », tableau commun) : supprimée aussi.
+    assert.doesNotMatch(sansComm(lire('js/modules/achatsarticles/ecran-association.js')), /lignePremierDernier|zonePremierDernier/);
+    assert.doesNotMatch(sansComm(lire('js/modules/achatsarticles/tableau-groupe.js')), /lignePremierDernier|Premier → dernier/);
+    // « Le moins cher » reste l'étiquette verte du tableau ; le tri est celui des lettres.
+    assert.match(sansComm(lire('js/modules/achatsarticles/tableau-groupe.js')), /badgeMoinsCher/);
+    assert.match(sansComm(lire('js/modules/achatsarticles/tableau-groupe.js')), /ordreComparaison = \(membres\) => \[\.\.\.membres\]\.sort\(\(a, b\) => a\.rang - b\.rang\)/);
+  });
+
+  test('SIMPLIF-FICHE : ordreComparaison classe A, B, C (le moins cher n’est plus mis en tête)', async () => {
+    const { ordreComparaison } = await import('../js/modules/achatsarticles/tableau-groupe.js');
+    const m = [{ lettre: 'C', rang: 2, prix: 90, moinsCher: true }, { lettre: 'A', rang: 0, prix: 110, moinsCher: false }, { lettre: 'B', rang: 1, prix: null, moinsCher: false }];
+    assert.deepEqual(ordreComparaison(m).map((r) => r.lettre), ['A', 'B', 'C']);
   });
 });
 

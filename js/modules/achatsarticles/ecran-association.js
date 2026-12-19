@@ -36,12 +36,11 @@ import { villesParArticle } from './association.js';
 import { blocNotesArticle } from './notes-article.js';
 import { MESSAGE_UNITE_CHANGEE_FENETRE, lienAvantChangementUnite, texteRevalider, uniteReferenceChangee } from './fiche-crayons-logique.js';
 import { lireImpactUnite } from './donnees.js';
-import { premierDernier } from './comparaison-groupe-logique.js';
 import { chiffresPrix, fenetrePeriode, seriesGroupe, lettreArticle } from '../achatscommun/courbe-prix.js';
 import { BULLES_CHIFFRES, varCouleur, zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { BULLES_FICHE_ARTICLE as BULLES_TABLEAU } from './fiche-article-logique.js';
 import { creerBlocRepliable } from '../../os/bloc-repliable.js';
-import { lignePremierDernier, texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, contenuPrixPaye, ecartDe, enTeteComparaison, enTropDe, iconeInfoComparaison, tableauComparaison } from './tableau-groupe.js';
+import { texteInfoCourbe, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, contenuPrixPaye, ecartDe, enTeteComparaison, enTropDe, iconeInfoComparaison, tableauComparaison } from './tableau-groupe.js';
 import { TEXTE_CONTENU_INVALIDE, coefficientSaisiFenetre, libellePrixAu, texteContenu } from './contenu.js';
 import { periodeAchats } from '../achatscommun/periode.js';
 import { lettresDuGroupe } from '../achatscommun/lettres.js';
@@ -311,19 +310,17 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
   blocCourbeCommun.mettre({ info: iconeInfo(texteInfoCourbe(uniteInfo()), 'Évolution des prix'), corps: courbe.racine });
   const blocCourbe = blocCourbeCommun.element;
   blocCourbe.hidden = !lirePrix; // sans lecture des prix (appel d'avant D16), pas de courbe
-  // « Premier → dernier prix (± x %) » par lettre : TOUJOURS visible, hors du bloc repliable de la courbe (rien ne se perd : c'étaient les chiffres des anciennes cartes).
-  const zonePremierDernier = h('div', { dataset: { role: 'zone-premier-dernier' } });
 
   // C3-2a : les notes de l'article interne, dans « Ranger dans » d'un article interne EXISTANT seulement (un nouvel article n'a pas encore de notes : pas de bloc).
   const notesRanger = reference?.id ? blocNotesArticle({ refId: reference.id, role: 'notes-ranger-dans' }) : null;
   const contenuRanger = [h('div', { class: 'groupe-deux' }, h('label', { class: 'dg-champ-nom' }, h('span', { class: 'etiquette' }, 'Nom de l’article interne'), champNom), blocUnite), messageNom, messageExistante, notesRanger?.element].filter(Boolean);
   if (!enOnglet) {
-    champs.append(h('div', { class: 'dg-nom' }, h('span', { class: 'etiquette dg-titre-section', dataset: { role: 'ranger-dans' } }, TITRE_RANGER_DANS), ...contenuRanger), blocTableau, zonePremierDernier);
+    champs.append(h('div', { class: 'dg-nom' }, h('span', { class: 'etiquette dg-titre-section', dataset: { role: 'ranger-dans' } }, TITRE_RANGER_DANS), ...contenuRanger), blocTableau);
   } else {
     // Sous-onglet (dessins 9 à 11) : à gauche « Ranger dans » puis « Détails » ; à droite la courbe ; le tableau commun avec la fiche prend toute la largeur au-dessus (06/12/2026, Q3 : sept colonnes ne tiennent pas dans une demi-colonne).
     const rangerDans = blocRepliable('ranger-dans-bloc', TITRE_RANGER_DANS, ...contenuRanger);
     rangerDans.querySelector('summary').dataset.role = 'ranger-dans';
-    champs.append(blocTableau, zonePremierDernier, h('div', { class: 'dg-grille-onglet', dataset: { role: 'grille-rapprochement' } },
+    champs.append(blocTableau, h('div', { class: 'dg-grille-onglet', dataset: { role: 'grille-rapprochement' } },
       h('div', { class: 'dg-colonne dg-colonne-gauche' }, rangerDans, blocDetails),
       h('div', { class: 'dg-colonne dg-colonne-droite' }, blocCourbe)));
   }
@@ -480,8 +477,6 @@ function construireAssociation({ depart, reference, occupees, nbArticlesDe, refe
     // D16 : la courbe suit les cases (décocher retire la courbe et recalcule le 100, sans rien enregistrer).
     const masques = [...photo.filter((x) => !(saisies[x.article.id] ?? { coche: true }).coche).map((x) => x.article.id), ...c.sansCoef];
     if (c.series) courbe.dessiner(c.series, masques);
-    // « Premier → dernier prix » par lettre : toujours visible, suit les cases et les coefficients comme la courbe.
-    zonePremierDernier.replaceChildren(lignePremierDernier(c.series ? premierDernier(c.series, fenetrePeriode(), masques) : [], { lecture: lirePrix && prix === null, nonLu: prix === 'erreur' || (!lirePrix) }));
     // Fable 11 : le titre suit le nom tapé dans la fenêtre.
     if (titreFenetre) titreFenetre.textContent = titreDeLaFenetre();
     blocComparaison.hidden = !comparaison;

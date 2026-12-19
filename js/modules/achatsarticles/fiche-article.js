@@ -1,6 +1,7 @@
 // Fiche d'un article interne et article lu : les deux sous-onglets montés par le module Articles dans l'onglet d'un article (gabarit « onglets à deux niveaux », rang 3 sur 4, dessins validés le 05/12/2026).
-//  - la FICHE (sous-onglet fixe « Fiche de l'article », route achatsarticles/article/<id>) : la phrase de conclusion, UN SEUL tableau de comparaison des fournisseurs (lettres A, B, C, moins cher, écart rouge
-//    dès 5 %), puis « Résumé et détails » et la courbe des prix EN EUROS à l'unité ; un clic sur une ligne du tableau ouvre l'article lu en sous-onglet ; « Gérer les articles du groupe » (C3-2a, à la
+//  - la FICHE (sous-onglet fixe « Fiche de l'article », route achatsarticles/article/<id>) : UN SEUL tableau de comparaison des fournisseurs (trié A, B, C ; « Le moins cher » en étiquette, écart rouge dès 5 %),
+//    puis, côte à côte, « Décision sur le prix » (à gauche) et la courbe des prix EN EUROS à l'unité (à droite), « Détail des achats », « Repères » (prix moyen, acheté, surcoût sur un an) et « Notes » tout en bas
+//    (SIMPLIF-FICHE lot 1, 19/12/2026 : plus de « Résumé et détails », de phrase de conclusion ni de ligne « Premier → dernier prix ») ; un clic sur une ligne du tableau ouvre l'article lu en sous-onglet ; « Gérer les articles du groupe » (C3-2a, à la
 //    place de « Modifier ») ouvre la MÊME fenêtre « Groupe » qu'avant ; C3-2a (15/12/2026) : crayons ✎ du nom et de l'unité de référence, bloc « Notes » (notes-article.js) ;
 //  - l'ARTICLE LU (route achatsarticles/lu/<article interne>/<article du fournisseur>) : ce que le fournisseur a écrit sur ses factures (désignation, référence, unité, cadenas), son prix, et les factures où il
 //    apparaît (quantité, chantier) ; un clic sur une facture l'ouvre en sous-onglet (monté par le module Factures).
@@ -23,9 +24,8 @@ import { bulleCadenas } from '../achatscommun/cadenas.js';
 import { texteAcces, TEXTE_CHARGEMENT } from '../achatscommun/etat.js';
 import { zoneCourbe } from '../achatscommun/courbe-groupe.js';
 import { prixAvecUnite } from '../achatscommun/prix-unite.js';
-import { lignePremierDernier, texteInfoCourbe, contenuContenu, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, contenuPrixPaye, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
+import { texteInfoCourbe, contenuContenu, contenuDepense, contenuEcart, contenuEnTrop, contenuFournisseur, contenuPrix, contenuPrixPaye, enTeteComparaison, euros0, eurosPrix, iconeInfoComparaison, ordreComparaison, pastilleLettre, tableauComparaison } from './tableau-groupe.js';
 import { BOUTON_CONFIRMATION_CONTENU, PHRASES_CONFIRMATION_CONTENU, TEXTE_CONTENU_PERIME, TEXTE_CONTENU_RELECTURE, TITRE_CONFIRMATION_CONTENU, coefficientAEnvoyer, contenuInchange, deuxPrix, libellePrixAu, lienContenuChange, lireContenuSaisi, texteContenu } from './contenu.js';
-import { premierDernier } from './comparaison-groupe-logique.js';
 import { fenetrePeriode } from '../achatscommun/courbe-prix.js';
 import { lireCalculsSurcout, lireDetailSurcout } from '../achatscommun/calcul-surcout-donnees.js';
 import { lignesDeuxMontants, boutonVoirCalcul, detailAchats, TITRE_DEUX_MONTANTS_GROUPE } from '../achatscommun/calcul-surcout-vue.js';
@@ -56,7 +56,7 @@ import { dateFr, nombreFr } from './formats.js';
 import { ROUTE_LISTE } from './compteur-menu.js';
 import {
   BULLES_FICHE_ARTICLE as BULLES, TEXTE_ARTICLE_INTROUVABLE, TEXTE_LECTURE_FICHE_IMPOSSIBLE, TEXTE_CHARGEMENT_FICHE, TEXTE_LU_INTROUVABLE,
-  initialesArticle, lignesDeLu, modeleFiche, modeleLu, texteConclusion, texteInfoCourbeArticle, totalQuantites, TEXTE_SEUL_INTROUVABLE, BULLE_PAS_RAPPROCHE, BULLE_UNITES_MELANGEES, BULLE_SANS_VILLE,
+  initialesArticle, lignesDeLu, modeleFiche, modeleLu, texteInfoCourbeArticle, totalQuantites, TEXTE_SEUL_INTROUVABLE, BULLE_PAS_RAPPROCHE, BULLE_UNITES_MELANGEES, BULLE_SANS_VILLE,
 } from './fiche-article-logique.js';
 
 export const ECRAN_FICHE_ARTICLE = 'fiche-article';
@@ -160,8 +160,10 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
           membres: membres.map((m) => ({ id: m.id, fournisseurId: m.fournisseurId, entete: h('h4', {}, pastilleLettre(m.lettre, m.rang), ' ', m.fournisseurAffiche ?? m.fournisseur, h('span', { class: 'aide' }, ` · ${m.designation}`)) })) }));
       }).catch((e) => { console.warn('Fiche article : décision non chargée', e?.message); element.replaceChildren(h('p', { class: 'aide', role: 'alert' }, 'La décision sur le prix n’a pas pu être chargée.')); });
     }
-    bloc.mettre({ corps: mode === 'fiche' && modele.automatiquesNonLus ? [h('p', { class: 'aide', role: 'alert', dataset: { role: 'automatiques-non-lus' } }, 'Les articles rapprochés automatiquement n’ont pas pu être lus. ',
-      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-automatiques' }, onclick: () => charger(true) }, 'Réessayer')), zoneDecision.element] : zoneDecision.element });
+    // SIMPLIF-FICHE : « Voir dans Prix et hausses → » en pied de la décision (il était dans le surcoût du Résumé, supprimé).
+    const pied = prixEtHaussesPossible() ? h('p', { class: 'fa-pied-decision' }, h('a', { class: 'fc-lien', href: lien('tableauachats/tableau'), dataset: { action: 'voir-prix-hausses' } }, 'Voir dans Prix et hausses →')) : null;
+    bloc.mettre({ corps: [...(mode === 'fiche' && modele.automatiquesNonLus ? [h('p', { class: 'aide', role: 'alert', dataset: { role: 'automatiques-non-lus' } }, 'Les articles rapprochés automatiquement n’ont pas pu être lus. ',
+      h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-automatiques' }, onclick: () => charger(true) }, 'Réessayer'))] : []), zoneDecision.element, pied].filter(Boolean) });
     return bloc.element;
   }
   /** « Détail des achats » de tous les fournisseurs de l'article interne : la lettre, la date, la facture (un clic l'ouvre en sous-onglet). */
@@ -560,20 +562,6 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   // ------------------------------------------------------------ la fiche
   /** L'unité des prix de la fiche : celle de l'article interne ; un article seul n'a que la sienne. */
   const uniteDuPrix = () => modele.unite ?? modele.membres[0]?.unite ?? '';
-  /** La phrase de conclusion (dessin B2), ou « – ⓘ » avec sa raison. */
-  function conclusion() {
-    const c = modele.conclusion;
-    if (c.manque) return h('p', { class: 'fa-conclusion', dataset: { role: 'conclusion', manque: '1' } }, valeurManquante(BULLES.conclusion, 'Conclusion'), ' Pas assez de données pour comparer.');
-    const rangDe = (l) => modele.membres.find((m) => m.lettre === l)?.rang ?? 0;
-    const prixU = prixAvecUnite(c.prix, uniteDuPrix(), { libelle: 'Prix' });
-    const morceaux = c.egal
-      ? ['Les fournisseurs sont au même prix (', prixU, ').']
-      : [pastilleLettre(c.lettre, rangDe(c.lettre)), ' est le moins cher (', prixU, ').',
-        ...(c.total ? [` Au même volume, tu paies ${c.partiel ? 'au moins ' : ''}≈ ${euros0(c.total)} de trop par an chez `, ...c.autres.flatMap((l, i) => [i > 0 ? ' et ' : '', pastilleLettre(l, rangDe(l))]), '.']
-          : c.manqueSurcout ? [' Surcoût sur un an : ', valeurManquante(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout, 'Surcoût sur un an'), '.'] : [])];
-    return h('p', { class: 'fa-conclusion', role: 'status', 'aria-label': texteConclusion(c, modele.unite), dataset: { role: 'conclusion' } }, ...morceaux);
-  }
-
   /** UN SEUL tableau de comparaison des fournisseurs (D8), celui de la fenêtre « Groupe » (tableau-groupe.js) : lettre et nom, désignation, dernier prix, écart, dépensé sur la période, en trop par an. Un clic sur une ligne ouvre l'article lu. */
   function blocComparaison() {
     const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'comparaison', titre: 'Comparaison des fournisseurs', ouvertParDefaut: true, role: 'bloc-comparaison', classe: 'ff-bloc' });
@@ -592,7 +580,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
       // C3-2b : deux prix dès qu'un contenu n'est pas 1 (« Prix payé » puis « Prix au … ») ; sinon une seule colonne « Dernier prix », comme avant. La colonne « Contenu » est toujours là.
       const deux = deuxPrix(modele.membres) ? libellePrixAu(modele.unite) : null;
       const info = iconeInfoComparaison(modele.unite, ouvrable, { avecEtats: prixEtHaussesPossible(), etatsNonLus: Boolean(etats) && etats.negociations === null, deux });
-      // Le moins cher en premier (dessin B2), puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense).
+      // Trié A, B, C (l'ordre de la dépense, décision de Jérôme du 19/12/2026) ; « Le moins cher » reste signalé par son étiquette verte.
       const lignes = ordreComparaison(modele.membres).map((r) => {
         const ouvrir = () => ouvrirDansOnglet({ lu: r.id });
         return h('tr', { class: `ligne-liste${r.moinsCher ? ' fa-ligne-moins-cher' : ''}`, dataset: { membre: r.id, lettre: r.lettre, moinsCher: r.moinsCher ? '1' : '0' },
@@ -616,8 +604,8 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   }
 
   /**
-   * La case « Surcoût / an » du Résumé (dessin B3) : le MÊME chiffre que la conclusion (un seul calcul, fiche-article-logique.js) ; quand la vue de calcul (047) a répondu, les DEUX montants comme la fenêtre
-   * « Groupe » (au dernier prix, au prix moyen, le ⓘ avec la phrase grise), la ligne « Calcul : … », « Voir les achats → » et « Voir dans Prix et hausses ». Sinon la ligne d'un seul montant, comme avant.
+   * La case « Surcoût sur un an » des Repères : le chiffre du calcul commun (fiche-article-logique.js) ; quand la vue de calcul (047) a répondu, les DEUX montants comme la fenêtre
+   * « Groupe » (au dernier prix, au prix moyen, le ⓘ avec la phrase grise), la ligne « Calcul : … » et « Voir le calcul → ». Sinon la ligne d'un seul montant, comme avant.
    */
   function valeurSurcout() {
     const s = modele.resume.surcout;
@@ -633,31 +621,32 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     return h('div', { class: 'fa-surcout', dataset: { role: 'surcout-valeur', deux: '1' } },
       lignesDeuxMontants({ titre: s.partiel ? 'Au moins, sur un an au même volume :' : TITRE_DEUX_MONTANTS_GROUPE.replace('de l’article interne ', ''), montants: r.montants, mois: r.g.mois, raisons: r.raisons, suites: r.suites, info }),
       detail ? h('p', { class: 'aide', dataset: { role: 'calcul-ligne' } }, `Calcul : ${detail}`) : null,
-      detailAchats({ resume: 'Voir les achats →', titre: `Détail du calcul · ${nomGroupe}`, calculs: liste, lettres: modele.lettres, groupe: true, libelle: nomGroupe, jour: fenetrePeriode().au,
+      detailAchats({ resume: 'Voir le calcul →', titre: `Détail du calcul · ${nomGroupe}`, calculs: liste, lettres: modele.lettres, groupe: true, libelle: nomGroupe, jour: fenetrePeriode().au,
         articles: new Map(modele.membres.map((m) => [m.id, m.designation])),
         charger: () => lireDetailSurcout(ids).then((ls) => ls.map((l) => {
           const id = String(l.article_fournisseur_id);
           const sansA = horsDernier.has(id), sansB = horsMoyen.has(id);
           return sansA || sansB ? { ...l, ...(sansA ? { ecart_unitaire: null, surcout_ligne: null } : {}), ...(sansB ? { ecart_unitaire_moyen: null, surcout_ligne_moyen: null } : {}) } : l;
-        })) }),
-      prixEtHaussesPossible() ? h('a', { class: 'fc-lien', href: lien('tableauachats/tableau'), dataset: { action: 'voir-prix-hausses' } }, 'Voir dans Prix et hausses →') : null);
+        })) }));
   }
 
-  function lignesResume() {
+  /** Une ligne « libellé : valeur » des Repères (le balisage d'une ligne de fiche : `data-ligne`). */
+  const ligneRepere = (cle, libelle, valeur) => h('div', { class: 'af-fiche-ligne fa-repere', dataset: { ligne: cle } }, h('dt', {}, libelle), h('dd', {}, h('span', { class: 'af-valeur' }, valeur)));
+  /**
+   * « Repères » (SIMPLIF-FICHE lot 1, à la place de « Résumé et détails ») : ce qui était utile et ne se voyait nulle part ailleurs. Fiche d'un article interne : prix moyen, acheté (€ et quantité), surcoût sur un an
+   * (avec son ⓘ « Calcul : … » et « Voir le calcul → »). Une donnée manquante : « – » et le ⓘ, la ligne reste.
+   */
+  function blocReperes() {
     const r = modele.resume;
-    const manque = (bulle) => ({ valeur: '—', manque: bulle });
     const lecture = lu.lignes === null;
-    const lettreRang = (l) => modele.membres.find((m) => m.lettre === l)?.rang ?? 0;
-    return [
-      // C3-2a : « Unité » devient « Unité de référence », avec son crayon (la même place que sous le titre).
-      { cle: 'unite', libelle: 'Unité de référence', valeur: placeUnite('resume') },
-      { cle: 'groupe', libelle: 'Article interne', valeur: h('span', { class: 'badge badge-succes' }, `Article interne · ${r.groupe} articles fournisseurs`) },
-      { cle: 'prix-moyen', libelle: `Prix moyen ${periodeAchats()} mois`, ...(r.prixMoyen === null ? manque(lecture ? BULLES.surcoutNonLu : BULLES.moyen) : { valeur: prixAvecUnite(r.prixMoyen, uniteDuPrix(), { libelle: 'Prix moyen' }) }) },
-      { cle: 'plus-bas', libelle: 'Plus bas', ...(r.plusBas ? { valeur: h('span', {}, prixAvecUnite(r.plusBas.prix, uniteDuPrix(), { libelle: 'Plus bas' }), ' ', pastilleLettre(r.plusBas.lettre, lettreRang(r.plusBas.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
-      { cle: 'dernier', libelle: 'Dernier prix', ...(r.dernier ? { valeur: h('span', {}, prixAvecUnite(r.dernier.prix, uniteDuPrix(), { libelle: 'Dernier prix' }), ' ', pastilleLettre(r.dernier.lettre, lettreRang(r.dernier.lettre))) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
-      { cle: 'achete', libelle: libelleAchete(), ...(r.achete ? { valeur: h('span', {}, euros0(r.achete.montant), ' · ', h('span', { dataset: { role: 'quantite' } }, `${nombreFr(r.achete.quantite, 2)}${modele.unite ? ` ${modele.unite}` : ''}`)) } : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense)) },
-      { cle: 'surcout', libelle: 'Surcoût sur un an', ...(!r.surcout || r.surcout.valeur === null ? manque(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout) : { valeur: valeurSurcout() }) },
-    ];
+    const manque = (bulle, libelle) => valeurManquante(bulle, libelle);
+    const bloc = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'reperes', titre: 'Repères', ouvertParDefaut: true, role: 'bloc-reperes', classe: 'ff-bloc' });
+    const moyen = `Prix moyen ${periodeAchats()} mois`;
+    bloc.mettre({ corps: h('dl', { class: 'af-fiche-dl fa-reperes', dataset: { role: 'reperes' } },
+      ligneRepere('prix-moyen', moyen, r.prixMoyen === null ? manque(lecture ? BULLES.surcoutNonLu : BULLES.moyen, moyen) : prixAvecUnite(r.prixMoyen, uniteDuPrix(), { libelle: 'Prix moyen' })),
+      ligneRepere('achete', libelleAchete(), r.achete ? h('span', {}, euros0(r.achete.montant), ' · ', h('span', { dataset: { role: 'quantite' } }, `${nombreFr(r.achete.quantite, 2)}${modele.unite ? ` ${modele.unite}` : ''}`)) : manque(lecture ? BULLES.surcoutNonLu : BULLES.depense, libelleAchete())),
+      ligneRepere('surcout', 'Surcoût sur un an', !r.surcout || r.surcout.valeur === null ? manque(lu.surcouts === null ? BULLES.surcoutNonLu : BULLES.surcout, 'Surcoût sur un an') : valeurSurcout())) });
+    return bloc.element;
   }
 
   function dessinerFiche() {
@@ -665,30 +654,31 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     courbe = zoneCourbe({ surReessayer: () => { void charger(true); }, enEuro: true, sansTitre: true });
     courbe.chargement();
     // La courbe dans un bloc repliable (dessin B3) : comme les autres blocs de la fiche, ouvert au départ, l'état est gardé par la coque.
-    const zonePremierDernier = lignePremierDernier(lu.lignes === null ? [] : premierDernier(modele.series, fenetrePeriode(), []), { nonLu: lu.lignes === null });
     const blocCourbe = creerBlocRepliable({ ecran: ECRAN_FICHE_ARTICLE, cle: 'courbe', titre: 'Évolution des prix', ouvertParDefaut: true, role: 'bloc-courbe', classe: 'ff-bloc fa-bloc-courbe' });
     blocCourbe.mettre({ info: iconeInfo(texteInfoCourbe(modele.unite), 'Évolution des prix'), corps: courbe.racine });
     slotsUnite = [];
     crayonOuvert = null; // un redessin ferme les crayons du nom et de l'unité (il n'arrive jamais pendant une saisie : voir appliquer)
     titreCourant = titreAvecCrayon();
-    // Le bloc « Notes » (C3-2a) : créé une fois, gardé d'un redessin à l'autre (sa lecture et une saisie en cours ne se perdent pas).
+    // Le bloc « Notes » (C3-2a) : créé une fois, gardé d'un redessin à l'autre (sa lecture et une saisie en cours ne se perdent pas). SIMPLIF-FICHE : tout en bas de la fiche.
     notesBloc ??= blocNotesArticle({ refId: id, surEtat: (e) => { etatNotes = e; majUnites(); }, surEdition: (ouvert) => { if (!ouvert) finEdition(); } });
+    const decision = blocDecision([...modele.membres, ...modele.automatiques]);
     const fiche = creerFiche({
-      lignes: lignesResume(),
+      lignes: [],
       actionsLecture: [boutonGerer()],
       disposition: {
         ecran: ECRAN_FICHE_ARTICLE,
-        groupes: [{ cle: 'resume', titre: 'Résumé et détails', lignes: ['unite', 'groupe', 'prix-moyen', 'plus-bas', 'dernier', 'achete', 'surcout'] }],
+        groupes: [],
         entete: (barre) => h('header', { class: 'ff-tete' }, avatar(modele.nom),
           h('div', { class: 'ff-titre' }, titreCourant.element, h('p', { class: 'aide' }, 'Fiche de l’article · article interne'),
             h('p', { class: 'fa-unite-ligne', dataset: { role: 'unite-ligne' } }, h('span', { class: 'aide' }, 'Unité de référence : '), placeUnite('titre'))),
           h('div', { class: 'ff-actions' }, barre)),
-        bandeau: h('div', { class: 'fa-haut' }, conclusion(), blocComparaison(), zonePremierDernier, notesBloc.element),
-        gauche: [],
-        droite: [blocCourbe.element],
+        // Dans l'ordre du dessin validé : le tableau en haut, puis « Décision sur le prix » à gauche et « Évolution des prix » à droite (sans le module Prix et hausses : la courbe seule).
+        bandeau: h('div', { class: 'fa-haut' }, blocComparaison()),
+        gauche: decision ? [decision] : [blocCourbe.element],
+        droite: decision ? [blocCourbe.element] : [],
       },
     });
-    fiche.element.append(...[blocDecision([...modele.membres, ...modele.automatiques]), blocAchats()].filter(Boolean)); // pleine largeur, SOUS les deux colonnes
+    fiche.element.append(blocAchats(), blocReperes(), notesBloc.element); // pleine largeur, SOUS les deux colonnes ; « Notes » tout en bas
     remplir(corps, fiche.element);
     if (lu.lignes === null) courbe.erreur(); else courbe.dessiner([...modele.series, ...modele.seriesAutomatiques], []);
     nommer(modele.nom);
@@ -804,20 +794,21 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
     const ligne = (cle, libelle, valeur, cad = false) => h('div', { class: 'af-fiche-ligne', dataset: { ligne: cle } }, h('dt', {}, libelle),
       h('dd', { class: cad ? 'af-avec-cadenas' : null }, valeur === null || valeur === '' ? valeurManquante(NON_LU[cle] ?? `${libelle} non lu sur la facture.`, libelle) : h('span', { class: 'af-valeur' }, valeur), cad ? cadenas(cle, libelle) : null));
     const villes = lu.lignes === null ? null : (villesParArticle(lu.lignes)[m.id] ?? []);
-    const resume = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'resume', titre: 'Résumé et détails', ouvertParDefaut: true, role: 'bloc-resume-lu', classe: 'ff-bloc' });
-    resume.mettre({ corps: h('dl', { class: 'af-fiche-dl' },
+    // SIMPLIF-FICHE lot 1 : plus de « Résumé et détails ». L'identité (désignation, nom court, référence, unité, fournisseur, article interne, villes d'achat) se lit sous le titre ; le nom court se
+    // modifie par son crayon ; les prix (moyen, plus bas, dernier, acheté) sont dans « Repères », sous les factures.
+    const identite = h('dl', { class: 'af-fiche-dl fa-identite', dataset: { role: 'identite-lu' } },
       ligne('designation', 'Désignation', m.designation, true), ligneNomCourt(m), ligne('reference', 'Référence', m.reference, true), ligne('unite', 'Unité', m.unite, true),
       ligne('fournisseur', 'Fournisseur', h('span', { class: 'fa-fournisseur' }, pastilleLettre(m.lettre, m.rang), h('span', { title: m.fournisseurAffiche !== m.fournisseur ? m.fournisseur : null }, m.fournisseurAffiche ?? m.fournisseur))),
       ligne('article-interne', 'Article interne', seul ? valeurManquante(BULLE_PAS_RAPPROCHE, 'Article interne') : `${modele.nom} · ${texteContenu(m.coefficient) ? `contient ${texteContenu(m.coefficient)}${modele.unite ? ` ${motUnite(modele.unite)}` : ''}` : 'contenu inconnu'}`),
-      seul ? ligne('villes', 'Villes d’achat', villes?.length ? villes.join(', ') : valeurManquante(villes === null ? BULLES.achatsNonLus : BULLE_SANS_VILLE, 'Villes d’achat')) : null,
-      lignesPrix(m, chiffres)) });
+      seul ? ligne('villes', 'Villes d’achat', villes?.length ? villes.join(', ') : valeurManquante(villes === null ? BULLES.achatsNonLus : BULLE_SANS_VILLE, 'Villes d’achat')) : null);
+    const reperes = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'reperes', titre: 'Repères', ouvertParDefaut: true, role: 'bloc-reperes', classe: 'ff-bloc' });
+    reperes.mettre({ corps: h('dl', { class: 'af-fiche-dl fa-reperes', dataset: { role: 'reperes' } }, lignesPrix(m, chiffres)) });
     courbe = zoneCourbe({ surReessayer: () => { void charger(true); }, enEuro: true, sansTitre: true });
     courbe.chargement();
     const blocCourbe = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'courbe', titre: 'Évolution des prix', ouvertParDefaut: true, role: 'bloc-courbe', classe: 'ff-bloc fa-bloc-courbe' });
-    const melange = lu.lignes !== null && chiffres.unitesMelangees; // des unités différentes : ni courbe ni « Premier → dernier prix », « – ⓘ »
-    const sansPrix = (role) => h('p', { class: role === 'premier-dernier' ? 'aide fa-premier-dernier' : 'aide', dataset: { role } }, role === 'premier-dernier' ? h('b', {}, 'Premier → dernier prix : ') : null, valeurManquante(BULLE_UNITES_MELANGEES, role === 'premier-dernier' ? 'Premier et dernier prix' : 'Évolution des prix'));
+    const melange = lu.lignes !== null && chiffres.unitesMelangees; // des unités différentes : pas de courbe, « – ⓘ »
+    const sansPrix = (role) => h('p', { class: 'aide', dataset: { role } }, valeurManquante(BULLE_UNITES_MELANGEES, 'Évolution des prix'));
     blocCourbe.mettre({ info: iconeInfo(texteInfoCourbeArticle(chiffres.unite), 'Évolution des prix'), corps: melange ? sansPrix('courbe-unites-melangees') : courbe.racine });
-    const zonePremierDernier = !seul ? null : melange ? sansPrix('premier-dernier') : lignePremierDernier(lu.lignes === null ? [] : premierDernier(chiffres.series, fenetrePeriode(), []), { nonLu: lu.lignes === null });
     const ouvrable = sousOngletsPossibles();
     const factures = creerBlocRepliable({ ecran: ECRAN_ARTICLE_LU, cle: 'factures', titre: 'Factures où il apparaît', ouvertParDefaut: true, role: 'bloc-factures-lu', classe: 'ff-bloc' });
     const infoFactures = iconeInfo(`Les achats de cet article sur les factures acceptées, du plus récent au plus ancien.${ouvrable ? ' Un clic ouvre la facture dans un sous-onglet.' : ''}`, 'Factures où il apparaît');
@@ -842,17 +833,19 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
           })))),
         total ? h('p', { class: 'aide', dataset: { role: 'total-quantites' } }, `${nombreFr(total.total, 3)}${total.unite ? ` ${total.unite}` : ''} en tout.`) : null] });
     }
+    const decision = blocDecision([m]);
     const fiche = creerFiche({
       lignes: [],
       disposition: {
         ecran: ECRAN_ARTICLE_LU, groupes: [],
         entete: () => h('header', { class: 'ff-tete' }, avatar(`${m.lettre} ${m.designation}`),
-          h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, pastilleLettre(m.lettre, m.rang), ' ', m.designation), h('p', { class: 'aide' }, `Article fournisseur sur les factures de ${m.fournisseurAffiche ?? m.fournisseur}`)), // l'en-tête garde la VRAIE désignation (nom court en dessous, dans la fiche)
+          h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, pastilleLettre(m.lettre, m.rang), ' ', m.designation), h('p', { class: 'aide' }, `Article fournisseur sur les factures de ${m.fournisseurAffiche ?? m.fournisseur}`), identite), // l'en-tête garde la VRAIE désignation ; l'identité et le crayon du nom court juste dessous
           h('div', { class: 'ff-actions' })),
-        bandeau: seul ? blocRefus(m) : null, gauche: [resume.element], droite: [blocCourbe.element, zonePremierDernier],
+        // Même ordre que la fiche de l'article interne : [Décision à gauche | Évolution à droite], les factures, puis « Repères » (SIMPLIF-FICHE).
+        bandeau: seul ? blocRefus(m) : null, gauche: decision ? [decision] : [blocCourbe.element], droite: decision ? [blocCourbe.element] : [],
       },
     });
-    fiche.element.append(...[blocDecision([m]), factures.element].filter(Boolean)); // pleine largeur, SOUS les deux colonnes
+    fiche.element.append(factures.element, reperes.element); // pleine largeur, SOUS les deux colonnes
     remplir(corps, fiche.element);
     if (lu.lignes === null) courbe.erreur(); else if (!melange) courbe.dessiner(chiffres.series, []);
     if (seul) nommer(modele.nom);

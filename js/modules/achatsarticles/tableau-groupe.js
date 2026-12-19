@@ -9,7 +9,7 @@ import { h, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { varCouleur } from '../achatscommun/courbe-groupe.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { periodeAchats } from '../achatscommun/periode.js';
-import { avecUnite, prixAvecUnite } from '../achatscommun/prix-unite.js';
+import { prixAvecUnite } from '../achatscommun/prix-unite.js';
 import { TEXTE_BADGE_MOINS_CHER } from './association.js';
 import { BULLES_FICHE_ARTICLE as BULLES } from './fiche-article-logique.js';
 import { BULLE_CONTENU_INCONNU, contenuAffiche, libellePrixAu } from './contenu.js';
@@ -94,26 +94,10 @@ export function enTeteComparaison({ avant = [], apres = [], deux = null, contenu
 }
 export { libellePrixAu };
 
-/** Les lignes d'une liste dans l'ordre de la fiche : le moins cher en premier, puis par prix croissant ; sans prix, à la fin (l'ordre des lettres reste celui de la dépense). */
-export const ordreComparaison = (membres) => [...membres].sort((a, b) => (b.moinsCher ? 1 : 0) - (a.moinsCher ? 1 : 0) || (a.prix ?? Infinity) - (b.prix ?? Infinity) || a.rang - b.rang);
+/** Les lignes d'une liste dans l'ordre de la fiche : A, B, C (le rang = l'ordre de la dépense, SIMPLIF-FICHE 19/12/2026). Le moins cher n'est plus mis en tête : son étiquette « Le moins cher » le signale. */
+export const ordreComparaison = (membres) => [...membres].sort((a, b) => a.rang - b.rang);
 
 /** Le tableau : `corps` (les lignes) dans un tableau « fa-table » ; `donnees` : attributs data en plus. */
 export function tableauComparaison({ corps, entete, role = 'tableau-comparaison', classe = '', etiquette = null }) {
   return h('div', { class: 'zone-tableau' }, h('table', { class: `tableau fa-table ${classe}`.trim(), ...(etiquette ? { 'aria-label': etiquette } : {}), dataset: { role } }, entete, corps));
-}
-
-const pctSigne = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${pctFr(Math.abs(v))}`;
-/**
- * La ligne « Premier → dernier prix » (toujours visible, HORS du bloc repliable de la courbe) : une puce par lettre, « A 10,00 € → 11,00 € (+10,0 %) » ; la variation absente : « – ⓘ » (une seule date d'achat).
- * `items` : premierDernier() ; vide : « – ⓘ » (aucun achat sur la période). `nonLu` : les prix n'ont pas pu être lus. Mêmes bulles que les anciennes cartes (BULLES_CHIFFRES).
- */
-export function lignePremierDernier(items, { nonLu = false, lecture = false } = {}) {
-  const BULLE_NON_LU = 'Pas disponible pour l’instant : les prix n’ont pas pu être lus.';
-  const base = { class: 'aide fa-premier-dernier', dataset: { role: 'premier-dernier' } };
-  const titre = h('b', {}, 'Premier → dernier prix : ');
-  if (lecture) return h('p', base, titre, '…');
-  if (nonLu) return h('p', base, titre, valeurManquante(BULLE_NON_LU, 'Premier et dernier prix'));
-  if (!items || items.length === 0) return h('p', base, titre, valeurManquante('Aucun achat de cet article sur la période.', 'Premier et dernier prix'));
-  return h('p', base, titre, ...items.flatMap((i, n) => [n > 0 ? ' · ' : '', h('span', { dataset: { role: 'premier-dernier-lettre', lettre: i.lettre } }, pastilleLettre(i.lettre, i.rang), ' ', avecUnite(`${eurosPrix(i.premier)} → ${eurosPrix(i.dernier)}`, i.unite, { libelle: 'Premier et dernier prix' }), ' ',
-    ...(i.pct === null ? ['(variation : ', valeurManquante('Variation non calculable : une seule date d’achat.', 'Variation'), ')'] : [`(${pctSigne(i.pct)})`]))]));
 }

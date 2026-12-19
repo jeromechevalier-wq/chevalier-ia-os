@@ -90,6 +90,25 @@ test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des ach
   await capture(page, 'PH3-fiche-achats-1280');
 });
 
+test('PH3b SIMPLIF-FICHE : le tableau en haut, « Décision sur le prix » à gauche et « Évolution des prix » à droite, puis Détail des achats, Repères et Notes tout en bas ; « Voir dans Prix et hausses » en pied de la décision', async ({ page }) => {
+  await demarrer(page, { modes: { tables: tables() } });
+  await page.locator(ROND).locator('td').nth(1).click();
+  const f = fiche(page);
+  await expect(f.locator('[data-role="decision-prix"]')).toBeVisible();
+  await expect(f.locator('[data-role="bloc-courbe"]')).toBeVisible();
+  const boite = (sel) => f.locator(sel).first().boundingBox();
+  const [cmp, dec, cou, ach, rep, notes] = await Promise.all(['[data-role="bloc-comparaison"]', '[data-role="bloc-decision"]', '[data-role="bloc-courbe"]', '[data-role="bloc-achats"]', '[data-role="bloc-reperes"]', '[data-role="notes-article"]'].map(boite));
+  expect(dec.x).toBeLessThan(cou.x); // la décision à gauche, l'évolution des prix à droite
+  expect(Math.abs(dec.y - cou.y)).toBeLessThan(4); // côte à côte, en haut des deux colonnes
+  expect(cmp.y + cmp.height).toBeLessThanOrEqual(dec.y + 1); // le tableau est au-dessus des deux colonnes
+  expect(ach.y).toBeGreaterThanOrEqual(Math.max(dec.y + dec.height, cou.y + cou.height) - 1); // le détail des achats sous les colonnes
+  expect(rep.y).toBeGreaterThanOrEqual(ach.y + ach.height - 1); // puis les Repères
+  expect(notes.y).toBeGreaterThanOrEqual(rep.y + rep.height - 1); // les Notes tout en bas
+  await expect(f.locator('[data-role="bloc-decision"] [data-action="voir-prix-hausses"]')).toHaveText('Voir dans Prix et hausses →');
+  await expect(f.locator('[data-role="fiche-bloc-resume"]')).toHaveCount(0);
+  await page.screenshot({ path: `${DOSSIER}PH3b-fiche-finale-1280.png`, animations: 'disabled', fullPage: true });
+});
+
 const creation = () => {
   const negociation = ligneNeg({ article_fournisseur_id: 'art-rond', designation: 'Rond HA 10 barre 6 m', fournisseur_id: 'f-a', fournisseur: 'Aciers Fictifs', depuis: jour(0), jours_depuis: 0 });
   return { negociation, discussion: { ...discussionDe(negociation), etat: 'a_negocier', contacte_le: null, contacte_par: null } };

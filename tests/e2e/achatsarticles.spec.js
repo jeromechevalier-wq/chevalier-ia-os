@@ -1899,11 +1899,10 @@ test('1 2 3 4 5 6 groupe de 3 : « Groupe : <article interne> », une couleur et
   await expect(carteFenetre(page, 'a1')).not.toContainText('Le moins cher');
   await expect(fenetre(page)).toContainText('Écart entre le moins cher et le plus cher : 2,50 € par unité, soit 25,0 %');
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
-  // Q3 : la courbe est celle de la fiche d'un article, en euros à l'unité (premier → dernier prix de chaque lettre dans sa note).
-  await expect(fenetre(page).locator('[data-role="premier-dernier-lettre"][data-lettre="B"]')).toContainText(/9,00\s€\s→\s10,00\s€/);
+  // Q3 : la courbe est celle de la fiche d'un article, en euros à l'unité. SIMPLIF-FICHE (19/12/2026) : la ligne « Premier → dernier prix » est supprimée.
   await expect(fenetre(page).locator('[data-role="courbe-prix"] .bloc-repliable-titre')).toHaveText('Évolution des prix'); // UN seul titre : celui du bloc (la zone n'en a plus)
   await expect(courbeFenetre(page)).not.toContainText('Courbe des prix (en €)');
-  await expect(fenetre(page).locator('[data-role="premier-dernier"]')).toContainText('Premier → dernier prix');
+  await expect(fenetre(page).locator('[data-role="premier-dernier"]')).toHaveCount(0);
   await page.waitForTimeout(700); // laisse finir l'animation de la courbe (300 ms) : les points de départ sont dessinés après la ligne
   await capturer(page, info, 'D16-1-groupe-3-articles');
 });
@@ -1931,8 +1930,6 @@ test('9 décocher un article : sa courbe disparaît tout de suite et le 100 est 
   await courbePrete(page);
   await carteFenetre(page, 'a2').locator('[data-role="assoc-coche"]').uncheck();
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,C');
-  await expect(fenetre(page).locator('[data-role="premier-dernier-lettre"][data-lettre="A"]')).toContainText(/10,00\s€/);
-  await expect(fenetre(page).locator('[data-role="premier-dernier-lettre"][data-lettre="B"]')).toHaveCount(0);
   await expect(carteFenetre(page, 'a2')).toHaveAttribute('data-effet', 'libre');
   await expect(fenetre(page).locator('[data-role="phrase-enregistrer"]')).toHaveText('En enregistrant : 1 article redeviendra à rapprocher (B).');
   expect(await appels(page)).toEqual([]);
@@ -1942,19 +1939,13 @@ test('9 décocher un article : sa courbe disparaît tout de suite et le 100 est 
   await expect(courbeFenetre(page).locator('.cg-courbe-corps')).toHaveAttribute('data-courbes', 'A,B,C');
 });
 
-test('9b (relecture Fable) décocher recalcule le moins cher et l’écart ; « Premier → dernier prix » reste visible hors du bloc de la courbe et perd la lettre décochée ; tout décoché : « Coche un article pour voir sa courbe. »', async ({ page }) => {
+test('9b (relecture Fable) décocher recalcule le moins cher et l’écart ; plus de « Premier → dernier prix » (SIMPLIF-FICHE) ; tout décoché : « Coche un article pour voir sa courbe. »', async ({ page }) => {
   await ouvrirEcran(page, { tables: DONNEES_COURBE() });
   await ouvrirGroupe(page);
   await courbePrete(page);
-  const pd = fenetre(page).locator('[data-role="premier-dernier"]');
-  await expect(pd).toBeVisible();
-  await expect(pd.locator('[data-role="premier-dernier-lettre"]')).toHaveCount(3);
-  // hors du bloc repliable de la courbe : replier la courbe ne le cache pas
-  expect(await pd.evaluate((el) => !el.closest('[data-role="courbe-prix"]'))).toBe(true);
+  await expect(fenetre(page).locator('[data-role="premier-dernier"], [data-role="zone-premier-dernier"]')).toHaveCount(0);
   const avant = await fenetre(page).locator('[data-role="cellule-ecart"] [data-role="ecart"]').allTextContents();
   await carteFenetre(page, 'a2').locator('[data-role="assoc-coche"]').uncheck();
-  await expect(pd.locator('[data-role="premier-dernier-lettre"]')).toHaveCount(2);
-  await expect(pd.locator('[data-role="premier-dernier-lettre"][data-lettre="B"]')).toHaveCount(0);
   await expect(carteFenetre(page, 'a2').locator('[data-role="cellule-ecart"]')).toContainText('–');
   expect(avant.length).toBeGreaterThan(0);
   for (const id of ['a1', 'a8']) await carteFenetre(page, id).locator('[data-role="assoc-coche"]').uncheck();
@@ -2126,7 +2117,7 @@ test('C9-4 (Q3 du 06/12/2026) la courbe est celle de la fiche d’un article : e
   await expect(bloc).toHaveAttribute('data-ouvert', '1');
   await bloc.locator('[data-action="basculer-bloc"]').click();
   await expect(bloc).toHaveAttribute('data-ouvert', '0');
-  await expect(fenetre(page).locator('[data-role="premier-dernier"]')).toBeVisible(); // la ligne « Premier → dernier prix » reste, courbe repliée
+  await expect(fenetre(page).locator('[data-role="premier-dernier"]')).toHaveCount(0); // la ligne « Premier → dernier prix » est supprimée
   await bloc.locator('[data-action="basculer-bloc"]').click();
   await expect(courbeFenetre(page)).toBeVisible();
   await page.waitForTimeout(700);

@@ -229,7 +229,6 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 
 /* Fiche d'un article interne et article lu (onglets à deux niveaux, rang 3, 05/12/2026). Mise en page de base : css/achatsfactures-appli.css (af-…, ff-…). Aucune couleur écrite en dur : les variables du thème. */
 .fa-haut { display: flex; flex-direction: column; gap: var(--esp-4); margin-bottom: var(--esp-4); }
-.fa-conclusion { margin: 0; display: flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; padding: var(--esp-3) var(--esp-4); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); color: var(--texte); }
 .fa-lettre { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--fa-couleur, var(--bordure-forte)); background: color-mix(in srgb, var(--fa-couleur, var(--texte2)) 28%, var(--panneau2)); color: var(--texte); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
 .fa-fournisseur { display: inline-flex; align-items: center; gap: var(--esp-3); flex-wrap: wrap; }
 .fa-table th, .fa-table td { padding: var(--esp-2) var(--esp-3); text-align: left; }
@@ -280,8 +279,16 @@ body:has(.avec-barre) .toasts { bottom: 7.5em; }
 .page-fiche-article .fa-etat { flex-basis: 100%; display: inline-flex; align-items: center; gap: var(--esp-3); }
 .page-fiche-article .fa-etat .ta-hausse-pastille { white-space: nowrap; }
 
-/* Article seul (07/12/2026) : « Premier → dernier prix » sous le bloc de la courbe. */
-.article-lu .ff-droite .fa-premier-dernier { margin-block: var(--esp-4) 0; }
+/* SIMPLIF-FICHE (19/12/2026) : l'identité de l'article fournisseur sous le titre (lignes serrées, l'une après l'autre) et les « Repères » (prix moyen, acheté, surcoût) sur une rangée qui passe à la ligne.
+   Aucune couleur écrite en dur : les variables du thème. */
+.af-fiche-dl.fa-identite, .af-fiche-dl.fa-reperes { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2) var(--esp-6); border: 0; border-radius: 0; overflow: visible; margin: var(--esp-2) 0 0; }
+.af-fiche-dl.fa-reperes { margin-top: 0; }
+.fa-identite .af-fiche-ligne, .fa-reperes .af-fiche-ligne { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--esp-2); min-height: 0; padding: 0; border: 0; }
+.fa-identite .af-fiche-ligne + .af-fiche-ligne, .fa-reperes .af-fiche-ligne + .af-fiche-ligne { border-top: 0; }
+.fa-identite .af-valeur, .fa-reperes .af-valeur { display: inline-flex; width: auto; min-height: 0; height: auto; padding: 0; }
+.fa-identite dt::after, .fa-reperes dt::after { content: ' :'; }
+.fa-reperes .af-fiche-ligne[data-ligne='surcout'] { flex: 1 1 100%; align-items: flex-start; }
+.fa-pied-decision { margin: var(--esp-3) 0 0; }
 /* Page à vues (07/12/2026) : « Négociations » (pastilles de statut aux couleurs de « Prix et hausses », « Sans nouvelles depuis » : rouge ET les mots « à relancer »). */
 .page-rapprochements .zone-titre-vue { display: flex; align-items: center; gap: var(--esp-3); }
 .page-rapprochements .vues-et-poids[hidden] { display: none; }
