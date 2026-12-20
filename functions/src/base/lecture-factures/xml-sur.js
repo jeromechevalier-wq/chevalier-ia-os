@@ -16,7 +16,13 @@ export function decoderXml(contenu) {
   const o = contenu instanceof Uint8Array ? contenu : new Uint8Array(contenu);
   if (o[0] === 0xff && o[1] === 0xfe) return new TextDecoder('utf-16le').decode(o.subarray(2));
   if (o[0] === 0xfe && o[1] === 0xff) return new TextDecoder('utf-16be').decode(o.subarray(2));
-  return new TextDecoder('utf-8').decode(o[0] === 0xef && o[1] === 0xbb && o[2] === 0xbf ? o.subarray(3) : o);
+  const brut = o[0] === 0xef && o[1] === 0xbb && o[2] === 0xbf ? o.subarray(3) : o;
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(brut); } catch { /* pas de l'UTF-8 valide : voir ci-dessous */ }
+  // Octets qui ne sont pas de l'UTF-8 valide (« é » écrit sur un octet) : seulement si l'en-tête du XML déclare un codage Latin-1 / Windows-1252, ils sont lus ainsi (sinon chaque accent devenait « � »).
+  // Tout autre cas reste lu comme avant (UTF-8 tolérant).
+  const declare = /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/i.exec(Buffer.from(brut.subarray(0, 200)).toString('latin1'))?.[1]?.toLowerCase() ?? '';
+  if (/^(iso-?8859-?1|latin-?1|windows-?1252|cp1252|iso-?8859-?15)$/.test(declare)) return new TextDecoder('windows-1252').decode(brut);
+  return new TextDecoder('utf-8').decode(brut);
 }
 
 const ENTITES = Object.freeze({ amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' });

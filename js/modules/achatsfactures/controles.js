@@ -696,6 +696,7 @@ function avecLecture(x, c) {
   if (a.includes('remise_a_verifier')) points.push('remise à vérifier : comparer avec le PDF');
   if (a.includes('lignes_lues_en_ttc')) points.push('montants de lignes lus en TTC, convertis en HT : à vérifier');
   if (a.includes('bl_ambigu')) points.push('numéro de BL ambigu sur certaines lignes : comparer avec le PDF');
+  if (a.includes('bl_pdf_sans_ligne')) points.push('un bon écrit sur le PDF n\'a aucune ligne rangée dessous : comparer avec le PDF');
   if (a.includes('bl_a_verifier')) points.push('numéros de BL à vérifier : comparer avec le PDF');
   if (a.includes('taux_tva_multiples')) points.push('plusieurs taux de TVA : taux des lignes non relevés');
   if (a.includes('pages_non_lues') || a.includes('pages_non_reconnues')) points.push('des pages du PDF ne sont pas lues');

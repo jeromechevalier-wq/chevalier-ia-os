@@ -28,7 +28,7 @@ test('bons et prix imprimés seulement si les lignes enregistrées sont celles d
 });
 
 test('la liste de l’écran dit les mêmes fournisseurs que les règles de lecture par code', () => {
-  const regles = REGLES_FOURNISSEURS.filter((r) => r.lire);
+  const regles = REGLES_FOURNISSEURS.filter((r) => r.lire || r.lireBonsFacturX);
   assert.deepEqual([...FOURNISSEURS_AVEC_BONS.regles], regles.map((r) => r.id));
   assert.deepEqual([...FOURNISSEURS_AVEC_BONS.mots], regles.flatMap((r) => [...r.motsNom]));
 });

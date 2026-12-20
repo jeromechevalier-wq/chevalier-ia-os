@@ -6,7 +6,7 @@ import { repererFacture } from '../functions/src/base/lecture-factures/reperes.j
 import { repererFactureAvant } from './_reperes-main-ref.js';
 import { REGLES_FOURNISSEURS, decrireReglesFournisseurs } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
 
-const regle = REGLES_FOURNISSEURS.find((r) => typeof r.rangeeDeBon === 'function');
+const regle = REGLES_FOURNISSEURS.find((r) => r.id === 'simc');
 const morceau = (t, y, x) => ({ t, x: 0, y: 0, w: 0, h: 8, cadre: { x, y, l: 0.08, h: 0.012 } });
 const rangee = (y, ...textes) => textes.map((t, i) => morceau(t, y, 0.1 + 0.2 * i));
 const bonRangee = (y, jjmm, numero, { type = 'BL', commande = 'C77', chantier = 'Lot 9', suffixe = '' } = {}) =>

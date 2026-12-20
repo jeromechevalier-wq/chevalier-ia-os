@@ -76,7 +76,7 @@ test('RD-3 les vrais fichiers : chaque fournisseur a au moins un moyen d’être
   for (const r of REGLES_FOURNISSEURS) assert.match(String(r.consigne).split('\n')[0], /^Consigne propre/, `${r.id} : la première ligne retirée est le titre de la consigne`);
   for (const f of decrireReglesFournisseurs()) {
     assert.ok(f.reconnu_par.length >= 1, f.id);
-    assert.ok(f.reconnu_par.every((p) => /^SIREN \d{3} \d{3} \d{3}$|^un en-tête|^son nom/.test(p)), f.id);
+    assert.ok(f.reconnu_par.every((p) => /^SIREN \d{3} \d{3} \d{3}$|^un en-tête|^son nom|^son numéro SIREN/.test(p)), f.id);
     assert.ok(f.consigne_ia.length >= 1, f.id);
     assert.ok(f.consigne_ia.every((l) => !l.startsWith('-') && !/^Consigne propre/.test(l)), f.id);
   }

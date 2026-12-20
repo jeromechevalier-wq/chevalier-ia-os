@@ -103,6 +103,10 @@ export function lireFacturX(contenuXml) {
     prix_unitaire_ht: nombre(nœud(l, 'SpecifiedLineTradeAgreement', 'NetPriceProductTradePrice', 'ChargeAmount')),
     tva_taux: nombre(nœud(liste(nœud(l, 'SpecifiedLineTradeSettlement', 'ApplicableTradeTax'))[0], 'RateApplicablePercent')),
     total_ht: nombre(nœud(l, 'SpecifiedLineTradeSettlement', 'SpecifiedTradeSettlementLineMonetarySummation', 'LineTotalAmount')),
+    // Texte libre de la ligne (« Description ») et référence de commande du client (« BuyerOrderReferencedDocument ») : gardés seulement quand ils existent, pour les règles propres à un fournisseur.
+    // JAMAIS « DespatchAdviceReferencedDocument » : chez certains vendeurs il répète le premier bon de livraison sur toutes les lignes.
+    ...(texte(nœud(l, 'SpecifiedTradeProduct', 'Description')) ? { description: texte(nœud(l, 'SpecifiedTradeProduct', 'Description')) } : {}),
+    ...(texte(nœud(l, 'SpecifiedLineTradeAgreement', 'BuyerOrderReferencedDocument', 'IssuerAssignedID')) ? { commande_client: texte(nœud(l, 'SpecifiedLineTradeAgreement', 'BuyerOrderReferencedDocument', 'IssuerAssignedID')) } : {}),
   }));
 
   const sansLignes = PROFILS_SANS_LIGNES.has(profil) || lignes.length === 0;
