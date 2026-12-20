@@ -41,7 +41,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
   let minuteur = null;
   let session = null; // { doc, tache, arreter, poserReperes }
   const avecReperes = Array.isArray(reperes);
-  let reperesEnAttente = avecReperes ? { liste: reperes, page: null, ouvrir: true } : null; // posés avant que le document soit prêt : appliqués dès que les pages ont leur taille
+  let reperesEnAttente = avecReperes ? { liste: reperes, page: null, ouvrir: true, pageGardee: null } : null; // posés avant que le document soit prêt : appliqués dès que les pages ont leur taille
 
   const message = (titre, detail, surReessayer) => h('div', { class: 'pdf-indispo', role: 'alert', dataset: { etat: 'pdf-indisponible' } },
     icone('triangle-alert', { taille: 28 }),
@@ -183,8 +183,8 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     let ouvrirApres = null;
     let dernieresReperes = null;
     const libelleDuRole = (r) => r.libelle ?? '';
-    function poserReperes(liste, { page = null, ouvrir = true } = {}) {
-      const cle = JSON.stringify([liste, page, ouvrir]);
+    function poserReperes(liste, { page = null, ouvrir = true, pageGardee = null } = {}) {
+      const cle = JSON.stringify([liste, page, ouvrir, pageGardee]);
       if (cle === dernieresReperes) return;   // la même liste : rien à redessiner ni à rouvrir
       dernieresReperes = cle;
       for (const k of calques) k.replaceChildren();
@@ -194,7 +194,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
         if (!calque) continue;
         calque.append(h('div', { class: 'pdf-repere', role: 'img', 'aria-label': libelleDuRole(r), dataset: { role: 'repere', roleRepere: r.role ?? '' }, style: `left:${pct(r.x)};top:${pct(r.y)};width:${pct(r.l)};height:${pct(r.h)}` }));
       }
-      const cible = ouvrir === false ? null : liste[0]?.page ?? page;
+      const cible = ouvrir === false ? null : pageGardee ?? liste[0]?.page ?? page;
       if (cible && cible >= 1 && cible <= doc.numPages) { ouvrirApres = cible; if (rendus.length >= canvas.length) allerPageApresMiseEnPage(cible); }
     }
     function allerPageApresMiseEnPage(n) { ouvrirApres = null; requestAnimationFrame(() => { if (a) allerPage(n); }); }
@@ -233,7 +233,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     obs?.observe(colonne);
     requestAnimationFrame(mesurer);
     majOutils();
-    const appliquer = () => { if (reperesEnAttente) { const e = reperesEnAttente; reperesEnAttente = null; poserReperes(e.liste, { page: e.page, ouvrir: e.ouvrir }); } };
+    const appliquer = () => { if (reperesEnAttente) { const e = reperesEnAttente; reperesEnAttente = null; poserReperes(e.liste, { page: e.page, ouvrir: e.ouvrir, pageGardee: e.pageGardee }); } };
 
     // La molette ne piège jamais le défilement : au bout (ou tout en haut) du PDF, elle fait défiler la page.
     colonne.addEventListener('wheel', (e) => {
@@ -306,7 +306,12 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     /** PR 12 : remplace les cadres (sans recharger le PDF). Sans l'option `reperes`, ne fait rien. Posés avant la fin du chargement, ils sont appliqués dès que le document est prêt. */
     poserReperes(liste, options = {}) {
       if (!avecReperes) return;
-      if (session) session.poserReperes(liste, options); else reperesEnAttente = { liste, page: options.page ?? null, ouvrir: options.ouvrir !== false };
+      if (session) { session.poserReperes(liste, options); return; }
+      // Document pas encore prêt. Une pose « sans changer de page » ne fait pas oublier la page qu'une pose en attente devait ouvrir (l'ouverture d'une facture sur la page de son numéro).
+      const ouvrir = options.ouvrir !== false;
+      const e = reperesEnAttente;
+      const pageGardee = !ouvrir && e?.ouvrir ? e.pageGardee ?? e.liste[0]?.page ?? e.page ?? null : null;
+      reperesEnAttente = { liste, page: options.page ?? null, ouvrir: ouvrir || pageGardee !== null, pageGardee };
     },
   };
 }

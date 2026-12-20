@@ -67,6 +67,24 @@ describe('N1 le numéro est cherché dans le segment prouvé de la facture, écr
     assert.equal(numeros(repererFacture({ pages, lignes, numero: 'FA-133-009', extraction: { numero: 'FA-133-001' } })).length, 0, 'le numéro de l\'appelant passe d\'abord (inchangé)');
     assert.equal(numeros(repererFacture({ pages, lignes })).length, 0, 'sans numéro : aucun cadre');
   });
+  test('N1 un numéro de 1 à 4 chiffres seulement n\'est entouré que près de « facture », « avoir » ou « n° » : jamais une quantité, une année ou un code qui lui ressemble', () => {
+    const lignes = [LIGNES[0]];
+    const corps = [rangee(0.3, 'REF-A1', 'Tube cuivre 16 mm', '600,00'), rangee(0.6, 'Net à payer', '720,00')];
+    const poses = (entete, numero, plus = []) => numeros(repererFacture({ pages: [[rangee(0.05, entete), ...plus, ...corps]], lignes, numero }));
+    // sans mot proche : aucun cadre, que le numéro ait 3 ou 4 chiffres
+    for (const numero of ['1234', '123', '0042']) assert.deepEqual(poses(`Document ${numero} du 05/11/2032`, numero), [], `sans mot proche : ${numero}`);
+    assert.deepEqual(poses('Document du 05/11/2032', '1234', [rangee(0.2, 'Quantité', '1234')]), [], 'une quantité qui ressemble au numéro');
+    // avec le mot : un cadre, sur la rangée de l'en-tête
+    for (const entete of ['Facture n° 1234 du 05/11/2032', 'Avoir 1234 du 05/11/2032', 'N° 1234']) {
+      const [c] = poses(entete, '1234', [rangee(0.2, 'Quantité', '1234')]);
+      assert.ok(c && proche(c.y, 0.05), entete);
+    }
+    // le mot sur la rangée du dessus (« FACTURE » en titre, le numéro seul dessous)
+    assert.equal(numeros(repererFacture({ pages: [[rangee(0.04, 'FACTURE'), rangee(0.06, '1234'), ...corps]], lignes, numero: '1234' })).length, 1, 'titre au-dessus');
+    // la règle ne vaut que pour les numéros courts tout en chiffres : cinq chiffres, ou des lettres, sont entourés comme avant
+    assert.equal(poses('Document 12345 du 05/11/2032', '12345').length, poses('Document FA-12 du 05/11/2032', 'FA-12').length, 'cinq chiffres : comme un numéro à lettres');
+    assert.equal(poses('Document FA-12 du 05/11/2032', 'FA-12').length, 1, 'un numéro court à lettres reste entouré sans mot proche');
+  });
   test('N1 un numéro contenu dans un plus long n\'est jamais entouré', () => {
     const lignes = [LIGNES[0]];
     const corps = [rangee(0.3, 'REF-A1', 'Tube cuivre 16 mm', '600,00'), rangee(0.6, 'Net à payer', '720,00')];
@@ -351,7 +369,7 @@ describe('N7 le cadre du numéro est affiché TOUJOURS, en plus de ceux de la li
     assert.equal(statutReperes(cadresDeLigne(INDEX, 'l3'), {}), 'introuvable');
     const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
     assert.match(examiner, /const statut = statutReperes\(cadresChoisis\(\), d\?\.f\?\.extraction\);/, 'la phrase sous le tableau se décide sur les cadres du CHOIX seulement');
-    assert.match(examiner, /cadresAPoser\(d\?\.reperes, cadresChoisis\(\), Boolean\(repereChoisi\)\)/);
+    assert.match(examiner, /cadresAPoser\(d\?\.reperes, cadresChoisis\(\), Boolean\(repereChoisi\), factureId !== null && numeroOuvertPour !== factureId\)/);
   });
 });
 
@@ -368,8 +386,26 @@ describe('N8 la page ouverte', () => {
     const r = cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l3'), true);
     assert.deepEqual([r.ouvrir, r.liste.map((c) => c.role).join()], [false, 'facture']);
     const lecteur = readFileSync(new URL('js/modules/achatscommun/pdf-lecteur.js', racine), 'utf8');
-    assert.match(lecteur, /const cible = ouvrir === false \? null : liste\[0\]\?\.page \?\? page;/, 'le lecteur ne change pas de page quand on le lui demande');
-    assert.match(lecteur, /function poserReperes\(liste, \{ page = null, ouvrir = true \} = \{\}\)/, 'par défaut rien ne change pour les autres écrans');
+    assert.match(lecteur, /const cible = ouvrir === false \? null : pageGardee \?\? liste\[0\]\?\.page \?\? page;/, 'le lecteur ne change pas de page quand on le lui demande');
+    assert.match(lecteur, /function poserReperes\(liste, \{ page = null, ouvrir = true, pageGardee = null \} = \{\}\)/, 'par défaut rien ne change pour les autres écrans');
+  });
+  test('N8 l\'ouverture sur la page du numéro vaut au PREMIER affichage de la facture seulement : une ligne désélectionnée ne fait plus bouger le lecteur', () => {
+    // premier affichage, rien de choisi : on ouvre la page du numéro
+    assert.deepEqual([cadresAPoser(INDEX, [], false, true).ouvrir, cadresAPoser(INDEX, [], false).ouvrir], [true, true]);
+    // ensuite (la ligne choisie n'existe plus, la page est redessinée) : le cadre du numéro reste, le lecteur ne bouge pas
+    const apres = cadresAPoser(INDEX, [], false, false);
+    assert.deepEqual([apres.ouvrir, apres.liste.map((c) => c.role).join()], [false, 'facture']);
+    // une ligne ou un bon choisi va toujours à SA page, premier affichage ou non
+    assert.equal(cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l2'), true, false).ouvrir, true);
+    assert.equal(cadresAPoser(INDEX, cadresDeBon(INDEX, 'l1'), true, false).ouvrir, true);
+    assert.equal(cadresAPoser(INDEX, cadresDeLigne(INDEX, 'l3'), true, false).ouvrir, false);
+    // l'écran : « premier affichage » se décide par facture (une autre facture rouvre sur SA page), et il est noté dès que la facture est affichée
+    const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
+    assert.match(examiner, /let numeroOuvertPour = null;/);
+    assert.match(examiner, /if \(factureId !== null\) numeroOuvertPour = factureId;/);
+    // le lecteur : une pose « sans changer de page » arrivée avant la fin du chargement ne fait pas oublier la page que la première pose devait ouvrir
+    const lecteur = readFileSync(new URL('js/modules/achatscommun/pdf-lecteur.js', racine), 'utf8');
+    assert.match(lecteur, /const pageGardee = !ouvrir && e\?\.ouvrir \? e\.pageGardee \?\? e\.liste\[0\]\?\.page \?\? e\.page \?\? null : null;/);
   });
 });
 

@@ -269,6 +269,7 @@ function perimetreDeO(rs, numero) {
 const RE_PRES_DU_NUMERO = /(?:^| )(?:facture|avoir|n|no|numero)(?: |$)/;
 const RE_TITRE_AU_DESSUS = /(?:^| )(?:facture|avoir)(?: |$)/;
 const RE_N_COLLE = /^n(?:[°º˚]|o(?=\d))\.?:?/i;   // « N°FA123 », « No123 » : le « n° » collé au numéro ne fait pas partie du numéro
+const RE_NUMERO_COURT = /^\d{1,4}$/;                // un numéro de 1 à 4 chiffres seulement : jamais entouré sans un mot « facture / avoir / n° » à côté
 const SUITE_MAX = 6;                               // un numéro écrit en morceaux (« FA 2032 001 ») : six mots au plus
 /** Les mots d'une rangée, chacun avec son morceau et sa place dans le morceau (pour un cadre serré). */
 function motsDeRangee(r) {
@@ -344,10 +345,12 @@ function cadreDuNumero(rs, numero) {
     const pres = RE_PRES_DU_NUMERO.test(rs[i].n) || (i > 0 && rs[i - 1].page === rs[i].page && RE_TITRE_AU_DESSUS.test(rs[i - 1].n));
     for (const cadre of occurrencesDuNumero(rs[i], voulu)) trouves.push({ cadre, pres });
   }
-  if (!trouves.length) return null;
-  if (!zone && new Set(trouves.map((t) => t.cadre.page)).size !== 1) return null;
-  const page = Math.min(...trouves.map((t) => t.cadre.page));
-  const ici = trouves.filter((t) => t.cadre.page === page);
+  // Un numéro court, tout en chiffres (1 à 4 chiffres : « 1234 ») est aussi une quantité, un code postal tronqué, une année : seule une occurrence écrite près de « facture », « avoir » ou « n° » compte.
+  const gardes = RE_NUMERO_COURT.test(voulu) ? trouves.filter((t) => t.pres) : trouves;
+  if (!gardes.length) return null;
+  if (!zone && new Set(gardes.map((t) => t.cadre.page)).size !== 1) return null;
+  const page = Math.min(...gardes.map((t) => t.cadre.page));
+  const ici = gardes.filter((t) => t.cadre.page === page);
   const choix = ici.some((t) => t.pres) ? ici.filter((t) => t.pres) : ici;
   choix.sort((a, b) => a.cadre.y - b.cadre.y || a.cadre.x - b.cadre.x);
   return choix[0].cadre;

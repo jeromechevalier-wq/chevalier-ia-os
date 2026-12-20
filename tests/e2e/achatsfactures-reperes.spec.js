@@ -347,3 +347,32 @@ test('N8 un relevé de DEUX factures dans le même PDF : chaque facture s\'ouvre
   await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
   await photoNumero(page, '3b-releve-facture-2-page-2');
 });
+
+test('N8 l\'ouverture sur la page du numéro vaut au premier affichage de la facture seulement : ensuite le lecteur reste où la personne l\'a laissé ; une autre facture rouvre sur SA page', async ({ page }) => {
+  const releve = { id: 'r2', numero: 'FA-FICTIVE-2',
+    lignes: [{ id: 'm1', position: 1, reference_fournisseur: 'REF-9', designation: 'Article fictif 9', quantite: 1, unite: 'u', prix_unitaire_ht: 100, remise_pct: 0, montant_ht: 100, taux_tva: 20 }],
+    reperes: [{ ligne_id: 'm1', nature: 'facture', page: 1, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' }] };
+  await ouvrir(page, { reperes: [...REPERES, NUMERO_P2], releve });
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');   // premier affichage : la page du numéro
+  // La personne revient page 1 : une ligne sans cadre choisie ensuite ne la ramène pas au numéro, le cadre du numéro reste posé.
+  await page.locator('[data-action="page-precedente"]').first().click();
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  await rangee(page, 3).click();
+  await expect(phrase(page)).toHaveAttribute('data-statut', 'introuvable');
+  await page.waitForTimeout(400);
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  await expect(cadres(page)).toHaveCount(1);
+  // Une ligne choisie va à sa page (page 1), puis un bon (page 2) : inchangé.
+  await page.locator('[data-bloc="lignes"] tr[data-role="bon"]').first().click();
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
+  await rangee(page, 1).click();
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  // Une AUTRE facture du même fichier : premier affichage, elle s'ouvre sur la page de SON numéro (page 1) ; le retour à la première rouvre sur la sienne (page 2).
+  await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/r2'; });
+  await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).toContainText('Article fictif 9');
+  await expect(cadres(page)).toHaveCount(1);
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/a1'; });
+  await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).not.toContainText('Article fictif 9');
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
+});

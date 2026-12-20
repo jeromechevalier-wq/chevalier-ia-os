@@ -1,10 +1,11 @@
 -- 133 : le cadre du NUMÉRO DE LA FACTURE (migration 133 : la nature « facture » dans la liste fermée des repères). Données INVENTÉES seulement (« Fournisseur 1 », références et montants inventés).
 --   133.1  la liste a quatre valeurs, les trois d'avant gardées ; droits d'exécution comme en 127 ; la contrainte de 127 est validée ; rien d'autre n'a changé (table, règle, fonction d'écriture) ;
 --   133.2  SOUS robot_lecture (voie robot:lecture) : le cadre « facture » est rangé avec les autres, rattaché à la première ligne lue ; identique : ignoré ; différent : l'ancien archivé (un seul actif par facture) ;
---   133.3  SOUS porte (voie écran, le rattrapage d'une facture) : une facture DÉJÀ repérée reçoit le seul cadre qui manque, sans toucher aux autres ; les comptages « sans le numéro » des passages ;
+--   133.3  une facture DÉJÀ repérée par la LECTURE (robot_lecture) est rattrapée SOUS porte (voie écran) : elle reçoit le seul cadre qui manque, sans toucher aux autres (1 noté, 0 archivé) ; les
+--          comptages « sans le numéro » des passages ; un cadre qui DIFFÈRE : l'appel réussit, l'ancien (rangé par l'autre voie) est archivé (migration 134) ;
 --   133.4  n8n (robot_reflets) et la porte par une autre voie restent refusés ;
 --   133.5  base SANS 133 (127 rejouée seule) : aucun repère retiré ; la nature « facture » fait refuser TOUT l'appel (les autres cadres avec) : d'où la question que le serveur pose avant d'écrire ;
---   133.6  127 puis 133 rejouées (et 133 deux fois) : la liste, les droits, la contrainte validée, les repères : tout est revenu, rien n'est perdu.
+--   133.6  127 puis 133 et 134 rejouées (133 deux fois) : la liste, les droits, la contrainte validée, les repères : tout est revenu, rien n'est perdu.
 \ir aides.inc
 
 -- ------------------------------------------------------------------ Mise en place : deux factures dans espace-a (a1, a2), trois lignes lues chacune
@@ -82,7 +83,20 @@ select pg_temp.doit_echouer($q$insert into public.factures_reperes (facture_id, 
 select pg_temp.doit_echouer($q$select public.factures_noter_reperes((select f1 from essai_133), jsonb_build_array(jsonb_build_object('nature', 'numero', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.1, 'largeur', 0.1, 'hauteur', 0.1)))$q$, 'reperes_invalides');
 reset role;
 
--- 133.3 : SOUS porte, voie écran (le rattrapage d'UNE facture) : la facture a2 est DÉJÀ repérée (deux lignes, un bon) ; le rattrapage ajoute le seul cadre qui manque
+-- 133.3 : la facture a2 est DÉJÀ repérée par la LECTURE (robot_lecture : deux lignes, un bon) ; le rattrapage d'UNE facture, SOUS porte (voie écran), ajoute le seul cadre qui manque
+select pg_temp.entrer('espace-a', 'robot:lecture');
+select set_config('app.par_ou', 'robot:lecture', false);
+set role robot_lecture;
+do $$
+declare v_j jsonb;
+begin
+  v_j := public.factures_noter_reperes((select f2 from essai_133), jsonb_build_array(
+    jsonb_build_object('nature', 'ligne', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.30, 'largeur', 0.8, 'hauteur', 0.02),
+    jsonb_build_object('nature', 'ligne', 'position', 2, 'page', 1, 'x', 0.1, 'y', 0.33, 'largeur', 0.8, 'hauteur', 0.02),
+    jsonb_build_object('nature', 'bl', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.25, 'largeur', 0.4, 'hauteur', 0.02)));
+  perform pg_temp.egal((v_j ->> 'notes')::int, 3, '133.3 : la facture est repérée par la lecture, comme avant (trois cadres)');
+end $$;
+reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 select set_config('app.par_ou', 'ecran', false);
 set role porte;
@@ -91,11 +105,6 @@ declare v record; v_j jsonb; v_avant uuid[];
 begin
   select * into v from essai_133;
   perform pg_temp.egal((select 'facture' = any (public.liste_factures_natures_reperes())), true, '133.3 : sous la porte, la base dit qu''elle connaît la nature « facture »');
-  v_j := public.factures_noter_reperes(v.f2, jsonb_build_array(
-    jsonb_build_object('nature', 'ligne', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.30, 'largeur', 0.8, 'hauteur', 0.02),
-    jsonb_build_object('nature', 'ligne', 'position', 2, 'page', 1, 'x', 0.1, 'y', 0.33, 'largeur', 0.8, 'hauteur', 0.02),
-    jsonb_build_object('nature', 'bl', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.25, 'largeur', 0.4, 'hauteur', 0.02)));
-  perform pg_temp.egal((v_j ->> 'notes')::int, 3, '133.3 : la facture est repérée comme avant (trois cadres)');
   select array_agg(id order by id) into v_avant from public.factures_reperes where facture_id = v.f2 and archive_le is null;
   -- le rattrapage d'aujourd'hui : les MÊMES cadres, plus celui du numéro
   v_j := public.factures_noter_reperes(v.f2, jsonb_build_array(
@@ -110,6 +119,16 @@ begin
   -- les comptages des passages (functions/src/base/factures-reperes-lot.js, SQL.actifs) : le cadre du numéro ne fait pas une facture « trouvée »
   perform pg_temp.egal((select count(*)::int from public.factures_reperes where facture_id = v.f2 and archive_le is null and nature <> 'facture'), 3, '133.3 : trois repères comptés, sans le numéro');
   perform pg_temp.egal((select count(*)::int from public.factures_reperes where facture_id = v.f2 and archive_le is null), 4, '133.3 : quatre repères actifs en tout');
+  perform pg_temp.egal((select count(*)::int from public.factures_reperes where facture_id = v.f2 and archive_le is null and par_ou = 'robot:lecture'), 3, '133.3 : les trois cadres de la lecture gardent leur voie');
+  -- un cadre DIFFÈRE (la ligne 2 a bougé) : l'appel réussit, l'ancien cadre, rangé par la LECTURE, est archivé par l'écran (134) ; les autres ne bougent pas
+  v_j := public.factures_noter_reperes(v.f2, jsonb_build_array(
+    jsonb_build_object('nature', 'ligne', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.30, 'largeur', 0.8, 'hauteur', 0.02),
+    jsonb_build_object('nature', 'ligne', 'position', 2, 'page', 1, 'x', 0.1, 'y', 0.34, 'largeur', 0.8, 'hauteur', 0.02),
+    jsonb_build_object('nature', 'bl', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.25, 'largeur', 0.4, 'hauteur', 0.02),
+    jsonb_build_object('nature', 'facture', 'position', 1, 'page', 1, 'x', 0.6, 'y', 0.05, 'largeur', 0.2, 'hauteur', 0.02)));
+  perform pg_temp.egal((v_j ->> 'notes') || '|' || (v_j ->> 'archives'), '1|1', '133.3 : un cadre diffère : l''appel réussit, l''ancien (rangé par la lecture) est archivé par l''écran');
+  perform pg_temp.egal((select count(*)::int from public.factures_reperes where facture_id = v.f2 and archive_le is null), 4, '133.3 : toujours quatre repères actifs');
+  perform pg_temp.egal((select y::text from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = v.f2 and r.nature = 'ligne' and l."position" = 2 and r.archive_le is null), '0.340000', '133.3 : le cadre actif de la ligne 2 est le nouveau');
 end $$;
 reset role;
 
@@ -156,9 +175,10 @@ end $$;
 reset role;
 select set_config('app.par_ou', '', false);
 
--- 133.6 : 133 rejouée après 127 (deux fois) : tout est revenu
+-- 133.6 : 133 (deux fois) et 134 rejouées après 127 : tout est revenu
 \ir ../migrations/133_reperes_numero_facture.sql
 \ir ../migrations/133_reperes_numero_facture.sql
+\ir ../migrations/134_reperes_archivage_autre_voie.sql
 select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
 do $$
 begin
@@ -169,7 +189,6 @@ begin
   perform pg_temp.egal((select numeros from avant_rejeu_133)::int, (select count(*)::int from public.factures_reperes where archive_le is null and nature = 'facture'), '133.6 : les cadres de numéro d''avant le rejeu sont toujours là');
   perform pg_temp.egal((select count(*)::int from public.factures_reperes where archive_le is null), (select actifs from avant_rejeu_133)::int + 1, '133.6 : rien de perdu (les repères d''avant, plus celui rangé sans 133)');
 end $$;
--- (par la même voie que celle qui a rangé le cadre d'avant : le déclencheur de 127 refuse l'archivage par une autre voie que celle de l'écriture ; limite d'avant, hors de cette migration)
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 select set_config('app.par_ou', 'ecran', false);
 set role porte;

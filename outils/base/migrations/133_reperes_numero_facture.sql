@@ -1,7 +1,7 @@
 -- 133 : le cadre du NUMÉRO DE LA FACTURE (20/12/2026 ; décision du propriétaire : « toujours, quelle que soit l'étape, on surligne le numéro de la facture »).
 -- PAS ENCORE INSTALLÉE. Installation SEULE, par son fichier, avec l'accord du propriétaire : sauvegarde avant, répétition à blanc, une transaction, comptages avant / après identiques,
 -- dans chaque espace qui a le module Achats. Prérequis : 127 (la table `factures_reperes` et sa liste fermée). Elle ne dépend d'aucune autre migration.
--- ORDRE : 133 AVANT la mise en ligne des fonctions. Le code marche pourtant SANS elle : avant d'écrire, il demande à la base si la nature « facture » est dans la liste ; absente = les cadres
+-- ORDRE : 133 (et 134, installée avec elle) AVANT la mise en ligne des fonctions. Le code marche pourtant SANS elle : avant d'écrire, il demande à la base si la nature « facture » est dans la liste ; absente = les cadres
 -- habituels seulement (lignes, bons, chantiers), aucune erreur. Sans 133, aucun numéro de facture n'est entouré.
 -- Absent chez les clients de la plateforme (pas de base de données) : même ligne de .github/A-FAIRE.md que 127.
 --
@@ -13,7 +13,7 @@
 -- Le cadre « facture » est rattaché à la PREMIÈRE ligne lue active de la facture (comme « bl » et « chantier » le sont à la première ligne du bon) : la table ne change pas (un seul cadre actif
 -- par ligne lue et par nature, donc un seul par facture). Le mode d'emploi ne liste pas les natures (elles vivent dans cette fonction) : rien à y changer.
 -- PIÈGE DU REJEU : 127 rejouée SEULE remet la liste à trois valeurs. Aucun repère n'est jamais retiré (la contrainte reposée par 127 ne vaut alors que pour les nouvelles lignes), mais le cadre du
--- numéro n'est plus accepté tant que 133 n'est pas rejouée : APRÈS TOUT REJEU DE 127, REJOUER 133 (règle générale : tout rejeu va jusqu'à la DERNIÈRE migration).
+-- numéro n'est plus accepté tant que 133 n'est pas rejouée : APRÈS TOUT REJEU DE 127, REJOUER 133 ET 134 (134 refait la garde de 127 ; règle générale : tout rejeu va jusqu'à la DERNIÈRE migration).
 -- REJEU : rejouable autant de fois qu'on veut (create or replace, droits recalculés, validation seulement si elle manque).
 -- Retour arrière : rejouer 127 seule (la liste revient à trois valeurs ; les cadres « facture » déjà rangés restent, sans effet pour un code qui ne les lit pas).
 -- Prouvée par le test 133_reperes_numero_facture.sql.

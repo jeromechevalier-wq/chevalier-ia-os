@@ -85,9 +85,10 @@ export const cadreDuNumero = (index) => { const r = index?.get(ENTREE_NUMERO)?.f
  * Ce que le lecteur reçoit : les cadres du choix (ligne ou bon), puis TOUJOURS celui du numéro de la facture. `ouvrir` : la page à ouvrir est celle du premier cadre (le choix d'abord ;
  * sans choix, la page du numéro : la visionneuse s'ouvre sur la page de la facture affichée) ; une ligne ou un bon choisi SANS cadre ne déplace pas le lecteur (comme avant).
  */
-export function cadresAPoser(index, cadresDuChoix, aUnChoix) {
+export function cadresAPoser(index, cadresDuChoix, aUnChoix, premierAffichage = true) {
   const choix = Array.isArray(cadresDuChoix) ? cadresDuChoix : [];
-  return { liste: [...choix, ...cadreDuNumero(index)], ouvrir: choix.length > 0 || !aUnChoix };
+  // Sans choix, le lecteur n'ouvre la page du numéro qu'au PREMIER affichage de la facture : ensuite (ligne désélectionnée, page redessinée), il reste où la personne l'a laissé.
+  return { liste: [...choix, ...cadreDuNumero(index)], ouvrir: choix.length > 0 || (!aUnChoix && premierAffichage === true) };
 }
 
 /** La ligne affichée qui ouvre un bon (`premiere_ligne` = position de la ligne lue), ou null. Les lignes ajoutées à la main n'ont pas de position lue. */

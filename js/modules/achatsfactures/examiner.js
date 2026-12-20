@@ -143,6 +143,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let d = null; // { f, lignes, meme, chantiers, agences, noteListes }
   // PR 12c-2 : le repère choisi par un clic sur une rangée du tableau « Les lignes » ou sur le titre d'un bon : { type: 'ligne' | 'bon', ligneId, etiquette }. Les cadres se retrouvent à chaque dessin d'après `d.reperes` (jamais relus).
   let repereChoisi = null;
+  let numeroOuvertPour = null;   // la facture dont la visionneuse a déjà été ouverte sur la page de son numéro
   let peutEtreAncienne = false;
   let occupe = false;
   let onglet = 'facture';
@@ -649,7 +650,10 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Pose sur le lecteur les cadres du choix ET, toujours, celui du numéro de la facture (à toutes les étapes). Même liste que la dernière fois : rien n'est redessiné ni rouvert. */
   function poserCadres() {
     if (!zonePdf) return;
-    const { liste, ouvrir } = cadresAPoser(d?.reperes, cadresChoisis(), Boolean(repereChoisi));
+    // L'ouverture sur la page du numéro ne vaut qu'au premier affichage de CETTE facture (et quand on passe à une autre) : une ligne désélectionnée ne ramène pas le lecteur au numéro.
+    const factureId = d?.f?.id ?? null;
+    const { liste, ouvrir } = cadresAPoser(d?.reperes, cadresChoisis(), Boolean(repereChoisi), factureId !== null && numeroOuvertPour !== factureId);
+    if (factureId !== null) numeroOuvertPour = factureId;
     zonePdf.poserReperes(liste, { ouvrir });
   }
   const repereActif = (type, ligneId) => repereChoisi?.type === type && repereChoisi.ligneId === ligneId;
