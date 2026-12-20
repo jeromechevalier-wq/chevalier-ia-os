@@ -1,7 +1,7 @@
 // ======================================================================================================
 // CODE SPÉCIFIQUE AU « FOURNISSEUR FACTUR-X » (un négociant en matériaux qui envoie ses factures en Factur-X : PDF + XML intégré) : ne concerne AUCUNE autre facture.
 // Même cadre que simc.js et denier.js (un fichier par fournisseur, clairement repéré). Reconnu par son SIREN, lu dans le XML Factur-X (jamais par son nom, jamais dans le texte du PDF).
-// Le SIREN n'est PAS écrit dans ce dépôt public : seule son empreinte (SHA-256) l'est, la comparaison se fait sur l'empreinte (voir `reconnaitSiren`, index.js).
+// Le SIREN d'un fournisseur est une donnée publique imprimée sur ses factures : il est écrit ici comme dans simc.js et denier.js (décision du 07/12/2026).
 //
 // Mise en page constatée :
 //  - XML : chaque ligne d'article porte, dans sa description, « ... N° BL:<chiffres> » (le caractère « ° » arrive abîmé : la recherche est tolérante) ; la référence de commande du client
@@ -12,15 +12,14 @@
 // Cette règle fournit : `lireBonsFacturX` (les bons et leurs lignes, rangés dans `extraction.bons`) et `rangeeDeBon` (les cadres jaunes du bon et de sa référence de commande, voir reperes.js).
 // ======================================================================================================
 
-// Empreinte SHA-256 du SIREN du fournisseur (donnée publique sur ses factures, mais non écrite ici).
-const EMPREINTE_SIREN = '06a8f9ba547ce2fda1a559e1252ececa379bfcb987d66c8dd304ecbb78f161c1';
+const SIREN = '057802753';
 
 const MAX_TEXTE = 100;
 const sansBarres = (s) => String(s ?? '').replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim();
 const norm = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // Le texte de la rangée : « ATC | - BON ... » devient « ATC - BON ... ».
 const RE_BON = /\bATC\b.*?-\s*BON\s*(\d{6,15})\s+du\s+(\d{2})\/(\d{2})\/(\d{4})\b/i;
-// « N° BL:9232922017 » : le « ° » est abîmé dans le XML (« N� ») ; trois caractères au plus entre « N » et « BL ».
+// « N° BL:1234567890 » : le « ° » est abîmé dans le XML (« N� ») ; trois caractères au plus entre « N » et « BL ».
 const RE_BL_XML = /N.{0,3}\s*BL\s*:\s*(\d{6,15})(?!\d)/gi;
 const RE_REF_BC = /^Ref\.?\s*BC\s*Client\s*:?\s*(.*)$/i;
 
@@ -53,7 +52,8 @@ function rangeeDeBon(texte, suivante = '') {
   return { type: 'BL', numero: m[1], jour: m[2], mois: m[3], commande: null, chantier: refDeLaRangeeSuivante(suivante) ?? null, chantierSurRangeeSuivante: true };
 }
 
-const estFrais = (l) => /^frais de gestion\b/.test(norm(l.designation));
+// Toute ligne de frais (« Frais de gestion », « Frais de port »…) est hors bon : son numéro de bon dans le XML n'est pas fiable (celui de la première ligne). Au milieu des bons : aucun bon rangé.
+const estFrais = (l) => /^frais\b/.test(norm(l.designation));
 const blsDeLaLigne = (l) => [...new Set([...String(l.description ?? '').matchAll(RE_BL_XML)].map((m) => m[1]))];
 
 /**
@@ -113,12 +113,12 @@ function lireBonsFacturX({ lignes = [], rangs = [] } = {}) {
 }
 
 /** La règle, fabriquée à partir de la façon de reconnaître le fournisseur (les essais en fabriquent une avec un SIREN inventé). */
-export function creerRegleFournisseurFacturX({ sirens = [], empreintesSiren = [EMPREINTE_SIREN] } = {}) {
+export function creerRegleFournisseurFacturX({ sirens = [SIREN] } = {}) {
   return Object.freeze({
     id: 'fournisseur-facturx',
     nom: 'Fournisseur Factur-X',
     sirens: Object.freeze([...sirens]),
-    empreintesSiren: Object.freeze([...empreintesSiren]),   // SIREN reconnu par son empreinte : jamais écrit en clair dans le dépôt
+    motsNom: Object.freeze([]),   // jamais reconnu par son nom
     lireBonsFacturX,
     rangeeDeBon,   // règles de repères (cadres jaunes du bon et de sa référence de commande), voir reperes.js
     // Aucune consigne pour l'IA : ses factures sont lues par le XML (sans IA), la règle ne touche ni aux lignes ni aux montants.
@@ -128,7 +128,7 @@ export function creerRegleFournisseurFacturX({ sirens = [], empreintesSiren = [E
     regles: Object.freeze([
       { code: 'reconnaissance', nom: 'Reconnaissance', quoi: 'Reconnu par le numéro SIREN écrit dans le fichier électronique (Factur-X) de la facture, jamais par son nom ni par le texte du PDF.', depuis: '2026-12-20', ref: null },
       { code: 'bons', nom: 'Bons de livraison', quoi: 'Le numéro de bon écrit dans chaque ligne du fichier électronique range les lignes sous leur bon de livraison ; la date du bon est lue sur sa rangée du PDF.', depuis: '2026-12-20', ref: null },
-      { code: 'gestion_hors_bon', nom: 'Ligne de gestion', quoi: 'La ligne « gestion » de fin de facture n\'appartient à aucun bon, même si le fichier électronique lui donne le numéro d\'un bon.', depuis: '2026-12-20', ref: null },
+      { code: 'gestion_hors_bon', nom: 'Ligne de gestion', quoi: 'Les lignes de gestion ou de port de fin de facture n\'appartiennent à aucun bon, même si le fichier électronique leur donne le numéro d\'un bon.', depuis: '2026-12-20', ref: null },
       { code: 'reference_commande', nom: 'Référence de commande du client', quoi: 'La référence « Ref. BC Client » sert de chantier du bon quand le fichier électronique et le PDF la lisent pareil ; un point seul veut dire « vide ».', depuis: '2026-12-20', ref: null },
       { code: 'prudence_bons', nom: 'Aucun bon en cas de doute', quoi: 'Si un bon n\'a pas sa rangée dans le PDF, ou si une ligne ne se range pas sous un bon, aucun bon n\'est rangé et la facture est signalée « BL à vérifier ».', depuis: '2026-12-20', ref: null },
       { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon est surligné sur sa rangée « BON … du … » du PDF, et sa référence de commande sur la rangée d\'après ; sans preuve sûre, aucun cadre.', depuis: '2026-12-20', ref: null },

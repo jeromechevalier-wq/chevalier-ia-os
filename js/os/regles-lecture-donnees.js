@@ -114,7 +114,7 @@ export default {
       "id": "fournisseur-facturx",
       "nom": "Fournisseur Factur-X",
       "reconnu_par": [
-        "son numéro SIREN (gardé sous forme codée, non écrit dans le code)"
+        "SIREN 057 802 753"
       ],
       "lecture_par_code": false,
       "consigne_ia": [
@@ -138,7 +138,7 @@ export default {
         {
           "code": "gestion_hors_bon",
           "nom": "Ligne de gestion",
-          "quoi": "La ligne « gestion » de fin de facture n'appartient à aucun bon, même si le fichier électronique lui donne le numéro d'un bon.",
+          "quoi": "Les lignes de gestion ou de port de fin de facture n'appartiennent à aucun bon, même si le fichier électronique leur donne le numéro d'un bon.",
           "depuis": "2026-12-20",
           "ref": null
         },

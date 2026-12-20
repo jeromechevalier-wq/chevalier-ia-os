@@ -4,6 +4,7 @@
 // les lignes sont REMPLACÉES (les anciennes archivées) par `relecture_remplacer_lignes`, qui refait les contrôles en base.
 // Sinon rien n'est supprimé ni modifié : un scan « relecture:facture » est AJOUTÉ, copie exacte du scan affiché (montants, fournisseur, expéditeur, fichier), son `extraction` complétée des seuls relevés.
 // La décision, l'agence et le chantier ne sont jamais écrits ; les lignes seulement dans le cas ci-dessus. La base refait ces contrôles (cadenas de factures_scans, 070).
+import { REGLES_FOURNISSEURS } from './lecture-factures/fournisseurs/index.js';
 import { noterReperesFacture, reperesDeLaLecture } from './factures-reperes.js';
 import { ErreurPorte } from './porte-requetes.js';
 
@@ -106,6 +107,15 @@ export function completerRemplacement(nouvelle, { le, scan, avant, apres }) {
   };
 }
 
+/**
+ * Les documents d'une lecture dont les relevés (bons, prix imprimés) peuvent être rangés : lus PAR LE CODE, ou lus dans le fichier électronique (XML) par la règle d'un fournisseur qui sait y lire ses bons
+ * (`lireBonsFacturX`). Jamais ceux lus par l'IA.
+ */
+export const documentsRelus = (lu) => [lu, ...(lu.autres ?? [])].filter((d) => {
+  const ex = d.scan.extraction;
+  return ex.lecture === 'code' || (ex.lecture === 'xml' && REGLES_FOURNISSEURS.some((r) => r.id === ex.regle_fournisseur && typeof r.lireBonsFacturX === 'function'));
+});
+
 export const canonique = (v) => JSON.stringify(v, (_, x) => (x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => (a < b ? -1 : 1))) : x));
 
 /**
@@ -157,7 +167,7 @@ export async function relireFacture({ lireFacture, acces, robot, config, facture
   let lu = null;
   try { lu = await lireFacture({ fichier: { nom: 'facture.pdf', octets: new Uint8Array(fichier.contenu) }, modele: 'aucun', modeleSecours: 'aucun', client, espace, positions: true }); } catch { /* seule l'IA saurait lire */ }
   if (!lu?.ok) throw refus('rien');
-  const documents = [lu, ...(lu.autres ?? [])].filter((d) => d.scan.extraction.lecture === 'code');
+  const documents = documentsRelus(lu);
   if (!documents.length) throw refus('rien');
   let document = documents.find((d) => colle(d, avant.scan, avant.lignes));
   let remplace = null;

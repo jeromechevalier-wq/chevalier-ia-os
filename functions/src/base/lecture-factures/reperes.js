@@ -302,7 +302,7 @@ const regleDeBons = (extraction, regles = REGLES_FOURNISSEURS) => {
  * autant de rangées portant ce numéro dans TOUT le PDF que de bons lus avec ce numéro ; appariement dans l'ordre ; pour chaque couple, même jour et mois, même type, même commande, même chantier.
  * Un seul contrôle qui échoue : aucun cadre pour ce numéro.
  */
-function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map()) {
+function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(), ouvertures = new Set()) {
   const sortie = new Map();
   const prises = new Set();
   const valable = (b) => b && typeof b.numero === 'string' && b.numero.trim();
@@ -310,6 +310,8 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
   // Le texte de la rangée d'après est donné aussi : chez certains fournisseurs la référence de commande (le chantier) est écrite sur la rangée qui suit celle du bon.
   const lues = rs.map((r, i) => (entetes[i] ? null : regle.rangeeDeBon(r.texte, rs[i + 1]?.texte ?? '')));
   const meme = (a, b) => norm(a ?? '') === norm(b ?? '');
+  // Toutes les rangées qui ouvrent un bon selon la règle, prouvé ou non : elles bornent la zone d'un bon (une rangée de bon non prouvé ne doit jamais être avalée par le bon d'avant).
+  lues.forEach((x, i) => { if (x) ouvertures.add(i); });
   for (const num of new Set(bons.filter(valable).map(cle))) {
     const tous = bons.filter((b) => valable(b) && cle(b) === num);
     const rangees = rs.map((_, i) => i).filter((i) => lues[i] && String(lues[i].numero).trim() === num);
@@ -317,7 +319,7 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
     const verifie = tous.every((b, k) => {
       const x = lues[rangees[k]];
       const date = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(b.date ?? ''));
-      return Boolean(b.type) && x.type === b.type && Boolean(date) && date[2] === x.jour && date[1] === x.mois && meme(b.commande, x.commande) && meme(b.chantier, x.chantier);
+      return Boolean(b.type) && x.type === b.type && Boolean(date) && date[2] === x.jour && date[1] === x.mois && meme(b.commande, x.commande) && (x.chantierSurRangeeSuivante || meme(b.chantier, x.chantier));   // chantier écrit sur la rangée d'après : il ne sert qu'au cadre du chantier, pas à prouver la rangée du bon
     });
     if (!verifie) continue;
     // Un bon vide (aucune ligne : derniere_ligne < premiere_ligne) reste dans le compte mais ne reçoit pas de cadre ; une position n'est jamais donnée deux fois.
@@ -326,7 +328,11 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
       prises.add(b.premiere_ligne);
       sortie.set(b, rangees[k]);
       // La référence de commande écrite sur la rangée suivante : son cadre à elle, seulement si cette rangée est bien celle d'après dans le PDF et n'ouvre pas un autre bon (le texte a été vérifié ci-dessus).
-      if (lues[rangees[k]].chantierSurRangeeSuivante && norm(b.chantier) && rs[rangees[k] + 1] && !lues[rangees[k] + 1] && !entetes[rangees[k] + 1]) chantiers.set(b, rangees[k] + 1);
+      if (lues[rangees[k]].chantierSurRangeeSuivante) {
+        // -1 : le chantier de cette règle n'est jamais sur la rangée du bon ; pas de cadre de chantier sans preuve.
+        const preuve = norm(b.chantier) && meme(b.chantier, lues[rangees[k]].chantier) && rs[rangees[k] + 1] && !lues[rangees[k] + 1] && !entetes[rangees[k] + 1];
+        chantiers.set(b, preuve ? rangees[k] + 1 : -1);
+      }
     });
   }
   return sortie;
@@ -401,12 +407,18 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
   // Les bons ne servent que si l'analyse permet de dire que les lignes sont encore celles lues (comme l'écran).
   const regleBons = colle && Array.isArray(bons) ? regleDeBons(extraction, regles) : null;
   const chantiersParRangee = new Map();
-  const parRangee = regleBons ? bonsParRangee(rs, entetes, bons, positions, regleBons, chantiersParRangee) : new Map();
+  const ouverturesDeBons = new Set();
+  const parRangee = regleBons ? bonsParRangee(rs, entetes, bons, positions, regleBons, chantiersParRangee, ouverturesDeBons) : new Map();
   // Départage par le bon (règle propre au fournisseur) : une ligne SANS cadre dont le bon est prouvé (sa rangée « BON n du date » est trouvée) ne cherche sa rangée que dans la zone de SON bon, de cette rangée
   // jusqu'à celle du bon suivant (ou la fin du PDF). Elle n'est posée que si UNE seule rangée candidate y est, jamais déjà donnée, et jamais voulue par une autre ligne du même bon. Jamais de cadre effacé ni déplacé.
   if (parRangee.size) {
-    const debuts = [...parRangee.values()].sort((a, b) => a - b);
-    const finDe = (debut) => debuts.find((d) => d > debut) ?? rs.length;
+    // La zone d'un bon : de sa rangée à la prochaine rangée qui ouvre N'IMPORTE QUEL bon (prouvé ou non), ou aux totaux / au pied de la facture (jamais jusqu'à la fin du PDF).
+    const debuts = [...ouverturesDeBons].sort((a, b) => a - b);
+    const finDe = (debut) => {
+      let fin = debuts.find((d) => d > debut) ?? rs.length;
+      for (let i = debut + 1; i < fin; i += 1) if (RE_FIN_DE_BLOC.test(rs[i].n) || RE_FIN_DE_FACTURE.test(rs[i].n)) { fin = i; break; }
+      return fin;
+    };
     const parBon = new Map();   // bon -> les lignes sans cadre qui y sont rangées
     for (const l of aLire) {
       if (posees.has(l)) continue;
@@ -416,7 +428,8 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
     for (const [b, ls] of parBon) {
       const debut = parRangee.get(b);
       const fin = finDe(debut);
-      const choix = new Map(ls.map((l) => [l, (cands.get(l) ?? []).filter((r) => { const i = rs.indexOf(r); return i > debut && i < fin; })]));
+      // Même garde que l'étape 2 pour une rangée trouvée par écart (signe, sous-total) : seulement dans la zone d'une facture reconnue.
+      const choix = new Map(ls.map((l) => [l, (cands.get(l) ?? []).filter((r) => { const i = rs.indexOf(r); return i > debut && i < fin && (!reduites.has(l) || (zone ? dansLaZone(r) : !autresDocuments)); })]));
       const voulues = new Map();
       for (const c of choix.values()) if (c.length === 1) voulues.set(c[0], (voulues.get(c[0]) ?? 0) + 1);
       for (const [l, c] of choix) if (c.length === 1 && voulues.get(c[0]) === 1 && !dejaDonnees.has(c[0])) { posees.set(l, c[0]); dejaDonnees.add(c[0]); }
@@ -432,7 +445,7 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
       if (cadre && !rangeesDeBons.has(parRangee.get(b))) {
         rangeesDeBons.add(parRangee.get(b));
         poser('bl', b.premiere_ligne, cadre);
-        if (chantiersParRangee.has(b)) poser('chantier', b.premiere_ligne, cadreDeRangee(rs[chantiersParRangee.get(b)]));   // le chantier est écrit sur la rangée d'après (règle du fournisseur) : son propre cadre
+        if (chantiersParRangee.has(b)) { if (chantiersParRangee.get(b) >= 0) poser('chantier', b.premiere_ligne, cadreDeRangee(rs[chantiersParRangee.get(b)])); }   // le chantier est écrit sur la rangée d'après (règle du fournisseur) : son propre cadre
         else if (norm(b.chantier)) poser('chantier', b.premiere_ligne, cadre);   // le chantier est écrit sur la même rangée : le même cadre sert aux deux natures
       }
       continue;

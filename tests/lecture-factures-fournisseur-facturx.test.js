@@ -5,13 +5,13 @@ import assert from 'node:assert/strict';
 import { pdf } from './_pdf-essai.js';
 import { lireFacture } from '../functions/src/base/lecture-factures/moteur.js';
 import { lireFacturX } from '../functions/src/base/lecture-factures/facturx.js';
+import { documentsRelus } from '../functions/src/base/relecture-facture.js';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { REGLES_FOURNISSEURS, reconnaitSiren, regleFacturXDuFournisseur, decrireReglesFournisseurs } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
 import fournisseurReel, { creerRegleFournisseurFacturX } from '../functions/src/base/lecture-factures/fournisseurs/fournisseur-facturx.js';
-import { createHash } from 'node:crypto';
 
 const SIREN = '111222333';   // inventé
-const regle = creerRegleFournisseurFacturX({ sirens: [SIREN], empreintesSiren: [] });
+const regle = creerRegleFournisseurFacturX({ sirens: [SIREN] });
 const REGLES = Object.freeze([regle]);
 
 // ---------- le XML Factur-X inventé : une ligne = [désignation, description, commande du client, montant]
@@ -130,15 +130,13 @@ describe('lecture : le XML Factur-X porte les bons', () => {
 });
 
 describe('reconnaissance par le SIREN, sans l\'écrire en clair', () => {
-  test('le SIREN est reconnu par son empreinte SHA-256 ; jamais écrit dans la règle réelle', () => {
-    const r = creerRegleFournisseurFacturX({ sirens: [], empreintesSiren: [createHash('sha256').update(SIREN).digest('hex')] });
-    assert.equal(reconnaitSiren(r, SIREN), true);
-    assert.equal(reconnaitSiren(r, '111222334'), false);
-    assert.equal(reconnaitSiren(r, null), false);
-    assert.equal(reconnaitSiren(r, '12345'), false);
-    assert.deepEqual(fournisseurReel.sirens, []);
-    assert.equal(fournisseurReel.empreintesSiren.length, 1);
-    assert.match(fournisseurReel.empreintesSiren[0], /^[0-9a-f]{64}$/);
+  test('le SIREN est reconnu même écrit avec des espaces ou des tirets, ou comme SIRET de 14 chiffres ; jamais absent, à 8 ou 10 chiffres', () => {
+    for (const bon of [SIREN, ' 111 222 333 ', '111-222-333', `${SIREN}00012`]) assert.equal(reconnaitSiren(regle, bon), true, bon);
+    for (const mauvais of [null, undefined, '', '11122233', '1112223330', '111222334', '12345']) assert.equal(reconnaitSiren(regle, mauvais), false, String(mauvais));
+    assert.equal(reconnaitSiren(null, SIREN), false);
+    assert.equal(fournisseurReel.sirens.length, 1);
+    assert.match(fournisseurReel.sirens[0], /^\d{9}$/);
+    assert.ok(!('empreintesSiren' in fournisseurReel));
   });
   test('seulement par le SIREN (ou le SIRET de 14 chiffres), jamais par le nom', () => {
     assert.equal(regleFacturXDuFournisseur({ siret: `${SIREN}00012` }, REGLES), regle);
@@ -152,8 +150,7 @@ describe('reconnaissance par le SIREN, sans l\'écrire en clair', () => {
     assert.equal(d.nom, 'Fournisseur Factur-X');
     assert.deepEqual(d.regles.map((x) => x.code), ['reconnaissance', 'bons', 'gestion_hors_bon', 'reference_commande', 'prudence_bons', 'cadres_bons']);
     assert.ok(d.regles.every((x) => x.nom && x.quoi && x.depuis === '2026-12-20'));
-    assert.equal(d.reconnu_par.length, 1);
-    assert.ok(!/\d{9}/.test(JSON.stringify(d)), 'aucun SIREN écrit dans ce que montre l\'écran');
+    assert.deepEqual(d.reconnu_par.map((x) => x.replace(/\d/g, '9')), ['SIREN 999 999 999']);
     assert.equal(d.lecture_par_code, false);
   });
 });
@@ -180,11 +177,18 @@ describe('repères : le bon et sa référence de commande', () => {
     assert.deepEqual(par(liste, 'chantier').map((r) => [r.position, Math.round(r.y * 100)]), [[1, 13]]);
     assert.equal(par(liste, 'ligne').length, 2);
   });
-  test('un contrôle qui échoue (date, numéro, texte de la référence) : aucun cadre pour ce bon, les lignes restent', () => {
-    for (const autre of [{ date: '2032-04-06' }, { date: '2032-05-05' }, { chantier: 'Autre texte' }, { chantier: null }, { type: 'AV' }]) {
+  test('un contrôle qui échoue (date, type) : aucun cadre pour ce bon, les lignes restent', () => {
+    for (const autre of [{ date: '2032-04-06' }, { date: '2032-05-05' }, { type: 'AV' }]) {
       const liste = rep({ pages, lignes, bons: [bonDe('1000000001', 1, autre), bons[1]], extraction: extraction([10, 20]) });
       assert.deepEqual(par(liste, 'bl').map((r) => r.position), [2], JSON.stringify(autre));
       assert.equal(par(liste, 'ligne').length, 2);
+    }
+  });
+  test('la référence lue ne colle pas à la rangée d\'après (ou n\'est pas lue) : le bon est cadré (sa rangée est prouvée par son numéro et sa date), jamais de cadre de chantier ni sur la rangée du bon', () => {
+    for (const chantier of ['Autre texte', null]) {
+      const liste = rep({ pages, lignes, bons: [bonDe('1000000001', 1, { chantier }), bons[1]], extraction: extraction([10, 20]) });
+      assert.deepEqual(par(liste, 'bl').map((r) => r.position), [1, 2], String(chantier));
+      assert.deepEqual(par(liste, 'chantier'), [], String(chantier));
     }
   });
   test('le même numéro écrit deux fois dans le PDF : aucun cadre', () => {
@@ -223,9 +227,9 @@ describe('repères : départage des lignes par le bon', () => {
     const avant = rep({ pages, lignes, bons: [], extraction: { ...extraction([10, 10]), regle_fournisseur: null } });
     assert.deepEqual(par(avant, 'ligne'), [], 'sans le bon : aucun cadre (comme avant)');
   });
-  test('sans preuve du bon (rangée absente), rien n\'est départagé', () => {
+  test('sans preuve du bon (rangée absente), rien n\'est départagé pour ce bon ; le bon prouvé voisin est départagé dans SA zone seulement', () => {
     const liste = rep({ pages, lignes, bons: [bons[0], bonDe('1000000009', 2, { chantier: null })], extraction: extraction([10, 10]) });
-    assert.equal(par(liste, 'ligne').length, 0);
+    assert.deepEqual(par(liste, 'ligne').map((r) => [r.position, Math.round(r.y * 100)]), [[1, 16]]);
   });
   test('deux lignes du même bon sur le même article : aucune des deux n\'est posée sur une rangée devinée', () => {
     const p = [[pages[0][0], pages[0][1], pages[0][2], rangee(0.18, 'REF1', '1,0000', 'Article A', '10,00'), pages[0][3], pages[0][4], rangee(0.4, 'REF9', '1,0000', 'Autre', '5,00')]];
@@ -239,6 +243,86 @@ describe('repères : départage des lignes par le bon', () => {
     const avec = rep({ pages: p, lignes: lignes2, bons: b, extraction: extraction([10, 7]) });
     const sans = rep({ pages: p, lignes: lignes2, bons: [], extraction: { ...extraction([10, 7]), regle_fournisseur: null } });
     for (const c of par(sans, 'ligne')) assert.deepEqual(par(avec, 'ligne').find((x) => x.position === c.position), c);
+  });
+});
+
+describe('relectures de la PR : cas limites', () => {
+  const ligne = (n, ref, montant) => rangee(n, ref, '1,0000', 'Article A', `${montant},00`);
+  const ouvre = (y, numero, jour) => rangee(y, `AGENCE EXEMPLE - ATC 0001 - BON ${numero} du ${jour}/04/2032 - Enlevé - Magasin`);
+  const suite = (y, t = '.') => rangee(y, 'Ref. BC Client :', t);
+  test('A : un bon prouvé dont la ligne est illisible ne prend JAMAIS la rangée jumelle d\'un bon voisin non prouvé', () => {
+    const pages = [[ouvre(0.10, '1000000001', '05'), suite(0.13), ouvre(0.30, '1000000002', '08'), suite(0.33), ligne(0.36, 'REF1', '10')]];
+    const lignes = [lignePos(1, 'REF1', 10), lignePos(2, 'REF1', 10)];
+    const bons = [bonDe('1000000001', 1, { chantier: null }), bonDe('1000000002', 2, { chantier: null, date: '2032-05-01' })];   // le bon 2 n'est pas prouvé (date)
+    const liste = rep({ pages, lignes, bons, extraction: extraction([10, 10]) });
+    assert.deepEqual(par(liste, 'bl').map((r) => r.position), [1]);
+    assert.deepEqual(par(liste, 'ligne'), [], 'ni la ligne 1 ni la ligne 2 : la rangée jumelle reste sans cadre');
+  });
+  test('la zone du DERNIER bon s\'arrête aux totaux, pas à la fin du PDF : la rangée jumelle d\'une page jointe n\'est jamais prise', () => {
+    const pages = [[ouvre(0.10, '1000000001', '05'), suite(0.13), ligne(0.16, 'REF1', '10'), rangee(0.20, 'Total HT', '10,00'), rangee(0.5, 'Page jointe'), ligne(0.6, 'REF1', '10')]];
+    const liste = rep({ pages, lignes: [lignePos(1, 'REF1', 10)], bons: [bonDe('1000000001', 1, { chantier: null })], extraction: extraction([10]) });
+    assert.deepEqual(par(liste, 'ligne').map((r) => Math.round(r.y * 100)), [16]);
+  });
+  test('une rangée trouvée seulement par l\'écart de signe n\'est pas prouvée dans un PDF qui porte aussi un autre document (garde de l\'étape 2 gardée par le départage)', () => {
+    const pages = [[rangee(0.05, 'Avoir', 'n 55'), ouvre(0.10, '1000000001', '05'), suite(0.13), ligne(0.16, 'REF1', '11'), rangee(0.19, 'REF1', '-1,0000', 'Article A', '-11,00')]];
+    const liste = rep({ pages, lignes: [lignePos(1, 'REF1', 11)], bons: [bonDe('1000000001', 1, { chantier: null })], extraction: extraction([11]) });
+    assert.deepEqual(par(liste, 'ligne'), []);
+    assert.deepEqual(par(liste, 'bl').map((r) => r.position), [1]);
+  });
+  test('deux lignes du même bon pour UNE seule rangée candidate : aucune n\'est posée (garde « voulue par une seule ligne »)', () => {
+    const pages = [[ouvre(0.10, '1000000001', '05'), suite(0.13), ligne(0.16, 'REF1', '10'), ouvre(0.30, '1000000002', '08'), suite(0.33), ligne(0.36, 'REF1', '10')]];
+    const lignes = [lignePos(1, 'REF1', 10), lignePos(2, 'REF1', 10), lignePos(3, 'REF1', 10)];
+    const bons = [bonDe('1000000001', 1, { derniere_ligne: 2, chantier: null }), bonDe('1000000002', 3, { chantier: null, date: '2032-04-08' })];
+    const liste = rep({ pages, lignes, bons, extraction: extraction([10, 10, 10]) });
+    assert.deepEqual(par(liste, 'ligne').map((r) => r.position), [3], 'seule la ligne seule de son bon');
+  });
+  test('un bon qui n\'est pas le dernier d\'un bon prouvé : un bon non prouvé coupe la zone du précédent', () => {
+    const pages = [[ouvre(0.10, '1000000001', '05'), suite(0.13), ouvre(0.30, '1000000002', '08'), suite(0.33), ligne(0.36, 'REF1', '10')]];
+    const bons = [bonDe('1000000001', 1, { chantier: null }), bonDe('1000000002', 2, { chantier: null, type: 'AV' })];
+    const liste = rep({ pages, lignes: [lignePos(1, 'REF1', 10), lignePos(2, 'REF1', 10)], bons, extraction: extraction([10, 10]) });
+    assert.deepEqual(par(liste, 'ligne'), []);
+  });
+  test('garde « les lignes du XML sont les lignes lues » : une ligne du XML sans désignation (écartée à la lecture) : rien n\'est rangé', async () => {
+    const lignes = [LIGNES[0], ['', BL('1000000001'), '.', 5], LIGNES[1], LIGNES[2], LIGNES[3], LIGNES[4]];
+    const r = await lire(fichier(lignes));
+    assert.equal(r.lignes.length, 5);
+    assert.equal(bonsDe(r), undefined);
+    assert.deepEqual(r.scan.extraction.diagnostic_bons, { bons: 'abandon', raison: 'lignes_xml_differentes_des_lignes_lues' });
+  });
+  test('une autre ligne de frais (« Frais de port ») portant un numéro de bon est hors bon, comme la ligne de gestion ; au milieu des bons : rien', async () => {
+    const un = [LIGNES[0], LIGNES[1], ['Frais de port', BL('1000000001'), '.', 8]];
+    const pages = [[...bonPdf('1000000001', '05', { ref: 'Chantier Lot 9' }), ligneRang('REF1', 'Article A', '10.00'), ligneRang('REF2', 'Article B', '20.00'), ligneRang('REF3', 'Frais de port', '8.00'), ...PIED]];
+    const r = await lire(fichier(un, pages));
+    assert.deepEqual(bonsDe(r).map((b) => [b.numero, b.premiere_ligne, b.derniere_ligne]), [['1000000001', 1, 2]]);
+    const milieu = [LIGNES[0], ['Frais de port', BL('1000000001'), '.', 8], LIGNES[1]];
+    assert.equal((await lire(fichier(milieu, pages))).scan.extraction.diagnostic_bons.raison, 'frais_au_milieu_des_bons');
+  });
+  test('de bout en bout : lecture avec positions puis repères sur la même facture', async () => {
+    const r = await lireFacture({ fichier: fichier(), modele: 'm', client: null, regles: REGLES, positions: true });
+    assert.equal(r.ok, true);
+    const lg = r.lignes.map((l, i) => ({ position: i + 1, reference_fournisseur: l.reference_fournisseur, designation: l.designation, quantite: l.quantite, montant_ht: l.montant_ht }));
+    const liste = repererFacture({ pages: r.pages_positionnees, lignes: lg, bons: r.scan.extraction.bons, extraction: r.scan.extraction, numero: r.scan.extraction.numero, regles: REGLES });
+    assert.deepEqual(par(liste, 'bl').map((c) => c.position), [1, 3]);
+    assert.deepEqual(par(liste, 'chantier').map((c) => c.position), [1]);
+    assert.equal(par(liste, 'ligne').length, 5);
+  });
+  test('accents : un XML qui se déclare en Latin-1 est lu avec ses accents ; l\'UTF-8 et les autres déclarations ne changent pas', () => {
+    const latin1 = Buffer.from(xml(LIGNES).replace('encoding="UTF-8"', 'encoding="ISO-8859-1"').replace('Article A', 'Cartouche résine'), 'latin1');
+    assert.equal(lireFacturX(latin1).lignes[0].designation, 'Cartouche résine');
+    const utf8 = Buffer.from(xml(LIGNES).replace('Article A', 'Cartouche résine'), 'utf8');
+    assert.equal(lireFacturX(utf8).lignes[0].designation, 'Cartouche résine');
+    const sansDeclaration = Buffer.from(xml(LIGNES).replace(' encoding="UTF-8"', '').replace('Article A', 'Cartouche résine'), 'utf8');
+    assert.equal(lireFacturX(sansDeclaration).lignes[0].designation, 'Cartouche résine');
+    const autre = Buffer.from(xml(LIGNES).replace('encoding="UTF-8"', 'encoding="UTF-16"').replace('Article A', 'Cartouche r\u00e9sine'), 'latin1');
+    assert.ok(lireFacturX(autre).lignes[0].designation.includes('\uFFFD'), 'une déclaration inconnue reste lue comme avant');
+  });
+});
+
+describe('relecture d\'une facture déjà lue', () => {
+  const doc = (lecture, regle_fournisseur) => ({ scan: { extraction: { lecture, regle_fournisseur } } });
+  test('« Relire » garde les documents lus par le code, et ceux lus dans le fichier électronique par la règle d\'un fournisseur qui y lit ses bons ; jamais ceux lus par l\'IA', () => {
+    const lu = { ...doc('xml', 'fournisseur-facturx'), autres: [doc('code', 'simc'), doc('ia', 'simc'), doc('xml', null), doc('xml', 'simc')] };
+    assert.deepEqual(documentsRelus(lu).map((d) => [d.scan.extraction.lecture, d.scan.extraction.regle_fournisseur]), [['xml', 'fournisseur-facturx'], ['code', 'simc']]);
   });
 });
 
@@ -300,5 +384,49 @@ describe('oracle : 500 tirages à graine fixe', () => {
     }
     assert.equal(faux, 0);
     assert.ok(blPoses > 200 && chPoses > 50 && lignesPosees > 500, `assez de cadres posés (${blPoses}, ${chPoses}, ${lignesPosees})`);
+  });
+});
+
+describe('oracle 2 : bons non prouvés, jumelles et rangées illisibles (500 tirages à graine fixe)', () => {
+  test('une ligne n\'est jamais cadrée hors de la zone de SON bon (bornée par tout bon voisin, prouvé ou non), ni deux fois sur la même rangée', () => {
+    let s = 20261221;
+    const alea = (n) => { s = (s * 1664525 + 1013904223) % 4294967296; return Math.floor((s / 4294967296) * n); };
+    let lignesPosees = 0, faux = 0, jumellesEvitees = 0;
+    for (let t = 0; t < 500; t += 1) {
+      const nb = 2 + alea(4);
+      const rangs = [], lg = [], bs = [], textes = [], zoneDe = [], lignesDuBon = [];
+      let y = 0.02, pos = 0;
+      const ajouter = (texte) => { y += 0.012; rangs.push(rangee(y, ...texte.split(' | '))); textes.push(texte); return rangs.length - 1; };
+      for (let k = 0; k < nb; k += 1) {
+        const num = String(1000000000 + k);
+        const ouverture = ajouter(`AGENCE EXEMPLE - ATC 0001 - BON ${num} du 1${k}/04/2032 - Enlevé - Magasin`);
+        ajouter('Ref. BC Client : | .');
+        const premiere = pos + 1;
+        const nl = 1 + alea(3);
+        for (let j = 0; j < nl; j += 1) {
+          pos += 1;
+          const montant = alea(4) === 0 ? 10 + pos : 10;   // surtout le même article au même montant
+          lg.push(lignePos(pos, 'REF1', montant));
+          zoneDe[pos] = k;
+          if (alea(4) === 0) jumellesEvitees += 1; else ajouter(`REF1 | 1,0000 | Article | 1,0000 | PI | ${montant},00 | ${montant},00 | K`);   // rangée illisible : absente
+        }
+        bs.push({ type: 'BL', numero: num, date: alea(3) === 0 ? '2032-05-30' : `2032-04-1${k}`, commande: null, chantier: null, premiere_ligne: premiere, derniere_ligne: pos, ouverture });
+        lignesDuBon.push([premiere, pos]);
+      }
+      const liste = rep({ pages: [rangs], lignes: lg, bons: bs.map(({ ouverture, ...b }) => b), extraction: extraction(lg.map((l) => l.montant_ht)) });
+      const vus = new Set();
+      for (const c of par(liste, 'ligne')) {
+        const i = rangs.findIndex((r) => Math.abs(r[0].cadre.y - c.y) < 1e-4);
+        const k = zoneDe[c.position];
+        const debut = bs[k].ouverture, fin = k + 1 < bs.length ? bs[k + 1].ouverture : rangs.length;
+        lignesPosees += 1;
+        if (!(i > debut && i < fin)) faux += 1;
+        if (!textes[i].includes(`${lg[c.position - 1].montant_ht},00`)) faux += 1;
+        assert.ok(!vus.has(i), 'une rangée donnée à deux lignes');
+        vus.add(i);
+      }
+    }
+    assert.equal(faux, 0);
+    assert.ok(lignesPosees > 300 && jumellesEvitees > 100, `assez de cas (${lignesPosees}, ${jumellesEvitees})`);
   });
 });

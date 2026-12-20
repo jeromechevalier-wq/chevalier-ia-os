@@ -5,7 +5,6 @@
 import simc from './simc.js';
 import denier from './denier.js';
 import fournisseurFacturX from './fournisseur-facturx.js';
-import { createHash } from 'node:crypto';
 
 export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, fournisseurFacturX]);
 
@@ -14,18 +13,15 @@ const chiffres = (s) => String(s ?? '').replace(/\D/g, '');
 /** Le SIREN écrit dans un texte, seul ou suivi des 5 chiffres du SIRET, jamais au milieu d'une suite de chiffres. */
 const sirenEcrit = (siren, texte) => new RegExp(`(?<!\\d)${siren.slice(0, 3)}[ .|]{0,3}${siren.slice(3, 6)}[ .|]{0,3}${siren.slice(6)}(?:[ .|]{0,3}\\d{5})?(?!\\d)`).test(texte);
 
-/**
- * Vrai si ce SIREN (9 chiffres) est celui de la règle : écrit dans `sirens`, ou connu seulement par son empreinte SHA-256 dans `empreintesSiren` (un SIREN qui n'est pas écrit dans le dépôt public).
- * Jamais vrai pour un SIREN absent ou mal formé.
- */
-export function reconnaitSiren(regle, siren) {
-  const s = chiffres(siren);
-  if (s.length !== 9 || !regle) return false;
-  return (regle.sirens ?? []).includes(s) || (regle.empreintesSiren ?? []).includes(createHash('sha256').update(s).digest('hex'));
+/** Vrai si ce SIREN (9 chiffres, espaces et tirets tolérés ; un SIRET de 14 chiffres donne son SIREN) est celui de la règle. Faux pour un numéro absent ou de 8 ou 10 chiffres. */
+export function reconnaitSiren(regle, numero) {
+  const c = chiffres(numero);
+  const s = c.length === 14 ? c.slice(0, 9) : c;
+  return s.length === 9 && Boolean(regle) && (regle.sirens ?? []).includes(s);
 }
 
 /**
- * La règle de lecture des BONS d'une facture électronique (Factur-X) du fournisseur, ou null : seulement par le SIREN lu dans le XML (écrit en clair ou par empreinte), jamais par le nom.
+ * La règle de lecture des BONS d'une facture électronique (Factur-X) du fournisseur, ou null : seulement par le SIREN lu dans le XML, jamais par le nom.
  * Un fournisseur sans règle de ce genre : null, et la lecture est exactement celle d'avant. `indices` : { siren, siret } (le SIRET de 14 chiffres donne son SIREN).
  */
 export function regleFacturXDuFournisseur({ siren = null, siret = null } = {}, regles = REGLES_FOURNISSEURS) {
@@ -67,7 +63,6 @@ export function decrireReglesFournisseurs(regles = REGLES_FOURNISSEURS) {
     }
     const reconnu = [
       ...(r.sirens ?? []).filter(Boolean).map((s) => `SIREN ${sirenLisible(s)}`),
-      ...((r.empreintesSiren ?? []).length ? ['son numéro SIREN (gardé sous forme codée, non écrit dans le code)'] : []),
       ...((r.entetes ?? []).length ? ['un en-tête propre à ses factures'] : []),
       ...((r.motsNom ?? []).length ? ['son nom dans une facture électronique (Factur-X)'] : []),
     ];
