@@ -12,6 +12,8 @@ import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, noterReperesFacture } from '../fu
 import { MOTIF_ECO as MOTIF_ECO_SOURCE, estEcoContribution } from '../functions/src/base/lecture-factures/eco-contribution.js';
 import { MOTIF_ECO as MOTIF_ECO_ECRAN, estEcoContribution as estEcoEcran, indexerReperes, reperesLus, cadresDeLigne, cadresDeBon } from '../js/modules/achatsfactures/reperes-facture.js';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
+import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
+import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { pdfDeRangees, ligne, texte } from './_factures-reperage-pdf.js';
 
 const racine = new URL('..', import.meta.url);
@@ -45,7 +47,8 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
     },
   };
   const actifs = (f) => e.reperes.filter((r) => r.facture_id === f && !r.archive);
-  const rattrapables = () => [...e.factures.values()].filter((f) => f.fichier_path && f.lignes.some((l) => !l.ajoutee_a_la_main) && !actifs(f.id).length
+  const comptes = (f) => actifs(f).filter((r) => r.nature !== 'facture');   // le cadre du numéro de la facture ne fait jamais une facture « repérée »
+  const rattrapables = () => [...e.factures.values()].filter((f) => f.fichier_path && f.lignes.some((l) => !l.ajoutee_a_la_main) && !comptes(f.id).length
     && !e.passages.some((p) => p.facture_id === f.id && FINALES.includes(p.issue))).sort((a, b) => (b.date.localeCompare(a.date)) || a.id.localeCompare(b.id));
   const dansLot = (lot) => e.passages.filter((p) => p.lot === lot);
   const non = (lot) => dansLot(lot).filter((p) => p.issue !== 'annule');
@@ -91,8 +94,11 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
       if (sql === SQL_REPERES.positions_eco) { const f = e.factures.get(v[0]); return { rows: f.lignes.filter((l) => !l.ajoutee_a_la_main && typeof l.designation === 'string' && new RegExp(v[1], 'i').test(l.designation)).map((l) => ({ position: l.position })) }; }
       if (sql === SQL_REPERES.noter) {
         const liste = JSON.parse(v[1]);
-        for (const c of liste) e.reperes.push({ id: `rep-${e.reperes.length + 1}`, facture_id: v[0], archive: false, ...c });
-        return { rows: [{ r: { ok: true, notes: e.notesFaux ? liste.length + 1 : liste.length, archives: 0 } }] };
+        // Comme la base : un cadre actif IDENTIQUE (même ligne, même nature, même place) n'est pas réécrit.
+        const meme = (a, c) => a.facture_id === v[0] && !a.archive && ['nature', 'position', 'page', 'x', 'y', 'largeur', 'hauteur'].every((k) => a[k] === c[k]);
+        const neufs = liste.filter((c) => !e.reperes.some((a) => meme(a, c)));
+        for (const c of neufs) e.reperes.push({ id: `rep-${e.reperes.length + 1}`, facture_id: v[0], archive: false, ...c });
+        return { rows: [{ r: { ok: true, notes: e.notesFaux ? neufs.length + 1 : neufs.length, archives: 0 } }] };
       }
       if (sql === S.verrou) {
         // Le verrou consultatif de la base : le premier le prend, les autres attendent la fin de sa transaction (commit ou rollback).
@@ -104,8 +110,9 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
         if (!cx.cles.includes(cle)) cx.cles.push(cle);
         return { rows: [] };
       }
-      if (sql === S.actifs) return { rows: [{ n: actifs(v[0]).length }] };
-      if (sql === S.ids_actifs) return { rows: actifs(v[0]).map((r) => ({ id: r.id })) };
+      if (sql === SQL_REPERES.nature_facture) return { rows: [{ connue: e.natureFacture !== false }] };
+      if (sql === S.actifs) return { rows: [{ n: comptes(v[0]).length }] };
+      if (sql === S.ids_actifs) return { rows: actifs(v[0]).map((r) => ({ id: r.id, nature: r.nature })) };
       if (sql === S.nb_rattrapables) return { rows: [{ n: rattrapables().length }] };
       if (sql === S.lot_suite) { const p = dernier(e.passages.filter((x) => x.etape === 'suite' && !['annule', 'recense'].includes(x.issue))); return { rows: p ? [{ lot: p.lot }] : [] }; }
       if (sql === S.lot_suite_ouvert) { const p = dernier(e.passages.filter((x) => x.etape === 'suite' && x.issue !== 'annule' && !x.lot_confirme_le)); return { rows: p ? [{ lot: p.lot }] : [] }; }
@@ -1248,5 +1255,72 @@ describe('12d.17 12d.18 la trace TEMPORAIRE et la propreté', () => {
   test('moteur.js : le seul changement est « export » devant EXTRA_SECOURS', () => {
     const src = readFileSync(new URL('functions/src/base/lecture-factures/moteur.js', racine), 'utf8');
     assert.ok(src.includes('export const EXTRA_SECOURS = '));
+  });
+});
+
+// Le cadre du NUMÉRO DE LA FACTURE (nature « facture », migration 133) : il ne fait jamais une facture « trouvée » ; le passage garde pourtant TOUS les identifiants qu'il a posés (annulation exacte).
+describe('N5 le cadre du numéro de la facture et les passages', () => {
+  const AVEC_NUMERO = (n) => ({ bons: [], numero: `FA-130-${String(n).padStart(3, '0')}` });
+  test('N5 des lignes repérées et le numéro : « trouves », nb_reperes SANS le numéro, reperes_ids AVEC', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE, extraction: AVEC_NUMERO(1) });
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    await traiterTout(appeler, p.lot_id);
+    const x = m.passages.find((q) => q.facture_id === uuid(1));
+    assert.deepEqual([x.issue, x.nb_lignes, x.nb_reperes, x.reperes_ids.length], ['trouves', 2, 2, 3]);
+    assert.deepEqual(m.actifs(uuid(1)).map((r) => r.nature).sort(), ['facture', 'ligne', 'ligne']);
+    assert.equal(m.appelsIA.length, 0, 'aucune IA, aucun coût');
+  });
+  test('N5 un cadre de numéro SEUL ne fait pas une facture « trouvée » : « aucun_cadre », nb_reperes 0, son identifiant est gardé pour l\'annulation', async () => {
+    const m = monde();
+    const inconnues = LIGNES.map((l) => ({ ...l, reference_fournisseur: `ZZ-${l.position}`, designation: 'Introuvable sur le PDF', montant_ht: 7000 + l.position }));
+    m.ajouterFacture(1, { fichier: PDF_TEXTE, lignes: inconnues, extraction: AVEC_NUMERO(1) });
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    const r = await traiterTout(appeler, p.lot_id);
+    const x = m.passages.find((q) => q.facture_id === uuid(1));
+    assert.deepEqual([x.issue, x.nb_lignes, x.nb_reperes, x.reperes_ids.length], ['aucun_cadre', 2, 0, 1]);
+    assert.equal(r.at(-1).issue, 'aucun_cadre');
+    assert.deepEqual(m.actifs(uuid(1)).map((q) => q.nature), ['facture']);
+    assert.deepEqual(x.reperes_ids, m.actifs(uuid(1)).map((q) => q.id), 'l\'annulation de l\'essai saura archiver ce cadre');
+  });
+  test('N5 une facture qui n\'a QUE le cadre de son numéro reste rattrapable ; le passage ne compte que ce qu\'il pose', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE, extraction: AVEC_NUMERO(1) });
+    const { appeler } = service(m);
+    // le cadre du numéro déjà rangé (rattrapage d'une facture), tel que le passage le recalculera
+    const numero = repererFacture({ pages: (await lirePdf(PDF_TEXTE, { positions: true })).pages_positionnees, lignes: LIGNES, extraction: AVEC_NUMERO(1) }).find((c) => c.nature === 'facture');
+    m.reperes.push({ id: 'rep-deja', facture_id: uuid(1), archive: false, ...numero });
+    assert.equal(m.rattrapables().length, 1, 'toujours rattrapable');
+    const p = await preparerTout(appeler, 'essai');
+    await traiterTout(appeler, p.lot_id);
+    const x = m.passages.find((q) => q.facture_id === uuid(1));
+    assert.deepEqual([x.issue, x.nb_reperes, x.reperes_ids.length], ['trouves', 2, 2], 'les deux cadres de ligne ; le cadre du numéro, déjà là, n\'est pas le sien');
+    assert.ok(!x.reperes_ids.includes('rep-deja'), 'l\'annulation de l\'essai n\'archivera pas un cadre posé avant lui');
+    assert.equal(m.actifs(uuid(1)).length, 3);
+  });
+  test('N5 une facture déjà repérée (des cadres hors numéro) : le passage se clôt sans rien écrire, comme avant', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_TEXTE, extraction: AVEC_NUMERO(1) });
+    m.ajouterFacture(2, { fichier: PDF_TEXTE, extraction: AVEC_NUMERO(2) });
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    m.reperes.push({ id: 'rep-ligne', facture_id: uuid(1), archive: false, nature: 'ligne', position: 1, page: 1, x: 0.1, y: 0.2, largeur: 0.5, hauteur: 0.02 });
+    await traiterTout(appeler, p.lot_id);
+    const x = m.passages.find((q) => q.facture_id === uuid(1));
+    assert.deepEqual([x.issue, x.nb_reperes, x.reperes_ids.length], ['trouves', 0, 0]);
+    assert.equal(m.actifs(uuid(1)).length, 1);
+  });
+  test('N5 base sans 133 : le lot range les cadres de ligne, jamais celui du numéro, sans erreur', async () => {
+    const m = monde();
+    m.natureFacture = false;
+    m.ajouterFacture(1, { fichier: PDF_TEXTE, extraction: AVEC_NUMERO(1) });
+    const { appeler } = service(m);
+    const p = await preparerTout(appeler, 'essai');
+    await traiterTout(appeler, p.lot_id);
+    const x = m.passages.find((q) => q.facture_id === uuid(1));
+    assert.deepEqual([x.issue, x.nb_reperes, x.reperes_ids.length], ['trouves', 2, 2]);
+    assert.deepEqual(m.actifs(uuid(1)).map((r) => r.nature), ['ligne', 'ligne']);
   });
 });

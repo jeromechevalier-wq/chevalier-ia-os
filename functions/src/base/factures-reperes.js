@@ -15,8 +15,15 @@ export const SQL_REPERES = Object.freeze({
   retour_point: 'rollback to savepoint reperes_factures',
   noter: 'select public.factures_noter_reperes($1::uuid, $2::jsonb, $3::boolean) as r',
   // Les positions des éco-contributions de la facture ($2 = MOTIF_ECO) : leur cadre de ligne n'est jamais rangé.
+  // La base connaît-elle la nature « facture » (le cadre du numéro de la facture, migration 133) ? Sans elle, la fonction de la base refuserait TOUT l'appel.
+  nature_facture: "select 'facture' = any (public.liste_factures_natures_reperes()) as connue",
   positions_eco: 'select d."position"::int as "position" from public.lignes_facture_detail d where d.facture_id = $1::uuid and not d.ajoutee_a_la_main and d.valeur_lue_designation ~* $2::text',
 });
+
+/** La nature du cadre du numéro de la facture (migration 133). Elle ne compte jamais dans « la facture a des repères » : les passages et le garde-fou l'ignorent. */
+export const NATURE_FACTURE = 'facture';
+/** Les cadres hors numéro de facture : ce qui dit si une facture est « repérée ». */
+export const sansCadreDeNumero = (liste) => (Array.isArray(liste) ? liste.filter((c) => c?.nature !== NATURE_FACTURE) : []);
 
 /** La table des repères existe-t-elle ? (une requête, jamais gardée en mémoire). */
 export async function facturesReperesInstalles(cx) {
@@ -27,6 +34,8 @@ export async function facturesReperesInstalles(cx) {
  * Note les repères d'UNE facture en un seul appel. Rend { notes, archives } (+ `absente`, `trop` ou `erreur`). `strict` (rattrapage) : une erreur remonte ; sinon une erreur est rattrapée au point de reprise.
  * LE point commun de toutes les voies (lecture neuve, relectures, rattrapage d'une facture, lot ; code comme IA) : le cadre de nature « ligne » d'une éco-contribution est retiré ICI, juste avant l'écriture
  * (le repérage, lui, connaît toujours la ligne : elle sert à reconnaître les rangées). Les cadres de bon et de chantier restent, même si la première ligne du bon est une éco-contribution.
+ * Le cadre du NUMÉRO de la facture (nature « facture ») reste aussi, même rattaché à une éco-contribution ; mais sur une base SANS la migration 133 il est retiré ICI, dans le point de reprise,
+ * avant l'appel (la fonction de la base refuserait toute la liste et ferait perdre les autres cadres).
  * `remplacer` : archive d'abord tous les repères actifs de la facture (lignes remplacées, relecture à fond, rattrapage « refaire »). Rien n'est demandé à la base si la liste est vide et que rien n'est à remplacer.
  */
 export async function noterReperesFacture(cx, factureId, liste, { remplacer = false, strict = false } = {}) {
@@ -42,6 +51,7 @@ export async function noterReperesFacture(cx, factureId, liste, { remplacer = fa
       const eco = new Set(((await cx.interroger(SQL_REPERES.positions_eco, [factureId, MOTIF_ECO]))?.rows ?? []).map((x) => Number(x.position)));
       if (eco.size) aRanger = liste.filter((c) => !(c?.nature === 'ligne' && eco.has(Number(c.position))));
     }
+    if (aRanger.some((c) => c?.nature === NATURE_FACTURE) && (await cx.interroger(SQL_REPERES.nature_facture, []))?.rows?.[0]?.connue !== true) aRanger = aRanger.filter((c) => c?.nature !== NATURE_FACTURE);
     if (!aRanger.length && !remplacer) return { notes: 0, archives: 0 };
     const r = (await cx.interroger(SQL_REPERES.noter, [factureId, JSON.stringify(aRanger), remplacer === true])).rows[0]?.r;
     const o = typeof r === 'string' ? JSON.parse(r) : r;

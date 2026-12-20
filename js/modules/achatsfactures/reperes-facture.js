@@ -4,12 +4,15 @@
 // même élément) est ignoré. Le clic ne lit rien de plus : tout est déjà là.
 // Le format d'un cadre est celui du lecteur commun (achatscommun/pdf-lecteur.js, `poserReperes`) : { page, x, y, l, h, role, libelle }, fractions de la page.
 
-export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'chantier']);
+// « facture » (20/12/2026, migration 133) : le cadre du NUMÉRO DE LA FACTURE, un seul par facture, montré TOUJOURS (à toutes les étapes, avec ou sans ligne choisie).
+export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'chantier', 'facture']);
+/** L'entrée À PART du cadre du numéro dans l'index (jamais sous la première ligne, à laquelle la base le rattache : il n'est ni le cadre de cette ligne ni celui de son bon). */
+export const ENTREE_NUMERO = '#numero-de-la-facture';
 
 export const TEXTES_REPERES = Object.freeze({
   introuvable: 'Repère non trouvé : l\'élément est lu mais je ne sais pas où il est écrit sur la page.',
   scan: 'Document scanné : l\'élément ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.',
-  libelles: Object.freeze({ ligne: 'Ligne de la facture', bl: 'Numéro de BL', chantier: 'Chantier' }),
+  libelles: Object.freeze({ ligne: 'Ligne de la facture', bl: 'Numéro de BL', chantier: 'Chantier', facture: 'Numéro de la facture' }),
   voirLigne: 'Voir cette ligne sur la facture',
   voirBon: 'Voir ce bon sur la facture',
 });
@@ -41,7 +44,7 @@ export const estEcoContribution = (designation) => typeof designation === 'strin
 
 /**
  * Les repères rangés par ligne lue (`lignes` : les lignes de la facture, pour écarter le cadre de ligne d'une éco-contribution ; ses cadres de bon et de chantier restent) : Map(identifiant de ligne → { ligne, bl, chantier }). Deux repères pour le même couple (ligne, nature) : AUCUN des deux (ambigu = aucun cadre ; la base
- * l'interdit déjà, c'est un filet).
+ * l'interdit déjà, c'est un filet). Le cadre du numéro de la facture a son entrée à part (`ENTREE_NUMERO`) ; deux cadres de numéro pour la même facture : aucun.
  */
 export function indexerReperes(reperes, lignes = []) {
   const eco = new Set((Array.isArray(lignes) ? lignes : []).filter((l) => l?.id && estEcoContribution(l.valeur_lue_designation ?? l.designation)).map((l) => String(l.id)));
@@ -50,11 +53,12 @@ export function indexerReperes(reperes, lignes = []) {
   const ambigus = new Set();
   for (const r of Array.isArray(reperes) ? reperes : []) {
     if (r.nature === 'ligne' && eco.has(String(r.ligne_id))) continue;   // un cadre déjà rangé pour une éco-contribution n'est plus montré (rien n'est modifié en base)
-    const k = `${r.ligne_id}|${r.nature}`;
+    const entree = r.nature === 'facture' ? ENTREE_NUMERO : r.ligne_id;
+    const k = `${entree}|${r.nature}`;
     if (vus.has(k)) { ambigus.add(k); continue; }
     vus.add(k);
-    if (!parLigne.has(r.ligne_id)) parLigne.set(r.ligne_id, {});
-    parLigne.get(r.ligne_id)[r.nature] = r;
+    if (!parLigne.has(entree)) parLigne.set(entree, {});
+    parLigne.get(entree)[r.nature] = r;
   }
   for (const k of ambigus) { const [id, nature] = k.split('|'); if (parLigne.get(id)) delete parLigne.get(id)[nature]; }
   return parLigne;
@@ -72,6 +76,19 @@ export const cadresDeLigne = (index, ligneId) => { const r = ligneId ? index?.ge
 export function cadresDeBon(index, premiereLigneId) {
   const e = premiereLigneId ? index?.get(String(premiereLigneId)) : null;
   return [e?.bl, e?.chantier].filter(Boolean).map(cadre);
+}
+
+/** Le cadre du numéro de la facture ([] s'il n'y en a pas : facture pas encore reprise, base sans 133, numéro introuvable ; rien à dire à l'écran, aucun message). */
+export const cadreDuNumero = (index) => { const r = index?.get(ENTREE_NUMERO)?.facture; return r ? [cadre(r)] : []; };
+
+/**
+ * Ce que le lecteur reçoit : les cadres du choix (ligne ou bon), puis TOUJOURS celui du numéro de la facture. `ouvrir` : la page à ouvrir est celle du premier cadre (le choix d'abord ;
+ * sans choix, la page du numéro : la visionneuse s'ouvre sur la page de la facture affichée) ; une ligne ou un bon choisi SANS cadre ne déplace pas le lecteur (comme avant).
+ */
+export function cadresAPoser(index, cadresDuChoix, aUnChoix, premierAffichage = true) {
+  const choix = Array.isArray(cadresDuChoix) ? cadresDuChoix : [];
+  // Sans choix, le lecteur n'ouvre la page du numéro qu'au PREMIER affichage de la facture : ensuite (ligne désélectionnée, page redessinée), il reste où la personne l'a laissé.
+  return { liste: [...choix, ...cadreDuNumero(index)], ouvrir: choix.length > 0 || (!aUnChoix && premierAffichage === true) };
 }
 
 /** La ligne affichée qui ouvre un bon (`premiere_ligne` = position de la ligne lue), ou null. Les lignes ajoutées à la main n'ont pas de position lue. */

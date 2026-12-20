@@ -55,6 +55,6 @@ for (const id of cibles) {
   if (r.lecture === 'sans_scan' || r.lecture === 'sans_lignes') { ignorees += 1; continue; }
   reperes += r.reperes ?? 0; notes += r.notes ?? 0; archives += r.archives ?? 0;
   if (!(r.reperes > 0)) sans += 1;
-  console.log(`${id} : ${r.lignes ?? 0} ligne(s), ${r.reperes ?? 0} repère(s) trouvé(s), lecture « ${r.lecture} »${ecrire ? `, ${r.notes ?? 0} rangé(s), ${r.archives ?? 0} archivé(s)` : ''}.`);
+  console.log(`${id} : ${r.lignes ?? 0} ligne(s), ${r.lignes_reperees ?? 0} sur ${r.lignes_attendues ?? 0} ligne(s) attendue(s) repérée(s) (hors éco-contributions), ${r.reperes ?? 0} repère(s) trouvé(s), lecture « ${r.lecture} »${ecrire ? `, ${r.notes ?? 0} rangé(s), ${r.archives ?? 0} archivé(s)` : ''}.`);
 }
 console.log(`Total : ${reperes} repère(s) trouvé(s), ${sans} facture(s) sans repère, ${ignorees} facture(s) sans PDF lu ou sans ligne, ${arepasser} facture(s) à repasser (changées pendant la lecture)${ecrire ? `, ${notes} rangé(s), ${archives} archivé(s)` : ' (essai : rien d\'écrit)'}.`);

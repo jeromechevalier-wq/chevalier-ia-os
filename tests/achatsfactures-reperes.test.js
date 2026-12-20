@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { lirePdf, rangsDePage, PAGES_LECTURE_MAX } from '../functions/src/base/lecture-factures/pdf.js';
 import { rangeesAvecPositions } from '../functions/src/base/pdf-positions.js';
 import { rangeesAvecPositions as rangeesBalance } from '../functions/src/base/previsionnel-balance-pdf.js';
-import { repererFacture, lectureQuiColle, tauxDeLaFacture } from '../functions/src/base/lecture-factures/reperes.js';
+import { repererFacture as repererAvecNumero, lectureQuiColle, tauxDeLaFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { lectureQuiColle as lectureQuiCollePage } from '../js/modules/achatsfactures/lignes-facture.js';
 import { lectureQuiColle as lectureQuiColleAssistant } from '../functions/src/base/assistant-achats.js';
 import { bonsDesLignes } from '../functions/src/base/lecture-factures/bons-livraison.js';
@@ -21,6 +21,9 @@ import { creerServiceLecture } from '../functions/src/base/lecture-courrier.js';
 import { pdfDeRangees, ligne, texte, hautFraction } from './_factures-reperage-pdf.js';
 import { repererFactureAvant } from './_reperes-main-ref.js';
 
+// Ce fichier prouve les cadres des LIGNES, des BONS et des CHANTIERS. Depuis le 20/12/2026 le module rend en plus, en dernier, le cadre du numéro de la facture (nature « facture », prouvé dans
+// achatsfactures-reperes-numero.test.js) : il est mis de côté ici, pour que chaque test d'avant continue de dire exactement ce qu'il disait (mêmes cadres, mêmes comptes, sur les mêmes jeux).
+const repererFacture = (args) => repererAvecNumero(args).filter((c) => c.nature !== 'facture');
 const FACTURE = '22222222-2222-4222-8222-222222222222';
 const ADMIN = 'administrateur@exemple.test';
 const racine = new URL('..', import.meta.url);
