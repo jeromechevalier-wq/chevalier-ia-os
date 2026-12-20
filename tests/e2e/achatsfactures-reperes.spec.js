@@ -159,8 +159,16 @@ test('12c.4 vitesse : au clic, aucune requête (ni lecture, ni stockage) ; une s
   const avant = await page.evaluate(() => window.__appels.length);
   const reperesLus = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures_reperes').length);
   expect(reperesLus).toBe(1);
-  let requetes = 0;
-  page.on('request', () => { requetes += 1; });
+  // À la première connexion sur une base de test vide, la coquille range en arrière-plan ses réglages par défaut (documents `crm_parametres/*` et `os_kpi/*` de Firestore) : prouvé sur main
+  // le 20/12/2026 (6 à 9 requêtes, les mêmes sans cette page). Ces écritures n'ont aucun rapport avec le clic : on attend qu'elles soient finies (une seconde sans aucune requête) AVANT de compter.
+  // Le compte lui-même reste strict : aucune requête, de quelque sorte que ce soit, entre le clic et le cadre.
+  let derniere = Date.now();
+  const noter = () => { derniere = Date.now(); };
+  page.on('request', noter);
+  await expect.poll(() => Date.now() - derniere, { message: 'le réseau de la coquille doit se calmer avant la mesure', timeout: 20_000 }).toBeGreaterThan(1000);
+  page.off('request', noter);
+  const requetes = [];
+  page.on('request', (r) => { requetes.push(`${r.method()} ${r.url().slice(0, 140)}`); });
   const debut = Date.now();
   await rangee(page, 2).click();
   await expect(cadres(page)).toHaveCount(1);
@@ -169,7 +177,7 @@ test('12c.4 vitesse : au clic, aucune requête (ni lecture, ni stockage) ; une s
   await rangee(page, 2).click();
   await expect(cadres(page)).toHaveCount(1);
   expect(await page.evaluate(() => window.__appels.length)).toBe(avant);
-  expect(requetes).toBe(0);
+  expect(requetes, 'aucune requête au clic').toEqual([]);
   console.log(`12c.4 : cadre posé en ${duree} ms (mesure indicative, aucun seuil)`);
 });
 
