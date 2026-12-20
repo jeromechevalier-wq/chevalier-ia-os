@@ -962,7 +962,7 @@ describe('12c.19 correctifs S (signe), F (mots de la désignation) et O (ordre d
     const parasites = {
       'date seule': rangee(0.05, '05/11/2032'),
       'numéro de client seul': rangee(0.06, '4411002'),
-      'numéro de bon seul': rangee(0.07, '260701109'),
+      'numéro de bon seul': rangee(0.07, '910001234'),
       'téléphone seul': rangee(0.08, '04 92 00 00 00'),
       'avoir déduit dans une désignation': rangee(0.09, 'Avoir n° 12 du 01/12 déduit'),
       'facture d\'acompte datée': rangee(0.10, 'Facture d\'acompte du 01/02', '3,00'),
@@ -970,7 +970,7 @@ describe('12c.19 correctifs S (signe), F (mots de la désignation) et O (ordre d
     };
     for (const [nom, rang] of Object.entries(parasites)) {
       test(`une facture avec ${nom} : mêmes cadres qu'avant`, () => {
-        const r = memesCadres([[rang, ...rangeesDeBase]], lignesDeBase, { numero: '260701110' });
+        const r = memesCadres([[rang, ...rangeesDeBase]], lignesDeBase, { numero: '910001235' });
         assert.equal(r.length, 3);
       });
     }
@@ -1049,16 +1049,16 @@ describe('12c.19 correctifs S (signe), F (mots de la désignation) et O (ordre d
       assert.deepEqual(r.map((x) => x.page).sort(), [1, 2]);
     });
     describe('le numéro est lu en ENTIER (tirets, barres, espaces)', () => {
-      for (const [nom, num] of [['tirets', (k) => `FA-2026-00${k}`], ['barre', (k) => `2026/00${k}`], ['espaces', (k) => `F 2026 00${k}`], ['chiffres', (k) => `26070110${k}`]]) {
+      for (const [nom, num] of [['tirets', (k) => `FA-2026-00${k}`], ['barre', (k) => `2026/00${k}`], ['espaces', (k) => `F 2026 00${k}`], ['chiffres', (k) => `91000120${k}`]]) {
         test(`numéros à ${nom} : trois factures, seule la deuxième est prise`, () => {
           const pages = [[entete(0.05, num(1)), bloc(0.1), entete(0.2, num(2)), bloc(0.3), bloc(0.4), entete(0.5, num(3)), bloc(0.6)]];
           assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: num(2) }), 0.3, 0.4));
         });
       }
-      test('260701109 contre 2607011090 : deux numéros différents', () => {
-        const pages = [[entete(0.05, '260701109'), bloc(0.1), bloc(0.2), entete(0.3, '2607011090'), bloc(0.4), bloc(0.5)]];
-        assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: '260701109' }), 0.1, 0.2));
-        assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: '2607011090' }), 0.4, 0.5));
+      test('910001234 contre 9100012340 : deux numéros différents', () => {
+        const pages = [[entete(0.05, '910001234'), bloc(0.1), bloc(0.2), entete(0.3, '9100012340'), bloc(0.4), bloc(0.5)]];
+        assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: '910001234' }), 0.1, 0.2));
+        assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: '9100012340' }), 0.4, 0.5));
       });
       test('« 1002 » puis « 1002 B » : deux documents', () => {
         const pages = [[entete(0.05, '1002'), bloc(0.1), bloc(0.2), entete(0.3, '1002 B'), bloc(0.4), bloc(0.5)]];
@@ -1119,23 +1119,23 @@ describe('12c.19 correctifs S (signe), F (mots de la désignation) et O (ordre d
     describe('numéro écrit seul sur sa rangée (en-tête de page de certains fournisseurs)', () => {
       const seul = (y, n) => rangee(y, n);
       test('un seul numéro de cette forme dans le PDF : un seul document, tout le PDF', () => {
-        const pages = [[seul(0.02, '260701109'), bloc(0.1), bloc(0.2)], [seul(0.02, '260701109')]];
-        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '260701109' }).length, 2);
+        const pages = [[seul(0.02, '910001234'), bloc(0.1), bloc(0.2)], [seul(0.02, '910001234')]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '910001234' }).length, 2);
       });
       test('un AUTRE numéro de même forme seul sur une rangée (autre facture, numéro de client, de bon) : on ne sait pas ce que c\'est, O coupé', () => {
-        const pages = [[seul(0.02, '260701109'), bloc(0.1), bloc(0.2)], [seul(0.02, '260701110'), bloc(0.1), bloc(0.2)]];
-        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '260701110' }).length, 0);
-        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '260701109' }).length, 0);
+        const pages = [[seul(0.02, '910001234'), bloc(0.1), bloc(0.2)], [seul(0.02, '910001235'), bloc(0.1), bloc(0.2)]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '910001235' }).length, 0);
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '910001234' }).length, 0);
       });
       test('une date, un numéro d\'une autre forme seul sur une rangée n\'ouvre rien et ne coupe rien', () => {
-        const pages = [[seul(0.01, '05/11/2032'), seul(0.015, 'BSSK9'), seul(0.02, '260701109'), bloc(0.1), bloc(0.2)]];
-        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '260701109' }).length, 2);
+        const pages = [[seul(0.01, '05/11/2032'), seul(0.015, 'BSSK9'), seul(0.02, '910001234'), bloc(0.1), bloc(0.2)]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '910001234' }).length, 2);
       });
       test('un numéro trop court (moins de 6 caractères) écrit seul n\'ouvre pas un document', () => {
         assert.equal(repererFacture({ pages: [[seul(0.02, '1002'), bloc(0.1), bloc(0.2)]], lignes: jumelles, numero: '1002' }).length, 0);
       });
       test('numéro de la facture jamais écrit seul : O coupé', () => {
-        assert.equal(repererFacture({ pages: [[bloc(0.1), bloc(0.2)]], lignes: jumelles, numero: '260701109' }).length, 0);
+        assert.equal(repererFacture({ pages: [[bloc(0.1), bloc(0.2)]], lignes: jumelles, numero: '910001234' }).length, 0);
       });
     });
     test('« relevé de factures » sans en-têtes exploitables : O coupé même avec un numéro', () => {
@@ -1153,7 +1153,7 @@ describe('12c.19 correctifs S (signe), F (mots de la désignation) et O (ordre d
     });
   });
   describe('ORACLE', () => {
-    const FORMATS_NUMERO = [(k) => String(260700100 + k), (k) => `FA-2026-00${k}`, (k) => `2026/00${k}`, (k) => `F 2026 00${k}`];
+    const FORMATS_NUMERO = [(k) => String(910001000 + k), (k) => `FA-2026-00${k}`, (k) => `2026/00${k}`, (k) => `F 2026 00${k}`];
     const enteteDe = (num, h) => [
       [[`Facture n° ${num} du 01/01/2032`]], [[`N° de facture : ${num}`]], [[`FACTURE ${num}`]], [[`Facture d'acompte n° ${num}`]],
       [['Facture N°', 'Date'], [num, '01/01/2032']], [['Facture', `n° ${num}`]],
