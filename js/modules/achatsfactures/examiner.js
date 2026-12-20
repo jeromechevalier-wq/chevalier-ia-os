@@ -392,7 +392,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }
     const contenu = await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
     if (!vivant || n !== numeroLecture) return;
-    d = { f, etatIa: val(ei), rejet: val(rj), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr)) };
+    d = { f, etatIa: val(ei), rejet: val(rj), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr), toutesLignes) };
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     if (repereChoisi && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
     d.f = nommer(d.f);

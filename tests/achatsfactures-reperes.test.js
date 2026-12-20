@@ -500,6 +500,7 @@ function montageRattrapage({ octets, moteur = 'notre_code', installee = true, li
     const c = await base.ouvrir();
     return { liberer() {}, async interroger(sql, v = []) {
       if (sql === SQL_FACTURE_ET_SCAN) return { rows: scan ? [{ fichier_path: 'courrier/exemple.pdf', extraction }] : [] };
+      if (sql === SQL_REPERES.positions_eco) return { rows: lignes.filter((l) => typeof l.designation === 'string' && new RegExp(v[1], 'i').test(l.designation)).map((l) => ({ position: l.position })) };
       if (sql.includes('lignes_facture_detail d where d.facture_id')) { passage += 1; return { rows: (passage > 1 && lignesApres ? lignesApres : lignes).map((l) => ({ ajoutee_a_la_main: false, ...l })) }; }
       return c.interroger(sql, v);
     } };

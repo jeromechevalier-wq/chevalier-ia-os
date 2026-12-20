@@ -3,6 +3,7 @@
 // Le code marche SANS la migration : avant d'écrire, il demande à la base si la table existe (réponse jamais gardée) ; absente = aucun repère, aucune erreur.
 // Un repère est un confort : une erreur d'écriture des repères n'annule JAMAIS la lecture d'une facture (point de reprise : on revient avant l'appel, la lecture reste).
 import { repererFacture } from './lecture-factures/reperes.js';
+import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 
 /** Le plafond de la fonction de la base (une liste plus longue y est refusée). */
 export const REPERES_FACTURES_MAX = 5000;
@@ -13,6 +14,8 @@ export const SQL_REPERES = Object.freeze({
   liberer_point: 'release savepoint reperes_factures',
   retour_point: 'rollback to savepoint reperes_factures',
   noter: 'select public.factures_noter_reperes($1::uuid, $2::jsonb, $3::boolean) as r',
+  // Les positions des éco-contributions de la facture ($2 = MOTIF_ECO) : leur cadre de ligne n'est jamais rangé.
+  positions_eco: 'select d."position"::int as "position" from public.lignes_facture_detail d where d.facture_id = $1::uuid and not d.ajoutee_a_la_main and d.valeur_lue_designation ~* $2::text',
 });
 
 /** La table des repères existe-t-elle ? (une requête, jamais gardée en mémoire). */
@@ -22,6 +25,8 @@ export async function facturesReperesInstalles(cx) {
 
 /**
  * Note les repères d'UNE facture en un seul appel. Rend { notes, archives } (+ `absente`, `trop` ou `erreur`). `strict` (rattrapage) : une erreur remonte ; sinon une erreur est rattrapée au point de reprise.
+ * LE point commun de toutes les voies (lecture neuve, relectures, rattrapage d'une facture, lot ; code comme IA) : le cadre de nature « ligne » d'une éco-contribution est retiré ICI, juste avant l'écriture
+ * (le repérage, lui, connaît toujours la ligne : elle sert à reconnaître les rangées). Les cadres de bon et de chantier restent, même si la première ligne du bon est une éco-contribution.
  * `remplacer` : archive d'abord tous les repères actifs de la facture (lignes remplacées, relecture à fond, rattrapage « refaire »). Rien n'est demandé à la base si la liste est vide et que rien n'est à remplacer.
  */
 export async function noterReperesFacture(cx, factureId, liste, { remplacer = false, strict = false } = {}) {
@@ -32,7 +37,13 @@ export async function noterReperesFacture(cx, factureId, liste, { remplacer = fa
   }
   if (!(await facturesReperesInstalles(cx))) return { notes: 0, archives: 0, absente: true };
   const ecrire = async () => {
-    const r = (await cx.interroger(SQL_REPERES.noter, [factureId, JSON.stringify(liste), remplacer === true])).rows[0]?.r;
+    let aRanger = liste;
+    if (liste.some((c) => c?.nature === 'ligne')) {
+      const eco = new Set(((await cx.interroger(SQL_REPERES.positions_eco, [factureId, MOTIF_ECO]))?.rows ?? []).map((x) => Number(x.position)));
+      if (eco.size) aRanger = liste.filter((c) => !(c?.nature === 'ligne' && eco.has(Number(c.position))));
+    }
+    if (!aRanger.length && !remplacer) return { notes: 0, archives: 0 };
+    const r = (await cx.interroger(SQL_REPERES.noter, [factureId, JSON.stringify(aRanger), remplacer === true])).rows[0]?.r;
     const o = typeof r === 'string' ? JSON.parse(r) : r;
     return { notes: Number(o?.notes) || 0, archives: Number(o?.archives) || 0 };
   };
