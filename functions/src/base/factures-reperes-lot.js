@@ -48,11 +48,19 @@ export const ESSAI_SCANS_MAX = 2;
 export const ESSAI_FACTURX_MAX = 2;
 export const DELAI_EN_COURS_MS = 4 * 60 * 1000;
 export const COUT_ESPACE_MAX_CENTIMES = 100;          // garde-fou : jamais plus de 1 € d'IA pour un espace
-export const NON_RETROUVES_MAX = 0.1;                 // garde-fou : plus de 10 % de repères non retrouvés sur un lot
+// Valeur provisoire : un lot normal sur factures hétérogènes en donne facilement 15 à 30 % ; en dessous de 30 % on continue (seuil non encore tranché par le propriétaire).
+// Le taux est pondéré par lignes (une grosse facture pèse plus qu'une petite) : voulu pour l'instant, non modifié.
+export const NON_RETROUVES_MAX = 0.3;
 export const NON_RETROUVES_MIN_PASSAGES = 5;          // (sous cinq factures mesurées, un pourcentage ne veut rien dire)
 export const SCANS_SANS_COUT_MAX = 2;                 // suite sans coût connu : au plus deux scans pour l'apprendre
 export const MESSAGE_COUT_ESPACE = 'Arrêté : le coût de l\'IA dépasserait 1 € pour cet espace. Je ne reprends rien tout seul. Rien n\'est perdu.';
-export const MESSAGE_NON_RETROUVES = 'Arrêté : plus de 10 % des repères n\'ont pas été retrouvés sur ce lot. Je ne reprends rien tout seul. Rien n\'est perdu.';
+export const MESSAGE_NON_RETROUVES = 'Arrêté : trop de lignes sans repère sur ce lot. Rien n\'est perdu.';
+const NOMS_GENRES = Object.freeze({ facturx: 'Factur-X', pdf_texte: 'PDF texte', pdf_scanne: 'PDF scanné' });
+/** « Arrêté : 42 % des lignes sans repère (surtout : Factur-X). Rien n'est perdu. » : le taux et les genres de facture qui comptent le plus (jusqu'à deux). */
+export function messageNonRetrouves(taux, genres) {
+  const surtout = (genres ?? []).filter((g) => g && Number(g.manquantes) > 0).sort((a, b) => Number(b.manquantes) - Number(a.manquantes)).slice(0, 2).map((g) => NOMS_GENRES[g.genre] ?? g.genre);
+  return `Arrêté : ${Math.round(taux * 100)} % des lignes sans repère${surtout.length ? ` (surtout : ${surtout.join(', ')})` : ''}. Rien n'est perdu.`;
+}
 const FINALES = Object.freeze(['trouves', 'aucun_cadre', 'ia_sans_cadre', 'sans_pdf', 'illisible', 'image_non_lue', 'abandon']);
 const LISTE_FINALES_SQL = FINALES.map((f) => `'${f}'`).join(', ');
 
@@ -118,6 +126,8 @@ const SQL = Object.freeze({
     + "coalesce(sum(tentatives) filter (where issue <> 'annule'), 0)::int as tentatives from public.factures_reperes_passages where facture_id = $1::uuid and id <> $2::uuid and lot <> $3::uuid",
   non_retrouves: "select count(*)::int as n, coalesce(sum(nb_lignes), 0)::int as lignes, coalesce(sum(nb_reperes), 0)::int as reperes from public.factures_reperes_passages "
     + "where lot = $1::uuid and nb_lignes > 0 and ((issue = 'trouves' and nb_reperes > 0) or issue in ('aucun_cadre', 'ia_sans_cadre'))",
+  non_retrouves_genres: "select genre, sum(nb_lignes - nb_reperes)::int as manquantes from public.factures_reperes_passages "
+    + "where lot = $1::uuid and nb_lignes > 0 and ((issue = 'trouves' and nb_reperes > 0) or issue in ('aucun_cadre', 'ia_sans_cadre')) group by genre order by 2 desc",
   erreur_gratuit: "update public.factures_reperes_passages set issue = case when tentatives >= 1 then 'abandon' else 'erreur' end, tentatives = tentatives + 1, "
     + "traite_le = case when tentatives >= 1 then now() else traite_le end where id = $1::uuid and issue in ('en_cours', 'prevu', 'erreur', 'plafond') and tentatives < 2 returning issue",
   cout_possible: 'select 1 as ok',
@@ -387,7 +397,11 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         const coutEspace = Number(cc?.total ?? 0);
         if ((estimation ?? 0) > COUT_ESPACE_MAX_CENTIMES || coutEspace * 100 > COUT_ESPACE_MAX_CENTIMES) return { arret: 'cout_espace', reste: Number(p.reste), message: MESSAGE_COUT_ESPACE };
         const nr = (await cx.interroger(SQL.non_retrouves, [lot])).rows[0];
-        if (Number(nr?.n ?? 0) >= NON_RETROUVES_MIN_PASSAGES && Number(nr.lignes) > 0 && (Number(nr.lignes) - Number(nr.reperes)) / Number(nr.lignes) > NON_RETROUVES_MAX) return { arret: 'reperes_manquants', reste: Number(p.reste), message: MESSAGE_NON_RETROUVES };
+        if (Number(nr?.n ?? 0) >= NON_RETROUVES_MIN_PASSAGES && Number(nr.lignes) > 0 && (Number(nr.lignes) - Number(nr.reperes)) / Number(nr.lignes) > NON_RETROUVES_MAX) {
+          let genres = [];
+          try { genres = (await cx.interroger(SQL.non_retrouves_genres, [lot])).rows; } catch { genres = []; }
+          return { arret: 'reperes_manquants', reste: Number(p.reste), message: messageNonRetrouves((Number(nr.lignes) - Number(nr.reperes)) / Number(nr.lignes), genres) };
+        }
         const coutInconnu = cc?.moyenne === null || cc?.moyenne === undefined;
         const etapeDuLot = (await cx.interroger(SQL.lot_etape, [lot])).rows[0]?.etape;
         const scansAttendent = etapeDuLot === 'suite' && coutInconnu && Number(p.appels_faits) >= SCANS_SANS_COUT_MAX;

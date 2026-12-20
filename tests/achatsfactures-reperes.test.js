@@ -133,6 +133,30 @@ describe('12c.19 un faux cadre est pire que pas de cadre', () => {
     assert.equal(un([rangee(0.2, 'Tube cuivre 16 mm', '700,00')], l).length, 0);
     assert.equal(un([rangee(0.2, 'Tube', '600,00')], { ...l, designation: 'Tube' }).length, 0, 'désignation trop courte');
   });
+  test('préfixe code (« CHON1 : ») : retrouvé sur le PDF imprimé sans le préfixe ; deux rangées identiques : aucun repère ; désignation absente : aucun repère', () => {
+    const l = { position: 1, reference_fournisseur: null, designation: 'CHON1 : Honoraires comptables mensuels', quantite: 1, montant_ht: 600 };
+    assert.equal(un([rangee(0.2, 'Honoraires comptables mensuels', '600,00')], l).length, 1);
+    assert.equal(un([rangee(0.2, 'CHON1 : Honoraires comptables mensuels', '600,00')], l).length, 1, 'préfixe imprimé aussi : comme avant');
+    assert.equal(un([rangee(0.2, 'PA LVC : Honoraires comptables mensuels', '600,00')], { ...l, designation: 'PA LVC : Honoraires comptables mensuels' }).length, 1);
+    assert.equal(un([rangee(0.2, 'Honoraires comptables mensuels', '600,00'), rangee(0.4, 'Honoraires comptables mensuels', '600,00')], l).length, 0, 'deux rangées : aucun repère');
+    assert.equal(un([rangee(0.2, 'Autre prestation de conseil', '600,00')], l).length, 0, 'désignation absente');
+  });
+  test('repli TTC : seulement si le HT ne trouve rien, taux 5,5 / 10 / 20 % de la facture, désignation exigée, une seule rangée', () => {
+    const l = { position: 1, reference_fournisseur: null, designation: 'CHON1 : Honoraires comptables mensuels', quantite: 1, montant_ht: 600 };
+    const ext = (ht, tva) => ({ montant_ht: ht, montant_tva: tva });
+    const avec = (rangs, extraction, ligne = l) => repererFacture({ pages: [rangs], lignes: [ligne], bons: [], extraction });
+    const ttc = [rangee(0.2, 'Honoraires comptables mensuels', '720,00')];
+    assert.equal(avec(ttc, ext(1000, 200)).length, 1, 'TTC à 20 %');
+    assert.equal(avec([rangee(0.2, 'Honoraires comptables mensuels', '660,00')], ext(1000, 100)).length, 1, 'TTC à 10 %');
+    assert.equal(avec([rangee(0.2, 'Honoraires comptables mensuels', '633,00')], ext(1000, 55)).length, 1, 'TTC à 5,5 %');
+    assert.equal(avec(ttc, ext(1000, 150)).length, 0, 'taux de 15 % : aucun repli');
+    assert.equal(avec(ttc, { montant_ht: null, montant_tva: null }).length, 0, 'taux inconnu : aucun repli');
+    assert.equal(avec(ttc, null).length, 0, 'sans extraction : aucun repli');
+    assert.equal(avec([rangee(0.2, 'Honoraires comptables mensuels', '720,00'), rangee(0.4, 'Honoraires comptables mensuels', '720,00')], ext(1000, 200)).length, 0, 'deux rangées TTC : aucun repère');
+    assert.equal(avec([...ttc, rangee(0.4, 'Honoraires comptables mensuels', '600,00')], ext(1000, 200)).length, 1, 'le HT existe ailleurs sur une rangée à désignation : le HT gagne (une seule rangée HT)');
+    assert.equal(avec([rangee(0.2, 'Honoraires comptables mensuels', '600,00'), rangee(0.4, 'Honoraires comptables mensuels', '600,00'), ...ttc], ext(1000, 200)).length, 0, 'HT ambigu : jamais le TTC pour départager');
+    assert.equal(avec([rangee(0.2, 'Autre prestation de conseil', '720,00')], ext(1000, 200)).length, 0, 'désignation absente');
+  });
   test('un report, un total de page et un en-tête de bon ne sont jamais une ligne', () => {
     const l = ligneRef(1, 'REF-1', 600);
     const avec = (r) => un([r, rangee(0.4, 'REF-1', '600,00')], l);
