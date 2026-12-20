@@ -212,6 +212,7 @@ function numeroApresLeMot(mots) {
  */
 function ouverturesDeDocument(rs, voulu = '') {
   const sortie = [];
+  const etrangers = [];   // les rangées des numéros étrangers (pour borner le segment du cadre du numéro, voir `cadreDuNumero`)
   let etranger = false;
   const forme = (t) => t.replace(/\d/g, '9').replace(/[a-z]/g, 'a');
   rs.forEach((r, i) => {
@@ -220,7 +221,7 @@ function ouverturesDeDocument(rs, voulu = '') {
     // Un numéro écrit SEUL sur sa rangée, de la forme du numéro de la facture traitée (en-tête de page de certains fournisseurs) : s'il est celui de la facture, il l'ouvre ; s'il est DIFFÉRENT, on ne sait pas
     // ce que c'est (autre facture, numéro client, de bon, de téléphone) et O est coupé. Une date ou un numéro d'une autre forme n'ouvre rien et ne coupe rien.
     if (cellules.length === 1 && voulu && compact(r.texte).length >= 6 && forme(compact(r.texte)) === forme(voulu)) {
-      if (compact(r.texte) === voulu) sortie.push({ i, genre: 'facture', numero: voulu }); else etranger = true;
+      if (compact(r.texte) === voulu) sortie.push({ i, genre: 'facture', numero: voulu }); else { etranger = true; etrangers.push(i); }
       return;
     }
     // « Avoir de prix sur le transport » est une désignation, pas un avoir : seul « Avoir » seul, ou suivi de « n° », d'une date ou d'un mot portant un chiffre, ouvre un document.
@@ -233,7 +234,7 @@ function ouverturesDeDocument(rs, voulu = '') {
     if (!mots.length || MOTS_QUI_COUPENT_UN_NUMERO.has(mots[0])) mots = norm((rs[i + 1]?.texte ?? '').split(' | ')[0]).split(' ').filter(Boolean);
     sortie.push({ i, genre: 'facture', numero: numeroApresLeMot(mots) });
   });
-  return { ouvertures: sortie, etranger };
+  return { ouvertures: sortie, etranger, etrangers };
 }
 const RE_FIN_DE_FACTURE = /^(?:net a payer|total (?:ttc|t t c))\b/;
 /**
@@ -242,12 +243,16 @@ const RE_FIN_DE_FACTURE = /^(?:net a payer|total (?:ttc|t t c))\b/;
  * - Des ouvertures, toutes de la facture traitée (numéro identique, comparé en entier) : UN seul document ; la zone va de la première ouverture à la fin de facture.
  * - Des ouvertures d'autres documents : le segment de la facture traitée, de son en-tête jusqu'à la prochaine ouverture d'un autre document, ou la fin de facture. Il faut UN seul segment.
  * Numéro de la facture absent, en-tête non reconnu, numéro trouvé plusieurs fois, numéro seul différent de même forme : null.
+ * `etrangersBornent` (cadre du NUMÉRO seulement, jamais O) : un numéro étranger seul sur sa rangée (l'en-tête de page d'une AUTRE facture du même PDF) ne coupe plus tout, il BORNE le segment comme l'ouverture
+ * d'un autre document. Les mêmes preuves restent exigées : un en-tête reconnu de CETTE facture, et un seul bloc (jamais deux endroits séparés par un autre document ou par un numéro étranger).
  */
-function perimetreDeO(rs, numero) {
+function perimetreDeO(rs, numero, { etrangersBornent = false } = {}) {
   const voulu = compact(String(numero ?? ''));
   if (!voulu) return null;
-  const { ouvertures, etranger } = ouverturesDeDocument(rs, voulu);
-  if (etranger || !ouvertures.length) return null;
+  const lu = ouverturesDeDocument(rs, voulu);
+  const { etranger } = lu;
+  if ((etranger && !etrangersBornent) || !lu.ouvertures.length) return null;
+  const ouvertures = etranger ? [...lu.ouvertures, ...lu.etrangers.map((i) => ({ i, genre: 'autre', numero: null }))].sort((a, b) => a.i - b.i) : lu.ouvertures;
   const miennes = ouvertures.filter((o) => o.genre === 'facture' && o.numero === voulu);
   if (!miennes.length) return null;
   const debut = miennes[0].i;
@@ -327,13 +332,15 @@ function occurrencesDuNumero(r, voulu) {
 /**
  * Le cadre du numéro de la facture, ou null. Cherché dans le segment PROUVÉ de cette facture (`perimetreDeO` : de son en-tête à son « net à payer », ou à l'ouverture du document suivant).
  * Écrit plusieurs fois : la première page de CETTE facture, de préférence près d'un mot « facture », « avoir » ou « n° », puis l'occurrence la plus haute.
+ * Un PDF de plusieurs factures (un relevé en première page, puis chaque facture avec son numéro seul en tête de page) : le segment de cette facture va de SON en-tête jusqu'au numéro de la facture suivante ;
+ * le numéro écrit sur le relevé (hors du segment) n'est jamais entouré.
  * Segment non prouvé : aucun cadre dès que le PDF montre plusieurs documents (numéro étranger, relevé, plusieurs en-têtes, en-tête de cette facture à plusieurs endroits) ; sinon le PDF est tenu pour
  * une seule facture, et le numéro ne doit être écrit que sur UNE page (sur deux pages sans découpage prouvé, rien ne dit laquelle est la sienne).
  */
 function cadreDuNumero(rs, numero) {
   const voulu = compact(String(numero ?? ''));
   if (voulu.length < 3 || !/\d/.test(voulu)) return null;
-  const zone = perimetreDeO(rs, numero);
+  const zone = perimetreDeO(rs, numero, { etrangersBornent: true });
   let debut = 0, fin = rs.length;
   if (zone) ({ debut, fin } = zone);
   else {
