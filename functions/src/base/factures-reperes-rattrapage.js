@@ -2,6 +2,7 @@
 // Elle relit le PDF de CETTE facture par le code seul (aucune IA, aucun coût : le PDF ne quitte jamais le serveur), compare avec les lignes que la base a gardées (valeur LUE), puis range les cadres par
 // `factures_noter_reperes` (un seul appel). Le chemin du PDF vient de la base (dernier scan lu), jamais de la demande. Aucune ligne, aucun scan, aucun montant n'est créé ou modifié.
 // `essai` (par défaut) : rien n'est écrit, la réponse dit combien de repères seraient rangés. `refaire` : archive d'abord les repères actifs de la facture puis range les nouveaux.
+// `reperes` = les cadres VRAIMENT rangés (sans les éco-contributions) ; `lignes_attendues` = les lignes lues hors éco-contributions ; `lignes_reperees` = celles qui ont leur cadre.
 // La réponse ne contient que des NOMBRES et un mot d'état : jamais un nom, un libellé, une référence ni un montant. Maison dont le moteur de lecture est n8n : aucun repère (12c.18).
 // Jamais lancé sur une base réelle sans l'accord du propriétaire ; réservé à la maison qui a la base (RESERVEES_JEROME, .github/A-FAIRE.md).
 import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
@@ -9,7 +10,8 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { lirePdf } from './lecture-factures/pdf.js';
 import { repererFacture } from './lecture-factures/reperes.js';
-import { noterReperesFacture, facturesReperesInstalles, SQL_LIGNES_POUR_REPERES } from './factures-reperes.js';
+import { noterReperesFacture, facturesReperesInstalles, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from './factures-reperes.js';
+import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 
 export const ACTION_RATTRAPER_REPERES_FACTURES = 'achats_rattraper_reperes_factures';
 /** Le préfixe est le nom ENTIER de l'action (comme `historique_achats`) : aucune autre action de lecture n'est capturée. */
@@ -27,6 +29,7 @@ export const SQL_MOTEUR = 'select public.moteur_lecture_factures() as moteur';
 // Exactement ce que l'écran lit : le fichier et l'analyse de la vue `factures` (jamais « le dernier scan »).
 export const SQL_FACTURE_ET_SCAN = 'select f.fichier_path, f.extraction from public.factures f where f.id = $1::uuid';
 
+const RE_ECO = new RegExp(MOTIF_ECO, 'i');
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 const empreinte = (lignes) => JSON.stringify(lignes.map((l) => [l.position, l.reference_fournisseur ?? null, l.designation ?? null, l.quantite ?? null, l.montant_ht ?? null, l.ajoutee_a_la_main === true]));
 
@@ -67,11 +70,17 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
         const scan = (await cx.interroger(SQL_FACTURE_ET_SCAN, [d.facture_id])).rows[0];
         if (!scan?.fichier_path || !scan.extraction || typeof scan.extraction !== 'object') return { lecture: 'sans_scan' };
         const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [d.facture_id])).rows;
-        return { scan, lignes };
+        // La base connaît-elle le cadre du numéro de la facture (migration 133) ? Sinon il ne sera pas rangé : il n'est pas compté non plus, même à l'essai.
+        const numeroConnu = (await cx.interroger(SQL_REPERES.nature_facture, []))?.rows?.[0]?.connue === true;
+        return { scan, lignes, numeroConnu };
       });
-      if (avant.lecture) { noter('ok', avant.lecture); return { ...sortie, lignes: 0, reperes: 0, lecture: avant.lecture }; }
+      const rien = { lignes: 0, reperes: 0, lignes_attendues: 0, lignes_reperees: 0 };
+      if (avant.lecture) { noter('ok', avant.lecture); return { ...sortie, ...rien, lecture: avant.lecture }; }
       const lignes = avant.lignes.filter((l) => !l.ajoutee_a_la_main);
-      if (!lignes.length) { noter('ok', 'sans_lignes'); return { ...sortie, lignes: 0, reperes: 0, lecture: 'sans_lignes' }; }
+      if (!lignes.length) { noter('ok', 'sans_lignes'); return { ...sortie, ...rien, lecture: 'sans_lignes' }; }
+      // Les éco-contributions n'ont jamais de cadre : elles ne sont ni attendues ni comptées (même motif que l'écriture et que le garde-fou du lot).
+      const eco = new Set(lignes.filter((l) => typeof l.designation === 'string' && RE_ECO.test(l.designation)).map((l) => Number(l.position)));
+      const attendues = lignes.length - eco.size;
       // 3. Hors de toute transaction : le PDF, lu avec ses positions (par le code seul).
       let pages = null;
       try {
@@ -81,18 +90,22 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
           pages = Array.isArray(lu?.pages_positionnees) && lu.pages_positionnees.length === lu.pages ? lu.pages_positionnees : null;
         }
       } catch { pages = null; }
-      if (!pages) { noter('ok', 'pdf_sans_positions'); return { ...sortie, lignes: lignes.length, reperes: 0, lecture: 'pdf_sans_positions' }; }
+      if (!pages) { noter('ok', 'pdf_sans_positions'); return { ...sortie, lignes: lignes.length, reperes: 0, lignes_attendues: attendues, lignes_reperees: 0, lecture: 'pdf_sans_positions' }; }
       const liste = repererFacture({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avant.scan.extraction });
-      if (essai) { noter('ok', 'essai'); return { ...sortie, lignes: lignes.length, reperes: liste.length, lecture: 'essai' }; }
+      // Ce qui sera VRAIMENT rangé : sans le cadre de ligne d'une éco-contribution, sans le cadre du numéro si la base ne le connaît pas. Les mêmes nombres à l'essai et à l'écriture.
+      const rangeables = liste.filter((c) => !(c.nature === 'ligne' && eco.has(Number(c.position))) && (c.nature !== NATURE_FACTURE || avant.numeroConnu));
+      const compte = { lignes: lignes.length, reperes: rangeables.length, lignes_attendues: attendues, lignes_reperees: new Set(rangeables.filter((c) => c.nature === 'ligne').map((c) => Number(c.position))).size };
+      if (essai) { noter('ok', 'essai'); return { ...sortie, ...compte, lecture: 'essai' }; }
       // 4. L'écriture : une transaction, la facture revérifiée (mêmes lignes qu'à la lecture), UN appel de la fonction de la base.
       const r = await acces.dansTransaction(config, identite, false, async (cx) => {
         const apres = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [d.facture_id])).rows;
         if (empreinte(apres.filter((l) => !l.ajoutee_a_la_main)) !== empreinte(lignes)) throw new ErreurPorte(409, 'facture_changee', MESSAGE_CHANGEE);
         // `refaire` n'archive que si la relecture d'aujourd'hui a bien rendu des repères (un PDF peu lisible ce jour-là ne doit pas effacer les cadres rangés).
-        return noterReperesFacture(cx, d.facture_id, liste, { remplacer: refaire && liste.length > 0, strict: true });
+        // Un cadre de numéro seul n'est pas « des repères » : il n'archive pas les cadres rangés.
+        return noterReperesFacture(cx, d.facture_id, liste, { remplacer: refaire && sansCadreDeNumero(liste).length > 0, strict: true });
       });
       noter('ok', 'rangee');
-      return { ...sortie, lignes: lignes.length, reperes: liste.length, notes: r.notes, archives: r.archives, lecture: 'rangee' };
+      return { ...sortie, ...compte, notes: r.notes, archives: r.archives, lecture: 'rangee' };
     } catch (e) {
       const erreur = e instanceof ErreurPorte && e.code === 'voie_refusee' ? e : traduire(e);
       refuser(erreur);
