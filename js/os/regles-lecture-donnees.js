@@ -204,6 +204,13 @@ export default {
           "ref": "PR 1036"
         },
         {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon et son chantier (ou « dépôt ») sont surlignés sur la rangée « date, BL, numéro » du PDF ; sans preuve sûre, aucun cadre.",
+          "depuis": "2026-12-20",
+          "ref": null
+        },
+        {
           "code": "client",
           "nom": "Client destinataire",
           "quoi": "Le nom, l'adresse et le SIRET du client sont lus dans le haut de la facture, jamais pris pour ceux du vendeur.",
