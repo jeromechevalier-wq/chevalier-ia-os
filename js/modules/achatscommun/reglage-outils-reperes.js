@@ -91,7 +91,8 @@ export function reglagesOutilsReperes(page, { compte } = {}) {
     } else if (essai && essai.statut === 'en_cours') {
       const { fait, total } = avancementEssai(essai);
       enfants.push(h('p', { dataset: { role: 'progression' } }, `Essai en cours : ${fait} sur ${total}`), barre(fait, total),
-        h('div', { class: 'outils-reperes-ligne' }, dit(message || 'Arrêté.'), bouton('Reprendre', 'reprendre-essai', () => lancerTraitement('essai', essai), { principal: true })));
+        h('div', { class: 'outils-reperes-ligne' }, dit(message || 'Arrêté.'), bouton('Reprendre', 'reprendre-essai', () => lancerTraitement('essai', essai), { principal: true }),
+          bouton('Effacer les repères de l’essai', 'effacer', () => effacer(essai))));
     } else if (essai && essai.statut === 'termine') {
       if (message) enfants.push(dit(message));
       enfants.push(...vueEssaiTermine(essai, suite));
