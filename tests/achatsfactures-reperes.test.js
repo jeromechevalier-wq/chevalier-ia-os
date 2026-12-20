@@ -122,6 +122,73 @@ describe('12c.19 un faux cadre est pire que pas de cadre', () => {
     assert.equal(un([rangee(0.2, 'REF-1', '601,00')], ligneRef(1, 'REF-1', 600)).length, 0, 'autre montant : rien');
     assert.equal(un([rangee(0.2, 'Désignation', 'REF-1', '600,00')], ligneRef(1, 'REF-1', 600)).length, 0, 'la référence n\'est pas la première cellule : rien');
   });
+  describe('numéro de ligne avant la référence', () => {
+    const R = '0123456789';
+    const rg = (num, ref, ...suite) => rangee(0.2, num, ref, ...suite);
+    const L = (pos, montant, extra = {}) => ligneRef(pos, R, montant, extra);
+    test('« 1 | réf | quantités | montant » : retrouvée', () => {
+      const r = repererFacture({ pages: [[rangee(0.2, '1', R, '961', '20', '40', '9,76', '1', '390,40')]], lignes: [L(1, 390.4)] });
+      assert.equal(r.length, 1);
+    });
+    test('même référence sur deux lignes, montants différents : chacune sur sa rangée', () => {
+      const pages = [[rangee(0.2, '1', R, '115,80'), rangee(0.4, '2', R, '48,25')]];
+      const r = repererFacture({ pages, lignes: [L(1, 115.8), L(2, 48.25)] });
+      assert.equal(r.length, 2);
+      const y = (pos) => r.find((x) => x.position === pos).y;
+      assert.ok(y(1) < y(2));
+    });
+    test('même référence et même montant sur deux lignes : aucun repère', () => {
+      const pages = [[rangee(0.2, '1', R, '115,80'), rangee(0.4, '2', R, '115,80')]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 115.8), L(2, 115.8)] }).length, 0);
+    });
+    test('première cellule non entière (« AB12 ») : aucun repère', () => {
+      assert.equal(repererFacture({ pages: [[rg('AB12', R, '390,40')]], lignes: [L(1, 390.4)] }).length, 0);
+    });
+    test('première cellule à 4 chiffres : aucun repère', () => {
+      assert.equal(repererFacture({ pages: [[rg('1234', R, '390,40')]], lignes: [L(1, 390.4)] }).length, 0);
+    });
+    test('une rangée visée aussi par une autre ligne (par désignation) : aucun faux cadre', () => {
+      const pages = [[rangee(0.2, '1', R, 'Vis inox', '390,40')]];
+      const autre = { position: 2, reference_fournisseur: null, designation: 'Vis inox', quantite: 1, montant_ht: 390.4 };
+      assert.equal(repererFacture({ pages, lignes: [L(1, 390.4), autre] }).length, 0);
+    });
+    test('le numéro de ligne ne sert pas de preuve du montant : « 5 | réf | 3 | 48,25 » pour un montant 5', () => {
+      assert.equal(repererFacture({ pages: [[rangee(0.2, '5', R, '3', '48,25')]], lignes: [L(1, 5)] }).length, 0);
+      assert.equal(repererFacture({ pages: [[rangee(0.2, '5', R, '3', '48,25')]], lignes: [L(1, 48.25)] }).length, 1);
+    });
+    test('le numéro de ligne ne sert pas de preuve de la quantité (ligne sans montant)', () => {
+      assert.equal(repererFacture({ pages: [[rangee(0.2, '4', R, '12')]], lignes: [L(1, null, { quantite: 4 })] }).length, 0);
+      assert.equal(repererFacture({ pages: [[rangee(0.2, '4', R, '12')]], lignes: [L(1, null, { quantite: 12 })] }).length, 1);
+    });
+    test('numéro de ligne égal au montant d\'une autre rangée de même référence : pas de faux cadre', () => {
+      const pages = [[rangee(0.2, '5', R, '48,25'), rangee(0.4, '6', R, '9,00')]];
+      const r = repererFacture({ pages, lignes: [L(1, 5), L(2, 9)] });
+      assert.deepEqual(r.map((x) => x.position), [2]);
+    });
+    test('référence toute en chiffres : égalité stricte en 2e cellule (« 100 » n\'est pas le prix « 100,00 »)', () => {
+      assert.equal(repererFacture({ pages: [[rangee(0.2, '1', '100,00', '250,00')]], lignes: [ligneRef(1, '100', 250)] }).length, 0);
+      assert.equal(repererFacture({ pages: [[rangee(0.2, '1', '100', '250,00')]], lignes: [ligneRef(1, '100', 250)] }).length, 1);
+    });
+    test('référence avec lettres : « AB12 » et « AB12-300 » de même montant, deux rangées : ambigu, aucun cadre', () => {
+      const pages = [[rangee(0.2, '1', 'AB12', '100,00'), rangee(0.4, '2', 'AB12-300', '100,00')]];
+      assert.equal(repererFacture({ pages, lignes: [ligneRef(1, 'AB12', 100)] }).length, 0);
+    });
+    test('forme du numéro de ligne : « 1. » et « 001 » (3 chiffres au plus) acceptés ; « 20% », « (3) », « -5 » refusés', () => {
+      for (const ok of ['1', '12', '3.', '001']) assert.equal(repererFacture({ pages: [[rg(ok, R, '390,40')]], lignes: [L(1, 390.4)] }).length, 1, ok);
+      for (const non of ['20%', '(3)', '-5']) assert.equal(repererFacture({ pages: [[rg(non, R, '390,40')]], lignes: [L(1, 390.4)] }).length, 0, non);
+    });
+    test('sur un vrai PDF : le lecteur sépare le numéro de ligne et la référence en deux morceaux', async () => {
+      const octets = pdfDeRangees([[
+        [{ x: 40, y: 660, t: '1' }, { x: 70, y: 660, t: R }, { x: 330, y: 660, t: '4' }, { x: 480, y: 660, t: '390,40' }],
+      ]]);
+      const pages = await pagesDe(octets);
+      assert.deepEqual(pages[0][0].map((m) => m.t), ['1', R, '4', '390,40']);
+      assert.equal(repererFacture({ pages, lignes: [L(1, 390.4)] }).length, 1);
+    });
+    test('régression : référence en première cellule', () => {
+      assert.equal(repererFacture({ pages: [[rg(R, '390,40')]], lignes: [L(1, 390.4)] }).length, 1);
+    });
+  });
   test('à défaut de montant, la quantité, seulement avec une référence ; jamais la quantité si le montant existe', () => {
     assert.equal(un([rangee(0.2, 'REF-1', '4')], ligneRef(1, 'REF-1', null)).length, 1);
     assert.equal(un([rangee(0.2, 'REF-1', '4')], ligneRef(1, 'REF-1', 600)).length, 0, 'montant connu, seule la quantité correspond : rien');
