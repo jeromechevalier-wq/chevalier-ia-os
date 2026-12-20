@@ -3,7 +3,7 @@
 // ordinateur seulement, UNE capture par critère dans captures/fournisseurs-onglets/. Faux réseau : celui de Factures (_faux-reseau-factures-onglets.js) + la liste des fournisseurs lue ici.
 // Les noms sont inventés (« Point Q Matériaux ») ; aucun prénom, aucune vraie donnée.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, cocherFiltre, retenirResumeEtDetailsOuverts } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cocherFiltre, retenirResumeEtDetailsOuverts, cliquerStylo } from './outils.js';
 import { FICHE, poserFauxReseau, SIREN_PP } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/fournisseurs-onglets/', import.meta.url));
@@ -97,10 +97,10 @@ test('P1 clic sur une ligne ouvre l’onglet du fournisseur avec sa fiche', asyn
   expect(await hash(page)).toBe('#/achatsfactures/fournisseur/fo1');
   const fiche = page.locator('[data-role="onglet-fournisseur-fiche"]');
   await expect(fiche.locator('[data-role="fiche-titre"]')).toContainText(FOURNISSEUR);
-  await expect(fiche.locator('[data-action="modifier-fiche"]')).toBeVisible();
+  await expect(fiche.locator('[data-action="modifier-fiche"]')).toHaveCount(0); // 20/12/2026 : plus de gros bouton « Modifier » (stylos)
   await expect(fiche).toContainText('Résumé');
   await expect(fiche).toContainText('Détails');
-  await expect(fiche).toContainText('Négociations chez ce fournisseur'); // N3 : le titre du cadre
+  await expect(fiche.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]')).toHaveText('Ouvrir les négociations de ce fournisseur →'); // 20/12/2026 : la carte « Négociations »
   await expect(fiche).toContainText('Payé en trop');
   await expect(page.locator('.page-fournisseurs')).toHaveCount(0); // la liste n'est plus montée derrière
   await capturerHaut(page, 'P1-onglet-fournisseur-ouvert-ordinateur');
@@ -229,14 +229,13 @@ test('P8 les gestes de la fiche marchent dans l’onglet', async ({ page }) => {
   await nomBouton(page, 'fo1').first().click();
   await attendreFiche(page);
   const fiche = page.locator('[data-role="onglet-fournisseur-fiche"]');
-  await expect(fiche.locator('[data-action="modifier-fiche"]')).toBeEnabled();
+  await expect(fiche.locator('[data-action="modifier-champ"][data-champ="nom"]')).toBeEnabled(); // 20/12/2026 : un stylo par champ
   await expect(fiche.locator('[data-action="modifier-agence"]').first()).toBeVisible();
   await expect(fiche.locator('[data-action="ajouter-agence"]')).toBeVisible();
   await expect(fiche.locator('[data-action="iban-change"]')).toHaveCount(0); // plus de geste IBAN (12/12/2026)
-  await fiche.locator('[data-action="menu-fiche"]').click();
-  await expect(page.locator('[data-action="case-essai"]')).toBeVisible(); // « Fournisseur de test »
-  await page.keyboard.press('Escape');
-  await fiche.locator('[data-action="modifier-fiche"]').click();
+  await expect(fiche.locator('[data-action="menu-fiche"]')).toHaveCount(0); // 20/12/2026 : plus de menu « … » ni de case « Fournisseur de test »
+  await expect(page.locator('[data-action="case-essai"]')).toHaveCount(0);
+  await cliquerStylo(fiche, 'nom');
   await expect(fiche.locator('input').first()).toBeVisible(); // la fiche passe en saisie
   await fiche.locator('[data-champ="nom"]').fill('Point Q Matériaux Sud');
   await capturerHaut(page, 'P8-gestes-fiche-ordinateur');
@@ -294,21 +293,22 @@ test('M1 l’onglet d’un fournisseur allume « Fournisseurs » au menu ; au ch
   await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
 });
 
-// Décision du 07/12/2026 : le menu reste sur la page d'où l'on vient (Factures), l'entrée du fournisseur n'est que le repli à froid.
-test('M6 une fiche fournisseur ouverte depuis Factures laisse « Factures » allumé, même en changeant d’onglet puis en revenant', async ({ page }) => {
+// Décision de Jérôme du 20/12/2026 (elle remplace celle du 07/12) : le menu montre toujours l'écran où l'on est vraiment, jamais celui d'où l'on vient.
+test('M6 (41-1) une fiche fournisseur ouverte depuis Factures allume « Fournisseurs », jamais « Factures », même en changeant d’onglet puis en revenant', async ({ page }) => {
   await demarrer(page);
   await versFactures(page);
   await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1'; });
   await attendreFiche(page);
-  await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
-  await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
-  await capture(page, 'M6-menu-reste-sur-factures', { clip: { x: 0, y: 0, width: 900, height: 800 } });
-  await entree(page, 'achatsfournisseurs/liste').click(); // une autre page : le menu la suit
   await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
-  await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click(); // retour par l'onglet : l'origine notée à l'ouverture est gardée
-  await attendreFiche(page);
+  await expect(entree(page, 'achatsfactures/liste/a-examiner')).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
+  await capture(page, 'M6-menu-montre-fournisseurs', { clip: { x: 0, y: 0, width: 900, height: 800 } });
+  await entree(page, 'achatsfactures/liste/a-examiner').click(); // une autre page : le menu la suit
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
+  await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click(); // retour par l'onglet : de nouveau « Fournisseurs »
+  await attendreFiche(page);
+  await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
 });
 
 test('M7 une fiche fournisseur ouverte à froid (adresse directe, sans origine) allume « Fournisseurs » (repli)', async ({ page }) => {

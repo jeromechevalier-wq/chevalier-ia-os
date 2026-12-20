@@ -785,7 +785,7 @@ test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (
   await ouvrir(page);
   await allerPrixTout(page); // A87 : « Poids € » part sur A ; le treillis (C) n'est visible qu'avec « Voir toutes les lignes »
   await ouvrirGroupe(page, 'ref:ref-rond');
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', 'À négocier']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Accepter la hausse du prix']); // C8-14 : « Changer de fournisseur » retiré à la demande de Jérôme
   await expect(zoneHausse(page, 'art-rond-negoce')).toHaveAttribute('data-etat', 'sans_achat'); // 060 : sans ligne dans la vue (aucun achat) : la zone reste, bouton grisé et « – ⓘ » (test 6)
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'H-1-deux-boutons');
@@ -817,7 +817,7 @@ const capturerCarte = async (page, info, id, nom) => {
   await carteArticle(page, id).screenshot({ path: `${DOSSIER}NT-${nom}-${info.project.name}.png`, animations: 'disabled' });
 };
 
-test('2 Prix et hausses : un article en baisse a le bouton « À négocier » seul et un avertissement qui ne bloque pas ; « Accepter le nouveau prix » n\'y est pas ; un clic décide par la porte', async ({ page }, info) => {
+test('2 Prix et hausses : (39-2, 39-3) un article en baisse a le bouton « À négocier » seul, sans phrase grise ; « Accepter la hausse du prix » n\'y est pas ; un clic décide par la porte', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await allerPrixTout(page);
@@ -826,7 +826,8 @@ test('2 Prix et hausses : un article en baisse a le bouton « À négocier » se
   await expect(zone).toHaveAttribute('data-etat', 'negocier_seul');
   await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['À négocier']);
   await expect(zone.locator('[data-decision="acceptee"]')).toHaveCount(0); // « Accepter le nouveau prix » reste réservé aux hausses
-  await expect(zone.locator('[data-role="hausse-avertissement"]')).toHaveText('Le logiciel ne l’a pas classé en hausse (prix stable ou en baisse sur la période). Tu peux quand même le négocier.');
+  await expect(zone.locator('[data-role="hausse-avertissement"]')).toHaveCount(0); // 39-3 (20/12/2026) : plus de phrase grise sous « À négocier »
+  await expect(zone).not.toContainText('classé en hausse');
   await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await sombre(page);
@@ -854,7 +855,7 @@ test('2 Prix et hausses : un article en hausse garde ses deux boutons (rien de p
   await ouvrir(page);
   await allerPrixTout(page);
   await ouvrirGroupe(page, 'ref:ref-rond');
-  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', 'À négocier']);
+  await expect(zoneHausse(page, 'art-rond').locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Accepter la hausse du prix']);
   await ouvrirGroupe(page, 'art:art-beton');
   const zone = zoneHausse(page, 'art-beton');
   await zone.locator('[data-decision="a_negocier"]').click();
@@ -905,7 +906,7 @@ test('H-2 Prix et hausses : un clic décide par la porte (ce que la personne a v
   const zone = zoneHausse(page, 'art-rond');
   await zone.locator('[data-decision="acceptee"]').click();
   const pastille = zone.locator('[data-role="hausse-pastille"]');
-  await expect(pastille).toHaveText(`✓ Prix accepté · par toi le ${jjmm(jour(0))}`);
+  await expect(pastille).toHaveText(`✓ Hausse acceptée · par toi le ${jjmm(jour(0))}`);
   await expect(pastille).toHaveClass(/ta-hausse-acceptee/);
   const actions = await page.evaluate(() => window.__actions);
   expect(actions).toHaveLength(1);
@@ -1251,7 +1252,7 @@ test('C8-14 « ⇄ Changer de fournisseur » retiré à la demande de Jérôme (
   await ouvrir(page);
   await ouvrirRond(page);
   const zone = carteDe(page, 'art-rond');
-  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['✓ Accepter le nouveau prix', 'À négocier']);
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Accepter la hausse du prix']);
   await expect(zone.locator('[data-decision="changer_fournisseur"]')).toHaveCount(0);
   await expect(panneau(page, 'prix')).not.toContainText('Changer de fournisseur');
   await zone.scrollIntoViewIfNeeded();

@@ -43,7 +43,8 @@ import { RAISON_SUPABASE } from '../achatscommun/base-supabase.js';
 import { fenetreNouveauFournisseur } from '../achatscommun/fenetre-fournisseur.js';
 import { LIBELLE_PLUS, messageCree } from '../achatscommun/nouveau-fournisseur.js';
 import { creerFicheFournisseur } from '../achatscommun/fiche-fournisseur.js';
-import { fournisseursDuVolet } from '../achatscommun/fiche-fournisseur-logique.js';
+import { creerCadreNegociation } from '../achatscommun/negociation-fournisseur-vue.js';
+import { fournisseursDuVolet, initiales } from '../achatscommun/fiche-fournisseur-logique.js';
 import {
   CRITERES_FOURNISSEURS_VIDES, CRITERES_TRI_FOURNISSEURS, colonneFiltreeFournisseur, criteresFournisseursActifs, triApresClicColonneFournisseur, valeursFournisseurs, filtrerFournisseurs, fournisseursDepuis, ibanLisible,
   lignesIban, lireTriFournisseurs, nombreFiltresFournisseurs, pastillesFournisseurs, retirerCritereFournisseur, texteAutres, texteCompteur, trierFournisseurs, dateFr, jourSaisi, dateJourFichier,
@@ -93,6 +94,11 @@ export const PREFERENCE_VUE_NEGOCIATIONS = 'vue.achatsfournisseurs.negociations'
 const POIDS_DEPART = Object.freeze(['A']);
 /** A53 : textes de la fiche ouverte depuis la liste (les mêmes que dans le volet de l'application Factures). */
 export const TEXTE_FICHE_ILLISIBLE = 'Impossible de lire les fournisseurs. Vérifie ta connexion, puis réessaie.';
+/** L'écran Négociations ouvert sur UN fournisseur (20/12/2026, adresse `liste/negociations/<id>`) : contacter, décider et noter se font ici ; la fiche du fournisseur n'en garde qu'une carte de résumé. */
+export const TEXTES_NEGOCIATIONS_FOURNISSEUR = Object.freeze({
+  retour: 'Négociations', sousTitre: 'Négociations de ce fournisseur', voirFiche: 'Fiche du fournisseur →',
+  indisponible: 'Les négociations de ce fournisseur ne peuvent pas être montrées ici pour l’instant.',
+});
 export const TEXTE_FICHE_INTROUVABLE = 'Cette fiche est introuvable : elle a peut-être été retirée.';
 /** A67 : l'adresse de la liste et celle d'une fiche ; le message quand l'adresse d'une fiche ne correspond à aucun fournisseur. */
 export const ROUTE_LISTE = 'achatsfournisseurs/liste';
@@ -248,7 +254,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   // Onglets à deux niveaux : avec un onglet de travail (`poste`), ouvrir un fournisseur = ouvrir SON onglet (même clé que depuis Factures) ; erreur ou sans onglet : la fiche dans la page (repli).
   const aller = allerInjecte ?? ((id, options) => {
     purgerAdresse(); // AM3c : une écriture d'adresse en attente (recherche) part avant de quitter la liste
-    if (id != null && poste?.ouvrirOnglet && ongletsPossibles()) {
+    // 20/12/2026 : dans « Négociations », un fournisseur s'ouvre sur SES négociations, dans la page (adresse `liste/negociations/<id>`) ; l'onglet de sa fiche s'ouvre depuis « Fournisseurs » (et par « Fiche du fournisseur → »).
+    if (id != null && !surNegociations && poste?.ouvrirOnglet && ongletsPossibles()) {
       try { garderEtat(true); poste.ouvrirOnglet(posteDeFournisseur(id, toutes.find((x) => String(x.fournisseurId) === String(id))?.nom)); return; } catch (e) { console.warn('Fournisseurs : onglet non ouvert', e?.message); }
     }
     allerParAdresse(id, options);
@@ -1008,7 +1015,9 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     const actif = document.activeElement;
     const dedans = !actif || actif === document.body || vueFiche.contains(actif);
     const fo = etatFiche.lignes.find((l) => String(l.id) === ficheCle);
-    if (fo) remplir(corpsFiche, ...ficheFournisseur.elements(fo));
+    if (!(fo && surNegociations)) delete corpsFiche.dataset.negociations; // un autre état (lecture, erreur, fiche) a pris la place : la page des négociations sera reposée
+    if (fo && surNegociations) { if (corpsFiche.dataset.negociations !== String(fo.id)) { corpsFiche.dataset.negociations = String(fo.id); remplir(corpsFiche, ...pageNegociations(fo)); } }
+    else if (fo) remplir(corpsFiche, ...ficheFournisseur.elements(fo));
     else if (etatFiche.etat === 'chargement' || etatFiche.etat === 'vide') remplir(corpsFiche, h('div', { class: 'chargement-bloc', role: 'status', dataset: { etat: 'chargement' } }, h('span', { class: 'rond-chargement' }), h('span', { class: 'aide' }, TEXTE_CHARGEMENT)));
     else if (etatFiche.etat === 'erreur') {
       remplir(corpsFiche, blocEtat('alert', 'erreur', h('p', { class: 'mon-espace-erreur' }, TEXTE_FICHE_ILLISIBLE),
@@ -1017,13 +1026,38 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     if (dedans && !document.querySelector('.voile-dialogue')) corpsFiche.querySelector('[data-role="fiche-titre"]')?.focus({ preventScroll: true });
   }
 
+  /**
+   * 20/12/2026 (décision écrite : « les négociations, c'est dans la partie Négociations ») : l'écran Négociations ouvert sur UN fournisseur. Le nom, le lien « Fiche du fournisseur → » et LE cadre
+   * complet des négociations (les deux chiffres, les quatre étapes, « À faire maintenant », « Contacter le fournisseur », les hausses à décider, les terminées, l'historique) : le composant qui était dans
+   * la fiche, inchangé, avec ses gestes. Il se lit une fois par fournisseur ouvert et se redessine sur place ; un geste relit la liste en silence.
+   */
+  let cadreNegociations = null; // { id, cadre }
+  const libererNegociations = () => { cadreNegociations?.cadre?.liberer(); cadreNegociations = null; };
+  function pageNegociations(fo) {
+    const id = String(fo.id);
+    if (cadreNegociations?.id !== id) {
+      libererNegociations();
+      const d = donneesDeLaFiche;
+      cadreNegociations = { id, cadre: typeof d?.lireNegociation === 'function'
+        ? creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, vivant: () => vivant, surGeste: () => { void charger(true); } }) : null };
+    }
+    const versFiche = poste?.ouvrirOnglet && ongletsPossibles() ? posteDeFournisseur(id, fo.nom).adresse : `${ROUTE_LISTE}/${encodeURIComponent(id)}`;
+    return [h('header', { class: 'ff-tete', dataset: { role: 'negociations-fournisseur-tete' } },
+      h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, initiales(fo.nom)),
+      h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, fo.nom), h('p', { class: 'aide' }, TEXTES_NEGOCIATIONS_FOURNISSEUR.sousTitre)),
+      h('div', { class: 'ff-actions' }, h('a', { class: 'ct-lien', href: lien(versFiche), dataset: { role: 'voir-fiche-fournisseur' } }, TEXTES_NEGOCIATIONS_FOURNISSEUR.voirFiche))),
+    cadreNegociations.cadre?.element ?? blocEtat('status', 'vide', h('p', {}, TEXTES_NEGOCIATIONS_FOURNISSEUR.indisponible))];
+  }
+
   /** Ouvre la fiche du fournisseur `id` à la place de la liste (appelée quand l'adresse change, A67). */
   async function ouvrirFiche(cle) {
     if (!vueFiche) return; // la liste n'est pas encore lue : dessinerPage() l'ouvrira
     const id = String(cle);
     ficheCle = id;
     corpsFiche = h('div', { class: 'vue-fiche-corps' });
-    const retour = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'retour-liste' }, onclick: () => revenirListe() }, icone('chevron-left', { taille: 16 }), TITRE);
+    const retour = h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', dataset: { action: 'retour-liste' }, onclick: () => revenirListe() }, icone('chevron-left', { taille: 16 }), surNegociations ? TEXTES_NEGOCIATIONS_FOURNISSEUR.retour : TITRE);
+    vueFiche.setAttribute('aria-label', surNegociations ? TEXTES_NEGOCIATIONS_FOURNISSEUR.sousTitre : 'Fiche du fournisseur');
+    vueFiche.dataset.forme = surNegociations ? 'negociations' : 'fiche';
     remplir(vueFiche, h('div', { class: 'vue-fiche-tete' }, retour), corpsFiche);
     page.classList.add('fiche-ouverte');
     vueFiche.hidden = false;
@@ -1075,6 +1109,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     choixTri?.maj(tri.critere, tri.sens);
     majTitre();
     if (zone) dessinerZone();
+    // La page ouverte change de forme avec la vue : la fiche (« Fournisseurs ») ou les négociations du fournisseur (« Négociations »).
+    if (ficheCle !== null) { const id = ficheCle; ficheFournisseur.liberer(); libererNegociations(); void ouvrirFiche(id); }
   }
 
   /** Revient à la liste ; le focus retourne sur le nom du fournisseur dont la fiche était ouverte. */
@@ -1082,6 +1118,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     const id = ficheCle;
     ficheCle = null; corpsFiche = null;
     ficheFournisseur.liberer(); // idée 33 : les graphiques de la fiche sont libérés, les lectures oubliées (la prochaine ouverture relit des chiffres neufs)
+    libererNegociations();
     page.classList.remove('fiche-ouverte');
     if (vueFiche) { vueFiche.hidden = true; vider(vueFiche); }
     if (sansFocus || id === null) return;
@@ -1118,7 +1155,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
       void demarrer(false, true);
     });
   } else demarrer(false);
-  const arreter = () => { vivant = false; if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); };
+  const arreter = () => { vivant = false; if (minuterieAdresse !== null) { clearTimeout(minuterieAdresse); minuterieAdresse = null; } prefs.arreter(); document.removeEventListener('click', surMenu); conteneur.removeEventListener('scroll', surDefilement); if (imageDefilement) cancelAnimationFrame(imageDefilement); ficheFournisseur.liberer(); libererNegociations(); };
   arreter.page = page; // A67 : index.js sait si l'écran est encore monté…
   arreter.montrerFiche = montrerFiche; // …et lui passe l'adresse sans le redessiner
   arreter.requeteEcrite = () => requeteEcrite; // AM3c : ecrans.js sait si une adresse arrivée est celle que l'écran a lui-même écrite

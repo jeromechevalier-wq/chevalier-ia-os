@@ -8,7 +8,7 @@
 // Réseau SIMULÉ (window.__accesBase), aucun appel réel. Fournisseurs et montants inventés. Ordinateur seulement (pas de version téléphone, décision du 01/12/2026).
 import { fileURLToPath } from 'node:url';
 import { readFile } from 'node:fs/promises';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cliquerStylo } from './outils.js';
 import { IBAN, IBAN2 } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
@@ -366,8 +366,8 @@ test('S33-12 une fiche qui se redessine sans rien de changé garde son graphique
   await blocFiche(page).locator('.cs-info').click();
   await expect(blocFiche(page).locator('[data-role="etapes-fournisseur"]')).toBeVisible();
   await page.evaluate(() => { window.__marque = document.querySelector('[data-role="surcout-fiche"] [data-role="graphique"]'); });
-  // « Modifier » puis « Annuler » redessine la fiche : rien n'a changé pour le bloc.
-  await page.locator('[data-role="fiche"] [data-action="modifier-fiche"]').click();
+  // Le stylo d'un champ puis « Annuler » redessine la fiche : rien n'a changé pour le bloc (20/12/2026 : un stylo par champ, plus de « Modifier »).
+  await cliquerStylo(page.locator('[data-role="fiche"]'), 'nom');
   await page.locator('[data-role="fiche"] [data-action="annuler-fiche"]').click();
   await expect(blocFiche(page).locator('[data-role="etapes-fournisseur"]')).toBeVisible();
   expect(await page.evaluate(() => window.__marque === document.querySelector('[data-role="surcout-fiche"] [data-role="graphique"]'))).toBe(true);

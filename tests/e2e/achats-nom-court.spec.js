@@ -5,7 +5,7 @@
 //  NC-10 colonne absente (400) : les champs « Nom court » sont grisés avec leur raison, les écrans montrent les vrais noms ; panne passagère : champ actif.
 // Réseau SIMULÉ par le crochet d'émulateurs (window.__accesBase) ; noms inventés, aucune vraie donnée. Captures dans captures/achats-nom-court/ (jamais commitées).
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cliquerStylo, ouvrirResumeFiche } from './outils.js';
 import { IBAN, IBAN_BE } from '../fixtures/achats/fournisseurs.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 import { deplierTout } from './_deplier.js';
@@ -105,7 +105,7 @@ for (const theme of ['clair', 'sombre']) {
     await nomF(page, 'Quinc. Verdon').click();
     await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive du Verdon'); // le vrai nom reste l'en-tête de la fiche (NC-14)
     await expect(ficheF(page).locator('[data-ligne="nom_court"] .af-valeur, [data-ligne="nom-court"] .af-valeur').first()).toHaveText('Quinc. Verdon');
-    await ficheF(page).locator('[data-action="modifier-fiche"]').click();
+    await cliquerStylo(ficheF(page), 'nom_court');
     const champ = ficheF(page).locator('[data-champ="nom_court"]');
     await expect(champ).toHaveValue('Quinc. Verdon');
     await expect(champ).toHaveAttribute('maxlength', '14');
@@ -120,7 +120,7 @@ for (const theme of ['clair', 'sombre']) {
     await expect(vueFiche(page).locator('[data-role="fiche-titre"]')).toHaveText('Quincaillerie Fictive du Verdon');
     await capture(page, `NC-4-fiche-fournisseur-enregistree-${theme}`);
     // Vider : null (retour au vrai nom).
-    await ficheF(page).locator('[data-action="modifier-fiche"]').click();
+    await cliquerStylo(ficheF(page), 'nom_court');
     await ficheF(page).locator('[data-champ="nom_court"]').fill('');
     await ficheF(page).locator('[data-action="enregistrer-fiche"]').click();
     await expect.poll(async () => (await appelsPorte(page)).length).toBe(2);
@@ -132,7 +132,7 @@ test('NC-4 (suite) cas d’erreur : 15 caractères sont refusés avec leur messa
   await poserBaseFournisseurs(page);
   await ouvrirListe(page);
   await nomF(page, 'Quinc. Verdon').click();
-  await ficheF(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(ficheF(page), 'nom_court');
   await ficheF(page).locator('[data-champ="nom_court"]').evaluate((el) => { el.removeAttribute('maxlength'); el.value = 'é'.repeat(15); }); // comme un collage qui dépasse : le champ tient 14, la règle aussi
   await ficheF(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(ficheF(page).locator('[data-erreur="fiche"]')).toHaveText('Le nom court est trop long (14 caractères au maximum).');
@@ -149,7 +149,7 @@ test('NC-4 (doublon) un autre fournisseur porte déjà ce nom court : avertissem
   await poserBaseFournisseurs(page);
   await ouvrirListe(page);
   await nomF(page, 'Aciers Exemple').click();
-  await ficheF(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(ficheF(page), 'nom_court');
   const avert = ficheF(page).locator('[data-role="avertissement-nom_court"]');
   await expect(avert).toBeHidden();
   await ficheF(page).locator('[data-champ="nom_court"]').fill('quinc.  verdon'); // même nom, sans casse, espaces rangés
@@ -167,10 +167,15 @@ test('NC-10 colonne absente (400) : les listes montrent les vrais noms sans mess
   await expect(nomF(page, 'Quincaillerie Fictive du Verdon')).toBeVisible(); // le vrai nom, aucun message d'erreur
   await expect(page.locator('[role="alert"]')).toHaveCount(0);
   await nomF(page, 'Quincaillerie Fictive du Verdon').click();
-  await ficheF(page).locator('[data-action="modifier-fiche"]').click();
-  await expect(ficheF(page).locator('[data-champ="nom_court"]')).toBeDisabled();
-  await expect(ficheF(page).locator('[data-role="raison-nom_court"]')).toHaveText('Le nom court sera disponible après la mise à jour de la base.');
+  // 20/12/2026 (stylos) : le champ qu'on ne peut pas modifier garde un stylo GRISÉ dont la bulle dit pourquoi ; il n'entre jamais en saisie.
+  const grise = ficheF(page).locator('[data-ligne="nom_court"] [data-role="crayon-grise"]');
+  await ouvrirResumeFiche(ficheF(page));
+  await expect(ficheF(page).locator('[data-action="modifier-champ"][data-champ="nom_court"]')).toHaveCount(0);
+  await expect(grise).toHaveAttribute('aria-label', /Le nom court sera disponible après la mise à jour de la base\./);
+  await grise.click(); // la bulle s'ouvre (la capture la montre)
   await capture(page, 'NC-10-fiche-fournisseur-grisee');
+  await cliquerStylo(ficheF(page), 'nom');
+  await expect(ficheF(page).locator('input[data-champ="nom_court"]')).toHaveCount(0); // seul « Nom » est en saisie
   await ficheF(page).locator('[data-champ="nom"]').fill('Quincaillerie Fictive Sud'); // N3 : plus de champ « E-mail » dans la fiche
   await ficheF(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect.poll(async () => (await appelsPorte(page)).length).toBe(1);
@@ -182,7 +187,7 @@ test('NC-10 (panne passagère) une coupure du réseau sur le dictionnaire : vrai
   await ouvrirListe(page);
   await expect(nomF(page, 'Quincaillerie Fictive du Verdon')).toBeVisible();
   await nomF(page, 'Quincaillerie Fictive du Verdon').click();
-  await ficheF(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(ficheF(page), 'nom_court');
   await expect(ficheF(page).locator('[data-champ="nom_court"]')).toBeEnabled();
   await expect(ficheF(page).locator('[data-role="raison-nom_court"]')).toHaveCount(0);
 });

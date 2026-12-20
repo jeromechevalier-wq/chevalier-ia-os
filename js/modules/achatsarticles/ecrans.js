@@ -13,7 +13,7 @@ import { lireDonnees } from './donnees.js';
 import { reglagesExportArticles, fichierArticles } from './export.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { reglagesPeriodeAchats } from '../achatscommun/reglage-periode.js';
-import { adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { adresseNegociationsFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { memoireArticles } from './memoire.js';
 
 // Feuille de style propre au module, ajoutée au premier affichage (index.html reste inchangé).
@@ -91,7 +91,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   if (segs[0] !== 'liste') { naviguer('achatsarticles/liste', { remplacer: true }); return quitter; }
   // N5 (11/12/2026) : la vue « Négociations » des Articles est retirée ; un signet `liste/negociations` ouvre la liste des négociations (Kanban), `liste/negociations/<fournisseur>` la fiche de ce fournisseur.
   if (segs[1] === 'negociations') {
-    naviguer(segs[2] ? adresseFournisseur(segs.slice(2).join('/')) : 'achatsfournisseurs/liste/negociations', { remplacer: true });
+    naviguer(segs[2] ? adresseNegociationsFournisseur(segs.slice(2).join('/')) : 'achatsfournisseurs/liste/negociations', { remplacer: true }); // 20/12/2026 : les négociations de ce fournisseur (plus sa fiche)
     return quitter;
   }
   ajouterFeuille();

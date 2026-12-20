@@ -25,8 +25,8 @@ export const POSTES_PARTAGES = Object.freeze({
 // `elements` (facultatif, liste) : PLUSIEURS types d'éléments dans le même onglet père (un article : des factures ET des articles lus) ; chacun a sa forme `element` (avec ou sans `segments`). Sans `elements`,
 // `element` seul : le comportement d'avant, à l'identique.
 // `entreeMenu` (facultatif) : le chemin de l'entrée du menu de gauche que la chose ouverte ALLUME (décision de Jérôme du 06/12/2026) : un fournisseur, une facture ouverte dans son onglet, un chantier ou un article
-// allument l'écran de leur chose parente, pas celui d'où l'on vient. DÉCISION CHANGÉE LE 07/12/2026 : le menu reste sur la page d'où l'on vient (la coque note, à l'ouverture de l'onglet, l'entrée alors allumée : paramètre `origine`
-// de `entreesAllumees`). `entreeMenu` n'est plus que le REPLI : adresse ouverte à froid ou après rechargement, sans origine connue. Sans cette entrée dans le menu de l'espace (module absent), la règle ordinaire s'applique, rien ne casse.
+// allument l'écran de leur chose parente, pas celui d'où l'on vient. Changée le 07/12/2026 (le menu restait sur la page d'où l'on vient), puis RÉTABLIE LE 20/12/2026 par Jérôme : le menu montre toujours
+// l'écran où l'on est vraiment (`entreesAllumees` ne reçoit plus d'origine). L'origine ne sert plus qu'à l'onglet principal de la barre des onglets (`principalDOrigine`, décision du 16/12/2026, inchangée). Sans cette entrée dans le menu de l'espace (module absent), la règle ordinaire s'applique, rien ne casse.
 // Ajouter un type de liste à deux niveaux = ajouter une ligne ici ; rien d'autre dans js/os/ ne parle de facture, de fournisseur, de chantier ni d'article.
 export const POSTES_DE_CHOSE = Object.freeze([
   Object.freeze({
@@ -273,10 +273,9 @@ export function entreeMenuDeChose(route) {
  *  entrees      : [{ chemin, prefixe? }] (les entrées cliquables du menu) ;
  *  sousEntree   : [[préfixe de route, chemin de l'entrée allumée à sa place]] (routes sans entrée de menu).
  */
-export function entreesAllumees(route, entrees, sousEntree = [], origine = null) {
-  // Une chose ouverte dans son onglet (fournisseur, chantier, article, avec ses factures) garde allumée l'entrée d'où on l'a ouverte (`origine`, décision du 07/12/2026), si le menu de l'espace l'a ;
-  // sans origine connue (adresse ouverte à froid), elle allume l'écran de sa chose parente ; sinon la règle ci-dessous, inchangée.
-  if (origine && entreeMenuDeChose(route) && entrees.some((e) => e.chemin === origine)) return entrees.map((e) => e.chemin === origine);
+export function entreesAllumees(route, entrees, sousEntree = []) {
+  // Décision de Jérôme du 20/12/2026 (elle remplace celle du 07/12) : le menu montre TOUJOURS l'écran où l'on se trouve vraiment, jamais celui d'où l'on vient. Une chose ouverte dans son onglet
+  // (fournisseur, chantier, article, avec ses factures) allume l'écran de sa chose parente (`entreeMenu`), d'où qu'on l'ait ouverte ; sinon la règle ci-dessous, inchangée.
   const parente = entreeMenuDeChose(route);
   if (parente && entrees.some((e) => e.chemin === parente)) return entrees.map((e) => e.chemin === parente);
   // Une entrée dont le chemin est exactement la route l'emporte : le préfixe d'un module n'allume pas « Devis » sur devis/relances quand « Relances » est au menu.

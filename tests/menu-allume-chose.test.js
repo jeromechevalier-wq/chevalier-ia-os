@@ -83,14 +83,14 @@ describe('M7 chaque entrée désignée existe dans le menu du registre', () => {
   });
 });
 
-describe('M8 origine (décision du 07/12/2026) : le menu reste sur la page d’où l’on vient', () => {
-  const avecOrigine = (route, origine) => entreesAllumees(route, MENU, [], origine).map((v, i) => (v ? MENU[i].chemin : null)).filter(Boolean);
-  test('M8 une chose ouverte depuis Factures garde Factures ; sans origine, repli sur la chose parente ; origine absente du menu : repli ; page ordinaire : origine ignorée', () => {
-    assert.deepEqual(avecOrigine(adresseFournisseur('fo1'), 'achatsfactures/liste'), ['achatsfactures/liste']);
-    assert.deepEqual(avecOrigine(adresseFournisseur('fo1', 'f1'), 'achatsfournisseurs/liste'), ['achatsfournisseurs/liste']);
-    assert.deepEqual(avecOrigine(adresseChantier('c1'), 'achatsfactures/liste'), ['achatsfactures/liste']);
-    assert.deepEqual(avecOrigine(adresseFournisseur('fo1'), null), ['achatsfournisseurs/liste']);
-    assert.deepEqual(avecOrigine(adresseFournisseur('fo1'), 'inconnue/liste'), ['achatsfournisseurs/liste']);
-    assert.deepEqual(avecOrigine('achatsfournisseurs/liste', 'achatsfactures/liste'), ['achatsfournisseurs/liste']);
+describe('M8 (décision du 20/12/2026, qui remplace celle du 07/12) : le menu montre l’écran où l’on est vraiment, jamais celui d’où l’on vient', () => {
+  const allumees = (route, ...reste) => entreesAllumees(route, MENU, [], ...reste).map((v, i) => (v ? MENU[i].chemin : null)).filter(Boolean);
+  test('M8 une chose ouverte depuis une autre liste allume l’écran de SA chose parente ; une origine passée par un ancien appelant est ignorée ; une page ordinaire s’allume elle-même', () => {
+    assert.deepEqual(allumees(adresseFournisseur('fo1'), 'achatsfactures/liste'), ['achatsfournisseurs/liste']);
+    assert.deepEqual(allumees(adresseFournisseur('fo1', 'f1'), 'achatsfactures/liste'), ['achatsfournisseurs/liste']);
+    assert.deepEqual(allumees(adresseChantier('c1'), 'achatsfactures/liste'), ['achatschantiers/liste']);
+    assert.deepEqual(allumees(adresseFournisseur('fo1')), ['achatsfournisseurs/liste']);
+    assert.deepEqual(allumees('achatsfournisseurs/liste', 'achatsfactures/liste'), ['achatsfournisseurs/liste']);
+    assert.equal(entreesAllumees.length, 2, 'plus de paramètre « origine » (le troisième, `sousEntree`, a une valeur par défaut)');
   });
 });

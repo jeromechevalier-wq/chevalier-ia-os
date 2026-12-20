@@ -18,7 +18,7 @@ const DEFAUT = filtresParDefaut();
 
 describe('H-1 boutons et pastilles', () => {
   test('H-1 C8-14 deux boutons (« Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026), une couleur par décision ; l\'ancienne décision se lit toujours', () => {
-    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['✓ Accepter le nouveau prix', 'À négocier']);
+    assert.deepEqual(BOUTONS_DECISION.map((b) => b.libelle), ['À négocier', 'Accepter la hausse du prix']); // 39-1 (20/12/2026) : « À négocier » toujours à gauche
     assert.equal(LIBELLES_DECISION.changer_fournisseur, '⇄ Changer de fournisseur');
     assert.deepEqual(CLASSES_PASTILLE, { acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
   });
@@ -178,12 +178,12 @@ describe('H-6 l\'export « Décisions sur les hausses »', () => {
 });
 
 describe('C13 le bouton dit l\'action, la pastille dit l\'état (Jérôme, 01/12/2026)', () => {
-  test('C13 bouton « ✓ Accepter le nouveau prix », pastille « ✓ Prix accepté · … », export « Prix accepté »', () => {
-    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'acceptee').libelle, '✓ Accepter le nouveau prix');
+  test('C13 (39-2, 39-4 ; 20/12/2026) bouton « Accepter la hausse du prix », pastille « ✓ Hausse acceptée · … », export « Prix accepté » (inchangé)', () => {
+    assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'acceptee').libelle, 'Accepter la hausse du prix');
     assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'a_negocier').libelle, 'À négocier');
     const e = etatZone({ hausse: decidee({ decision: 'acceptee' }), carte: carte(), filtres: DEFAUT, moi: MOI });
     assert.equal(e.genre, 'pastille');
-    assert.equal(textePastille(e.pastille), '✓ Prix accepté · par toi le 30/11');
+    assert.equal(textePastille(e.pastille), '✓ Hausse acceptée · par toi le 30/11');
     assert.equal(LIBELLES_DECISION.a_negocier, 'À négocier', 'l\'état « À négocier » ne change pas');
     assert.equal(LIBELLES_DECISION_CSV.acceptee, 'Prix accepté');
     assert.equal(LIBELLES_DECISION_CSV.a_negocier, 'À négocier');

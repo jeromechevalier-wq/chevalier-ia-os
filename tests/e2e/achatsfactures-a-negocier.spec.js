@@ -261,7 +261,7 @@ test('F2 « À négocier » : le geste de la porte part, le bandeau devient oran
   expect(await actions(page, 'mettre_a_negocier_ligne')).toEqual([{ ligne_id: 'l1', prix_facture: 100 }]);
   expect(await page.evaluate(() => window.__actions.map((a) => a.action))).toEqual(['mettre_a_negocier_ligne']);
   await expect(b.locator('[data-role="pastille-negociation"]')).toHaveText('À négocier · par toi le 04/12');
-  await expect(b.locator('[data-role="bandeau-aide"]')).toHaveText('Mis de côté : tu contacteras le fournisseur depuis la fiche du fournisseur.');
+  await expect(b.locator('[data-role="bandeau-aide"]')).toHaveText('Mis de côté : tu contacteras le fournisseur depuis ses négociations.');
   await expect(b.locator('[data-role="pas-bloquee"]')).toHaveText('La facture n’est pas bloquée : tu peux l’accepter ou la refuser comme d’habitude.');
   await expect(b.locator('[data-action="fiche-fournisseur"]')).toHaveText('Fiche du fournisseur');
   await expect(b.locator('[data-action="fiche-fournisseur"]')).toHaveAttribute('href', /#\/.*achatsfactures\/fournisseur\/[^/]+$/);

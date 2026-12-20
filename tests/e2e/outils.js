@@ -482,3 +482,18 @@ export async function retenirResumeEtDetailsOuverts(page) {
     } catch { /* sans mémoire locale */ }
   });
 }
+
+/**
+ * Règle commune des fiches (20/12/2026) : plus de gros bouton « Modifier », un petit stylo par champ modifiable. Clique le stylo du champ `champ` de la fiche `racine`
+ * (un locator qui contient la fiche) ; ouvre d'abord le bloc « Résumé » s'il est replié (le stylo est dans le bloc).
+ */
+export async function cliquerStylo(racine, champ) {
+  await ouvrirResumeFiche(racine, `[data-action="modifier-champ"][data-champ="${champ}"]`);
+  await racine.locator(`[data-action="modifier-champ"][data-champ="${champ}"]`).click();
+}
+/** Ouvre le bloc « Résumé » de la fiche `racine` s'il est replié, une fois `selecteur` (un élément du bloc) posé dans la page. */
+export async function ouvrirResumeFiche(racine, selecteur = '[data-action="modifier-champ"], [data-role="crayon-grise"]') {
+  await racine.locator(selecteur).first().waitFor({ state: 'attached' });
+  const bloc = racine.locator('section[data-role="fiche-bloc-resume"]');
+  if (await bloc.count() && (await bloc.first().getAttribute('data-ouvert')) === '0') await bloc.first().locator('[data-action="basculer-bloc"]').click();
+}

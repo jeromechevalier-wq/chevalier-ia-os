@@ -11,7 +11,7 @@
 //  A67-3 recharger l'adresse d'une fiche la rouvre (« ← Fournisseurs » mène alors à la liste) ; A67-4 une adresse de fiche inconnue revient à la liste avec un petit message.
 // Le réseau est SIMULÉ par le crochet d'émulateurs (window.__accesBase) : aucun appel réseau réel, base « porte » (Cloud SQL). Données inventées.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, cocherFiltre, retenirResumeEtDetailsOuverts } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, cocherFiltre, retenirResumeEtDetailsOuverts, cliquerStylo } from './outils.js';
 import { IBAN, IBAN_BE } from '../fixtures/achats/fournisseurs.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs/', import.meta.url));
@@ -90,7 +90,7 @@ const fiche = (page) => vueFiche(page).locator('[data-role="fiche"]');
 const fenetre = (page) => page.locator('.voile-dialogue .dialogue');
 const appelsPorte = (page) => page.evaluate(() => window.__requetes.filter((r) => r.chemin.startsWith('/action/')).map((r) => ({ action: r.chemin.slice(8), corps: r.corps })));
 
-test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans le volet (Modifier, crayon d’agence, « + Agence », adresse sous l’agence) ; « ← Fournisseurs » ramène à la liste', async ({ page }, info) => {
+test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans le volet (stylos, crayon d’agence, « + Agence », adresse sous l’agence) ; « ← Fournisseurs » ramène à la liste', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   // Aucune lecture de la fiche tant qu'aucune fiche n'est ouverte : la liste reste aussi légère qu'avant.
@@ -112,7 +112,8 @@ test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans
   await expect(fiche(page).locator('[data-action="modifier-agence"][data-agence="ag-1"]')).toBeVisible();
   await expect(fiche(page).locator('[data-action="ajouter-agence"]')).toHaveText('Ajouter'); // 05/12/2026 : le lien jaune « + Ajouter » sous les agences
   await expect(fiche(page).locator('[data-action="iban-change"], [data-action="verifier-iban"], [data-action="saisir-iban"]')).toHaveCount(0); // l'IBAN est une simple information (12/12/2026)
-  await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toBeEnabled();
+  await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toHaveCount(0); // 20/12/2026 : plus de gros bouton « Modifier »
+  await expect(fiche(page).locator('[data-action="modifier-champ"][data-champ="nom"]')).toBeEnabled(); // un stylo par champ
   await expect(fiche(page).locator('[data-role="iban-montre"]')).toHaveText('BE68 •••• 7034');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, '1-fiche-ouverte');
@@ -123,11 +124,11 @@ test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans
   if (!estTelephone(page)) await capturer(page, info, '1-retour-liste');
 });
 
-test('A53-2 « Modifier » marche depuis la page Fournisseurs : l’action de la porte part, la fiche montre le nouveau nom, et la liste se met à jour', async ({ page }, info) => {
+test('A53-2 le stylo du nom marche depuis la page Fournisseurs : l’action de la porte part, la fiche montre le nouveau nom, et la liste se met à jour', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   await nom(page, 'Quincaillerie Fictive').click();
-  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(fiche(page), 'nom');
   await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
   await expect(fiche(page).locator('[data-champ="iban"], [data-champ="siren"]')).toHaveCount(0); // l'IBAN et le SIREN ne se tapent jamais ici
   // N3 : plus de champ « E-mail » dans la fiche (les e-mails sont des contacts ; l'adresse invalide est refusée par la porte, voir N3-03b dans achatsfournisseurs-negociation).

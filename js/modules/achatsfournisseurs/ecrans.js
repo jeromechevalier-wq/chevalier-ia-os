@@ -52,7 +52,8 @@ export function afficher(conteneur, segs, ctx = {}) {
     naviguer('achatsfournisseurs/liste', { remplacer: true });
     return quitter;
   }
-  if (fiche && poste?.ouvrirOnglet && ongletsPossibles()) {
+  // 20/12/2026 : `liste/negociations/<id>` est l'écran Négociations ouvert sur ce fournisseur : il reste dans la page (jamais l'onglet de la fiche).
+  if (fiche && !negociation && poste?.ouvrirOnglet && ongletsPossibles()) {
     // Ancienne adresse d'une fiche avec la coque : la liste se monte ici, l'adresse redevient celle de la liste, PUIS l'onglet du fournisseur s'ouvre (jamais de redirection d'un module à l'autre
     // pendant l'affichage : elle laissait un onglet « Fournisseurs » piégé et écrasait la fonction d'arrêt de l'écran).
     quitter();
@@ -75,8 +76,8 @@ export function afficher(conteneur, segs, ctx = {}) {
   const etatAdresse = lue.reconnus ? lue.etat : null;
   const venueDAilleurs = lue.reconnus && montee?.requeteEcrite && requeteDeEtat(lue.etat, negociation) !== montee.requeteEcrite();
   if (montee?.montrerFiche && montee.page && conteneur.firstChild === montee.page && !venueDAilleurs) {
+    montee.regler?.(negociation); // le filtre de l'adresse, sans remonter l'écran (recherche, autres filtres et défilement gardés) ; AVANT la fiche : la vue décide de sa forme (fiche, ou négociations du fournisseur)
     montee.montrerFiche(fiche);
-    montee.regler?.(negociation); // le filtre de l'adresse, sans remonter l'écran (recherche, autres filtres et défilement gardés)
     return quitter;
   }
   quitter();

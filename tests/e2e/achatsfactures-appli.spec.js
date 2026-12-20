@@ -9,7 +9,7 @@
 //  C8 alerte IBAN (tests unitaires) ; C9 relecture en échec après un enregistrement réussi ; C10 bandeaux de la facture précédente ; C11 touche V pendant un chargement ou une écriture.
 // Captures dans tests/e2e/captures/achatsfactures-appli/ (non commitées), nommées avec le projet : ordinateur ou telephone.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, villageParDefaut, retenirResumeEtDetailsOuverts } from './outils.js';
+import { test, expect, connecter, ecrireDocument, estTelephone, PROJET, FIRESTORE, ECRAN_PARCOURS, villageParDefaut, retenirResumeEtDetailsOuverts, cliquerStylo } from './outils.js';
 import { semerFicheEmulateur } from '../_fiche-emulateur.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 import { rejeter } from './_rejet.js';
@@ -1560,9 +1560,9 @@ test('V6 fiche fournisseur : « Modifier » le nom et l\'e-mail ; seul ce qui a 
   // N3 (11/12/2026) : le champ « E-mail » est remplacé par « Contacts » ; sans contact, la ligne reste avec « – » + ⓘ (jamais l'adresse d'envoi d'une facture).
   await expect(fiche(page).locator('[data-ligne="email"]')).toHaveCount(0);
   await expect(fiche(page).locator('[data-ligne="contacts"] dd [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
-  await expect(fiche(page).locator('[data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.');
+  await expect(fiche(page).locator('[data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations de ce fournisseur.');
   await capturer(page, info, 'V6-fiche-fournisseur-sans-email');
-  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(fiche(page), 'nom'); // 20/12/2026 : fiche fournisseur, un stylo par champ (plus de « Modifier »)
   await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
   await expect(fiche(page).locator('[data-champ="nom"]')).toHaveValue('Point Q Matériaux');
   await expect(fiche(page).locator('[data-champ="email"]')).toHaveCount(0); // N3 : plus de champ « E-mail » (les e-mails sont des contacts)
@@ -1572,7 +1572,7 @@ test('V6 fiche fournisseur : « Modifier » le nom et l\'e-mail ; seul ce qui a 
   await expect(fiche(page)).toHaveAttribute('data-mode', 'lecture');
   expect(await appelsPorte(page)).toEqual([]); // rien n'est envoyé tant que rien n'a changé
   // Puis le nom seul.
-  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(fiche(page), 'nom'); // 20/12/2026 : fiche fournisseur, un stylo par champ (plus de « Modifier »)
   await fiche(page).locator('[data-champ="nom"]').fill('Point Q Matériaux Sud');
   await fiche(page).locator('[data-action="enregistrer-fiche"]').click();
   await expect(volet(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux Sud');
@@ -1677,7 +1677,7 @@ test('V9 pas de défilement horizontal : fiche fournisseur en modification et on
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
-  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(fiche(page), 'nom'); // 20/12/2026 : fiche fournisseur, un stylo par champ (plus de « Modifier »)
   await fiche(page).locator('[data-champ="nom"]').fill('Un nom de fournisseur très long pour voir si la fiche déborde en largeur');
   expect(await sansDefilementHorizontal(page)).toBe(true);
   expect(await coupes(fiche(page).locator('dt'))).toEqual([]);
@@ -1694,9 +1694,9 @@ test('V10 base Supabase (maison de Jérôme) : « Modifier » grisé avec sa bul
   await ouvrirAppli(page, { adresseBase: https('abcdefghijklmnop.supabase.co') });
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
-  const bloque = fiche(page).locator('[data-role="modifier-bloque"]');
-  await expect(bloque.locator('[data-action="modifier-fiche"]')).toBeDisabled();
-  await expect(bloque.locator('[data-role="info"]')).toHaveAttribute('aria-label', /Pas encore possible avec cette base\./);
+  const bloque = fiche(page).locator('[data-ligne="nom"] [data-role="crayon-grise"]'); // 20/12/2026 : chaque stylo est grisé, sa bulle dit pourquoi
+  await expect(fiche(page).locator('[data-action="modifier-champ"], [data-action="modifier-fiche"]')).toHaveCount(0);
+  await expect(bloque).toHaveAttribute('aria-label', /Pas encore possible avec cette base\./);
   await expect(fiche(page).locator('[data-action="modifier-agence"], [data-action="ajouter-agence"]')).toHaveCount(0);
   await capturer(page, info, 'V10-supabase-modifier-grise');
   await volet(page).locator('[data-action="retour-liste-volet"]').click();
@@ -1722,7 +1722,8 @@ test('V10 base sans la migration 021 (colonne e-mail absente) : la liste et la f
   await attendreFacture(page, 'FA-2026-0412');
   await ouvrirFicheFournisseur(page);
   await expect(fiche(page).locator('[data-ligne="nb"] dd')).toHaveText('3');
-  await expect(fiche(page).locator('[data-role="modifier-bloque"] [data-action="modifier-fiche"]')).toBeDisabled();
+  await expect(fiche(page).locator('[data-action="modifier-champ"], [data-action="modifier-fiche"]')).toHaveCount(0); // 20/12/2026 : stylos grisés
+  await expect(fiche(page).locator('[data-role="crayon-grise"]')).toHaveCount(2);
   await expect(fiche(page).locator('[data-action="modifier-agence"], [data-action="ajouter-agence"]')).toHaveCount(0);
   await expect(page.locator('[role="alert"]:visible, [data-etat="erreur"], .toast')).toHaveCount(0);
   await capturer(page, info, 'V10-sans-021-modifier-grise');
@@ -1843,7 +1844,7 @@ test('A46-1 fiche fournisseur : plus de ligne « Adresse » (lecture et modifica
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'A46-1-adresse-sous-agence');
   // En modification : toujours aucune ligne « Adresse ».
-  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(fiche(page), 'nom'); // 20/12/2026 : fiche fournisseur, un stylo par champ (plus de « Modifier »)
   await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
   await expect(fiche(page).locator('[data-ligne="adresse"]')).toHaveCount(0);
   await expect(fiche(page).locator('[data-champ="adresse"]')).toHaveCount(0);
@@ -1917,7 +1918,7 @@ test('A49-6 volet : « Fournisseur sans SIREN (étranger, particulier) » ouvre 
 // (titulaire des parcours) et passe par la porte `modifier_fournisseur` (le serveur et la base la réservent aussi à Jérôme : tests/base-porte-action.test.js, outils/base).
 // A64 (30/11/2026) : un seul mot, « test » : l'étiquette [TEST] orange (la même que les fiches du mode test), la case « Fournisseur de test » ; ses factures sont des factures de test.
 // Ici la base n'a pas la vue v_factures_test : l'écran retombe sur le fournisseur de test (affichage seulement) ; la règle de la base est vérifiée par outils/base/tests/38.
-test('A41-2 A64-2 fournisseur de test : étiquette [TEST] sur la facture (Examiner) et dans le volet, case cochée dans la fiche ; la décocher passe par la porte et retire l’étiquette', async ({ page }, info) => {
+test('A41-2 A64-2 (40-6) fournisseur de test : étiquette [TEST] sur la facture (Examiner) et dans le volet ; plus de case « Fournisseur de test » dans la fiche (20/12/2026)', async ({ page }, info) => {
   await ouvrirAppli(page, { fournisseurs: [{ ...FOURNISSEURS[0], essai: true }] });
   await attendreFacture(page, 'FA-2026-0412');
   const essaiFacture = page.locator('[data-champ="fournisseur"] [data-badge="test"]');
@@ -1932,21 +1933,15 @@ test('A41-2 A64-2 fournisseur de test : étiquette [TEST] sur la facture (Examin
   const lignesFactures = volet(page).locator('section[data-role="factures-fournisseur"] tr[data-facture]');
   await expect(lignesFactures).toHaveCount(3);
   await expect(lignesFactures.locator('[data-badge="test"]')).toHaveCount(3);
-  // 05/12/2026 (réponse 5 de Jérôme) : la case « Fournisseur de test » est dans le menu « … » de la fiche (entrée à cocher), plus dans le corps de la fiche.
+  // 20/12/2026 (décision de Jérôme) : la case « Fournisseur de test » n'existe plus dans la fiche (ni menu « … », ni case) ; l'étiquette [TEST] reste ; rien ne part à la porte.
   await expect(volet(page).locator('.ff [data-role="case-essai"]')).toHaveCount(0);
-  await volet(page).locator('[data-action="menu-fiche"]').click();
-  const caseEssai = page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' });
-  await expect(caseEssai).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('.menu-pop')).toContainText('Fournisseur fictif, pour les tests');
+  await expect(volet(page).locator('[data-action="menu-fiche"]')).toHaveCount(0);
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' })).toHaveCount(0);
+  await expect(volet(page)).not.toContainText('Fournisseur de test');
   await expect(volet(page)).not.toContainText(/\bessais?\b|ESSAI|d’essai/);
   expect(await sansDefilementHorizontal(page)).toBe(true);
   await capturer(page, info, 'a41-fournisseur-essai');
-  await caseEssai.click();
-  await expect.poll(() => appelsVers(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { essai: false } }]);
-  await expect(volet(page).locator('[data-badge="test"]')).toHaveCount(0);
-  await volet(page).locator('[data-action="menu-fiche"]').click();
-  await expect(page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' })).toHaveAttribute('aria-checked', 'false');
-  await page.keyboard.press('Escape');
+  expect(await appelsVers(page, '/action/modifier_fournisseur')).toEqual([]);
   await capturer(page, info, 'A64-2-fournisseur-decoche');
 });
 

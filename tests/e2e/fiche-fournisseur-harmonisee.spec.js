@@ -42,7 +42,7 @@ async function demarrer(page, options = {}, { essai = false, theme = null, sansH
   }, CLE_MEMOIRE);
   await connecter(page, undefined, { route: 'achatsfactures/fournisseur/fo1' });
   await expect(page.locator('[data-role="fiche"]')).toBeVisible();
-  await expect(page.locator('section[data-role="negociation-fiche"]')).toHaveAttribute('data-etat', /ok|echec/);
+  await expect(page.locator('section[data-role="carte-negociations"]')).toHaveAttribute('data-etat', /ok|vide|echec/); // 20/12/2026 : la fiche ne porte plus que la carte « Négociations »
   await expect(page.locator('section[data-role="surcout-fiche"]')).toHaveAttribute('data-etat', /ok|echec/);
   if (theme) await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
   // NG2 (17/12/2026) : Résumé et Détails sont REPLIÉS au départ ; les tests qui lisent leurs lignes les ouvrent d'abord (ouvrirBlocs: false pour voir le départ).
@@ -76,42 +76,63 @@ test('H1 en-tête comme l’organisation : pastille de 52 px au style des organi
   await capture(page, 'H1-entete', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
 });
 
-test('H2 « Modifier » est en haut à droite (bouton jaune) ; en modification, « Annuler / Enregistrer » prennent sa place en haut et les champs s’ouvrent sur place dans le Résumé', async ({ page }) => {
+test('42-1 (H2, 20/12/2026) un petit stylo par champ modifiable (Nom, Nom court) : un clic passe CE champ en saisie, « Annuler » et « Enregistrer » sous lui ; les autres restent en lecture ; « Annuler » rend le focus au stylo', async ({ page }) => {
   await demarrer(page);
-  const modifier = tete(page).locator('[data-action="modifier-fiche"]');
-  await expect(modifier).toBeVisible();
-  await expect(modifier).toHaveClass(/bouton-principal/);
-  const m = await modifier.boundingBox();
-  const t = await tete(page).locator('.ff-titre').boundingBox();
-  expect(m.x).toBeGreaterThan(t.x + t.width - 1); // à droite du titre
-  expect(m.y).toBeLessThan(t.y + t.height + 5); // dans la ligne de l'en-tête, pas dessous
-  await modifier.click();
-  await expect(tete(page).locator('[data-action="annuler-fiche"]')).toBeVisible();
-  await expect(tete(page).locator('[data-action="enregistrer-fiche"]')).toBeVisible();
-  await expect(resume(page).locator('input[data-champ="nom"]')).toHaveValue('Point Q Matériaux');
-  await expect(resume(page).locator('input[data-champ="nom_court"]')).toBeVisible(); // N3 : plus de champ « E-mail » (remplacé par les contacts)
-  await capture(page, 'H2-modifier', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
-  await tete(page).locator('[data-action="annuler-fiche"]').click();
-  await expect(tete(page).locator('[data-action="modifier-fiche"]')).toBeFocused();
+  const stylos = resume(page).locator('[data-action="modifier-champ"]');
+  await expect(stylos).toHaveCount(2);
+  expect(await stylos.evaluateAll((l) => l.map((b) => `${b.dataset.champ}|${b.getAttribute('aria-label')}`))).toEqual(['nom|Modifier : Nom', 'nom_court|Modifier : Nom court']);
+  const stylo = resume(page).locator('[data-action="modifier-champ"][data-champ="nom"]');
+  const valeur = await resume(page).locator('[data-ligne="nom"] [data-valeur="nom"]').boundingBox();
+  const s0 = await stylo.boundingBox();
+  expect(s0.x).toBeGreaterThan(valeur.x + valeur.width - 1); // juste après la valeur, sur sa ligne
+  expect(Math.abs((s0.y + s0.height / 2) - (valeur.y + valeur.height / 2))).toBeLessThan(8);
+  await stylo.click();
+  const champ = resume(page).locator('input[data-champ="nom"]');
+  await expect(champ).toHaveValue('Point Q Matériaux');
+  await expect(champ).toBeFocused();
+  await expect(resume(page).locator('input[data-champ="nom_court"]')).toHaveCount(0); // les autres champs restent en lecture
+  const ligne = resume(page).locator('[data-ligne="nom"]');
+  await expect(ligne.locator('[data-action="annuler-fiche"]')).toBeVisible();
+  await expect(ligne.locator('[data-action="enregistrer-fiche"]')).toBeVisible();
+  await expect(tete(page).locator('[data-action="annuler-fiche"], [data-action="enregistrer-fiche"]')).toHaveCount(0); // plus rien en haut à droite
+  await capture(page, 'H2-stylo-nom', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
+  await ligne.locator('[data-action="annuler-fiche"]').click();
+  await expect(champ).toHaveCount(0);
+  await expect(stylo).toBeFocused();
+  await stylo.click();
+  await champ.fill('Autre nom');
+  await page.keyboard.press('Escape'); // Échap annule la saisie
+  await expect(resume(page).locator('[data-ligne="nom"] [data-valeur="nom"]')).toHaveText('Point Q Matériaux');
 });
 
-test('H2c « Modifier » avec le Résumé replié : le bloc s’ouvre, les champs ne restent jamais cachés et « Nom » prend le focus', async ({ page }) => {
+test('42-2 (20/12/2026) « Enregistrer » d’un champ n’envoie que CE champ à la porte ; Entrée enregistre', async ({ page }) => {
+  await demarrer(page);
+  await resume(page).locator('[data-action="modifier-champ"][data-champ="nom_court"]').click();
+  await resume(page).locator('input[data-champ="nom_court"]').fill('Point Q');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => appels(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { nom_court: 'Point Q' } }]);
+});
+
+test('42-3 (H2c, 20/12/2026) plus de gros bouton « Modifier » dans la fiche ; Résumé replié au départ : l’ouvrir montre les stylos', async ({ page }) => {
   await demarrer(page, {}, { ouvrirBlocs: false });
+  await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toHaveCount(0);
+  await expect(tete(page).locator('button')).toHaveCount(0); // ni « Modifier » ni menu « … »
   await expect(resume(page)).toHaveAttribute('data-ouvert', '0'); // NG2 : replié au départ
-  await tete(page).locator('[data-action="modifier-fiche"]').click();
-  await expect(resume(page)).toHaveAttribute('data-ouvert', '1');
-  await expect(resume(page).locator('input[data-champ="nom"]')).toBeVisible();
-  await expect(resume(page).locator('input[data-champ="nom"]')).toBeFocused();
-  await capture(page, 'H2c-resume-ouvert-par-modifier', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
+  await expect(resume(page).locator('[data-action="modifier-champ"]').first()).toBeHidden();
+  await resume(page).locator('[data-action="basculer-bloc"]').click();
+  await expect(resume(page).locator('[data-action="modifier-champ"][data-champ="nom"]')).toBeVisible();
+  await capture(page, 'H2c-resume-ouvert-stylos', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
 });
 
-test('H2b « Modifier » grisé avec sa bulle « Pas encore possible avec cette base. » (même grisé, même bulle, en haut à droite)', async ({ page }) => {
+test('42-4 (H2b, 20/12/2026) base qui ne sait pas modifier : chaque stylo est grisé avec sa bulle « Pas encore possible avec cette base. »', async ({ page }) => {
   await demarrer(page, { emailAbsent: true });
-  const bloque = tete(page).locator('[data-role="modifier-bloque"]');
-  await expect(bloque.locator('[data-action="modifier-fiche"]')).toBeDisabled();
-  await expect(bloque.locator('[role="tooltip"]')).toHaveText('Pas encore possible avec cette base.');
+  await expect(resume(page).locator('[data-action="modifier-champ"]')).toHaveCount(0);
+  const grises = resume(page).locator('[data-role="crayon-grise"]');
+  await expect(grises).toHaveCount(2);
+  await grises.first().click();
+  await expect(resume(page).locator('[data-ligne="nom"] [role="tooltip"]')).toHaveText('Pas encore possible avec cette base.');
   await expect(fiche(page).locator('[data-action="modifier-agence"], [data-action="ajouter-agence"]')).toHaveCount(0);
-  await capture(page, 'H2b-modifier-grise', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
+  await capture(page, 'H2b-stylos-grises', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
 });
 
 
@@ -123,8 +144,8 @@ test('H5 blocs Résumé et Détails (une colonne, NG2) : bloc Résumé (Nom, Nom
   expect(await libelles(details(page))).toEqual(['Nombre de factures', 'Dernière facture', 'Dépensé sur 12 mois']); // la dépense était dans la légende du cadre de négociation
   const r = await resume(page).boundingBox();
   const dt = await details(page).boundingBox();
-  const n = await bloc(page, 'negociation-fiche').boundingBox();
-  expect(r.y).toBeGreaterThan(n.y + n.height - 1); // NG2 : Résumé et Détails sont SOUS le cadre des négociations
+  const n = await bloc(page, 'carte-negociations').boundingBox();
+  expect(n.y).toBeGreaterThan(r.y + r.height - 1); // 40-2 (20/12/2026) : Résumé et Détails sont EN HAUT, la carte « Négociations » dessous
   expect(Math.abs(r.y - dt.y)).toBeLessThan(2); // côte à côte, sur une ligne
   expect(dt.x).toBeGreaterThan(r.x + r.width - 1);
   await expect(resume(page)).toHaveAttribute('data-ouvert', '1');
@@ -209,7 +230,7 @@ test('H9 Contacts sans valeur : « – ⓘ » avec sa bulle (règle du « – �
   await demarrer(page);
   const manque = resume(page).locator('[data-ligne="contacts"] [data-role="donnee-manquante"]');
   await expect(manque).toHaveText('–', { useInnerText: true });
-  await expect(manque.locator('[role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.');
+  await expect(manque.locator('[role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations de ce fournisseur.');
   await manque.locator('button[data-role="info"]').click();
   await expect(manque.locator('[role="tooltip"]')).toBeVisible();
   await capture(page, 'H9-contacts-manquants', { clip: { x: 0, y: 330, width: 640, height: 470 } });
@@ -220,53 +241,50 @@ test('H9 Contacts sans valeur : « – ⓘ » avec sa bulle (règle du « – �
 
 
 
-test('H14 la case « Fournisseur de test » est dans le menu « … » (réponse 5) ; l’étiquette [TEST] reste sous le titre ; la décocher passe par la même porte qu’avant', async ({ page }) => {
+test('40-6 (H14, 20/12/2026) la case « Fournisseur de test » n’existe plus : ni menu « … », ni case, ni entrée ; l’étiquette [TEST] reste sous le titre ; rien ne part à la porte', async ({ page }) => {
   await demarrer(page, {}, { essai: true });
   await expect(tete(page).locator('[data-badge="test"]')).toHaveCount(1);
   await expect(tete(page).locator('.ff-titre [data-badge="test"]')).toHaveText('[TEST]');
-  await expect(fiche(page).locator('.ff-grille [data-role="case-essai"]')).toHaveCount(0); // plus de case dans le corps de la fiche
-  await tete(page).locator('[data-action="menu-fiche"]').click();
-  const entree = page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' });
-  await expect(entree).toHaveAttribute('aria-checked', 'true');
-  await expect(page.locator('.menu-pop')).toContainText('Fournisseur fictif, pour les tests');
-  await capture(page, 'H14-menu-test', { clip: { x: 640, y: 0, width: 640, height: 330 } });
-  await entree.click();
-  await expect.poll(() => appels(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { essai: false } }]);
-  await expect(tete(page).locator('[data-badge="test"]')).toHaveCount(0);
+  await expect(fiche(page).locator('[data-role="case-essai"]')).toHaveCount(0);
+  await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(0);
+  await expect(page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' })).toHaveCount(0);
+  await expect(fiche(page)).not.toContainText('Fournisseur de test');
+  await capture(page, 'H14-plus-de-case-test', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
+  expect(await appels(page, '/action/modifier_fournisseur')).toEqual([]);
 });
 
-test('H14b écart 4 : sans entrée possible (compte qui n’est pas titulaire), il n’y a PAS de bouton « … » vide', async ({ page }) => {
+test('40-6b (H14b, 20/12/2026) titulaire ou non : jamais de bouton « … » dans l’en-tête', async ({ page }) => {
   await demarrer(page, {}, { essai: true });
-  await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(1); // titulaire : le menu existe
-  // Le compte retenu par le module devient un compte qui n'est pas titulaire ; la fiche est refermée puis rouverte (l'en-tête est refait).
+  await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(0); // titulaire : plus de menu
   await page.evaluate(async () => { (await import('./js/modules/achatscommun/essai.js')).retenirCompteEssai({ email: 'autre.compte@exemple.example' }); });
   await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseurs'; });
   await expect(page.locator('[data-role="fiche"]')).toHaveCount(0);
   await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1'; });
-  await expect(tete(page).locator('[data-action="modifier-fiche"]')).toBeVisible();
+  await expect(tete(page).locator('[data-role="fiche-titre"]')).toBeVisible();
   await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(0);
 });
 
-test('H14c double clic sur la case « Fournisseur de test » : un seul envoi à la porte', async ({ page }) => {
-  await demarrer(page, {}, { essai: true });
-  await tete(page).locator('[data-action="menu-fiche"]').click();
-  await page.getByRole('menuitemcheckbox', { name: 'Fournisseur de test' }).evaluate((e) => { e.click(); e.click(); }); // deux clics dans la même milliseconde
-  await expect.poll(() => appels(page, '/action/modifier_fournisseur')).toHaveLength(1);
-  await page.waitForTimeout(500);
-  expect(await appels(page, '/action/modifier_fournisseur')).toHaveLength(1);
-});
-
-test('H15 « Négociations chez ce fournisseur » est EN HAUT de la fiche, à toute largeur, OUVERT au départ (réponse 6), avec ses articles', async ({ page }) => {
+test('40-1 / 40-2 (H15, 20/12/2026) la carte « Négociations » : SOUS Résumé et Détails, AVANT « Payé en trop », à toute largeur ; une ligne de résumé et le lien « Ouvrir les négociations de ce fournisseur → » ; plus d’étapes ni de gestes dans la fiche', async ({ page }) => {
   await demarrer(page);
-  const b = bloc(page, 'negociation-fiche');
-  await expect(fiche(page).locator('.ff-colonne > section[data-role="negociation-fiche"]')).toHaveCount(1);
-  await expect(b).toHaveAttribute('data-ouvert', '1');
-  await expect(b.locator('[data-role="ligne-en-cours"], [data-role="ligne-nouvelle-hausse"]')).toHaveCount(2); // N3 : une ligne par article (plus de cartes)
+  const b = bloc(page, 'carte-negociations');
+  await expect(fiche(page).locator('.ff-colonne > section[data-role="carte-negociations"]')).toHaveCount(1);
+  await expect(b).toHaveAttribute('data-etat', 'ok');
+  await expect(b.locator('.nf-carte-fiche-titre')).toHaveText('Négociations');
+  // Ce faux réseau ne sert pas les statuts des hausses : la carte dit ce qu'elle sait (« 2 en cours ») et « Hausses à décider : – ⓘ » (donnée manquante). La ligne complète avec le montant : test « 40-1 » de achatsfournisseurs-negociation-ecran-nouveau.
+  await expect(b.locator('[data-role="carte-negociations-phrase"]')).toContainText('2 en cours');
+  await expect(b.locator('[data-role="carte-negociations-phrase"] [data-role="donnee-manquante"]')).toHaveCount(1);
+  const lienNego = b.locator('[data-role="ouvrir-negociations"]');
+  await expect(lienNego).toHaveText('Ouvrir les négociations de ce fournisseur →');
+  await expect(lienNego).toHaveAttribute('href', '#/achatsfournisseurs/liste/negociations/fo1');
+  // Retirés de la fiche : le cadre complet, ses étapes, « À faire maintenant », « Contacter le fournisseur », les lignes par article, les historiques.
+  await expect(fiche(page).locator('[data-role="negociation-fiche"], [data-role="ligne-en-cours"], [data-role="ligne-nouvelle-hausse"], [data-action="contacter-fournisseur"], .nf-etapes')).toHaveCount(0);
   const x = await b.boundingBox();
   const cadre = await fiche(page).boundingBox();
-  expect(x.width).toBeGreaterThan(cadre.width * 0.8); // NG2 : toute la largeur de la fiche
-  expect(x.y).toBeLessThan((await resume(page).boundingBox()).y); // et au-dessus de Résumé
-  await capture(page, 'H15-a-negocier-ouvert');
+  expect(x.width).toBeGreaterThan(cadre.width * 0.8); // toute la largeur de la fiche
+  const r = await resume(page).boundingBox();
+  expect(x.y).toBeGreaterThan(r.y + r.height - 1); // sous Résumé et Détails
+  expect(x.y + x.height).toBeLessThan((await bloc(page, 'surcout-fiche').boundingBox()).y + 1); // avant « Payé en trop »
+  await capture(page, 'H15-carte-negociations');
 });
 
 test('H16 « Payé en trop, mois par mois » est SOUS Résumé et Détails, REPLIÉ au départ avec son résumé « · 240 € » (réponse 6)', async ({ page }) => {
@@ -283,9 +301,10 @@ test('H16 « Payé en trop, mois par mois » est SOUS Résumé et Détails, REPL
   await capture(page, 'H16-paye-en-trop-deplie');
 });
 
-test('H17 cas vide et donnée manquante : les blocs restent visibles et disent pourquoi (« Aucun article… », « – ⓘ ») ; rien ne disparaît', async ({ page }) => {
+test('H17 (40-3) cas vide et donnée manquante : les blocs restent visibles et disent pourquoi (« Aucun article… », « – ⓘ ») ; rien ne disparaît', async ({ page }) => {
   await demarrer(page, { negociation: NEGOCIATION_VIDE, surcout: null });
-  await expect(bloc(page, 'negociation-fiche')).toContainText('aucune en cours'); // N3 : le résumé du cadre dit qu'il n'y a rien en cours (plus de phrase « Aucun article… »)
+  await expect(bloc(page, 'carte-negociations').locator('[data-role="carte-negociations-phrase"]')).toContainText('Aucune négociation en cours'); // 40-3 (20/12/2026) : la carte reste et le dit
+  await expect(bloc(page, 'carte-negociations').locator('[data-role="ouvrir-negociations"]')).toBeVisible();
   const surcout = bloc(page, 'surcout-fiche');
   await expect(surcout).toBeVisible();
   await expect(surcout.locator('[data-role="bloc-resume"] [data-role="donnee-manquante"]')).toHaveText('–', { useInnerText: true });
@@ -299,14 +318,14 @@ test('H17 cas vide et donnée manquante : les blocs restent visibles et disent p
   await capture(page, 'H17-cas-vide');
 });
 
-test('R1 à R6 en un coup d’œil : chaque réponse de Jérôme est dans la fiche (pastille, + Ajouter, case dans « … », blocs de droite)', async ({ page }) => {
+test('R1 à R6 en un coup d’œil : chaque réponse de Jérôme est dans la fiche (pastille, + Ajouter, blocs) ; R5 et R6 remplacées par les décisions du 20/12/2026', async ({ page }) => {
   await demarrer(page, {}, { essai: true });
   await expect(tete(page).locator('.ff-avatar')).toHaveClass(/avatar-organisation/); // R1
   await expect(resume(page).locator('[data-action="ajouter-agence"]')).toHaveText('Ajouter'); // R2
   await expect(tete(page).locator('[data-action="saisir-iban"], [data-action="verifier-iban"], [data-action="iban-change"]')).toHaveCount(0); // R3 : plus aucun geste IBAN
   await expect(bloc(page, 'historique-iban-bloc')).toHaveCount(0); // R4
-  await expect(tete(page).locator('[data-action="menu-fiche"]')).toBeVisible(); // R5
-  await expect(bloc(page, 'negociation-fiche')).toHaveAttribute('data-ouvert', '1'); // R6
+  await expect(tete(page).locator('[data-action="menu-fiche"]')).toHaveCount(0); // R5 remplacée le 20/12/2026 : plus de case « Fournisseur de test » ni de menu « … »
+  await expect(bloc(page, 'carte-negociations').locator('[data-role="ouvrir-negociations"]')).toBeVisible(); // R6 remplacée le 20/12/2026 : la carte « Négociations » et son lien
   await expect(bloc(page, 'surcout-fiche')).toHaveAttribute('data-ouvert', '0'); // R6
   await capture(page, 'R-fiche-complete');
 });
@@ -322,7 +341,9 @@ test('N1 vraie erreur de lecture (le faux réseau renvoie 500 / refuse) : style 
   await expect(message).toContainText('⚠'); // la couleur n'est jamais seule à porter le sens
   await expect(message).toHaveAttribute('role', 'alert');
   await expect(message).toHaveClass(/cs-erreur/);
-  const negMessage = bloc(page, 'negociation-fiche').locator('[data-role="negociation-erreur"]');
+  const negMessage = bloc(page, 'carte-negociations').locator('[data-role="negociation-erreur"]');
+  await expect(bloc(page, 'carte-negociations')).toHaveAttribute('data-etat', 'echec');
+  await expect(bloc(page, 'carte-negociations').locator('[data-role="ouvrir-negociations"]')).toBeVisible(); // le lien reste, même en erreur
   await expect(negMessage).toContainText('Les négociations n’ont pas pu être lues.');
   await expect(negMessage).toHaveAttribute('role', 'alert');
   const couleurs = await page.evaluate(() => {
@@ -333,8 +354,8 @@ test('N1 vraie erreur de lecture (le faux réseau renvoie 500 / refuse) : style 
   expect(couleurs.surcout).toBe(couleurs.rouge);
   expect(couleurs.negociation).toBe(couleurs.rouge);
   await expect(b.locator('[data-action="reessayer-surcout"]')).toBeVisible();
-  await expect(bloc(page, 'negociation-fiche').locator('[data-action="reessayer-negociation"]')).toBeVisible();
-  await bloc(page, 'negociation-fiche').locator('[data-role="negociation-erreur"]').scrollIntoViewIfNeeded();
+  await expect(bloc(page, 'carte-negociations').locator('[data-action="reessayer-negociation"]')).toBeVisible();
+  await bloc(page, 'carte-negociations').locator('[data-role="negociation-erreur"]').scrollIntoViewIfNeeded();
   await capture(page, 'N1-erreur-de-lecture-rouge');
 });
 
@@ -344,7 +365,7 @@ test('N2 pas assez de données (le serveur répond, mais rien à calculer) : mes
   await expect(b).toHaveAttribute('data-etat', 'ok');
   await expect(b.locator('.cs-erreur')).toHaveCount(0);
   await expect(b.locator('[role="alert"]')).toHaveCount(0);
-  await expect(bloc(page, 'negociation-fiche').locator('.cs-erreur')).toHaveCount(0);
+  await expect(bloc(page, 'carte-negociations').locator('.cs-erreur')).toHaveCount(0);
   await expect(b).not.toContainText('n’a pas pu être lu');
   await b.locator('[data-action="basculer-bloc"]').click();
   await expect(b.locator('[data-role="surcout-phrase"], [data-role="donnee-manquante"]').first()).toBeVisible(); // la ligne reste et dit pourquoi (« – ⓘ » ou la phrase)
@@ -371,18 +392,18 @@ for (const theme of ['sombre', 'clair']) {
 test('E fiche étroite (volet de Factures) : toujours une colonne, Résumé et Détails l’un sous l’autre, « Payé en trop » dessous, rien ne déborde', async ({ page }) => {
   await demarrer(page);
   await page.locator('.onglet-fournisseur-fiche').evaluate((e) => { e.style.width = '420px'; });
-  const n = await bloc(page, 'negociation-fiche').boundingBox();
+  const n = await bloc(page, 'carte-negociations').boundingBox();
   const r = await resume(page).boundingBox();
   const dt = await details(page).boundingBox();
   const p = await bloc(page, 'surcout-fiche').boundingBox();
   expect(Math.round(dt.x)).toBe(Math.round(r.x)); // étroit : Résumé et Détails l'un sous l'autre
   expect(dt.y).toBeGreaterThan(r.y + r.height - 2);
-  expect(r.y).toBeGreaterThan(n.y + n.height - 2);
-  expect(p.y).toBeGreaterThan(dt.y + dt.height - 2);
-  expect(Math.round(r.y - (n.y + n.height))).toBe(30); // l'espace commun des blocs (jeton --espace-blocs), pas un double
+  expect(n.y).toBeGreaterThan(dt.y + dt.height - 2); // 20/12/2026 : la carte « Négociations » sous Résumé et Détails
+  expect(p.y).toBeGreaterThan(n.y + n.height - 2);
+  expect(Math.round(n.y - (dt.y + dt.height))).toBe(30); // l'espace commun des blocs (jeton --espace-blocs), pas un double
   expect(Math.round(dt.y - (r.y + r.height))).toBe(30);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   const cadre = await fiche(page).boundingBox();
-  for (const loc of [tete(page).locator('.ff-actions'), resume(page), details(page), bloc(page, 'negociation-fiche')]) expect(dedans(await loc.boundingBox(), cadre)).toBe(true);
+  for (const loc of [tete(page).locator('.ff-titre'), resume(page), details(page), bloc(page, 'carte-negociations')]) expect(dedans(await loc.boundingBox(), cadre)).toBe(true);
   await capture(page, 'E-fiche-etroite', { fullPage: true });
 });

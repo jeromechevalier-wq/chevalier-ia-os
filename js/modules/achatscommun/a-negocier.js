@@ -30,7 +30,7 @@ export const TEXTES = Object.freeze({
   noterResultat: 'Noter le résultat',
   changer: 'changer',
   ficheFournisseur: 'Fiche du fournisseur',
-  misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la fiche du fournisseur.',
+  misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis ses négociations.', // 20/12/2026 : « Contacter le fournisseur » vit dans l'écran Négociations du fournisseur (plus dans sa fiche)
   contacte: 'Fournisseur contacté : note le résultat quand il aura répondu.',
   refuseeAide: 'Terminé sans nouveau prix : le prix de référence reste celui d’avant.',
   clore: '✓ Clore la négociation', // clore est toujours explicite : le bouton principal dit le prix

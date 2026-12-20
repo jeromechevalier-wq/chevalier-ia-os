@@ -656,7 +656,7 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
   };
   window.addEventListener('hashchange', surDepart);
 
-  let entreeAllumee = null; // l'entrée allumée par la dernière page affichée
+  let origineSuivie = null; // l'entrée du menu d'où l'on vient (la liste de départ), pour l'onglet principal seulement
   function activer(route) {
     // Décisions 7 et 8 (05/12/2026) : la recherche du haut et le « + » sont sur TOUTES les pages ; seules les « applications de module » (en-tête à elles) n'ont pas la barre.
     const modeAppli = PAGES_APPLICATION.includes(route);
@@ -667,15 +667,15 @@ export function monterCoquille(racine, compte, { surDeconnexion, apis = new Map(
     coquille.classList.toggle('outils-defilent', route === 'devis/editeur' || route.startsWith('devis/editeur/') || route.startsWith('devis/voir/'));
     if (!avecOutils) coquille.classList.remove('recherche-ouverte');
     // La surbrillance du menu et le rattachement d'un onglet à son entrée partagent la même règle (postes-coque.js, entreesAllumees).
-    // Décision du 07/12/2026 : une chose ouverte en onglet garde allumée l'entrée d'où on l'a ouverte (notée à l'ouverture, oubliée à la fermeture de l'onglet) ; à froid, le repli est `entreeMenu`.
+    // Décision du 20/12/2026 (remplace celle du 07/12) : le menu montre toujours l'écran où l'on est vraiment : une chose ouverte en onglet allume l'écran de sa chose parente (`entreeMenu`).
+    // L'entrée d'où l'onglet a été ouvert reste notée (oubliée à sa fermeture) pour l'onglet principal de la barre des onglets seulement (16/12/2026).
     const cleChose = cleDeChoseDeRoute(route);
-    let origine = null;
-    if (cleChose) {
-      if (!magasinPostes.trouver(cleChose)) originesOnglets.set(cleChose, entreeAllumee);
-      origine = originesOnglets.get(cleChose) ?? null;
-    }
-    const allumees = entreesAllumees(route, descriptionsEntrees(), ROUTES_SOUS_ENTREE, origine);
-    entreeAllumee = entrees.find((_, i) => allumees[i])?.dataset.chemin ?? null;
+    if (cleChose && !magasinPostes.trouver(cleChose)) originesOnglets.set(cleChose, origineSuivie);
+    const allumees = entreesAllumees(route, descriptionsEntrees(), ROUTES_SOUS_ENTREE);
+    const entreeAllumee = entrees.find((_, i) => allumees[i])?.dataset.chemin ?? null;
+    // L'origine suivie d'onglet en onglet (comme avant le 20/12) : celle de la chose affichée si le menu l'a, sinon l'entrée allumée.
+    const origineChose = cleChose ? (originesOnglets.get(cleChose) ?? null) : null;
+    origineSuivie = origineChose && entrees.some((a) => a.dataset.chemin === origineChose) ? origineChose : entreeAllumee;
     entrees.forEach((a, i) => {
       a.classList.toggle('actif', allumees[i]);
       if (allumees[i]) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
