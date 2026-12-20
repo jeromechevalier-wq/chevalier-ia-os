@@ -28,7 +28,7 @@ function rangees(pages) {
   (pages ?? []).forEach((rangs, p) => {
     for (const morceaux of rangs ?? []) {
       const texte = morceaux.map((m) => m.t).join(' | ');
-      sortie.push({ page: p + 1, morceaux, texte, n: norm(texte), premiere: norm(texte.split(' | ')[0]) });
+      sortie.push({ page: p + 1, morceaux, texte, n: norm(texte), premiere: norm(texte.split(' | ')[0]), deuxieme: norm(texte.split(' | ')[1] ?? '') });
     }
   });
   return sortie;
@@ -83,7 +83,10 @@ function candidates(rs, entetes, l, repli = null) {
   if (ref.length >= 3) {
     return rs.filter((r, i) => {
       if (!libre(r, i)) return false;
-      if (!(r.premiere === ref || r.premiere.startsWith(`${ref} `))) return false;
+      // La référence est la première cellule, ou la deuxième quand la première est un numéro de ligne (entier de 1 à 3 chiffres).
+      const enPremier = r.premiere === ref || r.premiere.startsWith(`${ref} `);
+      const apresNumero = /^\d{1,3}$/.test(r.premiere) && (r.deuxieme === ref || r.deuxieme.startsWith(`${ref} `));
+      if (!(enPremier || apresNumero)) return false;
       // Le montant d'abord ; à défaut de montant sur la ligne, la quantité (jamais la quantité si le montant existe : « 1 » est partout).
       return aMontant ? porteMontant(r.texte, l.montant_ht) : porteMontant(r.texte, l.quantite);
     });
