@@ -28,7 +28,8 @@ const MESSAGE_GESTE = 'Le choix n’a pas pu être enregistré. Réessaie.';
  * L'étape « Chantiers ». `donnees()` : creerDonneesAffectation ; `redessiner()` : redessine la fiche ; `creerChantier()` : la fenêtre « Nouveau chantier » de la fiche,
  * qui rend { id, libelle } ou null ; `reprise()` : le chantier d'avant la réouverture ({ id, libelle }) ou null.
  */
-export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null }) {
+export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, actionFiche = () => null }) {
+  // `actionFiche` (20/12/2026, ligne 66) : le bouton que la fiche pose à DROITE de la ligne des étapes (« Rejeter la facture » ou « Annuler le rejet ») ; null = rien.
   let etat = 'chargement'; // chargement | ok | absente | erreur
   let endroits = [];
   let lignes = [];
@@ -186,7 +187,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       h('span', { class: 'etape-rond', dataset: { rond: 'bons' } }, rond(0, true), MOTS_ETAPE.rondBons, ' ', valeurManquante(MOTS_ETAPE.bulleBons, MOTS_ETAPE.rondBons)),
       rondEtape('chantiers', MOTS_ETAPE.rondChantiers, chantiers),
       rondEtape('categories', MOTS_ETAPE.rondCategories, categories),
-      h('span', { class: 'etape-rond eteint', dataset: { rond: 'comptes' } }, rond(0, true), MOTS_ETAPE.rondComptes, ' ', h('small', {}, MOTS_ETAPE.plusTard)));
+      h('span', { class: 'etape-rond eteint', dataset: { rond: 'comptes' } }, rond(0, true), MOTS_ETAPE.rondComptes, ' ', h('small', {}, MOTS_ETAPE.plusTard)),
+      (() => { const b = actionFiche(d); return b ? h('span', { class: 'etape-action-fiche', dataset: { role: 'action-fiche' } }, b) : null; })());
     // Sous les ronds (AF4, Q5) : « Reste », « Suite », « Retour » ou « Tout est affecté ». Les bons de livraison (rond 1) ne comptent pas. Une facture rejetée garde seulement « Reste ».
     const sous = etatSousRonds({ ouverte: etapeOuverte, chantiersFinis: reste.n === 0, categoriesFinies: resteCat.n === 0, vide: !lignes.length });
     // « Reste » montre la rangée qui porte la case à choisir (le bon de la ligne, sinon « Toute la facture »), comme sur le dessin v2-2a.
@@ -598,6 +600,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     charger, ronds, bloc, destination, destinationGardee, ancienCadre, poseeALEtape, ouvrir,
     /** L'étape n'a pas pu être lue (relecture Fable 1231, M10) : la case grisée d'une facture rejetée dit « – ⓘ », jamais « rien à affecter ». */
     enErreur: () => etat === 'erreur',
+    /** La ligne des étapes est dessinée (elle porte alors le bouton de la fiche : « Rejeter la facture » ou « Annuler le rejet »). */
+    porteAction: () => etat === 'ok',
     /** L'étape remplace le tableau « Les lignes » (seulement quand elle se lit). */
     ouverte: () => etapeOuverte !== null && (etat === 'ok' || etat === 'chargement'),
     etat: () => etat,

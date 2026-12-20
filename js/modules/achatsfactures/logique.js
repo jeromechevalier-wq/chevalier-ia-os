@@ -4,6 +4,102 @@
 // ---------------------------------------------------------------- factures de test (A64, 30/11/2026)
 // Mêmes mots et même règle que le filtre « Tests » des fiches du mode test (js/modules/crm/logique.js) : recopiés, car un module Achats n'importe aucun autre module
 // (verrou A5) ; tests/achatsfactures-test.test.js vérifie qu'ils restent identiques.
+// ---------------------------------------------------------------- avancement d'une facture (liste des factures, 20/12/2026)
+// LA règle d'arrondi des pourcentages « Chantiers » et « Catégories », à UN seul endroit, pour la fiche (affectation-logique.js : pourcentageChantiers, pourcentageCategories,
+// sur les rangées de v_affectation_lignes) ET pour la liste (sommes par facture de la vue v_factures_avancement, migration 135). Les montants sont comptés en CENTIMES entiers :
+// la somme faite par l'écran (rangée par rangée) et celle faite par la base donnent ainsi exactement le même nombre. (Rangé ici, et non dans un fichier à part, pour ne pas
+// ajouter un fichier au démarrage : ce fichier est déjà chargé par le menu et copié vers le serveur.)
+export const VUE_AVANCEMENT = 'v_factures_avancement';
+export const COLONNES_AVANCEMENT = ['facture_id', 'rangees', 'chantiers_reste', 'chantiers_montants', 'chantiers_total_ht', 'chantiers_fait_ht',
+  'lignes', 'categories_morceaux', 'categories_reste', 'categories_montants', 'categories_total_ht', 'categories_fait_ht'];
+export const TRI_AVANCEMENT = ['facture_id'];
+
+const vide = (v) => v === null || v === undefined || v === '';
+/** Un montant (nombre ou texte de la base) en centimes entiers ; null s'il est vide. */
+export const centimes = (v) => (vide(v) ? null : Math.round(Number(v) * 100));
+const entier = (v) => (vide(v) ? 0 : Number(v));
+
+/**
+ * LA règle : `nombre` morceaux, dont `reste` encore à faire ; `montants` d'entre eux ont un montant ; `total` et `fait` en centimes.
+ * Pas de montant lu ou total pas positif : `pct` null (l'écran dit « – ⓘ ») ; plus rien à faire : 100 ; sinon arrondi EN DESSOUS, entre 0 et 99 (jamais 100 tant qu'il reste quelque chose).
+ */
+export function pourcentDeSommes({ nombre, reste, montants, total, fait }) {
+  const aFaire = reste > 0;
+  if (!(montants > 0) || !(total > 0)) return { pct: null, complet: nombre > 0 && !aFaire };
+  if (!aFaire) return { pct: 100, complet: true };
+  return { pct: Math.max(0, Math.min(99, Math.floor(((fait ?? 0) * 100) / total))), complet: false };
+}
+
+/** Le pourcentage « Chantiers » d'une rangée de v_factures_avancement : même résultat que `pourcentageChantiers` sur les rangées de la facture. */
+export const chantiersDeSommes = (s) => pourcentDeSommes({
+  nombre: entier(s.rangees), reste: entier(s.chantiers_reste), montants: entier(s.chantiers_montants), total: centimes(s.chantiers_total_ht) ?? 0, fait: centimes(s.chantiers_fait_ht) ?? 0,
+});
+
+/** Le pourcentage « Catégories » d'une rangée de v_factures_avancement : même résultat que `pourcentageCategories` (raisons `sans_ligne` et `sans_montant` comprises). */
+export function categoriesDeSommes(s) {
+  if (!(entier(s.lignes) > 0)) return { pct: null, complet: false, raison: 'sans_ligne' };
+  const r = pourcentDeSommes({
+    nombre: entier(s.categories_morceaux), reste: entier(s.categories_reste), montants: entier(s.categories_montants), total: centimes(s.categories_total_ht) ?? 0, fait: centimes(s.categories_fait_ht) ?? 0,
+  });
+  return r.pct === null ? { ...r, raison: 'sans_montant' } : r;
+}
+
+/** Statut de la base d'une facture rejetée (le mot affiché est « Rejetée » ; le statut en base ne change pas). */
+export const estRejetee = (f) => f?.statut === 'refusee';
+
+/** Les raisons d'une case sans nombre : `bons` (les bons reçus ne sont pas encore suivis), `sans_montant`, `sans_ligne`, `non_lu` (la base n'a pas rendu cette facture). */
+const BL_A_VENIR = Object.freeze({ pct: null, complet: false, raison: 'bons' });
+const NON_LU = Object.freeze({ pct: null, complet: false, raison: 'non_lu' });
+
+/**
+ * Les trois colonnes d'une facture : { bl, chantiers, categories }, chacune { pct, complet, raison? }, comme les trois ronds de la fiche (le rond « Bons de livraison »
+ * de la fiche est « – ⓘ » aujourd'hui : la colonne « BL » aussi). `sommes` : la rangée de v_factures_avancement de la facture, ou rien (facture absente de la lecture).
+ */
+export function avancementDeSommes(sommes) {
+  if (!sommes) return { bl: BL_A_VENIR, chantiers: NON_LU, categories: NON_LU };
+  const ch = chantiersDeSommes(sommes);
+  return { bl: BL_A_VENIR, chantiers: ch.pct === null ? { ...ch, raison: 'sans_montant' } : ch, categories: categoriesDeSommes(sommes) };
+}
+
+/** Pose `avancement` sur chaque facture. `rangees` : les rangées lues de la vue, ou null (vue absente, lecture en échec) : les factures restent telles quelles. */
+export function poserAvancement(factures, rangees) {
+  if (!Array.isArray(rangees)) return factures;
+  const parFacture = new Map(rangees.map((s) => [String(s.facture_id), s]));
+  return factures.map((f) => ({ ...f, avancement: avancementDeSommes(parFacture.get(String(f.id))) }));
+}
+
+export const COLONNES_AVANCEMENT_LISTE = Object.freeze(['bl', 'chantiers', 'categories']);
+const MESURABLES = ['bl', 'chantiers', 'categories'];
+
+/**
+ * « Facture en cours » (vue fournie, chiffre du menu) : pas rejetée, et au moins une colonne MESURABLE sous 100 % ; une colonne « – » ne compte pas ;
+ * une facture dont rien n'est mesurable est EN COURS. Base sans la vue 135 (`avancement` absent) : la règle d'avant, « à valider ».
+ */
+export function estEnCours(f) {
+  if (!f || estRejetee(f)) return false;
+  const a = f.avancement;
+  if (!a) return f.statut === 'a_valider';
+  const mesures = MESURABLES.map((c) => a[c]?.pct).filter((p) => p !== null && p !== undefined);
+  return mesures.length === 0 || mesures.some((p) => p < 100);
+}
+
+/** Le nombre d'une colonne pour le tri et l'export : le pourcentage, ou null (« – », facture rejetée). */
+export const nombreAvancement = (f, colonne) => (estRejetee(f) ? null : f?.avancement?.[colonne]?.pct ?? null);
+
+/** Le texte de la pastille : « 0 % », « 50 % », « 100 % ✓ ». */
+export const textePourcent = ({ pct, complet }) => (complet ? `${pct} % ✓` : `${pct} %`);
+
+/** Filtre d'une colonne d'avancement : '' (tout), `a_faire` (sous 100 %), `fini` (100 %), `sans` (« – » : pas de nombre). */
+export const CHOIX_FILTRE_AVANCEMENT = Object.freeze([['', 'Tous'], ['a_faire', 'Sous 100 %'], ['fini', '100 %'], ['sans', 'Sans nombre (–)']]);
+export function avancementCorrespond(f, colonne, choix) {
+  if (!choix) return true;
+  const p = nombreAvancement(f, colonne);
+  if (choix === 'sans') return p === null;
+  if (choix === 'fini') return p === 100;
+  return choix === 'a_faire' ? p !== null && p < 100 : true;
+}
+
+
 export const estTest = (f) => f?.test === true;
 export const OPTIONS_FILTRE_TESTS = Object.freeze([
   { valeur: 'inclure', libelle: 'Tout' },
@@ -168,6 +264,8 @@ export const STATUTS = Object.freeze([
   { id: 'refusee', titre: 'Refusées', couleur: 'var(--retard)' },
 ]);
 export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Acceptée', refusee: 'Refusée' });
+/** Le mot affiché pour une facture rejetée (liste des factures, 20/12/2026) ; le statut en base reste `refusee`. */
+export const MOT_REJETEE = 'Rejetée';
 
 export const SANS_FOURNISSEUR = 'Fournisseur inconnu';
 export const SANS_CHANTIER = 'Chantier non affecté';
@@ -231,6 +329,8 @@ export function texteTete(t) {
 export const CRITERES_VIDES = Object.freeze({
   recherche: '', fournisseurs: [], chantiers: [], du: '', au: '',
   numero: '', montantDe: '', montantA: '', statuts: [], decideeDu: '', decideeAu: '', controles: '',
+  // Liste des factures (20/12/2026) : filtre des trois colonnes d'avancement ('' = tout, a_faire, fini, sans) et « acceptée malgré une alerte » ('' = tout, oui, non).
+  avBl: '', avChantiers: '', avCategories: '', malgreAlerte: '',
   tests: '', // A64 : filtre « Tests » (vide ou « inclure » = Tout ; « exclure » = Sans les tests ; « seulement » = Seulement les tests)
 });
 /** A64 : le filtre « Tests » est-il posé ? (« Tout » ne compte pas.) */
@@ -242,7 +342,7 @@ const plein = (v) => typeof v === 'string' && v.trim() !== '';
 
 /** Nombre de filtres actifs de la fenêtre « Filtres » (la recherche a son propre champ, elle ne compte pas). Un critère absent (ancienne forme) compte pour rien. */
 export const nombreFiltres = (c) => (c.fournisseurs?.length ?? 0) + (c.chantiers?.length ?? 0) + (c.statuts?.length ?? 0)
-  + [c.du, c.au, c.numero, c.decideeDu, c.decideeAu, c.controles].filter(plein).length
+  + [c.du, c.au, c.numero, c.decideeDu, c.decideeAu, c.controles, c.avBl, c.avChantiers, c.avCategories, c.malgreAlerte].filter(plein).length
   + [c.montantDe, c.montantA].filter((v) => centimesSaisis(v) !== null).length
   + (filtreTestsPose(c) ? 1 : 0);
 export const criteresActifs = (c) => nombreFiltres(c) > 0 || normaliser(c.recherche) !== '';
@@ -273,6 +373,14 @@ export function correspondRecherche(f, recherche) {
   return mots.every((m) => texte.includes(m));
 }
 
+/** Les trois colonnes d'avancement de la liste (20/12/2026) : identifiant de colonne (tri, en-tête), clé du filtre, colonne de `f.avancement`, libellé (les mots des étapes de la fiche). */
+export const COLONNES_AVANCEMENT_FILTRE = Object.freeze([
+  { id: 'avbl', cle: 'avBl', colonne: 'bl', libelle: 'BL' },
+  { id: 'avchantiers', cle: 'avChantiers', colonne: 'chantiers', libelle: 'Chantiers' },
+  { id: 'avcategories', cle: 'avCategories', colonne: 'categories', libelle: 'Catégories' },
+]);
+const MOTS_FILTRE_AVANCEMENT = { a_faire: 'sous 100 %', fini: '100 %', sans: 'sans nombre' };
+
 /** `contexte.pastilles` : pastille des contrôles de chaque facture (filtre « Contrôles ») ; sans elle, aucune facture n'a de point à vérifier. */
 export function filtrer(factures, c, contexte = {}) {
   const de = centimesSaisis(c.montantDe);
@@ -301,6 +409,8 @@ export function filtrer(factures, c, contexte = {}) {
       if (point !== (c.controles === 'oui')) return false;
     }
     if (filtreTestsPose(c) && !testsCorrespond(c.tests, f)) return false;
+    for (const col of COLONNES_AVANCEMENT_FILTRE) if (plein(c[col.cle]) && !avancementCorrespond(f, col.colonne, c[col.cle])) return false;
+    if ((c.malgreAlerte === 'oui' || c.malgreAlerte === 'non') && (f.statut === 'acceptee' && f.acceptee_malgre_alerte === true) !== (c.malgreAlerte === 'oui')) return false;
     return true;
   });
 }
@@ -316,6 +426,7 @@ export function colonneFiltree(c, colonne) {
     case 'statut': return (c.statuts?.length ?? 0) > 0;
     case 'decision': return plein(c.decideeDu) || plein(c.decideeAu);
     case 'controles': return c.controles === 'oui' || c.controles === 'non';
+    case 'avbl': case 'avchantiers': case 'avcategories': return plein(c[COLONNES_AVANCEMENT_FILTRE.find((x) => x.id === colonne).cle]);
     default: return false;
   }
 }
@@ -346,6 +457,9 @@ export function pastillesFiltres(c, formaterDate) {
     ...(plein(c.decideeAu) ? [{ cle: 'decideeAu', valeur: c.decideeAu, libelle: `Décidée jusqu’au ${formaterDate(c.decideeAu)}` }] : []),
     ...(c.controles === 'oui' ? [{ cle: 'controles', valeur: 'oui', libelle: 'Contrôles : un point à vérifier' }] : []),
     ...(c.controles === 'non' ? [{ cle: 'controles', valeur: 'non', libelle: 'Contrôles : aucun point signalé' }] : []),
+    ...COLONNES_AVANCEMENT_FILTRE.filter((x) => MOTS_FILTRE_AVANCEMENT[c[x.cle]]).map((x) => ({ cle: x.cle, valeur: c[x.cle], libelle: `${x.libelle} : ${MOTS_FILTRE_AVANCEMENT[c[x.cle]]}` })),
+    ...(c.malgreAlerte === 'oui' ? [{ cle: 'malgreAlerte', valeur: 'oui', libelle: 'Acceptée malgré une alerte' }] : []),
+    ...(c.malgreAlerte === 'non' ? [{ cle: 'malgreAlerte', valeur: 'non', libelle: 'Sans acceptation malgré une alerte' }] : []),
     ...(filtreTestsPose(c) ? [{ cle: 'tests', valeur: c.tests, libelle: `Tests : ${libelleFiltreTests(c.tests)}` }] : []),
   ];
 }
@@ -354,7 +468,8 @@ export function retirerCritere(c, p) {
     case 'fournisseur': return { ...c, fournisseurs: c.fournisseurs.filter((v) => v !== p.valeur) };
     case 'chantier': return { ...c, chantiers: c.chantiers.filter((v) => v !== p.valeur) };
     case 'statut': return { ...c, statuts: (c.statuts ?? []).filter((v) => v !== p.valeur) };
-    case 'du': case 'au': case 'numero': case 'montantDe': case 'montantA': case 'decideeDu': case 'decideeAu': case 'controles': case 'tests': return { ...c, [p.cle]: '' };
+    case 'du': case 'au': case 'numero': case 'montantDe': case 'montantA': case 'decideeDu': case 'decideeAu': case 'controles': case 'tests':
+    case 'avBl': case 'avChantiers': case 'avCategories': case 'malgreAlerte': return { ...c, [p.cle]: '' };
     default: return c;
   }
 }
@@ -369,6 +484,9 @@ export const CRITERES_TRI = Object.freeze([
   { id: 'numero', libelle: 'Numéro', sens: 'asc' },
   { id: 'chantier', libelle: 'Chantier', sens: 'asc', menu: false },
   { id: 'statut', libelle: 'Statut', sens: 'asc', menu: false },
+  { id: 'avbl', libelle: 'BL', sens: 'asc', menu: false },
+  { id: 'avchantiers', libelle: 'Chantiers (avancement)', sens: 'asc', menu: false },
+  { id: 'avcategories', libelle: 'Catégories (avancement)', sens: 'asc', menu: false },
   { id: 'decision', libelle: 'Décidée le', sens: 'desc', menu: false },
   { id: 'controles', libelle: 'Contrôles', sens: 'asc', menu: false },
 ]);
@@ -388,6 +506,9 @@ function cleDeTri(f, critere, contexte) {
     case 'decision': return f.date_decision;
     case 'montant': return f.montant_ttc === null || f.montant_ttc === undefined ? null : centimesSignes(f);
     case 'statut': return ORDRE_STATUT[f.statut];
+    case 'avbl': return nombreAvancement(f, 'bl');
+    case 'avchantiers': return nombreAvancement(f, 'chantiers');
+    case 'avcategories': return nombreAvancement(f, 'categories');
     case 'controles': return rangControles(contexte.pastilles?.[f.id]);
     default: return null;
   }

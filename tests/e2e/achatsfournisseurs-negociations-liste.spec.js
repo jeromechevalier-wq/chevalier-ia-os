@@ -563,15 +563,15 @@ test('R6 l’entrée de menu ramène à la vue fournie quand une de « Mes vues 
   await expect(titre(page)).toHaveText('Tous les fournisseurs');
 });
 
-test('A15 noms du menu : « Fournisseurs », « Chantiers », « Articles », « Factures » ; la page des factures a le même titre ; « Nouvelles factures » inchangé', async ({ page }) => {
+test('A15 noms du menu : « Fournisseurs », « Chantiers », « Articles », « Factures » ; la vue ouverte s’appelle « Toutes les factures » (brief du 20/12/2026, qui remplace le titre « Factures » d’A15) ; « Factures en cours » inchangé', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
-  for (const [chemin, nom] of [[MENU_FOURN, 'Fournisseurs'], ['achatschantiers/liste', 'Chantiers'], ['achatsarticles/liste', 'Articles'], ['achatsfactures/liste', 'Factures'], ['achatsfactures/liste/a-examiner', 'Nouvelles factures']]) {
+  for (const [chemin, nom] of [[MENU_FOURN, 'Fournisseurs'], ['achatschantiers/liste', 'Chantiers'], ['achatsarticles/liste', 'Articles'], ['achatsfactures/liste', 'Factures'], ['achatsfactures/liste/a-examiner', 'Factures en cours']]) {
     await expect(entree(page, chemin).locator('.menu-texte')).toHaveText(nom);
   }
   await entree(page, 'achatsfactures/liste').click();
-  await expect(page.locator('h1').filter({ visible: true }).first()).toContainText('Factures');
-  await expect(page.locator('body')).not.toContainText('Toutes les factures');
+  await expect(page.locator('h1').filter({ visible: true }).first()).toContainText(/factures/i);
+  await expect(page.locator('h1').filter({ visible: true }).first()).toContainText('Toutes les factures');
   await expect(page.locator('body')).not.toContainText('Tous les articles');
   await capturer(page, 'A15-noms-du-menu');
 });

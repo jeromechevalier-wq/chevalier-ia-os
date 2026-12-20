@@ -42,11 +42,14 @@ describe('lecture de la liste', () => {
     expect(r.liste.map((f) => f.id)).toEqual(['f1', 'f2'])
     expect(r.liste[0].chantiers).toEqual({ nom: 'Villa' }); expect(r.liste[0].etablissements_fournisseur).toEqual({ siret: '50000000500008' })
     expect(r.liste[1].chantiers).toBeNull(); expect(r.liste[1].extraction).toBeNull()
-    expect(appels[0].table).toBe(TABLE_FACTURES); expect(appels[0].colonnes).toEqual(COLONNES_FACTURES); expect(appels[0].tri).toBeTruthy()
+    // 20/12/2026 : l'avancement (vue 135) est lu en même temps que les factures ; les factures restent la première lecture de table.
+    const lectureFactures = appels.find((a) => a.table === TABLE_FACTURES);
+    expect(lectureFactures.colonnes).toEqual(COLONNES_FACTURES); expect(lectureFactures.tri).toBeTruthy()
     expect(COLONNES_FACTURES).not.toContain('extraction'); expect(COLONNES_FACTURES).not.toContain('texte_brut')
-    expect(appels.map((a) => a.table)).toEqual([TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_FICHES_FOURNISSEURS, 'fournisseurs', 'articles_fournisseur', 'v_factures_test', 'v_corrections_facture', TABLE_FACTURES]) // 062 : le dictionnaire des noms courts (lecture tolérante) ; A64 : la vue des factures de test (036) ; M16 : les SIREN saisis à la main (lecture tolérante)
+    expect(appels.map((a) => a.table).filter((t) => t !== 'v_factures_avancement')).toEqual([TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_FICHES_FOURNISSEURS, 'fournisseurs', 'articles_fournisseur', 'v_factures_test', 'v_corrections_facture', TABLE_FACTURES]) // 062 : le dictionnaire des noms courts (lecture tolérante) ; A64 : la vue des factures de test (036) ; M16 : les SIREN saisis à la main (lecture tolérante)
     expect(appels.every((a) => Array.isArray(a.tri) && a.tri.length > 0)).toBe(true)
-    expect(appels[1].colonnes).toEqual(COLONNES_CHANTIERS); expect(appels[2].colonnes).toEqual(COLONNES_AGENCES)
+    expect(appels.find((a) => a.table === TABLE_CHANTIERS).colonnes).toEqual(COLONNES_CHANTIERS); expect(appels.find((a) => a.table === TABLE_AGENCES).colonnes).toEqual(COLONNES_AGENCES)
+    expect(appels.filter((a) => a.table === 'v_factures_avancement')).toHaveLength(1)
   })
   test('les analyses ne sont lues que pour les factures à valider, et rangées par identifiant', async () => {
     const { client, appels } = fauxClient({

@@ -465,6 +465,7 @@ select pg_temp.entrer(null, null);
 \ir ../migrations/130_factures_reperes_passages.sql
 \ir ../migrations/131_hausse_sans_seuil.sql
 \ir ../migrations/132_hausse_persistante.sql
+\ir ../migrations/135_factures_avancement.sql
 \ir aides.inc
 select pg_temp.e1('après le retour arrière puis l''installation');
 do $$

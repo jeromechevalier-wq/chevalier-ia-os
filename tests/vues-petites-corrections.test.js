@@ -13,8 +13,9 @@ test('N5.1 le nombre des factures à valider se lit avec une liste de filtres (j
   const client = { lire: async (table, opts) => { appels.push({ table, ...opts }); return { lignes: [{ id: 'a', statut: 'a_valider', archivee_le: null }, { id: 'b', statut: 'acceptee', archivee_le: null }], tronque: false, message: '' }; }, appeler: async () => ({}) };
   const donnees = creerDonnees({ client, actions: { appelerActionMetier: async () => ({}) } });
   assert.equal(await donnees.compterFacturesAValider(), 2); // la base filtre : le nombre = les lignes lues (comme avant)
-  assert.equal(appels[0].table, TABLE_FACTURES);
-  assert.ok(Array.isArray(appels[0].filtres));
+  // 20/12/2026 : le menu lit d'abord l'avancement (vue 135), puis les factures ; chaque lecture porte une liste de filtres (jamais null).
+  assert.ok(appels.some((a) => a.table === TABLE_FACTURES));
+  for (const a of appels) assert.ok(Array.isArray(a.filtres), a.table);
 });
 
 test('N5.2 filtreEncorePose : critères absents, sans liste ou autres statuts = faux ; Statut = À valider seul = vrai', () => {

@@ -94,7 +94,7 @@ test('A53-1 un clic sur le nom ouvre la fiche du fournisseur : la même que dans
   await poserBase(page);
   await ouvrir(page);
   // Aucune lecture de la fiche tant qu'aucune fiche n'est ouverte : la liste reste aussi légère qu'avant.
-  // (le nombre « Nouvelles factures » du menu, lu une fois après son affichage, ne demande que les identifiants : il n'est pas une lecture de la fiche)
+  // (le nombre « Factures en cours » du menu, lu une fois après son affichage, ne demande que les identifiants : il n'est pas une lecture de la fiche)
   const lecturesFiche = (await page.evaluate(() => window.__requetes)).filter((r) => r.chemin === '/rest/v1/etablissements_fournisseur' || (r.chemin === '/rest/v1/factures' && r.select !== 'id' && r.select !== 'id,fournisseur_siren,iban_normalise,statut,date_facture,created_at')); // la liste lit elle-même les factures (IBAN, 12/12/2026) sans l'agence ni l'analyse
   expect(lecturesFiche).toEqual([]);
   await nom(page, 'Quincaillerie Fictive').click();

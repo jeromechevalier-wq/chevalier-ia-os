@@ -35,7 +35,7 @@ test('1-pourquoi : la colonne « Détail des contrôles » est absente par défa
 test('2-pourquoi : elle devient visible par « Colonnes », sans tri ni entonnoir', async ({ page }) => {
   await ouvrir(page);
   await montrerPourquoi(page);
-  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'statut', 'decision', 'controles', 'pourquoi']);
+  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avchantiers', 'avcategories', 'controles', 'pourquoi']);   // 20/12/2026 : avancement à la place de « Statut » ; « Décidée le/par » masquée
   await expect(page.locator('th[data-colonne="pourquoi"] button')).toHaveCount(0);
   await capturer(page, '2-visible-apres-colonnes');
 });
@@ -61,7 +61,7 @@ test('4-pourquoi : une alerte orange porte « À vérifier » ; le rouge passe a
 test('5-pourquoi : facture décidée ou sans alerte : « – » et son ⓘ qui dit pourquoi', async ({ page }) => {
   await ouvrir(page);
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('#menu-vues').getByText('Factures', { exact: true }).first().click();
+  await page.locator('#menu-vues').getByText('Toutes les factures', { exact: true }).first().click();
   await montrerPourquoi(page);
   const decidee = caseDe(page, 'h1');
   await expect(decidee).toContainText('–');

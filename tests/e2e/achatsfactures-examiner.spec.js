@@ -119,7 +119,7 @@ async function poserFauxReseau(page, options = {}) {
         if (faux.lectureEnPanne) return rep({ message: 'panne' }, 500);
         const select = u.searchParams.get('select') ?? '';
         if (select === 'id,extraction') return liste(faux.factures.filter((f) => f.statut === 'a_valider').map((f) => ({ id: f.id, extraction: f.extraction })));
-        // A21 : nombre « Nouvelles factures » du menu (identifiants des factures à valider non archivées)
+        // A21 : nombre « Factures en cours » du menu (identifiants des factures à valider non archivées)
         if (select === 'id' && u.searchParams.get('statut') === 'eq.a_valider') return liste(faux.factures.filter((f) => f.statut === 'a_valider' && !f.archivee_le).map((f) => ({ id: f.id })));
         return liste(filtre(faux.factures, u, ['id', 'fournisseur_siren', 'iban_normalise']).map(({ extraction, ...r }) => (select.includes('extraction') ? { extraction, ...r } : r)));
       }
@@ -347,7 +347,7 @@ test('1 lecture longue : après 5 minutes « La lecture prend plus de temps que 
   await expect(bloc(page, 'champs').locator('[data-champ="numero"]')).toContainText('FA-LUE-0001');
 });
 
-test('2 le nombre « Nouvelles factures » du menu suit la base toutes les minutes', async ({ page }) => {
+test('2 le nombre « Factures en cours » du menu suit la base toutes les minutes', async ({ page }) => {
   await page.clock.install();
   await ouvrirExaminer(page, 'a1');
   const entree = page.locator('a.menu-entree', { has: page.locator('[data-cle="achats.factures-a-examiner"]') });
@@ -395,7 +395,7 @@ test('A1-11 E3 accepter (par la porte, zéro webhook) : l\'agence est proposée 
   await expect(bloc(page, 'decision').locator('[data-role="decision-prise"]')).toContainText('Traitée');
 });
 
-test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Nouvelles factures » du menu baisse tout de suite', async ({ page }) => {
+test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Factures en cours » du menu baisse tout de suite', async ({ page }) => {
   await ouvrirExaminer(page, 'a1');
   const entreeMenu = page.locator('.menu .menu-entree[data-chemin="achatsfactures/liste/a-examiner"]');
   await expect(entreeMenu).not.toHaveAttribute('data-compteur', '');
