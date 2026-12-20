@@ -48,7 +48,9 @@ function cadreDeRangee(r) {
   return { page: r.page, x, y, largeur: Math.min(largeur, arrondi(1 - x)), hauteur: Math.min(hauteur, arrondi(1 - y)) };
 }
 
-const porteMontant = (texte, v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) !== 0 && nombresDe(texte).some((x) => Math.abs(x - Math.abs(Number(v))) < 0.005);
+// `cellulesDecimales` lit aussi le moins final (« 40,32- ») que `nombresDe` ne comprend pas.
+const porteMontant = (texte, v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) !== 0
+  && (nombresDe(texte).some((x) => Math.abs(x - Math.abs(Number(v))) < 0.005) || cellulesDecimales(texte).some((x) => Math.abs(Math.abs(x) - Math.abs(Number(v))) < 0.005));
 
 // Un préfixe code devant la désignation (« ABC1 : Honoraires… », « XY ZZ : … ») est écrit dans le Factur-X mais pas sur le PDF imprimé.
 const RE_PREFIXE_CODE = /^[A-Z0-9][A-Z0-9 ./-]{0,11}\s:\s+/;
@@ -76,18 +78,20 @@ function tauxPourLigne(l, taux, extraction, lignes) {
 const porteTTC = (texte, ttc) => { const n = nombresDe(texte); return n.length > 0 && Math.abs(n[n.length - 1] - ttc) < 0.005; };
 
 /** Les rangées qui peuvent être CETTE ligne (jamais un en-tête de bon, un report ou un total de page). `repli` : { taux, autresHT (centimes des montants HT des AUTRES lignes) } pour le repli TTC, ou null. */
-function candidates(rs, entetes, l, repli = null) {
+function candidates(rs, entetes, l, repli = null, toutes = null) {
   const ref = norm(l.reference_fournisseur);
   const aMontant = l.montant_ht !== null && l.montant_ht !== undefined && l.montant_ht !== '';
   const libre = (r, i) => !entetes[i] && !RE_REPORT.test(r.n);
   if (ref.length >= 3) {
-    // Montant nul (validé le 20/12) : la référence ne doit apparaître que sur UNE rangée du PDF, et cette rangée porte une cellule « 0,00 » après la référence.
+    // Montant nul (validé le 20/12, durci à la relecture) : la référence ne doit apparaître que sur UNE rangée du PDF, le DERNIER décimal de cette rangée vaut 0, et aucune autre ligne lue ne porte la même
+    // référence avec un montant non nul présent sur cette rangée (sinon c'est la rangée de l'autre ligne : colonne de remise ou de quantité à 0,00).
     if (aMontant && Number(l.montant_ht) === 0) {
       const memes = rs.filter((r, i) => libre(r, i) && (r.premiere === ref || r.premiere.startsWith(`${ref} `) || (/^\d{1,3}\.?$/.test(r.premiereBrute) && (r.deuxieme === ref || (/\p{L}/u.test(ref) && r.deuxieme.startsWith(`${ref} `))))));
       if (memes.length !== 1) return [];
-      const cellules = memes[0].texte.split(' | ').map((c) => c.trim());
-      const rang = memes[0].premiere === ref || memes[0].premiere.startsWith(`${ref} `) ? 0 : 1;
-      return cellules.slice(rang + 1).some((c) => /^0+[.,]0+$/.test(c.replace(/\s/g, ''))) ? memes : [];
+      const dernier = dernierDecimalSigne(memes[0].texte);
+      if (dernier === null || Math.abs(dernier) > 0.0049) return [];
+      const payante = (toutes ?? []).some((x) => x !== l && norm(x.reference_fournisseur) === ref && nombreOuNull(x.montant_ht) !== null && nombreOuNull(x.montant_ht) !== 0 && porteMontant(memes[0].texte, x.montant_ht));
+      return payante ? [] : memes;
     }
     return rs.filter((r, i) => {
       if (!libre(r, i)) return false;
@@ -117,36 +121,89 @@ function candidates(rs, entetes, l, repli = null) {
   return [];
 }
 
-// Correctif S (signe) : la dernière cellule décimale d'une rangée, avec son signe (« -40,32 », « 0,01 € »). null s'il n'y en a pas.
-function dernierDecimalSigne(texte) {
-  let d = null;
+// Correctif S (signe) : les valeurs décimales d'une rangée, avec leur signe. Le moins peut être « - », le moins typographique « − » (U+2212), devant ou derrière (« 40,32- »).
+const cellulesDecimales = (texte) => {
+  const sortie = [];
   for (const c of texte.split(' | ')) {
-    const m = c.trim().replace(/\s/g, '').match(/^(-?\d+[.,]\d+)(?:€|eur)?$/i);
-    if (m) d = Number(m[1].replace(',', '.'));
+    const m = c.trim().replace(/\s/g, '').replace(/[\u2212\u2013\u2012]/g, '-').match(/^(-?)(\d+[.,]\d+)(-?)(?:€|eur)?$/i);
+    if (m) sortie.push((m[1] || m[3] ? -1 : 1) * Number(m[2].replace(',', '.')));
   }
-  return d;
+  return sortie;
+};
+/** Le dernier décimal de la rangée, avec son signe ; null s'il n'y en a pas. */
+function dernierDecimalSigne(texte) {
+  const d = cellulesDecimales(texte);
+  return d.length ? d[d.length - 1] : null;
 }
-/** S : quand plusieurs rangées conviennent, ne garder que celles dont le dernier décimal égale le montant HT AVEC SON SIGNE. Si aucune ne le fait, on ne touche à rien (le cas reste ambigu : aucun repère). */
-function departagerParSigne(c, l) {
+const egal = (a, b) => Math.abs(a - b) < 0.005;
+/**
+ * La colonne « montant » est PROUVÉE quand au moins une ligne à candidat unique (avant S) a son dernier décimal égal à son HT signé, et qu'aucune ligne à candidat unique ne dit le contraire.
+ * Sans cette preuve, le dernier décimal peut être un TTC, un total ou une remise : S ne sert alors qu'à écarter le signe contraire.
+ */
+function colonneMontantProuvee(aLire, base) {
+  let pour = false, contre = false;
+  for (const l of aLire) {
+    const c = base.get(l), ht = nombreOuNull(l.montant_ht);
+    if (c.length !== 1 || ht === null) continue;
+    const d = dernierDecimalSigne(c[0].texte);
+    if (d === null) continue;
+    if (egal(d, ht)) pour = true; else contre = true;
+  }
+  return pour && !contre;
+}
+/** S : quand plusieurs rangées conviennent. Colonne prouvée : ne garder que celles dont le dernier décimal égale le HT AVEC SON SIGNE. Sinon : écarter seulement celles dont le dernier décimal vaut exactement -HT. Jamais de liste vide. */
+function departagerParSigne(c, l, prouvee) {
   const ht = nombreOuNull(l.montant_ht);
-  if (c.length < 2 || ht === null) return c;
-  const bonnes = c.filter((r) => { const d = dernierDecimalSigne(r.texte); return d !== null && Math.abs(d - ht) < 0.005; });
-  return bonnes.length ? bonnes : c;
+  if (c.length < 2 || ht === null || ht === 0) return c;
+  const gardees = prouvee
+    ? c.filter((r) => { const d = dernierDecimalSigne(r.texte); return d !== null && egal(d, ht); })
+    : c.filter((r) => { const d = dernierDecimalSigne(r.texte); return !(d !== null && egal(d, -ht)); });
+  return gardees.length ? gardees : c;
+}
+/** B4 : une rangée qui porte une cellule égale à -HT et aucune égale à +HT est celle de la ligne de signe contraire. */
+function ecarterSigneContraire(c, l) {
+  const ht = nombreOuNull(l.montant_ht);
+  if (ht === null || ht === 0) return c;
+  return c.filter((r) => { const v = cellulesDecimales(r.texte); return !(v.some((x) => egal(x, -ht)) && !v.some((x) => egal(x, ht))); });
 }
 
 // Correctif F (désignation par mots) : seulement si la référence ne donne aucune rangée.
 const MOTS_VIDES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'et', 'un', 'une', 'a', 'au', 'aux', 'en', 'pour', 'sur', 'par', 'avec']);
-/** Les rangées qui portent TOUS les mots significatifs (3 lettres ou plus, sans mots vides) de la désignation, avec le montant HT exact ; au moins 2 mots ; à rendre seulement si UNE seule rangée convient. */
+const motsSignificatifs = (texte) => [...new Set(norm(texte).split(' ').filter((m) => m.length >= 3 && !MOTS_VIDES.has(m)))];
+const RE_TOTAL = /^(sous total|total)\b/;
+/** Cette cellule ressemble à une référence : un seul mot, au moins 3 caractères, au moins un chiffre (« ZZZ-9 », « 4512A »). */
+const ressembleAReference = (cellule) => /^\S{3,}$/.test(String(cellule).trim()) && /\d/.test(cellule);
+/**
+ * Les rangées qui portent TOUS les mots significatifs de la désignation (3 lettres ou plus, sans mots vides), avec le HT pour DERNIER décimal ; à rendre seulement si UNE seule rangée convient.
+ * Au moins 3 mots, ou 2 mots qui font toute la désignation d'une cellule de la rangée. Jamais un total ou sous-total ; si la ligne a une référence, jamais une rangée qui commence par une autre référence.
+ */
 function candidatesParMots(rs, entetes, l) {
   const ht = nombreOuNull(l.montant_ht);
-  const mots = [...new Set(norm(l.designation).split(' ').filter((m) => m.length >= 3 && !MOTS_VIDES.has(m)))];
+  const mots = motsSignificatifs(l.designation);
   if (mots.length < 2 || ht === null || ht === 0) return [];
-  const trouvees = rs.filter((r, i) => !entetes[i] && !RE_REPORT.test(r.n) && mots.every((m) => ` ${r.n} `.includes(` ${m} `)) && porteMontant(r.texte, ht));
+  const aRef = norm(l.reference_fournisseur).length > 0;
+  const trouvees = rs.filter((r, i) => {
+    if (entetes[i] || RE_REPORT.test(r.n) || RE_TOTAL.test(r.n)) return false;
+    if (!mots.every((m) => ` ${r.n} `.includes(` ${m} `))) return false;
+    const d = dernierDecimalSigne(r.texte);
+    if (d === null || !egal(d, ht)) return false;
+    const cellules = r.texte.split(' | ');
+    if (aRef && (ressembleAReference(cellules[0]) || (/^\d{1,3}\.?$/.test(cellules[0].trim()) && ressembleAReference(cellules[1] ?? '')))) return false;
+    if (mots.length >= 3) return true;
+    return cellules.some((c) => { const w = motsSignificatifs(c); return w.length === mots.length && mots.every((m) => w.includes(m)); });
+  });
   return trouvees.length === 1 ? trouvees : [];
+}
+/** Le PDF est un relevé de plusieurs factures (« relevé de factures », ou au moins deux numéros de facture différents) : l'ordre des lignes n'y est pas celui d'une seule facture. */
+function estUnReleve(rs) {
+  if (rs.some((r) => /\breleve de factures?\b/.test(r.n))) return true;
+  const numeros = new Set();
+  for (const r of rs) for (const m of r.n.matchAll(/\bfacture (?:n|no|numero) (?:[a-z]+ )?([a-z0-9]*\d[a-z0-9]*)/g)) numeros.add(m[1]);
+  return numeros.size >= 2;
 }
 
 /**
- * Correctif O (ordre) : les lignes de la facture sont dans l'ordre du PDF. `choix` : [{ l, rangees: [indices dans rs, croissants], fixe }] pour les lignes qui ont au moins une rangée candidate, dans l'ordre des positions.
+ * Correctif O (ordre) : les lignes de la facture sont dans l'ordre du PDF. `choix` : [{ l, rangees: [indices dans rs, croissants] }] pour les lignes qui ont au moins une rangée candidate, dans l'ordre des positions.
  * Une ligne n'est posée que si TOUTES les solutions complètes strictement croissantes (une rangée par ligne, de plus en plus bas) lui donnent la même rangée ; aucune solution : rien. Rend Map(ligne -> indice de rangée).
  */
 function appariementParOrdre(choix) {
@@ -186,19 +243,24 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null }) 
   const poser = (nature, position, cadre) => { if (cadre) sortie.push({ nature, position, ...cadre }); };
   // 1. Les lignes : une seule rangée du PDF entier doit convenir, ET cette rangée ne doit convenir qu'à UNE seule ligne (sinon aucune des deux n'a de repère : un faux cadre est pire que pas de cadre).
   //    Après la recherche normale : S (signe) sur les cas ambigus, F (mots de la désignation) si la référence ne donne rien, puis O (ordre des lignes) pour départager ce qui reste.
-  const cands = new Map();
+  const base = new Map();
   for (const l of aLire) {
     const tl = tauxPourLigne(l, taux, extraction, lignes);
     const autresHT = new Set(aLire.filter((x) => x !== l && nombreOuNull(x.montant_ht) !== null).map((x) => centimes(x.montant_ht)));
-    let c = candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null);
+    let c = candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null, aLire);
     if (!c.length) c = candidatesParMots(rs, entetes, l);
-    cands.set(l, departagerParSigne(c, l));
+    base.set(l, c);
   }
+  const prouvee = colonneMontantProuvee(aLire, base);
+  const cands = new Map();
+  for (const l of aLire) cands.set(l, ecarterSigneContraire(departagerParSigne(base.get(l), l, prouvee), l));
   const posees = new Map();
   const comptes = new Map();
   for (const c of cands.values()) if (c.length === 1) comptes.set(c[0], (comptes.get(c[0]) ?? 0) + 1);
   for (const [l, c] of cands) if (c.length === 1 && comptes.get(c[0]) === 1) posees.set(l, c[0]);
-  const choix = aLire.filter((l) => cands.get(l).length > 0).sort((x, y) => Number(x.position) - Number(y.position))
+  // O n'agit que sur UNE facture dont les positions de lignes sont toutes différentes (jamais sur un relevé de plusieurs factures).
+  const positionsUniques = new Set(aLire.map((l) => Number(l.position))).size === aLire.length && aLire.every((l) => Number.isFinite(Number(l.position)));
+  const choix = !positionsUniques || estUnReleve(rs) ? [] : aLire.filter((l) => cands.get(l).length > 0).sort((x, y) => Number(x.position) - Number(y.position))
     .map((l) => ({ l, rangees: cands.get(l).map((r) => rs.indexOf(r)).sort((x, y) => x - y) }));
   const dejaDonnees = new Set(posees.values());
   for (const [l, i] of appariementParOrdre(choix)) if (!posees.has(l) && !dejaDonnees.has(rs[i])) { posees.set(l, rs[i]); dejaDonnees.add(rs[i]); }
