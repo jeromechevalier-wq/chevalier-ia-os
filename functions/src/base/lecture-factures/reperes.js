@@ -81,6 +81,14 @@ function candidates(rs, entetes, l, repli = null) {
   const aMontant = l.montant_ht !== null && l.montant_ht !== undefined && l.montant_ht !== '';
   const libre = (r, i) => !entetes[i] && !RE_REPORT.test(r.n);
   if (ref.length >= 3) {
+    // Montant nul (validé le 20/12) : la référence ne doit apparaître que sur UNE rangée du PDF, et cette rangée porte une cellule « 0,00 » après la référence.
+    if (aMontant && Number(l.montant_ht) === 0) {
+      const memes = rs.filter((r, i) => libre(r, i) && (r.premiere === ref || r.premiere.startsWith(`${ref} `) || (/^\d{1,3}\.?$/.test(r.premiereBrute) && (r.deuxieme === ref || (/\p{L}/u.test(ref) && r.deuxieme.startsWith(`${ref} `))))));
+      if (memes.length !== 1) return [];
+      const cellules = memes[0].texte.split(' | ').map((c) => c.trim());
+      const rang = memes[0].premiere === ref || memes[0].premiere.startsWith(`${ref} `) ? 0 : 1;
+      return cellules.slice(rang + 1).some((c) => /^0+[.,]0+$/.test(c.replace(/\s/g, ''))) ? memes : [];
+    }
     return rs.filter((r, i) => {
       if (!libre(r, i)) return false;
       // La référence est la première cellule ; ou la deuxième quand la première est un numéro de ligne (1 à 3 chiffres, point final permis : « 1 », « 012 », « 3. »).
@@ -109,6 +117,57 @@ function candidates(rs, entetes, l, repli = null) {
   return [];
 }
 
+// Correctif S (signe) : la dernière cellule décimale d'une rangée, avec son signe (« -40,32 », « 0,01 € »). null s'il n'y en a pas.
+function dernierDecimalSigne(texte) {
+  let d = null;
+  for (const c of texte.split(' | ')) {
+    const m = c.trim().replace(/\s/g, '').match(/^(-?\d+[.,]\d+)(?:€|eur)?$/i);
+    if (m) d = Number(m[1].replace(',', '.'));
+  }
+  return d;
+}
+/** S : quand plusieurs rangées conviennent, ne garder que celles dont le dernier décimal égale le montant HT AVEC SON SIGNE. Si aucune ne le fait, on ne touche à rien (le cas reste ambigu : aucun repère). */
+function departagerParSigne(c, l) {
+  const ht = nombreOuNull(l.montant_ht);
+  if (c.length < 2 || ht === null) return c;
+  const bonnes = c.filter((r) => { const d = dernierDecimalSigne(r.texte); return d !== null && Math.abs(d - ht) < 0.005; });
+  return bonnes.length ? bonnes : c;
+}
+
+// Correctif F (désignation par mots) : seulement si la référence ne donne aucune rangée.
+const MOTS_VIDES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'et', 'un', 'une', 'a', 'au', 'aux', 'en', 'pour', 'sur', 'par', 'avec']);
+/** Les rangées qui portent TOUS les mots significatifs (3 lettres ou plus, sans mots vides) de la désignation, avec le montant HT exact ; au moins 2 mots ; à rendre seulement si UNE seule rangée convient. */
+function candidatesParMots(rs, entetes, l) {
+  const ht = nombreOuNull(l.montant_ht);
+  const mots = [...new Set(norm(l.designation).split(' ').filter((m) => m.length >= 3 && !MOTS_VIDES.has(m)))];
+  if (mots.length < 2 || ht === null || ht === 0) return [];
+  const trouvees = rs.filter((r, i) => !entetes[i] && !RE_REPORT.test(r.n) && mots.every((m) => ` ${r.n} `.includes(` ${m} `)) && porteMontant(r.texte, ht));
+  return trouvees.length === 1 ? trouvees : [];
+}
+
+/**
+ * Correctif O (ordre) : les lignes de la facture sont dans l'ordre du PDF. `choix` : [{ l, rangees: [indices dans rs, croissants], fixe }] pour les lignes qui ont au moins une rangée candidate, dans l'ordre des positions.
+ * Une ligne n'est posée que si TOUTES les solutions complètes strictement croissantes (une rangée par ligne, de plus en plus bas) lui donnent la même rangée ; aucune solution : rien. Rend Map(ligne -> indice de rangée).
+ */
+function appariementParOrdre(choix) {
+  const n = choix.length, avant = [], apres = new Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const plancher = i === 0 ? -1 : Math.min(...avant[i - 1]);
+    avant[i] = new Set(choix[i].rangees.filter((r) => r > plancher));
+    if (!avant[i].size) return new Map();
+  }
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const plafond = i === n - 1 ? Infinity : Math.max(...apres[i + 1]);
+    apres[i] = new Set(choix[i].rangees.filter((r) => r < plafond));
+  }
+  const sortie = new Map();
+  for (let i = 0; i < n; i += 1) {
+    const possibles = [...avant[i]].filter((r) => apres[i].has(r));
+    if (possibles.length === 1) sortie.set(choix[i].l, possibles[0]);
+  }
+  return sortie;
+}
+
 /**
  * Les repères d'une facture. `lignes` : [{ position, reference_fournisseur, designation, quantite, montant_ht (valeur LUE), ajoutee_a_la_main }] ; `bons` : `extraction.bons` ;
  * `extraction` : si elle porte `lignes_lues` et que les lignes ne collent plus, rien (même règle que l'écran). Les lignes ajoutées à la main n'ont jamais de repère.
@@ -126,14 +185,24 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null }) 
   const sortie = [];
   const poser = (nature, position, cadre) => { if (cadre) sortie.push({ nature, position, ...cadre }); };
   // 1. Les lignes : une seule rangée du PDF entier doit convenir, ET cette rangée ne doit convenir qu'à UNE seule ligne (sinon aucune des deux n'a de repère : un faux cadre est pire que pas de cadre).
-  const retenues = [];
+  //    Après la recherche normale : S (signe) sur les cas ambigus, F (mots de la désignation) si la référence ne donne rien, puis O (ordre des lignes) pour départager ce qui reste.
+  const cands = new Map();
   for (const l of aLire) {
     const tl = tauxPourLigne(l, taux, extraction, lignes);
     const autresHT = new Set(aLire.filter((x) => x !== l && nombreOuNull(x.montant_ht) !== null).map((x) => centimes(x.montant_ht)));
-    const c = candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null);
-    if (c.length === 1) retenues.push({ l, r: c[0] });
+    let c = candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null);
+    if (!c.length) c = candidatesParMots(rs, entetes, l);
+    cands.set(l, departagerParSigne(c, l));
   }
-  for (const { l, r } of retenues) if (retenues.filter((x) => x.r === r).length === 1) poser('ligne', Number(l.position), cadreDeRangee(r));
+  const posees = new Map();
+  const comptes = new Map();
+  for (const c of cands.values()) if (c.length === 1) comptes.set(c[0], (comptes.get(c[0]) ?? 0) + 1);
+  for (const [l, c] of cands) if (c.length === 1 && comptes.get(c[0]) === 1) posees.set(l, c[0]);
+  const choix = aLire.filter((l) => cands.get(l).length > 0).sort((x, y) => Number(x.position) - Number(y.position))
+    .map((l) => ({ l, rangees: cands.get(l).map((r) => rs.indexOf(r)).sort((x, y) => x - y) }));
+  const dejaDonnees = new Set(posees.values());
+  for (const [l, i] of appariementParOrdre(choix)) if (!posees.has(l) && !dejaDonnees.has(rs[i])) { posees.set(l, rs[i]); dejaDonnees.add(rs[i]); }
+  for (const [l, r] of posees) poser('ligne', Number(l.position), cadreDeRangee(r));
   // 2. Les bons : l'en-tête dont le numéro est celui du bon (un seul dans tout le PDF), puis la rangée du chantier dans le bloc de ce bon.
   const parNumero = (b) => rs.map((_, i) => i).filter((i) => entetes[i]?.numero && compact(entetes[i].numero) === compact(b.numero));
   const positions = new Set(lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => Number(l.position)));
