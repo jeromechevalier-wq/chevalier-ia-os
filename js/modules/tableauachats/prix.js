@@ -15,7 +15,7 @@ export { chiffresPrix, enBase100, fenetre12Mois, lettreArticle, seriePrix, serie
 export function chiffresCarte(a, serie, achats, fenetre) {
   const c = chiffresCourbe(serie, fenetre)
   if (!c) return { depense: a.depense, prix_premier: a.prix_premier, prix_dernier: a.prix_dernier, variation_pct: a.variation_pct, unite: a.unite, date_premier: a.date_premier, date_dernier: a.date_dernier, nb_achats: a.nb_achats,
-    prix_avant: a.prix_avant ?? null, date_avant: a.date_avant ?? null, en_hausse: a.en_hausse === true }
+    prix_avant: a.prix_avant ?? null, date_avant: a.date_avant ?? null, date_passage: a.date_passage ?? null, en_hausse: a.en_hausse === true }
   const n = achats.filter((l) => l.article_fournisseur_id === a.article_fournisseur_id && l.date_prix >= fenetre.du && l.date_prix <= fenetre.au).length
   return { depense: a.depense, ...c, nb_achats: n }
 }
@@ -191,7 +191,7 @@ export function evolutionArticles(lignes, attributs) {
       unite: texte(a?.unite, l0.unite),
       nb_achats: ls.length, nb_dates: c.nb_dates, date_premier: c.date_premier, date_dernier: c.date_dernier,
       prix_premier: c.prix_premier, prix_dernier: c.prix_dernier, prix_min: Math.min(...prix), prix_max: Math.max(...prix),
-      variation_pct: c.variation_pct, prix_avant: c.prix_avant, date_avant: c.date_avant, en_hausse: c.en_hausse,
+      variation_pct: c.variation_pct, prix_avant: c.prix_avant, date_avant: c.date_avant, date_passage: c.date_passage, en_hausse: c.en_hausse,
       depense: c.depense, quantite_totale: ls.reduce((t, l) => t + l.quantite, 0),
       nb_agences: nbAgences, agences_differentes: nbAgences > 1, nb_unites: nbUnites, unites_differentes: nbUnites > 1, peu_de_donnees: ls.length < 3,
       article_reference_id: a?.article_reference_id ?? lr?.article_reference_id ?? null,

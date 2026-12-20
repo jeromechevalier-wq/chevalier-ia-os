@@ -134,7 +134,11 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // « Prix et hausses » ; l'historique des décisions (export du module). v_hausses_a_traiter (compteur du menu) sera ouverte par la PR du menu, qui la lit.
   'v_hausses_etat', 'v_decisions_hausses',
   // 131 (« en hausse » sans seuil, 19/12/2026) : le prix et la date du jour d'achat d'AVANT le dernier (phrase « Le prix est passé de … à … » de la zone de décision), lus avec v_hausses_etat.
+  // 132 (relecture C3) : v_hausses_avant (mêmes 4 colonnes qu'en 131) reste ouverte UNE version de plus : un navigateur qui a encore l'ancien écran lit « Le prix est passé de… » dedans. Ordre d'installation : migration 132 AVANT la mise en ligne du code.
   'v_hausses_avant',
+  // 132 (la hausse reste visible tant qu'elle n'est pas décidée, 20/12/2026) : v_hausses_passage = le prix d'avant le dernier changement de prix, sa date et la date du passage (le premier achat au prix d'aujourd'hui) :
+  // la source UNIQUE du prix d'avant pour tous les écrans (zone de décision, Négociations, Hausse sur un an) ; v_hausses_avant (mêmes colonnes qu'en 131) la lit encore, pour les anciens clients.
+  'v_hausses_passage',
   // 044 (plan C8) : ouvertes AVANT les écrans de C8-2 (qui les liront) : le compteur du menu et la pastille « À décider » (v_hausses_a_traiter), les chiffres
   // des cartes et le surcoût calculés par la base (v_hausses_cartes), la période des Achats de l'espace (v_reglages_achats : une ligne, 12 ou 24 mois).
   'v_hausses_a_traiter', 'v_hausses_cartes', 'v_reglages_achats',
@@ -218,7 +222,7 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
 // 043 (idée 13) : v_hausses_etat, et articles_fournisseur (désignation, référence, unité, fournisseur de l'article), pour l'outil
 // lister_hausses_achat (montrer le prix, la variation et le fournisseur avant de décider).
 export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etablissements_fournisseur', 'fournisseurs', 'lignes_facture', 'mode_emploi_objets', 'mode_emploi_champs',
-  'v_factures_test', 'v_hausses_etat', 'v_hausses_avant', 'articles_fournisseur', // 131 : v_hausses_avant, le prix d'avant le dernier jour (lister_hausses_achat : prixAvant, dateAvant)
+  'v_factures_test', 'v_hausses_etat', 'v_hausses_passage', 'articles_fournisseur', // 132 : v_hausses_passage, le prix d'avant le dernier changement de prix (lister_hausses_achat : prixAvant, dateAvant)
   // 044 : la période de l'espace (l'assistant la dit, ne la règle pas) et le surcoût par rapport au moins cher du groupe.
   'v_reglages_achats', 'v_hausses_cartes',
   // 047 (C12) : les chiffres des deux montants et leurs étapes (lister_hausses_achat). PAS les achats un par un (v_hausses_surcout_lignes : décision Q4, pas d'outil).

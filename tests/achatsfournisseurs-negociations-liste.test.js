@@ -308,7 +308,7 @@ describe('P3 vue légère des négociations', () => {
 
 // ---- Kanban des négociations (07/12/2026) : « € par an » et les repères des cartes.
 const detailsEssai = (x = {}) => ({
-  prix: new Map([['a', { nb_dates: 2, prix_premier: 100, prix_dernier: 110 }]]),
+  prix: new Map([['a', { nb_dates: 2, prix_premier: 100, prix_dernier: 110, prix_avant: 100, date_avant: '2026-06-01', date_passage: '2026-09-01' }]]),
   negos: [{ decision_id: 'd', article_fournisseur_id: 'a', resultat: null, prix_obtenu: null, quantite_an: 10, decide_le: '2026-11-01', decision_archivee_le: null }],
   contacts: new Map(), quantites: new Map([['a', 20]]), moisCouverts: 12, ...x,
 });
@@ -341,9 +341,21 @@ test('Kanban : données manquantes dites, somme des seuls calculables, repère �
 });
 
 test('Kanban : une seule date d’achat = pas de prix d’avant (jamais « 0 € ») ; la négociation sans quantité de la base prend celle des achats', () => {
-  for (const s of ['a_decider', 'a_negocier']) assert.equal(montantArticle(s, 'a', detailsEssai({ prix: new Map([['a', { nb_dates: 1, prix_premier: 110, prix_dernier: 110 }]]) })).raison, RAISONS_MONTANT.avant);
+  for (const s of ['a_decider', 'a_negocier']) assert.equal(montantArticle(s, 'a', detailsEssai({ prix: new Map([['a', { nb_dates: 1, prix_premier: 110, prix_dernier: 110, prix_avant: null, date_avant: null, date_passage: null }]]) })).raison, RAISONS_MONTANT.avant);
   const sans = detailsEssai({ negos: [{ ...detailsEssai().negos[0], quantite_an: null }] });
   assert.deepEqual(montantArticle('a_negocier', 'a', sans), { montant: 200 });
+});
+
+test('Kanban (132) : « Hausse sur un an » part du PRIX D’AVANT (v_hausses_passage), pas du premier prix de la période : mêmes chiffres que la zone de décision', () => {
+  // 10 -> 12 -> 12 : premier prix 10, prix d'avant 10 (la hausse reste visible), dernier 12 : (12 - 10) x 10 = 20 €.
+  const persiste = detailsEssai({ prix: new Map([['a', { nb_dates: 3, prix_premier: 10, prix_dernier: 12, prix_avant: 10 }]]) });
+  assert.deepEqual(montantArticle('a_negocier', 'a', persiste), { montant: 20 });
+  // 12 -> 10 -> 11 : premier prix 12, prix d'avant 10 : (11 - 10) x 10 = 10 € (avec le premier prix, la hausse serait nulle).
+  const zigzag = detailsEssai({ prix: new Map([['a', { nb_dates: 3, prix_premier: 12, prix_dernier: 11, prix_avant: 10 }]]) });
+  assert.deepEqual(montantArticle('a_negocier', 'a', zigzag), { montant: 10 });
+  // Le même prix partout (10 -> 10 -> 10) : aucun prix différent, donc pas de prix d'avant : la raison, jamais « 0 € ».
+  const pareil = detailsEssai({ prix: new Map([['a', { nb_dates: 3, prix_premier: 10, prix_dernier: 10, prix_avant: null }]]) });
+  assert.equal(montantArticle('a_negocier', 'a', pareil).raison, RAISONS_MONTANT.avant);
 });
 
 test('Kanban : mois couverts comme la base (046) : la période, sinon l’âge du plus ancien achat, 3 au moins', () => {

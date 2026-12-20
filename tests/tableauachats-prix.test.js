@@ -1,7 +1,7 @@
 import { describe, it } from 'node:test'
 import { expect } from './_expect-tableauachats.js'
 import { FILTRES_PAR_ONGLET, appliquerChangement, memoireParDefaut, reinitialiser } from '../js/modules/tableauachats/filtrage.js'
-import { chiffresCourbe } from '../js/modules/achatscommun/courbe-prix.js'
+import { chiffresCourbe, chiffresPrix } from '../js/modules/achatscommun/courbe-prix.js'
 import { chiffresCarte, FILTRES_ETAT, SEUIL_ECART_FORT, ecartFort, classeArticle, classeLigne, comparerDerniersPrix, comptesEtats, etatArticle } from '../js/modules/tableauachats/prix.js'
 import { ORDRE_PRIX_LIGNES, SEUIL_AFFICHAGE_ZERO, enBase100, enHausse, fenetre12Mois, filtrerGroupes, groupesPrix, lettreArticle, seriesGroupe, trierGroupes, variationNulle } from '../js/modules/tableauachats/prix.js'
 import { achatsDe, agenceDe, chantierDe, correspond, evolutionArticles, filtrerArticles, filtrerLignesPrix, memeReference, pontDe, seriePrix, trierArticles,                                                  } from '../js/modules/tableauachats/prix.js'
@@ -126,15 +126,35 @@ describe('Prix et hausses : calculs', () => {
       // 10 -> 12 -> 11 : pas en hausse (11 contre 12) ; 12 -> 10 -> 11 : en hausse (11 contre 10) ; une seule date : jamais.
       L({ article_fournisseur_id: 'zig-bas', date_prix: '2026-01-01', montant_ht: 10 }), L({ article_fournisseur_id: 'zig-bas', date_prix: '2026-02-01', montant_ht: 12 }), L({ article_fournisseur_id: 'zig-bas', date_prix: '2026-03-01', montant_ht: 11 }),
       L({ article_fournisseur_id: 'zig-haut', date_prix: '2026-01-01', montant_ht: 12 }), L({ article_fournisseur_id: 'zig-haut', date_prix: '2026-02-01', montant_ht: 10 }), L({ article_fournisseur_id: 'zig-haut', date_prix: '2026-03-01', montant_ht: 11 }),
-      L({ article_fournisseur_id: 'seul', date_prix: '2026-01-01', montant_ht: 10 })]
+      L({ article_fournisseur_id: 'seul', date_prix: '2026-01-01', montant_ht: 10 }),
+      // 132 (la hausse reste visible tant qu'elle n'est pas décidée) : 10 -> 12 -> 12 reste en hausse (prix d'avant 10, passage au 1er achat à 12) ; 10 -> 12 -> 11 -> 11 : pas en hausse (avant 12) ;
+      // 10 -> 12 -> 10 -> 12 : en hausse (avant 10 le 3e achat, passage le 4e) ; 10 -> 10 -> 10 : aucun prix différent, pas de prix d'avant.
+      L({ article_fournisseur_id: 'persiste', date_prix: '2026-01-01', montant_ht: 10 }), L({ article_fournisseur_id: 'persiste', date_prix: '2026-02-01', montant_ht: 12 }), L({ article_fournisseur_id: 'persiste', date_prix: '2026-03-01', montant_ht: 12 }),
+      L({ article_fournisseur_id: 'deux-a-11', date_prix: '2026-01-01', montant_ht: 10 }), L({ article_fournisseur_id: 'deux-a-11', date_prix: '2026-02-01', montant_ht: 12 }), L({ article_fournisseur_id: 'deux-a-11', date_prix: '2026-03-01', montant_ht: 11 }), L({ article_fournisseur_id: 'deux-a-11', date_prix: '2026-04-01', montant_ht: 11 }),
+      L({ article_fournisseur_id: 'retour', date_prix: '2026-01-01', montant_ht: 10 }), L({ article_fournisseur_id: 'retour', date_prix: '2026-02-01', montant_ht: 12 }), L({ article_fournisseur_id: 'retour', date_prix: '2026-03-01', montant_ht: 10 }), L({ article_fournisseur_id: 'retour', date_prix: '2026-04-01', montant_ht: 12 }),
+      L({ article_fournisseur_id: 'pareil', date_prix: '2026-01-01', montant_ht: 10 }), L({ article_fournisseur_id: 'pareil', date_prix: '2026-02-01', montant_ht: 10 }), L({ article_fournisseur_id: 'pareil', date_prix: '2026-03-01', montant_ht: 10 })]
     const a = evolutionArticles(lignes, [])
     const de = (id) => a.find((x) => x.article_fournisseur_id === id)
     expect(de('infime').variation_pct).toBe(0.04) // « = 0 % » à l'écran, mais bien une hausse
-    expect(a.filter(enHausse).map((x) => x.article_fournisseur_id).sort()).toEqual(['infime', 'vraie', 'zig-haut'])
+    expect(a.filter(enHausse).map((x) => x.article_fournisseur_id).sort()).toEqual(['infime', 'persiste', 'retour', 'vraie', 'zig-haut'])
     expect(de('zig-haut').variation_pct).toBe(-8.33) // négative : le « premier -> dernier » garde son sens
     expect(de('zig-haut').prix_avant).toBe(10); expect(de('zig-haut').date_avant).toBe('2026-02-01')
     expect(de('zig-bas').prix_avant).toBe(12); expect(de('seul').prix_avant).toBe(null); expect(de('seul').date_avant).toBe(null)
-    expect(filtrerArticles(a, { haussesSeulement: true }).map((x) => x.article_fournisseur_id).sort()).toEqual(['infime', 'vraie', 'zig-haut'])
+    expect(de('zig-haut').date_passage).toBe('2026-03-01')
+    expect(de('persiste').prix_avant).toBe(10); expect(de('persiste').date_avant).toBe('2026-01-01'); expect(de('persiste').date_passage).toBe('2026-02-01') // le PREMIER achat à 12
+    expect(de('deux-a-11').prix_avant).toBe(12); expect(de('deux-a-11').date_passage).toBe('2026-03-01')
+    expect(de('retour').prix_avant).toBe(10); expect(de('retour').date_avant).toBe('2026-03-01'); expect(de('retour').date_passage).toBe('2026-04-01')
+    expect(de('pareil').prix_avant).toBe(null); expect(de('pareil').date_passage).toBe(null); expect(de('pareil').en_hausse).toBe(false)
+    expect(filtrerArticles(a, { haussesSeulement: true }).map((x) => x.article_fournisseur_id).sort()).toEqual(['infime', 'persiste', 'retour', 'vraie', 'zig-haut'])
+  })
+  it('15 ter : le bruit d\u2019arrondi ne fait pas disparaître la hausse (132, relecture B1) : même tolérance que la base, dans les deux sens', () => {
+    const J = (jour, quantite, montant_ht) => L({ article_fournisseur_id: 'x', date_prix: jour, quantite, montant_ht })
+    // 1,00 (10 u) puis 7 u = 10,00 € (1,4286) puis 3 u = 4,29 € (1,43) : le 2e jour ne diffère pas du dernier : avant 1,00, passage au 2e jour.
+    const a = chiffresPrix([J('2026-01-01', 10, 10), J('2026-02-01', 7, 10), J('2026-03-01', 3, 4.29)])
+    expect(a.prix_avant).toBe(1); expect(a.date_avant).toBe('2026-01-01'); expect(a.date_passage).toBe('2026-02-01'); expect(a.en_hausse).toBe(true)
+    // Sens inverse : 1,00 puis 1,43 (3 u) puis 1,428571 (7 u).
+    const b = chiffresPrix([J('2026-01-01', 10, 10), J('2026-02-01', 3, 4.29), J('2026-03-01', 7, 10)])
+    expect(b.prix_avant).toBe(1); expect(b.date_passage).toBe('2026-02-01'); expect(b.en_hausse).toBe(true)
   })
   it('15 bis : deux achats le même jour comptent pour UNE date ; un groupe est en hausse dès qu\u2019un de ses articles l\u2019est', () => {
     const r = { rapproche: true, article_reference_id: 'r1', libelle_reference: 'Rond' }

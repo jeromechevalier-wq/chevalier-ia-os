@@ -159,6 +159,8 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
         if (vue === 'ibans_faux') return inconnu();
         if (vue === 'v_hausses_a_traiter') return selon(window.__mode.aDecider) ?? liste((etat.aDecider ?? []).map((id) => ({ article_fournisseur_id: id })));
         if (vue === 'v_hausses_etat' && etat.haussesEtat) return liste(filtrer(etat.haussesEtat, u, 'article_fournisseur_id'));
+        // 132 : le prix d'AVANT (v_hausses_passage) ; pour ces jeux à plusieurs dates, le prix d'avant est le premier prix, le passage est le dernier jour.
+        if (vue === 'v_hausses_passage' && etat.haussesEtat) return liste(filtrer(etat.haussesEtat.map((h) => ({ article_fournisseur_id: h.article_fournisseur_id, nb_dates: h.nb_dates, date_avant: h.date_premier ?? null, prix_avant: h.nb_dates >= 2 ? h.prix_premier : null, date_passage: h.date_dernier ?? null })), u, 'article_fournisseur_id'));
         if (vue === 'articles_fournisseur' && etat.articlesFournisseur) return liste(filtrer(etat.articlesFournisseur, u, 'id'));
         if (vue === 'v_hausses_cartes' && etat.cartes) return liste(filtrer(etat.cartes, u, 'article_fournisseur_id'));
         if (vue === 'v_td_prix_lignes' && etat.prixLignes) return liste(etat.prixLignes);

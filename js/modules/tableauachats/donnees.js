@@ -42,7 +42,7 @@ export async function lireDonnees() {
  */
 async function lireHausses(base) {
   try {
-    // 131 : le prix d'AVANT le dernier jour (v_hausses_avant) est lu en même temps ; sans lui (vue absente), les états restent sans prix d'avant.
+    // 132 : le prix d'AVANT le dernier changement de prix (v_hausses_passage) est lu en même temps ; sans lui (vue absente), les états restent sans prix d'avant.
     const [r, avant] = await Promise.all([base.lire(VUE_HAUSSES, { colonnes: COLONNES_HAUSSES, tri: ['article_fournisseur_id'] }), lireAvant(base.lire.bind(base))]);
     return r.tronque ? null : joindreAvant((r.lignes ?? []).map(enEtatHausse), avant);
   } catch (e) {

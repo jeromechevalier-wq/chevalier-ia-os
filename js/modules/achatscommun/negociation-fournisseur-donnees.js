@@ -19,7 +19,7 @@ import { lireDetailsHausse } from './hausse-an.js';
 import { lireStatutsFournisseurs } from './statuts-fournisseurs.js';
 import { attendreNomsCourts } from './noms-courts.js';
 import { vueAbsente } from './negociations-donnees.js';
-import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse } from './hausses-etat-lecture.js';
+import { VUE_HAUSSES, COLONNES_HAUSSES, enEtatHausse, lireAvant, joindreAvant } from './hausses-etat-lecture.js';
 
 import { VUE_FACTURES_FOURNISSEURS, COLONNES_FACTURES_LETTRES, TRI_FACTURES_LETTRES } from './negociations-donnees.js';
 
@@ -57,8 +57,9 @@ export async function lireHaussesADecider(ids, client) {
   if (!liste.length) return { etats: new Map(), articles: [] };
   try {
     const c = client ?? (await clientParDefaut());
-    const r = await c.lire(VUE_HAUSSES, { colonnes: [...COLONNES_HAUSSES], filtres: [['article_fournisseur_id', 'in', liste]], tri: ['article_fournisseur_id'] });
-    const etats = new Map((r.lignes ?? []).map(enEtatHausse).map((x) => [x.article_fournisseur_id, x]));
+    // 132 : le prix d'AVANT (v_hausses_passage) est lu avec l'état : « ancien → nouveau » part de lui, comme sur l'écran Négociations (mêmes chiffres partout).
+    const [r, avant] = await Promise.all([c.lire(VUE_HAUSSES, { colonnes: [...COLONNES_HAUSSES], filtres: [['article_fournisseur_id', 'in', liste]], tri: ['article_fournisseur_id'] }), lireAvant(c.lire.bind(c), liste)]);
+    const etats = new Map(joindreAvant((r.lignes ?? []).map(enEtatHausse), avant).map((x) => [x.article_fournisseur_id, x]));
     // Le nom et l'unité de chaque article (facultatifs : sans eux, « Article fournisseur sans nom » et un prix sans unité).
     let articles = [];
     try { articles = (await c.lire(TABLE_ARTICLES, { colonnes: ['id', 'designation', 'reference', 'unite'], filtres: [['id', 'in', liste]], tri: ['id'] })).lignes ?? []; } catch { articles = []; }

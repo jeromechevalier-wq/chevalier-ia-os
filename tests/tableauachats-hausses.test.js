@@ -215,6 +215,17 @@ describe('131 le prix d\u2019avant : phrase et vérification de la carte', () =>
   test('131 la phrase du dessin SIMPLIF-FICHE (page 5), avec le prix d\u2019avant et le dernier', () => {
     assert.equal(phrasePassage(avec()).replace(/\s/g, ' '), 'Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. Accepter en fait ton prix de référence.');
   });
+  test('132 la phrase donne la date du PASSAGE (premier achat au nouveau prix), pas celle du dernier achat : 10 -> 12 -> 12', () => {
+    const p = phrasePassage(avec({ prix_avant: 10, date_avant: '2026-05-31', prix_dernier: 12, date_dernier: '2026-09-30', date_passage: '2026-07-15' })).replace(/\s/g, ' ');
+    assert.match(p, /^Le prix est passé de 10,00 € \(le 31\/05\) à 12,00 € \(le 15\/07\) : \+20 %\./);
+    // Sans date de passage (base d'avant 132) : la date du dernier achat, comme en 131.
+    assert.match(phrasePassage(avec({ prix_avant: 10, date_avant: '2026-05-31', prix_dernier: 12, date_dernier: '2026-09-30' })).replace(/\s/g, ' '), /à 12,00 € \(le 30\/09\)/);
+    // La carte doit voir le même passage que la base, sinon « filtres ».
+    const c = carte({ prix_dernier: 12, date_dernier: '2026-09-30', prix_avant: 10, date_avant: '2026-05-31', date_passage: '2026-07-15', prix_premier: 10 });
+    const h = avec({ prix_premier: 10, prix_avant: 10, date_avant: '2026-05-31', prix_dernier: 12, date_dernier: '2026-09-30', date_passage: '2026-07-15' });
+    assert.equal(etatZone({ hausse: h, carte: c, filtres: DEFAUT, moi: MOI }).genre, 'boutons');
+    assert.equal(etatZone({ hausse: h, carte: { ...c, date_passage: '2026-08-01' }, filtres: DEFAUT }).genre, 'filtres');
+  });
   test('131 une hausse d\u2019un centime ou de quelques millièmes : quatre décimales quand les prix arrondis seraient égaux', () => {
     const p = phrasePassage(avec({ prix_avant: 0.3400, prix_dernier: 0.3401 })).replace(/\s/g, ' ');
     assert.match(p, /de 0,34 € \(le 31\/07\) à 0,3401 € \(le 30\/09\) : \+0,03 %\./);
