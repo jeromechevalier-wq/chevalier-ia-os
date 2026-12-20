@@ -1,13 +1,13 @@
 // Code partagé des modules Achats : « Hausse sur un an », UN seul calcul pour les cartes du Kanban, les listes « Négociations » (Fournisseurs et Articles) et la fiche du fournisseur.
-// « Hausse sur un an » = (nouveau prix − ancien prix) × quantité annuelle, par article, puis somme. Ancien prix : le premier prix de la période (v_hausses_etat.prix_premier),
-// jamais le prix au moment de la décision (déjà augmenté). Ce n'est PAS le « Surcoût sur un an » (écart au fournisseur le moins cher).
+// « Hausse sur un an » = (nouveau prix − ancien prix) × quantité annuelle, par article, puis somme. Ancien prix : le PRIX D'AVANT (v_hausses_passage.prix_avant : le prix du dernier jour d'achat dont le prix diffère du dernier prix, migration 132, le même que la
+// zone de décision de « Prix et hausses »), jamais le prix au moment de la décision (déjà augmenté) ni le premier prix de la période. Ce n'est PAS le « Surcoût sur un an » (écart au fournisseur le moins cher).
 import { h, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { formater } from './formats-prix.js';
 import { negociationDe } from './negociations-lignes.js';
 import { periodeAchats } from './periode.js';
 import { lireTout, lireParLots, STATUTS_EN_COURS } from './statuts-fournisseurs.js';
 import { VUE_NEGOCIATIONS, vueAbsente } from './negociations-donnees.js';
-import { VUE_HAUSSES } from './hausses-etat-lecture.js';
+import { VUE_HAUSSES, VUE_HAUSSES_PASSAGE } from './hausses-etat-lecture.js';
 import { sansContactsAnnules } from './negociations.js';
 
 export const LIBELLE_HAUSSE = 'Hausse sur un an';
@@ -74,9 +74,9 @@ export function montantArticle(statut, id, details) {
       if (apres === null) return { raison: RAISONS_MONTANT.convenu };
     } else if (nego?.resultat !== 'refuse') return { raison: RAISONS_MONTANT.sansResultat };
   }
-  const avant = nombre(prix?.prix_premier);
-  // Une seule date d'achat sur la période : « premier » et « dernier » prix sont le même, il n'y a pas de prix d'avant (jamais un faux « 0 € »).
-  if (avant === null || !(Number(prix?.nb_dates) >= 2)) return { raison: RAISONS_MONTANT.avant };
+  const avant = nombre(prix?.prix_avant);
+  // Pas de prix différent du dernier sur la période (une seule date d'achat, ou le même prix partout) : il n'y a pas de prix d'avant (jamais un faux « 0 € »).
+  if (avant === null) return { raison: RAISONS_MONTANT.avant };
   if (apres === null) return { raison: RAISONS_MONTANT.apres };
   const quantite = quantiteAn(id, nego, details);
   if (quantite.raison) return quantite;
@@ -85,7 +85,7 @@ export function montantArticle(statut, id, details) {
 
 /**
  * Kanban des négociations : de quoi calculer « € par an » et « contacté le » des articles des cartes. `ids` : les articles voulus. Lecture seule, aucun calcul en base.
- * Rend { prix: Map article → { prix_premier, prix_dernier }, negos: lignes de v_negociations, contacts: Map décision → dernier contact, quantites: Map article → quantite_periode,
+ * Rend { prix: Map article → { prix_premier, prix_dernier, prix_avant, date_avant, date_passage }, negos: lignes de v_negociations, contacts: Map décision → dernier contact, quantites: Map article → quantite_periode,
  * moisCouverts } ou null si les prix ou les négociations ne se lisent pas. Les quantités et les contacts manquent sans faire échouer le reste. Ne lève jamais.
  */
 export async function lireDetailsHausse(ids, client = null, negociationsLues = null) {
@@ -93,7 +93,7 @@ export async function lireDetailsHausse(ids, client = null, negociationsLues = n
     let c = client;
     if (!c) { const a = await import('../../os/acces-base.js'); await a.connexionPrete(); c = a.clientBase(); }
     const secours = (p, repli) => p.catch((e) => { if (!vueAbsente(e)) console.warn('Achats : détail de la hausse incomplet', e?.code ?? e?.message); return repli; });
-    const [prix, negos, journal, discussions, cartes, anciens] = await Promise.all([
+    const [prix, negos, journal, discussions, cartes, anciens, avants] = await Promise.all([
       lireParLots(c, VUE_HAUSSES, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'nb_dates', 'prix_premier', 'prix_dernier'], tri: ['article_fournisseur_id'] }),
       negociationsLues ?? lireTout(c, VUE_NEGOCIATIONS, { colonnes: ['decision_id', 'article_fournisseur_id', 'resultat', 'prix_obtenu', 'quantite_an', 'decide_le', 'decision_archivee_le'], tri: ['decision_id'] }),
       secours(lireTout(c, 'v_journal_negociation', { colonnes: ['id', 'decision_id', 'type', 'ecrit_le'], filtres: [['type', 'in', ['contact', 'contact_annule']]], tri: ['id'] }), null),
@@ -102,14 +102,17 @@ export async function lireDetailsHausse(ids, client = null, negociationsLues = n
       secours(lireParLots(c, 'v_hausses_cartes', 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'quantite_periode'], tri: ['article_fournisseur_id'] }), null),
       // Le plus ancien achat de l'espace (une seule ligne), pour les mois couverts.
       secours(c.lire('v_td_prix_lignes', { colonnes: ['date_prix'], tri: ['date_prix'], tailleLot: 1, pagesMax: 1 }).then((r) => r.lignes ?? []), null),
+      // 132 : le prix d'avant le dernier changement de prix (v_hausses_passage) : la MÊME définition que la zone de décision de « Prix et hausses » ; vue absente ou panne : pas de prix d'avant (« – ⓘ »).
+      secours(lireParLots(c, VUE_HAUSSES_PASSAGE, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'date_avant', 'prix_avant', 'date_passage'], tri: ['article_fournisseur_id'] }), []),
     ]);
+    const avantDe = new Map(avants.map((x) => [String(x.article_fournisseur_id), x]));
     const contacts = new Map();
     const noter = (id, le) => { if (le && !(contacts.get(String(id)) > le)) contacts.set(String(id), le); };
     for (const d of discussions) noter(d.decision_id, d.contacte_le);
     // 079 : un contact annulé n'est jamais la date « contacté le » d'une carte (calculé sans colonne nouvelle : une base sans 079 n'a aucune annulation).
     for (const e of sansContactsAnnules(journal ?? [])) if (e.type === 'contact') noter(e.decision_id, e.ecrit_le);
     return {
-      prix: new Map(prix.map((x) => [String(x.article_fournisseur_id), x])),
+      prix: new Map(prix.map((x) => [String(x.article_fournisseur_id), { ...x, ...(avantDe.get(String(x.article_fournisseur_id)) ?? { prix_avant: null, date_avant: null, date_passage: null }) }])),
       negos,
       contacts: journal ? contacts : null,
       quantites: cartes ? new Map(cartes.map((x) => [String(x.article_fournisseur_id), x.quantite_periode])) : null,

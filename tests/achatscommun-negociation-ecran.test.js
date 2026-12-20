@@ -13,7 +13,7 @@ const ns = (t) => String(t).replace(/[\u202f\u00a0]/g, ' ');
 const jour = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 test('NG-3 les deux chiffres se partagent l’ancien total : la somme des deux est la somme des statuts en cours', () => {
-  const prix = (a, b) => ({ nb_dates: 2, prix_premier: a, prix_dernier: b });
+  const prix = (a, b) => ({ nb_dates: 2, prix_premier: a, prix_avant: a, prix_dernier: b }); // 132 : « Hausse sur un an » part du prix d'avant
   const details = { negos: [], moisCouverts: 12, prix: new Map([['a', prix(100, 112)], ['b', prix(10, 11)], ['c', prix(50, 55)], ['d', prix(20, 21)]]), quantites: new Map([['a', 100], ['b', 100], ['c', 100], ['d', 100]]) };
   const statuts = { a_negocier: [{ id: 'a' }], en_negociation: [{ id: 'b' }], a_decider: [{ id: 'c' }, { id: 'd' }] };
   const c = deuxChiffres({ statuts, details });

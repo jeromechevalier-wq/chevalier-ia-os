@@ -134,8 +134,8 @@ export function lignesEnCours({ modele, lignes, discussions, details, evenements
     // La dernière nouvelle : un contact OU une note d'appel (`inactivite.le`, la même date que « à relancer ») ; sans nouvelle depuis la décision : « pas encore contacté ».
     const jour = r.inactivite && r.inactivite.quoi !== 'decision' ? r.inactivite.le : dernierContact(d, evenementsDe(r.id));
     const contacteJours = jour && aujourdhui ? ecartJours(jour, aujourdhui) : null;
-    const premier = nombre(prixArticle?.prix_premier);
-    const ancien = nombre(d?.prix_reference_garde) ?? (premier !== null && Number(prixArticle?.nb_dates) >= 2 ? premier : null);
+    // 132 : « ancien » = le PRIX D'AVANT (le dernier prix différent du dernier, v_hausses_passage) : le même que la zone de décision de « Prix et hausses », jamais le premier prix de la période.
+    const ancien = nombre(d?.prix_reference_garde) ?? nombre(prixArticle?.prix_avant);
     const nouveau = nombre(ligne?.prix_avant) ?? nombre(prixArticle?.prix_dernier);
     return {
       id: r.id, articleId: r.articleId, nom: r.nom, unite: r.unite, ancien, nouveau, paye: nombre(prixArticle?.prix_dernier) ?? nombre(ligne?.prix_avant),
@@ -167,8 +167,7 @@ export function trierParPerdu(lignes) {
 
 /**
  * Les « nouvelles hausses » : les articles « à décider » du fournisseur (statuts de la liste des fournisseurs), chacun avec sa ligne de v_hausses_etat (`hausseEtat`, Map article → ligne).
- * « obtenu 28,00 € → facturé 30,00 € » quand une négociation terminée avait donné un prix (étape 8 du dessin) ; sinon « ancien → nouveau » (premier prix de la période si plusieurs
- * dates d'achat). Sans la ligne de v_hausses_etat, les boutons sont grisés (rien à envoyer) : `etat` null.
+ * « obtenu 28,00 € → facturé 30,00 € » quand une négociation terminée avait donné un prix (étape 8 du dessin) ; sinon « ancien → nouveau » (prix d'avant le dernier changement de prix, v_hausses_passage). Sans la ligne de v_hausses_etat, les boutons sont grisés (rien à envoyer) : `etat` null.
  */
 export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, articles, perduDe = null } = {}) {
   const unites = new Map((articles ?? []).filter((a) => a?.id).map((a) => [String(a.id), texte(a.unite)]));
@@ -187,13 +186,13 @@ export function lignesNouvellesHausses({ statuts, hausseEtat, lignes, noms, arti
   return trierParPerdu(ids.map((id) => {
     const etat = hausseEtat?.get?.(id) ?? null;
     const fin = obtenus.get(id) ?? null;
-    const premier = nombre(etat?.prix_premier);
+    const avant = nombre(etat?.prix_avant); // 132 : le prix d'avant (v_hausses_passage), jamais le premier prix de la période
     const nouveau = nombre(etat?.prix_dernier);
     const nom = noms?.get?.(id) ?? fin?.designation ?? fin?.reference_fournisseur ?? 'Article fournisseur sans nom';
     return {
       articleId: id, nom, etat, unite: fin?.unite_prix ?? unites.get(id) ?? null,
       obtenu: fin ? nombre(fin.prix_obtenu) : null,
-      ancien: fin ? null : (premier !== null && Number(etat?.nb_dates) >= 2 ? premier : null), nouveau,
+      ancien: fin ? null : avant, nouveau,
       // NG3 : « Perdu / an » de l'article, { montant } ou { raison } (calculé par hausse-an.js et donné par la vue : ce fichier ne calcule rien).
       perdu: perduDe ? perduDe(id) : { raison: null },
       // La même règle que la carte de Prix en hausse (remplaceNegociation) : une ancienne négociation terminée (accord ou refusée) est remplacée après confirmation.

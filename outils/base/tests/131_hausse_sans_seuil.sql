@@ -9,6 +9,8 @@
 -- Z-5 : le retour arrière remet le seuil de 0,05 % (un centime n'est plus en hausse, le zigzag 10 -> 12 -> 11 l'est de nouveau) et retire v_hausses_avant ; 131 rejouée remet tout,
 --       deux fois de suite sans rien changer (définition, droits, options).
 \ir aides.inc
+-- 132 (la hausse persistante, 20/12/2026) a refait v_hausses_etat et v_hausses_avant : 132-revenir tout d'abord (ce test prouve la règle de 131 : prix d'avant = l'achat précédent).
+\ir ../scripts/132-revenir.sql
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

@@ -1,4 +1,4 @@
--- 131 : RETOUR ARRIÈRE. Remet v_hausses_etat au texte de 065 (mot pour mot : le seuil de 0,05 % revient) et retire la vue v_hausses_avant. Aucune table, aucune ligne touchée ;
+-- 131 : RETOUR ARRIÈRE (ORDRE : si 132 est installée, scripts/132-revenir.sql d'abord ; ce fichier retire aussi v_hausses_passage au cas où). Remet v_hausses_etat au texte de 065 (mot pour mot : le seuil de 0,05 % revient) et retire la vue v_hausses_avant. Aucune table, aucune ligne touchée ;
 -- les droits de v_hausses_etat restent.
 -- Ce n'est PAS une migration (joué par le test 131, et EN TÊTE des tests 45 à 50, 52, 53, 54 et 66, qui repartent d'une base d'avant : leur règle est celle de 065 et d'avant).
 -- ORDRE : CE fichier d'abord, avant 066-revenir, 065-revenir et les suivants. Sans 065 (pas de v_prix_reference), il ne fait rien.
@@ -61,4 +61,6 @@ select c.article_fournisseur_id, c.nb_dates, c.date_premier, c.date_dernier, c.p
   left join public.resultats_decisions rc on rc.decision_id = d.id and rc.archive_le is null;
 
 drop view if exists public.v_hausses_avant;
+-- 132 (v_hausses_passage, la source de v_hausses_avant depuis 132) : retirée après elle (rien d'autre ne la lit). Sans 132, elle n'existe pas.
+drop view if exists public.v_hausses_passage;
 \endif

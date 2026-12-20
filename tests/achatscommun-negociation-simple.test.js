@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { lirePrixSaisi, corpsAppel, etatEnregistrer, avertissementsPrix, resumeAppel, historiqueParAppel, lienTel, lienMail, corpsAjoutContact, modeleContacts, TEXTES_SIMPLE } from '../js/modules/achatscommun/negociation-fournisseur-simple.js';
+import { lignesEnCours, lignesNouvellesHausses } from '../js/modules/achatscommun/negociation-fournisseur-simple.js';
 import { creerGestesNegociation } from '../js/modules/achatscommun/negociation-fournisseur-gestes.js';
 
 const esp = (t) => String(t).replace(/[\u00a0\u202f]/g, ' ');
@@ -87,4 +88,25 @@ test('N3-u9 les portes : une porte par action, le corps est transmis tel quel (c
 test('N3-u10 une porte absente de la base (pas_installe) dit « Pas disponible pour l’instant. »', async () => {
   const g = creerGestesNegociation({ actions: () => ({ appelerActionMetier: async () => { const e = new Error('x'); e.code = 'pas_installe'; throw e; } }) });
   await assert.rejects(() => g.noterAppel({ fournisseur_id: 'f' }), /Pas disponible pour l’instant\./);
+});
+
+test('132 Négociations : « ancien -> nouveau » part du PRIX D\u2019AVANT (v_hausses_passage), jamais du premier prix de la période : 10 -> 12 -> 12 et 12 -> 10 -> 11', () => {
+  // Lignes « en cours » : détails des prix lus par lireDetailsHausse (prix_avant joint à v_hausses_etat).
+  const details = { prix: new Map([
+    ['p', { nb_dates: 3, prix_premier: 10, prix_dernier: 12, prix_avant: 10 }],
+    ['z', { nb_dates: 3, prix_premier: 12, prix_dernier: 11, prix_avant: 10 }],
+    ['m', { nb_dates: 3, prix_premier: 10, prix_dernier: 10, prix_avant: null }],
+  ]) };
+  const modele = { aNegocier: [{ id: 'd-p', articleId: 'p', nom: 'Persiste', unite: 'u' }, { id: 'd-z', articleId: 'z', nom: 'Zigzag', unite: 'u' }, { id: 'd-m', articleId: 'm', nom: 'Pareil', unite: 'u' }] };
+  const l = lignesEnCours({ modele, lignes: new Map(), discussions: null, details });
+  const de = (nom) => l.find((x) => x.nom === nom);
+  assert.equal(de('Persiste').ancien, 10); assert.equal(de('Persiste').nouveau, 12);
+  assert.equal(de('Zigzag').ancien, 10); // avec le premier prix, « 12 -> 11 » aurait été une baisse
+  assert.equal(de('Pareil').ancien, null); // aucun prix différent : pas d'ancien prix (la ligne reste, « – »)
+  // Nouvelles hausses : l'état de v_hausses_etat porte le prix d'avant joint (joindreAvant).
+  const hausseEtat = new Map([['p', { prix_premier: 10, prix_dernier: 12, prix_avant: 10, nb_dates: 3 }], ['z', { prix_premier: 12, prix_dernier: 11, prix_avant: 10, nb_dates: 3 }], ['m', { prix_premier: 10, prix_dernier: 10, prix_avant: null, nb_dates: 3 }]]);
+  const nv = lignesNouvellesHausses({ statuts: { a_decider: [{ id: 'p' }, { id: 'z' }, { id: 'm' }] }, hausseEtat, lignes: [], noms: new Map([['p', 'Persiste'], ['z', 'Zigzag'], ['m', 'Pareil']]), articles: [] });
+  const nde = (nom) => nv.find((x) => x.nom === nom);
+  assert.equal(nde('Persiste').ancien, 10); assert.equal(nde('Persiste').nouveau, 12);
+  assert.equal(nde('Zigzag').ancien, 10); assert.equal(nde('Pareil').ancien, null);
 });

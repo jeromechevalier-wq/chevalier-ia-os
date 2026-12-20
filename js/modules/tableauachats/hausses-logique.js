@@ -93,7 +93,7 @@ export function phraseRetour(hausse, unite = '', negociation = null) {
   return `La décision du ${quand} portait sur un prix sorti de la période`;
 }
 
-/** 131 : la hausse du prix d'avant au dernier prix, en % (null si un prix manque ou si le prix d'avant n'est pas positif). Pure, testée : la phrase du passage s'en sert. */
+/** 131 (132 : prix d'avant = le dernier prix DIFFÉRENT du dernier) : la hausse du prix d'avant au dernier prix, en % (null si un prix manque ou si le prix d'avant n'est pas positif). Pure, testée : la phrase du passage s'en sert. */
 export function variationAvant(hausse) {
   const a = hausse?.prix_avant, d = hausse?.prix_dernier;
   if (!Number.isFinite(a) || !Number.isFinite(d) || !(a > 0)) return null;
@@ -103,13 +103,14 @@ export function variationAvant(hausse) {
 export const texteVariation = (pct) => `${pct < 0 ? '−' : '+'}${formater(Math.abs(pct), Math.abs(pct) >= 0.1 ? 'pourcent1' : 'pourcent2')}`;
 /**
  * 131 (dessin SIMPLIF-FICHE, page 5) : la phrase sous « Accepter le nouveau prix » : « Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. Accepter en fait ton prix
- * de référence. » Prix d'avant et dernier prix de la base (v_hausses_avant, v_hausses_etat). Les prix s'écrivent avec 4 décimales quand les deux, arrondis à 2 décimales, seraient
+ * de référence. » Prix d'avant, date du passage et dernier prix de la base (v_hausses_passage, v_hausses_etat). Les prix s'écrivent avec 4 décimales quand les deux, arrondis à 2 décimales, seraient
  * égaux (une hausse d'un centime ne doit jamais se lire « 0,34 € à 0,34 € »). null si l'article n'est pas en hausse ou si le prix d'avant manque (base sans 131).
  */
 export function phrasePassage(hausse) {
   if (!hausse || hausse.en_hausse !== true) return null;
   const pct = variationAvant(hausse);
-  const avant = jjmm(hausse.date_avant), dernier = jjmm(hausse.date_dernier);
+  // 132 : la 2e date est celle du PASSAGE (le premier achat au nouveau prix : le jour où le prix a changé), pas celle du dernier achat (10 -> 12 -> 12 : « de 10 (le 31/07) à 12 (le 30/09) »).
+  const avant = jjmm(hausse.date_avant), dernier = jjmm(hausse.date_passage ?? hausse.date_dernier);
   if (pct === null || !avant || !dernier) return null;
   const fin = arrondi(hausse.prix_avant, 2) === arrondi(hausse.prix_dernier, 2) ? 'prix4' : 'prix';
   return `Le prix est passé de ${formater(hausse.prix_avant, fin)} (le ${avant}) à ${formater(hausse.prix_dernier, fin)} (le ${dernier}) : ${texteVariation(pct)}. Accepter en fait ton prix de référence.`;
@@ -133,7 +134,8 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
     : null;
   // La carte et la base doivent voir les MÊMES deux bouts (premier et dernier prix) : sinon la carte pourrait montrer une baisse sous des boutons de hausse.
   // 131 : la règle « en hausse » compare au prix d'AVANT le dernier jour : la carte doit voir aussi ce prix-là (tolérant quand la base n'en donne pas : vue v_hausses_avant absente).
-  const memeAvant = () => hausse.date_avant === null || hausse.date_avant === undefined || (carte.date_avant === hausse.date_avant && memePrix(carte.prix_avant, hausse.prix_avant));
+  const memeAvant = () => hausse.date_avant === null || hausse.date_avant === undefined || (carte.date_avant === hausse.date_avant && memePrix(carte.prix_avant, hausse.prix_avant)
+    && (hausse.date_passage === null || hausse.date_passage === undefined || carte.date_passage === hausse.date_passage));
   const memeCarte = () => !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
     && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier) && memeAvant();
   if (hausse.en_hausse !== true) {
@@ -190,7 +192,7 @@ export function chiffresDeLaBase(etat, carteBase, unite = '') {
     depense: carteBase.montant_periode, nb_achats: carteBase.nb_achats_periode, prix_premier: etat.prix_premier, prix_dernier: etat.prix_dernier,
     date_premier: etat.date_premier, date_dernier: etat.date_dernier, variation_pct: etat.variation_pct, unite: unite ?? '',
     // 131 : le prix d'avant le dernier jour (joindreAvant), quand la base le donne.
-    ...(etat.date_avant !== undefined ? { prix_avant: etat.prix_avant ?? null, date_avant: etat.date_avant, en_hausse: etat.en_hausse === true } : {}),
+    ...(etat.date_avant !== undefined ? { prix_avant: etat.prix_avant ?? null, date_avant: etat.date_avant, date_passage: etat.date_passage ?? null, en_hausse: etat.en_hausse === true } : {}),
   };
 }
 

@@ -50,16 +50,20 @@ export function chiffresPrix(lignes) {
 }
 
 /**
- * Règle « en hausse » (131, décision de Jérôme du 19/12/2026) : au moins 2 dates de prix ET le prix du dernier jour STRICTEMENT supérieur à celui du jour d'achat d'avant (l'avant-dernier
- * point de la série), aussi peu que ce soit : aucun seuil. Même arrondi (6 décimales) que la base (v_hausses_etat) ; un prix d'avant nul ou négatif ne compte pas. `points` : [{ date, prix }]
- * par date croissante. Rend { prix_avant, date_avant, en_hausse } (vides et faux avec moins de 2 dates).
+ * Règle « en hausse » (131 puis 132, décisions de Jérôme des 19 et 20/12/2026) : au moins 2 dates de prix ET le prix du dernier jour STRICTEMENT supérieur à son PRIX D'AVANT, aussi peu que ce soit :
+ * aucun seuil. Le prix d'avant est le prix du DERNIER jour d'achat dont le prix DIFFÈRE du dernier prix (10 -> 12 -> 12 : avant 10, la hausse reste visible) ; le passage est le jour suivant, le PREMIER
+ * achat au prix d'aujourd'hui. Même arrondi (6 décimales) que la base (v_hausses_passage, v_hausses_etat) ; un prix d'avant nul ou négatif ne compte pas. `points` : [{ date, prix }] par date croissante.
+ * Rend { prix_avant, date_avant, date_passage, en_hausse } (vides et faux avec moins de 2 dates ou sans prix différent).
  */
 export function avantLeDernier(points) {
   const n = points.length
-  if (n < 2) return { prix_avant: null, date_avant: null, en_hausse: false }
-  const avant = points[n - 2], dernier = points[n - 1]
   const r6 = (x) => Math.round(x * 1e6) / 1e6
-  return { prix_avant: avant.prix, date_avant: avant.date, en_hausse: avant.prix > 0 && r6(dernier.prix) > r6(avant.prix) }
+  const dernier = points[n - 1]
+  let i = n - 2
+  while (i >= 0 && r6(points[i].prix) === r6(dernier.prix)) i -= 1
+  if (n < 2 || i < 0) return { prix_avant: null, date_avant: null, date_passage: null, en_hausse: false }
+  const avant = points[i]
+  return { prix_avant: avant.prix, date_avant: avant.date, date_passage: points[i + 1].date, en_hausse: avant.prix > 0 && r6(dernier.prix) > r6(avant.prix) }
 }
 
 /** Lettre d'un article dans un groupe : A, B, C… selon son rang (après Z : AA, AB…). C12 : déplacée dans lettres.js (règle commune des lettres), réexportée ici. */

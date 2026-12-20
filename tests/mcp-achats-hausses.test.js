@@ -66,12 +66,12 @@ describe('043 : les hausses de prix par l’assistant', () => {
     assert.doesNotMatch(lister_hausses_achat.description, /sur 12 mois/);
   });
 
-  test('131 prixAvant et dateAvant (v_hausses_avant) : d\u2019où vient la hausse ; sans la vue (131 pas installée) : la réponse d\u2019avant, sans erreur', async () => {
+  test('131 prixAvant et dateAvant (v_hausses_passage) : d\u2019où vient la hausse ; sans la vue (131 pas installée) : la réponse d\u2019avant, sans erreur', async () => {
     const d = donneesDeBase();
     d.v_hausses_etat = [ligne(A1, { prix_dernier: 0.46, date_dernier: '2026-09-30' })];
     d.articles_fournisseur = [{ id: A1, designation: 'Rail 3 m', reference: 'R3', unite: 'u', fournisseur_id: FO1 }];
-    d.v_hausses_avant = [{ article_fournisseur_id: A1, date_avant: '2026-07-31', prix_avant: 0.38 }];
-    const base = fausseBase({ donnees: d, colonnesEnPlus: { v_hausses_etat: [...COLONNES_HAUSSES, 'en_hausse'], articles_fournisseur: ['id', 'designation', 'reference', 'unite', 'fournisseur_id'], v_hausses_avant: [...COLONNES_HAUSSES_AVANT] } });
+    d.v_hausses_passage = [{ article_fournisseur_id: A1, date_avant: '2026-07-31', prix_avant: 0.38 }];
+    const base = fausseBase({ donnees: d, colonnesEnPlus: { v_hausses_etat: [...COLONNES_HAUSSES, 'en_hausse'], articles_fournisseur: ['id', 'designation', 'reference', 'unite', 'fournisseur_id'], v_hausses_passage: [...COLONNES_HAUSSES_AVANT] } });
     const { s } = service({ base });
     const r = await lister_hausses_achat.executer(contexte(s, {}));
     assert.deepEqual([r.hausses[0].dateAvant, r.hausses[0].prixAvant, r.hausses[0].prixDernier], ['2026-07-31', 0.38, 0.46]);

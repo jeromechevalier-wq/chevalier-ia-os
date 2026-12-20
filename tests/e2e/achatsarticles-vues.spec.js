@@ -258,6 +258,8 @@ test('HA-1 « Hausse sur un an » dans « Articles » (colonne à afficher) : (1
   const prix = (article_fournisseur_id) => ({ article_fournisseur_id, en_hausse: true, a_traiter: true, nb_dates: 2, prix_premier: 100, prix_dernier: 110 });
   const tables = AVEC_NEGOCIATIONS();
   tables.v_hausses_etat = ['a1', 'a3', 'a4'].map(prix);
+  // 132 : « Hausse sur un an » part du prix d'AVANT (v_hausses_passage), pas du premier prix.
+  tables.v_hausses_passage = ['a1', 'a3', 'a4'].map((article_fournisseur_id) => ({ article_fournisseur_id, nb_dates: 2, date_avant: '2024-01-10', prix_avant: 100, date_passage: '2024-01-15' }));
   tables.v_hausses_cartes = ['a1', 'a3', 'a4'].map((article_fournisseur_id) => ({ article_fournisseur_id, quantite_periode: 10 }));
   tables.v_negociations = tables.v_negociations.map((n) => ({ ...n, quantite_an: 10 }));
   tables.v_td_prix_lignes = [{ date_prix: '2024-01-15' }];

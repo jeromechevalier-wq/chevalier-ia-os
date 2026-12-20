@@ -223,8 +223,8 @@ export const VUE_HAUSSES = 'v_hausses_etat';
 export const COLONNES_HAUSSES = Object.freeze(['article_fournisseur_id', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id',
   'coefficient', 'a_traiter', 'decision', 'decide_par', 'decide_le', 'prix_decision', 'date_prix_decision']);
 // « changer_fournisseur » n'est plus proposé (retiré à la demande de Jérôme le 30/11/2026) : une ancienne décision de ce type reste visible avec « toutes ».
-/** 131 (« en hausse » sans seuil) : le prix et la date du jour d'achat d'AVANT le dernier, pour dire d'où vient la hausse. Sans la vue (131 pas installée) : pas de prixAvant. */
-export const VUE_HAUSSES_AVANT = 'v_hausses_avant';
+/** 131 (« en hausse » sans seuil) puis 132 : le prix et la date du dernier jour d'achat dont le prix DIFFÈRE du dernier prix (prix d'avant le dernier changement de prix), pour dire d'où vient la hausse ; v_hausses_avant lit v_hausses_passage. Sans la vue (131 pas installée) : pas de prixAvant. */
+export const VUE_HAUSSES_AVANT = 'v_hausses_passage'; // 132 : la source unique du prix d'avant (mêmes colonnes que v_hausses_avant + date_passage)
 export const COLONNES_HAUSSES_AVANT = Object.freeze(['article_fournisseur_id', 'date_avant', 'prix_avant']);
 export const FILTRES_HAUSSES = Object.freeze(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'toutes']);
 export const MESSAGE_HAUSSES_ABSENTES = 'Les décisions sur les hausses ne sont pas encore installées dans la base de cette maison.';
@@ -1673,7 +1673,7 @@ export function creerAssistantAchats({
   }
 
   /**
-   * 043 (idée 13 ; 131 : « en hausse » = le dernier prix dépasse celui du jour d'achat d'avant, sans seuil) : les hausses de prix sur la période de l'espace (v_hausses_etat ; 044 : 12 ou 24 mois, lue dans v_reglages_achats, 24 par défaut), pour que l'assistant MONTRE le prix, la variation et le fournisseur avant de décider avec la
+   * 043 (idée 13 ; 131 : « en hausse » = le dernier prix dépasse son prix d'avant (dernier prix différent), sans seuil) : les hausses de prix sur la période de l'espace (v_hausses_etat ; 044 : 12 ou 24 mois, lue dans v_reglages_achats, 24 par défaut), pour que l'assistant MONTRE le prix, la variation et le fournisseur avant de décider avec la
    * personne. `filtre` : a_traiter (défaut : en hausse, sans décision ou à revoir), sans_decision, acceptee, a_negocier (décision en cours,
    * déjà traitée), toutes (tout ce qui est en hausse). Colonnes nommées, tri obligatoire. Sans la migration 043 : liste vide et un message (jamais d'erreur).
    */

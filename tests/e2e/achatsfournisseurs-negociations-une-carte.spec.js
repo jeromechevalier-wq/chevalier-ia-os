@@ -63,6 +63,11 @@ async function poserBase(page, mode = 'ok', { silence = 7 } = {}) {
         if (vue === 'v_discussions') return liste(negs.map((l) => ({ decision_id: l.decision_id, article_fournisseur_id: l.article_fournisseur_id, etat: l.discussion, decision_archivee_le: null, contacte_le: null })));
         if (vue === 'v_hausses_a_traiter') return liste(cands.filter((c) => c[2] === 'A').map(([article_fournisseur_id]) => ({ article_fournisseur_id })));
         if (vue === 'v_td_articles_poids') return liste(cands.map(([article_fournisseur_id, , poids]) => ({ article_fournisseur_id, poids })));
+        if (vue === 'v_hausses_passage') {
+          // 132 : le prix d'AVANT (« Hausse sur un an » et « ancien → nouveau » partent de lui) ; une seule date d'achat : pas de prix d'avant.
+          const avant = [...negs.map((l) => l.article_fournisseur_id), ...cands.map((c) => c[0])].map((article_fournisseur_id) => { const nb_dates = article_fournisseur_id === 'c1' && m === 'une-date' ? 1 : 2; return { article_fournisseur_id, nb_dates, date_avant: nb_dates >= 2 ? '2024-01-10' : null, prix_avant: nb_dates >= 2 ? 100 : null, date_passage: nb_dates >= 2 ? '2024-01-15' : null }; });
+          return liste(parmi(u, 'article_fournisseur_id', avant));
+        }
         if (vue === 'v_hausses_etat') {
           const prix = [...negs.map((l) => l.article_fournisseur_id), ...cands.map((c) => c[0])].map((article_fournisseur_id) => ({ article_fournisseur_id, en_hausse: true, a_traiter: true, nb_dates: article_fournisseur_id === 'c1' && m === 'une-date' ? 1 : 2, prix_premier: 100, prix_dernier: 110 }));
           if (u.searchParams.get('a_traiter')) return liste(cands.map(([article_fournisseur_id]) => ({ article_fournisseur_id })));

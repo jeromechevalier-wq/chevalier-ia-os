@@ -11,18 +11,20 @@ const texte = (v) => (v === null || v === undefined ? null : String(v));
 export const COLONNES_HAUSSES = ['article_fournisseur_id', 'nb_dates', 'date_premier', 'date_dernier', 'prix_premier', 'prix_dernier', 'variation_pct', 'article_reference_id', 'coefficient',
   'en_hausse', 'a_traiter', 'decision_id', 'decision', 'prix_decision', 'date_prix_decision', 'reference_decision', 'coefficient_decision', 'decide_par', 'decide_le'];
 
-// 131 (« en hausse » sans seuil, 19/12/2026) : un article est en hausse dès que le prix du dernier jour dépasse celui du jour d'achat d'AVANT, aussi peu que ce soit (la base le dit :
-// en_hausse). Ce prix d'avant et sa date vivent dans une vue à part, v_hausses_avant (une colonne de plus dans v_hausses_etat casserait le rejeu des migrations d'avant) ; ils servent à la
-// phrase « Le prix est passé de … à … » et à la vérification de la carte. Lecture DE SECOURS : vue absente (131 pas installée) ou panne = pas de prix d'avant (null), jamais une erreur.
-export const VUE_HAUSSES_AVANT = 'v_hausses_avant';
-export const COLONNES_AVANT = ['article_fournisseur_id', 'date_avant', 'prix_avant'];
+// 131 (« en hausse » sans seuil, 19/12/2026) puis 132 (la hausse reste visible tant qu'elle n'est pas décidée, 20/12/2026) : un article est en hausse dès que le prix du dernier jour dépasse son PRIX D'AVANT,
+// aussi peu que ce soit ; le prix d'avant est le prix du dernier jour d'achat dont le prix DIFFÈRE du dernier prix (10 -> 12 -> 12 : avant 10, passage le premier achat à 12). La base le dit (en_hausse).
+// Ce prix d'avant, sa date et la date du passage vivent dans une vue à part, v_hausses_passage (une colonne de plus dans v_hausses_etat casserait le rejeu des migrations d'avant) ; ils servent à la
+// phrase « Le prix est passé de … à … », à la vérification de la carte, à « Hausse sur un an » et aux lignes « ancien -> nouveau » des Négociations : UNE seule définition pour tous les écrans.
+// Lecture DE SECOURS : vue absente (132 pas installée) ou panne = pas de prix d'avant (null), jamais une erreur.
+export const VUE_HAUSSES_PASSAGE = 'v_hausses_passage';
+export const COLONNES_AVANT = ['article_fournisseur_id', 'date_avant', 'prix_avant', 'date_passage'];
 
-/** 131 : le prix et la date d'avant le dernier jour, par article (Map identifiant -> { prix_avant, date_avant }), ou null (vue absente, lecture tronquée, panne). `lire(vue, options)` : la lecture de la base ; `ids` : seulement ces articles (tous si absent). Seule la reconnexion remonte. */
+/** 132 : le prix d'avant le dernier changement de prix, sa date et la date du passage (le premier achat au prix d'aujourd'hui), par article (Map identifiant -> { prix_avant, date_avant, date_passage }), ou null (vue absente, lecture tronquée, panne). `lire(vue, options)` : la lecture de la base ; `ids` : seulement ces articles (tous si absent). Seule la reconnexion remonte. */
 export async function lireAvant(lire, ids = null) {
   try {
-    const r = await lire(VUE_HAUSSES_AVANT, { colonnes: [...COLONNES_AVANT], ...(ids ? { filtres: [['article_fournisseur_id', 'in', ids]] } : {}), tri: ['article_fournisseur_id'] });
+    const r = await lire(VUE_HAUSSES_PASSAGE, { colonnes: [...COLONNES_AVANT], ...(ids ? { filtres: [['article_fournisseur_id', 'in', ids]] } : {}), tri: ['article_fournisseur_id'] });
     if (!r || r.tronque) return null;
-    return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), { prix_avant: nombre(x.prix_avant), date_avant: texte(x.date_avant) }]));
+    return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), { prix_avant: nombre(x.prix_avant), date_avant: texte(x.date_avant), date_passage: texte(x.date_passage) }]));
   } catch (e) {
     if (e?.code === 'reconnexion') throw e;
     return null;
@@ -30,7 +32,7 @@ export async function lireAvant(lire, ids = null) {
 }
 
 /** 131 : les états de hausses avec leur prix d'avant (prix_avant, date_avant) ; sans lecture de l'avant (null), ils restent tels quels (prix_avant null). */
-export const joindreAvant = (etats, avant) => (etats && avant ? etats.map((e) => ({ ...e, ...(avant.get(e.article_fournisseur_id) ?? { prix_avant: null, date_avant: null }) })) : etats); // vue lue mais article absent : prix_avant null (« – ⓘ »)
+export const joindreAvant = (etats, avant) => (etats && avant ? etats.map((e) => ({ ...e, ...(avant.get(e.article_fournisseur_id) ?? { prix_avant: null, date_avant: null, date_passage: null }) })) : etats); // vue lue mais article absent : prix_avant null (« – ⓘ »)
 
 /** 043 : une ligne de v_hausses_etat, en données sûres (nombres, booléens, textes). */
 export const enEtatHausse = (x) => ({
