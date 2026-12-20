@@ -6,6 +6,7 @@
 // v_affectation_lignes de la base.
 // Captures dans tests/e2e/captures/achatsfactures-affectation/ (non commitées), 900 px de large, la barre latérale rognée.
 import { fileURLToPath } from 'node:url';
+import { mkdirSync } from 'node:fs';
 import { test, expect, connecter, ecrireDocument, attendreCalme } from './outils.js';
 import { listeComplete } from '../_donnees-achatsfactures.js';
 
@@ -67,7 +68,7 @@ const AGENCE = (siret) => ({ id: 'ag1', fournisseur_id: null, siret, nom_agence:
 /** Faux réseau posé AVANT le chargement. `options` : { vuesAbsentes, vuesEnPanne, endroits, reprises, agences, etatIa }. Pendant le test : `window.__faux.chantiersEnPanne`. */
 async function poserFauxReseau(page, options = {}) {
   await page.addInitScript(() => { window.__facturesAncienne = true; });
-  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa }) => {
+  await page.addInitScript(({ factures, chantiers, lignes, bons, vuesAbsentes, vuesEnPanne, endroits, reprises, agences, chantiersEnPanne, etatIa, reperes }) => {
     // Ce qui est posé survit à un rechargement de la page (comme dans la base).
     const garde = JSON.parse(sessionStorage.getItem('af3b-endroits') ?? 'null');
     const faux = { factures, chantiers, lignes, vuesAbsentes, vuesEnPanne, endroits: garde?.endroits ?? endroits ?? [], ordre: garde?.ordre ?? 100, reprises: reprises ?? {}, chantiersEnPanne };
@@ -202,11 +203,13 @@ async function poserFauxReseau(page, options = {}) {
         if (!f) return liste([]);
         return liste([{ facture_id: f.id, statut: f.statut, cases_attendues: 2, cases_decidees: poses(f.id).some((e) => e.origine === 'personne') ? 1 : 0, marquee_traitee: false }]);
       }
+      // Les repères du PDF (cadres jaunes), seulement avec l'option `reperes` ({ <facture> : [repères] }) ; sinon la table est absente, comme avant.
+      if (u.pathname === '/rest/v1/factures_reperes' && reperes) return liste(reperes[eq(u, 'facture_id')] ?? []);
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
-  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, ...options });
+  }, { factures: factures(), chantiers: CHANTIERS, lignes: LIGNES, bons: BONS, vuesAbsentes: false, vuesEnPanne: false, agences: null, chantiersEnPanne: false, etatIa: false, reperes: null, ...options });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif() }));
 }
 
@@ -251,6 +254,42 @@ test('AF3b.1 quatre ronds sous l’en-tête ; « Chantiers » ouvre l’étape, 
   await expect(etape(page)).toHaveCount(0);
   await expect(page.locator('[data-bloc="lignes"] thead th')).toHaveText(avant);
   await expect(page.locator('[data-role="colonne-pdf"]')).toBeVisible();
+});
+
+// Le cadre du numéro de la facture (20/12/2026, migration 133) : « TOUJOURS, quelle que soit l'étape, on surligne le numéro de la facture ».
+// Captures (900 px, barre latérale rognée) seulement si la variable CAPTURES_NUMERO donne un dossier (jamais écrites dans le dépôt).
+test('N7 le cadre du numéro de la facture est affiché à TOUTES les étapes : tableau des lignes (bons de livraison), étape « Chantiers », étape « Catégories », et au retour', async ({ page }) => {
+  const NUMERO = { ligne_id: 'af1-l1', nature: 'facture', page: 1, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' };
+  await ouvrirFiche(page, 'af1', { reperes: { af1: [NUMERO] } });
+  const cadres = page.locator('[data-role="colonne-pdf"] .pdf-repere');
+  const photo = async (nom) => {
+    const dossier = process.env.CAPTURES_NUMERO;
+    if (!dossier) return;
+    mkdirSync(dossier, { recursive: true });
+    const x = Math.max(0, Math.round((await page.locator('.page-examiner').boundingBox()).x));
+    if (page.viewportSize().width !== x + 900) await page.setViewportSize({ width: x + 900, height: 900 });
+    await attendreCalme(page, 300, 4000);
+    await expect(cadres).toHaveCount(1);
+    await page.screenshot({ path: `${dossier}/${nom}.png`, animations: 'disabled', clip: { x, y: 0, width: 900, height: 900 } });
+  };
+  // Le tableau des lignes, groupé par bon de livraison (aucune ligne choisie) : le numéro est déjà entouré.
+  await expect(cadres).toHaveCount(1);
+  await expect(cadres).toHaveAttribute('aria-label', 'Numéro de la facture');
+  await expect(cadres).toHaveAttribute('data-role-repere', 'facture');
+  await expect(page.locator('[data-role="repere-phrase"]')).toBeHidden();   // aucun message : rien n'est choisi
+  await photo('1-etape-bons-de-livraison');
+  // L'étape « Chantiers » : le tableau change, le cadre du numéro reste.
+  await ouvrirEtape(page);
+  await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(0);
+  await expect(cadres).toHaveCount(1);
+  await expect(cadres).toHaveAttribute('aria-label', 'Numéro de la facture');
+  await photo('2-etape-chantiers');
+  // L'étape « Catégories », puis le retour au tableau des lignes : toujours là.
+  await ronds(page).locator('[data-rond="categories"]').click();
+  await expect(cadres).toHaveCount(1);
+  await ronds(page).locator('[data-rond="categories"]').click();
+  await expect(page.locator('[data-bloc="lignes"]')).toHaveCount(1);
+  await expect(cadres).toHaveCount(1);
 });
 
 test('AF3b.2 AF3b.3 le même tableau groupé par bon, 4 colonnes ; une case sur « Toute la facture » et sur chaque bon, les lignes en petit gris ; clair et sombre (AF3b.24)', async ({ page }) => {

@@ -15,7 +15,7 @@ import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
 import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
-import { TEXTES_REPERES, indexerReperes, rangeeReperable, cadresDeLigne, cadresDeBon, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
+import { TEXTES_REPERES, indexerReperes, rangeeReperable, cadresDeLigne, cadresDeBon, cadresAPoser, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
@@ -143,6 +143,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let d = null; // { f, lignes, meme, chantiers, agences, noteListes }
   // PR 12c-2 : le repère choisi par un clic sur une rangée du tableau « Les lignes » ou sur le titre d'un bon : { type: 'ligne' | 'bon', ligneId, etiquette }. Les cadres se retrouvent à chaque dessin d'après `d.reperes` (jamais relus).
   let repereChoisi = null;
+  let numeroOuvertPour = null;   // la facture dont la visionneuse a déjà été ouverte sur la page de son numéro
   let peutEtreAncienne = false;
   let occupe = false;
   let onglet = 'facture';
@@ -647,6 +648,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!repereChoisi || !d) return [];
     return repereChoisi.type === 'bon' ? cadresDeBon(d.reperes, repereChoisi.ligneId) : cadresDeLigne(d.reperes, repereChoisi.ligneId);
   }
+  /** Pose sur le lecteur les cadres du choix ET, toujours, celui du numéro de la facture (à toutes les étapes). Même liste que la dernière fois : rien n'est redessiné ni rouvert. */
+  function poserCadres() {
+    if (!zonePdf) return;
+    // L'ouverture sur la page du numéro ne vaut qu'au premier affichage de CETTE facture (et quand on passe à une autre) : une ligne désélectionnée ne ramène pas le lecteur au numéro.
+    const factureId = d?.f?.id ?? null;
+    const { liste, ouvrir } = cadresAPoser(d?.reperes, cadresChoisis(), Boolean(repereChoisi), factureId !== null && numeroOuvertPour !== factureId);
+    if (factureId !== null) numeroOuvertPour = factureId;
+    zonePdf.poserReperes(liste, { ouvrir });
+  }
   const repereActif = (type, ligneId) => repereChoisi?.type === type && repereChoisi.ligneId === ligneId;
   /** Un clic sur le crayon, un ⓘ, un lien ou un champ ne pose pas de cadre. */
   const surCelluleCliquable = (e) => Boolean(e.target?.closest?.('button, a, input, select, textarea, label, [role="tooltip"]'));
@@ -659,8 +669,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function voirRepere(choix) {
     if (!vivant || !d) return;
     repereChoisi = choix;
-    zonePdf?.poserReperes([]);   // un second clic sur la même rangée ramène le lecteur au cadre (la même liste ne rouvre pas la page)
-    zonePdf?.poserReperes(cadresChoisis());
+    zonePdf?.poserReperes([], { ouvrir: false });   // un second clic sur la même rangée ramène le lecteur au cadre (la même liste ne rouvre pas la page)
+    poserCadres();
     for (const tr of racine.querySelectorAll('tr[data-ligne-id], tr[data-bon-ligne-id]')) {
       const actif = tr.dataset.ligneId ? repereActif('ligne', tr.dataset.ligneId) : repereActif('bon', tr.dataset.bonLigneId);
       tr.classList.toggle('repere-actif', actif);
@@ -1201,7 +1211,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       cheminPdf = f.fichier_path;
       zonePdf = creerZonePdf({ chemin: f.fichier_path ?? null, lienPdf: (c) => donnees().lienPdf(c), pageEntiere: true, reperes: [] });   // PR 12c-2 : le lecteur porte un calque de cadres (sans eux, rien ne change)
     }
-    zonePdf.poserReperes(cadresChoisis());   // même liste que la dernière fois : rien n'est redessiné ni rouvert
+    poserCadres();   // même liste que la dernière fois : rien n'est redessiné ni rouvert ; sans ligne choisie, le lecteur s'ouvre sur la page du numéro de la facture
     return zonePdf.element;
   }
 

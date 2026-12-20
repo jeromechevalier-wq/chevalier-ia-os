@@ -1,4 +1,5 @@
 // Repères des factures d'achat (PR 12c-1, 19/12/2026) : où est écrit, sur le PDF, chaque ligne lue, le numéro de chaque bon de livraison et la ligne où le chantier est identifié.
+// Depuis le 20/12/2026 : aussi le NUMÉRO DE LA FACTURE (nature « facture », un seul cadre par facture, serré sur le numéro ; voir `cadreDuNumero`).
 // Module PUR : il reçoit les pages avec positions (`lirePdf(..., { positions: true }).pages_positionnees`), les lignes enregistrées et les bons de l'extraction, et rend la liste des cadres à ranger
 // ([{ nature, position, page, x, y, largeur, hauteur }], fractions de la page). Aucun appel, aucune base, aucun texte rendu : seulement des positions.
 // RÈGLE D'OR : « un faux cadre est pire que pas de cadre ». Un repère n'est donné que si UNE SEULE rangée de tout le PDF convient ; zéro ou plusieurs : aucun repère (jamais « celle d'après la précédente »).
@@ -211,6 +212,7 @@ function numeroApresLeMot(mots) {
  */
 function ouverturesDeDocument(rs, voulu = '') {
   const sortie = [];
+  const etrangers = [];   // les rangées des numéros étrangers (pour borner le segment du cadre du numéro, voir `cadreDuNumero`)
   let etranger = false;
   const forme = (t) => t.replace(/\d/g, '9').replace(/[a-z]/g, 'a');
   rs.forEach((r, i) => {
@@ -219,7 +221,7 @@ function ouverturesDeDocument(rs, voulu = '') {
     // Un numéro écrit SEUL sur sa rangée, de la forme du numéro de la facture traitée (en-tête de page de certains fournisseurs) : s'il est celui de la facture, il l'ouvre ; s'il est DIFFÉRENT, on ne sait pas
     // ce que c'est (autre facture, numéro client, de bon, de téléphone) et O est coupé. Une date ou un numéro d'une autre forme n'ouvre rien et ne coupe rien.
     if (cellules.length === 1 && voulu && compact(r.texte).length >= 6 && forme(compact(r.texte)) === forme(voulu)) {
-      if (compact(r.texte) === voulu) sortie.push({ i, genre: 'facture', numero: voulu }); else etranger = true;
+      if (compact(r.texte) === voulu) sortie.push({ i, genre: 'facture', numero: voulu }); else { etranger = true; etrangers.push(i); }
       return;
     }
     // « Avoir de prix sur le transport » est une désignation, pas un avoir : seul « Avoir » seul, ou suivi de « n° », d'une date ou d'un mot portant un chiffre, ouvre un document.
@@ -232,7 +234,7 @@ function ouverturesDeDocument(rs, voulu = '') {
     if (!mots.length || MOTS_QUI_COUPENT_UN_NUMERO.has(mots[0])) mots = norm((rs[i + 1]?.texte ?? '').split(' | ')[0]).split(' ').filter(Boolean);
     sortie.push({ i, genre: 'facture', numero: numeroApresLeMot(mots) });
   });
-  return { ouvertures: sortie, etranger };
+  return { ouvertures: sortie, etranger, etrangers };
 }
 const RE_FIN_DE_FACTURE = /^(?:net a payer|total (?:ttc|t t c))\b/;
 /**
@@ -241,13 +243,21 @@ const RE_FIN_DE_FACTURE = /^(?:net a payer|total (?:ttc|t t c))\b/;
  * - Des ouvertures, toutes de la facture traitée (numéro identique, comparé en entier) : UN seul document ; la zone va de la première ouverture à la fin de facture.
  * - Des ouvertures d'autres documents : le segment de la facture traitée, de son en-tête jusqu'à la prochaine ouverture d'un autre document, ou la fin de facture. Il faut UN seul segment.
  * Numéro de la facture absent, en-tête non reconnu, numéro trouvé plusieurs fois, numéro seul différent de même forme : null.
+ * `etrangersBornent` (cadre du NUMÉRO seulement, jamais O) : un numéro étranger seul sur sa rangée (l'en-tête de page d'une AUTRE facture du même PDF) ne coupe plus tout, il BORNE le segment comme l'ouverture
+ * d'un autre document. Les mêmes preuves restent exigées : un en-tête reconnu de CETTE facture, et un seul bloc (jamais deux endroits séparés par un autre document ou par un numéro étranger).
  */
-function perimetreDeO(rs, numero) {
+function perimetreDeO(rs, numero, { etrangersBornent = false } = {}) {
   const voulu = compact(String(numero ?? ''));
   if (!voulu) return null;
-  const { ouvertures, etranger } = ouverturesDeDocument(rs, voulu);
-  if (etranger || !ouvertures.length) return null;
-  const miennes = ouvertures.filter((o) => o.genre === 'facture' && o.numero === voulu);
+  const lu = ouverturesDeDocument(rs, voulu);
+  const { etranger } = lu;
+  if ((etranger && !etrangersBornent) || !lu.ouvertures.length) return null;
+  const ouvertures = etranger ? [...lu.ouvertures, ...lu.etrangers.map((i) => ({ i, genre: 'autre', numero: null }))].sort((a, b) => a.i - b.i) : lu.ouvertures;
+  const estMienne = (o) => o.genre === 'facture' && o.numero === voulu;
+  // Cadre du numéro : une page qui porte aussi un numéro étranger ou l'ouverture d'un autre document est un relevé ou une liste, jamais « la page de cette facture ». Ce qui y est écrit ne compte pas comme
+  // un en-tête de cette facture (sinon, numéro cité en DERNIER sur le relevé : un seul bloc avec la vraie page, et le cadre irait sur le relevé). Rien d'autre que ces pages : aucun cadre.
+  const pagesMelees = etrangersBornent ? new Set(ouvertures.filter((o) => !estMienne(o)).map((o) => rs[o.i].page)) : new Set();
+  const miennes = ouvertures.filter((o) => estMienne(o) && !pagesMelees.has(rs[o.i].page));
   if (!miennes.length) return null;
   const debut = miennes[0].i;
   const total = rs.findIndex((r, i) => i > debut && RE_FIN_DE_FACTURE.test(r.n));
@@ -261,6 +271,100 @@ function perimetreDeO(rs, numero) {
     fin = Math.min(fin, suivante);
   }
   return { debut, fin };
+}
+
+// ── Le cadre du NUMÉRO DE LA FACTURE (nature « facture », 20/12/2026) : un seul par facture, serré sur le numéro lui-même, jamais deviné. ──
+// Une rangée est « proche d'un mot » si elle (ou celle du dessus : « Facture N° | Date » puis la valeur dessous) porte « facture », « avoir » ou « n° ».
+const RE_PRES_DU_NUMERO = /(?:^| )(?:facture|avoir|n|no|numero)(?: |$)/;
+const RE_TITRE_AU_DESSUS = /(?:^| )(?:facture|avoir)(?: |$)/;
+const RE_N_COLLE = /^n(?:[°º˚]|o(?=\d))\.?:?/i;   // « N°FA123 », « No123 » : le « n° » collé au numéro ne fait pas partie du numéro
+const RE_NUMERO_COURT = /^\d{1,4}$/;                // un numéro de 1 à 4 chiffres seulement : jamais entouré sans un mot « facture / avoir / n° » à côté
+const SUITE_MAX = 6;                               // un numéro écrit en morceaux (« FA 2032 001 ») : six mots au plus
+/** Les mots d'une rangée, chacun avec son morceau et sa place dans le morceau (pour un cadre serré). */
+function motsDeRangee(r) {
+  const sortie = [];
+  r.morceaux.forEach((m, k) => {
+    const t = String(m.t ?? '');
+    for (const x of t.matchAll(/\S+/g)) sortie.push({ k, debut: x.index, fin: x.index + x[0].length, brut: x[0], longueur: t.length });
+  });
+  return sortie;
+}
+/** Le cadre de quelques mots d'une rangée : dans chaque morceau, la part de largeur de ses caractères (une lettre près : le PDF ne donne pas la largeur de chaque lettre). Un morceau sans cadre : aucun cadre. */
+function cadreDeMots(r, mots) {
+  let x1 = 1, y1 = 1, x2 = 0, y2 = 0;
+  for (const m of mots) {
+    const c = r.morceaux[m.k]?.cadre;
+    if (!c || ![c.x, c.y, c.l, c.h].every(Number.isFinite) || !(m.longueur > 0)) return null;
+    x1 = Math.min(x1, c.x + (c.l * m.debut) / m.longueur); x2 = Math.max(x2, c.x + (c.l * m.fin) / m.longueur);
+    y1 = Math.min(y1, c.y); y2 = Math.max(y2, c.y + c.h);
+  }
+  const x = arrondi(Math.max(0, x1)), y = arrondi(Math.max(0, y1));
+  const largeur = arrondi(Math.min(x2, 1) - x), hauteur = arrondi(Math.min(y2, 1) - y);
+  if (!(largeur > 0) || !(hauteur > 0) || x > 1 || y > 1) return null;
+  return { page: r.page, x, y, largeur: Math.min(largeur, arrondi(1 - x)), hauteur: Math.min(hauteur, arrondi(1 - y)) };
+}
+/**
+ * Les endroits d'une rangée où le numéro est écrit EN ENTIER (comparé sans espaces, sans ponctuation ni casse) : un mot entier, ou des mots qui se suivent (« FA 2032 001 »).
+ * Jamais un morceau d'un nombre plus long : « FA123 » n'est pas dans « FA1234 » ni dans « FA123-45 » ; des mots qui se suivent ne sont pris que si le mot d'avant et le mot d'après,
+ * dans la même cellule, ne portent aucun chiffre (un numéro de téléphone ou une date ne donne jamais de cadre).
+ */
+function occurrencesDuNumero(r, voulu) {
+  const mots = motsDeRangee(r);
+  const sortie = [];
+  const chiffre = (m) => Boolean(m) && /\d/.test(m.brut);
+  for (let i = 0; i < mots.length; i += 1) {
+    const colle = RE_N_COLLE.exec(mots[i].brut)?.[0].length ?? 0;
+    const departs = [mots[i], ...(colle ? [{ ...mots[i], debut: mots[i].debut + colle, brut: mots[i].brut.slice(colle) }] : [])];
+    let trouve = false;
+    for (const premier of departs) {
+      if (trouve) break;   // le mot tel qu'écrit a suffi : la forme sans « n° » n'est pas essayée
+      let lu = '';
+      for (let j = i; j < mots.length && j < i + SUITE_MAX; j += 1) {
+        lu += compact(j === i ? premier.brut : mots[j].brut);
+        if (!voulu.startsWith(lu)) break;
+        if (lu !== voulu) continue;
+        const avant = mots[i - 1]?.k === mots[i].k ? mots[i - 1] : null, apres = mots[j + 1]?.k === mots[j].k ? mots[j + 1] : null;
+        if (j > i && (chiffre(avant) || chiffre(apres))) break;
+        const cadre = cadreDeMots(r, [premier, ...mots.slice(i + 1, j + 1)]);
+        if (cadre) { sortie.push(cadre); trouve = true; }
+        break;
+      }
+    }
+  }
+  return sortie;
+}
+/**
+ * Le cadre du numéro de la facture, ou null. Cherché dans le segment PROUVÉ de cette facture (`perimetreDeO` : de son en-tête à son « net à payer », ou à l'ouverture du document suivant).
+ * Écrit plusieurs fois : la première page de CETTE facture, de préférence près d'un mot « facture », « avoir » ou « n° », puis l'occurrence la plus haute.
+ * Un PDF de plusieurs factures (un relevé en première page, puis chaque facture avec son numéro seul en tête de page) : le segment de cette facture va de SON en-tête jusqu'au numéro de la facture suivante ;
+ * le numéro écrit sur le relevé (hors du segment) n'est jamais entouré.
+ * Segment non prouvé : aucun cadre dès que le PDF montre plusieurs documents (numéro étranger, relevé, plusieurs en-têtes, en-tête de cette facture à plusieurs endroits) ; sinon le PDF est tenu pour
+ * une seule facture, et le numéro ne doit être écrit que sur UNE page (sur deux pages sans découpage prouvé, rien ne dit laquelle est la sienne).
+ */
+function cadreDuNumero(rs, numero) {
+  const voulu = compact(String(numero ?? ''));
+  if (voulu.length < 3 || !/\d/.test(voulu)) return null;
+  const zone = perimetreDeO(rs, numero, { etrangersBornent: true });
+  let debut = 0, fin = rs.length;
+  if (zone) ({ debut, fin } = zone);
+  else {
+    const { ouvertures, etranger } = ouverturesDeDocument(rs, voulu);
+    if (etranger || ouvertures.length > 1 || ouvertures.some((o) => (o.genre === 'facture' && o.numero === voulu) || /^(?:releve|total releve)\b/.test(rs[o.i].n))) return null;
+  }
+  const trouves = [];
+  for (let i = debut; i < fin; i += 1) {
+    const pres = RE_PRES_DU_NUMERO.test(rs[i].n) || (i > 0 && rs[i - 1].page === rs[i].page && RE_TITRE_AU_DESSUS.test(rs[i - 1].n));
+    for (const cadre of occurrencesDuNumero(rs[i], voulu)) trouves.push({ cadre, pres });
+  }
+  // Un numéro court, tout en chiffres (1 à 4 chiffres : « 1234 ») est aussi une quantité, un code postal tronqué, une année : seule une occurrence écrite près de « facture », « avoir » ou « n° » compte.
+  const gardes = RE_NUMERO_COURT.test(voulu) ? trouves.filter((t) => t.pres) : trouves;
+  if (!gardes.length) return null;
+  if (!zone && new Set(gardes.map((t) => t.cadre.page)).size !== 1) return null;
+  const page = Math.min(...gardes.map((t) => t.cadre.page));
+  const ici = gardes.filter((t) => t.cadre.page === page);
+  const choix = ici.some((t) => t.pres) ? ici.filter((t) => t.pres) : ici;
+  choix.sort((a, b) => a.cadre.y - b.cadre.y || a.cadre.x - b.cadre.x);
+  return choix[0].cadre;
 }
 
 /**
@@ -341,17 +445,25 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
 /**
  * Les repères d'une facture. `lignes` : [{ position, reference_fournisseur, designation, quantite, montant_ht (valeur LUE), ajoutee_a_la_main }] ; `bons` : `extraction.bons` ;
  * `extraction` : si elle porte `lignes_lues` et que les lignes ne collent plus, rien (même règle que l'écran). Les lignes ajoutées à la main n'ont jamais de repère.
- * Rend [{ nature: 'ligne' | 'bl' | 'chantier', position, page, x, y, largeur, hauteur }] ; [] si rien de sûr.
+ * Rend [{ nature: 'ligne' | 'bl' | 'chantier' | 'facture', position, page, x, y, largeur, hauteur }] ; [] si rien de sûr. Le cadre « facture » (au plus un, toujours le dernier de la liste) entoure le numéro
+ * de la facture et porte la position de la première ligne lue.
  */
 export function repererFacture({ pages, lignes, bons = [], extraction = null, numero = null, regles = REGLES_FOURNISSEURS }) {
   if (!Array.isArray(pages) || !pages.length || !Array.isArray(lignes) || !lignes.length) return [];
-  const colle = lectureQuiColle(extraction, lignes);
-  if (Array.isArray(extraction?.lignes_lues) && !colle) return [];
   const rs = rangees(pages);
   if (!rs.length) return [];
+  const aLire = lignes.filter((l) => !l.ajoutee_a_la_main);
+  // 0. Le numéro de la facture (nature « facture ») : cherché MÊME si aucune ligne n'est repérée ou si la lecture ne colle plus, dès qu'il existe une ligne lue pour le rattacher (la première lue, jamais une
+  //    ligne ajoutée à la main). Il ne change RIEN aux cadres des lignes, des bons et des chantiers ; une recherche qui plante ne perd aucun de ces cadres.
+  const leNumero = () => {
+    const positionsLues = aLire.map((l) => Number(l.position)).filter(Number.isInteger);
+    if (!positionsLues.length) return [];
+    try { const cadre = cadreDuNumero(rs, numero ?? extraction?.numero); return cadre ? [{ nature: 'facture', position: Math.min(...positionsLues), ...cadre }] : []; } catch { return []; }
+  };
+  const colle = lectureQuiColle(extraction, lignes);
+  if (Array.isArray(extraction?.lignes_lues) && !colle) return leNumero();
   const entetes = rs.map((r) => enteteDeBon(r.texte));
   const taux = tauxDeLaFacture(extraction);
-  const aLire = lignes.filter((l) => !l.ajoutee_a_la_main);
   const sortie = [];
   const poser = (nature, position, cadre) => { if (cadre) sortie.push({ nature, position, ...cadre }); };
   // 1. Les lignes : une seule rangée du PDF entier doit convenir, ET cette rangée ne doit convenir qu'à UNE seule ligne (sinon aucune des deux n'a de repère : un faux cadre est pire que pas de cadre).
@@ -462,5 +574,5 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
     const dans = rs.slice(debut, fin).filter((r) => ` ${r.n} `.includes(` ${chantier} `));
     if (dans.length === 1) poser('chantier', b.premiere_ligne, cadreDeRangee(dans[0]));
   }
-  return sortie;
+  return [...sortie, ...leNumero()];
 }
