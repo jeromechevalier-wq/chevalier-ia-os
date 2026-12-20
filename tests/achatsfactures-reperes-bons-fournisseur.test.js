@@ -13,7 +13,7 @@ const bonRangee = (y, jjmm, numero, { type = 'BL', commande = 'C77', chantier = 
   rangee(y, `${jjmm} ${type} No`, `${numero}${suffixe}`, ...(commande ? [`V/commande ${commande}`] : []), ...(chantier ? [`Chantier : ${chantier}`] : []));
 const ligneRef = (position, ref, montant) => ({ position, reference_fournisseur: ref, designation: 'Désignation inventée', quantite: 4, montant_ht: montant });
 const bon = (numero, ligne, extra = {}) => ({ type: 'BL', numero, date: '2032-03-12', commande: 'C77', chantier: 'Lot 9', premiere_ligne: ligne, derniere_ligne: ligne, ...extra });
-const extraction = (montants, extra = {}) => ({ lignes_lues: montants, regle_fournisseur: regle.id, fournisseur: { siren: regle.sirens[0] }, ...extra });
+const extraction = (montants, extra = {}) => ({ lignes_lues: montants, lecture: 'code', regle_fournisseur: regle.id, fournisseur: { siren: regle.sirens[0] }, ...extra });
 const par = (liste, nature) => liste.filter((r) => r.nature === nature);
 const sansNature = (r) => ({ ...r, nature: null });
 
@@ -89,6 +89,42 @@ describe('cadres des bons : règle propre à un fournisseur', () => {
   test('les lignes enregistrées ont changé (analyse qui ne colle plus) : aucun cadre de bon', () => {
     const liste = repererFacture({ pages, lignes, bons, extraction: extraction([600, 999]) });
     assert.deepEqual(liste, []);
+  });
+  test('relecture : deux bons de même numéro dont un seul est conforme : rien pour les deux', () => {
+    const p = [[bonRangee(0.1, '12/03', '5001'), rangee(0.2, 'REF-1', 'Article', '4', '600,00'), bonRangee(0.4, '12/03', '5001', { chantier: 'Lot 3' }), rangee(0.5, 'REF-2', 'Article', '2', '150,00')]];
+    const liste = repererFacture({ pages: p, lignes, bons: [bon('5001', 1), bon('5001', 2, { chantier: 'Lot 7' })], extraction: extraction([600, 150]) });
+    assert.deepEqual(par(liste, 'bl'), []);
+    assert.deepEqual(par(liste, 'chantier'), []);
+  });
+  test('relecture : un bon dont la première ligne n\'existe pas ou a été ajoutée à la main : aucun cadre', () => {
+    const un = [pages[0].slice(0, 2)];
+    for (const b of [bon('5001', 9), bon('5001', 2)]) assert.deepEqual(par(repererFacture({ pages: un, lignes: [lignes[0]], bons: [b], extraction: extraction([600]) }), 'bl'), []);
+    const main = [{ ...lignes[0] }, { ...ligneRef(2, 'REF-X', 5), ajoutee_a_la_main: true }];
+    assert.deepEqual(par(repererFacture({ pages: un, lignes: main, bons: [bon('5001', 2)], extraction: extraction([600]) }), 'bl'), []);
+  });
+  test('relecture : sans `lignes_lues` (analyse non prouvée) : aucun cadre de bon', () => {
+    const { lignes_lues, ...sans } = extraction([600]);
+    const liste = repererFacture({ pages: [pages[0].slice(0, 2)], lignes: [lignes[0]], bons: [bon('5001', 1)], extraction: sans });
+    assert.deepEqual(par(liste, 'bl'), []);
+  });
+  test('relecture : un bon vide suivi d\'un autre bon : une seule position, jamais deux cadres pour la même', () => {
+    const p = [[bonRangee(0.1, '12/03', '5001'), bonRangee(0.2, '12/03', '5002'), rangee(0.3, 'REF-1', 'Article', '4', '600,00')]];
+    const bs = [bon('5001', 1, { derniere_ligne: 0 }), bon('5002', 1)];
+    const liste = repererFacture({ pages: p, lignes: [lignes[0]], bons: bs, extraction: extraction([600]) });
+    assert.deepEqual(par(liste, 'bl').map((r) => [r.position, Math.round(r.y * 10)]), [[1, 2]]);
+    assert.equal(par(liste, 'chantier').length, 1);
+  });
+  test('relecture : bons lus par l\'IA (ou format XML) : la règle est inactive', () => {
+    for (const lecture of ['ia', 'xml', undefined]) {
+      const liste = repererFacture({ pages: [pages[0].slice(0, 2)], lignes: [lignes[0]], bons: [bon('5001', 1)], extraction: extraction([600], { lecture }) });
+      assert.deepEqual(par(liste, 'bl'), [], String(lecture));
+    }
+  });
+  test('relecture : un numéro à tiret n\'est pas le même numéro sans tiret', () => {
+    const p = [[bonRangee(0.1, '12/03', '50011'), rangee(0.2, 'REF-1', 'Article', '4', '600,00')]];
+    assert.deepEqual(par(repererFacture({ pages: p, lignes: [lignes[0]], bons: [bon('5001-1', 1)], extraction: extraction([600]) }), 'bl'), []);
+    const q = [[bonRangee(0.1, '12/03', '5001', { suffixe: '-1' }), rangee(0.2, 'REF-1', 'Article', '4', '600,00')]];
+    assert.equal(par(repererFacture({ pages: q, lignes: [lignes[0]], bons: [bon('5001-1', 1)], extraction: extraction([600]) }), 'bl').length, 1);
   });
   test('la règle est décrite pour l\'écran (nom court, phrase, date) sans autre texte écrit en dur', () => {
     const d = decrireReglesFournisseurs().find((f) => f.id === regle.id).regles.find((x) => x.code === 'cadres_bons');

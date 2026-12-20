@@ -291,6 +291,7 @@ function appariementParOrdre(choix) {
  * Utilisée seulement si la lecture de la facture a reconnu ce fournisseur (`regle_fournisseur`) ET que son SIREN est celui de la règle.
  */
 const regleDeBons = (extraction) => {
+  if (extraction?.lecture !== 'code') return null;   // les bons doivent avoir été lus PAR LE CODE (même format que la règle), jamais par l'IA
   const r = REGLES_FOURNISSEURS.find((x) => typeof x.rangeeDeBon === 'function' && x.id === extraction?.regle_fournisseur);
   return r && r.sirens.includes(String(extraction?.fournisseur?.siren ?? '')) ? r : null;
 };
@@ -302,12 +303,14 @@ const regleDeBons = (extraction) => {
  */
 function bonsParRangee(rs, entetes, bons, positions, regle) {
   const sortie = new Map();
-  const valable = (b) => b && typeof b.numero === 'string' && compact(b.numero);
+  const prises = new Set();
+  const valable = (b) => b && typeof b.numero === 'string' && b.numero.trim();
+  const cle = (b) => b.numero.trim();   // le numéro tel qu'écrit (« 5001-1 » n'est pas « 50011 »)
   const lues = rs.map((r, i) => (entetes[i] ? null : regle.rangeeDeBon(r.texte)));
   const meme = (a, b) => norm(a ?? '') === norm(b ?? '');
-  for (const num of new Set(bons.filter(valable).map((b) => compact(b.numero)))) {
-    const tous = bons.filter((b) => valable(b) && compact(b.numero) === num);
-    const rangees = rs.map((_, i) => i).filter((i) => lues[i] && compact(lues[i].numero) === num);
+  for (const num of new Set(bons.filter(valable).map(cle))) {
+    const tous = bons.filter((b) => valable(b) && cle(b) === num);
+    const rangees = rs.map((_, i) => i).filter((i) => lues[i] && String(lues[i].numero).trim() === num);
     if (rangees.length !== tous.length) continue;   // le numéro est ailleurs dans le PDF (autre facture, relevé), ou une rangée n'est pas lue : le compte n'est pas prouvé
     const verifie = tous.every((b, k) => {
       const x = lues[rangees[k]];
@@ -315,7 +318,8 @@ function bonsParRangee(rs, entetes, bons, positions, regle) {
       return Boolean(b.type) && x.type === b.type && Boolean(date) && date[2] === x.jour && date[1] === x.mois && meme(b.commande, x.commande) && meme(b.chantier, x.chantier);
     });
     if (!verifie) continue;
-    tous.forEach((b, k) => { if (Number.isInteger(b.premiere_ligne) && positions.has(b.premiere_ligne)) sortie.set(b, rangees[k]); });
+    // Un bon vide (aucune ligne : derniere_ligne < premiere_ligne) reste dans le compte mais ne reçoit pas de cadre ; une position n'est jamais donnée deux fois.
+    tous.forEach((b, k) => { if (Number.isInteger(b.premiere_ligne) && positions.has(b.premiere_ligne) && Number.isInteger(b.derniere_ligne) && b.derniere_ligne >= b.premiere_ligne && !prises.has(b.premiere_ligne)) { prises.add(b.premiere_ligne); sortie.set(b, rangees[k]); } });
   }
   return sortie;
 }

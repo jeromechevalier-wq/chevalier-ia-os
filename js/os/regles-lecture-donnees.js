@@ -208,7 +208,7 @@ export default {
           "nom": "Cadres jaunes des bons",
           "quoi": "Le bon et son chantier (ou « dépôt ») sont surlignés sur la rangée « date, BL, numéro » du PDF ; sans preuve sûre, aucun cadre.",
           "depuis": "2026-12-20",
-          "ref": null
+          "ref": "PR 1279"
         },
         {
           "code": "client",
