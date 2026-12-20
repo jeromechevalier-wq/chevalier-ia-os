@@ -162,6 +162,25 @@ test('12d.23 « Effacer les repères de l’essai » : fenêtre, liste disparue,
   expect(await appels(page, 'annuler_essai')).toEqual([{ lot_id: '00000000-0000-4000-8000-000000000001' }]);
 });
 
+test('12d.23b essai arrêté : « Effacer les repères de l’essai » à côté de « Reprendre », puis retour au départ', async ({ page }) => {
+  await ouvrir(page, { lent: true });
+  await lancerEssai(page);
+  await page.getByRole('button', { name: 'Lancer l’essai', exact: true }).click();
+  await expect(section(page).locator('[data-role="progression"]')).toContainText('sur 10');
+  await section(page).locator('[data-action="arreter"]').click();
+  await expect(section(page).locator('[data-action="reprendre-essai"]')).toBeVisible();
+  await expect(section(page).locator('[data-action="effacer"]')).toBeVisible();
+  await expect(section(page).locator('.bouton-principal')).toHaveCount(1);   // « Reprendre » reste le seul bouton jaune
+  await section(page).locator('[data-action="effacer"]').click();
+  await page.getByRole('button', { name: 'Annuler', exact: true }).click();
+  expect(await appels(page, 'annuler_essai')).toEqual([]);
+  await section(page).locator('[data-action="effacer"]').click();
+  await page.getByRole('button', { name: 'Effacer', exact: true }).click();
+  await expect(section(page).locator('[data-action="essayer"]')).toBeVisible();
+  await expect(section(page).locator('[data-action="reprendre-essai"]')).toHaveCount(0);
+  expect(await appels(page, 'annuler_essai')).toEqual([{ lot_id: '00000000-0000-4000-8000-000000000001' }]);
+});
+
 test('12d.24 suite : absente avant l’essai ; « Lancer » grisé sans estimation, avec sa raison', async ({ page }, info) => {
   await ouvrir(page);
   await expect(section(page).locator('[data-action="continuer"]')).toHaveCount(0);
