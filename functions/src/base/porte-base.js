@@ -134,7 +134,8 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // « Prix et hausses » ; l'historique des décisions (export du module). v_hausses_a_traiter (compteur du menu) sera ouverte par la PR du menu, qui la lit.
   'v_hausses_etat', 'v_decisions_hausses',
   // 131 (« en hausse » sans seuil, 19/12/2026) : le prix et la date du jour d'achat d'AVANT le dernier (phrase « Le prix est passé de … à … » de la zone de décision), lus avec v_hausses_etat.
-  // 132 : v_hausses_avant n'est plus lue par aucun écran ni par l'assistant (la vue reste installée, mêmes colonnes qu'en 131, pour les anciens clients) : elle sort de la liste blanche.
+  // 132 (relecture C3) : v_hausses_avant (mêmes 4 colonnes qu'en 131) reste ouverte UNE version de plus : un navigateur qui a encore l'ancien écran lit « Le prix est passé de… » dedans. Ordre d'installation : migration 132 AVANT la mise en ligne du code.
+  'v_hausses_avant',
   // 132 (la hausse reste visible tant qu'elle n'est pas décidée, 20/12/2026) : v_hausses_passage = le prix d'avant le dernier changement de prix, sa date et la date du passage (le premier achat au prix d'aujourd'hui) :
   // la source UNIQUE du prix d'avant pour tous les écrans (zone de décision, Négociations, Hausse sur un an) ; v_hausses_avant (mêmes colonnes qu'en 131) la lit encore, pour les anciens clients.
   'v_hausses_passage',

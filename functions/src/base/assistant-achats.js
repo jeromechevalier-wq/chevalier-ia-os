@@ -224,7 +224,7 @@ export const COLONNES_HAUSSES = Object.freeze(['article_fournisseur_id', 'date_p
   'coefficient', 'a_traiter', 'decision', 'decide_par', 'decide_le', 'prix_decision', 'date_prix_decision']);
 // « changer_fournisseur » n'est plus proposé (retiré à la demande de Jérôme le 30/11/2026) : une ancienne décision de ce type reste visible avec « toutes ».
 /** 131 (« en hausse » sans seuil) puis 132 : le prix et la date du dernier jour d'achat dont le prix DIFFÈRE du dernier prix (prix d'avant le dernier changement de prix), pour dire d'où vient la hausse ; v_hausses_avant lit v_hausses_passage. Sans la vue (131 pas installée) : pas de prixAvant. */
-export const VUE_HAUSSES_AVANT = 'v_hausses_passage'; // 132 : la source unique du prix d'avant (mêmes colonnes que v_hausses_avant + date_passage)
+export const VUE_HAUSSES_PASSAGE = 'v_hausses_passage'; // 132 : la source unique du prix d'avant (mêmes colonnes que v_hausses_avant + date_passage)
 export const COLONNES_HAUSSES_AVANT = Object.freeze(['article_fournisseur_id', 'date_avant', 'prix_avant']);
 export const FILTRES_HAUSSES = Object.freeze(['a_traiter', 'sans_decision', 'acceptee', 'a_negocier', 'toutes']);
 export const MESSAGE_HAUSSES_ABSENTES = 'Les décisions sur les hausses ne sont pas encore installées dans la base de cette maison.';
@@ -1723,9 +1723,9 @@ export function creerAssistantAchats({
       }
       // 131 : le prix d'AVANT le dernier jour, lu EN DERNIER (une panne arrête la transaction : rien ne se lit après) et dans un try : sans lui, la réponse d'avant (pas de prixAvant).
       let avants = new Map();
-      if (ids.length > 0 && lire.aColonne(VUE_HAUSSES_AVANT, 'prix_avant')) {
+      if (ids.length > 0 && lire.aColonne(VUE_HAUSSES_PASSAGE, 'prix_avant')) {
         try {
-          avants = new Map((await lire(VUE_HAUSSES_AVANT, { colonnes: [...COLONNES_HAUSSES_AVANT], filtres: [['article_fournisseur_id', `in.(${ids.join(',')})`]], tri: ['article_fournisseur_id'] })).lignes
+          avants = new Map((await lire(VUE_HAUSSES_PASSAGE, { colonnes: [...COLONNES_HAUSSES_AVANT], filtres: [['article_fournisseur_id', `in.(${ids.join(',')})`]], tri: ['article_fournisseur_id'] })).lignes
             .map((c) => [c.article_fournisseur_id, c]));
         } catch (err) {
           if (err instanceof ErreurAchats) throw err;

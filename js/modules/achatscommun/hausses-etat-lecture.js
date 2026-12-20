@@ -16,13 +16,15 @@ export const COLONNES_HAUSSES = ['article_fournisseur_id', 'nb_dates', 'date_pre
 // Ce prix d'avant, sa date et la date du passage vivent dans une vue à part, v_hausses_passage (une colonne de plus dans v_hausses_etat casserait le rejeu des migrations d'avant) ; ils servent à la
 // phrase « Le prix est passé de … à … », à la vérification de la carte, à « Hausse sur un an » et aux lignes « ancien -> nouveau » des Négociations : UNE seule définition pour tous les écrans.
 // Lecture DE SECOURS : vue absente (132 pas installée) ou panne = pas de prix d'avant (null), jamais une erreur.
+/** Ancienne vue du prix d'avant (131), gardée ouverte à la porte une version de plus pour les écrans déjà chargés ; plus lue par cet écran (relecture C3). */
+export const VUE_HAUSSES_AVANT_ANCIENNE = 'v_hausses_avant';
 export const VUE_HAUSSES_PASSAGE = 'v_hausses_passage';
 export const COLONNES_AVANT = ['article_fournisseur_id', 'date_avant', 'prix_avant', 'date_passage'];
 
 /** 132 : le prix d'avant le dernier changement de prix, sa date et la date du passage (le premier achat au prix d'aujourd'hui), par article (Map identifiant -> { prix_avant, date_avant, date_passage }), ou null (vue absente, lecture tronquée, panne). `lire(vue, options)` : la lecture de la base ; `ids` : seulement ces articles (tous si absent). Seule la reconnexion remonte. */
 export async function lireAvant(lire, ids = null) {
   try {
-    const r = await lire(VUE_HAUSSES_PASSAGE, { colonnes: [...COLONNES_AVANT], ...(ids ? { filtres: [['article_fournisseur_id', 'in', ids]] } : {}), tri: ['article_fournisseur_id'] });
+    const r = await lire(VUE_HAUSSES_PASSAGE, { colonnes: [...COLONNES_AVANT], ...(ids && ids.length <= 100 ? { filtres: [['article_fournisseur_id', 'in', ids]] } : {}), tri: ['article_fournisseur_id'] });
     if (!r || r.tronque) return null;
     return new Map((r.lignes ?? []).map((x) => [String(x.article_fournisseur_id), { prix_avant: nombre(x.prix_avant), date_avant: texte(x.date_avant), date_passage: texte(x.date_passage) }]));
   } catch (e) {

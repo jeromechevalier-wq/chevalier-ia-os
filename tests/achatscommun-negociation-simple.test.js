@@ -110,3 +110,10 @@ test('132 Négociations : « ancien -> nouveau » part du PRIX D\u2019AVANT (v_h
   assert.equal(nde('Persiste').ancien, 10); assert.equal(nde('Persiste').nouveau, 12);
   assert.equal(nde('Zigzag').ancien, 10); assert.equal(nde('Pareil').ancien, null);
 });
+
+test('132 (relecture C2) : prix d’avant illisible (panne ou vue absente) : raison « pas lu », jamais « pas de prix d’avant »', async () => {
+  const { montantArticle, RAISONS_MONTANT } = await import('../js/modules/achatscommun/hausse-an.js');
+  const details = { avantsLus: false, prix: new Map([['a1', { prix_dernier: 12, prix_avant: null }]]), negos: [], quantites: new Map([['a1', 10]]), moisCouverts: 12 };
+  assert.deepEqual(montantArticle('a_decider', 'a1', details), { raison: RAISONS_MONTANT.nonLu });
+  assert.deepEqual(montantArticle('a_decider', 'a1', { ...details, avantsLus: true }), { raison: RAISONS_MONTANT.avant });
+});

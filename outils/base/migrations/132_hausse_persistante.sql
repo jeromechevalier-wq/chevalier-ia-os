@@ -43,16 +43,16 @@ with l as materialized (
    group by l.article_fournisseur_id, l.date_prix
 ), jours as (
   -- 132 : par fonction de fenêtre (une seule passe triée) : le jour d'achat SUIVANT et le prix du DERNIER jour de l'article, sur chaque ligne.
-  select j.*, lead(j.date_prix) over w as date_suivant, last_value(j.prix_jour) over wt as prix_dernier
+  select j.*, lead(j.date_prix) over w as date_suivant, last_value(j.prix_jour) over wt as prix_dernier, last_value(j.quantite_jour) over wt as quantite_dernier
     from jours0 j window w as (partition by j.article_fournisseur_id order by j.date_prix),
                         wt as (partition by j.article_fournisseur_id order by j.date_prix rows between unbounded preceding and unbounded following)
 ), bornes as materialized (
   select j.article_fournisseur_id, count(*)::integer as nb_dates from jours j group by j.article_fournisseur_id
 ), avant as materialized (
-  -- Le DERNIER jour dont le prix diffère du dernier prix (au même arrondi que les décisions) : c'est le prix d'avant le dernier changement ; le jour suivant est le jour du changement.
+  -- Le DERNIER jour dont le prix diffère du dernier prix (au sens de la tolérance d'un centime : écart × la plus petite des deux quantités >= 0,01 €, écrit pareil dans v_hausses_etat) : c'est le prix d'avant le dernier changement ; le jour suivant est le jour du changement.
   select distinct on (j.article_fournisseur_id) j.article_fournisseur_id, j.date_prix as date_avant, j.prix_jour as prix_avant, j.date_suivant as date_passage
     from jours j
-   where round(j.prix_jour, 6) <> round(j.prix_dernier, 6)
+   where round(abs(j.prix_jour - j.prix_dernier) * least(j.quantite_jour, j.quantite_dernier), 6) >= 0.01
    order by j.article_fournisseur_id, j.date_prix desc
 )
 select b.article_fournisseur_id, b.nb_dates, a.date_avant, a.prix_avant, a.date_passage
@@ -85,7 +85,7 @@ with l as materialized (
    group by l.article_fournisseur_id, l.date_prix
 ), jours as (
   -- 132 : le prix du DERNIER jour de l'article sur chaque ligne (fonction de fenêtre : une seule passe triée).
-  select j.*, last_value(j.prix_jour) over wt as prix_dernier_jour
+  select j.*, last_value(j.prix_jour) over wt as prix_dernier, last_value(j.quantite_jour) over wt as quantite_dernier
     from jours0 j window wt as (partition by j.article_fournisseur_id order by j.date_prix rows between unbounded preceding and unbounded following)
 ), bornes as materialized (
   -- 132 (VITESSE) : le premier et le dernier jour avec leur prix, et la quantité du dernier jour, en UNE passe par article (agrégats triés). Avant : jours relu deux fois par article (jointures j1 et j2 sur une CTE
@@ -98,7 +98,7 @@ with l as materialized (
   -- 132 : le DERNIER jour dont le prix diffère du dernier prix (même arrondi que les décisions) : le prix d'avant le dernier changement de prix (même règle que v_hausses_passage).
   select distinct on (j.article_fournisseur_id) j.article_fournisseur_id, j.prix_jour as prix_avant
     from jours j
-   where round(j.prix_jour, 6) <> round(j.prix_dernier_jour, 6)
+   where round(abs(j.prix_jour - j.prix_dernier) * least(j.quantite_jour, j.quantite_dernier), 6) >= 0.01
    order by j.article_fournisseur_id, j.date_prix desc
 ), rapprochement as (
   -- Le rapprochement EN COURS (v_td_prix_lignes le joint à chaque ligne) : celui de la ligne la plus récente.

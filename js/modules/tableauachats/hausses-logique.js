@@ -133,7 +133,7 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
     ? { decision: hausse.decision, libelle: LIBELLES_DECISION[hausse.decision], classe: CLASSES_PASTILLE[hausse.decision], qui: parQui(hausse.decide_par, moi), quand: jjmm(hausse.decide_le) }
     : null;
   // La carte et la base doivent voir les MÊMES deux bouts (premier et dernier prix) : sinon la carte pourrait montrer une baisse sous des boutons de hausse.
-  // 131 : la règle « en hausse » compare au prix d'AVANT le dernier jour : la carte doit voir aussi ce prix-là (tolérant quand la base n'en donne pas : vue v_hausses_avant absente).
+  // 131 : la règle « en hausse » compare au prix d'AVANT le dernier changement de prix : la carte doit voir aussi ce prix-là (tolérant quand la base n'en donne pas : vue v_hausses_passage absente).
   const memeAvant = () => hausse.date_avant === null || hausse.date_avant === undefined || (carte.date_avant === hausse.date_avant && memePrix(carte.prix_avant, hausse.prix_avant)
     && (hausse.date_passage === null || hausse.date_passage === undefined || carte.date_passage === hausse.date_passage));
   const memeCarte = () => !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)

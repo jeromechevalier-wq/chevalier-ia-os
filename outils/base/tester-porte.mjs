@@ -1185,8 +1185,10 @@ try {
     const e = await appel('GET', '/rest/v1/v_hausses_etat?select=article_fournisseur_id,en_hausse,a_traiter,decision,prix_dernier,date_dernier&order=article_fournisseur_id', NAV('lea'));
     assert.equal(e.statut, 200, JSON.stringify(e.json));
     assert.ok(Array.isArray(e.json));
-    // 132 : v_hausses_avant (131) n'est plus ouverte à la porte (plus aucun écran ne la lit) ; seule v_hausses_passage l'est.
-    assert.notEqual((await appel('GET', '/rest/v1/v_hausses_avant?select=article_fournisseur_id&order=article_fournisseur_id', NAV('lea'))).statut, 200);
+    // 132 : v_hausses_avant (131) reste lisible par la porte une version de plus (anciens écrans) ; v_hausses_passage est la source.
+    const av = await appel('GET', '/rest/v1/v_hausses_avant?select=article_fournisseur_id,nb_dates,date_avant,prix_avant&order=article_fournisseur_id', NAV('lea'));
+    assert.equal(av.statut, 200, JSON.stringify(av.json));
+    assert.ok(Array.isArray(av.json));
     // 132 : la source du prix d'avant (v_hausses_passage : + date_passage) se lit aussi par la porte.
     const pa = await appel('GET', '/rest/v1/v_hausses_passage?select=article_fournisseur_id,nb_dates,date_avant,prix_avant,date_passage&order=article_fournisseur_id', NAV('lea'));
     assert.equal(pa.statut, 200, JSON.stringify(pa.json));

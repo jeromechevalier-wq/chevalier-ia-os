@@ -181,6 +181,22 @@ begin
   perform pg_temp.achat(e, 'A', 'ACH-ARR-2', v_j - 20, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'ARRONDI', 'designation', 'Article ARRONDI', 'quantite', 3, 'unite', 'palette',
                         'prix_unitaire_ht', 1.43, 'montant_ht', 4.29, 'taux_tva', 20)));
   perform pg_temp.art(e, 'A', 'ARRONDI');
+  -- ARRONDI-3 : 1,00 (10 u) puis 7 u = 10,00 € (1,4286) puis 3 u = 4,29 € (1,43) : le 2e jour ne DIFFÈRE PAS du dernier (bruit d'arrondi) : le prix d'avant reste 1,00, le passage est le 2e jour, en hausse.
+  perform pg_temp.achat(e, 'A', 'ACH-ARR3-1', v_j - 300, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'ARRONDI-3', 'designation', 'Article ARRONDI-3', 'quantite', 10, 'unite', 'palette',
+                        'prix_unitaire_ht', 1.00, 'montant_ht', 10.00, 'taux_tva', 20)));
+  perform pg_temp.achat(e, 'A', 'ACH-ARR3-2', v_j - 100, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'ARRONDI-3', 'designation', 'Article ARRONDI-3', 'quantite', 7, 'unite', 'palette',
+                        'prix_unitaire_ht', 1.4286, 'montant_ht', 10.00, 'taux_tva', 20)));
+  perform pg_temp.achat(e, 'A', 'ACH-ARR3-3', v_j - 20, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'ARRONDI-3', 'designation', 'Article ARRONDI-3', 'quantite', 3, 'unite', 'palette',
+                        'prix_unitaire_ht', 1.43, 'montant_ht', 4.29, 'taux_tva', 20)));
+  perform pg_temp.art(e, 'A', 'ARRONDI-3');
+  -- ARRONDI-INV : le sens inverse : 1,00 puis 1,43 (3 u = 4,29 €) puis 1,428571 (7 u = 10,00 €) : le 2e jour ne diffère pas du dernier : avant 1,00, passage au 2e jour, reste en hausse.
+  perform pg_temp.achat(e, 'A', 'ACH-ARRI-1', v_j - 300, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'ARRONDI-INV', 'designation', 'Article ARRONDI-INV', 'quantite', 10, 'unite', 'palette',
+                        'prix_unitaire_ht', 1.00, 'montant_ht', 10.00, 'taux_tva', 20)));
+  perform pg_temp.achat(e, 'A', 'ACH-ARRI-2', v_j - 100, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'ARRONDI-INV', 'designation', 'Article ARRONDI-INV', 'quantite', 3, 'unite', 'palette',
+                        'prix_unitaire_ht', 1.43, 'montant_ht', 4.29, 'taux_tva', 20)));
+  perform pg_temp.achat(e, 'A', 'ACH-ARRI-3', v_j - 20, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'ARRONDI-INV', 'designation', 'Article ARRONDI-INV', 'quantite', 7, 'unite', 'palette',
+                        'prix_unitaire_ht', 1.428571, 'montant_ht', 10.00, 'taux_tva', 20)));
+  perform pg_temp.art(e, 'A', 'ARRONDI-INV');
   -- GROS-MONTANT : +0,03 % sur 1 000 u (30 € de plus au total) : une vraie hausse, même petite : reste signalée.
   perform pg_temp.achat(e, 'A', 'ACH-GROS-1', v_j - 100, jsonb_build_array(jsonb_build_object('reference_fournisseur', 'GROS-MONTANT', 'designation', 'Article GROS', 'quantite', 1000, 'unite', 'palette',
                         'prix_unitaire_ht', 100, 'montant_ht', 100000, 'taux_tva', 20)));
@@ -244,17 +260,22 @@ begin
    where e.nb_dates is distinct from v.nb_dates
       or (e.en_hausse and not coalesce(e.nb_dates >= 2 and v.prix_avant > 0 and round(e.prix_dernier, 6) > round(v.prix_avant, 6), false));
   perform pg_temp.egal(v_n, 0, 'Z-2 : un article en hausse a 2 dates et un dernier prix au-dessus du prix d''avant lu dans v_hausses_passage, pour tous les articles');
-  -- Les seuls articles au-dessus du prix d'avant mais PAS en hausse sont ceux de la tolérance d'arrondi (écart × quantité < 0,01 €) : ici ARRONDI, et lui seul.
+  -- 132 (relecture B1) : la tolérance d'arrondi s'applique AUSSI au choix du prix d'avant : plus aucun article n'est au-dessus de son prix d'avant sans être en hausse.
   perform pg_temp.egal((select array_agg(e.article_fournisseur_id) from public.v_hausses_etat e join public.v_hausses_passage v using (article_fournisseur_id)
-                         where not e.en_hausse and v.prix_avant > 0 and round(e.prix_dernier, 6) > round(v.prix_avant, 6)), array[pg_temp.id('espace-a/ARRONDI')], 'Z-2 : seul ARRONDI est au-dessus du prix d''avant sans être en hausse');
+                         where not e.en_hausse and v.prix_avant > 0 and round(e.prix_dernier, 6) > round(v.prix_avant, 6)), null::uuid[], 'Z-2 : aucun article au-dessus de son prix d''avant sans être en hausse (ARRONDI n''a plus de prix d''avant : le bruit d''arrondi ne compte pas comme un changement de prix)');
   perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/ARRONDI')), false, 'Z-1 ARRONDI : 7 u = 10,00 € puis 3 u = 4,29 € : bruit d''arrondi, pas une hausse');
+  -- B1 : le bruit d'arrondi ne fait pas disparaître la hausse (dans les deux sens), ni dans v_hausses_etat ni dans v_hausses_passage.
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/ARRONDI-3')), true, 'B1 ARRONDI-3 : 1,00 puis 1,4286 puis 1,43 : en hausse');
+  perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/ARRONDI-INV')), true, 'B1 ARRONDI-INV : 1,00 puis 1,43 puis 1,428571 : reste en hausse');
+  perform pg_temp.egal((select v.prix_avant = 1 and v.date_avant = v_j - 300 and v.date_passage = v_j - 100 from public.v_hausses_passage v where v.article_fournisseur_id = pg_temp.id('espace-a/ARRONDI-3')), true, 'B1 ARRONDI-3 : avant 1,00 (il y a 300 jours), passage au 2e jour');
+  perform pg_temp.egal((select v.prix_avant = 1 and v.date_avant = v_j - 300 and v.date_passage = v_j - 100 from public.v_hausses_passage v where v.article_fournisseur_id = pg_temp.id('espace-a/ARRONDI-INV')), true, 'B1 ARRONDI-INV : avant 1,00, passage au 2e jour');
   perform pg_temp.egal((select e.en_hausse from public.v_hausses_etat e where e.article_fournisseur_id = pg_temp.id('espace-a/GROS-MONTANT')), true, 'Z-1 GROS-MONTANT : +0,03 % sur 1 000 u : reste une hausse');
   perform pg_temp.egal((select count(*)::int from public.v_hausses_etat), (select count(*)::int from public.v_hausses_passage), 'Z-2 : une ligne par article dans les deux vues');
   perform pg_temp.egal((select count(*)::int from public.v_hausses_avant), (select count(*)::int from public.v_hausses_passage), 'Z-2 : une ligne par article dans v_hausses_avant aussi');
   -- Aucun article en hausse n'est « à traiter » sans l'être ; a_traiter implique en_hausse ; sans décision, tout article en hausse est à traiter.
   perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.a_traiter and not e.en_hausse), 0, 'Z-2 : a_traiter implique en_hausse');
   perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.en_hausse and e.decision_id is null and not e.a_traiter), 0, 'Z-2 : un article en hausse sans décision est à traiter');
-  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.en_hausse), 12, 'Z-2 : 12 articles en hausse (CENTIME, PETITE, HAUSSE, ZIGZAG-HAUT, PREMIER-BAS, VIEUX-3, PERSISTE, PERSISTE-4, RETOUR, MEME-JOUR, GROS-MONTANT, RACHAT)');
+  perform pg_temp.egal((select count(*)::int from public.v_hausses_etat e where e.en_hausse), 14, 'Z-2 : 14 articles en hausse (ARRONDI-3, ARRONDI-INV, CENTIME, PETITE, HAUSSE, ZIGZAG-HAUT, PREMIER-BAS, VIEUX-3, PERSISTE, PERSISTE-4, RETOUR, MEME-JOUR, GROS-MONTANT, RACHAT)');
 end $$;
 reset role;
 

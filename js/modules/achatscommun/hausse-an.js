@@ -5,7 +5,7 @@ import { h, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { formater } from './formats-prix.js';
 import { negociationDe } from './negociations-lignes.js';
 import { periodeAchats } from './periode.js';
-import { lireTout, lireParLots, STATUTS_EN_COURS } from './statuts-fournisseurs.js';
+import { lireTout, lireParLots, TAILLE_LOT, STATUTS_EN_COURS } from './statuts-fournisseurs.js';
 import { VUE_NEGOCIATIONS, vueAbsente } from './negociations-donnees.js';
 import { VUE_HAUSSES, VUE_HAUSSES_PASSAGE } from './hausses-etat-lecture.js';
 import { sansContactsAnnules } from './negociations.js';
@@ -64,7 +64,7 @@ export function quantiteAn(id, nego, details) {
 
 /** { montant } (jamais négatif) ou { raison } pour un article d'une colonne. `details` : le résultat de lireDetailsKanban. */
 export function montantArticle(statut, id, details) {
-  if (!details) return { raison: RAISONS_MONTANT.nonLu };
+  if (!details || details.avantsLus === false) return { raison: RAISONS_MONTANT.nonLu };
   const prix = details.prix.get(id);
   const nego = statut === 'a_decider' ? null : negociationDArticle(details.negos, id);
   let apres = nombre(prix?.prix_dernier);
@@ -102,16 +102,20 @@ export async function lireDetailsHausse(ids, client = null, negociationsLues = n
       secours(lireParLots(c, 'v_hausses_cartes', 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'quantite_periode'], tri: ['article_fournisseur_id'] }), null),
       // Le plus ancien achat de l'espace (une seule ligne), pour les mois couverts.
       secours(c.lire('v_td_prix_lignes', { colonnes: ['date_prix'], tri: ['date_prix'], tailleLot: 1, pagesMax: 1 }).then((r) => r.lignes ?? []), null),
-      // 132 : le prix d'avant le dernier changement de prix (v_hausses_passage) : la MÊME définition que la zone de décision de « Prix et hausses » ; vue absente ou panne : pas de prix d'avant (« – ⓘ »).
-      secours(lireParLots(c, VUE_HAUSSES_PASSAGE, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'date_avant', 'prix_avant', 'date_passage'], tri: ['article_fournisseur_id'] }), []),
+      // 132 : le prix d'avant le dernier changement de prix (v_hausses_passage) : la MÊME définition que la zone de décision de « Prix et hausses » ; vue absente ou panne : montant « pas lu » (« – ⓘ », raison nonLu), jamais un faux « pas de prix d'avant ».
+      // Plus d'un lot : UNE seule lecture sans filtre (la vue a une ligne par article) au lieu d'une lecture par lot de 100 en parallèle (relecture C4).
+      secours(ids.length > TAILLE_LOT
+        ? lireTout(c, VUE_HAUSSES_PASSAGE, { colonnes: ['article_fournisseur_id', 'date_avant', 'prix_avant', 'date_passage'], tri: ['article_fournisseur_id'] })
+        : lireParLots(c, VUE_HAUSSES_PASSAGE, 'article_fournisseur_id', ids, { colonnes: ['article_fournisseur_id', 'date_avant', 'prix_avant', 'date_passage'], tri: ['article_fournisseur_id'] }), null),
     ]);
-    const avantDe = new Map(avants.map((x) => [String(x.article_fournisseur_id), x]));
+    const avantDe = new Map((avants ?? []).map((x) => [String(x.article_fournisseur_id), x]));
     const contacts = new Map();
     const noter = (id, le) => { if (le && !(contacts.get(String(id)) > le)) contacts.set(String(id), le); };
     for (const d of discussions) noter(d.decision_id, d.contacte_le);
     // 079 : un contact annulé n'est jamais la date « contacté le » d'une carte (calculé sans colonne nouvelle : une base sans 079 n'a aucune annulation).
     for (const e of sansContactsAnnules(journal ?? [])) if (e.type === 'contact') noter(e.decision_id, e.ecrit_le);
     return {
+      avantsLus: avants !== null,
       prix: new Map(prix.map((x) => [String(x.article_fournisseur_id), { ...x, ...(avantDe.get(String(x.article_fournisseur_id)) ?? { prix_avant: null, date_avant: null, date_passage: null }) }])),
       negos,
       contacts: journal ? contacts : null,
