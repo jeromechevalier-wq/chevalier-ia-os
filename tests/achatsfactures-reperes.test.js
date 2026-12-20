@@ -19,6 +19,7 @@ import { relireFacture } from '../functions/src/base/relecture-facture.js';
 import { relireAFond } from '../functions/src/base/relecture-fond.js';
 import { creerServiceLecture } from '../functions/src/base/lecture-courrier.js';
 import { pdfDeRangees, ligne, texte, hautFraction } from './_factures-reperage-pdf.js';
+import { repererFactureAvant } from './_reperes-main-ref.js';
 
 const FACTURE = '22222222-2222-4222-8222-222222222222';
 const ADMIN = 'administrateur@exemple.test';
@@ -92,9 +93,16 @@ describe('12c.2 les lignes, le BL et le chantier retrouvés sur un vrai PDF', ()
 });
 
 describe('12c.3 un seul cadre, jamais deviné', () => {
-  test('une référence écrite deux fois avec le même montant : aucun cadre pour cette ligne, les autres gardent le leur', async () => {
-    const liste = repererFacture({ pages: await pagesDe(factureA({ doublon: true })), lignes: LIGNES_A, bons: BONS_A, extraction: EXTRACTION_A });
-    assert.deepEqual(parNature(liste, 'ligne').map((r) => r.position), [2, 3]);
+  test('une référence écrite deux fois avec le même montant : aucun cadre pour cette ligne (rien ne départage)', async () => {
+    const liste = repererFacture({ pages: await pagesDe(factureA({ doublon: true })), lignes: [LIGNES_A[0]] });
+    assert.deepEqual(parNature(liste, 'ligne'), []);
+  });
+  test('la même référence écrite deux fois (rangées identiques), la ligne étant la première de la facture : l\'ordre des lignes la place sur la première rangée (correctif O, facture prouvée seule dans le PDF)', async () => {
+    const pages = [[rangee(0.05, 'Facture n° 1002 du 05/11/2032'), rangee(0.2, 'REF-A1', 'Tube cuivre 16 mm', '10', '600,00'), rangee(0.3, 'REF-A2', 'Raccord laiton', '4', '300,00'), rangee(0.4, 'REF-B1', 'Vis inox', '2', '150,00'), rangee(0.5, 'REF-A1', 'Tube cuivre 16 mm', '10', '600,00')]];
+    const liste = repererFacture({ pages, lignes: LIGNES_A, numero: '1002' });
+    assert.deepEqual(parNature(liste, 'ligne').map((r) => r.position).sort(), [1, 2, 3]);
+    assert.ok(proche(parNature(liste, 'ligne').find((r) => r.position === 1).y, 0.2, 0.01), 'sur la rangée du haut, pas celle du bas');
+    assert.deepEqual(parNature(repererFacture({ pages, lignes: LIGNES_A }), 'ligne').map((r) => r.position).sort(), [2, 3], 'sans numéro de facture, O est coupé');
   });
   test('un numéro de BL écrit deux fois dans le PDF : aucun repère de BL ni de chantier pour ce bon', () => {
     const pages = [[rangee(0.1, 'BL n° 100201 du 05/11/2032'), rangee(0.2, 'REF-1', '600,00'), rangee(0.3, 'BL n° 100201 du 05/11/2032')]];
@@ -137,9 +145,13 @@ describe('12c.19 un faux cadre est pire que pas de cadre', () => {
       const y = (pos) => r.find((x) => x.position === pos).y;
       assert.ok(y(1) < y(2));
     });
-    test('même référence et même montant sur deux lignes : aucun repère', () => {
+    test('même référence et même montant sur UNE ligne seule pour deux rangées : aucun repère', () => {
       const pages = [[rangee(0.2, '1', R, '115,80'), rangee(0.4, '2', R, '115,80')]];
-      assert.equal(repererFacture({ pages, lignes: [L(1, 115.8), L(2, 115.8)] }).length, 0);
+      assert.equal(repererFacture({ pages, lignes: [L(1, 115.8)] }).length, 0);
+    });
+    test('même référence et même montant sur deux lignes et deux rangées de numéros différents : pas de jumelles, aucun repère', () => {
+      const pages = [[rangee(0.05, 'Facture n° 1002 du 05/11/2032'), rangee(0.2, '1', R, '115,80'), rangee(0.4, '2', R, '115,80')]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 115.8), L(2, 115.8)], numero: '1002' }).length, 0);
     });
     test('première cellule non entière (« AB12 ») : aucun repère', () => {
       assert.equal(repererFacture({ pages: [[rg('AB12', R, '390,40')]], lignes: [L(1, 390.4)] }).length, 0);
@@ -287,8 +299,12 @@ describe('12c.19 un faux cadre est pire que pas de cadre', () => {
     assert.equal(avec(rangee(0.2, 'Total à reporter', '600,00')).length, 1);
     assert.equal(un([rangee(0.2, 'BL n° 100201 du 05/11/2032')], { ...ligneRef(1, null, 100), designation: 'BL n° 100201 du 05/11/2032' }).length, 0, 'un en-tête de bon n\'est pas une ligne');
   });
-  test('un montant de 0,00 : aucun repère ; un texte tourné (sans cadre) : aucun repère', () => {
-    assert.equal(un([rangee(0.2, 'REF-1', '0,00')], ligneRef(1, 'REF-1', 0)).length, 0);
+  test('un montant de 0,00 : repère seulement si la référence n\'est que sur UNE rangée qui porte « 0,00 » (validé le 20/12) ; sans référence : aucun ; un texte tourné (sans cadre) : aucun repère', () => {
+    assert.equal(un([rangee(0.2, 'REF-1', '0,00')], ligneRef(1, 'REF-1', 0)).length, 1);
+    assert.equal(un([rangee(0.2, 'REF-1', '5,00')], ligneRef(1, 'REF-1', 0)).length, 0, 'la rangée ne porte pas 0,00');
+    assert.equal(un([rangee(0.2, 'REF-1', '0,00'), rangee(0.4, 'REF-1', '0,00')], ligneRef(1, 'REF-1', 0)).length, 0, 'référence sur deux rangées');
+    assert.equal(un([rangee(0.2, 'REF-1', '0,00'), rangee(0.4, 'REF-1', '12,00')], ligneRef(1, 'REF-1', 0)).length, 0, 'référence sur deux rangées, même si une seule porte 0,00');
+    assert.equal(un([rangee(0.2, 'Frais divers', '0,00')], { ...ligneRef(1, null, 0), designation: 'Frais divers' }).length, 0, 'sans référence : aucun');
     assert.equal(un([[morceau('REF-1', 0.2, 0.1, { sansCadre: true }), morceau('600,00', 0.2, 0.3)]], ligneRef(1, 'REF-1', 600)).length, 0);
   });
   test('un cadre qui déborde de la page est ramené dans la page', () => {
@@ -739,5 +755,526 @@ describe('Relecture Fable du 19/12/2026 : I1, I2, I4', () => {
     const l = { position: 1, reference_fournisseur: '1', designation: 'Tube cuivre 16', quantite: 1, montant_ht: 600 };
     assert.equal(repererFacture({ pages: [[rangee(0.2, '1', '600,00')]], lignes: [l] }).length, 0);
     assert.equal(repererFacture({ pages: [[rangee(0.2, '1', 'Tube cuivre 16', '600,00')]], lignes: [l] }).length, 1, 'la désignation ET le montant suffisent');
+  });
+});
+
+describe('12c.19 correctifs S (signe), F (mots de la désignation) et O (ordre des lignes)', () => {
+  const L = (position, ref, montant, designation = 'Désignation inventée') => ({ position, reference_fournisseur: ref, designation, quantite: 1, montant_ht: montant });
+  const yDe = (liste, pos) => liste.find((r) => r.position === pos)?.y;
+  describe('S : le signe du montant départage', () => {
+    test('deux rangées identiques à +40,32 et −40,32 : la ligne à −40,32 prend la rangée négative', () => {
+      const pages = [[rangee(0.2, 'REF-9', 'Remise commerciale', '40,32'), rangee(0.4, 'REF-9', 'Remise commerciale', '-40,32')]];
+      const r = repererFacture({ pages, lignes: [L(1, 'REF-9', -40.32)] });
+      assert.equal(r.length, 1);
+      assert.ok(proche(r[0].y, 0.4, 0.01), `rangée négative (y=${r[0].y})`);
+    });
+    test('la ligne à +40,32 prend la rangée positive', () => {
+      const pages = [[rangee(0.2, 'REF-9', 'Remise commerciale', '40,32'), rangee(0.4, 'REF-9', 'Remise commerciale', '-40,32')]];
+      const r = repererFacture({ pages, lignes: [L(1, 'REF-9', 40.32)] });
+      assert.equal(r.length, 1);
+      assert.ok(proche(r[0].y, 0.2, 0.01));
+    });
+    test('lignes « ECO » à 0,01 € dont le total diffère (dernière colonne) : chacune sur la rangée dont le total est son montant', () => {
+      const pages = [[rangee(0.2, 'ECO-1', 'ECO CONTRIBUTION', '0,01', '0,05'), rangee(0.4, 'ECO-1', 'ECO CONTRIBUTION', '0,01', '0,02')]];
+      const r = repererFacture({ pages, lignes: [L(1, 'ECO-1', 0.05)] });
+      assert.equal(r.length, 1);
+      assert.ok(proche(r[0].y, 0.2, 0.01));
+    });
+    test('aucune rangée n\'a le bon signe : le cas reste ambigu, aucun repère', () => {
+      const pages = [[rangee(0.2, 'REF-9', 'Remise', '40,32'), rangee(0.4, 'REF-9', 'Remise', '40,32')]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 'REF-9', -40.32)] }).length, 0);
+    });
+    test('deux rangées au même signe : S ne départage pas, aucun repère', () => {
+      const pages = [[rangee(0.2, 'REF-9', 'Remise', '-40,32'), rangee(0.4, 'REF-9', 'Remise', '-40,32')]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 'REF-9', -40.32)] }).length, 0);
+    });
+  });
+  describe('F : les mots de la désignation, seulement sans rangée trouvée par la référence', () => {
+    const pagesF = (...rgs) => [rgs];
+    test('« Frais de gestion » retrouvée sur « Frais Gestion » (sans référence)', () => {
+      const r = repererFacture({ pages: pagesF(rangee(0.2, 'Frais Gestion', '25,00'), rangee(0.4, 'Autre chose', '25,00')), lignes: [L(1, null, 25, 'Frais de gestion')] });
+      assert.equal(r.length, 1);
+      assert.ok(proche(r[0].y, 0.2, 0.01));
+    });
+    test('référence qui ne donne aucune rangée : les mots prennent le relais', () => {
+      const r = repererFacture({ pages: pagesF(rangee(0.2, 'Frais Gestion', '25,00')), lignes: [L(1, 'INCONNUE-7', 25, 'Frais de gestion')] });
+      assert.equal(r.length, 1);
+    });
+    test('référence qui donne une rangée : les mots ne servent pas (la référence décide)', () => {
+      const r = repererFacture({ pages: pagesF(rangee(0.2, 'REF-5', 'Divers', '25,00'), rangee(0.4, 'Frais Gestion', '25,00')), lignes: [L(1, 'REF-5', 25, 'Frais de gestion')] });
+      assert.equal(r.length, 1);
+      assert.ok(proche(r[0].y, 0.2, 0.01));
+    });
+    test('deux rangées possibles : aucun repère', () => {
+      const r = repererFacture({ pages: pagesF(rangee(0.2, 'Frais Gestion', '25,00'), rangee(0.4, 'Gestion des frais', '25,00')), lignes: [L(1, null, 25, 'Frais de gestion')] });
+      assert.equal(r.length, 0);
+    });
+    test('un seul mot en commun : aucun repère', () => {
+      const r = repererFacture({ pages: pagesF(rangee(0.2, 'Frais divers', '25,00')), lignes: [L(1, null, 25, 'Frais de gestion')] });
+      assert.equal(r.length, 0);
+    });
+    test('mots présents mais montant différent : aucun repère ; un seul mot significatif (les autres sont des mots vides) : aucun repère', () => {
+      assert.equal(repererFacture({ pages: pagesF(rangee(0.2, 'Frais Gestion', '26,00')), lignes: [L(1, null, 25, 'Frais de gestion')] }).length, 0);
+      assert.equal(repererFacture({ pages: pagesF(rangee(0.2, 'Gestion', '25,00')), lignes: [L(1, null, 25, 'La gestion du')] }).length, 0);
+    });
+  });
+  describe('O : l\'ordre des lignes départage les rangées identiques', () => {
+    const bloc = (y) => [rangee(y, 'REF-1', 'Article inventé', '10,00')];
+    const T = rangee(0.01, 'Facture n° 1002 du 05/11/2032');   // O exige un document prouvé seul : la facture porte son numéro
+    test('deux lignes identiques, deux rangées identiques (deux blocs) : posées dans l\'ordre', () => {
+      const r = repererFacture({ pages: [[T, ...bloc(0.2), ...bloc(0.6)]], lignes: [L(1, 'REF-1', 10), L(2, 'REF-1', 10)], numero: '1002' });
+      assert.equal(r.length, 2);
+      assert.ok(yDe(r, 1) < yDe(r, 2));
+    });
+    test('deux lignes identiques et UNE seule rangée : rien (plus de lignes que de rangées)', () => {
+      assert.equal(repererFacture({ pages: [[T, ...bloc(0.2)]], lignes: [L(1, 'REF-1', 10), L(2, 'REF-1', 10)], numero: '1002' }).length, 0);
+    });
+    test('trois lignes, deux rangées possibles : rien pour ces lignes', () => {
+      assert.equal(repererFacture({ pages: [[T, ...bloc(0.2), ...bloc(0.6)]], lignes: [L(1, 'REF-1', 10), L(2, 'REF-1', 10), L(3, 'REF-1', 10)], numero: '1002' }).length, 0);
+    });
+    test('ordre inversé incompatible : la ligne 2 est trouvée plus haut que la ligne 1 : rien', () => {
+      // ligne 1 : deux rangées possibles (0.3 et 0.6) ; ligne 2 : une seule, tout en haut (0.1) -> aucune solution croissante
+      const pages = [[rangee(0.1, 'REF-2', 'Autre', '5,00'), rangee(0.3, 'REF-1', 'Article inventé', '10,00'), rangee(0.6, 'REF-1', 'Article inventé', '10,00')]];
+      const r = repererFacture({ pages, lignes: [L(1, 'REF-1', 10), L(2, 'REF-2', 5)] });
+      assert.deepEqual(r.map((x) => x.position), [2], 'la ligne 2 garde son cadre unique, la ligne 1 (ambiguë) n\'en reçoit pas');
+    });
+    test('solutions multiples non uniques : rien', () => {
+      // lignes 1 et 2 identiques, trois rangées identiques : (1,2), (1,3), (2,3) -> aucune ligne n\'est sûre
+      const pages = [[...bloc(0.1), ...bloc(0.3), ...bloc(0.6)]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 'REF-1', 10), L(2, 'REF-1', 10)] }).length, 0);
+    });
+    test('une ligne trouvée par sa référence plus bas que la rangée d\'une ligne suivante : O ne pose rien', () => {
+      // ligne 1 : unique à 0.7 ; lignes 2 et 3 identiques sur 0.2 et 0.4 (ambiguës) -> incohérence d'ordre, O ne pose rien pour 2 et 3
+      const pages = [[...bloc(0.2), ...bloc(0.4), rangee(0.7, 'REF-9', 'Premier article', '7,00')]];
+      const r = repererFacture({ pages, lignes: [L(1, 'REF-9', 7), L(2, 'REF-1', 10), L(3, 'REF-1', 10)] });
+      assert.deepEqual(r.map((x) => x.position), [1]);
+    });
+    test('une ligne trouvée par sa référence encadre les autres : l\'ordre complète le reste', () => {
+      const pages = [[T, ...bloc(0.2), rangee(0.4, 'REF-9', 'Milieu', '7,00'), ...bloc(0.6)]];
+      const r = repererFacture({ pages, lignes: [L(1, 'REF-1', 10), L(2, 'REF-9', 7), L(3, 'REF-1', 10)], numero: '1002' });
+      assert.equal(r.length, 3);
+      assert.ok(yDe(r, 1) < yDe(r, 2) && yDe(r, 2) < yDe(r, 3));
+    });
+    test('une rangée n\'est donnée qu\'à une ligne : ligne déjà posée par référence, une autre ligne ne la reprend pas', () => {
+      const pages = [[...bloc(0.2)]];
+      const r = repererFacture({ pages, lignes: [L(1, 'REF-1', 10), L(2, 'REF-1', 10)] });
+      assert.equal(r.length, 0);
+    });
+  });
+  describe('relecture : S ne garde que le signe', () => {
+    test('colonne montant : le dernier décimal ne départage jamais deux rangées de même signe (un TTC peut être en dernier)', () => {
+      const pages = [[rangee(0.2, 'REF-1', 'Art', '12,00', '14,40'), rangee(0.4, 'REF-1', 'Art', '10,00', '12,00')]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 'REF-1', 12)] }).length, 0);
+    });
+    test('une rangée dont le dernier décimal est l\'opposé du HT est écartée (signe contraire)', () => {
+      const pages = [[rangee(0.2, 'REF-1', 'Art', '12,00'), rangee(0.4, 'REF-1', 'Art', '-12,00')]];
+      assert.ok(proche(repererFacture({ pages, lignes: [L(1, 'REF-1', 12)] })[0].y, 0.2, 0.01));
+      assert.ok(proche(repererFacture({ pages, lignes: [L(1, 'REF-1', -12)] })[0].y, 0.4, 0.01));
+    });
+    test('quantité et prix qui se croisent : aucun cadre', () => {
+      const pages = [[rangee(0.2, 'REF-1', '2', '10,00', '5,00'), rangee(0.4, 'REF-1', '1', '5,00', '10,00')]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 'REF-1', 5)] }).length, 0);
+    });
+    test('le moins typographique (U+2212) et le moins final sont reconnus', () => {
+      for (const neg of ['\u221240,32', '40,32-', '-40,32']) {
+        const pages = [[rangee(0.2, 'REF-9', 'Remise', '40,32'), rangee(0.4, 'REF-9', 'Remise', neg)]];
+        const r = repererFacture({ pages, lignes: [L(1, 'REF-9', -40.32)] });
+        assert.equal(r.length, 1, neg);
+        assert.ok(proche(r[0].y, 0.4, 0.01), neg);
+      }
+    });
+  });
+  describe('relecture : montant nul', () => {
+    test('colonne remise ou quantité à 0,00 sur une rangée payante : aucun cadre pour la ligne à zéro', () => {
+      const a = [[rangee(0.2, 'REF-1', 'Art', '1', '35,00', '0,00', '35,00')]];
+      const b = [[rangee(0.2, 'REF-1', 'Art', '0,00', '35,00', '35,00')]];
+      assert.equal(repererFacture({ pages: a, lignes: [L(1, 'REF-1', 0)] }).length, 0);
+      assert.equal(repererFacture({ pages: b, lignes: [L(1, 'REF-1', 0)] }).length, 0);
+    });
+    test('une autre ligne payante de même référence : la ligne payante garde son cadre, la ligne à zéro n\'en prend pas', () => {
+      const pages = [[rangee(0.2, 'REF-1', 'Art', '1', '35,00', '0,00', '35,00')]];
+      const r = repererFacture({ pages, lignes: [L(1, 'REF-1', 35), L(2, 'REF-1', 0)] });
+      assert.deepEqual(r.map((x) => x.position), [1]);
+    });
+    test('ligne à zéro : le dernier décimal de la rangée doit être zéro', () => {
+      assert.equal(repererFacture({ pages: [[rangee(0.2, 'REF-1', 'Art', '0,00', '4,00')]], lignes: [L(1, 'REF-1', 0)] }).length, 0);
+      assert.equal(repererFacture({ pages: [[rangee(0.2, 'REF-1', 'Art', '4,00', '0,00')]], lignes: [L(1, 'REF-1', 0)] }).length, 1);
+    });
+  });
+  describe('relecture : F plus prudent', () => {
+    const pagesF = (...rgs) => [rgs];
+    test('le montant doit être le dernier décimal de la rangée', () => {
+      const r = repererFacture({ pages: pagesF(rangee(0.2, 'Frais Gestion', '25,00', '30,00')), lignes: [L(1, null, 25, 'Frais de gestion')] });
+      assert.equal(r.length, 0);
+    });
+    test('la ligne a une référence : une rangée qui commence par une autre référence est refusée', () => {
+      const r = repererFacture({ pages: pagesF(rangee(0.2, 'ZZZ-9', 'Raccord tube cuivre 22', '25,00', '1,20', '30,00')), lignes: [L(1, 'ABC-1', 30, 'Tube cuivre')] });
+      assert.equal(r.length, 0);
+      const r2 = repererFacture({ pages: pagesF(rangee(0.2, 'ZZZ-9', 'Raccord tube cuivre 22', '1,20', '25,00')), lignes: [L(1, 'ABC-1', 25, 'Tube cuivre')] });
+      assert.equal(r2.length, 0);
+    });
+    test('un sous-total ou un total n\'est jamais une ligne', () => {
+      assert.equal(repererFacture({ pages: pagesF(rangee(0.2, 'Sous-total frais gestion', '25,00')), lignes: [L(1, null, 25, 'Frais de gestion')] }).length, 0);
+      assert.equal(repererFacture({ pages: pagesF(rangee(0.2, 'Total frais gestion', '25,00')), lignes: [L(1, null, 25, 'Frais de gestion')] }).length, 0);
+    });
+    test('deux mots seulement : ils doivent faire toute la désignation de la rangée ; trois mots suffisent', () => {
+      assert.equal(repererFacture({ pages: pagesF(rangee(0.2, 'Frais de gestion annuels', '25,00')), lignes: [L(1, null, 25, 'Gestion frais')] }).length, 0);
+      assert.equal(repererFacture({ pages: pagesF(rangee(0.2, 'Frais de gestion annuels', '25,00')), lignes: [L(1, null, 25, 'Frais gestion annuels')] }).length, 1);
+    });
+  });
+  describe('relecture : signe contraire sur la rangée (avant O)', () => {
+    test('deux lignes de même référence, +10 puis -10 : chacune sur la rangée de son signe, ou aucun cadre', () => {
+      const pages = [[rangee(0.2, 'REF-9', 'Art', '10,00', '20,00'), rangee(0.4, 'REF-9', 'Art', '-10,00', '20,00')]];
+      const r = repererFacture({ pages, lignes: [L(1, 'REF-9', -10), L(2, 'REF-9', 10)] });
+      for (const x of r) assert.ok(proche(x.y, x.position === 1 ? 0.4 : 0.2, 0.01), `ligne ${x.position}`);
+    });
+  });
+  describe('relecture : relevé de plusieurs factures, O désactivé', () => {
+    const bloc = (y) => [rangee(y, 'REF-1', 'Article inventé', '10,00')];
+    test('« relevé de factures » : les deux lignes identiques ne sont plus départagées par l\'ordre', () => {
+      const pages = [[rangee(0.05, 'Relevé de factures du mois'), ...bloc(0.2), ...bloc(0.6)]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 'REF-1', 10), L(2, 'REF-1', 10)] }).length, 0);
+    });
+    test('deux numéros de facture différents dans le PDF : O désactivé', () => {
+      const pages = [[rangee(0.05, 'Facture n° 10001 du 01/01/2032'), ...bloc(0.2), rangee(0.4, 'Facture n° 10002 du 02/01/2032'), ...bloc(0.6)]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 'REF-1', 10), L(2, 'REF-1', 10)] }).length, 0);
+    });
+    test('relevé : les cadres par référence et par désignation restent posés', () => {
+      const pages = [[rangee(0.05, 'Relevé de factures du mois'), rangee(0.2, 'REF-1', 'Art', '10,00')]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 'REF-1', 10)] }).length, 1);
+    });
+    test('positions de lignes non uniques : O ne joue pas', () => {
+      const pages = [[...bloc(0.2), ...bloc(0.6)]];
+      assert.equal(repererFacture({ pages, lignes: [L(1, 'REF-1', 10), L(1, 'REF-1', 10)] }).length, 0);
+    });
+  });
+  describe('non-régression : tout cadre posé par la règle d\'avant reste posé', () => {
+    const L3 = (position, ref, montant, designation = 'Désignation inventée') => ({ position, reference_fournisseur: ref, designation, quantite: 1, montant_ht: montant });
+    const cle = (x) => `${x.nature}:${x.position}:${x.page}:${x.y}`;
+    const memesCadres = (pages, lignes, extra = {}) => {
+      const avant = repererFactureAvant({ pages, lignes, ...extra }), apres = repererFacture({ pages, lignes, ...extra });
+      const ap = new Set(apres.map(cle));
+      for (const a of avant) assert.ok(ap.has(cle(a)), `le cadre ${cle(a)} a disparu`);
+      return apres;
+    };
+    const lignesDeBase = [L3(1, 'REF-1', 10), L3(2, 'REF-2', 20, 'Relevé topographique'), L3(3, 'REF-3', -5)];
+    const rangeesDeBase = [rangee(0.30, 'REF-1', 'Article inventé', '1', '10,00'), rangee(0.35, 'REF-2', 'Relevé topographique', '1', '20,00'), rangee(0.40, 'REF-3', 'Remise', '1', '-5,00')];
+    const parasites = {
+      'date seule': rangee(0.05, '05/11/2032'),
+      'numéro de client seul': rangee(0.06, '4411002'),
+      'numéro de bon seul': rangee(0.07, '910001234'),
+      'téléphone seul': rangee(0.08, '04 92 00 00 00'),
+      'avoir déduit dans une désignation': rangee(0.09, 'Avoir n° 12 du 01/12 déduit'),
+      'facture d\'acompte datée': rangee(0.10, 'Facture d\'acompte du 01/02', '3,00'),
+      'pied de page': rangee(0.95, 'Facture payable à 30 jours'),
+    };
+    for (const [nom, rang] of Object.entries(parasites)) {
+      test(`une facture avec ${nom} : mêmes cadres qu'avant`, () => {
+        const r = memesCadres([[rang, ...rangeesDeBase]], lignesDeBase, { numero: '910001235' });
+        assert.equal(r.length, 3);
+      });
+    }
+    test('avoir « AVOIR N° AV-12 » entre deux factures : aucun cadre d\'avant ne disparaît, O ne prend rien de l\'avoir', () => {
+      const pages = [[rangee(0.02, 'Facture n° 1001 du 01/01/2032'), rangee(0.05, 'REF-1', 'Article inventé', '10,00'), rangee(0.08, 'REF-1', 'Article inventé', '10,00'),
+        rangee(0.2, 'AVOIR N° AV-12'), rangee(0.23, 'REF-1', 'Article inventé', '10,00'), rangee(0.26, 'REF-1', 'Article inventé', '10,00'),
+        rangee(0.4, 'Facture n° 1002 du 02/01/2032'), rangee(0.43, 'REF-1', 'Article inventé', '10,00'), rangee(0.46, 'REF-1', 'Article inventé', '10,00')]];
+      const lignes = [L3(1, 'REF-1', 10), L3(2, 'REF-1', 10)];
+      const r = memesCadres(pages, lignes, { numero: '1002' });
+      assert.equal(r.filter((x) => proche(x.y, 0.23, 0.01) || proche(x.y, 0.26, 0.01)).length, 0);
+    });
+    test('une facture suivie d\'un bon de livraison valorisé joint : O ne prend rien dans le bon', () => {
+      const pages = [[rangee(0.02, 'Facture n° 1002 du 02/01/2032'), rangee(0.1, 'REF-1', 'Article inventé', '10,00'), rangee(0.14, 'Net à payer', '12,00'),
+        rangee(0.4, 'Bon de livraison n° 778'), rangee(0.43, 'REF-1', 'Article inventé', '10,00'), rangee(0.46, 'REF-1', 'Article inventé', '10,00')]];
+      const r = memesCadres(pages, [L3(1, 'REF-1', 10), L3(2, 'REF-1', 10)], { numero: '1002' });
+      assert.equal(r.filter((x) => x.y > 0.3).length, 0);
+    });
+    test('un devis avant la facture : O ne prend rien dans le devis', () => {
+      const pages = [[rangee(0.02, 'Devis n° D-55'), rangee(0.05, 'REF-1', 'Article inventé', '10,00'), rangee(0.08, 'REF-1', 'Article inventé', '10,00'),
+        rangee(0.4, 'Facture n° 1002 du 02/01/2032'), rangee(0.43, 'REF-1', 'Article inventé', '10,00'), rangee(0.46, 'REF-1', 'Article inventé', '10,00')]];
+      const r = memesCadres(pages, [L3(1, 'REF-1', 10), L3(2, 'REF-1', 10)], { numero: '1002' });
+      assert.equal(r.filter((x) => x.y < 0.3).length, 0);
+    });
+    test('un « Sous-total » seul candidat reste candidat (jamais retiré quand il est seul)', () => {
+      const pages = [[rangee(0.2, 'Sous-total Tube cuivre', '12,00')]];
+      const r = repererFacture({ pages, lignes: [{ position: 1, reference_fournisseur: null, designation: 'Tube cuivre', quantite: 1, montant_ht: 12 }] });
+      assert.deepEqual(r, repererFactureAvant({ pages, lignes: [{ position: 1, reference_fournisseur: null, designation: 'Tube cuivre', quantite: 1, montant_ht: 12 }] }));
+    });
+    test('deux rangées dont un « Sous-total » (ligne sans référence) : le sous-total est écarté, la vraie ligne est posée', () => {
+      const pages = [[rangee(0.2, 'Tube cuivre', '1', '12,00'), rangee(0.6, 'Sous-total Tube cuivre', '12,00')]];
+      const r = repererFacture({ pages, lignes: [{ position: 1, reference_fournisseur: null, designation: 'Tube cuivre', quantite: 1, montant_ht: 12 }] });
+      assert.equal(r.length, 1);
+      assert.ok(proche(r[0].y, 0.2, 0.01));
+    });
+    test('un seul candidat après écart de signe ne remplace jamais le choix de la règle par référence', () => {
+      const pages = [[rangee(0.2, 'REF-1', 'Art', '10,00', '12,00'), rangee(0.4, 'REF-1', 'Art', '-10,00', '12,00')]];
+      const lignes = [L3(1, 'REF-1', 10)];
+      const apres = memesCadres(pages, lignes);
+      assert.ok(apres.length === 0 || proche(apres[0].y, 0.2, 0.01));
+    });
+  });
+  describe('PDF de plusieurs factures : O reste dans le segment de SA facture, prouvé des deux côtés', () => {
+    const L2 = (position, ref, montant) => ({ position, reference_fournisseur: ref, designation: 'Désignation inventée', quantite: 1, montant_ht: montant });
+    const bloc = (y) => rangee(y, 'REF-1', 'Article inventé', '10,00');
+    const entete = (y, n) => rangee(y, `Facture n° ${n} du 01/01/2032`);
+    const jumelles = [L2(1, 'REF-1', 10), L2(2, 'REF-1', 10)];
+    const surLesDeux = (r, a, b) => r.length === 2 && proche(Math.min(...r.map((x) => x.y)), a, 0.01) && proche(Math.max(...r.map((x) => x.y)), b, 0.01);
+    // trois factures dans le même PDF ; chacune porte la même ligne « REF-1 » à 10,00
+    const trois = () => [[entete(0.05, '1001'), bloc(0.1), entete(0.2, '1002'), bloc(0.3), bloc(0.4), entete(0.5, '1003'), bloc(0.6)]];
+    test('deux lignes jumelles de la facture 1002 : prises dans son segment, jamais dans les factures voisines', () => {
+      assert.ok(surLesDeux(repererFacture({ pages: trois(), lignes: jumelles, numero: '1002' }), 0.3, 0.4));
+    });
+    test('le numéro vient aussi de l\'extraction', () => {
+      assert.equal(repererFacture({ pages: trois(), lignes: jumelles, extraction: { numero: '1002' } }).length, 2);
+    });
+    test('trois lignes jumelles pour deux rangées du segment : rien (jamais la rangée d\'une autre facture)', () => {
+      assert.equal(repererFacture({ pages: trois(), lignes: [...jumelles, L2(3, 'REF-1', 10)], numero: '1002' }).length, 0);
+    });
+    test('une seule ligne dans le segment 1003 : posée dans son segment', () => {
+      const r = repererFacture({ pages: trois(), lignes: [L2(1, 'REF-1', 10)], numero: '1003' });
+      assert.equal(r.length, 1);
+      assert.ok(proche(r[0].y, 0.6, 0.01));
+    });
+    test('numéro absent ou inconnu : O coupé', () => {
+      assert.equal(repererFacture({ pages: trois(), lignes: jumelles }).length, 0);
+      assert.equal(repererFacture({ pages: trois(), lignes: jumelles, numero: '9999' }).length, 0);
+    });
+    test('numéro en double (deux segments séparés) : O coupé', () => {
+      const pages = [[entete(0.05, '1002'), bloc(0.1), bloc(0.2), entete(0.3, '1001'), bloc(0.4), entete(0.5, '1002'), bloc(0.6), bloc(0.7)]];
+      assert.equal(repererFacture({ pages, lignes: jumelles, numero: '1002' }).length, 0);
+    });
+    test('l\'en-tête répété en haut de chaque page de la même facture ne fait qu\'un segment', () => {
+      const pages = [[entete(0.05, '1002'), bloc(0.1)], [entete(0.05, '1002'), bloc(0.1), entete(0.3, '1003'), bloc(0.4)]];
+      const r = repererFacture({ pages, lignes: jumelles, numero: '1002' });
+      assert.equal(r.length, 2);
+      assert.deepEqual(r.map((x) => x.page).sort(), [1, 2]);
+    });
+    describe('le numéro est lu en ENTIER (tirets, barres, espaces)', () => {
+      for (const [nom, num] of [['tirets', (k) => `FA-2026-00${k}`], ['barre', (k) => `2026/00${k}`], ['espaces', (k) => `F 2026 00${k}`], ['chiffres', (k) => `91000120${k}`]]) {
+        test(`numéros à ${nom} : trois factures, seule la deuxième est prise`, () => {
+          const pages = [[entete(0.05, num(1)), bloc(0.1), entete(0.2, num(2)), bloc(0.3), bloc(0.4), entete(0.5, num(3)), bloc(0.6)]];
+          assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: num(2) }), 0.3, 0.4));
+        });
+      }
+      test('910001234 contre 9100012340 : deux numéros différents', () => {
+        const pages = [[entete(0.05, '910001234'), bloc(0.1), bloc(0.2), entete(0.3, '9100012340'), bloc(0.4), bloc(0.5)]];
+        assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: '910001234' }), 0.1, 0.2));
+        assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: '9100012340' }), 0.4, 0.5));
+      });
+      test('« 1002 » puis « 1002 B » : deux documents', () => {
+        const pages = [[entete(0.05, '1002'), bloc(0.1), bloc(0.2), entete(0.3, '1002 B'), bloc(0.4), bloc(0.5)]];
+        assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: '1002' }), 0.1, 0.2));
+      });
+      test('en-tête qui cite un autre numéro : le numéro lu est celui de toute la phrase, O coupé', () => {
+        const pages = [[rangee(0.05, 'Facture n° 1002 annule et remplace la facture n° 1001'), bloc(0.1), bloc(0.2)]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '1002' }).length, 0);
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '1001' }).length, 0);
+      });
+    });
+    describe('formes d\'en-tête reconnues', () => {
+      const deux = (...entete) => [[...entete, bloc(0.3), bloc(0.4)]];
+      for (const [nom, lignesEntete] of [
+        ['« N° de facture : X »', [rangee(0.05, 'N° de facture : 1002')]],
+        ['« FACTURE X »', [rangee(0.05, 'FACTURE 1002')]],
+        ['« Facture : X »', [rangee(0.05, 'Facture : 1002')]],
+        ['« Facture d\'acompte n° X »', [rangee(0.05, 'Facture d\'acompte n° 1002')]],
+        ['« Facture | n° X » en deux cellules', [rangee(0.05, 'Facture', 'n° 1002')]],
+        ['« Facture N° | Date » puis la valeur sur la rangée suivante', [rangee(0.05, 'Facture N°', 'Date'), rangee(0.06, '1002', '01/01/2032')]],
+      ]) {
+        test(nom, () => assert.equal(repererFacture({ pages: deux(...lignesEntete), lignes: jumelles, numero: '1002' }).length, 2));
+      }
+      test('un en-tête non reconnu (aucun mot « facture » ni numéro seul) : O coupé', () => {
+        assert.equal(repererFacture({ pages: deux(rangee(0.05, 'Document 1002 du 01/01/2032')), lignes: jumelles, numero: '1002' }).length, 0);
+      });
+      test('une rangée « Facture » dont le numéro n\'est pas reconnu : un autre document possible, O coupé sans segment prouvé', () => {
+        assert.equal(repererFacture({ pages: deux(rangee(0.04, 'Facture jointe en annexe'), rangee(0.05, 'Facture n° 1002 du 01/01/2032')), lignes: jumelles, numero: '1002' }).length, 2, 'segment de 1002 prouvé après l\'annexe');
+        assert.equal(repererFacture({ pages: [[entete(0.05, '1002'), bloc(0.1), rangee(0.15, 'Facture jointe en annexe'), bloc(0.2)]], lignes: jumelles, numero: '1002' }).length, 0, 'l\'annexe ferme le segment : une seule rangée dedans');
+      });
+    });
+    describe('fin de segment', () => {
+      test('un avoir entre deux factures ferme le segment de la première', () => {
+        const pages = [[entete(0.05, '1001'), bloc(0.1), rangee(0.15, 'Avoir n° 77 du 02/01/2032'), bloc(0.2), entete(0.3, '1002'), bloc(0.4), bloc(0.5)]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '1001' }).length, 0, 'une seule rangée avant l\'avoir');
+        assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: '1002' }), 0.4, 0.5));
+      });
+      test('« avoir de prix… » dans une désignation n\'ouvre pas un document', () => {
+        const pages = [[entete(0.05, '1002'), bloc(0.1), rangee(0.15, 'avoir de prix sur le transport', '1', '2,00'), bloc(0.2)]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '1002' }).length, 2);
+      });
+      test('« net à payer » ferme le segment : les rangées d\'après ne sont pas prises', () => {
+        const pages = [[entete(0.05, '1001'), bloc(0.1), rangee(0.15, 'Net à payer', '12,00'), bloc(0.2), entete(0.3, '1002'), bloc(0.4)]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '1001' }).length, 0);
+        const apres = [[entete(0.05, '1001'), bloc(0.1), bloc(0.2), rangee(0.25, 'Total TTC', '24,00'), bloc(0.3), entete(0.4, '1002'), bloc(0.5)]];
+        assert.ok(surLesDeux(repererFacture({ pages: apres, lignes: jumelles, numero: '1001' }), 0.1, 0.2));
+      });
+      test('récapitulatif « relevé de factures » en tête et en fin : jamais pris pour des lignes ni pour des en-têtes', () => {
+        const pages = [[rangee(0.01, 'Relevé de factures'), rangee(0.02, 'Facture', 'n° 1001', '12,00'), rangee(0.03, 'Facture', 'n° 1002', '24,00'), entete(0.05, '1001'), bloc(0.1), entete(0.2, '1002'), bloc(0.3), bloc(0.4), rangee(0.8, 'Relevé de factures'), bloc(0.9)]];
+        assert.ok(surLesDeux(repererFacture({ pages, lignes: jumelles, numero: '1002' }), 0.3, 0.4));
+        assert.equal(repererFacture({ pages, lignes: [L2(1, 'REF-1', 10)], numero: '1001' }).length, 1, 'une ligne, une rangée dans son segment');
+      });
+      test('un relevé sans aucun en-tête de facture exploitable : O coupé', () => {
+        const pages = [[rangee(0.05, 'Relevé de factures du mois'), rangee(0.06, 'Facture', 'n° 1001', '12,00'), rangee(0.07, 'Facture', 'n° 1002', '24,00'), bloc(0.2), bloc(0.6)]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '1002' }).length, 0);
+      });
+    });
+    describe('numéro écrit seul sur sa rangée (en-tête de page de certains fournisseurs)', () => {
+      const seul = (y, n) => rangee(y, n);
+      test('un seul numéro de cette forme dans le PDF : un seul document, tout le PDF', () => {
+        const pages = [[seul(0.02, '910001234'), bloc(0.1), bloc(0.2)], [seul(0.02, '910001234')]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '910001234' }).length, 2);
+      });
+      test('un AUTRE numéro de même forme seul sur une rangée (autre facture, numéro de client, de bon) : on ne sait pas ce que c\'est, O coupé', () => {
+        const pages = [[seul(0.02, '910001234'), bloc(0.1), bloc(0.2)], [seul(0.02, '910001235'), bloc(0.1), bloc(0.2)]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '910001235' }).length, 0);
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '910001234' }).length, 0);
+      });
+      test('une date, un numéro d\'une autre forme seul sur une rangée n\'ouvre rien et ne coupe rien', () => {
+        const pages = [[seul(0.01, '05/11/2032'), seul(0.015, 'BSSK9'), seul(0.02, '910001234'), bloc(0.1), bloc(0.2)]];
+        assert.equal(repererFacture({ pages, lignes: jumelles, numero: '910001234' }).length, 2);
+      });
+      test('un numéro trop court (moins de 6 caractères) écrit seul n\'ouvre pas un document', () => {
+        assert.equal(repererFacture({ pages: [[seul(0.02, '1002'), bloc(0.1), bloc(0.2)]], lignes: jumelles, numero: '1002' }).length, 0);
+      });
+      test('numéro de la facture jamais écrit seul : O coupé', () => {
+        assert.equal(repererFacture({ pages: [[bloc(0.1), bloc(0.2)]], lignes: jumelles, numero: '910001234' }).length, 0);
+      });
+    });
+    test('« relevé de factures » sans en-têtes exploitables : O coupé même avec un numéro', () => {
+      const pages = [[rangee(0.05, 'Relevé de factures du mois'), bloc(0.2), bloc(0.6)]];
+      assert.equal(repererFacture({ pages, lignes: jumelles, numero: '1002' }).length, 0);
+    });
+    test('une ligne dont l\'unique rangée est dans une autre facture du PDF : la référence garde son cadre, O coupé', () => {
+      const pages = [[entete(0.05, '1001'), rangee(0.1, 'REF-7', 'Autre', '4,00'), entete(0.2, '1002'), bloc(0.3), bloc(0.4)]];
+      const r = repererFacture({ pages, lignes: [L2(1, 'REF-7', 4), L2(2, 'REF-1', 10), L2(3, 'REF-1', 10)], numero: '1002' });
+      assert.deepEqual(r.map((x) => x.position), [1], 'la ligne 1 garde le cadre que la référence lui donne (jamais effacé) ; O est coupé pour les lignes 2 et 3');
+    });
+    test('des rangées jumelles qui diffèrent d\'un mot : jamais prises par l\'ordre (une rangée illisible laisserait la jumelle prise à tort)', () => {
+      const pages = [[entete(0.05, '1002'), rangee(0.1, 'REF-1', 'Article inventé', '10,00'), rangee(0.2, 'REF-1', 'Autre libellé', '10,00')]];
+      assert.equal(repererFacture({ pages, lignes: [L2(1, 'REF-1', 10), L2(2, 'REF-1', 10)], numero: '1002' }).length, 0);
+    });
+  });
+  describe('ORACLE', () => {
+    const FORMATS_NUMERO = [(k) => String(910001000 + k), (k) => `FA-2026-00${k}`, (k) => `2026/00${k}`, (k) => `F 2026 00${k}`];
+    const enteteDe = (num, h) => [
+      [[`Facture n° ${num} du 01/01/2032`]], [[`N° de facture : ${num}`]], [[`FACTURE ${num}`]], [[`Facture d'acompte n° ${num}`]],
+      [['Facture N°', 'Date'], [num, '01/01/2032']], [['Facture', `n° ${num}`]],
+    ][h];
+    const fabriquerGenerateur = (graineDepart) => {
+      let graine = graineDepart;
+      const alea = (n) => { graine = (graine * 1664525 + 1013904223) % 4294967296; return Math.floor((graine / 4294967296) * n); };
+      const choisir = (t) => t[alea(t.length)];
+      const virgule = (v) => v.toFixed(2).replace('.', ',');
+      const REFS = ['REF-1', 'REF-2', 'REF-3', 'AB-100'], MOTS = ['tube', 'raccord', 'vis', 'joint', 'coude', 'cuivre', 'laiton', 'inox', 'frais', 'gestion', 'port', 'avoir'];
+      const MONTANTS = [10, 10, 12, 35, 0, -10, -12, 0.01, 25];
+      /**
+       * Une facture fabriquée : { lignes, rgs (rangées de cellules, dans l'ordre du PDF), vraie (position -> indice de rangée, ou null si la vraie rangée a été RETIRÉE), texteVrai (position -> texte de la vraie rangée) }.
+       * `retrait` : probabilité (sur 6) de retirer la vraie rangée d'une ligne (rangée illisible) ; la ligne n'a alors pas de parasite « même référence, même montant ».
+       */
+      const fabriquer = (formeImposee = null, retrait = 0) => {
+        const nl = 1 + alea(6);
+        const lignes = [], rgs = [], vraie = new Map(), texteVrai = new Map();
+        const ajouter = (...cellules) => { rgs.push(cellules); return rgs.length - 1; };
+        const forme = formeImposee ?? alea(6);   // une facture a UNE mise en page de colonnes ; les factures d'un même PDF aussi
+        const rangeeDe = (i, ref, des, qte, montant) => {
+          const m = virgule(montant), ttc = virgule(montant * 1.2);
+          if (ref === null) return [des, String(qte), m];
+          if (forme === 0) return [ref, des, String(qte), m];
+          if (forme === 1) return [ref, des, String(qte), m, ttc];
+          if (forme === 2) return [String(i), ref, des, String(qte), virgule(montant / 2), m];
+          if (forme === 3) return [ref, des, String(qte), m, '0,00', m];
+          if (forme === 4) return [ref, des, '0,00', m, m];
+          return [ref, des, String(qte), virgule(montant / 2), m];
+        };
+        const retirees = new Set();
+        for (let i = 1; i <= nl; i += 1) {
+          const ref = alea(5) === 0 ? null : choisir(REFS);
+          const des = Array.from({ length: 2 + alea(2) }, () => choisir(MOTS)).join(' ');
+          const ht = choisir(MONTANTS);
+          const montant = ref === null && ht === 0 ? 10 : ht;
+          const qte = 1 + alea(3);
+          lignes.push({ position: i, reference_fournisseur: ref, designation: des, quantite: qte, montant_ht: montant });
+          const retiree = retrait > 0 && alea(6) < retrait;
+          if (alea(3) === 0 && ref) ajouter(...rangeeDe(i, ref, des, 1, montant + 5 + alea(5)));   // même article, autre montant
+          if (alea(4) === 0) ajouter(`Sous-total ${des}`, virgule(montant));
+          texteVrai.set(i, rangeeDe(i, ref, des, qte, montant).join(' | '));
+          const idx = ajouter(...rangeeDe(i, ref, des, qte, montant));
+          vraie.set(i, idx);
+          if (retiree) retirees.add(idx);
+          if (alea(4) === 0 && !retiree) ajouter(...rangeeDe(i, choisir(REFS), 'Article parasite', 1, montant));   // autre référence ou même référence, autre libellé
+        }
+        // Une ligne n'est retirée que si aucune autre rangée ne peut passer pour elle (même référence et même montant, ou mêmes mots et même montant) : une rangée qui se fait passer pour elle est un
+        // cas que le moteur ne peut pas distinguer (la rangée d'un article non extrait), pas un cas qu'il doit résoudre.
+        for (const idx of [...retirees]) {
+          const pos = [...vraie].find(([, k]) => k === idx)[0];
+          const l = lignes[pos - 1], m = Math.abs(l.montant_ht);
+          const parDecimal = (c) => c.some((x) => Number.isFinite(Number(String(x).replace(',', '.'))) && Math.abs(Math.abs(Number(String(x).replace(',', '.'))) - m) < 0.005);
+          const sosie = rgs.some((c, k) => k !== idx && parDecimal(c) && ((l.reference_fournisseur && (c[0] === l.reference_fournisseur || c[1] === l.reference_fournisseur)) || c.join(' ').toLowerCase().includes(l.designation.toLowerCase())));
+          if (sosie) { retirees.delete(idx); }
+        }
+        if (retirees.size) {   // les rangées retirées disparaissent, les indices se décalent
+          const nouvelle = [], decalage = [];
+          rgs.forEach((c, k) => { decalage.push(nouvelle.length); if (!retirees.has(k)) nouvelle.push(c); });
+          for (const [pos, k] of [...vraie]) vraie.set(pos, retirees.has(k) ? null : decalage[k]);
+          return { lignes, rgs: nouvelle, vraie, texteVrai };
+        }
+        return { lignes, rgs, vraie, texteVrai };
+      };
+      return { alea, choisir, fabriquer };
+    };
+    const rangsDe = (rgs) => rgs.map((cs, k) => rangee(0.02 + k * 0.0005, ...cs));
+    /** Exigence : tout cadre posé est sur la vraie rangée, ou sur une rangée de même texte (et, en PDF multi-factures, de la facture traitée). */
+    const verifier = (t, sortie, rgs, f, debut, longueur, avant = []) => {
+      assert.equal(new Set(sortie.map((x) => `${x.page}:${x.y}`)).size, sortie.length, `tirage ${t} : une rangée donnée à deux lignes`);
+      const cle = (x) => `${x.position}:${x.page}:${x.y}`;
+      const ceuxDAvant = new Set(avant.map(cle));
+      for (const a of avant) assert.ok(sortie.some((x) => cle(x) === cle(a)), `tirage ${t} : le cadre de la ligne ${a.position}, posé avant la PR, a disparu`);
+      for (const x of sortie) {
+        if (ceuxDAvant.has(cle(x))) continue;   // posé par la règle d'avant (référence, désignation) : jamais effacé, jamais jugé ici
+        const k = Math.round((x.y - 0.02) / 0.0005);
+        assert.ok(rgs[k] && rgs[k].join(' | ') === f.texteVrai.get(x.position), `tirage ${t} : la ligne ${x.position} est sur « ${rgs[k]?.join(' | ')} » au lieu de « ${f.texteVrai.get(x.position)} »`);
+        assert.ok(k >= debut && k < debut + longueur, `tirage ${t} : la ligne ${x.position} est dans une autre facture`);
+      }
+    };
+    test('une facture, avec rangées parasites et rangées illisibles (retirées) : tout cadre est sur la vraie rangée ou sur une rangée identique (1000 tirages, graine fixe)', () => {
+      const { alea, fabriquer } = fabriquerGenerateur(1220);
+      let posees = 0, lignesTotal = 0;
+      for (let t = 0; t < 1000; t += 1) {
+        const f = fabriquer(null, t % 2 === 0 ? 2 : 0);
+        const num = FORMATS_NUMERO[alea(4)](1), h = alea(6);
+        const entete = enteteDe(num, h);
+        const rgs = [...entete, ...f.rgs];
+        const sortie = repererFacture({ pages: [rangsDe(rgs)], lignes: f.lignes, numero: num });
+        const avant = repererFactureAvant({ pages: [rangsDe(rgs)], lignes: f.lignes, numero: num });
+        lignesTotal += f.lignes.length; posees += sortie.length;
+        verifier(t, sortie, rgs, f, entete.length, f.rgs.length, avant.filter((x) => x.nature === 'ligne'));
+      }
+      assert.ok(posees > lignesTotal / 3, `assez de cadres posés pour que l'épreuve compte (${posees} sur ${lignesTotal})`);
+    });
+    test('trois factures dans un PDF (formats de numéro et d\'en-tête variés, avoirs voisins, récapitulatifs, rangées illisibles) : jamais la rangée d\'une autre facture (1000 tirages, graine fixe)', () => {
+      const { alea, fabriquer } = fabriquerGenerateur(4242);
+      let posees = 0, lignesTotal = 0;
+      for (let t = 0; t < 1000; t += 1) {
+        const forme = alea(6), fmt = FORMATS_NUMERO[alea(4)];
+        const factures = [fabriquer(forme, t % 2 === 0 ? 2 : 0), fabriquer(forme, t % 2 === 0 ? 2 : 0), fabriquer(forme, t % 2 === 0 ? 2 : 0)];
+        const cible = alea(3);
+        if (alea(2) === 0) factures[(cible + 1) % 3] = { ...factures[cible], rgs: factures[cible].rgs.map((c) => [...c]) };   // une voisine qui reprend les rangées
+        const rgs = [];
+        if (alea(2) === 0) rgs.push(['Relevé de factures du mois'], ['Facture', `n° ${fmt(1)}`, '12,00'], ['Facture', `n° ${fmt(2)}`, '24,00']);
+        let debut = 0;
+        factures.forEach((f, k) => {
+          if (k > 0 && alea(3) === 0) rgs.push(['Avoir n° 77 du 02/01/2032'], ['REF-9', 'Article d\'avoir', '1', '-5,00']);
+          rgs.push(...enteteDe(fmt(1 + k), alea(6)));
+          if (k === cible) debut = rgs.length;
+          rgs.push(...f.rgs);
+          if (alea(2) === 0) rgs.push(['Net à payer', '99,00']);
+        });
+        if (alea(2) === 0) rgs.push(['Relevé de factures du mois']);
+        const f = factures[cible];
+        const sortie = repererFacture({ pages: [rangsDe(rgs)], lignes: f.lignes, numero: fmt(1 + cible) });
+        const avant = repererFactureAvant({ pages: [rangsDe(rgs)], lignes: f.lignes, numero: fmt(1 + cible) });
+        lignesTotal += f.lignes.length; posees += sortie.length;
+        verifier(t, sortie, rgs, f, debut, f.rgs.length, avant.filter((x) => x.nature === 'ligne'));
+      }
+      assert.ok(posees > lignesTotal / 4, `assez de cadres posés (${posees} sur ${lignesTotal})`);
+    });
   });
 });

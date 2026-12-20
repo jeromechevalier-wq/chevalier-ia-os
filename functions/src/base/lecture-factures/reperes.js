@@ -9,6 +9,8 @@ const arrondi = (v) => Math.round(v * 10000) / 10000;
 const compact = (s) => norm(s).replace(/ /g, '');
 const cts = (v) => (v === null || v === undefined || v === '' ? null : Math.round(Number(v) * 100));
 // Une rangée de report ou de total de page n'est JAMAIS une ligne (le mot « total » seul n'exclut rien : une désignation peut le contenir).
+// Une rangée « Sous-total … » ou « Total HT / TTC / général … » répète la désignation et le montant d'une ligne : écartée seulement quand une AUTRE rangée candidate existe.
+const RE_SOUS_TOTAL = /^(sous total|total (ht|ttc|tva|general|net|facture|a payer))\b/;
 const RE_REPORT = /^(report|total page|total a reporter|a reporter|sous total page)\b/;
 
 /**
@@ -48,7 +50,9 @@ function cadreDeRangee(r) {
   return { page: r.page, x, y, largeur: Math.min(largeur, arrondi(1 - x)), hauteur: Math.min(hauteur, arrondi(1 - y)) };
 }
 
-const porteMontant = (texte, v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) !== 0 && nombresDe(texte).some((x) => Math.abs(x - Math.abs(Number(v))) < 0.005);
+// `cellulesDecimales` lit aussi le moins final (« 40,32- ») que `nombresDe` ne comprend pas.
+const porteMontant = (texte, v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) !== 0
+  && (nombresDe(texte).some((x) => Math.abs(x - Math.abs(Number(v))) < 0.005) || cellulesDecimales(texte).some((x) => Math.abs(Math.abs(x) - Math.abs(Number(v))) < 0.005));
 
 // Un préfixe code devant la désignation (« ABC1 : Honoraires… », « XY ZZ : … ») est écrit dans le Factur-X mais pas sur le PDF imprimé.
 const RE_PREFIXE_CODE = /^[A-Z0-9][A-Z0-9 ./-]{0,11}\s:\s+/;
@@ -76,11 +80,21 @@ function tauxPourLigne(l, taux, extraction, lignes) {
 const porteTTC = (texte, ttc) => { const n = nombresDe(texte); return n.length > 0 && Math.abs(n[n.length - 1] - ttc) < 0.005; };
 
 /** Les rangées qui peuvent être CETTE ligne (jamais un en-tête de bon, un report ou un total de page). `repli` : { taux, autresHT (centimes des montants HT des AUTRES lignes) } pour le repli TTC, ou null. */
-function candidates(rs, entetes, l, repli = null) {
+function candidates(rs, entetes, l, repli = null, toutes = null, zero = false) {
   const ref = norm(l.reference_fournisseur);
   const aMontant = l.montant_ht !== null && l.montant_ht !== undefined && l.montant_ht !== '';
   const libre = (r, i) => !entetes[i] && !RE_REPORT.test(r.n);
   if (ref.length >= 3) {
+    // Montant nul (validé le 20/12, durci à la relecture) : la référence ne doit apparaître que sur UNE rangée du PDF, le DERNIER décimal de cette rangée vaut 0, et aucune autre ligne lue ne porte la même
+    // référence avec un montant non nul présent sur cette rangée (sinon c'est la rangée de l'autre ligne : colonne de remise ou de quantité à 0,00).
+    if (zero && aMontant && Number(l.montant_ht) === 0) {
+      const memes = rs.filter((r, i) => libre(r, i) && (r.premiere === ref || r.premiere.startsWith(`${ref} `) || (/^\d{1,3}\.?$/.test(r.premiereBrute) && (r.deuxieme === ref || (/\p{L}/u.test(ref) && r.deuxieme.startsWith(`${ref} `))))));
+      if (memes.length !== 1) return [];
+      const dernier = dernierDecimalSigne(memes[0].texte);
+      if (dernier === null || Math.abs(dernier) > 0.0049) return [];
+      const payante = (toutes ?? []).some((x) => x !== l && norm(x.reference_fournisseur) === ref && nombreOuNull(x.montant_ht) !== null && nombreOuNull(x.montant_ht) !== 0 && porteMontant(memes[0].texte, x.montant_ht));
+      return payante ? [] : memes;
+    }
     return rs.filter((r, i) => {
       if (!libre(r, i)) return false;
       // La référence est la première cellule ; ou la deuxième quand la première est un numéro de ligne (1 à 3 chiffres, point final permis : « 1 », « 012 », « 3. »).
@@ -109,12 +123,174 @@ function candidates(rs, entetes, l, repli = null) {
   return [];
 }
 
+// Correctif S (signe) : les valeurs décimales d'une rangée, avec leur signe. Le moins peut être « - », le moins typographique « − » (U+2212), devant ou derrière (« 40,32- »).
+const cellulesDecimales = (texte) => {
+  const sortie = [];
+  for (const c of texte.split(' | ')) {
+    const m = c.trim().replace(/\s/g, '').replace(/[\u2212\u2013\u2012]/g, '-').match(/^(-?)(\d+[.,]\d+)(-?)(?:€|eur)?$/i);
+    if (m) sortie.push((m[1] || m[3] ? -1 : 1) * Number(m[2].replace(',', '.')));
+  }
+  return sortie;
+};
+/** Le dernier décimal de la rangée, avec son signe ; null s'il n'y en a pas. */
+function dernierDecimalSigne(texte) {
+  const d = cellulesDecimales(texte);
+  return d.length ? d[d.length - 1] : null;
+}
+const egal = (a, b) => Math.abs(a - b) < 0.005;
+/**
+ * S : quand plusieurs rangées conviennent, écarter celles dont le dernier décimal vaut exactement -HT (la rangée de la ligne de signe contraire). Jamais de liste vide.
+ * (Pas de « colonne montant prouvée » : elle ne pourrait que réduire à une seule candidate, ou effacer le choix de la règle par référence, ce que ce module ne fait jamais.)
+ */
+function departagerParSigne(c, l) {
+  const ht = nombreOuNull(l.montant_ht);
+  if (c.length < 2 || ht === null || ht === 0) return c;
+  const gardees = c.filter((r) => { const d = dernierDecimalSigne(r.texte); return !(d !== null && egal(d, -ht)); });
+  return gardees.length ? gardees : c;
+}
+/** Un « Sous-total … » n'est écarté que s'il reste une AUTRE rangée candidate. */
+function sansSousTotal(c) {
+  const gardees = c.filter((r) => !RE_SOUS_TOTAL.test(r.n));
+  return c.length >= 2 && gardees.length >= 1 ? gardees : c;
+}
+/** B4 : une rangée qui porte une cellule égale à -HT et aucune égale à +HT est celle de la ligne de signe contraire. */
+function ecarterSigneContraire(c, l) {
+  const ht = nombreOuNull(l.montant_ht);
+  if (c.length < 2 || ht === null || ht === 0) return c;
+  const gardees = c.filter((r) => { const v = cellulesDecimales(r.texte); return !(v.some((x) => egal(x, -ht)) && !v.some((x) => egal(x, ht))); });
+  return gardees.length ? gardees : c;
+}
+
+// Correctif F (désignation par mots) : seulement si la référence ne donne aucune rangée.
+const MOTS_VIDES = new Set(['de', 'du', 'des', 'la', 'le', 'les', 'et', 'un', 'une', 'a', 'au', 'aux', 'en', 'pour', 'sur', 'par', 'avec']);
+const motsSignificatifs = (texte) => [...new Set(norm(texte).split(' ').filter((m) => m.length >= 3 && !MOTS_VIDES.has(m)))];
+const RE_TOTAL = /^(sous total|total)\b/;
+/** Cette cellule ressemble à une référence : un seul mot, au moins 3 caractères, au moins un chiffre (« ZZZ-9 », « 4512A »). */
+const ressembleAReference = (cellule) => /^\S{3,}$/.test(String(cellule).trim()) && /\d/.test(cellule);
+/**
+ * Les rangées qui portent TOUS les mots significatifs de la désignation (3 lettres ou plus, sans mots vides), avec le HT pour DERNIER décimal ; à rendre seulement si UNE seule rangée convient.
+ * Au moins 3 mots, ou 2 mots qui font toute la désignation d'une cellule de la rangée. Jamais un total ou sous-total ; si la ligne a une référence, jamais une rangée qui commence par une autre référence.
+ */
+function candidatesParMots(rs, entetes, l) {
+  const ht = nombreOuNull(l.montant_ht);
+  const mots = motsSignificatifs(l.designation);
+  if (mots.length < 2 || ht === null || ht === 0) return [];
+  const aRef = norm(l.reference_fournisseur).length > 0;
+  const trouvees = rs.filter((r, i) => {
+    if (entetes[i] || RE_REPORT.test(r.n) || RE_TOTAL.test(r.n)) return false;
+    if (!mots.every((m) => ` ${r.n} `.includes(` ${m} `))) return false;
+    const d = dernierDecimalSigne(r.texte);
+    if (d === null || !egal(d, ht)) return false;
+    const cellules = r.texte.split(' | ');
+    if (aRef && (ressembleAReference(cellules[0]) || (/^\d{1,3}\.?$/.test(cellules[0].trim()) && ressembleAReference(cellules[1] ?? '')))) return false;
+    if (mots.length >= 3) return true;
+    return cellules.some((c) => { const w = motsSignificatifs(c); return w.length === mots.length && mots.every((m) => w.includes(m)); });
+  });
+  return trouvees.length === 1 ? trouvees : [];
+}
+// ── Où O a le droit de travailler : le découpage du PDF doit être PROUVÉ, des deux côtés (début de la facture traitée, fin de son segment), sinon O est coupé. ──
+const MOTS_QUI_COUPENT_UN_NUMERO = new Set(['du', 'le', 'date', 'page', 'client', 'montant', 'total', 'ttc', 'ht', 'n', 'no']);
+const PREFIXE_FACTURE = /^(?:facture(?: d acompte| de situation| rectificative| proforma)?(?: n| no| numero)?|(?:n|no|numero) de facture)\b ?/;
+/** Le numéro ENTIER écrit après le mot « facture » : tous les morceaux jusqu'à « du », « le », une date, un autre libellé ou la fin de la cellule. Rend le numéro collé (« fa2026001 »), ou null. */
+function numeroApresLeMot(mots) {
+  const gardes = [];
+  for (let k = 0; k < mots.length; k += 1) {
+    const m = mots[k];
+    if (MOTS_QUI_COUPENT_UN_NUMERO.has(m)) break;
+    if (/^\d{2}$/.test(m) && /^\d{2}$/.test(mots[k + 1] ?? '') && /^\d{4}$/.test(mots[k + 2] ?? '')) break;   // une date écrite « 05 11 2032 »
+    gardes.push(m);
+  }
+  const numero = gardes.join('');
+  return /\d/.test(numero) ? numero : null;
+}
+/**
+ * Les rangées qui ouvrent un document : « Facture … », « N° de facture … », « Avoir … », « Relevé … », « Note de crédit … ».
+ * [{ i, genre: 'facture' | 'autre', numero }] ; numero = le numéro entier lu (null s'il n'est pas reconnu). Une rangée « Facture » qui porte aussi un montant décimal est une ligne de récapitulatif : 'autre'.
+ * « Facture N° | Date » avec la valeur sur la rangée suivante est lu.
+ */
+function ouverturesDeDocument(rs, voulu = '') {
+  const sortie = [];
+  let etranger = false;
+  const forme = (t) => t.replace(/\d/g, '9').replace(/[a-z]/g, 'a');
+  rs.forEach((r, i) => {
+    const cellules = r.texte.split(' | ').map((c) => c.trim());
+    const c0 = norm(cellules[0]);
+    // Un numéro écrit SEUL sur sa rangée, de la forme du numéro de la facture traitée (en-tête de page de certains fournisseurs) : s'il est celui de la facture, il l'ouvre ; s'il est DIFFÉRENT, on ne sait pas
+    // ce que c'est (autre facture, numéro client, de bon, de téléphone) et O est coupé. Une date ou un numéro d'une autre forme n'ouvre rien et ne coupe rien.
+    if (cellules.length === 1 && voulu && compact(r.texte).length >= 6 && forme(compact(r.texte)) === forme(voulu)) {
+      if (compact(r.texte) === voulu) sortie.push({ i, genre: 'facture', numero: voulu }); else etranger = true;
+      return;
+    }
+    // « Avoir de prix sur le transport » est une désignation, pas un avoir : seul « Avoir » seul, ou suivi de « n° », d'une date ou d'un mot portant un chiffre, ouvre un document.
+    if (/^avoir\b/.test(c0) && c0 !== 'avoir' && !/^avoir(?: (?:n|no|numero)\b| du \d| \S*\d)/.test(c0)) return;
+    if (/^(?:avoir|releve|note de credit|total releve)\b/.test(c0)) { sortie.push({ i, genre: 'autre', numero: null }); return; }
+    if (!PREFIXE_FACTURE.test(c0)) return;
+    if (cellulesDecimales(cellules.slice(1).join(' | ')).length) { sortie.push({ i, genre: 'autre', numero: null }); return; }
+    let mots = c0.replace(PREFIXE_FACTURE, '').split(' ').filter(Boolean);
+    if (!mots.length) mots = norm(cellules[1] ?? '').replace(/^(?:n|no|numero) ?/, '').split(' ').filter(Boolean);
+    if (!mots.length || MOTS_QUI_COUPENT_UN_NUMERO.has(mots[0])) mots = norm((rs[i + 1]?.texte ?? '').split(' | ')[0]).split(' ').filter(Boolean);
+    sortie.push({ i, genre: 'facture', numero: numeroApresLeMot(mots) });
+  });
+  return { ouvertures: sortie, etranger };
+}
+const RE_FIN_DE_FACTURE = /^(?:net a payer|total (?:ttc|t t c))\b/;
+/**
+ * { debut, fin } (indices de rangées, fin exclue) où O peut travailler, ou null (O coupé). Jamais « tout le PDF » : la zone commence à la PREMIÈRE ouverture de la facture traitée et finit à la première rangée
+ * « net à payer » / « total TTC » (un bon de livraison valorisé joint, un devis ou un avoir avant la facture ne fournissent jamais de cadre à O).
+ * - Des ouvertures, toutes de la facture traitée (numéro identique, comparé en entier) : UN seul document ; la zone va de la première ouverture à la fin de facture.
+ * - Des ouvertures d'autres documents : le segment de la facture traitée, de son en-tête jusqu'à la prochaine ouverture d'un autre document, ou la fin de facture. Il faut UN seul segment.
+ * Numéro de la facture absent, en-tête non reconnu, numéro trouvé plusieurs fois, numéro seul différent de même forme : null.
+ */
+function perimetreDeO(rs, numero) {
+  const voulu = compact(String(numero ?? ''));
+  if (!voulu) return null;
+  const { ouvertures, etranger } = ouverturesDeDocument(rs, voulu);
+  if (etranger || !ouvertures.length) return null;
+  const miennes = ouvertures.filter((o) => o.genre === 'facture' && o.numero === voulu);
+  if (!miennes.length) return null;
+  const debut = miennes[0].i;
+  const total = rs.findIndex((r, i) => i > debut && RE_FIN_DE_FACTURE.test(r.n));
+  let fin = total === -1 ? rs.length : total;
+  if (miennes.length !== ouvertures.length) {
+    let blocs = 0;
+    ouvertures.forEach((o, k) => { if (miennes.includes(o) && !(k > 0 && miennes.includes(ouvertures[k - 1]))) blocs += 1; });
+    if (blocs !== 1) return null;
+    const derniere = miennes[miennes.length - 1].i;
+    const suivante = ouvertures.find((o) => o.i > derniere && !miennes.includes(o))?.i ?? rs.length;
+    fin = Math.min(fin, suivante);
+  }
+  return { debut, fin };
+}
+
+/**
+ * Correctif O (ordre) : les lignes de la facture sont dans l'ordre du PDF. `choix` : [{ l, rangees: [indices dans rs, croissants] }] pour les lignes qui ont au moins une rangée candidate, dans l'ordre des positions.
+ * Une ligne n'est posée que si TOUTES les solutions complètes strictement croissantes (une rangée par ligne, de plus en plus bas) lui donnent la même rangée ; aucune solution : rien. Rend Map(ligne -> indice de rangée).
+ */
+function appariementParOrdre(choix) {
+  const n = choix.length, avant = [], apres = new Array(n);
+  for (let i = 0; i < n; i += 1) {
+    const plancher = i === 0 ? -1 : Math.min(...avant[i - 1]);
+    avant[i] = new Set(choix[i].rangees.filter((r) => r > plancher));
+    if (!avant[i].size) return new Map();
+  }
+  for (let i = n - 1; i >= 0; i -= 1) {
+    const plafond = i === n - 1 ? Infinity : Math.max(...apres[i + 1]);
+    apres[i] = new Set(choix[i].rangees.filter((r) => r < plafond));
+  }
+  const sortie = new Map();
+  for (let i = 0; i < n; i += 1) {
+    const possibles = [...avant[i]].filter((r) => apres[i].has(r));
+    if (possibles.length === 1) sortie.set(choix[i].l, possibles[0]);
+  }
+  return sortie;
+}
+
 /**
  * Les repères d'une facture. `lignes` : [{ position, reference_fournisseur, designation, quantite, montant_ht (valeur LUE), ajoutee_a_la_main }] ; `bons` : `extraction.bons` ;
  * `extraction` : si elle porte `lignes_lues` et que les lignes ne collent plus, rien (même règle que l'écran). Les lignes ajoutées à la main n'ont jamais de repère.
  * Rend [{ nature: 'ligne' | 'bl' | 'chantier', position, page, x, y, largeur, hauteur }] ; [] si rien de sûr.
  */
-export function repererFacture({ pages, lignes, bons = [], extraction = null }) {
+export function repererFacture({ pages, lignes, bons = [], extraction = null, numero = null }) {
   if (!Array.isArray(pages) || !pages.length || !Array.isArray(lignes) || !lignes.length) return [];
   const colle = lectureQuiColle(extraction, lignes);
   if (Array.isArray(extraction?.lignes_lues) && !colle) return [];
@@ -126,14 +302,54 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null }) 
   const sortie = [];
   const poser = (nature, position, cadre) => { if (cadre) sortie.push({ nature, position, ...cadre }); };
   // 1. Les lignes : une seule rangée du PDF entier doit convenir, ET cette rangée ne doit convenir qu'à UNE seule ligne (sinon aucune des deux n'a de repère : un faux cadre est pire que pas de cadre).
-  const retenues = [];
+  //    Après la recherche normale : S (signe) sur les cas ambigus, F (mots de la désignation) si la référence ne donne rien, puis O (ordre des lignes) pour départager ce qui reste.
+  // Étape 1 : EXACTEMENT la règle d'avant (référence, désignation, repli TTC ; une rangée n'est donnée qu'à une seule ligne). Aucun cadre posé ici n'est jamais effacé ni déplacé par la suite.
+  const base = new Map();
   for (const l of aLire) {
     const tl = tauxPourLigne(l, taux, extraction, lignes);
     const autresHT = new Set(aLire.filter((x) => x !== l && nombreOuNull(x.montant_ht) !== null).map((x) => centimes(x.montant_ht)));
-    const c = candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null);
-    if (c.length === 1) retenues.push({ l, r: c[0] });
+    base.set(l, candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null, aLire));
   }
-  for (const { l, r } of retenues) if (retenues.filter((x) => x.r === r).length === 1) poser('ligne', Number(l.position), cadreDeRangee(r));
+  const posees = new Map();
+  const comptes = new Map();
+  for (const c of base.values()) if (c.length === 1) comptes.set(c[0], (comptes.get(c[0]) ?? 0) + 1);
+  for (const [l, c] of base) if (c.length === 1 && comptes.get(c[0]) === 1) posees.set(l, c[0]);
+  // Étape 2 : seulement pour les lignes sans cadre, et jamais sur une rangée déjà donnée. Candidates : celles de l'étape 1 (ou le montant nul, ou les mots de la désignation), sans « sous-total » s'il y a mieux,
+  // sans la rangée de signe contraire (S).
+  const cands = new Map();
+  const reduites = new Set();   // lignes dont la rangée unique vient d'un écart (signe, sous-total) : prouvée seulement dans la zone d'une facture reconnue
+  for (const l of aLire) {
+    if (posees.has(l)) { cands.set(l, [posees.get(l)]); continue; }
+    let c = base.get(l);
+    if (!c.length) c = candidates(rs, entetes, l, null, aLire, true);
+    if (!c.length) c = candidatesParMots(rs, entetes, l);
+    const n = ecarterSigneContraire(departagerParSigne(sansSousTotal(c), l), l);
+    cands.set(l, n);
+    if (n.length < c.length) reduites.add(l);
+  }
+  // O n'agit que sur UNE facture dont les positions de lignes sont toutes différentes.
+  const positionsUniques = new Set(aLire.map((l) => Number(l.position))).size === aLire.length && aLire.every((l) => Number.isFinite(Number(l.position)));
+  // O : le découpage du PDF doit être prouvé (voir `perimetreDeO`), et seules comptent les lignes dont toutes les rangées candidates DE LA ZONE sont écrites à l'identique (le même article dans deux blocs) :
+  // une rangée qui diffère d'un mot n'est jamais « la jumelle » d'une ligne dont la vraie rangée serait illisible. Une ligne dont l'unique rangée est hors de la zone contredit le découpage : O est coupé.
+  const zone = positionsUniques ? perimetreDeO(rs, numero ?? extraction?.numero) : null;
+  // Un PDF où l'on reconnaît un autre document (autre facture, avoir, relevé, numéro étranger) : un écart de signe n'y prouve rien hors de la zone de la facture.
+  const voulu = compact(String(numero ?? extraction?.numero ?? ''));
+  const { ouvertures: ouv, etranger: etr } = ouverturesDeDocument(rs, voulu);
+  const autresDocuments = etr || ouv.some((o) => !(o.genre === 'facture' && o.numero === voulu));
+  const dansLaZone = (r) => { const i = rs.indexOf(r); return i >= zone.debut && i < zone.fin; };
+  const dejaDonnees = new Set(posees.values());
+  const comptes2 = new Map();
+  for (const [l, c] of cands) if (!posees.has(l) && c.length === 1) comptes2.set(c[0], (comptes2.get(c[0]) ?? 0) + 1);
+  for (const [l, c] of cands) if (!posees.has(l) && c.length === 1 && comptes2.get(c[0]) === 1 && !dejaDonnees.has(c[0]) && (!reduites.has(l) || (zone ? dansLaZone(c[0]) : !autresDocuments))) { posees.set(l, c[0]); dejaDonnees.add(c[0]); }
+  let choix = [];
+  if (zone && !aLire.some((l) => cands.get(l).length === 1 && !dansLaZone(cands.get(l)[0]))) {
+    const dedans = (l) => cands.get(l).filter(dansLaZone);
+    choix = aLire.filter((l) => { const c = dedans(l); return c.length > 0 && c.every((r) => r.texte === c[0].texte); })
+      .sort((x, y) => Number(x.position) - Number(y.position))
+      .map((l) => ({ l, rangees: dedans(l).map((r) => rs.indexOf(r)).sort((x, y) => x - y) }));
+  }
+  for (const [l, i] of appariementParOrdre(choix)) if (!posees.has(l) && !dejaDonnees.has(rs[i])) { posees.set(l, rs[i]); dejaDonnees.add(rs[i]); }
+  for (const [l, r] of posees) poser('ligne', Number(l.position), cadreDeRangee(r));
   // 2. Les bons : l'en-tête dont le numéro est celui du bon (un seul dans tout le PDF), puis la rangée du chantier dans le bloc de ce bon.
   const parNumero = (b) => rs.map((_, i) => i).filter((i) => entetes[i]?.numero && compact(entetes[i].numero) === compact(b.numero));
   const positions = new Set(lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => Number(l.position)));
