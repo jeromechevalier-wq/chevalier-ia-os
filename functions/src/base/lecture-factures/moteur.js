@@ -8,7 +8,7 @@
 //   - Tout le reste (XML seul, image, fichier abîmé) : « non lu » (V1 = PDF seulement, Q4), sans appel.
 import { analyserFichier, FORMATS } from './format.js';
 import { CONSIGNE_EXTRACTION, contenuAvecPdf, jsonDeReponse } from './client-ia.js';
-import { regleDuFournisseur } from './fournisseurs/index.js';
+import { regleDuFournisseur, regleFacturXDuFournisseur, REGLES_FOURNISSEURS } from './fournisseurs/index.js';
 import { chercherIdentifiantsVendeur, chercherTvaClient, lireTvaFrancaise, tvaUeValide, tvaCompacte } from './identifiants.js';
 import { bonsDesLignes } from './bons-livraison.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './conversion.js';
@@ -453,16 +453,16 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, no
  * Un PDF à plusieurs documents (lecture par code) : les suivants sont dans `autres` [{ scan, lignes, avertissements }].
  * `modele` vide : lève une Error claire (la lecture est refusée, voir MODELE_LECTURE_FACTURES).
  */
-export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null, noterAppels = null, signaler = () => {}, positions = false }) {
+export async function lireFacture({ fichier, modele = MODELE_LECTURE_FACTURES, modeleSecours = MODELE_SECOURS_FACTURES, delais = null, client, espace = null, noterAppels = null, signaler = () => {}, positions = false, regles = REGLES_FOURNISSEURS }) {
   const suivi = { pages: null };
-  const lu = await lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions: positions === true, suivi });
+  const lu = await lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions: positions === true, suivi, regles });
   // PR 12c-1 : sans l'option `positions`, la réponse est EXACTEMENT celle d'avant (aucune clé de plus). Avec elle : `pages_positionnees` (les pages en rangées de morceaux avec leur cadre), la MÊME lecture du PDF que
   // celle du texte ; null si le PDF n'a pas été lu en entier (plus de 80 pages) ou pas lu du tout. Jamais gardée dans la base : elle ne sert qu'à noter les repères.
   if (positions !== true || !lu || typeof lu !== 'object') return lu;
   return { ...lu, pages_positionnees: Array.isArray(suivi.pages) && suivi.pages.length === suivi.nbPages ? suivi.pages : null };
 }
 
-async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions, suivi }) {
+async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, espace, noterAppels, signaler, positions, suivi, regles = REGLES_FOURNISSEURS }) {
   const appels = [];
   if (typeof modele !== 'string' || !modele.trim()) throw new Error('Modèle de lecture non choisi : la lecture automatique des factures est refusée.');
   const tri = await analyserFichier({ nom: fichier.nom, octets: fichier.octets, ...(positions ? { positions: true } : {}) });
@@ -478,7 +478,9 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
     let lignes = lignesXml;
     let secours = false;
     let fraisPied = [];
-    const regle = ia ? reconnaitre({ nom: entete.fournisseur, siret: entete.fournisseur_siret }) : null;
+    // Règle propre à un fournisseur de factures électroniques : ses BONS DE LIVRAISON sont lus dans le XML (lignes lues par le XML, sans IA) et repérés sur le PDF. Reconnu par son SIREN seulement.
+    const regleBons = !ia ? regleFacturXDuFournisseur({ siren: idXml.siren, siret: entete.fournisseur_siret }, regles) : null;
+    const regle = ia ? reconnaitre({ nom: entete.fournisseur, siret: entete.fournisseur_siret }) : regleBons;
     if (ia) {
       // L'en-tête vient du XML : le modèle principal n'est jugé que sur les lignes (présentes, et dont la somme retombe sur le HT du XML).
       const juger = (j) => { const f = former(Array.isArray(j.lignes) ? j.lignes : [], j.frais_pied); convertirLignesTtc(f); return f.lignes.length > 0 && !lignesFausses(f.lignes, f.scan.montant_ht); };
@@ -493,7 +495,8 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
     if (forme.scan.montant_ht !== null && lignesFausses(forme.lignes, forme.scan.montant_ht)) avertissements.push('somme_lignes_differente_ht');
     if (forme.remiseAVerifier) avertissements.push('remise_a_verifier');
     if (ia) releverParPosition(forme, { avertissements });
-    noter(forme, { avertissements, regle, lecture: ia ? 'ia' : 'xml' });
+    const diagnostic = regleBons ? bonsDuFournisseurFacturX(forme, { regle: regleBons, lignesXml, rangs: tri.rangs, avertissements }) : null;
+    noter(forme, { avertissements, regle, lecture: ia ? 'ia' : 'xml', ...(diagnostic ? { diagnostic_bons: diagnostic } : {}) });
     return { ok: true, format: tri.format, ...forme, autres: [], appels, avertissements, secours, regle_fournisseur: regle?.id ?? null };
   }
   if (!FORMATS_PDF.has(tri.format)) return { ok: false, erreur: `Lecture impossible : ${String(tri.raison ?? tri.format).slice(0, 150)}`, format: tri.format, appels };
@@ -522,6 +525,20 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   releverParPosition(forme, { rangs: (tri.rangs ?? []).flat(), avertissements });
   noter(forme, { avertissements, regle, lecture: 'ia' });
   return { ok: true, format: tri.format, ...forme, autres: [], appels, avertissements, secours, regle_fournisseur: regle?.id ?? null };
+}
+
+/**
+ * Les bons de livraison d'un fournisseur de factures électroniques, lus par SA règle (`regle.lireBonsFacturX`, voir fournisseurs/) dans le XML et le texte du PDF, rangés dans `extraction.bons` avec
+ * `lignes_lues` comme les autres lectures par position. Les lignes lues, leurs montants et le total ne changent JAMAIS. Les lignes du XML doivent être celles de la facture, une à une (même nombre,
+ * même montant HT) : sinon rien n'est rangé. Rend le diagnostic de la règle (pourquoi rien, ou combien de bons), jamais un texte du PDF.
+ */
+function bonsDuFournisseurFacturX(forme, { regle, lignesXml, rangs, avertissements }) {
+  const memes = Array.isArray(lignesXml) && lignesXml.length === forme.lignes.length
+    && lignesXml.every((x, i) => (x.total_ht ?? null) === null || forme.lignes[i].montant_ht === null || Math.abs(Math.abs(x.total_ht) - Math.abs(forme.lignes[i].montant_ht)) < 0.005);
+  const r = memes ? regle.lireBonsFacturX({ lignes: lignesXml, rangs }) : { bons: [], avertissements: ['bl_a_verifier'], diagnostic: { bons: 'abandon', raison: 'lignes_xml_differentes_des_lignes_lues' } };
+  for (const a of r.avertissements ?? []) if (!avertissements.includes(a)) avertissements.push(a);
+  if (r.bons.length) { forme.scan.extraction.bons = r.bons; forme.scan.extraction.lignes_lues = forme.lignes.map((l) => l.montant_ht); }
+  return r.diagnostic ?? null;
 }
 
 /**

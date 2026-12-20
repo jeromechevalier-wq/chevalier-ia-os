@@ -4,13 +4,34 @@
 // Une règle peut fournir `lire(pages)` (lecture par code, sans IA) et une consigne pour les appels à l'IA. Un PDF scanné (sans texte) n'a pas de règle.
 import simc from './simc.js';
 import denier from './denier.js';
+import fournisseurFacturX from './fournisseur-facturx.js';
+import { createHash } from 'node:crypto';
 
-export const REGLES_FOURNISSEURS = Object.freeze([simc, denier]);
+export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, fournisseurFacturX]);
 
 const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const chiffres = (s) => String(s ?? '').replace(/\D/g, '');
 /** Le SIREN écrit dans un texte, seul ou suivi des 5 chiffres du SIRET, jamais au milieu d'une suite de chiffres. */
 const sirenEcrit = (siren, texte) => new RegExp(`(?<!\\d)${siren.slice(0, 3)}[ .|]{0,3}${siren.slice(3, 6)}[ .|]{0,3}${siren.slice(6)}(?:[ .|]{0,3}\\d{5})?(?!\\d)`).test(texte);
+
+/**
+ * Vrai si ce SIREN (9 chiffres) est celui de la règle : écrit dans `sirens`, ou connu seulement par son empreinte SHA-256 dans `empreintesSiren` (un SIREN qui n'est pas écrit dans le dépôt public).
+ * Jamais vrai pour un SIREN absent ou mal formé.
+ */
+export function reconnaitSiren(regle, siren) {
+  const s = chiffres(siren);
+  if (s.length !== 9 || !regle) return false;
+  return (regle.sirens ?? []).includes(s) || (regle.empreintesSiren ?? []).includes(createHash('sha256').update(s).digest('hex'));
+}
+
+/**
+ * La règle de lecture des BONS d'une facture électronique (Factur-X) du fournisseur, ou null : seulement par le SIREN lu dans le XML (écrit en clair ou par empreinte), jamais par le nom.
+ * Un fournisseur sans règle de ce genre : null, et la lecture est exactement celle d'avant. `indices` : { siren, siret } (le SIRET de 14 chiffres donne son SIREN).
+ */
+export function regleFacturXDuFournisseur({ siren = null, siret = null } = {}, regles = REGLES_FOURNISSEURS) {
+  const s9 = chiffres(siren).length === 9 ? chiffres(siren) : chiffres(siret).length === 14 ? chiffres(siret).slice(0, 9) : null;
+  return (s9 && regles.find((r) => typeof r.lireBonsFacturX === 'function' && reconnaitSiren(r, s9))) || null;
+}
 
 /** Rend la règle du fournisseur reconnu, ou null. `indices` : { nom, siret, siren, texte } (tout est facultatif). */
 export function regleDuFournisseur({ nom = null, siret = null, siren = null, texte = null } = {}, regles = REGLES_FOURNISSEURS) {
@@ -21,7 +42,7 @@ export function regleDuFournisseur({ nom = null, siret = null, siren = null, tex
     if (s9 && r.sirens.includes(s9)) return r;
     if (r.sirens.some((x) => x && sirenEcrit(x, t))) return r;
     if ((r.entetes ?? []).some((e) => e.test(t))) return r;
-    if (r.motsNom.some((m) => mots.has(normaliser(m)))) return r;
+    if ((r.motsNom ?? []).some((m) => mots.has(normaliser(m)))) return r;
   }
   return null;
 }
@@ -46,6 +67,7 @@ export function decrireReglesFournisseurs(regles = REGLES_FOURNISSEURS) {
     }
     const reconnu = [
       ...(r.sirens ?? []).filter(Boolean).map((s) => `SIREN ${sirenLisible(s)}`),
+      ...((r.empreintesSiren ?? []).length ? ['son numéro SIREN (gardé sous forme codée, non écrit dans le code)'] : []),
       ...((r.entetes ?? []).length ? ['un en-tête propre à ses factures'] : []),
       ...((r.motsNom ?? []).length ? ['son nom dans une facture électronique (Factur-X)'] : []),
     ];
