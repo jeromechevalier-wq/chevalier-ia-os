@@ -12,7 +12,7 @@ import { MOTS_ETATS } from './etat-articles.js';
 export function pastilleEtat(etat, { role = 'etat-fournisseur' } = {}) {
   if (!etat) return null;
   feuilleCommune();
-  // « Prix accepté » n'est pas un statut de négociation : une mention en texte neutre, pas une pastille.
+  // « Hausse acceptée » n'est pas un statut de négociation : une mention en texte neutre, pas une pastille.
   const pastille = h('span', { class: etat.cle === 'accepte' ? 'aide ac-mention-etat' : `ta-hausse-pastille ${etat.classe}`, dataset: { role, etat: etat.cle, plus: String(etat.plus ?? 0) } }, etat.libelle);
   if (!etat.plus) return pastille;
   return h('span', { class: 'ac-etat-groupe', dataset: { role: `${role}-groupe` } }, pastille, iconeInfo(etat.bulle, `État : ${MOTS_ETATS[etat.cle]}`));

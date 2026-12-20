@@ -1138,11 +1138,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const connue = reponse?.decision_id && (prix?.discussions ?? []).some((x) => x.decision_id === reponse.decision_id);
     await apresGestePrix(connue ? MESSAGE_DEJA_A_NEGOCIER : MESSAGE_A_NEGOCIER);
   }
-  /** « ✓ Accepter le nouveau prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
+  /** « ✓ Accepter la hausse du prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
   async function accepterPrix(alarme) {
     if (occupe || !d) return;
     const clot = negociationEnCoursOuverte(discussionEnCours(prix?.discussions, alarme.article_fournisseur_id));
-    if (!(await confirmer(clot ? TITRE_CLORE : TITRE_ACCEPTER_PRIX, clot ? `${confirmationAccepter(alarme)} ${PHRASE_CLOTURE}` : confirmationAccepter(alarme), { libelleOk: clot ? TITRE_CLORE : 'Accepter le nouveau prix' }))) return;
+    if (!(await confirmer(clot ? TITRE_CLORE : TITRE_ACCEPTER_PRIX, clot ? `${confirmationAccepter(alarme)} ${PHRASE_CLOTURE}` : confirmationAccepter(alarme), { libelleOk: clot ? TITRE_CLORE : 'Accepter la hausse du prix' }))) return;
     if (!vivant) return;
     poserOccupe(true); erreurPrix = ''; rendre();
     try { await donnees().accepterPrix(corpsLigne(alarme)); } catch (e) {

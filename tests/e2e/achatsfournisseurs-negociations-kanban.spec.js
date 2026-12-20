@@ -185,6 +185,25 @@ test('K6 : « Poids € » (A au départ) ne change que « À décider », en Ka
   await expect(page.locator('tr.ligne-liste[data-cle="f-quatre"] .sn-statut')).toHaveCount(0);
 });
 
+test('K8 (40-8, 20/12/2026) l’adresse des négociations d’un fournisseur ouverte À FROID montre ses négociations ; un identifiant inconnu revient à « Négociations » avec un message ; quitter vers « Fournisseurs » ferme la page sans la rouvrir', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page, `${MENU_NEG}/f-un`); // à froid : aucune liste affichée avant
+  const pageNego = page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]');
+  await expect(pageNego.locator('[data-role="fiche-titre"]')).toHaveText('Fournisseur un');
+  await expect(pageNego.locator('[data-role="negociation-fiche"]')).toBeVisible();
+  await expect(entree(page, MENU_NEG)).toHaveAttribute('aria-current', 'page');
+  // quitter par le menu « Fournisseurs » : la liste, aucune fiche rouverte (l'adresse n'en porte pas)
+  await entree(page, MENU_FOURN).click();
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste(\?.*)?$/);
+  await expect(page.locator('[data-role="fiche-fournisseur"]')).toBeHidden();
+  await expect(page.locator('.page-fournisseurs')).not.toHaveClass(/fiche-ouverte/);
+  // identifiant inconnu : retour à « Négociations », avec le message
+  await page.evaluate((r) => { location.hash = `#/${r}/inconnu-zzz`; }, MENU_NEG);
+  await expect(page.locator('.toast').filter({ hasText: 'Ce fournisseur est introuvable : retour à la liste.' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
+  await expect(page.locator('[data-role="fiche-fournisseur"]')).toBeHidden();
+});
+
 test('K7 (40-5, 20/12/2026) : clic ou Entrée sur une carte ouvre LES NÉGOCIATIONS de ce fournisseur (le cadre complet, avec ses gestes) ; « Fiche du fournisseur → » mène à sa fiche ; « Négociations » reste allumé', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);

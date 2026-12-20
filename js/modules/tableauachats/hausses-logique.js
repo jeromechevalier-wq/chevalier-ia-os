@@ -1,5 +1,5 @@
 // Module Achats « Tableau de bord 2 », onglet « Prix et hausses » (043, idée 13, proposition A validée par Jérôme le 30/11/2026) : LOGIQUE PURE de la zone de décision
-// d'une carte (boutons « Accepter le nouveau prix », « À négocier » ; pastilles d'état « Prix accepté », « À négocier » ; « Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026 : on gère des achats, pas des commandes). Aucun réseau, aucun écran : testée par node. L'écriture est dans hausses.js (seul fichier qui écrit).
+// d'une carte (boutons « Accepter la hausse du prix », « À négocier » ; pastilles d'état « Hausse acceptée », « À négocier » ; « Changer de fournisseur » retiré à la demande de Jérôme le 30/11/2026 : on gère des achats, pas des commandes). Aucun réseau, aucun écran : testée par node. L'écriture est dans hausses.js (seul fichier qui écrit).
 // La règle (« en hausse », « à décider ») est celle de la base (v_hausses_etat, migration 043 ; 131 : dernier prix au-dessus du prix d'avant, sans seuil) : ce fichier ne la recalcule pas, il dit quoi montrer.
 import { formater } from './formats.js';
 import { filtresParDefaut, dateJourFichier } from './filtrage.js';
@@ -21,7 +21,7 @@ export const BOUTONS_DECISION = Object.freeze([
 ]);
 /** Libellés d'ÉTAT (pastille après décision) : les décisions proposées ET l'ancienne « changer_fournisseur » (jamais un trou si la base en a une). */
 export const LIBELLES_DECISION = Object.freeze({ acceptee: '✓ Hausse acceptée', a_negocier: 'À négocier', changer_fournisseur: '⇄ Changer de fournisseur' });
-/** Une couleur par décision (jetons du thème dans css/tableauachats.css) : Prix accepté vert (--succes), À négocier orange (--attention), Changer rouge (--retard). */
+/** Une couleur par décision (jetons du thème dans css/tableauachats.css) : Hausse acceptée vert (--succes), À négocier orange (--attention), Changer rouge (--retard). */
 export const CLASSES_PASTILLE = Object.freeze({ acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
 export const TEXTE_RETIRE_FILTRES = 'Retire les filtres pour décider';
 /** Aucun achat de l'article sur la période de l'espace (aucune ligne dans v_hausses_etat) : « – ⓘ » et cette bulle ; le bouton reste visible, grisé (la base refuserait : aucun_achat). */
@@ -78,7 +78,7 @@ export function phraseRetour(hausse, unite = '', negociation = null) {
     return `Le dernier prix (${prix(hausse.prix_dernier, unite)}) dépasse le prix de référence${le ? ` du ${le}` : ''} (${formater(negociation.prix_obtenu, 'prix')})`;
   }
   const quand = jjmm(hausse.decide_le);
-  // (2) Prix accepté (le prix de référence est alors le prix accepté) : la même phrase, avec le prix accepté et sa date ; elle remplace « Le prix a remonté depuis la décision du… » pour ce cas.
+  // (2) Hausse acceptée (le prix de référence est alors le prix accepté) : la même phrase, avec le prix accepté et sa date ; elle remplace « Le prix a remonté depuis la décision du… » pour ce cas.
   if (hausse.decision === 'acceptee' && Number.isFinite(hausse.prix_dernier) && Number.isFinite(hausse.prix_decision) && arrondi(hausse.prix_dernier, 6) > arrondi(hausse.prix_decision, 6)) {
     return `Le dernier prix (${prix(hausse.prix_dernier, unite)}) dépasse le prix de référence${quand ? ` du ${quand}` : ''} (${formater(hausse.prix_decision, 'prix')})`;
   }
@@ -100,7 +100,7 @@ export function variationAvant(hausse) {
 /** « +21,1 % » ; sous 0,1 % deux décimales (« +0,01 % ») pour ne jamais écrire « +0,0 % » sur une hausse d'un centime. */
 export const texteVariation = (pct) => `${pct < 0 ? '−' : '+'}${formater(Math.abs(pct), Math.abs(pct) >= 0.1 ? 'pourcent1' : 'pourcent2')}`;
 /**
- * 131 (dessin SIMPLIF-FICHE, page 5) : la phrase sous « Accepter le nouveau prix » : « Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. Accepter en fait ton prix
+ * 131 (dessin SIMPLIF-FICHE, page 5) : la phrase sous « Accepter la hausse du prix » : « Le prix est passé de 0,38 € (le 31/07) à 0,46 € (le 30/09) : +21,1 %. Accepter en fait ton prix
  * de référence. » Prix d'avant, date du passage et dernier prix de la base (v_hausses_passage, v_hausses_etat). Les prix s'écrivent avec 4 décimales quand les deux, arrondis à 2 décimales, seraient
  * égaux (une hausse d'un centime ne doit jamais se lire « 0,34 € à 0,34 € »). null si l'article n'est pas en hausse ou si le prix d'avant manque (base sans 131).
  */
@@ -137,7 +137,7 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
   const memeCarte = () => !filtresBloquent(filtres, t) && carte && carte.date_dernier === hausse.date_dernier && memePrix(carte.prix_dernier, hausse.prix_dernier)
     && carte.date_premier === hausse.date_premier && memePrix(carte.prix_premier, hausse.prix_premier) && memeAvant();
   if (hausse.en_hausse !== true) {
-    // 060 : « À négocier » est proposé sur tout article acheté (prix stable ou en baisse compris) ; « Accepter le nouveau prix » reste réservé aux hausses.
+    // 060 : « À négocier » est proposé sur tout article acheté (prix stable ou en baisse compris) ; « Accepter la hausse du prix » reste réservé aux hausses.
     // Une négociation déjà lisible (accord, refus, terminée, en discussion) garde la zone d'avant (« rien » : la pastille de son résultat, voir hausses.js).
     if (negociation) return { genre: 'rien' };
     if (pastille?.decision === 'a_negocier' && !ouvert) return { genre: 'pastille', pastille };
@@ -221,7 +221,7 @@ export function phraseSurcout(carteBase, { lettre = '', fournisseurCarte = '', j
 }
 
 // ------------------------------------------------------------------ « À négocier » (PR 3a, 03/12/2026) : l'ÉTAT d'une négociation sur la carte
-/** Les couleurs : accord = vert (comme « Prix accepté »), sans nouveau prix = orange (comme « À négocier »), En discussion = bleu (classe commune des Achats), décision remplacée = gris. */
+/** Les couleurs : accord = vert (comme « Hausse acceptée »), sans nouveau prix = orange (comme « À négocier »), En discussion = bleu (classe commune des Achats), décision remplacée = gris. */
 export const CLASSES_RESULTAT = Object.freeze({ accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', terminee: 'ta-hausse-terminee' });
 /**
  * La pastille de l'état d'une négociation (ligne de l'écran : v_negociations jointe à v_discussions) ; null quand la pastille de la décision suffit (« À négocier ») ou quand rien n'a été noté

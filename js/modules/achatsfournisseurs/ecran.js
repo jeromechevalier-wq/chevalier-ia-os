@@ -1044,7 +1044,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     const versFiche = poste?.ouvrirOnglet && ongletsPossibles() ? posteDeFournisseur(id, fo.nom).adresse : `${ROUTE_LISTE}/${encodeURIComponent(id)}`;
     return [h('header', { class: 'ff-tete', dataset: { role: 'negociations-fournisseur-tete' } },
       h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, initiales(fo.nom)),
-      h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, fo.nom), h('p', { class: 'aide' }, TEXTES_NEGOCIATIONS_FOURNISSEUR.sousTitre)),
+      h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, fo.nom), h('p', { class: 'aide' }, TEXTES_NEGOCIATIONS_FOURNISSEUR.sousTitre), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null),
       h('div', { class: 'ff-actions' }, h('a', { class: 'ct-lien', href: lien(versFiche), dataset: { role: 'voir-fiche-fournisseur' } }, TEXTES_NEGOCIATIONS_FOURNISSEUR.voirFiche))),
     cadreNegociations.cadre?.element ?? blocEtat('status', 'vide', h('p', {}, TEXTES_NEGOCIATIONS_FOURNISSEUR.indisponible))];
   }
@@ -1098,7 +1098,7 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
   const voirTous = () => choisirVue('tous');
 
   /** L'adresse change entre `liste` et `liste/negociations` sur l'écran DÉJÀ monté : la vue change, sans remonter l'écran (recherche, autres filtres et défilement gardés). */
-  function regler(voulue) {
+  function regler(voulue, { avecFiche = true } = {}) {
     if (typeof voulue !== 'boolean' || surNegociations === voulue) return;
     surNegociations = voulue;
     effacerAvisDecision();
@@ -1110,7 +1110,8 @@ export function rendreEcran(conteneur, { lire = lireFournisseurs, gestesCreation
     majTitre();
     if (zone) dessinerZone();
     // La page ouverte change de forme avec la vue : la fiche (« Fournisseurs ») ou les négociations du fournisseur (« Négociations »).
-    if (ficheCle !== null) { const id = ficheCle; ficheFournisseur.liberer(); libererNegociations(); void ouvrirFiche(id); }
+    // Seulement si la nouvelle adresse porte encore une fiche : sinon `montrerFiche(null)` la ferme juste après (rien à rouvrir, aucune lecture pour rien).
+    if (ficheCle !== null && avecFiche) { const id = ficheCle; ficheFournisseur.liberer(); libererNegociations(); void ouvrirFiche(id); }
   }
 
   /** Revient à la liste ; le focus retourne sur le nom du fournisseur dont la fiche était ouverte. */

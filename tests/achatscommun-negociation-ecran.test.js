@@ -154,6 +154,13 @@ test('40-1 la carte résume en une ligne : « 3 en cours · 3 hausses à décide
   assert.equal(TEXTES_CARTE_FICHE.titre, 'Négociations');
   assert.equal(TEXTES_CARTE_FICHE.lien, 'Ouvrir les négociations de ce fournisseur →');
 });
+test('40-1b le compte « en cours » et le montant viennent de la MÊME source (chiffres.enCours.nb) : un nombre reçu à part ne le contredit pas ; « aucune » seulement à 0', () => {
+  const r = resumeCarteFiche({ nbEnCours: 5, chiffres: chiffresCarte(somme(2, 800), somme(0, 0)) });
+  assert.deepEqual(r.parties, ['2 en cours']);
+  assert.equal(ns(r.enJeu.texte), '800 € / an en jeu');
+  assert.equal(resumeCarteFiche({ nbEnCours: 4, chiffres: chiffresCarte(somme(0, 0), somme(0, 0)) }).rien, true);
+  assert.equal(resumeCarteFiche({ nbEnCours: 0, chiffres: chiffresCarte(somme(1, 100), somme(0, 0)) }).rien, false);
+});
 test('40-1 une partie à zéro n’est pas écrite ; « 1 hausse » au singulier', () => {
   assert.deepEqual(resumeCarteFiche({ nbEnCours: 0, chiffres: chiffresCarte(somme(0, null), somme(1, 120)) }).parties, ['1 hausse à décider']);
   assert.deepEqual(resumeCarteFiche({ nbEnCours: 2, chiffres: chiffresCarte(somme(2, 300), somme(0, null)) }).parties, ['2 en cours']);

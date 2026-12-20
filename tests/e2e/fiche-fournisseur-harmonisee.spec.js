@@ -113,6 +113,48 @@ test('42-2 (20/12/2026) « Enregistrer » d’un champ n’envoie que CE champ �
   await expect.poll(() => appels(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { nom_court: 'Point Q' } }]);
 });
 
+test('42-5 (20/12/2026) nom vidé, porte qui refuse, panne de réseau : la saisie est gardée et le message se lit SOUS le champ ; rien d’envoyé pour un nom vide', async ({ page }) => {
+  await demarrer(page);
+  const saisie = resume(page).locator('[data-role="stylo-saisie"]');
+  const message = saisie.locator('[data-erreur="fiche"]');
+  await resume(page).locator('[data-action="modifier-champ"][data-champ="nom"]').click();
+  const champ = resume(page).locator('input[data-champ="nom"]');
+  // 1. nom vidé : refus sur place, rien ne part
+  await champ.fill('   ');
+  await saisie.locator('[data-action="enregistrer-fiche"]').click();
+  await expect(message).toHaveText('Le nom est obligatoire.');
+  expect(await appels(page, '/action/modifier_fournisseur')).toEqual([]);
+  // 2. la porte refuse : le message du serveur sous le champ, la saisie gardée, les boutons de nouveau actifs
+  // Le réseau de la base est le crochet des émulateurs (window.__accesBase.fetchImpl) : on y pose le refus, puis la panne.
+  await page.evaluate(() => {
+    const f = window.__accesBase.fetchImpl;
+    window.__refusFiche = 'refus';
+    window.__accesBase.fetchImpl = (url, init) => {
+      if (!String(url).includes('/action/modifier_fournisseur')) return f(url, init);
+      if (window.__refusFiche === 'panne') return Promise.reject(new TypeError('Failed to fetch'));
+      return Promise.resolve(new Response(JSON.stringify({ code: 'refus', message: 'Ce nom est déjà pris par un autre fournisseur.' }), { status: 409, headers: { 'Content-Type': 'application/json' } }));
+    };
+  });
+  await champ.fill('Nom Refusé');
+  await saisie.locator('[data-action="enregistrer-fiche"]').click();
+  await expect(message).toBeVisible();
+  await expect(message).not.toHaveText('');
+  await expect(champ).toHaveValue('Nom Refusé');
+  await expect(saisie.locator('[data-action="enregistrer-fiche"]')).toBeEnabled();
+  const boiteChamp = await champ.boundingBox();
+  const boiteMessage = await message.boundingBox();
+  expect(boiteMessage.y).toBeGreaterThanOrEqual(boiteChamp.y + boiteChamp.height - 1); // sous le champ
+  await capture(page, '42-5-refus-sous-le-champ', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
+  // 3. panne de réseau : même chose
+  await page.evaluate(() => { window.__refusFiche = 'panne'; });
+  await champ.fill('Nom En Panne');
+  await saisie.locator('[data-action="enregistrer-fiche"]').click();
+  await expect(message).toBeVisible();
+  await expect(message).not.toHaveText('');
+  await expect(champ).toHaveValue('Nom En Panne');
+  await expect(tete(page).locator('[data-role="fiche-titre"]')).toHaveText('Point Q Matériaux'); // rien n'a changé
+});
+
 test('42-3 (H2c, 20/12/2026) plus de gros bouton « Modifier » dans la fiche ; Résumé replié au départ : l’ouvrir montre les stylos', async ({ page }) => {
   await demarrer(page, {}, { ouvrirBlocs: false });
   await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toHaveCount(0);
@@ -251,6 +293,22 @@ test('40-6 (H14, 20/12/2026) la case « Fournisseur de test » n’existe plus :
   await expect(fiche(page)).not.toContainText('Fournisseur de test');
   await capture(page, 'H14-plus-de-case-test', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
   expect(await appels(page, '/action/modifier_fournisseur')).toEqual([]);
+});
+
+test('40-6c (20/12/2026) Réglages › Mes tests : la liste des fournisseurs de test, « Ne plus le marquer comme test » et un fournisseur à marquer, par la porte existante', async ({ page }) => {
+  await demarrer(page, {}, { essai: true });
+  await page.evaluate(() => { location.hash = '#/reglages/tests'; });
+  const sec = page.locator('#reglages-fournisseurs-test');
+  await expect(sec.locator('h2')).toHaveText('Fournisseurs de test');
+  const ligne = sec.locator('[data-role="fournisseurs-test-liste"] li');
+  await expect(ligne).toHaveCount(1);
+  await expect(ligne).toContainText('Point Q Matériaux');
+  await expect(ligne.locator('[data-badge="test"]')).toHaveText('[TEST]');
+  await expect(sec.locator('[data-action="marquer-fournisseur-test"]')).toBeDisabled(); // rien de choisi
+  await sec.scrollIntoViewIfNeeded();
+  await capture(page, '40-6c-reglages-fournisseurs-de-test');
+  await ligne.locator('[data-action="retirer-fournisseur-test"]').click();
+  await expect.poll(() => appels(page, '/action/modifier_fournisseur')).toEqual([{ id: 'fo1', champs: { essai: false } }]);
 });
 
 test('40-6b (H14b, 20/12/2026) titulaire ou non : jamais de bouton « … » dans l’en-tête', async ({ page }) => {

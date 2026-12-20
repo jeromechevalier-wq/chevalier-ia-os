@@ -799,7 +799,7 @@ test('H-1 Prix et hausses : un article en hausse sans décision a deux boutons (
   await expect(zoneHausse(page, 'art-treillis').locator('[data-action="contacter-groupe"]')).toHaveCount(0);
   await capturer(page, info, 'H-1-decision-autre-personne');
   await ouvrirGroupe(page, 'art:art-beton');
-  await expect(zoneHausse(page, 'art-beton')).toHaveAttribute('data-etat', 'negocier_seul'); // 060 : la base dit « pas en hausse » : « À négocier » seul, sans « Accepter le nouveau prix » (test 2)
+  await expect(zoneHausse(page, 'art-beton')).toHaveAttribute('data-etat', 'negocier_seul'); // 060 : la base dit « pas en hausse » : « À négocier » seul, sans « Accepter la hausse du prix » (test 2)
   const puce = page.locator('[data-role="a-negocier"]');
   await expect(puce).toHaveText('À négocier1');
   await puce.click();
@@ -825,7 +825,7 @@ test('2 Prix et hausses : (39-2, 39-3) un article en baisse a le bouton « À n�
   const zone = zoneHausse(page, 'art-beton');
   await expect(zone).toHaveAttribute('data-etat', 'negocier_seul');
   await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['À négocier']);
-  await expect(zone.locator('[data-decision="acceptee"]')).toHaveCount(0); // « Accepter le nouveau prix » reste réservé aux hausses
+  await expect(zone.locator('[data-decision="acceptee"]')).toHaveCount(0); // « Accepter la hausse du prix » reste réservé aux hausses
   await expect(zone.locator('[data-role="hausse-avertissement"]')).toHaveCount(0); // 39-3 (20/12/2026) : plus de phrase grise sous « À négocier »
   await expect(zone).not.toContainText('classé en hausse');
   await expect(zone.locator('[data-decision="a_negocier"]')).toBeEnabled();
@@ -1006,7 +1006,7 @@ test('H-5 Prix et hausses : un refus de la porte s\'affiche et rend les boutons 
   expect(toutes[0]).toContain('Décidé le;Fournisseur');
   expect(toutes).toHaveLength(3);
   expect(toutes.join('\n')).toContain('À négocier');
-  expect(toutes.join('\n')).toContain('Prix accepté');
+  expect(toutes.join('\n')).toContain('Hausse acceptée');
   expect(toutes.join('\n')).not.toContain('@'); // jamais d'adresse e-mail : la personne s'écrit par son prénom
   await page.evaluate(() => { window.__mode.sansHausses = true; });
   expect(await exporter()).toHaveLength(1); // vue absente (043 pas installée) : en-têtes seuls, jamais d'erreur

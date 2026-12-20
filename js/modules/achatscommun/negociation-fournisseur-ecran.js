@@ -150,8 +150,10 @@ export const TEXTES_CARTE_FICHE = Object.freeze({
  * Rend { rien, parties: [texte], aDeciderManque (raison ou null), enJeu: { texte, manque, bulle } ou null }. « Rien » = ni négociation ni hausse à décider, ET on le sait (statuts lus).
  * Une partie à zéro n'est pas écrite ; un compte ou un montant illisible reste écrit, « – ⓘ » avec sa raison.
  */
-export function resumeCarteFiche({ nbEnCours = 0, chiffres = null } = {}) {
+export function resumeCarteFiche({ nbEnCours: nbRecu = 0, chiffres = null } = {}) {
   const lu = chiffres?.lu === true;
+  // UNE seule source pour le compte et le montant « en cours » : `chiffres.enCours.nb` (le nombre reçu à part ne sert que si les chiffres n'en donnent pas). « Aucune » seulement quand ce nombre vaut 0.
+  const nbEnCours = Number.isFinite(chiffres?.enCours?.nb) ? chiffres.enCours.nb : nbRecu;
   const nbADecider = lu ? (chiffres.aDecider?.nb ?? 0) : null;
   if (lu && !nbEnCours && !nbADecider) return { rien: true, parties: [], aDeciderManque: null, enJeu: null };
   const parties = [nbEnCours ? `${nbEnCours} en cours` : null, nbADecider ? `${pluriel(nbADecider, 'hausse', 'hausses')} à décider` : null].filter(Boolean);

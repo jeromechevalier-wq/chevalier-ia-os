@@ -294,7 +294,7 @@ test('M1 l’onglet d’un fournisseur allume « Fournisseurs » au menu ; au ch
 });
 
 // Décision de Jérôme du 20/12/2026 (elle remplace celle du 07/12) : le menu montre toujours l'écran où l'on est vraiment, jamais celui d'où l'on vient.
-test('M6 (41-1) une fiche fournisseur ouverte depuis Factures allume « Fournisseurs », jamais « Factures », même en changeant d’onglet puis en revenant', async ({ page }) => {
+test('M6 (41-1, 41-2) une fiche fournisseur ouverte depuis Factures allume « Fournisseurs » ; une facture ouverte dans son onglet allume « Factures » ; le menu suit en changeant d’onglet puis en revenant', async ({ page }) => {
   await demarrer(page);
   await versFactures(page);
   await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1'; });
@@ -303,6 +303,18 @@ test('M6 (41-1) une fiche fournisseur ouverte depuis Factures allume « Fourniss
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).not.toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
   await capture(page, 'M6-menu-montre-fournisseurs', { clip: { x: 0, y: 0, width: 900, height: 800 } });
+  // 41-2 : une FACTURE ouverte dans l'onglet du fournisseur est l'écran « Factures » ; retour à la fiche : de nouveau « Fournisseurs »
+  await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1/a1'; });
+  await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
+  await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
+  if (await page.locator('.coquille[data-menu="replie"]').count()) await page.getByRole('button', { name: 'Élargir le menu' }).click();
+  await page.waitForTimeout(800);
+  await entree(page, 'achatsfactures/liste').scrollIntoViewIfNeeded();
+  await capture(page, 'M6-facture-ouverte-montre-factures', { clip: { x: 0, y: 0, width: 900, height: 800 } });
+  await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1'; });
+  await attendreFiche(page);
+  await expect(entree(page, 'achatsfournisseurs/liste')).toHaveAttribute('aria-current', 'page');
   await entree(page, 'achatsfactures/liste/a-examiner').click(); // une autre page : le menu la suit
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
   await onglets(page).filter({ hasText: TITRE_FOURNISSEUR }).click(); // retour par l'onglet : de nouveau « Fournisseurs »

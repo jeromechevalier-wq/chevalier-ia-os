@@ -22,7 +22,7 @@ describe('H-1 boutons et pastilles', () => {
     assert.equal(LIBELLES_DECISION.changer_fournisseur, '⇄ Changer de fournisseur');
     assert.deepEqual(CLASSES_PASTILLE, { acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
   });
-  test('H-1 (060) pas de ligne dans la base : « sans_achat » ; pas en hausse : « À négocier » seul, jamais « Accepter le nouveau prix » (voir tests/tableauachats-negocier-tout-article.test.js)', () => {
+  test('H-1 (060) pas de ligne dans la base : « sans_achat » ; pas en hausse : « À négocier » seul, jamais « Accepter la hausse du prix » (voir tests/tableauachats-negocier-tout-article.test.js)', () => {
     assert.equal(etatZone({ hausse: null, carte: carte(), filtres: DEFAUT }).genre, 'sans_achat');
     assert.equal(etatZone({ hausse: base({ en_hausse: false, a_traiter: false }), carte: carte(), filtres: DEFAUT }).genre, 'negocier_seul');
   });
@@ -96,7 +96,7 @@ describe('B2 de nouveau à décider : le prix de référence est cité (accord o
     assert.match(sp(phraseRetour(h, 'm²', { ...accord, etat_discussion: 'en_discussion' })), /^Le prix a remonté depuis la décision/, 'pas un accord : la phrase d\'avant');
     assert.match(sp(phraseRetour(decidee({ a_traiter: true, prix_dernier: 98, date_dernier: '2026-12-01' }), 'm²', accord)), /^Le prix a remonté depuis la décision/, 'un achat d\'avant le résultat : la phrase d\'avant');
   });
-  test('B2 (2) décision « Prix accepté » et dernier prix au-dessus : la même phrase avec le prix accepté et sa date ; « À négocier » garde « Le prix a remonté… »', () => {
+  test('B2 (2) décision « Hausse acceptée » et dernier prix au-dessus : la même phrase avec le prix accepté et sa date ; « À négocier » garde « Le prix a remonté… »', () => {
     const acceptee = decidee({ decision: 'acceptee', a_traiter: true, prix_dernier: 28, date_dernier: '2026-11-25' });
     assert.equal(sp(phraseRetour(acceptee, 'm²')), 'Le dernier prix (28,00 € / m²) dépasse le prix de référence du 30/11 (26,00 €)');
     assert.match(sp(phraseRetour(decidee({ a_traiter: true, prix_dernier: 28, date_dernier: '2026-11-25' }), 'm²')), /^Le prix a remonté depuis la décision du 30\/11/);
@@ -178,17 +178,17 @@ describe('H-6 l\'export « Décisions sur les hausses »', () => {
 });
 
 describe('C13 le bouton dit l\'action, la pastille dit l\'état (Jérôme, 01/12/2026)', () => {
-  test('C13 (39-2, 39-4 ; 20/12/2026) bouton « Accepter la hausse du prix », pastille « ✓ Hausse acceptée · … », export « Prix accepté » (inchangé)', () => {
+  test('C13 (39-2, 39-4 ; 20/12/2026) bouton « Accepter la hausse du prix », pastille « ✓ Hausse acceptée · … », export « Hausse acceptée » (le même mot partout)', () => {
     assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'acceptee').libelle, 'Accepter la hausse du prix');
     assert.equal(BOUTONS_DECISION.find((b) => b.decision === 'a_negocier').libelle, 'À négocier');
     const e = etatZone({ hausse: decidee({ decision: 'acceptee' }), carte: carte(), filtres: DEFAUT, moi: MOI });
     assert.equal(e.genre, 'pastille');
     assert.equal(textePastille(e.pastille), '✓ Hausse acceptée · par toi le 30/11');
     assert.equal(LIBELLES_DECISION.a_negocier, 'À négocier', 'l\'état « À négocier » ne change pas');
-    assert.equal(LIBELLES_DECISION_CSV.acceptee, 'Prix accepté');
+    assert.equal(LIBELLES_DECISION_CSV.acceptee, 'Hausse acceptée');
     assert.equal(LIBELLES_DECISION_CSV.a_negocier, 'À négocier');
     const f = fichierDecisionsHausses([{ decide_le: '2026-11-02T08:00:00Z', decision: 'acceptee', prix_decision: 20, date_prix_decision: '2026-11-01' }]);
-    assert.equal(f.lignes[0][4], 'Prix accepté');
+    assert.equal(f.lignes[0][4], 'Hausse acceptée');
   });
 });
 

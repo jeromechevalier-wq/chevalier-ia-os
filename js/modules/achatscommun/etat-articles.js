@@ -9,10 +9,10 @@ import { negociationDe } from './negociations-lignes.js';
 export const ORDRE_ETATS = Object.freeze(['a_traiter', 'a_negocier', 'en_discussion', 'refusee', 'accord', 'accepte']);
 /** Les mots (courts ; jamais la couleur seule). « Terminé » sert aux deux fins (accord, refusee). */
 export const MOTS_ETATS = Object.freeze({
-  a_traiter: 'À décider', accepte: 'Prix accepté',
+  a_traiter: 'À décider', accepte: 'Hausse acceptée',
   a_negocier: LIBELLES_ETAT_DISCUSSION.a_negocier, en_discussion: LIBELLES_ETAT_DISCUSSION.en_discussion, accord: LIBELLES_ETAT_DISCUSSION.accord, refusee: LIBELLES_ETAT_DISCUSSION.refusee,
 });
-/** Les couleurs : celles de la table (À négocier orange, En négociation bleu, « Terminé » une seule couleur, verte) ; « À décider » neutre ; « Prix accepté » n'est pas un statut (mention en texte neutre, pastille-etat.js). */
+/** Les couleurs : celles de la table (À négocier orange, En négociation bleu, « Terminé » une seule couleur, verte) ; « À décider » neutre ; « Hausse acceptée » n'est pas un statut (mention en texte neutre, pastille-etat.js). */
 export const CLASSES_ETATS = Object.freeze({
   a_traiter: 'ta-etat-neutre', accepte: 'ta-etat-neutre', a_negocier: 'ta-hausse-negocier', en_discussion: 'ct-pastille-discussion', accord: 'ta-hausse-acceptee', refusee: 'ta-hausse-acceptee',
 });
@@ -29,7 +29,7 @@ export const negociationOuverte = (neg) => Boolean(neg) && !neg.terminee_sans_re
  *  0. une négociation OUVERTE : son état, JAMAIS « À décider », même si le prix a remonté (décision du 06/12/2026) : le même résultat avec la vue d'avant 065 et celle de 065 ;
  *  1. en hausse et à décider (aucune décision à jour) : « À décider » ;
  *  2. une négociation terminée lisible (Accord obtenu, Refusée) : son état, même si l'article n'est plus en hausse (la carte garde alors sa pastille de résultat) ;
- *  3. une décision : « Prix accepté » (article en hausse) ou « À négocier » (en hausse ou non, 060) (base sans la migration 052 : pas de négociation lue, la décision de la carte suffit) ;
+ *  3. une décision : « Hausse acceptée » (article en hausse) ou « À négocier » (en hausse ou non, 060) (base sans la migration 052 : pas de négociation lue, la décision de la carte suffit) ;
  *  4. sinon rien (pas de hausse, pas de décision : case vide, ce n'est pas une donnée manquante).
  */
 export function etatArticle(hausse, neg) {

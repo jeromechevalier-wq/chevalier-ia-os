@@ -261,8 +261,19 @@ function cartesEspace(ctx, etat) {
   const [premiere, ...suite] = sectionEspace(ctx, etat);
   return [premiere, identiteLegaleVisible(ctx) ? carteIdentiteLegale(ctx, etat) : null, ...suite, carteMonAccueil(ctx)].filter(Boolean);
 }
-const SECTIONS_ESPACE_RENDU = { espace: cartesEspace, membres: sectionMembres, modules: sectionModules, deploiement: (ctx, etat) => [sectionDeploiement(ctx, etat)], tests: (ctx, etat) => [sectionMesTests(ctx, etat)], base: (ctx, etat) => [sectionConnexionBase(ctx, etat)],
+const SECTIONS_ESPACE_RENDU = { espace: cartesEspace, membres: sectionMembres, modules: sectionModules, deploiement: (ctx, etat) => [sectionDeploiement(ctx, etat)], tests: (ctx, etat) => [sectionMesTests(ctx, etat), ...sectionsTestsDesModules(ctx, etat)], base: (ctx, etat) => [sectionConnexionBase(ctx, etat)],
   'lecture-ia': (ctx, etat) => [sectionLectureIaDifferee(ctx, etat)] };
+
+/** « Mes tests » : ce que les modules allumés y ajoutent (`reglagesTests(zone, { compte, vivant })` de leur index.js ; le module décide seul de ce qu'il montre, et à qui). Une zone par module, vide s'il n'ajoute rien. */
+function sectionsTestsDesModules(ctx, etat) {
+  const zones = [];
+  for (const [id, api] of ctx.apis ?? []) {
+    if (typeof api?.reglagesTests !== 'function' || (ctx.actifs && !ctx.actifs.includes(id))) continue;
+    const zone = h('div', { dataset: { role: 'tests-module', module: id } });
+    try { api.reglagesTests(zone, { compte: ctx.compte, vivant: () => etat.vivant }); zones.push(zone); } catch (e) { console.warn('Réglages : section de tests du module illisible', id, e?.message); }
+  }
+  return zones;
+}
 
 /** « Lecture IA » (PR R-C2) : son écran se charge à l'ouverture de la section (import()), jamais au démarrage ; un bloc de chargement en attendant, le message d'échec sinon. */
 function sectionLectureIaDifferee(ctx, etat) {

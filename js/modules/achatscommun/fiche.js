@@ -127,7 +127,8 @@ export function creerFiche({ lignes, surEnregistrer = null, surAnnuler = null, m
         if (stylos) {
           case_ = h('span', { class: 'af-stylo-saisie', dataset: { role: 'stylo-saisie' } }, case_, h('span', { class: 'af-stylo-boutons' },
             h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'annuler-fiche' }, onclick: annuler }, 'Annuler'),
-            h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => enregistrer() }, occupe ? 'Envoi…' : libelleEnregistrer)));
+            h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit', disabled: occupe, dataset: { action: 'enregistrer-fiche' }, onclick: () => enregistrer() }, occupe ? 'Envoi…' : libelleEnregistrer)),
+            erreur); // le message d'un refus ou d'une panne se lit SOUS le champ saisi (la saisie est gardée)
         }
       } else {
         // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : une ligne qui ne se modifie pas ici et dont la valeur manque (`l.manque` : le texte de la bulle) montre « – ⓘ ».

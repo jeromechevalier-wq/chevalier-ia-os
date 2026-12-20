@@ -93,10 +93,11 @@ test('N5-02/N5-06 (40-7, 20/12/2026) les anciennes adresses mènent à la liste 
   assert.match(lire('js/modules/achatsarticles/ecrans.js'), /segs\[1\] === 'negociations'/);
 });
 
-test('N5-07 le bandeau « plus cher » mène à la fiche du fournisseur', () => {
+test('N5-07 le bandeau « plus cher » mène aux négociations du fournisseur (20/12/2026 : là où l’on contacte et décide ; avant : sa fiche)', () => {
   const b = lire('js/modules/achatsfactures/bandeau-prix.js');
   assert.ok(!b.includes("lien('tableauachats/negociations')"));
-  assert.match(b, /adresseFournisseur/);
+  assert.match(b, /lien\(adresseNegociationsFournisseur\(fournisseurId \|\| fournisseurFacture\)\)/);
+  assert.equal(TEXTES.negociationsFournisseur, 'Négociations de ce fournisseur →');
   assert.equal(TEXTES.ficheFournisseur, 'Fiche du fournisseur');
   assert.equal(TEXTES.misDeCote, 'Mis de côté : tu contacteras le fournisseur depuis ses négociations.');
 });

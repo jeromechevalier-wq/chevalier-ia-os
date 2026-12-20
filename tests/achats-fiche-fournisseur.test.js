@@ -146,3 +146,11 @@ describe('NG-17 creerFiche sans l’option rend la même structure qu’avant ; 
     assert.match(lire('js/os/bloc-repliable.js'), /h\('span', \{ class: 'bloc-repliable-point', 'aria-hidden': 'true' \}, '·'\)/);
   });
 });
+
+test('40-9 (20/12/2026) l’en-tête de l’écran « Négociations de ce fournisseur » reprend l’étiquette [TEST] d’un fournisseur de test ; `regler` ne rouvre une page que si l’adresse en porte une', () => {
+  const ecran = readFileSync(new URL('../js/modules/achatsfournisseurs/ecran.js', import.meta.url), 'utf8');
+  const debut = ecran.indexOf('function pageNegociations');
+  assert.match(ecran.slice(debut, debut + 1800), /fo\.essai \? h\('p', \{ class: 'af-etiquettes' \}, etiquetteTest\(\)\) : null/);
+  assert.match(ecran, /if \(ficheCle !== null && avecFiche\)/);
+  assert.match(readFileSync(new URL('../js/modules/achatsfournisseurs/ecrans.js', import.meta.url), 'utf8'), /regler\?\.\(negociation, \{ avecFiche: Boolean\(fiche\) \}\)/);
+});

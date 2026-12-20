@@ -363,3 +363,7 @@ a.ct-lien { display: inline; }
   .nf-chiffres, .nf-etapes, .nf-score-cases, .nf-note-appel { grid-template-columns: 1fr 1fr; }
   .nf-col-prix { display: block; }
 }
+
+/* Réglages › Mes tests : la liste des fournisseurs de test (20/12/2026) : un nom, son étiquette, son bouton, sur une ligne. */
+.liste-fournisseurs-test { list-style: none; margin: 0 0 var(--esp-4); padding: 0; }
+.liste-fournisseurs-test li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); padding-block: var(--esp-2); }

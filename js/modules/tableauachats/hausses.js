@@ -57,7 +57,7 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     // Négociation déjà lancée (état lu dans la base, ou décision « À négocier » en cours) : un seul lien mène à l'écran Négociations, où l'on contacte et note le résultat.
     const aNegocier = Boolean(hausse) && (Boolean(neg) || (hausse.decision === 'a_negocier' && !hausse.a_traiter));
     const voir = () => aNegocier ? h('a', { class: 'ta-lien ta-hausse-voir-negociation', href: lien(LIEN_NEGOCIATIONS), dataset: { role: 'voir-negociation' } }, TEXTE_VOIR_NEGOCIATION) : null;
-    /** Un bouton « Accepter le nouveau prix » ou « À négocier » : le clic confirme s'il le faut, puis écrit la décision. `boutons` : la rangée à geler pendant l'envoi. */
+    /** Un bouton « Accepter la hausse du prix » ou « À négocier » : le clic confirme s'il le faut, puis écrit la décision. `boutons` : la rangée à geler pendant l'envoi. */
     const boutonDecision = (b, boutons, actuelle) => h('button', {
       type: 'button', class: `ta-fb-bouton ta-hausse-bouton${b.decision === 'a_negocier' ? ' ta-hausse-bouton-negocier' : ''}${actuelle === b.decision ? ' ta-hausse-actuelle' : ''}`, dataset: { action: 'decider-hausse', decision: b.decision },
       'aria-pressed': String(actuelle === b.decision),

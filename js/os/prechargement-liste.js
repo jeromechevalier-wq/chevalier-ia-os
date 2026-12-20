@@ -321,6 +321,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/fiche-fournisseur.js',
     'js/modules/achatscommun/fiche.js',
     'js/modules/achatscommun/formats-prix.js',
+    'js/modules/achatscommun/fournisseurs-test-reglage.js',
     'js/modules/achatscommun/graphique.js',
     'js/modules/achatscommun/hausse-an.js',
     'js/modules/achatscommun/hausses-etat-lecture.js',

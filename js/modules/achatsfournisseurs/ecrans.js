@@ -9,6 +9,8 @@ import { rendreEcran, lireAdresseFournisseurs, ROUTE_LISTE, ROUTE_NEGOCIATIONS }
 import { ongletsPossibles } from '../achatscommun/onglets-possibles.js';
 import { memoireFournisseurs } from './memoire.js';
 import { reglagesExportFournisseurs, fichierFournisseurs } from './export.js';
+import { sectionFournisseursTest } from '../achatscommun/fournisseurs-test-reglage.js';
+import { donneesFiche } from './donnees.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { posteDeFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { etatDeRequete, requeteDeEtat } from './adresse-etat.js';
@@ -30,6 +32,11 @@ function ajouterFeuille() {
 /** Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées ». */
 export function reglages(page, ctx) {
   reglagesExportFournisseurs(zoneSauvegardesAchats(page, { module: 'achatsfournisseurs', table: 'Fournisseurs', fabriquer: () => fichierFournisseurs() }, ctx));
+}
+
+/** Réglages › Mes tests : les fournisseurs de test (porte existante `modifier_fournisseur`, par les données de la fiche). */
+export function reglagesTests(zone, ctx = {}) {
+  return sectionFournisseursTest(zone, { compte: ctx.compte, vivant: ctx.vivant, donnees: donneesFiche });
 }
 
 let montee = null;
@@ -76,7 +83,7 @@ export function afficher(conteneur, segs, ctx = {}) {
   const etatAdresse = lue.reconnus ? lue.etat : null;
   const venueDAilleurs = lue.reconnus && montee?.requeteEcrite && requeteDeEtat(lue.etat, negociation) !== montee.requeteEcrite();
   if (montee?.montrerFiche && montee.page && conteneur.firstChild === montee.page && !venueDAilleurs) {
-    montee.regler?.(negociation); // le filtre de l'adresse, sans remonter l'écran (recherche, autres filtres et défilement gardés) ; AVANT la fiche : la vue décide de sa forme (fiche, ou négociations du fournisseur)
+    montee.regler?.(negociation, { avecFiche: Boolean(fiche) }); // le filtre de l'adresse, sans remonter l'écran (recherche, autres filtres et défilement gardés) ; AVANT la fiche : la vue décide de sa forme (fiche, ou négociations du fournisseur)
     montee.montrerFiche(fiche);
     return quitter;
   }
