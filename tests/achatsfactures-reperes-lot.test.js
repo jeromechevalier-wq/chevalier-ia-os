@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan, NON_RETROUVES_MAX, MOTIF_ECO, messageNonRetrouves, tauxEnClair } from '../functions/src/base/factures-reperes-lot.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
-import { SQL_REPERES, SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
+import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, noterReperesFacture } from '../functions/src/base/factures-reperes.js';
+import { MOTIF_ECO as MOTIF_ECO_SOURCE, estEcoContribution } from '../functions/src/base/lecture-factures/eco-contribution.js';
+import { MOTIF_ECO as MOTIF_ECO_ECRAN, estEcoContribution as estEcoEcran, indexerReperes, reperesLus, cadresDeLigne, cadresDeBon } from '../js/modules/achatsfactures/reperes-facture.js';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
 import { pdfDeRangees, ligne, texte } from './_factures-reperage-pdf.js';
 
@@ -86,6 +88,7 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
       if (sql === S.cout_possible) { if (e.coutImpossible) throw new Error('refus'); return { rows: [{ ok: 1 }] }; }
       if (sql === SQL_FACTURE_ET_SCAN) { const f = e.factures.get(v[0]); return { rows: f ? [{ fichier_path: f.fichier_path, extraction: f.extraction }] : [] }; }
       if (sql === SQL_LIGNES_POUR_REPERES) { const f = e.factures.get(v[0]); e.dernieresLignes = f.lignes; return { rows: f.lignes.map((l) => ({ ...l })) }; }
+      if (sql === SQL_REPERES.positions_eco) { const f = e.factures.get(v[0]); return { rows: f.lignes.filter((l) => !l.ajoutee_a_la_main && typeof l.designation === 'string' && new RegExp(v[1], 'i').test(l.designation)).map((l) => ({ position: l.position })) }; }
       if (sql === SQL_REPERES.noter) {
         const liste = JSON.parse(v[1]);
         for (const c of liste) e.reperes.push({ id: `rep-${e.reperes.length + 1}`, facture_id: v[0], archive: false, ...c });
@@ -1055,9 +1058,9 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
     const sql = readFileSync(new URL('outils/base/tests/130_factures_reperes_passages.sql', racine), 'utf8');
     assert.ok(sql.split('-- MOTIF-DEBUT')[1].split('-- MOTIF-FIN')[0].includes(`$motif$${MOTIF_ECO}$motif$`), 'le motif du test SQL est celui du serveur');
     const cas = [...sql.split('-- CAS-DEBUT')[1].split('-- CAS-FIN')[0].matchAll(/^ {2}\('([^']*)', (true|false)\)[,;]$/gm)].map((x) => [x[1], x[2] === 'true']);
-    assert.equal(cas.filter((c) => c[1]).length, 13, 'treize cas acceptés');
-    assert.equal(cas.filter((c) => !c[1]).length, 9, 'neuf cas refusés');
-    for (const attendu of ['E\u0301co-participation', '\uFFFDco-contribution', 'ECO-CONTRIBUTION', 'Sac dont éco-contribution 0,10', 'ECOPHON dalle', 'Éco-mousse', 'ECO-PART']) assert.ok(cas.some((c) => c[0] === attendu), attendu);
+    assert.equal(cas.filter((c) => c[1]).length, 20, 'vingt cas acceptés');
+    assert.equal(cas.filter((c) => !c[1]).length, 10, 'dix cas refusés');
+    for (const attendu of ['E\u0301co-participation', '\uFFFDco-contribution', 'ECO-CONTRIBUTION', 'Sac dont éco-contribution 0,10', 'ECOZUK dalle', 'Éco-mousse', 'ECO-PART', 'ECO PART', 'ECOPART.', 'DEEE', 'D3E', 'ECO PARTITION', 'DEEERE']) assert.ok(cas.some((c) => c[0] === attendu), attendu);
     for (const [texte, eco] of cas) assert.equal(new RegExp(MOTIF_ECO, 'i').test(texte), eco, `« ${texte} »`);
   });
   test('G5 des factures faites seulement d\'éco-contributions : pas comptées dans le minimum de cinq, pas de division par zéro', async () => {
@@ -1085,10 +1088,97 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
     assert.equal((await gardeFou([...fois(5, () => ({ lignes: fois(2, { r: ['ligne'] }) })), ...fois(5, () => ({ ...sans, relue: true }))])).r.arret, undefined);
     assert.equal((await gardeFou(fois(5, () => ({ ...sans })))).r.arret, 'reperes_manquants');
   });
-  test('les deux requêtes du garde-fou du serveur sont recopiées mot pour mot dans le test SQL 130.7', () => {
+  test('G9 un seul motif : le garde-fou, la pose et l\'écran lisent le même ; les abréviations sont reconnues, sans faux positif', () => {
+    assert.equal(MOTIF_ECO, MOTIF_ECO_SOURCE, 'le garde-fou réexporte le motif du module pur');
+    assert.equal(MOTIF_ECO_ECRAN, MOTIF_ECO_SOURCE, 'l\'écran porte le même motif, à l\'identique');
+    const lire = (c) => readFileSync(new URL(c, racine), 'utf8');
+    assert.ok(!/^import /m.test(lire('functions/src/base/lecture-factures/eco-contribution.js')), 'module pur : aucun import');
+    for (const c of ['functions/src/base/factures-reperes-lot.js', 'functions/src/base/factures-reperes.js']) {
+      assert.match(lire(c), /import \{ MOTIF_ECO \} from '\.\/lecture-factures\/eco-contribution\.js';/, c);
+      assert.equal(lire(c).split('String.raw').length, 1, `${c} : aucune copie du motif`);
+    }
+    for (const t of ['ECO-PART', 'ECO PART', 'ECOPART', 'Eco-part. 0,10', 'eco part.', 'DEEE', 'D3E', 'd3e 0,50', 'Éco-contribution']) { assert.equal(estEcoContribution(t), true, t); assert.equal(estEcoEcran(t), true, t); }
+    for (const t of ['ECOZUK', 'ECO PARTITION', 'DEEERE', 'D3EX', 'Sac dont DEEE', '', null, undefined, 12]) { assert.equal(estEcoContribution(t), false, String(t)); assert.equal(estEcoEcran(t), false, String(t)); }
+  });
+  test('G10 aucun cadre de ligne rangé pour une éco-contribution, quelle que soit la voie ; les cadres de bon et de chantier restent', async () => {
+    // Le point commun : `noterReperesFacture`. La ligne 2 est une éco-contribution, première ligne d'un bon.
+    const faux = (positionsEco, { strict = true } = {}) => {
+      const vus = [];
+      const cx = { interroger: async (sql, v = []) => {
+        vus.push([sql, v]);
+        if (sql === SQL_REPERES.installee) return { rows: [{ installe: true }] };
+        if (sql === SQL_REPERES.positions_eco) return { rows: positionsEco.map((position) => ({ position })) };
+        if (sql === SQL_REPERES.noter) return { rows: [{ r: { ok: true, notes: JSON.parse(v[1]).length, archives: 0 } }] };
+        return { rows: [] };
+      } };
+      return { cx, vus, strict };
+    };
+    const cadre = (nature, position) => ({ nature, position, page: 1, x: 0.1, y: 0.1 * position, largeur: 0.8, hauteur: 0.02 });
+    for (const strict of [true, false]) {
+      const a = faux([2]);
+      const r = await noterReperesFacture(a.cx, uuid(1), [cadre('ligne', 1), cadre('ligne', 2), cadre('bl', 2), cadre('chantier', 2)], { strict });
+      const ecrit = a.vus.find((x) => x[0] === SQL_REPERES.noter);
+      assert.deepEqual(JSON.parse(ecrit[1][1]).map((c) => `${c.nature}${c.position}`), ['ligne1', 'bl2', 'chantier2'], 'le cadre de ligne de l\'éco est retiré, le bon et le chantier restent');
+      assert.equal(r.notes, 3);
+      assert.deepEqual(a.vus.find((x) => x[0] === SQL_REPERES.positions_eco)[1], [uuid(1), MOTIF_ECO_SOURCE]);
+    }
+    // seulement des cadres d'éco-contributions : rien n'est écrit, aucune erreur
+    const b = faux([1, 2]);
+    assert.deepEqual(await noterReperesFacture(b.cx, uuid(1), [cadre('ligne', 1), cadre('ligne', 2)], { strict: true }), { notes: 0, archives: 0 });
+    assert.ok(!b.vus.some((x) => x[0] === SQL_REPERES.noter));
+    // aucune éco : la liste part telle quelle ; aucun cadre de ligne : la question n'est même pas posée
+    const c = faux([]);
+    await noterReperesFacture(c.cx, uuid(1), [cadre('ligne', 1), cadre('ligne', 2)], { strict: true });
+    assert.equal(JSON.parse(c.vus.find((x) => x[0] === SQL_REPERES.noter)[1][1]).length, 2);
+    const d = faux([1]);
+    await noterReperesFacture(d.cx, uuid(1), [cadre('bl', 1)], { strict: true });
+    assert.ok(!d.vus.some((x) => x[0] === SQL_REPERES.positions_eco));
+    // toutes les voies passent par ce point : aucun autre fichier du serveur n'appelle la fonction de la base
+    for (const fichier of ['factures-reperes-lot.js', 'factures-reperes-rattrapage.js', 'relecture-facture.js', 'relecture-fond.js', 'lecture-courrier.js']) {
+      const code = readFileSync(new URL(`functions/src/base/${fichier}`, racine), 'utf8');
+      assert.ok(code.includes('noterReperesFacture(') && !code.includes('SQL_REPERES.noter') && !code.includes('factures_noter_reperes('), fichier);
+    }
+    // la voie du lot (code seul, PDF texte) : le repérage connaît la ligne d'éco, son cadre n'est pas rangé, celui de l'autre ligne l'est
+    const m = monde();
+    const lignes = [LIGNES[0], { ...LIGNES[1], designation: 'Eco-participation' }];
+    m.ajouterFacture(1, { fichier: pdfDeRangees([[texte(780, 'Facture FA-130-001 Fournisseur 1'), ligne(660, 'REF-A1', 'Tube cuivre 16 mm', '10', '600,00'), ligne(640, 'REF-A2', 'Eco-participation', '4', '300,00')]]), lignes });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton });
+    assert.deepEqual(m.reperes.filter((x) => !x.archive).map((x) => `${x.nature}${x.position}`), ['ligne1']);
+    assert.deepEqual([m.passages[0].issue, m.passages[0].nb_lignes, m.passages[0].nb_reperes, m.passages[0].reperes_ids.length], ['trouves', 2, 1, 1]);
+  });
+  test('G11 à l\'écran, un cadre de ligne déjà rangé pour une éco-contribution n\'est plus montré ; le bon et le chantier restent ; rien d\'autre ne change', () => {
+    const brut = (o) => ({ ligne_id: 'l1', nature: 'ligne', page: 1, x: '0.1', y: '0.2', largeur: '0.8', hauteur: '0.02', ...o });
+    const reperes = reperesLus([brut(), brut({ ligne_id: 'l2' }), brut({ ligne_id: 'l2', nature: 'bl', y: '0.1' }), brut({ ligne_id: 'l2', nature: 'chantier', y: '0.14' }), brut({ ligne_id: 'l3' })]);
+    const lignes = [{ id: 'l1', designation: 'Tube cuivre 16 mm' }, { id: 'l2', designation: 'Corrigée à la main', valeur_lue_designation: 'ECO-PART.' }, { id: 'l3', designation: 'Sac dont éco-contribution 0,10' }];
+    const index = indexerReperes(reperes, lignes);
+    assert.deepEqual(cadresDeLigne(index, 'l2'), [], 'comme une ligne sans cadre');
+    assert.equal(cadresDeBon(index, 'l2').length, 2, 'le BL et le chantier restent');
+    assert.equal(cadresDeLigne(index, 'l1').length, 1);
+    assert.equal(cadresDeLigne(index, 'l3').length, 1, 'la mention plus loin : ligne normale');
+    assert.equal(cadresDeLigne(indexerReperes(reperes), 'l2').length, 1, 'sans les lignes, rien ne change');
+    assert.match(readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8'), /reperes: indexerReperes\(val\(rpr\), toutesLignes\)/, 'l\'écran donne ses lignes');
+  });
+  test('G12 une facture dont toutes les lignes sont des éco-contributions : pas d\'erreur, « aucun cadre », aucun repère rangé, hors mesure du garde-fou', async () => {
+    const m = monde();
+    const lignes = [{ ...LIGNES[0], designation: 'Eco-contribution' }, { ...LIGNES[1], designation: 'DEEE' }];
+    m.ajouterFacture(1, { fichier: pdfDeRangees([[texte(780, 'Facture FA-130-001 Fournisseur 1'), ligne(660, 'REF-A1', 'Eco-contribution', '10', '600,00'), ligne(640, 'REF-A2', 'DEEE', '4', '300,00')]]), lignes });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton });
+    assert.equal(r.arret, undefined);
+    assert.deepEqual([m.passages[0].issue, m.passages[0].nb_lignes, m.passages[0].nb_reperes, m.passages[0].reperes_ids.length], ['aucun_cadre', 2, 0, 0], 'les seuls cadres trouvés étaient ceux d\'éco-contributions');
+    assert.equal(m.reperes.length, 0);
+    assert.ok(!m.ecritures.some((q) => q === SQL_REPERES.noter), 'la fonction de la base n\'est pas appelée');
+    // six factures de ce genre déjà passées : le garde-fou ne mesure rien
+    assert.equal((await gardeFou(fois(6, () => ({ lignes: [{ d: 'DEEE', r: [] }, { d: 'ECO-PART', r: [] }] })))).r.arret, undefined);
+  });
+  test('les requêtes du garde-fou et celle des éco-contributions de la pose sont recopiées mot pour mot dans le test SQL 130.7', () => {
     const bloc = readFileSync(new URL('outils/base/tests/130_factures_reperes_passages.sql', racine), 'utf8').split('-- GARDE-FOU-DEBUT')[1].split('-- GARDE-FOU-FIN')[0];
     assert.ok(bloc.includes(`prepare gf_nr (uuid, text) as ${S.non_retrouves};`));
     assert.ok(bloc.includes(`prepare gf_genres (uuid, text) as ${S.non_retrouves_genres};`));
+    assert.ok(bloc.includes(`prepare gf_eco (uuid, text) as ${SQL_REPERES.positions_eco};`));
   });
   test('garde-fou : plus de 30 % de lignes sans repère sur le lot : arrêt (31 %), message clair avec les genres ; 29 % et exactement 30 % : le lot continue', async () => {
     // 5 factures de 20 lignes mesurées ; `manquantes` lignes sans repère sur les 100, réparties de la première à la dernière. De vraies lignes et de vrais repères dans le faux monde.

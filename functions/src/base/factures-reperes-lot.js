@@ -14,6 +14,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
 import { SQL_LIGNES_POUR_REPERES, noterReperesFacture } from './factures-reperes.js';
+import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { repererFacture } from './lecture-factures/reperes.js';
 import { trierFormat, FORMATS } from './lecture-factures/format.js';
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
@@ -53,8 +54,7 @@ export const COUT_ESPACE_MAX_CENTIMES = 100;          // garde-fou : jamais plus
 // une ligne est trouvée si elle porte un repère actif de nature « ligne » (un cadre de bon ou de chantier ne compense rien) ; une facture relue après son passage est hors mesure.
 export const NON_RETROUVES_MAX = 0.3;
 export const NON_RETROUVES_MIN_PASSAGES = 5;          // (sous cinq factures mesurées, un pourcentage ne veut rien dire)
-// Désignation LUE d'une éco-contribution (éco-participation, écotaxe) : même motif en JS (drapeau i) et en Postgres (~*). Limite connue : les abréviations (« ECO-PART », « DEEE ») restent comptées.
-export const MOTIF_ECO = String.raw`^\s*(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contribution|participation|taxe)s?(?![0-9A-Za-zÀ-ÿ])`;
+export { MOTIF_ECO };                                // le motif des éco-contributions (lecture-factures/eco-contribution.js) : hors mesure du garde-fou, jamais de cadre
 export const SCANS_SANS_COUT_MAX = 2;                 // suite sans coût connu : au plus deux scans pour l'apprendre
 export const MESSAGE_COUT_ESPACE = 'Arrêté : le coût de l\'IA dépasserait 1 € pour cet espace. Je ne reprends rien tout seul. Rien n\'est perdu.';
 const NOMS_GENRES = Object.freeze({ facturx: 'Factur-X', pdf_texte: 'PDF texte', pdf_scanne: 'PDF scanné' });

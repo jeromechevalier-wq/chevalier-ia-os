@@ -266,7 +266,7 @@ update gf set g2 = pg_temp.fiche_gf('g2', '[{"designation":"Ecotaxe","quantite":
 update gf set g3 = pg_temp.fiche_gf('g3', '[{"reference_fournisseur":"G5","designation":"Raccord (inventé)","quantite":1,"montant_ht":10},{"reference_fournisseur":"G6","designation":"Éco-mousse (inventée)","quantite":1,"montant_ht":10}]'::jsonb);
 update gf set g4 = pg_temp.fiche_gf('g4', '[{"reference_fournisseur":"G7","designation":"Coude (inventé)","quantite":1,"montant_ht":10}]'::jsonb);
 -- MOTIF-DEBUT
-update gf set m = $motif$^\s*(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contribution|participation|taxe)s?(?![0-9A-Za-zÀ-ÿ])$motif$;
+update gf set m = $motif$^\s*(?:(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contributions?|participations?|taxes?|part\.?)|d(?:eee|3e))(?![0-9A-Za-zÀ-ÿ])$motif$;
 -- MOTIF-FIN
 create temp table gf_cas (texte text, eco boolean);
 grant all on gf_cas to public;
@@ -285,14 +285,22 @@ insert into gf_cas values
   ('Éco-participation', true),
   ('écotaxe', true),
   ('�co-contribution', true),
+  ('ECO-PART', true),
+  ('ECO PART', true),
+  ('ECOPART.', true),
+  ('Eco-part. 0,10', true),
+  ('DEEE', true),
+  ('D3E', true),
+  ('d3e 0,50', true),
   ('Sac dont éco-contribution 0,10', false),
-  ('ECOPHON dalle', false),
+  ('ECOZUK dalle', false),
+  ('ECO PARTITION', false),
+  ('DEEERE', false),
+  ('D3EX', false),
   ('Éco-mousse', false),
   ('Ecotaxerie', false),
   ('éco-contributionnel', false),
   ('éco-participation2', false),
-  ('ECO-PART', false),
-  ('DEEE', false),
   ('', false);
 -- CAS-FIN
 do $$
@@ -336,8 +344,31 @@ select lot as gf_lot, m as gf_motif from gf \gset
 -- GARDE-FOU-DEBUT
 prepare gf_nr (uuid, text) as select count(distinct p.facture_id)::int as n, count(*)::int as lignes, (count(*) filter (where exists (select 1 from public.factures_reperes r where r.ligne_id = d.id and r.nature = 'ligne' and r.archive_le is null)))::int as reperes from public.factures_reperes_passages p join public.lignes_facture_detail d on d.facture_id = p.facture_id and not d.ajoutee_a_la_main and (d.valeur_lue_designation is null or d.valeur_lue_designation !~* $2::text) where p.lot = $1::uuid and p.nb_lignes > 0 and ((p.issue = 'trouves' and p.nb_reperes > 0) or p.issue in ('aucun_cadre', 'ia_sans_cadre')) and not exists (select 1 from public.lignes_facture_detail n where n.facture_id = p.facture_id and not n.ajoutee_a_la_main and n.created_at > p.traite_le);
 prepare gf_genres (uuid, text) as select p.genre, (count(*) filter (where not exists (select 1 from public.factures_reperes r where r.ligne_id = d.id and r.nature = 'ligne' and r.archive_le is null)))::int as manquantes from public.factures_reperes_passages p join public.lignes_facture_detail d on d.facture_id = p.facture_id and not d.ajoutee_a_la_main and (d.valeur_lue_designation is null or d.valeur_lue_designation !~* $2::text) where p.lot = $1::uuid and p.nb_lignes > 0 and ((p.issue = 'trouves' and p.nb_reperes > 0) or p.issue in ('aucun_cadre', 'ia_sans_cadre')) and not exists (select 1 from public.lignes_facture_detail n where n.facture_id = p.facture_id and not n.ajoutee_a_la_main and n.created_at > p.traite_le) group by p.genre order by 2 desc;
+prepare gf_eco (uuid, text) as select d."position"::int as "position" from public.lignes_facture_detail d where d.facture_id = $1::uuid and not d.ajoutee_a_la_main and d.valeur_lue_designation ~* $2::text;
 -- GARDE-FOU-FIN
 create temp table gf_r1 as execute gf_nr(:'gf_lot', :'gf_motif');
+-- la pose : les positions des éco-contributions d'une facture (G1 : la ligne 2 ; G2 : les deux ; G3 : aucune, « Éco-mousse » est un article), lues aussi par le rôle de la lecture
+select g1 as gf_g1, g2 as gf_g2, g3 as gf_g3 from gf \gset
+create temp table gf_e1 as execute gf_eco(:'gf_g1', :'gf_motif');
+create temp table gf_e2 as execute gf_eco(:'gf_g2', :'gf_motif');
+create temp table gf_e3 as execute gf_eco(:'gf_g3', :'gf_motif');
+grant all on gf_e1, gf_e2, gf_e3 to public;
+do $$
+begin
+  perform pg_temp.egal((select string_agg("position"::text, ',' order by "position") from gf_e1), '2', '130.7 : la pose écarte la ligne 2 de G1');
+  perform pg_temp.egal((select count(*)::int from gf_e2) || '|' || (select count(*)::int from gf_e3), '2|0', '130.7 : G2 n''a que des éco-contributions, G3 aucune');
+end $$;
+reset role;
+select pg_temp.entrer('espace-a', 'robot:lecture');
+select set_config('app.par_ou', 'robot:lecture', false);
+set role robot_lecture;
+create temp table gf_e4 as execute gf_eco(:'gf_g1', :'gf_motif');
+grant all on gf_e4 to public;
+do $$ begin perform pg_temp.egal((select string_agg("position"::text, ',') from gf_e4), '2', '130.7 : le rôle de la lecture lit la même réponse'); end $$;
+reset role;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+select set_config('app.par_ou', 'ecran', false);
+set role porte;
 create temp table gf_g1 as execute gf_genres(:'gf_lot', :'gf_motif');
 grant all on gf_r1, gf_g1 to public;
 do $$
@@ -366,7 +397,7 @@ begin
   perform pg_temp.egal((select string_agg(genre || '=' || manquantes, ',' order by genre) from gf_g2), 'facturx=1,pdf_texte=1', '130.7 G8 : les genres aussi');
   perform pg_temp.egal((select n || '|' || lignes || '|' || reperes from gf_r3), '0|0|0', '130.7 : un lot sans ligne attendue rend des zéros');
 end $$;
-deallocate gf_nr; deallocate gf_genres;
+deallocate gf_nr; deallocate gf_genres; deallocate gf_eco;
 reset role;
 
 -- 130.6 : le retour arrière, puis le rejeu
