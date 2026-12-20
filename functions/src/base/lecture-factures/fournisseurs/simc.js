@@ -60,6 +60,17 @@ function bon(m, dateFacture) {
   };
 }
 
+/**
+ * Une rangée de texte du PDF (cellules « a | b | c ») qui ouvre un bon : « jj/mm BL No <numéro> (…) V/commande … | Chantier : … ». Rend { type, numero, jour, mois, commande, chantier }, ou null.
+ * Point d'entrée « règles de repères du fournisseur » : reperes.js s'en sert pour poser le cadre du bon et de son chantier sur le PDF. Même regex que `lire` : repérage et lecture partagent le même format.
+ */
+function rangeeDeBon(texte) {
+  const m = RE_BON.exec(String(texte ?? '').trim());
+  if (!m) return null;
+  const b = bon(m, null);
+  return { type: b.type, numero: b.numero, jour: m[1], mois: m[2], commande: b.commande, chantier: b.chantier };
+}
+
 /** Le SIRET imprimé en tête, côté client (« No Siret (FR) : ... ») : 14 chiffres, ou un SIREN précédé de cinq zéros sur les anciennes mises en page. */
 function destinataire(rangs) {
   const siret = rangs.map((r) => /^No Siret \(FR\) : ([\d |]+)$/.exec(r)?.[1].replace(/\D/g, '')).find(Boolean) ?? null;
@@ -153,6 +164,7 @@ export default Object.freeze({
   // En-têtes propres à ses factures et relevés, quand le SIREN n'est pas écrit sur la page (un relevé ne le porte pas).
   entetes: Object.freeze([/SAS MATERIAUX[ |]+SIMC/, /^EDFP\w*\.\w*SIMC\w*\.pdf;/m]),
   lire,
+  rangeeDeBon,   // règles de repères (cadres jaunes des bons et de leur chantier), voir reperes.js
   consigne: [
     'Consigne propre à ce fournisseur (SIMC) :',
     '- La facture compte plusieurs pages : lis TOUTES les pages, jusqu\'à la dernière, avant de répondre.',
@@ -175,6 +187,7 @@ export default Object.freeze({
     { code: 'avoir', nom: 'Avoir', quoi: 'Un document marqué « AVOIR », ou dont le total HT est négatif, est lu comme un avoir.', depuis: '2026-12-07', ref: 'PR 1036' },
     { code: 'montant_fixe_pied', nom: 'Montant fixe en pied', quoi: 'Le montant fixe écrit en pied de la dernière page, hors du tableau des lignes, est compris dans le total HT et n\'est pas un article.', depuis: '2026-12-07', ref: 'PR 1031' },
     { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque bon de livraison ou de retour ouvre un groupe de lignes, avec sa commande et son chantier.', depuis: '2026-12-07', ref: 'PR 1036' },
+    { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon et son chantier (ou « dépôt ») sont surlignés sur la rangée « date, BL, numéro » du PDF ; sans preuve sûre, aucun cadre.', depuis: '2026-12-20', ref: 'PR 1279' },
     { code: 'client', nom: 'Client destinataire', quoi: 'Le nom, l\'adresse et le SIRET du client sont lus dans le haut de la facture, jamais pris pour ceux du vendeur.', depuis: '2026-12-07', ref: 'PR 1036' },
     { code: 'deux_prix', nom: 'Deux prix imprimés', quoi: 'Le « Prix un. » imprimé, quand la colonne existe, est gardé tel que sur le PDF à côté du prix net ; aucun calcul ne s\'en sert.', depuis: '2026-12-07', ref: 'PR 1043' },
     { code: 'taux_tva', nom: 'Un ou deux taux de TVA', quoi: 'Une facture peut porter un ou deux taux de TVA : chaque ligne prend le taux de son code imprimé en pied.', depuis: '2026-12-07', ref: 'PR 1036' },

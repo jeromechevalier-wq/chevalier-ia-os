@@ -111,6 +111,62 @@ export default {
       "depuis": "2026-12-13"
     },
     {
+      "id": "fournisseur-facturx",
+      "nom": "Fournisseur Factur-X",
+      "reconnu_par": [
+        "SIREN 057 802 753"
+      ],
+      "lecture_par_code": false,
+      "consigne_ia": [
+        "Aucune consigne particulière : ses factures sont lues par le XML."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu par le numéro SIREN écrit dans le fichier électronique (Factur-X) de la facture, jamais par son nom ni par le texte du PDF.",
+          "depuis": "2026-12-20",
+          "ref": null
+        },
+        {
+          "code": "bons",
+          "nom": "Bons de livraison",
+          "quoi": "Le numéro de bon écrit dans chaque ligne du fichier électronique range les lignes sous leur bon de livraison ; la date du bon est lue sur sa rangée du PDF.",
+          "depuis": "2026-12-20",
+          "ref": null
+        },
+        {
+          "code": "gestion_hors_bon",
+          "nom": "Ligne de gestion",
+          "quoi": "Les lignes de gestion ou de port de fin de facture n'appartiennent à aucun bon, même si le fichier électronique leur donne le numéro d'un bon.",
+          "depuis": "2026-12-20",
+          "ref": null
+        },
+        {
+          "code": "reference_commande",
+          "nom": "Référence de commande du client",
+          "quoi": "La référence « Ref. BC Client » sert de chantier du bon quand le fichier électronique et le PDF la lisent pareil ; un point seul veut dire « vide ».",
+          "depuis": "2026-12-20",
+          "ref": null
+        },
+        {
+          "code": "prudence_bons",
+          "nom": "Aucun bon en cas de doute",
+          "quoi": "Si un bon n'a pas sa rangée dans le PDF, ou si une ligne ne se range pas sous un bon, aucun bon n'est rangé et la facture est signalée « BL à vérifier ».",
+          "depuis": "2026-12-20",
+          "ref": null
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon est surligné sur sa rangée « BON … du … » du PDF, et sa référence de commande sur la rangée d'après ; sans preuve sûre, aucun cadre.",
+          "depuis": "2026-12-20",
+          "ref": null
+        }
+      ],
+      "depuis": "2026-12-20"
+    },
+    {
       "id": "simc",
       "nom": "SIMC",
       "reconnu_par": [
@@ -202,6 +258,13 @@ export default {
           "quoi": "Chaque bon de livraison ou de retour ouvre un groupe de lignes, avec sa commande et son chantier.",
           "depuis": "2026-12-07",
           "ref": "PR 1036"
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon et son chantier (ou « dépôt ») sont surlignés sur la rangée « date, BL, numéro » du PDF ; sans preuve sûre, aucun cadre.",
+          "depuis": "2026-12-20",
+          "ref": "PR 1279"
         },
         {
           "code": "client",

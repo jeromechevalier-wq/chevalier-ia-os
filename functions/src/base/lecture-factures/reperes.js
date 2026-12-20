@@ -4,6 +4,7 @@
 // RÈGLE D'OR : « un faux cadre est pire que pas de cadre ». Un repère n'est donné que si UNE SEULE rangée de tout le PDF convient ; zéro ou plusieurs : aucun repère (jamais « celle d'après la précédente »).
 // Mêmes règles de lecture que `bons-livraison.js` (référence = première cellule, ou deuxième après un numéro de ligne, montant HT sur la rangée, en-têtes de bons) : on en importe les briques, sans les modifier.
 import { norm, nombresDe, enteteDeBon, RE_FIN_DE_BLOC } from './bons-livraison.js';
+import { REGLES_FOURNISSEURS, reconnaitSiren } from './fournisseurs/index.js';
 
 const arrondi = (v) => Math.round(v * 10000) / 10000;
 const compact = (s) => norm(s).replace(/ /g, '');
@@ -286,11 +287,63 @@ function appariementParOrdre(choix) {
 }
 
 /**
+ * Règle PROPRE À UN FOURNISSEUR (visible dans Réglages › Lecture IA › « Règles de lecture ») : point d'entrée `rangeeDeBon` de son fichier de fournisseurs/. Un fournisseur sans cette règle : rien ne change.
+ * Utilisée seulement si la lecture de la facture a reconnu ce fournisseur (`regle_fournisseur`) ET que son SIREN est celui de la règle.
+ */
+const regleDeBons = (extraction, regles = REGLES_FOURNISSEURS) => {
+  const r = regles.find((x) => typeof x.rangeeDeBon === 'function' && x.id === extraction?.regle_fournisseur);
+  // Les bons doivent avoir été lus PAR LE CODE (même format que la règle), jamais par l'IA : lecture par code du texte, ou lecture du fichier électronique (XML) par la règle d'un fournisseur de factures électroniques.
+  const parCode = extraction?.lecture === 'code' || (extraction?.lecture === 'xml' && typeof r?.lireBonsFacturX === 'function');
+  return r && parCode && reconnaitSiren(r, extraction?.fournisseur?.siren) ? r : null;
+};
+
+/**
+ * Les cadres des bons d'un fournisseur dont le PDF écrit le bon sur une rangée « date, type, numéro » : Map(bon -> indice de rangée). Preuve exigée, numéro par numéro :
+ * autant de rangées portant ce numéro dans TOUT le PDF que de bons lus avec ce numéro ; appariement dans l'ordre ; pour chaque couple, même jour et mois, même type, même commande, même chantier.
+ * Un seul contrôle qui échoue : aucun cadre pour ce numéro.
+ */
+function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(), ouvertures = new Set()) {
+  const sortie = new Map();
+  const prises = new Set();
+  const valable = (b) => b && typeof b.numero === 'string' && b.numero.trim();
+  const cle = (b) => b.numero.trim();   // le numéro tel qu'écrit (« 5001-1 » n'est pas « 50011 »)
+  // Le texte de la rangée d'après est donné aussi : chez certains fournisseurs la référence de commande (le chantier) est écrite sur la rangée qui suit celle du bon.
+  const lues = rs.map((r, i) => (entetes[i] ? null : regle.rangeeDeBon(r.texte, rs[i + 1]?.texte ?? '')));
+  const meme = (a, b) => norm(a ?? '') === norm(b ?? '');
+  // Toutes les rangées qui ouvrent un bon selon la règle, prouvé ou non : elles bornent la zone d'un bon (une rangée de bon non prouvé ne doit jamais être avalée par le bon d'avant).
+  lues.forEach((x, i) => { if (x) ouvertures.add(i); });
+  for (const num of new Set(bons.filter(valable).map(cle))) {
+    const tous = bons.filter((b) => valable(b) && cle(b) === num);
+    const rangees = rs.map((_, i) => i).filter((i) => lues[i] && String(lues[i].numero).trim() === num);
+    if (rangees.length !== tous.length) continue;   // le numéro est ailleurs dans le PDF (autre facture, relevé), ou une rangée n'est pas lue : le compte n'est pas prouvé
+    const verifie = tous.every((b, k) => {
+      const x = lues[rangees[k]];
+      const date = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(b.date ?? ''));
+      return Boolean(b.type) && x.type === b.type && Boolean(date) && date[2] === x.jour && date[1] === x.mois && meme(b.commande, x.commande) && (x.chantierSurRangeeSuivante || meme(b.chantier, x.chantier));   // chantier écrit sur la rangée d'après : il ne sert qu'au cadre du chantier, pas à prouver la rangée du bon
+    });
+    if (!verifie) continue;
+    // Un bon vide (aucune ligne : derniere_ligne < premiere_ligne) reste dans le compte mais ne reçoit pas de cadre ; une position n'est jamais donnée deux fois.
+    tous.forEach((b, k) => {
+      if (!(Number.isInteger(b.premiere_ligne) && positions.has(b.premiere_ligne) && Number.isInteger(b.derniere_ligne) && b.derniere_ligne >= b.premiere_ligne && !prises.has(b.premiere_ligne))) return;
+      prises.add(b.premiere_ligne);
+      sortie.set(b, rangees[k]);
+      // La référence de commande écrite sur la rangée suivante : son cadre à elle, seulement si cette rangée est bien celle d'après dans le PDF et n'ouvre pas un autre bon (le texte a été vérifié ci-dessus).
+      if (lues[rangees[k]].chantierSurRangeeSuivante) {
+        // -1 : le chantier de cette règle n'est jamais sur la rangée du bon ; pas de cadre de chantier sans preuve.
+        const preuve = norm(b.chantier) && meme(b.chantier, lues[rangees[k]].chantier) && rs[rangees[k] + 1] && !lues[rangees[k] + 1] && !entetes[rangees[k] + 1];
+        chantiers.set(b, preuve ? rangees[k] + 1 : -1);
+      }
+    });
+  }
+  return sortie;
+}
+
+/**
  * Les repères d'une facture. `lignes` : [{ position, reference_fournisseur, designation, quantite, montant_ht (valeur LUE), ajoutee_a_la_main }] ; `bons` : `extraction.bons` ;
  * `extraction` : si elle porte `lignes_lues` et que les lignes ne collent plus, rien (même règle que l'écran). Les lignes ajoutées à la main n'ont jamais de repère.
  * Rend [{ nature: 'ligne' | 'bl' | 'chantier', position, page, x, y, largeur, hauteur }] ; [] si rien de sûr.
  */
-export function repererFacture({ pages, lignes, bons = [], extraction = null, numero = null }) {
+export function repererFacture({ pages, lignes, bons = [], extraction = null, numero = null, regles = REGLES_FOURNISSEURS }) {
   if (!Array.isArray(pages) || !pages.length || !Array.isArray(lignes) || !lignes.length) return [];
   const colle = lectureQuiColle(extraction, lignes);
   if (Array.isArray(extraction?.lignes_lues) && !colle) return [];
@@ -349,12 +402,54 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
       .map((l) => ({ l, rangees: dedans(l).map((r) => rs.indexOf(r)).sort((x, y) => x - y) }));
   }
   for (const [l, i] of appariementParOrdre(choix)) if (!posees.has(l) && !dejaDonnees.has(rs[i])) { posees.set(l, rs[i]); dejaDonnees.add(rs[i]); }
+  // Les bons d'un fournisseur qui a sa règle de repères (rangée « BON n du date » prouvée, voir `bonsParRangee`) : calculés AVANT la pose des lignes, car ils servent aussi à départager des lignes.
+  const positions = new Set(lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => Number(l.position)));
+  // Les bons ne servent que si l'analyse permet de dire que les lignes sont encore celles lues (comme l'écran).
+  const regleBons = colle && Array.isArray(bons) ? regleDeBons(extraction, regles) : null;
+  const chantiersParRangee = new Map();
+  const ouverturesDeBons = new Set();
+  const parRangee = regleBons ? bonsParRangee(rs, entetes, bons, positions, regleBons, chantiersParRangee, ouverturesDeBons) : new Map();
+  // Départage par le bon (règle propre au fournisseur) : une ligne SANS cadre dont le bon est prouvé (sa rangée « BON n du date » est trouvée) ne cherche sa rangée que dans la zone de SON bon, de cette rangée
+  // jusqu'à celle du bon suivant (ou la fin du PDF). Elle n'est posée que si UNE seule rangée candidate y est, jamais déjà donnée, et jamais voulue par une autre ligne du même bon. Jamais de cadre effacé ni déplacé.
+  if (parRangee.size) {
+    // La zone d'un bon : de sa rangée à la prochaine rangée qui ouvre N'IMPORTE QUEL bon (prouvé ou non), ou aux totaux / au pied de la facture (jamais jusqu'à la fin du PDF).
+    const debuts = [...ouverturesDeBons].sort((a, b) => a - b);
+    const finDe = (debut) => {
+      let fin = debuts.find((d) => d > debut) ?? rs.length;
+      for (let i = debut + 1; i < fin; i += 1) if (RE_FIN_DE_BLOC.test(rs[i].n) || RE_FIN_DE_FACTURE.test(rs[i].n)) { fin = i; break; }
+      return fin;
+    };
+    const parBon = new Map();   // bon -> les lignes sans cadre qui y sont rangées
+    for (const l of aLire) {
+      if (posees.has(l)) continue;
+      const b = [...parRangee.keys()].find((x) => Number.isInteger(x.premiere_ligne) && Number.isInteger(x.derniere_ligne) && Number(l.position) >= x.premiere_ligne && Number(l.position) <= x.derniere_ligne);
+      if (b) parBon.set(b, [...(parBon.get(b) ?? []), l]);
+    }
+    for (const [b, ls] of parBon) {
+      const debut = parRangee.get(b);
+      const fin = finDe(debut);
+      // Même garde que l'étape 2 pour une rangée trouvée par écart (signe, sous-total) : seulement dans la zone d'une facture reconnue.
+      const choix = new Map(ls.map((l) => [l, (cands.get(l) ?? []).filter((r) => { const i = rs.indexOf(r); return i > debut && i < fin && (!reduites.has(l) || (zone ? dansLaZone(r) : !autresDocuments)); })]));
+      const voulues = new Map();
+      for (const c of choix.values()) if (c.length === 1) voulues.set(c[0], (voulues.get(c[0]) ?? 0) + 1);
+      for (const [l, c] of choix) if (c.length === 1 && voulues.get(c[0]) === 1 && !dejaDonnees.has(c[0])) { posees.set(l, c[0]); dejaDonnees.add(c[0]); }
+    }
+  }
   for (const [l, r] of posees) poser('ligne', Number(l.position), cadreDeRangee(r));
   // 2. Les bons : l'en-tête dont le numéro est celui du bon (un seul dans tout le PDF), puis la rangée du chantier dans le bloc de ce bon.
   const parNumero = (b) => rs.map((_, i) => i).filter((i) => entetes[i]?.numero && compact(entetes[i].numero) === compact(b.numero));
-  const positions = new Set(lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => Number(l.position)));
-  // Les bons ne servent que si l'analyse permet de dire que les lignes sont encore celles lues (comme l'écran).
+  const rangeesDeBons = new Set();
   for (const b of colle && Array.isArray(bons) ? bons : []) {
+    if (parRangee.has(b)) {
+      const cadre = cadreDeRangee(rs[parRangee.get(b)]);
+      if (cadre && !rangeesDeBons.has(parRangee.get(b))) {
+        rangeesDeBons.add(parRangee.get(b));
+        poser('bl', b.premiere_ligne, cadre);
+        if (chantiersParRangee.has(b)) { if (chantiersParRangee.get(b) >= 0) poser('chantier', b.premiere_ligne, cadreDeRangee(rs[chantiersParRangee.get(b)])); }   // le chantier est écrit sur la rangée d'après (règle du fournisseur) : son propre cadre
+        else if (norm(b.chantier)) poser('chantier', b.premiere_ligne, cadre);   // le chantier est écrit sur la même rangée : le même cadre sert aux deux natures
+      }
+      continue;
+    }
     if (!b || typeof b.numero !== 'string' || !compact(b.numero) || !Number.isInteger(b.premiere_ligne) || !positions.has(b.premiere_ligne)) continue;
     const hits = parNumero(b);
     if (hits.length !== 1) continue;
