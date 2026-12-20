@@ -7,7 +7,7 @@ import { h, remplir, toast, valeurManquante, confirmer } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { actionsBase, connexionPrete, obtenirBadge } from '../../os/acces-base.js';
 import { BOUTONS_DECISION, TEXTE_CHANGER, TEXTE_EN_COURS, TEXTE_RETIRE_FILTRES, TEXTE_SANS_ACHAT_BULLE, TEXTE_SANS_ACHAT_LIBELLE, apresDecision, corpsDecision, etatZone, pastilleResultat, peutNoter, textePastille, clotNegociation, remplaceNegociation, confirmationCarte } from './hausses-logique.js';
-import { TEXTES_CARTE, LIEN_NEGOCIATIONS, TEXTE_VOIR_NEGOCIATION, piedCarte } from './carte-article.js';
+import { LIEN_NEGOCIATIONS, TEXTE_VOIR_NEGOCIATION, piedCarte } from './carte-article.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import { MOTS_ETATS, CLASSES_ETATS } from './etat-articles.js';
 import { TEXTES as TEXTES_NEGOCIER, PHRASE_REMPLACEMENT, TITRE_CLORE, TITRE_REMPLACER } from '../achatscommun/a-negocier.js';
@@ -93,16 +93,17 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
       // La base refuse « Accepter » hors hausse, et on ne décide pas sous un filtre : le bouton reste, grisé, avec la raison.
       const possible = etatZone({ hausse, carte, filtres, moi, ouvert: true, negociation: neg }).genre === 'boutons';
       const boutons = [];
-      const [accepter, negocier] = BOUTONS_DECISION;
-      const accept = possible ? boutonDecision(accepter, boutons, null) : h('button', { type: 'button', class: 'ta-fb-bouton ta-hausse-bouton', disabled: true, dataset: { action: 'decider-hausse', decision: 'acceptee' } }, accepter.libelle);
-      boutons.push(accept);
+      const [negocier, accepter] = BOUTONS_DECISION; // « À négocier » toujours à gauche (20/12/2026)
       const dejaNegocier = h('button', { type: 'button', class: 'ta-fb-bouton ta-hausse-bouton ta-hausse-bouton-negocier', disabled: true, dataset: { action: 'decider-hausse', decision: 'a_negocier' }, 'aria-pressed': 'true' }, negocier.libelle);
-      const raisons = [changer ? TEXTES_CARTE.dejaChanger : null, possible ? null : hausse.en_hausse === true ? TEXTE_RETIRE_FILTRES : TEXTES_CARTE.acceptSansHausse]
+      // « Accepter la hausse du prix » n'existe que sur un prix en hausse ; sous un filtre il reste, grisé, avec sa raison.
+      const accept = hausse.en_hausse !== true ? null : possible ? boutonDecision(accepter, boutons, null) : h('button', { type: 'button', class: 'ta-fb-bouton ta-hausse-bouton', disabled: true, dataset: { action: 'decider-hausse', decision: 'acceptee' } }, accepter.libelle);
+      if (accept) boutons.push(accept);
+      const raisons = [possible || hausse.en_hausse !== true ? null : TEXTE_RETIRE_FILTRES]
         .filter(Boolean).map((t) => h('p', { class: 'ta-hausse-avertissement', dataset: { role: 'carte-raison' } }, t));
       const mot = res ? { classe: res.classe, decision: 'resultat', texte: res.libelle }
         : e.pastille ? { classe: e.pastille.classe, decision: e.pastille.decision, texte: textePastille(e.pastille) }
           : { classe: CLASSES_ETATS[neg.etat_discussion], decision: neg.etat_discussion, texte: MOTS_ETATS[neg.etat_discussion] };
-      remplir(racine, h('div', { class: 'ta-hausse-boutons', role: 'group', 'aria-label': 'Décision sur cet article' }, accept, dejaNegocier), voir(), ...raisons, h('p', { class: 'ta-hausse-ligne' },
+      remplir(racine, h('div', { class: 'ta-hausse-boutons', role: 'group', 'aria-label': 'Décision sur cet article' }, dejaNegocier, accept), voir(), ...raisons, h('p', { class: 'ta-hausse-ligne' },
         h('span', { class: `ta-hausse-pastille ${mot.classe}`, dataset: { role: 'hausse-pastille', decision: mot.decision } }, mot.texte),
         changer ? h('button', { type: 'button', class: 'ta-lien ta-hausse-changer-avis', dataset: { action: 'hausse-changer' }, onclick: () => { ouvert = true; dessiner(); } }, TEXTE_CHANGER) : null));
       return;
@@ -148,10 +149,9 @@ export function zoneDecision({ articleId, carte, hausses, filtres, surDecision =
     const seul = e.genre === 'negocier_seul';
     const boutons = [];
     boutons.push(...BOUTONS_DECISION.filter((b) => !seul || b.decision === 'a_negocier').map((b) => boutonDecision(b, boutons, e.actuelle)));
-    // 060 : sur un article qui n'est pas en hausse, l'avertissement (gris, jamais bloquant) remplace la phrase de retour ; une décision d'avant (Prix accepté) reste lisible au-dessus.
-    const avertissement = seul && e.phrase ? h('p', { class: 'ta-hausse-avertissement', dataset: { role: 'hausse-avertissement' } }, e.phrase) : null;
+    // 20/12/2026 : plus de phrase grise sous « À négocier » ; une décision d'avant (Hausse acceptée) reste lisible au-dessus.
     const ancienne = seul && e.pastille ? h('p', { class: 'ta-hausse-ligne' }, h('span', { class: `ta-hausse-pastille ${e.pastille.classe}`, dataset: { role: 'hausse-pastille', decision: e.pastille.decision } }, textePastille(e.pastille))) : null;
-    remplir(racine, res ? pastilleRes() : ancienne, seul ? avertissement : phrase, h('div', { class: 'ta-hausse-boutons', role: 'group', 'aria-label': seul ? 'Décision sur cet article' : 'Décision sur cette hausse' }, boutons),
+    remplir(racine, res ? pastilleRes() : ancienne, seul ? null : phrase, h('div', { class: 'ta-hausse-boutons', role: 'group', 'aria-label': seul ? 'Décision sur cet article' : 'Décision sur cette hausse' }, boutons),
       // 131 (dessin SIMPLIF-FICHE, page 5) : sous les boutons, d'où vient la hausse : « Le prix est passé de … (le jj/mm) à … (le jj/mm) : +…  % ».
       !seul && e.passage ? h('p', { class: 'ta-hausse-phrase ta-hausse-passage', dataset: { role: 'hausse-passage' } }, e.passage) : null,
       !seul && e.passageManquant ? h('p', { class: 'ta-hausse-phrase ta-hausse-passage', dataset: { role: 'hausse-passage-manquant' } }, 'Prix d\u2019avant ', valeurManquante('Prix d\u2019avant non lu : la base n\u2019a pas donné le prix du dernier achat précédent pour cet article.', 'Prix d\u2019avant')) : null,

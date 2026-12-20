@@ -7,8 +7,6 @@ import { TEXTES_SUIVI } from '../achatscommun/negociation-fournisseur-suivi.js';
 import { adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 
 export const TEXTES_CARTE = Object.freeze({
-  dejaChanger: 'Déjà « À négocier » : « changer » permet de revenir sur la décision.',
-  acceptSansHausse: '« Accepter » n’est possible que sur un prix en hausse.',
   sansFacture: 'Aucun achat de cet article n’a été retrouvé : pas de facture à ouvrir.',
   sansFournisseur: 'Le fournisseur de cet article n’a pas de fiche reliée.',
 });

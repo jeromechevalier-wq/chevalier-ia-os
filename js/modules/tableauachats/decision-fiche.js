@@ -11,7 +11,7 @@ import { achatsDe, chiffresCarte, evolutionArticles, filtrerLignesPrix, pontDe, 
 import { chiffresDeLaBase } from './hausses-logique.js';
 import { chargerMoi, zoneDecision } from './hausses.js';
 import { negociationDe, libelleMoyenCourt, moisDeLaListe } from './negociations-logique.js';
-import { signaux, AVERTISSEMENT_TRONQUE } from './onglet-prix.js';
+import { AVERTISSEMENT_TRONQUE } from './onglet-prix.js';
 import { alerte } from './composants.js';
 
 export const TEXTE_LECTURE = 'Lecture de la décision sur le prix…';
@@ -81,7 +81,7 @@ export function zoneDecisionFiche({ membres, surChange = () => {} }) {
         surDecision: () => { recompter(); void lireNegociations(donnees); surChange(); },
         surPerime: () => { toast('Le prix a changé : la fiche est relue.'); void charger(); } });
       const pont = pontDe(donnees.ponts, m.id);
-      return h('section', { class: 'ta-fiche-decision-article', dataset: { article: m.id } }, m.entete, a ? signaux(a) : null,
+      return h('section', { class: 'ta-fiche-decision-article', dataset: { article: m.id } }, m.entete,
         pont && !pont.source_rapprochee ? h('p', { class: 'ta-prix-pont', role: 'note' }, h('strong', {}, 'Rapprochement automatique'), pont.applique ? '' : ' proposé (pas encore utilisé dans les prix)', ` : ${pont.motif ?? 'article relié à un article du même fournisseur'}. À confirmer dans l’écran des articles.`) : null,
         zone ? [zone, zone._pied] : h('p', { class: 'aide', role: 'alert', dataset: { role: 'decision-absente' } }, TEXTE_INDISPONIBLE, ' ', reessayer('reessayer-decision', () => { void charger(); })));
     }));

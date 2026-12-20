@@ -14,18 +14,16 @@ import { prixParUnite } from '../achatscommun/unite-achat.js';
 
 /** Les deux décisions proposées, dans l'ordre des boutons. « ⇄ Changer de fournisseur » est RETIRÉ à la demande de Jérôme (30/11/2026 : on gère des achats, pas des
  * commandes) : plus jamais proposé ; la base garde la valeur (aucune migration) et une ancienne décision de ce type se lit toujours (LIBELLES_DECISION, pastille, export). */
-// C13 (Jérôme, 01/12/2026) : le bouton dit l'ACTION (« Accepter le nouveau prix », « À négocier »), la pastille dit l'ÉTAT (« Prix accepté », « À négocier »).
+// C13 (Jérôme, 01/12/2026) : le bouton dit l'ACTION, la pastille dit l'ÉTAT. 20/12/2026 : « À négocier » TOUJOURS à gauche (tous les « À négocier » alignés dans la fiche), puis « Accepter la hausse du prix » (hausse seulement) ; l'état accepté se lit « Hausse acceptée ».
 export const BOUTONS_DECISION = Object.freeze([
-  Object.freeze({ decision: 'acceptee', libelle: '✓ Accepter le nouveau prix' }),
   Object.freeze({ decision: 'a_negocier', libelle: 'À négocier' }),
+  Object.freeze({ decision: 'acceptee', libelle: 'Accepter la hausse du prix' }),
 ]);
 /** Libellés d'ÉTAT (pastille après décision) : les décisions proposées ET l'ancienne « changer_fournisseur » (jamais un trou si la base en a une). */
-export const LIBELLES_DECISION = Object.freeze({ acceptee: '✓ Prix accepté', a_negocier: 'À négocier', changer_fournisseur: '⇄ Changer de fournisseur' });
+export const LIBELLES_DECISION = Object.freeze({ acceptee: '✓ Hausse acceptée', a_negocier: 'À négocier', changer_fournisseur: '⇄ Changer de fournisseur' });
 /** Une couleur par décision (jetons du thème dans css/tableauachats.css) : Prix accepté vert (--succes), À négocier orange (--attention), Changer rouge (--retard). */
 export const CLASSES_PASTILLE = Object.freeze({ acceptee: 'ta-hausse-acceptee', a_negocier: 'ta-hausse-negocier', changer_fournisseur: 'ta-hausse-changer' });
 export const TEXTE_RETIRE_FILTRES = 'Retire les filtres pour décider';
-/** « À négocier » sur TOUT article (décision ferme de Jérôme du 06/12/2026, migration 060) : l'avertissement quand la base ne classe pas l'article en hausse. Il avertit, il ne bloque pas. */
-export const TEXTE_NEGOCIER_SANS_HAUSSE = 'Le logiciel ne l’a pas classé en hausse (prix stable ou en baisse sur la période). Tu peux quand même le négocier.';
 /** Aucun achat de l'article sur la période de l'espace (aucune ligne dans v_hausses_etat) : « – ⓘ » et cette bulle ; le bouton reste visible, grisé (la base refuserait : aucun_achat). */
 export const TEXTE_SANS_ACHAT_BULLE = 'Aucun achat de cet article sur la période de l’espace : il n’y a pas de prix à négocier pour l’instant.';
 export const TEXTE_SANS_ACHAT_LIBELLE = 'Prix à négocier : ';
@@ -145,7 +143,7 @@ export function etatZone({ hausse, carte, filtres, moi = '', ouvert = false, t =
     if (pastille?.decision === 'a_negocier' && !ouvert) return { genre: 'pastille', pastille };
     const aussiAcceptee = pastille?.decision === 'a_negocier' ? null : pastille;
     if (!memeCarte()) return { genre: 'filtres', phrase: null, pastille: aussiAcceptee };
-    return { genre: 'negocier_seul', phrase: TEXTE_NEGOCIER_SANS_HAUSSE, actuelle: pastille?.decision === 'a_negocier' ? 'a_negocier' : null, pastille: aussiAcceptee };
+    return { genre: 'negocier_seul', phrase: null, actuelle: pastille?.decision === 'a_negocier' ? 'a_negocier' : null, pastille: aussiAcceptee };
   }
   // Règle d'état (065) : une négociation ouverte n'est jamais « à décider », même si la base d'avant 065 le dit encore (même règle que la colonne « État »).
   const aDecider = hausse.a_traiter && !(hausse.decision === 'a_negocier' && negociationOuverte(negociation));
