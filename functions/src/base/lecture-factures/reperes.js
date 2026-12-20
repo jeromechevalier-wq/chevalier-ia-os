@@ -136,28 +136,33 @@ function dernierDecimalSigne(texte) {
   return d.length ? d[d.length - 1] : null;
 }
 const egal = (a, b) => Math.abs(a - b) < 0.005;
+const nbCellules = (r) => r.texte.split(' | ').length;
 /**
- * La colonne « montant » est PROUVÉE quand au moins une ligne à candidat unique (avant S) a son dernier décimal égal à son HT signé, et qu'aucune ligne à candidat unique ne dit le contraire.
- * Sans cette preuve, le dernier décimal peut être un TTC, un total ou une remise : S ne sert alors qu'à écarter le signe contraire.
+ * La colonne « montant » est PROUVÉE, pour une mise en page donnée (un nombre de cellules par rangée), quand au moins une ligne à candidat unique (avant S) dont la rangée a cette mise en page a son dernier décimal
+ * égal à son HT signé (et ce HT n'est écrit qu'une fois sur la rangée), et qu'aucune ligne à candidat unique de cette mise en page ne dit le contraire. Rend l'ensemble des nombres de cellules prouvés.
+ * Sans preuve, le dernier décimal peut être un TTC, un total ou une remise : S ne sert alors qu'à écarter le signe contraire.
  */
-function colonneMontantProuvee(aLire, base) {
-  let pour = false, contre = false;
+function colonnesMontantProuvees(aLire, base) {
+  const pour = new Set(), contre = new Set();
   for (const l of aLire) {
     const c = base.get(l), ht = nombreOuNull(l.montant_ht);
     if (c.length !== 1 || ht === null) continue;
-    const d = dernierDecimalSigne(c[0].texte);
-    if (d === null) continue;
-    if (egal(d, ht)) pour = true; else contre = true;
+    const v = cellulesDecimales(c[0].texte);
+    if (!v.length) continue;
+    const d = v[v.length - 1];
+    // Une preuve est nette quand le HT n'est écrit qu'UNE fois sur la rangée (« 1 | 35,00 | 35,00 » ne prouve rien : prix unitaire et montant se confondent).
+    if (egal(d, ht)) { if (v.filter((x) => egal(x, ht)).length === 1) pour.add(nbCellules(c[0])); } else contre.add(nbCellules(c[0]));
   }
-  return pour && !contre;
+  return new Set([...pour].filter((k) => !contre.has(k)));
 }
-/** S : quand plusieurs rangées conviennent. Colonne prouvée : ne garder que celles dont le dernier décimal égale le HT AVEC SON SIGNE. Sinon : écarter seulement celles dont le dernier décimal vaut exactement -HT. Jamais de liste vide. */
-function departagerParSigne(c, l, prouvee) {
+/** S : quand plusieurs rangées conviennent. Rangée d'une mise en page prouvée : ne la garder que si son dernier décimal égale le HT AVEC SON SIGNE. Autre rangée : l'écarter seulement si son dernier décimal vaut exactement -HT. Jamais de liste vide. */
+function departagerParSigne(c, l, prouvees) {
   const ht = nombreOuNull(l.montant_ht);
   if (c.length < 2 || ht === null || ht === 0) return c;
-  const gardees = prouvee
-    ? c.filter((r) => { const d = dernierDecimalSigne(r.texte); return d !== null && egal(d, ht); })
-    : c.filter((r) => { const d = dernierDecimalSigne(r.texte); return !(d !== null && egal(d, -ht)); });
+  const gardees = c.filter((r) => {
+    const d = dernierDecimalSigne(r.texte);
+    return prouvees.has(nbCellules(r)) ? d !== null && egal(d, ht) : !(d !== null && egal(d, -ht));
+  });
   return gardees.length ? gardees : c;
 }
 /** B4 : une rangée qui porte une cellule égale à -HT et aucune égale à +HT est celle de la ligne de signe contraire. */
@@ -194,12 +199,31 @@ function candidatesParMots(rs, entetes, l) {
   });
   return trouvees.length === 1 ? trouvees : [];
 }
-/** Le PDF est un relevé de plusieurs factures (« relevé de factures », ou au moins deux numéros de facture différents) : l'ordre des lignes n'y est pas celui d'une seule facture. */
-function estUnReleve(rs) {
-  if (rs.some((r) => /\breleve de factures?\b/.test(r.n))) return true;
+const RE_NUMERO_FACTURE = /\bfacture (?:n|no|numero) (?:[a-z]+ )?([a-z0-9]*\d[a-z0-9]*)/;
+/**
+ * Où O a le droit de travailler : { debut, fin } (indices de rangées, fin exclue), ou null (O coupé).
+ * - PDF d'UNE facture (ni « relevé de factures », ni deux numéros de facture différents) : tout le PDF.
+ * - PDF de plusieurs factures : on découpe en segments à partir des en-têtes « Facture n° <numéro> » (en début de rangée) ; si le numéro de la facture traitée correspond à UN seul segment (des en-têtes
+ *   consécutifs du même numéro n'en font qu'un), O travaille dans ce segment, de son en-tête jusqu'au prochain en-tête d'un autre numéro. Numéro inconnu, absent, trouvé plusieurs fois, ou aucun en-tête : null.
+ */
+function perimetreDeO(rs, numero) {
+  const entetesDeFacture = [];
+  rs.forEach((r, i) => { const m = r.n.match(/^facture (?:n|no|numero) (?:[a-z]+ )?([a-z0-9]*\d[a-z0-9]*)/); if (m) entetesDeFacture.push({ i, numero: m[1] }); });
+  const releve = rs.some((r) => /\breleve de factures?\b/.test(r.n));
   const numeros = new Set();
-  for (const r of rs) for (const m of r.n.matchAll(/\bfacture (?:n|no|numero) (?:[a-z]+ )?([a-z0-9]*\d[a-z0-9]*)/g)) numeros.add(m[1]);
-  return numeros.size >= 2;
+  for (const r of rs) { const m = r.n.match(RE_NUMERO_FACTURE); if (m) numeros.add(m[1]); }
+  if (!releve && numeros.size < 2) return { debut: 0, fin: rs.length };
+  const voulu = compact(String(numero ?? ''));
+  if (!voulu || !entetesDeFacture.length) return null;
+  const segments = [];   // [{ numero, debut, fin }]
+  entetesDeFacture.forEach((h, k) => {
+    const dernier = segments[segments.length - 1];
+    if (dernier && dernier.numero === h.numero) return;
+    if (dernier) dernier.fin = h.i;
+    segments.push({ numero: h.numero, debut: h.i, fin: rs.length });
+  });
+  const miens = segments.filter((g) => g.numero === voulu);
+  return miens.length === 1 ? { debut: miens[0].debut, fin: miens[0].fin } : null;
 }
 
 /**
@@ -230,7 +254,7 @@ function appariementParOrdre(choix) {
  * `extraction` : si elle porte `lignes_lues` et que les lignes ne collent plus, rien (même règle que l'écran). Les lignes ajoutées à la main n'ont jamais de repère.
  * Rend [{ nature: 'ligne' | 'bl' | 'chantier', position, page, x, y, largeur, hauteur }] ; [] si rien de sûr.
  */
-export function repererFacture({ pages, lignes, bons = [], extraction = null }) {
+export function repererFacture({ pages, lignes, bons = [], extraction = null, numero = null }) {
   if (!Array.isArray(pages) || !pages.length || !Array.isArray(lignes) || !lignes.length) return [];
   const colle = lectureQuiColle(extraction, lignes);
   if (Array.isArray(extraction?.lignes_lues) && !colle) return [];
@@ -251,17 +275,23 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null }) 
     if (!c.length) c = candidatesParMots(rs, entetes, l);
     base.set(l, c);
   }
-  const prouvee = colonneMontantProuvee(aLire, base);
+  const prouvees = colonnesMontantProuvees(aLire, base);
   const cands = new Map();
-  for (const l of aLire) cands.set(l, ecarterSigneContraire(departagerParSigne(base.get(l), l, prouvee), l));
+  for (const l of aLire) cands.set(l, ecarterSigneContraire(departagerParSigne(base.get(l), l, prouvees), l));
   const posees = new Map();
   const comptes = new Map();
   for (const c of cands.values()) if (c.length === 1) comptes.set(c[0], (comptes.get(c[0]) ?? 0) + 1);
   for (const [l, c] of cands) if (c.length === 1 && comptes.get(c[0]) === 1) posees.set(l, c[0]);
   // O n'agit que sur UNE facture dont les positions de lignes sont toutes différentes (jamais sur un relevé de plusieurs factures).
   const positionsUniques = new Set(aLire.map((l) => Number(l.position))).size === aLire.length && aLire.every((l) => Number.isFinite(Number(l.position)));
-  const choix = !positionsUniques || estUnReleve(rs) ? [] : aLire.filter((l) => cands.get(l).length > 0).sort((x, y) => Number(x.position) - Number(y.position))
-    .map((l) => ({ l, rangees: cands.get(l).map((r) => rs.indexOf(r)).sort((x, y) => x - y) }));
+  // O reste dans le segment de SA facture quand le PDF en contient plusieurs. Une ligne dont l'unique rangée est hors du segment contredit le découpage : O est alors coupé.
+  const zone = positionsUniques ? perimetreDeO(rs, numero ?? extraction?.numero) : null;
+  const dansLaZone = (r) => { const i = rs.indexOf(r); return i >= zone.debut && i < zone.fin; };
+  let choix = [];
+  if (zone && !aLire.some((l) => cands.get(l).length === 1 && !dansLaZone(cands.get(l)[0]))) {
+    choix = aLire.filter((l) => cands.get(l).some(dansLaZone)).sort((x, y) => Number(x.position) - Number(y.position))
+      .map((l) => ({ l, rangees: cands.get(l).filter(dansLaZone).map((r) => rs.indexOf(r)).sort((x, y) => x - y) }));
+  }
   const dejaDonnees = new Set(posees.values());
   for (const [l, i] of appariementParOrdre(choix)) if (!posees.has(l) && !dejaDonnees.has(rs[i])) { posees.set(l, rs[i]); dejaDonnees.add(rs[i]); }
   for (const [l, r] of posees) poser('ligne', Number(l.position), cadreDeRangee(r));
