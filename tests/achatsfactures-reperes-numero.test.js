@@ -149,6 +149,39 @@ describe('N2 numéro écrit plusieurs fois, introuvable, ou segment non prouvé'
     // le numéro de l'AUTRE facture n'est jamais entouré pour celle-ci, et un numéro absent du relevé non plus
     assert.deepEqual(numeros(repererFacture({ pages, lignes: [{ ...LIGNES[0] }], numero: 'FA-133-003' })), []);
   });
+  test('N2 un PDF de plusieurs factures avec un relevé en première page : le numéro est entouré sur la page de SA facture, jamais sur le relevé ni chez la voisine', () => {
+    const lignes = [LIGNES[0]];
+    // page 1 : le relevé (les deux numéros dans un récapitulatif) ; pages 2 et 3 : la facture 880100123 (son numéro seul en tête de chaque page) ; page 4 : la facture 880100456
+    const releve = [rangee(0.03, '70001', '880100123', 'NOVEMBRE', 'RELEVE'), rangee(0.06, 'R E L E V E', 'D E', 'F A C T U R E S'), rangee(0.1, 'Facture', 'no 880100123', '720,00'), rangee(0.12, 'Facture', 'no 880100456', '180,00'), rangee(0.14, 'Total releve', '900,00 E')];
+    const tete = (n) => [rangee(0.03, '70001'), rangee(0.05, n), rangee(0.07, '05/11/32'), rangee(0.2, '70001', n, '05 NOVEMBRE', '2032')];
+    const pages = [releve, [...tete('880100123'), rangee(0.3, 'REF-A1', 'Tube cuivre 16 mm', '600,00')], [...tete('880100123'), rangee(0.8, '880100123', '720,00 EUR')], [...tete('880100456'), rangee(0.3, 'REF-B1', 'Vis inox', '150,00'), rangee(0.8, '880100456', '180,00 EUR')]];
+    const une = numeros(repererFacture({ pages, lignes, numero: '880100123' }));
+    assert.deepEqual([une.length, une[0].page, une[0].y], [1, 2, 0.05], 'la première page de cette facture, le numéro seul en tête');
+    const deux = numeros(repererFacture({ pages, lignes: [{ ...LIGNES[2], position: 1 }], numero: '880100456' }));
+    assert.deepEqual([deux.length, deux[0].page, deux[0].y], [1, 4, 0.05], 'la voisine : sur sa page à elle');
+    // un numéro cité sur le relevé mais dont la facture n'est pas dans le PDF : aucun cadre (le relevé seul ne prouve rien)
+    assert.deepEqual(numeros(repererFacture({ pages: pages.slice(0, 3), lignes, numero: '880100456' })), [], 'facture absente du PDF');
+    // la même facture à deux endroits séparés par une autre : segment ambigu, aucun cadre
+    assert.deepEqual(numeros(repererFacture({ pages: [...pages, pages[1]], lignes, numero: '880100123' })), [], 'deux endroits séparés par un numéro étranger');
+    // un numéro étranger sans aucun en-tête reconnu de cette facture : toujours rien (comme avant)
+    assert.deepEqual(numeros(repererFacture({ pages: [[rangee(0.02, '880100999'), rangee(0.05, 'Réf. 880100123'), rangee(0.3, 'REF-A1', 'Tube cuivre 16 mm', '600,00')]], lignes, numero: '880100123' })), [], 'pas d\'en-tête reconnu');
+    // le numéro traité cité en DERNIER sur le relevé, sans rangée « Total relevé » entre lui et sa facture : jamais de cadre sur le relevé (page 1), le cadre va sur la page de la facture
+    const facture = [...tete('880100123'), rangee(0.3, 'REF-A1', 'Tube cuivre 16 mm', '600,00')];
+    const voisine = [...tete('880100456'), rangee(0.3, 'REF-B1', 'Vis inox', '150,00')];
+    const seuls = [rangee(0.03, 'Liste des factures'), rangee(0.1, '880100456'), rangee(0.12, '880100123'), rangee(0.14, 'Total', '900,00')];                    // (a) numéros seuls sur leur rangée
+    const sansMontant = [rangee(0.03, 'Liste des factures'), rangee(0.1, 'Facture no 880100456'), rangee(0.12, 'Facture no 880100123'), rangee(0.14, 'Montant du releve', '900,00')];   // (c) « Facture no X » sans montant
+    for (const [nom, page1] of [['numéros seuls', seuls], ['« Facture no » sans montant', sansMontant]]) {
+      // la voisine AVANT la facture traitée, puis la facture traitée juste après le relevé
+      for (const suite of [[voisine, facture], [facture, voisine]]) {
+        const n = numeros(repererFacture({ pages: [page1, ...suite], lignes, numero: '880100123' }));
+        assert.ok(n.every((c) => c.page !== 1), `${nom} : jamais de cadre sur le relevé`);
+        assert.deepEqual(n.map((c) => [c.page, c.y]), [[suite.indexOf(facture) + 2, 0.05]], `${nom} : la page de la facture`);
+      }
+      // le relevé seul, ou le relevé suivi seulement de la voisine : aucun cadre
+      assert.deepEqual(numeros(repererFacture({ pages: [page1], lignes, numero: '880100123' })), [], `${nom} : relevé seul`);
+      assert.deepEqual(numeros(repererFacture({ pages: [page1, voisine], lignes, numero: '880100123' })), [], `${nom} : facture absente`);
+    }
+  });
 });
 
 describe('N3 le cadre est serré sur le numéro lui-même', () => {
