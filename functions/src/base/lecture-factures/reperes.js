@@ -2,7 +2,7 @@
 // Module PUR : il reçoit les pages avec positions (`lirePdf(..., { positions: true }).pages_positionnees`), les lignes enregistrées et les bons de l'extraction, et rend la liste des cadres à ranger
 // ([{ nature, position, page, x, y, largeur, hauteur }], fractions de la page). Aucun appel, aucune base, aucun texte rendu : seulement des positions.
 // RÈGLE D'OR : « un faux cadre est pire que pas de cadre ». Un repère n'est donné que si UNE SEULE rangée de tout le PDF convient ; zéro ou plusieurs : aucun repère (jamais « celle d'après la précédente »).
-// Mêmes règles de lecture que `bons-livraison.js` (première cellule = référence, montant HT sur la rangée, en-têtes de bons) : on en importe les briques, sans les modifier.
+// Mêmes règles de lecture que `bons-livraison.js` (référence = première cellule, ou deuxième après un numéro de ligne, montant HT sur la rangée, en-têtes de bons) : on en importe les briques, sans les modifier.
 import { norm, nombresDe, enteteDeBon, RE_FIN_DE_BLOC } from './bons-livraison.js';
 
 const arrondi = (v) => Math.round(v * 10000) / 10000;
@@ -22,13 +22,13 @@ export function lectureQuiColle(extraction, toutes) {
   return Array.isArray(lues) && lignes && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(montantLu(l)) === cts(lues[i])) ? extraction : null;
 }
 
-/** Toutes les rangées du PDF, dans l'ordre : { page (à partir de 1), morceaux, texte (« a | b | c », comme `rangsDePage`), n (norm) }. */
+/** Toutes les rangées du PDF, dans l'ordre : { page (à partir de 1), morceaux, texte (« a | b | c », comme `rangsDePage`), n (norm), premiere / deuxieme (1re et 2e cellule, norm), premiereBrute (1re cellule telle que lue), suite (texte sans la 1re cellule) }. */
 function rangees(pages) {
   const sortie = [];
   (pages ?? []).forEach((rangs, p) => {
     for (const morceaux of rangs ?? []) {
       const texte = morceaux.map((m) => m.t).join(' | ');
-      sortie.push({ page: p + 1, morceaux, texte, n: norm(texte), premiere: norm(texte.split(' | ')[0]), deuxieme: norm(texte.split(' | ')[1] ?? '') });
+      sortie.push({ page: p + 1, morceaux, texte, n: norm(texte), premiere: norm(texte.split(' | ')[0]), deuxieme: norm(texte.split(' | ')[1] ?? ''), premiereBrute: (texte.split(' | ')[0] ?? '').trim(), suite: texte.split(' | ').slice(1).join(' | ') });
     }
   });
   return sortie;
@@ -83,12 +83,14 @@ function candidates(rs, entetes, l, repli = null) {
   if (ref.length >= 3) {
     return rs.filter((r, i) => {
       if (!libre(r, i)) return false;
-      // La référence est la première cellule, ou la deuxième quand la première est un numéro de ligne (entier de 1 à 3 chiffres).
+      // La référence est la première cellule ; ou la deuxième quand la première est un numéro de ligne (1 à 3 chiffres, point final permis : « 1 », « 012 », « 3. »).
+      // Dans ce second cas : égalité stricte si la référence est toute en chiffres (« 100 » n'est pas le prix « 100,00 »), et le montant (ou la quantité) se cherche SANS le numéro de ligne.
       const enPremier = r.premiere === ref || r.premiere.startsWith(`${ref} `);
-      const apresNumero = /^\d{1,3}$/.test(r.premiere) && (r.deuxieme === ref || r.deuxieme.startsWith(`${ref} `));
-      if (!(enPremier || apresNumero)) return false;
-      // Le montant d'abord ; à défaut de montant sur la ligne, la quantité (jamais la quantité si le montant existe : « 1 » est partout).
-      return aMontant ? porteMontant(r.texte, l.montant_ht) : porteMontant(r.texte, l.quantite);
+      if (enPremier) return aMontant ? porteMontant(r.texte, l.montant_ht) : porteMontant(r.texte, l.quantite);
+      const avecLettre = /\p{L}/u.test(ref);
+      const apresNumero = /^\d{1,3}\.?$/.test(r.premiereBrute) && (r.deuxieme === ref || (avecLettre && r.deuxieme.startsWith(`${ref} `)));
+      if (!apresNumero) return false;
+      return aMontant ? porteMontant(r.suite, l.montant_ht) : porteMontant(r.suite, l.quantite);
     });
   }
   // Sans référence : la désignation (jamais la quantité seule). D'abord telle que lue ; à défaut, sans son préfixe code. Montant HT d'abord ; le TTC seulement si le HT ne trouve aucune rangée.
