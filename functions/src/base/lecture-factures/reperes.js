@@ -253,7 +253,11 @@ function perimetreDeO(rs, numero, { etrangersBornent = false } = {}) {
   const { etranger } = lu;
   if ((etranger && !etrangersBornent) || !lu.ouvertures.length) return null;
   const ouvertures = etranger ? [...lu.ouvertures, ...lu.etrangers.map((i) => ({ i, genre: 'autre', numero: null }))].sort((a, b) => a.i - b.i) : lu.ouvertures;
-  const miennes = ouvertures.filter((o) => o.genre === 'facture' && o.numero === voulu);
+  const estMienne = (o) => o.genre === 'facture' && o.numero === voulu;
+  // Cadre du numéro : une page qui porte aussi un numéro étranger ou l'ouverture d'un autre document est un relevé ou une liste, jamais « la page de cette facture ». Ce qui y est écrit ne compte pas comme
+  // un en-tête de cette facture (sinon, numéro cité en DERNIER sur le relevé : un seul bloc avec la vraie page, et le cadre irait sur le relevé). Rien d'autre que ces pages : aucun cadre.
+  const pagesMelees = etrangersBornent ? new Set(ouvertures.filter((o) => !estMienne(o)).map((o) => rs[o.i].page)) : new Set();
+  const miennes = ouvertures.filter((o) => estMienne(o) && !pagesMelees.has(rs[o.i].page));
   if (!miennes.length) return null;
   const debut = miennes[0].i;
   const total = rs.findIndex((r, i) => i > debut && RE_FIN_DE_FACTURE.test(r.n));
