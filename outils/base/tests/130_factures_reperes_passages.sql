@@ -5,6 +5,7 @@
 --   130.3  l'annulation EXACTE de l'essai : seuls les repères de reperes_ids sont archivés (jamais un repère posé par la lecture), lot « suite » refusé, appel répété sans effet ;
 --   130.4  cloisonnement : un autre espace ne voit rien ; assistant, routine, robot_lecture, robot_reflets (n8n), robot_courrier, indicateurs refusés ; le journal ne contient aucun texte ;
 --   130.5  la définition d'une facture rattrapable (la même requête que le serveur) ;
+--   130.7  le garde-fou « lignes sans repère » compté en direct, sans les éco-contributions (les mêmes requêtes et le même motif que le serveur) ;
 --   130.6  le retour arrière (scripts/130-revenir.sql) retire la table sans toucher aux factures, lignes, scans ni repères ; la migration se rejoue (table vide), deux fois ; la 127 reste entière.
 \ir aides.inc
 
@@ -240,6 +241,132 @@ begin
     and not exists (select 1 from public.factures_reperes r where r.facture_id = f.id and r.archive_le is null)
     and not exists (select 1 from public.factures_reperes_passages p where p.facture_id = f.id and p.issue in ('trouves', 'aucun_cadre', 'ia_sans_cadre', 'sans_pdf', 'illisible', 'image_non_lue', 'abandon'))), 1, '130.5 : un passage final retire la facture de la liste');
 end $$;
+reset role;
+
+-- 130.7 : le garde-fou « lignes sans repère » compté EN DIRECT, sans les éco-contributions : les MÊMES requêtes et le MÊME motif que le serveur (SQL.non_retrouves, SQL.non_retrouves_genres, MOTIF_ECO ; un test JS vérifie la copie mot pour mot)
+reset role;
+create or replace function pg_temp.fiche_gf(p_cle text, p_lignes jsonb) returns uuid language plpgsql as $$
+declare v_f uuid;
+begin
+  perform pg_temp.fiche_130('espace-a', p_cle);
+  select fiche into v_f from fix_130 where cle = p_cle;
+  perform pg_temp.entrer('espace-a', 'robot:lecture');
+  perform set_config('app.par_ou', 'robot:lecture', false);
+  set role robot_lecture;
+  perform public.remplacer_lignes_facture(v_f, p_lignes, 'robot:lecture');
+  reset role;
+  return v_f;
+end $$;
+create temp table gf (g1 uuid, g2 uuid, g3 uuid, g4 uuid, lot uuid, m text);
+grant all on gf to public;
+insert into gf (lot) values (gen_random_uuid());
+-- G1 : une ligne normale trouvée, une éco-contribution, un article qui porte la mention plus loin ; G2 : seulement des éco ; G3 : deux lignes normales ; G4 : relue après son passage
+update gf set g1 = pg_temp.fiche_gf('g1', '[{"reference_fournisseur":"G1","designation":"Tube (inventé)","quantite":1,"montant_ht":10},{"designation":"ÉCO-CONTRIBUTION DEEE","quantite":1,"montant_ht":1},{"reference_fournisseur":"G3","designation":"Sac (inventé) dont éco-contribution 0,10","quantite":1,"montant_ht":10}]'::jsonb);
+update gf set g2 = pg_temp.fiche_gf('g2', '[{"designation":"Ecotaxe","quantite":1,"montant_ht":1},{"designation":"  éco participations","quantite":1,"montant_ht":1}]'::jsonb);
+update gf set g3 = pg_temp.fiche_gf('g3', '[{"reference_fournisseur":"G5","designation":"Raccord (inventé)","quantite":1,"montant_ht":10},{"reference_fournisseur":"G6","designation":"Éco-mousse (inventée)","quantite":1,"montant_ht":10}]'::jsonb);
+update gf set g4 = pg_temp.fiche_gf('g4', '[{"reference_fournisseur":"G7","designation":"Coude (inventé)","quantite":1,"montant_ht":10}]'::jsonb);
+-- MOTIF-DEBUT
+update gf set m = $motif$^\s*(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contribution|participation|taxe)s?(?![0-9A-Za-zÀ-ÿ])$motif$;
+-- MOTIF-FIN
+create temp table gf_cas (texte text, eco boolean);
+grant all on gf_cas to public;
+-- CAS-DEBUT (la même table est jouée en JavaScript par tests/achatsfactures-reperes-lot.test.js)
+insert into gf_cas values
+  ('Éco-contribution', true),
+  ('éco-contribution 0,12', true),
+  ('ECO-CONTRIBUTION', true),
+  ('eco contribution', true),
+  ('ECOCONTRIBUTION DEEE', true),
+  ('  Éco-participation mobilier', true),
+  ('éco - participation', true),
+  ('Ecotaxe', true),
+  ('ÉCOTAXE', true),
+  ('éco-taxes', true),
+  ('Éco-participation', true),
+  ('écotaxe', true),
+  ('�co-contribution', true),
+  ('Sac dont éco-contribution 0,10', false),
+  ('ECOPHON dalle', false),
+  ('Éco-mousse', false),
+  ('Ecotaxerie', false),
+  ('éco-contributionnel', false),
+  ('éco-participation2', false),
+  ('ECO-PART', false),
+  ('DEEE', false),
+  ('', false);
+-- CAS-FIN
+do $$
+declare v record;
+begin
+  for v in select * from gf_cas loop
+    perform pg_temp.egal(v.texte ~* (select m from gf), v.eco, '130.7 G4 : le motif sur « ' || v.texte || ' »');
+  end loop;
+  -- la colonne designation refuse le nul et le vide : la branche « nulle = ligne attendue » des requêtes se prouve sur l'expression seule
+  perform pg_temp.egal((select (x.d is null or x.d !~* (select m from gf)) from (select null::text as d) x), true, '130.7 : une désignation nulle reste une ligne attendue');
+end $$;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+select set_config('app.par_ou', 'ecran', false);
+set role porte;
+do $$
+declare v record;
+begin
+  select * into v from gf;
+  perform public.factures_passages_noter(v.lot, 'essai', jsonb_build_array(jsonb_build_object('facture_id', v.g1, 'genre', 'pdf_texte'), jsonb_build_object('facture_id', v.g2, 'genre', 'pdf_scanne'),
+    jsonb_build_object('facture_id', v.g3, 'genre', 'facturx'), jsonb_build_object('facture_id', v.g4, 'genre', 'facturx')));
+  update public.factures_reperes_passages set issue = 'prevu' where lot = v.lot;
+  -- G1 : la ligne 1 porte un cadre de ligne ET un cadre de bon (une seule fois) ; la ligne 3 ne porte qu'un cadre de bon et un de chantier (ne compense rien)
+  perform public.factures_noter_reperes(v.g1, jsonb_build_array(
+    jsonb_build_object('nature', 'ligne', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.30, 'largeur', 0.8, 'hauteur', 0.02),
+    jsonb_build_object('nature', 'bl', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.20, 'largeur', 0.8, 'hauteur', 0.02),
+    jsonb_build_object('nature', 'bl', 'position', 3, 'page', 1, 'x', 0.1, 'y', 0.40, 'largeur', 0.8, 'hauteur', 0.02),
+    jsonb_build_object('nature', 'chantier', 'position', 3, 'page', 1, 'x', 0.1, 'y', 0.43, 'largeur', 0.8, 'hauteur', 0.02)));
+  -- G3 : deux cadres de ligne, puis un remplacement : la ligne 1 garde un cadre actif (et un archivé), la ligne 2 n'a plus qu'un cadre ARCHIVÉ
+  perform public.factures_noter_reperes(v.g3, jsonb_build_array(
+    jsonb_build_object('nature', 'ligne', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.30, 'largeur', 0.8, 'hauteur', 0.02),
+    jsonb_build_object('nature', 'ligne', 'position', 2, 'page', 1, 'x', 0.1, 'y', 0.33, 'largeur', 0.8, 'hauteur', 0.02)));
+  perform public.factures_noter_reperes(v.g3, jsonb_build_array(jsonb_build_object('nature', 'ligne', 'position', 1, 'page', 1, 'x', 0.2, 'y', 0.30, 'largeur', 0.7, 'hauteur', 0.02)), true);
+  perform pg_temp.egal((select count(*)::int || '|' || (count(*) filter (where archive_le is null))::int from public.factures_reperes where facture_id = v.g3), '3|1', '130.7 : G3 a trois repères dont un seul actif');
+  perform public.factures_noter_reperes(v.g4, jsonb_build_array(jsonb_build_object('nature', 'ligne', 'position', 1, 'page', 1, 'x', 0.1, 'y', 0.30, 'largeur', 0.8, 'hauteur', 0.02)));
+  update public.factures_reperes_passages set issue = 'trouves', nb_lignes = 3, nb_reperes = 4, traite_le = now() where lot = v.lot and facture_id = v.g1;
+  update public.factures_reperes_passages set issue = 'aucun_cadre', nb_lignes = 2, nb_reperes = 0, traite_le = now() where lot = v.lot and facture_id = v.g2;
+  update public.factures_reperes_passages set issue = 'trouves', nb_lignes = 2, nb_reperes = 2, traite_le = now() where lot = v.lot and facture_id = v.g3;
+  update public.factures_reperes_passages set issue = 'trouves', nb_lignes = 1, nb_reperes = 1, traite_le = now() where lot = v.lot and facture_id = v.g4;
+end $$;
+select lot as gf_lot, m as gf_motif from gf \gset
+-- GARDE-FOU-DEBUT
+prepare gf_nr (uuid, text) as select count(distinct p.facture_id)::int as n, count(*)::int as lignes, (count(*) filter (where exists (select 1 from public.factures_reperes r where r.ligne_id = d.id and r.nature = 'ligne' and r.archive_le is null)))::int as reperes from public.factures_reperes_passages p join public.lignes_facture_detail d on d.facture_id = p.facture_id and not d.ajoutee_a_la_main and (d.valeur_lue_designation is null or d.valeur_lue_designation !~* $2::text) where p.lot = $1::uuid and p.nb_lignes > 0 and ((p.issue = 'trouves' and p.nb_reperes > 0) or p.issue in ('aucun_cadre', 'ia_sans_cadre')) and not exists (select 1 from public.lignes_facture_detail n where n.facture_id = p.facture_id and not n.ajoutee_a_la_main and n.created_at > p.traite_le);
+prepare gf_genres (uuid, text) as select p.genre, (count(*) filter (where not exists (select 1 from public.factures_reperes r where r.ligne_id = d.id and r.nature = 'ligne' and r.archive_le is null)))::int as manquantes from public.factures_reperes_passages p join public.lignes_facture_detail d on d.facture_id = p.facture_id and not d.ajoutee_a_la_main and (d.valeur_lue_designation is null or d.valeur_lue_designation !~* $2::text) where p.lot = $1::uuid and p.nb_lignes > 0 and ((p.issue = 'trouves' and p.nb_reperes > 0) or p.issue in ('aucun_cadre', 'ia_sans_cadre')) and not exists (select 1 from public.lignes_facture_detail n where n.facture_id = p.facture_id and not n.ajoutee_a_la_main and n.created_at > p.traite_le) group by p.genre order by 2 desc;
+-- GARDE-FOU-FIN
+create temp table gf_r1 as execute gf_nr(:'gf_lot', :'gf_motif');
+create temp table gf_g1 as execute gf_genres(:'gf_lot', :'gf_motif');
+grant all on gf_r1, gf_g1 to public;
+do $$
+begin
+  -- G1 : 2 lignes attendues (l'éco est hors compte), 1 trouvée ; G2 : hors compte ; G3 : 2 attendues, 1 trouvée ; G4 : 1 attendue, 1 trouvée
+  perform pg_temp.egal((select n || '|' || lignes || '|' || reperes from gf_r1), '3|5|3', '130.7 : trois factures mesurées, cinq lignes attendues, trois trouvées (éco hors compte, bon et chantier sans effet, cadre archivé sans effet)');
+  perform pg_temp.egal((select string_agg(genre || '=' || manquantes, ',' order by genre) from gf_g1), 'facturx=1,pdf_texte=1', '130.7 : les genres suivent le même compte');
+end $$;
+-- G8 : G4 est relue APRÈS son passage : hors mesure (ni dans n, ni dans les lignes) ; un lot sans aucune ligne attendue rend des zéros (pas de division par zéro côté serveur)
+reset role;
+select pg_temp.entrer('espace-a', 'robot:lecture');
+select set_config('app.par_ou', 'robot:lecture', false);
+set role robot_lecture;
+select public.remplacer_lignes_facture((select g4 from gf), '[{"reference_fournisseur":"G7","designation":"Coude (inventé)","quantite":1,"montant_ht":10}]'::jsonb, 'robot:lecture');
+reset role;
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+select set_config('app.par_ou', 'ecran', false);
+set role porte;
+create temp table gf_r2 as execute gf_nr(:'gf_lot', :'gf_motif');
+create temp table gf_g2 as execute gf_genres(:'gf_lot', :'gf_motif');
+create temp table gf_r3 as execute gf_nr(gen_random_uuid(), :'gf_motif');
+grant all on gf_r2, gf_g2, gf_r3 to public;
+do $$
+begin
+  perform pg_temp.egal((select n || '|' || lignes || '|' || reperes from gf_r2), '2|4|2', '130.7 G8 : la facture relue après son passage sort de la mesure');
+  perform pg_temp.egal((select string_agg(genre || '=' || manquantes, ',' order by genre) from gf_g2), 'facturx=1,pdf_texte=1', '130.7 G8 : les genres aussi');
+  perform pg_temp.egal((select n || '|' || lignes || '|' || reperes from gf_r3), '0|0|0', '130.7 : un lot sans ligne attendue rend des zéros');
+end $$;
+deallocate gf_nr; deallocate gf_genres;
 reset role;
 
 -- 130.6 : le retour arrière, puis le rejeu

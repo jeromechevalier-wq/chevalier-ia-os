@@ -6,7 +6,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan, NON_RETROUVES_MAX, messageNonRetrouves, tauxEnClair } from '../functions/src/base/factures-reperes-lot.js';
+import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan, NON_RETROUVES_MAX, MOTIF_ECO, messageNonRetrouves, tauxEnClair } from '../functions/src/base/factures-reperes-lot.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { SQL_REPERES, SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
@@ -49,6 +49,17 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
   const non = (lot) => dansLot(lot).filter((p) => p.issue !== 'annule');
   const choisies = (lot) => non(lot).filter((p) => p.issue !== 'recense');
   const dernier = (liste) => [...liste].sort((a, b) => b.seq - a.seq)[0];
+  // Le garde-fou compté en direct, comme les deux requêtes du service : passages retenus, facture non relue depuis, lignes lues (pas ajoutées à la main) hors éco-contributions ;
+  // une ligne est trouvée si elle porte un repère ACTIF de nature « ligne » (jamais un cadre de bon ni de chantier). `designation` est ici la désignation lue.
+  const mesure = (lot, motif) => {
+    const eco = new RegExp(motif, 'i');
+    return dansLot(lot).filter((p) => p.nb_lignes > 0 && ((p.issue === 'trouves' && p.nb_reperes > 0) || ['aucun_cadre', 'ia_sans_cadre'].includes(p.issue))).flatMap((p) => {
+      const lues = (e.factures.get(p.facture_id)?.lignes ?? []).filter((l) => !l.ajoutee_a_la_main);
+      if (p.traite_le !== null && p.traite_le !== undefined && lues.some((l) => (l.cree_le ?? 0) > p.traite_le)) return [];
+      return lues.filter((l) => l.designation === null || l.designation === undefined || !eco.test(l.designation))
+        .map((l) => ({ p, trouvee: e.reperes.some((r) => r.facture_id === p.facture_id && !r.archive && r.nature === 'ligne' && r.position === l.position) }));
+    });
+  };
   const aujourdhui = (t) => t !== null && new Date(t).toISOString().slice(0, 10) === new Date(e.horloge).toISOString().slice(0, 10);
   const ouvrir = async () => {
     const cx = { role: null, ecriture: false, instantane: null, verrous: new Set(), cles: [], liberer() {} };
@@ -138,7 +149,7 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
       if (sql === S.reserver) { const p = un(v[0]); Object.assign(p, { issue: 'en_cours', tentatives: p.tentatives + 1, appel_ia: true, appel_le: e.horloge }); return { rows: [] }; }
       if (sql === S.abandonner) { un(v[0]).issue = 'abandon'; return { rows: [] }; }
       if (sql === S.relire) { const p = un(v[0]); p.verrou = cx; cx.verrous.add(p.id); return { rows: p ? [{ issue: p.issue, cout_eur: p.cout_eur }] : [] }; }
-      if (sql === S.clore) { const [id, issue, nbl, nbr, ids, cout] = v; const p = un(id); Object.assign(p, { issue, nb_lignes: nbl, nb_reperes: nbr, reperes_ids: Array.isArray(ids) ? ids : [], cout_eur: cout === null || cout === undefined ? p.cout_eur : Math.round(((p.cout_eur ?? 0) + cout) * 1e8) / 1e8 }); return { rows: [] }; }
+      if (sql === S.clore) { const [id, issue, nbl, nbr, ids, cout] = v; const p = un(id); Object.assign(p, { issue, nb_lignes: nbl, nb_reperes: nbr, reperes_ids: Array.isArray(ids) ? ids : [], cout_eur: cout === null || cout === undefined ? p.cout_eur : Math.round(((p.cout_eur ?? 0) + cout) * 1e8) / 1e8, traite_le: e.horloge }); return { rows: [] }; }
       if (sql === S.seul_cout) { const p = un(v[0]); p.cout_eur = Math.round(((p.cout_eur ?? 0) + v[1]) * 1e8) / 1e8; return { rows: [] }; }
       if (sql === S.erreur) { const p = un(v[0]); if (['en_cours', 'prevu', 'erreur', 'plafond'].includes(p.issue)) p.issue = v[1]; return { rows: [] }; }
       if (sql === S.suite_non_annulee) return { rows: e.passages.some((p) => p.etape === 'suite' && p.issue !== 'annule') ? [{ n: 1 }] : [] };
@@ -150,12 +161,12 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
       }
       if (sql === S.non_retrouves_genres) {
         const par = {};
-        for (const p of dansLot(v[0]).filter((q) => q.nb_lignes > 0 && ((q.issue === 'trouves' && q.nb_reperes > 0) || ['aucun_cadre', 'ia_sans_cadre'].includes(q.issue)))) par[p.genre] = (par[p.genre] ?? 0) + (p.nb_lignes - Math.min(p.nb_reperes, p.nb_lignes));
-        return { rows: Object.entries(par).map(([genre, manquantes]) => ({ genre, manquantes })).sort((a, b) => b.manquantes - a.manquantes) };
+        for (const x of mesure(v[0], v[1])) par[x.p.genre] = (par[x.p.genre] ?? 0) + (x.trouvee ? 0 : 1);
+        return { rows: Object.entries(par).map(([genre, manquantes]) => ({ genre, manquantes })).sort((x, y) => y.manquantes - x.manquantes) };
       }
       if (sql === S.non_retrouves) {
-        const l = dansLot(v[0]).filter((p) => p.nb_lignes > 0 && ((p.issue === 'trouves' && p.nb_reperes > 0) || ['aucun_cadre', 'ia_sans_cadre'].includes(p.issue)));
-        return { rows: [{ n: l.length, lignes: l.reduce((s, p) => s + p.nb_lignes, 0), reperes: l.reduce((s, p) => s + Math.min(p.nb_reperes, p.nb_lignes), 0) }] };
+        const l = mesure(v[0], v[1]);
+        return { rows: [{ n: new Set(l.map((x) => x.p.facture_id)).size, lignes: l.length, reperes: l.filter((x) => x.trouvee).length }] };
       }
       if (sql === S.erreur_gratuit) { const p = un(v[0]); if (['en_cours', 'prevu', 'erreur', 'plafond'].includes(p.issue) && p.tentatives < 2) { p.issue = p.tentatives >= 1 ? 'abandon' : 'erreur'; p.tentatives += 1; return { rows: [{ issue: p.issue }] }; } return { rows: [] }; }
       if (sql === S.annuler) {
@@ -1005,21 +1016,89 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
     // l'estimation seule (plus de 1 €) arrête aussi
     assert.equal(calculerPlan([{ genre: 'pdf_scanne', n: 10, appels: 10 }], 0.2).estimation_centimes, 200);
   });
+  // Un lot de factures déjà passées, puis « traiter ». Une facture = { genre, relue, lignes: [{ d: désignation lue, r: natures des repères (« ligne! » = archivé), main }] }.
+  const gardeFou = async (factures) => {
+    const m = monde();
+    const A = uuid(801);
+    factures.forEach((f, i) => {
+      const n = i + 1;
+      const lignes = f.lignes.map((l, j) => ({ position: j + 1, reference_fournisseur: `R-${j}`, designation: l.d === undefined ? 'Tube cuivre 16 mm' : l.d, quantite: 1, montant_ht: 10, ajoutee_a_la_main: Boolean(l.main), cree_le: f.relue ? m.horloge + 1 : 0 }));
+      m.ajouterFacture(n, { fichier: PDF_TEXTE, lignes });
+      f.lignes.forEach((l, j) => (l.r ?? []).forEach((nature) => m.reperes.push({ id: `g-${n}-${m.reperes.length}`, facture_id: uuid(n), archive: nature.endsWith('!'), nature: nature.replace('!', ''), position: j + 1 })));
+      const actifs = m.reperes.filter((x) => x.facture_id === uuid(n) && !x.archive).length;
+      passageManuel(m, A, 'essai', n, { genre: f.genre ?? 'facturx', issue: actifs > 0 ? 'trouves' : 'aucun_cadre', nb_lignes: lignes.length, nb_reperes: actifs, traite_le: m.horloge });
+    });
+    m.ajouterFacture(99, { fichier: PDF_TEXTE });
+    passageManuel(m, A, 'essai', 99, { genre: 'facturx', issue: 'prevu', nb_lignes: 2, nb_reperes: 0 });
+    return { m, r: await service(m).appeler('traiter', { lot_id: A }) };
+  };
+  const ECO = { d: 'Éco-contribution', r: [] };
+  const fois = (n, x) => Array.from({ length: n }, () => (typeof x === 'function' ? x() : { ...x }));
+  test('G1 dix lignes par facture dont quatre éco-contributions sans cadre, les six autres trouvées : le lot continue', async () => {
+    const { r } = await gardeFou(fois(5, () => ({ lignes: [...fois(6, { r: ['ligne'] }), ...fois(4, ECO)] })));
+    assert.equal(r.arret, undefined);
+  });
+  test('G2 plus de 30 % de lignes NORMALES sans cadre : arrêt, le pourcentage se calcule sans les éco ; exactement 30 % : on continue', async () => {
+    // 5 factures de 10 lignes normales et 2 éco (jamais de cadre) : 50 lignes attendues ; `k` lignes normales sans cadre.
+    const jouer = (k) => { let reste = k; return gardeFou(fois(5, () => { const manque = Math.min(10, reste); reste -= manque; return { lignes: [...fois(manque, { r: [] }), ...fois(10 - manque, { r: ['ligne'] }), ...fois(2, ECO)] }; })); };
+    const arret = await jouer(16);
+    assert.equal(arret.r.arret, 'reperes_manquants');
+    assert.match(arret.r.message, /^Arrêté : 32 % des lignes sans repère/);
+    assert.notEqual((await jouer(15)).r.arret, 'reperes_manquants', 'exactement 30 % des lignes normales : on continue');
+  });
+  test('G3 les cadres de bon et de chantier ne compensent jamais une ligne sans cadre', async () => {
+    const { r } = await gardeFou(fois(5, () => ({ lignes: [{ r: ['ligne'] }, { r: ['bl', 'chantier'] }] })));
+    assert.equal(r.arret, 'reperes_manquants');
+    assert.match(r.message, /^Arrêté : 50 % /);
+  });
+  test('G4 le motif des éco-contributions : la même table de cas que le test SQL 130.7, et le même motif', () => {
+    const sql = readFileSync(new URL('outils/base/tests/130_factures_reperes_passages.sql', racine), 'utf8');
+    assert.ok(sql.split('-- MOTIF-DEBUT')[1].split('-- MOTIF-FIN')[0].includes(`$motif$${MOTIF_ECO}$motif$`), 'le motif du test SQL est celui du serveur');
+    const cas = [...sql.split('-- CAS-DEBUT')[1].split('-- CAS-FIN')[0].matchAll(/^ {2}\('([^']*)', (true|false)\)[,;]$/gm)].map((x) => [x[1], x[2] === 'true']);
+    assert.equal(cas.filter((c) => c[1]).length, 13, 'treize cas acceptés');
+    assert.equal(cas.filter((c) => !c[1]).length, 9, 'neuf cas refusés');
+    for (const attendu of ['E\u0301co-participation', '\uFFFDco-contribution', 'ECO-CONTRIBUTION', 'Sac dont éco-contribution 0,10', 'ECOPHON dalle', 'Éco-mousse', 'ECO-PART']) assert.ok(cas.some((c) => c[0] === attendu), attendu);
+    for (const [texte, eco] of cas) assert.equal(new RegExp(MOTIF_ECO, 'i').test(texte), eco, `« ${texte} »`);
+  });
+  test('G5 des factures faites seulement d\'éco-contributions : pas comptées dans le minimum de cinq, pas de division par zéro', async () => {
+    assert.equal((await gardeFou(fois(6, () => ({ lignes: fois(3, ECO) })))).r.arret, undefined, 'aucune ligne attendue : on continue');
+    const sans = { lignes: fois(2, { r: [] }) };
+    assert.equal((await gardeFou([...fois(4, () => ({ ...sans })), ...fois(3, () => ({ lignes: fois(3, ECO) }))])).r.arret, undefined, 'quatre factures mesurées seulement');
+    assert.equal((await gardeFou([...fois(5, () => ({ ...sans })), ...fois(3, () => ({ lignes: fois(3, ECO) }))])).r.arret, 'reperes_manquants');
+  });
+  test('G6 une ligne avec deux cadres actifs compte une fois ; un cadre archivé ne compte pas', async () => {
+    const { r } = await gardeFou(fois(5, () => ({ lignes: [{ r: ['ligne', 'bl'] }, { r: ['ligne!'] }] })));
+    assert.equal(r.arret, 'reperes_manquants');
+    assert.match(r.message, /^Arrêté : 50 % /);
+    assert.notEqual((await gardeFou(fois(5, () => ({ lignes: [{ r: ['ligne', 'bl'] }, { r: ['ligne!', 'ligne'] }] })))).r.arret, 'reperes_manquants');
+  });
+  test('G7 les genres du message suivent le même compte (sans les éco)', async () => {
+    // PDF texte : 3 lignes normales manquantes (et 15 éco sans cadre, hors compte) ; Factur-X : 6 manquantes. 9 sur 14.
+    const { r } = await gardeFou([...fois(3, () => ({ genre: 'pdf_texte', lignes: [{ r: [] }, { r: ['ligne'] }, ...fois(5, ECO)] })), ...fois(2, () => ({ genre: 'facturx', lignes: [...fois(3, { r: [] }), { r: ['ligne'] }] }))]);
+    assert.equal(r.message, 'Arrêté : 64,3 % des lignes sans repère (surtout : Factur-X, PDF texte). Je ne reprends rien tout seul. Rien n\'est perdu.');
+  });
+  test('G8 une facture relue après son passage est hors mesure (ni dans le minimum de cinq, ni dans les lignes)', async () => {
+    const sans = { lignes: fois(2, { r: [] }) };
+    assert.equal((await gardeFou(fois(5, () => ({ ...sans, relue: true })))).r.arret, undefined);
+    assert.equal((await gardeFou([...fois(4, () => ({ ...sans })), ...fois(2, () => ({ ...sans, relue: true }))])).r.arret, undefined, 'quatre factures mesurées seulement');
+    // cinq factures entières trouvées, cinq relues sans cadre : 0 % et non 50 %
+    assert.equal((await gardeFou([...fois(5, () => ({ lignes: fois(2, { r: ['ligne'] }) })), ...fois(5, () => ({ ...sans, relue: true }))])).r.arret, undefined);
+    assert.equal((await gardeFou(fois(5, () => ({ ...sans })))).r.arret, 'reperes_manquants');
+  });
+  test('les deux requêtes du garde-fou du serveur sont recopiées mot pour mot dans le test SQL 130.7', () => {
+    const bloc = readFileSync(new URL('outils/base/tests/130_factures_reperes_passages.sql', racine), 'utf8').split('-- GARDE-FOU-DEBUT')[1].split('-- GARDE-FOU-FIN')[0];
+    assert.ok(bloc.includes(`prepare gf_nr (uuid, text) as ${S.non_retrouves};`));
+    assert.ok(bloc.includes(`prepare gf_genres (uuid, text) as ${S.non_retrouves_genres};`));
+  });
   test('garde-fou : plus de 30 % de lignes sans repère sur le lot : arrêt (31 %), message clair avec les genres ; 29 % et exactement 30 % : le lot continue', async () => {
-    // 5 factures de 20 lignes mesurées ; `manquantes` lignes sans repère sur les 100, réparties de la première à la dernière.
+    // 5 factures de 20 lignes mesurées ; `manquantes` lignes sans repère sur les 100, réparties de la première à la dernière. De vraies lignes et de vrais repères dans le faux monde.
     const jouer = async (manquantes, { genre = 'facturx', reperesEnPlus = 0, lignesParFacture = 20 } = {}) => {
-      const m = monde();
-      for (let i = 1; i <= 6; i += 1) m.ajouterFacture(i, { fichier: PDF_TEXTE });
-      const t = service(m);
-      const A = uuid(801);
       let reste = manquantes;
-      for (let i = 1; i <= 5; i += 1) {
+      return gardeFou(Array.from({ length: 5 }, () => {
         const manque = Math.min(lignesParFacture, reste); reste -= manque;
-        const trouves = lignesParFacture - manque;
-        passageManuel(m, A, 'essai', i, { genre, issue: trouves > 0 ? 'trouves' : 'aucun_cadre', nb_lignes: lignesParFacture, nb_reperes: trouves > 0 ? trouves + reperesEnPlus : 0 });
-      }
-      passageManuel(m, A, 'essai', 6, { genre, issue: 'prevu', nb_lignes: 2, nb_reperes: 0 });
-      return { m, r: await t.appeler('traiter', { lot_id: A }) };
+        // les cadres de bon et de chantier sont posés sur une ligne SANS cadre de ligne : ils ne la rendent pas « trouvée »
+        return { genre, lignes: Array.from({ length: lignesParFacture }, (_, j) => ({ r: j >= manque ? ['ligne'] : (j === 0 ? ['bl', 'chantier'].slice(0, reperesEnPlus) : []) })) };
+      }));
     };
     const arret = await jouer(31);
     assert.equal(arret.r.arret, 'reperes_manquants');
@@ -1028,7 +1107,7 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
     assert.equal(arret.m.passages.filter((x) => x.issue === 'prevu').length, 1, 'rien n\'est repris tout seul');
     assert.notEqual((await jouer(29)).r.arret, 'reperes_manquants');
     assert.notEqual((await jouer(30)).r.arret, 'reperes_manquants', 'exactement 30 % : on continue');
-    // Les repères de bon et de chantier ne comptent pas comme des lignes retrouvées : 2 lignes dans la facture, 1 trouvée + 1 bon + 1 chantier = 3 repères, 1 ligne manquante.
+    // Les repères de bon et de chantier ne comptent pas comme des lignes retrouvées.
     const bons = await jouer(40, { reperesEnPlus: 2 });
     assert.equal(bons.r.arret, 'reperes_manquants', '40 % de lignes manquantes malgré les repères de bon');
     assert.match(bons.r.message, /^Arrêté : 40 % /);

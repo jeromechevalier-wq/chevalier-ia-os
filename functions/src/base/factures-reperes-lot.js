@@ -49,9 +49,12 @@ export const ESSAI_FACTURX_MAX = 2;
 export const DELAI_EN_COURS_MS = 4 * 60 * 1000;
 export const COUT_ESPACE_MAX_CENTIMES = 100;          // garde-fou : jamais plus de 1 € d'IA pour un espace
 // Valeur provisoire : un lot normal sur factures hétérogènes en donne facilement 15 à 30 % ; en dessous de 30 % on continue (seuil non encore tranché par le propriétaire).
-// Le taux est pondéré par lignes (une grosse facture pèse plus qu'une petite) : voulu pour l'instant, non modifié.
+// Le taux est pondéré par lignes et se compte EN DIRECT (pas avec nb_lignes / nb_reperes du passage) : lignes lues actives, hors éco-contributions (jamais de cadre, décision du propriétaire) ;
+// une ligne est trouvée si elle porte un repère actif de nature « ligne » (un cadre de bon ou de chantier ne compense rien) ; une facture relue après son passage est hors mesure.
 export const NON_RETROUVES_MAX = 0.3;
 export const NON_RETROUVES_MIN_PASSAGES = 5;          // (sous cinq factures mesurées, un pourcentage ne veut rien dire)
+// Désignation LUE d'une éco-contribution (éco-participation, écotaxe) : même motif en JS (drapeau i) et en Postgres (~*). Limite connue : les abréviations (« ECO-PART », « DEEE ») restent comptées.
+export const MOTIF_ECO = String.raw`^\s*(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contribution|participation|taxe)s?(?![0-9A-Za-zÀ-ÿ])`;
 export const SCANS_SANS_COUT_MAX = 2;                 // suite sans coût connu : au plus deux scans pour l'apprendre
 export const MESSAGE_COUT_ESPACE = 'Arrêté : le coût de l\'IA dépasserait 1 € pour cet espace. Je ne reprends rien tout seul. Rien n\'est perdu.';
 const NOMS_GENRES = Object.freeze({ facturx: 'Factur-X', pdf_texte: 'PDF texte', pdf_scanne: 'PDF scanné' });
@@ -72,6 +75,12 @@ export const SQL_RATTRAPABLES = 'select f.id, f.date_facture from public.facture
   + 'and exists (select 1 from public.lignes_facture_detail d where d.facture_id = f.id and not d.ajoutee_a_la_main) '
   + 'and not exists (select 1 from public.factures_reperes r where r.facture_id = f.id and r.archive_le is null) '
   + `and not exists (select 1 from public.factures_reperes_passages p where p.facture_id = f.id and p.issue in (${LISTE_FINALES_SQL}))`;
+const SQL_REPERE_LIGNE = "exists (select 1 from public.factures_reperes r where r.ligne_id = d.id and r.nature = 'ligne' and r.archive_le is null)";
+// Les lignes mesurées par le garde-fou ($1 = lot, $2 = MOTIF_ECO) : un seul morceau pour les deux requêtes.
+const SQL_MESURE = "from public.factures_reperes_passages p join public.lignes_facture_detail d on d.facture_id = p.facture_id and not d.ajoutee_a_la_main "
+  + "and (d.valeur_lue_designation is null or d.valeur_lue_designation !~* $2::text) "
+  + "where p.lot = $1::uuid and p.nb_lignes > 0 and ((p.issue = 'trouves' and p.nb_reperes > 0) or p.issue in ('aucun_cadre', 'ia_sans_cadre')) "
+  + "and not exists (select 1 from public.lignes_facture_detail n where n.facture_id = p.facture_id and not n.ajoutee_a_la_main and n.created_at > p.traite_le)";
 const SQL = Object.freeze({
   installe: SQL_INSTALLE,
   nb_rattrapables: `select count(*)::int as n from (${SQL_RATTRAPABLES}) x`,
@@ -125,10 +134,8 @@ const SQL = Object.freeze({
   autre_lot: "select lot from public.factures_reperes_passages where etape = $1::text and lot <> $2::uuid and issue <> 'annule' limit 1",
   autres_passages: "select (count(*) filter (where issue in (" + LISTE_FINALES_SQL + ") or (issue = 'en_cours' and appel_le >= now() - interval '4 minutes')))::int as bloque, "
     + "coalesce(sum(tentatives) filter (where issue <> 'annule'), 0)::int as tentatives from public.factures_reperes_passages where facture_id = $1::uuid and id <> $2::uuid and lot <> $3::uuid",
-  non_retrouves: "select count(*)::int as n, coalesce(sum(nb_lignes), 0)::int as lignes, coalesce(sum(least(nb_reperes, nb_lignes)), 0)::int as reperes from public.factures_reperes_passages "
-    + "where lot = $1::uuid and nb_lignes > 0 and ((issue = 'trouves' and nb_reperes > 0) or issue in ('aucun_cadre', 'ia_sans_cadre'))",
-  non_retrouves_genres: "select genre, sum(nb_lignes - least(nb_reperes, nb_lignes))::int as manquantes from public.factures_reperes_passages "
-    + "where lot = $1::uuid and nb_lignes > 0 and ((issue = 'trouves' and nb_reperes > 0) or issue in ('aucun_cadre', 'ia_sans_cadre')) group by genre order by 2 desc",
+  non_retrouves: `select count(distinct p.facture_id)::int as n, count(*)::int as lignes, (count(*) filter (where ${SQL_REPERE_LIGNE}))::int as reperes ${SQL_MESURE}`,
+  non_retrouves_genres: `select p.genre, (count(*) filter (where not ${SQL_REPERE_LIGNE}))::int as manquantes ${SQL_MESURE} group by p.genre order by 2 desc`,
   erreur_gratuit: "update public.factures_reperes_passages set issue = case when tentatives >= 1 then 'abandon' else 'erreur' end, tentatives = tentatives + 1, "
     + "traite_le = case when tentatives >= 1 then now() else traite_le end where id = $1::uuid and issue in ('en_cours', 'prevu', 'erreur', 'plafond') and tentatives < 2 returning issue",
   cout_possible: 'select 1 as ok',
@@ -397,10 +404,10 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         const cc = (await cx.interroger(SQL.cout_connu)).rows[0];
         const coutEspace = Number(cc?.total ?? 0);
         if ((estimation ?? 0) > COUT_ESPACE_MAX_CENTIMES || coutEspace * 100 > COUT_ESPACE_MAX_CENTIMES) return { arret: 'cout_espace', reste: Number(p.reste), message: MESSAGE_COUT_ESPACE };
-        const nr = (await cx.interroger(SQL.non_retrouves, [lot])).rows[0];
-        // Le seuil : plus de 30 % de lignes sans repère (exactement 30 % : on continue). `nb_reperes` compte aussi les repères de bon et de chantier : on le borne au nombre de lignes.
+        const nr = (await cx.interroger(SQL.non_retrouves, [lot, MOTIF_ECO])).rows[0];
+        // Le seuil : plus de 30 % de lignes sans repère (exactement 30 % : on continue), hors éco-contributions, compté en direct (voir NON_RETROUVES_MAX).
         if (Number(nr?.n ?? 0) >= NON_RETROUVES_MIN_PASSAGES && Number(nr.lignes) > 0 && (Number(nr.lignes) - Number(nr.reperes)) / Number(nr.lignes) > NON_RETROUVES_MAX) {
-          const genres = (await cx.interroger(SQL.non_retrouves_genres, [lot])).rows;
+          const genres = (await cx.interroger(SQL.non_retrouves_genres, [lot, MOTIF_ECO])).rows;
           return { arret: 'reperes_manquants', reste: Number(p.reste), message: messageNonRetrouves(Number(nr.lignes) - Number(nr.reperes), Number(nr.lignes), genres) };
         }
         const coutInconnu = cc?.moyenne === null || cc?.moyenne === undefined;
