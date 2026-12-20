@@ -50,21 +50,58 @@ function cadreDeRangee(r) {
 
 const porteMontant = (texte, v) => v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)) && Number(v) !== 0 && nombresDe(texte).some((x) => Math.abs(x - Math.abs(Number(v))) < 0.005);
 
-/** Les rangées qui peuvent être CETTE ligne (jamais un en-tête de bon, un report ou un total de page). */
-function candidates(rs, entetes, l) {
+// Un préfixe code devant la désignation (« ABC1 : Honoraires… », « XY ZZ : … ») est écrit dans le Factur-X mais pas sur le PDF imprimé.
+const RE_PREFIXE_CODE = /^[A-Z0-9][A-Z0-9 ./-]{0,11}\s:\s+/;
+const TAUX_TVA = [0.055, 0.1, 0.2];
+const centimes = (v) => Math.round(Number(v) * 100);
+const nombreOuNull = (v) => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v)) ? null : Number(v));
+/** Le taux de TVA de la facture (5,5, 10 ou 20 %, à 1 centime près), déduit de montant_tva / montant_ht de l'extraction ; seulement si UN SEUL des trois convient (sinon null : aucun repli TTC). */
+export function tauxDeLaFacture(extraction) {
+  const ht = nombreOuNull(extraction?.montant_ht), tva = nombreOuNull(extraction?.montant_tva);
+  if (ht === null || tva === null || ht <= 0) return null;
+  const ok = TAUX_TVA.filter((t) => Math.abs(centimes(ht * t) - centimes(tva)) <= 1);
+  return ok.length === 1 ? ok[0] : null;
+}
+/** Le taux à utiliser pour le repli TTC d'UNE ligne : celui de la ligne s'il est connu ET égal à celui de la facture ; sinon seulement si HT + TVA = TTC et qu'aucune ligne n'a un autre taux. */
+function tauxPourLigne(l, taux, extraction, lignes) {
+  if (taux === null) return null;
+  const mien = nombreOuNull(l.taux_tva);
+  if (mien !== null) return Math.abs(mien - taux * 100) < 0.01 ? taux : null;
+  const ht = nombreOuNull(extraction?.montant_ht), tva = nombreOuNull(extraction?.montant_tva), ttc = nombreOuNull(extraction?.montant_ttc);
+  if (ttc === null || Math.abs(centimes(ht) + centimes(tva) - centimes(ttc)) > 1) return null;
+  const connus = lignes.filter((x) => !x.ajoutee_a_la_main).map((x) => nombreOuNull(x.taux_tva)).filter((t) => t !== null);
+  return connus.every((t) => Math.abs(t - taux * 100) < 0.01) ? taux : null;
+}
+/** Le TTC doit être le MONTANT de la rangée : son dernier nombre (jamais un prix unitaire ou une quantité au milieu de la rangée). */
+const porteTTC = (texte, ttc) => { const n = nombresDe(texte); return n.length > 0 && Math.abs(n[n.length - 1] - ttc) < 0.005; };
+
+/** Les rangées qui peuvent être CETTE ligne (jamais un en-tête de bon, un report ou un total de page). `repli` : { taux, autresHT (centimes des montants HT des AUTRES lignes) } pour le repli TTC, ou null. */
+function candidates(rs, entetes, l, repli = null) {
   const ref = norm(l.reference_fournisseur);
-  const des = norm(l.designation);
   const aMontant = l.montant_ht !== null && l.montant_ht !== undefined && l.montant_ht !== '';
-  const ok = (r, i) => {
-    if (entetes[i] || RE_REPORT.test(r.n)) return false;
-    if (ref.length >= 3) {
+  const libre = (r, i) => !entetes[i] && !RE_REPORT.test(r.n);
+  if (ref.length >= 3) {
+    return rs.filter((r, i) => {
+      if (!libre(r, i)) return false;
       if (!(r.premiere === ref || r.premiere.startsWith(`${ref} `))) return false;
       // Le montant d'abord ; à défaut de montant sur la ligne, la quantité (jamais la quantité si le montant existe : « 1 » est partout).
       return aMontant ? porteMontant(r.texte, l.montant_ht) : porteMontant(r.texte, l.quantite);
-    }
-    return des.length >= 6 && r.n.includes(des) && porteMontant(r.texte, l.montant_ht);   // sans référence : jamais la quantité seule
-  };
-  return rs.filter(ok);
+    });
+  }
+  // Sans référence : la désignation (jamais la quantité seule). D'abord telle que lue ; à défaut, sans son préfixe code. Montant HT d'abord ; le TTC seulement si le HT ne trouve aucune rangée.
+  const brute = String(l.designation ?? '');
+  const formes = [norm(brute)];
+  if (RE_PREFIXE_CODE.test(brute)) formes.push(norm(brute.replace(RE_PREFIXE_CODE, '')));
+  const trouver = (des, montant, porte) => (des.length >= 6 && Number.isFinite(montant) ? rs.filter((r, i) => libre(r, i) && r.n.includes(des) && porte(r.texte, montant)) : []);
+  const ht = aMontant ? Number(l.montant_ht) : NaN;
+  for (const des of formes) { const c = trouver(des, ht, porteMontant); if (c.length) return c; }
+  if (repli?.taux && Number.isFinite(ht) && ht > 0) {
+    const ttc = Math.round(ht * (1 + repli.taux) * 100) / 100;
+    // Repli TTC : le HT ne trouve aucune rangée ; la désignation reste exigée ; jamais si ce TTC est le montant HT d'une autre ligne (la rangée serait la sienne).
+    if (repli.autresHT.has(centimes(ttc))) return [];
+    for (const des of formes) { const c = trouver(des, ttc, porteTTC); if (c.length) return c; }
+  }
+  return [];
 }
 
 /**
@@ -79,14 +116,19 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null }) 
   const rs = rangees(pages);
   if (!rs.length) return [];
   const entetes = rs.map((r) => enteteDeBon(r.texte));
+  const taux = tauxDeLaFacture(extraction);
+  const aLire = lignes.filter((l) => !l.ajoutee_a_la_main);
   const sortie = [];
   const poser = (nature, position, cadre) => { if (cadre) sortie.push({ nature, position, ...cadre }); };
-  // 1. Les lignes : une seule rangée du PDF entier doit convenir.
-  for (const l of lignes) {
-    if (l.ajoutee_a_la_main) continue;
-    const c = candidates(rs, entetes, l);
-    if (c.length === 1) poser('ligne', Number(l.position), cadreDeRangee(c[0]));
+  // 1. Les lignes : une seule rangée du PDF entier doit convenir, ET cette rangée ne doit convenir qu'à UNE seule ligne (sinon aucune des deux n'a de repère : un faux cadre est pire que pas de cadre).
+  const retenues = [];
+  for (const l of aLire) {
+    const tl = tauxPourLigne(l, taux, extraction, lignes);
+    const autresHT = new Set(aLire.filter((x) => x !== l && nombreOuNull(x.montant_ht) !== null).map((x) => centimes(x.montant_ht)));
+    const c = candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null);
+    if (c.length === 1) retenues.push({ l, r: c[0] });
   }
+  for (const { l, r } of retenues) if (retenues.filter((x) => x.r === r).length === 1) poser('ligne', Number(l.position), cadreDeRangee(r));
   // 2. Les bons : l'en-tête dont le numéro est celui du bon (un seul dans tout le PDF), puis la rangée du chantier dans le bloc de ce bon.
   const parNumero = (b) => rs.map((_, i) => i).filter((i) => entetes[i]?.numero && compact(entetes[i].numero) === compact(b.numero));
   const positions = new Set(lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => Number(l.position)));

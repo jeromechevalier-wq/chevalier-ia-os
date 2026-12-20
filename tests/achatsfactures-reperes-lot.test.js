@@ -6,7 +6,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan } from '../functions/src/base/factures-reperes-lot.js';
+import { creerServiceRepereLot, SQL_REPERES_LOT as S, ACTIONS_REPERES_LOT, PREFIXE_REPERES_LOT, SQL_RATTRAPABLES, choisirEssai, calculerPlan, jetonDuPlan, NON_RETROUVES_MAX, messageNonRetrouves, tauxEnClair } from '../functions/src/base/factures-reperes-lot.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { SQL_REPERES, SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
 import { pdf, xmlFacturX } from './_pdf-essai.js';
@@ -148,9 +148,14 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
         const l = e.passages.filter((p) => p.facture_id === v[0] && p.id !== v[1] && p.lot !== v[2]);
         return { rows: [{ bloque: l.filter((p) => FINALES.includes(p.issue) || (p.issue === 'en_cours' && e.horloge - p.appel_le <= 4 * 60 * 1000)).length, tentatives: l.filter((p) => p.issue !== 'annule').reduce((s, p) => s + p.tentatives, 0) }] };
       }
+      if (sql === S.non_retrouves_genres) {
+        const par = {};
+        for (const p of dansLot(v[0]).filter((q) => q.nb_lignes > 0 && ((q.issue === 'trouves' && q.nb_reperes > 0) || ['aucun_cadre', 'ia_sans_cadre'].includes(q.issue)))) par[p.genre] = (par[p.genre] ?? 0) + (p.nb_lignes - Math.min(p.nb_reperes, p.nb_lignes));
+        return { rows: Object.entries(par).map(([genre, manquantes]) => ({ genre, manquantes })).sort((a, b) => b.manquantes - a.manquantes) };
+      }
       if (sql === S.non_retrouves) {
         const l = dansLot(v[0]).filter((p) => p.nb_lignes > 0 && ((p.issue === 'trouves' && p.nb_reperes > 0) || ['aucun_cadre', 'ia_sans_cadre'].includes(p.issue)));
-        return { rows: [{ n: l.length, lignes: l.reduce((s, p) => s + p.nb_lignes, 0), reperes: l.reduce((s, p) => s + p.nb_reperes, 0) }] };
+        return { rows: [{ n: l.length, lignes: l.reduce((s, p) => s + p.nb_lignes, 0), reperes: l.reduce((s, p) => s + Math.min(p.nb_reperes, p.nb_lignes), 0) }] };
       }
       if (sql === S.erreur_gratuit) { const p = un(v[0]); if (['en_cours', 'prevu', 'erreur', 'plafond'].includes(p.issue) && p.tentatives < 2) { p.issue = p.tentatives >= 1 ? 'abandon' : 'erreur'; p.tentatives += 1; return { rows: [{ issue: p.issue }] }; } return { rows: [] }; }
       if (sql === S.annuler) {
@@ -1000,23 +1005,45 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
     // l'estimation seule (plus de 1 €) arrête aussi
     assert.equal(calculerPlan([{ genre: 'pdf_scanne', n: 10, appels: 10 }], 0.2).estimation_centimes, 200);
   });
-  test('garde-fou : plus de 10 % de repères non retrouvés sur le lot : arrêt, message', async () => {
-    const m = monde();
-    for (let i = 1; i <= 7; i += 1) m.ajouterFacture(i, { fichier: PDF_TEXTE });
-    const t = service(m);
-    const A = uuid(801);
-    for (let i = 1; i <= 7; i += 1) passageManuel(m, A, 'essai', i, { genre: 'pdf_texte', issue: i <= 5 ? 'aucun_cadre' : 'prevu', nb_lignes: 2, nb_reperes: 0 });
-    const r = await t.appeler('traiter', { lot_id: A });
-    assert.equal(r.arret, 'reperes_manquants');
-    assert.match(r.message, /^Arrêté : plus de 10 %/);
-    assert.equal(r.fini, true);
-    assert.equal(m.passages.filter((x) => x.issue === 'prevu').length, 2, 'rien n\'est repris tout seul');
-    // 90 % retrouvés : le lot continue
-    const m2 = monde();
-    for (let i = 1; i <= 7; i += 1) m2.ajouterFacture(i, { fichier: PDF_TEXTE });
-    const t2 = service(m2);
-    for (let i = 1; i <= 7; i += 1) passageManuel(m2, A, 'essai', i, { genre: 'pdf_texte', issue: i <= 5 ? 'trouves' : 'prevu', nb_lignes: 2, nb_reperes: 2 });
-    assert.notEqual((await t2.appeler('traiter', { lot_id: A })).arret, 'reperes_manquants');
+  test('garde-fou : plus de 30 % de lignes sans repère sur le lot : arrêt (31 %), message clair avec les genres ; 29 % et exactement 30 % : le lot continue', async () => {
+    // 5 factures de 20 lignes mesurées ; `manquantes` lignes sans repère sur les 100, réparties de la première à la dernière.
+    const jouer = async (manquantes, { genre = 'facturx', reperesEnPlus = 0, lignesParFacture = 20 } = {}) => {
+      const m = monde();
+      for (let i = 1; i <= 6; i += 1) m.ajouterFacture(i, { fichier: PDF_TEXTE });
+      const t = service(m);
+      const A = uuid(801);
+      let reste = manquantes;
+      for (let i = 1; i <= 5; i += 1) {
+        const manque = Math.min(lignesParFacture, reste); reste -= manque;
+        const trouves = lignesParFacture - manque;
+        passageManuel(m, A, 'essai', i, { genre, issue: trouves > 0 ? 'trouves' : 'aucun_cadre', nb_lignes: lignesParFacture, nb_reperes: trouves > 0 ? trouves + reperesEnPlus : 0 });
+      }
+      passageManuel(m, A, 'essai', 6, { genre, issue: 'prevu', nb_lignes: 2, nb_reperes: 0 });
+      return { m, r: await t.appeler('traiter', { lot_id: A }) };
+    };
+    const arret = await jouer(31);
+    assert.equal(arret.r.arret, 'reperes_manquants');
+    assert.equal(arret.r.message, 'Arrêté : 31 % des lignes sans repère (surtout : Factur-X). Je ne reprends rien tout seul. Rien n\'est perdu.');
+    assert.equal(arret.r.fini, true);
+    assert.equal(arret.m.passages.filter((x) => x.issue === 'prevu').length, 1, 'rien n\'est repris tout seul');
+    assert.notEqual((await jouer(29)).r.arret, 'reperes_manquants');
+    assert.notEqual((await jouer(30)).r.arret, 'reperes_manquants', 'exactement 30 % : on continue');
+    // Les repères de bon et de chantier ne comptent pas comme des lignes retrouvées : 2 lignes dans la facture, 1 trouvée + 1 bon + 1 chantier = 3 repères, 1 ligne manquante.
+    const bons = await jouer(40, { reperesEnPlus: 2 });
+    assert.equal(bons.r.arret, 'reperes_manquants', '40 % de lignes manquantes malgré les repères de bon');
+    assert.match(bons.r.message, /^Arrêté : 40 % /);
+    assert.equal(NON_RETROUVES_MAX, 0.3);
+  });
+  test('le message d\'arrêt : taux arrondi au dixième supérieur, deux genres au plus, ordre stable à égalité', () => {
+    assert.equal(tauxEnClair(304, 1000), '30,4 %');
+    assert.equal(tauxEnClair(300, 1000), '30 %');
+    assert.equal(tauxEnClair(42, 100), '42 %');
+    assert.equal(tauxEnClair(1, 3), '33,4 %');
+    assert.equal(messageNonRetrouves(304, 1000, []), 'Arrêté : 30,4 % des lignes sans repère. Je ne reprends rien tout seul. Rien n\'est perdu.');
+    assert.equal(messageNonRetrouves(42, 100, [{ genre: 'pdf_texte', manquantes: 5 }, { genre: 'facturx', manquantes: 30 }, { genre: 'pdf_scanne', manquantes: 1 }]), 'Arrêté : 42 % des lignes sans repère (surtout : Factur-X, PDF texte). Je ne reprends rien tout seul. Rien n\'est perdu.');
+    const egal = [{ genre: 'pdf_texte', manquantes: 7 }, { genre: 'facturx', manquantes: 7 }];
+    assert.equal(messageNonRetrouves(14, 20, egal), messageNonRetrouves(14, 20, [...egal].reverse()), 'même texte à égalité, quel que soit l\'ordre reçu');
+    assert.match(messageNonRetrouves(14, 20, egal), /surtout : Factur-X, PDF texte\)/);
   });
   test('le plafond du jour se compte sous un verrou : deux réservations au même instant, limite 1 : un seul appel', async () => {
     const m = monde();

@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { lirePdf, rangsDePage, PAGES_LECTURE_MAX } from '../functions/src/base/lecture-factures/pdf.js';
 import { rangeesAvecPositions } from '../functions/src/base/pdf-positions.js';
 import { rangeesAvecPositions as rangeesBalance } from '../functions/src/base/previsionnel-balance-pdf.js';
-import { repererFacture, lectureQuiColle } from '../functions/src/base/lecture-factures/reperes.js';
+import { repererFacture, lectureQuiColle, tauxDeLaFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { lectureQuiColle as lectureQuiCollePage } from '../js/modules/achatsfactures/lignes-facture.js';
 import { lectureQuiColle as lectureQuiColleAssistant } from '../functions/src/base/assistant-achats.js';
 import { bonsDesLignes } from '../functions/src/base/lecture-factures/bons-livraison.js';
@@ -132,6 +132,84 @@ describe('12c.19 un faux cadre est pire que pas de cadre', () => {
     assert.equal(un([rangee(0.2, 'Tube cuivre 16 mm', '600,00')], l).length, 1);
     assert.equal(un([rangee(0.2, 'Tube cuivre 16 mm', '700,00')], l).length, 0);
     assert.equal(un([rangee(0.2, 'Tube', '600,00')], { ...l, designation: 'Tube' }).length, 0, 'désignation trop courte');
+  });
+  test('préfixe code (« ABC1 : ») : retrouvé sur le PDF imprimé sans le préfixe ; deux rangées identiques : aucun repère ; désignation absente : aucun repère', () => {
+    const l = { position: 1, reference_fournisseur: null, designation: 'ABC1 : Honoraires comptables mensuels', quantite: 1, montant_ht: 600 };
+    assert.equal(un([rangee(0.2, 'Honoraires comptables mensuels', '600,00')], l).length, 1);
+    assert.equal(un([rangee(0.2, 'ABC1 : Honoraires comptables mensuels', '600,00')], l).length, 1, 'préfixe imprimé aussi : comme avant');
+    assert.equal(un([rangee(0.2, 'Honoraires comptables mensuels', '600,00')], { ...l, designation: 'XY ZZ : Honoraires comptables mensuels' }).length, 1);
+    assert.equal(un([rangee(0.2, 'Honoraires comptables mensuels', '600,00'), rangee(0.4, 'Honoraires comptables mensuels', '600,00')], l).length, 0, 'deux rangées : aucun repère');
+    assert.equal(un([rangee(0.2, 'Autre prestation de conseil', '600,00')], l).length, 0, 'désignation absente');
+    assert.equal(un([rangee(0.2, 'Vis inox', '600,00')], { ...l, designation: 'A : Vis' }).length, 0, 'le reste du préfixe retiré fait moins de 6 caractères : jamais');
+    assert.equal(un([rangee(0.2, 'Honoraires comptables mensuels', '600,00')], { ...l, designation: 'ABC1: Honoraires comptables mensuels' }).length, 0, 'deux-points collé au code : pas un préfixe, rien n\'est retiré');
+  });
+  test('une rangée qui convient à deux lignes : aucune des deux n\'a de repère (désignation et référence)', () => {
+    const deux = [
+      { position: 1, reference_fournisseur: null, designation: 'LOT 1 : Fourniture et pose', quantite: 1, montant_ht: 600 },
+      { position: 2, reference_fournisseur: null, designation: 'LOT 2 : Fourniture et pose', quantite: 1, montant_ht: 600 },
+    ];
+    const seule = [[rangee(0.2, 'Fourniture et pose', '600,00')]];
+    assert.equal(repererFacture({ pages: seule, lignes: deux }).length, 0);
+    const refs = deux.map((x) => ({ ...x, reference_fournisseur: 'REF-9' }));
+    assert.equal(repererFacture({ pages: [[rangee(0.2, 'REF-9', 'Fourniture', '600,00')]], lignes: refs }).length, 0, 'même règle avec une référence');
+    // une ligne qui a sa propre rangée garde son repère
+    const ok = repererFacture({ pages: [[rangee(0.2, 'Fourniture et pose lot 1', '600,00'), rangee(0.4, 'Autre prestation', '90,00')]], lignes: [{ ...deux[0], designation: 'Fourniture et pose lot 1' }, { position: 2, reference_fournisseur: null, designation: 'Autre prestation', quantite: 1, montant_ht: 90 }] });
+    assert.deepEqual(ok.map((r) => r.position).sort(), [1, 2]);
+  });
+  test('repli TTC : seulement si le HT ne trouve rien, taux 5,5 / 10 / 20 % de la facture, désignation exigée, une seule rangée', () => {
+    const l = { position: 1, reference_fournisseur: null, designation: 'ABC1 : Honoraires comptables mensuels', quantite: 1, montant_ht: 600 };
+    const ext = (ht, tva, ttc = ht + tva) => ({ montant_ht: ht, montant_tva: tva, montant_ttc: ttc });
+    const avec = (rangs, extraction, ligne = l) => repererFacture({ pages: [rangs], lignes: [ligne], bons: [], extraction });
+    const ttc = [rangee(0.2, 'Honoraires comptables mensuels', '720,00')];
+    assert.equal(avec(ttc, ext(1000, 200)).length, 1, 'TTC à 20 %');
+    assert.equal(avec([rangee(0.2, 'Honoraires comptables mensuels', '660,00')], ext(1000, 100)).length, 1, 'TTC à 10 %');
+    assert.equal(avec([rangee(0.2, 'Honoraires comptables mensuels', '633,00')], ext(1000, 55)).length, 1, 'TTC à 5,5 %');
+    assert.equal(avec(ttc, ext(1000, 150)).length, 0, 'taux de 15 % : aucun repli');
+    assert.equal(avec(ttc, { montant_ht: null, montant_tva: null }).length, 0, 'taux inconnu : aucun repli');
+    assert.equal(avec(ttc, null).length, 0, 'sans extraction : aucun repli');
+    assert.equal(avec(ttc, { montant_ht: 1000, montant_tva: 200 }).length, 0, 'sans TTC de facture et sans taux de ligne : aucun repli');
+    assert.equal(avec([rangee(0.2, 'Honoraires comptables mensuels', '720,00'), rangee(0.4, 'Honoraires comptables mensuels', '720,00')], ext(1000, 200)).length, 0, 'deux rangées TTC : aucun repère');
+    assert.equal(avec([rangee(0.2, 'Honoraires comptables mensuels', '600,00'), rangee(0.4, 'Honoraires comptables mensuels', '600,00'), ...ttc], ext(1000, 200)).length, 0, 'HT ambigu : jamais le TTC pour départager');
+    assert.equal(avec([rangee(0.2, 'Autre prestation de conseil', '720,00')], ext(1000, 200)).length, 0, 'désignation absente');
+    // Avec une référence : jamais de repli TTC
+    assert.equal(avec([rangee(0.2, 'REF-7', 'Honoraires comptables mensuels', '720,00')], ext(1000, 200), { ...l, reference_fournisseur: 'REF-7' }).length, 0, 'ligne avec référence : pas de repli TTC');
+  });
+  test('repli TTC : le TTC calculé est le montant HT d\'une autre ligne, ou un prix unitaire au milieu de la rangée : aucun repère', () => {
+    const ext = { montant_ht: 1000, montant_tva: 200, montant_ttc: 1200 };
+    const deux = [
+      { position: 1, reference_fournisseur: null, designation: 'Honoraires', quantite: 1, montant_ht: 600 },
+      { position: 2, reference_fournisseur: null, designation: 'Honoraires exceptionnels', quantite: 1, montant_ht: 720 },
+    ];
+    // (b) la désignation de la 1re est dans la rangée de la 2de, qui porte 720 = TTC de la 1re = HT de la 2de
+    const b = repererFacture({ pages: [[rangee(0.2, 'Honoraires', '600,00'), rangee(0.4, 'Honoraires exceptionnels', '720,00')]], lignes: deux, extraction: ext });
+    assert.deepEqual(b.map((r) => r.position), [1, 2], 'chacune garde sa propre rangée (HT trouvé)');
+    const b2 = repererFacture({ pages: [[rangee(0.4, 'Honoraires exceptionnels', '720,00')]], lignes: deux, extraction: ext });
+    assert.ok(!b2.some((r) => r.position === 1), 'la 1re n\'a pas de repère par TTC sur la rangée de l\'autre');
+    // (c) 120 est le prix unitaire (au milieu), le montant de la rangée est 240
+    const c = repererFacture({ pages: [[rangee(0.2, 'Location nacelle semaine', '2', '120,00', '240,00')]], lignes: [{ position: 1, reference_fournisseur: null, designation: 'Location nacelle', quantite: 2, montant_ht: 100 }], extraction: { montant_ht: 100, montant_tva: 20, montant_ttc: 120 } });
+    assert.equal(c.length, 0);
+  });
+  test('repli TTC : une facture à plusieurs taux ne l\'applique pas à une ligne d\'un autre taux', () => {
+    const lignes = [
+      { position: 1, reference_fournisseur: null, designation: 'Débours avancés', quantite: 1, montant_ht: 500, taux_tva: 0 },
+      { position: 2, reference_fournisseur: null, designation: 'Honoraires du mois', quantite: 1, montant_ht: 500, taux_tva: 20 },
+    ];
+    const ext = { montant_ht: 1000, montant_tva: 100, montant_ttc: 1100 };   // 10 % « déduit » : faux, la facture est à deux taux
+    const r = repererFacture({ pages: [[rangee(0.2, 'Débours avancés', '550,00'), rangee(0.4, 'Honoraires du mois', '550,00')]], lignes, extraction: ext });
+    assert.equal(r.length, 0, 'ni la ligne à 0 % ni celle à 20 % ne passent par un taux de 10 %');
+    // taux de la ligne connu et égal à celui de la facture : le repli marche
+    const ok = repererFacture({ pages: [[rangee(0.2, 'Honoraires du mois', '600,00')]], lignes: [{ ...lignes[1], montant_ht: 500, taux_tva: 20 }], extraction: { montant_ht: 500, montant_tva: 100, montant_ttc: 600 } });
+    assert.equal(ok.length, 1);
+    // une autre ligne connue à un autre taux, taux de la ligne inconnu : aucun repli
+    const sans = repererFacture({ pages: [[rangee(0.2, 'Honoraires du mois', '600,00')]], lignes: [{ ...lignes[1], taux_tva: null }, { ...lignes[0], montant_ht: 0 }], extraction: { montant_ht: 500, montant_tva: 100, montant_ttc: 600 } });
+    assert.equal(sans.length, 0);
+  });
+  test('taux de la facture : un seul des trois taux doit convenir (tolérance 1 centime)', () => {
+    assert.equal(tauxDeLaFacture({ montant_ht: 1000, montant_tva: 200 }), 0.2);
+    assert.equal(tauxDeLaFacture({ montant_ht: 0.3, montant_tva: 0.03 }), null, '5,5 % et 10 % conviennent tous les deux à ces centimes');
+    assert.equal(tauxDeLaFacture({ montant_ht: 0.1, montant_tva: 0.01 }), null);
+    assert.equal(tauxDeLaFacture({ montant_ht: 1000, montant_tva: 150 }), null);
+    assert.equal(tauxDeLaFacture(null), null);
   });
   test('un report, un total de page et un en-tête de bon ne sont jamais une ligne', () => {
     const l = ligneRef(1, 'REF-1', 600);
