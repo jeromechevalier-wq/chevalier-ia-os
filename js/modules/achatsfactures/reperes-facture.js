@@ -33,15 +33,23 @@ export function reperesLus(lignes) {
   return sortie;
 }
 
+// Une éco-contribution n'a jamais de cadre jaune (décision du propriétaire). MÊME motif que le serveur (functions/src/base/lecture-factures/eco-contribution.js ; le navigateur n'a pas accès à ce
+// dossier : un test statique compare les deux lignes).
+export const MOTIF_ECO = String.raw`^\s*(?:(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contributions?|participations?|taxes?|part\.?)|d(?:eee|3e))(?![0-9A-Za-zÀ-ÿ])`;
+const ECO = new RegExp(MOTIF_ECO, 'i');
+export const estEcoContribution = (designation) => typeof designation === 'string' && ECO.test(designation);
+
 /**
- * Les repères rangés par ligne lue : Map(identifiant de ligne → { ligne, bl, chantier }). Deux repères pour le même couple (ligne, nature) : AUCUN des deux (ambigu = aucun cadre ; la base
+ * Les repères rangés par ligne lue (`lignes` : les lignes de la facture, pour écarter le cadre de ligne d'une éco-contribution ; ses cadres de bon et de chantier restent) : Map(identifiant de ligne → { ligne, bl, chantier }). Deux repères pour le même couple (ligne, nature) : AUCUN des deux (ambigu = aucun cadre ; la base
  * l'interdit déjà, c'est un filet).
  */
-export function indexerReperes(reperes) {
+export function indexerReperes(reperes, lignes = []) {
+  const eco = new Set((Array.isArray(lignes) ? lignes : []).filter((l) => l?.id && estEcoContribution(l.valeur_lue_designation ?? l.designation)).map((l) => String(l.id)));
   const parLigne = new Map();
   const vus = new Set();
   const ambigus = new Set();
   for (const r of Array.isArray(reperes) ? reperes : []) {
+    if (r.nature === 'ligne' && eco.has(String(r.ligne_id))) continue;   // un cadre déjà rangé pour une éco-contribution n'est plus montré (rien n'est modifié en base)
     const k = `${r.ligne_id}|${r.nature}`;
     if (vus.has(k)) { ambigus.add(k); continue; }
     vus.add(k);
