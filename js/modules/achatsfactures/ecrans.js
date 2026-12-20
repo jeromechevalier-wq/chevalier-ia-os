@@ -17,6 +17,8 @@ import { reglagesExportFactures, fichierFactures } from './export.js';
 import { reglagesLectureFactures } from '../achatscommun/reglage-lecture.js';
 import { reglagesOutilsReperes } from '../achatscommun/reglage-outils-reperes.js'; // TEMPORAIRE (PR 12d-2) : à retirer avec la section
 import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
+import { reglagesNomsChantiersLus } from './noms-chantiers-lus-carte.js';
+import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
 import { clientBase, actionsBase } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
@@ -53,6 +55,7 @@ function ajouterFeuille() {
 export function reglages(page, ctx) {
   reglagesExportFactures(zoneSauvegardesAchats(page, { module: 'achatsfactures', table: 'Factures', fabriquer: () => fichierFactures() }, ctx));
   reglagesAliasClient(page, ctx);
+  reglagesNomsChantiersLus(page, ctx);
   reglagesLectureFactures(page, ctx);
   reglagesOutilsReperes(page, ctx); // TEMPORAIRE (PR 12d-2) : « Outils », titulaire seul, disparaît d'elle-même
 }
@@ -97,6 +100,7 @@ export const BULLE_FOURNISSEUR_NON_RECONNU = 'Fournisseur non reconnu : la factu
 const titreFactureSeule = (f) => [titreFactureDansOnglet(f), ' ', 'Fournisseur : ', ouManque(null, BULLE_FOURNISSEUR_NON_RECONNU, 'Fournisseur')];
 
 export function afficher(conteneur, segs, ctx = {}) {
+  noterCompte(ctx?.compte); // AF5a : un compte lecteur ne voit pas les boutons d'écriture des propositions
   const poste = ctx?.poste ?? null; // l'onglet de travail que la coque donne à l'écran (P6) ; null = aucun (tests unitaires, autre appelant)
   const examiner = segs[0] === 'examiner' && !!segs[1];
   const appli = VUES_APPLI.includes(segs[0]) && segs.length === 1;

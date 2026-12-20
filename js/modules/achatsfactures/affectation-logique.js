@@ -129,11 +129,51 @@ export function destinationsFacture(lignes) {
 }
 
 /** Les chantiers proposés dans le menu : seulement ceux qui acceptent une facture (ouverts, non archivés), triés par nom, filtrés par la saisie (chaque mot). */
-export function chantiersOuverts(chantiers, saisie = '') {
+const chantiersQuiCollent = (chantiers, saisie, garde) => {
   const mots = sansAccents(saisie).split(/\s+/).filter(Boolean);
-  return [...(chantiers ?? [])].filter(chantierAcceptable)
+  return [...(chantiers ?? [])].filter(garde)
     .filter((c) => mots.every((m) => sansAccents(`${c.nom ?? ''} ${c.code ?? ''} ${c.client ?? ''} ${c.adresse ?? ''}`).includes(m)))
     .sort((a, b) => sansAccents(a.nom).localeCompare(sansAccents(b.nom), 'fr'));
+};
+export function chantiersOuverts(chantiers, saisie = '') { return chantiersQuiCollent(chantiers, saisie, chantierAcceptable); }
+
+// ------------------------------------------------------------------ AF5a (20/12/2026, migration 136) : le chantier lu sur le bon, proposé
+// AUCUNE règle de rapprochement ici : la base dit, pour chaque bon, le chantier à proposer (vue v_chantiers_lus_bons : nom exact ou écriture retenue, jamais « dépôt »,
+// jamais un texte qui vise deux chantiers). L'écran ne fait que montrer : à valider, en rappel sous un autre choix, en tête de la liste.
+/** Les chantiers FERMÉS (terminés ou suspendus ; un chantier archivé n'est pas montré) qui collent à la saisie : barrés dans la liste, jamais choisissables. */
+export function chantiersFermes(chantiers, saisie = '') { return chantiersQuiCollent(chantiers, saisie, (c) => !chantierAcceptable(c) && c.archive !== true); }
+/** Les propositions par numéro de bon : Map(numéro → identifiant du chantier proposé). Une rangée sans chantier proposé (dépôt, inconnu, ambigu, fermé) ne propose rien. */
+export function propositionsParBon(rangees) {
+  const m = new Map();
+  for (const r of rangees ?? []) {
+    const numero = String(r?.bon_numero ?? '').trim();
+    if (numero && r.chantier_propose_id && !m.has(numero)) m.set(numero, String(r.chantier_propose_id));
+  }
+  return m;
+}
+/** Le chantier proposé, s'il est dans la liste lue et encore ouvert (sinon null : on ne propose jamais un chantier qu'on ne peut pas choisir). */
+export function chantierPropose(chantierId, chantiers) {
+  if (!chantierId || !Array.isArray(chantiers)) return null;
+  const c = chantiers.find((x) => String(x.id) === String(chantierId));
+  return c && chantierAcceptable(c) ? c : null;
+}
+/**
+ * Ce que la case d'un bon montre de sa proposition : null (rien), { mode: 'a_valider' } (la case est « À choisir » : ✨ en pointillés et « ✓ Valider ») ou
+ * { mode: 'rappel' } (un autre choix s'applique : « ✨ Proposé : … · Reprendre » dessous). Le chantier proposé déjà en place : rien.
+ */
+export function etatProposition(chantierId, etatCase, chantiers) {
+  const c = chantierPropose(chantierId, chantiers);
+  if (!c || !etatCase) return null;
+  if (etatCase.reponse === 'a_choisir') return { mode: 'a_valider', chantier: c };
+  if (etatCase.reponse === 'chantier' && String(etatCase.chantier_id) === String(c.id)) return null;
+  return { mode: 'rappel', chantier: c };
+}
+/** La liste des chantiers d'un menu : la proposition en premier (si elle colle à la saisie), puis les autres chantiers ouverts, puis les fermés (barrés). */
+export function chantiersDuMenu(chantiers, saisie = '', chantierId = null) {
+  const propose = chantierPropose(chantierId, chantiers);
+  const ouverts = chantiersOuverts(chantiers, saisie);
+  const enTete = propose ? ouverts.find((c) => String(c.id) === String(propose.id)) ?? null : null;
+  return { propose: enTete, ouverts: enTete ? ouverts.filter((c) => c !== enTete) : ouverts, fermes: chantiersFermes(chantiers, saisie) };
 }
 
 /** Les entrées fixes du menu d'une case, dans l'ordre : « À choisir » (toute la facture) ou « ↺ Comme au-dessus » (un bon), puis « Aucun chantier », « Stock ». */

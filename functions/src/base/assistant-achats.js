@@ -80,6 +80,8 @@ export const AVERTISSEMENT_FACTURE = `${AVERTISSEMENT} L'IBAN lu sur une facture
  * plus la catégorie et qui a posé la réponse), et les phrases propres aux deux outils (les refus de la base gardent leur phrase : achats-base.js, REFUS_AFFECTATION).
  */
 export const VUE_AFFECTATION_ENDROITS = 'v_affectation_endroits';
+/** AF5a (136) : le chantier lu sur chaque bon et le chantier que la base propose (même vue que l'écran). Base sans 136 : rien n'est ajouté à la réponse. */
+export const VUE_CHANTIERS_LUS_BONS = 'v_chantiers_lus_bons';
 export const VUE_AFFECTATION_LIGNES = 'v_affectation_lignes';
 export const COLONNES_AFFECTATION_ENDROITS = Object.freeze(['facture_id', 'question', 'niveau', 'bon_numero', 'ligne_id', 'ligne_position', 'ordre', 'reponse', 'chantier_id', 'categorie', 'parts', 'origine',
   'endroit_existe', 'cree_par', 'cree_le', 'par_ou']);
@@ -1392,19 +1394,24 @@ export function creerAssistantAchats({
       const lignes = await lire(VUE_AFFECTATION_LIGNES, { colonnes: [...COLONNES_AFFECTATION_LIGNES], filtres: filtre, tri: [...TRI_AFFECTATION_LIGNES], limite: LIMITE_AFFECTATION_LIGNES, compter: true });
       let detail = await lireLignesDetail(lire, f.id);
       if (detail === null) detail = (await lire('lignes_facture', { colonnes: ['id', ...COLONNES_LIGNE], filtres: filtre, tri: ['position', 'id'] })).lignes;
+      // AF5a (136) : le chantier lu sur chaque bon et le chantier proposé (rien n'est enregistré : valider = un geste « bon / chantier » ordinaire). Vue absente : aucune proposition.
+      const lus = aVue(lire, VUE_CHANTIERS_LUS_BONS, 'facture_id')
+        ? (await lire(VUE_CHANTIERS_LUS_BONS, { colonnes: ['bon_numero', 'chantier_lu', 'chantier_propose_id'], filtres: filtre, tri: ['bon_numero'], limite: LIMITE_REFERENTIEL })).lignes
+        : [];
       const ids = new Set();
       const note = (v) => { if (UUID.test(String(v ?? ''))) ids.add(String(v).toLowerCase()); };
       note(f.chantier_id);
+      for (const x of lus) note(x.chantier_propose_id);
       for (const x of endroits.lignes) { note(x.chantier_id); for (const p of Array.isArray(x.parts) ? x.parts : []) note(p?.chantier_id); }
       for (const x of lignes.lignes) note(x.chantier_id);
       // Au plus LIMITE_REFERENTIEL (200) noms : au-delà (cas irréel sur une seule facture), les suivants sortent « Chantier inconnu ».
       const chantiers = ids.size
         ? (await lire('chantiers', { colonnes: ['id', 'nom'], filtres: [['id', `in.(${[...ids].join(',')})`]], tri: ['id'], limite: LIMITE_REFERENTIEL })).lignes
         : [];
-      return { f, endroits, lignes, detail, chantiers };
+      return { f, endroits, lignes, detail, chantiers, lus };
     });
     if (l === null) return { etat: 'absent', message: MESSAGE_AFFECTATION_PAS_INSTALLEE };
-    const { f, endroits, lignes, detail, chantiers } = l;
+    const { f, endroits, lignes, detail, chantiers, lus } = l;
     const noms = new Map(chantiers.map((c) => [String(c.id).toLowerCase(), c.nom ?? null]));
     const chantierDe = (id) => {
       if (!id) return null;
@@ -1412,7 +1419,12 @@ export function creerAssistantAchats({
       return nom === null ? { id, nom: null, nomExplication: MESSAGES_AFFECTATION_ASSISTANT.chantier_inconnu } : { id, nom };
     };
     const montantRendu = (v) => nombreOuNull(v);
-    const bons = (bonsRendus(lectureQuiColle(f.extraction, detail), lignesLues(detail).length).bons ?? []).map((b) => ({ numero: b.numero, premiereLigne: b.premiereLigne, derniereLigne: b.derniereLigne }));
+    const luDuBon = new Map(lus.map((x) => [String(x.bon_numero), x]));
+    const bons = (bonsRendus(lectureQuiColle(f.extraction, detail), lignesLues(detail).length).bons ?? []).map((b) => {
+      const lu = luDuBon.get(String(b.numero));
+      return { numero: b.numero, premiereLigne: b.premiereLigne, derniereLigne: b.derniereLigne,
+        ...(lu?.chantier_lu ? { chantierLu: lu.chantier_lu } : {}), ...(lu?.chantier_propose_id ? { chantierPropose: chantierDe(lu.chantier_propose_id) } : {}) };
+    });
     const bonDeLaPosition = (position) => bons.find((b) => Number(position) >= b.premiereLigne && Number(position) <= b.derniereLigne)?.numero ?? null;
     const detailParId = new Map(detail.map((d) => [d.id, d]));
 
