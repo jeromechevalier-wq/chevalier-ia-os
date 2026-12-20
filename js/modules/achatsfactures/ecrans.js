@@ -54,8 +54,8 @@ function ajouterFeuille() {
  */
 export function reglages(page, ctx) {
   reglagesExportFactures(zoneSauvegardesAchats(page, { module: 'achatsfactures', table: 'Factures', fabriquer: () => fichierFactures() }, ctx));
+  reglagesNomsChantiersLus(page, ctx); // AF5a (136) : « Noms de chantiers lus », au-dessus de « Noms du client sur les factures »
   reglagesAliasClient(page, ctx);
-  reglagesNomsChantiersLus(page, ctx);
   reglagesLectureFactures(page, ctx);
   reglagesOutilsReperes(page, ctx); // TEMPORAIRE (PR 12d-2) : « Outils », titulaire seul, disparaît d'elle-même
 }

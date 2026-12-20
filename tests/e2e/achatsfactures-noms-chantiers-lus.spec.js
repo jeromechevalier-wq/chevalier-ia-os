@@ -70,6 +70,10 @@ test('C17 la table : Écrit sur le bon, Chantier proposé (« (fermé) »), Rete
   // Pas d'ajout à la main : ni champ de saisie ni bouton « Ajouter ».
   await expect(section(page).locator('input, textarea, select')).toHaveCount(0);
   await expect(section(page).getByRole('button', { name: /ajouter/i })).toHaveCount(0);
+  // Sa place : au-dessus de « Noms du client sur les factures » ; pas de raccourci de plus (les pastilles tiennent sur une ligne à 1280 px : test AL.1).
+  const ordre = await page.locator('.reglages-sections').evaluate((z) => [...z.children].map((e) => e.id || e.tagName));
+  expect(ordre[ordre.indexOf('reglages-noms-chantiers-lus') + 1]).toBe('reglages-alias-client');
+  await expect(page.locator('.reglages-raccourci[data-vers="reglages-noms-chantiers-lus"]')).toHaveCount(0);
   await capturer(page, 'AF5a-reglages-table');
 });
 
@@ -104,6 +108,7 @@ test('C20 base sans la migration 136 : pas de section, sans erreur', async ({ pa
   await ouvrir(page, { absente: true });
   await expect.poll(() => page.evaluate(() => window.__appels.some((a) => a.chemin === '/rest/v1/v_noms_chantiers_lus'))).toBe(true);
   await expect(section(page)).toHaveCount(0);
+  await expect(page.locator('.reglages-raccourci[data-vers="reglages-noms-chantiers-lus"]')).toHaveCount(0);
   await expect(page.locator('#reglages-export-achatsfactures')).toBeAttached();
   await expect(page.locator('#toasts .toast, [role="alert"]:visible')).toHaveCount(0);
 });

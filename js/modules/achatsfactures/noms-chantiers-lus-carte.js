@@ -42,7 +42,9 @@ async function accesParDefaut() {
 export function reglagesNomsChantiersLus(page, { lecture = false } = {}, { acces = accesParDefaut, demander = confirmer } = {}) {
   const corps = h('div', { dataset: { role: 'noms-lus-corps' } }, h('p', { class: 'aide', role: 'status' }, TEXTES_NOMS_LUS.chargement));
   const erreur = h('p', { class: 'erreur', role: 'alert', dataset: { role: 'noms-lus-erreur' }, hidden: true });
-  const sec = h('section', { class: 'carte-section', id: ID_SECTION_NOMS_LUS },
+  // Cachée tant que la base n'a pas répondu : sur une base sans 136, la section n'apparaît pas, même un instant.
+  // Un bloc `div` (et non `section`) : PAS de raccourci en haut de la page. Avec un cinquième raccourci, les pastilles ne tiennent plus sur une ligne à 1280 px (test AL.1).
+  const sec = h('div', { class: 'carte-section', id: ID_SECTION_NOMS_LUS, hidden: true, role: 'region', 'aria-label': TITRE_NOMS_LUS },
     h('h2', {}, icone('file-text', { taille: 18 }), TITRE_NOMS_LUS), h('p', { class: 'aide' }, TEXTES_NOMS_LUS.aide), erreur, corps);
   page.append(sec);
 
@@ -77,9 +79,11 @@ export function reglagesNomsChantiersLus(page, { lecture = false } = {}, { acces
       const r = await (await acces()).lireNomsLus();
       if (r.absente) { sec.remove(); return; }
       dessiner(r.noms);
+      sec.hidden = false;
     } catch (e) {
       console.warn('Achats : noms de chantiers lus illisibles', e?.code ?? e?.message);
       corps.replaceChildren(h('p', {}, valeurManquante(TEXTES_NOMS_LUS.illisible, TITRE_NOMS_LUS)));
+      sec.hidden = false;
     }
   }
   void lire(); // sans-occupe : lecture de départ de la section, aucun bouton ne l'attend
