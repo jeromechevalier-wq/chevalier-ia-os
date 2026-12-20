@@ -57,7 +57,7 @@ export function reperesDeLaLecture({ pages, lignes, extraction }) {
   try {
     return repererFacture({
       pages,
-      lignes: lignes.map((l, i) => ({ position: i + 1, reference_fournisseur: l.reference_fournisseur ?? null, designation: l.designation ?? null, quantite: l.quantite ?? null, montant_ht: l.montant_ht ?? null })),
+      lignes: lignes.map((l, i) => ({ position: i + 1, reference_fournisseur: l.reference_fournisseur ?? null, designation: l.designation ?? null, quantite: l.quantite ?? null, montant_ht: l.montant_ht ?? null, taux_tva: l.taux_tva ?? null })),
       bons: extraction?.bons ?? [],
       extraction,
     });
@@ -66,4 +66,4 @@ export function reperesDeLaLecture({ pages, lignes, extraction }) {
 
 /** Les lignes lues ACTIVES d'une facture, avec la valeur LUE (jamais la valeur corrigée) : pour refaire les repères d'une facture déjà lue. */
 export const SQL_LIGNES_POUR_REPERES = 'select d."position"::int as "position", d.valeur_lue_reference_fournisseur as reference_fournisseur, d.valeur_lue_designation as designation, '
-  + 'd.valeur_lue_quantite::float8 as quantite, d.valeur_lue_montant_ht::float8 as montant_ht, d.ajoutee_a_la_main from public.lignes_facture_detail d where d.facture_id = $1::uuid order by d."position"';
+  + 'd.valeur_lue_quantite::float8 as quantite, d.valeur_lue_montant_ht::float8 as montant_ht, d.valeur_lue_taux_tva::float8 as taux_tva, d.ajoutee_a_la_main from public.lignes_facture_detail d where d.facture_id = $1::uuid order by d."position"';

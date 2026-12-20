@@ -95,7 +95,7 @@ test('garde-fous : la boucle s’arrête sur un arrêt du serveur, la moindre er
   assert.equal(decisionApresTraiter({ fait: true, issue: 'trouves', reste: 0, fini: true }).suite, 'fini');
   const cout = decisionApresTraiter({ fait: false, fini: true, arret: 'cout_espace', message: 'Arrêté : le coût de l’IA dépasserait 1 € pour cet espace.' });
   assert.equal(cout.suite, 'stop'); assert.match(cout.message, /1 €/);
-  assert.equal(decisionApresTraiter({ fait: false, fini: true, arret: 'reperes_manquants', message: 'Arrêté : plus de 10 %' }).suite, 'stop');
+  assert.equal(decisionApresTraiter({ fait: false, fini: true, arret: 'reperes_manquants', message: 'Arrêté : 42 % des lignes sans repère. Rien n’est perdu.' }).suite, 'stop');
   assert.equal(decisionApresTraiter({ fait: true, issue: 'erreur', reste: 4, fini: false }).suite, 'stop');   // la moindre erreur
   assert.equal(decisionApresTraiter({ fait: true, issue: 'abandon', reste: 4, fini: false }).suite, 'stop');
   assert.match(decisionApresTraiter({ fait: false, plafond_atteint: true, reste: 9, fini: false }).message, /plafond du jour/);
