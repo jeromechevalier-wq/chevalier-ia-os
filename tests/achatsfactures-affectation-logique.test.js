@@ -114,7 +114,7 @@ describe('AF3b la logique de l’étape « Chantiers »', () => {
     const fichiers = ['js/modules/achatsfactures/affectation-etape.js', 'js/modules/achatsfactures/affectation-logique.js', 'js/modules/achatsfactures/affectation-donnees.js',
       'js/modules/achatsfactures/affectation-partage.js'];
     // AF3b-2 : « Valider le partage » est le bouton de la fenêtre de partage (critère AF3b.17, dessin -4a-) ; tout autre « Valider » reste interdit (« ✓ Valider » : AF5).
-    const interdits = [/\bValider\b(?! le partage)/, /✓ Valider/, /\bAccepter\b/, /acceptée/i, /à valider/i, /\bRefuser\b/, /refusée/, /\bArchiver\b/, /\bArchives\b/, /Archivées/, /Kanban/, /Nouvelles factures/, /\bFrais\b/, /\bCharge\b/,
+    const interdits = [/\bValider\b(?! le partage)/, /✓ Valider/, /\bAccepter\b/, /acceptée/i, /à valider/i, /\bRefuser\b/, /refusée/, /\bArchiver\b/, /\bArchives\b/, /Archivées/, /Kanban/, /Factures en cours/, /\bFrais\b/, /\bCharge\b/,
       /Frais généraux/i, /Pas de chantier/i, /Sans chantier/i, /à relier/i, /héritée du dessus/i, /exceptions gardées/i, /rien ne reste/i, /✨/, /\bCRM\b/, /Matériaux/, /Pas des articles/];
     for (const f of fichiers) {
       const texte = lire(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');

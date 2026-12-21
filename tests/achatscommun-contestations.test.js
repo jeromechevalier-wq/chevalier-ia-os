@@ -258,8 +258,8 @@ test('C5 « La facture n’est pas bloquée : tu peux l’accepter ou la refuser
   assert.match(ecran, /direPasBloquee\(statut\) \? h\('p', \{ class: 'ct-bandeau-aide'[^\n]*TEXTES\.pasBloquee\) : null/, 'le bandeau ne pose la phrase que par direPasBloquee');
   assert.equal(ecran.match(/TEXTES\.pasBloquee/g).length, 1, 'un seul endroit écrit cette phrase');
 });
-test('C6 (ménage PR 4 : la règle « pas de bouton après un avoir » est retirée avec les contestations) le bouton « Accepter le nouveau prix » est posé UNE seule fois et partout, même après un accord',  () => {
-  // « À négocier » (03/12/2026) : le bouton « Accepter le nouveau prix » est posé UNE seule fois et partout (il reste même après un accord : décision de la spec § 4).
+test('C6 (ménage PR 4 : la règle « pas de bouton après un avoir » est retirée avec les contestations) le bouton « Accepter la hausse du prix » est posé UNE seule fois et partout, même après un accord',  () => {
+  // « À négocier » (03/12/2026) : le bouton « Accepter la hausse du prix » est posé UNE seule fois et partout (il reste même après un accord : décision de la spec § 4).
   const ecran = readFileSync(new URL('../js/modules/achatsfactures/bandeau-prix.js', import.meta.url), 'utf8');
   assert.equal(ecran.match(/TEXTES\.accepterPrix/g).length, 1, 'un seul endroit pose ce bouton');
   assert.doesNotMatch(ecran, /proposeAccepter/, 'plus de règle « pas de bouton après un accord »');

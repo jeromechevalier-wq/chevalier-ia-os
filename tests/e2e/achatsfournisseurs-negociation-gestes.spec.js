@@ -111,14 +111,20 @@ async function poserBase(page, donnees = jeu(), modes = {}, vues = {}) {
 const cadre = (page) => page.locator('[data-role="negociation-fiche"]');
 const ligne = (page, decision) => cadre(page).locator(`[data-role="ligne-en-cours"][data-decision="${decision}"]`);
 const actions = (page) => page.evaluate(() => window.__actions);
-/** Les trois hôtes de la fiche commune. */
+/** 20/12/2026 : le cadre des négociations vit dans l'écran Négociations du fournisseur ; on y arrive par la carte « Négociations » de sa fiche (écran Fournisseurs, ou fiche ouverte depuis Factures). */
+const versNegociations = async (page) => {
+  await page.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]').click();
+  await expect(page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]')).toBeVisible();
+};
 async function ouvrir(page, hote = 'fournisseurs', nombre = 2) {
   if (hote === 'fournisseurs') {
     await page.addInitScript(() => { window.__fournisseursAncienne = true; });
     await connecter(page, undefined, { route: 'achatsfournisseurs/liste' });
     await page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]', { hasText: NOM }).click();
+    await versNegociations(page);
   } else if (hote === 'factures') {
     await connecter(page, undefined, { route: 'achatsfactures/fournisseur/f-a' });
+    await versNegociations(page);
   }
   if (nombre !== null) await expect(cadre(page).locator('[data-role="ligne-en-cours"]')).toHaveCount(nombre);
 }

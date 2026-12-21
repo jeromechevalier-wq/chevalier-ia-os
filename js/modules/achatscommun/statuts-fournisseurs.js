@@ -1,7 +1,7 @@
 // Module Achats (commun) : les STATUTS de négociation par fournisseur (A15, 07/12/2026). UN SEUL calcul pour la colonne « Négociations » de la liste des fournisseurs, son filtre,
 // son export et le chiffre « Négociations » du menu (les fournisseurs montrés par le filtre) : jamais deux règles. Lecture seule, aucun calcul nouveau en base.
 // Statut d'un article (la règle de la colonne « État », etat-articles.js) : une négociation ouverte (« À négocier », « En négociation ») l'emporte ; sinon « À décider » (la règle
-// aTraiter de Prix et hausses, Poids € A) ; sinon « Terminé » s'il a eu une négociation (accord, refusée, remplacée). « Prix accepté » n'est pas un statut.
+// aTraiter de Prix et hausses, Poids € A) ; sinon « Terminé » s'il a eu une négociation (accord, refusée, remplacée). « Hausse acceptée » n'est pas un statut.
 // Une source en échec ou coupée = null : l'écran dit « – ⓘ », jamais un nombre partiel.
 import { aTraiter } from './a-decider.js';
 import { jourParis } from './qui-quand.js';

@@ -1,6 +1,9 @@
 // Fiche d'un fournisseur des Achats (A53, 29/11/2026, règle « fiche = vue table » de Jérôme) : LA MÊME fiche dans le volet de l'application Factures
 // (js/modules/achatsfactures/volet.js) et sur l'écran Fournisseurs (js/modules/achatsfournisseurs/ecran.js). Le code est DÉPLACÉ tel quel du volet (rien n'est réécrit) :
-// « Modifier » (nom, e-mail), le crayon de chaque agence et « + Agence » (fenêtre commune), l'adresse sous chaque agence (A46), l'IBAN masqué et « + N autres »
+// 20/12/2026 (décisions de Jérôme) : (1) la fiche ne fait plus que RÉSUMER les négociations : une carte « Négociations » (une ligne et le lien « Ouvrir les négociations de ce fournisseur → »),
+// placée sous Résumé et Détails ; contacter, décider et noter se font dans l'écran Négociations de ce fournisseur ; (2) plus de gros bouton « Modifier » : un petit stylo sur chaque champ modifiable
+// (Nom, Nom court ; règle commune des fiches) ; (3) plus de case « Fournisseur de test » (elle n'apparaît nulle part dans l'application d'un client ; l'étiquette [TEST] reste).
+// Avant : « Modifier » (nom, e-mail), le crayon de chaque agence et « + Agence » (fenêtre commune), l'adresse sous chaque agence (A46), l'IBAN masqué et « + N autres »
 // (12/12/2026 : simple information, sans pastille ni geste : plus de vérification, de saisie ni d'alerte « IBAN changé » ; les virements ne se font pas avec notre outil).
 // Base Supabase, ou base sans 021 (e-mail illisible) : « Modifier » grisé avec la bulle « Pas encore possible avec cette base. », sans crayon ni « + Agence ».
 // Ce que la fiche reçoit de l'écran qui la montre :
@@ -12,26 +15,26 @@
 // 05/12/2026 (dessins validés par Jérôme, « fiche fournisseur harmonisée ») : même gabarit que la fiche Organisation (js/modules/crm/fiche-organisation.js) : en-tête avec pastille d'organisation,
 // boutons en haut à droite et menu « … » (case « Fournisseur de test »), colonne de gauche en blocs repliables Résumé / Détails, colonne de droite
 // « À négocier » (ouvert), « Payé en trop » (replié) et « Factures de ce fournisseur » (ouvert). Rien n'est retiré : seules les places changent (tableau des 17 changements dans la PR).
-import { h, icone, iconeInfo, toast, valeurManquante, ouvrirMenu, dialogue } from '../../os/ui.js';
+import { h, icone, toast, valeurManquante, dialogue } from '../../os/ui.js';
 import { creerFiche } from './fiche.js';
 import { fenetreAction } from './fenetre-action.js';
 import { bulleCadenas } from './cadenas.js';
 import { PHRASE_SIRET } from './cles-metier.js';
 import { creerBlocSurcout } from './surcout-fournisseurs-vue.js';
-import { creerCadreNegociation, libelleDepense } from './negociation-fournisseur-vue.js';
+import { creerCadreNegociation, libelleDepense, BULLE_AUCUN_CONTACT } from './negociation-fournisseur-vue.js';
 import { periodeAchats } from './periode.js';
 import { creerBlocFactures } from './factures-fournisseur-bloc.js';
 import { adresseFournisseur } from './onglet-fournisseur-liens.js';
 import { naviguer } from '../../os/router.js';
 import { RAISON_SUPABASE } from './base-supabase.js';
 import { dateFr, DUREE_MESSAGE } from './dates.js';
-import { etiquetteTest, peutCocherEssai, LIBELLE_CASE_ESSAI, AIDE_ESSAI } from './essai.js';
+import { etiquetteTest } from './essai.js';
 import { LIMITE_NOM_COURT_FOURNISSEUR, TEXTE_PAS_DE_NOM_COURT, AIDE_NOM_COURT, AVERTISSEMENT_DOUBLON_FOURNISSEUR, nomCourtFournisseurPris, normaliserSaisieNomCourt } from './noms-courts.js';
 import { initiales, masquerIban, PHRASE_IBAN, lignesSelonModeEmploi, saisieSelonModeEmploi, verifierFournisseurFiche, verifierAgence, LIMITES_FICHES,
   autresIbans, CHOIX_VEND, TEXTES_VEND, fenetreVend, texteEffetVend, messageRefusVend } from './fiche-fournisseur-logique.js';
 
 /** Bulle du « – ⓘ » de la case E-mail quand rien n'est saisi à la main (PR A d'Achats, A.5, D36). */
-export const BULLE_CONTACTS_FOURNISSEUR = 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.'; // N3 : remplace la bulle de l'ancien champ « E-mail »
+export const BULLE_CONTACTS_FOURNISSEUR = BULLE_AUCUN_CONTACT; // N3 : remplace la bulle de l'ancien champ « E-mail » ; 20/12/2026 : les contacts se gèrent dans l'écran Négociations du fournisseur
 
 /** NG2 : le rappel gris de chaque bloc replié de la fiche (ce qu'on y trouve). « Ce qu'il vend » est une ligne du Résumé (question 1 du brief : laissée dans le Résumé, annoncée ici). */
 export const RAPPEL_RESUME = 'SIREN, SIRET, agences, contacts, IBAN, ce qu’il vend';
@@ -109,7 +112,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
 
   /** Les éléments de la fiche d'un fournisseur `fo` (une ligne de `fournisseursDuVolet`) : titre, fiche à deux colonnes. */
   function elements(fo) {
-    // PR A18 : la fiche se modifie si la base le permet (pas Supabase) et si l'e-mail saisi a pu être lu (021 installée) ; sinon « Modifier » est grisé avec sa bulle.
+    // PR A18 : la fiche se modifie si la base le permet (pas Supabase) et si l'e-mail saisi a pu être lu (021 installée) ; sinon les stylos sont grisés avec leur bulle.
     const peut = peutModifierFiches() && fo.emailsLus === true;
     const libelleAgence = (a) => [a.nom_agence, a.ville].filter((x, i, t) => x && (i === 0 || String(x).toLowerCase() !== String(t[0] ?? '').toLowerCase())).join(' · ') || (a.siret ? `SIRET ${a.siret}` : 'Agence');
     const agencesLues = fo.agences.length ? h('span', { class: 'af-agences', dataset: { role: 'agences' } }, fo.agences.map((a, i) => h('span', { class: 'af-agence', dataset: { agence: a.id } },
@@ -162,8 +165,8 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       modifierBloque: peut ? null : RAISON_SUPABASE,
       disposition: {
         ecran: ECRAN_FICHE,
-        // NG2 (17/12/2026, dessins 3 et 4 validés) : une colonne à toute largeur, sur les trois hôtes (écran Fournisseurs, volet et onglet de Factures) :
-        // les négociations d'abord ; Résumé et Détails repliés côte à côte, chacun avec son rappel gris ; puis « Payé en trop » et « Factures de ce fournisseur ».
+        // NG2 (17/12/2026) : une colonne à toute largeur, sur les trois hôtes (écran Fournisseurs, volet et onglet de Factures). Ordre du 20/12/2026 (Jérôme) :
+        // Résumé et Détails en haut (l'identité du fournisseur), puis la carte « Négociations », puis « Payé en trop » et « Factures de ce fournisseur » (inchangés).
         uneColonne: true,
         groupes: [
           { cle: 'resume', titre: 'Résumé', resume: RAPPEL_RESUME, lignes: lignesFiche.map((l) => l.cle).filter((c) => !clesDetails.includes(c)) },
@@ -172,9 +175,10 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         entete: (barre) => enteteFournisseur(fo, barre),
         bandeau: null,
         gauche: [],
-        haut: [negociation].filter(Boolean),
-        bas: [blocSurcout(fo), blocFactures(fo)].filter(Boolean),
+        haut: [],
+        bas: [negociation, blocSurcout(fo), blocFactures(fo)].filter(Boolean),
       },
+      stylos: true, // règle commune du 20/12/2026 : un petit stylo par champ modifiable, plus de gros bouton « Modifier »
       surEnregistrer: peut ? async (brute) => {
         // Un champ cadenassé par le mode d'emploi n'est jamais envoyé ; seuls les champs saisis sont vérifiés.
         const saisis = saisieSelonModeEmploi(lireModeEmploi(), 'fournisseurs', lignesFournisseur, brute);
@@ -188,7 +192,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
         if (vivant()) { dessiner(); surEcriture(); }
       } : null,
     });
-    ficheMontree = fiche; // LF-b : la ligne « Ce fournisseur vend » ne s'écrit pas pendant « Modifier »
+    ficheMontree = fiche; // LF-b : la ligne « Ce fournisseur vend » ne s'écrit pas pendant la saisie d'un champ (stylo)
     return [fiche.element];
   }
 
@@ -293,26 +297,13 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     if (vivant()) { dessiner(); surEcriture(); }
   }
 
-  /** L'en-tête de la fiche (comme la fiche Organisation) : pastille de 52 px au style des organisations, nom, sous-titre, étiquette « Test », puis à droite la rangée de boutons et le menu « … ». */
+  /** L'en-tête de la fiche (comme la fiche Organisation) : pastille de 52 px au style des organisations, nom, sous-titre, étiquette « Test ». 20/12/2026 : plus de gros bouton « Modifier » (stylos)
+   *  ni de menu « … » (il ne portait que la case « Fournisseur de test », retirée de l'application) ; `barre` reste posée à droite pour d'éventuels boutons de lecture. */
   function enteteFournisseur(fo, barre) {
-    const entrees = entreesMenu(fo);
-    const menu = entrees.length ? h('button', { type: 'button', class: 'bouton-icone', 'aria-label': 'Plus d’actions', dataset: { action: 'menu-fiche' },
-      onclick: (e) => { fermerMenu = ouvrirMenu(e.currentTarget, entrees); } }, icone('ellipsis', { taille: 20 })) : null;
     return h('header', { class: 'ff-tete' },
       h('span', { class: 'avatar-initiales avatar-organisation ff-avatar', style: { '--taille': '52px' }, 'aria-hidden': 'true' }, initiales(fo.nom)),
       h('div', { class: 'ff-titre' }, h('h2', { tabIndex: -1, dataset: { role: 'fiche-titre' } }, fo.nom), h('p', { class: 'aide' }, 'Fiche fournisseur'), fo.essai ? h('p', { class: 'af-etiquettes' }, etiquetteTest()) : null),
-      h('div', { class: 'ff-actions' }, barre, menu));
-  }
-
-  /** Réponse 5 de Jérôme : la case « Fournisseur de test » est dans le menu « … » (comme « Marquer comme test » de l'organisation), montrée au seul compte titulaire (A41). */
-  let fermerMenu = null;
-  function entreesMenu(fo) {
-    if (!fo.essaiLu || !peutCocherEssai() || !peutModifierFiches()) return [];
-    const coche = fo.essai === true;
-    const noeud = h('button', { type: 'button', class: 'menu-pop-entree ff-menu-case', role: 'menuitemcheckbox', 'aria-checked': String(coche), dataset: { action: 'case-essai', role: 'case-essai' },
-      onclick: () => { fermerMenu?.(); return cocherEssai(fo); } },
-    h('span', { class: 'ff-case', 'aria-hidden': 'true' }, coche ? icone('check', { taille: 14 }) : null), LIBELLE_CASE_ESSAI);
-    return [{ noeud }, { texte: AIDE_ESSAI }];
+      h('div', { class: 'ff-actions' }, barre));
   }
 
   /**
@@ -359,9 +350,10 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     return b.bloc.element;
   }
   /**
-   * Négociation des hausses : le cadre « Négociations chez ce fournisseur » (trois chiffres, « Contacter » et « Préparer l'appel », une carte par article, les terminées),
-   * dans LA fiche commune (A53) : le même sur l'écran Fournisseurs, dans le volet de Factures et dans le détail du Tableau de bord. Il se lit une fois par fournisseur ouvert et se redessine sur place ;
-   * un redessin de la fiche (après « Modifier ») ne relit rien. Sans la lecture dans `donnees()` (fiche de test), pas de cadre.
+   * Négociation des hausses, 20/12/2026 : la fiche n'en montre plus qu'UNE CARTE (« 3 en cours · 3 hausses à décider · 3 494 € / an en jeu », ou « Aucune négociation en cours ») avec le lien
+   * « Ouvrir les négociations de ce fournisseur → » ; le cadre complet (étapes, « À faire maintenant », « Contacter le fournisseur », historiques) vit dans l'écran Négociations de ce fournisseur.
+   * Dans LA fiche commune (A53) : la même sur l'écran Fournisseurs et dans Factures. La lecture (la même que celle de l'écran Négociations) part une fois par fournisseur ouvert ; elle remplit aussi
+   * les lignes « Contacts » et « Dépensé sur N mois » de la fiche. Un redessin de la fiche ne relit rien. Sans la lecture dans `donnees()` (fiche de test), pas de carte.
    */
   const cadres = new Map(); // identifiant du fournisseur → cadre { element, liberer }
   function blocNegociation(fo) {
@@ -372,7 +364,7 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
       let d = null;
       try { d = donnees(); } catch { d = null; }
       if (!d || typeof d.lireNegociation !== 'function') return null;
-      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, gestes: d.gestesNegociation ?? null, vivant, ecran: ECRAN_FICHE, ouvertParDefaut: true }); // réponse 6 : les négociations ouvertes au départ, « Payé en trop » replié
+      c = creerCadreNegociation({ fournisseurId: id, lire: d.lireNegociation, vivant, forme: 'carte' });
       cadres.set(id, c);
     }
     return c.element;
@@ -401,28 +393,6 @@ export function creerFicheFournisseur({ donnees, rechargerFournisseurs, dessiner
     for (const l of listes.values()) l.liberer();
     listes.clear();
     etatVend = { id: null, effet: null, erreur: null, occupe: false }; // la ligne « … · Annuler » ne survit pas à la fermeture de la fiche
-  }
-
-  let essaiEnCours = false; // double clic sur la case : un seul envoi (le second clic ne repart pas avant la fin du premier)
-  async function cocherEssai(fo) {
-    if (essaiEnCours) return;
-    essaiEnCours = true;
-    const voulu = fo.essai !== true;
-    let change;
-    try {
-      change = await donnees().enregistrerEssai(fo, voulu);
-    } catch (e) {
-      essaiEnCours = false;
-      toast(e?.message || 'La case n’a pas pu être enregistrée.', { type: 'erreur' });
-      return;
-    }
-    essaiEnCours = false;
-    if (!vivant()) return;
-    // Relecture Fable (PR 830) : le message seulement si la valeur a vraiment changé (enregistrerEssai renvoie false quand la case valait déjà cela).
-    if (change !== false) toast(voulu ? 'Fournisseur marqué « test »' : 'Fournisseur remis en fournisseur normal', { duree: DUREE_MESSAGE });
-    await rechargerFournisseurs();
-    listes.get(String(fo.id))?.liberer(); listes.delete(String(fo.id)); // les étiquettes [TEST] de ses factures changent avec la case : la liste est relue
-    if (vivant()) { dessiner(); surEcriture(); }
   }
 
   const peutModifierFiches = () => { try { return donnees().peutModifierFiches?.() === true; } catch { return false; } };

@@ -4,7 +4,7 @@
 import { fileURLToPath } from 'node:url';
 import { mkdirSync } from 'node:fs';
 import { test, expect, jour } from './outils.js';
-import { neg, jeu, poserBase, ouvrirFiche, cadre, discussion, etatHausse, NOM_A } from './_faux-reseau-fiche-negociation.js';
+import { neg, jeu, poserBase, ouvrirFiche, ouvrirFicheSeule, cadre, discussion, etatHausse, NOM_A } from './_faux-reseau-fiche-negociation.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfournisseurs-negociation-ecran/', import.meta.url));
 mkdirSync(DOSSIER, { recursive: true });
@@ -45,6 +45,42 @@ const ouvrir = async (page, donnees = jeuNG(), modes = {}) => {
   await expect(cadre(page).locator('[data-role="ecran-negociation"]')).toBeVisible();
 };
 const actionsVues = (page) => page.evaluate(() => window.__actions.map((a) => a.action));
+
+test('40-1 (20/12/2026) la fiche du fournisseur : UNE carte « Négociations », « 1 en cours · 11 hausses à décider · 3 140 € / an en jeu », et le lien ; plus de cadre, d’étapes ni de gestes dans la fiche', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 1400 });
+  await poserBase(page, jeuNG());
+  await ouvrirFicheSeule(page, NOM_A);
+  const carte = page.locator('[data-role="carte-negociations"]');
+  await expect(carte).toHaveAttribute('data-etat', 'ok');
+  await expect(carte.locator('.nf-carte-fiche-titre')).toHaveText('Négociations');
+  expect(esp(await carte.locator('[data-role="carte-negociations-phrase"]').innerText())).toBe('1 en cours · 11 hausses à décider · 3 140 € / an en jeu'); // 1 320 + 1 820 : la somme des deux chiffres de l'écran Négociations
+  await expect(carte.locator('[data-role="ouvrir-negociations"]')).toHaveText('Ouvrir les négociations de ce fournisseur →');
+  await expect(page.locator('[data-role="contacts-fiche"]')).toHaveText('Contact Comptoir · 04 00 00 00 02 · comptoir@exemple.test'); // un seul contact : rien après lui (jamais le mot « null »)
+  await expect(page.locator('[data-role="fiche"]').locator('[data-role="negociation-fiche"], [data-role="ecran-negociation"], .nf-etapes, [data-action="contacter-groupe"]')).toHaveCount(0);
+  await page.locator('[data-role="fiche"]').screenshot({ path: `${DOSSIER}40-1-carte-negociations-fiche.png`, animations: 'disabled' });
+});
+
+test('40-5 (20/12/2026) le lien de la carte ouvre l’écran Négociations de CE fournisseur : son nom, le cadre complet (deux chiffres, étapes, « Contacter le fournisseur », hausses à décider), « Négociations » allumé au menu, retour à la liste', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 1400 });
+  await poserBase(page, jeuNG());
+  await ouvrirFicheSeule(page, NOM_A);
+  await page.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]').click();
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations\/f-a$/);
+  const ecran = page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]');
+  await expect(ecran.locator('[data-role="fiche-titre"]')).toHaveText(NOM_A);
+  await expect(ecran.locator('.ff-titre .aide')).toHaveText('Négociations de ce fournisseur');
+  const c = ecran.locator('[data-role="negociation-fiche"]');
+  await expect(c.locator('[data-role="ecran-negociation"]')).toBeVisible();
+  expect(esp(await c.locator('[data-role="chiffre-en-cours"]').innerText())).toMatch(/1 320 €\s*\/ an/);
+  expect(esp(await c.locator('[data-role="chiffre-a-decider"]').innerText())).toMatch(/1 820 €\s*\/ an/);
+  await expect(c.locator('[data-action="contacter-groupe"]').first()).toBeVisible(); // contacter reste faisable ici
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"] > .menu-texte')).toHaveText(['Négociations']); // 41 : le menu montre l'écran où l'on est
+  await capturer(page, '40-5-negociations-du-fournisseur');
+  await expect(ecran.locator('[data-role="voir-fiche-fournisseur"]')).toHaveText('Fiche du fournisseur →');
+  await ecran.locator('[data-action="retour-liste"]').click();
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
+  await expect(ecran).toBeHidden();
+});
 
 test('NG-3 les deux chiffres : « en jeu en cours » et « en jeu si tu ouvres les autres », avec leur ligne grise', async ({ page }) => {
   await ouvrir(page);

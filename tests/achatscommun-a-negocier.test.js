@@ -44,7 +44,7 @@ test('F2 négociation née de CETTE facture : bandeau orange, pastille « À né
   assert.deepEqual([b.genre, b.variante], ['orange', 'ici']);
   const p = pastilleEtat(b.discussion, MOI);
   assert.equal(p.libelle, 'À négocier · par toi le 04/12');
-  assert.equal(TEXTES.misDeCote, 'Mis de côté : tu contacteras le fournisseur depuis la fiche du fournisseur.');
+  assert.equal(TEXTES.misDeCote, 'Mis de côté : tu contacteras le fournisseur depuis ses négociations.');
   assert.equal(TEXTES.ficheFournisseur, 'Fiche du fournisseur'); // N5 : l'ancien « Voir dans les négociations »
   assert.equal(peutMettreANegocier(b), false);
   assert.equal(peutNoterResultat(b), true);

@@ -566,7 +566,7 @@ export const VUES_APPLI_FACTURES_BRANCHEES = false;
  *  sectionsMenu : routes regroupées en blocs du menu (une fine ligne sépare deux blocs non vides) ;
  *  ordreReglages : identifiants des sections de la page Réglages, dans l'ordre voulu (celles qui ne sont pas listées viennent à la fin).
  */
-/** Les compteurs du menu relus toutes les minutes quand l'onglet est visible (badges.js, suivreCompteurs) : « Courrier » et « Nouvelles factures » (08/12/2026). */
+/** Les compteurs du menu relus toutes les minutes quand l'onglet est visible (badges.js, suivreCompteurs) : « Courrier » et « Factures en cours » (08/12/2026). */
 export const COMPTEURS_SUIVIS = geler(['courrier.pieces-a-valider', 'achats.factures-a-examiner']);
 
 export const GROUPES_MENU = geler([
@@ -605,7 +605,7 @@ export const GROUPES_MENU = geler([
     //             lui-même par son API (`motsCompteurMenu(cle)`, ex. « IA 94 » des Articles : le mot « IA » reste hors du registre, verrou R3 de mcp-module.test.js).
     rubriques: [
       { titre: 'Contrôler ce qu’on paie', entrees: [
-        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', vue: 'a-controler', libelle: 'Nouvelles factures', icone: 'file-text', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
+        { module: 'achatsfactures', chemin: 'achatsfactures/liste/a-examiner', vue: 'a-controler', libelle: 'Factures en cours', icone: 'file-text', compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'en cours' } },
         { module: 'achatsfactures', libelle: 'Rapprochement BL', icone: 'arrow-right-left', bientot: true },
         { module: 'achatsfactures', libelle: 'Rapprochement Factures', icone: 'arrow-right-left', bientot: true },
         { module: 'achatsfactures', libelle: 'Rapprochement Comptes', icone: 'arrow-right-left', bientot: true },

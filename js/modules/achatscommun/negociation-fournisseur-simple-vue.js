@@ -601,7 +601,7 @@ export function creerCorpsSimple(ctx) {
       : [enCours.length ? `${enCours.length} en cours` : null, aRelancer ? `${aRelancer} à relancer` : null, aDecider ? `${aDecider} à décider` : null].filter(Boolean).join(' · ') || 'aucune en cours';
     rendu = { r, modele };
     racine = h('div', { class: 'nf-ecran', dataset: { role: 'ecran-negociation' } }, enfants);
-    return { enfants: [racine], resume, rien };
+    return { enfants: [racine], resume, rien, carte: { nbEnCours: enCours.length, chiffres } }; // `carte` : ce que résume la carte « Négociations » de la fiche fournisseur (20/12/2026)
   }
   return { rendre, etat: ui, brouillon, dernier: () => rendu };
 }

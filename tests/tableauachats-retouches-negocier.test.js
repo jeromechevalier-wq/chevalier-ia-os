@@ -32,7 +32,7 @@ test('R2 les six mots (20 caractères au plus depuis « Négociation terminée �
   for (const e of ORDRE_ETATS) assert.ok(MOTS_ETATS[e].length <= 20 + 3, MOTS_ETATS[e]);
   for (const e of ['a_negocier', 'en_discussion', 'accord', 'refusee']) assert.equal(MOTS_COMMUNS[e], LIBELLES_ETAT_DISCUSSION[e], 'même mot que la table');
   assert.deepEqual([MOTS_ETATS.en_discussion, MOTS_ETATS.accord, MOTS_ETATS.refusee], ['En discussion', 'Négociation terminée', 'Négociation terminée']);
-  assert.equal(MOTS_ETATS.a_traiter, 'À décider'); assert.equal(MOTS_ETATS.accepte, 'Prix accepté');
+  assert.equal(MOTS_ETATS.a_traiter, 'À décider'); assert.equal(MOTS_ETATS.accepte, 'Hausse acceptée');
   assert.deepEqual([CLASSES_ETATS.a_negocier, CLASSES_ETATS.en_discussion, CLASSES_ETATS.accord, CLASSES_ETATS.refusee], ['ta-hausse-negocier', 'ct-pastille-discussion', 'ta-hausse-acceptee', 'ta-hausse-negocier']);
   assert.equal(CLASSES_ETATS.a_traiter, CLASSES_ETATS.accepte, 'les deux neutres');
 });
@@ -57,8 +57,8 @@ test('R2 une ligne de plusieurs articles : même état = sa pastille ; états di
   const m = etatLigne(['a', 'b', 'c'], hausses, negs);
   assert.equal(m.libelle, 'À décider +1'); assert.equal(m.bulle, '2 à décider · 1 à négocier'); assert.equal(m.classe, 'ta-etat-neutre');
   const m2 = etatLigne(['a', 'c', 'd', 'e'], hausses, negs);
-  assert.equal(m2.libelle, 'À décider +2', 'e n’a pas d’état : pas compté'); assert.equal(m2.bulle, '1 à décider · 1 à négocier · 1 prix accepté');
-  assert.equal(etatLigne(['c', 'd'], hausses, negs).cle, 'a_negocier', 'À négocier passe avant Prix accepté');
+  assert.equal(m2.libelle, 'À décider +2', 'e n’a pas d’état : pas compté'); assert.equal(m2.bulle, '1 à décider · 1 à négocier · 1 hausse acceptée');
+  assert.equal(etatLigne(['c', 'd'], hausses, negs).cle, 'a_negocier', 'À négocier passe avant Hausse acceptée');
   assert.equal(etatLigne(['e'], hausses, negs), null, 'rien : case vide');
   assert.equal(etatLigne([], hausses, negs), null);
   assert.ok(etatLigne(['a', 'b', 'c', 'd'], hausses, negs).libelle.length <= 20 + 3);
@@ -67,7 +67,7 @@ test('R2 une ligne de plusieurs articles : même état = sa pastille ; états di
   const ng = ordre.map((e, i) => (['en_discussion', 'refusee', 'accord'].includes(e) ? neg(`x${i}`, e) : null)).filter(Boolean);
   const toutes = etatLigne(ht.map((x) => x.article_fournisseur_id), ht, ng);
   assert.equal(toutes.cle, 'a_traiter'); assert.equal(toutes.plus, 5);
-  assert.equal(detailEtats(toutes.comptes), '1 à décider · 1 à négocier · 1 en discussion · 2 négociations terminées · 1 prix accepté');
+  assert.equal(detailEtats(toutes.comptes), '1 à décider · 1 à négocier · 1 en discussion · 2 négociations terminées · 1 hausse acceptée');
 });
 
 test('R2 cohérence : les articles « à décider » et « à négocier » de la colonne sont ceux des pastilles-filtres (mêmes données, aucune règle recalculée)', () => {

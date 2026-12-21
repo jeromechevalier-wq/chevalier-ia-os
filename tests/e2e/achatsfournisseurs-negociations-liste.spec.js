@@ -309,20 +309,23 @@ test('N8-adresses : les adresses d’avant gardent leur sens ; la fiche sous « 
     await expect(page, ancienne).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
     await expect(page.locator('.page-fournisseurs'), ancienne).toBeVisible();
   }
-  // N5-03 : une décision connue ouvre la fiche de son fournisseur, la ligne de l'article en évidence ; une décision inconnue ouvre la liste avec l'avis.
+  // N5-03 : une décision connue ouvre LES NÉGOCIATIONS de son fournisseur (20/12/2026 : plus sa fiche), la ligne de l'article en évidence ; une décision inconnue ouvre la liste avec l'avis.
   await page.evaluate(() => { location.hash = '#/tableauachats/negociations/decision/inconnue'; });
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
   await expect(page.locator('[data-role="avis-negociation-introuvable"]')).toHaveText('Cette négociation n’a pas été retrouvée : voici la liste des négociations.');
   await capturer(page, 'N5-03-decision-introuvable');
   await page.evaluate(() => { location.hash = '#/tableauachats/negociations/decision/d1'; });
-  await expect(page).toHaveURL(/#\/achatsfactures\/fournisseur\/f-a$/);
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations\/f-a$/);
+  await expect(page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"] [data-role="fiche-titre"]')).toBeVisible();
   await expect(page.locator('[data-role="ligne-en-cours"][data-decision="d1"][data-evidence="1"]')).toBeVisible();
   await capturer(page, 'N5-03-decision-en-evidence');
-  // N5-06 : la liste des articles `liste/negociations/<fournisseur>` ouvre la fiche de ce fournisseur.
+  // N5-06 (40-7, 20/12/2026) : la liste des articles `liste/negociations/<fournisseur>` ouvre les négociations de ce fournisseur (l'écran Négociations, jamais l'onglet de sa fiche).
+  await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations'; });
+  await expect(page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]')).toBeHidden();
   await page.evaluate(() => { location.hash = '#/achatsarticles/liste/negociations/f-a'; });
-  await expect(page).toHaveURL(/#\/achatsfactures\/fournisseur\/f-a$/);
-  await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations/f-a'; });
-  await expect(page).toHaveURL(/achatsfactures\/fournisseur\/f-a/);
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations\/f-a$/);
+  await expect(page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"] [data-role="negociation-fiche"]')).toBeVisible();
+  await expect.poll(() => allumees(page)).toEqual(['Négociations']); // 41 : le menu montre l'écran où l'on est
 });
 
 test('N9-memoire : un filtre IBAN ajouté reste après « Négociations » puis retour ; les statuts de la vue « Négociations » sont retirés au retour ; aucun onglet créé', async ({ page }) => {
@@ -563,15 +566,15 @@ test('R6 l’entrée de menu ramène à la vue fournie quand une de « Mes vues 
   await expect(titre(page)).toHaveText('Tous les fournisseurs');
 });
 
-test('A15 noms du menu : « Fournisseurs », « Chantiers », « Articles », « Factures » ; la page des factures a le même titre ; « Nouvelles factures » inchangé', async ({ page }) => {
+test('A15 noms du menu : « Fournisseurs », « Chantiers », « Articles », « Factures » ; la vue ouverte s’appelle « Toutes les factures » (brief du 20/12/2026, qui remplace le titre « Factures » d’A15) ; « Factures en cours » inchangé', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
-  for (const [chemin, nom] of [[MENU_FOURN, 'Fournisseurs'], ['achatschantiers/liste', 'Chantiers'], ['achatsarticles/liste', 'Articles'], ['achatsfactures/liste', 'Factures'], ['achatsfactures/liste/a-examiner', 'Nouvelles factures']]) {
+  for (const [chemin, nom] of [[MENU_FOURN, 'Fournisseurs'], ['achatschantiers/liste', 'Chantiers'], ['achatsarticles/liste', 'Articles'], ['achatsfactures/liste', 'Factures'], ['achatsfactures/liste/a-examiner', 'Factures en cours']]) {
     await expect(entree(page, chemin).locator('.menu-texte')).toHaveText(nom);
   }
   await entree(page, 'achatsfactures/liste').click();
-  await expect(page.locator('h1').filter({ visible: true }).first()).toContainText('Factures');
-  await expect(page.locator('body')).not.toContainText('Toutes les factures');
+  await expect(page.locator('h1').filter({ visible: true }).first()).toContainText(/factures/i);
+  await expect(page.locator('h1').filter({ visible: true }).first()).toContainText('Toutes les factures');
   await expect(page.locator('body')).not.toContainText('Tous les articles');
   await capturer(page, 'A15-noms-du-menu');
 });

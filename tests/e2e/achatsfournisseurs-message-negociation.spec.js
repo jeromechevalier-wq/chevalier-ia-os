@@ -191,7 +191,7 @@ const basDuBandeau = (page) => page.evaluate(() => {
   }
   return bas;
 });
-test('NGmsg-13 « Commencer ↓ » : la première ligne du tableau « À décider » est entièrement visible, sous le bandeau fixe (fenêtre 1280 × 700)', async ({ page }) => {
+test('NGmsg-13 « Commencer ↓ » : la première ligne du tableau « À décider » est entièrement visible, jamais sous un bandeau fixe (fenêtre 1280 × 700)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 });
   await poserBase(page, jeuDecider());
   await ouvrirFiche(page, NOM_A);
@@ -202,7 +202,7 @@ test('NGmsg-13 « Commencer ↓ » : la première ligne du tableau « À décide
   const premiere = cadre(page).locator('[data-role="ligne-nouvelle-hausse"]').first();
   const boite = await premiere.boundingBox();
   const bas = await basDuBandeau(page);
-  expect(bas).toBeGreaterThan(30); // le bandeau fixe existe bien
+  // 20/12/2026 : le cadre vit dans l'écran Négociations du fournisseur, qui n'a pas de barre d'onglets fixe (page hors famille) : `bas` vaut 0 ici ; la règle reste « jamais sous un bandeau fixe ».
   expect(boite.y).toBeGreaterThanOrEqual(bas - 1); // pas cachée dessous
   expect(boite.y + boite.height).toBeLessThanOrEqual(700); // entièrement dans la fenêtre
   await page.screenshot({ path: `${DOSSIER}NGmsg-13-commencer.png`, animations: 'disabled' });

@@ -92,11 +92,11 @@ describe('A64-6 têtes de colonnes du Kanban', () => {
 });
 
 describe('A64-10 export', () => {
-  test('A64-10 colonne « Test » en dernier : « Oui » pour une facture de test, vide sinon (14 colonnes)', () => {
-    expect(ENTETES_FACTURES).toHaveLength(14);
-    expect(ENTETES_FACTURES[13]).toBe('Test');
+  test('A64-10 colonne « Test » en dernier : « Oui » pour une facture de test, vide sinon (17 colonnes)', () => {
+    expect(ENTETES_FACTURES).toHaveLength(17);
+    expect(ENTETES_FACTURES[16]).toBe('Test');
     const lignes = facturesCsv([fact({ id: 'r' }), fact({ id: 't', test: true }), fact({ id: 'p', test: true, testParFournisseur: true })]).split('\r\n');
-    expect(lignes[1].split(';')).toHaveLength(14);
+    expect(lignes[1].split(';')).toHaveLength(17);
     expect(lignes[1].endsWith(';')).toBe(true);
     expect(lignes[2].endsWith(';Oui')).toBe(true);
     expect(lignes[3].endsWith(';Oui')).toBe(true);
@@ -209,7 +209,7 @@ describe('A64-1 et A64-14 verrous statiques', () => {
     expect(fautes).toEqual([]);
     expect(LIBELLE_CASE_ESSAI).toBe('Fournisseur de test');
     expect(AIDE_ESSAI).toBe('Fournisseur fictif, pour les tests : son SIRET n’est pas cherché dans l’annuaire officiel. Ses factures sont des factures de test.');
-    expect(lire('js/modules/achatscommun/fiche-fournisseur.js')).toContain('Fournisseur marqué « test »');
+    expect(lire('js/modules/achatscommun/fiche-fournisseur.js')).not.toContain('Fournisseur marqué'); // 20/12/2026 (40-6) : la case « Fournisseur de test » et son message ont quitté la fiche
   });
   test('A64-14 plus de classe badge-essai ni badge-test-orange dans js/ et css/ ; .badge-test aux couleurs du bandeau du mode test', () => {
     const tous = (dossier, ext) => readdirSync(new URL(`../${dossier}/`, import.meta.url), { recursive: true }).filter((f) => String(f).endsWith(ext)).map((f) => `${dossier}/${f}`);

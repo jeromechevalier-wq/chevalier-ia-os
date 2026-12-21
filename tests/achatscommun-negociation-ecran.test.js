@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import {
   SEUIL_PETITE_HAUSSE, LOT_ACCEPTER_MAX, TEXTES_ECRAN, deuxChiffres, ligneChiffreCours, ligneChiffreAutres, partagerADecider, trierADecider, actionDuMoment, etapesNegociation, filArticle,
   scoreNegociation, texteGagne, libelleBouton, lotPetites, corpsAccepterHausses, libelleAccepter, confirmationAccepter, phraseRefusAccepter, textePourcent, pourcentHausse, etatArticle,
+  TEXTES_CARTE_FICHE, resumeCarteFiche,
 } from '../js/modules/achatscommun/negociation-fournisseur-ecran.js';
 import { sommeHausse } from '../js/modules/achatscommun/hausse-an.js';
 
@@ -137,4 +138,72 @@ test('NG-17 mots interdits : « refusé », « Terminer », « CRM » absents de
   assert.doesNotMatch(tout, /refus[eé]|Terminer|CRM|perdu/i);
   assert.equal(TEXTES_ECRAN.colPerdu, 'Perdu / an');
   assert.doesNotMatch(readFileSync(new URL('../js/modules/achatscommun/negociation-fournisseur-ecran.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, ''), /\bprénom\b/i);
+});
+
+// ------------------------------------------------------------------ 20/12/2026 : la carte « Négociations » de la fiche d'un fournisseur (critères 40-x)
+const chiffresCarte = (enCours, aDecider) => ({ lu: true, enCours, aDecider });
+const somme = (nb, total, plus = {}) => ({ nb, total, raisons: [], sansCalcul: 0, ...plus });
+
+test('40-1 la carte résume en une ligne : « 3 en cours · 3 hausses à décider · 3 494 € / an en jeu » ; le montant est la somme des deux chiffres de l’écran Négociations', () => {
+  const r = resumeCarteFiche({ nbEnCours: 3, chiffres: chiffresCarte(somme(3, 2000), somme(3, 1494)) });
+  assert.equal(r.rien, false);
+  assert.deepEqual(r.parties, ['3 en cours', '3 hausses à décider']);
+  assert.equal(ns(r.enJeu.texte), '3 494 € / an en jeu');
+  assert.equal(r.enJeu.manque, null);
+  assert.equal(r.enJeu.bulle, null);
+  assert.equal(TEXTES_CARTE_FICHE.titre, 'Négociations');
+  assert.equal(TEXTES_CARTE_FICHE.lien, 'Ouvrir les négociations de ce fournisseur →');
+});
+test('40-1b le compte « en cours » et le montant viennent de la MÊME source (chiffres.enCours.nb) : un nombre reçu à part ne le contredit pas ; « aucune » seulement à 0', () => {
+  const r = resumeCarteFiche({ nbEnCours: 5, chiffres: chiffresCarte(somme(2, 800), somme(0, 0)) });
+  assert.deepEqual(r.parties, ['2 en cours']);
+  assert.equal(ns(r.enJeu.texte), '800 € / an en jeu');
+  assert.equal(resumeCarteFiche({ nbEnCours: 4, chiffres: chiffresCarte(somme(0, 0), somme(0, 0)) }).rien, true);
+  assert.equal(resumeCarteFiche({ nbEnCours: 0, chiffres: chiffresCarte(somme(1, 100), somme(0, 0)) }).rien, false);
+});
+test('40-1 une partie à zéro n’est pas écrite ; « 1 hausse » au singulier', () => {
+  assert.deepEqual(resumeCarteFiche({ nbEnCours: 0, chiffres: chiffresCarte(somme(0, null), somme(1, 120)) }).parties, ['1 hausse à décider']);
+  assert.deepEqual(resumeCarteFiche({ nbEnCours: 2, chiffres: chiffresCarte(somme(2, 300), somme(0, null)) }).parties, ['2 en cours']);
+});
+test('40-3 ni négociation ni hausse à décider : « Aucune négociation en cours » (et seulement quand les statuts ont été lus)', () => {
+  const r = resumeCarteFiche({ nbEnCours: 0, chiffres: chiffresCarte(somme(0, null), somme(0, null)) });
+  assert.equal(r.rien, true);
+  assert.deepEqual(r.parties, []);
+  assert.equal(TEXTES_CARTE_FICHE.aucune, 'Aucune négociation en cours');
+  const sansStatuts = resumeCarteFiche({ nbEnCours: 0, chiffres: { lu: false } }); // statuts illisibles : la carte n'est pas « vide », elle dit ce qu'elle sait et « – ⓘ » pour le reste
+  assert.equal(sansStatuts.rien, false);
+  assert.deepEqual(sansStatuts.parties, ['Aucune négociation en cours']);
+  assert.equal(sansStatuts.aDeciderManque, TEXTES_ECRAN.statutsNonLus);
+});
+test('40-4 donnée manquante : statuts illisibles = « – ⓘ » sur les hausses à décider ; montant incalculable = « – ⓘ » avec la raison ; calcul partiel = bulle', () => {
+  const nonLu = resumeCarteFiche({ nbEnCours: 2, chiffres: { lu: false } });
+  assert.deepEqual(nonLu.parties, ['2 en cours']);
+  assert.equal(nonLu.aDeciderManque, TEXTES_ECRAN.statutsNonLus);
+  assert.equal(nonLu.enJeu, null);
+  const sansMontant = resumeCarteFiche({ nbEnCours: 1, chiffres: chiffresCarte(somme(1, null, { raisons: ['moins de 3 mois d’achats'] }), somme(0, null)) });
+  assert.equal(sansMontant.enJeu.texte, null);
+  assert.equal(sansMontant.enJeu.manque, 'moins de 3 mois d’achats.');
+  const partiel = resumeCarteFiche({ nbEnCours: 1, chiffres: chiffresCarte(somme(1, 100), somme(2, null, { raisons: ['quantité inconnue'] })) });
+  assert.equal(ns(partiel.enJeu.texte), '100 € / an en jeu');
+  assert.equal(partiel.enJeu.bulle, '2 articles sans calcul : quantité inconnue.');
+});
+test('40-5 la carte et son lien : même lecture que le cadre, lien vers `liste/negociations/<id>`, aucun geste dans la fiche ; le cadre complet vit dans l’écran Négociations du fournisseur', () => {
+  const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const vue = lire('js/modules/achatscommun/negociation-fournisseur-vue.js');
+  assert.match(vue, /export function creerCarteNegociations\(/);
+  assert.match(vue, /adresseNegociationsFournisseur\(/);
+  assert.match(lire('js/modules/achatscommun/onglet-fournisseur-liens.js'), /adresseNegociationsFournisseur = \(fournisseurId\) => `achatsfournisseurs\/liste\/negociations\/\$\{encoder\(fournisseurId\)\}`/);
+  const fiche = lire('js/modules/achatscommun/fiche-fournisseur.js');
+  assert.match(fiche, /creerCadreNegociation\(\{ fournisseurId: id, lire: d\.lireNegociation, vivant, forme: 'carte' \}\)/);
+  assert.doesNotMatch(fiche, /gestesNegociation/); // plus aucun geste de négociation dans la fiche
+  const ecran = lire('js/modules/achatsfournisseurs/ecran.js');
+  assert.match(ecran, /creerCadreNegociation\(\{ fournisseurId: id, lire: d\.lireNegociation, gestes: d\.gestesNegociation \?\? null/); // contacter, décider, noter : dans l'écran Négociations
+  assert.match(lire('js/modules/achatsfournisseurs/ecrans.js'), /if \(fiche && !negociation && poste\?\.ouvrirOnglet && ongletsPossibles\(\)\)/);
+});
+test('40-6 plus de case « Fournisseur de test » dans la fiche ni de phrase qui y renvoie ; l’étiquette [TEST] reste', () => {
+  const lire = (f) => readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
+  const fiche = lire('js/modules/achatscommun/fiche-fournisseur.js');
+  assert.doesNotMatch(fiche, /cocherEssai|LIBELLE_CASE_ESSAI|case-essai|ouvrirMenu|menu-fiche/);
+  assert.match(fiche, /etiquetteTest\(\)/);
+  assert.doesNotMatch(lire('js/modules/achatsfactures/ecran.js'), /décoche « Fournisseur de test »/);
 });

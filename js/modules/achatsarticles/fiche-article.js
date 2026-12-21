@@ -145,7 +145,7 @@ function monter(conteneur, { refId, articleId = null, poste = null, mode, charge
   let cellulesContenu = []; // C3-2b : les cellules « Contenu » du tableau (crayons)
   let chargerUnites = null;
   const editionOuverte = () => crayonOuvert !== null || notesBloc?.enEdition() === true;
-  /** « Accepter le nouveau prix », « À négocier », « Contacter le fournisseur » : la zone du module « Prix et hausses » (achatscommun/periode-base.js) ; rien sans ce module. */
+  /** « Accepter la hausse du prix », « À négocier », « Contacter le fournisseur » : la zone du module « Prix et hausses » (achatscommun/periode-base.js) ; rien sans ce module. */
   function blocDecision(membres) {
     const charger = chargeurDecisionFiche();
     if (!charger || !prixEtHaussesPossible()) return null;

@@ -214,6 +214,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function nomCompletFacture(texte) {
     const n = d?.f?.numero;
     if (!n) return null;
+    if (/ la facture$/.test(texte)) return `${texte} ${n}`; // « Rejeter la facture » (bouton de la ligne des étapes) : « Rejeter la facture 123 », le texte affiché puis le numéro
     return /^(Accepter|Rejeter)$/.test(texte) ? `${texte} la facture ${n}` : `${texte}, facture ${n}`;
   }
   /** Une écriture commence ou finit : la pile (option `surOccupation`) en est prévenue. */
@@ -251,6 +252,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const etape = creerEtapeChantiers({
     donnees: () => creerDonneesAffectation({ client: rapide.client(clientBase()), actions: actionsBase() }), redessiner: () => { void redessinerApresEtape(); },
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
+    actionFiche: () => boutonDesEtapes(),
   });
   // Relecture Opus du 17/12 (constat 2) : un geste de l'étape « Chantiers » change l'état calculé (104 : case « chantier ») ; l'étiquette d'état est relue avant de redessiner,
   // sinon elle resterait périmée jusqu'à la relecture suivante. Lecture en échec : `lireEtatIa` rend null (mot de repli), jamais d'erreur.
@@ -846,7 +848,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         null,
         h('div', { class: 'actions-decision' },
           h('button', { type: 'button', class: 'bouton bouton-principal', disabled: !peutAccepter, exclusifs: 'decision', dataset: { action: 'accepter' }, 'aria-label': nomCompletFacture(alertes.length ? 'Accepter malgré les alertes' : 'Accepter'), onclick: () => accepter(controles) }, icone('check', { taille: 16 }), alertes.length ? 'Accepter malgré les alertes' : 'Accepter'),
-          boutonRejeter()),
+          etape.porteAction() ? null : boutonRejeter()),
         !choixAgence ? h('p', { class: 'aide', dataset: { role: 'aide-accepter' } }, AIDE_ACCEPTER_GRISE) : null,
         chantierFerme ? h('p', { class: 'aide', dataset: { role: 'aide-chantier-ferme' } }, `« Accepter » est grisé. ${chantierFerme}`) : null,
         (agenceDevinee || agenceReprise) && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-a-verifier' } }, `Agence proposée : ${choixAgence.libelle}, vérifie-la plus bas`) : null,
@@ -898,7 +900,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
           h('a', { href: lien(adresseFacture(b.original.id)), dataset: { action: 'ouvrir-original' } }, texteOriginal(b.original), ' ', icone('external-link', { taille: 14 }))) : null,
         h('p', { dataset: { role: 'rejet-explication' } }, `${T.explication} `, b.phrase ?? valeurManquante(T.sansExplication, 'Explication')),
         erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, `⚠ ${erreurDecision}`) : null,
-        h('div', { class: 'actions-decision' },
+        etape.porteAction() ? null : h('div', { class: 'actions-decision' },
           h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-rejet' }, onclick: () => annulerLeRejet() }, icone('rotate-ccw', { taille: 16 }), T.annuler))),
       h('section', { class: 'carte-section cadre-decision cases-rejetees', dataset: { role: 'cases-rejetees' } },
         uneCase('agence', T.agence, valeurCaseRejetee(f.etablissement_id, agenceGardee ? libelleAgence(agenceGardee) : null, T.agenceIllisible)),
@@ -925,7 +927,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       f.statut === 'acceptee' ? h('p', { dataset: { role: 'chantier-decide' } }, h('b', {}, 'Chantier : '), etape.ancienCadre() ? f.chantiers?.nom ?? 'Aucun chantier' : etape.destination(d)) : null,
       erreurDecision ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'decision' } }, `⚠ ${erreurDecision}`) : null,
       h('div', { class: 'actions-decision' },
-        f.statut === 'acceptee' && !donnees().estSupabase() ? boutonRejeter() : null, // spec 10 (C1) : « ✕ Rejeter » aussi sur une facture dont l'agence est choisie (Traitée comprise) ; base Supabase (sans la porte) : l'ancien refus ne vaut que pour une facture à valider
+        f.statut === 'acceptee' && !donnees().estSupabase() && !etape.porteAction() ? boutonRejeter() : null, // spec 10 (C1) : « ✕ Rejeter » aussi sur une facture dont l'agence est choisie (Traitée comprise) ; base Supabase (sans la porte) : l'ancien refus ne vaut que pour une facture à valider
         rouvr === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'rouvrir' }, onclick: rouvrir }, icone('refresh-cw', { taille: 16 }), 'Rouvrir la facture') : null,
         lia === 'bouton' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'relier' }, onclick: relier }, icone('link', { taille: 16 }), 'Relier à un chantier') : null,
         chg !== 'aucune' ? h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe || chg === 'grise', title: chg === 'grise' ? RAISON_CHANGEMENT_SUPABASE : null,
@@ -936,7 +938,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
 
   // ------------------------------------------------------------ actions (écritures par la couche des actions ; la page est relue après)
   /** Acceptation ou refus réussi : dans la pile, on passe à la facture suivante (aucune relecture) ; sinon la page est relue. */
-  /** A21 : le nombre « Nouvelles factures » du menu suit chaque écriture réussie de la page (jamais attendu, jamais bloquant). */
+  /** A21 : le nombre « Factures en cours » du menu suit chaque écriture réussie de la page (jamais attendu, jamais bloquant). */
   const majCompteurMenu = relireCompteurMenu;
 
   async function decisionFaite(message, decision, ecrit) {
@@ -991,6 +993,20 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // occupe: false : rejeter() attend la fenêtre « Rejeter la facture » ; c'est elle (ses boutons d'envoi) qui est occupée pendant l'écriture, pas ce bouton.
   const boutonRejeter = () => h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, occupe: false, exclusifs: 'decision', 'aria-label': nomCompletFacture(TEXTES_REJET.bouton), dataset: { action: 'rejeter' }, onclick: () => rejeter() },
     icone('x', { taille: 16 }), TEXTES_REJET.bouton);
+
+  /**
+   * Liste des factures, ligne 66 (20/12/2026) : le bouton posé à DROITE de la ligne des étapes. « Rejeter la facture », ou « Annuler le rejet » sur une facture rejetée :
+   * même fenêtre et même porte que les boutons d'avant (rejeter, annulerLeRejet), qui ne restent dans leur carte que si la ligne des étapes ne se dessine pas (lecture en cours ou en échec,
+   * base sans la migration 100). Bouton normal (pas jaune). Le rôle de la personne n'est pas connu de cet écran (comme pour les autres boutons de la fiche) : pour un compte en lecture seule, c'est la porte qui refuse.
+   */
+  function boutonDesEtapes() {
+    if (!d?.f) return null;
+    const f = d.f;
+    if (f.statut === 'refusee') return h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-rejet' }, onclick: () => annulerLeRejet() }, icone('rotate-ccw', { taille: 16 }), TEXTES_FICHE_REJETEE.annuler);
+    if (f.statut !== 'a_valider' && !(f.statut === 'acceptee' && !donnees().estSupabase())) return null;
+    return h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, occupe: false, exclusifs: 'decision', 'aria-label': nomCompletFacture(TEXTES_REJET.titre), dataset: { action: 'rejeter' }, onclick: () => rejeter() },
+      icone('x', { taille: 16 }), TEXTES_REJET.titre);
+  }
 
   /**
    * Spec 10, PR 10c (C2 à C7) : la fenêtre « Rejeter la facture », puis (hors de la pile) la facture suivante de la liste d'où l'on vient (« ‹ n sur N › », lue AVANT le rejet),
@@ -1148,11 +1164,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const connue = reponse?.decision_id && (prix?.discussions ?? []).some((x) => x.decision_id === reponse.decision_id);
     await apresGestePrix(connue ? MESSAGE_DEJA_A_NEGOCIER : MESSAGE_A_NEGOCIER);
   }
-  /** « ✓ Accepter le nouveau prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
+  /** « ✓ Accepter la hausse du prix » : une confirmation (le prix facturé devient le prix de référence), puis l'action accepter_prix_ligne. La facture n'est pas touchée. */
   async function accepterPrix(alarme) {
     if (occupe || !d) return;
     const clot = negociationEnCoursOuverte(discussionEnCours(prix?.discussions, alarme.article_fournisseur_id));
-    if (!(await confirmer(clot ? TITRE_CLORE : TITRE_ACCEPTER_PRIX, clot ? `${confirmationAccepter(alarme)} ${PHRASE_CLOTURE}` : confirmationAccepter(alarme), { libelleOk: clot ? TITRE_CLORE : 'Accepter le nouveau prix' }))) return;
+    if (!(await confirmer(clot ? TITRE_CLORE : TITRE_ACCEPTER_PRIX, clot ? `${confirmationAccepter(alarme)} ${PHRASE_CLOTURE}` : confirmationAccepter(alarme), { libelleOk: clot ? TITRE_CLORE : 'Accepter la hausse du prix' }))) return;
     if (!vivant) return;
     poserOccupe(true); erreurPrix = ''; rendre();
     try { await donnees().accepterPrix(corpsLigne(alarme)); } catch (e) {

@@ -444,8 +444,10 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.match(d, /Lecture seule\./);
     assert.equal((d.match(/Exemple :/g) ?? []).length, 1, 'un seul exemple');
     assert.match(d, /decidePar : e-mail de la personne qui a décidé/);
-    assert.deepEqual([...TRIS_FACTURES_OUTIL], CRITERES_TRI.map((c) => c.id).filter((c) => c !== 'controles'));
-    for (const c of CRITERES_TRI) if (c.id !== 'controles') assert.equal(SENS_NATUREL_FACTURES[c.id], c.sens, c.id);
+    // 20/12/2026 : les trois tris d'avancement (BL, Chantiers, Catégories) sont calculés par l'écran, comme « Contrôles » : le MCP ne les propose pas.
+    const CALCULES_ECRAN = ['controles', 'avbl', 'avchantiers', 'avcategories'];
+    assert.deepEqual([...TRIS_FACTURES_OUTIL], CRITERES_TRI.map((c) => c.id).filter((c) => !CALCULES_ECRAN.includes(c)));
+    for (const c of CRITERES_TRI) if (!CALCULES_ECRAN.includes(c.id)) assert.equal(SENS_NATUREL_FACTURES[c.id], c.sens, c.id);
     assert.deepEqual([...STATUTS_FACTURES_OUTIL], STATUTS.map((s) => s.id));
     assert.ok(!TRIS_FACTURES_OUTIL.includes('controles') && !/anomalie|controles/.test(d), 'le MCP ne calcule rien : ni anomalie ni contrôles');
   });

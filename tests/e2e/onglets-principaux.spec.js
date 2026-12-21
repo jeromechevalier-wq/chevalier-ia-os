@@ -108,7 +108,8 @@ test('OP4 depuis la facture, un clic sur « Factures » ramène à la liste (rec
   await page.getByLabel('Rechercher une facture').fill('FA');
   await ouvrirLigne(page, 'a1');
   await principal(page, 'Factures').click();
-  await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste/a-examiner'); // la dernière liste vue
+  // la dernière liste vue ; la recherche tapée peut déjà figurer dans l'adresse (?tri=…&q=FA) selon le moment où la liste l'a écrite : même liste, même recherche retrouvée
+  await expect.poll(() => hash(page)).toMatch(/^#\/achatsfactures\/liste\/a-examiner(\?.*)?$/);
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA');
   await expect(principal(page, 'Factures')).toHaveAttribute('aria-selected', 'true');
   await expect(onglets(page)).toHaveCount(1);

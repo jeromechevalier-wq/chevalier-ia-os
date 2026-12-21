@@ -73,7 +73,7 @@ test('PH2 lettres avec légende, ▸ déplie les articles fournisseurs ; à 900 
   await capture(page, 'PH2-depliee-900');
 });
 
-test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des achats, « Accepter le nouveau prix », « À négocier », la négociation n’est plus sur la fiche (SIMPLIF-FICHE lot 2)', async ({ page }) => {
+test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des achats, « À négocier », « Accepter la hausse du prix », la négociation n’est plus sur la fiche (SIMPLIF-FICHE lot 2)', async ({ page }) => {
   await demarrer(page, { modes: { tables: tables() } });
   await page.locator(ROND).locator('td').nth(1).click();
   await expect.poll(() => hash(page)).toBe('#/achatsarticles/article/ref-rond');
@@ -87,6 +87,19 @@ test('PH3 un clic ouvre l’article en onglet : courbe en euros, détail des ach
   await expect(zone.locator('[data-role="voir-negociation"]')).toHaveCount(0); // pas encore « À négocier » : pas de lien
   await zone.scrollIntoViewIfNeeded();
   await capture(page, 'PH3-fiche-decision-1280');
+  // 39-1 (20/12/2026) : « À négocier » toujours à gauche, puis « Accepter la hausse du prix » (prix en hausse)
+  await expect(zone.locator('[data-action="decider-hausse"]')).toHaveText(['À négocier', 'Accepter la hausse du prix']);
+  // 39-5 : plus aucune étiquette dans le cadre (ni « Rapprochement validé », ni « Peu de données », ni « Agences différentes »)
+  const cadre = fiche(page).locator('[data-role="decision-prix"]');
+  await expect(cadre.locator('.ta-badges, .ta-badge')).toHaveCount(0);
+  for (const mot of ['Rapprochement validé', 'Peu de données', 'Agences différentes']) await expect(cadre).not.toContainText(mot);
+  // 39-3 : plus de phrase grise
+  await expect(cadre.locator('[data-role="hausse-avertissement"], [data-role="carte-raison"]')).toHaveCount(0);
+  for (const phrase of ['classé en hausse', 'n’est possible que sur un prix en hausse']) await expect(cadre).not.toContainText(phrase);
+  // 41-2 (20/12/2026) : ouverte depuis « Prix en hausse », la fiche d'un article allume « Articles » au menu, plus « Prix en hausse »
+  await expect(page.locator('.menu a.menu-entree[data-chemin="achatsarticles/liste"]')).toHaveAttribute('aria-current', 'page');
+  await expect(entree(page)).not.toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
   await fiche(page).locator('[data-role="bloc-achats"]').scrollIntoViewIfNeeded();
   await capture(page, 'PH3-fiche-achats-1280');
 });
@@ -148,7 +161,7 @@ test('PH8 relecture de la négociation en panne : message et « Réessayer », q
   await expect(zone.locator('[data-role="voir-negociation"]')).toBeVisible();
 });
 
-test('PH9 un article en rapprochement automatique a sa zone de décision (avec la note), ses achats, et la même lettre que dans la liste', async ({ page }) => {
+test('PH9 (39-1) un article en rapprochement automatique a sa zone de décision (sans étiquette, décision du 20/12/2026), ses achats, et la même lettre que dans la liste', async ({ page }) => {
   const x = ARTICLE_UNE_DATE();
   const auto = { origine_rapprochement: 'automatique' };
   const jeu = jeuTableauAchats(jour);
@@ -157,7 +170,8 @@ test('PH9 un article en rapprochement automatique a sa zone de décision (avec l
   const legende = await page.locator(ROND).locator('[data-role="legende"]').innerText();
   await page.locator(ROND).locator('td').nth(1).click();
   const zone = fiche(page).locator('[data-role="decision-prix"] section[data-article="art-rond-x"]');
-  await expect(zone).toContainText('Rapprochement automatique');
+  await expect(zone).toBeVisible();
+  await expect(zone.locator('.ta-badges, .ta-badge')).toHaveCount(0); // 20/12/2026 : plus aucune étiquette dans le cadre de décision (« Rapprochement automatique » comprise)
   await expect(zone.locator('[data-role="hausse"]')).toBeVisible();
   await expect(fiche(page).locator('table[data-role="achats-article-interne"] tbody tr[data-ligne="li-x-001"]')).toBeVisible();
   const lettre = (await zone.locator('h4 > :first-child').innerText()).trim();

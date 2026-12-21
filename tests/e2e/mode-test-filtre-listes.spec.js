@@ -308,8 +308,9 @@ test('A64-14 étiquette [TEST] orange partout : même fond et même bordure que 
   ]) {
     await aller();
     await expect(page.locator('main [data-badge="test"]').first()).toBeVisible();
+    // Le badge peut être redessiné juste après son apparition (la liste se rafraîchit) : on attend qu'il soit là, puis on compare.
+    await expect.poll(async () => (await couleursBadgeEtBandeau(page)).badge, { message: nom }).not.toBeNull();
     const c = await couleursBadgeEtBandeau(page);
-    expect(c.badge, nom).not.toBeNull();
     expect(c.badge, nom).toEqual(c.bandeau);
     await capturer(page, info, `A64-14-orange-${nom}`);
   }
