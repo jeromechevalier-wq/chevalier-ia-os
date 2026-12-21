@@ -10,6 +10,44 @@ export class ErreurXml extends Error {
   constructor(code, message) { super(message); this.name = 'ErreurXml'; this.code = code; }
 }
 
+const UTF8_STRICT = new TextDecoder('utf-8', { fatal: true });
+const WINDOWS_1252 = new TextDecoder('windows-1252');
+
+/** Longueur de la suite UTF-8 VALIDE qui commence à l'octet i (1 à 4), ou 0 si l'octet n'ouvre pas une suite valide (mêmes bornes que le décodeur UTF-8 du standard). */
+function longueurUtf8(o, i) {
+  const b = o[i];
+  if (b < 0x80) return 1;
+  let n;
+  let min = 0x80;
+  let max = 0xbf;
+  if (b >= 0xc2 && b <= 0xdf) n = 2;
+  else if (b >= 0xe0 && b <= 0xef) { n = 3; if (b === 0xe0) min = 0xa0; if (b === 0xed) max = 0x9f; }
+  else if (b >= 0xf0 && b <= 0xf4) { n = 4; if (b === 0xf0) min = 0x90; if (b === 0xf4) max = 0x8f; }
+  else return 0;
+  if (i + n > o.length || o[i + 1] < min || o[i + 1] > max) return 0;
+  for (let k = 2; k < n; k += 1) if (o[i + k] < 0x80 || o[i + k] > 0xbf) return 0;
+  return n;
+}
+
+/**
+ * Octets qui ne sont pas de l'UTF-8 valide, sans déclaration Latin-1 : les suites UTF-8 valides sont lues en UTF-8, chaque octet isolé en Windows-1252
+ * (« é » écrit sur un seul octet devient « é », et non plus « � »). Un fichier entièrement en Latin-1 qui se déclare UTF-8 (ou ne déclare rien) est donc lu juste,
+ * et un fichier UTF-8 abîmé par quelques octets Latin-1 garde ses vrais caractères UTF-8.
+ */
+function decoderMixte(o) {
+  let sortie = '';
+  let debut = 0;
+  let i = 0;
+  while (i < o.length) {
+    const n = longueurUtf8(o, i);
+    if (n) { i += n; continue; }
+    sortie += UTF8_STRICT.decode(o.subarray(debut, i)) + WINDOWS_1252.decode(o.subarray(i, i + 1));
+    i += 1;
+    debut = i;
+  }
+  return sortie + UTF8_STRICT.decode(o.subarray(debut));
+}
+
 /** Texte du XML (UTF-8, ou UTF-16 si signalé par sa marque d'ordre des octets). */
 export function decoderXml(contenu) {
   if (typeof contenu === 'string') return contenu;
@@ -17,12 +55,13 @@ export function decoderXml(contenu) {
   if (o[0] === 0xff && o[1] === 0xfe) return new TextDecoder('utf-16le').decode(o.subarray(2));
   if (o[0] === 0xfe && o[1] === 0xff) return new TextDecoder('utf-16be').decode(o.subarray(2));
   const brut = o[0] === 0xef && o[1] === 0xbb && o[2] === 0xbf ? o.subarray(3) : o;
-  try { return new TextDecoder('utf-8', { fatal: true }).decode(brut); } catch { /* pas de l'UTF-8 valide : voir ci-dessous */ }
-  // Octets qui ne sont pas de l'UTF-8 valide (« é » écrit sur un octet) : seulement si l'en-tête du XML déclare un codage Latin-1 / Windows-1252, ils sont lus ainsi (sinon chaque accent devenait « � »).
-  // Tout autre cas reste lu comme avant (UTF-8 tolérant).
+  try { return UTF8_STRICT.decode(brut); } catch { /* pas de l'UTF-8 valide : voir ci-dessous */ }
+  // Octets qui ne sont pas de l'UTF-8 valide (« é » écrit sur un octet) : si l'en-tête du XML déclare un codage Latin-1 / Windows-1252, tout le fichier est lu ainsi.
   const declare = /^\s*<\?xml[^>]*\bencoding\s*=\s*["']([^"']+)["']/i.exec(Buffer.from(brut.subarray(0, 200)).toString('latin1'))?.[1]?.toLowerCase() ?? '';
-  if (/^(iso-?8859-?1|latin-?1|windows-?1252|cp1252|iso-?8859-?15)$/.test(declare)) return new TextDecoder('windows-1252').decode(brut);
-  return new TextDecoder('utf-8').decode(brut);
+  if (/^(iso-?8859-?1|latin-?1|windows-?1252|cp1252|iso-?8859-?15)$/.test(declare)) return WINDOWS_1252.decode(brut);
+  // Ligne 71 (21/12/2026) : sinon (déclaré UTF-8, rien de déclaré, autre déclaration), l'ancien décodage UTF-8 tolérant changeait chaque accent en « � » (perdu pour de bon).
+  // Les octets invalides sont maintenant lus en Windows-1252, un par un ; le reste du fichier reste lu en UTF-8.
+  return decoderMixte(brut);
 }
 
 const ENTITES = Object.freeze({ amp: '&', lt: '<', gt: '>', quot: '"', apos: '\'' });
