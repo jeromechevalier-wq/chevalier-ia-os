@@ -11,7 +11,7 @@ import { favorisDeReponse } from './favoris.js';
 import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
-import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
+import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';

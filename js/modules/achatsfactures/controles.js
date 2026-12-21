@@ -10,6 +10,12 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // ---------- Outils ----------
 
 /** Minuscules, sans accents, sans ponctuation. */
+/**
+ * 138 (statut des contrôles, A1a, 21/12/2026) : la version des règles de contrôle. Le statut rangé dans la base garde la version qui l'a calculé ; un statut d'une autre version est
+ * « périmé » et se recalcule (statut-controles.js). À AUGMENTER de 1 à chaque changement d'une règle de ce fichier ou de pastilles.js qui peut changer une pastille.
+ */
+export const VERSION_REGLE = 1;
+
 export const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
 /** Clé de Luhn (utilisée par les SIRET). */

@@ -11,6 +11,8 @@ export const MAXIMUM_FACTURES = 10000;
 
 const GRISE_ILLISIBLE = Object.freeze({ niveau: 'neutre', rouge: false, texte: 'Contrôles non faits : à regarder à la main' });
 export const PASTILLE_INCONNUE = GRISE_ILLISIBLE;
+/** La pastille grise d'une liste dont les lignes n'ont pas pu être comptées (voir calculerPastilles). */
+const TEXTE_LIGNES_NON_VERIFIEES = 'Lignes non vérifiées dans la liste : ouvre la facture';
 
 /** Niveau et phrase d'après les contrôles de l'Examiner. `danger` = au moins un point affiché (`alertesAffichees`) ; `ok` = aucun point ET les six contrôles (sept avec « même contenu », quand l'écran l'a calculé) tous verts ; sinon `neutre`.
  *  12/12/2026 : un seul contrôle IBAN (au lieu de trois) ; « tous verts » = 6 contrôles. Le simple avertissement « IBAN différent » (`sansMotif`) n'est pas un point d'attention :
@@ -125,7 +127,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
         // Lignes illisibles : on ne passe pas `null` (cela compterait comme une alerte partout) ; on retire ce contrôle et on juge les 5 autres.
         const cinq = controlerFacture(f, memes, [], identite, options).filter((c) => c.id !== 'lignes');
         const p = niveauPastille(cinq, f);
-        resultat[f.id] = p.niveau === 'danger' ? p : { niveau: 'neutre', rouge: false, texte: 'Lignes non vérifiées dans la liste : ouvre la facture' };
+        resultat[f.id] = p.niveau === 'danger' ? p : { niveau: 'neutre', rouge: false, texte: TEXTE_LIGNES_NON_VERIFIEES };
         continue;
       }
       resultat[f.id] = niveauPastille(controlerFacture(f, memes, lignesFactices(nombreLignes[f.id] ?? 0), identite, options), f);
@@ -134,4 +136,32 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
     }
   }
   return resultat;
+}
+
+/**
+ * 138 (statut des contrôles, A1a) : l'état rangé dans la base pour une pastille, et ses nombres. Aucune règle de plus : on lit seulement la pastille déjà calculée.
+ *  - danger rouge → « anomalie » ; danger non rouge → « a_verifier » (nombres : points rouges, autres points) ;
+ *  - pastille grise « contrôles non faits » (calcul en échec, analyses illisibles) ou « lignes non vérifiées » → « non_controle » (regardé AVANT « aucun » : jamais un faux « rien à signaler ») ;
+ *  - tout le reste (vert, neutre, déjà décidée, pas une facture) → « aucun ».
+ */
+export function etatDePastille(p) {
+  if (p?.niveau === 'danger') {
+    const points = Array.isArray(p.points) ? p.points : [];
+    const nbAnomalies = points.filter((x) => x.rouge === true).length;
+    return { etat: p.rouge === true ? 'anomalie' : 'a_verifier', nb_anomalies: nbAnomalies, nb_a_verifier: points.length - nbAnomalies };
+  }
+  if (!p || typeof p !== 'object' || p.texte === GRISE_ILLISIBLE.texte || p.texte === TEXTE_LIGNES_NON_VERIFIEES) return { etat: 'non_controle', nb_anomalies: 0, nb_a_verifier: 0 };
+  return { etat: 'aucun', nb_anomalies: 0, nb_a_verifier: 0 };
+}
+
+/**
+ * 138 : la clé du groupe de fournisseur d'une facture dans la file des re-contrôles : « s:<SIREN> » (même SIREN), sinon « n:<nom> » (même nom, majuscules mises à part : cleNomFournisseur),
+ * sinon « f:<identifiant> » (la facture seule). Le MÊME regroupement que les voisines des contrôles (voisinesDe) : une écriture sur une facture re-contrôle tout son groupe.
+ */
+export function cleFournisseurControles(f) {
+  let siren = f?.fournisseur_siren ?? null;
+  if (!siren) { try { siren = sirenDe(f?.extraction) ?? null; } catch { siren = null; } }
+  if (siren) return `s:${siren}`;
+  const nom = cleNomFournisseur(f?.fournisseur);
+  return nom ? `n:${nom}` : `f:${f?.id}`;
 }

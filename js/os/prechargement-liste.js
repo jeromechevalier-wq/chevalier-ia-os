@@ -135,6 +135,7 @@ export const PRECHARGEMENT = {
     'js/os/zip.js',
   ] },
   achatsfactures: { modules: [
+    'js/modules/achatscommun/essai.js',
     'js/modules/achatscommun/recherche-achats.js',
     'js/modules/achatsfactures/index.js',
   ], ecrans: [
@@ -308,6 +309,7 @@ export const PRECHARGEMENT = {
     'js/modules/achatscommun/dates.js',
     'js/modules/achatscommun/donnee-manquante.js',
     'js/modules/achatscommun/ecarts.js',
+    'js/modules/achatscommun/essai.js',
     'js/modules/achatscommun/etat-articles.js',
     'js/modules/achatscommun/etat.js',
     'js/modules/achatscommun/factures-fournisseur-bloc.js',

@@ -41,6 +41,7 @@ import { creerServiceAchatsBase, ligneDeJournalAchatsBase } from './base/achats-
 import { creerServiceRechercheAchats, avecRecherche, rechercheDeLAssistant } from './base/recherche-achats.js';
 import { creerServiceCompteursMenu } from './base/compteurs-menu.js';
 import { creerServicePageFacture } from './base/page-facture.js';
+import { creerServiceControlesFactures } from './base/controles-factures.js';
 import { creerServiceHistoriqueAchats } from './base/historique-achats.js';
 import { creerServiceRattrapageReperesFactures } from './base/factures-reperes-rattrapage.js';
 import { creerServiceRepereLot } from './base/factures-reperes-lot.js';
@@ -325,6 +326,16 @@ const serviceCompteursPorte = creerServiceCompteursMenu({
 // La page d'une facture en UN appel (PERF1 · P5, 16/12/2026) : l'action de LECTURE `page_facture`, écran seulement (service d'écran à préfixe), qui joue le plan de lectures de la
 // page (functions/partage/modules/achatsfactures/lectures-page.js, copié par scripts/preparer-fonctions.js) dans UNE transaction en lecture seule. Réservé à la maison qui a la base
 // (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes et de la porte de test (l'écran revient alors tout seul aux lectures d'avant).
+// 138 (statut des contrôles des factures, A1a, 21/12/2026) : le remplissage du statut, action d'écran `controles_remplir` (titulaire seul, voie de l'écran), qui calcule les pastilles avec
+// les fichiers de l'écran (functions/partage/modules/achatsfactures/statut-controles.js, copié par scripts/preparer-fonctions.js) et les range (factures_controles). Réservé à la maison qui a
+// la base (RESERVEES_JEROME, .github/A-FAIRE.md) ; absent des autres plateformes et de la porte de test.
+const serviceControlesFacturesPorte = creerServiceControlesFactures({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireIdentite: () => lireIdentiteAchats(donnees),
+  comptesTitulaires: comptesJeromeSeul,
+  journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'controles_factures', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs, essai: e?.essai, factures: e?.factures, creees: e?.creees, changees: e?.changees, demandes_closes: e?.demandes_closes })}\n`),
+});
 const servicePageFacturePorte = creerServicePageFacture({
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
@@ -548,7 +559,7 @@ export const basePorte = onRequest(
     serviceAchats: serviceAchatsPorte,
     serviceCourrier: serviceCourrierPorte,
     serviceLecture: serviceLecturePorte,
-    servicesEcran: [serviceHistoriqueAchatsPorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
+    servicesEcran: [serviceControlesFacturesPorte, serviceHistoriqueAchatsPorte, serviceRattrapageReperesFacturesPorte, serviceRepereLotPorte, serviceTresoreriePorte, servicePrevisionnelPorte, serviceEcartsPorte, serviceErreursPorte, serviceReglesCasesPorte, serviceReglesBlocPorte, serviceCompteursPorte, servicePageFacturePorte, serviceAliasPorte],
     servicesRobot: [serviceCopieTresorerie],   // PR 8 : le robot de copie de la Trésorerie, voie `robot_copie` seule
     lireCleCopie: creerLecteurCleCopie({ lireSecret: lecteurSecretsPorte }),
     // « + Facture » (07/12/2026) : base/ajout-facture.js ; écran seulement. Réservé à la maison qui a la base, comme basePorte.

@@ -1,0 +1,29 @@
+-- 138-revenir : RETOUR ARRIÈRE de la migration 138 (statut des contrôles des factures). À jouer par le compte d'administration (rôle « migration »),
+-- dans une transaction, sur la base d'un espace, SEULEMENT si les déclencheurs de 138 gênent l'écriture des factures.
+-- Ce qu'il fait : (1) retire les déclencheurs « zy_controles_* » des tables sources (l'écriture des factures redevient exactement celle d'avant 138) ;
+-- (2) retire à la porte et aux robots tous les droits sur les tables, vues et fonctions de 138 (le serveur lit alors « pas installé » et l'écran garde son calcul).
+-- Ce qu'il ne fait PAS : il ne supprime AUCUNE ligne ni AUCUNE table (le statut, la file et le réglage restent, intacts, pour l'analyse).
+-- Rejouer la migration 138 remet tout en place (déclencheurs et droits), sans rien perdre.
+-- Rejouable : chaque étape vérifie l'existence de ce qu'elle retire.
+do $$
+declare t text; f record;
+begin
+  foreach t in array array['factures_identite', 'factures_scans', 'factures_decisions', 'factures_corrections', 'lignes_facture_lues', 'lignes_facture_corrigees', 'ibans_reconnus',
+                           'factures_a_la_main', 'factures_meme_confirmes', 'fournisseurs'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('drop trigger if exists zy_controles_ajout on public.%I', t);
+      execute format('drop trigger if exists zy_controles_modification on public.%I', t);
+    end if;
+  end loop;
+  foreach t in array array['factures_controles', 'factures_controles_a_refaire', 'factures_controles_reglage', 'factures_controles_etat', 'v_factures_controles_source'] loop
+    if to_regclass('public.' || t) is not null then
+      execute format('revoke all on public.%I from porte, robot_reflets, robot_lecture, robot_courrier, indicateurs', t);
+    end if;
+  end loop;
+  for f in select p.oid::regprocedure as sig from pg_proc p
+            where p.pronamespace = 'public'::regnamespace and p.proname in ('factures_controles_ecrire', 'factures_controles_file_prendre', 'factures_controles_file_clore',
+              'factures_controles_demander', 'factures_controles_noter_empreinte', 'regler_controles_factures_source', 'factures_controles_voie_permise') loop
+    execute format('revoke all on function %s from public, porte, robot_reflets, robot_lecture, robot_courrier, indicateurs', f.sig);
+  end loop;
+  raise notice '138-revenir : déclencheurs retirés, droits retirés ; aucune ligne supprimée';
+end $$;
