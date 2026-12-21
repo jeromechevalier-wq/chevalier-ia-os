@@ -7,7 +7,8 @@
 --   LA6   une seule lecture automatique par BL et par essai, un seul « commencé » par BL et par essai (la base refuse le second) ;
 --   LA8   l'existant n'est JAMAIS lu d'office : reprise par lots, essai à blanc (rien d'écrit, nombre et coût estimé), puis le lot ; achats_bl_recus jamais modifiée ;
 --   LA12  cloisonnement : un autre espace ne voit ni ne remplit rien ;
---   139.R le retour arrière (scripts/139-revenir.sql) puis la réinstallation (deux fois).
+--   139.R le retour arrière (scripts/139-revenir.sql) puis la réinstallation (deux fois) ; le second rejeu n'avance pas la date d'installation ;
+--   LA10  les requêtes du service (lecture-bl.js) jouées mot pour mot sous leur rôle : liste « à lire », verrous, essais, compte du jour, clés, coût, lecture.
 \ir aides.inc
 
 create temp table fix_139 (cle text primary key, id uuid);
@@ -270,12 +271,77 @@ do $$ begin
 end $$;
 select pg_temp.entrer(null, 'migration');
 \ir ../migrations/139_bl_lectures.sql
+select public.bl_lecture_depuis()::text as depuis_139 \gset
 \ir ../migrations/139_bl_lectures.sql
 \ir aides.inc
+select pg_temp.egal(public.bl_lecture_depuis()::text, :'depuis_139', '139.R : un rejeu n''avance PAS la date d''installation (sinon des BL déjà là passeraient en lecture payante)');
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 do $$ begin
   perform pg_temp.egal((select count(*)::int from public.achats_bl_lectures), 0, '139.R : réinstallée vide');
   perform pg_temp.egal((select count(*)::int from public.registre_tables where espace_id = 'espace-a' and nom_table = 'achats_bl_lectures' and archive_le is null), 1, '139.R : registre réactivé');
   perform pg_temp.egal((select count(*)::int from public.mode_emploi_objets where espace_id = 'espace-a' and objet = 'achats_bl_reprises' and archive_le is null), 1, '139.R : mode d''emploi réactivé');
-  perform pg_temp.egal(public.bl_lecture_depuis() <= clock_timestamp(), true, '139.R : nouvelle date d''installation');
+end $$;
+
+-- LA10 (base) : les requêtes du service (functions/src/base/lecture-bl.js), jouées MOT POUR MOT sous leur rôle et leur voie (tests/bl-lecture.test.js vérifie que les textes sont identiques).
+-- La date d'installation vient d'être reposée par la réinstallation : a1 à a5 sont « d'avant » ; n1, n2, n3 sont rangés après ; a4 est demandé en reprise.
+select pg_temp.bl_139('espace-a', 'n1');
+select pg_temp.bl_139('espace-a', 'n2');
+select pg_temp.bl_139('espace-a', 'n3');
+select pg_temp.entrer('espace-a', 'migration');
+select set_config('app.bl_reprise_par_fonction', 'oui', false);
+insert into public.achats_bl_reprises (bl_recu_id, lot) select id, gen_random_uuid() from fix_139 where cle = 'a4';
+select set_config('app.bl_reprise_par_fonction', '', false);
+-- La lecture automatique (robot_lecture, voie robot:lecture) : réserver, compter le jour, ranger le coût et la lecture.
+select pg_temp.entrer('espace-a', 'robot:lecture');
+select set_config('app.par_ou', 'robot:lecture', false);
+set role robot_lecture;
+do $$
+declare v_n2 uuid := (select id from fix_139 where cle = 'n2'); v_n3 uuid := (select id from fix_139 where cle = 'n3'); v_n1 uuid := (select id from fix_139 where cle = 'n1');
+  v_b boolean; v_n int; v_e int; v_g text; v_r int; v_txt text; v_cles text;
+begin
+  execute $q$select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as pris$q$ using 'lecture_bl:espace-a:' || v_n3 into v_b;
+  perform pg_temp.egal(v_b, true, 'LA6 (base) : le verrou du BL est pris');
+  execute $q$select pg_advisory_xact_lock(hashtextextended($1, 0))$q$ using 'lecture_bl_jour:espace-a';
+  execute $q$select exists (select 1 from public.achats_bl_lectures l where l.bl_recu_id = $1) as fini$q$ using v_n3 into v_b;
+  perform pg_temp.egal(v_b, false, 'LA4 (base) : n3 pas encore lu');
+  execute $q$insert into public.achats_bl_lectures_commencees (bl_recu_id, essai, geste) values ($1, $2, $3)$q$ using v_n3, 1, 'commencee';
+  execute $q$insert into public.achats_bl_lectures_commencees (bl_recu_id, essai, geste) values ($1, $2, $3)$q$ using v_n2, 1, 'commencee';
+  execute $q$with debut as (select date_trunc('day', clock_timestamp() at time zone 'Europe/Paris') at time zone 'Europe/Paris' as t) select count(distinct w.bl_recu_id)::int as n, coalesce(bool_or(w.bl_recu_id = $1), false) as deja from public.achats_bl_lectures_commencees w, debut where w.le >= debut.t and w.geste in ('commencee', 'reprise')$q$ using v_n2 into v_n, v_b;
+  perform pg_temp.egal(v_n || ':' || v_b, '2:true', 'LA7 (base) : deux BL commencés aujourd''hui, n2 déjà compté');
+  execute $q$with debut as (select date_trunc('day', clock_timestamp() at time zone 'Europe/Paris') at time zone 'Europe/Paris' as t) select count(distinct w.bl_recu_id)::int as n, coalesce(bool_or(w.bl_recu_id = $1), false) as deja from public.achats_bl_lectures_commencees w, debut where w.le >= debut.t and w.geste in ('commencee', 'reprise')$q$ using v_n1 into v_n, v_b;
+  perform pg_temp.egal(v_n || ':' || v_b, '2:false', 'LA7 (base) : n1 pas encore compté');
+  execute $q$select d.essai, d.geste, (clock_timestamp() - d.le) < case when d.geste = 'rendue' then make_interval(mins => 8) else make_interval(mins => (array[8,60,360])[d.essai]) end as attend, (select count(*)::int from public.achats_bl_lectures_commencees r where r.bl_recu_id = $1 and r.essai = d.essai and r.geste = 'rendue') as rendus from (select w.essai, w.geste, w.le from public.achats_bl_lectures_commencees w where w.bl_recu_id = $1 order by w.ordre desc limit 1) d$q$ using v_n2 into v_e, v_g, v_b, v_r;
+  perform pg_temp.egal(v_e || ':' || v_g || ':' || v_b || ':' || v_r, '1:commencee:true:0', 'LA6 (base) : dernier essai de n2, en attente');
+  execute $q$select d.essai, d.geste, (clock_timestamp() - d.le) < case when d.geste = 'rendue' then make_interval(mins => 8) else make_interval(mins => (array[8,60,360])[d.essai]) end as attend, (select count(*)::int from public.achats_bl_lectures_commencees r where r.bl_recu_id = $1 and r.essai = d.essai and r.geste = 'rendue') as rendus from (select w.essai, w.geste, w.le from public.achats_bl_lectures_commencees w where w.bl_recu_id = $1 order by w.ordre desc limit 1) d$q$ using v_n1 into v_e, v_g, v_b, v_r;
+  perform pg_temp.egal(v_e is null, true, 'LA6 (base) : n1 sans essai');
+  v_cles := '';
+  for v_txt, v_g in execute $q$select u.x as numero, public.cle_bl(u.x) as cle from unnest($1::text[]) with ordinality u(x, i) order by u.i$q$ using array['7', 'BL 4521', 'N° 004521'] loop
+    v_cles := v_cles || v_txt || '=' || coalesce(v_g, '∅') || '|';
+  end loop;
+  perform pg_temp.egal(v_cles, '7=∅|BL 4521=4521|N° 004521=4521|', 'LA5 (base) : une clé par numéro, dans l''ordre rendu (« 7 » n''en a pas)');
+  execute $q$insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref, lecture_ref) values (null, null, null, 'lecture-bl', 'lecture', 'planifie', 1, $1, $2, $3, $4, $5, $6, $7, 'openrouter', $8, $9)$q$ using 'exemple/modele', 1000, 50, 'espacea - achats', 0.0018::numeric, 0.9::numeric, '2026-12-03'::date, 'gen-139', v_n3 || '/1';
+  execute $q$insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, fournisseur, siren, date_bon, etat, raison, essai, modele, lecture_ref) values ($1, 'ia', 'lecture', $2, $3, $4, $5::date, $6, $7, $8, $9, $10)$q$ using v_n3, 'BL 4521', 'Négoce Exemple', '123456782', '2026-12-01', 'lu', null::text, 1, 'exemple/modele', v_n3 || '/1';
+  execute $q$select exists (select 1 from public.achats_bl_lectures l where l.bl_recu_id = $1) as fini$q$ using v_n3 into v_b;
+  perform pg_temp.egal(v_b, true, 'LA4 (base) : n3 lu');
+  perform pg_temp.egal((select cle from public.achats_bl_lectures where bl_recu_id = v_n3), '4521', 'LA4 (base) : clé calculée');
+end $$;
+reset role;
+select set_config('app.par_ou', '', false);
+-- La liste « à lire » (porte, voie robot:routine, lecture seule).
+select pg_temp.entrer('espace-a', 'routine');
+select set_config('app.par_ou', 'robot:routine', false);
+set role porte;
+do $$
+declare v_ids text := ''; r record;
+begin
+  for r in execute $q$select b.id, b.fichier_path, b.type_mime from public.achats_bl_recus b where (b.cree_le >= public.bl_lecture_depuis() or exists (select 1 from public.achats_bl_reprises r where r.bl_recu_id = b.id)) and not exists (select 1 from public.achats_bl_lectures l where l.bl_recu_id = b.id) and not exists (select 1 from (select w.essai, w.geste, w.le from public.achats_bl_lectures_commencees w where w.bl_recu_id = b.id order by w.ordre desc limit 1) d where (clock_timestamp() - d.le) < case when d.geste = 'rendue' then make_interval(mins => 8) else make_interval(mins => (array[8,60,360])[d.essai]) end) order by b.recu_le, b.id limit $1$q$ using 30 loop
+    v_ids := v_ids || (select cle from fix_139 where id = r.id) || ',';
+  end loop;
+  perform pg_temp.egal(v_ids, 'a4,n1,', 'LA10 (base) : à lire = demandés en reprise (a4) + rangés après l''installation (n1), du plus ancien au plus récent ; ni les BL d''avant, ni un essai récent (n2), ni un BL lu (n3)');
+end $$;
+reset role;
+select set_config('app.par_ou', '', false);
+select pg_temp.entrer('espace-a', 'migration');
+do $$ begin
+  perform pg_temp.egal((select count(*)::int from public.couts_ia where workflow = 'lecture-bl' and source_ref = 'gen-139' and lecture_ref = (select id from fix_139 where cle = 'n3') || '/1'), 1, 'LA4 (base) : le coût est rangé et relié à sa lecture');
 end $$;

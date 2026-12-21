@@ -13,7 +13,9 @@
 //   3. l'appel à l'IA, HORS de toute transaction (aucune connexion tenue pendant l'IA) ;
 //   4. transaction courte : la ligne `couts_ia` de l'appel (workflow `lecture-bl`, lien `lecture_ref` = '<BL>/<essai>'), puis transaction courte : la lecture (lu ou illisible).
 // 3 essais au plus, espacés de 8 minutes puis 1 heure ; 6 heures après un 3e essai sans résultat, une lecture « erreur » (`lecture_en_erreur`) ferme l'affaire sans nouvel appel.
-// « Trop de demandes » (429) ou refus de la clé / du crédit : l'essai est RENDU (ligne « rendue » : il ne compte pas), le passage s'arrête ; 5 rendus au plus par essai.
+// Une réponse cassée ou coupée, une panne passagère, un fichier introuvable : l'essai compte, rien n'est écrit (le BL sera relu à l'essai suivant).
+// « Trop de demandes » (429) ou refus de la clé / du crédit (401, 402, 403) : l'essai est RENDU (ligne « rendue » : il ne compte pas), le passage s'arrête, SANS plafond
+// (une panne de clé ne ferme jamais un BL) ; 400 et 404 : 5 rendus au plus par essai, ensuite l'essai compte.
 // LIMITE DU JOUR : au plus LECTURES_BL_PAR_JOUR BL lus par l'IA par jour (heure de Paris) et par espace, comptés dans la base sous un verrou d'espace ; atteinte : rien n'est réservé,
 // les BL attendent le lendemain, une ligne de journal par jour le dit.
 // Garde-fou « client » : le nom ou le SIREN de l'espace (le client livré, imprimé sur le BL) n'est JAMAIS rangé comme fournisseur.
@@ -37,7 +39,7 @@ export const BL_PAR_PASSAGE = 30;
 export const BL_EN_PARALLELE = 5;
 /** Plafond de pages d'un BL (décision prise seul, 21/12/2026) : un bon fait une ou deux pages ; au-delà, rien n'est envoyé (`document_trop_long`). */
 export const PAGES_MAX_BL = 5;
-/** Limite du jour propre aux BL (D5 du brief) : 200 BL lus par l'IA par jour et par espace. */
+/** Limite du jour propre aux BL (D5 du brief) : 200 BL lus par l'IA par jour et par espace. Le plafond compte des BL, pas des appels : au pire 3 appels par BL (essais à 8 minutes puis 1 heure). */
 export const LECTURES_BL_PAR_JOUR = 200;
 export const ESSAIS_MAX_BL = 3;
 /** Attente après l'essai 1, 2 puis 3 (minutes) ; un essai rendu (429) se reprend au bout de 8 minutes. */
@@ -60,33 +62,37 @@ export const CONSIGNE_BL = [
 
 const ROUTINE = Object.freeze({ voie: 'routine', utilisateur: UTILISATEUR_ROUTINE });
 const ROBOT = Object.freeze({ voie: 'robot_lecture', utilisateur: UTILISATEUR_ROBOT_LECTURE });
-/** Erreurs de Postgres qui veulent dire « 139 n'est pas installée » : table, fonction ou rôle absent, droit absent. */
-const CODES_PAS_INSTALLE = new Set(['42P01', '42883', '42704', '22023', '42501', '3F000']);
+/** Erreurs de Postgres qui veulent dire « 139 n'est pas installée » : table, fonction ou rôle absent. Un DROIT manquant (42501) n'en fait pas partie : c'est une panne, elle remonte (relecture de la PR 1288). */
+const CODES_PAS_INSTALLE = new Set(['42P01', '42883', '42704', '22023', '3F000']);
+/** Refus de la clé ou du crédit (401, 402, 403) et « trop de demandes » (429) : rien n'est payé, l'essai est rendu SANS plafond (le passage s'arrête déjà).
+ *  400 et 404 peuvent venir du document lui-même : rendus 5 fois au plus, ensuite l'essai compte. */
+const STATUTS_RENDUS_SANS_PLAFOND = Object.freeze([401, 402, 403, 429]);
 const enAttente = (l) => `(clock_timestamp() - ${l}.le) < case when ${l}.geste = 'rendue' then make_interval(mins => ${ATTENTES_BL_MINUTES[0]}) `
   + `else make_interval(mins => (array[${ATTENTES_BL_MINUTES.join(',')}])[${l}.essai]) end`;
 
 // ————— Les requêtes (valeurs toujours en paramètres) —————
+// Ces requêtes sont jouées MOT POUR MOT contre un vrai PostgreSQL, sous leur rôle, par outils/base/tests/139_bl_lectures.sql (tests/bl-lecture.test.js vérifie l'égalité des textes).
 // Voie robot:routine (porte, lecture seule) : les BL rangés depuis l'installation, ou demandés en reprise, sans aucune lecture, dont le dernier essai n'attend pas.
 export const SQL_A_LIRE_BL = 'select b.id, b.fichier_path, b.type_mime from public.achats_bl_recus b '
   + 'where (b.cree_le >= public.bl_lecture_depuis() or exists (select 1 from public.achats_bl_reprises r where r.bl_recu_id = b.id)) '
   + 'and not exists (select 1 from public.achats_bl_lectures l where l.bl_recu_id = b.id) '
   + `and not exists (select 1 from (select w.essai, w.geste, w.le from public.achats_bl_lectures_commencees w where w.bl_recu_id = b.id order by w.ordre desc limit 1) d where ${enAttente('d')}) `
-  + 'and b.id::text <> all($2::text[]) order by b.recu_le, b.id limit $1';
-const SQL_VERROU_ESSAYE = 'select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as pris';
-const SQL_VERROU_ATTENDU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
-const SQL_FINI = 'select exists (select 1 from public.achats_bl_lectures l where l.bl_recu_id = $1) as fini';
-const SQL_DERNIER = `select d.essai, d.geste, ${enAttente('d')} as attend, (select count(*)::int from public.achats_bl_lectures_commencees r where r.bl_recu_id = $1 and r.essai = d.essai and r.geste = 'rendue') as rendus `
+  + 'order by b.recu_le, b.id limit $1';
+export const SQL_VERROU_ESSAYE = 'select pg_try_advisory_xact_lock(hashtextextended($1, 0)) as pris';
+export const SQL_VERROU_ATTENDU = 'select pg_advisory_xact_lock(hashtextextended($1, 0))';
+export const SQL_FINI = 'select exists (select 1 from public.achats_bl_lectures l where l.bl_recu_id = $1) as fini';
+export const SQL_DERNIER = `select d.essai, d.geste, ${enAttente('d')} as attend, (select count(*)::int from public.achats_bl_lectures_commencees r where r.bl_recu_id = $1 and r.essai = d.essai and r.geste = 'rendue') as rendus `
   + 'from (select w.essai, w.geste, w.le from public.achats_bl_lectures_commencees w where w.bl_recu_id = $1 order by w.ordre desc limit 1) d';
-const SQL_ESSAI = 'insert into public.achats_bl_lectures_commencees (bl_recu_id, essai, geste) values ($1, $2, $3)';
+export const SQL_ESSAI = 'insert into public.achats_bl_lectures_commencees (bl_recu_id, essai, geste) values ($1, $2, $3)';
 // Les BL dont la lecture par l'IA a commencé aujourd'hui (jour de Paris) : un BL repris le même jour compte une fois. `deja` : celui-ci ($1) est déjà compté.
-const SQL_DU_JOUR = 'with debut as (select date_trunc(\'day\', clock_timestamp() at time zone \'Europe/Paris\') at time zone \'Europe/Paris\' as t) '
+export const SQL_DU_JOUR = 'with debut as (select date_trunc(\'day\', clock_timestamp() at time zone \'Europe/Paris\') at time zone \'Europe/Paris\' as t) '
   + 'select count(distinct w.bl_recu_id)::int as n, coalesce(bool_or(w.bl_recu_id = $1), false) as deja from public.achats_bl_lectures_commencees w, debut '
   + 'where w.le >= debut.t and w.geste in (\'commencee\', \'reprise\')';
-const SQL_LECTURE = 'insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, fournisseur, siren, date_bon, etat, raison, essai, modele, lecture_ref) '
+export const SQL_LECTURE = 'insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, fournisseur, siren, date_bon, etat, raison, essai, modele, lecture_ref) '
   + 'values ($1, \'ia\', \'lecture\', $2, $3, $4, $5::date, $6, $7, $8, $9, $10)';
-// La règle de « même numéro » est dans la base (cle_bl) : les numéros lus y sont comparés, jamais en JavaScript.
-const SQL_CLES = 'select coalesce(array_agg(distinct k) filter (where k is not null), \'{}\') as cles from (select public.cle_bl(x) as k from unnest($1::text[]) x) s';
-const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref, lecture_ref) '
+// La règle de « même numéro » est dans la base (cle_bl) : chaque numéro lu reçoit sa clé (dans l'ordre rendu), jamais calculée en JavaScript.
+export const SQL_CLES = 'select u.x as numero, public.cle_bl(u.x) as cle from unnest($1::text[]) with ordinality u(x, i) order by u.i';
+export const SQL_COUT = 'insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref, lecture_ref) '
   + 'values (null, null, null, \'lecture-bl\', \'lecture\', \'planifie\', 1, $1, $2, $3, $4, $5, $6, $7, \'openrouter\', $8, $9)';
 
 const texteCourt = (v, max) => {
@@ -95,7 +101,7 @@ const texteCourt = (v, max) => {
   return t ? t.slice(0, max) : null;
 };
 const dateIso = (v) => {
-  if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  if (typeof v !== 'string' || !/^(19[89]\d|20\d\d)-\d{2}-\d{2}$/.test(v)) return null;   // années 1980 à 2099 : une date absurde n'est jamais rangée
   const d = new Date(`${v}T00:00:00Z`);
   return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== v ? null : v;
 };
@@ -117,18 +123,24 @@ export async function analyserSansIa({ typeMime, octets, lirePages = async (o) =
   return { ia: true, pages };
 }
 
+/** Les bons rendus par l'IA dont le numéro est un texte (dans l'ordre rendu) : ce sont leurs numéros qui partent à `cle_bl`. */
+export const bonsRendus = (json) => (Array.isArray(json?.bons) ? json.bons : []).filter((b) => b && typeof b === 'object' && texteCourt(b.numero, 80));
+
 /**
- * Ce que l'IA a rendu → la lecture à ranger. `cles` : les clés distinctes (calculées par la base) des numéros rendus. `identite` : celle de l'espace (le client livré).
- * Rend { etat, raison, numero, fournisseur, siren, date_bon }.
+ * Ce que l'IA a rendu → la lecture à ranger. `cles` : la clé (calculée par la base, null si le numéro n'en a pas) de chaque bon de `bonsRendus(json)`, dans le même ordre.
+ * `identite` : celle de l'espace (le client livré). Rend { etat, raison, numero, fournisseur, siren, date_bon }, ou null si la réponse est cassée (l'essai compte, rien n'est écrit).
+ * Le numéro rangé est celui d'un bon dont la clé est la clé retenue (jamais un « numéro » sans clé, que la base refuserait), avec SA date.
  */
 export function interpreterLecture(json, cles, identite = null) {
   const illisible = (raison) => ({ etat: 'illisible', raison, numero: null, fournisseur: null, siren: null, date_bon: null });
-  if (!json || typeof json !== 'object' || Array.isArray(json)) return { etat: 'erreur', raison: 'lecture_en_erreur', numero: null, fournisseur: null, siren: null, date_bon: null };
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
   if (json.lisible === false) return illisible('document_illisible');
-  const bons = (Array.isArray(json.bons) ? json.bons : []).filter((b) => b && typeof b === 'object' && texteCourt(b.numero, 80));
-  if (cles.length > 1) return illisible('a_separer');
-  if (!bons.length || cles.length === 0) return illisible('pas_de_numero');
+  const bons = bonsRendus(json);
+  const distinctes = [...new Set((cles ?? []).filter((k) => typeof k === 'string' && k))];
+  if (distinctes.length > 1) return illisible('a_separer');
+  if (!bons.length || distinctes.length === 0) return illisible('pas_de_numero');
   if (json.numero_sur === false) return illisible('numero_ambigu');
+  const retenu = bons[cles.findIndex((k) => k === distinctes[0])];
   let fournisseur = texteCourt(json.fournisseur?.nom, 160);
   let siren = sirenDe(json.fournisseur?.siren);
   // Garde-fou : le client livré n'est jamais rangé comme fournisseur (SIREN d'abord, nom ensuite).
@@ -137,7 +149,7 @@ export function interpreterLecture(json, cles, identite = null) {
     const nomsClient = (identite.noms ?? []).map(nomCompare).filter((n) => n.length >= 3);
     if ((siren && sirenClient && siren === sirenClient) || (fournisseur && nomsClient.includes(nomCompare(fournisseur)))) { fournisseur = null; siren = null; }
   }
-  return { etat: 'lu', raison: null, numero: texteCourt(bons[0].numero, 80), fournisseur, siren, date_bon: dateIso(bons[0].date) };
+  return { etat: 'lu', raison: null, numero: texteCourt(retenu.numero, 80), fournisseur, siren, date_bon: dateIso(retenu.date) };
 }
 
 /**
@@ -164,18 +176,29 @@ export function creerServiceLectureBl({
     } catch { return null; }
   }
 
-  /** La lecture d'un BL, écrite (ajout seul). Un essai déjà écrit entre-temps (deux passages qui se croisent) : rien, sans erreur. */
+  /**
+   * La lecture d'un BL, écrite (ajout seul). Rend l'état écrit, ou null si cet essai était déjà écrit (deux passages qui se croisent : rien, sans erreur).
+   * Filet (relecture de la PR 1288) : si la base refuse une DONNÉE lue (contrainte 23514, non-nul 23502, valeur 22xxx), une lecture « erreur » est écrite à la place :
+   * l'essai ne reste jamais ouvert (sinon le BL serait repayé à chaque passage).
+   */
   async function ecrireLecture(cx, bl, essai, l, modeleRepondu) {
-    await cx.interroger('savepoint lecture_bl');
-    try {
-      await cx.interroger(SQL_LECTURE, [bl.id, l.numero, l.fournisseur, l.siren, l.date_bon, l.etat, l.raison, essai, modeleRepondu, `${bl.id}/${essai}`]);
-      await cx.interroger('release savepoint lecture_bl');
-      return true;
-    } catch (e) {
-      if (e?.code !== '23505') throw e;
-      await cx.interroger('rollback to savepoint lecture_bl');
-      return false;
-    }
+    const ecrire = async (x) => {
+      await cx.interroger('savepoint lecture_bl');
+      try {
+        await cx.interroger(SQL_LECTURE, [bl.id, x.numero, x.fournisseur, x.siren, x.date_bon, x.etat, x.raison, essai, modeleRepondu, `${bl.id}/${essai}`]);
+        await cx.interroger('release savepoint lecture_bl');
+        return x.etat;
+      } catch (e) {
+        await cx.interroger('rollback to savepoint lecture_bl');
+        if (e?.code === '23505') return null;
+        if (x.etat !== 'erreur' && (e?.code === '23514' || e?.code === '23502' || /^22/.test(String(e?.code ?? '')))) return 'refus';
+        throw e;
+      }
+    };
+    const ecrit = await ecrire(l);
+    if (ecrit !== 'refus') return ecrit;
+    journal({ action: 'lecture_bl', statut: 'erreur', code: 'donnee_refusee' });
+    return ecrire({ etat: 'erreur', raison: 'lecture_en_erreur', numero: null, fournisseur: null, siren: null, date_bon: null });
   }
 
   /**
@@ -215,9 +238,12 @@ export function creerServiceLectureBl({
     });
   }
 
-  /** Rendre un essai (429, refus de la clé ou du crédit) : il ne compte pas ; 5 fois au plus, ensuite il compte (sinon un BL pourrait repayer sans fin). */
-  async function rendre(config, bl, r) {
-    if (r.rendus >= RENDUS_MAX_BL) return;
+  /**
+   * Rendre un essai qui n'a rien coûté : il ne compte pas. 401, 402, 403 et 429 (clé, crédit, trop de demandes) : SANS plafond, une panne de clé ne ferme jamais un BL.
+   * 400 et 404 (qui peuvent venir du document lui-même) : 5 fois au plus, ensuite l'essai compte.
+   */
+  async function rendre(config, bl, r, statut) {
+    if (!STATUTS_RENDUS_SANS_PLAFOND.includes(statut) && r.rendus >= RENDUS_MAX_BL) return;
     try { await acces.dansTransaction(config, ROBOT, false, (cx) => cx.interroger(SQL_ESSAI, [bl.id, r.essai, 'rendue'])); } catch { journal({ action: 'lecture_bl', statut: 'erreur', code: 'essai_non_rendu' }); }
   }
 
@@ -228,7 +254,7 @@ export function creerServiceLectureBl({
       cout, cout === null ? null : TAUX_DOLLAR_EN_EURO, cout === null ? null : TAUX_DOLLAR_EN_EURO_DATE, appel.id ?? `bl/${bl.id}/${essai}`, `${bl.id}/${essai}`]));
   }
 
-  /** Lit UN BL de bout en bout. Rend { resultat } : lu, illisible, ecrit_sans_ia, a_reessayer, trop_de_demandes, refusee, limite, passe, deja_lu, en_cours, plafond. */
+  /** Lit UN BL de bout en bout. Rend { resultat } : lu, illisible, en_erreur, ecrit_sans_ia, a_reessayer, trop_de_demandes, refusee, limite, passe, deja_lu, en_cours, plafond. */
   async function traiter(config, bl, client) {
     let f = null;
     try { f = await stockage.lire(config.bucket, `factures/${bl.fichier_path}`); } catch { f = null; }
@@ -253,24 +279,27 @@ export function creerServiceLectureBl({
       });
     } catch (e) {
       if (e?.statut === 429 || STATUTS_REFUS.includes(e?.statut)) {
-        await rendre(config, bl, r);
+        await rendre(config, bl, r, e.statut);
         return { resultat: e.statut === 429 ? 'trop_de_demandes' : 'refusee', statut: e.statut };
       }
       return { resultat: 'a_reessayer', statut: e?.statut ?? null };   // réseau, délai, 5xx : l'essai compte
     }
     // 4. Le coût d'abord (payé : noté quoi qu'il arrive ensuite), puis la lecture.
     try { await noterCout(config, bl, r.essai, appel); } catch { journal({ action: 'lecture_bl', statut: 'erreur', code: 'cout_non_note' }); }
-    const json = appel.tronquee ? null : jsonDeReponse(appel.texte);
+    // Réponse cassée ou coupée : l'essai compte (coût noté), RIEN n'est écrit ; après le 3e essai, le chemin « plafond » écrit l'erreur (brief : 3 essais).
+    let json = null;
+    try { json = appel.tronquee ? null : jsonDeReponse(appel.texte); } catch { json = null; }
+    if (!json || typeof json !== 'object' || Array.isArray(json)) return { resultat: 'a_reessayer', code: 'reponse_cassee' };
     const identite = await identiteEspace();
     const ecrit = await acces.dansTransaction(config, ROBOT, false, async (cx) => {
       await cx.interroger(SQL_VERROU_ATTENDU, [`lecture_bl:${config.espace}:${bl.id}`]);
       if ((await cx.interroger(SQL_FINI, [bl.id])).rows[0]?.fini) return null;
-      const numeros = Array.isArray(json?.bons) ? json.bons.map((b) => texteCourt(b?.numero, 80)).filter(Boolean) : [];
-      const cles = numeros.length ? (await cx.interroger(SQL_CLES, [numeros])).rows[0]?.cles ?? [] : [];
+      const numeros = bonsRendus(json).map((b) => texteCourt(b.numero, 80));
+      const cles = numeros.length ? (await cx.interroger(SQL_CLES, [numeros])).rows.map((x) => x.cle ?? null) : [];
       const l = interpreterLecture(json, cles, identite);
-      return (await ecrireLecture(cx, bl, r.essai, l, String(appel.modele ?? modele).slice(0, 120))) ? l.etat : null;
+      return ecrireLecture(cx, bl, r.essai, l, String(appel.modele ?? modele).slice(0, 120));
     });
-    return { resultat: ecrit === 'lu' ? 'lu' : ecrit ? 'illisible' : 'deja_lu' };
+    return { resultat: ecrit === 'lu' ? 'lu' : ecrit === 'illisible' ? 'illisible' : ecrit === 'erreur' ? 'en_erreur' : 'deja_lu' };
   }
 
   async function clientPour(config) {
@@ -282,14 +311,14 @@ export function creerServiceLectureBl({
   /** LA ROUTINE (toutes les 2 minutes). Rend un bilan et écrit UNE ligne de journal. Ne lève que pour une panne inattendue de la lecture de la liste. */
   async function routine({ budgetMs = BUDGET_ROUTINE_BL_MS } = {}) {
     const debut = maintenant();
-    const bilan = { lus: 0, illisibles: 0, sans_ia: 0, a_reessayer: 0, passes: 0, plafonds: 0, erreurs: 0, restants: 0 };
+    const bilan = { lus: 0, illisibles: 0, en_erreur: 0, sans_ia: 0, a_reessayer: 0, passes: 0, plafonds: 0, erreurs: 0, restants: 0 };
     const rien = (motif) => { journal({ action: 'lecture_bl', statut: 'ok', code: 'rien_a_lire', message: 'lecture BL : rien à lire', motif, dureeMs: maintenant() - debut }); return { ...bilan, rien: true, motif }; };
     let config;
     try { config = await lireConfiguration(); } catch (e) { return rien(e instanceof ConfigurationAbsente ? 'pas_branchee' : 'configuration_illisible'); }
     if (!modeleChoisi()) return rien('modele_non_choisi');
     let bls;
     try {
-      bls = await acces.dansTransaction(config, ROUTINE, true, async (cx) => (await cx.interroger(SQL_A_LIRE_BL, [BL_PAR_PASSAGE, []])).rows);
+      bls = await acces.dansTransaction(config, ROUTINE, true, async (cx) => (await cx.interroger(SQL_A_LIRE_BL, [BL_PAR_PASSAGE])).rows);
     } catch (e) {
       if (e instanceof ErreurConnexionBase) return rien('base_injoignable');
       if (CODES_PAS_INSTALLE.has(e?.code)) return rien('pas_installe');
@@ -305,6 +334,7 @@ export function creerServiceLectureBl({
         const { resultat, statut } = await traiter(config, bl, client);
         if (resultat === 'lu') bilan.lus += 1;
         else if (resultat === 'illisible') bilan.illisibles += 1;
+        else if (resultat === 'en_erreur') bilan.en_erreur += 1;
         else if (resultat === 'ecrit_sans_ia') bilan.sans_ia += 1;
         else if (resultat === 'a_reessayer') bilan.a_reessayer += 1;
         else if (resultat === 'plafond') bilan.plafonds += 1;
@@ -342,7 +372,7 @@ export function creerServiceLectureBl({
 /** Une ligne du journal du serveur : liste blanche de champs, valeurs courtes (jamais un numéro, un nom ou un texte lu sur un BL ; jamais une clé). */
 export function ligneDeJournalLectureBl(entree) {
   const ligne = { severity: entree?.statut === 'erreur' ? 'ERROR' : entree?.statut === 'alerte' ? 'WARNING' : 'INFO', message: typeof entree?.message === 'string' ? entree.message.slice(0, 60) : 'lecturebl' };
-  for (const c of ['action', 'statut', 'code', 'motif', 'dureeMs', 'lus', 'illisibles', 'sans_ia', 'a_reessayer', 'passes', 'plafonds', 'erreurs', 'restants', 'limite', 'erreur']) {
+  for (const c of ['action', 'statut', 'code', 'motif', 'dureeMs', 'lus', 'illisibles', 'en_erreur', 'sans_ia', 'a_reessayer', 'passes', 'plafonds', 'erreurs', 'restants', 'limite', 'erreur']) {
     const v = entree?.[c];
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
