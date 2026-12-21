@@ -4,10 +4,13 @@
 // si ce compte peut modifier (`alias_client_lire`) et pour écrire (`alias_client_ajouter`, `_modifier`, `_retirer`) : c'est le serveur qui contrôle la personne.
 // Porte absente ou en panne : la liste et le nom légal restent, sans aucun bouton. Saisie, confirmation et erreurs DANS la carte (aucune fenêtre, aucun toast).
 // Les textes sont rangés par code dans alias-saisie.js : l'écran choisit toujours son texte d'après le code, jamais d'après un message reçu.
-import { h, icone, valeurManquante } from '../../os/ui.js';
+// B7 (22/12/2026, dessin validé par le propriétaire) : même mise en page que « Noms de chantiers lus » : une table « Écrit sur la facture », « Retenu le » (date et origine :
+// saisi à la main / depuis une facture), « Vu sur » (N factures), et la CORBEILLE commune (boutonCorbeille, avec confirmation dans la carte) ; plus de crayon ; plus de limite de 10 noms.
+// Dates, origines et nombres de factures viennent de la porte (`alias_client_lire` avec `details: true`) ; absents ou illisibles : « – ⓘ » qui dit pourquoi.
+import { h, icone, valeurManquante, boutonCorbeille } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { identiteEcranBrut, remplacerAliasEcran } from '../../os/comptes-maison.js';
-import { verifierAlias, doublonDe, texteAlias, nomRange, sirenLisible, ALIAS_MAX, ALIAS_LONGUEUR_MAX, TEXTES_ALIAS } from './alias-saisie.js';
+import { verifierAlias, doublonDe, texteAlias, nomRange, sirenLisible, ALIAS_LONGUEUR_MAX } from './alias-saisie.js';
 
 export const ID_SECTION_ALIAS = 'reglages-alias-client';
 export const TITRE_ALIAS = 'Noms du client sur les factures';
@@ -16,6 +19,24 @@ export const AIDE_SAISIE_ALIAS = 'Écris le nom exactement comme sur la facture 
 export const RAISON_LEGALE_VIDE = 'Non renseigné : remplis l’identité légale dans Réglages > Mon espace.';
 export const RAISON_LEGALE_ILLISIBLE = 'Pas disponible pour l’instant : l’identité légale n’a pas pu être lue. Recharge la page dans un instant.';
 export const TEXTE_AUCUN_ALIAS = 'Aucun autre nom déclaré.';
+export const TEXTES_TABLE_ALIAS = Object.freeze({
+  colEcrit: 'Écrit sur la facture',
+  colRetenu: 'Retenu le',
+  colVus: 'Vu sur',
+  supprimer: 'Supprimer',
+  main: 'saisi à la main',
+  facture: 'depuis une facture',
+  dateNonEnregistree: 'Date non enregistrée.',
+  detailsIndisponibles: 'Pas disponible pour l’instant : recharge la page dans un instant.',
+  detailsLecture: 'Pas disponible pour un compte en lecture seule.',
+});
+/** « 3 factures », « 1 facture », « 0 facture ». */
+export const phraseFactures = (n) => { const k = Number.isFinite(Number(n)) ? Number(n) : 0; return `${k} facture${k > 1 ? 's' : ''}`; };
+/** La date du jour où le nom a été retenu, JJ/MM/AAAA (null si elle est illisible). Même écriture que « Noms de chantiers lus ». */
+export function jourRetenu(v) {
+  const d = new Date(v);
+  return v && !Number.isNaN(d.getTime()) ? d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }) : null;
+}
 
 /** Les noms à montrer : les textes de la liste brute, rangés (une entrée mal formée n'est pas montrée). */
 const nomsDe = (brut) => (Array.isArray(brut) ? brut.filter((n) => typeof n === 'string' && nomRange(n)).map(nomRange) : []);
@@ -29,11 +50,11 @@ const lireLegale = async () => (await import('../../os/identite-legale-donnees.j
 
 /** Ajoute la carte à `page` (tous les comptes ; boutons seulement si la porte dit « peut modifier »). `lecture` : compte lecteur (aucun bouton). Rend la section. */
 export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte = porte, lireIdentite = lireLegale } = {}) {
-  let brut = identiteEcranBrut()?.alias;   // la liste telle qu'elle est rangée : le compteur et le plafond de 10 la comptent ENTIÈRE, comme le serveur (relecture Fable 6)
-  let liste = nomsDe(brut);
-  const nombre = () => (Array.isArray(brut) ? brut.length : 0);
+  let liste = nomsDe(identiteEcranBrut()?.alias);
   let peut = false;
-  let edition = null; // null | { mode: 'ajout' } | { mode: 'modif', index } | { mode: 'retrait', index }
+  // B7 : null = pas encore lu (ou illisible) ; sinon { retenus: Map nom → { retenu_le, origine }, vus: { nom: n } | null }.
+  let details = null;
+  let edition = null; // null | { mode: 'ajout' } | { mode: 'retrait', index }
   let saisie = '';
   let erreur = '';
   let envoi = false;
@@ -62,7 +83,7 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
     remplirLegale(siren, '', 'SIREN', RAISON_LEGALE_ILLISIBLE);
   });
 
-  const ouvrir = (e) => { edition = e; erreur = ''; envoi = false; saisie = e.mode === 'modif' ? liste[e.index] : ''; dessiner(); };
+  const ouvrir = (e) => { edition = e; erreur = ''; envoi = false; saisie = ''; dessiner(); };
   const fermer = () => { edition = null; erreur = ''; envoi = false; saisie = ''; dessiner(); };
 
   /** Envoie un geste à la porte ; succès : la liste rendue par la porte devient celle de l'écran ET de la mémoire (pastilles, Examiner). Échec : le texte du code, la saisie reste. */
@@ -73,9 +94,9 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
       const r = await lirePorte(action, corps);
       if (!Array.isArray(r?.alias)) throw Object.assign(new Error('réponse sans liste'), { codeServeur: null });
       remplacerAliasEcran(r.alias);
-      brut = r.alias;
       liste = nomsDe(r.alias);
       fermer();
+      void lireDetails();
     } catch (e) {
       const code = typeof e?.codeServeur === 'string' ? e.codeServeur : null;
       erreur = texteAlias(code, typeof e?.detail === 'string' ? e.detail : '');
@@ -85,17 +106,15 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
   }
   function enregistrer() {
     if (envoi) return;
-    const ancien = edition?.mode === 'modif' ? liste[edition.index] : null;
-    const code = verifierAlias(saisie, { liste, ancien });
-    if (code) { erreur = texteAlias(code, doublonDe(saisie, { liste, ancien }) ?? ''); dessiner(); return; }
-    if (ancien !== null) envoyer('alias_client_modifier', { ancien, nom: saisie });
-    else envoyer('alias_client_ajouter', { nom: saisie });
+    const code = verifierAlias(saisie, { liste });
+    if (code) { erreur = texteAlias(code, doublonDe(saisie, { liste }) ?? ''); dessiner(); return; }
+    envoyer('alias_client_ajouter', { nom: saisie });
   }
 
-  /** Le champ de saisie (ajout sous la liste, ou à la place d'une ligne en modification). */
+  /** Le champ de saisie (ajout, sous la liste). */
   function formulaire() {
     const champ = h('input', { type: 'text', class: `champ alias-champ${erreur ? ' alias-champ-erreur' : ''}`, maxlength: String(ALIAS_LONGUEUR_MAX), autocomplete: 'off', spellcheck: 'false',
-      'aria-label': edition.mode === 'modif' ? 'Modifier l’autre nom' : 'Nouvel autre nom', 'aria-invalid': erreur ? 'true' : null, dataset: { role: 'alias-champ' } });
+      'aria-label': 'Nouvel autre nom', 'aria-invalid': erreur ? 'true' : null, dataset: { role: 'alias-champ' } });
     champ.value = saisie;
     const bouton = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'enregistrer-alias' }, disabled: envoi || !saisie.trim() }, '✓ Enregistrer');
     champ.addEventListener('input', () => { saisie = champ.value; bouton.disabled = envoi || !saisie.trim(); });
@@ -117,47 +136,69 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
   function confirmation(index) {
     const nom = liste[index];
     return h('div', { class: 'alias-retrait', dataset: { role: 'alias-retrait' } },
-      h('p', { class: 'alias-question' }, `Retirer « ${nom} » ?`),
+      h('p', { class: 'alias-question' }, `Supprimer « ${nom} » ?`),
       erreur ? h('p', { class: 'alias-erreur', role: 'alert', dataset: { role: 'alias-erreur' } }, erreur) : null,
       h('div', { class: 'groupe-boutons' },
-        h('button', { type: 'button', class: 'bouton alias-bouton-retirer', dataset: { action: 'confirmer-retrait-alias' }, disabled: envoi, onclick: () => envoyer('alias_client_retirer', { nom }) }, 'Retirer'),
+        h('button', { type: 'button', class: 'bouton alias-bouton-retirer', dataset: { action: 'confirmer-retrait-alias' }, disabled: envoi, onclick: () => envoyer('alias_client_retirer', { nom }) }, TEXTES_TABLE_ALIAS.supprimer),
         h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'annuler-alias' }, disabled: envoi, onclick: fermer }, 'Annuler')));
   }
 
+  const gestes = () => peut && !lecture;
+  const pasDeDetails = () => (lecture ? TEXTES_TABLE_ALIAS.detailsLecture : TEXTES_TABLE_ALIAS.detailsIndisponibles);
+  /** « Retenu le » : la date et, dessous, l'origine ; un nom d'avant (sans date) : « – ⓘ Date non enregistrée. » et « saisi à la main » (seule façon d'ajouter un nom avant le 22/12/2026). */
+  function caseRetenu(nom) {
+    if (!details) return valeurManquante(pasDeDetails(), TEXTES_TABLE_ALIAS.colRetenu);
+    const r = details.retenus.get(nom);
+    const jour = jourRetenu(r?.retenu_le);
+    return [jour ?? valeurManquante(TEXTES_TABLE_ALIAS.dateNonEnregistree, TEXTES_TABLE_ALIAS.colRetenu),
+      h('small', { class: 'aide alias-origine', dataset: { role: 'alias-origine' } }, r?.origine === 'facture' ? TEXTES_TABLE_ALIAS.facture : TEXTES_TABLE_ALIAS.main)];
+  }
+  function caseVus(nom) {
+    const n = details?.vus?.[nom];
+    return Number.isFinite(n) ? phraseFactures(n) : valeurManquante(pasDeDetails(), TEXTES_TABLE_ALIAS.colVus);
+  }
+
   function ligne(nom, index) {
-    // Dessin, pages 4A et 5 : le crayon et la corbeille restent sur les AUTRES lignes pendant une saisie ou une confirmation ; un clic ferme ce qui est ouvert et ouvre le nouveau geste
-    // (grisés seulement pendant un envoi).
-    const boutons = peut && !lecture ? [
-      h('button', { type: 'button', class: 'bouton-icone', title: 'Modifier', 'aria-label': `Modifier « ${nom} »`, disabled: envoi, dataset: { action: 'modifier-alias' }, onclick: () => ouvrir({ mode: 'modif', index }) }, icone('pencil', { taille: 16 })),
-      h('button', { type: 'button', class: 'bouton-icone', title: 'Retirer', 'aria-label': `Retirer « ${nom} »`, disabled: envoi, dataset: { action: 'retirer-alias' }, onclick: () => ouvrir({ mode: 'retrait', index }) }, icone('trash-2', { taille: 16 })),
-    ] : [];
-    return h('div', { class: 'alias-ligne', dataset: { role: 'alias' } }, h('span', { class: 'alias-nom' }, nom), boutons.length ? h('span', { class: 'alias-gestes' }, ...boutons) : null);
+    if (edition?.mode === 'retrait' && edition.index === index) return h('tr', { dataset: { role: 'alias-retrait-ligne' } }, h('td', { colspan: gestes() ? '4' : '3' }, confirmation(index)));
+    // Dessin, page 5 (15/12) : la corbeille reste sur les AUTRES lignes pendant une saisie ou une confirmation ; un clic ferme ce qui est ouvert et ouvre le nouveau geste.
+    return h('tr', { dataset: { role: 'alias' } },
+      h('td', { class: 'alias-nom' }, nom),
+      h('td', { dataset: { role: 'alias-retenu' } }, caseRetenu(nom)),
+      h('td', { class: 'nombre', dataset: { role: 'alias-vus' } }, caseVus(nom)),
+      gestes() ? h('td', {}, boutonCorbeille({ nom, action: 'retirer-alias', disabled: envoi, onclick: () => ouvrir({ mode: 'retrait', index }) })) : null);
   }
 
   function dessiner() {
-    compteur.textContent = `Autres noms (${nombre()} sur ${ALIAS_MAX})`;
+    compteur.textContent = `Autres noms (${liste.length})`;
     const enfants = [];
     if (!liste.length) enfants.push(h('p', { class: 'alias-vide', dataset: { role: 'alias-vide' } }, TEXTE_AUCUN_ALIAS));
-    liste.forEach((nom, i) => {
-      if (edition?.mode === 'modif' && edition.index === i) enfants.push(formulaire());
-      else if (edition?.mode === 'retrait' && edition.index === i) enfants.push(confirmation(i));
-      else enfants.push(ligne(nom, i));
-    });
+    else {
+      const tete = h('tr', {}, h('th', { scope: 'col' }, TEXTES_TABLE_ALIAS.colEcrit), h('th', { scope: 'col' }, TEXTES_TABLE_ALIAS.colRetenu), h('th', { scope: 'col', class: 'nombre' }, TEXTES_TABLE_ALIAS.colVus),
+        gestes() ? h('th', { scope: 'col' }, h('span', { class: 'sr-only' }, TEXTES_TABLE_ALIAS.supprimer)) : null);
+      enfants.push(h('table', { class: 'table-noms-retenus', dataset: { role: 'alias-table' } }, h('thead', {}, tete), h('tbody', {}, ...liste.map(ligne))));
+    }
     if (edition?.mode === 'ajout') enfants.push(formulaire());
-    // « + Ajouter » caché seulement pendant un ajout ou une modification (dessin, page 4A) ; il reste pendant la confirmation d'un retrait (page 5).
-    if (peut && !lecture && edition?.mode !== 'ajout' && edition?.mode !== 'modif') {
-      const plein = nombre() >= ALIAS_MAX;
+    // « + Ajouter » caché seulement pendant un ajout (dessin, page 4A) ; il reste pendant la confirmation d'une suppression (page 5). Plus de maximum (22/12/2026).
+    if (gestes() && edition?.mode !== 'ajout') {
       enfants.push(h('div', { class: 'alias-ajouter' },
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-alias' }, disabled: plein || envoi, onclick: () => ouvrir({ mode: 'ajout' }) }, '+ Ajouter un autre nom'),
-        plein ? h('span', { class: 'aide', dataset: { role: 'alias-maximum' } }, TEXTES_ALIAS.alias_trop_nombreux) : null));
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'ajouter-alias' }, disabled: envoi, onclick: () => ouvrir({ mode: 'ajout' }) }, '+ Ajouter un autre nom')));
     }
     zoneListe.replaceChildren(...enfants);
   }
 
-  dessiner();
-  if (!lecture) {
-    lirePorte('alias_client_lire', {}).then((r) => { peut = r?.peut_modifier === true; dessiner(); })
-      .catch((e) => { console.warn('Achats : autres noms du client, droits illisibles', e?.codeServeur ?? e?.code); });
+  /** B7 : dates, origines et nombres de factures (porte `alias_client_lire` avec `details`) ; la liste reçue est aussi celle de la porte. Échec : « – ⓘ », jamais d'erreur. */
+  async function lireDetails() {
+    try {
+      const r = await lirePorte('alias_client_lire', { details: true });
+      peut = r?.peut_modifier === true;
+      if (Array.isArray(r?.retenus)) {
+        details = { retenus: new Map(r.retenus.filter((x) => x && typeof x.nom === 'string').map((x) => [nomRange(x.nom), x])), vus: r.vus && typeof r.vus === 'object' ? r.vus : null };
+      }
+    } catch (e) { console.warn('Achats : autres noms du client, droits illisibles', e?.codeServeur ?? e?.code); }
+    dessiner();
   }
+
+  dessiner();
+  if (!lecture) void lireDetails();
   return sec;
 }

@@ -1653,7 +1653,7 @@ test('J5-1 « Nos contrôles » : « Destinataire » lit Réglages > Mon espace 
 
 // 11/12/2026 : « Destinataire » compare le nom sans forme juridique (en tête ou en fin), sans espaces ni ponctuation. Noms inventés.
 for (const [cas, nom, etat, phrase] of [
-  ['DEST-1 forme juridique et barre oblique : nom concordant (orange, jamais vert)', 'Scop/Entreprise Test', 'alerte', 'Sans SIREN ni SIRET : nom concordant'],
+  ['DEST-1 forme juridique et barre oblique : nom concordant, vert sans numéro (B7, 22/12/2026)', 'Scop/Entreprise Test', 'ok', 'Nom concordant'],
   ['DEST-2 un nom vraiment différent reste une anomalie (pas de comparaison par morceau)', 'Entreprise Test Services', 'anomalie', 'Adressée à « Entreprise Test Services »'],
 ]) {
   test(`${cas}`, async ({ page }, info) => {
@@ -1669,6 +1669,92 @@ for (const [cas, nom, etat, phrase] of [
     await bloc(page, 'controles').screenshot({ path: `${DOSSIER}${cas.slice(0, 6)}-destinataire-${info.project.name}.png` });
   });
 }
+
+// B7 (22/12/2026) : plus d'alerte pour un SIREN absent ; adresse seule avec un autre nom = orange + « Ajouter aux noms de l'entreprise » (porte alias_client_*, simulée ici). Noms inventés.
+/** Avant l'ouverture : la porte `alias_client_*` simulée (le faux réseau de ce fichier ne la connaît pas) ; `peut` : réponse de alias_client_lire. */
+async function porteAlias(page, { peut = true } = {}) {
+  await page.addInitScript((o) => {
+    let alias = [];
+    window.__aliasAppels = [];
+    const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json' } });
+    let reel;
+    Object.defineProperty(window, '__accesBase', { configurable: true, get: () => reel, set: (v) => {
+      const avant = v.fetchImpl;
+      reel = { ...v, fetchImpl: async (url, init = {}) => {
+        const chemin = new URL(url).pathname;
+        if (!chemin.startsWith('/action/alias_client_')) return avant(url, init);
+        const corps = JSON.parse(init.body ?? '{}');
+        window.__aliasAppels.push({ chemin, corps });
+        if (chemin === '/action/alias_client_lire') return rep({ ok: true, peut_modifier: o.peut, alias });
+        if (chemin === '/action/alias_client_ajouter') { alias = [...alias, corps.nom]; return rep({ ok: true, alias }); }
+        return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
+      } };
+    } });
+  }, { peut });
+}
+const IDENTITE_ADRESSE = { raison_sociale: 'SCOP ENTREPRISE TEST', siren: '987654324', adresse_ligne1: '2 rue des Essais', adresse_ligne2: '', code_postal: '00000', ville: 'Villetest', ligne_journal: 'ligneAdmin0000001' };
+async function examinerDestinataire(page, destinataire, options = {}) {
+  await page.setViewportSize({ width: 1280, height: 1900 });
+  const a1 = listeComplete().find((f) => f.id === 'a1');
+  await ecrireDocument('reglages_maison/identite', IDENTITE_ADRESSE);
+  await ouvrirExaminer(page, 'a1', { ...options, remplacements: { a1: { extraction: { ...a1.extraction, destinataire: { nom: null, siret: null, siren: null, adresse: null, ...destinataire } } } } });
+  await versVerifications(page);
+  return bloc(page, 'controles').locator('li[data-controle="destinataire"]');
+}
+
+test('DEST-3 D2 nom de l\'entreprise seul, sans numéro ni adresse : vert « Nom concordant », aucun bouton', async ({ page }, info) => {
+  await porteAlias(page);
+  const ligne = await examinerDestinataire(page, { nom: 'Entreprise Test' });
+  await expect(ligne).toHaveAttribute('data-etat', 'ok');
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Nom concordant');
+  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-3-nom-seul-vert-${info.project.name}.png` });
+});
+
+test('DEST-4 D1 nom et adresse de la fiche : vert « Nom et adresse concordants »', async ({ page }, info) => {
+  await porteAlias(page);
+  const ligne = await examinerDestinataire(page, { nom: 'SCOP Entreprise Test', adresse: '2 rue des Essais 00000 Villetest' });
+  await expect(ligne).toHaveAttribute('data-etat', 'ok');
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Nom et adresse concordants');
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-4-nom-et-adresse-vert-${info.project.name}.png` });
+});
+
+test('DEST-5 D5 adresse de la fiche sans nom lu : orange, texte validé, aucun bouton (rien à ajouter)', async ({ page }, info) => {
+  await porteAlias(page);
+  const ligne = await examinerDestinataire(page, { adresse: '2 rue des Essais 00000 Villetest' });
+  await expect(ligne).toHaveAttribute('data-etat', 'alerte');
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Destinataire à vérifier : l’adresse correspond, mais pas de nom lu');
+  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-5-adresse-sans-nom-${info.project.name}.png` });
+});
+
+test('DEST-6 adresse de la fiche avec un autre nom : orange, le nom lu et « Ajouter aux noms de l\'entreprise » ; le clic passe par la porte (origine « facture ») et la ligne passe au vert', async ({ page }, info) => {
+  await porteAlias(page);
+  const ligne = await examinerDestinataire(page, { nom: 'Société Entreprise Test', adresse: '2 rue des Essais 00000 Villetest' });
+  await expect(ligne).toHaveAttribute('data-etat', 'alerte');
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent');
+  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText('Nom lu : « Société Entreprise Test »');
+  const bouton = ligne.locator('[data-action="ajouter-nom-entreprise"]');
+  await expect(bouton).toHaveText('Ajouter aux noms de l’entreprise');
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-6a-orange-avec-bouton-${info.project.name}.png` });
+  expect((await page.evaluate(() => window.__aliasAppels)).filter((a) => a.chemin === '/action/alias_client_ajouter')).toEqual([]);
+  await bouton.click();
+  await expect(ligne).toHaveAttribute('data-etat', 'ok');
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Adressée au client (alias déclaré dans les réglages)');
+  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+  expect((await page.evaluate(() => window.__aliasAppels)).filter((a) => a.chemin === '/action/alias_client_ajouter').map((a) => a.corps)).toEqual([{ nom: 'Société Entreprise Test', origine: 'facture' }]);
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-6b-apres-clic-vert-${info.project.name}.png` });
+});
+
+test('DEST-7 compte qui ne peut pas modifier les noms (porte : peut_modifier faux) : le nom lu, sans bouton ; jamais d\'ajout', async ({ page }) => {
+  await porteAlias(page, { peut: false });
+  const ligne = await examinerDestinataire(page, { nom: 'Société Entreprise Test', adresse: '2 rue des Essais 00000 Villetest' });
+  await expect(ligne).toHaveAttribute('data-etat', 'alerte');
+  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText('Nom lu : « Société Entreprise Test »');
+  await expect.poll(() => page.evaluate(() => window.__aliasAppels.length)).toBeGreaterThan(0);
+  await page.waitForTimeout(200);
+  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+});
 
 // Retouche du 07/12/2026 : le PDF de la fiche facture dans un cadre A4, la page entière, avec « Page x sur N ».
 const numeroPage = (page) => page.locator('[data-role="numero-page"]');

@@ -5,8 +5,7 @@
 import { nomEssentiel, formesDe } from '../achatsfactures/controles.js';
 import { texte, aliasSur } from './identite-destinataire.js';
 
-/** 10 autres noms au plus (décision de Jérôme du 15/12/2026) ; 120 caractères au plus (même borne que le rangement des alias). */
-export const ALIAS_MAX = 10;
+/** 120 caractères au plus (même borne que le rangement des alias). Plus de nombre maximum de noms (décision du propriétaire du 22/12/2026, qui remplace les 10 du 15/12). */
 export const ALIAS_LONGUEUR_MAX = 120;
 
 /**
@@ -18,7 +17,6 @@ export const TEXTES_ALIAS = Object.freeze({
   alias_fournisseur: '⚠ Ce nom est celui d’un fournisseur : impossible, sinon ses factures seraient prises pour les tiennes.',
   alias_deja: (nom) => `⚠ Ce nom est déjà dans la liste (« ${nom} »).`,
   alias_caracteres: '⚠ Lettres, chiffres, espaces et ponctuation simple seulement (pas de « + », « & », lettres grecques…).',
-  alias_trop_nombreux: '10 noms au plus : retire-en un pour en ajouter un autre.',
   alias_reserve: 'Seul le titulaire de l’espace peut changer ces noms.',
   alias_liste_changee: 'La liste a changé entre-temps : recharge la page.',
   alias_verification_impossible: 'Le nom n’a pas pu être vérifié : réessaie dans un instant.',
@@ -70,4 +68,19 @@ export function verifierAlias(brut, { liste = [], ancien = null, nomsFournisseur
     if (nomsFournisseurs.some((f) => typeof f === 'string' && nomEssentiel(f) !== '' && nomEssentiel(f) === essentiel)) return 'alias_fournisseur';
   }
   return null;
+}
+
+/**
+ * B7 (22/12/2026) : « Vu sur N factures ». `lignes` : [{ nom, n }] (nom du destinataire lu, nombre de factures) ; rend { [alias]: total } pour chaque nom de `alias`,
+ * avec la MÊME règle que le contrôle « Destinataire » pour un alias : même nom essentiel ET même forme juridique. Une ligne mal formée est ignorée.
+ */
+export function vusParAlias(alias, lignes) {
+  const sortie = {};
+  const lues = (Array.isArray(lignes) ? lignes : []).filter((l) => l && typeof l.nom === 'string' && Number.isFinite(Number(l.n)));
+  for (const a of nomsDe(alias)) {
+    const n = nomEssentiel(a);
+    const f = formesDe(a);
+    sortie[a] = n === '' ? 0 : lues.filter((l) => nomEssentiel(l.nom) === n && formesDe(l.nom) === f).reduce((t, l) => t + Number(l.n), 0);
+  }
+  return sortie;
 }

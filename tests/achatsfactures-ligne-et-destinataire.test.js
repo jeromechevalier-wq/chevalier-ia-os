@@ -68,11 +68,11 @@ describe('2 : « Destinataire » : forme juridique, espaces et ponctuation ignor
   test('2a : « Scop/Nom04 » = « NOM 04 » = « SCOP Nom04 » = « S.C.O.P. Nom04 »', () => {
     for (const n of ['Scop/Nom04', 'NOM 04', 'SCOP Nom04', 'Nom04 SCOP', 'S.C.O.P. Nom04', 'nom-04 sarl', 'SAS NOM 04']) assert.equal(nomEssentiel(n), 'nom04', n);
   });
-  test('2b : un nom reconnu reste orange (jamais vert)', () => {
+  test('2b : un nom reconnu, sans numéro, est vert « Nom concordant » (B7, 22/12/2026)', () => {
     const c = dest({ nom: 'Scop/Nom04' });
-    assert.equal(c.etat, 'alerte');
-    assert.equal(c.phrase, 'Sans SIREN ni SIRET : nom concordant');
-    assert.equal(dest({ nom: 'NOM 04' }).etat, 'alerte');
+    assert.equal(c.etat, 'ok');
+    assert.equal(c.phrase, 'Nom concordant');
+    assert.equal(dest({ nom: 'NOM 04' }).etat, 'ok');
   });
   test('2c : un nom vraiment différent reste une anomalie ; jamais par morceau', () => {
     assert.equal(dest({ nom: 'Nom04 Services' }).etat, 'anomalie');

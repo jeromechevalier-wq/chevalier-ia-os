@@ -54,9 +54,9 @@ describe('2 : les garde-fous restent', () => {
     assert.equal(dest({ nom: 'MODELE' }, sans).etat, 'anomalie')
     assert.deepEqual([...avant.alias], [])
   })
-  test('7 : un nom accepté (non alias) garde son orange ; l’alias ne le remplace pas', () => {
+  test('7 : un nom accepté (non alias) est vert « Nom concordant » (B7) ; l’alias ne le remplace pas', () => {
     const i = identiteDestinataire(FICHE, { ...ANCIEN, noms: ['Nom Accepté'] })
-    assert.deepEqual([dest({ nom: 'Nom Accepté' }, i).etat, dest({ nom: 'Nom Accepté' }, i).phrase], ['alerte', 'Sans SIREN ni SIRET : nom concordant'])
+    assert.deepEqual([dest({ nom: 'Nom Accepté' }, i).etat, dest({ nom: 'Nom Accepté' }, i).phrase], ['ok', 'Nom concordant'])
   })
   test('8 : l’alias d’un espace ne vaut rien pour un autre espace (pas de mélange)', () => {
     const autreEspace = identiteDestinataire({ ...FICHE, siren: SIREN_AUTRE, raison_sociale: 'Autre Société' }, { nom: 'Autre Société', siren: SIREN_AUTRE, alias: ['AUTRE'] })

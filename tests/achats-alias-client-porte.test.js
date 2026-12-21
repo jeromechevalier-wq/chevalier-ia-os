@@ -7,9 +7,10 @@ import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { creerGestionnaireBasePorte, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { egal } from '../functions/src/coeur/canonique.js';
+import { lireRetenus, retenusDuJournal } from '../functions/src/base/alias-retenus.js';
 import {
   creerServiceAliasClient, ACTIONS_ALIAS, ACTION_LIRE_ALIAS, ACTION_AJOUTER_ALIAS, ACTION_MODIFIER_ALIAS, ACTION_RETIRER_ALIAS,
-  SQL_A_NOM_COURT, SQL_NOMS_FOURNISSEURS, SQL_NOMS_FOURNISSEURS_COURTS,
+  SQL_A_NOM_COURT, SQL_NOMS_FOURNISSEURS, SQL_NOMS_FOURNISSEURS_COURTS, SQL_DESTINATAIRES_LUS,
 } from '../functions/src/base/alias-client.js';
 
 const ESPACE = 'espace-essai';
@@ -30,7 +31,7 @@ const FICHE_ECRAN = () => ({
 const MAINTENANT = Date.UTC(2026, 11, 15, 11, 0, 0);
 
 /** Faux Firestore (même interface que coeur/donnees.js) : `update` par chemin pointé, `attendus` comparés comme le vrai (canonique.egal), lot entier ou rien. */
-function fauxFirestore(ecran = FICHE_ECRAN(), { panneEcriture = false, panneLecture = false, changerEntreDeux = null } = {}) {
+function fauxFirestore(ecran = FICHE_ECRAN(), { panneEcriture = false, panneLecture = false, changerEntreDeux = null, panneJournal = false } = {}) {
   const docs = new Map([['reglages_maison/ecran', ecran === null ? null : structuredClone(ecran)]]);
   const lots = [];
   let n = 0;
@@ -45,6 +46,11 @@ function fauxFirestore(ecran = FICHE_ECRAN(), { panneEcriture = false, panneLect
       return d ? { ...structuredClone(d), id } : null;
     },
     nouvelId(collection) { n++; return `${collection.slice(4, 8)}_${n}`; },
+    // B7 : relecture du journal (date et origine des noms), filtre d'égalité comme coeur/donnees.js.
+    async liste(collection, filtre) {
+      if (panneJournal) throw new Error('UNAVAILABLE');
+      return [...docs].filter(([k, v]) => v && k.startsWith(`${collection}/`) && (!filtre || v[filtre.champ] === filtre.valeur)).map(([k, v]) => ({ ...structuredClone(v), id: k.split('/')[1] }));
+    },
     async appliquer(ecritures, { attendus = [] } = {}) {
       if (changerEntreDeux) { changerEntreDeux(docs); changerEntreDeux = null; }
       if (panneEcriture) throw Object.assign(new Error('PERMISSION_DENIED titulaire@exemple.test'), { code: 7 });
@@ -71,7 +77,7 @@ function fauxFirestore(ecran = FICHE_ECRAN(), { panneEcriture = false, panneLect
 }
 
 /** Faux `pg` : les noms des fournisseurs de PLUSIEURS espaces ; seule la ligne de l'espace posé par la transaction (app.espace_id) est rendue (sécurité par ligne). */
-function fausseBase({ fournisseurs = [], agences = [], nomCourt = true, panne = false } = {}) {
+function fausseBase({ fournisseurs = [], agences = [], nomCourt = true, panne = false, destinataires = [] } = {}) {
   const journal = [];
   let espace = null;
   let role = null;
@@ -91,6 +97,7 @@ function fausseBase({ fournisseurs = [], agences = [], nomCourt = true, panne = 
           const f = fournisseurs.filter(duBonEspace);
           return { rows: [...f.map((x) => ({ nom: x.nom })), ...agences.filter(duBonEspace).map((x) => ({ nom: x.nom_agence })), ...(sql === SQL_NOMS_FOURNISSEURS_COURTS ? f.map((x) => ({ nom: x.nom_court ?? null })) : [])] };
         }
+        if (sql === SQL_DESTINATAIRES_LUS) return { rows: destinataires.filter(duBonEspace).map(({ nom, n }) => ({ nom, n })) };   // B7 : « Vu sur N factures »
         throw new Error(`requête inattendue : ${sql}`);
       },
       liberer() {},
@@ -213,6 +220,7 @@ describe('AL.12 écriture et journal', () => {
     assert.deepEqual(audit.donnees, {
       operationId: audit.id, ordre: 1, date: new Date(MAINTENANT), acteur: TITULAIRE, via: 'ecran', outil: 'alias_client_ajouter', collection: 'reglages_maison', docId: 'ecran',
       action: 'modifier', statut: 'succes', champsModifies: ['identite_destinataire.alias'],
+      nom: 'Exemple Sud', origine: 'main',   // B7 (22/12/2026) : le journal garde aussi le nom et son origine (date « Retenu le » de la carte)
     });
     assert.deepEqual(copie.donnees, {
       operationId: audit.id, collection: 'reglages_maison', docId: 'ecran', avant: { alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE'] },
@@ -299,18 +307,19 @@ describe('AL.12 écriture et journal', () => {
   });
 });
 
-describe('AL.9 dix au plus, comptés sur la liste BRUTE', () => {
-  test('AL.9 un 11e nom est refusé (409 alias_trop_nombreux), même appelé directement ; une entrée mal formée compte', async () => {
+describe('AL.9 plus de limite de 10 noms (B7, décision du propriétaire du 22/12/2026)', () => {
+  test('AL.9 un 11e nom est accepté, même avec une entrée mal formée dans la liste ; la règle de saisie reste', async () => {
     const dix = Array.from({ length: 10 }, (_, i) => `EXEMPLE NUMERO ${i + 1}`);
     const fiche = FICHE_ECRAN();
     fiche.identite_destinataire.alias = dix;
     const a = service({ fs: fauxFirestore(fiche) });
-    await assert.rejects(a.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE ONZE' }), (e) => e.statut === 409 && e.code === 'alias_trop_nombreux' && e.message === '10 noms au plus : retire-en un pour en ajouter un autre.');
-    assert.equal(a.fs.lots.length, 0);
+    assert.equal((await a.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE ONZE' })).alias.length, 11);
+    assert.equal(a.fs.lots.length, 1);
     const brut = FICHE_ECRAN();
     brut.identite_destinataire.alias = [...dix.slice(0, 9), 42];
     const b = service({ fs: fauxFirestore(brut) });
-    await assert.rejects(b.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE ONZE' }), refuse(409, 'alias_trop_nombreux'));
+    assert.equal((await b.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE ONZE' })).alias.length, 11);
+    await assert.rejects(b.s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Onze' }), refuse(400, 'alias_deja'));
     const c = service({ fs: fauxFirestore(fiche) });
     assert.equal((await c.s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'EXEMPLE NUMERO 1', nom: 'EXEMPLE UN' })).alias.length, 10, 'modifier à 10 reste permis');
   });
@@ -428,5 +437,70 @@ describe('AL.11 la porte HTTP : branchement, n8n refusé, essai à blanc refusé
     assert.equal(existsSync(new URL('../functions-plateforme/src/base', import.meta.url)), false);
     const parcourir = (dossier) => readdirSync(dossier, { withFileTypes: true, recursive: true }).filter((f) => f.isFile() && f.name.endsWith('.js') && !f.parentPath.includes('node_modules')).map((f) => `${f.parentPath}/${f.name}`);
     for (const f of parcourir(new URL('../functions-plateforme', import.meta.url).pathname)) assert.doesNotMatch(readFileSync(f, 'utf8'), /alias-client|alias-saisie/, f);
+  });
+});
+
+describe('B7 (22/12/2026) : date et origine de chaque nom (gardées par la ligne de journal du même lot), « Vu sur N factures », ajout depuis une facture', () => {
+  const lire = async (s) => (await s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: true })).retenus;
+  test('B7.1 ajouter depuis une facture (origine « facture ») : le nom rejoint la liste ; le lot garde ses 3 écritures, la ligne de journal porte nom et origine, qui et par où', async () => {
+    const { s, fs } = service();
+    const r = await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: ' Société  Exemple ', origine: 'facture' });
+    assert.deepEqual(r, { ok: true, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'Société Exemple'] });
+    assert.equal(fs.lots.length, 1);
+    assert.equal(fs.lots[0].length, 3, 'aucun document en plus');
+    const j = fs.lots[0][1].donnees;
+    assert.deepEqual([j.acteur, j.via, j.outil, j.nom, j.origine], [TITULAIRE, 'ecran', 'alias_client_ajouter', 'Société Exemple', 'facture']);
+    await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Sud' });
+    assert.deepEqual((await lire(s)).map((x) => [x.nom, x.origine, x.retenu_le]), [['Société Exemple', 'facture', new Date(MAINTENANT).toISOString()], ['Exemple Sud', 'main', new Date(MAINTENANT).toISOString()]], 'sans origine : saisi à la main');
+  });
+  test('B7.2 origine inconnue : 400 demande_invalide, rien d\'écrit ; un compte non titulaire est refusé (403) même depuis une facture', async () => {
+    const { s, fs } = service();
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Sud', origine: 'robot' }), refuse(400, 'demande_invalide'));
+    await assert.rejects(s.executer(ECRAN(AUTRE), { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Sud', origine: 'facture' }), refuse(403, 'alias_reserve'));
+    await assert.rejects(s.executer({ voie: 'assistant', email: TITULAIRE }, { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Sud', origine: 'facture' }), refuse(403, 'voie_refusee'));
+    assert.equal(fs.lots.length, 0);
+  });
+  test('B7.3 retirer et modifier suivent la date et l\'origine ; un nom d\'avant (sans date) reste sans date', async () => {
+    const { s } = service();
+    await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Sud', origine: 'facture' });
+    await s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'Exemple Sud', nom: 'Exemple Sud Est' });
+    assert.deepEqual((await lire(s)).map((x) => [x.nom, x.origine]), [['Exemple Sud Est', 'facture']]);
+    await s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'Exemple Sud Est' });
+    assert.deepEqual(await lire(s), []);
+    await s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'STE EXEMPLE 04' });
+    assert.deepEqual(await lire(s), []);
+    await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'STE EXEMPLE 04' });   // retiré puis remis : nouvelle date, saisi à la main
+    assert.deepEqual((await lire(s)).map((x) => [x.nom, x.origine]), [['STE EXEMPLE 04', 'main']]);
+  });
+  test('B7.4 alias_client_lire avec details : retenus et « vus » comptés par la règle de l\'alias, dans la base de CET espace ; sans details : réponse d\'avant', async () => {
+    const base = fausseBase({ destinataires: [
+      { espace: ESPACE, nom: 'Ste Exemple 04', n: 3 }, { espace: ESPACE, nom: 'SARL STE EXEMPLE 04', n: 5 }, { espace: ESPACE, nom: 'exemple-manosque', n: 1 }, { espace: 'autre-espace', nom: 'STE EXEMPLE 04', n: 50 },
+    ] });
+    const { s } = service({ base });
+    assert.deepEqual(await s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS }), { ok: true, peut_modifier: true, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE'] });
+    const r = await s.executer(ECRAN(AUTRE), { action: ACTION_LIRE_ALIAS, details: true });
+    assert.deepEqual(r, { ok: true, peut_modifier: false, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE'], retenus: [], vus: { 'STE EXEMPLE 04': 3, 'EXEMPLE MANOSQUE': 1 } });
+    assert.ok(base.lectureSeule(), 'lecture seule');
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: 'oui' }), refuse(400, 'demande_invalide'));
+  });
+  test('B7.5 base illisible : « vus » vaut null (l\'écran montre « – ⓘ »), jamais d\'erreur ; journal illisible : retenus []', async () => {
+    const { s } = service({ base: fausseBase({ panne: true }) });
+    const r = await s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: true });
+    assert.deepEqual([r.ok, r.vus, r.retenus], [true, null, []]);
+    assert.deepEqual(await lireRetenus({ liste: async () => { throw new Error('UNAVAILABLE'); } }, ['STE EXEMPLE 04']), []);
+  });
+  test('B7.6 rejouer le journal (pur) : lignes d\'autres champs, en échec ou d\'avant le 22/12 ignorées ; ordre des dates ; seulement les noms de la liste', () => {
+    const j = (jour, outil, champs, statut = 'succes', champsModifies = ['identite_destinataire.alias']) => ({ date: new Date(Date.UTC(2026, 11, jour)), outil, statut, champsModifies, ...champs });
+    const lignes = [
+      j(20, 'alias_client_retirer', { nom: 'Exemple B' }),
+      j(10, 'alias_client_ajouter', { nom: 'Exemple B', origine: 'facture' }),
+      j(11, 'alias_client_ajouter', { nom: 'Exemple A', origine: 'main' }),
+      j(12, 'alias_client_ajouter', { nom: 'Exemple C', origine: 'facture' }, 'echec'),
+      j(13, 'alias_client_ajouter', { nom: 'Exemple D', origine: 'facture' }, 'succes', ['autre.champ']),
+      j(14, 'alias_client_ajouter', {}),
+    ];
+    assert.deepEqual(retenusDuJournal(lignes, ['Exemple A', 'Exemple B', 'Exemple C', 'Exemple D']), [{ nom: 'Exemple A', retenu_le: '2026-12-11T00:00:00.000Z', origine: 'main' }]);
+    assert.deepEqual(retenusDuJournal(lignes, []), []);
+    assert.deepEqual(retenusDuJournal(null, ['Exemple A']), []);
   });
 });
