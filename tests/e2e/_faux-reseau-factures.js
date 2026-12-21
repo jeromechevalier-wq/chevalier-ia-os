@@ -26,8 +26,8 @@ export async function poserFauxReseau(page, options = {}) {
   const { preferences = {}, ...reste } = options;
   options = reste;
   await poserFauxPreferences(page, preferences);
-  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux, pageFacture }) => {
-    const faux = { factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux, pageFacture };
+  await page.addInitScript(({ factures, chantiers, nbLignes, favoris, lectureEnPanne, analysesEnPanne, refus, tronque, agences, fiches, testsFactures, refusTest, ibansFaux, pageFacture, avancement }) => {
+    const faux = { avancement: avancement ? structuredClone(avancement) : null, factures: structuredClone(factures), chantiers, favoris: [...favoris], lectureEnPanne, analysesEnPanne, refus, tests: testsFactures ? structuredClone(testsFactures) : null, refusTest, ibansFaux, pageFacture };
     window.__faux = faux;
     window.__appels = [];
     const rep = (corps, statut = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json', ...entetes } });
@@ -68,6 +68,8 @@ export async function poserFauxReseau(page, options = {}) {
         return tronque ? rep(lignes, 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${faux.factures.length + 5000}` }) : liste(lignes);
       }
       if (u.pathname === '/rest/v1/chantiers') return liste(faux.chantiers);
+      // Liste des factures (20/12/2026) : la vue de l'avancement (migration 135) ; absente (null) = « relation inconnue », comme une base sans 135 (l'écran se replie).
+      if (u.pathname === '/rest/v1/v_factures_avancement') return faux.avancement ? liste(faux.avancement) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       // A64 : la vue des factures de test (036) ; absente (null) = la base répond « relation inconnue », comme une base sans 036.
       if (u.pathname === '/rest/v1/v_factures_test') return faux.tests ? liste(faux.tests) : rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404);
       const test = /^\/action\/((?:de)?marquer_test_facture)$/.exec(u.pathname);
@@ -103,7 +105,7 @@ export async function poserFauxReseau(page, options = {}) {
       return rep({ message: 'inconnu' }, 404);
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' }, ...(pageFacture === undefined ? {} : { pageFacture: true }) };
-  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ibansFaux: null, pageFacture: undefined, ...options });
+  }, { factures: LIGNES_TABLE(), chantiers: CHANTIERS, nbLignes: NB_LIGNES, favoris: [], lectureEnPanne: false, analysesEnPanne: false, refus: '', tronque: false, agences: [], fiches: null, testsFactures: null, refusTest: '', ibansFaux: null, pageFacture: undefined, avancement: null, ...options });
 }
 export const appels = (page) => page.evaluate(() => window.__appels);
 export const appelsActions = async (page) => (await appels(page)).filter((a) => a.chemin === '/actions').map((a) => a.corps);

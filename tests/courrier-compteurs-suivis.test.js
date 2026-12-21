@@ -1,4 +1,4 @@
-// Les nombres « Courrier » et « Nouvelles factures » du menu, relus pendant que la page reste ouverte (08/12/2026) : toutes les minutes si l'onglet est visible.
+// Les nombres « Courrier » et « Factures en cours » du menu, relus pendant que la page reste ouverte (08/12/2026) : toutes les minutes si l'onglet est visible.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { suivreCompteurs, annoncerCompteur, compteurDe, INTERVALLE_COMPTEURS_MS } from '../js/os/badges.js';

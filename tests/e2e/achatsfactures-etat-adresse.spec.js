@@ -230,8 +230,8 @@ test('21. vue personnelle : un geste de tri écrit l’adresse de l’état (vue
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste/a-examiner?tri=fournisseur&sens=asc');
   await page.locator('[data-action="ouvrir-vues"]').click();
   await expect(page.locator('.menu-pop')).toBeVisible();
-  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Factures', exact: true })).toBeVisible();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Factures', exact: true }).click();
+  await expect(page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures', exact: true })).toBeVisible();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures', exact: true }).click();
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste?tri=fournisseur&sens=asc'); // le tri est gardé d'une vue à l'autre
   expect(await hash(page)).not.toMatch(/vue=/);
   await capture(page, '21-vue-et-tri');

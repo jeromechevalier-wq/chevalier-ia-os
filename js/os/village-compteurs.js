@@ -11,7 +11,7 @@ import { lireAExaminerPartage, CLE_COMPTEUR_FACTURES } from '../modules/achatsfa
 
 export const DELAI_COMPTEUR = 20000;
 
-// PERF1 · P2 (16/12/2026) : le même nombre que « Nouvelles factures » du menu, par l'appel unique des compteurs (js/os/badges.js : la réponse du menu reste servie 60 s,
+// PERF1 · P2 (16/12/2026) : le même nombre que « Factures en cours » du menu, par l'appel unique des compteurs (js/os/badges.js : la réponse du menu reste servie 60 s,
 // aucune requête de plus quand les deux s'affichent ensemble) ; en repli (porte sans l'action, base Supabase), la lecture d'avant, partagée avec le menu (lireAExaminerPartage).
 const lireFacturesAvant = () => lireAExaminerPartage(async () => {
   await connexionPrete();
