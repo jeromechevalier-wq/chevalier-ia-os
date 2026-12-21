@@ -22,7 +22,8 @@
 --   8. Droits, registre, mode d'emploi, copie dans chaque espace.
 -- Refus : errcode P0001 et un code dans « detail » : voie_refusee, personne_obligatoire, nom_introuvable ; nom_par_bouton, cle_metier_figee, nom_depot (écriture directe dans la table).
 -- EN-TÊTE DE MISE EN SERVICE : (1) après 100 ; (2) après un rejeu de 007 (qui redonne des droits à tous les rôles) : rejouer 136 ; (3) retour arrière : scripts/136-revenir.sql.
--- CALCUL À CONNAÎTRE : « Proposé (N fois) » relit les bons de TOUTES les factures de l'espace (une passe) : réservé à la page des Réglages, jamais à une liste.
+-- CALCUL À CONNAÎTRE : « Proposé (N fois) » relit les bons de TOUTES les factures de l'espace (une passe, et rien du tout tant qu'aucune écriture n'est retenue) :
+-- réservé à la page des Réglages, jamais à une liste. À MESURER sur la base d'essai (volume réel) avant d'installer.
 
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 
@@ -123,7 +124,7 @@ $$;
 -- Toujours UNE ligne. chantier_id rempli = proposé ; sinon `raison` dit pourquoi (depot | inconnu | ambigu | ferme). `source` : nom (le nom exact d'un chantier) ou ecriture (retenue).
 create or replace function public.proposition_chantier_lu(p_texte text)
 returns table(cle text, chantier_id uuid, source text, raison text)
-language sql stable
+language sql   -- volatile (défaut) : règle 6 de 100, une fonction qui lit des tables n'est pas « stable » (relecture Fable de la PR 1285)
 set search_path = public, pg_temp as $$
   with c as (select public.norme_nom_chantier(p_texte) as cle),
   candidats as (
@@ -183,9 +184,14 @@ create trigger zz_noms_chantiers_lus_retenir after insert on public.affectations
 
 -- ------------------------------------------------------------------ 6. La table des Réglages
 create or replace view public.v_noms_chantiers_lus with (security_invoker = true) as
-with portes as (   -- une passe sur les bons de toutes les factures de l'espace
-  select public.norme_nom_chantier(b.chantier_lu) as cle, count(*)::integer as nb
-    from public.factures_identite i cross join lateral public.bons_chantiers_lus(i.id) b
+with retenues as (select distinct n0.cle from public.noms_chantiers_lus n0 where n0.archive_le is null),
+portes as (   -- une passe sur les bons de toutes les factures de l'espace, SEULEMENT s'il y a au moins une écriture en vigueur (table vide : aucune facture lue),
+              -- et seules les clés retenues sont comptées (relecture Fable de la PR 1285, point 3)
+  select k.cle, count(*)::integer as nb
+    from public.factures_identite i
+   cross join lateral public.bons_chantiers_lus(i.id) b
+   cross join lateral (select public.norme_nom_chantier(b.chantier_lu) as cle) k
+   where exists (select 1 from retenues) and k.cle in (select r.cle from retenues r)
    group by 1
 )
 select n.espace_id, n.id, n.ecrit, n.chantier_id, ch.nom as chantier_nom,

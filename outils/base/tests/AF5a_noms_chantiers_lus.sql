@@ -168,6 +168,13 @@ begin
   perform pg_temp.aff(v_f, 'bon', 'BL-6', 'chantier', pg_temp.id('Y'));
   perform pg_temp.aff(v_f, 'bon', 'BL-2', 'stock');
   perform pg_temp.egal(pg_temp.n(), 0, 'C6 : toute la facture, un bon sans mention et « Stock » ne retiennent rien');
+  -- C4b (décision prise seul, relecture Fable de la PR 1285, point 2) : le chantier choisi sur le bon est CELUI DU DESSUS (toute la facture) : affecter_facture (100) n'écrit
+  -- rien pour ce bon (« même valeur qu'au-dessus ») et l'écriture n'est PAS retenue. Cas courant (une facture d'un seul chantier) : y remédier toucherait affecter_facture.
+  v_g := pg_temp.fa('K', array['Mas du Soleil']);
+  perform pg_temp.aff(v_g, 'facture', null, 'chantier', pg_temp.id('Y'));
+  perform pg_temp.aff(v_g, 'bon', 'BL-1', 'chantier', pg_temp.id('Y'));
+  perform pg_temp.egal(pg_temp.n(), 0, 'C4b : le chantier du dessus choisi sur le bon ne retient pas l''écriture (limite connue)');
+  perform pg_temp.egal(pg_temp.prop(v_g, 'BL-1'), '-:inconnu', 'C4b : l''écriture reste inconnue');
   -- C4 : une écriture encore inconnue + un chantier choisi sur le bon : retenue toute seule.
   perform pg_temp.aff(v_f, 'bon', 'BL-2', 'chantier', pg_temp.id('X'));
   perform pg_temp.egal((select n.ecrit || '|' || n.cle || '|' || (n.chantier_id = pg_temp.id('X'))::text || '|' || n.cree_par from public.noms_chantiers_lus n),

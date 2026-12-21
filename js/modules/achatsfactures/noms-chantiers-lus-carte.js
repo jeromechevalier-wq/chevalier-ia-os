@@ -49,6 +49,7 @@ export function reglagesNomsChantiersLus(page, { lecture = false } = {}, { acces
   page.append(sec);
 
   const dire = (texte) => { erreur.textContent = texte ?? ''; erreur.hidden = !texte; };
+  let courants = []; // les écritures affichées : après « Supprimer », la ligne part sans relire toute la vue (relecture Fable de la PR 1285, point 3)
 
   async function supprimer(nom) {
     if (!(await demander(TEXTES_NOMS_LUS.titreConfirmation, TEXTES_NOMS_LUS.confirmation, { libelleOk: TEXTES_NOMS_LUS.supprimer, danger: true }))) return;
@@ -56,8 +57,10 @@ export function reglagesNomsChantiersLus(page, { lecture = false } = {}, { acces
     try { await (await acces()).retirerNomLu(nom.id); } catch (e) {
       console.warn('Achats : écriture de chantier non supprimée', e?.code ?? e?.message);
       dire(e?.message || TEXTES_NOMS_LUS.echec);
+      return;
     }
-    await lire();
+    courants = courants.filter((x) => x.id !== nom.id);
+    dessiner(courants);
   }
 
   function dessiner(noms) {
@@ -78,7 +81,8 @@ export function reglagesNomsChantiersLus(page, { lecture = false } = {}, { acces
     try {
       const r = await (await acces()).lireNomsLus();
       if (r.absente) { sec.remove(); return; }
-      dessiner(r.noms);
+      courants = r.noms;
+      dessiner(courants);
       sec.hidden = false;
     } catch (e) {
       console.warn('Achats : noms de chantiers lus illisibles', e?.code ?? e?.message);
