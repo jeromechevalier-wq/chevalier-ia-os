@@ -3,6 +3,8 @@
 import { MOTS_OU } from './affectation-mots.js';
 import { chantierAcceptable } from './agences.js';
 
+import { pourcentDeSommes, centimes } from './logique.js';
+
 const sansAccents = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 const num = (v) => (v === null || v === undefined || v === '' ? null : Number(v));
 
@@ -76,13 +78,13 @@ export const partsDeLigne = (lignes, ligneId) => (lignes ?? []).filter((x) => x.
  */
 export function pourcentageChantiers(lignes) {
   const rangs = lignes ?? [];
-  const reste = rangs.some((x) => x.ou === 'a_choisir');
   const montants = rangs.filter((x) => num(x.part_montant_ht) !== null);
-  const total = montants.reduce((s, x) => s + num(x.part_montant_ht), 0);
-  if (!montants.length || !(total > 0)) return { pct: null, complet: rangs.length > 0 && !reste };
-  if (!reste) return { pct: 100, complet: true };
-  const fait = montants.filter((x) => x.ou !== 'a_choisir').reduce((s, x) => s + num(x.part_montant_ht), 0);
-  return { pct: Math.max(0, Math.min(99, Math.floor((fait / total) * 100))), complet: false };
+  // La règle d'arrondi est celle de la liste des factures (logique.js, pourcentDeSommes : une seule fonction) ; les montants sont additionnés en centimes entiers.
+  return pourcentDeSommes({
+    nombre: rangs.length, reste: rangs.filter((x) => x.ou === 'a_choisir').length, montants: montants.length,
+    total: montants.reduce((t, x) => t + centimes(x.part_montant_ht), 0),
+    fait: montants.filter((x) => x.ou !== 'a_choisir').reduce((t, x) => t + centimes(x.part_montant_ht), 0),
+  });
 }
 
 /**
@@ -306,7 +308,7 @@ function morceauxCategories(lignes) {
     if (!g) { g = { cle, ligneId: x.rangee === 'ligne' ? String(x.ligne_id) : null, position: num(x.position) ?? Infinity, montant: null, faite: false }; m.set(cle, g); }
     // La valeur de la ligne est la même sur toutes ses parts : une seule suffit ; les montants des parts s'additionnent.
     g.faite = Boolean(x.categorie) || x.categorie_utile === false;
-    const mt = num(x.part_montant_ht);
+    const mt = centimes(x.part_montant_ht); // en centimes entiers (même somme que la base, migration 135)
     if (mt !== null) g.montant = (g.montant ?? 0) + mt;
   }
   return [...m.values()];
@@ -323,13 +325,12 @@ export function pourcentageCategories(lignes) {
   // AF4c (18/12/2026) : une facture sans aucune ligne lue n'a pas de catégorie à choisir : donnée manquante (« – ⓘ »), jamais « 0 % ». La raison passe avant « pas de montant ».
   if (!(lignes ?? []).some((x) => x.rangee === 'ligne')) return { pct: null, complet: false, raison: 'sans_ligne' };
   const morceaux = morceauxCategories(lignes);
-  const reste = morceaux.some((g) => !g.faite);
   const montants = morceaux.filter((g) => g.montant !== null);
-  const total = montants.reduce((s, g) => s + g.montant, 0);
-  if (!montants.length || !(total > 0)) return { pct: null, complet: morceaux.length > 0 && !reste, raison: 'sans_montant' };
-  if (!reste) return { pct: 100, complet: true };
-  const fait = montants.filter((g) => g.faite).reduce((s, g) => s + g.montant, 0);
-  return { pct: Math.max(0, Math.min(99, Math.floor((fait / total) * 100))), complet: false };
+  const r = pourcentDeSommes({
+    nombre: morceaux.length, reste: morceaux.filter((g) => !g.faite).length, montants: montants.length,
+    total: montants.reduce((t, g) => t + g.montant, 0), fait: montants.filter((g) => g.faite).reduce((t, g) => t + g.montant, 0),
+  });
+  return r.pct === null ? { ...r, raison: 'sans_montant' } : r;
 }
 
 /** « Reste : N lignes à choisir » pour les catégories : N = lignes pas faites ; `premiere` : la première par position ({ type: 'ligne', ligneId }), ou { type: 'facture' } (facture sans ligne). */

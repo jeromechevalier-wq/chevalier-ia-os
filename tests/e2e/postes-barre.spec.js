@@ -78,7 +78,7 @@ test('P5.2 un clic sur « Prix en hausse » (page hors famille) puis sur « Affa
   await capture(page, 'P5.2-menu-sans-onglet');
 });
 
-test('P5.3 « Factures » et « Nouvelles factures » : la même page, aucun onglet', async ({ page }) => {
+test('P5.3 « Factures » et « Factures en cours » : la même page, aucun onglet', async ({ page }) => {
   await clicMenu(page, 'achatsfactures/liste');
   expect(await hash(page)).toBe('#/achatsfactures/liste');
   await clicMenu(page, 'achatsfactures/liste/a-examiner');
@@ -132,7 +132,7 @@ test('P5.6 fermer le dernier onglet ramène à la DERNIÈRE PAGE affichée (jama
   await fermer(page, 'Alpha Matériaux').click();
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste/a-examiner');
   await expect(onglets(page)).toHaveCount(0);
-  // 16/12/2026 (onglet principal fixe) : sur « Nouvelles factures », la rangée reste visible avec ses onglets principaux, « Factures » surligné ; aucun onglet de travail.
+  // 16/12/2026 (onglet principal fixe) : sur « Factures en cours », la rangée reste visible avec ses onglets principaux, « Factures » surligné ; aucun onglet de travail.
   await expect(page.locator(CADRE)).toBeVisible();
   await expect(page.locator('[data-role="onglets-principaux"] [aria-selected="true"]')).toHaveText('Factures');
   await capture(page, 'P5.6-retour-derniere-page');

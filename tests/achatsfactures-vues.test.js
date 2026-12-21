@@ -18,8 +18,8 @@ const JEU = [
 const ids = (l) => l.map((x) => x.id);
 
 test('P2.1 les 3 vues fournies, leur ordre, leurs champs, gelées ; vue inconnue = null ; la vue par défaut existe ; adresse d’une vue', () => {
-  assert.deepEqual(VUES_FACTURES.map((v) => v.id), ['a-controler', 'toutes', 'acceptees-malgre-alerte']);
-  assert.deepEqual(VUES_FACTURES.map((v) => v.nom), ['Nouvelles factures', 'Factures', 'Acceptées malgré alerte']);
+  assert.deepEqual(VUES_FACTURES.map((v) => v.id), ['toutes', 'a-controler', 'rejetees']);
+  assert.deepEqual(VUES_FACTURES.map((v) => v.nom), ['Toutes les factures', 'Factures en cours', 'Rejetées']);
   assert.equal(TYPE_LISTE_FACTURES, 'facture');
   for (const v of VUES_FACTURES) {
     assert.equal(v.typeListe, 'facture'); assert.equal(v.origine, 'fournie'); assert.equal(v.tri, null);
@@ -31,12 +31,15 @@ test('P2.1 les 3 vues fournies, leur ordre, leurs champs, gelées ; vue inconnue
   assert.ok(Object.isFrozen(VUES_FACTURES));
   assert.equal(new Set(VUES_FACTURES.map((v) => v.id)).size, 3);
   assert.deepEqual(VUES_FACTURES.map((v) => v.criteres), [
-    { statuts: ['a_valider'], malgreAlerte: null }, { statuts: [], malgreAlerte: null }, { statuts: ['acceptee'], malgreAlerte: true },
+    { statuts: [], malgreAlerte: null }, { statuts: [], malgreAlerte: null, enCours: true }, { statuts: ['refusee'], malgreAlerte: null },
   ]);
-  assert.deepEqual(VUES_FACTURES.map((v) => v.compteur), [{ cle: 'achats.factures-a-examiner' }, null, null]);
-  assert.deepEqual(VUES_FACTURES.map((v) => v.libelleMenu), ['Nouvelles factures', 'Factures', null]);
+  assert.deepEqual(VUES_FACTURES.map((v) => v.compteur), [null, { cle: 'achats.factures-a-examiner' }, null]);
+  assert.deepEqual(VUES_FACTURES.map((v) => v.libelleMenu), ['Factures', 'Factures en cours', null]);
   assert.equal(vueParId('zzz'), null);
-  assert.equal(vueParId('toutes').nom, 'Factures');
+  assert.equal(vueParId('toutes').nom, 'Toutes les factures');
+  // 20/12/2026 : « Acceptées malgré alerte » n'est plus une vue fournie, mais une adresse ou une vue personnelle qui la nomme s'ouvre encore (L4).
+  assert.equal(vueParId('acceptees-malgre-alerte').origine, 'retiree');
+  assert.ok(vueLisible(vueParId('acceptees-malgre-alerte')));
   assert.equal(VUE_PAR_DEFAUT, 'a-controler');
   assert.ok(vueParId(VUE_PAR_DEFAUT));
   assert.equal(adresseDeVue('toutes'), 'achatsfactures/liste', 'par défaut : l’interrupteur livré (allumé)');
@@ -55,7 +58,7 @@ test('P2.2 appliquerVue : chaque vue garde les bonnes factures, la liste reçue 
 
 test('P2.3 le texte des critères d’une vue, mots exacts', () => {
   assert.deepEqual(VUES_FACTURES.map((v) => texteCriteres(v.criteres)), [
-    'Statut = À valider', 'toutes les factures', 'Statut = Acceptée, « malgré alerte » = oui',
+    'toutes les factures', 'en cours (une étape sous 100 %)', 'rejetées',
   ]);
 });
 
@@ -66,13 +69,13 @@ const lignes = (n, nt = 0) => Array.from({ length: n }, (_, i) => ({ id: `x${i}`
 
 test('P2.4 la phrase sous le titre : mots exacts, singulier, ↑ ↓, test, filtres ajoutés ; la recherche et le montant n’y sont pas', () => {
   const p = (o) => phraseFactures({ ...base, ...o }).texte;
-  assert.equal(p({ affichees: lignes(8, 1), lignesVue: 8 }), '8 factures dont 1 de test · trié par Date de la facture ↓ · vue : Statut = À valider');
-  assert.equal(p({ affichees: lignes(8), lignesVue: 8 }), '8 factures · trié par Date de la facture ↓ · vue : Statut = À valider');
-  assert.equal(p({ affichees: lignes(1), lignesVue: 8 }), '1 facture · trié par Date de la facture ↓ · vue : Statut = À valider');
-  assert.equal(p({ affichees: lignes(3), lignesVue: 3, tri: { critere: 'fournisseur', sens: 'asc' } }), '3 factures · trié par Fournisseur ↑ · vue : Statut = À valider');
+  assert.equal(p({ affichees: lignes(8, 1), lignesVue: 8 }), '8 factures dont 1 de test · trié par Date de la facture ↓ · vue : en cours (une étape sous 100 %)');
+  assert.equal(p({ affichees: lignes(8), lignesVue: 8 }), '8 factures · trié par Date de la facture ↓ · vue : en cours (une étape sous 100 %)');
+  assert.equal(p({ affichees: lignes(1), lignesVue: 8 }), '1 facture · trié par Date de la facture ↓ · vue : en cours (une étape sous 100 %)');
+  assert.equal(p({ affichees: lignes(3), lignesVue: 3, tri: { critere: 'fournisseur', sens: 'asc' } }), '3 factures · trié par Fournisseur ↑ · vue : en cours (une étape sous 100 %)');
   const filtre = { ...base.filtresAjoutes, fournisseurs: ['Point Q Matériaux'] };
   const avecFiltre = phraseFactures({ ...base, affichees: lignes(2), lignesVue: 8, filtresAjoutes: filtre });
-  assert.equal(avecFiltre.texte, '2 factures · trié par Date de la facture ↓ · vue : Statut = À valider + ton filtre : Fournisseur = Point Q Matériaux');
+  assert.equal(avecFiltre.texte, '2 factures · trié par Date de la facture ↓ · vue : en cours (une étape sous 100 %) + ton filtre : Fournisseur = Point Q Matériaux');
   const retirable = avecFiltre.parties.find((x) => x.filtre);
   assert.deepEqual(retirable.filtre, { cle: 'fournisseur', valeur: 'Point Q Matériaux', texte: 'Fournisseur = Point Q Matériaux' });
   // plusieurs filtres : séparés par « · »
@@ -80,7 +83,7 @@ test('P2.4 la phrase sous le titre : mots exacts, singulier, ↑ ↓, test, filt
   assert.ok(deux.endsWith('+ ton filtre : Fournisseur = Point Q Matériaux · N° contient « FA »'), deux);
   // la recherche ne s'écrit pas ; pas de montant ; sans filtre, pas de « + ton filtre »
   const cherche = p({ affichees: lignes(1), lignesVue: 8, recherche: 'loxbel' });
-  assert.equal(cherche, '1 facture · trié par Date de la facture ↓ · vue : Statut = À valider');
+  assert.equal(cherche, '1 facture · trié par Date de la facture ↓ · vue : en cours (une étape sous 100 %)');
   assert.doesNotMatch(cherche, /€|ton filtre|loxbel/);
   // les mots des filtres : « : » devient « = » pour 5 filtres, les autres gardent leurs mots
   assert.equal(texteFiltreAjoute({ libelle: 'Chantier : Villa' }), 'Chantier = Villa');
@@ -90,7 +93,7 @@ test('P2.4 la phrase sous le titre : mots exacts, singulier, ↑ ↓, test, filt
   assert.equal(texteFiltreAjoute({ libelle: 'Depuis le 01/11/2026' }), 'Depuis le 01/11/2026');
   assert.deepEqual(filtresAjoutesEnListe({ ...base.filtresAjoutes, du: '2026-11-01' }).map((x) => x.texte), ['Depuis le 01/11/2026']);
   // les parties en gras : le nombre, le tri, les critères
-  assert.deepEqual(phraseFactures({ ...base, affichees: lignes(2), lignesVue: 2 }).parties.filter((x) => x.gras).map((x) => x.texte), ['2', 'Date de la facture ↓', 'Statut = À valider']);
+  assert.deepEqual(phraseFactures({ ...base, affichees: lignes(2), lignesVue: 2 }).parties.filter((x) => x.gras).map((x) => x.texte), ['2', 'Date de la facture ↓', 'en cours (une étape sous 100 %)']);
 });
 
 test('P2.5 les cas particuliers : 0 ✓, rien trouvé (sans coche), au moins N (sans coche), mots des boutons', () => {
@@ -113,8 +116,8 @@ test('P2.5 les cas particuliers : 0 ✓, rien trouvé (sans coche), au moins N (
   assert.equal(TEXTE_BASE_VIDE, 'Aucune facture pour l’instant. Elles arrivent par e-mail.');
   // (b) la vue est vide mais la base a des factures : « 0 ✓ · » + le texte de la vue (mots exacts)
   assert.deepEqual(VUES_FACTURES.map((v) => p({ vue: v, affichees: [], lignesVue: 0 }).texte), [
-    '0 ✓ · Rien à contrôler : toutes les factures reçues ont été décidées.', '0 ✓ · Aucune facture.',
-    '0 ✓ · Aucune facture acceptée malgré une alerte.',
+    '0 ✓ · Aucune facture.', '0 ✓ · Tout est rangé : aucune facture en cours.',
+    '0 ✓ · Aucune facture rejetée.',
   ]);
   // liste incomplète : « au moins N » + bulle M6, sans coche ; 0 ligne lue : « au moins 0 facture », sans coche ni texte de vue vide
   const incomplete = p({ affichees: lignes(100), lignesVue: 100, complete: false });
@@ -124,7 +127,7 @@ test('P2.5 les cas particuliers : 0 ✓, rien trouvé (sans coche), au moins N (
   const zero = p({ affichees: [], lignesVue: 0, complete: false });
   assert.ok(zero.texte.startsWith('au moins 0 facture ·'), zero.texte);
   assert.equal(zero.coche, false);
-  assert.doesNotMatch(zero.texte, /✓|Rien à contrôler/);
+  assert.doesNotMatch(zero.texte, /✓|Tout est rangé/);
   assert.equal(p({ affichees: [], lignesVue: 0, complete: false, baseVide: true }).coche, false); // jamais une fausse coche
 });
 

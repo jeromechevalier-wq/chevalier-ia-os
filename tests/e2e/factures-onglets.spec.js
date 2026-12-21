@@ -48,7 +48,7 @@ async function demarrer(page, { options = {}, crochet = true, avant = null, rout
   if (avant) await page.addInitScript(avant);
   await connecter(page, undefined, route ? { route } : undefined);
 }
-/** Ouvre la vue « Nouvelles factures » par le menu (8 factures) et attend la liste. */
+/** Ouvre la vue « Factures en cours » par le menu (8 factures) et attend la liste. */
 async function versLaListe(page, chemin = 'achatsfactures/liste/a-examiner') {
   await clicMenu(page, chemin);
   await expect(lignes(page).first()).toBeVisible();
@@ -156,7 +156,7 @@ test('P6.4 retour sur Factures : l’état gardé (vue, filtre, recherche, tri) 
   await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
   const lectures = await lecturesFactures(page);
   await ongletFactures(page).click();
-  await expect(titre(page)).toContainText('Nouvelles factures');
+  await expect(titre(page)).toContainText('Factures en cours');
   await expect(lignes(page)).toHaveCount(1); // la facture acceptée a quitté la vue : les données ont été relues
   const apres = await texteDe(phrase(page));
   expect(apres).toMatch(/^1 facture /);
@@ -286,19 +286,19 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   await demarrer(page);
   const ouvrirAdresse = async (adresse) => { await page.goto(`/?emulateurs=1#/${adresse}`); await expect(titre(page)).toBeVisible(); await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0); };
   await ouvrirAdresse('achatsfactures/liste');
-  await expect(titre(page)).toContainText('Factures');
+  await expect(titre(page)).toContainText(/factures/i);
   expect(await hash(page)).toBe('#/achatsfactures/liste');
   await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
   await ouvrirAdresse('achatsfactures/liste/a-examiner');
-  await expect(titre(page)).toContainText('Nouvelles factures');
+  await expect(titre(page)).toContainText('Factures en cours');
   expect(await hash(page)).toBe('#/achatsfactures/liste/a-examiner');
   await expect(entree(page, 'achatsfactures/liste/a-examiner')).toHaveAttribute('aria-current', 'page');
   await ouvrirAdresse('achatsfactures/liste/acceptees-malgre-alerte');
   await expect(titre(page)).toContainText('Acceptées malgré alerte');
   expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
   const historique = () => page.evaluate(() => history.length);
-  for (const [alias, canonique, nom] of [['achatsfactures/dev/toutes', '#/achatsfactures/liste', 'Factures'], ['achatsfactures/dev', '#/achatsfactures/liste/a-examiner', 'Nouvelles factures'],
-    ['achatsfactures/liste/a-controler', '#/achatsfactures/liste/a-examiner', 'Nouvelles factures'], ['achatsfactures/liste/toutes', '#/achatsfactures/liste', 'Factures']]) {
+  for (const [alias, canonique, nom] of [['achatsfactures/dev/toutes', '#/achatsfactures/liste', 'Toutes les factures'], ['achatsfactures/dev', '#/achatsfactures/liste/a-examiner', 'Factures en cours'],
+    ['achatsfactures/liste/a-controler', '#/achatsfactures/liste/a-examiner', 'Factures en cours'], ['achatsfactures/liste/toutes', '#/achatsfactures/liste', 'Toutes les factures']]) {
     await ouvrirAdresse('achatsfactures/liste/acceptees-malgre-alerte');
     const avant = await historique();
     await ouvrirAdresse(alias);
@@ -306,7 +306,7 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
     expect(await hash(page), alias).toBe(canonique);
     expect(await historique(), alias).toBe(avant + 1); // une seule entrée : la redirection n'en ajoute pas
   }
-  for (const [inconnue, canonique, nom] of [['achatsfactures/liste/zzz', '#/achatsfactures/liste', 'Factures'], ['achatsfactures/dev/zzz', '#/achatsfactures/liste/a-examiner', 'Nouvelles factures']]) {
+  for (const [inconnue, canonique, nom] of [['achatsfactures/liste/zzz', '#/achatsfactures/liste', 'Toutes les factures'], ['achatsfactures/dev/zzz', '#/achatsfactures/liste/a-examiner', 'Factures en cours']]) {
     await ouvrirAdresse(inconnue);
     await expect(titre(page)).toContainText(nom);
     await expect(page.locator('[data-role="vue-avis"]')).toHaveText(`Cette vue n’existe pas : la vue « ${nom} » est affichée.`);
@@ -314,9 +314,9 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   }
   // « Vue ▾ » : adresse canonique, toujours aucun onglet (la liste est une page)
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Acceptées malgré alerte/ }).click();
-  await expect(titre(page)).toContainText('Acceptées malgré alerte');
-  expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
+  await page.locator('.menu-pop').getByRole('menuitem', { name: /Rejetées/ }).click();   // 20/12/2026 : les vues fournies sont Toutes / En cours / Rejetées
+  await expect(titre(page)).toContainText('Rejetées');
+  expect(await hash(page)).toBe('#/achatsfactures/liste/rejetees');
   expect(await noms(page)).toHaveLength(0); // une page : aucun onglet (le menu = une page, 06/12/2026)
   await expect(actif(page)).toHaveCount(0);
   await capture(page, 'P6.9-adresses');
@@ -335,7 +335,7 @@ test('P6.10 menu et état : « Factures » n’ouvre aucun onglet (le menu = une
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
   // autre entrée du menu : autre vue, sans recherche, même tri
   await clicMenu(page, 'achatsfactures/liste');
-  await expect(titre(page)).toContainText('Factures');
+  await expect(titre(page)).toContainText(/factures/i);
   expect(await noms(page)).toEqual([]);
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('');
   const t = await texteDe(phrase(page));
@@ -445,7 +445,7 @@ test('P6.17 non-régression de la barre : le menu n’ouvre aucun onglet (le men
 test('P6.19 interrupteur livré (allumé), SANS crochet : `liste` = la page à vues ; `dev/toutes` est un alias remplacé par `liste` ; filtre puis clic = onglet du fournisseur ; retour = filtre gardé ; « Vue ▾ » met liste/<id>', async ({ page }) => {
   await demarrer(page, { crochet: false });
   await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
-  await expect(titre(page)).toContainText('Factures');
+  await expect(titre(page)).toContainText(/factures/i);
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/liste');
   await expect(page.locator('.kanban')).toHaveCount(0);
   await expect(lignes(page).first()).toBeVisible();
@@ -458,8 +458,8 @@ test('P6.19 interrupteur livré (allumé), SANS crochet : `liste` = la page à v
   expect(await hash(page)).toBe('#/achatsfactures/liste?tri=date&sens=desc&q=FA-2026'); // AM3 : l'adresse de la liste porte son état (recherche comprise), Retour la rouvre à l'identique
   await expect(page.getByLabel('Rechercher une facture')).toHaveValue('FA-2026');
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: /Acceptées malgré alerte/ }).click();
-  expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
+  await page.locator('.menu-pop').getByRole('menuitem', { name: /Rejetées/ }).click();   // 20/12/2026 : vues fournies Toutes / En cours / Rejetées
+  expect(await hash(page)).toBe('#/achatsfactures/liste/rejetees');
   await capture(page, 'P6.19-interrupteur-livre');
 });
 

@@ -23,11 +23,11 @@ const entree = (libelle) => toutes().find((e) => e.libelle === libelle);
 const memoire = new Map();
 globalThis.localStorage = { getItem: (k) => (memoire.has(k) ? memoire.get(k) : null), setItem: (k, v) => memoire.set(k, String(v)), removeItem: (k) => memoire.delete(k) };
 
-test('1 « Nouvelles factures » est la 1re entrée, sous « Contrôler ce qu’on paie » (1re rubrique), compteur jaune, et ouvre la liste avec le filtre « à examiner »', () => {
+test('1 « Factures en cours » est la 1re entrée, sous « Contrôler ce qu’on paie » (1re rubrique), compteur jaune, et ouvre la vue « Factures en cours » (l’ancienne page, en sommeil, garde son filtre « à examiner »)', () => {
   const b = blocsDuMenu(ACHATS)[0];
   assert.equal(b.titres[0], 'Contrôler ce qu’on paie');
   const e = b.sections[0][0];
-  assert.equal(e.libelle, 'Nouvelles factures');
+  assert.equal(e.libelle, 'Factures en cours');
   assert.equal(e.chemin, 'achatsfactures/liste/a-examiner');
   assert.equal(e.compteur.couleur, 'jaune');
   const c = criteresDuFiltre(FILTRE_A_EXAMINER, CRITERES_VIDES);
@@ -40,9 +40,9 @@ test('1 « Nouvelles factures » est la 1re entrée, sous « Contrôler ce qu’
   assert.equal(nombreAExaminer(f, false), null, 'liste incomplète : nombre inconnu, jamais un faux chiffre');
 });
 
-test('LA-2 « Nouvelles factures » : la vue ouverte par le menu porte le même nom', () => {
-  assert.equal(entree('Nouvelles factures').vue, 'a-controler');
-  assert.equal(vueParId('a-controler').nom, 'Nouvelles factures');
+test('LA-2 « Factures en cours » : la vue ouverte par le menu porte le même nom', () => {
+  assert.equal(entree('Factures en cours').vue, 'a-controler');
+  assert.equal(vueParId('a-controler').nom, 'Factures en cours');
   assert.equal(entree('Factures à contrôler'), undefined);
 });
 
@@ -145,7 +145,7 @@ test('10 compteur : 0 = coche verte, inconnu (lecture en cours ou en échec) = r
   assert.equal(await avecDelai(async () => 4, 50), 4);
 });
 
-test('1 le nombre « Nouvelles factures » et la bulle du village partagent UNE lecture (5 s) ; une erreur n\'est jamais gardée', async () => {
+test('1 le nombre « Factures en cours » et la bulle du village partagent UNE lecture (5 s) ; une erreur n\'est jamais gardée', async () => {
   const { lireAExaminerPartage, GARDE_LECTURE_PARTAGEE } = await import('../js/modules/achatsfactures/compteur-menu.js');
   let t = 1000;
   const horloge = () => t;
@@ -165,7 +165,7 @@ test('1 le nombre « Nouvelles factures » et la bulle du village partagent UNE 
   assert.equal(appels, 4);
 });
 
-test('3 après une décision, le nombre « Nouvelles factures » est relu (lecture neuve) et annoncé ; une lecture en échec n\'annonce rien', async () => {
+test('3 après une décision, le nombre « Factures en cours » est relu (lecture neuve) et annoncé ; une lecture en échec n\'annonce rien', async () => {
   const { relireApresDecision, lireAExaminerPartage, CLE_COMPTEUR_FACTURES } = await import('../js/modules/achatsfactures/compteur-menu.js');
   const annonces = [];
   const annoncer = (cle, n) => annonces.push([cle, n]);
