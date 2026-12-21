@@ -163,13 +163,24 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   }
 
   // ------------------------------------------------------------ les ronds
+  /** Le bouton de la fiche, à droite de la ligne des étapes (même place pendant la lecture et après) ; null s'il n'y en a pas. */
+  function actionDeLaFiche(d) {
+    const b = actionFiche(d);
+    return b ? h('span', { class: 'etape-action-fiche', dataset: { role: 'action-fiche' } }, b) : null;
+  }
+
   function ronds(d) {
     if (etat === 'absente') return null;
     if (etat === 'erreur') {
       return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } }, h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'affectation-illisible' } }, MOTS_ETAPE.erreur, ' ',
         h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'relire-affectation' }, onclick: () => charger(d.f) }, MOTS_ETAPE.reessayer)));
     }
-    if (etat === 'chargement') return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } }, h('p', { class: 'aide', role: 'status' }, MOTS_ETAPE.chargement));
+    // Relecture Fable de la PR 1286 (21/12/2026) : pendant la lecture, le bouton de la fiche (« Rejeter la facture », « Annuler le rejet ») est DÉJÀ à sa place, à droite de
+    // la ligne des étapes (porteAction vrai) : il ne saute plus de la carte « Ta décision » vers la droite à la fin de la lecture.
+    if (etat === 'chargement') {
+      return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } },
+        h('div', { class: 'etape-ronds' }, h('p', { class: 'aide', role: 'status' }, MOTS_ETAPE.chargement), actionDeLaFiche(d)));
+    }
     const chantiers = pourcentageChantiers(lignes);
     const categories = pourcentageCategories(lignes);
     const reste = resteAChoisir(lignes);
@@ -188,7 +199,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       rondEtape('chantiers', MOTS_ETAPE.rondChantiers, chantiers),
       rondEtape('categories', MOTS_ETAPE.rondCategories, categories),
       h('span', { class: 'etape-rond eteint', dataset: { rond: 'comptes' } }, rond(0, true), MOTS_ETAPE.rondComptes, ' ', h('small', {}, MOTS_ETAPE.plusTard)),
-      (() => { const b = actionFiche(d); return b ? h('span', { class: 'etape-action-fiche', dataset: { role: 'action-fiche' } }, b) : null; })());
+      actionDeLaFiche(d));
     // Sous les ronds (AF4, Q5) : « Reste », « Suite », « Retour » ou « Tout est affecté ». Les bons de livraison (rond 1) ne comptent pas. Une facture rejetée garde seulement « Reste ».
     const sous = etatSousRonds({ ouverte: etapeOuverte, chantiersFinis: reste.n === 0, categoriesFinies: resteCat.n === 0, vide: !lignes.length });
     // « Reste » montre la rangée qui porte la case à choisir (le bon de la ligne, sinon « Toute la facture »), comme sur le dessin v2-2a.
@@ -600,8 +611,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     charger, ronds, bloc, destination, destinationGardee, ancienCadre, poseeALEtape, ouvrir,
     /** L'étape n'a pas pu être lue (relecture Fable 1231, M10) : la case grisée d'une facture rejetée dit « – ⓘ », jamais « rien à affecter ». */
     enErreur: () => etat === 'erreur',
-    /** La ligne des étapes est dessinée (elle porte alors le bouton de la fiche : « Rejeter la facture » ou « Annuler le rejet »). */
-    porteAction: () => etat === 'ok',
+    /** La ligne des étapes est dessinée ou en cours de lecture (elle porte alors le bouton de la fiche : « Rejeter la facture » ou « Annuler le rejet ») ; vue absente ou erreur : non. */
+    porteAction: () => etat === 'ok' || etat === 'chargement',
     /** L'étape remplace le tableau « Les lignes » (seulement quand elle se lit). */
     ouverte: () => etapeOuverte !== null && (etat === 'ok' || etat === 'chargement'),
     etat: () => etat,

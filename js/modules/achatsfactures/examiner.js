@@ -214,6 +214,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   function nomCompletFacture(texte) {
     const n = d?.f?.numero;
     if (!n) return null;
+    if (/ la facture$/.test(texte)) return `${texte} ${n}`; // « Rejeter la facture » (bouton de la ligne des étapes) : « Rejeter la facture 123 », le texte affiché puis le numéro
     return /^(Accepter|Rejeter)$/.test(texte) ? `${texte} la facture ${n}` : `${texte}, facture ${n}`;
   }
   /** Une écriture commence ou finit : la pile (option `surOccupation`) en est prévenue. */
@@ -1003,7 +1004,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const f = d.f;
     if (f.statut === 'refusee') return h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'annuler-rejet' }, onclick: () => annulerLeRejet() }, icone('rotate-ccw', { taille: 16 }), TEXTES_FICHE_REJETEE.annuler);
     if (f.statut !== 'a_valider' && !(f.statut === 'acceptee' && !donnees().estSupabase())) return null;
-    return h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, occupe: false, exclusifs: 'decision', 'aria-label': nomCompletFacture(TEXTES_REJET.bouton), dataset: { action: 'rejeter' }, onclick: () => rejeter() },
+    return h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, occupe: false, exclusifs: 'decision', 'aria-label': nomCompletFacture(TEXTES_REJET.titre), dataset: { action: 'rejeter' }, onclick: () => rejeter() },
       icone('x', { taille: 16 }), TEXTES_REJET.titre);
   }
 

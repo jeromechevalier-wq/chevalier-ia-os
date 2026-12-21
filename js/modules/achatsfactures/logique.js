@@ -14,6 +14,22 @@ export const COLONNES_AVANCEMENT = ['facture_id', 'rangees', 'chantiers_reste', 
   'lignes', 'categories_morceaux', 'categories_reste', 'categories_montants', 'categories_total_ht', 'categories_fait_ht'];
 export const TRI_AVANCEMENT = ['facture_id'];
 
+/**
+ * LA règle de repli de la lecture de l'avancement, la MÊME pour le chiffre du menu (écran et serveur, compteur-menu.js) et pour la liste (donnees.js) : seule la vue ABSENTE
+ * ou FERMÉE par la porte (404 `relation_inconnue` : 135 pas installée, ou 404 d'une base Supabase qui ne l'a jamais ; 403 `lecture_refusee` : porte plus ancienne) fait revenir
+ * à la règle d'avant (« à valider »). Toute autre erreur (délai dépassé, droit, réseau, panne) et toute lecture coupée sont des ERREURS : jamais un repli silencieux qui changerait
+ * le nombre. Même test que `vueAbsente` des autres écrans Achats (achatscommun/periode-base.js), recopié ici (ce fichier n'importe rien).
+ */
+export const avancementAbsent = (e) => Boolean(e && typeof e === 'object' && (e.statut === 404 || e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee'));
+
+/** Lit l'avancement de toutes les factures : les rangées, ou null si la vue est absente ou fermée (`avancementAbsent`). Toute autre erreur, et une lecture coupée, est levée. */
+export async function lireAvancement(client) {
+  let a;
+  try { a = await client.lire(VUE_AVANCEMENT, { colonnes: COLONNES_AVANCEMENT, filtres: [], tri: [...TRI_AVANCEMENT] }); } catch (e) { if (avancementAbsent(e)) return null; throw e; }
+  if (a?.tronque || !Array.isArray(a?.lignes)) throw new Error('Lecture de l\u2019avancement des factures incomplète.');
+  return a.lignes;
+}
+
 const vide = (v) => v === null || v === undefined || v === '';
 /** Un montant (nombre ou texte de la base) en centimes entiers ; null s'il est vide. */
 export const centimes = (v) => (vide(v) ? null : Math.round(Number(v) * 100));

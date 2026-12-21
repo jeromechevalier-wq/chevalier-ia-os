@@ -37,9 +37,10 @@ const jeu = [
   { id: 'd2', statut: 'refusee' },
 ];
 
-/** Un faux client qui APPLIQUE les filtres eq, is et in. */
+/** Un faux client qui APPLIQUE les filtres eq, is et in. Base sans la vue 135 : la porte répond 404 `relation_inconnue` (seul cas, avec `lecture_refusee`, où le menu se replie). */
 function clientQuiFiltre(lignes, tronque = false) {
   return { lire: async (table, { filtres = [] }) => {
+    if (table === 'v_factures_avancement') throw Object.assign(new Error('Table ou vue inconnue.'), { statut: 404, codeServeur: 'relation_inconnue' });
     assert.equal(table, TABLE_FACTURES);
     const ok = (l) => filtres.every(([col, op, val]) => (op === 'eq' ? l[col] === val : op === 'is' ? (l[col] ?? null) === val : op === 'in' ? val.includes(l[col]) : false));
     return { lignes: lignes.filter(ok), tronque };

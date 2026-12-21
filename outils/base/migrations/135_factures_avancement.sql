@@ -14,7 +14,8 @@
 --     chantiers_fait_ht (montant affecté : destination choisie), lignes (nombre de lignes), categories_morceaux (lignes, ou la facture entière sans ligne ; le « reste non
 --     réparti » n'est pas un morceau), categories_reste (morceaux sans catégorie), categories_montants (morceaux avec un montant), categories_total_ht (montant total des
 --     morceaux), categories_fait_ht (montant catégorisé). Une ligne est « faite » si elle a une catégorie OU si elle n'en a pas besoin (categorie_utile faux).
--- Vitesse : mesurée par scripts/135-volume.sql (1 000 factures de 20 lignes).
+-- Vitesse : mesurée par scripts/135-volume.sql (1 000, 3 000 et 10 000 factures de 20 lignes), lue en entier ET par pages de 1 000 comme l'écran et le menu : la vue est
+--   recalculée en entier à chaque page (21/12/2026 : 0,2 à 0,3 s à 1 000 factures, 1,3 s à 3 000, 9,4 s à 10 000). Compter les factures de chaque espace avant de l'installer.
 -- Droits : lecture pour porte seulement (l'écran et le chiffre du menu) ; rien pour public, robot_reflets (n8n), indicateurs, robot_courrier, robot_lecture.
 -- Sans elle, l'écran se replie seul (colonnes « – ⓘ », vue « Factures en cours » = factures à valider, comme avant), sans message d'erreur.
 -- Rejouable (deux fois de suite sans erreur). Retour arrière : scripts/135-revenir.sql (retire la vue, rien d'autre). Prouvée par tests/135_factures_avancement.sql.
@@ -45,7 +46,7 @@ select m.espace_id, m.facture_id,
                count(*) filter (where a.ou = 'a_choisir') as a_choisir,
                count(a.part_montant_ht) as montants,
                sum(a.part_montant_ht) as total_ht,
-               sum(a.part_montant_ht) filter (where a.ou <> 'a_choisir') as fait_ht,
+               sum(a.part_montant_ht) filter (where a.ou is distinct from 'a_choisir') as fait_ht,
                a.rangee in ('ligne', 'toute_la_facture') as morceau,
                bool_or(coalesce(a.categorie, '') <> '' or a.categorie_utile is false) as faite
           from public.v_affectation_lignes a

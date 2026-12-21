@@ -3,7 +3,7 @@
 // base sans la vue 135 : factures « à valider », comme avant. La MÊME lecture que la bulle de l'accueil village (donnees.js, compterFacturesAValider) ; lecture incomplète = null (rien n'est montré).
 // L'adresse achatsfactures/liste/a-examiner ouvre la liste avec le filtre « Statut : À valider » déjà posé (retirable par sa pastille).
 import { vueParId, vueDuCompteur, appliquerVue, filtresBaseDeLaVue, VUE_A_VALIDER } from './vues.js';
-import { VUE_AVANCEMENT, COLONNES_AVANCEMENT, TRI_AVANCEMENT, poserAvancement } from './logique.js';
+import { lireAvancement, poserAvancement } from './logique.js';
 
 // « Facture à contrôler » est défini UNE fois, dans la vue `a-controler` (vues.js, P3) : ici on la lit seulement.
 export const CLE_COMPTEUR_FACTURES = 'achats.factures-a-examiner';
@@ -41,16 +41,16 @@ export async function compterAExaminer(client) {
     return lue.tronque ? null : lue.lignes.length;
   }
   // « Factures en cours » (20/12/2026) : la base rend l'avancement de chaque facture (vue 135), la règle de la vue de la liste est appliquée ici, comme à l'écran.
-  // Sans la vue 135 (pas encore installée, lecture refusée) : jamais d'erreur, le nombre d'avant (factures « à valider », filtré par la base).
-  let avancement = null;
-  try { avancement = await client.lire(VUE_AVANCEMENT, { colonnes: COLONNES_AVANCEMENT, filtres: [], tri: [...TRI_AVANCEMENT] }); } catch { avancement = null; }
+  // Sans la vue 135 (pas encore installée, ou fermée par la porte) : le nombre d'avant (factures « à valider », filtré par la base). Toute autre erreur, ou une lecture
+  // coupée, est levée (logique.js, lireAvancement : la MÊME règle que la liste) : le menu ne montre rien, jamais un nombre « à valider » différent de celui de la liste.
+  const avancement = await lireAvancement(client);
   if (!avancement) {
     const lue = await client.lire('factures', { colonnes: ['id'], filtres: filtresBaseDeLaVue(VUE_A_VALIDER), tri: ['id'] });
     return lue.tronque ? null : lue.lignes.length;
   }
   // Jamais `filtres: null` : on lit sans filtre et la vue est appliquée ici.
   const lue = await client.lire('factures', { colonnes: ['id', 'statut'], filtres: [], tri: ['id'] });
-  return lue.tronque || avancement.tronque || !vue ? null : appliquerVue(poserAvancement(lue.lignes, avancement.lignes), vue).length;
+  return lue.tronque || !vue ? null : appliquerVue(poserAvancement(lue.lignes, avancement), vue).length;
 }
 
 /** Une lecture réussie du nombre reste partagée pendant 5 s : le menu et la bulle de l'accueil village, ouverts ensemble, ne lisent la base qu'une fois. */

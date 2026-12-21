@@ -298,7 +298,7 @@ html body .corr-historique table.corr-tableau-historique th, html body .corr-his
 
 /* AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture (ronds, cases « Où », lignes en gris). Couleurs du thème seulement (clair et sombre). */
 .etape-ronds-zone { display: flex; flex-direction: column; gap: var(--esp-2); margin-block: var(--esp-2) var(--esp-3); }
-.etape-ronds-zone > p { margin: 0; }
+.etape-ronds-zone > p, .etape-ronds > p { margin: 0; }
 .etape-ronds { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; }
 /* Ligne 66 (20/12/2026) : le bouton de la fiche (« Rejeter la facture » / « Annuler le rejet ») à droite de la ligne des étapes. */
 .etape-action-fiche { margin-inline-start: auto; }

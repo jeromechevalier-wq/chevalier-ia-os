@@ -10,7 +10,7 @@ import {
 } from '../js/modules/achatsfactures/logique.js';
 import { VUES_FACTURES, VUES_RETIREES, vueParId, appliquerVue, vueLisible, vueDeSegments, adresseDeVue, TEXTES_VIDE_VUE, VUE_A_VALIDER, filtresBaseDeLaVue } from '../js/modules/achatsfactures/vues.js';
 import { compterAExaminer, nombreAExaminer } from '../js/modules/achatsfactures/compteur-menu.js';
-import { CRITERES_VIDES, filtrer, trier, pastillesFiltres, retirerCritere, nombreFiltres, colonneFiltree, COLONNES_AVANCEMENT_FILTRE, MOT_REJETEE } from '../js/modules/achatsfactures/logique.js';
+import { CRITERES_VIDES, filtrer, trier, pastillesFiltres, retirerCritere, nombreFiltres, colonneFiltree, COLONNES_AVANCEMENT_FILTRE, MOT_REJETEE, avancementAbsent } from '../js/modules/achatsfactures/logique.js';
 import { etatValide, etatInitial, CLES_FILTRES_RECENTES } from '../js/modules/achatsfactures/etat-vues.js';
 import { facturesCsv, ENTETES_FACTURES } from '../js/modules/achatsfactures/export-csv.js';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
@@ -147,7 +147,16 @@ test('L4 les trois vues fournies ; « Factures en cours » = pas rejetée et une
   assert.deepEqual(appels.map((a) => a.table), [VUE_AVANCEMENT, 'factures']);
   assert.deepEqual(appels[0].colonnes, COLONNES_AVANCEMENT); assert.ok(appels.every((a) => Array.isArray(a.filtres) && Array.isArray(a.tri) && a.tri.length > 0));
   assert.equal(await compterAExaminer({ lire: async (table) => ({ lignes: table === 'factures' ? FACTURES : SOMMES, tronque: table === 'factures' }) }), null, 'liste coupée : aucun nombre');
-  assert.equal(await compterAExaminer({ lire: async (table) => ({ lignes: table === 'factures' ? FACTURES : SOMMES, tronque: table !== 'factures' }) }), null, 'avancement coupé : aucun nombre');
+  // Relecture Fable de la PR 1286 : LA même règle pour le menu et la liste (logique.js, lireAvancement). Avancement coupé : erreur (le menu ne montre rien, la liste dit son erreur).
+  await assert.rejects(compterAExaminer({ lire: async (table) => ({ lignes: table === 'factures' ? FACTURES : SOMMES, tronque: table !== 'factures' }) }), /incomplète/, 'avancement coupé : erreur, jamais le nombre « à valider »');
+  // Vue absente (404 relation_inconnue) ou fermée par la porte (403 lecture_refusee) : repli sur « à valider », filtré par la base.
+  const sansVue = (code) => ({ lire: async (table, o) => { if (table === VUE_AVANCEMENT) throw Object.assign(new Error('refus'), { codeServeur: code }); return { lignes: FACTURES.filter((f) => f.statut === 'a_valider' || !o.filtres.length), tronque: false }; } });
+  for (const code of ['relation_inconnue', 'lecture_refusee']) assert.equal(await compterAExaminer(sansVue(code)), FACTURES.filter((f) => f.statut === 'a_valider').length, code);
+  // Toute autre erreur (délai dépassé, droit, réseau) : levée, jamais un repli silencieux qui changerait le nombre.
+  for (const code of ['delai_depasse', 'erreur_base', undefined]) await assert.rejects(compterAExaminer(sansVue(code)), /refus/, String(code));
+  assert.equal(avancementAbsent({ codeServeur: 'relation_inconnue' }), true); assert.equal(avancementAbsent({ codeServeur: 'lecture_refusee' }), true);
+  assert.equal(avancementAbsent({ statut: 404, codeServeur: '42P01' }), true, 'base Supabase sans la vue');
+  assert.equal(avancementAbsent({ statut: 500 }), false); assert.equal(avancementAbsent({ statut: 403, codeServeur: 'acces_refuse' }), false); assert.equal(avancementAbsent({ codeServeur: 'reconnexion' }), false); assert.equal(avancementAbsent(new Error('x')), false); assert.equal(avancementAbsent(null), false);
   // Vues et adresses d'avant : toujours ouvertes, sans erreur.
   assert.equal(adresseDeVue('a-controler'), 'achatsfactures/liste/a-examiner'); assert.equal(adresseDeVue('rejetees'), 'achatsfactures/liste/rejetees');
   assert.deepEqual(vueDeSegments(['liste', 'a-examiner'], true), { vue: 'a-controler', canonique: true, inconnue: false });
@@ -205,7 +214,7 @@ test('L6 base sans la vue 135 : aucune erreur ; « Factures en cours » redevien
   assert.deepEqual(ids(appliquerVue(FACTURES, vueParId('a-controler'))), ['f-zero', 'f-sans-montant']);
   assert.equal(nombreAExaminer(FACTURES, true), 2);
   const appels = [];
-  const sansVue = { lire: async (table, o) => { appels.push({ table, ...o }); if (table !== 'factures') throw new Error('relation inconnue'); return { lignes: FACTURES.filter((x) => x.statut === 'a_valider'), tronque: false }; } };
+  const sansVue = { lire: async (table, o) => { appels.push({ table, ...o }); if (table !== 'factures') throw Object.assign(new Error('relation inconnue'), { statut: 404, codeServeur: 'relation_inconnue' }); return { lignes: FACTURES.filter((x) => x.statut === 'a_valider'), tronque: false }; } };
   assert.equal(await compterAExaminer(sansVue), 2);
   assert.deepEqual(appels.at(-1).filtres, [['statut', 'eq', 'a_valider']]);
   assert.deepEqual(filtresBaseDeLaVue(VUE_A_VALIDER), [['statut', 'eq', 'a_valider']]);

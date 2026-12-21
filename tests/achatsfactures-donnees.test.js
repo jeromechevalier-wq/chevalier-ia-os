@@ -51,6 +51,19 @@ describe('lecture de la liste', () => {
     expect(appels.find((a) => a.table === TABLE_CHANTIERS).colonnes).toEqual(COLONNES_CHANTIERS); expect(appels.find((a) => a.table === TABLE_AGENCES).colonnes).toEqual(COLONNES_AGENCES)
     expect(appels.filter((a) => a.table === 'v_factures_avancement')).toHaveLength(1)
   })
+  test('avancement (vue 135) : LA règle du chiffre du menu ; vue absente ou fermée (404, 403) : repli sans erreur ; autre erreur ou lecture coupée : erreur de la liste', async () => {
+    for (const codeServeur of ['relation_inconnue', 'lecture_refusee']) {
+      const { client } = fauxClient({ factures: ok([fact()]), v_factures_avancement: Object.assign(new Error('refus'), { codeServeur }) });
+      const r = await creerDonnees({ client, actions: {} }).chargerFactures();
+      expect(r.avancementLu).toBe(false); expect(r.liste.map((f) => f.id)).toEqual(['f1'])
+    }
+    const panne = fauxClient({ factures: ok([fact()]), v_factures_avancement: Object.assign(new Error('délai'), { code: 'refus', codeServeur: 'delai_depasse' }) });
+    expect(await resultat(creerDonnees({ client: panne.client, actions: {} }).chargerFactures())).toBe('refus')
+    const coupee = fauxClient({ factures: ok([fact()]), v_factures_avancement: ok([], { tronque: true }) });
+    let message = '';
+    await creerDonnees({ client: coupee.client, actions: {} }).chargerFactures().catch((e) => { message = e.message; });
+    expect(message).toMatch(/incomplète/)
+  })
   test('les analyses ne sont lues que pour les factures à valider, et rangées par identifiant', async () => {
     const { client, appels } = fauxClient({
       factures: ok([fact({ id: 'a', statut: 'a_valider' }), fact({ id: 'b' })]),

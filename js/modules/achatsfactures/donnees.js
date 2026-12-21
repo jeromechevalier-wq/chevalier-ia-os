@@ -10,7 +10,7 @@ import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './contro
 import { favorisDeReponse } from './favoris.js';
 import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
-import { VUE_AVANCEMENT, COLONNES_AVANCEMENT, TRI_AVANCEMENT, poserAvancement, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN } from './logique.js';
+import { lireAvancement, poserAvancement, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN } from './logique.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
@@ -106,9 +106,11 @@ export function creerDonnees({ client, actions }) {
    */
   async function chargerFactures() {
     const c = valeur(client);
-    // Liste des factures (20/12/2026) : l'avancement de chaque facture (vue 135), lu EN MÊME TEMPS que les factures. Vue absente, lecture refusée ou coupée : null, jamais
-    // d'erreur (les colonnes disent « – ⓘ », « Factures en cours » redevient « à valider »).
-    const avancementEnCours = Promise.resolve().then(() => c.lire(VUE_AVANCEMENT, { colonnes: COLONNES_AVANCEMENT, tri: [...TRI_AVANCEMENT] })).then((a) => (a?.tronque || !Array.isArray(a?.lignes) ? null : a.lignes), () => null);
+    // Liste des factures (20/12/2026) : l'avancement de chaque facture (vue 135), lu EN MÊME TEMPS que les factures. LA règle du chiffre du menu (logique.js, lireAvancement) :
+    // vue absente ou fermée par la porte : null, sans message (les colonnes disent « – ⓘ », « Factures en cours » redevient « à valider ») ; toute autre erreur, ou une
+    // lecture coupée, est l'erreur de la liste (plus bas), comme le chiffre du menu qui ne montre alors rien : jamais deux nombres différents.
+    const avancementEnCours = Promise.resolve().then(() => lireAvancement(c));
+    avancementEnCours.catch(() => {}); // attendue plus bas : une erreur levée avant ne reste jamais « non rattrapée »
     const lue = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES, tri: [{ col: 'created_at', asc: false }, 'id'] });
     const chantiers = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['id'] }); // une erreur ici est celle de la liste : on ne montre pas des factures sans leur chantier
     let agences = [];
