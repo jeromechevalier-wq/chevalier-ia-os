@@ -38,11 +38,11 @@ async function remplir(essai) {
 
 const repartition = (r) => `${r.anomalie} anomalie(s), ${r.a_verifier} à vérifier, ${r.non_controle} non contrôlée(s), ${r.aucun} sans alerte`;
 const essai = await remplir(true);
-console.log(`Essai : ${essai.factures} facture(s) à valider recevraient un statut (${repartition(essai)}). Rien n'a été écrit.`);
+console.log(`Essai : ${essai.factures} facture(s) à valider recevraient un statut (${repartition(essai)}) ; ${essai.retirees} statut(s) de factures décidées seraient retirés. Rien n'a été écrit.`);
 const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
 const reponse = await rl.question('Tape OUI pour remplir le statut : ');
 rl.close();
 if (reponse.trim() !== 'OUI') { console.log('Rien n\'a été fait.'); process.exit(0); }
 const fait = await remplir(false);
-console.log(`Fait : ${fait.factures} facture(s) (${repartition(fait)}) ; ${fait.creees} ligne(s) créée(s), ${fait.changees} changée(s), ${fait.inchangees} inchangée(s) ; `
+console.log(`Fait : ${fait.factures} facture(s) (${repartition(fait)}) ; ${fait.creees} ligne(s) créée(s), ${fait.changees} changée(s), ${fait.inchangees} inchangée(s), ${fait.retirees} retirée(s) (factures décidées) ; `
   + `${fait.demandes_closes} demande(s) de la file close(s).`);

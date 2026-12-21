@@ -104,7 +104,7 @@ begin
     perform pg_temp.egal(has_table_privilege(r, 'public.factures_controles', 'SELECT') or has_table_privilege(r, 'public.factures_controles', 'INSERT')
       or has_table_privilege(r, 'public.factures_controles_a_refaire', 'SELECT') or has_table_privilege(r, 'public.factures_controles_reglage', 'SELECT')
       or has_table_privilege(r, 'public.factures_controles_etat', 'SELECT'), false, 'A1-11 : ' || r || ' ne lit rien du statut et n''écrit pas le statut');
-    foreach f in array array['public.factures_controles_ecrire(jsonb, text)', 'public.factures_controles_file_prendre(integer)', 'public.factures_controles_file_clore(uuid[])',
+    foreach f in array array['public.factures_controles_ecrire(jsonb, text)', 'public.factures_controles_retirer(uuid[])', 'public.factures_controles_file_prendre(integer)', 'public.factures_controles_file_clore(uuid[])',
                              'public.factures_controles_demander(text, text, text)', 'public.factures_controles_noter_empreinte(text, integer)',
                              'public.regler_controles_factures_source(text, text, uuid)'] loop
       perform pg_temp.egal(has_function_privilege(r, f, 'EXECUTE'), false, 'A1-11 : ' || r || ' n''exécute pas ' || f);
@@ -146,6 +146,7 @@ begin
   foreach v in array array['assistant', 'assistant:claude', 'assistant:chatgpt', 'robot:courrier', 'robot:copie', 'robot:regles', 'n8n'] loop
     perform pg_temp.voie(v);
     perform pg_temp.doit_echouer('select public.factures_controles_ecrire(''[]''::jsonb, ''ouverture'')', 'controles_voie_refusee');
+    perform pg_temp.doit_echouer('select public.factures_controles_retirer(array[]::uuid[])', 'controles_voie_refusee');
     perform pg_temp.doit_echouer('select public.factures_controles_file_prendre(10)', 'controles_voie_refusee');
     perform pg_temp.doit_echouer('select public.factures_controles_file_clore(array[]::uuid[])', 'controles_voie_refusee');
     perform pg_temp.doit_echouer(format('select public.factures_controles_noter_empreinte(%L, 1)', repeat('b', 64)), 'controles_voie_refusee');
@@ -165,9 +166,21 @@ begin
     perform pg_temp.egal((select count(*)::int from pg_trigger g where g.tgrelid = ('public.' || t)::regclass and g.tgname in ('zy_controles_ajout', 'zy_controles_modification') and not g.tgisinternal), 2,
       'A1-2 : ' || t || ' a ses deux déclencheurs (ajout, modification)');
   end loop;
-  -- Pas besoin (aucun contrôle ne les lit) : chantiers, agences, affectations, refus « pas la même facture ».
-  foreach t in array array['chantiers', 'etablissements_fournisseur', 'affectations_achats', 'factures_meme_refus'] loop
+  -- Agences (relecture du 22/12) : la vue des factures de test passe par le fournisseur de l'agence : un déclencheur de MODIFICATION seulement (une agence neuve n'a pas de facture).
+  perform pg_temp.egal((select count(*)::int from pg_trigger g where g.tgrelid = 'public.etablissements_fournisseur'::regclass and g.tgname = 'zy_controles_modification' and not g.tgisinternal), 1,
+    'A1-2 : etablissements_fournisseur a son déclencheur de modification (fournisseur de l''agence)');
+  -- Pas besoin (aucun contrôle ne les lit) : chantiers, affectations, refus « pas la même facture ».
+  foreach t in array array['chantiers', 'affectations_achats', 'factures_meme_refus'] loop
     perform pg_temp.egal((select count(*)::int from pg_trigger g where g.tgrelid = ('public.' || t)::regclass and g.tgname like 'zy_controles%'), 0, 'A1-2 : ' || t || ' sans déclencheur (aucun contrôle ne la lit)');
+  end loop;
+  -- Tout rôle qui peut écrire une table à déclencheur peut ajouter dans la file (sinon son écriture échouerait) : vérifié rôle par rôle, table par table.
+  foreach t in array array['factures_identite', 'factures_scans', 'factures_decisions', 'factures_corrections', 'lignes_facture_lues', 'lignes_facture_corrigees', 'ibans_reconnus',
+                           'factures_a_la_main', 'factures_meme_confirmes', 'fournisseurs', 'etablissements_fournisseur'] loop
+    perform pg_temp.egal((select string_agg(r, ', ') from unnest(array['porte', 'robot_reflets', 'robot_lecture', 'robot_courrier', 'indicateurs']) r
+                           where (has_table_privilege(r, ('public.' || t)::regclass, 'INSERT') or has_table_privilege(r, ('public.' || t)::regclass, 'UPDATE')
+                                  or has_any_column_privilege(r, ('public.' || t)::regclass, 'INSERT') or has_any_column_privilege(r, ('public.' || t)::regclass, 'UPDATE'))
+                             and not has_table_privilege(r, 'public.factures_controles_a_refaire', 'INSERT')), null,
+      'A1-2 : ' || t || ' : chaque rôle qui l''écrit peut ajouter une demande');
   end loop;
 end $$;
 
@@ -247,8 +260,41 @@ begin
   perform pg_temp.egal(pg_temp.attente_total(), v_n, 'A1-2 : fournisseur retouché hors SIREN, nom, essai : aucune demande');
   perform public.modifier_fournisseur(v_four, '{"nom": "Fournisseur MARQA renommé"}'::jsonb, 'alice@exemple.test');
   perform pg_temp.egal(pg_temp.attente_cle('s:' || v_s) >= 1, true, 'A1-2 : fournisseur renommé : une demande « s:<SIREN> » (la fonction écrit le fournisseur en plusieurs instructions ; la file les regroupe en un seul groupe)');
+  -- La case « essai » (relecture du 22/12) : « toutes », même AVEC un SIREN (la vue des tests passe aussi par l'agence de la facture).
+  v_n := pg_temp.attente_toutes();
+  perform public.modifier_fournisseur(v_four, '{"essai": true}'::jsonb, 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.attente_toutes() > v_n, true, 'A1-2 : fournisseur avec SIREN coché « essai » : une demande « toutes »');
+  v_n := pg_temp.attente_toutes();
+  perform public.modifier_fournisseur(v_four, '{"essai": false}'::jsonb, 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.attente_toutes() > v_n, true, 'A1-2 : fournisseur décoché « essai » : une demande « toutes »');
 end $$;
 reset role;
+
+-- Agence rattachée à un autre fournisseur (relecture du 22/12) : « toutes » ; une retouche de l'agence sans changer son fournisseur : rien (compte d'administration, comme une décision).
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+do $$
+declare v_autre uuid; v_n int; v_ag uuid := (select agence_id from ids_a); v_four uuid := (select fournisseur_id from ids_a);
+begin
+  insert into public.fournisseurs (nom) values ('Autre fournisseur 138') returning id into v_autre;
+  v_n := pg_temp.attente_toutes();
+  update public.etablissements_fournisseur set fournisseur_id = fournisseur_id where id = v_ag;
+  perform pg_temp.egal(pg_temp.attente_toutes(), v_n, 'A1-2 : agence retouchée sans changer de fournisseur : aucune demande');
+  -- Aujourd'hui une agence ne change jamais d'entreprise (garde de 002) : le déclencheur est un filet si cette règle s'assouplit un jour (fusion de fournisseurs).
+  perform pg_temp.doit_echouer(format('update public.etablissements_fournisseur set fournisseur_id = %L where id = %L', v_autre, v_ag), null);
+  perform pg_temp.egal(pg_temp.attente_toutes(), v_n, 'A1-2 : changement d''entreprise refusé (002) : aucune demande');
+end $$;
+-- Le filet lui-même : la garde de 002 retirée le temps d'une transaction annulée, le changement d'entreprise pose « toutes ».
+begin;
+select set_config('test138.n', pg_temp.attente_toutes()::text, true);
+do $$ declare g record; begin
+  for g in select t.tgname from pg_trigger t where t.tgrelid = 'public.etablissements_fournisseur'::regclass and not t.tgisinternal and t.tgname not like 'zy_controles%'
+             and exists (select 1 from pg_proc p where p.oid = t.tgfoid and p.prosrc like '%ne change pas d''''entreprise%') loop
+    execute format('alter table public.etablissements_fournisseur disable trigger %I', g.tgname);
+  end loop;
+end $$;
+update public.etablissements_fournisseur set fournisseur_id = (select id from public.fournisseurs where nom = 'Autre fournisseur 138') where id = (select agence_id from ids_a);
+select pg_temp.egal(pg_temp.attente_toutes(), current_setting('test138.n')::int + 1, 'A1-2 : agence rattachée à un autre fournisseur : une demande « toutes »');
+rollback;
 
 -- Une décision (admin, comme peupler) : demande « decision ».
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
@@ -353,7 +399,9 @@ reset role;
 select set_config('app.controles_par_fonction', 'oui', false);
 update public.factures_controles set calcule_le = now() - interval '48 hours' where facture_id = pg_temp.id('fa');
 select set_config('app.controles_par_fonction', '', false);
+set role porte;   -- lu comme le serveur (sécurité par ligne : seulement l'espace A)
 select pg_temp.egal((select demande_en_attente from public.factures_controles_etat where facture_id = pg_temp.id('fa')), false, 'A1-10 : une ligne de 48 h sans demande n''est pas en attente');
+reset role;
 
 -- « demande en attente » : la facture elle-même, une facture du même groupe, la clé, « toutes ».
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
@@ -391,6 +439,51 @@ begin
   perform pg_temp.doit_echouer('select public.factures_controles_noter_empreinte(''pas une empreinte'', 1)', 'controles_invalides');
   -- Le réglage ne garde que l'empreinte (64 chiffres hexadécimaux), jamais l'identité.
   perform pg_temp.egal((select identite_empreinte from public.factures_controles_reglage), repeat('d', 64), 'A1-6 : seule l''empreinte est rangée');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ Vue : une facture NEUVE (sans statut) met ses voisines en attente (relecture du 22/12)
+select pg_temp.entrer('espace-a', 'robot:routine');
+select pg_temp.voie('robot:routine');
+set role porte;
+do $$
+declare v jsonb; v_ids uuid[];
+begin
+  v := public.factures_controles_file_prendre(10000);
+  select array_agg((d ->> 'id')::uuid) into v_ids from jsonb_array_elements(v -> 'demandes') d;
+  perform public.factures_controles_file_clore(coalesce(v_ids, array[]::uuid[]));
+  perform pg_temp.egal((select demande_en_attente from public.factures_controles_etat where facture_id = pg_temp.id('fa')), false, 'vue : file vidée = pas en attente');
+end $$;
+reset role;
+insert into p138 values ('fn', pg_temp.nouvelle_facture('espace-a', 'F-138-N', pg_temp.txt('siren_a')), null);
+select pg_temp.entrer('espace-a', 'robot:routine');
+set role porte;
+do $$ begin
+  perform pg_temp.egal((select count(*)::int from public.factures_controles where facture_id = pg_temp.id('fn')), 0, 'vue : la facture neuve n''a pas de statut');
+  perform pg_temp.egal((select demande_en_attente from public.factures_controles_etat where facture_id = pg_temp.id('fa')), true,
+    'vue : une facture neuve du même fournisseur (sans statut) = la voisine est en attente');
+end $$;
+reset role;
+
+-- ------------------------------------------------------------------ Retirer le statut d'une facture décidée (relecture du 22/12) : fonction seulement, journal « archiver »
+select pg_temp.entrer('espace-a', 'robot:routine');
+select pg_temp.voie('robot:routine');
+set role porte;
+do $$
+declare v_j int := pg_temp.journal_controles(); v_cle text := 's:' || pg_temp.txt('siren_a');
+begin
+  perform pg_temp.doit_echouer(format('update public.factures_controles set archive_le = now() where facture_id = %L', pg_temp.id('fa')), 'controles_par_fonction');
+  perform pg_temp.egal(public.factures_controles_retirer(array[pg_temp.id('fa')]), 1, 'retirer : une ligne retirée');
+  perform pg_temp.egal((select count(*)::int from public.factures_controles_etat where facture_id = pg_temp.id('fa')), 0, 'retirer : la vue ne la montre plus');
+  perform pg_temp.egal((select count(*)::int from public.factures_controles where facture_id = pg_temp.id('fa') and archive_le is not null) >= 1, true, 'retirer : la ligne reste (archivée)');
+  perform pg_temp.egal(pg_temp.journal_controles(), v_j + 1, 'retirer : une ligne de journal');
+  perform pg_temp.egal((select action from public.journal_modifications where table_nom = 'factures_controles' order by id desc limit 1), 'archiver', 'retirer : journal « archiver »');
+  perform pg_temp.egal(public.factures_controles_retirer(array[pg_temp.id('fa')]), 0, 'retirer deux fois : rien');
+  perform pg_temp.egal(public.factures_controles_retirer(array[]::uuid[]), 0, 'A1-13 : retirer rien : 0');
+  perform pg_temp.doit_echouer(format('select public.factures_controles_retirer(%L::uuid[])', (select array_agg(gen_random_uuid()) from generate_series(1, 1001))), 'controles_invalides');
+  -- Revenue à valider : un nouveau statut se crée (l'ancien reste archivé).
+  perform pg_temp.egal(public.factures_controles_ecrire(jsonb_build_array(pg_temp.ligne(pg_temp.id('fa'), v_cle, 'aucun', pg_temp.pastille('ok', false, 'Contrôles automatiques : tout va bien'))), 'ouverture') ->> 'creees',
+    '1', 'retirer puis écrire : un nouveau statut');
 end $$;
 reset role;
 

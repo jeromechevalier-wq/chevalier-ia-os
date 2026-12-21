@@ -9,7 +9,7 @@ do $$
 declare t text; f record;
 begin
   foreach t in array array['factures_identite', 'factures_scans', 'factures_decisions', 'factures_corrections', 'lignes_facture_lues', 'lignes_facture_corrigees', 'ibans_reconnus',
-                           'factures_a_la_main', 'factures_meme_confirmes', 'fournisseurs'] loop
+                           'factures_a_la_main', 'factures_meme_confirmes', 'fournisseurs', 'etablissements_fournisseur'] loop
     if to_regclass('public.' || t) is not null then
       execute format('drop trigger if exists zy_controles_ajout on public.%I', t);
       execute format('drop trigger if exists zy_controles_modification on public.%I', t);
@@ -21,7 +21,7 @@ begin
     end if;
   end loop;
   for f in select p.oid::regprocedure as sig from pg_proc p
-            where p.pronamespace = 'public'::regnamespace and p.proname in ('factures_controles_ecrire', 'factures_controles_file_prendre', 'factures_controles_file_clore',
+            where p.pronamespace = 'public'::regnamespace and p.proname in ('factures_controles_ecrire', 'factures_controles_retirer', 'factures_controles_file_prendre', 'factures_controles_file_clore',
               'factures_controles_demander', 'factures_controles_noter_empreinte', 'regler_controles_factures_source', 'factures_controles_voie_permise') loop
     execute format('revoke all on function %s from public, porte, robot_reflets, robot_lecture, robot_courrier, indicateurs', f.sig);
   end loop;

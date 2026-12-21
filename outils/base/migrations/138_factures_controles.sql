@@ -20,7 +20,7 @@
 --      JOURNAL : pas de journal automatique (exception nommée, test 01) ; la fonction écrit elle-même une ligne de journal avant / après QUAND LA PASTILLE CHANGE ; un recalcul qui
 --      ne change rien ne met à jour que `calcule_le`, sans ligne de journal (sinon chaque ouverture de la liste remplirait le journal).
 --   2. `factures_controles_a_refaire` : la FILE des demandes « à re-contrôler » (ajout seul ; une demande traitée est tamponnée `archive_le`). Portée : `facture` (le serveur en déduit
---      le groupe du fournisseur), `fournisseur` (clé « s:<SIREN> », la même forme que cleFournisseurControles de lecture-pastilles.js) ou `toutes`. Pas de journal automatique
+--      le groupe du fournisseur), `fournisseur` (clé « s:<SIREN> », la même forme que cleFournisseurControles de achatsfactures/pastilles.js) ou `toutes`. Pas de journal automatique
 --      (exception nommée : registre technique, il doublerait le journal de chaque écriture de facture).
 --   3. `factures_controles_reglage` : une ligne par espace : l'INTERRUPTEUR `controles_factures_source` (`ecran` par défaut = l'écran calcule lui-même comme avant ; `statut` = l'écran
 --      lira le statut, PR A2), l'empreinte de l'identité de l'espace (SHA-256, jamais l'identité elle-même) et la version des règles vue au dernier calcul. Journal automatique gardé.
@@ -28,7 +28,7 @@
 --      assistants, n8n, robots, scripts à la main, écritures directes sur les vues). Ils n'ajoutent qu'une ligne (aucun calcul). Déclencheurs « par instruction » : une écriture de
 --      100 lignes d'une facture = UNE demande.
 --   5. Deux vues : `factures_controles_etat` (la ligne de statut + `demande_en_attente`) et `v_factures_controles_source` (l'interrupteur seul). La vue NE CALCULE PAS « périmé » :
---      c'est le code (lecture-pastilles.js, statutPerime) qui compare la version et regarde la demande.
+--      c'est le code (achatsfactures/statut-controles.js, statutPerime) qui compare la version et regarde la demande.
 --   6. Les fonctions appelées par le serveur (rôle `porte`, voies `ecran` ou `robot:routine` seulement) : écrire le statut, prendre et clore les demandes, demander « toutes »,
 --      noter l'empreinte de l'identité ; et `regler_controles_factures_source` (l'interrupteur : écran seulement ; l'identité du titulaire est contrôlée par le serveur).
 --
@@ -243,6 +243,8 @@ end $$;
 
 -- Fournisseurs : seulement quand le SIREN, le nom ou la case « fournisseur d'essai » change (pas à chaque retouche de la fiche). Avec SIREN : la clé « s:<SIREN> » (l'ancienne ET la
 -- nouvelle) ; sans SIREN : « toutes » (on ne sait pas retrouver ses factures en une requête simple : dans le doute, tout).
+-- La case « essai » pose TOUJOURS « toutes » (relecture du 22/12) : la vue des factures de test (036) retrouve le fournisseur aussi par l'AGENCE de la facture
+-- (etablissements_fournisseur.fournisseur_id), pas seulement par le SIREN ; une facture reliée par son agence n'a pas forcément la clé « s:<SIREN> ». Événement rare.
 create or replace function public.factures_controles_apres_fournisseur() returns trigger
 language plpgsql
 set search_path = public, pg_temp as $$
@@ -251,7 +253,7 @@ begin
     insert into public.factures_controles_a_refaire (portee, cle, raison)
     select distinct 'fournisseur', 's:' || n.siren, 'fournisseur' from nouvelles n where n.siren is not null;
     insert into public.factures_controles_a_refaire (portee, raison)
-    select 'toutes', 'fournisseur' where exists (select 1 from nouvelles n where n.siren is null and n.essai);
+    select 'toutes', 'fournisseur' where exists (select 1 from nouvelles n where n.essai);
     return null;
   end if;
   insert into public.factures_controles_a_refaire (portee, cle, raison)
@@ -262,7 +264,21 @@ begin
   insert into public.factures_controles_a_refaire (portee, raison)
   select 'toutes', 'fournisseur'
    where exists (select 1 from nouvelles n join anciennes o on o.id = n.id
-                  where (n.siren is distinct from o.siren or n.nom is distinct from o.nom or n.essai is distinct from o.essai) and (n.siren is null or o.siren is null));
+                  where n.essai is distinct from o.essai
+                     or ((n.siren is distinct from o.siren or n.nom is distinct from o.nom) and (n.siren is null or o.siren is null)));
+  return null;
+end $$;
+
+-- Agences (etablissements_fournisseur) : la vue des factures de test (036) passe par le fournisseur de l'agence. Quand une agence change de fournisseur (rattachée à un autre),
+-- les factures de cette agence peuvent changer de « test » : « toutes » (événement rare ; retrouver les factures d'une agence demanderait une requête de plus). Rien pour un ajout :
+-- une agence neuve n'a encore aucune facture (la facture qui la cite déclenchera elle-même sa demande).
+create or replace function public.factures_controles_apres_etablissement() returns trigger
+language plpgsql
+set search_path = public, pg_temp as $$
+begin
+  insert into public.factures_controles_a_refaire (portee, raison)
+  select 'toutes', 'fournisseur'
+   where exists (select 1 from nouvelles n join anciennes o on o.id = n.id where n.fournisseur_id is distinct from o.fournisseur_id);
   return null;
 end $$;
 
@@ -293,17 +309,27 @@ drop trigger if exists zy_controles_ajout on public.fournisseurs;
 create trigger zy_controles_ajout after insert on public.fournisseurs referencing new table as nouvelles for each statement execute function public.factures_controles_apres_fournisseur();
 drop trigger if exists zy_controles_modification on public.fournisseurs;
 create trigger zy_controles_modification after update on public.fournisseurs referencing old table as anciennes new table as nouvelles for each statement execute function public.factures_controles_apres_fournisseur();
+drop trigger if exists zy_controles_modification on public.etablissements_fournisseur;
+create trigger zy_controles_modification after update on public.etablissements_fournisseur referencing old table as anciennes new table as nouvelles for each statement execute function public.factures_controles_apres_etablissement();
 
 -- ------------------------------------------------------------------ 6. Les vues
--- La ligne de statut, plus « une demande est en attente » (la même facture ; une demande « facture » d'une facture du même groupe, lu dans son statut ; la même clé ; ou « toutes »).
+-- La ligne de statut, plus « une demande est en attente » : « toutes » ; une demande « facture » d'une facture SANS statut en vigueur (facture neuve : on ne connaît pas encore
+-- son groupe, donc tout le monde est concerné, comme « toutes ») ; la même facture ; la même clé de fournisseur ; une demande « facture » d'une facture du même groupe (lu dans son
+-- statut). Écrite en « in » (une seule lecture de la file par requête, pas une recherche par ligne). Reste connu (A1b) : une facture qui change de fournisseur n'est rattachée
+-- qu'à son ANCIEN groupe ici (sa propre ligne est bien en attente ; le recalcul par clé d'A1b refait les deux groupes).
 create or replace view public.factures_controles_etat with (security_invoker = true) as
+with attente as (
+  select d.portee, d.cle, d.facture_id from public.factures_controles_a_refaire d where d.archive_le is null
+), tout_le_monde as (
+  select exists (select 1 from attente a where a.portee = 'toutes')
+      or exists (select 1 from attente a where a.portee = 'facture'
+                   and not exists (select 1 from public.factures_controles c3 where c3.facture_id = a.facture_id and c3.archive_le is null)) as oui
+)
 select c.facture_id, c.cle, c.etat, c.nb_anomalies, c.nb_a_verifier, c.pastille, c.version_regle, c.calcule_le, c.pastille_changee_le,
-       exists (select 1 from public.factures_controles_a_refaire d
-                where d.archive_le is null
-                  and (d.portee = 'toutes'
-                       or (d.portee = 'fournisseur' and d.cle = c.cle)
-                       or (d.portee = 'facture' and (d.facture_id = c.facture_id
-                           or exists (select 1 from public.factures_controles c2 where c2.facture_id = d.facture_id and c2.archive_le is null and c2.cle = c.cle))))) as demande_en_attente
+       ((select t.oui from tout_le_monde t)
+        or c.facture_id in (select a.facture_id from attente a where a.portee = 'facture')
+        or c.cle in (select a.cle from attente a where a.portee = 'fournisseur')
+        or c.cle in (select c2.cle from attente a join public.factures_controles c2 on c2.facture_id = a.facture_id and c2.archive_le is null where a.portee = 'facture')) as demande_en_attente
   from public.factures_controles c
  where c.archive_le is null;
 comment on view public.factures_controles_etat is 'Le statut des contrôles de chaque facture à traiter, et s''il reste une demande de re-contrôle qui la concerne. « Périmé » se décide dans le code (version des règles, demande en attente), pas ici.';
@@ -430,6 +456,30 @@ begin
   perform set_config('app.controles_par_fonction', 'oui', true);
   update public.factures_controles_a_refaire set archive_le = now() where id = any (p_ids) and archive_le is null;
   get diagnostics v_n = row_count;
+  perform set_config('app.controles_par_fonction', '', true);
+  return v_n;
+end $$;
+
+-- factures_controles_retirer : RETIRE (archive) le statut en vigueur des factures données (une facture décidée n'a plus de statut : le statut ne concerne que les factures à
+-- valider). p_factures = identifiants de factures (1000 au plus). Journal « archiver » pour chaque ligne retirée. Rend le nombre retiré.
+create or replace function public.factures_controles_retirer(p_factures uuid[]) returns integer
+language plpgsql
+set search_path = public, pg_temp as $$
+declare v_r record; v_n integer := 0;
+begin
+  if not public.factures_controles_voie_permise() then
+    raise exception 'Statut des contrôles : écriture réservée au serveur (écran ou routine)' using errcode = 'P0001', detail = 'controles_voie_refusee';
+  end if;
+  if p_factures is null or cardinality(p_factures) > 1000 then
+    raise exception 'Factures invalides' using errcode = 'P0001', detail = 'controles_invalides';
+  end if;
+  perform set_config('app.controles_par_fonction', 'oui', true);
+  for v_r in update public.factures_controles set archive_le = now(), archive_par = public.utilisateur_obligatoire()
+              where facture_id = any (p_factures) and archive_le is null returning id, facture_id, etat loop
+    perform public.journaliser_modification('factures_controles', v_r.id, 'archiver', public.utilisateur_obligatoire(), null,
+      jsonb_build_object('facture_id', v_r.facture_id, 'etat', v_r.etat), null);
+    v_n := v_n + 1;
+  end loop;
   perform set_config('app.controles_par_fonction', '', true);
   return v_n;
 end $$;
@@ -581,7 +631,8 @@ select public.structure_fin();
 revoke all on public.factures_controles, public.factures_controles_a_refaire, public.factures_controles_reglage, public.factures_controles_etat, public.v_factures_controles_source
   from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture;
 grant select, insert on public.factures_controles to porte;
-grant update (cle, etat, nb_anomalies, nb_a_verifier, pastille, version_regle, calcule_le, pastille_changee_le, raison, modifie_le, modifie_par, par_ou) on public.factures_controles to porte;
+grant update (cle, etat, nb_anomalies, nb_a_verifier, pastille, version_regle, calcule_le, pastille_changee_le, raison, archive_le, archive_par, modifie_le, modifie_par, par_ou)
+  on public.factures_controles to porte;   -- archive_le, archive_par : retirer le statut d'une facture décidée (factures_controles_retirer seulement : la garde)
 grant select, insert on public.factures_controles_a_refaire to porte;
 grant update (archive_le, archive_par, modifie_le, modifie_par, par_ou) on public.factures_controles_a_refaire to porte;
 grant insert on public.factures_controles_a_refaire to robot_reflets, robot_lecture;   -- robot_courrier n'écrit aucune table source (054 à 067) : rien pour lui
@@ -595,13 +646,13 @@ begin
   for f in select p.oid::regprocedure as sig, p.proname from pg_proc p
             where p.pronamespace = 'public'::regnamespace and p.proname in ('liste_controles_etats', 'liste_controles_raisons', 'liste_controles_portees', 'liste_controles_demandes',
               'liste_controles_sources', 'factures_controles_garde', 'factures_controles_a_refaire_garde', 'factures_controles_reglage_garde', 'factures_controles_apres_ajout',
-              'factures_controles_apres_modification', 'factures_controles_apres_fournisseur', 'factures_controles_voie_permise', 'factures_controles_ecrire', 'factures_controles_file_prendre',
-              'factures_controles_file_clore', 'factures_controles_demander', 'factures_controles_noter_empreinte', 'regler_controles_factures_source') loop
+              'factures_controles_apres_modification', 'factures_controles_apres_fournisseur', 'factures_controles_apres_etablissement', 'factures_controles_voie_permise',
+              'factures_controles_ecrire', 'factures_controles_retirer', 'factures_controles_file_prendre', 'factures_controles_file_clore', 'factures_controles_demander', 'factures_controles_noter_empreinte', 'regler_controles_factures_source') loop
     execute format('revoke all on function %s from public, porte, robot_reflets, indicateurs, robot_courrier, robot_lecture', f.sig);
     if f.proname like 'liste_controles_%' then
       -- appelées par les contraintes à chaque ajout : tout rôle qui ajoute doit pouvoir les exécuter (et robot_reflets, comme toutes les listes : test 11)
       execute format('grant execute on function %s to porte, robot_reflets, robot_lecture', f.sig);
-    elsif f.proname in ('factures_controles_voie_permise', 'factures_controles_ecrire', 'factures_controles_file_prendre', 'factures_controles_file_clore',
+    elsif f.proname in ('factures_controles_voie_permise', 'factures_controles_ecrire', 'factures_controles_retirer', 'factures_controles_file_prendre', 'factures_controles_file_clore',
                         'factures_controles_demander', 'factures_controles_noter_empreinte', 'regler_controles_factures_source') then
       execute format('grant execute on function %s to porte', f.sig);
     end if;

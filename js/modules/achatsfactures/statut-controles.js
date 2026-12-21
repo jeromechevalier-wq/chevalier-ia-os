@@ -19,7 +19,8 @@ export const PAQUET_STATUTS = 1000;
  * même appel à calculerPastilles. `d` : l'objet de creerDonnees ; `identite` : l'identité de l'espace (même règle que l'écran, ou IDENTITE_ILLISIBLE).
  * Rend { liste, complete, analysesLues, pastilles }. Une erreur de la lecture des factures remonte (rien n'est calculé sans la liste).
  * `strict` (le serveur, brief §3.3 point 3) : une lecture en échec ARRÊTE le calcul (ErreurLecturePartielle) au lieu de prendre le repli de l'écran : jamais un statut rangé
- * d'après des données partielles (analyses, nombre de lignes, lignes à comparer, IBAN reconnus). L'écran garde ses replis (strict = false).
+ * d'après des données partielles (analyses, nombre de lignes, lignes à comparer ; les autres lectures, qui avalent leurs pannes, sont surveillées par le serveur).
+ * L'écran garde ses replis (strict = false).
  */
 export class ErreurLecturePartielle extends Error {
   constructor(quoi) { super(`Lecture incomplète : ${quoi}`); this.code = 'lecture_partielle'; this.quoi = quoi; }
@@ -36,7 +37,8 @@ export async function calculerPastillesListe(d, identite, { strict = false } = {
   if (strict) {
     if (nb.status !== 'fulfilled' || nb.value === null) throw new ErreurLecturePartielle('nombre de lignes');
     if (ct.status !== 'fulfilled' || ct.value === null) throw new ErreurLecturePartielle('lignes à comparer');
-    if (ir.status !== 'fulfilled') throw new ErreurLecturePartielle('IBAN reconnus');
+    // Les IBAN reconnus, les factures et fournisseurs de test et les SIREN corrigés : leurs lectures AVALENT les pannes (liste vide, null) ; c'est le serveur qui les surveille
+    // (controles-factures.js, surveillerLectures) et arrête le remplissage.
   }
   const essais = es.status === 'fulfilled' ? es.value : null;
   const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(lue.liste)));

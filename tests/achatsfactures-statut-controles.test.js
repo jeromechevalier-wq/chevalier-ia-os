@@ -12,8 +12,10 @@ import { TABLE_FACTURES, MARQUE_LECTURE_DIFFEREE } from '../js/modules/achatsfac
 import { calculerPastillesListe, lignesDeStatut, statutPerime, enPaquets, ErreurLecturePartielle, PAQUET_STATUTS } from '../js/modules/achatsfactures/statut-controles.js';
 import { lireEssais, lireFacturesTest } from '../js/modules/achatscommun/essai.js';
 import * as lectures from '../js/modules/achatscommun/base-supabase.js';
-import { creerServiceControlesFactures, ACTION_REMPLIR_CONTROLES, PREFIXE_CONTROLES, SQL_NOTER_EMPREINTE, SQL_PRENDRE, SQL_ECRIRE, SQL_CLORE, empreinteIdentite, MESSAGE_RESERVE }
-  from '../functions/src/base/controles-factures.js';
+import { creerServiceControlesFactures, ACTION_REMPLIR_CONTROLES, PREFIXE_CONTROLES, SQL_NOTER_EMPREINTE, SQL_PRENDRE, SQL_ECRIRE, SQL_CLORE, SQL_EN_VIGUEUR, SQL_RETIRER,
+  empreinteIdentite, MESSAGE_RESERVE, MESSAGE_IDENTITE, surveillerLectures, LECTURES_SURVEILLEES } from '../functions/src/base/controles-factures.js';
+import { lireIbansReconnusEspace, COLONNES_VUE_RECONNUS } from '../js/modules/achatsfactures/donnees.js';
+import { lireSirensCorriges } from '../js/modules/achatsfactures/corrections-sirens.js';
 import { ErreurLecturePartielle as ErreurPartielleServeur } from '../functions/partage/modules/achatsfactures/statut-controles.js';
 import { creerServiceAchatsBase, MESSAGE_CONTROLES_SOURCE_RESERVE, SOURCES_CONTROLES } from '../functions/src/base/achats-base.js';
 import { RPC_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
@@ -160,18 +162,22 @@ describe('A1-8 le remplissage calcule exactement ce que calcule l’écran', () 
 const CONFIG = { espace: 'espace-essai' };
 const TITULAIRE = 'titulaire@exemple.test';
 /** Fausse connexion : note chaque requête ; répond au catalogue, aux fonctions de 138 ; `installee` : la vue du statut existe. */
-function fausseBase({ installee = true, prise = { demandes: [{ id: 'd1' }, { id: 'd2' }], numero_max: 2 }, ecrire = { creees: 1, changees: 0, inchangees: 0 } } = {}) {
+function fausseBase({ installee = true, prise = { demandes: [{ id: 'd1' }, { id: 'd2' }], numero_max: 2 }, ecrire = { creees: 1, changees: 0, inchangees: 0 }, enVigueur = ['a', 'b'],
+  relations = [], panneSur = null } = {}) {
   const sql = [];
-  const catalogue = installee ? [{ relation: 'factures_controles_etat', colonne: 'facture_id', type: 'uuid' }] : [{ relation: 'factures', colonne: 'id', type: 'uuid' }];
+  const catalogue = [...(installee ? [{ relation: 'factures_controles_etat', colonne: 'facture_id', type: 'uuid' }] : [{ relation: 'factures', colonne: 'id', type: 'uuid' }]), ...relations];
   const ouvrir = async () => ({
     async interroger(q, valeurs = []) {
       sql.push([q, valeurs]);
+      if (panneSur && panneSur.test(q)) throw new Error('panne de lecture inventée');
       if (q === SQL_CATALOGUE_RELATIONS) return { rows: catalogue };
       if (q === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
       if (q === SQL_NOTER_EMPREINTE) return { rows: [{ r: { changee: true } }] };
       if (q === SQL_PRENDRE) return { rows: [{ r: prise }] };
       if (q === SQL_ECRIRE) return { rows: [{ r: { ok: true, ...ecrire } }] };
       if (q === SQL_CLORE) return { rows: [{ r: (valeurs[0] ?? []).length }] };
+      if (q === SQL_EN_VIGUEUR) return { rows: enVigueur.map((facture_id) => ({ facture_id })) };
+      if (q === SQL_RETIRER) return { rows: [{ r: (valeurs[0] ?? []).length }] };
       return { rows: [] };
     },
     liberer() {},
@@ -181,10 +187,11 @@ function fausseBase({ installee = true, prise = { demandes: [{ id: 'd1' }, { id:
 const PASTILLES = { a: { niveau: 'danger', rouge: true, texte: 'Anomalie : x', points: [{ rouge: true }] }, b: { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' } };
 const calculFaux = (liste = [{ id: 'a', statut: 'a_valider', fournisseur_siren: '552100554' }, { id: 'b', statut: 'a_valider', fournisseur: 'Fournisseur Essai' }, { id: 'c', statut: 'acceptee' }]) =>
   async () => ({ liste, pastilles: { ...PASTILLES, c: { niveau: 'neutre', rouge: false, texte: 'Facture déjà décidée : rien à contrôler' } }, complete: true, analysesLues: true });
-function monter({ base = fausseBase(), calculer = calculFaux(), titulaires = [TITULAIRE], identite = { fiche: { raison_sociale: 'Entreprise Essai', siren: '552100554' }, ancien: null, incomplet: false } } = {}) {
+function monter({ base = fausseBase(), calculer = calculFaux(), titulaires = [TITULAIRE], identite = { fiche: { raison_sociale: 'Entreprise Essai', siren: '552100554' }, ancien: null, incomplet: false },
+  lireIdentite = async () => identite } = {}) {
   const evenements = [];
   const touche = { config: 0 };
-  const service = creerServiceControlesFactures({ lireConfiguration: async () => { touche.config += 1; return CONFIG; }, ouvrirConnexion: base.ouvrir, lireIdentite: async () => identite,
+  const service = creerServiceControlesFactures({ lireConfiguration: async () => { touche.config += 1; return CONFIG; }, ouvrirConnexion: base.ouvrir, lireIdentite,
     comptesTitulaires: titulaires, journal: (e) => evenements.push(e), calculer });
   return { service, base, evenements, touche };
 }
@@ -219,9 +226,9 @@ describe('A1-8 le remplissage : essai, écriture, refus', () => {
   test('A1-8 essai : transaction en LECTURE SEULE, des nombres seulement, aucune écriture ni file touchée', async () => {
     const { service, base, evenements } = monter();
     const r = await service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: true });
-    assert.deepEqual(r, { essai: true, factures: 2, anomalie: 1, a_verifier: 0, non_controle: 0, aucun: 1, creees: 0, changees: 0, inchangees: 0, demandes_closes: 0 });
+    assert.deepEqual(r, { essai: true, factures: 2, anomalie: 1, a_verifier: 0, non_controle: 0, aucun: 1, creees: 0, changees: 0, inchangees: 0, retirees: 0, demandes_closes: 0 });
     assert.equal(base.requetes()[0], 'begin read only');
-    for (const q of [SQL_NOTER_EMPREINTE, SQL_PRENDRE, SQL_ECRIRE, SQL_CLORE]) assert.ok(!base.requetes().includes(q), q);
+    for (const q of [SQL_NOTER_EMPREINTE, SQL_PRENDRE, SQL_ECRIRE, SQL_CLORE, SQL_RETIRER]) assert.ok(!base.requetes().includes(q), q);
     assert.ok(!JSON.stringify(evenements).includes('Entreprise Essai') && !JSON.stringify(evenements).includes('@'), 'journal : jamais un nom ni un e-mail');
   });
   test('A1-8 pour de bon : empreinte, prise de la file AVANT le calcul, écriture des factures à valider, clôture des demandes prises, dans UNE transaction', async () => {
@@ -258,11 +265,88 @@ describe('A1-8 le remplissage : essai, écriture, refus', () => {
     await assert.rejects(monter({ base }).service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: false }), (e) => e.statut === 503 && e.code === 'pas_installee');
     assert.ok(!base.requetes().includes(SQL_NOTER_EMPREINTE));
   });
+  test('A1-8 facture décidée : son statut en vigueur est RETIRÉ (après l’écriture, avant la clôture) ; une facture absente de la liste n’est jamais retirée ; l’essai compte sans écrire', async () => {
+    const base = fausseBase({ enVigueur: ['a', 'c', 'zz'] });   // c : décidée (acceptee) ; zz : absente de la liste (liste coupée, ou autre raison)
+    const r = await monter({ base }).service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: false });
+    assert.deepEqual(base.sql.find(([q]) => q === SQL_RETIRER)[1], [['c']]);
+    const q = base.requetes();
+    assert.ok(q.indexOf(SQL_ECRIRE) < q.indexOf(SQL_RETIRER) && q.indexOf(SQL_RETIRER) < q.indexOf(SQL_CLORE));
+    assert.equal(r.retirees, 1);
+    const essai = fausseBase({ enVigueur: ['a', 'c', 'zz'] });
+    const re = await monter({ base: essai }).service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: true });
+    assert.equal(re.retirees, 1, 'essai : combien SERAIENT retirés');
+    assert.ok(!essai.requetes().includes(SQL_RETIRER), 'essai : rien d’écrit');
+    const rien = fausseBase({ enVigueur: ['a', 'b'] });
+    await monter({ base: rien }).service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: false });
+    assert.ok(!rien.requetes().includes(SQL_RETIRER), 'aucune facture décidée en vigueur : aucun appel');
+  });
   test('A1-13 cas vide : aucune facture, aucune écriture de statut, les nombres à zéro', async () => {
     const base = fausseBase({ prise: { demandes: [], numero_max: null } });
     const r = await monter({ base, calculer: calculFaux([]) }).service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: false });
     assert.equal(r.factures, 0); assert.equal(r.demandes_closes, 0);
     assert.ok(!base.requetes().includes(SQL_ECRIRE) && !base.requetes().includes(SQL_CLORE));
+  });
+});
+
+// ---------------------------------------------------------------- Mode strict (relecture du 22/12) : les lectures que l'écran avale arrêtent le remplissage
+describe('A1-8 mode strict : quatre pannes avalées par l’écran arrêtent le remplissage', () => {
+  /** Faux client : `table → erreur | 'tronque' | lignes`. */
+  const fauxClient = (reponses = {}) => ({
+    async lire(table) {
+      const x = reponses[table];
+      if (x instanceof Error) throw x;
+      if (x === 'tronque') return { lignes: [], tronque: true };
+      return { lignes: x ?? [], tronque: false };
+    },
+    async fermer() {},
+  });
+  const panne = () => Object.assign(new Error('panne'), { code: 'erreur_base' });
+  const absente = () => Object.assign(new Error('absente'), { code: 'relation_inconnue' });
+  test('A1-8 strict 1 : IBAN reconnus en panne (la lecture rend [] : avant, le contrôle du mode strict ne le voyait jamais) = panne notée', async () => {
+    const { client, pannes } = surveillerLectures(fauxClient({ v_ibans_reconnus: panne() }));
+    assert.deepEqual(await lireIbansReconnusEspace(client), [], 'la lecture de l’écran avale la panne');
+    assert.deepEqual([...pannes], ['v_ibans_reconnus']);
+  });
+  test('A1-8 strict 2 : factures de test et fournisseurs de test en panne ou coupés = panne notée', async () => {
+    const a = surveillerLectures(fauxClient({ v_factures_test: panne() }));
+    assert.equal(await lireFacturesTest(a.client), null);
+    assert.deepEqual([...a.pannes], ['v_factures_test']);
+    const b = surveillerLectures(fauxClient({ fournisseurs: 'tronque' }));
+    assert.equal(await lireEssais(b.client), null);
+    assert.deepEqual([...b.pannes], ['fournisseurs']);
+  });
+  test('A1-8 strict 3 : SIREN corrigés à la main en panne = panne notée', async () => {
+    const { client, pannes } = surveillerLectures(fauxClient({ v_corrections_facture: panne() }));
+    assert.equal((await lireSirensCorriges(client)).size, 0);
+    assert.deepEqual([...pannes], ['v_corrections_facture']);
+  });
+  test('A1-8 strict : une vue ABSENTE (migration pas installée) reste un repli normal ; une table non surveillée ne compte pas', async () => {
+    const { client, pannes } = surveillerLectures(fauxClient({ v_factures_test: absente(), chantiers: panne() }));
+    assert.equal(await lireFacturesTest(client), null);
+    await assert.rejects(client.lire('chantiers', {}));
+    assert.equal(pannes.size, 0);
+    assert.deepEqual([...LECTURES_SURVEILLEES].sort(), ['fournisseurs', 'v_corrections_facture', 'v_factures_corrections_etat', 'v_factures_test', 'v_ibans_reconnus']);
+  });
+  test('A1-8 strict : dans le service, une panne avalée = 503 lecture_partielle, rien d’écrit, file non close, transaction annulée', async () => {
+    // La vue des IBAN reconnus existe (catalogue) mais sa lecture tombe en panne : la lecture de l'écran rend [], le service la voit quand même.
+    const base = fausseBase({ relations: COLONNES_VUE_RECONNUS.map((colonne) => ({ relation: 'v_ibans_reconnus', colonne, type: 'text' })), panneSur: /v_ibans_reconnus/ });
+    const calculer = async (client, identite) => { assert.deepEqual(await lireIbansReconnusEspace(client), []); return calculFaux()(client, identite); };
+    await assert.rejects(monter({ base, calculer }).service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: false }),
+      (e) => e.statut === 503 && e.code === 'lecture_partielle');
+    assert.ok(base.requetes().some((q) => /v_ibans_reconnus/.test(q)), 'la vue a bien été lue');
+    assert.ok(!base.requetes().includes(SQL_ECRIRE) && !base.requetes().includes(SQL_CLORE) && !base.requetes().includes(SQL_RETIRER));
+    assert.equal(base.requetes().at(-1), 'rollback');
+  });
+  test('A1-8 strict 4 : identité de l’entreprise illisible par PANNE = 503 avant la base (remplissage réel) ; l’essai continue ; une fiche incomplète n’est pas une panne', async () => {
+    const lireIdentite = async () => { throw new Error('fiche illisible'); };
+    const base = fausseBase();
+    await assert.rejects(monter({ base, lireIdentite }).service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: false }),
+      (e) => e.statut === 503 && e.code === 'identite_illisible' && e.message === MESSAGE_IDENTITE);
+    assert.equal(base.sql.length, 0, 'la base n’est pas ouverte');
+    const r = await monter({ lireIdentite }).service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: true });
+    assert.equal(r.essai, true);
+    const incomplete = await monter({ identite: { fiche: null, ancien: null, incomplet: true } }).service.executer({ voie: 'navigateur', email: TITULAIRE }, { action: ACTION_REMPLIR_CONTROLES, essai: false });
+    assert.equal(incomplete.essai, false);
   });
 });
 
