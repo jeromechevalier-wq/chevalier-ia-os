@@ -303,6 +303,136 @@ export default {
         }
       ],
       "depuis": "2026-12-07"
+    },
+    {
+      "id": "sylvestre",
+      "nom": "Sylvestre",
+      "reconnu_par": [
+        "SIREN 632 620 985"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Dans chaque ligne, la quantité est écrite AVANT l'unité, puis viennent les prix : ne confonds jamais la quantité et le prix unitaire.",
+        "Le prix unitaire (prix_unitaire_ht) est la colonne « Prix U HT », sans l'éco-contribution ; le total de la ligne est la colonne « Total HT ».",
+        "Un document titré « Avoir » est un avoir : ses montants sont négatifs, même s'ils sont imprimés sans signe.",
+        "Chaque rangée « Livraison : <numéro> | Livrée le : … » ouvre un groupe de lignes ; la rangée « Chantier : … » qui la suit n'est pas un chantier.",
+        "Les rangées sans montant sous un article (commentaires) ne sont pas des lignes."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé, même coupé par une espace), jamais par son nom.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Ses factures et avoirs sont lus par le code, sans IA ; une mise en page inconnue, ou des lignes qui ne font pas le total HT, passent à la lecture commune.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "siret_en_tete",
+          "nom": "SIRET de l'en-tête",
+          "quoi": "Lu par le code seulement si son SIREN est dans le SIRET de l'en-tête du vendeur, au-dessus du titre ; jamais s'il est cité ailleurs.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "deux_mises_en_page",
+          "nom": "Deux mises en page",
+          "quoi": "Les deux mises en page du titre sont lues ; le mot « Facture » ou « Avoir » seul sous le titre ne doit pas le contredire, sinon le code s'abstient.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "avoir",
+          "nom": "Avoir",
+          "quoi": "Un document titré « Avoir » est un avoir, même imprimé sans signe ; un mot « avoir » dans une désignation ne suffit jamais. Chaque document est lu seul.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "colonnes",
+          "nom": "Colonnes d'une ligne",
+          "quoi": "Quantité (avant l'unité), prix U HT, éco-contribution par unité (parfois vide), prix avec éco, total HT ; chaque découpe est vérifiée par le calcul.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "montant_coupe",
+          "nom": "Montant coupé en deux",
+          "quoi": "Un montant que le PDF sort en deux morceaux (« 1 | 203,00 ») est recollé : la rangée est lue depuis la fin.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "commentaires",
+          "nom": "Commentaires sous un article",
+          "quoi": "Les rangées sans montant sous un article (texte libre, quantité sans prix) ne sont pas des lignes ; une rangée avec un montant non comprise est signalée.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "bons",
+          "nom": "Bons de livraison",
+          "quoi": "Chaque « Livraison : <numéro> | Livrée le : … | Réf : … » ouvre un groupe de lignes ; la « Réf » est gardée comme texte et montrée « Réf : … ».",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "ref_pas_chantier",
+          "nom": "La Réf n'est pas un chantier",
+          "quoi": "La « Réf » d'un bon n'est jamais une affectation à un chantier, et la rangée « Chantier : … » qui suit (toujours le même texte) est ignorée.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "bon_vide",
+          "nom": "Rangée de bon vide",
+          "quoi": "Une rangée « Livraison n° : | Livrée le : » sans numéro n'est pas un bon et ne reçoit aucun cadre.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon et sa « Réf » sont surlignés sur la rangée « Livraison : … » du PDF ; sans preuve sûre, aucun cadre.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "montant_pied",
+          "nom": "Montant fixe en pied",
+          "quoi": "Le montant « Fact. » écrit sur la rangée du récapitulatif de TVA est une ligne à part, placée en dernier, comprise dans le total HT, pas un article.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "nom_vendeur",
+          "nom": "Nom du vendeur",
+          "quoi": "Le nom imprimé lettre par lettre en tête est recollé et lu en entier ; le client est lu dans le cadre de droite, jamais pris pour le vendeur.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "un_taux_tva",
+          "nom": "Un seul taux de TVA",
+          "quoi": "Un seul taux de TVA est attendu en pied ; s'il y en a plusieurs, la facture est signalée et le taux des lignes reste vide.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : quantité avant le prix, prix sans éco-contribution, avoir négatif, groupes de bons.",
+          "depuis": "2026-12-21",
+          "ref": "PR 1291"
+        }
+      ],
+      "depuis": "2026-12-21"
     }
   ]
 };
