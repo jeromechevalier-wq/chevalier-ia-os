@@ -1,13 +1,13 @@
 // Module Achats « Factures », page d'une facture (« À négocier », PR 2, 03/12/2026, spec v2 § 4) : les BANDEAUX « plus cher que le prix de référence », un par ARTICLE, sous le titre
 // et sur toute la largeur de la page :
-//   - rouge  : une ligne (ou plusieurs du même article) dépasse le prix de référence : « Accepter le nouveau prix » et « À négocier » (toujours les deux, quelle que soit l'origine du prix) ;
+//   - rouge  : une ligne (ou plusieurs du même article) dépasse le prix de référence : « Accepter la hausse du prix » et « À négocier » (toujours les deux, quelle que soit l'origine du prix) ;
 //   - orange : l'article est en négociation (à négocier, en négociation) ou sa négociation s'est terminée sans nouveau prix ; la facture n'est jamais bloquée ;
 //   - un accord noté mais la facture sonne encore : le bandeau rouge, avec la pastille de l'accord.
 // Ce fichier ne lit rien et n'écrit rien : il dessine ce que la logique commune décide (achatscommun/a-negocier.js) et appelle les gestes fournis par la page.
 // Base sans 052 ou lecture de l'état en panne : le bandeau reste utilisable, l'état de la négociation s'écrit « – » suivi d'un ⓘ qui dit pourquoi.
 import { h, icone, valeurManquante } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
-import { adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { adresseNegociationsFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { feuilleCommune } from '../achatscommun/feuille-commune.js';
 import {
@@ -45,7 +45,7 @@ export function dessinerBandeauxPrix({ prix, enCours = false, factureId = '', fo
     nomIcone ? icone(nomIcone, { taille: 16 }) : null, libelle);
   const lienBouton = (libelle, action, surClic, article) => h('button', { type: 'button', class: 'ct-lien', disabled: occupe, dataset: { action, article }, onclick: surClic }, libelle);
   // N5 : « Fiche du fournisseur » (l'ancien « Voir dans les négociations » menait à l'écran retiré) ; sans fournisseur relié : « – ⓘ » qui dit pourquoi (la ligne ne disparaît pas).
-  const lienNegociations = (fournisseurId) => ((fournisseurId || fournisseurFacture) ? h('a', { class: 'ct-lien', href: lien(adresseFournisseur(fournisseurId || fournisseurFacture)), dataset: { action: 'fiche-fournisseur' } }, TEXTES.ficheFournisseur)
+  const lienNegociations = (fournisseurId) => ((fournisseurId || fournisseurFacture) ? h('a', { class: 'ct-lien', href: lien(adresseNegociationsFournisseur(fournisseurId || fournisseurFacture)), dataset: { action: 'negociations-fournisseur' } }, TEXTES.negociationsFournisseur)
     : h('span', { class: 'aide', dataset: { role: 'fiche-absente' } }, `${TEXTES.ficheFournisseur} : `, valeurManquante('Le fournisseur de cet article n’a pas de fiche reliée.', TEXTES.ficheFournisseur)));
   const pastille = (d, unite = '') => { const p = pastilleEtat(d, moi, factureId, { unite }); return [h('span', { class: `ct-pastille ct-pastille-${p.classe}`, dataset: { role: 'pastille-negociation', etat: p.etat } }, p.libelle),
     p.detail ? h('span', { class: 'ct-pastille-detail', dataset: { role: 'detail-negociation' } }, p.detail) : null]; };

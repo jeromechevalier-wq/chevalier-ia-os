@@ -169,7 +169,7 @@ test('OP6 (accord avec le menu) même chemin avec un détour par les devis : au 
   await accordMenu(page, 'Factures', 'achatsfactures/liste');
 });
 
-test('OP7 (accord avec le menu) adresse d’un fournisseur ouverte à froid (rechargement) : repli sur « Fournisseurs », l’entrée « Fournisseurs » allumée', async ({ page }) => {
+test('OP7 (accord avec le menu) adresse d’un fournisseur ouverte à froid (rechargement) : repli sur « Fournisseurs », l’entrée « Factures » allumée (écran où l’on est)', async ({ page }) => {
   await versLaListe(page);
   await ouvrirLigne(page, 'a1');
   const facture = await hash(page);
@@ -177,6 +177,8 @@ test('OP7 (accord avec le menu) adresse d’un fournisseur ouverte à froid (rec
   await expect.poll(() => hash(page)).toBe(facture);
   await attendreFacture(page);
   await expect(actif(page)).toHaveCount(1);
-  await accordMenu(page, 'Fournisseurs', 'achatsfournisseurs/liste');
+  // Décision du 20/12/2026 : le menu montre l'écran où l'on est vraiment. Une facture ouverte à froid est l'écran « Factures » : l'entrée « Factures » est allumée, tandis que l'onglet principal (sans origine connue) se replie sur « Fournisseurs ».
+  await accordMenu(page, 'Fournisseurs', 'achatsfactures/liste');
+  await expect(entree(page, 'achatsfournisseurs/liste')).not.toHaveAttribute('aria-current', 'page');
   await capture(page, 'OP7-a-froid');
 });

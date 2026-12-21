@@ -37,14 +37,16 @@ async function demarrer(page, options = {}, { route = 'achatsfactures/fournisseu
   await expect(page.locator(attendre)).toBeVisible();
 }
 const bloc = (page, role) => page.locator(`section[data-role="${role}"]`);
-const NEG = 'negociation-fiche';
+// 20/12/2026 (décision de Jérôme) : la fiche ne porte plus le bloc repliable « À négocier » mais la CARTE « Négociations » (une ligne et un lien ; le cadre complet vit dans l'écran Négociations du fournisseur).
+// Les points 1 à 3 comparent donc la carte à « Payé en trop » (même cadre, même titre, même espace) ; l'ouverture et la mémoire des blocs (B1 à B5) se vérifient sur « Payé en trop ».
+const NEG = 'carte-negociations';
 const SUR = 'surcout-fiche';
 const attendreBlocs = async (page) => {
-  await expect(bloc(page, NEG)).toHaveAttribute('data-etat', /ok|echec/);
+  await expect(bloc(page, NEG)).toHaveAttribute('data-etat', /ok|vide|echec/);
   await expect(bloc(page, SUR)).toHaveAttribute('data-etat', /ok|echec/);
 };
 const ouvrirTous = async (page) => {
-  for (const r of [NEG, SUR]) {
+  for (const r of [SUR]) {
     const b = bloc(page, r);
     if ((await b.getAttribute('data-ouvert')) !== '1') await b.locator('[data-action="basculer-bloc"]').click();
     await expect(b).toHaveAttribute('data-ouvert', '1');
@@ -55,14 +57,14 @@ const enBas = (page) => bloc(page, SUR).evaluate((e) => e.scrollIntoView({ block
 /** Montre la jointure des deux blocs (bas de « À négocier », haut de « Payé en trop »). */
 const alaJointure = (page) => bloc(page, SUR).evaluate((e) => { const c = document.querySelector('#contenu'); const r = e.getBoundingClientRect(); const cr = c.getBoundingClientRect(); c.scrollTop += r.top - cr.top - 260; window.scrollBy(0, r.top - 260 > 0 ? 0 : 0); });
 
-test('1 les blocs « À négocier » et « Payé en trop » ont le même cadre arrondi (même trait, même coin, même fond) ; le premier bloc n’est plus le seul encadré', async ({ page }) => {
+test('1 la carte « Négociations » et le bloc « Payé en trop » ont le même cadre arrondi (même trait, même coin, même fond)', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
   await ouvrirTous(page);
-  const style = (role) => bloc(page, role).evaluate((e) => { const c = getComputedStyle(e); return { rayon: c.borderTopLeftRadius, trait: c.borderTopWidth, couleur: c.borderTopColor, fond: c.backgroundColor, classe: e.classList.contains('bloc-repliable') }; });
+  const style = (role) => bloc(page, role).evaluate((e) => { const c = getComputedStyle(e); return { rayon: c.borderTopLeftRadius, trait: c.borderTopWidth, couleur: c.borderTopColor, fond: c.backgroundColor, marge: c.paddingTop }; });
   const a = await style(NEG);
   const b = await style(SUR);
-  expect(a.classe).toBe(true);
+  expect(await bloc(page, SUR).evaluate((e) => e.classList.contains('bloc-repliable'))).toBe(true);
   expect(b).toEqual(a);
   expect(parseFloat(a.rayon)).toBeGreaterThan(0);
   expect(a.trait).toBe('1px');
@@ -71,38 +73,36 @@ test('1 les blocs « À négocier » et « Payé en trop » ont le même cadre a
   await capture(page, '1-meme-cadre');
 });
 
-test('2 les titres des blocs ont la même taille et le même poids, et chacun a son ⓘ (même quand le calcul n’est pas disponible)', async ({ page }) => {
+test('2 le titre de la carte « Négociations » et celui de « Payé en trop » ont la même taille et le même poids ; « Payé en trop » garde son ⓘ (même quand le calcul n’est pas disponible)', async ({ page }) => {
   await demarrer(page, { surcout: null }); // « Payé en trop » en échec : son ⓘ reste là
   await attendreBlocs(page);
   await ouvrirTous(page);
-  const titre = (role) => bloc(page, role).locator('.bloc-repliable-titre').evaluate((e) => { const c = getComputedStyle(e); return { taille: c.fontSize, poids: c.fontWeight }; });
+  const titre = (role) => bloc(page, role).locator('.bloc-repliable-titre, .nf-carte-fiche-titre').evaluate((e) => { const c = getComputedStyle(e); return { taille: c.fontSize, poids: c.fontWeight }; });
   const t1 = await titre(NEG);
   const t2 = await titre(SUR);
   expect(t2).toEqual(t1);
-  for (const role of [NEG, SUR]) {
+  for (const role of [SUR]) {
     await expect(bloc(page, role).locator('[data-role="bloc-info"] summary.cs-info')).toHaveCount(1);
   }
   await alaJointure(page);
   await capture(page, '2-titres-et-info');
 });
 
-test('3 le même espace (30 px) entre deux blocs de la colonne unique (NG2) : « À négocier », la rangée Résumé / Détails, « Payé en trop » ; « À négocier » est le premier bloc', async ({ page }) => {
+test('3 (40-2) le même espace (30 px) entre deux blocs de la colonne unique : la rangée Résumé / Détails EN HAUT, la carte « Négociations », puis « Payé en trop »', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
   const haut = (loc) => loc.evaluate((e) => e.getBoundingClientRect().top);
   const bas = (loc) => loc.evaluate((e) => e.getBoundingClientRect().bottom);
   const neg = bloc(page, NEG);
   const sur = bloc(page, SUR);
-  // « À négocier » ouvert au départ, « Payé en trop » replié : l'espace ne change pas quand on ouvre ou replie (NG2 : la rangée Résumé / Détails est entre les deux).
-  const rangeeAvant = page.locator('.ff-rangee-blocs');
-  expect(Math.round((await haut(sur)) - (await bas(rangeeAvant)))).toBe(30);
-  await ouvrirTous(page);
-  expect(Math.round((await haut(sur)) - (await bas(rangeeAvant)))).toBe(30);
-  expect(await sur.evaluate((e) => getComputedStyle(e).marginTop)).toBe('30px');
-  expect(await neg.evaluate((e) => getComputedStyle(e).marginTop)).toBe('0px'); // premier bloc de la colonne (NG2 : en haut, à toute largeur)
   const rangee = page.locator('.ff-rangee-blocs');
-  expect(Math.round((await haut(rangee)) - (await bas(neg)))).toBe(30); // « À négocier » → Résumé et Détails : le même espace
-  expect(Math.round((await haut(sur)) - (await bas(rangee)))).toBe(30); // Résumé et Détails → « Payé en trop » : le même espace
+  expect(await rangee.evaluate((e) => getComputedStyle(e).marginTop)).toBe('0px'); // 20/12/2026 : Résumé et Détails sont le premier bloc de la colonne
+  expect(Math.round((await haut(neg)) - (await bas(rangee)))).toBe(30); // Résumé et Détails → la carte « Négociations »
+  expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30); // la carte → « Payé en trop »
+  await ouvrirTous(page); // l'espace ne change pas quand on ouvre « Payé en trop »
+  expect(Math.round((await haut(neg)) - (await bas(rangee)))).toBe(30);
+  expect(Math.round((await haut(sur)) - (await bas(neg)))).toBe(30);
+  expect(await sur.evaluate((e) => getComputedStyle(e).marginTop)).toBe('30px');
   await alaJointure(page);
   await capture(page, '3-espaces');
 });
@@ -154,35 +154,31 @@ test('5 la pastille d’état (« À traiter ») de l’en-tête de la facture a
   await capture(page, '5-pastille-entete');
 });
 
-test('6 boutons de la fiche (en haut à droite, dans l’en-tête) : même hauteur, « Modifier » en principal jaune, les autres en secondaire à contour', async ({ page }) => {
+test('6 (42, 20/12/2026) plus de bouton dans l’en-tête de la fiche ; en saisie d’un champ (stylo), « Annuler » est secondaire à contour, « Enregistrer » principal jaune, même hauteur', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
-  const boutons = page.locator('[data-role="fiche"] .ff-tete .bouton');
-  await expect(boutons.first()).toBeVisible();
-  const hauteursDe = () => boutons.evaluateAll((els) => els.filter((e) => !e.classList.contains('bouton-petit')).map((e) => Math.round(e.getBoundingClientRect().height)));
-  const enLecture = await hauteursDe();
-  await expect(page.locator('[data-role="fiche"] .ff-tete [data-action="modifier-fiche"]')).toHaveClass(/bouton-principal/);
-  await capture(page, '6-boutons', { clip: { x: 0, y: 0, width: 1280, height: 330 } });
-  // Le geste « a changé d'IBAN » (12/12/2026) n'existe plus : la rangée a seulement « Modifier » en lecture. Le second bouton secondaire à contour est « Annuler », en modification.
-  await page.locator('[data-role="fiche"] .ff-tete [data-action="modifier-fiche"]').click();
-  const annuler = page.locator('[data-role="fiche"] .ff-tete [data-action="annuler-fiche"]');
+  await expect(page.locator('[data-role="fiche"] .ff-tete .bouton')).toHaveCount(0);
+  await expect(page.locator('[data-role="fiche"] [data-action="modifier-fiche"]')).toHaveCount(0);
+  const resume = page.locator('section[data-role="fiche-bloc-resume"]');
+  if ((await resume.getAttribute('data-ouvert')) === '0') await resume.locator('[data-action="basculer-bloc"]').click();
+  await resume.locator('[data-action="modifier-champ"][data-champ="nom"]').click();
+  const annuler = resume.locator('[data-action="annuler-fiche"]');
+  const enregistrer = resume.locator('[data-action="enregistrer-fiche"]');
   await expect(annuler).toHaveClass(/bouton-secondaire/);
-  await expect(page.locator('[data-role="fiche"] .ff-tete [data-action="enregistrer-fiche"]')).toHaveClass(/bouton-principal/);
-  const enModification = await hauteursDe();
-  expect(enModification.length).toBeGreaterThanOrEqual(2);
-  expect(new Set([...enLecture, ...enModification]).size).toBe(1); // tous les boutons de la rangée, en lecture comme en modification, ont la même hauteur
+  await expect(enregistrer).toHaveClass(/bouton-principal/);
+  expect(Math.round((await annuler.boundingBox()).height)).toBe(Math.round((await enregistrer.boundingBox()).height));
+  await capture(page, '6-boutons', { clip: { x: 0, y: 0, width: 1280, height: 560 } });
 });
 
-test('B1 départ : la fiche est ouverte, « À négocier » est ouvert et « Payé en trop » replié avec son résumé (« · 240 € ») (réponse 6)', async ({ page }) => {
+test('B1 départ : la fiche est ouverte, la carte « Négociations » dit son résumé (« 3 en cours », 20/12/2026) et « Payé en trop » est replié avec son résumé (« · 240 € ») (réponse 6)', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
-  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '1');
-  await expect(bloc(page, NEG).locator('[data-role="bloc-corps"]')).toBeVisible();
-  await expect(bloc(page, NEG).locator('[data-action="basculer-bloc"]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(bloc(page, NEG).locator('[data-action="basculer-bloc"]')).toHaveCount(0); // la carte n'est pas un bloc repliable : toujours lisible
+  await expect(bloc(page, NEG).locator('[data-role="ouvrir-negociations"]')).toBeVisible();
   await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '0');
   await expect(bloc(page, SUR).locator('[data-role="bloc-corps"]')).toBeHidden();
   await expect(bloc(page, SUR).locator('[data-action="basculer-bloc"]')).toHaveAttribute('aria-expanded', 'false');
-  await expect(bloc(page, NEG).locator('[data-role="bloc-resume"]')).toHaveText(/·\s*3 en cours/);
+  await expect(bloc(page, NEG).locator('[data-role="carte-negociations-phrase"]')).toContainText('3 en cours');
   await expect(bloc(page, SUR).locator('[data-role="bloc-resume"]')).toHaveText(/·\s*240\s*€/);
   await expect(page.locator('[data-role="fiche"]')).toBeVisible(); // la fiche reste ouverte, sans flèche
   // Replié, « Payé en trop » n'est plus que sa ligne de titre : la page est courte.
@@ -219,7 +215,7 @@ test('B2 un clic sur le titre ouvre ou replie le bloc (flèche, aria-expanded) ;
   await capture(page, 'B2-bloc-ouvert');
 });
 
-test('B3 l’appli retient ouvert / fermé par type d’écran : après un rechargement, le bloc ouvert à la main reste ouvert ; « À négocier » garde son départ ouvert ; la mémoire est rangée sous « fiche-fournisseur »', async ({ page }) => {
+test('B3 l’appli retient ouvert / fermé par type d’écran : après un rechargement, le bloc ouvert à la main reste ouvert, replié à la main il reste replié ; la mémoire est rangée sous « fiche-fournisseur »', async ({ page }) => {
   await demarrer(page);
   await attendreBlocs(page);
   await bloc(page, SUR).locator('[data-action="basculer-bloc"]').click();
@@ -230,18 +226,17 @@ test('B3 l’appli retient ouvert / fermé par type d’écran : après un recha
   await expect(page.locator('[data-role="fiche"]')).toBeVisible();
   await attendreBlocs(page);
   await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '1');
-  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '1');
-  // Replié à la main, « À négocier » le reste après un rechargement.
-  await bloc(page, NEG).locator('[data-action="basculer-bloc"]').click();
-  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '0');
+  // Replié à la main, « Payé en trop » le reste après un rechargement (20/12/2026 : la carte « Négociations » n'est plus un bloc repliable).
+  await bloc(page, SUR).locator('[data-action="basculer-bloc"]').click();
+  await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '0');
   await page.reload();
   await expect(page.locator('[data-role="fiche"]')).toBeVisible();
   await attendreBlocs(page);
-  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '0');
+  await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '0');
   // Sans mémoire locale (accès refusé), rien ne casse : le bloc se déplie quand même.
   await page.evaluate(() => { Storage.prototype.setItem = () => { throw new Error('refusé'); }; });
-  await bloc(page, NEG).locator('[data-action="basculer-bloc"]').click();
-  await expect(bloc(page, NEG)).toHaveAttribute('data-ouvert', '1');
+  await bloc(page, SUR).locator('[data-action="basculer-bloc"]').click();
+  await expect(bloc(page, SUR)).toHaveAttribute('data-ouvert', '1');
   await enBas(page);
   await capture(page, 'B3-memoire-rechargement');
 });
@@ -270,9 +265,9 @@ test('B5 rien n’est perdu en repliant : le chiffre clé reste lisible bloc fer
   await expect(b.locator('[data-role="graphique"][data-pret="1"]')).toBeVisible();
   await expect(b.locator('[data-role="total-periode-valeur"]').first()).toContainText('240 €');
   await expect(b.locator('[data-role="total-an-valeur"]').first()).toContainText('≈ 240 €');
-  await expect(bloc(page, NEG).locator('[data-role="bloc-resume"]')).toContainText('3 en cours');
-  await bloc(page, NEG).locator('[data-action="basculer-bloc"]').click();
-  await expect(bloc(page, NEG).locator('[data-role="ligne-en-cours"]')).toHaveCount(3); // N3 : une ligne par article
+  await expect(bloc(page, NEG).locator('[data-role="carte-negociations-phrase"]')).toContainText('3 en cours');
+  // 20/12/2026 : le détail des négociations (une ligne par article) est dans l'écran Négociations de ce fournisseur, à un clic.
+  await expect(bloc(page, NEG).locator('[data-role="ouvrir-negociations"]')).toHaveAttribute('href', /#\/achatsfournisseurs\/liste\/negociations\/.+/);
   await enBas(page);
   await capture(page, 'B5-rien-perdu');
 });

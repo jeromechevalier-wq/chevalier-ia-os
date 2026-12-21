@@ -282,21 +282,24 @@ test('N4-11 : « Exporter le détail par article » : une ligne par article, ave
   await capturer(page, 'N4-11-apres-export');
 });
 
-test('N4-12 : un clic (ou Entrée) sur une carte et un clic sur une ligne ouvrent la fiche du fournisseur', async ({ page }) => {
+test('N4-12 : un clic (ou Entrée) sur une carte et un clic sur une ligne ouvrent les négociations de ce fournisseur, dans la page (20/12/2026 : plus l’onglet de sa fiche)', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await ouvrirListe(page);
   await ligneListe(page, 'f-trois').locator('td').first().click();
-  await expect(page).toHaveURL(/achatsfactures\/fournisseur\/f-trois/);
+  await expect(page).toHaveURL(/achatsfournisseurs\/liste\/negociations\/f-trois$/);
+  await expect(page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]')).toBeVisible();
   await capturer(page, 'N4-12-fiche-depuis-la-ligne');
   await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations'; });
   await expect(page.locator('table.tableau-fournisseurs')).toBeVisible();
   await bouton(page, 'kanban').click();
   await carte(page, 'en_negociation', 'f-un').locator('.carte-titre').click();
-  await expect(page).toHaveURL(/achatsfactures\/fournisseur\/f-un/);
+  await expect(page).toHaveURL(/achatsfournisseurs\/liste\/negociations\/f-un$/);
+  await expect(page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]')).toBeVisible();
   await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations'; });
   await carte(page, 'termine', 'f-cinq').focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(/achatsfactures\/fournisseur\/f-cinq/);
+  await expect(page).toHaveURL(/achatsfournisseurs\/liste\/negociations\/f-cinq$/);
+  await expect(page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]')).toBeVisible();
 });
 
 test('N4-13 aucun fournisseur concerné : le texte, « Voir tous les fournisseurs » et « Ouvrir les hausses de prix »', async ({ page }) => {

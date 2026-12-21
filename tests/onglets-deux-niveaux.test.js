@@ -384,7 +384,8 @@ describe('7 style et règles de la maison', () => {
       assert.doesNotMatch(code, /innerHTML|localStorage|sessionStorage|facture|fournisseur/i, f);
     }
     const coque = sansComm(lire('js/os/postes-coque.js'));
-    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 10, 'les seules adresses de module de la coque sont les lignes des tables POSTES_DE_CHOSE et FAMILLES_DE_TRAVAIL');
+    assert.equal((coque.match(/achatsfactures/g) ?? []).length, 15, // 20/12/2026 : + l'entrée « Factures » qu'allume une facture ouverte (5 éléments « facture » de POSTES_DE_CHOSE)
+      'les seules adresses de module de la coque sont les lignes des tables POSTES_DE_CHOSE et FAMILLES_DE_TRAVAIL');
     for (const f of ['js/os/barre-sous-postes.js', 'js/modules/achatsfactures/onglet-fournisseur.js']) assert.doesNotMatch(sansComm(lire(f)), /\b(Jérôme|Ingrid|Charles|Sandrine)\b/, f);
   });
 });

@@ -133,6 +133,42 @@ export function ligneChiffreCours(articles) {
 /** La ligne grise sous le chiffre de droite : « 11 hausses à décider », « 1 hausse à décider », « aucune hausse à décider ». */
 export const ligneChiffreAutres = (nb) => (nb ? `${pluriel(nb, 'hausse', 'hausses')} à décider` : TEXTES_ECRAN.aucuneHausse);
 
+// ------------------------------------------------------------------ La carte « Négociations » de la fiche fournisseur (décision de Jérôme du 20/12/2026)
+/** Les mots de la carte : la fiche du fournisseur ne fait plus que RÉSUMER les négociations ; tout le reste (contacter, décider, noter) se fait dans l'écran Négociations de ce fournisseur. */
+export const TEXTES_CARTE_FICHE = Object.freeze({
+  titre: 'Négociations',
+  aucune: 'Aucune négociation en cours',
+  lien: 'Ouvrir les négociations de ce fournisseur →',
+  enJeu: ' en jeu',
+  lecture: 'Lecture des négociations…',
+  libelleADecider: 'Hausses à décider',
+  libelleEnJeu: 'Montant en jeu',
+});
+/**
+ * Le résumé de la carte : « 3 en cours · 3 hausses à décider · 3 494 € / an en jeu ». Logique pure.
+ *  nbEnCours : le nombre de négociations en cours (lignes « en négociation » du cadre) ; chiffres : `deuxChiffres` (mêmes sommes que l'écran Négociations : un seul calcul).
+ * Rend { rien, parties: [texte], aDeciderManque (raison ou null), enJeu: { texte, manque, bulle } ou null }. « Rien » = ni négociation ni hausse à décider, ET on le sait (statuts lus).
+ * Une partie à zéro n'est pas écrite ; un compte ou un montant illisible reste écrit, « – ⓘ » avec sa raison.
+ */
+export function resumeCarteFiche({ nbEnCours: nbRecu = 0, chiffres = null } = {}) {
+  const lu = chiffres?.lu === true;
+  // UNE seule source pour le compte et le montant « en cours » : `chiffres.enCours.nb` (le nombre reçu à part ne sert que si les chiffres n'en donnent pas). « Aucune » seulement quand ce nombre vaut 0.
+  const nbEnCours = Number.isFinite(chiffres?.enCours?.nb) ? chiffres.enCours.nb : nbRecu;
+  const nbADecider = lu ? (chiffres.aDecider?.nb ?? 0) : null;
+  if (lu && !nbEnCours && !nbADecider) return { rien: true, parties: [], aDeciderManque: null, enJeu: null };
+  const parties = [nbEnCours ? `${nbEnCours} en cours` : null, nbADecider ? `${pluriel(nbADecider, 'hausse', 'hausses')} à décider` : null].filter(Boolean);
+  // Statuts illisibles : on dit ce qu'on sait des négociations (« N en cours » ou « Aucune négociation en cours ») et « Hausses à décider : – ⓘ » (on ne dit jamais « aucune hausse » sans le savoir).
+  if (!lu) return { rien: false, parties: [nbEnCours ? parties[0] : TEXTES_CARTE_FICHE.aucune], aDeciderManque: TEXTES_ECRAN.statutsNonLus, enJeu: null };
+  const sommes = [chiffres.enCours, chiffres.aDecider].filter((x) => x && x.nb > 0);
+  const calculees = sommes.filter((x) => x.total !== null);
+  const raisons = [...new Set(sommes.flatMap((x) => x.raisons ?? []))];
+  const sansCalcul = sommes.reduce((n, x) => n + (x.total === null ? x.nb : (x.sansCalcul ?? 0)), 0);
+  if (!calculees.length) return { rien: false, parties, aDeciderManque: null, enJeu: { texte: null, manque: `${raisons.join(' ; ') || 'pas assez de données pour le calculer'}.`, bulle: null } };
+  const total = calculees.reduce((n, x) => n + x.total, 0);
+  return { rien: false, parties, aDeciderManque: null, enJeu: { texte: `${eur0(total)}${TEXTES_ECRAN.parAn}${TEXTES_CARTE_FICHE.enJeu}`, manque: null,
+    bulle: sansCalcul ? `${pluriel(sansCalcul, 'article', 'articles')} sans calcul : ${raisons.join(' ; ')}.` : null } };
+}
+
 // ------------------------------------------------------------------ L'état d'un article en cours
 /**
  * Un article « en négociation » (une ligne de `lignesEnCours`) vu par l'écran. `evenements` : le journal de SA décision (ou []) ; `contactesParStatut` : l'ensemble des articles « en négociation »

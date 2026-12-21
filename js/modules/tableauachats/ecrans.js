@@ -11,7 +11,7 @@ import { FILTRE_HAUSSES } from './compteur-hausses.js';
 import { decisionDuLien } from './negociations-logique.js';
 import { lireEcranNegociations } from './donnees.js';
 import { posteDeArticle, posteDeArticleSeul } from '../achatscommun/onglet-article-liens.js';
-import { adresseFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
+import { adresseNegociationsFournisseur } from '../achatscommun/onglet-fournisseur-liens.js';
 import { demanderEvidence, oublierEvidence, poserAvisListe, AVIS_DECISION_INTROUVABLE } from '../achatscommun/negociation-evidence.js';
 import { HAUSSES_A_VUES, adresseDeVue as adresseDeVueHausses, vueDeSegments as vueDeSegmentsHausses, estVueRetiree, AVIS_VUE_RETIREE } from './vues-hausses.js';
 import { etatDepartDuPoste as etatDepartHausses, etatSansPastilleDiscussion, AVIS_DISCUSSION_EN_VUE } from './etat-hausses.js';
@@ -154,7 +154,7 @@ export function afficher(conteneur, segs, ctx = {}) {
         return;
       }
       if (mien !== ouverture) return; // l'écran a été quitté pendant la lecture
-      if (fournisseurId) { demanderEvidence(decision); naviguer(adresseFournisseur(fournisseurId), { remplacer: true }); return; }
+      if (fournisseurId) { demanderEvidence(decision); naviguer(adresseNegociationsFournisseur(fournisseurId), { remplacer: true }); return; } // 20/12/2026 : la ligne mise en évidence est dans l'écran Négociations du fournisseur (plus dans sa fiche)
       oublierEvidence();
       poserAvisListe(AVIS_DECISION_INTROUVABLE);
       naviguer(ROUTE_LISTE_NEGOCIATIONS, { remplacer: true });

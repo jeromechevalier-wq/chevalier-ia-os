@@ -54,7 +54,7 @@ export const AIDE = 'Les factures de l’espace, lues dans la base.';
 const MESSAGE_LECTURE = 'Impossible de charger les factures. Vérifie ta connexion, puis réessaie.';
 const MESSAGE_VIDE = 'Aucune facture pour l’instant. Elles arrivent par e-mail.';
 // A64 : les factures de test (mots validés le 30/11/2026).
-export const PHRASE_TEST_PAR_FOURNISSEUR = 'Facture d’un fournisseur de test : décoche « Fournisseur de test » dans le menu « … » de sa fiche.';
+export const PHRASE_TEST_PAR_FOURNISSEUR = 'Facture d’un fournisseur de test : ce fournisseur se règle dans Réglages › Mes tests (administrateur seulement).'; // 20/12/2026 : la case a quitté la fiche du fournisseur
 export const TEXTE_CONFIRMER_TEST = 'Cette facture ne comptera plus dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 export const TEXTE_CONFIRMER_PLUS_TEST = 'Cette facture comptera de nouveau dans les chiffres : tableau de bord, prix des articles, budget du chantier.';
 export const MESSAGE_AJOUT_A_LIRE = 'Facture ajoutée : elle est dans « À valider », sa lecture arrive dans quelques minutes';

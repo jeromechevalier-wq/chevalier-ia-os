@@ -70,7 +70,7 @@ export function contenuEnTrop(r, bulles = {}) {
 // ------------------------------------------------------------ tableau
 /** Le texte du ⓘ du bloc (le même pour la fiche et la fenêtre). `ouvrable` : un clic sur une ligne ouvre l'article lu (fiche seulement). */
 /** PR « pastilles par fournisseur » (06/12/2026) : `avecEtats` (fiche de l'article seulement, jamais la fenêtre « Groupe ») ajoute la phrase sur la pastille d'état ; `etatsNonLus` (les négociations n'ont pas pu être lues) ajoute la mise en garde. */
-export const PHRASE_ETATS = 'Sous chaque fournisseur, l’état de la hausse de ce fournisseur dans Prix et hausses (À décider, À négocier, En négociation, Terminé), ou la mention « Prix accepté ». Rien d’écrit : rien à décider.';
+export const PHRASE_ETATS = 'Sous chaque fournisseur, l’état de la hausse de ce fournisseur dans Prix et hausses (À décider, À négocier, En négociation, Terminé), ou la mention « Hausse acceptée ». Rien d’écrit : rien à décider.';
 export const PHRASE_ETATS_NON_LUS = 'Les négociations n’ont pas pu être lues : les états « En négociation » et « Terminé » peuvent manquer.';
 /** C3-2b : quand il y a deux prix, le ⓘ dit ce que sont les deux colonnes (`deux` : l'en-tête « Prix au … »). */
 export const phraseDeuxPrix = (libelleAu) => `Prix payé : le prix écrit sur la facture. ${libelleAu} : le prix payé divisé par le contenu.`;
