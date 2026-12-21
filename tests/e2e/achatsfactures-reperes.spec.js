@@ -44,9 +44,10 @@ const REPERES = [
 ];
 
 /** Le faux réseau : la facture a1 (ou `statut`), ses lignes, ses repères (`sansTable` : base arrêtée avant 127), le PDF. */
-async function poser(page, { reperes = REPERES, sansTable = false, statut = 'a_valider', lignes = LIGNES, bons = [BON] } = {}) {
+// `releve` : une SECONDE facture du même fichier PDF (un relevé de deux factures) : { id, numero, lignes, reperes }.
+async function poser(page, { reperes = REPERES, sansTable = false, statut = 'a_valider', lignes = LIGNES, bons = [BON], releve = null } = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE);
-  await page.addInitScript(({ factures, lignes, reperes: rp, sansTable: st }) => {
+  await page.addInitScript(({ factures, lignes, reperes: rp, sansTable: st, autres }) => {
     window.__appels = [];
     const rep = (corps, statutHttp = 200, entetes = {}) => new Response(JSON.stringify(corps), { status: statutHttp, headers: { 'Content-Type': 'application/json', ...entetes } });
     const liste = (l) => rep(l, 200, { 'Content-Range': `0-${Math.max(0, l.length - 1)}/${l.length}` });
@@ -57,8 +58,9 @@ async function poser(page, { reperes = REPERES, sansTable = false, statut = 'a_v
         const id = (u.searchParams.get('id') ?? '').replace(/^eq\./, '');
         return liste(factures.filter((f) => !id || f.id === id));
       }
-      if (u.pathname === '/rest/v1/lignes_facture') return liste(u.searchParams.get('facture_id') === 'eq.a1' ? lignes : []);
-      if (u.pathname === '/rest/v1/factures_reperes') return st ? rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404) : liste(u.searchParams.get('facture_id') === 'eq.a1' ? rp : []);
+      const fid = (u.searchParams.get('facture_id') ?? '').replace(/^eq\./, '');
+      if (u.pathname === '/rest/v1/lignes_facture') return liste(fid === 'a1' ? lignes : autres[fid]?.lignes ?? []);
+      if (u.pathname === '/rest/v1/factures_reperes') return st ? rep({ code: 'relation_inconnue', message: 'Table ou vue inconnue.' }, 404) : liste(fid === 'a1' ? rp : autres[fid]?.reperes ?? []);
       if (u.pathname === '/rest/v1/chantiers' || u.pathname === '/rest/v1/etablissements_fournisseur' || u.pathname === '/rest/v1/fournisseurs') return liste([]);
       if (u.pathname === '/rest/v1/rpc/lister_favoris_os') return rep([]);
       if (u.pathname.startsWith('/storage/v1/object/sign/')) return rep({ signedURL: '/object/sign/factures/fichier.pdf?token=essai' });
@@ -66,9 +68,12 @@ async function poser(page, { reperes = REPERES, sansTable = false, statut = 'a_v
     };
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, {
-    factures: listeComplete().filter((f) => f.id === 'a1').map(({ chantiers, etablissements_fournisseur, ...f }) => ({ ...f, statut, chantier_id: null, etablissement_id: null, fichier_path: 'espace-essai/a1.pdf',
-      extraction: { ...f.extraction, lignes_lues: lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => l.montant_ht), bons } })),
-    lignes, reperes, sansTable,
+    factures: listeComplete().filter((f) => f.id === 'a1').flatMap(({ chantiers, etablissements_fournisseur, ...f }) => {
+      const une = { ...f, statut, chantier_id: null, etablissement_id: null, fichier_path: 'espace-essai/a1.pdf', extraction: { ...f.extraction, lignes_lues: lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => l.montant_ht), bons } };
+      // La seconde facture du relevé : le MÊME fichier, son propre numéro, ses propres lignes.
+      return releve ? [une, { ...une, id: releve.id, numero: releve.numero, extraction: { ...f.extraction, lignes_lues: releve.lignes.map((l) => l.montant_ht), bons: [] } }] : [une];
+    }),
+    lignes, reperes, sansTable, autres: releve ? { [releve.id]: { lignes: releve.lignes, reperes: releve.reperes } } : {},
   });
   await page.route('**/storage/v1/object/sign/**', (route) => route.fulfill({ status: 200, contentType: 'application/pdf', headers: { 'access-control-allow-origin': '*' }, body: pdfFictif(2) }));
 }
@@ -154,8 +159,16 @@ test('12c.4 vitesse : au clic, aucune requête (ni lecture, ni stockage) ; une s
   const avant = await page.evaluate(() => window.__appels.length);
   const reperesLus = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/rest/v1/factures_reperes').length);
   expect(reperesLus).toBe(1);
-  let requetes = 0;
-  page.on('request', () => { requetes += 1; });
+  // À la première connexion sur une base de test vide, la coquille range en arrière-plan ses réglages par défaut (documents `crm_parametres/*` et `os_kpi/*` de Firestore) : prouvé sur main
+  // le 20/12/2026 (6 à 9 requêtes, les mêmes sans cette page). Ces écritures n'ont aucun rapport avec le clic : on attend qu'elles soient finies (une seconde sans aucune requête) AVANT de compter.
+  // Le compte lui-même reste strict : aucune requête, de quelque sorte que ce soit, entre le clic et le cadre.
+  let derniere = Date.now();
+  const noter = () => { derniere = Date.now(); };
+  page.on('request', noter);
+  await expect.poll(() => Date.now() - derniere, { message: 'le réseau de la coquille doit se calmer avant la mesure', timeout: 20_000 }).toBeGreaterThan(1000);
+  page.off('request', noter);
+  const requetes = [];
+  page.on('request', (r) => { requetes.push(`${r.method()} ${r.url().slice(0, 140)}`); });
   const debut = Date.now();
   await rangee(page, 2).click();
   await expect(cadres(page)).toHaveCount(1);
@@ -164,7 +177,7 @@ test('12c.4 vitesse : au clic, aucune requête (ni lecture, ni stockage) ; une s
   await rangee(page, 2).click();
   await expect(cadres(page)).toHaveCount(1);
   expect(await page.evaluate(() => window.__appels.length)).toBe(avant);
-  expect(requetes).toBe(0);
+  expect(requetes, 'aucune requête au clic').toEqual([]);
   console.log(`12c.4 : cadre posé en ${duree} ms (mesure indicative, aucun seuil)`);
 });
 
@@ -256,4 +269,118 @@ test('12c.17 facture déjà décidée : les cadres sont rendus comme pour une fa
   await rangee(page, 2).click();
   await expect(cadres(page)).toHaveCount(1);
   await expect(phrase(page)).toHaveText('Ligne 2 : cadre posé sur la facture.');
+});
+
+// ───────────────────────────── Le cadre du NUMÉRO DE LA FACTURE (20/12/2026, migration 133, nature « facture ») : toujours affiché, la visionneuse s'ouvre sur sa page.
+// Captures (900 px de large, barre latérale rognée) seulement si la variable CAPTURES_NUMERO donne un dossier (jamais écrites dans le dépôt).
+const NUMERO_P2 = { ligne_id: 'l1', nature: 'facture', page: 2, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' };
+const numeroDePage = (page) => page.locator('[data-role="numero-page"]');
+const roles = (page) => cadres(page).evaluateAll((els) => els.map((el) => el.dataset.roleRepere));
+async function photoNumero(page, nom) {
+  const dossier = process.env.CAPTURES_NUMERO;
+  if (!dossier) return;
+  mkdirSync(dossier, { recursive: true });
+  const x = Math.max(0, Math.round((await page.locator('.page-examiner').boundingBox()).x));
+  if (page.viewportSize().width !== x + 900) await page.setViewportSize({ width: x + 900, height: 900 });
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: `${dossier}/${nom}.png`, animations: 'disabled', clip: { x, y: 0, width: 900, height: 900 } });
+}
+
+test('N7 le cadre du numéro de la facture est TOUJOURS affiché : sans ligne choisie, avec une ligne, avec un bon ; même jaune, libellé « Numéro de la facture »', async ({ page }) => {
+  await ouvrir(page, { reperes: [...REPERES, NUMERO_P2] });
+  await expect(cadres(page)).toHaveCount(1);
+  await expect(cadres(page).first()).toHaveAttribute('aria-label', 'Numéro de la facture');
+  expect(await roles(page)).toEqual(['facture']);
+  const style = await cadres(page).first().evaluate((el) => { const s = getComputedStyle(el); return { fond: s.backgroundColor, trait: s.borderTopColor, classe: el.className }; });
+  expect(style).toEqual({ fond: 'rgba(255, 221, 0, 0.55)', trait: 'rgb(0, 0, 0)', classe: 'pdf-repere' });   // le même cadre que les autres
+  const f = await fractions(page);
+  expect(f.page === 2 && proche(f.x, 0.55) && proche(f.y, 0.06) && proche(f.l, 0.3) && proche(f.h, 0.035)).toBe(true);
+  await expect(phrase(page)).toBeHidden();   // aucun message : rien n'est choisi
+  // Une ligne choisie : SON cadre, et toujours celui du numéro.
+  await rangee(page, 2).click();
+  await expect(cadres(page)).toHaveCount(2);
+  expect((await roles(page)).sort()).toEqual(['facture', 'ligne']);
+  await expect(phrase(page)).toHaveText('Ligne 2 : cadre posé sur la facture.');
+  // Un bon choisi : ses deux cadres, et toujours celui du numéro.
+  await page.locator('[data-bloc="lignes"] tr[data-role="bon"]').first().click();
+  await expect(cadres(page)).toHaveCount(3);
+  expect((await roles(page)).sort()).toEqual(['bl', 'chantier', 'facture']);
+});
+
+test('N8 à l\'ouverture, sans ligne choisie, la visionneuse s\'ouvre sur la page du numéro ; une ligne ou un bon choisi va à SA page ; une ligne sans cadre ne déplace pas le lecteur', async ({ page }) => {
+  await ouvrir(page, { reperes: [...REPERES, NUMERO_P2] });
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');   // le numéro de cette facture est écrit page 2
+  await rangee(page, 1).click();                                  // la ligne 1 est écrite page 1
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  await page.locator('[data-bloc="lignes"] tr[data-role="bon"]').first().click();   // le bon est écrit page 2
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
+  await rangee(page, 1).click();
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  // La ligne 3 n'a pas de cadre : le lecteur reste où il est (comme avant), le cadre du numéro reste affiché, la bulle dit pourquoi la LIGNE n'est pas entourée.
+  await rangee(page, 3).click();
+  await expect(phrase(page)).toHaveAttribute('data-statut', 'introuvable');
+  await expect(cadres(page)).toHaveCount(1);
+  expect(await roles(page)).toEqual(['facture']);
+  await page.waitForTimeout(400);
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+});
+
+test('N9 facture sans cadre de numéro : rien de neuf à l\'écran, aucun message d\'erreur, le lecteur reste page 1', async ({ page }) => {
+  await ouvrir(page);
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phrase(page)).toBeHidden();
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  await expect(page.locator('[data-role="examiner"] [role="alert"]')).toHaveCount(0);
+  await expect(page.locator('[data-role="examiner"]')).not.toContainText('Numéro de la facture');
+});
+
+test('N8 un relevé de DEUX factures dans le même PDF : chaque facture s\'ouvre sur SA page, son numéro entouré', async ({ page }) => {
+  const releve = { id: 'r2', numero: 'FA-FICTIVE-2',
+    lignes: [{ id: 'm1', position: 1, reference_fournisseur: 'REF-9', designation: 'Article fictif 9', quantite: 1, unite: 'u', prix_unitaire_ht: 100, remise_pct: 0, montant_ht: 100, taux_tva: 20 }],
+    reperes: [{ ligne_id: 'm1', nature: 'facture', page: 2, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' }, { ligne_id: 'm1', nature: 'ligne', page: 2, x: '0.100000', y: '0.200000', largeur: '0.600000', hauteur: '0.040000' }] };
+  const numeroP1 = { ...NUMERO_P2, page: 1 };
+  await ouvrir(page, { reperes: [...REPERES, numeroP1], releve });
+  // La première facture du relevé : page 1.
+  await expect(cadres(page)).toHaveCount(1);
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  expect((await fractions(page)).page).toBe(1);
+  await photoNumero(page, '3a-releve-facture-1-page-1');
+  // La seconde facture du MÊME fichier : la visionneuse s'ouvre sur la page 2, où son numéro est entouré.
+  await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/r2'; });
+  await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).toContainText('Article fictif 9');
+  await expect(page.locator('.pdf-page-bloc')).toHaveCount(2);
+  await expect(cadres(page)).toHaveCount(1);
+  await expect(cadres(page).first()).toHaveAttribute('aria-label', 'Numéro de la facture');
+  expect((await fractions(page)).page).toBe(2);
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
+  await photoNumero(page, '3b-releve-facture-2-page-2');
+});
+
+test('N8 l\'ouverture sur la page du numéro vaut au premier affichage de la facture seulement : ensuite le lecteur reste où la personne l\'a laissé ; une autre facture rouvre sur SA page', async ({ page }) => {
+  const releve = { id: 'r2', numero: 'FA-FICTIVE-2',
+    lignes: [{ id: 'm1', position: 1, reference_fournisseur: 'REF-9', designation: 'Article fictif 9', quantite: 1, unite: 'u', prix_unitaire_ht: 100, remise_pct: 0, montant_ht: 100, taux_tva: 20 }],
+    reperes: [{ ligne_id: 'm1', nature: 'facture', page: 1, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' }] };
+  await ouvrir(page, { reperes: [...REPERES, NUMERO_P2], releve });
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');   // premier affichage : la page du numéro
+  // La personne revient page 1 : une ligne sans cadre choisie ensuite ne la ramène pas au numéro, le cadre du numéro reste posé.
+  await page.locator('[data-action="page-precedente"]').first().click();
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  await rangee(page, 3).click();
+  await expect(phrase(page)).toHaveAttribute('data-statut', 'introuvable');
+  await page.waitForTimeout(400);
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  await expect(cadres(page)).toHaveCount(1);
+  // Une ligne choisie va à sa page (page 1), puis un bon (page 2) : inchangé.
+  await page.locator('[data-bloc="lignes"] tr[data-role="bon"]').first().click();
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
+  await rangee(page, 1).click();
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  // Une AUTRE facture du même fichier : premier affichage, elle s'ouvre sur la page de SON numéro (page 1) ; le retour à la première rouvre sur la sienne (page 2).
+  await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/r2'; });
+  await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).toContainText('Article fictif 9');
+  await expect(cadres(page)).toHaveCount(1);
+  await expect(numeroDePage(page)).toHaveText('Page 1 sur 2');
+  await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/a1'; });
+  await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).not.toContainText('Article fictif 9');
+  await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
 });
