@@ -185,18 +185,46 @@ test('K6 : « Poids € » (A au départ) ne change que « À décider », en Ka
   await expect(page.locator('tr.ligne-liste[data-cle="f-quatre"] .sn-statut')).toHaveCount(0);
 });
 
-test('K7 : clic ou Entrée sur une carte ouvre le fournisseur ; l’adresse sous « negociations » mène à lui', async ({ page }) => {
+test('K8 (40-8, 20/12/2026) l’adresse des négociations d’un fournisseur ouverte À FROID montre ses négociations ; un identifiant inconnu revient à « Négociations » avec un message ; quitter vers « Fournisseurs » ferme la page sans la rouvrir', async ({ page }) => {
+  await poserBase(page);
+  await ouvrir(page, `${MENU_NEG}/f-un`); // à froid : aucune liste affichée avant
+  const pageNego = page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]');
+  await expect(pageNego.locator('[data-role="fiche-titre"]')).toHaveText('Fournisseur un');
+  await expect(pageNego.locator('[data-role="negociation-fiche"]')).toBeVisible();
+  await expect(entree(page, MENU_NEG)).toHaveAttribute('aria-current', 'page');
+  // quitter par le menu « Fournisseurs » : la liste, aucune fiche rouverte (l'adresse n'en porte pas)
+  await entree(page, MENU_FOURN).click();
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste(\?.*)?$/);
+  await expect(page.locator('[data-role="fiche-fournisseur"]')).toBeHidden();
+  await expect(page.locator('.page-fournisseurs')).not.toHaveClass(/fiche-ouverte/);
+  // identifiant inconnu : retour à « Négociations », avec le message
+  await page.evaluate((r) => { location.hash = `#/${r}/inconnu-zzz`; }, MENU_NEG);
+  await expect(page.locator('.toast').filter({ hasText: 'Ce fournisseur est introuvable : retour à la liste.' })).toBeVisible();
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations(\?.*)?$/);
+  await expect(page.locator('[data-role="fiche-fournisseur"]')).toBeHidden();
+});
+
+test('K7 (40-5, 20/12/2026) : clic ou Entrée sur une carte ouvre LES NÉGOCIATIONS de ce fournisseur (le cadre complet, avec ses gestes) ; « Fiche du fournisseur → » mène à sa fiche ; « Négociations » reste allumé', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);
   await carte(page, 'en_negociation', 'f-un').locator('.carte-titre').click();
-  await expect(page).toHaveURL(/achatsfactures\/fournisseur\/f-un/);
-  await capturer(page, 'K7-fiche');
-  await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations'; });
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations\/f-un$/);
+  const pageNego = page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]');
+  await expect(pageNego.locator('[data-role="fiche-titre"]')).toHaveText('Fournisseur un');
+  await expect(pageNego.locator('[data-role="negociation-fiche"]')).toBeVisible();
+  await expect(pageNego.locator('[data-action="retour-liste"]')).toContainText('Négociations');
+  await expect(page.locator('.menu a.menu-entree[data-chemin="achatsfournisseurs/liste/negociations"]')).toHaveAttribute('aria-current', 'page'); // 41 : le menu montre l'écran où l'on est
+  await capturer(page, 'K7-negociations-du-fournisseur');
+  await page.locator('.menu a.menu-entree[aria-current="page"]').scrollIntoViewIfNeeded(); // la capture montre l'entrée allumée du menu
+  await capturer(page, 'K7-menu-negociations-allume');
+  await pageNego.locator('[data-action="retour-liste"]').click();
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations$/);
   await carte(page, 'a_decider', 'f-deux').focus();
   await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste\/negociations\/f-deux$/);
+  await expect(pageNego.locator('[data-role="fiche-titre"]')).toHaveText('Fournisseur deux');
+  await pageNego.locator('[data-role="voir-fiche-fournisseur"]').click();
   await expect(page).toHaveURL(/achatsfactures\/fournisseur\/f-deux/);
-  await page.evaluate(() => { location.hash = '#/achatsfournisseurs/liste/negociations/f-un'; });
-  await expect(page).toHaveURL(/achatsfactures\/fournisseur\/f-un/);
 });
 
 test('K7 sans onglets : l’adresse est achatsfournisseurs/liste/negociations/<id>', async ({ page }) => {

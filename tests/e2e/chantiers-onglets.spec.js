@@ -545,7 +545,7 @@ test('A10 lisible en sombre et en clair', async ({ page }) => {
 });
 
 // Menu de gauche allumé sur la chose parente (décision de Jérôme du 06/12/2026, Q4).
-test('M2 l’onglet d’un chantier, et une facture ouverte dedans, allument « Chantiers » au menu', async ({ page }) => {
+test('M2 l’onglet d’un chantier allume « Chantiers » au menu ; une facture ouverte dedans allume « Factures » (20/12/2026 : l’écran où l’on est)', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
   await carte(page, 'c1').locator('.carte-titre').click();
@@ -554,8 +554,8 @@ test('M2 l’onglet d’un chantier, et une facture ouverte dedans, allument « 
   await expect(page.locator('.menu a.menu-entree[aria-current="page"]')).toHaveCount(1);
   await page.evaluate(() => { location.hash = '#/achatsfactures/chantier/c1/a1'; });
   await expect(page.locator('[data-action="accepter"], [data-role="facture"]').first()).toBeVisible();
-  await expect(entree(page, 'achatschantiers/liste')).toHaveAttribute('aria-current', 'page');
-  await expect(entree(page, 'achatsfactures/liste')).not.toHaveAttribute('aria-current', 'page');
+  await expect(entree(page, 'achatsfactures/liste')).toHaveAttribute('aria-current', 'page');
+  await expect(entree(page, 'achatschantiers/liste')).not.toHaveAttribute('aria-current', 'page');
 });
 
 test('9 (A13) après défilement, fiche chantier : la première ligne des factures reliées reste entièrement visible sous les onglets collés', async ({ page }) => {

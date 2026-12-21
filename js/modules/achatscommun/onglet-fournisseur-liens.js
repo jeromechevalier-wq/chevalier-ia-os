@@ -10,6 +10,9 @@ const encoder = (id) => encodeURIComponent(String(id));
 /** L'adresse (sans « # ») de l'onglet d'un fournisseur, avec en plus sa facture ouverte dessous quand `factureId` est donné. Les identifiants passent par `encodeURIComponent`. */
 export const adresseFournisseur = (fournisseurId, factureId = null) => `achatsfactures/fournisseur/${encoder(fournisseurId)}${factureId === null || factureId === undefined || factureId === '' ? '' : `/${encoder(factureId)}`}`;
 
+/** L'adresse (sans « # ») de l'écran Négociations ouvert sur UN fournisseur (20/12/2026 : contacter, décider et noter s'y font ; la fiche du fournisseur n'en garde qu'un résumé). Lue par achatsfournisseurs/logique.js (`lireAdresseFournisseurs`). */
+export const adresseNegociationsFournisseur = (fournisseurId) => `achatsfournisseurs/liste/negociations/${encoder(fournisseurId)}`;
+
 // Fournisseur sans fiche (gabarit à deux niveaux, 05/12/2026) : l'onglet porte le NOM LU SUR LA FACTURE ; sans nom lisible, un seul onglet « Fournisseur inconnu ».
 // Le format de l'adresse est lu à UN seul endroit côté coque (js/os/postes-coque.js, POSTES_DE_CHOSE : type, valeur `sansNom`) ; un test les rend solidaires.
 export const TYPE_POSTE_SANS_FICHE = 'fournisseur-sans-fiche';

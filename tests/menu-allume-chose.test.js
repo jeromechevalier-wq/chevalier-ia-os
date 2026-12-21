@@ -20,31 +20,32 @@ const MENU = [
 ];
 const allumees = (route, entrees = MENU) => entreesAllumees(route, entrees, []).map((v, i) => (v ? entrees[i].chemin : null)).filter(Boolean);
 
-describe('M1 fournisseur : son onglet et ses factures allument « Fournisseurs »', () => {
-  test('M1 la fiche, une facture ouverte dedans et le fournisseur sans fiche allument Fournisseurs (pas Toutes les factures)', () => {
-    for (const a of [adresseFournisseur('fo1'), adresseFournisseur('fo1', 'f1'), adresseSansFiche('Maison Fictive'), adresseSansFiche('Maison Fictive', 'f1'), adresseSansFiche('', 'f2')]) {
-      assert.deepEqual(allumees(a), ['achatsfournisseurs/liste'], a);
-    }
+describe('M1 fournisseur : sa fiche allume « Fournisseurs » ; une facture ouverte dedans allume « Factures » (20/12/2026)', () => {
+  test('M1 la fiche et le fournisseur sans fiche allument Fournisseurs ; une facture ouverte dedans allume Factures (l’écran où l’on est)', () => {
+    for (const a of [adresseFournisseur('fo1'), adresseSansFiche('Maison Fictive')]) assert.deepEqual(allumees(a), ['achatsfournisseurs/liste'], a);
+    for (const a of [adresseFournisseur('fo1', 'f1'), adresseSansFiche('Maison Fictive', 'f1'), adresseSansFiche('', 'f2')]) assert.deepEqual(allumees(a), ['achatsfactures/liste'], a);
   });
 });
 
-describe('M2 chantier : sa fiche et ses factures allument « Chantiers »', () => {
+describe('M2 chantier : sa fiche allume « Chantiers » ; une facture ouverte dedans allume « Factures » (20/12/2026)', () => {
   test('M2 fiche chantier et facture ouverte dans le chantier', () => {
-    for (const a of [adresseChantier('c1'), adresseFactureDeChantier('c1', 'f1')]) assert.deepEqual(allumees(a), ['achatschantiers/liste'], a);
+    assert.deepEqual(allumees(adresseChantier('c1')), ['achatschantiers/liste']);
+    assert.deepEqual(allumees(adresseFactureDeChantier('c1', 'f1')), ['achatsfactures/liste']);
   });
 });
 
-describe('M3 article : sa fiche, ses éléments et les rapprochements allument « Tous les articles »', () => {
+describe('M3 article : sa fiche, ses articles lus et les rapprochements allument « Tous les articles » ; une facture ouverte dedans allume « Factures » (20/12/2026)', () => {
   test('M3 fiche article, article lu, facture de l’article, rapprochement vers l’article et vers un nouvel article', () => {
-    for (const a of [adresseArticle('a1'), adresseLueDeArticle('a1', 'l1'), adresseFactureDeArticle('a1', 'f1'), adresseRapprochementDeArticle('a1', 'j1'), adresseRapprochement('j1')]) {
+    for (const a of [adresseArticle('a1'), adresseLueDeArticle('a1', 'l1'), adresseRapprochementDeArticle('a1', 'j1'), adresseRapprochement('j1')]) {
       assert.deepEqual(allumees(a), ['achatsarticles/liste'], a);
     }
+    assert.deepEqual(allumees(adresseFactureDeArticle('a1', 'f1')), ['achatsfactures/liste']);
   });
 });
 
 describe('M4 changement d’onglet : l’entrée suit l’adresse de l’onglet actif', () => {
   test('M4 fournisseur, puis chantier, puis article, puis retour : une seule entrée allumée à chaque fois, la bonne', () => {
-    const suite = [[adresseFournisseur('fo1'), 'achatsfournisseurs/liste'], [adresseChantier('c1'), 'achatschantiers/liste'], [adresseArticle('a1'), 'achatsarticles/liste'], [adresseFournisseur('fo1', 'f1'), 'achatsfournisseurs/liste']];
+    const suite = [[adresseFournisseur('fo1'), 'achatsfournisseurs/liste'], [adresseChantier('c1'), 'achatschantiers/liste'], [adresseArticle('a1'), 'achatsarticles/liste'], [adresseFournisseur('fo1', 'f1'), 'achatsfactures/liste'], [adresseFournisseur('fo1'), 'achatsfournisseurs/liste']];
     for (const [a, entree] of suite) assert.deepEqual(allumees(a), [entree]);
   });
 });
@@ -83,14 +84,16 @@ describe('M7 chaque entrée désignée existe dans le menu du registre', () => {
   });
 });
 
-describe('M8 origine (décision du 07/12/2026) : le menu reste sur la page d’où l’on vient', () => {
-  const avecOrigine = (route, origine) => entreesAllumees(route, MENU, [], origine).map((v, i) => (v ? MENU[i].chemin : null)).filter(Boolean);
-  test('M8 une chose ouverte depuis Factures garde Factures ; sans origine, repli sur la chose parente ; origine absente du menu : repli ; page ordinaire : origine ignorée', () => {
-    assert.deepEqual(avecOrigine(adresseFournisseur('fo1'), 'achatsfactures/liste'), ['achatsfactures/liste']);
-    assert.deepEqual(avecOrigine(adresseFournisseur('fo1', 'f1'), 'achatsfournisseurs/liste'), ['achatsfournisseurs/liste']);
-    assert.deepEqual(avecOrigine(adresseChantier('c1'), 'achatsfactures/liste'), ['achatsfactures/liste']);
-    assert.deepEqual(avecOrigine(adresseFournisseur('fo1'), null), ['achatsfournisseurs/liste']);
-    assert.deepEqual(avecOrigine(adresseFournisseur('fo1'), 'inconnue/liste'), ['achatsfournisseurs/liste']);
-    assert.deepEqual(avecOrigine('achatsfournisseurs/liste', 'achatsfactures/liste'), ['achatsfournisseurs/liste']);
+describe('M8 (décision du 20/12/2026, qui remplace celle du 07/12) : le menu montre l’écran où l’on est vraiment, jamais celui d’où l’on vient', () => {
+  const allumees = (route, ...reste) => entreesAllumees(route, MENU, [], ...reste).map((v, i) => (v ? MENU[i].chemin : null)).filter(Boolean);
+  test('M8 une chose ouverte depuis une autre liste allume l’écran de SA chose parente ; une origine passée par un ancien appelant est ignorée ; une page ordinaire s’allume elle-même', () => {
+    assert.deepEqual(allumees(adresseFournisseur('fo1'), 'achatsfactures/liste'), ['achatsfournisseurs/liste']);
+    assert.deepEqual(allumees(adresseChantier('c1'), 'achatsfactures/liste'), ['achatschantiers/liste']);
+    assert.deepEqual(allumees(adresseFournisseur('fo1')), ['achatsfournisseurs/liste']);
+    assert.deepEqual(allumees('achatsfournisseurs/liste', 'achatsfactures/liste'), ['achatsfournisseurs/liste']);
+    // Une FACTURE ouverte, même dans l'onglet d'un fournisseur, est l'écran « Factures » ; sans cette entrée au menu, repli sur l'écran de la chose.
+    assert.deepEqual(allumees(adresseFournisseur('fo1', 'f1')), ['achatsfactures/liste']);
+    assert.deepEqual(entreesAllumees(adresseFournisseur('fo1', 'f1'), [{ chemin: 'achatsfournisseurs/liste' }]), [true]);
+    assert.equal(entreesAllumees.length, 2, 'plus de paramètre « origine » (le troisième, `sousEntree`, a une valeur par défaut)');
   });
 });

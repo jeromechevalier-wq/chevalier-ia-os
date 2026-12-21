@@ -4,7 +4,7 @@
 // (le point 1, la base, est prouvé par outils/base/tests/62_negocier_tout_article.sql ; le point 5, functions-plateforme, n'a rien à faire). L'écran est vu dans tests/e2e/tableauachats.spec.js (mêmes numéros).
 import assert from 'node:assert/strict';
 import { test, describe } from 'node:test';
-import { BOUTONS_DECISION, TEXTE_NEGOCIER_SANS_HAUSSE, TEXTE_SANS_ACHAT_BULLE, aNegocier, etatZone } from '../js/modules/tableauachats/hausses-logique.js';
+import { BOUTONS_DECISION, TEXTE_SANS_ACHAT_BULLE, aNegocier, etatZone } from '../js/modules/tableauachats/hausses-logique.js';
 import { etatArticle } from '../js/modules/tableauachats/etat-articles.js';
 import { filtresParDefaut } from '../js/modules/tableauachats/filtrage.js';
 
@@ -18,11 +18,10 @@ const baisse = (x = {}) => ({
 const carte = (x = {}) => ({ date_premier: '2026-01-10', prix_premier: 100, date_dernier: '2026-11-20', prix_dernier: 90, unite: 'palette', ...x });
 
 describe('2 « À négocier » est proposé sur un article qui n\'est pas en hausse', () => {
-  test('2 prix en baisse, sans décision : le bouton « À négocier » seul, avec l\'avertissement (jamais bloquant)', () => {
+  test('2 (39-3, 20/12/2026) prix en baisse, sans décision : le bouton « À négocier » seul, SANS phrase grise', () => {
     const e = etatZone({ hausse: baisse(), carte: carte(), filtres: DEFAUT, moi: MOI });
     assert.equal(e.genre, 'negocier_seul');
-    assert.equal(e.phrase, 'Le logiciel ne l’a pas classé en hausse (prix stable ou en baisse sur la période). Tu peux quand même le négocier.');
-    assert.equal(e.phrase, TEXTE_NEGOCIER_SANS_HAUSSE);
+    assert.equal(e.phrase, null, 'plus de phrase « Le logiciel ne l’a pas classé en hausse… »');
     assert.equal(e.actuelle, null);
     assert.equal(e.pastille, null);
   });
@@ -40,11 +39,11 @@ describe('2 « À négocier » est proposé sur un article qui n\'est pas en hau
   test('2 une négociation déjà lisible (accord, refus…) sur un article plus en hausse : la zone d\'avant (« rien » : sa pastille de résultat), rien de changé', () => {
     assert.equal(etatZone({ hausse: baisse(), carte: carte(), filtres: DEFAUT, negociation: { etat_discussion: 'accord' } }).genre, 'rien');
   });
-  test('2 un article en hausse garde ses deux boutons et sa phrase d\'avant (rien de perdu)', () => {
+  test('2 (39-1) un article en hausse garde ses deux boutons, « À négocier » à gauche (rien de perdu)', () => {
     const hausse = baisse({ en_hausse: true, a_traiter: true, prix_dernier: 110 });
     const e = etatZone({ hausse, carte: carte({ prix_dernier: 110 }), filtres: DEFAUT });
     assert.equal(e.genre, 'boutons');
-    assert.deepEqual(BOUTONS_DECISION.map((b) => b.decision), ['acceptee', 'a_negocier']);
+    assert.deepEqual(BOUTONS_DECISION.map((b) => b.decision), ['a_negocier', 'acceptee']);
   });
 });
 
@@ -71,7 +70,7 @@ describe('4 la colonne « État » et la pastille « À négocier » suivent la 
     assert.equal(etatArticle(h, null), 'a_negocier');
     assert.deepEqual([...aNegocier([h, baisse({ article_fournisseur_id: 'a2' })])], ['a1']);
   });
-  test('4 « Prix accepté » reste réservé à un article en hausse ; une décision à revoir (à décider) n\'est jamais « À négocier »', () => {
+  test('4 « Hausse acceptée » reste réservé à un article en hausse ; une décision à revoir (à décider) n\'est jamais « À négocier »', () => {
     assert.equal(etatArticle(baisse({ decision: 'acceptee' }), null), null);
     assert.equal(etatArticle(baisse({ en_hausse: true, decision: 'acceptee' }), null), 'accepte');
     assert.deepEqual([...aNegocier([baisse({ decision: 'a_negocier', a_traiter: true, en_hausse: true })])], []);

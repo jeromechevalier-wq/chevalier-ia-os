@@ -179,7 +179,7 @@ test('P3 une ligne sans hausse ni décision n’a AUCUNE pastille ; « Le moins 
   await capture(page, 'P3-sans-etat');
 });
 
-test('P4 les quatre autres états : En négociation (bleu), Terminé (vert ou orange), Prix accepté (neutre)', async ({ page }) => {
+test('P4 les quatre autres états : En négociation (bleu), Terminé (vert ou orange), Hausse acceptée (neutre)', async ({ page }) => {
   await demarrer(page, { etats: {
     v_hausses_etat: [hausse('a1'), hausse('a2'), hausse('a3')],
     v_negociations: [neg('a1', 'n1', 'a_negocier'), neg('a2', 'n2', 'negociee'), neg('a3', 'n3', 'refusee')],
@@ -195,11 +195,11 @@ test('P4 les quatre autres états : En négociation (bleu), Terminé (vert ou or
   await capture(page, 'P4-etats-complets');
 });
 
-test('P4 (suite) « Prix accepté » : une hausse dont le nouveau prix est accepté', async ({ page }) => {
+test('P4 (suite) « Hausse acceptée » : une hausse dont le nouveau prix est accepté', async ({ page }) => {
   await demarrer(page, { etats: { v_hausses_etat: [hausse('a1', { en_hausse: true, decision_id: 'd1', decision: 'acceptee' }), hausse('a2'), hausse('a3')] } });
   await ouvrirFiche(page);
-  await expect(pastilleDe(page, 'a1')).toHaveText('Prix accepté');
-  await expect(pastilleDe(page, 'a1')).toHaveClass(/ac-mention-etat/); // « Prix accepté » : une simple mention (07/12/2026)
+  await expect(pastilleDe(page, 'a1')).toHaveText('Hausse acceptée');
+  await expect(pastilleDe(page, 'a1')).toHaveClass(/ac-mention-etat/); // « Hausse acceptée » : une simple mention (07/12/2026)
   await capture(page, 'P4-prix-accepte');
 });
 
@@ -330,7 +330,7 @@ test('P10 six pastilles lisibles en clair ET en sombre : le mot est écrit, le f
     document.querySelector('[data-role="onglet-article"]').prepend(boite);
   });
   const six = page.locator('[data-role="essai-six"]');
-  await expect(six.locator('[data-role="etat-essai"]')).toHaveText(['À décider', 'À négocier', 'En négociation', 'Terminé', 'Terminé', 'Prix accepté']);
+  await expect(six.locator('[data-role="etat-essai"]')).toHaveText(['À décider', 'À négocier', 'En négociation', 'Terminé', 'Terminé', 'Hausse acceptée']);
   for (const theme of ['clair', 'sombre']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);

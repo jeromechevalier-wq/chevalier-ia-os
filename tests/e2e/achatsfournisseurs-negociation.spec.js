@@ -184,10 +184,16 @@ async function poserBase(page, donnees = jeu(), modes = {}) {
     };
   }, [donnees, modes]);
 }
-const ouvrirFiche = async (page, nom) => {
+// 20/12/2026 : la fiche du fournisseur ne montre plus qu'une carte « Négociations » ; son lien ouvre l'écran Négociations de ce fournisseur, où vit le cadre complet (étapes, gestes, historique).
+const ouvrirFicheSeule = async (page, nom) => {
   await connecter(page, undefined, { route: ROUTE });
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
   await page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]', { hasText: nom }).click();
+};
+const ouvrirFiche = async (page, nom) => {
+  await ouvrirFicheSeule(page, nom);
+  await page.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]').click();
+  await expect(page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]')).toBeVisible();
 };
 const cadre = (page) => page.locator('[data-role="negociation-fiche"]');
 const rogner = async (page, info, nom) => { await page.waitForTimeout(400); await cadre(page).screenshot({ path: `${DOSSIER}${nom}-${info.project.name}.png`, animations: 'disabled' }); };
@@ -554,7 +560,7 @@ test.describe('N3-18 cas vides et erreurs', () => {
     await ouvrirN3(page, jeuN3({ contacts: [] }));
     await ouvrirContacter(page);
     await expect(cadre(page).locator('[data-role="contacts-vide"]')).toHaveText('Aucun contact saisi pour ce fournisseur.');
-    await expect(page.locator('[data-role="fiche"] [data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.'); // la ligne « Contacts » de la fiche reste, avec « – ⓘ »
+    // 20/12/2026 : la ligne « Contacts » de la fiche (« – ⓘ », bulle « … dans les négociations de ce fournisseur. ») n'est plus sur cet écran : elle est vérifiée dans la fiche (N3-20b ci-dessous, H9 de fiche-fournisseur-harmonisee).
     await expect(cadre(page).locator('[data-action="contact-ajouter"]')).toHaveText('+ Ajouter un contact');
     await rogner(page, info, 'N3-18c-aucun-contact');
   });
@@ -620,8 +626,17 @@ test('N3-19 étape 8 : « obtenu 28,00 € → facturé 30,00 € · nouvelle ha
   await rogner(page, info, 'N3-19-obtenu-facture');
 });
 
+test('N3-20b (20/12/2026) sans contact, la ligne « Contacts » de la fiche reste avec « – ⓘ » ; sa bulle renvoie aux négociations de ce fournisseur', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await poserBase(page, jeuN3({ contacts: [] }));
+  await ouvrirFicheSeule(page, NOM_A);
+  await expect(page.locator('[data-role="fiche"] [data-ligne="contacts"] dd [role="tooltip"]')).toHaveText('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations de ce fournisseur.');
+});
+
 test('N3-20 la fiche remplace le champ « E-mail » par les contacts (le principal en résumé)', async ({ page }, info) => {
-  await ouvrirN3(page);
+  await page.setViewportSize({ width: 1280, height: 1100 });
+  await poserBase(page, jeuN3());
+  await ouvrirFicheSeule(page, NOM_A); // 20/12/2026 : la FICHE (la carte « Négociations » lit les contacts, comme le cadre avant elle)
   await expect(page.locator('[data-role="contacts-fiche"]')).toContainText('Contact Comptoir · 04 00 00 00 02 · comptoir@exemple.test');
   await expect(page.locator('.fiche-lignes, [data-ligne]').filter({ hasText: /^E-mail/ })).toHaveCount(0);
   await page.locator('[data-role="contacts-autres"] > summary').click(); // « (+ 1 autre) » montre la liste
@@ -865,21 +880,22 @@ test('2 sans nouvelles : « ⚠ à relancer » à partir de 7 jours (N2-11), la 
   await rogner(page, info, '2-six-jours');
 });
 
-test('F2 le titre résume « 2 en cours · 1 à relancer · 2 à décider », bloc ouvert ou replié', async ({ page }, info) => {
+test('F2 le titre résume « 2 en cours · 1 à relancer · 2 à décider » ; dans l’écran Négociations du fournisseur le cadre est toujours ouvert (20/12/2026 : plus de bloc à replier)', async ({ page }, info) => {
   await ouvrirN3(page);
   const resume = cadre(page).locator('[data-role="bloc-resume"]');
   await expect(resume).toContainText('2 en cours · 1 à relancer · 2 à décider');
-  await cadre(page).locator('[data-action="basculer-bloc"]').click();
-  await expect(resume).toContainText('2 en cours · 1 à relancer · 2 à décider');
+  await expect(cadre(page).locator('[data-action="basculer-bloc"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="ecran-negociation"]')).toBeVisible();
   await rogner(page, info, 'F2-replie');
 });
 
 test('F13 la dépense reste dans « Détails » de la fiche ; les autres fournisseurs et leur dépense sont dans « Pour toi seulement »', async ({ page }, info) => {
   await poserBase(page);
-  await ouvrirFiche(page, NOM_A);
+  await ouvrirFicheSeule(page, NOM_A); // la fiche : la carte « Négociations » remplit la ligne « Dépensé sur N mois » (comme le cadre avant elle)
   const ligneD = page.locator('[data-ligne="depense"]');
   await expect(ligneD).toContainText('Dépensé sur 12 mois');
   await expect(ligneD).toContainText(/38\s*400\s*€\s*HT/);
+  await page.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]').click(); // 20/12/2026 : « Pour toi seulement » est dans l'écran Négociations du fournisseur
   await ouvrirEncart(page);
   const autres = cadre(page).locator('[data-role="pour-toi-autres"]');
   await expect(autres).toContainText(NOM_B);
@@ -998,6 +1014,6 @@ test('N3-11b le dernier prix noté : le cadre reste ouvert, dit « aucune en cou
   await expect(cadre(page).locator('[data-role="resume-appel"]')).toContainText(`${NOM_PAR} : fermé à 28,00 €.`);
   await expect(cadre(page).locator('[data-role="plus-rien"]')).toBeVisible();
   await expect(cadre(page).locator('[data-role="bloc-resume"]')).toContainText('aucune en cours · 1 terminée');
-  await expect(cadre(page)).toHaveAttribute('data-ouvert', '1');
+  await expect(cadre(page).locator('[data-role="ecran-negociation"], [data-role="plus-rien"]').first()).toBeVisible(); // 20/12/2026 : le cadre de l'écran Négociations ne se replie pas
   await rogner(page, info, 'N3-11b-plus-rien');
 });

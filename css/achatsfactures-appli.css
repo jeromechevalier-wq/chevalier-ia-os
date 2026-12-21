@@ -318,6 +318,13 @@
 .af-crayon:hover, .af-crayon:focus-visible { color: var(--texte); background: var(--survol); }
 .af-fiche[data-mode='modification'] .af-crayon { visibility: hidden; } /* en modification, la mise en page ne bouge pas : le crayon garde sa place, invisible */
 .af-modifier-bloque { display: inline-flex; align-items: center; gap: var(--esp-2); }
+/* Règle commune des fiches (20/12/2026) : un petit stylo après la valeur de chaque champ modifiable (plus de gros bouton « Modifier ») ; la ligne saisie porte « Annuler » et « Enregistrer » sous son champ. */
+.af-valeur-stylo { display: inline-flex; align-items: center; gap: var(--esp-1); min-width: 0; max-width: 100%; }
+.af-valeur-stylo > .af-valeur { min-width: 0; }
+.af-valeur-stylo > .crayon-grise { flex: none; width: 28px; height: 28px; opacity: .45; cursor: not-allowed; }
+.af-valeur-stylo > .crayon-grise:hover, .af-valeur-stylo > .crayon-grise:focus-visible, .af-valeur-stylo > .crayon-grise.ouvert { opacity: 1; }
+.af-stylo-saisie { display: block; }
+.af-stylo-boutons { display: flex; flex-wrap: wrap; gap: var(--esp-2); margin-top: var(--esp-2); }
 .af-partie { display: flex; flex-direction: column; gap: var(--esp-4); min-width: 0; }
 .af-partie > .af-titre-sec { display: flex; align-items: center; gap: var(--esp-2); margin: 0; }
 .af-siret-fige { display: inline-flex; align-items: center; gap: var(--esp-2); overflow-wrap: anywhere; }

@@ -293,6 +293,12 @@ a.ct-lien { display: inline; }
 /* NG3 (18/12/2026) : l'écran de négociation d'un fournisseur (dessins validés du 17/12 : deux chiffres, quatre étapes, « À faire maintenant », fil daté, tableau « À décider »).
    Couleurs : variables du thème seulement (clair ET sombre) ; la couleur n'est jamais seule (mot, symbole, « (hausse forte) » pour le lecteur d'écran). Ordinateur seulement. */
 .nf-ecran { display: flex; flex-direction: column; gap: var(--esp-5); min-width: 0; container-type: inline-size; container-name: nfecran; }
+/* Carte « Négociations » de la fiche d'un fournisseur (20/12/2026) : un résumé d'une ligne et le lien vers l'écran Négociations de ce fournisseur. Couleurs du thème seulement. */
+/* Le même cadre que les blocs repliables de la fiche (trait, coin, fond, marge entre blocs) et le même titre : la carte est un bloc de la colonne, sans flèche. */
+.nf-carte-fiche { display: flex; flex-direction: column; gap: var(--esp-3); min-width: 0; margin-block-start: var(--espace-blocs); padding: var(--esp-7); border: 1px solid var(--bordure); border-radius: var(--rayon-carte); background: var(--panneau); }
+.nf-carte-fiche-titre { margin: 0; font-size: var(--fs-section); font-weight: var(--poids-moyen); }
+.nf-carte-fiche-phrase { margin: 0; overflow-wrap: anywhere; }
+.nf-carte-fiche-lien { align-self: flex-start; }
 .nf-chiffres { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-4); }
 .nf-chiffre-case { display: flex; flex-direction: column; gap: var(--esp-1); padding: var(--esp-4) var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon); background: var(--panneau2); min-width: 0; }
 .nf-chiffre-case-cours { border-left: 4px solid var(--attention); }
@@ -357,3 +363,7 @@ a.ct-lien { display: inline; }
   .nf-chiffres, .nf-etapes, .nf-score-cases, .nf-note-appel { grid-template-columns: 1fr 1fr; }
   .nf-col-prix { display: block; }
 }
+
+/* Réglages › Mes tests : la liste des fournisseurs de test (20/12/2026) : un nom, son étiquette, son bouton, sur une ligne. */
+.liste-fournisseurs-test { list-style: none; margin: 0 0 var(--esp-4); padding: 0; }
+.liste-fournisseurs-test li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-4); padding-block: var(--esp-2); }

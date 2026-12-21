@@ -15,6 +15,11 @@ export function controlesDeploiement() {
   return { etapes: ETAPES_DEPLOIEMENT_ACHATS, verifier: null };
 }
 
+/** Réglages › Mes tests : la liste des fournisseurs de test (titulaire seulement ; décision du 20/12/2026). Le fichier des écrans se charge à l'ouverture de la section. */
+export function reglagesTests(zone, ctx) {
+  import('./ecrans.js').then((m) => m.reglagesTests(zone, ctx), (e) => console.warn('Achats : fournisseurs de test non chargés', e?.message));
+}
+
 export const actionsRapides = []; // rien à créer depuis l'écran : les fournisseurs naissent des factures lues
 
 export function demarrer() { /* aucune donnée à écouter : tout est lu dans la base à l'ouverture de l'écran */ }

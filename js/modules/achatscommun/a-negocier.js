@@ -25,12 +25,13 @@ export const TEXTES = Object.freeze({
   controleImpossible: 'Le contrôle du prix de référence n’a pas pu être fait : recharge la page.',
   pasBloquee: 'La facture n’est pas bloquée : tu peux l’accepter ou la refuser comme d’habitude.',
   lettreUtilisee: 'Lettre utilisée :',
-  accepterPrix: '✓ Accepter le nouveau prix',
+  accepterPrix: '✓ Accepter la hausse du prix',
   aNegocier: 'À négocier',
   noterResultat: 'Noter le résultat',
   changer: 'changer',
   ficheFournisseur: 'Fiche du fournisseur',
-  misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis la fiche du fournisseur.',
+  negociationsFournisseur: 'Négociations de ce fournisseur →', // 20/12/2026 : le lien du bandeau mène là où l'on contacte et décide
+  misDeCote: 'Mis de côté : tu contacteras le fournisseur depuis ses négociations.', // 20/12/2026 : « Contacter le fournisseur » vit dans l'écran Négociations du fournisseur (plus dans sa fiche)
   contacte: 'Fournisseur contacté : note le résultat quand il aura répondu.',
   refuseeAide: 'Terminé sans nouveau prix : le prix de référence reste celui d’avant.',
   clore: '✓ Clore la négociation', // clore est toujours explicite : le bouton principal dit le prix
@@ -93,9 +94,9 @@ export function noteSuiviVisible(x) {
 // ------------------------------------------------------------------ Le bandeau d'un article
 /**
  * Les bandeaux d'une facture, un par article, dans l'ordre de la facture. Chaque bandeau : { cle, genre, variante, alarme, discussion } :
- *  - genre 'rouge' : aucune négociation en cours, ou un accord noté et la facture sonne encore (la pastille de l'accord reste visible) : « Accepter le nouveau prix » ET « À négocier » ;
+ *  - genre 'rouge' : aucune négociation en cours, ou un accord noté et la facture sonne encore (la pastille de l'accord reste visible) : « Accepter la hausse du prix » ET « À négocier » ;
  *  - genre 'orange' : variante 'ici' (à négocier ou en discussion, née de CETTE facture), 'ailleurs' (déjà dans la table depuis une autre facture, ou sans facture : pas de second « À négocier »),
- *    'refus' (le fournisseur a refusé : « Accepter le nouveau prix » reste proposé).
+ *    'refus' (le fournisseur a refusé : « Accepter la hausse du prix » reste proposé).
  * `factureId` : la facture de la page. `discussions` : lignes de enDiscussion (peut être vide).
  */
 export function bandeauxFacture(depassements, discussions, factureId) {
@@ -210,8 +211,8 @@ export function mentionLigne(d, ligne = {}) {
   return `net ${prix(d.prix_facture)}${autreUnite} · réf. ${prix(d.prix_reference)}${autreUnite}`;
 }
 
-// ------------------------------------------------------------------ « Accepter le nouveau prix » et « À négocier » : les corps et les messages
-export const TITRE_ACCEPTER_PRIX = 'Accepter le nouveau prix';
+// ------------------------------------------------------------------ « Accepter la hausse du prix » et « À négocier » : les corps et les messages
+export const TITRE_ACCEPTER_PRIX = 'Accepter la hausse du prix';
 export const confirmationAccepter = (a) => `${prix(a.prix_facture)} devient le prix de référence de cet article, à la place de ${prix(a.prix_reference)}. Tu seras prévenu si une facture le dépasse.`;
 // Clore une négociation est toujours explicite : accepter le prix ou remplacer une négociation terminée se confirme en le disant.
 export const PHRASE_CLOTURE = 'La négociation sera close, sans retour possible.';

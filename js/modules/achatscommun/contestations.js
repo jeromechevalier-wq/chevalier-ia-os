@@ -55,7 +55,7 @@ export function quantiteUnite(q, unite) {
 /**
  * Range les lignes au-dessus du prix de référence par ARTICLE (règle de Jérôme du 02/12/2026 : un bandeau par article, pas par ligne), dans l'ordre de la facture.
  * Chaque alarme : l'article, le fournisseur, le genre (negocie | accepte), le prix de référence, ses lignes, et les chiffres de l'ensemble :
- * `prix_facture` = le prix le plus haut (c'est celui que « Accepter le nouveau prix » envoie : après lui, plus aucune ligne ne dépasse) ; `memePrix` = toutes les lignes au même
+ * `prix_facture` = le prix le plus haut (c'est celui que « Accepter la hausse du prix » envoie : après lui, plus aucune ligne ne dépasse) ; `memePrix` = toutes les lignes au même
  * prix (au centime) ; `quantite` et `ecart_montant` = les sommes ; `ecart_unitaire` et `ecart_pct` = ceux de la ligne la plus chère ; `ligne` = cette ligne-là.
  */
 export function alarmesParArticle(depassements) {

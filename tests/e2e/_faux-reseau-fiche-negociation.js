@@ -182,10 +182,16 @@ export async function poserBase(page, donnees = jeu(), modes = {}) {
     };
   }, [donnees, modes]);
 }
-export const ouvrirFiche = async (page, nom) => {
+// 20/12/2026 : la fiche du fournisseur ne montre plus qu'une carte « Négociations » ; son lien ouvre l'écran Négociations de ce fournisseur, où vit le cadre complet (étapes, gestes, historique).
+export const ouvrirFicheSeule = async (page, nom) => {
   await connecter(page, undefined, { route: ROUTE });
   await expect(page.locator('tr.ligne-liste').first()).toBeVisible();
   await page.locator('tr.ligne-liste [data-action="ouvrir-fiche"]', { hasText: nom }).click();
+};
+export const ouvrirFiche = async (page, nom) => {
+  await ouvrirFicheSeule(page, nom);
+  await page.locator('[data-role="carte-negociations"] [data-role="ouvrir-negociations"]').click();
+  await expect(page.locator('[data-role="fiche-fournisseur"][data-forme="negociations"]')).toBeVisible();
 };
 export const cadre = (page) => page.locator('[data-role="negociation-fiche"]');
 export const maintenant = () => new Date().toISOString();

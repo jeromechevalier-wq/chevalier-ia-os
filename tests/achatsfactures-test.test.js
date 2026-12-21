@@ -209,7 +209,7 @@ describe('A64-1 et A64-14 verrous statiques', () => {
     expect(fautes).toEqual([]);
     expect(LIBELLE_CASE_ESSAI).toBe('Fournisseur de test');
     expect(AIDE_ESSAI).toBe('Fournisseur fictif, pour les tests : son SIRET n’est pas cherché dans l’annuaire officiel. Ses factures sont des factures de test.');
-    expect(lire('js/modules/achatscommun/fiche-fournisseur.js')).toContain('Fournisseur marqué « test »');
+    expect(lire('js/modules/achatscommun/fiche-fournisseur.js')).not.toContain('Fournisseur marqué'); // 20/12/2026 (40-6) : la case « Fournisseur de test » et son message ont quitté la fiche
   });
   test('A64-14 plus de classe badge-essai ni badge-test-orange dans js/ et css/ ; .badge-test aux couleurs du bandeau du mode test', () => {
     const tous = (dossier, ext) => readdirSync(new URL(`../${dossier}/`, import.meta.url), { recursive: true }).filter((f) => String(f).endsWith(ext)).map((f) => `${dossier}/${f}`);

@@ -2,7 +2,7 @@
 // Un test par critère (F-1 à F-7, F-3a à F-3g), noms qui commencent par le numéro. Captures dans captures/fiche-fournisseur-vend/ (jamais commitées). Ordinateur seulement.
 // Faux réseau : _faux-reseau-factures-onglets.js (colonne `vend`, vue v_fournisseurs_effet_vend, `modifier_fournisseur` avec `vend`). Noms et nombres inventés, aucun prénom.
 import { fileURLToPath } from 'node:url';
-import { test, expect, connecter, ecrireDocument } from './outils.js';
+import { test, expect, connecter, ecrireDocument, cliquerStylo } from './outils.js';
 import { FICHE, poserFauxReseau } from './_faux-reseau-factures-onglets.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/fiche-fournisseur-vend/', import.meta.url));
@@ -55,7 +55,8 @@ test('F-1 « Ce fournisseur vend : » juste après le SIREN, deux ronds (vrais b
   expect(Math.abs(b2.x - b1.x)).toBeLessThan(2);
   await expect(ligne(page).locator('.ff-vend-exception')).toHaveText('Une exception se règle ligne par ligne, au crayon.');
   await capture(page, 'F1-ligne-vend', { clip: await cadreLigne(page) });
-  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(fiche(page), 'nom'); // 20/12/2026 : un stylo par champ (plus de « Modifier ») ; « Ce fournisseur vend » n'a pas de stylo, il se règle par ses ronds
+  await expect(fiche(page).locator('[data-action="modifier-champ"][data-champ="vend"]')).toHaveCount(0);
   await expect(fiche(page).locator('[data-champ="vend"]')).toHaveCount(0);
   await expect(ligne(page)).toBeVisible();
 });
@@ -201,12 +202,12 @@ test('F-6b colonne « vend » illisible : la ligne reste, « – ⓘ » (« Pas 
   await expect(ligne(page).locator('button[data-action^="vend-"]')).toHaveCount(0);
 });
 
-test('F-7 rien d’autre ne bouge : les autres lignes, « Modifier », les blocs de droite ; aucun mot « frais » ni « charge » dans la fiche', async ({ page }) => {
+test('F-7 rien d’autre ne bouge : les autres lignes, les stylos, les blocs ; aucun mot « frais » ni « charge » dans la fiche', async ({ page }) => {
   await demarrer(page, { vend: 'materiaux' });
   const libelles = await fiche(page).locator('.af-fiche-ligne dt').allTextContents();
   for (const l of ['Nom', 'Nom court', 'SIREN', 'SIRET', 'Agence(s)', 'Contacts', 'IBAN', 'Nombre de factures', 'Dernière facture']) expect(libelles).toContain(l);
-  await expect(fiche(page).locator('[data-action="modifier-fiche"]')).toBeVisible();
-  for (const role of ['negociation-fiche', 'surcout-fiche', 'factures-fournisseur']) await expect(page.locator(`section[data-role="${role}"]`)).toHaveCount(1);
+  await expect(fiche(page).locator('[data-action="modifier-champ"]')).toHaveCount(2); // 20/12/2026 : les stylos de « Nom » et « Nom court » remplacent « Modifier »
+  for (const role of ['carte-negociations', 'surcout-fiche', 'factures-fournisseur']) await expect(page.locator(`section[data-role="${role}"]`)).toHaveCount(1);
   expect(await fiche(page).innerText()).not.toMatch(/\b(frais|charges?)\b/i);
   await bouton(page, 'services').click();
   expect(await fenetre(page).innerText()).not.toMatch(/\b(frais|charges?)\b/i);
@@ -277,9 +278,9 @@ test('F-3k « Annuler » de la ligne refusé : phrase rouge, la ligne « · Annu
   await expect(bouton(page, 'services')).toBeChecked();
 });
 
-test('F-1b pendant « Modifier », les boutons ne font rien, même au clavier (focus puis Entrée)', async ({ page }) => {
+test('F-1b pendant la saisie d’un champ (stylo), les boutons ne font rien, même au clavier (focus puis Entrée)', async ({ page }) => {
   await demarrer(page, { vend: 'materiaux', effet: { articles_listes: 0, articles_ranges: 0, articles_retires_par_reglage: 0 } });
-  await fiche(page).locator('[data-action="modifier-fiche"]').click();
+  await cliquerStylo(fiche(page), 'nom');
   await expect(fiche(page)).toHaveAttribute('data-mode', 'modification');
   await bouton(page, 'services').focus();
   await page.keyboard.press('Enter');

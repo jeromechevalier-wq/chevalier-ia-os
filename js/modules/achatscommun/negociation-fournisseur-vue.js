@@ -21,6 +21,12 @@ import { TEXTES as TEXTES_NEGOCIER, alarmeDeNegociation, lignePrixAvant, discuss
 import { NEGOCIATION_TERMINEE, etatDepuisNegociation } from './negociations.js';
 import { recompterNegociations, recompterHaussesATraiter } from './periode-base.js';
 import { appliquerEvidence } from './negociation-evidence.js';
+import { TEXTES_CARTE_FICHE, TEXTES_ECRAN, resumeCarteFiche } from './negociation-fournisseur-ecran.js';
+import { adresseNegociationsFournisseur } from './onglet-fournisseur-liens.js';
+import { lien } from '../../os/router.js';
+
+/** La bulle du « – ⓘ » de la ligne « Contacts » de la fiche quand aucun contact n'est saisi (20/12/2026 : les contacts se gèrent dans l'écran Négociations du fournisseur, plus « plus haut » dans la fiche). */
+export const BULLE_AUCUN_CONTACT = 'Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations de ce fournisseur.';
 
 /** Le texte de la bulle de chaque case sans valeur du cadre (règle du 02/12/2026 : « – » suivi d'un ⓘ ; les mêmes mots que le tableau Négociations pour les deux prix). */
 export const BULLES_CADRE = Object.freeze({
@@ -170,7 +176,7 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
   function poser(info, corps, resume) {
     if (repliable) { repliable.mettre({ info, resume, corps: corps.filter(Boolean) }); return; }
     element.replaceChildren(h('div', { class: 'nf-entete' }, h('h3', { class: 'nf-titre' }, TEXTES.titreCadre), ' ', info,
-      typeof resume === 'string' ? h('span', { class: 'nf-libelle', dataset: { role: 'bloc-resume' } }, ` · ${resume}`) : null), ...corps.filter(Boolean));
+      typeof resume === 'string' ? h('span', { class: 'nf-libelle', dataset: { role: 'bloc-resume' } }, resume) : null), ...corps.filter(Boolean)); // le résumé est sur sa propre ligne, sous le titre : pas de « · » en tête
   }
   const reessayer = (p) => h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-negociation' }, onclick: () => p.surReessayer?.() }, TEXTES.reessayer);
   const resumeManque = () => valeurManquante(TEXTES.erreurCadre, TEXTES.titreCadre);
@@ -197,6 +203,37 @@ export function creerBlocNegociation({ ecran = null, ouvertParDefaut = false } =
   return { element, dessiner, liberer };
 }
 
+/**
+ * La CARTE « Négociations » de la fiche d'un fournisseur (décision de Jérôme du 20/12/2026 : « les négociations, c'est dans la partie Négociations ; la fiche peut en parler pour résumer vite fait ») :
+ * UNE ligne (« 3 en cours · 3 hausses à décider · 3 494 € / an en jeu », ou « Aucune négociation en cours ») et le lien « Ouvrir les négociations de ce fournisseur → ».
+ * Même forme que `creerBlocNegociation` ({ element, dessiner(p), liberer }) : la lecture et les chiffres sont ceux de l'écran Négociations (un seul calcul, `deuxChiffres`).
+ * Le lien est TOUJOURS là (lecture en cours ou en échec comprise) : on peut toujours aller négocier.
+ */
+export function creerCarteNegociations({ fournisseurId }) {
+  feuilleCommune();
+  const element = h('section', { class: 'nf-carte-fiche', 'aria-label': TEXTES_CARTE_FICHE.titre, dataset: { role: 'carte-negociations' } });
+  const ouvrir = () => h('a', { class: 'ct-lien nf-carte-fiche-lien', href: lien(adresseNegociationsFournisseur(fournisseurId)), dataset: { role: 'ouvrir-negociations' } }, TEXTES_CARTE_FICHE.lien);
+  const poser = (etat, ...phrase) => {
+    element.dataset.etat = etat;
+    element.replaceChildren(h('h3', { class: 'nf-carte-fiche-titre' }, TEXTES_CARTE_FICHE.titre), h('p', { class: etat === 'echec' ? 'nf-carte-fiche-phrase cs-erreur' : 'nf-carte-fiche-phrase', role: etat === 'echec' ? 'alert' : 'status', dataset: { role: etat === 'echec' ? 'negociation-erreur' : 'carte-negociations-phrase' } }, ...phrase), ouvrir());
+  };
+  const echec = (p) => poser('echec', h('span', { 'aria-hidden': 'true' }, '⚠'), ' ', TEXTES.erreurCadre, ' ', // la même phrase et le même style d'erreur que le cadre complet (rouge, role alert, ⚠, « Réessayer »)
+    h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'reessayer-negociation' }, onclick: () => p.surReessayer?.() }, TEXTES.reessayer));
+  function dessiner(p) {
+    if (p.etat === 'lecture') { poser('lecture', TEXTES_CARTE_FICHE.lecture); return; }
+    if (p.etat !== 'ok' || !p.rendreSimple) { echec(p); return; }
+    let r = null;
+    try { r = resumeCarteFiche(p.rendreSimple().carte); } catch (e) { console.warn('Négociations : la carte n’a pas pu être dessinée', e?.message); echec(p); return; }
+    if (r.rien) { poser('vide', TEXTES_CARTE_FICHE.aucune); return; }
+    const morceaux = [...r.parties];
+    if (r.aDeciderManque) morceaux.push([`${TEXTES_CARTE_FICHE.libelleADecider} : `, valeurManquante(r.aDeciderManque, TEXTES_CARTE_FICHE.libelleADecider)]);
+    if (r.enJeu) morceaux.push(r.enJeu.texte ? [h('strong', {}, r.enJeu.texte), r.enJeu.bulle ? [' ', iconeInfo(r.enJeu.bulle, TEXTES_CARTE_FICHE.libelleEnJeu)] : null]
+      : [valeurManquante(r.enJeu.manque, TEXTES_CARTE_FICHE.libelleEnJeu), `${TEXTES_ECRAN.parAn}${TEXTES_CARTE_FICHE.enJeu}`]);
+    poser('ok', ...morceaux.flatMap((m, i) => (i ? [' · ', m] : [m])));
+  }
+  return { element, dessiner, liberer: () => {} };
+}
+
 /** Le libellé de la ligne de la fiche (bloc « Détails »). */
 export const libelleDepense = (mois) => `Dépensé sur ${mois} mois`;
 
@@ -205,8 +242,9 @@ export const libelleDepense = (mois) => `Dépensé sur ${mois} mois`;
  * La lecture part à la création ; le cadre dit « Lecture… » puis se redessine sur place ; une réponse tardive d'un écran quitté (`vivant()` faux) ou d'une lecture dépassée est ignorée.
  * `gestes` (facultatif, negociation-fournisseur-gestes.js) : contact, suivi et résultat article par article ; sans lui le cadre est en lecture seule. `surGeste()` : l'hôte relit ses propres chiffres.
  */
-export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true, ecran = null, ouvertParDefaut = false, gestes = null, surGeste = null }) {
-  const bloc = creerBlocNegociation({ ecran, ouvertParDefaut });
+export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true, ecran = null, ouvertParDefaut = false, gestes = null, surGeste = null, forme = 'ecran' }) {
+  // `forme: 'carte'` (fiche du fournisseur, 20/12/2026) : la même lecture, résumée en une carte avec le lien vers l'écran Négociations de ce fournisseur ; aucun geste.
+  const bloc = forme === 'carte' ? creerCarteNegociations({ fournisseurId }) : creerBlocNegociation({ ecran, ouvertParDefaut });
   let numero = 0;
   let dernier = null; // la dernière lecture réussie
   const enCours = new Set(); // décisions dont un geste est déjà ouvert (double clic)
@@ -219,14 +257,15 @@ export function creerCadreNegociation({ fournisseurId, lire, vivant = () => true
   function remplirContacts(r) {
     const m = modeleContacts(r?.contacts);
     if (!m.lu) { contacts.replaceChildren(valeurManquante(r?.contacts?.lecture === 'absente' ? 'Pas disponible pour l’instant.' : 'Pas disponible pour l’instant : les contacts n’ont pas pu être lus.', 'Contacts')); return; }
-    if (!m.contacts.length) { contacts.replaceChildren(valeurManquante('Aucun contact saisi : ajoute-le avec « Contacter le fournisseur », dans les négociations, plus haut.', 'Contacts')); return; } // « – ⓘ » : la ligne reste et dit pourquoi
+    if (!m.contacts.length) { contacts.replaceChildren(valeurManquante(BULLE_AUCUN_CONTACT, 'Contacts')); return; } // « – ⓘ » : la ligne reste et dit pourquoi
     const p0 = m.contacts[0];
     const ligne = (c) => [c.nom, c.telephone, c.email].filter(Boolean).join(' · ') || 'Contact sans détail';
     // Plusieurs contacts : « (+ 1 autre) » se déplie (HTML natif) et montre la liste ; la gestion complète reste dans « Contacter le fournisseur ».
-    contacts.replaceChildren(ligne(p0), m.contacts.length > 1
-      ? h('details', { class: 'nf-contacts-plus', dataset: { role: 'contacts-autres' } }, h('summary', {}, ` (+ ${m.contacts.length - 1} autre${m.contacts.length > 2 ? 's' : ''})`),
-        h('ul', { class: 'nf-contacts-liste' }, m.contacts.slice(1).map((c) => h('li', {}, ligne(c)))))
-      : null);
+    // Un seul contact : rien après lui (`replaceChildren(texte, null)` écrivait le mot « null » à la suite de l'adresse).
+    contacts.replaceChildren(ligne(p0), ...(m.contacts.length > 1
+      ? [h('details', { class: 'nf-contacts-plus', dataset: { role: 'contacts-autres' } }, h('summary', {}, ` (+ ${m.contacts.length - 1} autre${m.contacts.length > 2 ? 's' : ''})`),
+        h('ul', { class: 'nf-contacts-liste' }, m.contacts.slice(1).map((c) => h('li', {}, ligne(c)))))]
+      : []));
   }
   function remplirDepense(r) {
     const texte = r?.lettresFiables ? legendeLettres([fournisseurId], r.lettres)[0]?.depense ?? null : null;
