@@ -306,7 +306,7 @@ describe('relectures de la PR : cas limites', () => {
     assert.deepEqual(par(liste, 'chantier').map((c) => c.position), [1]);
     assert.equal(par(liste, 'ligne').length, 5);
   });
-  test('accents : un XML qui se déclare en Latin-1 est lu avec ses accents ; l\'UTF-8 et les autres déclarations ne changent pas', () => {
+  test('accents : un XML qui se déclare en Latin-1 est lu avec ses accents ; l\'UTF-8 ne change pas ; une autre déclaration avec des octets Latin-1 est lue avec ses accents (ligne 71)', () => {
     const latin1 = Buffer.from(xml(LIGNES).replace('encoding="UTF-8"', 'encoding="ISO-8859-1"').replace('Article A', 'Cartouche résine'), 'latin1');
     assert.equal(lireFacturX(latin1).lignes[0].designation, 'Cartouche résine');
     const utf8 = Buffer.from(xml(LIGNES).replace('Article A', 'Cartouche résine'), 'utf8');
@@ -314,7 +314,8 @@ describe('relectures de la PR : cas limites', () => {
     const sansDeclaration = Buffer.from(xml(LIGNES).replace(' encoding="UTF-8"', '').replace('Article A', 'Cartouche résine'), 'utf8');
     assert.equal(lireFacturX(sansDeclaration).lignes[0].designation, 'Cartouche résine');
     const autre = Buffer.from(xml(LIGNES).replace('encoding="UTF-8"', 'encoding="UTF-16"').replace('Article A', 'Cartouche r\u00e9sine'), 'latin1');
-    assert.ok(lireFacturX(autre).lignes[0].designation.includes('\uFFFD'), 'une déclaration inconnue reste lue comme avant');
+    // Ligne 71 (21/12/2026) : avant, une déclaration inconnue gardait « � » ; les octets qui ne sont pas de l'UTF-8 sont maintenant lus en Windows-1252.
+    assert.equal(lireFacturX(autre).lignes[0].designation, 'Cartouche résine');
   });
 });
 
