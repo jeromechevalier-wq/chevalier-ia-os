@@ -71,7 +71,7 @@ describe('A2 menu : un seul bloc « Achats »', () => {
     assert.equal(blocs[0].libelle, 'Achats');
     assert.deepEqual(blocs[0].titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
     assert.deepEqual(blocs[0].sections.map((s) => s.map((e) => e.libelle)), [
-      ['Nouvelles factures', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes'], ['Prix en hausse', 'Négociations', 'Articles à rapprocher'],
+      ['Factures en cours', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes'], ['Prix en hausse', 'Négociations', 'Articles à rapprocher'],
       ['Fournisseurs', 'Chantiers', 'Articles', 'Factures'], ['Tableau de bord des achats', 'Historique'], // H2 : Historique sous le tableau de bord ; les deux vues « (à décider) » débranchées le 01/12/2026 (Q62, Q63)
     ]);
     assert.deepEqual(blocs[0].entrees.map((e) => e.chemin), [...ACHATS.map((id) => ROUTES[id]), 'achatsfactures/historique']);   // H2 : + l'écran Historique // les écrans des modules restent déclarés (routes servies)

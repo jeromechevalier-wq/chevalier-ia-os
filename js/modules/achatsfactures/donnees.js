@@ -8,14 +8,14 @@
 // De même, « combien de lignes par facture à valider » se lit sur `lignes_facture` filtrée par identifiants (par paquets), sans la jointure `factures!inner(statut)`.
 import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './controles.js';
 import { favorisDeReponse } from './favoris.js';
-import { vueParId, filtresBaseDeLaVue, appliquerVue } from './vues.js';
+import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
+import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN } from './logique.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';
-import { marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN } from './logique.js';
 
 // PERF1 · P5 : les tables et colonnes lues par la page d'une facture vivent dans logique.js (lu aussi par le serveur) ; réexportées ici telles quelles.
 export { TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS };
@@ -106,6 +106,10 @@ export function creerDonnees({ client, actions }) {
    */
   async function chargerFactures() {
     const c = valeur(client);
+    // Liste des factures (20/12/2026) : l'avancement de chaque facture (vue 135), lu EN MÊME TEMPS que les factures. LA règle du chiffre du menu (logique.js, lireAvancement) :
+    // vue absente ou fermée par la porte : sans message (colonnes « – ⓘ », « Factures en cours » redevient « à valider ») ; panne ou lecture coupée : la liste RESTE ouverte
+    // (21/12/2026), Chantiers et Catégories disent « – ⓘ » « Avancement indisponible pour l'instant » ; le menu, lui, ne montre pas de chiffre.
+    const avancementEnCours = lireAvancement(c); // ne lève jamais
     const lue = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_FACTURES, tri: [{ col: 'created_at', asc: false }, 'id'] });
     const chantiers = await c.lire(TABLE_CHANTIERS, { colonnes: COLONNES_CHANTIERS, tri: ['id'] }); // une erreur ici est celle de la liste : on ne montre pas des factures sans leur chantier
     let agences = [];
@@ -125,6 +129,10 @@ export function creerDonnees({ client, actions }) {
     // M16 : les SIREN saisis à la main (liste vide si la base ne connaît pas la correction à la main).
     // Chargé à la demande : rien de plus au démarrage de l'application. Échec de chargement : la liste reste, avec la lecture d'origine.
     const sirens = await import('./corrections-sirens.js').then((m) => m.lireSirensCorriges(c)).catch(() => new Map());
+    const av = await avancementEnCours;
+    const avancement = av.etat === 'lue' ? av.lignes : av.etat === 'panne' ? ETATS_AVANCEMENT.panne : null;
+    const avancementLu = av.etat === 'lue';
+    const avancementEnPanne = av.etat === 'panne';
     // Analyses : seulement les factures à valider ; lecture incomplète ou en échec = liste sans analyses (jamais de contrôle sans l'analyse).
     try {
       const a = await c.lire(TABLE_FACTURES, { colonnes: COLONNES_ANALYSES, filtres: [['statut', 'eq', 'a_valider']], tri: ['id'] });
@@ -133,9 +141,9 @@ export function creerDonnees({ client, actions }) {
       for (const l of a.lignes) par[l.id] = l.extraction;
       // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
       const corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
-      return { liste: marquerTests(corrigee, tests, essais), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture };
+      return { liste: poserAvancement(marquerTests(corrigee, tests, essais), avancement), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture, avancementLu, avancementEnPanne };
     } catch {
-      return { liste: marquerTests(liste, tests, essais), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture };
+      return { liste: poserAvancement(marquerTests(liste, tests, essais), avancement), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture, avancementLu, avancementEnPanne };
     }
   }
 
@@ -213,8 +221,8 @@ export function creerDonnees({ client, actions }) {
    * Renvoie { ids, complete } ; `complete` = false si le plafond de lecture est atteint (le compteur dit alors « au moins »).
    */
   async function listerAValider() {
-    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_PILE, filtres: filtresBaseDeLaVue(vueParId('a-controler')) ?? [] /* garde-fou : jamais `filtres: null` (la vue est ré-appliquée ensuite) */, tri: [{ col: 'created_at', asc: true }, 'id'] });
-    return { ids: appliquerVue(r.lignes, vueParId('a-controler')).map((f) => f.id), complete: !r.tronque };
+    const r = await valeur(client).lire(TABLE_FACTURES, { colonnes: COLONNES_PILE, filtres: filtresBaseDeLaVue(VUE_A_VALIDER) ?? [] /* garde-fou : jamais `filtres: null` (la vue est ré-appliquée ensuite) */, tri: [{ col: 'created_at', asc: true }, 'id'] });
+    return { ids: appliquerVue(r.lignes, VUE_A_VALIDER).map((f) => f.id), complete: !r.tronque };
   }
 
   /** H2 (18/12/2026) : une page de l'écran « Historique » des Achats, par la porte `historique_achats` (lecture seule). `avant` : le curseur rendu par la page d'avant. Le serveur décide « défaisable ». */

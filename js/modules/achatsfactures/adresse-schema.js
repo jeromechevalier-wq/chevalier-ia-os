@@ -21,6 +21,11 @@ export const SCHEMA_FACTURES = Object.freeze([
   { cle: 'decideeDu', param: 'decidee_du', type: 'date', defaut: '' },
   { cle: 'decideeAu', param: 'decidee_au', type: 'date', defaut: '' },
   { cle: 'controles', param: 'controles', type: 'choix', choix: ['oui', 'non'], defaut: '' },
+  // Liste des factures (20/12/2026) : les trois colonnes d'avancement et « acceptée malgré une alerte ».
+  { cle: 'avBl', param: 'bl', type: 'choix', choix: ['a_faire', 'fini', 'sans'], defaut: '' },
+  { cle: 'avChantiers', param: 'chantiers_faits', type: 'choix', choix: ['a_faire', 'fini', 'sans'], defaut: '' },
+  { cle: 'avCategories', param: 'categories_faites', type: 'choix', choix: ['a_faire', 'fini', 'sans'], defaut: '' },
+  { cle: 'malgreAlerte', param: 'malgre_alerte', type: 'choix', choix: ['oui', 'non'], defaut: '' },
   { cle: 'tests', param: 'tests', type: 'choix', choix: ['exclure', 'seulement'], equivalents: { inclure: '' }, defaut: '' }, // « inclure » (Tout) = standard, jamais écrit
   { cle: 'recherche', param: 'q', type: 'texte', max: 200, defaut: '' },
 ]);

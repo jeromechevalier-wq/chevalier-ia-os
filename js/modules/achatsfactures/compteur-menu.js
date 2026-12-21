@@ -1,7 +1,9 @@
-// Menu « Achats » rangé par métiers (A21, 30/11/2026) : le compteur de l'entrée « Nouvelles factures » et le filtre que son adresse allume.
-// Le nombre = factures « à valider » : la MÊME lecture que la bulle de l'accueil village (donnees.js, compterFacturesAValider) ; lecture incomplète = null (rien n'est montré).
+// Menu « Achats » rangé par métiers (A21, 30/11/2026) : le compteur de l'entrée « Factures en cours » (ex « Nouvelles factures », 20/12/2026) et le filtre que son adresse allume.
+// Le nombre = les factures de la vue « Factures en cours » (vues.js : pas rejetées, une étape mesurable sous 100 %) : la MÊME règle et le même nombre que la vue de la liste ;
+// base sans la vue 135 : factures « à valider », comme avant. La MÊME lecture que la bulle de l'accueil village (donnees.js, compterFacturesAValider) ; lecture incomplète = null (rien n'est montré).
 // L'adresse achatsfactures/liste/a-examiner ouvre la liste avec le filtre « Statut : À valider » déjà posé (retirable par sa pastille).
-import { vueParId, vueDuCompteur, appliquerVue, filtresBaseDeLaVue } from './vues.js';
+import { vueParId, vueDuCompteur, appliquerVue, filtresBaseDeLaVue, VUE_A_VALIDER } from './vues.js';
+import { lireAvancement, poserAvancement } from './logique.js';
 
 // « Facture à contrôler » est défini UNE fois, dans la vue `a-controler` (vues.js, P3) : ici on la lit seulement.
 export const CLE_COMPTEUR_FACTURES = 'achats.factures-a-examiner';
@@ -10,7 +12,9 @@ export const FILTRE_A_EXAMINER = 'a-examiner';
 export const ROUTE_LISTE = 'achatsfactures/liste';
 
 /** Critères de départ pour le filtre de l'adresse (`a-examiner`) ; tout autre segment n'allume rien. */
-export const criteresDuFiltre = (filtre, vides) => (filtre === FILTRE_A_EXAMINER ? { ...vides, statuts: [...vueAControler().criteres.statuts] } : { ...vides });
+// L'ANCIENNE page (en sommeil, vues.js : LISTE_FACTURES_A_VUES) pose encore « Statut : À valider » pour cette adresse : ce filtre n'est plus celui de la vue « Factures en cours ».
+const STATUTS_ANCIENNE_PAGE = VUE_A_VALIDER.criteres.statuts;
+export const criteresDuFiltre = (filtre, vides) => (filtre === FILTRE_A_EXAMINER ? { ...vides, statuts: [...STATUTS_ANCIENNE_PAGE] } : { ...vides });
 
 /** Mêmes statuts, dans le même ordre ? (comparaison de deux listes de statuts) */
 const memesStatuts = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
@@ -19,26 +23,36 @@ const memesStatuts = (a, b) => a.length === b.length && a.every((x, i) => x === 
  * Le filtre de l'adresse est-il encore exactement en place (Statut = À valider seul, comme dans la vue « à contrôler ») ? Sinon l'adresse redevient celle de la liste sans filtre.
  * Des critères absents (null) ou sans liste de statuts : faux, jamais d'exception.
  */
-export const filtreEncorePose = (criteres) => Array.isArray(criteres?.statuts) && memesStatuts(criteres.statuts, vueAControler().criteres.statuts);
+export const filtreEncorePose = (criteres) => Array.isArray(criteres?.statuts) && memesStatuts(criteres.statuts, STATUTS_ANCIENNE_PAGE);
 
 /** Nombre de factures à examiner dans une liste lue en entier (statut « à valider ») ; null si la liste est incomplète. */
 export const nombreAExaminer = (factures, complete) => (complete ? appliquerVue(factures, vueAControler()).length : null);
 
 /**
- * PERF1 · P2 (16/12/2026) : LA lecture du nombre « Nouvelles factures », commune à l'écran (donnees.js, compterFacturesAValider) ET au serveur (action `compteurs_menu` de la porte,
+ * PERF1 · P2 (16/12/2026) : LA lecture du nombre « Factures en cours », commune à l'écran (donnees.js, compterFacturesAValider) ET au serveur (action `compteurs_menu` de la porte,
  * functions/src/base/compteurs-menu.js, copie faite par scripts/preparer-fonctions.js). Le filtre est celui de la vue du compteur de la liste (vues.js) : jamais réécrit ailleurs.
  * `client` = { lire(table, { colonnes, filtres, tri }) } rend { lignes, tronque }. Liste coupée : null (rien n'est montré) ; une erreur de lecture est levée.
  */
 export async function compterAExaminer(client) {
   const vue = vueAControler();
   const filtres = filtresBaseDeLaVue(vue);
-  if (filtres) { // cas normal : la base filtre, le nombre = les lignes lues
+  if (filtres) { // la base sait filtrer la vue : le nombre = les lignes lues
     const lue = await client.lire('factures', { colonnes: ['id'], filtres, tri: ['id'] });
     return lue.tronque ? null : lue.lignes.length;
   }
-  // Garde-fou « filtres null » : la base ne sait pas filtrer cette vue : jamais `filtres: null`, on lit sans filtre et la vue est appliquée ici.
+  // « Factures en cours » (20/12/2026) : la base rend l'avancement de chaque facture (vue 135), la règle de la vue de la liste est appliquée ici, comme à l'écran.
+  // Sans la vue 135 (pas encore installée, ou fermée par la porte) : le nombre d'avant (factures « à valider », filtré par la base). Panne (autre erreur, lecture coupée) :
+  // erreur levée, le menu ne montre rien (logique.js, lireAvancement : LA règle, commune avec la liste), jamais un nombre « à valider » différent de celui de la liste.
+  const av = await lireAvancement(client);
+  if (av.etat === 'panne') throw av.erreur; // panne : le menu ne montre aucun chiffre (la liste, elle, reste ouverte avec « – ⓘ »)
+  const avancement = av.etat === 'lue' ? av.lignes : null;
+  if (!avancement) {
+    const lue = await client.lire('factures', { colonnes: ['id'], filtres: filtresBaseDeLaVue(VUE_A_VALIDER), tri: ['id'] });
+    return lue.tronque ? null : lue.lignes.length;
+  }
+  // Jamais `filtres: null` : on lit sans filtre et la vue est appliquée ici.
   const lue = await client.lire('factures', { colonnes: ['id', 'statut'], filtres: [], tri: ['id'] });
-  return lue.tronque || !vue ? null : appliquerVue(lue.lignes, vue).length;
+  return lue.tronque || !vue ? null : appliquerVue(poserAvancement(lue.lignes, avancement), vue).length;
 }
 
 /** Une lecture réussie du nombre reste partagée pendant 5 s : le menu et la bulle de l'accueil village, ouverts ensemble, ne lisent la base qu'une fois. */
@@ -56,7 +70,7 @@ export function lireAExaminerPartage(lire, maintenant = Date.now) {
 }
 
 /**
- * Après une décision (accepter, rejeter, rouvrir… depuis Examiner ou la pile) : le nombre jaune « Nouvelles factures » du menu est relu tout de suite
+ * Après une décision (accepter, rejeter, rouvrir… depuis Examiner ou la pile) : le nombre jaune « Factures en cours » du menu est relu tout de suite
  * (lecture neuve, la lecture partagée est oubliée) puis annoncé. Une lecture en échec ne change rien (jamais un faux nombre). `annoncer` = annoncerCompteur de la coque.
  */
 export function relireApresDecision(lire, annoncer) {

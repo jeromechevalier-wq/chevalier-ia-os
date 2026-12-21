@@ -9,8 +9,9 @@ import { appelsPreferences, lignesPreferences } from './_faux-preferences.js';
 
 const DOSSIER = fileURLToPath(new URL('./captures/achatsfactures-colonnes/', import.meta.url));
 const capturer = (page, nom) => page.screenshot({ path: `${DOSSIER}${nom}.png`, fullPage: false, animations: 'disabled' });
-const TOUTES = ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'statut', 'decision', 'controles']; // colonnes visibles par défaut
-const CONNUES = [...TOUTES, 'pourquoi']; // « Détail des contrôles » existe mais reste masquée tant qu'on ne la coche pas
+// 20/12/2026 (liste des factures, avancement) : plus de colonne « Statut » ; « BL », « Chantiers », « Catégories » après le montant ; « Décidée le/par » existe mais reste masquée, comme « Détail des contrôles ».
+const TOUTES = ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avchantiers', 'avcategories', 'controles']; // colonnes visibles par défaut
+const CONNUES = ['fournisseur', 'numero', 'date', 'chantier', 'montant', 'avbl', 'avchantiers', 'avcategories', 'decision', 'controles', 'pourquoi']; // « Détail des contrôles » existe mais reste masquée tant qu'on ne la coche pas
 const BULLE_M8 = 'Tes colonnes n’ont pas pu être lues : voici les colonnes par défaut.';
 
 async function ouvrir(page, { route = 'achatsfactures/dev', preferences = {} } = {}) {
@@ -29,7 +30,9 @@ const titre = (page) => page.getByRole('heading', { level: 1 });
 const boutonVue = (page) => page.locator('[data-action="ouvrir-vues"]');
 const boutonColonnes = (page) => page.locator('[data-action="colonnes"]');
 const fenetre = (page) => page.getByRole('dialog');
-const caseDe = (page, nom) => fenetre(page).getByRole('checkbox', { name: nom, exact: false });
+// La case d'une colonne, par son identifiant (« Chantier » et « Chantiers » sont deux colonnes depuis le 20/12/2026 : le nom seul ne suffit plus).
+const ID_DE = { Fournisseur: 'fournisseur', 'N°': 'numero', Date: 'date', Chantier: 'chantier', 'Montant TTC': 'montant', BL: 'avbl', Chantiers: 'avchantiers', Catégories: 'avcategories', 'Décidée le/par': 'decision', 'Détail des contrôles': 'pourquoi' };
+const caseDe = (page, nom) => fenetre(page).locator(`input[type="checkbox"][data-colonne="${typeof nom === 'string' ? ID_DE[nom] : 'controles'}"]`);
 const appliquer = (page) => fenetre(page).getByRole('button', { name: 'Appliquer' }).click();
 const attendreEcriture = (page, fonction, n = 1) => expect.poll(async () => (await appelsPreferences(page)).filter((a) => a.fonction === fonction).length).toBe(n);
 const menuVues = (page) => page.locator('#menu-vues');
@@ -52,33 +55,34 @@ test('P8.8 « Colonnes » : une case par colonne, la première ne se décoche pa
   await expect(boutonColonnes(page)).toHaveText('Colonnes');
   await boutonColonnes(page).click();
   await expect(fenetre(page).getByRole('heading', { name: 'Colonnes' })).toBeVisible();
-  await expect(fenetre(page).getByRole('checkbox')).toHaveCount(9);
-  for (const nom of ['Fournisseur', 'N°', 'Date', 'Chantier', 'Montant TTC', 'Statut', 'Décidée le/par', /^Contrôles/]) await expect(caseDe(page, nom)).toBeChecked();
+  await expect(fenetre(page).getByRole('checkbox')).toHaveCount(11);
+  for (const nom of ['Fournisseur', 'N°', 'Date', 'Chantier', 'Montant TTC', 'BL', 'Chantiers', 'Catégories', /^Contrôles/]) await expect(caseDe(page, nom)).toBeChecked();
+  await expect(caseDe(page, 'Décidée le/par')).not.toBeChecked(); // masquée par défaut depuis le 20/12/2026
   await expect(caseDe(page, 'Détail des contrôles')).not.toBeChecked(); // la colonne « Détail des contrôles » est masquée par défaut
   await expect(caseDe(page, 'Fournisseur')).toBeDisabled(); // la première colonne (le nom de la chose) ne se décoche pas
   await caseDe(page, 'Chantier').uncheck();
   await caseDe(page, /^Contrôles/).uncheck();
   await capturer(page, 'P8.8-fenetre-colonnes');
   await appliquer(page);
-  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'montant', 'statut', 'decision']);
-  await expect(lignes(page).first().locator('td')).toHaveCount(7); // 6 colonnes + le menu « … » de la ligne, toujours là
+  expect(await colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'montant', 'avbl', 'avchantiers', 'avcategories']);
+  await expect(lignes(page).first().locator('td')).toHaveCount(8); // 7 colonnes + le menu « … » de la ligne, toujours là
   await expect(lignes(page)).toHaveCount(8); // les lignes ne changent pas
   await attendreEcriture(page, 'enregistrer_preference_personne');
   const ecrit = (await appelsPreferences(page)).find((a) => a.fonction === 'enregistrer_preference_personne').corps;
-  expect(ecrit).toEqual({ p_genre: 'colonnes', p_type_liste: 'facture', p_cle: 'defaut', p_contenu: { parVue: { 'a-controler': { colonnes: ['fournisseur', 'numero', 'date', 'montant', 'statut', 'decision'], connues: CONNUES } } } });
+  expect(ecrit).toEqual({ p_genre: 'colonnes', p_type_liste: 'facture', p_cle: 'defaut', p_contenu: { parVue: { 'a-controler': { colonnes: ['fournisseur', 'numero', 'date', 'montant', 'avbl', 'avchantiers', 'avcategories'], connues: CONNUES } } } });
   await capturer(page, 'P8.8-colonnes-cachees');
   // une autre vue de la liste garde ses propres colonnes ; la première retrouve les siennes après rechargement (gardé par personne)
   await page.goto('/?emulateurs=1#/achatsfactures/dev/toutes');
-  await expect(titre(page)).toContainText('Factures');
+  await expect(titre(page)).toContainText(/factures/i);
   await expect.poll(() => colonnes(page)).toEqual(TOUTES);
   await page.goto('/?emulateurs=1#/achatsfactures/dev/a-controler');
-  await expect.poll(() => colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'montant', 'statut', 'decision']);
+  await expect.poll(() => colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'montant', 'avbl', 'avchantiers', 'avcategories']);
   await page.reload();
   await expect(lignes(page).first()).toBeVisible();
-  await expect.poll(() => colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'montant', 'statut', 'decision']);
+  await expect.poll(() => colonnes(page)).toEqual(['fournisseur', 'numero', 'date', 'montant', 'avbl', 'avchantiers', 'avcategories']);
 });
 
-test('P8.9 l’ordre : les flèches montent et descendent une colonne (jamais au-dessus de la première) ; « Revenir aux colonnes par défaut » remet les 8 colonnes et retire la préférence', async ({ page }) => {
+test('P8.9 l’ordre : les flèches montent et descendent une colonne (jamais au-dessus de la première) ; « Revenir aux colonnes par défaut » remet les 9 colonnes et retire la préférence', async ({ page }) => {
   await ouvrir(page);
   await boutonColonnes(page).click();
   const ligne = (id) => fenetre(page).locator(`li[data-colonne="${id}"]`);
@@ -90,7 +94,7 @@ test('P8.9 l’ordre : les flèches montent et descendent une colonne (jamais au
   await ligne('numero').getByRole('button', { name: 'Descendre la colonne : N°' }).click();
   await capturer(page, 'P8.9-ordre');
   await appliquer(page);
-  const ordre = ['fournisseur', 'montant', 'numero', 'date', 'chantier', 'statut', 'decision', 'controles'];
+  const ordre = ['fournisseur', 'montant', 'numero', 'date', 'chantier', 'avbl', 'avchantiers', 'avcategories', 'controles'];
   expect(await colonnes(page)).toEqual(ordre);
   await expect(lignes(page).first().locator('td').nth(1)).toHaveAttribute('data-role', 'montant'); // les cases suivent les en-têtes
   await attendreEcriture(page, 'enregistrer_preference_personne');
@@ -99,7 +103,7 @@ test('P8.9 l’ordre : les flèches montent et descendent une colonne (jamais au
   await boutonColonnes(page).click();
   await fenetre(page).getByRole('button', { name: 'Revenir aux colonnes par défaut' }).click();
   await expect(fenetre(page)).toBeVisible();
-  expect(await fenetre(page).locator('li[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne))).toEqual(CONNUES);
+  expect(await fenetre(page).locator('li[data-colonne]').evaluateAll((els) => els.map((e) => e.dataset.colonne))).toEqual([...TOUTES, 'decision', 'pourquoi']);   // les colonnes visibles d'abord, puis celles qui se cochent sur demande
   await appliquer(page);
   expect(await colonnes(page)).toEqual(TOUTES);
   await attendreEcriture(page, 'retirer_preference_personne');
@@ -134,13 +138,13 @@ test('P8.11 « + Enregistrer comme nouvelle vue… » : un nom ; la vue garde fi
   await filtrerFournisseur(page, 'Loxbel Location');
   await page.locator('th[data-colonne="montant"] button.tri').click();
   await boutonColonnes(page).click();
-  await caseDe(page, 'Décidée le/par').uncheck();
+  await caseDe(page, 'Chantiers').uncheck();
   await appliquer(page);
   const phraseVoulue = await texteDe(phrase(page));
   expect(phraseVoulue).toContain('trié par Montant');
   expect(phraseVoulue).toContain('+ ton filtre : Fournisseur = Loxbel Location');
   const nombre = await lignes(page).count();
-  const sansDecision = TOUTES.filter((c) => c !== 'decision');
+  const sansDecision = TOUTES.filter((c) => c !== 'avchantiers');
   await boutonVue(page).click();
   await menuVues(page).locator('[data-action="enregistrer-vue"]').click();
   await expect(fenetre(page).getByRole('heading', { name: 'Enregistrer comme nouvelle vue' })).toBeVisible();
@@ -169,16 +173,16 @@ test('P8.11 « + Enregistrer comme nouvelle vue… » : un nom ; la vue garde fi
   await page.keyboard.press('Escape');
   // « Colonnes » dans une de mes vues : le choix est gardé DANS cette vue (les vues fournies gardent les colonnes de la liste)
   await boutonColonnes(page).click();
-  await caseDe(page, 'Statut').uncheck();
+  await caseDe(page, 'BL').uncheck();
   await appliquer(page);
-  const colonnesDeLaVue = sansDecision.filter((c) => c !== 'statut');
+  const colonnesDeLaVue = sansDecision.filter((c) => c !== 'avbl');
   expect(await colonnes(page)).toEqual(colonnesDeLaVue);
   await expect.poll(async () => (await lignesPreferences(page)).find((l) => l.cle === 'Locations à contrôler')?.contenu.colonnes).toEqual(colonnesDeLaVue);
   expect((await lignesPreferences(page)).find((l) => l.genre === 'colonnes').contenu.parVue['a-controler'].colonnes).toEqual(sansDecision);
   // une autre vue : filtres retirés (Q5), ses colonnes à elle ; puis la vue de la personne revient à l'identique
   await boutonVue(page).click();
-  await menuVues(page).getByRole('menuitem', { name: 'Factures', exact: true }).click();
-  await expect(titre(page)).toContainText('Factures');
+  await menuVues(page).getByRole('menuitem', { name: 'Toutes les factures', exact: true }).click();
+  await expect(titre(page)).toContainText('Toutes les factures');
   expect(await texteDe(phrase(page))).not.toContain('ton filtre');
   expect(await colonnes(page)).toEqual(TOUTES);
   await boutonVue(page).click();
@@ -205,7 +209,7 @@ test('P8.12 le nom d’une vue : vide, déjà celui d’une vue fournie ou d’u
   const enregistrer = fenetre(page).getByRole('button', { name: 'Enregistrer' });
   await enregistrer.click();
   await expect(erreur).toHaveText('Donne un nom à la vue.');
-  await fenetre(page).getByLabel('Nom de la vue').fill('  nouvelles factures ');
+  await fenetre(page).getByLabel('Nom de la vue').fill('  factures en cours ');
   await enregistrer.click();
   await expect(erreur).toHaveText('Une vue fournie porte déjà ce nom : choisis un autre nom.');
   await fenetre(page).getByLabel('Nom de la vue').fill('mes urgences');
@@ -216,7 +220,7 @@ test('P8.12 le nom d’une vue : vide, déjà celui d’une vue fournie ou d’u
   expect((await appelsPreferences(page)).filter((a) => a.fonction !== 'lister_preferences_personnes')).toEqual([]);
   await fenetre(page).getByRole('button', { name: 'Annuler' }).click();
   await expect(fenetre(page)).toHaveCount(0);
-  await expect(titre(page)).toContainText('Nouvelles factures');
+  await expect(titre(page)).toContainText('Factures en cours');
 });
 
 test('P8.13 retirer une de mes vues : corbeille, confirmation, la vue quitte « Mes vues » (retirée par la porte) et le titre redevient celui de la vue fournie', async ({ page }) => {
@@ -233,7 +237,7 @@ test('P8.13 retirer une de mes vues : corbeille, confirmation, la vue quitte « 
   await boutonVue(page).click();
   await menuVues(page).getByRole('menuitem', { name: 'Retirer la vue : Vue à retirer' }).click();
   await fenetre(page).getByRole('button', { name: 'Retirer' }).click();
-  await expect(titre(page)).toContainText('Nouvelles factures');
+  await expect(titre(page)).toContainText('Factures en cours');
   await expect(lignes(page)).toHaveCount(8);
   expect((await appelsPreferences(page)).at(-1)).toEqual({ fonction: 'retirer_preference_personne', corps: { p_genre: 'vue', p_type_liste: 'facture', p_cle: 'Vue à retirer' } });
   expect(await lignesPreferences(page)).toEqual([]);
@@ -252,9 +256,9 @@ test('P8.14 cas d’erreur de la porte : lecture en panne = colonnes par défaut
   await page.keyboard.press('Escape');
   // écrire les colonnes pendant la panne : le choix s'applique, un message dit qu'il n'est pas gardé
   await boutonColonnes(page).click();
-  await caseDe(page, 'Statut').uncheck();
+  await caseDe(page, 'BL').uncheck();
   await appliquer(page);
-  await expect.poll(() => colonnes(page)).not.toContain('statut');
+  await expect.poll(() => colonnes(page)).not.toContain('avbl');
   const toast = page.locator('.toast-erreur');
   await expect(toast).toContainText('Tes colonnes n’ont pas pu être enregistrées : elles restent ainsi sur cet écran, mais ne seront pas gardées. Réessaie plus tard.');
   await capturer(page, 'P8.14-ecriture-en-panne');
@@ -275,7 +279,7 @@ test('P8.14 cas d’erreur de la porte : lecture en panne = colonnes par défaut
   expect((await lignesPreferences(page)).map((l) => l.cle)).toEqual(['Vue en panne']);
 });
 
-test('P8.15 cas vide et donnée manquante : sans préférence, les 8 colonnes, ni ⓘ ni « Mes vues » ; la liste n’attend pas la lecture ; une de mes vues qui cite un critère disparu est grisée avec son ⓘ', async ({ page }) => {
+test('P8.15 cas vide et donnée manquante : sans préférence, les 9 colonnes, ni ⓘ ni « Mes vues » ; la liste n’attend pas la lecture ; une de mes vues qui cite un critère disparu est grisée avec son ⓘ', async ({ page }) => {
   const illisible = { genre: 'vue', type_liste: 'facture', cle: 'Vue d’avant', contenu: { etat: { typeListe: 'facture', vue: 'vue-disparue', filtresAjoutes: {}, recherche: '', tri: { critere: 'date', sens: 'desc' }, page: null, ligneOuverte: null }, colonnes: ['fournisseur', 'colonne-disparue', 'date'] } };
   const colonnesAvecDisparue = { genre: 'colonnes', type_liste: 'facture', cle: 'defaut', contenu: { colonnes: ['fournisseur', 'colonne-disparue', 'date', 'numero'], connues: CONNUES } };
   await ouvrir(page, { preferences: { preferences: [illisible, colonnesAvecDisparue, { genre: 'vue', type_liste: 'negociation', cle: 'Vue d’une autre liste', contenu: { etat: {} } }], lent: true } });
@@ -296,7 +300,7 @@ test('P8.15 cas vide et donnée manquante : sans préférence, les 8 colonnes, n
   await expect(grisee.getByRole('menuitem', { name: 'Retirer la vue : Vue d’avant' })).toBeVisible(); // elle peut quand même être retirée
   await capturer(page, 'P8.15-vue-grisee');
   await page.keyboard.press('Escape');
-  await expect(titre(page)).toContainText('Nouvelles factures');
+  await expect(titre(page)).toContainText('Factures en cours');
 });
 
 test('P8.16 interrupteur éteint : l’ancienne page des Factures ne change pas (ni bouton « Colonnes », ni « Enregistrer… », aucun appel aux préférences)', async ({ page }) => {
@@ -357,9 +361,9 @@ test('P8.22 « Colonnes » après un échec de lecture : « Appliquer » ne reti
   // la lecture revient : le choix de la personne est écrit après une relecture
   await page.evaluate(() => { window.__fauxPreferences.panne = null; });
   await boutonColonnes(page).click();
-  await caseDe(page, 'Statut').uncheck();
+  await caseDe(page, 'BL').uncheck();
   await appliquer(page);
-  const voulu = TOUTES.filter((c) => c !== 'statut');
+  const voulu = TOUTES.filter((c) => c !== 'avbl');
   await expect.poll(() => colonnes(page)).toEqual(voulu);
   await expect.poll(async () => (await lignesPreferences(page))[0].contenu.parVue?.['a-controler'].colonnes).toEqual(voulu);
   expect((await lignesPreferences(page))[0].contenu.colonnes).toEqual(SANS_CHANTIER); // l'ancien choix commun est conservé
@@ -372,11 +376,11 @@ test('P8.23 une lecture lente ne remplace pas un choix fait pendant qu’elle co
   await ouvrir(page, { preferences: { preferences: [COLONNES_EXISTANTES], lent: true } });
   expect(await colonnes(page)).toEqual(TOUTES); // la lecture n'a pas répondu
   await boutonColonnes(page).click();
-  await caseDe(page, 'Statut').uncheck();
+  await caseDe(page, 'BL').uncheck();
   await appliquer(page);
   expect(await ecritures(page)).toEqual([]); // rien n'est écrit tant que la lecture court
   await page.evaluate(() => window.__libererPreferences());
-  const voulu = TOUTES.filter((c) => c !== 'statut');
+  const voulu = TOUTES.filter((c) => c !== 'avbl');
   await expect.poll(() => colonnes(page)).toEqual(voulu); // pas l'ancienne préférence (sans « Chantier ») : le choix fait entre-temps
   await expect.poll(async () => (await lignesPreferences(page))[0].contenu.parVue?.['a-controler'].colonnes).toEqual(voulu);
   await capturer(page, 'P8.23-lecture-lente');
@@ -397,10 +401,10 @@ test('P8.24 la base refuse un contenu trop gros : le message dit « trop de filt
   await menuVues(page).getByRole('menuitem', { name: 'Mes urgences', exact: true }).click();
   await expect(titre(page)).toContainText('Mes urgences');
   await boutonColonnes(page).click();
-  await caseDe(page, 'Statut').uncheck();
+  await caseDe(page, 'BL').uncheck();
   await appliquer(page);
   await expect(page.locator('.toast-erreur')).toContainText('Cette vue a trop de filtres pour être enregistrée : retire des filtres, puis réessaie.');
-  expect(await colonnes(page)).not.toContain('statut'); // le choix reste à l'écran
+  expect(await colonnes(page)).not.toContain('avbl'); // le choix reste à l'écran
   expect((await lignesPreferences(page))[0].contenu.colonnes).toEqual(TOUTES); // rien n'a été remplacé
 });
 
