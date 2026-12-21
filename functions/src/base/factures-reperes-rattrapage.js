@@ -10,7 +10,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { lirePdf } from './lecture-factures/pdf.js';
 import { repererFacture } from './lecture-factures/reperes.js';
-import { noterReperesFacture, facturesReperesInstalles, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from './factures-reperes.js';
+import { noterReperesFacture, autresNumerosDuFichier, facturesReperesInstalles, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from './factures-reperes.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 
 export const ACTION_RATTRAPER_REPERES_FACTURES = 'achats_rattraper_reperes_factures';
@@ -72,7 +72,9 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
         const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [d.facture_id])).rows;
         // La base connaît-elle le cadre du numéro de la facture (migration 133) ? Sinon il ne sera pas rangé : il n'est pas compté non plus, même à l'essai.
         const numeroConnu = (await cx.interroger(SQL_REPERES.nature_facture, []))?.rows?.[0]?.connue === true;
-        return { scan, lignes, numeroConnu };
+        // Les numéros des autres factures du même fichier (relevé de plusieurs factures) : en panne, [] et comportement d'avant.
+        const autresNumeros = await autresNumerosDuFichier(cx, scan.fichier_path, d.facture_id);
+        return { scan, lignes, numeroConnu, autresNumeros };
       });
       const rien = { lignes: 0, reperes: 0, lignes_attendues: 0, lignes_reperees: 0 };
       if (avant.lecture) { noter('ok', avant.lecture); return { ...sortie, ...rien, lecture: avant.lecture }; }
@@ -91,7 +93,7 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
         }
       } catch { pages = null; }
       if (!pages) { noter('ok', 'pdf_sans_positions'); return { ...sortie, lignes: lignes.length, reperes: 0, lignes_attendues: attendues, lignes_reperees: 0, lecture: 'pdf_sans_positions' }; }
-      const liste = repererFacture({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avant.scan.extraction });
+      const liste = repererFacture({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avant.scan.extraction, autresNumeros: avant.autresNumeros ?? [] });
       // Ce qui sera VRAIMENT rangé : sans le cadre de ligne d'une éco-contribution, sans le cadre du numéro si la base ne le connaît pas. Les mêmes nombres à l'essai et à l'écriture.
       const rangeables = liste.filter((c) => !(c.nature === 'ligne' && eco.has(Number(c.position))) && (c.nature !== NATURE_FACTURE || avant.numeroConnu));
       const compte = { lignes: lignes.length, reperes: rangeables.length, lignes_attendues: attendues, lignes_reperees: new Set(rangeables.filter((c) => c.nature === 'ligne').map((c) => Number(c.position))).size };

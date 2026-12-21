@@ -13,7 +13,7 @@ import { ErreurPorte } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
-import { SQL_LIGNES_POUR_REPERES, noterReperesFacture } from './factures-reperes.js';
+import { SQL_LIGNES_POUR_REPERES, noterReperesFacture, autresNumerosDuFichier } from './factures-reperes.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { repererFacture } from './lecture-factures/reperes.js';
 import { trierFormat, FORMATS } from './lecture-factures/format.js';
@@ -433,7 +433,9 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         }
         const scan = (await cx.interroger(SQL_FACTURE_ET_SCAN, [prochain.facture_id])).rows[0] ?? null;
         const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [prochain.facture_id])).rows;
-        return { passage: prochain, scan, lignes, reste: Number(p.reste), appels_faits: Number(p.appels_faits), plafond_atteint: plafondJour };
+        // Les numéros des autres factures du même fichier (relevé de plusieurs factures) : en panne, [] et comportement d'avant.
+        const autresNumeros = await autresNumerosDuFichier(cx, scan?.fichier_path, prochain.facture_id);
+        return { passage: prochain, scan, lignes, autresNumeros, reste: Number(p.reste), appels_faits: Number(p.appels_faits), plafond_atteint: plafondJour };
       });
       const sortie = (issue, plus = {}) => ({ ok: true, lot_id: lot, fait: true, issue, ...plus });
       const resteApres = async () => {
@@ -448,7 +450,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
       }
       if (choix.direct) { const p = await resteApres(); noter('ok', choix.direct); return sortie(choix.direct, { reste: p.reste, fini: p.fini, plafond_atteint: false }); }
 
-      const { passage, scan, lignes } = choix;
+      const { passage, scan, lignes, autresNumeros = [] } = choix;
       const lignesLues = lignes.filter((l) => !l.ajoutee_a_la_main);
       const marquer = async (issue) => ecriture(async (cx) => { await cx.interroger(SQL.erreur, [passage.id, issue]); });
       // (B) le fichier, lu et re-trié hors de toute transaction.
@@ -487,7 +489,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
       if (genre === 'pdf_texte' || genre === 'facturx') {
         let liste = [];
         const pages = tri?.pages_positionnees;
-        if (Array.isArray(pages) && pages.length === tri.pages) liste = repererFacture({ pages, lignes: lignesLues, bons: scan?.extraction?.bons ?? [], extraction: scan?.extraction });
+        if (Array.isArray(pages) && pages.length === tri.pages) liste = repererFacture({ pages, lignes: lignesLues, bons: scan?.extraction?.bons ?? [], extraction: scan?.extraction, autresNumeros });
         try {
           const r = await ecriture(async (cx) => {
             const ligne = (await cx.interroger(SQL.relire, [passage.id])).rows[0];
