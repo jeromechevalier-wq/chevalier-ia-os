@@ -262,6 +262,35 @@ describe('C12 rangée déjà donnée avec certitude : plus proposée à une autr
   });
 });
 
+describe('Relecture Fable du 22/12 : quatre cas inventés où la règle ne doit jamais faire moins bien qu\'avant', () => {
+  test('R1 rangée déjà donnée retirée, PDF de deux factures, zone non prouvée : la rangée restante (page de la facture voisine) n\'est pas prise', () => {
+    const p = [page('ART-001 | Vis essai | 4 | 2,50 | 10,00'), page('Facture FA-INV-0002', 'ART-001 | Vis essai | 1 | 2,50 | 2,50')];
+    const liste = reperer({ pages: p, lignes: [L(1, 'ART-001', 2.5), L(2, 'ART-001', 10)], numero: 'FA-INV-0001' }, 'R1');
+    assert.equal(placeDe(liste, 1), null);
+    assert.deepEqual(placeDe(liste, 2), [1, 0]);
+  });
+  test('R2 ligne à 0 € SANS référence imprimée seulement chez la facture voisine : aucun cadre (sans, avec ou avec un mauvais `autresNumeros`)', () => {
+    const p = [page('900000001', 'ART-051 | Sac essai | 1 | 9,00 | 9,00'), page('900000002', 'OUTIL OFFERT | 1,00 | 0,00')];
+    const lignes = [L(1, null, 0, 'OUTIL OFFERT'), L(2, 'ART-051', 9)];
+    for (const autresNumeros of [undefined, ['900000003'], ['900000002']]) {
+      const liste = reperer({ pages: p, lignes, numero: '900000001', ...(autresNumeros ? { autresNumeros } : {}) }, 'R2');
+      assert.equal(placeDe(liste, 1), null, JSON.stringify(autresNumeros));
+    }
+  });
+  test('R3 une voisine connue dont le numéro n\'a pas la forme du nôtre borne quand même la zone : jamais de cadre sur sa page', () => {
+    const p = [page('900000001', 'ART-009 | Palette essai | 1 U | 20,00 | 20,00'), page('AV-INV-77', 'ART-009 | Palette essai | 1 U | 20,00 | 20,00'), page('900000002', 'ART-100 | Autre essai | 1 U | 5,00 | 5,00')];
+    const liste = reperer({ pages: p, lignes: [L(1, 'ART-009', 20), L(2, 'ART-009', 20)], numero: '900000001', autresNumeros: ['AV-INV-77', '900000002'] }, 'R3');
+    assert.ok(lignesDe(liste).every((c) => c.page === 1), JSON.stringify(lignesDe(liste).map(ou)));
+  });
+  test('R4 « FACTURE | N° | Agence 04 » avec le numéro sur la rangée d\'après : la 3e cellule n\'est pas prise, les deux cadres d\'avant restent', () => {
+    const p = [page('FACTURE | N° | Agence 04', 'FA-INV-0005 | 12/12/2026', 'ART-009 | Palette essai | 1 U | 20,00 | 20,00', 'ART-009 | Palette essai | 1 U | 20,00 | 20,00', 'Net à payer | 48,00')];
+    const args = { pages: p, lignes: [L(1, 'ART-009', 20), L(2, 'ART-009', 20)], numero: 'FA-INV-0005' };
+    const avant = lignesDe(repererFigee(args));
+    assert.equal(avant.length, 2);
+    assert.deepEqual(lignesDe(reperer(args, 'R4')), avant);
+  });
+});
+
 // ── BANC (C10) : des PDF INVENTÉS qui imitent cinq mises en page connues, lus par la vraie lecture avec positions. Pour chaque ligne : la rangée attendue [page, rang dans la page] ou null. ──
 const BANC = [
   { nom: 'J1 relevé de factures, référence en tête, BL, éco à part, lignes à 0 € et payantes répétées, retour', numero: 'FA-INV-0201', autresNumeros: ['FA-INV-0201', 'FA-INV-0202'],
@@ -291,8 +320,8 @@ const BANC = [
     ],
     numeroAttendu: [1, 1],
     lignes: [[L(1, null, 12, 'Article essai G'), [1, 3]], [L(2, null, 10, 'Article essai ZC'), null]] },
-  { nom: 'J5 numéro « FACTURE TVA WDT no », produit sur quatre rangées, éco à part sous chaque produit', numero: '000001/11/2026/WDT',
-    pages: [['FACTURE TVA WDT no | 000001/11/2026/WDT', 'PRD-501 | Produit essai | 1 | 100,00 | 100,00', 'Couleur essai', 'Dimension essai', 'Lot essai', 'ECO CONTRIBUTION | 1 | 0,50 | 0,50',
+  { nom: 'J5 numéro « FACTURE TVA XQZ no », produit sur quatre rangées, éco à part sous chaque produit', numero: '000001/11/2026/XQZ',
+    pages: [['FACTURE TVA XQZ no | 000001/11/2026/XQZ', 'PRD-501 | Produit essai | 1 | 100,00 | 100,00', 'Couleur essai', 'Dimension essai', 'Lot essai', 'ECO CONTRIBUTION | 1 | 0,50 | 0,50',
       'PRD-502 | Produit essai deux | 1 | 200,00 | 200,00', 'Couleur essai', 'Dimension essai', 'Lot essai', 'ECO CONTRIBUTION | 1 | 0,50 | 0,50', 'NET A PAYER | 361,20']],
     lignes: [[L(1, 'PRD-501', 100), [1, 1]], [L(2, null, 0.5, 'ECO CONTRIBUTION'), null], [L(3, 'PRD-502', 200), [1, 6]], [L(4, null, 0.5, 'ECO CONTRIBUTION'), null]] },
 ];
