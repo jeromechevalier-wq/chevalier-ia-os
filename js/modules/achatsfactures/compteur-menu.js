@@ -41,9 +41,11 @@ export async function compterAExaminer(client) {
     return lue.tronque ? null : lue.lignes.length;
   }
   // « Factures en cours » (20/12/2026) : la base rend l'avancement de chaque facture (vue 135), la règle de la vue de la liste est appliquée ici, comme à l'écran.
-  // Sans la vue 135 (pas encore installée, ou fermée par la porte) : le nombre d'avant (factures « à valider », filtré par la base). Toute autre erreur, ou une lecture
-  // coupée, est levée (logique.js, lireAvancement : la MÊME règle que la liste) : le menu ne montre rien, jamais un nombre « à valider » différent de celui de la liste.
-  const avancement = await lireAvancement(client);
+  // Sans la vue 135 (pas encore installée, ou fermée par la porte) : le nombre d'avant (factures « à valider », filtré par la base). Panne (autre erreur, lecture coupée) :
+  // erreur levée, le menu ne montre rien (logique.js, lireAvancement : LA règle, commune avec la liste), jamais un nombre « à valider » différent de celui de la liste.
+  const av = await lireAvancement(client);
+  if (av.etat === 'panne') throw av.erreur; // panne : le menu ne montre aucun chiffre (la liste, elle, reste ouverte avec « – ⓘ »)
+  const avancement = av.etat === 'lue' ? av.lignes : null;
   if (!avancement) {
     const lue = await client.lire('factures', { colonnes: ['id'], filtres: filtresBaseDeLaVue(VUE_A_VALIDER), tri: ['id'] });
     return lue.tronque ? null : lue.lignes.length;

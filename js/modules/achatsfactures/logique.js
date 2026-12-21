@@ -15,19 +15,26 @@ export const COLONNES_AVANCEMENT = ['facture_id', 'rangees', 'chantiers_reste', 
 export const TRI_AVANCEMENT = ['facture_id'];
 
 /**
- * LA règle de repli de la lecture de l'avancement, la MÊME pour le chiffre du menu (écran et serveur, compteur-menu.js) et pour la liste (donnees.js) : seule la vue ABSENTE
- * ou FERMÉE par la porte (404 `relation_inconnue` : 135 pas installée, ou 404 d'une base Supabase qui ne l'a jamais ; 403 `lecture_refusee` : porte plus ancienne) fait revenir
- * à la règle d'avant (« à valider »). Toute autre erreur (délai dépassé, droit, réseau, panne) et toute lecture coupée sont des ERREURS : jamais un repli silencieux qui changerait
- * le nombre. Même test que `vueAbsente` des autres écrans Achats (achatscommun/periode-base.js), recopié ici (ce fichier n'importe rien).
+ * LA règle de lecture de l'avancement, la MÊME pour le chiffre du menu (écran et serveur, compteur-menu.js) et pour la liste (donnees.js). Trois issues, nommées ici :
+ *   - `lue` : les rangées de la vue ;
+ *   - `absente` : vue ABSENTE ou FERMÉE par la porte (404 `relation_inconnue` : 135 pas installée, ou 404 d'une base Supabase qui ne l'a jamais ; 403 `lecture_refusee` :
+ *     porte plus ancienne). Menu et liste reviennent à la règle d'avant (« à valider »), sans message. Même test que `vueAbsente` des autres écrans Achats
+ *     (achatscommun/periode-base.js), recopié ici (ce fichier n'importe rien) ;
+ *   - `panne` : toute autre erreur (délai dépassé, droit, réseau, panne) ou une lecture coupée. Le menu ne montre AUCUN chiffre (l'erreur est levée par compteur-menu.js) ;
+ *     la liste RESTE affichée (décision du 21/12/2026, « la liste reste ouverte ») : Chantiers et Catégories disent « – ⓘ » (raison `panne`), et « Factures en cours »
+ *     montre toutes les factures non rejetées (rien de mesurable : en cours). Jamais un repli silencieux sur « à valider », qui donnerait un autre nombre.
  */
+export const ETATS_AVANCEMENT = Object.freeze({ lue: 'lue', absente: 'absente', panne: 'panne' });
 export const avancementAbsent = (e) => Boolean(e && typeof e === 'object' && (e.statut === 404 || e.codeServeur === 'relation_inconnue' || e.codeServeur === 'lecture_refusee'));
 
-/** Lit l'avancement de toutes les factures : les rangées, ou null si la vue est absente ou fermée (`avancementAbsent`). Toute autre erreur, et une lecture coupée, est levée. */
+/** Lit l'avancement de toutes les factures : { etat: 'lue', lignes } | { etat: 'absente' } | { etat: 'panne', erreur }. Ne lève jamais. */
 export async function lireAvancement(client) {
   let a;
-  try { a = await client.lire(VUE_AVANCEMENT, { colonnes: COLONNES_AVANCEMENT, filtres: [], tri: [...TRI_AVANCEMENT] }); } catch (e) { if (avancementAbsent(e)) return null; throw e; }
-  if (a?.tronque || !Array.isArray(a?.lignes)) throw new Error('Lecture de l\u2019avancement des factures incomplète.');
-  return a.lignes;
+  try { a = await client.lire(VUE_AVANCEMENT, { colonnes: COLONNES_AVANCEMENT, filtres: [], tri: [...TRI_AVANCEMENT] }); } catch (e) {
+    return avancementAbsent(e) ? { etat: ETATS_AVANCEMENT.absente } : { etat: ETATS_AVANCEMENT.panne, erreur: e };
+  }
+  if (a?.tronque || !Array.isArray(a?.lignes)) return { etat: ETATS_AVANCEMENT.panne, erreur: new Error('Lecture de l\u2019avancement des factures incomplète.') };
+  return { etat: ETATS_AVANCEMENT.lue, lignes: a.lignes };
 }
 
 const vide = (v) => v === null || v === undefined || v === '';
@@ -66,6 +73,8 @@ export const estRejetee = (f) => f?.statut === 'refusee';
 /** Les raisons d'une case sans nombre : `bons` (les bons reçus ne sont pas encore suivis), `sans_montant`, `sans_ligne`, `non_lu` (la base n'a pas rendu cette facture). */
 const BL_A_VENIR = Object.freeze({ pct: null, complet: false, raison: 'bons' });
 const NON_LU = Object.freeze({ pct: null, complet: false, raison: 'non_lu' });
+/** Lecture de l'avancement en panne (`lireAvancement` → `panne`) : « – ⓘ » avec la bulle « Avancement indisponible pour l'instant ». */
+const EN_PANNE = Object.freeze({ pct: null, complet: false, raison: 'panne' });
 
 /**
  * Les trois colonnes d'une facture : { bl, chantiers, categories }, chacune { pct, complet, raison? }, comme les trois ronds de la fiche (le rond « Bons de livraison »
@@ -77,8 +86,12 @@ export function avancementDeSommes(sommes) {
   return { bl: BL_A_VENIR, chantiers: ch.pct === null ? { ...ch, raison: 'sans_montant' } : ch, categories: categoriesDeSommes(sommes) };
 }
 
-/** Pose `avancement` sur chaque facture. `rangees` : les rangées lues de la vue, ou null (vue absente, lecture en échec) : les factures restent telles quelles. */
+/**
+ * Pose `avancement` sur chaque facture. `rangees` : les rangées lues de la vue ; null (vue absente) : les factures restent telles quelles (règle d'avant) ;
+ * ETATS_AVANCEMENT.panne : « – ⓘ » (raison `panne`) dans Chantiers et Catégories de chaque facture, qui reste donc « en cours » si elle n'est pas rejetée.
+ */
 export function poserAvancement(factures, rangees) {
+  if (rangees === ETATS_AVANCEMENT.panne) return factures.map((f) => ({ ...f, avancement: { bl: BL_A_VENIR, chantiers: EN_PANNE, categories: EN_PANNE } }));
   if (!Array.isArray(rangees)) return factures;
   const parFacture = new Map(rangees.map((s) => [String(s.facture_id), s]));
   return factures.map((f) => ({ ...f, avancement: avancementDeSommes(parFacture.get(String(f.id))) }));

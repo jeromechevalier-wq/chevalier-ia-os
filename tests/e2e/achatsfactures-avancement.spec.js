@@ -144,6 +144,20 @@ test('L6 (suite) base sans la migration 135 (la vue répond 404) : la liste s’
   expect((await idsAffiches(page)).sort()).toEqual(['a1', 'a12', 'a13', 'a14', 'a2', 'a3', 'a4', 'a5']);
 });
 
+test('L6b panne de la vue 135 (21/12/2026, « la liste reste ouverte ») : la liste reste, Chantiers et Catégories « – ⓘ » « Avancement indisponible pour l’instant », « Factures en cours » = toutes les non rejetées', async ({ page }) => {
+  await ouvrir(page, { avancement: 'panne' });
+  await expect(lignes(page)).toHaveCount(14);
+  await expect(page.getByText('Impossible de charger les factures')).toHaveCount(0);
+  for (const id of ['a1', 'h1', 'a14']) for (const c of ['chantiers', 'categories']) {
+    expect(await texteDe(caseDe(page, id, c)), `${id} ${c}`).toMatch(/^–/);
+    expect(await bulles(caseDe(page, id, c)), `${id} ${c}`).toEqual(['Avancement indisponible pour l’instant']);
+  }
+  await capturer(page, 'L6b-avancement-en-panne');
+  await aller(page, 'achatsfactures/liste/a-examiner');
+  await expect(titre(page)).toContainText('Factures en cours');
+  expect((await idsAffiches(page)).sort()).toEqual(['a1', 'a12', 'a13', 'a14', 'a2', 'a3', 'a4', 'a5', 'h1', 'h8', 'h9']);
+});
+
 test('L7 la fiche : « Rejeter la facture », bouton normal à droite de la ligne des étapes, ouvre la même fenêtre ; il n’est plus dans la carte « Ta décision »', async ({ page }) => {
   await ouvrir(page);
   await aller(page, 'achatsfactures/examiner/a1');

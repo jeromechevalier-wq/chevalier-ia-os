@@ -51,18 +51,20 @@ describe('lecture de la liste', () => {
     expect(appels.find((a) => a.table === TABLE_CHANTIERS).colonnes).toEqual(COLONNES_CHANTIERS); expect(appels.find((a) => a.table === TABLE_AGENCES).colonnes).toEqual(COLONNES_AGENCES)
     expect(appels.filter((a) => a.table === 'v_factures_avancement')).toHaveLength(1)
   })
-  test('avancement (vue 135) : LA règle du chiffre du menu ; vue absente ou fermée (404, 403) : repli sans erreur ; autre erreur ou lecture coupée : erreur de la liste', async () => {
+  test('avancement (vue 135) : LA règle du chiffre du menu ; vue absente ou fermée (404, 403) : repli sans erreur ; panne ou lecture coupée : la liste reste ouverte, « – ⓘ » (raison panne)', async () => {
     for (const codeServeur of ['relation_inconnue', 'lecture_refusee']) {
       const { client } = fauxClient({ factures: ok([fact()]), v_factures_avancement: Object.assign(new Error('refus'), { codeServeur }) });
       const r = await creerDonnees({ client, actions: {} }).chargerFactures();
-      expect(r.avancementLu).toBe(false); expect(r.liste.map((f) => f.id)).toEqual(['f1'])
+      expect(r.avancementLu).toBe(false); expect(r.avancementEnPanne).toBe(false); expect(r.liste.map((f) => f.id)).toEqual(['f1']); expect(r.liste[0].avancement).toBeUndefined()
     }
-    const panne = fauxClient({ factures: ok([fact()]), v_factures_avancement: Object.assign(new Error('délai'), { code: 'refus', codeServeur: 'delai_depasse' }) });
-    expect(await resultat(creerDonnees({ client: panne.client, actions: {} }).chargerFactures())).toBe('refus')
+    // Décision du 21/12/2026 : « la liste reste ouverte ».
+    const panne = fauxClient({ factures: ok([fact({ id: 'f1' }), fact({ id: 'f2', statut: 'refusee' })]), v_factures_avancement: Object.assign(new Error('délai'), { code: 'refus', codeServeur: 'delai_depasse' }) });
     const coupee = fauxClient({ factures: ok([fact()]), v_factures_avancement: ok([], { tronque: true }) });
-    let message = '';
-    await creerDonnees({ client: coupee.client, actions: {} }).chargerFactures().catch((e) => { message = e.message; });
-    expect(message).toMatch(/incomplète/)
+    for (const { client } of [panne, coupee]) {
+      const r = await creerDonnees({ client, actions: {} }).chargerFactures();
+      expect(r.avancementEnPanne).toBe(true); expect(r.avancementLu).toBe(false); expect(r.liste.length > 0).toBe(true)
+      expect(r.liste[0].avancement.chantiers).toEqual({ pct: null, complet: false, raison: 'panne' }); expect(r.liste[0].avancement.categories).toEqual({ pct: null, complet: false, raison: 'panne' })
+    }
   })
   test('les analyses ne sont lues que pour les factures à valider, et rangées par identifiant', async () => {
     const { client, appels } = fauxClient({
