@@ -29,23 +29,36 @@ function longueurUtf8(o, i) {
   return n;
 }
 
+/** Pour les morceaux UTF-8 valides lus au milieu du fichier : une marque d'ordre des octets (U+FEFF) placée là est gardée, pas avalée. */
+const UTF8_MORCEAU = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+/** Les cinq octets sans lettre en Windows-1252 (0x81, 0x8D, 0x8F, 0x90, 0x9D) : « � » visible plutôt qu'un caractère de contrôle invisible. */
+const SANS_LETTRE_1252 = /[\u0081\u008d\u008f\u0090\u009d]/g;
+
 /**
- * Octets qui ne sont pas de l'UTF-8 valide, sans déclaration Latin-1 : les suites UTF-8 valides sont lues en UTF-8, chaque octet isolé en Windows-1252
+ * Octets qui ne sont pas de l'UTF-8 valide, sans déclaration Latin-1 : les suites UTF-8 valides sont lues en UTF-8, les octets isolés en Windows-1252
  * (« é » écrit sur un seul octet devient « é », et non plus « � »). Un fichier entièrement en Latin-1 qui se déclare UTF-8 (ou ne déclare rien) est donc lu juste,
  * et un fichier UTF-8 abîmé par quelques octets Latin-1 garde ses vrais caractères UTF-8.
+ * Limites connues, acceptées : un UTF-8 tronqué (« € » coupé, octet de suite isolé) donne des lettres Latin-1 (« â‚ », « © ») et plus de « � » ;
+ * dans un fichier tout en Latin-1, une majuscule accentuée collée à un signe de 0x80 à 0xBF (« É» », « É° ») forme par hasard de l'UTF-8 valide et est lue ainsi (rare, comme avant).
+ * Un décodage par SUITE d'octets invalides ou ASCII (pas par octet), morceaux joints à la fin : temps proportionnel à la taille, même pour un fichier piégé de 2 Mo.
  */
 function decoderMixte(o) {
-  let sortie = '';
+  const morceaux = [];
   let debut = 0;
   let i = 0;
   while (i < o.length) {
     const n = longueurUtf8(o, i);
     if (n) { i += n; continue; }
-    sortie += UTF8_STRICT.decode(o.subarray(debut, i)) + WINDOWS_1252.decode(o.subarray(i, i + 1));
-    i += 1;
-    debut = i;
+    if (i > debut) morceaux.push(UTF8_MORCEAU.decode(o.subarray(debut, i)));
+    let j = i + 1;
+    // Les octets ASCII se lisent pareil en Windows-1252 : ils restent dans la suite, seule une vraie suite UTF-8 de 2 à 4 octets l'arrête.
+    while (j < o.length && longueurUtf8(o, j) <= 1) j += 1;
+    morceaux.push(WINDOWS_1252.decode(o.subarray(i, j)).replace(SANS_LETTRE_1252, '\uFFFD'));
+    i = j;
+    debut = j;
   }
-  return sortie + UTF8_STRICT.decode(o.subarray(debut));
+  if (debut < o.length) morceaux.push(UTF8_MORCEAU.decode(o.subarray(debut)));
+  return morceaux.join('');
 }
 
 /** Texte du XML (UTF-8, ou UTF-16 si signalé par sa marque d'ordre des octets). */

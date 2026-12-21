@@ -70,4 +70,29 @@ describe('ligne 71 : accents d\'un XML Factur-X écrit en Latin-1 / Windows-1252
     assert.equal(decoderXml(Buffer.from([0x61, 0xe9])), 'aé');
     assert.equal(decoderXml(Buffer.from([0x61, 0xc3])), 'aÃ');
   });
+  test('71-suites de 3 et 4 octets : un « € » et un émoji UTF-8 valides au milieu d\'octets isolés restent justes', () => {
+    const octets = Buffer.concat([Buffer.from([0xe9]), Buffer.from('\u20ac', 'utf8'), Buffer.from([0xe8]), Buffer.from('\u{1F9F1}', 'utf8'), Buffer.from([0xe0])]);
+    assert.equal(decoderXml(octets), 'é\u20acè\u{1F9F1}à');
+  });
+  test('71-octets sans lettre (0x81, 0x8D, 0x8F, 0x90, 0x9D) : « � » visible, jamais un caractère invisible', () => {
+    assert.equal(decoderXml(Buffer.from([0x61, 0x81, 0x8d, 0x8f, 0x90, 0x9d, 0xe9])), 'a\uFFFD\uFFFD\uFFFD\uFFFD\uFFFDé');
+  });
+  test('71-marque d\'ordre des octets au milieu du fichier : gardée', () => {
+    assert.equal(decoderXml(Buffer.from([0x61, 0xe9, 0xef, 0xbb, 0xbf, 0x62])), 'aé\uFEFFb');
+  });
+  test('71-durée : 2 Mo d\'octets invalides décodés en temps raisonnable (borne large)', () => {
+    for (const octet of [0xe9, 0x80]) {
+      const gros = Buffer.alloc(2 * 1024 * 1024, octet);
+      const t0 = performance.now();
+      const texte = decoderXml(gros);
+      const ms = performance.now() - t0;
+      assert.equal(texte.length, gros.length);
+      assert.ok(ms < 1000, `décodage trop lent : ${Math.round(ms)} ms`);
+    }
+    const alterne = Buffer.alloc(2 * 1024 * 1024);
+    for (let k = 0; k < alterne.length; k += 2) { alterne[k] = 0x61; alterne[k + 1] = 0xe9; }
+    const t0 = performance.now();
+    assert.equal(decoderXml(alterne).length, alterne.length);
+    assert.ok(performance.now() - t0 < 1000, 'un octet sur deux invalide : trop lent');
+  });
 });
