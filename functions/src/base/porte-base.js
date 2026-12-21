@@ -211,6 +211,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // AF3b (16/12/2026, migration 100) : l'étape « Chantiers » de la fiche d'une facture lit ce qui est posé (toute la facture, chaque bon, chaque ligne) et ce que chaque ligne reçoit
   // (affectation-donnees.js). L'assistant les lit aussi depuis AF6 (18/12/2026, lire_affectation_facture_achat), jamais n8n (LECTURES_INTERDITES_N8N) ; la table affectations_achats n'est jamais ouverte ; les écritures passent par affecter_facture.
   'v_affectation_endroits', 'v_affectation_lignes',
+  // Liste des factures (20/12/2026, migration 135) : l'avancement de chaque facture (sommes par facture de v_affectation_lignes), lu par la liste et par le chiffre
+  // « Factures en cours » du menu (compteurs_menu). Lecture seule ; pas ouverte à l'assistant ; jamais n8n (LECTURES_INTERDITES_N8N). Sans la vue : l'écran se replie seul.
+  'v_factures_avancement',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -326,7 +329,7 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts',
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
   // 137 (machine à calculer les hausses, PR 1) : les trois tables et les cinq vues des carnets ne se lisent par AUCUNE voie dans cette PR (ni écran, ni assistant) ; n8n, jamais.
   'carnets_hausses', 'carnets_hausses_lignes', 'negociations_references', 'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_carnets_hausses_ecarts']);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);

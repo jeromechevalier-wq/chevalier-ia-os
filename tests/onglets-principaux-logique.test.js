@@ -14,7 +14,7 @@ const lire = (f) => readFileSync(join(RACINE, f), 'utf8');
 const ENTREES = [
   { chemin: 'crm/accueil', libelle: 'Accueil' },
   { chemin: 'devis/liste', libelle: 'Devis' },
-  { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Nouvelles factures' },
+  { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Factures en cours' },
   { chemin: 'tableauachats/prix-en-hausse', libelle: 'Prix en hausse' },
   { chemin: 'achatsfournisseurs/liste/negociations', libelle: 'Négociations' },
   { chemin: 'achatsarticles/liste/suggestions', libelle: 'Articles à rapprocher' },
@@ -38,7 +38,7 @@ describe('Onglets principaux : quels onglets, quel ordre (OP1, OP5, OP6, OP7)', 
     assert.equal(l[0].adresse, '#/achatsfactures/liste');
     assert.equal(op({ famille: 'fournisseurs', route: 'achatsfournisseurs/liste' })[0].adresse, '#/achatsfournisseurs/liste');
   });
-  test('OP1 « Nouvelles factures » allume « Factures » (même module)', () => {
+  test('OP1 « Factures en cours » allume « Factures » (même module)', () => {
     assert.deepEqual(surlignes(op({ famille: 'fournisseurs', route: 'achatsfactures/liste/a-examiner' })), ['factures']);
   });
   test('OP5 liste des fournisseurs : seulement « Fournisseurs », surligné', () => {
@@ -109,8 +109,8 @@ describe('Onglets principaux : pages sans rangée, module absent, libellé (OP10
     const l = ongletsPrincipaux({ famille: 'fournisseurs', route: 'achatsfournisseurs/liste', entrees, lienDe });
     assert.deepEqual(ids(l), ['fournisseurs']);
   });
-  test('Fable 5 seulement « Négociations » au menu : aucun onglet « Fournisseurs » ; seulement « Nouvelles factures » : aucun onglet « Factures »', () => {
-    const entrees = [{ chemin: 'achatsfournisseurs/liste/negociations', libelle: 'Négociations' }, { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Nouvelles factures' }];
+  test('Fable 5 seulement « Négociations » au menu : aucun onglet « Fournisseurs » ; seulement « Factures en cours » : aucun onglet « Factures »', () => {
+    const entrees = [{ chemin: 'achatsfournisseurs/liste/negociations', libelle: 'Négociations' }, { chemin: 'achatsfactures/liste/a-examiner', libelle: 'Factures en cours' }];
     assert.deepEqual(ongletsPrincipaux({ famille: 'fournisseurs', route: 'achatsfactures/examiner/x', entrees, lienDe }), []);
   });
   test('OP11 le nom est le libellé de l’entrée du menu ; libellé vide = le nom par défaut', () => {
@@ -173,7 +173,7 @@ describe('Onglets principaux : dernière liste vue, définition stricte (OP4, OP
 });
 
 describe('Un seul onglet principal à la fois (seconde décision du 16/12/2026)', () => {
-  test('OP1 (un seul) page de la liste des factures, « Nouvelles factures » ou facture seule : seulement « Factures », même si la dernière liste était « Fournisseurs »', () => {
+  test('OP1 (un seul) page de la liste des factures, « Factures en cours » ou facture seule : seulement « Factures », même si la dernière liste était « Fournisseurs »', () => {
     for (const route of ['achatsfactures/liste', 'achatsfactures/liste/a-examiner', 'achatsfactures/examiner/fa1']) {
       assert.deepEqual(ids(op({ famille: 'fournisseurs', route, principalDOrigine: 'fournisseurs' })), ['factures'], route);
     }

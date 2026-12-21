@@ -28,6 +28,8 @@ export function etatApresChangementDeVue(etat, vueId) {
   };
 }
 
+/** Filtres ajoutés le 20/12/2026 (liste des factures) : absents d'un état plus ancien. */
+export const CLES_FILTRES_RECENTES = Object.freeze(['avBl', 'avChantiers', 'avCategories', 'malgreAlerte']);
 const estTexte = (v) => typeof v === 'string';
 const estListeDeTextes = (v) => Array.isArray(v) && v.every(estTexte);
 
@@ -42,9 +44,10 @@ export function etatValide(etat) {
     if (!f || typeof f !== 'object' || Array.isArray(f)) return false;
     const attendues = filtresAjoutesVides();
     const clesF = Object.keys(f);
-    if (clesF.length !== Object.keys(attendues).length) return false;
+    // Un état enregistré AVANT l'arrivée d'un filtre (vue personnelle, onglet gardé) reste valide : seuls les filtres de CLES_FILTRES_RECENTES peuvent manquer (ils valent alors « tout »).
+    if (clesF.some((k) => !(k in attendues))) return false;
     for (const [k, v] of Object.entries(attendues)) {
-      if (!(k in f)) return false;
+      if (!(k in f)) { if (CLES_FILTRES_RECENTES.includes(k)) continue; return false; }
       if (Array.isArray(v) ? !estListeDeTextes(f[k]) : !estTexte(f[k])) return false;
     }
     const t = etat.tri;

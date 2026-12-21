@@ -96,7 +96,7 @@ export function remplacerAdresse(chemin, { requete = '' } = {}) {
   const avant = routeDeSuivi;
   routeDeSuivi = routeCourante();
   if (routeDeSuivi === avant) return; // AM3 : seule la requête a changé : le menu et la barre d'onglets n'ont rien à rallumer (sinon un clic juste après une frappe pourrait se perdre)
-  // L'écran n'est pas relu, mais le menu allume l'entrée de la nouvelle adresse (sinon « Nouvelles factures » resterait allumé et « Toutes les factures » ne ferait rien).
+  // L'écran n'est pas relu, mais le menu allume l'entrée de la nouvelle adresse (sinon « Factures en cours » resterait allumé et « Toutes les factures » ne ferait rien).
   for (const rappel of [...abonnesRemplacement]) { try { rappel(routeDeSuivi); } catch (e) { console.warn('adresse remplacée : abonné en erreur', e?.message); } }
 }
 

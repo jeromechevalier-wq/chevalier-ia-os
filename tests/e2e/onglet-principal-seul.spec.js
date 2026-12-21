@@ -61,7 +61,7 @@ test('OP1 clic sur « Factures » dans le menu : un seul onglet principal, « Fa
   await expect(principaux(page)).toHaveText(['Factures']);
   await expect(principal(page, 'Factures')).toHaveAttribute('aria-selected', 'true');
   await expect(principal(page, 'Factures')).toHaveAttribute('href', /achatsfactures\/liste$/);
-  await clicMenu(page, 'achatsfactures/liste/a-examiner'); // « Nouvelles factures » : la même liste
+  await clicMenu(page, 'achatsfactures/liste/a-examiner'); // « Factures en cours » : la même liste
   await expect(principaux(page)).toHaveText(['Factures']);
   await capture(page, 'OP1-menu-factures-un-seul-onglet');
 });

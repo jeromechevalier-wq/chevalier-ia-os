@@ -21,6 +21,11 @@
    (44 px coupaient le mot). La pastille reste centrée sous l'en-tête. */
 .tableau-factures td.col-pastille { text-align: center; }
 .tableau-factures th.col-pastille { width: 1%; white-space: nowrap; }
+/* Liste des factures (20/12/2026) : les trois colonnes d'avancement (BL, Chantiers, Catégories) et la ligne d'une facture rejetée (grise, pastille « Rejetée »). */
+.tableau-factures .col-avancement { white-space: nowrap; }
+.tableau-factures .pastille-avancement { font-variant-numeric: tabular-nums; }
+.tableau-factures tr.ligne-rejetee > td { color: var(--texte2); }
+.tableau-factures tr.ligne-rejetee > td:not(:first-child):not(.col-actions) { opacity: .7; }
 .tableau-factures .cellule-nom { font-weight: var(--poids-moyen); }
 .tableau-factures tbody tr:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: -2px; }
 @media (max-width: 767px) {
@@ -293,8 +298,10 @@ html body .corr-historique table.corr-tableau-historique th, html body .corr-his
 
 /* AF3b (16/12/2026) : l'étape « Chantiers » de la fiche d'une facture (ronds, cases « Où », lignes en gris). Couleurs du thème seulement (clair et sombre). */
 .etape-ronds-zone { display: flex; flex-direction: column; gap: var(--esp-2); margin-block: var(--esp-2) var(--esp-3); }
-.etape-ronds-zone > p { margin: 0; }
+.etape-ronds-zone > p, .etape-ronds > p { margin: 0; }
 .etape-ronds { display: flex; flex-wrap: wrap; gap: var(--esp-2); align-items: center; }
+/* Ligne 66 (20/12/2026) : le bouton de la fiche (« Rejeter la facture » / « Annuler le rejet ») à droite de la ligne des étapes. */
+.etape-action-fiche { margin-inline-start: auto; }
 .etape-rond { display: inline-flex; align-items: center; gap: var(--esp-2); min-height: var(--h-ctrl); padding: 0 var(--esp-3); border: 1px solid var(--bordure); border-radius: 999px; background: var(--panneau); color: var(--texte); font: inherit; font-size: var(--fs-menu); white-space: nowrap; }
 .etape-rond.eteint { color: var(--texte2); border-style: dashed; }
 .etape-rond small { color: var(--texte2); }

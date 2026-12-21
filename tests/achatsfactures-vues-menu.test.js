@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { blocsDuMenu } from '../js/os/registre.js';
-import { VUES_FACTURES, VUE_PAR_DEFAUT, vueParId, appliquerVue, filtresBaseDeLaVue, vueDeAdresse, ANCIENNES_ADRESSES, vueDuCompteur } from '../js/modules/achatsfactures/vues.js';
+import { VUE_A_VALIDER, VUES_FACTURES, VUE_PAR_DEFAUT, vueParId, appliquerVue, filtresBaseDeLaVue, vueDeAdresse, ANCIENNES_ADRESSES, vueDuCompteur } from '../js/modules/achatsfactures/vues.js';
 import { criteresDuFiltre, filtreEncorePose, nombreAExaminer } from '../js/modules/achatsfactures/compteur-menu.js';
 import { creerDonnees, TABLE_FACTURES } from '../js/modules/achatsfactures/donnees.js';
 import { CRITERES_VIDES, filtrer } from '../js/modules/achatsfactures/logique.js';
@@ -37,9 +37,10 @@ const jeu = [
   { id: 'd2', statut: 'refusee' },
 ];
 
-/** Un faux client qui APPLIQUE les filtres eq, is et in. */
+/** Un faux client qui APPLIQUE les filtres eq, is et in. Base sans la vue 135 : la porte répond 404 `relation_inconnue` (seul cas, avec `lecture_refusee`, où le menu se replie). */
 function clientQuiFiltre(lignes, tronque = false) {
   return { lire: async (table, { filtres = [] }) => {
+    if (table === 'v_factures_avancement') throw Object.assign(new Error('Table ou vue inconnue.'), { statut: 404, codeServeur: 'relation_inconnue' });
     assert.equal(table, TABLE_FACTURES);
     const ok = (l) => filtres.every(([col, op, val]) => (op === 'eq' ? l[col] === val : op === 'is' ? (l[col] ?? null) === val : op === 'in' ? val.includes(l[col]) : false));
     return { lignes: lignes.filter(ok), tronque };
@@ -93,7 +94,9 @@ test('P3.4 une seule définition : plus de littéral « à valider » dans compt
     assert.ok(corps.includes('filtresBaseDeLaVue'), nom);
   }
   assert.ok(corpsDe(d, 'compterFacturesAValider', '\n  }').includes('compterAExaminer('), 'compterFacturesAValider délègue à compterAExaminer');
-  assert.deepEqual(filtresBaseDeLaVue(vueParId('a-controler')), [['statut', 'eq', 'a_valider']]);
+  // 20/12/2026 : « Factures en cours » se lit sur l'avancement (la base ne sait pas la filtrer) ; la règle d'avant (« à valider ») vit à UN endroit, VUE_A_VALIDER.
+  assert.equal(filtresBaseDeLaVue(vueParId('a-controler')), null);
+  assert.deepEqual(filtresBaseDeLaVue(VUE_A_VALIDER), [['statut', 'eq', 'a_valider']]);
   assert.equal(vueParId('archivees'), null);
   assert.equal(filtresBaseDeLaVue(vueParId('acceptees-malgre-alerte')), null);
   assert.deepEqual(filtresBaseDeLaVue({ criteres: { statuts: ['acceptee', 'refusee'], malgreAlerte: null } }), [['statut', 'in', ['acceptee', 'refusee']]]);
@@ -127,7 +130,7 @@ test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et leurs 12 e
   assert.deepEqual(b.titres, ['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
   const resume = (e) => ({ libelle: e.libelle, chemin: e.chemin ?? null, icone: e.icone, bientot: e.bientot === true, compteur: e.compteur ? { cle: e.compteur.cle, couleur: e.compteur.couleur, texte: e.compteur.texte } : null });
   assert.deepEqual(b.sections.flat().map(resume), [
-    { libelle: 'Nouvelles factures', chemin: 'achatsfactures/liste/a-examiner', icone: 'file-text', bientot: false, compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'à examiner' } },
+    { libelle: 'Factures en cours', chemin: 'achatsfactures/liste/a-examiner', icone: 'file-text', bientot: false, compteur: { cle: 'achats.factures-a-examiner', couleur: 'jaune', texte: 'en cours' } },
     { libelle: 'Rapprochement BL', chemin: null, icone: 'arrow-right-left', bientot: true, compteur: null },
     { libelle: 'Rapprochement Factures', chemin: null, icone: 'arrow-right-left', bientot: true, compteur: null },
     { libelle: 'Rapprochement Comptes', chemin: null, icone: 'arrow-right-left', bientot: true, compteur: null },
@@ -142,7 +145,7 @@ test('P3.7 le menu n’a pas changé à l’œil : les 4 rubriques et leurs 12 e
     { libelle: 'Historique', chemin: 'achatsfactures/historique', icone: 'history', bientot: false, compteur: null },   // H2 (18/12/2026) : Pilotage, sous le tableau de bord
   ]);
   const avecChampEnPlus = b.sections.flat().filter((e) => e.vue).map((e) => e.libelle);
-  assert.deepEqual(avecChampEnPlus, ['Nouvelles factures', 'Factures']);
+  assert.deepEqual(avecChampEnPlus, ['Factures en cours', 'Factures']);
 });
 
 test('P3.8 verrous statiques : registre.js sans import, vues.js n’importe que ses deux fichiers purs, rien de réseau ni de nom propre dans les fichiers de la PR', () => {

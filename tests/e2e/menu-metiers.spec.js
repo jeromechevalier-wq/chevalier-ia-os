@@ -1,6 +1,6 @@
 // Menu « Achats » rangé par métiers (A21, dessin validé par Jérôme le 30/11/2026 : « proposition d'avant », améliorations 1 à 5) : un test par point (le nom commence par son numéro),
 // sur ordinateur et téléphone. Aucun appel réseau réel : la base est un faux réseau posé par le crochet d'émulateurs `window.__accesBase` (js/os/acces-base.js). Données fictives.
-//  1 « Nouvelles factures » + nombre jaune → liste avec « Statut : À valider » ; LA-3 (07/12/2026, remplace le point 2) trois « Rapprochement … » grisés « à venir », non cliquables ;
+//  1 « Factures en cours » + nombre jaune → liste avec « Statut : À valider » ; LA-3 (07/12/2026, remplace le point 2) trois « Rapprochement … » grisés « à venir », non cliquables ;
 //  3 « Prix en hausse » + nombre seul des hausses à décider (plan C8 : compté par la base, v_hausses_a_traiter) → Prix et hausses, « À décider » allumée ;
 //  4 « Articles à rapprocher » + nombre gris → Articles, « Suggestions IA à valider » allumé ; 5 rubriques, Références et « Tableau de bord des achats » ;
 //  10 nombre 0 = coche verte, lecture en échec = rien (jamais un faux 0).
@@ -67,6 +67,8 @@ async function poserBase(page, options = {}) {
         if (d.panne) return rep({ message: 'panne simulée' }, 500);
         const nom = u.pathname.replace('/rest/v1/', '');
         if (d.sansATraiter && nom === 'v_hausses_a_traiter') return rep({ code: '42P01', message: 'relation inconnue' }, 404);
+        // 20/12/2026 : cette base d'essai n'a pas la vue de l'avancement (migration 135) : « Factures en cours » compte alors les factures à valider, comme avant.
+        if (nom === 'v_factures_avancement') return rep({ code: '42P01', message: 'relation inconnue' }, 404);
         if (nom.startsWith('rpc/')) return rep([]);
         let lignes = tables[nom] ?? [];
         for (const [cle, v] of u.searchParams) if (!['select', 'order', 'offset', 'limit'].includes(cle)) lignes = lignes.filter((l) => garde(l, cle, v));
@@ -115,7 +117,7 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
     await ouvrirMenu(page);
   }
   await expect(menu(page).locator('.menu-titre-rubrique')).toHaveText(['Contrôler ce qu’on paie', 'Surveiller les prix', 'Références', 'Pilotage']);
-  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Nouvelles factures', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes', 'Prix en hausse', 'Négociations', 'Articles à rapprocher',
+  await expect(menu(page).locator('.menu-entree > .menu-texte')).toHaveText(['Factures en cours', 'Rapprochement BL', 'Rapprochement Factures', 'Rapprochement Comptes', 'Prix en hausse', 'Négociations', 'Articles à rapprocher',
     'Fournisseurs', 'Chantiers', 'Articles', 'Factures', 'Tableau de bord des achats', 'Historique']);
   await expect(menu(page)).not.toContainText('Tableau de bord 2');
   await expect(entree(page, 'achatsarticles/liste')).toHaveAttribute('href', /#\/achatsarticles\/liste$/);
@@ -131,7 +133,7 @@ test('5 le bloc « Achats » a quatre rubriques titrées, dans l\'ordre du dessi
   await expect(entree(page, 'tableauachats/tableau')).toHaveAttribute('aria-current', 'page');
 });
 
-test('1 « Nouvelles factures » : nombre jaune des factures à examiner ; le clic ouvre la liste sur la vue « Nouvelles factures » ; « Vue ▾ » → « Factures » change l\'adresse sans entrée d\'historique ; retour arrière', async ({ page }, info) => {
+test('1 « Factures en cours » : nombre jaune des factures à examiner ; le clic ouvre la liste sur la vue « Factures en cours » ; « Vue ▾ » → « Factures » change l\'adresse sans entrée d\'historique ; retour arrière', async ({ page }, info) => {
   await poserBase(page);
   await ouvrir(page);
   const c = compteur(page, 'achatsfactures/liste/a-examiner');
@@ -141,7 +143,7 @@ test('1 « Nouvelles factures » : nombre jaune des factures à examiner ; le cl
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
   const titre = page.getByRole('heading', { level: 1 });
-  await expect(titre).toContainText('Nouvelles factures');
+  await expect(titre).toContainText('Factures en cours');
   await expect(page.locator('.kanban')).toHaveCount(0); // la page à vues : pas de Kanban (D5)
   await expect(page.locator('[data-phase="acceptee"], [data-colonne="acceptee"]')).toHaveCount(0);
   await ouvrirMenu(page);
@@ -150,18 +152,18 @@ test('1 « Nouvelles factures » : nombre jaune des factures à examiner ; le cl
   await capturer(page, info, '1-factures-filtre');
   if (estTelephone(page)) await page.keyboard.press('Escape');
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Factures', exact: true }).click();
-  await expect(titre).toContainText('Factures');
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures', exact: true }).click();
+  await expect(titre).toContainText(/factures/i);
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   await allumee(page, 'achatsfactures/liste', 'achatsfactures/liste/a-examiner');
-  // le raccourci rallume la vue « Nouvelles factures » (le menu n'est pas resté sur l'ancienne adresse)
+  // le raccourci rallume la vue « Factures en cours » (le menu n'est pas resté sur l'ancienne adresse)
   await ouvrirMenu(page);
   await entree(page, 'achatsfactures/liste/a-examiner').click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste\/a-examiner$/);
-  await expect(titre).toContainText('Nouvelles factures');
+  await expect(titre).toContainText('Factures en cours');
   if (estTelephone(page)) await page.keyboard.press('Escape');
   await page.locator('[data-action="ouvrir-vues"]').click();
-  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Factures', exact: true }).click();
+  await page.locator('.menu-pop').getByRole('menuitem', { name: 'Toutes les factures', exact: true }).click();
   await expect(page).toHaveURL(/#\/achatsfactures\/liste$/);
   // Retour arrière : une entrée d'historique par clic du menu, jamais une de plus pour le choix de la vue (l'entrée remplacée garde l'adresse de la vue).
   await page.goBack();
@@ -170,10 +172,10 @@ test('1 « Nouvelles factures » : nombre jaune des factures à examiner ; le cl
   await expect(page).toHaveURL(/#\/achatsfournisseurs\/liste$/);
 });
 
-test('1 une adresse de vue collée dans un autre onglet ouvre le même état (vue « Nouvelles factures »)', async ({ page }) => {
+test('1 une adresse de vue collée dans un autre onglet ouvre le même état (vue « Factures en cours »)', async ({ page }) => {
   await poserBase(page);
   await connecter(page, undefined, { route: 'achatsfactures/liste/a-examiner' });
-  await expect(page.getByRole('heading', { level: 1 })).toContainText('Nouvelles factures');
+  await expect(page.getByRole('heading', { level: 1 })).toContainText('Factures en cours');
 });
 
 test('LA-3 « Rapprochement BL », « Factures », « Comptes » : grisés, « à venir », sans adresse (ce ne sont pas des liens)', async ({ page }, info) => {
