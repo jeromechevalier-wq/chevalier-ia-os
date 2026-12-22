@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numeroDeVoisine, ttcDateDeVoisine } from './controles.js';
 import { TEXTES_NON_FACTURE } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
@@ -61,7 +61,36 @@ function indexerFournisseurs(toutes) {
     if (l.fournisseur_siren) (parSiren[l.fournisseur_siren] ??= []).push(l);
     else if (cleNomFournisseur(l.fournisseur)) (parNom[cleNomFournisseur(l.fournisseur)] ??= []).push(l);
   }
-  return { parSiren, parNom };
+  return { parSiren, parNom, doublon: new Map() };
+}
+/** Le groupe BRUT du fournisseur de `f` (même SIREN, sinon même nom), avant tout filtre : la clé de l'index du doublon. */
+const groupeDe = (f, index) => {
+  const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
+  if (siren) return index.parSiren[siren] ?? [];
+  const nom = cleNomFournisseur(f.fournisseur);
+  return nom ? index.parNom[nom] ?? [] : [];
+};
+/**
+ * Contrôles 0 (22/12/2026) : pour un fournisseur de 500 factures ou plus, les seules voisines que le contrôle « Doublon » compare (même numéro, sinon même TTC et même date).
+ * Index fait UNE fois par groupe (Map numéro → factures, Map « TTC|date » → factures), dans l'ordre de la liste : le « Doublon » trouve la même facture qu'en lisant tout le groupe.
+ * Jamais de boucle n × n : une facture coûte une recherche dans une Map.
+ */
+function memesDoublonDe(f, index, groupe) {
+  const cle = cleDoublon(f);
+  if (!cle) return [];
+  let parCle = index.doublon.get(groupe);
+  if (!parCle) {
+    parCle = { numeros: new Map(), ttcDates: new Map() };
+    for (const a of groupe) {
+      const n = numeroDeVoisine(a);
+      if (n) (parCle.numeros.get(n) ?? parCle.numeros.set(n, []).get(n)).push(a);
+      const t = ttcDateDeVoisine(a);
+      if (t) (parCle.ttcDates.get(t) ?? parCle.ttcDates.set(t, []).get(t)).push(a);
+    }
+    index.doublon.set(groupe, parCle);
+  }
+  const trouvees = cle.numero ? parCle.numeros.get(cle.numero) : parCle.ttcDates.get(ttcDateDeVoisine({ montant_ttc: cle.ttc, date_facture: cle.date }));
+  return (trouvees ?? []).filter((a) => a.id !== f.id);
 }
 const voisinesDe = (f, index) => {
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
@@ -121,6 +150,9 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       if (siren || tvaUeDe(f.extraction)) memes = voisines;
       const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f) };
+      // Contrôles 0 : fournisseur de 500 factures ou plus, liste complète : « Doublon » ne compare que les factures de même numéro (ou même TTC et même date), tirées de l'index.
+      // « IBAN » et « Doublon probable » gardent la limite (null : gris, sans effet sur le vert). Liste incomplète : `memes` reste null pour tous (vraie limite).
+      if (raison === 'trop' && (siren || tvaUeDe(f.extraction))) options.memesDoublon = memesDoublonDe(f, index, groupeDe(f, index));
       // « Même contenu » : seulement quand l'écran a lu les lignes à comparer (`lignesContenu` : Map(identifiant → lignes), ou null si leur lecture a échoué : le contrôle est alors gris).
       if (lignesContenu !== undefined) options.contenu = { lignes: lignesContenu?.get(f.id) ?? [], lignesVoisines: lignesContenu, voisines, raison };
       if (nombreLignes === null) {

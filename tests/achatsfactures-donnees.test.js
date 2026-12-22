@@ -371,10 +371,44 @@ async function lecturesDeLaPage(client, factureId) {
     if (testsTous?.has) voisinesLues = voisinesLues.map((a) => (testsTous.has(a.id) ? { ...a, test: true } : a));
   }
   await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
+  // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : la lecture ciblée du « Doublon » (examiner.js).
+  if (me.status === 'fulfilled' && me.value === null) await dn.listerMemeCleDoublon(f).catch(() => null);
   await Promise.all([historique, etape, prix]);
 }
 const compte = (cles) => { const m = new Map(); for (const k of cles) m.set(k, (m.get(k) ?? 0) + 1); return m; };
 const tableDe = (cle) => JSON.parse(cle)[0];
+
+describe('Contrôles 0 : le plan de la page lit aussi le « Doublon » ciblé d’un fournisseur de 500 factures ou plus', () => {
+  const gros = () => {
+    const t = tablesPlan();
+    const histo = Array.from({ length: 600 }, (_, i) => ({ id: `g${i}`, statut: 'acceptee', fournisseur: 'Fournisseur Essai', fournisseur_siren: SIREN_ESSAI, numero: `H-${i}`, numero_normalise: `H-${i}`, montant_ht: 100, montant_ttc: 1000 + i }));
+    // Données possibles en base (index unique SIREN + n° normalisé) : la jumelle « FA 100 » a la clé d'identité VIDE (numéro corrigé, 074) ; aucune autre facture ne porte « FA-100 ».
+    const jumelle = { id: 'jumelle', statut: 'a_valider', fournisseur: 'Fournisseur Essai', fournisseur_siren: SIREN_ESSAI, numero: 'FA 100', numero_normalise: null, montant_ht: 100, montant_ttc: 120 };
+    t.factures = [...t.factures.map((f) => (f.id === 'fa' ? { ...f, numero: 'FA-100', numero_normalise: 'FA-100' } : f)), ...histo, jumelle];
+    return t;
+  };
+  test('CG-5 mêmes lectures pour la page et pour le plan, dont les DEUX lectures ciblées (SIREN + n° normalisé ; SIREN + clé vide)', async () => {
+    const page = clientPlan(gros());
+    await lecturesDeLaPage(page.client, 'fa');
+    const plan = clientPlan(gros());
+    const noms = new Set();
+    const j = await jouerPlan(plan.client, 'fa', { etape: (fid, res) => { const d = etapeSuivante(fid, res); d.forEach((x) => noms.add(x.nom)); return d; } });
+    const duPlan = j.lectures.map((l) => cleDeLecture(l.table, l.options));
+    expect([...compte(duPlan)].sort()).toEqual([...compte(page.appels)].sort());
+    expect(j.omises).toBe(0);
+    expect(page.appels.filter((k) => k.includes('numero_normalise') && k.includes('FA-100')).length).toBe(1);
+    expect(page.appels.filter((k) => k.includes('"numero_normalise","is.null"')).length).toBe(1);
+    expect(noms.has('voisines_doublon') && noms.has('voisines_doublon_vides')).toBe(true);
+    // la lecture « clé vide » rend bien la jumelle
+    const vides = j.lectures.find((l) => (l.options.filtres ?? []).some(([c, op]) => c === 'numero_normalise' && op === 'is'));
+    expect(vides.lignes.map((x) => x.id)).toContain('jumelle');
+  });
+  test('CG-7 moins de 500 factures : aucune lecture ciblée dans le plan', async () => {
+    const { client } = clientPlan(tablesPlan());
+    const j = await jouerPlan(client, 'fa');
+    expect(j.lectures.some((l) => (l.options.filtres ?? []).some(([c]) => c === 'numero_normalise'))).toBe(false);
+  });
+});
 
 describe('PERF1 · P5 T-PLAN (V3) : le plan de lectures de la page d’une facture dit vrai', () => {
   const vues = new Set();
