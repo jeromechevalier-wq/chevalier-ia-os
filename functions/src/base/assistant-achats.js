@@ -61,6 +61,7 @@ import { verifierContenu, TAILLE_MAX_OCTETS, TAILLE_MIN_OCTETS, DELAI_MS, MESSAG
 import { lireHistoriqueAssistant } from './historique-facture.js';
 import { etatContact, explicationContact } from '../../partage/achats-contact-lu.js';
 import { PHRASE_HISTORIQUE_FACTURE_ABSENT, PHRASE_HISTORIQUE_FACTURE_PANNE, PHRASE_AUCUNE_LECTURE, ligneHistorique, ligneTotal, dateHistorique } from '../../partage/achats-historique-facture.js';
+import { MESSAGES_RESERVE } from './reserve-factures.js';
 
 export const MESSAGE_ACCES_REFUSE = 'Accès à la base refusé.';
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
@@ -2500,12 +2501,15 @@ export function creerAssistantAchats({
     ...(factureId === undefined ? {} : { facture_id: factureId }), ...(fournisseurId === undefined ? {} : { fournisseur_id: fournisseurId }),
     ...(toutLEspace === undefined ? {} : { tout_l_espace: toutLEspace }), ...(suite === undefined ? {} : { suite }),
   });
+  /** Réserve des factures refusée ou en panne : dit en clair dans la phrase de l'outil (les factures ne sont pas en cause). */
+  const phraseReserve = (codes) => Object.keys(MESSAGES_RESERVE).filter((k) => codes.includes(k)).map((k) => ` ${MESSAGES_RESERVE[k]}`).join('');
   const phraseRefaire = (r, essai) => {
     const t = r.totaux ?? {};
     if (r.message) return r.message;
     const base = `${t.factures_vues ?? 0} facture(s) vue(s) : ${t.gagnes ?? 0} cadre(s) gagné(s), ${t.identiques ?? 0} identique(s), ${(t.deplaces_meme_rangee ?? 0) + (t.deplaces_autre_rangee ?? 0)} déplacé(s), ${t.perdus ?? 0} perdu(s), ${t.champs_gagnes ? `${t.champs_gagnes} cadre(s) de date ou de total gagné(s), ` : ''}${t.sans_pdf_lisible ?? 0} sans PDF lisible.`;
     const suite = r.suite ? ` Encore ${r.reste} facture(s) : rappelle l'outil avec suite.` : '';
-    return essai ? `Essai : ${base} Rien n'a été écrit.${suite}` : `Fait : ${base} ${t.notes ?? 0} cadre(s) posé(s), ${t.archives ?? 0} archivé(s).${suite}`;
+    const reserve = phraseReserve((r.lignes ?? []).map((l) => l.raison));
+    return essai ? `Essai : ${base}${reserve} Rien n'a été écrit.${suite}` : `Fait : ${base}${reserve} ${t.notes ?? 0} cadre(s) posé(s), ${t.archives ?? 0} archivé(s).${suite}`;
   };
   async function essayerRefaireCadres({ email, voie, profil, factureId, fournisseurId, toutLEspace, suite }) {
     const r = await appelerRefaire('lire', { email, voie, profil }, { action: ACTION_REFAIRE_CADRES, niveau: 'essai', ...porteeRefaire({ factureId, fournisseurId, toutLEspace, suite }) });
@@ -2540,7 +2544,7 @@ export function creerAssistantAchats({
   const phraseCode = (r) => {
     const t = r.totaux ?? {};
     const m = Object.entries(t.resultats ?? {}).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`).join(', ') || 'aucune';
-    return `${r.essai ? `Essai sur ${r.a_relire ?? 0} facture(s)` : 'Fait'} : ${t.factures ?? 0} facture(s) relue(s) par le code (${m}).${r.essai ? ' Rien n\'a été écrit.' : ''}${r.suite ? ' Il en reste : rappelle avec suite.' : ''}`;
+    return `${r.essai ? `Essai sur ${r.a_relire ?? 0} facture(s)` : 'Fait'} : ${t.factures ?? 0} facture(s) relue(s) par le code (${m}).${phraseReserve(Object.keys(t.refus ?? {}))}${r.essai ? ' Rien n\'a été écrit.' : ''}${r.suite ? ' Il en reste : rappelle avec suite.' : ''}`;
   };
   async function essayerRelireParCode({ email, voie, profil, factureIds, fournisseurId, toutLEspace, suite, detail }) {
     // B6c : `detail: true` avec UNE facture : la réponse porte en plus `fiche_prevue` (la fiche d'enquête que la relecture écrirait ; rien n'est écrit).
