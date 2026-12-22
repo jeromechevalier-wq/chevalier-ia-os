@@ -1731,6 +1731,72 @@ try {
     assert.ok([200, 409].includes(c.statut) && (c.statut === 200 || /^[a-z_]+$/.test(c.json.code)), JSON.stringify(c.json));
     await propre();
   });
+  // ———————————————— 156 et 137 (machine à calculer les hausses, PR 2a) : proposer, ouvrir, régler par la vraie porte ; les vues des carnets ; le passage du jour par la voie « routine ».
+  await verifier('NP-P1 écran : proposer (100 €, puis 104 €) → 100 € et la date ; ouvrir → décision, réglage et carnet, le même coût ; ouvrir encore : deja_ouverte, rien d’écrit ; régler la date ; vues des carnets lisibles, les trois autres 403 ; n8n 403', async () => {
+    const siren = admin(`select siren from public.fournisseurs where id = '${i6.four}'`);
+    const ag = admin(`select id from public.etablissements_fournisseur where fournisseur_id = '${i6.four}' and archive_le is null order by id limit 1`);
+    const chantier = admin("select id from public.chantiers where espace_id = 'esp-a' and statut = 'en_cours' order by id limit 1");
+    const jour = (n) => admin(`select ((now() at time zone 'Europe/Paris')::date - ${n})::text`);
+    const acheter = async (numero, date, quantite, prix) => {
+      const f = await appel('POST', '/rest/v1/factures?select=id', { ...N, Prefer: 'return=representation' }, { fournisseur: 'Fournisseur MARQI', numero, date_facture: date, montant_ht: quantite * prix, montant_tva: 0,
+        montant_ttc: quantite * prix, extraction: { numero, fournisseur: { siren } } });
+      assert.equal(f.statut, 201, JSON.stringify(f.json));
+      const l = await appel('POST', '/rest/v1/rpc/remplacer_lignes_facture', N, { p_facture_id: f.json[0].id, p_qui: 'n8n', p_lignes: [
+        { reference_fournisseur: 'REF-NP-1', designation: 'Ciment essai NP', quantite, unite: 'sac', prix_unitaire_ht: prix, montant_ht: quantite * prix, taux_tva: 20 }] });
+      assert.equal(l.statut, 200, JSON.stringify(l.json));
+      const a = await achats.executer({ voie: 'navigateur', email: 'lea@exemple.fr' }, { action: 'accepter_facture', facture_id: f.json[0].id, etablissement_id: ag, chantier_id: chantier });
+      assert.equal(a.ok, true);
+      return f.json[0].id;
+    };
+    await acheter('NP-1', jour(40), 1, 100);
+    await acheter('NP-2', jour(30), 2, 104);
+    const f3 = await acheter('NP-3', jour(20), 5, 104);
+    const art = admin("select id from public.articles_fournisseur where espace_id = 'esp-a' and reference = 'REF-NP-1'");
+    const s = await appel('POST', '/action/suggerer_negociation', NAV('lea'), { article_fournisseur_id: art, facture_id: f3 });
+    assert.deepEqual([s.statut, s.json.cas, s.json.prix_reference, s.json.date_reference, s.json.total_euros, s.json.nb_achats, s.json.facture_id], [200, 'proposition', 100, jour(30), 28, 2, f3], JSON.stringify(s.json));
+    assert.equal(admin(`select count(*) from public.decisions_hausses where article_fournisseur_id = '${art}'`), '0', 'proposer n’écrit rien');
+    const corps = { article_fournisseur_id: art, date_prix_dernier: jour(20), prix_dernier: 104, facture_id: f3 };
+    const change = await appel('POST', '/action/ouvrir_negociation', NAV('lea'), { ...corps, prix_dernier: 103 });
+    assert.deepEqual([change.statut, change.json.code], [409, 'prix_change'], JSON.stringify(change.json));
+    const tard = await appel('POST', '/action/ouvrir_negociation', NAV('lea'), { ...corps, facture_id: null, date_reference: jour(1) });
+    assert.deepEqual([tard.statut, tard.json.code], [409, 'aucun_achat_depuis'], JSON.stringify(tard.json));
+    assert.match(tard.json.message, /^Aucun achat de cet article depuis le \d\d\/\d\d\/\d\d\.$/);
+    assert.equal(admin(`select count(*) from public.decisions_hausses where article_fournisseur_id = '${art}'`), '0', 'un refus n’ouvre rien');
+    const o = await appel('POST', '/action/ouvrir_negociation', NAV('lea'), corps);
+    assert.deepEqual([o.statut, o.json.deja_ouverte, o.json.total_euros, o.json.prix_reference, o.json.facture_reliee_par], [200, false, 28, 100, 'personne'], JSON.stringify(o.json));
+    const encore = await appel('POST', '/action/ouvrir_negociation', NAV('lea'), { ...corps, prix_reference: 98 });
+    assert.deepEqual([encore.statut, encore.json], [200, { ...o.json, deja_ouverte: true }], JSON.stringify(encore.json));
+    assert.equal(admin(`select count(*) from public.negociations_references where decision_id = '${o.json.decision_id}'`), '1');
+    const regle = await appel('POST', '/action/regler_reference_negociation', NAV('lea'), { decision_id: o.json.decision_id, facture_id: f3, prix_reference: 98, origine_prix: 'prix_convenu' });
+    assert.deepEqual([regle.statut, regle.json.prix_reference, regle.json.origine_reference, regle.json.total_euros], [200, 98, 'prix_convenu', 42], JSON.stringify(regle.json));
+    assert.equal(admin(`select string_agg(distinct decide_par || '/' || par_ou, ',') from public.negociations_references where decision_id = '${o.json.decision_id}'`), 'lea@exemple.fr/ecran');
+    for (const nom of ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes']) {
+      const r = await appel('GET', `/rest/v1/${nom}?select=*`, NAV('lea'));
+      assert.equal(r.statut, 200, `${nom} : ${JSON.stringify(r.json).slice(0, 200)}`);
+      assert.ok(r.json.length > 0, `${nom} : des lignes`);
+      assert.equal((await appel('GET', `/rest/v1/${nom}?select=*`, N)).statut, 403, `${nom} : n8n`);
+    }
+    for (const nom of ['v_carnets_hausses_ecarts', 'carnets_hausses', 'negociations_references']) assert.equal((await appel('GET', `/rest/v1/${nom}?select=*`, NAV('lea'))).statut, 403, nom);
+    for (const action of ['suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation']) {
+      const c = action === 'regler_reference_negociation' ? { decision_id: o.json.decision_id, facture_id: f3 } : (action === 'ouvrir_negociation' ? corps : { article_fournisseur_id: art });
+      assert.equal((await appel('POST', `/action/${action}`, N, c)).statut, 403, action);
+      assert.equal((await appel('POST', `/rest/v1/rpc/${action}`, N, {})).statut, 403, action);
+    }
+    await propre();
+  });
+  await verifier('NP-P2 le passage du jour (carnets-passage.js) sur la vraie base, rôle porte, voie robot:routine : un carnet abîmé est refait, la vue de contrôle est vide ; module éteint : rien', async () => {
+    const cp = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/carnets-passage.js')));
+    const lignes = [];
+    const service = cp.creerServiceCarnetsPassage({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => ['achatsfactures'], journal: (e) => lignes.push(JSON.parse(cp.ligneDeJournalCarnets(e))) });
+    assert.equal((await service.passage()).motif, 'ok');
+    admin(`select set_config('app.espace_id', 'esp-a', false), set_config('app.utilisateur', 'lea@exemple.fr', false), set_config('app.par_ou', 'ecran', false), set_config('app.carnets_rangement', '1', false);
+      update public.carnets_hausses set total_euros = 999 where id = (select c.id from public.carnets_hausses c join public.articles_fournisseur a on a.id = c.article_fournisseur_id where a.reference = 'REF-NP-1' and c.sorte = 'annuel' and c.archive_le is null order by c.date_depart limit 1)`);
+    const r = await service.passage();
+    assert.deepEqual([r.motif, r.refaits, r.restants, r.total], ['ok', 1, 0, 0], JSON.stringify(r));
+    assert.deepEqual(lignes.map((l) => l.severity), ['INFO', 'INFO']);
+    assert.equal((await cp.creerServiceCarnetsPassage({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => [] }).passage()).motif, 'module_absent');
+    await propre();
+  });
   await verifier('JN-P (063) journal des négociations : les trois gestes de l’écran ont écrit leurs lignes (contact, deux notes, deux résultats ; par où : ecran) ; la vue est lisible par l’écran, la table jamais en direct ; un autre espace ne voit rien', async () => {
     assert.equal(admin(`select string_agg(type || ':' || n, ',' order by type) from (select type, count(*) as n from public.journal_negociation where decision_id = '${an.negociation}' group by type) t`), 'contact:1,resultat:2,suivi:2');
     assert.equal(admin(`select count(*) from public.journal_negociation where decision_id = '${an.negociation}' and par_ou = 'ecran' and auteur = 'lea@exemple.fr' and not reprise`), '5');

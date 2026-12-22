@@ -1,12 +1,12 @@
 // Machine à calculer les hausses, PR 1 (21/12/2026) : les carnets du coût des hausses (migration 137). La base fait foi
 // (outils/base/tests/137_carnets_hausses.sql, outils/base/tester-carnets.mjs), mais ces tests SQL ne tournent pas sur GitHub ; ici, ce qui tient lieu de filet :
 // CH-33 le texte de la migration (aucun « security definer », aucun DELETE, preparer_espaces() à la fin, pas de reprise dans la migration, le registre, les rejeux) ;
-// CH-34 la porte (les trois tables et les cinq vues refusées au navigateur, à l'assistant et à n8n, 403 lecture_refusee, sans aucun SQL) ;
+// CH-34 la porte (n8n et l'assistant : les trois tables et les cinq vues refusées, sans aucun SQL ; l'écran : cinq lectures ouvertes depuis la PR 2a, trois toujours refusées) ;
 // CH-51 un déclencheur pour chaque couple (table, événement) du cahier des charges, aucun sur factures_scans, et le retour arrière les retire tous.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { creerGestionnaireBasePorte, validerConfiguration, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
+import { readFileSync, readdirSync } from 'node:fs';
+import { creerGestionnaireBasePorte, validerConfiguration, LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, RPC_NAVIGATEUR } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 
 const lire = (chemin) => readFileSync(new URL(`../${chemin}`, import.meta.url), 'utf8');
@@ -16,6 +16,9 @@ const REPRISE = lire('outils/base/scripts/137-reprise.sql');
 const TABLES = ['carnets_hausses', 'carnets_hausses_lignes', 'negociations_references'];
 const VUES = ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_carnets_hausses_ecarts'];
 const NOUVELLES = [...TABLES, ...VUES];
+// PR 2a (22/12/2026) : ouvertes à l'écran ; les trois autres (la table des carnets, les réglages, la vue de contrôle) ne se lisent par aucune voie de la porte.
+const OUVERTES_A_L_ECRAN = ['v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes'];
+const FERMEES_A_L_ECRAN = ['carnets_hausses', 'negociations_references', 'v_carnets_hausses_ecarts'];
 const sansCommentaires = (sql) => sql.split('\n').map((l) => l.replace(/--.*$/, '')).join('\n');
 const CODE = sansCommentaires(MIGRATION);
 
@@ -68,10 +71,11 @@ async function appeler(p, url, entetes) {
 const NAV = { Authorization: 'Bearer bon', Origin: ORIGINE };
 const N8N = { 'X-Porte-Cle': CLE_N8N };
 
-describe('CH-34 la porte ne lit pas les carnets', () => {
-  test('CH-34 listes : ni l\'écran ni l\'assistant ne nomment les tables et vues neuves ; n8n les a dans sa liste de refus', () => {
+describe('CH-34 la porte et les carnets', () => {
+  test('CH-34 listes : l\'écran en a cinq (PR 2a), jamais les trois autres ; l\'assistant aucune ; n8n les a toutes dans sa liste de refus', () => {
+    assert.deepEqual([...OUVERTES_A_L_ECRAN, ...FERMEES_A_L_ECRAN].sort(), [...NOUVELLES].sort(), 'chacune est rangée d\'un côté ou de l\'autre');
     for (const nom of NOUVELLES) {
-      assert.ok(!LECTURES_NAVIGATEUR.includes(nom), `navigateur : ${nom}`);
+      assert.equal(LECTURES_NAVIGATEUR.includes(nom), OUVERTES_A_L_ECRAN.includes(nom), `navigateur : ${nom}`);
       assert.ok(!LECTURES_ASSISTANT.includes(nom), `assistant : ${nom}`);
       assert.ok(LECTURES_INTERDITES_N8N.includes(nom), `n8n : ${nom}`);
     }
@@ -88,8 +92,9 @@ describe('CH-34 la porte ne lit pas les carnets', () => {
       assert.equal(p.base.journal.length, 0, `${nom} : la base n'est jamais ouverte`);
     }
   });
-  test('CH-34 navigateur : 403 lecture_refusee, sans aucun SQL', async () => {
-    for (const nom of NOUVELLES) {
+  test('CH-34 navigateur : les cinq ouvertes répondent 200 ; les trois autres 403 lecture_refusee, sans aucun SQL', async () => {
+    for (const nom of OUVERTES_A_L_ECRAN) assert.equal((await appeler(porte(), `/rest/v1/${nom}?select=id`, NAV)).statut, 200, nom);
+    for (const nom of FERMEES_A_L_ECRAN) {
       const p = porte();
       const r = await appeler(p, `/rest/v1/${nom}?select=id`, NAV);
       assert.equal(r.statut, 403, nom);
@@ -100,11 +105,15 @@ describe('CH-34 la porte ne lit pas les carnets', () => {
   test('CH-34 n8n lit toujours v_td_chantiers (le refus vise seulement les relations nommées)', async () => {
     assert.equal((await appeler(porte(), '/rest/v1/v_td_chantiers?select=chantier_id', N8N)).statut, 200);
   });
-  test('CH-34 aucune porte n\'appelle encore les fonctions des carnets (PR 1 : la base seule)', () => {
-    const porteBase = lire('functions/src/base/porte-base.js');
-    for (const f of ['regler_reference_negociation', 'carnets_passage_du_jour', 'refaire_carnets_article', 'carnets_reprendre', 'carnets_refaire_tout']) {
-      assert.ok(!porteBase.includes(f), f);
+  test('CH-34 les fonctions des carnets : jamais par /rpc (n8n ni écran) ; la reprise n\'est appelée par aucun fichier du serveur ; le passage du jour, par sa routine seule', () => {
+    for (const f of ['regler_reference_negociation', 'carnets_passage_du_jour', 'refaire_carnets_article', 'carnets_refaire_tout']) {
+      assert.ok(RPC_INTERDITES_N8N.includes(f), f);
+      assert.ok(!RPC_PERMISES_N8N.includes(f) && !RPC_NAVIGATEUR.includes(f), f);
     }
+    const fichiers = readdirSync(new URL('../functions/src/base/', import.meta.url)).filter((n) => n.endsWith('.js'));
+    const qui = (mot) => fichiers.filter((n) => lire(`functions/src/base/${n}`).split('\n').some((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*') && l.includes(mot)));
+    assert.deepEqual(qui('public.carnets_passage_du_jour('), ['carnets-passage.js']);
+    assert.deepEqual(qui('carnets_reprendre'), []);
   });
 });
 
