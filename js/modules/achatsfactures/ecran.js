@@ -9,6 +9,7 @@
 // la colonne est filtrée) ; chaque colonne se trie ; la ligne ouvre la facture. Le Kanban et la Liste ont les mêmes filtres.
 // A64 (30/11/2026, décision du titulaire) : les factures de TEST (vue v_factures_test, migration 036) : étiquette [TEST] orange, menu « Marquer comme test » / « Ce n'est plus un test »,
 // filtre « Tests », 2e ligne des têtes de colonnes ; « + Facture » en mode test marque la nouvelle facture. Sans la vue (036 pas installée, Supabase) : ni menu ni filtre.
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
 import { surFactureRemise } from './suite-factures.js';
 import { h, icone, remplir, dialogue, confirmer, toast, ouvrirMenu, lirePreference, ecrirePreference, iconeInfo, valeurManquante } from '../../os/ui.js';
 import { ouManque, badgeAvecBulle } from '../achatscommun/donnee-manquante.js';
@@ -263,7 +264,9 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   const boutonExport = h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'exporter-factures' }, onclick: () => exporter() }, icone('download', { taille: 16 }), 'Exporter');
   // « Valider à la suite » débranché le 30/11/2026 (un seul type d'affichage) : pour rebrancher, PILE_FACTURES_ACTIVE = true dans logique-appli.js.
   const boutonPile = !PILE_FACTURES_ACTIVE ? null : h('a', { class: 'bouton bouton-secondaire', href: lien('achatsfactures/pile'), dataset: { action: 'valider-a-la-suite' } }, icone('check-check', { taille: 16 }), 'Valider à la suite');
-  const boutonAjout = h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-facture' }, onclick: () => ajouterFacture() }, icone('plus', { taille: 16 }), 'Facture');
+  // F3 (22/12/2026) : un compte lecteur de l'espace n'a aucun bouton d'écriture (même convention que la fiche et l'étape « Chantiers ») : ni « + Facture », ni « Marquer comme test ».
+  const lecteur = compteLecteur();
+  const boutonAjout = lecteur ? null : h('button', { type: 'button', class: 'bouton bouton-principal', dataset: { action: 'ajouter-facture' }, onclick: () => ajouterFacture() }, icone('plus', { taille: 16 }), 'Facture');
   const barre = barreListe({
     recherche: { placeholder: 'Rechercher une facture', libelleAria: 'Rechercher une facture', valeur: criteres.recherche, surSaisie: (v) => { criteres = { ...criteres, recherche: v }; rendre(); } },
     elements: { filtres: filtres.element, colonnes: prefs?.bouton ?? null, vues: dev ? null : bascule, pastilles: dev ? null : zonePastilles }, tri: choixTri.element,
@@ -376,7 +379,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
    * Facture d'un fournisseur de test : « Ce n'est plus un test » grisé (jamais caché), avec la raison en infobulle et en ligne grise dessous.
    */
   function entreesTest(f) {
-    if (!testsLus) return [];
+    if (!testsLus || lecteur) return [];
     if (f.test && f.testParFournisseur) {
       return [{ libelle: 'Ce n’est plus un test', icone: 'tag', desactive: true, titreInfo: PHRASE_TEST_PAR_FOURNISSEUR, action: () => {} }, { texte: PHRASE_TEST_PAR_FOURNISSEUR }];
     }
@@ -557,7 +560,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   function rendre() {
     if (!vivant) return;
     if (dev) vues.surEtat?.(etatCourant());
-    boutonAjout.disabled = etatAcces !== 'connecte';
+    if (boutonAjout) boutonAjout.disabled = etatAcces !== 'connecte';
     if (!dev) remplir(bascule, basculeVues({ vues: VUES, courante: vue, surChangement: changerVue }));
     if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); } // filtre de l'adresse éteint (pastille, « Tout effacer », fenêtre « Filtres »)
     const pret = etatAcces === 'connecte' && lecture === 'ok';

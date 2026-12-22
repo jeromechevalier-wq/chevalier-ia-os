@@ -453,7 +453,7 @@ test('8 facture acceptée : un prix se corrige après confirmation ; fournisseur
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Cette facture est acceptée : les hausses et le suivi du chantier seront recalculés.');
+  await expect(fenetre).toContainText('L’agence de cette facture est choisie : les hausses et le suivi du chantier seront recalculés.');
   expect(await gestes(page)).toEqual([]);
   await capturer(page, '08b-acceptee-confirmation', null, 270);
   await fenetre.getByRole('button', { name: 'Oui, corriger' }).click();
@@ -724,7 +724,7 @@ test('A-3 A-4 case cochée puis décochée + Entrée : l’étiquette part de TO
   await sansMotsCaches(bloc(page, 'lignes'));
 });
 
-test('A-4 facture acceptée : la case seule part sans « Corriger une facture acceptée » ni « Rouvrir » ; fournisseur réglé « Autre chose » : cocher marche aussi', async ({ page }) => {
+test('A-4 facture acceptée : la case seule part sans « Corriger une facture dont l’agence est choisie » ni « Rouvrir » ; fournisseur réglé « Autre chose » : cocher marche aussi', async ({ page }) => {
   await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' }, lignes: LIGNES_ARTICLES(),
     natures: NATURES({ nature: 'frais', origine: 'regle', raison: 'le fournisseur est réglé sur « Autre chose »' }) });
   await crayonLigne(page, 6).click();
@@ -745,7 +745,7 @@ test('A-5 case ET prix unitaire changés : l’étiquette part d’abord, puis l
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Cette facture est acceptée');
+  await expect(fenetre).toContainText('L’agence de cette facture est choisie');
   expect(await choixNature(page)).toHaveLength(1); // l'étiquette est déjà partie
   expect(await gestes(page)).toEqual([]);
   await fenetre.getByRole('button', { name: 'Oui, corriger' }).click();
@@ -761,7 +761,7 @@ test('A-5 renoncer : case cochée et prix changé, puis « Annuler » dans la qu
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Cette facture est acceptée');
+  await expect(fenetre).toContainText('L’agence de cette facture est choisie');
   await fenetre.getByRole('button', { name: 'Annuler' }).click();
   await expect(fenetre).toHaveCount(0);
   await expect(saisie(page, 'ligne_prix_unitaire_ht')).toHaveValue('90');

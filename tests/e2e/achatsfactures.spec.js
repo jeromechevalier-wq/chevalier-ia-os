@@ -642,7 +642,7 @@ test('A39-7 chaque colonne se trie par son en-tête ; cliquer l\'entonnoir ne tr
   await page.locator('[data-tri="statut"]').click();
   await expect(page.locator('tr[data-facture]').first().locator('td').nth(5)).toContainText('À valider');
   await page.locator('[data-tri="statut"]').click();
-  await expect(page.locator('tr[data-facture]').first().locator('td').nth(5)).toContainText('Refusée');
+  await expect(page.locator('tr[data-facture]').first().locator('td').nth(5)).toContainText('Rejetée');
   await entonnoir(page, 'numero').click();
   await page.keyboard.press('Escape');
   await expect(page.locator('th[data-colonne="statut"]')).toHaveAttribute('aria-sort', 'descending');
@@ -654,7 +654,7 @@ test('A39-8 le Kanban et la Liste ont les mêmes filtres ; la ligne ouvre la fac
   await ouvrir(page);
   await enListe(page);
   await entonnoir(page, 'statut').click();
-  await fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Refusée' }).check();
+  await fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Rejetée' }).check();
   await appliquer(page);
   await expect(page.locator('tr[data-facture]')).toHaveCount(2); // h11, h12 (h2 est archivée)
   await page.getByRole('button', { name: 'Kanban' }).click();
@@ -664,9 +664,9 @@ test('A39-8 le Kanban et la Liste ont les mêmes filtres ; la ligne ouvre la fac
   // Les colonnes non cochées disent qu'elles sont cachées par le filtre (et non « Aucune facture … »).
   for (const st of ['a_valider', 'acceptee']) await expect(colonne(page, st).locator('.colonne-vide')).toHaveText('Cachées par le filtre Statut.');
   await expect(colonne(page, 'refusee').locator('[data-role="cachee-par-statut"]')).toHaveCount(0);
-  await expect(page.locator('.pastille-filtre')).toContainText('Statut : Refusée');
+  await expect(page.locator('.pastille-filtre')).toContainText('Statut : Rejetée');
   await page.locator('[data-action="filtres"]').click();
-  await expect(fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Refusée' })).toBeChecked();
+  await expect(fenetre(page).locator('[data-groupe="statut"]').getByRole('checkbox', { name: 'Rejetée' })).toBeChecked();
   await fenetre(page).getByLabel('N° : contient').fill('piege-2');
   await appliquer(page);
   await expect(colonne(page, 'refusee').locator('article')).toHaveCount(1);

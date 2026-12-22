@@ -27,7 +27,7 @@ describe('assistant : le 7e contrôle « même contenu »', () => {
     const e = base([A(), B()], [...LIGNES(FA), ...LIGNES(FB, 'K417 ')]);
     const r = await lire(e, FB);
     assert.equal(doublon(r).etat, 'anomalie'); assert.equal(doublon(r).autreFactureId, FA);
-    assert.match(doublon(r).phrase, /FX-501 du 11\/02\/2026 : 4 lignes sur 4 identiques, même total, déjà acceptée/);
+    assert.match(doublon(r).phrase, /FX-501 du 11\/02\/2026 : 4 lignes sur 4 identiques, même total, agence déjà choisie/);
     const retour = await lire(e, FA);
     assert.equal(doublon(retour).etat, 'anomalie'); assert.equal(doublon(retour).autreFactureId, FB);
   });

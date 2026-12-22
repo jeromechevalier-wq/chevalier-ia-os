@@ -292,7 +292,7 @@ export const STATUTS = Object.freeze([
   { id: 'acceptee', titre: 'Acceptées', couleur: 'var(--succes)' },
   { id: 'refusee', titre: 'Refusées', couleur: 'var(--retard)' },
 ]);
-export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Acceptée', refusee: 'Refusée' });
+export const LIBELLE_STATUT = Object.freeze({ a_valider: 'À valider', acceptee: 'Acceptée', refusee: 'Rejetée' }); // F4 (22/12/2026) : « Rejetée », le mot de la liste ; « À valider » et « Acceptée » : anciens états, chantier du recalcul des états (ligne 6 bis)
 /** Le mot affiché pour une facture rejetée (liste des factures, 20/12/2026) ; le statut en base reste `refusee`. */
 export const MOT_REJETEE = 'Rejetée';
 

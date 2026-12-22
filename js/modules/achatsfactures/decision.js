@@ -17,10 +17,10 @@ export function construireCorps(factureId, decision, motif, alertes, choix) {
     if (!motifValide(m)) throw new Error(`Explique pourquoi tu refuses la facture (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères).`);
     return { facture_id: factureId, decision, motif: m };
   }
-  if (!choix?.etablissement_id) throw new Error('Choisis l’agence du fournisseur pour accepter la facture.');
+  if (!choix?.etablissement_id) throw new Error('Choisis l’agence du fournisseur pour l’enregistrer.');
   const cible = { chantier_id: choix.chantier_id ?? null, etablissement_id: choix.etablissement_id };
   if (alertes && alertes.length > 0) {
-    if (!motifValide(m)) throw new Error(`Explique pourquoi tu acceptes malgré l’alerte (au moins ${MOTIF_MIN} caractères).`);
+    if (!motifValide(m)) throw new Error(`La note du journal sur les points d’attention manque (au moins ${MOTIF_MIN} caractères).`);
     return { facture_id: factureId, decision, ...cible, alertes: alertes.slice(0, ALERTES_MAX), motif: m };
   }
   return { facture_id: factureId, decision, ...cible };
@@ -44,12 +44,22 @@ export function alerteNomFournisseur(nomFacture, nomEnregistre) {
 
 // ------------------------------------------------------------------ relier plus tard une facture acceptée à un chantier
 export const AUCUN_CHANTIER = '__aucun_chantier__';
-export const AIDE_SANS_CHANTIER = 'Tu peux accepter sans chantier et relier la facture plus tard, depuis cet écran.';
+export const AIDE_SANS_CHANTIER = 'Tu peux enregistrer l’agence sans chantier et relier la facture plus tard, depuis cet écran.';
 // 05/12/2026 : cadres de la décision (dessin validé le 05/12/2026) : textes des bulles « – ⓘ » (donnée manquante) et phrase d'aide du bouton « Accepter » éteint.
 export const BULLE_AUCUN_CHANTIER = 'Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.';
-export const BULLE_AGENCE_MANQUANTE = 'Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour accepter.';
+export const BULLE_AGENCE_MANQUANTE = 'Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste.';
 export const MENTION_REPRISE = 'Repris de la décision précédente : vérifie que c’est bon';
-export const AIDE_ACCEPTER_GRISE = '« Accepter » est grisé tant que l’agence n’est pas choisie.';
+export const AIDE_ACCEPTER_GRISE = '« Enregistrer l’agence » est grisé tant que l’agence n’est pas choisie.';
+// Finitions de la liste des factures (22/12/2026) : la notion de « facture acceptée » n'existe plus (décision du 12/12/2026, redite le 21/12). Le geste qui reste est de
+// choisir l'AGENCE du fournisseur (toujours assignée, décision du 16/12) : même porte qu'avant (accepter_facture, statut « acceptee » en base, inchangé côté serveur).
+export const LIBELLE_ENREGISTRER_AGENCE = 'Enregistrer l’agence';
+export const MESSAGE_AGENCE_ENREGISTREE = 'Agence enregistrée';
+/** Les points d'attention avertissent sans bloquer et sans motif à écrire (décision du 13/12/2026). La base exige encore une note dès qu'une alerte part avec la décision :
+ *  l'écran écrit ce constat, vrai, dans le journal (jamais une raison inventée à la place de la personne). */
+export const noteJournalPointsVus = (n) => `Agence enregistrée avec ${n} point${n > 1 ? 's' : ''} d’attention affiché${n > 1 ? 's' : ''} à l’écran.`;
+export const phrasePointsAttention = (n) => `${n} point${n > 1 ? 's' : ''} d’attention`;
+export const suitePointsAttention = (n) => (n > 1 ? ' : vérifie-les avant d’enregistrer l’agence. Ils n’empêchent rien.' : ' : vérifie-le avant d’enregistrer l’agence. Il n’empêche rien.');
+export const TITRE_NOTE_POINTS = 'Points d’attention notés : ';
 export const MESSAGE_RELIEE = 'Facture reliée au chantier';
 
 /** Ce que l'écran propose pour une facture décidée : 'aucune' ou 'bouton' (« Relier à un chantier »). Seule une facture ACCEPTÉE et SANS chantier se relie.
@@ -75,7 +85,7 @@ export const CODES_LIAISON_PERIMEE = new Set(['facture_deja_reliee', 'liaison_fa
 // ------------------------------------------------------------------ A32 (29/11/2026) : changer le chantier d'une facture déjà reliée, sans la rouvrir
 export const MESSAGE_CHANTIER_CHANGE = 'Chantier de la facture changé';
 /** Base Supabase (chemin n8n) : le geste n'y existe pas ; le bouton est grisé avec cette raison (le comportement de n8n ne change pas). */
-export const RAISON_CHANGEMENT_SUPABASE = 'Pas encore possible avec cette base : pour changer de chantier, rouvre la facture puis accepte-la avec le bon chantier.';
+export const RAISON_CHANGEMENT_SUPABASE = 'Pas encore possible avec cette base : pour changer de chantier, rouvre la facture puis enregistre de nouveau l’agence avec le bon chantier.';
 export const PHRASE_MEME_CHANTIER = 'C’est déjà le chantier de cette facture : choisis-en un autre.';
 /** Refus qui disent que la facture a changé depuis l'ouverture de l'écran (la fenêtre se ferme, le message s'affiche hors de la fenêtre, la facture est relue).
  *  A66 (034) : `chantier_a_change` = quelqu'un a déplacé la facture entre-temps ; relue, la page montre le vrai chantier (le nouvel « Ancien »). */
@@ -97,9 +107,9 @@ export function corpsChangementChantier(factureId, ancienId, nouveauId) {
 }
 
 // ------------------------------------------------------------------ rouvrir une facture décidée
-export const TEXTE_CONFIRMATION = 'La facture repasse « À valider ». L’ancienne décision reste dans le journal.';
+export const TEXTE_CONFIRMATION = 'L’agence et le chantier choisis sont retirés : tu pourras les choisir de nouveau. L’ancienne décision reste dans le journal.';
 export const MESSAGE_MOTIF = `Explique pourquoi tu rouvres la facture (de ${MOTIF_MIN} à ${MOTIF_MAX} caractères).`;
-export const MESSAGE_ROUVERTE = 'Facture rouverte : elle est de nouveau « À valider »';
+export const MESSAGE_ROUVERTE = 'Facture rouverte : l’agence est de nouveau à choisir';
 
 /** Ce que l'écran propose pour une facture : 'aucune' (à valider) ou 'bouton' (spec 10, PR 10d : plus d'état « archivée » ; sur une facture rejetée, le bouton est « Annuler le rejet »). */
 export function offreRouverture(f) {

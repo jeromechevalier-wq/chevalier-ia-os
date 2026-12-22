@@ -22,7 +22,7 @@ const controler = (f, memes, lignes) => controlerFacture(f, memes, lignes, IDENT
 // A1 à A4 : les huit contrôles actifs (PR A d'Achats : le contrôle « Adresse d'envoi » est retiré) sont les mêmes dans le calcul, la liste « Nos contrôles anti-arnaque » et les « i ».
 describe('Nos contrôles : le texte de la ligne IBAN dit la règle « connu à partir de 2 factures acceptées »', () => {
   test('la ligne IBAN et l’en-tête disent le nouveau texte (gris = aussi une simple information)', () => {
-    expect(EXPLICATIONS.iban.quoi).toBe('IBAN connu dès 2 factures acceptées du même fournisseur : pas d’alerte. Information, jamais bloquant. Un IBAN nouveau se reconnaît d’un clic (« Je reconnais ce nouvel IBAN ») : la ligne passe au vert pour toutes les factures de ce fournisseur au même IBAN, et « Ne plus reconnaître cet IBAN » défait ce choix.')
+    expect(EXPLICATIONS.iban.quoi).toBe('IBAN connu dès 2 factures du même fournisseur : pas d’alerte. Information, jamais bloquant. Un IBAN nouveau se reconnaît d’un clic (« Je reconnais ce nouvel IBAN ») : la ligne passe au vert pour toutes les factures de ce fournisseur au même IBAN, et « Ne plus reconnaître cet IBAN » défait ce choix.')
     expect(EXPLICATIONS.iban.orange).toBe('IBAN différent de celui que ce fournisseur utilisait.')
     expect(EN_TETE.join(' ')).toContain('simple information pour l’IBAN')
   })

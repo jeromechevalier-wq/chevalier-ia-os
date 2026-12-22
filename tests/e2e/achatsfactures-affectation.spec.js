@@ -1258,3 +1258,63 @@ test('C16b une base sans la migration 136 (vue absente) : l’étape d’avant, 
   await choisir(page, caseBon(page, '8812'), 'chantier B');
   await expect(caseBon(page, '8812')).toHaveText(/chantier B/);
 });
+
+// ------------------------------------------------------------------ Finitions de la liste des factures (22/12/2026) : F1 à F3
+// Captures de la recette (900 px, non commitées) : seulement si CAPTURES_FINITIONS donne un dossier.
+const photoFinitions = async (zone, nom) => { if (process.env.CAPTURES_FINITIONS) await zone.screenshot({ path: `${process.env.CAPTURES_FINITIONS}/${nom}.png` }); };
+const carteDecision = (page) => page.locator('[data-bloc="decision"]');
+
+test('F1 « Ta décision » d’une facture à traiter : « Enregistrer l’agence », plus aucun « Accepter », « malgré les alertes » ni case « Pourquoi acceptes-tu… »', async ({ page }) => {
+  await page.setViewportSize({ width: 1240, height: 900 });
+  await ouvrirFiche(page, 'af1', { agences: [AGENCE(String(listeComplete().find((f) => f.id === 'a1').extraction?.fournisseur?.siret ?? '').replace(/\D/g, ''))] });
+  const carte = carteDecision(page);
+  await expect(carte.locator('[data-action="accepter"]')).toBeVisible();
+  await photoFinitions(carte, 'F1-ta-decision');
+  await expect(carte.locator('[data-action="accepter"]')).toHaveText(/^\s*Enregistrer l’agence\s*$/);
+  await expect(carte).not.toContainText(/Accepter|accepter|acceptée|acceptes-tu/);
+  await expect(carte.locator('textarea')).toHaveCount(0);
+  await expect(page.locator('[data-role="examiner"]')).not.toContainText(/Accepter malgré|Pourquoi acceptes-tu|pour accepter quand même/);
+});
+
+test('F2 carte « Décision » d’une facture dont l’agence est choisie, sans chantier : plus de « Relier à un chantier » (on relie à l’étape « Chantiers », qui marche) ; « Rouvrir la facture » reste (seul geste pour changer d’agence)', async ({ page }) => {
+  const liste = factures().map((f) => (f.id === 'af5' ? { ...f, chantier_id: null } : f));
+  await ouvrirFiche(page, 'af5', { factures: liste });
+  const carte = carteDecision(page);
+  await expect(carte.locator('[data-role="decision-prise"]')).toBeVisible();
+  await expect(carte.locator('[data-action="relier"]')).toHaveCount(0);
+  await expect(carte).not.toContainText('Relier');
+  await expect(carte.locator('[data-action="rouvrir"]')).toBeVisible();
+  await expect(page.locator('[data-action="rejeter"]')).toHaveCount(1); // « Rejeter la facture », à droite de la ligne des étapes
+  await photoFinitions(carte, 'F2-carte-decision');
+  await ouvrirEtape(page);
+  await choisir(page, caseFacture(page), 'chantier B');
+  expect((await affectations(page)).at(-1)).toMatchObject({ facture_id: 'af5', niveau: 'facture', chantier_id: B });
+});
+
+/** Compte LECTEUR : la coque ne donne de rôle que chez un client ; ici le petit fichier du rôle est servi en version « lecteur » (rien d'autre ne change). */
+async function commeLecteur(page) {
+  await page.route('**/js/modules/achatscommun/compte-lecteur.js', (route) => route.fulfill({ contentType: 'application/javascript; charset=utf-8',
+    body: 'export function noterCompte() {}\nexport const compteLecteur = () => true;\n' }));
+}
+
+test('F3 compte lecteur : rien de cliquable pour écrire sur la fiche (à traiter, agence choisie, rejetée) ni sur la liste ; aucune écriture envoyée', async ({ page }) => {
+  await commeLecteur(page);
+  await ouvrirFiche(page, 'af1', { agences: [AGENCE(String(listeComplete().find((f) => f.id === 'a1').extraction?.fournisseur?.siret ?? '').replace(/\D/g, ''))] });
+  const carte = carteDecision(page);
+  await expect(carte.locator('[data-cadre="agence"]')).toBeVisible();
+  await expect(carte.locator('[data-action="accepter"], [data-action="rejeter"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="rejeter"], [data-action="annuler-rejet"]')).toHaveCount(0);
+  await expect(carte.getByRole('combobox', { name: 'Agence du fournisseur' })).toBeDisabled();
+  await photoFinitions(carte, 'F3-lecteur-a-traiter');
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af5'; });
+  await expect(carte.locator('[data-role="decision-prise"]')).toBeVisible();
+  await expect(page.locator('[data-action="rouvrir"], [data-action="relier"], [data-action="changer-chantier"], [data-action="rejeter"]')).toHaveCount(0);
+  await photoFinitions(carte, 'F3-lecteur-agence-choisie');
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/af4'; });
+  await expect(page.locator('[data-role="bandeau-rejet"]')).toBeVisible();
+  await expect(page.locator('[data-action="annuler-rejet"]')).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
+  await expect(page.locator('[data-action="menu-facture"]').first()).toBeVisible(); // la liste est lue (ici la page d'avant, celle du faux réseau de ce fichier)
+  await expect(page.locator('[data-action="ajouter-facture"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/')).map((a) => a.chemin))).toEqual([]);
+});

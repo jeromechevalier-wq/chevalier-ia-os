@@ -258,7 +258,7 @@ test('A23.1 avant le clic : l’avertissement orange, les deux IBAN masqués (ja
   await expect(iban).toHaveAttribute('data-etat', 'alerte');
   await expect(iban).toContainText('IBAN différent de celui que ce fournisseur utilisait'); // la phrase d'avant, inchangée
   await expect(iban.locator('[data-role="iban-facture"]')).toHaveText('Sur cette facture : FR14 •••• •••• •••• 2606');
-  await expect(iban.locator('[data-role="iban-habituel"]')).toHaveText('Habituel : FR76 •••• •••• •••• 0189, sur 6 factures acceptées');
+  await expect(iban.locator('[data-role="iban-habituel"]')).toHaveText('Habituel : FR76 •••• •••• •••• 0189, sur 6 factures');
   const bouton = iban.locator('[data-action="reconnaitre-iban"]');
   await expect(bouton).toHaveCount(1);
   await expect(bouton).toHaveText('Je reconnais ce nouvel IBAN');
@@ -350,7 +350,7 @@ test('A23.5 aucun bouton (ni lien) quand il n’y a rien à reconnaître : IBAN 
   }
   await aller(page, 'connu');
   await expect(ligneIban(page)).toHaveAttribute('data-etat', 'ok');
-  await expect(ligneIban(page)).toContainText('IBAN déjà utilisé sur 2 factures acceptées');
+  await expect(ligneIban(page)).toContainText('IBAN déjà utilisé sur 2 factures de ce fournisseur');
 });
 
 test('A23.6 erreur de la porte : message sobre sous le bouton, bouton de nouveau actif, l’avertissement reste orange (refus connu, puis panne inconnue)', async ({ page }) => {

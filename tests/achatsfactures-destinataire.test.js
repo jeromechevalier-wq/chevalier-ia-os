@@ -18,7 +18,7 @@ describe('1 : la fenêtre « Nos contrôles anti-arnaque » dit ce que fait le c
     expect(EXPLICATIONS.totaux.quoi).toBe('HT + TVA = TTC (tolérance 0,02 €).')
     expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 120.02 }).etat).toBe('ok')
     expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 120.03 }).etat).toBe('anomalie')
-    expect(EN_TETE[0]).toMatch(/sauf n° déjà accepté/)
+    expect(EN_TETE[0]).toMatch(/sauf n° déjà reçu avec son agence/)
     expect(JSON.stringify([EN_TETE, EXPLICATIONS])).not.toMatch(/Bientôt|garantie|Compte bancaire/)
   })
 })

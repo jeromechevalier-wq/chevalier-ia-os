@@ -57,7 +57,7 @@ describe('le contrôle, cas par cas', () => {
   test('D1 la paire du 13/12 : même total HT exact et 100 % de lignes identiques → ROUGE, avec le n° et la date de l’autre facture', () => {
     const c = controleDoublonContenu(B, [A], ctx([A], { a: LIGNES_A }), LIGNES_B);
     expect(c).toMatchObject({ id: 'doublon_contenu', titre: TITRE_DOUBLON_CONTENU, etat: 'anomalie', sansBlocage: true, autreFactureId: 'a' });
-    expect(c.phrase).toBe('Ressemble à la facture FX-20417 du 11/02/2026 : 4 lignes sur 4 identiques, même total, déjà acceptée');
+    expect(c.phrase).toBe('Ressemble à la facture FX-20417 du 11/02/2026 : 4 lignes sur 4 identiques, même total, agence déjà choisie');
   });
   test('D2 vue depuis l’autre côté (la plus ancienne regarde la plus récente) : même résultat', () => {
     const c = controleDoublonContenu(A, [B], ctx([B], { b: LIGNES_B }), LIGNES_A);
@@ -138,9 +138,9 @@ describe('le contrôle, cas par cas', () => {
   });
   test('D13 la même facture déposée deux fois (même n°) : le contrôle d’avant garde sa phrase, le nouveau ne la remplace pas', () => {
     const copie = { ...B, id: 'c', numero: 'FX-20417', numero_normalise: 'FX-20417' };
-    expect(controleDoublon(copie, [A]).phrase).toBe('N° FX-20417 déjà accepté');
+    expect(controleDoublon(copie, [A]).phrase).toBe('N° FX-20417 déjà reçu (agence choisie)');
     const tous = controlerFacture(copie, [A], LIGNES_B, IDENT, { contenu: ctx([A], { a: LIGNES_A }) });
-    expect(tous.find((c) => c.id === 'doublon').phrase).toBe('N° FX-20417 déjà accepté');
+    expect(tous.find((c) => c.id === 'doublon').phrase).toBe('N° FX-20417 déjà reçu (agence choisie)');
     expect(tous.find((c) => c.id === 'doublon_contenu').etat).toBe('anomalie');
   });
   test('D14 un avoir n’est jamais comparé à une facture (ni l’un ni l’autre sens)', () => {
@@ -174,10 +174,10 @@ describe('rouge ou orange : statut et écart de dates de l’autre facture', () 
     const juste = { ...A, date_facture: '2026-01-02' }; // 87 jours
     expect(controleDoublonContenu(B, [juste], ctx([juste], { a: LIGNES_A }), LIGNES_B).etat).toBe('anomalie');
   });
-  test('H2 l’autre facture est REFUSÉE : jamais de rouge, orange avec « déjà refusée »', () => {
+  test('H2 l’autre facture est REFUSÉE : jamais de rouge, orange avec « déjà rejetée »', () => {
     const refusee = { ...A, statut: 'refusee' };
     const c = controleDoublonContenu(B, [refusee], ctx([refusee], { a: LIGNES_A }), LIGNES_B);
-    expect(c.etat).toBe('alerte'); expect(c.phrase).toContain('déjà refusée');
+    expect(c.etat).toBe('alerte'); expect(c.phrase).toContain('déjà rejetée');
   });
   test('H3 une date manquante : orange (le rouge demande de savoir que c’est proche)', () => {
     const sansDate = { ...A, date_facture: null };

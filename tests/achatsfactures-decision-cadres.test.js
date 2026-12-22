@@ -19,11 +19,11 @@ const cadres = examiner.slice(examiner.indexOf('function majDecision'), examiner
 describe('cadres de la décision', () => {
   test('M1, M2, M3 : textes exacts du dessin validé', () => {
     expect(BULLE_AUCUN_CHANTIER).toBe('Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.')
-    expect(BULLE_AGENCE_MANQUANTE).toBe('Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour accepter.')
-    expect(AIDE_ACCEPTER_GRISE).toBe('« Accepter » est grisé tant que l’agence n’est pas choisie.')
+    expect(BULLE_AGENCE_MANQUANTE).toBe('Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste.')
+    expect(AIDE_ACCEPTER_GRISE).toBe('« Enregistrer l’agence » est grisé tant que l’agence n’est pas choisie.')
   })
   test('la phrase d’aide du chantier est inchangée ; l’ancien libellé « Aucun chantier pour l’instant » (constante morte) n’existe plus', () => {
-    expect(AIDE_SANS_CHANTIER).toBe('Tu peux accepter sans chantier et relier la facture plus tard, depuis cet écran.')
+    expect(AIDE_SANS_CHANTIER).toBe('Tu peux enregistrer l’agence sans chantier et relier la facture plus tard, depuis cet écran.')
     expect('LIBELLE_AUCUN_CHANTIER' in modeleDecision).toBe(false)
     expect(/LIBELLE_AUCUN_CHANTIER/.test(examiner + decision)).toBe(false)
   })
@@ -33,9 +33,14 @@ describe('cadres de la décision', () => {
     expect(examiner.includes('valeurManquante(raison, nom)')).toBe(true)
     expect(cadres.includes('BULLE_AUCUN_CHANTIER') && cadres.includes('BULLE_AGENCE_MANQUANTE') && cadres.includes('AIDE_ACCEPTER_GRISE')).toBe(true)
   })
-  test('1 dans « Ta décision » : les boutons, puis les raisons du grisé, l’agence à vérifier, l’erreur du serveur, les points d’attention, le motif', () => {
-    const i = ['actions-decision', 'aide-accepter', 'aide-chantier-ferme', 'agence-a-verifier', "erreur: 'decision'", 'alertes-decision', 'motif-acceptation'].map((m) => cadres.indexOf(m))
+  test('1 dans « Ta décision » : les boutons, puis les raisons du grisé, l’agence à vérifier, l’erreur du serveur, les points d’attention (F1, 22/12/2026 : plus de case de motif)', () => {
+    const i = ['actions-decision', 'aide-accepter', 'aide-chantier-ferme', 'agence-a-verifier', "erreur: 'decision'", 'alertes-decision'].map((m) => cadres.indexOf(m))
     expect(i.every((n) => n > 0) && i[0] < i[1] && i[1] < i[2] && i[2] < i[3]).toBe(true)
+    expect(cadres.includes('motif-acceptation') || cadres.includes('textarea')).toBe(false)
+  })
+  test('F1 aucun texte « Accepter », « malgré les alertes » ni « acceptes-tu » dans les cadres de la décision ni dans les textes de decision.js', () => {
+    expect(/Accepter|malgré les alertes|acceptes-tu|pour accepter/.test(cadres.replace(/dataset: \{ action: 'accepter' \}|accepter\(controles\)|peutAccepter|AIDE_ACCEPTER_GRISE|aide-accepter|accepteEnCours|\/\/.*$/gm, ''))).toBe(false)
+    for (const t of [BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER]) expect(/accept/i.test(t)).toBe(false)
   })
   test('le mot « avertissement » n’est écrit dans aucun texte des trois cadres ni dans les textes de la décision (le niveau interne « orange » des alertes n’est pas du texte visible)', () => {
     expect(/avertiss|averti/i.test(cadres)).toBe(false)

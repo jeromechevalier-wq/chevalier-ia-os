@@ -53,7 +53,7 @@ export function creerCorrections(page) {
   /** Facture acceptée : la personne confirme AVANT l'écriture. */
   async function confirme() {
     if (facture().statut !== 'acceptee') return true;
-    return confirmer('Corriger une facture acceptée', `${PHRASE_ACCEPTEE} Tu confirmes ?`, { libelleOk: 'Oui, corriger' });
+    return confirmer('Corriger une facture dont l’agence est choisie', `${PHRASE_ACCEPTEE} Tu confirmes ?`, { libelleOk: 'Oui, corriger' });
   }
 
   /** Après une écriture réussie : on garde ses avertissements, puis la fiche est relue. */

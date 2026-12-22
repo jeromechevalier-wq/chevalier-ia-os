@@ -498,7 +498,7 @@ describe('A39 vue table : types de groupes de la colonne', () => {
     const c = { ...CRITERES_VIDES, numero: ' FA ', montantDe: '100', montantA: '200,5', statuts: ['refusee'], decideeDu: '2026-11-01', decideeAu: '2026-11-30', controles: 'oui' }
     const p = pastillesFiltres(c, jour)
     expect(p.map((x) => x.libelle.replace(/\s/g, ' '))).toEqual([
-      'N° contient « FA »', 'Montant à partir de 100,00 €', 'Montant jusqu’à 200,50 €', 'Statut : Refusée', 'Décidée depuis le 01/11/2026', 'Décidée jusqu’au 30/11/2026', 'Contrôles : un point à vérifier',
+      'N° contient « FA »', 'Montant à partir de 100,00 €', 'Montant jusqu’à 200,50 €', 'Statut : Rejetée', 'Décidée depuis le 01/11/2026', 'Décidée jusqu’au 30/11/2026', 'Contrôles : un point à vérifier',
     ])
     expect(nombreFiltres(c)).toBe(7)
     expect(nombreFiltres(p.reduce((x, q) => retirerCritere(x, q), c))).toBe(0)

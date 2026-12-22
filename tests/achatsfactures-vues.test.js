@@ -194,9 +194,9 @@ test('P2.7 vueLisible (M9) et les textes de bulle M1 à M6 et M9, chaînes exact
   assert.equal(vueLisible({ ...bonne, criteres: null }), false);
   for (const x of [null, undefined, 3, 'x', {}, { id: 'a', criteres: { statuts: 'a_valider' } }]) assert.equal(vueLisible(x), false);
   assert.equal(BULLES_CASES.fournisseur, 'Fournisseur non reconnu sur cette facture : ouvre-la pour le choisir.');
-  assert.equal(BULLES_CASES.chantier, 'Pas encore de chantier : il se choisit au moment d’accepter la facture.');
+  assert.equal(BULLES_CASES.chantier, 'Pas encore de chantier : il se choisit à l’étape « Chantiers » de la facture.');
   assert.equal(BULLES_CASES.numero, 'Numéro non lu sur le document : ouvre la facture pour le vérifier.');
-  assert.equal(BULLES_CASES.decision, 'Pas encore décidée : la facture est à valider.');
+  assert.equal(BULLES_CASES.decision, 'Pas encore décidée : l’agence n’est pas encore choisie.');
   assert.equal(BULLES_CASES.controles, 'Les contrôles automatiques n’ont pas pu être lus : ouvre la facture pour les voir.');
   assert.equal(BULLE_LISTE_INCOMPLETE, 'Liste incomplète : les totaux et la recherche ne portent pas sur toutes les lignes.');
   assert.equal(BULLE_VUE_ILLISIBLE, 'Cette vue ne peut pas s’afficher pour le moment.');

@@ -192,7 +192,7 @@ test('A1-11 P2 après « Accepter » (par la porte), la facture suivante s\'affi
   await expect(page).toHaveURL(/achatsfactures\/pile$/);
   await expect(restantes(page)).toHaveText('2 restantes');
   await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
-  await expect(page.locator('.toast')).toContainText('Facture acceptée');
+  await expect(page.locator('.toast')).toContainText('Agence enregistrée');
   expect(await decisionsPorte(page)).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
   expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
   await capturer(page, info, 'P2-suivante-automatique');
@@ -309,7 +309,7 @@ test('P8 « Passer » est désactivé pendant qu\'une acceptation s\'écrit, pui
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
   await capturer(page, info, 'P8-passer-desactive');
   await page.evaluate(() => { window.__faux.retarder = false; window.__faux.liberer(); });
-  await expect(page.locator('.toast')).toContainText('Facture acceptée');
+  await expect(page.locator('.toast')).toContainText('Agence enregistrée');
   await attendreFacture(page, 'FA-2026-0300');
   await expect(restantes(page)).toHaveText('2 restantes');
   await expect(page.locator('[data-action="passer"]')).toBeEnabled();

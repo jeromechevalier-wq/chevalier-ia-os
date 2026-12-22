@@ -93,9 +93,9 @@ export function texteCriteres(c) {
 /** M1 à M5 (cases sans information du tableau de la page facture-dev). M2 et M4 seulement pour une facture « à valider » ; sinon BULLE_SANS_CHANTIER_DECIDEE / BULLES_FACTURE.nonLu. */
 export const BULLES_CASES = Object.freeze({
   fournisseur: 'Fournisseur non reconnu sur cette facture : ouvre-la pour le choisir.',
-  chantier: 'Pas encore de chantier : il se choisit au moment d’accepter la facture.',
+  chantier: 'Pas encore de chantier : il se choisit à l’étape « Chantiers » de la facture.',
   numero: 'Numéro non lu sur le document : ouvre la facture pour le vérifier.',
-  decision: 'Pas encore décidée : la facture est à valider.',
+  decision: 'Pas encore décidée : l’agence n’est pas encore choisie.',
   controles: 'Les contrôles automatiques n’ont pas pu être lus : ouvre la facture pour les voir.',
 });
 export const BULLE_SANS_CHANTIER_DECIDEE = 'Aucun chantier sur cette facture.';

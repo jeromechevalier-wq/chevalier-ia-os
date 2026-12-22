@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { expect } from './_expect-achatsfactures.js'
 import { alertesAffichees } from '../js/modules/achatsfactures/controles.js'
-import { alerteNomFournisseur, comparerNomFournisseur, construireCorps, motifValide, CODES_LIAISON_PERIMEE, AUCUN_CHANTIER, chantierDepuisChamp, corpsLiaison, offreLiaison, valeurChampChantier, corpsRouverture, MESSAGE_MOTIF, motifRouverture, offreRouverture,
+import { alerteNomFournisseur, comparerNomFournisseur, construireCorps, noteJournalPointsVus, motifValide, CODES_LIAISON_PERIMEE, AUCUN_CHANTIER, chantierDepuisChamp, corpsLiaison, offreLiaison, valeurChampChantier, corpsRouverture, MESSAGE_MOTIF, motifRouverture, offreRouverture,
   offreChangementChantier, corpsChangementChantier, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, MESSAGE_CHANTIER_CHANGE, CODES_CHANGEMENT_PERIME } from '../js/modules/achatsfactures/decision.js'
 import { valeursDeFiltre, SANS_CHANTIER } from '../js/modules/achatsfactures/logique.js'
 import { creerActions, messageServeur } from '../js/os/actions-metier.js'
@@ -38,8 +38,10 @@ describe('construireCorps', () => {
     expect(() => construireCorps('f1', 'accepter')).toThrow(/agence/)
     expect(() => construireCorps('f1', 'accepter', undefined, undefined, { chantier_id: 'ch1', etablissement_id: null })).toThrow(/agence/)
   })
-  test('avec alertes : motif obligatoire', () => {
-    expect(() => construireCorps('f1', 'accepter', ' ab ', al, choix)).toThrow(/pourquoi/)
+  test('avec alertes : la base exige encore une note (l’écran la pose lui-même, F1 du 22/12/2026)', () => {
+    expect(() => construireCorps('f1', 'accepter', ' ab ', al, choix)).toThrow(/note du journal/)
+    expect(construireCorps('f1', 'accepter', noteJournalPointsVus(2), al, choix).motif).toBe('Agence enregistrée avec 2 points d’attention affichés à l’écran.')
+    expect(noteJournalPointsVus(1)).toBe('Agence enregistrée avec 1 point d’attention affiché à l’écran.')
     expect(construireCorps('f1', 'accepter', '  Accord du client  ', al, choix)).toEqual({ facture_id: 'f1', decision: 'accepter', chantier_id: 'ch1', etablissement_id: 'ag1', alertes: al, motif: 'Accord du client' })
   })
   test('le corps ne contient jamais d\'e-mail ni d\'identifiant de personne', () => {

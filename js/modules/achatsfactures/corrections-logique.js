@@ -23,7 +23,7 @@ export const PHRASE_ROUVRIR_AJOUT = 'Pour ajouter une ligne, rouvre d’abord la
 const AJOUT_DE_LIGNE_INSTALLE = false;
 /** `window.__ajoutDeLigne` : crochet des tests, pour garder le parcours d'ajout vérifié d'ici là. */
 export const ajoutDeLignePossible = () => AJOUT_DE_LIGNE_INSTALLE || globalThis.__ajoutDeLigne === true;
-export const PHRASE_ACCEPTEE = 'Cette facture est acceptée : les hausses et le suivi du chantier seront recalculés.';
+export const PHRASE_ACCEPTEE = 'L’agence de cette facture est choisie : les hausses et le suivi du chantier seront recalculés.';
 export const PHRASE_AJOUT_PAS_INSTALLE = 'Ajouter une ligne à la main n’est pas encore installé dans la base de cette maison.';
 export const PHRASE_PAS_INSTALLEE = 'La correction à la main n’est pas encore installée dans la base de cette maison.';
 export const PHRASE_HISTORIQUE_ABSENT = 'L’historique des corrections n’est pas encore installé dans la base de cette maison.';
@@ -148,7 +148,7 @@ const TEXTES_REPONSE = Object.freeze({
   hausses_et_suivi_recalcules: 'Le prix de cette ligne a déjà été suivi (négociation) : les hausses et le suivi seront recalculés.',
   fiche_sans_cle: 'La facture n’a plus de clé fournisseur (SIREN) : les doublons ne sont plus cherchés par ce numéro.',
   fournisseur_non_recale: 'Le fournisseur rattaché à la facture n’est pas celui de ce SIREN.',
-  ligne_sans_designation: 'Une ligne n’a plus de nom alors qu’elle porte un montant ou un prix : elle empêchera d’accepter la facture.',
+  ligne_sans_designation: 'Une ligne n’a plus de nom alors qu’elle porte un montant ou un prix : elle empêchera d’enregistrer l’agence de la facture.',
   lignes_ignorees: 'Des lignes en négociation n’ont pas été modifiées.',
 });
 export const PHRASE_SIREN_INVALIDE = 'Ce numéro ne passe pas le contrôle : la facture n’aura pas de clé fournisseur. Enregistré quand même.';

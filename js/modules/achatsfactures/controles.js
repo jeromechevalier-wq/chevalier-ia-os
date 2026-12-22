@@ -333,8 +333,8 @@ export function controleDoublon(f, autres) {
     const memes = candidates.filter((a) => (a.numero_normalise ?? numeroNormalise(a.numero)) === numero);
     const acceptee = memes.find((a) => a.statut === 'acceptee');
     // Spec 10, PR 10c (C6) : `autreId` = la facture trouvée (l'écran l'envoie comme original d'un rejet « Doublon ») ; `etat` et `phrase` ne changent pas.
-    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${acceptee.numero ?? numero} déjà accepté`, autreId: acceptee.id };
-    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${memes[0].numero ?? numero} aussi à valider`, autreId: memes[0].id };
+    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${acceptee.numero ?? numero} déjà reçu (agence choisie)`, autreId: acceptee.id };
+    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${memes[0].numero ?? numero} déjà reçu (agence pas encore choisie)`, autreId: memes[0].id };
     return { ...base, etat: 'ok', phrase: 'Aucun' };
   }
   if (f.montant_ttc != null && f.date_facture) {
@@ -476,7 +476,7 @@ export function controleDoublonContenu(f, voisines, contenu, lignesDeF = []) {
   }
   trouvees.sort((x, y) => Number(y.rouge) - Number(x.rouge) || y.part - x.part || Number(y.memeHt) - Number(x.memeHt) || String(x.a.id).localeCompare(String(y.a.id)));
   const m = trouvees[0];
-  const statut = m.a.statut === 'acceptee' ? ', déjà acceptée' : m.a.statut === 'refusee' ? ', déjà refusée' : '';
+  const statut = m.a.statut === 'acceptee' ? ', agence déjà choisie' : m.a.statut === 'refusee' ? ', déjà rejetée' : '';
   const s = (n) => (n > 1 ? 's' : '');
   const reste = trouvees.length > 1 ? ` (et ${trouvees.length - 1} autre${s(trouvees.length - 1)})` : '';
   const memeTotal = m.memeHt ? 'même total' : 'même total TTC';
@@ -564,11 +564,11 @@ export const PHRASE_IBAN_DIFFERENT = 'IBAN différent de celui que ce fournisseu
 /** « IBAN connu = 2 factures acceptées » (décision du 13/12/2026) : un IBAN porté par au moins 2 AUTRES factures acceptées DISTINCTES du même fournisseur est connu (vert, pas d'alerte). */
 export const IBAN_CONNU_A_PARTIR_DE = 2;
 /** `soi` : la facture examinée est elle-même acceptée (elle n'est jamais comptée comme « autre », mais le texte dit le total avec elle). */
-export const phraseIbanConnu = (n, soi = false) => (soi ? `IBAN déjà utilisé sur ${n} autres factures acceptées de ce fournisseur (avec celle-ci, ${n + 1})` : `IBAN déjà utilisé sur ${n} factures acceptées de ce fournisseur`);
+export const phraseIbanConnu = (n, soi = false) => (soi ? `IBAN déjà utilisé sur ${n} autres factures de ce fournisseur (avec celle-ci, ${n + 1})` : `IBAN déjà utilisé sur ${n} factures de ce fournisseur`);
 /** Une seule facture acceptée porte cet IBAN : information grise, jamais une alerte. */
-export const PHRASE_IBAN_VU_UNE_FOIS = 'IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée';
-export const PHRASE_IBAN_VU_UNE_FOIS_SOI = 'IBAN vu sur 1 autre facture acceptée (avec celle-ci, 2) : connu à partir de la 2e facture acceptée';
-export const BULLE_IBAN_VU_UNE_FOIS = 'Cet IBAN figure sur une seule facture déjà acceptée de ce fournisseur. Dès la 2e facture acceptée avec le même IBAN, il sera considéré comme connu. Rien n’est bloqué.';
+export const PHRASE_IBAN_VU_UNE_FOIS = 'IBAN vu sur 1 facture de ce fournisseur : connu à partir de la 2e';
+export const PHRASE_IBAN_VU_UNE_FOIS_SOI = 'IBAN vu sur 1 autre facture de ce fournisseur (avec celle-ci, 2) : connu à partir de la 2e';
+export const BULLE_IBAN_VU_UNE_FOIS = 'Cet IBAN figure sur une seule facture de ce fournisseur. Dès la 2e avec le même IBAN, il sera considéré comme connu. Rien n’est bloqué.';
 /** Un AUTRE IBAN est déjà connu (2 factures acceptées ou plus) et celui-ci n'a été vu que sur 1 facture acceptée : le moment où l'avertissement sert le plus (orange, sans motif, sans blocage). */
 export const PHRASE_IBAN_DIFFERENT_VU_UNE_FOIS = 'IBAN différent de celui habituellement utilisé par ce fournisseur (vu sur 1 seule facture)';
 /** IBAN COMPLET dont la clé de contrôle est fausse (souvent un IBAN mal lu par l'IA) : décision du 12/12/2026, GARDÉ en simple information (même famille que « IBAN différent » : sans motif, sans blocage), orange. */
@@ -576,7 +576,7 @@ export const PHRASE_IBAN_INVALIDE = 'Clé de contrôle de l’IBAN incorrecte : 
 /** IBAN masqué sur le document (étoiles) ou lu en partie : état neutre, aucune alerte (décision du 13/12/2026 : l'alerte ne sonne que si l'IBAN CHANGE). */
 export const PHRASE_IBAN_PARTIEL = 'IBAN non lisible en entier (masqué sur le document)';
 export const BULLE_IBAN_PARTIEL = 'Le document imprime cet IBAN en partie masqué (ou la lecture n’en a pris qu’une partie) : il n’y a rien à comparer. L’IBAN lu est gardé tel quel ; l’alerte ne sonne que si un IBAN complet change.';
-export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucun IBAN sur ses factures acceptées : rien à comparer';
+export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucun IBAN sur ses factures : rien à comparer';
 const estAvoirDocIban = (x) => x?.type_document === 'avoir';
 /** Deux lignes de la base qui sont le même document : même n° normalisé, ou (sans n° commun) même date de facture et même TTC. */
 const memeDocument = (x, y) => (!!x.numero_normalise && x.numero_normalise === y.numero_normalise)

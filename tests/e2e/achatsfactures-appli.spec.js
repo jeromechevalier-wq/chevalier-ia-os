@@ -583,13 +583,11 @@ test('9 plein écran « concentration » : bouton, touches V = valider, R = refu
   await attendreFacture(page, 'FA-2026-0300');
   expect(await decisionsPorte(page)).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
   await expect(page.locator('[data-role="focus-restantes"]')).toHaveText('2 restantes');
-  // V sur une facture qui ne peut pas être validée tout de suite (doublon : il faut un motif) : un message, aucune décision.
+  // V sur un doublon : F1 (22/12/2026), les points d'attention ne bloquent plus et ne demandent plus de motif : l'agence s'enregistre, la note du journal part avec.
   await page.keyboard.press('V');
-  await expect(page.locator('.toast').filter({ hasText: 'ne peut pas être validée tout de suite' })).toBeVisible();
-  expect(await decisionsPorte(page)).toHaveLength(1);
-  // P = passer.
-  await page.keyboard.press('p');
   await attendreFacture(page, 'FQ-100');
+  expect(await decisionsPorte(page)).toHaveLength(2);
+  expect((await decisionsPorte(page))[1].motif).toMatch(/^Agence enregistrée avec \d+ points? d’attention/);
   // Une touche tapée dans un champ n'agit pas.
   await versVerifications(page);
   const champ = bloc(page, 'decision').locator('input').first();
@@ -605,7 +603,7 @@ test('9 plein écran « concentration » : bouton, touches V = valider, R = refu
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(appli).toHaveClass(/af-focus/);
-  expect(await decisionsPorte(page)).toHaveLength(1);
+  expect(await decisionsPorte(page)).toHaveLength(2);
   // Échap = sortir.
   await page.locator('[data-role="focus-restantes"]').click();
   await page.keyboard.press('Escape');
@@ -620,7 +618,7 @@ test('9 plein écran « concentration » : bouton, touches V = valider, R = refu
   await page.waitForTimeout(900); // plus long que l'animation de « Passer » (550 ms) et de sortie (700 ms)
   await expect(numero(page)).toContainText('FQ-100');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  expect(await decisionsPorte(page)).toHaveLength(1);
+  expect(await decisionsPorte(page)).toHaveLength(2);
   // Le bouton « Quitter le plein écran » sort aussi du mode ; quitter l'écran en plein écran ne laisse rien derrière.
   await page.locator('[data-action="plein-ecran"]').click();
   await expect(appli).toHaveClass(/af-focus/);
@@ -709,7 +707,7 @@ test('11 animations de la maquette : tampon (−12°, 1,6× à 1×, 350 ms), gli
   // Valider : tampon « Validée » en 350 ms, glissement à gauche en 700 ms, compteur qui bat en 500 ms.
   await page.evaluate(() => { window.__anims = []; });
   await accepter(page);
-  const message = page.locator('.toast').filter({ hasText: 'Facture acceptée' });
+  const message = page.locator('.toast').filter({ hasText: 'Agence enregistrée' });
   await expect(message).toBeVisible();
   const debut = Date.now();
   await expect(message.getByRole('button', { name: 'Annuler' })).toBeVisible();
@@ -719,7 +717,7 @@ test('11 animations de la maquette : tampon (−12°, 1,6× à 1×, 350 ms), gli
   expect(await animations(page, 'sortie')).toEqual([{ quoi: 'sortie', nom: 'af-sort-gauche', duree: '0.7s', courbe: 'ease' }]);
   expect(await animations(page, 'compteur')).toEqual([{ quoi: 'compteur', nom: 'af-pulse', duree: '0.5s', courbe: 'ease' }]);
   // Le message « Annuler » reste 3,2 s.
-  await expect(page.locator('.toast:not(.sortie)').filter({ hasText: 'Facture acceptée' })).toHaveCount(0, { timeout: 6000 });
+  await expect(page.locator('.toast:not(.sortie)').filter({ hasText: 'Agence enregistrée' })).toHaveCount(0, { timeout: 6000 });
   const duree = Date.now() - debut;
   expect(duree).toBeGreaterThanOrEqual(2700);
   expect(duree).toBeLessThanOrEqual(4300);
@@ -771,9 +769,8 @@ test('11 animations de la maquette : tampon (−12°, 1,6× à 1×, 350 ms), gli
 /** Valide la facture affichée (a14 demande un motif : c'est un doublon), puis clique « Annuler » dans le message : elle revient, à valider. */
 async function accepterPuisAnnuler(page) {
   await versVerifications(page);
-  await bloc(page, 'decision').locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur : ce n’est pas un doublon.');
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  const message = page.locator('.toast').filter({ hasText: 'Facture acceptée' });
+  const message = page.locator('.toast').filter({ hasText: 'Agence enregistrée' });
   await message.getByRole('button', { name: 'Annuler' }).click();
   await expect(page.locator('.toast').filter({ hasText: 'Décision annulée : la facture est de nouveau à valider' })).toBeVisible();
   await attendreFacture(page, 'FA-2026-0300');
@@ -829,7 +826,7 @@ test('C1 double clic sur « Annuler » du message : un seul « rouvrir » part, 
   await ouvrirAppli(page);
   await attendreFacture(page, 'FA-2026-0412');
   await accepter(page);
-  await page.locator('.toast').filter({ hasText: 'Facture acceptée' }).getByRole('button', { name: 'Annuler' }).dblclick();
+  await page.locator('.toast').filter({ hasText: 'Agence enregistrée' }).getByRole('button', { name: 'Annuler' }).dblclick();
   await expect(page.locator('.toast').filter({ hasText: 'Décision annulée : la facture est de nouveau à valider' })).toBeVisible();
   await attendreFacture(page, 'FA-2026-0412');
   await expect(restantes(page)).toHaveText('3 restantes');
@@ -847,7 +844,6 @@ test('C2 une écriture dans le volet relit la facture EN SILENCE : le chantier e
   await attendreFacture(page, 'FA-2026-0300'); // un doublon : il demande un motif
   await versVerifications(page);
   const decision = bloc(page, 'decision');
-  await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur : ce n’est pas un doublon.');
   await decision.getByRole('combobox').first().click();
   await page.getByRole('option', { name: /Villa Orvaline/ }).click();
   await expect(decision.getByRole('combobox').first()).toHaveValue(/Villa Orvaline/);
@@ -871,7 +867,7 @@ test('C2 une écriture dans le volet relit la facture EN SILENCE : le chantier e
   await expect(pageExaminer(page)).toHaveAttribute('data-temoin', 'oui');
   await expect(numero(page)).toContainText('FA-2026-0300');
   await expect(decision.getByRole('combobox').first()).toHaveValue(/Villa Orvaline/);
-  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveValue('Vérifié avec le fournisseur : ce n’est pas un doublon.');
+  await expect(decision.locator('[data-champ="motif-acceptation"]')).toHaveCount(0); // F1 (22/12/2026) : plus de case de motif
   await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
   await capturer(page, info, 'C2-choix-gardes');
 });
@@ -896,7 +892,7 @@ test('C4 « Annuler » pendant qu\'une décision s\'écrit sur la facture suivan
   await expect(numero(page)).toContainText('FA-2026-0412');
   await lacher(page, 'validation-a1');
   // Sa décision aboutit, avec son message ; puis la facture rouverte est de retour dans la pile.
-  await expect(page.locator('.toast').filter({ hasText: 'Facture acceptée' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: 'Agence enregistrée' })).toBeVisible();
   await attendreFacture(page, 'FQ-100');
   await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
   await expect(restantes(page)).toHaveText('2 restantes');
@@ -1074,9 +1070,9 @@ test('C11 touche V pendant qu\'une décision s\'écrit ou que la facture charge 
   await expect(rouge).toHaveCount(0);
   await lacher(page, 'facture-a14');
   await attendreFacture(page, 'FA-2026-0300');
-  await page.keyboard.press('v'); // facture lue, mais il manque le motif (doublon) : là, le message est juste
-  await expect(rouge.filter({ hasText: 'ne peut pas être validée tout de suite' })).toBeVisible();
-  expect(await decisionsPorte(page)).toHaveLength(1);
+  await page.keyboard.press('v'); // F1 (22/12/2026) : un doublon ne demande plus de motif : la décision part, sans message rouge
+  await expect.poll(async () => (await decisionsPorte(page)).length).toBe(2);
+  await expect(rouge).toHaveCount(0);
 });
 
 test('C1 bis message avec « Annuler » : un clic pendant le fondu de sortie (250 ms) compte encore, et l\'action ne part qu\'une fois', async ({ page }) => {

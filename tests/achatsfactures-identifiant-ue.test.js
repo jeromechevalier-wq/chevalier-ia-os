@@ -69,9 +69,9 @@ describe('2. « Doublon » et « IBAN » avec le n° de TVA (même fournisseur =
     const a = fac('a'); const x = fac('x', { statut: 'acceptee' }); const autre = fac('y', { statut: 'acceptee', extraction: extr({ fournisseur: fournisseurUe({ tva_ue: AUTRE_TVA }) }) });
     const p = calculerPastilles([a, x, autre], {}, true, true, IDENT, null, undefined);
     expect(p.a.niveau).toBe('danger');
-    expect(p.a.points.map((q) => q.message).join(' ')).toMatch(/déjà accepté/);
+    expect(p.a.points.map((q) => q.message).join(' ')).toMatch(/déjà reçu \(agence choisie\)/);
     const sans = calculerPastilles([a, autre], {}, true, true, IDENT, null, undefined);
-    expect(JSON.stringify(sans.a.points ?? [])).not.toMatch(/déjà accepté/);
+    expect(JSON.stringify(sans.a.points ?? [])).not.toMatch(/déjà reçu \(agence choisie\)/);
     // facture acceptée dont l'analyse n'est pas lue (liste légère) : le n° de TVA est inconnu, le nom suffit
     const { extraction: _e, ...legere } = x;
     expect(calculerPastilles([a, legere], {}, true, true, IDENT, null, undefined).a.niveau).toBe('danger');

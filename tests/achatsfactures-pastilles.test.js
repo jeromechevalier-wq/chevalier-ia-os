@@ -163,9 +163,9 @@ describe('IBAN : un seul avertissement, sans blocage (12/12/2026)', () => {
   })
   test('même IBAN que celui de 2 factures acceptées : vert ; sur 1 seule : gris « connu à partir de la 2e » (jamais d’alerte)', () => {
     const deux = controlerFacture(facture, [acceptee(IBAN), { ...acceptee(IBAN), id: 'p2', numero: 'A2', numero_normalise: 'A2', date_facture: '2026-09-01', montant_ttc: 77 }], [], IDENT)
-    expect(deux.find((x) => x.id === 'iban')).toMatchObject({ etat: 'ok', phrase: 'IBAN déjà utilisé sur 2 factures acceptées de ce fournisseur' })
+    expect(deux.find((x) => x.id === 'iban')).toMatchObject({ etat: 'ok', phrase: 'IBAN déjà utilisé sur 2 factures de ce fournisseur' })
     const un = controlerFacture(facture, [acceptee(IBAN)], [], IDENT).find((x) => x.id === 'iban')
-    expect(un).toMatchObject({ etat: 'indisponible', phrase: 'IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée' })
+    expect(un).toMatchObject({ etat: 'indisponible', phrase: 'IBAN vu sur 1 facture de ce fournisseur : connu à partir de la 2e' })
     expect(alertesAffichees([un])).toEqual([])
   })
   test('aucune facture acceptée de ce fournisseur : « rien à comparer », ni alerte ni vert', () => {
