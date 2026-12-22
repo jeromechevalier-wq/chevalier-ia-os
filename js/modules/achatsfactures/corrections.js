@@ -219,11 +219,14 @@ export function creerCorrections(page) {
   }
 
   /**
-   * Un champ d'en-tête : { cle (data-champ de la page), champ (nom pour la porte), libelle, valeur (nœud ou texte affiché) }.
+   * Un champ d'en-tête : { cle (data-champ de la page), champ (nom pour la porte), libelle, valeur (nœud ou texte affiché), clic (CAD, facultatif : ce qui rend la case cliquable, { actif, nom, onclick, onkeydown }) }.
+   * Une case dont le crayon est ouvert (saisie, ou confirmation de réouverture) ne se clique pas.
    * Rend la case entière : la valeur et son crayon, ou la saisie à sa place.
    */
-  function champEntete({ cle, champ, libelle, valeur }) {
-    const boite = (...contenu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), ...contenu);
+  function champEntete({ cle, champ, libelle, valeur, clic = null }) {
+    const cliquable = clic && !(edition && (edition.genre === 'entete' || edition.genre === 'rouvrir') && edition.champ === champ);
+    const boite = (...contenu) => h('div', { class: `champ-lu${cliquable ? ` champ-reperable${clic.actif ? ' repere-actif' : ''}` : ''}`, dataset: { champ: cle },
+      ...(cliquable ? { role: 'group', tabIndex: 0, 'aria-label': clic.nom, 'aria-current': clic.actif ? 'true' : null, onclick: clic.onclick, onkeydown: clic.onkeydown } : {}) }, h('span', { class: 'etiquette' }, libelle), ...contenu);
     const raison = raisonEntete();
     const c = correctionEnVigueur(corr()?.historique, champ);
     if (!raison && edition?.genre === 'entete' && edition.champ === champ) {

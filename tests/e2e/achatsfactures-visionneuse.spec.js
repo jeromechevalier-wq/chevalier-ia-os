@@ -117,7 +117,7 @@ const rangee = (page, n) => page.locator(`[data-bloc="lignes"] tbody tr[data-lig
 const bon = (page, numero) => page.locator('[data-bloc="lignes"] tr[data-role="bon"]').filter({ hasText: numero });
 const etapeLigne = (page, id) => page.locator(`tr.etape-ligne[data-etape-cle="ligne:${id}"]`);
 const etapeBon = (page, numero) => page.locator(`tr[data-role="bon"][data-bon="${numero}"]`);
-const phrase = (page) => page.locator('[data-role="repere-phrase"]');
+const phrase = (page) => page.locator('[data-role="repere-phrase"][data-place="tableau"]');
 const cadres = (page) => page.locator('[data-role="colonne-pdf"] .pdf-repere');
 const roles = (page) => cadres(page).evaluateAll((els) => els.map((el) => el.dataset.roleRepere));
 const numeroDePage = (page) => page.locator('[data-role="numero-page"]');
@@ -299,10 +299,10 @@ test('V5 deux cadres : le numéro du bon sur la page juste avant + la ligne ; le
   await rangee(page, 7).click();
   await expect(cadres(page)).toHaveCount(1);
   await expect(phrase(page)).toHaveText('Ligne 7 : cadre posé sur la facture.');
-  // Ligne sans cadre (éco-contribution) dont le bon a un cadre : aucun cadre, « Ligne 6 » + ⓘ.
+  // Ligne sans cadre (éco-contribution) dont le bon a un cadre : aucun cadre, « Ligne 6 : – ⓘ ».
   await rangee(page, 6).click();
   await expect(cadres(page)).toHaveCount(0);
-  await expect(phrase(page)).toHaveText('Ligne 6', { useInnerText: true });
+  await expect(phrase(page)).toHaveText('Ligne 6 : –', { useInnerText: true });
   await expect(phrase(page).locator('button[data-role="info"]')).toHaveCount(1);
 });
 
@@ -381,13 +381,13 @@ test('V7 étape Catégories : même comportement (ligne, bon ; la case « Quoi �
   await capturer(page, 'V7-etape-categories');
 });
 
-test('V8 une rangée cliquable sans cadre, à chaque étape : aucun cadre, le lecteur ne bouge pas, « Ligne 8 » suivi du ⓘ seul, la bulle dit pourquoi', async ({ page }) => {
+test('V8 une rangée cliquable sans cadre, à chaque étape : aucun cadre, le lecteur ne bouge pas, « Ligne 8 : – ⓘ », la bulle dit pourquoi', async ({ page }) => {
   await ouvrir(page);
   const verifier = async () => {
     await expect(cadres(page)).toHaveCount(0);
-    await expect(phrase(page)).toHaveText('Ligne 8', { useInnerText: true });
+    await expect(phrase(page)).toHaveText('Ligne 8 : –', { useInnerText: true });
     await expect(phrase(page).locator('button[data-role="info"]')).toHaveCount(1);
-    await expect(phrase(page).locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+    await expect(phrase(page).locator('[data-role="donnee-manquante"]')).toHaveCount(1);
     await expect(phrase(page).locator('[role="tooltip"]')).toHaveText('Repère non trouvé : l\'élément est lu mais je ne sais pas où il est écrit sur la page.');
     await expect(numeroDePage(page)).toHaveText('Page 1 sur 3');
   };
@@ -406,7 +406,7 @@ test('V8 une rangée cliquable sans cadre, à chaque étape : aucun cadre, le le
 });
 
 // Décision du propriétaire du 22/12/2026 (9 h 40), qui remplace D14 : « par défaut, c'est le numéro de facture qui est surligné ». V9 MODIFIÉ (avant : surligné au clic sur la case « Numéro »).
-test('V9 le numéro de la facture : surligné par défaut tant que rien n\'est choisi (sa page ouverte) ; une ligne choisie le remplace ; la case « Numéro » ne se clique pas ; le choix survit à une relecture', async ({ page }) => {
+test('V9 le numéro de la facture : surligné par défaut tant que rien n\'est choisi (sa page ouverte) ; une ligne choisie le remplace ; la case « Numéro » se clique (CAD) ; le choix survit à une relecture', async ({ page }) => {
   await ouvrir(page);
   await expect(numeroDePage(page)).toHaveText('Page 1 sur 3');
   await expect(cadres(page)).toHaveCount(1);
@@ -414,10 +414,9 @@ test('V9 le numéro de la facture : surligné par défaut tant que rien n\'est c
   await expect(cadres(page).first()).toHaveAttribute('aria-label', 'Numéro de la facture');
   await expect(phrase(page)).toBeHidden();   // rien de choisi : aucune phrase
   await expect(page.locator('[data-role="repere-phrase-numero"]')).toHaveCount(0);
-  // La case « Numéro » redevient une case comme les autres : ni clic, ni marque, ni rôle.
-  await expect(caseNumero(page)).not.toHaveAttribute('tabindex', /.*/);
-  await expect(caseNumero(page)).not.toHaveClass(/champ-reperable|repere-actif/);
-  await expect(caseNumero(page)).not.toHaveAttribute('role', /.*/);
+  // CAD : la case « Numéro » se clique comme la date et les totaux ; surlignée par défaut, elle n'est pas « choisie » pour autant.
+  await expect(caseNumero(page)).toHaveClass(/champ-reperable/);
+  await expect(caseNumero(page)).not.toHaveClass(/repere-actif/);
   await capturer(page, 'V9-numero-par-defaut', ['clair']);
   // Une ligne choisie : SEUL son cadre ; le numéro n'est plus surligné.
   await rangee(page, 1).click();
@@ -425,8 +424,12 @@ test('V9 le numéro de la facture : surligné par défaut tant que rien n\'est c
   expect(await roles(page)).toEqual(['ligne']);
   await expect(phrase(page)).toHaveText('Ligne 1 : cadre posé sur la facture.');
   await capturer(page, 'V9-ligne-choisie-numero-plus-surligne', ['clair']);
-  // Un clic sur la case « Numéro » ne change rien.
-  await caseNumero(page).click();
+  // CAD : un clic sur la case « Numéro » en fait le choix ; une ligne le remplace.
+  await caseNumero(page).locator('.etiquette').click();
+  expect(await roles(page)).toEqual(['facture']);
+  await expect(caseNumero(page)).toHaveClass(/repere-actif/);
+  await expect(rangee(page, 1)).not.toHaveClass(/repere-actif/);
+  await rangee(page, 1).click();
   expect(await roles(page)).toEqual(['ligne']);
   await expect(rangee(page, 1)).toHaveClass(/repere-actif/);
   // Une relecture de la fiche (facture remise en place ailleurs) : le choix reste, le numéro ne revient pas.

@@ -205,6 +205,6 @@ const t = totaux;
 console.log(`Totaux : ${t.factures_vues} facture(s) vue(s), ${t.ecrites} écrite(s), ${t.a_ecrire} à écrire (essai), ${t.sans_pdf_lisible} sans PDF lisible, ${t.refusees} refusée(s), `
   + `${t.non_traitees} non traitée(s), ${t.erreurs} erreur(s) ; `
   + `cadres avant ${t.cadres_avant}, gagnés ${t.gagnes}, déplacés ${t.deplaces_meme_rangee} (même rangée) + ${t.deplaces_autre_rangee} (autre rangée), perdus ${t.perdus}, après ${t.cadres_apres} ; `
-  + `numéros à vérifier ${t.numeros_a_verifier ?? 0}.`);
+  + `dates et totaux gagnés ${t.champs_gagnes ?? 0}, numéros à vérifier ${t.numeros_a_verifier ?? 0}.`);
 console.log(`Arrêt : ${fin}${reprendre ? ` (reprendre à ${reprendre})` : ''}. Lot : ${lot}. Rapport écrit : ${rapportAbsolu}`);
 process.exit(['fin', 'vide', 'limite'].includes(fin) ? 0 : 1);

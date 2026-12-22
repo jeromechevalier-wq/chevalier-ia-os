@@ -33,13 +33,16 @@ export const manqueDeRaison = (raison, libelle = '') => valeurManquante(bulleDeR
 
 /** Le tiret que les fonctions de format des Achats rendent pour une valeur absente (aussi la valeur sentinelle « champ vide » des fiches, cles-metier.js). */
 export const TIRET_VIDE = '—';
+/** Vrai quand une case n'a rien à montrer (vide ou « — ») : elle écrit alors « – ⓘ » (`ouManque`). */
+export const valeurManque = (valeur) => valeur === null || valeur === undefined || (typeof valeur === 'string' && (valeur.trim() === '' || valeur.trim() === TIRET_VIDE));
+
 /**
  * Pour les écrans dont les fonctions de format rendent « — » quand la valeur manque (euros, dateFr, champOuTiret, texteAchete… : elles servent aussi au tri, à l'export
  * et aux tests, elles ne changent pas) : `valeur` telle quelle quand elle existe ; sinon « – ⓘ » avec `bulle` (pourquoi la valeur manque, et quoi faire quand c'est
  * possible) et `libelle` (le nom de la case, lu à voix haute). Un élément déjà construit (span, tableau d'éléments) est toujours rendu tel quel.
  */
 export function ouManque(valeur, bulle, libelle = '') {
-  const vide = valeur === null || valeur === undefined || (typeof valeur === 'string' && (valeur.trim() === '' || valeur.trim() === TIRET_VIDE));
+  const vide = valeurManque(valeur);
   return vide ? valeurManquante(bulle, libelle) : valeur;
 }
 

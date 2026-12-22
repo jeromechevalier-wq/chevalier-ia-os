@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
-import { noterReperesFacture, reperesDeLaLecture, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
+import { noterReperesFacture, reperesDeLaLecture, sansCadresDEntete, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from '../functions/src/base/factures-reperes.js';
 import { creerServiceRattrapageReperesFactures, SQL_FACTURE_ET_SCAN, ACTION_RATTRAPER_REPERES_FACTURES } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { NATURES_REPERES, ENTREE_NUMERO, TEXTES_REPERES, reperesLus, indexerReperes, cadresDeLigne, cadresDeBon, cadreDuNumero, cadresAPoser, statutReperes, cadresDeLigneEtDeSonBon, premiereLigneDuBon } from '../js/modules/achatsfactures/reperes-facture.js';
 import { pdfDeRangees, ligne, texte, hautFraction } from './_factures-reperage-pdf.js';
@@ -286,10 +286,10 @@ describe('N4 base sans la migration 133 : la nature « facture » n\'est jamais 
 describe('N5 rien ne change pour les lignes, les bons, les chantiers ni le garde-fou', () => {
   test('N5 mêmes cadres de lignes, de bons et de chantiers qu\'avant cette PR (relevés sur le commit d\'avant), le cadre du numéro en plus', async () => {
     const simple = repererFacture({ pages: await pagesDe(pdfDeRangees([pageFacture()])), lignes: LIGNES, bons: BONS, extraction: EXTRACTION });
-    assert.deepEqual(plat(sansCadreDeNumero(simple)), AVANT_SIMPLE);
+    assert.deepEqual(plat(sansCadresDEntete(simple)), AVANT_SIMPLE);
     assert.equal(numeros(simple).length, 1);
     const doublon = repererFacture({ pages: await pagesDe(pdfDeRangees([pageFacture({ doublon: true })])), lignes: LIGNES, bons: BONS, extraction: EXTRACTION });
-    assert.deepEqual(plat(sansCadreDeNumero(doublon)), AVANT_DOUBLON, 'le départage par l\'ordre (périmètre de la facture) rend les mêmes cadres');
+    assert.deepEqual(plat(sansCadresDEntete(doublon)), AVANT_DOUBLON, 'le départage par l\'ordre (périmètre de la facture) rend les mêmes cadres');
     assert.equal(numeros(doublon).length, 1);
   });
   test('N5 le numéro se cherche même si aucune ligne n\'est repérée, ou si la lecture ne colle plus : le cadre du numéro seul', async () => {
@@ -298,12 +298,12 @@ describe('N5 rien ne change pour les lignes, les bons, les chantiers ni le garde
     assert.deepEqual(neColle.map((c) => c.nature), ['facture'], 'lecture qui ne colle plus : ni ligne ni bon, le numéro seul');
     const inconnues = LIGNES.map((l) => ({ ...l, reference_fournisseur: `ZZ-${l.position}`, designation: 'Introuvable sur le PDF', montant_ht: 7777 + l.position }));
     assert.deepEqual(repererFacture({ pages, lignes: inconnues, numero: 'FA-133-001' }).map((c) => c.nature), ['facture'], 'aucune ligne repérée : le numéro seul');
-    assert.deepEqual(sansCadreDeNumero(neColle), [], 'un cadre de numéro seul n\'est pas « des repères »');
+    assert.deepEqual(sansCadresDEntete(neColle), [], 'un cadre de numéro seul n\'est pas « des repères »');
   });
-  test('N5 les comptages du lot et du garde-fou ignorent la nature « facture »', () => {
+  test('N5 les comptages du lot et du garde-fou ignorent les natures d\'en-tête (numéro, date, totaux)', () => {
     const lot = readFileSync(new URL('functions/src/base/factures-reperes-lot.js', racine), 'utf8');
-    assert.match(lot, /actifs: "select count\(\*\)::int as n from public\.factures_reperes where facture_id = \$1::uuid and archive_le is null and nature <> 'facture'"/);
-    assert.match(lot, /r\.archive_le is null and r\.nature <> 'facture'\) "/, 'une facture qui n\'a que le cadre de son numéro reste rattrapable');
+    assert.match(lot, /actifs: `select count\(\*\)::int as n from public\.factures_reperes where facture_id = \$1::uuid and archive_le is null and nature not in \(\$\{LISTE_ENTETE_SQL\}\)`/);
+    assert.match(lot, /r\.archive_le is null and r\.nature not in \(\$\{LISTE_ENTETE_SQL\}\)\) `/, 'une facture qui n\'a que des cadres d\'en-tête reste rattrapable');
     assert.match(lot, /const SQL_REPERE_LIGNE = "exists \(select 1 from public\.factures_reperes r where r\.ligne_id = d\.id and r\.nature = 'ligne' and r\.archive_le is null\)"/, 'le garde-fou ne compte que les cadres de ligne (inchangé)');
   });
 });
@@ -338,7 +338,7 @@ function rattrapage({ octets, ...options } = {}) {
 describe('N6 le rattrapage d\'UNE facture', () => {
   test('N6 facture DÉJÀ repérée : le rattrapage (sans « refaire ») ajoute le seul cadre qui manque, sans toucher aux autres', async () => {
     const octets = pdfDeRangees([pageFacture()]);
-    const dejaRanges = sansCadreDeNumero(repererFacture({ pages: await pagesDe(octets), lignes: LIGNES, bons: BONS, extraction: EXTRACTION }));
+    const dejaRanges = sansCadresDEntete(repererFacture({ pages: await pagesDe(octets), lignes: LIGNES, bons: BONS, extraction: EXTRACTION }));
     assert.equal(dejaRanges.length, 7);
     const m = rattrapage({ octets, dejaRanges });
     const r = await m.appeler({ essai: false });
@@ -406,7 +406,7 @@ describe('N7 le cadre du numéro est surligné par défaut, tant que rien n\'est
     assert.equal(statutReperes(cadresDeLigne(INDEX, 'l3'), {}), 'introuvable');
     const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
     // C7 (22/12/2026) : l'état des repères (`etatDesReperes()`) s'ajoute à l'appel, seulement pour dire « Cadre non disponible » ; les cadres du CHOIX seul décident toujours.
-    assert.match(examiner, /const statut = statutReperes\(cadresDuStatut\(\), d\?\.f\?\.extraction, etatDesReperes\(\)\);/, 'la phrase se décide sur les cadres du CHOIX seul (jamais sur le bon posé à côté)');
+    assert.match(examiner, /const statut = statutReperes\(cadresDuStatut\(\), d\.f\?\.extraction, etatDesReperes\(\), quoiChoisi\(\)\);/, 'la phrase se décide sur les cadres du CHOIX seul (jamais sur le bon posé à côté)');
     assert.match(examiner, /const \{ liste, ouvrir, page \} = cadresAPoser\(d\?\.reperes, cadresChoisis\(\), Boolean\(repereChoisi\), factureId !== null && numeroOuvertPour !== factureId\);/);
     assert.match(examiner, /zonePdf\.poserReperes\(liste, \{ ouvrir, page \}\);/);
   });
@@ -456,10 +456,10 @@ describe('N9 facture sans ce cadre : rien de neuf, aucun message', () => {
     assert.deepEqual(cadresAPoser(sans, cadresDeLigne(sans, 'l1'), true).liste.map((c) => c.role), ['ligne']);
     assert.deepEqual(cadresAPoser(null, [], false), { liste: [], ouvrir: true, page: null }, 'lecture des repères manquante : rien');
     assert.equal(TEXTES_REPERES.libelles.facture, 'Numéro de la facture');
-    assert.deepEqual(Object.keys(TEXTES_REPERES).sort(), ['introuvable', 'libelles', 'nonDisponible', 'scan', 'voirBon', 'voirLigne'], 'aucun nouveau message (C7 : « nonDisponible » seul ajouté, bulle « Cadre non disponible »)');
-    // la case « Numéro » de la fiche ne se clique pas (décision du 22/12, 9 h 40) : aucun choix « numéro », aucune phrase sous les champs
+    assert.deepEqual(Object.keys(TEXTES_REPERES).sort(), ['champ', 'eco', 'introuvable', 'libelles', 'nonCharges', 'nonDisponible', 'sansCadres', 'scan', 'voirBon', 'voirChamp', 'voirLigne'], 'aucun message sur le cadre du numéro lui-même (C7 : « nonDisponible » ; CAD : les raisons de « – ⓘ »)');
+    // CAD : la case « Numéro » se clique comme la date et les totaux (un seul mécanisme, `type: 'champ'`) : aucun choix ni phrase propres au numéro
     const examiner = readFileSync(new URL('js/modules/achatsfactures/examiner.js', racine), 'utf8');
-    assert.doesNotMatch(examiner, /type: 'numero'|repere-phrase-numero|champ-reperable|data-repere-numero/);
+    assert.doesNotMatch(examiner, /type: 'numero'|repere-phrase-numero|data-repere-numero/);
   });
   test('N9 deux cadres de numéro pour la même facture (la base l\'interdit : filet) : aucun des deux ; un cadre mal formé : écarté', () => {
     const deux = indexerReperes(reperesLus([NUMERO, { ...NUMERO, ligne_id: 'l2', page: 4 }]));
