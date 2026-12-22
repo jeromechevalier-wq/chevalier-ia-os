@@ -214,6 +214,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // Liste des factures (20/12/2026, migration 135) : l'avancement de chaque facture (sommes par facture de v_affectation_lignes), lu par la liste et par le chiffre
   // « Factures en cours » du menu (compteurs_menu). Lecture seule ; pas ouverte à l'assistant ; jamais n8n (LECTURES_INTERDITES_N8N). Sans la vue : l'écran se replie seul.
   'v_factures_avancement',
+  // AF5a (20/12/2026, migration 136) : le chantier lu sur chaque bon et sa proposition (étape « Chantiers »), et la table Réglages › Achats › « Noms de chantiers lus ».
+  // Lecture de secours : base sans 136, aucune proposition et la section dit « pas encore installé ». La table noms_chantiers_lus n'est jamais ouverte en direct.
+  'v_chantiers_lus_bons', 'v_noms_chantiers_lus',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -271,7 +274,9 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'notes_articles_reference',
   // AF6 (18/12/2026) : l'affectation d'une facture (lire_affectation_facture_achat), les deux vues de la migration 100 : ce qui est posé (v_affectation_endroits, les deux questions) et ce que
   // chaque ligne reçoit (v_affectation_lignes). Lecture seule. Jamais la table affectations_achats ni les vues de répartition (affectations_reparties, v_factures_destinations…).
-  'v_affectation_endroits', 'v_affectation_lignes']);
+  'v_affectation_endroits', 'v_affectation_lignes',
+  // AF5a (136) : le chantier lu sur chaque bon et sa proposition, pour lire_affectation_facture_achat (même vue que l'écran).
+  'v_chantiers_lus_bons']);
 // AF1 (15/12/2026, migration 100), AF3b (16/12/2026) puis AF6 (18/12/2026) : v_affectation_lignes et v_affectation_endroits sont ouvertes à l'ÉCRAN (étape « Chantiers », LECTURES_NAVIGATEUR)
 // ET à l'assistant (sous-ensemble de l'écran, règle verrouillée par base-porte.test.js). La table affectations_achats n'est jamais ouverte (verrouillé par tests/achats-affectation-porte.test.js).
 /**
@@ -313,6 +318,7 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes', // 079 (N2) : noter un appel, « message copié », « Annuler » un contact : gestes d'une personne
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2) : reconnaître ou retirer un IBAN, geste d'une personne depuis l'écran seulement ; les fonctions SQL sont aussi fermées à n8n par la base (revoke)
   'affecter_facture', // 100 (AF1) : affecter une facture (chantier, Stock, catégorie), geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
+  'retirer_nom_chantier_lu', // 136 (AF5a) : supprimer une écriture de chantier retenue, geste d'une personne ; la base le refuse aussi à n8n (revoke, voie et personne)
   'factures_saisir_main', 'factures_refuser_meme', 'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a) : saisir une facture à la main, refuser un rapprochement : gestes d'une personne
   'factures_confirmer_meme', 'factures_trancher_ecart_saisie', 'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b) : « Oui, c'est la même facture » et l'écart saisie / PDF : gestes d'une personne
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
@@ -330,7 +336,8 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  * n8n n'atteint la base que par cette porte : il reste donc hors des vues d'affectation. La lecture par la porte ne nomme qu'une relation (aucune jointure, « select »
  * ne prend que des colonnes de cette relation, porte-requetes.js) : aucune autre route ne permet de nommer ces vues.
  */
-export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement']);
+export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
+  'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus']); // 136 (AF5a) : propositions et écritures retenues, jamais n8n
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */
