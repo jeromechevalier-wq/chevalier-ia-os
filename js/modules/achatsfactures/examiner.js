@@ -14,7 +14,7 @@ import { creerDonnees, ficheDeFacture, nomCourtDeFacture } from './donnees.js';
 import { enteteListe } from '../crm/barre-liste.js';
 import { creerDonneesExaminer, lireContenuFiche } from './donnees-examiner.js';
 import { creerZonePdf } from './pdf-lecteur.js';
-import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
+import { colonnesUtiles, bonsDe, intertitres, aDesBonsLisibles, BULLE_BL_NON_RELEVE, prixImprime, fraisImprime, aDeuxPrix, lectureQuiColle } from './lignes-facture.js';
 import { TEXTES_REPERES, indexerReperes, rangeeReperable, cadresDeLigne, cadresDeBon, cadresAPoser, ligneDuBon, statutReperes, bulleReperes, etiquetteLigne, etiquetteBon, phraseReperes } from './reperes-facture.js';
 import { chargement as chargementListe, etatErreur, etatVide } from './composants.js';
 import { controlerFacture, alertesAffichees, problemeLecture, synthese, normaliserIban, sirenDe, tvaUeDe, numeroFournisseurAffiche, controlesApresDecision, factureDeFournisseurEssai } from './controles.js';
@@ -577,7 +577,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     const cellulePrix = (l) => {
       const dep = l.id ? audessus.get(l.id) : null;
       const efface = l.champs_corriges?.includes('ligne_prix_unitaire_ht');
-      const prix = l.prix_unitaire_ht ?? (efface || l.ajoutee_a_la_main ? null : prixImprime(lu, 'eco_unitaires', l.position)); // éco-contribution : le montant unitaire imprimé
+      // éco-contribution : le montant unitaire imprimé ; taxes et gasoil d'un fournisseur qui les imprime (`frais_imprimes`) : leur prix imprimé. Jamais à la place d'une valeur corrigée ou d'une ligne ajoutée.
+      const prix = l.prix_unitaire_ht ?? (efface || l.ajoutee_a_la_main ? null : prixImprime(lu, 'eco_unitaires', l.position) ?? fraisImprime(lu, l.position)?.prix_unitaire_ht ?? null);
       if (!dep) return h('td', { class: 'montant', dataset: { libelle: nomPrix } }, prixSeul(prix) ?? (l.ligne_vide || l.ajoutee_a_la_main ? '—' : peutCorriger ? ouManque(euros(prix), BULLE_PRIX, nomPrix) : ouManque(euros(prix), BULLES_FACTURE.nonLu, nomPrix)));
       return h('td', { class: 'montant ct-prix-depasse', dataset: { libelle: nomPrix, role: 'prix-depasse' } }, h('span', { class: 'ct-prix-rouge' }, prixSeul(l.prix_unitaire_ht) ?? euros(l.prix_unitaire_ht)),
         h('span', { class: 'ct-prix-mention', dataset: { role: 'prix-mention' } }, mentionLigne(dep, l)));
@@ -602,6 +603,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (u) return quantiteUnite(l.quantite, u);
       return muette(l) ? quantiteUnite(l.quantite, '') : h('span', { class: 'qte-sans-unite' }, quantiteUnite(l.quantite, ''), ' ', iconeInfo(BULLE_UNITE_NON_LUE, 'Qté : unité'));
     };
+    // Taxes et gasoil (ligne « hors articles ») : la quantité IMPRIMÉE (`frais_imprimes`), seule (le PDF n'imprime pas d'unité), quand la ligne n'en a pas, sauf valeur corrigée ou ligne ajoutée à la main.
+    const quantiteImprimee = (l) => ((l.quantite === null || l.quantite === undefined) && !l.ajoutee_a_la_main && !l.champs_corriges?.includes('ligne_quantite')
+      ? fraisImprime(lu, l.position)?.quantite ?? null : null);
     const utiles = colonnesUtiles(d.lignes ?? []);
     const colonnes = ['Réf.', 'Désignation', 'Qté', deuxPrix ? 'Prix un. HT' : null, nomPrix, utiles.remise ? 'Remise' : null, 'Total HT', utiles.tva ? 'TVA' : null].filter(Boolean);
     const avecCrayon = true;
@@ -627,7 +631,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         onkeydown: (e) => touchesRepere(e, { type: 'ligne', ligneId: String(l.id), etiquette: etiquetteLigne(l) }) } : {}) },
       // « Remise » : une ligne SANS remise n'est pas une donnée manquante (décision du 02/12/2026) : « — » comme avant, pas un ⓘ par ligne.
       h('td', { dataset: { libelle: 'Réf.' } }, l.ligne_vide || l.ajoutee_a_la_main ? champOuTiret(l.reference_fournisseur) : ouManque(champOuTiret(l.reference_fournisseur), BULLES_FACTURE.nonLu, 'Réf.')), celluleDesignation(l),
-      h('td', { dataset: { libelle: 'Qté' } }, nombre(l.quantite) === '—' ? muette(l) ? '—' : [ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté'), libelleUniteAchat(l.unite) ? ` ${libelleUniteAchat(l.unite)}` : null] : celluleQuantite(l)), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
+      h('td', { dataset: { libelle: 'Qté' } }, quantiteImprimee(l) !== null ? quantiteUnite(quantiteImprimee(l), '') : nombre(l.quantite) === '—' ? muette(l) ? '—' : [ouManque('—', peutCorriger ? BULLE_QUANTITE : BULLES_FACTURE.nonLu, 'Qté'), libelleUniteAchat(l.unite) ? ` ${libelleUniteAchat(l.unite)}` : null] : celluleQuantite(l)), deuxPrix ? celluleCatalogue(l) : null, cellulePrix(l),
       utiles.remise ? h('td', { dataset: { libelle: 'Remise' } }, l.remise_pct ? `${nombre(l.remise_pct)} %` : '—') : null, h('td', { class: 'montant', dataset: { libelle: 'Total HT' } }, muette(l, l.montant_ht) ? '—' : ouManque(euros(l.montant_ht), BULLES_FACTURE.nonLu, 'Total HT')),
       utiles.tva ? h('td', { dataset: { libelle: 'TVA' } }, l.taux_tva === null || l.taux_tva === undefined ? muette(l) ? '—' : ouManque('—', BULLES_FACTURE.nonLu, 'TVA') : `${nombre(l.taux_tva)} %`) : null,
       corrections.celluleCrayon(l));

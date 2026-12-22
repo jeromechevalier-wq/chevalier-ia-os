@@ -111,6 +111,106 @@ export default {
       "depuis": "2026-12-13"
     },
     {
+      "id": "durance",
+      "nom": "Durance Béton",
+      "reconnu_par": [
+        "SIREN 007 050 149"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Chaque rangée « jj/mm - LIEU » est un béton ET ouvre une livraison : les lignes du dessous en font partie, jusqu'à la livraison suivante.",
+        "Le lieu n'est jamais la désignation des autres lignes (pompage, tuyaux, adjuvant, transport).",
+        "Les taxes et l'indexation du gasoil, à la fin, gardent leur quantité et leur prix imprimés ; les rangées d'explication sans chiffres ne sont pas des lignes."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Lues par le code, sans IA, si son SIREN est sur la rangée « SIRET » du vendeur ; mise en page inconnue ou lignes qui ne font pas le total HT : lecture commune.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "livraisons_datees",
+          "nom": "Livraisons datées",
+          "quoi": "Chaque rangée « jj/mm - LIEU » est un béton et ouvre une livraison, jusqu'à la suivante ; montrée « Livraison du jj/mm · Lieu : … ».",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "lieu",
+          "nom": "Lieu de livraison",
+          "quoi": "Le lieu est une ville, gardée comme texte de la livraison : un indice pour proposer un chantier, jamais une affectation d'office.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "formes_de_ligne",
+          "nom": "Lignes sur deux rangées",
+          "quoi": "Une ligne peut être imprimée sur deux rangées (le nom un peu plus haut que les chiffres) : elle est recollée seulement si quantité × prix = total au centime.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "milliers",
+          "nom": "Montant coupé en deux",
+          "quoi": "Un montant sorti en deux morceaux (« 1 | 000,00 ») est recollé ; la découpe est choisie par le calcul ; deux découpes possibles : ligne non lue.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "mots_recolles",
+          "nom": "Mots recollés",
+          "quoi": "Les mots coupés par le PDF autour d'une lettre accentuée ou d'une lettre seule sont recollés, dans les désignations et les lieux.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "taxes_gasoil",
+          "nom": "Taxes et gasoil",
+          "quoi": "Taxes et indexation du gasoil : hors articles, à part des livraisons, mais leur quantité et leur prix imprimés sont montrés dans Qté et Prix.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "cadres_lignes",
+          "nom": "Cadres jaunes des lignes",
+          "quoi": "Ce fichier repère lui-même la rangée de chaque ligne (référence après le lieu ou le nom) ; un cadre prend la ligne entière ; sans preuve, la règle commune.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "cadres_livraisons",
+          "nom": "Cadres jaunes des livraisons",
+          "quoi": "La livraison et sa ville sont surlignées sur la rangée datée ; deux livraisons de même date et même ville n'ont pas de cadre (jamais un cadre deviné).",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "avoir",
+          "nom": "Avoir",
+          "quoi": "Aucun avoir de ce fournisseur n'a été vu : un document avec le mot « AVOIR » ou un total négatif n'est pas lu par le code, la lecture commune décide.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "L'IA reçoit une consigne propre : livraisons datées, lieu jamais recopié dans une autre ligne, taxes et gasoil avec quantité et prix.",
+          "depuis": "2026-12-21",
+          "ref": "PR B5"
+        }
+      ],
+      "depuis": "2026-12-21"
+    },
+    {
       "id": "fournisseur-facturx",
       "nom": "Fournisseur Factur-X",
       "reconnu_par": [

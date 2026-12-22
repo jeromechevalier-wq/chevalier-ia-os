@@ -108,7 +108,12 @@ export const bulleReperes = (statut) => (statut === 'scan' ? TEXTES_REPERES.scan
 
 /** L'étiquette courte d'une ligne (« Ligne 3 ») et d'un bon (« BL n° … » ; un retour de marchandise : « Retour n° … »). Jamais de texte lu sur le PDF autre que le numéro du bon déjà affiché. */
 export const etiquetteLigne = (ligne) => `Ligne ${ligne.position}`;
-export const etiquetteBon = (bon) => `${bon.type === 'AV' ? 'Retour' : 'BL'} n° ${bon.numero}`;
+// Une livraison sans numéro imprimé (type « LIV ») : « Livraison du jj/mm », comme son titre dans « Les lignes » (lignes-facture.js, `titreBon`), jamais le numéro fabriqué.
+export const etiquetteBon = (bon) => {
+  if (bon.type !== 'LIV') return `${bon.type === 'AV' ? 'Retour' : 'BL'} n° ${bon.numero}`;
+  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(bon.date ?? ''));
+  return m ? `Livraison du ${m[2]}/${m[1]}` : 'Livraison';
+};
 
 /** La phrase sous le tableau : « Ligne 3 : cadre posé sur la facture. » ou « Ligne 3 » (l'écran ajoute alors le ⓘ SEUL, sans tiret). */
 export const phraseReperes = (etiquette, statut) => (statut === 'trouve' ? `${etiquette} : cadre posé sur la facture.` : etiquette);

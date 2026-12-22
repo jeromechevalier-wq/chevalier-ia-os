@@ -317,6 +317,17 @@ test('AF3b.2 AF3b.3 le même tableau groupé par bon, 4 colonnes ; une case sur 
   await capturer(page, 'AF3b-3-sombre', etape(page));
 });
 
+test('B5 livraison sans numéro imprimé : l’étape « Chantiers » titre chaque bon « Livraison du jj/mm · Lieu : … », jamais le numéro fabriqué', async ({ page }) => {
+  // Valeurs inventées : un fournisseur dont chaque rangée datée ouvre une livraison (type LIV, numéro fabriqué « jj/mm - LIEU »).
+  const livraisons = BONS.map((b, k) => ({ ...b, type: 'LIV', numero: `${b.date.slice(8, 10)}/${b.date.slice(5, 7)} - LIEU ESSAI ${k + 1}`, chantier: `LIEU ESSAI ${k + 1}`, libelle_chantier: 'Lieu', commande: null }));
+  await ouvrirFiche(page, 'af1', { factures: factures().map((f) => (f.id === 'af1' ? { ...f, extraction: { ...f.extraction, regle_fournisseur: 'durance', bons: livraisons } } : f)) });
+  await ouvrirEtape(page);
+  await expect(etape(page).locator('tr[data-role="bon"]')).toHaveCount(5);
+  await expect(etape(page).locator('tr[data-role="bon"]').first()).toContainText('Livraison du 02/12 · Lieu : LIEU ESSAI 1');
+  await expect(etape(page).locator('tr[data-role="bon"]').first()).not.toContainText('BL n°');
+  await capturer(page, 'B5-etape-chantiers-livraisons', etape(page));
+});
+
 test('AF3b.4 le menu d’une case : chercher, « ↺ Comme au-dessus », « Aucun chantier » en premier, « Stock », les chantiers ouverts ; « À choisir » et « Créer un chantier » sur toute la facture', async ({ page }) => {
   await ouvrirFiche(page, 'af1');
   await ouvrirEtape(page);
