@@ -15,7 +15,8 @@ const ESPACE = Object.freeze({ siren: '100000009', noms: ['Client Exemple'] });
 describe('K1. Contact du fournisseur : lecture commune', () => {
   test('K1.1 la consigne demande la clé contact_fournisseur, la personne désignée par le VENDEUR, jamais le client, rien d\'inventé', () => {
     assert.match(CONSIGNE_LECTURE, /"contact_fournisseur" : \{"nom":texte ou null,"fonction":texte ou null,"telephone":texte ou null,"email":texte ou null\}/);
-    assert.match(CONSIGNE_LECTURE, /VENDEUR désigne comme contact de ce client/);
+    assert.match(CONSIGNE_LECTURE, /la personne DE L'ENTREPRISE DU VENDEUR qui suit ce client/);
+    assert.match(CONSIGNE_LECTURE, /ni un tiers \(transporteur, chauffeur, affactureur\)/);
     assert.match(CONSIGNE_LECTURE, /jamais le client ni une personne du client/);
     assert.match(CONSIGNE_LECTURE, /jamais le standard/);
     assert.match(CONSIGNE_LECTURE, /n'invente rien/);
@@ -23,8 +24,8 @@ describe('K1. Contact du fournisseur : lecture commune', () => {
   test('K1.2 contactSur : longueurs bornées, téléphone tel qu\'imprimé, e-mail gardé seulement s\'il a une forme simple ; tout vide → null', () => {
     assert.deepEqual(contactSur(CONTACT), CONTACT);
     assert.equal(contactSur({ nom: 'x'.repeat(300) }).nom.length, 200);
-    assert.equal(contactSur({ fonction: 'f'.repeat(100) }).fonction.length, 80);
-    assert.equal(contactSur({ telephone: '+33 (0)4.00-00 00 00 poste 12 '.repeat(3) }).telephone.length, 40);
+    assert.equal(contactSur({ nom: 'Contact exemple', fonction: 'f'.repeat(100) }).fonction.length, 80);
+    assert.equal(contactSur({ nom: 'Contact exemple', telephone: '04 00 00 00 00 / 04 00 00 00 01 / 04 00 00 00 02' }).telephone, null, 'plus de 40 caractères : jamais coupé, pas gardé');
     assert.equal(contactSur({ telephone: '04.00.00.00.00' }).telephone, '04.00.00.00.00', 'aucune mise en forme');
     assert.deepEqual(contactSur({ nom: 'Contact exemple', email: 'pas une adresse' }), { nom: 'Contact exemple', fonction: null, telephone: null, email: null });
     assert.equal(contactSur({ email: 'pas-une-adresse' }), null);
@@ -59,5 +60,22 @@ describe('K1. Contact du fournisseur : lecture commune', () => {
     assert.equal(c.vus.length, 1);
     assert.equal(lu.appels.length, 1, 'le coût de cet appel reste noté comme avant');
     assert.deepEqual(lu.scan.extraction.contact_fournisseur, CONTACT);
+  });
+
+  test('R2 une réponse de l\'IA qui n\'est ni null ni un objet (un texte, une liste) : clé absente (« pas cherché »), jamais « pas écrit »', () => {
+    for (const v of ['Contact exemple 04 00 00 00 00', 12, ['Contact exemple'], true]) {
+      assert.ok(!Object.hasOwn(mettreEnForme({ ...BASE, contact_fournisseur: v }).scan.extraction, 'contact_fournisseur'), JSON.stringify(v));
+    }
+  });
+  test('R3 une fonction seule n\'est pas un contact (même condition que la porte) : null, « pas écrit »', () => {
+    assert.equal(contactSur({ fonction: 'chargé de clientèle' }), null);
+    assert.equal(mettreEnForme({ ...BASE, contact_fournisseur: { fonction: 'commercial' } }).scan.extraction.contact_fournisseur, null);
+  });
+  test('R4 garde par le code : un contact au nom du client lu ou de l\'espace n\'est pas gardé ; fournisseur douteux non plus', () => {
+    const client = mettreEnForme({ ...BASE, destinataire: { nom: 'Client Destinataire SARL' }, contact_fournisseur: { nom: 'CLIENT DESTINATAIRE', telephone: '04 00 00 00 00' } }).scan.extraction;
+    assert.ok(!Object.hasOwn(client, 'contact_fournisseur'), 'nom du destinataire');
+    const espace = mettreEnForme({ ...BASE, contact_fournisseur: { nom: 'Client Exemple', email: 'contact@exemple.test' } }, { espace: ESPACE }).scan.extraction;
+    assert.ok(!Object.hasOwn(espace, 'contact_fournisseur'), 'nom de l\'espace');
+    assert.deepEqual(mettreEnForme({ ...BASE, contact_fournisseur: CONTACT }, { espace: ESPACE }).scan.extraction.contact_fournisseur, CONTACT, 'un autre nom reste gardé');
   });
 });

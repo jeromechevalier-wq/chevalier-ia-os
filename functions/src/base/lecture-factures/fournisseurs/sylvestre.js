@@ -22,6 +22,8 @@ const RE_FIN_TABLEAU = /^(?:Taxe \| %|Le \| soussigné|TOTAL\b)/;
 const RE_FRAIS = /\bFrais Fact\. \| (\d[\d ]*,\d\d)$/;
 const RE_UNITE = /^[A-Z][A-Z0-9²³]{0,7}$/;
 const LIBELLE_REF = 'Réf';
+/** Le début d'une ligne d'adresse (numéro, code postal, ZA, RUE…) : sépare le nom du client de son adresse, et n'est jamais pris pour le nom du contact du vendeur. */
+const RE_ADRESSE = /^(\d{1,4}[ ,]|\d{5}\b|(ZA|ZI|ZAE|ZAC|Z\.A|RUE|AVENUE|ROUTE|CHEMIN|QUARTIER|BP|LIEU[- ]DIT)\b)/i;
 
 const nombre = (s) => Number(String(s).replace(/\s/g, '').replace(',', '.'));
 const cellules = (rang) => rang.split('|').map((c) => c.trim());
@@ -120,7 +122,7 @@ function destinataire(rangs) {
       gardes.push(c[k]);
     }
   }
-  const a = gardes.findIndex((x) => /^(\d{1,4}[ ,]|\d{5}\b|(ZA|ZI|ZAE|ZAC|Z\.A|RUE|AVENUE|ROUTE|CHEMIN|QUARTIER|BP|LIEU[- ]DIT)\b)/i.test(x));
+  const a = gardes.findIndex((x) => RE_ADRESSE.test(x));
   const nom = sansBarres((a < 0 ? gardes.slice(0, 1) : gardes.slice(0, a)).join(' ')) || null;
   const adresse = a < 0 ? null : sansBarres(gardes.slice(a).join(' ')) || null;
   const cee = rangs[j];
@@ -132,20 +134,21 @@ function destinataire(rangs) {
 
 /**
  * B3 (22/12/2026) : le contact du vendeur imprimé dans le même cadre que le client (entre « Date : » et « Identification CEE ») : « Chargé clientèle : | <nom> », « Tel : | <numéro> »,
- * « Mail : <adresse> » (ou « Mail : | <adresse> »). Rend { nom, fonction, telephone, email } tels qu'imprimés (fonction = le libellé, sans les deux-points), ou null : cherché, rien d'écrit.
+ * « Mail : <adresse> » (ou « Mail : | <adresse> »). Rend { nom, fonction, telephone, email } tels qu'imprimés (fonction = le libellé, sans les deux-points), null (cadre trouvé, rien d'écrit),
+ * ou undefined (cadre introuvable : pas cherché, la clé n'est pas posée). Le nom n'est jamais une cellule avec un chiffre ou une forme d'adresse (celle du client, seconde mise en page).
  * Ces libellés restent retirés du client (`destinataire`) : ils ne sont jamais pris pour lui.
  */
 function contactDuVendeur(rangs) {
   const i = rangs.findIndex((r) => /^Date : \| \d{2}\/\d{2}\/\d{4}/.test(r));
   const j = rangs.findIndex((r, k) => k > i && /^Identification CEE :/.test(r));
-  if (i < 0 || j < 0 || j - i > 15) return null;
+  if (i < 0 || j < 0 || j - i > 15) return undefined;
   const c = { nom: null, fonction: null, telephone: null, email: null };
   for (const rang of rangs.slice(i, j)) {
     const x = cellules(rang);
     for (let k = 0; k < x.length; k += 1) {
       const suivante = k + 1 < x.length && !/:$/.test(x[k + 1]) ? x[k + 1] : null;
       const charge = /^(Charg[ée] client[èe]le) ?:$/i.exec(x[k]);
-      if (charge && suivante && !c.nom) { c.nom = suivante; c.fonction = charge[1]; k += 1; continue; }
+      if (charge && suivante && !c.nom && !/\d/.test(suivante) && !RE_ADRESSE.test(suivante)) { c.nom = suivante; c.fonction = charge[1]; k += 1; continue; }
       if (/^T[ée]l ?:$/i.test(x[k]) && suivante && /^[0-9 +.()-]+$/.test(suivante) && !c.telephone) { c.telephone = suivante; k += 1; continue; }
       const mail = /^Mail ?:\s*(\S+@\S+)$/i.exec(x[k]);
       if (mail && !c.email) { c.email = mail[1]; continue; }
@@ -154,6 +157,9 @@ function contactDuVendeur(rangs) {
   }
   return c.nom || c.telephone || c.email ? c : null;
 }
+
+/** La clé `contact_fournisseur` seulement si le cadre a été trouvé (undefined : pas cherché, clé absente). */
+const contactPose = (c) => (c === undefined ? {} : { contact_fournisseur: c });
 
 /** Le document du PDF (toutes ses pages) → ce que `mettreEnForme` attend, ou null (mise en page, SIREN du vendeur, titre ou type non reconnus : la lecture de tout le monde prend le relais). */
 function lireDocument(pages) {
@@ -231,7 +237,7 @@ function lireDocument(pages) {
     lu: {
       fournisseur, adresse_fournisseur: siege ? siege.trim() : null, siret, numero,
       date: date ? iso(date[3], date[2], date[1]) : null, echeance: ech ? iso(ech[3], ech[2], ech[1]) : null, iban,
-      total_ht: ht, total_tva: tva, total_ttc: ttc, destinataire: destinataire(premiere), contact_fournisseur: contactDuVendeur(premiere),
+      total_ht: ht, total_tva: tva, total_ttc: ttc, destinataire: destinataire(premiere), ...contactPose(contactDuVendeur(premiere)),
       lignes: lignes.map((l) => ({ ...l, taux_tva: unTaux })),
     },
   };

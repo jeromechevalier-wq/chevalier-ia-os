@@ -45,7 +45,7 @@ Ajoute la clé "siren" : les 9 chiffres du SIREN du FOURNISSEUR, écrits sans es
 Ajoute la clé "tva" : le n° de TVA intracommunautaire du FOURNISSEUR, écrit sans espace (ex. FR12345678901 ou PL1234567890), jamais celui du client ni d'un tiers (affactureur, transporteur) ; null s'il ne figure pas sur la facture.
 Ajoute la clé "adresse_fournisseur" : l'adresse du FOURNISSEUR (de son agence) en une ligne, ou null.
 Ajoute la clé "destinataire" : {"nom":texte ou null,"adresse":texte ou null,"siren":9 chiffres ou null,"siret":14 chiffres ou null,"tva":n° de TVA intracommunautaire du client ou null}, le client à qui la facture est adressée (jamais le fournisseur) ; ce qui n'est pas écrit sur la facture est null.
-Ajoute la clé "contact_fournisseur" : {"nom":texte ou null,"fonction":texte ou null,"telephone":texte ou null,"email":texte ou null}, la personne que le VENDEUR désigne comme contact de ce client (chargé de clientèle, commercial, « votre contact », « affaire suivie par »), chaque valeur telle qu'imprimée ; jamais le client ni une personne du client, jamais le standard ou l'adresse générale du vendeur sans personne nommée ; si aucune personne n'est écrite, mets null ; n'invente rien.
+Ajoute la clé "contact_fournisseur" : {"nom":texte ou null,"fonction":texte ou null,"telephone":texte ou null,"email":texte ou null}, la personne DE L'ENTREPRISE DU VENDEUR qui suit ce client (chargé de clientèle, commercial, « votre contact », « affaire suivie par »), chaque valeur telle qu'imprimée ; jamais le client ni une personne du client (« commandé par », « contact chantier »), ni un tiers (transporteur, chauffeur, affactureur), jamais le standard ou l'adresse générale du vendeur sans personne nommée ; si aucune personne n'est écrite, mets null ; n'invente rien.
 Le port, l'éco-participation, les autres frais et la remise globale sont chacun une ligne de "lignes" quand ils figurent dans le tableau, avec "frais": true, quantite, unite et prix_unitaire_ht à null ; une remise a un total_ht négatif.
 Colonnes de prix : "prix_unitaire_ht" est TOUJOURS le prix unitaire NET (celui réellement payé, après remise). Si le tableau a une colonne de prix brut / catalogue et une colonne de remise en %, mets le prix brut dans "prix_brut_ht", la remise dans "remise_pct" (nombre, ex. 38) et le prix net dans "prix_unitaire_ht" ; sans remise, "remise_pct" et "prix_brut_ht" sont null.
 Chaque ligne porte "bon_livraison" : le numéro du bon de livraison (BL) du bloc de lignes auquel elle appartient quand le bon est cité en tête du bloc (« BL n° … », « Bon de livraison … », « Votre livraison … ») ; null si la facture n'en cite pas ou si tu hésites entre deux numéros.
@@ -125,13 +125,29 @@ export function destinataireSur(v) {
 const EMAIL_SIMPLE = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
 /**
  * B3 (22/12/2026) : le contact du fournisseur lu sur la facture → { nom, fonction, telephone, email } (chacun texte ou null), ou null si rien n'est écrit. Nom 200 caractères au plus,
- * fonction 80, téléphone 40 TEL QU'IMPRIMÉ (aucune mise en forme), e-mail gardé seulement s'il a une forme simple valide (même forme que `est_email` de la base). Rien d'inventé.
+ * fonction 80, téléphone TEL QU'IMPRIMÉ (aucune mise en forme ; plus de 40 caractères : null), e-mail gardé seulement s'il a une forme simple valide (même forme que `est_email` de la base). Rien d'inventé.
  */
 export function contactSur(v) {
   if (!v || typeof v !== 'object') return null;
   const brut = texteSur(v.email ?? v.mail, 254);
-  const c = { nom: texteSur(v.nom, 200), fonction: texteSur(v.fonction, 80), telephone: texteSur(v.telephone ?? v.tel, 40), email: brut && EMAIL_SIMPLE.test(brut) ? brut : null };
-  return c.nom || c.fonction || c.telephone || c.email ? c : null;
+  const tel = texteSur(v.telephone ?? v.tel, 1000);
+  // Un téléphone de plus de 40 caractères (deux numéros sur une ligne, texte autour) n'est jamais coupé : il n'est pas gardé (la porte le refuserait).
+  const c = { nom: texteSur(v.nom, 200), fonction: texteSur(v.fonction, 80), telephone: tel && Array.from(tel).length <= 40 ? tel : null, email: brut && EMAIL_SIMPLE.test(brut) ? brut : null };
+  // Même condition que la porte des contacts (078) et l'écran : un nom, un téléphone ou un e-mail ; une fonction seule n'est pas un contact.
+  return c.nom || c.telephone || c.email ? c : null;
+}
+/**
+ * B3 : la clé `contact_fournisseur` est-elle rangée ? Seulement si la lecture la porte ET que sa valeur est null (cherché, rien d'écrit) ou un objet (autre chose, un texte par exemple :
+ * clé absente, « pas cherché », jamais « pas écrit » sans l'avoir vu). Jamais pour une lecture inversée, un fournisseur écarté ou douteux (le contact peut être celui du client),
+ * ni quand le nom du contact est celui du client lu ou de l'espace (pas de supposition : le contact n'est pas gardé).
+ */
+function contactGarde(l, { inversion, estLeClient, doute, nomsClient }) {
+  if (!Object.hasOwn(l, 'contact_fournisseur') || inversion || estLeClient || doute) return false;
+  const v = l.contact_fournisseur;
+  if (v === null) return true;
+  if (typeof v !== 'object' || Array.isArray(v)) return false;
+  const nom = texteSur(v.nom, 200);
+  return !(nom && nomsClient.some((n) => n && memeNom(nom, n)));
 }
 const FORMES_JURIDIQUES = new Set(['sas', 'sasu', 'sarl', 'eurl', 'sa', 'sci', 'snc', 'scop', 'selarl', 'earl', 'gaec', 'ei', 'eirl', 'scea', 'sca', 'scm', 'sccv', 'sel', 'selas', 'association']);
 /**
@@ -288,7 +304,7 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
     destinataire: destinataireFinal,
     // B3 : le contact du fournisseur, SEULEMENT si la lecture l'a cherché (clé présente, même à null : « cherché, rien d'écrit ») ; clé absente = « pas cherché ».
     // Jamais pour une lecture inversée ou un fournisseur écarté : le contact lu peut être celui du client.
-    ...(Object.hasOwn(l, 'contact_fournisseur') && !inversion && !estLeClient ? { contact_fournisseur: contactSur(l.contact_fournisseur) } : {}),
+    ...(contactGarde(l, { inversion, estLeClient, doute, nomsClient: [destinataire.nom, ...nomsEspace] }) ? { contact_fournisseur: contactSur(l.contact_fournisseur) } : {}),
     numero, date_facture: date, echeance: dateSur(l.echeance), iban, montant_ht: m(ht), montant_tva: m(tva), montant_ttc: m(ttc),
   };
   const forme = {

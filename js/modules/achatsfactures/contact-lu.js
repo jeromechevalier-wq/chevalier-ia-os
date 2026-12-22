@@ -14,6 +14,7 @@ export const TEXTES_CONTACT_LU = Object.freeze({
   ajoute: 'Contact ajouté.',
   panne: '✕ Le contact n’a pas pu être ajouté. Rien n’est perdu : réessaie.',
   reessayer: 'Réessayer',
+  aLaMain: 'Ajoute-le à la main dans les Négociations du fournisseur.',
 });
 
 /** Les refus de la porte des contacts (078) : ce ne sont pas des pannes, « Réessayer » n'y changerait rien ; la phrase de la porte est montrée telle quelle. */
@@ -25,7 +26,7 @@ const texte = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 export function contactRange(v) {
   if (!v || typeof v !== 'object') return null;
   const c = { nom: texte(v.nom), fonction: texte(v.fonction), telephone: texte(v.telephone), email: texte(v.email) };
-  return c.nom || c.telephone || c.email || c.fonction ? c : null;
+  return c.nom || c.telephone || c.email ? c : null;   // même condition que la porte (078) : une fonction seule n'est pas un contact
 }
 
 /** L'état du contact d'une extraction : { etat: 'lu' | 'pas_ecrit' | 'pas_cherche', contact } (contact : seulement pour « lu »). */
@@ -61,6 +62,12 @@ export const corpsAjoutContact = (fournisseurId, contact) => {
   const c = contactRange(contact) ?? {};
   return { fournisseur_id: fournisseurId, nom: c.nom ?? null, telephone: c.telephone ?? null, email: c.email ?? null };
 };
+
+/** La phrase d'un refus : celle de la porte ; pour une valeur imprimée que la porte n'accepte pas (téléphone, e-mail, nom trop long), elle dit aussi quoi faire (la carte n'a pas de crayon). */
+export function phraseRefus(e) {
+  const base = String(e?.message ?? '').trim() || TEXTES_CONTACT_LU.panne;
+  return ['telephone_invalide', 'email_invalide', 'texte_trop_long'].includes(e?.code ?? e?.codeServeur) ? `${base} ${TEXTES_CONTACT_LU.aLaMain}` : base;
+}
 
 /** Un échec de l'ajout : 'refus' (la porte a refusé, sa phrase est dite, sans « Réessayer »), 'doublon' (déjà là : on relit) ou 'panne' (réseau, serveur : « Réessayer »). */
 export function natureEchec(e) {

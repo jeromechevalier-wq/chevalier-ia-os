@@ -3,7 +3,7 @@
 // fournisseur : rien n'est ajouté sans ce clic, par la porte existante `ajouter_contact_fournisseur` (078), la même que l'écran Négociations et l'assistant. L'extraction n'est jamais modifiée.
 // Les contacts actifs sont lus APRÈS l'affichage de la fiche (jamais bloquant) ; en panne, le bouton s'affiche quand même (la porte refuse un doublon).
 import { h, toast, valeurManquante, iconeInfo, signalerBoutonOccupe } from '../../os/ui.js';
-import { TEXTES_CONTACT_LU as T, etatContact, explicationContact, contactDejaConnu, corpsAjoutContact, natureEchec } from './contact-lu.js';
+import { TEXTES_CONTACT_LU as T, etatContact, explicationContact, contactDejaConnu, corpsAjoutContact, natureEchec, phraseRefus as phraseDuRefus } from './contact-lu.js';
 
 /**
  * `lireContacts(fournisseurId)` → { lecture, lignes } (ne lève jamais) ; `ajouterContact(corps)` : l'action de la porte ; `estLecteur()` : compte en lecture seule ; `vivant()` : l'écran est encore là.
@@ -46,7 +46,7 @@ export function creerContactLu({ lireContacts, ajouterContact, estLecteur = () =
     } catch (e) {
       if (cle !== pour) return;
       const nature = natureEchec(e);
-      if (nature === 'doublon') { geste = 'ajoute'; void chargerContacts(fournisseurId, pour); } else if (nature === 'refus') { geste = 'refus'; phraseRefus = e?.message || T.panne; } else geste = 'panne';
+      if (nature === 'doublon') { geste = 'ajoute'; void chargerContacts(fournisseurId, pour); } else if (nature === 'refus') { geste = 'refus'; phraseRefus = phraseDuRefus(e); } else geste = 'panne';
     }
     redessiner();
   }

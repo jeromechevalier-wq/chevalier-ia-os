@@ -287,4 +287,16 @@ describe('K2. Contact du vendeur lu par le code (B3)', () => {
     assert.equal(lu.scan.extraction.lecture, 'ia');
     assert.deepEqual(lu.scan.extraction.contact_fournisseur, CONTACT);
   });
+
+  test('R1 cadre du client introuvable (pas de rangée « Date : ») : contact PAS cherché, clé absente (jamais « pas écrit »)', async () => {
+    const sansDate = [FACTURE_A[0].map((r) => (r.startsWith('Date : |') ? r.replace('Date : | 31/01/2026', 'Le | 31/01/2026') : r))];
+    assert.ok(!Object.hasOwn(REGLE.lire(sansDate).documents[0]?.lu ?? {}, 'contact_fournisseur'));
+  });
+  test('R5 le nom n\'est jamais une cellule avec un chiffre ou une forme d\'adresse', () => {
+    const adresse = [FACTURE_A[0].map((r) => (r.startsWith('Chargé clientèle') ? 'Chargé clientèle : | 1 RUE DES ESSAIS' : r))];
+    const c = REGLE.lire(adresse).documents[0].lu.contact_fournisseur;
+    assert.deepEqual([c.nom, c.fonction, c.telephone], [null, null, '0000000000']);
+    const za = [FACTURE_A[0].map((r) => (r.startsWith('Chargé clientèle') ? 'Chargé clientèle : | ZA DES ESSAIS' : r))];
+    assert.equal(REGLE.lire(za).documents[0].lu.contact_fournisseur.nom, null);
+  });
 });

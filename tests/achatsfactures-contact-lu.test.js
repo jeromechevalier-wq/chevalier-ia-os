@@ -1,7 +1,7 @@
 // B3 (22/12/2026) : le contact du fournisseur lu sur la facture, partie pure (états, « déjà connu », corps de la porte, nature d'un échec). Sans navigateur. Contacts d'exemple inventés.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { etatContact, contactDejaConnu, corpsAjoutContact, natureEchec, explicationContact, TEXTES_CONTACT_LU } from '../js/modules/achatsfactures/contact-lu.js';
+import { etatContact, contactDejaConnu, corpsAjoutContact, natureEchec, explicationContact, phraseRefus, TEXTES_CONTACT_LU } from '../js/modules/achatsfactures/contact-lu.js';
 
 const LU = Object.freeze({ nom: 'Contact exemple', fonction: 'chargé de clientèle', telephone: '04 00 00 00 00', email: 'contact@exemple.test' });
 
@@ -12,6 +12,7 @@ describe('K4.1 contact-lu.js', () => {
     assert.deepEqual(etatContact({ contact_fournisseur: { nom: ' ', telephone: null } }), { etat: 'pas_ecrit', contact: null });
     assert.deepEqual(etatContact({ numero: 'A1' }), { etat: 'pas_cherche', contact: null });
     assert.deepEqual(etatContact(null), { etat: 'pas_cherche', contact: null });
+    assert.deepEqual(etatContact({ contact_fournisseur: { fonction: 'commercial' } }), { etat: 'pas_ecrit', contact: null }, 'R3 : une fonction seule n\'est pas un contact');
     assert.equal(explicationContact('pas_ecrit'), 'Pas de contact écrit sur cette facture.');
     assert.equal(explicationContact('pas_cherche'), 'Le contact n’a pas été cherché sur cette facture.');
     assert.equal(explicationContact('lu'), null);
@@ -45,5 +46,10 @@ describe('K4.1 contact-lu.js', () => {
     assert.equal(TEXTES_CONTACT_LU.deja, '✓ Déjà dans les contacts du fournisseur');
     assert.equal(TEXTES_CONTACT_LU.panne, '✕ Le contact n’a pas pu être ajouté. Rien n’est perdu : réessaie.');
     assert.equal(TEXTES_CONTACT_LU.titre, 'Contact du fournisseur (lu sur la facture)');
+  });
+
+  test('K4.1g refus d\'une valeur imprimée (téléphone, e-mail, nom trop long) : la phrase de la porte dit aussi quoi faire ; les autres refus restent tels quels', () => {
+    assert.equal(phraseRefus({ code: 'telephone_invalide', message: 'Ce numéro de téléphone n’est pas valide.' }), 'Ce numéro de téléphone n’est pas valide. Ajoute-le à la main dans les Négociations du fournisseur.');
+    assert.equal(phraseRefus({ code: 'trop_de_contacts', message: 'Ce fournisseur a déjà 10 contacts.' }), 'Ce fournisseur a déjà 10 contacts.');
   });
 });
