@@ -204,7 +204,8 @@ function importsDuFichier(texte) {
 // deux voisins ; son import de ./calcul-surcout.js est réécrit vers ./achats-calcul-surcout.js.
 const COPIES_COMMUN = [['calcul-surcout.js', 'achats-calcul-surcout.js'], ['formats-prix.js', 'achats-formats-prix.js'], ['ecarts.js', 'achats-ecarts.js'],
   ['surcout-fournisseurs.js', 'achats-surcout-fournisseurs.js'],
-  ['negociations.js', 'achats-negociations.js']]; // 048 : les mots des négociations pour l'assistant (n'importe que calcul-surcout.js, pour les raisons du surcoût)
+  ['negociations.js', 'achats-negociations.js'], // 048 : les mots des négociations pour l'assistant (n'importe que calcul-surcout.js, pour les raisons du surcoût)
+  ['cout-hausses-mots.js', 'achats-cout-hausses-mots.js']]; // 137 (machine à calculer les hausses, PR 2b) : les raisons du coût des hausses (n'importe rien)
 const IMPORTS_PERMIS_COMMUN = { 'calcul-surcout.js': ['./ecarts.js', './formats-prix.js'], 'surcout-fournisseurs.js': ['./calcul-surcout.js', './ecarts.js', './formats-prix.js'],
   'negociations.js': ['./calcul-surcout.js'] };
 for (const [source, copie] of COPIES_COMMUN) {
@@ -215,7 +216,7 @@ for (const [source, copie] of COPIES_COMMUN) {
   writeFileSync(join(destination, copie), texte.replaceAll("from './formats-prix.js'", "from './achats-formats-prix.js'").replaceAll("from './ecarts.js'", "from './achats-ecarts.js'")
     .replaceAll("from './calcul-surcout.js'", "from './achats-calcul-surcout.js'"));
 }
-console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js, achats-ecarts.js, achats-surcout-fournisseurs.js et achats-negociations.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
+console.log('functions/partage/achats-calcul-surcout.js, achats-formats-prix.js, achats-ecarts.js, achats-surcout-fournisseurs.js, achats-negociations.js et achats-cout-hausses-mots.js mis à jour (copies de js/modules/achatscommun/, imports réécrits)');
 
 // PERF1 · P2 (16/12/2026) : les chiffres du menu en UN appel (action `compteurs_menu` de la porte, functions/src/base/compteurs-menu.js). Le serveur compte avec les MÊMES fichiers
 // que l'écran (décision de Jérôme du 16/12 : une règle dans UN fichier, lu par l'écran et par le serveur, jamais recopiée à la main) : chaque fichier d'entrée et tout ce qu'il importe,

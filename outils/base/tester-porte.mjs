@@ -1923,6 +1923,36 @@ try {
     assert.equal((await cp.creerServiceCarnetsPassage({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, lireModulesActifs: async () => [] }).passage()).motif, 'module_absent');
     await propre();
   });
+  await verifier('NA-P1 assistant (PR 2b) sur la vraie base : « à négocier » en deux temps (rien d’écrit, puis ouverte), régler la référence, et les lectures du coût des hausses', async () => {
+    const as = await import(pathToFileURL(path.join(RACINE_DEPOT, 'functions/src/base/assistant-achats.js')));
+    const s = as.creerAssistantAchats({ lireConfiguration: configuration, ouvrirConnexion: ouvrir, estCompteAutorise: async (e) => e === 'lea@exemple.fr', lireConnexion: async () => ({}), lireAdresseN8n: async () => 'https://n8n.exemple.test',
+      reseau: async () => { throw new Error('aucun réseau'); }, journal: () => {} });
+    const jour = (n) => admin(`select ((now() at time zone 'Europe/Paris')::date - ${n})::text`);
+    const four = admin("select fournisseur_id from public.articles_fournisseur where espace_id = 'esp-a' and reference = 'REF-NP-1'");
+    const art = admin("select id from public.articles_fournisseur where espace_id = 'esp-a' and reference = 'REF-NP-1'");
+    const compter = () => admin(`select count(*) from public.negociations_references n join public.decisions_hausses d on d.id = n.decision_id where d.article_fournisseur_id = '${art}'`);
+    let reserves = 0;
+    const commun = { email: 'lea@exemple.fr', voie: 'assistant_claude', reserver: async () => { reserves += 1; } };
+    const vu = { ...commun, articleFournisseurId: art, decision: 'a_negocier', dateDernier: jour(20), prixDernier: 104 };
+    const avant = compter();
+    const p = await s.deciderHausse(vu);
+    assert.deepEqual([p.ouverte, p.suggestion.cas, p.suggestion.factureNumero, p.suggestion.prixReference, p.suggestion.coutHausses, p.suggestion.dateReference, reserves, compter()], [false, 'proposition', 'NP-2', 100, 28, jour(30), 0, avant], JSON.stringify(p));
+    const o = await s.deciderHausse({ ...vu, dateReference: jour(30) });
+    assert.deepEqual([o.ouverte, o.dejaOuverte, typeof o.carnet.avoirDemande, typeof o.carnet.pourcentage, reserves, compter()], [true, true, 'number', 'number', 1, avant], JSON.stringify(o));
+    const r = await s.reglerReferenceNegociation({ ...commun, decisionId: o.decisionId, dateReference: jour(30) });
+    assert.deepEqual([r.carnet.avoirDemande, r.carnet.prixReference, r.carnet.pourcentage, r.carnet.factureNumero, r.carnet.factureRelieePar, r.carnet.dateReference, r.carnet.raison], [28, 100, 4, 'NP-2', 'date', jour(30), null], JSON.stringify(r));
+    assert.match(r.message, /NP-2/);
+    const n = (await s.listerNegociations({ ...commun, filtre: 'toutes', limite: 100 })).negociations.find((x) => x.decisionId === o.decisionId);
+    assert.deepEqual(n.carnet, r.carnet);
+    const h = (await s.listerHausses({ ...commun, filtre: 'toutes', limite: 100 })).hausses.find((x) => x.articleFournisseurId === art);
+    assert.ok(h.coutHausses.length >= 2 && h.coutHausses.every((c) => /^\d{4}-01-01$/.test(c.depuis)) && h.coutHausses[0].depuis > h.coutHausses[1].depuis, JSON.stringify(h.coutHausses));
+    const f = await s.listerCoutHaussesFournisseurs({ ...commun, fournisseurId: four });
+    assert.ok(f.fournisseurs.length >= 1 && f.mois.length >= 1, JSON.stringify(f));
+    const calcule = f.fournisseurs.find((x) => x.euros !== null);
+    assert.equal(Math.round(f.mois.filter((m) => m.depuis === calcule.depuis).reduce((t, m) => t + m.euros, 0) * 100) / 100, calcule.euros, 'la somme des mois est le total');
+    assert.ok((await s.listerCoutHaussesFournisseurs({ ...commun, depuis: calcule.depuis })).fournisseurs.every((x) => x.depuis === calcule.depuis));
+    await propre();
+  });
   await verifier('JN-P (063) journal des négociations : les trois gestes de l’écran ont écrit leurs lignes (contact, deux notes, deux résultats ; par où : ecran) ; la vue est lisible par l’écran, la table jamais en direct ; un autre espace ne voit rien', async () => {
     assert.equal(admin(`select string_agg(type || ':' || n, ',' order by type) from (select type, count(*) as n from public.journal_negociation where decision_id = '${an.negociation}' group by type) t`), 'contact:1,resultat:2,suivi:2');
     assert.equal(admin(`select count(*) from public.journal_negociation where decision_id = '${an.negociation}' and par_ou = 'ecran' and auteur = 'lea@exemple.fr' and not reprise`), '5');

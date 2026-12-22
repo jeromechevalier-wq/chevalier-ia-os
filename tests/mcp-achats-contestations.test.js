@@ -284,6 +284,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'relier_facture_achat_chantier', 'creer_agence_achat', 'ajouter_facture_achat', 'ajouter_facture_achat_a_la_main', 'lister_meme_facture_possible_achat', 'refuser_meme_facture_achat', 'confirmer_meme_facture_achat', 'trancher_ecart_saisie_facture_achat', 'marquer_test_facture_achat', 'demarquer_test_facture_achat',
       'lister_hausses_achat', 'decider_hausse_achat', 'accepter_hausses_achat', 'lister_negociations_achat', 'mettre_a_negocier_facture_achat', 'noter_contact_negociation_achat', 'noter_suivi_negociation_achat', 'noter_resultat_negociation_achat',
       'accepter_prix_facture_achat', 'surcout_fournisseurs_achat',
+      // 137 et 156 (PR 2b, 22/12/2026) : le coût des hausses par fournisseur et la référence d'une négociation, juste après.
+      'cout_hausses_fournisseurs_achat', 'regler_reference_negociation_achat',
       // M16 (074 et 075) : corriger ce qui a été lu, ajoutés à la fin.
       'corriger_facture_achat', 'corriger_ligne_facture_achat', 'ajouter_ligne_facture_achat', 'remettre_valeur_lue_facture_achat', 'lire_corrections_achat',
       // 088 (R0), 090 (SIA : PR A, puis PR B) : l'état des réglages de l'IA, les suggestions par le serveur et « C'est un article ».
