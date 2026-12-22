@@ -3,6 +3,11 @@
 //  - `alias_client_lire` : { peut_modifier, alias } (la liste BRUTE relue à neuf, pour contrôle ; l'écran affiche celle de sa mémoire) ;
 //  - `alias_client_ajouter` { nom }, `alias_client_modifier` { ancien, nom }, `alias_client_retirer` { nom } : rendent { ok, alias } (la liste écrite).
 // Stockage inchangé : le champ `identite_destinataire.alias` de reglages_maison/ecran (Firestore), lu par le contrôle « Destinataire » (PR 1126). Aucune ligne de la base n'est écrite.
+// B7 (22/12/2026, décisions du propriétaire) : (1) plus de limite de 10 noms (la borne de longueur d'un nom reste) ; (2) chaque nom garde QUAND et COMMENT il a été retenu
+// (`origine` : 'main' = saisi à la main dans la carte, 'facture' = bouton « Ajouter aux noms de l'entreprise » d'une facture, toujours le clic d'une personne) : c'est la ligne
+// de journal (crm_audit) déjà écrite dans le MÊME lot qui le garde (champs `nom`, `origine`, et `ancien` pour une modification) : aucun autre document n'est écrit. Un nom ajouté
+// avant le 22/12/2026 n'a pas ces champs : « – ⓘ » à l'écran. (3) `alias_client_lire` avec `details: true` rend aussi `retenus` (relus dans le journal, alias-retenus.js)
+// et `vus` ({ nom: nombre de factures adressées à ce nom }, lu dans la base de l'espace ; base illisible : null).
 // La règle de saisie est celle de l'écran, écrite une fois : js/modules/achatscommun/alias-saisie.js (copie functions/partage/achats-alias-saisie.js).
 //
 // Droits (décisions de Jérôme du 15/12/2026 ; « titulaire » = comptes_jerome_seul de la fiche de la maison, décision 7) : ÉCRIRE et `peut_modifier` = voie de l'écran
@@ -14,7 +19,8 @@
 import { ErreurPorte } from './porte-requetes.js';
 import { creerAccesBase } from './porte-base.js';
 import { emailDans } from '../securite/reglages-maison.js';
-import { verifierAlias, doublonDe, nomRange, texteAlias, ALIAS_MAX, ALIAS_LONGUEUR_MAX } from '../../partage/achats-alias-saisie.js';
+import { verifierAlias, doublonDe, nomRange, texteAlias, vusParAlias, ALIAS_LONGUEUR_MAX, ALIAS_BORNE_TECHNIQUE } from '../../partage/achats-alias-saisie.js';
+import { lireRetenus, ORIGINES_ALIAS } from './alias-retenus.js';
 
 export const ACTION_LIRE_ALIAS = 'alias_client_lire';
 export const ACTION_AJOUTER_ALIAS = 'alias_client_ajouter';
@@ -23,14 +29,16 @@ export const ACTION_RETIRER_ALIAS = 'alias_client_retirer';
 export const PREFIXE_ALIAS = 'alias_client_';
 export const ACTIONS_ALIAS = Object.freeze([ACTION_LIRE_ALIAS, ACTION_AJOUTER_ALIAS, ACTION_MODIFIER_ALIAS, ACTION_RETIRER_ALIAS]);
 const CLES = Object.freeze({
-  [ACTION_LIRE_ALIAS]: Object.freeze(['action']),
-  [ACTION_AJOUTER_ALIAS]: Object.freeze(['action', 'nom']),
+  [ACTION_LIRE_ALIAS]: Object.freeze(['action', 'details']),
+  [ACTION_AJOUTER_ALIAS]: Object.freeze(['action', 'nom', 'origine']),
   [ACTION_MODIFIER_ALIAS]: Object.freeze(['action', 'ancien', 'nom']),
   [ACTION_RETIRER_ALIAS]: Object.freeze(['action', 'nom']),
 });
 export const COLLECTION_REGLAGES = 'reglages_maison';
 export const DOCUMENT_ECRAN = 'ecran';
 export const CHAMP_ALIAS = 'identite_destinataire.alias';
+/** Le nombre de factures par nom de destinataire lu (comparé aux noms par la règle du contrôle, dans le code : vusParAlias). */
+export const SQL_DESTINATAIRES_LUS = "select f.extraction -> 'destinataire' ->> 'nom' as nom, count(*)::int as n from public.factures f where f.extraction -> 'destinataire' ->> 'nom' is not null group by 1";
 const JOURS_COPIES = 90;   // même durée que les copies « avant » du journal (coeur/ecriture.js)
 
 /** Les noms des fournisseurs de l'espace (sécurité par ligne de l'espace : seule la base de CET espace répond). `nom_court` n'existe qu'après la migration 062. */
@@ -76,6 +84,7 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
     return { doc, liste: Array.isArray(brut) ? [...brut] : [] };
   }
 
+
   /** Les noms des fournisseurs de l'espace, lus AVANT toute écriture ; base illisible = 503, rien n'est écrit. */
   async function nomsFournisseurs(email) {
     try {
@@ -90,7 +99,7 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
   }
 
   /** Écrit la nouvelle liste et sa ligne de journal dans le MÊME lot ; la fiche doit être encore celle qui a été lue (sinon 409). */
-  async function enregistrerListe({ email, outil, doc, avant, apres, ids }) {
+  async function enregistrerListe({ email, outil, doc, avant, apres, ids, trace = {} }) {
     const date = new Date(maintenant());
     const ecriture = doc === null
       ? { type: 'set', collection: COLLECTION_REGLAGES, id: DOCUMENT_ECRAN, donnees: { identite_destinataire: { alias: apres } } }
@@ -99,7 +108,7 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
       ecriture,
       { type: 'set', collection: 'crm_audit', id: ids.audit, donnees: {
         operationId: ids.audit, ordre: 1, date, acteur: email, via: 'ecran', outil, collection: COLLECTION_REGLAGES, docId: DOCUMENT_ECRAN,
-        action: 'modifier', statut: 'succes', champsModifies: [CHAMP_ALIAS],
+        action: 'modifier', statut: 'succes', champsModifies: [CHAMP_ALIAS], ...trace,
       } },
       { type: 'set', collection: 'crm_audit_avant', id: ids.audit, donnees: {
         operationId: ids.audit, collection: COLLECTION_REGLAGES, docId: DOCUMENT_ECRAN, avant: { alias: avant }, apres: { alias: apres },
@@ -116,7 +125,7 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
   }
 
   /** Le geste, appliqué à la liste BRUTE relue : rend la nouvelle liste, ou null (rien à écrire), ou lève. */
-  async function changer(appelant, outil, args, calculer, { verifierFournisseurs }) {
+  async function changer(appelant, outil, args, calculer, { verifierFournisseurs, trace = {} }) {
     const email = await exigerEcriture(appelant);
     const fournisseurs = verifierFournisseurs ? await nomsFournisseurs(email) : null;
     const ids = { audit: donnees.nouvelId('crm_audit') };   // tiré HORS de l'écriture
@@ -124,7 +133,7 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
     try { lu = await lireFiche(); } catch { throw refus(503, 'alias_ecriture_impossible'); }
     const apres = calculer(lu.liste, fournisseurs);
     if (apres === null) return { alias: lu.liste };
-    return enregistrerListe({ email, outil, doc: lu.doc, avant: lu.liste, apres, ids });
+    return enregistrerListe({ email, outil, doc: lu.doc, avant: lu.liste, apres, ids, trace });
   }
   /** La règle de saisie rejouée sur la liste lue ; un refus de règle est un 400 (le doublon cite le nom déjà déclaré). */
   function exigerRegle(nom, contexte) {
@@ -133,21 +142,32 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
     if (code) throw refus(400, code);
   }
 
-  async function lire(appelant) {
+  /** B7 : le nombre de factures adressées à chaque nom (lecture seule de la base de l'espace) ; base illisible : null (l'écran montre « – ⓘ »). */
+  async function vusDe(alias, appelant) {
+    try {
+      const config = await lireConfiguration();
+      const lignes = await acces.dansTransaction(config, { voie: 'navigateur', utilisateur: qui(appelant) }, true, async (cx) => (await cx.interroger(SQL_DESTINATAIRES_LUS)).rows);
+      return vusParAlias(alias, lignes);
+    } catch { return null; }
+  }
+
+  async function lire(appelant, { details = false } = {}) {
     if (appelant?.voie !== 'navigateur') throw refus(403, 'voie_refusee');
     const peut = await peutModifier(appelant);
     let alias = null;
     try { alias = (await lireFiche()).liste; } catch { alias = null; }   // illisible : `peut_modifier` reste utile, l'écran garde sa liste
-    return { peut_modifier: peut, alias };
+    if (details !== true) return { peut_modifier: peut, alias };
+    const noms = (alias ?? []).filter((n) => typeof n === 'string').map(nomRange);
+    return { peut_modifier: peut, alias, retenus: await lireRetenus(donnees, noms), vus: noms.length ? await vusDe(noms, appelant) : {} };
   }
 
-  async function ajouter(appelant, { nom } = {}) {
-    if (!nomValide(nom)) throw refus(400, 'demande_invalide');
+  async function ajouter(appelant, { nom, origine = 'main' } = {}) {
+    if (!nomValide(nom) || !ORIGINES_ALIAS.includes(origine)) throw refus(400, 'demande_invalide');
     return changer(appelant, ACTION_AJOUTER_ALIAS, { nom }, (liste, fournisseurs) => {
-      if (liste.length >= ALIAS_MAX) throw refus(409, 'alias_trop_nombreux');
+      if (liste.length >= ALIAS_BORNE_TECHNIQUE) throw refus(400, 'alias_borne_technique');   // borne technique seulement (fiche Firestore de 1 Mo au plus)
       exigerRegle(nom, { liste, nomsFournisseurs: fournisseurs });
       return [...liste, nomRange(nom)];
-    }, { verifierFournisseurs: true });
+    }, { verifierFournisseurs: true, trace: { nom: nomRange(nom), origine } });
   }
 
   async function modifier(appelant, { ancien, nom } = {}) {
@@ -160,7 +180,7 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
       const apres = [...liste];
       apres[i] = nomRange(nom);
       return apres;
-    }, { verifierFournisseurs: true });
+    }, { verifierFournisseurs: true, trace: { nom: nomRange(nom), ancien: nomRange(ancien) } });
   }
 
   async function retirer(appelant, { nom } = {}) {
@@ -169,7 +189,7 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
       const i = liste.findIndex((x) => typeof x === 'string' && nomRange(x) === nomRange(nom));
       if (i < 0) throw refus(409, 'alias_liste_changee');
       return liste.filter((_, j) => j !== i);
-    }, { verifierFournisseurs: false });
+    }, { verifierFournisseurs: false, trace: { nom: nomRange(nom) } });
   }
 
   /** Route /action de la porte : { action, … } ; une clé inconnue = 400 ; aucun essai à blanc (400). */
@@ -184,7 +204,8 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
       if (action === ACTION_LIRE_ALIAS) { if (appelant?.voie !== 'navigateur') throw refus(403, 'voie_refusee'); } else await exigerEcriture(appelant);
       if (!objetSimple(demande) || Object.keys(d).some((k) => !CLES[action].includes(k))) throw refus(400, 'demande_invalide');
       if (appelant?.aBlanc === true) throw refus(400, 'demande_invalide');
-      const r = action === ACTION_LIRE_ALIAS ? await lire(appelant)
+      if (action === ACTION_LIRE_ALIAS && d.details !== undefined && typeof d.details !== 'boolean') throw refus(400, 'demande_invalide');
+      const r = action === ACTION_LIRE_ALIAS ? await lire(appelant, d)
         : action === ACTION_AJOUTER_ALIAS ? await ajouter(appelant, d)
           : action === ACTION_MODIFIER_ALIAS ? await modifier(appelant, d)
             : await retirer(appelant, d);

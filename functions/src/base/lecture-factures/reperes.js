@@ -252,7 +252,7 @@ function numeroApresLeMot(mots) {
  * [{ i, genre: 'facture' | 'autre', numero }] ; numero = le numéro entier lu (null s'il n'est pas reconnu). Une rangée « Facture » qui porte aussi un montant décimal est une ligne de récapitulatif : 'autre'.
  * « Facture N° | Date » avec la valeur sur la rangée suivante est lu.
  */
-function ouverturesDeDocument(rs, voulu = '', { celluleSuivante = true, separateur = false } = {}) {
+function ouverturesDeDocument(rs, voulu = '', { celluleSuivante = true, separateur = false, connus = new Set() } = {}) {
   const sortie = [];
   const etrangers = [];   // les rangées des numéros étrangers (pour borner le segment du cadre du numéro, voir `cadreDuNumero`)
   let etranger = false;
@@ -262,7 +262,8 @@ function ouverturesDeDocument(rs, voulu = '', { celluleSuivante = true, separate
     const c0 = norm(cellules[0]);
     // Un numéro écrit SEUL sur sa rangée, de la forme du numéro de la facture traitée (en-tête de page de certains fournisseurs) : s'il est celui de la facture, il l'ouvre ; s'il est DIFFÉRENT, on ne sait pas
     // ce que c'est (autre facture, numéro client, de bon, de téléphone) et O est coupé. Une date ou un numéro d'une autre forme n'ouvre rien et ne coupe rien.
-    if (cellules.length === 1 && voulu && compact(r.texte).length >= 6 && forme(compact(r.texte)) === forme(voulu)) {
+    // `connus` : les numéros des autres factures du même fichier ; seul sur sa rangée, l'un d'eux est un numéro étranger quelle que soit sa forme (un avoir « AV-… » voisin d'une facture « 9000… »).
+    if (cellules.length === 1 && voulu && compact(r.texte).length >= 6 && (forme(compact(r.texte)) === forme(voulu) || connus.has(compact(r.texte)))) {
       if (compact(r.texte) === voulu) sortie.push({ i, genre: 'facture', numero: voulu }); else { etranger = true; etrangers.push(i); }
       return;
     }
@@ -273,11 +274,11 @@ function ouverturesDeDocument(rs, voulu = '', { celluleSuivante = true, separate
     if (cellulesDecimales(cellules.slice(1).join(' | ')).length) { sortie.push({ i, genre: 'autre', numero: null }); return; }
     let mots = c0.replace(PREFIXE_FACTURE, '').split(' ').filter(Boolean);
     if (!mots.length) mots = norm(cellules[1] ?? '').replace(/^(?:n|no|numero) ?/, '').split(' ').filter(Boolean);
-    // « FACTURE | n° : | FA-001 » : la 2e cellule n'est que le mot « n° » ; le numéro est dans la 3e (seulement s'il porte un chiffre et ne commence pas par un libellé : sinon, comme avant, la rangée d'après).
+    // « FACTURE | n° : | FA-001 » : la 2e cellule n'est que le mot « n° » ; le numéro est dans la 3e, seulement si c'est le numéro de la facture traitée (sinon, comme avant, la rangée d'après).
     // `separateur` (seulement pour reconnaître un en-tête répété, voir `enTeteRepete`) : « FACTURE | : | 900001 », la 2e cellule n'est qu'une ponctuation.
     if (!mots.length && ((celluleSuivante && /^(?:n|no|numero)$/.test(norm(cellules[1] ?? ''))) || (separateur && cellules[1] !== undefined && !norm(cellules[1])))) {
       const m3 = norm(cellules[2] ?? '').split(' ').filter(Boolean);
-      if (m3.length && !MOTS_QUI_COUPENT_UN_NUMERO.has(m3[0]) && numeroApresLeMot(m3)) mots = m3;
+      if (m3.length && !MOTS_QUI_COUPENT_UN_NUMERO.has(m3[0]) && voulu && numeroApresLeMot(m3) === voulu) mots = m3;   // seulement LE numéro de cette facture : sinon, comme avant
     }
     if (!mots.length || MOTS_QUI_COUPENT_UN_NUMERO.has(mots[0])) mots = norm((rs[i + 1]?.texte ?? '').split(' | ')[0]).split(' ').filter(Boolean);
     sortie.push({ i, genre: 'facture', numero: numeroApresLeMot(mots) });
@@ -297,11 +298,11 @@ const RE_FIN_DE_FACTURE = /^(?:net a payer|total (?:ttc|t t c))\b/;
 function perimetreDeO(rs, numero, { etrangersBornent = false, autres = [], ancien = false } = {}) {
   const voulu = compact(String(numero ?? ''));
   if (!voulu) return null;
-  const lu = ouverturesDeDocument(rs, voulu, { celluleSuivante: !ancien });
+  const connus = new Set((Array.isArray(autres) && !ancien ? autres : []).map((x) => compact(String(x ?? ''))).filter((x) => x && x !== voulu));
+  const lu = ouverturesDeDocument(rs, voulu, { celluleSuivante: !ancien, connus });
   const { etranger } = lu;
   // `autres` (21/12) : les numéros des AUTRES factures rangées dans le même fichier. Un numéro étranger seul sur sa rangée qui est l'un d'eux BORNE le segment (l'en-tête de page de la facture voisine) ;
   // un seul numéro étranger inconnu coupe tout, comme avant.
-  const connus = new Set((Array.isArray(autres) && !ancien ? autres : []).map((x) => compact(String(x ?? ''))).filter((x) => x && x !== voulu));
   const inconnu = lu.etrangers.some((i) => !connus.has(compact(rs[i].texte)));
   if ((etranger && inconnu && !etrangersBornent) || !lu.ouvertures.length) return null;
   const ouvertures = etranger ? [...lu.ouvertures, ...lu.etrangers.map((i) => ({ i, genre: 'autre', numero: null }))].sort((a, b) => a.i - b.i) : lu.ouvertures;
@@ -599,6 +600,9 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
   if (zonesAutres.length) essayer(() => { for (const [l, r] of [...posees]) if (chezUneAutre(r)) posees.delete(l); }, null);
   // Étape 2 : seulement pour les lignes sans cadre, et jamais sur une rangée déjà donnée. Candidates : celles de l'étape 1 (ou le montant nul, ou les mots de la désignation), sans « sous-total » s'il y a mieux,
   // sans la rangée de signe contraire (S). Chaque nouveau départage (21/12) est protégé : s'il plante, il ne donne rien, et les cadres de l'étape 1 restent.
+  // Un PDF où l'on reconnaît un autre document (autre facture, avoir, relevé, numéro étranger) : un écart de signe n'y prouve rien hors de la zone de la facture.
+  const { ouvertures: ouv, etranger: etr } = ouverturesDeDocument(rs, voulu);
+  const autresDocuments = etr || ouv.some((o) => !(o.genre === 'facture' && o.numero === voulu));
   const prisesEtape1 = new Set(posees.values());
   const cands = new Map();
   const reduites = new Set();   // lignes dont la rangée unique vient d'un écart (signe, sous-total, zone d'une autre facture) : prouvée seulement dans la zone d'une facture reconnue
@@ -608,19 +612,21 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
     let c = base.get(l);
     if (!c.length) c = candidates(rs, entetes, l, null, aLire, true);
     let zeroMulti = false;
+    let zeroSansReference = false;
     if (!c.length && nombreOuNull(l.montant_ht) === 0 && !estEco(l)) {
       const avecReference = norm(l.reference_fournisseur).length >= 3;
       const z = essayer(() => (avecReference ? candidatesZeroMulti(rs, entetes, l, aLire) : candidatesZeroSansReference(rs, entetes, l)), []);
-      if (z.length) { c = z; zeroMulti = avecReference; }
+      if (z.length) { c = z; zeroMulti = avecReference; zeroSansReference = !avecReference; }
     }
     if (!c.length) c = candidatesParMots(rs, entetes, l);
     const n0 = ecarterSigneContraire(departagerParSigne(sansSousTotal(c), l), l);
     let n = n0;
-    let ecart = n0.length < c.length;
+    // Ligne à 0 € sans référence dans un PDF qui montre un autre document : comme un écart, posée seulement dans la zone prouvée de sa facture.
+    let ecart = n0.length < c.length || (zeroSansReference && autresDocuments);
     if (!estEco(l)) {
-      // Une rangée déjà donnée avec certitude à l'étape 1 n'est plus candidate (ce retrait n'est pas un écart).
+      // Une rangée déjà donnée avec certitude à l'étape 1 n'est plus candidate ; dans un PDF qui montre un autre document, ce retrait compte comme un écart (zone prouvée exigée).
       const libres = n.filter((r) => !prisesEtape1.has(r));
-      if (libres.length) n = libres;
+      if (libres.length) { if (libres.length < n.length && autresDocuments) ecart = true; n = libres; }
       // Une rangée de la zone prouvée d'une AUTRE facture du même fichier n'est jamais candidate (retrait compté comme un écart).
       if (zonesAutres.length) {
         const ici = essayer(() => n.filter((r) => !chezUneAutre(r)), n);
@@ -631,9 +637,6 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
     if (ecart) reduites.add(l);
     if (zeroMulti) zeroZone.add(l);
   }
-  // Un PDF où l'on reconnaît un autre document (autre facture, avoir, relevé, numéro étranger) : un écart de signe n'y prouve rien hors de la zone de la facture.
-  const { ouvertures: ouv, etranger: etr } = ouverturesDeDocument(rs, voulu);
-  const autresDocuments = etr || ouv.some((o) => !(o.genre === 'facture' && o.numero === voulu));
   // Une éco-contribution ne profite jamais d'une zone prouvée par les nouveaux départages : pour elle, la zone d'avant (sinon, aucun écart n'est prouvé dans un PDF à plusieurs documents).
   const dansZ = (z, r) => { const i = rs.indexOf(r); return i >= z.debut && i < z.fin; };
   const permise = (l, r) => {

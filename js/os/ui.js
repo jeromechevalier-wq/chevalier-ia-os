@@ -856,3 +856,11 @@ export function valeurManquante(pourquoi, nom = '') {
   }
   return h('span', { class: 'valeur-manquante', dataset: { role: 'donnee-manquante' } }, h('span', { 'aria-hidden': 'true' }, '–'), iconeInfo(raison, nom));
 }
+
+/**
+ * Règle des icônes (22/12/2026, docs/consignes-ui.md) : CORBEILLE, avec confirmation, pour SUPPRIMER une ligne enregistrée ; CROIX pour ENLEVER un élément d'une liste sans rien détruire.
+ * LE bouton corbeille commun : icône seule, nom accessible « Supprimer « nom » », infobulle « Supprimer ». La confirmation est faite par l'appelant (`onclick`).
+ */
+export function boutonCorbeille({ nom = '', onclick, disabled = false, action = 'supprimer' } = {}) {
+  return h('button', { type: 'button', class: 'bouton-icone bouton-corbeille', title: 'Supprimer', 'aria-label': `Supprimer « ${nom} »`, disabled, dataset: { action }, onclick }, icone('trash-2', { taille: 16 }));
+}

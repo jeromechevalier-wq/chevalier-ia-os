@@ -148,7 +148,7 @@ describe('D2. Lecture par code de la facture (aucun appel IA)', () => {
   });
 });
 
-describe('D3. Contrôle « Destinataire » : vert seulement pour un nom IDENTIQUE avec l\'adresse de la fiche', () => {
+describe('D3. Contrôle « Destinataire » : vert pour un nom IDENTIQUE ; « Nom et adresse concordants » seulement avec l\'adresse de la fiche (B7)', () => {
   const ADR = { rue: 'za les exemples', cp: '00000' };
   const ident = (o = {}) => ({ nom: 'Espace Exemple', noms: ['Espace Exemple'], siren: '123456782', siret: null, adresseMots: [], adresses: [ADR], ...o });
   const dest = (d, i = ident()) => controleDestinataire({ destinataire: { nom: null, siret: null, siren: null, adresse: null, ...d } }, i);
@@ -161,15 +161,15 @@ describe('D3. Contrôle « Destinataire » : vert seulement pour un nom IDENTIQU
     const court = ident({ noms: ['Espace 00'] });
     for (const n of ['ESPACE00', 'ESPACE 00', 'Espace-00']) assert.equal(dest({ nom: n, adresse: BONNE }, court).etat, 'ok', n);
   });
-  test('D3.2 nom identique sans adresse : orange comme avant', () => {
+  test('D3.2 nom identique sans adresse : vert « Nom concordant » (B7, 22/12/2026)', () => {
     const c = dest({ nom: 'ESPACE EXEMPLE' });
-    assert.deepEqual([c.etat, c.phrase], ['alerte', 'Sans SIREN ni SIRET : nom concordant']);
+    assert.deepEqual([c.etat, c.phrase], ['ok', 'Nom concordant']);
   });
   test('D3.3 un nom différent, même avec l\'adresse de l\'espace, n\'est jamais vert : sociétés sœurs, ajouts, personne', () => {
     for (const n of ['Espace Exemple Bureau d\'Etudes', 'SARL Espace Exemple Agence Immobiliere', 'Espace Exemple Annexe Nord', 'Espace Exemple Services', 'Espace Exemple Magasin Bio', 'Personne Fictive']) {
       const c = dest({ nom: n, adresse: BONNE });
       assert.equal(c.etat, 'alerte', n);
-      assert.equal(c.phrase, 'Sans SIREN ni SIRET : adresse concordante', n);
+      assert.equal(c.phrase, 'Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent', n);
     }
   });
   test('D3.4 un ajout d\'établissement se déclare dans les noms acceptés de l\'espace (réglage), pas deviné', () => {
@@ -183,13 +183,14 @@ describe('D3. Contrôle « Destinataire » : vert seulement pour un nom IDENTIQU
     assert.equal(dest({ nom: 'SCOP Espace Exemple', adresse: BONNE }, scop).etat, 'ok');
     assert.equal(dest({ nom: 'Espace Exemple', adresse: BONNE }, scop).etat, 'ok', 'une forme d\'un seul côté ne contredit pas');
   });
-  test('D3.6 la ville seule ou un mot d\'adresse ne donne jamais le vert ; code postal ou rue manquants non plus', () => {
+  test('D3.6 la ville seule ou un mot d\'adresse ne donnent jamais « Nom et adresse concordants » ; code postal ou rue manquants non plus (B7 : le nom seul est vert « Nom concordant »)', () => {
     const ville = ident({ adresses: [], adresseMots: ['villetest'] });
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: '99 avenue Autre 13000 Villetest' }, ville).etat, 'alerte');
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: BONNE }, ville).etat, 'alerte');
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: '13000 Grandvilletestois' }, ville).etat, 'alerte');
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: 'ZA Les Exemples VILLETEST' }).etat, 'alerte', 'code postal absent');
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: '99 avenue Autre 00000 VILLETEST' }).etat, 'alerte', 'autre rue');
+    const nomSeul = (c, m) => assert.deepEqual([c.etat, c.phrase], ['ok', 'Nom concordant'], m);
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: '99 avenue Autre 13000 Villetest' }, ville), 'ville seule');
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: BONNE }, ville), 'mot d\'adresse');
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: '13000 Grandvilletestois' }, ville), 'ville voisine');
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: 'ZA Les Exemples VILLETEST' }), 'code postal absent');
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: '99 avenue Autre 00000 VILLETEST' }), 'autre rue');
   });
   test('D3.7 nom court dans les noms acceptés : « Sud Atelier Bois » n\'est pas « Sud »', () => {
     const sud = ident({ noms: ['Sud'] });
