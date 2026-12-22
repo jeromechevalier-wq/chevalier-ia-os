@@ -165,6 +165,26 @@ test('A.15 facture d’avant la migration : chaque lecture dit « compté dans l
   await capturer(page, 'A15-ancienne');
 });
 
+test('151 la relecture du dépôt : par notre code à 0 €, par l’IA « lue » avec modèle et coût (lecture payée), essai sans résultat', async ({ page }) => {
+  await ouvrir(page, {
+    evenements: [arrivee(), ev({ rang: 2, cout_eur: 0.01 }),
+      ev({ genre: 'relecture_depot', resultat: 'par_code', modeles: null, cout_eur: 0, nb_appels: 0, quand: `${annee}-03-16T09:00:00Z`, rang: 3 }),
+      ev({ genre: 'relecture_depot', resultat: 'lue', cout_eur: 0.0004, modeles: ['exemple/modele-d'], quand: `${annee}-03-17T09:00:00Z`, rang: 4 }),
+      ev({ genre: 'essai_sans_resultat', resultat: 'sans_resultat_depot', cout_eur: 0.0004, modeles: ['exemple/modele-d'], quand: `${annee}-03-18T09:00:00Z`, rang: 5 })],
+    total: [tot({ cout_eur: 0.0108, nb_appels: 3 })],
+  });
+  await deplier(page);
+  const lignes = bloc(page).locator('[data-role="historique-ligne"]');
+  await expect(lignes).toHaveCount(5);
+  await expect(lignes.nth(0)).toContainText('Relecture du dépôt sans résultat');
+  await expect(lignes.nth(1)).toContainText('Relecture du dépôt par l’IA : lue');
+  await expect(lignes.nth(1).locator('[data-role="historique-modele"]')).toHaveText('Modèle : exemple/modele-d');
+  await expect(lignes.nth(2)).toContainText('Relecture du dépôt par notre code, sans IA');
+  await expect(lignes.nth(2).locator('[data-role="historique-cout"]')).toHaveText(/0\s€/);
+  await expect(bloc(page).locator('[data-role="historique-total"]')).toContainText('3 lectures par l’IA');
+  await capturer(page, '151-relecture-depot');
+});
+
 test('A.10 donnée manquante (suite) : M7 raison d’échec inconnue, M8 document suivant d’un PDF, M10 courriel partagé au total', async ({ page }) => {
   await ouvrir(page, {
     evenements: [arrivee(), ev({ resultat: 'echec', raison: 'erreur 500 interne', rang: 2 }),
