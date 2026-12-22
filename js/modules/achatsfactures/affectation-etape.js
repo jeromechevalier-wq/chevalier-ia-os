@@ -192,7 +192,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     return h('div', { class: 'etape-valider-zone', dataset: { role: 'valider-propositions' } },
       h('small', { class: 'aide', dataset: { role: 'rien-avant-clic' } }, TEXTES_VALIDER.phrase),
       h('button', { type: 'button', class: 'bouton bouton-principal bouton-petit etape-valider', disabled: enCours !== null, 'aria-busy': enCours === 'propositions' ? 'true' : 'false',
-        dataset: { action: 'valider-propositions' }, onclick: () => { void validerPropositions(d, liste); } }, enCours === 'propositions' ? TEXTES_VALIDER.enCours : TEXTES_VALIDER.bouton(liste.length)),
+        dataset: { action: 'valider-propositions' }, delaiOccupe: 120000, onclick: () => validerPropositions(d, liste) }, enCours === 'propositions' ? TEXTES_VALIDER.enCours : TEXTES_VALIDER.bouton(liste.length)),
       erreurValidation ? h('p', { class: 'erreur', role: 'alert', dataset: { role: 'erreur-validation' } }, erreurValidation) : null);
   }
 
