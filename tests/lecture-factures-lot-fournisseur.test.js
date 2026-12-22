@@ -195,8 +195,9 @@ describe('C3e : une référence qui était le numéro du bon n\'est pas un recul
     assert.deepEqual(jugerRecul(videe('70001', [bon('70001')])), { recul: false, raisons: [] });
     assert.deepEqual(raisons('70001', [bon('70004', 2, 4), bon(70001, 1, 1)]), [], 'un numéro rangé en nombre, un autre bon plus loin');
   });
-  test('RB-2 le numéro du bon est en mot entier dans la référence vidée : pas de recul', () => {
-    assert.deepEqual(raisons('AB 800001P', [bon('800001P')]), []);
+  test('RB-2 la référence vidée contient le numéro du bon et autre chose : recul (égalité stricte)', () => {
+    assert.deepEqual(raisons('AB 800001P', [bon('800001P')]), VIDE);
+    assert.deepEqual(raisons('800001p', [bon(' 800001P ')]), [], 'casse et espaces autour ne comptent pas');
   });
   test('RB-3 le bon qui couvre la ligne porte un autre numéro : recul', () => {
     assert.deepEqual(raisons('70001', [bon('70003')]), VIDE);
