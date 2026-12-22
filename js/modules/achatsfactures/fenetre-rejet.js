@@ -8,10 +8,11 @@ import { MOTIFS_REJET, TEXTES_REJET, PHRASE_MAX, raisonRejetGrise, avertissement
 /**
  * Ouvre la fenêtre. `f` : la facture (statut, chantier, montant HT : avertissement chiffré) ; `doublonVu` : un contrôle « Doublon » ou « Doublon probable » orange ou rouge ;
  * `lireNumeroOriginalDe()` (facultatif) : promesse du numéro d'une facture déjà rejetée comme doublon de celle-ci (ou null) : l'avertissement s'ajoute quand elle arrive, une panne ne montre rien ;
+ * `motif` (facultatif) : le motif déjà coché à l'ouverture (« Doublon » depuis la ligne du doublon) ;
  * `executer({ code, phrase })` : écrit (lève une erreur pour garder la fenêtre ouverte). Rend { ok: true, resultat } après un rejet réussi, null si la fenêtre est fermée sans rejeter.
  */
-export function fenetreRejet({ f, doublonVu = false, lireNumeroOriginalDe = null, executer }) {
-  let code = null;
+export function fenetreRejet({ f, doublonVu = false, lireNumeroOriginalDe = null, motif = null, executer }) {
+  let code = motif;
   let phrase = '';
   let numeroOriginalDe = null;
   const zoneAvert = h('div', { class: 'rejet-avertissements', dataset: { role: 'avertissements-rejet' } });
@@ -33,7 +34,7 @@ export function fenetreRejet({ f, doublonVu = false, lireNumeroOriginalDe = null
     contenu: (majBouton) => {
       majBoutonRef = majBouton;
       const choix = MOTIFS_REJET.map((m) => h('label', { class: 'case rejet-motif' },
-        h('input', { type: 'radio', name: 'motif-rejet', value: m.code, dataset: { motif: m.code }, onchange: (e) => { if (e.target.checked) { code = m.code; maj(); } } }),
+        h('input', { type: 'radio', name: 'motif-rejet', value: m.code, checked: m.code === code, dataset: { motif: m.code }, onchange: (e) => { if (e.target.checked) { code = m.code; maj(); } } }),
         h('span', {}, m.libelle), m.aide ? h('span', { class: 'aide' }, m.aide) : null));
       const champ = h('textarea', { class: 'champ', rows: 3, maxlength: PHRASE_MAX, 'aria-label': TEXTES_REJET.explication, dataset: { champ: 'phrase-rejet' },
         oninput: (e) => { phrase = e.target.value; maj(); } });

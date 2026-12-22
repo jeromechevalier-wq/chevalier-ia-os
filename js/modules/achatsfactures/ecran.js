@@ -30,7 +30,7 @@ import { creerPreferencesListe } from '../achatscommun/preferences-listes-ecran.
 import { estIdDeVuePerso } from '../achatscommun/preferences-listes.js';
 import { PILE_FACTURES_ACTIVE } from './logique-appli.js';
 import { MOTS_ETAPE } from './affectation-mots.js';
-import { estRejetee, textePourcent, CHOIX_FILTRE_AVANCEMENT, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue, nomChantier, nomFournisseurAffiche, nomAConfirmer, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, texteCompteur, texteTete, texteTri, totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite } from './logique.js';
+import { estRejetee, textePourcent, CHOIX_FILTRE_AVANCEMENT, CHOIX_FILTRE_CONTROLES, CRITERES_TRI, CRITERES_VIDES, LIBELLE_STATUT, MOT_REJETEE, COLONNES_AVANCEMENT_FILTRE, SANS_CHANTIER, SANS_FOURNISSEUR, STATUTS, VUES, colonneFiltree, criteresActifs, dateFr, dateHeureFr, dateJourFichier, eurosFacture, filtrer, lireTri, lireVue, nomChantier, nomFournisseurAffiche, nomAConfirmer, titreNomFournisseur, nomFiltreFournisseur, nombreFiltres, pastillesCarte, pastillesFiltres, regrouper, retirerCritere, texteCompteur, texteTete, texteTri, totauxAvecTests, texteTeteTests, OPTIONS_FILTRE_TESTS, proposerFiltreTests, trier, triApresClicColonne, valeursDeFiltre, DUREE_ANNULATION, DUREE_MESSAGE, MESSAGE_ANALYSES_NON_LUES, MESSAGE_PEUT_ETRE_ANCIENNE, MESSAGE_LISTE_INCOMPLETE, MESSAGE_REMIS, MESSAGE_ERREUR_PAR_DEFAUT, BULLES_FACTURE, lecturePasFinie, texteBandeauLimite } from './logique.js';
 import { fenetreAjout } from './fenetres.js';
 import { MESSAGE_DEJA_CONNUE } from './upload.js';
 import { listeACases, enListeDeroulante } from '../../os/liste-a-cases.js';
@@ -39,7 +39,7 @@ import { creerMagasinFavoris, favorisDeListe, clesParNom, cleEntreprise, ordonne
 import { facturesCsv, nomFichierExport, TEXTE_RIEN_A_EXPORTER } from './export-csv.js';
 import { calculerPastilles, lignesContenuDeLaListe, PASTILLE_INCONNUE } from './pastilles.js';
 import { agenceRetenue } from './agences.js';
-import { indexerIbansReconnus, reconnusValables } from './controles.js';
+import { indexerIbansReconnus, indexerPointsAcquittes, reconnusValables, texteAcquittes } from './controles.js';
 import { etiquetteTest } from '../achatscommun/essai.js';
 import { modeTestAllume } from '../../os/mode-test.js';
 import { chargerIdentiteEspace } from '../achatscommun/identite-espace.js';
@@ -169,7 +169,7 @@ async function fenetreFiltres(criteres, valeurs, listes, magasin, groupe = null,
       h('select', { class: 'champ', dataset: { cle: c.cle }, onchange: (e) => { brouillon = { ...brouillon, [c.cle]: e.target.value }; } },
         CHOIX_FILTRE_AVANCEMENT.map(([v, texte]) => h('option', { value: v, selected: (brouillon[c.cle] || '') === v }, texte))))),
     avecAvancement ? groupeOuiNon({ cle: 'malgreAlerte', libelle: 'Acceptée malgré une alerte', valeur: brouillon.malgreAlerte, surChange: champ('malgreAlerte') }) : null,
-    groupeOuiNon({ cle: 'controles', libelle: 'Contrôles : un point signalé', valeur: brouillon.controles, surChange: champ('controles') }),
+    groupeOuiNon({ cle: 'controles', libelle: 'Contrôles', choix: CHOIX_FILTRE_CONTROLES, valeur: brouillon.controles, surChange: champ('controles') }), // Acquitter 2 (dessin page 15)
     // A64 : dernier groupe, « Tests » (mêmes mots que les fiches du mode test) ; absent quand la base ne connaît pas les factures de test.
     proposerTests ? h('label', { class: 'bloc-champ', dataset: { groupe: 'tests', filtre: 'tests' } }, h('span', { class: 'etiquette' }, 'Tests'),
       h('select', { class: 'champ', dataset: { cle: 'tests' }, onchange: (e) => { brouillon = { ...brouillon, tests: e.target.value === 'inclure' ? '' : e.target.value }; } },
@@ -330,10 +330,11 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     }
     if (!vivant || numero !== numeroLecture) return;
     // « Même contenu » : les lignes de quelques factures seulement (celles qui ont une voisine de même total), lues en même temps que le reste ; absent ou en échec : contrôle gris, jamais vert.
-    const [nb, fa, es, qui, ct, ir] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
+    const [nb, fa, es, qui, ct, ir, pa] = await Promise.allSettled([d.chargerNombreLignes(lue.liste), d.chargerFavoris(),
       typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null), chargerIdentiteEspace(),
       lignesContenuDeLaListe(d, lue.liste, { analysesLues: lue.analysesLues, complete: lue.complete }),
-      typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([])]);
+      typeof d.chargerIbansReconnus === 'function' ? d.chargerIbansReconnus() : Promise.resolve([]),
+      typeof d.chargerPointsAcquittes === 'function' ? d.chargerPointsAcquittes() : Promise.resolve(null)]); // Acquitter 2 : lecture en échec, les points restent allumés
     if (!vivant || numero !== numeroLecture) return;
     const avant = arrierePlan ? [toutes, complete, analysesLues, testsLus, limiteLecture, fichesLues, essais, pastilles, favorisDispo, favorisLus] : null;
     toutes = lue.liste; complete = lue.complete; analysesLues = lue.analysesLues; messageLecture = lue.complete ? '' : lue.message;
@@ -346,7 +347,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     // A41 : l'identité de l'espace (réglages de la maison) pour le contrôle « Destinataire » ; les fournisseurs de test pour le contrôle SIRET.
     // A2-2 : les IBAN reconnus (lus UNE fois pour l'espace, jugés avec les statuts de la liste déjà chargée) ; lecture en échec ou vue absente : aucun, comme avant.
     const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(toutes)));
-    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue);
+    pastilles = calculerPastilles(toutes, nb.status === 'fulfilled' ? nb.value : null, complete, analysesLues, qui.status === 'fulfilled' ? qui.value : null, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue, indexerPointsAcquittes(pa.status === 'fulfilled' ? pa.value : null));
     favorisDispo = fa.status === 'fulfilled';
     favorisLus = favorisDispo ? fa.value : null;
     if (favorisDispo) favoris.charger(fa.value);
@@ -412,7 +413,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     h('span', { class: 'carte-sous' }, nomChantier(f)),
     h('div', { class: 'carte-pied' },
       h('span', { class: 'carte-montant' }, `${eurosFacture(f.montant_ttc, f)} TTC`),
-      pastillesCarte(f).map((x) => h('span', { class: `badge ${CLASSE_TON[x.ton]}` }, x.libelle)),
+      pastillesCarte(f, { documentAcquitte: pastilles[f.id]?.documentAcquitte === true }).map((x) => h('span', { class: `badge ${CLASSE_TON[x.ton]}` }, x.libelle)),
       badgeLecture(f),
       pastilleDe(f)));
   }
@@ -440,8 +441,12 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
   /** Colonne « Détail des contrôles » : une ligne par alerte (le rouge avant l'orange, le mot écrit devant) ; sans alerte, « – » et son ⓘ qui dit pourquoi. */
   function caseDePourquoi(f, p) {
     const points = Array.isArray(p.points) ? [...p.points].sort((a, b) => Number(b.rouge) - Number(a.rouge)) : [];
+    // Acquitter 2 (dessins pages 09 et 15) : « 2 points acquittés », sous les points allumés ou seul.
+    const acquittes = p.acquittes > 0 && f.statut === 'a_valider' ? h('div', { class: 'pourquoi-ligne', dataset: { role: 'points-acquittes' } }, texteAcquittes(p.acquittes),
+      p.nonFait || p.remarque ? [' ', iconeInfo(p.nonFait ? p.texte : p.remarque, 'Détail des contrôles')] : null) : null;
     if (points.length > 0) return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, points.map((a) => h('div', { class: 'pourquoi-ligne', dataset: { niveau: a.rouge ? 'rouge' : 'orange' } }, h('strong', {}, a.rouge ? 'Anomalie' : 'À vérifier'), ` · ${a.message}`,
-      a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' }, onclick: (e) => e.stopPropagation() }, 'Ouvrir l’autre facture')] : null)));
+      a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' }, onclick: (e) => e.stopPropagation() }, 'Ouvrir l’autre facture')] : null)), acquittes);
+    if (acquittes) return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, acquittes); // tout est acquitté (ou un contrôle non fait, dit par la pastille)
     // Document qui n'est pas une facture : UNE ligne grise (jamais une alerte), avec son ⓘ ; la ligne reste dans la liste.
     if (p.nonFacture && f.statut === 'a_valider') return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, h('span', { class: 'aide', dataset: { role: 'non-facture' } }, p.texte, ' ', iconeInfo(p.remarque, 'Document')));
     // Contrôles 1 : une pastille grise « non fait » (facture pas lue, panne, réglage vide) dit SON texte dans la bulle du « – ⓘ ».

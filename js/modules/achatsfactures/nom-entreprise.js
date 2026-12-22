@@ -27,8 +27,8 @@ export const BULLES_SANS_BOUTON = Object.freeze({
   droits: 'Seul le titulaire de l’espace peut accepter un nom.',
   indisponible: 'Pas disponible pour l’instant : recharge la page dans un instant.',
 });
-/** La bulle ⓘ du titre « Destinataire » (seulement quand la ligne « Nom lu » est affichée). Seconde phrase seule : le bouton « Acquitter » n'existe pas encore à l'écran. */
-export const BULLE_TITRE_DESTINATAIRE = 'Accepter : c’est bon pour cette facture et pour toutes les suivantes.';
+/** La bulle ⓘ du titre « Destinataire » (seulement quand la ligne « Nom lu » est affichée) : les deux gestes de la ligne, « Acquitter » (Acquitter 2) et « Accepter ce nom ». */
+export const BULLE_TITRE_DESTINATAIRE = 'Acquitter : c’est bon pour cette facture seulement. Accepter : c’est bon pour cette facture et pour toutes les suivantes.';
 /** Le message d'un refus de la porte (texte choisi d'après le code, jamais d'après un message reçu). */
 // Relecture Fable de la PR 1309 (C5) : action inconnue (le serveur n'est pas encore republié) = « Pas disponible pour l'instant… », jamais « Réessaie » ; un refus de droits
 // (le compte n'est plus titulaire depuis l'ouverture de la page) = le texte des droits de ce bouton.

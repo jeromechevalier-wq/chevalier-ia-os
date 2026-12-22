@@ -196,6 +196,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // A2-2 (15/12/2026, migration 093) : les IBAN reconnus encore valables (une ligne par fournisseur et IBAN), lus par les contrôles de l'écran. SEULE la vue est lue : la table ibans_reconnus
   // n'entre dans AUCUNE liste (ni lecture, ni écriture générique) ; les écritures passent par les deux portes reconnaitre_iban et retirer_iban_reconnu.
   'v_ibans_reconnus',
+  // Acquitter 2 (22/12/2026, migration 142) : les points acquittés EN VIGUEUR, lus par la fiche et la liste des factures. SEULE cette vue : la table ne se lit jamais en direct,
+  // le journal passe par l'écran Historique (son service) ; jamais n8n (LECTURES_INTERDITES_N8N), pas encore l'assistant en lecture directe.
+  'v_factures_points_acquittes',
   // R1 (15/12/2026, migration 104) : l'état calculé d'une facture (cases attendues et décidées, marque « Traitée ») et ses cases (proposition, dernière valeur, qui et comment), pour
   // l'écran de R2 et de la PR D de Factures. Les tables propositions_ia, validations_ia et marques_traitee_ia ne sont JAMAIS lues en direct ; les écritures passent par les portes.
   'factures_etat_ia', 'factures_cases_ia',
@@ -366,8 +369,8 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
   // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : aucune.
   'carnets_hausses', 'carnets_hausses_lignes', 'negociations_references', 'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_carnets_hausses_ecarts',
-  // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. Les deux vues s'ouvrent à l'écran (LECTURES_NAVIGATEUR) avec la PR qui les lit (« Acquitter 2 »),
-  // puis à l'assistant (« Acquitter 3 ») : une table de la liste blanche doit être lue par un écran (test 3.1c de base-porte.test.js).
+  // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. La vue « en vigueur » est ouverte à l'écran (LECTURES_NAVIGATEUR, « Acquitter 2 ») ;
+  // le journal, seulement quand un écran le lira en direct ; à l'assistant avec « Acquitter 3 » : une table de la liste blanche doit être lue par un écran (test 3.1c de base-porte.test.js).
   'v_factures_points_acquittes', 'v_factures_points_acquittes_journal', 'factures_points_acquittes',
   // 145 : la vue du comptage, jamais n8n. Ouverte à l'écran (LECTURES_NAVIGATEUR) par l'écran A4 « fiche sans Rouvrir » (22/12/2026) ; plus tard à l'assistant.
   'v_factures_comptage',

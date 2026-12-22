@@ -20,7 +20,7 @@ export const SCHEMA_FACTURES = Object.freeze([
   { cle: 'montantA', param: 'montant_max', type: 'montant', centimes: centimesSaisis, defaut: '' },
   { cle: 'decideeDu', param: 'decidee_du', type: 'date', defaut: '' },
   { cle: 'decideeAu', param: 'decidee_au', type: 'date', defaut: '' },
-  { cle: 'controles', param: 'controles', type: 'choix', choix: ['oui', 'non'], defaut: '' },
+  { cle: 'controles', param: 'controles', type: 'choix', choix: ['oui', 'non', 'acquitte'], defaut: '' }, // « acquitte » (Acquitter 2) : avec un point acquitté
   // Liste des factures (20/12/2026) : les trois colonnes d'avancement et « acceptée malgré une alerte ».
   { cle: 'avBl', param: 'bl', type: 'choix', choix: ['a_faire', 'fini', 'sans'], defaut: '' },
   { cle: 'avChantiers', param: 'chantiers_faits', type: 'choix', choix: ['a_faire', 'fini', 'sans'], defaut: '' },

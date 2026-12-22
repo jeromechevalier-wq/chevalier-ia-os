@@ -10,7 +10,7 @@ import { avecSirenAffiche, reconnusValables, ibanReconnuDeLigne } from './contro
 import { favorisDeReponse } from './favoris.js';
 import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
-import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN } from './logique.js';
+import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN, VUE_POINTS_ACQUITTES, COLONNES_POINTS_ACQUITTES } from './logique.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
 import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
@@ -188,6 +188,8 @@ export function creerDonnees({ client, actions }) {
   const chargerEssais = () => lireEssais(valeur(client));
   /** A2-2 : les lignes de v_ibans_reconnus de l'espace (une seule lecture pour toute la liste) ; [] si la vue est absente ou illisible. */
   const chargerIbansReconnus = () => lireIbansReconnusEspace(valeur(client));
+  /** Acquitter 2 : les points acquittés en vigueur de tout l'espace (une seule lecture pour toute la liste) ; null si la vue est absente ou illisible. */
+  const chargerPointsAcquittes = () => lirePointsAcquittesEspace(valeur(client));
   /** Favoris (chantier, entreprise) de la personne connectée. */
   async function chargerFavoris() {
     return favorisDeReponse(await valeur(client).appeler('lister_favoris_os', {}));
@@ -230,7 +232,7 @@ export function creerDonnees({ client, actions }) {
 
   /** H2 (18/12/2026) : une page de l'écran « Historique » des Achats, par la porte `historique_achats` (lecture seule). `avant` : le curseur rendu par la page d'avant. Le serveur décide « défaisable ». */
   const lireHistorique = ({ du, au, avant = null, limite = 100 }) => valeur(client).action('historique_achats', { du, au, ...(avant ? { avant } : {}), limite });
-  return { lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, reconnaitreIban, retirerIbanReconnu };
+  return { lireHistorique, listerAValider, chargerFactures, chargerNombreLignes, chargerLignesContenu, chargerEssais, chargerIbansReconnus, chargerPointsAcquittes, chargerFavoris, basculerFavori, compterFacturesAValider, lireFicheAjoutee, marquerTest, reconnaitreIban, retirerIbanReconnu };
 }
 
 // ——— Les IBAN reconnus par une personne (A2-2, 15/12/2026) : la LECTURE, pour l'écran Examiner et la liste (migration 093, vue v_ibans_reconnus). Aucun bouton, aucun texte : l'écran fait
@@ -290,6 +292,17 @@ export async function lireIbansReconnusEtat(c, cle) {
 
 /** Les lignes brutes de tout l'espace (la liste en calcule l'index avec les statuts qu'elle a déjà : `originesDeLaListe`). */
 export const lireIbansReconnusEspace = (c) => lireLignesReconnues(c, null);
+
+// ——— Acquitter 2 (22/12/2026, migration 142) : les points acquittés EN VIGUEUR, pour la fiche et la liste. Base Supabase, vue absente, refus, panne ou lecture coupée : null, donc
+// aucun point acquitté (les points restent allumés, jamais un faux vert) ; jamais une erreur levée. En remplissage, le serveur surveille cette lecture (controles-factures.js).
+/** `factureId` : une facture ; absent : tout l'espace. Rend les lignes de la vue, ou null. */
+export async function lirePointsAcquittesEspace(c, factureId = null) {
+  if (!c || estBaseSupabase(c)) return null;
+  try {
+    const r = await c.lire(VUE_POINTS_ACQUITTES, { colonnes: COLONNES_POINTS_ACQUITTES, filtres: factureId ? [['facture_id', 'eq', factureId]] : [], tri: ['id'] });
+    return r.tronque ? null : r.lignes;
+  } catch { return null; }
+}
 
 /** Les factures d'origine, lues dans la liste déjà chargée (aucune lecture de plus) : Map(identifiant → { statut, test }). */
 export const originesDeLaListe = (toutes) => new Map((toutes ?? []).map((f) => [f.id, { statut: f.statut, test: f.test === true }]));
