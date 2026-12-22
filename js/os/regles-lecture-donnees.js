@@ -596,7 +596,7 @@ export default {
         {
           "code": "lecture_par_code",
           "nom": "Lecture par le code",
-          "quoi": "Lues par le code, sans IA, si son SIRET est dans ses mentions ; une rangée d'une forme jamais vue, ou des montants qui ne tombent pas juste, passent à la lecture commune.",
+          "quoi": "Lues par le code, sans IA ; une rangée d'une forme jamais vue ou des montants qui ne tombent pas juste : lecture commune.",
           "depuis": "2026-12-22",
           "ref": "PR F4"
         },
@@ -610,7 +610,7 @@ export default {
         {
           "code": "colonnes",
           "nom": "Colonnes d'une ligne",
-          "quoi": "La rangée des chiffres a 8 cellules, lues depuis la fin (montant, UP, prix, quantité, boîtage) ; la référence est la 2e cellule ; la cellule de 3 chiffres qui suit n'est pas rangée.",
+          "quoi": "Rangée des chiffres : 8 cellules lues depuis la fin (montant, UP, prix, quantité, boîtage) ; la référence est la 2e ; le code de 3 chiffres n'est pas rangé.",
           "depuis": "2026-12-22",
           "ref": "PR F4"
         },
@@ -638,7 +638,7 @@ export default {
         {
           "code": "port_offert",
           "nom": "Port et lignes offertes",
-          "quoi": "Le forfait de frais de port et une ligne offerte à 0,00 sont hors articles ; leur quantité et leur prix imprimés restent visibles.",
+          "quoi": "Le forfait de port et une ligne offerte à 0,00 ne sont pas des articles ; leur quantité et leur prix imprimés restent visibles.",
           "depuis": "2026-12-22",
           "ref": "PR F4"
         },
