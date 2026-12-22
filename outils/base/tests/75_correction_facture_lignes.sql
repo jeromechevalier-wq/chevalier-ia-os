@@ -307,8 +307,20 @@ begin
   r := public.corriger_ligne(l, 'ligne_prix_unitaire_ht', '95');
   r := public.corriger_ligne(l, 'ligne_designation', 'Article des hausses (corrigé)');
   perform pg_temp.egal(pg_temp.a(r, 'facture_acceptee_hausses_recalculees'), true, '10 : le texte aussi, avec l''avertissement');
-  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_reference', 'AUTRE'), 'facture_decidee_rouvrir');
-  perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_unite', 'kg'), 'facture_decidee_rouvrir');
+  -- Depuis 144 (corriger sans rouvrir) : le code et l'unité se corrigent aussi sur une facture acceptée (la ligne suit l'article : test 144) ; chacun est corrigé puis remis
+  -- à la valeur lue (le reste du test garde la ligne sur son article). Sans 144 (base d'avant ou retour arrière) : refusés comme avant.
+  if to_regprocedure('public.corriger_ligne_sans_rouvrir()') is null then
+    perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_reference', 'AUTRE'), 'facture_decidee_rouvrir');
+    perform pg_temp.doit_echouer(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_unite', 'kg'), 'facture_decidee_rouvrir');
+  else
+    r := public.corriger_ligne(l, 'ligne_reference', 'AUTRE');
+    perform pg_temp.egal(pg_temp.a(r, 'facture_acceptee_hausses_recalculees'), true, '10 (144) : acceptée : code corrigé, avec l''avertissement des hausses');
+    r := public.revenir_valeur_lue(v_acc, l, 'ligne_reference', null);
+    r := public.corriger_ligne(l, 'ligne_unite', 'kg');
+    perform pg_temp.egal(pg_temp.a(r, 'facture_acceptee_hausses_recalculees'), true, '10 (144) : acceptée : unité corrigée, avec l''avertissement des hausses');
+    r := public.revenir_valeur_lue(v_acc, l, 'ligne_unite', null);
+    perform pg_temp.egal((select article_fournisseur_id from public.lignes_facture where id = l), pg_temp.art('REF-H'), '10 (144) : remis à la valeur lue, la ligne est de nouveau sur son article');
+  end if;
   -- 20 : le prix corrigé change ce que calculent les vues de prix.
   perform pg_temp.egal((select prix_dernier from public.v_hausses_etat where article_fournisseur_id = pg_temp.art('REF-H')), 95::numeric, '20 : après, le dernier prix de l''article est 95 €');
   perform pg_temp.egal((select to_jsonb(x) from public.v_td_prix_lignes x where x.ligne_id = l) is distinct from v_avant, true, '20 : la ligne de v_td_prix_lignes a changé');

@@ -407,9 +407,18 @@ begin
   perform pg_temp.egal((pg_temp.ca('EX13A')).total_euros, -470.00, 'CH-13 a : quantité corrigée à 10 : 530 − 10 × 100 = −470 €');
   perform public.corriger_ligne(v_l, 'ligne_montant_ht', '1100');
   perform pg_temp.egal((pg_temp.ca('EX13A')).total_euros, 100.00, 'CH-13 a : montant corrigé à 1 100 € : 100 €');
-  -- L'unité ne se corrige pas sur une facture acceptée (cadenas de 074 : facture_decidee_rouvrir) : le chemin réel est rouvrir, corriger, accepter de nouveau.
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', v_l, 'ligne_unite', 'sac')), 'facture_decidee_rouvrir',
-                       'CH-13 a : l''unité d''une facture acceptée ne se corrige qu''après réouverture');
+  -- Sans 144 : l'unité ne se corrige pas sur une facture acceptée (cadenas de 074 : facture_decidee_rouvrir). Avec 144 : elle se corrige sans rouvrir, et les carnets
+  -- suivent tout de suite ; on la remet à la valeur lue pour garder ensuite le chemin de l'écran d'aujourd'hui (rouvrir, corriger, accepter de nouveau), qui marche toujours.
+  if to_regprocedure('public.corriger_ligne_sans_rouvrir()') is null then
+    perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', v_l, 'ligne_unite', 'sac')), 'facture_decidee_rouvrir',
+                         'CH-13 a : l''unité d''une facture acceptée ne se corrige qu''après réouverture');
+  else
+    perform public.corriger_ligne(v_l, 'ligne_unite', 'sac');
+    c := pg_temp.ca('EX13A');
+    perform pg_temp.egal(c.etat || '|' || coalesce(c.total_euros::text, '-'), 'hors_unite|-', 'CH-13 a (144) : unité corrigée sans rouvrir : la ligne n''est plus comparable, total vide');
+    perform public.revenir_valeur_lue(pg_temp.fa('EX13A', pg_temp.j(), 530), v_l, 'ligne_unite', null);
+    perform pg_temp.egal((pg_temp.ca('EX13A')).total_euros, 100.00, 'CH-13 a (144) : unité remise à la valeur lue : de nouveau 100 €');
+  end if;
   perform public.rouvrir_facture(pg_temp.fa('EX13A', pg_temp.j(), 530), 'Unité à corriger (inventé)', v_qui);
   perform pg_temp.egal((pg_temp.ca('EX13A')).etat, 'aucun_achat', 'CH-13 a : rouverte : son achat sort');
   perform public.corriger_ligne(v_l, 'ligne_unite', 'sac');
