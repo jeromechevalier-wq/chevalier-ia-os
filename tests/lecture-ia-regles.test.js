@@ -12,7 +12,8 @@ import { ONGLETS, ongletActif } from '../js/os/lecture-ia-ecran.js';
 const DOSSIER = new URL('../functions/src/base/lecture-factures/fournisseurs/', import.meta.url);
 // Mots et notions supprimés (specs/DECISIONS-TRANSVERSES.md §1) : jamais dans une phrase montrée à l'écran.
 const MOTS_SUPPRIMES = /\b(frais|charges?|mat[ée]riaux|valider|valid[ée]e?s?|accept[ée]e?s?|accepter|archiv\w*|kanban|crm)\b|taux d.erreur/i;
-const AUJOURD_HUI = new Date().toISOString().slice(0, 10);
+// Le jour de PARIS (une règle écrite à 0 h 30 porte la date de Paris, alors qu'en UTC on est encore la veille).
+const AUJOURD_HUI = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Paris', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
 test('RD-1 chaque fournisseur branché décrit ses règles : code unique, phrase de 1 à 160 caractères sans mot supprimé, date valable ou null', () => {
   assert.ok(REGLES_FOURNISSEURS.length >= 1);

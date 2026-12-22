@@ -39,7 +39,7 @@ const sans = (re) => [FACTURE[0].filter((r) => !re.test(r))];
 const lire = (rangees, client = faux(), plus = {}, image = false) => lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ rangees, image }) }, client, ...plus });
 
 describe('D1. Reconnaissance : par le SIREN, jamais par une mention de texte', () => {
-  test('D1.1 le fichier est branché après SIMC', () => assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc', 'denier', 'fournisseur-facturx']));
+  test('D1.1 le fichier est branché après SIMC', () => assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc', 'denier', 'sylvestre', 'fournisseur-facturx']));
   test('D1.2 SIREN écrit en cellules : reconnu ; le nom ou une mention seule ne suffit pas', () => {
     assert.equal(regleDuFournisseur({ texte: `TVA | : | FR | 04 | ${SIREN_ECRIT}` })?.id, 'denier');
     assert.equal(regleDuFournisseur({ nom: 'Denier Energies' }), null);
@@ -297,6 +297,11 @@ describe('D10. Carburant : la remise est un montant par litre (colonnes TTC)', (
     const d = document(pages);
     assert.deepEqual(d.lu.lignes.map((l) => l.total_ht), [98, 39.6], 'lignes laissées telles qu\'imprimées');
     assert.deepEqual(d.avertissements, ['taux_tva_multiples']);
+  });
+  test('D10.7 petite remise (0,010 € par litre) : rangée en € par litre, jamais comme un pourcentage', () => {
+    const d = document(remplacer(remplacer(CARBURANT, 'GO | Gazole | moteur | 50,000 | 2,000 | 0,040 | 1,960 | 98,00', 'GO | Gazole | moteur | 50,000 | 1,970 | 0,010 | 1,960 | 98,00'), 'B.L | N∞ | 00000001 DU | 08/01/2026', 'B.L | N∞ | 00000001 DU | 08/01/2026'));
+    assert.equal(d.lu.lignes[0].remise_pct, null);
+    assert.equal(d.imprimes.remises_par_unite[1], 0.01);
   });
   test('D10.5 colonnes HT : un montant par litre n\'est jamais accepté (seul le % compte, comme avant)', () => {
     const ht = remplacer(remplacer(CARBURANT, 'Article | Brut TTC | % | Net | TTC | TTC', 'Article | Brut HT | % | Net | HT | HT'), 'TOTAL HT: | 114,67', 'TOTAL HT: | 137,60');

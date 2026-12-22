@@ -59,6 +59,7 @@ const RESERVEES_JEROME = {
   crmsqlBase: 'ÉCART connu (répertoire cœur, C2) : fiches des personnes et des organisations dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
   baseAccorderAcces: 'normal (24/11/2026) : donne ou retire à UN compte l\'accès à la base d\'un espace, Jérôme seul ; avant d\'ouvrir aux clients : conditions de .github/A-FAIRE.md',
   reseauxsociauxReleverMesures: 'ÉCART connu : même relevé lancé à la main par Jérôme, absent chez les clients pour la même raison',
+  achatsLireBlCourrier: 'ÉCART connu (rapprochement des BL, PR A, 21/12/2026) : lecture planifiée (toutes les 2 minutes) du numéro des BL scannés, dans la base Cloud SQL d\'une maison ; la plateforme des clients n\'a pas de Cloud SQL (voir .github/A-FAIRE.md)',
 };
 
 /** Seulement chez les clients : raison par ligne. */

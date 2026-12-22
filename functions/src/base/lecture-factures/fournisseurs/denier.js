@@ -25,7 +25,7 @@ const RE_CODE = /^[A-Z0-9][A-Z0-9./-]{0,14}$/;
 
 /**
  * Une rangée du tableau, ou null. 5 nombres en fin : quantité, prix brut, remise, prix net, total ; 4 nombres : sans remise (prix brut = prix net). Chaque découpe est vérifiée par le calcul.
- * La remise est d'abord essayée en % (brut × (1 − remise / 100) = net) ; seulement sur des colonnes en TTC (carburant), elle peut être un MONTANT par unité (brut − remise = net, à 0,0005 près) :
+ * Sur des colonnes en TTC (carburant), la remise est d'abord essayée comme MONTANT par unité (brut − remise = net, à 0,0005 près, remise non nulle), puis en % (brut × (1 − remise / 100) = net) :
  * `remise_pct` est alors null et le montant est rendu à part (`remise_par_unite`, tel qu'imprimé, donc TTC). Une rangée qui ne vérifie aucune des deux n'est pas une ligne.
  */
 function ligneDuTableau(c, ttc = false) {
@@ -41,8 +41,9 @@ function ligneDuTableau(c, ttc = false) {
     // Colonnes imprimées en TTC (en-tête « TTC ») : le prix unitaire est arrondi à quelques décimales, l'écart avec le total grandit avec la quantité (gazole : des centaines de litres).
     const marge = ttc ? Math.abs(quantite) * 0.0005 : 0;
     if (Math.abs(quantite * net - total) > 0.02 + marge) continue;
-    const enPourcent = n === 5 && Math.abs(brut * (1 - remise / 100) - net) <= 0.01 + (ttc ? 0.0005 : 0);
-    const parUnite = n === 5 && !enPourcent && ttc && Math.abs(brut - remise - net) <= 0.0005;
+    // Colonnes en TTC : le montant par unité est essayé AVANT le % (une petite remise, 0,010 € par litre ou moins, passerait aussi pour un % à l'arrondi près) ; une remise 0 reste 0 %, comme avant.
+    const parUnite = n === 5 && ttc && remise > 0 && Math.abs(brut - remise - net) <= 0.0005;
+    const enPourcent = n === 5 && !parUnite && Math.abs(brut * (1 - remise / 100) - net) <= 0.01 + (ttc ? 0.0005 : 0);
     if (n === 5 && !enPourcent && !parUnite) continue;
     if (n === 4 && Math.abs(brut - net) > 0.0005) continue;
     const code = RE_CODE.test(c[0]);   // une ligne sans code (« Frais livraison ») : pas de référence, tout le texte est la désignation

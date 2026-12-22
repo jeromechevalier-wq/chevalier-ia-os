@@ -4,14 +4,18 @@
 // Une règle peut fournir `lire(pages)` (lecture par code, sans IA) et une consigne pour les appels à l'IA. Un PDF scanné (sans texte) n'a pas de règle.
 import simc from './simc.js';
 import denier from './denier.js';
+import sylvestre from './sylvestre.js';
 import fournisseurFacturX from './fournisseur-facturx.js';
 
-export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, fournisseurFacturX]);
+export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, fournisseurFacturX]);
 
 const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const chiffres = (s) => String(s ?? '').replace(/\D/g, '');
-/** Le SIREN écrit dans un texte, seul ou suivi des 5 chiffres du SIRET, jamais au milieu d'une suite de chiffres. */
-const sirenEcrit = (siren, texte) => new RegExp(`(?<!\\d)${siren.slice(0, 3)}[ .|]{0,3}${siren.slice(3, 6)}[ .|]{0,3}${siren.slice(6)}(?:[ .|]{0,3}\\d{5})?(?!\\d)`).test(texte);
+/**
+ * Le SIREN écrit dans un texte, seul ou suivi des 5 chiffres du SIRET, jamais au milieu d'une suite de chiffres. Les 5 chiffres du SIRET peuvent être coupés par une espace
+ * (« 1234567890001 0 », vu le 22/12/2026) : c'est toujours le même numéro de 14 chiffres.
+ */
+const sirenEcrit = (siren, texte) => new RegExp(`(?<!\\d)${siren.slice(0, 3)}[ .|]{0,3}${siren.slice(3, 6)}[ .|]{0,3}${siren.slice(6)}(?:[ .|]{0,3}\\d(?:[ .|]?\\d){4})?(?!\\d)`).test(texte);
 
 /** Vrai si ce SIREN (9 chiffres, espaces et tirets tolérés ; un SIRET de 14 chiffres donne son SIREN) est celui de la règle. Faux pour un numéro absent ou de 8 ou 10 chiffres. */
 export function reconnaitSiren(regle, numero) {
