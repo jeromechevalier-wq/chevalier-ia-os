@@ -273,7 +273,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- 138 (A1a) : les listes fermées du statut des contrôles (lues par la garde de la file).
       'liste_controles_demandes()', 'liste_controles_etats()', 'liste_controles_portees()', 'liste_controles_raisons()', 'liste_controles_sources()',
       -- 140 : remplacer les lignes d'une facture relue par le code (voie robot:lecture seule : la fonction refuse toute autre voie) et le repère de la migration.
-      'relecture_code_remplacer_lignes(uuid,jsonb,text)', 'relecture_code_toute_facture()']) f) s
+      'relecture_code_remplacer_lignes(uuid,jsonb,text)', 'relecture_code_toute_facture()',
+      -- 141 : la raison pour laquelle une ligne lue porte un geste d'une personne (lecture seule, droits de l'appelant ; lue par la garde des lignes et par le mélange).
+      'ligne_lue_touchee(uuid)']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;

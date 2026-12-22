@@ -2418,8 +2418,10 @@ export function creerAssistantAchats({
     const m = Object.entries(t.resultats ?? {}).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`).join(', ') || 'aucune';
     return `${r.essai ? `Essai sur ${r.a_relire ?? 0} facture(s)` : 'Fait'} : ${t.factures ?? 0} facture(s) relue(s) par le code (${m}).${r.essai ? ' Rien n\'a été écrit.' : ''}${r.suite ? ' Il en reste : rappelle avec suite.' : ''}`;
   };
-  async function essayerRelireParCode({ email, voie, profil, factureIds, fournisseurId, toutLEspace, suite }) {
-    const r = await appelerRelectureCode('lire', { email, voie, profil }, { action: ACTION_RELIRE_CODE_ESSAYER, ...porteeCode({ factureIds, fournisseurId, toutLEspace, suite }) });
+  async function essayerRelireParCode({ email, voie, profil, factureIds, fournisseurId, toutLEspace, suite, detail }) {
+    // B6c : `detail: true` avec UNE facture : la réponse porte en plus `fiche_prevue` (la fiche d'enquête que la relecture écrirait ; rien n'est écrit).
+    const r = await appelerRelectureCode('lire', { email, voie, profil }, { action: ACTION_RELIRE_CODE_ESSAYER, ...porteeCode({ factureIds, fournisseurId, toutLEspace, suite }),
+      ...(detail === undefined ? {} : { detail }) });
     return { ...r, phrase: phraseCode(r), consigne: 'Annonce ce résultat à la personne et demande-lui OUI avant lancer_relire_par_code_achat (mêmes factures, attendu = a_relire).', avertissement: AVERTISSEMENT };
   }
   async function lancerRelireParCode({ email, voie, profil, reserver, factureIds, fournisseurId, toutLEspace, suite, attendu, confirmation }) {

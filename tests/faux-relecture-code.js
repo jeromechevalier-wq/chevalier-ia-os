@@ -41,8 +41,15 @@ export function lecture({ scan = {}, extraction = {}, lignes = [ligne(1)], ok = 
  * Options : installee (140 dans la base), erreurRelier (lève sur relier_lignes_relues), erreurFiche (lève sur la fiche), erreurInattendue (id → lève à l'état),
  * cadres (les réponses successives du comptage des cadres par nature : la table des cadres est alors « installée »). `utilisateurs` : app.utilisateur posé par chaque transaction.
  */
-export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurRelier = null, erreurFiche = null, erreurInattendue = null, cadres = null } = {}) {
-  const ecritures = { scans: [], remplacements: [], fiches: [], journaux: [], relier: [], utilisateurs: [] };
+/**
+ * B6c (141) : `installee141` (la fonction ligne_lue_touchee est dans la base : défaut NON, le monde de B6b) ; `erreurRemplacer` (lève sur relecture_code_remplacer_lignes, avec
+ * `detail` et `hint`, comme la base). Par facture : `touchees` ({ position: raison }), `gesteFacture` (contestation, hausse, ligne ajoutée à la main), `reponsesBons`
+ * ([{ bon_numero, lignes_du_bon }]), `corrections` ({ position: { montant_ht, champs_corriges, … } } : la valeur courante de la ligne). La désignation « normalisée par la base »
+ * est ici le texte en minuscules, espaces réduits.
+ */
+const normaliser = (t) => String(t ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurRelier = null, erreurFiche = null, erreurInattendue = null, cadres = null, installee141 = false, erreurRemplacer = null } = {}) {
+  const ecritures = { scans: [], remplacements: [], fiches: [], journaux: [], relier: [], utilisateurs: [], reperes: [] };
   const cadresSuivants = cadres ? [...cadres] : null;
   const requetes = [];
   const ouvertures = { n: 0 };
@@ -63,6 +70,13 @@ export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurReli
         if (sql.includes('relecture_code_toute_facture')) return lignes([{ installee_140: installee }]);
         if (sql.includes('relecture_factures()')) return lignes([{ ok: false }]);
         const f = factures[v[0]];
+        // B6c (141)
+        if (sql.includes("to_regprocedure('public.ligne_lue_touchee(uuid)')")) return lignes([{ installee_141: installee141 }]);
+        if (sql.includes('as geste_facture')) return lignes([{ geste_facture: Boolean(f?.gesteFacture) }]);
+        if (sql.includes('public.ligne_lue_touchee(l.id)')) return lignes((f?.lignes ?? []).map((l) => ({ id: l.id, position: l.position, raison: f.touchees?.[l.position] ?? null, designation_normalisee: normaliser(l.designation) })));
+        if (sql.includes("a.niveau = 'bon'")) return lignes(f?.reponsesBons ?? []);
+        if (sql.includes('public.normaliser_texte(e.val)')) return lignes(v[0].map((t, i) => ({ position: i + 1, d: normaliser(t) })));
+        if (sql.includes('factures_noter_reperes')) { ecritures.reperes.push({ role, facture: v[0], sql, valeurs: v }); return lignes([{ r: { ok: true, notes: 0, archives: 0 } }]); }
         if (sql.includes('as cles_a_jour') && sql.includes('as geste')) {
           if (erreurInattendue && erreurInattendue === v[0]) throw new Error('panne inattendue');
           if (!f) return lignes([]);
@@ -70,7 +84,7 @@ export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurReli
         }
         if (sql.includes('scan_affiche_facture')) return lignes(f?.affiche ? [f.affiche] : []);
         if (sql.includes('from public.lignes_facture_lues l where l.facture_id = $1 and l.archive_le is null order by')) return lignes(f?.lignes ?? []);
-        if (sql.includes('from public.lignes_facture_detail')) return lignes((f?.lignes ?? []).map(detail));
+        if (sql.includes('from public.lignes_facture_detail')) return lignes((f?.lignes ?? []).map((l) => ({ ...detail(l), ...(f?.corrections?.[l.position] ?? {}) })));
         if (sql.includes("to_regclass('public.factures_a_la_main')")) return lignes([{ t: true }]);
         if (sql.includes('from public.factures_a_la_main')) return lignes([{ a_la_main: Boolean(f?.main) }]);
         if (sql.includes("to_regclass('public.tresorerie_lignes')")) return lignes([{ t: f ? f.tresorerieInstallee : true }]);
@@ -87,8 +101,16 @@ export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurReli
           return lignes([{ id: SCAN_NEUF, bons: 0 }]);
         }
         if (sql.includes('relecture_code_remplacer_lignes')) {
+          if (erreurRemplacer) throw erreurRemplacer;
           ecritures.remplacements.push({ role, facture: v[0], lignes: JSON.parse(v[1]), qui: v[2] });
-          if (f) f.lignes = JSON.parse(v[1]).map((l, i) => ({ ...ligne(i + 1), ...l, id: `neuve-${i + 1}`, position: i + 1 }));
+          if (installee141 && f) {
+            // Le mélange de 141 : une ligne touchée garde sa ligne (même identifiant, aucune écriture) ; les autres positions reçoivent les lignes lues aujourd'hui.
+            const gardees = f.lignes.filter((l) => f.touchees?.[l.position]).map((l) => ({ ligne_id: l.id, position: l.position, raison: f.touchees[l.position] }));
+            const archivees = f.lignes.length - gardees.length;
+            f.lignes = JSON.parse(v[1]).map((l, i) => f.lignes.find((x) => x.position === i + 1 && f.touchees?.[i + 1]) ?? { ...ligne(i + 1), ...l, id: `neuve-${i + 1}`, position: i + 1 });
+            return lignes([{ r: { archivees, posees: f.lignes.length - gardees.length, gardees, liens_reportes: 1, sans_article: 0 } }]);
+          }
+          if (f) f.lignes =JSON.parse(v[1]).map((l, i) => ({ ...ligne(i + 1), ...l, id: `neuve-${i + 1}`, position: i + 1 }));
           return lignes([{ r: { archivees: 1, posees: JSON.parse(v[1]).length, liens_reportes: 1, sans_article: 0 } }]);
         }
         if (sql.includes("journaliser_modification('factures', ")) {
@@ -107,9 +129,16 @@ export function fauxMonde({ factures = {}, lu = {}, installee = true, erreurReli
           return lignes(ids.slice(0, v[2]).map((id) => ({ id })));
         }
         if (sql.includes('where i.id = any($1::uuid[])')) return lignes(v[0].filter((id) => factures[id]).map((id) => ({ id })));
-        if (sql.includes('from public.v_relectures_code v where v.facture_id = $1 and v.journal_id = $2')) return lignes(ecritures.fiches.filter((x) => x.facture === v[0]).slice(0, 1).map((x) => ({ facture_id: x.facture, journal_id: v[1], resultat: x.apres.resultat, lignes_avant: x.avant.lignes, lignes_apres: x.apres.lignes })));
+        if (sql.includes('from public.v_relectures_code v where v.facture_id = $1 and v.journal_id = $2')) return lignes(ecritures.fiches.filter((x) => x.facture === v[0]).slice(0, 1).map((x) => ({ facture_id: x.facture, journal_id: v[1], resultat: x.apres.resultat, lignes_avant: x.avant.lignes, lignes_apres: x.apres.lignes,
+          // B6c : les colonnes que la vue de 140 rend déjà (raisons, lecture du jour, lignes gardées, signalements), servies seulement quand 141 est « installée » dans ce monde.
+          ...(installee141 ? { raisons: x.apres.raisons, lecture_du_jour: x.apres.lecture_du_jour, lignes_gardees: x.apres.lignes_gardees, signalements: x.apres.signalements } : {}) })));
         if (sql.includes('from public.v_relectures_code v where v.facture_id = $1 order by')) return lignes(ecritures.fiches.filter((x) => x.facture === v[0]).map((x) => ({ facture_id: x.facture, resultat: x.apres.resultat })));
-        if (sql.includes('from public.v_relectures_code_a_reprendre')) return lignes([]);
+        if (sql.includes('from public.v_relectures_code_a_reprendre')) {
+          if (!installee141) return lignes([]);
+          // B6c : comme la vue de 140, la DERNIÈRE fiche de chaque facture, si elle porte un signalement.
+          const dernieres = new Map(ecritures.fiches.map((x) => [x.facture, x]));
+          return lignes([...dernieres.values()].filter((x) => (x.apres.signalements ?? []).length).map((x) => ({ facture_id: x.facture, resultat: x.apres.resultat, raisons: x.apres.raisons, signalements: x.apres.signalements })));
+        }
         throw new Error(`requête inattendue dans le faux : ${sql.slice(0, 80)}`);
       },
     };

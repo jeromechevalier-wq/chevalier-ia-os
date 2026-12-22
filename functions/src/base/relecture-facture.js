@@ -308,13 +308,117 @@ export function raisonEntete(scan, affiche) {
   return null;
 }
 
+// ------------------------------------------------------------------ B6c (migration 141) : le MÉLANGE. Une ligne touchée par une personne est gardée, les autres sont remplacées.
+/** Les précisions d'une ligne touchée qui ne se retrouve pas à coup sûr (liste fermée, dans l'ordre des six conditions ; les mêmes mots que le hint de la base). */
+export const PRECISIONS_MELANGE = Object.freeze(['nombre_de_lignes', 'montant', 'produit', 'jumelle', 'bon', 'total_apres_melange']);
+/** Les raisons d'une ligne touchée (liste fermée de ligne_lue_touchee, 141). */
+export const RAISONS_LIGNE_TOUCHEE = Object.freeze(['correction', 'reponse_ligne', 'reponse_bon', 'hausse']);
+/** Les refus de la base PENDANT l'écriture qui deviennent « gardée » (toute la transaction est annulée) : un geste posé entre l'essai et l'écriture, ou une garde rejouée sans 141. */
+export const REFUS_BASE_GARDEE = Object.freeze(['ligne_touchee_introuvable', 'ligne_touchee', 'lignes_affectees_a_la_main', 'lignes_corrigees_a_la_main']);
+const COLONNES_COMPARABLES = Object.freeze({ reference: 'reference_fournisseur', designation: 'designation', quantite: 'quantite', unite: 'unite', prix: 'prix_unitaire_ht', remise: 'remise_pct',
+  montant: 'montant_ht', tva: 'taux_tva' });
+/** Les champs où la lecture du jour n'est pas la valeur COURANTE d'une ligne (corrigée si elle l'a été). Rend les noms des colonnes. */
+export function champsDifferents(lue, courante) {
+  const a = ligneComparable(lue ?? {}); const b = ligneComparable(courante ?? {});
+  return Object.keys(COLONNES_COMPARABLES).filter((k) => canonique(a[k]) !== canonique(b[k])).map((k) => COLONNES_COMPARABLES[k]);
+}
+/** Les cadres d'avant sont-ils TOUS archivés avant de ranger ceux de la lecture du jour ? Oui quand toutes les lignes sont remplacées ; jamais quand une ligne est gardée. */
+export const archiverTousLesCadres = (decision) => Boolean(decision?.remplacer) && !(decision?.gardees ?? []).length;
+const memeProduit = (a, b) => (a.r !== '' && b.r !== '' ? a.r === b.r : a.d !== '' && a.d === b.d);
+
+/**
+ * LA CONDITION « BON » (fonction pure ; relecture Fable du 22/12, constat 1) : après l'écriture, chaque réponse de bon en vigueur aura-t-elle encore son « endroit » ? La base
+ * rend les bons d'une analyse en TOUT OU RIEN (bons_de_extraction, migration 100) : aucun bon si le relevé `lignes_lues` manque, n'a pas autant d'éléments que de lignes ou ne
+ * colle pas au centime au montant lu de chaque position, ou si UN bon de l'analyse est mal formé. On exige donc, dès qu'une réponse de bon est en vigueur : (a) `lignes_lues`
+ * est un tableau de n nombres, chacun égal au centime au montant de la même position ; (b) TOUS les bons sont justes (objet, numéro texte non vide, positions entières,
+ * première ≥ 1, dernière ≥ première − 1, dernière ≤ n) ; (c) un seul bon du numéro répondu, aux positions exactes de ses lignes figées, qu'aucun autre bon ne recouvre.
+ * `lignesEnCours` : [{ id, pos }] ; `extraction` : l'analyse telle qu'elle sera affichée ({ bons, lignes_lues }) ; `montants` : le montant lu, en centimes, de chaque position.
+ * Rend la position (la première ligne du bon) du premier bon répondu qui ne serait plus rendu, ou null. Un bon qui ne couvre plus aucune ligne en cours ne compte pas.
+ */
+export function bonReponduPerdu({ reponsesBons = [], lignesEnCours = [], extraction, montants = [] }) {
+  const bons = Array.isArray(extraction?.bons) ? extraction.bons : [];
+  const lues = extraction?.lignes_lues;
+  const n = montants.length;
+  const objet = (b) => b !== null && typeof b === 'object' && !Array.isArray(b);
+  const entier = (v) => typeof v === 'number' && Number.isInteger(v);
+  const colle = Array.isArray(lues) && lues.length === n
+    && lues.every((v, i) => typeof v === 'number' && Number.isFinite(v) && montants[i] !== null && montants[i] !== undefined && centimes(v) === montants[i]);
+  const justes = bons.every((b) => objet(b) && typeof b.numero === 'string' && b.numero !== '' && entier(b.premiere_ligne) && entier(b.derniere_ligne)
+    && b.premiere_ligne >= 1 && b.derniere_ligne >= b.premiere_ligne - 1 && b.derniere_ligne <= n);
+  for (const rep of [...reponsesBons].sort((x, y) => (String(x.bon_numero) < String(y.bon_numero) ? -1 : 1))) {
+    const figees = (rep.lignes_du_bon ?? []).map(String);
+    const enCours = lignesEnCours.filter((a) => figees.includes(String(a.id)));
+    if (!enCours.length) continue;   // le bon ne couvre plus aucune ligne en cours : sa réponse n'a plus d'endroit, rien à garder
+    const min = Math.min(...enCours.map((a) => a.pos)); const max = Math.max(...enCours.map((a) => a.pos));
+    const memes = bons.filter((b) => objet(b) && b.numero === String(rep.bon_numero));
+    const recouvre = bons.some((b) => !memes.includes(b) && (!objet(b) || !entier(b.premiere_ligne) || !entier(b.derniere_ligne) || (b.premiere_ligne <= max && b.derniere_ligne >= min)));
+    if (!colle || !justes || enCours.length !== figees.length || max - min + 1 !== enCours.length || memes.length !== 1
+      || memes[0].premiere_ligne !== min || memes[0].derniere_ligne !== max || recouvre) return min;
+  }
+  return null;
+}
+
+/**
+ * LES SIX CONDITIONS (fonction pure, testée seule ; le MÊME calcul que relecture_code_remplacer_lignes de 141, qui reste le juge à l'écriture). Les lignes touchées se
+ * retrouvent-elles à coup sûr dans la lecture du jour ? Comparaisons entre ce que l'ancienne lecture avait LU (`rangees`) et ce que la nouvelle lit (`lignes`), jamais la valeur
+ * corrigée, sauf pour le total. `touchees` : [{ ligne_id, position, raison }] ; `normalisees` : { identifiant de ligne → désignation normalisée par la base } ;
+ * `nouvellesNormalisees` : la désignation normalisée de chaque ligne lue aujourd'hui, par la base aussi ; `reponsesBons` : [{ bon_numero, lignes_du_bon }] (réponses de bon en
+ * vigueur) ; `bonsRelus` : les bons de l'analyse du scan relu ; `detail` : les lignes courantes (valeur corrigée, champs_corriges) ; `ht`, `type` : le scan affiché.
+ * Rend { ok: true, gardees: [{ ligne_id, position, raison }] } ou { ok: false, precision, position } (la PREMIÈRE condition fausse, dans l'ordre).
+ */
+export function jugerMelange({ rangees, touchees, lignes, normalisees = {}, nouvellesNormalisees = [], reponsesBons = [], bonsRelus = [], lignesLues = null, detail = [], ht, type }) {
+  const T = new Map(touchees.map((t) => [String(t.ligne_id), t]));
+  const anc = rangees.map((l) => ({ id: String(l.id), pos: Number(l.position), t: T.has(String(l.id)), m: centimes(l.montant_ht), r: texte(l.reference_fournisseur).toUpperCase(), d: normalisees[l.id] ?? '' }));
+  const nouv = lignes.map((l, i) => ({ pos: i + 1, m: centimes(l.montant_ht), r: texte(l.reference_fournisseur).toUpperCase(), d: nouvellesNormalisees[i] ?? '' }));
+  const dansT = anc.filter((a) => a.t);
+  const premiere = dansT.length ? Math.min(...dansT.map((a) => a.pos)) : null;
+  const non = (precision, position) => ({ ok: false, precision, position: position ?? null });
+  // (1) Même nombre de lignes, aux positions 1 à n.
+  if (anc.length !== nouv.length || anc.some((a, i) => a.pos !== i + 1)) return non('nombre_de_lignes', premiere);
+  // (2) Même montant HT lu à chaque position de T, au centime ; vide d'un côté : jamais égal.
+  for (const a of dansT) { const n = nouv[a.pos - 1]; if (a.m === null || n.m === null || a.m !== n.m) return non('montant', a.pos); }
+  // (3) Même produit à chaque position de T.
+  for (const a of dansT) if (!memeProduit(a, nouv[a.pos - 1])) return non('produit', a.pos);
+  // (4) Aucune jumelle hors de T, ancienne ou nouvelle.
+  const posT = new Set(dansT.map((a) => a.pos));
+  const autres = [...anc.filter((a) => !a.t), ...nouv.filter((n) => !posT.has(n.pos))];
+  const jumelle = (x) => x.m !== null && autres.some((o) => o.m !== null && o.m === x.m && memeProduit(x, o));
+  for (const a of dansT) if (jumelle(a) || jumelle(nouv[a.pos - 1])) return non('jumelle', a.pos);
+  // (5) Chaque réponse de bon en vigueur : un seul bon de ce numéro dans l'analyse relue, aux positions exactes des lignes figées, qu'aucun autre bon ne recouvre ; ET les bons
+  // de l'analyse relue seront bien RENDUS par la base (relevé des montants lus qui colle, tous les bons justes).
+  const perdu = bonReponduPerdu({ reponsesBons, lignesEnCours: anc, extraction: { bons: bonsRelus, lignes_lues: lignesLues }, montants: nouv.map((n) => n.m) });
+  if (perdu !== null) return non('bon', perdu);
+  // (6) Le total après mélange : ligne gardée = sa valeur COURANTE (corrigée si son montant l'a été), ligne remplacée = la relecture. Tolérance de la vue des factures.
+  const courantes = new Map(detail.map((l) => [String(l.id), l]));
+  let somme = 0;
+  for (const a of anc) {
+    const c = courantes.get(a.id);
+    const corrige = a.t && Array.isArray(c?.champs_corriges) && c.champs_corriges.includes('ligne_montant_ht');
+    somme += (a.t ? (corrige ? centimes(c.montant_ht) : a.m) : nouv[a.pos - 1].m) ?? 0;
+  }
+  if (centimes(ht) === null || Math.abs((type === 'avoir' ? Math.abs(somme) : somme) - centimes(ht)) > nouv.length + 1) return non('total_apres_melange', premiere);
+  return { ok: true, gardees: dansT.map((a) => ({ ligne_id: a.id, position: a.pos, raison: T.get(a.id).raison })) };
+}
+
 /**
  * LA DÉCISION (fonction pure, testée seule) : ce que la relecture va faire d'UNE facture, à partir de ce qui a été lu en base et dans le PDF.
  * Rend { resultat, mots, raisons, signalements, typeChange, remplacer, ajout } (ajout = ce qui sera posé sur l'analyse, ou null).
+ * B6c : avec `etat.melange` (la migration 141 est dans la base : { touchees, normalisees, nouvellesNormalisees, reponsesBons }) et `detail` (les lignes courantes), `etat.geste`
+ * ne dit plus que les gestes de TOUTE la facture ; la décision porte en plus `gardees` (lignes gardées par le mélange), `lignesGardees` (pour la fiche d'enquête : bon, « differe »)
+ * et `introuvable` ({ precision, position }) quand une ligne touchée ne se retrouve pas à coup sûr. Sans `etat.melange` : la décision de B6b, inchangée.
  */
-export function deciderRelecture({ etat, affiche, rangees, document, repere }) {
+export function deciderRelecture({ etat, affiche, rangees, document, repere, detail = [] }) {
   const raisons = []; const signalements = [];
-  const gardee = (r, s = []) => ({ resultat: 'gardee', mots: ['gardee'], raisons: [...new Set([...raisons, ...r])], signalements: [...new Set([...signalements, ...s])], typeChange: false, remplacer: false, ajout: null });
+  const m = etat.melange ?? null;
+  const T = m?.touchees ?? [];
+  const posT = new Set(T.map((t) => Number(t.position)));
+  const courantes = new Map(detail.map((l) => [Number(l.position), l]));
+  const bonDe = (t) => (t.raison === 'reponse_bon' ? (m.reponsesBons ?? []).find((b) => (b.lignes_du_bon ?? []).map(String).includes(String(t.ligne_id)))?.bon_numero ?? null : null);
+  /** Les lignes touchées, pour la fiche d'enquête : où la lecture du jour n'est pas la valeur courante de la ligne. */
+  const pourFiche = (lues, plus = {}) => T.map((t) => ({ ligne_id: t.ligne_id, position: Number(t.position), raison: t.raison, ...(bonDe(t) ? { bon_numero: bonDe(t) } : {}),
+    ...(lues ? { differe: lues[Number(t.position) - 1] ? champsDifferents(lues[Number(t.position) - 1], courantes.get(Number(t.position))) : ['ligne_absente'] } : {}), ...plus }));
+  const plus141 = (o) => (m ? { gardees: [], lignesGardees: pourFiche(document?.lignes ?? null), introuvable: null, ...o } : {});
+  const gardee = (r, s = [], o = {}) => ({ resultat: 'gardee', mots: ['gardee'], raisons: [...new Set([...raisons, ...r])], signalements: [...new Set([...signalements, ...s])], typeChange: false, remplacer: false, ajout: null, ...plus141(o) });
   if (!etat.cles_a_jour) return gardee(['cles']);
   if (!document) return gardee([etat.raison_lecture ?? 'besoin_ia']);
   const rEntete = raisonEntete(document.scan, affiche);
@@ -328,9 +432,14 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere }) {
     if (etat.saisie_a_la_main) return gardee(['saisie_a_la_main']);
   }
   const lignes = document.lignes ?? [];
-  const differentes = !memesLignes(lignes, rangees);
+  // B6c : avec des lignes touchées, « différente des lignes lues » se juge sur les positions NON touchées seulement (une position touchée ne sera jamais remplacée).
+  const differe = (i) => canonique(ligneComparable(lignes[i])) !== canonique(ligneComparable(rangees[i]));
+  const memeNombre = lignes.length === rangees.length;
+  const differentes = T.length ? !memeNombre || rangees.some((r, i) => !posT.has(Number(r.position)) && differe(i)) : !memesLignes(lignes, rangees);
+  const seulesTouchees = T.length > 0 && !differentes && rangees.some((r, i) => posT.has(Number(r.position)) && differe(i));
   const juste = lignes.length > 0 && faitLeHT(lignes, affiche.montant_ht, typeLu) === true;
   let remplacer = differentes && juste;
+  let gardees = [];
   if (remplacer) {
     const bloque = etat.statut === 'refusee' ? 'rejetee' : etat.saisie_a_la_main ? 'saisie_a_la_main' : etat.geste ? 'geste_sur_ligne' : null;
     if (bloque) {
@@ -338,14 +447,38 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere }) {
       raisons.push(bloque);
       if (bloque !== 'rejetee') signalements.push('a_reprendre_a_la_main');
       if (!positionsCollent(lignes, rangees)) return gardee(['positions_differentes']);
+    } else if (T.length) {
+      // Le mélange : les lignes touchées se retrouvent-elles à coup sûr ? Dans le doute, RIEN n'est remplacé ni écrit, et la facture est listée avec sa raison.
+      const j = jugerMelange({ rangees, touchees: T, lignes, normalisees: m.normalisees ?? {}, nouvellesNormalisees: m.nouvellesNormalisees ?? [], reponsesBons: m.reponsesBons ?? [],
+        bonsRelus: Array.isArray(document.scan.extraction?.bons) ? document.scan.extraction.bons : [], lignesLues: document.scan.extraction?.lignes_lues ?? null, detail, ht: affiche.montant_ht, type: typeLu });
+      if (!j.ok) {
+        const introuvable = { precision: j.precision, position: j.position };
+        return gardee(['ligne_touchee_introuvable'], ['a_reprendre_a_la_main'], { introuvable, lignesGardees: pourFiche(lignes, { retrouvee: false }) });
+      }
+      gardees = j.gardees;
     }
   } else if (differentes) {
     raisons.push('lecture_pas_juste');
     if (!positionsCollent(lignes, rangees)) return gardee([]);
   }
+  const lignesGardees = m ? pourFiche(lignes) : [];
+  // Une personne regarde : la lecture du jour ne dit plus la même chose qu'une ligne gardée (mélange écrit), ou seules des positions touchées ont changé (rien n'est remplacé).
+  if ((gardees.length && lignesGardees.some((g) => g.differe.length)) || seulesTouchees) signalements.push('a_reprendre_a_la_main');
   const repereType = typeChange ? { type_change: true, type_avant: typeAffiche, type_apres: typeLu } : {};
-  const repereComplet = { ...repere, lecture: 'code', ...repereType, ...(remplacer ? { lignes_remplacees: { avant: rangees.length, apres: lignes.length } } : {}) };
-  let ajout = remplacer ? completerRemplacementCode(document.scan.extraction, repereComplet) : completerCode(affiche.extraction, document.scan.extraction, repereComplet);
+  const repereComplet = { ...repere, lecture: 'code', ...repereType, ...(remplacer ? { lignes_remplacees: { avant: rangees.length, apres: lignes.length } } : {}),
+    ...(gardees.length ? { lignes_gardees: gardees.map((g) => ({ position: g.position, raison: g.raison })) } : {}) };
+  // Seules des positions touchées diffèrent ET les montants ne collent plus : les relevés rangés par position ne se posent pas (ils se poseraient sur la mauvaise ligne).
+  const sansReleves = seulesTouchees && !positionsCollent(lignes, rangees);
+  let ajout = sansReleves ? null : remplacer ? completerRemplacementCode(document.scan.extraction, repereComplet) : completerCode(affiche.extraction, document.scan.extraction, repereComplet);
+  // Relecture Fable du 22/12, constat 3 : un scan seulement « complété » ne pose pas ses relevés si une réponse de bon en vigueur y perdait son endroit (le bon plus lu, lu
+  // ailleurs, un bon mal formé, un relevé des montants qui ne colle plus). Rien n'est posé, et une personne regarde.
+  if (ajout && !remplacer && m && (m.reponsesBons ?? []).length) {
+    const apres = { ...(affiche.extraction ?? {}), ...ajout };
+    if (bonReponduPerdu({ reponsesBons: m.reponsesBons, lignesEnCours: rangees.map((r) => ({ id: r.id, pos: Number(r.position) })), extraction: apres, montants: rangees.map((r) => centimes(r.montant_ht)) }) !== null) {
+      ajout = null;
+      signalements.push('a_reprendre_a_la_main');
+    }
+  }
   if (!ajout && typeChange) ajout = { relecture: repereComplet };
   const mots = [];
   if (remplacer) mots.push('lignes_remplacees');
@@ -353,9 +486,9 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere }) {
   if (typeChange && ajout) mots.push('type_change');
   if (!mots.length) {
     if (raisons.length) return gardee([]);
-    return { resultat: 'identique', mots: ['identique'], raisons: [], signalements, typeChange: false, remplacer: false, ajout: null };
+    return { resultat: 'identique', mots: ['identique'], raisons: [], signalements, typeChange: false, remplacer: false, ajout: null, ...plus141({ lignesGardees }) };
   }
-  return { resultat: mots.join('+'), mots, raisons: [...new Set(raisons)], signalements: [...new Set(signalements)], typeChange, remplacer, ajout };
+  return { resultat: mots.join('+'), mots, raisons: [...new Set(raisons)], signalements: [...new Set(signalements)], typeChange, remplacer, ajout, ...plus141({ gardees, lignesGardees }) };
 }
 
 // ------------------------------------------------------------------ Les requêtes (lectures sous la porte, voie routine ; écriture sous le rôle de lecture)
@@ -369,7 +502,21 @@ const SQL_ETAT_140 = 'select public.statut_de_facture(i.id)::text as statut, i.a
   + ' or exists (select 1 from public.contestations c where c.facture_id = i.id) '
   + ' or exists (select 1 from public.decisions_hausses d where d.facture_origine_id = i.id or d.ligne_origine_id in (select l.id from public.lignes_facture_lues l where l.facture_id = i.id))) as geste '
   + 'from public.factures_identite i cross join lateral public.cles_lues_facture(i.id) k where i.id = $1';
-const SQL_SCAN_AFFICHE_140 = 'select s.id, s.fichier_path, s.numero, s.date_facture, s.fournisseur, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction, s.extraction_erreur, s.rang '
+// B6c (141) : la fonction ligne_lue_touchee est-elle dans la base ? Sans elle : le comportement de B6b, inchangé.
+export const SQL_141_INSTALLEE = 'select to_regprocedure(\'public.ligne_lue_touchee(uuid)\') is not null as installee_141';
+// Les gestes qui gardent TOUTE la facture avec 141 : EXACTEMENT le bloc « 140 : gestes » de relecture_code_remplacer_lignes telle que 141 la redéfinit.
+const SQL_GESTE_FACTURE_141 = 'select (exists (select 1 from public.lignes_facture_corrigees c where c.facture_id = $1 and c.ajoutee_a_la_main) '
+  + ' or exists (select 1 from public.contestations c where c.facture_id = $1) '
+  + ' or exists (select 1 from public.decisions_hausses d where d.facture_origine_id = $1 or d.ligne_origine_id in (select l.id from public.lignes_facture_lues l where l.facture_id = $1))) as geste_facture';
+// Chaque ligne en cours : la raison de son geste (ou vide) et sa désignation normalisée PAR LA BASE (le « même produit » se compare sur elle).
+const SQL_LIGNES_TOUCHEES_141 = 'select l.id, l."position", public.ligne_lue_touchee(l.id) as raison, l.designation_normalisee from public.lignes_facture_lues l '
+  + 'where l.facture_id = $1 and l.archive_le is null order by l."position"';
+// Les réponses de bon en vigueur (la dernière par question et par bon, hors « Comme au-dessus ») : les mêmes que la base.
+const SQL_REPONSES_BONS_141 = 'select x.bon_numero, x.lignes_du_bon from (select distinct on (a.question, a.bon_numero) a.question, a.bon_numero, a.reponse, a.lignes_du_bon '
+  + 'from public.affectations_achats a where a.facture_id = $1 and a.niveau = \'bon\' order by a.question, a.bon_numero, a.ordre desc) x where x.reponse <> \'comme_au_dessus\' order by x.bon_numero, x.question';
+// La désignation normalisée des lignes lues aujourd'hui, par la MÊME fonction de la base que la colonne des lignes rangées (jamais une copie en JavaScript).
+const SQL_NORMALISER_141 = 'select e.ord::int as "position", coalesce(public.normaliser_texte(e.val), \'\') as d from unnest($1::text[]) with ordinality as e(val, ord) order by e.ord';
+const SQL_SCAN_AFFICHE_140 ='select s.id, s.fichier_path, s.numero, s.date_facture, s.fournisseur, s.montant_ht, s.montant_tva, s.montant_ttc, s.type_document, s.extraction, s.extraction_erreur, s.rang '
   + 'from public.scan_affiche_facture($1) s';
 const SQL_LIGNES_LUES_140 = 'select l.id, l."position", l.reference_fournisseur, l.designation, l.quantite, l.unite, l.prix_unitaire_ht, l.remise_pct, l.montant_ht, l.taux_tva '
   + 'from public.lignes_facture_lues l where l.facture_id = $1 and l.archive_le is null order by l."position"';
@@ -405,6 +552,17 @@ const SQL_DELAI_RELIER = "select set_config('statement_timeout', '60000', true)"
 export const MARQUE_LIENS = 'liens_a_refaire';
 
 const versJson = (o) => (typeof o === 'string' ? JSON.parse(o) : o);
+/** B6c : un refus de la base pendant l'écriture qui devient « gardée » (interne à ce fichier : il sort de la transaction, annulée, puis il est rattrapé). */
+class RefusBaseGardee extends Error {
+  constructor(detail, hint, message) {
+    super(`refus de la base : ${detail}`);
+    this.detail = detail;
+    this.hint = typeof hint === 'string' ? hint : null;
+    // La position de la ligne touchée n'est que dans le texte du message de la base (« …, position 2) ») : relue ici pour la fiche d'enquête (vide si elle ne s'y lit pas).
+    const p = /position (\d+)\)/.exec(typeof message === 'string' ? message : '');
+    this.position = p ? Number(p[1]) : null;
+  }
+}
 /** L'en-tête rangé dans la fiche (valeurs du scan, jamais de nom de fichier ni d'expéditeur). */
 const entete = (s) => (s ? { numero: s.numero ?? null, date_facture: s.date_facture ?? null, fournisseur: s.fournisseur ?? null, montant_ht: s.montant_ht ?? null, montant_tva: s.montant_tva ?? null,
   montant_ttc: s.montant_ttc ?? null, type_document: s.type_document ?? null } : null);
@@ -433,9 +591,20 @@ async function lireEtat(cx, factureId) {
   const sansArticle = Number((await cx.interroger(SQL_SANS_ARTICLE, [factureId])).rows[0]?.n ?? 0);
   // Les numéros des AUTRES factures du même fichier (un PDF qui en porte plusieurs) : sans eux, un cadre de numéro se poserait sur le numéro d'une voisine. Jamais bloquant.
   const autresNumeros = await autresNumerosDuFichier(cx, affiche?.fichier_path, factureId);
+  // B6c (141) : avec la migration, « geste » ne dit plus que les gestes de TOUTE la facture ; les lignes touchées font le mélange. Sans elle : rien de plus n'est lu.
+  let geste = e.geste === true; let melange = null;
+  if ((await cx.interroger(SQL_141_INSTALLEE)).rows[0]?.installee_141 === true) {
+    geste = (await cx.interroger(SQL_GESTE_FACTURE_141, [factureId])).rows[0]?.geste_facture === true;
+    const l141 = (await cx.interroger(SQL_LIGNES_TOUCHEES_141, [factureId])).rows;
+    const touchees = l141.filter((l) => l.raison !== null && l.raison !== undefined && l.raison !== '').map((l) => ({ ligne_id: String(l.id), position: Number(l.position), raison: String(l.raison) }));
+    // Toutes les réponses de bon en vigueur dès qu'une ligne est touchée (une ligne corrigée peut AUSSI être dans un bon qui a sa réponse : la base les contrôle toutes).
+    const reponsesBons = touchees.length
+      ?(await cx.interroger(SQL_REPONSES_BONS_141, [factureId])).rows.map((b) => ({ bon_numero: String(b.bon_numero), lignes_du_bon: (b.lignes_du_bon ?? []).map(String) })) : [];
+    melange = { touchees, normalisees: Object.fromEntries(l141.map((l) => [String(l.id), l.designation_normalisee ?? ''])), reponsesBons, nouvellesNormalisees: [] };
+  }
   return {
-    etat: { statut: e.statut, archivee: e.archivee === true, cles_a_jour: e.cles_a_jour === true, type_corrige: e.type_corrige === true, geste: e.geste === true,
-      saisie_a_la_main: saisieMain, tresorerie_engagee: tresorerie, fournisseur_id: e.fournisseur_id ?? null },
+    etat: { statut: e.statut, archivee: e.archivee === true, cles_a_jour: e.cles_a_jour === true, type_corrige: e.type_corrige === true, geste,
+      saisie_a_la_main: saisieMain, tresorerie_engagee: tresorerie, fournisseur_id: e.fournisseur_id ?? null, ...(melange ? { melange } : {}) },
     affiche, rangees, detail, negociations, cadres, derniere, sansArticle, autresNumeros,
   };
 }
@@ -465,21 +634,34 @@ async function lirePdf({ lireFacture, stockage, config, espace, affiche }) {
  * Rend { factureId, resultat, mots, raisons, signalements, ecrit, fiche, bons, lignes: { avant, apres }, liens: { reportes, reliees, articles_crees, sans_article, carnets_refaits },
  *   liens_a_refaire, liens_erreur } ; liens_a_refaire vrai = la marque est sur la fiche d'enquête, liens_erreur = le code de l'échec (SQLSTATE ou « echec »).
  */
-export async function relireParCode({ lireFacture, acces, robot, routine, config, factureId, qui, parOu, stockage, espace, versionRegles = 'inconnue', ecrire = false, lot = null, maintenant = Date.now }) {
+export async function relireParCode({ lireFacture, acces, robot, routine, config, factureId, qui, parOu, stockage, espace, versionRegles = 'inconnue', ecrire = false, lot = null, maintenant = Date.now,
+  detail = false }) {
   const avant = await acces.dansTransaction(config, routine, true, (cx) => lireEtat(cx, factureId));
   if (!avant.affiche || typeof avant.affiche.extraction !== 'object' || avant.affiche.extraction === null) {
     return fin({ avant, decision: { resultat: 'gardee', mots: ['gardee'], raisons: ['besoin_ia'], signalements: [] }, lecture: null });
   }
   const { document, raison, lu } = await lirePdf({ lireFacture, stockage, config, espace, affiche: avant.affiche });
   const repere = { le: new Date(maintenant()).toISOString(), scan: avant.affiche.id };
-  const decision = deciderRelecture({ etat: { ...avant.etat, raison_lecture: raison }, affiche: avant.affiche, rangees: avant.rangees, document, repere });
+  // B6c : des lignes touchées et un document lu : la désignation de chaque ligne lue aujourd'hui est normalisée par la base (lecture seule), comme celle des lignes rangées.
+  let melange = avant.etat.melange ?? null;
+  if (melange?.touchees.length && document?.lignes?.length) {
+    const d = await acces.dansTransaction(config, routine, true, async (cx) => (await cx.interroger(SQL_NORMALISER_141, [document.lignes.map((x) => String(x.designation ?? ''))])).rows);
+    melange = { ...melange, nouvellesNormalisees: document.lignes.map((_, i) => String(d.find((x) => Number(x.position) === i + 1)?.d ?? '')) };
+  }
+  const decision = deciderRelecture({ etat: { ...avant.etat, ...(melange ? { melange } : {}), raison_lecture: raison }, affiche: avant.affiche, rangees: avant.rangees, document, repere, detail: avant.detail });
   const lecture = document ? { entete: entete(document.scan), lignes: document.lignes ?? [] } : null;
   return fin({ avant, decision, lecture, document, lu });
 
-  async function fin({ avant: av, decision: d, lecture: ld, document: doc, lu: l }) {
+  async function fin({ avant: av, decision, lecture: ld, document: doc, lu: l }) {
+    let d = decision;   // B6c : un refus de la base pendant l'écriture la remplace par une décision « gardée »
+    const avec141 = Boolean(av.etat.melange);
+    /** Ce que le bilan dit des lignes gardées (positions et raisons seulement : jamais un numéro, un nom ni un montant). */
+    const bilan141 = () => (avec141 ? { lignes_gardees: (d.gardees ?? []).map((g) => ({ position: g.position, raison: g.raison })),
+      ...(d.introuvable ? { precision: d.introuvable.precision, position: d.introuvable.position } : {}) } : {});
     const sortie = { factureId, resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: [...d.signalements], ecrit: false, fiche: false, bons: null,
-      lignes: { avant: av.rangees.length, apres: d.remplacer ? doc.lignes.length : av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false }, liens_a_refaire: false, liens_erreur: null };
-    if (!ecrire) return sortie;
+      lignes: { avant: av.rangees.length, apres: d.remplacer ? doc.lignes.length : av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false }, liens_a_refaire: false, liens_erreur: null,
+      ...bilan141() };
+    if (!ecrire && !detail) return sortie;
     const ecrireScan = Boolean(d.ajout);
     // Fiche d'une facture gardée ou identique : seulement si la dernière fiche ne dit pas déjà la même chose (résultat, raisons, version des règles, scan affiché).
     const memeFiche = av.derniere && av.derniere.resultat === d.resultat && canonique(versJson(av.derniere.raisons) ?? []) === canonique(d.raisons)
@@ -496,15 +678,42 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
       || (av.sansArticle > 0 && av.etat.statut === 'acceptee'));
     // La fiche d'APRÈS (scan, lignes, cadres) : celle de l'écriture de ce passage, sinon l'état lu au début.
     let photoApres = photo(av);
+    // B6c : le SORT de chaque ligne dans la fiche (avec 141 seulement) : « gardee » (avec sa raison) ou « remplacee » quand les lignes ont été remplacées, sinon « inchangee ».
+    let lignesRemplacees = false;
+    const avecSort = (lignes) => (!avec141 || !Array.isArray(lignes) ? lignes : lignes.map((x) => {
+      const g = lignesRemplacees ? (d.gardees ?? []).find((k) => Number(k.position) === Number(x.position)) : null;
+      return { ...x, sort: !lignesRemplacees ? 'inchangee' : g ? 'gardee' : 'remplacee', ...(g ? { raison: g.raison } : {}) };
+    }));
     const ficheApres = (signalements, plus = {}) => ({
-      ...photoApres, quoi: QUOI_FICHE, lance_par: voie.utilisateur, demandee_par_ou: parOu, version_regles: versionRegles, regle_fournisseur: doc?.scan?.extraction?.regle_fournisseur ?? null,
-      resultat: d.resultat, raisons: d.raisons, lecture_du_jour: ld, lignes_gardees: [], signalements, negociations_ouvertes: av.negociations, lot, ...plus,
+      ...photoApres, lignes: avecSort(photoApres.lignes), quoi: QUOI_FICHE, lance_par: voie.utilisateur, demandee_par_ou: parOu, version_regles: versionRegles,
+      regle_fournisseur: doc?.scan?.extraction?.regle_fournisseur ?? null,
+      resultat: d.resultat, raisons: d.raisons, lecture_du_jour: ld, lignes_gardees: avec141 ? (d.lignesGardees ?? []) : [], signalements, negociations_ouvertes: av.negociations, lot,
+      ...(d.introuvable ? { ligne_touchee_introuvable: d.introuvable } : {}), ...(d.refusBase ? { refus_base: d.refusBase } : {}), ...plus,
     });
     const avecMarque = (s) => (s.includes(MARQUE_LIENS) ? [...s] : [...s, MARQUE_LIENS]);
+    // B6c : l'essai DÉTAILLÉ d'UNE facture : la fiche d'enquête PRÉVUE (même forme que la fiche écrite, « prevue »), sans rien écrire ni journaliser. Ce que l'essai ne peut pas
+    // connaître est vide : l'identifiant du scan relu et des lignes neuves, leur article (les liens se reportent à l'écriture), les cadres d'après (ceux d'avant sont montrés).
+    if (!ecrire) {
+      if (ecrireScan) {
+        const type = d.typeChange ? doc.scan.type_document : av.affiche.type_document;
+        const prevues = !d.remplacer ? av.detail : doc.lignes.map((x, i) => {
+          const g = (d.gardees ?? []).find((k) => Number(k.position) === i + 1);
+          if (g) return av.detail.find((y) => Number(y.position) === i + 1);
+          const v = { reference_fournisseur: texte(x.reference_fournisseur) || null, designation: x.designation ?? null, quantite: nombre(x.quantite), unite: texte(x.unite) || null,
+            prix_unitaire_ht: nombre(x.prix_unitaire_ht), remise_pct: nombre(x.remise_pct), montant_ht: nombre(x.montant_ht), taux_tva: nombre(x.taux_tva) };
+          return { id: null, position: i + 1, ...v, ...Object.fromEntries(Object.entries(v).map(([k, y]) => [`valeur_lue_${k}`, y])), champs_corriges: [], ajoutee_a_la_main: false, article_fournisseur_id: null };
+        });
+        lignesRemplacees = Boolean(d.remplacer);
+        photoApres = photo({ affiche: { ...av.affiche, id: null, type_document: type, extraction: { ...(av.affiche.extraction ?? {}), ...d.ajout } }, detail: prevues, cadres: av.cadres });
+      }
+      sortie.fiche_prevue = { avant: photo(av), apres: { ...ficheApres(appelerRelier ? avecMarque(sortie.signalements) : sortie.signalements), prevue: true } };
+      return sortie;
+    }
     // La marque est-elle sur la dernière fiche en base ? (posée par un passage précédent, ou par la fiche de ce passage, écrite AVANT relier : une coupure entre les deux
     // transactions laisse donc la marque, et le passage suivant refait les liens et les carnets.)
     let marqueEnBase = marque;
     if (ecrireScan || !memeFiche) {
+      try {
       await acces.dansTransaction(config, voie, false, async (cx) => {
         await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
         await cx.interroger(SQL_VERROU_FICHE, [factureId]);
@@ -521,15 +730,23 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
           if (d.remplacer) {
             let r;
             try { r = versJson((await cx.interroger(SQL_REMPLACER_140, [factureId, JSON.stringify(doc.lignes), voie.utilisateur])).rows[0]?.r); } catch (e) {
+              // B6c : la base est le juge. Une ligne touchée qui ne se retrouve pas, ou qu'une garde refuse d'archiver : TOUTE la transaction est annulée (scan compris).
+              // (Avec 141, « geste_sur_ligne » aussi : un geste de toute la facture posé depuis la lecture, ou la fonction de 140 rejouée sans 141. Ce contrôle passe AVANT
+              // la liste des refus « la facture a changé », qui contient aussi geste_sur_ligne pour une base sans 141 : relecture Fable du 22/12, constat 2.)
+              if (REFUS_BASE_GARDEE.includes(e?.detail) || (avec141 && e?.detail === 'geste_sur_ligne')) throw new RefusBaseGardee(e.detail, e.hint, e.message);
               if (['geste_sur_ligne', 'saisie_a_la_main', 'rejetee', 'lecture_pas_juste', 'relecture_refusee'].includes(e?.detail)) throw refus('changee');
               throw e;
             }
+            // B6c : la base rend les lignes qu'elle a gardées. Si ce ne sont pas celles que le serveur avait prévues, tout est annulé (jamais une fiche qui dirait autre chose que la base).
+            if (avec141 && canonique((r?.gardees ?? []).map((g) => [String(g.ligne_id), g.raison])) !== canonique((d.gardees ?? []).map((g) => [String(g.ligne_id), g.raison]))) throw refus('changee');
+            lignesRemplacees = true;
             sortie.liens.reportes = Number(r?.liens_reportes ?? 0);
             sortie.liens.sans_article = Number(r?.sans_article ?? 0);
           }
-          // Les cadres du PDF relu, dans la même transaction. Une liste vide n'archive JAMAIS les cadres existants.
+          // Les cadres du PDF relu, dans la même transaction. Une liste vide n'archive JAMAIS les cadres existants. B6c : avec des lignes gardées, « remplacer » est FAUX : seuls
+          // les cadres des lignes archivées sont archivés par la base ; une ligne gardée ne perd jamais un cadre parce que la lecture du jour n'en donne pas.
           const reperes = reperesDeLaLecture({ pages: l?.pages_positionnees, lignes: doc.lignes, extraction: { ...(av.affiche.extraction ?? {}), ...d.ajout }, autresNumeros: av.autresNumeros });
-          if (reperes.length) await noterReperesFacture(cx, factureId, reperes, { remplacer: d.remplacer });
+          if (reperes.length) await noterReperesFacture(cx, factureId, reperes, { remplacer: archiverTousLesCadres(d) });
           // Les cadres d'APRÈS, relus dans la même transaction (relecture Fable du 22/12 : la fiche montrait deux fois ceux d'avant).
           if ((await cx.interroger(SQL_REPERES_INSTALLES)).rows[0]?.t === true) {
             apresCadres = Object.fromEntries((await cx.interroger(SQL_CADRES, [factureId])).rows.map((r) => [r.nature, Number(r.n)]));
@@ -545,6 +762,25 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
         await cx.interroger(SQL_FICHE, [factureId, voie.utilisateur, JSON.stringify(photo(av)), JSON.stringify(apres)]);
         sortie.fiche = true;
       });
+      } catch (e) {
+        if (!(e instanceof RefusBaseGardee)) throw e;
+        // B6c : la base a refusé pendant l'écriture : RIEN n'est écrit (transaction annulée). La facture devient « gardée » avec sa raison, une personne regarde, et une fiche
+        // d'enquête « gardée » le dit (jamais une erreur). Une marque « liens à refaire » d'un passage précédent reste sur cette fiche : le passage suivant refera les liens.
+        const introuvable = e.detail === 'ligne_touchee_introuvable';
+        d = { resultat: 'gardee', mots: ['gardee'], raisons: [introuvable ? 'ligne_touchee_introuvable' : 'geste_sur_ligne'], signalements: ['a_reprendre_a_la_main'], typeChange: false, remplacer: false,
+          ajout: null, gardees: [], lignesGardees: (d.lignesGardees ?? []).map((g) => ({ ...g, ...(introuvable ? { retrouvee: false } : {}) })),
+          introuvable: introuvable ? { precision: PRECISIONS_MELANGE.includes(e.hint) ? e.hint : null, position: e.position } : null, refusBase: e.detail };
+        lignesRemplacees = false;
+        photoApres = photo(av);
+        Object.assign(sortie, { resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: marque ? avecMarque(d.signalements) : [...d.signalements], ecrit: false, fiche: false, bons: null,
+          lignes: { avant: av.rangees.length, apres: av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false }, ...bilan141() });
+        await acces.dansTransaction(config, voie, false, async (cx) => {
+          await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
+          await cx.interroger(SQL_FICHE, [factureId, voie.utilisateur, JSON.stringify(photo(av)), JSON.stringify(ficheApres(sortie.signalements))]);
+          sortie.fiche = true;
+        });
+        return sortie;
+      }
       sortie.ecrit = ecrireScan;
       marqueEnBase = appelerRelier;
     }
