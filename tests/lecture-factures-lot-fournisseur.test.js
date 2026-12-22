@@ -180,6 +180,72 @@ describe('C3-6 : le jugement « recul », par contenu', () => {
   });
 });
 
+describe('C3e : une référence qui était le numéro du bon n\'est pas un recul', () => {
+  const VIDE = ['champ_rempli_devenu_vide'];
+  const L = (n, plus = {}) => ({ ...ligne(n), ...plus });
+  const bon = (numero, de = 1, a = de) => ({ numero, premiere_ligne: de, derniere_ligne: a });
+  /** Une fiche d'une ligne (100 €) dont la référence `ref` est vidée ; `bons` : ceux de la nouvelle lecture. */
+  const videe = (ref, bons, { avant = {}, apres = {} } = {}) => {
+    const f = fiche([L(1, { reference_fournisseur: ref, ...avant })], [L(1, { reference_fournisseur: null, ...apres })]);
+    return { avant: f.avant, apres: { ...f.apres, bons } };
+  };
+  const raisons = (...x) => jugerRecul(videe(...x)).raisons;
+
+  test('RB-1 la référence vidée est le numéro du bon qui couvre la ligne : pas de recul', () => {
+    assert.deepEqual(jugerRecul(videe('70001', [bon('70001')])), { recul: false, raisons: [] });
+    assert.deepEqual(raisons('70001', [bon('70004', 2, 4), bon(70001, 1, 1)]), [], 'un numéro rangé en nombre, un autre bon plus loin');
+  });
+  test('RB-2 le numéro du bon est en mot entier dans la référence vidée : pas de recul', () => {
+    assert.deepEqual(raisons('AB 800001P', [bon('800001P')]), []);
+  });
+  test('RB-3 le bon qui couvre la ligne porte un autre numéro : recul', () => {
+    assert.deepEqual(raisons('70001', [bon('70003')]), VIDE);
+    // Le bon d'AVANT ne compte jamais : seule la nouvelle lecture dit où la valeur est passée.
+    const f = videe('70001', [bon('70003')]);
+    f.avant.bons = [bon('70001')];
+    assert.deepEqual(jugerRecul(f).raisons, VIDE);
+    // Le sens inverse (la référence contenue dans un numéro plus long) n'est pas prouvé.
+    assert.deepEqual(raisons('70001', [bon('AB 70001')]), VIDE);
+  });
+  test('RB-4 le bon porte ce numéro mais couvre d\'autres lignes : recul', () => {
+    assert.deepEqual(raisons('70001', [bon('70001', 2, 3)]), VIDE);
+    assert.deepEqual(raisons('70001', [bon('70001', 1, 2), bon('70003', 1, 1)]), VIDE, 'deux bons sur la même ligne : le doute reste un recul');
+  });
+  test('RB-5 numéro de bon trop court ou collé dans un mot plus long : recul', () => {
+    assert.deepEqual(raisons('603', [bon('603')]), VIDE);
+    assert.deepEqual(raisons('X70001Y', [bon('70001')]), VIDE);
+  });
+  test('RB-6 bons absents ou incomplets : recul, sans plantage', () => {
+    for (const bons of [undefined, null, [], 'texte', {}, [null], [{ numero: '70001' }], [{ numero: '70001', derniere_ligne: 1 }], [{ numero: '70001', premiere_ligne: null, derniere_ligne: 1 }],
+      [{ numero: '70001', premiere_ligne: 1 }], [{ premiere_ligne: 1, derniere_ligne: 1 }], [bon('')]]) assert.deepEqual(raisons('70001', bons), VIDE, JSON.stringify(bons));
+    assert.deepEqual(raisons('70001', [bon('70001', 0, 9)], { apres: { position: null } }), VIDE, 'une ligne sans position n\'est couverte par aucun bon');
+  });
+  test('RB-7 un nombre vidé, une désignation ou une unité vidée restent un recul', () => {
+    assert.deepEqual(raisons('70001', [bon('70001')], { apres: { quantite: null } }), VIDE);
+    assert.deepEqual(raisons('70001', [bon('70001')], { avant: { unite: '70001' }, apres: { unite: null } }), VIDE, 'la règle ne vaut que pour la référence');
+    assert.deepEqual(raisons('70001', [bon('70001')], { avant: { designation: '70001' }, apres: { designation: null } }), VIDE);
+  });
+  test('RB-8 une ligne corrigée par une personne est jugée avant : inchangé', () => {
+    assert.deepEqual(raisons('70001', [bon('70001')], { avant: { champs_corriges: ['reference_fournisseur'] } }), ['ligne_touchee_changee']);
+  });
+  test('RB-10 dans le lot, la facture sort prête et non de côté', async () => {
+    const essai = async (bons) => {
+      const f = videe('70001', bons);
+      const r = await enchainerLot({ ids: [F1], relire: async (x) => bilan(x, 'lignes_remplacees', { fiche_prevue: f }), refaire: async () => cadres('essai') });
+      const { pretes, deCote } = lirePretes(texteRapportLot(r));
+      return [r.factures[0].prete, r.totaux.reculs, pretes.has(F1), deCote.has(F1)];
+    };
+    assert.deepEqual(await essai([bon('70001')]), [true, 0, true, false]);
+    assert.deepEqual(await essai([bon('70003')]), [false, 1, false, true], 'un autre numéro : de côté, comme avant');
+  });
+  test('C3e cas vide et cas d\'erreur : le jugement d\'avant', async () => {
+    const f = fiche([], [L(1)]);
+    assert.deepEqual(jugerRecul({ avant: f.avant, apres: { ...f.apres, bons: [bon('70001')] } }), { recul: false, raisons: [] }, 'aucune ligne avant');
+    const r = await enchainerLot({ ids: [F1], relire: async (x) => bilan(x, 'lignes_remplacees', { fiche_prevue: { avant: f.avant } }), refaire: async () => cadres('essai') });
+    assert.deepEqual([r.factures[0].reculs, r.totaux.reculs], [undefined, 0], 'fiche sans « apres »');
+  });
+});
+
 describe('C3-7 bis : un fournisseur donné par son identifiant', () => {
   test('C3-7 sans règle de lecture reconnue, ni relecture ni cadre', async () => {
     const vus = [];

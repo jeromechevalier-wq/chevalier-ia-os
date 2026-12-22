@@ -80,12 +80,30 @@ export function ligneJuste(l) {
 /** Les champs NOMBRES : vidés, c'est toujours un recul (un nombre « retrouvé » dans un texte ne se range plus nulle part ; relecture Fable du 22/12 : « 2 » vidé et « 25 KG »). */
 const CHAMPS_NOMBRES = Object.freeze(['quantite', 'prix_unitaire_ht', 'montant_ht', 'taux_tva']);
 const echapper = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** Le motif d'une valeur (déjà passée par `texte`) en MOT ENTIER : ni chiffre ni lettre collés. */
+const motEntier = (v) => new RegExp(`(^|[^0-9A-ZÀ-Ÿ])${echapper(v)}($|[^0-9A-ZÀ-Ÿ])`);
 /** Un champ TEXTE vidé se retrouve-t-il, en mot entier (3 caractères au moins), dans une AUTRE colonne texte de la nouvelle ligne (ex. : la référence passée dans la désignation) ? */
 function valeurAilleurs(valeur, ligne, champ) {
   const v = texte(valeur);
   if (v.length < 3) return false;
-  const mot = new RegExp(`(^|[^0-9A-ZÀ-Ÿ])${echapper(v)}($|[^0-9A-ZÀ-Ÿ])`);
+  const mot = motEntier(v);
   return ['reference_fournisseur', 'designation', 'unite'].filter((c) => c !== champ).some((c) => mot.test(texte(ligne?.[c])));
+}
+/**
+ * La RÉFÉRENCE vidée était-elle le numéro du bon de livraison de cette ligne (C3e) ? Vrai si le bon de la NOUVELLE lecture qui couvre la ligne (premiere_ligne ≤ position ≤ derniere_ligne)
+ * porte un numéro de 4 caractères au moins, égal à la référence ou présent dedans en mot entier. Dans le doute, faux : aucun bon ou plusieurs bons sur la ligne, bon sans numéro ou sans bornes.
+ */
+function referenceDevenueBon(valeur, ligneApres, bons) {
+  const entier = (v) => (vide(v) || !Number.isInteger(Number(v)) ? null : Number(v));
+  const position = entier(ligneApres?.position);
+  if (position === null || !Array.isArray(bons)) return false;
+  const couvrants = bons.filter((b) => {
+    const de = entier(b?.premiere_ligne); const a = entier(b?.derniere_ligne);
+    return de !== null && a !== null && de <= position && position <= a;
+  });
+  if (couvrants.length !== 1) return false;
+  const numero = texte(couvrants[0].numero);
+  return numero.length >= 4 && motEntier(numero).test(texte(valeur));
 }
 /** Associe chaque ligne d'avant à une ligne d'après par CONTENU : d'abord le même montant (au centime) à la même position, puis le même montant ailleurs ; sinon, pas de paire. */
 function paires(avant, apres) {
@@ -99,7 +117,7 @@ function paires(avant, apres) {
 }
 
 /**
- * LE JUGEMENT « recul » d'une relecture, par contenu (C3-6). `avant` / `apres` : { entete: { montant_ht, type_document }, lignes: [...] } (la fiche d'enquête PRÉVUE de relireParCode).
+ * LE JUGEMENT « recul » d'une relecture, par contenu (C3-6). `avant` / `apres` : { entete: { montant_ht, type_document }, lignes: [...], bons: [...] } (la fiche d'enquête PRÉVUE de relireParCode).
  * Recul (raisons, mots courts) :
  *  - `somme_differente_du_total` : la somme SIGNÉE des lignes d'après ne fait pas le total HT (même contrôle que la relecture : faitLeHT, une ligne négative compte, tolérance d'un centime
  *    par ligne plus un) ; `total_absent` : des lignes sans total HT pour les juger ; `lignes_perdues` : des lignes avant, aucune après ;
@@ -107,7 +125,8 @@ function paires(avant, apres) {
  *  - `ligne_juste_devenue_fausse` : une ligne juste (quantité × prix = montant) a pour paire une ligne fausse dont la quantité, le prix ou le montant a changé ;
  *  - `champ_rempli_devenu_vide` : un NOMBRE rempli devient vide (toujours), ou un texte rempli devient vide sans se retrouver, en mot entier, dans une autre colonne texte ;
  *  - `ligne_touchee_changee` : une ligne corrigée ou ajoutée par une personne ne se retrouve pas à l'identique (garde-fou en plus de la base : l'humain a le dernier mot).
- * Ne sont PAS des reculs : une référence corrigée, un nombre de lignes différent dont la somme fait le total, une valeur passée d'une colonne à l'autre.
+ * Ne sont PAS des reculs : une référence corrigée, un nombre de lignes différent dont la somme fait le total, une valeur passée d'une colonne à l'autre,
+ * une référence vidée qui était le numéro du bon de livraison de sa ligne (`apres.bons`, la nouvelle lecture ; C3e, voir referenceDevenueBon).
  * Rend { recul: bool, raisons: [mots, sans doublon] }.
  */
 export function jugerRecul({ avant, apres } = {}) {
@@ -135,6 +154,7 @@ export function jugerRecul({ avant, apres } = {}) {
     if (!memesNombres && ligneJuste(a) === true && ligneJuste(b) === false) raisons.add('ligne_juste_devenue_fausse');
     for (const c of CHAMPS_LIGNE) {
       if (c === 'reference_fournisseur' && !vide(b[c])) continue;   // une référence corrigée n'est pas un recul
+      if (c === 'reference_fournisseur' && !vide(a[c]) && referenceDevenueBon(a[c], b, apres?.bons)) continue;   // elle est passée à sa vraie place : le bon (C3e)
       if (!vide(a[c]) && vide(b[c]) && (CHAMPS_NOMBRES.includes(c) || !valeurAilleurs(a[c], b, c))) raisons.add('champ_rempli_devenu_vide');
     }
   }
