@@ -88,7 +88,7 @@ function tauxPourLigne(l, taux, extraction, lignes) {
 const porteTTC = (texte, ttc) => { const n = nombresDe(texte); return n.length > 0 && Math.abs(n[n.length - 1] - ttc) < 0.005; };
 
 /** Les rangées qui peuvent être CETTE ligne (jamais un en-tête de bon, un report ou un total de page). `repli` : { taux, autresHT (centimes des montants HT des AUTRES lignes) } pour le repli TTC, ou null. */
-function candidates(rs, entetes, l, repli = null, toutes = null, zero = false) {
+function candidates(rs, entetes, l, repli = null, toutes = null, zero = false, imprime = null) {
   const ref = norm(l.reference_fournisseur);
   const aMontant = l.montant_ht !== null && l.montant_ht !== undefined && l.montant_ht !== '';
   const libre = (r, i) => !entetes[i] && !RE_REPORT.test(r.n);
@@ -108,7 +108,8 @@ function candidates(rs, entetes, l, repli = null, toutes = null, zero = false) {
       // La référence est la première cellule ; ou la deuxième quand la première est un numéro de ligne (1 à 3 chiffres, point final permis : « 1 », « 012 », « 3. »).
       // Dans ce second cas : égalité stricte si la référence est toute en chiffres (« 100 » n'est pas le prix « 100,00 »), et le montant (ou la quantité) se cherche SANS le numéro de ligne.
       const enPremier = r.premiere === ref || r.premiere.startsWith(`${ref} `);
-      if (enPremier) return aMontant ? porteMontant(r.texte, l.montant_ht) : porteMontant(r.texte, l.quantite);
+      // Total imprimé (relevé par position, 22/12/2026) : quand le montant rangé n'est pas celui écrit (colonnes en TTC), le total TEL QU'IMPRIMÉ doit être le dernier nombre de la rangée, au centime.
+      if (enPremier) return aMontant ? porteMontant(r.texte, l.montant_ht) || (imprime !== null && porteTTC(r.texte, imprime)) : porteMontant(r.texte, l.quantite);
       const avecLettre = /\p{L}/u.test(ref);
       const apresNumero = /^\d{1,3}\.?$/.test(r.premiereBrute) && (r.deuxieme === ref || (avecLettre && r.deuxieme.startsWith(`${ref} `)));
       if (!apresNumero) return false;
@@ -122,6 +123,8 @@ function candidates(rs, entetes, l, repli = null, toutes = null, zero = false) {
   const trouver = (des, montant, porte) => (des.length >= 6 && Number.isFinite(montant) ? rs.filter((r, i) => libre(r, i) && r.n.includes(des) && porte(r.texte, montant)) : []);
   const ht = aMontant ? Number(l.montant_ht) : NaN;
   for (const des of formes) { const c = trouver(des, ht, porteMontant); if (c.length) return c; }
+  // Le total tel qu'imprimé (relevé par position), avant le TTC recalculé : il ne dépend d'aucun arrondi.
+  if (imprime !== null) for (const des of formes) { const c = trouver(des, imprime, porteTTC); if (c.length) return c; }
   if (repli?.taux && Number.isFinite(ht) && ht > 0) {
     const ttc = Math.round(ht * (1 + repli.taux) * 100) / 100;
     // Repli TTC : le HT ne trouve aucune rangée ; la désignation reste exigée ; jamais si ce TTC est le montant HT d'une autre ligne (la rangée serait la sienne).
@@ -511,7 +514,9 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
   const valable = (b) => b && typeof b.numero === 'string' && b.numero.trim();
   const cle = (b) => b.numero.trim();   // le numéro tel qu'écrit (« 5001-1 » n'est pas « 50011 »)
   // Le texte de la rangée d'après est donné aussi : chez certains fournisseurs la référence de commande (le chantier) est écrite sur la rangée qui suit celle du bon.
-  const lues = rs.map((r, i) => (entetes[i] ? null : regle.rangeeDeBon(r.texte, rs[i + 1]?.texte ?? '')));
+  // La règle du fournisseur passe AVANT la règle commune (22/12/2026) : une rangée que la règle commune prend pour un en-tête (« BL N° … », même sans numéro lisible) est aussi proposée à la règle
+  // du fournisseur, qui ne la reconnaît que si elle a SON format ; sinon rien ne change (null comme avant).
+  const lues = rs.map((r, i) => regle.rangeeDeBon(r.texte, rs[i + 1]?.texte ?? '') ?? null);
   const meme = (a, b) => norm(a ?? '') === norm(b ?? '');
   // Toutes les rangées qui ouvrent un bon selon la règle, prouvé ou non : elles bornent la zone d'un bon (une rangée de bon non prouvé ne doit jamais être avalée par le bon d'avant).
   lues.forEach((x, i) => { if (x) ouvertures.add(i); });
@@ -564,6 +569,9 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
   if (Array.isArray(extraction?.lignes_lues) && !colle) return leNumero();
   const entetes = rs.map((r) => enteteDeBon(r.texte));
   const taux = tauxDeLaFacture(extraction);
+  // `totaux_imprimes` (relevé par position d'une lecture par code, 22/12/2026) : le total de la ligne tel qu'imprimé, quand il diffère du montant rangé (colonnes en TTC). Seulement si l'analyse colle aux lignes.
+  const totaux = colle && extraction?.totaux_imprimes && typeof extraction.totaux_imprimes === 'object' ? extraction.totaux_imprimes : null;
+  const totalImprime = (l) => { const v = nombreOuNull(totaux?.[Number(l.position)]); return v !== null && v !== 0 && v !== Number(l.montant_ht) ? Math.abs(v) : null; };
   const sortie = [];
   const poser = (nature, position, cadre) => { if (cadre) sortie.push({ nature, position, ...cadre }); };
   // 1. Les lignes : une seule rangée du PDF entier doit convenir, ET cette rangée ne doit convenir qu'à UNE seule ligne (sinon aucune des deux n'a de repère : un faux cadre est pire que pas de cadre).
@@ -574,7 +582,7 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
   for (const l of aLire) {
     const tl = tauxPourLigne(l, taux, extraction, lignes);
     const autresHT = new Set(aLire.filter((x) => x !== l && nombreOuNull(x.montant_ht) !== null).map((x) => centimes(x.montant_ht)));
-    base.set(l, candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null, aLire));
+    base.set(l, candidates(rs, entetes, l, tl ? { taux: tl, autresHT } : null, aLire, false, totalImprime(l)));
   }
   const essayer = (f, defaut) => { try { return f(); } catch { return defaut; } };
   const estEco = (l) => estEcoContribution(l.designation);

@@ -86,6 +86,7 @@ describe('PR 7a : banc d\'essai et conversion', () => {
     // Relecture d'une facture déjà lue (« Relire ») : elle reconnaît les règles de fournisseurs qui lisent leurs bons dans le fichier électronique (documentsRelus).
     // PR 12c-1 (repères des factures) : la règle pure de recherche et la lecture des positions du PDF sont importées par le rangement des repères et par le rattrapage.
     // Rapprochement des BL, PR A (migration 139) : base/lecture-bl.js réutilise le lecteur de PDF (nombre de pages), le client OpenRouter, le modèle des scans et le taux (aucun moteur d'extraction de factures).
-    assert.deepEqual(importeurs, ['base/factures-reperes-lot.js', 'base/factures-reperes-rattrapage.js', 'base/factures-reperes.js', 'base/lecture-bl.js', 'base/lecture-courrier.js', 'base/previsionnel-balance-pdf.js', 'base/previsionnel-bulletins.js', 'base/relecture-facture.js', 'base/relecture-fond-routine.js', 'base/relecture-fond.js', 'base/relecture-identite-lot.js', 'base/relecture-identite.js', 'base/suggestions-articles.js']);
+    // B6a (« refaire les cadres ») : le lecteur de PDF (positions), la règle pure de recherche et le motif des éco-contributions, comme le rattrapage (aucune IA).
+    assert.deepEqual(importeurs, ['base/factures-reperes-lot.js', 'base/factures-reperes-rattrapage.js', 'base/factures-reperes-refaire.js', 'base/factures-reperes.js', 'base/lecture-bl.js', 'base/lecture-courrier.js', 'base/previsionnel-balance-pdf.js', 'base/previsionnel-bulletins.js', 'base/relecture-facture.js', 'base/relecture-fond-routine.js', 'base/relecture-fond.js', 'base/relecture-identite-lot.js', 'base/relecture-identite.js', 'base/suggestions-articles.js']);
   });
 });

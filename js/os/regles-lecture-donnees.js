@@ -13,7 +13,8 @@ export default {
       "consigne_ia": [
         "Le nom du vendeur est un logo : lis-le dans les mentions légales du pied de page (SIREN 329633028). Le nom en gras en haut de la page est celui du CLIENT.",
         "Chaque « B.L N° … DU … » ouvre un groupe de lignes ; une rangée « CHANTIER … » qui la suit concerne ces lignes.",
-        "Colonnes d'une ligne : quantité, prix unitaire brut, remise %, prix unitaire net, total HT ; prix_unitaire_ht = le prix NET."
+        "Colonnes d'une ligne : quantité, prix unitaire brut, remise %, prix unitaire net, total HT ; prix_unitaire_ht = le prix NET.",
+        "Sur le carburant (colonnes en TTC), la colonne « Remise » est un montant par litre, pas un pourcentage : remise_pct = null. Le véhicule, la carte et l'heure sous un plein ne sont ni une référence ni un chantier."
       ],
       "regles": [
         {
@@ -94,11 +95,46 @@ export default {
           "ref": "PR 1127"
         },
         {
+          "code": "ttc_prouve",
+          "nom": "TTC ramené en HT, prouvé",
+          "quoi": "Un seul taux et totaux TTC des lignes = TOTAL TTC : lignes ramenées en HT ici, sans alerte ; TTC imprimés gardés à part. Sinon, conversion signalée.",
+          "depuis": "2026-12-22",
+          "ref": "PR 1295"
+        },
+        {
           "code": "un_taux_tva",
           "nom": "Un seul taux de TVA",
           "quoi": "Un seul taux de TVA est attendu en pied ; s'il y en a plusieurs, la facture est signalée et le taux des lignes reste vide.",
           "depuis": "2026-12-13",
           "ref": "PR 1121"
+        },
+        {
+          "code": "remise_par_litre",
+          "nom": "Remise par litre (carburant)",
+          "quoi": "Colonnes en TTC : la remise peut être un montant par litre (brut − remise = net), gardé tel qu'imprimé, TTC, jamais comme un pourcentage.",
+          "depuis": "2026-12-22",
+          "ref": "PR 1295"
+        },
+        {
+          "code": "plein_vehicule",
+          "nom": "Véhicule, carte et heure",
+          "quoi": "Sous chaque plein de carburant : le véhicule, le numéro de carte et l'heure sont gardés avec le bon, jamais comme référence ni comme chantier.",
+          "depuis": "2026-12-22",
+          "ref": "PR 1295"
+        },
+        {
+          "code": "totaux_ttc_imprimes",
+          "nom": "Total et prix TTC imprimés",
+          "quoi": "Colonnes en TTC : le total et le prix net de chaque ligne tels qu'imprimés sont gardés ; le total sert à retrouver sa rangée sur le PDF, au centime.",
+          "depuis": "2026-12-22",
+          "ref": "PR 1295"
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres des bons",
+          "quoi": "La rangée « B.L N° … DU … » (« ° » cassé toléré) reçoit le cadre de son bon ; la rangée « CHANTIER … » qui la suit, celui de son chantier.",
+          "depuis": "2026-12-22",
+          "ref": "PR 1295"
         },
         {
           "code": "consigne_ia",

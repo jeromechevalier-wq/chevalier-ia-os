@@ -168,3 +168,87 @@ describe('cadres des bons : règle propre à un fournisseur', () => {
     assert.ok(poses > 100, `assez de cadres posés (${poses})`);
   });
 });
+
+// Brief B4 (22/12/2026) : rangée de bon PROPRE au fournisseur Denier (« B.L N° … DU jj/mm/aaaa », « ° » parfois cassé en « ∞ » ; « CHANTIER … » sur la rangée d'après). Données INVENTÉES.
+// Changement COMMUN de reperes.js (22/12/2026, écrit en tête de la PR) : la règle de bons du fournisseur est essayée AVANT la règle commune ; avant, une rangée que la règle commune prenait
+// pour un en-tête (« B.L N° … », même sans numéro lisible) n'était jamais proposée au fournisseur : D14.3, D15.1 et D16.1 en dépendent.
+describe('cadres des bons : règle propre au fournisseur Denier (brief B4)', () => {
+  const denier = REGLES_FOURNISSEURS.find((r) => r.id === 'denier');
+  const exD = (montants, extra = {}) => ({ lignes_lues: montants, lecture: 'code', regle_fournisseur: 'denier', fournisseur: { siren: denier.sirens[0] }, ...extra });
+  const bl = (y, numero, jjmmaaaa, degre = '°') => rangee(y, 'B.L', `N${degre}`, `${numero} DU`, jjmmaaaa);
+  const ligneD = (position, ref, designation, quantite, montant) => ({ position, reference_fournisseur: ref, designation, quantite, montant_ht: montant });
+  const bonD = (numero, date, premiere, derniere = premiere, chantier = null) => ({ type: 'BL', numero, date, commande: null, chantier, premiere_ligne: premiere, derniere_ligne: derniere });
+
+  test('D14.2 « ° » intact : le cadre du bon est sur la rangée « B.L … » ; celui du chantier sur la rangée « CHANTIER … » quand son texte est prouvé', () => {
+    const p = [[bl(0.1, '0BD00001', '08/01/2032'), rangee(0.13, 'CHANTIER', 'EXEMPLE'), rangee(0.16, 'ART1', 'Produit inventé', '2,000', '50,000', '12,000', '44,000', '88,00')]];
+    const liste = repererFacture({ pages: p, lignes: [ligneD(1, 'ART1', 'Produit inventé', 2, 88)], bons: [bonD('0BD00001', '2032-01-08', 1, 1, 'EXEMPLE')], extraction: exD([88]) });
+    assert.deepEqual(par(liste, 'bl').map((r) => Math.round(r.y * 100)), [10]);
+    assert.deepEqual(par(liste, 'chantier').map((r) => Math.round(r.y * 100)), [13]);
+    assert.equal(par(liste, 'ligne').length, 1);
+  });
+  test('D14.3 « ° » cassé en « ∞ » : le cadre du bon est posé par la règle du fournisseur', () => {
+    const p = [[bl(0.1, '0BD00001', '08/01/2032', '∞'), rangee(0.16, 'ART1', 'Produit exemple', '2,000', '50,000', '12,000', '44,000', '88,00')]];
+    const liste = repererFacture({ pages: p, lignes: [ligneD(1, 'ART1', 'Produit exemple', 2, 88)], bons: [bonD('0BD00001', '2032-01-08', 1)], extraction: exD([88]) });
+    assert.deepEqual(par(liste, 'bl').map((r) => Math.round(r.y * 100)), [10]);
+  });
+  test('D14.4 sur le carburant, la rangée du véhicule sous le bon ne reçoit jamais de cadre de chantier ni de ligne', () => {
+    const p = [[bl(0.1, '00000001', '08/01/2032'), rangee(0.13, 'VEHICULE1'), rangee(0.16, 'GO', 'Gazole moteur', '50,000', '2,000', '0,040', '1,960', '98,00')]];
+    const liste = repererFacture({ pages: p, lignes: [ligneD(1, 'GO', 'Gazole moteur', 50, 81.67)], bons: [bonD('00000001', '2032-01-08', 1)], extraction: exD([81.67], { montant_ht: 81.67, montant_tva: 16.33, montant_ttc: 98 }) });
+    assert.deepEqual(par(liste, 'chantier'), []);
+    assert.ok(par(liste, 'ligne').every((r) => Math.round(r.y * 100) !== 13));
+  });
+  test('D15.1 jumelles (deux rangées identiques sous deux bons) : chacune encadrée dans la zone de SON bon', () => {
+    const jumelle = (y) => rangee(y, 'G', 'Gravats', '0,220', '16,000', '16,000', '3,52');
+    const p = [[bl(0.1, '0BD00001', '08/01/2032', '∞'), jumelle(0.13), bl(0.2, '0BD00002', '09/01/2032', '∞'), jumelle(0.23)]];
+    const lignes = [ligneD(1, 'G', 'Gravats', 0.22, 3.52), ligneD(2, 'G', 'Gravats', 0.22, 3.52)];
+    const liste = repererFacture({ pages: p, lignes, bons: [bonD('0BD00001', '2032-01-08', 1), bonD('0BD00002', '2032-01-09', 2)], extraction: exD([3.52, 3.52]) });
+    assert.deepEqual(par(liste, 'ligne').map((r) => [r.position, Math.round(r.y * 100)]), [[1, 13], [2, 23]]);
+  });
+  test('D15.2 deux jumelles sous le MÊME bon : jamais un cadre deviné (ordre seulement si la zone est prouvée, sinon rien)', () => {
+    const jumelle = (y) => rangee(y, 'G', 'Gravats', '0,220', '16,000', '16,000', '3,52');
+    const p = [[bl(0.1, '0BD00001', '08/01/2032'), jumelle(0.13), jumelle(0.16)]];
+    const lignes = [ligneD(1, 'G', 'Gravats', 0.22, 3.52), ligneD(2, 'G', 'Gravats', 0.22, 3.52)];
+    const liste = repererFacture({ pages: p, lignes, bons: [bonD('0BD00001', '2032-01-08', 1, 2)], extraction: exD([3.52, 3.52]) });
+    const poses = par(liste, 'ligne').map((r) => [r.position, Math.round(r.y * 100)]);
+    assert.ok(poses.length === 0 || JSON.stringify(poses) === JSON.stringify([[1, 13], [2, 16]]), JSON.stringify(poses));
+  });
+  test('D16.1 bon en bas de page, ligne en haut de la page suivante : la zone du bon continue, la ligne est encadrée', () => {
+    const jumelle = (y) => rangee(y, 'G', 'Gravats', '0,220', '16,000', '16,000', '3,52');
+    const p = [[bl(0.1, '0BD00001', '08/01/2032'), jumelle(0.13), bl(0.9, '0BD00002', '09/01/2032')], [rangee(0.05, 'Code', 'Désignation', 'Quantité'), jumelle(0.12)]];
+    const lignes = [ligneD(1, 'G', 'Gravats', 0.22, 3.52), ligneD(2, 'G', 'Gravats', 0.22, 3.52)];
+    const liste = repererFacture({ pages: p, lignes, bons: [bonD('0BD00001', '2032-01-08', 1), bonD('0BD00002', '2032-01-09', 2)], extraction: exD([3.52, 3.52]) });
+    assert.deepEqual(par(liste, 'ligne').map((r) => [r.position, r.page]), [[1, 1], [2, 2]]);
+  });
+  test('D17.1 code court (1 ou 2 lettres) : le cadre se trouve par la désignation (matériaux, montant HT imprimé)', () => {
+    const p = [[bl(0.1, '0BD00001', '08/01/2032'), rangee(0.13, 'ZC', 'Déchets inventés mélangés', '1,500', '15,000', '15,000', '22,50')]];
+    const liste = repererFacture({ pages: p, lignes: [ligneD(1, 'ZC', 'Déchets inventés mélangés', 1.5, 22.5)], bons: [bonD('0BD00001', '2032-01-08', 1)], extraction: exD([22.5]) });
+    assert.deepEqual(par(liste, 'ligne').map((r) => Math.round(r.y * 100)), [13]);
+  });
+});
+
+// Règle COMMUNE (22/12/2026) : total de la ligne tel qu'imprimé (`totaux_imprimes`, relevé par position d'une lecture par code). Données INVENTÉES, aucun fournisseur reconnu.
+describe('cadres des lignes : total imprimé quand le montant rangé n\'est pas celui écrit (colonnes en TTC)', () => {
+  const ex = (montants, extra = {}) => ({ lignes_lues: montants, lecture: 'code', regle_fournisseur: null, montant_ht: 33, montant_tva: 6.6, montant_ttc: 39.6, ...extra });
+  const p = [[rangee(0.1, 'REF1', 'Produit inventé', '20,000', '2,000', '0,020', '1,980', '39,60')]];
+  const ligne = [ligneRef(1, 'REF1', 33)];
+  test('TI.1 référence de 3 caractères ou plus, rangée qui n\'imprime que le TTC : sans relevé, aucun cadre (comme avant) ; avec le total imprimé, le cadre est posé', () => {
+    assert.deepEqual(par(repererFacture({ pages: p, lignes: ligne, extraction: ex([33]) }), 'ligne'), []);
+    assert.deepEqual(par(repererFacture({ pages: p, lignes: ligne, extraction: ex([33], { totaux_imprimes: { 1: 39.6 } }) }), 'ligne').map((r) => Math.round(r.y * 100)), [10]);
+  });
+  test('TI.2 au centime : un total imprimé qui diffère d\'un centime ne pose aucun cadre (jamais de tolérance inventée)', () => {
+    assert.deepEqual(par(repererFacture({ pages: p, lignes: ligne, extraction: ex([33], { totaux_imprimes: { 1: 39.61 } }) }), 'ligne'), []);
+  });
+  test('TI.3 le total imprimé n\'est que le DERNIER nombre de la rangée (jamais un prix ou une quantité au milieu)', () => {
+    assert.deepEqual(par(repererFacture({ pages: p, lignes: ligne, extraction: ex([33], { totaux_imprimes: { 1: 20 } }) }), 'ligne'), []);
+  });
+  test('TI.4 sans référence : la désignation et le total imprimé, sans dépendre de l\'arrondi du TTC recalculé', () => {
+    const q = [[rangee(0.1, 'Produit inventé long', '50,000', '2,000', '0,040', '1,960', '118,41')]];
+    const l = [{ position: 1, reference_fournisseur: null, designation: 'Produit inventé long', quantite: 50, montant_ht: 98.68 }];
+    const e = { lignes_lues: [98.68], lecture: 'code', montant_ht: 98.68, montant_tva: 19.73, montant_ttc: 118.41 };
+    assert.deepEqual(par(repererFacture({ pages: q, lignes: l, extraction: e }), 'ligne'), [], '98,68 × 1,2 = 118,42 : le TTC recalculé ne retrouve pas la rangée');
+    assert.equal(par(repererFacture({ pages: q, lignes: l, extraction: { ...e, totaux_imprimes: { 1: 118.41 } } }), 'ligne').length, 1);
+  });
+  test('TI.5 analyse qui ne colle plus aux lignes : le relevé est ignoré', () => {
+    assert.deepEqual(par(repererFacture({ pages: p, lignes: ligne, extraction: ex([34], { totaux_imprimes: { 1: 39.6 } }) }), 'ligne'), []);
+  });
+});
