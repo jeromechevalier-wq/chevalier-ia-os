@@ -258,6 +258,18 @@ export const SIGNALEMENTS_CODE = Object.freeze(['tresorerie_engagee', 'a_reprend
 export const QUOI_FICHE = 'relue par le code';
 
 /**
+ * La trace d'une relecture qui ne remplace pas les lignes, avec ce qui reste vrai sur l'origine des relevés (l'analyse garde sa `lecture` d'origine, 'ia' par exemple : la base interdit d'y toucher) :
+ * `bons_par_code` : les bons rangés sont ceux du code (lus aujourd'hui, ou par une relecture d'avant) ; `lignes_par_code` : les lignes ont été remplacées par le code lors d'une relecture d'avant.
+ * `nouvelle` : la lecture dont les relevés sont posés, ou null si rien n'est posé.
+ */
+function traceDeRelecture(ancienne, nouvelle, repere) {
+  const r = ancienne?.relecture;
+  const remplacees = Boolean(r?.lignes_remplacees);
+  const bons = (Array.isArray(nouvelle?.bons) && nouvelle.bons.length > 0) || remplacees || r?.bons_par_code === true;
+  return { ...repere, ...(bons ? { bons_par_code: true } : {}), ...(remplacees || r?.lignes_par_code === true ? { lignes_par_code: true } : {}) };
+}
+
+/**
  * Ce qu'une relecture ajoute à l'analyse, avec la liste de relevés voulue (défaut : ceux de 070, comportement d'avant). Avec RELEVES_140, UN seul relevé neuf suffit
  * (un contact du fournisseur seul n'est plus perdu en silence). Rend null si rien n'est neuf.
  */
@@ -268,7 +280,7 @@ export function completerCode(ancienne, nouvelle, repere, releves = RELEVES_140)
   return {
     ...Object.fromEntries(neufs.map((c) => [c, nouvelle[c]])),
     ...(nouvelle.regle_fournisseur ? { regle_fournisseur: nouvelle.regle_fournisseur } : {}),
-    relecture: { ...repere },
+    relecture: traceDeRelecture(ancienne, nouvelle, repere),
   };
 }
 /** Lignes remplacées : les relevés PAR POSITION viennent tous de la nouvelle lecture (null s'il n'y en a pas) ; les autres (contact, totaux imprimés) seulement s'ils sont lus. */
@@ -480,7 +492,7 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere, det
       signalements.push('a_reprendre_a_la_main');
     }
   }
-  if (!ajout && typeChange) ajout = { relecture: repereComplet };
+  if (!ajout && typeChange) ajout = { relecture: traceDeRelecture(affiche.extraction, null, repereComplet) };
   const mots = [];
   if (remplacer) mots.push('lignes_remplacees');
   else if (ajout && Object.keys(ajout).some((k) => k !== 'relecture')) mots.push('completee');
