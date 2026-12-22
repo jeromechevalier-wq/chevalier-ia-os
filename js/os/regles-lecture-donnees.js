@@ -404,6 +404,122 @@ export default {
       "depuis": "2026-12-20"
     },
     {
+      "id": "glc",
+      "nom": "GLC MATERIAUX",
+      "reconnu_par": [
+        "SIREN 331 139 444",
+        "un en-tête propre à ses factures"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Le numéro de la facture est la cellule sous « Numéro » ; le code du client est la cellule voisine : il n'en fait jamais partie.",
+        "Chaque rangée « LIVRAISON N° <numéro> DU jj/mm/aaaa -REF. <texte> » ouvre un bon ; « COMMANDE N° … » dessous est sa commande ; « AVOIR SUR LIVRAISON N° … » n'est ni un bon ni une ligne.",
+        "Dans chaque ligne, la quantité est celle de la colonne « Quantité (Uv) » ; les rangées de texte sous une ligne sont la suite de sa désignation ; il n'y a pas de référence.",
+        "Chaque rangée « ECO CONTRIBUTION … » du tableau est une ligne à part ; le récapitulatif « ECO-CONTRIBUTION (H.T.) » du pied n'ajoute aucune ligne."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu par son SIREN, ou par son identifiant officiel imprimé en pied de facture (« IDU : … »), jamais par son nom.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Lues par le code, sans IA, si son identifiant est imprimé en pied ; une rangée non comprise ou un total qui ne tombe pas juste : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "nom_fixe",
+          "nom": "Nom du fournisseur",
+          "quoi": "Le fournisseur est toujours écrit de la même façon, avec son SIREN ; le numéro de la facture ne prend jamais le code du client, imprimé à côté.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "colonnes",
+          "nom": "Colonnes d'une ligne",
+          "quoi": "Désignation, quantité, unité, prix, montant, code TVA ; pas de référence ; la quantité est celle qui, multipliée par le prix, donne le montant.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "designation_suite",
+          "nom": "Désignation sur plusieurs rangées",
+          "quoi": "Une ou deux rangées de texte sous un article sont la suite de sa désignation, même après un saut de page ; une troisième, ou une date : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "retour",
+          "nom": "Retour de marchandise",
+          "quoi": "Un retour garde le nom de l'article, en négatif ; la phrase « AVOIR SUR LIVRAISON N° … » imprimée dessous est gardée à côté de la ligne, mot pour mot.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "eco_contribution",
+          "nom": "Éco-contribution",
+          "quoi": "Chaque rangée « ECO CONTRIBUTION … » du tableau est une ligne à part, pas un article ; le récapitulatif du pied sert de preuve, sans rien ajouter.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "consigne_transport",
+          "nom": "Consigne et transport",
+          "quoi": "Consigne de palette, transport et forfait de camion ne sont pas des articles ; leur quantité et leur prix imprimés sont montrés dans Qté et Prix.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "bons",
+          "nom": "Bons de livraison",
+          "quoi": "Chaque rangée « LIVRAISON N° … DU … -REF. … » ouvre un bon ; le texte après « -REF. » est gardé tel quel (« Réf »), jamais une affectation ; commande dessous.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "cadres_lignes",
+          "nom": "Cadres jaunes des lignes",
+          "quoi": "Ce fichier repère lui-même les rangées de chaque ligne ; un cadre prend le montant et la suite de la désignation ; sans preuve, la règle commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon et son texte sont surlignés sur la rangée « LIVRAISON N° … » ; « AVOIR SUR LIVRAISON … » et « COMMANDE … » ne sont jamais des bons.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "echeance",
+          "nom": "Échéance",
+          "quoi": "L'échéance est la date entre parenthèses à la fin des conditions de règlement (« … (le jj/mm/aaaa) ») ; absente ou écrite deux fois : rien.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "avoir",
+          "nom": "Avoir",
+          "quoi": "Aucun avoir de ce fournisseur n'a été vu : un document dont le titre n'est pas « FACTURE » n'est pas lu par le code, la lecture commune décide.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : numéro sans le code du client, bons, quantité, éco-contributions du tableau.",
+          "depuis": "2026-12-22",
+          "ref": "PR F2"
+        }
+      ],
+      "depuis": "2026-12-22"
+    },
+    {
       "id": "simc",
       "nom": "SIMC",
       "reconnu_par": [
