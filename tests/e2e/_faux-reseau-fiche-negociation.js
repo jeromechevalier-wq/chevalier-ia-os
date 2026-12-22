@@ -149,6 +149,13 @@ export async function poserBase(page, donnees = jeu(), modes = {}) {
         if (u.pathname.startsWith('/action/')) { const nom = u.pathname.slice('/action/'.length); const corps = JSON.parse(init.body || '{}'); window.__actions.push({ action: nom, corps }); return porte(nom, corps); }
         if (u.pathname === '/rest/v1/rpc/demander_ticket_n8n') return rep(200, 'ticket-1');
         if (u.pathname.startsWith('/rest/v1/')) window.__lectures[vue] = (window.__lectures[vue] ?? 0) + 1;
+        // « Factures citées dans ce message » : la lecture des chemins (`etat.fichiers` : identifiant → chemin ou null ; `mode.fichiers` : 'panne'), le lien signé, puis le fichier (`mode.telechargement` : 'panne').
+        if (vue === 'factures' && (u.searchParams.get('select') ?? '') === 'id,fichier_path') return selon(window.__mode.fichiers) ?? liste(filtrer(Object.entries(etat.fichiers ?? {}).map(([id, fichier_path]) => ({ id, fichier_path })), u, 'id'));
+        if (u.pathname.startsWith('/storage/v1/object/sign/')) {
+          if (init.method === 'POST') return rep(200, { signedURL: `/object/sign/${u.pathname.slice('/storage/v1/object/sign/'.length)}?token=essai` });
+          if (window.__mode.telechargement === 'panne') return rep(404, { code: 'introuvable', message: 'Fichier introuvable.' });
+          return new Response(new Blob(['%PDF-1.4 essai'], { type: 'application/pdf' }), { status: 200 });
+        }
         if (vue === 'factures') return liste(factsDe(etat.file));
         if (vue === 'ibans_confirmes') return liste([]);
         if (vue === 'fournisseurs') return liste(etat.fournisseurs);

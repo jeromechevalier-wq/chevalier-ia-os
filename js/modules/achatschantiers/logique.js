@@ -1,6 +1,7 @@
 // Logique PURE du module Achats « Chantiers » (24/11/2026, PR 6) : formulaire, corps des demandes, vues, filtres, tri, regroupement par statut, compteurs, menu « … »,
 // chiffres du budget, textes d'archivage. Aucun import, aucun réseau, aucun écran : tout est testé dans tests/achatschantiers-logique.test.js.
 // Recopiée de la logique de l'appli d'origine (chantiers, liste-chantiers, archivage) : les règles et les messages ne changent pas.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 
 // ---------------------------------------------------------------- formats
 
@@ -155,10 +156,9 @@ export const estArchive = (c) => c.archive === true;
 
 /** Liste affichée : chantiers non archivés (vue « Liste ») ou archivés (vue « Archives »), puis recherche sur le nom, le code, le client et l'adresse (sans casse ni accents), triés par nom. */
 export function chantiersAffiches(chantiers, archives, recherche) {
-  const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
   return chantiers
     .filter((c) => estArchive(c) === archives)
-    .filter((c) => { const t = normaliser(`${c.nom} ${c.code ?? ''} ${c.client ?? ''} ${c.adresse ?? ''}`); return mots.every((m) => t.includes(m)); })
+    .filter((c) => correspondSaisie(recherche, [c.nom, exact(c.code), c.client, c.adresse]))
     .sort((a, b) => normaliser(a.nom).localeCompare(normaliser(b.nom), 'fr'));
 }
 
@@ -275,21 +275,17 @@ function dansBornes(v, de, a, nombre) {
  * un filtre « Part du budget ».
  */
 export function filtrerChantiers(chantiers, c, contexte = {}) {
-  const mots = normaliser(c.recherche).split(/\s+/).filter(Boolean);
-  const client = normaliser(c.client);
   const code = normaliser(c.code);
-  const nom = normaliser(c.nom);
   return chantiers.filter((x) => {
     if (code && !normaliser(x.code ?? '').includes(code)) return false;
-    if (nom && !normaliser(libelleChantier(x)).includes(nom)) return false;
-    if (client && !normaliser(x.client ?? '').includes(client)) return false;
+    if (!correspondSaisie(c.nom, [libelleChantier(x)], { phrase: true })) return false;
+    if (!correspondSaisie(c.client, [x.client], { phrase: true })) return false;
     if ((c.statuts?.length ?? 0) > 0 && !c.statuts.includes(x.statut)) return false;
     if (!dansBornes(aUnBudget(x) ? x.budget_ht : null, c.budgetDe, c.budgetA, true)) return false;
     if (!dansBornes(contexte.part?.(x) ?? null, c.partDe, c.partA, true)) return false;
     if (!dansBornes(x.date_debut || null, c.debutDu, c.debutAu, false)) return false;
     if (!dansBornes(x.date_fin_prevue || null, c.finDu, c.finAu, false)) return false;
-    const t = normaliser(`${x.nom} ${x.code ?? ''} ${x.client ?? ''} ${x.adresse ?? ''}`);
-    return mots.every((m) => t.includes(m));
+    return correspondSaisie(c.recherche, [x.nom, exact(x.code), x.client, x.adresse]);
   });
 }
 

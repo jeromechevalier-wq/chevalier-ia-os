@@ -27,6 +27,7 @@ import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.j
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { lirePortee, lireSuite, choisirPage, refaireLot, PAGE_REFAIRE_MAX, PAGE_REFAIRE_ASSISTANT, BUDGET_REFAIRE_MS, MESSAGE_PORTEE_VIDE } from './factures-reperes-refaire-lot.js';
+import { lireFichierFacture } from './reserve-factures.js';
 
 export const ACTION_REFAIRE_CADRES = 'achats_refaire_cadres_factures';
 /** Le préfixe est le nom ENTIER de l'action : aucune autre action, table ni fonction n'est capturée. */
@@ -233,9 +234,12 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
 
   // 2. Hors transaction : le PDF lu avec ses positions, puis la règle de repérage (le code seul).
   let pages = null;
+  let f = null;
+  try { f = stockage && typeof stockage.lire === 'function' ? await lireFichierFacture(stockage, config.bucket, avant.scan.fichier_path) : null; } catch (e) {
+    return { ...base, lecture: 'non_traitee', raison: e.code, message: e.message };   // réserve refusée ou en panne : la facture n'est pas touchée, et ce n'est pas « sans PDF »
+  }
   try {
-    const f = stockage && typeof stockage.lire === 'function' ? await stockage.lire(config.bucket, `factures/${avant.scan.fichier_path}`) : null;
-    if (f?.contenu?.length) {
+    if (f) {
       const lu = await lirePositions(new Uint8Array(f.contenu));
       pages = Array.isArray(lu?.pages_positionnees) && lu.pages_positionnees.length === lu.pages ? lu.pages_positionnees : null;
       // Un PDF scanné (aucun mot placé sur aucune page) n'a pas de positions : comme un PDF illisible, rien n'est touché.

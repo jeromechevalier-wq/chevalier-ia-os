@@ -4,10 +4,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { pdf } from './_pdf-essai.js';
-import { lireFacture, mettreEnForme } from '../functions/src/base/lecture-factures/moteur.js';
+import { lireFacture, mettreEnForme, regleDuScanLu, lectureDeclaree } from '../functions/src/base/lecture-factures/moteur.js';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { regleDuFournisseur, REGLES_FOURNISSEURS, decrireReglesFournisseurs } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
+import { controleLignes, PHRASE_RELECTURE_AVOIR, MENTION_RELECTURE_AVOIR } from '../js/modules/achatsfactures/controles.js';
 import { titreBon, aDesBonsLisibles, FOURNISSEURS_AVEC_BONS } from '../js/modules/achatsfactures/lignes-facture.js';
 
 const REGLE = REGLES_FOURNISSEURS.find((r) => r.id === 'lafarge');
@@ -319,7 +320,8 @@ describe('L12 et L13. Réglages et écran', () => {
       assert.ok(x.regles.some((r) => r.code === c), c);
     }
     assert.match(REGLE.consigne, /bloc de plusieurs lignes/);
-    assert.doesNotMatch(REGLE.consigne, /Chantier:|SOUS TOTAL|FACTURE Nº|VOLUME TOTAL/);
+    // « FACTURE Nº » est permis depuis LAF2-av : cité seulement comme exemple de titre à recopier (phrase mesurée sur de vraies factures).
+    assert.doesNotMatch(REGLE.consigne, /Chantier:|SOUS TOTAL|VOLUME TOTAL/);
   });
   test('L13.1 titre d\'un bon à l\'écran : « BL n° … · jj/mm · Chantier : … » ; la facture a des bons lisibles', () => {
     assert.equal(titreBon(doc().bons[0]), 'BL n° 100001 · 05/06 · Chantier : 99999 CHANTIER ESSAI DU TEST');
@@ -360,5 +362,192 @@ describe('L14. Abstentions ajoutées après relecture', () => {
     assert.deepEqual(REGLE.lire(remplacer(BON1[0], BON1[0].replace('05/06', '32/06'))).documents, []);
     assert.deepEqual(REGLE.lire(remplacer(BON1[0], BON1[0].replace('05/06', '05/13'))).documents, []);
     assert.equal(REGLE.rangeeDeBon(BON1[0].replace('05/06', '00/06')), null);
+  });
+});
+
+// LAF2 : un scan (aucun texte) reconnu par le SIREN de sa première lecture est relu UNE fois avec la consigne du fournisseur. Lectures INVENTÉES.
+describe('LS. Scans relus une fois avec la consigne', () => {
+  // `frais` : la première lecture range la surcharge en « frais » (quantité et prix vidés par le moteur), comme la relecture sans la phrase de la consigne.
+  const LU = ({ frais = false, ...plus } = {}) => ({
+    fournisseur: 'Fournisseur Exemple', siret: `${SIREN}00011`, siren: SIREN, numero: '9000000001', date: '2026-06-30', echeance: '2026-08-15',
+    total_ht: 130, total_tva: 26, total_ttc: 156, destinataire: { nom: 'Client Exemple', siren: '999999999' },
+    lignes: [
+      { designation: 'BETON ESSAI', quantite: 1, unite: 'M3', prix_unitaire_ht: 100, total_ht: 100, taux_tva: 20, bon_livraison: '100001' },
+      { designation: 'Surcharge energie', quantite: 5, unite: 'M3', prix_unitaire_ht: 4, total_ht: 20, taux_tva: 20, bon_livraison: '100001', ...(frais ? { frais: true } : {}) },
+      { designation: 'Eco-participation', quantite: 5, unite: 'M3', prix_unitaire_ht: 2, total_ht: 10, taux_tva: 20, bon_livraison: '100001', frais: true },
+    ],
+    ...plus,
+  });
+  const scan = (client) => lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: '' }) }, client, espace: { siren: '999999999', noms: ['Client Exemple'] } });
+  const texteEnvoye = (d) => d.messages[0].content.find((x) => x.type === 'text')?.text ?? '';
+  const prix = (lu) => lu.lignes.map((l) => [l.quantite, l.prix_unitaire_ht, l.montant_ht]);
+  const forme = () => mettreEnForme(LU(), { espace: { siren: '999999999' } });
+
+  test('LS-1 un scan dont la lecture donne ce SIREN : règle reconnue, relu UNE fois avec la consigne (2 appels), étape de coût distincte', async () => {
+    assert.equal(regleDuScanLu(forme())?.id, 'lafarge');
+    assert.equal(regleDuScanLu(mettreEnForme(LU({ siren: null, siret: null }), { espace: {} })), null, 'sans SIREN lu : jamais reconnu');
+    const client = faux(LU({ frais: true }), LU());
+    const lu = await scan(client);
+    assert.equal(client.vus.length, 2);
+    assert.ok(!texteEnvoye(client.vus[0]).includes(REGLE.consigne));
+    assert.ok(texteEnvoye(client.vus[1]).includes(REGLE.consigne));
+    assert.deepEqual([lu.regle_fournisseur, lu.appels.map((a) => a.etape)], ['lafarge', ['lecture', 'lecture_regle']]);
+  });
+  test('LS-2 fournisseur et client inversés, fournisseur écarté ou douteux : jamais de relecture', () => {
+    const { extraction } = forme().scan;
+    for (const k of ['inversion', 'fournisseur_ecarte', 'fournisseur_doute']) assert.equal(regleDuScanLu({ scan: { extraction: { ...extraction, [k]: 'x' } } }), null, k);
+  });
+  test('LS-3 la même règle sans `relireLesScans` : jamais reconnue', () => {
+    assert.equal(regleDuScanLu(forme(), REGLES_FOURNISSEURS.map((r) => (r.id === 'lafarge' ? { ...r, relireLesScans: false } : r))), null);
+  });
+  test('LS-4 un PDF à texte est toujours lu par le code : aucune relecture (`lecture_regle`)', async () => {
+    const lu = await lire(FACTURE());
+    assert.equal(lu.scan.extraction.lecture, 'code');
+    assert.ok(!lu.appels.some((a) => a.etape === 'lecture_regle'));
+  });
+  test('LS-5 relecture fausse, ou autre numéro, autre date, autre total : la première lecture reste, avec l\'avertissement', async () => {
+    for (const plus of [{ total_ht: 999 }, { numero: '9000000002' }, { date: '2026-06-29' }, { total_ht: 120, total_tva: 24, total_ttc: 144, lignes: LU().lignes.slice(0, 2) }]) {
+      const lu = await scan(faux(LU({ frais: true }), LU(plus)));
+      assert.deepEqual([lu.scan.numero, lu.scan.date_facture, lu.scan.montant_ht, lu.lignes.length], ['9000000001', '2026-06-30', 130, 3], JSON.stringify(plus));
+      assert.deepEqual(prix(lu)[1], [null, null, 20]);
+      assert.ok(lu.avertissements.includes('relecture_scan_non_retenue'));
+    }
+  });
+  test('LS-6 la règle « scans relus » est décrite dans les Réglages', () => {
+    assert.ok(decrireReglesFournisseurs().find((r) => r.id === 'lafarge').regles.some((r) => r.code === 'scans_relus'));
+  });
+  test('LS-9 la consigne : les lignes d\'un bon ne sont jamais des frais, avec quantité et prix ; la relecture gardée les remplit', async () => {
+    assert.match(REGLE.consigne, /surcharge énergie, contribution environnementale, voyage incomplet, temps d'immobilisation, pompe\) sont des lignes ordinaires, jamais des frais : "frais": false/);
+    const lu = await scan(faux(LU({ frais: true }), LU()));
+    assert.deepEqual(prix(lu).slice(0, 2), [[1, 100, 100], [5, 4, 20]]);
+  });
+  test('LS-10 l\'éco-participation reste un frais : montant gardé, sans quantité ni prix, même après la relecture', async () => {
+    assert.match(REGLE.consigne, /Seules l'éco-participation et les frais de facturation restent des frais\./);
+    const lu = await scan(faux(LU({ frais: true }), LU()));
+    assert.deepEqual(prix(lu)[2], [null, null, 10]);
+  });
+});
+
+// LAF2-av : un avoir scanné, imprimé sans signe moins, est rangé en avoir seulement sur la preuve de son titre imprimé. Lectures INVENTÉES.
+describe('AV. Avoir scanné : la preuve imprimée', () => {
+  const NUMERO = 'AV00000001';
+  const LIGNE = { designation: 'BETON ESSAI', quantite: 1, unite: 'M3', prix_unitaire_ht: 100, total_ht: 100, taux_tva: 20 };
+  const LU = (plus = {}) => ({ fournisseur: 'Fournisseur Exemple', siret: `${SIREN}00011`, siren: SIREN, numero: NUMERO, date: '2026-06-01', total_ht: 100, total_tva: 20, total_ttc: 120,
+    destinataire: { nom: 'Client Exemple', siren: '999999999' }, lignes: [{ ...LIGNE }], ...plus });
+  const NEGATIF = { total_ht: -100, total_tva: -20, total_ttc: -120 };
+  const PREUVE = { titre_document: `AVOIR Nº ${NUMERO}`, mention_net: 'NET A VOTRE CREDIT' };
+  const AVOIR = (plus = {}) => LU({ ...NEGATIF, ...PREUVE, ...plus });
+  const FAUSSE = { total_ttc: 999 };   // une première lecture qui ne tombe pas juste
+  const scan = (premiere, seconde, regles) => lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ texte: '' }) }, client: faux(premiere, seconde), espace: { siren: '999999999', noms: ['Client Exemple'] }, ...(regles ? { regles } : {}) });
+  const avecRegle = (plus) => REGLES_FOURNISSEURS.map((r) => (r.id === 'lafarge' ? { ...r, ...plus } : r));
+  const SANS_CROCHET = avecRegle({ prouveAvoir: undefined });
+  const totaux = (lu) => [lu.scan.montant_ht, lu.scan.montant_tva, lu.scan.montant_ttc];
+  const estAvoir = (lu, quoi) => {
+    assert.deepEqual([lu.scan.type_document, lu.regle_fournisseur, ...totaux(lu)], ['avoir', 'lafarge', 100, 20, 120], quoi);
+    assert.ok(lu.avertissements.includes('relecture_scan_avoir') && !lu.avertissements.includes('relecture_scan_non_retenue'), quoi);
+    assert.ok(lu.scan.extraction.avertissements.includes('relecture_scan_avoir'), quoi);
+  };
+  const resteFacture = (lu, quoi) => {
+    assert.deepEqual([lu.ok, lu.scan.type_document, lu.scan.numero, lu.scan.date_facture, lu.regle_fournisseur], [true, 'facture', NUMERO, '2026-06-01', null], quoi);
+    assert.ok(lu.avertissements.includes('relecture_scan_non_retenue') && !lu.avertissements.includes('relecture_scan_avoir'), quoi);
+  };
+
+  test('AV-1 première lecture facture, relecture avoir avec ses deux mentions : rangé en avoir, montants positifs, avertissement, copies gardées dans l\'analyse', async () => {
+    const lu = await scan(LU(), AVOIR());
+    estAvoir(lu);
+    assert.deepEqual(lu.lignes.map((l) => [l.quantite, l.prix_unitaire_ht, l.montant_ht]), [[1, 100, 100]]);
+    assert.deepEqual([lu.scan.extraction.titre_document, lu.scan.extraction.mention_net], [PREUVE.titre_document, PREUVE.mention_net]);
+  });
+  test('AV-2 relecture négative SANS preuve : la facture reste une facture', async () => {
+    for (const plus of [{ titre_document: undefined, mention_net: undefined }, { titre_document: `FACTURE Nº ${NUMERO}` }, { titre_document: 'FACTURE D\'AVOIR' }, { titre_document: 'AVOIR', mention_net: 'NET A PAYER' },
+      { titre_document: null, mention_net: 'CREDIT' }, { titre_document: ['AVOIR'], mention_net: { t: 'CREDIT' } }, { titre_document: 1, mention_net: true }]) {
+      const lu = await scan(LU(), AVOIR(plus));
+      resteFacture(lu, JSON.stringify(plus));
+      assert.deepEqual(totaux(lu), [100, 20, 120]);
+    }
+  });
+  test('AV-3 preuve vraie mais autre numéro, autre date ou un autre montant : la première lecture reste', async () => {
+    const ligne = (n) => [{ ...LIGNE, prix_unitaire_ht: n, total_ht: n }];
+    for (const plus of [{ numero: 'AV00000002' }, { date: '2026-06-02' }, { total_ht: -90, total_tva: -30, lignes: ligne(90) }, { total_tva: -10, total_ttc: -110 }, { total_ht: -90, total_ttc: -110, lignes: ligne(90) },
+      { total_ht: -90 }, { total_tva: -10 }, { total_ttc: -110 }]) resteFacture(await scan(LU(), AVOIR(plus)), JSON.stringify(plus));
+  });
+  test('AV-4 sens inverse : un avoir ne redevient jamais une facture', async () => {
+    const lu = await scan(LU(NEGATIF), LU({ titre_document: `FACTURE Nº ${NUMERO}`, mention_net: 'NET A PAYER' }));
+    assert.deepEqual([lu.scan.type_document, lu.regle_fournisseur], ['avoir', null]);
+    assert.ok(lu.avertissements.includes('relecture_scan_non_retenue'));
+  });
+  test('AV-5 première lecture qui ne tombe pas juste : avoir refusé sans preuve, gardé avec preuve (les deux codes si le numéro change aussi)', async () => {
+    resteFacture(await scan(LU(FAUSSE), AVOIR({ titre_document: null })));
+    estAvoir(await scan(LU(FAUSSE), AVOIR()));
+    const autre = await scan(LU({ ...FAUSSE, numero: 'AV00000009' }), AVOIR());
+    estAvoir(autre);
+    assert.ok(autre.avertissements.includes('relecture_scan_autre_numero'));
+  });
+  test('AV-6 une vraie facture relue : facture, relecture gardée, aucun avertissement de relecture', async () => {
+    const lu = await scan(LU(), LU({ titre_document: `FACTURE Nº ${NUMERO}`, mention_net: 'A PAYER TTC' }));
+    assert.deepEqual([lu.scan.type_document, lu.regle_fournisseur, lu.avertissements.filter((a) => a.startsWith('relecture_scan'))], ['facture', 'lafarge', []]);
+  });
+  test('AV-7 `prouveAvoir` en panne, ou qui rend autre chose que `true` : pas de preuve, aucune erreur levée', async () => {
+    for (const prouveAvoir of [() => { throw new Error('panne'); }, () => 'oui', () => undefined]) {
+      for (const premiere of [LU(), LU(FAUSSE)]) resteFacture(await scan(premiere, AVOIR(), avecRegle({ prouveAvoir })));
+    }
+  });
+  test('AV-8 règle SANS `prouveAvoir` : le comportement d\'avant (refusée si la première est juste, gardée sinon, sans avertissement d\'avoir)', async () => {
+    resteFacture(await scan(LU(), AVOIR(), SANS_CROCHET));
+    const lu = await scan(LU(FAUSSE), AVOIR(), SANS_CROCHET);
+    assert.deepEqual([lu.scan.type_document, lu.regle_fournisseur, lu.avertissements.filter((a) => a.startsWith('relecture_scan'))], ['avoir', 'lafarge', []]);
+  });
+  test('AV-9 `relecture_scan_avoir` est un code du moteur : l\'IA ne peut jamais le donner', () => {
+    const piege = { avertissementsIa: ['relecture_scan_avoir', 'annulee_remplacee'] };
+    assert.deepEqual(lectureDeclaree(piege, { avertissements: piege.avertissementsIa }).avertissements, ['annulee_remplacee']);
+  });
+  test('AV-10 `prouveAvoir` : table de vérité, consigne et clés lues', () => {
+    const CREDIT = 'NET A VOTRE CREDIT TTC';
+    for (const [titre, net] of [['AVOIR Nº 1', CREDIT], ['AVOIR N° 1', CREDIT], ['Avoir nº 1', 'net à votre crédit'], ['  AVOIR   Nº 1', 'NET  A VOTRE   CREDIT'], ['AVOIR', CREDIT],
+      ['AVOIR Nº 1 Facture Ref. Nº 2', CREDIT], ['Avoir n° 1 facture réf n° 2', CREDIT], ['AVOIR Nº 1\nFacture  Ref. Nº 2', CREDIT]]) assert.equal(REGLE.prouveAvoir({ titre_document: titre, mention_net: net }), true, `${titre} / ${net}`);
+    for (const [titre, net] of [['AVOIR SUR FACTURE Nº 2', CREDIT], ['FACTURE Nº 1 Facture Ref. Nº 2', CREDIT], ['Facture Ref. Nº 2 AVOIR Nº 1', CREDIT], ['AVOIRS', CREDIT], ['AVOIRE Nº 1', CREDIT], ['FACTURE D\'AVOIR', CREDIT], ['', CREDIT],
+      ['AVOIR Nº 1', 'CREDIT A PAYER'], ['AVOIR Nº 1', 'A PAYER TTC'], ['AVOIR Nº 1', 'Montant TTC'], ['AVOIR Nº 1', 'CREDITS'], ['AVOIR Nº 1', '']]) assert.equal(REGLE.prouveAvoir({ titre_document: titre, mention_net: net }), false, `${titre} / ${net}`);
+    for (const j of [null, undefined, {}, []]) assert.equal(REGLE.prouveAvoir(j), false);
+    assert.ok(REGLE.consigne.includes('"total_ht", "total_tva" et "total_ttc" NÉGATIFS, même si la page les imprime sans signe ; quantités, prix et montants des lignes positifs, tels qu\'imprimés. Une facture : totaux positifs, toujours.'));
+    assert.deepEqual(REGLE.clesLues.map((c) => c.cle), ['titre_document', 'mention_net']);
+    assert.deepEqual(lectureDeclaree(REGLE, PREUVE).cles, PREUVE, 'aucune des deux clés n\'est réservée au moteur');
+  });
+  test('AV-11 écran : une mention en petit quand l\'addition tombe juste, sinon la phrase d\'alerte', () => {
+    const f = (somme, codes = ['relecture_scan_avoir']) => controleLignes({ type_document: 'avoir', lignes_etat: somme === 100 ? 'lues' : 'somme_ecart', montant_ht: 100, lignes_somme_ht: somme, extraction: { lecture: 'ia', regle_fournisseur: 'lafarge', avertissements: codes } }, [{ position: 1 }]);
+    const ok = f(100);
+    assert.equal(ok.etat, 'ok');
+    assert.ok(ok.phrase.includes(MENTION_RELECTURE_AVOIR));
+    for (const k of [f(90), f(100, ['relecture_scan_avoir', 'relecture_scan_autre_numero'])]) {
+      assert.notEqual(k.etat, 'ok');
+      assert.ok(k.phrase.includes(PHRASE_RELECTURE_AVOIR));
+    }
+    assert.ok(!f(100, []).phrase.includes('avoir d\'après'));
+  });
+  test('AV-12 la règle « avoir scanné » est décrite dans les Réglages', () => {
+    assert.ok(decrireReglesFournisseurs().find((r) => r.id === 'lafarge').regles.some((r) => r.code === 'avoir_scanne'));
+  });
+  test('AV-14 lignes d\'un avoir prouvé toutes en négatif : rangées en positif, la réponse de l\'IA n\'est pas modifiée', async () => {
+    const variantes = [[{ ...LIGNE, total_ht: -100 }], [{ ...LIGNE, total_ht: -100, quantite: -1 }], [{ ...LIGNE, total_ht: '-100,00', quantite: '-1', prix_unitaire_ht: -100 }],
+      [{ ...LIGNE, total_ht: -60, prix_unitaire_ht: 60 }, { ...LIGNE, designation: 'POMPE ESSAI', total_ht: -40, quantite: -1, prix_unitaire_ht: 40 }, { ...LIGNE, designation: 'LIGNE A ZERO', total_ht: 0, prix_unitaire_ht: 0 }]];
+    for (const lignes of variantes) {
+      const reponse = AVOIR({ lignes });
+      const avant = structuredClone(reponse);
+      const lu = await scan(LU(), reponse);
+      estAvoir(lu, JSON.stringify(lignes));
+      assert.equal(lu.lignes.length, lignes.length);
+      assert.ok(lu.lignes.every((l) => l.montant_ht >= 0 && l.quantite > 0 && l.prix_unitaire_ht >= 0), JSON.stringify(lu.lignes));
+      assert.deepEqual(reponse, avant);
+    }
+  });
+  test('AV-15 signes mêlés : relecture refusée ; règle sans `prouveAvoir` : les lignes négatives ne sont jamais retournées', async () => {
+    const melees = [{ ...LIGNE, total_ht: -150, prix_unitaire_ht: 150 }, { ...LIGNE, designation: 'POMPE ESSAI', total_ht: 50, prix_unitaire_ht: 50 }];
+    for (const premiere of [LU(), LU(FAUSSE)]) resteFacture(await scan(premiere, AVOIR({ lignes: melees })));
+    const lu = await scan(LU(FAUSSE), AVOIR({ lignes: [{ ...LIGNE, total_ht: -100 }] }), SANS_CROCHET);
+    assert.deepEqual([lu.scan.type_document, lu.lignes[0].montant_ht], ['avoir', -100]);
+  });
+  test('AV-16 le titre qui porte aussi « Facture Ref. » : un avoir reste un avoir, une facture reste une facture', async () => {
+    estAvoir(await scan(LU(), AVOIR({ titre_document: `AVOIR Nº ${NUMERO} Facture Ref. Nº FA00000001` })));
+    const lu = await scan(LU(), LU({ titre_document: 'FACTURE Nº FA00000001 Facture Ref. Nº FA00000002', mention_net: 'NET A PAYER' }));
+    assert.deepEqual([lu.scan.type_document, lu.avertissements.includes('relecture_scan_avoir')], ['facture', false]);
   });
 });

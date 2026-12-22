@@ -659,7 +659,7 @@ async function attendreTiretInfo(zone, bulle, nombre = 1) {
     await expect(manques.nth(i).locator('button[data-role="info"] [role="tooltip"]')).toHaveText(bulle);
   }
 }
-test('B4-1 « Pour toi seulement » : le surcoût aux deux prix, le moins cher ailleurs avec son nom (écrit en toutes lettres), le dernier prix et le prix moyen de chaque article dans son ⓘ', async ({ page }, info) => {
+test('B4-1 « Pour toi seulement » : le surcoût aux deux prix, le moins cher ailleurs avec son nom (écrit en toutes lettres), le dernier prix de chaque article dans son ⓘ (plus de prix moyen ni de comparaison dans cette bulle)', async ({ page }, info) => {
   await poserBase(page);
   await ouvrirFiche(page, NOM_A);
   await expect(cadre(page).locator('h3')).toHaveText('Négociations chez ce fournisseur');
@@ -676,7 +676,7 @@ test('B4-1 « Pour toi seulement » : le surcoût aux deux prix, le moins cher a
   await detail.locator('summary').click();
   await expect(detail).toContainText(/108,00\s*€/);
   await expect(detail).toContainText('le 20/11');
-  await expect(detail).toContainText(/103,00\s*€/);
+  await expect(detail).not.toContainText(/103,00|prix moyen|moins cher ailleurs|surcoût/i); // 22/12/2026
   expect(await sansDefilement(page)).toBe(true);
   await rogner(page, info, 'B4-1-pour-toi');
 });
@@ -728,7 +728,9 @@ test('B4-5 donnée manquante : calculs absents, prix moyen inconnu : « – ⓘ 
   await attendreTiretInfo(sable, 'Pas disponible pour l’instant : le calcul n’a pas pu être lu.');
   const detail = cadre(page).locator('[data-role="ligne-en-cours"]').filter({ hasText: 'Sable 0/4' }).locator('[data-role="voir-detail-article"]');
   await detail.locator('summary').click();
-  await expect(detail.locator('[data-role="donnee-manquante"] [role="tooltip"]').first()).toHaveText('Prix moyen inconnu : pas assez d’achats sur la période pour le calculer.');
+  await expect(detail).toContainText(/Dernier prix\s+106,00\s*€/); // la bulle reste, sans prix moyen (22/12/2026) : rien n'y manque plus
+  await expect(detail.locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+  await expect(cadre(page).locator('[data-role="pour-toi"]').locator('[data-role="pour-toi-surcout"]')).toContainText('au prix moyen sur 12 mois');
   await rogner(page, info, 'B4-5-donnee-manquante');
 });
 

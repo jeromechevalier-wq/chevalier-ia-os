@@ -28,6 +28,7 @@ import {
 import { ErreurConnexionBase } from './cloudsql.js';
 import { originesSite } from '../securite/maison.js';
 import { nomsSecretsPorte } from '../securite/environnements.js';
+import { ligneJournalReserve } from './reserve-factures.js';
 
 const originesDuSite = () => originesSite();
 
@@ -632,7 +633,7 @@ export function jetonLienValide(cle, chemin, jeton, maintenantS) {
 // ————— Stockage réel (Cloud Storage, SDK d'administration) —————
 
 /** Adaptateur Cloud Storage : `ecrire(bucket, nom, contenu, { contentType, remplacer })`, `lire(bucket, nom)` → { contenu, contentType } | null. */
-export function creerStockageGcs({ obtenir } = {}) {
+export function creerStockageGcs({ obtenir, noterReserve = (l) => process.stderr.write(`${JSON.stringify(l)}\n`) } = {}) {
   const storage = obtenir ?? (async () => {
     const { getApps, initializeApp } = await import('firebase-admin/app');
     const { getStorage } = await import('firebase-admin/storage');
@@ -672,6 +673,7 @@ export function creerStockageGcs({ obtenir } = {}) {
         return { contenu, contentType: meta?.contentType ?? null };
       } catch (e) {
         if (e?.code === 404) return null;
+        noterReserve(ligneJournalReserve(e));   // partout où la réserve est lue : un refus de droit se voit au journal, même si l'appelant l'avale
         throw e;
       }
     },

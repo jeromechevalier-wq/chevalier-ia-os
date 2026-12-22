@@ -1,5 +1,6 @@
 // Logique PURE de l'écran « Factures » du module Achats (25/11/2026, PR 8a) : formats, recherche, filtres, tri, regroupement par statut, compteurs, totaux, pastilles de carte,
 // vues. Aucun import, aucun réseau, aucun écran : tout est testé dans tests/achatsfactures-logique.test.js.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 
 // ---------------------------------------------------------------- factures de test (A64, 30/11/2026)
 // Mêmes mots et même règle que le filtre « Tests » des fiches du mode test (js/modules/crm/logique.js) : recopiés, car un module Achats n'importe aucun autre module
@@ -396,10 +397,7 @@ export const aUnPointAVerifier = (p) => p?.niveau === 'danger';
 
 /** Recherche : chaque mot saisi doit se trouver dans le fournisseur, le numéro ou le chantier (sans casse ni accents, sans exiger l'ordre). */
 export function correspondRecherche(f, recherche) {
-  const mots = normaliser(recherche).split(/\s+/).filter(Boolean);
-  if (!mots.length) return true;
-  const texte = normaliser(`${f.fournisseur ?? ''} ${f.fiche_fournisseur?.nom ?? ''} ${f.nom_court_fournisseur ?? ''} ${f.numero ?? ''} ${f.chantiers?.nom ?? ''}`);
-  return mots.every((m) => texte.includes(m));
+  return correspondSaisie(recherche, [f.fournisseur, f.fiche_fournisseur?.nom, f.nom_court_fournisseur, exact(f.numero), f.chantiers?.nom]);
 }
 
 /** Les trois colonnes d'avancement de la liste (20/12/2026) : identifiant de colonne (tri, en-tête), clé du filtre, colonne de `f.avancement`, libellé (les mots des étapes de la fiche). */

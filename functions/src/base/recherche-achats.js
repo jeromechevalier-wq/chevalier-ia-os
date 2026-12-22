@@ -5,7 +5,7 @@
 //  2. une seule transaction `begin read only`, rôle `porte`, espace posé par le SERVEUR depuis son secret (jamais lu dans la demande) : la sécurité par ligne de la base
 //     ne rend jamais la ligne d'un autre espace ;
 //  3. les requêtes sont fabriquées par porte-requetes.js (colonnes nommées, tri), seulement sur LECTURES_RECHERCHE ; le texte tapé n'entre JAMAIS dans le SQL :
-//     le tri des lignes qui correspondent se fait ici (sans casse ni accents) ;
+//     le tri des lignes qui correspondent se fait ici (sans casse, ni accents, ni points des sigles) ;
 //  4. un type qui échoue est DIT (`erreurs`), les autres répondent ; une table trop longue pour être lue en entier est DITE (`partiels`) ;
 //  5. journal : action, statut, code, durée ; jamais le texte cherché, un nom ni un e-mail.
 // Ce fichier est à part exprès : il ne modifie ni le service des Achats, ni la porte, ni le service de l'assistant (`avecRecherche` les compose dans index.js).
@@ -13,6 +13,7 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { analyserRequete, sqlLecture, ErreurPorte, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { VOIES_ASSISTANT } from './achats-base.js';
+import { sansPoints, formesDeSaisie } from '../../partage/recherche-texte.js'; // la même règle des sigles que toutes les recherches de l'appli
 
 export const ACTION_RECHERCHE = 'rechercher_achats';
 export const TYPES_RECHERCHE = Object.freeze(['fournisseurs', 'factures', 'chantiers', 'articles']);
@@ -32,7 +33,7 @@ export const MESSAGE_DEMANDE_INVALIDE = 'Demande invalide : tape au moins 2 cara
 export const MESSAGE_PAS_BRANCHEE = 'La base n\'est pas encore branchée.';
 export const MESSAGE_SOUCI = 'La base a un souci, réessaie dans un instant.';
 
-// ————— Comparaison (sans casse ni accents) —————
+// ————— Comparaison (sans casse, ni accents, ni points des sigles) —————
 
 export const normaliser = (t) => String(t ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const compacter = (t) => normaliser(t).replace(/[^a-z0-9]/g, '');
@@ -40,20 +41,24 @@ const compacter = (t) => normaliser(t).replace(/[^a-z0-9]/g, '');
 /**
  * La saisie correspond-elle ? `propres` : les textes de la chose elle-même ; `numeros` : numéros et références (comparés aussi sans espaces ni tirets : « fa2026001 » trouve « FA-2026 001 ») ;
  * `autour` : des textes voisins (le fournisseur d'un article) qui complètent une saisie de plusieurs mots mais ne suffisent jamais seuls.
+ * Les points et les espaces d'un sigle ne comptent pas, dans les deux sens (« xyz » trouve « X.Y.Z. », « x.y.z » trouve « XYZ ») ; les numéros, eux, sont comparés tels qu'ils sont écrits.
  * Rend null (non) ou un rang : 0 commence par la saisie, 1 un mot commence par la saisie, 2 ailleurs.
  */
 export function rang(saisie, { propres = [], numeros = [], autour = [] }) {
-  const q = normaliser(saisie);
-  const siens = [...propres, ...numeros].map(normaliser).filter(Boolean);
-  const mots = q.split(' ').filter(Boolean);
   const compact = compacter(saisie);
   const parNumero = compact.length >= 3 && /\d/.test(compact) && numeros.some((n) => compacter(n).includes(compact));
+  if (parNumero && numeros.some((n) => compacter(n).startsWith(compact))) return 0;
+  const siens = [...new Set([...propres, ...numeros].map(normaliser).concat(propres.map(sansPoints)))].filter(Boolean);
   const ici = siens.join(' ');
-  const tout = [ici, ...autour.map(normaliser)].join(' ');
-  const parMots = mots.length > 0 && mots.every((m) => tout.includes(m)) && mots.some((m) => ici.includes(m));
-  if (!parMots && !parNumero) return null;
-  if (siens.some((s) => s.startsWith(q)) || (parNumero && numeros.some((n) => compacter(n).startsWith(compact)))) return 0;
-  return siens.some((s) => s.includes(` ${q}`)) ? 1 : 2;
+  const tout = [ici, ...autour.map(normaliser), ...autour.map(sansPoints)].join(' ');
+  const rangs = formesDeSaisie(saisie, SAISIE_MIN).flatMap((q) => {
+    const mots = q.split(' ').filter(Boolean);
+    const parMots = mots.length > 0 && mots.every((m) => tout.includes(m)) && mots.some((m) => ici.includes(m));
+    if (!parMots && !parNumero) return [];
+    if (siens.some((s) => s.startsWith(q))) return [0];
+    return [siens.some((s) => s.includes(` ${q}`)) ? 1 : 2];
+  });
+  return rangs.length ? Math.min(...rangs) : null;
 }
 
 const trier = (trouves, departage) => trouves.sort((a, b) => a.rang - b.rang || departage(a.valeur, b.valeur));

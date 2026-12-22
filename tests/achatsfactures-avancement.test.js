@@ -94,7 +94,7 @@ test('L1 même nombre que la fiche, TOUJOURS : la liste (sommes de la vue 135) e
   assert.equal(textePourcent({ pct: 0, complet: false }), '0 %'); assert.equal(textePourcent({ pct: 50, complet: false }), '50 %'); assert.equal(textePourcent({ pct: 100, complet: true }), '100 % ✓');
   // Une seule source : la fiche et la liste importent la même fonction ; la vue de la base ne calcule aucun pourcentage.
   assert.match(lire('js/modules/achatsfactures/affectation-logique.js'), /import \{ pourcentDeSommes, centimes \} from '\.\/logique\.js'/);
-  assert.equal(/^\s*import\s/m.test(lire('js/modules/achatsfactures/logique.js')), false, 'logique.js reste sans import (copié tel quel vers le serveur)');
+  assert.deepEqual(lire('js/modules/achatsfactures/logique.js').match(/^\s*import\s.*$/gm), ["import { correspondSaisie, exact } from '../crm/recherche-texte.js';"], 'logique.js n’importe que la comparaison commune des recherches (fichier pur, copié lui aussi vers le serveur)');
   assert.doesNotMatch(lire('outils/base/migrations/135_factures_avancement.sql').replace(/--.*$/gm, ''), /floor|\* 100|round\(/);
   for (const col of COLONNES_AVANCEMENT.filter((c) => c !== 'facture_id')) assert.match(lire('outils/base/migrations/135_factures_avancement.sql'), new RegExp(` as ${col}\\b`), col);
 });
