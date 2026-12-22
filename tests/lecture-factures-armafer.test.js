@@ -10,7 +10,7 @@ import { lireFacture, mettreEnForme, consigneAvec, lectureDeclaree, regleDuScanL
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { regleDuFournisseur, REGLES_FOURNISSEURS, decrireReglesFournisseurs } from '../functions/src/base/lecture-factures/fournisseurs/index.js';
-import { controleLignes, PHRASE_ANNULEE_REMPLACEE, PHRASE_RELECTURE_NON_RETENUE } from '../js/modules/achatsfactures/controles.js';
+import { controleLignes, PHRASE_ANNULEE_REMPLACEE, PHRASE_RELECTURE_NON_RETENUE, PHRASE_RELECTURE_AUTRE_NUMERO, MENTION_RELECTURE_IMPOSSIBLE } from '../js/modules/achatsfactures/controles.js';
 
 const REGLE = REGLES_FOURNISSEURS.find((r) => r.id === 'armafer');
 const SIREN = REGLE.sirens[0];
@@ -143,7 +143,7 @@ describe('A5. Désignation : l\'intitulé du poste seul', () => {
     assert.match(CONSIGNE, /"designation" = l'intitulé du poste seul, tel qu'imprimé, sans « T= … », sans « Avancement … », sans « Facture <mois> … »/);
     assert.match(CONSIGNE, /titre de section : jamais une ligne, et jamais ajouté à la désignation des postes/);
   });
-  test('A5.2 (b) un poste à 100 %, un poste à 50 % déjà facturé, un poste sous deux titres imbriqués : la désignation reste celle lue', () => {
+  test('A5.2 (b) la mise en forme ne touche jamais la désignation lue (le code ne retire ni n\'ajoute de titre : c\'est la consigne qui le demande à l\'IA)', () => {
     const f = mettreEnForme(LU(), { espace: ESPACE });
     assert.deepEqual(f.lignes.map((l) => l.designation), ['Mur essai', 'Dallage essai', 'Poteau essai']);
   });
@@ -161,6 +161,12 @@ describe('A6. Clés et avertissements déclarés par la règle (mécanisme commu
     assert.deepEqual(lectureDeclaree(REGLES_FOURNISSEURS.find((x) => x.id === 'durance'), { adresse_travaux: 'x', avertissements: ['annulee_remplacee'] }), { cles: {}, avertissements: [] });
     const piege = { clesLues: [{ cle: 'fournisseur', max: 10 }, { cle: 'regle_fournisseur', max: 10 }, { cle: 'lignes_lues', max: 10 }] };
     assert.deepEqual(lectureDeclaree(piege, { fournisseur: 'x', regle_fournisseur: 'x', lignes_lues: 'x' }, { fournisseur: {} }).cles, {});
+    const sensibles = ['inversion', 'fournisseur_doute', 'iban', 'depot', 'relecture'];
+    assert.deepEqual(lectureDeclaree({ clesLues: sensibles.map((cle) => ({ cle, max: 50 })) }, Object.fromEntries(sensibles.map((k) => [k, 'x']))).cles, {});
+  });
+  test('A6.2b une règle ne peut jamais laisser l\'IA donner un code que le moteur pose lui-même', () => {
+    const piege = { avertissementsIa: ['relecture_scan_non_retenue', 'relecture_scan_impossible', 'somme_lignes_differente_ht', 'fournisseur_est_le_client', 'xml_ignore:x', 'annulee_remplacee'] };
+    assert.deepEqual(lectureDeclaree(piege, { avertissements: piege.avertissementsIa }).avertissements, ['annulee_remplacee']);
   });
   test('A6.3 aucune migration, la liste des relevés de la relecture par code inchangée', async () => {
     const { RELEVES_140 } = await import('../functions/src/base/relecture-facture.js');
@@ -272,24 +278,45 @@ describe('A11. Relecture d\'un scan reconnu par son SIREN lu', () => {
     }
   });
   test('A11.3 seconde lecture différente (total pris sur un « Sub total », autre numéro, autre date) : la première reste, avertissement fermé', async () => {
-    const fausses = [LU({ total_ht: 200, total_ttc: 200 }), LU({ numero: 'FA00000998' }), LU({ date: '2026-06-02' })];
+    const fausses = [LU({ total_ht: 200, total_ttc: 200 }), LU({ numero: 'FA00000998' }), LU({ date: '2026-06-02' }),
+      LU({ total_ht: -500, total_ttc: -500, lignes: LU().lignes.map((l) => ({ ...l, total_ht: -l.total_ht })) })];   // le même en-tête lu comme un avoir : un autre type
     for (const seconde of fausses) {
       const lu = await scan(faux(LU(), seconde));
-      assert.deepEqual([lu.regle_fournisseur, lu.scan.numero, lu.scan.date_facture, lu.scan.montant_ht], [null, 'FA00000999', '2026-06-01', 500]);
+      assert.deepEqual([lu.regle_fournisseur, lu.scan.type_document, lu.scan.numero, lu.scan.date_facture, lu.scan.montant_ht], [null, 'facture', 'FA00000999', '2026-06-01', 500]);
       assert.ok(lu.avertissements.includes('relecture_scan_non_retenue'));
     }
   });
-  test('A11.4 échec du second appel (erreur, réponse illisible) : attrapé, la première lecture et son coût restent', async () => {
-    const lu = await scan(faux(LU(), new Error('réseau')));
-    assert.deepEqual([lu.ok, lu.regle_fournisseur, lu.appels.length], [true, null, 1]);
-    assert.ok(lu.avertissements.includes('relecture_scan_non_retenue'));
-    const illisible = { vus: [], completer: async (d) => ({ texte: illisible.vus.push(d) === 1 ? JSON.stringify(LU()) : 'pas du JSON', cout_dollars: 0, id: null, modele: d.modele }) };
-    const lu2 = await scan(illisible);
-    assert.deepEqual([lu2.ok, lu2.regle_fournisseur, lu2.appels.length], [true, null, 2]);
+  test('A11.4 échec TECHNIQUE du second appel (erreur, 429, réponse coupée ou illisible) : attrapé, la première lecture et son coût restent, code `relecture_scan_impossible` (pas « non retenue »)', async () => {
+    const e429 = Object.assign(new Error('trop de demandes'), { statut: 429 });
+    for (const echec of [new Error('réseau'), e429]) {
+      const lu = await scan(faux(LU(), echec));
+      assert.deepEqual([lu.ok, lu.regle_fournisseur, lu.appels.length], [true, null, 1]);
+      assert.ok(lu.avertissements.includes('relecture_scan_impossible'));
+      assert.ok(!lu.avertissements.includes('relecture_scan_non_retenue'));
+    }
+    for (const reponse of [{ texte: 'pas du JSON' }, { texte: '{"numero":', tronquee: true }]) {
+      const c = { vus: [], completer: async (d) => (c.vus.push(d) === 1 ? { texte: JSON.stringify(LU()), cout_dollars: 0, id: null, modele: d.modele } : { ...reponse, cout_dollars: 0, id: null, modele: d.modele }) };
+      const lu = await scan(c);
+      assert.deepEqual([lu.ok, lu.regle_fournisseur, lu.appels.length], [true, null, 2]);
+      assert.ok(lu.avertissements.includes('relecture_scan_impossible'));
+      assert.ok(!lu.avertissements.includes('relecture_scan_non_retenue'));
+    }
   });
   test('A11.5 première lecture fausse (lignes ≠ total), seconde juste : la seconde est gardée', async () => {
     const lu = await scan(faux(LU({ total_ht: 200, total_ttc: 200 }), LU()));
     assert.deepEqual([lu.regle_fournisseur, lu.scan.montant_ht], ['armafer', 500]);
+    assert.ok(!lu.avertissements.includes('relecture_scan_autre_numero'));
+  });
+  test('A11.5b seconde lecture gardée avec un AUTRE numéro que la première (PDF à plusieurs documents possible) : gardée, avec un avertissement', async () => {
+    const lu = await scan(faux(LU({ numero: 'FA00000997', total_ht: 200, total_ttc: 200 }), LU()));
+    assert.deepEqual([lu.regle_fournisseur, lu.scan.numero], ['armafer', 'FA00000999']);
+    assert.ok(lu.avertissements.includes('relecture_scan_autre_numero'));
+  });
+  test('A11.5c option `relireScans: false` (relecture de l\'identité seule) : jamais de second appel', async () => {
+    const client = faux(LU());
+    const lu = await scan(client, { relireScans: false });
+    assert.deepEqual([client.vus.length, lu.regle_fournisseur], [1, null]);
+    assert.match(readFileSync(new URL('../functions/src/base/relecture-identite.js', import.meta.url), 'utf8'), /relireScans: false/);
   });
   test('A11.6 inversion, fournisseur écarté ou douteux : jamais de relecture', () => {
     const forme = mettreEnForme(LU(), { espace: ESPACE });
@@ -381,12 +408,22 @@ describe('A17. Contrôle « Lignes » : les deux nouveaux avertissements ont leu
     const k = controleLignes(juste(['annulee_remplacee']), huit);
     assert.equal(k.etat, 'alerte');
     assert.ok(k.phrase.includes(PHRASE_ANNULEE_REMPLACEE));
-    assert.equal(PHRASE_ANNULEE_REMPLACEE, 'la facture porte la mention manuscrite « annulé et remplacé » : vérifier la version à garder');
+    assert.equal(PHRASE_ANNULEE_REMPLACEE, 'la facture porte la mention « annulé et remplacé » : vérifier la version à garder');
   });
   test('A17.2 « relecture_scan_non_retenue » : alerte avec sa phrase', () => {
     const k = controleLignes(juste(['relecture_scan_non_retenue']), huit);
     assert.equal(k.etat, 'alerte');
     assert.ok(k.phrase.includes(PHRASE_RELECTURE_NON_RETENUE));
     assert.equal(PHRASE_RELECTURE_NON_RETENUE, 'relecture avec la règle du fournisseur non retenue : la première lecture est gardée');
+  });
+  test('A17.3 « relecture_scan_impossible » (échec technique) : pas d\'alerte quand l\'addition tombe juste, une mention en petit', () => {
+    const k = controleLignes(juste(['relecture_scan_impossible']), huit);
+    assert.equal(k.etat, 'ok');
+    assert.ok(k.phrase.includes(MENTION_RELECTURE_IMPOSSIBLE));
+  });
+  test('A17.4 « relecture_scan_autre_numero » : alerte avec sa phrase', () => {
+    const k = controleLignes(juste(['relecture_scan_autre_numero']), huit);
+    assert.equal(k.etat, 'alerte');
+    assert.ok(k.phrase.includes(PHRASE_RELECTURE_AUTRE_NUMERO));
   });
 });

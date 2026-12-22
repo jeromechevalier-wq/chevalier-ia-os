@@ -9,7 +9,7 @@
 //    l'intitulé, « T= <quantité> / <prix> = <total du poste> », parfois « Facture <mois> N % = … », puis « Avancement N % = <quantité restante> » suivi, sur la même rangée, de « N % »,
 //    du MONTANT HT du poste (le restant facturé ce mois-ci, pas le total du poste) et de la TVA « 00,00€ » ;
 //  - « Sub total » = le total de ce qui est au-dessus de lui (page ou section) : jamais une ligne, jamais le total ; le total est dans la case du bas de la dernière page ;
-//  - TVA 00,00 € et mention d'autoliquidation ; des montants imprimés en MORCEAUX (« 1 | 388, | 80 », « 400 | ,80€ ») que ce fichier recolle lui-même.
+//  - TVA 00,00 € et mention d'autoliquidation ; des montants imprimés en MORCEAUX (« 1 | 234, | 50 », « 100 | ,00€ ») que ce fichier recolle lui-même.
 // Ce fichier fournit : sa consigne pour l'IA (les scans relus avec elle par le moteur, `relireLesScans`), la clé lue `adresse_travaux`, l'avertissement fermé `annulee_remplacee`,
 // et les cadres jaunes des postes du PDF texte (`cadresDeLignes`, appelé par reperes.js comme pour durance.js). Pas de lecture par le code (`lire`) : un seul PDF texte vu, mise en page abandonnée
 // par le fournisseur. Dans le doute, le code s'abstient : la lecture de tout le monde, ou la règle commune des cadres, travaille comme avant.
@@ -17,7 +17,7 @@
 
 const SIREN = '912585759';
 const cts = (v) => Math.round(Math.abs(Number(v)) * 100);
-/** Le texte d'une rangée sans espaces ni séparateurs de cellules : les morceaux coupés par le PDF sont recollés (« 1 | 388, | 80 » → « 1388,80 »). */
+/** Le texte d'une rangée sans espaces ni séparateurs de cellules : les morceaux coupés par le PDF sont recollés (« 1 | 234, | 50 » → « 1234,50 »). */
 const compact = (texte) => String(texte ?? '').replace(/[\s|]+/g, '');
 
 // La rangée « Avancement N % = <quantité><unité> | N % | <montant HT> | <TVA> » : N est répété dans la colonne Avancement (c'est lui qui sépare l'unité « m3 » du pourcentage).
@@ -27,7 +27,7 @@ const RE_SOUS_TOTAL = /^Subtotal/i;
 const RE_TOTAL = /^TotalHT/i;
 const estEnTete = (c) => /Description/.test(c) && /Avancement/.test(c) && /MontantHT/.test(c);
 
-/** Un montant « 1388,80 » ou « 1388.80 » → nombre. */
+/** Un montant « 1234,50 » ou « 1234.50 » → nombre. */
 const nombre = (s) => Number(String(s).replace(',', '.'));
 
 /**

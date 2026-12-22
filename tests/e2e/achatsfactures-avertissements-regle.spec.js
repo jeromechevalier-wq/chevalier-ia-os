@@ -51,7 +51,7 @@ test('A17-e2e-2 « annulé et remplacé » : la phrase est écrite dans le déta
   await ouvrir(page);
   const ligne = page.locator('tr[data-facture="av1"]');
   await expect(ligne).toBeVisible();
-  await expect(ligne.locator('td[data-role="pourquoi"]')).toContainText('la facture porte la mention manuscrite « annulé et remplacé » : vérifier la version à garder');
+  await expect(ligne.locator('td[data-role="pourquoi"]')).toContainText('la facture porte la mention « annulé et remplacé » : vérifier la version à garder');
   await deuxCaptures(page, ligne, 'A17-apres-annulee-remplacee');
 });
 
