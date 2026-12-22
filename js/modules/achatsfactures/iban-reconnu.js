@@ -17,7 +17,7 @@ export const ERREUR_PAR_DEFAUT = 'Impossible d’enregistrer. Réessaie.';
 export const BULLE_DATE_RECONNUE = 'La date de cette reconnaissance n’a pas pu être lue.';
 export const BULLE_PERSONNE_RECONNUE = 'La personne qui a reconnu cet IBAN n’est pas connue.';
 export const BULLE_IBAN_FACTURE = 'L’IBAN de cette facture n’a pas pu être affiché en toute sécurité : compare avec le PDF.';
-export const BULLE_IBAN_HABITUEL = 'Aucun IBAN habituel n’a pu être lu sur les factures déjà acceptées de ce fournisseur.';
+export const BULLE_IBAN_HABITUEL = 'Aucun IBAN habituel n’a pu être lu sur les factures de ce fournisseur qui comptent.'; // Contrôles 1 (22/12/2026) : « qui comptent » au lieu de « déjà acceptées »
 
 /** Les phrases de refus de la porte (le code vient du serveur) ; tout autre cas (réseau, refus inconnu) : la phrase par défaut. */
 export const MESSAGES_REFUS = Object.freeze({
@@ -35,9 +35,10 @@ export function afficherIbanMasque(masque) {
   if (m) return `${m[1]} •••• •••• •••• ${m[2]}`;
   return null; // une valeur qui n'a pas la forme masquée n'est jamais montrée telle quelle : « – ⓘ »
 }
-const factures = (n) => `${n} facture${n > 1 ? 's' : ''} acceptée${n > 1 ? 's' : ''}`;
+// Contrôles 1 (22/12/2026, dessin page 10 validé) : « N factures qui comptent » au lieu de « N factures acceptées ».
+const factures = (n) => `${n} facture${n > 1 ? 's' : ''} qui compte${n > 1 ? 'nt' : ''}`;
 
-/** Les deux lignes de détail : « Sur cette facture : … » et « Habituel : …, sur N factures acceptées » (une donnée absente : « – ⓘ »). */
+/** Les deux lignes de détail : « Sur cette facture : … » et « Habituel : …, sur N factures qui comptent » (une donnée absente : « – ⓘ »). */
 export function lignesDetail(c) {
   const sur = afficherIbanMasque(c.ibanFactureMasque);
   const habituel = afficherIbanMasque(c.ibanHabituelMasque);

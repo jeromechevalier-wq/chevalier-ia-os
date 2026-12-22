@@ -79,11 +79,11 @@ describe('A22.2 sans reconnaissance : exactement les mêmes résultats qu’avan
       }
     });
   }
-  test('A22.2 les phrases sont des constantes (la synthèse ne change pas)', () => {
+  test('A22.2 les phrases sont des constantes (Contrôles 1 : l’IBAN différent est compté comme un point dans la synthèse, comme dans la liste)', () => {
     assert.equal(PHRASE_IBAN_DIFFERENT, 'IBAN différent de celui que ce fournisseur utilisait');
     const c = controleIban(facture(), [acc()]);
     assert.equal(c.phrase, PHRASE_IBAN_DIFFERENT);
-    assert.equal(synthese([c]), `Aucun point relevé ; 0 contrôle non fait ; 1 avertissement : ${PHRASE_IBAN_DIFFERENT}`.replace(' ; 0 contrôle non fait', ''));
+    assert.equal(synthese([c]), '1 point à vérifier');
   });
 });
 
@@ -202,24 +202,31 @@ describe('A22.7 le détail dans des champs à part (IBAN masqués, nombre de fac
 });
 
 describe('A22.8 synthèse, pastilles : l’IBAN reconnu n’ajoute rien', () => {
-  test('A22.8 aucun avertissement ni point à vérifier ; « Accepter » jamais bloqué (alertesAffichees vide)', () => {
-    const base = { ...facture(), extraction: null };
+  // Contrôles 1 (22/12/2026, ligne 16) : « IBAN différent » est un point (orange dans la liste) ; « Je reconnais ce nouvel IBAN » le rend VERT : un point de moins, rien d'autre.
+  // La facture d'essai porte une analyse vide (`extraction: {}`) : sans analyse, la facture serait « pas encore lue » et tous ses contrôles gris.
+  test('A22.8 reconnu : un point de moins (l’IBAN), aucun motif ni avant ni après ; « Accepter » jamais bloqué par l’IBAN (alertesAffichees identiques)', () => {
+    const base = { ...facture(), extraction: {} };
     const sans = controlerFacture(base, [acc()], [], null);
     const avecR = controlerFacture(base, [acc()], [], null, { ibansReconnus: [reconnu()] });
     const iban = (l) => l.find((c) => c.id === 'iban');
     assert.equal(iban(sans).etat, 'alerte');
     assert.equal(iban(avecR).etat, 'ok');
     assert.deepEqual(alertesAffichees(avecR), alertesAffichees(sans));
-    assert.deepEqual(pointsAffiches(avecR), pointsAffiches(sans));
+    assert.deepEqual(pointsAffiches(avecR), pointsAffiches(sans).filter((p) => p.code !== 'iban'));
+    assert.ok(pointsAffiches(sans).some((p) => p.code === 'iban'));
     assert.ok(!synthese(avecR).includes('avertissement'));
-    assert.ok(synthese(sans).includes('avertissement'));
+    assert.ok(!synthese(sans).includes('avertissement'));
   });
-  test('A22.8 la pastille de la liste ne change pas', () => {
+  test('A22.8 la pastille de la liste : le point « IBAN différent » disparaît une fois l’IBAN reconnu, rien d’autre ne change', () => {
     const toutes = [{ ...facture({ id: 'p1' }), numero: '1', montant_ttc: 10, fournisseur: 'Fournisseur Essai', extraction: { fournisseur: { siren: S, siret: `${S}00019` } } }, { ...acc(), id: 'p2' }];
     const sans = calculerPastilles(toutes, { p1: 1 }, true, true, null, null, undefined, null);
     const idx = indexerIbansReconnus([{ id: R1, fournisseur_siren: S, iban_normalise: IBAN, facture_id: F, cree_le: '2026-12-15T10:30:00Z', cree_par: 'lea@exemple.fr', par_ou: 'ecran' }]);
     const avecR = calculerPastilles(toutes, { p1: 1 }, true, true, null, null, undefined, idx);
-    assert.deepEqual(avecR, sans);
+    const sansIban = (p) => (p.points ?? []).filter((x) => !/^IBAN /.test(x.message));
+    assert.ok((sans.p1.points ?? []).some((x) => /^IBAN différent/.test(x.message)));
+    assert.deepEqual(avecR.p1.points, sansIban(sans.p1));
+    assert.equal(avecR.p1.niveau, sans.p1.niveau);
+    assert.deepEqual(avecR.p2, sans.p2);
   });
 });
 

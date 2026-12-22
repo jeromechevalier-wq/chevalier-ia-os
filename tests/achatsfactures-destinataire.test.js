@@ -14,11 +14,11 @@ const fact = (d) => ({ destinataire: { nom: null, siret: null, siren: null, adre
 const etat = (d, identite) => controleDestinataire(fact(d), identite).etat
 
 describe('1 : la fenêtre « Nos contrôles anti-arnaque » dit ce que fait le code', () => {
-  test('1 : tolérance des totaux, exception du n° déjà accepté, aucun « Bientôt » ni « garantie »', () => {
+  test('1 : tolérance des totaux, en-tête réécrit par Contrôles 1 (rien n’est bloqué, mot « obligatoire »), aucun « Bientôt » ni « garantie »', () => {
     expect(EXPLICATIONS.totaux.quoi).toBe('HT + TVA = TTC (tolérance 0,02 €).')
     expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 120.02 }).etat).toBe('ok')
     expect(controleTotaux({ montant_ht: 100, montant_tva: 20, montant_ttc: 120.03 }).etat).toBe('anomalie')
-    expect(EN_TETE[0]).toMatch(/sauf n° déjà accepté/)
+    expect(EN_TETE[1]).toBe('Orange ou rouge : à regarder. Rien n’est bloqué.')
     expect(JSON.stringify([EN_TETE, EXPLICATIONS])).not.toMatch(/Bientôt|garantie|Compte bancaire/)
   })
 })
@@ -76,9 +76,9 @@ describe('3 : relecture (07/12)', () => {
     expect(etat({ nom: 'Ancien Nom Accepté' }, sans)).toBe('ok') // B7 : nom accepté = vert
     expect(etat({ adresse: 'Zone des Essais' }, sans)).toBe('alerte')
   })
-  test('3 : facture sans bloc destinataire, ou à null : gris « non lu » ; sans extraction : non analysée', () => {
+  test('3 : facture sans bloc destinataire, ou à null : orange « non lu : obligatoire » (Contrôles 1) ; sans extraction : non analysée', () => {
     const i = identiteDestinataire(FICHE, null)
-    for (const x of [{}, { destinataire: null }]) expect(controleDestinataire(x, i).phrase).toBe('Destinataire non lu')
+    for (const x of [{}, { destinataire: null }]) expect(controleDestinataire(x, i).phrase).toBe('Destinataire non lu : obligatoire')
     expect(controleDestinataire(null, i).etat).toBe('indisponible')
   })
 })

@@ -33,10 +33,10 @@ const controlesA12 = (liste, options) => {
   return controlerFacture(f, meme, [{ position: 1 }], IDENT, options);
 };
 
-describe('A41-1 une facture d’essai complète a ses 6 contrôles verts', () => {
-  test('A41-1 fournisseur d’essai inconnu de l’annuaire : SIRET vert, 6 contrôles verts, pastille verte', () => {
+describe('A41-1 une facture d’essai complète a ses 7 contrôles verts (Contrôles 1 : + « Numéro et date »)', () => {
+  test('A41-1 fournisseur d’essai inconnu de l’annuaire : SIRET vert, 7 contrôles verts, pastille verte', () => {
     const c = controlesA12(listeEssai(), { fournisseurEssai: true });
-    expect(c.length).toBe(6);
+    expect(c.length).toBe(7);
     expect(c.every((x) => x.etat === 'ok')).toBe(true);
     expect(c.find((x) => x.id === 'siret').phrase).toBe('SIRET lu : 50000002100005');
     const p = calculerPastilles(listeEssai(), nombreLignes(), true, true, IDENT, ESSAIS);
@@ -93,10 +93,10 @@ describe('A41-2 qui porte l’étiquette [TEST] (A64)', () => {
 });
 
 describe('A41-4 facture déposée à la main : plus de contrôle d’adresse (PR A d’Achats, A.2)', () => {
-  test('A41-4 déposée à la main ou venue par e-mail : les mêmes 6 contrôles, tous verts, pastille verte, synthèse sans « Adresse »', () => {
+  test('A41-4 déposée à la main ou venue par e-mail : les mêmes 7 contrôles, tous verts, pastille verte, synthèse sans « Adresse »', () => {
     for (const aLaMain of [true, false]) {
       const c = controlesA12(listeEssai({ aLaMain }), { fournisseurEssai: true });
-      expect(c.length).toBe(6);
+      expect(c.length).toBe(7);
       expect(c.some((x) => x.id === 'adresse-envoi')).toBe(false);
       expect(c.every((x) => x.etat === 'ok')).toBe(true);
       expect(niveauPastille(c, { statut: 'a_valider', extraction: {}, extraction_erreur: null }).niveau).toBe('ok');

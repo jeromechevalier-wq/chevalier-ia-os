@@ -61,7 +61,7 @@ describe('2. Bloc destinataire', () => {
       assert.deepEqual(Object.keys(e), ['nom', 'adresse', 'siren', 'siret']);
       assert.ok(e.siret === null && e.siren === null);
     }
-    assert.equal(controleDestinataire(mettreEnForme(BASE).scan.extraction, IDENTITE).etat, 'indisponible');
+    assert.equal(controleDestinataire(mettreEnForme(BASE).scan.extraction, IDENTITE).etat, 'alerte'); // Contrôles 1 : destinataire non lu = obligatoire manquant (orange)
     assert.equal(mettreEnForme({ ...BASE, destinataire: { siren: '123456782' } }).scan.extraction.destinataire.siren, '123456782');
   });
   test('2.3 la consigne demande le destinataire', () => assert.match(CONSIGNE_LECTURE, /"destinataire"/));
@@ -219,7 +219,7 @@ describe('7. Le format lu par l\'écran et le MCP (G, H, I)', () => {
     assert.deepEqual([x.montant_ht, x.montant_tva, x.montant_ttc, x.date_facture, x.fournisseur.adresse], [100, 20, 120, '2026-11-15', '1 rue du Dépôt']);
     assert.equal(controleTotaux(x).etat, 'ok');
     assert.equal(controleTotaux({ total_ht: 100, total_tva: 20, total_ttc: 120 }).etat, 'ok');
-    assert.equal(controleTotaux({}).etat, 'indisponible');
+    assert.equal(controleTotaux({}).etat, 'alerte'); // Contrôles 1 : un total non lu = obligatoire manquant (orange)
   });
   test('7.2 I : le lecteur par code remplit le destinataire (nom, adresse, SIRET) et l\'adresse de l\'agence', async () => {
     const x = (await lire(AVOIR)).scan.extraction;

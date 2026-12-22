@@ -258,7 +258,7 @@ test('A23.1 avant le clic : l’avertissement orange, les deux IBAN masqués (ja
   await expect(iban).toHaveAttribute('data-etat', 'alerte');
   await expect(iban).toContainText('IBAN différent de celui que ce fournisseur utilisait'); // la phrase d'avant, inchangée
   await expect(iban.locator('[data-role="iban-facture"]')).toHaveText('Sur cette facture : FR14 •••• •••• •••• 2606');
-  await expect(iban.locator('[data-role="iban-habituel"]')).toHaveText('Habituel : FR76 •••• •••• •••• 0189, sur 6 factures acceptées');
+  await expect(iban.locator('[data-role="iban-habituel"]')).toHaveText('Habituel : FR76 •••• •••• •••• 0189, sur 6 factures qui comptent'); // Contrôles 1 (dessin page 10) : « qui comptent »
   const bouton = iban.locator('[data-action="reconnaitre-iban"]');
   await expect(bouton).toHaveCount(1);
   await expect(bouton).toHaveText('Je reconnais ce nouvel IBAN');
@@ -350,7 +350,7 @@ test('A23.5 aucun bouton (ni lien) quand il n’y a rien à reconnaître : IBAN 
   }
   await aller(page, 'connu');
   await expect(ligneIban(page)).toHaveAttribute('data-etat', 'ok');
-  await expect(ligneIban(page)).toContainText('IBAN déjà utilisé sur 2 factures acceptées');
+  await expect(ligneIban(page)).toContainText('IBAN déjà utilisé sur 2 factures de ce fournisseur qui comptent'); // Contrôles 1 : « qui comptent »
 });
 
 test('A23.6 erreur de la porte : message sobre sous le bouton, bouton de nouveau actif, l’avertissement reste orange (refus connu, puis panne inconnue)', async ({ page }) => {
@@ -386,7 +386,7 @@ test('A23.8 « Accepter » reste actif avant ET après ; la synthèse ne compte 
   await ouvrirA1(page);
   const accepter = bloc(page, 'decision').locator('[data-action="accepter"]');
   await expect(accepter).toBeEnabled();
-  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 avertissement');
+  await expect(bloc(page, 'controles').locator('[data-role="synthese"]')).toContainText('1 point à vérifier'); // Contrôles 1 : l'IBAN différent compte comme un point (plus d'« avertissement » à part)
   await ligneIban(page).locator('[data-action="reconnaitre-iban"]').click();
   await expect(ligneIban(page)).toHaveAttribute('data-etat', 'ok');
   await expect(accepter).toBeEnabled();

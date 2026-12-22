@@ -153,7 +153,7 @@ describe('B7 : règle du contrôle « Destinataire »', () => {
       const c = controleDestinataire({ destinataire: d }, IDENT);
       assert.ok(['indisponible', 'anomalie', 'alerte', 'ok'].includes(c.etat), JSON.stringify(d));
     }
-    assert.deepEqual(vue(controleDestinataire({ destinataire: { nom: { a: 1 }, adresse: [1] } }, IDENT)), ['indisponible', 'Destinataire non lu']);
+    assert.deepEqual(vue(controleDestinataire({ destinataire: { nom: { a: 1 }, adresse: [1] } }, IDENT)), ['alerte', 'Destinataire non lu : obligatoire']); // Contrôles 1 : obligatoire manquant
   });
 });
 
