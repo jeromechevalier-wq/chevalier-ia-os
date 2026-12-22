@@ -18,6 +18,7 @@ import { ErreurConnexionBase } from './cloudsql.js';
 import { emailDans } from '../securite/reglages-maison.js';
 import { lireFacture as lireFactureMoteur } from './lecture-factures/moteur.js';
 import { identiteDestinataire } from '../../partage/achats-identite.js';
+import { avecIbansConnus } from './ibans-regles-lecture.js';
 import { relireParCode, relectureCodeInstallee, RESULTATS_CODE, RAISONS_CODE, SIGNALEMENTS_CODE } from './relecture-facture.js';
 import { versionRegles as versionReglesLecture } from './version-regles-lecture.js';
 import { nouveauLot } from './factures-reperes-refaire.js';
@@ -268,7 +269,8 @@ export function creerServiceRelectureCode({ lireConfiguration, ouvrirConnexion, 
     const config = await configuration();
     if (!(await relectureCodeInstallee(acces, config, appelant))) throw refus(503, 'non_installe');
     const { ids, inconnues, suite } = await idsDe(config, appelant, p);
-    const espace = await identiteEspace();
+    // Les IBAN connus dans la base : demandés seulement pour un fournisseur reconnu par « IBAN et phrase » (ibans-regles-lecture.js).
+    const espace = avecIbansConnus(await identiteEspace(), { acces, config, robot: ROBOT_RELECTURE_CODE });
     const version = await versionRegles();
     const lot = ecrire ? nouveauLot(parOu, maintenant) : null;   // même forme que la PR 1303 (« par où », heure, 8 caractères au hasard)
     const a = ids.filter((x) => !inconnues.includes(x));

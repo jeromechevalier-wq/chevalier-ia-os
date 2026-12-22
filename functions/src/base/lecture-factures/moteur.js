@@ -8,7 +8,7 @@
 //   - Tout le reste (XML seul, image, fichier abîmé) : « non lu » (V1 = PDF seulement, Q4), sans appel.
 import { analyserFichier, FORMATS } from './format.js';
 import { CONSIGNE_EXTRACTION, contenuAvecPdf, jsonDeReponse } from './client-ia.js';
-import { regleDuFournisseur, regleFacturXDuFournisseur, REGLES_FOURNISSEURS } from './fournisseurs/index.js';
+import { regleDuFournisseur, regleFacturXDuFournisseur, sirensAVerifierParIban, REGLES_FOURNISSEURS } from './fournisseurs/index.js';
 import { chercherIdentifiantsVendeur, chercherTvaClient, lireTvaFrancaise, tvaUeValide, tvaCompacte, tvasFrancaisesDuTexte } from './identifiants.js';
 import { bonsDesLignes } from './bons-livraison.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './conversion.js';
@@ -541,11 +541,33 @@ async function lireAvecSecours({ juger, modele, modeleSecours, delais, etape, no
   return { json, secours: Boolean(modele) };
 }
 
+/** Délai d'attente de la réponse de la base pour les IBAN connus (la requête a aussi son propre délai côté base, voir base/ibans-regles-lecture.js). */
+const DELAI_IBANS_MS = 3500;
+
+/**
+ * Les IBAN connus dans la base, par SIREN, pour les règles reconnues par « IBAN et phrase » dont la phrase est dans `texte`. Rend { ibans, etat } :
+ * etat null (aucune phrase, ou l'appelant ne fournit pas `espace.ibansFournisseurs`), 'ok' (la base a répondu, même sans IBAN), 'indisponible' (erreur, réponse vide ou trop lente).
+ * Jamais d'erreur.
+ */
+async function ibansSiBesoin(texte, espace) {
+  if (typeof espace?.ibansFournisseurs !== 'function') return { ibans: null, etat: null };
+  const sirens = sirensAVerifierParIban(texte);
+  if (!sirens.length) return { ibans: null, etat: null };
+  let minuterie;
+  // Minuterie normale (jamais « unref ») : elle garde le processus en vie jusqu'à la réponse ou au délai, et elle est toujours arrêtée dans « finally ».
+  const trop = new Promise((fin) => { minuterie = setTimeout(() => fin(null), DELAI_IBANS_MS); });
+  try {
+    const r = await Promise.race([Promise.resolve().then(() => espace.ibansFournisseurs(sirens)), trop]);
+    return r && typeof r === 'object' ? { ibans: r, etat: 'ok' } : { ibans: null, etat: 'indisponible' };
+  } catch { return { ibans: null, etat: 'indisponible' }; } finally { clearTimeout(minuterie); }
+}
+
 /**
  * Lit UNE facture. `fichier` = { nom, octets }. Rend :
  *   { ok: true, format, scan, lignes, appels, avertissements } ; ou { ok: false, erreur (texte court), format, appels } pour une lecture ratée DÉFINITIVE (format non lu, PDF illisible, réponse illisible ou vide) ;
  *   lève ErreurIaTransitoire (avec `appels`) si l'appel à l'IA échoue : rien à écrire, on réessaie plus tard.
  * `espace` = { siren, siret, noms } de l'entreprise qui reçoit les factures (Réglages, identité légale) : jamais pris pour ceux du fournisseur.
+ *   `espace.ibansFournisseurs(sirens)` (facultatif) : les IBAN de ces fournisseurs connus dans la base ({ <siren>: [IBAN…] }), demandés seulement pour une règle reconnue par « IBAN et phrase ».
  * Un PDF à plusieurs documents (lecture par code) : les suivants sont dans `autres` [{ scan, lignes, avertissements }].
  * `modele` vide : lève une Error claire (la lecture est refusée, voir MODELE_LECTURE_FACTURES).
  */
@@ -602,7 +624,13 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
   }
   if (!FORMATS_PDF.has(tri.format)) return { ok: false, erreur: `Lecture impossible : ${String(tri.raison ?? tri.format).slice(0, 150)}`, format: tri.format, appels };
   const texte = (tri.rangs ?? []).map((p) => p.join('\n')).join('\n') || tri.texte;
-  const regle = tri.format === FORMATS.PDF_TEXTE ? reconnaitre({ texte }) : null;
+  // Un fournisseur reconnu seulement par son IBAN connu dans la base ET une phrase (fournisseurs/index.js, `reconnuParIbanEtPhrase`) : les IBAN ne sont demandés à l'appelant
+  // (`espace.ibansFournisseurs`, une fonction) que si la phrase d'une telle règle est dans le texte. Pas de fonction, une erreur ou une base trop lente : aucun IBAN, la règle n'est pas
+  // reconnue (lecture d'avant), avec un avertissement quand la base a été interrogée.
+  const parIban = tri.format === FORMATS.PDF_TEXTE ? await ibansSiBesoin(texte, espace) : { ibans: null, etat: null };
+  const regle = tri.format === FORMATS.PDF_TEXTE ? reconnaitre({ texte, ibans: parIban.ibans }) : null;
+  // La phrase est là mais la règle n'est pas reconnue : un échec jamais muet, dit SANS AUCUNE VALEUR (ni IBAN, ni SIREN).
+  if (parIban.etat && !regle?.reconnuParIbanEtPhrase) avertissements.push(parIban.etat === 'indisponible' ? 'iban_base_indisponible' : 'iban_non_reconnu');
   const pagesNonLues = tri.rangs && tri.pages > tri.rangs.length;
   if (pagesNonLues) avertissements.push('pages_non_lues');
   if (regle?.lire && tri.rangs && !pagesNonLues) {
