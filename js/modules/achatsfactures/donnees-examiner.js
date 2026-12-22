@@ -68,7 +68,8 @@ export function creerDonneesExaminer({ client, actions }) {
     if (!l.length) return [];
     const r = await Promise.all(l.map((x) => valeur(client).lire(x.table, optionsDe(x))));
     if (r.some((x) => x.tronque)) return null;
-    return memesDoublonLues(r[0].lignes, f, r[1]?.lignes ?? []);
+    // CO-21 : une lecture par numéro de la facture (clé, numéro affiché), réunies ; la lecture « clé vide » (`cleVide`) à part.
+    return memesDoublonLues(r.filter((_, i) => !l[i].cleVide).flatMap((x) => x.lignes), f, r.find((_, i) => l[i].cleVide)?.lignes ?? []);
   }
 
   /**

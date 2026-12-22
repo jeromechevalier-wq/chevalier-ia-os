@@ -33,13 +33,13 @@ describe('A13 document qui n’est pas une facture', () => {
     assert.deepEqual(pointsAffiches(c), []);
     assert.match(TEXTES_NON_FACTURE.phrase, /ne semble pas être une facture/);
   });
-  test('N2 dans le doute, c’est une facture : un seul indice (numéro, montant, fournisseur, SIREN, avoir, ligne, lignes illisibles) garde les 6 contrôles', () => {
+  test('N2 dans le doute, c’est une facture : un seul indice (numéro, montant, fournisseur, SIREN, avoir, ligne, lignes illisibles) garde les 7 contrôles (Contrôles 1 : + « Numéro et date »)', () => {
     const indices = [document({ numero: 'A-1' }), document({ montant_ttc: 12 }), document({ fournisseur: 'Bois Essai' }), document({ fournisseur_siren: '123456789' }),
       document({ extraction: { ...document().extraction, montant_ht: 5 } }), document({ extraction: { ...document().extraction, fournisseur: { ...VIDE, siret: '12345678900011' } } }),
       document({ extraction: { ...document().extraction, fournisseur: { ...VIDE, tva_ue: 'PL1234567890' } } }), document({ type_document: 'avoir' }), document({ lignes_etat: 'lues' }), document({ montant_ttc: 0 })];
-    for (const f of indices) { assert.equal(documentNonFacture(f, []), false); assert.equal(controlerFacture(f, [], [], IDENT).length, 6); }
-    assert.equal(controlerFacture(document(), [], [{ position: 1 }], IDENT).length, 6, 'une ligne lue');
-    assert.equal(controlerFacture(document(), [], null, IDENT).length, 6, 'lecture des lignes en échec');
+    for (const f of indices) { assert.equal(documentNonFacture(f, []), false); assert.equal(controlerFacture(f, [], [], IDENT).length, 7); }
+    assert.equal(controlerFacture(document(), [], [{ position: 1 }], IDENT).length, 7, 'une ligne lue');
+    assert.equal(controlerFacture(document(), [], null, IDENT).length, 7, 'lecture des lignes en échec');
   });
   test('N3 une lecture pas faite, en échec ou absente n’est pas « pas une facture » : les messages d’avant sont gardés', () => {
     assert.equal(documentNonFacture(document({ extraction: null }), []), false);
@@ -49,11 +49,11 @@ describe('A13 document qui n’est pas une facture', () => {
     const releve = document({ extraction_erreur: 'Relevé de factures, pas une facture : rien à saisir.' });
     assert.equal(documentNonFacture(releve, []), false);
     assert.equal(problemeLecture(releve), 'Relevé de factures, pas une facture');
-    assert.equal(controlerFacture(echec, [], [], IDENT).length, 6);
+    assert.equal(controlerFacture(echec, [], [], IDENT).length, 7);
   });
-  test('N4 une vraie facture n’est pas touchée : mêmes 6 contrôles qu’avant', () => {
+  test('N4 une vraie facture n’est pas touchée : mêmes contrôles qu’avant, plus « Numéro et date » (Contrôles 1)', () => {
     const c = controlerFacture(facture({ extraction: { ...document().extraction, numero: 'N-1', montant_ht: 100, montant_tva: 20, montant_ttc: 120, fournisseur: { ...VIDE, nom: 'Matériaux Essai' } } }), [], [{ position: 1 }], IDENT);
-    assert.deepEqual(c.map((x) => x.id), ['totaux', 'siret', 'destinataire', 'doublon', 'iban', 'lignes']);
+    assert.deepEqual(c.map((x) => x.id), ['totaux', 'siret', 'destinataire', 'numero_date', 'doublon', 'iban', 'lignes']);
   });
   test('N5 la liste : la pastille est grise (jamais « danger »), dit la phrase et porte l’explication ; la ligne reste dans le calcul', () => {
     const p = calculerPastilles([document()], { d1: 0 }, true, true, IDENT).d1;

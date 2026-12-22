@@ -9,7 +9,7 @@ import { LIMITE_MAX } from '../functions/src/base/porte-requetes.js';
 const SIREN = '552100554';
 const ligne = (fid, pos, ref, qte, ht, designation = 'Article de quincaillerie') => ({ id: id(9000 + Number(String(fid).slice(-3)) * 100 + pos), facture_id: fid, position: pos, reference_fournisseur: ref, designation, quantite: qte, unite: 'u', prix_unitaire_ht: ht / qte, montant_ht: ht, taux_tva: 20 });
 const fac = (n, o = {}) => ({ id: id(n), fournisseur: 'Quincaillerie Exemple', fournisseur_siren: SIREN, numero: `FX-${n}`, numero_normalise: `FX-${n}`, date_facture: '2026-03-30', montant_ht: 2150, montant_ttc: 2580,
-  statut: 'a_valider', archivee_le: null, type_document: 'facture', chantier_id: null, extraction_erreur: null, created_at: '2026-03-30T10:00:00Z', extraction: null, ...o });
+  statut: 'a_valider', archivee_le: null, type_document: 'facture', chantier_id: null, extraction_erreur: null, created_at: '2026-03-30T10:00:00Z', extraction: {}, ...o }); // analyse vide (Contrôles 1 : « extraction: null » = facture pas lue, tous les contrôles gris)
 const FA = id(501); const FB = id(502);
 const LIGNES = (fid, prefixe = '') => [ligne(fid, 1, `${prefixe}7188200455`, 4, 400), ligne(fid, 2, `${prefixe}7188200462`, 2, 300), ligne(fid, 3, `${prefixe}50310071`, 10, 500), ligne(fid, 4, `${prefixe}50310088`, 1, 199)];
 const base = (factures, lignes, opts = {}) => {
@@ -27,7 +27,7 @@ describe('assistant : le 7e contrôle « même contenu »', () => {
     const e = base([A(), B()], [...LIGNES(FA), ...LIGNES(FB, 'K417 ')]);
     const r = await lire(e, FB);
     assert.equal(doublon(r).etat, 'anomalie'); assert.equal(doublon(r).autreFactureId, FA);
-    assert.match(doublon(r).phrase, /FX-501 du 11\/02\/2026 : 4 lignes sur 4 identiques, même total, déjà acceptée/);
+    assert.match(doublon(r).phrase, /FX-501 du 11\/02\/2026 : 4 lignes sur 4 identiques, même total, qui compte déjà/);
     const retour = await lire(e, FA);
     assert.equal(doublon(retour).etat, 'anomalie'); assert.equal(doublon(retour).autreFactureId, FB);
   });

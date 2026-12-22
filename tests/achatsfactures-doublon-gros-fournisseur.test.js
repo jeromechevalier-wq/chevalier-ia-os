@@ -12,7 +12,9 @@ import { lecturesDoublon } from '../js/modules/achatsfactures/lectures-page.js';
 import { IDENT, listeComplete } from './_donnees-achatsfactures.js';
 import { fausseBase, donneesDeBase, service, EMAIL, id, AG_ACTIVE } from './_achats-essai.js';
 
+// Contrôles 1 (22/12/2026) : la panne dit « Contrôle non fait : recharge la page » sur la ligne ; l'ancienne raison passe dans la bulle ⓘ (`bulle`).
 const ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
+const PANNE = 'Contrôle non fait : recharge la page';
 const TVA_UE = 'DE123456789';
 // Une facture « à traiter » qui passe tous les contrôles de la liste d'essai (SIRET valide, totaux justes, lignes lues), renommée « Fournisseur A ».
 const MODELE = listeComplete().find((f) => f.id === 'a1');
@@ -69,14 +71,14 @@ const pastilleListe = (toutes, idf, complete = true) => calculerPastilles(toutes
 async function memeChoseListeFiche(toutes, f) {
   const fiche = await controlesDeLaFiche(toutes, f);
   const d = doublonDe(fiche.controles);
-  const attendu = d.etat === 'alerte' || d.etat === 'anomalie' || d.aConfirmer ? (d.phrase.startsWith('Doublon') ? d.phrase : `Doublon : ${d.phrase}`) : null;
+  const attendu = d.etat === 'alerte' || d.etat === 'anomalie' ? (d.phrase.startsWith('Doublon') ? d.phrase : `Doublon : ${d.phrase}`) : null;
   assert.equal(pointDoublon(pastilleListe(toutes, f.id)), attendu);
   return { d, fiche };
 }
 
 describe('Contrôles 0 : le « Doublon » d’un fournisseur de 500 factures ou plus (liste et fiche)', () => {
   test('CG-0 la règle a changé de version (statut rangé recalculé) et la clé du doublon suit la même lecture du numéro', () => {
-    assert.ok(VERSION_REGLE >= 2);
+    assert.ok(VERSION_REGLE >= 2); // Contrôles 1 : 3
     assert.deepEqual(cleDoublon(CIBLE()), { numero: 'FA-100' });
     assert.deepEqual(cleDoublon(CIBLE({ cleVide: true })), { numero: 'FA-100' }, 'colonne vide : le numéro affiché');
     assert.deepEqual(cleDoublon(fac('x', null, { extr: { numero: null } })), { ttc: 120, date: '2026-11-20' });
@@ -92,15 +94,15 @@ describe('Contrôles 0 : le « Doublon » d’un fournisseur de 500 factures ou 
     assert.equal(d.etat, 'ok'); assert.equal(d.phrase, 'Aucun');
     assert.deepEqual(p, niveauPastille(fiche.controles, CIBLE()));
     // avant le correctif, la même liste donnait le point orange « illisibles »
-    assert.match(niveauPastille(controlerFacture(CIBLE(), null, [{ position: 1 }], IDENT), CIBLE()).texte, /illisibles/);
+    assert.match(niveauPastille(controlerFacture(CIBLE(), null, [{ position: 1 }], IDENT), CIBLE()).texte, /recharge la page/); // Contrôles 1 : la panne est un gris « non fait », plus un point
   });
 
-  test('CG-2a la facture contrôlée a la clé vide, l’original validé porte la clé → rouge « N° FA-100 déjà accepté », liste = fiche', async () => {
+  test('CG-2a la facture contrôlée a la clé vide, l’original validé porte la clé → rouge « N° FA-100 déjà porté par une facture qui compte », liste = fiche', async () => {
     const original = fac('original', 'FA-100', { statut: 'acceptee', date_decision: '2026-11-21T09:00:00Z' });
     const copie = CIBLE({ cleVide: true });
     const toutes = [...historique(300), original, ...historique(600).slice(300), copie];
     const { d } = await memeChoseListeFiche(toutes, copie);
-    assert.equal(d.etat, 'anomalie'); assert.equal(d.phrase, 'N° FA-100 déjà accepté'); assert.equal(d.autreId, 'original');
+    assert.equal(d.etat, 'anomalie'); assert.equal(d.phrase, 'N° FA-100 déjà porté par une facture qui compte'); assert.equal(d.autreId, 'original');
     assert.equal(pastilleListe(toutes, 'cible').rouge, true);
   });
 
@@ -108,7 +110,7 @@ describe('Contrôles 0 : le « Doublon » d’un fournisseur de 500 factures ou 
     const autre = fac('autre', 'FA 100', { cleVide: true, date_decision: null }); // « FA 100 » se normalise en « FA-100 »
     const toutes = [...historique(600), autre, CIBLE()];
     const { d, fiche } = await memeChoseListeFiche(toutes, CIBLE());
-    assert.equal(d.etat, 'alerte'); assert.equal(d.autreId, 'autre'); assert.match(d.phrase, /Doublon possible : n° FA 100 aussi à valider/);
+    assert.equal(d.etat, 'alerte'); assert.equal(d.autreId, 'autre'); assert.match(d.phrase, /Doublon possible : n° FA 100 aussi sur une autre facture/);
     assert.equal(ciblees(fiche.appels).length, 2, 'même clé, puis clé vide');
     assert.deepEqual(ciblees(fiche.appels)[1].filtres.slice(0, 2), [['fournisseur_siren', 'eq', SIREN], ['numero_normalise', 'is', null]]);
     // une facture à clé vide d'un AUTRE numéro n'est pas gardée
@@ -120,10 +122,10 @@ describe('Contrôles 0 : le « Doublon » d’un fournisseur de 500 factures ou 
     const vides = Array.from({ length: LIMITE_HISTORIQUE }, (_, i) => fac(`v${i}`, `V-${i}`, { cleVide: true, statut: 'acceptee' }));
     const coupee = await controlesDeLaFiche([...historique(100), ...vides, CIBLE()], CIBLE());
     assert.equal(coupee.memesDoublon, null);
-    assert.equal(doublonDe(coupee.controles).phrase, ILLISIBLES);
+    assert.equal(doublonDe(coupee.controles).phrase, PANNE); assert.equal(doublonDe(coupee.controles).bulle, ILLISIBLES);
     const panne = await controlesDeLaFiche([...historique(600), CIBLE()], CIBLE(), { panne: (o) => { if (o.filtres.some(([c, op]) => c === 'numero_normalise' && op === 'is')) throw new Error('panne'); } });
     assert.equal(panne.memesDoublon, null);
-    assert.equal(doublonDe(panne.controles).etat, 'indisponible'); assert.equal(doublonDe(panne.controles).phrase, ILLISIBLES);
+    assert.equal(doublonDe(panne.controles).etat, 'indisponible'); assert.equal(doublonDe(panne.controles).phrase, PANNE); assert.equal(doublonDe(panne.controles).bulle, ILLISIBLES);
   });
 
   test('CG-3 sans numéro, même TTC et même date qu’une facture du fournisseur → orange « même TTC et même date », UNE lecture ciblée, liste = fiche', async () => {
@@ -159,7 +161,7 @@ describe('Contrôles 0 : le « Doublon » d’un fournisseur de 500 factures ou 
     assert.deepEqual(ok.appels[1].filtres.slice(0, 2), [['fournisseur_siren', 'eq', SIREN], ['numero_normalise', 'eq', 'FA-100']]);
     const panne = await controlesDeLaFiche(toutes, CIBLE(), { panne: (o) => { if (o.filtres.some(([c]) => c === 'numero_normalise')) throw new Error('panne'); } });
     assert.equal(panne.memesDoublon, null);
-    assert.equal(doublonDe(panne.controles).etat, 'indisponible'); assert.equal(doublonDe(panne.controles).phrase, ILLISIBLES);
+    assert.equal(doublonDe(panne.controles).etat, 'indisponible'); assert.equal(doublonDe(panne.controles).phrase, PANNE); assert.equal(doublonDe(panne.controles).bulle, ILLISIBLES);
   });
 
   test('CG-7 moins de 500 factures : AUCUNE lecture de plus, résultats identiques à avant', async () => {
@@ -203,9 +205,10 @@ describe('Contrôles 0 : le « Doublon » d’un fournisseur de 500 factures ou 
     assert.equal(r.d.etat, 'ok');
   });
 
-  test('CG-11 liste incomplète (lecture coupée) : le « Doublon » reste « non contrôlé » (point « illisibles »), jamais vert', () => {
+  test('CG-11 liste incomplète (lecture coupée) : le « Doublon » reste « non contrôlé » (Contrôles 1 : gris « non fait », panne), jamais vert', () => {
     const toutes = [...historique(600), CIBLE()];
-    assert.match(pointDoublon(pastilleListe(toutes, 'cible', false)) ?? '', /illisibles/);
+    const p = pastilleListe(toutes, 'cible', false);
+    assert.equal(p.niveau, 'neutre'); assert.equal(p.nonFait, 'panne'); assert.equal(p.texte, PANNE);
   });
 
   test('CG-8 5 000 factures d’un même fournisseur dans la liste, sans boucle n × n (lectures du numéro comptées)', () => {
@@ -268,23 +271,23 @@ describe('Contrôles 0 : l’assistant (lire_facture_achat, valider_facture_acha
   test('CG-6a F1 a la clé vide, l’original validé porte la clé « FA-1 » → rouge, déclaré à la décision, assistant = fiche', async () => {
     const original = vieille(9000, { numero: 'FA-1', numero_normalise: 'FA-1' });
     const d = await pareil([...historiqueBase(600), original], { f1: { numero_normalise: null } });
-    assert.equal(d.etat, 'anomalie'); assert.equal(d.phrase, 'N° FA-1 déjà accepté');
+    assert.equal(d.etat, 'anomalie'); assert.equal(d.phrase, 'N° FA-1 déjà porté par une facture qui compte');
     const e = base([...historiqueBase(600), original], { f1: { numero_normalise: null } });
     const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
     assert.equal(err.code, 'motif_obligatoire');
-    assert.ok(err.alertes.some((a) => a.code === 'doublon' && a.niveau === 'rouge' && /déjà accepté/.test(a.message)));
+    assert.ok(err.alertes.some((a) => a.code === 'doublon' && a.niveau === 'rouge' && /déjà porté par une facture qui compte/.test(a.message)));
   });
 
   test('CG-6b l’inverse : F1 porte la clé, une facture validée à clé vide affiche « FA 1 » → rouge, assistant = fiche', async () => {
     const autre = vieille(9001, { numero: 'FA 1', numero_normalise: null });
     const d = await pareil([...historiqueBase(600), autre]);
-    assert.equal(d.etat, 'anomalie'); assert.equal(d.phrase, 'N° FA 1 déjà accepté');
+    assert.equal(d.etat, 'anomalie'); assert.equal(d.phrase, 'N° FA 1 déjà porté par une facture qui compte');
   });
 
   test('CG-6c la seconde lecture (clé vide) coupée → « non contrôlé » chez l’assistant comme sur la fiche', async () => {
     const vides = historiqueBase(LIMITE_HISTORIQUE).map((x, i) => ({ ...x, id: id(20000 + i), numero: `V-${i}`, numero_normalise: null }));
     const d = await pareil([...historiqueBase(100), ...vides]);
-    assert.equal(d.etat, 'indisponible'); assert.equal(d.phrase, ILLISIBLES);
+    assert.equal(d.etat, 'indisponible'); assert.equal(d.phrase, PANNE); assert.equal(d.nonFait, 'panne'); // l'assistant voit la marque (Contrôles 1)
   });
 
   test('CG-6d sans numéro, même TTC et même date → orange, UNE lecture ciblée par TTC + date, assistant = fiche', async () => {
@@ -316,7 +319,7 @@ describe('Contrôles 0 : l’assistant (lire_facture_achat, valider_facture_acha
     const histo = historiqueBase(600, { fournisseur_siren: null, extraction: extr });
     const original = vieille(9000, { numero: 'FA-1', numero_normalise: 'FA-1', fournisseur_siren: null, extraction: extr });
     const d = await pareil([...histo, original], { f1: { fournisseur_siren: null, numero_normalise: null, extraction: { ...donneesDeBase().factures[0].extraction, fournisseur: { nom: 'Matériaux Essai', tva_ue: TVA_UE } } } });
-    assert.equal(d.etat, 'anomalie'); assert.equal(d.phrase, 'N° FA-1 déjà accepté');
+    assert.equal(d.etat, 'anomalie'); assert.equal(d.phrase, 'N° FA-1 déjà porté par une facture qui compte');
   });
 
   test('CG-7 assistant : le seuil (499 autres factures : aucune lecture ciblée ; 500 : deux), même résultat', async () => {

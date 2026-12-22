@@ -196,10 +196,11 @@ export function detecterFailles({ lecture, obs, texte, controles = [], espace = 
   // 3. Destinataire
   if (!dest.nom && !dest.siren && !dest.siret && !dest.adresse) f.push(F('grave', 'destinataire_vide', 'Destinataire non lu (ni nom, ni adresse, ni SIREN).'));
   const cd = controles.find((c) => c.id === 'destinataire');
-  if (cd && cd.etat === 'indisponible' && !/identité|SIREN à renseigner/.test(cd.phrase ?? '')) {
+  // Contrôles 1 (22/12/2026) : « Destinataire non lu » est un orange « obligatoire » ; un gris ne vient plus que d'un réglage vide ou d'une panne (marque nonFait).
+  if (cd && cd.etat === 'indisponible' && !cd.nonFait && !/identité|SIREN à renseigner/.test(cd.phrase ?? '')) {
     f.push(F('grave', 'controle_destinataire_muet', `Le contrôle « Destinataire » est resté gris (« ${cd.phrase} ») : aucune alerte n'est levée alors que la lecture n'a pas trouvé le destinataire.`));
   }
-  if (cd && cd.etat === 'indisponible' && /SIREN à renseigner|illisible/.test(cd.phrase ?? '')) f.push(F('info', 'espace_non_renseigne', 'L\'identité de l\'espace n\'est pas donnée au banc (--espace-nom, --espace-siren) : le contrôle « Destinataire » ne peut pas juger.'));
+  if (cd && cd.etat === 'indisponible' && (cd.nonFait === 'reglage' || cd.nonFait === 'panne' || /SIREN à renseigner|illisible/.test(cd.phrase ?? ''))) f.push(F('info', 'espace_non_renseigne', 'L\'identité de l\'espace n\'est pas donnée au banc (--espace-nom, --espace-siren) : le contrôle « Destinataire » ne peut pas juger.'));
   // 4. IBAN
   if (obs && !pasDeTexte) {
     if (!ex.iban && obs.ibans.length) f.push(F('grave', 'iban_non_lu', `Le texte contient un IBAN (${obs.ibans.map(masquerIban).join(', ')}) mais la lecture n'en a retenu aucun.`));

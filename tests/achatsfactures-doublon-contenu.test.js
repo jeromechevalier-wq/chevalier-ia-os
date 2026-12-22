@@ -57,7 +57,7 @@ describe('le contrôle, cas par cas', () => {
   test('D1 la paire du 13/12 : même total HT exact et 100 % de lignes identiques → ROUGE, avec le n° et la date de l’autre facture', () => {
     const c = controleDoublonContenu(B, [A], ctx([A], { a: LIGNES_A }), LIGNES_B);
     expect(c).toMatchObject({ id: 'doublon_contenu', titre: TITRE_DOUBLON_CONTENU, etat: 'anomalie', sansBlocage: true, autreFactureId: 'a' });
-    expect(c.phrase).toBe('Ressemble à la facture FX-20417 du 11/02/2026 : 4 lignes sur 4 identiques, même total, déjà acceptée');
+    expect(c.phrase).toBe('Ressemble à la facture FX-20417 du 11/02/2026 : 4 lignes sur 4 identiques, même total, qui compte déjà'); // Contrôles 1 : « qui compte » au lieu de « acceptée »
   });
   test('D2 vue depuis l’autre côté (la plus ancienne regarde la plus récente) : même résultat', () => {
     const c = controleDoublonContenu(A, [B], ctx([B], { b: LIGNES_B }), LIGNES_A);
@@ -66,7 +66,7 @@ describe('le contrôle, cas par cas', () => {
   test('D3 comparée à une facture encore « à valider » (le contrôle de n° ne la voyait pas) → alerte aussi', () => {
     const aValider = { ...A, statut: 'a_valider' };
     const c = controleDoublonContenu(B, [aValider], ctx([aValider], { a: LIGNES_A }), LIGNES_B);
-    expect(c.etat).toBe('anomalie'); expect(c.phrase).not.toContain('acceptée');
+    expect(c.etat).toBe('anomalie'); expect(c.phrase).not.toContain('qui compte');
     // le contrôle de n° d'avant, lui, reste muet : n° différent, autre facture à valider seulement
     expect(controleDoublon(B, [aValider]).etat).toBe('ok');
   });
@@ -138,9 +138,9 @@ describe('le contrôle, cas par cas', () => {
   });
   test('D13 la même facture déposée deux fois (même n°) : le contrôle d’avant garde sa phrase, le nouveau ne la remplace pas', () => {
     const copie = { ...B, id: 'c', numero: 'FX-20417', numero_normalise: 'FX-20417' };
-    expect(controleDoublon(copie, [A]).phrase).toBe('N° FX-20417 déjà accepté');
+    expect(controleDoublon(copie, [A]).phrase).toBe('N° FX-20417 déjà porté par une facture qui compte');
     const tous = controlerFacture(copie, [A], LIGNES_B, IDENT, { contenu: ctx([A], { a: LIGNES_A }) });
-    expect(tous.find((c) => c.id === 'doublon').phrase).toBe('N° FX-20417 déjà accepté');
+    expect(tous.find((c) => c.id === 'doublon').phrase).toBe('N° FX-20417 déjà porté par une facture qui compte');
     expect(tous.find((c) => c.id === 'doublon_contenu').etat).toBe('anomalie');
   });
   test('D14 un avoir n’est jamais comparé à une facture (ni l’un ni l’autre sens)', () => {
@@ -174,10 +174,10 @@ describe('rouge ou orange : statut et écart de dates de l’autre facture', () 
     const juste = { ...A, date_facture: '2026-01-02' }; // 87 jours
     expect(controleDoublonContenu(B, [juste], ctx([juste], { a: LIGNES_A }), LIGNES_B).etat).toBe('anomalie');
   });
-  test('H2 l’autre facture est REFUSÉE : jamais de rouge, orange avec « déjà refusée »', () => {
+  test('H2 l’autre facture est REJETÉE : jamais de rouge, orange avec « rejetée » (Contrôles 1)', () => {
     const refusee = { ...A, statut: 'refusee' };
     const c = controleDoublonContenu(B, [refusee], ctx([refusee], { a: LIGNES_A }), LIGNES_B);
-    expect(c.etat).toBe('alerte'); expect(c.phrase).toContain('déjà refusée');
+    expect(c.etat).toBe('alerte'); expect(c.phrase).toContain(', rejetée');
   });
   test('H3 une date manquante : orange (le rouge demande de savoir que c’est proche)', () => {
     const sansDate = { ...A, date_facture: null };
@@ -201,11 +201,11 @@ describe('rouge ou orange : statut et écart de dates de l’autre facture', () 
 
 describe('cohérence : liste, fiche, synthèse, décision', () => {
   const controles = (f, voisines, parId, lignes) => controlerFacture(f, voisines, lignes, IDENT, { contenu: ctx(voisines, parId) });
-  test('E1 sans `contenu` le calcul est celui d’avant (6 contrôles) ; avec, le 7e arrive juste après « Doublon »', () => {
-    expect(controlerFacture(B, [A], LIGNES_B, IDENT)).toHaveLength(6);
+  test('E1 sans `contenu` le calcul est celui d’avant (7 contrôles depuis « Numéro et date », Contrôles 1) ; avec, le 8e arrive juste après « Doublon »', () => {
+    expect(controlerFacture(B, [A], LIGNES_B, IDENT)).toHaveLength(7);
     const sept = controles(B, [A], { a: LIGNES_A }, LIGNES_B);
-    expect(sept).toHaveLength(7);
-    expect(sept.map((c) => c.id).slice(3, 5)).toEqual(['doublon', 'doublon_contenu']);
+    expect(sept).toHaveLength(8);
+    expect(sept.map((c) => c.id).slice(4, 6)).toEqual(['doublon', 'doublon_contenu']);
   });
   test('E2 le signe compte comme un point à vérifier dans la synthèse (rouge : « dont 1 anomalie »)', () => {
     const sept = controles(B, [A], { a: LIGNES_A }, LIGNES_B);
@@ -221,9 +221,9 @@ describe('cohérence : liste, fiche, synthèse, décision', () => {
   test('E4 la pastille de la liste : rouge pour une anomalie, orange pour une alerte, le lien vers l’autre facture est dans les points', () => {
     const p = niveauPastille(controles(B, [A], { a: LIGNES_A }, LIGNES_B), B);
     expect(p).toMatchObject({ niveau: 'danger', rouge: true });
-    expect(p.texte).toContain('Anomalie'); expect(p.texte).toContain('FX-20417');
-    const mien = p.points.find((x) => x.message.startsWith(TITRE_DOUBLON_CONTENU)); // les autres points viennent de l'analyse vide de la fausse facture
-    expect(mien).toMatchObject({ rouge: true, autre: 'a' });
+    expect(p.texte).toContain('Anomalie');
+    const mien = p.points.find((x) => x.message.startsWith(TITRE_DOUBLON_CONTENU)); // les autres points viennent de l'analyse vide de la fausse facture (Contrôles 1 : obligatoires manquants, cités en premier)
+    expect(mien).toMatchObject({ rouge: true, autre: 'a' }); expect(mien.message).toContain('FX-20417');
     const autreHt = { ...A, montant_ht: 2149.5 };
     const o = niveauPastille(controles(B, [autreHt], { a: LIGNES_A }, LIGNES_B), B);
     expect(o).toMatchObject({ niveau: 'danger', rouge: false }); expect(o.texte).toContain('À vérifier');
@@ -266,10 +266,10 @@ describe('la liste : même calcul que la fiche, lignes lues seulement pour les f
   });
   const sept = (gris) => [...Array.from({ length: 6 }, (_, i) => ({ id: `x${i}`, titre: 'T', etat: 'ok', phrase: 'ok' })), gris];
   const SAIN = { statut: 'a_valider', extraction: {}, extraction_erreur: null };
-  test('F4 contrôle gris (lignes non lues) sans autre alerte : la liste le dit (« – » et son ⓘ), jamais « Aucune alerte »', () => {
+  test('F4 contrôle gris (lignes non lues) sans autre alerte : la facture est verte (Contrôles 1, ligne 9 : ce contrôle ne fait qu’avertir) et la liste dit la remarque dans le détail', () => {
     const gris = controleDoublonContenu(B, [A], { voisines: [A], lignesVoisines: null }, LIGNES_B);
     const p = niveauPastille(sept(gris), SAIN);
-    expect(p.niveau).not.toBe('ok'); expect(p.remarque).toContain('lignes non lues');
+    expect(p.niveau).toBe('ok'); expect(p.remarque).toContain('lignes non lues');
     expect(niveauPastille(sept({ ...gris, etat: 'ok' }), SAIN).remarque).toBeUndefined();
   });
   test('F5 la lecture des lignes de la liste : Map si tout va bien, null si elle échoue, undefined si l’accès ne sait pas lire ou la liste est incomplète ; rien à lire : aucune requête', async () => {
