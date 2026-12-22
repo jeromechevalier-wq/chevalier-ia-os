@@ -489,7 +489,8 @@ async function ibansSiBesoin(texte, espace) {
   const sirens = sirensAVerifierParIban(texte);
   if (!sirens.length) return { ibans: null, etat: null };
   let minuterie;
-  const trop = new Promise((fin) => { minuterie = setTimeout(() => fin(null), DELAI_IBANS_MS); minuterie.unref?.(); });
+  // Minuterie normale (jamais « unref ») : elle garde le processus en vie jusqu'à la réponse ou au délai, et elle est toujours arrêtée dans « finally ».
+  const trop = new Promise((fin) => { minuterie = setTimeout(() => fin(null), DELAI_IBANS_MS); });
   try {
     const r = await Promise.race([Promise.resolve().then(() => espace.ibansFournisseurs(sirens)), trop]);
     return r && typeof r === 'object' ? { ibans: r, etat: 'ok' } : { ibans: null, etat: 'indisponible' };
