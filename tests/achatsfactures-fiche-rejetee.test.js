@@ -109,9 +109,10 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
     assert.deepEqual(titreBandeauRejet(np, () => '01/12/2026'), { fort: 'Rejetée', suite: ', par Essai le 01/12/2026.' });
   });
 
-  test('C11 la fenêtre « Annuler le rejet » dit qu’une facture dont l’agence était choisie peut revenir « Traitée »', () => {
-    assert.match(TEXTES_FICHE_REJETEE.consigneAnnulation, /« À traiter », « En cours » ou « Traitée »/);
-    assert.match(TEXTES_FICHE_REJETEE.consigneAnnulation, /agence était choisie peut revenir « Traitée »/);
+  // A4 « fiche sans Rouvrir » (22/12/2026, dessin page 09 validé) : plus de mot d'état (« À traiter », « En cours », « Traitée ») dans la fenêtre d'annulation.
+  test('C11 FS-11 la fenêtre « Annuler le rejet » dit que la facture revient avec son agence et son chantier d’avant, sans mot d’état', () => {
+    assert.equal(TEXTES_FICHE_REJETEE.consigneAnnulation, 'La facture revient dans la liste, avec son agence et son chantier d’avant. Le rejet reste dans l’historique.');
+    assert.doesNotMatch(TEXTES_FICHE_REJETEE.consigneAnnulation, /À traiter|En cours|Traitée/);
   });
 
   test('C9 ancien refus en texte libre (motif_type nul) : « Rejetée, par … le … », son texte en explication, aucun motif deviné', () => {
@@ -147,26 +148,25 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
   test('C11 la fenêtre « Annuler le rejet » : textes, phrase de 3 à 500 caractères, message de fin et messages d’erreur', () => {
     const T = TEXTES_FICHE_REJETEE;
     assert.equal(T.titreAnnulation, 'Annuler le rejet');
-    assert.equal(T.consigneAnnulation, 'La facture revient dans la liste : « À traiter », « En cours » ou « Traitée » selon ses cases (une facture dont l’agence était choisie peut revenir « Traitée »). Le rejet reste dans le journal.');
+    assert.equal(T.consigneAnnulation, 'La facture revient dans la liste, avec son agence et son chantier d’avant. Le rejet reste dans l’historique.');
     assert.equal(T.pourquoi, 'Pourquoi ?');
     assert.equal(T.pourquoiAide, '(de 3 à 500 caractères)');
     assert.equal(T.garder, 'Garder le rejet');
     assert.equal(T.annuler, 'Annuler le rejet');
     for (const [p, ok] of [['', false], ['ab', false], ['  ab  ', false], ['abc', true], ['x'.repeat(500), true], ['x'.repeat(501), false], [null, false]]) assert.equal(phraseAnnulationValide(p), ok, String(p).slice(0, 8));
-    // Le message de fin : le mot d'état relu ; une raison de la porte : la phrase « n'est plus disponible ».
-    assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison: null }, 'En cours'), 'Rejet annulé : la facture est « En cours »');
-    assert.equal(texteFinAnnulation({ ok: true, retour: 'acceptee', raison: null }, 'Traitée'), 'Rejet annulé : la facture est « Traitée »');
-    assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison: null }, null), 'Rejet annulé : la facture est « À traiter »');
-    assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison: null }, 'Rejetée'), 'Rejet annulé : la facture est « À traiter »', 'jamais « Rejetée » après une annulation réussie');
-    assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison: 'agence_inactive' }, 'À traiter'), 'Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».');
+    // A4 (FS-11) : le message de fin est « Rejet annulé. », quel que soit le mot d'état relu ; une raison de la porte : la phrase « n'est plus disponible ».
+    for (const [retour, mot] of [['a_traiter', 'En cours'], ['acceptee', 'Traitée'], ['a_traiter', null], ['a_traiter', 'Rejetée']]) {
+      assert.equal(texteFinAnnulation({ ok: true, retour, raison: null }, mot), 'Rejet annulé.', String(mot));
+    }
+    assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison: 'agence_inactive' }, 'À traiter'), 'Rejet annulé. L’agence ou le chantier d’avant n’est plus disponible : choisis-les à nouveau.');
     assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison: 'reouverture' }, 'À traiter'), TEXTES_REJET.annulationReouverture);
     // Relecture Opus du 17/12 (constat 3) : « l'agence ou le chantier d'avant n'est plus disponible » seulement pour une raison d'agence ou de chantier (agence_*, chantier_*) ;
-    // toute autre raison de la porte 113 : la facture est « À traiter », sans reprise de la décision d'avant.
-    const indisponible = 'Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».';
+    // toute autre raison de la porte 113 : sans reprise de la décision d'avant (A4 : sans mot d'état).
+    const indisponible = 'Rejet annulé. L’agence ou le chantier d’avant n’est plus disponible : choisis-les à nouveau.';
     for (const raison of ['agence_inactive', 'agence_introuvable', 'agence_obligatoire', 'chantier_archive', 'chantier_termine', 'chantier_suspendu', 'chantier_introuvable', 'chantier_ferme']) {
       assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison }, 'À traiter'), indisponible, raison);
     }
-    const sansReprise = 'Rejet annulé : la facture est « À traiter » (elle n’a pas pu reprendre sa décision d’avant).';
+    const sansReprise = 'Rejet annulé. L’agence ou le chantier d’avant n’a pas pu être repris : choisis-les à nouveau.';
     assert.equal(TEXTE_ANNULATION_SANS_REPRISE, sansReprise);
     for (const raison of ['iban_faux_ailleurs_non_confirme', 'doublon_deja_acceptee', 'refus_base', 'remise_impossible', 'autre_raison_inconnue']) {
       assert.equal(texteFinAnnulation({ ok: true, retour: 'a_traiter', raison }, 'En cours'), sansReprise, raison);
@@ -223,7 +223,7 @@ describe('Fiche d’une facture : étiquette d’état, fiche rejetée, « Annul
     assert.doesNotMatch(lire('js/modules/achatsfactures/fiche-rejetee-logique.js').replace(/^\s*\/\/.*$/gm, '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/'(acceptee|refusee|a_valider)'/g, ''), interdits);
     // Aucun prénom : seuls ces mots commencent par une majuscule dans les textes neufs. Le mot « CRM » n'y est pas.
     const textes = Object.values(TEXTES_FICHE_REJETEE).join(' ');
-    assert.deepEqual([...new Set(textes.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu))].sort(), ['Agence', 'Annuler', 'Aucune', 'Chantier', 'En', 'Explication', 'Facture', 'Garder', 'La', 'Le', 'Original', 'Pourquoi', 'Rejetée', 'Réessaie', 'Traitée'].sort());
+    assert.deepEqual([...new Set(textes.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu))].sort(), ['Agence', 'Annuler', 'Aucune', 'Chantier', 'Explication', 'Facture', 'Garder', 'La', 'Le', 'Original', 'Pourquoi', 'Rejet', 'Rejetée', 'Réessaie'].sort()); // A4 : « Rejet annulé. », plus de « En cours » ni « Traitée »
     assert.doesNotMatch(textes, /CRM/);
   });
 });

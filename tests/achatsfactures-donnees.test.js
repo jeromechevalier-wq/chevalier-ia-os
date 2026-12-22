@@ -272,6 +272,7 @@ function tablesPlan() {
   return {
     factures: [fa, fb, fc, fd, ...voisines],
     factures_etat_ia: [{ facture_id: 'fa', statut: 'a_valider', cases_attendues: 2, cases_decidees: 1, marquee_traitee: false }, { facture_id: 'fd', statut: 'refusee', cases_attendues: 2, cases_decidees: 0, marquee_traitee: false }],
+    v_factures_comptage: [{ facture_id: 'fb', comptee: true, comptee_le: '2026-12-01T09:00:00Z' }], // A4 : données inventées
     factures_rejets: [{ facture_id: 'fd', motif_type: 'doublon', motif_refus: 'Doublon', original_id: 'fa', original_numero: 'F-1', rejetee_le: '2026-12-15T10:00:00Z', rejetee_par: 'essai@exemple.fr' }],
     v_factures_corrections_etat: [{ facture_id: 'fb', siren_saisi_a_la_main: null }],
     chantiers: [{ id: 'c1', nom: 'Chantier essai' }],
@@ -364,7 +365,8 @@ async function lecturesDeLaPage(client, factureId) {
     etatCorrection ? dn.lireCorrectionsFacture({ id: f.id, etatCorrection }) : Promise.resolve(null),
     dn.lireNaturesLignes(f.id),
     dn.lireIbansReconnusAvecEtat(siren ? { siren } : tvaPlan(f.extraction) ? { tvaUe: tvaPlan(f.extraction) } : null),
-    dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null), dn.lireReperes(f.id)]); // spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
+    dn.lireEtatIa(f.id), f.statut === 'refusee' ? dn.lireRejet(f.id) : Promise.resolve(null), dn.lireReperes(f.id),
+    f.statut !== 'refusee' ? dn.lireComptage(f.id) : Promise.resolve(null)]); // A4 (22/12/2026) : « compte depuis le … » (vue 145), sauf une facture rejetée ; spec 10, PR 10d : l'état calculé, et le rejet d'une facture rejetée ; PR 12c-2 : les repères
   let voisinesLues = me.status === 'fulfilled' ? me.value : null;
   if (Array.isArray(voisinesLues) && voisinesLues.some((a) => a.statut === 'acceptee')) {
     const testsTous = await dn.lireTestFacture(null).catch(() => null);
@@ -434,7 +436,7 @@ describe('PERF1 · P5 T-PLAN (V3) : le plan de lectures de la page d’une factu
     }
     for (const n of ['facture', 'etat', 'chantier', 'voisines', 'voisines_nom', 'tests_voisines', 'contenu_0', 'tests_contenu', 'ibans', 'origines_0', 'tests_ibans', 'reprise', 'natures', 'rapprochements',
       'articles_reference', 'liens_articles', 'historique_total', 'affectation_endroits', 'discussions_articles', 'suivis_articles', 'negociations', 'lettres', 'corr_lignes', 'corr_vigueur',
-      'corr_doublons', 'corr_suivis_lignes', 'noms_courts_0', 'noms_courts_1', 'etat_ia', 'rejet']) expect(noms.has(n)).toBe(true);
+      'corr_doublons', 'corr_suivis_lignes', 'noms_courts_0', 'noms_courts_1', 'etat_ia', 'rejet', 'comptage']) expect(noms.has(n)).toBe(true);
   });
   test('V3 deux descripteurs identiques (v_factures_test jusqu’à 3 fois) : UNE requête par jouerPlan, rendue autant de fois que le plan la compte', async () => {
     const { client, appels } = clientPlan(tablesPlan());

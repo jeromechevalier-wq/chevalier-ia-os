@@ -4,7 +4,7 @@
 // l'interrupteur est allumé, le journal du serveur. Faux pg, données inventées (exemple.test, factures de 100 €) ; aucun réseau.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { LECTURES_NAVIGATEUR, LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
+import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N, RPC_INTERDITES_N8N, RPC_PERMISES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, REFUS_AFFECTATION, ligneDeJournalAchatsBase, NOMBRES_JOURNAL, traduireErreurAchats } from '../functions/src/base/achats-base.js';
 import {
@@ -157,8 +157,11 @@ describe('C15 passeLesControles et pourquoiPasEncore (pastilles.js)', () => {
     assert.equal(pourquoiPasEncore(null, six()), null);
     assert.deepEqual(pourquoiPasEncore(AV, [...six().slice(1), c('alerte')]), { code: 'points', phrase: PHRASES_PAS_ENCORE.points(1), points: 1 });
     assert.deepEqual(pourquoiPasEncore(AV, [...six().slice(2), c('alerte'), c('anomalie')]), { code: 'points', phrase: PHRASES_PAS_ENCORE.points(2), points: 2 });
-    assert.match(PHRASES_PAS_ENCORE.points(1), /1 point à vérifier dans « Nos contrôles »/);
-    assert.match(PHRASES_PAS_ENCORE.points(2), /2 points à vérifier dans « Nos contrôles »/);
+    // A4 (22/12/2026, FS-3) : la carte « Nos contrôles » vit dans l'étape « Contrôles » : les phrases nomment l'étape.
+    assert.match(PHRASES_PAS_ENCORE.points(1), /1 point à vérifier dans l’étape « Contrôles »/);
+    assert.match(PHRASES_PAS_ENCORE.points(2), /2 points à vérifier dans l’étape « Contrôles »/);
+    assert.match(PHRASES_PAS_ENCORE.non_facture, /dans l’étape « Contrôles »/);
+    for (const p of Object.values(PHRASES_PAS_ENCORE)) assert.doesNotMatch(typeof p === 'function' ? p(2) : p, /dans « Nos contrôles »/);
     assert.equal(pourquoiPasEncore(AV, [...six().slice(1), c('indisponible', { nonFait: 'panne' })]).code, 'controle_non_fait');
     assert.equal(pourquoiPasEncore(AV, null).code, 'controle_non_fait');
     assert.equal(pourquoiPasEncore({ statut: 'a_valider', extraction: null, extraction_erreur: null }, six('indisponible')).code, 'pas_lue');
@@ -317,14 +320,15 @@ describe('C16 la VRAIE lecture de la fiche (contexteComptage de assistant-achats
 });
 
 describe('C17 choisir_agence_facture (la porte)', () => {
-  test('C17 les listes : une personne, faisable à blanc, fermée à n8n ; la vue du comptage jamais à n8n, pas encore à l’écran ; porte seulement côté écran', () => {
+  test('C17 FS-9 les listes : une personne, faisable à blanc, fermée à n8n ; la vue du comptage : l’écran la lit ; n8n jamais ; porte seulement côté écran', () => {
     for (const a of ['choisir_agence_facture', 'compter_essai']) {
       assert.ok(ACTIONS_ACHATSBASE.includes(a) && ACTIONS_ACHATSBASE_A_BLANC.includes(a), a);
       assert.ok(RPC_INTERDITES_N8N.includes(a) && !RPC_PERMISES_N8N.includes(a), a);
     }
     for (const f of ['factures_compter', 'assignations_ouvertes', 'sans_validation_actif']) assert.ok(RPC_INTERDITES_N8N.includes(f) && !RPC_PERMISES_N8N.includes(f), f);
     assert.ok(LECTURES_INTERDITES_N8N.includes('v_factures_comptage'));
-    assert.ok(!LECTURES_NAVIGATEUR.includes('v_factures_comptage'), 'aucun écran ne la lit encore (PR suivante)');
+    assert.ok(LECTURES_NAVIGATEUR.includes('v_factures_comptage'), 'A4 : la fiche lit « compte depuis le … »');
+    assert.ok(!LECTURES_ASSISTANT.includes('v_factures_comptage'), 'pas encore à l’assistant');
     assert.equal(ACTIONS_PAR_LA_PORTE.choisir_agence, 'choisir_agence_facture');
     assert.equal(ACTIONS_PAR_LA_PORTE.compter_essai, 'compter_essai');
     assert.ok(ACTIONS_PORTE_SEULEMENT.includes('choisir_agence') && ACTIONS_PORTE_SEULEMENT.includes('compter_essai'));

@@ -51,11 +51,16 @@ export function creerCorrections(page) {
   const fermer = () => { edition = null; page.redessiner(); };
   const touches = (e, enregistrer) => gererTouches(e, { enregistrer, annuler: fermer });
 
-  /** Facture acceptée : la personne confirme AVANT l'écriture. */
+  /**
+   * Facture qui compte : la personne confirme AVANT l'écriture. A4 « fiche sans Rouvrir » (22/12/2026, dessin page 05) : l'avertissement est AUSSI écrit dans la case ouverte
+   * (`avertissementCompte`). Décision prise seul : la fenêtre de confirmation d'avant est gardée (aucun geste retiré ; le dessin ne la montre pas : écart signalé dans la PR).
+   */
   async function confirme() {
     if (facture().statut !== 'acceptee') return true;
-    return confirmer('Corriger une facture acceptée', `${PHRASE_ACCEPTEE} Tu confirmes ?`, { libelleOk: 'Oui, corriger' });
+    return confirmer('Corriger une facture qui compte', `${PHRASE_ACCEPTEE} Tu confirmes ?`, { libelleOk: 'Oui, corriger' });
   }
+  /** A4 : « Cette facture compte déjà : les hausses et le suivi du chantier seront recalculés. » dans une case ouverte d'une facture qui compte (sinon rien). */
+  const avertissementCompte = () => (facture().statut === 'acceptee' ? h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'avertissement-compte' } }, icone('triangle-alert', { taille: 16 }), ' ', PHRASE_ACCEPTEE) : null);
 
   /** Après une écriture réussie : on garde ses avertissements, puis la fiche est relue. */
   async function apres(reponse, { siren = false } = {}) {
@@ -223,7 +228,7 @@ export function creerCorrections(page) {
     if (!raison && edition?.genre === 'entete' && edition.champ === champ) {
       const sug = suggestion(champ, { corrigee: Boolean(c), lue: c ? c.valeur_lue : champ === 'fournisseur' ? facture().fournisseur : valeurEntete(champ) }, null);
       const caseSaisie = boite(entreeDe(champ, libelle, () => sug?.maj()), sug?.element ?? null,
-        edition.erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'correction' } }, edition.erreur) : null, boutonsSaisie(enregistrerEntete));
+        edition.erreur ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'correction' } }, edition.erreur) : null, boutonsSaisie(enregistrerEntete), avertissementCompte());
       caseSaisie.classList.add('en-saisie');
       caseSaisie.addEventListener('keydown', (e) => touches(e, enregistrerEntete));
       return caseSaisie;
@@ -385,7 +390,7 @@ export function creerCorrections(page) {
     const contenu = h('div', { class: 'corr-ligne', dataset: { role: 'saisie-ligne' } },
       l.ajoutee_a_la_main ? h('p', { class: 'aide', dataset: { role: 'saisie-ajoutee' } }, BULLE_AJOUTEE) : null,
       h('div', { class: 'corr-grille' }, cases), rangeeEtiquette(l, moi),
-      aRouvrir.length ? blocRouvrir(phraseA(...aRouvrir)) : null, boutonsSaisie(enregistrerLigne));
+      aRouvrir.length ? blocRouvrir(phraseA(...aRouvrir)) : null, boutonsSaisie(enregistrerLigne), avertissementCompte());
     contenu.addEventListener('keydown', (e) => touches(e, enregistrerLigne));
     return h('tr', { class: 'rang-saisie', dataset: { ligne: String(l.position) } }, h('td', { colspan: String(nbColonnes) }, contenu));
   }

@@ -39,7 +39,9 @@ export const TEXTES_FICHE_REJETEE = Object.freeze({
   chantierIllisible: 'Le chantier gardé n’a pas pu être lu : recharge la page.',
   // C11 : la fenêtre « Annuler le rejet »
   titreAnnulation: 'Annuler le rejet',
-  consigneAnnulation: 'La facture revient dans la liste : « À traiter », « En cours » ou « Traitée » selon ses cases (une facture dont l’agence était choisie peut revenir « Traitée »). Le rejet reste dans le journal.',
+  // A4 « fiche sans Rouvrir » (22/12/2026, dessin page 09 validé) : plus d'état « À traiter / En cours / Traitée » dans les mots.
+  consigneAnnulation: 'La facture revient dans la liste, avec son agence et son chantier d’avant. Le rejet reste dans l’historique.',
+  finAnnulation: 'Rejet annulé.',
   pourquoi: 'Pourquoi ?',
   pourquoiAide: `(de ${PHRASE_MIN} à ${PHRASE_MAX} caractères)`,
   garder: 'Garder le rejet',
@@ -104,7 +106,7 @@ export function messageErreurAnnulation(e, messageParDefaut = '') {
 }
 
 /** Relecture Opus du 17/12 (constat 3) : la phrase « l'agence ou le chantier d'avant n'est plus disponible » ne vaut que pour une raison d'agence ou de chantier (agence_*, chantier_*). */
-export const TEXTE_ANNULATION_SANS_REPRISE = 'Rejet annulé : la facture est « À traiter » (elle n’a pas pu reprendre sa décision d’avant).';
+export const TEXTE_ANNULATION_SANS_REPRISE = 'Rejet annulé. L’agence ou le chantier d’avant n’a pas pu être repris : choisis-les à nouveau.';
 const raisonAgenceOuChantier = (raison) => /^(agence|chantier)_/.test(String(raison));
 
 /**
@@ -117,7 +119,7 @@ export function texteFinAnnulation(reponse, mot) {
   const raison = reponse && typeof reponse === 'object' ? reponse.raison ?? null : null;
   if (raison === 'reouverture') return TEXTES_REJET.annulationReouverture;
   if (raison) return raisonAgenceOuChantier(raison) ? TEXTES_REJET.annulationIndisponible : TEXTE_ANNULATION_SANS_REPRISE;
-  return `Rejet annulé : la facture est « ${mot && mot !== '–' && mot !== 'Rejetée' ? mot : 'À traiter'} »`;
+  return TEXTES_FICHE_REJETEE.finAnnulation; // A4 : « Rejet annulé. » (le mot d'état n'est plus dit ; `mot` gardé pour les appelants)
 }
 
 /** Ce que l'annulation réussie change dans la facture (A30 : la page le montre tout de suite, puis relit) : le statut d'avant le rejet, d'après `retour` de la porte. */

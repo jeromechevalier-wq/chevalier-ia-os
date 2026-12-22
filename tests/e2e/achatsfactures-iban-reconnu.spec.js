@@ -271,6 +271,8 @@ test('A23.1 avant le clic : l’avertissement orange, les deux IBAN masqués (ja
 test('A23.2 le clic envoie la facture seule ; la ligne passe au vert SANS remonter la page ; le bouton est remplacé par « Ne plus reconnaître cet IBAN » (dessin bloc 3)', async ({ page }) => {
   await ouvrirA1(page);
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
+  // A4 (FS-2) : avec un point à vérifier, la carte s'ouvre d'office sous la barre, en haut de la page : on fait défiler pour que la ligne IBAN monte près du haut.
+  await page.evaluate(() => window.scrollBy(0, Math.max(0, document.querySelector('li.controle[data-controle="iban"]').getBoundingClientRect().top - 80)));
   const avant = await position(page);
   expect(avant.defile).toBeGreaterThan(0);
   await ligneIban(page).locator('[data-action="reconnaitre-iban"]').click();
