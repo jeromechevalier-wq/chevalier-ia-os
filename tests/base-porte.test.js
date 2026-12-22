@@ -375,7 +375,9 @@ describe('3 ce que chaque voie peut faire', () => {
     // 113 (spec 10, PR 10a) : les rejets sont ouverts AVANT l'écran (PR 10b), qui vide cette liste d'attente.
     // 121 (A1a, 18/12/2026) : les deux vues de la facture saisie à la main sont ouvertes AVANT l'écran (A2), qui vide cette liste d'attente.
     const ATTENDENT_L_ECRAN = ['notes_articles_reference', 'factures_etat_ia', 'factures_cases_ia', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes',
-      'factures_agence_trouvee' /* AD3 (152) : ouverte avant l'écran, que la PR AD4 branchera */];
+      'factures_agence_trouvee' /* AD3 (152) : ouverte avant l'écran, que la PR AD4 branchera */,
+      // 137 (machine à calculer les hausses, PR 2a) : ouvertes avant l'écran (PR 3), qui vide cette liste d'attente.
+      'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes'];
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {

@@ -60,6 +60,12 @@ export const MESSAGE_ACTION_INCONNUE = 'Action inconnue.';
 export const MESSAGE_REFUS_BASE = 'La base a refusé la demande.';
 /** 052 : la base de cette maison n'a pas encore la mise à jour « À négocier ». */
 export const MESSAGE_A_NEGOCIER_PAS_INSTALLE = 'Ce geste n’est pas encore installé dans la base de cette maison (la mise à jour « À négocier » n’est pas encore faite).';
+/** 156 (machine à calculer les hausses, PR 2a) : proposer, ouvrir et régler une négociation avec sa date et son prix de référence. */
+export const MESSAGE_NEGOCIATION_PAS_INSTALLEE = 'Ouvrir une négociation avec sa date et son prix de référence n’est pas encore installé dans la base de cette maison.';
+/** Une facture rejetée ne se conteste ni ne se négocie (refus levé par la base) : la même phrase pour toutes les portes qui le rencontrent. */
+export const MESSAGE_FACTURE_REJETEE_NEGOCIATION = 'Cette facture est rejetée : annule le rejet avant de négocier ou de contester un prix.';
+/** D'où vient le prix de référence qu'une personne donne : tapé, ou convenu avec le fournisseur (liste fermée de la base, 137). */
+export const ORIGINES_PRIX_NEGOCIATION = Object.freeze(['tape', 'prix_convenu']);
 /** 053 : la base de cette maison n'a pas encore la note de suivi (la note seule, sans résultat). */
 export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore installée dans la base de cette maison.';
 /** 078 : la base de cette maison n'a pas encore les contacts des fournisseurs. */
@@ -347,11 +353,18 @@ export const estVoieAssistant = (voie) => VOIES_ASSISTANT.includes(voie);
  * 'alertes' (absentes, ou 20 objets { code, niveau orange | rouge, message } au plus), 'uuids' (A43 b : 1 à 200 uuid sans doublon), 'champs' (A18), 'champs_libres' (modifier_chantier),
  * 'booleen?' (absent, null, true ou false ; jamais un texte)
  * `obligatoires` (A66) : { clé: code } : une clé 'uuid?' pour la forme mais exigée par l'action, refusée avant la base avec ce code si elle est absente ou null.
+ * `reessai: true` (156) : un interblocage de la base (40P01) est rejoué UNE fois, dans une transaction neuve.
  * `personne: true` : refusée à n8n avant la base. `rend` : le nom de l'identifiant créé (une valeur), ou { nom rendu: [colonne, 'uuid' | 'booleen'] } (une ligne).
  * `doublon` : le code d'un doublon (index unique, 23505) ; `cleEtrangere` : celui d'une clé étrangère absente (23503) ; `refusSansCode` : celui d'un refus de la base
  * sans `detail` (P0001). La personne (p_qui) est AJOUTÉE ici par le service, jamais lue dans la demande ; p_qui_id reste vide (null par défaut dans la base :
  * decider_facture le calcule avec personne_id).
  */
+/** 156 : les quatre arguments communs des trois gestes de la négociation (l'origine ne part qu'avec un prix donné). */
+const argsReference = (d) => ({ p_facture_id: d.facture_id ?? null, p_date_reference: d.date_reference ?? null, p_prix_tape: d.prix_reference ?? null,
+  p_origine_tape: d.prix_reference === undefined || d.prix_reference === null ? null : (d.origine_prix ?? 'tape') });
+/** 156 : un refus AVANT la base, avec la phrase de REFUS_NEGOCIATION (la base refait le contrôle). */
+const refusNegociation = (code) => ({ statut: REFUS_NEGOCIATION[code][0], code, message: REFUS_NEGOCIATION[code][1] });
+const referenceObligatoire = (d) => ((d.facture_id ?? null) === null && (d.date_reference ?? null) === null ? refusNegociation('date_obligatoire') : null);
 const DEFINITIONS = Object.freeze({
   // A49 (028) : « + Fournisseur » avant toute facture. 12/12/2026 : plus d'IBAN ni de case « vérifié au téléphone » (la fonction SQL reçoit p_iban null et p_verifie_au_telephone faux).
   creer_fournisseur: Object.freeze({
@@ -624,6 +637,37 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ ligne_id: 'uuid', prix_facture: 'prix' }),
     args: (d) => ({ p_ligne_id: d.ligne_id, p_prix_vu: d.prix_facture }),
   }),
+  // 156 (machine à calculer les hausses, PR 2a) : PROPOSER la facture, la date, le prix de référence et le coût des hausses avant d'ouvrir une négociation. Lecture seule
+  // (transaction « read only »). Une personne seulement (écran ou assistant), jamais n8n. Réponse en LISTE BLANCHE (reponseNegociation).
+  suggerer_negociation: Object.freeze({
+    fonction: 'suggerer_negociation', personne: true, lectureSeule: true, sansQui: true, rendNegociation: true, pasInstalle: MESSAGE_NEGOCIATION_PAS_INSTALLEE,
+    cles: Object.freeze({ article_fournisseur_id: 'uuid', facture_id: 'uuid?', date_reference: 'date?', prix_reference: 'prix?', origine_prix: 'origine_prix?' }),
+    args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id, ...argsReference(d) }),
+  }),
+  // 156 : OUVRIR une négociation et régler sa date et son prix de référence, en UNE transaction (un refus n'ouvre rien). Deux formes, jamais les deux : un article (avec la date et
+  // le prix du dernier achat VUS, comme decider_hausse) ou une ligne de facture (avec son prix VU, comme mettre_a_negocier_ligne). Déjà ouverte et réglée : rien n'est écrit,
+  // `deja_ouverte: true` avec les chiffres en vigueur. `reessai` : un interblocage (40P01) est rejoué UNE fois, dans une transaction neuve.
+  ouvrir_negociation: Object.freeze({
+    fonction: 'ouvrir_negociation', personne: true, rendNegociation: true, reessai: true, pasInstalle: MESSAGE_NEGOCIATION_PAS_INSTALLEE,
+    cles: Object.freeze({ article_fournisseur_id: 'uuid?', date_prix_dernier: 'date?', prix_dernier: 'prix?', ligne_id: 'uuid?', prix_facture: 'prix?',
+      facture_id: 'uuid?', date_reference: 'date?', prix_reference: 'prix?', origine_prix: 'origine_prix?' }),
+    controle: (d) => {
+      const donnes = (cles) => cles.filter((k) => d[k] !== undefined && d[k] !== null).length;
+      const article = donnes(['article_fournisseur_id', 'date_prix_dernier', 'prix_dernier']);
+      const ligne = donnes(['ligne_id', 'prix_facture']);
+      if (!((article === 3 && ligne === 0) || (article === 0 && ligne === 2))) return refusNegociation('demande_incoherente');
+      return article === 3 ? referenceObligatoire(d) : null;   // par la ligne : la facture de la ligne sert de repère
+    },
+    args: (d) => ({ p_article_fournisseur_id: d.article_fournisseur_id ?? null, p_date_prix_vu: d.date_prix_dernier ?? null, p_prix_vu: d.prix_dernier ?? null,
+      p_ligne_id: d.ligne_id ?? null, p_prix_facture_vu: d.prix_facture ?? null, ...argsReference(d) }),
+  }),
+  // 137 : changer la date, la facture ou le prix de référence d'une négociation déjà ouverte (le réglage d'avant est archivé). Même réessai unique.
+  regler_reference_negociation: Object.freeze({
+    fonction: 'regler_reference_negociation', personne: true, rendNegociation: true, reessai: true, pasInstalle: MESSAGE_NEGOCIATION_PAS_INSTALLEE,
+    cles: Object.freeze({ decision_id: 'uuid', facture_id: 'uuid?', date_reference: 'date?', prix_reference: 'prix?', origine_prix: 'origine_prix?' }),
+    controle: (d) => referenceObligatoire(d),
+    args: (d) => ({ p_decision_id: d.decision_id, ...argsReference(d) }),
+  }),
   // 052 : « C'est fait, je l'ai contacté » : la date et la personne sont notées sur la ligne ouverte. Rejouable sans effet. Une personne seulement, jamais n8n.
   noter_contact_decision: Object.freeze({
     fonction: 'noter_contact_decision', personne: true, rend: 'decision_id', pasInstalle: MESSAGE_A_NEGOCIER_PAS_INSTALLE,
@@ -821,6 +865,7 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'prix') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v <= 1_000_000_000;
   if (sorte === 'decision_hausse') return typeof v === 'string' && DECISIONS_HAUSSE.includes(v);
   // 048 : un prix facultatif, le résultat d'une négociation (liste fermée), une note facultative (texte, NOTE_MAX caractères au plus, sans caractère nul : PostgreSQL ne le range pas, refus propre en 400 ici).
+  if (sorte === 'origine_prix?') return v === undefined || v === null || (typeof v === 'string' && ORIGINES_PRIX_NEGOCIATION.includes(v)); // 156
   if (sorte === 'prix?') return v === undefined || v === null || valeurPermise('prix', v);
   // 113 : motif de rejet (liste fermée), statut lu par l'écran, phrase facultative (absente, null, vide, ou 500 caractères au plus : la base refait le contrôle).
   if (sorte === 'motif_rejet') return typeof v === 'string' && MOTIFS_REJET.includes(v);
@@ -913,6 +958,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
   'choisir_agence_facture', 'compter_essai', // 145 (une transaction ; l'essai chiffré est en lecture seule)
   'accepter_hausses', // 118 (NG1)
+  'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // 156 (machine à calculer les hausses, PR 2a)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
 export const ACTIONS_ACHATSBASE_REFUSEES_A_BLANC = Object.freeze(['chercher_entreprise']);
@@ -981,6 +1027,33 @@ export const MESSAGES_NOTES_UNITE = Object.freeze({
   unite_hors_fonction: [409, 'L’unité de référence se change sur la fiche de l’article interne.'],
   note_hors_fonction: [409, 'Une note s’ajoute sur la fiche de l’article interne.'],
 });
+/**
+ * 156 et 137 (machine à calculer les hausses, PR 2a) : TOUS les refus de proposer, ouvrir et régler une négociation, une phrase chacun (aucun code montré, jamais le texte de la base).
+ * `aucun_achat_depuis` : la phrase porte la date DE LA DEMANDE quand elle en a une (phraseAucunAchatDepuis), jamais le texte rendu par la base.
+ */
+export const REFUS_NEGOCIATION = Object.freeze({
+  voie_refusee: [403, 'Une négociation s’ouvre et se règle à l’écran ou par l’assistant d’une personne.'],
+  qui_obligatoire: [403, MESSAGE_PERSONNE],
+  demande_incoherente: [400, 'Pars d’un article (avec la date et le prix de son dernier achat) ou d’une ligne de facture (avec son prix), pas des deux.'],
+  date_obligatoire: [400, 'Choisis la facture ou la date à partir de laquelle négocier.'],
+  prix_invalide: [400, 'Le prix de référence doit être plus grand que 0.'],
+  origine_invalide: [400, 'L’origine du prix n’est pas reconnue : prix tapé, ou prix convenu avec le fournisseur.'],
+  article_introuvable: [404, 'Cet article n’existe pas (ou plus) : recharge la page.'],
+  ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
+  decision_introuvable: [404, 'Cette négociation n’existe pas (ou plus) : recharge la page.'],
+  facture_sans_cet_article: [409, 'Cette facture ne compte pas encore, ou ne porte pas cet article : choisis-en une autre.'],
+  facture_rejetee: [409, MESSAGE_FACTURE_REJETEE_NEGOCIATION],
+  date_facture_differente: [409, 'La date choisie est après la facture choisie : prends une date plus tôt, ou une autre facture.'],
+  aucun_achat_depuis: [409, 'Aucun achat de cet article depuis cette date.'],
+  aucun_achat: [409, 'Aucun achat de cet article sur la période : il n’y a pas de prix à négocier.'],
+  pas_en_hausse: [409, 'Ce prix n’est plus en hausse sur la période : recharge la page.'],
+  pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'],
+  prix_change: [409, 'Le prix a changé depuis l’affichage : relis-le.'],
+  negociation_terminee: [409, 'Cette négociation a déjà un résultat, et le prix n’a pas changé depuis : il n’y a rien de nouveau à négocier.'],
+  carnet_non_refait: [503, 'Le coût des hausses n’a pas pu être recalculé : rien n’a été enregistré. Réessaie dans un instant.'],
+});
+/** « Aucun achat de cet article depuis le JJ/MM/AA. », avec la date de la demande ; sans date lisible : la phrase générale. */
+export const phraseAucunAchatDepuis = (date) => (dateExiste(date) ? `Aucun achat de cet article depuis le ${date.slice(8, 10)}/${date.slice(5, 7)}/${date.slice(2, 4)}.` : REFUS_NEGOCIATION.aucun_achat_depuis[1]);
 /** Refus propres à une action (même code, autre phrase) : un fournisseur sans SIREN ne veut pas dire la même chose pour un IBAN et pour une agence. */
 /** 100 (AF1) : les refus de affecter_facture (textes d'affectation-mots.js ; les refus de chantier gardent ceux de MESSAGES_GESTES, carte commune). */
 export const REFUS_AFFECTATION = Object.freeze({
@@ -1095,6 +1168,8 @@ const DETAILS_PAR_ACTION = Object.freeze({
     somme_negative: [400, 'La somme remboursée ne peut pas être négative.'],
   }),
   // 052 : mettre à négocier une ligne de facture, et noter le contact avec le fournisseur.
+  // 156 : proposer, ouvrir et régler une négociation : la même carte de refus.
+  suggerer_negociation: REFUS_NEGOCIATION, ouvrir_negociation: REFUS_NEGOCIATION, regler_reference_negociation: REFUS_NEGOCIATION,
   mettre_a_negocier_ligne: Object.freeze({
     ligne_introuvable: [404, 'Cette ligne de facture n’existe plus (la facture a été relue) : recharge la page.'],
     pas_de_depassement: [409, 'Cette ligne n’est plus au-dessus du prix de référence : recharge la page.'],
@@ -1260,6 +1335,8 @@ export function traduireErreurAchats(e, action = null, d = null) {
       const [statut, message] = propres[detail];
       return new ErreurPorte(statut, detail, message, typeof e.hint === 'string' && UUID.test(e.hint) ? { article_fournisseur_id: e.hint.toLowerCase() } : null);
     }
+    // 156 : la date de la DEMANDE dans la phrase (jamais le texte de la base).
+    if (detail === 'aucun_achat_depuis' && propres === REFUS_NEGOCIATION) return new ErreurPorte(REFUS_NEGOCIATION[detail][0], detail, phraseAucunAchatDepuis(d?.date_reference));
     if (Object.hasOwn(propres, detail)) { const [statut, message] = propres[detail]; return new ErreurPorte(statut, detail, message); }
     if (Object.hasOwn(DETAILS_REFUS, detail)) { const [statut, message] = DETAILS_REFUS[detail]; return new ErreurPorte(statut, detail, message); }
     // A1 : un refus SANS code de la base (creer_agence_et_fournisseur de 005) : le code de l'action, celui que n8n rendait.
@@ -1287,6 +1364,7 @@ function reponseDe(def, rendu) {
   if (def.rendCorrection) return reponseCorrection(rendu, def.rendCorrection); // M16 : la base rend un objet (jsonb)
   if (def.rendAppel) return reponseAppel(rendu); // 079 : la base rend un objet (jsonb)
   if (def.rendHausses) return reponseHausses(rendu); // 118
+  if (def.rendNegociation) return reponseNegociation(rendu); // 156
   if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
   if (def.rendRejet) return reponseRejet(rendu); // 113
   if (def.rendChangementAgence) return reponseChangementAgence(rendu); // 143
@@ -1335,6 +1413,32 @@ export function reponseHausses(rendu) {
   if (!objetSimple(rendu)) return r;
   if (Array.isArray(rendu.decision_ids)) r.decision_ids = rendu.decision_ids.filter((x) => typeof x === 'string' && UUID.test(x)).slice(0, HAUSSES_LOT_MAX);
   if (Number.isSafeInteger(rendu.nb) && rendu.nb >= 0) r.nb = rendu.nb;
+  return r;
+}
+
+/**
+ * 156 : la réponse de proposer, ouvrir et régler une négociation (jsonb de la base) en LISTE BLANCHE. Une clé absente de la réponse de la base n'est pas rendue ; une valeur de
+ * mauvaise forme n'est pas rendue non plus ; une valeur VIDE de la base reste vide (null : « inconnu »), jamais 0.
+ */
+const parmi = (...liste) => (v) => liste.includes(v);
+const nombreFini = (v) => typeof v === 'number' && Number.isFinite(v);
+const entierPositif = (v) => Number.isSafeInteger(v) && v >= 0;
+const FORMES_NEGOCIATION = Object.freeze({
+  decision_id: 'uuid', carnet_id: 'uuid', facture_id: 'uuid', cas: parmi('proposition', 'aucune_hausse'), facture_reliee_par: parmi('personne', 'date'),
+  date_reference: dateExiste, reference_date: dateExiste, prix_reference: nombreFini, total_euros: nombreFini, nb_achats: entierPositif, nb_hors_unite: entierPositif,
+  origine_reference: parmi('achat', 'premier_achat', 'tape', 'prix_convenu', 'aucun'), etat: (v) => typeof v === 'string' && /^[a-z_]{1,40}$/.test(v),
+  unite: (v) => typeof v === 'string' && v.length >= 1 && v.length <= 60, deja_ouverte: (v) => typeof v === 'boolean',
+});
+export function reponseNegociation(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  for (const [cle, forme] of Object.entries(FORMES_NEGOCIATION)) {
+    if (!Object.hasOwn(rendu, cle)) continue;
+    const v = rendu[cle];
+    if (v === null) r[cle] = null;
+    else if (forme === 'uuid') { if (typeof v === 'string' && UUID.test(v)) r[cle] = v.toLowerCase(); }
+    else if (forme(v)) r[cle] = v;
+  }
   return r;
 }
 
@@ -1559,8 +1663,7 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
 
     // 4. UNE transaction : la base applique sa règle et écrit qui (app.utilisateur, p_qui) et par où (app.par_ou). À blanc : la même, annulée à la fin (rollback).
     let rendu = null;
-    try {
-      rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, def.lectureSeule === true, async (cx, cat) => {
+    const unEssai = () => acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, def.lectureSeule === true, async (cx, cat) => {
         const parQui = def.sansQui ? {} : { p_qui: qui };
         // 145 : interrupteur « plus de validation » allumé : accepter et rouvrir sont refusés ICI (aucune requête de plus sur une base sans 145 : vu dans le catalogue).
         if (def.retiree && await sansValidationActif(cx, cat)) {
@@ -1596,8 +1699,14 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           ? sqlRpc(def.avecCodePostal.fonction, { ...def.args(d, prepare), [def.avecCodePostal.arg]: cp, ...parQui }, cat)
           : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement ? resultatRpc(r.forme, res?.rows ?? []) : null;
-      });
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendNegociation || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement ? resultatRpc(r.forme, res?.rows ?? []) : null;
+    });
+    try {
+      // 156 (`reessai`) : un interblocage (40P01 : deux gestes sur le même article au même moment) est rejoué UNE fois, dans une transaction neuve ; le second échec est l'erreur habituelle.
+      try { rendu = await unEssai(); } catch (e) {
+        if (!def.reessai || e?.code !== '40P01') throw e;
+        rendu = await unEssai();
+      }
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));
     }
