@@ -50,6 +50,10 @@ import { quantiteUnite } from '../achatscommun/contestations.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { creerCorrections } from './corrections.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
+import { creerContactLu } from './contact-lu-vue.js';
+import { compteLecteur } from '../achatscommun/compte-lecteur.js';
+import { lireContactsFournisseur } from '../achatscommun/negociation-fournisseur-donnees.js';
+import { creerGestesNegociation } from '../achatscommun/negociation-fournisseur-gestes.js';
 import { dessinIban, messageRefusIban } from './iban-reconnu.js';
 import { dessinAjoutNom, messageRefusNom } from './nom-entreprise.js';
 import { remplacerAliasEcran } from '../../os/comptes-maison.js';
@@ -400,8 +404,11 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (testsTous?.has) voisinesLues = voisinesLues.map((a) => (testsTous.has(a.id) ? { ...a, test: true } : a));
     }
     const contenu = await lireContenuFiche(dn, f, voisinesLues, me.status === 'rejected');
+    // Contrôles 0 : fournisseur de 500 factures ou plus (voisines null, lecture réussie) : le « Doublon » lit seulement les factures de même numéro (ou même TTC et même date) ;
+    // lecture en échec ou encore coupée : null (contrôle non fait, comme avant). Absente de l'accès : undefined (comme avant).
+    const memesDoublon = me.status === 'fulfilled' && me.value === null && typeof dn.listerMemeCleDoublon === 'function' ? await dn.listerMemeCleDoublon(f).catch((e) => { console.warn('Facture : lecture ciblée du doublon impossible', e?.code ?? e?.message); return null; }) : undefined;
     if (!vivant || n !== numeroLecture) return;
-    d = { f, etatIa: val(ei), rejet: val(rj), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr), toutesLignes) };
+    d = { f, etatIa: val(ei), rejet: val(rj), contenu, correction, toutesLignes, natures: val(nl)?.parLigne instanceof Map ? val(nl) : { etat: 'absente', parLigne: new Map() }, lignes: correction?.lignes ? correction.lignes.filter((l) => !l.ligne_vide) : val(li), meme: voisinesLues, ...(memesDoublon !== undefined ? { memesDoublon } : {}), essais: val(es), tests: val(te), chantiers: val(ch), agences: val(ag), memeEnEchec: me.status === 'rejected', identite: val(qui), nomsCourts: val(nc), ibansReconnus: Array.isArray(val(ir)?.liste) ? val(ir).liste : [], reconnaissanceLisible: val(ir)?.lisible === true, reperes: indexerReperes(val(rpr), toutesLignes) };
     // Le repère choisi ne vaut que pour une ligne encore affichée (lignes remplacées depuis : plus de cadre, jamais celui d'une autre ligne).
     if (repereChoisi && !(toutesLignes ?? []).some((l) => l.id && String(l.id) === repereChoisi.ligneId)) repereChoisi = null;
     d.f = nommer(d.f);
@@ -511,7 +518,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
   // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
@@ -529,6 +536,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       lu ? petit('nom-lu', `lu sur la facture : ${lu}`) : null, fiche ? petit('fiche-rattachee', `fiche fournisseur : ${fiche}`) : null].flat().filter(Boolean);
   }
 
+  // B3 : le contact du fournisseur lu sur la facture, proposé à l'ajout (la porte des contacts, la même que l'écran Négociations). Contacts lus après l'affichage.
+  const contactLu = creerContactLu({ lireContacts: (id) => lireContactsFournisseur(id), ajouterContact: (corps) => creerGestesNegociation().ajouterContact(corps), estLecteur: compteLecteur, vivant: () => vivant });
+
   function blocChamps(f) {
     const nonLu = lecturePasFinie(f)?.bulle ?? BULLES_FACTURE.nonLu;
     // Un champ avec son crayon (M16) ; la donnée manquante garde son « – ⓘ ».
@@ -544,6 +554,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         corrigeable(fiche ? 'SIREN / SIRET' : 'SIRET lu', champOuTiret(numero), 'siret', 'siren', fiche ? lecturePasFinie(f)?.bulle ?? BULLE_SIREN : nonLu),
         corrigeable('Type', estAvoir(f) ? 'Avoir' : 'Facture', 'type', 'type_document'),
         ligneChamp('Reçue le', f.created_at ? dateHeureFr(f.created_at) : '—', 'recue', BULLES_FACTURE.recue)),
+      contactLu(f, lecturePasFinie(f)?.bulle ?? null),
       estAvoir(f) ? h('p', { class: 'aide' }, 'C’est un avoir : les montants sont comptés en négatif.') : null);
   }
 

@@ -256,3 +256,47 @@ describe('S13. Réglages, consigne, cas d\'erreur', () => {
     assert.deepEqual([d.avertissements, d.lu.lignes[0].taux_tva], [['taux_tva_multiples'], null]);
   });
 });
+
+describe('K2. Contact du vendeur lu par le code (B3)', () => {
+  const CONTACT = { nom: 'CONTACT ESSAI', fonction: 'Chargé clientèle', telephone: '0000000000', email: 'contact@exemple.test' };
+  test('K2.1 « Chargé clientèle », « Tel » et « Mail » du cadre du client : les quatre valeurs, telles qu\'imprimées (les deux mises en page) ; le client reste le client', async () => {
+    assert.deepEqual(REGLE.lire(FACTURE_A).documents[0].lu.contact_fournisseur, CONTACT);
+    assert.deepEqual(REGLE.lire(documentB('Facture', 'FAC0000002')).documents[0].lu.contact_fournisseur, CONTACT, '« Mail :adresse » collé, valeurs suivies d\'une adresse');
+    const lu = await lire(FACTURE_A);
+    assert.deepEqual(lu.scan.extraction.contact_fournisseur, CONTACT);
+    assert.equal(lu.scan.extraction.destinataire.nom, 'CLIENT ESSAI', 'garde-fou : ces libellés ne sont jamais pris pour le client');
+    assert.ok(!JSON.stringify(lu.scan.extraction.destinataire).includes('CONTACT ESSAI'));
+  });
+  test('K2.2 sans ces rangées : contact_fournisseur null (cherché, rien d\'écrit)', async () => {
+    const sans = [FACTURE_A[0].filter((r) => !/^Chargé clientèle|^Tel :/.test(r))];
+    assert.equal(REGLE.lire(sans).documents[0].lu.contact_fournisseur, null);
+    const lu = await lire(sans);
+    assert.ok(Object.hasOwn(lu.scan.extraction, 'contact_fournisseur'));
+    assert.equal(lu.scan.extraction.contact_fournisseur, null);
+  });
+  test('K2.3 la règle est déclarée (visible dans Réglages)', () => {
+    const d = decrireReglesFournisseurs().find((r) => r.id === 'sylvestre');
+    assert.ok(d.regles.some((r) => r.code === 'contact_vendeur'));
+  });
+  test('K1.5 relecture par l\'IA d\'un document qui ne tombe pas juste : le contact lu par le code passe avant celui de l\'IA', async () => {
+    const faux1 = [FACTURE_A[0].map((r) => r.replace('| 2,50 | 2,50 | 250,00', '| 2,50 | 2,50 | 260,00'))];
+    const c = faux({ ...BASE, fournisseur: 'X', numero: 'FAC0000001', date: '2026-01-31', total_ht: 1599.99, total_tva: 320, total_ttc: 1919.99, lignes: [{ designation: 'x', total_ht: 1599.99, taux_tva: 20 }],
+      contact_fournisseur: { nom: 'Autre Personne', fonction: null, telephone: '0400000001', email: null } });
+    const lu = await lire(faux1, c);
+    assert.equal(c.vus.length, 1);
+    assert.equal(lu.scan.extraction.lecture, 'ia');
+    assert.deepEqual(lu.scan.extraction.contact_fournisseur, CONTACT);
+  });
+
+  test('R1 cadre du client introuvable (pas de rangée « Date : ») : contact PAS cherché, clé absente (jamais « pas écrit »)', async () => {
+    const sansDate = [FACTURE_A[0].map((r) => (r.startsWith('Date : |') ? r.replace('Date : | 31/01/2026', 'Le | 31/01/2026') : r))];
+    assert.ok(!Object.hasOwn(REGLE.lire(sansDate).documents[0]?.lu ?? {}, 'contact_fournisseur'));
+  });
+  test('R5 le nom n\'est jamais une cellule avec un chiffre ou une forme d\'adresse', () => {
+    const adresse = [FACTURE_A[0].map((r) => (r.startsWith('Chargé clientèle') ? 'Chargé clientèle : | 1 RUE DES ESSAIS' : r))];
+    const c = REGLE.lire(adresse).documents[0].lu.contact_fournisseur;
+    assert.deepEqual([c.nom, c.fonction, c.telephone], [null, null, '0000000000']);
+    const za = [FACTURE_A[0].map((r) => (r.startsWith('Chargé clientèle') ? 'Chargé clientèle : | ZA DES ESSAIS' : r))];
+    assert.equal(REGLE.lire(za).documents[0].lu.contact_fournisseur.nom, null);
+  });
+});
