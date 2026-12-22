@@ -772,6 +772,17 @@ describe('12d.3 12d.15 l\'appel à l\'IA par le service : cadres, coût, clé', 
       assert.equal(m.coutsIa.length, 1);
     }
   });
+  test('C2b K2-5 (voie des scans remplacée par l\'OCR, PR « OCR des scans ») une réponse sans rangée valable : « ia_sans_cadre », aucun repère, le coût est noté', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const t = service(m, { fetchImpl: fauxFetch(m, { rangees: [{ page: 1, box_2d: [200, 100, 220], cellules: ['REF-A1', '600,00'] }] }) });
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'ia_sans_cadre');
+    assert.equal(m.reperes.length, 0);
+    assert.equal(m.passages[0].cout_eur, 0.018);
+    assert.equal(m.coutsIa.length, 1);
+  });
   test('clé absente : « ia_non_reglee », aucun appel, les PDF texte continuent', async () => {
     const m = monde();
     m.ajouterFacture(1, { fichier: PDF_SCAN });
