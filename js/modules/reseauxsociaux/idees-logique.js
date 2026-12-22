@@ -6,6 +6,7 @@
 //  - Après, le texte se LIT dans Buffer, jamais copié ici.
 // Le lien idée -> post s'enregistre sous la forme { reseau, outil, id } (jamais un champ « identifiantBuffer » en dur), pour accueillir d'autres réseaux.
 // Cette version n'écrit rien dans Buffer (la poussée d'une idée dans Buffer viendra en v2, dans le fichier qui parle déjà à Buffer) : l'état « dans_buffer » se pose à la main.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import * as L from '../crm/logique.js';
 import * as R from './logique.js';
 
@@ -202,10 +203,9 @@ export const criteresIdees = () => ({ recherche: '', piliers: [], formats: [], s
 /** Filtres combinés (« ou » dans un groupe, « et » entre groupes ; rien de coché = tout). `abandonnees` change la vue : les abandonnées seules, au lieu des trois colonnes. */
 export function filtrerIdees(idees, criteres = {}) {
   const c = { ...criteresIdees(), ...criteres };
-  const mot = L.normaliser(c.recherche || '').trim();
   return (idees || []).filter((i) => {
     if ((i.etat === 'abandonnee') !== !!c.abandonnees) return false;
-    if (mot && !L.normaliser(`${i.angle || ''} ${normaliserSources(i.sources).map((x) => `${x.titre} ${x.resume} ${x.extrait}`).join(' ')}`).includes(mot)) return false;
+    if (!correspondSaisie(c.recherche, [i.angle, ...normaliserSources(i.sources).flatMap((x) => [x.titre, x.resume, x.extrait])], { phrase: true })) return false;
     if (c.piliers.length && !c.piliers.includes(R.convertirPilier(i.pilier))) return false;
     if (c.formats.length && !c.formats.includes(i.format)) return false;
     if (c.services.length && !c.services.includes(i.service)) return false;

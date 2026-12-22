@@ -1,6 +1,7 @@
 // Règles pures de l'écran « Inspirations » en liste dense (13/11/2026) : aucune dépendance à Firebase ni au DOM, importables par les tests Node.
 // Sources (réelles + résumés de veille venus de `veille_contenus`, affichés tout seuls), filtres, regroupement des pistes par source, vue à plat, textes des compteurs.
 // Rien ici n'écrit : l'écran lit, filtre et affiche. Les compteurs viennent de pistes-logique.js (calculés, jamais stockés).
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import * as L from '../crm/logique.js';
 import * as N from './inspirations-logique.js';
 import * as P from './pistes-logique.js';
@@ -52,7 +53,7 @@ const dateCreation = (p) => L.versDate(p?.creeLe)?.getTime() ?? 0;
 export const pistesDeSource = (pistes, sourceId) => (pistes || []).filter((p) => p?.sourceId === sourceId)
   .sort((a, b) => dateCreation(b) - dateCreation(a) || String(a.angle ?? '').localeCompare(String(b.angle ?? ''), 'fr') || String(a.id).localeCompare(String(b.id)));
 
-const contient = (texte, mot) => sansAccent(texte).includes(mot);
+const contient = (texte, mot) => correspondSaisie(mot, [texte], { phrase: true });
 
 /**
  * Filtre les sources et leurs pistes. Rend [{ source, pistes (celles qui passent), total (toutes celles de la source), compteurs }] dans l'ordre des sources.

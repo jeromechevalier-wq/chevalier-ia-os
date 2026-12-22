@@ -22,6 +22,7 @@
 // Ouvrages (PR 3c-2, table articles_vente_composants de 015) : lire_ouvrage, ajouter_composant, modifier_composant, retirer_composant ; le prix d'un ouvrage se calcule ICI
 // (calculerPrixCompose, avec calculerOuvrage de Devis 0.1.0) et les refus (boucle, quantité, doublon, plafond, concurrence) sont contrôlés ICI avant d'écrire.
 // Ce fichier n'importe ni `pg` ni le connecteur Cloud SQL (seul base/cloudsql.js les charge).
+import { filtreTexte } from './filtre-texte.js';
 import { creerAccesBase, ConfigurationAbsente, essaiABlancPermis, comptesEssaiABlancPropres, MESSAGE_ESSAI_A_BLANC_REFUSE, MESSAGE_ESSAI_A_BLANC_IMPOSSIBLE } from './porte-base.js';
 import { ErreurPorte, analyserRequete, sqlLecture, sqlCompte, sqlInsertion, sqlMiseAJour, sqlRpc, resultatRpc, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
@@ -752,7 +753,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
     }
     if (!vide(d.recherche)) {
       if (typeof d.recherche !== 'string' || d.recherche.length > LIMITE_RECHERCHE) return refus({ recherche: `La recherche fait ${LIMITE_RECHERCHE} caractères au plus.` });
-      filtres.push(['libelle', motifContient(espaces(d.recherche))]);
+      filtres.push(await filtreTexte(lire, 'articles_vente', 'libelle', espaces(d.recherche), motifContient, filtres));
     }
     const limite = d.limite === undefined ? LIMITE_ARTICLES_DEFAUT : d.limite;
     if (!Number.isInteger(limite) || limite < 1 || limite > LIMITE_ARTICLES) return refus({ limite: `La limite est un entier entre 1 et ${LIMITE_ARTICLES}.` });
@@ -1171,7 +1172,7 @@ export function creerDevisBase({ lireConfiguration, ouvrirConnexion, signaler = 
       const filtres = [['actif', 'is.true']];
       if (!vide(d.recherche)) {
         if (typeof d.recherche !== 'string' || d.recherche.length > LIMITE_RECHERCHE) return refus({ recherche: `La recherche fait ${LIMITE_RECHERCHE} caractères au plus.` });
-        filtres.push(['nom', motifContient(espaces(d.recherche))]);
+        filtres.push(await filtreTexte(lire, 'articles_reference', 'nom', espaces(d.recherche), motifContient, filtres));
       }
       const limite = d.limite === undefined ? LIMITE_REFERENCES_DEFAUT : d.limite;
       if (!Number.isInteger(limite) || limite < 1 || limite > LIMITE_REFERENCES) return refus({ limite: `La limite est un entier entre 1 et ${LIMITE_REFERENCES}.` });

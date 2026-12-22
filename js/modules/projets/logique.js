@@ -3,6 +3,7 @@
 // Même méthode que le CRM : l'écran (et plus tard le serveur MCP) ne contient AUCUNE règle métier, il exécute les plans d'ici.
 // Les plans suivent la forme de ceux de crm/logique.js (écritures `creer` / `modifier` / `supprimer`), donc le même moteur d'écriture
 // et le même audit s'appliquent.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import {
   COLLECTIONS_PLAN, MARQUES_CREATION, MARQUES_MODIFICATION,
   ecritureCreer, ecritureModifier, ecritureSupprimer, ecritureNoteDeDepart, evenements, modifierSiPatch, evenementCreation, evenementsDocuments,
@@ -1065,7 +1066,6 @@ export function filtresProjetsActifs(c = {}) {
  */
 export function filtrerProjets(projets, criteres, { personnes = [], organisations = [], taches = [], aujourdhui, archives = false } = {}) {
   const c = criteresProjetsComplets(criteres);
-  const mots = normaliser(c.recherche).split(/\s+/).filter(Boolean);
   const nomPersonne = new Map(personnes.map((p) => [p.id, p.nom]));
   const nomOrganisation = new Map(organisations.map((o) => [o.id, o.nom]));
   return (projets || []).filter((p) => {
@@ -1074,9 +1074,7 @@ export function filtrerProjets(projets, criteres, { personnes = [], organisation
     if (c.phases.length && !c.phases.includes(p.phase)) return false;
     if (c.statuts.length && !c.statuts.includes(statutProjetAffiche(p))) return false;
     if (c.enRetard && !estProjetEnRetard(p, taches.filter((t) => t.projetId === p.id), aujourdhui)) return false;
-    if (!mots.length) return true;
-    const foin = normaliser([p.titre, nomPersonne.get(p.personneId), nomOrganisation.get(p.organisationId)].filter(Boolean).join(' '));
-    return mots.every((m) => foin.includes(m));
+    return correspondSaisie(c.recherche, [p.titre, nomPersonne.get(p.personneId), nomOrganisation.get(p.organisationId)]);
   });
 }
 

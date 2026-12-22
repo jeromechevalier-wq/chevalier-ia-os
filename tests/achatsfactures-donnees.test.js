@@ -185,7 +185,8 @@ describe('verrous du module', () => {
       for (const m of texte.matchAll(/from '([^']+)'/g)) {
         const chemin = m[1];
         // A10 (22/12/2026) : + le composant partagé de l'étoile IA (js/modules/regles/), commun à toutes les règles de métier.
-        const permis = chemin.startsWith('./') || chemin.startsWith('../../os/') || chemin.startsWith('../achatscommun/') || chemin === '../crm/barre-liste.js' || chemin.startsWith('../regles/');
+        const permis = chemin.startsWith('./') || chemin.startsWith('../../os/') || chemin.startsWith('../achatscommun/') || chemin === '../crm/barre-liste.js' || chemin === '../crm/recherche-texte.js' || chemin.startsWith('../regles/');
+        // la comparaison commune des recherches (22/12/2026), fichier pur sans import.
         expect(permis ? '' : `${nom} importe ${chemin}`).toBe('')
       }
     }
