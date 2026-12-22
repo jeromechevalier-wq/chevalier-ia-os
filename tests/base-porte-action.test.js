@@ -260,7 +260,8 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'relier_chantier', 'changer_agence' /* 143 : achats-corriger-sans-rouvrir.test.js */, 'changer_chantier', 'creer_agence', 'creer_chantier', 'modifier_chantier',
       'valider_rapprochement', 'refuser_suggestion', 'reprendre_suggestion', 'dissocier_rapprochement', 'defaire_groupe', 'annuler_refus_suggestion', 'oublier_refus_suggestion',
       'marquer_test_facture', 'demarquer_test_facture', 'marquer_sans_equivalent', 'decider_hausse', 'accepter_hausses', 'noter_resultat_decision',
-      'mettre_a_negocier_ligne', 'noter_contact_decision', 'noter_suivi_decision',
+      'mettre_a_negocier_ligne', 'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', // 156 : achats-negociation-porte.test.js
+      'noter_contact_decision', 'noter_suivi_decision',
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
       'regler_controles_factures_source', // 138 (A1a) : achatsfactures-statut-controles.test.js
       'reconnaitre_iban', 'retirer_iban_reconnu', 'retirer_nom_chantier_lu' /* 136 (AF5a) : achats-affectation-porte.test.js */, 'affecter_facture',
@@ -332,7 +333,7 @@ describe('A6 service des Achats : voies d’assistant (appelées dans le process
     assert.match(index, /serviceAchats: serviceAchatsPorte/);
     assert.match(index, /serviceCourrier: serviceCourrierPorte/); // PR 3 du Courrier : la route /action sert aussi le Courrier
     assert.match(index, /creerServiceAchatsBase\(/);
-    assert.ok(!/export const achats(?!LireFacturesCourrier|RelireAFond|LireBlCourrier)/i.test(index), 'aucune nouvelle entrée publique (hors les routines planifiées : lecture, PR 7b du Courrier, relecture à fond, RF-2, et lecture du numéro des BL, rapprochement PR A)');
+    assert.ok(!/export const achats(?!LireFacturesCourrier|RelireAFond|LireBlCourrier|CarnetsPassage)/i.test(index), 'aucune nouvelle entrée publique (hors les routines planifiées : lecture, PR 7b du Courrier, relecture à fond, RF-2, lecture du numéro des BL, rapprochement PR A, et passage du jour des carnets, 156)');
     const code = readFileSync(new URL('../functions/src/base/achats-base.js', import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
     assert.ok(!/cloud-sql-connector|from ['"]pg['"]/.test(code));
     assert.ok(!/webhook|demander_ticket/i.test(code), 'plus de ticket ni de webhook pour les actions des Achats');
