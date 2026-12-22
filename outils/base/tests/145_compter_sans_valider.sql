@@ -207,6 +207,21 @@ begin
   perform pg_temp.egal((select count(*)::int from public.journal_modifications j where j.enregistrement_id = g and j.apres ->> 'quoi' = 'comptage'), 0, 'C5 : aucune ligne de journal');
 end $$;
 
+-- ------------------------------------------------------------------ A21 (brief « Comparer les deux factures », question 2) : « Les deux comptent » sur le cas de l'alerte de la fiche
+-- « une facture de ce fournisseur porte déjà ce numéro » (vue v_factures_doublons_possibles, 074) : le numéro a été CORRIGÉ sur celui d'une autre facture ; la fiche garde son
+-- ancienne clé (143). Les deux clés restent différentes : la base laisse compter les deux, sans contourner aucun index (aucune règle nouvelle, aucune migration).
+do $$
+declare f uuid := pg_temp.fa('A21-a', 'N-21'); g uuid := pg_temp.fa('A21-b', 'N-22'); r jsonb;
+begin
+  r := public.corriger_champ(g, 'numero', 'N-21');
+  perform pg_temp.egal((r ->> 'autre_facture_id')::uuid, f, 'A21 : numéro corrigé sur celui d''une autre facture : la réponse nomme l''autre');
+  perform pg_temp.egal((select autre_facture_id from public.v_factures_doublons_possibles where facture_id = g), f, 'A21 : l''alerte de la fiche voit le doublon (vue de 074)');
+  perform pg_temp.egal(pg_temp.compter(f, pg_temp.id('AG')) ->> 'comptee', 'true', 'A21 : la première facture compte');
+  r := pg_temp.compter(g, pg_temp.id('AG'));
+  perform pg_temp.egal((r ->> 'comptee') || '/' || coalesce(r ->> 'raison', '-'), 'true/-', 'A21 : « Les deux comptent » : la seconde compte aussi (clés différentes, aucun index contourné)');
+  perform pg_temp.egal(pg_temp.statut(f) || '/' || pg_temp.statut(g), 'acceptee/acceptee', 'A21 : les deux factures comptent');
+end $$;
+
 -- ------------------------------------------------------------------ C6 : IBAN déclaré faux ailleurs : il faut un acquittement EN VIGUEUR du point « iban »
 do $$
 declare f uuid := pg_temp.fa('C6-a', null, true, 'FR7630006000011234567890189'); g uuid := pg_temp.fa('C6-b', null, true, 'FR7630006000011234567890189');

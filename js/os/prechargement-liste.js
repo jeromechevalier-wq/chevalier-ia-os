@@ -250,6 +250,8 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/decision.js',
     'js/modules/achatsfactures/donnees-appli.js',
     'js/modules/achatsfactures/donnees-examiner.js',
+    'js/modules/achatsfactures/doublon-gestes-logique.js',
+    'js/modules/achatsfactures/doublon-gestes.js',
     'js/modules/achatsfactures/ecran-historique.js',
     'js/modules/achatsfactures/ecran.js',
     'js/modules/achatsfactures/ecrans.js',
