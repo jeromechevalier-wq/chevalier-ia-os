@@ -3,12 +3,19 @@
 -- fiches d'enquête du journal RESTENT (ajout seul).
 --   Ce script : (1) remet le cadenas des scans de 128 (corps recopié ci-dessous, mot pour mot) ; (2) remet le verrou des lignes lues de 004 (corps recopié, mot pour mot) ;
 --   (3) retire les deux fonctions, le repère et les deux vues de 140, et le droit du rôle de lecture de lire la marque « saisie à la main ».
---   GARDE : si une migration plus récente que 140 redéfinit l'un des deux corps, le script s'arrête avant toute écriture (la rejouer à la place).
+--   GARDE : si une migration plus récente que 140 redéfinit l'un des deux corps, le script s'arrête avant toute écriture (la rejouer à la place). Exception : 151 (relecture du
+--   dépôt), dont le retour arrière scripts/151-revenir.sql remet le corps de 140 : si 151 est installée (repère relecture_depot()), le script s'arrête : jouer 151-revenir d'abord.
 --   Pour tout remettre : migrations/140_relecture_code_toute_facture.sql (rejouable).
-\set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/140_relecture_code_toute_facture.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -lE "function public.(factures_scans_cadenas|lignes_facture_lues_verrou)" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 140' | wc -l || echo 1`
+\set autres `d=""; for x in ../migrations outils/base/migrations migrations; do [ -f "$x/140_relecture_code_toute_facture.sql" ] && d="$x" && break; done; [ -n "$d" ] && grep -lE "function public.(factures_scans_cadenas|lignes_facture_lues_verrou)" "$d"/*.sql | sed 's#.*/##' | awk -F_ '$1+0 > 140 && $1+0 != 151' | wc -l || echo 1`
 select ((:'autres')::int > 0) as stop \gset
 \if :stop
   \echo ARRÊT : une migration plus récente que 140 redéfinit le cadenas des scans ou le verrou des lignes (ou le dossier des migrations est introuvable). Rien n est fait.
+  select 1/0;
+\endif
+-- 151 (relecture du dépôt) redéfinit aussi le cadenas (sa propre branche) : si 151 est installée, jouer D'ABORD scripts/151-revenir.sql (il remet le corps de 140) ; arrêt avant toute écriture.
+select (to_regprocedure('public.relecture_depot()') is not null) as stop151 \gset
+\if :stop151
+  \echo ARRÊT : la migration 151 est installée : joue d abord scripts/151-revenir.sql. Rien n est fait.
   select 1/0;
 \endif
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
