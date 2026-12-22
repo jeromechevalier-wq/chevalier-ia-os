@@ -38,13 +38,15 @@ export function pdf({ texte = '', joints = [], rangees = null, image = false } =
   return new Uint8Array(Buffer.from(sortie, 'latin1'));
 }
 
-const E = (contexte, lignes = '', totaux = '') => `<?xml version="1.0" encoding="UTF-8"?>
+// AD1 : `vendeur` et `expedition` = [rue, code postal, ville] INVENTÉS, adresse du vendeur et lieu d'expédition (ShipFromTradeParty) ; absents = comme avant.
+const adresseXml = (a) => (a ? `<ram:PostalTradeAddress><ram:PostcodeCode>${a[1]}</ram:PostcodeCode><ram:LineOne>${a[0]}</ram:LineOne><ram:CityName>${a[2]}</ram:CityName></ram:PostalTradeAddress>` : '');
+const E = (contexte, lignes = '', totaux = '', { vendeur = null, expedition = null } = {}) => `<?xml version="1.0" encoding="UTF-8"?>
 <rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100">
 <rsm:ExchangedDocumentContext><ram:GuidelineSpecifiedDocumentContextParameter><ram:ID>${contexte}</ram:ID></ram:GuidelineSpecifiedDocumentContextParameter></rsm:ExchangedDocumentContext>
 <rsm:ExchangedDocument><ram:ID>FA-2026-0042</ram:ID><ram:TypeCode>380</ram:TypeCode><ram:IssueDateTime><udt:DateTimeString format="102">20261115</udt:DateTimeString></ram:IssueDateTime></rsm:ExchangedDocument>
 <rsm:SupplyChainTradeTransaction>${lignes}
-<ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Fournisseur Exemple SARL</ram:Name><ram:SpecifiedLegalOrganization><ram:ID schemeID="0002">12345678900011</ram:ID></ram:SpecifiedLegalOrganization></ram:SellerTradeParty><ram:BuyerTradeParty><ram:Name>Client Exemple</ram:Name></ram:BuyerTradeParty></ram:ApplicableHeaderTradeAgreement>
-<ram:ApplicableHeaderTradeDelivery/>
+<ram:ApplicableHeaderTradeAgreement><ram:SellerTradeParty><ram:Name>Fournisseur Exemple SARL</ram:Name><ram:SpecifiedLegalOrganization><ram:ID schemeID="0002">12345678900011</ram:ID></ram:SpecifiedLegalOrganization>${adresseXml(vendeur)}</ram:SellerTradeParty><ram:BuyerTradeParty><ram:Name>Client Exemple</ram:Name></ram:BuyerTradeParty></ram:ApplicableHeaderTradeAgreement>
+${expedition ? `<ram:ApplicableHeaderTradeDelivery><ram:ShipFromTradeParty><ram:Name>Dépôt</ram:Name>${adresseXml(expedition)}</ram:ShipFromTradeParty></ram:ApplicableHeaderTradeDelivery>` : '<ram:ApplicableHeaderTradeDelivery/>'}
 <ram:ApplicableHeaderTradeSettlement><ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode><ram:SpecifiedTradeSettlementPaymentMeans><ram:PayeePartyCreditorFinancialAccount><ram:IBANID>FR7612345678901234567890123</ram:IBANID></ram:PayeePartyCreditorFinancialAccount></ram:SpecifiedTradeSettlementPaymentMeans>${totaux}</ram:ApplicableHeaderTradeSettlement>
 </rsm:SupplyChainTradeTransaction></rsm:CrossIndustryInvoice>`;
 
@@ -52,10 +54,10 @@ const TOTAUX = '<ram:SpecifiedTradeSettlementHeaderMonetarySummation><ram:TaxBas
 const LIGNES = [['1', 'Tube cuivre 16 mm', 'TC16', '10', '6.00', '60.00'], ['2', 'Raccord laiton', 'RL1', '4', '10.00', '40.00']].map(([n, nom, ref, q, pu, t]) => `<ram:IncludedSupplyChainTradeLineItem><ram:AssociatedDocumentLineDocument><ram:LineID>${n}</ram:LineID></ram:AssociatedDocumentLineDocument><ram:SpecifiedTradeProduct><ram:SellerAssignedID>${ref}</ram:SellerAssignedID><ram:Name>${nom}</ram:Name></ram:SpecifiedTradeProduct><ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>${pu}</ram:ChargeAmount></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement><ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="C62">${q}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery><ram:SpecifiedLineTradeSettlement><ram:ApplicableTradeTax><ram:RateApplicablePercent>20.00</ram:RateApplicablePercent></ram:ApplicableTradeTax><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>${t}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement></ram:IncludedSupplyChainTradeLineItem>`).join('');
 
 /** XML Factur-X inventé : profil 'en16931' (avec 2 lignes), 'minimum' ou 'basicwl' (sans lignes). */
-export function xmlFacturX(profil = 'en16931') {
-  if (profil === 'minimum') return E('urn:factur-x.eu:1p0:minimum', '', TOTAUX);
-  if (profil === 'basicwl') return E('urn:factur-x.eu:1p0:basicwl', '', TOTAUX);
-  return E('urn:cen.eu:en16931:2017', LIGNES, TOTAUX);
+export function xmlFacturX(profil = 'en16931', adresses = {}) {
+  if (profil === 'minimum') return E('urn:factur-x.eu:1p0:minimum', '', TOTAUX, adresses);
+  if (profil === 'basicwl') return E('urn:factur-x.eu:1p0:basicwl', '', TOTAUX, adresses);
+  return E('urn:cen.eu:en16931:2017', LIGNES, TOTAUX, adresses);
 }
 
 // Image noir et blanc INVENTÉE (cadre, pavé noir, « SCAN ESSAI », « Facture inventee », 8 traits), 600 × 800 points, compressée CCITT groupe 4

@@ -277,3 +277,22 @@ describe('U12. Branchement et description', () => {
     assert.deepEqual(REGLE.lire([]).documents, []);
   });
 });
+
+// U13 (22/12/2026, migration 147) : la lecture range l'unité TELLE QU'IMPRIMÉE (jamais remplacée par le moteur) ; c'est la base (normaliser_unite, 147)
+// qui reconnaît « Piè », « Uni » et « Kil » comme u / u / kg. La valeur lue n'est jamais écrasée.
+describe('U13. Unités imprimées gardées telles quelles par la lecture', () => {
+  test('U13.1 lecture par le code : « Kil », « PIE » et « Uni » restent imprimés ; la taxe sans unité', async () => {
+    const avecPie = remplacer('00000003 | 2.00 | Uni | COUPE ESSAI | 2.00 | Uni | 614.15 | 1 228.30 1', '00000003 | 2.00 | PIE | COUPE ESSAI | 2.00 | PIE | 614.15 | 1 228.30 1');
+    const lu = await lire(avecPie);
+    assert.equal(lu.scan.extraction.lecture, 'code');
+    assert.deepEqual(lu.lignes.map((l) => l.unite), ['Kil', null, 'PIE', null]);
+    const base = await lire(FACTURE);
+    assert.deepEqual(base.lignes.map((l) => l.unite), ['Kil', null, 'Uni', null]);
+  });
+  test('U13.2 lecture par l\'IA : l\'unité renvoyée est rangée telle quelle (« PIE » reste « PIE », « u » reste « u »)', async () => {
+    const sans = remplacer(PAGE1[9], 'BIC : XXXXFRPP - APE : 0000A | 1 RUE DES ESSAIS');
+    const ia = (unite) => ({ ...BASE, lignes: [{ designation: 'COUPE ESSAI', quantite: 2, unite, prix_unitaire_ht: 50, total_ht: 100, taux_tva: 20 }] });
+    assert.equal((await lire(sans, faux(ia('PIE')))).lignes[0].unite, 'PIE');
+    assert.equal((await lire(sans, faux(ia('u')))).lignes[0].unite, 'u');
+  });
+});

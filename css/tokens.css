@@ -65,8 +65,9 @@
   --poids-normal: 400;
   --poids-moyen: 500; /* le plus lourd utilisé (plus de 600 / 700, sauf le logo) */
   --interligne: 1.45;
-  /* PR 12c-2 : le cadre jaune posé sur la page BLANCHE d'un PDF (lecteur commun : Prévisionnel, page Examiner d'une facture) : mêmes valeurs dans les deux thèmes, puisque la page du PDF reste blanche. */
-  --cadre-repere-fond: rgba(255, 221, 0, .55); --cadre-repere-trait: #000;
+  /* PR 12c-2 : le cadre posé sur la page BLANCHE d'un PDF (lecteur commun : Prévisionnel, page Examiner d'une facture) : mêmes valeurs dans les deux thèmes, puisque la page du PDF reste blanche.
+     A9 (22/12/2026, dessin validé « surligneur léger ») : fond jaune pâle qui laisse lire le texte noir, contour doré fin (1 px, css/achatsfactures.css) : le cadre se voit aussi sans la couleur. */
+  --cadre-repere-fond: rgba(255, 214, 0, .25); --cadre-repere-trait: #c8a200;
 
   /* Espacements : l'ancienne échelle (4, 6, 8, 10, 12, 14, 16, 20, 24 px) réduite d'environ 15 % */
   --esp-1: 3px; --esp-2: 5px; --esp-3: 7px; --esp-4: 9px; --esp-5: 10px; --esp-6: 12px; --esp-7: 14px; --esp-8: 17px; --esp-9: 20px;
