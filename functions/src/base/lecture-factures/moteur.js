@@ -84,27 +84,6 @@ const dateSur = (v) => {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === `${m[1]}-${m[2]}-${m[3]}` ? `${m[1]}-${m[2]}-${m[3]}` : null;
 };
 const normaliserTexte = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-
-/**
- * Abréviations d'unité IMPRIMÉES sur les factures → code de la liste des unités de la base (liste_unites, migrations 009 et 095). Décision du propriétaire du 22/12/2026 :
- * « pièce » se range en « u » (unité), comme le faisait déjà la lecture par l'IA. Seules les abréviations au sens certain dont l'unité existe dans la liste sont ici ;
- * une abréviation absente (« BAR », « PAI », « Bid », « AER », « COU », « ETU »…) reste telle qu'imprimée : le logiciel ne fait pas de suppositions.
- * Clés : sans casse, sans accent, sans point ni espace.
- */
-const UNITES_IMPRIMEES = Object.freeze({
-  pie: 'u', piece: 'u', pieces: 'u', pce: 'u', pces: 'u', pc: 'u', pcs: 'u', uni: 'u',
-  kil: 'kg',
-});
-/**
- * L'unité d'une ligne telle qu'elle est RANGÉE, pour la lecture par le code d'un fournisseur ET pour la lecture par l'IA (les deux passent par `mettreEnForme`) :
- * une abréviation imprimée connue devient le code de la base (« Piè » → « u », « Kil » → « kg ») ; toute autre unité reste telle quelle (nettoyée) ; null si absente.
- */
-export function uniteRangee(v) {
-  const t = texteSur(v, 40);
-  if (t === null) return null;
-  const cle = t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[\s.]/g, '');
-  return UNITES_IMPRIMEES[cle] ?? t;
-}
 /** Ce qui n'est PAS un frais : totaux, TVA, acompte, escompte, net à payer. */
 const PAS_UN_FRAIS = /\b(total|sous total|net a payer|a payer|ttc|tva|acompte|escompte|reste|solde|montant)\b/;
 
@@ -245,7 +224,7 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
     }
     extrasLignes.push({ brut, bl: texteSur(o.bon_livraison, 60) });
     return {
-      reference_fournisseur: texteSur(o.reference ?? o.reference_fournisseur, 120), designation, quantite: !avoir && q !== null && montant !== null && montant < 0 ? -Math.abs(q) : q, unite: horsPrix ? null : uniteRangee(o.unite),
+      reference_fournisseur: texteSur(o.reference ?? o.reference_fournisseur, 120), designation, quantite: !avoir && q !== null && montant !== null && montant < 0 ? -Math.abs(q) : q, unite: horsPrix ? null : texteSur(o.unite, 40),
       prix_unitaire_ht: px, remise_pct: remisePct, montant_ht: montant,
       taux_tva: tauxTva !== null && tauxTva >= 0 && tauxTva <= 100 ? tauxTva : null,
     };

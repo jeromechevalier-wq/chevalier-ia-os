@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { libelleUniteAchat, prixParUnite, BULLE_UNITE_NON_LUE } from '../js/modules/achatscommun/unite-achat.js';
+import { libelleUniteAchat, normaliserUnite, prixParUnite, BULLE_UNITE_NON_LUE } from '../js/modules/achatscommun/unite-achat.js';
 import { TEXTE_POIDS_CLASSES } from '../js/os/poids-euros.js';
 
 const lire = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
@@ -101,5 +101,28 @@ describe('NG-13 les codes normalisés sont traduits', () => {
   });
   test('NG-13 la ligne de prix du cadre des négociations passe par la table (plus de « / C62 » brut)', () => {
     assert.match(lire('js/modules/achatscommun/negociation-fournisseur-simple-vue.js'), /\/ \$\{libelleUniteAchat\(x\.unite\)\}/);
+  });
+});
+
+// 147 (22/12/2026) : « Piè » (pièce) imprimé par un fournisseur lu par le code s'affiche « unité », comme « pce » ; la copie de normaliser_unite de l'écran suit la base
+// (147 : pie, uni → u ; kil → kg), sans faux positif.
+describe('147 les abréviations imprimées « Piè », « Uni », « Kil »', () => {
+  test('147.1 affichage : « Piè », « PIE », « Pièce », « pieces » → unité ; « Uni » → unité ; « Kil » → kg', () => {
+    for (const brut of ['Piè', 'PIE', 'pie', 'Pièce', 'pieces', 'Uni']) assert.equal(libelleUniteAchat(brut), 'unité', brut);
+    assert.equal(libelleUniteAchat('Kil'), 'kg');
+  });
+  test('147.2 affichage : « pied », « BAR », « AER » restent tels quels', () => {
+    for (const brut of ['pied', 'BAR', 'AER', 'COU', 'ETU']) assert.equal(libelleUniteAchat(brut), brut, brut);
+  });
+  test('147.3 normaliserUnite (copie de la base) : pie, uni → u ; kil → kg ; pas de faux positif', () => {
+    for (const [brut, voulu] of [['Piè', 'u'], ['P.I.E.', 'u'], ['Uni', 'u'], ['Kil', 'kg'], ['PCE', 'u'], ['kilo', 'kg'],
+      ['pied', 'pied'], ['pieds', 'pieds'], ['km', 'km'], ['kl', 'kl'], ['unit', 'unit'], ['2 pc', '2pc'], ['pc/m', 'pcm'], ['BAR', 'bar']]) {
+      assert.equal(normaliserUnite(brut), voulu, brut);
+    }
+  });
+  test('147.4 la copie de l’écran et la migration 147 listent les mêmes trois abréviations', () => {
+    const sql = readFileSync(new URL('../outils/base/migrations/147_unites_imprimees.sql', import.meta.url), 'utf8');
+    assert.match(sql, /when x in \('pie', 'uni'\) then 'u'/);
+    assert.match(sql, /when x = 'kil' then 'kg'/);
   });
 });
