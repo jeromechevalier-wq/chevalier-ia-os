@@ -1,5 +1,5 @@
 // AD1b (22/12/2026) : la relecture « dépôt seulement » (functions/src/base/relecture-depot.js), son lot (relecture-depot-lot.js) et l'appel court de l'IA (moteur.js, lireDepotParIA).
-// Sans base ni réseau : une base FAUSSE qui répond aux requêtes par leur texte. Ce que fera la base (branche « relecture:depot » du cadenas des scans) est une MIGRATION À ÉCRIRE (voir la PR).
+// Sans base ni réseau : une base FAUSSE qui répond aux requêtes par leur texte. Ce que fera la base (branche « relecture:depot » du cadenas des scans) est la migration 150 (outils/base/migrations/150_relecture_depot.sql), prouvée par le test SQL 150_relecture_depot.sql.
 // Tout est INVENTÉ (fournisseurs, villes, numéros, 100 €).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';

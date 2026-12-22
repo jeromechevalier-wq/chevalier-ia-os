@@ -551,6 +551,8 @@ end $$;
 create temp table avant_revenir as select (select count(*) from public.factures_meme_confirmes) as c, (select count(*) from public.factures_saisie_ecarts_gardes) as g, (select count(*) from public.factures_scans) as s;
 grant select on avant_revenir to public;
 -- 140 redéfinit aussi le cadenas : son retour arrière d'abord (128-revenir s'arrête si 140 est installée) ; 140 est remise à la fin de ce fichier.
+-- 150 aussi (140-revenir s'arrête si 150 est installée) : 150 est remise à la fin de ce fichier, après 140.
+\ir ../scripts/150-revenir.sql
 \ir ../scripts/140-revenir.sql
 \ir ../scripts/128-revenir.sql
 \ir ../migrations/111_relecture_identite.sql
@@ -630,3 +632,4 @@ select pg_temp.egal((pg_temp.oui(pg_temp.lu('M_ETATS')::uuid, pg_temp.lu('A_ETAT
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/140_relecture_code_toute_facture.sql
+\ir ../migrations/150_relecture_depot.sql
