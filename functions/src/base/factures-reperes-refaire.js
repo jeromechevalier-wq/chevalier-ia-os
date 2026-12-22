@@ -21,7 +21,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { creerAccesBase, ConfigurationAbsente, UTILISATEUR_ROBOT_LECTURE } from './porte-base.js';
 import { ErreurPorte } from './porte-requetes.js';
 import { lirePdf } from './lecture-factures/pdf.js';
-import { repererFacture } from './lecture-factures/reperes.js';
+import { repererFacture, NUMERO_A_VERIFIER } from './lecture-factures/reperes.js';
 import { noterReperesFacture, SQL_AUTRES_NUMEROS, facturesReperesInstalles, sansCadreDeNumero, NATURE_FACTURE, SQL_REPERES, SQL_LIGNES_POUR_REPERES } from './factures-reperes.js';
 import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from './factures-reperes-rattrapage.js';
 import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
@@ -89,6 +89,29 @@ export const SQL_JOURNAL = 'select public.journaliser_modification(\'factures\',
 export const SQL_CADRES_PAR_IDS = 'select r.id::text as id, r.nature, l."position"::int as "position", r.page::int as page, r.x::float8 as x, r.y::float8 as y, '
   + 'r.largeur::float8 as largeur, r.hauteur::float8 as hauteur, (l.archive_le is null) as ligne_active, (r.archive_le is not null) as archive '
   + 'from public.factures_reperes r join public.lignes_facture_lues l on l.id = r.ligne_id where r.facture_id = $1::uuid and r.id = any($2::uuid[]) order by r.id';
+
+/**
+ * C2a, cause 8 (22/12/2026), comptage SEULEMENT : combien d'AUTRES factures du même fournisseur (même SIREN, ou même fiche fournisseur) portent le même numéro rangé. Un numéro de client ou de
+ * bon rangé à la place du numéro de facture se répète d'une facture à l'autre. Lecture seule ; aucun cadre n'est retiré pour autant (raison « numero_a_verifier » du rapport).
+ */
+export const SQL_MEME_NUMERO = 'select count(*)::int as n from public.factures f join public.factures x on x.id = $1::uuid where f.id <> x.id and f.numero_normalise is not null '
+  + 'and f.numero_normalise = x.numero_normalise and (f.fournisseur_siren = x.fournisseur_siren or f.fournisseur_id = x.fournisseur_id)';
+/** Lit ce nombre sous un point de reprise (comme `autresNumerosDuFichier`) : une lecture en panne ne casse jamais la transaction ; elle rend null, rapporté « meme_numero: lecture_en_panne » dans la ligne de l'essai (jamais confondu avec 0). */
+async function memeNumeroAilleurs(cx, factureId) {
+  let point = false;
+  try {
+    await cx.interroger('savepoint meme_numero');
+    point = true;
+    const n = Number((await cx.interroger(SQL_MEME_NUMERO, [factureId]))?.rows?.[0]?.n);
+    await cx.interroger('release savepoint meme_numero');
+    return Number.isFinite(n) ? n : null;
+  } catch {
+    if (point) { try { await cx.interroger('rollback to savepoint meme_numero'); await cx.interroger('release savepoint meme_numero'); } catch { /* rien de plus */ } }
+    return null;
+  }
+}
+/** Les causes nommées de « numéro à vérifier » (liste fermée) : le mot voisin du numéro dans le PDF, le même numéro sur une autre facture du même fournisseur. */
+export const CAUSES_NUMERO_A_VERIFIER = Object.freeze(['mot_voisin', 'meme_numero']);
 
 const RE_ECO = new RegExp(MOTIF_ECO, 'i');
 const r6 = (v) => Math.round(Number(v) * 1e6) / 1e6;
@@ -192,7 +215,8 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
       try {
         autresNumeros = ((await cx.interroger(SQL_AUTRES_NUMEROS, [scan.fichier_path, factureId]))?.rows ?? []).map((x) => x?.numero).filter((x) => typeof x === 'string' && x.trim()).slice(0, 200);
       } catch { throw new ArretFacture('non_traitee', { raison: 'autres_numeros', etat, actifs }); }
-      return { scan, etat, actifs, lignes, numeroConnu, autresNumeros };
+      const memeNumero = await memeNumeroAilleurs(cx, factureId);
+      return { scan, etat, actifs, lignes, numeroConnu, autresNumeros, memeNumero };
     });
   } catch (e) {
     if (!(e instanceof ArretFacture)) throw e;
@@ -218,8 +242,9 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
   } catch { pages = null; }
   if (!pages) return { ...base, lecture: 'pdf_sans_positions' };   // rien d'écrit, RIEN d'archivé : les cadres d'avant (même posés par l'IA) restent
   let liste;
+  const diagnostic = {};
   try {
-    liste = reperer({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avant.scan.extraction, autresNumeros: avant.autresNumeros ?? [] });
+    liste = reperer({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avant.scan.extraction, autresNumeros: avant.autresNumeros ?? [], diagnostic });
     if (!Array.isArray(liste)) liste = [];
   } catch { return { ...base, lecture: 'regle_en_panne' }; }   // une règle qui plante ne retire jamais un cadre
 
@@ -237,7 +262,11 @@ export async function refaireCadresFacture({ acces, config, stockage, factureId,
   });
   const classes = comparer(avant.actifs);
   const detail = detailCadres(classes.vivants, classes);
-  const chiffres = { ...base, ...nombres(classes), empreinte: empreinteDetail(detail), ...(avecDetail ? { detail } : {}) };
+  // « Numéro à vérifier » (C2a) : une raison nommée du rapport, jamais une condition de l'écriture.
+  const aVerifier = [...(diagnostic.numero === NUMERO_A_VERIFIER ? ['mot_voisin'] : []), ...(avant.memeNumero > 0 ? ['meme_numero'] : [])];
+  // Lecture « même numéro » en panne (null) : nommée à part, jamais confondue avec 0.
+  const chiffres = { ...base, ...nombres(classes), empreinte: empreinteDetail(detail), ...(avecDetail ? { detail } : {}), ...(aVerifier.length ? { numero_a_verifier: aVerifier } : {}),
+    ...(avant.memeNumero === null ? { meme_numero: 'lecture_en_panne' } : {}) };
   const deplaces = (c) => [...c.hors.deplaces_meme_rangee, ...c.hors.deplaces_autre_rangee, ...c.numero.deplaces_meme_rangee, ...c.numero.deplaces_autre_rangee];
   const aEnvoyer = (c) => {
     if (niveau === 'tout') return rangeables;
