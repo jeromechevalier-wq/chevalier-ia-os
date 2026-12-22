@@ -8,10 +8,13 @@ import {
   TEXTES_CARTE_FICHE, resumeCarteFiche,
 } from '../js/modules/achatscommun/negociation-fournisseur-ecran.js';
 import { sommeHausse } from '../js/modules/achatscommun/hausse-an.js';
+import { jourParis } from '../js/modules/achatscommun/qui-quand.js';
 
 const P = (nom, montant) => ({ nom, perdu: montant === null ? { raison: 'pas de calcul' } : { montant }, etat: { article_fournisseur_id: `id-${nom}`, date_dernier: '2026-12-01', prix_dernier: 10 } });
 const ns = (t) => String(t).replace(/[\u202f\u00a0]/g, ' ');
-const jour = (n) => { const d = new Date(); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+// « Aujourd'hui + n jours » en jour de PARIS, comme l'écran (jourParis) : avant le 22/12/2026, le jour était pris en UTC et les tests
+// rendaient un jour de trop entre minuit et 1 h (2 h l'été), heure de Paris. `base` permet de fixer l'horloge.
+const jour = (n, base = new Date()) => { const d = new Date(`${jourParis(base.toISOString())}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 
 test('NG-3 les deux chiffres se partagent l’ancien total : la somme des deux est la somme des statuts en cours', () => {
   const prix = (a, b) => ({ nb_dates: 2, prix_premier: a, prix_avant: a, prix_dernier: b }); // 132 : « Hausse sur un an » part du prix d'avant
@@ -127,10 +130,21 @@ test('NG-11 pourcentage : rouge dès 5 % (la règle de Prix et hausses)', () => 
 
 test('NG-16 l’état d’un article : contacté vient de la décision, la relance à (dernière nouvelle + 7 jours)', () => {
   const maintenant = new Date();
-  const x = { id: 'd1', articleId: 'a1', nom: 'Ciment', d: { etat: 'en_discussion' }, aRelancer: false, inactivite: { le: jour(-3), jours: 3 } };
-  const e = etatArticle(x, { evenements: [{ type: 'contact', ecrit_le: `${jour(-5)}T10:00:00Z` }], maintenant });
-  assert.equal(e.contacte, true); assert.equal(e.jours, 5); assert.equal(e.relanceLe, jour(4));
+  const x = { id: 'd1', articleId: 'a1', nom: 'Ciment', d: { etat: 'en_discussion' }, aRelancer: false, inactivite: { le: jour(-3, maintenant), jours: 3 } };
+  const e = etatArticle(x, { evenements: [{ type: 'contact', ecrit_le: `${jour(-5, maintenant)}T10:00:00Z` }], maintenant });
+  assert.equal(e.contacte, true); assert.equal(e.jours, 5); assert.equal(e.relanceLe, jour(4, maintenant));
   assert.equal(etatArticle({ ...x, d: { etat: 'a_negocier' } }, { maintenant }).contacte, false);
+});
+
+test('NG-16b horloge fixée juste après minuit à Paris (22/12 à 00 h 14, encore le 21/12 en UTC) : les jours se comptent en jours de Paris', () => {
+  const maintenant = new Date('2026-12-21T23:14:00Z');
+  const x = { id: 'd1', articleId: 'a1', nom: 'Ciment', d: { etat: 'en_discussion' }, aRelancer: false, inactivite: { le: '2026-12-19', jours: 3 } };
+  const e = etatArticle(x, { evenements: [{ type: 'contact', ecrit_le: '2026-12-17T10:00:00Z' }], maintenant });
+  assert.equal(e.contactJour, '2026-12-17'); assert.equal(e.jours, 5); assert.equal(e.relanceLe, '2026-12-26');
+  assert.equal(jour(0, maintenant), '2026-12-22');
+  // Passage d'année : contact le 29/12, horloge au 01/01/2027 à 00 h 30 de Paris (31/12 en UTC) : 3 jours.
+  const an = etatArticle({ ...x, inactivite: { le: '2026-12-29', jours: 3 } }, { evenements: [{ type: 'contact', ecrit_le: '2026-12-29T09:00:00Z' }], maintenant: new Date('2026-12-31T23:30:00Z') });
+  assert.equal(an.jours, 3); assert.equal(an.relanceLe, '2027-01-05');
 });
 
 test('NG-17 mots interdits : « refusé », « Terminer », « CRM » absents des textes de l’écran ; « perdu » seulement dans « Perdu / an » et « triées par euros perdus »', () => {
