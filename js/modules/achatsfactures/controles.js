@@ -919,6 +919,8 @@ function avecLecture(x, c) {
   if (a.includes('annulee_remplacee')) points.push({ phrase: PHRASE_ANNULEE_REMPLACEE });
   if (a.includes('relecture_scan_non_retenue')) points.push({ phrase: PHRASE_RELECTURE_NON_RETENUE });
   if (a.includes('relecture_scan_autre_numero')) points.push({ phrase: PHRASE_RELECTURE_AUTRE_NUMERO });
+  // Blocs d'une facture d'intérim (règle d'un fournisseur, `bonsDeLaLecture` dans moteur.js) : toujours une alerte, jamais un blocage.
+  for (const [code, phrase] of Object.entries(PHRASES_BLOCS)) if (a.includes(code)) points.push({ phrase });
   // Échec TECHNIQUE de la relecture (réseau, refus, réponse coupée) : la première lecture reste, rien ne se contredit ; simple mention quand l'addition tombe juste.
   if (a.includes('relecture_scan_impossible')) points.push({ phrase: PHRASE_RELECTURE_IMPOSSIBLE, mention: sommeVerte ? MENTION_RELECTURE_IMPOSSIBLE : null });
   // Un seul point sans mention garde l'alerte : tous les points reprennent alors leurs mots d'alerte, dans l'ordre d'avant.
@@ -940,6 +942,14 @@ export const PHRASE_RELECTURE_AUTRE_NUMERO = 'relecture avec la règle du fourni
 const PHRASE_RELECTURE_IMPOSSIBLE = 'relecture avec la règle du fournisseur impossible : la première lecture est gardée';
 export const MENTION_RELECTURE_IMPOSSIBLE = 'relecture avec la règle du fournisseur impossible, première lecture gardée';
 export const PHRASE_RELECTURE_NON_RETENUE = 'relecture avec la règle du fournisseur non retenue : la première lecture est gardée';
+/** Une phrase par code que la règle des sociétés d'intérim peut donner (liste fermée `avertissementsBons` de fournisseurs/interim.js ; un test vérifie qu'aucun code n'est oublié). */
+export const PHRASES_BLOCS = Object.freeze({
+  bloc_total_different: 'le total d\'un bloc ne correspond pas à la somme de ses lignes : vérifier ce bloc',
+  blocs_somme_differente: 'la somme des blocs ne correspond pas au total de la facture : vérifier la facture',
+  bloc_non_verifie: 'nom ou semaine d\'un bloc introuvables dans le texte de la facture : blocs non rangés, vérifier',
+  blocs_incoherents: 'blocs de la facture non rangés : la lecture ne les a pas rendus dans l\'ordre, vérifier la facture',
+  ligne_total_de_bloc: 'une ligne semble être le total d\'un bloc ou porte encore la semaine : blocs non rangés, comparer avec le PDF',
+});
 const PHRASE_TTC = 'montants de lignes lus en TTC, convertis en HT : à vérifier';
 export const MENTION_TTC = 'lignes imprimées en TTC sur le document, converties en HT';
 export const MENTION_ECHEC_CODE = 'lue par l\'IA : la lecture propre au fournisseur n\'a pas abouti';

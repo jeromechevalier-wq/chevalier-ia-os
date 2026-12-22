@@ -229,6 +229,19 @@ describe('Achats par l’assistant : lectures', () => {
     assert.deepEqual(Object.keys(sans.bons[0]), ['type', 'numero', 'date', 'commande', 'chantier', 'premiereLigne', 'derniereLigne']);
   });
 
+  test('I5 bloc d’une facture d’intérim (type INT) : rendu « interim » avec la personne, la semaine, le contrat, les heures et le total ; ce qui manque vaut null', async () => {
+    const lire = async (plus) => {
+      const donnees = donneesDeBase();
+      donnees.lignes_facture = [{ id: id(409), facture_id: F1, position: 1, designation: 'Hrs normales', montant_ht: 100 }];
+      donnees.factures.find((f) => f.id === F1).extraction = { lignes_lues: [100], bons: [{ type: 'INT', numero: '2026.11 DUPONT MARTIN', date: null, commande: null, premiere_ligne: 1, derniere_ligne: 1, interimaire: 'DUPONT MARTIN', semaine: '2026.11', ...plus }] };
+      return (await service({ base: fausseBase({ donnees }) }).s.lireFacture({ email: EMAIL, factureId: F1 })).bons;
+    };
+    const base = { type: 'interim', numero: '2026.11 DUPONT MARTIN', date: null, commande: null, premiereLigne: 1, derniereLigne: 1, interimaire: 'DUPONT MARTIN', semaine: '2026.11' };
+    const chantier = `CHANTIER INVENTE ${'x'.repeat(150)}`;
+    assert.deepEqual(await lire({ qualification: 'COFFREUR', contrat: '0001', heures: 10, total_ht: 100, chantier }), [{ ...base, chantier, qualification: 'COFFREUR', contrat: '0001', heures: 10, totalHt: 100 }]);
+    assert.deepEqual(await lire({}), [{ ...base, chantier: null, qualification: null, contrat: null, heures: null, totalHt: null }]);
+  });
+
   test('K6 contact du fournisseur lu sur la facture (B3) : rendu tel quel, ou null avec la MÊME phrase que l’écran (pas écrit, pas cherché) ; l’extraction reste cachée', async () => {
     const { TEXTES_CONTACT_LU } = await import('../js/modules/achatsfactures/contact-lu.js');
     const contact = { nom: 'Contact exemple', fonction: 'chargé de clientèle', telephone: '04 00 00 00 00', email: 'contact@exemple.test' };

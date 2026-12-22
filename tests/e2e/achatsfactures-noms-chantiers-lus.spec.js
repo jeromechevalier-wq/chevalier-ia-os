@@ -90,6 +90,23 @@ test('C18 « Supprimer » : confirmation, puis l’écriture quitte la table (ac
   expect(await retraits(page)).toEqual([{ id: NOMS[0].id }]);
 });
 
+test('I8-e2e écriture apprise d’un bloc d’intérim : nom et adresse entiers (jusqu’à 200 caractères), la table ne déborde pas, et elle se supprime', async ({ page }) => {
+  const adresse = 'RUE DES LILAS;12 AVENUE DU PORT 13000 MARSEILLE 01';
+  const longue = `${`RESIDENCE INVENTEE BATIMENT C ${'AVENUE DU PORT 13000 '.repeat(9)}`.slice(0, 199)}9`;
+  const noms = [adresse, longue].map((ecrit, i) => ({ ...NOMS[0], id: `0000001${i}-0000-4000-8000-00000000000e`, ecrit }));
+  await ouvrir(page, { noms });
+  await expect(rangs(page).nth(0).locator('[data-role="nom-lu-ecrit"]')).toHaveText(adresse);
+  await expect(rangs(page).nth(1).locator('[data-role="nom-lu-ecrit"]')).toHaveText(longue);
+  await capturer(page, 'I8-reglages-ecriture-interim');
+  const deborde = await section(page).evaluate((s) => [...s.querySelectorAll('table, button')].some((e) => e.getBoundingClientRect().right > s.getBoundingClientRect().right + 1));
+  expect(deborde).toBe(false);
+  await rangs(page).nth(0).locator('[data-action="supprimer-nom-lu"]').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Supprimer', exact: true }).click();
+  await expect(rangs(page)).toHaveCount(1);
+  await expect(section(page)).not.toContainText(adresse);
+  expect(await retraits(page)).toEqual([{ id: noms[0].id }]);
+});
+
 test('C18b un refus de la porte : sa phrase est dite, la table reste', async ({ page }) => {
   await ouvrir(page, { refus: 'Cette écriture n’existe plus.' });
   await rangs(page).nth(0).locator('[data-action="supprimer-nom-lu"]').click();
