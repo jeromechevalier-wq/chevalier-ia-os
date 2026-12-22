@@ -27,7 +27,7 @@ export const COLONNES_ANALYSES = ['id', 'extraction'];
 /** Colonnes de la pile « Valider à la suite » (pile.js) : juste de quoi ordonner les factures à valider. */
 export const COLONNES_PILE = ['id', 'statut', 'created_at'];
 export const COLONNES_CHANTIERS = ['id', 'nom'];
-export const COLONNES_AGENCES = ['id', 'siret', 'fournisseur_id'];
+export const COLONNES_AGENCES = ['id', 'siret', 'fournisseur_id', 'nom_agence', 'ville', 'actif', 'fusionne_dans']; // B1a : les quatre dernières pour le contrôle « Agence du fournisseur »
 /** Fiches fournisseurs : seulement pour regrouper le filtre « Fournisseur » par fiche (A38, 29/11/2026). Affichage et filtrage seulement : rien n'est écrit. */
 export const TABLE_FICHES_FOURNISSEURS = 'fournisseurs';
 export const COLONNES_FICHES_FOURNISSEURS = ['id', 'siren', 'nom'];
@@ -99,7 +99,7 @@ export function rattacher(factures, chantiers, agences, fiches = [], nomsCourts 
 export function creerDonnees({ client, actions }) {
   /**
    * Toutes les factures, avec le nom du chantier et le SIRET de l'agence, puis les analyses des factures « à valider ».
-   * Renvoie { liste, complete, analysesLues, message, fichesLues }. `complete` = false si le plafond de lecture est atteint (la liste est dite incomplète à l'écran) ;
+   * Renvoie { liste, complete, analysesLues, message, fichesLues, agences }. `complete` = false si le plafond de lecture est atteint (la liste est dite incomplète à l'écran) ;
    * `analysesLues` = false si la 2e lecture (analyses) échoue : la liste reste utilisable, les pastilles des factures à valider restent grises.
    * A64 : `testsLus` = true si la vue des factures de test (036) a été lue : le menu « Marquer comme test » et le filtre « Tests » n'existent qu'alors.
    * Une lecture des tests en échec ne casse jamais la liste.
@@ -119,6 +119,9 @@ export function creerDonnees({ client, actions }) {
     let fiches = [];
     let fichesLues = false; // P6 : faux quand la lecture des fiches échoue ou est coupée (une panne n'est pas « aucun fournisseur reconnu » : le clic d'une ligne le sait)
     try { const fo = await c.lire(TABLE_FICHES_FOURNISSEURS, { colonnes: COLONNES_FICHES_FOURNISSEURS, tri: ['id'] }); fiches = fo.tronque ? [] : fo.lignes; fichesLues = !fo.tronque; } catch { fiches = []; }
+    // B1a : les agences avec leur entreprise, pour le contrôle « Agence du fournisseur » (aucune lecture de plus) ; l'une des deux lectures en échec ou coupée : null (contrôle gris).
+    const ficheDe = new Map(fiches.map((x) => [x.id, x]));
+    const agencesDeLaListe = agencesLues && fichesLues ? agences.map((x) => ({ ...x, fournisseur: ficheDe.get(x.fournisseur_id) ?? null })) : null;
     const complete = !lue.tronque && lue.lignes.length < MAXIMUM_FACTURES;
     const nomsCourts = await attendreNomsCourts(c); // 062 : jamais d'exception ; vrais noms si illisible ou trop lent
     const { liste, limite: limiteLecture } = await marquerAttenteLecture(rattacher(lue.lignes, chantiers.lignes, agences, fiches, nomsCourts), actions);
@@ -141,9 +144,9 @@ export function creerDonnees({ client, actions }) {
       for (const l of a.lignes) par[l.id] = l.extraction;
       // M16 : un SIREN ou un SIRET saisi à la main remplace la lecture, comme sur la fiche (pastilles de contrôle, agence proposée).
       const corrigee = fusionnerExtractions(liste, par).map((f) => (sirens.has(f.id) ? avecSirenAffiche(f, sirens.get(f.id)) : f));
-      return { liste: poserAvancement(marquerTests(corrigee, tests, essais), avancement), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture, avancementLu, avancementEnPanne };
+      return { liste: poserAvancement(marquerTests(corrigee, tests, essais), avancement), complete, analysesLues: true, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     } catch {
-      return { liste: poserAvancement(marquerTests(liste, tests, essais), avancement), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, limiteLecture, avancementLu, avancementEnPanne };
+      return { liste: poserAvancement(marquerTests(liste, tests, essais), avancement), complete, analysesLues: false, testsLus, message, fichesLues: fichesLues && agencesLues, agences: agencesDeLaListe, limiteLecture, avancementLu, avancementEnPanne };
     }
   }
 

@@ -676,6 +676,13 @@ export const COLONNES_CHANTIERS_EXAMINER = ['id', 'nom', 'client', 'adresse', 's
 /** Le nom du chantier d'une facture (jointure refaite par l'écran). */
 export const COLONNES_CHANTIER_NOM = ['id', 'nom'];
 export const COLONNES_AGENCES_EXAMINER = ['id', 'fournisseur_id', 'siret', 'nom_agence', 'ville', 'actif', 'fusionne_dans'];
+/** Le libellé d'une agence, partout le même : « Fournisseur · Agence · Ville ». */
+export const libelleAgence = (a) => {
+  const nom = a.fournisseur?.nom ?? 'Fournisseur inconnu';
+  // A49 : une agence créée sans SIRET porte sa ville pour nom ; la ville ne s'écrit alors qu'une fois.
+  const lieu = [a.nom_agence, a.ville].filter((x, i, t) => x && (i === 0 || String(x).toLowerCase() !== String(t[0] ?? '').toLowerCase())).join(' · ');
+  return lieu ? `${nom} · ${lieu}` : nom;
+};
 export const TABLE_FOURNISSEURS = 'fournisseurs';
 export const COLONNES_FOURNISSEURS = ['id', 'siren', 'nom', 'statut'];
 export const TABLE_LIGNES_FACTURE = 'lignes_facture';

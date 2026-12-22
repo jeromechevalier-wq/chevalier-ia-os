@@ -23,7 +23,8 @@ async function ouvrir(page) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await ecrireDocument('base_parametres/connexion', FICHE());
   await ecrireDocument('reglages_maison/identite', { raison_sociale: 'ENTREPRISE TEST', siren: '987654324', adresse_ligne1: '', adresse_ligne2: '', code_postal: '', ville: '', ligne_journal: 'ligneAdmin0000001' });
-  await poserFauxReseau(page, { factures: factures(), nbLignes: { a1: 3, a12: 1, vert1: 1, ttc1: 1 } });
+  await poserFauxReseau(page, { factures: factures(), nbLignes: { a1: 3, a12: 1, vert1: 1, ttc1: 1 },
+    agences: [{ id: 'ag-me', fournisseur_id: 'fo-me', siret: '50000004700018', nom_agence: 'Agence 1', ville: null, actif: true, fusionne_dans: null }] }); // B1a : l'agence est obligatoire, ici proposée par le SIRET
   await connecter(page, undefined, { route: 'achatsfactures/dev' });
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
   await page.locator('[data-action="colonnes"]').click();

@@ -218,13 +218,13 @@ describe('CO-11 à CO-14 : panne, facture pas lue, règle du vert, parité', () 
 describe('CO-16, CO-18, CO-19 : explications, version, alertes déclarées', () => {
   test('CO-16 Fenêtre d’explications : les phrases du §2.5 ; ni « motif » ni « bloquant »', () => {
     assert.deepEqual(EN_TETE.slice(0, 4), ['Vert : tout va bien.', 'Orange ou rouge : à regarder. Rien n’est bloqué.', 'Gris : contrôle non fait, ou information pas obligatoire.',
-      'Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.']);
+      'Obligatoire : numéro et date, totaux, SIREN du fournisseur, destinataire, agence du fournisseur, lignes. Tant qu’il en manque un, la facture n’est pas verte dans la liste.']);
     assert.ok(ACTIFS.some((a) => a.id === 'numero_date'));
     assert.doesNotMatch(readFileSync(new URL('../js/modules/achatsfactures/explications.js', import.meta.url), 'utf8').replace(/^\s*\/\/.*$/gm, ''), /motif|bloquant/i);
     assert.doesNotMatch(JSON.stringify([EN_TETE, EXPLICATIONS]), /motif|bloquant/i);
   });
-  test('CO-18 VERSION_REGLE = 5 (3 : « Accepter ce nom » ; 4 : Contrôles 1 ; 5 : FOU1) ; `etatDePastille` : non fait → non_controle, verte → aucun', () => {
-    assert.equal(VERSION_REGLE, 5);
+  test('CO-18 VERSION_REGLE = 6 (3 : « Accepter ce nom » ; 4 : Contrôles 1 ; 5 : FOU1 ; 6 : agence obligatoire) ; `etatDePastille` : non fait → non_controle, verte → aucun', () => {
+    assert.equal(VERSION_REGLE, 6);
     assert.equal(etatDePastille({ niveau: 'neutre', nonFait: 'panne', texte: PHRASE_PANNE }).etat, 'non_controle');
     assert.equal(etatDePastille({ niveau: 'ok', texte: 'Contrôles automatiques : tout va bien' }).etat, 'aucun');
   });
