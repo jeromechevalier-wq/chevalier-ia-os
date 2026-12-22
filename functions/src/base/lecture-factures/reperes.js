@@ -14,6 +14,13 @@
 // - cause 6 : la place d'un caractère dans son morceau suivait le nombre de caractères, pas leur largeur ; elle suit désormais les largeurs de la police Helvetica (`bordsDansLeMorceau`) ;
 // - cause 8 : un numéro de client ou de bon rangé à la place du numéro de facture recevait un cadre ; le mot voisin « client », « bon », « commande » le refuse (`numeroAVerifier`, raison nommée) ;
 // - cause 9 : un numéro de 3 ou 4 chiffres n'est encadré que près de « facture », « avoir » ou « n° » (comme avant) ; 1 ou 2 chiffres : jamais (comme avant).
+// C2b (22/12/2026), cadres des LIGNES ; une phrase par cause (aucun cadre posé avant n'est retiré ni changé de rangée) :
+// - cause 7 : une ligne de frais imprimée sur la même rangée que le tableau des totaux (« TOTAL HT = … » à droite du montant) ou que le mode de règlement et le taux de TVA (à gauche du libellé)
+//   recevait le cadre de TOUTE la rangée ; ces morceaux-là sont coupés (`cadreDeLigne`), le reste de la rangée est gardé tel quel ;
+// - cause 3 (K3-1) : une désignation lue plus longue que la rangée du montant (sa fin est imprimée sur la rangée juste en dessous) est retrouvée par ses premiers mots, seulement si la fin est
+//   bien sur la rangée suivante, dans la MÊME colonne, sans montant, et qu'UNE seule rangée du PDF convient (`candidatesParDebut`) ;
+// - cause 3 (K3-2) : une référence imprimée en 3e case ou plus loin, derrière une date (« date | n° de bon | RÉFÉRENCE | libellé ») est retrouvée, seulement si elle a 5 caractères ou plus dont un
+//   chiffre, n'est ni une date ni le numéro d'un bon, que le montant est APRÈS elle et qu'UNE seule rangée du PDF la porte avec le montant (`candidatesReferenceAilleurs`).
 // Mêmes règles de lecture que `bons-livraison.js` (référence = première cellule, ou deuxième après un numéro de ligne, montant HT sur la rangée, en-têtes de bons) : on en importe les briques, sans les modifier.
 import { norm, nombresDe, enteteDeBon, RE_FIN_DE_BLOC } from './bons-livraison.js';
 import { REGLES_FOURNISSEURS, reconnaitFournisseur } from './fournisseurs/index.js';
@@ -241,6 +248,81 @@ function candidatesParMots(rs, entetes, l) {
   });
   return trouvees.length === 1 ? trouvees : [];
 }
+// ── C2b, cause 3 : la désignation coupée sur deux rangées (K3-1), la référence dans une autre case (K3-2). Seulement pour une ligne sans cadre ; une seule rangée de tout le PDF, sinon rien. ──
+/**
+ * K3-1 : les rangées qui portent les PREMIERS mots de la désignation (2 mots au moins, 6 lettres au moins, du plus long au plus court) et le montant HT, dont la rangée SUIVANTE (même page) porte
+ * tous les mots qui manquent, commence dans la MÊME colonne que le morceau du début de la désignation (à 0,02 de la page près) et ne porte pas le montant (une suite de libellé n'a pas de prix ;
+ * sinon c'est une autre rangée du tableau : relu sur une vraie facture : une rangée d'intitulés de colonnes au-dessus de la vraie ligne). Une seule rangée de tout le PDF ;
+ * deux ou plus : aucune (on ne raccourcit pas davantage). Jamais un total, un report ou un en-tête de bon.
+ */
+function candidatesParDebut(rs, entetes, l) {
+  const ht = nombreOuNull(l.montant_ht);
+  const mots = norm(l.designation ?? '').split(' ').filter(Boolean);
+  if (ht === null || ht === 0 || mots.length < 3) return [];
+  for (let k = mots.length - 1; k >= 2; k -= 1) {
+    const debut = mots.slice(0, k).join(' ');
+    if (debut.replace(/ /g, '').length < 6) break;
+    const reste = mots.slice(k);
+    const trouvees = rs.filter((r, i) => {
+      if (entetes[i] || RE_REPORT.test(r.n) || RE_TOTAL.test(r.n) || !` ${r.n} `.includes(` ${debut} `) || !porteMontant(r.texte, ht)) return false;
+      const suivante = rs[i + 1];
+      if (!suivante || suivante.page !== r.page || !reste.every((m) => ` ${suivante.n} `.includes(` ${m} `)) || porteMontant(suivante.texte, ht)) return false;
+      const ici = r.morceaux.find((m) => ` ${norm(m.t)} `.includes(` ${mots[0]} `));
+      const la = suivante.morceaux.find((m) => ` ${norm(m.t)} `.includes(` ${reste[0]} `));
+      return Boolean(ici?.cadre && la?.cadre) && Math.abs(ici.cadre.x - la.cadre.x) <= 0.02;
+    });
+    if (trouvees.length === 1) return trouvees;
+    if (trouvees.length > 1) return [];
+  }
+  return [];
+}
+const RE_DATE_CELLULE = /^\d{1,2}[ ./-]\d{1,2}(?:[ ./-]\d{2,4})?$/;
+/**
+ * K3-2 : la référence (5 caractères normalisés ou plus, dont un chiffre ; jamais une date ni le numéro d'un bon lu) écrite seule dans une case de rang 3 ou plus, quand la 1re case de la rangée est
+ * une date ; le montant HT est cherché seulement dans les cases APRÈS la référence (jamais un numéro de bon ou de ligne pris pour le montant). Une seule rangée de tout le PDF ; sinon aucune.
+ * Une référence en 2e case derrière autre chose qu'un numéro de ligne (« AB12 | réf », « 1234 | réf ») reste refusée, comme avant (tests 12c.19).
+ */
+function candidatesReferenceAilleurs(rs, entetes, l, bons) {
+  const ht = nombreOuNull(l.montant_ht);
+  const ref = norm(l.reference_fournisseur ?? '');
+  if (ht === null || ht === 0 || ref.replace(/ /g, '').length < 5 || !/\d/.test(ref) || RE_DATE_CELLULE.test(ref)) return [];
+  if ((Array.isArray(bons) ? bons : []).some((b) => b && compact(String(b.numero ?? '')) === compact(ref))) return [];
+  const trouvees = rs.filter((r, i) => {
+    if (entetes[i] || RE_REPORT.test(r.n) || RE_TOTAL.test(r.n)) return false;
+    const cellules = r.texte.split(' | ');
+    if (!RE_DATE_CELLULE.test(cellules[0].trim())) return false;
+    const k = cellules.findIndex((c, j) => j >= 2 && norm(c) === ref);
+    return k >= 2 && porteMontant(cellules.slice(k + 1).join(' | '), ht);
+  });
+  return trouvees.length === 1 ? trouvees : [];
+}
+// ── C2b, cause 7 : le cadre d'une ligne s'arrête au tableau des totaux et au mode de règlement écrits sur la même rangée. ──
+const RE_MORCEAU_DE_TOTAUX = /^(?:total|net a payer|montant tva|tva)\b/;
+const RE_MORCEAU_DE_REGLEMENT = /\b(?:taux|traite|virement|reglement|echeance)\b/;
+/**
+ * Le cadre d'une ligne posée sur la rangée `r` : celui de la rangée (`cadreDeRangee`), sauf deux coupes, chacune prouvée sur la rangée elle-même :
+ * à droite, à partir du premier morceau APRÈS le dernier morceau qui porte le montant, s'il commence par « total », « net à payer » ou « TVA » ; à gauche, tout ce qui précède le morceau
+ * qui porte la référence (ou le premier mot de la désignation), si l'un de ces morceaux parle de taux, de traite, de virement, de règlement ou d'échéance. Montant ou début introuvable,
+ * aucune coupe à faire, ou un morceau sans cadre : le cadre de la rangée, comme avant.
+ */
+function cadreDeLigne(r, l, imprime = null) {
+  const entier = cadreDeRangee(r);
+  if (!entier) return entier;
+  const ms = r.morceaux;
+  const montants = [nombreOuNull(l.montant_ht), imprime].filter((v) => v !== null && v !== 0);
+  let fin = -1;
+  ms.forEach((m, i) => { if (montants.some((v) => porteMontant(String(m.t ?? ''), v))) fin = i; });
+  let a = 0, b = ms.length - 1;
+  if (fin >= 0 && fin < ms.length - 1 && RE_MORCEAU_DE_TOTAUX.test(norm(ms[fin + 1].t))) b = fin;
+  const ref = norm(l.reference_fournisseur ?? '');
+  const mot = norm(l.designation ?? '').split(' ').find((w) => w.length >= 3);
+  const debut = ms.findIndex((m) => (ref.length >= 3 && norm(m.t).includes(ref)) || (mot && ` ${norm(m.t)} `.includes(` ${mot} `)));
+  if (debut > 0 && ms.slice(0, debut).some((m) => RE_MORCEAU_DE_REGLEMENT.test(norm(m.t)))) a = debut;
+  if ((a === 0 && b === ms.length - 1) || a > b || (fin >= 0 && fin < a)) return entier;
+  const coupe = cadreDeRangee({ ...r, morceaux: ms.slice(a, b + 1) });
+  return coupe ?? entier;
+}
+
 // ── Où O a le droit de travailler : le découpage du PDF doit être PROUVÉ, des deux côtés (début de la facture traitée, fin de son segment), sinon O est coupé. ──
 const MOTS_QUI_COUPENT_UN_NUMERO = new Set(['du', 'le', 'date', 'page', 'client', 'montant', 'total', 'ttc', 'ht', 'n', 'no']);
 const PREFIXE_FACTURE = /^(?:facture(?: d acompte| de situation| rectificative| proforma)?(?: n| no| numero)?|(?:n|no|numero) de facture)\b ?/;
@@ -840,6 +922,9 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
       if (z.length) { c = z; zeroMulti = avecReference; zeroSansReference = !avecReference; }
     }
     if (!c.length) c = candidatesParMots(rs, entetes, l);
+    // C2b, cause 3 : seulement si rien d'autre n'a été trouvé, jamais pour une éco-contribution ; protégés (une erreur ne donne rien).
+    if (!c.length && !estEco(l)) c = essayer(() => candidatesReferenceAilleurs(rs, entetes, l, bons), []);
+    if (!c.length && !estEco(l)) c = essayer(() => candidatesParDebut(rs, entetes, l), []);
     const n0 = ecarterSigneContraire(departagerParSigne(sansSousTotal(c), l), l);
     let n = n0;
     // Ligne à 0 € sans référence dans un PDF qui montre un autre document : comme un écart, posée seulement dans la zone prouvée de sa facture.
@@ -935,7 +1020,8 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
   // Passage pour une règle de fournisseur qui FOURNIT elle-même les cadres de ses lignes (22/12/2026) : si elle en rend, on les prend ; sinon, ou en cas d'erreur, rien ne change.
   const fournis = essayer(() => cadresFournisParLaRegle(rs, aLire, extraction, regles), null);
   if (fournis) for (const [position, cadre] of fournis) poser('ligne', position, cadre);
-  else for (const [l, r] of posees) poser('ligne', Number(l.position), cadreDeRangee(r));
+  // C2b, cause 7 : le cadre de la ligne s'arrête au tableau des totaux et au mode de règlement de la même rangée ; une erreur : le cadre de la rangée, comme avant.
+  else for (const [l, r] of posees) poser('ligne', Number(l.position), essayer(() => cadreDeLigne(r, l, totalImprime(l)), null) ?? cadreDeRangee(r));
   // 2. Les bons : l'en-tête dont le numéro est celui du bon (un seul dans tout le PDF), puis la rangée du chantier dans le bloc de ce bon.
   const parNumero = (b) => rs.map((_, i) => i).filter((i) => entetes[i]?.numero && compact(entetes[i].numero) === compact(b.numero));
   const rangeesDeBons = new Set();

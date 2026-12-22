@@ -204,7 +204,8 @@ function fauxFetch(m, { coupe = null, statut = 200, avant = null, cadres = null,
     if (avant) await avant();
     if (statut !== 200) return { ok: false, status: statut, json: async () => ({}) };
     const lignes = m.dernieresLignes.filter((l) => !l.ajoutee_a_la_main);
-    const liste = cadres ?? lignes.map((l, i) => ({ n: i + 1, page: 1, x: 0.1, y: 0.2 + 0.05 * i, largeur: 0.8, hauteur: 0.02, texte: `${l.reference_fournisseur} ${l.designation} ${l.quantite} ${String(l.montant_ht.toFixed(2)).replace('.', ',')}` }));
+    // C2b : la fausse IA dit « memes: 1 » (une seule rangée porte le montant), champ désormais exigé par la validation.
+    const liste = cadres ?? lignes.map((l, i) => ({ n: i + 1, page: 1, x: 0.1, y: 0.2 + 0.05 * i, largeur: 0.8, hauteur: 0.02, memes: 1, texte: `${l.reference_fournisseur} ${l.designation} ${l.quantite} ${String(l.montant_ht.toFixed(2)).replace('.', ',')}` }));
     return { ok: true, status: 200, json: async () => ({ id: `gen-${m.appelsIA.length}`, model: 'exemple/modele', choices: [{ message: { content: JSON.stringify({ cadres: liste }) }, finish_reason: coupe ?? 'stop' }], usage: sansCout ? { prompt_tokens: 800, completion_tokens: 50 } : { prompt_tokens: 800, completion_tokens: 50, cost: 0.02 } }) };
   };
 }
