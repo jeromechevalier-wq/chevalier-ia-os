@@ -555,3 +555,13 @@ begin
   perform pg_temp.egal(v_liste, 'affectations_achats_controles_d_abord, assignations_ouvertes, factures_compter, sans_validation_actif, validations_ia_controles_d_abord',
     'C14 : 145 ne redéfinit aucune fonction existante');
 end $$;
+-- Le script de comptage (relecture Fable du 22/12) : il se joue ESPACE PAR ESPACE (sans espace posé il s'arrête : la sécurité par ligne forcée compterait zéro partout).
+-- Joué ici pour l'espace A, après le retour arrière et la remise de 145 (même forme que le test de 142).
+select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/145-comptage.sql
+do $$
+begin
+  perform pg_temp.entrer('espace-a', 'migration');
+  perform pg_temp.egal((select count(*) > 0 from public.factures_identite), true, 'C14 : avec l''espace posé, le comptage voit les factures de l''espace (jamais zéro partout)');
+  perform pg_temp.egal(pg_get_functiondef('public.sans_validation_actif()'::regprocedure) is not null, true, 'C14 : l''interrupteur est toujours là après le script de comptage (lecture seule)');
+end $$;
