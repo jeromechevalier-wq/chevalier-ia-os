@@ -300,6 +300,7 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/145_compter_sans_valider.sql
 \ir ../migrations/146_carnets_reprise_par_espace.sql
 \ir ../migrations/147_unites_imprimees.sql
+\ir ../migrations/149_agence_par_le_depot.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
 do $$

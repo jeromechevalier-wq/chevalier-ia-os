@@ -2006,3 +2006,53 @@ describe('C2 unité inconnue (achats-base.js, voie /action)', () => {
     assert.ok(!r.corps.includes('articles_reference_unite_liste') && !r.corps.includes('violates'), 'aucun texte de pg');
   });
 });
+
+// ———————————————————————————————————————————————— 149 (AD2, 22/12/2026) : le code postal d'une agence créée (bouton « Créer l'agence de <ville> », outil de l'assistant)
+describe('AD2 créer une agence avec son code postal (149)', () => {
+  const AGENCE = '00000000-0000-4000-8000-0000000001a1';
+  const ENTREPRISE = '00000000-0000-4000-8000-0000000001f1';
+  const AVEC_CP = { nom: 'creer_agence_avec_code_postal', ensemble: true, composite: false, vide: false,
+    noms: ['p_siret', 'p_siren', 'p_nom_fournisseur', 'p_nom_agence', 'p_ville', 'p_code_postal', 'p_qui', 'p_qui_id', 'agence_id', 'entreprise_id', 'existait'],
+    modes: ['i', 'i', 'i', 'i', 'i', 'i', 'i', 'i', 't', 't', 't'], types: ['text', 'text', 'text', 'text', 'text', 'text', 'text', 'uuid'] };
+  const base = (fonctions) => fausseBase((sql) => (/"creer_agence_(et_fournisseur|avec_code_postal)"/.test(sql) ? { rows: [{ agence_id: AGENCE, entreprise_id: ENTREPRISE, existait: false }] } : { rows: [] }), fonctions);
+  const appelDe = (b, fonction) => b.journal.find((j) => j.sql.includes(`"${fonction}"`));
+  const CORPS = { nom_fournisseur: 'Fournisseur A', siren: '123456789', nom_agence: 'Ville A', ville: 'Ville A' };
+
+  test('AD2-1 avec 149 et un code postal : la fonction avec code postal, p_code_postal passé, p_qui ajouté par la porte', async () => {
+    const p = monter({ base: base([...FONCTIONS, AVEC_CP]) });
+    const r = await appeler(p, 'POST', '/action/creer_agence', { entetes: NAV, corps: { ...CORPS, code_postal: '04000' } });
+    assert.equal(r.statut, 200, r.corps);
+    assert.deepEqual(r.json(), { ok: true, agence_id: AGENCE, fournisseur_id: ENTREPRISE, existait: false });
+    const a = appelDe(p.base, 'creer_agence_avec_code_postal');
+    assert.ok(a, 'la fonction avec code postal est appelée');
+    assert.match(a.sql, /"p_code_postal" => \$\d+::text/);
+    assert.ok(a.valeurs.includes('04000'));
+    assert.equal(a.valeurs.at(-1), 'lea@exemple.fr', 'p_qui = e-mail vérifié');
+    assert.equal(appelDe(p.base, 'creer_agence_et_fournisseur'), undefined, 'pas l’ancienne');
+  });
+
+  test('AD2-2 sans code postal, ou base sans 149 : l’ancien chemin, inchangé (jamais un argument inconnu)', async () => {
+    const p1 = monter({ base: base([...FONCTIONS, AVEC_CP]) });
+    assert.equal((await appeler(p1, 'POST', '/action/creer_agence', { entetes: NAV, corps: CORPS })).statut, 200);
+    assert.ok(appelDe(p1.base, 'creer_agence_et_fournisseur'));
+    assert.equal(appelDe(p1.base, 'creer_agence_avec_code_postal'), undefined);
+    const p2 = monter({ base: base(FONCTIONS) });
+    const r2 = await appeler(p2, 'POST', '/action/creer_agence', { entetes: NAV, corps: { ...CORPS, code_postal: '04000' } });
+    assert.equal(r2.statut, 200, r2.corps);
+    const a = appelDe(p2.base, 'creer_agence_et_fournisseur');
+    assert.ok(a && !a.sql.includes('p_code_postal'), 'base sans 149 : ancienne fonction, sans le code postal');
+    const p3 = monter({ base: base([...FONCTIONS, AVEC_CP]) });
+    await appeler(p3, 'POST', '/action/creer_agence', { entetes: NAV, corps: { ...CORPS, code_postal: '  ' } });
+    assert.ok(appelDe(p3.base, 'creer_agence_et_fournisseur'), 'un code postal vide = pas de code postal');
+  });
+
+  test('AD2-3 le refus « code postal faux » de la base est dit en français ; une valeur trop longue est refusée avant la base', async () => {
+    const e = traduireErreurAchats(erreurPg('code_postal_invalide'), 'creer_agence');
+    assert.deepEqual([e.statut, e.code, e.message], [400, 'code_postal_invalide', 'Le code postal doit avoir 5 chiffres.']);
+    assert.equal(traduireErreurAchats(erreurPg('code_postal_invalide'), 'modifier_agence').code, 'code_postal_invalide');
+    const p = monter({ base: base([...FONCTIONS, AVEC_CP]) });
+    const r = await appeler(p, 'POST', '/action/creer_agence', { entetes: NAV, corps: { ...CORPS, code_postal: '1'.repeat(201) } });
+    assert.equal(r.statut, 400);
+    assert.equal(p.base.ouvertures.n, 0);
+  });
+});
