@@ -11,6 +11,12 @@ reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/143_corriger_sans_rouvrir.sql
 \ir aides.inc
+-- 144 installée (PR 1b) : un rejeu de 143 se fait suivre d'un rejeu de 144 (en-tête de 143).
+select to_regprocedure('public.corriger_ligne_sans_rouvrir()') is not null as avec144 \gset
+\if :avec144
+\ir ../migrations/144_corriger_ligne_sans_rouvrir.sql
+\ir aides.inc
+\endif
 
 create or replace function pg_temp.devant(p_espace text, p_voie text default 'ecran') returns void language plpgsql as $$
 begin
@@ -271,8 +277,18 @@ begin
   end loop;
   perform pg_temp.accepter(g, 'U1');
   l := (select id from public.lignes_facture_lues where facture_id = g and archive_le is null limit 1);
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_reference', 'AUTRE')), 'facture_decidee_rouvrir', 'S7 : validée : référence d''une ligne refusée (jusqu''à 144)');
-  perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_unite', 'kg')), 'facture_decidee_rouvrir', 'S7 : validée : unité d''une ligne refusée (jusqu''à 144)');
+  -- Sans 144 : la référence et l'unité d'une ligne d'une facture validée restent refusées. Avec 144 : elles se corrigent (critères L1 à L6 du test 144).
+  if to_regprocedure('public.corriger_ligne_sans_rouvrir()') is null then
+    perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_reference', 'AUTRE')), 'facture_decidee_rouvrir', 'S7 : validée : référence d''une ligne refusée (sans 144)');
+    perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_unite', 'kg')), 'facture_decidee_rouvrir', 'S7 : validée : unité d''une ligne refusée (sans 144)');
+  else
+    perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_reference', 'AUTRE')), 'ok', 'S7 : validée : référence d''une ligne corrigée (avec 144)');
+    perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_unite', 'kg')), 'ok', 'S7 : validée : unité d''une ligne corrigée (avec 144)');
+  end if;
+  -- Facture rejetée : la référence et l'unité d'une ligne restent refusées, avec ou sans 144.
+  l := (select id from public.lignes_facture_lues where facture_id = f and archive_le is null limit 1);
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_reference', 'AUTRE')), 'facture_decidee_rouvrir', 'S7 : rejetée : référence d''une ligne refusée');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_unite', 'kg')), 'facture_decidee_rouvrir', 'S7 : rejetée : unité d''une ligne refusée');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.changer_agence_facture(%L, %L, %L, %L)', f, pg_temp.id('U1'), pg_temp.id('U2'), 'personne1@exemple.fr')),
     'facture_rejetee', 'S11 : facture rejetée : changer l''agence est refusé');
 end $$;
