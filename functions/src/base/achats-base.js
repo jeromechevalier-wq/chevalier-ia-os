@@ -1182,7 +1182,10 @@ const DETAILS_PAR_ACTION = Object.freeze({
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const CHAMPS_JOURNAL = ['action', 'statut', 'code', 'dureeMs'];
-export const NOMBRES_JOURNAL = Object.freeze(['points', 'avertissements', 'a_traiter', 'passent', 'agence_regle_1', 'agence_regle_2', 'agence_regle_3', 'agence_regle_4', 'agence_aucune']);
+export const NOMBRES_JOURNAL = Object.freeze(['points', 'avertissements', 'a_traiter', 'passent', 'agence_regle_1', 'agence_regle_2', 'agence_regle_3', 'agence_regle_4', 'agence_aucune',
+  // AD3 : les nombres de la règle du dépôt (essai chiffré), par raison.
+  'depot_depot_une_agence', 'depot_siret_secours', 'depot_depot_plusieurs_agences', 'depot_depot_sans_agence', 'depot_agences_sans_ville', 'depot_pas_de_depot_ni_siret',
+  'depot_siret_plusieurs_villes', 'depot_fournisseur_sans_agence', 'depot_sans_depot_lu']);
 
 /** Une ligne du journal du serveur : liste blanche de champs (comme ligneDeJournalDevisBase), valeurs courtes. */
 export function ligneDeJournalAchatsBase(entree) {
