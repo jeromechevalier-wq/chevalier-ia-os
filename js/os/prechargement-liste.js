@@ -236,7 +236,6 @@ export const PRECHARGEMENT = {
     'js/modules/achatsfactures/affectation-logique.js',
     'js/modules/achatsfactures/affectation-mots.js',
     'js/modules/achatsfactures/affectation-partage.js',
-    'js/modules/achatsfactures/agences.js',
     'js/modules/achatsfactures/appli.js',
     'js/modules/achatsfactures/bandeau-prix.js',
     'js/modules/achatsfactures/composants.js',

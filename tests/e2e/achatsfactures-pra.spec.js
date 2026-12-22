@@ -196,7 +196,7 @@ test('A.2 liste Factures : aucune carte n\'affiche de score, les pastilles ne pa
   await capturer(page, info, 'A2-liste-sans-score');
   await autreExaminer(page, 'a12');
   await versVerifications(page);
-  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(8); // Contrôles 1 (22/12/2026) : + « Numéro et date »
+  await expect(bloc(page, 'controles').locator('li.controle[data-etat]')).toHaveCount(9); // Contrôles 1 (22/12/2026) : + « Numéro et date » ; B1a : + « Agence du fournisseur »
   await expect(bloc(page, 'controles')).not.toContainText('Adresse d’envoi');
 });
 

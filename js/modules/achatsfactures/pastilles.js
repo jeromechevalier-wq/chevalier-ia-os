@@ -3,6 +3,7 @@
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
 import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine } from './controles.js';
 import { TEXTES_NON_FACTURE, lecturePasFinie } from './logique.js';
+import { agenceRetenue } from './agences.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
 export const LIMITE_HISTORIQUE = 500;
@@ -53,6 +54,7 @@ function textePasLue(facture, repli = null) {
 const versLiee = (f) => ({
   id: f.id, statut: f.statut, numero: f.numero, numero_normalise: f.numero_normalise ?? null, montant_ttc: f.montant_ttc, montant_ht: f.montant_ht ?? null, type_document: f.type_document ?? null, test: f.test === true, date_facture: f.date_facture,
   fournisseur: f.fournisseur, fournisseur_siren: f.fournisseur_siren ?? null, iban_normalise: f.iban_normalise ?? null, date_decision: f.date_decision,
+  etablissement_id: f.etablissement_id ?? null, // B1a : la dernière agence utilisée (règle 4 de preselectionAgence), comme les voisines de la fiche
   // N° de TVA de l'UE d'un fournisseur sans SIREN : connu seulement des factures dont l'analyse est lue (undefined = inconnu, jamais « aucun »).
   ...tvaUeConnue(f),
 });
@@ -143,8 +145,9 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `lignesContenu` : Map(identifiant → lignes lues) des factures de `idsAComparerContenu(toutes)`, ou null (lecture échouée) ; absent : pas de contrôle « même contenu » (comme avant).
  *  `essais` (A41) : { sirens: Set } des fournisseurs d'essai (achatscommun/essai.js), ou null (depuis le 12/12/2026 le contrôle SIRET ne consulte plus l'annuaire : sans effet sur lui).
  *  `ibansReconnus` (A2-2) : l'index des IBAN reconnus (Map clé du fournisseur → reconnaissances, `indexerIbansReconnus`), ou null : même contrôle qu'avant. Une reconnaissance ne change aucune pastille (le vert n'ajoute rien).
+ *  `agences` (B1a) : toutes les agences avec leur entreprise (lues UNE fois avec la liste), ou null (illisibles : contrôle « Agence » gris) ; absent : pas de contrôle de l'agence.
  */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null) {
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
   const index = indexerFournisseurs(toutes);
@@ -160,6 +163,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       if (siren || tvaUeDe(f.extraction)) memes = voisines;
       const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f) };
+      if (agences !== undefined) { options.agences = agences; options.agenceChoisie = agenceRetenue(f, agences, memes); }
       // Contrôles 0 : fournisseur de 500 factures ou plus, liste complète : « Doublon » ne compare que les factures de même numéro (ou même TTC et même date), tirées de l'index.
       // « IBAN » et « Doublon probable » gardent la limite (null : gris, sans effet sur le vert). Liste incomplète : `memes` reste null pour tous (vraie limite).
       if (raison === 'trop' && (siren || tvaUeDe(f.extraction))) options.memesDoublon = memesDoublonDe(f, index, groupeDe(f, index));
