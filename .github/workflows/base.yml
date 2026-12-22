@@ -1,0 +1,116 @@
+# Tests de la base (outils/base) : le passage ENTIER de outils/base/tester.js sur une base PostgreSQL 17 JETABLE, créée sur la machine de GitHub
+# puis arrêtée. Jusqu'au 22/12/2026, ces tests ne tournaient que sur le Mac, à la main : une migration pouvait être fusionnée avec la coche
+# « Tests » verte sans qu'aucun test de la base ait été joué.
+# Deux passages, en même temps, chacun sur sa machine :
+#   - « superutilisateur » : node outils/base/tester.js --avec-a-activer
+#   - « comme Cloud SQL »  : node outils/base/tester.js --comme-cloudsql --avec-a-activer (compte d'installation sans superutilisateur)
+# Chaque passage joue toutes les migrations deux fois, puis CHAQUE fichier de outils/base/tests sur une copie neuve (--tout-jouer : un fichier
+# rouge n'arrête pas le passage, le bilan liste tous les rouges). Aucun test n'est sauté ni allégé. Les contrôles au chronomètre sont rejoués
+# jusqu'à 3 fois (BASE_ESSAIS_VITESSE) sur une copie neuve, car la machine de GitHub est partagée ; encore trop lent au 3e essai = rouge.
+# Quand :
+#   - sur une PR qui touche outils/base/**, functions/src/base/** ou ce fichier : appelé par tests.yml (job « Base »), et la coche « Tests »
+#     l'attend (une PR qui touche la base ne peut plus avoir « Tests » vert si la base est rouge) ;
+#   - à chaque push sur main qui touche ces mêmes chemins ;
+#   - chaque nuit avec les tests de nuit (tests-nuit.yml) ;
+#   - à la main (bouton « Run workflow »).
+# Aucun secret, aucune vraie base : tester.js refuse PGHOST / DATABASE_URL et ne parle qu'à la base qu'il vient de créer, par une prise locale.
+name: Base
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'outils/base/**'
+      - 'functions/src/base/**'
+      - '.github/workflows/base.yml'
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branche ou commit à tester (vide = celui du lancement)
+        type: string
+        required: false
+        default: ''
+permissions:
+  contents: read
+jobs:
+  base:
+    name: Base (${{ matrix.nom }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nom: superutilisateur, options: '--avec-a-activer' }
+          - { nom: comme Cloud SQL, options: '--comme-cloudsql --avec-a-activer' }
+    env:
+      # La même version majeure que les bases réelles (outils/base/REGLES.md : PostgreSQL 17) ; tester.js refuse une version plus ancienne.
+      PG_BIN: /usr/lib/postgresql/17/bin
+      BASE_ESSAIS_VITESSE: '3'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # Paquet officiel de PostgreSQL (dépôt apt.postgresql.org). Il apporte initdb, pg_ctl, psql et les extensions fournies avec PostgreSQL
+      # (pg_trgm, demandée par les migrations ; dblink, demandée par quelques tests). Aucun serveur n'est créé ni démarré par l'installation
+      # (create_main_cluster = false) : tester.js crée lui-même sa base jetable dans un dossier temporaire.
+      - name: Installer PostgreSQL 17 (programmes seulement, aucun serveur démarré)
+        run: |
+          sudo apt-get update -qq
+          # Le dépôt officiel n'est ajouté que si la machine ne propose pas déjà le paquet postgresql-17.
+          if ! apt-cache show postgresql-17 > /dev/null 2>&1; then
+            sudo apt-get install -y -qq postgresql-common ca-certificates
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          fi
+          sudo mkdir -p /etc/postgresql-common/createcluster.d
+          echo "create_main_cluster = false" | sudo tee /etc/postgresql-common/createcluster.d/pas-de-serveur.conf
+          sudo apt-get install -y -qq postgresql-17
+          "$PG_BIN/postgres" --version
+          for p in initdb pg_ctl psql; do test -x "$PG_BIN/$p" || { echo "Introuvable : $PG_BIN/$p"; exit 1; }; done
+          for e in pg_trgm dblink; do test -f "/usr/share/postgresql/17/extension/$e.control" || { echo "Extension absente : $e"; exit 1; }; done
+      - name: Passage entier des tests de la base (${{ matrix.nom }})
+        env:
+          OPTIONS: ${{ matrix.options }}
+        # $OPTIONS non entouré de guillemets exprès : une liste d'options séparées par des espaces (valeurs fixes de la matrice ci-dessus).
+        run: |
+          set -o pipefail
+          node outils/base/tester.js --tout-jouer $OPTIONS 2>&1 | tee "$RUNNER_TEMP/base.txt"
+      # Le résumé du lancement : le bilan des rouges (ou la ligne « Tout est vert »), lisible sans ouvrir le journal. Ne change jamais la coche.
+      - name: Résumé (bilan des tests de la base)
+        if: always()
+        continue-on-error: true
+        env:
+          NOM: ${{ matrix.nom }}
+        run: |
+          {
+            echo "### Tests de la base — $NOM"
+            echo
+            echo '```'
+            if [ -f "$RUNNER_TEMP/base.txt" ]; then
+              if grep -q '^BILAN' "$RUNNER_TEMP/base.txt"; then sed -n '/^BILAN/,$p' "$RUNNER_TEMP/base.txt" | head -c 60000; else tail -n 25 "$RUNNER_TEMP/base.txt" | head -c 60000; fi
+              echo
+              echo "Fichiers de tests verts : $(grep -c '^  ok  test' "$RUNNER_TEMP/base.txt" || true) ; rejoués pour lenteur : $(grep -c '^  lent (essai' "$RUNNER_TEMP/base.txt" || true)"
+            else
+              echo "Le passage n'a pas démarré (voir l'étape d'installation)."
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Un seul résultat pour les deux passages : c'est lui que tests.yml et tests-nuit.yml lisent, et la coche à exiger si on veut l'exiger à part.
+  bilan:
+    name: Base
+    needs: base
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Réunir les deux passages
+        env:
+          RESULTAT: ${{ needs.base.result }}
+        run: |
+          echo "passages=$RESULTAT"
+          if [ "$RESULTAT" != "success" ]; then echo "Un passage des tests de la base a échoué, a été annulé ou n'a pas tourné : ÉCHEC (détail : résumé du lancement, ou journal des jobs « Base (…) »)."; exit 1; fi
+          echo "Tout est vert."

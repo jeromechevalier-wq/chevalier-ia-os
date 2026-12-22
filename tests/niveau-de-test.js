@@ -12,6 +12,9 @@ export const SENSIBLES = /^(firestore\.rules$|storage\.rules$|firebase[^/]*\.jso
 // Documentation seule : non publiée par Hosting (hosting.ignore de firebase.json) ou hors de tout déploiement.
 export const DOCS = /^(docs\/|wiki\/|README\.md$|CLAUDE\.md$|PROMPT-CONSTRUCTION\.md$|\.github\/A-FAIRE\.md$)/;
 const SPEC = /^tests\/e2e\/[A-Za-z0-9._-]+\.spec\.js$/;
+// La base (22/12/2026) : une PR qui touche ces chemins lance en plus le job « Base » (.github/workflows/base.yml : le passage entier de
+// outils/base/tester.js sur un PostgreSQL jetable), que la coche « Tests » attend. Mêmes chemins que le déclencheur « push » de base.yml.
+export const CHEMINS_BASE = /^(outils\/base\/|functions\/src\/base\/|\.github\/workflows\/base\.yml$)/;
 
 export function decider({ evenement, completDemande, etiquettes = '', fichiers = [], fichiersAjoutesOuModifies = [] }) {
   let complet = false;
@@ -28,7 +31,9 @@ export function decider({ evenement, completDemande, etiquettes = '', fichiers =
     specs = fichiersAjoutesOuModifies.filter((f) => SPEC.test(f)).map((f) => `${f.replace(/^tests\//, '')} `).join('');
   }
   const docs = evenement === 'pull_request' && !complet && fichiers.length > 0 && fichiers.every((f) => DOCS.test(f));
-  return { complet, plateforme, specs, docs };
+  // Indépendant du niveau (rapide ou complet) ; jamais avec « docs » (aucun de ces chemins n'est de la documentation seule).
+  const base = evenement === 'pull_request' && fichiers.some((f) => CHEMINS_BASE.test(f));
+  return { complet, plateforme, specs, docs, base };
 }
 
 function git(...args) {
@@ -46,9 +51,9 @@ function main() {
   const fichiers = pr ? git('diff', '--name-only', BASE, 'HEAD') : [];
   const ajoutes = pr ? git('diff', '--name-only', '--diff-filter=AM', BASE, 'HEAD') : [];
   const r = decider({ evenement: EVENEMENT, completDemande: COMPLET_DEMANDE, etiquettes: ETIQUETTES, fichiers, fichiersAjoutesOuModifies: ajoutes });
-  const sortie = { complet: String(r.complet), plateforme: r.plateforme, specs: r.specs, docs: String(r.docs) };
+  const sortie = { complet: String(r.complet), plateforme: r.plateforme, specs: r.specs, docs: String(r.docs), base: String(r.base) };
   const niveau = r.complet ? 'complet' : r.docs ? 'docs' : 'rapide';
-  console.log(`Niveau : ${niveau} (${fichiers.length} fichier(s) changé(s)). Parcours de la PR : ${r.specs.trim() || 'aucun'}.`);
+  console.log(`Niveau : ${niveau} (${fichiers.length} fichier(s) changé(s)). Parcours de la PR : ${r.specs.trim() || 'aucun'}. Tests de la base : ${r.base ? 'oui' : 'non'}.`);
   if (r.complet) {
     if (`,${ETIQUETTES},`.includes(',tests-complets,')) console.log('Étiquette tests-complets : palier complet.');
     const sensibles = fichiers.filter((f) => SENSIBLES.test(f));

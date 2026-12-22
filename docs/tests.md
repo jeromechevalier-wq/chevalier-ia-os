@@ -37,6 +37,19 @@ Pendant le travail, Claude ne lance que les tests du module qu'il touche (`npm r
 
 Pour relancer un run échoué : ouvre-le, puis « Re-run jobs » en haut à droite.
 
+## Les tests de la base sur GitHub (22/12/2026)
+
+Avant, les tests de la base (`outils/base/tester.js` : les migrations de `outils/base/migrations/` puis les fichiers de `outils/base/tests/`) ne tournaient que sur le Mac, à la main. Une migration pouvait donc être fusionnée avec la coche « Tests » verte sans qu'aucun test de la base ait été joué. Maintenant GitHub les joue, dans le workflow **« Base »** (`.github/workflows/base.yml`).
+
+- **Ce qu'il fait** : il installe PostgreSQL 17 (la version des vraies bases) sur la machine de GitHub, puis lance le passage ENTIER deux fois, sur deux machines en même temps : `Base (superutilisateur)` (`tester.js --avec-a-activer`) et `Base (comme Cloud SQL)` (`tester.js --comme-cloudsql --avec-a-activer`). Un dernier petit job, **`Base`**, réunit les deux. La base est jetable : créée pour le test, puis arrêtée. Aucune vraie base, aucun secret.
+- **Quand** : (1) sur chaque PR qui touche `outils/base/`, `functions/src/base/` ou `base.yml` ; (2) à chaque push sur `main` qui touche ces mêmes dossiers ; (3) chaque nuit, avec « Tests de nuit » (jobs `Nuit base`) : une nuit rouge de la base ouvre la même alerte que les autres ; (4) à la main : Actions > « Base » > « Run workflow ».
+- **La coche** : sur une PR qui touche la base, la coche **« Tests »** attend le job `Base` : elle n'est verte que si les tests de la base sont verts aussi. Sur une PR qui ne touche pas la base, le job `Base` est sauté (gris) et « Tests » ne dure pas plus longtemps. Il n'y a donc **rien à ajouter** dans les règles de la branche : ne pas y exiger « Base » à part (une PR qui ne touche pas la base ne produit pas cette coche et resterait bloquée).
+- **Lire un rouge** : ouvre le lancement (« Details » à droite de la ligne `Base`), puis « Summary » : le cadre « Tests de la base » donne le **BILAN**, avec le nom de chaque fichier rouge et son message. Tous les fichiers sont joués même si l'un est rouge (option `--tout-jouer`), pour tout voir en une fois. Une migration rouge, elle, arrête le passage.
+- **Les tests de vitesse** (fichiers 41, 45, 48, 49, 50, 52, 53, 54, 106, 132, 137 : « telle vue se lit en moins de 500 ms ») : la machine de GitHub est partagée et parfois lente. Un fichier dont le chronomètre est dépassé est rejoué, en entier, sur une copie neuve, jusqu'à 3 fois (`BASE_ESSAIS_VITESSE=3`). Aucun test n'est sauté ni allégé : encore trop lent au 3e essai, le fichier est rouge et le bilan écrit « LENT » au lieu de « ROUGE ».
+- **Différence avec le Mac** : l'horloge de la machine de GitHub est en heure universelle (comme une base Cloud SQL), celle du Mac à l'heure de Paris. Un test qui ne serait rouge que sur GitHub autour de minuit est à regarder sous cet angle.
+- **Pas couvert** : les essais `outils/base/tester-*.mjs` (la porte, la lecture, la trésorerie, le renommage…) se lancent toujours à la main sur le Mac.
+- **Sur le Mac, rien ne change** : `node outils/base/tester.js` s'arrête toujours au premier rouge, sans rejouer. Pour le même comportement que GitHub : `BASE_ESSAIS_VITESSE=3 node outils/base/tester.js --tout-jouer`.
+
 ## Le quota (plus un sujet depuis le 20/10/2026)
 
 Depuis que le dépôt est public (20/10/2026), les minutes de GitHub Actions sont gratuites : plus de quota à surveiller. Les mesures de minutes et les recommandations du 18/10/2026 (nuit un jour sur deux, pas de téléphone sur les PR, etc.) ne servent plus. Restent deux habitudes utiles : une PR, un sujet, fusionnée dans la journée (moins de runs gâchés), et la nuit qui saute si `main` n'a pas changé depuis 26 heures (le job « Main a-t-il changé ? »).

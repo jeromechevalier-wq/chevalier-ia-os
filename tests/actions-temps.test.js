@@ -69,7 +69,7 @@ describe('4 tests.yml : la coche « Tests » et la voie Docs', () => {
   const yml = lire('.github/workflows/tests.yml');
   test('4 un job Docs, final dépend de docs, nom Tests unique et inchangé', () => {
     assert.match(yml, /\n    name: Docs\n/);
-    assert.match(yml, /needs: \[niveau, rapide, docs, complet-navigateur, complet-sans-navigateur\]/);
+    assert.match(yml, /needs: \[niveau, rapide, docs, complet-navigateur, complet-sans-navigateur, base\]/);
     assert.equal(yml.match(/^\s+name: Tests$/gm).length, 1);
     assert.match(yml, /name: Tests\n    needs:[^\n]*\n    if: always\(\)\n/);
     assert.match(yml, /types: \[opened, synchronize, reopened, labeled\]/);
@@ -86,6 +86,50 @@ describe('4 tests.yml : la coche « Tests » et la voie Docs', () => {
     assert.match(nuit, /workflow_dispatch/);
     assert.ok(!/^\s+name: Tests$/m.test(nuit));
     assert.ok(!/GITHUB_STEP_SUMMARY/.test(nuit), 'pas de mesure dans tests-nuit.yml');
+  });
+});
+
+describe('6 tests de la base sur GitHub (22/12/2026)', () => {
+  const base = lire('.github/workflows/base.yml');
+  const yml = lire('.github/workflows/tests.yml');
+  const nuit = lire('.github/workflows/tests-nuit.yml');
+  test('6 decider : une PR qui touche la base, la porte ou base.yml lance Base ; les autres non', () => {
+    assert.equal(decider({ ...PR, fichiers: ['outils/base/migrations/001_x.sql'] }).base, true);
+    assert.equal(decider({ ...PR, fichiers: ['js/a.js', 'functions/src/base/porte-base.js'] }).base, true);
+    assert.equal(decider({ ...PR, fichiers: ['.github/workflows/base.yml'] }).base, true);
+    assert.equal(decider({ ...PR, fichiers: ['outils/base/REGLES.md'] }).docs, false);
+    assert.equal(decider({ ...PR, fichiers: ['js/a.js', 'functions/src/autre/x.js', 'outils/autre/x.js'] }).base, false);
+    assert.equal(decider({ ...PR, fichiers: ['docs/x.md'] }).base, false);
+    assert.equal(decider({ ...PR, fichiers: [] }).base, false);
+    assert.equal(decider({ evenement: 'workflow_dispatch', completDemande: 'true' }).base, false);
+  });
+  test('6 base.yml : les mêmes chemins que decider, lecture seule, aucun secret, PostgreSQL 17, rien de sauté', () => {
+    const chemins = [...base.matchAll(/^      - '([^']+)'$/gm)].map((m) => m[1]);
+    assert.deepEqual(chemins, ['outils/base/**', 'functions/src/base/**', '.github/workflows/base.yml']);
+    for (const c of chemins) assert.equal(decider({ ...PR, fichiers: [c.replace(/\*\*$/, 'x')] }).base, true, c);
+    assert.match(base, /\npermissions:\n  contents: read\njobs:/);
+    assert.equal(base.match(/permissions:/g).length, 1, 'aucune autre permission');
+    assert.ok(!/secrets\./.test(base) && !/github\.token|GH_TOKEN/.test(base), 'aucun secret ni jeton');
+    assert.match(base, /PG_BIN: \/usr\/lib\/postgresql\/17\/bin/);
+    assert.match(base, /node outils\/base\/tester\.js --tout-jouer \$OPTIONS/);
+    assert.match(base, /options: '--avec-a-activer'/);
+    assert.match(base, /options: '--comme-cloudsql --avec-a-activer'/);
+    assert.ok(!/--seul/.test(base), 'jamais de passage partiel');
+    assert.match(base, /workflow_call:/); assert.match(base, /workflow_dispatch:/); assert.match(base, /branches: \[main\]/);
+    assert.ok(!/^\s+name: Tests$/m.test(base), 'aucun job nommé Tests');
+    assert.ok(!/pull_request/.test(base), 'les PR passent par tests.yml (sinon deux lancements)');
+  });
+  test('6 tests.yml : Base tourne si base=true, sans secret transmis, et la coche Tests l\'attend', () => {
+    assert.match(yml, /\n  base:\n    name: Base\n    needs: niveau\n    if: needs\.niveau\.outputs\.base == 'true'\n    uses: \.\/\.github\/workflows\/base\.yml\n/);
+    assert.ok(!/secrets: inherit/.test(yml) && !/secrets: inherit/.test(nuit));
+    assert.match(yml, /base: \$\{\{ steps\.niveau\.outputs\.base \}\}/);
+    assert.match(yml, /BASE: \$\{\{ needs\.base\.result \}\}/);
+    assert.match(yml, /if \[ "\$BASE_NIVEAU" = "true" \]; then\n\s+\[ "\$BASE" = "success" \] \|\| \{[^\n]*exit 1; \}\n\s+else\n\s+\[ "\$BASE" = "skipped" \] \|\| \{[^\n]*exit 1; \}\n\s+fi/);
+  });
+  test('6 tests-nuit.yml : la base est jouée sur main et une nuit rouge de la base ouvre l\'alerte', () => {
+    assert.match(nuit, /\n  nuit-base:\n    name: Nuit base\n    needs: changement\n    if: needs\.changement\.outputs\.lancer == 'true'\n    uses: \.\/\.github\/workflows\/base\.yml\n    with:\n      ref: main\n/);
+    assert.match(nuit, /needs: \[nuit-navigateur, nuit-sans-navigateur, nuit-base\]/);
+    assert.match(nuit, /needs\.nuit-base\.result == 'failure' \|\| needs\.nuit-base\.result == 'cancelled'/);
   });
 });
 
