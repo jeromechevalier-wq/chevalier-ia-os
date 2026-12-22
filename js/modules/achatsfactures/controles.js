@@ -14,7 +14,7 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
  * 138 (statut des contrôles, A1a, 21/12/2026) : la version des règles de contrôle. Le statut rangé dans la base garde la version qui l'a calculé ; un statut d'une autre version est
  * « périmé » et se recalcule (statut-controles.js). À AUGMENTER de 1 à chaque changement d'une règle de ce fichier ou de pastilles.js qui peut changer une pastille.
  */
-export const VERSION_REGLE = 1;
+export const VERSION_REGLE = 2; // 2 : Contrôles 0, le « Doublon » des fournisseurs de 500 factures ou plus est fait (option `memesDoublon`)
 
 export const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -356,6 +356,22 @@ export function numeroNormalise(n) {
 /** Rouge : même fournisseur (SIREN) et même numéro qu'une facture déjà acceptée (la base refuserait d'ailleurs l'acceptation).
  *  Orange : même numéro qu'une facture encore à valider, ou, sans numéro lu, même montant TTC et même date qu'une facture non refusée.
  *  Gris : SIREN non lu, ou ni numéro ni repli possible. Les factures refusées ne comptent pas. */
+/**
+ * Contrôles 0 (22/12/2026) : ce que le contrôle « Doublon » compare, pour LIRE seulement ces factures-là (fournisseur de 500 factures ou plus).
+ * La MÊME lecture du numéro que `controleDoublon` : `{ numero }` (numéro normalisé), sinon `{ ttc, date }` (même TTC et même date), sinon null (rien à comparer : le contrôle ne lit aucune voisine).
+ * `f` : la facture telle que `controlerFacture` la donne (une analyse en erreur n'est pas lue).
+ */
+export function cleDoublon(f) {
+  const x = f?.extraction_erreur ? null : f?.extraction;
+  const numero = f?.numero_normalise ?? numeroNormalise(f?.numero ?? x?.numero);
+  if (numero) return { numero };
+  if (f?.montant_ttc != null && f?.date_facture) return { ttc: f.montant_ttc, date: f.date_facture };
+  return null;
+}
+/** La clé d'une voisine pour l'index de la liste : son numéro normalisé, et « TTC en centimes | date » (les deux comparaisons de `controleDoublon`). */
+export const numeroDeVoisine = (a) => a?.numero_normalise ?? numeroNormalise(a?.numero);
+export const ttcDateDeVoisine = (a) => (a?.montant_ttc != null && a?.date_facture ? `${Math.round(a.montant_ttc * 100)}|${a.date_facture}` : null);
+
 export function controleDoublon(f, autres) {
   const base = { id: 'doublon', titre: 'Doublon' };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
@@ -782,15 +798,17 @@ export function problemeLecture(f) {
 
 /** Les six vérifications actives (plus le « Doublon probable (même contenu) » quand l'appelant donne `contenu`, voir `controleDoublonContenu` : { lignes, lignesVoisines } ; sans `contenu`, rien de plus) (« Doublon » et « IBAN » ont besoin des autres factures du même fournisseur, null si leur lecture a échoué ; « Lignes » a besoin des lignes lues, null si leur lecture a échoué).
  *  `identite` : voir `controleDestinataire` (null = destinataire non vérifié).
- *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret). */
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [] } = {}) {
+ *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret).
+ *  `memesDoublon` (Contrôles 0, 22/12/2026) : les factures du même fournisseur qui portent la même clé que celle-ci (`cleDoublon` : même numéro, sinon même TTC et même date), lues À PART
+ *  quand le fournisseur a 500 factures ou plus (`memeFournisseur` est alors null) ; elles seules vont au contrôle « Doublon ». Absente : `memeFournisseur`, comme avant ; null : lecture en échec. */
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [], memesDoublon = undefined } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   if (documentNonFacture(f, lignes)) return [controleNonFacture()];
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
   const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataireFacture(f, x, identite)];
   const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
-  const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memeFournisseur);
+  const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memesDoublon === undefined ? memeFournisseur : memesDoublon);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const iban = controleIban(e, memeFournisseur, { ibansReconnus });
   const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
