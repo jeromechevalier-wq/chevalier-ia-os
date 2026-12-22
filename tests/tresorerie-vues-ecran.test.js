@@ -161,7 +161,7 @@ describe('C13 la Trésorerie marche sans les Achats', () => {
     assert.ok(fichiers.includes('js/modules/crm/barre-liste.js'), 'la barre commune est bien utilisée');
     for (const f of fichiers) {
       assert.doesNotMatch(f, /js\/modules\/(achatsfactures|achatsfournisseurs|achatschantiers|achatsarticles|tableauachats)\//, f);
-      if (f.startsWith('js/modules/crm/')) assert.equal(f, 'js/modules/crm/barre-liste.js', f);
+      if (f.startsWith('js/modules/crm/')) assert.ok(['js/modules/crm/barre-liste.js', 'js/modules/crm/recherche-texte.js'].includes(f), f); // + la comparaison commune des recherches (22/12/2026), fichier pur sans import
     }
   });
 });

@@ -1,6 +1,7 @@
 // Logique pure de « l'application Factures » (27/11/2026, maquette v3 validée) : aucun import de la coque, aucun réseau, aucun écran. Se teste seule (tests/achatsfactures-appli.test.js).
 // Ce fichier calcule : les durées des animations, la liste des fournisseurs du volet, le fournisseur d'une facture (connu ou nouveau),
 // les chiffres du tableau de bord des factures et le bilan de fin de pile. Rien n'est inventé : une donnée absente donne « — » ou null, jamais un nombre deviné.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { normaliserIban, sirenDe } from './controles.js';
 import { centimesSignes, dateFr } from './logique.js';
 import { CHAMPS_SOUS_CADENAS } from '../achatscommun/cles-metier.js';
@@ -49,7 +50,7 @@ export const sirenFacture = (f) => f?.fournisseur_siren ?? sirenDe(f?.extraction
 
 /** Texte comparé sans accents ni majuscules (recherche du volet, nom exact d'un fournisseur). */
 export const sansAccents = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-export const correspond = (texte, recherche) => sansAccents(texte).includes(sansAccents(recherche));
+export const correspond = (texte, recherche) => correspondSaisie(recherche, [texte], { phrase: true });
 
 /**
  * Le fournisseur enregistré d'une facture, ou null. Dans l'ordre : son SIREN ; sinon l'agence déjà reliée à la facture (`etablissement_id` : agence → fournisseur) ;

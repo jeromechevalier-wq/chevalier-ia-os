@@ -4,6 +4,30 @@
 import { geste, noterSuivi, lireAgenceFacture, lireHausseArticle } from './a-negocier-donnees.js';
 import { lireFacturesHausse } from './negociation-message-donnees.js';
 
+/** Le dossier des PDF des factures et la durée du lien signé : les mêmes que la page d'une facture (achatsfactures/donnees-examiner.js ; égalité vérifiée par un test, ce dossier n'importe pas un module). */
+export const DOSSIER_FACTURES = 'factures';
+export const SECONDES_LIEN_FACTURE = 600;
+/** Nombre d'identifiants par lecture : l'adresse de la requête reste courte (une seule lecture en dessous). */
+export const PAQUET_FICHIERS = 80;
+async function clientDe(client) {
+  if (client) return client;
+  const m = await import('../../os/acces-base.js'); await m.connexionPrete();
+  return m.clientBase();
+}
+/**
+ * Où est le fichier de chaque facture : Map identifiant → chemin (null : facture sans fichier) ; une facture absente de la réponse n'est pas dans la Map. Lecture seule ; LÈVE une erreur si la lecture
+ * échoue (l'écran dit « pas disponible », jamais « pas de fichier »).
+ */
+export async function lireFichiersFactures(ids, client) {
+  const uniques = [...new Set((ids ?? []).filter((x) => x !== null && x !== undefined && x !== '').map(String))];
+  if (!uniques.length) return new Map();
+  const c = await clientDe(client);
+  const paquets = Array.from({ length: Math.ceil(uniques.length / PAQUET_FICHIERS) }, (_, i) => uniques.slice(i * PAQUET_FICHIERS, (i + 1) * PAQUET_FICHIERS));
+  const lus = await Promise.all(paquets.map((p) => c.lire('factures', { colonnes: ['id', 'fichier_path'], filtres: [['id', 'in', p]], tri: ['id'] })));
+  if (lus.some((r) => !r || r.tronque)) throw new Error('Lecture des fichiers incomplète');
+  return new Map(lus.flatMap((r) => r.lignes ?? []).map((l) => [String(l.id), l.fichier_path || null]));
+}
+
 const PAS_DISPONIBLE = 'Pas disponible pour l’instant.';
 /** Un appel de porte de N1/N2 : une base qui n'a pas encore la migration répond `pas_installe` : un message vrai, la saisie reste. */
 async function porte(nom, corps, actions) {
@@ -32,6 +56,9 @@ export function creerGestesNegociation({ client, actions } = {}) {
     lireAgence: (factureId) => lireAgenceFacture(factureId, valeur(client)),
     lireHausse: (articleId) => lireHausseArticle(articleId, valeur(client)),
     lireFactures: (items) => lireFacturesHausse(items, valeur(client)),
+    // 22/12/2026 : « Factures citées dans ce message » : où sont les fichiers (une lecture groupée), puis le contenu d'UN fichier, au clic seulement.
+    lireFichiersFactures: (ids) => lireFichiersFactures(ids, valeur(client)),
+    lireFichierFacture: async (chemin) => (await clientDe(valeur(client))).lireFichier(DOSSIER_FACTURES, chemin, SECONDES_LIEN_FACTURE),
     lireNomEntreprise: () => lireNomEntreprise(),
     // N1 : les contacts du fournisseur
     ajouterContact: (corps) => porte('ajouter_contact_fournisseur', corps, valeur(actions)),

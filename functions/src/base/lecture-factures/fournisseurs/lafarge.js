@@ -410,6 +410,18 @@ function blocsDesBons({ rangees, lignes }) {
   return sortie;
 }
 
+/** Un texte lu par l'IA, à plat : majuscules, sans accents, espaces réduits ; '' si ce n'est pas un texte. */
+const aPlat = (v) => (typeof v === 'string' ? v.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim() : '');
+/**
+ * La relecture d'un scan recopie-t-elle les DEUX mentions imprimées d'un avoir ? Le titre commence par le mot AVOIR et ne dit pas FACTURE (sauf « Facture Ref. », la facture que l'avoir corrige) ;
+ * le libellé du montant final dit CREDIT et jamais PAYER. Tout autre cas (absent, pas un texte, « FACTURE D'AVOIR ») : faux, le moteur garde alors la première lecture.
+ */
+function prouveAvoir(json) {
+  const titre = aPlat(json?.titre_document).replace(/\bFACTURE REF\b/g, ' ');
+  const net = aPlat(json?.mention_net);
+  return /^AVOIR\b/.test(titre) && !titre.includes('FACTURE') && /\bCREDIT\b/.test(net) && !net.includes('PAYER');
+}
+
 const REF = 'PR Lafarge';
 const DEPUIS = '2026-12-22';
 export default Object.freeze({
@@ -420,6 +432,9 @@ export default Object.freeze({
   entetes: Object.freeze([]),   // jamais par une mention de texte : le SIREN seul (champ lu, ou écrit comme numéro isolé)
   // Beaucoup de ses factures sont des scans : la règle n'y est reconnue qu'après une première lecture (SIREN lu), le moteur relit alors UNE fois avec la consigne ci-dessous.
   relireLesScans: true,
+  // Ses avoirs sont imprimés SANS signe moins : la première lecture d'un scan les croit factures. La relecture recopie deux mentions imprimées (gardées dans l'analyse), qui seules permettent l'avoir.
+  clesLues: Object.freeze([Object.freeze({ cle: 'titre_document', max: 80 }), Object.freeze({ cle: 'mention_net', max: 60 })]),
+  prouveAvoir,
   lire,
   rangeeDeBon,      // cadres jaunes des bons (reperes.js)
   cadresDeLignes,   // cadres jaunes des lignes, repérés par ce fichier (reperes.js les prend tels quels)
@@ -429,7 +444,7 @@ export default Object.freeze({
     'Consigne propre à ce fournisseur (Lafarge Béton) :',
     '- Un bon de livraison est un bloc de plusieurs lignes : il commence à la ligne qui porte la date, le site expéditeur et le numéro de bon, et toutes les lignes dessous sont du même bon, jusqu\'au bon suivant.',
     '- Le numéro de bon n\'est jamais recopié dans la désignation ni dans la référence des autres lignes ; le site expéditeur n\'est pas le chantier.',
-    '- Un document titré « avoir » est un avoir, jamais une facture.',
+    '- Copie dans "titre_document" le titre imprimé du document, mot pour mot (par exemple « FACTURE Nº … » ou « AVOIR Nº … »), et dans "mention_net" le libellé imprimé devant le montant final, mot pour mot ; null si tu ne le lis pas, sans jamais le deviner. Un avoir (titre « AVOIR Nº », « NET A VOTRE CREDIT ») : "total_ht", "total_tva" et "total_ttc" NÉGATIFS, même si la page les imprime sans signe ; quantités, prix et montants des lignes positifs, tels qu\'imprimés. Une facture : totaux positifs, toujours.',
     '- Le poids CO2 et la classe du béton ne sont jamais la quantité ni le prix d\'une ligne.',
     '- Toutes les lignes d\'un bon (surcharge énergie, contribution environnementale, voyage incomplet, temps d\'immobilisation, pompe) sont des lignes ordinaires, jamais des frais : "frais": false, avec leur "quantite", leur "unite" et leur "prix_unitaire_ht" tels qu\'imprimés sur leur rangée. Seules l\'éco-participation et les frais de facturation restent des frais.',
   ].join('\n'),
@@ -439,6 +454,7 @@ export default Object.freeze({
     { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Lues par le code si son SIREN est sur la rangée « RCS » ; IBAN et adresse du fournisseur complétés par un appel d\'IA (coût noté). Sinon : lecture commune.', depuis: DEPUIS, ref: REF },
     { code: 'scans_relus', nom: 'Scans relus avec sa consigne', quoi: 'Un scan dont la lecture donne son SIREN est relu une fois avec sa consigne ; gardé seulement si juste, avec même numéro, même date, mêmes totaux.', depuis: DEPUIS, ref: REF },
     { code: 'type', nom: 'Facture ou avoir', quoi: 'Le type vient du titre imprimé (« FACTURE Nº » ou « AVOIR Nº ») : un avoir est lu comme un avoir.', depuis: DEPUIS, ref: REF },
+    { code: 'avoir_scanne', nom: 'Avoir scanné', quoi: 'Rangé en avoir si la relecture recopie le titre « AVOIR » et la mention de crédit, avec même numéro, date et totaux ; sinon la première lecture reste.', depuis: DEPUIS, ref: REF },
     { code: 'pages_ignorees', nom: 'Pages de texte ignorées', quoi: 'Seules les pages qui portent le titre répété de la facture sont lues ; les conditions de vente et les pages de texte ne le sont jamais.', depuis: DEPUIS, ref: REF },
     { code: 'totaux', nom: 'Totaux', quoi: 'Total HT sur la rangée « VOLUME TOTAL CLIENT », TVA et TTC sur le tableau des taux et « à payer », même sur une autre page ; tout doit tomber juste au centime.', depuis: DEPUIS, ref: REF },
     { code: 'bons', nom: 'Bons de livraison', quoi: 'Un bon est un bloc de lignes : de la rangée « date, site, N° de bon » jusqu\'au bon suivant, même sur la page d\'après.', depuis: DEPUIS, ref: REF },

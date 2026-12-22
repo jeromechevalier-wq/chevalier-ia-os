@@ -60,12 +60,13 @@ describe('V2 lecture seule par la couche d’accès, écritures par les actions 
 });
 
 describe('V3 imports : seuls le module, le code commun des Achats, la coque et la barre de liste commune', () => {
-  test('V3 aucun import d’un autre module, hors achatscommun et js/modules/crm/barre-liste.js', () => {
+  test('V3 aucun import d’un autre module, hors achatscommun, js/modules/crm/barre-liste.js et la comparaison commune des recherches', () => {
     for (const f of fichiers) {
       for (const m of lire(f).matchAll(/from '([^']+)'/g)) {
         if (!m[1].startsWith('.')) continue;
         const resolu = join('/', dirname(f), m[1]).slice(1);
-        if (resolu.startsWith('js/modules/')) assert.ok(resolu.startsWith(`${DOSSIER}/`) || resolu.startsWith('js/modules/achatscommun/') || resolu === 'js/modules/crm/barre-liste.js', `${f} importe ${m[1]}`);
+        if (resolu.startsWith('js/modules/')) assert.ok(resolu.startsWith(`${DOSSIER}/`) || resolu.startsWith('js/modules/achatscommun/') || resolu === 'js/modules/crm/barre-liste.js'
+          || resolu === 'js/modules/crm/recherche-texte.js' /* la comparaison commune des recherches (22/12/2026), fichier pur sans import */, `${f} importe ${m[1]}`);
       }
     }
   });

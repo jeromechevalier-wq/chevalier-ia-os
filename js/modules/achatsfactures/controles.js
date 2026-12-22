@@ -924,6 +924,8 @@ function avecLecture(x, c) {
   for (const [code, phrase] of Object.entries(PHRASES_BLOCS)) if (a.includes(code)) points.push({ phrase });
   // Échec TECHNIQUE de la relecture (réseau, refus, réponse coupée) : la première lecture reste, rien ne se contredit ; simple mention quand l'addition tombe juste.
   if (a.includes('relecture_scan_impossible')) points.push({ phrase: PHRASE_RELECTURE_IMPOSSIBLE, mention: sommeVerte ? MENTION_RELECTURE_IMPOSSIBLE : null });
+  // Un scan passé de facture à avoir sur la preuve de son titre imprimé : dit à l'humain, en petit quand l'addition tombe juste.
+  if (a.includes('relecture_scan_avoir')) points.push({ phrase: PHRASE_RELECTURE_AVOIR, mention: sommeVerte ? MENTION_RELECTURE_AVOIR : null });
   // Un seul point sans mention garde l'alerte : tous les points reprennent alors leurs mots d'alerte, dans l'ordre d'avant.
   // Un point allumé par la lecture : la ligne devient un point à elle (les marques « même cause » et « non fait » ne tiennent plus ; la phrase seule du point reprend).
   if (points.some((p) => !p.mention)) {
@@ -934,7 +936,8 @@ function avecLecture(x, c) {
   const echecCode = points.some((p) => p.mention === MENTION_ECHEC_CODE);
   // La règle du fournisseur n'est dite que si c'est elle qui a lu les lignes (si elle a échoué, la mention de l'IA le dit).
   const mentions = [...(x?.regle_fournisseur && !echecCode ? ['règle propre au fournisseur'] : []), ...(points.some((p) => p.mention === MENTION_TTC) ? [MENTION_TTC] : []), ...(echecCode ? [MENTION_ECHEC_CODE] : []),
-    ...(points.some((p) => p.mention === MENTION_RELECTURE_IMPOSSIBLE) ? [MENTION_RELECTURE_IMPOSSIBLE] : [])];
+    ...(points.some((p) => p.mention === MENTION_RELECTURE_IMPOSSIBLE) ? [MENTION_RELECTURE_IMPOSSIBLE] : []),
+    ...(points.some((p) => p.mention === MENTION_RELECTURE_AVOIR) ? [MENTION_RELECTURE_AVOIR] : [])];
   return mentions.length ? { ...c, phrase: `${c.phrase} (${mentions.join(' ; ')})` } : c;
 }
 const PHRASE_ECHEC_CODE = 'lecture propre au fournisseur en échec : comparer avec le PDF';
@@ -942,6 +945,8 @@ export const PHRASE_ANNULEE_REMPLACEE = 'la facture porte la mention « annulé 
 export const PHRASE_RELECTURE_AUTRE_NUMERO = 'relecture avec la règle du fournisseur : numéro de facture différent de la première lecture, vérifier le document';
 const PHRASE_RELECTURE_IMPOSSIBLE = 'relecture avec la règle du fournisseur impossible : la première lecture est gardée';
 export const MENTION_RELECTURE_IMPOSSIBLE = 'relecture avec la règle du fournisseur impossible, première lecture gardée';
+export const PHRASE_RELECTURE_AVOIR = 'relecture avec la règle du fournisseur : rangée en avoir d\'après son titre imprimé, vérifier le document';
+export const MENTION_RELECTURE_AVOIR = 'rangée en avoir d\'après son titre imprimé, à vérifier sur le document';
 export const PHRASE_RELECTURE_NON_RETENUE = 'relecture avec la règle du fournisseur non retenue : la première lecture est gardée';
 /** Une phrase par code que la règle des sociétés d'intérim peut donner (liste fermée `avertissementsBons` de fournisseurs/interim.js ; un test vérifie qu'aucun code n'est oublié). */
 export const PHRASES_BLOCS = Object.freeze({

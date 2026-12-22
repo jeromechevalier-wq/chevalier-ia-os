@@ -10,6 +10,7 @@
 //      segments, typeMessage, idFournisseur, echeance, comprise, envoyeLe }
 //  - paramètres : voir PARAMETRES_DEFAUT.
 // Les instants sont stockés en ISO UTC (ou en millisecondes) ; les calculs de jour et d'heure se font en Europe/Paris.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 
 export const FUSEAU = 'Europe/Paris';
 export const ETATS = ['en_attente', 'a_valider', 'confirme', 'a_reprendre'];
@@ -1114,15 +1115,12 @@ export function clientDe(participants) {
 export function criteresVides() { return { recherche: '', etats: [], tests: 'inclure' }; }
 export function filtrerRendezVous(rdvs, criteres, participantsParRdv = {}, { archives = false } = {}) {
   const c = { ...criteresVides(), ...criteres };
-  const q = SANS_ACCENT(String(c.recherche || '').toLowerCase()).trim();
   return (rdvs || []).filter((r) => {
     if ((!!r.archive || !!r.annule) !== archives) return false; // un rendez-vous annulé est toujours dans les Archives
     if (c.etats.length && !c.etats.includes(r.etat || 'en_attente')) return false;
     if (c.tests === 'exclure' && r.test === true) return false;
     if (c.tests === 'seulement' && r.test !== true) return false;
-    if (!q) return true;
-    const texte = SANS_ACCENT([r.client, r.commune, r.objet, r.adresse, ...(participantsParRdv[r.id] || []).map((x) => x.nom)].join(' ').toLowerCase());
-    return texte.includes(q);
+    return correspondSaisie(c.recherche, [r.client, r.commune, r.objet, r.adresse, ...(participantsParRdv[r.id] || []).map((x) => x.nom)], { phrase: true });
   });
 }
 export const nombreFiltres = (criteres) => { const c = { ...criteresVides(), ...criteres }; return c.etats.length + (c.tests !== 'inclure' ? 1 : 0); };

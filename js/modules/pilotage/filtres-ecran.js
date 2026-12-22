@@ -2,12 +2,12 @@
 // (même gabarit que `fenetreFiltres`, avec les types de ce module : période, liste, intervalle, oui / non), les pastilles des filtres actifs avec leur croix, « Effacer tout »,
 // et, sur téléphone, un panneau repliable pour les pastilles. Tout ce qui vient du serveur (libellés, valeurs) est posé avec du TEXTE, jamais du HTML.
 // L'écran (ecran.js) possède la mémoire des choix et la relecture ; ici, on ne fait qu'afficher et prévenir : `surChoix(fonction(memoire) -> memoire)`.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { h, icone, remplir, dialogue } from '../../os/ui.js';
 import { boutonFiltres } from '../crm/filtres.js';
 import * as FL from './filtres-logique.js';
 import { motTout } from '../../os/liste-a-cases.js';
 
-const normaliser = (t) => String(t).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const MOTIF_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const PLAGE = 'plage';
 const NOMBRE_RECHERCHE = 8; // au-delà, un champ de recherche dans la liste à cocher
@@ -63,10 +63,10 @@ function controle(d) {
       return { element: h('div', { class: 'bloc-champ' }, etiquette(d.libelle), choix, note), lire: () => ({ ok: true, valeur: choix.value === '' ? [] : [options[Number(choix.value)].valeur] }) };
     }
     const cases = options.map((o, i) => ({ o, entree: h('input', { type: 'checkbox', checked: prises.has(String(o.valeur)), dataset: { filtre: d.id, i: String(i) } }) }));
-    const lignes = cases.map(({ o, entree }) => ({ texte: normaliser(o.libelle), label: h('label', { class: 'case' }, entree, o.libelle) }));
+    const lignes = cases.map(({ o, entree }) => ({ texte: o.libelle, label: h('label', { class: 'case' }, entree, o.libelle) }));
     const recherche = options.length > NOMBRE_RECHERCHE
       ? h('input', { type: 'search', class: 'champ', placeholder: 'Rechercher dans la liste', 'aria-label': `${d.libelle} : rechercher`, dataset: { filtre: d.id, role: 'recherche' },
-        oninput: (e) => { const q = normaliser(e.target.value.trim()); for (const l of lignes) l.label.hidden = q !== '' && !l.texte.includes(q); } })
+        oninput: (e) => { for (const l of lignes) l.label.hidden = !correspondSaisie(e.target.value, [l.texte], { phrase: true }); } })
       : null;
     return {
       element: h('fieldset', { class: 'groupe-cases' }, h('legend', { class: 'etiquette' }, d.libelle), recherche, h('div', { class: 'cases pilotage-cases' }, ...lignes.map((l) => l.label)), note),

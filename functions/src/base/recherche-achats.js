@@ -13,7 +13,7 @@ import { creerAccesBase, ConfigurationAbsente } from './porte-base.js';
 import { analyserRequete, sqlLecture, ErreurPorte, LIMITE_MAX } from './porte-requetes.js';
 import { ErreurConnexionBase } from './cloudsql.js';
 import { VOIES_ASSISTANT } from './achats-base.js';
-import { sansPoints, formesDeSaisie } from '../../partage/logique.js'; // la même règle des sigles que la recherche des personnes et des organisations
+import { sansPoints, formesDeSaisie } from '../../partage/recherche-texte.js'; // la même règle des sigles que toutes les recherches de l'appli
 
 export const ACTION_RECHERCHE = 'rechercher_achats';
 export const TYPES_RECHERCHE = Object.freeze(['fournisseurs', 'factures', 'chantiers', 'articles']);

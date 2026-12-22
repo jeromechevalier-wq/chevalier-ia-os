@@ -6,6 +6,7 @@
 // copié dans functions/) : les règles sont réécrites ici, et un test compare les deux sur le même jeu (tests/mcp-achats-articles.test.js).
 // Vocabulaire : « article de fournisseur » (articles_fournisseur), « article interne » (articles_reference), « contenu » (= 1 ÷ coefficient). Le mot et le champ « coefficient »
 // ne sortent JAMAIS d'ici. Donnée manquante : null + une raison à côté, jamais un champ qui disparaît. Journal : action, statut, code seulement.
+import { correspondSaisie, exact } from '../../partage/recherche-texte.js';
 import { RPC_ASSISTANT } from './porte-base.js';
 import { sqlRpc, resultatRpc } from './porte-requetes.js';
 import { normaliser } from '../../partage/achats-logique.js';
@@ -382,12 +383,10 @@ export function creerLecturesArticles({ controler, transaction, lireTests, journ
       if (etat) liste = liste.filter((x) => x.etat === etat);
       if (poids) liste = liste.filter((x) => (poidsParArticle.get(x.a.id)?.classe ?? 'C') === poids);
       if (recherche) {
-        const cherche = normaliser(recherche);
-        liste = liste.filter((x) => [x.a.designation, x.a.nom_court, x.a.reference, x.ref?.nom].some((v) => normaliser(v ?? '').includes(cherche)));
+        liste = liste.filter((x) => [x.a.designation, x.a.nom_court, exact(x.a.reference), x.ref?.nom].some((v) => correspondSaisie(recherche, [v], { phrase: true })));
       }
       if (fournisseur) {
-        const cherche = normaliser(fournisseur);
-        liste = liste.filter((x) => [x.fo?.nom, x.fo?.nom_court].some((v) => normaliser(v ?? '').includes(cherche)));
+        liste = liste.filter((x) => [x.fo?.nom, x.fo?.nom_court].some((v) => correspondSaisie(fournisseur, [v], { phrase: true })));
       }
       if (articleInterneId) liste = liste.filter((x) => x.lien?.article_reference_id === articleInterneId);
       if (avecRefus === true) liste = liste.filter((x) => (refusDe.get(x.a.id) ?? []).length > 0);
