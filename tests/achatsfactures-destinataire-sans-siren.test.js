@@ -70,6 +70,17 @@ describe('B7 : règle du contrôle « Destinataire »', () => {
     const rueSansCp = controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: '2 rue des Essais Villetest' } }, IDENT);
     assert.equal(rueSansCp.nomAAjouter, undefined, 'rue sans le code postal : pas de bouton');
   });
+  test('D6c sans bouton, le nom lu reste donné à l\'écran avec la raison (règle « donnée manquante ») ; avec bouton, le même nom', () => {
+    const avec = (o, identite = IDENT) => controleDestinataire({ destinataire: { nom: ' Vendeur  Voisin Inventé', adresse: BONNE }, ...o }, identite);
+    assert.deepEqual([avec({ fournisseur_doute: 'x' }).nomLuDestinataire, avec({ fournisseur_doute: 'x' }).sansBouton], ['Vendeur Voisin Inventé', 'marque']);
+    assert.equal(avec({ fournisseur: { nom: 'VENDEUR VOISIN INVENTE' } }).sansBouton, 'vendeur');
+    assert.equal(avec({ fournisseur: { nom: 'VENDEUR VOISIN INVENTE' }, fournisseur_doute: 'x' }).sansBouton, 'vendeur', 'vendeur ET lecture marquée : la bulle du vendeur, jamais celle qui pousse à l\'ajouter');
+    const motSeul = controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: 'Zone artisanale Villetest' } }, { ...IDENT, adresseMots: ['villetest'] });
+    assert.deepEqual([motSeul.nomLuDestinataire, motSeul.sansBouton, motSeul.nomAAjouter], ['Vendeur Voisin Inventé', 'adresse', undefined]);
+    const propose = avec({});
+    assert.deepEqual([propose.nomLuDestinataire, propose.nomAAjouter, propose.sansBouton], ['Vendeur Voisin Inventé', 'Vendeur Voisin Inventé', undefined]);
+    assert.equal(controleDestinataire({ destinataire: { adresse: BONNE } }, IDENT).nomLuDestinataire, undefined, 'aucun nom lu : rien à montrer');
+  });
   test('D7 nom identique MAIS autre SIREN ou SIRET lu : rouge « Autre numéro » (le nom ne rattrape jamais un numéro contraire)', () => {
     assert.deepEqual(vue(dest({ nom: 'SAS Exemple', adresse: BONNE, siren: AUTRE })), ['anomalie', `Autre numéro : ${AUTRE} (SAS Exemple)`]);
     assert.equal(dest({ nom: 'Exemple', siret: `${AUTRE}00011` }).etat, 'anomalie');
