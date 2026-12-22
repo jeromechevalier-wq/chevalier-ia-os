@@ -67,9 +67,12 @@ export const MESSAGE_AFFECTATION_PAS_INSTALLEE = 'L\'affectation par ligne n\'es
 export const MOTS_ETAPE = Object.freeze({
   titre: 'Les lignes · étape Chantiers',
   titreCategories: 'Les lignes · étape Catégories',
-  rondBons: '1 · Bons de livraison',
-  rondChantiers: '2 · Chantiers',
-  rondCategories: '3 · Catégories',
+  // A4 « fiche sans Rouvrir » (22/12/2026, dessin page 02 validé) : « 1 · Contrôles » devant ; les autres étapes sont renumérotées.
+  rondControles: '1 · Contrôles',
+  rondBons: '2 · Bons de livraison',
+  rondChantiers: '3 · Chantiers',
+  rondCategories: '4 · Catégories',
+  controlesNonFaits: 'Contrôles non faits : recharge la page.',
   rondComptes: 'Comptes',
   plusTard: 'plus tard',
   bulleBons: 'À venir : les bons reçus ne sont pas encore suivis.',
@@ -137,6 +140,10 @@ export const MOTS_ETAPE = Object.freeze({
   categoriesComplet: 'Catégories 100 % ✓',
   partEnDouble: 'Deux parts vont au même endroit : une seule part par chantier, par Stock ou par Aucun chantier.',
 });
+/** A4 : le nombre du bouton « Contrôles » : « N à vérifier » (0 compris). */
+export const phraseAVerifier = (n) => `${n} à vérifier`;
+/** Relecture Fable PR 1340 (n° 5) : sur une facture qui compte, le bouton dit le même mot que la synthèse de « Nos contrôles » (controles.js `synthese`) : « N relevé(s) ». */
+export const phraseReleves = (n) => `${n} relevé${n > 1 ? 's' : ''}`;
 /** « Reste : N lignes à choisir » (rien quand N = 0). */
 export const phraseReste = (n) => (n > 0 ? `Reste : ${n} ligne${n > 1 ? 's' : ''} à choisir` : '');
 /** « N choix faits plus bas, gardés » (rien quand N = 0). */

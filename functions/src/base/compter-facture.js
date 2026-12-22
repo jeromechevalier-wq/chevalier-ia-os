@@ -7,8 +7,8 @@
 //     `factures_compter` (145) seulement si la pastille est verte (`passeLesControles`). Jamais vert par défaut : une lecture en échec, une lecture pas finie, un contrôle
 //     non fait = la facture n'est PAS comptée, et la réponse dit pourquoi.
 //  2. `compterEssai` : l'essai chiffré (action `compter_essai`, écran, compte titulaire seul, transaction en LECTURE SEULE) : des NOMBRES seulement (factures « à traiter »,
-//     combien passent leurs contrôles, combien ont une agence par chacune des règles 1 à 4 de `preselectionAgence`, combien n'en ont aucune), avec le calcul de la liste en
-//     mode strict (controles-factures.js).
+//     combien passent leurs contrôles, combien ont une agence par chacune des règles 1 à 4 de `preselectionAgence`, combien n'en ont aucune ; AD3 : combien par raison de la règle
+//     du dépôt, comme la passe de la routine les rangerait), avec le calcul de la liste en mode strict (controles-factures.js).
 // Garde-fous : aucune règle de contrôle ICI (une seule source : les fichiers de l'écran) ; la base garde sa ceinture (voie, personne, interrupteur, IBAN déclaré faux ailleurs) ;
 // réponses en liste blanche ; journal : action, statut, code, durée et nombres seulement (jamais un nom, un montant ni un numéro).
 // Réservé à la maison qui a la base : absent chez les clients de la plateforme (pas de base), ligne dans .github/A-FAIRE.md.
@@ -21,6 +21,7 @@ import { passeLesControles, pourquoiPasEncore } from '../../partage/achats-pasti
 import { alerteNomFournisseur } from '../../partage/achats-decision.js';
 import { preselectionAgence } from '../../partage/achats-agences.js';
 import { identiteDestinataire, IDENTITE_ILLISIBLE } from '../../partage/achats-identite.js';
+import { mesurerAgencesEssaiBorne, CLES_ESSAI_DEPOT } from './agence-depot.js';
 
 export const FONCTION_COMPTER = 'factures_compter';
 export const FONCTION_INTERRUPTEUR = 'sans_validation_actif';
@@ -49,13 +50,13 @@ export const MESSAGES_PAS_COMPTEE = Object.freeze({
   agence_a_choisir: 'Choisis d’abord l’agence du fournisseur.',
   agence_introuvable: 'Cette agence n’existe pas : choisis-en une autre, ou crée-la d’abord.',
   agence_inactive: 'Cette agence n’est plus active : choisis une autre agence.',
-  iban_faux_ailleurs_non_acquitte: 'L’IBAN de cette facture a été déclaré faux pour un autre fournisseur : vérifie ce point dans « Nos contrôles », ou acquitte-le.',
+  iban_faux_ailleurs_non_acquitte: 'L’IBAN de cette facture a été déclaré faux pour un autre fournisseur : vérifie ce point dans l’étape « Contrôles », ou acquitte-le.',
   doublon_meme_numero: 'Une autre facture de ce fournisseur porte déjà ce numéro : corrige le numéro, ou rejette la facture en double.',
   ligne_sans_designation: 'Une ligne de cette facture n’a pas de désignation : donne-lui un nom, ou mets son montant et son prix à 0.',
   rattachement_impossible: 'Les lignes de cette facture n’ont pas pu être reliées aux articles du fournisseur : vérifie l’agence.',
   controle_non_fait: MESSAGE_CONTROLE_NON_FAIT,
   pas_lue: 'Cette facture n’est pas encore lue : les contrôles se font après la lecture.',
-  non_facture: 'Ce document ne semble pas être une facture. Si c’en est une, dis-le dans « Nos contrôles ».',
+  non_facture: 'Ce document ne semble pas être une facture. Si c’en est une, dis-le dans l’étape « Contrôles ».',
 });
 export const MESSAGE_PAS_COMPTEE = 'Cette facture ne compte pas encore : recharge la page.';
 
@@ -225,10 +226,14 @@ export async function compterEssai(cx, cat, { identite, calculer = calculerParDe
     throw new ErreurLecturePartielle('lecture');
   } finally { await brut.fermer(); }
   if (pannes.size) throw new ErreurLecturePartielle([...pannes].sort().join(', '));
+  // AD3 (critère 11) : ce que la passe de l'agence trouvée rangerait, par raison, avec les MÊMES lectures et la MÊME règle que la passe (agence-depot.js) : le scan affiché,
+  // les agences du fournisseur de la facture (avec leur code postal si 149 est installée), les villes vues pour chaque SIRET. Lecture seule ; marche sans 149 ni 152.
+  // Relecture du 22/12 : une erreur ou plus de 10 s ne font jamais tomber l'essai : depot_mesure faux, les autres nombres restent.
+  const depot = await mesurerAgencesEssaiBorne(cx);
   const liste = Array.isArray(calcul?.liste) ? calcul.liste : [];
   const complete = calcul?.complete === true;
   const vides = () => Object.fromEntries(REGLES_AGENCE.map((k) => [k, 0]));
-  const nombres = { a_traiter: 0, passent: 0, agence: vides(), agence_parmi_passent: vides(), liste_complete: complete };
+  const nombres = { a_traiter: 0, passent: 0, agence: vides(), agence_parmi_passent: vides(), liste_complete: complete, depot: depot.comptes, depot_mesure: depot.mesure === true };
   // La règle 4 (dernière agence utilisée) lit les factures qui comptent du même SIREN : seulement si la liste est complète (sinon on ne devine pas).
   const parSiren = new Map();
   if (complete) {
@@ -258,13 +263,16 @@ export function reponseEssaiComptage(rendu) {
   const n = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : 0);
   const regles = (o) => Object.fromEntries(REGLES_AGENCE.map((k) => [k, n(o?.[k])]));
   return { ok: true, essai: true, a_traiter: n(rendu?.a_traiter), passent: n(rendu?.passent), agence: regles(rendu?.agence), agence_parmi_passent: regles(rendu?.agence_parmi_passent),
-    liste_complete: rendu?.liste_complete === true };
+    liste_complete: rendu?.liste_complete === true,
+    // AD3 : la règle du dépôt, des entiers par raison (liste blanche : les 8 raisons et « sans_depot_lu ») ; depot_mesure faux = base sans les fonctions de 074 et 104.
+    depot: Object.fromEntries(CLES_ESSAI_DEPOT.map((k) => [k, n(rendu?.depot?.[k])])), depot_mesure: rendu?.depot_mesure === true };
 }
 
 /** Les nombres d'un essai pour le JOURNAL du serveur (à plat) : jamais autre chose que des nombres. */
 export function nombresEssaiPourJournal(rendu) {
   const r = reponseEssaiComptage(rendu);
-  return { a_traiter: r.a_traiter, passent: r.passent, ...Object.fromEntries(REGLES_AGENCE.map((k) => [`agence_${k}`, r.agence[k]])) };
+  return { a_traiter: r.a_traiter, passent: r.passent, ...Object.fromEntries(REGLES_AGENCE.map((k) => [`agence_${k}`, r.agence[k]])),
+    ...Object.fromEntries(CLES_ESSAI_DEPOT.map((k) => [`depot_${k}`, r.depot[k]])) };
 }
 
 /** L'identité attendue de l'espace, même règle que l'écran et l'assistant ; une lecture en échec : « illisible » (le contrôle « Destinataire » n'est alors jamais vert). */

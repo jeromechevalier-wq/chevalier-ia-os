@@ -3,7 +3,7 @@
 
 /** Les fournisseurs dont on sait lire les bons (copie de functions/src/base/lecture-factures/fournisseurs/ : un test vérifie qu'elles disent la même chose). */
 // La facture est reconnue par la règle notée à la lecture, ou (lecture plus ancienne) par le nom du fournisseur : aucun numéro d'entreprise écrit dans l'écran.
-export const FOURNISSEURS_AVEC_BONS = Object.freeze({ regles: Object.freeze(['simc', 'denier', 'sylvestre', 'durance', 'dmbp', 'abram', 'wurth', 'glc', 'dako', 'mycoop', 'fournisseur-facturx']), mots: Object.freeze(['simc']) });
+export const FOURNISSEURS_AVEC_BONS = Object.freeze({ regles: Object.freeze(['simc', 'denier', 'sylvestre', 'durance', 'lafarge', 'dmbp', 'abram', 'wurth', 'glc', 'dako', 'mycoop', 'fournisseur-facturx']), mots: Object.freeze(['simc']) });
 export const BULLE_BL_NON_RELEVE = 'Numéro de BL pas relevé lors de la lecture de cette facture';
 
 const tauxConnu = (l) => (l.taux_tva === null || l.taux_tva === undefined || l.taux_tva === '' ? null : Number(l.taux_tva));

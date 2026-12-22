@@ -14,9 +14,9 @@
 // compte dans aucun pourcentage. Cas B, un autre choix s'applique : « ✨ Proposé : <chantier> · Reprendre » dessous. Cas C, la liste ouverte : la proposition en premier,
 // « (lu sur le bon) » ; un chantier fermé est barré, « fermé », non choisissable. La base décide quoi proposer (v_chantiers_lus_bons) ; un compte lecteur ne voit ni
 // « Valider » ni « Reprendre ». Base sans 136 : aucune proposition, l'étape est celle d'avant.
-import { h, valeurManquante, iconeInfo } from '../../os/ui.js';
+import { h, valeurManquante, iconeInfo, icone } from '../../os/ui.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
-import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage,
+import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseReleves, phraseAVerifier, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage,
   phraseBandeauPartage, MOTS_PROPOSITION } from './affectation-mots.js';
 import { endroitsOu, endroitsQuoi, pourcentageCategories, resteACategoriser, etatCaseQuoiFacture, etatCaseQuoiBon, etatCaseQuoiLigne, etatSousRonds, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
   libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, lignesDifferentes, cleGroupe, groupeOuvert, etatCaseLigne,
@@ -38,7 +38,11 @@ const MESSAGE_GESTE = 'Le choix n’a pas pu être enregistré. Réessaie.';
  * `repere()` (A9, 22/12/2026, décision « un clic sur une ligne surligne CETTE ligne », à toutes les étapes) : les rappels de la fiche (examiner.js) pour surligner sur le PDF la ligne ou le bon
  * cliqué ({ choixLigne, choixBon, voir, actif, touches, cliquable, phrase }) ; null : rien n'est cliquable (comme avant). L'étape ne lit rien de plus : les cadres sont déjà lus par la fiche.
  */
-export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null }) {
+export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null, reprise = () => null, lecture = compteLecteur, actionFiche = () => null, repere = () => null, controles = () => null }) {
+  // A4 « fiche sans Rouvrir » (22/12/2026, dessins pages 02 à 04 validés) : `controles()` rend le résumé des contrôles de la fiche pour le bouton « 1 · Contrôles »
+  // ({ etat: 'points', n } | { etat: 'ok' } | { etat: 'nonFait', bulle }) ou null (bouton absent). L'étape « Contrôles » ne remplace PAS le tableau « Les lignes » :
+  // la fiche dessine la carte « Nos contrôles » sous la barre quand elle est ouverte (examiner.js). Elle ne dépend pas de la lecture des affectations
+  // (le bouton est là pendant le chargement et en cas d'erreur) ; base sans la migration 100 (`absente`) : pas de barre, la carte reste comme avant.
   // `actionFiche` (20/12/2026, ligne 66) : le bouton que la fiche pose à DROITE de la ligne des étapes (« Rejeter la facture » ou « Annuler le rejet ») ; null = rien.
   let etat = 'chargement'; // chargement | ok | absente | erreur
   let endroits = [];
@@ -46,7 +50,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   let propositions = new Map(); // AF5a : numéro de bon → chantier proposé (lu sur le bon)
   let factureLue = null;
   let numero = 0;
-  let etapeOuverte = null; // AF4 : null | 'chantiers' | 'categories' (l'étape qui remplace le tableau « Les lignes »)
+  let etapeOuverte = null; // AF4 : null | 'chantiers' | 'categories' (l'étape qui remplace le tableau « Les lignes ») ; A4 : 'controles' (la carte « Nos contrôles », sans rien remplacer)
+  let controlesProposesPour = null; // A4 : la facture pour laquelle l'ouverture d'office de « Contrôles » a déjà été décidée (une fois par facture ouverte)
   let enCours = null; // clé de la case qui s'enregistre
   let erreurGeste = '';
   let surligne = new Set();
@@ -59,13 +64,13 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   /** Lit l'affectation de la facture `f` (le reste de la fiche ne l'attend jamais). `silencieux` : garde l'affichage pendant la relecture. */
   async function charger(f, { silencieux = false } = {}) {
     const n = ++numero;
-    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); etapeOuverte = null; surligne = new Set(); erreurGeste = ''; detail = new Map(); cacherBandeau(); }
+    if (factureLue !== f.id) { etat = 'chargement'; endroits = []; lignes = []; propositions = new Map(); etapeOuverte = null; controlesProposesPour = null; surligne = new Set(); erreurGeste = ''; detail = new Map(); cacherBandeau(); }
     else if (!silencieux && etat !== 'ok') etat = 'chargement';
     factureLue = f.id;
     try {
       const r = await donnees().lireAffectation(f.id);
       if (n !== numero) return;
-      if (r.absente) { etat = 'absente'; endroits = []; lignes = []; propositions = new Map(); etapeOuverte = null; } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; propositions = propositionsParBon(r.propositions); }
+      if (r.absente) { etat = 'absente'; endroits = []; lignes = []; propositions = new Map(); etapeOuverte = null; /* relecture Fable PR 1340 : sans barre, aucune étape ouverte (la carte reste à sa place d'avant) */ } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; propositions = propositionsParBon(r.propositions); }
     } catch (e) {
       if (n !== numero) return;
       console.warn('Facture : affectation illisible', e?.code ?? e?.message);
@@ -194,7 +199,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
   /** Défile jusqu'à la ligne (ou la case) `cle` et la surligne ; la marge de défilement du CSS la garde sous la barre d'onglets collante. */
   function montrer(cles) {
     surligne = new Set(cles);
-    if (!etapeOuverte) etapeOuverte = 'chantiers';
+    if (etapeOuverte !== 'chantiers' && etapeOuverte !== 'categories') etapeOuverte = 'chantiers';
     redessiner();
     const premiere = cles[0];
     if (!premiere) return;
@@ -208,17 +213,36 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     return b ? h('span', { class: 'etape-action-fiche', dataset: { role: 'action-fiche' } }, b) : null;
   }
 
+  /**
+   * A4 : le bouton « 1 · Contrôles » et son nombre (« N à vérifier » orange avec un triangle, « 0 à vérifier » avec une coche verte), ou « – ⓘ » quand un contrôle n'a pas tourné
+   * (la bulle dit pourquoi : le texte de la pastille grise de la liste). Cliquable pour tout le monde, lecteur compris (lire n'écrit rien). null : aucun résumé (bouton absent).
+   */
+  function boutonControles() {
+    const r = controles();
+    if (!r) return null;
+    const ouvert = etapeOuverte === 'controles';
+    const marque = r.etat === 'points' ? h('b', { class: 'etape-controles-nombre a-verifier', dataset: { role: 'nombre-controles', etat: 'points' } }, icone('triangle-alert', { taille: 14 }), ' ', r.decidee ? phraseReleves(r.n) : phraseAVerifier(r.n))
+      : r.etat === 'ok' ? h('b', { class: 'etape-controles-nombre tout-va-bien', dataset: { role: 'nombre-controles', etat: 'ok' } }, r.decidee ? phraseReleves(0) : phraseAVerifier(0))
+        : null;
+    return h('span', { class: 'etape-rond-groupe' },
+      h('button', { type: 'button', class: `etape-rond etape-rond-actif etape-rond-controles${ouvert ? ' ouvert' : ''}`, 'aria-pressed': String(ouvert), dataset: { rond: 'controles', action: 'etape-controles' }, onclick: () => basculer('controles') },
+        r.etat === 'ok' ? h('span', { class: 'etape-coche', 'aria-hidden': 'true' }, icone('circle-check', { taille: 16 })) : null, MOTS_ETAPE.rondControles, marque ? [' ', marque] : null),
+      r.etat === 'nonFait' ? h('span', { class: 'etape-rond-manque', dataset: { role: 'controles-non-faits' } }, valeurManquante(r.bulle || MOTS_ETAPE.controlesNonFaits, MOTS_ETAPE.rondControles)) : null);
+  }
+
   function ronds(d) {
     if (etat === 'absente') return null;
     if (etat === 'erreur') {
-      return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } }, h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'affectation-illisible' } }, MOTS_ETAPE.erreur, ' ',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'relire-affectation' }, onclick: () => charger(d.f) }, MOTS_ETAPE.reessayer)));
+      const bc = boutonControles();
+      return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } }, bc ? h('div', { class: 'etape-ronds' }, bc) : null,
+        h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'affectation-illisible' } }, MOTS_ETAPE.erreur, ' ',
+          h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', dataset: { action: 'relire-affectation' }, onclick: () => charger(d.f) }, MOTS_ETAPE.reessayer)));
     }
     // Relecture Fable de la PR 1286 (21/12/2026) : pendant la lecture, le bouton de la fiche (« Rejeter la facture », « Annuler le rejet ») est DÉJÀ à sa place, à droite de
     // la ligne des étapes (porteAction vrai) : il ne saute plus de la carte « Ta décision » vers la droite à la fin de la lecture.
     if (etat === 'chargement') {
       return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } },
-        h('div', { class: 'etape-ronds' }, h('p', { class: 'aide', role: 'status' }, MOTS_ETAPE.chargement), actionDeLaFiche(d)));
+        h('div', { class: 'etape-ronds' }, boutonControles(), h('p', { class: 'aide', role: 'status' }, MOTS_ETAPE.chargement), actionDeLaFiche(d)));
     }
     const chantiers = pourcentageChantiers(lignes);
     const categories = pourcentageCategories(lignes);
@@ -234,13 +258,14 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
         pct === null ? h('span', { class: 'etape-rond-manque' }, valeurManquante(raison === 'sans_ligne' ? MOTS_ETAPE.bulleSansLigneCategories : MOTS_ETAPE.bulleSansMontant, mot)) : null);
     };
     const barre = h('div', { class: 'etape-ronds', role: 'group', 'aria-label': 'Étapes de l’affectation' },
+      boutonControles(),
       h('span', { class: 'etape-rond', dataset: { rond: 'bons' } }, rond(0, true), MOTS_ETAPE.rondBons, ' ', valeurManquante(MOTS_ETAPE.bulleBons, MOTS_ETAPE.rondBons)),
       rondEtape('chantiers', MOTS_ETAPE.rondChantiers, chantiers),
       rondEtape('categories', MOTS_ETAPE.rondCategories, categories),
       h('span', { class: 'etape-rond eteint', dataset: { rond: 'comptes' } }, rond(0, true), MOTS_ETAPE.rondComptes, ' ', h('small', {}, MOTS_ETAPE.plusTard)),
       actionDeLaFiche(d));
     // Sous les ronds (AF4, Q5) : « Reste », « Suite », « Retour » ou « Tout est affecté ». Les bons de livraison (rond 1) ne comptent pas. Une facture rejetée garde seulement « Reste ».
-    const sous = etatSousRonds({ ouverte: etapeOuverte, chantiersFinis: reste.n === 0, categoriesFinies: resteCat.n === 0, vide: !lignes.length });
+    const sous = etatSousRonds({ ouverte: etapeOuverte === 'controles' ? null : etapeOuverte, chantiersFinis: reste.n === 0, categoriesFinies: resteCat.n === 0, vide: !lignes.length });
     // « Reste » montre la rangée qui porte la case à choisir (le bon de la ligne, sinon « Toute la facture »), comme sur le dessin v2-2a.
     // AF3b-2 : la ligne elle-même si son groupe montre ses cases, sinon la case de son bon replié. Étape Catégories : toutes les lignes sont visibles.
     const cleReste = reste.premiere?.type === 'ligne' ? cibleReste(groupesDe(d), reste.premiere.ligneId, estOuvert) : 'facture';
@@ -255,7 +280,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
       else message = h('div', { class: 'etape-etat', dataset: { role: 'etat-sous-ronds', etat: 'tout' } }, h('span', { class: 'etape-fini' }, MOTS_ETAPE.toutAffecte));
     }
     return h('div', { class: 'etape-ronds-zone', dataset: { role: 'etape-ronds' } }, barre, message,
-      etapeOuverte ? h('p', { class: 'etape-legende', dataset: { role: 'legende' } },
+      etapeOuverte === 'chantiers' || etapeOuverte === 'categories' ? h('p', { class: 'etape-legende', dataset: { role: 'legende' } },
         h('span', { class: 'etape-case etape-case-ici exemple' }, 'Valeur'), ` ${MOTS_ETAPE.legendeIci} · `,
         h('span', { class: 'etape-case etape-case-dessus exemple' }, '↳ Valeur'), ` ${MOTS_ETAPE.legendeDessus} · `,
         h('span', { class: 'etape-case etape-case-afaire exemple' }, MOTS_OU.a_choisir), ` ${MOTS_ETAPE.legendeAFaire}`) : null);
@@ -676,8 +701,18 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     enErreur: () => etat === 'erreur',
     /** La ligne des étapes est dessinée ou en cours de lecture (elle porte alors le bouton de la fiche : « Rejeter la facture » ou « Annuler le rejet ») ; vue absente ou erreur : non. */
     porteAction: () => etat === 'ok' || etat === 'chargement',
-    /** L'étape remplace le tableau « Les lignes » (seulement quand elle se lit). */
-    ouverte: () => etapeOuverte !== null && (etat === 'ok' || etat === 'chargement'),
+    /** L'étape remplace le tableau « Les lignes » (seulement quand elle se lit) ; « Contrôles » ne le remplace jamais (A4). */
+    ouverte: () => (etapeOuverte === 'chantiers' || etapeOuverte === 'categories') && (etat === 'ok' || etat === 'chargement'),
+    /** A4 : le NOM de l'étape ouverte (null | 'controles' | 'chantiers' | 'categories'). */
+    etapeOuverte: () => etapeOuverte,
+    /** A4 : la carte « Nos contrôles » se montre seulement dans l'étape « Contrôles » ; sans barre (base sans la migration 100), elle reste toujours affichée (comme avant). */
+    controlesVisibles: () => etat === 'absente' || etapeOuverte === 'controles',
+    /** A4 (Décision prise seul n° 2) : à l'arrivée sur une facture, « Contrôles » s'ouvre d'office s'il reste au moins un point ; sinon aucune étape. Une seule fois par facture. */
+    proposerControles: (factureId, aDesPoints) => {
+      if (controlesProposesPour === factureId) return;
+      controlesProposesPour = factureId;
+      if (aDesPoints && etapeOuverte === null && etat !== 'absente') etapeOuverte = 'controles'; // base sans la migration 100 : pas de barre, rien à ouvrir
+    },
     etat: () => etat,
     arreter: () => { numero += 1; fermerMenu(); cacherBandeau(); },
   };

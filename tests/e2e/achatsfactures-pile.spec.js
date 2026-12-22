@@ -162,7 +162,7 @@ test('P1 une facture à la fois, la plus ancienne d\'abord, avec PDF, montants e
   await expect(page).toHaveURL(/achatsfactures\/pile$/);
   await attendreFacture(page, 'FA-2026-0412'); // a1, arrivée la première
   await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
   await expect(restantes(page)).toHaveText('3 restantes');
   await expect(page.locator('canvas.pdf-page').first()).toBeVisible({ timeout: 15000 });
   await capturer(page, info, 'P1-pile-premiere');
@@ -191,7 +191,7 @@ test('A1-11 P2 après « Accepter » (par la porte), la facture suivante s\'affi
   await attendreFacture(page, 'FA-2026-0300'); // a14, sans aucun clic
   await expect(page).toHaveURL(/achatsfactures\/pile$/);
   await expect(restantes(page)).toHaveText('2 restantes');
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
   await expect(page.locator('.toast')).toContainText('Facture acceptée');
   expect(await decisionsPorte(page)).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
   expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
@@ -219,7 +219,7 @@ test('A1-13 P3 si le serveur refuse la décision, on reste sur la même facture 
   await expect(bloc(page, 'decision').locator('[data-erreur="decision"]')).toContainText('déjà été traitée par une autre personne');
   await expect(numero(page)).toContainText('FA-2026-0412');
   await expect(restantes(page)).toHaveText('3 restantes');
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
   // Le refus aussi : la fenêtre garde le message, la facture ne change pas.
   const fenetre = await rejeter(page, { zone: bloc(page, 'decision'), motif: 'erreur', phrase: 'Essai de refus' });
   await expect(fenetre.locator('[data-erreur="fenetre"]')).toContainText('déjà été traitée par une autre personne');
@@ -338,7 +338,7 @@ test('P9 facture décidée entre-temps : plus de bouton « Archiver » dans la p
   await ouvrirPile(page, { fantome: 'h1' });
   // h1 (déjà décidée) est donnée « à valider » par la liste : elle passe en tête (date d'arrivée la plus ancienne)
   await attendreFacture(page, 'BD-55102');
-  await expect(page.locator('[data-role="statut"]')).not.toHaveText('À traiter');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette d'état */;
   await expect(restantes(page)).toHaveText('4 restantes');
   await versVerifications(page);
   await expect(bloc(page, 'decision').locator('[data-action="archiver"], [data-action="desarchiver"]')).toHaveCount(0);
@@ -385,7 +385,7 @@ test('D2 (pile débranchée) une facture à valider se décide une à une depuis
   await ouvrirListe(page);
   await page.goto(page.url().replace(/achatsfactures\/liste$/, 'achatsfactures/examiner/a1'));
   await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
   await versVerifications(page);
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toBeEnabled();
@@ -477,5 +477,5 @@ test('RP10 « Annuler » après une acceptation : la facture revient avec son ag
   await expect(page.getByRole('combobox', { name: 'Chantier' })).toHaveValue(/Villa Orvaline/);
   await expect(page.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Agence Nord/);
   await expect(bloc(page, 'decision').locator('[data-role="chantier-repris"]')).toBeVisible();
-  await expect(bloc(page, 'decision').locator('[data-role="agence-reprise"]')).toBeVisible();
+  await expect(page.locator('[data-bloc="champs"] [data-role="agence-reprise"]')).toBeVisible(); // A4 : l'agence est dans la case « Agence » de « La facture »
 });

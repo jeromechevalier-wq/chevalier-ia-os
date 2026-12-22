@@ -250,7 +250,7 @@ const contraste = (page, selecteur) => page.evaluate((sel) => {
   return (Math.max(t, f) + 0.05) / (Math.min(t, f) + 0.05);
 }, selecteur);
 /** Où est la ligne IBAN dans la fenêtre (haut) et de combien le document est défilé : la page ne doit pas repartir en haut. */
-const position = (page) => page.evaluate(() => ({ defile: Math.round(window.scrollY), haut: Math.round(document.querySelector('li.controle[data-controle="iban"]').getBoundingClientRect().top), fenetre: window.innerHeight }));
+const position = (page) => page.evaluate(() => ({ hauteurPage: document.documentElement.scrollHeight, defile: Math.round(window.scrollY), haut: Math.round(document.querySelector('li.controle[data-controle="iban"]').getBoundingClientRect().top), fenetre: window.innerHeight }));
 
 test('A23.1 avant le clic : l’avertissement orange, les deux IBAN masqués (jamais en entier), le nombre de factures et UN bouton « Je reconnais ce nouvel IBAN » (dessin bloc 2)', async ({ page }) => {
   await ouvrirA1(page);
@@ -271,6 +271,8 @@ test('A23.1 avant le clic : l’avertissement orange, les deux IBAN masqués (ja
 test('A23.2 le clic envoie la facture seule ; la ligne passe au vert SANS remonter la page ; le bouton est remplacé par « Ne plus reconnaître cet IBAN » (dessin bloc 3)', async ({ page }) => {
   await ouvrirA1(page);
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
+  // A4 (FS-2) : avec un point à vérifier, la carte s'ouvre d'office sous la barre, en haut de la page : on fait défiler pour que la ligne IBAN monte près du haut.
+  await page.evaluate(() => window.scrollBy(0, Math.max(0, document.querySelector('li.controle[data-controle="iban"]').getBoundingClientRect().top - 500))); // assez pour défiler, sans aller tout en bas de la page
   const avant = await position(page);
   expect(avant.defile).toBeGreaterThan(0);
   await ligneIban(page).locator('[data-action="reconnaitre-iban"]').click();
@@ -282,7 +284,8 @@ test('A23.2 le clic envoie la facture seule ; la ligne passe au vert SANS remont
   await expect(lienInverse).toHaveText('Ne plus reconnaître cet IBAN');
   const apres = await position(page);
   expect(apres.defile).toBeGreaterThan(0); // la page ne repart pas en haut
-  expect(Math.abs(apres.defile - avant.defile)).toBeLessThanOrEqual(120); // seule la hauteur du détail disparu peut se perdre (page défilée tout en bas)
+  // Seule la hauteur du détail disparu peut se perdre (page défilée tout en bas) : 120 px, ou ce que la page a perdu en hauteur (A4 : la carte est en haut de page, la page est plus courte).
+  expect(Math.abs(apres.defile - avant.defile)).toBeLessThanOrEqual(Math.max(120, avant.hauteurPage - apres.hauteurPage));
   expect(apres.haut).toBeGreaterThanOrEqual(0); expect(apres.haut).toBeLessThan(apres.fenetre); // la ligne reste sous les yeux
   await deuxCaptures(page, 'A23-2-apres-le-clic');
 });

@@ -189,7 +189,7 @@ test('C7 « Annuler » pendant que la liste est à l’écran : la ligne revient
   await expect(page.locator(`tr[data-facture="${premiere}"]`)).toHaveCount(0); // rejetée : elle a quitté la vue
   await page.locator('.toast').filter({ hasText: 'rejetée' }).getByRole('button', { name: 'Annuler' }).click();
   const remis = page.locator('.toast').filter({ hasText: 'Rejet annulé' });
-  await expect(remis).toHaveText(/Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter »\./);
+  await expect(remis).toHaveText(/Rejet annulé\. L’agence ou le chantier d’avant n’est plus disponible : choisis-les à nouveau\./); // A4 (FS-11) : plus de mot d'état
   await expect(remis.getByRole('link', { name: /^Ouvrir / })).toBeVisible();
   await expect(page.locator(`tr[data-facture="${premiere}"]`)).toHaveCount(1); // relecture Fable (6) : la ligne revient
   expect(await page.evaluate(() => window.__marque)).toBe('meme-page');

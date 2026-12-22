@@ -704,4 +704,7 @@ export const VUE_ETAT_IA = 'factures_etat_ia';
 export const COLONNES_ETAT_IA = ['facture_id', 'statut', 'cases_attendues', 'cases_decidees', 'marquee_traitee'];
 export const VUE_REJETS = 'factures_rejets';
 export const COLONNES_REJET = ['facture_id', 'motif_type', 'motif_refus', 'original_id', 'original_numero', 'rejetee_le', 'rejetee_par'];
+// A4 « fiche sans Rouvrir » (22/12/2026) : la vue du comptage (145) : la facture compte-t-elle dans les prix et les budgets, et depuis quand (`comptee_le` : la première décision « accepter »).
+export const VUE_COMPTAGE = 'v_factures_comptage';
+export const COLONNES_COMPTAGE = ['facture_id', 'comptee', 'comptee_le'];
 

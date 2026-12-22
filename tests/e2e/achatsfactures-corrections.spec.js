@@ -538,19 +538,25 @@ test('7 une erreur de format est dite sous le champ et la saisie reste ; une qua
   await expect(rang(page, 5).locator('td[data-libelle="Qté"]')).toContainText('-2');
 });
 
-test('8 facture acceptée : un prix se corrige après confirmation ; fournisseur, SIREN et numéro demandent de rouvrir', async ({ page }) => {
+// A4 « fiche sans Rouvrir » (22/12/2026, FS-6, dessin page 05) : sur une facture qui compte, le numéro (comme le fournisseur, le SIREN, le SIRET et le type) se corrige
+// directement, avec l'avertissement dans la case ; seuls le code et l'unité d'une ligne demandent encore de rouvrir (jusqu'à B1b).
+test('8 FS-6 facture qui compte : le numéro s’ouvre directement avec l’avertissement ; un prix se corrige après confirmation ; le code d’une ligne demande encore de rouvrir', async ({ page }) => {
   await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' } });
   await crayonChamp(page, 'numero').click();
-  const aRouvrir = champ(page, 'numero').locator('[data-role="a-rouvrir"]');
-  await expect(aRouvrir).toContainText(/Pour changer « [^»]*(N°|Numéro)[^»]* », rouvre d’abord la facture\./i);
-  await expect(aRouvrir.getByRole('button', { name: 'Rouvrir' })).toBeVisible();
-  await capturer(page, '08-acceptee-rouvrir', aRouvrir);
+  await expect(champ(page, 'numero').locator('[data-role="a-rouvrir"]')).toHaveCount(0);
+  await expect(saisie(page, 'numero')).toBeEnabled();
+  await expect(champ(page, 'numero').locator('[data-role="avertissement-compte"]')).toHaveText(/Cette facture compte déjà : les hausses et le suivi du chantier seront recalculés\./);
+  await capturer(page, '08-acceptee-numero-direct', champ(page, 'numero'));
+  await page.locator('[data-action="annuler-correction"]').click();
   await crayonLigne(page, 5).click();
   await expect(saisie(page, 'ligne_reference')).toBeDisabled();
+  await expect(page.locator('[data-role="saisie-ligne"] [data-role="a-rouvrir"]')).toContainText(/rouvre d’abord la facture\./);
+  await expect(page.locator('[data-role="saisie-ligne"] [data-role="avertissement-compte"]')).toHaveCount(1);
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Cette facture est acceptée : les hausses et le suivi du chantier seront recalculés.');
+  await expect(fenetre).toContainText('Tu confirmes la correction ?'); // relecture Fable PR 1340 : la phrase « compte déjà » est dans la case, pas répétée ici
+  await expect(fenetre).not.toContainText('Cette facture compte déjà');
   expect(await gestes(page)).toEqual([]);
   await capturer(page, '08b-acceptee-confirmation', null, 270);
   await fenetre.getByRole('button', { name: 'Oui, corriger' }).click();
@@ -579,7 +585,7 @@ test('10 un SIRET retapé à l’identique, avec ou sans espaces, n’écrit rie
 
 test('10 SIREN corrigé : « SIREN / SIRET saisi à la main » dans Nos contrôles, la valeur lue reste visible, l’agence proposée suit le SIRET', async ({ page }) => {
   await ouvrir(page);
-  const agence = bloc(page, 'decision').getByRole('combobox', { name: 'Agence du fournisseur' });
+  const agence = bloc(page, 'champs').getByRole('combobox', { name: 'Agence du fournisseur' }); // A4 : le champ est dans la case « Agence » de « La facture »
   await expect(agence).toHaveValue(/Agence Nord/);
   await crayonChamp(page, 'siren').click();
   await saisie(page, 'siren').fill('500 000 013 00002');
@@ -848,7 +854,7 @@ test('A-5 case ET prix unitaire changés : l’étiquette part d’abord, puis l
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Cette facture est acceptée');
+  await expect(fenetre).toContainText('Tu confirmes la correction ?');
   expect(await choixNature(page)).toHaveLength(1); // l'étiquette est déjà partie
   expect(await gestes(page)).toEqual([]);
   await fenetre.getByRole('button', { name: 'Oui, corriger' }).click();
@@ -881,7 +887,7 @@ test('A-5 renoncer : case cochée et prix changé, puis « Annuler » dans la qu
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Cette facture est acceptée');
+  await expect(fenetre).toContainText('Tu confirmes la correction ?');
   await fenetre.getByRole('button', { name: 'Annuler' }).click();
   await expect(fenetre).toHaveCount(0);
   await expect(saisie(page, 'ligne_prix_unitaire_ht')).toHaveValue('90');

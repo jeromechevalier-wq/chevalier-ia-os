@@ -3,7 +3,14 @@
 // Module sans base : il reçoit le client d'IA (injecté : les essais donnent un faux, jamais le vrai service), les octets du PDF et les lignes lues, et rend les cadres gardés + le coût de l'appel.
 // CE QUI PART À L'IA : le PDF scanné et une liste numérotée de RÉFÉRENCE et DÉSIGNATION seulement. Le montant HT et la quantité ne partent JAMAIS (ils servent à vérifier la réponse, voir `validerCadres`).
 // Jamais un PDF texte (le service re-trie le fichier avant l'envoi), jamais une image (les photos ne sont pas lues). Aucune réponse brute n'est gardée : seuls les cadres qui passent la validation.
-// RÈGLE D'OR (héritée de la 12c) : un faux cadre est pire que pas de cadre. Un cadre n'est gardé que si six conditions tiennent ; sinon il est jeté sans bruit.
+// RÈGLE D'OR (héritée de la 12c) : un faux cadre est pire que pas de cadre. Un cadre n'est gardé que si huit conditions tiennent ; sinon il est jeté sans bruit.
+// C2b (22/12/2026), une phrase par cause, mesurées sur les 10 scans de l'essai du 22/12 et jugées à l'écran (hors dépôt) :
+// - cause 10 (calage vertical) : la position verticale donnée par l'IA glisse (souvent d'une demi-ligne vers le bas), d'une façon qui change selon la facture et d'un appel à l'autre : aucune
+//   correction sûre par une constante ni par la consigne (mesuré : une consigne « haut et bas des lettres » répare une facture et en décale d'autres) ; seul garde-fou codé : un cadre plus haut
+//   que 0,03 de la page (plusieurs lignes) est refusé (`HAUTEUR_MAX`). Le reste est une décision à prendre (voir la PR C2b) ;
+// - cause 2 (lignes répétées, K2-5) : le même montant écrit sur plusieurs rangées (ligne, sous-total, total, ligne jumelle) laissait l'IA choisir une voisine ; elle dit combien de rangées portent
+//   ce montant (`memes`), et le cadre n'est gardé que si elle en compte UNE (« notre logiciel ne fait pas de suppositions ») ;
+// - K2-6 : un texte recopié qui commence par « total », « sous-total » ou « report » est une rangée de total : jamais le cadre d'une ligne de détail.
 import { contenuAvecPdf, jsonDeReponse } from './client-ia.js';
 import { MODELE_SECOURS_FACTURES, MOTEUR_PDF_NATIF, EXTRA_SECOURS } from './moteur.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './conversion.js';
@@ -19,8 +26,13 @@ const DESIGNATION_MAX = 100;
 export const CONSIGNE_REPERES = 'Tu reçois une facture (images des pages) et la liste numérotée des lignes déjà lues (référence, désignation). '
   + 'Pour chaque numéro, indique la page et le cadre de la rangée du tableau où cette ligne est écrite, en fractions de la page de 0 à 1 '
   + '(x et y = coin haut gauche, largeur, hauteur ; origine en haut à gauche), et recopie le texte de la rangée **avec son montant**. '
+  + 'Dans "memes", écris le nombre de rangées de toute la facture où ce même montant est écrit (ligne de détail, sous-total, total, récapitulatif compris). '
   + 'Si tu n\'es pas SÛR de la rangée, mets null. N\'invente rien. '
-  + 'Réponds par UN SEUL objet JSON : {"cadres":[{"n":1,"page":1,"x":0.1,"y":0.4,"largeur":0.8,"hauteur":0.02,"texte":"…"}]}';
+  + 'Réponds par UN SEUL objet JSON : {"cadres":[{"n":1,"page":1,"x":0.1,"y":0.4,"largeur":0.8,"hauteur":0.02,"memes":1,"texte":"…"}]}';
+/** C2b, cause 10 : la hauteur d'UNE ligne imprimée ; au-delà, le cadre couvre plusieurs rangées et sa position n'est pas prouvée. */
+export const HAUTEUR_MAX = 0.03;
+/** C2b, K2-6 : les débuts de rangée de total (mêmes mots que `RE_SOUS_TOTAL`, `RE_REPORT` et `RE_TOTAL` de reperes.js, texte normalisé). */
+const RE_RANGEE_DE_TOTAL = /^(?:sous total|total|report|a reporter)\b/;
 
 const arrondi = (v) => Math.round(v * 10000) / 10000;
 const compact = (s) => norm(s).replace(/ /g, '');
@@ -63,9 +75,11 @@ function textePreuve(texte, ligne) {
  * L'IA propose, le CODE décide. `json` : la réponse de l'IA lue ({ cadres: [...] }) ; `envoyees` : `lignesPourIA` ; `nbPages` : le nombre de pages du fichier.
  * Rend [{ nature: 'ligne', position, page, x, y, largeur, hauteur }] (fractions de la page, 4 décimales, dans la page), dans l'ordre des positions. Le texte recopié est jeté.
  * Un cadre n'est GARDÉ que si : (1) `n` est le numéro d'une ligne envoyée et UNE seule réponse porte ce numéro (deux : aucune) ; (2) `page` est un entier de 1 au nombre de pages ;
- * (3) x, y, largeur, hauteur sont finis, dans la page (0 <= x, 0 <= y, x + largeur <= 1, y + hauteur <= 1), largeur >= 0,2 et 0,004 <= hauteur <= 0,12 ; (4) le texte recopié contient le montant HT de la ligne
+ * (3) x, y, largeur, hauteur sont finis, dans la page (0 <= x, 0 <= y, x + largeur <= 1, y + hauteur <= 1), largeur >= 0,2 et 0,004 <= hauteur <= 0,03 (C2b : une seule ligne imprimée) ; (4) le texte recopié contient le montant HT de la ligne
  * ET sa référence (3 caractères normalisés ou plus) ; (5) il ne recouvre pas un autre cadre retenu de plus de 20 % de la plus petite surface (les deux sont jetés : on ne sait pas lequel est faux) ;
- * (6) sur une même page, l'ordre vertical suit l'ordre des positions (un cadre hors d'ordre est jeté, ainsi que le suivant, jusqu'à retrouver l'ordre : décidé seul).
+ * (6) sur une même page, l'ordre vertical suit l'ordre des positions (un cadre hors d'ordre est jeté, ainsi que le suivant, jusqu'à retrouver l'ordre : décidé seul) ;
+ * (7, C2b K2-5) l'IA compte UNE seule rangée de la facture portant ce montant (`memes` === 1 ; absent, autre nombre ou autre type : aucun cadre) ; (8, C2b K2-6) le texte recopié (sauf si la désignation elle-même commence ainsi) ne commence pas
+ * par « total », « sous-total », « report » ou « à reporter ».
  */
 export function validerCadres({ json, envoyees, nbPages }) {
   const reponses = Array.isArray(json?.cadres) ? json.cadres : [];
@@ -83,8 +97,10 @@ export function validerCadres({ json, envoyees, nbPages }) {
     if (!Number.isInteger(c.page) || c.page < 1 || c.page > nbPages) continue;
     if (![c.x, c.y, c.largeur, c.hauteur].every(nombreFini)) continue;
     if (c.x < 0 || c.y < 0 || c.x + c.largeur > 1 || c.y + c.hauteur > 1) continue;
-    if (c.largeur < 0.2 || c.hauteur < 0.004 || c.hauteur > 0.12) continue;
+    if (c.largeur < 0.2 || c.hauteur < 0.004 || c.hauteur > HAUTEUR_MAX) continue;
     if (!textePreuve(c.texte, l)) continue;
+    if (c.memes !== 1) continue;                             // K2-5 : plusieurs rangées portent ce montant, ou l'IA ne le dit pas : on ne choisit pas
+    if (RE_RANGEE_DE_TOTAL.test(norm(c.texte)) && !RE_RANGEE_DE_TOTAL.test(norm(l.designation ?? ''))) continue;   // K2-6 : une rangée de total n'est jamais celle d'une ligne (sauf une désignation qui commence elle-même par « total »)
     const x = arrondi(c.x), y = arrondi(c.y);
     retenus.push({ nature: 'ligne', position: l.position, page: c.page, x, y, largeur: Math.min(arrondi(c.largeur), arrondi(1 - x)), hauteur: Math.min(arrondi(c.hauteur), arrondi(1 - y)) });
   }

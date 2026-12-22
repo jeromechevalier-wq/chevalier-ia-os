@@ -199,6 +199,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // R1 (15/12/2026, migration 104) : l'état calculé d'une facture (cases attendues et décidées, marque « Traitée ») et ses cases (proposition, dernière valeur, qui et comment), pour
   // l'écran de R2 et de la PR D de Factures. Les tables propositions_ia, validations_ia et marques_traitee_ia ne sont JAMAIS lues en direct ; les écritures passent par les portes.
   'factures_etat_ia', 'factures_cases_ia',
+  // AD3 (22/12/2026, migration 152) : l'agence trouvée par le logiciel (ou la raison de l'abstention) et ce qu'il a lu sur la facture. Ouverte AVANT l'écran (AD4), qui la lira.
+  // La table propositions_ia n'est toujours pas lue en direct ; jamais n8n (LECTURES_INTERDITES_N8N).
+  'factures_agence_trouvee',
   // 113 (spec 10, PR 10a) : les rejets en vigueur (motif, phrase, original d'un doublon), pour l'écran de la PR 10b. Lecture de secours : base sans 113 → rien à montrer.
   'factures_rejets',
   // 121 (A1a) : les factures saisies à la main (à réclamer ou non) et les couples « C'est la même facture ? ». Lecture de secours : base sans 121, rien à montrer.
@@ -217,6 +220,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // AF5a (20/12/2026, migration 136) : le chantier lu sur chaque bon et sa proposition (étape « Chantiers »), et la table Réglages › Achats › « Noms de chantiers lus ».
   // Lecture de secours : base sans 136, aucune proposition et la section dit « pas encore installé ». La table noms_chantiers_lus n'est jamais ouverte en direct.
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus',
+  // 145, écran A4 « fiche sans Rouvrir » (22/12/2026) : la phrase « Cette facture compte dans les prix et les budgets depuis le … » de la fiche (comptee, comptee_le).
+  // Lecture seule ; pas ouverte à l'assistant ; jamais n8n (elle RESTE dans LECTURES_INTERDITES_N8N). Lecture de secours : base sans 145, la fiche dit « – ⓘ ».
+  'v_factures_comptage',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -258,6 +264,8 @@ export const LECTURES_ASSISTANT = Object.freeze(['factures', 'chantiers', 'etabl
   'v_ibans_reconnus',
   // R1 (migration 104) : l'état affiché (etatAffiche) de lister_factures_achat et lire_facture_achat, et les cases de lire_facture_achat.
   'factures_etat_ia', 'factures_cases_ia',
+  // AD3 (migration 152) : l'agence trouvée par le logiciel, pour lire_facture_achat (agenceTrouvee). Lecture seule : l'assistant ne l'écrit jamais.
+  'factures_agence_trouvee',
   // 113 (spec 10) : le motif du rejet et l'original d'un doublon, rendus par lister_facture_achat et lire_facture_achat.
   'factures_rejets',
   // 121 (A1a) : mêmes vues que l'écran (a_reclamer, couples), pour lister_factures_achat, lire_facture_achat et lister_meme_facture_possible_achat.
@@ -327,7 +335,9 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10) : rejeter une facture, annuler le rejet : gestes d'une personne ; fermés aussi à n8n par la base (revoke)
   'changer_agence_facture', 'changer_agence', 'recaler_numero_facture_validee', 'libelle_agence_journal', // 143 : changer l'agence d'une facture validée, geste d'une personne ; fermées aussi à n8n par la base (revoke)
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
-  'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact']); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
+  'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact',
+  // 149 et AD3 (152) : créer une agence (un clic d'une personne) et ranger l'agence trouvée (le robot des règles seulement) : jamais par /rpc pour n8n.
+  'creer_agence_avec_code_postal', 'proposer_agence_facture']); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.
@@ -347,8 +357,10 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. Les deux vues s'ouvrent à l'écran (LECTURES_NAVIGATEUR) avec la PR qui les lit (« Acquitter 2 »),
   // puis à l'assistant (« Acquitter 3 ») : une table de la liste blanche doit être lue par un écran (test 3.1c de base-porte.test.js).
   'v_factures_points_acquittes', 'v_factures_points_acquittes_journal', 'factures_points_acquittes',
-  // 145 : la vue du comptage, jamais n8n. Elle s'ouvrira à l'écran (LECTURES_NAVIGATEUR) avec la PR qui la lit (« Fiche, liste et Historique sans validation »), puis à l'assistant.
-  'v_factures_comptage']);
+  // 145 : la vue du comptage, jamais n8n. Ouverte à l'écran (LECTURES_NAVIGATEUR) par l'écran A4 « fiche sans Rouvrir » (22/12/2026) ; plus tard à l'assistant.
+  'v_factures_comptage',
+  // 152 (AD3) : l'agence trouvée par le logiciel et le texte lu sur la facture (preuve) : jamais n8n.
+  'factures_agence_trouvee']);
 export const RPC_PERMISES_N8N = Object.freeze(['consommer_ticket_porte', 'remplacer_lignes_facture', 'catalogue_a_rapprocher', 'references_pour_suggestion', 'suggerer_groupe_rapprochement']);
 export const TABLES_ECRITES_PAR_N8N = Object.freeze(['factures', 'n8n_executions', 'couts_ia', 'courriels_recus', 'openrouter_cles_releves']);
 /** Colonnes de décision d'une facture : jamais écrites par n8n une fois la voie fermée (POST : `statut` permis seulement s'il vaut a_valider, l'ajout l'envoie). */

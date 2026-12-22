@@ -2,7 +2,8 @@
 // Module Achats (factures), PR 12d-1 (migration 130) : le RATTRAPAGE EN LOT des repères de surlignage des anciennes factures, avec un essai sur dix factures puis la suite. Écran seulement, titulaire seul.
 // CINQ actions d'un seul service (préfixe `achats_reperes_lot_`) : `etat` (lecture), `preparer` (recense les fichiers par le code seul), `traiter` (UN passage par appel), `annuler_essai` (retour arrière exact de l'essai),
 // `plafond` (C5a, 22/12/2026 : le plafond d'argent de l'IA pour l'espace, champ `reperes_ia_plafond_eur` de la fiche reglages_maison/maison, écrit par le serveur avec sa ligne de journal ; titulaire seul).
-// Le code d'abord : un PDF texte ou un Factur-X se range par le code seul (briques de la 12c : `repererFacture`, `noterReperesFacture`), gratuit. SEUL un PDF scanné peut appeler l'IA (`lecture-factures/reperes-ia.js`) :
+// Le code d'abord : un PDF texte ou un Factur-X se range par le code seul (briques de la 12c : `repererFacture`, `noterReperesFacture`), gratuit. Un PDF scanné passe d'abord par l'OCR du serveur, gratuit
+// (PR « OCR des scans », `lecture-factures/ocr.js`) ; s'il reste des lignes sans cadre, et seulement alors, il peut appeler l'IA (un modèle de vision qui POSE les rangées ; le code choisit) :
 // jamais un PDF texte (re-trié avant l'envoi), jamais une photo (JPG, PNG : `image_non_lue`), jamais un montant ni une quantité dans la consigne. Un appel payant n'a lieu qu'après une RÉSERVATION (issue `en_cours`,
 // `tentatives` + 1, `appel_le`) ; au plus deux appels payants par facture, pour toujours. Le plafond du jour et le coût se comptent dans la table des passages, JAMAIS en relisant `couts_ia` (aucun droit de lecture n'est ajouté).
 // Le rattrapage ne modifie jamais une facture, une ligne, un scan ni un montant : il range des repères (par la fonction de la 127) et ses propres passages. Il ne dépend d'aucune donnée de client.
@@ -19,7 +20,8 @@ import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { repererFacture } from './lecture-factures/reperes.js';
 import { trierFormat, FORMATS } from './lecture-factures/format.js';
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
-import { lireCadresParIA, LIGNES_IA_MAX, DELAI_IA_REPERES_MS } from './lecture-factures/reperes-ia.js';
+import { LIGNES_IA_MAX } from './lecture-factures/reperes-ia.js';
+import { pagesParOCR, cadresDuScan, lignesAReperer, lireRangeesParIA, DELAI_RANGEES_SCAN_MS, PAGES_RANGEES_MAX, BUDGET_OCR_MS } from './lecture-factures/ocr.js';
 import { PAGES_LECTURE_MAX } from './lecture-factures/pdf.js';
 import { nomSecretLecture } from './lecture-courrier.js';
 import { LECTURES_IA_PAR_JOUR, limiteValide } from './lecture-limite.js';
@@ -69,6 +71,9 @@ export const MESSAGE_PLAFOND_INDISPONIBLE = 'Le plafond n\'a pas pu être enregi
 export const NON_RETROUVES_MAX = 0.3;
 export const NON_RETROUVES_MIN_PASSAGES = 5;          // (sous cinq factures mesurées, un pourcentage ne veut rien dire)
 export { MOTIF_ECO };                                // le motif des éco-contributions (lecture-factures/eco-contribution.js) : hors mesure du garde-fou, jamais de cadre
+/** Le temps d'une exécution de la fonction (`basePorte` : 120 s), moins une marge pour écrire le résultat ; un appel payant n'est lancé que s'il lui reste au moins `DELAI_IA_MIN_MS`. */
+export const TEMPS_FONCTION_MS = 105_000;
+export const DELAI_IA_MIN_MS = 30_000;
 export const SCANS_SANS_COUT_MAX = 2;                 // suite sans coût connu : au plus deux scans pour l'apprendre
 export const MESSAGE_COUT_ESPACE = messageCoutEspace(COUT_ESPACE_MAX_CENTIMES);   // le texte du défaut (1 €), inchangé
 const NOMS_GENRES = Object.freeze({ facturx: 'Factur-X', pdf_texte: 'PDF texte', pdf_scanne: 'PDF scanné' });
@@ -161,7 +166,7 @@ const SQL = Object.freeze({
     + "traite_le = case when tentatives >= 1 then now() else traite_le end where id = $1::uuid and issue in ('en_cours', 'prevu', 'erreur', 'plafond') and tentatives < 2 returning issue",
   cout_possible: 'select 1 as ok',
   cout_ia: "insert into public.couts_ia (courriel_id, cle_fiche, piece_jointe, workflow, etape, declencheur, nb_elements, modele, jetons_entree, jetons_sortie, cle_openrouter, cout_eur, taux_usd_eur, date_taux, source_nom, source_ref) "
-    + "values (null, null, $1, 'reperes-factures', 'cadres', 'manuel', $2, $3, $4, $5, $6, $7, $8, $9, 'openrouter', $10)",
+    + "values (null, null, $1, 'reperes-factures', 'rangees_scan', 'manuel', $2, $3, $4, $5, $6, $7, $8, $9, 'openrouter', $10)",
 });
 export const SQL_REPERES_LOT = SQL;
 
@@ -216,7 +221,8 @@ export async function genreDuFichier(octets) {
  * Fabrique le service. Tout est injecté : lireConfiguration, ouvrirConnexion, stockage ({ lire }), comptesTitulaires (fonction asynchrone : `comptes_jerome_seul`), lireSecret (clé OpenRouter), lireLimiteJour,
  * fetchImpl (pour les essais : jamais le vrai service), maintenant, journal. Rend `{ prefixe, ecranSeulement: true, executer(appelant, demande), actions }`.
  */
-export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stockage, comptesTitulaires, lireSecret = async () => '', lireLimiteJour = async () => undefined, fetchImpl = globalThis.fetch, maintenant = Date.now, journal = () => {}, donnees = null }) {
+export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stockage, comptesTitulaires, lireSecret = async () => '', lireLimiteJour = async () => undefined, fetchImpl = globalThis.fetch, maintenant = Date.now, journal = () => {}, donnees = null,
+  lireOCR = (octets, options) => pagesParOCR(octets, options) }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   // C5a : le plafond d'argent de l'espace, relu À NEUF dans la fiche de la maison (`donnees` : coeur/donnees.js, jamais le cache de 60 s). Tout doute : le défaut (1 €).
   const plafondCentimes = () => lirePlafondCentimes(donnees);
@@ -421,7 +427,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
 
       // ————— traiter : UN passage —————
       const lot = d.lot_id;
-      const traiterUn = async (sansScans) => {
+      const traiterUn = async (sansScans, cleAbsente = sansScans) => {
       const plafond = await plafondCentimes();   // C5a : lu hors de la transaction de la base
       // (A) lecture et choix du prochain passage.
       const choix = await ecriture(async (cx) => {
@@ -460,12 +466,13 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         const limite = await limiteDuJour();
         const utilises = Number((await cx.interroger(SQL.utilises_aujourdhui)).rows[0]?.n ?? 0);
         const plafondJour = utilises >= limite;
-        const exclus = plafondJour || sansScans || scansAttendent ? ['pdf_scanne'] : [];
+        // Plafond du jour ou coût encore inconnu : les scans passent quand même (l'OCR est gratuit) ; seul l'appel payant est sauté (`sansAppel`).
+        const exclus = sansScans ? ['pdf_scanne'] : [];
         const prochain = (await cx.interroger(SQL.prochain, [lot, exclus.length ? exclus : ['aucun']])).rows[0] ?? null;
         if (plafondJour) await cx.interroger(SQL.plafonner_scans, [lot]);
         if (!prochain) {
           const recent = Number((await cx.interroger(SQL.en_cours_recent, [lot])).rows[0]?.n ?? 0);
-          return { rien: true, deja_en_cours: recent > 0, plafond_atteint: plafondJour, sans_scans: sansScans, cout_inconnu: scansAttendent, reste: Number(p.reste), appels_faits: Number(p.appels_faits) };
+          return { rien: true, deja_en_cours: recent > 0, plafond_atteint: plafondJour, sans_scans: cleAbsente, cout_inconnu: scansAttendent, reste: Number(p.reste), appels_faits: Number(p.appels_faits) };
         }
         if (['sans_pdf', 'illisible', 'image'].includes(prochain.genre)) {
           const issue = prochain.genre === 'image' ? 'image_non_lue' : prochain.genre;
@@ -476,7 +483,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         const lignes = (await cx.interroger(SQL_LIGNES_POUR_REPERES, [prochain.facture_id])).rows;
         // Les numéros des autres factures du même fichier (relevé de plusieurs factures) : en panne, [] et comportement d'avant.
         const autresNumeros = await autresNumerosDuFichier(cx, scan?.fichier_path, prochain.facture_id);
-        return { passage: prochain, scan, lignes, autresNumeros, reste: Number(p.reste), appels_faits: Number(p.appels_faits), plafond_atteint: plafondJour };
+        return { passage: prochain, scan, lignes, autresNumeros, reste: Number(p.reste), appels_faits: Number(p.appels_faits), plafond_atteint: plafondJour, sansAppel: plafondJour || scansAttendent };
       });
       const sortie = (issue, plus = {}) => ({ ok: true, lot_id: lot, fait: true, issue, ...plus });
       const resteApres = async () => {
@@ -526,11 +533,8 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         return { issue: nb ? 'trouves' : null, ids, nb };
       };
 
-      // (C) PDF texte et Factur-X : le code seul.
-      if (genre === 'pdf_texte' || genre === 'facturx') {
-        let liste = [];
-        const pages = tri?.pages_positionnees;
-        if (Array.isArray(pages) && pages.length === tri.pages) liste = repererFacture({ pages, lignes: lignesLues, bons: scan?.extraction?.bons ?? [], extraction: scan?.extraction, autresNumeros });
+      // Le rangement SANS appel payant (PDF texte, Factur-X, et scan entièrement repéré par l'OCR du serveur) : verrou, relecture du passage, UN appel de la fonction de la 127, clôture.
+      const rangerGratuit = async (liste) => {
         try {
           const r = await ecriture(async (cx) => {
             const ligne = (await cx.interroger(SQL.relire, [passage.id])).rows[0];
@@ -550,21 +554,55 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
           noter('erreur', e?.code ?? 'erreur');
           return sortie(issue, { reste: p.reste, fini: p.fini, plafond_atteint: false });
         }
+      };
+
+      // (C) PDF texte et Factur-X : le code seul.
+      if (genre === 'pdf_texte' || genre === 'facturx') {
+        let liste = [];
+        const pages = tri?.pages_positionnees;
+        if (Array.isArray(pages) && pages.length === tri.pages) liste = repererFacture({ pages, lignes: lignesLues, bons: scan?.extraction?.bons ?? [], extraction: scan?.extraction, autresNumeros });
+        return rangerGratuit(liste);
       }
 
-      // (D) PDF scanné : l'IA. Jamais pour un passage qui n'est pas noté « scan » (le fichier a changé depuis le recensement : erreur, sans appel).
+      // (D) PDF scanné : l'OCR du serveur, puis l'IA s'il reste des lignes. Jamais pour un passage qui n'est pas noté « scan » (le fichier a changé depuis le recensement : erreur, sans appel).
       if (passage.genre !== 'pdf_scanne') {
         let issue = 'erreur';
         try { issue = await ecriture(async (cx) => (await cx.interroger(SQL.erreur_gratuit, [passage.id])).rows[0]?.issue ?? 'erreur'); } catch { /* repris plus tard */ }
         const p = await resteApres(); noter('erreur', 'genre_change');
         return sortie(issue, { reste: p.reste, fini: p.fini, plafond_atteint: false });
       }
-      // Trop de lignes : aucun appel.
-      if (lignesLues.length > LIGNES_IA_MAX) return finir('ia_sans_cadre', lignesLues.length);
+      // (D1) L'OCR du serveur, gratuit, une page à la fois, dans un budget de temps (la fonction s'arrête à 120 s) : les pages lues avant l'échéance sont gardées.
+      // Puis les règles du code (`cadresDuScan`). Une panne de l'OCR : erreur sans appel (repris une fois, puis abandon) ; jamais d'appel payant sans l'OCR, qui contrôle les rangées de l'IA.
+      const preuves = { bons: scan?.extraction?.bons ?? [], extraction: scan?.extraction, autresNumeros };
+      let pagesOCR = null;
+      try { pagesOCR = await lireOCR(octets, { echeance: debut + BUDGET_OCR_MS, maintenant }); } catch { pagesOCR = null; }
+      if (!Array.isArray(pagesOCR) || pagesOCR.length !== tri.pages) {
+        let issue = 'erreur';
+        try { issue = await ecriture(async (cx) => (await cx.interroger(SQL.erreur_gratuit, [passage.id])).rows[0]?.issue ?? 'erreur'); } catch { /* repris plus tard */ }
+        const p = await resteApres(); noter('erreur', 'ocr_erreur');
+        return sortie(issue, { reste: p.reste, fini: p.fini, plafond_atteint: false });
+      }
+      const parOCR = cadresDuScan({ pages: pagesOCR, lignes: lignesLues, ...preuves });
+      const lignesOCR = parOCR.filter((c) => c.nature === 'ligne');
+      const manquent = lignesAReperer(lignesLues).filter((l) => !lignesOCR.some((c) => Number(c.position) === Number(l.position)));
+      // (D2) Toutes les lignes à montant ont leur cadre : rangé sans appel payant. Trop de lignes ou de pages pour l'IA : on garde ce que l'OCR a trouvé, sinon « ia_sans_cadre » comme avant.
+      const iaPossible = lignesLues.length <= LIGNES_IA_MAX && tri.pages <= PAGES_RANGEES_MAX;
+      if (!manquent.length || (!iaPossible && lignesOCR.length)) return rangerGratuit(parOCR);
+      if (!iaPossible) return finir('ia_sans_cadre', lignesLues.length);
+      // Plus assez de temps pour un appel, plafond du jour atteint ou coût encore inconnu : le scan attend (issue « plafond », repris plus tard), les autres fichiers continuent.
+      const delaiIA = Math.min(DELAI_RANGEES_SCAN_MS, TEMPS_FONCTION_MS - (maintenant() - debut));
+      const attendre = async (cle) => {
+        try { await marquer('plafond'); } catch { /* repris plus tard */ }
+        return traiterUn(true, cle);
+      };
+      if (choix.sansAppel || delaiIA < DELAI_IA_MIN_MS) {
+        if (sansScans) { const p = await resteApres(); noter('ok', 'scan_attend'); return { ok: true, lot_id: lot, fait: false, reste: p.reste, plafond_atteint: choix.plafond_atteint === true, fini: false }; }
+        return attendre(false);
+      }
       let cle = '';
       try { cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim(); } catch { cle = ''; }
       if (!cle) {
-        if (!sansScans) return traiterUn(true);   // la clé manque : les scans attendent, les PDF texte continuent
+        if (!sansScans) return attendre(true);   // la clé manque : les scans attendent, les PDF texte continuent
         const p = await resteApres();
         noter('ok', 'ia_non_reglee');
         return { ok: true, lot_id: lot, fait: false, reste: p.reste, plafond_atteint: false, fini: false, ia_non_reglee: true, message: 'La clé de l\'IA de cet espace n\'est pas réglée : les scans attendent.' };
@@ -611,11 +649,21 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
       let lu = null;
       let echec = null;
       try {
-        const client = creerClientIA({ cle, fetchImpl, delaiMs: DELAI_IA_REPERES_MS });
-        lu = await lireCadresParIA({ client, octets, lignes: lignesLues, nbPages: tri.pages });
+        // (D3) UN appel : le modèle de vision pose les rangées à montant de chaque page (rien de la base ne part : ni ligne, ni montant) ; le CODE choisit, après les cadres de l'OCR (gardés).
+        const client = creerClientIA({ cle, fetchImpl, delaiMs: delaiIA });
+        const r = await lireRangeesParIA({ client, octets, nbPages: tri.pages });
+        // Le choix du code ne doit jamais faire perdre le coût payé : une erreur ici garde les cadres de l'OCR seuls.
+        let cadres = parOCR;
+        if (!r.tronquee) { try { cadres = cadresDuScan({ pages: r.pages, lignes: lignesLues, ...preuves, deja: parOCR, controle: pagesOCR }); } catch { cadres = parOCR; } }
+        lu = { appel: r.appel, cadres };
       } catch (e) { echec = e; }
       if (echec) {
         const abandon = reservation.tentative >= 2;
+        // Second échec payant (abandon) : les cadres déjà trouvés par l'OCR sont rangés quand même (le passage est encore « en cours »).
+        if (abandon && lignesOCR.length) {
+          const r = await rangerGratuit(parOCR);
+          return STATUTS_REFUS.includes(echec?.statut) || echec?.statut === 429 ? { ...r, arret: 'ia_refusee', message: 'L\'IA a refusé la demande (clé, crédit ou limite) : j\'ai arrêté. Rien n\'est perdu.' } : r;
+        }
         try { await marquer(abandon ? 'abandon' : 'erreur'); } catch { /* repris plus tard */ }
         const refusConfig = STATUTS_REFUS.includes(echec?.statut) || echec?.statut === 429;
         const p = await resteApres();

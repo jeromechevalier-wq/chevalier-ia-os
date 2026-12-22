@@ -27,11 +27,16 @@ describe('cadres de la décision', () => {
     expect('LIBELLE_AUCUN_CHANTIER' in modeleDecision).toBe(false)
     expect(/LIBELLE_AUCUN_CHANTIER/.test(examiner + decision)).toBe(false)
   })
-  test('les trois cadres sont écrits dans l’ordre Ta décision, Chantier, Agence ; la donnée manquante passe par le composant commun valeurManquante', () => {
-    const i = ['cadre(\'decision\'', 'cadre(\'chantier\'', 'cadre(\'agence\''].map((m) => cadres.indexOf(m))
-    expect(i.every((n) => n > 0) && i[0] < i[1] && i[1] < i[2]).toBe(true)
+  // A4 « fiche sans Rouvrir » (22/12/2026, FS-5) : le cadre « Agence du fournisseur » est passé dans la case « Agence » de « La facture » (champAgenceATraiter) ;
+  // « Ta décision » puis « Chantier » (ancien cadre seulement) restent dans cet ordre.
+  test('FS-5 les cadres sont écrits dans l’ordre Ta décision, Chantier ; l’agence est la case « Agence » de « La facture » ; la donnée manquante passe par valeurManquante', () => {
+    const i = ['cadre(\'decision\'', 'cadre(\'chantier\''].map((m) => cadres.indexOf(m))
+    expect(i.every((n) => n > 0) && i[0] < i[1]).toBe(true)
+    expect(cadres.includes('cadre(\'agence\'')).toBe(false)
+    const caseAgence = examiner.slice(examiner.indexOf('function champAgenceATraiter'), examiner.indexOf('function majCaseAgence'))
+    expect(caseAgence.includes('BULLE_AGENCE_MANQUANTE') && caseAgence.includes('agence-suggeree')).toBe(true)
     expect(examiner.includes('valeurManquante(raison, nom)')).toBe(true)
-    expect(cadres.includes('BULLE_AUCUN_CHANTIER') && cadres.includes('BULLE_AGENCE_MANQUANTE') && cadres.includes('AIDE_ACCEPTER_GRISE')).toBe(true)
+    expect(cadres.includes('BULLE_AUCUN_CHANTIER') && cadres.includes('AIDE_ACCEPTER_GRISE')).toBe(true)
   })
   test('1 dans « Ta décision » : les boutons, puis les raisons du grisé, l’agence à vérifier, l’erreur du serveur, les points d’attention, le motif', () => {
     const i = ['actions-decision', 'aide-accepter', 'aide-chantier-ferme', 'agence-a-verifier', "erreur: 'decision'", 'alertes-decision', 'motif-acceptation'].map((m) => cadres.indexOf(m))

@@ -282,9 +282,10 @@ test('V9 ter une écriture PENDANT la relecture d’arrière-plan, avec un geste
   await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('acceptee');
   await page.evaluate(() => { window.__mode = null; window.__lacher(); });
   await expect(page).toHaveURL(/examiner\/a1$/); // on reste sur la facture
-  await expect(page.locator('.page-examiner [data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-action="accepter"]')).toHaveCount(0); // A4 : plus d'étiquette « Traitée » ; la facture qui compte n'a plus « Accepter »
+  await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toBeVisible(); // la case « Agence » en lecture (crayon), signe de l'état nouveau
   await page.waitForTimeout(1500); // la relecture partie avant l'écriture a fini : elle ne remet jamais l'état d'avant
-  await expect(page.locator('.page-examiner [data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toBeVisible();
   await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
 });
 

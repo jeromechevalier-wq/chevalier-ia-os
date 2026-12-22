@@ -23,7 +23,11 @@ export const PHRASE_ROUVRIR_AJOUT = 'Pour ajouter une ligne, rouvre d’abord la
 const AJOUT_DE_LIGNE_INSTALLE = false;
 /** `window.__ajoutDeLigne` : crochet des tests, pour garder le parcours d'ajout vérifié d'ici là. */
 export const ajoutDeLignePossible = () => AJOUT_DE_LIGNE_INSTALLE || globalThis.__ajoutDeLigne === true;
-export const PHRASE_ACCEPTEE = 'Cette facture est acceptée : les hausses et le suivi du chantier seront recalculés.';
+// A4 « fiche sans Rouvrir » (22/12/2026, dessin page 05 validé) : l'avertissement d'une facture qui compte, écrit UNE fois, dans la case ouverte ; la fenêtre de confirmation est gardée
+// (Décision prise seul, écart au dessin) avec un texte court qui ne la répète pas (`TITRE_CONFIRMATION_COMPTE`, `TEXTE_CONFIRMATION_COMPTE`).
+export const PHRASE_ACCEPTEE = 'Cette facture compte déjà : les hausses et le suivi du chantier seront recalculés.';
+export const TITRE_CONFIRMATION_COMPTE = 'Corriger une facture qui compte';
+export const TEXTE_CONFIRMATION_COMPTE = 'Tu confirmes la correction ?';
 export const PHRASE_AJOUT_PAS_INSTALLE = 'Ajouter une ligne à la main n’est pas encore installé dans la base de cette maison.';
 export const PHRASE_PAS_INSTALLEE = 'La correction à la main n’est pas encore installée dans la base de cette maison.';
 export const PHRASE_HISTORIQUE_ABSENT = 'L’historique des corrections n’est pas encore installé dans la base de cette maison.';
@@ -123,9 +127,14 @@ export function inchange(champ, valeurSaisie, valeurActuelle) {
 }
 
 // ------------------------------------------------------------------ ce qui se corrige selon l'état
-/** Sur une facture acceptée ou refusée : ces champs demandent de la rouvrir d'abord (la base le refuse). */
+/** Sur une facture REJETÉE : ces champs demandent d'annuler d'abord le rejet (la base le refuse). */
 const A_ROUVRIR = new Set(['fournisseur', 'numero', 'siren', 'siret', 'type_document', 'ligne_reference', 'ligne_unite']);
-export const demandeReouverture = (f, champ) => f?.statut !== 'a_valider' && A_ROUVRIR.has(champ);
+/**
+ * A4 « fiche sans Rouvrir » (22/12/2026) : sur une facture qui COMPTE, seuls la référence et l'unité d'une ligne (et l'ajout d'une ligne) demandent encore de la rouvrir :
+ * la base les refuse tant que la migration 144 n'est pas installée partout (B1b les ouvrira). Fournisseur, numéro, SIREN, SIRET et type se corrigent directement (143).
+ */
+const A_ROUVRIR_COMPTEE = new Set(['ligne_reference', 'ligne_unite']);
+export const demandeReouverture = (f, champ) => (f?.statut === 'refusee' ? A_ROUVRIR.has(champ) : f?.statut !== 'a_valider' && A_ROUVRIR_COMPTEE.has(champ));
 
 // ------------------------------------------------------------------ valeurs lues
 /** La correction en vigueur d'un champ (en-tête : ligneId null), ou null. Le SIRET est rangé sous « siren ». */

@@ -374,7 +374,8 @@ describe('3 ce que chaque voie peut faire', () => {
     // R1 (15/12/2026, migration 104) : l'état calculé d'une facture et ses cases sont ouverts AVANT les écrans (R2 et PR D de Factures), qui vident cette liste d'attente.
     // 113 (spec 10, PR 10a) : les rejets sont ouverts AVANT l'écran (PR 10b), qui vide cette liste d'attente.
     // 121 (A1a, 18/12/2026) : les deux vues de la facture saisie à la main sont ouvertes AVANT l'écran (A2), qui vide cette liste d'attente.
-    const ATTENDENT_L_ECRAN = ['notes_articles_reference', 'factures_etat_ia', 'factures_cases_ia', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes'];
+    const ATTENDENT_L_ECRAN = ['notes_articles_reference', 'factures_etat_ia', 'factures_cases_ia', 'factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes',
+      'factures_agence_trouvee' /* AD3 (152) : ouverte avant l'écran, que la PR AD4 branchera */];
     for (const nom of LECTURES_NAVIGATEUR.filter((n) => !SANS_ECRAN_PAR_DECISION.includes(n) && !ATTENDENT_L_ECRAN.includes(n))) assert.match(texte, new RegExp(`['"]${nom}['"]|\\b${nom}:`), nom);
   });
   test('CS-8 les deux vues lisibles par l’écran ; l’assistant lit les chiffres, pas les lignes', () => {
