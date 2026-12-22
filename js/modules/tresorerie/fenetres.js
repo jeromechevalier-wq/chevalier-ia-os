@@ -232,12 +232,12 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
     phrase.replaceChildren(h('p', {}, ...morceaux(l1)), h('p', {}, ...morceaux(l2)));
   }
 
-  // L'historique de la ligne : en mots, avec « Défaire » sur le dernier changement seulement.
+  // L'historique de la ligne : en mots, lecture seule (22/12/2026 : plus de « Défaire » dans un historique, décision du propriétaire).
   const zoneHistorique = h('details', { class: 'tresorerie-historique', dataset: { role: 'historique' } });
   async function chargerHistorique() {
     const e = courante();
     zoneHistorique.hidden = !e;
-    if (!e || etat.histoPour === e.echeance_id) return;   // relue seulement quand la facture change (ou après un « Défaire »)
+    if (!e || etat.histoPour === e.echeance_id) return;   // relue seulement quand la facture change (ou après un geste qui recharge la fenêtre)
     etat.histoPour = e.echeance_id;
     zoneHistorique.replaceChildren(h('summary', {}, T.historique), h('p', { class: 'tresorerie-aide' }, T.chargement));
     try {
@@ -246,24 +246,10 @@ export async function ouvrirFenetreModifier({ donnees, echeanceId = null, societ
       etat.historique = r.entrees;
       zoneHistorique.replaceChildren(h('summary', {}, `${T.historique} (${r.entrees.length})`), r.entrees.length ? h('ul', { class: 'tresorerie-historique-liste' }, r.entrees.map((x) => h('li', { class: x.defait ? 'defait' : '', dataset: { historique: x.id } },
         h('span', { class: 'tresorerie-historique-texte' }, `${resumeHistorique(x)}${x.defait ? ` (${T.defait})` : ''}`),
-        h('small', { class: 'tresorerie-historique-qui' }, `${dateHeure(x.quand)} · ${x.qui ?? ''} ${libellePar(x.par_ou)}`.trim()),
-        x.defaisable ? h('button', { type: 'button', class: 'bouton bouton-petit bouton-secondaire', dataset: { role: 'defaire' }, onclick: () => defaire(x) }, icone('undo-2', { taille: 14 }), T.defaire) : null))) : h('p', { class: 'tresorerie-aide' }, T.historiqueVide));
+        h('small', { class: 'tresorerie-historique-qui' }, `${dateHeure(x.quand)} · ${x.qui ?? ''} ${libellePar(x.par_ou)}`.trim())))) : h('p', { class: 'tresorerie-aide' }, T.historiqueVide));
     } catch { zoneHistorique.replaceChildren(h('summary', {}, T.historique), h('p', { class: 'erreur' }, T.erreurLecture)); }
   }
-  async function defaire(entree) {
-    let r;
-    try { r = await donnees.defaire(entree.id); } catch (err) { dire(messageEcriture(err)); return; }
-    modifie = true;
-    direAvertissements(r);
-    try { await recharger(); } catch { dire(T.erreurLecture); }   // le changement est défait même si la relecture échoue : on le dit séparément
-  }
-  async function recharger() {
-    const garde = etat.id;
-    etat.histoPour = null;
-    data = await donnees.lireFenetre({ echeanceId: garde });
-    if (!courante()) etat.id = null;
-    etat.action = null; initialiserChamps(); dessiner();
-  }
+
 
   function dessiner() {
     const e = courante();

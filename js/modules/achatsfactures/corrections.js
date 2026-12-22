@@ -30,7 +30,6 @@ export function creerCorrections(page) {
   let erreurLignes = '';
   let ajoutIndisponible = false;
   let historiqueOuvert = false;
-  let erreurHistorique = '';
 
   const corr = () => page.d()?.correction ?? null;
   const facture = () => page.d().f;
@@ -60,7 +59,7 @@ export function creerCorrections(page) {
   async function apres(reponse, { siren = false } = {}) {
     codes = Array.isArray(reponse?.avertissements) ? reponse.avertissements : [];
     autreFacture = reponse?.autre_facture_id ?? null;
-    erreurLignes = ''; erreurHistorique = '';
+    erreurLignes = '';
     if (siren) page.surSirenCorrige();
     await page.relire();
   }
@@ -463,24 +462,21 @@ export function creerCorrections(page) {
     const etat = c?.historiqueEtat ?? 'absente';
     const rangs = etat === 'ok' ? lignesHistorique(c.historique, c.lignes) : [];
     const manque = (valeur, bulle, nom) => valeur ?? valeurManquante(bulle, nom);
-    const bouton = (texte, donnees, action) => h('button', { type: 'button', class: 'bouton bouton-discret bouton-petit', disabled: page.occupe(), dataset: donnees, onclick: action }, texte);
     const corps = etat !== 'ok' ? h('p', { class: 'aide', dataset: { etat: 'historique-illisible' } }, etat === 'panne' ? PHRASE_HISTORIQUE_PANNE : PHRASE_HISTORIQUE_ABSENT)
       : !rangs.length ? h('p', { class: 'aide', dataset: { etat: 'historique-vide' } }, 'Aucune correction sur cette facture.')
         : h('div', { class: 'zone-tableau' }, h('table', { class: 'tableau corr-tableau-historique' },
           h('thead', {}, h('tr', {}, ['Quand', 'Qui', 'Champ', 'Lu sur la facture', 'Corrigé en', 'Par où'].map((t) => h('th', { scope: 'col' }, t)))),
           h('tbody', {}, rangs.map((r) => {
-            const nombreLot = r.lotId ? c.lots.get(r.lotId) ?? 0 : 0;
+            // 22/12/2026 (décision du propriétaire) : plus de « Remettre la valeur lue » ni « Annuler pour ces N lignes » dans cet historique ; on le fait dans la saisie de la facture.
             return h('tr', { dataset: { correction: r.id } },
               h('td', {}, manque(r.quand, BULLE_NON_CONSERVE, 'Quand')), h('td', {}, manque(r.qui, BULLE_NON_CONSERVE, 'Qui')), h('td', {}, r.champ),
               h('td', {}, manque(r.lue, r.lueManque, 'Lu sur la facture')),
-              h('td', {}, r.nouvelle, r.remise ? h('small', { class: 'aide' }, ' (remis à la valeur lue)') : null,
-                r.annulable ? h('div', {}, bouton('Remettre la valeur lue', { action: 'historique-remettre' }, () => { void geste(() => page.gestes().revenirChamp(facture().id, r.nomChamp, r.ligneId), (m) => { erreurHistorique = m; }, { siren: r.nomChamp === 'siren' }); })) : null,
-                r.annulable && nombreLot > 1 ? h('div', {}, bouton(`Annuler pour ces ${nombreLot} lignes`, { action: 'historique-annuler-lot' }, () => { void geste(() => page.gestes().revenirLot(facture().id, r.lotId), (m) => { erreurHistorique = m; }, { message: `Modification annulée sur les ${nombreLot} lignes` }); })) : null),
+              h('td', {}, r.nouvelle, r.remise ? h('small', { class: 'aide' }, ' (remis à la valeur lue)') : null),
               h('td', {}, manque(r.parOu, BULLE_NON_CONSERVE, 'Par où')));
           }))));
     const bloc = h('details', { class: 'carte-section examiner-bloc corr-historique', dataset: { bloc: 'historique' }, ontoggle: (e) => { historiqueOuvert = e.target.open; } },
       h('summary', {}, etat === 'ok' ? `Corrections (${rangs.length})` : 'Corrections'),
-      erreurHistorique ? h('p', { class: 'erreur', role: 'alert', dataset: { erreur: 'historique' } }, erreurHistorique) : null, corps);
+      corps);
     bloc.open = historiqueOuvert;
     return bloc;
   }

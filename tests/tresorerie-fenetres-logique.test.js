@@ -167,8 +167,8 @@ describe('T-PR4.26 règles de code des fichiers de l\'écran', () => {
       assert.doesNotMatch(t, /Chevalier|Jérôme|Jerome|Charles|Hermes|\bCRM\b/i, f);
     }
   });
-  test('T-PR4.26 les noms d\'actions de l\'écran sont ceux de la porte (liste fermée de 17 actions hors tableau)', () => {
-    assert.equal(Object.keys(ACTIONS_ECRITURE).length, 13);
+  test('T-PR4.26 les noms d\'actions de l\'écran sont ceux de la porte (liste fermée de 16 actions hors tableau)', () => {
+    assert.equal(Object.keys(ACTIONS_ECRITURE).length, 12);   // 22/12/2026 : − defaire (plus de bouton « Défaire » dans un historique ; la porte tresorerie_defaire reste au serveur)
     assert.equal(Object.keys(ACTIONS_LECTURE).length, 4);   // H1 (17/12/2026) : + historiqueGlobal (écran « Historique ») ; D2b (19/12/2026) : − doublon (la fenêtre d'ajout ne cherche plus de doublon de facture)
     for (const nom of [...Object.values(ACTIONS_ECRITURE), ...Object.values(ACTIONS_LECTURE)]) assert.match(nom, /^tresorerie_[a-z_]+$/);
   });

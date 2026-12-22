@@ -7,7 +7,7 @@ import { cleNom, dateCourte, estMouvementSaisi, jourMois, libelleMoyen as moyenC
 export const ACTIONS_ECRITURE = Object.freeze({
   regler: 'tresorerie_regler', remettreAPayer: 'tresorerie_remettre_a_payer', changerDate: 'tresorerie_changer_date', decouper: 'tresorerie_decouper', redecouper: 'tresorerie_redecouper_reste',
   urgent: 'tresorerie_marquer_urgent', corriger: 'tresorerie_corriger_ligne', delegation: 'tresorerie_delegation', delegationPayee: 'tresorerie_delegation_payee',
-  retirer: 'tresorerie_retirer_ligne', remettre: 'tresorerie_remettre_ligne', defaire: 'tresorerie_defaire', ajouterMouvement: 'tresorerie_ajouter_mouvement',   // D2b : « + Ajouter ▾ » (nouveau modèle)
+  retirer: 'tresorerie_retirer_ligne', remettre: 'tresorerie_remettre_ligne', ajouterMouvement: 'tresorerie_ajouter_mouvement',   // D2b : « + Ajouter ▾ » (nouveau modèle)
 });
 export const ACTIONS_LECTURE = Object.freeze({
   fenetre: 'tresorerie_lire_fenetre', historique: 'tresorerie_lire_historique', retirees: 'tresorerie_lire_retirees',
@@ -42,7 +42,6 @@ export const TEXTES_FENETRES = Object.freeze({
   partsDejaFaites: 'Cette facture est payée en plusieurs fois : pour changer les montants ou les dates des parts, utilise « Redécouper le reste ». Ici, tu corriges la facture entière.',
   historique: 'Historique',
   historiqueVide: 'Rien n’a encore changé sur cette ligne.',
-  defaire: 'Défaire',
   defait: 'défait',
   retirees: 'Retirées',
   retireesVide: 'Aucune ligne retirée.',

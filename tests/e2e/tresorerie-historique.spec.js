@@ -1,6 +1,6 @@
 // H1 (17/12/2026) : l'écran « Historique » de la Trésorerie (gabarit commun js/os/historique-gabarit.js), dessins historique-3 (écran) et historique-5 (vide, erreur).
-// Un test par critère visible du brief (H1-<n>) et une capture par critère, format ordinateur seulement. Aucun réseau réel : la porte `tresorerie_lire_historique_global` et « Défaire » sont
-// servies par un moteur dans Node (tests/e2e/_tresorerie-faux.js, moteurHistorique) qui utilise les VRAIES fonctions du serveur. Dates au jour RÉEL du test (heure de Paris). Données inventées.
+// Un test par critère visible du brief (H1-<n>) et une capture par critère, format ordinateur seulement. Aucun réseau réel : la porte `tresorerie_lire_historique_global` est
+// servie par un moteur dans Node (tests/e2e/_tresorerie-faux.js, moteurHistorique) qui utilise les VRAIES fonctions du serveur. Dates au jour RÉEL du test (heure de Paris). Données inventées.
 // Captures : dossier DOSSIER_CAPTURES (sinon tests/e2e/captures/tresorerie-historique/, jamais commitées).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
@@ -101,61 +101,36 @@ test('H1-4 chaque ligne : l’heure, l’e-mail, le canal dessous, sur quoi, et 
   await capturer(page, 'H1-4-colonnes');
 });
 
-test('H1-5 « Défaire » seulement sur le dernier changement non défait de chaque ligne (une date lue plus récente ne l’enlève pas)', async ({ page }) => {
+// 22/12/2026 (décision du propriétaire : « l'historique montre ce qui s'est passé ») : plus de « Défaire » dans l'historique. Les anciens tests H1-5 à H1-9 (bouton « Défaire »,
+// bulles ⓘ de sa colonne, confirmation, refus de la porte) sont remplacés par H1 et H4 ci-dessous ; la porte tresorerie_defaire reste testée côté serveur (tests/tresorerie-*-porte.test.js).
+test('H1 aucun bouton « Défaire » ni colonne d’action dans l’historique de la Trésorerie : quatre colonnes, toutes les lignes restent', async ({ page }) => {
   const j = await ouvrirJeu(page);
-  const avecDefaire = await ecran(page).locator('tr.historique-ligne:has([data-role="defaire"])').evaluateAll((t) => t.map((x) => x.dataset.historique));
-  expect(avecDefaire.sort()).toEqual([j.regler.id, j.retiree.id].sort());
-  await expect(ligneDe(page, j.regler.id).locator('[data-role="defaire"]')).toHaveText('Défaire');
-  await capturer(page, 'H1-5-defaire-visible');
-});
-
-test('H1-6 un changement plus ancien d’une ligne : ⓘ « Un changement plus récent existe sur cette ligne : défais-le d’abord. »', async ({ page }) => {
-  const j = await ouvrirJeu(page);
-  const info = ligneDe(page, j.urgent.id).locator('[data-role="action"] [data-role="info"]');
-  await info.hover();
-  await expect(info.locator('[data-role="bulle-info"]')).toBeVisible();
-  await expect(info.locator('[data-role="bulle-info"]')).toHaveText('Un changement plus récent existe sur cette ligne : défais-le d’abord.');
-  await capturer(page, 'H1-6-bulle-plus-recent');
-});
-
-test('H1-7 « Ligne créée » : ⓘ « … Pour enlever la ligne, ouvre-la et choisis « Retirer ». » ; un geste automatique : « … Il a été fait par le logiciel. »', async ({ page }) => {
-  const j = await ouvrirJeu(page);
-  await expect(ligneDe(page, j.achats.id).locator('[data-role="action"] [data-role="bulle-info"]')).toHaveText('Ce changement ne se défait pas d’ici. Il a été fait par le logiciel.', { useInnerText: false });
-  const info = ligneDe(page, j.creer.id).locator('[data-role="action"] [data-role="info"]');
-  await info.hover();
-  await expect(info.locator('[data-role="bulle-info"]')).toHaveText('Ce changement ne se défait pas d’ici. Pour enlever la ligne, ouvre-la et choisis « Retirer ».');
-  await capturer(page, 'H1-7-bulle-pas-ici');
-});
-
-test('H1-8 « Défaire » : confirmation qui redit la phrase, porte appelée avec l’id, liste relue : barré « défait », ligne « Défait : … », bouton sur le changement d’avant', async ({ page }) => {
-  const j = await ouvrirJeu(page);
-  await ligneDe(page, j.regler.id).locator('[data-role="defaire"]').click();
-  const dlg = page.locator('.dialogue[role="dialog"]');
-  await expect(dlg).toContainText('Défaire ce changement ?');
-  await expect(dlg).toContainText(`Défaire : ${await resume(page, j.regler)}, Société A, F-2026-100, -100,00 € ?`);
-  await capturer(page, 'H1-8-confirmation');
-  await dlg.locator('.dialogue-pied button', { hasText: 'Défaire' }).click();
-  await expect(page.locator('.toast', { hasText: 'Changement défait' })).toBeVisible();
-  expect(await page.evaluate(() => window.__defaires)).toEqual([{ historique_id: j.regler.id }]);
-  await expect(lignes(page)).toHaveCount(8);
-  const barree = ligneDe(page, j.regler.id);
-  await expect(barree.locator('[data-role="phrase"] s')).toHaveText(await resume(page, j.regler));
-  await expect(barree.locator('[data-role="defait"]')).toHaveText('défait');
-  await expect(barree.locator('[data-role="action"] > *')).toHaveCount(0);
-  await expect(lignes(page).first().locator('[data-role="phrase"]')).toHaveText(`Défait : ${await resume(page, j.regler)}`);
-  await expect(ligneDe(page, j.urgent.id).locator('[data-role="defaire"]')).toBeVisible();
-  await capturer(page, 'H1-8-apres');
-});
-
-test('H1-9 la porte refuse « Défaire » : « Rien n’a été défait. Ce changement ne peut pas être défait. », la liste est relue', ATTENDUES, async ({ page }) => {
-  const j = await ouvrirJeu(page, { refusDefaireHistorique: { statut: 409, code: 'defaire_impossible', message: 'Ce changement ne peut pas être défait.' } });
-  const avant = (await lectures(page)).length;
-  await ligneDe(page, j.regler.id).locator('[data-role="defaire"]').click();
-  await page.locator('.dialogue[role="dialog"] .dialogue-pied button', { hasText: 'Défaire' }).click();
-  await expect(page.locator('.toast', { hasText: 'Rien n’a été défait. Ce changement ne peut pas être défait.' })).toBeVisible();
-  await expect.poll(async () => (await lectures(page)).length).toBe(avant + 1);
   await expect(lignes(page)).toHaveCount(7);
-  await capturer(page, 'H1-9-refus');
+  await expect(ecran(page).locator('[data-role="defaire"]')).toHaveCount(0);
+  await expect(ecran(page).locator('[data-role="action"]')).toHaveCount(0);
+  await expect(ecran(page).getByRole('button', { name: /Défaire/ })).toHaveCount(0);
+  await expect(ecran(page).locator('table.tableau-historique thead th')).toHaveText(['Quand', 'Qui', 'Sur quoi', 'Ce qui s’est passé']);
+  await expect(ligneDe(page, j.regler.id).locator('td')).toHaveCount(4);
+  await capturer(page, 'H1-sans-defaire');
+});
+
+test('H4 l’historique montre toujours qui, quand et quoi ; un changement défait autrefois reste barré « défait » et la ligne « Défait : … » le dit', async ({ page }) => {
+  const lignesTableau = LIGNES();
+  const j = jeu(lignesTableau[0].echeance_id);
+  const defaitAvant = { ...j.regler, id: 'd999999', ordre: '999999', action: 'defaire', annule_id: j.regler.id, quand: quandParis(0, '15:00'), avant: null, apres: null, defait_action: j.regler.action, defait_avant: j.regler.avant, defait_apres: j.regler.apres };
+  await ouvrir(page, { lignes: lignesTableau, historiqueGlobal: [...j.rows, defaitAvant] });
+  await expect(lignes(page)).toHaveCount(8);
+  for (const e of j.rows) await expect(ligneDe(page, e.id)).toBeVisible();
+  const l = ligneDe(page, j.regler.id);
+  await expect(l.locator('[data-role="quand"]')).toHaveText('10:00');
+  await expect(l.locator('[data-role="personne"]')).toHaveText('gestion@exemple.test');
+  await expect(l.locator('[data-role="nom"]')).toHaveText('Société A');
+  await expect(l.locator('[data-role="phrase"] s')).toHaveText(await resume(page, j.regler));
+  await expect(l.locator('[data-role="defait"]')).toHaveText('défait');
+  await expect(lignes(page).first().locator('[data-role="phrase"]')).toHaveText(`Défait : ${await resume(page, j.regler)}`);
+  await expect(ecran(page).locator('[data-role="defaire"]')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__defaires ?? [])).toEqual([]);
+  await capturer(page, 'H4-defait-reste-lisible');
 });
 
 test('H1-10 le menu « Période » : les périodes habituelles ; « Semaine courante » relit du lundi au dimanche ; « Personnalisé » montre « Du » et « Au »', async ({ page }) => {

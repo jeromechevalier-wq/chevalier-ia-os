@@ -17,6 +17,5 @@
 .historique-lien { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: var(--poids-moyen); text-align: left; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .historique-lien:hover { color: var(--accent-trait); }
 .historique-defait { display: inline-block; margin-left: var(--esp-2); padding: 0 var(--esp-3); border-radius: 999px; background: var(--survol); color: var(--texte2); font-size: var(--fs-petit); font-weight: var(--poids-moyen); }
-.tableau-historique .historique-action { width: 1%; white-space: nowrap; text-align: right; }
 .historique-vide { border: 1px dashed var(--bordure-forte); border-radius: var(--rayon-carte); }
 .historique-pied { margin-top: var(--esp-4); }
