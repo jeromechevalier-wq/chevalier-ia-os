@@ -510,6 +510,8 @@ function bonsRendus(extraction, nbLignes) {
   const avecLignes = bons.filter((b) => b.derniere_ligne >= b.premiere_ligne); // un bon sans ligne n'est pas rendu
   if (!avecLignes.length) return {};
   return { bons: avecLignes.map((b) => ({ type: b.type === 'AV' ? 'retour' : 'livraison', numero: texte(b.numero), date: texte(b.date), commande: texte(b.commande), chantier: texte(b.chantier),
+    // Le texte lu n'est pas toujours un chantier chez certains fournisseurs (« Réf ») : le même mot que l'écran, pour ne jamais le présenter comme un chantier.
+    ...(typeof b.libelle_chantier === 'string' && /^[\p{L} ]{1,20}$/u.test(b.libelle_chantier.trim()) ? { libelleChantier: b.libelle_chantier.trim() } : {}),
     premiereLigne: b.premiere_ligne, derniereLigne: b.derniere_ligne })) };
 }
 /** Les prix imprimés sur la facture pour cette position (« Prix un. », éco-contribution unitaire), seulement quand la lecture les a relevés. */

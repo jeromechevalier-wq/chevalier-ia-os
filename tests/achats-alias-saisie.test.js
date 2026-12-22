@@ -3,7 +3,8 @@
 import { describe, test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { verifierAlias, doublonDe, texteAlias, nomRange, sirenLisible, TEXTES_ALIAS, ALIAS_MAX, ALIAS_LONGUEUR_MAX } from '../js/modules/achatscommun/alias-saisie.js';
+import { verifierAlias, doublonDe, texteAlias, nomRange, sirenLisible, TEXTES_ALIAS, ALIAS_LONGUEUR_MAX } from '../js/modules/achatscommun/alias-saisie.js';
+import * as SAISIE from '../js/modules/achatscommun/alias-saisie.js';
 import { aliasSur, aliasRanges } from '../js/modules/achatscommun/identite-destinataire.js';
 import { chargerIdentiteEspace } from '../js/modules/achatscommun/identite-espace.js';
 import { controleDestinataire } from '../js/modules/achatsfactures/controles.js';
@@ -66,9 +67,9 @@ describe('AL.6 les quatre erreurs, dans l\'ordre E, B, D, C ; textes exacts', ()
     for (const v of [null, undefined, 12, ['x'], { nom: 'x' }]) assert.equal(verifierAlias(v, { liste: [] }), 'demande_invalide');
     assert.equal(texteAlias('demande_invalide'), '120 caractères au plus.');
   });
-  test('AL.6 textes par code : maximum, codes techniques, code inconnu ou absent', () => {
-    assert.equal(ALIAS_MAX, 10);
-    assert.equal(texteAlias('alias_trop_nombreux'), '10 noms au plus : retire-en un pour en ajouter un autre.');
+  test('AL.6 textes par code : codes techniques, code inconnu ou absent ; plus de maximum (B7, 22/12/2026 : plus de limite de 10 noms)', () => {
+    assert.equal(SAISIE.ALIAS_MAX, undefined);
+    assert.equal(texteAlias('alias_trop_nombreux'), 'Le nom n’a pas pu être enregistré. Réessaie dans un instant.');
     assert.equal(texteAlias('alias_reserve'), 'Seul le titulaire de l’espace peut changer ces noms.');
     assert.equal(texteAlias('alias_liste_changee'), 'La liste a changé entre-temps : recharge la page.');
     assert.equal(texteAlias('alias_verification_impossible'), 'Le nom n’a pas pu être vérifié : réessaie dans un instant.');

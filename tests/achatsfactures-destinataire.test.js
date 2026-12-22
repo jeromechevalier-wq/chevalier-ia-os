@@ -33,11 +33,11 @@ describe('2 : phrases courtes, sans point final', () => {
 
 describe('3 : « Destinataire » lit la fiche Identité légale', () => {
   afterEach(() => viderComptesMaison())
-  test('3 : la fiche seule suffit (SIREN conforme, autre numéro rouge, nom ou adresse orange)', () => {
+  test('3 : la fiche seule suffit (SIREN conforme, autre numéro rouge, nom vert (B7), adresse seule orange)', () => {
     const i = identiteDestinataire(FICHE, null)
     expect(controleDestinataire(fact({ siret: IDENT.siret }), i).phrase).toBe(`SIREN conforme : ${IDENT.siren}`)
     expect(etat({ siren: '500000021' }, i)).toBe('anomalie')
-    expect(etat({ nom: 'Entreprise Fiche' }, i)).toBe('alerte')
+    expect(etat({ nom: 'Entreprise Fiche' }, i)).toBe('ok') // B7 (22/12/2026) : le nom de l’entreprise suffit
     expect(etat({ adresse: '2 rue des Tests, 04100 Ville' }, i)).toBe('alerte')
     expect(etat({ adresse: '12 rue des Tests, 04100 Ville' }, i)).toBe('anomalie')
     expect(etat({ adresse: '2 rue des Tests, 13000 Ailleurs' }, i)).toBe('anomalie')
@@ -45,7 +45,7 @@ describe('3 : « Destinataire » lit la fiche Identité légale', () => {
   test('3 : l’ancien champ garde ses noms acceptés, ses mots d’adresse et son SIRET ; la fiche gagne sur le SIREN', () => {
     const i = identiteDestinataire(FICHE, ANCIEN)
     expect(i.siret).toBe(IDENT.siret)
-    expect(etat({ nom: 'Ancien Nom Accepté' }, i)).toBe('alerte')
+    expect(etat({ nom: 'Ancien Nom Accepté' }, i)).toBe('ok') // B7 : nom accepté = vert
     expect(etat({ adresse: 'Zone des Essais' }, i)).toBe('alerte')
     const autre = identiteDestinataire({ ...FICHE, siren: '500000021' }, ANCIEN)
     expect(autre.siren).toBe('500000021')
@@ -73,7 +73,7 @@ describe('3 : relecture (07/12)', () => {
     expect(etat({ nom: 'Ancien Nom Accepté' }, autre)).toBe('anomalie')
     expect(etat({ adresse: 'Zone des Essais' }, autre)).toBe('anomalie')
     const sans = identiteDestinataire(FICHE, { noms: ['Ancien Nom Accepté'], adresse_mots: ['Zone des Essais'] })
-    expect(etat({ nom: 'Ancien Nom Accepté' }, sans)).toBe('alerte')
+    expect(etat({ nom: 'Ancien Nom Accepté' }, sans)).toBe('ok') // B7 : nom accepté = vert
     expect(etat({ adresse: 'Zone des Essais' }, sans)).toBe('alerte')
   })
   test('3 : facture sans bloc destinataire, ou à null : gris « non lu » ; sans extraction : non analysée', () => {

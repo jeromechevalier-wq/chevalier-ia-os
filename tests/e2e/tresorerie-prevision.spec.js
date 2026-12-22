@@ -617,3 +617,21 @@ test('DS2 le ⓘ du libellé explique pourquoi la date est celle du jour (le cal
   await page.waitForTimeout(200);
   await capturer(page, 'DS2-bulle-date-du-jour-clair');
 });
+
+// ————— R1 (petites réparations, 22/12/2026) : l'erreur « Cannot read properties of undefined (reading 'paye') » à l'ouverture du Solde à venir —————
+// Cause : l'écran lisait `rep.rubriques.paye` (et `rep.lignes[id]`) sans garde ; une réponse sans `rubriques` (serveur pas encore à jour, ou réponse d'avant) cassait tout l'écran.
+// Réparation : la liste manque = pas de bouton « voir les lignes » (le chiffre reste affiché), jamais d'erreur. La réponse du faux serveur est celle du VRAI code, amputée de `rubriques` et `lignes`.
+test('R1 le Solde à venir s’ouvre sans erreur quand la réponse n’a pas la liste des lignes (rubriques) : chiffres affichés, aucun bouton « voir les lignes »', async ({ page }) => {
+  const complete = previsionDe(JEU_4(), { saisie: SAISIE(10000) });
+  const { rubriques: _r, lignes: _l, ...sansListes } = complete;
+  await ouvrir(page, { lignes: JEU_4(), prevision: sansListes });
+  await expect(zone(page).locator('[data-role="bloc-calcul"]')).toBeVisible();
+  await expect(calcule(page, 'paye')).toHaveText(/100,00/);
+  await expect(calcule(page, 'recu')).toHaveText(/100,00/);
+  await expect(zone(page).locator('[data-role^="voir-"]:not([data-role="voir-calcul"])')).toHaveCount(0);
+  await expect(zone(page).locator('button.tresorerie-montant-clic')).toHaveCount(0);
+  await expect(zone(page).locator('button[data-tuile]')).toHaveCount(0);   // les tuiles gardent leur chiffre mais ne s'ouvrent pas : pas de liste à montrer
+  await expect(zone(page).locator('[data-tuile="solde"] [data-role="montant-tuile"]')).not.toHaveText('');
+  await page.waitForTimeout(200);
+  await capturer(page, 'R1-solde-sans-rubriques');
+});

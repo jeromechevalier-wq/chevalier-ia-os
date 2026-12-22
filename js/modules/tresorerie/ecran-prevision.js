@@ -185,6 +185,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   // ————— ② Les trois tuiles (dessin 2) : un clic montre les lignes du chiffre (les mêmes que la barre « Aujourd'hui » et les montants du détail) —————
   function tuile({ id, titre, valeur, texte, mot = false, rubriques, titreDetail, bulle = B.aucunSolde, alerte = null }) {
     const absent = !Number.isInteger(valeur);
+    const listeConnue = rubriques.every((x) => idsDeRubrique(x) !== null);   // R1 : sans la liste des lignes, le chiffre reste mais la tuile ne s'ouvre pas
     const manque = !absent && mot && valeur < 0;
     // `alerte` (case « Fin du mois », dessin 2 n° 10) : le mois finit au-dessus de zéro mais le compte passe dessous avant ; la pastille orange le dit, avec le mot (jamais la couleur seule).
     // `alerte` undefined : le graphique n'est pas connu (serveur pas encore à jour) : on ne conclut pas « ça passe » (aucun mot, sauf « manque » qui vient du chiffre lui-même).
@@ -196,7 +197,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
       absent ? null : h('span', { class: 'tresorerie-tuile-clic' }, T.clicTuile),
     ];
     const classe = `tresorerie-tuile${manque ? ' tresorerie-tuile-manque' : ''}${!absent && mot && !manque ? ' tresorerie-tuile-ok' : ''}`;
-    if (absent) return h('div', { class: classe, dataset: { tuile: id } }, ...contenu);   // sans chiffre : rien à ouvrir
+    if (absent || !listeConnue) return h('div', { class: classe, dataset: { tuile: id } }, ...(listeConnue ? contenu : contenu.slice(0, 2)));   // sans chiffre (ou sans liste) : rien à ouvrir
     const actif = cle?.tuile === id;
     return h('button', {
       type: 'button', class: `${classe}${actif ? ' actif' : ''}`, 'aria-pressed': String(actif), 'aria-label': `${titre} : ${texte}\u00a0€${motCouleur ? `, ${motCouleur.textContent}` : ''}. Voir les lignes`, dataset: { tuile: id },
@@ -210,6 +211,9 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
       tuile({ id: 'a-payer', titre: T.tuileAPayer, valeur: r.a_payer_fin_mois, texte: moins(r.a_payer_fin_mois), rubriques: ['a_payer'], titreDetail: T.aPayer, bulle: B.aPayer }),
       tuile({ id: 'fin', titre: T.tuileFin, valeur: r.va_rester, texte: euros(r.va_rester), mot: true, rubriques: ['a_payer', 'a_recevoir'], titreDetail: T.titreFin, alerte: (() => { const c = creuxDuMois(jours, r.fin_mois); return c ? texteCreux(c) : c; })() }));
   }
+
+  /** R1 (22/12/2026) : les identifiants d'une rubrique (paye, recu, a_payer, a_recevoir), ou null si la réponse ne les porte pas (serveur pas encore à jour, réponse d'avant) : jamais d'erreur. */
+  const idsDeRubrique = (x) => (Array.isArray(rep?.rubriques?.[x]) ? rep.rubriques[x] : null);
 
   // ————— ④ Le détail du calcul, replié (dessin 3 en bas) : les cases calculées d'avant, inchangées —————
   const montrer = (rubrique, titre) => { cle = { rubrique, titre }; majDetail(); montrerDetail(); };
@@ -235,12 +239,12 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
     ];
     return h('div', { class: 'tresorerie-calcul-zone', dataset: { role: 'bloc-calcul' } },
       h('table', { class: 'tresorerie-calcul' }, h('tbody', {},
-        ...lignesCalculees({ role: 'paye', libelle: T.paye, valeur: r.paye_depuis, texte: moins(r.paye_depuis), ids: r.rubriques.paye }),
-        ...lignesCalculees({ role: 'recu', libelle: T.recu, valeur: r.recu_depuis, texte: plus(r.recu_depuis), ids: r.rubriques.recu }),
+        ...lignesCalculees({ role: 'paye', libelle: T.paye, valeur: r.paye_depuis, texte: moins(r.paye_depuis), ids: idsDeRubrique('paye') }),
+        ...lignesCalculees({ role: 'recu', libelle: T.recu, valeur: r.recu_depuis, texte: plus(r.recu_depuis), ids: idsDeRubrique('recu') }),
         ...lignesCalculees({ role: 'solde-calcule', libelle: T.soldeCalcule, valeur: r.solde_calcule, texte: euros(r.solde_calcule), fort: true }))),
       h('table', { class: 'tresorerie-calcul tresorerie-calcul-2', dataset: { role: 'calcul-fin-mois' } }, h('tbody', {},
-        ...lignesCalculees({ role: 'a-payer', libelle: T.aPayer, valeur: r.a_payer_fin_mois, texte: moins(r.a_payer_fin_mois), ids: r.rubriques.a_payer, sous: sousSansDate, manque: B.aPayer }),
-        ...lignesCalculees({ role: 'a-recevoir', libelle: T.aRecevoir, valeur: r.a_recevoir_fin_mois, texte: plus(r.a_recevoir_fin_mois), ids: r.rubriques.a_recevoir, sous: sousRetard }),
+        ...lignesCalculees({ role: 'a-payer', libelle: T.aPayer, valeur: r.a_payer_fin_mois, texte: moins(r.a_payer_fin_mois), ids: idsDeRubrique('a_payer'), sous: sousSansDate, manque: B.aPayer }),
+        ...lignesCalculees({ role: 'a-recevoir', libelle: T.aRecevoir, valeur: r.a_recevoir_fin_mois, texte: plus(r.a_recevoir_fin_mois), ids: idsDeRubrique('a_recevoir'), sous: sousRetard }),
         ...lignesCalculees({ role: 'va-rester', libelle: T.vaRester, valeur: r.va_rester, texte: euros(r.va_rester), fort: true }))),
       h('p', { class: 'tresorerie-aide' }, T.legende), h('p', { class: 'tresorerie-aide' }, T.aide), h('p', { class: 'tresorerie-aide' }, T.voirLignes));
   }
@@ -250,8 +254,8 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   /** Ce qui est ouvert, recalculé depuis la lecture la plus récente (une facture décalée quitte sa semaine ; une barre qui n'existe plus ferme le détail). */
   function detailCourant() {
     if (!cle || !rep) return null;
-    if (cle.rubrique) return rep.rubriques[cle.rubrique] ? { titre: cle.titre, ids: rep.rubriques[cle.rubrique] } : null;
-    if (cle.tuile) return cle.rubriques.every((x) => rep.rubriques[x]) ? { titre: cle.titre, ids: cle.rubriques.flatMap((x) => rep.rubriques[x]) } : null;   // une tuile : les lignes de ses rubriques, jamais un calcul
+    if (cle.rubrique) return idsDeRubrique(cle.rubrique) ? { titre: cle.titre, ids: idsDeRubrique(cle.rubrique) } : null;
+    if (cle.tuile) return cle.rubriques.every((x) => idsDeRubrique(x)) ? { titre: cle.titre, ids: cle.rubriques.flatMap((x) => idsDeRubrique(x)) } : null;   // une tuile : les lignes de ses rubriques, jamais un calcul
     const p = periodes.find((x) => x.id === cle.barre);
     return p ? { titre: titrePeriode(p), ids: [...p.payer_ids, ...p.recevoir_ids] } : null;
   }
@@ -343,7 +347,7 @@ export function creerPrevision({ donnees, ouvrirModifier, surLecture = null }) {
   function dessinerDetail() {
     const detail = detailCourant();
     if (!detail) return null;
-    const lignes = detail.ids.map((id) => rep.lignes[id]).filter(Boolean);
+    const lignes = detail.ids.map((id) => rep.lignes?.[id]).filter(Boolean);
     const rangees = lignes.map((l) => h('li', { class: 'tresorerie-detail-ligne', dataset: { role: 'ligne-detail', echeance: l.echeance_id } },
       h('span', { class: 'tresorerie-detail-nom' },
         h('button', { type: 'button', class: 'tresorerie-lien', dataset: { role: 'ouvrir-ligne' }, 'aria-label': `Ouvrir la facture ${l.numero ?? ''} de ${l.nom ?? 'cette société'} pour la modifier`.replace('  ', ' '), onclick: () => ouvrirModifier({ echeanceId: l.echeance_id }) }, l.nom ?? 'Société'),

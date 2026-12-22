@@ -9,7 +9,7 @@
 import { analyserFichier, FORMATS } from './format.js';
 import { CONSIGNE_EXTRACTION, contenuAvecPdf, jsonDeReponse } from './client-ia.js';
 import { regleDuFournisseur, regleFacturXDuFournisseur, REGLES_FOURNISSEURS } from './fournisseurs/index.js';
-import { chercherIdentifiantsVendeur, chercherTvaClient, lireTvaFrancaise, tvaUeValide, tvaCompacte } from './identifiants.js';
+import { chercherIdentifiantsVendeur, chercherTvaClient, lireTvaFrancaise, tvaUeValide, tvaCompacte, tvasFrancaisesDuTexte } from './identifiants.js';
 import { bonsDesLignes } from './bons-livraison.js';
 import { dollarsEnEuros, TAUX_DOLLAR_EN_EURO, TAUX_DOLLAR_EN_EURO_DATE } from './conversion.js';
 
@@ -570,6 +570,52 @@ function releverParPosition(forme, { rangs = [], avertissements }) {
  * Jamais le numéro du client ni celui d'un tiers (affactureur, transporteur) : voir chercherIdentifiantsVendeur. `forme` est modifié sur place.
  */
 function completerParTexte({ forme, texte, espace }) {
+  completerIdentiteParTexte({ forme, texte, espace });
+  // B7 (D11) : APRÈS le complément du fournisseur (condition d), y compris quand il sort tôt (SIRET du fournisseur déjà lu).
+  appliquerSirenEspaceParTva({ forme, texte, espace });
+}
+
+/**
+ * B7 (22/12/2026, D11) : le SIREN de l'ESPACE imprimé dans son n° de TVA français, quelle que soit l'étiquette (« Identification … : FR… »), pris comme SIREN du destinataire.
+ * Fonction PURE. Rend `{ siren, tva }` ou null. Seulement si TOUT est vrai :
+ *   a. le SIREN de l'espace est connu ;
+ *   b. le destinataire n'a ni SIREN ni SIRET (le chemin étiqueté, chercherTvaClient, n'a rien donné) ;
+ *   c. aucune marque « le vendeur lu est peut-être le client » : ni `inversion`, ni `fournisseur_ecarte`, ni `fournisseur_doute` ;
+ *   d. le fournisseur est identifié par un numéro À LUI (SIRET, SIREN à la clé juste, ou n° de TVA de l'UE), jamais celui de l'espace. Sans numéro du fournisseur : rien
+ *      (une facture ÉMISE par l'espace porte son propre n° de TVA en pied de page).
+ *   e. (relecture Fable du 22/12) aucun nom de destinataire n'est lu, ou le nom lu est un nom de l'espace (`nomsEspace` : noms et autres noms déclarés). Un nom lu qui
+ *      n'est pas celui de l'espace : rien (le n° de l'espace est peut-être seulement cité : « Livré chez … », facture émise par l'espace avec les numéros échangés).
+ * Le n° doit être EXACTEMENT celui de l'espace (égalité stricte, clé vérifiée) : on ne tire rien d'un autre numéro.
+ */
+export function sirenEspaceParTva({ extraction, texte, sirenEspace, nomsEspace = [] }) {
+  const espace = chiffresDe(sirenEspace);
+  if (!/^\d{9}$/.test(espace)) return null;
+  const ex = extraction && typeof extraction === 'object' ? extraction : null;
+  if (!ex) return null;
+  const dest = ex.destinataire && typeof ex.destinataire === 'object' ? ex.destinataire : {};
+  if (chiffresDe(dest.siren) || chiffresDe(dest.siret)) return null;
+  if (ex.inversion || ex.fournisseur_ecarte || ex.fournisseur_doute) return null;
+  const nomLu = typeof dest.nom === 'string' ? dest.nom.trim() : '';
+  if (nomLu && !(Array.isArray(nomsEspace) ? nomsEspace : []).some((n) => typeof n === 'string' && memeNom(nomLu, n))) return null;
+  const f = ex.fournisseur && typeof ex.fournisseur === 'object' ? ex.fournisseur : {};
+  const siretF = chiffresDe(f.siret); const sirenF = chiffresDe(f.siren);
+  const aUnNumero = (siretF.length === 14 && siretF.slice(0, 9) !== espace) || (sirenJuste(sirenF) && sirenF !== espace) || Boolean(tvaUeValide(f.tva_ue));
+  if (!aUnNumero) return null;
+  const t = tvasFrancaisesDuTexte(texte).find((x) => x.siren === espace);
+  return t ? { siren: t.siren, tva: t.tva } : null;
+}
+
+/** Applique `sirenEspaceParTva` à une lecture (`forme` modifié sur place). Une erreur ne fait jamais échouer la lecture : rien de plus, rien de moins. */
+function appliquerSirenEspaceParTva({ forme, texte, espace }) {
+  try {
+    const ex = forme?.scan?.extraction;
+    const sirenEspace = chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9);
+    const r = texte ? sirenEspaceParTva({ extraction: ex, texte, sirenEspace, nomsEspace: espace?.noms ?? [] }) : null;
+    if (r) ex.destinataire = { ...ex.destinataire, siren: r.siren, tva: r.tva, siren_origine: 'tva' };
+  } catch { /* rien n'est ajouté */ }
+}
+
+function completerIdentiteParTexte({ forme, texte, espace }) {
   const ex = forme.scan.extraction;
   const f = ex.fournisseur;
   const sirenEspace = chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9);
@@ -774,6 +820,8 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements,
     }
     // Le texte du PDF n'a pas donné l'IBAN ni l'adresse du fournisseur (souvent dans une image) : le second regard sur l'image les complète, comme pour toute facture lue avant la règle.
     if (lecture === 'code' && resultats.length === 0 && tri.images !== false) await completerIbanAdresse({ forme, commun, delais, propres, signaler });
+    // B7 (D11) : le SIREN de l'espace imprimé dans son n° de TVA, comme pour la lecture par l'IA. Décision prise seul : un fichier de plusieurs factures partage le même texte.
+    appliquerSirenEspaceParTva({ forme, texte: (tri.rangs ?? []).map((p) => p.join('\n')).join('\n') || tri.texte, espace });
     noter(forme, { avertissements: propres, regle, lecture, ...(lecture === 'code' ? relevesParPosition({ ...d, imprimes }, forme.lignes) : {}) });
     resultats.push({ ...forme, avertissements: propres });
   }

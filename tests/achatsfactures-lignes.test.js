@@ -18,6 +18,14 @@ test('bons : intertitres par position, le frais fixe final sous « Autres lignes
   assert.deepEqual(bonsDe({ bons: [...bons, { numero: '3', premiere_ligne: 5, derniere_ligne: 4 }] }, 4), bons);
 });
 
+test('S8 titre d’un bon : « Réf : » quand le bon le dit (texte lu qui n’est pas toujours un chantier), « Chantier : » sinon', () => {
+  const b = { type: 'BL', numero: 'BLX1', date: '2026-02-27', chantier: 'TEXTE ESSAI', premiere_ligne: 1, derniere_ligne: 1 };
+  assert.equal(titreBon({ ...b, libelle_chantier: 'Réf' }), 'BL n° BLX1 · 27/02 · Réf : TEXTE ESSAI');
+  assert.equal(titreBon(b), 'BL n° BLX1 · 27/02 · Chantier : TEXTE ESSAI');
+  assert.equal(titreBon({ ...b, chantier: null, libelle_chantier: 'Réf' }), 'BL n° BLX1 · 27/02');
+  assert.equal(titreBon({ ...b, libelle_chantier: '<b>x</b>' }), 'BL n° BLX1 · 27/02 · Chantier : TEXTE ESSAI', 'un libellé étrange n’est jamais affiché');
+});
+
 test('bons et prix imprimés seulement si les lignes enregistrées sont celles de la lecture', () => {
   const lu = { lignes_lues: [10, -2.5] };
   const lignes = [{ position: 1, montant_ht: '10.00' }, { position: 2, montant_ht: -2.5 }];
