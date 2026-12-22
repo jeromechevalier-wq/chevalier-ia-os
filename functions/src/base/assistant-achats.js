@@ -528,6 +528,10 @@ export function lectureQuiColle(extraction, toutes) {
   const montantLu = (l) => (l.valeur_lue_montant_ht !== undefined ? l.valeur_lue_montant_ht : l.montant_ht);
   return Array.isArray(lues) && lues.length === lignes.length && lignes.every((l, i) => Number(l.position) === i + 1 && cts(montantLu(l)) === cts(lues[i])) ? extraction : null;
 }
+const texteLong = (v) => (typeof v === 'string' && v ? v.slice(0, 200) : null);
+/** Un bloc d'une facture d'intérim (une personne pour une semaine) : ce que la lecture a rangé avec lui, null quand la facture ne l'imprime pas. */
+const blocInterimRendu = (b) => ({ ...Object.fromEntries(['interimaire', 'qualification', 'semaine', 'contrat'].map((k) => [k, texteLong(b[k])])),
+  heures: typeof b.heures === 'number' ? b.heures : null, totalHt: typeof b.total_ht === 'number' ? b.total_ht : null });
 /** { bons: [...] } tiré de l'analyse (jamais rendue entière), seulement s'ils collent aux lignes ; sinon rien. Textes recopiés de la facture : des données. */
 function bonsRendus(extraction, nbLignes) {
   const bons = Array.isArray(extraction?.bons) ? extraction.bons : [];
@@ -537,12 +541,13 @@ function bonsRendus(extraction, nbLignes) {
   if (!bons.length || !bons.every(juste)) return {};
   const avecLignes = bons.filter((b) => b.derniere_ligne >= b.premiere_ligne); // un bon sans ligne n'est pas rendu
   if (!avecLignes.length) return {};
-  return { bons: avecLignes.map((b) => ({ type: b.type === 'AV' ? 'retour' : 'livraison', numero: texte(b.numero), date: texte(b.date), commande: texte(b.commande), chantier: texte(b.chantier),
+  return { bons: avecLignes.map((b) => ({ type: b.type === 'AV' ? 'retour' : b.type === 'INT' ? 'interim' : 'livraison', numero: texte(b.numero), date: texte(b.date), commande: texte(b.commande), chantier: b.type === 'INT' ? texteLong(b.chantier) : texte(b.chantier),
     // Le texte lu n'est pas toujours un chantier chez certains fournisseurs (« Réf ») : le même mot que l'écran, pour ne jamais le présenter comme un chantier.
     ...(typeof b.libelle_chantier === 'string' && /^[\p{L} ]{1,20}$/u.test(b.libelle_chantier.trim()) ? { libelleChantier: b.libelle_chantier.trim() } : {}),
     premiereLigne: b.premiere_ligne, derniereLigne: b.derniere_ligne,
     // Sous un plein de carburant (règle d'un fournisseur, 22/12/2026) : véhicule, numéro de carte et heure imprimés, rendus seulement quand la lecture les a relevés (jamais écrits dans un journal).
-    ...Object.fromEntries(['vehicule', 'carte', 'heure'].flatMap((k) => (texte(b[k]) ? [[k, texte(b[k]).slice(0, 40)]] : []))) })) };
+    ...Object.fromEntries(['vehicule', 'carte', 'heure'].flatMap((k) => (texte(b[k]) ? [[k, texte(b[k]).slice(0, 40)]] : []))),
+    ...(b.type === 'INT' ? blocInterimRendu(b) : {}) })) };
 }
 /** Les prix imprimés sur la facture pour cette position (« Prix un. », éco-contribution unitaire), seulement quand la lecture les a relevés. */
 function imprimesRendus(extraction, position) {

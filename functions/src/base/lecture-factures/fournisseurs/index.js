@@ -15,10 +15,11 @@ import wurth from './wurth.js';
 import glc from './glc.js';
 import dako from './dako.js';
 import mycoop from './mycoop.js';
+import interim from './interim.js';
 import armafer from './armafer.js';
 import fournisseurFacturX from './fournisseur-facturx.js';
 
-export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, lafarge, dmbp, abram, wurth, glc, dako, mycoop, armafer, fournisseurFacturX]);
+export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, lafarge, dmbp, abram, wurth, glc, dako, mycoop, interim, armafer, fournisseurFacturX]);
 
 const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const chiffres = (s) => String(s ?? '').replace(/\D/g, '');

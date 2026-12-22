@@ -903,6 +903,120 @@ export default {
       "depuis": "2026-12-22"
     },
     {
+      "id": "interim",
+      "nom": "Interim Nation 13 et Epsilone",
+      "reconnu_par": [
+        "SIREN 949 152 375",
+        "SIREN 943 451 872"
+      ],
+      "lecture_par_code": false,
+      "consigne_ia": [
+        "Lis seulement la facture dont le numéro est celui de la case « Numéro » de la première page : si le document contient les pages d'une autre facture (un autre numéro), ne les lis pas.",
+        "Le tableau a cinq colonnes : « Commande / Référence » ou « Chantier / Référence », « Nom / Qualification / Prestation », « Qté ou Hres », « Taux / P.Unit », « Montant HT ». Il est fait de BLOCS : un bloc = une personne intérimaire pour une semaine. Un bloc peut commencer en bas d'une page et continuer en haut de la suivante : c'est le même bloc.",
+        "Un bloc commence par son en-tête (à gauche le chantier ; au milieu « NOM PRÉNOM : QUALIFICATION » puis « Semaine AAAA.SS »), continue par ses rangées de détail (heures normales, heures supplémentaires, primes, indemnités, intempérie, remboursement de frais…) et finit par sa rangée de total.",
+        "Chaque rangée de détail donne UNE ligne de \"lignes\" : \"designation\" = le libellé imprimé de la rangée seul, dates entre parenthèses comprises (« Hrs normales (jj-jj/mm) »), SANS le nom de la personne, SANS la semaine, SANS « Ctr: », SANS la qualification ; \"quantite\" = « Qté ou Hres », \"prix_unitaire_ht\" = « Taux / P.Unit », \"total_ht\" = « Montant HT ».",
+        "Recopie chaque nombre tel qu'imprimé, même si quantité × taux ne retombe pas sur le montant : ne corrige rien. Une rangée sans taux ni montant (par exemple « Remboursement frais ») est gardée, avec \"prix_unitaire_ht\" et \"total_ht\" à null.",
+        "Une prime, une indemnité ou un remboursement est une rangée de détail comme les autres : ne mets jamais \"frais\": true sur elle et garde sa quantité et son taux.",
+        "La rangée de fin de bloc n'est JAMAIS une ligne : c'est la dernière rangée du bloc, souvent en gras, faite du nom de l'en-tête du bloc suivi de « Semaine AAAA.SS », puis d'un nombre d'heures et d'un total, sans taux.",
+        "La rangée « Semaine AAAA.SS » suivie d'un total, sans nom, juste avant la rangée de fin de bloc, n'est JAMAIS une ligne.",
+        "Le total du chantier (à la fin : le chantier, un nombre d'heures, un montant) n'est JAMAIS une ligne ; ni les rangées « Nb Heures | Base exo | Base HT | Taux | TVA » et « Total TTC ».",
+        "\"reference\" reste null sur chaque ligne : « Ctr:NNNN » est le numéro de contrat du bloc, pas la référence d'une ligne.",
+        "\"bon_livraison\" reste null sur chaque ligne : ces factures n'ont pas de bon de livraison.",
+        "Ajoute la clé \"blocs\" : la liste des blocs dans l'ordre du document, un élément par bloc, même quand la même personne ou le même chantier revient : {\"interimaire\":texte,\"qualification\":texte ou null,\"semaine\":texte,\"contrat\":texte ou null,\"chantier\":texte ou null,\"heures\":nombre ou null,\"total_ht\":nombre ou null}.",
+        "Dans un bloc : \"interimaire\" = « NOM PRÉNOM » de l'en-tête (ce qui est avant « : ») ; \"qualification\" = ce qui suit « : » ; \"semaine\" = « AAAA.SS » entre guillemets, sans le mot « Semaine » (par exemple \"2026.10\") ; \"contrat\" = le numéro écrit après « Ctr: » ; \"heures\" et \"total_ht\" = les deux nombres de la rangée de fin du bloc.",
+        "\"chantier\" = le texte de la colonne de gauche de l'en-tête du bloc, tel qu'imprimé, ses rangées jointes par un espace, nom et adresse ensemble, sans « Ctr: » ; null s'il n'y en a pas. Ne choisis et n'invente jamais un chantier.",
+        "Chaque ligne de \"lignes\" porte la clé \"groupe\" : le rang de son bloc dans \"blocs\" (1 pour le premier, 2 pour le deuxième…). Chaque bloc a au moins une ligne.",
+        "Pour départager deux rangées qui se ressemblent, regarde celle du dessus et celle du dessous : l'en-tête est la première rangée du bloc, le total est la dernière."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnues seulement par leurs deux SIREN (lus, ou écrits comme un numéro isolé), jamais par leur nom.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "scans_relus",
+          "nom": "Scans relus avec leur consigne",
+          "quoi": "Un scan dont la lecture donne un de ces SIREN est relu une fois avec la consigne ; gardé seulement si juste, avec les mêmes totaux.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "detail",
+          "nom": "Une rangée, une ligne",
+          "quoi": "Chaque rangée de détail (heures, prime, indemnité) = une ligne ; la désignation est le libellé seul, sans le nom ni la semaine.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "totaux_de_bloc",
+          "nom": "Totaux jamais des lignes",
+          "quoi": "Le total d'un bloc (en gras), la rangée « Semaine … | total » et le total du chantier ne sont jamais des lignes.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "blocs",
+          "nom": "Blocs",
+          "quoi": "Un bloc = une personne intérimaire pour une semaine ; il est rangé avec la facture, avec ses heures et son total.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "interimaire",
+          "nom": "Personne intérimaire",
+          "quoi": "Le nom et la qualification sont lus dans l'en-tête du bloc ; rangés dans les achats, jamais dans les contacts.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "semaine",
+          "nom": "Semaine",
+          "quoi": "La semaine du bloc, « AAAA.SS » (année et numéro de semaine), telle qu'imprimée.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "contrat",
+          "nom": "Numéro de contrat",
+          "quoi": "« Ctr:NNNN » est le contrat du bloc, plus la référence d'une ligne.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "chantier",
+          "nom": "Chantier",
+          "quoi": "Le texte de la colonne de gauche, nom et adresse ensemble, tel qu'imprimé : un indice, jamais un chantier choisi d'office.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "controles",
+          "nom": "Contrôles des blocs",
+          "quoi": "Lignes et total de chaque bloc, somme des blocs et total HT comparés ; nom et semaine cherchés dans le texte ; un doute = un avertissement.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "cadres_lignes",
+          "nom": "Cadres jaunes des lignes",
+          "quoi": "Un cadre par rangée de détail, trouvée par l'ordre et le montant ; sans preuve complète, la règle commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "L'IA reçoit une consigne propre : blocs, rangées de détail, totaux à ne pas prendre, contrat, chantier, une seule facture.",
+          "depuis": "2026-12-22",
+          "ref": "PR Intérim"
+        }
+      ],
+      "depuis": "2026-12-22"
+    },
+    {
       "id": "lafarge",
       "nom": "Lafarge Béton",
       "reconnu_par": [
