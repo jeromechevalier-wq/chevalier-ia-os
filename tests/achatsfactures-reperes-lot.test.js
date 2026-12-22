@@ -197,14 +197,16 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
 }
 
 /** Le faux client d'IA : un `fetch` qui garde ce qu'il a reçu et répond par des cadres qui collent aux lignes de la dernière facture lue. */
-function fauxFetch(m, { coupe = null, statut = 200, avant = null, cadres = null, sansCout = false } = {}) {
+function fauxFetch(m, { coupe = null, statut = 200, avant = null, cadres = null, sansCout = false, sansMemes = false } = {}) {
   return async (url, opts) => {
     const corps = JSON.parse(opts.body);
     m.appelsIA.push({ url, corps });
     if (avant) await avant();
     if (statut !== 200) return { ok: false, status: statut, json: async () => ({}) };
     const lignes = m.dernieresLignes.filter((l) => !l.ajoutee_a_la_main);
-    const liste = cadres ?? lignes.map((l, i) => ({ n: i + 1, page: 1, x: 0.1, y: 0.2 + 0.05 * i, largeur: 0.8, hauteur: 0.02, texte: `${l.reference_fournisseur} ${l.designation} ${l.quantite} ${String(l.montant_ht.toFixed(2)).replace('.', ',')}` }));
+    // C2b : la fausse IA dit « memes: 1 » (une seule rangée porte le montant), champ désormais exigé par la validation.
+    const liste = (cadres ?? lignes.map((l, i) => ({ n: i + 1, page: 1, x: 0.1, y: 0.2 + 0.05 * i, largeur: 0.8, hauteur: 0.02, memes: 1, texte: `${l.reference_fournisseur} ${l.designation} ${l.quantite} ${String(l.montant_ht.toFixed(2)).replace('.', ',')}` })))
+      .map((c) => { if (!sansMemes) return c; const { memes, ...reste } = c; return reste; });
     return { ok: true, status: 200, json: async () => ({ id: `gen-${m.appelsIA.length}`, model: 'exemple/modele', choices: [{ message: { content: JSON.stringify({ cadres: liste }) }, finish_reason: coupe ?? 'stop' }], usage: sansCout ? { prompt_tokens: 800, completion_tokens: 50 } : { prompt_tokens: 800, completion_tokens: 50, cost: 0.02 } }) };
   };
 }
@@ -763,6 +765,17 @@ describe('12d.3 12d.15 l\'appel à l\'IA par le service : cadres, coût, clé', 
       assert.equal(m.passages[0].cout_eur, 0.018);
       assert.equal(m.coutsIa.length, 1);
     }
+  });
+  test('C2b K2-5 une réponse dont les cadres ne disent pas « memes » : « ia_sans_cadre », aucun repère, le coût est noté', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const t = service(m, { fetchImpl: fauxFetch(m, { sansMemes: true }) });
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'ia_sans_cadre');
+    assert.equal(m.reperes.length, 0);
+    assert.equal(m.passages[0].cout_eur, 0.018);
+    assert.equal(m.coutsIa.length, 1);
   });
   test('clé absente : « ia_non_reglee », aucun appel, les PDF texte continuent', async () => {
     const m = monde();
