@@ -43,7 +43,7 @@ export function creerGestesNegociation({ client, actions } = {}) {
     noterContactsGroupes: (corps) => porte('noter_contacts_groupes', corps, valeur(actions)),
     annulerContactsGroupes: (corps) => porte('annuler_contacts_groupes', corps, valeur(actions)),
     deciderHausse: (corps) => porte('decider_hausse', corps, valeur(actions)),
-    // 118 (NG1) : « Accepter les N » : 1 à 25 hausses d'un coup, tout ou rien (la porte accepter_hausses ; le bouton vient de la PR NG3, aucun écran ici)
+    // 118 (NG1) : 1 à 25 hausses acceptées d'un coup, tout ou rien (la porte accepter_hausses, gardée pour l'assistant) ; plus aucun bouton à l'écran depuis le 22/12/2026
     accepterHausses: (corps) => porte('accepter_hausses', corps, valeur(actions)),
   };
 }

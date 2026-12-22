@@ -58,7 +58,7 @@ test('NG-12l écran : gestes.accepterHausses appelle la porte accepter_hausses, 
   const g2 = creerGestesNegociation({ actions: { appelerActionMetier: async () => { throw refus; } } });
   await assert.rejects(g2.accepterHausses(corps), (e) => e === refus);
   assert.match(lire('negociation-fournisseur-gestes.js'), /accepterHausses: \(corps\) => porte\('accepter_hausses', corps, valeur\(actions\)\)/);
-  // NG3 : UN seul écran appelle le geste (le bouton « Accepter les N » de l'écran de négociation) ; aucun autre fichier.
-  for (const f of readdirSync(dossier).filter((x) => x.endsWith('.js') && x !== 'negociation-fournisseur-gestes.js' && x !== 'negociation-fournisseur-simple-vue.js')) assert.doesNotMatch(lire(f), /accepterHausses/, f);
+  // 22/12/2026 : le bouton groupé « Accepter les N » est retiré de l'écran ; plus aucun écran n'appelle le geste.
+  for (const f of readdirSync(dossier).filter((x) => x.endsWith('.js') && x !== 'negociation-fournisseur-gestes.js')) assert.doesNotMatch(lire(f), /accepterHausses/, f);
 });
 

@@ -11,7 +11,7 @@ mkdirSync(DOSSIER, { recursive: true });
 const esp = (s) => String(s).replace(/[\u202f\u00a0]/g, ' ');
 const capturer = async (page, nom) => { await page.waitForTimeout(400); await cadre(page).screenshot({ path: `${DOSSIER}${nom}.png`, animations: 'disabled' }); };
 
-// 5 grosses hausses (600, 400, 300, 200, 100 € par an) et 6 petites (45, 40, 40, 35, 30, 30 = 220) : de quoi vérifier tri, repli et « Accepter les 6 ».
+// 5 grosses hausses (600, 400, 300, 200, 100 € par an) et 6 petites (45, 40, 40, 35, 30, 30 = 220) : de quoi vérifier qu'elles sont toutes dans le même tableau, triées.
 const GROSSES = [['Béton prêt à l’emploi', 100, 110, 60], ['Parpaing plein 20', 50, 54, 100], ['Sable fin 0/4', 30, 33, 100], ['Gravier 6/10', 20, 21, 200], ['Cheville 8 mm', 10, 10.5, 200]];
 const PETITES = [['Vis 4x40', 10, 10.5, 90], ['Joint silicone', 10, 10.4, 100], ['Colle carrelage', 10, 10.2, 200], ['Équerre 40', 10, 10.35, 100], ['Rondelle M8', 10, 10.3, 100], ['Manchon PVC', 10, 10.15, 200]];
 function jeuNG(x = {}) {
@@ -116,7 +116,9 @@ test('NG-5 « À faire maintenant » : une seule action, « Commencer ↓ » des
   await ouvrir(page);
   const b = cadre(page).locator('[data-role="a-faire"]');
   await expect(b).toHaveCount(1);
-  await expect(b).toContainText('À faire maintenant : décide les 5 grosses hausses');
+  await expect(b).toContainText('À faire maintenant : décide les 11 hausses');
+  expect(esp(await b.innerText())).toContain('Elles font 1 820 € par an en tout.');
+  await expect(b).not.toContainText(/petite|grosse/);
   await expect(b.locator('[data-action="faire-commencer"]')).toHaveText('Commencer ↓');
   await b.locator('[data-action="faire-commencer"]').click();
   await expect(cadre(page).locator('[data-action="negocier-hausse"]').first()).toBeFocused();
@@ -143,39 +145,32 @@ test('NG-6 « En négociation (1) » : ligne de titre (nom, prix, %, Hausse sur 
   await capturer(page, 'NG-6-en-negociation');
 });
 
-test('NG-7 « À décider » : trié par Perdu / an, petites hausses (< 50 €) repliées avec « Accepter les 6 »', async ({ page }) => {
+test('NG-7 « À décider » : les 11 hausses dans UN tableau, triées par Perdu / an ; plus de repli ni de bouton groupé (22/12/2026)', async ({ page }) => {
   await ouvrir(page);
   const c = cadre(page);
   await expect(c.locator('[data-role="titre-a-decider"]')).toHaveText('À décider (11) · triées par euros perdus sur un an');
-  const noms = await c.locator('[data-role="tableau-a-decider"] [data-role="ligne-nouvelle-hausse"] .nf-nom').allInnerTexts();
-  expect(noms).toEqual(GROSSES.map((g) => g[0]));
+  const lignes = c.locator('[data-role="tableau-a-decider"] [data-role="ligne-nouvelle-hausse"]');
+  await expect(lignes).toHaveCount(11);
+  await expect(lignes.last()).toBeVisible();
   const perdus = (await c.locator('[data-role="tableau-a-decider"] .nf-col-perdu strong').allInnerTexts()).map((t) => Number(esp(t).replace(/[^\d]/g, '')));
-  expect(perdus).toEqual([600, 400, 300, 200, 100]);
-  await expect(c.locator('[data-role="petites-titre"]')).toContainText('6 petites hausses, moins de 50 € par an chacune');
-  expect(esp(await c.locator('[data-role="petites-titre"]').innerText())).toContain('220 €');
-  await expect(c.locator('[data-action="accepter-les-n"]')).toHaveText('Accepter les 6');
-  await expect(c.locator('[data-role="petites-suite"]')).not.toHaveAttribute('open', ''); // replié au départ, ouvert au clic (dessin 4)
-  await expect(c.locator('[data-role="petites-tableau"]')).toBeHidden();
-  await c.locator('[data-role="petites-titre"]').click();
-  await expect(c.locator('[data-role="petites-tableau"] [data-role="ligne-nouvelle-hausse"]')).toHaveCount(6);
+  expect(perdus).toEqual([600, 400, 300, 200, 100, 45, 40, 40, 35, 30, 30]);
+  expect((await lignes.locator('.nf-nom').allInnerTexts()).slice(0, 5)).toEqual(GROSSES.map((g) => g[0]));
+  await expect(c.locator('[data-role="nouvelles-hausses"] table')).toHaveCount(1);
+  await expect(c.locator('[data-role="nouvelles-hausses"] details')).toHaveCount(0);
+  await expect(c.locator('[data-action="accepter-les-n"]')).toHaveCount(0);
+  await expect(c).not.toContainText(/petites? hausses?|Accepter les/);
   await capturer(page, 'NG-7-a-decider');
 });
 
-test('NG-8 « Accepter les 6 » : confirmation, UN seul appel de la porte, les 6 lignes disparaissent', async ({ page }) => {
+test('NG-8 « Accepter » sur une hausse de moins de 50 € : une seule hausse part, sa ligne disparaît, les 10 autres restent', async ({ page }) => {
   await ouvrir(page);
   const c = cadre(page);
-  await c.locator('[data-action="accepter-les-n"]').click();
-  await expect(page.locator('.dialogue')).toContainText('Accepter les 6 petites hausses ?');
-  expect(esp(await page.locator('.dialogue').innerText())).toContain('220 € par an en tout');
-  await expect(page.locator('.dialogue')).not.toContainText('Annuler les');
-  await page.locator('.dialogue button', { hasText: 'Accepter les 6' }).click();
-  await expect(page.locator('.toast')).toContainText('6 nouveaux prix acceptés.');
-  await expect(c.locator('[data-role="petites-hausses"]')).toHaveCount(0);
-  await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('5 hausses à décider');
-  const actions = await page.evaluate(() => window.__actions.filter((a) => a.action === 'accepter_hausses'));
-  expect(actions).toHaveLength(1);
-  expect(actions[0].corps.hausses).toHaveLength(6);
-  expect(Object.keys(actions[0].corps.hausses[0]).sort()).toEqual(['article_fournisseur_id', 'date_prix_dernier', 'prix_dernier']);
+  await c.locator('[data-role="ligne-nouvelle-hausse"]', { hasText: 'Vis 4x40' }).locator('[data-action="accepter-hausse"]').click();
+  await expect(c.locator('[data-role="ligne-nouvelle-hausse"]')).toHaveCount(10);
+  await expect(c.locator('[data-role="ligne-nouvelle-hausse"]', { hasText: 'Vis 4x40' })).toHaveCount(0);
+  await expect(c.locator('[data-role="chiffre-a-decider"]')).toContainText('10 hausses à décider');
+  const actions = await page.evaluate(() => window.__actions.filter((a) => /hausse/.test(a.action)));
+  expect(actions.map((a) => [a.action, a.corps.decision])).toEqual([['decider_hausse', 'acceptee']]);
   await capturer(page, 'NG-8-apres-accepter');
 });
 
@@ -216,24 +211,24 @@ test('NG-11 les tiroirs « Négociations terminées (0) » et « Historique (N) 
   await capturer(page, 'NG-11-tiroirs');
 });
 
-test('NG-14 un refus de la porte : la phrase est dite, les 6 lignes restent, les boutons redeviennent actifs', async ({ page }) => {
-  await ouvrir(page, jeuNG(), { refus: { accepter_hausses: { statut: 409, message: 'Le prix a changé depuis l’affichage.' } } });
+test('NG-14 un refus de la porte : la phrase est dite, les 11 lignes restent, les boutons redeviennent actifs', async ({ page }) => {
+  await ouvrir(page, jeuNG(), { refus: { decider_hausse: { statut: 409, message: 'Le prix a changé depuis l’affichage.' } } });
   const c = cadre(page);
-  await c.locator('[data-action="accepter-les-n"]').click();
-  await page.locator('.dialogue button', { hasText: 'Accepter les 6' }).click();
+  const ligne = c.locator('[data-role="ligne-nouvelle-hausse"]', { hasText: 'Vis 4x40' });
+  await ligne.locator('[data-action="accepter-hausse"]').click();
   await expect(page.locator('.toast-erreur')).toContainText('Le prix a changé');
-  await expect(c.locator('[data-role="petites-hausses"]')).toHaveCount(1);
-  await expect(c.locator('[data-action="accepter-les-n"]')).toBeEnabled();
+  await expect(c.locator('[data-role="ligne-nouvelle-hausse"]')).toHaveCount(11);
+  await expect(ligne.locator('[data-action="accepter-hausse"]')).toBeEnabled();
 });
 
-test('NG-15 base sans la migration 118 : « Pas disponible pour l’instant. », bouton grisé, la ligne reste', async ({ page }) => {
-  await ouvrir(page, jeuNG(), { sans118: true });
+test('NG-15 que des hausses de moins de 50 € : même tableau, « Commencer ↓ » mène à la première', async ({ page }) => {
+  const petites = PETITES.map((_, i) => `art-h${GROSSES.length + i}`);
+  await ouvrir(page, jeuNG({ aDecider: petites }));
   const c = cadre(page);
-  await c.locator('[data-action="accepter-les-n"]').click();
-  await page.locator('.dialogue button', { hasText: 'Accepter les 6' }).click();
-  await expect(page.locator('.toast-erreur')).toContainText('Pas disponible pour l’instant.');
-  await expect(c.locator('[data-action="accepter-les-n"]')).toBeDisabled();
-  await expect(c.locator('[data-role="petites-hausses"]')).toHaveCount(1);
+  await expect(c.locator('[data-role="a-faire"]')).toContainText('À faire maintenant : décide les 6 hausses');
+  await expect(c.locator('[data-role="tableau-a-decider"] [data-role="ligne-nouvelle-hausse"]')).toHaveCount(6);
+  await c.locator('[data-action="faire-commencer"]').click();
+  await expect(c.locator('[data-role="ligne-nouvelle-hausse"]').first().locator('[data-action="negocier-hausse"]')).toBeFocused();
 });
 
 test('NG-16 aucune hausse, aucune négociation : l’écran le dit, rien ne disparaît, les tiroirs restent', async ({ page }) => {

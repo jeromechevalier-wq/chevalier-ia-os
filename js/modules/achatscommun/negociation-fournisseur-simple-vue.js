@@ -23,8 +23,8 @@ import {
   avertissementsPrix, etatEnregistrer, corpsAppel, resumeAppel, historiqueParAppel, evenementsDeDecision, lirePrixSaisi,
 } from './negociation-fournisseur-simple.js';
 import {
-  TEXTES_ECRAN, eur0, deuxChiffres, texteChiffre, bulleChiffre, raisonChiffre, ligneChiffreCours, ligneChiffreAutres, etatArticle, pourcentHausse, textePourcent, partagerADecider,
-  actionDuMoment, etapesNegociation, filArticle, scoreNegociation, texteGagne, libelleBouton, lotPetites, corpsAccepterHausses, titrePetites, libelleAccepter, confirmationAccepter, phraseRefusAccepter,
+  TEXTES_ECRAN, eur0, deuxChiffres, texteChiffre, bulleChiffre, raisonChiffre, ligneChiffreCours, ligneChiffreAutres, etatArticle, pourcentHausse, textePourcent, resumerADecider,
+  actionDuMoment, etapesNegociation, filArticle, scoreNegociation, texteGagne, libelleBouton,
 } from './negociation-fournisseur-ecran.js';
 
 const bouton = (classe, action, contenu, onclick, plus = {}) => h('button', { type: 'button', class: `bouton ${classe} bouton-petit`, dataset: { action }, onclick, ...plus }, contenu);
@@ -50,8 +50,8 @@ export function creerCorpsSimple(ctx) {
     message: null, // { cle, phase: 'preparation' | 'pret', texte, articles }
     copie: null, // { appelId, ids } : le bandeau « C'est noté » (avec « Annuler » seulement s'il y a un appelId)
     copieImpossible: false, resume: null, erreurAppel: '',
-    envoi: { appel: false, copie: false, annul: false, contact: false, lot: false, hausse: new Set() },
-    petitesOuvertes: false, filsOuverts: new Set(), lotAbsent: false, confirmationLot: false, // l'état des tiroirs et d'« Accepter les N » vit ici : le cadre se redessine sans rien perdre
+    envoi: { appel: false, copie: false, annul: false, contact: false, hausse: new Set() },
+    filsOuverts: new Set(), // l'état des tiroirs vit ici : le cadre se redessine sans rien perdre
   };
   let rendu = null; // la dernière lecture dessinée (pour le message et le bouton « Enregistrer »)
 
@@ -382,7 +382,7 @@ export function creerCorpsSimple(ctx) {
   }
   /** Une ligne du tableau « À décider » : article, prix avant → après, %, Perdu / an, « Négocier » et « Accepter ». */
   function ligneNouvelle(x) {
-    const grise = !gestes || !x.etat || ui.envoi.hausse.has(x.articleId) || ui.envoi.lot;
+    const grise = !gestes || !x.etat || ui.envoi.hausse.has(x.articleId);
     const raison = !x.etat ? TEXTES_SIMPLE.pasDisponible : null;
     const avant = x.obtenu !== null ? x.obtenu : x.ancien;
     return h('tr', { class: 'nf-ligne-tableau', dataset: { role: 'ligne-nouvelle-hausse', article: x.articleId } },
@@ -399,40 +399,6 @@ export function creerCorpsSimple(ctx) {
   const tableauHausses = (lignes, role) => h('table', { class: 'nf-tableau', dataset: { role } },
     h('thead', {}, h('tr', {}, h('th', {}, TEXTES_ECRAN.colArticle), h('th', {}, TEXTES_ECRAN.colPrix), h('th', {}, TEXTES_ECRAN.colPct), h('th', { class: 'nf-col-perdu' }, TEXTES_ECRAN.colPerdu), h('th', {}, h('span', { class: 'sr-only' }, 'Gestes')))),
     h('tbody', {}, lignes.map(ligneNouvelle)));
-
-  // ---------------------------------------------------------------- « Accepter les N » : un seul appel de la porte (tout ou rien), au plus 25 à la fois
-  async function accepterLot(petites, noms) {
-    if (ui.envoi.lot || ui.confirmationLot) return;
-    const { lot, reste, total } = lotPetites(petites);
-    if (!lot.length) return;
-    const c = confirmationAccepter(lot.length, total, reste);
-    ui.confirmationLot = true;
-    const ok = await confirmer(c.titre, c.texte, { libelleOk: c.ok });
-    ui.confirmationLot = false;
-    if (!ok || !vivant()) return;
-    ui.resume = null;
-    ui.envoi.lot = true;
-    repeindre(); // boutons grisés dès le clic : un double clic n'envoie qu'UN appel
-    try {
-      await gestes.accepterHausses(corpsAccepterHausses(lot));
-      ui.envoi.lot = false;
-      await apres(TEXTES_ECRAN.acceptees(lot.length), { recompter: true });
-    } catch (e) {
-      ui.envoi.lot = false;
-      if (e?.code === 'pas_installe') ui.lotAbsent = true;
-      toast(e?.code === 'pas_installe' ? TEXTES_ECRAN.porteAbsente : phraseRefusAccepter(e, noms), { type: 'erreur' });
-      if (vivant()) repeindre(); // rien n'est accepté : les lignes restent, les boutons redeviennent actifs
-    }
-  }
-  function blocPetites(partage, noms) {
-    const { lot, reste, total } = lotPetites(partage.listePetites);
-    const bouton1 = bouton('bouton-secondaire', 'accepter-les-n', libelleAccepter(lot.length, reste), () => { void accepterLot(partage.listePetites, noms); },
-      { disabled: !gestes || ui.envoi.lot || !lot.length || ui.lotAbsent, title: ui.lotAbsent ? TEXTES_ECRAN.porteAbsente : null });
-    const suite = h('details', { class: 'nf-petites-suite', open: ui.petitesOuvertes, dataset: { role: 'petites-suite' } },
-      h('summary', { dataset: { role: 'petites-titre' } }, h('b', {}, titrePetites(partage.petites, partage.totalPetites).split(',')[0]), `,${titrePetites(partage.petites, partage.totalPetites).split(',').slice(1).join(',')}`), tableauHausses(partage.listePetites, 'petites-tableau'));
-    suite.addEventListener('toggle', () => { ui.petitesOuvertes = suite.open; });
-    return h('div', { class: 'nf-petites', dataset: { role: 'petites-hausses' } }, suite, h('div', { class: 'nf-petites-bouton' }, bouton1, ui.lotAbsent ? [' ', iconeInfo(TEXTES_ECRAN.porteAbsente, 'Accepter les petites hausses')] : null));
-  }
 
   // ---------------------------------------------------------------- la note d'appel, le score
   function blocNote(r, enCours, appelDisponible, nomFournisseur, { majFils, details }) {
@@ -549,13 +515,13 @@ export function creerCorpsSimple(ctx) {
     const enCours = lignesEnCours({ modele, lignes, discussions: r.discussions, details, evenementsDe: (id) => evenementsDeDecision(r.journal?.evenements, id), maintenant });
     const noms = nomsDesArticles(r.lignes, r.articlesADecider);
     const nouvelles = lignesNouvellesHausses({ statuts, hausseEtat: r.haussesEtat, lignes: r.lignes, noms, articles: r.articlesADecider, perduDe: perduDe(details) });
-    const partage = r.hausse ? partagerADecider(nouvelles) : null;
+    const resumeDecider = r.hausse ? resumerADecider(nouvelles) : null;
     const contactesParStatut = r.hausse ? new Set((statuts?.en_negociation ?? []).map((a) => String(a.id))) : null;
     const etats = enCours.map((x) => etatArticle(x, { evenements: evenementsDeDecision(r.journal?.evenements, x.id), contactesParStatut, maintenant }));
     const chiffres = deuxChiffres({ statuts, details });
-    const action = actionDuMoment({ articles: etats, decider: partage });
+    const action = actionDuMoment({ articles: etats, decider: resumeDecider });
     const gagne = { lu: Array.isArray(r.lignes), valeur: modele.nbNegociees === 0 ? 0 : modele.economies.brutDernier, vide: modele.nbNegociees === 0 };
-    const etapes = etapesNegociation({ articles: etats, decider: partage, gagne, action });
+    const etapes = etapesNegociation({ articles: etats, decider: resumeDecider, gagne, action });
     const aDecider = statuts?.a_decider?.length ?? 0;
     // Rien en cours, et on le SAIT (les statuts ont été lus) : ni hausse à décider ni négociation.
     const rien = Boolean(r.hausse) && !aDecider && modele.nbANegocier === 0;
@@ -583,13 +549,11 @@ export function creerCorpsSimple(ctx) {
       panneau,
       enCours.length ? h('ul', { class: 'nf-lignes-articles' }, cartes) : h('p', { class: 'nf-vide', dataset: { role: 'en-cours-vide' } }, TEXTES_ECRAN.aucunArticleCadre),
       enCours.length ? blocNote(r, enCours, appelDisponible, nom, { majFils, details }) : null));
-    // 5. « À décider (N) · triées par euros perdus sur un an » : un tableau, les petites hausses repliées avec « Accepter les N »
+    // 5. « À décider (N) · triées par euros perdus sur un an » : un seul tableau, les plus grosses en haut
     if (nouvelles.length) {
-      const nomsArticles = new Map(nouvelles.map((n) => [String(n.articleId).toLowerCase(), n.nom]));
       enfants.push(h('div', { class: 'nf-section nf-a-decider', dataset: { role: 'nouvelles-hausses' } },
         h('p', { class: 'nf-section-titre', dataset: { role: 'titre-a-decider' } }, `${TEXTES_ECRAN.titreADecider} (${nouvelles.length}) · ${TEXTES_ECRAN.triADecider}`),
-        partage.principal.length ? h('div', { dataset: { role: 'a-decider-tableau' } }, tableauHausses(partage.principal, 'tableau-a-decider')) : null,
-        partage.petites ? blocPetites(partage, nomsArticles) : null));
+        h('div', { dataset: { role: 'a-decider-tableau' } }, tableauHausses(resumeDecider.lignes, 'tableau-a-decider'))));
     } else if (!r.hausse && !rien) {
       enfants.push(h('p', { class: 'nf-a-decider', dataset: { role: 'a-decider' } }, 'Hausses à décider : ', valeurManquante(TEXTES_ECRAN.statutsNonLus, 'Hausses à décider')));
     } else {
