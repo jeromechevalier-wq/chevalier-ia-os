@@ -77,7 +77,7 @@ test('RD-3 les vrais fichiers : chaque fournisseur a au moins un moyen d’être
   for (const r of REGLES_FOURNISSEURS) assert.match(String(r.consigne).split('\n')[0], /^Consigne propre/, `${r.id} : la première ligne retirée est le titre de la consigne`);
   for (const f of decrireReglesFournisseurs()) {
     assert.ok(f.reconnu_par.length >= 1, f.id);
-    assert.ok(f.reconnu_par.every((p) => /^SIREN \d{3} \d{3} \d{3}$|^n° de TVA (?!FR)[A-Z]{2}[0-9A-Z]{8,12}$|^un en-tête|^son nom|^son numéro SIREN/.test(p)), f.id);
+    assert.ok(f.reconnu_par.every((p) => /^SIREN \d{3} \d{3} \d{3}$|^n° de TVA (?!FR)[A-Z]{2}[0-9A-Z]{8,12}$|^un en-tête|^son nom|^son numéro SIREN|^son IBAN, égal à celui de ses factures déjà vérifiées, ET une phrase/.test(p)), f.id);
     assert.ok(f.consigne_ia.length >= 1, f.id);
     assert.ok(f.consigne_ia.every((l) => !l.startsWith('-') && !/^Consigne propre/.test(l)), f.id);
   }
@@ -85,7 +85,8 @@ test('RD-3 les vrais fichiers : chaque fournisseur a au moins un moyen d’être
 
 test('RD-4 la description ne change pas la reconnaissance des fournisseurs (même règle rendue qu’avant pour un SIREN inventé et pour chaque SIREN déclaré)', () => {
   assert.equal(regleDuFournisseur({ siren: '123456789' }), null);
-  for (const r of REGLES_FOURNISSEURS) for (const s of r.sirens) assert.equal(regleDuFournisseur({ siren: s }), r);
+  // Une règle reconnue seulement par « IBAN de la base ET phrase » (décision du 22/12/2026) n'est jamais reconnue par son SIREN seul.
+  for (const r of REGLES_FOURNISSEURS) for (const s of r.sirens) assert.equal(regleDuFournisseur({ siren: s }), r.reconnuParIbanEtPhrase ? null : r);
 });
 
 test('RD-5 js/os/regles-lecture-donnees.js est à jour (sinon : node scripts/fabriquer-regles-lecture.js) et se relit comme l’onglet le lit', async () => {
