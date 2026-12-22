@@ -1,7 +1,7 @@
 -- 161 : TOUTE FACTURE NON REJETÉE PEUT PARTIR EN NÉGOCIATION (migration 161). Données INVENTÉES seulement (espaces espace-a et espace-b, adresses @exemple.test).
 -- Chaque message d'erreur commence par le numéro du critère (FN-n). « node outils/base/tester.js --seul 161 », et avec --comme-cloudsql.
 -- FN-1 ouvrir par une ligne ; FN-2 ouvrir par l'article ; FN-3 la date proposée (règle T5), l'avoir, et les carnets permanents inchangés ; FN-4 facture rejetée ; FN-5 ce qui reste refusé ;
--- FN-6 rejetée après l'ouverture ; FN-7 changer le réglage, prix tapé ; FN-8 droits, rejeu, retour arrière ; FN-9 une facture arrive pendant la négociation ; FN-10 négociation terminée, prix inchangé : une nouvelle. « Qui ne compte pas encore » = statut interne « a_valider ».
+-- FN-6 rejetée après l'ouverture ; FN-7 changer le réglage, prix tapé ; FN-8 droits, rejeu, retour arrière ; FN-9 une facture arrive pendant la négociation ; FN-10 négociation terminée, prix inchangé : une nouvelle ; FN-11 facture en double. « Qui ne compte pas encore » = statut interne « a_valider ».
 -- Les aides sont celles du test 156 (mêmes chemins que l'écran).
 \ir aides.inc
 set lock_timeout = '20s';
@@ -335,7 +335,18 @@ begin
   v_r := public.carnets_passage_du_jour(50);
   perform pg_temp.egal((v_r ->> 'refaits') || '|' || (v_r ->> 'restants'), '0|0', 'FN-9 : un second passage n''écrit rien');
 end $$;
+-- FN-11 : une facture en attente porte le numéro d'une AUTRE facture non rejetée du même fournisseur (doublon possible, vue de 074 : ici son numéro est corrigé sur celui de
+-- l'autre) : elle ne compte pas dans l'avoir et ne peut pas être choisie ; l'autre reste utilisable.
+select pg_temp.attente('A', 'FN11-x', pg_temp.jd(-1, 10, 1), jsonb_build_array(pg_temp.lg('FN2', 'Article FN2', 1, 110)));
+select public.relier_lignes_en_attente(50);
 select set_config('app.par_ou', 'ecran', false);
+select pg_temp.egal((pg_temp.cn('FN2')).total_euros, 40.00, 'FN-11 (témoin) : tant qu''elle a son propre numéro, elle compte');
+select public.corriger_champ(pg_temp.id('FN11-x'), 'numero', 'FN9-b') is not null;
+select pg_temp.egal((select autre_facture_id from public.v_factures_doublons_possibles d where d.facture_id = pg_temp.id('FN11-x')), pg_temp.id('FN9-b'), 'FN-11 (témoin) : doublon possible de la première');
+select public.carnets_passage_du_jour(50) is not null;
+select pg_temp.egal((pg_temp.cn('FN2')).total_euros, 30.00, 'FN-11 : la facture en double ne compte pas dans l''avoir');
+select pg_temp.egal(pg_temp.detail_de(format('select public.suggerer_negociation(%L, %L)', pg_temp.id('FN2'), pg_temp.id('FN11-x'))), 'facture_sans_cet_article', 'FN-11 : la facture en double ne peut pas être choisie');
+select pg_temp.egal((public.suggerer_negociation(pg_temp.id('FN2'), pg_temp.id('FN9-b')) ->> 'cas'), 'proposition', 'FN-11 : la première reste utilisable');
 
 -- FN-10 : une négociation terminée ne se rouvre pas ; une NOUVELLE se crée, l'ancienne reste intacte à l'historique.
 do $$

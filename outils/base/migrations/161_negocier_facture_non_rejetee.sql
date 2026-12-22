@@ -13,8 +13,8 @@
 -- journal gardés ; la nouvelle garde son prix de référence. Vaut aussi pour l'ancienne porte (decider_hausse). PAS FAIT : par une LIGNE de la facture même qui a ouvert la négociation
 -- terminée, mettre_a_negocier_ligne (052, réécrite par 155) rend encore l'ancienne : refus negociation_terminee.
 -- Exemple à 100 € : 1 unité à 100 €, puis une facture pas encore comptée de 2 unités à 110 € : prix de référence 100 €, avoir 20 €.
--- Restent refusés avec facture_sans_cet_article : facture d'un autre article ou d'un autre espace, avoir, facture de test, facture datée dans le futur.
--- LIMITES : (a) ouvrir par l'ARTICLE demande encore un achat compté sur la période (aucun_achat, 060) ; (b) une facture arrivée en double et pas encore rejetée compte deux fois ;
+-- Restent refusés avec facture_sans_cet_article : facture d'un autre article ou d'un autre espace, avoir, facture de test, facture datée dans le futur, doublon possible en attente.
+-- LIMITES : (a) ouvrir par l'ARTICLE demande encore un achat compté sur la période (aucun_achat, 060) ; (b) une facture en attente arrivée en double (même fournisseur, même numéro qu'une autre non rejetée : la vue des doublons possibles de 074) ne compte PAS et ne peut pas être choisie (facture_sans_cet_article) ; deux factures déjà comptées en double comptent toujours deux fois, comme avant 161 ;
 -- (c) une facture lue par un robot entre dans l'avoir quand ses lignes sont reliées (routine de 114, toutes les 2 minutes), sinon au passage de nuit.
 --
 -- Ce que fait ce fichier :
@@ -71,6 +71,8 @@ begin
   select coalesce(array_agg(i.id), '{}') into v_factures
     from public.factures_identite i
    where i.espace_id = v_espace and public.statut_de_facture(i.id) = 'a_valider'
+     -- Jamais en double : une facture en attente qui porte le numéro d'une AUTRE facture non rejetée du même fournisseur (v_factures_doublons_possibles, 074) ne compte pas.
+     and not exists (select 1 from public.v_factures_doublons_possibles x where x.facture_id = i.id and public.statut_de_facture(x.autre_facture_id) <> 'refusee')
      and i.id = any (array(select ll.facture_id
                              from public.lignes_facture_articles la
                              join public.lignes_facture_lues ll on ll.id = la.ligne_id and ll.espace_id = la.espace_id and ll.archive_le is null
