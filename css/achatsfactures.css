@@ -379,7 +379,7 @@ button.etape-rond { cursor: pointer; }
 .etape-rond-groupe { display: inline-flex; align-items: center; gap: var(--esp-1); }
 .etape-rond-manque { color: var(--texte2); font-size: var(--fs-menu); }
 /* A4 (22/12/2026, dessin page 02) : le nombre du bouton « 1 · Contrôles » : orange avec un triangle s'il reste des points, vert avec la coche sinon (le mot dit toujours le sens). */
-.etape-controles-nombre { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 0 var(--esp-2); border-radius: 999px; font-size: var(--fs-micro); font-weight: 600; }
+.etape-controles-nombre { display: inline-flex; align-items: center; gap: var(--esp-1); padding: 0 var(--esp-2); border-radius: 999px; font-size: var(--fs-micro); font-weight: var(--poids-moyen); }
 .etape-controles-nombre.a-verifier { background: color-mix(in srgb, var(--attention) 20%, transparent); color: var(--attention); }
 .etape-controles-nombre.tout-va-bien { background: color-mix(in srgb, var(--succes) 20%, transparent); color: var(--succes); }
 .etape-coche { display: inline-flex; color: var(--succes); }
