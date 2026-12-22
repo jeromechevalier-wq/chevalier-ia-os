@@ -1,5 +1,5 @@
 // Règle propre à un fournisseur (Sylvestre) : lecture par le code, avoirs, bons et leur « Réf », cadres jaunes des bons. Aucun appel réseau ; tout est inventé (noms, codes, numéros, montants).
-// Le SIREN n'est jamais écrit ici : il est pris dans la règle. Critères S5 et S6 (éco-contribution) EN ATTENTE d'une décision du propriétaire : non testés ici.
+// Le SIREN n'est jamais écrit ici : il est pris dans la règle. Éco-contribution en ligne à part (décision du propriétaire du 22/12/2026) : pas encore faite, voir « Suite » de la PR.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { pdf } from './_pdf-essai.js';
@@ -187,6 +187,14 @@ describe('S7 à S9. Frais et bons', () => {
   });
 });
 
+describe('S8 bis. Bon illisible', () => {
+  test('S8.2 une rangée « Livraison … » qui n\'a pas la forme d\'un bon : aucun bon rendu (jamais de lignes laissées sous le bon d\'avant), lecture signalée', () => {
+    const illisible = [FACTURE_A[0].map((r) => (r.startsWith('Livraison : BLC0000003') ? 'Livraison : BLC0000003 | Livrée le : 7 janvier' : r))];
+    const d = REGLE.lire(illisible).documents[0];
+    assert.deepEqual([d.bons, d.avertissements, d.lu.lignes.length], [[], ['lecture_par_code_incomplete'], 7]);
+  });
+});
+
 describe('S10 et S11. Cadres jaunes', () => {
   test('S10.1 rangeeDeBon : même format que la lecture', () => {
     assert.deepEqual(REGLE.rangeeDeBon('Livraison : BLC0000002 | Livrée le : 06/01/2026 | Réf : TEXTE ESSAI'), { type: 'BL', numero: 'BLC0000002', jour: '06', mois: '01', commande: 'TEXTE ESSAI', chantier: 'TEXTE ESSAI' });
@@ -231,7 +239,7 @@ describe('S13. Réglages, consigne, cas d\'erreur', () => {
     assert.equal(d.lecture_par_code, true);
     assert.deepEqual(d.reconnu_par.length, 1);
     for (const code of ['reconnaissance', 'avoir', 'colonnes', 'bons', 'bon_vide', 'cadres_bons', 'montant_pied', 'consigne_ia']) assert.ok(d.regles.some((r) => r.code === code), code);
-    assert.ok(d.regles.every((r) => r.depuis === '2026-12-21' && /^PR \d+$/.test(r.ref)));
+    assert.ok(d.regles.every((r) => r.depuis === '2026-12-22' && /^PR \d+$/.test(r.ref)));
     assert.match(REGLE.consigne, /AVANT l'unité/);
     assert.match(REGLE.consigne, /« Avoir » est un avoir/);
     assert.match(REGLE.consigne, /Livraison/);

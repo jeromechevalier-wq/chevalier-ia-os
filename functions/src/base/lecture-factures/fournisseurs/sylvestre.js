@@ -74,7 +74,8 @@ function ligneDuTableau(c) {
   const code = /^\d{6,12}$/.test(tete[0] ?? '');
   const designation = sansBarres(tete.slice(code ? 1 : 0).join(' | '));
   if (!designation) return null;
-  // Prix rangé : « Prix U HT », comme la lecture d'avant. Les critères « éco-contribution » (où ranger l'éco, quel prix suivre) sont EN ATTENTE d'une décision du propriétaire : rien d'autre n'est décidé ici.
+  // Prix rangé : « Prix U HT », comme la lecture d'avant. Éco-contribution en ligne à part (décision du propriétaire du 22/12/2026) : pas encore faite ici, car le repérage commun
+  // cherche sur la rangée le montant de chaque ligne, et le montant de l'article seul n'est pas imprimé (voir « Suite » de la PR).
   return { reference: code ? tete[0] : null, designation, quantite, unite: c[i - 1], prix_unitaire_ht: prix, total_ht: total };
 }
 
@@ -152,6 +153,7 @@ function lireDocument(pages) {
   const lignes = [];
   const bons = [];
   let nonComprises = 0;
+  let bonIllisible = false;   // une rangée « Livraison … » qui n'a pas la forme d'un bon (ni la rangée vide) : les groupes de lignes ne sont plus sûrs
   for (const p of pages) {
     let dedans = false;
     for (const rang of p) {
@@ -160,9 +162,10 @@ function lireDocument(pages) {
       if (!dedans || /^unité \| avec ECO$/.test(rang)) continue;
       const b = RE_BON.exec(rang);
       if (b) { bons.push({ ...bon(b), premiere_ligne: lignes.length + 1, derniere_ligne: lignes.length }); continue; }
+      if (/^Livraison\b/.test(rang)) { if (!/^Livraison n[°º˚o] ?: \| Livrée le :$/.test(rang)) bonIllisible = true; continue; }
       const ligne = ligneDuTableau(cellules(rang));
       // Une rangée qui finit par un montant sans être comprise : signalée, jamais perdue en silence (les commentaires sans montant, une quantité sans prix, ne sont pas des lignes).
-      if (!ligne) { if (/\d,\d\d$/.test(rang) && !/^Livraison\b/.test(rang)) nonComprises += 1; continue; }
+      if (!ligne) { if (/\d,\d\d$/.test(rang)) nonComprises += 1; continue; }
       lignes.push(ligne);
       if (bons.length) bons.at(-1).derniere_ligne = lignes.length;
     }
@@ -196,9 +199,10 @@ function lireDocument(pages) {
   const ech = iEch < 0 ? null : rangs.slice(iEch + 1, iEch + 3).map((r) => /^(\d{2})\/(\d{2})\/(\d{4}) \|/.exec(r)).find(Boolean) ?? null;
   const iban = /IBAN[ |:-]*(FR\d{2}(?: ?[0-9A-Z]{4}){5} ?[0-9A-Z]{3})/.exec(rangs.join('\n'))?.[1] ?? null;
   const siege = /Si[eè]ge social : (.*?\d{5} .*?)(?: S\. ?A\. ?S\.| au Capital|$)/i.exec(sansBarres(premiere.slice(0, iTitre).join(' | ')))?.[1] ?? null;
-  const avertissements = [...(new Set(taux).size > 1 ? ['taux_tva_multiples'] : []), ...(nonComprises ? ['lecture_par_code_incomplete'] : [])];
+  // Un bon illisible : AUCUN bon n'est rendu (des lignes resteraient sous le bon d'avant), et c'est signalé. Le code s'abstient plutôt que de grouper faux.
+  const avertissements = [...(new Set(taux).size > 1 ? ['taux_tva_multiples'] : []), ...(nonComprises || bonIllisible ? ['lecture_par_code_incomplete'] : [])];
   return {
-    numero, avoir, bons, nonComprises, avertissements, imprimes: {},
+    numero, avoir, bons: bonIllisible ? [] : bons, nonComprises, avertissements, imprimes: {},
     lu: {
       fournisseur, adresse_fournisseur: siege ? siege.trim() : null, siret, numero,
       date: date ? iso(date[3], date[2], date[1]) : null, echeance: ech ? iso(ech[3], ech[2], ech[1]) : null, iban,
@@ -233,21 +237,21 @@ export default Object.freeze({
   ].join('\n'),
   // Ce que fait ce fichier, dit simplement (lecture seule, Réglages › Lecture IA › « Règles de lecture ») : même cadre que simc.js. AUCUNE logique ne s'en sert.
   regles: Object.freeze([
-    { code: 'reconnaissance', nom: 'Reconnaissance', quoi: 'Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé, même coupé par une espace), jamais par son nom.', depuis: '2026-12-21', ref: REF },
-    { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Ses factures et avoirs sont lus par le code, sans IA ; une mise en page inconnue, ou des lignes qui ne font pas le total HT, passent à la lecture commune.', depuis: '2026-12-21', ref: REF },
-    { code: 'siret_en_tete', nom: 'SIRET de l\'en-tête', quoi: 'Lu par le code seulement si son SIREN est dans le SIRET de l\'en-tête du vendeur, au-dessus du titre ; jamais s\'il est cité ailleurs.', depuis: '2026-12-21', ref: REF },
-    { code: 'deux_mises_en_page', nom: 'Deux mises en page', quoi: 'Les deux mises en page du titre sont lues ; le mot « Facture » ou « Avoir » seul sous le titre ne doit pas le contredire, sinon le code s\'abstient.', depuis: '2026-12-21', ref: REF },
-    { code: 'avoir', nom: 'Avoir', quoi: 'Un document titré « Avoir » est un avoir, même imprimé sans signe ; un mot « avoir » dans une désignation ne suffit jamais. Chaque document est lu seul.', depuis: '2026-12-21', ref: REF },
-    { code: 'colonnes', nom: 'Colonnes d\'une ligne', quoi: 'Quantité (avant l\'unité), prix U HT, éco-contribution par unité (parfois vide), prix avec éco, total HT ; chaque découpe est vérifiée par le calcul.', depuis: '2026-12-21', ref: REF },
-    { code: 'montant_coupe', nom: 'Montant coupé en deux', quoi: 'Un montant que le PDF sort en deux morceaux (« 1 | 203,00 ») est recollé : la rangée est lue depuis la fin.', depuis: '2026-12-21', ref: REF },
-    { code: 'commentaires', nom: 'Commentaires sous un article', quoi: 'Les rangées sans montant sous un article (texte libre, quantité sans prix) ne sont pas des lignes ; une rangée avec un montant non comprise est signalée.', depuis: '2026-12-21', ref: REF },
-    { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque « Livraison : <numéro> | Livrée le : … | Réf : … » ouvre un groupe de lignes ; la « Réf » est gardée comme texte et montrée « Réf : … ».', depuis: '2026-12-21', ref: REF },
-    { code: 'ref_pas_chantier', nom: 'La Réf n\'est pas un chantier', quoi: 'La « Réf » d\'un bon n\'est jamais une affectation à un chantier, et la rangée « Chantier : … » qui suit (toujours le même texte) est ignorée.', depuis: '2026-12-21', ref: REF },
-    { code: 'bon_vide', nom: 'Rangée de bon vide', quoi: 'Une rangée « Livraison n° : | Livrée le : » sans numéro n\'est pas un bon et ne reçoit aucun cadre.', depuis: '2026-12-21', ref: REF },
-    { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon et sa « Réf » sont surlignés sur la rangée « Livraison : … » du PDF ; sans preuve sûre, aucun cadre.', depuis: '2026-12-21', ref: REF },
-    { code: 'montant_pied', nom: 'Montant fixe en pied', quoi: 'Le montant « Fact. » écrit sur la rangée du récapitulatif de TVA est une ligne à part, placée en dernier, comprise dans le total HT, pas un article.', depuis: '2026-12-21', ref: REF },
-    { code: 'nom_vendeur', nom: 'Nom du vendeur', quoi: 'Le nom imprimé lettre par lettre en tête est recollé et lu en entier ; le client est lu dans le cadre de droite, jamais pris pour le vendeur.', depuis: '2026-12-21', ref: REF },
-    { code: 'un_taux_tva', nom: 'Un seul taux de TVA', quoi: 'Un seul taux de TVA est attendu en pied ; s\'il y en a plusieurs, la facture est signalée et le taux des lignes reste vide.', depuis: '2026-12-21', ref: REF },
-    { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'Quand l\'IA lit ses factures, elle reçoit une consigne propre : quantité avant le prix, prix sans éco-contribution, avoir négatif, groupes de bons.', depuis: '2026-12-21', ref: REF },
+    { code: 'reconnaissance', nom: 'Reconnaissance', quoi: 'Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé, même coupé par une espace), jamais par son nom.', depuis: '2026-12-22', ref: REF },
+    { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Ses factures et avoirs sont lus par le code, sans IA ; une mise en page inconnue, ou des lignes qui ne font pas le total HT, passent à la lecture commune.', depuis: '2026-12-22', ref: REF },
+    { code: 'siret_en_tete', nom: 'SIRET de l\'en-tête', quoi: 'Lu par le code seulement si son SIREN est dans le SIRET de l\'en-tête du vendeur, au-dessus du titre ; jamais s\'il est cité ailleurs.', depuis: '2026-12-22', ref: REF },
+    { code: 'deux_mises_en_page', nom: 'Deux mises en page', quoi: 'Les deux mises en page du titre sont lues ; le mot « Facture » ou « Avoir » seul sous le titre ne doit pas le contredire, sinon le code s\'abstient.', depuis: '2026-12-22', ref: REF },
+    { code: 'avoir', nom: 'Avoir', quoi: 'Un document titré « Avoir » est un avoir, même imprimé sans signe ; un mot « avoir » dans une désignation ne suffit jamais. Chaque document est lu seul.', depuis: '2026-12-22', ref: REF },
+    { code: 'colonnes', nom: 'Colonnes d\'une ligne', quoi: 'Quantité (avant l\'unité), prix U HT, éco-contribution par unité (parfois vide), prix avec éco, total HT ; chaque découpe est vérifiée par le calcul.', depuis: '2026-12-22', ref: REF },
+    { code: 'montant_coupe', nom: 'Montant coupé en deux', quoi: 'Un montant que le PDF sort en deux morceaux (« 1 | 203,00 ») est recollé : la rangée est lue depuis la fin.', depuis: '2026-12-22', ref: REF },
+    { code: 'commentaires', nom: 'Commentaires sous un article', quoi: 'Les rangées sans montant sous un article (texte libre, quantité sans prix) ne sont pas des lignes ; une rangée avec un montant non comprise est signalée.', depuis: '2026-12-22', ref: REF },
+    { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque « Livraison : <numéro> | Livrée le : … | Réf : … » ouvre un groupe de lignes ; la « Réf » est gardée comme texte et montrée « Réf : … ».', depuis: '2026-12-22', ref: REF },
+    { code: 'ref_pas_chantier', nom: 'La Réf n\'est pas un chantier', quoi: 'La « Réf » d\'un bon n\'est jamais une affectation à un chantier, et la rangée « Chantier : … » qui suit (toujours le même texte) est ignorée.', depuis: '2026-12-22', ref: REF },
+    { code: 'bon_vide', nom: 'Rangée de bon vide', quoi: 'Une rangée « Livraison n° : | Livrée le : » sans numéro n\'est pas un bon et ne reçoit aucun cadre.', depuis: '2026-12-22', ref: REF },
+    { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon et sa « Réf » sont surlignés sur la rangée « Livraison : … » du PDF ; sans preuve sûre, aucun cadre.', depuis: '2026-12-22', ref: REF },
+    { code: 'montant_pied', nom: 'Montant fixe en pied', quoi: 'Le montant « Fact. » écrit sur la rangée du récapitulatif de TVA est une ligne à part, placée en dernier, comprise dans le total HT, pas un article.', depuis: '2026-12-22', ref: REF },
+    { code: 'nom_vendeur', nom: 'Nom du vendeur', quoi: 'Le nom imprimé lettre par lettre en tête est recollé et lu en entier ; le client est lu dans le cadre de droite, jamais pris pour le vendeur.', depuis: '2026-12-22', ref: REF },
+    { code: 'un_taux_tva', nom: 'Un seul taux de TVA', quoi: 'Un seul taux de TVA est attendu en pied ; s\'il y en a plusieurs, la facture est signalée et le taux des lignes reste vide.', depuis: '2026-12-22', ref: REF },
+    { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'Quand l\'IA lit ses factures, elle reçoit une consigne propre : quantité avant le prix, prix sans éco-contribution, avoir négatif, groupes de bons.', depuis: '2026-12-22', ref: REF },
   ].map(Object.freeze)),
 });
