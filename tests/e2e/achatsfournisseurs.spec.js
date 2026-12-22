@@ -197,6 +197,22 @@ test('I17 cas d\'erreur : une panne de la base à l\'ouverture donne un message 
   await expect(page.locator('tr.ligne-liste')).toHaveCount(4);
 });
 
+test('F3b un sigle se trouve avec ou sans ses points : « xyz » trouve « X.Y.Z. », « x.y.z » trouve « XYZ » ; un SIREN reste cherché tel quel', async ({ page }, info) => {
+  const jeu = JSON.parse(JSON.stringify(jeuDemo()).replaceAll('Quincaillerie Fictive', 'X.Y.Z. Fictive'));
+  await poserBase(page, jeu);
+  await ouvrir(page);
+  const recherche = page.getByRole('searchbox', { name: 'Rechercher un fournisseur' });
+  for (const saisie of ['xyz', 'X.Y.Z.', 'x. y. z', 'xyz fic']) {
+    await recherche.fill(saisie);
+    await expect(page.locator('tr.ligne-liste'), saisie).toHaveCount(1);
+    await expect(ligne(page, 'f-quinc'), saisie).toBeVisible();
+  }
+  await recherche.fill('xyz');
+  await capturer(page, info, 'F3b-sigle-sans-points');
+  await recherche.fill('9000000.04');
+  await expect(page.locator('tr.ligne-liste')).toHaveCount(0);
+});
+
 test('I18 « Exporter » télécharge la liste affichée en CSV : une ligne par IBAN, colonne « État » vide, jamais d\'IBAN dans le fichier', async ({ page }) => {
   await poserBase(page);
   await ouvrir(page);

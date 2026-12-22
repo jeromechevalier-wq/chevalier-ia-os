@@ -1,5 +1,6 @@
 // Module Achats « Tableau de bord 2 » : petits composants d'écran (cartes, chiffres, tableaux triables, graphiques ECharts, rangée de filtres). Aucun accès à la base ici.
 // Les textes sont toujours posés comme du texte (jamais comme du HTML). Les couleurs viennent des variables de css/tokens.css (thème clair ET sombre).
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { h, icone, iconeInfo, remplir, valeurManquante } from '../../os/ui.js';
 import { formater } from './formats.js';
 import { trier, triSuivant } from './tri.js';
@@ -108,7 +109,7 @@ function menuListe(options, valeur, surValider) {
   pied.append(bouton);
   const conteneur = h('div', { class: 'ta-fb-corps' });
   function dessiner() {
-    const visibles = options.filter((o) => o.toLocaleLowerCase('fr').includes(recherche.trim().toLocaleLowerCase('fr')));
+    const visibles = options.filter((o) => correspondSaisie(recherche, [o], { phrase: true }));
     bouton.disabled = choix.length === 0;
     if (options.length === 0) { remplir(conteneur, h('p', { class: 'ta-fb-vide' }, 'Aucune valeur pour l’instant.')); return; }
     if (visibles.length === 0) { remplir(conteneur, h('p', { class: 'ta-fb-vide' }, 'Aucun résultat.')); return; }

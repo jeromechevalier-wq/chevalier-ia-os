@@ -1,4 +1,5 @@
 // Sélecteur du catalogue (écran Vocabulaire) : l'arbre « famille › sous-famille › articles ». Logique PURE (aucun accès à Firebase ni au navigateur), testée avec node --test.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { arbreFamilles, familleEffective, cheminFamille } from './familles.js';
 import { normaliser } from '../crm/logique.js';
 
@@ -55,8 +56,7 @@ export const familleChoisissable = (f) => Boolean(f) && f.actif !== false;
  * Rend `[{ id, nom, chemin }]` ; une famille désactivée n'est jamais proposée.
  */
 export function rechercherFamilles(familles, texte, max = 8) {
-  const mots = normaliser(texte).split(/\s+/).filter(Boolean);
-  if (!mots.length) return [];
+  if (!normaliser(texte)) return [];
   return (familles ?? []).filter(familleChoisissable).map((f) => ({ id: f.id, nom: f.nom ?? f.id, chemin: cheminFamille(familles, f.id) || (f.nom ?? f.id) }))
-    .filter((f) => { const cible = normaliser(f.chemin); return mots.every((m) => cible.includes(m)); }).slice(0, max);
+    .filter((f) => correspondSaisie(texte, [f.chemin])).slice(0, max);
 }

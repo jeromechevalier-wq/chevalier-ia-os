@@ -4,6 +4,7 @@
 // Import permis depuis Devis 0.1.0 : le fichier pur familles.js (cheminFamille, idsAvecSousFamilles), réutilisable tel quel (étude 1.7, comme le serveur de la PR 2).
 // À déplacer dans un dossier commun quand Devis 0.1.0 sera retiré. Le prix de vente n'est PLUS calculé ici (PR 3b-1, règle « une porte par action » du 28/11/2026) :
 // le service devisBase le rend avec chaque article (`prixVente`, `margeAppliquee`) ; l'écran et l'export l'affichent tels quels.
+import { correspondSaisie, exact } from '../crm/recherche-texte.js';
 import { cheminFamille, idsAvecSousFamilles } from '../devis/familles.js';
 import { libelleTypeBase, TYPE_COMPOSE, TYPE_TEXTE_BASE } from './types-base.js';
 
@@ -153,9 +154,7 @@ export const cleTexte = (v) => texte(v).normalize('NFD').replace(/[̀-ͯ]/g, '')
 
 /** Vrai si la recherche se trouve dans le libellé, le code, la référence ou la marque. */
 export function correspond(a, recherche) {
-  const r = cleTexte(recherche);
-  if (!r) return true;
-  return [a.libelle, a.code, a.reference, a.marque].some((v) => cleTexte(v).includes(r));
+  return [a.libelle, exact(a.code), exact(a.reference), a.marque].some((v) => correspondSaisie(recherche, [v], { phrase: true }));
 }
 
 export const VUES = Object.freeze([['liste', 'Liste', 'list'], ['archives', 'Archives', 'archive']]);

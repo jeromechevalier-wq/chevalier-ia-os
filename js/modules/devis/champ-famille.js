@@ -1,6 +1,7 @@
 // Champ « Famille » d'un article : le champ intelligent de l'application (on tape, on choisit dans la liste, flèches et Entrée), comme la recherche d'une personne
 // ou d'une organisation. Il propose les familles avec leur chemin (« Fournitures › Carrelage et revêtements »), groupées par famille de premier niveau.
 // On ne crée aucune famille ici (comme la « Source » d'une personne) : elles se gèrent dans Réglages > Familles d'articles.
+import { correspondSaisie } from '../crm/recherche-texte.js';
 import { h, champIntelligent } from '../../os/ui.js';
 import { lien } from '../../os/router.js';
 import { normaliserNom, surligner } from '../crm/logique.js';
@@ -9,14 +10,14 @@ import { arbreFamilles, cheminFamille } from './familles.js';
 
 /** Familles proposées pour une saisie : `[{ titre, resultats: [{ id, libelle, segments }] }]`, une famille de premier niveau par groupe. Les familles désactivées ne sont pas proposées. */
 export function groupesDeFamilles(familles, saisie = '') {
-  const mots = normaliserNom(saisie).split(' ').filter(Boolean);
+  const vide = normaliserNom(saisie) === '';
   const groupes = [];
   for (const { famille, enfants } of arbreFamilles(familles)) {
     if (famille.actif === false) continue;
     const resultats = [famille, ...enfants.filter((e) => e.actif !== false)]
       .map((f) => ({ id: f.id, libelle: cheminFamille(familles, f.id) }))
-      .filter((r) => { const n = normaliserNom(r.libelle); return mots.every((m) => n.includes(m)); })
-      .map((r) => ({ ...r, segments: mots.length ? surligner(r.libelle, saisie) : null }));
+      .filter((r) => correspondSaisie(saisie, [r.libelle]))
+      .map((r) => ({ ...r, segments: vide ? null : surligner(r.libelle, saisie) }));
     if (resultats.length) groupes.push({ titre: famille.nom, resultats });
   }
   return groupes;

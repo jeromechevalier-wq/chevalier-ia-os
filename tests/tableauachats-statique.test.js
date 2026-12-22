@@ -64,7 +64,8 @@ describe('S1 lecture seule : tout passe par la couche d\'accès, rien n\'est éc
       for (const m of t.matchAll(/from '([^']+)'/g)) {
         if (!m[1].startsWith('.')) continue;
         const resolu = join('/', DOSSIER, m[1]).slice(1);
-        if (resolu.startsWith('js/modules/')) assert.ok(resolu.startsWith(`${DOSSIER}/`) || resolu.startsWith('js/modules/achatscommun/') || resolu === 'js/modules/crm/barre-liste.js', `${f} importe ${m[1]}`);
+        if (resolu.startsWith('js/modules/')) assert.ok(resolu.startsWith(`${DOSSIER}/`) || resolu.startsWith('js/modules/achatscommun/') || resolu === 'js/modules/crm/barre-liste.js'
+          || resolu === 'js/modules/crm/recherche-texte.js' /* la comparaison commune des recherches (22/12/2026), fichier pur sans import */, `${f} importe ${m[1]}`);
       }
     }
   });

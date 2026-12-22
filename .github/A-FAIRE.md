@@ -46,7 +46,7 @@ Mise à jour : **09/11/2026, nuit « GO NUIT »** (PR 562 à 567) ; avant : **08
 
 ## Achats : LAF2, scans d'un fournisseur de béton relus avec sa consigne (22/12/2026)
 - **Scans déjà rangés** : aucune porte ne relit un scan rangé avec la consigne de son fournisseur ; seuls les prochains scans en profitent. La reprise est un chantier à part, à décider (coût d'IA, porte à écrire).
-- **Avoirs scannés** : le moteur refuse une relecture qui passe de facture à avoir (`memeEntete`) ; l'ouvrir ou non est une décision à prendre, dans une autre PR.
+- **Avoirs scannés (LAF2-av)** : un prochain avoir scanné est rangé en avoir sur la preuve de son titre imprimé ; un avoir DÉJÀ rangé en facture n'est pas repris (aucune porte ne relit un scan rangé). Après la mise en ligne : ouvrir à l'image chaque `relecture_scan_avoir` ; une facture rangée en avoir à tort = retirer `prouveAvoir` de la règle.
 - **Absent chez les clients de la plateforme** : `functions-plateforme/` n'a pas de dossier `base/` (pas de base de données).
 
 ## Achats : OCR des scans, cadres jaunes des PDF scannés (22/12/2026)
