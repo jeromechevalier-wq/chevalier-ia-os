@@ -4,7 +4,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, existsSync } from 'node:fs';
 import { nettoyerMots, rangeesDeMots, cadresParMontant, cadreDeRangee } from '../functions/src/base/lecture-factures/ocr-rangees.js';
-import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA, rangeesConfirmees,
+import { enGris, reduire, pgm, passageImagePage, imagesDesPages, pagesParOCR, rangeesSurLaPage, cadresDuScan, lignesAReperer, pagesDeReponseRangees, lireRangeesParIA, rangeesConfirmees, elargirCadresDeLigne,
   dossierLangue, MODELE_RANGEES_SCAN, CONSIGNE_RANGEES, SCHEMA_RANGEES, COTE_MAX_OCR } from '../functions/src/base/lecture-factures/ocr.js';
 import { pdf, pdfScanCcitt, pdfScanTableau } from './_pdf-essai.js';
 
@@ -234,5 +234,98 @@ describe('OCR · images du PDF et vrai moteur (images inventées, sans réseau)'
         assert.ok(c[0].x > c[1].x, 'la première ligne est la plus à droite (quart de tour)');
       }
     }
+  });
+});
+
+describe('OCR2 · un cadre de ligne posé par l\'IA va jusqu\'au montant (données inventées)', () => {
+  // Un morceau d'OCR : texte, bord gauche, bord droit, haut de la rangée.
+  const m = (t, x, droite, y, h = 0.01) => ({ t, cadre: { x, y, l: droite - x, h } });
+  const cadre = (position, y, droite, plus = {}) => ({ nature: 'ligne', position, page: 1, x: 0.06, y, largeur: Math.round((droite - 0.06) * 10000) / 10000, hauteur: 0.014, ...plus });
+  const droite = (c) => Math.round((c.x + c.largeur) * 10000) / 10000;
+  const voisins = () => [cadre(1, 0.2, 0.9347), cadre(2, 0.25, 0.9329)];
+  const complete = (y, montant = '100,00') => [m('Tube cuivre', 0.06, 0.45, y), m('10,00', 0.67, 0.716, y), m(montant, 0.88, 0.934, y)];
+  const sansMontant = (y) => complete(y).slice(0, 2);
+  const libelleSeul = (y) => complete(y).slice(0, 1);
+  const elargir = (c, { deja = [], rangs }) => elargirCadresDeLigne({ cadres: [...deja, c], deja, controle: [rangs] }).at(-1);
+  const etroit = (y = 0.3) => cadre(3, y, 0.477);
+
+  test('OE-1 l\'OCR lit quantité et montant sur la seule rangée de la bande : le cadre va jusqu\'au montant', () => {
+    const c = elargir(etroit(), { rangs: [complete(0.302)] });
+    assert.deepEqual(c, { ...etroit(), largeur: 0.874 });
+    assert.equal(droite(c), 0.934);
+  });
+  test('OE-2 l\'OCR lit seulement la quantité, deux voisins d\'accord : jusqu\'au plus petit bord droit des voisins', () => {
+    assert.equal(droite(elargir(etroit(), { deja: voisins(), rangs: [sansMontant(0.302)] })), 0.9329);
+  });
+  test('OE-3 rien à droite et moins de deux voisins : cadre inchangé (même objet)', () => {
+    for (const deja of [[], voisins().slice(0, 1)]) { const c = etroit(); assert.equal(elargir(c, { deja, rangs: [libelleSeul(0.302)] }), c); }
+    const c = etroit();
+    const ailleurs = voisins().map((v) => ({ ...v, page: 2 }));
+    assert.equal(elargir(c, { deja: ailleurs, rangs: [libelleSeul(0.302)] }), c, 'des voisins d\'une autre page ne comptent pas');
+    const autres = voisins().map((v) => ({ ...v, nature: 'bon' }));
+    assert.equal(elargir(c, { deja: autres, rangs: [libelleSeul(0.302)] }), c, 'les cadres d\'une autre nature ne comptent pas');
+  });
+  test('OE-4 voisins en désaccord, ou de bord gauche différent (plus d\'un centième) : pas d\'alignement ; à un centième juste : alignement', () => {
+    const avec = (deja) => droite(elargir(etroit(), { deja, rangs: [sansMontant(0.302)] }));
+    assert.equal(avec([cadre(1, 0.2, 0.9347), cadre(2, 0.25, 0.9246)]), 0.716, 'désaccord : arrêt à la quantité lue');
+    assert.equal(avec([cadre(1, 0.2, 0.93), cadre(2, 0.25, 0.92)]), 0.92, 'un centième juste : d\'accord');
+    assert.equal(avec(voisins().map((v) => ({ ...v, x: 0.0701 }))), 0.716, 'bord gauche différent');
+    assert.equal(avec(voisins().map((v) => ({ ...v, x: 0.07 }))), 0.9429, 'bord gauche à un centième juste');
+  });
+  test('OE-5 rangée « Semaine » hors de la bande : jamais utilisée ; deux rangées dans la bande : étape 1 sans effet', () => {
+    const semaine = [m('Semaine 42', 0.06, 0.2, 0.284), m('100,00', 0.88, 0.96, 0.284)];
+    const c = elargir(etroit(), { rangs: [semaine, sansMontant(0.302)] });
+    assert.deepEqual(c, { ...etroit(), largeur: 0.656 }, 'jusqu\'à la quantité de SA rangée ; y et hauteur inchangés');
+    const doute = etroit();
+    assert.equal(elargir(doute, { rangs: [sansMontant(0.299), complete(0.305)] }), doute, 'deux rangées dans la bande : rien');
+    assert.equal(droite(elargir(doute, { deja: voisins(), rangs: [sansMontant(0.299), complete(0.305)] })), 0.9329, 'les voisins restent utilisables');
+  });
+  test('OE-7 cadre déjà plus large que sa rangée ou que ses voisins : identique, jamais rétréci', () => {
+    const c = cadre(3, 0.3, 0.95);
+    assert.equal(elargir(c, { deja: voisins(), rangs: [complete(0.302)] }), c);
+  });
+  test('OE-8 cadres de `deja` et autres natures : mêmes objets, ordre inchangé', () => {
+    const deja = [cadre(1, 0.2, 0.5), cadre(2, 0.25, 0.9)];
+    const total = { ...cadre(null, 0.4, 0.5), nature: 'total' };
+    const cadres = [...deja, total, etroit()];
+    const r = elargirCadresDeLigne({ cadres, deja, controle: [[complete(0.202), complete(0.302), complete(0.402)]] });
+    assert.deepEqual([r[0] === deja[0], r[1] === deja[1], r[2] === total, r.length], [true, true, true, 4]);
+    assert.deepEqual([r[3].position, droite(r[3])], [3, 0.934]);
+  });
+  test('OE-9 page tournée (cadre ou morceau plus haut que large) ou page sans OCR : cadres d\'avant', () => {
+    const debout = { ...cadre(3, 0.3, 0.08), hauteur: 0.4 };
+    assert.equal(elargir(debout, { deja: voisins(), rangs: [complete(0.5)] }), debout);
+    const c = etroit();
+    assert.equal(elargir(c, { deja: voisins(), rangs: [[m('Tube', 0.06, 0.07, 0.28, 0.05), m('100,00', 0.88, 0.89, 0.28, 0.05)]] }), c);
+    for (const controle of [[[]], [], null, undefined]) assert.equal(elargirCadresDeLigne({ cadres: [c], deja: voisins(), controle })[0], c);
+  });
+  test('OE-11 aucun cadre ne sort de la page', () => {
+    const c = elargir(etroit(), { rangs: [[...libelleSeul(0.302), m('100,00', 0.95, 1.02, 0.302)]] });
+    assert.deepEqual([c.largeur, droite(c)], [0.94, 1]);
+  });
+  test('Cas vide et cas d\'erreur : aucun cadre ; morceau d\'OCR sans cadre lisible ignoré, sans plantage', () => {
+    assert.deepEqual(elargirCadresDeLigne({ cadres: [], controle: [[complete(0.302)]] }), []);
+    assert.deepEqual(cadresDuScan({ pages: [], lignes: LIGNES, controle: [] }), []);
+    const illisibles = [{ t: 'x' }, null, { t: 'y', cadre: { x: 0.9, y: null, l: 0.1, h: 0.01 } }];
+    assert.equal(droite(elargir(etroit(), { rangs: [illisibles, null, [...illisibles, ...complete(0.302)]] })), 0.934);
+  });
+
+  // Par `cadresDuScan` : les rangées de l'IA portent toutes les cellules, mais une boîte qui s'arrête au libellé.
+  const ia = (y, fin, ...cellules) => cellules.map((t) => ({ t, cadre: { x: 0.06, y, l: fin - 0.06, h: 0.014 } }));
+  const nues = (cs) => cs.map(({ largeur, ...reste }) => reste);
+  test('OE-6 deux lignes jumelles (même texte, même montant) : chacune garde sa rangée', () => {
+    const lignes = [1, 2].map((position) => ({ position, designation: 'Tube cuivre', montant_ht: 100 }));
+    const pages = [[ia(0.3, 0.477, 'Tube cuivre', '10,00', '100,00'), ia(0.33, 0.477, 'Tube cuivre', '10,00', '100,00')]];
+    const r = cadresDuScan({ pages, lignes, controle: [[complete(0.302), [...complete(0.332).slice(0, 2), m('100,00', 0.88, 0.93, 0.332)]]] });
+    assert.deepEqual(r.map((c) => [c.position, c.y, droite(c)]), [[1, 0.3, 0.934], [2, 0.33, 0.93]]);
+  });
+  test('OE-10 et OE-11 avec et sans élargissement : mêmes lignes, pages, y, hauteurs, même nombre ; sans `controle`, résultat d\'avant', () => {
+    const lignes = [{ position: 1, designation: 'Tube cuivre', montant_ht: 100 }, { position: 2, designation: 'Raccord laiton', montant_ht: 200 }];
+    const pages = [[ia(0.3, 0.477, 'Tube cuivre', '10,00', '100,00'), ia(0.33, 0.95, 'Raccord laiton', '10,00', '200,00')]];
+    const sans = cadresDuScan({ pages, lignes });
+    const avec = cadresDuScan({ pages, lignes, controle: [[complete(0.302), [m('Raccord laiton', 0.06, 0.45, 0.332), m('200,00', 0.88, 0.934, 0.332)]]] });
+    assert.deepEqual(sans.map((c) => [c.position, droite(c)]), [[1, 0.477], [2, 0.95]], 'sans `controle` : les boîtes de l\'IA telles quelles');
+    assert.deepEqual(nues(avec), nues(sans));
+    assert.deepEqual(avec.map(droite), [0.934, 0.95]);
   });
 });
