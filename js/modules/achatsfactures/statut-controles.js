@@ -5,6 +5,7 @@
 // Rien ne lit encore ce statut à l'écran (interrupteur `controles_factures_source` endormi : « ecran »).
 import { calculerPastilles, lignesContenuDeLaListe, etatDePastille, cleFournisseurControles } from './pastilles.js';
 import { indexerIbansReconnus, reconnusValables, VERSION_REGLE } from './controles.js';
+import { agenceRetenue } from './agences.js';
 import { originesDeLaListe } from './donnees.js';
 import { MARQUE_LECTURE_DIFFEREE } from './logique.js';
 
@@ -43,7 +44,7 @@ export async function calculerPastillesListe(d, identite, { strict = false } = {
   }
   const essais = es.status === 'fulfilled' ? es.value : null;
   const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(lue.liste)));
-  const pastilles = calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null);
+  const pastilles = calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue);
   return { liste: lue.liste, complete: lue.complete, analysesLues: lue.analysesLues, pastilles };
 }
 

@@ -53,8 +53,7 @@ describe('A22.1 un seul masque d’IBAN, dans controles.js (copié au serveur), 
   test('A22.1b controles.js n’importe que logique.js (le script de copie scripts/preparer-fonctions.js refuse tout autre import)', () => {
     const texte = lire('js/modules/achatsfactures/controles.js');
     assert.equal(/^import .*from '(?!\.\/(logique|controles)\.js')/m.test(texte), false);
-    // B1a : pastilles.js lit aussi l'agence retenue dans agences.js (lui-même copié au serveur).
-    assert.equal(/^import .*from '(?!\.\/(logique|controles|agences)\.js')/m.test(lire('js/modules/achatsfactures/pastilles.js')), false, 'pastilles.js');
+    for (const f of ['controles.js', 'pastilles.js']) assert.equal(/^import .*from '(?!\.\/(logique|controles)\.js')/m.test(lire(`js/modules/achatsfactures/${f}`)), false, f);
   });
 });
 
@@ -282,7 +281,7 @@ describe('A22.10 les cinq appels de controlerFacture et ecran.js passent l’opt
     assert.equal(appels.length, 2);
     for (const a of appels) assert.match(a, /ibansReconnus: ctx\.ibansReconnus/);
     const ecran = lire('js/modules/achatsfactures/ecran.js');
-    assert.match(ecran, /calculerPastilles\([^\n]*, reconnus, lue\.agences \?\? null\)/);
+    assert.match(ecran, /calculerPastilles\([^\n]*, reconnus, lue\.agences \?\? null, agenceRetenue\)/);
     assert.match(ecran, /chargerIbansReconnus/);
     const tous = ['examiner', 'pastilles', 'ecran', 'donnees', 'donnees-examiner', 'volet', 'export', 'logique'].map((n) => { try { return [n, lire(`js/modules/achatsfactures/${n}.js`)]; } catch { return [n, '']; } });
     const appelants = tous.filter(([, t]) => /\bcontrolerFacture\(/.test(t.replace(/\/\/.*$/gm, ''))).map(([n]) => n).sort();

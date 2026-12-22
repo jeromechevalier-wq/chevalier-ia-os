@@ -29,12 +29,19 @@ test('AG-1 AG-2 sans agence : point orange avec sa phrase et sa bulle, « 1 à v
   await expect(ligneAgence(page)).toHaveAttribute('data-etat', 'alerte');
   await expect(ligneAgence(page).locator('.controle-phrase')).toContainText(PHRASE);
   await expect(ligneAgence(page).locator('.bulle-info')).toHaveText(BULLE);
+  // « Ta décision » : ni « Accepter malgré les alertes », ni motif (il ne débloquerait rien) ; « Accepter » est grisé et la phrase dit de choisir l'agence.
+  const decision = page.locator('[data-bloc="decision"]');
+  await expect(decision.locator('[data-action="accepter"]')).toHaveText(/^\s*Accepter\s*$/);
+  await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
+  await expect(decision.locator('[data-role="aide-accepter"]')).toBeVisible();
+  await expect(decision.locator('[data-role="alertes-decision"], [data-champ="motif-acceptation"]')).toHaveCount(0);
   const champ = page.locator('[data-bloc="champs"]').getByRole('combobox', { name: 'Agence du fournisseur' });
   await champ.click();
   await page.getByRole('option', { name: /Agence 1/ }).first().click();
   await expect(ligneAgence(page)).toHaveAttribute('data-etat', 'ok');
   await expect(ligneAgence(page).locator('.controle-phrase')).toHaveText('Agence : Fournisseur A · Agence 1');
   await expect(nombre(page)).toHaveText('0 à vérifier');
+  await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
   // La carte ouverte reste à sa place, une seule fois ; les boutons des étapes marchent toujours.
   await expect(page.locator('[data-bloc="controles"]')).toHaveCount(1);
   expect(await page.evaluate(() => window.__appels.filter((a) => a.chemin.startsWith('/action/') && /agence|accepter/.test(a.chemin)).length)).toBe(0);

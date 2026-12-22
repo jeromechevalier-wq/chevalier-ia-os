@@ -3,7 +3,6 @@
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
 import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine } from './controles.js';
 import { TEXTES_NON_FACTURE, lecturePasFinie } from './logique.js';
-import { agenceRetenue } from './agences.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
 export const LIMITE_HISTORIQUE = 500;
@@ -146,8 +145,9 @@ const lignesFactices = (n) => Array.from({ length: n }, (_, i) => ({ position: i
  *  `essais` (A41) : { sirens: Set } des fournisseurs d'essai (achatscommun/essai.js), ou null (depuis le 12/12/2026 le contrôle SIRET ne consulte plus l'annuaire : sans effet sur lui).
  *  `ibansReconnus` (A2-2) : l'index des IBAN reconnus (Map clé du fournisseur → reconnaissances, `indexerIbansReconnus`), ou null : même contrôle qu'avant. Une reconnaissance ne change aucune pastille (le vert n'ajoute rien).
  *  `agences` (B1a) : toutes les agences avec leur entreprise (lues UNE fois avec la liste), ou null (illisibles : contrôle « Agence » gris) ; absent : pas de contrôle de l'agence.
+ *  `retenue` : `agenceRetenue` d'agences.js, OBLIGATOIRE avec `agences`, donnée par l'appelant : ce fichier est chargé au démarrage de l'appli, agences.js ne l'est pas (plafond 4B.4).
  */
-export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined) {
+export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, identite = null, essais = null, lignesContenu = undefined, ibansReconnus = null, agences = undefined, retenue = undefined) {
   const resultat = {};
   const incomplete = !complete || toutes.length >= MAXIMUM_FACTURES;
   const index = indexerFournisseurs(toutes);
@@ -163,7 +163,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
       if (siren || cleNomFournisseur(f.fournisseur)) { const g = voisinesDe(f, index); if (!incomplete && g.length >= LIMITE_HISTORIQUE) raison = 'trop'; voisines = incomplete || g.length >= LIMITE_HISTORIQUE ? null : g; }
       if (siren || tvaUeDe(f.extraction)) memes = voisines;
       const options = { fournisseurEssai: factureDeFournisseurEssai(f, essais), ibansReconnus: ibansReconnusDe(ibansReconnus, f) };
-      if (agences !== undefined) { options.agences = agences; options.agenceChoisie = agenceRetenue(f, agences, memes); }
+      if (agences !== undefined) { options.agences = agences; options.agenceChoisie = retenue(f, agences, memes); }
       // Contrôles 0 : fournisseur de 500 factures ou plus, liste complète : « Doublon » ne compare que les factures de même numéro (ou même TTC et même date), tirées de l'index.
       // « IBAN » et « Doublon probable » gardent la limite (null : gris, sans effet sur le vert). Liste incomplète : `memes` reste null pour tous (vraie limite).
       if (raison === 'trop' && (siren || tvaUeDe(f.extraction))) options.memesDoublon = memesDoublonDe(f, index, groupeDe(f, index));

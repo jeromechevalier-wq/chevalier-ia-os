@@ -42,7 +42,7 @@ describe('B1a : l’agence du fournisseur est obligatoire', () => {
   test('AG-1 facture à traiter sans agence : point orange, phrase et bulle exactes, compté une fois ; la facture n’est plus verte', () => {
     const f = saine();
     const c = tous(f, { agences: AGENCES });
-    assert.deepEqual(ligne(c), { id: 'agence', titre: 'Agence du fournisseur', etat: 'alerte', manque: true, phrase: 'Agence du fournisseur non choisie : obligatoire',
+    assert.deepEqual(ligne(c), { id: 'agence', titre: 'Agence du fournisseur', etat: 'alerte', manque: true, sansMotif: true, phrase: 'Agence du fournisseur non choisie : obligatoire',
       bulle: 'Cette facture ne compte pas dans les prix et les budgets tant que l’agence du fournisseur n’est pas choisie. Choisis-la dans la case « Agence » de « La facture ».' });
     assert.equal(ligne(c).phrase, PHRASE_AGENCE_MANQUANTE); assert.equal(ligne(c).bulle, BULLE_AGENCE_OBLIGATOIRE);
     assert.deepEqual(pointsAffiches(c).map((p) => [p.code, p.message]), [['agence', PHRASE_AGENCE_MANQUANTE]]);
@@ -99,7 +99,7 @@ describe('B1a : l’agence du fournisseur est obligatoire', () => {
   test('AG-5 la liste : le point compte dans la pastille, même règle que la fiche (voisines comprises) ; les agences sont lues UNE fois par chargement', async () => {
     const f = saine();
     const nb = new Map([['f1', 1]]);
-    const calc = (liste, agences) => calculerPastilles(liste, nb, true, true, IDENT, null, undefined, null, agences).f1;
+    const calc = (liste, agences) => calculerPastilles(liste, nb, true, true, IDENT, null, undefined, null, agences, agenceRetenue).f1;
     const avec = calc([f], AGENCES);
     assert.match(avec.texte, /Agence du fournisseur non choisie : obligatoire/);
     assert.doesNotMatch(calc([f]).texte, /Agence du fournisseur/, 'option absente : comme avant');
@@ -176,8 +176,9 @@ describe('AG-8 bis : faire compter une facture, et l’assistant', () => {
   });
   test('AG-8 bis assistant : la fiche lue dit le même point que l’écran ; avec une agence proposée, aucun', async () => {
     const d = donneesDeBase();
-    const lire = async (donnees) => (await serviceAssistant({ base: fausseBase({ donnees }) }).s.lireFacture({ email: EMAIL, factureId: F1 })).alertes.map((a) => a.code);
-    assert.ok(!(await lire(d)).includes('agence'), 'le SIRET lu propose l’agence');
+    const lire = async (donnees) => (await serviceAssistant({ base: fausseBase({ donnees }) }).s.lireFacture({ email: EMAIL, factureId: F1 }));
+    const point = (r) => r.controles.find((c) => c.id === 'agence');
+    assert.equal(point(await lire(d)).etat, 'ok', 'le SIRET lu propose l’agence');
     // Deux agences sans SIRET ni ville : rien n'est proposé, le point est là, une seule fois.
     const sans = donneesDeBase();
     const facture = sans.factures.find((x) => x.id === F1);
@@ -186,15 +187,23 @@ describe('AG-8 bis : faire compter une facture, et l’assistant', () => {
     sans.fournisseurs[0].siren = SIREN;
     const modele = sans.etablissements_fournisseur[0];
     sans.etablissements_fournisseur = [1, 2].map((n) => ({ ...modele, id: `00000000-0000-4000-8000-00000000070${n}`, siret: null, ville: null, nom_agence: `Agence ${n}` }));
-    assert.equal((await lire(sans)).filter((c) => c === 'agence').length, 1);
+    const lue = await lire(sans);
+    assert.deepEqual([point(lue).etat, point(lue).manque, point(lue).phrase], ['alerte', true, PHRASE_AGENCE_MANQUANTE]);
+    assert.ok(!lue.alertes.some((a) => a.code === 'agence'), 'aucun motif demandé pour ce point');
     // Les deux appels du serveur passent l'agence (garde contre l'oubli).
     const texte = readFileSync(new URL('../functions/src/base/assistant-achats.js', import.meta.url), 'utf8');
     const appels = texte.match(/controlerFacture\([^\n]*\)/g) ?? [];
     assert.equal(appels.length, 2);
     for (const a of appels) assert.match(a, /agences: .*agenceChoisie: /);
   });
-  test('AG-8 bis alertes déclarées à l’acceptation : le point « Agence » manque seulement tant que l’agence n’est pas choisie', () => {
-    assert.ok(alertesAffichees(tous(saine(), { agences: AGENCES })).some((a) => a.code === 'agence'));
+  test('AG-8 bis le point « Agence » ne demande JAMAIS de motif (un motif ne débloque pas « Accepter », seul le choix de l’agence le fait) mais reste compté', () => {
+    const c = tous(saine(), { agences: AGENCES });
+    assert.deepEqual(alertesAffichees(c), []);
+    assert.deepEqual(pointsAffiches(c).map((p) => p.code), ['agence']);
+    // Fournisseur de l'Union européenne sans SIREN (point « Agence » seul) : pareil. Un autre point, lui, demande toujours son motif.
+    const ue = tous(saine({ fournisseur_siren: null }, { fournisseur: { nom: 'Fournisseur A', siret: null, siren: null, adresse: null, tva_ue: 'PL1234567890' } }), { agences: AGENCES });
+    assert.deepEqual([alertesAffichees(ue).length, pointsAffiches(ue).length], [0, 1]);
+    assert.deepEqual(alertesAffichees(tous(saine({ montant_ttc: null }, { montant_ttc: null }), { agences: AGENCES })).map((a) => a.code), ['totaux']);
     assert.ok(!alertesAffichees(tous(saine(), { agences: AGENCES, agenceChoisie: 'Agence 1' })).some((a) => a.code === 'agence'));
   });
 });

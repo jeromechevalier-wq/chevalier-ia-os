@@ -481,6 +481,7 @@ export const BULLE_AGENCE_OBLIGATOIRE = 'Cette facture ne compte pas dans les pr
 /**
  * `agences` : toutes les agences lues, avec leur entreprise ; null = illisibles (contrôle non fait, jamais vert). `agenceChoisie` : l'agence retenue par l'appelant (le choix de la
  * personne sur la fiche, sinon `agenceRetenue` d'agences.js) ; null = aucune ; absente = celle de la base.
+ * `sansMotif` : le point compte dans « N à vérifier » mais ne demande aucun motif : sans agence, « Accepter » reste grisé quoi qu'on écrive ; seul le choix de l'agence débloque.
  * Seule une facture à traiter peut recevoir un point ; une facture qui compte montre seulement la ligne verte. Rend null quand il n'y a rien à montrer.
  */
 export function controleAgence(f, agences, agenceChoisie = undefined) {
@@ -493,8 +494,8 @@ export function controleAgence(f, agences, agenceChoisie = undefined) {
   if (agence) return vert();
   const x = f.extraction_erreur ? null : f.extraction;
   // Fournisseur non lu : même cause que la ligne « SIRET du fournisseur » (un seul point) ; si elle n'est pas allumée, `fusionnerMemeCause` en fait un point à lui.
-  if (!(f.fournisseur_siren ?? sirenDe(x)) && !tvaUeDe(x)) return { ...base, etat: 'indisponible', suit: 'siret', phrase: 'Non contrôlé : voir la ligne « SIRET du fournisseur »', phraseSeule: PHRASE_AGENCE_MANQUANTE, bulle: BULLE_AGENCE_OBLIGATOIRE };
-  return { ...base, etat: 'alerte', manque: true, phrase: PHRASE_AGENCE_MANQUANTE, bulle: BULLE_AGENCE_OBLIGATOIRE };
+  if (!(f.fournisseur_siren ?? sirenDe(x)) && !tvaUeDe(x)) return { ...base, etat: 'indisponible', suit: 'siret', phrase: 'Non contrôlé : voir la ligne « SIRET du fournisseur »', phraseSeule: PHRASE_AGENCE_MANQUANTE, sansMotif: true, bulle: BULLE_AGENCE_OBLIGATOIRE };
+  return { ...base, etat: 'alerte', manque: true, sansMotif: true, phrase: PHRASE_AGENCE_MANQUANTE, bulle: BULLE_AGENCE_OBLIGATOIRE };
 }
 
 // ---------- 4 bis. Doublon probable : même contenu (13/12/2026) ----------
@@ -995,7 +996,7 @@ export const TEXTE_MAX = 300;
 export const ALERTES_MAX = 20;
 
 /** Alertes réellement affichées (celles qui demandent un motif pour accepter) : les vérifications en orange (« alerte », dont une information obligatoire qui manque) ou rouge (« anomalie »).
- *  Les grises sont ignorées (un contrôle non fait ne demande plus de motif, Contrôles 1), et les simples avertissements `sansMotif` (IBAN) et `sansBlocage` (même contenu) aussi. */
+ *  Les grises sont ignorées (un contrôle non fait ne demande plus de motif, Contrôles 1), et les points `sansMotif` (IBAN ; agence non choisie, B1a) et `sansBlocage` (même contenu) aussi. */
 export function alertesAffichees(controles) {
   return controles
     .filter((c) => !c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie'))
@@ -1003,7 +1004,7 @@ export function alertesAffichees(controles) {
     .slice(0, ALERTES_MAX);
 }
 
-/** Points à vérifier montrés dans la liste et la pastille : TOUT contrôle orange ou rouge (Contrôles 1 : l'IBAN `sansMotif` et le « même contenu » `sansBlocage` compris ; ils ne demandent toujours aucun motif).
+/** Points à vérifier montrés dans la liste et la pastille : TOUT contrôle orange ou rouge (Contrôles 1 : l'IBAN et l'agence `sansMotif`, et le « même contenu » `sansBlocage` compris ; ils ne demandent toujours aucun motif).
  *  Chaque point porte `autre` (identifiant de l'autre facture) quand il en désigne une. Jamais envoyé à la décision : seul `alertesAffichees` l'est. */
 export function pointsAffiches(controles) {
   return controles
