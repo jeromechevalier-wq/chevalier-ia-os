@@ -47,12 +47,15 @@ describe('T1. Lignes en TTC : le moteur convertit au lieu de tout jeter', () => 
     const prouve = await lire(FACTURE_TTC());
     assert.deepEqual([prouve.lignes.map((l) => l.montant_ht), prouve.scan.extraction.avertissements, prouve.appels.length], [[30, 70], [], 0], 'conversion prouvée par la règle : mêmes montants, aucune alerte');
   });
-  test('T1.2 le texte à l\'écran : « montants de lignes lus en TTC, convertis en HT : à vérifier »', async () => {
+  test('T1.2 le texte à l\'écran (chemin du moteur, sans la rangée du taux) : somme juste = vert avec « lignes imprimées en TTC sur le document, converties en HT » (22/12/2026) ; somme en écart = « montants de lignes lus en TTC, convertis en HT : à vérifier »', async () => {
     const lu = await lire(FACTURE_TTC().map((p) => p.filter((r) => r !== '100,00 | 20,00 | 20,00')));
     const k = controleLignes({ extraction: lu.scan.extraction, lignes_etat: 'lues', montant_ht: 100, lignes_somme_ht: 100 }, lu.lignes);
-    assert.equal(k.etat, 'alerte');
-    assert.match(k.phrase, /montants de lignes lus en TTC, convertis en HT : à vérifier/);
-    assert.doesNotMatch(k.phrase, /règle/i);
+    assert.equal(k.etat, 'ok');
+    assert.equal(k.phrase, '2 lignes = total HT (règle propre au fournisseur ; lignes imprimées en TTC sur le document, converties en HT)');
+    const e = controleLignes({ extraction: lu.scan.extraction, lignes_etat: 'somme_ecart', montant_ht: 100, lignes_somme_ht: 98 }, lu.lignes);
+    assert.equal(e.etat, 'alerte');
+    assert.match(e.phrase, /montants de lignes lus en TTC, convertis en HT : à vérifier/);
+    assert.doesNotMatch(e.phrase, /règle/i);
   });
   test('T1.3 le prix imprimé (prix catalogue) est ramené en HT comme le net : jamais un brut TTC à côté d\'un net HT ; références et désignations gardées', async () => {
     const lu = await lire(FACTURE_TTC());
