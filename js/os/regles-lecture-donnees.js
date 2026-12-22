@@ -796,6 +796,135 @@ export default {
       "depuis": "2026-12-22"
     },
     {
+      "id": "mycoop",
+      "nom": "MYCOOP",
+      "reconnu_par": [
+        "son IBAN, égal à celui de ses factures déjà vérifiées, ET une phrase imprimée sur ses factures (les deux ensemble), jamais son SIREN seul"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Le numéro de la facture est la cellule sous « Numéro » ; le code du client est la cellule voisine : il n'en fait jamais partie. Un document titré « AVOIR » est un avoir.",
+        "Chaque rangée « LIVRAISON N° … DU … -REF. <texte> » ouvre un bon ; « COMMANDE N° … » dessous est sa commande.",
+        "La référence d'une ligne est imprimée seule sur la rangée du dessus ; la quantité est celle de la colonne « Quantité (Uv) » ; « QUANTITE : <n> » sous une ligne n'est jamais sa quantité.",
+        "« TRANSPORT (FRANCO) » sans montant n'est pas une ligne ; « FONDS DE GARANTIE » est une ligne, hors TVA ; chaque rangée « Eco-contribution … » du tableau est une ligne à part."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu par deux preuves ensemble : son IBAN imprimé, égal à celui de ses factures déjà vérifiées, et une phrase de son pied. Sinon : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Lues par le code, sans IA, une fois reconnu ; une rangée non comprise ou un total qui ne tombe pas juste : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "nom_fixe",
+          "nom": "Nom du fournisseur",
+          "quoi": "Le fournisseur est toujours écrit de la même façon, avec son SIREN ; le numéro de la facture ne prend jamais le code du client, imprimé à côté.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "colonnes",
+          "nom": "Colonnes d'une ligne",
+          "quoi": "Référence (seule au-dessus), désignation, quantité « Uv », unité, prix, montant, code TVA ; la quantité est celle qui, multipliée par le prix, donne le montant.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "designation_suite",
+          "nom": "Désignation sur plusieurs rangées",
+          "quoi": "Une ou deux rangées de texte sous une ligne sont la suite de sa désignation, même après un saut de page ; une troisième : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "achat_groupe",
+          "nom": "Achat groupé",
+          "quoi": "Sous une rangée « LOT N° … », la référence est le premier mot de la ligne ; « QUANTITE : … » dessous est gardée mot pour mot, jamais comme quantité.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "eco_contribution",
+          "nom": "Éco-contribution",
+          "quoi": "Chaque rangée « Eco-contribution … » est une ligne à part, pas un article ; à 0 € ce n'est pas une ligne ; le récapitulatif du pied sert de preuve.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "pas_un_article",
+          "nom": "Transport, fonds de garantie, cadeaux",
+          "quoi": "Transport, port, fonds de garantie et cadeaux (prix 0,0001, sans montant) ne sont pas des articles ; leur quantité et leur prix imprimés restent visibles.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "franco",
+          "nom": "Transport franco",
+          "quoi": "« TRANSPORT (FRANCO) », sans aucun montant, n'est pas une ligne.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "tva",
+          "nom": "TVA",
+          "quoi": "Le fonds de garantie est hors TVA (taux 0) : la base de TVA imprimée doit être le total des autres lignes, au centime.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "bons",
+          "nom": "Bons de livraison",
+          "quoi": "Chaque rangée « LIVRAISON N° … DU … -REF. … » ouvre un bon ; le texte après « -REF. » est gardé tel quel (« Réf »), jamais une affectation ; commande dessous.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "cadres_lignes",
+          "nom": "Cadres jaunes des lignes",
+          "quoi": "Ce fichier repère lui-même les rangées de chaque ligne ; un cadre prend la référence, le montant et la suite de la désignation ; sans preuve, la règle commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon et son texte sont surlignés sur la rangée « LIVRAISON N° … » ; « COMMANDE … » n'est jamais un bon.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "avoir",
+          "nom": "Avoir",
+          "quoi": "Un document titré « AVOIR » est un avoir, ses montants imprimés en négatif ; un titre et des montants de signes contraires : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "echeance",
+          "nom": "Échéance",
+          "quoi": "L'échéance est la date entre parenthèses à la fin des conditions de règlement (« … (le jj/mm/aaaa) ») ; absente ou écrite deux fois : rien.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "Quand l'IA lit ses factures (mise en page inconnue), elle reçoit une consigne propre : numéro, bons, référence, quantité, franco, fonds de garantie.",
+          "depuis": "2026-12-22",
+          "ref": "PR MyCoop"
+        }
+      ],
+      "depuis": "2026-12-22"
+    },
+    {
       "id": "simc",
       "nom": "SIMC",
       "reconnu_par": [

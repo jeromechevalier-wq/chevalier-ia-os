@@ -538,7 +538,8 @@ function sansCommandesDeSesBons(rs, numero, bons, regle) {
  * Pris seulement si le SIREN de la facture est celui de la règle (ou son numéro de TVA d'un autre pays de l'Union européenne, pour une règle qui déclare `tvasUe`), et si la règle rend un cadre valable pour des positions lues, chacune une seule fois. Sinon null : la règle commune seule, comme avant.
  */
 function cadresFournisParLaRegle(rs, aLire, extraction, regles) {
-  const r = regles.find((x) => typeof x.cadresDeLignes === 'function' && reconnaitFournisseur(x, extraction?.fournisseur));
+  // Une règle reconnue seulement par « IBAN et phrase » (fournisseurs/index.js) : ses cadres seulement si la LECTURE de cette facture l'a reconnue (les deux preuves y ont été faites) ; le SIREN seul ne suffit pas.
+  const r = regles.find((x) => typeof x.cadresDeLignes === 'function' && reconnaitFournisseur(x, extraction?.fournisseur) && (!x.reconnuParIbanEtPhrase || extraction?.regle_fournisseur === x.id));
   if (!r) return null;
   const sortie = r.cadresDeLignes({ rangees: rs, lignes: aLire, cadreDeRangee });
   if (!(sortie instanceof Map) || !sortie.size) return null;
