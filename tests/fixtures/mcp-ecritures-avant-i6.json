@@ -161,7 +161,7 @@
    ]
   },
   "corriger_facture_achat": {
-   "longueurAvant": 1446,
+   "longueurAvant": 1476,
    "cles": [
     "factureId",
     "champ",

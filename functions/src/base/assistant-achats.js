@@ -576,7 +576,8 @@ export function creerAssistantAchats({
   const ajoutDirect = creerServiceAjout({ lireConfiguration, ouvrirConnexion, stockage, lireSecret, maintenant, lireLimiteJour, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   /** Service des Achats (PR A6) : mêmes injections que l'assistant ; il revérifie le compte autorisé (fermé par défaut) avant d'ouvrir la base. */
-  const achatsBase = creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
+  const achatsBase = creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }),
+    controlesFacture: { contexte: (...a) => contexteComptage(...a), lireIdentite } }); // 145 : le recalcul des contrôles avant de compter (même lecture que la fiche)
 
   /** Le réglage de l'IA (moteur de règles, migration 088) : la LECTURE seulement (aucun outil d'écriture en R0). Même porte que l'écran (base/regles-ia.js), appelée dans ce processus. */
   const regles = creerServiceRegles({ lireConfiguration, ouvrirConnexion, maintenant, journal: (e) => journal({ action: e.action, statut: e.statut, code: e.code }) });
@@ -700,6 +701,29 @@ export function creerAssistantAchats({
     const ibansReconnus = await lireIbansReconnus(lire, f);
     // L'acceptation n'utilise que les alertes à motif : « même contenu » n'en est pas une, ses lectures sont inutiles ici.
     return { meme, ...(memesDoublon !== undefined ? { memesDoublon } : {}), lignes, ibansReconnus, contenu: avecContenu ? await lireContenuVoisines(lire, f, siren || ue, meme, lignes) : undefined };
+  }
+
+  /**
+   * 145 (« Plus de validation ») : ce que le comptage relit d'une facture, DANS la transaction de l'appelant (`cx`, `cat` : la porte des Achats, compter-facture.js) : la facture,
+   * le contexte de ses contrôles et sa case « test », lus EXACTEMENT comme la fiche (lireFacture), l'agence demandée (pour l'alerte « nom différent ») et l'identité de l'espace.
+   * Facture introuvable : { facture: null }. Toute autre erreur remonte (l'appelant ne compte alors jamais la facture).
+   */
+  async function contexteComptage(cx, cat, factureId, agenceId) {
+    const lire = lecteurAssistant(cx, cat);
+    let facture;
+    try { facture = await lireUneFacture(lire, factureId); } catch (e) {
+      if (e instanceof ErreurAchats && e.code === 'introuvable') return { facture: null };
+      throw e;
+    }
+    if (facture.statut !== 'a_valider') return { facture };
+    return {
+      facture,
+      ctx: await lireContexteControles(lire, facture, { avecContenu: true }),
+      agence: agenceId ? await lireUneAgence(lire, agenceId) : null,
+      // Lu en DERNIER (une vue absente est vue dans le catalogue, avant toute requête), comme la fiche.
+      test: (await lireTests(lire, [facture.id])).has(facture.id),
+      identite: await identiteAttendue(),
+    };
   }
 
   /**
@@ -1304,6 +1328,30 @@ export function creerAssistantAchats({
     return {
       ok: true, factureId: f.id, statut: (await relireStatut(e, f.id)) ?? 'refusee', ancienStatut: r.ancien_statut ?? f.statut,
       ...(r.suivis_en_cours > 0 ? { suivisEnCours: r.suivis_en_cours, aDire: `${r.suivis_en_cours} suivi${r.suivis_en_cours > 1 ? 's' : ''} de prix en cours sur cette facture ou ses articles : ${r.suivis_en_cours > 1 ? 'ils restent' : 'il reste'} ouvert${r.suivis_en_cours > 1 ? 's' : ''}.` } : {}),
+    };
+  }
+  /**
+   * 143 (corriger sans rouvrir) : changer l'agence d'une facture dont l'agence est validée, SANS la rouvrir. L'agence lue ici est envoyée à la base, qui refuse si la facture a changé
+   * entre-temps (a_change). La décision, le chantier et les affectations ne bougent pas ; si le fournisseur change, les lignes sont rattachées aux articles du nouveau fournisseur.
+   */
+  async function changerAgence({ email, factureId, agenceId, voie = 'assistant', reserver = async () => {} }) {
+    const e = await controler(email, 'ecrire');
+    const f = await transaction(e, true, 'changer_agence', (lire) => lireUneFacture(lire, factureId, ['id', 'statut', 'etablissement_id']));
+    const r = await geste(e, voie, reserver, { action: 'changer_agence', facture_id: f.id, ancienne_agence_id: f.etablissement_id ?? null, agence_id: agenceId }, 'changer_agence');
+    const dire = [];
+    if (r.fournisseur_change) dire.push(`Agence changée : ${r.lignes_rattachees ?? 0} ligne${(r.lignes_rattachees ?? 0) > 1 ? 's sont' : ' est'} maintenant rattachée${(r.lignes_rattachees ?? 0) > 1 ? 's' : ''} aux articles du nouveau fournisseur. Les hausses et le suivi du chantier seront recalculés.`);
+    // Relecture Fable n° 12 : la phrase des suivis ne sort que si le fournisseur change (même fournisseur : les articles ne bougent pas) ; singulier et pluriel écrits.
+    if (r.fournisseur_change && r.suivis_en_cours > 0) dire.push(r.suivis_en_cours > 1
+      ? `${r.suivis_en_cours} contestations ou négociations en cours restent sur les articles de l'ancien fournisseur.`
+      : `1 contestation ou négociation en cours reste sur les articles de l'ancien fournisseur.`);
+    // Le nouveau fournisseur n'a pas de SIREN connu : la fiche n'en a plus (jamais celui de l'ancien fournisseur).
+    if ((r.avertissements ?? []).includes('siren_inconnu')) dire.push('Le SIREN de ce fournisseur n’est pas connu : la facture n’a plus de SIREN tant qu’il n’est pas renseigné sur la fiche du fournisseur.');
+    return {
+      ok: true, factureId: f.id, ancienneAgenceId: r.ancienne_agence_id ?? f.etablissement_id ?? null, agenceId: r.agence_id ?? null, fournisseurChange: r.fournisseur_change === true,
+      lignesRattachees: r.lignes_rattachees ?? 0, ...(r.suivis_en_cours > 0 ? { suivisEnCours: r.suivis_en_cours } : {}),
+      ...((r.avertissements ?? []).length ? { avertissements: r.avertissements } : {}),
+      aDire: dire.length ? dire.join(' ') : 'Agence changée.',
+      avertissement: AVERTISSEMENT,
     };
   }
   /**
@@ -2370,8 +2418,10 @@ export function creerAssistantAchats({
     const m = Object.entries(t.resultats ?? {}).filter(([, v]) => v > 0).map(([k, v]) => `${v} ${k}`).join(', ') || 'aucune';
     return `${r.essai ? `Essai sur ${r.a_relire ?? 0} facture(s)` : 'Fait'} : ${t.factures ?? 0} facture(s) relue(s) par le code (${m}).${r.essai ? ' Rien n\'a été écrit.' : ''}${r.suite ? ' Il en reste : rappelle avec suite.' : ''}`;
   };
-  async function essayerRelireParCode({ email, voie, profil, factureIds, fournisseurId, toutLEspace, suite }) {
-    const r = await appelerRelectureCode('lire', { email, voie, profil }, { action: ACTION_RELIRE_CODE_ESSAYER, ...porteeCode({ factureIds, fournisseurId, toutLEspace, suite }) });
+  async function essayerRelireParCode({ email, voie, profil, factureIds, fournisseurId, toutLEspace, suite, detail }) {
+    // B6c : `detail: true` avec UNE facture : la réponse porte en plus `fiche_prevue` (la fiche d'enquête que la relecture écrirait ; rien n'est écrit).
+    const r = await appelerRelectureCode('lire', { email, voie, profil }, { action: ACTION_RELIRE_CODE_ESSAYER, ...porteeCode({ factureIds, fournisseurId, toutLEspace, suite }),
+      ...(detail === undefined ? {} : { detail }) });
     return { ...r, phrase: phraseCode(r), consigne: 'Annonce ce résultat à la personne et demande-lui OUI avant lancer_relire_par_code_achat (mêmes factures, attendu = a_relire).', avertissement: AVERTISSEMENT };
   }
   async function lancerRelireParCode({ email, voie, profil, reserver, factureIds, fournisseurId, toutLEspace, suite, attendu, confirmation }) {
@@ -2400,8 +2450,9 @@ export function creerAssistantAchats({
 
   return { essayerOrdreTraitee, lancerOrdreTraitee, annulerOrdreTraitee, // 112 : l'ordre en bloc « Traitée » (Jérôme seul)
     essayerRefaireCadres, lancerRefaireCadres, // B6a : refaire les cadres de toute facture (administrateurs seuls)
+    contexteComptage, // 145 : le recalcul des contrôles d'une facture pour la porte des Achats (index.js le donne à serviceAchatsPorte)
     essayerRelireParCode, lancerRelireParCode, lireRelecturesParCode, // 140 : relire par le code toute facture (Jérôme seul)
-    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
+    choisirNatureArticle, suggestionsArticles, listerReglagesIa, lireEcartsLecture, changerCauseEcartLecture, lireErreursConnues, creerErreurConnue, rattacherEcartErreur, noterCorrectifErreur, classerErreurSansSuite, rouvrirErreur, acquitterEcartLecture, prendreEnCompteErreur, droitsDe, controler, listerFactures, lireFacture, listerChantiers, listerAgences, validerFacture, refuserFacture, rejeterFacture, changerAgence, annulerRejetFacture, saisirFactureMain, listerMemeFacturePossible, refuserMemeFacture, confirmerMemeFacture, trancherEcartSaisie, marquerTestFacture, demarquerTestFacture, relierChantier, lireAffectation, affecterLignes, creerAgence, verifierAjout, deposerFacture, listerHausses, deciderHausse, accepterHausses, listerSurcoutFournisseurs, listerNegociations, noterResultatNegociation,
     mettreANegocierFacture, noterContactNegociation, noterSuiviNegociation, accepterPrixFacture,
     corrigerFacture, corrigerLigne, ajouterLigneFacture, remettreValeurLue, lireCorrections,
     listerContactsFournisseur, ajouterContactFournisseur, modifierContactFournisseur, retirerContactFournisseur,

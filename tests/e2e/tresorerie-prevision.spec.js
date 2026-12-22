@@ -173,6 +173,21 @@ test('T-PR6.6 taper un nouveau solde : envoyé en centimes entiers avec sa date,
   await capturer(page, 'P6-solde-enregistre-clair');
 });
 
+// 22/12/2026 (relecture Fable de la PR 1311 : même ordre « réactiver puis relire » que la fiche facture) : pendant la relecture lente qui suit « Enregistrer »,
+// la case ne montre jamais l'ancien solde, ni pendant ni après.
+test('T-PR6.6 relecture lente après « Enregistrer » : la case garde le solde tapé pendant la relecture, puis montre le solde enregistré', async ({ page }) => {
+  const lignes = JEU_4();
+  await ouvrir(page, { lignes, saisie: SAISIE(10000), previsionApres: previsionDe(lignes, { saisie: { montant: 125000, date: '2026-12-15', saisi_jour: '2026-12-15' } }) });
+  await page.evaluate(() => { window.__lenteurPrevision = 2500; });
+  const champ = zone(page).locator('[data-role="saisie-solde"]');
+  await champ.fill('1 250,00');
+  await zone(page).locator('[data-role="enregistrer-solde"]').click();
+  await expect.poll(() => ecrits(page)).toEqual([{ montant: 125000, date: '2026-12-15' }]);
+  expect(n(await champ.inputValue())).toBe('1 250,00');
+  await expect(zone(page).locator('[data-role="derniere-saisie"]')).toContainText('Dernière saisie : le 15/12/26', { timeout: 15000 });
+  expect(n(await champ.inputValue())).toBe('1 250,00');
+});
+
 test('T-PR6.6 un solde négatif (compte à découvert) est accepté ; le montant « -300,50 » part en -30050 centimes', async ({ page }) => {
   await ouvrir(page, { lignes: JEU_4(), saisie: SAISIE(10000) });
   await zone(page).locator('[data-role="saisie-solde"]').fill('-300,50');

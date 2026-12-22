@@ -16,6 +16,7 @@ set statement_timeout = '300s';
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/137_carnets_hausses.sql
+\ir ../migrations/146_carnets_reprise_par_espace.sql
 \ir aides.inc
 
 select set_config('app.par_ou', 'ecran', false);
@@ -1070,6 +1071,7 @@ select pg_temp.entrer('espace-a', 'migration');
 create temp table c22 as select e as espace, (select pg_temp.compter() from pg_temp.entrer(e, 'migration')) as avant from unnest(array['espace-a', 'espace-b', 'espace-gros']) e;
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/137_carnets_hausses.sql
+\ir ../migrations/146_carnets_reprise_par_espace.sql
 \ir aides.inc
 \ir ../scripts/137-reprise.sql
 do $$
@@ -1082,7 +1084,8 @@ begin
   end loop;
   -- CH-21 : au-delà de 2 000 articles, tout refaire d'un coup est refusé (la reprise par lots vient de le faire, par lots de 200).
   perform pg_temp.entrer('espace-gros', 'migration');
-  perform pg_temp.egal((select count(*)::int from public.carnets_hausses), 4002, 'CH-21 : la reprise par lots a fait les carnets des 2 001 articles');
+  -- 146 : l'espace est écrit dans la condition (le compte de la séance peut passer outre la sécurité par ligne : mode normal du testeur).
+  perform pg_temp.egal((select count(*)::int from public.carnets_hausses c where c.espace_id = 'espace-gros'), 4002, 'CH-21 : la reprise par lots a fait les carnets des 2 001 articles');
   perform pg_temp.egal(pg_temp.detail_de('select public.carnets_refaire_tout()'), 'trop_d_articles', 'CH-21 : carnets_refaire_tout() refuse au-delà de 2 000 articles');
   perform pg_temp.entrer('espace-a', 'migration');
 end $$;
@@ -1125,6 +1128,7 @@ call public.carnets_reprendre(5);
 call public.carnets_reprendre(5);
 select pg_temp.entrer('espace-a', 'migration');
 \ir ../migrations/137_carnets_hausses.sql
+\ir ../migrations/146_carnets_reprise_par_espace.sql
 \ir aides.inc
 do $$
 declare r record;
@@ -1208,10 +1212,12 @@ begin
     create temp table repli137 on commit drop as
       select a.id as article_fournisseur_id, (x ->> 'ligne_id')::uuid as ligne_id, (x ->> 'facture_id')::uuid as facture_id, (x ->> 'date_achat')::date as date_achat,
              (x ->> 'quantite')::numeric as quantite, (x ->> 'montant_ht')::numeric as montant_ht, x ->> 'unite' as unite_normalisee
-        from public.articles_fournisseur a cross join lateral jsonb_array_elements(public.carnets_achats_article(a.id)) x;
+        from public.articles_fournisseur a cross join lateral jsonb_array_elements(public.carnets_achats_article(a.id)) x
+       where a.espace_id = v_e;   -- 146 : l'espace écrit dans la condition (mode normal du testeur : le compte passe outre la sécurité par ligne)
     create temp table vue137 on commit drop as
       select v.article_fournisseur_id, v.ligne_id, v.facture_id, v.date_prix as date_achat, v.quantite, v.montant_ht, v.unite_normalisee
-        from public.v_td_prix_lignes v where v.article_fournisseur_id is not null;
+        from public.v_td_prix_lignes v where v.article_fournisseur_id is not null
+         and exists (select 1 from public.articles_fournisseur a where a.id = v.article_fournisseur_id and a.espace_id = v_e);   -- 146 : idem
     select count(*) into v_lus from vue137;
     select count(*) into v_n from ((select * from repli137 except all select * from vue137) union all (select * from vue137 except all select * from repli137)) d;
     perform pg_temp.egal(v_lus > 0, true, 'CH-23 bis : ' || v_e || ' : la vue rend des achats (le test ne passe pas à vide)');

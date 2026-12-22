@@ -171,6 +171,20 @@ export const annuler_rejet_facture_achat = {
     phrase: contexte.args.phrase, reserver: reserver(contexte) }),
 };
 
+// 143 (corriger sans rouvrir) : changer l'agence d'une facture dont l'agence est validée, par la même porte que l'écran (action changer_agence). Jamais n8n.
+export const changer_agence_facture_achat = {
+  nom: 'changer_agence_facture_achat',
+  profils: [...PROFILS_ECRITURE_ACHATS],
+  stricte: true,
+  description: `Change l'agence d'une facture dont l'agence est déjà validée, sans la rouvrir : le chantier et les affectations ne bougent pas. Si la nouvelle agence est celle d'un autre fournisseur, les lignes sont rattachées aux articles de ce fournisseur et les hausses sont recalculées. AVANT d'appeler : lis la facture, montre à la personne l'agence actuelle et l'agence proposée (lister_agences_achat), et demande son accord. La réponse contient aDire : répète-le à la personne. ${NON_ANNULABLE}`,
+  schema: {
+    factureId: uuid.describe('Identifiant de la facture (agence déjà validée).'),
+    agenceId: uuid.describe('La nouvelle agence (voir lister_agences_achat).'),
+  },
+  executer: (contexte) => service(contexte).changerAgence({ email: contexte.email, voie: voieDeLAssistant(contexte.acteur), factureId: contexte.args.factureId,
+    agenceId: contexte.args.agenceId, reserver: reserver(contexte) }),
+};
+
 // 121 (A1a) : une facture reçue SANS PDF (saisie à la main) et le rapprochement avec la facture qui arrivera ou qui est arrivée. Écran et assistant seulement (jamais n8n).
 export const ajouter_facture_achat_a_la_main = {
   nom: 'ajouter_facture_achat_a_la_main',
@@ -539,7 +553,7 @@ export const corriger_facture_achat = {
   nom: 'corriger_facture_achat',
   profils: [...PROFILS_ECRITURE_ACHATS],
   stricte: true,
-  description: `Corrige UN champ d'en-tête ou un total d'une facture d'achat, quand l'IA a mal lu le PDF : fournisseur, date_facture (AAAA-MM-JJ), montant_ht, montant_tva, montant_ttc (jamais négatifs), type_document (facture ou avoir). Le numéro, le SIREN et le SIRET (numero, siren, siret) se corrigent à l'écran seulement : l'outil refuse et dit où cliquer, répète-le à la personne. valeur null : le champ est effacé. Une facture acceptée se corrige (sauf fournisseur et type de document : il faut la rouvrir à l'écran) ; les hausses et le suivi du chantier sont alors recalculés. Exemple : total HT lu 1 000 €, la facture dit 100 € → champ montant_ht, valeur 100. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${PHRASE_ETAT_FINAL} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
+  description: `Corrige UN champ d'en-tête ou un total d'une facture d'achat, quand l'IA a mal lu le PDF : fournisseur, date_facture (AAAA-MM-JJ), montant_ht, montant_tva, montant_ttc (jamais négatifs), type_document (facture ou avoir). Le numéro, le SIREN et le SIRET (numero, siren, siret) se corrigent à l'écran seulement : l'outil refuse et dit où cliquer, répète-le à la personne. valeur null : le champ est effacé. Une facture dont l'agence est validée se corrige aussi : les hausses et le suivi du chantier sont alors recalculés. Une facture rejetée : annule d'abord le rejet (annuler_rejet_facture_achat). Exemple : total HT lu 1 000 €, la facture dit 100 € → champ montant_ht, valeur 100. ${AVANT_DE_CORRIGER} ${REPONSE_CORRECTION} ${PHRASE_ETAT_FINAL} ${NON_ANNULABLE_CORRECTION} ${CONSIGNE}`,
   schema: {
     factureId: uuid.describe('Identifiant de la facture (voir lister_factures_achat).'),
     champ: z.enum(CHAMPS_ENTETE_OUTIL).describe('Le champ à corriger. numero, siren et siret : à l\'écran seulement.'),
@@ -921,13 +935,13 @@ const RELIRE_CODE_PORTEE = {
   toutLEspace: z.literal(true).optional().describe('Toutes les factures de l\'espace (25 par appel, puis suite).'),
   suite: uuid.optional().describe('Le curseur `suite` rendu par l\'appel précédent (avec fournisseurId ou toutLEspace).'),
 };
-const RELIRE_CODE_EXPLIQUE = 'Relit le PDF de factures déjà rangées avec les règles de lecture d\'AUJOURD\'HUI, sans IA (gratuit), quel que soit leur état (à traiter, agence choisie, rejetée, corrigée). Ne remplace jamais ce qu\'une personne a fait : une ligne corrigée, affectée, contestée ou saisie à la main garde ses lignes. Résultat par facture : identique, completee, lignes_remplacees, type_change (avec les deux précédents) ou gardee, avec ses raisons et ses signalements.';
+const RELIRE_CODE_EXPLIQUE = 'Relit le PDF de factures déjà rangées avec les règles de lecture d\'AUJOURD\'HUI, sans IA (gratuit), quel que soit leur état (à traiter, agence choisie, rejetée, corrigée). Ne remplace jamais ce qu\'une personne a fait : une ligne corrigée ou qui a son propre chantier (elle ou son bon) est GARDÉE telle quelle pendant que les autres lignes sont remplacées, seulement si elle se retrouve à coup sûr dans la nouvelle lecture (même position, même montant lu, même produit, aucune ligne jumelle) ; sinon aucune ligne n\'est remplacée (raison ligne_touchee_introuvable, avec precision et position). Une facture contestée, à négocier, avec une ligne ajoutée à la main ou saisie à la main garde toutes ses lignes. Résultat par facture : identique, completee, lignes_remplacees, type_change (avec les deux précédents) ou gardee, avec ses raisons, ses signalements et lignes_gardees (position et raison de chaque ligne gardée).';
 export const essayer_relire_par_code_achat = {
   nom: 'essayer_relire_par_code_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `L'ESSAI de la relecture par le code : ce que la relecture ferait, sans rien écrire. ${RELIRE_CODE_EXPLIQUE} ${RESERVE_JEROME} Réponse : a_relire (le nombre de factures de l'essai, à redonner à lancer dans attendu), factures (une par facture : factureId, resultat, raisons, signalements), totaux, suite (s'il en reste), phrase et consigne. Annonce le résultat à la personne et demande-lui OUI avant de lancer. Lecture seule. ${CONSIGNE}`,
-  schema: { ...RELIRE_CODE_PORTEE },
+  description: `L'ESSAI de la relecture par le code : ce que la relecture ferait, sans rien écrire. ${RELIRE_CODE_EXPLIQUE} ${RESERVE_JEROME} Réponse : a_relire (le nombre de factures de l'essai, à redonner à lancer dans attendu), factures (une par facture : factureId, resultat, raisons, signalements), totaux, suite (s'il en reste), phrase et consigne. Annonce le résultat à la personne et demande-lui OUI avant de lancer. Avec UNE seule facture et detail : la réponse porte en plus fiche_prevue, la fiche d'enquête que la relecture écrirait (avant, après, le sort de chaque ligne : gardee, remplacee ou inchangee, la lecture du jour, les lignes gardées et où la lecture du jour en diffère), sans rien écrire. Lecture seule. ${CONSIGNE}`,
+  schema: { ...RELIRE_CODE_PORTEE, detail: z.literal(true).optional().describe('Avec UNE seule facture dans factureIds : rend en plus la fiche d\'enquête prévue (fiche_prevue). Rien n\'est écrit.') },
   executer: (contexte) => service(contexte).essayerRelireParCode({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };
 export const lancer_relire_par_code_achat = {
@@ -1191,7 +1205,7 @@ export const choisir_nature_article_achat = {
 };
 
 export const OUTILS_ACHATS = [rechercher_achats, // H5 : la recherche commune à l'écran et à l'assistant
-  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
+  lister_factures_achat, lire_facture_achat, lister_chantiers_achat, lister_agences_achat, valider_facture_achat, refuser_facture_achat, rejeter_facture_achat, annuler_rejet_facture_achat, changer_agence_facture_achat, relier_facture_achat_chantier, creer_agence_achat, ajouter_facture_achat,
   ajouter_facture_achat_a_la_main, lister_meme_facture_possible_achat, refuser_meme_facture_achat, confirmer_meme_facture_achat, trancher_ecart_saisie_facture_achat, // 121 (A1a) + 128 (A1b) : une facture saisie à la main et le rapprochement avec le PDF reçu
   marquer_test_facture_achat, demarquer_test_facture_achat, // A64 (036) : les factures de test
   lister_hausses_achat, decider_hausse_achat, // 043 (idée 13) : les hausses de prix traitées

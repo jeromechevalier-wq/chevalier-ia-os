@@ -10,7 +10,7 @@
 // Les éco-contributions ne reçoivent jamais de cadre par ces nouveaux départages.
 // Mêmes règles de lecture que `bons-livraison.js` (référence = première cellule, ou deuxième après un numéro de ligne, montant HT sur la rangée, en-têtes de bons) : on en importe les briques, sans les modifier.
 import { norm, nombresDe, enteteDeBon, RE_FIN_DE_BLOC } from './bons-livraison.js';
-import { REGLES_FOURNISSEURS, reconnaitSiren } from './fournisseurs/index.js';
+import { REGLES_FOURNISSEURS, reconnaitFournisseur } from './fournisseurs/index.js';
 import { estEcoContribution } from './eco-contribution.js';
 
 const arrondi = (v) => Math.round(v * 10000) / 10000;
@@ -401,7 +401,38 @@ function occurrencesDuNumero(r, voulu) {
 function cadreDuNumero(rs, numero) {
   const voulu = compact(String(numero ?? ''));
   if (voulu.length < 3 || !/\d/.test(voulu)) return null;
-  return cadreDuNumeroDansSaZone(rs, voulu, numero) ?? enTeteRepete(rs, voulu);
+  return cadreDuNumeroDansSaZone(rs, voulu, numero) ?? enTeteRepete(rs, voulu) ?? titreSurTroisRangees(rs, voulu);
+}
+/**
+ * TROISIÈME voie (22/12/2026), essayée seulement quand les deux autres ne rendent rien ; elle ne peut donc ni retirer ni déplacer un cadre : le titre imprimé sur TROIS rangées en tête de chaque page.
+ * Une rangée faite d'UNE seule cellule « FACTURE » ou « AVOIR » ; juste dessous, une rangée d'intitulés dont une cellule est exactement « Numéro » ; juste dessous, une rangée de valeurs dont la cellule
+ * de même rang est le numéro de la facture, en entier. Elle fait sa propre preuve, sans lire le garde-fou des numéros étrangers : CHAQUE page du PDF porte ce titre, une seule fois, avec CE numéro,
+ * à la même hauteur (à 1 % de la page près). Une page sans ce titre, avec deux titres, ou avec un autre numéro sous « Numéro » : aucun cadre. Le cadre rendu : celui de la première page.
+ */
+function titreSurTroisRangees(rs, voulu) {
+  const parPage = new Map();
+  for (let i = 0; i < rs.length; i += 1) {
+    if (!parPage.has(rs[i].page)) parPage.set(rs[i].page, []);
+    if (rs[i].texte.includes(' | ') || !/^(?:facture|avoir)$/.test(rs[i].n)) continue;
+    const intitules = rs[i + 1], valeurs = rs[i + 2];
+    if (!intitules || !valeurs || intitules.page !== rs[i].page || valeurs.page !== rs[i].page) continue;
+    const rang = intitules.texte.split(' | ').map((c) => norm(c)).indexOf('numero');
+    if (rang < 0 || intitules.texte.split(' | ').filter((c) => norm(c) === 'numero').length !== 1) continue;
+    // Ce titre est celui d'un document : son numéro (la cellule sous « Numéro ») est gardé même s'il n'est pas celui de la facture, pour que la page compte comme « un autre numéro ».
+    const cellule = valeurs.texte.split(' | ')[rang] ?? '';
+    const occurrences = compact(cellule) === voulu ? occurrencesDuNumero(valeurs, voulu) : [];
+    parPage.get(rs[i].page).push(occurrences.length === 1 ? occurrences[0] : null);
+  }
+  const pages = [...parPage.keys()];
+  // Toutes les pages, de la première à la dernière sans trou, chacune avec UN titre qui porte CE numéro.
+  if (!pages.length || pages.some((p, k) => p !== k + 1)) return null;
+  const cadres = [];
+  for (const titres of parPage.values()) {
+    if (titres.length !== 1 || !titres[0]) return null;
+    cadres.push(titres[0]);
+  }
+  if (cadres.some((c) => Math.abs(c.y - cadres[0].y) > 0.01)) return null;
+  return cadres[0];
 }
 /**
  * Numéro écrit dans l'en-tête de CHAQUE page (21/12/2026) : « Date | N° client | FACTURE » puis, dessous, la valeur. Sans mot « facture » devant le numéro, rien ne prouve le segment, et le numéro est sur
@@ -477,21 +508,37 @@ function appariementParOrdre(choix) {
 
 /**
  * Règle PROPRE À UN FOURNISSEUR (visible dans Réglages › Lecture IA › « Règles de lecture ») : point d'entrée `rangeeDeBon` de son fichier de fournisseurs/. Un fournisseur sans cette règle : rien ne change.
- * Utilisée seulement si la lecture de la facture a reconnu ce fournisseur (`regle_fournisseur`) ET que son SIREN est celui de la règle.
+ * Utilisée seulement si la lecture de la facture a reconnu ce fournisseur (`regle_fournisseur`) ET que son SIREN est celui de la règle (ou, pour une règle qui déclare `tvasUe`, son numéro de TVA
+ * d'un autre pays de l'Union européenne : `reconnaitFournisseur`, fournisseurs/index.js).
  */
 const regleDeBons = (extraction, regles = REGLES_FOURNISSEURS) => {
   const r = regles.find((x) => typeof x.rangeeDeBon === 'function' && x.id === extraction?.regle_fournisseur);
   // Les bons doivent avoir été lus PAR LE CODE (même format que la règle), jamais par l'IA : lecture par code du texte, ou lecture du fichier électronique (XML) par la règle d'un fournisseur de factures électroniques.
   const parCode = extraction?.lecture === 'code' || (extraction?.lecture === 'xml' && typeof r?.lireBonsFacturX === 'function');
-  return r && parCode && reconnaitSiren(r, extraction?.fournisseur?.siren) ? r : null;
+  return r && parCode && reconnaitFournisseur(r, extraction?.fournisseur) ? r : null;
 };
 
 /**
+ * Pour le cadre du NUMÉRO seulement (22/12/2026) : une rangée faite SEULEMENT du numéro de commande d'un bon de CETTE facture n'est pas un « numéro étranger », même si elle a la forme du numéro de la
+ * facture. Seulement si les bons ont été lus PAR LE CODE d'une règle reconnue (`regle` : le résultat de `regleDeBons`, la même condition que pour les cadres des bons) : jamais des bons lus par l'IA
+ * (une IA qui lirait le numéro d'une AUTRE facture comme « commande » ferait taire le garde-fou). La rangée est rendue vide, à sa place (les rangées voisines ne bougent pas) ; tout autre numéro seul
+ * de même forme reste un numéro étranger. La zone des cadres de LIGNES ne passe jamais par ici. Rien à retirer : les rangées telles quelles (le même tableau).
+ */
+function sansCommandesDeSesBons(rs, numero, bons, regle) {
+  if (!regle || !Array.isArray(bons)) return rs;
+  const voulu = compact(String(numero ?? ''));
+  const forme = (t) => t.replace(/\d/g, '9').replace(/[a-z]/g, 'a');
+  const commandes = new Set(bons.map((b) => compact(String(b?.commande ?? ''))).filter((c) => c.length >= 6 && c !== voulu && forme(c) === forme(voulu)));
+  if (!voulu || !commandes.size || !rs.some((r) => !r.texte.includes(' | ') && commandes.has(compact(r.texte)))) return rs;
+  return rs.map((r) => (!r.texte.includes(' | ') && commandes.has(compact(r.texte)) ? { ...r, morceaux: [], texte: '', n: '', premiere: '', deuxieme: '', premiereBrute: '', suite: '' } : r));
+}
+
+/**
  * Règle PROPRE À UN FOURNISSEUR (22/12/2026) : point d'entrée `cadresDeLignes` de son fichier de fournisseurs/, qui repère LUI-MÊME les rangées de ses lignes et fait sa propre preuve.
- * Pris seulement si le SIREN de la facture est celui de la règle, et si la règle rend un cadre valable pour des positions lues, chacune une seule fois. Sinon null : la règle commune seule, comme avant.
+ * Pris seulement si le SIREN de la facture est celui de la règle (ou son numéro de TVA d'un autre pays de l'Union européenne, pour une règle qui déclare `tvasUe`), et si la règle rend un cadre valable pour des positions lues, chacune une seule fois. Sinon null : la règle commune seule, comme avant.
  */
 function cadresFournisParLaRegle(rs, aLire, extraction, regles) {
-  const r = regles.find((x) => typeof x.cadresDeLignes === 'function' && reconnaitSiren(x, extraction?.fournisseur?.siren));
+  const r = regles.find((x) => typeof x.cadresDeLignes === 'function' && reconnaitFournisseur(x, extraction?.fournisseur));
   if (!r) return null;
   const sortie = r.cadresDeLignes({ rangees: rs, lignes: aLire, cadreDeRangee });
   if (!(sortie instanceof Map) || !sortie.size) return null;
@@ -527,7 +574,10 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
     const verifie = tous.every((b, k) => {
       const x = lues[rangees[k]];
       const date = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(b.date ?? ''));
-      return Boolean(b.type) && x.type === b.type && Boolean(date) && date[2] === x.jour && date[1] === x.mois && meme(b.commande, x.commande) && (x.chantierSurRangeeSuivante || meme(b.chantier, x.chantier));   // chantier écrit sur la rangée d'après : il ne sert qu'au cadre du chantier, pas à prouver la rangée du bon
+      // `commandeEtChantierAilleurs` (22/12/2026, dit par la règle du fournisseur) : la commande et le chantier de ce bon ne sont PAS imprimés sur sa rangée (ils le sont dans les lignes) : ils ne servent pas
+      // à prouver la rangée du bon (numéro, type, jour et mois restent exigés), et aucun cadre de chantier n'est posé sur elle. Une règle qui ne le dit pas : rien ne change.
+      return Boolean(b.type) && x.type === b.type && Boolean(date) && date[2] === x.jour && date[1] === x.mois
+        && (x.commandeEtChantierAilleurs === true || (meme(b.commande, x.commande) && (x.chantierSurRangeeSuivante || meme(b.chantier, x.chantier))));   // chantier écrit sur la rangée d'après : il ne sert qu'au cadre du chantier, pas à prouver la rangée du bon
     });
     if (!verifie) continue;
     // Un bon vide (aucune ligne : derniere_ligne < premiere_ligne) reste dans le compte mais ne reçoit pas de cadre ; une position n'est jamais donnée deux fois.
@@ -540,7 +590,7 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
         // -1 : le chantier de cette règle n'est jamais sur la rangée du bon ; pas de cadre de chantier sans preuve.
         const preuve = norm(b.chantier) && meme(b.chantier, lues[rangees[k]].chantier) && rs[rangees[k] + 1] && !lues[rangees[k] + 1] && !entetes[rangees[k] + 1];
         chantiers.set(b, preuve ? rangees[k] + 1 : -1);
-      }
+      } else if (lues[rangees[k]].commandeEtChantierAilleurs === true) chantiers.set(b, -1);   // le chantier est imprimé ailleurs : jamais de cadre de chantier sur la rangée du bon
     });
   }
   return sortie;
@@ -563,7 +613,13 @@ export function repererFacture({ pages, lignes, bons = [], extraction = null, nu
   const leNumero = () => {
     const positionsLues = aLire.map((l) => Number(l.position)).filter(Number.isInteger);
     if (!positionsLues.length) return [];
-    try { const cadre = cadreDuNumero(rs, numero ?? extraction?.numero); return cadre ? [{ nature: 'facture', position: Math.min(...positionsLues), ...cadre }] : []; } catch { return []; }
+    try {
+      // La commande d'un bon lu par le code n'est pas un numéro étranger (`sansCommandesDeSesBons`) ; si cette préparation plante, les rangées telles quelles, comme avant.
+      let rsNumero = rs;
+      try { rsNumero = sansCommandesDeSesBons(rs, numero ?? extraction?.numero, bons, colle && Array.isArray(bons) ? regleDeBons(extraction, regles) : null); } catch { rsNumero = rs; }
+      const cadre = cadreDuNumero(rsNumero, numero ?? extraction?.numero);
+      return cadre ? [{ nature: 'facture', position: Math.min(...positionsLues), ...cadre }] : [];
+    } catch { return []; }
   };
   const colle = lectureQuiColle(extraction, lignes);
   if (Array.isArray(extraction?.lignes_lues) && !colle) return leNumero();

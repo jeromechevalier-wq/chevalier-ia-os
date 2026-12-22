@@ -42,6 +42,8 @@ export async function poserFauxPrevisionnel(page, options = {}) {
       if (u.pathname.startsWith('/action/') && init.method === 'POST') {
         if (opts.refus) return rep({ code: opts.refus.code, message: opts.refus.message }, opts.refus.statut);
         if (opts.enAttente) await new Promise((suite) => { window.__liberer = suite; });
+        // Relecture lente (tests « relecture lente ») : la lecture de l'état attend `__lenteurLecture` ms.
+        if (window.__lenteurLecture && u.pathname.endsWith('/previsionnel_lire_etat')) await new Promise((suite) => setTimeout(suite, window.__lenteurLecture));
         const r = await window.__porte(u.pathname.slice('/action/'.length), corps);
         return rep(r.corps, r.statut);
       }

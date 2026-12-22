@@ -153,7 +153,8 @@ test('T2 lecture seule : que des lectures (GET) de vues v_td_* (et, A87, de la t
   // Le menu Achats rangé par métiers (30/11/2026) lit ses nombres une fois après son premier affichage : factures à examiner, suggestions d'articles
   // (tables des modules Factures et Articles) et hausses de prix (plan C8 : compte de v_hausses_a_traiter, lue aussi par l'écran). Elles restent des lectures nommées.
   // `rapprochements_articles` est lu aussi par l'écran (A87) : il reste dans la liste attendue.
-  const TABLES_MENU = ['factures', 'articles_fournisseur'];
+  // `v_factures_avancement` (vue 135, PR 1286) : le chiffre « Factures en cours » du menu lit l'avancement de chaque facture (compteur-menu.js, lireAvancement) : une lecture du menu, pas de l'écran.
+  const TABLES_MENU = ['factures', 'articles_fournisseur', 'v_factures_avancement'];
   const ecran = r.filter((x) => !TABLES_MENU.includes(x.chemin.replace('/rest/v1/', '')));
   const vues = new Set(ecran.map((x) => x.chemin.replace('/rest/v1/', '')));
   // Négociation (B7) : la case « Économies obtenues » du Dirigeant lit v_negociations et v_negociations_totaux (lectures seules).

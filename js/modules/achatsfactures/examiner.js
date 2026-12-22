@@ -5,6 +5,7 @@
 import { h, icone, iconeInfo, remplir, confirmer, toast, signalerBoutonOccupe, annoncerResultat, lirePreference, ecrirePreference, champIntelligent, valeurManquante } from '../../os/ui.js';
 import { lien, naviguer } from '../../os/router.js';
 import { clientBase, actionsBase, verifierAcces, obtenirBadge } from '../../os/acces-base.js';
+import { MODE_EMULATEURS } from '../../os/firebase.js';
 import { CODES_A_RECHARGER } from '../../os/actions-metier.js';
 import { annoncer } from '../../os/bonnes-nouvelles.js';
 import { annoncerCompteur } from '../../os/badges.js';
@@ -151,6 +152,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   let repereChoisi = null;
   let numeroOuvertPour = null;   // la facture dont la visionneuse a déjà été ouverte sur la page de son numéro
   let peutEtreAncienne = false;
+  let relectureLongue = false; // la relecture qui suit une correction a dépassé son plafond : phrase + « Réessayer » (corrections.js, relireOccupe)
   let occupe = false;
   let onglet = 'facture';
   let part = lirePartMemorisee(lirePreference(CLE_STOCKAGE, ''));
@@ -251,7 +253,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   // M16 : corriger à la main ce qui a été lu (crayons, saisie, avertissements, historique : corrections.js). Après chaque écriture la fiche est relue.
   const corrections = creerCorrections({
     // `rouvrir` : sur une facture REJETÉE, « Annuler le rejet » (la porte rouvrir_facture vide agence et chantier : jamais pour un rejet).
-    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => charger(true), rouvrir: () => { void (d?.f?.statut === 'refusee' ? annulerLeRejet() : rouvrir()); },
+    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => rendre(), relire: () => relireJusquauBout(),
+    relectureTropLongue: () => { relectureLongue = true; }, delaiRelectureMax: () => (MODE_EMULATEURS && Number(window.__delaiRelectureMaxMs)) || undefined, rouvrir: () => { void (d?.f?.statut === 'refusee' ? annulerLeRejet() : rouvrir()); },
     gestes: () => donnees().gestesDeCorrection(),
     // LF-a : la case « Article » du crayon (porte `suggestions_articles`, étape `choisir_nature`).
     choisirNature: (articleId, nature) => donnees().choisirNatureArticle(articleId, nature),
@@ -322,7 +325,18 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
    *  la page s'affiche sans l'attendre, le bandeau arrive ensuite (appliquerPrix).
    *  `attendrePrix` : seulement après un geste sur le prix (à négocier, accepter le nouveau prix, noter un résultat), où le bandeau à jour EST ce que la personne attend. */
   let messageErreur = MESSAGE_LECTURE; // gardé : un redessin ultérieur (le navigateur « N sur M ») montre le même message
-  async function charger(silencieux, ecrit = null, options = {}) {
+  let derniereLecture = null; // la promesse de la dernière lecture lancée (relireJusquauBout)
+  function charger(silencieux, ecrit = null, options = {}) {
+    const p = chargerUneFois(silencieux, ecrit, options);
+    derniereLecture = p;
+    return p;
+  }
+  /** Relecture après une correction : si une autre lecture démarre pendant celle-ci (elle arrête la première), on attend la DERNIÈRE (relecture Fable de la PR 1311). */
+  async function relireJusquauBout() {
+    let p = charger(true);
+    for (;;) { await p; if (!vivant || p === derniereLecture) return; p = derniereLecture; }
+  }
+  async function chargerUneFois(silencieux, ecrit = null, options = {}) {
     const lecturePage = lirePage(silencieux, ecrit, options);
     const n = numeroLecture; // pris par `lirePage` avant sa première attente
     try { await lecturePage; } catch (e) { if (vivant && n === numeroLecture) enPanne(e); }
@@ -418,7 +432,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     ibanErreur = ''; // la ligne a été relue : l'ancien message ne vaut plus
     // A2-3 : « par toi » (l'adresse de la personne connectée) ; une lecture qui échoue laisse `moi` vide (le texte dit alors « par <début de l'adresse> »).
     if (!moi && d.ibansReconnus.length) { try { moi = String((await obtenirBadge()).claims?.email ?? ''); } catch { moi = ''; } if (!vivant || n !== numeroLecture) return; }
-    lecture = 'ok'; peutEtreAncienne = false;
+    lecture = 'ok'; peutEtreAncienne = false; relectureLongue = false;
     // Suggestion d'agence : seulement si la personne n'a encore rien choisi (et que son choix existe encore sinon).
     if (choixAgence && d.agences && !d.agences.some((a) => a.id === choixAgence.id)) { choixAgence = null; agenceReprise = false; }
     if (choixChantier && d.chantiers && !d.chantiers.some((c) => c.id === choixChantier.id)) { choixChantier = null; chantierRepris = false; }
@@ -717,7 +731,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** A2-3 : le clic « Je reconnais ce nouvel IBAN » : la facture seule part à la porte ; puis relecture SILENCIEUSE (la ligne passe au vert, la page ne remonte pas). Un refus : sa phrase sous le bouton, l'avertissement reste orange. */
   const CODES_IBAN_A_RELIRE = new Set(['facture_introuvable', 'deja_retire', 'cle_fournisseur_differente']);
   async function geste(ecrire) {
-    if (ibanEnCours || !d || etatAcces !== 'connecte') return;
+    if (occupe || ibanEnCours || !d || etatAcces !== 'connecte') return; // `occupe` : une relecture tourne (une 2e lecture l'arrêterait)
     ibanEnCours = true; ibanErreur = ''; rendre();
     try { await ecrire(); } catch (e) {
       ibanEnCours = false; ibanErreur = messageRefusIban(e);
@@ -908,7 +922,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       h('h2', {}, titre, badge ? h('span', { class: 'badge-cadre', dataset: { role: 'badge-cadre' } }, badge) : null), ...enfants);
     remplir(zoneDecision,
       listesPretes ? null : h('p', { class: 'erreur', role: 'alert', dataset: { etat: 'listes-illisibles' } }, 'Les chantiers ou les agences n’ont pas pu être lus : tu peux rejeter la facture, mais pas l’accepter pour l’instant.',
-        h('button', { type: 'button', class: 'bouton bouton-secondaire', onclick: () => charger(true) }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
+        h('button', { type: 'button', class: 'bouton bouton-secondaire', disabled: occupe, dataset: { action: 'reessayer-listes' }, onclick: () => { if (!occupe) void charger(true); } }, icone('refresh-cw', { taille: 16 }), 'Réessayer')),
       // A : Ta décision, tout en haut (07/12/2026) : boutons sous le titre (avec ce qui explique leur état), puis points d'attention, puis motif
       cadre('decision', 'Ta décision',
         null,
@@ -1341,7 +1355,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     }, lib)));
     grille.append(h('div', { class: 'examiner-pdf', dataset: { role: 'colonne-pdf' } }, barrePdf(d.f)), dessinerPoignee(grille), panneau(d.f));
     if (focusAPoser) { focusAPoser = false; queueMicrotask(() => { if (vivant) tete.querySelector('h1')?.focus(); }); }
-    remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null, bandeauxPrix(), etape.ronds(d), onglets, grille);
+    remplir(racine, tete, peutEtreAncienne ? h('p', { class: 'aide', role: 'status' }, 'La page n’a pas pu être relue : elle n’est peut-être pas à jour. Recharge-la pour la rafraîchir.') : null,
+      relectureLongue && !peutEtreAncienne ? h('p', { class: 'aide', role: 'status', dataset: { etat: 'relecture-longue' } }, 'La page met trop de temps à se relire : ce qui vient d’être enregistré l’est bien, mais la page n’est peut-être pas à jour. ',
+        h('button', { type: 'button', class: 'bouton bouton-secondaire bouton-petit', disabled: occupe, dataset: { action: 'reessayer-relecture' }, onclick: () => { if (!occupe) void charger(true); } }, icone('refresh-cw', { taille: 14 }), 'Réessayer')) : null, bandeauxPrix(), etape.ronds(d), onglets, grille);
     corrections.apresDessin(racine);
   }
 

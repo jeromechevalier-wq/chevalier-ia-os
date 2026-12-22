@@ -39,6 +39,13 @@ export { MESSAGE_UNITE_INCONNUE };
 import { ErreurConnexionBase } from './cloudsql.js';
 import { preparerReconnaissance, lecteurPreparation } from './ibans-reconnus.js';
 import {
+  essayerDeCompter, compterEssai, reponseComptage, reponseEssaiComptage, nombresEssaiPourJournal, identiteAttendueEssai, sansValidationActif, comptageInstalle, RefusComptage,
+  MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_VALIDATION_RETIREE, MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_COMPTAGE_RESERVE, MESSAGE_ESSAI_LECTURE_PARTIELLE,
+} from './compter-facture.js';
+import { MESSAGES_CASES } from './regles-ia-cases.js';
+import { ErreurLecturePartielle } from '../../partage/modules/achatsfactures/statut-controles.js';
+import { CONTROLES_ACQUITTABLES, ETATS_CONSTATES, CONSTAT_MAX, RAISON_ACQUITTEMENT_MAX, normaliserConstat, normaliserRaison } from '../../partage/achats-controles.js';
+import {
   DEFINITIONS_CORRECTION, MESSAGES_CORRECTION, VOIES_CORRECTION, DETAILS_PAS_INSTALLE, phraseOuCliquer, phraseLigneSansDesignation, reponseCorrection,
 } from './achats-correction.js';
 import {
@@ -244,6 +251,24 @@ export const REFUS_REJET = Object.freeze({
   qui_obligatoire: [403, 'Ce geste demande une personne.'],
 });
 /**
+ * 143 (corriger sans rouvrir, PR 1) : changer l'agence d'une facture dont l'agence est validée. Les refus de la base, une phrase chacun (aucun code montré).
+ * ligne_sans_designation (phrase avec le numéro de la ligne) et rattachement_impossible : les phrases communes.
+ */
+export const MESSAGE_CHANGER_AGENCE_PAS_INSTALLE = 'Changer l’agence d’une facture validée n’est pas encore installé dans la base de cette maison.';
+export const REFUS_CHANGER_AGENCE = Object.freeze({
+  voie_refusee: [403, 'L’agence d’une facture se change à l’écran ou par l’assistant d’une personne.'],
+  qui_obligatoire: [403, 'Ce geste demande une personne.'],
+  agence_obligatoire: [400, 'Choisis la nouvelle agence.'],
+  agence_pas_encore_validee: [409, 'L’agence de cette facture n’est pas encore validée : choisis-la dans la fiche.'],
+  facture_rejetee: [409, 'Cette facture est rejetée : annule d’abord le rejet.'],
+  a_change: [409, 'Cette facture vient de changer : recharge la page.'],
+  meme_agence: [409, 'C’est déjà l’agence de cette facture.'],
+  agence_introuvable: [409, 'Cette agence n’existe pas : choisis-en une autre.'],
+  agence_inactive: [409, 'Cette agence n\'est plus active.'],
+  iban_faux_ailleurs_non_confirme: [409, 'Cet IBAN a été déclaré faux pour un autre fournisseur : l’agence n’a pas été changée.'],
+  doublon_meme_numero: [409, 'Une autre facture de ce fournisseur porte déjà ce numéro : l’agence n’a pas été changée.'],
+});
+/**
  * 121 (A1a) : saisir une facture fournisseur « à la main » (sans PDF d'abord) et refuser « c'est la même facture ». Refus de la base en français (aucun code montré).
  * AVERTISSEMENTS_SAISIE_MAIN : la liste fermée des avertissements rendus (jamais un texte inventé par la base).
  */
@@ -285,6 +310,26 @@ export const REFUS_MEME_OUI = Object.freeze({
   facture_archivee: [409, 'Cette facture est archivée : elle ne peut plus être modifiée.'],
 });
 export const RETOURS_ANNULATION_REJET = Object.freeze(['acceptee', 'a_traiter']);
+/**
+ * 142 (« Acquitter 1 ») : acquitter un point des contrôles d'une facture, et la fenêtre « Annuler ». Une phrase par code de la base (aucun code montré).
+ * La porte met le constat et la raison au propre avec LA fonction de l'écran (achats-controles.js) ; elle ne recalcule pas le contrôle.
+ */
+export const MESSAGE_POINTS_ACQUITTES_PAS_INSTALLE = 'Acquitter un point n’est pas encore installé dans la base de cette maison.';
+export const REFUS_POINTS_ACQUITTES = Object.freeze({
+  voie_refusee: [403, 'Un point s’acquitte à l’écran ou par l’assistant d’une personne.'],
+  personne_obligatoire: [403, 'Ce geste demande une personne connue de cet espace.'],
+  facture_introuvable: [404, 'Facture introuvable.'],
+  facture_rejetee: [409, 'Cette facture est rejetée : elle n’a plus de point à acquitter.'],
+  controle_invalide: [400, 'Ce contrôle n’existe pas.'],
+  etat_invalide: [400, 'Seul un point orange ou rouge s’acquitte.'],
+  constat_invalide: [400, 'Ce point ne peut pas être lu : recharge la page.'],
+  raison_trop_longue: [400, `La raison fait ${RAISON_ACQUITTEMENT_MAX} caractères au plus.`],
+  raison_invalide: [400, 'La raison contient un caractère non permis.'],
+  rien_a_annuler: [409, 'Ce point n’a pas d’acquittement en cours : recharge la page.'],
+  acquittement_hors_fonction: [403, 'Un point s’acquitte sur la fiche de la facture (ou par l’assistant).'],
+});
+// Le texte reçu, avant la mise au propre : une chaîne bornée (la porte refuse le reste en 400 avant la base ; la base refait les contrôles).
+const texteAcquittement = (v, max) => typeof v === 'string' && v.length <= max && !v.includes('\u0000');
 
 /** Voies acceptées (le rôle Postgres de chacune est dans ROLES de porte-base.js). */
 export const VOIES_ACHATSBASE = Object.freeze(['navigateur', 'n8n', 'assistant', 'assistant_claude', 'assistant_chatgpt']);
@@ -355,8 +400,10 @@ const DEFINITIONS = Object.freeze({
   // A1 (022) : accepter ou refuser une facture (une personne seulement ; la règle reste dans le déclencheur de la vue factures). Les alertes sont celles que
   // l'écran déclare (comme avec n8n) ou que l'assistant recalcule ; la base vérifie leur forme. A80 (041) : tant que 041-revenir.sql n'est pas passé, la base refuse aussi
   // (« iban_faux_ailleurs_non_confirme ») un IBAN déclaré faux avant le 12/12/2026 pour un autre fournisseur (blocage résiduel, voir MESSAGE_IBAN_FAUX_AILLEURS).
+  // 145 : interrupteur « plus de validation » allumé dans l'espace : accepter et rouvrir sont REFUSÉS par la porte (`retiree` : le code du refus), sans toucher aux fonctions
+  // de la base (écran périmé ou appel fabriqué). Éteint, ou base sans 145 : comme avant.
   accepter_facture: Object.freeze({
-    fonction: 'decider_facture', personne: true, doublon: 'doublon_deja_acceptee',
+    fonction: 'decider_facture', personne: true, doublon: 'doublon_deja_acceptee', retiree: 'validation_retiree',
     cles: Object.freeze({ facture_id: 'uuid', etablissement_id: 'uuid', chantier_id: 'uuid?', motif: 'texte?', alertes: 'alertes' }),
     args: (d) => ({ p_facture_id: d.facture_id, p_decision: 'accepter', p_etablissement_id: d.etablissement_id, p_chantier_id: d.chantier_id ?? null,
       p_motif: d.motif ?? null, p_alertes: d.alertes ?? null }),
@@ -368,8 +415,20 @@ const DEFINITIONS = Object.freeze({
   }),
   // A1 : les autres gestes qui passaient par n8n (fonctions de 005, inchangées).
   rouvrir_facture: Object.freeze({
-    fonction: 'rouvrir_facture', personne: true,
+    fonction: 'rouvrir_facture', personne: true, retiree: 'reouverture_retiree',
     cles: Object.freeze({ facture_id: 'uuid', motif: 'texte' }), args: (d) => ({ p_facture_id: d.facture_id, p_motif: d.motif }),
+  }),
+  // 145 (« Plus de validation », PR 1 ; ÉTEINT tant que l'interrupteur de la base n'est pas allumé) : choisir l'agence d'une facture « à traiter ». Le serveur RECALCULE ses
+  // contrôles (compter-facture.js, mêmes fichiers que l'écran) ; pastille verte : la facture compte avec cette agence (factures_compter) ; sinon rien n'est écrit et la réponse
+  // dit les points à vérifier. Une personne seulement (écran, assistants), jamais n8n ; qui vient du jeton. Réponse en LISTE BLANCHE (reponseComptage).
+  choisir_agence_facture: Object.freeze({
+    fonction: 'factures_compter', comptage: 'choisir', personne: true, sansQui: true, pasInstalle: MESSAGE_COMPTAGE_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', agence_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_etablissement_id: d.agence_id }),
+  }),
+  // 145 : l'essai chiffré (des nombres seulement). Écran ET compte du titulaire seul (contrôlé ICI avant la base) ; transaction en LECTURE SEULE.
+  compter_essai: Object.freeze({
+    comptage: 'essai', personne: true, ecranSeulement: true, lectureSeule: true, messageEcran: MESSAGE_ESSAI_COMPTAGE_RESERVE, pasInstalle: MESSAGE_COMPTAGE_PAS_INSTALLE,
+    cles: Object.freeze({}),
   }),
   // 113 (spec 10) : rejeter (facture à traiter ou dont l'agence est choisie) et annuler le rejet. Jamais n8n. La base contrôle tout (motif, phrase, statut vu, original).
   // Base sans 113 : la fonction est absente du catalogue : « pas encore installé ». Réponses en LISTE BLANCHE (reponseRejet, reponseAnnulationRejet).
@@ -404,9 +463,41 @@ const DEFINITIONS = Object.freeze({
     cles: Object.freeze({ facture_id: 'uuid', champ: 'champ_ecart_saisie', choix: 'choix_ecart_saisie' }),
     args: (d) => ({ p_facture_id: d.facture_id, p_champ: d.champ, p_choix: d.choix }),
   }),
+  // 142 (« Acquitter 1 ») : acquitter un point des contrôles d'une facture (son constat : état, phrase, autre facture d'un doublon ; raison facultative), et annuler juste après.
+  // Une personne seulement (écran, assistants), jamais n8n ; qui vient du jeton. Constat et raison mis au propre ICI (même fonction que l'écran), refus de forme avant la base.
+  acquitter_point_facture: Object.freeze({
+    fonction: 'factures_acquitter_point', personne: true, sansQui: true, rendPointAcquitte: true, pasInstalle: MESSAGE_POINTS_ACQUITTES_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', controle: 'controle_acquittable', etat_constate: 'etat_constate', constat: 'constat', autre_facture_id: 'uuid_ou_vide?', raison: 'raison_acquittement?' }),
+    controle: (d) => {
+      const constat = normaliserConstat(d.constat);
+      if (!constat) return { statut: 400, code: 'constat_invalide', message: REFUS_POINTS_ACQUITTES.constat_invalide[1] };
+      if (d.etat_constate === 'indisponible' && d.controle !== 'document') return { statut: 400, code: 'etat_invalide', message: REFUS_POINTS_ACQUITTES.etat_invalide[1] };
+      const raison = normaliserRaison(d.raison);
+      if (raison && Array.from(raison).length > RAISON_ACQUITTEMENT_MAX) return { statut: 400, code: 'raison_trop_longue', message: REFUS_POINTS_ACQUITTES.raison_trop_longue[1] };
+      if (d.autre_facture_id && d.autre_facture_id.toLowerCase() === d.facture_id.toLowerCase()) return { statut: 400, code: 'constat_invalide', message: REFUS_POINTS_ACQUITTES.constat_invalide[1] };
+      return null;
+    },
+    args: (d) => ({
+      p_facture_id: d.facture_id, p_controle: d.controle, p_etat_constate: d.etat_constate, p_constat: normaliserConstat(d.constat),
+      p_autre_facture_id: d.autre_facture_id ? d.autre_facture_id : null, p_raison: normaliserRaison(d.raison),
+    }),
+  }),
+  annuler_acquittement_point: Object.freeze({
+    fonction: 'factures_annuler_acquittement', personne: true, sansQui: true, rendAnnulationAcquittement: true, pasInstalle: MESSAGE_POINTS_ACQUITTES_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', controle: 'controle_acquittable' }), args: (d) => ({ p_facture_id: d.facture_id, p_controle: d.controle }),
+  }),
   relier_chantier: Object.freeze({
     fonction: 'relier_facture_chantier', personne: true,
     cles: Object.freeze({ facture_id: 'uuid', chantier_id: 'uuid' }), args: (d) => ({ p_facture_id: d.facture_id, p_chantier_id: d.chantier_id }),
+  }),
+  // 143 (corriger sans rouvrir) : changer l'agence d'une facture dont l'agence est validée, sans la rouvrir (la décision, le chantier et les affectations ne bougent pas).
+  // Une personne seulement (n8n refusé : personne). `ancienne_agence_id` = l'agence que l'appelant a lue juste avant ; absente : refusée ICI (a_change), avant la base.
+  // Base sans 143 : « pas encore installé ». Réponse en LISTE BLANCHE (reponseChangementAgence).
+  changer_agence: Object.freeze({
+    fonction: 'changer_agence_facture', personne: true, rendChangementAgence: true, pasInstalle: MESSAGE_CHANGER_AGENCE_PAS_INSTALLE,
+    cles: Object.freeze({ facture_id: 'uuid', ancienne_agence_id: 'uuid?', agence_id: 'uuid' }),
+    obligatoires: Object.freeze({ ancienne_agence_id: 'a_change' }),
+    args: (d) => ({ p_facture_id: d.facture_id, p_ancienne_agence_vue: d.ancienne_agence_id, p_agence_id: d.agence_id }),
   }),
   // A32 (026) : remplacer le chantier d'une facture acceptée déjà reliée, sans la rouvrir (la décision ne bouge pas). Une personne seulement.
   // A66 (034) : `ancien_chantier_id` = le chantier que l'appelant a lu juste avant ; absent ou null : refusé ICI (ancien_chantier_obligatoire), avant la base ;
@@ -727,6 +818,12 @@ const valeurPermise = (sorte, v) => {
   if (sorte === 'montant_main') return typeof v === 'number' && Number.isFinite(v) && v > 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6;
   if (sorte === 'montant_main_ht?') return v === undefined || v === null || (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v < 10_000_000_000 && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6);
   // 128 : les deux listes fermées du ⓘ d'écart (la base refait le contrôle).
+  // 142 : les listes fermées du point acquitté ; le constat (texte reçu de 1 à 4 fois CONSTAT_MAX : il est mis au propre puis coupé), la raison (absente, null, vide, ou un texte borné), l'autre facture (uuid, vide ou null).
+  if (sorte === 'controle_acquittable') return typeof v === 'string' && CONTROLES_ACQUITTABLES.includes(v);
+  if (sorte === 'etat_constate') return typeof v === 'string' && ETATS_CONSTATES.includes(v);
+  if (sorte === 'constat') return texteAcquittement(v, CONSTAT_MAX * 4) && v.trim().length >= 1;
+  if (sorte === 'raison_acquittement?') return v === undefined || v === null || texteAcquittement(v, RAISON_ACQUITTEMENT_MAX * 4);
+  if (sorte === 'uuid_ou_vide?') return v === undefined || v === null || v === '' || (typeof v === 'string' && UUID.test(v));
   if (sorte === 'champ_ecart_saisie') return typeof v === 'string' && CHAMPS_ECART_SAISIE.includes(v);
   if (sorte === 'choix_ecart_saisie') return typeof v === 'string' && CHOIX_ECART_SAISIE.includes(v);
   if (sorte === 'resultat_negociation') return typeof v === 'string' && RESULTATS_NEGOCIATION.includes(v);
@@ -797,8 +894,11 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'affecter_facture', // 100 (AF1)
   'retirer_nom_chantier_lu', // 136 (AF5a)
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
+  'changer_agence', // 143 (corriger sans rouvrir)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
+  'acquitter_point_facture', 'annuler_acquittement_point', // 142 (Acquitter 1)
+  'choisir_agence_facture', 'compter_essai', // 145 (une transaction ; l'essai chiffré est en lecture seule)
   'accepter_hausses', // 118 (NG1)
 ]);
 /** Refusées à blanc : l'annuaire officiel est un service EXTÉRIEUR, sans base (rien à annuler, et un essai ne doit rien envoyer dehors). */
@@ -886,6 +986,8 @@ export const REFUS_AFFECTATION = Object.freeze({
   affectation_hors_fonction: [403, MESSAGES_AFFECTATION.affectation_hors_fonction],
   // AF3b (16/12/2026) : la répartition rangée (108) est en panne : le geste est refusé avec sa phrase (jamais la phrase générale).
   repartition_non_rangee: [409, MESSAGES_AFFECTATION.repartition_non_rangee],
+  // 145 : la règle d'ordre de la base (« d'abord les contrôles, ensuite les assignations ») ; la même phrase que pour une case (regles-ia-cases.js).
+  controles_d_abord: [409, MESSAGES_CASES.controles_d_abord],
 });
 /** 136 (AF5a) : les refus de retirer_nom_chantier_lu. */
 export const REFUS_NOM_CHANTIER_LU = Object.freeze({
@@ -898,10 +1000,13 @@ const DETAILS_PAR_ACTION = Object.freeze({
   retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136
   rejeter_facture: REFUS_REJET, // 113
   annuler_rejet_facture: REFUS_REJET, // 113
+  changer_agence: REFUS_CHANGER_AGENCE, // 143
   saisir_facture_main: REFUS_SAISIE_MAIN, // 121
   refuser_meme_facture: REFUS_SAISIE_MAIN, // 121
   confirmer_meme_facture: REFUS_MEME_OUI, // 128
   trancher_ecart_saisie_facture: REFUS_MEME_OUI, // 128
+  acquitter_point_facture: REFUS_POINTS_ACQUITTES, // 142
+  annuler_acquittement_point: REFUS_POINTS_ACQUITTES, // 142
   reconnaitre_iban: MESSAGES_IBAN_RECONNU,
   retirer_iban_reconnu: MESSAGES_IBAN_RECONNU,
   ajouter_agence: Object.freeze({ fournisseur_sans_siren: [409, MESSAGE_SANS_SIREN_AGENCE] }),
@@ -1073,6 +1178,7 @@ const DETAILS_PAR_ACTION = Object.freeze({
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const objetSimple = (v) => v !== null && typeof v === 'object' && !Array.isArray(v) && Object.getPrototypeOf(v) === Object.prototype;
 const CHAMPS_JOURNAL = ['action', 'statut', 'code', 'dureeMs'];
+export const NOMBRES_JOURNAL = Object.freeze(['points', 'avertissements', 'a_traiter', 'passent', 'agence_regle_1', 'agence_regle_2', 'agence_regle_3', 'agence_regle_4', 'agence_aucune']);
 
 /** Une ligne du journal du serveur : liste blanche de champs (comme ligneDeJournalDevisBase), valeurs courtes. */
 export function ligneDeJournalAchatsBase(entree) {
@@ -1082,6 +1188,8 @@ export function ligneDeJournalAchatsBase(entree) {
     if (v === undefined || v === null) continue;
     ligne[c] = typeof v === 'string' ? v.slice(0, 40) : v;
   }
+  // 145 : les NOMBRES du comptage (liste fermée, entiers seulement) : jamais un nom, un montant ni un numéro.
+  for (const c of NOMBRES_JOURNAL) if (Number.isSafeInteger(entree?.[c]) && entree[c] >= 0) ligne[c] = entree[c];
   return JSON.stringify(ligne);
 }
 
@@ -1093,6 +1201,9 @@ export function ligneDeJournalAchatsBase(entree) {
 export const actionDuRefus = (action) => action;
 
 export function traduireErreurAchats(e, action = null, d = null) {
+  // 145 : un refus de la porte déjà écrit (statut, code, phrase) : rendu tel quel.
+  if (e instanceof RefusComptage) return e;
+  if (e instanceof ErreurLecturePartielle && action === 'compter_essai') return new ErreurPorte(503, 'lecture_partielle', MESSAGE_ESSAI_LECTURE_PARTIELLE);
   if (e instanceof ErreurPorte) {
     // fonction absente du catalogue (base pas à jour ou droits) ; les gestes de 052 ont leur phrase (« pas encore installé »).
     if (e.code === 'fonction_inconnue') return new ErreurPorte(503, 'pas_installe', (action && Object.hasOwn(DEFINITIONS, action) && DEFINITIONS[action].pasInstalle) || MESSAGE_REFUS_BASE);
@@ -1145,14 +1256,19 @@ export function traduireErreurAchats(e, action = null, d = null) {
  * Jamais une valeur inventée.
  */
 function reponseDe(def, rendu) {
+  if (def.comptage === 'choisir') return reponseComptage(rendu); // 145
+  if (def.comptage === 'essai') return reponseEssaiComptage(rendu); // 145
   if (def.rendCorrection) return reponseCorrection(rendu, def.rendCorrection); // M16 : la base rend un objet (jsonb)
   if (def.rendAppel) return reponseAppel(rendu); // 079 : la base rend un objet (jsonb)
   if (def.rendHausses) return reponseHausses(rendu); // 118
   if (def.rendAffectation) return reponseAffectation(rendu); // 100 : la base rend un objet (jsonb)
   if (def.rendRejet) return reponseRejet(rendu); // 113
+  if (def.rendChangementAgence) return reponseChangementAgence(rendu); // 143
   if (def.rendSaisieMain) return reponseSaisieMain(rendu); // 121
   if (def.rendMemeOui) return reponseMemeOui(rendu); // 128
   if (def.rendTrancherEcart) return reponseTrancherEcart(rendu); // 128
+  if (def.rendPointAcquitte) return reponsePointAcquitte(rendu); // 142
+  if (def.rendAnnulationAcquittement) return reponseAnnulationAcquittement(rendu); // 142
   if (def.rendAnnulationRejet) return reponseAnnulationRejet(rendu); // 113
   if (!def.rend) return { ok: true };
   if (typeof def.rend === 'string') return typeof rendu === 'string' && UUID.test(rendu) ? { ok: true, [def.rend]: rendu } : { ok: true };
@@ -1225,6 +1341,21 @@ export function reponseMemeOui(rendu) {
   r.autre_suivis_en_cours = Number.isSafeInteger(rendu.autre_suivis_en_cours) && rendu.autre_suivis_en_cours >= 0 ? rendu.autre_suivis_en_cours : 0;
   return r;
 }
+/** 142 : la réponse de factures_acquitter_point en LISTE BLANCHE : id (uuid) et deja_acquitte (booléen ; faux si absent). Jamais le constat ni la raison. */
+export function reponsePointAcquitte(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (typeof rendu.id === 'string' && UUID.test(rendu.id)) r.id = rendu.id.toLowerCase();
+  r.deja_acquitte = rendu.deja_acquitte === true;
+  return r;
+}
+/** 142 : la réponse de factures_annuler_acquittement en LISTE BLANCHE : id (uuid). */
+export function reponseAnnulationAcquittement(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  if (typeof rendu.id === 'string' && UUID.test(rendu.id)) r.id = rendu.id.toLowerCase();
+  return r;
+}
 /** 128 : la réponse de factures_trancher_ecart_saisie en LISTE BLANCHE : champ et choix (listes fermées), champs remis (liste fermée : date, HT, TVA, TTC). */
 export function reponseTrancherEcart(rendu) {
   const r = { ok: true };
@@ -1233,6 +1364,19 @@ export function reponseTrancherEcart(rendu) {
   if (CHOIX_ECART_SAISIE.includes(rendu.choix)) r.choix = rendu.choix;
   const permis = ['date_facture', 'montant_ht', 'montant_tva', 'montant_ttc'];
   r.champs_remis = Array.isArray(rendu.champs_remis) ? [...new Set(rendu.champs_remis.filter((x) => permis.includes(x)))] : [];
+  return r;
+}
+/**
+ * 143 : la réponse de changer_agence_facture en LISTE BLANCHE : ancienne_agence_id et agence_id (uuid), fournisseur_change (booléen), lignes_rattachees et
+ * suivis_en_cours (entiers >= 0), avertissements (codes simples). Jamais une valeur inventée : une valeur de mauvaise forme est absente (ou 0 / false / []).
+ */
+export function reponseChangementAgence(rendu) {
+  const r = { ok: true };
+  if (!objetSimple(rendu)) return r;
+  for (const k of ['ancienne_agence_id', 'agence_id']) if (typeof rendu[k] === 'string' && UUID.test(rendu[k])) r[k] = rendu[k].toLowerCase();
+  r.fournisseur_change = rendu.fournisseur_change === true;
+  for (const k of ['lignes_rattachees', 'suivis_en_cours']) r[k] = Number.isSafeInteger(rendu[k]) && rendu[k] >= 0 ? rendu[k] : 0;
+  r.avertissements = Array.isArray(rendu.avertissements) ? [...new Set(rendu.avertissements.filter((x) => typeof x === 'string' && /^[a-z0-9_]{1,64}$/.test(x)))] : [];
   return r;
 }
 /** 113 : la réponse de rejeter_facture en LISTE BLANCHE : statut (refusee), ancien_statut (a_valider | acceptee), suivis_en_cours (entier >= 0). */
@@ -1289,7 +1433,11 @@ export function reponseAnnuaire(r) {
  * l'écran et aux comptes de `comptesEssai` (les mêmes que la case « fournisseur d'essai »), dans une maison dont le secret porte `essai_a_blanc: true` ; sinon refus 403 avant la base.
  * Succès : `{ ok: true }` (plus ce que rend une action qui crée). Refus : lève ErreurPorte (statut, code, message ; la porte la rend telle quelle, le MCP la traduit).
  */
-export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, chercherEntreprise = null, comptesEssai = [], maintenant = Date.now, journal = () => {} }) {
+// 145 : `controlesFacture` = { contexte(cx, cat, factureId, agenceId), lireIdentite(), calculer? } : de quoi RECALCULER les contrôles d'une facture comme la fiche
+// (assistant-achats.js, contexteComptage) et l'identité de l'espace pour l'essai chiffré. Absent : `choisir_agence_facture` et `compter_essai` répondent « pas encore branché »
+// (503), avant la base ; rien d'autre ne change.
+export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, estCompteAutorise = null, chercherEntreprise = null, comptesEssai = [], maintenant = Date.now, journal = () => {},
+  controlesFacture = null }) {
   const titulairesEssai = Object.freeze((Array.isArray(comptesEssai) ? comptesEssai : []).filter((e) => typeof e === 'string' && e.includes('@')).map((e) => e.trim().toLowerCase()));
   const acces = creerAccesBase({ ouvrirConnexion, maintenant, comptesEssaiABlanc: titulairesEssai });
   const reperesVus = new Set(); // 100 : les bases où la fonction repère a été vue (on ne garde que le « oui »)
@@ -1299,7 +1447,9 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     const d = objetSimple(demande) ? demande : {};
     const action = typeof d.action === 'string' && Object.hasOwn(DEFINITIONS, d.action) ? d.action : null;
     const aBlanc = appelant?.aBlanc === true;
-    const noter = (statut, code) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut });
+    // `nombres` (145, l'essai chiffré) : des nombres seulement, jamais un nom, un montant ni un numéro.
+    const noter = (statut, code, nombres = null) => journal({ action: action ?? 'inconnue', statut, ...(code ? { code: String(code).slice(0, 40) } : {}), dureeMs: maintenant() - debut,
+      ...(nombres ? Object.fromEntries(Object.entries(nombres).filter(([k, v]) => NOMBRES_JOURNAL.includes(k) && Number.isSafeInteger(v))) : {}) });
     const refuser = (erreur) => { noter(erreur.statut >= 500 ? 'erreur' : 'refus', erreur.code); throw erreur; };
 
     // 1. Voie, action et demande : contrôlées AVANT de lire la configuration et d'ouvrir la base.
@@ -1322,7 +1472,12 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     // A66 : une clé facultative pour la forme ('uuid?') mais obligatoire pour l'action : refus avec son propre code, avant la base.
     if (def.obligatoires) {
       const manquante = Object.keys(def.obligatoires).find((k) => d[k] === undefined || d[k] === null);
-      if (manquante) { const code = def.obligatoires[manquante]; refuser(new ErreurPorte(DETAILS_REFUS[code][0], code, DETAILS_REFUS[code][1])); }
+      if (manquante) {
+        const code = def.obligatoires[manquante];
+        // 143 : la phrase propre à l'action d'abord (changer_agence : a_change), sinon la carte commune.
+        const carte = Object.hasOwn(DETAILS_PAR_ACTION, action) && Object.hasOwn(DETAILS_PAR_ACTION[action], code) ? DETAILS_PAR_ACTION[action][code] : DETAILS_REFUS[code];
+        refuser(new ErreurPorte(carte[0], code, carte[1]));
+      }
     }
 
     // 2. Qui : jamais lu dans la demande.
@@ -1338,6 +1493,9 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     if (action === 'regler_lecture_factures_moteur' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'moteur_lecture_reserve', MESSAGE_MOTEUR_LECTURE_RESERVE));
     // 138 : la source des contrôles des factures : même règle (écran ET compte du titulaire).
     if (action === 'regler_controles_factures_source' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'controles_source_reserve', MESSAGE_CONTROLES_SOURCE_RESERVE));
+    // 145 : l'essai chiffré : même règle (écran ET compte du titulaire). Les deux gestes du comptage ont besoin du recalcul des contrôles : pas branché = refus avant la base.
+    if (action === 'compter_essai' && !(appelant.voie === 'navigateur' && titulairesEssai.includes(qui))) refuser(new ErreurPorte(403, 'comptage_essai_reserve', MESSAGE_ESSAI_COMPTAGE_RESERVE));
+    if (def.comptage && typeof (def.comptage === 'essai' ? controlesFacture?.lireIdentite : controlesFacture?.contexte) !== 'function') refuser(new ErreurPorte(503, 'pas_branche', MESSAGE_COMPTAGE_PAS_BRANCHE));
     // Voies d'assistant : compte autorisé de la maison exigé ICI aussi (fermé par défaut : sans estCompteAutorise, ou s'il lève, c'est non).
     if (estVoieAssistant(appelant.voie)) {
       let autorise = false;
@@ -1378,6 +1536,16 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
     try {
       rendu = await acces.dansTransaction(config, { voie: appelant.voie, utilisateur: qui, ...(aBlanc ? { aBlanc: true } : {}) }, def.lectureSeule === true, async (cx, cat) => {
         const parQui = def.sansQui ? {} : { p_qui: qui };
+        // 145 : interrupteur « plus de validation » allumé : accepter et rouvrir sont refusés ICI (aucune requête de plus sur une base sans 145 : vu dans le catalogue).
+        if (def.retiree && await sansValidationActif(cx, cat)) {
+          throw new RefusComptage(409, def.retiree, def.retiree === 'validation_retiree' ? MESSAGE_VALIDATION_RETIREE : MESSAGE_REOUVERTURE_RETIREE);
+        }
+        // 145 : choisir l'agence (recalcul des contrôles puis comptage) et l'essai chiffré (lecture seule) : compter-facture.js, dans CETTE transaction.
+        if (def.comptage === 'choisir') return essayerDeCompter(cx, cat, { factureId: d.facture_id, agenceId: d.agence_id, qui }, { contexte: controlesFacture.contexte });
+        if (def.comptage === 'essai') {
+          if (!comptageInstalle(cat)) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
+          return compterEssai(cx, cat, { identite: await identiteAttendueEssai(controlesFacture.lireIdentite), ...(typeof controlesFacture.calculer === 'function' ? { calculer: controlesFacture.calculer } : {}) });
+        }
         // 093 : une étape `preparer(lire, d)` (lire la facture, calculer la clé du fournisseur) AVANT la fonction, dans la MÊME transaction. Fonction absente (base sans 093) : « pas encore installé »,
         // regardé dans le catalogue AVANT toute lecture (une lecture qui échoue dans une transaction ferait échouer les suivantes).
         let prepare;
@@ -1398,10 +1566,20 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
         }
         const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
-        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart ? resultatRpc(r.forme, res?.rows ?? []) : null;
+        return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });
     } catch (e) {
       refuser(traduireErreurAchats(e, action, d));
+    }
+    // 145 : le journal dit si la facture a compté (ou la raison du refus, un code simple) et, pour l'essai, ses nombres ; jamais autre chose.
+    if (def.comptage === 'choisir') {
+      const rc = reponseComptage(rendu);
+      noter(rc.comptee ? 'ok' : 'refus', aBlanc ? 'a_blanc' : (rc.comptee ? (rc.deja ? 'deja_comptee' : 'comptee') : rc.raison), { points: rc.points.length, avertissements: rc.avertissements.length });
+      return aBlanc ? { ...rc, a_blanc: true } : rc;
+    }
+    if (def.comptage === 'essai') {
+      noter('ok', aBlanc ? 'a_blanc' : 'essai', nombresEssaiPourJournal(rendu));
+      return aBlanc ? { ...reponseEssaiComptage(rendu), a_blanc: true } : reponseEssaiComptage(rendu);
     }
     noter('ok', aBlanc ? 'a_blanc' : undefined);
     return aBlanc ? { ...reponseDe(def, rendu), a_blanc: true } : reponseDe(def, rendu);

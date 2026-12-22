@@ -41,7 +41,8 @@ const PROFILS_LECTURE = Object.freeze(['lecture', 'ecriture', 'complet']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CLES_PORTEE = Object.freeze(['action', 'factures', 'fournisseur_id', 'tout_l_espace', 'suite']);
 const CLES = Object.freeze({
-  [ACTION_RELIRE_CODE_ESSAYER]: CLES_PORTEE,
+  // B6c : `detail: true` avec UNE facture : l'essai rend en plus la fiche d'enquête PRÉVUE (rien n'est écrit ni journalisé). Mêmes droits que l'essai et que la lecture des fiches.
+  [ACTION_RELIRE_CODE_ESSAYER]: Object.freeze([...CLES_PORTEE, 'detail']),
   [ACTION_RELIRE_CODE_LANCER]: Object.freeze([...CLES_PORTEE, 'attendu']),
   [ACTION_RELIRE_CODE_LIRE]: Object.freeze(['action', 'facture_id', 'journal_id', 'a_reprendre', 'suite']),
 });
@@ -86,6 +87,26 @@ export function lireIdsCode(texte) {
   return { ids };
 }
 
+/**
+ * B6c : le lanceur peut-il écrire la fiche PRÉVUE d'une facture dans ce dossier (--detail) ? Rend null (oui, ou --detail absent), ou la phrase du refus (rien n'est lancé).
+ * Jamais dans le dépôt (public) : la fiche porte le contenu de la facture. UNE facture, donnée par --ids ; jamais pour de bon.
+ */
+export function raisonRefusDetail({ dossier, demande = dossier !== undefined, racine, pourDeBon = false, ids = null, sep = '/' }) {
+  if (!demande) return null;
+  if (typeof dossier !== 'string' || !dossier.trim() || dossier.startsWith('--')) return 'Donne --detail <dossier hors du dépôt>.';
+  if (pourDeBon) return '--detail ne sert qu\'en essai (sans --pour-de-bon).';
+  if (!Array.isArray(ids) || ids.length !== 1) return '--detail demande --ids avec UNE seule facture.';
+  const absolu = resoudre(dossier, sep); const r = resoudre(racine, sep);
+  if (absolu === r || absolu.startsWith(`${r}${sep}`)) return 'La fiche prévue ne s\'écrit jamais dans le dépôt (public) : choisis un dossier ailleurs.';
+  return null;
+}
+/** Un chemin absolu sans « . » ni « .. » (le lanceur donne des chemins déjà résolus ; ceci ne lit pas le disque). */
+function resoudre(chemin, sep) {
+  const morceaux = [];
+  for (const m of String(chemin ?? '').split(sep)) { if (m === '' || m === '.') continue; if (m === '..') morceaux.pop(); else morceaux.push(m); }
+  return `${sep}${morceaux.join(sep)}`;
+}
+
 /** Les totaux vides du rapport : par mot de résultat, par raison, par signalement ; lignes et liens. Rien sur les négociations. */
 export function totauxVides() {
   return {
@@ -114,12 +135,15 @@ export function compter(totaux, r) {
 }
 /** Ce qui sort d'UNE facture vers l'écran, l'assistant ou le rapport : identifiant, mots, raisons, signalements, comptages. Jamais un numéro, un nom ni un montant. */
 export const bilanCourt = (r) => ({ factureId: r.factureId, resultat: r.resultat, raisons: r.raisons, signalements: r.signalements, ecrit: Boolean(r.ecrit), fiche: Boolean(r.fiche),
-  lignes: r.lignes, liens: r.liens });
+  lignes: r.lignes, liens: r.liens, ...(r.liens_a_refaire ? { liens_a_refaire: true, liens_erreur: r.liens_erreur ?? 'echec' } : {}),
+  // B6c (141) : les lignes gardées par le mélange (position et raison seulement) ; une ligne touchée introuvable : la précision et la position en cause.
+  ...(Array.isArray(r.lignes_gardees) ? { lignes_gardees: r.lignes_gardees } : {}), ...(r.precision !== undefined ? { precision: r.precision, position: r.position ?? null } : {}) });
 
 /**
  * LE LOT : une facture après l'autre. `relireUne(factureId)` rend le bilan de relireParCode ou lève. Une ErreurPorte (refus attendu : facture introuvable, changée pendant la relecture)
- * est comptée et le lot continue ; toute autre erreur l'ARRÊTE (les factures restantes sont « non relues »).
- * Rend { essai, arret: 'fin' | 'vide' | 'erreur', factures: [bilanCourt | { factureId, refus }], totaux, non_relues }.
+ * est comptée et le lot continue ; toute autre erreur l'ARRÊTE (les factures restantes sont « non relues »). Une facture dont les liens et les carnets n'ont pas pu être refaits
+ * (liens_a_refaire : la marque est sur sa fiche) ARRÊTE aussi le lot après elle (règle du propriétaire : arrêt au premier recul ; relecture Fable du croisement 137 × 140).
+ * Rend { essai, arret: 'fin' | 'vide' | 'erreur' | 'liens_a_refaire', factures: [bilanCourt | { factureId, refus }], totaux, non_relues }.
  */
 export async function relireLotParCode({ ids, relireUne, essai = true, journal = () => {} }) {
   if (!Array.isArray(ids) || !ids.every((x) => typeof x === 'string' && UUID.test(x)) || new Set(ids).size !== ids.length) throw new TypeError('relireLotParCode : ids invalides');
@@ -131,6 +155,12 @@ export async function relireLotParCode({ ids, relireUne, essai = true, journal =
       compter(sortie.totaux, r);
       sortie.factures.push(bilanCourt(r));
       journal(`${factureId} : ${r.resultat}${r.raisons?.length ? ` (${r.raisons.join(', ')})` : ''}${r.signalements?.length ? ` [${r.signalements.join(', ')}]` : ''}`);
+      if (r.liens_a_refaire) {
+        sortie.arret = 'liens_a_refaire';
+        sortie.non_relues = ids.length - n - 1;
+        journal(`${factureId} : liens et carnets pas refaits (${r.liens_erreur ?? 'echec'}), le lot s'arrête (${ids.length - n - 1} facture(s) non relue(s)) ; la relecture suivante de cette facture les refera.`);
+        return sortie;
+      }
     } catch (e) {
       if (e instanceof ErreurPorte) {
         sortie.totaux.refus[e.code] = (sortie.totaux.refus[e.code] ?? 0) + 1;
@@ -161,7 +191,8 @@ export function texteRapportCode(rapport, { versionRegles = 'inconnue' } = {}) {
     `Lignes sans article : ${t.lignes_sans_article} ; liens reportés : ${t.liens_reportes} ; lignes reliées : ${t.lignes_reliees} ; articles créés : ${t.articles_crees} ; liens à refaire : ${t.liens_a_refaire}`,
     `Scans ajoutés : ${t.scans_ajoutes} ; fiches d'enquête : ${t.fiches}`,
     '',
-    ...rapport.factures.map((f) => (f.refus ? `${f.factureId}\trefus\t${f.refus}` : `${f.factureId}\t${f.resultat}\t${(f.raisons ?? []).join(',')}\t${(f.signalements ?? []).join(',')}`)),
+    ...rapport.factures.map((f) => (f.refus ? `${f.factureId}\trefus\t${f.refus}` : `${f.factureId}\t${f.resultat}\t${(f.raisons ?? []).join(',')}\t${(f.signalements ?? []).join(',')}${f.liens_erreur ? `\tliens pas refaits : ${f.liens_erreur}` : ''}`
+      + `${f.lignes_gardees?.length ? `\tlignes gardées : ${f.lignes_gardees.map((g) => `${g.position} (${g.raison})`).join(', ')}` : ''}${f.precision ? `\tligne touchée introuvable : ${f.precision}${f.position ? `, position ${f.position}` : ''}` : ''}`)),
   ];
   return `${lignes.join('\n')}\n`;
 }
@@ -225,12 +256,15 @@ export function creerServiceRelectureCode({ lireConfiguration, ouvrirConnexion, 
     });
   }
   /** UNE facture (le cœur), pour l'écran, l'assistant et le lanceur. */
-  async function relireUne({ config, factureId, qui, parOu, ecrire, lot = null, espace, version }) {
+  async function relireUne({ config, factureId, qui, parOu, ecrire, lot = null, espace, version, detail = false }) {
     return relireParCode({ lireFacture, acces, robot: ROBOT_RELECTURE_CODE, routine: ROUTINE_RELECTURE_CODE, config, factureId, qui, parOu, stockage, espace,
-      versionRegles: version, ecrire, lot, maintenant });
+      versionRegles: version, ecrire, lot, maintenant, detail: detail === true && !ecrire });
   }
   async function faireRelire(appelant, d, ecrire, parOu, qui) {
     const p = portee(d);
+    // B6c : l'essai détaillé : `detail: true`, UNE facture donnée par son identifiant, jamais pour de bon.
+    if (d.detail !== undefined && (d.detail !== true || ecrire || !p.ids || p.ids.length !== 1)) throw refus(400, 'demande_invalide');
+    let fichePrevue;
     const config = await configuration();
     if (!(await relectureCodeInstallee(acces, config, appelant))) throw refus(503, 'non_installe');
     const { ids, inconnues, suite } = await idsDe(config, appelant, p);
@@ -239,9 +273,14 @@ export function creerServiceRelectureCode({ lireConfiguration, ouvrirConnexion, 
     const lot = ecrire ? nouveauLot(parOu, maintenant) : null;   // même forme que la PR 1303 (« par où », heure, 8 caractères au hasard)
     const a = ids.filter((x) => !inconnues.includes(x));
     if (ecrire && d.attendu !== undefined && d.attendu !== a.length) throw refus(409, 'essai_perime');
-    const r = await relireLotParCode({ ids: a, essai: !ecrire, relireUne: (factureId) => relireUne({ config, factureId, qui, parOu, ecrire, lot, espace, version }) });
+    const r = await relireLotParCode({ ids: a, essai: !ecrire, relireUne: async (factureId) => {
+      const une = await relireUne({ config, factureId, qui, parOu, ecrire, lot, espace, version, detail: d.detail === true });
+      if (d.detail === true) fichePrevue = une.fiche_prevue;
+      return une;
+    } });
     for (const x of inconnues) { r.factures.push({ factureId: x, refus: 'fiche_introuvable' }); r.totaux.refus.fiche_introuvable = (r.totaux.refus.fiche_introuvable ?? 0) + 1; }
-    return { essai: !ecrire, a_relire: a.length, arret: r.arret, versionRegles: version, factures: r.factures, totaux: r.totaux, nonRelues: r.non_relues, suite, ...(lot ? { lot } : {}) };
+    return { essai: !ecrire, a_relire: a.length, arret: r.arret, versionRegles: version, factures: r.factures, totaux: r.totaux, nonRelues: r.non_relues, suite, ...(lot ? { lot } : {}),
+      ...(fichePrevue ? { fiche_prevue: fichePrevue } : {}) };
   }
   async function faireLire(appelant, d) {
     const parFacture = d.facture_id !== undefined;

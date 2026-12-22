@@ -17,6 +17,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 2 : Contrôles 0, le « Doublon » des fournisseurs de 500 factures ou plus est fait (option `memesDoublon`).
 // 3 : « Accepter ce nom » (A1, 22/12/2026) : tous les noms acceptés sont lus (plus de coupe à 10), phrase verte « (nom accepté) ».
 export const VERSION_REGLE = 3;
+// « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
+const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
 export const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 
@@ -117,7 +119,7 @@ export function controleTotaux(x, avoir = false) {
 export function controleSiret(x, _essai = false, nomFacture = null) {
   const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
   // « À compléter » seulement tant que la facture n'a aucun fournisseur ; sinon le contrôle normal.
-  if (a.includes('fournisseur_est_le_client') && x.fournisseur && !String(nomFacture ?? '').trim()) return { id: 'siret', titre: 'SIRET du fournisseur', etat: 'anomalie', phrase: PHRASE_FOURNISSEUR_ECARTE };
+  if (a.includes('fournisseur_est_le_client') && x.fournisseur && !String(nomFacture ?? '').trim()) return { id: 'siret', titre: 'SIRET du fournisseur', etat: 'anomalie', phrase: PHRASE_FOURNISSEUR_ECARTE, detailConstat: detailDe('fournisseur lu', typeof x.fournisseur === 'object' ? x.fournisseur?.nom : x.fournisseur) };
   const n = controleNumero(x);
   // Un numéro relu sur l'image de la facture (second appel à l'IA) : jamais vert, la personne le compare au PDF.
   const parImage = a.includes('identite_completee_par_image') ? (x.fournisseur?.siret ? 'SIRET' : x.fournisseur?.siren ? 'SIREN' : null) : null;
@@ -174,7 +176,7 @@ function controleNumero(x) {
   if (!siret) {
     // La loi exige le SIREN, pas le SIRET : un SIREN valide seul est une alerte (agence pas identifiée), aucun numéro lisible est une anomalie.
     const sirenBrut = String(x.fournisseur.siren ?? '').replace(/\D/g, '');
-    if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: `SIREN seul : agence à vérifier${PRECISION_ORIGINE[x.origine_identifiant]?.(x) ?? ''}${doute}` };
+    if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: `SIREN seul : agence à vérifier${PRECISION_ORIGINE[x.origine_identifiant]?.(x) ?? ''}${doute}`, detailConstat: detailDe('SIREN', sirenDe(x)) };
     if (sirenBrut) return { ...base, etat: 'anomalie', phrase: `SIREN ${sirenBrut} invalide` };
     // Fournisseur d'un autre pays de l'UE : il n'a pas de SIREN ; son n° de TVA intracommunautaire est son identifiant. Gris, ni vert ni rouge : le SIRET n'existe pas pour lui.
     const ue = tvaUeDe(x);
@@ -264,12 +266,13 @@ export function controleDestinataire(x, identite = null) {
     return { nomLuDestinataire: propre, nomAAccepter: propre, risques: liste, avertissement: liste[0] ?? null };
   };
   // Cas 6 : même nom essentiel, formes juridiques contradictoires (deux entités) : orange, avec ou sans adresse concordante.
-  if (nomOk) return { ...base, etat: 'alerte', phrase: PHRASE_AUTRE_FORME, ...aAccepter(nomLu, [marque && 'marque', 'forme', !adresseFiche && 'adresse']) };
+  const lue = { nom: detailDe('nom lu', nomLu), adresse: detailDe('adresse lue', txt(d.adresse)) }; // détail de l'empreinte d'un acquittement (constatDe), jamais affiché
+  if (nomOk) return { ...base, etat: 'alerte', phrase: PHRASE_AUTRE_FORME, detailConstat: [lue.nom, lue.adresse].filter(Boolean).join(' ; '), ...aAccepter(nomLu, [marque && 'marque', 'forme', !adresseFiche && 'adresse']) };
   // Cas 7 et 8 : l'adresse seule. `adresseSeule` est un champ TECHNIQUE (blocEstLeClient), jamais affiché.
-  if (adresseOk && !nomLu) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_SANS_NOM, adresseSeule: true };
+  if (adresseOk && !nomLu) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_SANS_NOM, adresseSeule: true, detailConstat: lue.adresse };
   // Le nom lu est TOUJOURS montré (`nomLuDestinataire`). A1 (décision de 3 h 01) : le bouton reste quand le nom est risqué, avec un avertissement ; sans risque (adresse de la
   // FICHE, rue ET code postal, aucune marque) : un clic, comme avant.
-  if (adresseOk) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, ...aAccepter(nomLu, [marque && 'marque', !adresseFiche && 'adresse']) };
+  if (adresseOk) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, detailConstat: [lue.nom, lue.adresse].filter(Boolean).join(' ; '), ...aAccepter(nomLu, [marque && 'marque', !adresseFiche && 'adresse']) };
   if (!nomLu && !adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
   if (!nomLu) return { ...base, etat: 'anomalie', phrase: 'Adressée à « inconnu »' };
   return { ...base, etat: 'anomalie', phrase: `Adressée à « ${nomLu} »`, ...aAccepter(nomLu, [marque && 'marque', 'rouge']) };
@@ -719,7 +722,7 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
   if (!iban) return { ...base, etat: 'indisponible', phrase: aucunIban };
   if (ibanMasque(iban)) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_MASQUE }; // gris, sans alerte (rien à payer sur cet IBAN)
   if (!ibanValide(iban) && (ibanEtoile(f.extraction?.iban) || ibanPartiel(iban))) return { ...base, etat: 'indisponible', phrase: PHRASE_IBAN_PARTIEL, bulle: BULLE_IBAN_PARTIEL }; // gris « – ⓘ », compté « aucun point relevé »
-  if (!ibanValide(iban)) return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_INVALIDE }; // information seule : n'entre ni dans les alertes ni dans les points à vérifier
+  if (!ibanValide(iban)) return { ...base, etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_INVALIDE, detailConstat: detailDe('IBAN lu', iban) }; // information seule : n'entre ni dans les alertes ni dans les points à vérifier
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   const ue = siren ? null : tvaUeDe(f.extraction);
   if (!siren && !ue) return { ...base, etat: 'indisponible', phrase: PHRASE_SIRET_NON_LU };
@@ -754,7 +757,8 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
     const sansTest = (i) => distinctes(memeFournisseur.filter((a) => a.id !== f.id && a.statut === 'acceptee' && !estAvoirDocIban(a) && normaliserIban(a.iban_normalise) === i && (!ue || a.tva_ue === undefined || a.tva_ue === ue)).map((a) => ({ a })));
     // Le geste n'est jamais ouvert sur une facture refusée, de test ou un avoir (la base le refuserait : facture_refusee, facture_de_test, facture_avoir).
     const geste = f.statut !== 'refusee' && f.test !== true && !estAvoirDocIban(f);
-    return { reconnaissable: geste, ibanHabituelMasque: masquerIban(habituel?.i), ibanFactureMasque: masquerIban(iban), nbFacturesMemeIban: sansTest(iban), nbFacturesIbanHabituel: habituel ? sansTest(habituel.i) : 0 };
+    return { reconnaissable: geste, ibanHabituelMasque: masquerIban(habituel?.i), ibanFactureMasque: masquerIban(iban), nbFacturesMemeIban: sansTest(iban), nbFacturesIbanHabituel: habituel ? sansTest(habituel.i) : 0,
+      detailConstat: [detailDe('IBAN lu', iban), detailDe('IBAN habituel', habituel?.i)].filter(Boolean).join(' ; ') }; // empreinte d'un acquittement (constatDe), jamais affichée
   };
   if (nombre === 1) {
     const autreConnu = [...new Set(utiles.map((x) => x.iban))].some((i) => i !== iban && distinctes(utiles.filter((x) => x.iban === i)) >= IBAN_CONNU_A_PARTIR_DE);
@@ -814,7 +818,8 @@ function controleSomme(f, lignes) {
   if (etat === 'lues') return { ...base, etat: 'ok', phrase: `${lignes.length} ligne${lignes.length > 1 ? 's' : ''} = total HT` };
   if (f.lignes_somme_ht == null || f.montant_ht == null) return { ...base, etat: 'alerte', phrase: 'Somme des lignes ≠ total HT' };
   const ecart = Math.abs(Math.round(Math.abs(f.lignes_somme_ht) * 100) - Math.round(Math.abs(f.montant_ht) * 100)) / 100;
-  return { ...base, etat: 'alerte', phrase: `Somme des lignes ≠ total HT (écart ${euros(ecart)})` };
+  // Le même écart peut venir d'autres montants (lignes corrigées) : la somme et le total vont dans l'empreinte d'un acquittement (constatDe), pas dans la phrase.
+  return { ...base, etat: 'alerte', phrase: `Somme des lignes ≠ total HT (écart ${euros(ecart)})`, detailConstat: `somme des lignes ${euros(f.lignes_somme_ht)} ; total HT ${euros(f.montant_ht)}` };
 }
 
 /** Message qui explique pourquoi la lecture automatique n'a rien donné (null si tout va bien). */
@@ -895,4 +900,42 @@ export function pointsAffiches(controles) {
     .filter((c) => (!c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer)) || (c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie')))
     .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX), ...(c.autreFactureId ? { autre: c.autreFactureId } : {}) }))
     .slice(0, ALERTES_MAX);
+}
+
+/* ------------------------------------------------------------------ Acquitter un point (brief « Acquitter », PR « Acquitter 1 : base et porte », migration 142)
+ * Un acquittement vaut pour UN point dans UN état précis : son CONSTAT (état d'origine, phrase mise au propre, autre facture d'un doublon). Si le constat recalculé diffère,
+ * le point se rallume (« l'alerte revient », décision du 22/12). La mise au propre est faite ICI, une seule fois, pour l'écran et pour la porte (la base vérifie seulement la forme).
+ * Aucune pastille ne change dans cette PR : VERSION_REGLE ne bouge pas. Un changement des mots d'un contrôle rallume les points acquittés concernés (voulu). */
+export const CONTROLES_ACQUITTABLES = Object.freeze(['totaux', 'siret', 'destinataire', 'numero_date', 'doublon', 'doublon_contenu', 'iban', 'lignes', 'document']);
+export const ETATS_CONSTATES = Object.freeze(['alerte', 'anomalie', 'indisponible']);
+export const CONSTAT_MAX = 700;
+export const RAISON_ACQUITTEMENT_MAX = 100;
+// Espaces (y compris retours à la ligne, tabulations) ramenés à un seul, sans bord ; les autres caractères de contrôle retirés (la base les refuse).
+// U+0080 à U+009F aussi (relecture Fable du 22/12 : la base peut les compter dans [[:cntrl:]]).
+const auPropre = (t) => String(t ?? '').normalize('NFC').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F-\u009F]/g, '').replace(/\s+/g, ' ').trim();
+/** La phrase d'un point mise au propre (NFC, espaces ramenés à un seul, sans bord). Plus longue que CONSTAT_MAX : coupée (sans couper une lettre en deux) et terminée par « … »,
+ *  pour que l'historique dise qu'elle a été coupée. Cas très rare (« Lignes » avec beaucoup d'avertissements) : deux phrases qui ne diffèrent qu'au-delà seraient « le même point ». Vide : ''. */
+export function normaliserConstat(phrase) {
+  const t = Array.from(auPropre(phrase));
+  return t.length <= CONSTAT_MAX ? t.join('') : `${t.slice(0, CONSTAT_MAX - 1).join('').trim()}…`;
+}
+/** La raison donnée par la personne, mise au propre ; vide : null. Jamais coupée : trop longue, elle est refusée (raison_trop_longue). */
+export function normaliserRaison(texte) {
+  const r = auPropre(texte);
+  return r ? r : null;
+}
+/** Le constat d'un contrôle (objet de controlerFacture : etat, phrase, detailConstat, autreFactureId) : ce que la base range et ce qu'on compare.
+ *  Relecture Fable du 22/12 : certaines phrases sont FIXES (« IBAN différent… », destinataire à vérifier, « SIREN seul », fournisseur écarté, même écart des lignes) ; seules,
+ *  elles feraient d'un autre IBAN ou d'un autre nom « le même point » et un acquittement masquerait l'alerte nouvelle. Ces contrôles portent `detailConstat` (la valeur en
+ *  cause), jamais affiché : le constat rangé est « phrase · détail ». Le détail est toujours gardé entier : c'est la phrase qui est coupée si le tout dépasse CONSTAT_MAX. */
+export function constatDe(c) {
+  const detail = auPropre(c?.detailConstat);
+  const phrase = normaliserConstat(c?.phrase);
+  let constat = phrase;
+  if (detail && phrase) {
+    const place = CONSTAT_MAX - Array.from(detail).length - 3;
+    const courte = Array.from(phrase).length <= place ? phrase : `${Array.from(phrase).slice(0, Math.max(1, place - 1)).join('').trim()}…`;
+    constat = place >= 2 ? `${courte} · ${detail}` : normaliserConstat(`${phrase} · ${detail}`);
+  }
+  return { etat_constate: c?.etat ?? null, constat, autre_facture_id: c?.autreId ?? c?.autreFactureId ?? null };
 }

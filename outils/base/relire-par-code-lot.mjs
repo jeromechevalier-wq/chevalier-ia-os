@@ -10,6 +10,7 @@
 // Utilisation :
 //   node outils/base/relire-par-code-lot.mjs --projet <projet Google> --espace <identifiant> --port <port du proxy> --qui <e-mail de la personne qui lance> --rapport <fichier HORS du dépôt> \
 //        (--ids <fichier, un uuid par ligne> | --fournisseur <uuid> | --tout-l-espace) [--pour-de-bon --confirmer <nom exact de la base>]
+//        [--detail <dossier HORS du dépôt>]   (B6c : avec --ids d'UNE facture, en essai : écrit la fiche d'enquête PRÉVUE de cette facture dans ce dossier ; elle porte le contenu de la facture)
 // Le terminal et le rapport ne montrent que des identifiants, des mots de résultat, des raisons et des totaux : jamais un numéro, un nom ni un montant. RIEN sur les négociations.
 // Le rapport n'est PAS l'historique : chaque facture relue pour de bon a sa fiche d'enquête dans la base (vue v_relectures_code), qui dit tout ce que dit le rapport, et plus.
 // Lire l'enquête d'une facture : select * from public.v_relectures_code where facture_id = '<uuid>' order by quand desc;   (sous le rôle porte)
@@ -27,7 +28,7 @@ import { lireFacture } from '../../functions/src/base/lecture-factures/moteur.js
 import { relireParCode, relectureCodeInstallee } from '../../functions/src/base/relecture-facture.js';
 import { versionRegles } from '../../functions/src/base/version-regles-lecture.js';
 import { voieEcriture, nouveauLot } from '../../functions/src/base/factures-reperes-refaire.js';
-import { lireIdsCode, relireLotParCode, texteRapportCode, SQL_PORTEE, ROBOT_RELECTURE_CODE, ROUTINE_RELECTURE_CODE, PAR_OU_LOT, LOT_CODE_MAX } from '../../functions/src/base/relecture-code-lot.js';
+import { lireIdsCode, relireLotParCode, texteRapportCode, raisonRefusDetail, SQL_PORTEE, ROBOT_RELECTURE_CODE, ROUTINE_RELECTURE_CODE, PAR_OU_LOT, LOT_CODE_MAX } from '../../functions/src/base/relecture-code-lot.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
@@ -56,6 +57,14 @@ if (fichierIds !== undefined) {
   if (lus.erreur) arret(lus.erreur);
   idsDonnes = lus.ids;
 }
+// B6c : --detail <dossier> : l'essai DÉTAILLÉ d'UNE facture (--ids d'un seul identifiant, jamais --pour-de-bon). La fiche d'enquête PRÉVUE est écrite dans ce dossier, HORS du
+// dépôt (elle porte le contenu de la facture : numéro, fournisseur, lignes, montants). Rien n'est écrit dans la base. Sans --detail : le rapport, sans contenu de facture.
+const dossierDetail = option('--detail');
+const refusDetail = raisonRefusDetail({ dossier: typeof dossierDetail === 'string' && !dossierDetail.startsWith('--') ? path.resolve(dossierDetail) : dossierDetail,
+  demande: args.includes('--detail'), racine: RACINE, pourDeBon, ids: idsDonnes, sep: path.sep });
+if (refusDetail) arret(refusDetail);
+const detailAbsolu = dossierDetail ? path.resolve(dossierDetail) : null;
+if (detailAbsolu && !(fs.existsSync(detailAbsolu) && fs.statSync(detailAbsolu).isDirectory())) arret('--detail : ce dossier n\'existe pas (crée-le d\'abord, hors du dépôt).');
 
 const lireSecret = creerLecteurSecrets({ projet });
 let config;
@@ -89,7 +98,14 @@ console.log(`${pourDeBon ? 'POUR DE BON' : 'ESSAI (rien ne sera écrit)'} : ${id
 const rapport = await relireLotParCode({
   ids, essai: !pourDeBon, journal: (ligne) => console.log(ligne),
   relireUne: (factureId) => relireParCode({ lireFacture, acces, robot: ROBOT_RELECTURE_CODE, routine: ROUTINE_RELECTURE_CODE, config, factureId, qui, parOu: PAR_OU_LOT, stockage, espace,
-    versionRegles: version, ecrire: pourDeBon, lot }),
+    versionRegles: version, ecrire: pourDeBon, lot, detail: Boolean(detailAbsolu) }).then((r) => {
+    if (detailAbsolu && r.fiche_prevue) {
+      const fichier = path.join(detailAbsolu, `fiche-prevue-${factureId}.json`);
+      fs.writeFileSync(fichier, `${JSON.stringify({ factureId, resultat: r.resultat, raisons: r.raisons, signalements: r.signalements, ...r.fiche_prevue }, null, 2)}\n`, { mode: 0o600 });
+      console.log(`Fiche prévue écrite : ${fichier}`);
+    }
+    return r;
+  }),
 });
 fs.writeFileSync(rapportAbsolu, texteRapportCode(rapport, { versionRegles: version }), { mode: 0o600 });
 console.log(`Rapport écrit : ${rapportAbsolu}`);
