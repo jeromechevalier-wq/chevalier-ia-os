@@ -14,6 +14,8 @@
 -- unique `factures_reperes_un` (127) : un seul cadre actif par ligne lue et par nature ; il n'est pas changé).
 -- PIÈGE DU REJEU : 127 OU 133 rejouée retire « bon_entier » de la liste (127 la remet à trois valeurs, 133 à quatre). Aucun repère n'est jamais retiré, mais le cadre du bon entier n'est plus
 -- accepté tant que 153 n'est pas rejouée : APRÈS TOUT REJEU DE 127 OU DE 133, REJOUER 153 (règle générale : tout rejeu va jusqu'à la DERNIÈRE migration).
+-- APRÈS UN REJEU DE 127 SUR UNE BASE QUI A DES CADRES « bon_entier » : JOUER 153 DIRECTEMENT, PAS 133 (133 revaliderait la contrainte avec sa liste à quatre valeurs et s'arrêterait
+-- sur ces cadres ; 153 la revalide avec la liste à cinq valeurs). Prouvé par le cas 153.6.
 -- REJEU : rejouable autant de fois qu'on veut (create or replace, droits recalculés, validation seulement si elle manque).
 -- Retour arrière : rejouer 133 seule (la liste revient à quatre valeurs ; les cadres « bon_entier » déjà rangés restent, sans effet pour un code qui ne les lit pas).
 -- Prouvée par le test 153_reperes_bon_entier.sql.

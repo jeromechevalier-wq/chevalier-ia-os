@@ -6,6 +6,7 @@
 --   153.3  SOUS porte (voie écran) : le rattrapage d'une facture reçoit le cadre « bon_entier » qui manque, rien d'autre n'est refait ;
 --   153.4  n8n (robot_reflets) reste refusé ;
 --   153.5  133 rejouée seule (piège du rejeu) : la liste revient à quatre valeurs, aucun repère retiré ; « bon_entier » fait refuser TOUT l'appel ; 153 rejouée (deux fois) : tout est revenu.
+--   153.6  127 rejouée sur une base qui a des cadres « bon_entier », puis 153 DIRECTEMENT (sans 133) : liste à cinq valeurs, contrainte validée, aucun repère perdu.
 \ir aides.inc
 \ir ../migrations/153_reperes_bon_entier.sql
 
@@ -169,3 +170,21 @@ begin
 end $$;
 reset role;
 select set_config('app.par_ou', '', false);
+
+-- 153.6 : 127 rejouée alors que la base a des cadres « bon_entier » ; 153 jouée DIRECTEMENT (pas 133, qui revaliderait la contrainte avec sa liste à quatre valeurs)
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
+do $$ begin perform pg_temp.egal((select count(*)::int from public.factures_reperes where nature = 'bon_entier' and archive_le is null) > 0, true, '153.6 : la base a des cadres du bon entier avant le rejeu'); end $$;
+create temp table avant_rejeu_127_153 as select (select count(*) from public.factures_reperes) as n, (select count(*) from public.factures_reperes where archive_le is null) as actifs,
+  (select count(*) from public.factures_reperes where nature = 'bon_entier') as blocs, (select count(*) from public.lignes_facture_lues) as lignes;
+\ir ../migrations/127_factures_reperes.sql
+\ir ../migrations/153_reperes_bon_entier.sql
+select pg_temp.entrer('espace-a', 'personne-a@exemple.test');
+do $$
+begin
+  perform pg_temp.egal(public.liste_factures_natures_reperes(), array['bl', 'bon_entier', 'chantier', 'facture', 'ligne']::text[], '153.6 : 127 puis 153 : cinq natures');
+  perform pg_temp.egal((select convalidated from pg_constraint where conrelid = 'public.factures_reperes'::regclass and conname = 'factures_reperes_nature_liste'), true, '153.6 : la contrainte est validée');
+  perform pg_temp.egal(has_function_privilege('porte', 'public.liste_factures_natures_reperes()', 'EXECUTE') and has_function_privilege('robot_lecture', 'public.liste_factures_natures_reperes()', 'EXECUTE'), true, '153.6 : droits redonnés');
+  perform pg_temp.egal(
+    (select count(*) from public.factures_reperes) || '|' || (select count(*) from public.factures_reperes where archive_le is null) || '|' || (select count(*) from public.factures_reperes where nature = 'bon_entier') || '|' || (select count(*) from public.lignes_facture_lues),
+    (select n || '|' || actifs || '|' || blocs || '|' || lignes from avant_rejeu_127_153), '153.6 : aucun repère perdu, pas même ceux du bon entier');
+end $$;

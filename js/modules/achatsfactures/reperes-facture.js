@@ -47,7 +47,7 @@ const ECO = new RegExp(MOTIF_ECO, 'i');
 export const estEcoContribution = (designation) => typeof designation === 'string' && ECO.test(designation);
 
 /**
- * Les repères rangés par ligne lue (`lignes` : les lignes de la facture, pour écarter le cadre de ligne d'une éco-contribution ; ses cadres de bon et de chantier restent) : Map(identifiant de ligne → { ligne, bl, chantier }). Deux repères pour le même couple (ligne, nature) : AUCUN des deux (ambigu = aucun cadre ; la base
+ * Les repères rangés par ligne lue (`lignes` : les lignes de la facture, pour écarter le cadre de ligne d'une éco-contribution ; ses cadres de bon et de chantier restent) : Map(identifiant de ligne → { ligne, bl, bon_entier, chantier }) ; le cadre « bon_entier » (bon entier, un par page) est rangé sur la première ligne du bon de sa page. Deux repères pour le même couple (ligne, nature) : AUCUN des deux (ambigu = aucun cadre ; la base
  * l'interdit déjà, c'est un filet). Le cadre du numéro de la facture a son entrée à part (`ENTREE_NUMERO`) ; deux cadres de numéro pour la même facture : aucun.
  */
 export function indexerReperes(reperes, lignes = []) {

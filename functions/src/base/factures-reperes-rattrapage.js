@@ -95,7 +95,8 @@ export function creerServiceRattrapageReperesFactures({ lireConfiguration, ouvri
       if (!pages) { noter('ok', 'pdf_sans_positions'); return { ...sortie, lignes: lignes.length, reperes: 0, lignes_attendues: attendues, lignes_reperees: 0, lecture: 'pdf_sans_positions' }; }
       const liste = repererFacture({ pages, lignes, bons: avant.scan.extraction?.bons ?? [], extraction: avant.scan.extraction, autresNumeros: avant.autresNumeros ?? [] });
       // Ce qui sera VRAIMENT rangé : sans le cadre de ligne d'une éco-contribution, sans le cadre du numéro si la base ne le connaît pas. Les mêmes nombres à l'essai et à l'écriture.
-      const rangeables = liste.filter((c) => !(c.nature === 'ligne' && eco.has(Number(c.position))) && natureRangeable(c.nature, new Set(avant.connues)));
+      const connues = new Set(avant.connues);
+      const rangeables = liste.filter((c) => !(c.nature === 'ligne' && eco.has(Number(c.position))) && natureRangeable(c.nature, connues));
       const compte = { lignes: lignes.length, reperes: rangeables.length, lignes_attendues: attendues, lignes_reperees: new Set(rangeables.filter((c) => c.nature === 'ligne').map((c) => Number(c.position))).size };
       if (essai) { noter('ok', 'essai'); return { ...sortie, ...compte, lecture: 'essai' }; }
       // 4. L'écriture : une transaction, la facture revérifiée (mêmes lignes qu'à la lecture), UN appel de la fonction de la base.

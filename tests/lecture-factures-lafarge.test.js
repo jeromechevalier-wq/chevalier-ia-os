@@ -255,6 +255,7 @@ describe('L10. Cadres jaunes de la règle', () => {
     for (const b of bl) assert.equal(b.y, cadres.find((c) => c.nature === 'ligne' && c.position === b.position).y);
     // MODIFIÉ par L11 (22/12/2026, demande du propriétaire) : le chantier a désormais son cadre (nom et adresse, au-dessus des bons) ; il n'est toujours JAMAIS sur la rangée du bon.
     const chantiers = cadres.filter((c) => c.nature === 'chantier');
+    assert.deepEqual(chantiers.map((c) => c.position), [1, 7, 11]);
     assert.ok(chantiers.every((c) => !bl.some((b) => b.page === c.page && b.y === c.y)), 'aucun cadre de chantier sur la rangée du bon');
     assert.deepEqual(REGLE.rangeeDeBon(BON1[0]), { type: 'BL', numero: '100001', jour: '05', mois: '06', commande: null, chantier: null, commandeEtChantierAilleurs: true });
     assert.equal(REGLE.rangeeDeBon(BON1[1]), null);
