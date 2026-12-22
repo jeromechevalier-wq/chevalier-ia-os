@@ -547,7 +547,7 @@ describe('A1 « Accepter ce nom » : alias_client_accepter (le serveur relit la 
   });
   const FACTURES = [
     facture(1, { nom: 'ENTREPRISE EXEMPLE BÂTIMENT', adresse: BONNE }),                                                // orange, aucun risque : un clic
-    facture(2, { nom: 'ENTREPRISE EXEMPLE BÂTIMENT', adresse: 'ZA de la rue Exemple 04000 Villexemple' }),              // adresse approchée (mot d'adresse) : avertissement « adresse »
+    facture(2, { nom: 'ENTREPRISE EXEMPLE BÂTIMENT', adresse: 'ZA de la rue Exemple 00000 Villexemple' }),              // adresse approchée (mot d'adresse) : avertissement « adresse »
     facture(3, { nom: 'MATERIAUX INVENTES', adresse: BONNE }),                                                         // nom du vendeur LU
     facture(4, { nom: 'NEGOCE INVENTE', adresse: BONNE }, { fiche: 'Negoce Inventé' }),                                // nom du fournisseur de la FICHE (corrigé à la main)
     facture(5, { nom: 'VENDEUR INVENTE', adresse: '9 chemin Inconnu 99999 Ailleurs' }, { fournisseur: { nom: 'Société Exemple SARL', siren: '987654324' }, fiche: null }), // inversion calculée
@@ -557,6 +557,11 @@ describe('A1 « Accepter ce nom » : alias_client_accepter (le serveur relit la 
     facture(9, { nom: 'MATERIAUX DU SUD', adresse: BONNE }),                                                           // fournisseur de la base
     facture(10, { nom: 'STE EXEMPLE 04', adresse: BONNE }),                                                            // déjà accepté : verte
     facture(11, { nom: 'ENTREPRISE EXEMPLE BÂTIMENT', adresse: BONNE }, { extra: { fournisseur_doute: 'fournisseur_nom_du_client' } }), // lecture marquée + adresse de la fiche
+    // Relecture Fable de la PR 1309 (B1) : inversion calculée HORS du rouge (le vendeur lu est à l'adresse de Mon espace, ou dans la même ville) : orange, mais jamais acceptable.
+    facture(12, { nom: 'VENDEUR INVENTE', adresse: BONNE }, { fournisseur: { nom: 'Société Exemple SARL', siren: '987654324' }, fiche: null }),
+    facture(13, { nom: 'VENDEUR INVENTE', adresse: 'ZA de la rue Exemple 00000 Villexemple' }, { fournisseur: { nom: 'Société Exemple SARL', siren: '987654324' }, fiche: null }),
+    // Relecture Fable de la PR 1309 (C2) : le nom du vendeur écrit en lettres « pleine largeur » (U+FF21…) : refusé par la règle de saisie, jamais rangé.
+    facture(14, { nom: '\uFF2D\uFF21\uFF34\uFF25\uFF32\uFF29\uFF21\uFF35\uFF38 INVENTES', adresse: '9 chemin Inconnu 99999 Ailleurs' }),
   ];
   const monter = (o = {}) => {
     const fs = o.fs ?? fauxFirestore();
@@ -598,6 +603,19 @@ describe('A1 « Accepter ce nom » : alias_client_accepter (le serveur relit la 
     for (const n of [3, 4, 5]) await assert.rejects(accepter(s, n, { avertissement: 'rouge' }), refuse(400, 'alias_vendeur'), `facture ${n}, même avec un avertissement`);
     assert.equal(fs.lots.length, 0);
     assert.equal(texteAlias('alias_vendeur'), 'Ce nom est celui du fournisseur de la facture : impossible de l’accepter.');
+  });
+  test('11 bis [A1] relecture Fable B1 : inversion calculée sur une facture ORANGE (adresse exacte ou même ville) : 400 alias_vendeur, avec ou sans avertissement, rien d\'écrit', async () => {
+    const { s, fs } = monter();
+    for (const n of [12, 13]) {
+      for (const autre of [{}, { avertissement: 'adresse' }, { avertissement: 'rouge' }]) await assert.rejects(accepter(s, n, autre), refuse(400, 'alias_vendeur'), `facture ${n} ${JSON.stringify(autre)}`);
+    }
+    assert.equal(fs.lots.length, 0);
+  });
+  test('11 ter [A1] relecture Fable C2 : un nom en lettres « pleine largeur » (qui contournait le contrôle du vendeur) : 400 alias_caracteres, à l\'ajout comme à l\'acceptation', async () => {
+    const { s, fs } = monter();
+    for (const autre of [{}, { avertissement: 'rouge' }]) await assert.rejects(accepter(s, 14, autre), refuse(400, 'alias_caracteres'), JSON.stringify(autre));
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: '\uFF2D\uFF21\uFF34\uFF25\uFF32\uFF29\uFF21\uFF35\uFF38 INVENTES' }), refuse(400, 'alias_caracteres'));
+    assert.equal(fs.lots.length, 0);
   });
   test('11 [A1] fournisseur de la base, règle de saisie (« & », plus de 120 caractères), facture déjà verte (409) : refusés, rien d\'écrit', async () => {
     const { s, fs } = monter();

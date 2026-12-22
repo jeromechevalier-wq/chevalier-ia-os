@@ -852,7 +852,7 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     assert.match(alias, /\{ type: 'update', collection: COLLECTION_REGLAGES, id: DOCUMENT_ECRAN, donnees: \{ \[CHAMP_ALIAS\]: apres \} \}/);
     assert.equal(alias.split('id: DOCUMENT_ECRAN, donnees:').length - 1, 2, `${EXCEPTION_ALIAS} : deux formes d'écriture de la fiche, pas une de plus`);
     // Lot fermé (relecture Fable 1) : 4 écritures (set ou update de la fiche, journal, copie « avant ») ; aucune suppression ; chaque `collection:` vise la fiche ou le journal ;
-    // COLLECTION_REGLAGES 7 fois (définition, relecture, 2 formes d'écriture, journal, copie, garde) ; aucune autre fiche de la maison nommée.
+    // COLLECTION_REGLAGES 8 fois (définition, relecture, 2 formes d'écriture, journal, copie, garde, relecture du journal) ; aucune autre fiche de la maison nommée.
     const compter = (x) => alias.split(x).length - 1;
     assert.equal(compter('type: '), 4, `${EXCEPTION_ALIAS} : 4 écritures dans le lot`);
     assert.equal(compter('delete'), 0);

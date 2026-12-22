@@ -118,15 +118,15 @@ export async function lireModulesEcran(donnees, { maintenant = Date.now } = {}) 
   return { etat, brut };
 }
 
-/**
- * Contrôle « Destinataire » de l'assistant des Achats (J5) : rend `{ fiche, ancien, incomplet }`, la fiche « Identité légale » et l'ancien champ de la fiche d'écran.
- * Lecture seule, même cache que ci-dessus. Une lecture en échec n'efface pas l'autre (comme à l'écran) ; `incomplet` dit qu'il en manque une.
- */
 /** A1 « Accepter ce nom » (22/12/2026) : la fiche Identité légale relue À NEUF (aucun cache), en lecture seule ; la porte des alias rejoue le contrôle « Destinataire » avec elle. */
 export async function lireFicheIdentiteLegale(donnees) {
   return donnees.document(COLLECTION_REGLAGES_MAISON, 'identite');
 }
 
+/**
+ * Contrôle « Destinataire » de l'assistant des Achats (J5) : rend `{ fiche, ancien, incomplet }`, la fiche « Identité légale » et l'ancien champ de la fiche d'écran.
+ * Lecture seule, même cache que ci-dessus. Une lecture en échec n'efface pas l'autre (comme à l'écran) ; `incomplet` dit qu'il en manque une.
+ */
 export async function lireIdentiteAchats(donnees, { maintenant = Date.now } = {}) {
   const [fiche, ecran] = await Promise.allSettled([donnees.document(COLLECTION_REGLAGES_MAISON, 'identite'), lireFicheEcran(donnees, maintenant)]);
   const ecranLu = ecran.status === 'fulfilled' && ecran.value.connue;

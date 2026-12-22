@@ -4,7 +4,7 @@
 //  - `alias_client_ajouter` { nom }, `alias_client_modifier` { ancien, nom }, `alias_client_retirer` { nom } : rendent { ok, alias } (la liste écrite).
 // Stockage inchangé : le champ `identite_destinataire.alias` de reglages_maison/ecran (Firestore), lu par le contrôle « Destinataire » (PR 1126). Aucune ligne de la base n'est écrite.
 // B7 (22/12/2026, décisions du propriétaire) : (1) plus de limite de 10 noms (la borne de longueur d'un nom reste) ; (2) chaque nom garde QUAND et COMMENT il a été retenu
-// (`origine` : 'main' = saisi à la main dans la carte, 'facture' = bouton « Ajouter aux noms de l'entreprise » d'une facture, toujours le clic d'une personne) : c'est la ligne
+// (`origine` : 'main' = saisi à la main dans la carte, 'facture' = bouton « Accepter ce nom » d'une facture depuis A1, `alias_client_accepter` seulement, toujours le clic d'une personne) : c'est la ligne
 // de journal (crm_audit) déjà écrite dans le MÊME lot qui le garde (champs `nom`, `origine`, et `ancien` pour une modification) : aucun autre document n'est écrit. Un nom ajouté
 // avant le 22/12/2026 n'a pas ces champs : « – ⓘ » à l'écran. (3) `alias_client_lire` avec `details: true` rend aussi `retenus` (relus dans le journal, alias-retenus.js)
 // et `vus` ({ nom: nombre de factures adressées à ce nom }, lu dans la base de l'espace ; base illisible : null).
@@ -265,6 +265,8 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
     if (c.sansBouton === 'vendeur' || c.sansBouton === 'inverse') throw refus(400, 'alias_vendeur');
     const nom = typeof c.nomAAccepter === 'string' ? c.nomAAccepter : '';
     if (!nom) throw refus(409, 'alias_rien_a_accepter');
+    // Relecture Fable de la PR 1309 (C2) : un nom qui change à la normalisation (lettres « pleine largeur », ligatures…) n'est jamais comparable : refusé AVANT tout le reste.
+    if (nom.normalize('NFKC') !== nom) throw refus(400, 'alias_caracteres');
     const attendu = RISQUES_NOM.includes(c.avertissement) ? c.avertissement : null;
     if (attendu !== avertissement) throw refus(409, 'alias_avertissement_different');
     if (nom.length > ALIAS_LONGUEUR_MAX) throw refus(400, 'alias_trop_long');

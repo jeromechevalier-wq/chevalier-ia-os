@@ -30,7 +30,13 @@ export const BULLES_SANS_BOUTON = Object.freeze({
 /** La bulle ⓘ du titre « Destinataire » (seulement quand la ligne « Nom lu » est affichée). Seconde phrase seule : le bouton « Acquitter » n'existe pas encore à l'écran. */
 export const BULLE_TITRE_DESTINATAIRE = 'Accepter : c’est bon pour cette facture et pour toutes les suivantes.';
 /** Le message d'un refus de la porte (texte choisi d'après le code, jamais d'après un message reçu). */
-export const messageRefusNom = (e) => texteAlias(typeof e?.codeServeur === 'string' ? e.codeServeur : typeof e?.code === 'string' ? e.code : null, typeof e?.detail === 'string' ? e.detail : '');
+// Relecture Fable de la PR 1309 (C5) : action inconnue (le serveur n'est pas encore republié) = « Pas disponible pour l'instant… », jamais « Réessaie » ; un refus de droits
+// (le compte n'est plus titulaire depuis l'ouverture de la page) = le texte des droits de ce bouton.
+const CODES_REFUS_NOM = Object.freeze({ action_inconnue: 'alias_indisponible', alias_reserve: 'alias_reserve_accepter' });
+export const messageRefusNom = (e) => {
+  const code = typeof e?.codeServeur === 'string' ? e.codeServeur : typeof e?.code === 'string' ? e.code : null;
+  return texteAlias(CODES_REFUS_NOM[code] ?? code, typeof e?.detail === 'string' ? e.detail : '');
+};
 
 /** Le contrôle montre-t-il une ligne « Nom lu » ? (la bulle ⓘ du titre et la demande des droits en dépendent) */
 export const montreNomLu = (c) => c?.id === 'destinataire' && typeof c.nomLuDestinataire === 'string' && c.nomLuDestinataire !== '';

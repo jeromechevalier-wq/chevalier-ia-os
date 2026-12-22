@@ -316,14 +316,24 @@ function sansBoutonVendeur(c, f, inverse) {
   if (fiche !== '' && fiche === nomEssentiel(c.nomAAccepter)) return { ...sansAcceptation(c), sansBouton: 'vendeur' };
   return inverse ? { ...sansAcceptation(c), sansBouton: 'inverse' } : c;
 }
-export function controleDestinataireFacture(f, x, identite = null) {
-  const c = controleDestinataire(x, identite);
-  const inv = c.etat === 'anomalie' ? detecterInversion(x, identite) : null;
-  if (!inv) return sansBoutonVendeur(c, f, false);
+/** Le fournisseur de la FICHE a-t-il été corrigé pour y mettre ce que la lecture avait pris pour le destinataire (nom ou SIREN) ? */
+function inversionCorrigee(f, inv) {
   const d = inv.destinataire;
   const sirenDest = String(d.siret ?? d.siren ?? '').replace(/\D/g, '').slice(0, 9);
   const nom = nomEssentiel(f?.fournisseur ?? '');
-  const corrige = (nom !== '' && nom === nomEssentiel(d.nom)) || (sirenDest !== '' && String(f?.fournisseur_siren ?? '') === sirenDest);
+  return (nom !== '' && nom === nomEssentiel(d.nom)) || (sirenDest !== '' && String(f?.fournisseur_siren ?? '') === sirenDest);
+}
+export function controleDestinataireFacture(f, x, identite = null) {
+  const c = controleDestinataire(x, identite);
+  // Relecture Fable de la PR 1309 (B1) : hors rouge, une inversion probable ne change ni l'état ni la phrase, mais retire le bouton « Accepter ce nom » (le nom lu serait
+  // celui du vendeur) tant que le fournisseur de la fiche n'est pas corrigé ; corrigé, le nom lu est celui de la fiche : `sansBoutonVendeur` le refuse comme « vendeur ».
+  if (c.etat !== 'anomalie') {
+    const invHorsRouge = c.nomAAccepter ? detecterInversion(x, identite) : null;
+    return sansBoutonVendeur(c, f, !!invHorsRouge && !inversionCorrigee(f, invHorsRouge));
+  }
+  const inv = detecterInversion(x, identite);
+  if (!inv) return sansBoutonVendeur(c, f, false);
+  const corrige = inversionCorrigee(f, inv);
   if (!corrige) return sansBoutonVendeur({ ...c, phrase: `${c.phrase} ; fournisseur et destinataire peut-être inversés : corrige le fournisseur` }, f, true);
   const { nomLuDestinataire: _lu, ...refait } = sansAcceptation(controleDestinataire({ ...x, destinataire: inv.fournisseur }, identite));
   // Le bloc a été reconnu comme le client (numéro, alias ou nom) et la personne a corrigé le fournisseur : plus d'alerte, sauf un numéro lu qui contredit.

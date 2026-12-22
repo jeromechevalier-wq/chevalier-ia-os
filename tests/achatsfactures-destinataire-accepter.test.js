@@ -6,9 +6,9 @@ import assert from 'node:assert/strict';
 import {
   controleDestinataire, controleDestinataireFacture, VERSION_REGLE, RISQUES_NOM, PHRASE_ADRESSE_AUTRE_NOM, PHRASE_AUTRE_FORME, PHRASE_NOM_DECLARE,
 } from '../js/modules/achatsfactures/controles.js';
-import { identiteDestinataire, aliasRanges, ALIAS_BORNE_LECTURE } from '../js/modules/achatscommun/identite-destinataire.js';
-import { ALIAS_BORNE_TECHNIQUE } from '../js/modules/achatscommun/alias-saisie.js';
-import { AVERTISSEMENTS_NOM, BULLES_SANS_BOUTON, BULLE_TITRE_DESTINATAIRE, LIBELLE_ACCEPTER_NOM } from '../js/modules/achatsfactures/nom-entreprise.js';
+import { identiteDestinataire, aliasRanges, aliasSur, ALIAS_BORNE_LECTURE } from '../js/modules/achatscommun/identite-destinataire.js';
+import { ALIAS_BORNE_TECHNIQUE, verifierAlias } from '../js/modules/achatscommun/alias-saisie.js';
+import { AVERTISSEMENTS_NOM, BULLES_SANS_BOUTON, BULLE_TITRE_DESTINATAIRE, LIBELLE_ACCEPTER_NOM, messageRefusNom } from '../js/modules/achatsfactures/nom-entreprise.js';
 import { lireIdentiteAchats, viderCacheConfigurationMaison, DUREE_CACHE_ECRAN_MS } from '../functions/src/coeur/config.js';
 
 const ESPACE = '900000001';
@@ -67,6 +67,22 @@ describe('A1 : règle du contrôle (quel nom, quel avertissement)', () => {
     const inconnu = ctl({ nom: null, adresse: AILLEURS });
     assert.deepEqual([inconnu.phrase, inconnu.nomAAccepter, inconnu.nomLuDestinataire], ['Adressée à « inconnu »', undefined, undefined]);
   });
+  test('4 bis [A1] relecture Fable B1 : inversion calculée HORS du rouge (vendeur lu à l\'adresse exacte ou dans la même ville) : état et phrase inchangés, aucun nom, raison « inverse » ; fournisseur corrigé : « vendeur »', () => {
+    for (const [adresse, avant] of [[BONNE, null], [VILLE, 'adresse']]) {
+      const x = { fournisseur: { nom: 'SAS Exemple', siren: ESPACE }, destinataire: { nom: 'VENDEUR INVENTE', adresse, siren: null, siret: null } };
+      const brut = controleDestinataire(x, IDENT);
+      assert.deepEqual([brut.etat, brut.nomAAccepter, brut.avertissement], ['alerte', 'VENDEUR INVENTE', avant], `sans la règle de la facture, le bouton serait proposé (${adresse})`);
+      const c = controleDestinataireFacture({ fournisseur: null }, x, IDENT);
+      assert.deepEqual([c.etat, c.phrase, c.nomAAccepter, c.avertissement, c.sansBouton, c.nomLuDestinataire], ['alerte', brut.phrase, undefined, undefined, 'inverse', 'VENDEUR INVENTE'], adresse);
+      const corrige = controleDestinataireFacture({ fournisseur: 'VENDEUR INVENTE' }, x, IDENT);
+      assert.deepEqual([corrige.nomAAccepter, corrige.sansBouton], [undefined, 'vendeur'], `corrigé (${adresse})`);
+    }
+  });
+  test('C2 [A1] relecture Fable : un nom qui change à la normalisation (pleine largeur, ligature, exposant) n\'est pas un alias sûr ; accents et casse restent permis', () => {
+    for (const mauvais of ['\uFF2D\uFF21\uFF34\uFF25\uFF32\uFF29\uFF21\uFF35\uFF38 INVENTES', 'O\uFB01CE EXEMPLE', 'EXEMPLE\u00B2 BATI']) assert.equal(aliasSur(mauvais), false, mauvais);
+    for (const bon of ['ENTREPRISE EXEMPLE BÂTIMENT', 'Société Exemple', 'STE EXEMPLE 04']) assert.equal(aliasSur(bon), true, bon);
+    assert.equal(verifierAlias('\uFF2D\uFF21\uFF34\uFF25\uFF32\uFF29\uFF21\uFF35\uFF38 INVENTES', { liste: [] }), 'alias_caracteres');
+  });
   test('5 [A1] orange « autre forme juridique » : avertissement « forme » ; une fois accepté, la même facture est verte et le nom légal reste reconnu', () => {
     const c = ctl({ nom: 'SCI Exemple', adresse: BONNE });
     assert.deepEqual([c.etat, c.phrase], ['alerte', PHRASE_AUTRE_FORME]);
@@ -89,6 +105,12 @@ describe('A1 : règle du contrôle (quel nom, quel avertissement)', () => {
     for (const r of RISQUES_NOM) assert.match(AVERTISSEMENTS_NOM[r], /Ce nom sera accepté sur toutes les factures\.$/, r);
     assert.equal(BULLES_SANS_BOUTON.inverse, 'Pas de bouton : la lecture a sans doute échangé le fournisseur et le destinataire. Corrige le fournisseur de la facture.');
     assert.equal(BULLES_SANS_BOUTON.droits, 'Seul le titulaire de l’espace peut accepter un nom.');
+  });
+  test('C5 [A1] relecture Fable : action inconnue (serveur pas encore republié) = « Pas disponible pour l’instant… », jamais « Réessaie » ; droits retirés = texte des droits', () => {
+    assert.equal(messageRefusNom({ codeServeur: 'action_inconnue' }), 'Pas disponible pour l’instant : recharge la page dans un instant.');
+    assert.equal(messageRefusNom({ code: 'action_inconnue' }), 'Pas disponible pour l’instant : recharge la page dans un instant.');
+    assert.equal(messageRefusNom({ codeServeur: 'alias_reserve' }), 'Seul le titulaire de l’espace peut accepter un nom.');
+    assert.equal(messageRefusNom({ codeServeur: 'alias_vendeur' }), 'Ce nom est celui du fournisseur de la facture : impossible de l’accepter.');
   });
 });
 

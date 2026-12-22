@@ -25,6 +25,9 @@ const textes = (v) => (Array.isArray(v) ? v.map(texte).filter(Boolean).slice(0, 
 /** Un alias sûr : lettres latines, chiffres, espaces et ponctuation courante seulement (« Ωmega » ou « A+B » se confondraient avec d'autres noms une fois normalisés), au moins 3 lettres ou chiffres dont 2 lettres (« A », « 04 », « M. » reconnaîtraient n'importe qui). */
 export function aliasSur(a) {
   if (typeof a !== 'string' || !/^[\p{Script=Latin}\p{N}\s.,'’()/-]+$/u.test(a)) return false;
+  // Relecture Fable de la PR 1309 (C2) : lettres « pleine largeur », ligatures, exposants… sont « latines » mais disparaissent à la normalisation : un tel nom ne serait plus
+  // comparable (il contournait le contrôle du vendeur). Refusé : seul un texte déjà dans sa forme simple (NFKC) est un alias sûr.
+  if (a.normalize('NFKC') !== a) return false;
   const base = a.normalize('NFD').replace(/[̀-ͯ]/g, '');
   return (base.match(/[A-Za-z0-9]/g) ?? []).length >= 3 && (base.match(/[A-Za-z]/g) ?? []).length >= 2;
 }
