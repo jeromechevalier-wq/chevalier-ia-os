@@ -12,7 +12,7 @@ import { SQL_MOTEUR, SQL_FACTURE_ET_SCAN } from '../functions/src/base/factures-
 import { SQL_REPERES, SQL_LIGNES_POUR_REPERES, noterReperesFacture, SQL_AUTRES_NUMEROS } from '../functions/src/base/factures-reperes.js';
 import { MOTIF_ECO as MOTIF_ECO_SOURCE, estEcoContribution } from '../functions/src/base/lecture-factures/eco-contribution.js';
 import { MOTIF_ECO as MOTIF_ECO_ECRAN, estEcoContribution as estEcoEcran, indexerReperes, reperesLus, cadresDeLigne, cadresDeBon } from '../js/modules/achatsfactures/reperes-facture.js';
-import { pdf, xmlFacturX } from './_pdf-essai.js';
+import { pdf, xmlFacturX, pdfScanTableau } from './_pdf-essai.js';
 import { lirePdf } from '../functions/src/base/lecture-factures/pdf.js';
 import { repererFacture } from '../functions/src/base/lecture-factures/reperes.js';
 import { pdfDeRangees, ligne, texte } from './_factures-reperage-pdf.js';
@@ -196,16 +196,16 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
   return Object.assign(e, base, { ouvrir, actifs, rattrapables });
 }
 
-/** Le faux client d'IA : un `fetch` qui garde ce qu'il a reçu et répond par des cadres qui collent aux lignes de la dernière facture lue. */
-function fauxFetch(m, { coupe = null, statut = 200, avant = null, cadres = null, sansCout = false } = {}) {
+/** Le faux client d'IA : un `fetch` qui garde ce qu'il a reçu et répond par des RANGÉES posées sur la page (PR « OCR des scans ») qui portent les lignes de la dernière facture lue. */
+function fauxFetch(m, { coupe = null, statut = 200, avant = null, rangees = null, sansCout = false } = {}) {
   return async (url, opts) => {
     const corps = JSON.parse(opts.body);
     m.appelsIA.push({ url, corps });
     if (avant) await avant();
     if (statut !== 200) return { ok: false, status: statut, json: async () => ({}) };
     const lignes = m.dernieresLignes.filter((l) => !l.ajoutee_a_la_main);
-    const liste = cadres ?? lignes.map((l, i) => ({ n: i + 1, page: 1, x: 0.1, y: 0.2 + 0.05 * i, largeur: 0.8, hauteur: 0.02, texte: `${l.reference_fournisseur} ${l.designation} ${l.quantite} ${String(l.montant_ht.toFixed(2)).replace('.', ',')}` }));
-    return { ok: true, status: 200, json: async () => ({ id: `gen-${m.appelsIA.length}`, model: 'exemple/modele', choices: [{ message: { content: JSON.stringify({ cadres: liste }) }, finish_reason: coupe ?? 'stop' }], usage: sansCout ? { prompt_tokens: 800, completion_tokens: 50 } : { prompt_tokens: 800, completion_tokens: 50, cost: 0.02 } }) };
+    const liste = rangees ?? lignes.map((l, i) => ({ page: 1, box_2d: [200 + 50 * i, 100, 220 + 50 * i, 900], cellules: [l.reference_fournisseur, l.designation, String(l.quantite), String(l.montant_ht.toFixed(2)).replace('.', ',')] }));
+    return { ok: true, status: 200, json: async () => ({ id: `gen-${m.appelsIA.length}`, model: 'exemple/modele', choices: [{ message: { content: JSON.stringify({ rangees: liste }) }, finish_reason: coupe ?? 'stop' }], usage: sansCout ? { prompt_tokens: 800, completion_tokens: 50 } : { prompt_tokens: 800, completion_tokens: 50, cost: 0.02 } }) };
   };
 }
 
@@ -228,7 +228,7 @@ function fausseFiche({ fiche = { comptes_jerome_seul: [TITULAIRE] }, panne = fal
   });
 }
 
-function service(m, { titulaires = [TITULAIRE], cle = 'cle-essai', limite = 200, fetchImpl = null, journal = [], donnees = undefined } = {}) {
+function service(m, { titulaires = [TITULAIRE], cle = 'cle-essai', limite = 200, fetchImpl = null, journal = [], donnees = undefined, lireOCR = undefined } = {}) {
   const s = creerServiceRepereLot({
     lireConfiguration: async () => { m.lectures += 1; return { espace: 'espace-a', bucket: 'bucket-essai' }; },
     ouvrirConnexion: m.ouvrir,
@@ -240,6 +240,7 @@ function service(m, { titulaires = [TITULAIRE], cle = 'cle-essai', limite = 200,
     maintenant: () => m.horloge,
     journal: (j) => journal.push(j),
     ...(donnees === undefined ? {} : { donnees }),
+    ...(lireOCR === undefined ? {} : { lireOCR }),
   });
   const appeler = (action, extra = {}, appelant = { voie: 'navigateur', email: TITULAIRE }) => s.executer(appelant, { action: `achats_reperes_lot_${action}`, ...extra });
   return { s, appeler, journal };
@@ -755,7 +756,7 @@ describe('12d.3 12d.15 l\'appel à l\'IA par le service : cadres, coût, clé', 
     for (const coupe of ['length', null]) {
       const m = monde();
       m.ajouterFacture(1, { fichier: PDF_SCAN });
-      const t = service(m, { fetchImpl: fauxFetch(m, { coupe: coupe ?? 'stop', cadres: coupe ? undefined : [] }) });
+      const t = service(m, { fetchImpl: fauxFetch(m, { coupe: coupe ?? 'stop', rangees: coupe ? undefined : [] }) });
       const p = await preparerTout(t.appeler, 'essai');
       const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
       assert.equal(r.issue, 'ia_sans_cadre');
@@ -1622,5 +1623,61 @@ describe('C5a correctifs de relecture : réservation, plafond illisible, essai q
     const etat = await t.appeler('etat');
     assert.equal(etat.essai.lignes_mesurees >= 50, true);
     assert.equal(etat.essai.lignes_sans_cadre >= 20, true);
+  });
+});
+
+// PR « OCR des scans » (22/12/2026) : un scan passe d'abord par l'OCR du serveur (gratuit) ; l'IA n'est appelée que s'il reste des lignes à montant sans cadre, et elle ne fait que POSER des rangées.
+describe('OCR des scans : l\'OCR du serveur d\'abord, l\'IA seulement pour ce qui manque', () => {
+  test('O1 un scan entièrement repéré par l\'OCR (vrai moteur, image inventée, sans réseau) : aucun appel payant, passage « trouves », aucun coût', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: pdfScanTableau() });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    assert.equal(p.plan.genres.pdf_scanne, 1);
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'trouves');
+    assert.equal(m.appelsIA.length, 0, 'aucun appel à l\'IA');
+    assert.equal(m.coutsIa.length, 0);
+    assert.equal(m.passages[0].cout_eur, null);
+    assert.equal(m.passages[0].tentatives, 0, 'aucune tentative payante consommée');
+    const lignes = m.reperes.filter((x) => x.nature === 'ligne').sort((a, b) => a.position - b.position);
+    assert.deepEqual(lignes.map((x) => x.position), [1, 2]);
+    assert.ok(lignes[0].y < lignes[1].y, 'la ligne 1 est au-dessus de la ligne 2');
+    assert.ok(lignes.every((x) => x.y > 0.15 && x.y < 0.26 && x.hauteur < 0.03), 'chaque cadre sur sa rangée du tableau inventé');
+  });
+  test('O2 l\'OCR ne trouve qu\'une ligne : UN appel ; le cadre de l\'OCR est gardé, l\'IA complète l\'autre ; le coût est noté', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const seule = [[[{ t: 'REF-A1', cadre: { x: 0.05, y: 0.5, l: 0.1, h: 0.015 } }, { t: '600,00', cadre: { x: 0.8, y: 0.5, l: 0.1, h: 0.015 } }]]];
+    const t = service(m, { lireOCR: async () => seule });
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'trouves');
+    assert.equal(m.appelsIA.length, 1);
+    assert.equal(m.appelsIA[0].corps.model, 'google/gemini-3.8-flash');
+    assert.equal(m.appelsIA[0].corps.response_format.json_schema.name, 'rangees');
+    const lignes = m.reperes.filter((x) => x.nature === 'ligne').sort((a, b) => a.position - b.position);
+    assert.deepEqual(lignes.map((x) => [x.position, x.y]), [[1, 0.5], [2, 0.25]], 'ligne 1 : l\'OCR ; ligne 2 : la rangée posée par l\'IA');
+    assert.equal(m.passages[0].cout_eur, 0.018);
+    assert.equal(m.coutsIa.length, 1);
+  });
+  test('O3 une panne de l\'OCR ne bloque rien : l\'IA est appelée comme avant', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const t = service(m, { lireOCR: async () => { throw new Error('OCR en panne'); } });
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.issue, 'trouves');
+    assert.equal(m.appelsIA.length, 1);
+    assert.equal(m.reperes.filter((x) => x.nature === 'ligne').length, 2);
+  });
+  test('O4 rien de la base ne part à l\'IA : ni désignation, ni référence, ni montant', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN });
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    const envoye = JSON.stringify(m.appelsIA[0].corps).replace(/data:application\/pdf;base64,[A-Za-z0-9+/=]+/, '');
+    assert.ok(!/REF-A1|Tube cuivre|Raccord|600|300/.test(envoye));
   });
 });

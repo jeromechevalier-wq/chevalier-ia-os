@@ -2,7 +2,8 @@
 // Module Achats (factures), PR 12d-1 (migration 130) : le RATTRAPAGE EN LOT des repères de surlignage des anciennes factures, avec un essai sur dix factures puis la suite. Écran seulement, titulaire seul.
 // CINQ actions d'un seul service (préfixe `achats_reperes_lot_`) : `etat` (lecture), `preparer` (recense les fichiers par le code seul), `traiter` (UN passage par appel), `annuler_essai` (retour arrière exact de l'essai),
 // `plafond` (C5a, 22/12/2026 : le plafond d'argent de l'IA pour l'espace, champ `reperes_ia_plafond_eur` de la fiche reglages_maison/maison, écrit par le serveur avec sa ligne de journal ; titulaire seul).
-// Le code d'abord : un PDF texte ou un Factur-X se range par le code seul (briques de la 12c : `repererFacture`, `noterReperesFacture`), gratuit. SEUL un PDF scanné peut appeler l'IA (`lecture-factures/reperes-ia.js`) :
+// Le code d'abord : un PDF texte ou un Factur-X se range par le code seul (briques de la 12c : `repererFacture`, `noterReperesFacture`), gratuit. Un PDF scanné passe d'abord par l'OCR du serveur, gratuit
+// (PR « OCR des scans », `lecture-factures/ocr.js`) ; s'il reste des lignes sans cadre, et seulement alors, il peut appeler l'IA (un modèle de vision qui POSE les rangées ; le code choisit) :
 // jamais un PDF texte (re-trié avant l'envoi), jamais une photo (JPG, PNG : `image_non_lue`), jamais un montant ni une quantité dans la consigne. Un appel payant n'a lieu qu'après une RÉSERVATION (issue `en_cours`,
 // `tentatives` + 1, `appel_le`) ; au plus deux appels payants par facture, pour toujours. Le plafond du jour et le coût se comptent dans la table des passages, JAMAIS en relisant `couts_ia` (aucun droit de lecture n'est ajouté).
 // Le rattrapage ne modifie jamais une facture, une ligne, un scan ni un montant : il range des repères (par la fonction de la 127) et ses propres passages. Il ne dépend d'aucune donnée de client.
@@ -19,7 +20,8 @@ import { MOTIF_ECO } from './lecture-factures/eco-contribution.js';
 import { repererFacture } from './lecture-factures/reperes.js';
 import { trierFormat, FORMATS } from './lecture-factures/format.js';
 import { creerClientIA, STATUTS_REFUS } from './lecture-factures/client-ia.js';
-import { lireCadresParIA, LIGNES_IA_MAX, DELAI_IA_REPERES_MS } from './lecture-factures/reperes-ia.js';
+import { LIGNES_IA_MAX } from './lecture-factures/reperes-ia.js';
+import { pagesParOCR, cadresDuScan, lignesAReperer, lireRangeesParIA, DELAI_RANGEES_SCAN_MS, PAGES_RANGEES_MAX } from './lecture-factures/ocr.js';
 import { PAGES_LECTURE_MAX } from './lecture-factures/pdf.js';
 import { nomSecretLecture } from './lecture-courrier.js';
 import { LECTURES_IA_PAR_JOUR, limiteValide } from './lecture-limite.js';
@@ -216,7 +218,8 @@ export async function genreDuFichier(octets) {
  * Fabrique le service. Tout est injecté : lireConfiguration, ouvrirConnexion, stockage ({ lire }), comptesTitulaires (fonction asynchrone : `comptes_jerome_seul`), lireSecret (clé OpenRouter), lireLimiteJour,
  * fetchImpl (pour les essais : jamais le vrai service), maintenant, journal. Rend `{ prefixe, ecranSeulement: true, executer(appelant, demande), actions }`.
  */
-export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stockage, comptesTitulaires, lireSecret = async () => '', lireLimiteJour = async () => undefined, fetchImpl = globalThis.fetch, maintenant = Date.now, journal = () => {}, donnees = null }) {
+export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stockage, comptesTitulaires, lireSecret = async () => '', lireLimiteJour = async () => undefined, fetchImpl = globalThis.fetch, maintenant = Date.now, journal = () => {}, donnees = null,
+  lireOCR = (octets) => pagesParOCR(octets) }) {
   const acces = creerAccesBase({ ouvrirConnexion, maintenant });
   // C5a : le plafond d'argent de l'espace, relu À NEUF dans la fiche de la maison (`donnees` : coeur/donnees.js, jamais le cache de 60 s). Tout doute : le défaut (1 €).
   const plafondCentimes = () => lirePlafondCentimes(donnees);
@@ -526,11 +529,8 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         return { issue: nb ? 'trouves' : null, ids, nb };
       };
 
-      // (C) PDF texte et Factur-X : le code seul.
-      if (genre === 'pdf_texte' || genre === 'facturx') {
-        let liste = [];
-        const pages = tri?.pages_positionnees;
-        if (Array.isArray(pages) && pages.length === tri.pages) liste = repererFacture({ pages, lignes: lignesLues, bons: scan?.extraction?.bons ?? [], extraction: scan?.extraction, autresNumeros });
+      // Le rangement SANS appel payant (PDF texte, Factur-X, et scan entièrement repéré par l'OCR du serveur) : verrou, relecture du passage, UN appel de la fonction de la 127, clôture.
+      const rangerGratuit = async (liste) => {
         try {
           const r = await ecriture(async (cx) => {
             const ligne = (await cx.interroger(SQL.relire, [passage.id])).rows[0];
@@ -550,17 +550,35 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
           noter('erreur', e?.code ?? 'erreur');
           return sortie(issue, { reste: p.reste, fini: p.fini, plafond_atteint: false });
         }
+      };
+
+      // (C) PDF texte et Factur-X : le code seul.
+      if (genre === 'pdf_texte' || genre === 'facturx') {
+        let liste = [];
+        const pages = tri?.pages_positionnees;
+        if (Array.isArray(pages) && pages.length === tri.pages) liste = repererFacture({ pages, lignes: lignesLues, bons: scan?.extraction?.bons ?? [], extraction: scan?.extraction, autresNumeros });
+        return rangerGratuit(liste);
       }
 
-      // (D) PDF scanné : l'IA. Jamais pour un passage qui n'est pas noté « scan » (le fichier a changé depuis le recensement : erreur, sans appel).
+      // (D) PDF scanné : l'OCR du serveur, puis l'IA s'il reste des lignes. Jamais pour un passage qui n'est pas noté « scan » (le fichier a changé depuis le recensement : erreur, sans appel).
       if (passage.genre !== 'pdf_scanne') {
         let issue = 'erreur';
         try { issue = await ecriture(async (cx) => (await cx.interroger(SQL.erreur_gratuit, [passage.id])).rows[0]?.issue ?? 'erreur'); } catch { /* repris plus tard */ }
         const p = await resteApres(); noter('erreur', 'genre_change');
         return sortie(issue, { reste: p.reste, fini: p.fini, plafond_atteint: false });
       }
-      // Trop de lignes : aucun appel.
-      if (lignesLues.length > LIGNES_IA_MAX) return finir('ia_sans_cadre', lignesLues.length);
+      // (D1) L'OCR du serveur, gratuit : les mots posés sur chaque page, puis les règles du code (`cadresDuScan`). Une panne de l'OCR ne perd rien : aucun cadre de cette source.
+      const preuves = { bons: scan?.extraction?.bons ?? [], extraction: scan?.extraction, autresNumeros };
+      let parOCR = [];
+      try {
+        const pagesOCR = await lireOCR(octets);
+        if (Array.isArray(pagesOCR) && pagesOCR.length === tri.pages) parOCR = cadresDuScan({ pages: pagesOCR, lignes: lignesLues, ...preuves });
+      } catch { parOCR = []; }
+      const manquent = lignesAReperer(lignesLues).filter((l) => !parOCR.some((c) => c.nature === 'ligne' && Number(c.position) === Number(l.position)));
+      // (D2) Toutes les lignes à montant ont leur cadre : rangé sans appel payant. Trop de lignes ou de pages pour l'IA : on garde ce que l'OCR a trouvé, sinon « ia_sans_cadre » comme avant.
+      const iaPossible = lignesLues.length <= LIGNES_IA_MAX && tri.pages <= PAGES_RANGEES_MAX;
+      if (!manquent.length || (!iaPossible && parOCR.some((c) => c.nature === 'ligne'))) return rangerGratuit(parOCR);
+      if (!iaPossible) return finir('ia_sans_cadre', lignesLues.length);
       let cle = '';
       try { cle = String((await lireSecret(nomSecretLecture(config.espace))) ?? '').trim(); } catch { cle = ''; }
       if (!cle) {
@@ -611,8 +629,10 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
       let lu = null;
       let echec = null;
       try {
-        const client = creerClientIA({ cle, fetchImpl, delaiMs: DELAI_IA_REPERES_MS });
-        lu = await lireCadresParIA({ client, octets, lignes: lignesLues, nbPages: tri.pages });
+        // (D3) UN appel : le modèle de vision pose les rangées à montant de chaque page (rien de la base ne part : ni ligne, ni montant) ; le CODE choisit, après les cadres de l'OCR (gardés).
+        const client = creerClientIA({ cle, fetchImpl, delaiMs: DELAI_RANGEES_SCAN_MS });
+        const r = await lireRangeesParIA({ client, octets, nbPages: tri.pages });
+        lu = { appel: r.appel, cadres: r.tronquee ? parOCR : cadresDuScan({ pages: r.pages, lignes: lignesLues, ...preuves, deja: parOCR }) };
       } catch (e) { echec = e; }
       if (echec) {
         const abandon = reservation.tentative >= 2;
