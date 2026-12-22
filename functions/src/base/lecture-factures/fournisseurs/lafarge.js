@@ -44,7 +44,8 @@ const RE_NUM_BON = /^(\d{4,7}[A-Z]?)(?: (.+))?$/;
 const MONTANT = /^\d{1,3}(?: \d{3})*,\d{2}$/;
 const PRIX = /^\d{1,3}(?: \d{3})*,\d{2,4}$/;
 const QUANTITE = /^(\d{1,6}(?:,\d{1,3})?) ([A-Za-z][A-Za-z0-9]{0,4})$/;
-const CHIFFREE = /\d,\d{2}$/;
+// Un montant n'importe où dans la rangée (pas seulement à la fin) : « 12,00 », « 1 234,56 » ; jamais un code collé à des lettres comme « CL0,40 ».
+const CHIFFREE = /(?:^|[\s|])\d{1,3}(?: \d{3})*,\d{2}(?=$|[\s|])/;
 
 const nombre = (s) => Number(String(s).replace(/\s/g, '').replace(',', '.'));
 const cellules = (t) => String(t ?? '').split('|').map((c) => c.trim()).filter((c) => c !== '');
@@ -92,6 +93,7 @@ function rangeeDatee(texte) {
   const c = cellules(texte);
   const d = RE_DATEE.exec(c[0] ?? '');
   if (!d) return null;
+  if (Number(d[1]) < 1 || Number(d[1]) > 31 || Number(d[2]) < 1 || Number(d[2]) > 12) return null;   // une date impossible : jamais un bon (la rangée fait abstenir le code)
   let j = 1;
   const site = d[3] ?? c[j++];
   if (!site || !RE_SITE.test(site)) return null;
@@ -101,6 +103,7 @@ function rangeeDatee(texte) {
   let numero = null;
   let libelle;
   let suite;
+  if (b && b[2] && !/^\d{5}/.test(b[1])) return null;   // un N° collé au libellé : 5 chiffres au moins, sinon c'est peut-être le début du libellé (jamais un faux bon)
   if (b) {
     numero = b[1];
     libelle = b[2] ?? q.reste[1];
@@ -179,7 +182,10 @@ function analyser(rangees) {
       const adresse = entre.length && /^\d/.test(entre.at(-1)) ? entre.pop() : null;
       const nom = [ch[1], ...entre].join(' ').replace(/\s+/g, ' ').trim();
       if (!nom) return null;
-      chantier = { nom: nom.slice(0, 200), adresse: [adresse, rangees[suite[kPostal]].texte.trim()].filter(Boolean).join(' ').slice(0, 300) };
+      // Des rangées entre le nom et le code postal, mais aucune ne commence par un chiffre : on ne sait pas où finit le nom et où commence l'adresse.
+      // Le chantier n'est pas donné (null) ; la lecture des lignes continue.
+      const douteux = !adresse && entre.length > 0;
+      chantier = douteux ? null : { nom: nom.slice(0, 200), adresse: [adresse, rangees[suite[kPostal]].texte.trim()].filter(Boolean).join(' ').slice(0, 300) };
       n += kPostal + 1;
       etat = 'chantier';
       bon = null;
@@ -210,6 +216,7 @@ function analyser(rangees) {
       continue;
     }
     // etat === 'chantier'
+    if (ch) return null;   // un second « Chantier: » sans « SOUS TOTAL CHANTIER » avant lui : mise en page inconnue, le code s'abstient
     const st = RE_SOUS_TOTAL.exec(t);
     if (st) {
       const c = cellules(st[1]);
@@ -369,7 +376,7 @@ export default Object.freeze({
   // Ce que fait ce fichier, dit simplement (lecture seule, Réglages › Lecture IA › « Règles de lecture ») : même cadre que simc.js. AUCUNE logique ne s'en sert.
   regles: Object.freeze([
     { code: 'reconnaissance', nom: 'Reconnaissance', quoi: 'Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom.', depuis: DEPUIS, ref: REF },
-    { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Lues par le code, sans IA, si son SIREN est sur la rangée « RCS » du vendeur ; mise en page inconnue ou chiffres faux au centime : lecture commune.', depuis: DEPUIS, ref: REF },
+    { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Lues par le code si son SIREN est sur la rangée « RCS » ; IBAN et adresse du fournisseur complétés par un appel d\'IA (coût noté). Sinon : lecture commune.', depuis: DEPUIS, ref: REF },
     { code: 'type', nom: 'Facture ou avoir', quoi: 'Le type vient du titre imprimé (« FACTURE Nº » ou « AVOIR Nº ») : un avoir est lu comme un avoir.', depuis: DEPUIS, ref: REF },
     { code: 'pages_ignorees', nom: 'Pages de texte ignorées', quoi: 'Seules les pages qui portent le titre répété de la facture sont lues ; les conditions de vente et les pages de texte ne le sont jamais.', depuis: DEPUIS, ref: REF },
     { code: 'totaux', nom: 'Totaux', quoi: 'Total HT sur la rangée « VOLUME TOTAL CLIENT », TVA et TTC sur le tableau des taux et « à payer », même sur une autre page ; tout doit tomber juste au centime.', depuis: DEPUIS, ref: REF },
@@ -378,7 +385,7 @@ export default Object.freeze({
     { code: 'lignes_du_bon', nom: 'Lignes d\'un bon', quoi: 'Immobilisation, voyage incomplet, surcharge, contribution, pompe : des lignes du bon, gardées avec leur prix ; une ligne sans prix ni montant compte pour 0.', depuis: DEPUIS, ref: REF },
     { code: 'eco_participation', nom: 'Éco-participation', quoi: 'Chaque éco-participation est gardée, hors articles, avec sa quantité et son prix imprimés.', depuis: DEPUIS, ref: REF },
     { code: 'indicateurs_beton', nom: 'Poids CO2 et classe', quoi: 'Le poids CO2 et la classe imprimés sur la rangée du béton sont gardés à part ; jamais dans la quantité, le prix ni la désignation.', depuis: DEPUIS, ref: REF },
-    { code: 'frais_facturation', nom: 'Coût de facturation', quoi: 'La ligne du coût de facturation est hors articles, hors de tout bon et de tout chantier.', depuis: DEPUIS, ref: REF },
+    { code: 'cout_facturation', nom: 'Coût de facturation', quoi: 'La ligne du coût de facturation est hors articles, hors de tout bon et de tout chantier.', depuis: DEPUIS, ref: REF },
     { code: 'format_ancien', nom: 'Ancienne mise en page', quoi: 'L\'ancienne mise en page (avant avril 2026) n\'est pas lue par le code : la lecture commune décide.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_lignes', nom: 'Cadres jaunes des lignes', quoi: 'Ce fichier repère lui-même la rangée de chaque ligne ; un cadre prend la ligne entière ; sans preuve, la règle commune.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon est surligné sur sa rangée « date, site, N° de bon » ; sans preuve sûre, aucun cadre.', depuis: DEPUIS, ref: REF },

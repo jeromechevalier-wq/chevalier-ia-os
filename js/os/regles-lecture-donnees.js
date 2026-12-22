@@ -819,7 +819,7 @@ export default {
         {
           "code": "lecture_par_code",
           "nom": "Lecture par le code",
-          "quoi": "Lues par le code, sans IA, si son SIREN est sur la rangée « RCS » du vendeur ; mise en page inconnue ou chiffres faux au centime : lecture commune.",
+          "quoi": "Lues par le code si son SIREN est sur la rangée « RCS » ; IBAN et adresse du fournisseur complétés par un appel d'IA (coût noté). Sinon : lecture commune.",
           "depuis": "2026-12-22",
           "ref": "PR Lafarge"
         },
@@ -880,7 +880,7 @@ export default {
           "ref": "PR Lafarge"
         },
         {
-          "code": "frais_facturation",
+          "code": "cout_facturation",
           "nom": "Coût de facturation",
           "quoi": "La ligne du coût de facturation est hors articles, hors de tout bon et de tout chantier.",
           "depuis": "2026-12-22",

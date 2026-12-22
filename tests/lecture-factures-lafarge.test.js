@@ -312,7 +312,7 @@ describe('L12 et L13. Réglages et écran', () => {
   test('L12.1 règles décrites ; consigne valable pour tous les formats (aucun mot propre à une mise en page)', () => {
     const x = decrireReglesFournisseurs().find((r) => r.id === 'lafarge');
     assert.equal(x.lecture_par_code, true);
-    for (const c of ['reconnaissance', 'lecture_par_code', 'type', 'pages_ignorees', 'totaux', 'bons', 'chantier', 'lignes_du_bon', 'eco_participation', 'indicateurs_beton', 'frais_facturation', 'format_ancien', 'cadres_lignes', 'cadres_bons', 'consigne_ia']) {
+    for (const c of ['reconnaissance', 'lecture_par_code', 'type', 'pages_ignorees', 'totaux', 'bons', 'chantier', 'lignes_du_bon', 'eco_participation', 'indicateurs_beton', 'cout_facturation', 'format_ancien', 'cadres_lignes', 'cadres_bons', 'consigne_ia']) {
       assert.ok(x.regles.some((r) => r.code === c), c);
     }
     assert.match(REGLE.consigne, /bloc de plusieurs lignes/);
@@ -322,5 +322,40 @@ describe('L12 et L13. Réglages et écran', () => {
     assert.equal(titreBon(doc().bons[0]), 'BL n° 100001 · 05/06 · Chantier : 99999 CHANTIER ESSAI DU TEST');
     assert.ok(FOURNISSEURS_AVEC_BONS.regles.includes('lafarge'));
     assert.ok(aDesBonsLisibles({ extraction: { regle_fournisseur: 'lafarge' } }));
+  });
+});
+
+describe('L14. Abstentions ajoutées après relecture', () => {
+  const remplacer = (de, par) => FACTURE().map((p) => p.map((r) => (r === de ? par : r)));
+  test('L14.1 un second « Chantier: » sans « SOUS TOTAL CHANTIER » avant lui : abstention', () => {
+    const p = FACTURE();
+    p[0] = p[0].flatMap((r) => (r === BON2[0] ? ['Chantier: AUTRE CHANTIER', '2 Rue Deux', '99998 Villedeux', r] : [r]));
+    assert.deepEqual(REGLE.lire(p).documents, []);
+  });
+  test('L14.2 une rangée entre le nom et le code postal qui ne commence pas par un chiffre : chantier non donné, lignes lues quand même', () => {
+    const p = FACTURE().map((pg) => pg.map((r) => (r === '1 Rue Inventée' ? 'Rue Inventée' : r)));
+    const d = doc(p);
+    assert.ok(d, 'la lecture ne tombe pas');
+    assert.equal(d.lu.lignes.length, 13);
+    assert.ok(d.bons.length === 3 && d.bons.every((b) => b.chantier === null && b.adresse_chantier === null));
+  });
+  test('L14.3 un N° de bon collé au libellé : 5 chiffres au moins, sinon abstention ; dans sa propre cellule, 4 chiffres suffisent', () => {
+    assert.deepEqual(REGLE.lire(remplacer(BON1[0], '05/06 SITE AB | 1001 BETON ESSAI C25/30 | 150 20 | - | 29 | GWR2 | 5 M3 | 100,00 | 500,00 | 1')).documents, []);
+    assert.equal(REGLE.rangeeDeBon('05/06 SITE AB | 1001 BETON ESSAI | 5 M3 | 100,00 | 500,00 | 1'), null);
+    const d = doc(remplacer(BON2[0], '06/06 | SITE CD | 1002 | BETON ESSAI C25/30 | 140 30 | - | 39 | GWR3 | 10 M3 | 100,00 | 1 000,00 | 1'));
+    assert.equal(d.bons[1].numero, '1002');
+  });
+  test('L14.4 un montant au milieu d\'une rangée de forme inconnue : abstention ; un code collé à des lettres (« CL0,40 ») n\'est pas un montant', () => {
+    const p = FACTURE();
+    p[0] = p[0].flatMap((r) => (r === BON1[1] ? ['Remise exceptionnelle 5,00 accordée', r] : [r]));
+    assert.deepEqual(REGLE.lire(p).documents, []);
+    const q = FACTURE();
+    q[0] = q[0].flatMap((r) => (r === BON1[1] ? ['Note : béton CL0,40 demandé', r] : [r]));
+    assert.ok(doc(q), 'du texte libre sans montant ne fait pas abstenir');
+  });
+  test('L14.5 une date de bon impossible (jour 32, mois 13) : jamais un bon, abstention', () => {
+    assert.deepEqual(REGLE.lire(remplacer(BON1[0], BON1[0].replace('05/06', '32/06'))).documents, []);
+    assert.deepEqual(REGLE.lire(remplacer(BON1[0], BON1[0].replace('05/06', '05/13'))).documents, []);
+    assert.equal(REGLE.rangeeDeBon(BON1[0].replace('05/06', '00/06')), null);
   });
 });
