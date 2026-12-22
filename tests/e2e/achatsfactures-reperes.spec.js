@@ -45,7 +45,8 @@ const REPERES = [
 
 /** Le faux réseau : la facture a1 (ou `statut`), ses lignes, ses repères (`sansTable` : base arrêtée avant 127), le PDF. */
 // `releve` : une SECONDE facture du même fichier PDF (un relevé de deux factures) : { id, numero, lignes, reperes }.
-async function poser(page, { reperes = REPERES, sansTable = false, statut = 'a_valider', lignes = LIGNES, bons = [BON], releve = null } = {}) {
+// C7 : `empreinte` : 'auto' (l'empreinte `lignes_lues` des lignes lues, qui colle), null (facture SANS empreinte : ancienne facture, ou sans bons ni prix imprimés), ou un tableau imposé (qui ne colle plus).
+async function poser(page, { reperes = REPERES, sansTable = false, statut = 'a_valider', lignes = LIGNES, bons = [BON], releve = null, empreinte = 'auto' } = {}) {
   await ecrireDocument('base_parametres/connexion', FICHE);
   await page.addInitScript(({ factures, lignes, reperes: rp, sansTable: st, autres }) => {
     window.__appels = [];
@@ -69,7 +70,7 @@ async function poser(page, { reperes = REPERES, sansTable = false, statut = 'a_v
     window.__accesBase = { fetchImpl, jeton: 'jeton-fictif', claims: { role: 'authenticated', espace_base: 'espace-essai' } };
   }, {
     factures: listeComplete().filter((f) => f.id === 'a1').flatMap(({ chantiers, etablissements_fournisseur, ...f }) => {
-      const une = { ...f, statut, chantier_id: null, etablissement_id: null, fichier_path: 'espace-essai/a1.pdf', extraction: { ...f.extraction, lignes_lues: lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => l.montant_ht), bons } };
+      const une = { ...f, statut, chantier_id: null, etablissement_id: null, fichier_path: 'espace-essai/a1.pdf', extraction: { ...f.extraction, lignes_lues: empreinte === 'auto' ? lignes.filter((l) => !l.ajoutee_a_la_main).map((l) => l.montant_ht) : empreinte ?? undefined, bons } };
       // La seconde facture du relevé : le MÊME fichier, son propre numéro, ses propres lignes.
       return releve ? [une, { ...une, id: releve.id, numero: releve.numero, extraction: { ...f.extraction, lignes_lues: releve.lignes.map((l) => l.montant_ht), bons: [] } }] : [une];
     }),
@@ -387,4 +388,104 @@ test('N8 l\'ouverture sur la page du numéro vaut au premier affichage de la fac
   await page.evaluate(() => { window.location.hash = '#/achatsfactures/examiner/a1'; });
   await expect(page.locator('[data-bloc="lignes"] tbody tr[data-ligne="1"]')).not.toContainText('Article fictif 9');
   await expect(numeroDePage(page)).toHaveText('Page 2 sur 2');
+});
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// C7 (22/12/2026) : lignes cliquables et cadrées sur les factures SANS empreinte `lignes_lues`. Règle : le cadre d'une ligne n'est montré que si son repère pointe l'identifiant même de cette ligne
+// lue ; si un seul repère de la facture pointe un identifiant inconnu, aucun cadre de la facture n'est montré. Ordinateur seulement. Captures (900 px, barre latérale rognée) seulement si
+// CAPTURES_C7 donne un dossier (jamais écrites dans le dépôt).
+const BULLE_NON_DISPONIBLE = 'Cadre non disponible : les lignes de cette facture ne sont plus celles qui ont été lues.';
+const BULLE_INTROUVABLE = 'Repère non trouvé : l\'élément est lu mais je ne sais pas où il est écrit sur la page.';
+const REPERES_LIGNES = REPERES.filter((r) => r.nature === 'ligne');   // lignes 1 et 2 (la ligne 3 n'a pas de cadre)
+async function photoC7(page, nom, cible = null) {
+  const dossier = process.env.CAPTURES_C7;
+  if (!dossier) return;
+  mkdirSync(dossier, { recursive: true });
+  const x = Math.max(0, Math.round((await page.locator('.page-examiner').boundingBox()).x));
+  if (page.viewportSize().width !== x + 900) await page.setViewportSize({ width: x + 900, height: 900 });
+  await page.waitForTimeout(400);
+  if (cible) await cible.evaluate((el) => { el.style.scrollMarginTop = '150px'; el.scrollIntoView({ block: 'start' }); });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: `${dossier}/${nom}.png`, animations: 'disabled', clip: { x, y: 0, width: 900, height: 900 } });
+}
+const ouvrirBulle = async (page) => { await phrase(page).locator('button[data-role="info"]').click(); await expect(phrase(page).locator('[role="tooltip"]')).toBeVisible(); };
+
+test('C7-1 facture sans lignes_lues, repères concordants : chaque rangée lue est cliquable, le clic pose le cadre de CETTE ligne ; une ligne sans repère dit « Repère non trouvé »', async ({ page }) => {
+  await ouvrir(page, { empreinte: null, bons: [], reperes: REPERES_LIGNES });
+  for (const n of [1, 2, 3]) await expect(rangee(page, n)).toHaveClass(/ligne-reperable/);
+  await rangee(page, 2).click();
+  await expect(cadres(page)).toHaveCount(1);
+  const f = await fractions(page);
+  expect(f.page === 1 && proche(f.x, 0.1) && proche(f.y, 0.3) && proche(f.l, 0.6) && proche(f.h, 0.04)).toBe(true);
+  await expect(phrase(page)).toHaveText('Ligne 2 : cadre posé sur la facture.');
+  await expect(rangee(page, 2)).toHaveClass(/repere-actif/);
+  await rangee(page, 1).click();
+  expect(proche((await fractions(page)).y, 0.2)).toBe(true);
+  await photoC7(page, '1-sans-empreinte-cadre-pose', page.locator('[data-bloc="lignes"]'));
+  await rangee(page, 3).click();
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phrase(page)).toHaveText('Ligne 3', { useInnerText: true });
+  await expect(phrase(page).locator('[role="tooltip"]')).toHaveText(BULLE_INTROUVABLE);
+  await ouvrirBulle(page);
+  await photoC7(page, '2-sans-empreinte-ligne-sans-repere', page.locator('[data-bloc="lignes"]'));
+});
+
+test('C7-2 facture sans lignes_lues : la ligne ajoutée à la main n\'est jamais cliquable', async ({ page }) => {
+  await ouvrir(page, { empreinte: null, bons: [], reperes: REPERES_LIGNES });
+  await expect(rangee(page, 4)).not.toHaveClass(/ligne-reperable/);
+  await expect(rangee(page, 4)).not.toHaveAttribute('tabindex', /.*/);
+  await rangee(page, 4).click();
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phrase(page)).toBeHidden();
+});
+
+test('C7-3 un repère pointe une ligne inconnue (incoherent) : aucun cadre de ligne ; « Ligne n » + ⓘ « Cadre non disponible » ; le cadre du numéro reste affiché par défaut, comme avant', async ({ page }) => {
+  const numero = { ligne_id: 'l1', nature: 'facture', page: 1, x: '0.550000', y: '0.060000', largeur: '0.300000', hauteur: '0.035000' };
+  await ouvrir(page, { empreinte: null, bons: [], reperes: [...REPERES_LIGNES, { ...REPERES_LIGNES[0], ligne_id: 'l9' }, numero] });
+  await expect(cadres(page)).toHaveCount(1);   // rien de choisi : le cadre du numéro, comme avant C7
+  await expect(cadres(page)).toHaveAttribute('aria-label', 'Numéro de la facture');
+  for (const n of [1, 2]) {
+    await rangee(page, n).click();
+    await expect(cadres(page)).toHaveCount(0);
+    await expect(phrase(page)).toHaveText(`Ligne ${n}`, { useInnerText: true });
+    await expect(phrase(page).locator('[data-role="donnee-manquante"]')).toHaveCount(0);
+    await expect(phrase(page).locator('[role="tooltip"]')).toHaveText(BULLE_NON_DISPONIBLE);
+  }
+  await ouvrirBulle(page);
+  await photoC7(page, '3-incoherent-cadre-non-disponible', page.locator('[data-bloc="lignes"]'));
+});
+
+test('C7-4 empreinte qui colle : rendu inchangé (rangées cliquables, cadre de la ligne, titre du bon cliquable)', async ({ page }) => {
+  await ouvrir(page);
+  await expect(page.locator('[data-bloc="lignes"] tr[data-role="bon"].ligne-reperable')).toHaveCount(1);
+  await rangee(page, 2).click();
+  await expect(cadres(page)).toHaveCount(1);
+  expect(proche((await fractions(page)).y, 0.3)).toBe(true);
+  await expect(phrase(page)).toHaveText('Ligne 2 : cadre posé sur la facture.');
+  await photoC7(page, '4-empreinte-qui-colle-inchange', page.locator('[data-bloc="lignes"]'));
+});
+
+test('C7-5 empreinte qui ne colle plus (lecture_changee) : jamais un cadre ; « Ligne n » + ⓘ « Cadre non disponible »', async ({ page }) => {
+  await ouvrir(page, { empreinte: [100, 999, 300], bons: [], reperes: REPERES_LIGNES });
+  await rangee(page, 1).click();
+  await expect(cadres(page)).toHaveCount(0);
+  await expect(phrase(page)).toHaveText('Ligne 1', { useInnerText: true });
+  await expect(phrase(page).locator('[role="tooltip"]')).toHaveText(BULLE_NON_DISPONIBLE);
+});
+
+test('C7-6 facture sans lignes_lues et sans repère (cas vide) : rangées non cliquables, comme avant', async ({ page }) => {
+  await ouvrir(page, { empreinte: null, bons: [], reperes: [] });
+  for (const n of [1, 2, 3]) {
+    await expect(rangee(page, n)).not.toHaveClass(/ligne-reperable/);
+    await expect(rangee(page, n)).not.toHaveAttribute('tabindex', /.*/);
+  }
+  await rangee(page, 1).click();
+  await expect(phrase(page)).toBeHidden();
+  await photoC7(page, '5-sans-repere-non-cliquable', page.locator('[data-bloc="lignes"]'));
+});
+
+test('C7-10 lecture des repères en échec (table absente) sur une facture sans lignes_lues : rangées non cliquables, aucune erreur affichée', async ({ page }) => {
+  await ouvrir(page, { empreinte: null, bons: [], sansTable: true });
+  await expect(rangee(page, 1)).not.toHaveClass(/ligne-reperable/);
+  await expect(page.locator('[data-bloc="lignes"] [role="alert"]')).toHaveCount(0);
 });

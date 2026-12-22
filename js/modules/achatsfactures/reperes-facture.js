@@ -14,6 +14,8 @@ export const TEXTES_REPERES = Object.freeze({
   introuvable: 'Repère non trouvé : l\'élément est lu mais je ne sais pas où il est écrit sur la page.',
   scan: 'Document scanné : l\'élément ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.',
   libelles: Object.freeze({ ligne: 'Ligne de la facture', bl: 'Numéro de BL', chantier: 'Chantier', facture: 'Numéro de la facture' }),
+  // C7 (22/12/2026) : les lignes de la facture ne sont plus celles qui ont été lues (empreinte qui ne colle plus, ou un repère qui pointe une ligne inconnue) : aucun cadre.
+  nonDisponible: 'Cadre non disponible : les lignes de cette facture ne sont plus celles qui ont été lues.',
   voirLigne: 'Voir cette ligne sur la facture',
   voirBon: 'Voir ce bon sur la facture',
 });
@@ -70,6 +72,39 @@ const cadre = (r) => ({ page: r.page, x: r.x, y: r.y, l: r.l, h: r.h, role: r.na
 /** Une rangée peut-elle être cliquée ? Seulement une ligne LUE (jamais ajoutée à la main ni ignorée), reconnue (elle a son identifiant) et seulement si les lignes enregistrées sont celles qui ont été lues. */
 export const rangeeReperable = (ligne, lectureColle) => Boolean(lectureColle && ligne && ligne.id && !ligne.ajoutee_a_la_main && !ligne.ligne_vide);
 
+/**
+ * C7 (22/12/2026) : peut-on se servir des cadres des LIGNES de cette facture ? Règle de fond : « Notre logiciel ne fait pas de suppositions » ; « un faux cadre est pire que pas de cadre ».
+ * Les cadres sont rangés par IDENTIFIANT de ligne (jamais par position) : le cadre d'une ligne n'est montré que si son repère pointe l'identifiant même de cette ligne lue ; si un seul repère
+ * de la facture pointe un identifiant inconnu, aucun cadre de la facture n'est montré. Rien n'est deviné par la position, le texte ou le montant.
+ * `extraction` : celle de la facture ; `lignes` : les lignes affichées (`toutesLignes`) ; `index` : le résultat de `indexerReperes` (ou null : lecture des repères en échec).
+ * Rend un état nommé (fonction pure, ne lève jamais) :
+ *  - 'colle' : l'empreinte `lignes_lues` existe et colle (`lectureQuiColle`) : comme avant C7 ;
+ *  - 'aucun_repere' : aucun cadre de LIGNE rangé (le cadre du numéro de la facture ne compte pas) : rangées non cliquables, comme avant ;
+ *  - 'lecture_changee' : l'empreinte existe mais ne colle plus : aucun cadre de ligne, le clic dit pourquoi ;
+ *  - 'sans_empreinte_prouve' : pas d'empreinte, et CHAQUE repère (hors numéro de la facture) pointe une ligne lue affichée (pas ajoutée à la main ; une ligne vidée compte) : les cadres sont montrés ;
+ *  - 'incoherent' : pas d'empreinte, et au moins un repère pointe un identifiant absent des lignes lues affichées : aucun cadre de LIGNE, le clic dit pourquoi (le cadre du numéro reste, comme avant C7).
+ * `lectureColle` : le résultat de `lectureQuiColle(extraction, lignes) !== null` (calculé par l'appelant : la fonction des bons reste à un seul endroit, lignes-facture.js).
+ */
+export const ETATS_REPERES = Object.freeze(['colle', 'aucun_repere', 'lecture_changee', 'sans_empreinte_prouve', 'incoherent']);
+export function etatReperes(extraction, lignes, index, lectureColle) {
+  try {
+    if (lectureColle === true) return 'colle';
+    const entrees = index instanceof Map ? [...index.entries()].filter(([cle]) => cle !== ENTREE_NUMERO) : [];
+    if (!entrees.some(([, e]) => e && e.ligne)) return 'aucun_repere';
+    const empreinte = extraction && typeof extraction === 'object' ? extraction.lignes_lues : undefined;
+    if (empreinte !== undefined && empreinte !== null) return 'lecture_changee';
+    // Une ligne VIDÉE par une personne (`ligne_vide`) garde son identifiant et son repère : elle compte comme connue ici (elle reste non cliquable, `rangeeReperable`).
+    const lues = new Set((Array.isArray(lignes) ? lignes : []).filter((l) => l && l.id && !l.ajoutee_a_la_main).map((l) => String(l.id)));
+    return entrees.every(([cle]) => lues.has(String(cle))) ? 'sans_empreinte_prouve' : 'incoherent';
+  } catch {
+    return 'aucun_repere';
+  }
+}
+/** C7 : les rangées LUES sont-elles cliquables ? Oui dès qu'il y a des cadres de ligne (montrés, ou refusés avec leur raison) ; non sans aucun cadre de ligne (comme avant). */
+export const rangeesCliquables = (etat) => etat === 'colle' || etat === 'sans_empreinte_prouve' || etat === 'incoherent' || etat === 'lecture_changee';
+/** C7 : les cadres des lignes peuvent-ils être montrés ? */
+export const cadresDeLignesPermis = (etat) => etat === 'colle' || etat === 'sans_empreinte_prouve';
+
 /** Le cadre d'une ligne ([] s'il n'y en a pas). `index` : le résultat de `indexerReperes`, ou null (lecture manquante : aucun cadre). */
 export const cadresDeLigne = (index, ligneId) => { const r = ligneId ? index?.get(String(ligneId))?.ligne : null; return r ? [cadre(r)] : []; };
 
@@ -121,13 +156,15 @@ export const ligneDuBon = (lignes, bon) => (Array.isArray(lignes) ? lignes.find(
  * Le statut d'un clic : 'trouve' (au moins un cadre), 'scan' (aucun cadre et le PDF est un scan : l'extraction le dit), sinon 'introuvable' (aucun cadre : lecture manquante, facture pas encore reprise,
  * rangée ambiguë). Aujourd'hui la lecture ne note pas le format du PDF dans l'extraction : le cas « scan » ne s'allume que si elle le fait un jour (`extraction.format === 'pdf_scanne'`).
  */
-export function statutReperes(cadres, extraction) {
+// C7 : `etat` (facultatif, `etatReperes`) : une facture 'incoherent' ou 'lecture_changee' donne 'non_disponible' (sa propre bulle).
+export function statutReperes(cadres, extraction, etat) {
   if (Array.isArray(cadres) && cadres.length) return 'trouve';
+  if (etat === 'incoherent' || etat === 'lecture_changee') return 'non_disponible';
   return extraction?.format === 'pdf_scanne' ? 'scan' : 'introuvable';
 }
 
 /** La bulle du ⓘ (dit pourquoi il n'y a pas de cadre), ou null quand le cadre est posé. */
-export const bulleReperes = (statut) => (statut === 'scan' ? TEXTES_REPERES.scan : statut === 'introuvable' ? TEXTES_REPERES.introuvable : null);
+export const bulleReperes = (statut) => (statut === 'scan' ? TEXTES_REPERES.scan : statut === 'introuvable' ? TEXTES_REPERES.introuvable : statut === 'non_disponible' ? TEXTES_REPERES.nonDisponible : null);
 
 /** L'étiquette courte d'une ligne (« Ligne 3 ») et d'un bon (« BL n° … » ; un retour de marchandise : « Retour n° … »). Jamais de texte lu sur le PDF autre que le numéro du bon déjà affiché. */
 export const etiquetteLigne = (ligne) => `Ligne ${ligne.position}`;

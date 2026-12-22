@@ -546,6 +546,16 @@ const SQL_COPIE_140 = 'insert into public.factures_scans (source_nom, source_ref
 const SQL_REMPLACER_140 = 'select public.relecture_code_remplacer_lignes($1, $2::jsonb, $3) as r';
 const SQL_FICHE = 'select public.journaliser_modification(\'factures\', $1, \'modification\', $2, null, $3::jsonb, $4::jsonb)';
 const SQL_RELIER_140 = 'select public.relier_lignes_relues($1) as r';
+// A18 (migration 150) : quand une relecture corrige une référence mal lue, le regroupement en article interne de l'ancien article suit vers le nouveau, SEULEMENT si l'ancien n'a
+// plus aucune ligne et si sa référence fausse contenait la référence imprimée (décision du propriétaire du 22/12/2026) ; sinon rien ne bouge. La base juge chaque cas. Appelé dans la
+// transaction de relier (même voie, même personne), et SEULEMENT pour une facture relue par la règle d'un fournisseur qui le demande (`regroupementSuitReferenceCorrigee` dans son
+// fichier de règles : aujourd'hui un seul fournisseur de visserie). Sans la migration : rien (pas d'ordre entre installation et mise en ligne).
+export const SQL_150_INSTALLEE = 'select to_regprocedure(\'public.regroupement_suit_reference(uuid)\') is not null as installee_150';
+const SQL_SUIVRE_150 = 'select public.regroupement_suit_reference($1) as r';
+/** La règle de lecture `regleId` demande-t-elle que le regroupement suive la référence corrigée ? (code propre au fournisseur : jamais vrai par défaut) */
+export function regroupementSuitReference(regleId) {
+  return typeof regleId === 'string' && REGLES_FOURNISSEURS.some((r) => r.id === regleId && r.regroupementSuitReferenceCorrigee === true);
+}
 // Le recalcul des carnets d'une grosse facture peut dépasser les 10 s de la porte (relecture Fable du croisement 137 × 140, constat 4) : 60 s pour CETTE transaction seulement.
 const SQL_DELAI_RELIER = "select set_config('statement_timeout', '60000', true)";
 /** La marque « liens à refaire » : le signalement qui reste sur la DERNIÈRE fiche d'enquête tant que les liens et les carnets de la facture ne sont pas refaits. */
@@ -631,7 +641,7 @@ async function lirePdf({ lireFacture, stockage, config, espace, affiche }) {
 /**
  * Relit UNE facture par le code (140). `ecrire` false = l'essai : mêmes lectures, même calcul, rien d'écrit ni journalisé. `qui` : l'e-mail vérifié de la personne ;
  * `parOu` : ecran | assistant_claude | assistant_chatgpt | lot. `robot` : l'appelant du rôle de lecture ; `routine` : la porte, voie routine.
- * Rend { factureId, resultat, mots, raisons, signalements, ecrit, fiche, bons, lignes: { avant, apres }, liens: { reportes, reliees, articles_crees, sans_article, carnets_refaits },
+ * Rend { factureId, resultat, mots, raisons, signalements, ecrit, fiche, bons, lignes: { avant, apres }, liens: { reportes, reliees, articles_crees, sans_article, carnets_refaits, regroupements_suivis },
  *   liens_a_refaire, liens_erreur } ; liens_a_refaire vrai = la marque est sur la fiche d'enquête, liens_erreur = le code de l'échec (SQLSTATE ou « echec »).
  */
 export async function relireParCode({ lireFacture, acces, robot, routine, config, factureId, qui, parOu, stockage, espace, versionRegles = 'inconnue', ecrire = false, lot = null, maintenant = Date.now,
@@ -659,7 +669,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     const bilan141 = () => (avec141 ? { lignes_gardees: (d.gardees ?? []).map((g) => ({ position: g.position, raison: g.raison })),
       ...(d.introuvable ? { precision: d.introuvable.precision, position: d.introuvable.position } : {}) } : {});
     const sortie = { factureId, resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: [...d.signalements], ecrit: false, fiche: false, bons: null,
-      lignes: { avant: av.rangees.length, apres: d.remplacer ? doc.lignes.length : av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false }, liens_a_refaire: false, liens_erreur: null,
+      lignes: { avant: av.rangees.length, apres: d.remplacer ? doc.lignes.length : av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false, regroupements_suivis: 0 }, liens_a_refaire: false, liens_erreur: null,
       ...bilan141() };
     if (!ecrire && !detail) return sortie;
     const ecrireScan = Boolean(d.ajout);
@@ -674,6 +684,8 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
     const marque = (versJson(av.derniere?.signalements) ?? []).includes(MARQUE_LIENS);
     // Relier (liens d'article et carnets des hausses) : après une écriture qui change les lignes ou le type, quand des lignes d'une facture dont l'agence est choisie sont
     // restées sans article (R14), ou sur la marque. Pas pour un scan seulement complété (relevés) : rien ne change pour les carnets (constat 5a).
+    // A18 : le regroupement suit la référence corrigée, seulement pour la règle d'un fournisseur qui le demande (celle de la lecture du jour, sinon celle du scan affiché).
+    const suivreRegroupement = regroupementSuitReference(doc?.scan?.extraction?.regle_fournisseur ?? av.affiche?.extraction?.regle_fournisseur ?? null);
     const appelerRelier = av.etat.statut !== 'refusee' && (marque || (ecrireScan && (Boolean(d.remplacer) || Boolean(d.typeChange)))
       || (av.sansArticle > 0 && av.etat.statut === 'acceptee'));
     // La fiche d'APRÈS (scan, lignes, cadres) : celle de l'écriture de ce passage, sinon l'état lu au début.
@@ -773,7 +785,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
         lignesRemplacees = false;
         photoApres = photo(av);
         Object.assign(sortie, { resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: marque ? avecMarque(d.signalements) : [...d.signalements], ecrit: false, fiche: false, bons: null,
-          lignes: { avant: av.rangees.length, apres: av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false }, ...bilan141() });
+          lignes: { avant: av.rangees.length, apres: av.rangees.length }, liens: { reportes: 0, reliees: 0, articles_crees: 0, sans_article: av.sansArticle, carnets_refaits: false, regroupements_suivis: 0 }, ...bilan141() });
         await acces.dansTransaction(config, voie, false, async (cx) => {
           await cx.interroger(SQL_VERROU, [`relecture:${config.espace}:${factureId}`]);
           await cx.interroger(SQL_FICHE, [factureId, voie.utilisateur, JSON.stringify(photo(av)), JSON.stringify(ficheApres(sortie.signalements))]);
@@ -797,7 +809,13 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
       try {
         r = await acces.dansTransaction(config, { ...routine, utilisateur: voie.utilisateur }, false, async (cx) => {
           await cx.interroger(SQL_DELAI_RELIER);
-          return versJson((await cx.interroger(SQL_RELIER_140, [factureId])).rows[0]?.r);
+          const relies = versJson((await cx.interroger(SQL_RELIER_140, [factureId])).rows[0]?.r);
+          // A18 : APRÈS relier (les nouvelles lignes ont leur article), dans la même transaction : un échec annule aussi les liens et laisse la marque « liens à refaire ».
+          let regroupement = null;
+          if (suivreRegroupement && (await cx.interroger(SQL_150_INSTALLEE)).rows[0]?.installee_150 === true) {
+            regroupement = versJson((await cx.interroger(SQL_SUIVRE_150, [factureId])).rows[0]?.r);
+          }
+          return { ...(relies ?? {}), regroupement };
         });
       } catch (e) {
         sortie.liens_a_refaire = true;
@@ -809,6 +827,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
       sortie.liens.reliees = Number(r?.reliees ?? 0);
       sortie.liens.articles_crees = Number(r?.articles_crees ?? 0);
       sortie.liens.carnets_refaits = r?.carnets_refaits === true;
+      sortie.liens.regroupements_suivis = Number(r?.regroupement?.suivis ?? 0);
       // La marque est levée par une fiche courte sans elle (la vue « à reprendre » lit la dernière fiche).
       if (marqueEnBase) await ficheCourte(sortie.signalements.filter((s) => s !== MARQUE_LIENS), { liens_refaits: true, carnets_refaits: sortie.liens.carnets_refaits });
     }

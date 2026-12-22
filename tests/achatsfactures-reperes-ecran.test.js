@@ -130,3 +130,176 @@ describe('12c.4 et 12c.12 les repères sont lus AVEC la page : une lecture de pl
     assert.ok(j.lectures.every((l) => l.table !== 'factures_reperes'));
   });
 });
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// C7 (22/12/2026) : lignes cliquables et cadrées sur les factures SANS empreinte `lignes_lues` (anciennes factures, factures sans bons ni prix imprimés). Règle : le cadre d'une ligne n'est montré
+// que si son repère pointe l'identifiant même de cette ligne lue ; si un seul repère de la facture pointe un identifiant inconnu, aucun cadre de la facture n'est montré. Données INVENTÉES.
+import { etatReperes, rangeesCliquables, cadresDeLignesPermis, cadresAPoser, cadreDuNumero, ETATS_REPERES } from '../js/modules/achatsfactures/reperes-facture.js';
+import { lectureQuiColle, bonsDe } from '../js/modules/achatsfactures/lignes-facture.js';
+
+const c7Lignes = () => [
+  { id: 'a1', position: 1, designation: 'Ciment gris 35 kg', montant_ht: '100.00', valeur_lue_montant_ht: '100.00' },
+  { id: 'a2', position: 2, designation: 'Sable 0/4', montant_ht: '50.00', valeur_lue_montant_ht: '50.00' },
+  { id: 'a3', position: 3, designation: 'Gravier 6/10', montant_ht: '25.00', valeur_lue_montant_ht: '25.00' },
+];
+const c7Repere = (ligne_id, o = {}) => brut({ ligne_id, y: String(0.1 * Number(ligne_id.slice(1))), ...o });
+const c7Index = (reps, lignes = c7Lignes()) => indexerReperes(reperesLus(reps), lignes);
+const c7Etat = (extraction, lignes, index) => etatReperes(extraction, lignes, index, lectureQuiColle(extraction, lignes) !== null);
+// Copie FIGÉE de la règle d'avant C7 (une rangée n'était cliquable que si l'empreinte collait). Ne pas modifier.
+const cliquableAvantC7 = (l, extraction, toutes) => Boolean(lectureQuiColle(extraction, toutes) && l && l.id && !l.ajoutee_a_la_main && !l.ligne_vide);
+const cliquableC7 = (l, extraction, toutes, index) => rangeeReperable(l, rangeesCliquables(c7Etat(extraction, toutes, index)));
+const cadresC7 = (extraction, toutes, index, ligneId) => (cadresDeLignesPermis(c7Etat(extraction, toutes, index)) ? cadresDeLigne(index, ligneId) : []);
+
+describe('C7 lignes cliquables sur les factures sans empreinte lignes_lues', () => {
+  test('C7-1 sans lignes_lues, un repère par ligne lue, identifiants concordants : chaque rangée lue est cliquable et reçoit le cadre de CETTE ligne', () => {
+    const lignes = c7Lignes();
+    const index = c7Index([c7Repere('a1'), c7Repere('a2'), c7Repere('a3')]);
+    assert.equal(c7Etat({}, lignes, index), 'sans_empreinte_prouve');
+    for (const l of lignes) {
+      assert.equal(cliquableC7(l, {}, lignes, index), true);
+      const [c] = cadresC7({}, lignes, index, l.id);
+      assert.deepEqual({ page: c.page, x: c.x, y: c.y, l: c.l, h: c.h }, { page: 1, x: 0.1, y: Math.round(0.1 * l.position * 10000) / 10000, l: 0.6, h: 0.04 });
+    }
+    assert.equal(phraseReperes('Ligne 2', statutReperes(cadresC7({}, lignes, index, 'a2'), {}, 'sans_empreinte_prouve')), 'Ligne 2 : cadre posé sur la facture.');
+    // extraction absente (null) : même état (pas d'empreinte)
+    assert.equal(c7Etat(null, lignes, index), 'sans_empreinte_prouve');
+  });
+  test('C7-1 une ligne lue sans repère (les autres prouvés) : cliquable, sans cadre, bulle « Repère non trouvé » inchangée', () => {
+    const lignes = c7Lignes();
+    const index = c7Index([c7Repere('a1'), c7Repere('a3')]);
+    assert.equal(c7Etat({}, lignes, index), 'sans_empreinte_prouve');
+    assert.equal(cliquableC7(lignes[1], {}, lignes, index), true);
+    const statut = statutReperes(cadresC7({}, lignes, index, 'a2'), {}, 'sans_empreinte_prouve');
+    assert.equal(statut, 'introuvable');
+    assert.equal(bulleReperes(statut), TEXTES_REPERES.introuvable);
+    assert.equal(phraseReperes('Ligne 2', statut), 'Ligne 2');
+  });
+  test('C7-2 une ligne ajoutée à la main et une ligne vide ne sont jamais cliquables (12c.8 conservé)', () => {
+    const lignes = [...c7Lignes(), { id: 'm1', position: null, designation: 'Ajout', ajoutee_a_la_main: true }, { id: 'v1', position: 4, designation: '', ligne_vide: true }];
+    const index = c7Index([c7Repere('a1'), c7Repere('a2'), c7Repere('a3')], lignes);
+    assert.equal(c7Etat({}, lignes, index), 'sans_empreinte_prouve');
+    assert.equal(cliquableC7(lignes[3], {}, lignes, index), false);
+    assert.equal(cliquableC7(lignes[4], {}, lignes, index), false);
+  });
+  test('C7-3 un repère pointe un identifiant absent des lignes lues affichées (incoherent) : aucun cadre de ligne, ni sur cette ligne ni sur les autres ; bulle « Cadre non disponible » ; le numéro reste', () => {
+    const lignes = c7Lignes();
+    const index = c7Index([c7Repere('a1'), c7Repere('a2'), c7Repere('a9')]);
+    assert.equal(c7Etat({}, lignes, index), 'incoherent');
+    for (const l of lignes) {
+      assert.equal(cliquableC7(l, {}, lignes, index), true);
+      assert.deepEqual(cadresC7({}, lignes, index, l.id), []);
+      const statut = statutReperes(cadresC7({}, lignes, index, l.id), {}, 'incoherent');
+      assert.equal(statut, 'non_disponible');
+      assert.equal(bulleReperes(statut), 'Cadre non disponible : les lignes de cette facture ne sont plus celles qui ont été lues.');
+      assert.equal(phraseReperes('Ligne 1', statut), 'Ligne 1');
+    }
+    // le cadre du NUMÉRO de la facture reste posé par défaut, comme avant C7 (aucune fonctionnalité perdue)
+    const avecNumero = c7Index([c7Repere('a1'), c7Repere('a9'), brut({ ligne_id: 'a1', nature: 'facture', y: '0.02' })]);
+    assert.equal(c7Etat({}, lignes, avecNumero), 'incoherent');
+    assert.deepEqual(cadresAPoser(avecNumero, [], false, true).liste.map((c) => c.role), ['facture']);
+    // un repère pointant une ligne AJOUTÉE À LA MAIN (pas une ligne lue) : incoherent
+    const avecAjout = [...c7Lignes(), { id: 'm1', ajoutee_a_la_main: true, position: null }];
+    assert.equal(c7Etat({}, avecAjout, c7Index([c7Repere('a1'), brut({ ligne_id: 'm1' })], avecAjout)), 'incoherent');
+    // une ligne VIDÉE par une personne garde son identifiant et son repère : connue, la facture reste prouvée ; la ligne vidée reste non cliquable
+    const avecVide = [...c7Lignes(), { id: 'v1', ligne_vide: true, position: 4 }];
+    const indexVide = c7Index([c7Repere('a1'), brut({ ligne_id: 'v1' })], avecVide);
+    assert.equal(c7Etat({}, avecVide, indexVide), 'sans_empreinte_prouve');
+    assert.equal(cliquableC7(avecVide[3], {}, avecVide, indexVide), false);
+    // un identifiant VRAIMENT absent, même à côté d'une ligne vidée : incoherent
+    assert.equal(c7Etat({}, avecVide, c7Index([c7Repere('a1'), brut({ ligne_id: 'v1' }), brut({ ligne_id: 'x7' })], avecVide)), 'incoherent');
+    // un repère de BON ou de CHANTIER qui pointe une ligne inconnue suffit aussi
+    assert.equal(c7Etat({}, lignes, c7Index([c7Repere('a1'), brut({ ligne_id: 'a8', nature: 'bl' })])), 'incoherent');
+  });
+  test('C7-4 lignes_lues présent et qui colle : aucun changement (mêmes rangées cliquables, mêmes cadres, bons et prix imprimés)', () => {
+    const lignes = c7Lignes();
+    const extraction = { lignes_lues: [100, 50, 25], bons: [{ numero: 'BL-1', premiere_ligne: 1, derniere_ligne: 3 }], prix_catalogue: { 1: 120 } };
+    for (const reps of [[c7Repere('a1'), c7Repere('a2'), c7Repere('a3')], [c7Repere('a1')], [], [c7Repere('a1'), c7Repere('a9')]]) {
+      const index = c7Index(reps);
+      assert.equal(c7Etat(extraction, lignes, index), 'colle');
+      for (const l of lignes) {
+        assert.equal(cliquableC7(l, extraction, lignes, index), cliquableAvantC7(l, extraction, lignes));
+        assert.deepEqual(cadresC7(extraction, lignes, index, l.id), cadresDeLigne(index, l.id));
+      }
+    }
+    assert.equal(bonsDe(lectureQuiColle(extraction, lignes), 3).length, 1);
+    assert.equal(statutReperes([], {}, 'colle'), 'introuvable');
+  });
+  test('C7-5 lignes_lues présent mais qui ne colle plus (lecture_changee) : jamais un cadre ; au clic « Ligne n » + ⓘ « Cadre non disponible »', () => {
+    const lignes = c7Lignes();
+    const index = c7Index([c7Repere('a1'), c7Repere('a2'), c7Repere('a3')]);
+    for (const extraction of [{ lignes_lues: [100, 50] }, { lignes_lues: [100, 50, 99] }, { lignes_lues: 'abîmé' }]) {
+      assert.equal(c7Etat(extraction, lignes, index), 'lecture_changee');
+      for (const l of lignes) {
+        assert.equal(cliquableAvantC7(l, extraction, lignes), false);   // avant : non cliquable, silencieux
+        assert.equal(cliquableC7(l, extraction, lignes, index), true);
+        assert.deepEqual(cadresC7(extraction, lignes, index, l.id), []);
+        assert.equal(bulleReperes(statutReperes([], extraction, 'lecture_changee')), TEXTES_REPERES.nonDisponible);
+      }
+    }
+  });
+  test('C7-6 aucun repère actif « ligne » (cas vide) : rangées non cliquables comme avant', () => {
+    const lignes = c7Lignes();
+    for (const index of [c7Index([]), new Map(), c7Index([brut({ ligne_id: 'a1', nature: 'bl' })])]) {
+      for (const extraction of [{}, { lignes_lues: [1, 2] }]) {
+        assert.equal(c7Etat(extraction, lignes, index), 'aucun_repere');
+        for (const l of lignes) assert.equal(cliquableC7(l, extraction, lignes, index), false);
+      }
+    }
+  });
+  test('C7-7 les bons et les prix imprimés restent derrière lectureQuiColle : rien de neuf sur une facture sans empreinte', () => {
+    const lignes = c7Lignes();
+    const extraction = { bons: [{ numero: 'BL-1', premiere_ligne: 1, derniere_ligne: 3 }], prix_catalogue: { 1: 120 } };   // sans lignes_lues
+    const index = c7Index([c7Repere('a1'), c7Repere('a2'), c7Repere('a3'), brut({ ligne_id: 'a1', nature: 'bl', y: '0.05' })]);
+    assert.equal(c7Etat(extraction, lignes, index), 'sans_empreinte_prouve');
+    assert.equal(lectureQuiColle(extraction, lignes), null);
+    assert.deepEqual(bonsDe(lectureQuiColle(extraction, lignes), 3), []);   // avant comme après : aucun bon, aucun prix imprimé
+  });
+  test('C7-8 une éco-contribution reste sans cadre ; deux repères de même nature pour la même ligne : aucun des deux', () => {
+    const lignes = [...c7Lignes(), { id: 'e1', position: 4, designation: 'Eco-contribution DEEE', montant_ht: '1.00' }];
+    const index = c7Index([c7Repere('a1'), c7Repere('a2'), c7Repere('a3'), brut({ ligne_id: 'e1', y: '0.6' })], lignes);
+    assert.equal(c7Etat({}, lignes, index), 'sans_empreinte_prouve');
+    assert.deepEqual(cadresC7({}, lignes, index, 'e1'), []);
+    const ambigu = c7Index([c7Repere('a1'), c7Repere('a2'), brut({ ligne_id: 'a2', y: '0.7' }), c7Repere('a3')]);
+    assert.equal(c7Etat({}, c7Lignes(), ambigu), 'sans_empreinte_prouve');
+    assert.deepEqual(cadresC7({}, c7Lignes(), ambigu, 'a2'), []);
+    assert.equal(cadresC7({}, c7Lignes(), ambigu, 'a1').length, 1);
+  });
+  test('C7-9 une seule fonction d\'état : tableau « Les lignes » et étapes (examiner.js) passent par etatReperes / rangeesCliquables', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const src = await readFile(new URL('../js/modules/achatsfactures/examiner.js', import.meta.url), 'utf8');
+    assert.match(src, /choixLigne: \(l\) => \(l\?\.id && rangeeReperable\(l, rangeesCliquables\(etatDesReperes\(\)\)\)/);
+    assert.match(src, /const cliquables = rangeesCliquables\(etatDesReperes\(\)\);/);
+    assert.doesNotMatch(src, /rangeeReperable\(l, lu !== null\)/);
+    assert.doesNotMatch(src, /rangeeReperable\(l, lectureQuiColle/);
+    const etape = await readFile(new URL('../js/modules/achatsfactures/affectation-etape.js', import.meta.url), 'utf8');
+    assert.doesNotMatch(etape, /rangeeReperable/);   // l'étape passe par repere().choixLigne, jamais par sa propre règle
+  });
+  test('C7-10 lecture des repères en échec (index nul) : aucun_repere, rangées non cliquables, sans erreur', () => {
+    const lignes = c7Lignes();
+    assert.equal(c7Etat({}, lignes, null), 'aucun_repere');
+    assert.equal(c7Etat({}, lignes, indexerReperes(null, lignes)), 'aucun_repere');
+    for (const l of lignes) assert.equal(cliquableC7(l, {}, lignes, null), false);
+  });
+  test('C7-11 le cadre du numéro de la facture n\'est pas un repère de ligne : seul, aucun_repere pour les lignes, cadre du numéro montré comme avant', () => {
+    const lignes = c7Lignes();
+    const index = c7Index([brut({ ligne_id: 'a1', nature: 'facture', y: '0.02' })]);
+    assert.equal(c7Etat({}, lignes, index), 'aucun_repere');
+    assert.equal(cadresAPoser(index, [], false, true).liste.length, 1);
+    assert.equal(cadreDuNumero(index)[0].role, 'facture');
+    // rangé sous une ligne qui n'existe plus : il ne rend PAS la facture incohérente (hors de la règle d'identifiants)
+    const ailleurs = c7Index([c7Repere('a1'), brut({ ligne_id: 'zz', nature: 'facture', y: '0.02' })]);
+    assert.equal(c7Etat({}, lignes, ailleurs), 'sans_empreinte_prouve');
+  });
+  test('C7-12 la fonction d\'état est pure et ne lève jamais', () => {
+    const bizarres = [undefined, null, 0, 'x', [], {}, new Map(), new Map([[1, null]]), new Map([[{}, { ligne: {} }]])];
+    for (const a of bizarres) for (const b of bizarres) for (const c of bizarres) {
+      const e = etatReperes(a, b, c, false);
+      assert.ok(ETATS_REPERES.includes(e), String(e));
+    }
+    const lignes = [{ id: 7, position: 1 }, { id: null }, null, 'x'];
+    const index = new Map([[7, { ligne: { page: 1, x: 0.1, y: 0.1, l: 0.1, h: 0.1, nature: 'ligne' } }]]);
+    assert.equal(etatReperes({}, lignes, index, false), 'sans_empreinte_prouve');   // identifiant non texte : comparé en texte
+    const gele = Object.freeze(c7Lignes().map((l) => Object.freeze(l)));
+    assert.doesNotThrow(() => etatReperes(Object.freeze({}), gele, c7Index([c7Repere('a1')]), false));
+  });
+});
