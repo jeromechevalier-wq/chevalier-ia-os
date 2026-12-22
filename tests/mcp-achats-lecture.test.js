@@ -209,6 +209,18 @@ describe('Achats par l’assistant : lectures', () => {
     assert.equal((await lire([{ ...bon, premiere_ligne: 2 }])).bons, undefined); // bon sans ligne
   });
 
+  test('B8d plein de carburant (brief B4, 22/12) : véhicule, carte et heure rendus par la porte de lecture quand la lecture les a relevés, absents sinon', async () => {
+    const donnees = donneesDeBase();
+    donnees.lignes_facture = [{ id: id(408), facture_id: F1, position: 1, designation: 'Gazole inventé', montant_ht: 10 }];
+    const bon = { type: 'BL', numero: '000001', date: '2026-01-08', commande: null, chantier: null, premiere_ligne: 1, derniere_ligne: 1 };
+    donnees.factures.find((f) => f.id === F1).extraction = { bons: [{ ...bon, vehicule: 'VEHICULE1', carte: '000001', heure: '08:15' }], lignes_lues: [10] };
+    const r = await service({ base: fausseBase({ donnees }) }).s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.deepEqual(r.bons, [{ type: 'livraison', numero: '000001', date: '2026-01-08', commande: null, chantier: null, premiereLigne: 1, derniereLigne: 1, vehicule: 'VEHICULE1', carte: '000001', heure: '08:15' }]);
+    donnees.factures.find((f) => f.id === F1).extraction = { bons: [bon], lignes_lues: [10] };
+    const sans = await service({ base: fausseBase({ donnees }) }).s.lireFacture({ email: EMAIL, factureId: F1 });
+    assert.deepEqual(Object.keys(sans.bons[0]), ['type', 'numero', 'date', 'commande', 'chantier', 'premiereLigne', 'derniereLigne']);
+  });
+
   test('B8b lignes dans l’ordre des positions', async () => {
     const donnees = donneesDeBase();
     donnees.lignes_facture = [

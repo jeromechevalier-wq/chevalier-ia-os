@@ -508,7 +508,9 @@ function bonsRendus(extraction, nbLignes) {
   const avecLignes = bons.filter((b) => b.derniere_ligne >= b.premiere_ligne); // un bon sans ligne n'est pas rendu
   if (!avecLignes.length) return {};
   return { bons: avecLignes.map((b) => ({ type: b.type === 'AV' ? 'retour' : 'livraison', numero: texte(b.numero), date: texte(b.date), commande: texte(b.commande), chantier: texte(b.chantier),
-    premiereLigne: b.premiere_ligne, derniereLigne: b.derniere_ligne })) };
+    premiereLigne: b.premiere_ligne, derniereLigne: b.derniere_ligne,
+    // Sous un plein de carburant (règle d'un fournisseur, 22/12/2026) : véhicule, numéro de carte et heure imprimés, rendus seulement quand la lecture les a relevés (jamais écrits dans un journal).
+    ...Object.fromEntries(['vehicule', 'carte', 'heure'].flatMap((k) => (texte(b[k]) ? [[k, texte(b[k]).slice(0, 40)]] : []))) })) };
 }
 /** Les prix imprimés sur la facture pour cette position (« Prix un. », éco-contribution unitaire), seulement quand la lecture les a relevés. */
 function imprimesRendus(extraction, position) {
