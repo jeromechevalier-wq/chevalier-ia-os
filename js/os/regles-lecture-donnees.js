@@ -15,7 +15,7 @@ export default {
         "Le chiffre seul collé après le montant HT est le code du taux de TVA, jamais une partie du montant.",
         "Les rangées qui commencent par « *** » ne sont jamais des lignes ; « *** BL N° … du … *** » ouvre un bon de livraison.",
         "Le SIRET et le n° de TVA du vendeur sont en haut à gauche ; ceux plus bas à droite sont ceux du client.",
-        "La « TAXE ACTIVITE POLLUANTE ECO CONTRIB » est une ligne (une éco-contribution), avec sa référence, sa quantité et son prix."
+        "La « TAXE ACTIVITE POLLUANTE ECO CONTRIB » est une éco-contribution : une ligne de frais (\"frais\": true), jamais un article."
       ],
       "regles": [
         {
@@ -63,14 +63,14 @@ export default {
         {
           "code": "point_decimal",
           "nom": "Point décimal",
-          "quoi": "Les nombres sont écrits avec un point décimal et une espace des milliers (« 1 030.31 »).",
+          "quoi": "Les nombres sont écrits avec un point décimal et une espace des milliers (« 1 234.56 »).",
           "depuis": "2026-12-22",
           "ref": "PR F3"
         },
         {
           "code": "suite_designation",
           "nom": "Suite de la désignation",
-          "quoi": "Les rangées courtes sans montant sous une ligne sont la suite de sa désignation ; un avis imprimé sous le tableau n'en fait pas partie.",
+          "quoi": "Une rangée courte d'une cellule sous une ligne est la suite de sa désignation ; une rangée douteuse (date, bon, plusieurs cellules) : le code s'abstient.",
           "depuis": "2026-12-22",
           "ref": "PR F3"
         },
@@ -98,14 +98,14 @@ export default {
         {
           "code": "taxe_eco",
           "nom": "Taxe d'activité polluante",
-          "quoi": "La taxe d'activité polluante éco-contribution est une éco-contribution : une ligne lue, sans cadre jaune (règle commune des éco-contributions).",
+          "quoi": "La taxe d'activité polluante éco-contribution est une éco-contribution : ligne de frais, jamais un article, sans cadre ; quantité et prix gardés à part.",
           "depuis": "2026-12-22",
           "ref": "PR F3"
         },
         {
           "code": "eco_taxe_pied",
           "nom": "Eco-Taxe du pied",
-          "quoi": "Le montant « Eco-Taxe » du pied n'est qu'un rappel de la taxe déjà en ligne : il n'ajoute aucune ligne.",
+          "quoi": "L'« Eco-Taxe » du pied n'ajoute aucune ligne : elle doit valoir la somme des éco-contributions lues, au centime, sinon le code s'abstient.",
           "depuis": "2026-12-22",
           "ref": "PR F3"
         },

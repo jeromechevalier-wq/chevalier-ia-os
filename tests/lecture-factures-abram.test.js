@@ -55,11 +55,13 @@ const PAGE1 = [
   'ABC',
   '*** BL N° 10000002 du 20/01/2030 02 ***',
   '00000003 | 2.00 | Uni | COUPE ESSAI | 2.00 | Uni | 614.15 | 1 228.30 1',
+  '00000002 | 30.00 | TAXE ACTIVITE POLLUANTE ECO CONTRIB | 30.00 | 0.0008 | 0.02 1',
+  '/ECO PART',
   'AVIS IMPRIME SOUS LE TABLEAU : FERMETURE DU 01/08/2030 AU 15/08/2030',
-  'TVA | Taux | Base HT | Montant | Total HT : | 1 530.30 €',
-  'TVA 20.0 % | 1 | 20.0 % | 1 530.30 € | 306.06 € | Eco-Taxe : | 2.00 €',
+  'TVA | Taux | Base HT | Montant | Total HT : | 1 530.32 €',
+  'TVA 20.0 % | 1 | 20.0 % | 1 530.32 € | 306.06 € | Eco-Taxe : | 2.02 €',
   'Total TVA : | 306.06 €',
-  'Total TTC : | 1 836.36 €',
+  'Total TTC : | 1 836.38 €',
   'Echéance au | 28/02/2030 | Acompte versé : | 0.00 €',
   'Client : | 000001',
   'Facture : | 9000000001',
@@ -93,7 +95,7 @@ describe('U2 à U5. Lecture par le code', () => {
   test('U2.1 en-tête : numéro, date, échéance, totaux, SIRET et n° de TVA du VENDEUR (jamais ceux du client), aucun appel IA', async () => {
     const lu = await lire(FACTURE);
     assert.deepEqual([lu.ok, lu.appels.length, lu.regle_fournisseur, lu.scan.extraction.lecture], [true, 0, 'abram', 'code']);
-    assert.deepEqual([lu.scan.numero, lu.scan.date_facture, lu.scan.montant_ht, lu.scan.montant_tva, lu.scan.montant_ttc, lu.scan.type_document], ['9000000001', '2030-01-31', 1530.3, 306.06, 1836.36, 'facture']);
+    assert.deepEqual([lu.scan.numero, lu.scan.date_facture, lu.scan.montant_ht, lu.scan.montant_tva, lu.scan.montant_ttc, lu.scan.type_document], ['9000000001', '2030-01-31', 1530.32, 306.06, 1836.38, 'facture']);
     const x = lu.scan.extraction;
     assert.deepEqual([x.fournisseur.siret, x.fournisseur.siren, x.echeance], [SIRET, SIREN, '2030-02-28']);
     const d = REGLE.lire(FACTURE).documents[0];
@@ -114,6 +116,7 @@ describe('U2 à U5. Lecture par le code', () => {
       ['00000001', 'PROFIL 100 1 X 5000 SUR STOCK', 200, 'Kil', 1.5, 300],
       ['00000002', 'TAXE ACTIVITE POLLUANTE ECO CONTRIB /ECO PART /DEEE /ECO MOBILIER/REP ABC', 1, null, 2, 2],
       ['00000003', 'COUPE ESSAI', 2, 'Uni', 614.15, 1228.3],
+      ['00000002', 'TAXE ACTIVITE POLLUANTE ECO CONTRIB /ECO PART', 30, null, 0.0008, 0.02],
     ]);
     assert.deepEqual([d.nonComprises, d.avertissements], [0, []]);
   });
@@ -129,20 +132,44 @@ describe('U2 à U5. Lecture par le code', () => {
     const faux1 = remplacer('00000001 | 10.00 | ML | PROFIL | 100 | 200.00 | Kil | 1.50 | 300.00 1', '00000001 | 10.00 | ML | PROFIL | 100 | 199.00 | Kil | 1.50 | 300.00 1');
     assert.deepEqual(REGLE.lire(faux1).documents, []);
   });
-  test('U5.1 la taxe d\'activité polluante est une ligne lue (référence, quantité, prix) et une éco-contribution', () => {
-    const l = REGLE.lire(FACTURE).documents[0].lu.lignes[1];
-    assert.deepEqual([l.reference, l.quantite, l.prix_unitaire_ht, l.total_ht], ['00000002', 1, 2, 2]);
-    assert.equal(estEcoContribution(l.designation), true);
+  test('U5.1 la taxe d\'activité polluante est une éco-contribution : ligne de frais (jamais un article), quantité et prix imprimés gardés à part ; deux taxes de même référence, prix à 4 décimales', async () => {
+    const d = REGLE.lire(FACTURE).documents[0];
+    const l = d.lu.lignes[1];
+    assert.deepEqual([l.reference, l.frais, l.total_ht, estEcoContribution(l.designation)], ['00000002', true, 2, true]);
+    assert.deepEqual(d.imprimes.frais_imprimes, { 2: { quantite: 1, prix_unitaire_ht: 2 }, 4: { quantite: 30, prix_unitaire_ht: 0.0008 } });
+    assert.deepEqual(d.lu.lignes.map((x) => x.frais === true), [false, true, false, true], 'les matériaux ne sont pas des frais');
+    const lu = await lire(FACTURE);
+    assert.deepEqual(lu.lignes.map((x) => [x.quantite, x.prix_unitaire_ht, x.montant_ht]), [[200, 1.5, 300], [null, null, 2], [2, 614.15, 1228.3], [null, null, 0.02]], 'la taxe rangée sans quantité ni prix');
+  });
+  test('U5.2 l\'« Eco-Taxe » du pied doit valoir la somme des éco-contributions lues, sinon abstention', () => {
+    assert.deepEqual(REGLE.lire(remplacer('TVA 20.0 % | 1 | 20.0 % | 1 530.32 € | 306.06 € | Eco-Taxe : | 2.02 €', 'TVA 20.0 % | 1 | 20.0 % | 1 530.32 € | 306.06 € | Eco-Taxe : | 2.00 €')).documents, []);
+  });
+});
+
+describe('U3 bis. Dans le doute, le code s\'abstient (pas de supposition)', () => {
+  const sous = (apres, rangee) => [PAGE1.flatMap((r) => (r === apres ? [r, rangee] : [r])), CGV];
+  test('U3.3 une rangée courte qui ressemble à une date ou à un bon, sous une ligne, n\'est pas collée à la désignation : aucun document', () => {
+    assert.equal(REGLE.lire(sous('SUR STOCK', 'LONGUEUR 6 M')).documents.length, 1, 'une vraie suite reste acceptée');
+    assert.deepEqual(REGLE.lire(sous('SUR STOCK', 'LIVRAISON DU 02/01/2030')).documents, []);
+    assert.deepEqual(REGLE.lire(sous('SUR STOCK', 'BL N° 10000009')).documents, []);
+  });
+  test('U3.4 une suite coupée en deux cellules n\'est ni perdue ni collée en silence : aucun document', () => {
+    assert.deepEqual(REGLE.lire(sous('SUR STOCK', '12MM X 12M | X 0,1')).documents, []);
+  });
+  test('U3.5 « Prix public » rempli (un nombre de plus dans la rangée) : la ligne n\'est pas comprise, aucun document', () => {
+    const ligne = '00000003 | 2.00 | Uni | COUPE ESSAI | 2.00 | Uni | 614.15 | 1 228.30 1';
+    assert.deepEqual(REGLE.lire(remplacer(ligne, '00000003 | 2.00 | Uni | COUPE ESSAI | 2.00 | Uni | 700.00 | 614.15 | 1 228.30 1')).documents, []);
+    assert.deepEqual(REGLE.lire(remplacer(ligne, '00000003 | 2.00 | Uni | COUPE ESSAI | 700.00 | 2.00 | Uni | 614.15 | 1 228.30 1')).documents, []);
   });
 });
 
 describe('U6 à U8b. Bons, pied, pages', () => {
   test('U6.1 les rangées « *** » ne sont jamais des lignes ; « *** BL … *** » ouvre un bon ; la « V/Ref. » est gardée mot pour mot, libellé « Réf », commande vide', async () => {
     const lu = await lire(FACTURE);
-    assert.equal(lu.lignes.length, 3);
+    assert.equal(lu.lignes.length, 4);
     assert.deepEqual(lu.scan.extraction.bons.map((b) => [b.type, b.numero, b.date, b.commande, b.chantier, b.libelle_chantier, b.premiere_ligne, b.derniere_ligne]), [
       ['BL', '10000001', '2030-01-15', null, 'TEXTE ESSAI', 'Réf', 1, 2],
-      ['BL', '10000002', '2030-01-20', null, null, 'Réf', 3, 3],
+      ['BL', '10000002', '2030-01-20', null, null, 'Réf', 3, 4],
     ]);
   });
   test('U6.2 une rangée « *** BL … » qui n\'a pas la forme d\'un bon : aucun bon rendu, lecture signalée', () => {
@@ -154,14 +181,16 @@ describe('U6 à U8b. Bons, pied, pages', () => {
       { type: 'BL', numero: '10000001', jour: '15', mois: '01', commande: null, chantier: 'TEXTE ESSAI', chantierSurRangeeSuivante: true });
     assert.equal(REGLE.rangeeDeBon('*** BL N∞ 10000001 du 15/01/2030 02 ***', '*** V/Ref. : TEXTE ESSAI').numero, '10000001', '« N° » mal codé');
     assert.equal(REGLE.rangeeDeBon('*** BL N° 10000001 du 15/01/2030 02 ***', '00000001 | 1.00 | X | 1.00 | 1.00 | 1.00 1').chantier, null);
-    for (const r of ['*** Devis N° 30000001 du 15/01/2030 02 ***', '*** N/Ref. : N° 20000001 du 15/01/2030 02 ***', '*** V/Ref. : TEXTE ESSAI', '00000003 | 2.00 | Uni | COUPE ESSAI | 2.00 | Uni | 614.15 | 1 228.30 1', 'Total TTC : | 1 836.36 €']) {
+    assert.equal(REGLE.rangeeDeBon('*** BL N° 10000001 du 15/01/2030 02 ***', '*** V/Ref. : .').chantier, null, 'un point seul n\'est pas une référence');
+    assert.equal(REGLE.lire(remplacer('*** V/Ref. : TEXTE ESSAI', '*** V/Ref. : .')).documents[0].bons[0].chantier, null);
+    for (const r of ['*** Devis N° 30000001 du 15/01/2030 02 ***', '*** N/Ref. : N° 20000001 du 15/01/2030 02 ***', '*** V/Ref. : TEXTE ESSAI', '00000003 | 2.00 | Uni | COUPE ESSAI | 2.00 | Uni | 614.15 | 1 228.30 1', 'Total TTC : | 1 836.38 €']) {
       assert.equal(REGLE.rangeeDeBon(r), null, r);
     }
   });
   test('U8.1 le pied « Eco-Taxe » n\'ajoute aucune ligne ; somme des lignes = total HT, HT + TVA = TTC, sinon aucun document', () => {
-    assert.equal(REGLE.lire(FACTURE).documents[0].lu.lignes.length, 3);
-    assert.deepEqual(REGLE.lire(remplacer('Total TTC : | 1 836.36 €', 'Total TTC : | 1 836.37 €')).documents, []);
-    assert.deepEqual(REGLE.lire(remplacer('TVA | Taux | Base HT | Montant | Total HT : | 1 530.30 €', 'TVA | Taux | Base HT | Montant | Total HT : | 1 530.31 €')).documents, []);
+    assert.equal(REGLE.lire(FACTURE).documents[0].lu.lignes.length, 4);
+    assert.deepEqual(REGLE.lire(remplacer('Total TTC : | 1 836.38 €', 'Total TTC : | 1 836.39 €')).documents, []);
+    assert.deepEqual(REGLE.lire(remplacer('TVA | Taux | Base HT | Montant | Total HT : | 1 530.32 €', 'TVA | Taux | Base HT | Montant | Total HT : | 1 530.33 €')).documents, []);
   });
   test('U8.2 un numéro du pied ou de la rangée cachée qui contredit celui de l\'en-tête : aucun document ; un avoir : aucun document (forme jamais vue)', () => {
     assert.deepEqual(REGLE.lire(remplacer('Facture : | 9000000001', 'Facture : | 9000000002')).documents, []);

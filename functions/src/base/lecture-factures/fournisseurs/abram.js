@@ -13,6 +13,8 @@
 // L'entrée de `lire` : les pages, chacune étant la liste de ses rangées de texte, les cellules séparées par « | » (voir pdf.js).
 // ======================================================================================================
 
+import { estEcoContribution } from '../eco-contribution.js';
+
 const SIREN = '501455042';
 const NOM = 'ETS ABRAM DISTRIBUTION';
 const RE_MONTANT = /^-?\d{1,3}(?: \d{3})*\.\d{2}$/;
@@ -38,16 +40,20 @@ const RE_ACCENTS = new RegExp(`[${Object.keys(ACCENTS).join('')}]`, 'g');
 const accents = (s, casse) => (casse ? String(s ?? '').replace(RE_ACCENTS, (c) => ACCENTS[c]) : String(s ?? ''));
 const accentsCasses = (rangs) => rangs.some((r) => /N∞/.test(r));
 
-/** Le montant écrit après un libellé de pied (« Total HT : | 1 030.31 € »), ou null (absent, illisible, ou deux valeurs différentes). */
+/** Le montant écrit après un libellé de pied (« Total HT : | 1 234.56 € »), ou null (absent, illisible, ou deux valeurs différentes). */
 function montantApres(rangs, re) {
   const valeurs = [...new Set(rangs.map((r) => re.exec(r)?.[1]).filter(Boolean))];
   return valeurs.length === 1 && RE_MONTANT.test(valeurs[0]) ? nombre(valeurs[0]) : null;
 }
 
+// Une rangée courte qui ressemble à un bon, une référence ou une date n'est jamais une suite de désignation : le code s'abstient (pas de supposition).
+const RE_PAS_UNE_SUITE = /\b\d{2}\/\d{2}\/\d{4}\b|^(?:BL|B\.L|Devis|N\/Ref|V\/Ref|Bon)\b/i;
+
 /** La référence du client écrite sous le bon (« *** V/Ref. : <texte> »), gardée telle quelle (100 caractères au plus), ou null. */
 const vref = (rang, casse) => {
   const m = RE_VREF.exec(String(rang ?? '').trim());
-  return m ? accents(sansBarres(m[1]), casse).slice(0, 100) || null : null;
+  const t = m ? accents(sansBarres(m[1]), casse).slice(0, 100) : '';
+  return /[\p{L}\p{N}]/u.test(t) ? t : null;   // « V/Ref. : . » (un point seul) n'est pas une référence
 };
 
 /**
@@ -68,6 +74,8 @@ function ligneDuTableau(c, casse) {
   const tete = c.slice(0, k);
   if (tete.length < 3 || !RE_REFERENCE.test(tete[0]) || !RE_DECIMAL.test(tete[1])) return null;
   let desig = tete.slice(2);
+  // Un nombre décimal dans la désignation (colonne « Prix public » remplie, ou découpe inconnue) : la rangée n'est pas comprise, le code s'abstient.
+  if (desig.some((x) => RE_DECIMAL.test(x))) return null;
   // L'unité de la colonne « Nombre » : une cellule courte à part avant la désignation, ou collée au début de la désignation quand c'est la même que celle de la quantité.
   if (unite && desig.length >= 2 && RE_UNITE.test(desig[0])) desig = desig.slice(1);
   else if (unite && desig[0].startsWith(`${unite} `)) desig = [desig[0].slice(unite.length + 1), ...desig.slice(1)];
@@ -134,6 +142,7 @@ function lireDocument(pages) {
   const lignes = [];
   const bons = [];
   let nonComprises = 0;
+  let inconnues = 0;   // rangées du tableau qui ne sont ni une ligne, ni une suite, ni une rangée « *** », ni l'avis long sous le tableau : le code s'abstient
   let bonIllisible = false;
   const pagesInconnues = [];
   for (const [p, page] of pages.entries()) {
@@ -163,10 +172,12 @@ function lireDocument(pages) {
         if (bons.length) bons.at(-1).derniere_ligne = lignes.length;
         continue;
       }
-      // Une rangée de suite : une seule cellule, courte, sous une ligne. Une rangée avec un montant non comprise est signalée, jamais perdue en silence.
-      if (derniere && c.length === 1 && rang.length <= SUITE_MAX) { derniere.designation = `${derniere.designation} ${accents(sansBarres(rang), casse)}`.trim(); continue; }
+      // Une rangée de suite : une seule cellule, courte, sous une ligne, qui ne ressemble ni à un bon ni à une date. Un avis d'une seule cellule plus longue (sous le tableau) clôt la ligne.
+      // Toute autre rangée (plusieurs cellules sans montant, rangée courte orpheline ou douteuse, montant non compris) : le code s'abstient, rien n'est perdu ni collé en silence.
+      if (c.length === 1 && rang.length > SUITE_MAX) { derniere = null; continue; }
+      if (derniere && c.length === 1 && !RE_PAS_UNE_SUITE.test(rang)) { derniere.designation = `${derniere.designation} ${accents(sansBarres(rang), casse)}`.trim(); continue; }
       derniere = null;
-      if (/\d\.\d\d(?: \d)?$/.test(rang)) nonComprises += 1;
+      if (/\d\.\d\d(?: \d)?$/.test(rang)) nonComprises += 1; else inconnues += 1;
     }
   }
   // Pied : les taux par code (« TVA 20.0 % | 1 | 20.0 % | … ») ; les totaux. « Eco-Taxe : » n'est qu'un rappel : la taxe est déjà une ligne, rien n'est ajouté.
@@ -177,18 +188,27 @@ function lireDocument(pages) {
   const ttc = montantApres(rangs, /^Total TTC : \| (-?[\d ]+\.\d\d)(?: \S)?$/);
   const c100 = (n) => Math.round(n * 100);
   // Somme des lignes = total HT, HT + TVA = TTC, au centime ; sinon le code s'abstient (la lecture de tout le monde prend le relais).
+  // L'« Eco-Taxe » du pied doit être la somme des éco-contributions lues (preuve gratuite) ; absente, elle vaut 0.
+  const ecoPied = montantApres(rangs, /Eco-Taxe : \| (-?[\d ]+\.\d\d)(?: \S)?$/);
+  const estEco = (l) => estEcoContribution(l.designation);
+  const ecoLues = lignes.filter(estEco).reduce((s, l) => s + l.total_ht, 0);
+  if (nonComprises || inconnues || c100(ecoPied ?? 0) !== c100(ecoLues)) return { vide: true, pagesInconnues };
   if (!lignes.length || ht === null || tvaTotal === null || ttc === null || c100(ht) + c100(tvaTotal) !== c100(ttc) || c100(lignes.reduce((s, l) => s + l.total_ht, 0)) !== c100(ht)) return { vide: true, pagesInconnues };
   const ech = /^Ech\S*ance au \| (\d{2})\/(\d{2})\/(\d{4})/.exec(rangs.find((r) => /^Ech\S*ance au \|/.test(r)) ?? '');
+  // Une éco-contribution n'est jamais un article (décision du propriétaire : les articles sont des matériaux seulement) : ligne « frais », quantité et prix imprimés gardés à part (comme le béton).
+  const fraisImprimes = {};
+  lignes.forEach((l, i) => { if (estEco(l)) fraisImprimes[i + 1] = { quantite: l.quantite, prix_unitaire_ht: l.prix_unitaire_ht }; });
   const ib = /IBAN : (FR\d{2}(?: ?[0-9A-Z]){23})(?![0-9A-Z])/.exec(premiere.join('\n'))?.[1].replace(/ /g, '') ?? null;
   const adresse = iTitre >= 0 && cellules(premiere[iTitre + 1]).length === 1 && iDate === iTitre + 2 ? accents(sansBarres(`${premiere[iTitre + 1]} ${cellules(premiere[iDate])[0]}`), casse) : null;
   return {
-    numero, avoir: false, bons: bonIllisible ? [] : bons.map(({ casse: _c, ...b }) => b), nonComprises, pagesInconnues, imprimes: {},
-    avertissements: nonComprises || bonIllisible ? ['lecture_par_code_incomplete'] : [],
+    numero, avoir: false, bons: bonIllisible ? [] : bons.map(({ casse: _c, ...b }) => b), nonComprises, pagesInconnues,
+    imprimes: Object.keys(fraisImprimes).length ? { frais_imprimes: fraisImprimes } : {},
+    avertissements: bonIllisible ? ['lecture_par_code_incomplete'] : [],
     lu: {
       fournisseur: NOM, adresse_fournisseur: adresse || null, siret, siren: SIREN, ...(tva ? { tva } : {}), numero,
       date: iso(annee, mois, jour), echeance: ech ? iso(ech[3], ech[2], ech[1]) : null, iban: ib,
       total_ht: ht, total_tva: tvaTotal, total_ttc: ttc, destinataire: destinataire(premiere, casse),
-      lignes: lignes.map(({ code_tva: code, ...l }) => ({ ...l, taux_tva: taux.get(code) ?? null })),
+      lignes: lignes.map(({ code_tva: code, ...l }) => ({ ...l, taux_tva: taux.get(code) ?? null, ...(estEco(l) ? { frais: true } : {}) })),
     },
   };
 }
@@ -217,7 +237,7 @@ export default Object.freeze({
     '- Le chiffre seul collé après le montant HT est le code du taux de TVA, jamais une partie du montant.',
     '- Les rangées qui commencent par « *** » ne sont jamais des lignes ; « *** BL N° … du … *** » ouvre un bon de livraison.',
     '- Le SIRET et le n° de TVA du vendeur sont en haut à gauche ; ceux plus bas à droite sont ceux du client.',
-    '- La « TAXE ACTIVITE POLLUANTE ECO CONTRIB » est une ligne (une éco-contribution), avec sa référence, sa quantité et son prix.',
+    '- La « TAXE ACTIVITE POLLUANTE ECO CONTRIB » est une éco-contribution : une ligne de frais ("frais": true), jamais un article.',
   ].join('\n'),
   // Ce que fait ce fichier, dit simplement (lecture seule, Réglages › Lecture IA › « Règles de lecture ») : même cadre que simc.js. AUCUNE logique ne s'en sert.
   regles: Object.freeze([
@@ -227,13 +247,13 @@ export default Object.freeze({
     { code: 'rangee_cachee', nom: 'Rangée cachée', quoi: 'La rangée cachée en haut de page ne sert jamais seule : elle doit seulement ne pas contredire le numéro de la facture.', depuis: DEPUIS, ref: REF },
     { code: 'deux_quantites', nom: 'Deux quantités', quoi: 'Deux quantités imprimées (« Nombre », « Quantité ») : on range celle qui, multipliée par le PU HT, donne le montant au centime ; sinon le code s\'abstient.', depuis: DEPUIS, ref: REF },
     { code: 'code_tva', nom: 'Code TVA collé', quoi: 'Le chiffre collé après le montant HT est le code du taux de TVA (lu dans le pied), jamais une partie du montant.', depuis: DEPUIS, ref: REF },
-    { code: 'point_decimal', nom: 'Point décimal', quoi: 'Les nombres sont écrits avec un point décimal et une espace des milliers (« 1 030.31 »).', depuis: DEPUIS, ref: REF },
-    { code: 'suite_designation', nom: 'Suite de la désignation', quoi: 'Les rangées courtes sans montant sous une ligne sont la suite de sa désignation ; un avis imprimé sous le tableau n\'en fait pas partie.', depuis: DEPUIS, ref: REF },
+    { code: 'point_decimal', nom: 'Point décimal', quoi: 'Les nombres sont écrits avec un point décimal et une espace des milliers (« 1 234.56 »).', depuis: DEPUIS, ref: REF },
+    { code: 'suite_designation', nom: 'Suite de la désignation', quoi: 'Une rangée courte d\'une cellule sous une ligne est la suite de sa désignation ; une rangée douteuse (date, bon, plusieurs cellules) : le code s\'abstient.', depuis: DEPUIS, ref: REF },
     { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque « *** BL N° … du … *** » ouvre un bon ; la « V/Ref. » d\'après est gardée comme texte, montrée « Réf : … », jamais une affectation à un chantier.', depuis: DEPUIS, ref: REF },
     { code: 'rangees_etoiles', nom: 'Rangées entre étoiles', quoi: 'Les autres rangées « *** … » (marchandises livrées, N/Ref., devis) ne sont ni des lignes ni des bons.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon est surligné sur sa rangée « *** BL … », et sa référence sur la rangée d\'après ; sans preuve sûre, aucun cadre.', depuis: DEPUIS, ref: REF },
-    { code: 'taxe_eco', nom: 'Taxe d\'activité polluante', quoi: 'La taxe d\'activité polluante éco-contribution est une éco-contribution : une ligne lue, sans cadre jaune (règle commune des éco-contributions).', depuis: DEPUIS, ref: REF },
-    { code: 'eco_taxe_pied', nom: 'Eco-Taxe du pied', quoi: 'Le montant « Eco-Taxe » du pied n\'est qu\'un rappel de la taxe déjà en ligne : il n\'ajoute aucune ligne.', depuis: DEPUIS, ref: REF },
+    { code: 'taxe_eco', nom: 'Taxe d\'activité polluante', quoi: 'La taxe d\'activité polluante éco-contribution est une éco-contribution : ligne de frais, jamais un article, sans cadre ; quantité et prix gardés à part.', depuis: DEPUIS, ref: REF },
+    { code: 'eco_taxe_pied', nom: 'Eco-Taxe du pied', quoi: 'L\'« Eco-Taxe » du pied n\'ajoute aucune ligne : elle doit valoir la somme des éco-contributions lues, au centime, sinon le code s\'abstient.', depuis: DEPUIS, ref: REF },
     { code: 'conditions_generales', nom: 'Conditions générales', quoi: 'La page de conditions générales de vente n\'est ni une facture ni une page inconnue.', depuis: DEPUIS, ref: REF },
     { code: 'accents', nom: 'Accents mal codés', quoi: 'Sur les PDF dont les accents sortent mal codés (« N∞ »), ils sont réparés dans les textes gardés.', depuis: DEPUIS, ref: REF },
     { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'Quand l\'IA lit ses factures, elle reçoit une consigne propre : la bonne des deux quantités, le code TVA collé, les rangées entre étoiles, vendeur et client.', depuis: DEPUIS, ref: REF },
