@@ -27,7 +27,7 @@ begin
   perform set_config('app.hausse_par_fonction', 'oui', true);
   insert into public.decisions_hausses (article_fournisseur_id, decision, prix_decision, date_vue, decide_par, contacte_le, contacte_par)
   values (p_article, 'a_negocier', 100, date '2026-11-02', 'premier@exemple.test',
-          now() - make_interval(days => p_contact), case when p_contact is not null then 'premier@exemple.test' end)
+          ((now() at time zone 'Europe/Paris') - make_interval(days => p_contact)) at time zone 'Europe/Paris', case when p_contact is not null then 'premier@exemple.test' end)
   returning id into v;
   perform set_config('app.hausse_par_fonction', '', true);
   insert into p79 values (p_nom, v) on conflict (nom) do update set id = excluded.id;
@@ -374,7 +374,7 @@ end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'alice@exemple.test');
 alter table public.decisions_hausses disable trigger user;
-update public.decisions_hausses set decide_le = now() - interval '12 days' where id = pg_temp.id('P');
+update public.decisions_hausses set decide_le = ((now() at time zone 'Europe/Paris') - interval '12 days') at time zone 'Europe/Paris' where id = pg_temp.id('P');
 alter table public.decisions_hausses enable trigger user;
 do $$ begin
   perform set_config('app.journal_negociation_reprise', 'oui', true);
