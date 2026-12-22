@@ -98,7 +98,7 @@ export default {
         {
           "code": "taxe_eco",
           "nom": "Taxe d'activité polluante",
-          "quoi": "La taxe d'activité polluante éco-contribution est une éco-contribution : ligne de frais, jamais un article, sans cadre ; quantité et prix gardés à part.",
+          "quoi": "La taxe d'activité polluante éco-contribution est une éco-contribution, jamais un article : rangée sans quantité ni prix (gardés à part), sans cadre.",
           "depuis": "2026-12-22",
           "ref": "PR F3"
         },
