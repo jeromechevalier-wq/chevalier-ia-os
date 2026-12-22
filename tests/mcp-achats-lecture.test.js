@@ -587,3 +587,26 @@ describe('J5 : « Destinataire » par l’assistant lit la fiche Identité léga
     assert.notEqual(c.phrase, 'SIREN à renseigner : Réglages > Mon espace > Identité légale');
   });
 });
+
+// Contrôles 1 (22/12/2026), CO-15 et CO-20 : l'assistant rend les marques « obligatoire manquant » (manque), « non fait » (nonFait) et « même cause » (suit),
+// et sa description d'outil ne parle plus de « SIREN seul » ni de « à confirmer ».
+describe('CO-20 : lire_facture_achat rend manque, nonFait et suit', () => {
+  const lireAvec = async (modifier) => {
+    const d = donneesDeBase();
+    modifier(d.factures.find((x) => x.id === F1));
+    return (await service({ base: fausseBase({ donnees: d }) }).s.lireFacture({ email: EMAIL, factureId: F1 })).controles;
+  };
+  test('CO-20 lignes non lues → manque ; état des lignes inconnu → nonFait panne ; sans SIREN, le Doublon suit la ligne SIRET', async () => {
+    const nonLues = (await lireAvec((f) => { f.lignes_etat = 'non_lues'; })).find((c) => c.id === 'lignes');
+    assert.deepEqual([nonLues.etat, nonLues.manque, nonLues.phrase], ['alerte', true, 'Lignes non lues : obligatoire']);
+    const inconnu = (await lireAvec(() => {})).find((c) => c.id === 'lignes');
+    assert.deepEqual([inconnu.etat, inconnu.nonFait, inconnu.phrase], ['indisponible', 'panne', 'Contrôle non fait : recharge la page']);
+    const sansSiren = await lireAvec((f) => { f.fournisseur_siren = null; f.extraction = { ...f.extraction, fournisseur: { nom: 'Matériaux Essai', siret: null, siren: null } }; });
+    assert.equal(sansSiren.find((c) => c.id === 'doublon').suit, 'siret');
+    assert.ok(!('manque' in inconnu) && !('suit' in nonLues), 'une marque absente n’est pas rendue');
+  });
+  test('CO-15 la description de lire_facture_achat ne dit plus « SIREN seul » ni « à confirmer »', () => {
+    const texte = JSON.stringify(OUTILS_ACHATS.map((o) => o.description ?? ''));
+    assert.doesNotMatch(texte, /SIREN seul|à confirmer/);
+  });
+});

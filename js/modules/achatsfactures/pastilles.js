@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numeroDeVoisine, ttcDateDeVoisine } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numerosDe, ttcDateDeVoisine } from './controles.js';
 import { TEXTES_NON_FACTURE } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
@@ -86,14 +86,15 @@ function memesDoublonDe(f, index, groupe) {
   if (!parCle) {
     parCle = { numeros: new Map(), ttcDates: new Map() };
     for (const a of groupe) {
-      const n = numeroDeVoisine(a);
-      if (n) (parCle.numeros.get(n) ?? parCle.numeros.set(n, []).get(n)).push(a);
+      for (const n of numerosDe(a)) (parCle.numeros.get(n) ?? parCle.numeros.set(n, []).get(n)).push(a); // CO-21 : clé et numéro affiché
       const t = ttcDateDeVoisine(a);
       if (t) (parCle.ttcDates.get(t) ?? parCle.ttcDates.set(t, []).get(t)).push(a);
     }
     index.doublon.set(groupe, parCle);
   }
-  const trouvees = cle.numero ? parCle.numeros.get(cle.numero) : parCle.ttcDates.get(ttcDateDeVoisine({ montant_ttc: cle.ttc, date_facture: cle.date }));
+  const trouvees = cle.numero
+    ? [...new Set(numerosDe(f, f.extraction_erreur ? null : f.extraction).flatMap((n) => parCle.numeros.get(n) ?? []))] // CO-21 : une facture trouvée par ses deux numéros n'est comptée qu'une fois
+    : parCle.ttcDates.get(ttcDateDeVoisine({ montant_ttc: cle.ttc, date_facture: cle.date }));
   return (trouvees ?? []).filter((a) => a.id !== f.id);
 }
 const voisinesDe = (f, index) => {

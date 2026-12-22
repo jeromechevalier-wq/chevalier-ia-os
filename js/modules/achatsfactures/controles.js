@@ -385,6 +385,11 @@ export function cleDoublon(f) {
 }
 /** La clé d'une voisine pour l'index de la liste : son numéro normalisé, et « TTC en centimes | date » (les deux comparaisons de `controleDoublon`). */
 export const numeroDeVoisine = (a) => a?.numero_normalise ?? numeroNormalise(a?.numero);
+/**
+ * Contrôles 1 (CO-21, 22/12/2026) : les numéros d'une facture pour le « Doublon » : sa clé (`numero_normalise`) et son numéro AFFICHÉ normalisé (correction en vigueur).
+ * La correction d'un numéro (migration 143) garde l'ancienne clé quand la nouvelle est déjà prise par une autre facture : le numéro affiché, lui, a changé.
+ */
+export const numerosDe = (a, x = null) => [...new Set([a?.numero_normalise, numeroNormalise(a?.numero ?? x?.numero)].filter(Boolean))];
 export const ttcDateDeVoisine = (a) => (a?.montant_ttc != null && a?.date_facture ? `${Math.round(a.montant_ttc * 100)}|${a.date_facture}` : null);
 
 /** Rouge : même fournisseur (SIREN) et même numéro qu'une facture qui compte (la base refuserait d'ailleurs l'acceptation).
@@ -398,11 +403,13 @@ export function controleDoublon(f, autres) {
   // Sans SIREN : le point est sur la ligne « SIRET du fournisseur » (un seul point pour une seule cause).
   if (!siren && !ue) return { ...base, etat: 'indisponible', suit: 'siret', phrase: 'Non contrôlé : voir la ligne « SIRET du fournisseur »', phraseSeule: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
   if (autres === null) return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
-  const numero = f.numero_normalise ?? numeroNormalise(f.numero ?? f.extraction?.numero);
+  const numeros = numerosDe(f, f.extraction);
+  const numero = numeros[0] ?? null;
   // Sans SIREN, le fournisseur est reconnu par son n° de TVA de l'UE : l'appelant donne les factures de même n° ; une facture qui dit autre chose (`tva_ue` connu et différent) n'est jamais comparée.
   const candidates = autres.filter((a) => a.id !== f.id && a.statut !== 'refusee' && (!ue || a.tva_ue === undefined || a.tva_ue === ue));
   if (numero) {
-    const memes = candidates.filter((a) => (a.numero_normalise ?? numeroNormalise(a.numero)) === numero);
+    // CO-21 (Contrôles 1) : la clé ET le numéro affiché, des deux côtés. Une correction de numéro (143) vers un numéro déjà pris garde l'ANCIENNE clé : sans le numéro affiché, rien ne se voyait.
+    const memes = candidates.filter((a) => numerosDe(a).some((n) => numeros.includes(n)));
     const acceptee = memes.find((a) => a.statut === 'acceptee');
     // Spec 10, PR 10c (C6) : `autreId` = la facture trouvée (l'écran l'envoie comme original d'un rejet « Doublon ») ; `etat` et `phrase` ne changent pas.
     if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${acceptee.numero ?? numero} déjà porté par une facture qui compte`, autreId: acceptee.id };

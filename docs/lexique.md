@@ -57,6 +57,15 @@ Cette page ne contient que des mots déjà décidés et écrits dans le dépôt,
 
 Décision de Jérôme du 12/12/2026 : l'IBAN n'est plus qu'une information, avec une seule alerte (« IBAN différent de celui que ce fournisseur utilisait »). Les anciens mots du lexique IBAN du 28/11/2026 (IBAN vérifié, à vérifier, suspect, faux, ancien IBAN ; L'IBAN est exact, L'IBAN est faux, Le fournisseur a changé d'IBAN, J'ai vérifié / J'ai appelé ; les deux questions de la fenêtre) sont retirés. Voir `docs/consignes-ui.md` (« IBAN : une simple information »).
 
+### Contrôles d'une facture (Contrôles 1, 22/12/2026, textes à faire voir sur les captures de la PR)
+
+- **obligatoire** : à la fin d'une phrase de contrôle orange, l'information manque et elle est nécessaire (« Destinataire non lu : obligatoire »).
+- **Contrôle non fait** : gris, le contrôle n'a pas pu tourner (« Contrôle non fait : recharge la page ») ; ce n'est pas un point à vérifier.
+- **Facture pas encore lue** : gris, l'analyse de la facture n'est pas là ; aucun contrôle n'est fait.
+- **qui compte** : une facture qui compte dans les dépenses (remplace « acceptée » dans les phrases des contrôles : « N° … déjà porté par une facture qui compte », « IBAN déjà utilisé sur N factures de ce fournisseur qui comptent »).
+- **Numéro et date** : nouvelle ligne de « Nos contrôles ».
+- Retirés : « Rien de spécial », « à confirmer », « déjà accepté », « aussi à valider ».
+
 ### Mots à valider (déjà à l'écran, pas encore validés)
 
 Ils sont détaillés dans « Mots à vérifier » plus bas.
