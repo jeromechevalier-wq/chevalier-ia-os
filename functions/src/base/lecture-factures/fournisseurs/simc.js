@@ -90,6 +90,20 @@ function adresseAgence(rangs) {
   return i < 0 || j < 0 || j - i > 6 ? null : sansBarres(rangs.slice(i + 1, j).join(' ')) || null;
 }
 
+/**
+ * AD1 (22/12/2026) : le DÉPÔT de cette facture = l'agence qui facture (bloc entre « MATERIAUX | SIMC <agence> » et « Tel : »), sa rangée « code postal | ville ».
+ * Rend { adresse, code_postal, ville, source: 'code' }, ou null (bloc introuvable, aucune rangée « 5 chiffres ville », ou plusieurs : rien de supposé).
+ */
+function depotAgence(rangs) {
+  const i = rangs.findIndex((r) => /^MATERIAUX[ |]+SIMC/.test(r));
+  const j = rangs.findIndex((r, k) => k > i && r.startsWith('Tel :'));
+  if (i < 0 || j < 0 || j - i > 6) return null;
+  const bloc = rangs.slice(i + 1, j).map(sansBarres);
+  const villes = bloc.map((r) => /^(\d{5}) ([^\d].*)$/.exec(r)).filter(Boolean);
+  if (villes.length !== 1) return null;
+  return { adresse: bloc.join(' '), code_postal: villes[0][1], ville: villes[0][2].trim(), source: 'code' };
+}
+
 /** Ce que le PDF imprime et que la base n'a pas en colonne, rangé par position de ligne (1 à n) : « Prix un. » et le montant unitaire d'une éco-contribution. Aucun calcul ne s'en sert. */
 function imprimesDe(lignes) {
   const parPosition = (cle) => Object.fromEntries(lignes.flatMap((l, i) => (typeof l[cle] === 'number' ? [[i + 1, l[cle]]] : [])));
@@ -131,7 +145,7 @@ function lireDocument(numero, pages) {
   return {
     numero, avoir, bons, nonComprises, imprimes: imprimesDe(lignes),
     lu: {
-      fournisseur: 'MATERIAUX SIMC', adresse_fournisseur: adresseAgence(pages[0].rangs), siret: siret ? `${SIREN}${siret[1]}` : null, numero, date, echeance, iban,
+      fournisseur: 'MATERIAUX SIMC', adresse_fournisseur: adresseAgence(pages[0].rangs), depot: depotAgence(pages[0].rangs), siret: siret ? `${SIREN}${siret[1]}` : null, numero, date, echeance, iban,
       total_ht: ht === undefined ? null : nombre(ht), total_tva: tva, total_ttc: ttc === undefined ? null : nombre(ttc), destinataire: destinataire(rangs),
       lignes: lignes.map(({ code_tva, prix_catalogue, eco_unitaire, ...l }) => ({ ...l, taux_tva: taux[code_tva] ?? null })),
     },
@@ -188,6 +202,7 @@ export default Object.freeze({
     { code: 'montant_fixe_pied', nom: 'Montant fixe en pied', quoi: 'Le montant fixe écrit en pied de la dernière page, hors du tableau des lignes, est compris dans le total HT et n\'est pas un article.', depuis: '2026-12-07', ref: 'PR 1031' },
     { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque bon de livraison ou de retour ouvre un groupe de lignes, avec sa commande et son chantier.', depuis: '2026-12-07', ref: 'PR 1036' },
     { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon et son chantier (ou « dépôt ») sont surlignés sur la rangée « date, BL, numéro » du PDF ; sans preuve sûre, aucun cadre.', depuis: '2026-12-20', ref: 'PR 1279' },
+    { code: 'depot', nom: 'Dépôt de la facture', quoi: 'Le dépôt est l\'agence qui facture, imprimée en tête : son code postal et sa ville sont rangés à part ; sans rangée sûre, aucun dépôt.', depuis: '2026-12-22', ref: 'AD1' },
     { code: 'client', nom: 'Client destinataire', quoi: 'Le nom, l\'adresse et le SIRET du client sont lus dans le haut de la facture, jamais pris pour ceux du vendeur.', depuis: '2026-12-07', ref: 'PR 1036' },
     { code: 'deux_prix', nom: 'Deux prix imprimés', quoi: 'Le « Prix un. » imprimé, quand la colonne existe, est gardé tel que sur le PDF à côté du prix net ; aucun calcul ne s\'en sert.', depuis: '2026-12-07', ref: 'PR 1043' },
     { code: 'taux_tva', nom: 'Un ou deux taux de TVA', quoi: 'Une facture peut porter un ou deux taux de TVA : chaque ligne prend le taux de son code imprimé en pied.', depuis: '2026-12-07', ref: 'PR 1036' },
