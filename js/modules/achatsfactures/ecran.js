@@ -572,6 +572,7 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
     if (dev) vues.surEtat?.(etatCourant());
     boutonAjout.disabled = etatAcces !== 'connecte';
     if (!dev) remplir(bascule, basculeVues({ vues: VUES, courante: vue, surChangement: changerVue }));
+    // (Ancienne liste, en sommeil : cette écriture n'a pas la garde de l'adresse tenue ; elle ne part que d'un geste de la personne sur l'écran affiché.)
     if (filtreAdresse && !filtreEncorePose(criteres)) { filtreAdresse = false; remplacerAdresse(ROUTE_LISTE); } // filtre de l'adresse éteint (pastille, « Tout effacer », fenêtre « Filtres »)
     const pret = etatAcces === 'connecte' && lecture === 'ok';
     if (pret) synchroniserAdresse();

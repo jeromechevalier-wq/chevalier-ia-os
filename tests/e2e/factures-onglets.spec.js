@@ -333,6 +333,7 @@ test('P6.9 (course, 22/12/2026) : la lecture de l’ancienne vue qui finit entre
   });
   await page.goto('/?emulateurs=1#/achatsfactures/liste/a-examiner');
   await expect(titre(page)).toContainText('Factures en cours');
+  await expect(page.locator('[data-etat="chargement"]')).toHaveCount(1); // la lecture est bien retenue : la liste n'est pas encore prête
   await page.evaluate(() => { window.__retenirHash = true; });
   await page.goto('/?emulateurs=1#/achatsfactures/liste/acceptees-malgre-alerte');
   expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
