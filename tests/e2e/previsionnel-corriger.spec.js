@@ -87,6 +87,31 @@ test('7.1 saisie : Entrée enregistre le montant en centimes ; des lettres donne
   expect(sansEspaces(await cellule.innerText())).toContain('1500,50');
   expect((await appels(page, 'previsionnel_changer_montant')).at(-1).montant).toBe(150050);
 });
+/** Le crayon d'une autre ligne du mois choisi. */
+const autreCrayon = (page) => tout(page).locator('tr.previsionnel-ligne').filter({ hasNotText: 'Produit 1' }).locator('td[data-mois="1"] [data-action="corriger"]').last(); // loin de la case en saisie (sa fenêtre couvre la ligne d'en dessous)
+// 22/12/2026 (relecture Fable de la PR 1311, même course que la fiche facture) : pendant la relecture qui suit « Entrée », un crayon ouvert ne montre jamais l'ancien montant.
+test('7.1 relecture lente après « Entrée » : crayons grisés le temps de la relecture ; le crayon rouvert montre le montant enregistré', async ({ page }) => {
+  await ouvrir(page);
+  await page.evaluate(() => { window.__lenteurLecture = 1500; });
+  await corriger(page, 'Produit 1', '1 500');
+  await autreCrayon(page).click(); // un autre crayon : la feuille se redessine
+  await tout(page).locator('input[data-saisie="montant"]').press('Escape');
+  await caseDe(page, 'Produit 1').locator('[data-action="corriger"]').click();
+  await expect(caseDe(page, 'Produit 1').locator('input[data-saisie="montant"]')).toHaveValue(/^1\s?500(,00)?$/);
+});
+// Même course, « Remettre cette valeur ».
+test('7.1 relecture lente après « Remettre cette valeur » : le crayon rouvert montre la valeur lue', async ({ page }) => {
+  await ouvrir(page);
+  await corriger(page, 'Produit 1', '1 500');
+  await expect(caseDe(page, 'Produit 1').locator('input')).toHaveCount(0);
+  await page.evaluate(() => { window.__lenteurLecture = 1500; });
+  await caseDe(page, 'Produit 1').locator('[data-action="corriger"]').click();
+  await caseDe(page, 'Produit 1').locator('[data-role="valeur-lue"]').getByRole('button', { name: 'Remettre cette valeur' }).click();
+  await autreCrayon(page).click();
+  await tout(page).locator('input[data-saisie="montant"]').press('Escape');
+  await caseDe(page, 'Produit 1').locator('[data-action="corriger"]').click();
+  await expect(caseDe(page, 'Produit 1').locator('input[data-saisie="montant"]')).not.toHaveValue(/^1\s?500(,00)?$/);
+});
 test('7.1 saisie : un champ vidé propose la valeur lue et n\'écrit rien tant qu\'on ne valide pas', async ({ page }) => {
   await ouvrir(page);
   const cellule = caseDe(page, 'Produit 1');

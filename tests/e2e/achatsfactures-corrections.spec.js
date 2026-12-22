@@ -132,7 +132,7 @@ async function poser(page, options = {}) {
       window.__appels.push({ chemin: u.pathname, corps });
       const action = /^\/action\/(corriger_champ|corriger_ligne|ajouter_ligne|revenir_valeur_lue|lignes_semblables)$/.exec(u.pathname);
       if (action) return geste(action[1], corps);
-      // Relecture lente après une écriture (test « crayon ouvert pendant la relecture ») : chaque lecture attend `__lenteurRelecture` ms une fois un geste fait.
+      // Relecture lente après une écriture (tests « relecture lente ») : chaque lecture attend `__lenteurRelecture` ms dès qu'un appel `/action/` a eu lieu (geste ou étiquette).
       if (window.__lenteurRelecture && window.__appels.some((a) => a.chemin.startsWith('/action/'))) await new Promise((r) => setTimeout(r, window.__lenteurRelecture));
       // LF-a : la case « Article » du crayon (porte `suggestions_articles`, étape `choisir_nature`) ; le choix d'une personne gagne dans la vue.
       if (u.pathname === '/action/suggestions_articles') {
@@ -162,7 +162,7 @@ async function poser(page, options = {}) {
       // LF-d : la vue de 114 (une ligne par facture : lignes, reliées, non reliées, raison) ; `liens` absent = base sans 114 (vue inconnue) ; 'panne' = lecture en échec.
       if (vue === 'v_factures_liens_articles') return faux.liens === 'panne' ? rep({ message: 'panne' }, 500) : faux.liens ? rangs(filtre(faux.liens, u)) : absente();
       if (vue === 'articles_reference') return rangs(filtre(faux.references, u));
-      if (vue === 'chantiers') return rangs(filtre(chantiers, u));
+      if (vue === 'chantiers') return window.__chantiersEnPanne ? rep({ message: 'panne' }, 500) : rangs(filtre(chantiers, u)); // « Réessayer » des listes (test 3a)
       if (vue === 'etablissements_fournisseur') return rangs(agences);
       if (vue === 'fournisseurs') return rangs(fournisseurs);
       if (vue === 'ibans_confirmes') return rangs([]);
@@ -268,7 +268,7 @@ test('3 sur un champ déjà corrigé, « Remettre cette valeur » se voit dès l
 // La page reste occupée (crayons grisés) jusqu'à la fin de la relecture ; le crayon rouvert montre la valeur corrigée.
 test('3 relecture lente après « Enregistrer » : crayons grisés pendant la relecture, puis le crayon rouvert montre la valeur corrigée', async ({ page }) => {
   await ouvrir(page);
-  await page.evaluate(() => { window.__lenteurRelecture = 1500; });
+  await page.evaluate(() => { window.__lenteurRelecture = 800; });
   await crayonChamp(page, 'numero').click();
   await saisie(page, 'numero').fill('X-1');
   await enregistrer(page);
@@ -277,6 +277,43 @@ test('3 relecture lente après « Enregistrer » : crayons grisés pendant la re
   await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('X-1');
   await crayonChamp(page, 'numero').click();
   await expect(saisie(page, 'numero')).toHaveValue('X-1');
+});
+
+// Relecture Fable de la PR 1311, a : pendant la relecture, « Réessayer » des listes est grisé (une 2e lecture arrêterait la première et rouvrirait la course) ;
+// et la page n'est libérée qu'à la fin de la DERNIÈRE lecture.
+test('3a relecture lente : « Réessayer » des listes grisé pendant la relecture ; ensuite le crayon rouvert montre la valeur corrigée', async ({ page }) => {
+  await page.addInitScript(() => { window.__chantiersEnPanne = true; });
+  await ouvrir(page);
+  const reessayer = page.locator('[data-action="reessayer-listes"]');
+  await expect(reessayer).toBeEnabled();
+  await page.evaluate(() => { window.__lenteurRelecture = 800; });
+  await crayonChamp(page, 'numero').click();
+  await saisie(page, 'numero').fill('X-1');
+  await enregistrer(page);
+  await expect(reessayer).toBeDisabled();
+  await expect(crayonChamp(page, 'numero')).toBeDisabled();
+  await expect(crayonChamp(page, 'numero')).toBeEnabled({ timeout: 20000 });
+  await expect(reessayer).toBeEnabled();
+  await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('X-1');
+  await crayonChamp(page, 'numero').click();
+  await expect(saisie(page, 'numero')).toHaveValue('X-1');
+});
+
+// Relecture Fable de la PR 1311, b : la page n'est jamais éteinte sans fin. Au-delà du plafond, elle est rendue avec une phrase et « Réessayer » ; la correction est enregistrée.
+test('3b relecture qui dépasse son plafond : la page redevient utilisable, phrase claire et « Réessayer » ; rien de perdu', async ({ page }) => {
+  await ouvrir(page);
+  await page.evaluate(() => { window.__lenteurRelecture = 4000; window.__delaiRelectureMaxMs = 800; });
+  await crayonChamp(page, 'numero').click();
+  await saisie(page, 'numero').fill('X-1');
+  await enregistrer(page);
+  const avis = page.locator('[data-etat="relecture-longue"]');
+  await expect(avis).toContainText('La page met trop de temps à se relire', { timeout: 8000 });
+  await expect(crayonChamp(page, 'numero')).toBeEnabled();
+  expect((await gestes(page)).at(-1)).toEqual({ nom: 'corriger_champ', facture_id: 'a1', champ: 'numero', valeur: 'X-1' });
+  await page.evaluate(() => { window.__lenteurRelecture = 0; });
+  await avis.locator('[data-action="reessayer-relecture"]').click();
+  await expect(avis).toHaveCount(0);
+  await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('X-1');
 });
 
 test('3 le type (Facture / Avoir) corrigé a aussi « Remettre cette valeur » ; un champ jamais corrigé n’en a pas', async ({ page }) => {
@@ -795,6 +832,23 @@ test('A-5 case ET prix unitaire changés : l’étiquette part d’abord, puis l
   expect((await gestes(page)).map((g) => g.champ)).toEqual(['ligne_prix_unitaire_ht']);
 });
 
+// Relecture Fable de la PR 1311, c : l'étiquette posée puis la correction abandonnée : la page se relit « occupée » aussi (« Enregistrer » grisé), la saisie reste ouverte.
+test('A-5c renoncer pendant une relecture lente : « Enregistrer » grisé le temps de la relecture, puis la saisie du prix est gardée', async ({ page }) => {
+  await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' }, lignes: LIGNES_ARTICLES(), natures: NATURES() });
+  await page.evaluate(() => { window.__lenteurRelecture = 800; });
+  await crayonLigne(page, 6).click();
+  await page.locator('[data-role="saisie-etiquette"]').check();
+  await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
+  await enregistrer(page);
+  const fenetre = page.getByRole('dialog');
+  await fenetre.getByRole('button', { name: 'Annuler' }).click();
+  const bouton = page.locator('[data-action="enregistrer-correction"]');
+  await expect(bouton).toBeDisabled();
+  await expect(bouton).toBeEnabled({ timeout: 20000 });
+  await expect(saisie(page, 'ligne_prix_unitaire_ht')).toHaveValue('90');
+  expect(await gestes(page)).toEqual([]);
+});
+
 test('A-5 renoncer : case cochée et prix changé, puis « Annuler » dans la question : un seul choix d’étiquette, aucune correction, la pilule posée, la saisie du prix gardée', async ({ page }) => {
   await ouvrir(page, { a1: { statut: 'acceptee', date_decision: '2026-11-25T10:00:00Z', decide_par: 'test@exemple.example', chantier_id: 'c1' }, lignes: LIGNES_ARTICLES(), natures: NATURES() });
   await crayonLigne(page, 6).click();
@@ -825,6 +879,8 @@ test('A-5 (relecture Fable) étiquette écrite puis correction refusée : la pag
   await expect.poll(lectures).toBeGreaterThan(avant);
   expect(await choixNature(page)).toHaveLength(1);
   await expect(saisie(page, 'ligne_prix_unitaire_ht')).toHaveValue('90');
+  // 22/12/2026 (relecture Fable de la PR 1311) : la relecture se fait page « occupée » (saisie grisée) ; on attend qu'elle soit finie avant « Échap ».
+  await expect(saisie(page, 'ligne_prix_unitaire_ht')).toBeEnabled();
   await page.keyboard.press('Escape');
   await expect(rang(page, 6).locator('[data-role="etiquette-article"]')).toHaveCount(1);
 });
