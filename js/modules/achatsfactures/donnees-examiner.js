@@ -18,8 +18,9 @@ import { lireLettresFournisseurs } from '../achatscommun/negociation-fournisseur
 import { lireEtatCorrection, lireCorrections, factureAffichee } from './corrections-donnees.js';
 import { COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE, COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE,
   COLONNES_CHANTIER_NOM, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS, TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE,
-  VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES } from './logique.js';
+  VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, COLONNES_COMPTAGE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES } from './logique.js';
 import { reperesLus } from './reperes-facture.js';
+import { vueAbsente } from '../achatscommun/periode-base.js';
 import { voisinesMemeTvaUe, voisinesMemeNom, lecturesDoublon, memesDoublonLues, optionsDe } from './lectures-page.js';
 
 // PERF1 · P5 : les tables et colonnes lues par la page vivent dans logique.js (lu aussi par le serveur, action `page_facture`) ; réexportées ici telles quelles.
@@ -269,6 +270,13 @@ export function creerDonneesExaminer({ client, actions }) {
   // Relecture Fable (2) : une base Cloud SQL sans la migration 113 répond `pas_installe` : une facture « à valider » est alors refusée à l'ancienne, l'annulation passe par la réouverture.
   // Relecture Fable (15) : le motif écrit en texte ne dépasse jamais MOTIF_MAX.
   const ancienRefus = (corps) => decider(corps.facture_id, 'refuser', motifEnTexte(corps.motif_type, corps.phrase).slice(0, MOTIF_MAX).trim(), [], null);
+  /**
+   * A4 « fiche sans Rouvrir » (22/12/2026, dessin page 07) : changer l'agence d'une facture qui compte, sans la rouvrir (porte `changer_agence`, 143). `ancienneAgenceId` : l'agence
+   * que la fiche montrait (la base refuse si elle a changé entre-temps). Le refus de la porte (phrase en français) est levé tel quel ; base sans 143 : « pas encore installé ».
+   */
+  async function changerAgence(factureId, ancienneAgenceId, agenceId) {
+    return valeur(actions).appelerActionMetier('changer_agence', { facture_id: factureId, ancienne_agence_id: ancienneAgenceId ?? null, agence_id: agenceId });
+  }
   async function rejeter(corps) {
     if (estSupabase()) return ancienRefus(corps);
     try { return await valeur(actions).appelerActionMetier('rejeter', corps); } catch (e) {
@@ -316,6 +324,23 @@ export function creerDonneesExaminer({ client, actions }) {
     }
   }
   /**
+   * A4 « fiche sans Rouvrir » (22/12/2026) : la facture compte-t-elle, et depuis quand (vue `v_factures_comptage`, 145). Rend { etat: 'ok', comptee, comptee_le } ;
+   * { etat: 'absente' } (base Supabase, base sans 145, vue pas ouverte) ; { etat: 'panne' } (lecture en échec). Ligne absente (facture rejetée) : comptee faux. Ne lève jamais.
+   */
+  async function lireComptage(id) {
+    try {
+      const c = valeur(client);
+      if (estBaseSupabase(c)) return { etat: 'absente' };
+      const r = await c.lire(VUE_COMPTAGE, { colonnes: COLONNES_COMPTAGE, filtres: [['facture_id', 'eq', id]], tri: ['facture_id'] });
+      const l = r.lignes?.[0] ?? null;
+      return { etat: 'ok', comptee: l?.comptee === true, comptee_le: l?.comptee_le ?? null };
+    } catch (e) {
+      if (vueAbsente(e)) return { etat: 'absente' };
+      console.warn('Facture : comptage illisible', e?.code ?? e?.message);
+      return { etat: 'panne' };
+    }
+  }
+  /**
    * PR 12c-2 : les repères actifs de la facture (où est écrite chaque ligne lue sur le PDF), lus AVEC la page (une requête, indépendante du nombre de repères ; jamais au clic, jamais le fichier).
    * Rend la liste (même vide) ou null quand la lecture manque (table absente : base arrêtée avant 127 ; refus ; panne) : l'écran tient alors la liste pour vide, sans erreur et sans nouvel essai. Ne lève jamais.
    */
@@ -345,7 +370,7 @@ export function creerDonneesExaminer({ client, actions }) {
   }
 
   return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
-    changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
+    changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 
 /**

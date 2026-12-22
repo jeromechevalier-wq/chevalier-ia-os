@@ -105,8 +105,8 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
     // C11 (relecture Fable 5) : la réponse de la porte dit si l'agence ou le chantier d'avant a disparu.
     assert.equal(texteRemise({ ok: true, retour: 'acceptee', raison: null }), MESSAGE_REMIS);
     assert.equal(texteRemise(undefined), MESSAGE_REMIS);
-    assert.equal(texteRemise({ ok: true, retour: 'a_traiter', raison: 'agence_inactive' }), 'Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».');
-    assert.equal(texteRemise({ ok: true, retour: 'a_traiter', raison: 'reouverture' }), 'Rejet annulé : la facture est « À traiter », son agence et son chantier sont à choisir de nouveau.');
+    assert.equal(texteRemise({ ok: true, retour: 'a_traiter', raison: 'agence_inactive' }), 'Rejet annulé. L’agence ou le chantier d’avant n’est plus disponible : choisis-les à nouveau.'); // A4 (FS-11)
+    assert.equal(texteRemise({ ok: true, retour: 'a_traiter', raison: 'reouverture' }), 'Rejet annulé. Son agence et son chantier sont à choisir de nouveau.'); // A4 (FS-11)
     // Les deux gestes passent par la porte (jamais un webhook n8n) : l'écriture est annoncée par la couche des actions (instantanés des écrans oubliés).
     assert.equal(ACTIONS_PAR_LA_PORTE.rejeter, 'rejeter_facture');
     assert.equal(ACTIONS_PAR_LA_PORTE.annuler_rejet, 'annuler_rejet_facture');
@@ -130,7 +130,7 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
     assert.doesNotMatch(examiner, /'Refuser : c’est un doublon'|dataset: \{ action: 'refuser' \}|dataset: \{ action: 'refuser-doublon' \}/, 'les deux anciens boutons sont retirés');
     // Aucun prénom : les textes de la fenêtre ne nomment personne (seuls ces mots commencent par une majuscule).
     const majuscules = new Set([...Object.values(TEXTES_REJET), ...MOTIFS_REJET.flatMap((m) => [m.libelle, m.aide ?? ''])].join(' ').match(/\b[A-ZÉ][a-zé]+/g));
-    assert.deepEqual([...majuscules].sort(), ['Annuler', 'Ce', 'Cette', 'Choisis', 'Doublon', 'Erreur', 'Explique', 'Fraude', 'Le', 'Ouvre', 'Pourquoi', 'Rejet', 'Rejeter', 'Réessaie', 'Une'].sort());
+    assert.deepEqual([...majuscules].sort(), ['Annuler', 'Ce', 'Cette', 'Choisis', 'Doublon', 'Erreur', 'Explique', 'Fraude', 'Le', 'Ouvre', 'Pourquoi', 'Rejet', 'Rejeter', 'Réessaie', 'Son', 'Une'].sort()); // A4 : « Son agence et son chantier sont à choisir de nouveau. »
   });
 
   test('C7 la vue d’où l’on a ouvert la ligne (relecture Fable 1) : l’ordre noté, ouvert par le même chemin, la facture rejetée en sort', () => {

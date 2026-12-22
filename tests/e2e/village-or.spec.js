@@ -112,9 +112,11 @@ async function accepterFacture(page, id = 'a1') {
   await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
   if (estTelephone(page)) await page.locator('[data-onglet="verifications"]').click();
   const decision = page.locator('[data-bloc="decision"]');
-  await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/);
+  // A4 « fiche sans Rouvrir » (PR 1340) : l'agence est la case « Agence » de « La facture » ; une fois acceptée, plus d'étiquette « Traitée » : la case passe en lecture (crayon).
+  await expect(page.locator('[data-bloc="champs"]').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/);
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toContainText('Point Q Matériaux');
+  await expect(page.locator('[data-action="accepter"]')).toHaveCount(0);
 }
 /** Annonce une bonne nouvelle comme le ferait un module (même fichier js/os/bonnes-nouvelles.js). */
 const annoncer = (page, source, detail) => page.evaluate(async ([s, d]) => { (await import(new URL('js/os/bonnes-nouvelles.js', document.baseURI).href)).annoncer(s, d); }, [source, detail]);
@@ -300,10 +302,10 @@ test.describe('accueil village : pièces d’or', () => {
     await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
     if (estTelephone(page)) await page.locator('[data-onglet="verifications"]').click();
     const decision = page.locator('[data-bloc="decision"]');
-    await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/);
+    await expect(page.locator('[data-bloc="champs"]').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/); // A4 : case « Agence » de « La facture »
     const debut = Date.now();
     await decision.locator('[data-action="accepter"]').click();
-    await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée', { timeout: 1000 });
+    await expect(page.locator('[data-bloc="champs"] [data-role="agence-facture"]')).toContainText('Point Q Matériaux', { timeout: 1000 }); // A4 : plus d'étiquette « Traitée »
     expect(Date.now() - debut).toBeLessThan(1000);
     await expect.poll(() => demandes.length).toBe(2);
     await page.waitForTimeout(3500); // la panne finit par répondre (500) : toujours rien à l'écran
