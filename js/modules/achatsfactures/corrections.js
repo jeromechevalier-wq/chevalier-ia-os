@@ -61,7 +61,13 @@ export function creerCorrections(page) {
     autreFacture = reponse?.autre_facture_id ?? null;
     erreurLignes = '';
     if (siren) page.surSirenCorrige();
-    await page.relire();
+    // 22/12/2026 : la page reste « occupée » (crayons grisés) jusqu'à la fin de la relecture. Sinon un crayon ouvert juste après « Enregistrer »
+    // se remplissait avec l'ANCIENNE valeur (facture pas encore relue), et la réenregistrer annulait la correction.
+    page.poserOccupe(true);
+    try { await page.relire(); } finally {
+      page.poserOccupe(false);
+      if (page.vivant()) page.redessiner();
+    }
   }
 
   /** Un geste hors saisie (remettre la valeur lue, annuler un lot) : `surErreur(phrase)` si la porte refuse. */

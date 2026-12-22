@@ -691,6 +691,13 @@ export default {
           "ref": "PR 1291"
         },
         {
+          "code": "contact_vendeur",
+          "nom": "Contact du vendeur",
+          "quoi": "Le « Chargé clientèle », son « Tel » et son « Mail » du cadre du client sont lus comme le contact du fournisseur, jamais comme le client.",
+          "depuis": "2026-12-22",
+          "ref": "PR 1308"
+        },
+        {
           "code": "consigne_ia",
           "nom": "Consigne à l'IA",
           "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : quantité avant le prix, prix sans éco-contribution, avoir négatif, groupes de bons.",

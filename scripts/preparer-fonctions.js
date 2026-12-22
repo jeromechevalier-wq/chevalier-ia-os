@@ -151,13 +151,15 @@ const COPIES_ACHATS = [['logique.js', 'achats-logique.js'], ['controles.js', 'ac
   // R1 (15/12/2026) : l'état affiché d'une facture (À traiter, En cours, Traitée, Rejetée), le même mot à l'écran et pour l'assistant (fichier pur, sans import).
   ['etat-ia.js', 'achats-etat-ia.js'],
   // Brique A (15/12/2026) : les phrases et le total de l'« Historique » d'une facture (fichier sans import), les mêmes pour l'écran et pour lire_facture_achat.
-  ['historique-facture-logique.js', 'achats-historique-facture.js']];
+  ['historique-facture-logique.js', 'achats-historique-facture.js'],
+  // B3 (22/12/2026) : le contact du fournisseur lu sur la facture (états et phrases), les mêmes pour l'écran et pour lire_facture_achat (fichier pur, sans import).
+  ['contact-lu.js', 'achats-contact-lu.js']];
 for (const [source, copie] of COPIES_ACHATS) {
   const texte = readFileSync(join(dossierAchats, source), 'utf8');
   if (/^import .*from '(?!\.\/(logique|controles|affectation-mots|agences)\.js')/m.test(texte)) throw new Error(`js/modules/achatsfactures/${source} : import inattendu (seuls logique.js et controles.js du module sont copiés)`);
   writeFileSync(join(destination, copie), texte.replaceAll("from './logique.js'", "from './achats-logique.js'").replaceAll("from './controles.js'", "from './achats-controles.js'").replaceAll("from './affectation-mots.js'", "from './achats-affectation-mots.js'").replaceAll("from './agences.js'", "from './achats-agences.js'"));
 }
-console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js, achats-upload.js, achats-affectation-mots.js, achats-etat-ia.js et achats-historique-facture.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
+console.log('functions/partage/achats-logique.js, achats-controles.js, achats-decision.js, achats-agences.js, achats-pastilles.js, achats-upload.js, achats-affectation-mots.js, achats-etat-ia.js, achats-historique-facture.js et achats-contact-lu.js mis à jour (copies de js/modules/achatsfactures/, imports réécrits)');
 
 // MCP1-B (19/12/2026) : l'adresse de l'écran pour l'assistant (`adresse_ecran` de lister_factures_achat) : le MÊME schéma et la MÊME écriture que l'écran (AM3). Deux fichiers, copiés avec leurs imports
 // réécrits (adresse-schema.js : ./logique.js et l'outil commun js/os/etat-adresse.js, qui n'importe rien). Tout autre import est refusé. Pas vers la plateforme clients (functions/src/base/ n'y existe pas).
