@@ -239,7 +239,7 @@ test('SIA-7 (LF-a A-2) lignes reliées à aucun article, ou vue des étiquettes 
 test('E1 un clic sur une carte ouvre l\'Examiner : PDF dessiné, champs, trois lignes et contrôles (ni score, ni message d\'e-mail)', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await expect(page.getByRole('heading', { name: 'Point Q Matériaux', level: 1 })).toBeVisible();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
   await expect(page.locator('canvas.pdf-page').first()).toBeVisible({ timeout: 15000 });
   await capturer(page, info, 'E1-examiner-pdf');
   await versVerifications(page);
@@ -312,7 +312,7 @@ test('1 lecture en cours : un rond qui tourne, la fiche se met à jour toute seu
   const numero = bloc(page, 'champs').locator('[data-champ="numero"]');
   await decision.getByRole('combobox', { name: /Chantier/ }).click();
   await page.getByRole('option', { name: /Villa Orvaline/ }).click();
-  const agence = await decision.getByRole('combobox', { name: 'Agence du fournisseur' }).inputValue();
+  const agence = await bloc(page, 'champs').getByRole('combobox', { name: 'Agence du fournisseur' }).inputValue();
   await photo(page, '1-lecture-en-cours');
   await decision.getByRole('combobox', { name: /Chantier/ }).focus();
   await finirLecture(page);
@@ -323,7 +323,7 @@ test('1 lecture en cours : un rond qui tourne, la fiche se met à jour toute seu
   await expect(numero).toContainText('FA-LUE-0001');
   await expect(mot).toHaveCount(0);
   await expect(decision.getByRole('combobox', { name: /Chantier/ })).toHaveValue(/Villa Orvaline/);
-  await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(agence);
+  await expect(bloc(page, 'champs').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(agence);
   expect(await page.evaluate(() => window.__marqueLecture)).toBe('meme-page');
   await photo(page, '2-lecture-finie');
 });
@@ -384,16 +384,16 @@ test('B9 facture sans numéro : la case vide montre « – » + ⓘ avec sa bull
 test('A1-11 E3 accepter (par la porte, zéro webhook) : l\'agence est proposée d\'après le SIRET, le corps envoyé n\'a ni identité ni champ en trop', async ({ page }, info) => {
   await ouvrirExaminer(page, 'a1');
   await versVerifications(page);
-  await expect(bloc(page, 'decision').locator('[data-role="agence-suggeree"]')).toBeVisible();
-  await expect(bloc(page, 'decision').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/);
+  await expect(bloc(page, 'champs').locator('[data-role="agence-suggeree"]')).toBeVisible();
+  await expect(bloc(page, 'champs').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Point Q Matériaux/);
   await capturer(page, info, 'E3-decision');
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   const corps = await decisionsPorte(page);
   expect(corps).toHaveLength(1);
   expect(corps[0]).toEqual({ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' });
   expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
-  await expect(bloc(page, 'decision').locator('[data-role="decision-prise"]')).toContainText('Traitée');
+  await expect(bloc(page, 'decision').locator('[data-role=\"decision-prise\"]')).toHaveCount(0); // A4 : la carte « Décision » est retirée
 });
 
 test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Factures en cours » du menu baisse tout de suite', async ({ page }) => {
@@ -404,7 +404,7 @@ test('A21-3 après une décision dans l\'Examiner, le nombre jaune « Factures e
   expect(avant).toBeGreaterThan(0);
   await versVerifications(page);
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   await expect(entreeMenu).toHaveAttribute('data-compteur', String(avant - 1));
 });
 
@@ -434,14 +434,14 @@ test('E5 accepter malgré une alerte : le bouton attend un motif d\'au moins 3 c
   await versVerifications(page);
   const decision = bloc(page, 'decision');
   await expect(decision.locator('[data-role="alertes-decision"]')).toBeVisible();
-  await expect(decision.getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Loxbel Location/); // proposée d'après le SIRET
+  await expect(bloc(page, 'champs').getByRole('combobox', { name: 'Agence du fournisseur' })).toHaveValue(/Loxbel Location/); // proposée d'après le SIRET
   await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
   await decision.locator('[data-champ="motif-acceptation"]').fill('ok');
   await expect(decision.locator('[data-action="accepter"]')).toBeDisabled();
   await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
   await expect(decision.locator('[data-action="accepter"]')).toBeEnabled();
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   const corps = (await decisionsPorte(page))[0];
   expect(corps.etablissement_id).toBe('ag2');
   expect(corps.motif).toBe('Vérifié avec le fournisseur par téléphone');
@@ -463,7 +463,7 @@ test('C2-1 IBAN différent de celui des factures acceptées : UNE ligne orange, 
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-1-iban-different-${info.project.name}.png` });
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   const corps = (await decisionsPorte(page))[0];
   expect(corps.motif ?? null).toBeNull();
   expect((corps.alertes ?? []).some((a) => /iban/i.test(a.code ?? ''))).toBe(false);
@@ -484,7 +484,7 @@ test('C2-3 clé de contrôle incorrecte (clé fausse, souvent mal lu) : UNE lign
   await bloc(page, 'controles').scrollIntoViewIfNeeded();
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-3-iban-invalide-${info.project.name}.png` });
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   const corps = (await decisionsPorte(page))[0];
   expect(corps.motif ?? null).toBeNull();
   expect((corps.alertes ?? []).some((a) => /iban/i.test(a.code ?? ''))).toBe(false);
@@ -505,11 +505,11 @@ test('C2-2 premier IBAN d’un fournisseur (aucune facture acceptée avec IBAN) 
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}C2-2-premier-iban-${info.project.name}.png` });
 });
 
-test('A1-11 E6 facture décidée (par la porte) : relier à un chantier, puis rouvrir avec un motif', async ({ page }, info) => {
+test('A1-11 E6 FS-7 facture décidée (par la porte) : relier à un chantier ; plus de « Rouvrir la facture »', async ({ page }, info) => {
   await ouvrirExaminer(page, 'h1');
   await versVerifications(page);
   const decision = bloc(page, 'decision');
-  await expect(decision.locator('[data-role="decision-prise"]')).toContainText('Traitée');
+  await expect(decision.locator('[data-role=\"decision-prise\"]')).toHaveCount(0); // A4 : la carte « Décision » est retirée
   await decision.locator('[data-action="relier"]').click();
   const fenetre = page.getByRole('dialog');
   await expect(fenetre.getByRole('button', { name: 'Relier', exact: true })).toBeDisabled();
@@ -523,12 +523,8 @@ test('A1-11 E6 facture décidée (par la porte) : relier à un chantier, puis ro
   await expect(page.locator('.toast')).toContainText('Facture reliée au chantier');
   expect((await gestesPorte(page)).at(-1)).toEqual({ facture_id: 'h1', chantier_id: 'c1', action: 'relier_chantier' });
   await expect(decision.locator('[data-action="relier"]')).toHaveCount(0);
-  await decision.locator('[data-action="rouvrir"]').click();
-  const motif = page.getByRole('dialog').locator('[data-champ="motif"]');
-  await motif.fill('Erreur de saisie');
-  await page.getByRole('dialog').getByRole('button', { name: 'Rouvrir' }).click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
-  expect((await gestesPorte(page)).at(-1)).toMatchObject({ facture_id: 'h1', action: 'rouvrir', motif: 'Erreur de saisie' });
+  // A4 « fiche sans Rouvrir » (FS-7) : plus de bouton « Rouvrir la facture » ; la réouverture d'une facture qui compte n'est plus un geste de la fiche.
+  await expect(page.locator('[data-action="rouvrir"]')).toHaveCount(0);
   expect([...await appelsVers(page, '/validation'), ...await appelsVers(page, '/actions')], 'A1-11 : zéro webhook').toEqual([]);
   await capturer(page, info, 'E6-rouverte');
 });
@@ -718,7 +714,7 @@ test('T2 facture acceptée (essai réel du 28/11/2026) : « Nos contrôles » ne
   const decision = bloc(page, 'decision');
   await decision.locator('[data-champ="motif-acceptation"]').fill('Vérifié avec le fournisseur par téléphone');
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   await expect(controles.locator('[data-role="synthese"]')).toContainText('relevé');
   await expect(controles.locator('[data-role="synthese"]')).not.toContainText('à vérifier'); // la synthèse seulement : la phrase du SIRET relu sur l'image contient « à vérifier »
   expect(await controles.locator('[data-controle]').evaluateAll((l) => l.map((e) => e.dataset.etat ?? ''))).toEqual(etatsAvant);
@@ -731,7 +727,7 @@ test('A6-9 Examiner : plus de « Archiver » ni de « Désarchiver » sur la fic
   await ouvrirExaminer(page, 'h1');
   const decision = bloc(page, 'decision');
   await versVerifications(page);
-  await expect(decision.locator('[data-action="rouvrir"]')).toBeVisible();
+  await expect(decision.locator('[data-action="rouvrir"]')).toHaveCount(0); // A4 : plus de « Rouvrir la facture »
   await expect(decision.locator('[data-action="archiver"], [data-action="desarchiver"]')).toHaveCount(0);
   await expect(decision.getByText(/Archiver|Désarchiver|archives/)).toHaveCount(0);
   await capturer(page, info, 'A6-9-examiner-sans-archiver');
@@ -750,7 +746,7 @@ test('A1-12 base Supabase : « Accepter » part par le webhook « validation » 
   await ouvrirExaminer(page, 'a1', SUPABASE());
   await versVerifications(page);
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   expect(await appelsVers(page, '/validation')).toEqual([{ facture_id: 'a1', decision: 'accepter', chantier_id: null, etablissement_id: 'ag1' }]);
   expect(await authsVers(page, '/validation')).toEqual(['Bearer ticket-essai']);
   expect((await appelsVers(page, '/rest/v1/rpc/demander_ticket_n8n')).length).toBeGreaterThanOrEqual(1);
@@ -776,9 +772,9 @@ test('A1-12 base Supabase : « Rejeter » (spec 10) part en ancien refus par le 
 // Le faux service répond « ok » tout de suite mais la base ne montre le changement qu'après `retardEcriture` : la page doit se mettre à jour SANS rechargement.
 test('3 (relecture Fable) base Supabase : une facture dont l’agence est choisie n’a pas « ✕ Rejeter » (l’ancien refus ne vaut que pour une facture à valider)', async ({ page }) => {
   await ouvrirExaminer(page, 'h1', SUPABASE());
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   await expect(bloc(page, 'decision').locator('[data-action="rejeter"]')).toHaveCount(0);
-  await expect(bloc(page, 'decision').locator('[data-action="rouvrir"]')).toBeVisible(); // l'ancien geste reste
+  await expect(bloc(page, 'decision').locator('[data-action="rouvrir"]')).toHaveCount(0); // A4 : plus de « Rouvrir la facture »
 });
 
 test('4 (relecture Fable) base Supabase : rejeter puis « Annuler » : l’ancienne réouverture par le webhook « actions », et le message dit que l’agence est à choisir de nouveau', async ({ page }) => {
@@ -789,7 +785,7 @@ test('4 (relecture Fable) base Supabase : rejeter puis « Annuler » : l’ancie
   await expect(page.getByRole('dialog')).toHaveCount(0);
   const vignette = page.locator('.toast').filter({ hasText: 'rejetée' });
   await vignette.getByRole('button', { name: 'Annuler' }).click();
-  await expect(page.locator('.toast').filter({ hasText: 'Rejet annulé' })).toHaveText(/Rejet annulé : la facture est « À traiter », son agence et son chantier sont à choisir de nouveau\./);
+  await expect(page.locator('.toast').filter({ hasText: 'Rejet annulé' })).toHaveText(/Rejet annulé\. Son agence et son chantier sont à choisir de nouveau\./); // A4 (FS-11)
   expect((await appelsVers(page, '/actions')).at(-1)).toMatchObject({ facture_id: 'a14', action: 'rouvrir', motif: 'Rejet annulé tout de suite après' });
   expect(await appelsPorte(page), 'aucun appel à la porte').toEqual([]);
   await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a14').statut)).toBe('a_valider');
@@ -810,7 +806,7 @@ async function relierVilla(page) {
 }
 
 for (const [mode, options] of [['porte (Cloud SQL)', RETARD], ['Supabase (webhook)', { ...RETARD, ...SUPABASE() }]]) {
-  test(`A30 ${mode} : « Relier à un chantier » met la fiche à jour sans rechargement (chantier affiché, bouton parti), puis « Rouvrir » aussi`, async ({ page }, info) => {
+  test(`A30 ${mode} : « Relier à un chantier » met la fiche à jour sans rechargement (chantier affiché, bouton parti) ; plus de « Rouvrir » (A4)`, async ({ page }, info) => {
     await ouvrirExaminer(page, 'h1', options);
     await versVerifications(page);
     await poserMarque(page);
@@ -825,12 +821,8 @@ for (const [mode, options] of [['porte (Cloud SQL)', RETARD], ['Supabase (webhoo
     await expect(ligneChantier(decision)).toContainText('Villa Orvaline');
     await expect(decision.locator('[data-action="relier"]')).toHaveCount(0);
     await capturer(page, info, `A30-apres-relier-${mode.startsWith('porte') ? 'porte' : 'supabase'}`);
-    await decision.locator('[data-action="rouvrir"]').click();
-    await page.getByRole('dialog').locator('[data-champ="motif"]').fill('Erreur de saisie');
-    await page.getByRole('dialog').getByRole('button', { name: 'Rouvrir' }).click();
-    await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter', { timeout: 500 });
-    await expect(decision.locator('[data-action="rejeter"]')).toBeVisible();
-    await expect(decision.locator('[data-action="rouvrir"]')).toHaveCount(0);
+    // A4 « fiche sans Rouvrir » : la seconde moitié (« Rouvrir » sans rechargement) n'a plus d'objet : le bouton est retiré.
+    await expect(page.locator('[data-action="rouvrir"]')).toHaveCount(0);
     await sansRechargement(page);
   });
 }
@@ -841,12 +833,12 @@ test('A30 accepter (page Examiner seule, service en retard) : statut et décisio
   await poserMarque(page);
   const decision = bloc(page, 'decision');
   await decision.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée', { timeout: 500 });
-  await expect(decision.locator('[data-role="decision-prise"]')).toContainText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0, { timeout: 500 }) /* A4 : plus d'étiquette « Traitée » */;
+  await expect(decision.locator('[data-role=\"decision-prise\"]')).toHaveCount(0); // A4 : la carte « Décision » est retirée
   await expect(decision.locator('[data-action="accepter"]')).toHaveCount(0);
   await expect(decision.locator('[data-action="relier"]')).toBeVisible(); // acceptée sans chantier : le bouton est proposé
   await page.waitForTimeout(1300);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   await sansRechargement(page);
 });
 
@@ -909,7 +901,7 @@ test('A32-2 « Changer de chantier » : même choix que pour relier, confirmatio
   await versVerifications(page);
   await poserMarque(page);
   const decision = bloc(page, 'decision');
-  const decisionAvant = await decision.locator('[data-role="decision-prise"]').innerText();
+  const facturesAvant = await page.evaluate(() => JSON.stringify(window.__faux.factures.map((f) => [f.id, f.statut, f.etablissement_id])));
   await decision.locator('[data-action="changer-chantier"]').click();
   let fenetre = page.getByRole('dialog');
   await expect(fenetre.getByRole('heading', { name: 'Changer de chantier' })).toBeVisible();
@@ -934,9 +926,10 @@ test('A32-2 « Changer de chantier » : même choix que pour relier, confirmatio
   await expect(ligneChantier(decision)).toContainText('Maison Brévent');
   await expect(page.locator('.toast')).toContainText('Chantier de la facture changé');
   // L'état de la facture ne change pas : toujours acceptée, même décision (date, personne).
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
-  expect(await decision.locator('[data-role="decision-prise"]').innerText()).toBe(decisionAvant);
-  await expect(decision.locator('[data-action="rouvrir"]')).toBeVisible();
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  // A4 : plus de carte « Décision » à comparer : la décision et l'agence de la facture n'ont pas bougé dans la base ; plus de « Rouvrir la facture ».
+  expect(await page.evaluate(() => JSON.stringify(window.__faux.factures.map((f) => [f.id, f.statut, f.etablissement_id])))).toBe(facturesAvant);
+  await expect(decision.locator('[data-action="rouvrir"]')).toHaveCount(0);
   await expect(decision.locator('[data-action="changer-chantier"]')).toBeVisible();
   expect(await appelsVers(page, '/action/changer_chantier')).toEqual([{ facture_id: 'h1', ancien_chantier_id: 'c1', chantier_id: 'c3' }]);
   expect(await gestesPorte(page), 'A32-2 : ni rouvrir, ni relier').toEqual([]);
@@ -1110,7 +1103,8 @@ test('8.17 Examiner : navigateur « N sur M » sur une facture à valider (flèc
   await expect(page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]')).not.toHaveText(texte);
   // Une facture déjà décidée n'a pas de navigateur.
   await page.goto(page.url().replace(/examiner\/[^/]+$/, 'examiner/h9'));
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="champs"] [data-champ="agence"]')).toBeVisible(); // A4 : la facture qui compte est dessinée (case « Agence » de « La facture »)
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0);
 });
 
@@ -1131,7 +1125,7 @@ test('8.17 après une décision le navigateur se relit : la facture décidée n�
   const total = Number((await nav.innerText()).trim().split(' ')[2]);
   await versVerifications(page);
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0); // décidée : plus de navigateur
   await page.evaluate((id) => { location.hash = `#/achatsfactures/examiner/${id}`; }, autre);
   await expect(page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]')).toHaveText(new RegExp(`^\\d+ sur ${total - 1}$`));
@@ -1140,11 +1134,12 @@ test('8.17 après une décision le navigateur se relit : la facture décidée n�
 // ---------------------------------------------------------------------------------------------------------------------------------------------------------------
 // 05/12/2026 : « Ta décision » en trois cadres (Chantier, Agence du fournisseur, Ta décision), dessin validé par Jérôme. Un test par point du brief (5.1 à 5.8), une capture rognée chacun.
 // Captures : tests/e2e/captures/achatsfactures/cadres-*.png (non commitées).
-const cadre = (page, nom) => bloc(page, 'decision').locator(`[data-cadre="${nom}"]`);
+// A4 « fiche sans Rouvrir » (22/12/2026, FS-5) : le cadre « Agence du fournisseur » est devenu la case « Agence » de « La facture » (même champ, même badge, même bulle).
+const cadre = (page, nom) => (nom === 'agence' ? page.locator('[data-bloc="champs"] [data-champ="agence"]') : bloc(page, 'decision').locator(`[data-cadre="${nom}"]`));
 /** Capture rognée sur la zone de décision ET sur les listes ouvertes (qui dépassent du cadre) : l'union des boîtes, avec une marge. */
 async function capturerCadres(page, info, nom) {
   const boites = [];
-  for (const l of [bloc(page, 'decision'), page.locator('[data-bloc="decision"] .suggestions:not([hidden])'), page.locator('[data-bloc="decision"] .bouton-info.ouvert .bulle-info')]) {
+  for (const l of [bloc(page, 'decision'), cadre(page, 'agence'), page.locator('[data-bloc="decision"] .suggestions:not([hidden]), [data-champ="agence"] .suggestions:not([hidden])'), page.locator('[data-bloc="decision"] .bouton-info.ouvert .bulle-info, [data-champ="agence"] .bouton-info.ouvert .bulle-info')]) {
     for (const el of await l.all()) { const b = await el.boundingBox(); if (b) boites.push(b); }
   }
   const x = Math.max(0, Math.min(...boites.map((b) => b.x)) - 8); const y = Math.max(0, Math.min(...boites.map((b) => b.y)) - 8);
@@ -1157,22 +1152,26 @@ const couleurDe = (page, variable) => page.evaluate((v) => { const t = document.
 const BULLE_M1 = 'Aucun chantier relié : choisis-en un dans la liste, ou crée-le tout en bas de la liste.';
 const BULLE_M2 = 'Agence non reconnue sur la facture : choisis-la dans la liste, ou crée-la tout en bas de la liste. Obligatoire pour accepter.';
 
-test('5.1 trois cadres distincts, dans l’ordre Ta décision, Chantier, Agence du fournisseur', async ({ page }, info) => {
+test('5.1 FS-5 deux cadres, dans l’ordre Ta décision, Chantier ; l’agence est la case « Agence » de « La facture »', async ({ page }, info) => {
   test.skip(estTelephone(page), 'ordinateur seulement (décision de Jérôme du 01/12/2026)');
   await ouvrirExaminer(page, 'a2');
   const cadres = bloc(page, 'decision').locator('[data-cadre]');
-  await expect(cadres).toHaveCount(3);
-  expect(await cadres.evaluateAll((l) => l.map((e) => e.dataset.cadre))).toEqual(['decision', 'chantier', 'agence']);
-  expect(await cadres.evaluateAll((l) => l.map((e) => e.querySelector('h2').firstChild.textContent))).toEqual(['Ta décision', 'Chantier', 'Agence du fournisseur']);
+  await expect(cadres).toHaveCount(2);
+  expect(await cadres.evaluateAll((l) => l.map((e) => e.dataset.cadre))).toEqual(['decision', 'chantier']);
+  expect(await cadres.evaluateAll((l) => l.map((e) => e.querySelector('h2').firstChild.textContent))).toEqual(['Ta décision', 'Chantier']);
+  await expect(cadre(page, 'agence').locator('.etiquette').first()).toHaveText('Agence obligatoire');
+  await expect(cadre(page, 'agence').getByRole('combobox', { name: 'Agence du fournisseur' })).toBeVisible();
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toHaveCount(1); // les boutons restent lus par la pile : [data-bloc="decision"] [data-action]
   await capturerCadres(page, info, '5-1-trois-cadres');
 });
 
-test('LA-1 « Ta décision » tout en haut de la colonne de droite : boutons sous le titre, puis points d’attention, puis motif ; décidée, le bloc reste en haut', async ({ page }) => {
+test('LA-1 « Ta décision » tout en haut de la colonne de droite : boutons sous le titre, puis points d’attention, puis motif ; comptée, le reste de la décision passe sous « La facture »', async ({ page }) => {
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a14'); // doublon : une alerte
   const panneau = page.locator('[data-role="panneau-verifications"]');
-  await expect(panneau.locator(':scope > [data-bloc]').first()).toHaveAttribute('data-bloc', 'decision');
+  // A4 (FS-2) : avec une alerte, la carte « Nos contrôles » s'ouvre d'office sous la barre ; « Ta décision » est le premier bloc après elle.
+  const blocs = () => panneau.locator(':scope > [data-bloc]:not([data-bloc="controles"])');
+  await expect(blocs().first()).toHaveAttribute('data-bloc', 'decision');
   await expect(cadre(page, 'agence').locator('[data-role="agence-suggeree"]')).toBeVisible();
   const haut = async (s) => (await cadre(page, 'decision').locator(s).first().boundingBox()).y;
   const y = [await haut('h2'), await haut('[data-action="accepter"]'), await haut('[data-role="alertes-decision"]'), await haut('[data-champ="motif-acceptation"]')];
@@ -1180,8 +1179,10 @@ test('LA-1 « Ta décision » tout en haut de la colonne de droite : boutons sou
   await expect(cadre(page, 'decision').locator('[data-action="accepter"]')).toBeDisabled();
   await cadre(page, 'decision').locator('[data-champ="motif-acceptation"]').fill('Vérifié au téléphone');
   await cadre(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toContainText('Traitée');
-  await expect(panneau.locator(':scope > [data-bloc]').first()).toHaveAttribute('data-bloc', 'decision');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
+  // A4 (brief §3.6) : une fois la facture comptée, ce qui reste de la décision (« Chantier : », « Relier », « Changer de chantier ») passe sous « La facture ».
+  await expect(blocs().first()).toHaveAttribute('data-bloc', 'champs');
+  expect(await blocs().evaluateAll((l) => l.map((e) => e.dataset.bloc).slice(0, 2))).toEqual(['champs', 'decision']);
 });
 
 test('LA-1b chantier fermé : « Accepter » grisé, sa raison est dite sous les boutons dans « Ta décision »', async ({ page }) => {
@@ -1230,7 +1231,7 @@ test('5.2 le cadre Chantier porte le badge « facultatif » ; on peut accepter s
   await expect(c).toContainText('Tu peux accepter sans chantier et relier la facture plus tard, depuis cet écran.');
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   expect((await decisionsPorte(page))[0].chantier_id).toBeNull();
 });
 
@@ -1272,7 +1273,7 @@ test('5.4 la dernière ligne de chaque liste ouverte est « Créer … » ; aucu
   await expect(page.locator('.toast')).toContainText('Chantier ajouté : École des essais'); // comme le « + Chantier » du volet
   expect((await gestesPorte(page)).filter((g) => g.action === 'creer_chantier')).toEqual([{ nom: 'École des essais', statut: 'en_preparation', action: 'creer_chantier' }]);
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   expect((await decisionsPorte(page))[0].chantier_id).toBe('ch-neuf'); // la valeur créée était bien choisie
 });
 
@@ -1470,15 +1471,25 @@ test('5.8 sans chantier ni agence : « – ⓘ » dans les deux champs, la bulle
 const MENTION = 'Repris de la décision précédente : vérifie que c’est bon';
 const champAgenceDe = (page) => page.getByRole('combobox', { name: 'Agence du fournisseur' });
 const champChantierDe = (page) => page.getByRole('combobox', { name: 'Chantier' });
-const mentionAgence = (page) => bloc(page, 'decision').locator('[data-role="agence-reprise"]');
+const mentionAgence = (page) => bloc(page, 'champs').locator('[data-role="agence-reprise"]'); // A4 : la case « Agence » de « La facture »
 const mentionChantier = (page) => bloc(page, 'decision').locator('[data-role="chantier-repris"]');
 const H1_ACCEPTEE = { h1: { etablissement_id: 'ag2', chantier_id: 'c1' } };
+/**
+ * A4 « fiche sans Rouvrir » (22/12/2026) : le bouton « Rouvrir la facture » de la carte « Décision » est retiré ; la réouverture reste une porte (assistant ; crayon du code ou
+ * de l'unité d'une ligne jusqu'à B1b). Ces tests de reprise (RP) la jouent donc par la porte du faux réseau, puis rouvrent la fiche : ce qu'ils vérifient (l'agence et le
+ * chantier d'avant proposés) ne change pas.
+ */
 async function rouvrirIci(page) {
-  await bloc(page, 'decision').locator('[data-action="rouvrir"]').click();
-  await page.getByRole('dialog').locator('[data-champ="motif"]').fill('Erreur de saisie');
-  await page.getByRole('dialog').getByRole('button', { name: 'Rouvrir' }).click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
-  await expect(bloc(page, 'decision').locator('[data-cadre]')).toHaveCount(3);
+  const id = page.url().split('/').pop();
+  await page.evaluate(async (fid) => {
+    await window.__accesBase.fetchImpl('https://base.exemple.test/action/rouvrir_facture', { method: 'POST', body: JSON.stringify({ facture_id: fid, motif: 'Erreur de saisie' }) });
+    location.hash = '#/achatsfactures/liste';
+  }, id);
+  await expect(page).not.toHaveURL(/examiner/);
+  await page.evaluate((fid) => { location.hash = `#/achatsfactures/examiner/${fid}`; }, id);
+  await expect(page.locator('[data-role="examiner"] [data-etat="chargement"]')).toHaveCount(0);
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1);
+  await expect(bloc(page, 'decision').locator('[data-cadre]')).toHaveCount(2); // A4 : « Ta décision » et « Chantier » ; l'agence est dans « La facture »
 }
 
 test('RP1 RP2 RP3 après « Rouvrir », l’agence et le chantier d’avant sont préremplis, avec la mention ; rien n’est enregistré', async ({ page }, info) => {
@@ -1514,7 +1525,7 @@ test('RP5 facture jamais rouverte : agence proposée d’après la facture et ch
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a1');
   await expect(champAgenceDe(page)).toHaveValue(/Agence Nord/);
-  await expect(bloc(page, 'decision').locator('[data-role="agence-suggeree"]')).toBeVisible();
+  await expect(bloc(page, 'champs').locator('[data-role="agence-suggeree"]')).toBeVisible();
   await expect(champChantierDe(page)).toHaveValue('');
   await expect(mentionAgence(page)).toHaveCount(0);
   await expect(mentionChantier(page)).toHaveCount(0);
@@ -1530,7 +1541,7 @@ test('RP6 deux réouvertures : la dernière décision est reprise', async ({ pag
   const motif = bloc(page, 'decision').locator('[data-champ="motif-acceptation"]');
   if (await motif.count()) await motif.fill('Vérifié avec le fournisseur');
   await bloc(page, 'decision').locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText(/Traitée/);
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 */;
   await rouvrirIci(page);
   await expect(champAgenceDe(page)).toHaveValue(/Agence Nord/);
   await expect(champChantierDe(page)).toHaveValue(/Villa Orvaline/);
@@ -1546,7 +1557,7 @@ for (const [cas, code] of [['panne', 500], ['refus 403 de la porte', 403]]) test
   await expect(mentionAgence(page)).toHaveCount(0);
   await expect(bloc(page, 'decision').locator('[data-action="accepter"]')).toBeEnabled();
   await expect(bloc(page, 'decision').locator('[role="alert"]')).toHaveCount(0);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
   await capturerCadres(page, info, `RP7-lecture-en-echec-${code}`);
 });
 
@@ -1554,7 +1565,7 @@ test('RP8 facture refusée puis rouverte (ni agence ni chantier à la décision)
   test.skip(estTelephone(page), 'ordinateur seulement');
   await ouvrirExaminer(page, 'a1', { reprises: { a1: { facture_id: 'a1', chantier_id: null, etablissement_id: null } } });
   await expect(champAgenceDe(page)).toHaveValue(/Agence Nord/);
-  await expect(bloc(page, 'decision').locator('[data-role="agence-suggeree"]')).toBeVisible();
+  await expect(bloc(page, 'champs').locator('[data-role="agence-suggeree"]')).toBeVisible();
   await expect(champChantierDe(page)).toHaveValue('');
   await expect(mentionAgence(page)).toHaveCount(0);
   await capturerCadres(page, info, 'RP8-refusee-rouverte');
@@ -2123,7 +2134,7 @@ test('AM2-12 « Accepter » occupé : gris, rond, même mot, même largeur, vois
   await expect(zoneOccupe(page)).toHaveText(/^Accepter la facture .+ : en cours…$/);
   await expect(zoneOccupe(page)).toHaveAttribute('role', 'status');
   await capturerAm2(page, 'AM2-b-occupe');
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   await expect(zoneOccupe(page)).toHaveText('');
   await expect(page.locator('.toast').filter({ hasText: 'Facture acceptée' })).toBeVisible();
   await expect(page.locator('[aria-busy="true"]')).toHaveCount(0);
@@ -2150,7 +2161,7 @@ test('AM2-13 le serveur refuse : boutons rallumés, message « ⚠ … » visibl
   await capturerAm2(page, 'AM2-d-echec');
   await page.evaluate(() => { window.__faux.refusValidation = ''; });   // on peut réessayer
   await accepter.click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
 });
 
 test('AM2-14 les boutons de « Ta décision » portent un nom complet qui commence par leur texte visible', async ({ page }) => {

@@ -220,6 +220,9 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // AF5a (20/12/2026, migration 136) : le chantier lu sur chaque bon et sa proposition (étape « Chantiers »), et la table Réglages › Achats › « Noms de chantiers lus ».
   // Lecture de secours : base sans 136, aucune proposition et la section dit « pas encore installé ». La table noms_chantiers_lus n'est jamais ouverte en direct.
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus',
+  // 145, écran A4 « fiche sans Rouvrir » (22/12/2026) : la phrase « Cette facture compte dans les prix et les budgets depuis le … » de la fiche (comptee, comptee_le).
+  // Lecture seule ; pas ouverte à l'assistant ; jamais n8n (elle RESTE dans LECTURES_INTERDITES_N8N). Lecture de secours : base sans 145, la fiche dit « – ⓘ ».
+  'v_factures_comptage',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -354,7 +357,7 @@ export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_fact
   // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. Les deux vues s'ouvrent à l'écran (LECTURES_NAVIGATEUR) avec la PR qui les lit (« Acquitter 2 »),
   // puis à l'assistant (« Acquitter 3 ») : une table de la liste blanche doit être lue par un écran (test 3.1c de base-porte.test.js).
   'v_factures_points_acquittes', 'v_factures_points_acquittes_journal', 'factures_points_acquittes',
-  // 145 : la vue du comptage, jamais n8n. Elle s'ouvrira à l'écran (LECTURES_NAVIGATEUR) avec la PR qui la lit (« Fiche, liste et Historique sans validation »), puis à l'assistant.
+  // 145 : la vue du comptage, jamais n8n. Ouverte à l'écran (LECTURES_NAVIGATEUR) par l'écran A4 « fiche sans Rouvrir » (22/12/2026) ; plus tard à l'assistant.
   'v_factures_comptage',
   // 152 (AD3) : l'agence trouvée par le logiciel et le texte lu sur la facture (preuve) : jamais n8n.
   'factures_agence_trouvee']);

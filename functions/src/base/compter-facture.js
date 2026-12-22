@@ -50,13 +50,13 @@ export const MESSAGES_PAS_COMPTEE = Object.freeze({
   agence_a_choisir: 'Choisis d’abord l’agence du fournisseur.',
   agence_introuvable: 'Cette agence n’existe pas : choisis-en une autre, ou crée-la d’abord.',
   agence_inactive: 'Cette agence n’est plus active : choisis une autre agence.',
-  iban_faux_ailleurs_non_acquitte: 'L’IBAN de cette facture a été déclaré faux pour un autre fournisseur : vérifie ce point dans « Nos contrôles », ou acquitte-le.',
+  iban_faux_ailleurs_non_acquitte: 'L’IBAN de cette facture a été déclaré faux pour un autre fournisseur : vérifie ce point dans l’étape « Contrôles », ou acquitte-le.',
   doublon_meme_numero: 'Une autre facture de ce fournisseur porte déjà ce numéro : corrige le numéro, ou rejette la facture en double.',
   ligne_sans_designation: 'Une ligne de cette facture n’a pas de désignation : donne-lui un nom, ou mets son montant et son prix à 0.',
   rattachement_impossible: 'Les lignes de cette facture n’ont pas pu être reliées aux articles du fournisseur : vérifie l’agence.',
   controle_non_fait: MESSAGE_CONTROLE_NON_FAIT,
   pas_lue: 'Cette facture n’est pas encore lue : les contrôles se font après la lecture.',
-  non_facture: 'Ce document ne semble pas être une facture. Si c’en est une, dis-le dans « Nos contrôles ».',
+  non_facture: 'Ce document ne semble pas être une facture. Si c’en est une, dis-le dans l’étape « Contrôles ».',
 });
 export const MESSAGE_PAS_COMPTEE = 'Cette facture ne compte pas encore : recharge la page.';
 

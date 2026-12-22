@@ -780,7 +780,7 @@ async function accepterPuisAnnuler(page) {
   await expect(restantes(page)).toHaveText('2 restantes');
   const actions = await gestesPorte(page);
   expect(actions).toEqual([{ facture_id: 'a14', motif: 'Décision annulée tout de suite depuis la pile (bouton « Annuler »).', action: 'rouvrir' }]);
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
 }
 /** L'écran de fin joue l'animation d'arrivée de 500 ms ; le bilan compte ce qui reste décidé (a1 validée ; a14 et a12 refusées). */
 async function accepterDernier(page, fin) {
@@ -898,7 +898,7 @@ test('C4 « Annuler » pendant qu\'une décision s\'écrit sur la facture suivan
   // Sa décision aboutit, avec son message ; puis la facture rouverte est de retour dans la pile.
   await expect(page.locator('.toast').filter({ hasText: 'Facture acceptée' })).toBeVisible();
   await attendreFacture(page, 'FQ-100');
-  await expect(page.locator('[data-role="statut"]')).toHaveText('À traiter');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(1) /* A4 : plus d'étiquette « À traiter » */;
   await expect(restantes(page)).toHaveText('2 restantes');
   expect((await decisionsPorte(page)).map((c) => [c.facture_id, c.decision])).toEqual([['a12', 'refuser'], ['a1', 'accepter']]);
   expect((await gestesPorte(page)).map((c) => [c.facture_id, c.action])).toEqual([['a12', 'rouvrir']]);

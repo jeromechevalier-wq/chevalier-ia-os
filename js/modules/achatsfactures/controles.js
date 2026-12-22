@@ -836,6 +836,12 @@ function avecLecture(x, c) {
   if (a.includes('bl_a_verifier')) points.push({ phrase: 'numéros de BL à vérifier : comparer avec le PDF' });
   if (a.includes('taux_tva_multiples')) points.push({ phrase: 'plusieurs taux de TVA : taux des lignes non relevés' });
   if (a.includes('pages_non_lues') || a.includes('pages_non_reconnues')) points.push({ phrase: 'des pages du PDF ne sont pas lues' });
+  // Codes donnés par la lecture d'une règle de fournisseur (liste fermée, voir moteur.js `lectureDeclaree` et `relireUnScan`) : l'outil avertit, il ne bloque rien.
+  if (a.includes('annulee_remplacee')) points.push({ phrase: PHRASE_ANNULEE_REMPLACEE });
+  if (a.includes('relecture_scan_non_retenue')) points.push({ phrase: PHRASE_RELECTURE_NON_RETENUE });
+  if (a.includes('relecture_scan_autre_numero')) points.push({ phrase: PHRASE_RELECTURE_AUTRE_NUMERO });
+  // Échec TECHNIQUE de la relecture (réseau, refus, réponse coupée) : la première lecture reste, rien ne se contredit ; simple mention quand l'addition tombe juste.
+  if (a.includes('relecture_scan_impossible')) points.push({ phrase: PHRASE_RELECTURE_IMPOSSIBLE, mention: sommeVerte ? MENTION_RELECTURE_IMPOSSIBLE : null });
   // Un seul point sans mention garde l'alerte : tous les points reprennent alors leurs mots d'alerte, dans l'ordre d'avant.
   // Un point allumé par la lecture : la ligne devient un point à elle (les marques « même cause » et « non fait » ne tiennent plus ; la phrase seule du point reprend).
   if (points.some((p) => !p.mention)) {
@@ -845,10 +851,16 @@ function avecLecture(x, c) {
   if (!sommeVerte) return c;
   const echecCode = points.some((p) => p.mention === MENTION_ECHEC_CODE);
   // La règle du fournisseur n'est dite que si c'est elle qui a lu les lignes (si elle a échoué, la mention de l'IA le dit).
-  const mentions = [...(x?.regle_fournisseur && !echecCode ? ['règle propre au fournisseur'] : []), ...(points.some((p) => p.mention === MENTION_TTC) ? [MENTION_TTC] : []), ...(echecCode ? [MENTION_ECHEC_CODE] : [])];
+  const mentions = [...(x?.regle_fournisseur && !echecCode ? ['règle propre au fournisseur'] : []), ...(points.some((p) => p.mention === MENTION_TTC) ? [MENTION_TTC] : []), ...(echecCode ? [MENTION_ECHEC_CODE] : []),
+    ...(points.some((p) => p.mention === MENTION_RELECTURE_IMPOSSIBLE) ? [MENTION_RELECTURE_IMPOSSIBLE] : [])];
   return mentions.length ? { ...c, phrase: `${c.phrase} (${mentions.join(' ; ')})` } : c;
 }
 const PHRASE_ECHEC_CODE = 'lecture propre au fournisseur en échec : comparer avec le PDF';
+export const PHRASE_ANNULEE_REMPLACEE = 'la facture porte la mention « annulé et remplacé » : vérifier la version à garder';
+export const PHRASE_RELECTURE_AUTRE_NUMERO = 'relecture avec la règle du fournisseur : numéro de facture différent de la première lecture, vérifier le document';
+const PHRASE_RELECTURE_IMPOSSIBLE = 'relecture avec la règle du fournisseur impossible : la première lecture est gardée';
+export const MENTION_RELECTURE_IMPOSSIBLE = 'relecture avec la règle du fournisseur impossible, première lecture gardée';
+export const PHRASE_RELECTURE_NON_RETENUE = 'relecture avec la règle du fournisseur non retenue : la première lecture est gardée';
 const PHRASE_TTC = 'montants de lignes lus en TTC, convertis en HT : à vérifier';
 export const MENTION_TTC = 'lignes imprimées en TTC sur le document, converties en HT';
 export const MENTION_ECHEC_CODE = 'lue par l\'IA : la lecture propre au fournisseur n\'a pas abouti';

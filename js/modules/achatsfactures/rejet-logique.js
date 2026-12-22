@@ -27,8 +27,8 @@ export const TEXTES_REJET = Object.freeze({
   aChange: 'Cette facture vient de changer : recharge la page.',
   annulationPhrase: 'Rejet annulé tout de suite après',
   annulationErreur: 'Le rejet n’a pas pu être annulé. Ouvre la facture et clique « Annuler le rejet ».', // PR 10d : le bouton de la fiche d'une facture rejetée
-  annulationIndisponible: 'Rejet annulé : l’agence ou le chantier d’avant n’est plus disponible, la facture est « À traiter ».', // C11 (réponse `raison` de la porte)
-  annulationReouverture: 'Rejet annulé : la facture est « À traiter », son agence et son chantier sont à choisir de nouveau.', // base sans la porte du rejet : l'annulation passe par l'ancienne réouverture, qui les vide
+  annulationIndisponible: 'Rejet annulé. L’agence ou le chantier d’avant n’est plus disponible : choisis-les à nouveau.', // C11 (réponse `raison` de la porte)
+  annulationReouverture: 'Rejet annulé. Son agence et son chantier sont à choisir de nouveau.', // base sans la porte du rejet : l'annulation passe par l'ancienne réouverture, qui les vide
   avertDoublon: 'Une facture identique existe déjà : tu veux peut-être choisir « Doublon ».',
   avertChiffres: 'Cette facture comptait dans les chiffres des achats ; elle n’y comptera plus.',
 });
