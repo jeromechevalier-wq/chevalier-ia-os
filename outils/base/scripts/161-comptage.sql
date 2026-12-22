@@ -1,6 +1,7 @@
 -- 161 : COMPTAGE (pas une migration ; lecture seule ; un espace à la fois : poser app.espace_id avant). À jouer AVANT 161, puis APRÈS le premier passage de nuit.
 -- Une ligne par négociation réglée : son avoir rangé aujourd'hui, et le nombre et le montant HT des lignes « a_valider » de l'article depuis la date de référence (non comptées avant
 -- 161). nb_lignes_en_attente = 0 : son avoir ne bougera pas (sauf si son prix de référence vient d'une facture en attente plus ancienne).
+-- Une négociation TERMINÉE (un résultat noté : son carnet a une date d'arrêt) est FIGÉE : son avoir ne bougera pas, quel que soit nb_lignes_en_attente.
 select v.decision_id, v.etat, v.prix_reference, v.total_euros as avoir_range, count(l.id) as nb_lignes_en_attente, coalesce(sum(l.montant_ht), 0) as montant_en_attente
   from public.v_carnets_negociations v
   join public.decisions_hausses d on d.id = v.decision_id

@@ -5,8 +5,14 @@
 -- « refusee ») est écartée ; la choisir est refusé avec son mot : facture_rejetee.
 --
 -- !!! UN CALCUL CHANGE : l'avoir demandé (total_euros des carnets de sorte « negociation ») compte aussi les factures pas encore comptées ailleurs (« a_valider »). Le prix de
--- référence d'une négociation (dernier prix avant la date) peut donc aussi venir d'une telle facture. Une négociation DÉJÀ réglée voit son avoir changer à son prochain recalcul
--- (au plus tard au passage de nuit), même si elle a déjà un résultat (son carnet reste arrêté à la même date). Nombre concerné : scripts/161-comptage.sql, AVANT d'installer.
+-- référence d'une négociation (dernier prix avant la date) peut donc aussi venir d'une telle facture. Une négociation DÉJÀ réglée et PAS terminée voit son avoir changer à son
+-- prochain recalcul (au plus tard au passage de nuit). Nombre concerné : scripts/161-comptage.sql, AVANT d'installer.
+-- !!! LES CHIFFRES D'UNE NÉGOCIATION TERMINÉE SONT FIGÉS (décision du propriétaire, 22/12/2026). Terminée = un résultat a été noté (le carnet a sa date d'arrêt).
+-- Le carnet est calculé une dernière fois quand le résultat est noté ; ensuite plus aucun recalcul ne le change (refaire_carnets_article le saute) : ni une facture qui arrive
+-- après, même datée avant la date d'arrêt, ni une facture corrigée, ni une facture REJETÉE après la fin (sa ligne reste dans le carnet figé), ni le passage de nuit. Les
+-- négociations terminées AVANT l'installation gardent donc leurs chiffres d'aujourd'hui (161 ne les refait pas). Remplacer le résultat (changer sa note) ne refait rien non plus.
+-- UN SEUL acte le refait encore, date d'arrêt gardée : une personne change le réglage (regler_reference_negociation, critère CH-54 de 137, À TRANCHER par le propriétaire).
+-- CONSÉQUENCE : un carnet terminé abîmé à la main n'est plus réparé par le passage de nuit.
 -- NE CHANGENT PAS : les carnets permanents (coût des hausses depuis un 1er janvier), v_td_prix_lignes, les prix, les hausses, la vue de contrôle, les budgets.
 -- NÉGOCIATION TERMINÉE (décision du propriétaire, 22/12/2026 : « une négociation qui est fermée, je ne crois pas qu'on puisse la réouvrir. Par contre, on peut en créer une nouvelle ») :
 -- « À négocier » par l'ARTICLE, prix inchangé, crée une NOUVELLE négociation (avant : rien). L'ancienne décision est archivée comme quand le prix a changé : résultat, réglage, carnet et
@@ -298,7 +304,9 @@ begin
   returning id into v_id;
   perform set_config('app.reference_par_fonction', '', true);
 
+  perform set_config('app.negociation_reglage', p_decision_id::text, true);   -- 161 : le réglage d'une personne refait le carnet, même figé (CH-54 de 137)
   perform public.refaire_carnets_article(v_d.article_fournisseur_id);
+  perform set_config('app.negociation_reglage', '', true);   -- 161
   select c.* into v_c from public.carnets_hausses c where c.espace_id = v_espace and c.sorte = 'negociation' and c.decision_id = p_decision_id and c.archive_le is null;
   return jsonb_build_object('carnet_id', v_c.id, 'date_reference', v_date, 'facture_id', v_facture, 'facture_reliee_par', v_par, 'prix_reference', v_c.prix_reference,
                             'origine_reference', v_c.origine_reference, 'total_euros', v_c.total_euros, 'etat', v_c.etat);
@@ -347,6 +355,14 @@ begin
        where n.espace_id = v_espace and n.archive_le is null and d.archive_le is null and d.article_fournisseur_id = p_article_fournisseur_id
        order by 1, 2, 3
     loop
+      -- 161 : FIGÉ. Une négociation terminée (son carnet porte déjà sa date d'arrêt) n'est plus recalculée, sauf par le réglage d'une personne. On regarde le CARNET, pas
+      -- le résultat : pendant qu'un résultat est remplacé (l'ancien archivé, le nouveau pas encore écrit), le carnet reste figé.   -- 161
+      if r.sorte = 'negociation'   -- 161
+         and coalesce(current_setting('app.negociation_reglage', true), '') <> r.decision_id::text   -- 161
+         and exists (select 1 from public.carnets_hausses c   -- 161
+                      where c.espace_id = v_espace and c.archive_le is null and c.sorte = 'negociation' and c.decision_id = r.decision_id and c.date_arret is not null) then   -- 161
+        continue;   -- 161
+      end if;   -- 161
       -- 161 : l'avoir d'une négociation compte toutes les factures non rejetées ; les carnets permanents gardent leurs achats d'avant.
       if r.sorte = 'negociation' and v_negociation is null then v_negociation := public.negociation_achats_article(p_article_fournisseur_id); end if;
       v_calc := public.carnets_calculer(case when r.sorte = 'negociation' then v_negociation else v_achats end, r.sorte, r.date_depart, r.date_arret, r.prix_tape, r.origine_tape, r.facture_id);

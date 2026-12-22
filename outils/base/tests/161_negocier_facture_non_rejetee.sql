@@ -1,7 +1,7 @@
 -- 161 : TOUTE FACTURE NON REJETÉE PEUT PARTIR EN NÉGOCIATION (migration 161). Données INVENTÉES seulement (espaces espace-a et espace-b, adresses @exemple.test).
 -- Chaque message d'erreur commence par le numéro du critère (FN-n). « node outils/base/tester.js --seul 161 », et avec --comme-cloudsql.
 -- FN-1 ouvrir par une ligne ; FN-2 ouvrir par l'article ; FN-3 la date proposée (règle T5), l'avoir, et les carnets permanents inchangés ; FN-4 facture rejetée ; FN-5 ce qui reste refusé ;
--- FN-6 rejetée après l'ouverture ; FN-7 changer le réglage, prix tapé ; FN-8 droits, rejeu, retour arrière ; FN-9 une facture arrive pendant la négociation ; FN-10 négociation terminée, prix inchangé : une nouvelle ; FN-11 facture en double. « Qui ne compte pas encore » = statut interne « a_valider ».
+-- FN-6 rejetée après l'ouverture ; FN-7 changer le réglage, prix tapé ; FN-8 droits, rejeu, retour arrière ; FN-9 une facture arrive pendant la négociation ; FN-10 négociation terminée, prix inchangé : une nouvelle ; FN-11 facture en double ; FN-12 négociation terminée : chiffres figés. « Qui ne compte pas encore » = statut interne « a_valider ».
 -- Les aides sont celles du test 156 (mêmes chemins que l'écran).
 \ir aides.inc
 set lock_timeout = '20s';
@@ -372,6 +372,46 @@ begin
   perform pg_temp.egal((select count(*)::int from public.carnets_hausses_lignes l where l.carnet_id = v_c and l.montant is not null), 2, 'FN-10 : et ses deux lignes');
   o := pg_temp.ouvrir_a('FN3', pg_temp.id('FN3-att'));
   perform pg_temp.egal((o ->> 'decision_id') || '|' || (o ->> 'deja_ouverte'), (n ->> 'decision_id') || '|true', 'FN-10 : double clic : la nouvelle, une seule fois');
+end $$;
+
+-- FN-12 : les chiffres d'une négociation terminée sont FIGÉS (décision du propriétaire, 22/12/2026) : une facture qui arrive après, même datée avant la date d'arrêt, une facture
+-- rejetée après la fin, le passage de nuit et le remplacement du résultat ne changent ni le carnet ni ses lignes. Les carnets permanents, eux, continuent de compter.
+do $$
+declare c public.carnets_hausses; v_photo text; v_lignes text; v_an numeric; v_qui text := current_setting('app.utilisateur');
+begin
+  c := pg_temp.cn('FN7');
+  perform pg_temp.egal(c.total_euros || '|' || coalesce(c.date_arret::text, 'vivant'), '24.00|vivant', 'FN-12 (témoin) : ouverte par FN-7, pas terminée, avoir de 24 €');
+  perform public.noter_resultat_decision(c.decision_id, 'obtenu', 100, null, null, v_qui);
+  c := pg_temp.cn('FN7');
+  perform pg_temp.egal(c.total_euros || '|' || c.date_arret, '24.00|' || pg_temp.j(), 'FN-12 : terminée : carnet arrêté au jour du résultat, avoir de 24 €');
+  v_photo := pg_temp.photo('FN7', 'negociation');
+  v_lignes := pg_temp.lignes(c.id);
+  v_an := (pg_temp.ca('FN7', -1)).total_euros;
+  -- (a) une facture pas encore comptée, datée AVANT la date d'arrêt, arrive après la fin et la routine relie sa ligne.
+  perform pg_temp.attente('A', 'FN12-att', pg_temp.jd(-1, 10, 1), jsonb_build_array(pg_temp.lg('FN7', 'Article FN7', 1, 110)));
+  perform set_config('app.par_ou', 'robot:routine', false);
+  perform pg_temp.egal(public.relier_lignes_en_attente(50) > 0, true, 'FN-12 (témoin) : la facture tardive est reliée à l''article');
+  perform set_config('app.par_ou', 'ecran', false);
+  perform pg_temp.egal(pg_temp.photo('FN7', 'negociation'), v_photo, 'FN-12 : facture tardive pas encore comptée : chiffres inchangés');
+  perform pg_temp.egal((public.negociation_achats_article(pg_temp.id('FN7')) @> jsonb_build_array(jsonb_build_object('facture_id', pg_temp.id('FN12-att')))), true,
+                       'FN-12 (témoin) : sans le gel, cette facture serait entrée dans l''avoir');
+  -- (b) une facture comptée, datée avant la date d'arrêt, arrive après la fin : le carnet permanent la prend, pas la négociation.
+  perform pg_temp.un('A', 'FN7', pg_temp.jd(-1, 10, 2), 1, 110);
+  perform pg_temp.egal((pg_temp.ca('FN7', -1)).total_euros is distinct from v_an, true, 'FN-12 (témoin) : le coût depuis le 1er janvier, lui, compte la facture tardive');
+  perform pg_temp.egal(pg_temp.photo('FN7', 'negociation'), v_photo, 'FN-12 : facture tardive comptée : chiffres inchangés');
+  -- (c) le passage de nuit.
+  perform public.carnets_passage_du_jour(50);
+  perform pg_temp.egal(pg_temp.photo('FN7', 'negociation'), v_photo, 'FN-12 : passage de nuit : chiffres inchangés');
+  -- (d) le résultat est remplacé (note changée).
+  perform public.noter_resultat_decision(c.decision_id, 'obtenu', 100, null, 'Note changée', v_qui);
+  perform pg_temp.egal(pg_temp.photo('FN7', 'negociation'), v_photo, 'FN-12 : résultat remplacé : chiffres inchangés');
+  -- (e) la facture de la négociation est REJETÉE après la fin : le carnet reste figé, avec sa ligne.
+  perform public.rejeter_facture(pg_temp.id('FN7-att'), 'erreur', 'Facture inventée rejetée après la fin', null, 'a_valider', v_qui);
+  perform pg_temp.egal(public.statut_de_facture(pg_temp.id('FN7-att'))::text, 'refusee', 'FN-12 (témoin) : la facture est rejetée');
+  perform pg_temp.egal(pg_temp.photo('FN7', 'negociation'), v_photo, 'FN-12 : facture rejetée après la fin : chiffres inchangés');
+  c := pg_temp.cn('FN7');
+  perform pg_temp.egal(c.total_euros || '|' || pg_temp.lignes(c.id), '24.00|' || v_lignes, 'FN-12 : toujours 24 €, avec les mêmes lignes');
+  perform pg_temp.egal(pg_temp.ecarts(), 0, 'FN-12 : la vue de contrôle reste vide');
 end $$;
 
 -- FN-5 (suite) : la facture d'un autre espace.
