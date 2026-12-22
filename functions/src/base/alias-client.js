@@ -19,7 +19,7 @@
 import { ErreurPorte } from './porte-requetes.js';
 import { creerAccesBase } from './porte-base.js';
 import { emailDans } from '../securite/reglages-maison.js';
-import { verifierAlias, doublonDe, nomRange, texteAlias, vusParAlias, ALIAS_LONGUEUR_MAX } from '../../partage/achats-alias-saisie.js';
+import { verifierAlias, doublonDe, nomRange, texteAlias, vusParAlias, ALIAS_LONGUEUR_MAX, ALIAS_BORNE_TECHNIQUE } from '../../partage/achats-alias-saisie.js';
 import { lireRetenus, ORIGINES_ALIAS } from './alias-retenus.js';
 
 export const ACTION_LIRE_ALIAS = 'alias_client_lire';
@@ -164,6 +164,7 @@ export function creerServiceAliasClient({ donnees, lireConfiguration, ouvrirConn
   async function ajouter(appelant, { nom, origine = 'main' } = {}) {
     if (!nomValide(nom) || !ORIGINES_ALIAS.includes(origine)) throw refus(400, 'demande_invalide');
     return changer(appelant, ACTION_AJOUTER_ALIAS, { nom }, (liste, fournisseurs) => {
+      if (liste.length >= ALIAS_BORNE_TECHNIQUE) throw refus(400, 'alias_borne_technique');   // borne technique seulement (fiche Firestore de 1 Mo au plus)
       exigerRegle(nom, { liste, nomsFournisseurs: fournisseurs });
       return [...liste, nomRange(nom)];
     }, { verifierFournisseurs: true, trace: { nom: nomRange(nom), origine } });

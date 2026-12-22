@@ -39,12 +39,12 @@ export function retenusDuJournal(lignes, noms) {
   return [...traces].filter(([nom]) => voulus.has(nom)).map(([nom, t]) => ({ nom, ...t }));
 }
 
-/** Lit le journal (lignes du document des réglages d'écran) puis rejoue ; journal illisible : [] (l'écran montre alors « – ⓘ »). */
+/** Lit le journal (lignes du document des réglages d'écran) puis rejoue ; journal illisible : null (l'écran montre « – ⓘ Pas disponible pour l'instant », jamais une date ou une origine fausse). */
 export async function lireRetenus(donnees, noms) {
   try {
     const lignes = await donnees.liste('crm_audit', { champ: 'docId', valeur: 'ecran' });
     return retenusDuJournal(lignes, noms);
   } catch {
-    return [];
+    return null;
   }
 }

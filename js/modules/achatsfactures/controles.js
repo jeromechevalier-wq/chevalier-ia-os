@@ -72,6 +72,8 @@ export const PHRASE_SIREN_PAR_TVA = 'SIREN conforme (tiré du n° de TVA)';
 export const PHRASE_NOM_ET_ADRESSE = 'Nom et adresse concordants';
 /** Vert : nom identique à un nom de l'espace, sans l'adresse de la fiche (adresse d'un chantier, ville seule, ou rien de lu). */
 export const PHRASE_NOM_CONCORDANT = 'Nom concordant';
+/** B7 (relecture du 22/12) : un seul mot partout, « noms de l'entreprise » (bouton de l'Examiner, carte des Réglages, phrase verte). */
+export const PHRASE_NOM_DECLARE = 'Adressée à l’entreprise (nom déclaré dans les réglages)';
 /** Orange : même nom essentiel, mais forme juridique contradictoire (« SCI Nom » face à « SAS Nom » : deux entités). Texte à confirmer. */
 export const PHRASE_AUTRE_FORME = 'Destinataire à vérifier : même nom, mais autre forme juridique';
 /** Orange : l'adresse concorde, aucun nom lu (texte VALIDÉ par le propriétaire le 21/12/2026). */
@@ -227,7 +229,7 @@ export function controleDestinataire(x, identite = null) {
   if (siren === identite.siren) return { ...base, etat: 'ok', phrase: d.siren_origine === 'tva' && !siret ? `${PHRASE_SIREN_PAR_TVA} : ${siren}` : `SIREN conforme : ${siren}` };
   if (siren) return { ...base, etat: 'anomalie', phrase: `Autre numéro : ${siret || siren} (${nomLu ?? 'nom non lu'})` };
   // Un alias identique suffit, sans l'adresse (c'est une déclaration explicite). Un SIREN lu différent a déjà été refusé plus haut.
-  if (nomLu && estAlias(nomLu)) return { ...base, etat: 'ok', phrase: 'Adressée au client (alias déclaré dans les réglages)' };
+  if (nomLu && estAlias(nomLu)) return { ...base, etat: 'ok', phrase: PHRASE_NOM_DECLARE };
   const nomOk = !!nomLu && estNomConnu(nomLu);
   const adresse = txt(d.adresse) ? normaliser(txt(d.adresse)) : '';
   const entier = (m) => ` ${adresse} `.includes(` ${m} `); // adresse de la fiche : mots entiers (« 2 rue » n'est pas « 12 rue »)
@@ -241,7 +243,15 @@ export function controleDestinataire(x, identite = null) {
   // Cas 7 et 8 : l'adresse seule. `adresseSeule` est un champ TECHNIQUE (blocEstLeClient), jamais affiché. `nomAAjouter` : le nom lu, que la personne peut déclarer
   // d'un clic comme un nom de l'entreprise (bouton « Ajouter aux noms de l'entreprise » de l'Examiner, porte alias_client_ajouter).
   if (adresseOk && !nomLu) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_SANS_NOM, adresseSeule: true };
-  if (adresseOk) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, nomAAjouter: nomLu.trim().replace(/\s+/g, ' ') };
+  if (adresseOk) {
+    // Le bouton seulement quand ce nom peut vraiment être celui de l'entreprise (relecture Fable du 22/12) : adresse de la FICHE (rue ET code postal, jamais un simple mot
+    // d'adresse), aucune marque « lecture peut-être inversée », et pas le nom du fournisseur de la facture (sinon le vendeur deviendrait un nom de l'entreprise). L'orange reste.
+    const nomVendeur = txt(x.fournisseur && typeof x.fournisseur === 'object' ? x.fournisseur.nom : x.fournisseur);
+    const marque = !!(x.inversion || x.fournisseur_ecarte || x.fournisseur_doute);
+    const estVendeur = nomVendeur !== '' && nomEssentiel(nomVendeur) === nomEssentiel(nomLu);
+    const proposer = adresseFiche && !marque && !estVendeur;
+    return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, ...(proposer ? { nomAAjouter: nomLu.trim().replace(/\s+/g, ' ') } : {}) };
+  }
   if (!nomLu && !adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
   return { ...base, etat: 'anomalie', phrase: `Adressée à « ${nomLu ?? 'inconnu'} »` };
 }
@@ -287,7 +297,7 @@ export function controleDestinataireFacture(f, x, identite = null) {
   const refait = controleDestinataire({ ...x, destinataire: inv.fournisseur }, identite);
   // Le bloc a été reconnu comme le client (numéro, alias ou nom) et la personne a corrigé le fournisseur : plus d'alerte, sauf un numéro lu qui contredit.
   if (refait.etat === 'anomalie') return c;
-  return { ...refait, etat: 'ok', phrase: refait.etat === 'ok' ? `${refait.phrase} (lecture inversée, fournisseur corrigé)` : 'Adressée au client (lecture inversée, fournisseur corrigé)' };
+  return { ...refait, etat: 'ok', phrase: refait.etat === 'ok' ? `${refait.phrase} (lecture inversée, fournisseur corrigé)` : 'Adressée à l’entreprise (lecture inversée, fournisseur corrigé)' };
 }
 
 /** A41 : le fournisseur de la facture est-il un fournisseur d'essai ? `essais` : { sirens: Set } lu à part (achatscommun/essai.js), ou null (colonne absente, illisible : non). */

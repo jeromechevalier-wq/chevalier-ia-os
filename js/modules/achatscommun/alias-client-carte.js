@@ -1,4 +1,4 @@
-// Code partagé des modules Achats. Réglages > Achats > « Noms du client sur les factures » (PR AL, 15/12/2026 ; dessin validé par Jérôme le 15/12/2026, 6 pages) :
+// Code partagé des modules Achats. Réglages > Achats > « Noms de l’entreprise sur les factures » (anciennement « Noms du client… ») (PR AL, 15/12/2026 ; dessin validé par Jérôme le 15/12/2026, 6 pages) :
 // le nom légal de l'espace (lu dans Mon espace, lecture seule) et jusqu'à 10 « autres noms » (alias) sous lesquels le client est écrit sur ses factures.
 // La liste vient de la mémoire de l'écran (`identiteEcranBrut()`, remplie à la connexion), le nom légal de `lireIdentiteLegale()`. La porte n'est interrogée que pour savoir
 // si ce compte peut modifier (`alias_client_lire`) et pour écrire (`alias_client_ajouter`, `_modifier`, `_retirer`) : c'est le serveur qui contrôle la personne.
@@ -13,7 +13,7 @@ import { identiteEcranBrut, remplacerAliasEcran } from '../../os/comptes-maison.
 import { verifierAlias, doublonDe, texteAlias, nomRange, sirenLisible, ALIAS_LONGUEUR_MAX } from './alias-saisie.js';
 
 export const ID_SECTION_ALIAS = 'reglages-alias-client';
-export const TITRE_ALIAS = 'Noms du client sur les factures';
+export const TITRE_ALIAS = 'Noms de l’entreprise sur les factures';   // B7 (relecture du 22/12) : un seul mot partout, « noms de l’entreprise »
 export const AIDE_ALIAS = 'Le nom tel qu’il est écrit sur certaines factures. Une facture adressée à ce nom passera au vert.';
 export const AIDE_SAISIE_ALIAS = 'Écris le nom exactement comme sur la facture (forme juridique comprise : SARL, SAS…). Majuscules, accents, espaces et tirets ne comptent pas. 120 caractères au plus.';
 export const RAISON_LEGALE_VIDE = 'Non renseigné : remplis l’identité légale dans Réglages > Mon espace.';
@@ -28,7 +28,6 @@ export const TEXTES_TABLE_ALIAS = Object.freeze({
   facture: 'depuis une facture',
   dateNonEnregistree: 'Date non enregistrée.',
   detailsIndisponibles: 'Pas disponible pour l’instant : recharge la page dans un instant.',
-  detailsLecture: 'Pas disponible pour un compte en lecture seule.',
 });
 /** « 3 factures », « 1 facture », « 0 facture ». */
 export const phraseFactures = (n) => { const k = Number.isFinite(Number(n)) ? Number(n) : 0; return `${k} facture${k > 1 ? 's' : ''}`; };
@@ -64,8 +63,8 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
   const siren = caseLegale('siren');
   const compteur = h('p', { class: 'alias-sous-titre', dataset: { role: 'alias-compteur' } });
   const zoneListe = h('div', { class: 'alias-liste', dataset: { role: 'alias-liste' } });
-  // Raccourci court (« Noms du client ») : avec le titre entier, les quatre pastilles de Réglages > Achats passaient sur deux lignes à 1280 px (relecture Fable 5).
-  const sec = h('section', { class: 'carte-section', id: ID_SECTION_ALIAS, dataset: { raccourciTitre: 'Noms du client' } },
+  // Raccourci court (« Noms de l’entreprise ») : avec le titre entier, les quatre pastilles de Réglages > Achats passaient sur deux lignes à 1280 px (relecture Fable 5).
+  const sec = h('section', { class: 'carte-section', id: ID_SECTION_ALIAS, dataset: { raccourciTitre: 'Noms de l’entreprise' } },
     h('h2', {}, icone('building-2', { taille: 18 }), TITRE_ALIAS),
     h('p', { class: 'aide' }, AIDE_ALIAS),
     h('p', { class: 'alias-sous-titre' }, 'Nom légal (lu dans Mon espace)'),
@@ -144,10 +143,10 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
   }
 
   const gestes = () => peut && !lecture;
-  const pasDeDetails = () => (lecture ? TEXTES_TABLE_ALIAS.detailsLecture : TEXTES_TABLE_ALIAS.detailsIndisponibles);
+  const pasDeDetails = () => TEXTES_TABLE_ALIAS.detailsIndisponibles;
   /** « Retenu le » : la date et, dessous, l'origine ; un nom d'avant (sans date) : « – ⓘ Date non enregistrée. » et « saisi à la main » (seule façon d'ajouter un nom avant le 22/12/2026). */
   function caseRetenu(nom) {
-    if (!details) return valeurManquante(pasDeDetails(), TEXTES_TABLE_ALIAS.colRetenu);
+    if (!details || details.retenus === null) return valeurManquante(pasDeDetails(), TEXTES_TABLE_ALIAS.colRetenu);
     const r = details.retenus.get(nom);
     const jour = jourRetenu(r?.retenu_le);
     return [jour ?? valeurManquante(TEXTES_TABLE_ALIAS.dateNonEnregistree, TEXTES_TABLE_ALIAS.colRetenu),
@@ -191,14 +190,15 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
     try {
       const r = await lirePorte('alias_client_lire', { details: true });
       peut = r?.peut_modifier === true;
-      if (Array.isArray(r?.retenus)) {
-        details = { retenus: new Map(r.retenus.filter((x) => x && typeof x.nom === 'string').map((x) => [nomRange(x.nom), x])), vus: r.vus && typeof r.vus === 'object' ? r.vus : null };
+      // `retenus` null (journal illisible) : « – ⓘ Pas disponible pour l'instant… », jamais « Date non enregistrée » ni « saisi à la main » à tort (relecture Fable du 22/12).
+      if (r && typeof r === 'object' && 'retenus' in r) {
+        details = { retenus: Array.isArray(r.retenus) ? new Map(r.retenus.filter((x) => x && typeof x.nom === 'string').map((x) => [nomRange(x.nom), x])) : null, vus: r.vus && typeof r.vus === 'object' ? r.vus : null };
       }
     } catch (e) { console.warn('Achats : autres noms du client, droits illisibles', e?.codeServeur ?? e?.code); }
     dessiner();
   }
 
   dessiner();
-  if (!lecture) void lireDetails();
+  void lireDetails();   // aussi pour un compte en lecture seule : il voit les dates et les nombres, sans aucun bouton (relecture Fable du 22/12)
   return sec;
 }

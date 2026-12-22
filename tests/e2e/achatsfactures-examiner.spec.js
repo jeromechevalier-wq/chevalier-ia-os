@@ -1740,7 +1740,7 @@ test('DEST-6 adresse de la fiche avec un autre nom : orange, le nom lu et « Ajo
   expect((await page.evaluate(() => window.__aliasAppels)).filter((a) => a.chemin === '/action/alias_client_ajouter')).toEqual([]);
   await bouton.click();
   await expect(ligne).toHaveAttribute('data-etat', 'ok');
-  await expect(ligne.locator('.controle-phrase')).toHaveText('Adressée au client (alias déclaré dans les réglages)');
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Adressée à l’entreprise (nom déclaré dans les réglages)');
   await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
   expect((await page.evaluate(() => window.__aliasAppels)).filter((a) => a.chemin === '/action/alias_client_ajouter').map((a) => a.corps)).toEqual([{ nom: 'Société Entreprise Test', origine: 'facture' }]);
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-6b-apres-clic-vert-${info.project.name}.png` });

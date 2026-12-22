@@ -63,16 +63,16 @@ const attendreDroits = (page) => page.waitForFunction(() => window.__appels.some
 
 test('AL.1 @smoke place : juste avant « Lecture des factures », après « Sauvegardes séparées » ; raccourci juste avant ; rien d\'autre n\'a bougé', async ({ page }, info) => {
   await ouvrir(page);
-  await expect(carte(page).locator('h2')).toHaveText('Noms du client sur les factures');
+  await expect(carte(page).locator('h2')).toHaveText('Noms de l’entreprise sur les factures');   // B7 (relecture du 22/12) : un seul mot partout
   await expect(carte(page).locator('h2 svg')).toHaveCount(1);
-  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms du client', 'Lecture des factures']);
+  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms de l’entreprise', 'Lecture des factures']);
   const ordre = await page.locator('.reglages-sections').evaluate((z) => [...z.children].map((e) => e.id || e.tagName));
   const i = ordre.indexOf('reglages-alias-client');
   expect(ordre[i + 1]).toBe('reglages-lecture-factures');
   expect(ordre.indexOf('reglages-sauvegardes-separees')).toBeLessThan(i);
   expect(ordre.filter((x) => ['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-sauvegardes-separees', 'reglages-alias-client', 'reglages-lecture-factures'].includes(x)))
     .toEqual(['reglages-sauvegarde-achats', 'reglages-periode-achatsarticles', 'reglages-sauvegardes-separees', 'reglages-alias-client', 'reglages-lecture-factures']);
-  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms du client', 'Lecture des factures']);
+  await expect(page.locator('.reglages-raccourcis .reglages-raccourci')).toHaveText(['Sauvegarde complète des achats', 'Période de comparaison des prix', 'Noms de l’entreprise', 'Lecture des factures']);
   await expect(page.getByText('Réglages du module · Achats', { exact: true })).toBeVisible();
   await attendreDroits(page);
   await expect(carte(page).locator('[data-action="retirer-alias"]')).toHaveCount(2);   // B7 : la corbeille seule (plus de crayon)
@@ -272,6 +272,14 @@ test('B7.C1 colonnes « Retenu le » (date et origine) et « Vu sur » ; un nom 
   expect((await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/alias_client_lire').map((a) => a.corps)))[0]).toEqual({ details: true });
 });
 
+test('B7.C3 journal illisible (« retenus » null) : « – ⓘ Pas disponible pour l’instant… » dans « Retenu le », sans origine ; jamais « Date non enregistrée » ni « saisi à la main »', async ({ page }) => {
+  await ouvrir(page, { retenus: null, vus: { 'STE EXEMPLE 04': 3, 'EXEMPLE MANOSQUE': 1 } });
+  await attendreDroits(page);
+  await expect(lignes(page).first().locator('[data-role="alias-retenu"] [data-role="bulle-info"]')).toHaveText('Pas disponible pour l’instant : recharge la page dans un instant.');
+  await expect(carte(page).locator('[data-role="alias-origine"]')).toHaveCount(0);
+  await expect(carte(page)).not.toContainText('Date non enregistrée');
+});
+
 test('B7.C2 base illisible (« vus » absent) : « – ⓘ » qui dit pourquoi, jamais une case vide', async ({ page }) => {
   await ouvrir(page, { vus: null });
   await attendreDroits(page);
@@ -298,8 +306,8 @@ test('AL.10 porte absente (fonctions pas encore republiées) : liste et nom lég
   await sansBouton(page);
 });
 
-test('AL.10 compte lecteur (`lecture`) : la carte sans aucun bouton et AUCUNE question à la porte alias_client_*', async ({ page }) => {
-  await ouvrir(page);
+test('AL.10 compte lecteur (`lecture`) : la carte sans aucun bouton ; une seule LECTURE à la porte (dates et « Vu sur », B7, relecture du 22/12), aucune écriture', async ({ page }) => {
+  await ouvrir(page, { vus: { 'STE EXEMPLE 04': 3, 'EXEMPLE MANOSQUE': 1 } });
   await attendreDroits(page);
   const r = await page.evaluate(async () => {
     const avant = window.__appels.length;
@@ -310,12 +318,13 @@ test('AL.10 compte lecteur (`lecture`) : la carte sans aucun bouton et AUCUNE qu
     const sec = reglagesAliasClient(zone, { lecture: true });
     await new Promise((f) => setTimeout(f, 400));
     return {
-      appels: window.__appels.slice(avant).map((a) => a.chemin),
+      appels: window.__appels.slice(avant).map((a) => [a.chemin, a.corps]),
+      vus: [...sec.querySelectorAll('[data-role="alias-vus"]')].map((n) => n.textContent),
       boutons: sec.querySelectorAll('[data-action="modifier-alias"], [data-action="retirer-alias"], [data-action="ajouter-alias"]').length,
       noms: [...sec.querySelectorAll('[data-role="alias"] .alias-nom')].map((n) => n.textContent),
     };
   });
-  expect(r).toEqual({ appels: [], boutons: 0, noms: DEUX });
+  expect(r).toEqual({ appels: [['/action/alias_client_lire', { details: true }]], vus: ['3 factures', '1 facture'], boutons: 0, noms: DEUX });
 });
 
 test('AL.13 effet immédiat : sans recharger, la mémoire de l\'écran et l\'identité des contrôles voient le nouveau nom ; après le retrait, plus vert', async ({ page }) => {

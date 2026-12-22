@@ -8,6 +8,7 @@ import { creerGestionnaireBasePorte, validerConfiguration } from '../functions/s
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { egal } from '../functions/src/coeur/canonique.js';
 import { lireRetenus, retenusDuJournal } from '../functions/src/base/alias-retenus.js';
+import { ALIAS_BORNE_TECHNIQUE, texteAlias } from '../js/modules/achatscommun/alias-saisie.js';
 import {
   creerServiceAliasClient, ACTIONS_ALIAS, ACTION_LIRE_ALIAS, ACTION_AJOUTER_ALIAS, ACTION_MODIFIER_ALIAS, ACTION_RETIRER_ALIAS,
   SQL_A_NOM_COURT, SQL_NOMS_FOURNISSEURS, SQL_NOMS_FOURNISSEURS_COURTS, SQL_DESTINATAIRES_LUS,
@@ -323,6 +324,17 @@ describe('AL.9 plus de limite de 10 noms (B7, décision du propriétaire du 22/1
     const c = service({ fs: fauxFirestore(fiche) });
     assert.equal((await c.s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'EXEMPLE NUMERO 1', nom: 'EXEMPLE UN' })).alias.length, 10, 'modifier à 10 reste permis');
   });
+  test('AL.9b borne TECHNIQUE de 500 noms (relecture Fable du 22/12) : le 500e passe, le 501e est refusé avec un message clair, rien d\'écrit ; retirer reste permis', async () => {
+    assert.equal(ALIAS_BORNE_TECHNIQUE, 500);
+    const fiche = FICHE_ECRAN();
+    fiche.identite_destinataire.alias = Array.from({ length: 499 }, (_, i) => `EXEMPLE NUMERO ${i + 1}`);
+    const { s, fs } = service({ fs: fauxFirestore(fiche) });
+    assert.equal((await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE CINQ CENTS' })).alias.length, 500);
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'EXEMPLE DE TROP' }), refuse(400, 'alias_borne_technique'));
+    assert.equal(fs.lots.length, 1, 'le refus n\'écrit rien');
+    assert.equal(texteAlias('alias_borne_technique'), '⚠ 500 noms au plus : supprime d’abord un nom qui ne sert plus.');
+    assert.equal((await s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'EXEMPLE NUMERO 1' })).alias.length, 499);
+  });
 });
 
 describe('AL.15 nom d\'un fournisseur : lu dans la base de l\'espace, avant toute écriture', () => {
@@ -483,11 +495,11 @@ describe('B7 (22/12/2026) : date et origine de chaque nom (gardées par la ligne
     assert.ok(base.lectureSeule(), 'lecture seule');
     await assert.rejects(s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: 'oui' }), refuse(400, 'demande_invalide'));
   });
-  test('B7.5 base illisible : « vus » vaut null (l\'écran montre « – ⓘ »), jamais d\'erreur ; journal illisible : retenus []', async () => {
+  test('B7.5 base illisible : « vus » vaut null (l\'écran montre « – ⓘ »), jamais d\'erreur ; journal illisible : retenus null', async () => {
     const { s } = service({ base: fausseBase({ panne: true }) });
     const r = await s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: true });
     assert.deepEqual([r.ok, r.vus, r.retenus], [true, null, []]);
-    assert.deepEqual(await lireRetenus({ liste: async () => { throw new Error('UNAVAILABLE'); } }, ['STE EXEMPLE 04']), []);
+    assert.equal(await lireRetenus({ liste: async () => { throw new Error('UNAVAILABLE'); } }, ['STE EXEMPLE 04']), null, 'journal illisible : null (« – ⓘ »), jamais une liste vide qui ferait croire « Date non enregistrée »');
   });
   test('B7.6 rejouer le journal (pur) : lignes d\'autres champs, en échec ou d\'avant le 22/12 ignorées ; ordre des dates ; seulement les noms de la liste', () => {
     const j = (jour, outil, champs, statut = 'succes', champsModifies = ['identite_destinataire.alias']) => ({ date: new Date(Date.UTC(2026, 11, jour)), outil, statut, champsModifies, ...champs });

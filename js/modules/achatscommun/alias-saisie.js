@@ -12,12 +12,16 @@ export const ALIAS_LONGUEUR_MAX = 120;
  * Les textes, rangés par CODE : l'écran choisit toujours son texte d'après le code (celui de sa propre vérification, ou `codeServeur` d'une réponse de la porte),
  * jamais d'après un message reçu. `alias_deja` est une fonction : il cite le nom déjà déclaré, tel qu'il est écrit dans la liste.
  */
+/** Borne TECHNIQUE (relecture Fable du 22/12/2026), contrôlée par le serveur : invisible en usage normal (la limite de 10 noms a été levée par le propriétaire le 22/12),
+ * elle évite seulement qu'une fiche trop grosse refuse l'écriture sans explication. */
+export const ALIAS_BORNE_TECHNIQUE = 500;
 export const TEXTES_ALIAS = Object.freeze({
   alias_trop_court: '⚠ Au moins 3 lettres ou chiffres, dont 2 lettres.',
   alias_fournisseur: '⚠ Ce nom est celui d’un fournisseur : impossible, sinon ses factures seraient prises pour les tiennes.',
   alias_deja: (nom) => `⚠ Ce nom est déjà dans la liste (« ${nom} »).`,
   alias_caracteres: '⚠ Lettres, chiffres, espaces et ponctuation simple seulement (pas de « + », « & », lettres grecques…).',
   alias_reserve: 'Seul le titulaire de l’espace peut changer ces noms.',
+  alias_borne_technique: '⚠ 500 noms au plus : supprime d’abord un nom qui ne sert plus.',
   alias_liste_changee: 'La liste a changé entre-temps : recharge la page.',
   alias_verification_impossible: 'Le nom n’a pas pu être vérifié : réessaie dans un instant.',
   alias_ecriture_impossible: 'Le nom n’a pas pu être enregistré. Réessaie dans un instant.',

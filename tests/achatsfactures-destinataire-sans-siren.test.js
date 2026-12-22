@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { pdf } from './_pdf-essai.js';
 import {
   controleDestinataire, detecterInversion, controlerFacture, alertesAffichees, pointsAffiches,
-  PHRASE_SIREN_PAR_TVA, PHRASE_NOM_ET_ADRESSE, PHRASE_NOM_CONCORDANT, PHRASE_AUTRE_FORME, PHRASE_ADRESSE_SANS_NOM, PHRASE_ADRESSE_AUTRE_NOM,
+  PHRASE_SIREN_PAR_TVA, PHRASE_NOM_ET_ADRESSE, PHRASE_NOM_CONCORDANT, PHRASE_AUTRE_FORME, PHRASE_ADRESSE_SANS_NOM, PHRASE_ADRESSE_AUTRE_NOM, PHRASE_NOM_DECLARE,
 } from '../js/modules/achatsfactures/controles.js';
 import { calculerPastilles } from '../js/modules/achatsfactures/pastilles.js';
 import { EXPLICATIONS } from '../js/modules/achatsfactures/explications.js';
@@ -54,7 +54,21 @@ describe('B7 : règle du contrôle « Destinataire »', () => {
     assert.equal(c.phrase, PHRASE_ADRESSE_AUTRE_NOM);
     assert.equal(c.nomAAjouter, 'Société Exemple');
     const apres = dest({ nom: 'Société Exemple', adresse: BONNE }, { ...IDENT, alias: ['Société Exemple'] });
-    assert.deepEqual(vue(apres), ['ok', 'Adressée au client (alias déclaré dans les réglages)'], 'une fois le nom ajouté : vert');
+    assert.deepEqual(vue(apres), ['ok', 'Adressée à l’entreprise (nom déclaré dans les réglages)'], 'une fois le nom ajouté : vert');
+    assert.equal(apres.phrase, PHRASE_NOM_DECLARE);
+  });
+  test('D6b (relecture Fable) : pas de bouton pour un nom qui n\'est peut-être pas celui de l\'entreprise ; l\'orange reste', () => {
+    const avec = (o, identite = IDENT) => controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: BONNE }, ...o }, identite);
+    for (const marque of [{ inversion: { fournisseur_lu: {}, destinataire_lu: {} } }, { fournisseur_ecarte: { nom: 'SAS Exemple' } }, { fournisseur_doute: 'fournisseur_nom_du_client' }]) {
+      const c = avec(marque);
+      assert.deepEqual([c.etat, c.phrase, c.nomAAjouter], ['alerte', PHRASE_ADRESSE_AUTRE_NOM, undefined], Object.keys(marque)[0]);
+    }
+    const vendeur = avec({ fournisseur: { nom: 'VENDEUR VOISIN INVENTE', siret: null } });
+    assert.deepEqual([vendeur.etat, vendeur.nomAAjouter], ['alerte', undefined], 'le nom lu est celui du fournisseur de la facture');
+    const motSeul = controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: 'Zone artisanale Villetest' } }, { ...IDENT, adresseMots: ['villetest'] });
+    assert.deepEqual([motSeul.etat, motSeul.phrase, motSeul.nomAAjouter], ['alerte', PHRASE_ADRESSE_AUTRE_NOM, undefined], 'un simple mot d\'adresse (ville) : pas de bouton');
+    const rueSansCp = controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: '2 rue des Essais Villetest' } }, IDENT);
+    assert.equal(rueSansCp.nomAAjouter, undefined, 'rue sans le code postal : pas de bouton');
   });
   test('D7 nom identique MAIS autre SIREN ou SIRET lu : rouge « Autre numéro » (le nom ne rattrape jamais un numéro contraire)', () => {
     assert.deepEqual(vue(dest({ nom: 'SAS Exemple', adresse: BONNE, siren: AUTRE })), ['anomalie', `Autre numéro : ${AUTRE} (SAS Exemple)`]);
@@ -134,34 +148,41 @@ describe('B7 : règle du contrôle « Destinataire »', () => {
 
 describe('B7 D11 : SIREN de l\'espace imprimé dans son n° de TVA, quelle que soit l\'étiquette', () => {
   const TEXTE = `Identification CEE : FR${CLE_ESPACE}${ESPACE}`;
+  const NOMS = ['SAS Exemple', 'Autre Nom Déclaré'];   // noms et autres noms déclarés de l'espace (espace.noms)
   const ex = (o = {}) => ({ fournisseur: { nom: 'Fournisseur Inventé', siret: `${VENDEUR}00011`, siren: VENDEUR, adresse: null }, destinataire: { nom: 'Exemple', adresse: null, siren: null, siret: null }, ...o });
   test('D11 pris : n° de TVA de l\'espace derrière une étiquette inconnue + fournisseur identifié par son SIRET', () => {
-    assert.deepEqual(sirenEspaceParTva({ extraction: ex(), texte: TEXTE, sirenEspace: ESPACE }), { siren: ESPACE, tva: `FR${CLE_ESPACE}${ESPACE}` });
-    assert.deepEqual(sirenEspaceParTva({ extraction: ex({ fournisseur: { nom: 'F', siren: VENDEUR } }), texte: `Réf. FR ${CLE_ESPACE} ${ESPACE}`, sirenEspace: ESPACE })?.siren, ESPACE, 'espaces acceptés par tvaDansLigne');
-    assert.deepEqual(sirenEspaceParTva({ extraction: ex({ fournisseur: { nom: 'F', tva_ue: 'DE123456789' } }), texte: TEXTE, sirenEspace: ESPACE })?.siren, ESPACE, 'fournisseur de l\'UE');
+    assert.deepEqual(sirenEspaceParTva({ extraction: ex(), texte: TEXTE, sirenEspace: ESPACE, nomsEspace: NOMS }), { siren: ESPACE, tva: `FR${CLE_ESPACE}${ESPACE}` });
+    assert.deepEqual(sirenEspaceParTva({ extraction: ex({ fournisseur: { nom: 'F', siren: VENDEUR } }), texte: `Réf. FR ${CLE_ESPACE} ${ESPACE}`, sirenEspace: ESPACE, nomsEspace: NOMS })?.siren, ESPACE, 'espaces acceptés par tvaDansLigne');
+    assert.deepEqual(sirenEspaceParTva({ extraction: ex({ fournisseur: { nom: 'F', tva_ue: 'DE123456789' } }), texte: TEXTE, sirenEspace: ESPACE, nomsEspace: NOMS })?.siren, ESPACE, 'fournisseur de l\'UE');
   });
   test('D11 rien : autre SIREN, clé fausse, n° étranger, SIREN déjà lu, SIREN de l\'espace inconnu', () => {
-    assert.equal(sirenEspaceParTva({ extraction: ex(), texte: `Identification CEE : FR${CLE_AUTRE}${AUTRE}`, sirenEspace: ESPACE }), null, 'autre SIREN');
-    assert.equal(sirenEspaceParTva({ extraction: ex(), texte: `Identification CEE : FR41${ESPACE}`, sirenEspace: ESPACE }), null, 'clé fausse');
-    assert.equal(sirenEspaceParTva({ extraction: ex(), texte: 'Identification CEE : DE123456789', sirenEspace: ESPACE }), null, 'n° étranger');
-    assert.equal(sirenEspaceParTva({ extraction: ex({ destinataire: { nom: 'Exemple', siren: AUTRE } }), texte: TEXTE, sirenEspace: ESPACE }), null, 'SIREN déjà lu');
-    assert.equal(sirenEspaceParTva({ extraction: ex({ destinataire: { nom: 'Exemple', siret: `${ESPACE}00010` } }), texte: TEXTE, sirenEspace: ESPACE }), null, 'SIRET déjà lu');
+    assert.equal(sirenEspaceParTva({ extraction: ex(), texte: `Identification CEE : FR${CLE_AUTRE}${AUTRE}`, sirenEspace: ESPACE, nomsEspace: NOMS }), null, 'autre SIREN');
+    assert.equal(sirenEspaceParTva({ extraction: ex(), texte: `Identification CEE : FR41${ESPACE}`, sirenEspace: ESPACE, nomsEspace: NOMS }), null, 'clé fausse');
+    assert.equal(sirenEspaceParTva({ extraction: ex(), texte: 'Identification CEE : DE123456789', sirenEspace: ESPACE, nomsEspace: NOMS }), null, 'n° étranger');
+    assert.equal(sirenEspaceParTva({ extraction: ex({ destinataire: { nom: 'Exemple', siren: AUTRE } }), texte: TEXTE, sirenEspace: ESPACE, nomsEspace: NOMS }), null, 'SIREN déjà lu');
+    assert.equal(sirenEspaceParTva({ extraction: ex({ destinataire: { nom: 'Exemple', siret: `${ESPACE}00010` } }), texte: TEXTE, sirenEspace: ESPACE, nomsEspace: NOMS }), null, 'SIRET déjà lu');
     assert.equal(sirenEspaceParTva({ extraction: ex(), texte: TEXTE, sirenEspace: '' }), null, 'SIREN de l\'espace inconnu');
-    assert.equal(sirenEspaceParTva({ extraction: ex(), texte: `Identification CEE : FR${CLE_ESPACE}${ESPACE}1`, sirenEspace: ESPACE }), null, 'longueur fausse');
+    assert.equal(sirenEspaceParTva({ extraction: ex(), texte: `Identification CEE : FR${CLE_ESPACE}${ESPACE}1`, sirenEspace: ESPACE, nomsEspace: NOMS }), null, 'longueur fausse');
     assert.deepEqual(tvasFrancaisesDuTexte('Identification CEE : DE123456789'), []);
   });
   test('D11 rien : fournisseur SANS numéro (facture émise par l\'espace, n° de TVA en pied de page)', () => {
     for (const f of [{ nom: 'Exemple', siret: null, siren: null }, { nom: null, siret: null, siren: null }, { nom: 'F', siren: ESPACE }, { nom: 'F', siren: '900000002' }]) {
-      assert.equal(sirenEspaceParTva({ extraction: ex({ fournisseur: f }), texte: TEXTE, sirenEspace: ESPACE }), null, JSON.stringify(f));
+      assert.equal(sirenEspaceParTva({ extraction: ex({ fournisseur: f }), texte: TEXTE, sirenEspace: ESPACE, nomsEspace: NOMS }), null, JSON.stringify(f));
     }
   });
   test('D11 rien : une marque « le vendeur lu est peut-être le client » (fournisseur_ecarte, inversion, fournisseur_doute)', () => {
     for (const marque of [{ fournisseur_ecarte: { nom: 'Exemple' } }, { inversion: { fournisseur_lu: {}, destinataire_lu: {} } }, { fournisseur_doute: 'fournisseur_nom_du_client' }]) {
-      assert.equal(sirenEspaceParTva({ extraction: ex(marque), texte: TEXTE, sirenEspace: ESPACE }), null, Object.keys(marque)[0]);
+      assert.equal(sirenEspaceParTva({ extraction: ex(marque), texte: TEXTE, sirenEspace: ESPACE, nomsEspace: NOMS }), null, Object.keys(marque)[0]);
     }
   });
+  test('D11 rien (relecture Fable du 22/12) : un nom de destinataire lu qui n\'est pas un nom de l\'espace (n° de l\'espace seulement cité, « Livré chez … »)', () => {
+    assert.equal(sirenEspaceParTva({ extraction: ex({ destinataire: { nom: 'Autre Société Inventée', adresse: null, siren: null, siret: null } }), texte: `Livré chez SAS Exemple ${TEXTE}`, sirenEspace: ESPACE, nomsEspace: NOMS }), null);
+    assert.equal(sirenEspaceParTva({ extraction: ex(), texte: TEXTE, sirenEspace: ESPACE }), null, 'noms de l\'espace inconnus et un nom lu : rien');
+    assert.equal(sirenEspaceParTva({ extraction: ex({ destinataire: { nom: 'Autre Nom Déclaré' } }), texte: TEXTE, sirenEspace: ESPACE, nomsEspace: NOMS })?.siren, ESPACE, 'un autre nom déclaré compte');
+    assert.equal(sirenEspaceParTva({ extraction: ex({ destinataire: { nom: null } }), texte: TEXTE, sirenEspace: ESPACE, nomsEspace: NOMS })?.siren, ESPACE, 'aucun nom lu : pris');
+  });
   test('D11 une extraction abîmée ne fait jamais planter', () => {
-    for (const e of [null, 42, {}, { fournisseur: 'x', destinataire: 3 }]) assert.equal(sirenEspaceParTva({ extraction: e, texte: TEXTE, sirenEspace: ESPACE }), null);
+    for (const e of [null, 42, {}, { fournisseur: 'x', destinataire: 3 }]) assert.equal(sirenEspaceParTva({ extraction: e, texte: TEXTE, sirenEspace: ESPACE, nomsEspace: NOMS }), null);
   });
 
   // De bout en bout : lecture par l'IA (faux client), comme les tests voisins.
@@ -187,11 +208,21 @@ describe('B7 D11 : SIREN de l\'espace imprimé dans son n° de TVA, quelle que s
     assert.equal(lu.scan.extraction.destinataire.siren ?? null, null);
     assert.notEqual(controleDestinataire(lu.scan.extraction, IDENT).etat, 'ok');
   });
+  test('D11 de bout en bout (relecture Fable) : facture adressée à un AUTRE nom où le n° de TVA de l\'espace est seulement cité : reste en alerte', async () => {
+    const lu = await lire(faux({ ...BASE, siret: `${VENDEUR}00011`, destinataire: { nom: 'Autre Société Inventée' } }), [`Livré chez SAS Exemple - ${TEXTE}`]);
+    assert.equal(lu.scan.extraction.destinataire.siren ?? null, null);
+    assert.deepEqual(vue(controleDestinataire(lu.scan.extraction, IDENT)), ['anomalie', 'Adressée à « Autre Société Inventée »']);
+  });
+  test('D11 de bout en bout (relecture Fable) : facture ÉMISE par l\'espace, numéros échangés (le SIRET du client rangé comme celui du vendeur, vendeur non nommé) : reste en alerte', async () => {
+    const lu = await lire(faux({ ...BASE, fournisseur: null, siret: `${VENDEUR}00011`, destinataire: { nom: 'Client Inventé' } }, { ...BASE, fournisseur: null, siret: `${VENDEUR}00011`, destinataire: { nom: 'Client Inventé' } }), [`TVA : FR${CLE_ESPACE}${ESPACE}`]);
+    assert.equal(lu.scan.extraction.destinataire.siren ?? null, null);
+    assert.notEqual(controleDestinataire(lu.scan.extraction, IDENT).etat, 'ok');
+  });
   // Lecture par le code d'un fournisseur (règle existante, mise en page FICTIVE) : le même complément.
   test('D11 lecture par le code : le SIREN de l\'espace imprimé dans son n° de TVA est pris aussi', async () => {
     const SIREN = REGLES_FOURNISSEURS[0].sirens[0];
     const haut = (numero) => [
-      'EDFP01ED.SIMCFE.pdf;;LOGIQUE;;', 'MATERIAUX | SIMC AGENCE EXEMPLE', '1 RUE | DU DEPOT', '00000 | VILLE', 'Tel : 0100000000 | / Fax : | CLIENT EXEMPLE', '2 RUE EXEMPLE', 'SAS MATERIAUX | SIMC SAS', '75000 VILLETEST',
+      'EDFP01ED.SIMCFE.pdf;;LOGIQUE;;', 'MATERIAUX | SIMC AGENCE EXEMPLE', '1 RUE | DU DEPOT', '00000 | VILLE', 'Tel : 0100000000 | / Fax : | SAS EXEMPLE', '2 RUE EXEMPLE', 'SAS MATERIAUX | SIMC SAS', '75000 VILLETEST',
       `RCS VILLE | ${SIREN.slice(0, 3)} ${SIREN.slice(3, 6)} ${SIREN.slice(6)} 00011`, `Identification CEE : FR${CLE_ESPACE}${ESPACE}`,
       `11111 | ${numero} | 30 AVRIL | 2026 | 31/05/26 | 1`, 'Ref.art. | Designation | Quantite | UF | Prix un. | Prix net Montant HT Tva',
     ];

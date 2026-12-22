@@ -583,9 +583,11 @@ function completerParTexte({ forme, texte, espace }) {
  *   c. aucune marque « le vendeur lu est peut-être le client » : ni `inversion`, ni `fournisseur_ecarte`, ni `fournisseur_doute` ;
  *   d. le fournisseur est identifié par un numéro À LUI (SIRET, SIREN à la clé juste, ou n° de TVA de l'UE), jamais celui de l'espace. Sans numéro du fournisseur : rien
  *      (une facture ÉMISE par l'espace porte son propre n° de TVA en pied de page).
+ *   e. (relecture Fable du 22/12) aucun nom de destinataire n'est lu, ou le nom lu est un nom de l'espace (`nomsEspace` : noms et autres noms déclarés). Un nom lu qui
+ *      n'est pas celui de l'espace : rien (le n° de l'espace est peut-être seulement cité : « Livré chez … », facture émise par l'espace avec les numéros échangés).
  * Le n° doit être EXACTEMENT celui de l'espace (égalité stricte, clé vérifiée) : on ne tire rien d'un autre numéro.
  */
-export function sirenEspaceParTva({ extraction, texte, sirenEspace }) {
+export function sirenEspaceParTva({ extraction, texte, sirenEspace, nomsEspace = [] }) {
   const espace = chiffresDe(sirenEspace);
   if (!/^\d{9}$/.test(espace)) return null;
   const ex = extraction && typeof extraction === 'object' ? extraction : null;
@@ -593,6 +595,8 @@ export function sirenEspaceParTva({ extraction, texte, sirenEspace }) {
   const dest = ex.destinataire && typeof ex.destinataire === 'object' ? ex.destinataire : {};
   if (chiffresDe(dest.siren) || chiffresDe(dest.siret)) return null;
   if (ex.inversion || ex.fournisseur_ecarte || ex.fournisseur_doute) return null;
+  const nomLu = typeof dest.nom === 'string' ? dest.nom.trim() : '';
+  if (nomLu && !(Array.isArray(nomsEspace) ? nomsEspace : []).some((n) => typeof n === 'string' && memeNom(nomLu, n))) return null;
   const f = ex.fournisseur && typeof ex.fournisseur === 'object' ? ex.fournisseur : {};
   const siretF = chiffresDe(f.siret); const sirenF = chiffresDe(f.siren);
   const aUnNumero = (siretF.length === 14 && siretF.slice(0, 9) !== espace) || (sirenJuste(sirenF) && sirenF !== espace) || Boolean(tvaUeValide(f.tva_ue));
@@ -606,7 +610,7 @@ function appliquerSirenEspaceParTva({ forme, texte, espace }) {
   try {
     const ex = forme?.scan?.extraction;
     const sirenEspace = chiffresDe(espace?.siren) || chiffresDe(espace?.siret).slice(0, 9);
-    const r = texte ? sirenEspaceParTva({ extraction: ex, texte, sirenEspace }) : null;
+    const r = texte ? sirenEspaceParTva({ extraction: ex, texte, sirenEspace, nomsEspace: espace?.noms ?? [] }) : null;
     if (r) ex.destinataire = { ...ex.destinataire, siren: r.siren, tva: r.tva, siren_origine: 'tva' };
   } catch { /* rien n'est ajouté */ }
 }
