@@ -525,6 +525,10 @@ begin
     (select min(l."position") from public.lignes_facture_lues l where l.facture_id = (select facture_id from ids_a) and l.archive_le is null), 'page', 1, 'x', 0.1, 'y', 0.3, 'largeur', 0.8, 'hauteur', 0.02)));
   -- 130 : un passage (la facture d'essai recensée dans un lot d'essai), rangé par la fonction de la voie écran.
   perform public.factures_passages_noter(gen_random_uuid(), 'essai', jsonb_build_array(jsonb_build_object('facture_id', (select facture_id from ids_a), 'genre', 'pdf_texte')));
+  -- 138 : un statut des contrôles (écrit par la fonction du serveur, voie écran) et le réglage de l'espace (empreinte inventée) ; la file a déjà ses demandes (déclencheurs de peupler).
+  perform public.factures_controles_ecrire(jsonb_build_array(jsonb_build_object('facture_id', (select facture_id from ids_a), 'cle', 'n:fournisseur essai', 'etat', 'aucun',
+    'nb_anomalies', 0, 'nb_a_verifier', 0, 'version_regle', 1, 'pastille', jsonb_build_object('niveau', 'ok', 'rouge', false, 'texte', 'Contrôles automatiques : tout va bien'))), 'remplissage');
+  perform public.factures_controles_noter_empreinte(repeat('a', 64), 1);
 end $$;
 
 do $$

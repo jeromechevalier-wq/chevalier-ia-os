@@ -6,31 +6,16 @@
 // et dans la base (027 : écran seulement). Aucun réseau ici : la connexion à la base est donnée par l'appelant.
 import { estCompteTitulaire } from '../../os/comptes-maison.js';
 import { h } from '../../os/ui.js';
-import { estBaseSupabase } from './base-supabase.js';
 
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from './base-supabase.js';
 
 // PERF1 · P5 : tables et colonnes dans base-supabase.js (lu aussi par le serveur), réexportées ici telles quelles.
 export { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST };
+// 138 (A1a, 21/12/2026) : les LECTURES (fournisseurs de test, factures de test) sont dans base-supabase.js (fichier pur, déjà au démarrage), sans écran ni compte : le serveur les lit avec les mêmes
+// fichiers que l'écran (donnees.js, copié dans functions/partage/modules/). Réexportées ici telles quelles : les autres fichiers ne changent pas.
+export { lireEssais, estEssai, lireFacturesTest } from './base-supabase.js';
 export const LIBELLE_CASE_ESSAI = 'Fournisseur de test';
 export const AIDE_ESSAI = 'Fournisseur fictif, pour les tests : son SIRET n’est pas cherché dans l’annuaire officiel. Ses factures sont des factures de test.';
-
-/**
- * Les fournisseurs d'essai de cette base : { ids: Set, sirens: Set }, ou null (Supabase, colonne inconnue car 027 pas installée, refus, lecture coupée).
- * null = aucun fournisseur d'essai connu : les contrôles restent ceux d'avant (jamais plus vert à cause d'une panne).
- */
-export async function lireEssais(c) {
-  if (!c || estBaseSupabase(c)) return null;
-  try {
-    const r = await c.lire(TABLE_FOURNISSEURS_ESSAI, { colonnes: COLONNES_ESSAI, tri: ['id'] });
-    if (r.tronque) return null;
-    const coches = r.lignes.filter((x) => x.essai === true);
-    return { ids: new Set(coches.map((x) => x.id)), sirens: new Set(coches.map((x) => x.siren).filter((s) => typeof s === 'string' && s)) };
-  } catch { return null; }
-}
-
-/** Le fournisseur (id ou SIREN) est-il un fournisseur d'essai ? */
-export const estEssai = (essais, { id = null, siren = null } = {}) => !!essais && ((!!id && essais.ids.has(id)) || (!!siren && essais.sirens.has(siren)));
 
 /**
  * A64 : l'étiquette [TEST], LA MÊME que celle des fiches du mode test (badgeTest de js/modules/crm/composants.js : classe .badge-test, data-badge="test",
@@ -40,20 +25,6 @@ export const estEssai = (essais, { id = null, siren = null } = {}) => !!essais &
 export const BADGE_TEST = '[TEST]';
 export const TITRE_ETIQUETTE_TEST = 'Élément de test';
 export const etiquetteTest = () => h('span', { class: 'badge-test', title: TITRE_ETIQUETTE_TEST, dataset: { badge: 'test' } }, BADGE_TEST);
-
-/**
- * A64 : les factures de test de cette base (ou de la seule facture `factureId`, pour Examiner) : Map(facture_id → { marquee, parFournisseur }), ou null (Supabase, vue absente car 036 pas installée, refus, lecture coupée).
- * null = on ne sait pas : l'écran retombe sur les fournisseurs de test (affichage seulement) et ne montre ni le menu ni le filtre « Tests ». Jamais d'erreur levée.
- */
-export async function lireFacturesTest(c, factureId = null) {
-  if (!c || estBaseSupabase(c)) return null;
-  try {
-    const filtres = factureId ? [['facture_id', 'eq', factureId]] : [];
-    const r = await c.lire(VUE_FACTURES_TEST, { colonnes: COLONNES_FACTURES_TEST, filtres, tri: ['facture_id'] });
-    if (r.tronque) return null;
-    return new Map(r.lignes.filter((x) => x.facture_id).map((x) => [x.facture_id, { marquee: x.marquee === true, parFournisseur: x.par_fournisseur === true }]));
-  } catch { return null; }
-}
 
 // ---------------------------------------------------------------- qui voit la case (affichage seulement)
 let compte = null;

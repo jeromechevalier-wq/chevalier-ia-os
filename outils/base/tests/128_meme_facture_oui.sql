@@ -189,7 +189,8 @@ begin
   perform pg_temp.egal((select f.date_facture from public.factures f where f.id = v_m), date '2026-12-16', 'A1b-1 : la date saisie reste');
   -- A1b-2 : rien d'autre n'est écrit ; aucune table de la Trésorerie.
   v_changes := pg_temp.changes(v_av, v_ap);
-  perform pg_temp.egal(v_changes, 'factures_corrections,factures_decisions,factures_meme_confirmes,factures_scans,journal_modifications', 'A1b-2 : seules ces tables changent (trace, scan, rejet, correction de type, journal)');
+  -- 138 : la file des re-contrôles (factures_controles_a_refaire) reçoit les demandes des déclencheurs : elle change aussi.
+  perform pg_temp.egal(v_changes, 'factures_controles_a_refaire,factures_corrections,factures_decisions,factures_meme_confirmes,factures_scans,journal_modifications', 'A1b-2 : seules ces tables changent (trace, scan, rejet, correction de type, journal ; 138 : file des re-contrôles)');
   perform pg_temp.egal((select count(*)::int from jsonb_object_keys(v_ap) k where k like 'tresorerie\_%' and v_av -> k is distinct from v_ap -> k), 0, 'A1b-2 : aucune table de la Trésorerie n''est écrite');
   perform pg_temp.egal((v_ap ->> 'factures_identite')::int, (v_av ->> 'factures_identite')::int, 'A1b-2 : aucune identité de facture écrite ou créée');
   perform pg_temp.egal((select i.fournisseur_siren is null and i.numero_normalise is null from public.factures_identite i where i.id = v_m), true, 'A1b-2 : l''identité de M n''a pas changé (aucune clé)');
@@ -230,7 +231,7 @@ begin
     perform pg_temp.garder('M_CENTIME', m2::text);
   end;
   v_ap := pg_temp.compter();
-  perform pg_temp.egal(pg_temp.changes(v_av, v_ap), 'factures_a_la_main,factures_corrections,factures_identite,journal_modifications,propositions_ia', 'A1b-3 : seul m2 (saisi pour le cas du centime) a écrit, aucun refus n''écrit') ;
+  perform pg_temp.egal(pg_temp.changes(v_av, v_ap), 'factures_a_la_main,factures_controles_a_refaire,factures_corrections,factures_identite,journal_modifications,propositions_ia', 'A1b-3 : seul m2 (saisi pour le cas du centime) a écrit, aucun refus n''écrit') ;
 end $$;
 
 -- ------------------------------------------------------------------ A1b-4 : décidée / déjà rattachée / pas une facture / PDF introuvable ; A1b-5 : les robots et les autres voies ne peuvent pas écrire de scan « voie G »
