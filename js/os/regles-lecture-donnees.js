@@ -796,6 +796,128 @@ export default {
       "depuis": "2026-12-22"
     },
     {
+      "id": "lafarge",
+      "nom": "Lafarge Béton",
+      "reconnu_par": [
+        "SIREN 414 815 043"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Un bon de livraison est un bloc de plusieurs lignes : il commence à la ligne qui porte la date, le site expéditeur et le numéro de bon, et toutes les lignes dessous sont du même bon, jusqu'au bon suivant.",
+        "Le numéro de bon n'est jamais recopié dans la désignation ni dans la référence des autres lignes ; le site expéditeur n'est pas le chantier.",
+        "Un document titré « avoir » est un avoir, jamais une facture.",
+        "Le poids CO2 et la classe du béton ne sont jamais la quantité ni le prix d'une ligne."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Lues par le code si son SIREN est sur la rangée « RCS » ; IBAN et adresse du fournisseur complétés par un appel d'IA (coût noté). Sinon : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "type",
+          "nom": "Facture ou avoir",
+          "quoi": "Le type vient du titre imprimé (« FACTURE Nº » ou « AVOIR Nº ») : un avoir est lu comme un avoir.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "pages_ignorees",
+          "nom": "Pages de texte ignorées",
+          "quoi": "Seules les pages qui portent le titre répété de la facture sont lues ; les conditions de vente et les pages de texte ne le sont jamais.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "totaux",
+          "nom": "Totaux",
+          "quoi": "Total HT sur la rangée « VOLUME TOTAL CLIENT », TVA et TTC sur le tableau des taux et « à payer », même sur une autre page ; tout doit tomber juste au centime.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "bons",
+          "nom": "Bons de livraison",
+          "quoi": "Un bon est un bloc de lignes : de la rangée « date, site, N° de bon » jusqu'au bon suivant, même sur la page d'après.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "chantier",
+          "nom": "Chantier et adresse",
+          "quoi": "Le chantier (nom et adresse) imprimé au-dessus des bons vaut jusqu'au sous-total du chantier ; il propose un chantier, jamais une affectation d'office.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "lignes_du_bon",
+          "nom": "Lignes d'un bon",
+          "quoi": "Immobilisation, voyage incomplet, surcharge, contribution, pompe : des lignes du bon, gardées avec leur prix ; une ligne sans prix ni montant compte pour 0.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "eco_participation",
+          "nom": "Éco-participation",
+          "quoi": "Chaque éco-participation est gardée, hors articles, avec sa quantité et son prix imprimés.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "indicateurs_beton",
+          "nom": "Poids CO2 et classe",
+          "quoi": "Le poids CO2 et la classe imprimés sur la rangée du béton sont gardés à part ; jamais dans la quantité, le prix ni la désignation.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "cout_facturation",
+          "nom": "Coût de facturation",
+          "quoi": "La ligne du coût de facturation est hors articles, hors de tout bon et de tout chantier.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "format_ancien",
+          "nom": "Ancienne mise en page",
+          "quoi": "L'ancienne mise en page (avant avril 2026) n'est pas lue par le code : la lecture commune décide.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "cadres_lignes",
+          "nom": "Cadres jaunes des lignes",
+          "quoi": "Ce fichier repère lui-même la rangée de chaque ligne ; un cadre prend la ligne entière ; sans preuve, la règle commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon est surligné sur sa rangée « date, site, N° de bon » ; sans preuve sûre, aucun cadre.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "L'IA reçoit une consigne propre : un bon est un bloc de lignes, le numéro de bon n'est pas recopié, un avoir est un avoir.",
+          "depuis": "2026-12-22",
+          "ref": "PR Lafarge"
+        }
+      ],
+      "depuis": "2026-12-22"
+    },
+    {
       "id": "mycoop",
       "nom": "MYCOOP",
       "reconnu_par": [
