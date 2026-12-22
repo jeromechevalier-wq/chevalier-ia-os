@@ -14,6 +14,8 @@ import { ligneBloquee, permisSurLigneBloquee } from '../achatscommun/correction-
 import { boutonCrayon, crayonGrise, gererTouches, morceauxValeurLue } from '../achatscommun/crayon.js';
 import { phraseSansEtiquette, phraseRapprochee, PHRASE_CHOIX_FOURNISSEUR, MESSAGE_ETIQUETTE_POSEE, MESSAGE_ETIQUETTE_RETIREE, phraseRefusEtiquette, BULLE_ETIQUETTES_PANNE,
   BULLE_ETIQUETTES_ABSENTES, BULLE_LIGNE_NON_RELIEE } from '../achatscommun/nature-ligne.js';
+/** Plafond de la relecture « occupée » qui suit une correction (relecture Fable de la PR 1311) : au-delà, la page est rendue avec « Réessayer ». */
+export const DELAI_RELECTURE_MAX_MS = 30000;
 
 const VIDES = new Set(['', '–', '-', '—']);
 
@@ -61,11 +63,25 @@ export function creerCorrections(page) {
     autreFacture = reponse?.autre_facture_id ?? null;
     erreurLignes = '';
     if (siren) page.surSirenCorrige();
-    // 22/12/2026 : la page reste « occupée » (crayons grisés) jusqu'à la fin de la relecture. Sinon un crayon ouvert juste après « Enregistrer »
-    // se remplissait avec l'ANCIENNE valeur (facture pas encore relue), et la réenregistrer annulait la correction.
+    await relireOccupe();
+  }
+
+  /**
+   * 22/12/2026 : la fiche est relue page « occupée » (crayons et boutons grisés, dessinés tout de suite), jusqu'à la fin de la DERNIÈRE lecture (`page.relire`).
+   * Sinon un crayon ouvert juste après « Enregistrer » se remplissait avec l'ANCIENNE valeur (facture pas encore relue), et la réenregistrer annulait la correction.
+   * Plafond (relecture Fable de la PR 1311) : au-delà de `DELAI_RELECTURE_MAX_MS`, la page est rendue (jamais éteinte sans fin) avec une phrase et « Réessayer » ;
+   * ce qui a été enregistré l'est déjà, rien n'est perdu.
+   */
+  async function relireOccupe() {
     page.poserOccupe(true);
-    try { await page.relire(); } finally {
+    if (page.vivant()) page.redessiner();
+    let fini = false;
+    let minuteur = null;
+    const plafond = new Promise((r) => { minuteur = setTimeout(() => r(false), page.delaiRelectureMax?.() ?? DELAI_RELECTURE_MAX_MS); });
+    try { fini = await Promise.race([Promise.resolve(page.relire()).then(() => true), plafond]); } finally {
+      clearTimeout(minuteur);
       page.poserOccupe(false);
+      if (!fini && page.vivant()) page.relectureTropLongue?.();
       if (page.vivant()) page.redessiner();
     }
   }
@@ -176,6 +192,9 @@ export function creerCorrections(page) {
     const champ = edition.champ;
     const lu = lireSaisie(champ, edition.saisies[champ]);
     if (lu.erreur) { edition.erreur = lu.erreur; page.redessiner(); return; }
+    // Relecture Fable de la PR 1314 : rien de changé DANS LA CASE depuis son ouverture = rien à écrire, même si la facture a été relue entre-temps
+    // (sinon, après le plafond de relecture, Entrée renverrait l'ancienne valeur et annulerait la correction qui vient d'être faite).
+    if (edition.saisies[champ] === edition.initiale) { fermer(); return; }
     if (inchange(champ, lu.valeur, valeurEntete(champ))) { fermer(); return; }
     if (!(await confirme()) || !page.vivant() || !edition) return;
     page.poserOccupe(true); edition.erreur = ''; page.redessiner();
@@ -212,7 +231,7 @@ export function creerCorrections(page) {
     const donnees = { champCorrige: champ };
     const bouton = raison ? crayonGrise(raison, libelle, donnees) : crayon(libelle, () => {
       edition = demandeReouverture(facture(), champ) ? { genre: 'rouvrir', champ }
-        : { genre: 'entete', champ, saisies: { [champ]: versSaisie(champ, valeurEntete(champ)) }, erreur: '', focus: champ };
+        : { genre: 'entete', champ, saisies: { [champ]: versSaisie(champ, valeurEntete(champ)) }, initiale: versSaisie(champ, valeurEntete(champ)), erreur: '', focus: champ };
       page.redessiner();
     }, donnees);
     // La valeur lue sur la facture reste visible à côté d'un champ d'en-tête corrigé (jamais sur les lignes).
@@ -297,7 +316,7 @@ export function creerCorrections(page) {
     }
     if (message) toast(message, { duree: DUREE_MESSAGE });
     // L'étiquette est enregistrée ; si la personne renonce aux corrections, la page est relue (la saisie reste ouverte).
-    if (!(await confirme()) || !page.vivant() || edition !== moi) { if (message && page.vivant()) await page.relire(); return; }
+    if (!(await confirme()) || !page.vivant() || edition !== moi) { if (message && page.vivant()) await relireOccupe(); return; }
     // La désignation en dernier : les avertissements rendus parlent alors de la ligne complète.
     envois.sort((a, b) => Number(a.champ === 'ligne_designation') - Number(b.champ === 'ligne_designation'));
     page.poserOccupe(true); page.redessiner();
@@ -310,7 +329,7 @@ export function creerCorrections(page) {
         if (!page.vivant()) return;
         moi.erreurs[e.champ] = phraseErreur(err);
         // Les champs déjà enregistrés (et l'étiquette, si elle vient d'être écrite) sont relus ; la saisie reste ouverte sur le reste.
-        if (r) await apres(r); else if (message) await page.relire(); else page.redessiner();
+        if (r) await apres(r); else if (message) await relireOccupe(); else page.redessiner();
         return;
       }
       moi.initiales[e.champ] = moi.saisies[e.champ];

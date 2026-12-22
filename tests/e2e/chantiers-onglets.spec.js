@@ -77,7 +77,7 @@ async function demarrer(page, { ancienne = false, route, chiffresEnPanne = false
         const lignes = await r.clone().json();
         return rep(lignes.map((x) => (x.id === 'a1' ? { ...x, chantier_id: 'c1', chantiers: { nom: 'Villa Orvaline' } } : x)), 200, { 'Content-Range': `0-${Math.max(0, lignes.length - 1)}/${lignes.length}` });
       }
-      if (u.pathname === '/rest/v1/chantiers') { window.__appelsChantiers.push('chantiers'); return liste(window.__chantiersFaux); }
+      if (u.pathname === '/rest/v1/chantiers') { window.__appelsChantiers.push('chantiers'); if (window.__lenteurChantiers) await new Promise((r) => setTimeout(r, window.__lenteurChantiers)); return liste(window.__chantiersFaux); } // `__lenteurChantiers` : relecture lente (Q5b)
       if (u.pathname === '/rest/v1/v_td_chantiers') { window.__appelsChantiers.push('chiffres'); return window.__pannes.chiffres ? rep({ message: 'panne' }, 500) : liste(window.__chiffresFaux); }
       // AF2 (migration 103) : la vue par endroit, seulement si le test en pose (`parts`) ; sinon elle manque (404 du faux réseau de Factures) et la fiche se replie sur v_td_factures.
       if (u.pathname === '/rest/v1/v_td_factures_chantiers' && pa) {
@@ -396,6 +396,26 @@ test('A8 le lien des factures sans chantier ouvre les factures', async ({ page }
   expect(await noms(page)).toEqual([]); // la barre de la famille Fournisseurs : l'onglet du chantier y est CACHÉ, pas perdu
   await ongletListe(page).click();
   await expect.poll(() => noms(page)).toContain('Atelier Sans…'); // de retour dans Chantiers : l'onglet du chantier est toujours là
+});
+
+// 22/12/2026 (relecture Fable de la PR 1311 : même ordre « réactiver puis relire » que la fiche facture) : pendant la relecture lente qui suit « Désarchiver »,
+// le menu de la fiche ne propose jamais « Désarchiver » une seconde fois (état d'avant), et le geste ne part qu'une fois.
+test('Q5b relecture lente après « Désarchiver » depuis la fiche : le menu ne repropose pas « Désarchiver » ; un seul geste envoyé', async ({ page }) => {
+  await demarrer(page);
+  await versLaListe(page);
+  await page.locator('[data-vue="archives"]').click();
+  await ligne(page, 'c4').locator('td').nth(3).click();
+  const fiche = page.locator(FICHE_CH);
+  await expect(fiche.locator('[data-role="mention-archive"]')).toContainText('Chantier archivé');
+  await page.evaluate(() => { window.__lenteurChantiers = 2500; });
+  await fiche.locator('[data-action="menu-fiche"]').click();
+  await page.getByRole('menuitem', { name: 'Désarchiver' }).click();
+  await fiche.locator('[data-action="menu-fiche"]').click();
+  await expect(page.getByRole('menuitem').first()).toBeVisible();
+  expect(await page.getByRole('menuitem').allInnerTexts()).not.toContain('Désarchiver');
+  await page.keyboard.press('Escape');
+  const gestes = await page.evaluate(() => window.__appels.filter((a) => a.chemin === '/action/modifier_chantier').map((a) => a.corps.champs));
+  expect(gestes).toEqual([{ archive: false }]);
 });
 
 test('Q5 un chantier ARCHIVÉ s\'ouvre depuis les Archives : sa fiche dans l\'onglet, lecture seule, mention « Chantier archivé »', async ({ page }) => {
