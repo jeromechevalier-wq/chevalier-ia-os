@@ -3,7 +3,7 @@
 // Les pages sont dessinées en images (canvas) à la largeur de la zone, nettes sur écran dense ; zoom 50 à 300 %, glisser la feuille à la souris, double-clic (ou double-appui) pour zoomer.
 // Cas : lien impossible ou PDF illisible = message clair + « Réessayer » ; aucun PDF rattaché = message sans bouton. Les réponses tardives d'un lien ou d'un document remplacé sont ignorées (numéro de chargement).
 import { h, icone, remplir } from '../../os/ui.js';
-import { positionApresGlissement, defilementApresZoom, estDoubleAppui, zoomApresDoubleClic, vueVersCadres, ZOOM_MIN, ZOOM_MAX } from './pdf-deplacement.js';
+import { positionApresGlissement, defilementApresZoom, estDoubleAppui, zoomApresDoubleClic, vueVersCadres, vueGardeeValide, ZOOM_MIN, ZOOM_MAX } from './pdf-deplacement.js';
 
 const PAS = 0.25;
 const RENOUVELLEMENT_MS = 8 * 60 * 1000;
@@ -36,9 +36,14 @@ function chargerPdfjs() {
  * posé sur la page juste avant celle de la ligne) est montré avec elle quand c'est possible. Sans cette option (Prévisionnel), rien ne change.
  * Une liste : [{ page (à partir de 1), x, y, l, h (fractions 0 à 1, origine en haut à gauche), role, libelle, appui? }].
  * `retablirPosition()` (A9, D6) : un élément retiré puis reposé dans la page perd sa position de défilement ; la fiche l'appelle après chaque redessin : même page, même zoom, même endroit.
+ * A16 (22/12/2026), deux options facultatives (sans elles RIEN ne change : Courrier, Prévisionnel) :
+ *  - `vueDepart` { page, zoom, gauche, haut } : la vue laissée la dernière fois (onglet quitté puis repris). Validée contre le document (`vueGardeeValide`) ; valide, elle est appliquée APRÈS la
+ *    mise en page et l'emporte sur l'ouverture à la page du numéro ; invalide (page disparue, zoom hors bornes), départ normal.
+ *  - `surVue(vue)` : appelé quand la page, le zoom ou la position changent, une fois le PDF affiché (jamais pendant le chargement) ; en fin de geste (défilement : après une courte pause),
+ *    et une dernière fois à l'arrêt s'il restait un changement non signalé.
  * Renvoie { element, arreter, poserReperes, retablirPosition }.
  */
-export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' }, pageEntiere = false, flechesPages = true, reperes = undefined, defilerAuCadre = false }) {
+export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' }, pageEntiere = false, flechesPages = true, reperes = undefined, defilerAuCadre = false, vueDepart = null, surVue = null }) {
   const racine = h('div', { class: 'pdf-zone', dataset: { role: 'zone-pdf' } });
   let vivant = true;
   let numero = 0; // chaque (re)chargement prend un numéro : la réponse d'un chargement plus ancien est ignorée
@@ -96,7 +101,9 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
 
   /** Dessine le document : barre d'outils (lien, zoom) et pages empilées. Renvoie { arreter }. */
   function montrerDocument(doc, tache, lien, surEchec) {
-    let zoom = 1;
+    // A16 : la vue gardée (onglet repris), si elle vaut encore pour CE document ; sinon départ normal (100 %, page du numéro).
+    let vueEnAttente = vueGardeeValide(vueDepart, doc.numPages);
+    let zoom = vueEnAttente?.zoom ?? 1;
     let largeur = 0;
     let hauteur = 0; // hauteur visible du cadre (page entière seulement)
     let rendus = []; // tâches de dessin en cours
@@ -135,14 +142,36 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     // A9 (D6) : la dernière position connue tant que la feuille est dans la page ; reposée après un redessin de la fiche (l'élément retiré puis remis revient sinon tout en haut).
     // Notée au défilement ET juste après chaque défilement fait par le code (page, cadres, zoom) : un redessin qui arrive avant l'événement de défilement ne ramène pas l'ancienne vue.
     let memoire = null;
-    function noter() { if (colonne.isConnected && colonne.clientHeight > 0) memoire = { haut: colonne.scrollTop, gauche: colonne.scrollLeft }; }
+    function noter(pause = false) { if (colonne.isConnected && colonne.clientHeight > 0) { memoire = { haut: colonne.scrollTop, gauche: colonne.scrollLeft }; vueChangee(pause); } }
+    // A16 : la vue est signalée (`surVue`) en fin de geste : tout de suite après un geste net (‹ ›, zoom, cadre, feuille relâchée), après une courte pause pour le défilement (molette, ascenseur),
+    // et à l'arrêt du lecteur s'il restait un changement non signalé.
+    // Rien n'est signalé tant que le PDF n'est pas affiché (`affiche`) : un onglet quitté pendant le chargement ne remplace pas la vue gardée.
+    let affiche = false;
+    let delaiVue = null;
+    let vueNonSignalee = false;
+    let derniereSignalee = null;
+    function signalerVue() {
+      window.clearTimeout(delaiVue); delaiVue = null; vueNonSignalee = false;
+      if (!surVue || !affiche || !memoire) return;
+      const v = { page: courante, zoom, gauche: Math.round(memoire.gauche), haut: Math.round(memoire.haut) };
+      const cle = JSON.stringify(v);
+      if (cle === derniereSignalee) return;
+      derniereSignalee = cle;
+      try { surVue(v); } catch (e) { console.warn('PDF : vue non gardée', e?.name); }
+    }
+    function vueChangee(pause) {
+      if (!surVue || !affiche) return;
+      vueNonSignalee = true;
+      window.clearTimeout(delaiVue);
+      if (pause && !glisse) delaiVue = window.setTimeout(signalerVue, 100); else if (!pause) signalerVue();
+    }
     function allerPage(n) {
       majPage(n);
       colonne.scrollTop = hautPage(courante - 1);
       posee = colonne.scrollTop;
       noter();
     }
-    colonne.addEventListener('scroll', noter, { passive: true });
+    colonne.addEventListener('scroll', () => noter(true), { passive: true });
     function retablirPosition() {
       if (!memoire || !colonne.isConnected || colonne.clientHeight <= 0) return;
       if (Math.abs(colonne.scrollTop - memoire.haut) < 1 && Math.abs(colonne.scrollLeft - memoire.gauche) < 1) return;
@@ -177,14 +206,25 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     }
     /** Ce que demande la dernière pose : une page (comme avant) ou des cadres (A9, `defilerAuCadre`). */
     const allerA = (o) => (o.cadres ? allerCadres(o.cadres) : allerPage(o.page));
+    const pageDuDefilement = () => {
+      const auBout = colonne.scrollTop > 0 && colonne.scrollTop + colonne.clientHeight >= colonne.scrollHeight - 1;
+      return auBout ? doc.numPages : canvas.filter((_, i) => hautPage(i) <= colonne.scrollTop + colonne.clientHeight / 3).length;
+    };
     if (pageEntiere) {
       majPage(1);
       colonne.addEventListener('scroll', () => {
         if (posee !== null && Math.abs(colonne.scrollTop - posee) < 2) return;
         posee = null;
-        const auBout = colonne.scrollTop > 0 && colonne.scrollTop + colonne.clientHeight >= colonne.scrollHeight - 1;
-        majPage(auBout ? doc.numPages : canvas.filter((_, i) => hautPage(i) <= colonne.scrollTop + colonne.clientHeight / 3).length);
+        majPage(pageDuDefilement());
       }, { passive: true });
+    }
+    /** A16 : remet la vue gardée (après la mise en page) ; si la position n'est plus possible (zone plus petite), la page affichée est celle que montre la position obtenue. */
+    function appliquerVue(v) {
+      colonne.scrollTop = v.haut; colonne.scrollLeft = v.gauche;
+      if (pageEntiere) majPage(Math.abs(colonne.scrollTop - v.haut) < 2 ? v.page : pageDuDefilement());
+      posee = colonne.scrollTop;
+      affiche = true;
+      noter();
     }
     const outils = h('div', { class: 'pdf-outils' }, lien, pageEntiere ? h('span', { class: 'pdf-zoom pdf-pagination' }, precedente, numeroPage, suivante) : null, h('span', { class: 'pdf-zoom' }, moins, zoomTexte, plus));
     remplir(racine, h('div', { class: 'pdf-visionneuse' }, outils, pageEntiere ? h('div', { class: 'pdf-a4' }, colonne) : colonne));
@@ -219,8 +259,20 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
           t.promise.catch(() => {});
         }).catch((e) => { console.warn("PDF page illisible", e?.name); if (a && i === 0) surEchec(); });
       });
+      // A16 : la vue gardée, comme la page des cadres, attend que TOUTES les pages aient leur taille (de CE dessin : un dessin plus récent s'en chargera) ; elle l'emporte sur l'ouverture.
+      const signature = `${largeur}x${hauteur}x${zoom}`;
+      if (vueEnAttente) {
+        Promise.all(prets).then(() => {
+          if (!a || !vueEnAttente || signature !== `${largeur}x${hauteur}x${zoom}`) return;
+          const v = vueEnAttente; vueEnAttente = null; ouvrirApres = null;
+          requestAnimationFrame(() => { if (a) appliquerVue(v); });
+        });
+        return;
+      }
       // La page des cadres ne s'ouvre qu'une fois TOUTES les pages à leur taille : sinon le défilement viserait des pages encore vides.
       if (avecReperes) Promise.all(prets).then(() => { if (a && ouvrirApres) { const p = ouvrirApres; ouvrirApres = null; allerA(p); } });
+      // A16 : le PDF est affiché (après l'ouverture éventuelle sur une page, posée au même moment) : à partir d'ici, la vue est signalée.
+      if (surVue && !affiche) Promise.all(prets).then(() => requestAnimationFrame(() => requestAnimationFrame(() => { if (a && !affiche && !vueEnAttente) { affiche = true; noter(); } })));
     }
 
     // Les cadres : des `div` en pourcentages de la page, dans le calque de leur page.
@@ -250,6 +302,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       zoom = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, Math.round(z * 100) / 100));
       majOutils();
       dessiner();
+      if (!point) noter();   // A16 : le zoom change la vue même sans défilement
       if (point) {
         const page = colonne.querySelector('.pdf-page');
         const geometrie = page && largeur > 0 ? { largeur, hauteurPage: page.offsetHeight / avant.zoom, vue: colonne.clientWidth, ecart: parseFloat(getComputedStyle(pages).rowGap) || 0 } : undefined;
@@ -295,7 +348,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     // Glisser la feuille comme une carte (souris). Au doigt et au stylet, c'est le navigateur qui fait défiler ; on ne garde que le double-appui.
     const surAscenseur = (e) => { const r = colonne.getBoundingClientRect(); return e.clientX - r.left >= colonne.clientWidth || e.clientY - r.top >= colonne.clientHeight; };
     let glisse = null; let doigt = null; let dernierAppui = null;
-    const finGlisse = (e) => { glisse = null; colonne.classList.remove('pdf-saisie'); try { if (colonne.hasPointerCapture(e.pointerId)) colonne.releasePointerCapture(e.pointerId); } catch { /* déjà relâché */ } };
+    const finGlisse = (e) => { glisse = null; if (vueNonSignalee) signalerVue(); colonne.classList.remove('pdf-saisie'); try { if (colonne.hasPointerCapture(e.pointerId)) colonne.releasePointerCapture(e.pointerId); } catch { /* déjà relâché */ } };
     colonne.addEventListener('pointerdown', (e) => {
       if (surAscenseur(e)) return;
       if (e.pointerType !== 'mouse') { doigt = { id: e.pointerId, x: e.clientX, y: e.clientY }; return; }
@@ -340,6 +393,8 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       poserReperes,
       retablirPosition,
       arreter() {
+        if (vueNonSignalee) signalerVue();   // A16 : le dernier geste (onglet quitté pendant la pause) n'est pas perdu
+        window.clearTimeout(delaiVue);
         a = false; window.clearTimeout(delai); obs?.disconnect();
         for (const t of rendus) { try { t.cancel(); } catch { /* déjà fini */ } }
         try { tache.destroy?.(); } catch { /* déjà détruit */ }
