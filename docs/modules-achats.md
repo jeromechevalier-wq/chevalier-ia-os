@@ -55,7 +55,7 @@ Dans la maison d'un client, l'assistant (Claude, ChatGPT) peut travailler sur le
 | Outil | Ce qu'il fait | Profils |
 |---|---|---|
 | `lister_factures_achat` | Liste les factures (filtres : statut, fournisseur, chantier, `sans_chantier`, période `date_du` / `date_au`, montant `montant_min` / `montant_max` ; tri `tri` / `sens` ; `compter`, `champs` ; 50 par page, 100 au plus ; dit s'il reste des pages ; rend `adresse_ecran`, l'adresse de l'écran des Factures qui montre la même liste) | lecture, ecriture, complet |
-| `rechercher_achats` | La recherche du champ du haut : fournisseurs, factures, chantiers, articles, par nom, numéro ou référence (8 par type, 200 avec `tout`) ; lecture seule (service `functions/src/base/recherche-achats.js`, action de la porte du même nom pour l'écran) | lecture, ecriture, complet |
+| `rechercher_achats` | La recherche du champ du haut : fournisseurs, factures, chantiers, articles, par nom, numéro ou référence (8 par type, 200 avec `tout`), sans tenir compte des majuscules, des accents ni des points d'un sigle (« XYZ » trouve « X.Y.Z. », et l'inverse) ; lecture seule (service `functions/src/base/recherche-achats.js`, action de la porte du même nom pour l'écran) | lecture, ecriture, complet |
 | `lire_facture_achat` | Lit une facture : champs, lignes, vérifications, alertes, et un lien vers le PDF valable 10 minutes | lecture, ecriture, complet |
 | `lister_chantiers_achat` | Liste les chantiers (par défaut ceux qui acceptent des factures) | lecture, ecriture, complet |
 | `lister_agences_achat` | Liste les agences des fournisseurs (il en faut une pour accepter) | lecture, ecriture, complet |
