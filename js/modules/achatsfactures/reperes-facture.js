@@ -38,7 +38,7 @@ export function reperesLus(lignes) {
 
 // Une éco-contribution n'a jamais de cadre jaune (décision du propriétaire). MÊME motif que le serveur (functions/src/base/lecture-factures/eco-contribution.js ; le navigateur n'a pas accès à ce
 // dossier : un test statique compare les deux lignes).
-export const MOTIF_ECO = String.raw`^\s*(?:(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contributions?|participations?|taxes?|part\.?)|d(?:eee|3e))(?![0-9A-Za-zÀ-ÿ])`;
+export const MOTIF_ECO = String.raw`^\s*(?:(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contributions?|participations?|taxes?|part\.?)|d(?:eee|3e)|taxe\s+activit(?:e\u0301?|[éÉ\uFFFD])\s+polluante\s+(?:e\u0301?|[éÉ\uFFFD])co)(?![0-9A-Za-zÀ-ÿ])`;
 const ECO = new RegExp(MOTIF_ECO, 'i');
 export const estEcoContribution = (designation) => typeof designation === 'string' && ECO.test(designation);
 

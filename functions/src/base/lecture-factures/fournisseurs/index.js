@@ -6,10 +6,11 @@ import simc from './simc.js';
 import denier from './denier.js';
 import sylvestre from './sylvestre.js';
 import durance from './durance.js';
+import abram from './abram.js';
 import dmbp from './dmbp.js';
 import fournisseurFacturX from './fournisseur-facturx.js';
 
-export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, dmbp, fournisseurFacturX]);
+export const REGLES_FOURNISSEURS = Object.freeze([simc, denier, sylvestre, durance, dmbp, abram, fournisseurFacturX]);
 
 const normaliser = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 const chiffres = (s) => String(s ?? '').replace(/\D/g, '');

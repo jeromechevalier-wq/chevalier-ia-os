@@ -266,7 +266,7 @@ update gf set g2 = pg_temp.fiche_gf('g2', '[{"designation":"Ecotaxe","quantite":
 update gf set g3 = pg_temp.fiche_gf('g3', '[{"reference_fournisseur":"G5","designation":"Raccord (inventé)","quantite":1,"montant_ht":10},{"reference_fournisseur":"G6","designation":"Éco-mousse (inventée)","quantite":1,"montant_ht":10}]'::jsonb);
 update gf set g4 = pg_temp.fiche_gf('g4', '[{"reference_fournisseur":"G7","designation":"Coude (inventé)","quantite":1,"montant_ht":10}]'::jsonb);
 -- MOTIF-DEBUT
-update gf set m = $motif$^\s*(?:(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contributions?|participations?|taxes?|part\.?)|d(?:eee|3e))(?![0-9A-Za-zÀ-ÿ])$motif$;
+update gf set m = $motif$^\s*(?:(?:e\u0301?|[éÉ\uFFFD])co(?:\s|-)*(?:contributions?|participations?|taxes?|part\.?)|d(?:eee|3e)|taxe\s+activit(?:e\u0301?|[éÉ\uFFFD])\s+polluante\s+(?:e\u0301?|[éÉ\uFFFD])co)(?![0-9A-Za-zÀ-ÿ])$motif$;
 -- MOTIF-FIN
 create temp table gf_cas (texte text, eco boolean);
 grant all on gf_cas to public;
