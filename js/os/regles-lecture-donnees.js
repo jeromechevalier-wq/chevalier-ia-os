@@ -1025,6 +1025,13 @@ export default {
           "ref": "PR 1279"
         },
         {
+          "code": "depot",
+          "nom": "Dépôt de la facture",
+          "quoi": "Le dépôt est l'agence qui facture, imprimée en tête : son code postal et sa ville sont rangés à part ; sans rangée sûre, aucun dépôt.",
+          "depuis": "2026-12-22",
+          "ref": "AD1"
+        },
+        {
           "code": "client",
           "nom": "Client destinataire",
           "quoi": "Le nom, l'adresse et le SIRET du client sont lus dans le haut de la facture, jamais pris pour ceux du vendeur.",
