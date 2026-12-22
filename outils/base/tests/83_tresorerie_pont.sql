@@ -4,6 +4,8 @@
 -- « arrivée avant » : l'arrivée est toujours maintenant ; le jour J est donc posé à demain (rien n'est éligible) puis à aujourd'hui (tout l'est).
 -- Ces tests ne font PAS partie de la coche GitHub « Tests » : « node outils/base/tester.js » puis « --comme-cloudsql ».
 \ir aides.inc
+-- Jour J = aujourd'hui et arrivées reculées de 11 minutes : jamais à cheval sur minuit (heure de Paris).
+select pg_temp.loin_de_minuit();
 
 -- ------------------------------------------------------------------ Aides
 create or replace function pg_temp.devant(p_espace text, p_qui text, p_par_ou text default 'ecran') returns void language plpgsql as $$
