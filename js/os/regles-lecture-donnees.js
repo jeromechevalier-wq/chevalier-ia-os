@@ -4,6 +4,136 @@ export default {
   "source": "functions/src/base/lecture-factures/fournisseurs/",
   "fournisseurs": [
     {
+      "id": "abram",
+      "nom": "Abram",
+      "reconnu_par": [
+        "SIREN 501 455 042"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Deux quantités sont imprimées sur une ligne (« Nombre » et « Quantité ») : la quantité est celle de la colonne « Quantité », celle qui multipliée par le PU HT donne le montant HT.",
+        "Le chiffre seul collé après le montant HT est le code du taux de TVA, jamais une partie du montant.",
+        "Les rangées qui commencent par « *** » ne sont jamais des lignes ; « *** BL N° … du … *** » ouvre un bon de livraison.",
+        "Le SIRET et le n° de TVA du vendeur sont en haut à gauche ; ceux plus bas à droite sont ceux du client.",
+        "La « TAXE ACTIVITE POLLUANTE ECO CONTRIB » est une éco-contribution : une ligne de frais (\"frais\": true), jamais un article."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Lues par le code, sans IA, si son SIREN est sur la rangée « SIRET : » du vendeur ; mise en page inconnue ou lignes hors du total HT : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "vendeur_et_client",
+          "nom": "Vendeur et client",
+          "quoi": "Le SIRET et le n° de TVA du vendeur sont lus en haut à gauche ; ceux du client, plus bas à droite, ne sont jamais pris pour ceux du vendeur.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "rangee_cachee",
+          "nom": "Rangée cachée",
+          "quoi": "La rangée cachée en haut de page ne sert jamais seule : elle doit seulement ne pas contredire le numéro de la facture.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "deux_quantites",
+          "nom": "Deux quantités",
+          "quoi": "Deux quantités imprimées (« Nombre », « Quantité ») : on range celle qui, multipliée par le PU HT, donne le montant au centime ; sinon le code s'abstient.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "code_tva",
+          "nom": "Code TVA collé",
+          "quoi": "Le chiffre collé après le montant HT est le code du taux de TVA (lu dans le pied), jamais une partie du montant.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "point_decimal",
+          "nom": "Point décimal",
+          "quoi": "Les nombres sont écrits avec un point décimal et une espace des milliers (« 1 234.56 »).",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "suite_designation",
+          "nom": "Suite de la désignation",
+          "quoi": "Une rangée courte d'une cellule sous une ligne est la suite de sa désignation ; une rangée douteuse (date, bon, plusieurs cellules) : le code s'abstient.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "bons",
+          "nom": "Bons de livraison",
+          "quoi": "Chaque « *** BL N° … du … *** » ouvre un bon ; la « V/Ref. » d'après est gardée comme texte, montrée « Réf : … », jamais une affectation à un chantier.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "rangees_etoiles",
+          "nom": "Rangées entre étoiles",
+          "quoi": "Les autres rangées « *** … » (marchandises livrées, N/Ref., devis) ne sont ni des lignes ni des bons.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon est surligné sur sa rangée « *** BL … », et sa référence sur la rangée d'après ; sans preuve sûre, aucun cadre.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "taxe_eco",
+          "nom": "Taxe d'activité polluante",
+          "quoi": "La taxe d'activité polluante éco-contribution est une éco-contribution, jamais un article : rangée sans quantité ni prix (gardés à part), sans cadre.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "eco_taxe_pied",
+          "nom": "Eco-Taxe du pied",
+          "quoi": "L'« Eco-Taxe » du pied n'ajoute aucune ligne : elle doit valoir la somme des éco-contributions lues, au centime, sinon le code s'abstient.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "conditions_generales",
+          "nom": "Conditions générales",
+          "quoi": "La page de conditions générales de vente n'est ni une facture ni une page inconnue.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "accents",
+          "nom": "Accents mal codés",
+          "quoi": "Sur les PDF dont les accents sortent mal codés (« N∞ »), ils sont réparés dans les textes gardés.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : la bonne des deux quantités, le code TVA collé, les rangées entre étoiles, vendeur et client.",
+          "depuis": "2026-12-22",
+          "ref": "PR F3"
+        }
+      ],
+      "depuis": "2026-12-22"
+    },
+    {
       "id": "denier",
       "nom": "Denier Énergies",
       "reconnu_par": [
@@ -674,6 +804,130 @@ export default {
           "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : quantité avant le prix, prix sans éco-contribution, avoir négatif, groupes de bons.",
           "depuis": "2026-12-22",
           "ref": "PR 1291"
+        }
+      ],
+      "depuis": "2026-12-22"
+    },
+    {
+      "id": "wurth",
+      "nom": "Würth France SAS",
+      "reconnu_par": [
+        "SIREN 668 502 966"
+      ],
+      "lecture_par_code": true,
+      "consigne_ia": [
+        "Le SIRET et le n° de TVA imprimés en tête (« Nr SIRET », « TVA intracommunautaire ») sont ceux du CLIENT ; ceux du vendeur sont dans ses mentions, en pied de la dernière page.",
+        "La référence d'une ligne est la 2e cellule de sa rangée de chiffres, seule : jamais collée à la position ni à la cellule suivante.",
+        "La quantité est la colonne « Quantité » ; le prix est donné pour « UP » pièces (1 ou 100) : le prix unitaire est le prix imprimé divisé par UP.",
+        "La désignation est imprimée sous la rangée des chiffres ; l'origine et le n° de tarif douanier n'en font pas partie.",
+        "Chaque « ECO-Contribution (REP-PMCB) » est une ligne à part, avec son montant ; la base de TVA comprend les éco-contributions.",
+        "Chaque rangée « <numéro>/ jj.mm.aaaa » sous « Livraison/Date » ouvre un bon de livraison."
+      ],
+      "regles": [
+        {
+          "code": "reconnaissance",
+          "nom": "Reconnaissance",
+          "quoi": "Reconnu seulement par son SIREN (lu, ou écrit comme un numéro isolé), jamais par son nom ; le SIRET du client imprimé en tête ne déclenche rien.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "lecture_par_code",
+          "nom": "Lecture par le code",
+          "quoi": "Lues par le code, sans IA ; une rangée d'une forme jamais vue ou des montants qui ne tombent pas juste : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "nom_fixe",
+          "nom": "Nom du fournisseur",
+          "quoi": "Le fournisseur est toujours écrit de la même façon, avec son SIREN et son n° de TVA lus dans ses mentions ; ceux de l'en-tête sont ceux du client.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "colonnes",
+          "nom": "Colonnes d'une ligne",
+          "quoi": "Rangée des chiffres : 8 cellules lues depuis la fin (montant, UP, prix, quantité, boîtage) ; la référence est la 2e ; le code de 3 chiffres n'est pas rangé.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "prix_pour_100",
+          "nom": "Prix imprimé pour 100",
+          "quoi": "Un prix imprimé pour 100 pièces (UP) est rangé à la pièce, la quantité ne change pas, la mention « … € les 100 » est gardée ; une autre UP : lecture commune.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "designation_dessous",
+          "nom": "Désignation sous les chiffres",
+          "quoi": "Le texte des rangées du dessous (4 au plus), sans positions, poids, origine ni tarif douanier ; une rangée de texte en plus y serait recollée.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "eco_contribution",
+          "nom": "Éco-contribution",
+          "quoi": "L'éco-contribution imprimée en morceaux sous un article est une ligne à part, avec son montant ; leur somme doit faire le total d'éco du pied.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "port_offert",
+          "nom": "Port et lignes offertes",
+          "quoi": "Le port (égal au « PPE » du pied) et une ligne offerte à 0,00 ne sont pas des articles ; leur quantité et leur prix imprimés restent visibles.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "taux_par_code",
+          "nom": "Taux de TVA",
+          "quoi": "Le taux vient du code TVA du pied ; avec plusieurs codes, chaque ligne doit imprimer le sien ; un code inconnu : pas de lecture par le code.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "bons",
+          "nom": "Bons de livraison",
+          "quoi": "Chaque rangée « <numéro>/ jj.mm.aaaa » sous « Livraison/Date » ouvre un bon ; les lignes du dessous lui appartiennent.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "cadres_bons",
+          "nom": "Cadres jaunes des bons",
+          "quoi": "Le bon est surligné sur sa rangée « <numéro>/ jj.mm.aaaa » ; les lignes gardent le cadre de leur rangée de chiffres.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "contact_vendeur",
+          "nom": "Contact du vendeur",
+          "quoi": "Le conseiller commercial imprimé en tête (nom, « M » ou « T », « E ») est lu comme le contact du fournisseur ; le nom et l'adresse du client ne sont pas lus.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "echeance",
+          "nom": "Échéance",
+          "quoi": "L'échéance est la date de « Sans déduction jusqu'au » ou de « Sans esc. jusqu'au ».",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "conditions",
+          "nom": "Conditions générales",
+          "quoi": "Une page de conditions générales de vente n'est ni une facture ni une page inconnue.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "consigne_ia",
+          "nom": "Consigne à l'IA",
+          "quoi": "Quand l'IA lit ses factures, elle reçoit une consigne propre : SIRET du client en tête, référence seule, prix pour UP pièces, éco-contributions, bons.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
         }
       ],
       "depuis": "2026-12-22"

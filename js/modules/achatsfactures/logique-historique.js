@@ -93,6 +93,8 @@ export function motsHistorique(e) {
     case 'retour_lue': phrase = `${champDe(e)} remis à la valeur lue`; break;
     case 'ajout_ligne': phrase = 'Ligne ajoutée à la main'; break;
     case 'affecter': phrase = phraseAffectation(e); break;
+    // 143 (garde-fou G4) : « Agence changée : <ancienne agence> → <nouvelle agence> » ; un nom absent s'écrit « – ».
+    case 'changer_agence': phrase = `Agence changée : ${e.valeur_lue || '–'} → ${e.valeur || '–'}`; break;
     default: phrase = 'Modifiée';
   }
   return { phrase, barre, manque };
@@ -129,7 +131,7 @@ export const texteRechercheHistorique = (e) => [e.fournisseur, e.numero, motsHis
 // ————— Filtres (cases de la fenêtre « Filtres ») —————
 export const TYPES_CHANGEMENT = Object.freeze([
   { valeur: 'decisions', libelle: 'Décisions', actions: ['accepter', 'refuser', 'rouverte', 'rejet_annule'] },
-  { valeur: 'corrections', libelle: 'Corrections', actions: ['correction', 'retour_lue', 'ajout_ligne'] },
+  { valeur: 'corrections', libelle: 'Corrections', actions: ['correction', 'retour_lue', 'ajout_ligne', 'changer_agence'] }, // changer_agence : 143
   { valeur: 'affectations', libelle: 'Chantiers et catégories', actions: ['affecter'] },
   { valeur: 'automatique', libelle: 'Automatique', actions: [] },
 ].map((t) => Object.freeze({ ...t, actions: Object.freeze(t.actions) })));

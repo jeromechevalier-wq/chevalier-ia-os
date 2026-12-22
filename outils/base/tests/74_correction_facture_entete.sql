@@ -332,9 +332,18 @@ begin
   perform pg_temp.egal((select montant_ttc::text || '|' || statut from public.factures where id = v_acc), '120.01|acceptee', '10 : acceptée : la correction est affichée, la décision reste');
   r := public.corriger_champ(v_acc, 'date_facture', '2026-11-09');
   perform pg_temp.egal(pg_temp.a(r, 'facture_acceptee_hausses_recalculees'), true, '10 : acceptée : date corrigée avec l''avertissement');
+  -- Depuis 143 (corriger sans rouvrir) : ces champs se corrigent aussi sur une facture acceptée ; chacun est corrigé puis remis à la valeur lue (le reste du test garde
+  -- la facture d'origine). Sans 143 (base d'avant ou retour arrière) : refusés comme avant.
   foreach v_champ in array array['fournisseur', 'siren', 'siret', 'numero', 'type_document'] loop
-    perform pg_temp.doit_echouer(format('select public.corriger_champ(%L, %L, %L)', v_acc, v_champ, case v_champ when 'type_document' then 'avoir' else '123456789' end), 'facture_decidee_rouvrir');
+    if to_regprocedure('public.changer_agence_facture(uuid, uuid, uuid, text, uuid)') is null then
+      perform pg_temp.doit_echouer(format('select public.corriger_champ(%L, %L, %L)', v_acc, v_champ, case v_champ when 'type_document' then 'avoir' else '123456789' end), 'facture_decidee_rouvrir');
+    else
+      r := public.corriger_champ(v_acc, v_champ, case v_champ when 'type_document' then 'avoir' when 'siret' then '12345678900011' else '123456789' end);
+      perform pg_temp.egal((r ->> 'ok') || '|' || pg_temp.a(r, 'facture_acceptee_hausses_recalculees'), 'true|true', '10 (143) : acceptée : ' || v_champ || ' corrigé, avec l''avertissement des hausses');
+      r := public.revenir_valeur_lue(v_acc, null, case v_champ when 'siret' then 'siren' else v_champ end, null);
+    end if;
   end loop;
+  perform pg_temp.egal((select statut from public.factures where id = v_acc), 'acceptee', '10 : acceptée : la décision reste');
   r := public.revenir_valeur_lue(v_acc, null, 'date_facture', null);
   perform pg_temp.egal((select date_facture from public.factures where id = v_acc), date '2026-11-02', '10 : acceptée : la valeur lue se remet aussi');
   -- L'ancien chemin reste figé sur une facture décidée (code d'avant).
@@ -601,14 +610,17 @@ set role porte;
 do $$
 declare v_f uuid := (select id from t74 where nom = 'r'); r jsonb; v_l uuid; v_n int;
 begin
-  perform pg_temp.doit_echouer(format('select pg_temp.relire(%L)', v_f), 'relecture_refusee');
-  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_f), 1, '25 : correction en vigueur : le scan de relecture est refusé');
+  -- 140 (relecture par le code de toute facture) : la relecture n'est plus refusée par une correction en vigueur ; elle PASSE et la personne garde la main
+  -- (avant 140 : « correction en vigueur : le scan de relecture est refusé »).
+  perform pg_temp.relire(v_f);
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_f), 2, '25 : correction en vigueur : le scan de relecture passe (140)');
+  perform pg_temp.egal((select x.montant_ht from public.factures x where x.id = v_f), 99::numeric, '25 : correction en vigueur : la valeur corrigée reste affichée (140)');
   -- Toutes les corrections annulées : la facture peut de nouveau recevoir un scan.
   r := public.revenir_valeur_lue(v_f, null, 'montant_ht', null);
   perform pg_temp.egal(public.facture_a_corrections_en_vigueur(v_f), false, '25 : correction annulée : faux');
   perform pg_temp.relire(v_f);
-  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_f and source_nom = 'relecture:facture'), 1,
-    '25 : toutes les corrections annulées : le scan de relecture est de nouveau accepté');
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_f and source_nom = 'relecture:facture'), 2,
+    '25 : toutes les corrections annulées : le scan de relecture est accepté');
   -- Les lignes (écrites à partir de la migration suivante) comptent déjà : une correction de ligne, puis son retour, puis une ligne ajoutée.
   perform pg_temp.robot('n8n');
   perform public.remplacer_lignes_facture(v_f, '[{"designation":"Ciment","quantite":1,"unite":"sac","prix_unitaire_ht":100,"montant_ht":100}]', 'n8n');
@@ -625,8 +637,11 @@ begin
   perform pg_temp.egal(public.facture_a_corrections_en_vigueur(v_f), true, '25 : une ligne ajoutée à la main : vrai');
   perform pg_temp.egal((select nb_corrections_en_vigueur from public.v_factures_corrections_etat where facture_id = v_f), 1, '25 : le compte : la ligne ajoutée seulement');
   select count(*) into v_n from public.factures_scans where facture_id = v_f;
-  perform pg_temp.doit_echouer(format('select pg_temp.relire(%L)', v_f), 'relecture_refusee');
-  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_f), v_n, '25 : une ligne ajoutée à la main bloque la relecture');
+  -- 140 : le scan de relecture passe aussi (avant 140 : « une ligne ajoutée à la main bloque la relecture ») ; la ligne ajoutée à la main reste, et les lignes ne se remplacent
+  -- toujours pas par l'ancienne voie (ci-dessous) ni par la nouvelle (geste_sur_ligne, test 140).
+  perform pg_temp.relire(v_f);
+  perform pg_temp.egal((select count(*)::int from public.factures_scans where facture_id = v_f), v_n + 1, '25 : une ligne ajoutée à la main : le scan de relecture passe (140)');
+  perform pg_temp.egal((select nb_corrections_en_vigueur from public.v_factures_corrections_etat where facture_id = v_f), 1, '25 : la ligne ajoutée à la main reste (140)');
   -- Le second cadenas (remplacement des lignes par la relecture) regarde la même fonction.
   perform set_config('app.utilisateur', 'robot:lecture', false);
   perform set_config('app.par_ou', 'robot:lecture', false);

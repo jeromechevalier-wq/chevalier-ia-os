@@ -280,7 +280,7 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
   });
 
   test('S11 les outils d’avant gardent leur nom (rien de perdu) : 21 − 3 + 2 + 1 = 21 outils, plus rechercher_achats en tête, puis les 5 de M16, dans l’ordre', () => {
-    assert.deepEqual(OUTILS_ACHATS.map((o) => o.nom), ['rechercher_achats', 'lister_factures_achat', 'lire_facture_achat', 'lister_chantiers_achat', 'lister_agences_achat', 'valider_facture_achat', 'refuser_facture_achat', 'rejeter_facture_achat', 'annuler_rejet_facture_achat',
+    assert.deepEqual(OUTILS_ACHATS.map((o) => o.nom), ['rechercher_achats', 'lister_factures_achat', 'lire_facture_achat', 'lister_chantiers_achat', 'lister_agences_achat', 'valider_facture_achat', 'refuser_facture_achat', 'rejeter_facture_achat', 'annuler_rejet_facture_achat', 'changer_agence_facture_achat',
       'relier_facture_achat_chantier', 'creer_agence_achat', 'ajouter_facture_achat', 'ajouter_facture_achat_a_la_main', 'lister_meme_facture_possible_achat', 'refuser_meme_facture_achat', 'confirmer_meme_facture_achat', 'trancher_ecart_saisie_facture_achat', 'marquer_test_facture_achat', 'demarquer_test_facture_achat',
       'lister_hausses_achat', 'decider_hausse_achat', 'accepter_hausses_achat', 'lister_negociations_achat', 'mettre_a_negocier_facture_achat', 'noter_contact_negociation_achat', 'noter_suivi_negociation_achat', 'noter_resultat_negociation_achat',
       'accepter_prix_facture_achat', 'surcout_fournisseurs_achat',
@@ -306,6 +306,8 @@ describe('051 + 052 : le prix de référence et « À négocier » depuis une fa
       'essayer_ordre_traitee_achat', 'lancer_ordre_traitee_achat', 'annuler_ordre_traitee_achat',
       // B6a (22/12/2026) : refaire les cadres de toute facture (deux outils, administrateurs seuls), juste après l'ordre en bloc.
       'essayer_refaire_cadres_achat', 'lancer_refaire_cadres_achat',
+      // 140 (B6b) : relire par le code toute facture (trois outils, Jérôme seul).
+      'essayer_relire_par_code_achat', 'lancer_relire_par_code_achat', 'lire_relectures_par_code_achat',
       // AF6 (18/12/2026) : lire et affecter une facture (deux outils), avant les contacts.
       'lire_affectation_facture_achat', 'affecter_lignes_facture_achat',
       // 078 (N1) : les contacts d'un fournisseur, ajoutés à la fin.

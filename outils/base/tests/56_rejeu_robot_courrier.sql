@@ -289,9 +289,12 @@ select pg_temp.entrer(null, '');
 \ir ../migrations/134_reperes_archivage_autre_voie.sql
 \ir ../migrations/135_factures_avancement.sql
 \ir ../migrations/136_noms_chantiers_lus.sql
+\ir ../migrations/137_carnets_hausses.sql
 \ir ../migrations/138_factures_controles.sql
 \ir ../migrations/139_bl_lectures.sql
+\ir ../migrations/140_relecture_code_toute_facture.sql
 \ir ../migrations/142_points_acquittes.sql
+\ir ../migrations/143_corriger_sans_rouvrir.sql
 \ir ../migrations/145_compter_sans_valider.sql
 \ir aides.inc
 select pg_temp.entrer('espace-a', 'migration');
