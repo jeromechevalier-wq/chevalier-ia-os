@@ -28,6 +28,12 @@ test('4A-7 le nom du fichier : AAAA-MM-JJ-<numéro>.pdf, numéro nettoyé ; le l
   assert.equal(nomFichier({ numero: 'FA 2026/04\\88:*?"<>|', date: '2026-04-20' }), '2026-04-20-FA-2026-04-88.pdf');
   assert.equal(nomFichier({ numero: '../..', date: '2026-04-20' }), '2026-04-20-sans-numero.pdf');
   assert.equal(nomFichier({ numero: null, date: null }), 'sans-numéro.pdf');
+  // Une facture rangée en image garde son extension : celle du chemin d'abord, sinon celle du type, sinon « pdf ».
+  const f = { numero: 'FA-2026-0488', date: '2026-04-20' };
+  for (const [fichier, fin] of [[{ chemin: 'essai/a.JPG' }, 'jpg'], [{ chemin: 'essai/a.png', type: 'application/octet-stream' }, 'png'], [{ chemin: 'essai/sans-extension', type: 'image/jpeg' }, 'jpg'],
+    [{ chemin: 'essai/a.v2', type: 'image/png; charset=binary' }, 'png'], [{ chemin: 'essai/a.pdf', type: '' }, 'pdf'], [{ chemin: 'essai/a.exe' }, 'pdf'], [{ chemin: null, type: null }, 'pdf']]) {
+    assert.equal(nomFichier(f, fichier), `2026-04-20-FA-2026-0488.${fin}`, JSON.stringify(fichier));
+  }
   assert.equal(libelleFacture({ numero: 'FA-2026-0488', date: '2026-04-20' }), 'FA-2026-0488 du 20/04/26');
   assert.equal(libelleFacture({ numero: null, date: null }), 'sans numéro');
 });

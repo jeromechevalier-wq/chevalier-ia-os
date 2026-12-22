@@ -40,6 +40,18 @@ describe('Contrôle « Lignes » : vert quand l\'addition tombe juste', () => {
     assert.equal(k.etat, 'ok');
     assert.equal(k.phrase, `8 lignes = total HT (${MENTION_ECHEC_CODE})`);
   });
+  test('C-2 bis lue par l\'IA, puis lignes remplacées par une relecture de notre code : plus jamais « lue par l\'IA » ; seulement complétée : la mention reste', () => {
+    for (const av of ['lecture_par_code_incomplete', 'lecture_par_code_impossible']) {
+      const x = { lecture: 'ia', regle_fournisseur: 'exemple', avertissements: [av] };
+      for (const relecture of [{ lecture: 'code', lignes_remplacees: { avant: 8, apres: 8 } }, { lecture: 'code', lignes_par_code: true }]) {
+        const k = controleLignes(juste({ ...x, relecture }), huit);
+        assert.deepEqual([k.etat, k.phrase], ['ok', '8 lignes = total HT (règle propre au fournisseur)']);
+        assert.equal(controleLignes(ecart({ ...x, relecture }), huit).phrase.includes('en échec'), false);
+        assert.match(controleLignes(juste({ ...x, avertissements: [av, 'bl_ambigu'], relecture }), huit).phrase, /BL ambigu/);
+      }
+      assert.equal(controleLignes(juste({ ...x, relecture: { lecture: 'code', bons_par_code: true } }), huit).phrase, `8 lignes = total HT (${MENTION_ECHEC_CODE})`);
+    }
+  });
   test('C-3 lecture par le code, somme juste, lecture du fournisseur incomplète : alerte, phrase d\'avant', () => {
     const k = controleLignes(juste({ lecture: 'code', regle_fournisseur: 'exemple', avertissements: ['lecture_par_code_incomplete'] }), huit);
     assert.equal(k.etat, 'alerte');
