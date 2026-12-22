@@ -2,6 +2,7 @@
 -- Retire les trois tables de la lecture des BL (lectures, essais, reprises), la vue, les fonctions et les listes fermées ; leurs lignes du registre et du mode d'emploi sont archivées.
 -- Aucune autre table n'est touchée : ni achats_bl_recus, ni les factures, ni couts_ia (les coûts déjà payés restent, avec leur lecture_ref). Le code du serveur marche sans ces tables
 -- (la routine finit « rien à lire »). Rejouer 139 recrée les tables VIDES et pose une NOUVELLE date d'installation (les BL rangés avant ne sont lus que par une reprise demandée).
+-- Si la migration 157 (liens entre les BL et les factures) est installée, jouer 157-revenir.sql AVANT (ses vues dépendent de v_bl_recus et de cle_bl : sinon ce script s'arrête, rien n'est fait).
 -- La ligne de journal_modifications laissée par les lectures reste : le journal ne perd jamais une ligne.
 do $$ begin perform set_config('app.utilisateur', 'migration', false); end $$;
 drop view if exists public.v_bl_recus;

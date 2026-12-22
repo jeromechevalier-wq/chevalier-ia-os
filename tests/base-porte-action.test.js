@@ -264,6 +264,7 @@ describe('A6 route /action de la porte (écran et n8n)', () => {
       'contester_prix_ligne', 'noter_resultat_contestation', 'accepter_prix_ligne', 'regler_periode_achats', 'regler_lecture_factures_moteur',
       'regler_controles_factures_source', // 138 (A1a) : achatsfactures-statut-controles.test.js
       'reconnaitre_iban', 'retirer_iban_reconnu', 'retirer_nom_chantier_lu' /* 136 (AF5a) : achats-affectation-porte.test.js */, 'affecter_facture',
+      'valider_lien_bl', 'refuser_lien_bl', 'reprendre_lien_bl', 'defaire_lien_bl', 'corriger_numero_bl', // 157 : bl-liens-porte.test.js
       'corriger_champ', 'corriger_ligne', 'ajouter_ligne', 'revenir_valeur_lue', 'lignes_semblables',
       'ajouter_contact_fournisseur', 'modifier_contact_fournisseur', 'retirer_contact_fournisseur', 'remettre_contact_fournisseur',
       'noter_appel_fournisseur', 'noter_contacts_groupes', 'annuler_contacts_groupes'], 'liste fermée : ajouter une action = une ligne + ses tests (AF1 : AF1.N1 à AF1.N7 ; C3-1 : C3-1.7 et C3-1.8 ; A2-2 : A22.12 ; PR 7b : regler_lecture_factures_moteur ; A18 : V5 ; 062 : NC-3 ; A1 ; A32 ; A43 b ; A57 ; 040 ; A75 ; A64 ; 043 : H-P1 à H-P5 ; 048 : NG-P1 à NG-P5 ; 051 : S9 et S10 ; 044 : PE-P1 à PE-P5 ; 052 : AN-P1 à AN-P6 ; 121 : tests/facture-a-la-main.test.js)');

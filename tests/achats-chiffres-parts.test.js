@@ -78,7 +78,8 @@ describe('AF2.18 la porte', () => {
       'carnets_hausses', 'carnets_hausses_lignes', 'negociations_references', 'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_carnets_hausses_ecarts', // 137 : + les trois tables et les cinq vues des carnets ; 135 : + l'avancement des factures ; AF3a : + les deux de 108 ; 113 : + factures_rejets ; 121 : + les deux vues de la saisie à la main
       'v_factures_points_acquittes', 'v_factures_points_acquittes_journal', 'factures_points_acquittes' /* 142 (Acquitter 1) */,
       'v_factures_comptage' /* 145 (plus de validation, PR 1) */,
-      'factures_agence_trouvee' /* 152 (AD3) : l'agence trouvée par le logiciel et le texte lu sur la facture */]);
+      'factures_agence_trouvee' /* 152 (AD3) : l'agence trouvée par le logiciel et le texte lu sur la facture */,
+      'v_bl_recus', 'v_bons_facture', 'v_bl_rapprochement', 'v_bl_facture', 'achats_bl_liens', 'achats_bl_lectures' /* 157 (rapprochement des BL) */]);
     assert.ok(Object.isFrozen(LECTURES_INTERDITES_N8N));
   });
   test('AF2.18 n8n : 403 lecture_refusee, sans aucun SQL, pour chacune des six relations d\'affectation (quatre vues de 100 et 103, deux de 108)', async () => {
