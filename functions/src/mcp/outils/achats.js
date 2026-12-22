@@ -906,7 +906,7 @@ export const essayer_refaire_cadres_achat = {
   nom: 'essayer_refaire_cadres_achat',
   profils: [...PROFILS_LECTURE_ACHATS],
   stricte: true,
-  description: `L'ESSAI de « refaire les cadres jaunes » des factures : compare, sans rien écrire, les cadres posés aujourd'hui avec ceux que le code poserait. ${RESERVE_JEROME} ${REFAIRE_GRATUIT} Réponse : par facture (identifiant, état, mot) et en totaux : gagnes (cadres qui manquent), identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero (le cadre du numéro de la facture), suite et reste. Annonce ces nombres à la personne et demande-lui OUI avant lancer_refaire_cadres_achat. Lecture seule. ${CONSIGNE}`,
+  description: `L'ESSAI de « refaire les cadres jaunes » des factures : compare, sans rien écrire, les cadres posés aujourd'hui avec ceux que le code poserait. ${RESERVE_JEROME} ${REFAIRE_GRATUIT} Réponse : par facture (identifiant, état, mot) et en totaux : gagnes (cadres qui manquent), identiques, deplaces_meme_rangee, deplaces_autre_rangee, perdus, numero (le cadre du numéro de la facture), champs (les cadres de la date et des totaux, comptés à part : champs_gagnes en totaux ; champs_a_verifier : la raison de ceux qui manquent), suite et reste. Annonce ces nombres à la personne et demande-lui OUI avant lancer_refaire_cadres_achat. Lecture seule. ${CONSIGNE}`,
   schema: { ...REFAIRE_PORTEE },
   executer: (contexte) => service(contexte).essayerRefaireCadres({ ...(contexte.args ?? {}), email: contexte.email, voie: voieDeLAssistant(contexte.acteur), profil: contexte.profil }),
 };

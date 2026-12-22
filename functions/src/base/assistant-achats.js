@@ -2443,7 +2443,7 @@ export function creerAssistantAchats({
   const phraseRefaire = (r, essai) => {
     const t = r.totaux ?? {};
     if (r.message) return r.message;
-    const base = `${t.factures_vues ?? 0} facture(s) vue(s) : ${t.gagnes ?? 0} cadre(s) gagné(s), ${t.identiques ?? 0} identique(s), ${(t.deplaces_meme_rangee ?? 0) + (t.deplaces_autre_rangee ?? 0)} déplacé(s), ${t.perdus ?? 0} perdu(s), ${t.sans_pdf_lisible ?? 0} sans PDF lisible.`;
+    const base = `${t.factures_vues ?? 0} facture(s) vue(s) : ${t.gagnes ?? 0} cadre(s) gagné(s), ${t.identiques ?? 0} identique(s), ${(t.deplaces_meme_rangee ?? 0) + (t.deplaces_autre_rangee ?? 0)} déplacé(s), ${t.perdus ?? 0} perdu(s), ${t.champs_gagnes ? `${t.champs_gagnes} cadre(s) de date ou de total gagné(s), ` : ''}${t.sans_pdf_lisible ?? 0} sans PDF lisible.`;
     const suite = r.suite ? ` Encore ${r.reste} facture(s) : rappelle l'outil avec suite.` : '';
     return essai ? `Essai : ${base} Rien n'a été écrit.${suite}` : `Fait : ${base} ${t.notes ?? 0} cadre(s) posé(s), ${t.archives ?? 0} archivé(s).${suite}`;
   };

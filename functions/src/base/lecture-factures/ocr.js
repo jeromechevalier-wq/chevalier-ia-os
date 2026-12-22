@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { rangeesDeMots, cadresParMontant, cadreDeRangee, decimauxDuTexte } from './ocr-rangees.js';
 import { norm } from './bons-livraison.js';
-import { repererFacture } from './reperes.js';
+import { repererFacture, NATURES_CHAMPS } from './reperes.js';
 import { contenuAvecPdf, jsonDeReponse } from './client-ia.js';
 import { MOTEUR_PDF_NATIF } from './moteur.js';
 import { coutDeLAppel } from './reperes-ia.js';
@@ -273,7 +273,9 @@ export function cadresDuScan({ pages: brutes, lignes, extraction = null, bons = 
     if (c.nature === 'ligne') posees.add(Number(c.position));
   }
   const prises = new Set();
-  pages.forEach((rangs, p) => (rangs ?? []).forEach((r, i) => { const c = Array.isArray(r) && r.length ? cadreDeRangee({ page: p + 1, morceaux: r }) : null; if (c && couverte(c, sortie)) prises.add(`${p + 1}:${i}`); }));
+  // CAD : le cadre de la date ou d'un total ne « prend » pas sa rangée : les cadres des lignes d'un scan restent exactement ceux d'avant.
+  const horsChamps = sortie.filter((c) => !NATURES_CHAMPS.includes(c.nature));
+  pages.forEach((rangs, p) => (rangs ?? []).forEach((r, i) => { const c = Array.isArray(r) && r.length ? cadreDeRangee({ page: p + 1, morceaux: r }) : null; if (c && couverte(c, horsChamps)) prises.add(`${p + 1}:${i}`); }));
   for (const c of cadresParMontant({ pages, lignes, dejaPosees: posees, rangeesPrises: prises })) { sortie.push(c); posees.add(c.position); }
   return sortie;
 }

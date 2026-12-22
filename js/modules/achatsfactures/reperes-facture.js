@@ -7,16 +7,40 @@
 // « facture » (20/12/2026, migration 133) : le cadre du NUMÉRO DE LA FACTURE, un seul par facture. Décision du propriétaire du 22/12/2026 (9 h 40, remplace D14) :
 // il est surligné PAR DÉFAUT tant que rien n'est choisi à droite ; dès qu'une ligne, un bon ou une rangée d'étape est choisi, SEUL ce choix est surligné. La visionneuse s'ouvre sur sa page au premier affichage.
 // « bon_entier » (L11, 22/12/2026, migration 153) : le bloc d'un bon (toutes ses lignes), un cadre par page, chacun rattaché à la première ligne du bon sur sa page ; montré au clic sur le bon, À LA PLACE du petit cadre du numéro (« bl »).
-export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'bon_entier', 'chantier', 'facture']);
+// « date », « total_ht », « total_tva », « total_ttc » (CAD, 22/12/2026, migration 154) : les cadres de l'EN-TÊTE, un seul de chaque par facture, montrés au clic sur leur case de la carte « La facture ».
+export const NATURES_REPERES = Object.freeze(['ligne', 'bl', 'bon_entier', 'chantier', 'facture', 'date', 'total_ht', 'total_tva', 'total_ttc']);
 /** L'entrée À PART du cadre du numéro dans l'index (jamais sous la première ligne, à laquelle la base le rattache : il n'est ni le cadre de cette ligne ni celui de son bon). */
 export const ENTREE_NUMERO = '#numero-de-la-facture';
+const NATURES_CHAMPS = Object.freeze(['date', 'total_ht', 'total_tva', 'total_ttc']);
+/** L'entrée À PART d'un cadre d'en-tête (numéro, date, totaux) dans l'index, ou null pour une autre nature. */
+export const entreeEntete = (nature) => (nature === 'facture' ? ENTREE_NUMERO : NATURES_CHAMPS.includes(nature) ? `#champ-${nature}` : null);
+/** Cette clé de l'index est-elle une entrée d'en-tête ? LA seule fonction qui le dit : ces entrées ne sont jamais des lignes (`etatReperes`). */
+const ENTREES_ENTETE = new Set(['facture', ...NATURES_CHAMPS].map(entreeEntete));
+export const estEntreeEntete = (cle) => ENTREES_ENTETE.has(cle);
+
+/**
+ * CAD : les cases cliquables de la carte « La facture », par clé `data-champ` : la nature de leur cadre, le nom du champ (corrections) et l'étiquette FIXE de la phrase (« TVA », jamais « TVA (20 %) »).
+ */
+export const CHAMPS_REPERABLES = Object.freeze({
+  numero: Object.freeze({ nature: 'facture', champ: 'numero', etiquette: 'Numéro' }),
+  date: Object.freeze({ nature: 'date', champ: 'date_facture', etiquette: 'Date' }),
+  ht: Object.freeze({ nature: 'total_ht', champ: 'montant_ht', etiquette: 'Total HT' }),
+  tva: Object.freeze({ nature: 'total_tva', champ: 'montant_tva', etiquette: 'TVA' }),
+  ttc: Object.freeze({ nature: 'total_ttc', champ: 'montant_ttc', etiquette: 'Total TTC' }),
+});
 
 export const TEXTES_REPERES = Object.freeze({
   introuvable: 'Repère non trouvé : l\'élément est lu mais je ne sais pas où il est écrit sur la page.',
   scan: 'Document scanné : l\'élément ne peut pas être entouré. Saisis-le ou dépose un PDF avec du texte.',
-  libelles: Object.freeze({ ligne: 'Ligne de la facture', bl: 'Numéro de BL', bon_entier: 'Bon de livraison (toutes ses lignes)', chantier: 'Chantier', facture: 'Numéro de la facture' }),
+  libelles: Object.freeze({ ligne: 'Ligne de la facture', bl: 'Numéro de BL', bon_entier: 'Bon de livraison (toutes ses lignes)', chantier: 'Chantier', facture: 'Numéro de la facture', date: 'Date de la facture', total_ht: 'Total HT', total_tva: 'TVA', total_ttc: 'Total TTC' }),
   // C7 (22/12/2026) : les lignes de la facture ne sont plus celles qui ont été lues (empreinte qui ne colle plus, ou un repère qui pointe une ligne inconnue) : aucun cadre.
   nonDisponible: 'Cadre non disponible : les lignes de cette facture ne sont plus celles qui ont été lues.',
+  // CAD (22/12/2026) : les autres raisons de « – ⓘ », une seule phrase chacune, ici et nulle part ailleurs.
+  eco: 'Les éco-contributions n\'ont jamais de cadre : c\'est un choix, pas un oubli.',
+  sansCadres: 'Cette facture n\'a pas encore de cadres : elle a été lue avant leur création, ou ils n\'ont pas pu être posés.',
+  nonCharges: 'Les cadres n\'ont pas pu être chargés. Recharge la page.',
+  champ: 'Je n\'ai pas pu entourer ce champ avec certitude sur le PDF : plusieurs endroits conviennent, ou aucun.',
+  voirChamp: 'Voir ce champ sur la facture',
   voirLigne: 'Voir cette ligne sur la facture',
   voirBon: 'Voir ce bon sur la facture',
 });
@@ -48,7 +72,7 @@ export const estEcoContribution = (designation) => typeof designation === 'strin
 
 /**
  * Les repères rangés par ligne lue (`lignes` : les lignes de la facture, pour écarter le cadre de ligne d'une éco-contribution ; ses cadres de bon et de chantier restent) : Map(identifiant de ligne → { ligne, bl, bon_entier, chantier }) ; le cadre « bon_entier » (bon entier, un par page) est rangé sur la première ligne du bon de sa page. Deux repères pour le même couple (ligne, nature) : AUCUN des deux (ambigu = aucun cadre ; la base
- * l'interdit déjà, c'est un filet). Le cadre du numéro de la facture a son entrée à part (`ENTREE_NUMERO`) ; deux cadres de numéro pour la même facture : aucun.
+ * l'interdit déjà, c'est un filet). Chaque cadre d'en-tête (numéro, date, totaux) a son entrée à part (`entreeEntete`) ; deux cadres de la même nature d'en-tête pour la même facture : aucun.
  */
 export function indexerReperes(reperes, lignes = []) {
   const eco = new Set((Array.isArray(lignes) ? lignes : []).filter((l) => l?.id && estEcoContribution(l.valeur_lue_designation ?? l.designation)).map((l) => String(l.id)));
@@ -57,7 +81,7 @@ export function indexerReperes(reperes, lignes = []) {
   const ambigus = new Set();
   for (const r of Array.isArray(reperes) ? reperes : []) {
     if (r.nature === 'ligne' && eco.has(String(r.ligne_id))) continue;   // un cadre déjà rangé pour une éco-contribution n'est plus montré (rien n'est modifié en base)
-    const entree = r.nature === 'facture' ? ENTREE_NUMERO : r.ligne_id;
+    const entree = entreeEntete(r.nature) ?? r.ligne_id;
     const k = `${entree}|${r.nature}`;
     if (vus.has(k)) { ambigus.add(k); continue; }
     vus.add(k);
@@ -80,17 +104,17 @@ export const rangeeReperable = (ligne, lectureColle) => Boolean(lectureColle && 
  * `extraction` : celle de la facture ; `lignes` : les lignes affichées (`toutesLignes`) ; `index` : le résultat de `indexerReperes` (ou null : lecture des repères en échec).
  * Rend un état nommé (fonction pure, ne lève jamais) :
  *  - 'colle' : l'empreinte `lignes_lues` existe et colle (`lectureQuiColle`) : comme avant C7 ;
- *  - 'aucun_repere' : aucun cadre de LIGNE rangé (le cadre du numéro de la facture ne compte pas) : rangées non cliquables, comme avant ;
+ *  - 'aucun_repere' : aucun cadre de LIGNE rangé (les cadres d'en-tête ne comptent pas) : le clic dit pourquoi (CAD) ;
  *  - 'lecture_changee' : l'empreinte existe mais ne colle plus : aucun cadre de ligne, le clic dit pourquoi ;
- *  - 'sans_empreinte_prouve' : pas d'empreinte, et CHAQUE repère (hors numéro de la facture) pointe une ligne lue affichée (pas ajoutée à la main ; une ligne vidée compte) : les cadres sont montrés ;
- *  - 'incoherent' : pas d'empreinte, et au moins un repère pointe un identifiant absent des lignes lues affichées : aucun cadre de LIGNE, le clic dit pourquoi (le cadre du numéro reste, comme avant C7).
+ *  - 'sans_empreinte_prouve' : pas d'empreinte, et CHAQUE repère (hors en-tête : numéro, date, totaux) pointe une ligne lue affichée (pas ajoutée à la main ; une ligne vidée compte) : les cadres sont montrés ;
+ *  - 'incoherent' : pas d'empreinte, et au moins un repère pointe un identifiant absent des lignes lues affichées : aucun cadre de LIGNE, le clic dit pourquoi (les cadres d'en-tête restent).
  * `lectureColle` : le résultat de `lectureQuiColle(extraction, lignes) !== null` (calculé par l'appelant : la fonction des bons reste à un seul endroit, lignes-facture.js).
  */
 export const ETATS_REPERES = Object.freeze(['colle', 'aucun_repere', 'lecture_changee', 'sans_empreinte_prouve', 'incoherent']);
 export function etatReperes(extraction, lignes, index, lectureColle) {
   try {
     if (lectureColle === true) return 'colle';
-    const entrees = index instanceof Map ? [...index.entries()].filter(([cle]) => cle !== ENTREE_NUMERO) : [];
+    const entrees = index instanceof Map ? [...index.entries()].filter(([cle]) => !estEntreeEntete(cle)) : [];
     if (!entrees.some(([, e]) => e && e.ligne)) return 'aucun_repere';
     const empreinte = extraction && typeof extraction === 'object' ? extraction.lignes_lues : undefined;
     if (empreinte !== undefined && empreinte !== null) return 'lecture_changee';
@@ -101,8 +125,8 @@ export function etatReperes(extraction, lignes, index, lectureColle) {
     return 'aucun_repere';
   }
 }
-/** C7 : les rangées LUES sont-elles cliquables ? Oui dès qu'il y a des cadres de ligne (montrés, ou refusés avec leur raison) ; non sans aucun cadre de ligne (comme avant). */
-export const rangeesCliquables = (etat) => etat === 'colle' || etat === 'sans_empreinte_prouve' || etat === 'incoherent' || etat === 'lecture_changee';
+/** C7 puis CAD : les rangées LUES sont-elles cliquables ? Oui dans tous les états connus : le cadre est montré, ou le clic dit pourquoi il n'y en a pas (CAD : aussi sur une facture sans aucun cadre). */
+export const rangeesCliquables = (etat) => ETATS_REPERES.includes(etat);
 /** C7 : les cadres des lignes peuvent-ils être montrés ? */
 export const cadresDeLignesPermis = (etat) => etat === 'colle' || etat === 'sans_empreinte_prouve';
 
@@ -133,6 +157,12 @@ export function autresLignesDuBon(lignes, bon) {
 
 /** Le cadre du numéro de la facture ([] s'il n'y en a pas : facture pas encore reprise, base sans 133, numéro introuvable ; rien à dire à l'écran, aucun message). */
 export const cadreDuNumero = (index) => { const r = index?.get(ENTREE_NUMERO)?.facture; return r ? [cadre(r)] : []; };
+
+/** CAD : le cadre d'une case de l'en-tête (`cle` : `CHAMPS_REPERABLES`), ou []. Jamais soumis à `cadresDeLignesPermis` : il n'est attaché à aucune ligne. */
+export const cadresDeChamp = (index, cle) => { const nature = CHAMPS_REPERABLES[cle]?.nature; const r = nature ? index?.get(entreeEntete(nature))?.[nature] : null; return r ? [cadre(r)] : []; };
+
+/** CAD : l'index a été LU et ne porte aucun cadre de ligne (facture lue avant les cadres, ou cadres jamais posés). */
+export const sansCadreDeLigne = (index) => index instanceof Map && ![...index.values()].some((e) => e?.ligne);
 
 /**
  * Ce que le lecteur reçoit : { liste, ouvrir, page }. Décision du propriétaire du 22/12/2026 (9 h 40) : `liste` = les cadres du choix (ligne ou bon) et seulement eux ; RIEN de choisi :
@@ -170,18 +200,26 @@ export function premiereLigneDuBon(lignes, bons, ligne) {
 export const ligneDuBon = (lignes, bon) => (Array.isArray(lignes) ? lignes.find((l) => !l.ajoutee_a_la_main && Number(l.position) === Number(bon?.premiere_ligne)) ?? null : null) ?? null;
 
 /**
- * Le statut d'un clic : 'trouve' (au moins un cadre), 'scan' (aucun cadre et le PDF est un scan : l'extraction le dit), sinon 'introuvable' (aucun cadre : lecture manquante, facture pas encore reprise,
- * rangée ambiguë). Aujourd'hui la lecture ne note pas le format du PDF dans l'extraction : le cas « scan » ne s'allume que si elle le fait un jour (`extraction.format === 'pdf_scanne'`).
+ * Le statut d'un clic : 'trouve' (au moins un cadre), sinon la RAISON de son absence, une par bulle (`bulleReperes`).
+ * `etat` (`etatReperes`) : 'incoherent' ou 'lecture_changee' donne 'non_disponible' (lignes et bons seulement). `quoi` (CAD) : { champ (une case de l'en-tête), eco (ligne d'éco-contribution),
+ * valeurAbsente (la case montre déjà « – »), nonCharges (la lecture des cadres a échoué), sansCadres (`sansCadreDeLigne`) }. De la raison la plus sûre à la plus générale ; « scan » seulement si l'extraction
+ * note `format: 'pdf_scanne'` (la lecture ne le note pas aujourd'hui).
  */
-// C7 : `etat` (facultatif, `etatReperes`) : une facture 'incoherent' ou 'lecture_changee' donne 'non_disponible' (sa propre bulle).
-export function statutReperes(cadres, extraction, etat) {
+export function statutReperes(cadres, extraction, etat, quoi = {}) {
   if (Array.isArray(cadres) && cadres.length) return 'trouve';
-  if (etat === 'incoherent' || etat === 'lecture_changee') return 'non_disponible';
-  return extraction?.format === 'pdf_scanne' ? 'scan' : 'introuvable';
+  if (quoi.eco) return 'eco';
+  if (quoi.valeurAbsente) return 'valeur_absente';
+  if (quoi.nonCharges) return 'non_charges';
+  if (!quoi.champ && (etat === 'incoherent' || etat === 'lecture_changee')) return 'non_disponible';
+  if (extraction?.format === 'pdf_scanne') return 'scan';
+  if (quoi.champ) return 'champ_sans_cadre';
+  return quoi.sansCadres || etat === 'aucun_repere' ? 'sans_cadres' : 'introuvable';
 }
 
-/** La bulle du ⓘ (dit pourquoi il n'y a pas de cadre), ou null quand le cadre est posé. */
-export const bulleReperes = (statut) => (statut === 'scan' ? TEXTES_REPERES.scan : statut === 'introuvable' ? TEXTES_REPERES.introuvable : statut === 'non_disponible' ? TEXTES_REPERES.nonDisponible : null);
+const BULLES = Object.freeze({ eco: TEXTES_REPERES.eco, non_charges: TEXTES_REPERES.nonCharges, non_disponible: TEXTES_REPERES.nonDisponible, scan: TEXTES_REPERES.scan,
+  champ_sans_cadre: TEXTES_REPERES.champ, sans_cadres: TEXTES_REPERES.sansCadres, introuvable: TEXTES_REPERES.introuvable });
+/** La bulle du ⓘ (dit pourquoi il n'y a pas de cadre), ou null quand le cadre est posé. `bulleDeLaCase` : la raison que la case « – ⓘ » donne déjà (jamais une seconde raison inventée). */
+export const bulleReperes = (statut, bulleDeLaCase = null) => (statut === 'valeur_absente' ? bulleDeLaCase ?? TEXTES_REPERES.champ : BULLES[statut] ?? null);
 
 /** L'étiquette courte d'une ligne (« Ligne 3 ») et d'un bon (« BL n° … » ; un retour de marchandise : « Retour n° … »). Jamais de texte lu sur le PDF autre que le numéro du bon déjà affiché. */
 export const etiquetteLigne = (ligne) => `Ligne ${ligne.position}`;
@@ -192,5 +230,8 @@ export const etiquetteBon = (bon) => {
   return m ? `Livraison du ${m[2]}/${m[1]}` : 'Livraison';
 };
 
-/** La phrase sous le tableau : « Ligne 3 : cadre posé sur la facture. » ou « Ligne 3 » (l'écran ajoute alors le ⓘ SEUL, sans tiret). */
-export const phraseReperes = (etiquette, statut) => (statut === 'trouve' ? `${etiquette} : cadre posé sur la facture.` : etiquette);
+/**
+ * La phrase d'un choix : « Ligne 3 : cadre posé sur la facture. » ; sans cadre « Ligne 3 : », que l'écran fait suivre du composant commun « – ⓘ » (`valeurManquante`).
+ * `valeurLue` (CAD) : case corrigée à la main : le cadre montre où la valeur a été LUE, la phrase le dit.
+ */
+export const phraseReperes = (etiquette, statut, { valeurLue = false } = {}) => (statut === 'trouve' ? `${etiquette} : cadre posé sur ${valeurLue ? 'la valeur lue sur la facture' : 'la facture'}.` : `${etiquette} :`);
