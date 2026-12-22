@@ -78,7 +78,23 @@ describe('Les six conditions (fonction pure jugerMelange) : la ligne touchée se
   test('(5) bon : le bon relu doit porter le même numéro aux mêmes positions, une seule fois, sans autre bon par-dessus', () => {
     const t2 = [{ ligne_id: 'ligne-2', position: 2, raison: 'reponse_bon' }, { ligne_id: 'ligne-3', position: 3, raison: 'reponse_bon' }];
     const lignes = [ligne(1, { quantite: 2, prix: 50 }), ligne(2), ligne(3)];
-    const avec = (bonsRelus, reponsesBons = [{ bon_numero: 'BL7', lignes_du_bon: ['ligne-2', 'ligne-3'] }]) => juger({ lignes, plus: { touchees: t2, reponsesBons, bonsRelus } });
+    const BL7 = { numero: 'BL7', premiere_ligne: 2, derniere_ligne: 3 };
+    const avec = (bonsRelus, reponsesBons = [{ bon_numero: 'BL7', lignes_du_bon: ['ligne-2', 'ligne-3'] }], lignesLues = [100, 100, 100]) => juger({ lignes, plus: { touchees: t2, reponsesBons, bonsRelus, lignesLues } });
+    // Relecture Fable du 22/12, constat 1 : le bon répondu est relu aux bonnes positions, mais la base ne rendrait plus AUCUN bon après le mélange (affichage tout ou rien).
+    for (const [quoi, bons, lues] of [
+      ['un autre bon, ailleurs, dernière ligne > nombre de lignes', [BL7, { numero: 'BL9', premiere_ligne: 4, derniere_ligne: 5 }], [100, 100, 100]],
+      ['un autre bon, ailleurs, numéro vide', [{ numero: '', premiere_ligne: 1, derniere_ligne: 1 }, BL7], [100, 100, 100]],
+      ['relevé des montants lus absent', [BL7], null],
+      ['relevé des montants lus : autre montant en position 1', [BL7], [90, 100, 100]],
+      ['relevé des montants lus : pas autant d\'éléments que de lignes', [BL7], [100, 100]],
+      ['relevé des montants lus : un texte', [BL7], ['100', 100, 100]],
+      ['un autre bon, ailleurs, position non entière', [BL7, { numero: 'BL6', premiere_ligne: 1, derniere_ligne: 1.5 }], [100, 100, 100]],
+      ['un autre bon, ailleurs, première ligne < 1', [BL7, { numero: 'BL6', premiere_ligne: 0, derniere_ligne: 0 }], [100, 100, 100]],
+    ]) assert.deepEqual(avec(bons, undefined, lues), { ok: false, precision: 'bon', position: 2 }, quoi);
+    // Le numéro du bon répondu n'est pas un texte dans l'analyse relue : la base ne le rendrait pas.
+    assert.equal(juger({ lignes, plus: { touchees: t2, reponsesBons: [{ bon_numero: '7', lignes_du_bon: ['ligne-2', 'ligne-3'] }], bonsRelus: [{ numero: 7, premiere_ligne: 2, derniere_ligne: 3 }], lignesLues: [100, 100, 100] } }).precision, 'bon');
+    // Sans réponse de bon en vigueur, le relevé des montants ne compte pas (rien à garder de ce côté).
+    assert.equal(juger({ lignes, plus: { lignesLues: null, bonsRelus: [{ numero: '', premiere_ligne: 9, derniere_ligne: 9 }] } }).ok, true);
     assert.equal(avec([{ numero: 'BL6', premiere_ligne: 1, derniere_ligne: 1 }, { numero: 'BL7', premiere_ligne: 2, derniere_ligne: 3 }]).ok, true);
     for (const [quoi, bons] of [
       ['autres positions', [{ numero: 'BL7', premiere_ligne: 1, derniere_ligne: 2 }]], ['bon plus lu', []], ['bon lu deux fois', [{ numero: 'BL7', premiere_ligne: 2, derniere_ligne: 3 }, { numero: 'BL7', premiere_ligne: 2, derniere_ligne: 3 }]],
@@ -95,6 +111,12 @@ describe('Les six conditions (fonction pure jugerMelange) : la ligne touchée se
     assert.equal(juger({ plus: corrige(100.03) }).ok, true);
     // Une AUTRE correction (quantité) ne change pas le total.
     assert.equal(juger({ plus: { detail: rangees.map((l) => (l.position === 2 ? { ...detail(l), quantite: 3, champs_corriges: ['ligne_quantite'] } : detail(l))) } }).ok, true);
+  });
+  test('(6) avoir : les lignes sont négatives, le total HT du scan est positif : la valeur absolue de la somme est comparée', () => {
+    const neg = [ligne(1, { prix: -100 }), ligne(2, { prix: -100 }), ligne(3, { prix: -100 })];
+    const relu = [ligne(1, { quantite: 2, prix: -50 }), ligne(2, { prix: -100 }), ligne(3, { quantite: 2, prix: -50 })];
+    assert.equal(juger({ rangees: neg, lignes: relu, plus: { type: 'avoir' } }).ok, true);
+    assert.equal(juger({ rangees: neg, lignes: relu, plus: { type: 'facture' } }).precision, 'total_apres_melange');
   });
   test('l\'ordre des conditions : la première fausse est rendue (nombre avant montant, montant avant produit)', () => {
     assert.equal(juger({ lignes: [ligne(1), ligne(2, { prix: 90, ref: 'R9' }), ligne(3), ligne(4, { prix: 10 })] }).precision, 'nombre_de_lignes');
@@ -251,6 +273,39 @@ describe('C13 : seules des positions touchées diffèrent de la relecture', () =
   });
 });
 
+describe('Relecture Fable du 22/12, constat 3 : un scan seulement « complété » ne fait pas perdre son endroit à une réponse de bon', () => {
+  const BL7 = { numero: 'BL7', premiere_ligne: 2, derniere_ligne: 3 };
+  const avecBon = () => f3({ touchees: { 2: 'reponse_bon', 3: 'reponse_bon' }, reponsesBons: [{ bon_numero: 'BL7', lignes_du_bon: ['ligne-2', 'ligne-3'] }],
+    affiche: { ...TOTAUX, extraction: { lecture: 'code', lignes_lues: [100, 100, 100], bons: [BL7], fournisseur: { siren: '000000001' } } } });
+  const memesLignes = (bons) => relues([ligne(1), ligne(2), ligne(3)], { bons });
+  for (const [quoi, bons] of [
+    ['le bon répondu n\'est plus lu', [{ numero: 'BL6', premiere_ligne: 1, derniere_ligne: 1 }]],
+    ['le bon répondu est lu ailleurs', [{ numero: 'BL7', premiere_ligne: 1, derniere_ligne: 2 }]],
+    ['un autre bon est mal formé', [BL7, { numero: '', premiere_ligne: 1, derniere_ligne: 1 }]],
+  ]) {
+    test(`lignes identiques, ${quoi} : les relevés ne sont PAS posés, aucun scan, la facture est « à reprendre » ; l'essai dit pareil`, async () => {
+      const essai = await relire(avecBon(), memesLignes(bons), { ecrire: false });
+      const { r, m } = await relire(avecBon(), memesLignes(bons));
+      assert.deepEqual([r.resultat, r.signalements], ['identique', ['a_reprendre_a_la_main']]);
+      assert.deepEqual([essai.r.resultat, essai.r.signalements], [r.resultat, r.signalements]);
+      assert.deepEqual([m.ecritures.scans.length, m.ecritures.remplacements.length], [0, 0]);
+      assert.equal(m.ecritures.fiches.length, 1, 'une fiche d\'enquête le dit');
+    });
+  }
+  test('témoin : le bon répondu est relu aux mêmes positions, avec un bon de plus ailleurs : le scan est complété', async () => {
+    const { r, m } = await relire(avecBon(), memesLignes([{ numero: 'BL6', premiere_ligne: 1, derniere_ligne: 1 }, BL7]));
+    assert.deepEqual([r.resultat, r.signalements], ['completee', []]);
+    assert.equal(m.ecritures.scans.length, 1);
+    assert.deepEqual(m.ecritures.scans[0].ajout.bons.map((b) => b.numero), ['BL6', 'BL7']);
+  });
+  test('sans réponse de bon (une réponse de ligne seulement) : le relevé des bons se pose comme dans B6b', async () => {
+    const f = f3({ affiche: { ...TOTAUX, extraction: { lecture: 'code', lignes_lues: [100, 100, 100], bons: [BL7], fournisseur: { siren: '000000001' } } } });
+    const { r, m } = await relire(f, memesLignes([{ numero: 'BL7', premiere_ligne: 1, derniere_ligne: 2 }]));
+    assert.equal(r.resultat, 'completee');
+    assert.equal(m.ecritures.scans.length, 1);
+  });
+});
+
 describe('C14 : l\'essai détaillé d\'UNE facture', () => {
   const comparable = (apres) => {
     const { prevue, lot, scan_id: scanId, cadres, ...reste } = apres;
@@ -337,16 +392,19 @@ describe('C15 : les cadres d\'une ligne gardée', () => {
 });
 
 describe('C16 : un refus de la base pendant l\'écriture devient « gardée »', () => {
-  for (const detailRefus of REFUS_BASE_GARDEE) {
+  // « geste_sur_ligne » avec 141 dans la base : la fonction de 140 rejouée sans 141, ou un geste de toute la facture posé depuis la lecture (relecture Fable du 22/12, constat 2).
+  for (const detailRefus of [...REFUS_BASE_GARDEE, 'geste_sur_ligne']) {
     test(`C16 ${detailRefus} : gardée, statut 200, transaction annulée, une fiche d'enquête « gardée »`, async () => {
-      const erreur = Object.assign(new Error('refus de la base'), { code: 'P0001', detail: detailRefus, hint: detailRefus === 'ligne_touchee_introuvable' ? 'jumelle' : 'reponse_ligne' });
+      // Le texte du message est celui de la base (la position n'est que là).
+      const message = detailRefus === 'ligne_touchee_introuvable' ? 'Relecture par le code : une ligne touchée par une personne ne se retrouve pas à coup sûr (jumelle, position 2) : aucune ligne n\'est remplacée' : 'refus de la base';
+      const erreur = Object.assign(new Error(message), { code: 'P0001', detail: detailRefus, hint: detailRefus === 'ligne_touchee_introuvable' ? 'jumelle' : 'reponse_ligne' });
       const m = fauxMonde({ factures: { [F1]: f3() }, lu: { [F1]: relues() }, installee141: true, erreurRemplacer: erreur });
       const r = await service(m).executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], attendu: 1 });
       assert.equal(r.ok, true, 'jamais une erreur');
       assert.equal(r.arret, 'fin');
       const f = r.factures[0];
       assert.deepEqual([f.resultat, f.raisons, f.signalements, f.ecrit, f.fiche], ['gardee', [detailRefus === 'ligne_touchee_introuvable' ? 'ligne_touchee_introuvable' : 'geste_sur_ligne'], ['a_reprendre_a_la_main'], false, true]);
-      if (detailRefus === 'ligne_touchee_introuvable') assert.equal(f.precision, 'jumelle');
+      if (detailRefus === 'ligne_touchee_introuvable') assert.deepEqual([f.precision, f.position], ['jumelle', 2], 'la précision et la position, relue du message de la base');
       // La transaction de l'écriture (scan compris) est ANNULÉE, puis la fiche « gardée » est écrite seule dans une autre transaction.
       const sqls = m.requetes.map((q) => q.sql);
       const iScan = sqls.findIndex((x) => x.startsWith('insert into public.factures_scans'));
@@ -358,9 +416,17 @@ describe('C16 : un refus de la base pendant l\'écriture devient « gardée »',
       const fiche = m.ecritures.fiches[0];
       assert.deepEqual([fiche.apres.resultat, fiche.apres.refus_base, fiche.apres.scan_id], ['gardee', detailRefus, fiche.avant.scan_id]);
       assert.deepEqual(fiche.apres.lignes.map((l) => l.sort), ['inchangee', 'inchangee', 'inchangee']);
+      if (detailRefus === 'ligne_touchee_introuvable') assert.deepEqual(fiche.apres.ligne_touchee_introuvable, { precision: 'jumelle', position: 2 });
       assert.equal(m.ecritures.relier.length, 0, 'rien à relier : rien n\'a changé');
     });
   }
+  test('C16 sans 141 dans la base, « geste_sur_ligne » pendant l\'écriture reste « la facture a changé » (B6b, inchangé)', async () => {
+    const erreur = Object.assign(new Error('refus de la base'), { code: 'P0001', detail: 'geste_sur_ligne' });
+    const m = fauxMonde({ factures: { [F1]: f3({ touchees: {} }) }, lu: { [F1]: relues() }, erreurRemplacer: erreur });
+    const r = await service(m).executer({ voie: 'navigateur', email: JEROME }, { action: ACTION_RELIRE_CODE_LANCER, factures: [F1], attendu: 1 });
+    assert.deepEqual(r.factures[0], { factureId: F1, refus: 'facture_changee' });
+    assert.equal(m.ecritures.fiches.length, 0);
+  });
   test('C16 la base ne garde pas les lignes prévues par le serveur : tout est annulé (« la facture a changé »), jamais une fiche fausse', async () => {
     // Le monde garde la ligne 3 en plus (un geste posé entre la lecture et l'écriture) : la base rend deux lignes gardées, le serveur en attendait une.
     const f = f3();

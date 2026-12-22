@@ -112,7 +112,7 @@ declare v_dec record; v_scan record; v_statut public.statut_facture; v_main bool
         v_archivees integer := 0; v_posees integer := 0; v_reportes integer := 0; v_sans integer := 0;
         -- 141 : le mélange
         v_t uuid[]; v_gardees jsonb := '[]'::jsonb; v_precision text; v_position integer; v_anc jsonb; v_nouv jsonb; v_bons jsonb; v_b record;
-        v_n integer; v_min integer; v_max integer; v_apres jsonb;
+        v_n integer; v_min integer; v_max integer; v_apres jsonb; v_lues jsonb; v_justes boolean;
 begin
   if current_user <> 'robot_lecture' or coalesce(current_setting('app.par_ou', true), '') <> 'robot:lecture' then
     raise exception 'Relecture par le code : seulement par le rôle de lecture' using errcode = 'P0001', detail = 'appel_refuse';
@@ -225,7 +225,31 @@ begin
     -- (5) Chaque réponse de bon en vigueur (qui couvre encore une ligne en cours) : lue dans l'analyse du scan AFFICHÉ (le scan relu, déjà ajouté), sans bons_de_facture
     -- (le rôle de lecture ne l'exécute pas, et avant le remplacement elle ne rendrait aucun bon).
     if v_precision is null then
-      select case when jsonb_typeof(s.extraction -> 'bons') = 'array' then s.extraction -> 'bons' else '[]'::jsonb end into v_bons from public.factures_scans s where s.id = v_scan.id;
+      select case when jsonb_typeof(s.extraction -> 'bons') = 'array' then s.extraction -> 'bons' else '[]'::jsonb end,
+             case when jsonb_typeof(s.extraction -> 'lignes_lues') = 'array' then s.extraction -> 'lignes_lues' end
+        into v_bons, v_lues from public.factures_scans s where s.id = v_scan.id;
+      -- Les bons seront-ils RENDUS après le mélange ? bons_de_extraction (100) est « tout ou rien » : aucun bon si le relevé des montants lus ne colle pas aux lignes, ou si
+      -- UN bon de l'analyse est mal formé ; la réponse de bon perdrait alors son endroit (relecture Fable du 22/12, constat 1). Écrit en ligne, avec le calcul des centimes
+      -- de 100 (bons_centimes, que le rôle de lecture n'exécute pas) : aucun droit neuf. Plus strict que 100 sur un point : chaque montant lu doit être un NOMBRE.
+      -- (a) lignes_lues du scan relu : un tableau d'autant d'éléments que de lignes, chacun égal au centime au montant de la même position dans p_lignes (donc aussi au
+      --     montant lu des lignes gardées, par la condition 2).
+      v_justes := v_lues is not null and jsonb_array_length(v_lues) = v_nouvelles
+        and not exists (
+          select 1 from jsonb_array_elements(v_lues) with ordinality y(v, i)
+            left join jsonb_array_elements(p_lignes) with ordinality e(val, ord) on e.ord = y.i
+           where case when jsonb_typeof(y.v) = 'number' and nullif(e.val ->> 'montant_ht', '') is not null
+                      then floor((y.v #>> '{}')::float8 * 100 + 0.5) <> floor((e.val ->> 'montant_ht')::float8 * 100 + 0.5)
+                      else true end);
+      -- (b) TOUS les bons de l'analyse sont justes : objet, numéro texte non vide, positions entières (des nombres JSON), première ≥ 1, dernière ≥ première − 1, dernière ≤ n.
+      v_justes := v_justes and not exists (
+          select 1 from jsonb_array_elements(v_bons) b
+           where not coalesce(
+                   case when jsonb_typeof(b) = 'object' and jsonb_typeof(b -> 'numero') = 'string' and (b ->> 'numero') <> ''
+                             and jsonb_typeof(b -> 'premiere_ligne') = 'number' and jsonb_typeof(b -> 'derniere_ligne') = 'number'
+                        then (b ->> 'premiere_ligne')::numeric = trunc((b ->> 'premiere_ligne')::numeric) and (b ->> 'derniere_ligne')::numeric = trunc((b ->> 'derniere_ligne')::numeric)
+                             and (b ->> 'premiere_ligne')::numeric >= 1 and (b ->> 'derniere_ligne')::numeric >= (b ->> 'premiere_ligne')::numeric - 1
+                             and (b ->> 'derniere_ligne')::numeric <= v_nouvelles
+                        else false end, false));
       for v_b in select x.bon_numero, x.lignes_du_bon
                    from (select distinct on (a.question, a.bon_numero) a.question, a.bon_numero, a.reponse, a.lignes_du_bon
                            from public.affectations_achats a
@@ -236,7 +260,7 @@ begin
                   order by x.bon_numero, x.question loop
         select count(*)::int, min(l."position"), max(l."position") into v_n, v_min, v_max
           from public.lignes_facture_lues l where l.id = any (v_b.lignes_du_bon) and l.facture_id = p_facture_id and l.archive_le is null;
-        if v_n <> cardinality(v_b.lignes_du_bon) or v_max - v_min + 1 <> v_n
+        if not v_justes or v_n <> cardinality(v_b.lignes_du_bon) or v_max - v_min + 1 <> v_n
            -- un seul bon de ce numéro, aux positions exactes (des nombres JSON entiers)
            or (select count(*) from jsonb_array_elements(v_bons) b where jsonb_typeof(b) = 'object' and b ->> 'numero' = v_b.bon_numero) <> 1
            or not exists (select 1 from jsonb_array_elements(v_bons) b

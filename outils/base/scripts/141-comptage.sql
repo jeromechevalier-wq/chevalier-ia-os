@@ -26,6 +26,11 @@ union all select 'decisions_hausses', count(*) from public.decisions_hausses
 union all select 'contestations', count(*) from public.contestations
 union all select 'journal_modifications (lignes_facture)', count(*) from public.journal_modifications where table_nom = 'lignes_facture'
 order by 1;
+-- Relecture Fable du 22/12, détail 10 : la relecture ne regarde pas negociations_references (table de 137) ; son nombre de lignes est relevé ici pour que « table vide »
+-- soit un relevé daté. À part, et sans erreur si 137 n'est pas dans la base (vide = table absente).
+select 'negociations_references' as quoi,
+       case when to_regclass('public.negociations_references') is not null
+            then (xpath('/row/n/text()', query_to_xml('select count(*) as n from public.negociations_references', false, true, '')))[1]::text::bigint end as nombre;
 select case when to_regprocedure('public.ligne_lue_touchee(uuid)') is null then 'ligne_lue_touchee : absente (avant 141)' else 'ligne_lue_touchee : présente' end as etat;
 -- 2. Avant un lot réel : les factures qui ont des lignes en cours, par statut. « toute_la_facture_gardee » : ligne ajoutée à la main, contestation, décision de hausse née de
 -- la facture, saisie à la main (141 n'y change rien). « melange_possible » : au moins une ligne corrigée ou une réponse de ligne ou de bon, sans rien de la colonne d'avant :

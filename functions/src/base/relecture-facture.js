@@ -327,6 +327,38 @@ export const archiverTousLesCadres = (decision) => Boolean(decision?.remplacer) 
 const memeProduit = (a, b) => (a.r !== '' && b.r !== '' ? a.r === b.r : a.d !== '' && a.d === b.d);
 
 /**
+ * LA CONDITION « BON » (fonction pure ; relecture Fable du 22/12, constat 1) : après l'écriture, chaque réponse de bon en vigueur aura-t-elle encore son « endroit » ? La base
+ * rend les bons d'une analyse en TOUT OU RIEN (bons_de_extraction, migration 100) : aucun bon si le relevé `lignes_lues` manque, n'a pas autant d'éléments que de lignes ou ne
+ * colle pas au centime au montant lu de chaque position, ou si UN bon de l'analyse est mal formé. On exige donc, dès qu'une réponse de bon est en vigueur : (a) `lignes_lues`
+ * est un tableau de n nombres, chacun égal au centime au montant de la même position ; (b) TOUS les bons sont justes (objet, numéro texte non vide, positions entières,
+ * première ≥ 1, dernière ≥ première − 1, dernière ≤ n) ; (c) un seul bon du numéro répondu, aux positions exactes de ses lignes figées, qu'aucun autre bon ne recouvre.
+ * `lignesEnCours` : [{ id, pos }] ; `extraction` : l'analyse telle qu'elle sera affichée ({ bons, lignes_lues }) ; `montants` : le montant lu, en centimes, de chaque position.
+ * Rend la position (la première ligne du bon) du premier bon répondu qui ne serait plus rendu, ou null. Un bon qui ne couvre plus aucune ligne en cours ne compte pas.
+ */
+export function bonReponduPerdu({ reponsesBons = [], lignesEnCours = [], extraction, montants = [] }) {
+  const bons = Array.isArray(extraction?.bons) ? extraction.bons : [];
+  const lues = extraction?.lignes_lues;
+  const n = montants.length;
+  const objet = (b) => b !== null && typeof b === 'object' && !Array.isArray(b);
+  const entier = (v) => typeof v === 'number' && Number.isInteger(v);
+  const colle = Array.isArray(lues) && lues.length === n
+    && lues.every((v, i) => typeof v === 'number' && Number.isFinite(v) && montants[i] !== null && montants[i] !== undefined && centimes(v) === montants[i]);
+  const justes = bons.every((b) => objet(b) && typeof b.numero === 'string' && b.numero !== '' && entier(b.premiere_ligne) && entier(b.derniere_ligne)
+    && b.premiere_ligne >= 1 && b.derniere_ligne >= b.premiere_ligne - 1 && b.derniere_ligne <= n);
+  for (const rep of [...reponsesBons].sort((x, y) => (String(x.bon_numero) < String(y.bon_numero) ? -1 : 1))) {
+    const figees = (rep.lignes_du_bon ?? []).map(String);
+    const enCours = lignesEnCours.filter((a) => figees.includes(String(a.id)));
+    if (!enCours.length) continue;   // le bon ne couvre plus aucune ligne en cours : sa réponse n'a plus d'endroit, rien à garder
+    const min = Math.min(...enCours.map((a) => a.pos)); const max = Math.max(...enCours.map((a) => a.pos));
+    const memes = bons.filter((b) => objet(b) && b.numero === String(rep.bon_numero));
+    const recouvre = bons.some((b) => !memes.includes(b) && (!objet(b) || !entier(b.premiere_ligne) || !entier(b.derniere_ligne) || (b.premiere_ligne <= max && b.derniere_ligne >= min)));
+    if (!colle || !justes || enCours.length !== figees.length || max - min + 1 !== enCours.length || memes.length !== 1
+      || memes[0].premiere_ligne !== min || memes[0].derniere_ligne !== max || recouvre) return min;
+  }
+  return null;
+}
+
+/**
  * LES SIX CONDITIONS (fonction pure, testée seule ; le MÊME calcul que relecture_code_remplacer_lignes de 141, qui reste le juge à l'écriture). Les lignes touchées se
  * retrouvent-elles à coup sûr dans la lecture du jour ? Comparaisons entre ce que l'ancienne lecture avait LU (`rangees`) et ce que la nouvelle lit (`lignes`), jamais la valeur
  * corrigée, sauf pour le total. `touchees` : [{ ligne_id, position, raison }] ; `normalisees` : { identifiant de ligne → désignation normalisée par la base } ;
@@ -334,7 +366,7 @@ const memeProduit = (a, b) => (a.r !== '' && b.r !== '' ? a.r === b.r : a.d !== 
  * vigueur) ; `bonsRelus` : les bons de l'analyse du scan relu ; `detail` : les lignes courantes (valeur corrigée, champs_corriges) ; `ht`, `type` : le scan affiché.
  * Rend { ok: true, gardees: [{ ligne_id, position, raison }] } ou { ok: false, precision, position } (la PREMIÈRE condition fausse, dans l'ordre).
  */
-export function jugerMelange({ rangees, touchees, lignes, normalisees = {}, nouvellesNormalisees = [], reponsesBons = [], bonsRelus = [], detail = [], ht, type }) {
+export function jugerMelange({ rangees, touchees, lignes, normalisees = {}, nouvellesNormalisees = [], reponsesBons = [], bonsRelus = [], lignesLues = null, detail = [], ht, type }) {
   const T = new Map(touchees.map((t) => [String(t.ligne_id), t]));
   const anc = rangees.map((l) => ({ id: String(l.id), pos: Number(l.position), t: T.has(String(l.id)), m: centimes(l.montant_ht), r: texte(l.reference_fournisseur).toUpperCase(), d: normalisees[l.id] ?? '' }));
   const nouv = lignes.map((l, i) => ({ pos: i + 1, m: centimes(l.montant_ht), r: texte(l.reference_fournisseur).toUpperCase(), d: nouvellesNormalisees[i] ?? '' }));
@@ -352,20 +384,10 @@ export function jugerMelange({ rangees, touchees, lignes, normalisees = {}, nouv
   const autres = [...anc.filter((a) => !a.t), ...nouv.filter((n) => !posT.has(n.pos))];
   const jumelle = (x) => x.m !== null && autres.some((o) => o.m !== null && o.m === x.m && memeProduit(x, o));
   for (const a of dansT) if (jumelle(a) || jumelle(nouv[a.pos - 1])) return non('jumelle', a.pos);
-  // (5) Chaque réponse de bon en vigueur : un seul bon de ce numéro dans l'analyse relue, aux positions exactes des lignes figées, qu'aucun autre bon ne recouvre.
-  const bons = Array.isArray(bonsRelus) ? bonsRelus : [];
-  const objet = (b) => b !== null && typeof b === 'object' && !Array.isArray(b);
-  const entier = (v) => typeof v === 'number' && Number.isFinite(v);
-  for (const rep of [...reponsesBons].sort((x, y) => (String(x.bon_numero) < String(y.bon_numero) ? -1 : 1))) {
-    const figees = (rep.lignes_du_bon ?? []).map(String);
-    const enCours = anc.filter((a) => figees.includes(a.id));
-    if (!enCours.length) continue;   // le bon ne couvre plus aucune ligne en cours : sa réponse n'a plus d'endroit, rien à garder
-    const min = Math.min(...enCours.map((a) => a.pos)); const max = Math.max(...enCours.map((a) => a.pos));
-    const memes = bons.filter((b) => objet(b) && b.numero !== null && b.numero !== undefined && String(b.numero) === String(rep.bon_numero));
-    const recouvre = bons.some((b) => !memes.includes(b) && (!objet(b) || !entier(b.premiere_ligne) || !entier(b.derniere_ligne) || (b.premiere_ligne <= max && b.derniere_ligne >= min)));
-    if (enCours.length !== figees.length || max - min + 1 !== enCours.length || memes.length !== 1
-      || !entier(memes[0].premiere_ligne) || !entier(memes[0].derniere_ligne) || memes[0].premiere_ligne !== min || memes[0].derniere_ligne !== max || recouvre) return non('bon', min);
-  }
+  // (5) Chaque réponse de bon en vigueur : un seul bon de ce numéro dans l'analyse relue, aux positions exactes des lignes figées, qu'aucun autre bon ne recouvre ; ET les bons
+  // de l'analyse relue seront bien RENDUS par la base (relevé des montants lus qui colle, tous les bons justes).
+  const perdu = bonReponduPerdu({ reponsesBons, lignesEnCours: anc, extraction: { bons: bonsRelus, lignes_lues: lignesLues }, montants: nouv.map((n) => n.m) });
+  if (perdu !== null) return non('bon', perdu);
   // (6) Le total après mélange : ligne gardée = sa valeur COURANTE (corrigée si son montant l'a été), ligne remplacée = la relecture. Tolérance de la vue des factures.
   const courantes = new Map(detail.map((l) => [String(l.id), l]));
   let somme = 0;
@@ -428,7 +450,7 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere, det
     } else if (T.length) {
       // Le mélange : les lignes touchées se retrouvent-elles à coup sûr ? Dans le doute, RIEN n'est remplacé ni écrit, et la facture est listée avec sa raison.
       const j = jugerMelange({ rangees, touchees: T, lignes, normalisees: m.normalisees ?? {}, nouvellesNormalisees: m.nouvellesNormalisees ?? [], reponsesBons: m.reponsesBons ?? [],
-        bonsRelus: Array.isArray(document.scan.extraction?.bons) ? document.scan.extraction.bons : [], detail, ht: affiche.montant_ht, type: typeLu });
+        bonsRelus: Array.isArray(document.scan.extraction?.bons) ? document.scan.extraction.bons : [], lignesLues: document.scan.extraction?.lignes_lues ?? null, detail, ht: affiche.montant_ht, type: typeLu });
       if (!j.ok) {
         const introuvable = { precision: j.precision, position: j.position };
         return gardee(['ligne_touchee_introuvable'], ['a_reprendre_a_la_main'], { introuvable, lignesGardees: pourFiche(lignes, { retrouvee: false }) });
@@ -448,6 +470,15 @@ export function deciderRelecture({ etat, affiche, rangees, document, repere, det
   // Seules des positions touchées diffèrent ET les montants ne collent plus : les relevés rangés par position ne se posent pas (ils se poseraient sur la mauvaise ligne).
   const sansReleves = seulesTouchees && !positionsCollent(lignes, rangees);
   let ajout = sansReleves ? null : remplacer ? completerRemplacementCode(document.scan.extraction, repereComplet) : completerCode(affiche.extraction, document.scan.extraction, repereComplet);
+  // Relecture Fable du 22/12, constat 3 : un scan seulement « complété » ne pose pas ses relevés si une réponse de bon en vigueur y perdait son endroit (le bon plus lu, lu
+  // ailleurs, un bon mal formé, un relevé des montants qui ne colle plus). Rien n'est posé, et une personne regarde.
+  if (ajout && !remplacer && m && (m.reponsesBons ?? []).length) {
+    const apres = { ...(affiche.extraction ?? {}), ...ajout };
+    if (bonReponduPerdu({ reponsesBons: m.reponsesBons, lignesEnCours: rangees.map((r) => ({ id: r.id, pos: Number(r.position) })), extraction: apres, montants: rangees.map((r) => centimes(r.montant_ht)) }) !== null) {
+      ajout = null;
+      signalements.push('a_reprendre_a_la_main');
+    }
+  }
   if (!ajout && typeChange) ajout = { relecture: repereComplet };
   const mots = [];
   if (remplacer) mots.push('lignes_remplacees');
@@ -523,7 +554,14 @@ export const MARQUE_LIENS = 'liens_a_refaire';
 const versJson = (o) => (typeof o === 'string' ? JSON.parse(o) : o);
 /** B6c : un refus de la base pendant l'écriture qui devient « gardée » (interne à ce fichier : il sort de la transaction, annulée, puis il est rattrapé). */
 class RefusBaseGardee extends Error {
-  constructor(detail, hint) { super(`refus de la base : ${detail}`); this.detail = detail; this.hint = typeof hint === 'string' ? hint : null; }
+  constructor(detail, hint, message) {
+    super(`refus de la base : ${detail}`);
+    this.detail = detail;
+    this.hint = typeof hint === 'string' ? hint : null;
+    // La position de la ligne touchée n'est que dans le texte du message de la base (« …, position 2) ») : relue ici pour la fiche d'enquête (vide si elle ne s'y lit pas).
+    const p = /position (\d+)\)/.exec(typeof message === 'string' ? message : '');
+    this.position = p ? Number(p[1]) : null;
+  }
 }
 /** L'en-tête rangé dans la fiche (valeurs du scan, jamais de nom de fichier ni d'expéditeur). */
 const entete = (s) => (s ? { numero: s.numero ?? null, date_facture: s.date_facture ?? null, fournisseur: s.fournisseur ?? null, montant_ht: s.montant_ht ?? null, montant_tva: s.montant_tva ?? null,
@@ -692,10 +730,11 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
           if (d.remplacer) {
             let r;
             try { r = versJson((await cx.interroger(SQL_REMPLACER_140, [factureId, JSON.stringify(doc.lignes), voie.utilisateur])).rows[0]?.r); } catch (e) {
-              if (['geste_sur_ligne', 'saisie_a_la_main', 'rejetee', 'lecture_pas_juste', 'relecture_refusee'].includes(e?.detail)) throw refus('changee');
               // B6c : la base est le juge. Une ligne touchée qui ne se retrouve pas, ou qu'une garde refuse d'archiver : TOUTE la transaction est annulée (scan compris).
-              // (Avec 141, « geste_sur_ligne » aussi : un geste de toute la facture posé depuis la lecture, ou la fonction de 140 rejouée sans 141.)
-              if (REFUS_BASE_GARDEE.includes(e?.detail) || (avec141 && e?.detail === 'geste_sur_ligne')) throw new RefusBaseGardee(e.detail, e.hint);
+              // (Avec 141, « geste_sur_ligne » aussi : un geste de toute la facture posé depuis la lecture, ou la fonction de 140 rejouée sans 141. Ce contrôle passe AVANT
+              // la liste des refus « la facture a changé », qui contient aussi geste_sur_ligne pour une base sans 141 : relecture Fable du 22/12, constat 2.)
+              if (REFUS_BASE_GARDEE.includes(e?.detail) || (avec141 && e?.detail === 'geste_sur_ligne')) throw new RefusBaseGardee(e.detail, e.hint, e.message);
+              if (['geste_sur_ligne', 'saisie_a_la_main', 'rejetee', 'lecture_pas_juste', 'relecture_refusee'].includes(e?.detail)) throw refus('changee');
               throw e;
             }
             // B6c : la base rend les lignes qu'elle a gardées. Si ce ne sont pas celles que le serveur avait prévues, tout est annulé (jamais une fiche qui dirait autre chose que la base).
@@ -730,7 +769,7 @@ export async function relireParCode({ lireFacture, acces, robot, routine, config
         const introuvable = e.detail === 'ligne_touchee_introuvable';
         d = { resultat: 'gardee', mots: ['gardee'], raisons: [introuvable ? 'ligne_touchee_introuvable' : 'geste_sur_ligne'], signalements: ['a_reprendre_a_la_main'], typeChange: false, remplacer: false,
           ajout: null, gardees: [], lignesGardees: (d.lignesGardees ?? []).map((g) => ({ ...g, ...(introuvable ? { retrouvee: false } : {}) })),
-          introuvable: introuvable ? { precision: PRECISIONS_MELANGE.includes(e.hint) ? e.hint : null, position: null } : null, refusBase: e.detail };
+          introuvable: introuvable ? { precision: PRECISIONS_MELANGE.includes(e.hint) ? e.hint : null, position: e.position } : null, refusBase: e.detail };
         lignesRemplacees = false;
         photoApres = photo(av);
         Object.assign(sortie, { resultat: d.resultat, mots: d.mots, raisons: d.raisons, signalements: marque ? avecMarque(d.signalements) : [...d.signalements], ecrit: false, fiche: false, bons: null,

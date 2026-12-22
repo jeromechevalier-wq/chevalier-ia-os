@@ -384,6 +384,25 @@ begin
     perform pg_temp.egal(pg_temp.empreinte(), v_e, 'C4 refus « bon » : rien d''écrit : ' || v_cas.quoi);
     perform pg_temp.egal(r ->> 'marque_apres', '', 'C2 (c) : après un appel refusé, la marque est vide : ' || v_cas.quoi);
   end loop;
+  -- Quatre refus « bon » de plus (relecture Fable du 22/12, constat 1) : le bon répondu est relu aux bonnes positions, mais l'affichage des bons (tout ou rien) ne rendrait
+  -- plus AUCUN bon après le mélange : la réponse perdrait son endroit. Rien d'écrit.
+  for v_cas in select * from (values
+      ('un AUTRE bon, ailleurs, a une dernière ligne plus grande que le nombre de lignes', jsonb_build_object('lignes_lues', v_ll, 'bons', jsonb_build_array(pg_temp.bon('BL7', 2, 3), pg_temp.bon('BL9', 4, 5)))),
+      ('un AUTRE bon, ailleurs, a un numéro vide', jsonb_build_object('lignes_lues', v_ll, 'bons', jsonb_build_array(pg_temp.bon('', 1, 1), pg_temp.bon('BL7', 2, 3)))),
+      ('le relevé des montants lus manque dans le scan relu', jsonb_build_object('lignes_lues', null, 'bons', jsonb_build_array(pg_temp.bon('BL7', 2, 3)))),
+      ('le relevé des montants lus porte un autre montant à la position 1', jsonb_build_object('lignes_lues', jsonb_build_array(90, 100, 100), 'bons', jsonb_build_array(pg_temp.bon('BL7', 2, 3)))),
+      ('le relevé des montants lus n''a pas autant d''éléments que de lignes', jsonb_build_object('lignes_lues', jsonb_build_array(100, 100), 'bons', jsonb_build_array(pg_temp.bon('BL7', 2, 3)))),
+      ('le numéro du bon répondu n''est pas un texte', jsonb_build_object('lignes_lues', v_ll, 'bons', jsonb_build_array(jsonb_build_object('numero', 7, 'premiere_ligne', 2, 'derniere_ligne', 3))))
+    ) c(quoi, plus) loop
+    f := pg_temp.fa('C4b-' || md5(v_cas.quoi), null, jsonb_build_object('lignes_lues', v_ll, 'bons', jsonb_build_array(
+           case when v_cas.quoi like '%pas un texte%' then pg_temp.bon('7', 2, 3) else pg_temp.bon('BL7', 2, 3) end)));
+    perform pg_temp.affecter_bon(f, case when v_cas.quoi like '%pas un texte%' then '7' else 'BL7' end);
+    v_e := pg_temp.empreinte();
+    r := pg_temp.rr(f, v_lues, v_cas.plus);
+    perform pg_temp.egal(array[r ->> 'refus', r ->> 'precision'], array['ligne_touchee_introuvable', 'bon'], 'C4 refus « bon » (les bons ne seraient plus rendus) : ' || v_cas.quoi);
+    perform pg_temp.egal(array[pg_temp.actives(f), pg_temp.archivees(f)], array[3, 0], 'C4 refus « bon » : rien d''archivé, rien d''ajouté : ' || v_cas.quoi);
+    perform pg_temp.egal(pg_temp.empreinte(), v_e, 'C4 refus « bon » : rien d''écrit : ' || v_cas.quoi);
+  end loop;
   -- Le mélange : le bon relu aux mêmes positions (un autre bon, ailleurs, ne gêne pas).
   f := pg_temp.fa('C4', null, jsonb_build_object('lignes_lues', v_ll, 'bons', jsonb_build_array(pg_temp.bon('BL7', 2, 3))));
   perform pg_temp.accepter(f);
@@ -447,6 +466,12 @@ begin
   r := pg_temp.rr(f, jsonb_build_array(pg_temp.lg('R1', 2, 50), pg_temp.lg('R2'), pg_temp.lg('R2')),
                   jsonb_build_object('lignes_lues', jsonb_build_array(100, 100, 100), 'bons', jsonb_build_array(pg_temp.bon('BL7', 2, 3))));
   perform pg_temp.egal(array[r ->> 'refus', r ->> 'archivees', jsonb_array_length(r -> 'gardees')::text], array[null, '1', '2'], 'C5 : deux jumelles toutes les deux touchées (même bon) : le mélange passe');
+  -- Lu sous la PORTE, après ce mélange aussi : le bon est toujours rendu, et sa réponse a toujours son endroit (relecture Fable du 22/12, constat 1).
+  set role porte;
+  perform pg_temp.egal((select array[b.premiere_ligne, b.derniere_ligne] from public.bons_de_facture(f) b where b.numero = 'BL7'), array[2, 3], 'C5 : bons_de_facture rend toujours le bon aux positions 2 à 3');
+  perform pg_temp.egal((select e.endroit_existe from public.v_affectation_endroits e where e.facture_id = f and e.niveau = 'bon' and e.bon_numero = 'BL7' and e.question = 'ou'), true,
+    'C5 : endroit_existe est vrai pour la réponse du bon');
+  reset role;
 end $$;
 
 -- ------------------------------------------------------------------ C6 : montant corrigé par la personne, la relecture lit la valeur corrigée : refus « montant » ; correction annulée : remplacée
@@ -672,6 +697,11 @@ begin
   perform pg_temp.egal((select j.apres ? 'lignes_gardees' from public.journal_modifications j where j.table_nom = 'lignes_facture' and j.enregistrement_id = f and j.apres ->> 'quoi' = 'relue par le code'
                          order by j.id desc limit 1), false, 'sans geste : le journal garde la forme de 140');
 end $$;
+
+-- ------------------------------------------------------------------ Le script de comptage se joue sans erreur pour l'espace A (lecture seule, annulée)
+reset role;
+select pg_temp.entrer('espace-a', 'migration');
+\ir ../scripts/141-comptage.sql
 
 -- ------------------------------------------------------------------ Le retour arrière, puis 141 rejouée, dans une transaction ANNULÉE
 reset role;
