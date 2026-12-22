@@ -49,9 +49,9 @@ describe('H2 la seule alerte : « IBAN différent »', () => {
       assert.deepEqual([controleIban(facture(), autres).etat, controleIban(facture(), autres).phrase], ['indisponible', PHRASE_IBAN_RIEN_A_COMPARER]);
     }
   });
-  test('H2c dans les contrôles d’une facture : un seul contrôle « iban », six contrôles en tout, aucun état « à vérifier » ni IBAN faux', () => {
+  test('H2c dans les contrôles d’une facture : un seul contrôle « iban », sept contrôles en tout (Contrôles 1 : + « Numéro et date »), aucun état « à vérifier » ni IBAN faux', () => {
     const c = controlerFacture(facture({ extraction: null }), [acceptee()], [], null);
-    assert.equal(c.length, 6);
+    assert.equal(c.length, 7);
     assert.deepEqual(c.filter((x) => /iban/.test(x.id)).map((x) => x.id), ['iban']);
     for (const nom of ['controleIbanHistorique', 'controleIbanPartage', 'etatIban', 'ETATS_IBAN', 'ibanFauxAilleurs', 'historiqueDepuisFactures', 'jourMiseEnService', 'instantMiseEnService', 'CODE_IBAN_PARTAGE']) {
       assert.equal(controles[nom], undefined, `${nom} n’existe plus`);

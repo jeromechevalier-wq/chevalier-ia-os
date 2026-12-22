@@ -433,7 +433,8 @@ export function rendreEcran(conteneur, { filtre = null, vues = null, memoire = m
       a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' }, onclick: (e) => e.stopPropagation() }, 'Ouvrir l’autre facture')] : null)));
     // Document qui n'est pas une facture : UNE ligne grise (jamais une alerte), avec son ⓘ ; la ligne reste dans la liste.
     if (p.nonFacture && f.statut === 'a_valider') return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, h('span', { class: 'aide', dataset: { role: 'non-facture' } }, p.texte, ' ', iconeInfo(p.remarque, 'Document')));
-    const bulle = f.statut !== 'a_valider' ? BULLE_POURQUOI_DECIDEE : p.remarque ? p.remarque : (p.niveau === 'ok' || p.texte === 'Rien de spécial' ? BULLE_POURQUOI_AUCUNE : BULLE_POURQUOI_NON_FAITS);
+    // Contrôles 1 : une pastille grise « non fait » (facture pas lue, panne, réglage vide) dit SON texte dans la bulle du « – ⓘ ».
+    const bulle = f.statut !== 'a_valider' ? BULLE_POURQUOI_DECIDEE : p.nonFait ? p.texte : p.remarque ? p.remarque : (p.niveau === 'ok' ? BULLE_POURQUOI_AUCUNE : BULLE_POURQUOI_NON_FAITS);
     return h('td', { class: 'col-pourquoi', dataset: { libelle: 'Détail des contrôles', role: 'pourquoi' } }, valeurManquante(bulle, 'Détail des contrôles'));
   }
 

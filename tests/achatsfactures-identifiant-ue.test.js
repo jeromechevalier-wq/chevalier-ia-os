@@ -30,14 +30,16 @@ describe('1. Le contrôle « SIRET du fournisseur » pour un fournisseur de l\'U
     expect(tvaUeDe(extr({ fournisseur: fournisseurUe({ tva_ue: 'pl 123.456.78.90' }) }))).toBe('PL1234567890');
   });
   test('1.3 un SIRET ou un SIREN lu passe avant le n° de TVA', () => {
-    expect(controleSiret(extr({ fournisseur: fournisseurUe({ siren: '900000019' }) })).etat).toBe('alerte');
+    expect(controleSiret(extr({ fournisseur: fournisseurUe({ siren: '900000019' }) })).etat).toBe('ok'); // Contrôles 1 : un SIREN valide seul est vert
     expect(controleSiret(extr({ fournisseur: fournisseurUe({ siret: '90000001900019' }) })).phrase).toMatch(/SIRET lu/);
   });
   test('1.4 SIREN lu ailleurs que sur un SIRET : la phrase dit d\'où il vient ; avertissements de lecture repris', () => {
     const f = { nom: 'X', siret: null, siren: '900000019', adresse: null, tva: 'FR25900000019' };
-    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'siren_pied' })).phrase).toBe('SIREN seul : agence à vérifier (lu dans les mentions légales)');
-    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'tva_deduit' })).phrase).toBe('SIREN seul : agence à vérifier (déduit du n° de TVA FR25900000019)');
-    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: undefined })).phrase).toBe('SIREN seul : agence à vérifier'); // valeur écrite : phrase d'avant, inchangée
+    // Contrôles 1 (22/12/2026) : vert « SIREN lu : … », la précision d'origine est gardée ; avec un doute sur les numéros, orange avec les mots d'avant.
+    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'siren_pied' })).phrase).toBe('SIREN lu : 900000019 (lu dans les mentions légales)');
+    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'tva_deduit' })).phrase).toBe('SIREN lu : 900000019 (déduit du n° de TVA FR25900000019)');
+    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: undefined })).phrase).toBe('SIREN lu : 900000019'); // valeur écrite
+    expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'siren_pied', avertissements: ['identifiants_differents'] })).phrase).toMatch(/^SIREN seul : agence à vérifier \(lu dans les mentions légales\)/);
     expect(controleSiret(extr({ fournisseur: f, origine_identifiant: 'siren_pied', avertissements: ['identifiants_differents'] })).phrase).toMatch(/Deux SIREN différents sur la facture : à vérifier/);
   });
   test('1.5 la synthèse ne compte pas ce gris comme un point, et la fenêtre « Nos contrôles » le dit', () => {
@@ -55,9 +57,9 @@ describe('2. « Doublon » et « IBAN » avec le n° de TVA (même fournisseur =
     expect(controleDoublon(fac('a'), [acceptee({ tva_ue: AUTRE_TVA })]).etat).toBe('ok');
     expect(controleDoublon(fac('a'), [acceptee({ statut: 'a_valider' })]).etat).toBe('alerte');
   });
-  test('2.2 sans aucun identifiant : « Non contrôlé » comme avant', () => {
+  test('2.2 sans aucun identifiant : « Non contrôlé », même cause que la ligne « SIRET du fournisseur » (Contrôles 1)', () => {
     const f = fac('a', { extraction: extr({ fournisseur: fournisseurUe({ tva_ue: null, tva: null }) }) });
-    expect(controleDoublon(f, [acceptee()])).toMatchObject({ etat: 'indisponible', aConfirmer: true });
+    expect(controleDoublon(f, [acceptee()])).toMatchObject({ etat: 'indisponible', suit: 'siret' });
   });
   test('2.3 IBAN : comparé aux factures acceptées du même n° de TVA', () => {
     const f = fac('a');
@@ -69,9 +71,9 @@ describe('2. « Doublon » et « IBAN » avec le n° de TVA (même fournisseur =
     const a = fac('a'); const x = fac('x', { statut: 'acceptee' }); const autre = fac('y', { statut: 'acceptee', extraction: extr({ fournisseur: fournisseurUe({ tva_ue: AUTRE_TVA }) }) });
     const p = calculerPastilles([a, x, autre], {}, true, true, IDENT, null, undefined);
     expect(p.a.niveau).toBe('danger');
-    expect(p.a.points.map((q) => q.message).join(' ')).toMatch(/déjà accepté/);
+    expect(p.a.points.map((q) => q.message).join(' ')).toMatch(/déjà porté par une facture qui compte/);
     const sans = calculerPastilles([a, autre], {}, true, true, IDENT, null, undefined);
-    expect(JSON.stringify(sans.a.points ?? [])).not.toMatch(/déjà accepté/);
+    expect(JSON.stringify(sans.a.points ?? [])).not.toMatch(/déjà porté par une facture qui compte/);
     // facture acceptée dont l'analyse n'est pas lue (liste légère) : le n° de TVA est inconnu, le nom suffit
     const { extraction: _e, ...legere } = x;
     expect(calculerPastilles([a, legere], {}, true, true, IDENT, null, undefined).a.niveau).toBe('danger');

@@ -28,7 +28,9 @@ describe('banc d\'essai de la lecture des factures', () => {
   test('1. cas déclencheur : la section FAILLES POSSIBLES le signale', async () => {
     const r = await banc.essayerFacture({ nom: 'f.pdf', octets: OCTETS, espace: ESPACE, client: banc.clientRejoue([REPONSE_DECLENCHEUR, REPONSE_DECLENCHEUR]) });
     const c = codes(r);
-    for (const attendu of ['fournisseur_nom_du_client', 'destinataire_vide', 'iban_non_lu', 'bl_non_lus', 'remise_non_lue', 'controle_destinataire_muet']) assert.ok(c.includes(attendu), `faille manquante : ${attendu} (vues : ${c})`);
+    for (const attendu of ['fournisseur_nom_du_client', 'destinataire_vide', 'iban_non_lu', 'bl_non_lus', 'remise_non_lue']) assert.ok(c.includes(attendu), `faille manquante : ${attendu} (vues : ${c})`);
+    // Contrôles 1 (22/12/2026) : le destinataire non lu allume désormais un point orange « obligatoire » : le contrôle n'est plus muet, la faille ne doit plus être signalée.
+    assert.ok(!c.includes('controle_destinataire_muet'), `le contrôle « Destinataire » n'est plus muet (vues : ${c})`);
     assert.equal(r.failles.find((f) => f.code === 'fournisseur_nom_du_client').gravite, 'grave');
     assert.equal(r.lecture.scan.extraction.fournisseur_ecarte.nom, 'Atelier Fictif');
     const texte = banc.rendreTexte(r);

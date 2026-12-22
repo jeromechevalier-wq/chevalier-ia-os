@@ -61,7 +61,8 @@ describe('Vérification 1 : totaux', () => {
   test('vert : écart de 2 centimes toléré', () => expect(controleTotaux(extr({ montant_ttc: 120.02 })).etat).toBe('ok'))
   test('rouge : écart de 3 centimes', () => expect(controleTotaux(extr({ montant_ttc: 120.03 })).etat).toBe('anomalie'))
   test('rouge : total faux', () => expect(controleTotaux(extr({ montant_ttc: 130 })).etat).toBe('anomalie'))
-  test('gris : un montant non lu', () => expect(controleTotaux(extr({ montant_tva: null })).etat).toBe('indisponible'))
+  // Contrôles 1 (22/12/2026) : les totaux sont obligatoires ; un montant non lu est un point orange, plus un gris.
+  test('orange « obligatoire » : un montant non lu', () => expect(controleTotaux(extr({ montant_tva: null }))).toMatchObject({ etat: 'alerte', manque: true, phrase: 'HT, TVA ou TTC non lu : obligatoire' }))
   test('gris : pas d’extraction', () => expect(controleTotaux(null).phrase).toBe('Facture non analysée'))
   test('pas d’erreur d’arrondi (0,1 + 0,2 = 0,3)', () => expect(controleTotaux(extr({ montant_ht: 0.1, montant_tva: 0.2, montant_ttc: 0.3 })).etat).toBe('ok'))
 })
@@ -91,9 +92,11 @@ describe('Vérification 2 : SIRET du fournisseur', () => {
     const c = controleSiret(extr({ fournisseur: { ...vide, nom: 'X' } }))
     expect(c.etat).toBe('anomalie'); expect(c.phrase).toBe('Ni SIREN ni SIRET sur la facture')
   })
-  test('4b. SIREN valide sans SIRET : orange (agence non identifiée), phrase dédiée', () => {
+  test('4b. SIREN valide sans SIRET : vert « SIREN lu » (Contrôles 1 : seul le SIREN est obligatoire) ; relu sur l’image : orange, mots d’avant', () => {
     const c = controleSiret(extr({ fournisseur: { ...vide, nom: 'Point Q', siren: '123456782' } }))
-    expect(c.etat).toBe('alerte'); expect(c.phrase).toBe('SIREN seul : agence à vérifier')
+    expect(c.etat).toBe('ok'); expect(c.phrase).toBe('SIREN lu : 123456782')
+    const image = controleSiret(extr({ fournisseur: { ...vide, nom: 'Point Q', siren: '123456782' }, avertissements: ['identite_completee_par_image'] }))
+    expect(image.etat).toBe('alerte'); expect(image.phrase).toBe('SIREN seul : agence à vérifier ; SIREN relu sur l’image : à vérifier')
   })
   test('4c. SIREN invalide sans SIRET : rouge', () => {
     expect(controleSiret(extr({ fournisseur: { ...vide, nom: 'X', siren: '123456789' } })).etat).toBe('anomalie')
@@ -114,17 +117,17 @@ describe('Vérification 3 : destinataire', () => {
     expect(dest(extr({ destinataire: { ...vide, nom: 'ENTREPRISE TEST', siren: '123456789' } })).etat).toBe('anomalie'))
   test('rouge : un autre nom sans numéro', () =>
     expect(dest(extr({ destinataire: { ...vide, nom: 'Jean Orvaline', adresse: '2 rue X, Paris' } })).etat).toBe('anomalie'))
-  test('gris : destinataire non lu', () => expect(dest(extr({ destinataire: { ...vide } })).etat).toBe('indisponible'))
+  test('orange « obligatoire » : destinataire non lu (Contrôles 1)', () => expect(dest(extr({ destinataire: { ...vide } }))).toMatchObject({ etat: 'alerte', manque: true, phrase: 'Destinataire non lu : obligatoire' }))
 })
 
 describe('controlerFacture', () => {
-  test('renvoie les six vérifications actives (IBAN et lignes grises sans IBAN ni lignes lues)', () => {
-    expect(controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], []).map((c) => c.etat)).toEqual(['ok', 'ok', 'ok', 'ok', 'indisponible', 'indisponible'])
+  test('renvoie les sept vérifications actives (Contrôles 1 : « Numéro et date » en 4e ; IBAN gris sans IBAN ; lignes non lues : orange « obligatoire »)', () => {
+    expect(controler({ numero: 'FA-1', date_facture: '2026-11-18', extraction: extr(), extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], []).map((c) => c.etat)).toEqual(['ok', 'ok', 'ok', 'ok', 'ok', 'indisponible', 'alerte'])
   })
-  test('sans extraction : tout gris', () => {
+  test('sans extraction : tout gris « non fait » (facture pas lue), aucun point', () => {
     const r = controler({ extraction: null, extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], [])
-    expect(r.map((c) => c.etat)).toEqual(Array(6).fill('indisponible'))
-    expect(r[0].phrase).toBe('Facture non analysée')
+    expect(r.map((c) => c.etat)).toEqual(Array(7).fill('indisponible'))
+    expect(r.every((c) => c.nonFait === 'pas_lue' && c.phrase === 'Facture non analysée')).toBe(true)
   })
   test('PDF trop gros : gris ; les trois lectures donnent la raison', () => {
     const r = controler({ extraction: null, extraction_erreur: 'pdf_trop_gros', lignes_etat: 'non_lues' }, [], [], [], [])
@@ -169,7 +172,7 @@ describe('Doublons : normalisation', () => {
 describe('titres neutres', () => {
   test('le titre ne dit jamais le résultat ; la phrase le dit', () => {
     const t = controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'non_lues' }, [], [], [], []).map((c) => c.titre)
-    expect(t).toEqual(['Totaux', 'SIRET du fournisseur', 'Destinataire', 'Doublon', 'IBAN', 'Lignes'])
+    expect(t).toEqual(['Totaux', 'SIRET du fournisseur', 'Destinataire', 'Numéro et date', 'Doublon', 'IBAN', 'Lignes'])
   })
 })
 
@@ -179,7 +182,7 @@ describe('controleDoublon', () => {
   test('rouge : même SIREN et même numéro qu’une facture acceptée (casse et espaces ignorés)', () => {
     const r = controleDoublon(moi, [lie({ numero: 'FA-1' })])
     expect(r.etat).toBe('anomalie')
-    expect(r.phrase).toBe('N° FA-1 déjà accepté')
+    expect(r.phrase).toBe('N° FA-1 déjà porté par une facture qui compte')
   })
   test('deux établissements du même SIREN : même fournisseur (le SIREN vient du SIRET lu)', () => {
     const autre = { ...moi, extraction: extr({ fournisseur: { ...vide, siret: '12345678200028' } }) }
@@ -227,12 +230,12 @@ describe('IBAN : format', () => {
     expect(controleIban(moiIban(IBAN_FR), [autre])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT }) // 0 facture acceptée avec cet IBAN, un autre IBAN connu : alerte actuelle gardée
     const un = controleIban(moiIban(IBAN_FR), [lieeI({ id: 'a' }), autre])
     expect(un).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS, bulle: BULLE_IBAN_VU_UNE_FOIS })
-    expect(PHRASE_IBAN_VU_UNE_FOIS).toBe('IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée')
+    expect(PHRASE_IBAN_VU_UNE_FOIS).toBe('IBAN vu sur 1 facture qui compte : connu à partir de la 2e')
     expect(un.aConfirmer).toBeUndefined(); expect(un.sansMotif).toBeUndefined()
     expect(alertesAffichees([un])).toEqual([])
     for (const n of [2, 3]) {
       const c = controleIban(moiIban(IBAN_FR), Array.from({ length: n }, (_, i) => lieeI({ id: `a${i}` })))
-      expect(c).toMatchObject({ etat: 'ok', phrase: `IBAN déjà utilisé sur ${n} factures acceptées de ce fournisseur` })
+      expect(c).toMatchObject({ etat: 'ok', phrase: `IBAN déjà utilisé sur ${n} factures de ce fournisseur qui comptent` })
       expect(c.phrase).toBe(phraseIbanConnu(n))
       expect(alertesAffichees([c])).toEqual([])
     }
@@ -282,7 +285,7 @@ describe('IBAN : format', () => {
     const a = lieeI({ id: 'a', numero_normalise: 'F1', date_facture: '2026-10-01', montant_ttc: 11 })
     const b = lieeI({ id: 'b', numero_normalise: 'F2', date_facture: '2026-10-02', montant_ttc: 12, archivee_le: '2026-11-01T00:00:00Z' })
     expect(controleIban(moi, [{ ...moi, id: 'me' }, a])).toMatchObject({ etat: 'indisponible', phrase: PHRASE_IBAN_VU_UNE_FOIS_SOI })
-    expect(controleIban(moi, [a, b])).toMatchObject({ etat: 'ok', phrase: 'IBAN déjà utilisé sur 2 autres factures acceptées de ce fournisseur (avec celle-ci, 3)' })
+    expect(controleIban(moi, [a, b])).toMatchObject({ etat: 'ok', phrase: 'IBAN déjà utilisé sur 2 autres factures de ce fournisseur qui comptent (avec celle-ci, 3)' })
   })
   test('fournisseur de l’UE : des voisines sans n° de TVA lu (tva_ue absent) comptent ; un autre n° de TVA connu ne compte pas', () => {
     const ue = { id: 'me', extraction: extr({ iban: IBAN_FR, fournisseur: { ...vide, siret: null, tva_ue: 'DE123456789' } }) }
@@ -326,8 +329,9 @@ describe('IBAN : format', () => {
     expect(PHRASE_IBAN_INVALIDE).toBe('Clé de contrôle de l’IBAN incorrecte : comparer avec le PDF')
     expect(controleIban(moiIban('FR7630006000011234567890188'), null)).toMatchObject({ etat: 'alerte', sansMotif: true }) // même sans lecture des autres factures
     expect(alertesAffichees([c])).toEqual([])
-    expect(synthese([c])).toContain('1 avertissement : Clé de contrôle de l’IBAN incorrecte')
-    expect(synthese([c])).not.toContain('à vérifier')
+    // Contrôles 1 : l'IBAN est un point comme les autres dans la synthèse (même compte que la liste), toujours sans motif.
+    expect(synthese([c])).toBe('1 point à vérifier')
+    expect(synthese([c])).not.toContain('avertissement')
     expect(controleIban(moiIban('DE89 3704 0044 0532 0130 00'), [lieeI({})])).toMatchObject({ etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT })
   })
   test('P1 IBAN masqué par des étoiles ou tronqué (EDF) : gris « non lisible en entier » avec sa bulle, jamais d’alerte, « aucun point relevé » ; la valeur lue n’est pas touchée', () => {
@@ -377,11 +381,11 @@ describe('IBAN : format', () => {
 })
 
 describe('Adresse d’envoi : contrôle retiré (PR A d’Achats, D25 = B, A.2 et A.3)', () => {
-  test('A.3 la fonction du contrôle n’existe plus ; une facture n’a plus que 6 contrôles et aucun ne compare l’adresse d’envoi', () => {
+  test('A.3 la fonction du contrôle n’existe plus ; une facture a 7 contrôles (Contrôles 1 : + « Numéro et date ») et aucun ne compare l’adresse d’envoi', () => {
     expect(tousLesControles.controleAdresseEnvoi).toBe(undefined)
     expect(tousLesControles.estDeposeeALaMain).toBe(undefined)
     const c = controler({ extraction: extr({ iban: IBAN_FR }), extraction_erreur: null, email_expediteur: 'Compta@Fournisseur.fr' }, [liee({ email_expediteur: 'autre@x.fr' })], [], [], [])
-    expect(c).toHaveLength(6)
+    expect(c).toHaveLength(7)
     expect(c.some((x) => x.id === 'adresse-envoi')).toBe(false)
     expect(alertesAffichees(c).some((a) => /envoi/i.test(a.message))).toBe(false)
   })
@@ -391,10 +395,13 @@ describe('synthèse et liste', () => {
   test('phrases de synthèse, jamais « sûre »', () => {
     const ok = controler({ extraction: extr({ iban: IBAN_FR }), extraction_erreur: null, email_expediteur: 'a@b.fr' }, [liee({ id: 'z', numero_normalise: 'Z', numero: 'Z', email_expediteur: 'a@b.fr' })], [], [], [])
     expect(synthese(ok)).not.toMatch(/sûr/)
-    // C3 (12/12/2026) : l'avertissement d'IBAN (sansMotif) n'est pas un point : il est dit à part
+    // Contrôles 1 (22/12/2026) : l'avertissement d'IBAN (sansMotif) est un point comme les autres (même compte que la liste) ; plus de partie « avertissement »
     const avert = { id: 'iban', titre: 'IBAN', etat: 'alerte', sansMotif: true, phrase: PHRASE_IBAN_DIFFERENT }
-    expect(synthese([{ id: 'a', titre: 'a', etat: 'ok', phrase: '' }, avert])).toBe(`Aucun point relevé ; 1 avertissement : ${PHRASE_IBAN_DIFFERENT}`)
-    expect(synthese([{ id: 'a', titre: 'a', etat: 'alerte', phrase: '' }, avert])).toBe(`1 point à vérifier ; 1 avertissement : ${PHRASE_IBAN_DIFFERENT}`)
+    expect(synthese([{ id: 'a', titre: 'a', etat: 'ok', phrase: '' }, avert])).toBe('1 point à vérifier')
+    expect(synthese([{ id: 'a', titre: 'a', etat: 'alerte', phrase: '' }, avert])).toBe('2 points à vérifier')
+    // « contrôle non fait » ne compte que les nonFait ; un gris sans marque (pas obligatoire) ne compte pas
+    expect(synthese([{ id: 'a', titre: 'a', etat: 'ok', phrase: '' }, { id: 'b', titre: 'b', etat: 'indisponible', nonFait: 'panne', phrase: '' }, { id: 'c', titre: 'c', etat: 'indisponible', phrase: '' }])).toBe('Aucun point relevé ; 1 contrôle non fait')
+    expect(synthese([{ id: 'a', titre: 'a', etat: 'ok', phrase: '' }, { id: 'c', titre: 'c', etat: 'indisponible', phrase: '' }])).toBe('Aucun point relevé')
     expect(synthese([{ id: 'a', titre: 'a', etat: 'alerte', phrase: '' }, { id: 'b', titre: 'b', etat: 'anomalie', phrase: '' }])).toBe('2 points à vérifier (dont 1 anomalie)')
     expect(synthese([{ id: 'a', titre: 'a', etat: 'ok', phrase: '' }])).toBe('Aucun point relevé')
   })
@@ -407,25 +414,24 @@ describe('synthèse et liste', () => {
 
 describe('Doublon : jamais vert quand la vérification est impossible', () => {
   const moi = { id: 'me', numero: 'FA-1', montant_ttc: 120, date_facture: '2026-11-18', extraction: extr() }
-  test('historique non lu (erreur ou limite dépassée) : gris « Vérification indisponible », à confirmer', () => {
+  // Contrôles 1 (22/12/2026) : le gris « à confirmer » disparaît ; historique illisible = panne (nonFait), SIREN ou numéro absent = même cause qu'une autre ligne (suit).
+  test('historique non lu (erreur ou limite dépassée) : gris « non fait » (panne), jamais vert', () => {
     const c = controleDoublon(moi, null)
-    expect(c).toMatchObject({ etat: 'indisponible', aConfirmer: true })
+    expect(c).toMatchObject({ etat: 'indisponible', nonFait: 'panne' })
+    expect(c.aConfirmer).toBeUndefined()
     expect(c.phrase).toContain('Non contrôlé')
   })
-  test('SIREN absent ou numéro absent : « Doublon non vérifiable », à confirmer', () => {
+  test('SIREN absent ou numéro absent : gris « voir la ligne … » (suit), la phrase seule gardée pour le cas où l’autre ligne n’est pas allumée', () => {
     const a = controleDoublon({ ...moi, extraction: extr({ fournisseur: { ...vide, siret: null } }) }, [])
-    expect(a).toMatchObject({ etat: 'indisponible', aConfirmer: true })
-    expect(a.phrase).toContain('Non contrôlé')
+    expect(a).toMatchObject({ etat: 'indisponible', suit: 'siret', phrase: 'Non contrôlé : voir la ligne « SIRET du fournisseur »' })
     const b = controleDoublon({ ...moi, numero: null, extraction: extr({ numero: null }) }, [])
-    expect(b).toMatchObject({ etat: 'indisponible', aConfirmer: true })
-    expect(b.phrase).toContain('Non contrôlé')
+    expect(b).toMatchObject({ etat: 'indisponible', suit: 'numero_date', phrase: 'Non contrôlé : voir la ligne « Numéro et date »' })
   })
-  test('un contrôle à confirmer part dans les alertes envoyées au serveur (orange), les autres gris non', async () => {
-    const c = controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'non_lues' }, null, null, [], [])
-    const a = alertesAffichees(c)
-    expect(a.map((x) => x.code)).toEqual(['doublon'])
-    expect(a[0].niveau).toBe('orange')
-    expect(synthese(c)).toMatch(/à vérifier/)
+  test('une panne ne part plus dans les alertes envoyées au serveur ; la facture reste non verte (synthèse « non fait »)', async () => {
+    const c = controler({ numero: 'FA-1', date_facture: '2026-11-18', extraction: extr(), extraction_erreur: null, lignes_etat: 'lues', lignes_somme_ht: 100, montant_ht: 100 }, null, null, null, [])
+    expect(alertesAffichees(c)).toEqual([])
+    expect(c.find((x) => x.id === 'doublon')).toMatchObject({ etat: 'indisponible', nonFait: 'panne', phrase: 'Contrôle non fait : recharge la page', bulle: 'Non contrôlé : factures précédentes illisibles, réessayer' })
+    expect(synthese(c)).toMatch(/non fait/)
   })
   test('« autres factures non lues » ne rend jamais « IBAN » vert : gris, avec sa phrase, sans alerte', () => {
     const c = controler({ extraction: extr({ iban: 'FR7630006000011234567890189' }), extraction_erreur: null }, null, null, [], [])
@@ -437,11 +443,9 @@ describe('Doublon : jamais vert quand la vérification est impossible', () => {
 describe('Contrôle « Lignes » (6e et dernier contrôle actif)', () => {
   const lignes = [{ position: 1 }, { position: 2 }]
   test('titre neutre « Lignes »', () => expect(controleLignes({ lignes_etat: 'lues' }, lignes).titre).toBe('Lignes'))
-  test('lignes non lues : gris simple, sans motif exigé', () => {
+  test('lignes non lues : orange « obligatoire » (Contrôles 1)', () => {
     const c = controleLignes({ lignes_etat: 'non_lues' }, [])
-    expect(c).toMatchObject({ etat: 'indisponible' })
-    expect(c.aConfirmer).toBeUndefined()
-    expect(c.phrase).toContain('Lignes non lues')
+    expect(c).toMatchObject({ etat: 'alerte', manque: true, phrase: 'Lignes non lues : obligatoire' })
   })
   test('lues : vert', () => expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: 100, montant_ht: 100 }, lignes).etat).toBe('ok'))
   test('somme différente : orange, jamais rouge, avec l’écart', () => {
@@ -453,31 +457,31 @@ describe('Contrôle « Lignes » (6e et dernier contrôle actif)', () => {
     const c = controleLignes({ type_document: 'avoir', lignes_etat: 'somme_ecart', lignes_somme_ht: -95, montant_ht: 100 }, lignes)
     expect(c.phrase).toMatch(/écart 5,00\s€/)
   })
-  test('lignes lues mais total HT ou somme illisible : gris à confirmer, jamais vert', () => {
-    expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: 100, montant_ht: null }, lignes)).toMatchObject({ etat: 'indisponible', aConfirmer: true })
-    expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: null, montant_ht: 100 }, lignes)).toMatchObject({ etat: 'indisponible', aConfirmer: true })
-    expect(controleLignes({ lignes_etat: 'somme_ecart', montant_ht: null }, lignes).phrase).toBe('Non contrôlé : total HT non lu')
+  test('lignes lues mais total HT ou somme illisible : même cause que la ligne « Totaux » (suit), jamais vert', () => {
+    expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: 100, montant_ht: null }, lignes)).toMatchObject({ etat: 'indisponible', suit: 'totaux' })
+    expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: null, montant_ht: 100 }, lignes)).toMatchObject({ etat: 'indisponible', suit: 'totaux' })
+    expect(controleLignes({ lignes_etat: 'somme_ecart', montant_ht: null }, lignes).phrase).toBe('Non contrôlé : voir la ligne « Totaux »')
   })
-  test('état « lues » ou « somme_ecart » avec zéro ligne : gris à confirmer', () => {
-    expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: 1, montant_ht: 1 }, [])).toMatchObject({ etat: 'indisponible', aConfirmer: true })
-    expect(controleLignes({ lignes_etat: 'somme_ecart', lignes_somme_ht: 1, montant_ht: 2 }, [])).toMatchObject({ etat: 'indisponible', aConfirmer: true })
+  test('état « lues » ou « somme_ecart » avec zéro ligne : orange « obligatoire » (donnée qui manque, acquittable ; pas une panne)', () => {
+    expect(controleLignes({ lignes_etat: 'lues', lignes_somme_ht: 1, montant_ht: 1 }, [])).toMatchObject({ etat: 'alerte', manque: true, phrase: 'Lignes annoncées mais absentes : obligatoire' })
+    expect(controleLignes({ lignes_etat: 'somme_ecart', lignes_somme_ht: 1, montant_ht: 2 }, [])).toMatchObject({ etat: 'alerte', manque: true })
   })
-  test('lecture des lignes en échec : gris À CONFIRMER (jamais vert, motif exigé)', () => {
-    expect(controleLignes({ lignes_etat: 'lues' }, null)).toMatchObject({ etat: 'indisponible', aConfirmer: true })
+  test('lecture des lignes en échec : gris « non fait » (panne), jamais vert', () => {
+    expect(controleLignes({ lignes_etat: 'lues' }, null)).toMatchObject({ etat: 'indisponible', nonFait: 'panne' })
   })
-  test('état des lignes absent de la base (colonne absente) : gris à confirmer', () => {
-    expect(controleLignes({}, lignes)).toMatchObject({ etat: 'indisponible', aConfirmer: true })
-    expect(controleLignes({ lignes_etat: 'bizarre' }, lignes)).toMatchObject({ etat: 'indisponible', aConfirmer: true })
+  test('état des lignes absent de la base (colonne absente) : gris « non fait » (panne)', () => {
+    expect(controleLignes({}, lignes)).toMatchObject({ etat: 'indisponible', nonFait: 'panne' })
+    expect(controleLignes({ lignes_etat: 'bizarre' }, lignes)).toMatchObject({ etat: 'indisponible', nonFait: 'panne' })
   })
-  test('l’orange et le gris à confirmer partent dans les alertes de la décision ; le gris simple non', async () => {
+  test('l’orange (écart, obligatoire manquant) part dans les alertes de la décision ; la panne non', async () => {
     expect(alertesAffichees([controleLignes({ lignes_etat: 'somme_ecart', lignes_somme_ht: 1, montant_ht: 2 }, lignes)]).map((a) => a.niveau)).toEqual(['orange'])
-    expect(alertesAffichees([controleLignes({ lignes_etat: 'lues' }, null)]).map((a) => a.niveau)).toEqual(['orange'])
-    expect(alertesAffichees([controleLignes({ lignes_etat: 'non_lues' }, [])])).toEqual([])
+    expect(alertesAffichees([controleLignes({ lignes_etat: 'non_lues' }, [])]).map((a) => a.niveau)).toEqual(['orange'])
+    expect(alertesAffichees([controleLignes({ lignes_etat: 'lues' }, null)])).toEqual([])
   })
-  test('est le dernier contrôle de controlerFacture (le 6e) et ne contient jamais « fraude », « arnaque » ni « sûre »', () => {
+  test('est le dernier contrôle de controlerFacture (le 7e) et ne contient jamais « fraude », « arnaque » ni « sûre »', () => {
     const r = controler({ extraction: extr(), extraction_erreur: null, lignes_etat: 'somme_ecart', lignes_somme_ht: 1, montant_ht: 100 }, [], [], lignes, [])
-    expect(r).toHaveLength(6)
-    expect(r[5].id).toBe('lignes')
+    expect(r).toHaveLength(7)
+    expect(r[6].id).toBe('lignes')
     expect(r[5].phrase).not.toMatch(/fraude|arnaque|sûre/i)
   })
 })
@@ -581,11 +585,12 @@ describe('T2 facture décidée : plus de « avant d’accepter »', () => {
 const REDUITE = { date: '2026-12-01', iban: null, numero: 'F-9', echeance: null, total_ht: 100, total_ttc: 120, total_tva: 20, fournisseur: { nom: 'Fournisseur Exemple', siren: '123456782', siret: '12345678200010' } };
 const factureReduite = (extraction = REDUITE) => ({ id: 'r1', numero: 'F-9', date_facture: '2026-12-01', montant_ht: 100, montant_tva: 20, montant_ttc: 120, extraction, lignes_etat: 'lues', lignes_somme_ht: 100 });
 
-test('1 sans bloc destinataire : « indisponible » avec sa phrase, jamais vert', () => {
+test('1 sans bloc destinataire : orange « obligatoire » avec sa phrase, jamais vert (Contrôles 1)', () => {
   const c = dest(REDUITE);
-  expect(c.etat).toBe('indisponible');
-  expect(c.phrase).toBe('Destinataire non lu');
-  expect(controleDestinataireBrut(REDUITE, { ...IDENT, siret: '' }).etat).toBe('indisponible');
+  expect(c.etat).toBe('alerte');
+  expect(c.manque).toBe(true);
+  expect(c.phrase).toBe('Destinataire non lu : obligatoire');
+  expect(controleDestinataireBrut(REDUITE, { ...IDENT, siret: '' }).etat).toBe('alerte');
 });
 
 test('2 extraction réduite, valeurs numériques ou fournisseur absent : aucun contrôle ne plante, et un contrôle sans donnée n’est jamais « ok »', () => {
@@ -601,5 +606,5 @@ test('2 extraction réduite, valeurs numériques ou fournisseur absent : aucun c
   expect(normaliserIban(12)).toBe('12');
   const chiffres = { ...REDUITE, numero: 9, iban: 12, fournisseur: { nom: 5, siren: 123456782, siret: 12345678200010 }, destinataire: { nom: 4, siret: null, siren: null, adresse: 7 } };
   expect(controler({ ...factureReduite(chiffres), numero: null }, [], [], [], []).length).toBe(controles.length);
-  expect(controler(factureReduite({ numero: 'F-9' }), [], [], [], []).find((c) => c.id === 'siret').etat).toBe('indisponible');
+  expect(controler(factureReduite({ numero: 'F-9' }), [], [], [], []).find((c) => c.id === 'siret')).toMatchObject({ etat: 'alerte', manque: true }); // Contrôles 1 : fournisseur non lu = obligatoire manquant
 });
