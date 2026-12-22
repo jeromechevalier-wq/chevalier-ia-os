@@ -5,6 +5,7 @@
 // Rien ne lit encore ce statut à l'écran (interrupteur `controles_factures_source` endormi : « ecran »).
 import { calculerPastilles, lignesContenuDeLaListe, etatDePastille, cleFournisseurControles } from './pastilles.js';
 import { indexerIbansReconnus, reconnusValables, VERSION_REGLE } from './controles.js';
+import { agenceRetenue } from './agences.js';
 import { originesDeLaListe } from './donnees.js';
 import { MARQUE_LECTURE_DIFFEREE } from './logique.js';
 
@@ -28,6 +29,7 @@ export class ErreurLecturePartielle extends Error {
 export async function calculerPastillesListe(d, identite, { strict = false } = {}) {
   const lue = await d.chargerFactures();
   if (strict && lue.analysesLues !== true) throw new ErreurLecturePartielle('analyses');
+  if (strict && !Array.isArray(lue.agences)) throw new ErreurLecturePartielle('agences'); // B1a : le contrôle « Agence » serait gris pour toute la liste
   const [nb, es, ct, ir] = await Promise.allSettled([
     d.chargerNombreLignes(lue.liste),
     typeof d.chargerEssais === 'function' ? d.chargerEssais() : Promise.resolve(null),
@@ -42,7 +44,7 @@ export async function calculerPastillesListe(d, identite, { strict = false } = {
   }
   const essais = es.status === 'fulfilled' ? es.value : null;
   const reconnus = indexerIbansReconnus(reconnusValables(ir.status === 'fulfilled' ? ir.value : [], originesDeLaListe(lue.liste)));
-  const pastilles = calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus);
+  const pastilles = calculerPastilles(lue.liste, nb.status === 'fulfilled' ? nb.value : null, lue.complete, lue.analysesLues, identite, essais, ct.status === 'fulfilled' ? ct.value : null, reconnus, lue.agences ?? null, agenceRetenue);
   return { liste: lue.liste, complete: lue.complete, analysesLues: lue.analysesLues, pastilles };
 }
 

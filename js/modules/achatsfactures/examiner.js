@@ -30,7 +30,7 @@ import { ouManque } from '../achatscommun/donnee-manquante.js';
 import { alerteNomFournisseur, offreLiaison, construireCorps, motifValide, MOTIF_MIN, MESSAGE_ROUVERTE, MESSAGE_RELIEE, CODES_LIAISON_PERIMEE,
   BULLE_AUCUN_CHANTIER, BULLE_AGENCE_MANQUANTE, MENTION_REPRISE, AIDE_ACCEPTER_GRISE, AIDE_SANS_CHANTIER, TEXTE_CONFIRMATION,
   offreChangementChantier, MESSAGE_CHANTIER_CHANGE, RAISON_CHANGEMENT_SUPABASE, PHRASE_MEME_CHANTIER, CODES_CHANGEMENT_PERIME } from './decision.js';
-import { filtrerOptions, optionsChantiers, optionsAgences, preselectionAgence, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
+import { filtrerOptions, optionsChantiers, optionsAgences, agenceRetenue, champsAgenceDepuis, decouperSurligne, libelleAgence, repriseProposable, phraseChantierFerme, libelleChantier, LETTRES_FILTRE } from './agences.js';
 import { fenetreControles, fenetreMotif, fenetreAgence, fenetreNouveauChantier, fenetreLiaison, fenetreChangementChantier, fenetreAction, MESSAGE_PAR_DEFAUT } from './fenetres.js';
 import { partDepuisPosition, bornerPart, lirePartMemorisee, PAS_CLAVIER, PART_MIN, PART_MAX, CLE_STOCKAGE, doitEmpiler } from './separateur.js';
 import { dessinerEtatAcces } from './ecran.js';
@@ -474,9 +474,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       if (chantier && !chantierTouche) { choixChantier = { id: chantier.id, libelle: libelleChantier(chantier) }; chantierRepris = true; }
     }
     if (!choixAgence && d.agences && f.statut === 'a_valider') {
-      const id = preselectionAgence(f.extraction, d.agences, d.meme);
+      const id = agenceRetenue(f, d.agences, d.meme); // B1a : la même règle que la liste et le serveur
       const a = id ? d.agences.find((x) => x.id === id) : null;
-      if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = true; }
+      if (a) { choixAgence = { id: a.id, libelle: libelleAgence(a) }; agenceDevinee = !f.etablissement_id; }
     }
     // A4 (Décision prise seul n° 2) : à l'arrivée sur la facture, l'étape « Contrôles » s'ouvre d'office s'il reste au moins un point (une fois par facture ouverte).
     etape.proposerControles(f.id, resumeDesControles()?.etat === 'points');
@@ -566,7 +566,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   const essaiDe = (f) => factureDeFournisseurEssai(f, d?.essais ?? null);
   // A64 : l'étiquette [TEST] de la facture : lue dans v_factures_test (036) ; sans la vue, son fournisseur de test (affichage seulement).
   const estFactureTest = (f) => (d?.tests ? d.tests.has(f.id) : essaiDe(f));
-  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
+  // B1a : l'agence du contrôle : à traiter, celle de la case « Agence » (choisie par la personne ou proposée ; vidée : aucune) ; décidée, celle de la base.
+  const agenceDuControle = () => (d.f.statut === 'a_valider' ? choixAgence?.id : d.f.etablissement_id) ?? null;
+  const controlesDe = () => controlerFacture(d.f, d.meme, d.lignes, d.identite ?? null, { fournisseurEssai: essaiDe(d.f), ibansReconnus: d.ibansReconnus ?? [], agences: d.agences ?? null, agenceChoisie: agenceDuControle(), ...(d.memesDoublon !== undefined ? { memesDoublon: d.memesDoublon } : {}), memesNumeroSansSiren: d.memesNumeroSansSiren, ...(d.contenu ? { contenu: { ...d.contenu, lignes: d.lignes, test: estFactureTest(d.f) } } : {}) });
   // Règle du 02/12/2026 (« – » suivi d'un ⓘ) : un champ que la lecture n'a pas trouvé montre « – ⓘ » ; `bulle` dit pourquoi (par défaut : « Non lu sur la facture. »).
   const ligneChamp = (libelle, valeur, cle, bulle = lecturePasFinie(d?.f)?.bulle ?? BULLES_FACTURE.nonLu) => h('div', { class: 'champ-lu', dataset: { champ: cle } }, h('span', { class: 'etiquette' }, libelle), h('span', { class: 'valeur-lue' }, ouManque(valeur, bulle, libelle)));
 
@@ -889,6 +891,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
       h('button', { type: 'button', class: 'bouton bouton-secondaire', dataset: { action: 'nos-controles' }, onclick: () => fenetreControles() }, icone('info', { taille: 16 }), 'Nos contrôles anti-arnaque'));
   }
 
+  /** B1a : après un choix d'agence, la carte « Nos contrôles » et le nombre du bouton « 1 · Contrôles » suivent, sans redessiner la page (PDF, défilement et saisies gardés). */
+  function majControles() {
+    if (!vivant || lecture !== 'ok' || !d) return;
+    racine.querySelector('#nos-controles')?.replaceWith(blocControles(controlesDe()));
+    const ronds = racine.querySelector('[data-role="etape-ronds"]');
+    const neufs = ronds ? etape.ronds(d) : null;
+    if (neufs) ronds.replaceWith(neufs);
+  }
+
   /** A4 (dessin page 02) : « Cette facture compte dans les prix et les budgets depuis le JJ/MM/AAAA. » ; ne compte pas : la phrase courte ; vue illisible ou absente : « Depuis le – ⓘ ». */
   function ligneComptage() {
     const p = phraseComptage(d.f, d.comptage, dateFr);
@@ -925,7 +936,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   /** Le champ « Agence » d'une facture à traiter (le même qu'avant dans « Ta décision ») : choisir, changer la proposition, créer ; rien n'est écrit avant « Accepter ». */
   function champAgenceATraiter() {
     const listesPretes = !!d.chantiers && !!d.agences;
-    const champ = champAgenceListe(choixAgence, (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; erreurDecision = ''; majDecision(); }); // comme avant : la case est redessinée après un choix (majDecision)
+    const champ = champAgenceListe(choixAgence, (el) => { choixAgence = el ? { id: el.id, libelle: el.libelle } : null; agenceDevinee = false; agenceReprise = false; agenceTouchee = true; erreurDecision = ''; majDecision(); majControles(); }); // comme avant : la case est redessinée après un choix (majDecision)
     if (!listesPretes || compteLecteur()) champ.entree.disabled = true; // listes illisibles : rien à choisir (message + Réessayer dans « Ta décision ») ; lecteur : rien à écrire
     return [h('div', { class: 'bloc-champ' }, avecManque(champ, choixAgence || !listesPretes, BULLE_AGENCE_MANQUANTE, 'Agence du fournisseur')),
       agenceDevinee && choixAgence ? h('p', { class: 'aide', dataset: { role: 'agence-suggeree' } }, 'Agence proposée d’après la facture : vérifie qu’elle est bonne.') : null,

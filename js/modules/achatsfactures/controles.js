@@ -3,7 +3,7 @@
 // Recopié de l'appli d'origine : les règles et les messages ne changent pas. UNE différence voulue : l'identité du destinataire attendu (nom, SIREN, SIRET, mots de l'adresse)
 // n'est PAS écrite dans ce fichier (dépôt public, aucune donnée d'un client) : elle est donnée par l'appelant (`identite`). Sans elle, le contrôle « Destinataire »
 // est « indisponible » (gris, jamais vert) avec une phrase qui le dit.
-import { dateFr, lecturePasFinie, documentNonFacture, TEXTES_NON_FACTURE } from './logique.js';
+import { dateFr, lecturePasFinie, documentNonFacture, TEXTES_NON_FACTURE, libelleAgence } from './logique.js';
 
 const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
 
@@ -18,7 +18,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 3 : « Accepter ce nom » (A1, 22/12/2026) : tous les noms acceptés sont lus (plus de coupe à 10), phrase verte « (nom accepté) ».
 // 4 : Contrôles 1, obligatoire ou non (marques manque / nonFait / suit).
 // 5 : FOU1, le fournisseur lu est l'entreprise elle-même ; doublon possible d'une facture sans SIREN (même numéro et même total).
-export const VERSION_REGLE = 5;
+// 6 : B1a, l'agence du fournisseur est obligatoire (contrôle « agence »).
+export const VERSION_REGLE = 6;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -529,6 +530,29 @@ export function controleNumeroDate(f) {
   return { ...base, etat: 'alerte', manque: true, phrase };
 }
 
+// ---------- 3 ter. Agence du fournisseur (B1a, 22/12/2026 : obligatoire) ----------
+export const PHRASE_AGENCE_MANQUANTE = `Agence du fournisseur non choisie${OBLIGATOIRE}`;
+export const BULLE_AGENCE_OBLIGATOIRE = 'Cette facture ne compte pas dans les prix et les budgets tant que l’agence du fournisseur n’est pas choisie. Choisis-la dans la case « Agence » de « La facture ».';
+/**
+ * `agences` : toutes les agences lues, avec leur entreprise ; null = illisibles (contrôle non fait, jamais vert). `agenceChoisie` : l'agence retenue par l'appelant (le choix de la
+ * personne sur la fiche, sinon `agenceRetenue` d'agences.js) ; null = aucune ; absente = celle de la base.
+ * `sansMotif` : le point compte dans « N à vérifier » mais ne demande aucun motif : sans agence, « Accepter » reste grisé quoi qu'on écrive ; seul le choix de l'agence débloque.
+ * Seule une facture à traiter peut recevoir un point ; une facture qui compte montre seulement la ligne verte. Rend null quand il n'y a rien à montrer.
+ */
+export function controleAgence(f, agences, agenceChoisie = undefined) {
+  const base = { id: 'agence', titre: 'Agence du fournisseur' };
+  const id = agenceChoisie === undefined ? f?.etablissement_id ?? null : agenceChoisie;
+  const agence = id && Array.isArray(agences) ? agences.find((a) => String(a.id) === String(id)) ?? null : null;
+  const vert = () => ({ ...base, etat: 'ok', phrase: `Agence : ${libelleAgence(agence)}` });
+  if (f?.statut !== 'a_valider') return f?.statut === 'acceptee' && agence ? vert() : null;
+  if (!Array.isArray(agences)) return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: 'Non contrôlé : agences illisibles, réessayer' };
+  if (agence) return vert();
+  const x = f.extraction_erreur ? null : f.extraction;
+  // Fournisseur non lu : même cause que la ligne « SIRET du fournisseur » (un seul point) ; si elle n'est pas allumée, `fusionnerMemeCause` en fait un point à lui.
+  if (!(f.fournisseur_siren ?? sirenDe(x)) && !tvaUeDe(x)) return { ...base, etat: 'indisponible', suit: 'siret', phrase: 'Non contrôlé : voir la ligne « SIRET du fournisseur »', phraseSeule: PHRASE_AGENCE_MANQUANTE, sansMotif: true, bulle: BULLE_AGENCE_OBLIGATOIRE };
+  return { ...base, etat: 'alerte', manque: true, sansMotif: true, phrase: PHRASE_AGENCE_MANQUANTE, bulle: BULLE_AGENCE_OBLIGATOIRE };
+}
+
 // ---------- 4 bis. Doublon probable : même contenu (13/12/2026) ----------
 // Deux factures du MÊME fournisseur, de numéros et de dates différents, qui portent le même total et les mêmes lignes de produits : c'est la même commande comptée deux fois.
 // Le contrôle « Doublon » ci-dessus ne voit que le numéro ; celui-ci compare le CONTENU, avec les factures de tous les statuts (« à valider » comprises).
@@ -951,8 +975,9 @@ export function problemeLecture(f) {
  *  `fournisseurEssai` (A41) : le fournisseur de la facture est coché « fournisseur d'essai » (voir controleSiret).
  *  `memesDoublon` (Contrôles 0, 22/12/2026) : les factures du même fournisseur qui portent la même clé que celle-ci (`cleDoublon` : même numéro, sinon même TTC et même date), lues À PART
  *  quand le fournisseur a 500 factures ou plus (`memeFournisseur` est alors null) ; elles seules vont au contrôle « Doublon ». Absente : `memeFournisseur`, comme avant ; null : lecture en échec.
+ *  `agences`, `agenceChoisie` (B1a) : voir `controleAgence` ; `agences` absente : pas de contrôle de l'agence, comme avant.
  *  `memesNumeroSansSiren` (FOU1) : pour une facture sans SIREN ni n° de TVA de l'UE, les factures de tout l'espace qui portent un de ses numéros (`numerosSansSiren`). Absente : comme avant ; null : lecture en échec ou coupée. */
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined } = {}) {
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
   if (documentNonFacture(f, lignes)) return [controleNonFacture()];
   const x = f.extraction_erreur ? null : f.extraction;
@@ -962,7 +987,8 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const iban = controleIban(e, memeFournisseur, { ibansReconnus });
   const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
-  const tous = [...lues, doublon, ...contenuCtl, iban, controleLignes(f, lignes)];
+  const agence = agences === undefined ? null : controleAgence(f, agences, agenceChoisie);
+  const tous = [...lues, ...(agence ? [agence] : []), doublon, ...contenuCtl, iban, controleLignes(f, lignes)];
   // Facture pas encore lue (ou lecture en échec) : les contrôles sont gris « non fait », avec la phrase du problème ; aucun point (Contrôles 1, ligne 14).
   // SAUF un « Doublon » (ou « même contenu ») orange ou rouge, qui garde son résultat comme avant Contrôles 1 : il ne dépend pas de la lecture du PDF
   // (une facture saisie à la main sans PDF n'a aucune analyse et garde ainsi son « Doublon possible : même TTC et même date »).
@@ -1026,7 +1052,7 @@ export const TEXTE_MAX = 300;
 export const ALERTES_MAX = 20;
 
 /** Alertes réellement affichées (celles qui demandent un motif pour accepter) : les vérifications en orange (« alerte », dont une information obligatoire qui manque) ou rouge (« anomalie »).
- *  Les grises sont ignorées (un contrôle non fait ne demande plus de motif, Contrôles 1), et les simples avertissements `sansMotif` (IBAN) et `sansBlocage` (même contenu) aussi. */
+ *  Les grises sont ignorées (un contrôle non fait ne demande plus de motif, Contrôles 1), et les points `sansMotif` (IBAN ; agence non choisie, B1a) et `sansBlocage` (même contenu) aussi. */
 export function alertesAffichees(controles) {
   return controles
     .filter((c) => !c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie'))
@@ -1034,7 +1060,7 @@ export function alertesAffichees(controles) {
     .slice(0, ALERTES_MAX);
 }
 
-/** Points à vérifier montrés dans la liste et la pastille : TOUT contrôle orange ou rouge (Contrôles 1 : l'IBAN `sansMotif` et le « même contenu » `sansBlocage` compris ; ils ne demandent toujours aucun motif).
+/** Points à vérifier montrés dans la liste et la pastille : TOUT contrôle orange ou rouge (Contrôles 1 : l'IBAN et l'agence `sansMotif`, et le « même contenu » `sansBlocage` compris ; ils ne demandent toujours aucun motif).
  *  Chaque point porte `autre` (identifiant de l'autre facture) quand il en désigne une. Jamais envoyé à la décision : seul `alertesAffichees` l'est. */
 export function pointsAffiches(controles) {
   return controles
