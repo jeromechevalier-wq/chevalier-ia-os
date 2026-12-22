@@ -1,20 +1,16 @@
 // Code partagé des modules Achats (NG3, 18/12/2026, dessins validés le 17/12 : pages 3 à 5) : la PARTIE PURE du cadre « Négociations chez ce fournisseur » devenu un écran de négociation :
-// les deux chiffres, la barre des 4 étapes, « À faire maintenant », le fil daté d'un article, le tri des hausses à décider (euros perdus sur un an), les petites hausses (« Accepter les N »),
+// les deux chiffres, la barre des 4 étapes, « À faire maintenant », le fil daté d'un article, le tri des hausses à décider (euros perdus sur un an),
 // le score « Avant / Il voulait / Tu obtiens » et le libellé du bouton. Aucun DOM, aucun réseau, AUCUN calcul nouveau en base : les montants viennent de `hausse-an.js` (le même calcul que partout),
-// les dates de la base ; ce fichier choisit, trie, partage et met en mots (calculs simples seulement : somme, tri, seuil, pourcentage, date + 7 jours). Testé par node
+// les dates de la base ; ce fichier choisit, trie, partage et met en mots (calculs simples seulement : somme, tri, pourcentage, date + 7 jours). Testé par node
 // (tests/achatscommun-negociation-ecran.test.js). Règles de Jérôme : jamais « refusé » ni « perdu » pour une négociation (« Perdu / an » désigne des euros) ; un prix plus cher est accepté
 // sans blocage ; une donnée manquante est DITE (« – » + ⓘ, raison entière) ; aucun prénom.
 import { formater, nombre } from './formats-prix.js';
-import { jourParis, prixEnvoye } from './qui-quand.js';
+import { jourParis } from './qui-quand.js';
 import { sansContactsAnnules, JOURS_SANS_NOUVELLES, BULLE_SANS_NOUVELLES_ILLISIBLE } from './negociations.js';
 import { ecartFort } from './ecarts.js';
 import { sommeHausse } from './hausse-an.js';
 import { dernierContact, avertissementsPrix, trierParPerdu, TEXTES_SIMPLE } from './negociation-fournisseur-simple.js';
 
-/** Les hausses de MOINS de ce montant par an sont « petites » : repliées sur une ligne, « Accepter les N ». Une seule constante, aussi lue par « À faire maintenant ». */
-export const SEUIL_PETITE_HAUSSE = 50;
-/** Le plafond d'un lot « Accepter les N » (la porte accepter_hausses refuse au-delà, `functions/src/coeur/hausses-lot.js` : un test node vérifie que les deux disent le même nombre). */
-export const LOT_ACCEPTER_MAX = 25;
 /** « En cours de lecture » : le nombre de lignes du fil avant le repli « voir les N plus anciennes ». */
 export const LIGNES_FIL_VISIBLES = 6;
 
@@ -71,9 +67,6 @@ export const TEXTES_ECRAN = Object.freeze({
   quantiteInconnue: 'Quantité annuelle inconnue : pas d’achat sur la période.',
   fermer: (prix) => `Fermer la négociation à ${prix}`,
   fermerPlusieurs: (n) => `Enregistrer et fermer ${n} négociations`,
-  accepterUne: 'Accepter la hausse',
-  acceptees: (n) => (n > 1 ? `${n} nouveaux prix acceptés.` : '1 nouveau prix accepté.'),
-  porteAbsente: 'Pas disponible pour l’instant.',
   historiqueNonLu: 'Pas disponible pour l’instant : l’historique n’a pas pu être lu.',
   historiqueVide: 'Aucun événement pour l’instant.',
 });
@@ -188,7 +181,7 @@ export function etatArticle(x, { evenements = [], contactesParStatut = null, mai
   };
 }
 
-// ------------------------------------------------------------------ Les hausses à décider : tri, seuil, pourcentage (§5.5)
+// ------------------------------------------------------------------ Les hausses à décider : tri, pourcentage (§5.5)
 /** Le pourcentage de hausse (nouveau − avant) ÷ avant, en nombre (pas arrondi) ; null sans prix d'avant ou sans prix actuel. */
 export function pourcentHausse(avant, nouveau) {
   const a = nombre(avant), n = nombre(nouveau);
@@ -200,33 +193,22 @@ export function textePourcent(pct) {
   const r = Math.round(pct);
   return { texte: `${r > 0 ? '+' : r < 0 ? '−' : ''}${formater(Math.abs(r), 'pourcent0')}`, fort: ecartFort(pct) };
 }
-/** Le montant arrondi au centime : « 49,99 » reste petit, « 50 » est gros (jamais 49,9999999 pour 50). */
-const centimes = (m) => Math.round(m * 100) / 100;
-/** Vrai pour une hausse calculée à moins de SEUIL_PETITE_HAUSSE € par an. Une hausse sans calcul n'est ni petite ni grosse. */
-export const estPetite = (l) => l?.perdu?.montant !== undefined && l.perdu.montant !== null && centimes(l.perdu.montant) < SEUIL_PETITE_HAUSSE;
 /** Tri des hausses à décider par « Perdu / an » (voir `trierParPerdu`, négociation-fournisseur-simple.js). */
 export const trierADecider = trierParPerdu;
 /**
- * Le partage des hausses à décider : `principal` (les grosses, puis celles sans calcul, en bas), `petites` (moins de 50 € par an), et les totaux. Rend
- * { nb, grosses (nombre), petites (nombre), sans (nombre), principal, listePetites, total, totalGrosses, totalPetites }.
+ * Les hausses à décider, toutes ensemble (22/12/2026, décision de Jérôme : plus de « petites hausses » à part) : triées, les plus grosses en haut, celles sans calcul en bas.
+ * Rend { nb, sans (nombre sans montant calculé), lignes, total (des montants calculés) }.
  */
-export function partagerADecider(lignes) {
+export function resumerADecider(lignes) {
   const triees = trierADecider(lignes);
-  const petites = triees.filter(estPetite);
-  const sans = triees.filter((l) => l?.perdu?.montant === undefined || l.perdu.montant === null);
-  const grosses = triees.filter((l) => !estPetite(l) && !sans.includes(l));
-  const somme = (liste) => liste.reduce((t, l) => t + l.perdu.montant, 0);
-  return {
-    nb: triees.length, grosses: grosses.length, petites: petites.length, sans: sans.length,
-    principal: [...grosses, ...sans], listePetites: petites,
-    total: somme([...grosses, ...petites]), totalGrosses: somme(grosses), totalPetites: somme(petites),
-  };
+  const calculees = triees.filter((l) => l?.perdu?.montant !== undefined && l.perdu.montant !== null);
+  return { nb: triees.length, sans: triees.length - calculees.length, lignes: triees, total: calculees.reduce((t, l) => t + l.perdu.montant, 0) };
 }
 
 // ------------------------------------------------------------------ « À faire maintenant » (§5.3)
 /**
- * UNE action, dans l'ordre : relancer, décider, contacter, noter sa réponse, rien. `articles` : les états des articles en cours (`etatArticle`) ; `decider` : le partage des hausses à décider
- * (`partagerADecider`) ou null quand les statuts ne sont pas lus. Un journal illisible (`aRelancer` null) ne dit jamais « relance ».
+ * UNE action, dans l'ordre : relancer, décider, contacter, noter sa réponse, rien. `articles` : les états des articles en cours (`etatArticle`) ; `decider` : le résumé des hausses à décider
+ * (`resumerADecider`) ou null quand les statuts ne sont pas lus. Un journal illisible (`aRelancer` null) ne dit jamais « relance ».
  * Rend { cle, etape (1 à 4 : l'étape jaune, ou null), phrase, ligne, ligneManque (bulle d'une donnée manquante), bouton: { libelle, geste } | null }.
  */
 export function actionDuMoment({ articles = [], decider = null } = {}) {
@@ -243,19 +225,10 @@ export function actionDuMoment({ articles = [], decider = null } = {}) {
     };
   }
   if (decider && decider.nb > 0) {
-    const un = (n) => n === 1;
-    let phrase, ligne;
-    if (decider.grosses > 0) {
-      phrase = un(decider.grosses) ? 'décide la grosse hausse' : `décide les ${decider.grosses} grosses hausses`;
-      ligne = `${un(decider.grosses) ? 'Elle fait' : 'Elles font'} ${eur0(decider.totalGrosses)} sur les ${eur0(decider.total)}. Ensuite, un seul appel pour tout.`;
-    } else if (decider.petites > 0 && decider.sans === 0) {
-      phrase = un(decider.petites) ? 'décide la petite hausse' : `décide les ${decider.petites} petites hausses`;
-      ligne = `${un(decider.petites) ? 'Elle fait' : 'Elles font'} ${eur0(decider.totalPetites)} par an en tout. Ensuite, un seul appel pour tout.`;
-    } else {
-      phrase = un(decider.nb) ? 'décide la hausse' : `décide les ${decider.nb} hausses`;
-      ligne = decider.petites > 0 ? `${pluriel(decider.petites, 'petite hausse', 'petites hausses')} : ${eur0(decider.totalPetites)} par an en tout. ${pluriel(decider.sans, 'hausse', 'hausses')} sans montant calculé.`
-        : 'Aucun montant n’a pu être calculé pour ces hausses.';
-    }
+    const une = decider.nb === 1;
+    const phrase = une ? 'décide la hausse' : `décide les ${decider.nb} hausses`;
+    const ligne = decider.sans === decider.nb ? `Aucun montant n’a pu être calculé pour ${une ? 'cette hausse' : 'ces hausses'}.`
+      : `${une ? 'Elle fait' : 'Elles font'} ${eur0(decider.total)} par an${une ? '' : ' en tout'}${decider.sans ? ` (${decider.sans} sans montant calculé)` : ''}. Ensuite, un seul appel pour tout.`;
     return { cle: 'decider', etape: 1, phrase: `${f}${phrase}`, ligne, bouton: { libelle: TEXTES_ECRAN.commencer, geste: 'commencer' } };
   }
   const aContacter = articles.filter((a) => a.contacte === false);
@@ -403,50 +376,4 @@ export function libelleBouton(rangees, saisies, { envoi = false } = {}) {
   const prix = avertissementsPrix(rangees ?? [], saisies);
   if (!prix.length) return TEXTES_SIMPLE.enregistrer;
   return prix.length === 1 ? TEXTES_ECRAN.fermer(prix[0].prixTexte) : TEXTES_ECRAN.fermerPlusieurs(prix.length);
-}
-
-// ------------------------------------------------------------------ « Accepter les N » (§5.5)
-/**
- * Le lot d'« Accepter les N » : les petites hausses lisibles (avec leur ligne de v_hausses_etat), au plus LOT_ACCEPTER_MAX (la porte refuse au-delà : « Accepter les 25 premières », les autres
- * restent à décider). Rend { lot, reste, total }.
- */
-export function lotPetites(petites) {
-  const lisibles = (petites ?? []).filter((l) => l?.etat);
-  const lot = lisibles.slice(0, LOT_ACCEPTER_MAX);
-  return { lot, reste: (petites ?? []).length - lot.length, total: lot.reduce((t, l) => t + (l.perdu?.montant ?? 0), 0) };
-}
-/** Le corps de la porte `accepter_hausses` : les MÊMES valeurs que `decider()` de la vue pour une hausse seule (article, date et prix vus). */
-export function corpsAccepterHausses(lot) {
-  return { hausses: (lot ?? []).map((l) => ({ article_fournisseur_id: l.etat.article_fournisseur_id, date_prix_dernier: l.etat.date_dernier, prix_dernier: prixEnvoye(l.etat.prix_dernier) })) };
-}
-/** « 6 petites hausses, moins de 50 € par an chacune (220 € en tout) » ; une seule : « 1 petite hausse, moins de 50 € par an (31 € en tout) ». */
-export function titrePetites(nb, total) {
-  return nb === 1 ? `1 petite hausse, moins de ${SEUIL_PETITE_HAUSSE} € par an (${eur0(total)} en tout)` : `${nb} petites hausses, moins de ${SEUIL_PETITE_HAUSSE} € par an chacune (${eur0(total)} en tout)`;
-}
-/** Le bouton à droite : « Accepter les 6 », « Accepter la hausse » (une seule), « Accepter les 25 premières » (plus que le plafond). */
-export function libelleAccepter(n, reste = 0) {
-  if (n === 1 && reste === 0) return TEXTES_ECRAN.accepterUne;
-  return reste > 0 ? `Accepter les ${n} premières` : `Accepter les ${n}`;
-}
-/** La confirmation : titre, texte (jamais un mot sur « Annuler »), bouton. */
-export function confirmationAccepter(n, total, reste = 0) {
-  if (n === 1 && reste === 0) return { titre: 'Accepter la petite hausse ?', texte: `Le nouveau prix de cet article sera accepté (${eur0(total)} par an). Il ne sera plus à décider.`, ok: TEXTES_ECRAN.accepterUne };
-  return {
-    titre: `Accepter ${reste > 0 ? `les ${n} premières petites hausses` : `les ${n} petites hausses`} ?`,
-    texte: `Les nouveaux prix de ces ${n} articles seront acceptés (${eur0(total)} par an en tout). Ils ne seront plus à décider.${reste > 0 ? ` Il en restera ${reste} à décider.` : ''}`,
-    ok: `Accepter les ${n}`,
-  };
-}
-/**
- * La phrase d'un refus de la porte : avec le NOM de l'article en cause (la porte rend seulement `details.article_fournisseur_id`, jamais le nom). `erreur` : { code, message, detail } ;
- * `noms` : Map article → nom. Identifiant inconnu ou code sans nom écrit : la phrase de la porte telle quelle.
- */
-export function phraseRefusAccepter(erreur, noms) {
-  const nom = erreur?.detail?.article_fournisseur_id ? noms?.get?.(String(erreur.detail.article_fournisseur_id).toLowerCase()) ?? noms?.get?.(String(erreur.detail.article_fournisseur_id)) : null;
-  if (nom) {
-    if (erreur.code === 'prix_change') return `Le prix de « ${nom} » a changé depuis l’affichage : relis-le.`;
-    if (erreur.code === 'pas_en_hausse') return `Le prix de « ${nom} » n’est plus en hausse sur la période : recharge la page.`;
-    if (erreur.code === 'aucun_achat') return `« ${nom} » n’a aucun achat sur la période : il n’y a pas de prix à accepter. Recharge la page.`;
-  }
-  return erreur?.message || 'Les hausses n’ont pas pu être acceptées.';
 }

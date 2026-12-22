@@ -17,6 +17,7 @@ import {
   cadreDuNumero, sansCadreDeLigne, statutReperes, bulleReperes, phraseReperes,
 } from '../js/modules/achatsfactures/reperes-facture.js';
 import { pdfDeRangees, ligne, texte, hautFraction } from './_factures-reperage-pdf.js';
+import { rangeesAvecPositions } from '../functions/src/base/pdf-positions.js';
 import { fausseBase, cadre, pagesVides, CONFIG, stockageFaux } from './_refaire-cadres-base.js';
 
 const racine = new URL('..', import.meta.url);
@@ -314,5 +315,101 @@ describe('CAD11 « Refaire les cadres » et le lot', () => {
     assert.ok(SQL_RATTRAPABLES.includes('r.nature not in (\'facture\', \'date\', \'total_ht\', \'total_tva\', \'total_ttc\')'));
     assert.equal(lot.match(/nature not in \(\$\{LISTE_ENTETE_SQL\}\)/g).length, 3);
     assert.ok(!/<> 'facture'/.test(lot), 'plus aucun filtre sur le numéro seul');
+  });
+});
+
+// ── AG-A (22/12/2026) : le total dont les milliers sont un morceau à part, et le titre daté répété à une autre hauteur sur les pages suivantes. Un test par critère ; tout est inventé. ──
+/** Une rangée de total écrite en morceaux : [[x, texte], ...], après « TOTAL », « TTC », « EUR ». */
+const enMorceaux = (morceaux, y = 460, intitule = [[330, 'TOTAL'], [370, 'TTC'], [420, 'EUR']]) => [...intitule, ...morceaux].map(([x, t]) => ({ x, y, t }));
+// Le lecteur de PDF recolle deux textes proches de la même police : les morceaux sont donc posés tels quels, avec la largeur de leurs caractères (8 points), par la fonction qui range les vrais.
+const LARGEUR_8 = (t) => [...t].reduce((n, ch) => n + (/[ ,.]/.test(ch) ? 2.22 : /-/.test(ch) ? 2.66 : 4.45), 0);
+const VUE = { largeur: 595, hauteur: 842, dir: 'gd', rectangle: ([x1, y1, x2, y2]) => [x1, 842 - y1, x2, 842 - y2] };
+const pageEnMorceaux = (rangs) => [rangeesAvecPositions(rangs.flat().map(({ x, y, t }) => ({ str: t, transform: [8, 0, 0, 8, x, y], width: LARGEUR_8(t), height: 8 })), VUE)];
+const avecTTC = (rangee, montant_ttc) => reperer(pageEnMorceaux(facture({ totaux: [...TOTAUX.slice(0, 2), rangee] })), { extraction: { ...EXTRACTION, montant_ttc } });
+const sansCadreTTC = (r, raison, message) => assert.deepEqual([r.de('total_ttc'), r.raisons.total_ttc], [[], raison], message);
+
+describe('AG-A le total écrit en plusieurs morceaux', () => {
+  test('AG-A1 « 1 | 250,00 » lu 1 250,00 : UN cadre, qui couvre les deux morceaux', () => {
+    const r = avecTTC(enMorceaux([[480, '1'], [489, '250,00']]), 1250);
+    assert.equal(r.de('total_ttc').length, 1);
+    const [c] = r.de('total_ttc');
+    aLaHauteur(c, 460);
+    assert.ok(c.x * 595 < 480 && (c.x + c.largeur) * 595 > 513 && c.x * 595 > 470, `du « 1 » à la fin de « 250,00 » : ${JSON.stringify(c)}`);
+    assert.deepEqual(r.raisons, {});
+  });
+  test('AG-A1 les millions (« 1 | 234 | 500,00 ») : un cadre depuis le premier morceau', () => {
+    const r = avecTTC(enMorceaux([[470, '1'], [479, '234'], [499, '500,00']]), 1234500);
+    assert.equal(r.de('total_ttc').length, 1);
+    assert.ok(r.de('total_ttc')[0].x * 595 < 470);
+  });
+  test('AG-A2 la même rangée lue 250,00 : le cadre d\'aujourd\'hui, sur « 250,00 » seul ; un total déjà trouvé ne change jamais à cause d\'un total en morceaux', () => {
+    const r = avecTTC(enMorceaux([[480, '1'], [489, '250,00']]), 250);
+    assert.equal(r.de('total_ttc').length, 1);
+    assert.ok(r.de('total_ttc')[0].x * 595 > 486, 'le « 1 » reste dehors');
+    const deux = reperer(pageEnMorceaux(facture({ totaux: [...TOTAUX.slice(0, 2), total(460, 'Total TTC', '1 250,00'), enMorceaux([[480, '-1'], [492, '250,00']], 440)] })), { extraction: { ...EXTRACTION, montant_ttc: 1250 } });
+    aLaHauteur(deux.de('total_ttc')[0], 460);
+  });
+  test('AG-A3 un avoir « -4 | 500,00 », lu -4 500,00 ou 4 500,00 : un cadre, signe compris ; le même total écrit ailleurs sans le signe : « ambigu »', () => {
+    const avoir = enMorceaux([[480, '-4'], [493, '500,00']]);
+    for (const lu of [-4500, 4500]) {
+      const r = avecTTC(avoir, lu);
+      assert.equal(r.de('total_ttc').length, 1);
+      assert.ok(r.de('total_ttc')[0].x * 595 < 480);
+    }
+    const r = reperer(pageEnMorceaux(facture({ totaux: [avoir, enMorceaux([[480, '4'], [489, '500,00']], 440)] })), { extraction: { ...EXTRACTION, montant_ttc: -4500 } });
+    sansCadreTTC(r, 'ambigu');
+  });
+  test('AG-A4 morceau trop loin, avec une lettre, de 4 chiffres, qui commence par 0, ou bout d\'un nombre plus long : rien de collé, « non_trouve »', () => {
+    for (const [nom, morceaux, lu] of [
+      ['trop loin', [[460, '1'], [489, '250,00']], 1250],
+      ['une lettre', [[474, 'A1'], [489, '250,00']], 1250],
+      ['quatre chiffres', [[465, '2001'], [489, '250,00']], 2001250],
+      ['commence par 0', [[478, '01'], [492, '250,00']], 1250],
+      ['nombre plus long', [[459, '12'], [472, '100'], [491, '250,00']], 100250],
+      ['nombre plus long, bout court', [[471, '5'], [480, '1'], [489, '250,00']], 1250],
+      ['quatre morceaux', [[450, '3'], [459, '100'], [478, '200'], [497, '250,00']], 100200250],
+      ['un taux', [[480, '1'], [489, '250,00 %']], 1250],
+    ]) sansCadreTTC(avecTTC(enMorceaux(morceaux), lu), 'non_trouve', nom);
+  });
+  test('AG-A4 sans largeur lue dans le PDF, ou sur une page tournée : rien de collé', () => {
+    const pages = pageEnMorceaux(facture({ totaux: [...TOTAUX.slice(0, 2), enMorceaux([[480, '1'], [489, '250,00']])] }));
+    const plus = { extraction: { ...EXTRACTION, montant_ttc: 1250 } };
+    assert.equal(reperer(pages, plus).de('total_ttc').length, 1);
+    for (const abime of [{ w: 0 }, { w: undefined }, { dir: 'hb' }]) sansCadreTTC(reperer(pages.map((p) => p.map((r) => r.map((m) => ({ ...m, ...abime })))), plus), 'non_trouve', JSON.stringify(abime));
+  });
+  test('AG-A4 un autre intitulé (« Acompte », « Sous-total TTC ») : jamais entouré', () => {
+    for (const intitule of [[[330, 'Acompte']], [[330, 'Sous-total TTC']]]) sansCadreTTC(avecTTC(enMorceaux([[480, '1'], [489, '250,00']], 460, intitule), 1250), 'non_trouve');
+  });
+  test('AG-A5 deux fois le montant en morceaux sous « TOTAL TTC », sur la même rangée : « ambigu »', () => {
+    sansCadreTTC(avecTTC(enMorceaux([[450, '1'], [459, '250,00'], [510, '1'], [519, '250,00']]), 1250), 'ambigu');
+  });
+});
+
+describe('AG-A le titre daté répété à une autre hauteur', () => {
+  const NUMERO = EXTRACTION.numero;
+  /** Une page par rangée de titre : [hauteur, x, texte] (ou plusieurs rangées), puis une ligne ; les totaux sur la dernière. */
+  const factureDe = async (...titres) => reperer(await pagesDe(...titres.map((t, i) => [
+    ...(Array.isArray(t[0]) ? t : [t]).map(([y, x, s]) => texte(y, s, x)),
+    ...(i < 2 ? [ligne(660, `REF-A${i + 1}`, i ? 'Article fictif deux' : 'Article fictif un', i ? '4' : '10', i ? '400,00' : '600,00')] : []), ...(i === titres.length - 1 ? TOTAUX : []),
+  ])));
+  const T = `Facture ${NUMERO} du 12/12/2026`;
+  const ambigu = (r, message) => assert.deepEqual([r.de('date'), r.raisons.date], [[], 'ambigu'], message);
+
+  test('AG-A6 page 1 à une hauteur, pages 2 et 3 à une autre (même x, numéro présent) : le cadre de la page 1 ; aussi sur deux pages', async () => {
+    for (const titres of [[[740, 40, T], [760, 40, T], [760, 40, T]], [[740, 40, T], [760, 40, T]]]) {
+      const r = await factureDe(...titres);
+      assert.deepEqual(r.de('date').map((c) => c.page), [1]);
+      aLaHauteur(r.de('date')[0], 740);
+    }
+  });
+  test('AG-A7 une rangée sans le numéro, un autre x, deux dates sur une page, ou des pages suivantes à des hauteurs différentes : « ambigu »', async () => {
+    ambigu(await factureDe([740, 40, T], [760, 40, 'Date de facture : 12/12/2026']), 'sans le numéro');
+    ambigu(await factureDe([740, 40, T], [760, 80, T]), 'x différent');
+    ambigu(await factureDe([740, 40, T], [[760, 40, T], [720, 40, T]]), 'deux dates sur une page');
+    ambigu(await factureDe([740, 40, T], [760, 40, T], [720, 40, T]), 'hauteurs différentes');
+  });
+  test('AG-A7 un numéro de moins de 6 caractères ne prouve rien : « ambigu »', async () => {
+    const pages = await pagesDe([texte(740, 'Facture F1234 du 12/12/2026'), ligne(660, 'REF-A1', 'Article fictif un', '10', '600,00')], [texte(760, 'Facture F1234 du 12/12/2026'), ligne(660, 'REF-A2', 'Article fictif deux', '4', '400,00'), ...TOTAUX]);
+    ambigu(reperer(pages, { extraction: { ...EXTRACTION, numero: 'F1234' } }));
   });
 });

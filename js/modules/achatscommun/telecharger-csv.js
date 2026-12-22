@@ -3,8 +3,11 @@
 import { h } from '../../os/ui.js';
 
 /** Télécharge un texte comme fichier CSV (type text/csv en UTF-8 ; l'adresse temporaire est libérée juste après le clic). */
-export function telechargerCsv(nom, contenu) {
-  const adresse = URL.createObjectURL(new Blob([contenu], { type: 'text/csv;charset=utf-8' }));
+export const telechargerCsv = (nom, contenu) => telechargerBlob(nom, new Blob([contenu], { type: 'text/csv;charset=utf-8' }));
+
+/** Enregistre un contenu déjà lu (Blob) sous le nom donné (le PDF d'une facture citée dans un message, 22/12/2026). */
+export function telechargerBlob(nom, blob) {
+  const adresse = URL.createObjectURL(blob);
   const lien = h('a', { href: adresse, download: nom });
   document.body.append(lien);
   lien.click();
