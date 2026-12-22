@@ -322,6 +322,35 @@ test('P6.9 adresses : canoniques gardées ; alias dev, dev/<vue>, liste/a-contro
   await capture(page, 'P6.9-adresses');
 });
 
+test('P6.9 (course, 22/12/2026) : la lecture de l’ancienne vue qui finit entre le changement d’adresse et son événement ne remet pas son adresse ; la nouvelle vue s’affiche', async ({ page }) => {
+  // un écouteur posé AVANT ceux de l'application retient l'événement « hashchange » quand le test le demande (l'adresse change, son événement n'arrive pas encore)
+  await demarrer(page, { avant: () => { window.addEventListener('hashchange', (e) => { if (window.__retenirHash) e.stopImmediatePropagation(); }); } });
+  // la lecture de la liste est retenue : elle finira APRÈS que l'adresse a changé
+  await page.evaluate(() => {
+    let ouvrir; const promesse = new Promise((r) => { ouvrir = r; });
+    window.__faux.attentes.push({ chemin: '/rest/v1/factures', promesse, ouvrir });
+    window.__lacherFactures = ouvrir;
+  });
+  await page.goto('/?emulateurs=1#/achatsfactures/liste/a-examiner');
+  await expect(titre(page)).toContainText('Factures en cours');
+  await expect(page.locator('[data-etat="chargement"]')).toHaveCount(1); // la lecture est bien retenue : la liste n'est pas encore prête
+  await page.evaluate(() => { window.__retenirHash = true; });
+  await page.goto('/?emulateurs=1#/achatsfactures/liste/acceptees-malgre-alerte');
+  expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
+  // l'ancienne vue finit sa lecture pendant ce temps-là
+  await page.evaluate(() => window.__lacherFactures());
+  await expect(page.locator('[data-etat="chargement"]')).toHaveCount(0);
+  await expect(titre(page)).toContainText('Factures en cours'); // l'ancienne vue, encore montée, a fini de se dessiner
+  expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte'); // elle n'a PAS remis son adresse
+  // l'événement arrive : la nouvelle vue s'affiche
+  await page.evaluate(() => {
+    window.__retenirHash = false;
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+  });
+  await expect(titre(page)).toContainText('Acceptées malgré alerte');
+  expect(await hash(page)).toBe('#/achatsfactures/liste/acceptees-malgre-alerte');
+});
+
 test('P6.10 menu et état : « Factures » n’ouvre aucun onglet (le menu = une page), sans filtre ni recherche mais avec le même tri ; l’entrée de la même adresse ne remonte pas l’écran', async ({ page }) => {
   await demarrer(page);
   await versLaListe(page);
