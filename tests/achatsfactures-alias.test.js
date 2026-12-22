@@ -15,10 +15,10 @@ const ANCIEN = { nom: 'Société Exemple', siren: SIREN, alias: ['MODELE', 'ETS 
 const identite = (alias = ANCIEN.alias) => identiteDestinataire(FICHE, { ...ANCIEN, alias })
 const fact = (d) => ({ destinataire: { nom: null, siret: null, siren: null, adresse: null, ...d } })
 const dest = (d, i = identite()) => controleDestinataire(fact(d), i)
-const PHRASE = 'Adressée au client (alias déclaré dans les réglages)'
+const PHRASE = 'Adressée à l’entreprise (nom déclaré dans les réglages)' // B7, relecture du 22/12 : un seul mot, « noms de l’entreprise »
 
 describe('1 : un alias identique est reconnu, en vert, sans adresse', () => {
-  test('1 : alias identique → vert, la phrase dit « alias déclaré dans les réglages »', () => {
+  test('1 : alias identique → vert, la phrase dit « nom déclaré dans les réglages »', () => {
     const c = dest({ nom: 'MODELE' })
     assert.deepEqual([c.etat, c.phrase], ['ok', PHRASE])
     assert.equal(dest({ nom: 'ETS MODELE 7' }).phrase, PHRASE)
@@ -54,9 +54,9 @@ describe('2 : les garde-fous restent', () => {
     assert.equal(dest({ nom: 'MODELE' }, sans).etat, 'anomalie')
     assert.deepEqual([...avant.alias], [])
   })
-  test('7 : un nom accepté (non alias) garde son orange ; l’alias ne le remplace pas', () => {
+  test('7 : un nom accepté (non alias) est vert « Nom concordant » (B7) ; l’alias ne le remplace pas', () => {
     const i = identiteDestinataire(FICHE, { ...ANCIEN, noms: ['Nom Accepté'] })
-    assert.deepEqual([dest({ nom: 'Nom Accepté' }, i).etat, dest({ nom: 'Nom Accepté' }, i).phrase], ['alerte', 'Sans SIREN ni SIRET : nom concordant'])
+    assert.deepEqual([dest({ nom: 'Nom Accepté' }, i).etat, dest({ nom: 'Nom Accepté' }, i).phrase], ['ok', 'Nom concordant'])
   })
   test('8 : l’alias d’un espace ne vaut rien pour un autre espace (pas de mélange)', () => {
     const autreEspace = identiteDestinataire({ ...FICHE, siren: SIREN_AUTRE, raison_sociale: 'Autre Société' }, { nom: 'Autre Société', siren: SIREN_AUTRE, alias: ['AUTRE'] })

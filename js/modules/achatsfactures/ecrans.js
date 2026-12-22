@@ -48,7 +48,7 @@ function ajouterFeuille() {
 
 /**
  * Réglages du module : sa table dans la « Sauvegarde complète des achats » (.zip) et sa propre section d'export, repliée sous « Sauvegardes séparées » ; puis
- * « Noms du client sur les factures » (PR AL, tous les comptes) juste au-dessus de « Lecture des factures » (titulaire seul).
+ * « Noms de l’entreprise sur les factures » (PR AL, tous les comptes) juste au-dessus de « Lecture des factures » (titulaire seul).
  */
 export function reglages(page, ctx) {
   reglagesExportFactures(zoneSauvegardesAchats(page, { module: 'achatsfactures', table: 'Factures', fabriquer: () => fichierFactures() }, ctx));

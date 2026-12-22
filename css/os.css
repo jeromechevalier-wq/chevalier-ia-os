@@ -510,9 +510,15 @@ html.avec-bandeau-serveur-test :is(.coquille, .zone) { min-height: calc(100dvh -
 #reglages-alias-client .alias-lien { margin: var(--esp-3) 0 0; font-size: var(--fs-menu); }
 #reglages-alias-client .alias-lien a { color: var(--lien); }
 #reglages-alias-client .alias-liste { display: flex; flex-direction: column; gap: var(--esp-3); }
-#reglages-alias-client .alias-ligne { display: flex; align-items: center; justify-content: space-between; gap: var(--esp-3); min-height: var(--h-ctrl); padding: 0 var(--esp-3) 0 var(--esp-5); border: 1px solid var(--bordure); border-radius: var(--rayon-petit); }
 #reglages-alias-client .alias-nom { overflow-wrap: anywhere; }
-#reglages-alias-client .alias-gestes { display: inline-flex; gap: var(--esp-1); }
+#reglages-alias-client .alias-origine { display: block; }
+/* B7 (22/12/2026) : la table des noms retenus, même mise en page que « Noms de chantiers lus » (PR 1285, .noms-lus-table) ; à partager avec elle après sa fusion. */
+.table-noms-retenus { width: 100%; border-collapse: collapse; font-size: var(--fs-texte); }
+.table-noms-retenus th, .table-noms-retenus td { padding: var(--esp-2) var(--esp-3); border-bottom: 1px solid var(--bordure); text-align: start; vertical-align: middle; }
+.table-noms-retenus th { font-size: var(--fs-petit); font-weight: var(--poids-moyen); color: var(--texte2); }
+.table-noms-retenus tbody tr:last-child td { border-bottom: 0; }
+.table-noms-retenus .nombre { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.table-noms-retenus td:last-child:not(.nombre):not([colspan]) { text-align: end; width: 1%; white-space: nowrap; }
 #reglages-alias-client .alias-vide { margin: 0; color: var(--texte2); font-style: italic; }
 #reglages-alias-client .alias-ajouter { display: flex; align-items: center; flex-wrap: wrap; gap: var(--esp-4); }
 #reglages-alias-client .alias-saisie { display: flex; flex-direction: column; gap: var(--esp-3); }
