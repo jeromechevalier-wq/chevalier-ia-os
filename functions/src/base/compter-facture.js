@@ -72,10 +72,26 @@ export const SQL_POINTS_ACQUITTES = `select controle, etat_constate, constat, au
 /** 145 est-elle installée (fonctions vues dans le catalogue du rôle, avant toute requête : une requête en échec ferait échouer les suivantes) ? */
 export const comptageInstalle = (cat) => cat?.fonctions?.has?.(FONCTION_COMPTER) === true && cat.fonctions.has(FONCTION_INTERRUPTEUR);
 
-/** L'interrupteur de l'espace : vrai seulement si la base a 145 ET qu'il est allumé. Base sans 145 : éteint (tout marche comme avant). */
+/**
+ * L'interrupteur de l'espace : vrai seulement si la base a 145 ET qu'il est allumé. Base sans 145 : éteint (tout marche comme avant).
+ * Lu sous un POINT DE REPRISE (relecture Fable du 22/12) : le catalogue de la porte est gardé quelques minutes en mémoire ; juste après le retour arrière
+ * (`145-revenir.sql`), il dit encore « la fonction existe » alors qu'elle n'existe plus. L'erreur « fonction inconnue » (42883) de cette lecture est alors annulée par le
+ * point de reprise (la transaction de « accepter » ou de « rouvrir » continue) et veut dire ÉTEINT. Toute autre erreur remonte : la porte la traduit.
+ */
+export const POINT_INTERRUPTEUR = 'comptage_interrupteur';
 export async function sansValidationActif(cx, cat) {
   if (!cat?.fonctions?.has?.(FONCTION_INTERRUPTEUR)) return false;
-  return (await cx.interroger(SQL_INTERRUPTEUR, []))?.rows?.[0]?.actif === true;
+  await cx.interroger(`savepoint ${POINT_INTERRUPTEUR}`, []);
+  try {
+    const res = await cx.interroger(SQL_INTERRUPTEUR, []);
+    await cx.interroger(`release savepoint ${POINT_INTERRUPTEUR}`, []);
+    return res?.rows?.[0]?.actif === true;
+  } catch (e) {
+    await cx.interroger(`rollback to savepoint ${POINT_INTERRUPTEUR}`, []);
+    await cx.interroger(`release savepoint ${POINT_INTERRUPTEUR}`, []);
+    if (e?.code === '42883') return false; // fonction absente (retour arrière tout juste joué) : éteint, sans erreur
+    throw e;
+  }
 }
 
 /**

@@ -184,7 +184,7 @@ set search_path = public, pg_temp as $$
 begin
   if new.origine = 'personne' then
     if not public.assignations_ouvertes(new.facture_id) then
-      raise exception 'D''abord les contrôles : cette facture a encore un point à vérifier' using errcode = 'P0001', detail = 'controles_d_abord';
+      raise exception 'D''abord les contrôles et l''agence : cette facture ne compte pas encore' using errcode = 'P0001', detail = 'controles_d_abord';
     end if;
   end if;
   return new;
@@ -205,7 +205,7 @@ begin
     select p.case_code, p.objet_type, p.objet_cle into v_case, v_type, v_cle from public.propositions_ia p where p.id = new.proposition_id;
     if found and v_type = 'facture' and v_case = 'bl' then
       if not public.assignations_ouvertes(v_cle::uuid) then
-        raise exception 'D''abord les contrôles : cette facture a encore un point à vérifier' using errcode = 'P0001', detail = 'controles_d_abord';
+        raise exception 'D''abord les contrôles et l''agence : cette facture ne compte pas encore' using errcode = 'P0001', detail = 'controles_d_abord';
       end if;
     end if;
   end if;

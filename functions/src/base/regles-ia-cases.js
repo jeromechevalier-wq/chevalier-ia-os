@@ -35,7 +35,8 @@ export const MESSAGES_CASES = Object.freeze({
   facture_archivee: 'La facture est encore marquée archivée (ancien archivage) : la mise à jour de la base n\'est pas faite.',
   agence_par_acceptation: 'L\'agence se choisit en acceptant la facture.',
   // 145 (« d'abord les contrôles, ensuite les assignations ») : la même phrase que le refus d'affecter (achats-base.js, REFUS_AFFECTATION).
-  controles_d_abord: 'D’abord les contrôles : cette facture a encore un point à vérifier.',
+  // Vraie dans les deux cas du refus (un point des contrôles reste à vérifier, OU tout est vert et il manque seulement l'agence). Phrase définitive : à choisir avec le propriétaire.
+  controles_d_abord: 'D’abord les contrôles et l’agence : cette facture ne compte pas encore.',
   case_non_attendue: 'Cette case n\'est pas attendue pour cette facture.',
   valeur_invalide: 'Cette valeur n\'existe pas pour cette case.',
   chantier_ferme: 'Ce chantier est terminé, suspendu ou archivé.',

@@ -9,12 +9,13 @@ import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/s
 import { creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, REFUS_AFFECTATION, ligneDeJournalAchatsBase, NOMBRES_JOURNAL, traduireErreurAchats } from '../functions/src/base/achats-base.js';
 import {
   SQL_INTERRUPTEUR, SQL_VERROU_FICHE, SQL_POINTS_ACQUITTES, MESSAGES_PAS_COMPTEE, MESSAGE_COMPTAGE_PAS_INSTALLE, MESSAGE_COMPTAGE_PAS_BRANCHE, MESSAGE_VALIDATION_RETIREE,
-  MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_LECTURE_PARTIELLE, MESSAGE_CONTROLE_NON_FAIT, reponseComptage, reponseEssaiComptage, regleAgence,
+  MESSAGE_REOUVERTURE_RETIREE, MESSAGE_ESSAI_LECTURE_PARTIELLE, MESSAGE_CONTROLE_NON_FAIT, reponseComptage, reponseEssaiComptage, regleAgence, POINT_INTERRUPTEUR,
 } from '../functions/src/base/compter-facture.js';
+import { service as serviceAssistant, fausseBase, donneesDeBase, FONCTIONS as FONCTIONS_ASSISTANT, CONFIG as CONFIG_ASSISTANT, EMAIL, F1, F2, AG_ACTIVE, id as idEssai } from './_achats-essai.js';
 import { MESSAGES_CASES } from '../functions/src/base/regles-ia-cases.js';
 import { ErreurLecturePartielle } from '../functions/partage/modules/achatsfactures/statut-controles.js';
 import { niveauPastille, passeLesControles, pourquoiPasEncore, PHRASES_PAS_ENCORE, calculerPastilles } from '../js/modules/achatsfactures/pastilles.js';
-import { controlerFacture, sirenDe } from '../js/modules/achatsfactures/controles.js';
+import { controlerFacture, sirenDe, pointsAffiches } from '../js/modules/achatsfactures/controles.js';
 import { MARQUE_LECTURE_DIFFEREE } from '../js/modules/achatsfactures/logique.js';
 import { ACTIONS_PAR_LA_PORTE, ACTIONS_PORTE_SEULEMENT } from '../js/os/actions-metier.js';
 import { IDENT, listeCompleteIbanConnu, nombreLignes } from './_donnees-achatsfactures.js';
@@ -43,7 +44,8 @@ const RELATIONS = [
 ];
 
 /** Un faux pg : `installe` (145 dans le catalogue), `allume` (l'interrupteur), `rendu` (ce que rend factures_compter), `agences` / `fournisseurs` (lus par l'essai). */
-function base({ installe = true, sans142 = false, allume = true, rendu = { comptee: true, deja: false, raison: null, decision_id: DECISION }, agences = [], fournisseurs = [], acquittes = [] } = {}) {
+function base({ installe = true, sans142 = false, allume = true, rendu = { comptee: true, deja: false, raison: null, decision_id: DECISION }, agences = [], fournisseurs = [], acquittes = [],
+  interrupteurEnPanne = null } = {}) {
   const journal = [];
   const ouvertures = { n: 0 };
   const ouvrir = async () => {
@@ -53,6 +55,8 @@ function base({ installe = true, sans142 = false, allume = true, rendu = { compt
         journal.push({ sql, valeurs });
         if (sql === SQL_CATALOGUE_RELATIONS) return { rows: sans142 ? RELATIONS.filter((r) => r.relation !== 'v_factures_points_acquittes') : RELATIONS };
         if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: [...FONCTIONS_AVANT, ...(installe ? FONCTIONS_145 : [])] };
+        // `interrupteurEnPanne` : le catalogue (gardé en mémoire) dit que la fonction existe, la base répond l'erreur de ce code (42883 = fonction inconnue, après le retour arrière).
+        if (sql === SQL_INTERRUPTEUR && interrupteurEnPanne) throw Object.assign(new Error('texte interne de pg : ne sort jamais'), { code: interrupteurEnPanne });
         if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: allume }] };
         if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
         if (sql === SQL_POINTS_ACQUITTES) return { rows: acquittes };
@@ -219,6 +223,96 @@ describe('C16 essayerDeCompter ne compte JAMAIS une facture pas lue ni un contr�
   });
 });
 
+describe('C16 la VRAIE lecture de la fiche (contexteComptage de assistant-achats.js), jouée contre le faux pg de l’assistant', () => {
+  // Le service de l'assistant et la porte des Achats partagent la même fausse base (les données de tests/_achats-essai.js, lues par les vraies requêtes de la fiche) ; la porte
+  // reçoit la vraie `contexteComptage`, comme dans functions/src/index.js. Les fonctions de 145 et la vue de 142 sont ajoutées au catalogue.
+  const monter = ({ donnees = donneesDeBase(), rendu = { comptee: true, deja: false, raison: null } } = {}) => {
+    const b = fausseBase({
+      donnees, fonctions: [...FONCTIONS_ASSISTANT, ...FONCTIONS_145],
+      colonnesEnPlus: { v_factures_points_acquittes: ['facture_id', 'controle', 'etat_constate', 'constat', 'autre_facture_id'] },
+      panne: (sql) => {
+        if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: true }] };
+        if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
+        if (sql === SQL_POINTS_ACQUITTES) return { rows: [] };
+        if (/"factures_compter"/.test(sql)) return { rows: [{ valeur: rendu }] };
+        return null;
+      },
+    });
+    const assistant = serviceAssistant({ base: b });
+    const vus = [];
+    const porte = creerServiceAchatsBase({
+      lireConfiguration: async () => CONFIG_ASSISTANT, ouvrirConnexion: b.ouvrir, estCompteAutorise: async () => true,
+      controlesFacture: { contexte: async (...a) => { const k = await assistant.s.contexteComptage(...a); vus.push(k); return k; }, lireIdentite: async () => ({}) },
+    });
+    const choisir = (factureId, agenceId = AG_ACTIVE) => porte.executer({ voie: 'navigateur', email: EMAIL }, { action: 'choisir_agence_facture', facture_id: factureId, agence_id: agenceId });
+    return { b, assistant, vus, choisir, comptages: () => b.journal.filter((j) => /"factures_compter"/.test(j.sql)) };
+  };
+
+  test('C16 la fiche « à traiter » est lue pour de bon : la facture, ses lignes, ses voisines, l’agence demandée, la case « test » ; le verdict est celui de la fiche de l’assistant', async () => {
+    const m = monter();
+    const r = await m.choisir(F1);
+    assert.equal(m.vus.length, 1);
+    const k = m.vus[0];
+    // La forme réelle rendue par les lectures de la fiche (lireUneFacture, lireContexteControles, lireUneAgence, lireTests).
+    assert.deepEqual([k.facture.id, k.facture.statut, k.facture.fournisseur, k.facture.numero], [F1, 'a_valider', 'Matériaux Essai', 'FA-1']);
+    assert.equal(k.ctx.lignes.length, 1, 'la ligne de la facture est lue');
+    assert.ok(k.ctx.meme === null || Array.isArray(k.ctx.meme));
+    assert.ok(k.ctx.contenu && typeof k.ctx.contenu === 'object', 'le contexte de « même contenu » est lu (avecContenu)');
+    assert.deepEqual([k.agence.id, k.agence.fournisseur.nom], [AG_ACTIVE, 'Matériaux Essai']);
+    assert.equal(k.test, false);
+    assert.ok('identite' in k);
+    // Le verdict : jamais « un contrôle n'a pas pu être fait » ni « introuvable » (ce que donnerait une lecture cassée) ; le MÊME que celui de la fiche lue par l'assistant.
+    assert.ok(!['controle_non_fait', 'facture_introuvable', 'pas_allume'].includes(r.raison), `raison ${r.raison}`);
+    const controles = controlerFacture(k.facture, k.ctx.meme, k.ctx.lignes, k.identite, { contenu: { ...k.ctx.contenu, test: k.test }, ibansReconnus: k.ctx.ibansReconnus,
+      ...(k.ctx.memesDoublon !== undefined ? { memesDoublon: k.ctx.memesDoublon } : {}) });
+    assert.equal(r.comptee, passeLesControles(controles, k.facture));
+    assert.equal(m.comptages().length, r.comptee ? 1 : 0);
+    if (!r.comptee) {
+      assert.equal(r.raison, pourquoiPasEncore(k.facture, controles).code === 'points' ? 'controles' : pourquoiPasEncore(k.facture, controles).code);
+      if (r.raison === 'controles') {
+        assert.deepEqual(r.points.map((p) => p.code), pointsAffiches(controles).map((p) => p.code), 'les points rendus sont ceux des contrôles de la fiche lue');
+        assert.ok(r.points.length > 0);
+      }
+    }
+    // Les lectures passent par les vraies requêtes de la fiche, dans la transaction de la porte, après le verrou.
+    const s = m.b.sqls();
+    assert.ok(s.indexOf(SQL_VERROU_FICHE) < s.findIndex((q) => /from public\."factures"/.test(q)));
+    assert.ok(s.some((q) => /from public\."lignes_facture"/.test(q)) && s.some((q) => /from public\."etablissements_fournisseur"/.test(q)));
+  });
+
+  test('C16 facture déjà décidée : seule la facture est lue, la base répond ; facture inconnue : « introuvable », rien de compté', async () => {
+    let m = monter({ rendu: { comptee: true, deja: true, raison: null } });
+    let r = await m.choisir(F2);
+    assert.deepEqual(Object.keys(m.vus[0]), ['facture']);
+    assert.equal(m.vus[0].facture.statut, 'acceptee');
+    assert.deepEqual([r.comptee, r.deja, m.comptages().length], [true, true, 1]);
+    m = monter();
+    r = await m.choisir(idEssai(999));
+    assert.deepEqual(m.vus[0], { facture: null });
+    assert.deepEqual([r.comptee, r.raison, m.comptages().length], [false, 'facture_introuvable', 0]);
+  });
+
+  test('C16 une lecture de la fiche en panne (table des lignes illisible) : jamais comptée, « un contrôle n’a pas pu être fait », aucun texte interne', async () => {
+    const d = donneesDeBase();
+    const b = fausseBase({
+      donnees: d, fonctions: [...FONCTIONS_ASSISTANT, ...FONCTIONS_145], colonnesEnPlus: { v_factures_points_acquittes: ['facture_id', 'controle', 'etat_constate', 'constat', 'autre_facture_id'] },
+      panne: (sql) => {
+        if (sql === SQL_INTERRUPTEUR) return { rows: [{ actif: true }] };
+        if (sql === SQL_VERROU_FICHE) return { rows: [{ la: 1 }] };
+        if (/from public\."factures"/.test(sql) && !/count\(\*\)/.test(sql)) throw Object.assign(new Error('texte interne de pg'), { code: '57014' });
+        return null;
+      },
+    });
+    const assistant = serviceAssistant({ base: b });
+    const porte = creerServiceAchatsBase({ lireConfiguration: async () => CONFIG_ASSISTANT, ouvrirConnexion: b.ouvrir, estCompteAutorise: async () => true,
+      controlesFacture: { contexte: (...a) => assistant.s.contexteComptage(...a), lireIdentite: async () => ({}) } });
+    const r = await porte.executer({ voie: 'navigateur', email: EMAIL }, { action: 'choisir_agence_facture', facture_id: F1, agence_id: AG_ACTIVE });
+    assert.deepEqual([r.comptee, r.raison, r.message], [false, 'controle_non_fait', MESSAGE_CONTROLE_NON_FAIT]);
+    assert.ok(!b.journal.some((j) => /"factures_compter"/.test(j.sql)));
+    assert.doesNotMatch(JSON.stringify(r), /texte interne/);
+  });
+});
+
 describe('C17 choisir_agence_facture (la porte)', () => {
   test('C17 les listes : une personne, faisable à blanc, fermée à n8n ; la vue du comptage jamais à n8n, pas encore à l’écran ; porte seulement côté écran', () => {
     for (const a of ['choisir_agence_facture', 'compter_essai']) {
@@ -359,6 +453,35 @@ describe('C18 écran périmé ou appel fabriqué : accepter et rouvrir sont refu
       assert.equal(b.anciens().length, 1);
       assert.ok(!b.sqls().includes(SQL_INTERRUPTEUR), 'base sans 145 : l’interrupteur n’est pas interrogé');
     }
+  });
+  test('C18 juste après le retour arrière (fonction encore dans le catalogue gardé en mémoire, absente de la base) : éteint, sans erreur ; accepter et rouvrir marchent', async () => {
+    for (const demande of [ACCEPTER, ROUVRIR]) {
+      const b = base({ interrupteurEnPanne: '42883' });
+      assert.deepEqual(await service(b).executer(ECRAN, demande), { ok: true });
+      assert.equal(b.anciens().length, 1, 'l’ancien geste est bien fait');
+      const s = b.sqls();
+      const i = s.indexOf(SQL_INTERRUPTEUR);
+      // La lecture est sous un point de reprise, annulé AVANT l'ancien geste : la transaction n'est pas cassée.
+      assert.deepEqual(s.slice(i - 1, i + 3), [`savepoint ${POINT_INTERRUPTEUR}`, SQL_INTERRUPTEUR, `rollback to savepoint ${POINT_INTERRUPTEUR}`, `release savepoint ${POINT_INTERRUPTEUR}`]);
+      assert.ok(s.indexOf(`rollback to savepoint ${POINT_INTERRUPTEUR}`) < s.indexOf(b.anciens()[0].sql));
+      assert.equal(s.at(-1), 'commit');
+    }
+    // « Choisir l'agence » dans le même état : « pas en service », rien d'écrit, aucune erreur.
+    const b = base({ interrupteurEnPanne: '42883' });
+    const r = await service(b, { contexte: contexteDe('a12') }).executer(ECRAN, CHOISIR);
+    assert.deepEqual([r.comptee, r.raison, b.comptages().length], [false, 'pas_allume', 0]);
+    // Une AUTRE erreur (délai dépassé) n'est pas prise pour « éteint » : elle remonte, rien n'est accepté à l'aveugle, aucun texte interne ne sort.
+    const p = base({ interrupteurEnPanne: '57014' });
+    const e = await refus(service(p).executer(ECRAN, ACCEPTER));
+    assert.ok(e && e.statut >= 500, 'une erreur de la base, pas un succès');
+    assert.doesNotMatch(`${e.message} ${JSON.stringify(e.details ?? null)}`, /texte interne/);
+    assert.equal(p.anciens().length, 0);
+    assert.equal(p.sqls().at(-1), 'rollback');
+    // Éteint ou allumé sans panne : le point de reprise est relâché.
+    const n = base({ allume: false });
+    await service(n).executer(ECRAN, ACCEPTER);
+    const sn = n.sqls();
+    assert.deepEqual(sn.slice(sn.indexOf(SQL_INTERRUPTEUR) - 1, sn.indexOf(SQL_INTERRUPTEUR) + 2), [`savepoint ${POINT_INTERRUPTEUR}`, SQL_INTERRUPTEUR, `release savepoint ${POINT_INTERRUPTEUR}`]);
   });
   test('C18 les autres gestes ne lisent jamais l’interrupteur', async () => {
     const b = base({ allume: true });
