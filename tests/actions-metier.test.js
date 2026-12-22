@@ -217,6 +217,7 @@ describe('A6 les actions par la porte (Cloud SQL) ou le webhook (Supabase) ; plu
       'acquitter_point', 'annuler_acquittement', // + 142 (Acquitter 1 : acquitter un point des contrôles, l'annuler ; porte seulement, écran avec Acquitter 2)
       'choisir_agence', 'compter_essai', // + 145 (plus de validation : choisir l'agence d'une facture, l'essai chiffré ; porte seulement, éteint)
       'changer_agence', // + 143 (corriger sans rouvrir : changer l'agence d'une facture validée ; porte seulement)
+      'regles_lire', 'regles_regler', 'regles_cases_fiabilite', 'regles_exporter', // + A10 (moteur de règles « étoile IA » à l'écran ; porte seulement)
     ]); // + 052 + 053 (voir AN-A1)
   });
 

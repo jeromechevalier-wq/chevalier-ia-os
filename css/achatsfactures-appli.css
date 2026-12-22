@@ -187,6 +187,8 @@
    (l'un sous l'autre quand la fiche est étroite : volet), puis « Payé en trop » et « Factures ». L'espace entre blocs est celui des blocs repliables (--espace-blocs). */
 .ff-colonne { display: flex; flex-direction: column; min-width: 0; }
 .ff-colonne > .bloc-repliable:first-of-type { margin-block-start: 0; }
+/* A10 (22/12/2026) : « Réglages de l'IA » est la première section de la colonne, mais il vient APRÈS Résumé et Détails : il garde l'espace commun au-dessus. */
+.ff-colonne > .ff-rangee-blocs ~ .bloc-repliable.ff-reglages-ia { margin-block-start: var(--espace-blocs); }
 .ff-rangee-blocs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--espace-blocs); align-items: start; margin-block-start: var(--espace-blocs); }
 .ff-colonne > .ff-rangee-blocs:first-child, .ff-colonne > .erreur[hidden] + .ff-rangee-blocs { margin-block-start: 0; }
 .ff-rangee-blocs > .bloc-repliable { margin-block-start: 0; }

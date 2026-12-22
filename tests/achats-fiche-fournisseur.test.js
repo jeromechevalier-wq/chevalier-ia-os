@@ -115,12 +115,13 @@ describe('NG-17 creerFiche sans l’option rend la même structure qu’avant ; 
     assert.match(fiche, /ouvertParDefaut: !disposition\.uneColonne/); // sans l'option : ouvert au départ, comme avant
     assert.match(fiche, /g\.bloc\.ouvrir\(disposition\.uneColonne \? \{ retenir: false \} : undefined\)/); // sans l'option : le même appel qu'avant
   });
-  test('NG-17 (40-2, 42-4) les fiches Chantier et Article ne demandent ni `uneColonne` ni `stylos` ; la fiche fournisseur les demande, la carte « Négociations » en tête de `bas`', () => {
+  test('NG-17 (40-2, 42-4) les fiches Chantier et Article ne demandent ni `uneColonne` ni `stylos` ; la fiche fournisseur les demande, la carte « Négociations » en tête de `bas` (après l’encart « Réglages de l’IA », A10)', () => {
     assert.doesNotMatch(lire('js/modules/achatschantiers/fiche-chantier.js'), /uneColonne/);
     assert.doesNotMatch(lire('js/modules/achatsarticles/fiche-article.js'), /uneColonne/);
     const fournisseur = lire('js/modules/achatscommun/fiche-fournisseur.js');
     assert.match(fournisseur, /uneColonne: true,/);
-    assert.match(fournisseur, /haut: \[\],\n\s+bas: \[negociation, blocSurcout\(fo\), blocFactures\(fo\)\]\.filter\(Boolean\),/); // 20/12/2026 : Résumé et Détails en haut, puis la carte, puis « Payé en trop » et « Factures »
+    // 20/12/2026 : Résumé et Détails en haut, puis la carte, puis « Payé en trop » et « Factures » ; A10 (22/12/2026) : l'encart « Réglages de l'IA » juste sous « Détails ».
+    assert.match(fournisseur, /haut: \[\],\n\s+bas: \[blocReglagesIa\(fo\), negociation, blocSurcout\(fo\), blocFactures\(fo\)\]\.filter\(Boolean\),/);
     assert.match(fournisseur, /stylos: true,/);
     assert.match(fournisseur, /forme: 'carte'/);
     for (const f of ['js/modules/achatschantiers/fiche-chantier.js', 'js/modules/achatsarticles/fiche-article.js', 'js/modules/achatsfactures/volet.js']) assert.doesNotMatch(lire(f), /stylos: true/, f); // la fiche chantier garde sa fenêtre « Modifier le chantier »

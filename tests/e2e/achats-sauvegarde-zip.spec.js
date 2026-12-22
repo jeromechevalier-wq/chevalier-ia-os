@@ -59,6 +59,9 @@ async function poserBase(page, { pannes = [] } = {}) {
       fetchImpl: async (url, init = {}) => {
         const u = new URL(url);
         window.__requetes.push(u.pathname);
+        // A10 (S14) : la porte de l'export du moteur de règles (réglages, propositions, validations de l'IA), avec un réglage inventé.
+        if (u.pathname === '/action/regles_exporter') return rep(200, { ok: true, installe: true, tronque: false, propositions: [], validations: [],
+          reglages: [{ ordre: 1, module: 'achatsfactures', case_code: 'chantier', cible_type: 'fournisseur', cible_cle: 'f1', mode: 'sans_ia', cree_par: 'personne@exemple.test', par_ou: 'ecran', cree_le: '2026-12-22T10:00:00.000Z' }] });
         if (!u.pathname.startsWith('/rest/v1/')) return rep(404, { message: 'inconnu' });
         const table = u.pathname.replace('/rest/v1/', '');
         if (window.__pannes.includes(table)) return rep(500, { message: 'panne simulée' });
@@ -118,11 +121,16 @@ test('Z1 une carte en haut, UN bouton : le .zip daté contient une table par mod
   const [zip] = await Promise.all([page.waitForEvent('download'), bouton(page).click()]);
   expect(zip.suggestedFilename()).toMatch(/^sauvegarde-achats-\d{4}-\d{2}-\d{2}\.zip$/);
   // 043 (idée 13) : + les décisions sur les hausses (Tableau de bord 2) ; ici la base n'a pas la vue : le fichier n'a que ses en-têtes, la sauvegarde ne casse pas.
-  await expect(page.locator('.toast').filter({ hasText: 'Sauvegarde téléchargée : 9 tables' })).toBeVisible();
+  await expect(page.locator('.toast').filter({ hasText: 'Sauvegarde téléchargée : 12 tables' })).toBeVisible();
   const fichiers = await lireZip(zip);
   const noms = Object.keys(fichiers);
-  expect(noms).toHaveLength(9); // 048 : + les résultats des négociations ; 051 (E11) : + les contestations et les résultats des contestations (en-têtes seuls quand la base n'a pas la vue)
-  for (const prefixe of ['fournisseurs', 'chantiers', 'articles', 'factures', 'tableau-achats-factures', 'tableau-achats-decisions-hausses', 'tableau-achats-resultats-negociations', 'tableau-achats-contestations', 'tableau-achats-resultats-contestations']) expect(noms.some((n) => nomDate(prefixe).test(n))).toBe(true);
+  expect(noms).toHaveLength(12); // 048 : + les résultats des négociations ; 051 (E11) : + les contestations et les résultats des contestations (en-têtes seuls quand la base n'a pas la vue) ; A10 (S14) : + les 3 tables du moteur de règles
+  for (const prefixe of ['fournisseurs', 'chantiers', 'articles', 'factures', 'tableau-achats-factures', 'tableau-achats-decisions-hausses', 'tableau-achats-resultats-negociations', 'tableau-achats-contestations', 'tableau-achats-resultats-contestations',
+    'reglages-ia', 'propositions-ia', 'validations-ia']) expect(noms.some((n) => nomDate(prefixe).test(n))).toBe(true);
+  // A10 (S14) : le réglage exporté, colonnes fixes.
+  const reglages = fichiers[noms.find((n) => nomDate('reglages-ia').test(n))];
+  expect(reglages).toContain('sans_ia');
+  expect(reglages).toMatch(/ordre.module.case_code.cible_type.cible_cle.mode/);
   const tout = Object.values(fichiers).join('\n');
   for (const iban of [IBAN, IBAN2, IBAN3, IBAN_FACTURE]) expect(tout).not.toContain(iban); // jamais de coordonnées bancaires
   expect(tout).toContain('Hangar archivé'); // comme le bouton du module : archivés compris
@@ -148,8 +156,8 @@ test('Z2 seuls les modules Achats allumés de la maison sont dans le .zip (Artic
   await expect(page.locator('#reglages-sauvegarde-achats')).toBeVisible();
   const [zip] = await Promise.all([page.waitForEvent('download'), bouton(page).click()]);
   const noms = Object.keys(await lireZip(zip)).sort();
-  expect(noms).toHaveLength(3);
-  expect(noms.map((n) => n.replace(/-\d{4}-\d{2}-\d{2}\.csv$/, ''))).toEqual(['chantiers', 'factures', 'fournisseurs']);
+  expect(noms).toHaveLength(6); // A10 (S14) : Factures inscrit aussi les 3 tables du moteur de règles
+  expect(noms.map((n) => n.replace(/-\d{4}-\d{2}-\d{2}\.csv$/, ''))).toEqual(['chantiers', 'factures', 'fournisseurs', 'propositions-ia', 'reglages-ia', 'validations-ia']);
   await ouvrirSeparees(page);
   await expect(page.locator('#reglages-export-achatsarticles')).toHaveCount(0);
   await expect(page.locator('#reglages-export-tableauachats')).toHaveCount(0);
