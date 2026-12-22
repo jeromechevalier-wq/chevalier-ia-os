@@ -285,7 +285,8 @@ describe('AB-2 « l\'alerte revient » : l\'empreinte suit la valeur en cause, c
   });
 
   test('SIRET « SIREN seul » (phrase fixe) : un autre SIREN rallume le point', () => {
-    const x = (siren) => ({ fournisseur: { nom: 'Fournisseur A', siren, siret: '' } });
+    // Contrôles 1 (22/12/2026) : un SIREN valide seul est vert ; il reste orange « SIREN seul » quand il a été relu sur l'image (ou avec un doute sur les numéros).
+    const x = (siren) => ({ avertissements: ['identite_completee_par_image'], fournisseur: { nom: 'Fournisseur A', siren, siret: '' } });
     verifier('siren seul', controleSiret(x(S)), controleSiret(x(S)), controleSiret(x('900000019')));
   });
   test('SIRET « fournisseur écarté » (phrase fixe) : un autre fournisseur lu rallume le point', () => {

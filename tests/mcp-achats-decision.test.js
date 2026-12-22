@@ -106,7 +106,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
   test('C1c 12/12/2026 : IBAN invalide (clé fausse) : avertissement sans motif, valider_facture_achat accepte sans motif et l’IBAN n’est pas une alerte', async () => {
     const d = donneesDeBase();
     const f = d.factures.find((x) => x.id === F1);
-    f.lignes_etat = 'non_lues';
+    f.lignes_etat = 'lues'; f.lignes_somme_ht = 100; // Contrôles 1 (22/12/2026) : « Lignes non lues » est devenu un obligatoire manquant qui demande un motif ; ici les lignes sont lues pour ne regarder que l'IBAN
     f.iban_normalise = 'FR7630006000011234567890188'; // clé fausse
     f.extraction = { total_ht: 100, total_tva: 20, total_ttc: 120, iban: 'FR7630006000011234567890188', fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' } };
     assert.deepEqual(alertesDeLEcran(d, d.etablissements_fournisseur[0]), []);
@@ -123,6 +123,7 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
       const d = donneesDeBase();
       const f = d.factures.find((x) => x.id === F1);
       f.extraction = { ...f.extraction, fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' }, annuaire }; // SIRET valide (clé de Luhn)
+      f.lignes_etat = 'non_lues'; // Contrôles 1 : « Lignes non lues » demande un motif (décision prise seul n° 12) ; avant, l'état inconnu des lignes en demandait un, une panne n'en demande plus
       const e = service({ base: fausseBase({ donnees: d }) });
       const err = await e.s.validerFacture({ email: EMAIL, factureId: F1, agenceId: AG_ACTIVE }).catch((x) => x);
       assert.equal(err.code, 'motif_obligatoire', 'les autres alertes (IBAN, lignes) demandent toujours un motif');
@@ -131,10 +132,10 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
       const lue = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
       assert.ok(!lue.alertes.some((a) => a.code === 'siret'));
     }
-    // Une facture sans AUCUNE alerte (pas d'IBAN, lignes non relevées), annuaire en panne : la validation passe sans motif.
+    // Une facture sans AUCUNE alerte (pas d'IBAN, lignes lues : depuis Contrôles 1, « Lignes non lues » demande un motif), annuaire en panne : la validation passe sans motif.
     const d = donneesDeBase();
     const f = d.factures.find((x) => x.id === F1);
-    f.lignes_etat = 'non_lues';
+    f.lignes_etat = 'lues'; f.lignes_somme_ht = 100;
     f.extraction = { total_ht: 100, total_tva: 20, total_ttc: 120, fournisseur: { nom: 'Matériaux Essai', siret: '12345678200010' }, annuaire: { interroge: true, disponible: false } };
     assert.deepEqual(alertesDeLEcran(d, d.etablissements_fournisseur[0]), []);
     const e = service({ base: fausseBase({ donnees: d }) });

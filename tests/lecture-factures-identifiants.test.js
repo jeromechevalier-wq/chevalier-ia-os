@@ -96,8 +96,8 @@ describe('3. La lecture d\'une facture (PDF texte, faux client IA)', () => {
     assert.equal(x.fournisseur.tva, `FR${CLE_FOURNISSEUR}${FOURNISSEUR}`);
     assert.equal(sirenDe(x), FOURNISSEUR);
     const ctl = controleSiret(x);
-    assert.equal(ctl.etat, 'alerte');
-    assert.match(ctl.phrase, /SIREN seul : agence à vérifier \(lu dans les mentions légales\)/);
+    assert.equal(ctl.etat, 'ok'); // Contrôles 1 (22/12/2026) : un SIREN valide seul est vert (seul le SIREN est obligatoire)
+    assert.match(ctl.phrase, new RegExp(`^SIREN lu : ${FOURNISSEUR} \\(lu dans les mentions légales\\)`));
   });
   test('3.2 SIREN seulement dans le n° de TVA français : déduit (clé juste), origine « tva_deduit »', async () => {
     const lu = await lire(faux({ ...BASE }), [`Exemple SA TVA Intracommunautaire : FR ${CLE_FOURNISSEUR} ${FOURNISSEUR}`]);
@@ -264,7 +264,7 @@ describe('5. SIREN du fournisseur écrit SEUL, sans SIRET complet (16/12/2026)',
     assert.equal(c.vus.length, 1, 'le second regard sur l\'image ne se lance pas : un SIREN est déjà lu');
     assert.deepEqual([x.fournisseur.siren, x.fournisseur.siret, x.origine_identifiant], [FOURNISSEUR, null, 'siren_lu']);
     assert.equal(sirenDe(x), FOURNISSEUR);
-    assert.match(controleSiret(x).phrase, /^SIREN seul : agence à vérifier/);
+    assert.match(controleSiret(x).phrase, /^SIREN lu : /); // Contrôles 1 : vert « SIREN lu »
   });
   test('5.2 un « siret » de 9 chiffres est un SIREN (gardé), pas jeté', async () => {
     const lu = await lireScan(faux({ ...BASE, siret: FOURNISSEUR }));

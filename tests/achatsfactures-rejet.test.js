@@ -68,9 +68,9 @@ describe('Rejeter une facture (spec 10, PR 10c)', () => {
     const moi = { id: 'f1', fournisseur_siren: '123456789', numero: 'FA-1', numero_normalise: 'FA-1', statut: 'a_valider', montant_ttc: 120, date_facture: '2026-12-01' };
     const autre = (x) => ({ id: 'f9', fournisseur_siren: '123456789', numero: 'FA-1', numero_normalise: 'FA-1', statut: 'a_valider', montant_ttc: 120, date_facture: '2026-12-01', ...x });
     const rouge = controleDoublon(moi, [autre({ statut: 'acceptee' })]);
-    assert.deepEqual([rouge.etat, rouge.phrase, rouge.autreId], ['anomalie', 'N° FA-1 déjà accepté', 'f9']);
+    assert.deepEqual([rouge.etat, rouge.phrase, rouge.autreId], ['anomalie', 'N° FA-1 déjà porté par une facture qui compte', 'f9']);
     const orange = controleDoublon(moi, [autre({})]);
-    assert.deepEqual([orange.etat, orange.phrase, orange.autreId], ['alerte', 'Doublon possible : n° FA-1 aussi à valider', 'f9']);
+    assert.deepEqual([orange.etat, orange.phrase, orange.autreId], ['alerte', 'Doublon possible : n° FA-1 aussi sur une autre facture', 'f9']);
     const sansNumero = controleDoublon({ ...moi, numero: null, numero_normalise: null }, [autre({ numero: 'X', numero_normalise: 'X' })]);
     assert.deepEqual([sansNumero.etat, sansNumero.autreId], ['alerte', 'f9']);
     assert.equal(controleDoublon(moi, [autre({ numero: 'Z', numero_normalise: 'Z' })]).autreId, undefined, 'rien trouvé : pas de facture');

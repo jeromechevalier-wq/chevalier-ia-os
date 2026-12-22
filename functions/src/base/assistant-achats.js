@@ -1081,7 +1081,10 @@ export function creerAssistantAchats({
         ...(natures?.has(l.id) ? { nature: natures.get(l.id).nature, natureRaison: natures.get(l.id).raison, articleFournisseurId: natures.get(l.id).article } : {}) })),
       // Les bons de livraison relevés par la lecture (l'écran les montre en intertitres) ; absent si la lecture n'en a pas relevé.
       ...bonsRendus(lectureQuiColle(f.extraction, detail ?? ctx.lignes), lignesLues(detail ?? ctx.lignes).length),
-      controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: c.phrase, ...(c.autreFactureId ? { autreFactureId: c.autreFactureId } : {}) })),
+      // Contrôles 1 (22/12/2026) : les marques « obligatoire manquant » (manque), « contrôle non fait » (nonFait : panne, pas_lue, reglage) et « même cause » (suit : la ligne qui porte le point),
+      // sinon l'assistant ne distingue pas un contrôle non fait d'une information pas obligatoire (deux gris).
+      controles: controles.map((c) => ({ id: c.id, titre: c.titre, etat: c.etat, phrase: c.phrase, ...(c.autreFactureId ? { autreFactureId: c.autreFactureId } : {}),
+        ...(c.manque ? { manque: true } : {}), ...(c.nonFait ? { nonFait: c.nonFait } : {}), ...(c.suit ? { suit: c.suit } : {}) })),
       synthese: synthese(controles),
       alertes: alertesAffichees(controles),
       // 051 : les lignes au-dessus du prix de référence (négocié ou accepté) de leur article ; liste vide si rien ne dépasse (ou sans la migration 051).

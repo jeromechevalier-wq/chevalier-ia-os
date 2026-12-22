@@ -107,13 +107,13 @@ describe('C15 passeLesControles et pourquoiPasEncore (pastilles.js)', () => {
       'ne semble pas être une facture': [[c('indisponible', { nonFacture: true })], AV],
       'facture pas encore lue': [six('indisponible'), { statut: 'a_valider', extraction: null, extraction_erreur: null }],
       'lecture différée': [six('indisponible'), { statut: 'a_valider', extraction: null, extraction_erreur: MARQUE_LECTURE_DIFFEREE }],
-      'un contrôle non fait': [[...six().slice(1), c('indisponible')], AV],
+      'un contrôle non fait': [[...six().slice(1), c('indisponible', { nonFait: 'panne' })], AV], // Contrôles 1 : un gris sans marque (pas obligatoire) n'empêche plus le vert
       'un point orange': [[...six().slice(1), c('alerte')], AV],
       'un point rouge': [[...six().slice(1), c('anomalie')], AV],
-      'un « à confirmer »': [[...six().slice(1), c('indisponible', { aConfirmer: true })], AV],
+      'une information obligatoire qui manque': [[...six().slice(1), c('alerte', { manque: true })], AV], // remplace l'ancien « à confirmer » (Contrôles 1)
+      'un réglage vide': [[...six().slice(1), c('indisponible', { nonFait: 'reglage' })], AV],
       'même contenu qu’une autre facture': [[...six(), c('alerte', { id: 'doublon_contenu', sansBlocage: true })], AV],
       'un avertissement « IBAN différent »': [[...six().slice(1), c('alerte', { id: 'iban', sansMotif: true })], AV],
-      'il manque un contrôle': [six().slice(1), AV],
       'facture déjà décidée': [six(), { ...AV, statut: 'acceptee' }],
       'facture rejetée': [six(), { ...AV, statut: 'refusee' }],
     };
@@ -128,6 +128,9 @@ describe('C15 passeLesControles et pourquoiPasEncore (pastilles.js)', () => {
     }
     // Sept contrôles verts (avec « même contenu ») : vert.
     assert.equal(passeLesControles([...six(), c('ok', { id: 'doublon_contenu' })], AV), true);
+    // Contrôles 1 (22/12/2026) : plus de compte « 6 ou 7 contrôles » ; un gris sans marque (pas obligatoire) ou « même cause » n'empêche pas le vert.
+    assert.equal(passeLesControles([...six().slice(1), c('indisponible')], AV), true);
+    assert.equal(passeLesControles([...six().slice(1), c('indisponible', { suit: 'siret' })], AV), true);
   });
 
   test('C15 la MÊME règle que la pastille, jamais une seconde : parité sur chaque fausse facture (calcul de la liste = calcul d’une facture)', () => {
@@ -156,7 +159,7 @@ describe('C15 passeLesControles et pourquoiPasEncore (pastilles.js)', () => {
     assert.deepEqual(pourquoiPasEncore(AV, [...six().slice(2), c('alerte'), c('anomalie')]), { code: 'points', phrase: PHRASES_PAS_ENCORE.points(2), points: 2 });
     assert.match(PHRASES_PAS_ENCORE.points(1), /1 point à vérifier dans « Nos contrôles »/);
     assert.match(PHRASES_PAS_ENCORE.points(2), /2 points à vérifier dans « Nos contrôles »/);
-    assert.equal(pourquoiPasEncore(AV, [...six().slice(1), c('indisponible')]).code, 'controle_non_fait');
+    assert.equal(pourquoiPasEncore(AV, [...six().slice(1), c('indisponible', { nonFait: 'panne' })]).code, 'controle_non_fait');
     assert.equal(pourquoiPasEncore(AV, null).code, 'controle_non_fait');
     assert.equal(pourquoiPasEncore({ statut: 'a_valider', extraction: null, extraction_erreur: null }, six('indisponible')).code, 'pas_lue');
     assert.equal(pourquoiPasEncore(AV, [c('indisponible', { nonFacture: true })]).code, 'non_facture');
@@ -193,13 +196,13 @@ describe('C16 essayerDeCompter ne compte JAMAIS une facture pas lue ni un contr�
     }
   });
   test('C16 un contrôle qui n’a pas pu être fait : voisines illisibles (500 factures ou plus), lecture en échec, contexte absent : jamais comptée', async () => {
-    // Voisines illisibles : `meme` null et la lecture ciblée du doublon en échec (null) : le doublon est « à confirmer » (un point à vérifier), jamais vert.
+    // Voisines illisibles : `meme` null et la lecture ciblée du doublon en échec (null) : Contrôles 1, le doublon est un contrôle NON FAIT (gris, panne), jamais vert, plus un point.
     let x = await essayer(contexteDe('a12', { ctx: { meme: null, memesDoublon: null } }));
-    assert.deepEqual([x.r.comptee, x.r.raison, x.b.comptages().length], [false, 'controles', 0]);
-    assert.ok(x.r.points.some((p) => p.code === 'doublon'));
-    // « Même contenu » non comparé (lignes des voisines illisibles).
+    assert.deepEqual([x.r.comptee, x.r.raison, x.b.comptages().length], [false, 'controle_non_fait', 0]);
+    assert.ok(!(x.r.points ?? []).some((p) => p.code === 'doublon'));
+    // « Même contenu » non comparé (lignes des voisines illisibles) : Contrôles 1, ligne 9 (décision D9 du 22/12) : ce contrôle ne fait qu'avertir, la facture est verte quand même.
     x = await essayer(contexteDe('a12', { ctx: { contenu: { voisines: null, lignesVoisines: null, lignes: [], raison: 'illisible' } } }));
-    assert.deepEqual([x.r.comptee, x.b.comptages().length], [false, 0]);
+    assert.deepEqual([x.r.comptee, x.b.comptages().length], [true, 1]);
     // La lecture lève : point de reprise annulé, rien de compté, jamais d'erreur brute.
     x = await essayer(async () => { throw Object.assign(new Error('texte interne de pg'), { code: '57014' }); });
     assert.deepEqual([x.r.comptee, x.r.raison, x.b.comptages().length], [false, 'controle_non_fait', 0]);

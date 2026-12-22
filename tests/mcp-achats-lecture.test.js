@@ -456,15 +456,15 @@ describe('I9 Achats par l’assistant : l’IBAN, une information (12/12/2026)',
 
   test('I9-1 même IBAN que celui de 2 factures acceptées du fournisseur : vert avec le vrai nombre, rien dans les alertes', async () => {
     const { r } = await lire(donnees(IBAN, 2));
-    assert.deepEqual([controle(r).etat, controle(r).phrase], ['ok', 'IBAN déjà utilisé sur 2 factures acceptées de ce fournisseur']);
-    assert.equal(controle((await lire(donnees(IBAN, 3))).r).phrase, 'IBAN déjà utilisé sur 3 factures acceptées de ce fournisseur');
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['ok', 'IBAN déjà utilisé sur 2 factures de ce fournisseur qui comptent']);
+    assert.equal(controle((await lire(donnees(IBAN, 3))).r).phrase, 'IBAN déjà utilisé sur 3 factures de ce fournisseur qui comptent');
     assert.ok(!JSON.stringify(r.alertes).includes('IBAN'));
     assert.ok(!r.controles.some((c) => c.id === 'iban-historique' || c.id === 'iban-partage'));
   });
 
   test('I9-1b une seule facture acceptée avec cet IBAN : gris « connu à partir de la 2e », jamais d’alerte (comme la fiche et la liste)', async () => {
     const { r } = await lire(donnees(IBAN, 1));
-    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée']);
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'IBAN vu sur 1 facture qui compte : connu à partir de la 2e']);
     assert.ok(!JSON.stringify(r.alertes).includes('IBAN'));
   });
 
@@ -473,7 +473,7 @@ describe('I9 Achats par l’assistant : l’IBAN, une information (12/12/2026)',
     d.v_factures_test = d.factures.filter((x) => x.statut === 'acceptee' && x.id !== d.factures[0].id).map((x) => ({ facture_id: x.id, marquee: true, par_fournisseur: false }));
     const e = service({ base: fausseBase({ donnees: d, colonnesEnPlus: COLONNES_VUE_TEST }) });
     const r = await e.s.lireFacture({ email: EMAIL, factureId: F1 });
-    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'Aucun IBAN sur ses factures acceptées : rien à comparer']);
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'Aucun IBAN sur ses factures qui comptent : rien à comparer']);
   });
 
   test('I9-2 IBAN différent : un avertissement sans motif demandé (« IBAN différent de celui que ce fournisseur utilisait »), jamais dans les alertes', async () => {
@@ -484,7 +484,7 @@ describe('I9 Achats par l’assistant : l’IBAN, une information (12/12/2026)',
 
   test('I9-3 aucune facture acceptée de ce fournisseur : « rien à comparer », ni alerte ni vert', async () => {
     const { r } = await lire(donnees());
-    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'Aucun IBAN sur ses factures acceptées : rien à comparer']);
+    assert.deepEqual([controle(r).etat, controle(r).phrase], ['indisponible', 'Aucun IBAN sur ses factures qui comptent : rien à comparer']);
   });
 
   test('I9-4 l’assistant ne lit plus aucune table du circuit de vérification des IBAN', async () => {
@@ -532,7 +532,7 @@ describe('V10 A18 assistant : e-mail du fournisseur facultatif', () => {
 describe('J5 : « Destinataire » par l’assistant lit la fiche Identité légale', () => {
   const FICHE = { raison_sociale: 'Entreprise Exemple', siren: '500000021' };
   const ANCIEN = { nom: 'Entreprise Exemple', siren: '500000021' };
-  const GRIS = 'Non contrôlé : identité de l’espace illisible';
+  const GRIS = 'Contrôle non fait : recharge la page'; // Contrôles 1 (22/12/2026) : une panne dit « recharge la page » et porte la marque nonFait: 'panne'
   const avec = (siren) => {
     const d = donneesDeBase();
     const f = d.factures.find((x) => x.id === F1);
@@ -556,6 +556,7 @@ describe('J5 : « Destinataire » par l’assistant lit la fiche Identité léga
   test('J5 fiche illisible : l’ancien champ sert ; sans lui, « illisible »', async () => {
     assert.equal((await parLectures(panne, ANCIEN)).etat, 'ok');
     assert.equal((await parLectures(panne, null)).phrase, GRIS);
+    assert.equal((await parLectures(panne, null)).nonFait, 'panne');
   });
   test('J5 fiche d’écran illisible : la fiche sert ; fiche vide, « illisible » ; les deux en échec, « illisible »', async () => {
     assert.equal((await parLectures(FICHE, panne)).etat, 'ok');
@@ -579,7 +580,7 @@ describe('J5 : « Destinataire » par l’assistant lit la fiche Identité léga
   const lu = async (identite) => (await service({ identite }).s.lireFacture({ email: EMAIL, factureId: F1 })).controles.find((c) => c.id === 'destinataire');
   test('J5 sans identité : gris, dit où la remplir ; lecture en échec : gris « illisible » (rien ne bloque)', async () => {
     assert.deepEqual([(await lu()).etat, (await lu()).phrase], ['indisponible', 'SIREN à renseigner : Réglages > Mon espace > Identité légale']);
-    assert.equal((await lu(async () => { throw new Error('panne'); })).phrase, 'Non contrôlé : identité de l’espace illisible');
+    assert.equal((await lu(async () => { throw new Error('panne'); })).phrase, GRIS);
   });
   test('J5 avec la fiche : le contrôle est calculé comme à l’écran', async () => {
     const c = await lu(async () => ({ fiche: { raison_sociale: 'Entreprise Exemple', siren: '500000021' } }));

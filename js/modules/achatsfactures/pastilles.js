@@ -1,7 +1,7 @@
 // Pastille de contrôle des cartes de factures (module Achats « Factures », 25/11/2026, PR 8a) : calcul PUR, sans appel réseau.
 // Une seule vérité : on appelle exactement `controlerFacture` (celle de l'écran Examiner) ; aucune règle n'est recopiée ici.
 // Les factures « liées » (doublon, IBAN du fournisseur) sont retrouvées dans la liste COMPLÈTE déjà chargée, avec les mêmes règles que l'écran Examiner.
-import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numeroDeVoisine, ttcDateDeVoisine } from './controles.js';
+import { pointsAffiches, controlerFacture, factureDeFournisseurEssai, problemeLecture, sirenDe, PHRASE_PANNE, PHRASE_PAS_ENCORE_LUE, tvaUeDe, candidatsContenu, cleNomFournisseur, ibansReconnusDe, cleDoublon, numeroDeVoisine, ttcDateDeVoisine } from './controles.js';
 import { TEXTES_NON_FACTURE } from './logique.js';
 
 /** Nombre maximal de factures lues pour le même fournisseur : au-delà, l'historique est incomplet (contrôles « indisponibles », jamais verts). */
@@ -14,9 +14,10 @@ export const PASTILLE_INCONNUE = GRISE_ILLISIBLE;
 /** La pastille grise d'une liste dont les lignes n'ont pas pu être comptées (voir calculerPastilles). */
 const TEXTE_LIGNES_NON_VERIFIEES = 'Lignes non vérifiées dans la liste : ouvre la facture';
 
-/** Niveau et phrase d'après les contrôles de l'Examiner. `danger` = au moins un point affiché (`alertesAffichees`) ; `ok` = aucun point ET les six contrôles (sept avec « même contenu », quand l'écran l'a calculé) tous verts ; sinon `neutre`.
- *  12/12/2026 : un seul contrôle IBAN (au lieu de trois) ; « tous verts » = 6 contrôles. Le simple avertissement « IBAN différent » (`sansMotif`) n'est pas un point d'attention :
- *  la pastille reste neutre et le dit. */
+/** Niveau et phrase d'après les contrôles de l'Examiner (Contrôles 1, 22/12/2026, « obligatoire ou non ») :
+ *  1. au moins un point orange ou rouge (IBAN compris) → `danger` ;
+ *  2. sinon, au moins un contrôle non fait (`nonFait`) → `neutre` (tiret gris), `nonFait` recopié, texte : « Facture pas encore lue », « Contrôle non fait : recharge la page » ou la phrase du réglage ;
+ *  3. sinon → `ok` (coche verte). Les gris sans marque (information pas obligatoire) et les gris « même cause » (`suit`) n'empêchent pas le vert. */
 export function niveauPastille(controles, facture) {
   const p = niveauSeul(controles, facture);
   // « Même contenu » gris (lignes non lues, rien de comparable, trop de factures) : jamais un point, mais la liste le dit (« – » et son ⓘ), pas un faux « Aucune alerte ».
@@ -34,12 +35,15 @@ function niveauSeul(controles, facture) {
     // `points` : toutes les alertes, avec leur niveau et leur phrase, pour la colonne « Détail des contrôles » de la liste (aucun calcul de plus).
     return { niveau: 'danger', rouge, texte: `${rouge ? 'Anomalie' : 'À vérifier'} : ${cites}${reste}`, points: points.map((p) => ({ rouge: p.niveau === 'rouge', message: p.message, ...(p.autre ? { autre: p.autre } : {}) })) };
   }
-  const avertissement = controles.find((c) => c.sansMotif && c.etat === 'alerte');
-  if (avertissement) return { niveau: 'neutre', rouge: false, texte: avertissement.phrase.startsWith(avertissement.titre) ? avertissement.phrase : `${avertissement.titre} : ${avertissement.phrase}` };
-  if (controles.length === (controles.some((c) => c.id === 'doublon_contenu') ? 7 : 6) && controles.every((c) => c.etat === 'ok')) return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
-  if (problemeLecture(facture)) return { ...GRISE_ILLISIBLE };
-  return { niveau: 'neutre', rouge: false, texte: 'Rien de spécial' };
+  if (!Array.isArray(controles) || controles.length === 0) return { ...GRISE_ILLISIBLE }; // aucun contrôle calculé : jamais vert par défaut
+  const nonFait = ORDRE_NON_FAIT.map((code) => controles.find((c) => c.etat === 'indisponible' && c.nonFait === code)).find(Boolean);
+  if (nonFait) return { niveau: 'neutre', rouge: false, texte: texteNonFait(nonFait), nonFait: nonFait.nonFait };
+  if (problemeLecture(facture)) return { niveau: 'neutre', rouge: false, texte: PHRASE_PAS_ENCORE_LUE, nonFait: 'pas_lue' }; // garde : jamais vert pour une facture pas lue
+  return { niveau: 'ok', rouge: false, texte: 'Contrôles automatiques : tout va bien' };
 }
+/** Un seul texte par pastille grise : la facture pas lue d'abord, puis la panne, puis le réglage vide. */
+const ORDRE_NON_FAIT = Object.freeze(['pas_lue', 'panne', 'reglage']);
+const texteNonFait = (c) => (c.nonFait === 'pas_lue' ? PHRASE_PAS_ENCORE_LUE : c.nonFait === 'panne' ? PHRASE_PANNE : c.phrase);
 
 const versLiee = (f) => ({
   id: f.id, statut: f.statut, numero: f.numero, numero_normalise: f.numero_normalise ?? null, montant_ttc: f.montant_ttc, montant_ht: f.montant_ht ?? null, type_document: f.type_document ?? null, test: f.test === true, date_facture: f.date_facture,
@@ -173,7 +177,7 @@ export function calculerPastilles(toutes, nombreLignes, complete, analysesLues, 
 /**
  * 138 (statut des contrôles, A1a) : l'état rangé dans la base pour une pastille, et ses nombres. Aucune règle de plus : on lit seulement la pastille déjà calculée.
  *  - danger rouge → « anomalie » ; danger non rouge → « a_verifier » (nombres : points rouges, autres points) ;
- *  - pastille grise « contrôles non faits » (calcul en échec, analyses illisibles) ou « lignes non vérifiées » → « non_controle » (regardé AVANT « aucun » : jamais un faux « rien à signaler ») ;
+ *  - pastille grise « contrôles non faits » (calcul en échec, analyses illisibles), « lignes non vérifiées » ou portant `nonFait` (Contrôles 1) → « non_controle » (regardé AVANT « aucun » : jamais un faux « rien à signaler ») ;
  *  - tout le reste (vert, neutre, déjà décidée, pas une facture) → « aucun ».
  */
 export function etatDePastille(p) {
@@ -182,7 +186,7 @@ export function etatDePastille(p) {
     const nbAnomalies = points.filter((x) => x.rouge === true).length;
     return { etat: p.rouge === true ? 'anomalie' : 'a_verifier', nb_anomalies: nbAnomalies, nb_a_verifier: points.length - nbAnomalies };
   }
-  if (!p || typeof p !== 'object' || p.texte === GRISE_ILLISIBLE.texte || p.texte === TEXTE_LIGNES_NON_VERIFIEES) return { etat: 'non_controle', nb_anomalies: 0, nb_a_verifier: 0 };
+  if (!p || typeof p !== 'object' || p.nonFait || p.texte === GRISE_ILLISIBLE.texte || p.texte === TEXTE_LIGNES_NON_VERIFIEES) return { etat: 'non_controle', nb_anomalies: 0, nb_a_verifier: 0 };
   return { etat: 'aucun', nb_anomalies: 0, nb_a_verifier: 0 };
 }
 

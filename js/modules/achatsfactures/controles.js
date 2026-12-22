@@ -14,7 +14,7 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
  * 138 (statut des contrôles, A1a, 21/12/2026) : la version des règles de contrôle. Le statut rangé dans la base garde la version qui l'a calculé ; un statut d'une autre version est
  * « périmé » et se recalcule (statut-controles.js). À AUGMENTER de 1 à chaque changement d'une règle de ce fichier ou de pastilles.js qui peut changer une pastille.
  */
-export const VERSION_REGLE = 2; // 2 : Contrôles 0, le « Doublon » des fournisseurs de 500 factures ou plus est fait (option `memesDoublon`)
+export const VERSION_REGLE = 3; // 2 : Contrôles 0, le « Doublon » des fournisseurs de 500 factures ou plus est fait (option `memesDoublon`) ; 3 : Contrôles 1, obligatoire ou non (marques manque / nonFait / suit)
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -71,6 +71,16 @@ export const PHRASE_INVERSION = 'fournisseur et destinataire inversés à la lec
 export const PHRASE_FOURNISSEUR_ECARTE = 'Fournisseur à compléter : la lecture avait pris le destinataire pour le fournisseur';
 const PHRASE_SIRET_NON_LU = 'Non contrôlé : SIRET du fournisseur non lu';
 const PHRASE_PRECEDENTES_ILLISIBLES = 'Non contrôlé : factures précédentes illisibles, réessayer';
+/**
+ * Contrôles 1 (brief « Acquitter », PR 1, 22/12/2026) : OBLIGATOIRE ou non. Trois marques remplacent l'ancien gris « à confirmer » :
+ *  - `manque: true` (état `alerte`) : une information obligatoire n'est pas lue sur la facture : orange, un point, la facture n'est pas verte ;
+ *  - `nonFait: 'panne' | 'pas_lue' | 'reglage'` (état `indisponible`) : le contrôle n'a pas tourné : gris, pas un point, la facture n'est pas verte ;
+ *  - `suit: '<id>'` (état `indisponible`) : même cause qu'un autre point, déjà compté sur la ligne `<id>` (posée seulement si cette ligne est allumée, `fusionnerMemeCause`).
+ * Un gris sans marque : information pas obligatoire (IBAN, « Doublon probable », fournisseur de l'UE) : n'empêche pas le vert.
+ */
+export const PHRASE_PANNE = 'Contrôle non fait : recharge la page';
+export const PHRASE_PAS_ENCORE_LUE = 'Facture pas encore lue';
+const OBLIGATOIRE = ' : obligatoire';
 export const PHRASE_IDENTITE_ABSENTE = 'SIREN à renseigner : Réglages > Mon espace > Identité légale';
 export const PHRASE_IDENTITE_ILLISIBLE = 'Non contrôlé : identité de l’espace illisible';
 // Contrôle « Destinataire » (B7, 22/12/2026) : plus d'alerte pour un SIREN absent (la loi ne l'exige pas). Textes marqués « à confirmer » : proposés, à faire valider par le propriétaire.
@@ -97,7 +107,7 @@ export function controleTotaux(x, avoir = false) {
   // Le format est « montant_* » ; les analyses rangées par notre moteur avant le 07/12/2026 disent « total_* » : acceptées sans relecture.
   const ht0 = x.montant_ht ?? x.total_ht, tva0 = x.montant_tva ?? x.total_tva, ttc0 = x.montant_ttc ?? x.total_ttc;
   const ht = avoir && ht0 != null ? Math.abs(ht0) : ht0, tva = avoir && tva0 != null ? Math.abs(tva0) : tva0, ttc = avoir && ttc0 != null ? Math.abs(ttc0) : ttc0;
-  if (ht == null || tva == null || ttc == null) return { ...base, etat: 'indisponible', phrase: 'HT, TVA ou TTC non lu' };
+  if (ht == null || tva == null || ttc == null) return { ...base, etat: 'alerte', manque: true, phrase: `HT, TVA ou TTC non lu${OBLIGATOIRE}` };
   const ecartCentimes = Math.abs(Math.round(ht * 100) + Math.round(tva * 100) - Math.round(ttc * 100));
   if (ecartCentimes <= 2) return { ...base, etat: 'ok', phrase: `${euros(ht)} + ${euros(tva)} = ${euros(ttc)}` };
   return { ...base, etat: 'anomalie', phrase: `${euros(ht)} + ${euros(tva)} ≠ ${euros(ttc)} (écart ${euros(ecartCentimes / 100)})` };
@@ -111,9 +121,9 @@ export function controleSiret(x, _essai = false, nomFacture = null) {
   const a = Array.isArray(x?.avertissements) ? x.avertissements : [];
   // « À compléter » seulement tant que la facture n'a aucun fournisseur ; sinon le contrôle normal.
   if (a.includes('fournisseur_est_le_client') && x.fournisseur && !String(nomFacture ?? '').trim()) return { id: 'siret', titre: 'SIRET du fournisseur', etat: 'anomalie', phrase: PHRASE_FOURNISSEUR_ECARTE, detailConstat: detailDe('fournisseur lu', typeof x.fournisseur === 'object' ? x.fournisseur?.nom : x.fournisseur) };
-  const n = controleNumero(x);
   // Un numéro relu sur l'image de la facture (second appel à l'IA) : jamais vert, la personne le compare au PDF.
   const parImage = a.includes('identite_completee_par_image') ? (x.fournisseur?.siret ? 'SIRET' : x.fournisseur?.siren ? 'SIREN' : null) : null;
+  const n = controleNumero(x, Boolean(parImage));
   const c = parImage ? { ...n, etat: n.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${n.phrase} ; ${parImage} relu sur l’image : à vérifier` } : n;
   const doute = a.includes('fournisseur_nom_du_client') ? 'l’entreprise qui reçoit la facture' : a.includes('fournisseur_egal_destinataire') ? 'le destinataire' : null;
   // Rien dans la lecture ne distingue une inversion d'une facture de vente émise par le client : rouge, tant que personne n'a corrigé le fournisseur.
@@ -158,16 +168,20 @@ export function tvaUeDe(x) {
   const v = String(x?.fournisseur?.tva_ue ?? '').toUpperCase().replace(/[^0-9A-Z+*]/g, '');
   return /^[A-Z]{2}[0-9A-Z+*]{4,14}$/.test(v) && !v.startsWith('FR') ? v : null;
 }
-function controleNumero(x) {
+function controleNumero(x, parImage = false) {
   const base = { id: 'siret', titre: 'SIRET du fournisseur' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
-  if (!x.fournisseur) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Fournisseur non lu' };
+  if (!x.fournisseur) return { ...base, etat: 'alerte', manque: true, phrase: `Fournisseur non lu${OBLIGATOIRE}` };
   const siret = String(x.fournisseur.siret ?? '').replace(/\s/g, '');
   const doute = phraseDouteIdentifiants(x);
   if (!siret) {
-    // La loi exige le SIREN, pas le SIRET : un SIREN valide seul est une alerte (agence pas identifiée), aucun numéro lisible est une anomalie.
+    // La loi exige le SIREN, pas le SIRET : Contrôles 1 (22/12/2026), un SIREN valide seul est VERT (seul le SIREN est obligatoire) ; avec un doute sur les numéros, ou relu sur
+    // l'image, il reste orange avec les mots d'avant (décision prise seul n° 1). Aucun numéro lisible est une anomalie.
     const sirenBrut = String(x.fournisseur.siren ?? '').replace(/\D/g, '');
-    if (sirenDe(x)) return { ...base, etat: 'alerte', phrase: `SIREN seul : agence à vérifier${PRECISION_ORIGINE[x.origine_identifiant]?.(x) ?? ''}${doute}`, detailConstat: detailDe('SIREN', sirenDe(x)) };
+    const sirenLu = sirenDe(x);
+    const precision = PRECISION_ORIGINE[x.origine_identifiant]?.(x) ?? '';
+    if (sirenLu && (doute || parImage)) return { ...base, etat: 'alerte', phrase: `SIREN seul : agence à vérifier${precision}${doute}`, detailConstat: detailDe('SIREN', sirenLu) };
+    if (sirenLu) return { ...base, etat: 'ok', phrase: `SIREN lu : ${sirenLu}${precision}`, detailConstat: detailDe('SIREN', sirenLu) };
     if (sirenBrut) return { ...base, etat: 'anomalie', phrase: `SIREN ${sirenBrut} invalide` };
     // Fournisseur d'un autre pays de l'UE : il n'a pas de SIREN ; son n° de TVA intracommunautaire est son identifiant. Gris, ni vert ni rouge : le SIRET n'existe pas pour lui.
     const ue = tvaUeDe(x);
@@ -208,8 +222,8 @@ export function formesDe(nom) {
 export function controleDestinataire(x, identite = null) {
   const base = { id: 'destinataire', titre: 'Destinataire' };
   if (!x) return { ...base, etat: 'indisponible', phrase: 'Facture non analysée' };
-  if (identite?.illisible) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ILLISIBLE };
-  if (!identite || !identite.siren) return { ...base, etat: 'indisponible', phrase: PHRASE_IDENTITE_ABSENTE };
+  if (identite?.illisible) return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: PHRASE_IDENTITE_ILLISIBLE };
+  if (!identite || !identite.siren) return { ...base, etat: 'indisponible', nonFait: 'reglage', phrase: PHRASE_IDENTITE_ABSENTE };
   // B7 (22/12/2026) : un nom IDENTIQUE à un nom de l'espace suffit pour le vert, sans numéro (la loi n'exige pas le SIREN du destinataire). Un numéro lu passe toujours AVANT le nom.
   const estNomConnu = (nom) => {
     const n = nomEssentiel(nom);
@@ -265,7 +279,7 @@ export function controleDestinataire(x, identite = null) {
     if (proposer) return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, nomLuDestinataire: nom, nomAAjouter: nom, detailConstat };
     return { ...base, etat: 'alerte', phrase: PHRASE_ADRESSE_AUTRE_NOM, adresseSeule: true, nomLuDestinataire: nom, detailConstat, sansBouton: estVendeur ? 'vendeur' : marque ? 'marque' : 'adresse' }; // le vendeur d'abord : sa bulle ne pousse jamais à l'ajouter
   }
-  if (!nomLu && !adresse) return { ...base, etat: 'indisponible', phrase: 'Destinataire non lu' };
+  if (!nomLu && !adresse) return { ...base, etat: 'alerte', manque: true, phrase: `Destinataire non lu${OBLIGATOIRE}` };
   return { ...base, etat: 'anomalie', phrase: `Adressée à « ${nomLu ?? 'inconnu'} »` };
 }
 
@@ -275,7 +289,7 @@ function blocEstLeClient(bloc, identite) {
   const texte = (v) => (typeof v === 'string' || typeof v === 'number' ? String(v) : null); // une valeur d'un autre type (ancienne lecture abîmée) ne fait jamais planter le contrôle
   const c = controleDestinataire({ destinataire: { nom: texte(bloc.nom), adresse: texte(bloc.adresse), siren: texte(bloc.siren), siret: texte(bloc.siret) } }, identite);
   // Jamais l'adresse seule (un fournisseur de la même ville n'est pas le client) : le champ technique `adresseSeule`, jamais la phrase (B7, D10).
-  return c.etat === 'ok' || (c.etat === 'alerte' && c.adresseSeule !== true);
+  return c.etat === 'ok' || (c.etat === 'alerte' && c.adresseSeule !== true && c.manque !== true);
 }
 /**
  * 14/12/2026 : INVERSION lue. Le « fournisseur » lu est le client lui-même ET le « destinataire » lu est quelqu'un d'autre (la lecture a échangé les deux).
@@ -373,16 +387,17 @@ export function cleDoublon(f) {
 export const numeroDeVoisine = (a) => a?.numero_normalise ?? numeroNormalise(a?.numero);
 export const ttcDateDeVoisine = (a) => (a?.montant_ttc != null && a?.date_facture ? `${Math.round(a.montant_ttc * 100)}|${a.date_facture}` : null);
 
-/** Rouge : même fournisseur (SIREN) et même numéro qu'une facture déjà acceptée (la base refuserait d'ailleurs l'acceptation).
- *  Orange : même numéro qu'une facture encore à valider, ou, sans numéro lu, même montant TTC et même date qu'une facture non refusée.
- *  Gris : SIREN non lu, ou ni numéro ni repli possible. Les factures refusées ne comptent pas. */
+/** Rouge : même fournisseur (SIREN) et même numéro qu'une facture qui compte (la base refuserait d'ailleurs l'acceptation).
+ *  Orange : même numéro qu'une facture qui ne compte pas encore, ou, sans numéro lu, même montant TTC et même date qu'une facture non rejetée.
+ *  Gris : SIREN non lu (`suit: 'siret'`), ou ni numéro ni repli possible (`suit: 'numero_date'`) : même cause qu'un autre point (Contrôles 1) ; historique illisible : `nonFait: 'panne'`.
+ *  `phraseSeule` : la phrase du point quand l'autre ligne n'est pas allumée (voir `fusionnerMemeCause`). Les factures rejetées ne comptent pas. */
 export function controleDoublon(f, autres) {
   const base = { id: 'doublon', titre: 'Doublon' };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
   const ue = siren ? null : tvaUeDe(f.extraction);
-  // Gris, mais jamais vert : si on ne peut pas chercher un doublon, accepter demande un motif.
-  if (!siren && !ue) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
-  if (autres === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: PHRASE_PRECEDENTES_ILLISIBLES };
+  // Sans SIREN : le point est sur la ligne « SIRET du fournisseur » (un seul point pour une seule cause).
+  if (!siren && !ue) return { ...base, etat: 'indisponible', suit: 'siret', phrase: 'Non contrôlé : voir la ligne « SIRET du fournisseur »', phraseSeule: 'Non contrôlé : SIRET du fournisseur non lu ou invalide' };
+  if (autres === null) return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: PHRASE_PRECEDENTES_ILLISIBLES };
   const numero = f.numero_normalise ?? numeroNormalise(f.numero ?? f.extraction?.numero);
   // Sans SIREN, le fournisseur est reconnu par son n° de TVA de l'UE : l'appelant donne les factures de même n° ; une facture qui dit autre chose (`tva_ue` connu et différent) n'est jamais comparée.
   const candidates = autres.filter((a) => a.id !== f.id && a.statut !== 'refusee' && (!ue || a.tva_ue === undefined || a.tva_ue === ue));
@@ -390,15 +405,27 @@ export function controleDoublon(f, autres) {
     const memes = candidates.filter((a) => (a.numero_normalise ?? numeroNormalise(a.numero)) === numero);
     const acceptee = memes.find((a) => a.statut === 'acceptee');
     // Spec 10, PR 10c (C6) : `autreId` = la facture trouvée (l'écran l'envoie comme original d'un rejet « Doublon ») ; `etat` et `phrase` ne changent pas.
-    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${acceptee.numero ?? numero} déjà accepté`, autreId: acceptee.id };
-    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${memes[0].numero ?? numero} aussi à valider`, autreId: memes[0].id };
+    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${acceptee.numero ?? numero} déjà porté par une facture qui compte`, autreId: acceptee.id };
+    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${memes[0].numero ?? numero} aussi sur une autre facture`, autreId: memes[0].id };
     return { ...base, etat: 'ok', phrase: 'Aucun' };
   }
   if (f.montant_ttc != null && f.date_facture) {
     const m = candidates.find((a) => a.montant_ttc != null && Math.round(a.montant_ttc * 100) === Math.round(f.montant_ttc * 100) && a.date_facture === f.date_facture);
     if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même TTC et même date que le n° ${m.numero ?? 'sans numéro'}`, autreId: m.id };
   }
-  return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : n° de facture non lu' };
+  return { ...base, etat: 'indisponible', suit: 'numero_date', phrase: 'Non contrôlé : voir la ligne « Numéro et date »', phraseSeule: 'Non contrôlé : n° de facture non lu' };
+}
+
+// ---------- 3 bis. Numéro et date (Contrôles 1, 22/12/2026 : ligne neuve, obligatoire) ----------
+/** Seule la PRÉSENCE est contrôlée (pas de date « dans le futur », pas de format). Numéro : la MÊME lecture que le « Doublon » ; date : `f.date_facture`. */
+export function controleNumeroDate(f) {
+  const base = { id: 'numero_date', titre: 'Numéro et date' };
+  const x = f?.extraction_erreur ? null : f?.extraction;
+  const numero = f?.numero_normalise ?? numeroNormalise(f?.numero ?? x?.numero);
+  const date = f?.date_facture ?? null;
+  if (numero && date) return { ...base, etat: 'ok', phrase: `N° ${String(f?.numero ?? x?.numero ?? numero).trim() || numero} du ${dateFr(date)}` };
+  const phrase = !numero && !date ? 'N° et date de facture non lus : obligatoires' : !numero ? `N° de facture non lu${OBLIGATOIRE}` : `Date de facture non lue${OBLIGATOIRE}`;
+  return { ...base, etat: 'alerte', manque: true, phrase };
 }
 
 // ---------- 4 bis. Doublon probable : même contenu (13/12/2026) ----------
@@ -533,7 +560,7 @@ export function controleDoublonContenu(f, voisines, contenu, lignesDeF = []) {
   }
   trouvees.sort((x, y) => Number(y.rouge) - Number(x.rouge) || y.part - x.part || Number(y.memeHt) - Number(x.memeHt) || String(x.a.id).localeCompare(String(y.a.id)));
   const m = trouvees[0];
-  const statut = m.a.statut === 'acceptee' ? ', déjà acceptée' : m.a.statut === 'refusee' ? ', déjà refusée' : '';
+  const statut = m.a.statut === 'acceptee' ? ', qui compte déjà' : m.a.statut === 'refusee' ? ', rejetée' : '';
   const s = (n) => (n > 1 ? 's' : '');
   const reste = trouvees.length > 1 ? ` (et ${trouvees.length - 1} autre${s(trouvees.length - 1)})` : '';
   const memeTotal = m.memeHt ? 'même total' : 'même total TTC';
@@ -621,11 +648,11 @@ export const PHRASE_IBAN_DIFFERENT = 'IBAN différent de celui que ce fournisseu
 /** « IBAN connu = 2 factures acceptées » (décision du 13/12/2026) : un IBAN porté par au moins 2 AUTRES factures acceptées DISTINCTES du même fournisseur est connu (vert, pas d'alerte). */
 export const IBAN_CONNU_A_PARTIR_DE = 2;
 /** `soi` : la facture examinée est elle-même acceptée (elle n'est jamais comptée comme « autre », mais le texte dit le total avec elle). */
-export const phraseIbanConnu = (n, soi = false) => (soi ? `IBAN déjà utilisé sur ${n} autres factures acceptées de ce fournisseur (avec celle-ci, ${n + 1})` : `IBAN déjà utilisé sur ${n} factures acceptées de ce fournisseur`);
+export const phraseIbanConnu = (n, soi = false) => (soi ? `IBAN déjà utilisé sur ${n} autres factures de ce fournisseur qui comptent (avec celle-ci, ${n + 1})` : `IBAN déjà utilisé sur ${n} factures de ce fournisseur qui comptent`);
 /** Une seule facture acceptée porte cet IBAN : information grise, jamais une alerte. */
-export const PHRASE_IBAN_VU_UNE_FOIS = 'IBAN vu sur 1 facture acceptée : connu à partir de la 2e facture acceptée';
-export const PHRASE_IBAN_VU_UNE_FOIS_SOI = 'IBAN vu sur 1 autre facture acceptée (avec celle-ci, 2) : connu à partir de la 2e facture acceptée';
-export const BULLE_IBAN_VU_UNE_FOIS = 'Cet IBAN figure sur une seule facture déjà acceptée de ce fournisseur. Dès la 2e facture acceptée avec le même IBAN, il sera considéré comme connu. Rien n’est bloqué.';
+export const PHRASE_IBAN_VU_UNE_FOIS = 'IBAN vu sur 1 facture qui compte : connu à partir de la 2e';
+export const PHRASE_IBAN_VU_UNE_FOIS_SOI = 'IBAN vu sur 1 autre facture qui compte (avec celle-ci, 2) : connu à partir de la 2e';
+export const BULLE_IBAN_VU_UNE_FOIS = 'Cet IBAN figure sur une seule facture de ce fournisseur qui compte. Dès la 2e, il sera considéré comme connu. Rien n’est bloqué.';
 /** Un AUTRE IBAN est déjà connu (2 factures acceptées ou plus) et celui-ci n'a été vu que sur 1 facture acceptée : le moment où l'avertissement sert le plus (orange, sans motif, sans blocage). */
 export const PHRASE_IBAN_DIFFERENT_VU_UNE_FOIS = 'IBAN différent de celui habituellement utilisé par ce fournisseur (vu sur 1 seule facture)';
 /** IBAN COMPLET dont la clé de contrôle est fausse (souvent un IBAN mal lu par l'IA) : décision du 12/12/2026, GARDÉ en simple information (même famille que « IBAN différent » : sans motif, sans blocage), orange. */
@@ -633,7 +660,7 @@ export const PHRASE_IBAN_INVALIDE = 'Clé de contrôle de l’IBAN incorrecte : 
 /** IBAN masqué sur le document (étoiles) ou lu en partie : état neutre, aucune alerte (décision du 13/12/2026 : l'alerte ne sonne que si l'IBAN CHANGE). */
 export const PHRASE_IBAN_PARTIEL = 'IBAN non lisible en entier (masqué sur le document)';
 export const BULLE_IBAN_PARTIEL = 'Le document imprime cet IBAN en partie masqué (ou la lecture n’en a pris qu’une partie) : il n’y a rien à comparer. L’IBAN lu est gardé tel quel ; l’alerte ne sonne que si un IBAN complet change.';
-export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucun IBAN sur ses factures acceptées : rien à comparer';
+export const PHRASE_IBAN_RIEN_A_COMPARER = 'Aucun IBAN sur ses factures qui comptent : rien à comparer';
 const estAvoirDocIban = (x) => x?.type_document === 'avoir';
 /** Deux lignes de la base qui sont le même document : même n° normalisé, ou (sans n° commun) même date de facture et même TTC. */
 const memeDocument = (x, y) => (!!x.numero_normalise && x.numero_normalise === y.numero_normalise)
@@ -739,8 +766,8 @@ function controleIbanSansMarque(f, memeFournisseur, { ibansReconnus = [] }) {
 
 // ---------- 9. Lignes ----------
 /** Compare la somme des lignes lues au total HT.
- *  Gris simple : lignes non lues ou aucune ligne (cas normal d'une facture lue avant les lignes, d'un scan…), sans motif exigé.
- *  Gris « à confirmer » (traité comme une alerte, jamais vert) : lecture des lignes en échec (`lignes` null) ou état des lignes absent de la base.
+ *  Contrôles 1 (22/12/2026) : les lignes sont OBLIGATOIRES. Lignes non lues, ou annoncées mais absentes : orange `manque`. Lecture des lignes en échec (`lignes` null)
+ *  ou état des lignes absent de la base : gris `nonFait: 'panne'` (jamais vert). Total HT non lu : même cause que la ligne « Totaux » (`suit: 'totaux'`).
  *  Vert : lignes lues et somme égale au total HT. Orange (jamais rouge) : somme différente. Pour un avoir, la valeur absolue de la somme est comparée au total HT. */
 export function controleLignes(f, lignes) {
   return avecLecture(f.extraction_erreur ? null : f.extraction, controleSomme(f, lignes));
@@ -764,7 +791,11 @@ function avecLecture(x, c) {
   if (a.includes('taux_tva_multiples')) points.push({ phrase: 'plusieurs taux de TVA : taux des lignes non relevés' });
   if (a.includes('pages_non_lues') || a.includes('pages_non_reconnues')) points.push({ phrase: 'des pages du PDF ne sont pas lues' });
   // Un seul point sans mention garde l'alerte : tous les points reprennent alors leurs mots d'alerte, dans l'ordre d'avant.
-  if (points.some((p) => !p.mention)) return { ...c, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${c.phrase} ; ${points.map((p) => p.phrase).join(' ; ')}` };
+  // Un point allumé par la lecture : la ligne devient un point à elle (les marques « même cause » et « non fait » ne tiennent plus ; la phrase seule du point reprend).
+  if (points.some((p) => !p.mention)) {
+    const { suit: _s, nonFait: _n, phraseSeule, ...reste } = c;
+    return { ...reste, etat: c.etat === 'anomalie' ? 'anomalie' : 'alerte', phrase: `${phraseSeule ?? c.phrase} ; ${points.map((p) => p.phrase).join(' ; ')}` };
+  }
   if (!sommeVerte) return c;
   const echecCode = points.some((p) => p.mention === MENTION_ECHEC_CODE);
   // La règle du fournisseur n'est dite que si c'est elle qui a lu les lignes (si elle a échoué, la mention de l'IA le dit).
@@ -777,13 +808,13 @@ export const MENTION_TTC = 'lignes imprimées en TTC sur le document, converties
 export const MENTION_ECHEC_CODE = 'lue par l\'IA : la lecture propre au fournisseur n\'a pas abouti';
 function controleSomme(f, lignes) {
   const base = { id: 'lignes', titre: 'Lignes' };
-  if (lignes === null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : lignes illisibles, réessayer' };
+  if (lignes === null) return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: 'Non contrôlé : lignes illisibles, réessayer' };
   const etat = f.lignes_etat;
-  if (etat !== 'non_lues' && etat !== 'lues' && etat !== 'somme_ecart') return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : état des lignes inconnu' };
-  if (etat === 'non_lues') return { ...base, etat: 'indisponible', phrase: 'Lignes non lues' };
-  // État « lues » ou « somme_ecart » mais aucune ligne en base : incohérent, jamais vert.
-  if (lignes.length === 0) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : lignes annoncées mais absentes' };
-  if (f.montant_ht == null || f.lignes_somme_ht == null) return { ...base, etat: 'indisponible', aConfirmer: true, phrase: 'Non contrôlé : total HT non lu' };
+  if (etat !== 'non_lues' && etat !== 'lues' && etat !== 'somme_ecart') return { ...base, etat: 'indisponible', nonFait: 'panne', phrase: 'Non contrôlé : état des lignes inconnu' };
+  if (etat === 'non_lues') return { ...base, etat: 'alerte', manque: true, phrase: `Lignes non lues${OBLIGATOIRE}` };
+  // État « lues » ou « somme_ecart » mais aucune ligne en base : incohérent, jamais vert. Donnée obligatoire qui manque (acquittable), pas une panne : recharger n'y change rien.
+  if (lignes.length === 0) return { ...base, etat: 'alerte', manque: true, phrase: `Lignes annoncées mais absentes${OBLIGATOIRE}` };
+  if (f.montant_ht == null || f.lignes_somme_ht == null) return { ...base, etat: 'indisponible', suit: 'totaux', phrase: 'Non contrôlé : voir la ligne « Totaux »', phraseSeule: 'Non contrôlé : total HT non lu' };
   if (etat === 'lues') return { ...base, etat: 'ok', phrase: `${lignes.length} ligne${lignes.length > 1 ? 's' : ''} = total HT` };
   if (f.lignes_somme_ht == null || f.montant_ht == null) return { ...base, etat: 'alerte', phrase: 'Somme des lignes ≠ total HT' };
   const ecart = Math.abs(Math.round(Math.abs(f.lignes_somme_ht) * 100) - Math.round(Math.abs(f.montant_ht) * 100)) / 100;
@@ -812,33 +843,54 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   if (documentNonFacture(f, lignes)) return [controleNonFacture()];
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
-  const liste = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataireFacture(f, x, identite)];
-  const lues = probleme ? liste.map((c) => ({ ...c, phrase: probleme })) : liste;
+  const lues = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
   const doublon = controleDoublon({ id: f.id, numero: f.numero ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, fournisseur_siren: f.fournisseur_siren, numero_normalise: f.numero_normalise, extraction: x }, memesDoublon === undefined ? memeFournisseur : memesDoublon);
   const e = { id: f.id, statut: f.statut, type_document: f.type_document, test: f.test, fournisseur_siren: f.fournisseur_siren, iban_normalise: f.iban_normalise, extraction: x };
   const iban = controleIban(e, memeFournisseur, { ibansReconnus });
   const contenuCtl = contenu === undefined ? [] : [controleDoublonContenu({ id: f.id, type_document: f.type_document ?? null, montant_ht: f.montant_ht ?? null, montant_ttc: f.montant_ttc ?? null, date_facture: f.date_facture ?? null, statut: f.statut ?? null, test: (contenu?.test ?? f.test) === true }, contenu?.voisines !== undefined ? contenu.voisines : memeFournisseur, contenu, lignes)];
-  return [...lues, doublon, ...contenuCtl, probleme ? { ...iban, phrase: probleme } : iban, controleLignes(f, lignes)];
+  const tous = [...lues, doublon, ...contenuCtl, iban, controleLignes(f, lignes)];
+  // Facture pas encore lue (ou lecture en échec) : TOUS les contrôles sont gris « non fait », avec la phrase du problème ; aucun point (Contrôles 1, ligne 14).
+  if (probleme) return tous.map((c) => sansMarques({ ...c, etat: 'indisponible', nonFait: 'pas_lue', phrase: probleme }));
+  return fusionnerMemeCause(tous).map(avecPhrasePanne);
+}
+
+/** Retire les champs d'un résultat qui ne valent plus (constat, détail, autre facture) quand une facture n'est pas lue : seule la phrase du problème reste. */
+function sansMarques(c) {
+  const { manque: _m, suit: _s, phraseSeule: _p, autreId: _a, autreFactureId: _f, detailConstat: _d, aSavoir: _k, bulle: _b, ...reste } = c;
+  return reste;
+}
+/** Panne de notre côté (« … illisible, réessayer ») : la ligne dit « Contrôle non fait : recharge la page » ; l'ancienne raison passe dans la bulle ⓘ. */
+const avecPhrasePanne = (c) => (c.nonFait === 'panne' ? { ...c, phrase: PHRASE_PANNE, bulle: c.phrase } : c);
+/**
+ * Garde de la marque `suit` (Contrôles 1) : « même cause » seulement si la ligne désignée EST elle-même un point allumé (orange ou rouge). Sinon le contrôle reste un point à lui
+ * (orange, sa phrase seule) : les deux contrôles ne lisent pas toujours la même source, et une facture ne doit jamais être verte sans qu'un point dise ce qui manque.
+ */
+export function fusionnerMemeCause(controles) {
+  const allume = (id) => controles.some((c) => c.id === id && (c.etat === 'alerte' || c.etat === 'anomalie'));
+  return controles.map((c) => {
+    if (!c.suit) return c;
+    const { phraseSeule, ...reste } = c;
+    if (allume(c.suit)) return reste;
+    const { suit: _s, ...point } = reste;
+    return { ...point, etat: 'alerte', manque: true, phrase: phraseSeule ?? c.phrase };
+  });
 }
 
 /** L'unique contrôle d'un document qui n'est pas une facture : gris (jamais une alerte), avec son ⓘ. */
 export const controleNonFacture = () => ({ id: 'document', titre: TEXTES_NON_FACTURE.libelle, etat: 'indisponible', phrase: TEXTES_NON_FACTURE.phrase, bulle: TEXTES_NON_FACTURE.bulle, nonFacture: true });
 
-/** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée. */
+/** Phrase de synthèse en haut des vérifications. Ne dit jamais « facture sûre ». `decidee` : facture déjà acceptée ou refusée.
+ *  Contrôles 1 (22/12/2026) : les points sont comptés comme dans la liste (orange ou rouge, IBAN compris : plus d'« avertissement » à part) ; « contrôle non fait » ne compte que les `nonFait`. */
 export function synthese(controles, decidee = false) {
-  // 12/12/2026 : l'avertissement d'IBAN (sansMotif) n'est PAS un point à vérifier : il est dit à part.
   if (controles.length === 1 && controles[0].nonFacture) return TEXTES_NON_FACTURE.phrase;
-  const aPart = controles.filter((c) => c.sansMotif && c.etat === 'alerte');
-  const comptes = controles.filter((c) => !(c.sansMotif && c.etat === 'alerte'));
-  const anomalies = comptes.filter((c) => c.etat === 'anomalie').length;
-  const points = anomalies + comptes.filter((c) => c.etat === 'alerte' || (c.aConfirmer && c.etat === 'indisponible')).length;
-  const grises = comptes.filter((c) => c.etat === 'indisponible' && !c.aConfirmer).length;
+  const anomalies = controles.filter((c) => c.etat === 'anomalie').length;
+  const points = anomalies + controles.filter((c) => c.etat === 'alerte').length;
+  const nonFaits = controles.filter((c) => c.etat === 'indisponible' && c.nonFait).length;
   const s = (n) => (n > 1 ? 's' : '');
-  const avert = aPart.length ? ` ; ${aPart.length} avertissement${s(aPart.length)} : ${aPart.map((c) => c.phrase).join(' ; ')}` : '';
-  if (points > 0) return `${points} point${s(points)} ${decidee ? `relevé${s(points)}` : 'à vérifier'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${s(anomalies)})` : ''}${avert}`;
-  if (grises === comptes.length && !aPart.length) return 'Aucun contrôle possible : voir la facture';
-  if (grises > 0) return `Aucun point relevé ; ${grises} contrôle${s(grises)} non fait${s(grises)}${avert}`;
-  return `Aucun point relevé${avert}`;
+  if (points > 0) return `${points} point${s(points)} ${decidee ? `relevé${s(points)}` : 'à vérifier'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${s(anomalies)})` : ''}`;
+  if (controles.length > 0 && nonFaits === controles.length) return 'Aucun contrôle possible : voir la facture';
+  if (nonFaits > 0) return `Aucun point relevé ; ${nonFaits} contrôle${s(nonFaits)} non fait${s(nonFaits)}`;
+  return 'Aucun point relevé';
 }
 
 /** Une fois la facture décidée (acceptée ou refusée), les conseils (« appeler le fournisseur », « réessayer ») n'ont plus de sens : ils sont retirés, le constat reste.
@@ -846,7 +898,7 @@ export function synthese(controles, decidee = false) {
 export function phraseApresDecision(phrase) {
   return phrase.replace(/, réessayer$/, '');
 }
-export const controlesApresDecision = (controles) => controles.map((c) => ({ ...c, phrase: phraseApresDecision(c.phrase) }));
+export const controlesApresDecision = (controles) => controles.map((c) => ({ ...c, phrase: phraseApresDecision(c.phrase), ...(typeof c.bulle === 'string' ? { bulle: phraseApresDecision(c.bulle) } : {}) }));
 
 export const nombreAnomalies = (c) => c.filter((x) => x.etat === 'anomalie').length;
 
@@ -854,19 +906,20 @@ export const nombreAnomalies = (c) => c.filter((x) => x.etat === 'anomalie').len
 export const TEXTE_MAX = 300;
 export const ALERTES_MAX = 20;
 
-/** Alertes réellement affichées (celles qui demandent un motif pour accepter) : les vérifications actives en orange (« alerte ») ou rouge (« anomalie »), et les grises « à confirmer » (vérification impossible sur un point grave : orange). Les autres grises sont ignorées, et le simple avertissement `sansMotif` (IBAN différent) aussi. */
+/** Alertes réellement affichées (celles qui demandent un motif pour accepter) : les vérifications en orange (« alerte », dont une information obligatoire qui manque) ou rouge (« anomalie »).
+ *  Les grises sont ignorées (un contrôle non fait ne demande plus de motif, Contrôles 1), et les simples avertissements `sansMotif` (IBAN) et `sansBlocage` (même contenu) aussi. */
 export function alertesAffichees(controles) {
   return controles
-    .filter((c) => !c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer))
+    .filter((c) => !c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie'))
     .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX) }))
     .slice(0, ALERTES_MAX);
 }
 
-/** Points à vérifier montrés dans la liste et la pastille : les alertes qui demandent un motif PLUS les points qui avertissent sans rien bloquer (`sansBlocage` : même contenu qu'une autre facture).
+/** Points à vérifier montrés dans la liste et la pastille : TOUT contrôle orange ou rouge (Contrôles 1 : l'IBAN `sansMotif` et le « même contenu » `sansBlocage` compris ; ils ne demandent toujours aucun motif).
  *  Chaque point porte `autre` (identifiant de l'autre facture) quand il en désigne une. Jamais envoyé à la décision : seul `alertesAffichees` l'est. */
 export function pointsAffiches(controles) {
   return controles
-    .filter((c) => (!c.sansMotif && !c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie' || c.aConfirmer)) || (c.sansBlocage && (c.etat === 'alerte' || c.etat === 'anomalie')))
+    .filter((c) => c.etat === 'alerte' || c.etat === 'anomalie')
     .map((c) => ({ code: c.id.slice(0, TEXTE_MAX), niveau: c.etat === 'anomalie' ? 'rouge' : 'orange', message: (c.phrase.startsWith(c.titre) ? c.phrase : `${c.titre} : ${c.phrase}`).slice(0, TEXTE_MAX), ...(c.autreFactureId ? { autre: c.autreFactureId } : {}) }))
     .slice(0, ALERTES_MAX);
 }
