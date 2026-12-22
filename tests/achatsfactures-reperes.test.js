@@ -13,7 +13,8 @@ import { repererFacture as repererAvecNumero, lectureQuiColle, tauxDeLaFacture }
 import { lectureQuiColle as lectureQuiCollePage } from '../js/modules/achatsfactures/lignes-facture.js';
 import { lectureQuiColle as lectureQuiColleAssistant } from '../functions/src/base/assistant-achats.js';
 import { bonsDesLignes } from '../functions/src/base/lecture-factures/bons-livraison.js';
-import { noterReperesFacture, reperesDeLaLecture, facturesReperesInstalles, SQL_REPERES, REPERES_FACTURES_MAX } from '../functions/src/base/factures-reperes.js';
+import { noterReperesFacture, reperesDeLaLecture, facturesReperesInstalles, SQL_REPERES, REPERES_FACTURES_MAX, SQL_AUTRES_NUMEROS, autresNumerosDuFichier } from '../functions/src/base/factures-reperes.js';
+import { pdf as pdfEssai } from './_pdf-essai.js';
 import { creerServiceRattrapageReperesFactures, SQL_FACTURE_ET_SCAN, ACTION_RATTRAPER_REPERES_FACTURES, PREFIXE_RATTRAPAGE_REPERES } from '../functions/src/base/factures-reperes-rattrapage.js';
 import { relireFacture } from '../functions/src/base/relecture-facture.js';
 import { relireAFond } from '../functions/src/base/relecture-fond.js';
@@ -302,12 +303,16 @@ describe('12c.19 un faux cadre est pire que pas de cadre', () => {
     assert.equal(avec(rangee(0.2, 'Total à reporter', '600,00')).length, 1);
     assert.equal(un([rangee(0.2, 'BL n° 100201 du 05/11/2032')], { ...ligneRef(1, null, 100), designation: 'BL n° 100201 du 05/11/2032' }).length, 0, 'un en-tête de bon n\'est pas une ligne');
   });
-  test('un montant de 0,00 : repère seulement si la référence n\'est que sur UNE rangée qui porte « 0,00 » (validé le 20/12) ; sans référence : aucun ; un texte tourné (sans cadre) : aucun repère', () => {
+  // Modifié le 21/12/2026 (règle commune des cadres, changement voulu par le propriétaire) : une ligne à 0 € SANS référence a désormais son cadre quand UNE seule rangée porte sa désignation et finit par 0,00
+  // (avant : jamais). Les autres cas de ce test sont inchangés (sans zone prouvée de la facture, une référence sur deux rangées ne donne toujours aucun cadre).
+  test('un montant de 0,00 : repère seulement si la référence n\'est que sur UNE rangée qui porte « 0,00 » (validé le 20/12) ; sans référence : par la désignation (21/12) ; un texte tourné (sans cadre) : aucun repère', () => {
     assert.equal(un([rangee(0.2, 'REF-1', '0,00')], ligneRef(1, 'REF-1', 0)).length, 1);
     assert.equal(un([rangee(0.2, 'REF-1', '5,00')], ligneRef(1, 'REF-1', 0)).length, 0, 'la rangée ne porte pas 0,00');
     assert.equal(un([rangee(0.2, 'REF-1', '0,00'), rangee(0.4, 'REF-1', '0,00')], ligneRef(1, 'REF-1', 0)).length, 0, 'référence sur deux rangées');
     assert.equal(un([rangee(0.2, 'REF-1', '0,00'), rangee(0.4, 'REF-1', '12,00')], ligneRef(1, 'REF-1', 0)).length, 0, 'référence sur deux rangées, même si une seule porte 0,00');
-    assert.equal(un([rangee(0.2, 'Frais divers', '0,00')], { ...ligneRef(1, null, 0), designation: 'Frais divers' }).length, 0, 'sans référence : aucun');
+    assert.equal(un([rangee(0.2, 'Frais divers', '0,00')], { ...ligneRef(1, null, 0), designation: 'Frais divers' }).length, 1, 'sans référence : la désignation sur UNE rangée qui finit par 0,00 (règle du 21/12)');
+    assert.equal(un([rangee(0.2, 'Frais divers', '5,00')], { ...ligneRef(1, null, 0), designation: 'Frais divers' }).length, 0, 'sans référence : la rangée ne finit pas par 0,00, aucun');
+    assert.equal(un([rangee(0.2, 'Frais divers', '0,00'), rangee(0.4, 'Frais divers', '0,00')], { ...ligneRef(1, null, 0), designation: 'Frais divers' }).length, 0, 'sans référence : deux rangées, rien ne départage, aucun');
     assert.equal(un([[morceau('REF-1', 0.2, 0.1, { sansCadre: true }), morceau('600,00', 0.2, 0.3)]], ligneRef(1, 'REF-1', 600)).length, 0);
   });
   test('un cadre qui déborde de la page est ramené dans la page', () => {
@@ -494,7 +499,7 @@ describe('12c.1 la lecture du Courrier range les repères dans la MÊME transact
 });
 
 /** Le rattrapage : une base simulée qui répond aux requêtes du service par leur texte. */
-function montageRattrapage({ octets, moteur = 'notre_code', installee = true, lignes = LIGNES_A, extraction = EXTRACTION_A, scan = true, lignesApres = null } = {}) {
+function montageRattrapage({ octets, moteur = 'notre_code', installee = true, lignes = LIGNES_A, extraction = EXTRACTION_A, scan = true, lignesApres = null, autres = null } = {}) {
   const base = fausseBase({ installee, moteur });
   const journal = [];
   const lus = [];
@@ -503,6 +508,9 @@ function montageRattrapage({ octets, moteur = 'notre_code', installee = true, li
     const c = await base.ouvrir();
     return { liberer() {}, async interroger(sql, v = []) {
       if (sql === SQL_FACTURE_ET_SCAN) return { rows: scan ? [{ fichier_path: 'courrier/exemple.pdf', extraction }] : [] };
+      // Les autres factures du même fichier (règle commune du 21/12) : seulement si le test le demande ; « en panne » : la lecture plante.
+      if (autres && /savepoint autres_numeros/.test(sql)) return { rows: [] };
+      if (autres && sql === SQL_AUTRES_NUMEROS) { lus.push(`autres:${v[0]}`); if (autres === 'panne') throw new Error('lecture en panne'); return { rows: autres.map((numero) => ({ numero })) }; }
       if (sql === SQL_REPERES.positions_eco) return { rows: lignes.filter((l) => typeof l.designation === 'string' && new RegExp(v[1], 'i').test(l.designation)).map((l) => ({ position: l.position })) };
       if (sql.includes('lignes_facture_detail d where d.facture_id')) { passage += 1; return { rows: (passage > 1 && lignesApres ? lignesApres : lignes).map((l) => ({ ajoutee_a_la_main: false, ...l })) }; }
       return c.interroger(sql, v);
@@ -1280,5 +1288,43 @@ describe('12c.19 correctifs S (signe), F (mots de la désignation) et O (ordre d
       }
       assert.ok(posees > lignesTotal / 4, `assez de cadres posés (${posees} sur ${lignesTotal})`);
     });
+  });
+});
+
+describe('Règle commune du 21/12 : les appelants lisent les numéros des autres factures du même fichier', () => {
+  // Un relevé INVENTÉ de deux factures (numéro seul en tête de page) ; la facture traitée achète puis rend le même article.
+  const RELEVE = pdfEssai({ rangees: [
+    ['FA-INV-0101', 'ART-001 | Article essai un | 2 U | 50,00 | 100,00', 'ART-005 | Couteau essai | 1 U | 7,00 | 7,00', 'ART-005 | Couteau essai | -1 U | 7,00 | -7,00', 'Total TTC | 120,00'],
+    ['FA-INV-0102', 'ART-005 | Couteau essai | 1 U | 7,00 | 7,00', 'Total TTC | 8,40'],
+  ] });
+  const lignes = [ligneRef(1, 'ART-001', 100), ligneRef(2, 'ART-005', 7), ligneRef(3, 'ART-005', -7)];
+  const extraction = { numero: 'FA-INV-0101', lignes_lues: [100, 7, -7] };
+  test('rattrapage : avec les autres numéros du fichier, l\'achat et son retour ont chacun leur cadre ; la requête vise le fichier de la facture', async () => {
+    const m = montageRattrapage({ octets: RELEVE, lignes, extraction, autres: ['FA-INV-0102', 'FA-INV-0101'] });
+    const r = await appeler(m);
+    assert.deepEqual([r.lecture, r.lignes_reperees], ['essai', 3]);
+    assert.ok(m.lus.includes('autres:courrier/exemple.pdf'));
+  });
+  test('rattrapage : lecture des autres numéros en panne, ou aucun autre numéro : comportement d\'avant (une seule ligne repérée), jamais d\'erreur', async () => {
+    for (const autres of ['panne', []]) {
+      const r = await appeler(montageRattrapage({ octets: RELEVE, lignes, extraction, autres }));
+      assert.deepEqual([r.ok, r.lecture, r.lignes_reperees], [true, 'essai', 1], JSON.stringify(autres));
+    }
+  });
+  test('autresNumerosDuFichier : sous un point de reprise ; une panne rend [] et revient au point de reprise ; sans fichier : aucune requête', async () => {
+    const journal = [];
+    const cx = (panne) => ({ async interroger(sql, v) { journal.push(sql); if (sql === SQL_AUTRES_NUMEROS) { if (panne) throw new Error('panne'); return { rows: [{ numero: 'FA-1' }, { numero: null }, { numero: ' ' }] }; } return { rows: [] }; } });
+    assert.deepEqual(await autresNumerosDuFichier(cx(false), 'courrier/a.pdf', FACTURE), ['FA-1']);
+    assert.deepEqual(journal.splice(0), ['savepoint autres_numeros', SQL_AUTRES_NUMEROS, 'release savepoint autres_numeros']);
+    assert.deepEqual(await autresNumerosDuFichier(cx(true), 'courrier/a.pdf', FACTURE), []);
+    assert.deepEqual(journal.splice(0), ['savepoint autres_numeros', SQL_AUTRES_NUMEROS, 'rollback to savepoint autres_numeros', 'release savepoint autres_numeros']);
+    assert.deepEqual(await autresNumerosDuFichier(cx(false), null, FACTURE), []);
+    assert.deepEqual(journal, []);
+    assert.match(SQL_AUTRES_NUMEROS, /^select f\.numero from public\.factures f where f\.fichier_path = \$1 and f\.id <> \$2::uuid/);
+  });
+  test('reperesDeLaLecture transmet `autresNumeros` (absent : comme avant)', async () => {
+    const pages = (await lirePdf(RELEVE, { positions: true })).pages_positionnees;
+    const lu = (autresNumeros) => reperesDeLaLecture({ pages, lignes: lignes.map(({ position, ...l }) => l), extraction, ...(autresNumeros ? { autresNumeros } : {}) }).filter((c) => c.nature === 'ligne').length;
+    assert.deepEqual([lu(null), lu(['FA-INV-0102'])], [1, 3]);
   });
 });

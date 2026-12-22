@@ -159,6 +159,20 @@ begin
   perform set_config('app.espace_id', v_avant, true);
 end $$;
 
+-- loin_de_minuit() : attend, si besoin, d'être à plus de 15 minutes de minuit, heure de Paris (fenêtre 23 h 45 - 0 h 15, 30 minutes d'attente au plus).
+-- Pour les tests qui posent le « jour J » de la trésorerie à aujourd'hui ET reculent l'arrivée d'une facture de 11 minutes (contrôle des 10 minutes) :
+-- entre 0 h 00 et 0 h 11, l'arrivée tombe la veille et n'entre pas ; près de 23 h 59, le jour change au milieu du fichier (constaté le 22/12/2026 à 0 h 14).
+-- À appeler dans une instruction À PART (psql valide chaque instruction : now() est relu ensuite).
+create or replace function pg_temp.loin_de_minuit() returns void language plpgsql as $$
+declare h time := (clock_timestamp() at time zone 'Europe/Paris')::time; v_attente interval;
+begin
+  if h >= time '23:45' then v_attente := (time '23:59:59.999999' - h) + interval '15 minutes 1 second';
+  elsif h < time '00:15' then v_attente := (time '00:15' - h) + interval '1 second';
+  else return; end if;
+  raise notice 'loin_de_minuit : % heure de Paris, attente de % (jour J et arrivée reculée de 11 minutes doivent tomber le même jour)', h, v_attente;
+  perform pg_sleep(extract(epoch from v_attente));
+end $$;
+
 -- La base retire le droit d'exécuter par défaut (007) : on le redonne aux aides des tests, et à elles seules.
 do $$ declare f record; begin
   for f in select p.oid::regprocedure as sig from pg_proc p where p.pronamespace = pg_my_temp_schema() loop

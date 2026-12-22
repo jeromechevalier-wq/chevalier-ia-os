@@ -24,6 +24,7 @@ import { creerGestionnaireTableauCrm } from './tableaudebord.js';
 import { creerAppelAccorderAcces, ligneDeJournalBase, COMPTES_BASE } from './base/acces-appel.js';
 import { creerGestionnaireBasePorte, creerLecteurConfiguration, creerLecteurCleN8n, creerLecteurCleCopie, creerStockageGcs, ligneDeJournalPorte } from './base/porte-base.js';
 import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courrier.js';
+import { creerServiceLectureBl, ligneDeJournalLectureBl } from './base/lecture-bl.js';
 import { creerRoutineFond } from './base/relecture-fond-routine.js';
 import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
@@ -405,6 +406,22 @@ const serviceLecturePorte = creerServiceLecture({
 export const achatsLireFacturesCourrier = onSchedule(
   { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '2GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await serviceLecturePorte.routine(); },
+);
+// Lecture du numéro des BL scannés (rapprochement des BL, PR A, migration 139, 21/12/2026) : base/lecture-bl.js. TOUTES LES 2 MINUTES, À PART de la lecture des factures (budget de temps jamais
+// partagé). Ne lit que les BL rangés depuis l'installation de 139 et ceux qu'une personne a demandé de reprendre (outils/base/scripts/139-reprise-bl.sql) : l'installation ne lance aucune lecture payante
+// de l'existant. Même clé que les factures (`<ESPACE>_OPENROUTER_ACHATS`, lue à l'exécution) ; au plus 200 BL par jour. Sans base, sans 139 ou sans BL : finit sans erreur. Réservée à la maison qui a
+// une base (RESERVEES_JEROME, .github/A-FAIRE.md).
+const serviceLectureBl = creerServiceLectureBl({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  stockage: creerStockageGcs(),
+  lireSecret: lecteurSecretsPorte,
+  lireIdentite: () => lireIdentiteAchats(donnees),
+  journal: (e) => process.stdout.write(`${ligneDeJournalLectureBl(e)}\n`),
+});
+export const achatsLireBlCourrier = onSchedule(
+  { region: 'europe-west9', schedule: '*/2 * * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '1GiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await serviceLectureBl.routine(); },
 );
 // Relecture à fond (RF-2, migration 089) : TOUTES LES 2 MINUTES, mais ÉTEINTE tant que la variable `RELECTURE_FOND_VERSION` n'est pas posée (une ligne de journal). Allumée, elle relit les factures « À valider » par lots de 10 en
 // parallèle (plafond d'argent, marques, rapport : base/relecture-fond-pilotage.js). Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md) ; installation de la migration 089 et allumage : jamais par le codeur.
