@@ -3,6 +3,7 @@
 // Règle de fond : « un faux cadre est pire que pas de cadre » : un repère n'est montré que pour une ligne AFFICHÉE et lue (jamais une ligne ajoutée à la main), et un repère ambigu (deux cadres pour le
 // même élément) est ignoré. Le clic ne lit rien de plus : tout est déjà là.
 // Le format d'un cadre est celui du lecteur commun (achatscommun/pdf-lecteur.js, `poserReperes`) : { page, x, y, l, h, role, libelle }, fractions de la page.
+import { nomDuBloc } from './lignes-facture.js';
 
 // « facture » (20/12/2026, migration 133) : le cadre du NUMÉRO DE LA FACTURE, un seul par facture. Décision du propriétaire du 22/12/2026 (9 h 40, remplace D14) :
 // il est surligné PAR DÉFAUT tant que rien n'est choisi à droite ; dès qu'une ligne, un bon ou une rangée d'étape est choisi, SEUL ce choix est surligné. La visionneuse s'ouvre sur sa page au premier affichage.
@@ -224,7 +225,9 @@ export const bulleReperes = (statut, bulleDeLaCase = null) => (statut === 'valeu
 /** L'étiquette courte d'une ligne (« Ligne 3 ») et d'un bon (« BL n° … » ; un retour de marchandise : « Retour n° … »). Jamais de texte lu sur le PDF autre que le numéro du bon déjà affiché. */
 export const etiquetteLigne = (ligne) => `Ligne ${ligne.position}`;
 // Une livraison sans numéro imprimé (type « LIV ») : « Livraison du jj/mm », comme son titre dans « Les lignes » (lignes-facture.js, `titreBon`), jamais le numéro fabriqué.
+// Un bloc de facture d'intérim (type « INT ») : « NOM PRÉNOM · semaine AAAA.SS », comme son titre sans le chantier.
 export const etiquetteBon = (bon) => {
+  if (bon.type === 'INT') return nomDuBloc(bon);
   if (bon.type !== 'LIV') return `${bon.type === 'AV' ? 'Retour' : 'BL'} n° ${bon.numero}`;
   const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(bon.date ?? ''));
   return m ? `Livraison du ${m[2]}/${m[1]}` : 'Livraison';
