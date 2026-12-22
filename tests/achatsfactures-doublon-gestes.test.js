@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import {
   TEXTES_DOUBLON, BULLES_DOUBLON, resumeFacture, etatAutre, boutonsGrises, corpsRejeterCelleCi, corpsGarder, corpsAcquitter, adressesComparer,
-  noterComparaison, ouverteParComparer, oublierComparaison, oublierComparaisons, noterAcquittement, doublonAcquitte, oublierAcquittement,
+  noterComparaison, ouverteParComparer, idFactureDeAdresse, oublierComparaison, oublierComparaisons, noterAcquittement, doublonAcquitte, oublierAcquittement,
 } from '../js/modules/achatsfactures/doublon-gestes-logique.js';
 import { PHRASE_DOUBLON } from '../js/modules/achatsfactures/corrections-logique.js';
 import { constatDe } from '../js/modules/achatsfactures/controles.js';
@@ -83,7 +83,10 @@ describe('A21 : cas vides, donnée manquante', () => {
     assert.deepEqual({ ...boutonsGrises({ statutCelleCi: 'a_valider', autre: 'disparue' }) },
       { comparer: TEXTES_DOUBLON.autreDisparue, garder: TEXTES_DOUBLON.autreDisparue, rejeter: null, lesDeux: TEXTES_DOUBLON.autreDisparue });
     assert.deepEqual({ ...boutonsGrises({ statutCelleCi: 'a_valider', autre: 'rejetee' }) },
-      { comparer: TEXTES_DOUBLON.autreRejetee, garder: TEXTES_DOUBLON.autreRejetee, rejeter: null, lesDeux: null });
+      { comparer: TEXTES_DOUBLON.autreRejetee, garder: TEXTES_DOUBLON.autreRejetee, rejeter: null, lesDeux: TEXTES_DOUBLON.autreRejetee });
+    // Compte en lecture seule (relecture Fable de la PR 1343) : les trois gestes d'écriture sont grisés, « Comparer » reste.
+    assert.deepEqual({ ...boutonsGrises({ statutCelleCi: 'a_valider', autre: 'inconnue', lecteur: true }) },
+      { comparer: null, garder: TEXTES_DOUBLON.lecteur, rejeter: TEXTES_DOUBLON.lecteur, lesDeux: TEXTES_DOUBLON.lecteur });
     assert.equal(boutonsGrises({ statutCelleCi: 'refusee', autre: 'inconnue' }).rejeter, TEXTES_DOUBLON.dejaRejetee, 'D4 : déjà rejetée');
   });
 
@@ -119,4 +122,15 @@ describe('A21 : cohérence et vocabulaire', () => {
     assert.doesNotMatch(rangee.slice(0, rangee.indexOf('return { rangee')), /lireAutre|lireFacture/, 'la rangée ne lit rien');
     assert.equal((ecran.match(/lireFacture\(/g) ?? []).length, 1, 'une seule lecture de l’autre facture, dans lireAutre (appelée au clic)');
   });
+});
+
+test('C4 l’adresse d’une facture rouverte autrement que par « Comparer » rend son identifiant (les boutons reviennent), rien pour une autre page', () => {
+  assert.equal(idFactureDeAdresse('#/achatsfactures/examiner/a14'), 'a14');
+  assert.equal(idFactureDeAdresse('#/achatsfactures/fournisseur/fo1/a14'), 'a14');
+  assert.equal(idFactureDeAdresse('#/achatsfactures/fournisseur-sans-fiche/Nom%20lu/a%2014'), 'a 14');
+  assert.equal(idFactureDeAdresse('#/achatsfactures/chantier/c1/a14?x=1'), 'a14');
+  assert.equal(idFactureDeAdresse('#/achatsfactures/fournisseur/fo1'), null);
+  assert.equal(idFactureDeAdresse('#/achatsfactures/liste/a-examiner'), null);
+  assert.equal(idFactureDeAdresse('#/crm/accueil'), null);
+  assert.equal(idFactureDeAdresse(null), null);
 });

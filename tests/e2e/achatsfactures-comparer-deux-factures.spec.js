@@ -32,6 +32,7 @@ async function demarrer(page, { route = 'achatsfactures/examiner/a1', doublons =
     const pour = (l, u) => { const v = u.searchParams.get('facture_id'); return v?.startsWith('eq.') ? l.filter((x) => String(x.facture_id) === v.slice(3)) : l; };
     window.__faux.doublons = paires;
     window.__faux.refusAcquittement = refus;
+    window.__faux.dejaAcquitte = false;
     window.__accesBase.fetchImpl = async (url, init = {}) => {
       const u = new URL(url);
       if (u.pathname === '/rest/v1/v_factures_corrections_etat') {
@@ -43,22 +44,23 @@ async function demarrer(page, { route = 'achatsfactures/examiner/a1', doublons =
         window.__appels.push({ methode: 'POST', chemin: u.pathname, corps });
         for (const a of [...window.__faux.attentes]) if (a.chemin === u.pathname) await a.promesse;
         if (window.__faux.refusAcquittement) return rep({ ok: false, ...window.__faux.refusAcquittement }, 409);
-        return rep(u.pathname.endsWith('acquitter_point_facture') ? { ok: true, deja: false } : { ok: true, annule: true });
+        return rep(u.pathname.endsWith('acquitter_point_facture') ? { ok: true, id: '00000000-0000-4000-8000-000000000001', deja_acquitte: window.__faux.dejaAcquitte === true } : { ok: true, annule: true });
       }
       return base(url, init);
     };
   }, { doublons, siren: SIREN_PP, refus: refusAcquittement });
   await connecter(page, undefined, { route });
   await expect(page.locator('[data-bloc="champs"]')).toBeVisible();
-  await expect(page.locator(ALERTE)).toBeVisible();
+  if (doublons.some((p) => route.endsWith(`/${p.facture_id}`))) await expect(page.locator(ALERTE)).toBeVisible();
 }
 
 /** Capture de recette : 900 px de large à partir de la cible (le menu n'y est pas), si CAPTURES_A21 est donné. */
 async function capturer(page, nom, cible = page.locator(ALERTE), hauteur = 700) {
   if (!process.env.CAPTURES_A21) return;
-  await cible.first().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+  const visible = cible.filter({ visible: true }).first(); // un sous-onglet caché garde sa page : on vise celle qu'on voit
+  await visible.evaluate((e) => e.scrollIntoView({ block: 'center' }));
   await page.mouse.move(0, 0);
-  const b = await cible.first().boundingBox();
+  const b = await visible.boundingBox();
   const menu = await page.locator('.menu').first().boundingBox().catch(() => null);
   const gauche = Math.max(menu ? menu.x + menu.width : 0, Math.min(b.x - 24, 1440 - 900));
   const haut = Math.max(0, Math.min(b.y - 120, 900 - hauteur));
@@ -108,25 +110,56 @@ test('C2 Comparer ouvre les deux factures dans l’onglet du fournisseur, la reg
   await capturer(page, 'C2-deux-onglets', page.locator(SOUS));
 });
 
-test('C3 rien n’est ajouté dans les onglets : l’alerte y est celle d’aujourd’hui (texte + lien), aucun bouton, aucun bandeau', async ({ page }) => {
-  await demarrer(page, { route: 'achatsfactures/fournisseur/fo1/a1', doublons: [{ facture_id: 'a1', autre_facture_id: 'a14' }, { facture_id: 'a14', autre_facture_id: 'a1' }] });
+test('C3 rien n’est ajouté dans les onglets ; la fiche de départ GARDE ses boutons (la vue 074 est à sens unique) ; l’autre, ouverte par « Comparer », n’en a pas', async ({ page }) => {
+  // Vue à sens unique (comme la vraie) : a1 → a14 ; a14 porte sa propre alerte vers une troisième facture (a5), pour vérifier qu'elle n'a pas de boutons quand « Comparer » l'ouvre.
+  await demarrer(page, { route: 'achatsfactures/fournisseur/fo1/a1', doublons: [{ facture_id: 'a1', autre_facture_id: 'a14' }, { facture_id: 'a14', autre_facture_id: 'a5' }] });
   await bouton(page, 'comparer').click();
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
   await expect(page.locator(ALERTE)).toBeVisible();
+  await expect(page.locator(`${GESTES} button`)).toHaveCount(4); // la fiche de départ garde ses boutons
+  await capturer(page, 'C3-depart-garde-ses-boutons');
+  // L'onglet de l'autre facture : l'alerte comme aujourd'hui (texte + lien), aucun bouton, aucun bandeau.
+  await page.locator(`${SOUS} [role="tab"]`).nth(2).click();
+  await expect.poll(() => hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a14');
   await expect(page.locator(`${ALERTE} [data-role="autre-facture"]`)).toBeVisible();
   await expect(page.locator(GESTES)).toHaveCount(0);
   await expect(page.locator('[data-action^="doublon-"]')).toHaveCount(0);
   await capturer(page, 'C3-onglet-normal');
-  // L'autre onglet : même chose.
+  // Retour à l'onglet de départ par la barre : les boutons y sont toujours.
+  await page.locator(`${SOUS} [role="tab"]`).nth(1).click();
+  await expect.poll(() => hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
+  await expect(page.locator(`${GESTES} button`)).toHaveCount(4);
+});
+
+test('C3 la facture ouverte par « Comparer » retrouve ses boutons quand on y revient autrement : adresse tapée, puis rouverte depuis la liste', async ({ page }) => {
+  await demarrer(page, { route: 'achatsfactures/fournisseur/fo1/a1', doublons: [{ facture_id: 'a1', autre_facture_id: 'a14' }, { facture_id: 'a14', autre_facture_id: 'a5' }] });
+  await bouton(page, 'comparer').click();
+  await expect.poll(() => hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a1');
   await page.locator(`${SOUS} [role="tab"]`).nth(2).click();
   await expect.poll(() => hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a14');
-  await expect(page.locator(ALERTE)).toBeVisible();
+  await expect(page.locator(`${ALERTE} [data-role="autre-facture"]`)).toBeVisible();
   await expect(page.locator(GESTES)).toHaveCount(0);
+  // Adresse tapée (même chemin que le lien « Ouvrir l'autre facture », la recherche ou « ‹ n sur N › ») : les boutons reviennent.
+  await page.evaluate(() => { location.hash = '#/achatsfactures/examiner/a14'; });
+  await expect(page.locator(`${GESTES} button`)).toHaveCount(4);
+  // Une nouvelle comparaison depuis a1, puis la liste : rouverte depuis la liste = boutons revenus.
+  await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1/a1'; });
+  await expect(page.locator(`${GESTES} button`)).toHaveCount(4);
+  await bouton(page, 'comparer').click();
+  await page.locator(`${SOUS} [role="tab"]`).nth(2).click();
+  await expect.poll(() => hash(page)).toBe('#/achatsfactures/fournisseur/fo1/a14');
+  await expect(page.locator(GESTES)).toHaveCount(0);
+  await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
+  await expect(page.locator('tr[data-facture="a14"]')).toBeVisible();
+  await page.locator('tr[data-facture="a14"] td[data-role="date"]').click();
+  await expect.poll(() => hash(page)).toMatch(/a14$/);
+  await expect(page.locator(`${GESTES} button`)).toHaveCount(4);
+  await capturer(page, 'C3-rouverte-depuis-la-liste');
 });
 
 test('C4 Comparer ne crée jamais de doublon d’onglet : l’autre déjà ouverte, toujours deux sous-onglets de facture', async ({ page }) => {
-  await demarrer(page, { route: 'achatsfactures/fournisseur/fo1/a14', doublons: [{ facture_id: 'a1', autre_facture_id: 'a14' }, { facture_id: 'a14', autre_facture_id: 'a1' }] });
-  await page.goto(page.url().replace(/#.*$/, '#/achatsfactures/fournisseur/fo1/a1'));
+  await demarrer(page, { route: 'achatsfactures/fournisseur/fo1/a14' });
+  await page.evaluate(() => { location.hash = '#/achatsfactures/fournisseur/fo1/a1'; });
   await expect(page.locator(ALERTE)).toBeVisible();
   await expect.poll(() => sousNoms(page)).toHaveLength(3);
   await bouton(page, 'comparer').click();
@@ -173,13 +206,23 @@ test('C7 Les deux comptent : acquitter : un clic, la porte range l’acquittemen
   expect(['alerte', 'anomalie']).toContain(corps.etat_constate);
   expect(corps.constat.length).toBeGreaterThan(0);
   await expect(page.locator('[data-avertissement="doublon_possible"]')).toHaveCount(0);
-  const vignette = page.locator('.toast').filter({ hasText: 'Les deux factures comptent' });
+  const vignette = page.locator('.toast').filter({ hasText: 'Alerte acquittée' });
   await expect(vignette).toBeVisible();
   expect(await page.evaluate(() => window.__faux.factures.filter((f) => ['a1', 'a14'].includes(f.id)).map((f) => f.statut))).toEqual(['a_valider', 'a_valider']);
   await capturer(page, 'C7-acquittee', page.locator('[data-bloc="champs"]'));
   await vignette.getByRole('button', { name: 'Annuler' }).click();
   await expect.poll(() => appels(page, '/action/annuler_acquittement_point')).toEqual([{ facture_id: 'a1', controle: 'doublon' }]);
   await expect(page.locator('[data-avertissement="doublon_possible"]')).toBeVisible();
+});
+
+test('C7 « Annuler » ne défait que l’acquittement posé par CE clic : un point déjà acquitté avant n’a pas de « Annuler »', async ({ page }) => {
+  await demarrer(page);
+  await page.evaluate(() => { window.__faux.dejaAcquitte = true; });
+  await bouton(page, 'les-deux').click();
+  const vignette = page.locator('.toast').filter({ hasText: 'Alerte acquittée' });
+  await expect(vignette).toBeVisible();
+  await expect(vignette.getByRole('button', { name: 'Annuler' })).toHaveCount(0);
+  expect(await appels(page, '/action/annuler_acquittement_point')).toEqual([]);
 });
 
 test('C8 l’autre facture a disparu ou est déjà rejetée : message court dans l’alerte, Comparer et le geste concerné grisés avec leur raison, aucun onglet vide', async ({ page }) => {
@@ -201,7 +244,21 @@ test('C8 l’autre facture est déjà rejetée : lu au clic, « Garder » et « 
   await expect(dialogue(page)).toHaveCount(0);
   await expect(bouton(page, 'garder')).toBeDisabled();
   await expect(bouton(page, 'comparer')).toBeDisabled();
+  await expect(bouton(page, 'les-deux')).toBeDisabled(); // l'autre rejetée : il n'y a plus deux factures qui comptent
+  await expect(bouton(page, 'rejeter')).toBeEnabled();
   expect(await appels(page, '/action/rejeter_facture')).toEqual([]);
+});
+
+test('C9 compte en lecture seule : les trois gestes d’écriture grisés avec leur raison, « Comparer » reste', async ({ page }) => {
+  // Le rôle est noté par la coque à chaque écran : on le change ici, puis un geste qui redessine la fiche sans changer d'adresse (« Comparer » avec une autre facture disparue).
+  await demarrer(page, { doublons: [{ facture_id: 'a1', autre_facture_id: 'a99' }] });
+  await expect(bouton(page, 'garder')).toBeEnabled();
+  await page.evaluate(async () => { (await import('/js/modules/achatscommun/compte-lecteur.js')).noterCompte({ role: 'lecteur' }); });
+  await bouton(page, 'comparer').click();
+  await expect(page.locator(`${GESTES} [data-role="etat-autre"]`)).toHaveText('L’autre facture n’existe plus.');
+  for (const cle of ['garder', 'rejeter', 'les-deux']) await expect(bouton(page, cle)).toBeDisabled();
+  await expect(page.locator(`${GESTES} .bulle-info`).filter({ hasText: 'Compte en lecture seule' })).toHaveCount(3);
+  await capturer(page, 'C9-lecteur');
 });
 
 test('C9 refus et panne dits dans l’alerte, rien à moitié fait, un double clic n’écrit qu’une fois', async ({ page }) => {
@@ -230,13 +287,20 @@ test('C10 donnée manquante : l’autre facture sans numéro, date ni montant : 
   await capturer(page, 'C10-donnee-manquante', dialogue(page), 500);
 });
 
-test('C11 aucun bouton hors du bandeau de la fiche : « Nos contrôles » et la liste gardent le lien seul', async ({ page }) => {
+test('C11 dans la fiche, les boutons ne sont que sous l’alerte : « Nos contrôles » garde sa ligne « Doublon » sans bouton', async ({ page }) => {
   await demarrer(page);
   await expect(page.locator('[data-action^="doublon-"]')).toHaveCount(4);
   await expect(page.locator(`${ALERTE} ${GESTES}`)).toHaveCount(1);
   await expect(page.locator('[data-controle="correction-doublon_possible"] button')).toHaveCount(0);
   await expect(page.locator('.liste-controles [data-action^="doublon-"]')).toHaveCount(0);
   await capturer(page, 'C11-liste-et-controles', page.locator('.liste-controles'));
+});
+
+test('C11 la liste des factures n’a aucun des quatre boutons', async ({ page }) => {
+  await demarrer(page);
+  await page.evaluate(() => { location.hash = '#/achatsfactures/liste'; });
+  await expect(page.locator('tr[data-facture="a1"]')).toBeVisible();
+  await expect(page.locator('[data-action^="doublon-"]')).toHaveCount(0);
 });
 
 test('C12 inventaire intact : le lien « Ouvrir l’autre facture », le bouton « Rejeter la facture » et sa fenêtre à motifs restent', async ({ page }) => {

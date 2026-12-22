@@ -10,8 +10,24 @@ import { messageErreurRejet } from './rejet-logique.js';
 import { surFactureRemise } from './suite-factures.js';
 import {
   TEXTES_DOUBLON, resumeFacture, etatAutre, boutonsGrises, corpsRejeterCelleCi, corpsGarder, corpsAcquitter, adressesComparer, noterComparaison, ouverteParComparer,
-  noterAcquittement, oublierAcquittement,
+  noterAcquittement, oublierAcquittement, oublierComparaison, idFactureDeAdresse,
 } from './doublon-gestes-logique.js';
+
+// Relecture Fable de la PR 1343 : une facture ouverte par « Comparer » perd ses boutons tant que son sous-onglet reste celui de la comparaison. Toute autre façon d'y arriver
+// (lien « Ouvrir l'autre facture », « ‹ n sur N › », recherche, adresse tapée, liste) les lui rend ; passer d'un onglet à l'autre (clic dans une barre d'onglets) ne change rien.
+let parComparer = false;
+let clicOnglet = 0; // heure du dernier clic dans une barre d'onglets (un clic sur l'onglet déjà actif ne change pas l'adresse : il ne compte que pendant une seconde)
+let ecouteInstallee = false;
+function installerEcoute() {
+  if (ecouteInstallee || typeof window === 'undefined') return;
+  ecouteInstallee = true;
+  document.addEventListener('click', (e) => { if (e.target?.closest?.('[data-role="barre-sous-postes"], [data-role="barre-postes"]')) clicOnglet = Date.now(); }, true);
+  window.addEventListener('hashchange', () => {
+    const parOnglet = Date.now() - clicOnglet < 1000;
+    clicOnglet = 0;
+    if (!parComparer && !parOnglet) { const id = idFactureDeAdresse(location.hash); if (id) oublierComparaison(id); }
+  });
+}
 
 /** Le résumé d'une facture en morceaux d'écran : « N° 0001 du 12/12/2026, 100,00 € HT » ; une donnée manquante devient « – ⓘ » (jamais une case vide). */
 export const morceauxResume = (f) => resumeFacture(f).map((m) => [m.avant, m.valeur ?? valeurManquante(m.bulle, m.nom)]);
@@ -32,10 +48,11 @@ function ouvrirPuisAttendre(a) {
 
 /**
  * `page` (donnée par la fiche, examiner.js) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), donnees(), controleDoublon(), ecrireRejet(corps),
- *   suiteDuRejet(f, code, phrase), apresGarder(f, autre) }.
+ *   suiteDuRejet(f, code, phrase), apresGarder(f, autre), lecteur() (compte en lecture seule), sousOuvert() (le sous-onglet de la fiche est-il encore ouvert ; absent hors onglet) }.
  * Rend { rangee(autreId) (les boutons, ou null), arreter() }.
  */
 export function creerGestesDoublon(page) {
+  installerEcoute();
   const lues = new Map(); // autreId → facture lue au clic (null : introuvable)
   let erreur = '';
   const f = () => page.d()?.f ?? null;
@@ -75,10 +92,14 @@ export function creerGestesDoublon(page) {
     if (!celleCi || !(await autreUtilisable(autreId)) || !page.vivant()) return;
     const adresses = adressesComparer(celleCi, autreId);
     if (!adresses) return;
-    // Les deux fiches ouvertes par « Comparer » montrent l'alerte comme aujourd'hui (texte + lien, aucun bouton) : dessin v3, page 3.
-    noterComparaison([celleCi.id, autreId]);
-    await ouvrirPuisAttendre(adresses.autre);
-    naviguer(adresses.celleCi); // la facture regardée reste l'onglet actif ; un sous-onglet déjà ouvert est retrouvé par la coque (jamais de doublon d'onglet)
+    // La fiche ouverte par « Comparer » montre l'alerte comme aujourd'hui (texte + lien, aucun bouton) : dessin v3, page 3. La fiche de départ GARDE ses boutons
+    // (relecture Fable de la PR 1343 : la vue 074 est à sens unique, seule la facture au numéro corrigé porte l'alerte ; sans boutons ici, il n'y en aurait plus nulle part).
+    noterComparaison([autreId]);
+    parComparer = true;
+    try {
+      await ouvrirPuisAttendre(adresses.autre);
+      await ouvrirPuisAttendre(adresses.celleCi); // la facture regardée reste l'onglet actif ; un sous-onglet déjà ouvert est retrouvé par la coque (jamais de doublon d'onglet)
+    } finally { parComparer = false; }
   });
 
   const rejeterCelleCi = (autreId) => geste(async () => {
@@ -116,9 +137,12 @@ export function creerGestesDoublon(page) {
     const celleCi = f();
     if (!celleCi) return;
     page.poserOccupe(true); page.redessiner();
-    try { await page.donnees().acquitterPoint(corpsAcquitter({ factureId: celleCi.id, autreId, controle: page.controleDoublon() })); } finally { page.poserOccupe(false); }
+    let rendu;
+    try { rendu = await page.donnees().acquitterPoint(corpsAcquitter({ factureId: celleCi.id, autreId, controle: page.controleDoublon() })); } finally { page.poserOccupe(false); }
     noterAcquittement(celleCi.id, autreId);
     const id = celleCi.id;
+    // « Annuler » ne défait que l'acquittement posé par CE clic : un point déjà acquitté avant (deja_acquitte) n'est jamais retiré d'ici (relecture Fable de la PR 1343).
+    if (rendu?.deja_acquitte === true) { toast(TEXTES_DOUBLON.acquitte, { duree: DUREE_MESSAGE }); if (page.vivant()) await page.relire(); return; }
     toast(TEXTES_DOUBLON.acquitte, { duree: DUREE_ANNULATION, action: { libelle: 'Annuler', surClic: async () => {
       try { await page.donnees().annulerAcquittement(id, 'doublon'); } catch (e) {
         console.warn('Doublon : acquittement non annulé', e?.code ?? e?.message);
@@ -145,7 +169,7 @@ export function creerGestesDoublon(page) {
     if (!celleCi || !autreId || ouverteParComparer(celleCi.id)) return null;
     const lue = lues.get(String(autreId));
     const autre = etatAutre(lue);
-    const g = boutonsGrises({ statutCelleCi: celleCi.statut, autre });
+    const g = boutonsGrises({ statutCelleCi: celleCi.statut, autre, lecteur: page.lecteur?.() === true });
     const message = autre === 'disparue' ? TEXTES_DOUBLON.autreDisparue : autre === 'rejetee' ? TEXTES_DOUBLON.autreRejetee : null;
     return h('div', { class: 'corr-doublon-gestes', dataset: { role: 'gestes-doublon' } },
       message ? h('p', { class: 'corr-doublon-etat', dataset: { role: 'etat-autre' } }, message) : null,
@@ -158,5 +182,13 @@ export function creerGestesDoublon(page) {
         bouton('les-deux', TEXTES_DOUBLON.lesDeux, 'bouton-secondaire', () => acquitter(autreId), g.lesDeux)));
   }
 
-  return { rangee, arreter: () => sansRemise() };
+  /** À l'arrêt de la fiche : si son sous-onglet vient d'être FERMÉ (pas un simple passage à un autre onglet), la mémoire « ouverte par Comparer » est vidée (brief A21). */
+  function arreter() {
+    sansRemise();
+    const id = f()?.id;
+    if (id === undefined || id === null || typeof page.sousOuvert !== 'function') return;
+    setTimeout(() => { try { if (!page.sousOuvert()) oublierComparaison(id); } catch { /* rien : la mémoire se vide aussi au retour par la liste */ } }, 0);
+  }
+
+  return { rangee, arreter };
 }

@@ -22,7 +22,8 @@ export const TEXTES_DOUBLON = Object.freeze({
   okGarder: 'Oui, garder celle-ci',
   okRejeter: 'Oui, rejeter celle-ci',
   annulable: 'Tu pourras annuler le rejet.',
-  acquitte: 'Les deux factures comptent : alerte acquittée',
+  acquitte: 'Alerte acquittée',
+  lecteur: 'Compte en lecture seule : ce geste n’est pas permis.',
   acquittementAnnule: 'Acquittement annulé : l’alerte revient',
   annulationAcquittementRatee: 'L’acquittement n’a pas pu être annulé. Réessaie.',
   erreurGeste: 'Le geste n’a pas pu être enregistré. Réessaie.',
@@ -63,20 +64,21 @@ export function etatAutre(lue) {
 }
 
 /**
- * Pourquoi chaque bouton est grisé (texte de son ⓘ), ou null quand il est actif. `statutCelleCi` : le statut de la facture affichée ; `autre` : `etatAutre(...)`.
- * Le reste (lecture seule, facture déjà traitée, panne) : c'est la porte qui refuse, la phrase est dite dans l'alerte (comme les autres boutons de la fiche).
+ * Pourquoi chaque bouton est grisé (texte de son ⓘ), ou null quand il est actif. `statutCelleCi` : le statut de la facture affichée ; `autre` : `etatAutre(...)` ;
+ * `lecteur` : compte en lecture seule (relecture Fable de la PR 1343) : les trois gestes d'écriture sont grisés, « Comparer » reste (il ne fait que lire).
+ * Le reste (facture déjà traitée, panne) : c'est la porte qui refuse, la phrase est dite dans l'alerte (comme les autres boutons de la fiche).
  */
-export function boutonsGrises({ statutCelleCi = null, autre = 'inconnue' } = {}) {
+export function boutonsGrises({ statutCelleCi = null, autre = 'inconnue', lecteur = false } = {}) {
   const raisonAutre = autre === 'disparue' ? TEXTES_DOUBLON.autreDisparue : autre === 'rejetee' ? TEXTES_DOUBLON.autreRejetee : null;
+  const ecriture = (raison) => (lecteur ? TEXTES_DOUBLON.lecteur : raison);
   return Object.freeze({
     comparer: raisonAutre,
-    garder: raisonAutre,
-    rejeter: statutCelleCi === 'refusee' ? TEXTES_DOUBLON.dejaRejetee : null,
-    lesDeux: autre === 'disparue' ? TEXTES_DOUBLON.autreDisparue : null,
+    garder: ecriture(raisonAutre),
+    rejeter: ecriture(statutCelleCi === 'refusee' ? TEXTES_DOUBLON.dejaRejetee : null),
+    lesDeux: ecriture(raisonAutre), // relecture Fable : l'autre rejetée, il n'y a plus deux factures qui comptent
   });
 }
 
-/** « Rejeter celle-ci » : la facture affichée part comme doublon, l'original est l'autre (corps de la porte `rejeter_facture`, le même calcul que la fenêtre à motifs). */
 export const corpsRejeterCelleCi = (f, autreId) => corpsRejet({ f, code: 'doublon', phrase: null, autreId });
 /** « Garder celle-ci » : c'est L'AUTRE facture qui part comme doublon, l'original est celle-ci (aucune porte neuve). `autre` : l'autre facture lue au clic (son statut vu). */
 export const corpsGarder = (autre, celleCiId) => corpsRejet({ f: autre, code: 'doublon', phrase: null, autreId: celleCiId });
@@ -118,4 +120,16 @@ export function noterComparaison(ids) { ouvertesParComparer = new Set([...ouvert
 export const ouverteParComparer = (id) => ouvertesParComparer.has(String(id));
 export function oublierComparaison(id) { if (ouvertesParComparer.has(String(id))) ouvertesParComparer = new Set([...ouvertesParComparer].filter((x) => x !== String(id))); }
 /** Arrêt du module (déconnexion, changement d'espace) : les deux mémoires sont vidées. */
+/**
+ * L'identifiant de la facture que montre une adresse (« #/achatsfactures/examiner/<id> », ou « …/<fournisseur|fournisseur-sans-fiche|chantier|article|article-seul>/<x>/<id> »), sinon null.
+ * Sert à rendre les boutons à une facture rouverte autrement que par « Comparer » (lien, « ‹ n sur N › », recherche, adresse tapée : relecture Fable de la PR 1343).
+ */
+export function idFactureDeAdresse(adresse) {
+  const segs = String(adresse ?? '').replace(/^#?\/?/, '').split(/[?#]/)[0].split('/');
+  if (segs[0] !== 'achatsfactures') return null;
+  const brut = segs[1] === 'examiner' && segs.length === 3 ? segs[2]
+    : ['fournisseur', 'fournisseur-sans-fiche', 'chantier', 'article', 'article-seul'].includes(segs[1]) && segs.length === 4 ? segs[3] : null;
+  if (!brut) return null;
+  try { return decodeURIComponent(brut); } catch { return null; }
+}
 export function oublierComparaisons() { ouvertesParComparer = new Set(); pairesAcquittees = new Set(); }

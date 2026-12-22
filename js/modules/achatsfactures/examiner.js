@@ -273,6 +273,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     controleDoublon: () => { try { return d ? controlesDe().find((c) => c.id === 'doublon') ?? null : null; } catch { return null; } },
     ecrireRejet: (corps) => ecrireRejet(corps), suiteDuRejet: (f, code, phrase) => suiteDuRejet(f, code, phrase),
     apresGarder: (f, autre) => { relireCompteurMenu(); vignetteRejet(autre.id, nomFactureRejetee(nomFournisseurAffiche(f), autre.numero), { avaitChoix: !!(autre.etablissement_id || autre.chantier_id) }); },
+    lecteur: () => compteLecteur(), sousOuvert: typeof options.sousOuvert === 'function' ? options.sousOuvert : undefined,
   });
   // Brique A (105) : le bloc « Historique » (arrivée, lectures de l'IA, modèle, coût), lu à part de la facture : une panne ne bloque jamais la fiche.
   const historique = creerHistoriqueFacture({ client: () => rapide.client(clientBase()) });
