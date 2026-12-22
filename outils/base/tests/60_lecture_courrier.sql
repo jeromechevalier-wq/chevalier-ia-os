@@ -275,7 +275,9 @@ create or replace function pg_temp.droits_lecture_attendus() returns text langua
       -- 140 : remplacer les lignes d'une facture relue par le code (voie robot:lecture seule : la fonction refuse toute autre voie) et le repère de la migration.
       'relecture_code_remplacer_lignes(uuid,jsonb,text)', 'relecture_code_toute_facture()',
       -- 141 : la raison pour laquelle une ligne lue porte un geste d'une personne (lecture seule, droits de l'appelant ; lue par la garde des lignes et par le mélange).
-      'ligne_lue_touchee(uuid)']) f) s
+      'ligne_lue_touchee(uuid)',
+      -- 151 : le repère de la relecture du dépôt (lecture seule, aucune écriture).
+      'relecture_depot()']) f) s
 $$;
 do $$
 declare v_en_trop text; v_manque text;
