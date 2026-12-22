@@ -31,6 +31,12 @@ describe('AD1 lecture du dépôt', () => {
     // Sans rangée « code postal ville » dans le bloc de l'agence : null (cherché, rien de sûr), jamais une supposition.
     const sans = await lirePdf([[...haut('VILLE SANS CODE'), ...corps]]);
     assert.equal(sans.scan.extraction.depot, null);
+    const deux = await lirePdf([[...haut('04999 | VILLE-A 04998'), ...corps]]);
+    assert.equal(deux.scan.extraction.depot, null, 'une « ville » qui porte un autre code postal : rien de sûr');
+    // Relu par l'IA (somme fausse) : le dépôt du code reste, en source « code », jamais celui de l'IA.
+    const relu = { ...BASE, numero: '900000001', total_ht: 100, lignes: [{ designation: 'a', total_ht: 100 }], depot: { code_postal: '04997', ville: 'Ville-E' } };
+    const faussee = await lirePdf([[...haut(), ...corps.map((r) => r.replace('TOTAL HT = 100,00', 'TOTAL HT = 101,00'))]], faux(relu, relu));
+    assert.deepEqual([faussee.scan.extraction.lecture, faussee.scan.extraction.depot?.ville, faussee.scan.extraction.depot?.source], ['ia', 'VILLE-A', 'code']);
   });
 
   test('AD-2 facturx dépôt : lieu d\'expédition, sinon adresse du vendeur (sauf siège), sinon null', async () => {
@@ -58,9 +64,15 @@ describe('AD1 lecture du dépôt', () => {
 
   test('AD-3 dépôt mis en forme', () => {
     const dest = { nom: 'Client Exemple', adresse: '2 rue Exemple 04999 Ville-A' };
-    const client = mettreEnForme({ ...BASE, destinataire: dest, depot: { adresse: '2 rue Exemple', code_postal: '04999', ville: 'VILLE A' } }, {});
-    assert.equal(client.scan.extraction.depot, null);
-    assert.deepEqual(depotSur({ code_postal: '04999', ville: 'Ville-A' }, { destinataire: dest }), { depot: null, avertissement: 'depot_est_le_client' });
+    // Le client se reconnaît comme au contrôle « Destinataire » : rue en mots entiers ET code postal, jamais la ville seule.
+    const client = mettreEnForme({ ...BASE, destinataire: dest, depot: { adresse: '2 rue Exemple 04999 VILLE A', code_postal: '04999', ville: 'VILLE A' } }, {});
+    assert.equal(client.scan.extraction.depot, null, 'même rue et même code postal : c\'est le client');
+    assert.deepEqual(depotSur({ adresse: '2 RUE EXEMPLE 04999 Ville-A', code_postal: '04999', ville: 'Ville-A' }, { destinataire: dest }), { depot: null, avertissement: 'depot_est_le_client' });
+    assert.equal(depotSur({ adresse: '131 ZA Modèle 04999 Ville-A', code_postal: '04999', ville: 'Ville-A' }, { destinataire: dest }).depot.ville, 'Ville-A', 'même ville, autre rue : dépôt gardé');
+    assert.equal(depotSur({ code_postal: '04999', ville: 'Ville-A' }, { destinataire: dest }).depot.ville, 'Ville-A', 'ville seule : jamais le client');
+    // La source vient toujours de l'appelant : un dépôt rendu par l'IA avec « source: code » reste « ia ».
+    assert.equal(depotSur({ code_postal: '04999', ville: 'Ville-A', source: 'code' }).depot.source, 'ia');
+    assert.equal(mettreEnForme({ ...BASE, depot: { code_postal: '04999', ville: 'Ville-A', source: 'code' } }).scan.extraction.depot.source, 'ia');
     for (const cp of ['4999', '049990', 'ABCDE', null, '']) assert.equal(depotSur({ code_postal: cp, ville: 'Ville-A' }).depot, null, `code postal ${cp}`);
     assert.equal(depotSur({ code_postal: '04999', ville: '' }).depot, null, 'ville vide');
     assert.equal(depotSur({ code_postal: '04999', ville: '12' }).depot, null, 'ville sans lettre');
@@ -71,8 +83,9 @@ describe('AD1 lecture du dépôt', () => {
     assert.equal(depotSur({ adresse: 'CS 40099 - 04999 VILLE-A Cedex', code_postal: '04999', ville: 'VILLE-A' }).depot.code_postal, '04999');
     assert.deepEqual(codesPostauxDe('CS 40099 - 04999 VILLE-A Cedex'), ['04999']);
     assert.deepEqual(codesPostauxDe('BP 12345 04999 Ville-A ; TSA 10001'), ['04999']);
+    assert.deepEqual(codesPostauxDe('B.P. 12345 - Boîte postale 23456 - 04999 Ville-A'), ['04999']);
     // L'avertissement est rangé avec la facture.
-    const f = mettreEnForme({ ...BASE, destinataire: dest, depot: { code_postal: '04999', ville: 'Ville-A' } });
+    const f = mettreEnForme({ ...BASE, destinataire: dest, depot: { adresse: '2 rue Exemple 04999 Ville-A', code_postal: '04999', ville: 'Ville-A' } });
     assert.deepEqual(f.avertissementsDepot, ['depot_est_le_client']);
     assert.equal(Object.keys(f).includes('avertissementsDepot'), false, 'jamais une clé visible de la forme');
     // Clé absente = pas cherché : aucune clé `depot` rangée (lectures d'avant AD1).
@@ -119,5 +132,10 @@ describe('AD1 lecture du dépôt', () => {
     const rangs = [['Siège social : 1 rue Modèle 13999 Ville-D – R.C.S. Ville-D B 123 456 789 – capital 100 €']];
     assert.equal(depotDuFacturX({ entete, rangs, depotIa: { adresse: '5 avenue Exemple 34999 Ville-C', code_postal: '34999', ville: 'Ville-C' } }).depot.ville, 'Ville-C');
     assert.deepEqual(depotDuFacturX({ entete, rangs }), { depot: null, avertissement: 'depot_est_le_siege' });
+    // Pied légal sur 2 puis 3 rangées (forme d'un en-tête SIMC) : le siège est reconnu sur la rangée légale ± 2 rangées de la même page.
+    assert.equal(depotDuFacturX({ entete, rangs: [['SAS FOURNISSEUR A', '13999 | VILLE-D', 'RCS VILLE-D | 123 456 789 00011']] }).avertissement, 'depot_est_le_siege');
+    assert.equal(depotDuFacturX({ entete, rangs: [['Siège social :', '1 rue Modèle', '13999 Ville-D', 'capital 100 €']] }).avertissement, 'depot_est_le_siege');
+    assert.equal(depotDuFacturX({ entete, rangs: [['13999 Ville-D', 'a', 'b', 'c', 'RCS VILLE-D']] }).depot?.ville, 'Ville-D', 'hors de la fenêtre : pas le siège');
+    assert.equal(depotDuFacturX({ entete, rangs: [['Agence 0001 - Client X 13999 VILLE-D', 'Pièce 1', 'SAS au capital de 100 EUR - RCS VILLE-D']] }).depot?.ville, 'Ville-D', 'une rangée « Agence » n\'est jamais le siège');
   });
 });

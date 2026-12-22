@@ -99,7 +99,7 @@ function depotAgence(rangs) {
   const j = rangs.findIndex((r, k) => k > i && r.startsWith('Tel :'));
   if (i < 0 || j < 0 || j - i > 6) return null;
   const bloc = rangs.slice(i + 1, j).map(sansBarres);
-  const villes = bloc.map((r) => /^(\d{5}) ([^\d].*)$/.exec(r)).filter(Boolean);
+  const villes = bloc.map((r) => /^(\d{5}) ([^\d].*)$/.exec(r)).filter((m) => m && !/\d{5}/.test(m[2]));
   if (villes.length !== 1) return null;
   return { adresse: bloc.join(' '), code_postal: villes[0][1], ville: villes[0][2].trim(), source: 'code' };
 }

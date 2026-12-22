@@ -136,7 +136,7 @@ export const villeComparable = (v) => normaliserTexte(String(v ?? '').replace(/[
 /** Les codes postaux d'une adresse en une ligne : 5 chiffres à part entière, JAMAIS un numéro de boîte postale (« CS 40099 », « BP 12345 », « TSA 10001 », « Cedex 12345 »). */
 export function codesPostauxDe(texte) {
   const t = String(texte ?? '');
-  return [...t.matchAll(/(?<!\d)\d{5}(?!\d)/g)].filter((m) => !/\b(?:cs|bp|tsa|cedex)\s*[:.°n]*\s*$/i.test(t.slice(Math.max(0, m.index - 10), m.index))).map((m) => m[0]);
+  return [...t.matchAll(/(?<!\d)\d{5}(?!\d)/g)].filter((m) => !/(?:\b(?:cs|b\.?\s?p\.?|tsa|cedex)|bo[iî]te postale)\s*[:.°n]*\s*$/i.test(t.slice(Math.max(0, m.index - 20), m.index))).map((m) => m[0]);
 }
 /** Vrai si l'adresse en une ligne `texte` porte ce code postal (hors boîte postale) ET cette ville (mots entiers). */
 export function adresseAuLieu(texte, { code_postal: cp, ville }) {
@@ -144,8 +144,19 @@ export function adresseAuLieu(texte, { code_postal: cp, ville }) {
   return Boolean(cp && v) && codesPostauxDe(texte).includes(cp) && ` ${villeComparable(texte)} `.includes(` ${v} `);
 }
 /**
+ * Le dépôt est-il l'adresse du CLIENT ? Même règle que le contrôle « Destinataire » (js/modules/achatsfactures/controles.js) : RUE en mots entiers ET code postal, jamais la ville seule.
+ * La rue du dépôt = ce qui précède son code postal dans son adresse. Sans rue lue : on ne peut pas dire que c'est le client (le dépôt est gardé).
+ */
+export function depotEstLeClient(adresseClient, { adresse, code_postal: cp }) {
+  const t = String(adresse ?? '');
+  const i = cp ? t.lastIndexOf(cp) : -1;
+  const rue = i > 0 ? villeComparable(t.slice(0, i)) : '';
+  return Boolean(rue && cp) && codesPostauxDe(adresseClient).includes(cp) && ` ${villeComparable(adresseClient)} `.includes(` ${rue} `);
+}
+/**
  * Contrôle de forme d'un dépôt lu (comme `texteSur`) : code postal de 5 chiffres (jamais un numéro de boîte postale), ville avec une lettre, textes bornés. Rend { depot, avertissement } :
- * depot = null si la forme n'est pas bonne, si c'est la ligne légale du siège (`depot_est_le_siege`), ou si c'est l'adresse du client (mêmes code postal et ville, `depot_est_le_client`).
+ * depot = null si la forme n'est pas bonne, si c'est la ligne légale du siège (`depot_est_le_siege`), ou si c'est l'adresse du client (rue ET code postal, `depot_est_le_client`).
+ * La source est TOUJOURS celle que donne l'appelant (jamais celle écrite dans la réponse de l'IA).
  */
 export function depotSur(v, { source = 'ia', destinataire = null } = {}) {
   const rien = (avertissement = null) => ({ depot: null, avertissement });
@@ -157,9 +168,8 @@ export function depotSur(v, { source = 'ia', destinataire = null } = {}) {
   // Le « code postal » rendu n'est qu'un numéro de boîte postale de l'adresse (« CS 40099 - 04999 Ville ») : pas sûr.
   if (adresse && adresse.includes(cp) && !codesPostauxDe(adresse).includes(cp)) return rien();
   if (LIGNE_LEGALE.test(adresse ?? '') || LIGNE_LEGALE.test(ville)) return rien('depot_est_le_siege');
-  const lieu = { code_postal: cp, ville };
-  if (destinataire?.adresse && adresseAuLieu(destinataire.adresse, lieu)) return rien('depot_est_le_client');
-  return { depot: { adresse: adresse ?? `${cp} ${ville}`, code_postal: cp, ville, source: SOURCES_DEPOT.includes(v.source) ? v.source : source }, avertissement: null };
+  if (destinataire?.adresse && depotEstLeClient(destinataire.adresse, { adresse, code_postal: cp })) return rien('depot_est_le_client');
+  return { depot: { adresse: adresse ?? `${cp} ${ville}`, code_postal: cp, ville, source: SOURCES_DEPOT.includes(source) ? source : 'ia' }, avertissement: null };
 }
 /**
  * Le dépôt d'un Factur-X, dans l'ordre (décisions du propriétaire du 22/12/2026) : (1) le lieu d'expédition du XML (« ShipFromTradeParty ») ; (2) le cadre ou la ligne « Agence » lu par l'IA
@@ -177,8 +187,13 @@ export function depotDuFacturX({ entete, rangs = [], depotIa = undefined }) {
   }
   const r = depotSur(entete?.fournisseur_lieu, { source: 'xml', destinataire });
   if (!r.depot) return { depot: null, avertissement: avertissement ?? r.avertissement };
-  const legales = (Array.isArray(rangs) ? rangs.flat() : []).map((x) => String(x ?? '').replace(/\s*\|\s*/g, ' ')).filter((x) => LIGNE_LEGALE.test(x));
-  if (legales.some((x) => adresseAuLieu(x, r.depot))) return { depot: null, avertissement: 'depot_est_le_siege' };
+  // La ligne légale du siège tient souvent sur plusieurs rangées : on compare sur la rangée légale ± 2 rangées de la même page. Une rangée libellée « Agence » n'en fait jamais partie
+  // (c'est le dépôt, décision du propriétaire du 22/12/2026 ; mesuré : sinon un négoce dont la ligne « Agence … <ville> » est imprimée juste au-dessus de son « capital » perdait son dépôt).
+  const fenetres = (Array.isArray(rangs) ? rangs : []).flatMap((page) => {
+    const r2 = (Array.isArray(page) ? page : [page]).map((x) => String(x ?? '').replace(/\s*\|\s*/g, ' '));
+    return r2.flatMap((x, i) => (LIGNE_LEGALE.test(x) ? [r2.slice(Math.max(0, i - 2), i + 3).filter((y) => !/\bagence\b/i.test(y)).join(' ')] : []));
+  });
+  if (fenetres.some((x) => adresseAuLieu(x, r.depot))) return { depot: null, avertissement: 'depot_est_le_siege' };
   return { depot: { ...r.depot, source: 'xml' }, avertissement };
 }
 const EMAIL_SIMPLE = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
@@ -593,7 +608,7 @@ async function lireUneFacture({ fichier, modele, modeleSecours, delais, client, 
     const { entete, lignes: lignesXml, lignes_a_lire_comme_pdf: ia } = tri.lecture;
     const idXml = sirenFacturX(entete);
     // AD1 : `depot` n'est passé qu'à la mise en forme finale (le jugement du modèle principal ne porte que sur les lignes).
-    const former = (lignes, frais_pied = [], depot = undefined) => mettreEnForme({ ...entete, ...idXml, adresse_fournisseur: entete.fournisseur_adresse, lignes, frais_pied, destinataire: { nom: entete.client, adresse: entete.client_adresse, siret: entete.client_siret }, ...(depot === undefined ? {} : { depot }) }, { typeAvoir: entete.type_code === '381', espace, sourceDepot: 'xml' });
+    const former = (lignes, frais_pied = [], depot = undefined) => mettreEnForme({ ...entete, ...idXml, adresse_fournisseur: entete.fournisseur_adresse, lignes, frais_pied, destinataire: { nom: entete.client, adresse: entete.client_adresse, siret: entete.client_siret }, ...(depot === undefined ? {} : { depot }) }, { typeAvoir: entete.type_code === '381', espace, sourceDepot: depot?.source ?? 'xml' });
     let lignes = lignesXml;
     let secours = false;
     let fraisPied = [];
@@ -921,7 +936,8 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements,
         // AD1 : le dépôt lu par le code passe avant celui de l'IA (même « cherché, rien de sûr »).
         const avecDepot = (j) => (Object.hasOwn(d.lu, 'depot') ? { ...j, depot: d.lu.depot } : j);
         const avecFournisseur = (j) => avecDepot(avecContact(d.lu.fournisseur ? { ...j, fournisseur: d.lu.fournisseur, siret: d.lu.siret ?? j.siret, adresse_fournisseur: d.lu.adresse_fournisseur ?? j.adresse_fournisseur } : j));
-        const enForme = (j) => { const f = mettreEnForme(avecFournisseur(j), { typeAvoir: d.avoir, espace }); const ttc = convertirLignesTtc(f); return { f, ttc }; };
+        const sourceDepot = Object.hasOwn(d.lu, 'depot') ? 'code' : null;   // le dépôt repassé est celui du code
+        const enForme = (j) => { const f = mettreEnForme(avecFournisseur(j), { typeAvoir: d.avoir, espace, sourceDepot }); const ttc = convertirLignesTtc(f); return { f, ttc }; };
         const juger = (j) => { const { f } = enForme(j); return f.scan.numero === d.numero && juste(f); };
         try {
           const r = await lireAvecSecours({ ...commun, consigne, modele, juger, etape: 'lecture' });
@@ -936,7 +952,7 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements,
                 // Sauvetage : seules les LIGNES viennent de l'IA ; les totaux, la date, l'échéance, l'IBAN et le client lus par le code (fiables) restent.
                 const lu = d.lu;
                 g = mettreEnForme(avecFournisseur({ ...r.json, total_ht: lu.total_ht ?? r.json.total_ht, total_tva: lu.total_tva ?? r.json.total_tva, total_ttc: lu.total_ttc ?? r.json.total_ttc,
-                  date: lu.date ?? r.json.date, echeance: lu.echeance ?? r.json.echeance, iban: lu.iban ?? r.json.iban, destinataire: lu.destinataire ?? r.json.destinataire }), { typeAvoir: d.avoir, espace });
+                  date: lu.date ?? r.json.date, echeance: lu.echeance ?? r.json.echeance, iban: lu.iban ?? r.json.iban, destinataire: lu.destinataire ?? r.json.destinataire }), { typeAvoir: d.avoir, espace, sourceDepot });
                 lusTtc = convertirLignesTtc(g);
               }
               forme = g; lecture = 'ia';
