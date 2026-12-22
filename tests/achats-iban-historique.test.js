@@ -95,6 +95,6 @@ describe('H5 la porte', () => {
     const { ACTIONS_ACHATSBASE } = await import('../functions/src/base/achats-base.js');
     for (const a of ['iban_exact', 'iban_faux', 'iban_change', 'saisir_iban']) assert.ok(!ACTIONS_ACHATSBASE.includes(a), a);
     const { RPC_INTERDITES_N8N } = await import('../functions/src/base/porte-base.js');
-    for (const f of ['confirmer_iban_alerte', 'declarer_iban_faux', 'revoquer_iban_type', 'saisir_iban']) assert.ok(RPC_INTERDITES_N8N.includes(f), f);
+    for (const f of ['confirmer_iban', 'revoquer_iban', 'confirmer_iban_alerte', 'declarer_iban_faux', 'revoquer_iban_type', 'saisir_iban']) assert.ok(RPC_INTERDITES_N8N.includes(f), f);
   });
 });
