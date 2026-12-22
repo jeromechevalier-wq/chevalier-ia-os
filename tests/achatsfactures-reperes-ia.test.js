@@ -3,7 +3,7 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { lignesPourIA, consigneAvecLignes, CONSIGNE_REPERES, validerCadres, coutDeLAppel, lireCadresParIA } from '../functions/src/base/lecture-factures/reperes-ia.js';
+import { lignesPourIA, consigneAvecLignes, CONSIGNE_REPERES, validerCadres, coutDeLAppel, lireCadresParIA, HAUTEUR_MAX } from '../functions/src/base/lecture-factures/reperes-ia.js';
 import { MODELE_SECOURS_FACTURES, MOTEUR_PDF_NATIF, EXTRA_SECOURS } from '../functions/src/base/lecture-factures/moteur.js';
 
 const LIGNES = [
@@ -13,7 +13,8 @@ const LIGNES = [
   { position: 4, reference_fournisseur: 'REF-A4', designation: 'Ligne ajoutée', quantite: 1, montant_ht: 99.99, ajoutee_a_la_main: true },
 ];
 const ENVOYEES = lignesPourIA(LIGNES);
-const cadre = (n, y, texte, extra = {}) => ({ n, page: 1, x: 0.1, y, largeur: 0.8, hauteur: 0.02, texte, ...extra });
+// C2b : « memes » (le nombre de rangées qui portent ce montant, dit par l'IA) est désormais exigé et vaut 1 ; les cadres de ces tests le portent par défaut.
+const cadre = (n, y, texte, extra = {}) => ({ n, page: 1, x: 0.1, y, largeur: 0.8, hauteur: 0.02, memes: 1, texte, ...extra });
 const TEXTES = { 1: 'REF-A1 Tube cuivre 7 612,50', 2: 'REF-A2 Raccord laiton 3 301,25', 3: 'Vis inox 11 154,80' };
 const valider = (cadres, nbPages = 2) => validerCadres({ json: { cadres }, envoyees: ENVOYEES, nbPages });
 
@@ -79,11 +80,12 @@ describe('12d.3 la validation : l\'IA propose, le code décide', () => {
   test('2. page : entier de 1 au nombre de pages', () => {
     for (const page of [0, 3, 1.5, '1', null, -1]) assert.deepEqual(valider([cadre(1, 0.3, TEXTES[1], { page })]), [], `page ${page}`);
   });
-  test('3. nombres finis, dans la page, largeur >= 0,2, 0,004 <= hauteur <= 0,12', () => {
-    const mauvais = [{ x: -0.1 }, { y: -0.01 }, { x: 0.5 }, { y: 0.99 }, { largeur: 0.19 }, { hauteur: 0.003 }, { hauteur: 0.13 }, { x: NaN }, { y: Infinity }, { largeur: '0.8' }, { hauteur: null }, { x: undefined }];
+  // Modifié par C2b (22/12/2026) : la borne haute passe de 0,12 à 0,03 (une seule ligne imprimée, cause 10) ; la règle est plus stricte, jamais plus lâche.
+  test('3. nombres finis, dans la page, largeur >= 0,2, 0,004 <= hauteur <= 0,03', () => {
+    const mauvais = [{ x: -0.1 }, { y: -0.01 }, { x: 0.5 }, { y: 0.99 }, { largeur: 0.19 }, { hauteur: 0.003 }, { hauteur: 0.031 }, { hauteur: 0.12 }, { hauteur: 0.13 }, { x: NaN }, { y: Infinity }, { largeur: '0.8' }, { hauteur: null }, { x: undefined }];
     for (const m of mauvais) assert.deepEqual(valider([cadre(1, 0.3, TEXTES[1], m)]), [], JSON.stringify(m));
     assert.equal(valider([cadre(1, 0.3, TEXTES[1], { largeur: 0.2, hauteur: 0.004 })]).length, 1, 'les bornes sont permises');
-    assert.equal(valider([cadre(1, 0.3, TEXTES[1], { hauteur: 0.12 })]).length, 1);
+    assert.equal(valider([cadre(1, 0.3, TEXTES[1], { hauteur: 0.03 })]).length, 1);
   });
   test('4. le texte recopié doit porter le montant HT (au centime) ET la référence : la référence seule est rejetée', () => {
     assert.deepEqual(valider([cadre(1, 0.3, 'REF-A1 Tube cuivre 7')]), [], 'la référence sans le montant');
@@ -118,6 +120,52 @@ describe('12d.3 la validation : l\'IA propose, le code décide', () => {
     assert.equal(coutDeLAppel({ cout_dollars: 1 }).cout_eur, 0.9);
     assert.equal(coutDeLAppel({}).cout_eur, null);
     assert.equal(coutDeLAppel(null).cout_eur, null);
+  });
+});
+
+describe('C2b : le calage vertical (cause 10), les rangées répétées (K2-5, K2-6), la désignation reformulée (K3-5), les lignes sans montant (K9-3) ; données INVENTÉES', () => {
+  // K10-1 (la mesure du calage) se fait hors dépôt, sur de vraies factures (voir la PR C2b) : aucun outil de mesure dans le code de production.
+  // K10-2 (correctif du calage) n'est PAS codé : le décalage mesuré n'est pas constant (voir la PR). Ce test verrouille seulement que le code ne déplace rien et que la consigne demande « memes ».
+  test('K10-2 aucun recalage : un cadre d\'une ligne déjà juste est rendu tel quel, à deux tailles de page ; la consigne demande le nombre de rangées du montant', () => {
+    assert.ok(CONSIGNE_REPERES.includes('"memes"'));
+    assert.ok(CONSIGNE_REPERES.includes('recopie le texte de la rangée **avec son montant**'));
+    assert.equal(HAUTEUR_MAX, 0.03);
+    // Un cadre juste est rendu tel quel, pour deux hauteurs de ligne différentes (petite et grande écriture) : aucune constante n'est ajoutée ni retirée.
+    for (const [y, hauteur] of [[0.3, 0.006], [0.5123, 0.0211]]) {
+      const r = valider([cadre(1, y, TEXTES[1], { hauteur })]);
+      assert.deepEqual(r.map((c) => [c.y, c.hauteur]), [[y, hauteur]]);
+    }
+  });
+  test('K10-3 la seule garde du calage est la hauteur : un cadre d\'une ligne est gardé à sa place, un cadre qui couvre plusieurs lignes (plus de 0,03 de la page) est refusé, la borne 0,03 comprise', () => {
+    const r = valider([cadre(1, 0.3013, TEXTES[1], { hauteur: 0.008 }), cadre(2, 0.3527, TEXTES[2], { hauteur: 0.009 })]);
+    assert.deepEqual(r.map((c) => c.y), [0.3013, 0.3527]);
+    assert.deepEqual(valider([cadre(1, 0.3, TEXTES[1], { hauteur: 0.06 })]), [], 'un cadre de plusieurs lignes : position non prouvée, aucun cadre');
+    assert.equal(valider([cadre(1, 0.3, TEXTES[1], { hauteur: 0.03 })]).length, 1);
+  });
+  test('K2-5 le même montant sur plusieurs rangées (dit par l\'IA) : aucun cadre ; une seule rangée : cadre comme avant ; absent ou illisible : aucun cadre', () => {
+    assert.deepEqual(valider([cadre(1, 0.3, 'REF-A1 Tube cuivre 7 612,50', { memes: 2 })]), []);
+    assert.equal(valider([cadre(1, 0.3, 'REF-A1 Tube cuivre 7 612,50', { memes: 1 })]).length, 1);
+    for (const memes of [undefined, null, 0, '1', 1.5, 3, -1]) assert.deepEqual(valider([cadre(1, 0.3, TEXTES[1], { memes })]), [], `memes ${memes}`);
+  });
+  test('K2-6 une rangée de total, de sous-total ou de report n\'est jamais le cadre d\'une ligne de détail ; la même ligne seule est acceptée', () => {
+    for (const texte of ['Sous-total REF-A1 612,50', 'TOTAL REF-A1 612,50', 'Total HT REF-A1 612,50', 'Report REF-A1 612,50', 'À reporter REF-A1 612,50']) {
+      assert.deepEqual(valider([cadre(1, 0.3, texte)]), [], texte);
+    }
+    assert.equal(valider([cadre(1, 0.3, 'REF-A1 Tube cuivre total 612,50')]).length, 1, 'le mot « total » au milieu d\'une désignation ne refuse rien');
+    const totale = lignesPourIA([{ position: 1, reference_fournisseur: null, designation: 'Total protection chantier', montant_ht: 50 }]);
+    assert.equal(validerCadres({ json: { cadres: [cadre(1, 0.3, 'Total protection chantier 50,00')] }, envoyees: totale, nbPages: 1 }).length, 1, 'une désignation qui commence elle-même par « Total » est acceptée');
+  });
+  test('K3-5 désignation reformulée sans la référence : aucun cadre (l\'exigence de la référence n\'est jamais baissée)', () => {
+    assert.deepEqual(valider([cadre(1, 0.3, 'Tube de cuivre diamètre 16, sept unités 612,50')]), []);
+  });
+  test('K9-3 ligne sans montant ou à montant nul : aucun cadre, même avec une seule rangée', () => {
+    const sans = lignesPourIA([{ position: 1, reference_fournisseur: 'REF-Z', designation: 'Outil offert', montant_ht: 0 }, { position: 2, reference_fournisseur: null, designation: 'Ligne sans montant', montant_ht: null }]);
+    assert.deepEqual(validerCadres({ json: { cadres: [cadre(1, 0.3, 'REF-Z Outil offert 0,00'), cadre(2, 0.4, 'Ligne sans montant')] }, envoyees: sans, nbPages: 1 }), []);
+  });
+  test('cas vide et cas d\'erreur : aucune réponse, réponse sans « cadres », valeurs hostiles dans « memes » : aucun cadre, sans erreur', () => {
+    assert.deepEqual(validerCadres({ json: { cadres: [] }, envoyees: ENVOYEES, nbPages: 1 }), []);
+    assert.deepEqual(validerCadres({ json: {}, envoyees: ENVOYEES, nbPages: 1 }), []);
+    assert.deepEqual(valider([cadre(1, 0.3, TEXTES[1], { memes: { valeur: 1 } }), cadre(2, 0.4, TEXTES[2], { memes: [1] })]), []);
   });
 });
 
