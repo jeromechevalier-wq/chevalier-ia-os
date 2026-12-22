@@ -23,8 +23,11 @@ export const PHRASE_ROUVRIR_AJOUT = 'Pour ajouter une ligne, rouvre d’abord la
 const AJOUT_DE_LIGNE_INSTALLE = false;
 /** `window.__ajoutDeLigne` : crochet des tests, pour garder le parcours d'ajout vérifié d'ici là. */
 export const ajoutDeLignePossible = () => AJOUT_DE_LIGNE_INSTALLE || globalThis.__ajoutDeLigne === true;
-// A4 « fiche sans Rouvrir » (22/12/2026, dessin page 05 validé) : l'avertissement d'une facture qui compte, écrit dans la case ouverte (plus de fenêtre de confirmation).
+// A4 « fiche sans Rouvrir » (22/12/2026, dessin page 05 validé) : l'avertissement d'une facture qui compte, écrit UNE fois, dans la case ouverte ; la fenêtre de confirmation est gardée
+// (Décision prise seul, écart au dessin) avec un texte court qui ne la répète pas (`TITRE_CONFIRMATION_COMPTE`, `TEXTE_CONFIRMATION_COMPTE`).
 export const PHRASE_ACCEPTEE = 'Cette facture compte déjà : les hausses et le suivi du chantier seront recalculés.';
+export const TITRE_CONFIRMATION_COMPTE = 'Corriger une facture qui compte';
+export const TEXTE_CONFIRMATION_COMPTE = 'Tu confirmes la correction ?';
 export const PHRASE_AJOUT_PAS_INSTALLE = 'Ajouter une ligne à la main n’est pas encore installé dans la base de cette maison.';
 export const PHRASE_PAS_INSTALLEE = 'La correction à la main n’est pas encore installée dans la base de cette maison.';
 export const PHRASE_HISTORIQUE_ABSENT = 'L’historique des corrections n’est pas encore installé dans la base de cette maison.';

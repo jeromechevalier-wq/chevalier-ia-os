@@ -1103,6 +1103,7 @@ test('8.17 Examiner : navigateur « N sur M » sur une facture à valider (flèc
   await expect(page.locator('[data-role="de-navigation"] [data-role="de-nav-texte"]')).not.toHaveText(texte);
   // Une facture déjà décidée n'a pas de navigateur.
   await page.goto(page.url().replace(/examiner\/[^/]+$/, 'examiner/h9'));
+  await expect(page.locator('[data-bloc="champs"] [data-champ="agence"]')).toBeVisible(); // A4 : la facture qui compte est dessinée (case « Agence » de « La facture »)
   await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   await expect(page.locator('[data-role="de-navigation"]')).toHaveCount(0);
 });

@@ -142,6 +142,8 @@ export const MOTS_ETAPE = Object.freeze({
 });
 /** A4 : le nombre du bouton « Contrôles » : « N à vérifier » (0 compris). */
 export const phraseAVerifier = (n) => `${n} à vérifier`;
+/** Relecture Fable PR 1340 (n° 5) : sur une facture qui compte, le bouton dit le même mot que la synthèse de « Nos contrôles » (controles.js `synthese`) : « N relevé(s) ». */
+export const phraseReleves = (n) => `${n} relevé${n > 1 ? 's' : ''}`;
 /** « Reste : N lignes à choisir » (rien quand N = 0). */
 export const phraseReste = (n) => (n > 0 ? `Reste : ${n} ligne${n > 1 ? 's' : ''} à choisir` : '');
 /** « N choix faits plus bas, gardés » (rien quand N = 0). */

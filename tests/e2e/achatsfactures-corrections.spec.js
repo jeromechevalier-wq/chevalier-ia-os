@@ -555,7 +555,8 @@ test('8 FS-6 facture qui compte : le numéro s’ouvre directement avec l’aver
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Cette facture compte déjà : les hausses et le suivi du chantier seront recalculés.');
+  await expect(fenetre).toContainText('Tu confirmes la correction ?'); // relecture Fable PR 1340 : la phrase « compte déjà » est dans la case, pas répétée ici
+  await expect(fenetre).not.toContainText('Cette facture compte déjà');
   expect(await gestes(page)).toEqual([]);
   await capturer(page, '08b-acceptee-confirmation', null, 270);
   await fenetre.getByRole('button', { name: 'Oui, corriger' }).click();
@@ -853,7 +854,7 @@ test('A-5 case ET prix unitaire changés : l’étiquette part d’abord, puis l
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Cette facture compte déjà');
+  await expect(fenetre).toContainText('Tu confirmes la correction ?');
   expect(await choixNature(page)).toHaveLength(1); // l'étiquette est déjà partie
   expect(await gestes(page)).toEqual([]);
   await fenetre.getByRole('button', { name: 'Oui, corriger' }).click();
@@ -886,7 +887,7 @@ test('A-5 renoncer : case cochée et prix changé, puis « Annuler » dans la qu
   await saisie(page, 'ligne_prix_unitaire_ht').fill('90');
   await enregistrer(page);
   const fenetre = page.getByRole('dialog');
-  await expect(fenetre).toContainText('Cette facture compte déjà');
+  await expect(fenetre).toContainText('Tu confirmes la correction ?');
   await fenetre.getByRole('button', { name: 'Annuler' }).click();
   await expect(fenetre).toHaveCount(0);
   await expect(saisie(page, 'ligne_prix_unitaire_ht')).toHaveValue('90');

@@ -4,9 +4,9 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resumeControles, phraseComptage, etiquetteDuTitre, valeurCaseAgence, crayonAgencePossible, TEXTES_FICHE_COMPTE, DUREE_AGENCE_CHANGEE } from '../js/modules/achatsfactures/fiche-sans-rouvrir-logique.js';
-import { MOTS_ETAPE, phraseAVerifier } from '../js/modules/achatsfactures/affectation-mots.js';
+import { MOTS_ETAPE, phraseAVerifier, phraseReleves } from '../js/modules/achatsfactures/affectation-mots.js';
 import { niveauPastille } from '../js/modules/achatsfactures/pastilles.js';
-import { PHRASE_ACCEPTEE, demandeReouverture } from '../js/modules/achatsfactures/corrections-logique.js';
+import { PHRASE_ACCEPTEE, TITRE_CONFIRMATION_COMPTE, TEXTE_CONFIRMATION_COMPTE, demandeReouverture } from '../js/modules/achatsfactures/corrections-logique.js';
 import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, LECTURES_INTERDITES_N8N } from '../functions/src/base/porte-base.js';
 import { VUE_COMPTAGE, COLONNES_COMPTAGE } from '../js/modules/achatsfactures/logique.js';
 
@@ -97,7 +97,11 @@ describe('A4 · le titre, la case « Agence », les corrections', () => {
     assert.equal(demandeReouverture({ statut: 'acceptee' }, 'ligne_unite'), true);
     const corrections = lire('../js/modules/achatsfactures/corrections.js');
     assert.equal((corrections.match(/avertissementCompte\(\)\);/g) ?? []).length, 2, 'en-tête et ligne');
-    assert.match(corrections, /confirmer\('Corriger une facture qui compte', `\$\{PHRASE_ACCEPTEE\} Tu confirmes \?`/);
+    assert.match(corrections, /confirmer\(TITRE_CONFIRMATION_COMPTE, TEXTE_CONFIRMATION_COMPTE,/);
+    // Relecture Fable PR 1340 (n° 7) : la phrase « compte déjà » n'est dite qu'une fois (dans la case), la fenêtre garde un texte court.
+    assert.equal(TITRE_CONFIRMATION_COMPTE, 'Corriger une facture qui compte');
+    assert.equal(TEXTE_CONFIRMATION_COMPTE, 'Tu confirmes la correction ?');
+    assert.ok(!TEXTE_CONFIRMATION_COMPTE.includes('compte déjà'));
   });
   test('FS-7 la carte « Décision » d’une facture qui compte n’est plus écrite (titre, « le … par … », « Chantier : », bouton de réouverture)', () => {
     const bloc = examiner.slice(examiner.indexOf('function blocDejaDecidee'), examiner.indexOf('// ------------------------------------------------------------ actions'));
@@ -111,5 +115,13 @@ describe('A4 · le titre, la case « Agence », les corrections', () => {
     const textes = [...Object.values(TEXTES_FICHE_COMPTE).filter((x) => typeof x === 'string'), TEXTES_FICHE_COMPTE.compte('01/12/2026'), MOTS_ETAPE.rondControles, MOTS_ETAPE.controlesNonFaits, phraseAVerifier(2)].join(' | ');
     assert.doesNotMatch(textes, /(?<!\p{L})(Accepter|Rouvrir|Traitée|À traiter|En cours|CRM)(?!\p{L})/u);
     assert.deepEqual([...new Set(textes.match(/(?<!\p{L})\p{Lu}\p{Ll}+/gu))].sort(), ['Agence', 'Annuler', 'Aucune', 'Cette', 'Choisis', 'Contrôles', 'Depuis', 'Enregistrer', 'Impossible'].sort());
+  });
+});
+
+describe('Relecture Fable PR 1340', () => {
+  test('FS-2 une facture qui compte : le bouton dit « N relevé(s) », comme la synthèse de « Nos contrôles »', () => {
+    assert.equal(phraseReleves(0), '0 relevé');
+    assert.equal(phraseReleves(1), '1 relevé');
+    assert.equal(phraseReleves(3), '3 relevés');
   });
 });

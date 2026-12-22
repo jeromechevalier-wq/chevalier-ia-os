@@ -16,7 +16,7 @@
 // « Valider » ni « Reprendre ». Base sans 136 : aucune proposition, l'étape est celle d'avant.
 import { h, valeurManquante, iconeInfo, icone } from '../../os/ui.js';
 import { ouManque } from '../achatscommun/donnee-manquante.js';
-import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseAVerifier, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage,
+import { MOTS_OU, MOTS_ETAPE, MESSAGES_AFFECTATION, CATEGORIES_AFFECTATION, motCategorie, phraseReste, phraseReleves, phraseAVerifier, phraseChoixPlusBas, phraseChoixARevoir, phraseLignesDifferentes, phraseParts, phraseModifierPartage,
   phraseBandeauPartage, MOTS_PROPOSITION } from './affectation-mots.js';
 import { endroitsOu, endroitsQuoi, pourcentageCategories, resteACategoriser, etatCaseQuoiFacture, etatCaseQuoiBon, etatCaseQuoiLigne, etatSousRonds, valeurFacture, etatCaseFacture, etatCaseBon, groupesEtape, partsDeLigne, pourcentageChantiers, resteAChoisir, choixPlusBas, choixOrphelins,
   libelleDestination, destinationsFacture, chantiersOuverts, entreesFixes, corpsAffectation, blocageAffectation, lignesDifferentes, cleGroupe, groupeOuvert, etatCaseLigne,
@@ -70,7 +70,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     try {
       const r = await donnees().lireAffectation(f.id);
       if (n !== numero) return;
-      if (r.absente) { etat = 'absente'; endroits = []; lignes = []; propositions = new Map(); if (etapeOuverte !== 'controles') etapeOuverte = null; } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; propositions = propositionsParBon(r.propositions); }
+      if (r.absente) { etat = 'absente'; endroits = []; lignes = []; propositions = new Map(); etapeOuverte = null; /* relecture Fable PR 1340 : sans barre, aucune étape ouverte (la carte reste à sa place d'avant) */ } else { etat = 'ok'; endroits = r.endroits; lignes = r.lignes; propositions = propositionsParBon(r.propositions); }
     } catch (e) {
       if (n !== numero) return;
       console.warn('Facture : affectation illisible', e?.code ?? e?.message);
@@ -221,8 +221,8 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     const r = controles();
     if (!r) return null;
     const ouvert = etapeOuverte === 'controles';
-    const marque = r.etat === 'points' ? h('b', { class: 'etape-controles-nombre a-verifier', dataset: { role: 'nombre-controles', etat: 'points' } }, icone('triangle-alert', { taille: 14 }), ' ', phraseAVerifier(r.n))
-      : r.etat === 'ok' ? h('b', { class: 'etape-controles-nombre tout-va-bien', dataset: { role: 'nombre-controles', etat: 'ok' } }, phraseAVerifier(0))
+    const marque = r.etat === 'points' ? h('b', { class: 'etape-controles-nombre a-verifier', dataset: { role: 'nombre-controles', etat: 'points' } }, icone('triangle-alert', { taille: 14 }), ' ', r.decidee ? phraseReleves(r.n) : phraseAVerifier(r.n))
+      : r.etat === 'ok' ? h('b', { class: 'etape-controles-nombre tout-va-bien', dataset: { role: 'nombre-controles', etat: 'ok' } }, r.decidee ? phraseReleves(0) : phraseAVerifier(0))
         : null;
     return h('span', { class: 'etape-rond-groupe' },
       h('button', { type: 'button', class: `etape-rond etape-rond-actif etape-rond-controles${ouvert ? ' ouvert' : ''}`, 'aria-pressed': String(ouvert), dataset: { rond: 'controles', action: 'etape-controles' }, onclick: () => basculer('controles') },
@@ -711,7 +711,7 @@ export function creerEtapeChantiers({ donnees, redessiner, creerChantier = null,
     proposerControles: (factureId, aDesPoints) => {
       if (controlesProposesPour === factureId) return;
       controlesProposesPour = factureId;
-      if (aDesPoints && etapeOuverte === null) etapeOuverte = 'controles';
+      if (aDesPoints && etapeOuverte === null && etat !== 'absente') etapeOuverte = 'controles'; // base sans la migration 100 : pas de barre, rien à ouvrir
     },
     etat: () => etat,
     arreter: () => { numero += 1; fermerMenu(); cacherBandeau(); },

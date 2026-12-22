@@ -887,7 +887,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
    */
   function resumeDesControles() {
     if (lecture !== 'ok' || !d?.f) return null;
-    try { return resumeControles(niveauPastille(controlesDe(), { ...d.f, statut: 'a_valider' }), MOTS_ETAPE.controlesNonFaits); } catch (e) {
+    try { const r = resumeControles(niveauPastille(controlesDe(), { ...d.f, statut: 'a_valider' }), MOTS_ETAPE.controlesNonFaits); return d.f.statut === 'a_valider' ? r : { ...r, decidee: true }; } catch (e) {
       console.warn('Facture : résumé des contrôles impossible', e?.message);
       return { etat: 'nonFait', bulle: MOTS_ETAPE.controlesNonFaits };
     }

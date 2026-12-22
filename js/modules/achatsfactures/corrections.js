@@ -7,7 +7,7 @@ import { lien } from '../../os/router.js';
 import { DUREE_MESSAGE } from './logique.js';
 import {
   CHAMPS_ENTETE, CHAMPS_LIGNE, afficherValeur, versSaisie, lireSaisie, inchange, demandeReouverture, correctionEnVigueur, lectureDeLigne,
-  avertissements, phraseErreur, lignesHistorique, PHRASE_BASE_PAS_A_JOUR, PHRASE_SOUCI, phraseRouvrir, PHRASE_ROUVRIR_AJOUT, phraseAnnulerRejet, PHRASE_ANNULER_REJET_AJOUT, ajoutDeLignePossible, PHRASE_ACCEPTEE, PHRASE_HISTORIQUE_ABSENT,
+  avertissements, phraseErreur, lignesHistorique, PHRASE_BASE_PAS_A_JOUR, PHRASE_SOUCI, phraseRouvrir, PHRASE_ROUVRIR_AJOUT, phraseAnnulerRejet, PHRASE_ANNULER_REJET_AJOUT, ajoutDeLignePossible, PHRASE_ACCEPTEE, TITRE_CONFIRMATION_COMPTE, TEXTE_CONFIRMATION_COMPTE, PHRASE_HISTORIQUE_ABSENT,
   PHRASE_HISTORIQUE_PANNE, BULLE_NON_CONSERVE, BULLE_AJOUTEE, BULLE_NON_LU, BULLE_NEGOCIATION,
 } from './corrections-logique.js';
 import { ligneBloquee, permisSurLigneBloquee } from '../achatscommun/correction-suivis.js';
@@ -57,7 +57,7 @@ export function creerCorrections(page) {
    */
   async function confirme() {
     if (facture().statut !== 'acceptee') return true;
-    return confirmer('Corriger une facture qui compte', `${PHRASE_ACCEPTEE} Tu confirmes ?`, { libelleOk: 'Oui, corriger' });
+    return confirmer(TITRE_CONFIRMATION_COMPTE, TEXTE_CONFIRMATION_COMPTE, { libelleOk: 'Oui, corriger' }); // relecture Fable PR 1340 : la phrase n'est dite qu'une fois (dans la case)
   }
   /** A4 : « Cette facture compte déjà : les hausses et le suivi du chantier seront recalculés. » dans une case ouverte d'une facture qui compte (sinon rien). */
   const avertissementCompte = () => (facture().statut === 'acceptee' ? h('p', { class: 'corr-avertissement-compte', role: 'note', dataset: { role: 'avertissement-compte' } }, icone('triangle-alert', { taille: 16 }), ' ', PHRASE_ACCEPTEE) : null);

@@ -1106,7 +1106,7 @@ test('AF4c.1 à 7 : sans ligne lue, le rond « Catégories » dit « – ⓘ » 
   await expect(rond(page, 'categories')).not.toContainText('%');
   await expect(rond(page, 'categories')).toContainText('4 · Catégories');
   await expect(groupe().locator('[data-role="donnee-manquante"]')).toHaveCount(1);
-  await expect(rond(page, 'chantiers')).toContainText('3 · Chantiers 0 %'); // le rond « Chantiers » ne change pas (écart voulu : Jérôme n'a décidé que « Catégories »)
+  await expect(rond(page, 'chantiers')).toContainText('3 · Chantiers 0 %'); // le rond « Chantiers » ne change pas (écart voulu : la décision ne portait que sur « Catégories »)
   // AF4c.3 : le clic sur le ⓘ ouvre la bulle, mot pour mot ; AF4c.6 : le rond reste un bouton qui ouvre l'étape, « Toute la facture » garde sa case.
   const info = groupe().locator('[data-role="info"]');
   await expect(info).toHaveAttribute('aria-label', new RegExp(bulle.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
@@ -1360,6 +1360,16 @@ test('FS-2b base sans l’étape (vues absentes) : pas de barre, la carte « Nos
   const yCarte = (await carteControles(page).boundingBox()).y;
   const yFacture = (await page.locator('[data-bloc="champs"]').boundingBox()).y;
   expect(yCarte).toBeGreaterThan(yFacture);
+});
+
+// Relecture Fable (PR 1340) : même avec un point à vérifier, sans barre rien ne s'ouvre d'office : UNE seule carte, à sa place d'avant.
+test('FS-2b avec un point à vérifier, base sans l’étape : rien ne s’ouvre d’office, une seule carte « Nos contrôles », à sa place d’avant', async ({ page }) => {
+  await ecrireDocument('reglages_maison/identite', IDENTITE_ESSAI);
+  await ouvrirFiche(page, 'af1', { vuesAbsentes: true, factures: avecTotalFaux() });
+  await expect(carteControles(page).locator('li.controle[data-controle="totaux"]')).toHaveAttribute('data-etat', /anomalie|alerte/);
+  await expect(ronds(page)).toHaveCount(0);
+  await expect(carteControles(page)).toHaveCount(1);
+  expect((await carteControles(page).boundingBox()).y).toBeGreaterThan((await page.locator('[data-bloc="champs"]').boundingBox()).y);
 });
 
 test('FS-4 FS-7 FS-10 facture qui compte : ni étiquette d’état dans le titre, ni carte « Décision », ni « Rouvrir la facture », ni cadre « Chantier » ; « Rejetée » reste', async ({ page }) => {
