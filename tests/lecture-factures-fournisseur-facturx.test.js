@@ -158,8 +158,8 @@ describe('reconnaissance par le SIREN, sans l\'écrire en clair', () => {
   test('affichage dans Réglages › Lecture IA › Règles de lecture : nom court, phrases simples, date, SIREN non écrit', () => {
     const d = decrireReglesFournisseurs().find((x) => x.id === 'fournisseur-facturx');
     assert.equal(d.nom, 'Fournisseur Factur-X');
-    assert.deepEqual(d.regles.map((x) => x.code), ['reconnaissance', 'bons', 'gestion_hors_bon', 'chantier_imprime', 'reference_commande', 'prudence_bons', 'cadres_bons']);
-    assert.ok(d.regles.every((x) => x.nom && x.quoi && x.depuis === (x.code === 'chantier_imprime' ? '2026-12-22' : '2026-12-20')));
+    assert.deepEqual(d.regles.map((x) => x.code), ['reconnaissance', 'bons', 'gestion_hors_bon', 'chantier_imprime', 'reference_commande', 'prudence_bons', 'unite_imprimee', 'cadres_bons']);
+    assert.ok(d.regles.every((x) => x.nom && x.quoi && x.depuis === (['chantier_imprime', 'unite_imprimee'].includes(x.code) ? '2026-12-22' : '2026-12-20')));
     assert.deepEqual(d.reconnu_par.map((x) => x.replace(/\d/g, '9')), ['SIREN 999 999 999']);
     assert.equal(d.lecture_par_code, false);
   });
@@ -448,5 +448,56 @@ describe('oracle 2 : bons non prouvés, jumelles et rangées illisibles (500 tir
     }
     assert.equal(faux, 0);
     assert.ok(lignesPosees > 300 && jumellesEvitees > 100, `assez de cas (${lignesPosees}, ${jumellesEvitees})`);
+  });
+});
+
+// ---------- AG-B (22/12/2026) : l'unité imprimée dans la colonne « UV » du PDF. TOUT est inventé.
+describe('AG-B : l\'unité imprimée du PDF', () => {
+  const ligne = (x = {}) => ({ reference: 'REF1', designation: 'Bloc inventé 20', quantite: 0.6, unite: 'C62', prix_unitaire_ht: 200, total_ht: 120, ...x });
+  const rang = (x = {}) => { const r = { ref: 'REF1', nb: '60,0000', nom: 'Bloc inventé 20', q: '0,6000', u: 'CT', p: '200,00', m: '120,00', ...x }; return `${r.ref} | ${r.nb} | ${r.nom} | ${r.q} | ${r.u} | ${r.p} | ${r.m} | K`; };
+  const unites = (lignes, rangees, avoir = false) => regle.lireUnitesFacturX({ lignes, rangs: [rangees], avoir });
+
+  test('AG-B1 l\'unité imprimée est rendue telle quelle, quel que soit le code du fichier électronique ; un montant à 1 000 € et plus aussi', () => {
+    for (const u of ['CT', 'SA', 'PI', 'PN', 'BT', 'LO', 'H', 'UN', 'MU', 'BL', 'BI', 'HM', 'M2', 'T']) assert.deepEqual(unites([ligne()], [rang({ u })]), [u], u);
+    for (const code of ['C62', 'MTR', 'TNE', null]) assert.deepEqual(unites([ligne({ unite: code })], [rang()]), ['CT']);
+    assert.deepEqual(unites([ligne({ quantite: 6, total_ht: 1200 })], [rang({ q: '6,0000', m: '1 200,00' })]), ['CT']);
+    assert.deepEqual(unites([ligne()], [rang().replace(' | K', '')]), ['CT'], 'sans code de TVA');
+  });
+  test('AG-B1 de bout en bout : seule l\'unité change, jamais la quantité, le prix, le montant ni les bons', async () => {
+    const pages = [PAGES[0].map((r) => (r.startsWith('REF1 ') ? r.replace('| PI |', '| CT |') : r.startsWith('REF3 ') ? r.replace('30,00 | 30,00', '30,00 | 31,00') : r))];
+    const r = await lire(fichier(LIGNES, pages));
+    assert.deepEqual(r.lignes.map((l) => l.unite), ['CT', 'PI', 'C62', 'PI', 'C62'], 'REF3 : montant différent ; REF5 : frais');
+    const sans = await lire(fichier(LIGNES, pages), Object.freeze([Object.freeze({ ...regle, lireUnitesFacturX: undefined })]));
+    assert.deepEqual(sans.lignes.map((l) => l.unite), Array(5).fill('C62'));
+    const nu = (x) => ({ scan: x.scan, lignes: x.lignes.map(({ unite, ...l }) => l), avertissements: x.avertissements });
+    assert.deepEqual(nu(r), nu(sans));
+  });
+  test('AG-B1 avoir : le PDF imprime quantité et montant avec le signe inverse du fichier électronique', async () => {
+    const pdfAvoir = [rang({ nb: '-60,0000', q: '-0,6000', m: '-120,00' })];
+    assert.deepEqual(unites([ligne()], pdfAvoir, true), ['CT']);
+    assert.deepEqual(unites([ligne()], pdfAvoir, false), [null], 'hors avoir, un signe différent n\'est pas une preuve');
+    assert.deepEqual(unites([ligne({ quantite: -0.6, total_ht: -120 })], [rang()], true), ['CT'], 'ligne reprise dans un avoir');
+    const pages = [PAGES[0].map((r) => r.replaceAll('| 1,0000 |', '| -1,0000 |').replace(/(\| PI \| [\d,]+ \| )([\d,]+)/, '$1-$2'))];
+    const f = { nom: 'a.pdf', octets: pdf({ rangees: pages, joints: [{ nom: 'factur-x.xml', contenu: xml(LIGNES).replace('<ram:TypeCode>380<', '<ram:TypeCode>381<') }] }) };
+    const r = await lire(f);
+    assert.equal(r.scan.type_document, 'avoir');
+    assert.deepEqual(r.lignes.map((l) => l.unite), ['PI', 'PI', 'PI', 'PI', 'C62']);
+  });
+  test('AG-B2 rangée absente, référence, désignation ou nombre différent, unité douteuse : rien, sans erreur', () => {
+    for (const x of [{ ref: 'REF2' }, { nom: 'Autre bloc' }, { q: '0,7000' }, { p: '201,00' }, { m: '120,01' }, { u: '12' }, { u: 'CENT' }, { u: '' }]) assert.deepEqual(unites([ligne()], [rang(x)]), [null], JSON.stringify(x));
+    assert.deepEqual(unites([ligne()], []), [null]);
+    assert.deepEqual(unites([ligne({ reference: null }), ligne({ quantite: null })], [rang()]), [null, null]);
+    assert.deepEqual(regle.lireUnitesFacturX(), []);
+    assert.deepEqual(regle.lireUnitesFacturX({ lignes: [ligne()], rangs: null }), [null]);
+  });
+  test('AG-B2 rangées identiques en double : acceptées avec la même unité, refusées avec deux unités', () => {
+    assert.deepEqual(unites([ligne(), ligne()], [rang(), rang()]), ['CT', 'CT']);
+    assert.deepEqual(unites([ligne(), ligne()], [rang(), rang({ u: 'PI' })]), [null, null]);
+  });
+  test('AG-B3 une ligne de frais garde l\'unité du fichier électronique', () => {
+    assert.deepEqual(unites([ligne({ designation: 'Frais de gestion' })], [rang({ nom: 'Frais de gestion' })]), [null]);
+  });
+  test('AG-B5 la règle est décrite dans « Règles de lecture »', () => {
+    assert.ok(fournisseurReel.regles.some((r) => r.code === 'unite_imprimee'));
   });
 });
