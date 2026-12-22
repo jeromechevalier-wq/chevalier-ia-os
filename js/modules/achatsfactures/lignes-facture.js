@@ -3,7 +3,7 @@
 
 /** Les fournisseurs dont on sait lire les bons (copie de functions/src/base/lecture-factures/fournisseurs/ : un test vérifie qu'elles disent la même chose). */
 // La facture est reconnue par la règle notée à la lecture, ou (lecture plus ancienne) par le nom du fournisseur : aucun numéro d'entreprise écrit dans l'écran.
-export const FOURNISSEURS_AVEC_BONS = Object.freeze({ regles: Object.freeze(['simc', 'denier', 'sylvestre', 'fournisseur-facturx']), mots: Object.freeze(['simc']) });
+export const FOURNISSEURS_AVEC_BONS = Object.freeze({ regles: Object.freeze(['simc', 'denier', 'sylvestre', 'durance', 'fournisseur-facturx']), mots: Object.freeze(['simc']) });
 export const BULLE_BL_NON_RELEVE = 'Numéro de BL pas relevé lors de la lecture de cette facture';
 
 const tauxConnu = (l) => (l.taux_tva === null || l.taux_tva === undefined || l.taux_tva === '' ? null : Number(l.taux_tva));
@@ -40,13 +40,23 @@ export function bonsDe(extraction, nbLignes) {
 
 /** Un prix imprimé sur la facture pour cette position (`prix_catalogue` : « Prix un. » ; `eco_unitaires`), ou null. */
 export const prixImprime = (extraction, cle, position) => (typeof extraction?.[cle]?.[position] === 'number' ? extraction[cle][position] : null);
+/** La quantité et le prix imprimés d'une ligne « hors articles » (taxes, gasoil) pour cette position (`frais_imprimes`) : { quantite, prix_unitaire_ht } (nombres ou null), ou null. */
+export const fraisImprime = (extraction, position) => {
+  const x = extraction?.frais_imprimes?.[position];
+  if (!x || typeof x !== 'object') return null;
+  const n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  return n(x.quantite) === null && n(x.prix_unitaire_ht) === null ? null : { quantite: n(x.quantite), prix_unitaire_ht: n(x.prix_unitaire_ht) };
+};
 /** La facture imprime-t-elle les DEUX prix (« Prix un. » et « Prix net ») ? */
 export const aDeuxPrix = (extraction, lignes) => (lignes ?? []).some((l) => prixImprime(extraction, 'prix_catalogue', l.position) !== null);
 
 const jourMois = (iso) => { const m = /^\d{4}-(\d{2})-(\d{2})/.exec(String(iso ?? '')); return m ? `${m[2]}/${m[1]}` : null; };
 // Le libellé du texte lu sur le bon : « Chantier » par défaut ; un fournisseur dont ce texte n'est pas toujours un chantier le dit dans le bon (`libelle_chantier`, ex. « Réf »), lu tel quel.
 const libelleChantier = (b) => (typeof b.libelle_chantier === 'string' && /^[\p{L} ]{1,20}$/u.test(b.libelle_chantier.trim()) ? b.libelle_chantier.trim() : 'Chantier');
-export const titreBon = (b) => [`${b.type === 'AV' ? 'Retour' : 'BL'} n° ${b.numero}`, jourMois(b.date), b.chantier ? `${libelleChantier(b)} : ${b.chantier}` : null].filter(Boolean).join(' · ');
+// Une livraison SANS numéro imprimé (type « LIV », fournisseur dont chaque rangée datée ouvre une livraison) : « Livraison du jj/mm · Lieu : … », jamais le numéro fabriqué (dessin validé du 22/12/2026).
+export const titreBon = (b) => (b.type === 'LIV'
+  ? [jourMois(b.date) ? `Livraison du ${jourMois(b.date)}` : 'Livraison', b.chantier ? `${libelleChantier(b)} : ${b.chantier}` : null]
+  : [`${b.type === 'AV' ? 'Retour' : 'BL'} n° ${b.numero}`, jourMois(b.date), b.chantier ? `${libelleChantier(b)} : ${b.chantier}` : null]).filter(Boolean).join(' · ');
 
 /** Les intertitres à poser AVANT chaque position : Map(position → [textes]). Après le dernier bon, les lignes qui restent (frais fixe) sont dites « Autres lignes ». */
 export function intertitres(bons, nbLignes) {

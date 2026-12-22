@@ -117,7 +117,7 @@ export function fausseBase({ moteur = 'notre_code', installee = true, numeroConn
         }
         return { rows: [{ r: { ok: true, notes, archives } }] };
       }
-      if (sql === SQL_JOURNAL) { e.ecritures.push(sql); if (cx.lectureSeule) throw new Error('journal en lecture seule'); const j = { id: v[0], qui: v[1], avant: JSON.parse(v[2]), apres: JSON.parse(v[3]), role: cx.role }; e.journal.push(j); cx.annuler.push(() => e.journal.splice(e.journal.indexOf(j), 1)); return { rows: [] }; }
+      if (sql === SQL_JOURNAL) { e.ecritures.push(sql); if (cx.lectureSeule) throw new Error('journal en lecture seule'); const j = { id: v[0], qui: v[1], avant: JSON.parse(v[2]), apres: JSON.parse(v[3]), role: cx.role, utilisateur: cx.utilisateur, parOu: cx.parOu }; e.journal.push(j); cx.annuler.push(() => e.journal.splice(e.journal.indexOf(j), 1)); return { rows: [] }; }
       for (const [genre, S] of Object.entries(SQL_SELECTION)) {
         if (sql !== S.page && sql !== S.compte) continue;
         const [d, i] = v;

@@ -17,8 +17,11 @@
 // --environnement test : la base d'ESSAI de l'espace (secret de la porte de test) ; par défaut, la production.
 // Sans --pour-de-bon : ESSAI (rien n'est écrit ; le rapport sert d'essai pour --accepter-…). L'essai montre, pour chaque facture qui a des déplacés ou des perdus, le cadre d'avant et
 // le cadre proposé, ligne par ligne (terminal et rapport : `detail`, avec son `empreinte`, que l'écriture doit retrouver).
-// --defaire : remet les cadres comme avant un lot (ses identifiants sont dans son rapport) : archive les cadres posés par le lot, repose une copie des cadres qu'il a archivés.
-//   Essai par défaut ; --pour-de-bon --confirmer <base> pour écrire. Une facture touchée depuis le lot n'est pas défaite (« deja_change », « facture_changee »).
+// --defaire : remet les cadres comme avant un lot (ses identifiants sont dans son rapport). EN VRAI, sur chaque facture du lot : archive TOUS les cadres actifs de la facture, puis
+//   repose ceux d'avant le lot (copies, nouveaux identifiants) : voir --help. Essai par défaut (il annonce les mêmes nombres que l'écriture) ; --pour-de-bon --confirmer <base> pour écrire.
+//   Une facture touchée depuis le lot n'est pas défaite (« deja_change », « facture_changee »).
+// --help : l'aide, en clair (ce que fait chaque niveau, et ce que fait « défaire » pour chacun).
+// Le journal de chaque facture écrite (refaire ET défaire) : qui = l'e-mail de --qui, lance_par = le même, demandee_par_ou = « script », le lot.
 // Le rapport s'écrit AU FIL DE L'EAU (après chaque page, et à l'arrêt, même sur une erreur) ; il porte le LOT (identifiant de ce lancement, aussi dans le journal de chaque facture).
 // --pour-de-bon : niveau « ajouter » : seuls les cadres GAGNÉS sont posés, aucun cadre existant ne bouge.
 // --accepter-deplaces : niveau « deplacer » (gagnés + déplacés) ; --accepter-perdus (exige --accepter-deplaces) : niveau « tout » (les perdus sont archivés).
@@ -35,10 +38,39 @@ import { creerOuvreurCloudSql } from '../../functions/src/base/cloudsql.js';
 import { SQL_MOTEUR } from '../../functions/src/base/factures-reperes-rattrapage.js';
 import { facturesReperesInstalles } from '../../functions/src/base/factures-reperes.js';
 import { refaireCadresFacture, defaireCadresFacture, nouveauLot, PAR_OU_DEMANDE, MESSAGES_REFAIRE } from '../../functions/src/base/factures-reperes-refaire.js';
-import { lirePortee, choisirPage, refaireLot, totauxVides, texteRapport, lireRapportEssai, lireRapportLot, lireSuite, IDS_REFAIRE_MAX } from '../../functions/src/base/factures-reperes-refaire-lot.js';
+import { lirePortee, choisirPage, refaireLot, totauxVides, texteRapport, lireRapportEssai, lireRapportLot, lireSuite, ligneDefaire, IDS_REFAIRE_MAX } from '../../functions/src/base/factures-reperes-refaire-lot.js';
 
 const RACINE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const args = process.argv.slice(2);
+
+/** L'aide (--help), en français simple : ce que fait chaque niveau, et ce que fait « défaire » pour chacun (22/12/2026 : l'aide ne le disait pas). */
+export const AIDE = `Refaire les cadres jaunes des factures (le code seul, aucune IA, gratuit).
+
+Utilisation :
+  node outils/base/refaire-cadres-lot.mjs --projet <projet Google> --espace <identifiant> --port <port du proxy> --qui <e-mail> --rapport <fichier hors du dépôt>
+       ( --ids <fichier> | --fournisseur <uuid> | --tout-l-espace ) [--limite N]
+       [--pour-de-bon --confirmer <nom exact de la base> [--accepter-deplaces [--accepter-perdus] --essai <rapport de l'essai>]] [--environnement test]
+  node outils/base/refaire-cadres-lot.mjs ... --defaire <rapport d'un lancement écrit> [--pour-de-bon --confirmer <nom exact de la base>]
+
+Les niveaux :
+  essai (sans --pour-de-bon) : rien n'est écrit ; le rapport dit, facture par facture, les cadres gagnés, identiques, déplacés et perdus.
+  ajouter (--pour-de-bon) : pose seulement les cadres GAGNÉS ; aucun cadre existant ne bouge.
+  deplacer (--accepter-deplaces) : pose les gagnés et remplace les cadres déplacés (l'ancien est archivé). Exige --essai.
+  tout (--accepter-perdus) : refait la liste entière (tous les cadres de la facture sont archivés puis reposés, les perdus restent archivés). Exige --essai.
+
+Défaire un lot (--defaire <rapport du lot>), ce qui se passe VRAIMENT sur chaque facture du lot :
+  La base ARCHIVE TOUS les cadres actifs de la facture, puis REPOSE ceux d'avant le lot. Les cadres reposés sont des COPIES (mêmes places,
+  NOUVEAUX identifiants) ; rien n'est supprimé, l'historique garde tout.
+  - lot « ajouter » : tous les cadres de la facture sont archivés ; tous sont reposés sauf ceux que le lot a posés.
+  - lot « deplacer » : tous archivés ; reposés : ceux que le lot n'a pas touchés, et les anciens cadres que le lot avait remplacés.
+  - lot « tout » : tous archivés ; reposés : les cadres d'avant le lot (y compris les perdus que le lot avait archivés).
+  Un cadre dont la ligne a été remplacée depuis ne se repose pas (compté « sans ligne »).
+  L'essai du défaire (sans --pour-de-bon) annonce les mêmes nombres que l'écriture : archivés (tous), reposés, dont posés par le lot,
+  dont archivés par le lot, recréés à l'identique. Une facture changée depuis le lot n'est pas défaite (« deja_change », « facture_changee »).
+
+Le journal de chaque facture écrite (refaire et défaire) : qui = l'e-mail donné par --qui, par où = « script », et le lot.
+`;
+if (args.includes('--help') || args.includes('-h')) { console.log(AIDE); process.exit(0); }
 const option = (nom) => { const i = args.indexOf(nom); return i >= 0 ? args[i + 1] : undefined; };
 const arret = (message) => { console.error(message); process.exit(2); };
 
@@ -126,7 +158,7 @@ try {
       totaux.factures_vues += 1;
       if (r.lecture === 'defaite') totaux.ecrites += 1; else if (r.lecture === 'essai_defaire') totaux.a_ecrire += 1; else if (r.lecture === 'rien_a_faire') totaux.rien_a_faire += 1; else totaux.refusees += 1;
       totaux.notes += Number(r.notes) || 0; totaux.archives += Number(r.archives) || 0;
-      console.log(`${f.facture_id} · ${r.lecture} · à archiver ${r.a_archiver} · à reposer ${r.a_reposer}${r.sans_ligne ? ` · sans ligne ${r.sans_ligne}` : ''}`);
+      console.log(ligneDefaire(f.facture_id, r));
       ecrireRapport();
     }
     if (fin === 'en_cours') fin = 'fin';
