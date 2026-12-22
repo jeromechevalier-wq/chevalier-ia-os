@@ -27,6 +27,7 @@ import { creerServiceLecture, ligneDeJournalLecture } from './base/lecture-courr
 import { creerServiceLectureBl, ligneDeJournalLectureBl } from './base/lecture-bl.js';
 import { creerRoutineFond } from './base/relecture-fond-routine.js';
 import { creerServicePont, ligneDeJournalPont } from './base/pont-tresorerie.js';
+import { creerServiceCarnetsPassage, ligneDeJournalCarnets } from './base/carnets-passage.js';
 import { creerServiceAjout } from './base/ajout-facture.js';
 import { creerServiceRegles } from './base/regles-ia.js';
 import { creerServiceReglesCases } from './base/regles-ia-cases.js';
@@ -498,6 +499,19 @@ export const pontTresorerieGeneration = onSchedule(
 export const pontTresorerieControle = onSchedule(
   { region: 'europe-west9', schedule: '7 3 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 300, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
   async () => { await servicePontTresorerie.controleDeNuit(); },
+);
+// Carnets du coût des hausses (machine à calculer les hausses, PR 2a, migration 137) : LA NUIT à 0 h 40 (juste après minuit : le carnet du 1er janvier et les factures datées de la veille dans le
+// futur), carnets_passage_du_jour par lots puis lecture de la vue de contrôle ; UNE ligne de journal, en ERREUR s'il reste un écart (l'alerte par e-mail se crée maison par maison, .github/A-FAIRE.md).
+// Sans base, sans 137 ou module Achats éteint : finit sans erreur. À ne déployer dans une maison qu'APRÈS sa reprise (scripts/137-reprise.sql). Réservée à la maison qui a une base (RESERVEES_JEROME).
+const serviceCarnetsPassage = creerServiceCarnetsPassage({
+  lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
+  ouvrirConnexion: ouvreurPorte,
+  lireModulesActifs: lireModulesActifsCourrier,
+  journal: (e) => process.stdout.write(`${ligneDeJournalCarnets(e)}\n`),
+});
+export const achatsCarnetsPassage = onSchedule(
+  { region: 'europe-west9', schedule: '40 0 * * *', timeZone: 'Europe/Paris', timeoutSeconds: 540, memory: '256MiB', maxInstances: 1, concurrency: 1, serviceAccount: compteDeService('porte-serveur') },
+  async () => { await serviceCarnetsPassage.passage(); },
 );
 // Contrôle de la copie de nuit (PR 8) : TROIS FOIS PAR JOUR (8 h 30, 14 h 30, 20 h 30), lecture seule : une ligne de journal en ERREUR si aucune copie n'a réussi depuis plus de 36 heures. Sans base, sans la migration 085 ou
 // sans aucune copie tentée : finit sans erreur, en une requête. Réservée à la maison qui a une base (RESERVEES_JEROME, .github/A-FAIRE.md).
