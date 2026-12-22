@@ -428,6 +428,18 @@ describe('Achats par l’assistant : décisions (par le service des Achats, plus
     }
   });
 
+  test('AD2 (149) codePostal : faux = refus avant tout appel ; juste sur une base sans 149 = l’ancienne création, sans le code postal', async () => {
+    const e = service();
+    await assert.rejects(e.s.creerAgence({ email: EMAIL, ...NOUVELLE, codePostal: '4000' }), (err) => err.code === 'champs_agence' && /code postal/.test(err.message));
+    assert.equal(creations(e.base).length, 0);
+    const f = service({ base: fausseBase({ donnees: donneesDeBase() }) });
+    const r = await f.s.creerAgence({ email: EMAIL, ...NOUVELLE, codePostal: '04 000' });
+    assert.equal(r.agenceId, AG_CREEE);
+    const [appel] = creations(f.base);
+    assert.ok(appel && !appel.sql.includes('p_code_postal'), 'base sans 149 : creer_agence_et_fournisseur, sans le code postal');
+    assert.ok(creer_agence_achat.schema.codePostal, 'l’outil décrit le code postal');
+  });
+
   test('A1 sans SIRET et sans nom d’agence : refus, rien n’est écrit', async () => {
     const e = service();
     await assert.rejects(e.s.creerAgence({ email: EMAIL, nomFournisseur: 'Sans Rien', siren: '222222226', ville: 'Digne' }), (err) => err.code === 'champs_agence' && /nom de l’agence/.test(err.message) && erreurLisible(err));

@@ -128,3 +128,32 @@ test('NC1 aucune donnée de client, aucun mot interdit, aucun nom de fichier dan
     assert.doesNotMatch(t, /nom_fichier|fichier_path/, f);
   }
 });
+
+// ————— C5a (22/12/2026) : le plafond d'IA de l'espace, réglable par le titulaire —————
+test('C5a.2 la ligne du plafond, les bornes et la saisie (au centime, entre les bornes rendues par le serveur)', async () => {
+  const { lignePlafond, bornesPlafond, lirePlafondSaisi, messagePlafondRefuse, PLAFOND_MIN_EUR, PLAFOND_MAX_EUR } = await import('../js/modules/achatscommun/reglage-outils-reperes-logique.js');
+  const espace = (t) => t.replace(/\s/g, ' ');
+  assert.deepEqual(Object.fromEntries(Object.entries(lignePlafond({ plafond_ia_eur: 3, cout_connu_eur: 0.02 })).map(([k, v]) => [k, espace(v)])), { plafond: '3,00 €', depense: '0,02 €' });
+  assert.equal(lignePlafond({}).plafond, null, 'plafond absent : « – ⓘ » à l’écran');
+  assert.deepEqual(bornesPlafond({}), { min: PLAFOND_MIN_EUR, max: PLAFOND_MAX_EUR });
+  assert.deepEqual(bornesPlafond({ plafond_ia_min_eur: 0.5, plafond_ia_max_eur: 5 }), { min: 0.5, max: 5 });
+  for (const [texte, attendu] of [['3', 3], ['2,5', 2.5], ['2,50 €', 2.5], [' 10 ', 10], ['0,10', 0.1], ['0,09', null], ['10,01', null], ['1,234', null], ['abc', null], ['', null], ['-1', null], ['1e1', null]]) {
+    assert.equal(lirePlafondSaisi(texte), attendu, texte);
+  }
+  assert.equal(lirePlafondSaisi('6', { min: 0.1, max: 5 }), null);
+  assert.equal(espace(messagePlafondRefuse()), 'Écris un montant de 0,10 € à 10,00 €, au centime près.');
+});
+test('C5a.2 l’écran appelle l’action `plafond` par l’action directe, jamais par n8n ; « Changer le plafond » n’est pas un bouton jaune', () => {
+  const src = sansComm(lire('js/modules/achatscommun/reglage-outils-reperes.js'));
+  assert.match(src, /appeler\('plafond', \{ plafond_eur: valeur \}\)/);
+  assert.match(src, /bouton\('Changer le plafond', 'changer-plafond', \(\) => changerPlafond\(\)\)/);
+  assert.doesNotMatch(src, /appelerActionMetier/);
+});
+
+test('C5a.5 le bilan de l’essai dit le taux de lignes sans cadre ; rien mesuré : pas de phrase', async () => {
+  const { phraseCadresEssai } = await import('../js/modules/achatscommun/reglage-outils-reperes-logique.js');
+  assert.equal(phraseCadresEssai({ lignes_mesurees: 12, lignes_sans_cadre: 6 }), 'Cadres : 6 lignes sur 12 sans cadre (50 %). Au-delà de 30 %, « Continuer sur les autres » s’arrêtera.');
+  assert.equal(phraseCadresEssai({ lignes_mesurees: 12, lignes_sans_cadre: 0 }), 'Cadres : les 12 lignes mesurées ont leur cadre.');
+  assert.equal(phraseCadresEssai({ lignes_mesurees: 0 }), null);
+  assert.equal(phraseCadresEssai(null), null);
+});

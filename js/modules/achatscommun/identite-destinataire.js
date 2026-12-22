@@ -25,11 +25,20 @@ const textes = (v) => (Array.isArray(v) ? v.map(texte).filter(Boolean).slice(0, 
 /** Un alias sûr : lettres latines, chiffres, espaces et ponctuation courante seulement (« Ωmega » ou « A+B » se confondraient avec d'autres noms une fois normalisés), au moins 3 lettres ou chiffres dont 2 lettres (« A », « 04 », « M. » reconnaîtraient n'importe qui). */
 export function aliasSur(a) {
   if (typeof a !== 'string' || !/^[\p{Script=Latin}\p{N}\s.,'’()/-]+$/u.test(a)) return false;
+  // Relecture Fable de la PR 1309 (C2) : lettres « pleine largeur », ligatures, exposants… sont « latines » mais disparaissent à la normalisation : un tel nom ne serait plus
+  // comparable (il contournait le contrôle du vendeur). Refusé : seul un texte déjà dans sa forme simple (NFKC) est un alias sûr.
+  if (a.normalize('NFKC') !== a) return false;
   const base = a.normalize('NFD').replace(/[̀-ͯ]/g, '');
   return (base.match(/[A-Za-z0-9]/g) ?? []).length >= 3 && (base.match(/[A-Za-z]/g) ?? []).length >= 2;
 }
-/** La liste d'alias rangée : textes, bornés, seulement les alias sûrs. */
-export const aliasRanges = (v) => textes(v).filter(aliasSur);
+/**
+ * Borne TECHNIQUE des alias lus (même valeur que ALIAS_BORNE_TECHNIQUE d'alias-saisie.js, vérifié par un test : ce fichier n'importe rien). Les anciens champs `noms` et
+ * `adresse_mots` gardent leur borne de 10.
+ */
+export const ALIAS_BORNE_LECTURE = 500;
+/** La liste d'alias rangée : textes, seulement les alias sûrs, PUIS bornés (A1 « Accepter ce nom », 22/12/2026 : avant, la liste était coupée à 10 AVANT le filtre, et le contrôle
+ *  ne voyait ni le 11e nom accepté, ni un vrai nom placé derrière une entrée mal formée). */
+export const aliasRanges = (v) => (Array.isArray(v) ? v.map(texte).filter(Boolean).filter(aliasSur).slice(0, ALIAS_BORNE_LECTURE) : []);
 const sansAccents = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const sirenJuste = (v) => { const s = typeof v === 'string' ? v.replace(/\s/g, '') : ''; return /^\d{9}$/.test(s) && luhn(s) ? s : null; };
 

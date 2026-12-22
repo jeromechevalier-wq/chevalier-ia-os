@@ -10,8 +10,9 @@ import { egal } from '../functions/src/coeur/canonique.js';
 import { lireRetenus, retenusDuJournal } from '../functions/src/base/alias-retenus.js';
 import { ALIAS_BORNE_TECHNIQUE, texteAlias } from '../js/modules/achatscommun/alias-saisie.js';
 import {
-  creerServiceAliasClient, ACTIONS_ALIAS, ACTION_LIRE_ALIAS, ACTION_AJOUTER_ALIAS, ACTION_MODIFIER_ALIAS, ACTION_RETIRER_ALIAS,
+  creerServiceAliasClient, ACTIONS_ALIAS, ACTION_LIRE_ALIAS, ACTION_AJOUTER_ALIAS, ACTION_MODIFIER_ALIAS, ACTION_RETIRER_ALIAS, ACTION_ACCEPTER_ALIAS,
   SQL_A_NOM_COURT, SQL_NOMS_FOURNISSEURS, SQL_NOMS_FOURNISSEURS_COURTS, SQL_DESTINATAIRES_LUS,
+  SQL_FACTURE_A_ACCEPTER, SQL_A_VUE_CORRECTIONS, SQL_CORRECTIONS_FACTURE, SQL_FACTURES_PRESENTES,
 } from '../functions/src/base/alias-client.js';
 
 const ESPACE = 'espace-essai';
@@ -78,7 +79,7 @@ function fauxFirestore(ecran = FICHE_ECRAN(), { panneEcriture = false, panneLect
 }
 
 /** Faux `pg` : les noms des fournisseurs de PLUSIEURS espaces ; seule la ligne de l'espace posé par la transaction (app.espace_id) est rendue (sécurité par ligne). */
-function fausseBase({ fournisseurs = [], agences = [], nomCourt = true, panne = false, destinataires = [] } = {}) {
+function fausseBase({ fournisseurs = [], agences = [], nomCourt = true, panne = false, destinataires = [], factures = [], corrections = [], vueCorrections = true } = {}) {
   const journal = [];
   let espace = null;
   let role = null;
@@ -99,6 +100,11 @@ function fausseBase({ fournisseurs = [], agences = [], nomCourt = true, panne = 
           return { rows: [...f.map((x) => ({ nom: x.nom })), ...agences.filter(duBonEspace).map((x) => ({ nom: x.nom_agence })), ...(sql === SQL_NOMS_FOURNISSEURS_COURTS ? f.map((x) => ({ nom: x.nom_court ?? null })) : [])] };
         }
         if (sql === SQL_DESTINATAIRES_LUS) return { rows: destinataires.filter(duBonEspace).map(({ nom, n }) => ({ nom, n })) };   // B7 : « Vu sur N factures »
+        // A1 « Accepter ce nom » : la facture relue par le serveur, ses numéros corrigés, et les factures d'origine encore présentes (carte).
+        if (sql === SQL_FACTURE_A_ACCEPTER) return { rows: factures.filter((f) => duBonEspace(f) && f.id === valeurs[0]).map(({ espace: _e, ...f }) => structuredClone(f)) };
+        if (sql === SQL_A_VUE_CORRECTIONS) return { rows: [{ a_vue: vueCorrections }] };
+        if (sql === SQL_CORRECTIONS_FACTURE) return { rows: corrections.filter((c) => duBonEspace(c) && c.facture_id === valeurs[0]).map(({ espace: _e, facture_id: _f, ...c }) => c) };
+        if (sql === SQL_FACTURES_PRESENTES) return { rows: factures.filter((f) => duBonEspace(f) && valeurs[0].includes(f.id)).map((f) => ({ id: f.id })) };
         throw new Error(`requête inattendue : ${sql}`);
       },
       liberer() {},
@@ -112,12 +118,15 @@ function service({ fs = fauxFirestore(), base = fausseBase(), titulaires = [TITU
   const evenements = [];
   const s = creerServiceAliasClient({
     donnees: fs, lireConfiguration: async () => CONFIG, ouvrirConnexion: base.ouvrir, comptesTitulaires: titulaires, comptesJerome: jerome,
+    lireFicheIdentite: async () => fs.document('reglages_maison', 'identite'),   // A1 : la fiche Identité légale, relue à neuf
     maintenant: () => MAINTENANT, journal: (e) => evenements.push(e),
   });
   return { s, fs, base, evenements };
 }
 const refuse = (statut, code) => (e) => e.statut === statut && e.code === code && !/exemple\.test|mdp-essai|PERMISSION|UNAVAILABLE/i.test(String(e.message));
+const FACTURE_ID = '00000000-0000-4000-8000-000000000a01';
 const GESTES = [
+  [ACTION_ACCEPTER_ALIAS, { type: 'nom', facture_id: FACTURE_ID }],   // A1 : les refus d'AL.11 sont rejoués pour la nouvelle action
   [ACTION_AJOUTER_ALIAS, { nom: 'EXEMPLE SUD' }],
   [ACTION_MODIFIER_ALIAS, { ancien: 'STE EXEMPLE 04', nom: 'STE EXEMPLE 05' }],
   [ACTION_RETIRER_ALIAS, { nom: 'EXEMPLE MANOSQUE' }],
@@ -407,7 +416,7 @@ function porte({ s, base, email = TITULAIRE, verifie = true }) {
 const NAV = { Authorization: 'Bearer bon', Origin: ORIGINE };
 
 describe('AL.11 la porte HTTP : branchement, n8n refusé, essai à blanc refusé', () => {
-  test('AL.11 les quatre actions sont servies à l\'écran ; le code du refus réservé arrive tel quel ; n8n refusé avant le service', async () => {
+  test('AL.11 les cinq actions sont servies à l\'écran ; le code du refus réservé arrive tel quel ; n8n refusé avant le service', async () => {
     const { s, fs, base } = service();
     const g = porte({ s, base });
     const lu = await appelerHttp(g, 'POST', `/action/${ACTION_LIRE_ALIAS}`, { entetes: NAV, corps: {} });
@@ -431,9 +440,9 @@ describe('AL.11 la porte HTTP : branchement, n8n refusé, essai à blanc refusé
     assert.equal(fs.lots.length, avant);
     for (const nom of ['alias_client_', 'alias_client_tout', 'alias_lire']) assert.equal((await appelerHttp(g, 'POST', `/action/${nom}`, { entetes: NAV, corps: {} })).statut, 404, nom);
   });
-  test('AL.11 l\'ensemble du service : quatre actions gelées, préfixe « alias_client_ », écran seulement', () => {
+  test('AL.11 l\'ensemble du service : cinq actions gelées (A1 : alias_client_accepter), préfixe « alias_client_ », écran seulement', () => {
     const { s } = service();
-    assert.deepEqual([...s.actions], ['alias_client_lire', 'alias_client_ajouter', 'alias_client_modifier', 'alias_client_retirer']);
+    assert.deepEqual([...s.actions], ['alias_client_lire', 'alias_client_ajouter', 'alias_client_modifier', 'alias_client_retirer', 'alias_client_accepter']);
     assert.ok(Object.isFrozen(s.actions));
     assert.deepEqual(ACTIONS_ALIAS, s.actions);
     assert.equal(s.prefixe, 'alias_client_');
@@ -454,16 +463,18 @@ describe('AL.11 la porte HTTP : branchement, n8n refusé, essai à blanc refusé
 
 describe('B7 (22/12/2026) : date et origine de chaque nom (gardées par la ligne de journal du même lot), « Vu sur N factures », ajout depuis une facture', () => {
   const lire = async (s) => (await s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: true })).retenus;
-  test('B7.1 ajouter depuis une facture (origine « facture ») : le nom rejoint la liste ; le lot garde ses 3 écritures, la ligne de journal porte nom et origine, qui et par où', async () => {
+  test('12 [A1] alias_client_ajouter avec origine « facture » : 400 demande_invalide, rien d\'écrit (la voie qui écrivait « depuis une facture » avec un nom du navigateur est fermée) ; sans origine ou « main » : inchangée', async () => {
     const { s, fs } = service();
-    const r = await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: ' Société  Exemple ', origine: 'facture' });
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: ' Société  Exemple ', origine: 'facture' }), refuse(400, 'demande_invalide'));
+    await assert.rejects(s.executer(ECRAN(JEROME), { action: ACTION_AJOUTER_ALIAS, nom: 'Société Exemple', origine: 'facture' }), refuse(400, 'demande_invalide'));
+    assert.equal(fs.lots.length, 0);
+    const r = await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: ' Société  Exemple ', origine: 'main' });
     assert.deepEqual(r, { ok: true, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'Société Exemple'] });
-    assert.equal(fs.lots.length, 1);
     assert.equal(fs.lots[0].length, 3, 'aucun document en plus');
     const j = fs.lots[0][1].donnees;
-    assert.deepEqual([j.acteur, j.via, j.outil, j.nom, j.origine], [TITULAIRE, 'ecran', 'alias_client_ajouter', 'Société Exemple', 'facture']);
+    assert.deepEqual([j.acteur, j.via, j.outil, j.nom, j.origine], [TITULAIRE, 'ecran', 'alias_client_ajouter', 'Société Exemple', 'main']);
     await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Sud' });
-    assert.deepEqual((await lire(s)).map((x) => [x.nom, x.origine, x.retenu_le]), [['Société Exemple', 'facture', new Date(MAINTENANT).toISOString()], ['Exemple Sud', 'main', new Date(MAINTENANT).toISOString()]], 'sans origine : saisi à la main');
+    assert.deepEqual((await lire(s)).map((x) => [x.nom, x.origine, x.retenu_le, x.par]), [['Société Exemple', 'main', new Date(MAINTENANT).toISOString(), TITULAIRE], ['Exemple Sud', 'main', new Date(MAINTENANT).toISOString(), TITULAIRE]], 'sans origine : saisi à la main');
   });
   test('B7.2 origine inconnue : 400 demande_invalide, rien d\'écrit ; un compte non titulaire est refusé (403) même depuis une facture', async () => {
     const { s, fs } = service();
@@ -472,11 +483,16 @@ describe('B7 (22/12/2026) : date et origine de chaque nom (gardées par la ligne
     await assert.rejects(s.executer({ voie: 'assistant', email: TITULAIRE }, { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Sud', origine: 'facture' }), refuse(403, 'voie_refusee'));
     assert.equal(fs.lots.length, 0);
   });
-  test('B7.3 retirer et modifier suivent la date et l\'origine ; un nom d\'avant (sans date) reste sans date', async () => {
-    const { s } = service();
-    await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Sud', origine: 'facture' });
-    await s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'Exemple Sud', nom: 'Exemple Sud Est' });
-    assert.deepEqual((await lire(s)).map((x) => [x.nom, x.origine]), [['Exemple Sud Est', 'facture']]);
+  test('B7.3 retirer et modifier suivent la date et l\'origine ; un nom d\'avant (sans date) reste sans date ; 12 [A1] le nom modifié est « saisi à la main », jamais la facture de l\'ancien', async () => {
+    const { s, fs } = service();
+    await s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: 'Exemple Sud' });
+    fs.docs.set('crm_audit/ancienne', { operationId: 'ancienne', date: new Date(MAINTENANT - 86_400_000), acteur: TITULAIRE, via: 'ecran', outil: ACTION_ACCEPTER_ALIAS, collection: 'reglages_maison', docId: 'ecran',
+      statut: 'succes', champsModifies: ['identite_destinataire.alias'], nom: 'Exemple Ouest', origine: 'facture', facture_id: FACTURE_ID, avertissement: null });
+    fs.ecran().identite_destinataire.alias.push('Exemple Ouest');
+    await s.executer(ECRAN(), { action: ACTION_MODIFIER_ALIAS, ancien: 'Exemple Ouest', nom: 'Exemple Sud Est' });
+    assert.equal(fs.lots.at(-1)[1].donnees.origine, 'main', 'la ligne de journal de la modification dit « main »');
+    assert.deepEqual((await lire(s)).map((x) => [x.nom, x.origine, x.facture_id, x.retenu_le]).sort(), [['Exemple Sud Est', 'main', null, new Date(MAINTENANT).toISOString()], ['Exemple Sud', 'main', null, new Date(MAINTENANT).toISOString()]]);
+    await s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'Exemple Sud' });
     await s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'Exemple Sud Est' });
     assert.deepEqual(await lire(s), []);
     await s.executer(ECRAN(), { action: ACTION_RETIRER_ALIAS, nom: 'STE EXEMPLE 04' });
@@ -499,10 +515,10 @@ describe('B7 (22/12/2026) : date et origine de chaque nom (gardées par la ligne
     const { s } = service({ base: fausseBase({ panne: true }) });
     const r = await s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: true });
     assert.deepEqual([r.ok, r.vus, r.retenus], [true, null, []]);
-    assert.equal(await lireRetenus({ liste: async () => { throw new Error('UNAVAILABLE'); } }, ['STE EXEMPLE 04']), null, 'journal illisible : null (« – ⓘ »), jamais une liste vide qui ferait croire « Date non enregistrée »');
+    assert.equal(await lireRetenus({ liste: async () => { throw new Error('UNAVAILABLE'); } }, ['STE EXEMPLE 04'], async () => true, { collection: 'reglages_maison', document: 'ecran' }), null, 'journal illisible : null (« – ⓘ »), jamais une liste vide qui ferait croire « Date non enregistrée »');
   });
   test('B7.6 rejouer le journal (pur) : lignes d\'autres champs, en échec ou d\'avant le 22/12 ignorées ; ordre des dates ; seulement les noms de la liste', () => {
-    const j = (jour, outil, champs, statut = 'succes', champsModifies = ['identite_destinataire.alias']) => ({ date: new Date(Date.UTC(2026, 11, jour)), outil, statut, champsModifies, ...champs });
+    const j = (jour, outil, champs, statut = 'succes', champsModifies = ['identite_destinataire.alias']) => ({ date: new Date(Date.UTC(2026, 11, jour)), outil, statut, champsModifies, collection: 'reglages_maison', docId: 'ecran', acteur: TITULAIRE, ...champs });
     const lignes = [
       j(20, 'alias_client_retirer', { nom: 'Exemple B' }),
       j(10, 'alias_client_ajouter', { nom: 'Exemple B', origine: 'facture' }),
@@ -511,8 +527,181 @@ describe('B7 (22/12/2026) : date et origine de chaque nom (gardées par la ligne
       j(13, 'alias_client_ajouter', { nom: 'Exemple D', origine: 'facture' }, 'succes', ['autre.champ']),
       j(14, 'alias_client_ajouter', {}),
     ];
-    assert.deepEqual(retenusDuJournal(lignes, ['Exemple A', 'Exemple B', 'Exemple C', 'Exemple D']), [{ nom: 'Exemple A', retenu_le: '2026-12-11T00:00:00.000Z', origine: 'main' }]);
-    assert.deepEqual(retenusDuJournal(lignes, []), []);
+    const permis = { acteursPermis: new Set([TITULAIRE]), collection: 'reglages_maison', document: 'ecran' };
+    assert.deepEqual(retenusDuJournal(lignes, ['Exemple A', 'Exemple B', 'Exemple C', 'Exemple D'], permis), [{ nom: 'Exemple A', retenu_le: '2026-12-11T00:00:00.000Z', origine: 'main', facture_id: null, par: TITULAIRE, avertissement: null }]);
+    assert.deepEqual(retenusDuJournal(lignes, ['Exemple A']), [], 'sans liste des acteurs permis : aucune trace (jamais une trace non vérifiée)');
+    assert.deepEqual(retenusDuJournal(lignes, [], permis), []);
     assert.deepEqual(retenusDuJournal(null, ['Exemple A']), []);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------------------------------------
+// A1 « Accepter ce nom » (22/12/2026, décision du propriétaire de 3 h 01) : la porte `alias_client_accepter` relit la facture, rejoue le contrôle avec l'identité relue à neuf
+// et prend elle-même le nom, le risque et l'avertissement. Factures, noms et adresses INVENTÉS.
+describe('A1 « Accepter ce nom » : alias_client_accepter (le serveur relit la facture)', () => {
+  const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
+  const BONNE = '2 rue des Essais 00000 Villetest';
+  const FICHE_IDENTITE = { siren: '987654324', raison_sociale: 'Société Exemple SARL', adresse_ligne1: '2 rue des Essais', code_postal: '00000' };
+  const facture = (n, destinataire, { fournisseur = { nom: 'MATERIAUX INVENTES', siret: null }, fiche = 'MATERIAUX INVENTES', extra = {} } = {}) => ({
+    espace: ESPACE, id: ID(n), fournisseur: fiche, fournisseur_siren: null, extraction_erreur: null, extraction: { fournisseur, destinataire: { siren: null, siret: null, ...destinataire }, ...extra },
+  });
+  const FACTURES = [
+    facture(1, { nom: 'ENTREPRISE EXEMPLE BÂTIMENT', adresse: BONNE }),                                                // orange, aucun risque : un clic
+    facture(2, { nom: 'ENTREPRISE EXEMPLE BÂTIMENT', adresse: 'ZA de la rue Exemple 00000 Villexemple' }),              // adresse approchée (mot d'adresse) : avertissement « adresse »
+    facture(3, { nom: 'MATERIAUX INVENTES', adresse: BONNE }),                                                         // nom du vendeur LU
+    facture(4, { nom: 'NEGOCE INVENTE', adresse: BONNE }, { fiche: 'Negoce Inventé' }),                                // nom du fournisseur de la FICHE (corrigé à la main)
+    facture(5, { nom: 'VENDEUR INVENTE', adresse: '9 chemin Inconnu 99999 Ailleurs' }, { fournisseur: { nom: 'Société Exemple SARL', siren: '987654324' }, fiche: null }), // inversion calculée
+    facture(6, { nom: 'AUTRE SOCIETE INVENTEE', adresse: '9 chemin Inconnu 99999 Ailleurs' }),                          // rouge « Adressée à »
+    facture(7, { nom: 'A & B EXEMPLE', adresse: BONNE }),                                                              // « & » refusé par la règle de saisie
+    facture(8, { nom: `ENTREPRISE ${'X'.repeat(130)}`, adresse: BONNE }),                                              // plus de 120 caractères
+    facture(9, { nom: 'MATERIAUX DU SUD', adresse: BONNE }),                                                           // fournisseur de la base
+    facture(10, { nom: 'STE EXEMPLE 04', adresse: BONNE }),                                                            // déjà accepté : verte
+    facture(11, { nom: 'ENTREPRISE EXEMPLE BÂTIMENT', adresse: BONNE }, { extra: { fournisseur_doute: 'fournisseur_nom_du_client' } }), // lecture marquée + adresse de la fiche
+    // Relecture Fable de la PR 1309 (B1) : inversion calculée HORS du rouge (le vendeur lu est à l'adresse de Mon espace, ou dans la même ville) : orange, mais jamais acceptable.
+    facture(12, { nom: 'VENDEUR INVENTE', adresse: BONNE }, { fournisseur: { nom: 'Société Exemple SARL', siren: '987654324' }, fiche: null }),
+    facture(13, { nom: 'VENDEUR INVENTE', adresse: 'ZA de la rue Exemple 00000 Villexemple' }, { fournisseur: { nom: 'Société Exemple SARL', siren: '987654324' }, fiche: null }),
+    // Relecture Fable de la PR 1309 (C2) : le nom du vendeur écrit en lettres « pleine largeur » (U+FF21…) : refusé par la règle de saisie, jamais rangé.
+    facture(14, { nom: '\uFF2D\uFF21\uFF34\uFF25\uFF32\uFF29\uFF21\uFF35\uFF38 INVENTES', adresse: '9 chemin Inconnu 99999 Ailleurs' }),
+  ];
+  const monter = (o = {}) => {
+    const fs = o.fs ?? fauxFirestore();
+    if (o.identite !== null) fs.docs.set('reglages_maison/identite', structuredClone(o.identite ?? FICHE_IDENTITE));
+    const base = o.base ?? fausseBase({ factures: FACTURES, fournisseurs: [{ espace: ESPACE, nom: 'Matériaux du Sud' }] });
+    return service({ fs, base, titulaires: o.titulaires ?? [TITULAIRE] });
+  };
+  const accepter = (s, n, autre = {}, qui = TITULAIRE) => s.executer(ECRAN(qui), { action: ACTION_ACCEPTER_ALIAS, type: 'nom', facture_id: ID(n), ...autre });
+
+  test('10 [A1] la porte lit la facture, rejoue le contrôle et prend elle-même le nom ; liste et ligne de journal dans le MÊME lot (type, valeur, origine, facture, avertissement, risques, qui, par où)', async () => {
+    const { s, fs, base, evenements } = monter();
+    const r = await accepter(s, 1);
+    assert.deepEqual(r, { ok: true, alias: ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'ENTREPRISE EXEMPLE BÂTIMENT'] });
+    assert.equal(fs.lots.length, 1);
+    assert.equal(fs.lots[0].length, 3, 'la liste, la ligne de journal et sa copie : rien d\'autre');
+    const j = fs.lots[0][1].donnees;
+    assert.deepEqual([j.acteur, j.via, j.outil, j.collection, j.docId, j.type, j.valeur, j.nom, j.origine, j.facture_id, j.avertissement, j.risques],
+      [TITULAIRE, 'ecran', 'alias_client_accepter', 'reglages_maison', 'ecran', 'destinataire_nom', 'ENTREPRISE EXEMPLE BÂTIMENT', 'ENTREPRISE EXEMPLE BÂTIMENT', 'facture', ID(1), null, []]);
+    assert.ok(j.date instanceof Date);
+    assert.ok(base.lectureSeule(), 'la base est lue en lecture seule');
+    assert.ok(base.journal.every((x) => !/^\s*(insert|update|delete)/i.test(x.sql)));
+    assert.ok(evenements.every((e) => !/ENTREPRISE|exemple\.test/i.test(JSON.stringify(e))), 'le journal du serveur ne reçoit ni le nom ni l\'e-mail');
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_ACCEPTER_ALIAS, type: 'nom', facture_id: ID(1), nom: 'NOM GLISSE PAR LE NAVIGATEUR' }), refuse(400, 'demande_invalide'), 'un nom glissé dans la demande : clé inconnue');
+  });
+  test('10 [A1] facture introuvable (404), base illisible (503), identité illisible (503) : rien d\'écrit', async () => {
+    const a = monter();
+    await assert.rejects(accepter(a.s, 99), refuse(404, 'alias_facture_introuvable'));
+    const b = monter({ base: fausseBase({ panne: true }) });
+    await assert.rejects(accepter(b.s, 1), refuse(503, 'alias_verification_impossible'));
+    const c = monter({ fs: fauxFirestore(FICHE_ECRAN(), { panneLecture: true }) });
+    await assert.rejects(accepter(c.s, 1), refuse(503, 'alias_verification_impossible'));
+    const autreEspace = monter({ base: fausseBase({ factures: FACTURES.map((f) => ({ ...f, espace: 'autre-espace' })) }) });
+    await assert.rejects(accepter(autreEspace.s, 1), refuse(404, 'alias_facture_introuvable'), 'la facture d\'un autre espace n\'est jamais lue');
+    assert.equal(a.fs.lots.length + b.fs.lots.length + c.fs.lots.length + autreEspace.fs.lots.length, 0);
+  });
+  test('11 [A1] nom du vendeur (lu, de la fiche) et inversion calculée : refusés par le serveur, rien d\'écrit', async () => {
+    const { s, fs } = monter();
+    for (const n of [3, 4, 5]) await assert.rejects(accepter(s, n, {}), refuse(400, 'alias_vendeur'), `facture ${n}`);
+    for (const n of [3, 4, 5]) await assert.rejects(accepter(s, n, { avertissement: 'rouge' }), refuse(400, 'alias_vendeur'), `facture ${n}, même avec un avertissement`);
+    assert.equal(fs.lots.length, 0);
+    assert.equal(texteAlias('alias_vendeur'), 'Ce nom est celui du fournisseur de la facture : impossible de l’accepter.');
+  });
+  test('11 bis [A1] relecture Fable B1 : inversion calculée sur une facture ORANGE (adresse exacte ou même ville) : 400 alias_vendeur, avec ou sans avertissement, rien d\'écrit', async () => {
+    const { s, fs } = monter();
+    for (const n of [12, 13]) {
+      for (const autre of [{}, { avertissement: 'adresse' }, { avertissement: 'rouge' }]) await assert.rejects(accepter(s, n, autre), refuse(400, 'alias_vendeur'), `facture ${n} ${JSON.stringify(autre)}`);
+    }
+    assert.equal(fs.lots.length, 0);
+  });
+  test('11 ter [A1] relecture Fable C2 : un nom en lettres « pleine largeur » (qui contournait le contrôle du vendeur) : 400 alias_caracteres, à l\'ajout comme à l\'acceptation', async () => {
+    const { s, fs } = monter();
+    for (const autre of [{}, { avertissement: 'rouge' }]) await assert.rejects(accepter(s, 14, autre), refuse(400, 'alias_caracteres'), JSON.stringify(autre));
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_AJOUTER_ALIAS, nom: '\uFF2D\uFF21\uFF34\uFF25\uFF32\uFF29\uFF21\uFF35\uFF38 INVENTES' }), refuse(400, 'alias_caracteres'));
+    assert.equal(fs.lots.length, 0);
+  });
+  test('11 [A1] fournisseur de la base, règle de saisie (« & », plus de 120 caractères), facture déjà verte (409) : refusés, rien d\'écrit', async () => {
+    const { s, fs } = monter();
+    await assert.rejects(accepter(s, 9), refuse(400, 'alias_fournisseur'));
+    await assert.rejects(accepter(s, 7), refuse(400, 'alias_caracteres'));
+    await assert.rejects(accepter(s, 8), refuse(400, 'alias_trop_long'));
+    await assert.rejects(accepter(s, 10), refuse(409, 'alias_rien_a_accepter'));
+    assert.equal(fs.lots.length, 0);
+    assert.equal(texteAlias('alias_rien_a_accepter'), 'Ce nom est déjà accepté : recharge la page.');
+    assert.equal(texteAlias('alias_facture_introuvable'), 'Cette facture est introuvable : recharge la page.');
+  });
+  test('11 [A1] avertissement attendu mais absent, ou différent de celui calculé : 409 ; le bon avertissement : accepté et gardé dans la trace avec la liste des risques', async () => {
+    const { s, fs } = monter();
+    await assert.rejects(accepter(s, 2), refuse(409, 'alias_avertissement_different'), 'absent');
+    await assert.rejects(accepter(s, 2, { avertissement: 'rouge' }), refuse(409, 'alias_avertissement_different'), 'différent');
+    await assert.rejects(accepter(s, 1, { avertissement: 'adresse' }), refuse(409, 'alias_avertissement_different'), 'un avertissement pour un nom sans risque');
+    await assert.rejects(accepter(s, 2, { avertissement: 'inconnu' }), refuse(400, 'demande_invalide'), 'un avertissement qui n\'existe pas');
+    assert.equal(fs.lots.length, 0);
+    await accepter(s, 2, { avertissement: 'adresse' });
+    const j = fs.lots[0][1].donnees;
+    assert.deepEqual([j.avertissement, j.risques, j.facture_id], ['adresse', ['adresse'], ID(2)]);
+    assert.equal(texteAlias('alias_avertissement_different'), 'La facture a changé : relis l’avertissement avant d’accepter.');
+  });
+  test('11 [A1] lecture marquée ET adresse de la fiche : avertissement « marque » (le premier de l\'ordre) ; rouge : avertissement « rouge »', async () => {
+    const { s, fs } = monter();
+    await assert.rejects(accepter(s, 11), refuse(409, 'alias_avertissement_different'));
+    await accepter(s, 11, { avertissement: 'marque' });
+    assert.deepEqual(fs.lots[0][1].donnees.risques, ['marque']);
+    const b = monter();
+    await accepter(b.s, 6, { avertissement: 'rouge' });
+    assert.deepEqual([b.fs.lots[0][1].donnees.avertissement, b.fs.lots[0][1].donnees.risques], ['rouge', ['rouge']]);
+  });
+  test('11 [A1] droits : compte non titulaire 403 AVANT tout contenu (même mal formé) ; voie autre que l\'écran, compte du propriétaire compris : 403 ; essai à blanc 400 ; facture_id qui n\'est pas un identifiant : 400', async () => {
+    const { s, fs, base } = monter();
+    await assert.rejects(s.executer(ECRAN(AUTRE), { action: ACTION_ACCEPTER_ALIAS, type: 'adresse', facture_id: 'pas-un-id', nom: 'X' }), refuse(403, 'alias_reserve'));
+    for (const voie of ['assistant', 'assistant_claude', 'assistant_chatgpt', 'n8n', 'robot_copie']) {
+      await assert.rejects(s.executer({ voie, email: JEROME }, { action: ACTION_ACCEPTER_ALIAS, type: 'nom', facture_id: ID(1) }), refuse(403, 'voie_refusee'), voie);
+    }
+    await assert.rejects(s.executer({ ...ECRAN(), aBlanc: true }, { action: ACTION_ACCEPTER_ALIAS, type: 'nom', facture_id: ID(1) }), refuse(400, 'demande_invalide'));
+    for (const id of ['pas-un-id', 12, null, '']) await assert.rejects(s.executer(ECRAN(), { action: ACTION_ACCEPTER_ALIAS, type: 'nom', facture_id: id }), refuse(400, 'demande_invalide'), String(id));
+    await assert.rejects(s.executer(ECRAN(), { action: ACTION_ACCEPTER_ALIAS, type: 'adresse', facture_id: ID(1) }), refuse(400, 'demande_invalide'), 'adresse : PR A2');
+    assert.equal(fs.lots.length + base.ouvertures(), 0);
+    const j = monter();
+    await accepter(j.s, 1, {}, JEROME);
+    assert.equal(j.fs.lots.length, 1, 'le compte du propriétaire peut accepter à l\'écran');
+  });
+  test('10 [A1] l\'identité est relue À NEUF : un nom accepté entre-temps (fiche changée) rend la facture verte : 409 « déjà accepté »', async () => {
+    const { s, fs } = monter();
+    fs.ecran().identite_destinataire.alias.push('ENTREPRISE EXEMPLE BÂTIMENT');
+    await assert.rejects(accepter(s, 1), refuse(409, 'alias_rien_a_accepter'));
+    assert.equal(fs.lots.length, 0);
+  });
+  test('10 [A1] numéros corrigés à la main appliqués comme l\'assistant (avecSirenAffiche) : un SIREN de fournisseur corrigé change la lecture inversée', async () => {
+    // La lecture a rangé l'entreprise comme fournisseur ; la personne a corrigé le SIREN du fournisseur : le bloc n'est plus reconnu comme l'entreprise par son numéro.
+    const f = facture(20, { nom: 'VENDEUR INVENTE', adresse: '9 chemin Inconnu 99999 Ailleurs' }, { fournisseur: { nom: 'Fournisseur Inventé', siren: '987654324' }, fiche: null });
+    const sans = monter({ base: fausseBase({ factures: [f] }) });
+    await assert.rejects(accepter(sans.s, 20), refuse(400, 'alias_vendeur'), 'sans correction : inversion calculée');
+    const avec = monter({ base: fausseBase({ factures: [f], corrections: [{ espace: ESPACE, facture_id: ID(20), fournisseur_siren_affiche: '900000019', fournisseur_siret_affiche: null, siren_saisi_a_la_main: true }] }) });
+    await avec.s.executer(ECRAN(), { action: ACTION_ACCEPTER_ALIAS, type: 'nom', facture_id: ID(20), avertissement: 'rouge' });
+    assert.equal(avec.fs.lots.length, 1, 'SIREN corrigé : plus d\'inversion, le rouge se passe avec son avertissement');
+  });
+  test('13 [A1] le rejeu du journal ne garde que les lignes d\'un compte qui a le droit d\'accepter, sur reglages_maison/ecran ; titulaires illisibles : retenus nul', async () => {
+    const { s, fs } = monter();
+    await accepter(s, 2, { avertissement: 'adresse' });
+    const ligne = (id, extra) => fs.docs.set(`crm_audit/${id}`, { operationId: id, date: new Date(MAINTENANT + 60_000), via: 'ecran', outil: ACTION_ACCEPTER_ALIAS, collection: 'reglages_maison', docId: 'ecran',
+      statut: 'succes', champsModifies: ['identite_destinataire.alias'], nom: 'ENTREPRISE EXEMPLE BÂTIMENT', origine: 'facture', facture_id: ID(9), avertissement: null, acteur: AUTRE, ...extra });
+    ligne('faux1', {});                                                    // fabriquée par un compte autorisé non titulaire (permis par firestore.rules, à son nom)
+    ligne('faux2', { acteur: TITULAIRE, collection: 'autre' });            // autre collection
+    ligne('faux3', { acteur: TITULAIRE, docId: 'identite' });              // autre document
+    const r = await s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: true });
+    const t = r.retenus.find((x) => x.nom === 'ENTREPRISE EXEMPLE BÂTIMENT');
+    assert.deepEqual([t.origine, t.facture_id, t.facture_existe, t.par, t.avertissement, t.retenu_le], ['facture', ID(2), true, TITULAIRE, 'adresse', new Date(MAINTENANT).toISOString()], 'les lignes fabriquées ne changent rien');
+    const illisible = monter({ fs, titulaires: async () => { throw new Error('illisible'); } });
+    assert.equal((await illisible.s.executer(ECRAN(JEROME), { action: ACTION_LIRE_ALIAS, details: true })).retenus, null, 'titulaires illisibles : « – ⓘ », jamais une trace non vérifiée');
+  });
+  test('13 [A1] details : facture d\'origine supprimée (facture_existe faux) ; base illisible (null) ; nom accepté avant la PR (sans facture_id) relu', async () => {
+    const { s, fs } = monter();
+    await accepter(s, 1);
+    fs.docs.set('crm_audit/avant', { operationId: 'avant', date: new Date(MAINTENANT - 86_400_000), via: 'ecran', outil: ACTION_AJOUTER_ALIAS, collection: 'reglages_maison', docId: 'ecran',
+      statut: 'succes', champsModifies: ['identite_destinataire.alias'], nom: 'EXEMPLE MANOSQUE', origine: 'facture', acteur: TITULAIRE });
+    const supprimee = monter({ fs, base: fausseBase({ factures: [] }) });
+    const r = await supprimee.s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: true });
+    const par = Object.fromEntries(r.retenus.map((x) => [x.nom, x]));
+    assert.equal(par['ENTREPRISE EXEMPLE BÂTIMENT'].facture_existe, false);
+    assert.deepEqual([par['EXEMPLE MANOSQUE'].origine, par['EXEMPLE MANOSQUE'].facture_id], ['facture', null], 'ligne d\'avant la PR : « depuis une facture », facture non enregistrée');
+    const panne = monter({ fs, base: fausseBase({ panne: true }) });
+    assert.equal((await panne.s.executer(ECRAN(), { action: ACTION_LIRE_ALIAS, details: true })).retenus.find((x) => x.facture_id).facture_existe, null);
   });
 });

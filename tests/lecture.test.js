@@ -275,7 +275,9 @@ describe('Lecture seule (garantie)', () => {
     // oauth/magasin.js : seulement sa propre collection fermée `mcp_oauth` (jetons OAuth) ; un test statique (D8) vérifie qu'il ne touche à aucune donnée du CRM.
     // coeur/devis.js : les quatre transitions des devis (finaliser, changer de statut, nouvelle version, archiver), UNE transaction chacune (numéro, devis, version remplacée et journal
     // ensemble) ; il tire des identifiants mais n'utilise ni appliquer ni mettreAJour, et seul lui (avec donnees.js) appelle `.transaction(`.
-    const autorises = ['coeur/donnees.js', 'coeur/ecriture.js', 'coeur/restaurer.js', 'securite/limites.js', 'securite/codes.js', 'oauth/magasin.js', 'coeur/propositions.js', 'coeur/devis.js', 'securite/mesure.js', 'coeur/rdv-envoi.js', 'coeur/depot-lien.js', 'base/alias-client.js'];
+    const autorises = ['coeur/donnees.js', 'coeur/ecriture.js', 'coeur/restaurer.js', 'securite/limites.js', 'securite/codes.js', 'oauth/magasin.js', 'coeur/propositions.js', 'coeur/devis.js', 'securite/mesure.js', 'coeur/rdv-envoi.js', 'coeur/depot-lien.js', 'base/alias-client.js', 'base/reperes-plafond-ia.js'];
+    // base/reperes-plafond-ia.js (C5a, 22/12/2026) : le plafond d'IA du rattrapage des repères : UN lot (update du seul champ `reperes_ia_plafond_eur` de la fiche `maison`, journal crm_audit
+    // et sa copie) ; contrôlé par le verrou SM14 (g) de tests/statique.test.js et par tests/achatsfactures-reperes-lot.test.js (C5a.2).
     // base/alias-client.js (PR AL, 15/12/2026) : la porte des « autres noms » du client écrit le SEUL champ `identite_destinataire.alias` de la fiche `ecran` avec sa ligne de journal
     // (crm_audit + crm_audit_avant) en UN lot (`appliquer`, fiche lue en garde) ; contrôlé par le verrou SM14 de tests/statique.test.js et par tests/achats-alias-client-porte.test.js.
     // coeur/rdv-envoi.js (14/11/2026) : l'envoi des SMS du module Rendez-vous demandé par l'écran : crée les SMS « a_envoyer » (rdv_messages) et note la demande sur le rendez-vous, en UN lot atomique, sans le moteur d'audit (tables propres au module, jamais celles du CRM) ; refus avant d'écrire si n8n n'est pas branché.

@@ -794,6 +794,9 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
   // Modules réservés au titulaire (16/12/2026, PR A) : le script lancé à la main (gcloud), qui n'écrit QUE le champ `modules_jerome_seul` (PATCH avec un seul
   // updateMask et la précondition updateTime), contrôlé par SM14 (f) ci-dessous et par tests/modules-jerome-seul-script.test.js (MJ11).
   const EXCEPTION_SCRIPT_RESERVES = 'scripts/modules-jerome-seul.js';
+  // C5a (22/12/2026) : le plafond d'IA du rattrapage des repères. Il NOMME « ecran » seulement dans sa ligne de journal (`via: 'ecran'`, la voie de la personne) ; il n'écrit QUE la fiche
+  // `maison` (un `update` du seul champ `reperes_ia_plafond_eur`), jamais `ecran` : contrôlé par SM14 (g) ci-dessous et par tests/achatsfactures-reperes-lot.test.js (C5a.2).
+  const EXCEPTION_PLAFOND_IA = 'functions/src/base/reperes-plafond-ia.js';
   /** Retire les commentaires de bloc et les lignes de commentaire ; un commentaire en fin d'une ligne de code reste (plus strict, voulu). */
   const sansCommentaires = (t) => t.replace(/\/\*[\s\S]*?\*\//g, '').split('\n').filter((l) => !l.trim().startsWith('//')).join('\n');
   const echapper = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -833,7 +836,7 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     assert.ok(restaurer !== undefined && nommeLaCollection(restaurer, ids) && !nommeLaFiche(restaurer, ids), 'restaurer.js nomme la collection, pas la fiche');
     // (a) la liste exacte des fichiers qui nomment la fiche
     const nomment = tous.filter((f) => nommeLaFiche(codes[f], ids)).sort();
-    assert.deepEqual(nomment, [EXCEPTION_ALIAS, 'functions/src/coeur/config.js', EXCEPTION_CONSOLE, EXCEPTION_SCRIPT_RESERVES],
+    assert.deepEqual(nomment, [EXCEPTION_ALIAS, EXCEPTION_PLAFOND_IA, 'functions/src/coeur/config.js', EXCEPTION_CONSOLE, EXCEPTION_SCRIPT_RESERVES],
       'un nouveau fichier nomme la fiche ecran : vérifier qu\'il ne l\'écrit pas, puis l\'ajouter ici');
     // (b) config.js n'écrit rien
     const config = codes['functions/src/coeur/config.js'];
@@ -852,15 +855,28 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     assert.match(alias, /\{ type: 'update', collection: COLLECTION_REGLAGES, id: DOCUMENT_ECRAN, donnees: \{ \[CHAMP_ALIAS\]: apres \} \}/);
     assert.equal(alias.split('id: DOCUMENT_ECRAN, donnees:').length - 1, 2, `${EXCEPTION_ALIAS} : deux formes d'écriture de la fiche, pas une de plus`);
     // Lot fermé (relecture Fable 1) : 4 écritures (set ou update de la fiche, journal, copie « avant ») ; aucune suppression ; chaque `collection:` vise la fiche ou le journal ;
-    // COLLECTION_REGLAGES 7 fois (définition, relecture, 2 formes d'écriture, journal, copie, garde) ; aucune autre fiche de la maison nommée.
+    // COLLECTION_REGLAGES 8 fois (définition, relecture, 2 formes d'écriture, journal, copie, garde, relecture du journal) ; aucune autre fiche de la maison nommée.
     const compter = (x) => alias.split(x).length - 1;
     assert.equal(compter('type: '), 4, `${EXCEPTION_ALIAS} : 4 écritures dans le lot`);
     assert.equal(compter('delete'), 0);
-    assert.equal(compter('COLLECTION_REGLAGES'), 7);
+    // A1 « Accepter ce nom » (22/12/2026) : + 1, la relecture du journal (lireRetenus reçoit la collection et le document : alias-retenus.js ne nomme pas la fiche). Aucune écriture de plus.
+    assert.equal(compter('COLLECTION_REGLAGES'), 8);
     assert.equal(compter("'crm_audit'"), 2);
     assert.equal(compter("'crm_audit_avant'"), 1);
     for (const m of alias.matchAll(/collection: ([^,}\s]+)/g)) assert.ok(['COLLECTION_REGLAGES', "'crm_audit'", "'crm_audit_avant'"].includes(m[1]), `${EXCEPTION_ALIAS} : collection ${m[1]}`);
     for (const autre of ["'maison'", "'identite'", "'public'", "'version'"]) assert.equal(compter(autre), 0, `${EXCEPTION_ALIAS} nomme ${autre}`);
+    // (g) l'exception du plafond d'IA (C5a) : « ecran » n'y apparaît qu'une fois, comme valeur de `via` ; un seul appliquer( de trois écritures ; la fiche visée est `maison`, par un update.
+    const plafond = codes[EXCEPTION_PLAFOND_IA];
+    assert.equal(plafond.match(/\becran\b/g).length, 1, `${EXCEPTION_PLAFOND_IA} : « ecran » une seule fois`);
+    assert.match(plafond, /via: 'ecran'/);
+    assert.doesNotMatch(plafond, /DOCUMENT_ECRAN|\.doc\(|reglages_maison\/ecran/);
+    assert.match(plafond, /export const DOCUMENT_FICHE_MAISON = 'maison';/);
+    assert.equal(plafond.split('appliquer(').length - 1, 1, `${EXCEPTION_PLAFOND_IA} : un seul appliquer(`);
+    for (const e of ECRITURES_FICHE.filter((x) => x !== 'appliquer(')) assert.ok(!plafond.includes(e), `${EXCEPTION_PLAFOND_IA} contient ${e}`);
+    assert.equal(plafond.split('type: ').length - 1, 3, `${EXCEPTION_PLAFOND_IA} : 3 écritures dans le lot`);
+    assert.match(plafond, /\{ type: 'update', collection: COLLECTION_FICHE_MAISON, id: DOCUMENT_FICHE_MAISON, donnees: \{ \[CHAMP_PLAFOND_IA\]: apres \} \}/);
+    for (const m of plafond.matchAll(/collection: ([^,}\s]+)/g)) assert.ok(['COLLECTION_FICHE_MAISON', "'crm_audit'", "'crm_audit_avant'"].includes(m[1]), `${EXCEPTION_PLAFOND_IA} : collection ${m[1]}`);
+    for (const m of plafond.matchAll(/type: '([a-z]+)'/g)) assert.ok(['update', 'set'].includes(m[1]), `${EXCEPTION_PLAFOND_IA} : type ${m[1]}`);
     // (f) l'exception du script des modules réservés : aucune méthode d'écriture du SDK, un seul PATCH, un seul champ dans le masque (CHAMP = 'modules_jerome_seul').
     const script = codes[EXCEPTION_SCRIPT_RESERVES];
     for (const e of ECRITURES_FICHE.filter((x) => x !== 'ecrire(')) assert.ok(!script.includes(e), `${EXCEPTION_SCRIPT_RESERVES} contient ${e}`);
@@ -885,7 +901,7 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
       assert.ok(!codes[f].includes('reglages_maison/ecran'), `${f} : chemin reglages_maison/ecran dans du code`);
     }
     // Et la fonction de détection ne signale que l'exception nommée (son écrivain de lot sert au relevé de la Console).
-    assert.deepEqual(tous.filter((f) => ecrivainDeLaFiche(lire(f), ids)).filter((f) => f !== EXCEPTION_CONSOLE && f !== EXCEPTION_ALIAS && f !== EXCEPTION_SCRIPT_RESERVES), []);
+    assert.deepEqual(tous.filter((f) => ecrivainDeLaFiche(lire(f), ids)).filter((f) => f !== EXCEPTION_CONSOLE && f !== EXCEPTION_ALIAS && f !== EXCEPTION_SCRIPT_RESERVES && f !== EXCEPTION_PLAFOND_IA), []);   // le plafond d'IA : voir (g), il n'écrit que `maison`
   });
 
   test('SC18 verrou « aucun écrivain de la fiche » : les méthodes d\'écriture de coeur/donnees.js en font partie (appliquer, mettreAJour, transaction), sans rien retirer', () => {
