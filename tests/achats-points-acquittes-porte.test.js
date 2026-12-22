@@ -196,13 +196,14 @@ describe('AB-8 la porte : acquitter un point, annuler', () => {
     }
   });
 
-  test('AB-8 les deux vues : jamais par n8n ; ouvertes à l\'écran avec la PR qui les lit (Acquitter 2), à l\'assistant ensuite (Acquitter 3) ; la table jamais lue en direct', () => {
+  test('AB-8 A2-5 les deux vues : jamais par n8n ; celle des points en vigueur ouverte à l\'écran (Acquitter 2), pas encore à l\'assistant ; le journal passe par le service de l\'historique ; la table jamais lue en direct', () => {
     for (const v of ['v_factures_points_acquittes', 'v_factures_points_acquittes_journal']) {
-      assert.ok(!LECTURES_NAVIGATEUR.includes(v) && !LECTURES_ASSISTANT.includes(v), v);
+      assert.equal(LECTURES_NAVIGATEUR.includes(v), v === 'v_factures_points_acquittes', v);
+      assert.ok(!LECTURES_ASSISTANT.includes(v), v);
       assert.ok(LECTURES_INTERDITES_N8N.includes(v), v);
       assert.match(MIGRATION, new RegExp(`view public\\.${v} with \\(security_invoker = true\\)`), v);
     }
-    assert.ok(!LECTURES_NAVIGATEUR.includes('factures_points_acquittes') && LECTURES_INTERDITES_N8N.includes('factures_points_acquittes'));
+    assert.ok(!LECTURES_NAVIGATEUR.includes('factures_points_acquittes') && !LECTURES_ASSISTANT.includes('factures_points_acquittes') && LECTURES_INTERDITES_N8N.includes('factures_points_acquittes'));
     assert.doesNotMatch(MIGRATION.replace(/--[^\n]*/g, ''), /security definer/i, 'aucune fonction « security definer » (hors commentaires)');
   });
 });

@@ -19,7 +19,8 @@ const euros = (n) => n.toLocaleString('fr-FR', { style: 'currency', currency: 'E
 // 4 : Contrôles 1, obligatoire ou non (marques manque / nonFait / suit).
 // 5 : FOU1, le fournisseur lu est l'entreprise elle-même ; doublon possible d'une facture sans SIREN (même numéro et même total).
 // 6 : B1a, l'agence du fournisseur est obligatoire (contrôle « agence »).
-export const VERSION_REGLE = 6;
+// 7 : Acquitter 2, un point acquitté est passé (`appliquerAcquittements`) ; l'autre facture d'un doublon est choisie de façon stable.
+export const VERSION_REGLE = 7;
 // « libellé valeur » pour l'empreinte d'un acquittement (detailConstat, voir constatDe) ; valeur vide : rien.
 const detailDe = (libelle, valeur) => { const v = String(valeur ?? '').replace(/\s+/g, ' ').trim(); return v ? `${libelle} ${v}` : ''; };
 
@@ -471,11 +472,16 @@ function jumelleSansSiren(f, numeros, autres) {
   return autres.filter((a) => a.id !== f.id && a.statut !== 'refusee' && a.numero_normalise && numeros.includes(a.numero_normalise) && memeTotal(f, a)).sort(ordre)[0] ?? null;
 }
 
+/** L'autre facture d'un doublon, choisie de façon STABLE quel que soit l'ordre de lecture : celle qui compte d'abord, puis le plus petit identifiant (sinon la fiche et la liste
+ *  pourraient en désigner deux différentes, et un acquittement, qui vaut pour UNE autre facture, ne tiendrait pas). */
+const ordreAutreFacture = (a, b) => Number(b.statut === 'acceptee') - Number(a.statut === 'acceptee') || String(a.id).localeCompare(String(b.id));
+
 /** Rouge : même fournisseur (SIREN) et même numéro qu'une facture qui compte (la base refuserait d'ailleurs l'acceptation).
  *  Orange : même numéro qu'une facture qui ne compte pas encore, ou, sans numéro lu, même montant TTC et même date qu'une facture non rejetée.
  *  Gris : SIREN non lu (`suit: 'siret'`), ou ni numéro ni repli possible (`suit: 'numero_date'`) : même cause qu'un autre point (Contrôles 1) ; historique illisible : `nonFait: 'panne'`.
  *  `phraseSeule` : la phrase du point quand l'autre ligne n'est pas allumée (voir `fusionnerMemeCause`). Les factures rejetées ne comptent pas.
- *  `memesNumeroSansSiren` (FOU1) : voir `controlerFacture` ; ne sert que sans SIREN ni n° de TVA de l'UE. Orange : même numéro et même total qu'une autre facture de l'espace. */
+ *  `memesNumeroSansSiren` (FOU1) : voir `controlerFacture` ; ne sert que sans SIREN ni n° de TVA de l'UE. Orange : même numéro et même total qu'une autre facture de l'espace.
+ *  Acquitter 2 : `memeNumero` marque les deux sorties « même fournisseur et même numéro » (jamais acquittables : la base interdit que les deux comptent). */
 export function controleDoublon(f, autres, memesNumeroSansSiren = undefined) {
   const base = { id: 'doublon', titre: 'Doublon' };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
@@ -497,7 +503,7 @@ export function controleDoublon(f, autres, memesNumeroSansSiren = undefined) {
   const candidates = autres.filter((a) => a.id !== f.id && a.statut !== 'refusee' && (!ue || a.tva_ue === undefined || a.tva_ue === ue));
   if (numero) {
     // CO-21 (Contrôles 1) : la clé ET le numéro affiché, des deux côtés. Une correction de numéro (143) vers un numéro déjà pris garde l'ANCIENNE clé : sans le numéro affiché, rien ne se voyait.
-    const memes = candidates.filter((a) => numerosDe(a).some((n) => numeros.includes(n)));
+    const memes = candidates.filter((a) => numerosDe(a).some((n) => numeros.includes(n))).sort(ordreAutreFacture);
     const acceptee = memes.find((a) => a.statut === 'acceptee');
     // Spec 10, PR 10c (C6) : `autreId` = la facture trouvée (l'écran l'envoie comme original d'un rejet « Doublon ») ; `etat` et `phrase` ne changent pas.
     // Relecture Fable : la phrase dit le numéro COMMUN (celui qui a fait la correspondance), jamais le numéro affiché de l'autre facture quand c'est son ancienne clé qui correspond
@@ -507,12 +513,12 @@ export function controleDoublon(f, autres, memesNumeroSansSiren = undefined) {
       const ici = f.numero ?? f.extraction?.numero;
       return [a.numero, ici].find((v) => v != null && numeroNormalise(v) === n) ?? n;
     };
-    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${commun(acceptee)} déjà porté par une facture qui compte`, autreId: acceptee.id };
-    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${commun(memes[0])} aussi sur une autre facture`, autreId: memes[0].id };
+    if (acceptee) return { ...base, etat: 'anomalie', phrase: `N° ${commun(acceptee)} déjà porté par une facture qui compte`, autreId: acceptee.id, memeNumero: true };
+    if (memes.length) return { ...base, etat: 'alerte', phrase: `Doublon possible : n° ${commun(memes[0])} aussi sur une autre facture`, autreId: memes[0].id, memeNumero: true };
     return { ...base, etat: 'ok', phrase: 'Aucun' };
   }
   if (f.montant_ttc != null && f.date_facture) {
-    const m = candidates.find((a) => a.montant_ttc != null && Math.round(a.montant_ttc * 100) === Math.round(f.montant_ttc * 100) && a.date_facture === f.date_facture);
+    const m = candidates.filter((a) => a.montant_ttc != null && Math.round(a.montant_ttc * 100) === Math.round(f.montant_ttc * 100) && a.date_facture === f.date_facture).sort(ordreAutreFacture)[0];
     if (m) return { ...base, etat: 'alerte', phrase: `Doublon possible : même TTC et même date que le n° ${m.numero ?? 'sans numéro'}`, autreId: m.id };
   }
   return { ...base, etat: 'indisponible', suit: 'numero_date', phrase: 'Non contrôlé : voir la ligne « Numéro et date »', phraseSeule: 'Non contrôlé : n° de facture non lu' };
@@ -656,7 +662,7 @@ export function controleDoublonContenu(f, voisines, contenu, lignesDeF = []) {
   if (estAvoirDoc(f)) return { ...base, etat: 'ok', phrase: 'Avoir : pas de comparaison de contenu' };
   if (f.test === true) return { ...base, etat: 'indisponible', phrase: 'Facture de test : non comparée' };
   if (voisines === null) return { ...base, etat: 'indisponible', aSavoir: true, phrase: contenu?.raison === 'trop' ? PHRASE_CONTENU_TROP : PHRASE_CONTENU_ILLISIBLE };
-  const candidats = candidatsContenu(f, voisines);
+  const candidats = [...candidatsContenu(f, voisines)].sort(ordreAutreFacture);
   if (candidats.length === 0) return { ...base, etat: 'ok', phrase: 'Aucune autre facture de ce fournisseur ne lui ressemble' };
   const miennes = contenu?.lignes ?? lignesDeF;
   const lues = contenu?.lignesVoisines ?? null;
@@ -683,7 +689,7 @@ export function controleDoublonContenu(f, voisines, contenu, lignesDeF = []) {
     if (rienDeComparable > 0) return { ...base, etat: 'indisponible', aSavoir: true, phrase: `Même total que la facture ${n} : lignes sans référence ni désignation exploitable, comparer à la main` };
     return { ...base, etat: 'ok', phrase: 'Aucune autre facture de ce fournisseur ne lui ressemble' };
   }
-  trouvees.sort((x, y) => Number(y.rouge) - Number(x.rouge) || y.part - x.part || Number(y.memeHt) - Number(x.memeHt) || String(x.a.id).localeCompare(String(y.a.id)));
+  trouvees.sort((x, y) => Number(y.rouge) - Number(x.rouge) || y.part - x.part || Number(y.memeHt) - Number(x.memeHt) || ordreAutreFacture(x.a, y.a));
   const m = trouvees[0];
   const statut = m.a.statut === 'acceptee' ? ', qui compte déjà' : m.a.statut === 'refusee' ? ', rejetée' : '';
   const s = (n) => (n > 1 ? 's' : '');
@@ -976,10 +982,13 @@ export function problemeLecture(f) {
  *  `memesDoublon` (Contrôles 0, 22/12/2026) : les factures du même fournisseur qui portent la même clé que celle-ci (`cleDoublon` : même numéro, sinon même TTC et même date), lues À PART
  *  quand le fournisseur a 500 factures ou plus (`memeFournisseur` est alors null) ; elles seules vont au contrôle « Doublon ». Absente : `memeFournisseur`, comme avant ; null : lecture en échec.
  *  `agences`, `agenceChoisie` (B1a) : voir `controleAgence` ; `agences` absente : pas de contrôle de l'agence, comme avant.
- *  `memesNumeroSansSiren` (FOU1) : pour une facture sans SIREN ni n° de TVA de l'UE, les factures de tout l'espace qui portent un de ses numéros (`numerosSansSiren`). Absente : comme avant ; null : lecture en échec ou coupée. */
-export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined } = {}) {
+ *  `memesNumeroSansSiren` (FOU1) : pour une facture sans SIREN ni n° de TVA de l'UE, les factures de tout l'espace qui portent un de ses numéros (`numerosSansSiren`). Absente : comme avant ; null : lecture en échec ou coupée.
+ *  `pointsAcquittes` (Acquitter 2) : les acquittements EN VIGUEUR de cette facture (lignes de v_factures_points_acquittes) ; absente, null ou vide : aucun point acquitté. Voir `appliquerAcquittements`. */
+export function controlerFacture(f, memeFournisseur, lignes, identite = null, { fournisseurEssai = false, contenu = undefined, ibansReconnus = [], memesDoublon = undefined, memesNumeroSansSiren = undefined, agences = undefined, agenceChoisie = undefined, pointsAcquittes = undefined } = {}) {
   // 14/12/2026 (A13) : un document que la lecture reconnaît clairement comme NON facture n'a qu'UNE ligne grise (ni SIRET, ni totaux, ni destinataire en alerte) ; dans le doute (voir `documentNonFacture`), c'est une facture.
-  if (documentNonFacture(f, lignes)) return [controleNonFacture()];
+  // Acquitter 2 : « C'est bien une facture » (point « document » acquitté) : les contrôles d'une facture se font, précédés de la ligne verte ; la facture n'est pas verte pour autant.
+  const document = documentNonFacture(f, lignes) ? appliquerAcquittements([controleNonFacture()], pointsAcquittes) : [];
+  if (document.length && !document[0].acquitte) return document;
   const x = f.extraction_erreur ? null : f.extraction;
   const probleme = problemeLecture(f);
   const lues = [controleTotaux(x, f.type_document === 'avoir'), controleSiret(x, fournisseurEssai, f.fournisseur, { identite, siren: f.fournisseur_siren }), controleDestinataireFacture(f, x, identite), controleNumeroDate(f)];
@@ -992,8 +1001,8 @@ export function controlerFacture(f, memeFournisseur, lignes, identite = null, { 
   // Facture pas encore lue (ou lecture en échec) : les contrôles sont gris « non fait », avec la phrase du problème ; aucun point (Contrôles 1, ligne 14).
   // SAUF un « Doublon » (ou « même contenu ») orange ou rouge, qui garde son résultat comme avant Contrôles 1 : il ne dépend pas de la lecture du PDF
   // (une facture saisie à la main sans PDF n'a aucune analyse et garde ainsi son « Doublon possible : même TTC et même date »).
-  if (probleme) return tous.map((c) => (gardeSansLecture(c) ? c : sansMarques({ ...c, etat: 'indisponible', nonFait: 'pas_lue', phrase: probleme })));
-  return fusionnerMemeCause(tous).map(avecPhrasePanne);
+  const finals = probleme ? tous.map((c) => (gardeSansLecture(c) ? c : sansMarques({ ...c, etat: 'indisponible', nonFait: 'pas_lue', phrase: probleme }))) : fusionnerMemeCause(tous).map(avecPhrasePanne);
+  return [...document, ...appliquerAcquittements(finals, pointsAcquittes)];
 }
 
 /** Contrôles qui gardent leur résultat même facture pas lue : un Doublon (numéro, ou TTC et date) ou un « même contenu » allumé. */
@@ -1001,7 +1010,7 @@ const gardeSansLecture = (c) => (c.id === 'doublon' || c.id === 'doublon_contenu
 
 /** Retire les champs d'un résultat qui ne valent plus (constat, détail, autre facture) quand une facture n'est pas lue : seule la phrase du problème reste. */
 function sansMarques(c) {
-  const { manque: _m, suit: _s, phraseSeule: _p, autreId: _a, autreFactureId: _f, detailConstat: _d, aSavoir: _k, bulle: _b, ...reste } = c;
+  const { manque: _m, suit: _s, phraseSeule: _p, autreId: _a, autreFactureId: _f, detailConstat: _d, aSavoir: _k, bulle: _b, memeNumero: _n, ...reste } = c;
   return reste;
 }
 /** Panne de notre côté (« … illisible, réessayer ») : la ligne dit « Contrôle non fait : recharge la page » ; l'ancienne raison passe dans la bulle ⓘ. */
@@ -1032,10 +1041,11 @@ export function synthese(controles, decidee = false) {
   const points = anomalies + controles.filter((c) => c.etat === 'alerte').length;
   const nonFaits = controles.filter((c) => c.etat === 'indisponible' && c.nonFait).length;
   const s = (n) => (n > 1 ? 's' : '');
-  if (points > 0) return `${points} point${s(points)} ${decidee ? `relevé${s(points)}` : 'à vérifier'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${s(anomalies)})` : ''}`;
+  const fin = suiteAcquittes(nombreAcquittes(controles));
+  if (points > 0) return `${points} point${s(points)} ${decidee ? `relevé${s(points)}` : 'à vérifier'}${anomalies > 0 ? ` (dont ${anomalies} anomalie${s(anomalies)})` : ''}${fin}`;
   if (controles.length > 0 && nonFaits === controles.length) return 'Aucun contrôle possible : voir la facture';
-  if (nonFaits > 0) return `Aucun point relevé ; ${nonFaits} contrôle${s(nonFaits)} non fait${s(nonFaits)}`;
-  return 'Aucun point relevé';
+  if (nonFaits > 0) return `Aucun point relevé ; ${nonFaits} contrôle${s(nonFaits)} non fait${s(nonFaits)}${fin}`;
+  return `Aucun point relevé${fin}`;
 }
 
 /** Une fois la facture décidée (acceptée ou refusée), les conseils (« appeler le fournisseur », « réessayer ») n'ont plus de sens : ils sont retirés, le constat reste.
@@ -1072,7 +1082,7 @@ export function pointsAffiches(controles) {
 /* ------------------------------------------------------------------ Acquitter un point (brief « Acquitter », PR « Acquitter 1 : base et porte », migration 142)
  * Un acquittement vaut pour UN point dans UN état précis : son CONSTAT (état d'origine, phrase mise au propre, autre facture d'un doublon). Si le constat recalculé diffère,
  * le point se rallume (« l'alerte revient », décision du 22/12). La mise au propre est faite ICI, une seule fois, pour l'écran et pour la porte (la base vérifie seulement la forme).
- * Aucune pastille ne change dans cette PR : VERSION_REGLE ne bouge pas. Un changement des mots d'un contrôle rallume les points acquittés concernés (voulu). */
+ * Acquitter 2 : un point acquitté est PASSÉ (`appliquerAcquittements`, plus bas). Un changement des mots d'un contrôle rallume les points acquittés concernés (voulu). */
 export const CONTROLES_ACQUITTABLES = Object.freeze(['totaux', 'siret', 'destinataire', 'numero_date', 'doublon', 'doublon_contenu', 'iban', 'lignes', 'document']);
 export const ETATS_CONSTATES = Object.freeze(['alerte', 'anomalie', 'indisponible']);
 export const CONSTAT_MAX = 700;
@@ -1106,3 +1116,42 @@ export function constatDe(c) {
   }
   return { etat_constate: c?.etat ?? null, constat, autre_facture_id: c?.autreId ?? c?.autreFactureId ?? null };
 }
+
+/** Ce point s'acquitte-t-il ? Un point allumé (orange ou rouge) d'un contrôle de la liste fermée, ou « ce document ne semble pas être une facture » (gris). JAMAIS un doublon de même
+ *  fournisseur et même numéro (`memeNumero`), ni l'agence (hors liste). Une seule définition : l'écran, la liste, le comptage et l'assistant. */
+export function acquittable(c) {
+  if (!c || !CONTROLES_ACQUITTABLES.includes(c.id)) return false;
+  if (c.id === 'document') return c.nonFacture === true && c.etat === 'indisponible';
+  return (c.etat === 'alerte' || c.etat === 'anomalie') && c.memeNumero !== true;
+}
+
+/**
+ * Dernière étape de `controlerFacture`. `pointsAcquittes` : les acquittements en vigueur de CETTE facture (un au plus par contrôle), ou rien (vue absente, lecture en échec : les points
+ * restent allumés, jamais un faux vert). Même constat (état, phrase, autre facture) : le point passe au vert, `etatConstate` garde son état d'origine et `acquitte` dit qui et quand.
+ * Autre constat : le point reste allumé, `acquitteAutreConstat` garde la date (« Déjà acquittée le …, mais la valeur a changé »). Un point non acquittable n'est jamais touché.
+ */
+export function appliquerAcquittements(controles, pointsAcquittes) {
+  if (!Array.isArray(pointsAcquittes) || pointsAcquittes.length === 0) return controles;
+  return controles.map((c) => {
+    if (!acquittable(c)) return c;
+    const a = pointsAcquittes.find((x) => x?.controle === c.id);
+    if (!a) return c;
+    const actuel = constatDe(c);
+    if (a.etat_constate !== actuel.etat_constate || normaliserConstat(a.constat) !== actuel.constat || (a.autre_facture_id ?? null) !== actuel.autre_facture_id) return { ...c, acquitteAutreConstat: { le: a.cree_le ?? null } };
+    const { manque: _m, ...reste } = c;
+    return { ...reste, etat: 'ok', etatConstate: c.etat, acquitte: { id: a.id ?? null, le: a.cree_le ?? null, par: a.cree_par ?? null, parOu: a.par_ou ?? null, raison: normaliserRaison(a.raison) } };
+  });
+}
+
+/** Les acquittements de tout l'espace (une lecture par chargement) rangés par facture : Map(identifiant → lignes). Lecture absente ou en échec : null. */
+export function indexerPointsAcquittes(lignes) {
+  if (!Array.isArray(lignes)) return null;
+  const index = new Map();
+  for (const l of lignes) if (l?.facture_id) (index.get(l.facture_id) ?? index.set(l.facture_id, []).get(l.facture_id)).push(l);
+  return index;
+}
+
+export const nombreAcquittes = (controles) => (Array.isArray(controles) ? controles.filter((c) => c.acquitte).length : 0);
+/** « 1 point acquitté », « 2 points acquittés » ; et la même chose en fin de phrase (« ; … »), '' quand il n'y en a pas. */
+export const texteAcquittes = (n) => `${n} point${n > 1 ? 's' : ''} acquitté${n > 1 ? 's' : ''}`;
+export const suiteAcquittes = (n) => (n > 0 ? ` ; ${texteAcquittes(n)}` : '');

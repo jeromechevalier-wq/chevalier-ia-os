@@ -222,6 +222,32 @@ begin
   perform pg_temp.egal(pg_temp.statut(f) || '/' || pg_temp.statut(g), 'acceptee/acceptee', 'A21 : les deux factures comptent');
 end $$;
 
+-- ------------------------------------------------------------------ AE-21 et AE-22 (Acquitter 2, 22/12/2026) : un doublon acquitté, côté base. Le serveur décide que le point est passé
+-- (controles.js) ; ici : les DEUX factures comptent quand elles n'ont pas le même numéro ; un acquittement glissé sur un doublon de même numéro ne contourne jamais l'index (refus nommé, pas de 23505).
+do $$
+declare f uuid := pg_temp.fa('AE21-a', 'E-211'); g uuid := pg_temp.fa('AE21-b', 'E-212'); ch uuid;
+begin
+  insert into public.chantiers (nom, statut) values ('Chantier AE21', 'en_cours') returning id into ch;
+  perform public.factures_acquitter_point(g, 'doublon', 'alerte', 'Doublon possible : même TTC et même date que le n° sans numéro', f);
+  perform pg_temp.egal(pg_temp.compter(f, pg_temp.id('AG')) ->> 'comptee', 'true', 'AE-21 : la première facture compte');
+  perform pg_temp.egal(pg_temp.compter(g, pg_temp.id('AG')) ->> 'comptee', 'true', 'AE-21 : la seconde, doublon acquitté, compte aussi');
+  perform pg_temp.egal(pg_temp.dans_prix(f) + pg_temp.dans_prix(g), 2, 'AE-21 : v_td_prix_lignes porte les deux factures');
+  perform pg_temp.aff(f, 'ou', 'facture', null, null, 'chantier', ch);
+  perform pg_temp.aff(g, 'ou', 'facture', null, null, 'chantier', ch);
+  perform pg_temp.egal(split_part(pg_temp.budget(ch), '/', 1), '200.00', 'AE-21 : l''engagé du chantier : 100 + 100 = 200');
+end $$;
+do $$
+declare f uuid := pg_temp.fa('AE22-a', 'E-220'); g uuid := pg_temp.fa('AE22-b', 'E-220', false); r jsonb;
+begin
+  perform pg_temp.egal(pg_temp.compter(f, pg_temp.id('AG')) ->> 'comptee', 'true', 'AE-22 : la première facture compte');
+  r := pg_temp.compter(g, pg_temp.id('AG'));
+  perform pg_temp.egal((r ->> 'comptee') || '/' || (r ->> 'raison'), 'false/doublon_meme_numero', 'AE-22 : même numéro, sans acquittement : refus nommé');
+  perform public.factures_acquitter_point(g, 'doublon', 'anomalie', 'N° E-220 déjà porté par une facture qui compte', f);
+  r := pg_temp.compter(g, pg_temp.id('AG'));
+  perform pg_temp.egal((r ->> 'comptee') || '/' || (r ->> 'raison'), 'false/doublon_meme_numero', 'AE-22 : avec un acquittement glissé en base : le même refus nommé, jamais une erreur 23505');
+  perform pg_temp.egal(pg_temp.statut(g) || '/' || pg_temp.nb_dec(g), 'a_valider/0', 'AE-22 : rien d''écrit');
+end $$;
+
 -- ------------------------------------------------------------------ C6 : IBAN déclaré faux ailleurs : il faut un acquittement EN VIGUEUR du point « iban »
 do $$
 declare f uuid := pg_temp.fa('C6-a', null, true, 'FR7630006000011234567890189'); g uuid := pg_temp.fa('C6-b', null, true, 'FR7630006000011234567890189');

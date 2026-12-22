@@ -144,6 +144,15 @@ html body .examiner-bloc .tableau-tres-serre table.tableau-lignes td[data-libell
 /* A2-3 (15/12/2026) : détail de la ligne « IBAN » (les deux IBAN masqués, le bouton « Je reconnais ce nouvel IBAN », puis le lien « Ne plus reconnaître cet IBAN »). Couleurs : variables seulement (clair et sombre). */
 .controle-iban-detail { flex-basis: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: var(--esp-2); margin-top: var(--esp-2); min-width: 0; color: var(--texte); }
 .controle-iban-ligne { margin: 0; overflow-wrap: anywhere; }
+/* Acquitter 2 (22/12/2026, dessins pages 03 à 13) : les boutons d'un point à droite de sa ligne, la mention « Acquittée le … », et le champ « Raison (facultative) ». */
+.controle-gestes { margin-left: auto; flex: 0 0 auto; max-width: 60%; display: flex; flex-direction: column; align-items: flex-end; gap: var(--esp-1); }
+.controle-gestes .groupe-boutons { justify-content: flex-end; flex-wrap: wrap; }
+.controle-iban-boutons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); }
+.controle-iban-boutons .controle-gestes { margin-left: 0; max-width: 100%; align-items: flex-start; }
+.controle-acquittement { flex-basis: 100%; min-width: 0; color: var(--texte); font-size: var(--fs-menu); }
+.controle-raison { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-2); margin-top: var(--esp-2); }
+.controle-raison .champ { flex: 0 1 240px; width: auto; min-width: 0; }
+.controle-apres-coup { margin: 0 0 var(--esp-3); }
 /* A1 « Accepter ce nom » (22/12/2026, dessin page 3 validé) : l'avertissement déplié DANS la ligne (pas de fenêtre), la phrase puis « Accepter quand même » et « Annuler ». */
 .controle-avertissement-nom { display: flex; flex-direction: column; gap: var(--esp-2); align-self: stretch; padding: var(--esp-2) var(--esp-3); border: 1px solid var(--attention); border-radius: var(--rayon); background: color-mix(in srgb, var(--attention) 14%, transparent); color: var(--texte); }
 .controle-avertissement-nom[data-survol-attendu] .bouton-secondaire:hover:not(:disabled) { border-color: var(--bordure-champ); } /* aucun bouton mis en avant à l’ouverture (souris restée sur place) */

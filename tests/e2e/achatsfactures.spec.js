@@ -579,14 +579,14 @@ test('A39-5 « Tous / Oui / Non » (Contrôles) : « Oui » garde les factures a
   await entonnoir(page, 'controles').click();
   const groupe = fenetre(page).locator('[data-groupe="controles"]');
   await expect(groupe.getByRole('radio', { name: 'Tous' })).toBeChecked();
-  await groupe.getByRole('radio', { name: 'Oui' }).check();
+  await groupe.getByRole('radio', { name: 'Un point à vérifier' }).check();
   await capturer(page, info, 'A39-5-oui-non');
   await appliquer(page);
   await expect(page.locator('tr[data-facture]')).toHaveCount(aVerifier);
   await expect(page.locator('tr[data-facture] .pastille-controles:not([data-niveau="danger"])')).toHaveCount(0);
   await expect(page.locator('.pastille-filtre')).toContainText('Contrôles : un point à vérifier');
   await entonnoir(page, 'controles').click();
-  await fenetre(page).locator('[data-groupe="controles"]').getByRole('radio', { name: 'Non' }).check();
+  await fenetre(page).locator('[data-groupe="controles"]').getByRole('radio', { name: 'Aucun point' }).check();
   await appliquer(page);
   await expect(page.locator('tr[data-facture]')).toHaveCount(14 - aVerifier);
   await expect(page.locator('tr[data-facture] .pastille-controles[data-niveau="danger"]')).toHaveCount(0);
@@ -602,8 +602,9 @@ test('A39-5 « Non » garde aussi les factures aux contrôles NON faits (pastill
   await expect(ligne(page, 'a14').locator('.pastille-controles')).toHaveAttribute('title', /Contrôles non faits/);
   await entonnoir(page, 'controles').click();
   const groupe = fenetre(page).locator('[data-groupe="controles"]');
-  await expect(groupe.locator('legend')).toHaveText('Contrôles : un point signalé');
-  await groupe.getByRole('radio', { name: 'Non' }).check();
+  await expect(groupe.locator('legend')).toHaveText('Contrôles');
+  await expect(groupe.getByRole('radio')).toHaveCount(4); // Tous, Un point à vérifier, Aucun point, Avec un point acquitté
+  await groupe.getByRole('radio', { name: 'Aucun point' }).check();
   await appliquer(page);
   await expect(ligne(page, 'a14')).toHaveCount(1); // contrôles non faits : gardée par « Non »
   await expect(page.locator('.pastille-filtre')).toContainText('Contrôles : aucun point signalé');

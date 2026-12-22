@@ -281,7 +281,7 @@ describe('A22.10 les cinq appels de controlerFacture et ecran.js passent l’opt
     assert.equal(appels.length, 2);
     for (const a of appels) assert.match(a, /ibansReconnus: ctx\.ibansReconnus/);
     const ecran = lire('js/modules/achatsfactures/ecran.js');
-    assert.match(ecran, /calculerPastilles\([^\n]*, reconnus, lue\.agences \?\? null, agenceRetenue\)/);
+    assert.match(ecran, /calculerPastilles\([^\n]*, reconnus, lue\.agences \?\? null, agenceRetenue, indexerPointsAcquittes\(/);
     assert.match(ecran, /chargerIbansReconnus/);
     const tous = ['examiner', 'pastilles', 'ecran', 'donnees', 'donnees-examiner', 'volet', 'export', 'logique'].map((n) => { try { return [n, lire(`js/modules/achatsfactures/${n}.js`)]; } catch { return [n, '']; } });
     const appelants = tous.filter(([, t]) => /\bcontrolerFacture\(/.test(t.replace(/\/\/.*$/gm, ''))).map(([n]) => n).sort();

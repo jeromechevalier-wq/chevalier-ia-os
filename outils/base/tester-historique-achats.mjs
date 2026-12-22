@@ -217,6 +217,25 @@ select pg_temp.semer('esp-b', 'B', 'bob@exemple.test');
     assert.ok(e.some((x) => x.action === 'retour_lue' && x.champ === 'montant_ttc'));
     console.log(`     après les deux « Défaire » : ${e.map((x) => `${x.action}/${x.defaisable ? 'defaisable' : x.defait ? 'defait' : x.raison}`).join(', ')}`);
   });
+  await verifier('C8 bis (Acquitter 2, 142) acquitter, donner une raison puis annuler par les VRAIES fonctions : trois lignes de plus, sans bouton, lues par la porte ; pages de 1 et cloisonnement', async () => {
+    const f = (await admin.query("select id from public.factures_identite where espace_id = 'esp-a' order by cree_le limit 1")).rows[0].id;
+    for (const [sql, v] of [["select public.factures_acquitter_point($1, 'lignes', 'alerte', 'Constat A-esp : 2,00')", [f]], ["select public.factures_acquitter_point($1, 'lignes', 'alerte', 'Constat A-esp : 2,00', null, 'Raison A-esp')", [f]], ["select public.factures_annuler_acquittement($1, 'lignes')", [f]]]) {
+      await admin.query('begin'); await admin.query('set local role porte');
+      await admin.query("select set_config('app.espace_id', 'esp-a', true), set_config('app.utilisateur', 'alice@exemple.test', true), set_config('app.par_ou', 'ecran', true)");
+      try { await admin.query(sql, v); await admin.query('commit'); } catch (err) { await admin.query('rollback'); throw err; }
+    }
+    const tout = (await service.executer(NAV('alice@exemple.test'), DEMANDE)).entrees;
+    const a = tout.filter((x) => x.source === 'acquittement');
+    assert.deepEqual(a.map((x) => [x.action, x.controle, x.etat_constate, x.constat, x.raison_acquittement, x.qui, x.par_ou, x.defaisable, x.geste]), [
+      ['annuler_acquittement', 'lignes', 'alerte', 'Constat A-esp : 2,00', null, 'alice@exemple.test', 'ecran', false, null],
+      ['acquitter_point', 'lignes', 'alerte', 'Constat A-esp : 2,00', 'Raison A-esp', 'alice@exemple.test', 'ecran', false, null],
+      ['acquitter_point', 'lignes', 'alerte', 'Constat A-esp : 2,00', null, 'alice@exemple.test', 'ecran', false, null]]);
+    assert.deepEqual((await lireTout(1)).map((x) => x.id), tout.map((x) => x.id));
+    espace = 'esp-b';
+    const b = await service.executer(NAV('alice@exemple.test'), DEMANDE);
+    espace = 'esp-a';
+    assert.ok(!b.entrees.some((x) => x.source === 'acquittement'));
+  });
   await verifier('C9 la connexion revient propre ; une écriture dans la transaction de lecture est refusée (25006)', async () => {
     const c = await pool.connect();
     try { assert.deepEqual((await c.query("select current_user as u, coalesce(current_setting('app.espace_id', true), '') as e")).rows[0], { u: 'porte_fn', e: '' }); } finally { c.release(); }
@@ -227,7 +246,7 @@ select pg_temp.semer('esp-b', 'B', 'bob@exemple.test');
     const c = await pool.connect();
     try {
       await c.query('begin read only'); await c.query('set local role porte'); await c.query("select set_config('app.espace_id', 'esp-a', true)"); await c.query('set local enable_seqscan = off'); await c.query('set local enable_bitmapscan = off');
-      const plan = (await c.query(`explain ${ha.SQL_HISTORIQUE_ACHATS}`, [jour, jour, null, null, null, 101])).rows.map((x) => x['QUERY PLAN']).join('\n');
+      const plan = (await c.query(`explain ${ha.SQL_HISTORIQUE_ACHATS_142}`, [jour, jour, null, null, null, 101])).rows.map((x) => x['QUERY PLAN']).join('\n');
       await c.query('rollback');
       const vus = ['factures_decisions_espace_quand_idx', 'factures_corrections_espace_quand_idx', 'affectations_achats_espace_quand_idx'].filter((n) => plan.includes(n));
       console.log(`     index de 124 vus dans le plan (parcours complet interdit) : ${vus.join(', ') || 'AUCUN'}`);
@@ -253,7 +272,7 @@ select pg_temp.semer('esp-b', 'B', 'bob@exemple.test');
     try {
       for (const [nom, du] of [['aujourd\'hui', jour], ['92 jours', du92]]) {
         await c.query('begin read only'); await c.query('set local role porte'); await c.query("select set_config('app.espace_id', 'esp-a', true)");
-        const plan = (await c.query(`explain (analyze, timing off) ${ha.SQL_HISTORIQUE_ACHATS}`, [du, jour, null, null, null, 101])).rows.map((x) => x['QUERY PLAN']);
+        const plan = (await c.query(`explain (analyze, timing off) ${ha.SQL_HISTORIQUE_ACHATS_142}`, [du, jour, null, null, null, 101])).rows.map((x) => x['QUERY PLAN']);
         await c.query('rollback');
         const texte = plan.join('\n');
         const vus = ['factures_decisions_espace_quand_idx', 'factures_corrections_espace_quand_idx', 'affectations_achats_espace_quand_idx'].filter((x) => texte.includes(x));

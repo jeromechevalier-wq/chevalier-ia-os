@@ -4,7 +4,7 @@
 // Écart avec l'appli d'origine : elle lisait avec des jointures (`chantiers(nom)`, `fournisseurs(...)` dans les agences) ; le client ne lit qu'une table à la fois : les jointures sont refaites ici (même résultat).
 import { LIMITE_HISTORIQUE, reunirMemesNumero } from './pastilles.js';
 import { attendreNomsCourts } from '../achatscommun/noms-courts.js';
-import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
+import { lireIbansReconnusDuFournisseur, lireIbansReconnusEtat, lirePointsAcquittesEspace, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES } from './donnees.js';
 import { corpsCreationAgence } from './agences.js';
 import { cleNomFournisseur, candidatsContenu, sirenDe, tvaUeDe } from './controles.js';
 import { marquerAttenteLecture } from './logique.js';
@@ -240,6 +240,9 @@ export function creerDonneesExaminer({ client, actions }) {
   /** A2-3 : la même lecture, plus `lisible` (la vue a été lue sur une base qui la porte) : sans elle, aucun bouton « Je reconnais ce nouvel IBAN ». */
   const lireIbansReconnusAvecEtat = (cle) => lireIbansReconnusEtat(valeur(client), cle);
 
+  /** Acquitter 2 : les points acquittés de cette facture : { liste, lisible } ; `lisible` faux (base Supabase, 142 pas installée, panne) : aucun bouton « Acquitter », les points restent allumés. */
+  const lirePointsAcquittes = async (id) => { const l = await lirePointsAcquittesEspace(valeur(client), id); return { liste: l ?? [], lisible: l !== null }; };
+
   /** A41 : les fournisseurs d'essai ({ ids, sirens }), ou null (aucun connu : contrôle SIRET normal). */
   const listerEssais = () => lireEssais(valeur(client));
   /** A64 : la facture est-elle une facture de test ? Map (vide si non) lue dans v_factures_test, ou null (036 pas installée, Supabase, échec : on ne sait pas). */
@@ -257,6 +260,9 @@ export function creerDonneesExaminer({ client, actions }) {
   /** A2-3 : « Je reconnais ce nouvel IBAN » (la facture seule : aucun IBAN dans le corps) et son retrait (identifiant de la reconnaissance). */
   const reconnaitreIban = (id) => valeur(actions).appelerActionMetier('reconnaitre_iban', { facture_id: id });
   const retirerIbanReconnu = (reconnaissanceId) => valeur(actions).appelerActionMetier('retirer_iban_reconnu', { id: reconnaissanceId });
+  /** Acquitter 2 : acquitter UN point (`corps` : facture_id, controle, etat_constate, constat, autre_facture_id, raison) et annuler. La personne vient du jeton vérifié par la porte. */
+  const acquitterPoint = (corps) => valeur(actions).appelerActionMetier('acquitter_point', corps);
+  const annulerAcquittement = (factureId, controle) => valeur(actions).appelerActionMetier('annuler_acquittement', { facture_id: factureId, controle });
   const rouvrir = (id, motif) => valeur(actions).appelerActionMetier('rouvrir', corpsRouverture(id, motif));
   const relier = (id, chantierId) => valeur(actions).appelerActionMetier('relier_chantier', corpsLiaison(id, chantierId));
   // A32 : changer le chantier d'une facture déjà reliée (porte seulement : une base Supabase ne l'a pas, l'écran grise le bouton).
@@ -380,7 +386,7 @@ export function creerDonneesExaminer({ client, actions }) {
     }
   }
 
-  return { reconnaitreIban, retirerIbanReconnu, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
+  return { reconnaitreIban, retirerIbanReconnu, lirePointsAcquittes, acquitterPoint, annulerAcquittement, lireFacture, listerMemeFournisseur, listerMemeCleDoublon, listerMemeNumero, listerMemeTvaUe, listerMemeNom, lireLignesContenu, listerChantiers, listerAgences, lireNomsCourts, listerLignes, lireNaturesLignes, lireReperes, choisirNatureArticle, lireReprise, listerEssais, listerIbansReconnus, lireIbansReconnusAvecEtat, lireTestFacture, lienPdf, decider, creerAgence, creerChantier, rouvrir, relier,
     changerChantier, estSupabase, rejeter, annulerRejet, lireNumeroOriginalDe, lireEtatIa, lireRejet, lireComptage, changerAgence, lireCorrectionsFacture, gestesDeCorrection, lireDepassements, lireDiscussions, lireDiscussionsDeFacture, lireNegociations, lireLettres, mettreANegocier, accepterPrix, noterResultat, noterSuivi };
 }
 

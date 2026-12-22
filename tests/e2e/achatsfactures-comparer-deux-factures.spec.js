@@ -185,13 +185,13 @@ test('C6 Rejeter celle-ci : confirmation d’un clic, rejet par la porte (origin
   await expect.poll(() => page.evaluate(() => window.__faux.factures.find((f) => f.id === 'a1').statut)).toBe('a_valider'); // rien n'est supprimé
 });
 
-test('C7 pas de bouton « Les deux comptent : acquitter » (décision du 22/12/2026, jusqu’à « Acquitter 2 ») : absent de la fiche, aucun appel aux portes d’acquittement', async ({ page }) => {
+test('C7 A2-6 pas de bouton « Les deux comptent : acquitter » (décision du 22/12/2026, gardée par « Acquitter 2 ») : absent de la fiche, aucune ÉCRITURE d’acquittement', async ({ page }) => {
   await demarrer(page);
   await expect(page.locator(`${GESTES} button`)).toHaveCount(3);
   await expect(bouton(page, 'les-deux')).toHaveCount(0);
   await expect(page.getByRole('button', { name: /Les deux comptent/ })).toHaveCount(0);
   await expect(page.locator(ALERTE)).not.toContainText(/acquitter/i);
-  expect(await page.evaluate(() => window.__appels.filter((a) => /acquitte/.test(a.chemin)).length)).toBe(0);
+  expect(await page.evaluate(() => window.__appels.filter((a) => a.methode !== 'GET' && /acquitte/.test(a.chemin)).length)).toBe(0);
 });
 
 test('C8 l’autre facture a disparu ou est déjà rejetée : message court dans l’alerte, Comparer et le geste concerné grisés avec leur raison, aucun onglet vide', async ({ page }) => {
