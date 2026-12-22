@@ -255,7 +255,7 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
   test('B10 compter : le nombre et le total TTC signé, sans lister, calcul serveur', async () => {
     const e = e12();
     const r = await lister(e, { compter: true, date_du: '2026-11-01', date_au: '2026-11-30' });
-    const dedans = factures12().filter((f) => f.date_facture && f.date_facture >= '2026-11-01' && f.date_facture <= '2026-11-30');
+    const dedans = factures12().filter((f) => f.date_facture && f.date_facture >= '2026-11-01' && f.date_facture <= '2026-11-30' && f.statut !== 'refusee');
     assert.equal(r.factures, undefined);
     assert.equal(r.total, dedans.length);
     const somme = Math.round(dedans.reduce((s, f) => s + TTC(f) * 100, 0)) / 100;
@@ -263,27 +263,68 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.equal(r.incomplet, false);
     assert.match(r.message, /total TTC/);
     const tout = await lister(e, { compter: true });
-    assert.equal(tout.total, 12);
-    assert.equal(tout.montantTotal, Math.round(factures12().reduce((s, f) => s + (TTC(f) ?? 0) * 100, 0)) / 100);
+    const nonRejetees = factures12().filter((f) => f.statut !== 'refusee');
+    assert.equal(tout.total, 10, 'les 2 factures rejetées ne sont pas comptées');
+    assert.equal(tout.montantTotal, Math.round(nonRejetees.reduce((s, f) => s + (TTC(f) ?? 0) * 100, 0)) / 100);
     assert.match(tout.adresse_ecran, /^#\/achatsfactures\/liste/);
   });
 
   test('B10bis compter : les factures de TEST ne comptent pas dans le total (règle A64) et sont rendues à part ; les factures sans montant sont dites', async () => {
     const e = service({ base: baseAvec(factures12(), vuesRichesListe()) }); // la facture 7 (avoir de 100 €, sans test) est marquée « test »
     const r = await lister(e, { compter: true });
-    const reste = factures12().filter((f) => f.id !== idF(7));
-    assert.equal(r.total, 11);
+    const reste = factures12().filter((f) => f.id !== idF(7) && f.statut !== 'refusee');
+    assert.equal(r.total, 9);
     assert.equal(r.montantTotal, Math.round(reste.reduce((s2, f) => s2 + (TTC(f) ?? 0) * 100, 0)) / 100);
     assert.deepEqual(r.tests, { nombre: 1, montantTotal: -100 });
     assert.match(r.message, /1 de test non comptée dans le total/);
-    assert.match(r.message, /tous statuts confondus, refusées comprises/);
+    assert.match(r.message, /tous statuts confondus sauf les rejetées/);
+    assert.doesNotMatch(r.message, /refusées comprises/);
     assert.equal(r.sansMontant, 1, 'la facture sans montant est dite même sans filtre de montant');
     assert.match(r.message, /1 sans montant, comptée pour 0 €/);
     const unStatut = await lister(e, { compter: true, statut: 'acceptee' });
     assert.doesNotMatch(unStatut.message, /tous statuts/);
     const sansTest = await lister(service({ base: baseAvec(factures12(), { v_factures_test: [] }) }), { compter: true });
     assert.equal(sansTest.tests, undefined);
-    assert.equal(sansTest.total, 12);
+    assert.equal(sansTest.total, 10);
+  });
+
+  test('B10quater compter : total sans les factures rejetées, rejetées dites à part (nombre et montant), liste inchangée', async () => {
+    const e = e12(); // factures 12 (700 €) et 4 (100 €) rejetées
+    const r = await lister(e, { compter: true });
+    const nonRejetees = factures12().filter((f) => f.statut !== 'refusee');
+    assert.equal(r.total, nonRejetees.length);
+    assert.equal(r.montantTotal, Math.round(nonRejetees.reduce((s, f) => s + (TTC(f) ?? 0) * 100, 0)) / 100);
+    assert.deepEqual(r.rejetees, { nombre: 2, montantTotal: 800 });
+    assert.match(r.message, /2 rejetées \(800,00\s€\) non comptées dans le total/);
+    // La liste, elle, montre toujours les rejetées (aucune ligne cachée)
+    const liste = await lister(e, { tri: 'montant', limite: 100 });
+    assert.equal(liste.total, 12);
+    assert.ok(ids(liste).includes(idF(12)) && ids(liste).includes(idF(4)));
+    // Exemple à 100 € : une facture acceptée de 100 € et une rejetée de 100 € : total 100 €, la rejetée dite à part
+    const deux = [{ ...factures12()[9], id: idF(50), statut: 'acceptee' }, { ...factures12()[9], id: idF(51), statut: 'refusee' }];
+    const r100 = await lister(service({ base: baseAvec(deux) }), { compter: true });
+    assert.equal(r100.total, 1);
+    assert.equal(r100.montantTotal, 100);
+    assert.deepEqual(r100.rejetees, { nombre: 1, montantTotal: 100 });
+    assert.match(r100.message, /1 rejetée \(100,00\s€\) non comptée dans le total/);
+  });
+
+  test('B10quinquies compter : aucune rejetée = rejetees à zéro, rien dit en plus', async () => {
+    const sans = factures12().filter((f) => f.statut !== 'refusee');
+    const r = await lister(service({ base: baseAvec(sans) }), { compter: true });
+    assert.equal(r.total, 10);
+    assert.deepEqual(r.rejetees, { nombre: 0, montantTotal: 0 });
+    assert.doesNotMatch(r.message, /rejetée.*non comptée/);
+    const unStatut = await lister(e12(), { compter: true, statut: 'acceptee' });
+    assert.deepEqual(unStatut.rejetees, { nombre: 0, montantTotal: 0 });
+  });
+
+  test('B10sexies compter avec statut refusee demandé : le total est celui des rejetées, dit comme tel', async () => {
+    const r = await lister(e12(), { compter: true, statut: 'refusee' });
+    assert.equal(r.total, 2);
+    assert.equal(r.montantTotal, 800);
+    assert.equal(r.rejetees, undefined);
+    assert.match(r.message, /^2 factures rejetées, total TTC 800,00\s€ \(avoirs déduits, factures rejetées seulement : elles ne comptent dans aucun autre total\)/);
   });
 
   test('B10ter la lecture par paquets voit un état figé de la base (repeatable read) ; la lecture simple non ; au-delà de 10 000, le message dit la vraie limite', async () => {
@@ -365,7 +406,8 @@ describe('MCP1-B · lister_factures_achat pilotable', () => {
     assert.deepEqual(ids(await lister(e, { sans_chantier: false })), idsDe(factures12()), 'faux : pas de filtre');
     await assert.rejects(lister(e, { sans_chantier: true, chantierId: CH_ALPHA }), ErreurParametre);
     const compte = await lister(e, { sans_chantier: true, compter: true });
-    assert.equal(compte.total, 7);
+    assert.equal(compte.total, 5, 'les 2 rejetées sans chantier ne sont pas comptées');
+    assert.equal(compte.rejetees.nombre, 2);
   });
 
   test('B13 permissions et lecture seule : refus avant toute lecture, espace du secret, aucune écriture', async () => {
