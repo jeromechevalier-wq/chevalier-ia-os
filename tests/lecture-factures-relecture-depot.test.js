@@ -48,7 +48,7 @@ const scanIa = (o = {}) => ({ id: SCAN0, fichier_path: 'f/y.pdf', piece_jointe: 
     avertissements: [] }, extraction_erreur: null, ...o });
 
 /** Une base fausse : répond selon le texte de la requête ; garde les écritures (rendues seulement si la transaction aboutit), les coûts, les transactions, les rôles. */
-function fausseBase({ fiche = {}, scan, installee = true, historique = true, apresLecture = null, erreurEcriture = null } = {}) {
+function fausseBase({ fiche = {}, scan, installee = true, historique = true, apresLecture = null, erreurEcriture = null, erreurCout = null } = {}) {
   const j = { ecritures: [], couts: [], transactions: [], ecrites: 0, lectures: 0, roles: [] };
   const ficheOk = { archivee: false, statut: 'a_valider', numero_normalise: 'N-1', lecture_en_attente: false, ...fiche };
   const acces = {
@@ -62,7 +62,7 @@ function fausseBase({ fiche = {}, scan, installee = true, historique = true, apr
           if (/to_regprocedure\('public.historique_facture\(\)'\)/.test(sql)) return { rows: [{ ok: historique }] };
           if (/from public.factures_identite i where i.id = \$1/.test(sql)) { j.lectures += 1; return { rows: fiche === null ? [] : [j.lectures > 1 && apresLecture ? { ...ficheOk, ...apresLecture } : ficheOk] }; }
           if (/from public.factures_scans s where s.facture_id = \$1 order by/.test(sql)) return { rows: [j.lectures > 1 && apresLecture?.scan ? apresLecture.scan : scan] };
-          if (/insert into public.couts_ia/.test(sql)) { if (lectureSeule) throw new Error('écriture en lecture seule'); j.couts.push({ sql, valeurs }); return { rows: [] }; }
+          if (/insert into public.couts_ia/.test(sql)) { if (lectureSeule) throw new Error('écriture en lecture seule'); if (erreurCout) throw erreurCout; j.couts.push({ sql, valeurs }); return { rows: [] }; }
           if (/pg_advisory_xact_lock|for update/.test(sql)) return { rows: [] };
           if (/^(savepoint|release savepoint|rollback to savepoint) cout_lie$/.test(sql)) return { rows: [] };
           if (/insert into public.factures_scans/.test(sql)) { if (lectureSeule) throw new Error('écriture en lecture seule'); if (erreurEcriture) throw erreurEcriture; ecrit.push(['scan', valeurs]); return { rows: [{ id: 'S1' }] }; }
@@ -82,7 +82,7 @@ const appel = (o = {}) => ({ etape: 'depot', modele: 'm', jetons_entree: 10, jet
 /** L'appel court, FAUX : rend la réponse donnée, note ses coûts comme le vrai moteur. */
 const courtFaux = (reponse, vu = {}) => async (p) => { vu.n = (vu.n ?? 0) + 1; vu.p = p; if (p.noterAppels) await p.noterAppels(reponse.appels ?? []); return reponse; };
 const DEPOT_IA = { adresse: '12 rue Exemple 04997 Ville-C', code_postal: '04997', ville: 'Ville-C', source: 'ia' };
-const lancer = (base, extra = {}) => relireDepot({ lireFacture, acces: base.acces, config: CONFIG, factureId: F, demandeePar: QUI, stockage: stockage(PDF_SIMC), modele: 'm', modeleSecours: 's',
+const lancer = (base, extra = {}) => relireDepot({ essai: false, lireFacture, acces: base.acces, config: CONFIG, factureId: F, demandeePar: QUI, stockage: stockage(PDF_SIMC), modele: 'm', modeleSecours: 's',
   maintenant: () => Date.UTC(2026, 11, 22, 10), ...extra });
 const refuse = async (base, raison, extra) => {
   await assert.rejects(lancer(base, extra), (e) => e.raison === raison && e.code === raison && e instanceof ErreurPorte, raison);
@@ -151,6 +151,19 @@ describe('AD1b relecture « dépôt seulement » d\'UNE facture', () => {
     assert.equal(b.j.couts[0].valeurs.length, 13, 'en essai : pas de lien vers une lecture qui n\'existera jamais');
     const c = fausseBase({ scan: await scanSimcAvantAd1(), fiche: { numero_normalise: '900000001' } });
     assert.deepEqual([(await lancer(c, { essai: true })).ecrit, c.j.ecrites, c.j.couts.length], [false, 0, 0]);
+  });
+
+  test('AD-25 sans le paramètre essai, relireDepot fait un ESSAI (rien d\'écrit) : seul le lanceur passe essai: false', async () => {
+    const b = fausseBase({ scan: await scanSimcAvantAd1(), fiche: { numero_normalise: '900000001' } });
+    const r = await relireDepot({ lireFacture, acces: b.acces, config: CONFIG, factureId: F, demandeePar: QUI, stockage: stockage(PDF_SIMC), modele: 'm', modeleSecours: 's' });
+    assert.deepEqual([r.essai, r.ecrit, b.j.ecrites], [true, false, 0]);
+    assert.match(lire('outils/base/relire-depot-lot.mjs'), /essai: !pourDeBon \}\)/, 'le lanceur passe essai explicitement');
+  });
+
+  test('AD-25 un échec d\'écriture du coût après une panne de l\'IA remonte (erreur inattendue), jamais avalé', async () => {
+    const b = fausseBase({ scan: scanIa(), erreurCout: Object.assign(new Error('base indisponible'), { code: '08006' }) });
+    const panne = async () => { throw new ErreurIaTransitoire('panne', [appel()]); };
+    await assert.rejects(lancer(b, { stockage: stockage(PDF_TEXTE), client: {}, lireDepotParIA: panne }), (e) => e.message === 'base indisponible' && !(e instanceof ErreurIaTransitoire));
   });
 
   test('AD-25b dépôt non imprimé (null) : rangé à null (« cherché, rien de sûr »), jamais inventé ; une forme fausse devient null', async () => {

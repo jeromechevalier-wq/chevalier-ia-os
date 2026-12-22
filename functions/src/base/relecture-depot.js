@@ -114,12 +114,12 @@ export const CLIENT_FERME = Object.freeze({ completer: async () => { throw new E
  * une erreur d'appel à l'IA remonte en ErreurIaTransitoire (le lot la compte).
  *  - lireFacture : le moteur (chemin par le code, client fermé) ; lireDepotParIA : l'appel court (chemin par l'IA) ; client : le client d'IA de l'espace (null : chemin IA refusé `cle_absente`) ;
  *  - acces, config : la base ; robot : ROBOT_DEPOT (imposé) ; factureId ; demandeePar : l'e-mail de la personne qui lance (OBLIGATOIRE, rangé dans le journal) ;
- *  - stockage : { lire(bucket, nom) } ; essai : vrai = tout jusqu'à l'ajout, AUCUNE écriture de métier (coûts seulement) ; maintenant.
+ *  - stockage : { lire(bucket, nom) } ; essai : vrai PAR DÉFAUT = tout jusqu'à l'ajout, AUCUNE écriture de métier (coûts seulement) ; seul le lanceur passe `false` (pour de bon) ; maintenant.
  * Rend { ecrit, essai, chemin: 'code'|'ia', trouve, source, avertissement, appels }.
  */
 export async function relireDepot({
   lireFacture, lireDepotParIA = lireDepotParIADuMoteur, acces, robot = ROBOT_DEPOT, config, factureId, demandeePar, stockage, client = null, modele, modeleSecours, delais = null,
-  essai = false, maintenant = Date.now,
+  essai = true, maintenant = Date.now,
 }) {
   if (typeof demandeePar !== 'string' || !demandeePar.includes('@')) throw new TypeError('relireDepot : demandeePar (e-mail de la personne qui lance) obligatoire');
   if (robot?.voie !== ROBOT_DEPOT.voie || robot?.utilisateur !== ROBOT_DEPOT.utilisateur) throw new TypeError('relireDepot : voie du robot de lecture obligatoire');
@@ -196,7 +196,8 @@ export async function relireDepot({
       r = await lireDepotParIA({ fichier: { nom: 'facture.pdf', octets: octets() }, client, numero: ancien.numero ?? avant.fiche.numero_normalise,
         destinataire: objet(objet(ancien.extraction)?.destinataire), modele, modeleSecours, delais, noterAppels: noterCouts });
     } catch (e) {
-      if (e instanceof ErreurIaTransitoire) await noterCouts(e.appels ?? []).catch(() => {});
+      // Un échec d'écriture du coût remonte (erreur inattendue : le lot s'arrête) : un appel payé n'est jamais perdu en silence.
+      if (e instanceof ErreurIaTransitoire) await noterCouts(e.appels ?? []);
       throw e;
     }
     await noterCouts(r?.appels ?? []);
@@ -209,7 +210,8 @@ export async function relireDepot({
   }
 
   const ajout = ajoutDepot(depot);
-  if (!seulementLeDepot(ancien.extraction, { ...ancien.extraction, ...ajout })) throw new Error('relireDepot : ajout autre que le dépôt');   // ceinture : jamais atteint
+  // L'ajout posé par la base (`extraction || ajout`) ne porte QUE la clé `depot` (la base le contrôle aussi : migration 151).
+  if (Object.keys(ajout).join() !== 'depot') throw new Error('relireDepot : ajout autre que le dépôt');
   const resultat = { ecrit: false, essai, chemin, trouve: ajout.depot !== null, source: ajout.depot?.source ?? null, avertissement, appels };
   if (essai) return resultat;
 

@@ -261,7 +261,10 @@ end $$;
 -- Après le retour arrière : un scan « relecture:depot » est refusé (le rôle de lecture tombe sur le refus final).
 select pg_temp.devant('espace-a');
 do $$ begin
-  perform pg_temp.egal(pg_temp.relire(pg_temp.id('N'), jsonb_build_object('depot', pg_temp.depot())) <> 'ok', true, 'retour arrière : la relecture du dépôt est refusée');
+  -- Une facture SANS dépôt (sinon le refus viendrait de la clé déjà présente) : le rôle de lecture tombe sur le refus final du cadenas de 140.
+  perform pg_temp.fa('RA');
+  perform pg_temp.egal(pg_temp.relire(pg_temp.id('RA'), jsonb_build_object('depot', pg_temp.depot())), 'reflet_robot_seulement', 'retour arrière : la relecture du dépôt est refusée');
+  perform pg_temp.egal(pg_temp.nb_scans(pg_temp.id('RA')), 1, 'retour arrière : rien écrit');
 end $$;
 reset role;
 select pg_temp.entrer('espace-a', 'migration');
