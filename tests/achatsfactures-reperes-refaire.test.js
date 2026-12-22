@@ -238,7 +238,7 @@ describe('B6a refaire les cadres : la porte et le cœur (mécanique seulement)',
     assert.equal(j.id, id);
     assert.equal(j.qui, ADMIN);
     assert.deepEqual(j.avant, { cadres: { ligne: 0, bl: 1, chantier: 0, facture: 0 }, actifs_ids: [deja] });
-    assert.deepEqual(Object.keys(j.apres).sort(), ['archives', 'archives_ids', 'cadres', 'deplaces', 'demandee_par_ou', 'gagnes', 'identiques', 'lot', 'niveau', 'notes', 'numero', 'perdus', 'poses', 'quoi'].sort());
+    assert.deepEqual(Object.keys(j.apres).sort(), ['archives', 'archives_ids', 'cadres', 'deplaces', 'demandee_par_ou', 'gagnes', 'identiques', 'lance_par', 'lot', 'niveau', 'notes', 'numero', 'perdus', 'poses', 'quoi'].sort());
     // L'historique : les identifiants des cadres posés (et archivés) et le lot, dans le journal ET dans la ligne rendue.
     const poses = base.actifs(id).map((c) => c.id).filter((x) => x !== deja).sort();
     assert.deepEqual(j.apres.poses, poses);
