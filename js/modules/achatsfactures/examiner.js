@@ -50,6 +50,7 @@ import { libelleUniteAchat, BULLE_UNITE_NON_LUE } from '../achatscommun/unite-ac
 import { quantiteUnite } from '../achatscommun/contestations.js';
 import { formater } from '../achatscommun/formats-prix.js';
 import { creerCorrections } from './corrections.js';
+import { creerGestesDoublon } from './doublon-gestes.js';
 import { creerHistoriqueFacture } from './historique-facture.js';
 import { creerContactLu } from './contact-lu-vue.js';
 import { compteLecteur } from '../achatscommun/compte-lecteur.js';
@@ -271,6 +272,15 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     choisirNature: (articleId, nature) => donnees().choisirNatureArticle(articleId, nature),
     // SIREN ou SIRET corrigé : une agence qui n'avait été que devinée est proposée de nouveau, d'après le numéro corrigé.
     surSirenCorrige: () => { if (agenceDevinee) { choixAgence = null; agenceDevinee = false; } },
+    // A21 : les trois boutons sous l'alerte « porte déjà ce numéro » (doublon-gestes.js).
+    rangeeDoublon: (autreId) => gestesDoublon.rangee(autreId),
+  });
+  // A21 (dessin v3 du 22/12/2026) : « Comparer les deux factures », « Garder celle-ci », « Rejeter celle-ci ». Les portes existantes seulement.
+  const gestesDoublon = creerGestesDoublon({
+    d: () => d, occupe: () => occupe, poserOccupe, vivant: () => vivant, redessiner: () => { if (vivant) rendre(); }, relire: () => relireJusquauBout(), donnees: () => donnees(),
+    ecrireRejet: (corps) => ecrireRejet(corps), suiteDuRejet: (f, code, phrase) => suiteDuRejet(f, code, phrase),
+    apresGarder: (f, autre) => { relireCompteurMenu(); vignetteRejet(autre.id, nomFactureRejetee(nomFournisseurAffiche(f), autre.numero), { avaitChoix: !!(autre.etablissement_id || autre.chantier_id) }); },
+    lecteur: () => compteLecteur(), sousOuvert: typeof options.sousOuvert === 'function' ? options.sousOuvert : undefined,
   });
   // Brique A (105) : le bloc « Historique » (arrivée, lectures de l'IA, modèle, coût), lu à part de la facture : une panne ne bloque jamais la fiche.
   const historique = creerHistoriqueFacture({ client: () => rapide.client(clientBase()) });
@@ -1268,11 +1278,9 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
         poserOccupe(true); // la pile désactive « Passer » pendant l'écriture
         try {
           const corps = corpsRejet({ f, code, phrase, autreId: doublonNumero?.autreId ?? null });
-          try { await donnees().rejeter(corps); } catch (e) {
+          try { await ecrireRejet(corps); } catch (e) {
             if (e?.code === 'deja_traitee' && surPerimee) return { perime: messageDe(e) }; // dans la pile : la facture n'y est plus (comme avant le rejet), on passe à la suivante
-            if (!corps.original_id || e?.code !== 'original_invalide') throw e;
-            const { original_id: _sans, ...sansOriginal } = corps;
-            await donnees().rejeter(sansOriginal);
+            throw e;
           }
         } finally { poserOccupe(false); }
         return { code, phrase };
@@ -1280,7 +1288,24 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     });
     if (!r?.ok) return;
     if (r.resultat?.perime) { if (vivant) quitterPerimee(r.resultat.perime); return; }
-    if (surDecision) { await decisionFaite('Facture rejetée', 'refusee', ecritRefusee(motifEnTexte(r.resultat?.code, r.resultat?.phrase))); return; }
+    await suiteDuRejet(f, r.resultat?.code, r.resultat?.phrase);
+  }
+
+  /** L'écriture d'un rejet (porte `rejeter_facture`) : un original que la base n’admet pas (`original_invalide`) repart sans lui. Commun à la fenêtre et aux gestes du doublon (A21). */
+  async function ecrireRejet(corps) {
+    try { return await donnees().rejeter(corps); } catch (e) {
+      if (!corps.original_id || e?.code !== 'original_invalide') throw e;
+      const { original_id: _sans, ...sansOriginal } = corps;
+      return donnees().rejeter(sansOriginal);
+    }
+  }
+
+  /**
+   * Après un rejet réussi de la facture affichée : dans la pile, `surDecision` ; sinon la facture suivante (ou la liste), le compteur du menu et la vignette « Annuler » de 8 s.
+   * Une seule suite, pour la fenêtre « Rejeter la facture » et pour « Rejeter celle-ci » de l'alerte du doublon (A21).
+   */
+  async function suiteDuRejet(f, code, phrase) {
+    if (surDecision) { await decisionFaite('Facture rejetée', 'refusee', ecritRefusee(motifEnTexte(code, phrase))); return; }
     // Relecture Fable (11) : l'ordre est lu APRÈS la fenêtre (il a pu arriver pendant qu'elle était ouverte) ; d'abord celui de la vue d'où l'on a ouvert la ligne (suite-factures.js), sinon « ‹ n sur N › ».
     const ids = ordreAutour(f.id)?.ids ?? navInfo?.ids ?? null;
     const suivante = factureApresRejet(ids, f.id);
@@ -1543,7 +1568,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
   void verifier(false, instant);
   // Relecture Fable (6) : « Annuler » d'un rejet a remis CETTE facture en place pendant qu'elle est à l'écran : elle se relit.
   const sansRemise = surFactureRemise((id) => { if (vivant && !occupe && d?.f?.id === id) void charger(true); });
-  const arreter = () => { vivant = false; sansRemise(); rapide.arreter(); suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
+  const arreter = () => { vivant = false; sansRemise(); gestesDoublon.arreter(); rapide.arreter(); suivi.arreter(); etape.arreter(); observateurLargeur?.disconnect(); zonePdf?.arreter(); navFactures?.arreter(); };
   /** Relecture SILENCIEUSE (un fournisseur, un chantier ou un IBAN vient de changer ailleurs) : les contrôles se recalculent, le chantier, l'agence et le motif déjà choisis sont gardés
    *  s'ils existent encore, et le focus clavier n'est pas déplacé. Rien pendant qu'une décision s'écrit. Renvoie false si rien n'a été relu. */
   arreter.relire = () => { if (!vivant || occupe || etatAcces !== 'connecte') return false; void charger(true); return true; };

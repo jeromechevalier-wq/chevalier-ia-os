@@ -22,7 +22,8 @@ const VIDES = new Set(['', '–', '-', '—']);
 // LF-a : un refus de la case « Article » dit sa phrase ; une panne technique dit le repli (`phraseRefusEtiquette`, partagée avec la liste Articles depuis LF-c).
 
 /**
- * `page` (donnée par l'Examiner) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), rouvrir(), gestes(), choisirNature(articleId, nature), surSirenCorrige() }.
+ * `page` (donnée par l'Examiner) : { d(), occupe(), poserOccupe(v), vivant(), redessiner(), relire(), rouvrir(), gestes(), choisirNature(articleId, nature), surSirenCorrige(),
+ *   rangeeDoublon(autreId) (A21 : les trois boutons sous l'alerte « porte déjà ce numéro », ou null) }.
  */
 export function creerCorrections(page) {
   let edition = null; // { genre: 'entete' | 'ligne' | 'rouvrir', champ, ligneId, saisies, initiales, erreurs, erreur, semblables, appliquer, focus }
@@ -472,9 +473,11 @@ export function creerCorrections(page) {
   function bandeau() {
     const liste = listeAvertissements();
     if (!liste.length) return null;
-    return h('div', { class: 'corr-attention', role: 'status', dataset: { role: 'avertissements-correction' } }, liste.map((a) => h('p', { dataset: { avertissement: a.code } },
+    // A21 (dessin v3) : sous la ligne « porte déjà ce numéro » qui désigne l'autre facture, les trois boutons (seulement ici : jamais dans « Nos contrôles » ni la liste).
+    return h('div', { class: 'corr-attention', role: 'status', dataset: { role: 'avertissements-correction' } }, liste.map((a) => [h('p', { dataset: { avertissement: a.code } },
       icone('triangle-alert', { taille: 16 }), h('span', {}, h('b', {}, 'Attention : '), a.texte,
-        a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null))));
+        a.autre ? [' ', h('a', { href: lien(`achatsfactures/examiner/${a.autre}`), dataset: { role: 'autre-facture' } }, 'Ouvrir l’autre facture')] : null)),
+    a.code === 'doublon_possible' && a.autre ? page.rangeeDoublon?.(a.autre) ?? null : null]));
   }
 
   /** Les lignes ajoutées à « Nos contrôles » (hors de la synthèse : elles n'empêchent ni ne conditionnent l'acceptation). */
