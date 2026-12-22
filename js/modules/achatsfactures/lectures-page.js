@@ -9,7 +9,7 @@ import {
   TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN,
   COLONNES_FACTURE_EXAMINER, COLONNES_LIEES, COLONNES_CHANTIERS_EXAMINER, COLONNES_CHANTIER_NOM, COLONNES_AGENCES_EXAMINER, TABLE_FOURNISSEURS, COLONNES_FOURNISSEURS, TABLE_LIGNES_FACTURE,
   COLONNES_LIGNE, VUE_REPRISE, COLONNES_REPRISE, TABLE_REPERES, COLONNES_REPERES, TRI_REPERES, COLONNES_LIGNES_ARTICLES, VUE_ARTICLES_NATURE, COLONNES_ARTICLES_NATURE, TABLE_RAPPROCHEMENTS, COLONNES_RAPPROCHEMENTS,
-  TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET,
+  TABLE_ARTICLES_REFERENCE, COLONNES_ARTICLES_REFERENCE, VUE_LIENS_ARTICLES, COLONNES_LIENS_ARTICLES, VUE_ETAT_IA, COLONNES_ETAT_IA, VUE_REJETS, COLONNES_REJET, VUE_COMPTAGE, COLONNES_COMPTAGE,
 } from './logique.js';
 import { TABLE_FOURNISSEURS_ESSAI, COLONNES_ESSAI, VUE_FACTURES_TEST, COLONNES_FACTURES_TEST } from '../achatscommun/base-supabase.js';
 import { sirenDe, tvaUeDe, cleNomFournisseur, candidatsContenu, cleDoublon, numeroNormalise, numerosDe } from './controles.js';
@@ -157,6 +157,8 @@ export function etapeSuivante(factureId, resultats) {
   // Spec 10, PR 10d : l'état calculé (étiquette d'état de la fiche, C8) et, pour une facture rejetée seulement, son rejet (bandeau « Rejetée », C9).
   ajouter('etat_ia', VUE_ETAT_IA, { colonnes: COLONNES_ETAT_IA, filtres: parFacture, tri: ['facture_id'] });
   if (f.statut === 'refusee') ajouter('rejet', VUE_REJETS, { colonnes: COLONNES_REJET, filtres: parFacture, tri: ['facture_id'] });
+  // A4 : « Cette facture compte … depuis le … » (vue 145) ; une facture rejetée n'a pas de phrase (la vue ne la porte pas).
+  else ajouter('comptage', VUE_COMPTAGE, { colonnes: COLONNES_COMPTAGE, filtres: parFacture, tri: ['facture_id'] });
   LECTURES_NOMS_COURTS.forEach((x, i) => ajouter(`noms_courts_${i}`, x.table, { colonnes: x.colonnes, filtres: FILTRES_NOMS_COURTS, tri: ['id'] }));
   if (correction.disponible === 'ok') {
     ajouter('corr_lignes', VUE_LIGNES_DETAIL, { colonnes: COLONNES_LIGNES_DETAIL, filtres: parFacture, tri: ['position'] });

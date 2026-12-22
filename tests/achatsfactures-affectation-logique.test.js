@@ -392,7 +392,11 @@ describe('AF4 la logique de l’étape « Catégories »', () => {
     assert.equal(MOTS_ETAPE.toutAffecte, 'Tout est affecté ✓');
     assert.equal(MOTS_ETAPE.chantiersComplet, 'Chantiers 100 % ✓');
     assert.equal(MOTS_ETAPE.categoriesComplet, 'Catégories 100 % ✓');
-    assert.equal(MOTS_ETAPE.rondCategories, '3 · Catégories');
+    // A4 (22/12/2026, FS-1) : « 1 · Contrôles » devant, les autres étapes renumérotées.
+    assert.equal(MOTS_ETAPE.rondControles, '1 · Contrôles');
+    assert.equal(MOTS_ETAPE.rondBons, '2 · Bons de livraison');
+    assert.equal(MOTS_ETAPE.rondChantiers, '3 · Chantiers');
+    assert.equal(MOTS_ETAPE.rondCategories, '4 · Catégories');
     assert.equal(MOTS_ETAPE.colQuoi, 'Quoi');
     assert.equal(phraseReste(11), 'Reste : 11 lignes à choisir');
   });

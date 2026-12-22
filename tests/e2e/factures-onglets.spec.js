@@ -153,7 +153,7 @@ test('P6.4 retour sur Factures : l’état gardé (vue, filtre, recherche, tri) 
   await cliquerLigne(page, 'a1');
   await attendreFournisseur(page);
   await page.locator('[data-action="accepter"]').click();
-  await expect(page.locator('[data-role="statut"]')).toHaveText('Traitée');
+  await expect(page.locator('[data-bloc="decision"] [data-action="accepter"]')).toHaveCount(0) /* A4 : plus d'étiquette « Traitée » */;
   const lectures = await lecturesFactures(page);
   await ongletFactures(page).click();
   await expect(titre(page)).toContainText('Factures en cours');
