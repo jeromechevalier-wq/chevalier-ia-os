@@ -3,6 +3,8 @@
 --   A1-21 : les écarts de lecture (091 / 107) ne comptent AUCUNE des corrections posées par une saisie à la main (cause « autre », jamais « l'IA s'est trompée »).
 -- Espace à part : les réglages de la Trésorerie du test 83 (espace-a) ne sont pas touchés.
 \ir aides.inc
+-- Jour J = aujourd'hui et arrivées reculées de 11 minutes : jamais à cheval sur minuit (heure de Paris).
+select pg_temp.loin_de_minuit();
 set lock_timeout = '20s';
 set statement_timeout = '180s';
 

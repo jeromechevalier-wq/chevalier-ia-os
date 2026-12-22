@@ -286,6 +286,22 @@ begin
   insert into public.reglages_lecture_factures (lecture_factures_moteur) values ('n8n');
   perform set_config('app.reglage_lecture_par_fonction', '', true);
 end $$;
+-- La lecture des BL scannés (139) : un essai et une lecture, écrits sous le rôle de la lecture (sa garde refuse toute autre voie), puis une demande de reprise par sa fonction.
+select id as bl_139 from public.achats_bl_recus order by cree_le limit 1 \gset
+select set_config('app.par_ou', 'robot:lecture', false);
+select set_config('app.utilisateur', 'robot:lecture', false);
+set role robot_lecture;
+insert into public.achats_bl_lectures_commencees (bl_recu_id, essai, geste) values (:'bl_139', 1, 'commencee');
+insert into public.achats_bl_lectures (bl_recu_id, origine, geste, numero, etat, essai, modele, lecture_ref)
+  values (:'bl_139', 'ia', 'lecture', 'BL-100', 'lu', 1, 'exemple/modele', :'bl_139' || '/1');
+reset role;
+select set_config('app.par_ou', '', false);
+select set_config('app.utilisateur', 'alice-marqa@exemple.test', false);
+do $$ begin
+  perform set_config('app.bl_reprise_par_fonction', 'oui', true);
+  insert into public.achats_bl_reprises (bl_recu_id, lot) select id, gen_random_uuid() from public.achats_bl_recus order by cree_le limit 1;
+  perform set_config('app.bl_reprise_par_fonction', '', true);
+end $$;
 -- Les préférences par personne (059) : une préférence de vue (donnée inventée), écrite ici par le propriétaire ; seule la colonne archive_le est ouverte à la porte.
 do $$ begin
   insert into public.preferences_personnes (utilisateur, genre, type_liste, cle, contenu)
