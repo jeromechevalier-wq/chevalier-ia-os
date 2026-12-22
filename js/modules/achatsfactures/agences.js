@@ -217,6 +217,9 @@ export function verifierChampsAgence(c) {
   if (!c.nom_fournisseur.trim()) return 'Indique le nom de l’entreprise.';
   if (!siret && !siren && !(c.nom_agence.trim() && c.ville.trim())) return 'Indique le SIRET de l’agence ou, à défaut, son nom avec le SIREN de l’entreprise ou la ville.';
   if (!siret && !c.nom_agence.trim()) return 'Sans SIRET, indique le nom de l’agence (par exemple « Agence Nord »).';
+  // 149 (AD2) : le code postal est facultatif ; rempli, il a exactement 5 chiffres (les espaces sont acceptés : « 04 000 »).
+  const cp = String(c.code_postal ?? '');
+  if (cp.trim() && !/^\d{5}$/.test(cp.replace(/\s/g, ''))) return 'Le code postal doit avoir 5 chiffres.';
   return null;
 }
 
@@ -227,5 +230,8 @@ export function corpsCreationAgence(c) {
   if (chiffres(c.siren)) corps.siren = chiffres(c.siren);
   if (c.nom_agence.trim()) corps.nom_agence = c.nom_agence.trim();
   if (c.ville.trim()) corps.ville = c.ville.trim();
+  // 149 (AD2) : le code postal, seulement s'il est rempli (5 chiffres, espaces retirés). Le serveur le pose sur l'agence SEULEMENT si elle vient d'être créée.
+  const cp = String(c.code_postal ?? '').replace(/\s/g, '');
+  if (/^\d{5}$/.test(cp)) corps.code_postal = cp;
   return corps;
 }

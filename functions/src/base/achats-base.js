@@ -154,6 +154,7 @@ export const MESSAGES_FICHES = Object.freeze({
   agence_en_double: [409, 'Cette agence existe déjà.'],
   agence_non_identifiable: [400, 'Sans SIRET, indique le nom de l\'agence.'],
   siret_invalide: [400, 'Le SIRET doit avoir 14 chiffres.'],
+  code_postal_invalide: [400, 'Le code postal doit avoir 5 chiffres.'], // 149 : modifier_agence et creer_agence_avec_code_postal
   siret_siren_different: [400, 'Le SIRET doit commencer par le SIREN du fournisseur.'],
   nom_deja_pris: [409, MESSAGE_NOM_PRIS],
   reference_introuvable: [404, 'Article de référence introuvable.'],
@@ -508,10 +509,13 @@ const DEFINITIONS = Object.freeze({
     obligatoires: Object.freeze({ ancien_chantier_id: 'ancien_chantier_obligatoire' }),
     args: (d) => ({ p_facture_id: d.facture_id, p_ancien_chantier_id: d.ancien_chantier_id, p_chantier_id: d.chantier_id }),
   }),
+  // 149 (AD2, 22/12/2026) : `code_postal` (facultatif) : avec 149, la fonction creer_agence_avec_code_postal crée l'agence par la MÊME fonction (005) puis pose son code postal
+  // SEULEMENT si elle vient d'être créée (la base contrôle les 5 chiffres). Sans 149 (fonction absente du catalogue) ou sans code postal : l'ancien chemin, inchangé.
   creer_agence: Object.freeze({
     fonction: 'creer_agence_et_fournisseur', refusSansCode: 'agence_non_creee',
+    avecCodePostal: Object.freeze({ fonction: 'creer_agence_avec_code_postal', cle: 'code_postal', arg: 'p_code_postal' }),
     rend: Object.freeze({ agence_id: Object.freeze(['agence_id', 'uuid']), fournisseur_id: Object.freeze(['entreprise_id', 'uuid']), existait: Object.freeze(['existait', 'booleen']) }),
-    cles: Object.freeze({ siret: 'court?', siren: 'court?', nom_fournisseur: 'court?', nom_agence: 'court?', ville: 'court?' }),
+    cles: Object.freeze({ siret: 'court?', siren: 'court?', nom_fournisseur: 'court?', nom_agence: 'court?', ville: 'court?', code_postal: 'court?' }),
     args: (d) => ({ p_siret: d.siret ?? null, p_siren: d.siren ?? null, p_nom_fournisseur: d.nom_fournisseur ?? null, p_nom_agence: d.nom_agence ?? null, p_ville: d.ville ?? null }),
   }),
   creer_chantier: Object.freeze({
@@ -1564,7 +1568,11 @@ export function creerServiceAchatsBase({ lireConfiguration, ouvrirConnexion, est
           if ((await cx.interroger(def.repere))?.rows?.[0]?.ok !== true) throw new ErreurPorte(404, 'fonction_inconnue', 'Fonction inconnue.');
           reperesVus.add(`${config.instance}/${config.base}/${def.fonction}`);
         }
-        const r = sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
+        // 149 : une version « avec code postal » de la fonction, choisie seulement si la demande en porte un ET si la base l'a (sinon l'ancienne, sans lui).
+        const cp = def.avecCodePostal && typeof d[def.avecCodePostal.cle] === 'string' && d[def.avecCodePostal.cle].trim() ? d[def.avecCodePostal.cle] : null;
+        const r = cp && cat.fonctions.has(def.avecCodePostal.fonction)
+          ? sqlRpc(def.avecCodePostal.fonction, { ...def.args(d, prepare), [def.avecCodePostal.arg]: cp, ...parQui }, cat)
+          : sqlRpc(def.fonction, { ...def.args(d, prepare), ...parQui }, cat);
         const res = await cx.interroger(r.sql, r.valeurs);
         return def.rend || def.rendCorrection || def.rendAppel || def.rendHausses || def.rendAffectation || def.rendRejet || def.rendChangementAgence || def.rendAnnulationRejet || def.rendSaisieMain || def.rendMemeOui || def.rendTrancherEcart || def.rendPointAcquitte || def.rendAnnulationAcquittement ? resultatRpc(r.forme, res?.rows ?? []) : null;
       });

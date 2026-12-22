@@ -297,3 +297,20 @@ describe('reprise après réouverture (repriseProposable)', () => {
     expect(lu(SIRET_DEUX.slice(0, 7))).toBe('a');
   });
 });
+
+describe('AD2 (149) : le code postal à la création d’une agence', () => {
+  const c = { nom_fournisseur: 'Fournisseur A', siret: '', siren: SIREN, nom_agence: 'Ville A', ville: 'Ville A' }
+  test('AD2-4 verifierChampsAgence : code postal facultatif ; rempli, 5 chiffres (espaces acceptés)', () => {
+    expect(verifierChampsAgence(c)).toBeNull()
+    expect(verifierChampsAgence({ ...c, code_postal: '' })).toBeNull()
+    expect(verifierChampsAgence({ ...c, code_postal: '04000' })).toBeNull()
+    expect(verifierChampsAgence({ ...c, code_postal: '04 000' })).toBeNull()
+    expect(verifierChampsAgence({ ...c, code_postal: '4000' })).toMatch(/code postal/)
+    expect(verifierChampsAgence({ ...c, code_postal: 'CS 40099' })).toMatch(/code postal/)
+  })
+  test('AD2-5 corpsCreationAgence : le code postal seulement s’il est rempli et juste', () => {
+    expect(corpsCreationAgence(c).code_postal).toBeUndefined()
+    expect(corpsCreationAgence({ ...c, code_postal: '04 000' }).code_postal).toBe('04000')
+    expect(corpsCreationAgence({ ...c, code_postal: '' }).code_postal).toBeUndefined()
+  })
+})

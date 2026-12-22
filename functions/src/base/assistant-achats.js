@@ -1682,10 +1682,11 @@ export function creerAssistantAchats({
    * Le mode d'emploi de la base fait foi (creer faux → refus avec sa phrase). SIRET déjà connu : l'agence existante est rendue (existait: true), rien n'est écrit.
    */
   const inutilisable = (a) => a.actif !== true || !!a.fusionne_dans;
-  async function creerAgence({ email, nomFournisseur, siret, siren, nomAgence, ville, voie = 'assistant', reserver = async () => {} }) {
+  async function creerAgence({ email, nomFournisseur, siret, siren, nomAgence, ville, codePostal, voie = 'assistant', reserver = async () => {} }) {
     const e = await controler(email, 'ecrire');
     const texte = (v) => (typeof v === 'string' ? v : '');
-    const champs = { nom_fournisseur: texte(nomFournisseur), siret: texte(siret), siren: texte(siren), nom_agence: texte(nomAgence), ville: texte(ville) };
+    // 149 (AD2) : le code postal (facultatif, 5 chiffres) ; posé seulement sur une agence qui vient d'être créée (jamais sur une agence déjà connue).
+    const champs = { nom_fournisseur: texte(nomFournisseur), siret: texte(siret), siren: texte(siren), nom_agence: texte(nomAgence), ville: texte(ville), code_postal: texte(codePostal) };
     const probleme = verifierChampsAgence(champs);
     if (probleme) throw new ErreurAchats(probleme, 'champs_agence');
     const corps = corpsCreationAgence(champs);
