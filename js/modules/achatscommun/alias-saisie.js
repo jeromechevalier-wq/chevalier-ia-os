@@ -21,11 +21,19 @@ export const TEXTES_ALIAS = Object.freeze({
   alias_deja: (nom) => `⚠ Ce nom est déjà dans la liste (« ${nom} »).`,
   alias_caracteres: '⚠ Lettres, chiffres, espaces et ponctuation simple seulement (pas de « + », « & », lettres grecques…).',
   alias_reserve: 'Seul le titulaire de l’espace peut changer ces noms.',
+  alias_reserve_accepter: 'Seul le titulaire de l’espace peut accepter un nom.',
   alias_borne_technique: '⚠ 500 noms au plus : supprime d’abord un nom qui ne sert plus.',
   alias_liste_changee: 'La liste a changé entre-temps : recharge la page.',
   alias_verification_impossible: 'Le nom n’a pas pu être vérifié : réessaie dans un instant.',
   alias_ecriture_impossible: 'Le nom n’a pas pu être enregistré. Réessaie dans un instant.',
   demande_invalide: '120 caractères au plus.',
+  // A1 « Accepter ce nom » (22/12/2026) : les refus de la porte `alias_client_accepter` (le serveur relit la facture et rejoue le contrôle).
+  alias_vendeur: 'Ce nom est celui du fournisseur de la facture : impossible de l’accepter.',
+  alias_avertissement_different: 'La facture a changé : relis l’avertissement avant d’accepter.',
+  alias_rien_a_accepter: 'Ce nom est déjà accepté : recharge la page.',
+  alias_facture_introuvable: 'Cette facture est introuvable : recharge la page.',
+  alias_trop_long: '⚠ Ce nom fait plus de 120 caractères : impossible de l’accepter.',
+  alias_indisponible: 'Pas disponible pour l’instant : recharge la page dans un instant.',
 });
 const TEXTE_PAR_DEFAUT = TEXTES_ALIAS.alias_ecriture_impossible;
 

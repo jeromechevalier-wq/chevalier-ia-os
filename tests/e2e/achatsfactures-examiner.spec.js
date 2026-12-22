@@ -1672,9 +1672,10 @@ for (const [cas, nom, etat, phrase] of [
 
 // B7 (22/12/2026) : plus d'alerte pour un SIREN absent ; adresse seule avec un autre nom = orange + « Ajouter aux noms de l'entreprise » (porte alias_client_*, simulée ici). Noms inventés.
 /** Avant l'ouverture : la porte `alias_client_*` simulée (le faux réseau de ce fichier ne la connaît pas) ; `peut` : réponse de alias_client_lire. */
-async function porteAlias(page, { peut = true } = {}) {
+async function porteAlias(page, { peut = true, accepte = null, refus = [], lirePanne = false } = {}) {
   await page.addInitScript((o) => {
     let alias = [];
+    const refus = [...o.refus];   // A1 : refus rendus dans l'ordre par alias_client_accepter (puis acceptation)
     window.__aliasAppels = [];
     const rep = (corps, statut = 200) => new Response(JSON.stringify(corps), { status: statut, headers: { 'Content-Type': 'application/json' } });
     let reel;
@@ -1685,12 +1686,18 @@ async function porteAlias(page, { peut = true } = {}) {
         if (!chemin.startsWith('/action/alias_client_')) return avant(url, init);
         const corps = JSON.parse(init.body ?? '{}');
         window.__aliasAppels.push({ chemin, corps });
-        if (chemin === '/action/alias_client_lire') return rep({ ok: true, peut_modifier: o.peut, alias });
+        if (chemin === '/action/alias_client_lire') return o.lirePanne ? rep({ message: 'panne' }, 503) : rep({ ok: true, peut_modifier: o.peut, alias });
         if (chemin === '/action/alias_client_ajouter') { alias = [...alias, corps.nom]; return rep({ ok: true, alias }); }
+        // A1 : la vraie porte relit la facture et prend elle-même le nom ; ici, le nom que le test dit accepter (`accepte`).
+        if (chemin === '/action/alias_client_accepter') {
+          const r = refus.shift();
+          if (r) return rep({ code: r.code, message: 'refus simulé' }, r.statut);
+          alias = [...alias, o.accepte]; return rep({ ok: true, alias });
+        }
         return rep({ code: 'action_inconnue', message: 'Action inconnue.' }, 404);
       } };
     } });
-  }, { peut });
+  }, { peut, accepte, refus, lirePanne });
 }
 const IDENTITE_ADRESSE = { raison_sociale: 'SCOP ENTREPRISE TEST', siren: '987654324', adresse_ligne1: '2 rue des Essais', adresse_ligne2: '', code_postal: '00000', ville: 'Villetest', ligne_journal: 'ligneAdmin0000001' };
 async function examinerDestinataire(page, destinataire, { extraction = {}, identite = IDENTITE_ADRESSE, ...options } = {}) {
@@ -1707,7 +1714,7 @@ test('DEST-3 D2 nom de l\'entreprise seul, sans numéro ni adresse : vert « Nom
   const ligne = await examinerDestinataire(page, { nom: 'Entreprise Test' });
   await expect(ligne).toHaveAttribute('data-etat', 'ok');
   await expect(ligne.locator('.controle-phrase')).toHaveText('Nom concordant');
-  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+  await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-3-nom-seul-vert-${info.project.name}.png` });
 });
 
@@ -1724,63 +1731,141 @@ test('DEST-5 D5 adresse de la fiche sans nom lu : orange, texte validé, aucun b
   const ligne = await examinerDestinataire(page, { adresse: '2 rue des Essais 00000 Villetest' });
   await expect(ligne).toHaveAttribute('data-etat', 'alerte');
   await expect(ligne.locator('.controle-phrase')).toHaveText('Destinataire à vérifier : l’adresse correspond, mais pas de nom lu');
-  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+  await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
   await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-5-adresse-sans-nom-${info.project.name}.png` });
 });
 
-test('DEST-6 adresse de la fiche avec un autre nom : orange, le nom lu et « Ajouter aux noms de l\'entreprise » ; le clic passe par la porte (origine « facture ») et la ligne passe au vert', async ({ page }, info) => {
-  await porteAlias(page);
-  const ligne = await examinerDestinataire(page, { nom: 'Société Entreprise Test', adresse: '2 rue des Essais 00000 Villetest' });
+// A1 « Accepter ce nom » (22/12/2026, décision du propriétaire de 3 h 01, dessin page 3 validé). Un test par critère du brief (16, 17, 19, 20, 21, 22). Noms inventés.
+const NOM_LU = 'ENTREPRISE EXEMPLE BÂTIMENT';
+const appelsAccepter = (page) => page.evaluate(() => window.__aliasAppels.filter((a) => a.chemin === '/action/alias_client_accepter').map((a) => a.corps));
+const PHRASE_PAGE_3 = 'L’adresse lue n’est pas celle de Mon espace. Vérifie sur le PDF que la facture est bien pour l’entreprise. Ce nom sera accepté sur toutes les factures.';
+
+test('16 [A1] DEST-6 adresse de la fiche avec un autre nom : le nom lu et « Accepter ce nom » ; un clic sans risque passe par la porte (la facture seule, pas le nom) et la ligne passe au vert sans recharger', async ({ page }, info) => {
+  await porteAlias(page, { accepte: NOM_LU });
+  const ligne = await examinerDestinataire(page, { nom: NOM_LU, adresse: '2 rue des Essais 00000 Villetest' });
   await expect(ligne).toHaveAttribute('data-etat', 'alerte');
   await expect(ligne.locator('.controle-phrase')).toHaveText('Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent');
-  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText('Nom lu : « Société Entreprise Test »');
-  const bouton = ligne.locator('[data-action="ajouter-nom-entreprise"]');
-  await expect(bouton).toHaveText('Ajouter aux noms de l’entreprise');
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-6a-orange-avec-bouton-${info.project.name}.png` });
-  expect((await page.evaluate(() => window.__aliasAppels)).filter((a) => a.chemin === '/action/alias_client_ajouter')).toEqual([]);
+  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText(`Nom lu : « ${NOM_LU} »`);
+  const bouton = ligne.locator('[data-action="accepter-nom"]');
+  await expect(bouton).toHaveText('Accepter ce nom');
+  await expect(ligne.locator('b + [data-role="info"]')).toHaveAttribute('aria-label', /Accepter : c’est bon pour cette facture et pour toutes les suivantes\./);
+  await expect(ligne).not.toContainText(/Acquitter/);
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-16a-orange-avec-bouton-${info.project.name}.png` });
+  expect(await appelsAccepter(page)).toEqual([]);
   await bouton.click();
   await expect(ligne).toHaveAttribute('data-etat', 'ok');
-  await expect(ligne.locator('.controle-phrase')).toHaveText('Adressée à l’entreprise (nom déclaré dans les réglages)');
-  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
-  expect((await page.evaluate(() => window.__aliasAppels)).filter((a) => a.chemin === '/action/alias_client_ajouter').map((a) => a.corps)).toEqual([{ nom: 'Société Entreprise Test', origine: 'facture' }]);
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-6b-apres-clic-vert-${info.project.name}.png` });
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Adressée à l’entreprise (nom accepté)');
+  await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
+  expect(await appelsAccepter(page)).toEqual([{ type: 'nom', facture_id: 'a1' }]);
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-16b-apres-clic-vert-${info.project.name}.png` });
 });
 
-test('DEST-7 compte qui ne peut pas modifier les noms (porte : peut_modifier faux) : le nom lu, sans bouton ; jamais d\'ajout', async ({ page }) => {
+test('17 [A1] dessin page 3 (validé) : nom risqué (adresse approchée) : le 1er clic déplie la phrase EXACTE dans la ligne, « Accepter quand même » / « Annuler » ; Annuler remet le bouton ; Accepter quand même enregistre avec l’avertissement', async ({ page }, info) => {
+  await porteAlias(page, { accepte: NOM_LU });
+  // Mon espace sans code postal : la rue concorde (orange), mais ce n'est pas « rue ET code postal » de la fiche : avertissement « adresse ».
+  const ligne = await examinerDestinataire(page, { nom: NOM_LU, adresse: '2 rue des Essais Villetest' }, { identite: { ...IDENTITE_ADRESSE, code_postal: '' } });
+  await expect(ligne).toHaveAttribute('data-etat', 'alerte');
+  const bouton = ligne.locator('[data-action="accepter-nom"]');
+  await expect(bouton).toHaveText('Accepter ce nom');
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17a-nom-risque-bouton-${info.project.name}.png` });
+  await bouton.click();
+  const cadre = ligne.locator('[data-role="avertissement-nom"]');
+  await expect(cadre.locator('[data-role="avertissement-nom-phrase"]')).toHaveText(PHRASE_PAGE_3);
+  await expect(cadre.locator('button')).toHaveText(['Accepter quand même', 'Annuler']);
+  await expect(page.locator('dialog[open], .fenetre')).toHaveCount(0);
+  await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
+  expect(await appelsAccepter(page)).toEqual([]);
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17b-avertissement-deplie-${info.project.name}.png` });
+  await cadre.locator('[data-action="annuler-accepter-nom"]').click();
+  await expect(cadre).toHaveCount(0);
+  await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveText('Accepter ce nom');
+  expect(await appelsAccepter(page)).toEqual([]);
+  await ligne.locator('[data-action="accepter-nom"]').click();
+  await ligne.locator('[data-action="accepter-nom-quand-meme"]').click();
+  await expect(ligne).toHaveAttribute('data-etat', 'ok');
+  await expect(ligne.locator('.controle-phrase')).toHaveText('Adressée à l’entreprise (nom accepté)');
+  expect(await appelsAccepter(page)).toEqual([{ type: 'nom', facture_id: 'a1', avertissement: 'adresse' }]);
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-17c-apres-accepter-quand-meme-${info.project.name}.png` });
+});
+
+test('17 [A1] DEST-8 lecture marquée (peut-être inversée) : bouton AVEC l’avertissement « marque » (décision de 3 h 01 : plus de « – ⓘ » qui renvoie aux Réglages)', async ({ page }) => {
+  await porteAlias(page, { accepte: NOM_LU });
+  const ligne = await examinerDestinataire(page, { nom: NOM_LU, adresse: '2 rue des Essais 00000 Villetest' }, { extraction: { fournisseur_doute: 'fournisseur_nom_du_client' } });
+  await ligne.locator('[data-action="accepter-nom"]').click();
+  await expect(ligne.locator('[data-role="avertissement-nom-phrase"]')).toHaveText('La lecture a peut-être échangé le fournisseur et le destinataire. Vérifie sur le PDF. Ce nom sera accepté sur toutes les factures.');
+  await expect(ligne.locator('[data-role="sans-bouton-nom"]')).toHaveCount(0);
+});
+
+test('19 [A1] nom du fournisseur de la facture, puis lecture inversée calculée : « Nom lu : « … » – ⓘ », la bulle de chaque cas, aucun bouton', async ({ page }, info) => {
+  await porteAlias(page, { accepte: NOM_LU });
+  const a1 = listeComplete().find((f) => f.id === 'a1');
+  const ligne = await examinerDestinataire(page, { nom: 'Matériaux Exemple', adresse: '2 rue des Essais 00000 Villetest' }, { extraction: { fournisseur: { ...a1.extraction.fournisseur, nom: 'MATERIAUX EXEMPLE' } } });
+  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText('Nom lu : « Matériaux Exemple »');
+  await expect(ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]')).toHaveAttribute('aria-label', /ce nom est aussi celui du fournisseur de la facture/);
+  await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
+  await ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]').click();
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-19a-vendeur-sans-bouton-${info.project.name}.png` });
+});
+
+test('19 [A1] lecture inversée calculée (le fournisseur lu est l’entreprise) : rouge « corrige le fournisseur », « – ⓘ » avec la bulle « inverse », aucun bouton', async ({ page }) => {
+  await porteAlias(page, { accepte: NOM_LU });
+  const a1 = listeComplete().find((f) => f.id === 'a1');
+  const ligne = await examinerDestinataire(page, { nom: 'VENDEUR INVENTE', adresse: '9 chemin Inconnu 99999 Ailleurs' },
+    { extraction: { fournisseur: { ...a1.extraction.fournisseur, nom: 'SCOP ENTREPRISE TEST', siren: '987654324', siret: null } } });
+  await expect(ligne).toHaveAttribute('data-etat', 'anomalie');
+  await expect(ligne.locator('.controle-phrase')).toContainText('corrige le fournisseur');
+  await expect(ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]')).toHaveAttribute('aria-label', /la lecture a sans doute échangé le fournisseur et le destinataire\. Corrige le fournisseur de la facture\./);
+  await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
+});
+
+test('20 [A1] DEST-7 compte non titulaire (peut_modifier faux) : le nom lu, « – ⓘ » avec la bulle des droits, aucun bouton ; porte des droits muette : « – ⓘ Pas disponible pour l’instant »', async ({ page }, info) => {
   await porteAlias(page, { peut: false });
-  const ligne = await examinerDestinataire(page, { nom: 'Société Entreprise Test', adresse: '2 rue des Essais 00000 Villetest' });
-  await expect(ligne).toHaveAttribute('data-etat', 'alerte');
-  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText('Nom lu : « Société Entreprise Test »');
-  await expect.poll(() => page.evaluate(() => window.__aliasAppels.length)).toBeGreaterThan(0);
-  await page.waitForTimeout(200);
-  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
+  const ligne = await examinerDestinataire(page, { nom: NOM_LU, adresse: '2 rue des Essais 00000 Villetest' });
+  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText(`Nom lu : « ${NOM_LU} »`);
+  await expect(ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]')).toHaveAttribute('aria-label', /Seul le titulaire de l’espace peut accepter un nom\./);
+  await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
+  await ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]').click();
+  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}A1-20a-compte-lecteur-${info.project.name}.png` });
 });
 
-test('DEST-8 orange « nom lu différent » sans bouton (lecture peut-être inversée) : le nom lu reste affiché, suivi de « – ⓘ » qui dit pourquoi ; jamais de bouton', async ({ page }, info) => {
-  await porteAlias(page);
-  const ligne = await examinerDestinataire(page, { nom: 'Société Entreprise Test', adresse: '2 rue des Essais 00000 Villetest' }, { extraction: { fournisseur_doute: 'fournisseur_nom_du_client' } });
-  await expect(ligne).toHaveAttribute('data-etat', 'alerte');
-  await expect(ligne.locator('.controle-phrase')).toHaveText('Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent');
-  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText('Nom lu : « Société Entreprise Test »');
-  const manque = ligne.locator('[data-role="sans-bouton-nom"] [data-role="donnee-manquante"]');
-  await expect(manque).toHaveCount(1);
-  await expect(manque.locator('button, [role="button"]').first()).toHaveAttribute('aria-label', /lecture a peut-être échangé/);
-  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-8-nom-lu-sans-bouton-${info.project.name}.png` });
+test('20 [A1] porte des droits qui ne répond pas : « – ⓘ Pas disponible pour l’instant : recharge la page dans un instant. », aucun bouton', async ({ page }) => {
+  await porteAlias(page, { lirePanne: true });
+  const ligne = await examinerDestinataire(page, { nom: NOM_LU, adresse: '2 rue des Essais 00000 Villetest' });
+  await expect(ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]')).toHaveAttribute('aria-label', /Pas disponible pour l’instant : recharge la page dans un instant\./);
+  await expect(ligne.locator('[data-action="accepter-nom"]')).toHaveCount(0);
 });
 
-test('DEST-8b orange « nom lu différent » sans bouton (adresse lue pas exactement celle de Mon espace, le vrai cas le plus courant) : le nom lu, « – ⓘ » et sa bulle « adresse » ; jamais de bouton', async ({ page }, info) => {
-  await porteAlias(page);
-  // Mon espace sans code postal : la rue concorde (orange), mais ce n'est pas « rue ET code postal » de la fiche (pas de bouton).
-  const ligne = await examinerDestinataire(page, { nom: 'Société Entreprise Test', adresse: '2 rue des Essais Villetest' }, { identite: { ...IDENTITE_ADRESSE, code_postal: '' } });
-  await expect(ligne).toHaveAttribute('data-etat', 'alerte');
-  await expect(ligne.locator('.controle-phrase')).toHaveText('Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent');
-  await expect(ligne.locator('[data-role="nom-lu-destinataire"]')).toHaveText('Nom lu : « Société Entreprise Test »');
-  const info_ = ligne.locator('[data-role="sans-bouton-nom"] [data-role="info"]');
-  await expect(info_).toHaveAttribute('aria-label', /pas exactement celle de Mon espace .*Vérifie sur le PDF/);
-  await expect(ligne.locator('[data-action="ajouter-nom-entreprise"]')).toHaveCount(0);
-  await info_.click();
-  await bloc(page, 'controles').screenshot({ path: `${DOSSIER}DEST-8b-bulle-adresse-${info.project.name}.png` });
+test('21 [A1] refus de la porte : le texte du code sous le bouton, le bouton redevient cliquable (« & », panne 503) ; 409 « avertissement différent » : l’identité est relue', async ({ page }) => {
+  await porteAlias(page, { accepte: NOM_LU, refus: [{ statut: 400, code: 'alias_caracteres' }, { statut: 503, code: 'alias_verification_impossible' }, { statut: 409, code: 'alias_avertissement_different' }] });
+  const ligne = await examinerDestinataire(page, { nom: NOM_LU, adresse: '2 rue des Essais 00000 Villetest' });
+  const bouton = ligne.locator('[data-action="accepter-nom"]');
+  await bouton.click();
+  await expect(ligne.locator('[data-role="ajout-nom-erreur"]')).toHaveText('⚠ Lettres, chiffres, espaces et ponctuation simple seulement (pas de « + », « & », lettres grecques…).');
+  await expect(bouton).toBeEnabled();
+  await bouton.click();
+  await expect(ligne.locator('[data-role="ajout-nom-erreur"]')).toHaveText('Le nom n’a pas pu être vérifié : réessaie dans un instant.');
+  await bouton.click();
+  await expect(ligne.locator('[data-role="ajout-nom-erreur"]')).toHaveText('La facture a changé : relis l’avertissement avant d’accepter.');
+  await expect.poll(async () => (await page.evaluate(() => window.__aliasAppels.filter((a) => a.chemin === '/action/alias_client_lire').length))).toBeGreaterThan(1);
+  await bouton.click();
+  await expect(ligne).toHaveAttribute('data-etat', 'ok');
+  expect((await appelsAccepter(page)).length).toBe(4);
+});
+
+test('22 [A1] effet immédiat : une AUTRE facture du même nom est verte sans recharger ; le nom retiré (même mémoire que la carte des Réglages), l’alerte revient', async ({ page }) => {
+  await porteAlias(page, { accepte: NOM_LU });
+  const ligne = await examinerDestinataire(page, { nom: NOM_LU, adresse: '2 rue des Essais 00000 Villetest' });
+  const autre = () => page.evaluate(async (nom) => {
+    const { chargerIdentiteEspace } = await import('/js/modules/achatscommun/identite-espace.js');
+    const { controleDestinataire } = await import('/js/modules/achatsfactures/controles.js');
+    return controleDestinataire({ destinataire: { nom, adresse: '9 chemin Inconnu 99999 Ailleurs', siren: null, siret: null } }, await chargerIdentiteEspace()).etat;
+  }, NOM_LU);
+  expect(await autre()).toBe('anomalie');
+  await ligne.locator('[data-action="accepter-nom"]').click();
+  await expect(ligne).toHaveAttribute('data-etat', 'ok');
+  expect(await autre()).toBe('ok');
+  await page.evaluate(async () => { const { remplacerAliasEcran } = await import('/js/os/comptes-maison.js'); remplacerAliasEcran([]); });   // ce que fait la corbeille de la carte
+  expect(await autre()).toBe('anomalie');
 });
 
 // Retouche du 07/12/2026 : le PDF de la fiche facture dans un cadre A4, la page entière, avec « Page x sur N ».

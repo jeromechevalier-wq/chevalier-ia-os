@@ -46,39 +46,39 @@ describe('B7 : règle du contrôle « Destinataire »', () => {
     const c = dest({ adresse: BONNE });
     assert.deepEqual(vue(c), ['alerte', 'Destinataire à vérifier : l’adresse correspond, mais pas de nom lu']);
     assert.equal(c.phrase, PHRASE_ADRESSE_SANS_NOM);
-    assert.equal(c.nomAAjouter, undefined, 'aucun nom lu : rien à ajouter');
+    assert.equal(c.nomAAccepter, undefined, 'aucun nom lu : rien à accepter');
   });
-  test('D6 adresse de la fiche, autre nom lu : orange (jamais rouge de soi-même) ; le nom lu est proposé à l\'ajout', () => {
+  test('D6 adresse de la fiche, autre nom lu : orange (jamais rouge de soi-même) ; le nom lu est proposé (« Accepter ce nom », un clic, sans avertissement)', () => {
     const c = dest({ nom: '  Société   Exemple ', adresse: BONNE });
     assert.deepEqual(vue(c), ['alerte', 'Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent']);
     assert.equal(c.phrase, PHRASE_ADRESSE_AUTRE_NOM);
-    assert.equal(c.nomAAjouter, 'Société Exemple');
+    assert.deepEqual([c.nomAAccepter, c.avertissement, c.risques], ['Société Exemple', null, []]);
     const apres = dest({ nom: 'Société Exemple', adresse: BONNE }, { ...IDENT, alias: ['Société Exemple'] });
-    assert.deepEqual(vue(apres), ['ok', 'Adressée à l’entreprise (nom déclaré dans les réglages)'], 'une fois le nom ajouté : vert');
+    assert.deepEqual(vue(apres), ['ok', 'Adressée à l’entreprise (nom accepté)'], 'une fois le nom accepté : vert');
     assert.equal(apres.phrase, PHRASE_NOM_DECLARE);
   });
-  test('D6b (relecture Fable) : pas de bouton pour un nom qui n\'est peut-être pas celui de l\'entreprise ; l\'orange reste', () => {
+  // RÉÉCRIT (A1, décision du propriétaire du 22/12/2026 à 3 h 01, « oui ») : quand le nom lu est risqué, le bouton RESTE, avec un avertissement dans la ligne ;
+  // seule exception sans bouton : le nom lu est celui du fournisseur de la facture. Avant : « pas de bouton » pour toute lecture marquée ou adresse approchée.
+  test('D6b (décision de 3 h 01) : nom risqué = bouton AVEC avertissement ; nom du fournisseur de la facture = pas de bouton ; l\'orange reste', () => {
     const avec = (o, identite = IDENT) => controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: BONNE }, ...o }, identite);
     for (const marque of [{ inversion: { fournisseur_lu: {}, destinataire_lu: {} } }, { fournisseur_ecarte: { nom: 'SAS Exemple' } }, { fournisseur_doute: 'fournisseur_nom_du_client' }]) {
       const c = avec(marque);
-      assert.deepEqual([c.etat, c.phrase, c.nomAAjouter], ['alerte', PHRASE_ADRESSE_AUTRE_NOM, undefined], Object.keys(marque)[0]);
+      assert.deepEqual([c.etat, c.phrase, c.nomAAccepter, c.avertissement], ['alerte', PHRASE_ADRESSE_AUTRE_NOM, 'Vendeur Voisin Inventé', 'marque'], Object.keys(marque)[0]);
     }
     const vendeur = avec({ fournisseur: { nom: 'VENDEUR VOISIN INVENTE', siret: null } });
-    assert.deepEqual([vendeur.etat, vendeur.nomAAjouter], ['alerte', undefined], 'le nom lu est celui du fournisseur de la facture');
+    assert.deepEqual([vendeur.etat, vendeur.nomAAccepter, vendeur.sansBouton], ['alerte', undefined, 'vendeur'], 'le nom lu est celui du fournisseur de la facture');
     const motSeul = controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: 'Zone artisanale Villetest' } }, { ...IDENT, adresseMots: ['villetest'] });
-    assert.deepEqual([motSeul.etat, motSeul.phrase, motSeul.nomAAjouter], ['alerte', PHRASE_ADRESSE_AUTRE_NOM, undefined], 'un simple mot d\'adresse (ville) : pas de bouton');
+    assert.deepEqual([motSeul.etat, motSeul.phrase, motSeul.nomAAccepter, motSeul.avertissement], ['alerte', PHRASE_ADRESSE_AUTRE_NOM, 'Vendeur Voisin Inventé', 'adresse'], 'un simple mot d\'adresse (ville) : bouton avec l\'avertissement « adresse »');
     const rueSansCp = controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: '2 rue des Essais Villetest' } }, IDENT);
-    assert.equal(rueSansCp.nomAAjouter, undefined, 'rue sans le code postal : pas de bouton');
+    assert.deepEqual([rueSansCp.etat, rueSansCp.avertissement], ['anomalie', 'rouge'], 'rue sans le code postal : rouge, bouton avec l\'avertissement « rouge »');
   });
-  test('D6c sans bouton, le nom lu reste donné à l\'écran avec la raison (règle « donnée manquante ») ; avec bouton, le même nom', () => {
+  test('D6c le nom lu reste toujours donné à l\'écran ; sans bouton, la raison (règle « donnée manquante ») ; avec bouton, le même nom', () => {
     const avec = (o, identite = IDENT) => controleDestinataire({ destinataire: { nom: ' Vendeur  Voisin Inventé', adresse: BONNE }, ...o }, identite);
-    assert.deepEqual([avec({ fournisseur_doute: 'x' }).nomLuDestinataire, avec({ fournisseur_doute: 'x' }).sansBouton], ['Vendeur Voisin Inventé', 'marque']);
+    assert.deepEqual([avec({ fournisseur_doute: 'x' }).nomLuDestinataire, avec({ fournisseur_doute: 'x' }).avertissement], ['Vendeur Voisin Inventé', 'marque']);
     assert.equal(avec({ fournisseur: { nom: 'VENDEUR VOISIN INVENTE' } }).sansBouton, 'vendeur');
-    assert.equal(avec({ fournisseur: { nom: 'VENDEUR VOISIN INVENTE' }, fournisseur_doute: 'x' }).sansBouton, 'vendeur', 'vendeur ET lecture marquée : la bulle du vendeur, jamais celle qui pousse à l\'ajouter');
-    const motSeul = controleDestinataire({ destinataire: { nom: 'Vendeur Voisin Inventé', adresse: 'Zone artisanale Villetest' } }, { ...IDENT, adresseMots: ['villetest'] });
-    assert.deepEqual([motSeul.nomLuDestinataire, motSeul.sansBouton, motSeul.nomAAjouter], ['Vendeur Voisin Inventé', 'adresse', undefined]);
+    assert.equal(avec({ fournisseur: { nom: 'VENDEUR VOISIN INVENTE' }, fournisseur_doute: 'x' }).sansBouton, 'vendeur', 'vendeur ET lecture marquée : le vendeur d\'abord, jamais de bouton');
     const propose = avec({});
-    assert.deepEqual([propose.nomLuDestinataire, propose.nomAAjouter, propose.sansBouton], ['Vendeur Voisin Inventé', 'Vendeur Voisin Inventé', undefined]);
+    assert.deepEqual([propose.nomLuDestinataire, propose.nomAAccepter, propose.sansBouton], ['Vendeur Voisin Inventé', 'Vendeur Voisin Inventé', undefined]);
     assert.equal(controleDestinataire({ destinataire: { adresse: BONNE } }, IDENT).nomLuDestinataire, undefined, 'aucun nom lu : rien à montrer');
   });
   test('D7 nom identique MAIS autre SIREN ou SIRET lu : rouge « Autre numéro » (le nom ne rattrape jamais un numéro contraire)', () => {

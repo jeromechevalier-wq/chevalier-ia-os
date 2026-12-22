@@ -25,9 +25,22 @@ export const TEXTES_TABLE_ALIAS = Object.freeze({
   colVus: 'Vu sur',
   supprimer: 'Supprimer',
   main: 'saisi à la main',
-  facture: 'depuis une facture',
+  facture: 'accepté depuis une facture',   // A1 (22/12/2026) : bouton « Accepter ce nom » d'une facture
+  ouvrirFacture: 'Ouvrir la facture',
+  factureNonEnregistree: 'Facture d’origine non enregistrée.',
+  factureIntrouvable: 'Facture d’origine introuvable.',
+  factureOrigine: 'Facture d’origine',
+  par: (compte) => `par ${compte}`,
+  malgre: (libelle) => `malgré l’avertissement : ${libelle}`,
   dateNonEnregistree: 'Date non enregistrée.',
   detailsIndisponibles: 'Pas disponible pour l’instant : recharge la page dans un instant.',
+});
+/** A1 : le libellé court d'un avertissement passé (« malgré l'avertissement : … »), par risque (controles.js, RISQUES_NOM). Textes à remontrer au propriétaire (page 8). */
+export const LIBELLES_AVERTISSEMENT = Object.freeze({
+  adresse: 'adresse différente de Mon espace',
+  marque: 'lecture peut-être inversée',
+  forme: 'autre forme juridique',
+  rouge: 'ni le nom ni l’adresse connus',
 });
 /** « 3 factures », « 1 facture », « 0 facture ». */
 export const phraseFactures = (n) => { const k = Number.isFinite(Number(n)) ? Number(n) : 0; return `${k} facture${k > 1 ? 's' : ''}`; };
@@ -144,13 +157,28 @@ export function reglagesAliasClient(page, { lecture = false } = {}, { lirePorte 
 
   const gestes = () => peut && !lecture;
   const pasDeDetails = () => TEXTES_TABLE_ALIAS.detailsIndisponibles;
-  /** « Retenu le » : la date et, dessous, l'origine ; un nom d'avant (sans date) : « – ⓘ Date non enregistrée. » et « saisi à la main » (seule façon d'ajouter un nom avant le 22/12/2026). */
+  /**
+   * « Retenu le » : la date et, dessous, l'origine ; un nom d'avant (sans date) : « – ⓘ Date non enregistrée. » et « saisi à la main » (seule façon d'ajouter un nom avant le 22/12/2026).
+   * A1 : un nom accepté depuis une facture : « accepté depuis une facture » et le lien « Ouvrir la facture » (facture d'avant la PR : « – ⓘ Facture d'origine non enregistrée. » ;
+   * facture supprimée : « – ⓘ Facture d'origine introuvable. ») ; dessous, « par <compte> » et, s'il y en a eu un, « malgré l'avertissement : … ».
+   */
   function caseRetenu(nom) {
     if (!details || details.retenus === null) return valeurManquante(pasDeDetails(), TEXTES_TABLE_ALIAS.colRetenu);
     const r = details.retenus.get(nom);
     const jour = jourRetenu(r?.retenu_le);
-    return [jour ?? valeurManquante(TEXTES_TABLE_ALIAS.dateNonEnregistree, TEXTES_TABLE_ALIAS.colRetenu),
-      h('small', { class: 'aide alias-origine', dataset: { role: 'alias-origine' } }, r?.origine === 'facture' ? TEXTES_TABLE_ALIAS.facture : TEXTES_TABLE_ALIAS.main)];
+    const T = TEXTES_TABLE_ALIAS;
+    const parQui = typeof r?.par === 'string' && r.par ? T.par(r.par) : null;
+    let origine;
+    if (r?.origine === 'facture') {
+      const facture = typeof r.facture_id !== 'string' || !r.facture_id ? valeurManquante(T.factureNonEnregistree, T.factureOrigine)
+        : r.facture_existe === true ? h('a', { href: lien(`achatsfactures/examiner/${r.facture_id}`), dataset: { role: 'alias-ouvrir-facture' } }, T.ouvrirFacture)
+          : valeurManquante(r.facture_existe === false ? T.factureIntrouvable : pasDeDetails(), T.factureOrigine);
+      origine = [T.facture, ' · ', h('span', { dataset: { role: 'alias-facture' } }, facture)];
+    } else origine = [T.main, ...(parQui ? [' · ', parQui] : [])];
+    const malgre = r?.origine === 'facture' && LIBELLES_AVERTISSEMENT[r.avertissement] ? T.malgre(LIBELLES_AVERTISSEMENT[r.avertissement]) : null;
+    return [jour ?? valeurManquante(T.dateNonEnregistree, T.colRetenu),
+      h('small', { class: 'aide alias-origine', dataset: { role: 'alias-origine' } }, ...origine),
+      r?.origine === 'facture' && (parQui || malgre) ? h('small', { class: 'aide alias-origine', dataset: { role: 'alias-par' } }, [parQui, malgre].filter(Boolean).join(' · ')) : null];
   }
   function caseVus(nom) {
     const n = details?.vus?.[nom];

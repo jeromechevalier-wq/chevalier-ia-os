@@ -263,7 +263,7 @@ test('B7.C1 colonnes « Retenu le » (date et origine) et « Vu sur » ; un nom 
   await ouvrir(page, { retenus: [{ nom: 'EXEMPLE MANOSQUE', retenu_le: '2026-12-22T09:30:00.000Z', origine: 'facture' }], vus: { 'STE EXEMPLE 04': 3, 'EXEMPLE MANOSQUE': 1 } });
   await attendreDroits(page);
   await expect(lignes(page).nth(1).locator('[data-role="alias-retenu"]')).toContainText('22/12/2026');
-  await expect(lignes(page).nth(1).locator('[data-role="alias-origine"]')).toHaveText('depuis une facture');
+  await expect(lignes(page).nth(1).locator('[data-role="alias-origine"]')).toContainText('accepté depuis une facture');   // A1 : le mot du bouton « Accepter ce nom »
   await expect(lignes(page).nth(1).locator('[data-role="alias-vus"]')).toHaveText('1 facture');
   await expect(lignes(page).first().locator('[data-role="alias-vus"]')).toHaveText('3 factures');
   await expect(lignes(page).first().locator('[data-role="alias-origine"]')).toHaveText('saisi à la main');
@@ -284,6 +284,45 @@ test('B7.C2 base illisible (« vus » absent) : « – ⓘ » qui dit pourquoi, 
   await ouvrir(page, { vus: null });
   await attendreDroits(page);
   await expect(lignes(page).first().locator('[data-role="alias-vus"] [data-role="bulle-info"]')).toHaveText('Pas disponible pour l’instant : recharge la page dans un instant.');
+});
+
+// A1 « Accepter ce nom » (22/12/2026) : qui a accepté, sur quelle facture, malgré quel avertissement ; les données manquantes avec leur « – ⓘ ». Comptes et noms INVENTÉS.
+const ID_FACTURE = '00000000-0000-4000-8000-0000000000a1';
+const RETENUS_A1 = [
+  { nom: 'STE EXEMPLE 04', retenu_le: '2026-12-22T09:30:00.000Z', origine: 'facture', facture_id: ID_FACTURE, facture_existe: true, par: 'titulaire@exemple.test', avertissement: 'adresse' },
+  { nom: 'EXEMPLE MANOSQUE', retenu_le: '2026-12-21T08:00:00.000Z', origine: 'main', facture_id: null, par: 'titulaire@exemple.test', avertissement: null },
+  { nom: 'EXEMPLE ANCIEN', retenu_le: '2026-12-21T07:00:00.000Z', origine: 'facture', facture_id: null, par: 'titulaire@exemple.test', avertissement: null },
+  { nom: 'EXEMPLE SUPPRIME', retenu_le: '2026-12-22T10:00:00.000Z', origine: 'facture', facture_id: '00000000-0000-4000-8000-0000000000a2', facture_existe: false, par: 'titulaire@exemple.test', avertissement: null },
+];
+const QUATRE = ['STE EXEMPLE 04', 'EXEMPLE MANOSQUE', 'EXEMPLE ANCIEN', 'EXEMPLE SUPPRIME'];
+test('23 [A1] un nom accepté depuis une facture : « accepté depuis une facture · Ouvrir la facture », dessous « par <compte> · malgré l’avertissement : … » ; un nom saisi à la main : « saisi à la main · par <compte> »', async ({ page }, info) => {
+  await ouvrir(page, { alias: QUATRE, retenus: RETENUS_A1, vus: { 'STE EXEMPLE 04': 3, 'EXEMPLE MANOSQUE': 1, 'EXEMPLE ANCIEN': 2, 'EXEMPLE SUPPRIME': 0 } });
+  await attendreDroits(page);
+  const l0 = lignes(page).nth(0);
+  await expect(l0.locator('[data-role="alias-origine"]')).toContainText('accepté depuis une facture');
+  const lienFacture = l0.locator('[data-role="alias-ouvrir-facture"]');
+  await expect(lienFacture).toHaveText('Ouvrir la facture');
+  await expect(lienFacture).toHaveAttribute('href', `#/achatsfactures/examiner/${ID_FACTURE}`);
+  await expect(l0.locator('[data-role="alias-par"]')).toHaveText('par titulaire@exemple.test · malgré l’avertissement : adresse différente de Mon espace');
+  await expect(lignes(page).nth(1).locator('[data-role="alias-origine"]')).toHaveText('saisi à la main · par titulaire@exemple.test');
+  await expect(lignes(page).nth(1).locator('[data-role="alias-par"]')).toHaveCount(0);
+  await capturer(page, info, 'A1-23-carte-par-malgre');
+});
+test('24 [A1] données manquantes : nom accepté avant la PR (sans facture) « – ⓘ Facture d’origine non enregistrée. » ; facture supprimée « – ⓘ Facture d’origine introuvable. »', async ({ page }) => {
+  await ouvrir(page, { alias: QUATRE, retenus: RETENUS_A1, vus: {} });
+  await attendreDroits(page);
+  await expect(lignes(page).nth(2).locator('[data-role="alias-facture"] [data-role="bulle-info"]')).toHaveText('Facture d’origine non enregistrée.');
+  await expect(lignes(page).nth(2).locator('[data-role="alias-retenu"]')).toContainText('21/12/2026');
+  await expect(lignes(page).nth(3).locator('[data-role="alias-facture"] [data-role="bulle-info"]')).toHaveText('Facture d’origine introuvable.');
+  await expect(carte(page).locator('[data-role="alias-ouvrir-facture"]')).toHaveCount(1);
+});
+test('25 [A1] compte non titulaire : tout se lit (qui, quelle facture, malgré quoi), aucun bouton', async ({ page }, info) => {
+  await ouvrir(page, { alias: QUATRE, retenus: RETENUS_A1, peut: false, titulaire: false, vus: {} });
+  await attendreDroits(page);
+  await expect(lignes(page).nth(0).locator('[data-role="alias-par"]')).toContainText('malgré l’avertissement');
+  await page.waitForTimeout(300);
+  await expect(carte(page).locator('[data-action="retirer-alias"], [data-action="ajouter-alias"]')).toHaveCount(0);
+  await capturer(page, info, 'A1-25-carte-non-titulaire');
 });
 
 async function sansBouton(page) {

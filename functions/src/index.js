@@ -75,7 +75,7 @@ import { creerDevisBase } from './base/devis-base.js';
 import { creerAppelDevisBase, ligneDeJournalDevisBase } from './devisbase-appel.js';
 import { creerCrmsqlBase } from './base/crmsql-base.js';
 import { creerAppelCrmsqlBase, ligneDeJournalCrmsqlBase } from './crmsqlbase-appel.js';
-import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats } from './coeur/config.js';
+import { lireReglageDevisEcran, lireReglageMaisonEcran, lireIdentiteAchats, lireFicheIdentiteLegale } from './coeur/config.js';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 import { creerAppelDevisPdf, creerAppelDevisPdfLien, ligneDeJournalDevisPdf } from './devis/pdf-appel.js';
 import { creerDeclencheurPdf } from './devis/pdf-declencheur.js';
@@ -292,6 +292,7 @@ const serviceAliasPorte = creerServiceAliasClient({
   donnees,
   lireConfiguration: creerLecteurConfiguration({ lireSecret: lecteurSecretsPorte }),
   ouvrirConnexion: ouvreurPorte,
+  lireFicheIdentite: () => lireFicheIdentiteLegale(donnees),   // A1 « Accepter ce nom » : l'identité relue à neuf (jamais le cache de 60 s)
   comptesTitulaires: comptesJeromeSeul,
   comptesJerome: COMPTES_BASE,
   journal: (e) => process.stdout.write(`${JSON.stringify({ evenement: 'alias_client', action: e?.action, statut: e?.statut, code: e?.code, dureeMs: e?.dureeMs })}\n`),

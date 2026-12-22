@@ -856,7 +856,8 @@ describe('SD15 verrou : aucun chemin d\'écriture de la source des données du D
     const compter = (x) => alias.split(x).length - 1;
     assert.equal(compter('type: '), 4, `${EXCEPTION_ALIAS} : 4 écritures dans le lot`);
     assert.equal(compter('delete'), 0);
-    assert.equal(compter('COLLECTION_REGLAGES'), 7);
+    // A1 « Accepter ce nom » (22/12/2026) : + 1, la relecture du journal (lireRetenus reçoit la collection et le document : alias-retenus.js ne nomme pas la fiche). Aucune écriture de plus.
+    assert.equal(compter('COLLECTION_REGLAGES'), 8);
     assert.equal(compter("'crm_audit'"), 2);
     assert.equal(compter("'crm_audit_avant'"), 1);
     for (const m of alias.matchAll(/collection: ([^,}\s]+)/g)) assert.ok(['COLLECTION_REGLAGES', "'crm_audit'", "'crm_audit_avant'"].includes(m[1]), `${EXCEPTION_ALIAS} : collection ${m[1]}`);

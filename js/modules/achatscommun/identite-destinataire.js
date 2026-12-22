@@ -28,8 +28,14 @@ export function aliasSur(a) {
   const base = a.normalize('NFD').replace(/[̀-ͯ]/g, '');
   return (base.match(/[A-Za-z0-9]/g) ?? []).length >= 3 && (base.match(/[A-Za-z]/g) ?? []).length >= 2;
 }
-/** La liste d'alias rangée : textes, bornés, seulement les alias sûrs. */
-export const aliasRanges = (v) => textes(v).filter(aliasSur);
+/**
+ * Borne TECHNIQUE des alias lus (même valeur que ALIAS_BORNE_TECHNIQUE d'alias-saisie.js, vérifié par un test : ce fichier n'importe rien). Les anciens champs `noms` et
+ * `adresse_mots` gardent leur borne de 10.
+ */
+export const ALIAS_BORNE_LECTURE = 500;
+/** La liste d'alias rangée : textes, seulement les alias sûrs, PUIS bornés (A1 « Accepter ce nom », 22/12/2026 : avant, la liste était coupée à 10 AVANT le filtre, et le contrôle
+ *  ne voyait ni le 11e nom accepté, ni un vrai nom placé derrière une entrée mal formée). */
+export const aliasRanges = (v) => (Array.isArray(v) ? v.map(texte).filter(Boolean).filter(aliasSur).slice(0, ALIAS_BORNE_LECTURE) : []);
 const sansAccents = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const sirenJuste = (v) => { const s = typeof v === 'string' ? v.replace(/\s/g, '') : ''; return /^\d{9}$/.test(s) && luhn(s) ? s : null; };
 
