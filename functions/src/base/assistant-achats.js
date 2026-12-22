@@ -1001,7 +1001,12 @@ export function creerAssistantAchats({
       return { page, filtrees, totalBase, tronque, sansDate, sansMontant, chantier: await chantierDemande(lire), testsIds, ...(await enrichir(lire, page.lignes)) };
     }, { repeatableRead: true }); // plusieurs lectures qui doivent voir le MÊME état de la base : une facture qui arrive entre deux paquets ne décale rien
     const lesTests = p.compter ? filtrees.filter((f) => testsIds.has(f.id)) : [];
-    const comptees = p.compter ? filtrees.filter((f) => !testsIds.has(f.id)) : filtrees;
+    // Compter (règle du propriétaire du 22/12/2026) : une facture rejetée (statut « refusee ») n'est comptée dans aucun total ; elle est dite à part (rejetees),
+    // sauf quand l'appelant demande lui-même le statut « refusee » : le total est alors celui des rejetées. La LISTE, elle, montre toujours les rejetées.
+    const horsTests = p.compter ? filtrees.filter((f) => !testsIds.has(f.id)) : filtrees;
+    const ecarterRejetees = p.compter && p.statut !== 'refusee';
+    const lesRejetees = ecarterRejetees ? horsTests.filter((f) => f.statut === 'refusee') : [];
+    const comptees = ecarterRejetees ? horsTests.filter((f) => f.statut !== 'refusee') : horsTests;
     const resume = resumer(comptees, centimesSignes);
     const ecartees = [...(sansDate ? [`${sansDate} sans date de facture écartée${sansDate > 1 ? 's' : ''} de la période`] : []), ...(sansMontant ? [`${sansMontant} sans montant écartée${sansMontant > 1 ? 's' : ''} du filtre de montant`] : [])];
     const dit = (t) => (ecartees.length ? `${t} (${ecartees.join(' ; ')}).` : `${t}.`);
@@ -1011,9 +1016,14 @@ export function creerAssistantAchats({
       const sansMontantCompte = p.montantMin === null && p.montantMax === null ? comptees.filter((f) => f.montant_ttc === null || f.montant_ttc === undefined).length : 0;
       const testsDit = lesTests.length ? ` ; ${lesTests.length} de test non comptée${lesTests.length > 1 ? 's' : ''} dans le total` : '';
       const sansMontantDit = sansMontantCompte ? ` ; ${sansMontantCompte} sans montant, comptée${sansMontantCompte > 1 ? 's' : ''} pour 0 €` : '';
+      const rejeteesCentimes = resumer(lesRejetees, centimesSignes).centimes;
+      const rejeteesDit = lesRejetees.length ? ` ; ${lesRejetees.length} rejetée${lesRejetees.length > 1 ? 's' : ''} (${euros(rejeteesCentimes)}) non comptée${lesRejetees.length > 1 ? 's' : ''} dans le total` : '';
+      const portee = p.statut === 'refusee' ? ', factures rejetées seulement : elles ne comptent dans aucun autre total' : p.statut ? '' : ', tous statuts confondus sauf les rejetées';
+      const quoi = p.statut === 'refusee' ? `facture${resume.nombre > 1 ? 's' : ''} rejetée${resume.nombre > 1 ? 's' : ''}` : `facture${resume.nombre > 1 ? 's' : ''}`;
       const corps = {
         total: resume.nombre, montantTotal: resume.centimes / 100, incomplet: tronque,
-        message: dit(`${resume.nombre} facture${resume.nombre > 1 ? 's' : ''}, total TTC ${euros(resume.centimes)} (avoirs déduits${p.statut ? '' : ', tous statuts confondus, refusées comprises'})${testsDit}${sansMontantDit}`) + limite,
+        message: dit(`${resume.nombre} ${quoi}, total TTC ${euros(resume.centimes)} (avoirs déduits${portee})${testsDit}${rejeteesDit}${sansMontantDit}`) + limite,
+        ...(ecarterRejetees ? { rejetees: { nombre: lesRejetees.length, montantTotal: rejeteesCentimes / 100 } } : {}),
         ...(lesTests.length ? { tests: { nombre: lesTests.length, montantTotal: resumer(lesTests, centimesSignes).centimes / 100 } } : {}),
         ...(sansDate ? { sansDate } : {}), ...(sansMontant || sansMontantCompte ? { sansMontant: sansMontant || sansMontantCompte } : {}),
       };
