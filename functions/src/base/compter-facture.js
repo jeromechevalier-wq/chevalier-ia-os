@@ -136,7 +136,7 @@ export async function essayerDeCompter(cx, cat, { factureId, agenceId, qui }, { 
     // Les MÊMES options que la fiche (lireFacture) ; `pointsAcquittes` : les acquittements en vigueur (142), lus par les contrôles dès que la PR « Acquitter » les prend en compte.
     controles = controlerFacture(f, lu.ctx.meme, lu.ctx.lignes, lu.identite === undefined ? IDENTITE_ILLISIBLE : lu.identite, {
       contenu: { ...lu.ctx.contenu, test: lu.test === true }, ibansReconnus: lu.ctx.ibansReconnus,
-      ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}),
+      ...(lu.ctx.memesDoublon !== undefined ? { memesDoublon: lu.ctx.memesDoublon } : {}), memesNumeroSansSiren: lu.ctx.memesNumeroSansSiren,
       pointsAcquittes: acquittes,
     });
   } catch { return pasComptee('controle_non_fait'); }
