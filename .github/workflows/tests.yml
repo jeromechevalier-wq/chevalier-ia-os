@@ -38,6 +38,7 @@ jobs:
       plateforme: ${{ steps.niveau.outputs.plateforme }}
       specs: ${{ steps.niveau.outputs.specs }}
       docs: ${{ steps.niveau.outputs.docs }}
+      base: ${{ steps.niveau.outputs.base }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -324,15 +325,28 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
 
+  # Tests de la base (22/12/2026) : seulement si la PR touche outils/base/** (hors fichiers .md) ou base.yml (décision : tests/niveau-de-test.js).
+  # Le passage entier de outils/base/tester.js sur un PostgreSQL 17 jetable ; sur une PR, le seul passage qui fait foi (« comme Cloud SQL »,
+  # environ 17 minutes) : le passage superutilisateur, non bloquant, est joué sur main, la nuit et à la main (voir base.yml). Aucun secret transmis.
+  # Il s'ajoute au niveau choisi (rapide ou complet) et tourne en même temps ; la coche « Tests » l'attend (job final ci-dessous).
+  base:
+    name: Base
+    needs: niveau
+    if: needs.niveau.outputs.base == 'true'
+    uses: ./.github/workflows/base.yml
+    with:
+      passages: bloquant
+
   # La coche obligatoire de la protection de branche. Elle tourne toujours (always) et vérifie le résultat de chaque job :
   # - le niveau doit avoir réussi ;
+  # - la base : si la PR touche la base, le job Base doit avoir réussi ; sinon il doit avoir été sauté ;
   # - niveau « docs » : le job Docs doit avoir réussi, et Rapide et les jobs du complet doivent avoir été sautés ;
   # - niveau « rapide » : le job Rapide doit avoir réussi, et Docs et les jobs du complet doivent avoir été sautés ;
   # - niveau « complet » : les 8 parties navigateur ET le job sans navigateur doivent avoir réussi, et Rapide et Docs doivent avoir été sautés.
   # Un job échoué, annulé ou sauté à tort => échec. Ne jamais renommer ce job (le nom « Tests » est celui que GitHub exige).
   final:
     name: Tests
-    needs: [niveau, rapide, docs, complet-navigateur, complet-sans-navigateur]
+    needs: [niveau, rapide, docs, complet-navigateur, complet-sans-navigateur, base]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -348,9 +362,16 @@ jobs:
           DOCS: ${{ needs.docs.result }}
           NAVIGATEUR: ${{ needs.complet-navigateur.result }}
           SANS_NAVIGATEUR: ${{ needs.complet-sans-navigateur.result }}
+          BASE_NIVEAU: ${{ needs.niveau.outputs.base }}
+          BASE: ${{ needs.base.result }}
         run: |
-          echo "niveau=$NIVEAU complet=$COMPLET docs=$DOCS_NIVEAU | rapide=$RAPIDE docs=$DOCS navigateur=$NAVIGATEUR sans-navigateur=$SANS_NAVIGATEUR"
+          echo "niveau=$NIVEAU complet=$COMPLET docs=$DOCS_NIVEAU base=$BASE_NIVEAU | rapide=$RAPIDE docs=$DOCS navigateur=$NAVIGATEUR sans-navigateur=$SANS_NAVIGATEUR base=$BASE"
           if [ "$NIVEAU" != "success" ]; then echo "Le choix du niveau n'a pas réussi : ÉCHEC."; exit 1; fi
+          if [ "$BASE_NIVEAU" = "true" ]; then
+            [ "$BASE" = "success" ] || { echo "Tests de la base : un passage a échoué, a été annulé ou n'a pas tourné : ÉCHEC (détail : jobs « Base »)."; exit 1; }
+          else
+            [ "$BASE" = "skipped" ] || { echo "Tests de la base : le job Base a tourné alors que la PR ne touche pas la base : ÉCHEC."; exit 1; }
+          fi
           if [ "$COMPLET" = "true" ]; then
             [ "$NAVIGATEUR" = "success" ] && [ "$SANS_NAVIGATEUR" = "success" ] && [ "$RAPIDE" = "skipped" ] && [ "$DOCS" = "skipped" ] || { echo "Palier complet : une partie a échoué, a été annulée ou n'a pas tourné : ÉCHEC."; exit 1; }
           elif [ "$DOCS_NIVEAU" = "true" ]; then

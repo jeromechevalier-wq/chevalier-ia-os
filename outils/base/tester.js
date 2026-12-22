@@ -12,6 +12,10 @@
 //               node outils/base/tester.js --seul <motif>     (pendant le travail : les migrations sont TOUJOURS jouées deux fois, puis seulement
 //                 les fichiers de tests dont le nom contient <motif>, plus les fichiers transversaux, toujours inclus ; la sortie dit
 //                 « PARTIEL : N fichiers sur M », jamais « Tout est vert » : avant une PR, le passage ENTIER reste obligatoire)
+//               node outils/base/tester.js --tout-jouer       (pour GitHub : un fichier de tests rouge n'arrête plus le passage ; tous les fichiers
+//                 sont joués, puis un BILAN liste les rouges et le programme sort en erreur. Une migration rouge arrête toujours tout.)
+// Vitesse : BASE_ESSAIS_VITESSE=3 (1 par défaut) rejoue jusqu'à 3 fois, sur une copie neuve, un fichier dont l'échec est un chronomètre dépassé
+//   (machine chargée ou partagée). Aucun test n'est sauté ni allégé : un fichier encore trop lent au dernier essai reste rouge (« LENT » au bilan).
 // Binaires : ~/Applications/Postgres.app/Contents/Versions/17/bin (PostgreSQL 17), ou le dossier donné par PG_BIN.
 // S'arrête en erreur au premier échec.
 'use strict';
@@ -34,6 +38,10 @@ if (i_seul >= 0 && (!SEUL || SEUL.startsWith('--'))) {
   process.exit(1);
 }
 const TOUJOURS_INCLUS = ['01_', '02_', '11_', '13_', '14_', '51_', '56_', '60_', 'AF3a_', '113_', '128_', '74_', '75_', '73_', '53_', '62_', '65_', 'E_liens'];
+const TOUT_JOUER = process.argv.includes('--tout-jouer');
+const ESSAIS_VITESSE = Math.max(1, Math.min(5, Number.parseInt(process.env.BASE_ESSAIS_VITESSE || '1', 10) || 1));
+// Les messages des contrôles au chronomètre des fichiers de tests (41, 45, 48, 49, 50, 52, 53, 54, 106, 132, 137) et le délai de requête dépassé.
+const VITESSE = /trop lent|fois plus rapide|en moins d'une seconde|prend moins de \d+ s|statement timeout/i;
 // Le compte qui joue les migrations et les tests. plan_admin = le superutilisateur créé par initdb (il passe outre la sécurité
 // par ligne) ; admin_cloudsql = un compte ordinaire qui a seulement les pouvoirs de « postgres » dans Cloud SQL.
 const ADMIN = COMME_CLOUDSQL ? 'admin_cloudsql' : 'plan_admin';
@@ -91,6 +99,16 @@ async function principal() {
   let demarre = false;
   let code = 0;
   let nettoye = false;
+  // Les fichiers de tests rouges notés par --tout-jouer, et leur bilan (lu par le workflow GitHub : tout ce qui suit la ligne « BILAN »
+  // est recopié dans le résumé du lancement). Écrit en fin de passage, ou depuis le « catch » si une erreur dure arrête le passage avant.
+  const echecs = [];
+  const ecrireBilan = (suite) => {
+    console.error(`\nBILAN : ${echecs.length} fichier(s) de tests ROUGE(S) ${suite}`);
+    for (const x of echecs) {
+      const lignes = x.message.split('\n').filter((l) => l.trim() !== '');
+      console.error(`- ${x.lent ? `LENT (chronomètre dépassé, ${x.essais} essai(s))` : 'ROUGE'} : ${x.fichier}\n    ${lignes.slice(1, 4).join('\n    ')}`);
+    }
+  };
   // Arrêt de LA base jetable (pg_ctl stop -D, jamais de kill) puis effacement de CE seul dossier temporaire.
   const nettoyer = () => {
     if (nettoye) return;
@@ -186,12 +204,28 @@ async function principal() {
       if (g.status !== 0) throw new Error(`Droit SET sur les rôles refusé :\n${g.stderr}`);
     }
     // Chaque fichier de test part d'une copie neuve de la base migrée (les données d'un test ne gênent pas le suivant).
+    // Sans option : arrêt au premier fichier rouge (comme toujours). --tout-jouer : on note le rouge (echecs) et on continue.
     const testerChacun = async (modele, fichiers, etiquette) => {
       for (const [i, f] of fichiers.entries()) {
-        const base = `${modele}_t${i}`;
-        const c = commande('postgres', `create database ${base} template ${modele}`);
-        if (c.status !== 0) throw new Error(c.stderr);
-        await jouer(base, [f], etiquette);
+        for (let essai = 1; ; essai += 1) {
+          const base = essai === 1 ? `${modele}_t${i}` : `${modele}_t${i}_e${essai}`;
+          const c = commande('postgres', `create database ${base} template ${modele}`);
+          if (c.status !== 0) throw new Error(c.stderr);
+          try {
+            await jouer(base, [f], etiquette);
+            break;
+          } catch (e) {
+            const lent = VITESSE.test(e.message);
+            if (lent && essai < ESSAIS_VITESSE) {
+              console.log(`  lent (essai ${essai} sur ${ESSAIS_VITESSE}), rejoué sur une copie neuve : ${path.relative(ICI, f)}\n${e.message}`);
+              continue;
+            }
+            if (!TOUT_JOUER) throw e;
+            console.error(`\n${e.message}`);
+            echecs.push({ fichier: path.relative(ICI, f), etiquette, lent, essais: essai, message: e.message });
+            break;
+          }
+        }
       }
     };
     await testerChacun('plan', tests, 'test');
@@ -208,6 +242,12 @@ async function principal() {
     } else {
       console.log('  (fichiers de a-activer/ non testés : relancer avec --avec-a-activer)');
     }
+    if (echecs.length > 0) {
+      ecrireBilan(`sur ${total}${SEUL ? ' (passage PARTIEL)' : ''}${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''}, ${migrations.length} migrations jouées deux fois.`);
+      code = 1;
+      process.exitCode = 1;   // le « return » saute le process.exit(code) du bas : le code de sortie est posé ici
+      return;
+    }
     if (SEUL) {
       console.log(`\nPARTIEL : ${tests.length} fichiers sur ${tousLesTests.length} (motif « ${SEUL} » et fichiers transversaux), ${migrations.length} migrations jouées deux fois${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''}. Le passage ENTIER reste obligatoire avant une PR.`);
       return;
@@ -215,6 +255,8 @@ async function principal() {
     console.log(`\nTout est vert : ${migrations.length} migrations, ${total} fichiers de tests${COMME_CLOUDSQL ? ' (comme Cloud SQL, sans superutilisateur)' : ''}.`);
   } catch (e) {
     console.error(`\n${e.message}`);
+    // Une erreur dure (migration rouge, base qui ne se crée pas) après des fichiers rouges déjà notés : leur liste n'est pas perdue.
+    if (echecs.length > 0) ecrireBilan(`avant l'arrêt du passage par l'erreur ci-dessus${COMME_CLOUDSQL ? ' (comme Cloud SQL)' : ''} : le passage n'est PAS allé au bout.`);
     code = 1;
   } finally {
     nettoyer();
