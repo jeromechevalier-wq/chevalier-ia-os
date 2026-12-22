@@ -27,7 +27,12 @@
 --      la ligne dans hint, comme à la validation), rattachement_impossible (fiche sans fournisseur ou article introuvable), qui_obligatoire.
 --   3. corriger_ligne (075) : corps mot pour mot, UN ajout borné (« 144 : début / fin ») : après une correction de ligne_reference ou de ligne_unite, la fonction 2.
 --   4. revenir_valeur_lue (075) : corps mot pour mot, deux ajouts bornés (« 144 ») : les lignes dont le code ou l'unité est remis à la valeur lue sont rattachées de nouveau
---      (la ligne revient sur l'article de sa valeur lue). La partie « en-tête » (074) ne change pas.
+--      (rattachées à l'article de leurs valeurs COURANTES). La partie « en-tête » (074) ne change pas.
+--      Décision prise seul : « remettre la valeur lue » ramène la ligne sur son PREMIER article seulement si sa désignation n'a pas été corrigée après la validation.
+--      La désignation se corrige sur une facture validée depuis 074 sans refaire le lien ; une ligne SANS code validée (article A = désignation 1 + kg), puis
+--      désignation corrigée (reste sur A), unité corrigée en t (article C), unité remise à la valeur lue : la ligne va sur D (désignation 2 + kg, créé), pas sur A.
+--      Rien n'est perdu ni compté deux fois (A garde ses anciennes lignes, chaque lien est archivé). Incohérence voisine à faire trancher plus tard : sur une ligne
+--      sans code, corriger l'unité déplace la ligne, corriger la désignation non.
 --   5. corriger_ligne_sans_rouvrir() : le repère « cette base sait corriger le code et l'unité d'une ligne validée » (lu par les tests ; aucun écran ne le lit encore).
 --   6. Droits : porte seulement pour les deux fonctions neuves ; ceux de 075 reposés sur les deux fonctions redéfinies.
 --
@@ -188,8 +193,15 @@ end $$;
 create or replace function public.rattacher_ligne_facture_validee(p_facture_id uuid, p_ligne_id uuid, p_qui text, p_qui_id uuid default null) returns boolean
 language plpgsql
 set search_path = public, pg_temp as $$
-declare v_four uuid; l record; v_avant uuid; v_art uuid;
+declare v_four uuid; l record; v_avant uuid; v_art uuid; v_par_ou text := public.par_ou_courant();
 begin
+  -- Garde propre (elle ne tient pas qu'aux droits, qu'un rejeu de 007 redonne à robot_reflets et indicateurs) : une personne, à l'écran ou par son assistant ;
+  -- jamais un rôle de robot (même expression que le déclencheur factures_corrections_avant), jamais n8n.
+  if pg_has_role(current_user, 'robot_reflets', 'member') or pg_has_role(current_user, 'robot_lecture', 'member')
+     or pg_has_role(current_user, 'robot_courrier', 'member') or pg_has_role(current_user, 'indicateurs', 'member')
+     or v_par_ou is null or v_par_ou not in ('ecran', 'assistant', 'assistant:claude', 'assistant:chatgpt') then
+    raise exception 'Une facture se corrige à l''écran ou par l''assistant d''une personne' using errcode = 'P0001', detail = 'voie_refusee';
+  end if;
   -- Rien à faire pour une facture qui n'est pas validée : « à traiter », le rattachement de la validation s'en charge ; rejetée, elle ne compte pas (et ne se corrige pas ici).
   if public.statut_de_facture(p_facture_id) is distinct from 'acceptee' then return false; end if;
   -- La ligne, avec ses valeurs COURANTES (corrigées comprises). Absente de lignes_facture = ligne vide (075) : elle ne compte ni dans les prix ni dans les hausses ; son lien reste.
@@ -285,13 +297,14 @@ begin
     perform public.lignes_corrigees_ecrire(v_facture, v_autre, v_champ, v_c.valeur, true);
   end loop;
   perform set_config('app.m16_porte', '', true);
+  -- 144 : les avertissements (dont hausses_et_suivi_recalcules, qui lit l'article de la ligne) sont calculés AVANT le rattachement : ils parlent de l'article d'avant.
+  select * into v_a from public.avertissements_correction_ligne(v_facture, array[p_ligne_id] || v_autres);
   -- 144 : début. Facture dont l'agence est validée : le code ou l'unité d'une ligne désigne son ARTICLE ; la ligne corrigée (et elle seule) est rattachée de nouveau
   -- (l'ancien lien est archivé, jamais effacé ; rien ne change si l'article reste le même). Un refus annule aussi la correction (même transaction).
   if v_champ in ('ligne_reference', 'ligne_unite') then
     perform public.rattacher_ligne_facture_validee(v_facture, p_ligne_id, v_qui, p_qui_id);
   end if;
   -- 144 : fin.
-  select * into v_a from public.avertissements_correction_ligne(v_facture, array[p_ligne_id] || v_autres);
   return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_a.avertissements), 'correction_id', v_c.id, 'lot_id', v_lot, 'ligne_id', p_ligne_id,
                             'facture_id', v_facture, 'champ', v_champ, 'valeur', v_c.valeur, 'valeur_lue', v_c.valeur_lue,
                             'lignes_touchees', 1 + cardinality(v_autres), 'autres_lignes_touchees', cardinality(v_autres), 'lignes_ignorees', v_ignorees,
@@ -356,12 +369,14 @@ begin
     if cardinality(v_lignes) = 0 then
       raise exception 'Il n''y a pas de correction en vigueur à annuler' using errcode = 'P0001', detail = 'rien_a_annuler';
     end if;
-    -- 144 : début. Le code ou l'unité remis à la valeur lue sur une facture dont l'agence est validée : la ligne revient sur l'article de sa valeur lue.
+    -- 144 : les avertissements sont calculés AVANT le rattachement (ils parlent de l'article d'avant).
+    select * into v_a from public.avertissements_correction_ligne(p_facture_id, v_lignes);
+    -- 144 : début. Le code ou l'unité remis à la valeur lue sur une facture dont l'agence est validée : la ligne est rattachée à l'article de ses valeurs COURANTES
+    -- (celui de sa valeur lue, sauf si sa désignation a été corrigée entre-temps : voir l'en-tête, « Décision prise seul »).
     foreach v_l in array v_relier loop
       perform public.rattacher_ligne_facture_validee(p_facture_id, v_l, v_qui, p_qui_id);
     end loop;
     -- 144 : fin.
-    select * into v_a from public.avertissements_correction_ligne(p_facture_id, v_lignes);
     return jsonb_build_object('ok', true, 'avertissements', to_jsonb(v_a.avertissements), 'correction_id', v_c.id, 'lot_id', p_lot_id,
                               'ligne_id', case when p_lot_id is null then p_ligne_id end, 'champ', case when p_lot_id is null then v_champ else v_c.champ end,
                               'valeur', null, 'valeur_lue', case when p_lot_id is null then v_c.valeur_lue end,

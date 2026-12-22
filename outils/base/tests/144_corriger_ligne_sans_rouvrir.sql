@@ -242,6 +242,12 @@ begin
   perform pg_temp.egal(pg_temp.detail_de(format('select public.corriger_ligne(%L, %L, %L)', l, 'ligne_reference', 'AUTRE')), 'sqlstate:42501', 'L5 : le robot n''a pas le droit d''appeler corriger_ligne');
   perform pg_temp.egal(pg_temp.detail_de(format('select public.rattacher_ligne_facture_validee(%L, %L, %L)', g, l, 'n8n')), 'sqlstate:42501', 'L5 : le robot n''a pas le droit d''appeler le rattachement');
   perform pg_temp.redevenir('porte', 'alice@exemple.test');
+  -- Appel DIRECT du rattachement sous le rôle porte, voie n8n : sa propre garde refuse (elle ne tient pas qu'aux droits).
+  perform pg_temp.voie('n8n');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.rattacher_ligne_facture_validee(%L, %L, %L)', g, l, 'n8n')), 'voie_refusee', 'L5 : appel direct du rattachement, voie n8n : refusé');
+  perform pg_temp.voie('');
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.rattacher_ligne_facture_validee(%L, %L, %L)', g, l, 'x@exemple.test')), 'voie_refusee', 'L5 : appel direct du rattachement sans voie : refusé');
+  perform pg_temp.voie('ecran');
   perform pg_temp.egal(pg_temp.lien(l), v_lien, 'L5 : aucun refus n''a touché le lien');
   perform pg_temp.egal((select count(*)::int from public.factures_corrections where ligne_id = l), 0, 'L5 : aucun refus n''a écrit de correction');
   -- Facture à traiter : la correction marche comme avant (rien n'est rattaché ici : la validation s'en charge).
@@ -252,6 +258,51 @@ begin
   perform pg_temp.egal(pg_temp.lien(l), v_lien, 'L5 : facture à traiter : le lien n''est pas touché par la correction');
   perform pg_temp.accepter(h);
   perform pg_temp.egal(pg_temp.art_de(l), pg_temp.art('R-152B'), 'L5 : facture à traiter : à la validation, la ligne est liée à l''article du code corrigé');
+end $$;
+
+-- ------------------------------------------------------------------ L5 bis : un robot qui aurait reçu « exécuter » (rejeu isolé de 007) est refusé par la garde de la fonction
+reset role;
+grant execute on function public.rattacher_ligne_facture_validee(uuid, uuid, text, uuid) to robot_reflets;
+set role porte;
+select pg_temp.voie('ecran');
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+do $$
+declare g uuid := pg_temp.id('espace-a/F-L5-val'); l uuid := pg_temp.lig(pg_temp.id('espace-a/F-L5-val'), 1); v_lien text := pg_temp.lien(pg_temp.lig(pg_temp.id('espace-a/F-L5-val'), 1));
+begin
+  perform pg_temp.robot('n8n');
+  perform pg_temp.voie('ecran');   -- même s'il pose lui-même la voie de l'écran
+  perform pg_temp.egal(pg_temp.detail_de(format('select public.rattacher_ligne_facture_validee(%L, %L, %L)', g, l, 'n8n')), 'voie_refusee', 'L5 bis : un rôle de robot est refusé même avec le droit d''exécuter');
+  perform pg_temp.redevenir('porte', 'alice@exemple.test');
+  perform pg_temp.egal(pg_temp.lien(l), v_lien, 'L5 bis : le lien ne bouge pas');
+end $$;
+reset role;
+revoke execute on function public.rattacher_ligne_facture_validee(uuid, uuid, text, uuid) from robot_reflets;
+set role porte;
+select pg_temp.voie('ecran');
+select pg_temp.entrer('espace-a', 'alice@exemple.test');
+
+-- ------------------------------------------------------------------ L3 bis (décision prise seul) : désignation corrigée APRÈS la validation, puis unité corrigée puis remise :
+-- la ligne va sur l'article de ses valeurs courantes (désignation corrigée + unité lue), pas sur son premier article. Rien n'est perdu ni compté deux fois.
+do $$
+declare v_j date := (select j from jour); f uuid; l uuid; v_a uuid; v_c uuid; v_d uuid; v_n int;
+begin
+  f := pg_temp.fa('F-L3B', v_j - 4, jsonb_build_array(pg_temp.lg(null, 'Galet 144', 1, 100, 'kg')));
+  perform pg_temp.accepter(f);
+  l := pg_temp.lig(f, 1); v_a := pg_temp.art_de(l);
+  perform public.corriger_ligne(l, 'ligne_designation', 'Galet roulé 144');
+  perform pg_temp.egal(pg_temp.art_de(l), v_a, 'L3 bis : désignation corrigée : la ligne reste sur son article A (comme depuis 074)');
+  perform public.corriger_ligne(l, 'ligne_unite', 't');
+  v_c := pg_temp.art_de(l);
+  perform pg_temp.egal(v_c is distinct from v_a, true, 'L3 bis : unité corrigée en t : article C');
+  perform public.revenir_valeur_lue(f, l, 'ligne_unite', null);
+  v_d := pg_temp.art_de(l);
+  perform pg_temp.egal(v_d is distinct from v_a and v_d is distinct from v_c, true, 'L3 bis : unité remise : article D, ni A ni C');
+  perform pg_temp.egal((select a.designation || '|' || a.unite_normalisee from public.articles_fournisseur a where a.id = v_d),
+    'Galet roulé 144|' || public.normaliser_unite('kg'), 'L3 bis : D = désignation corrigée + unité lue');
+  select count(*)::int into v_n from public.lignes_facture_articles a where a.ligne_id = l and a.archive_le is null;
+  perform pg_temp.egal(v_n, 1, 'L3 bis : un seul lien en vigueur (rien de compté deux fois)');
+  perform pg_temp.egal(pg_temp.archives(l), 2, 'L3 bis : les liens vers A et C sont archivés, pas effacés');
+  perform pg_temp.egal((select count(*)::int from public.articles_fournisseur where id in (v_a, v_c)), 2, 'L3 bis : A et C restent dans la base');
 end $$;
 
 -- ------------------------------------------------------------------ L6 : les chiffres
