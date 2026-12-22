@@ -226,6 +226,10 @@ export const LECTURES_NAVIGATEUR = Object.freeze([
   // 145, écran A4 « fiche sans Rouvrir » (22/12/2026) : la phrase « Cette facture compte dans les prix et les budgets depuis le … » de la fiche (comptee, comptee_le).
   // Lecture seule ; pas ouverte à l'assistant ; jamais n8n (elle RESTE dans LECTURES_INTERDITES_N8N). Lecture de secours : base sans 145, la fiche dit « – ⓘ ».
   'v_factures_comptage',
+  // 137 (machine à calculer les hausses, PR 2a) : le coût des hausses par article, par fournisseur et par mois, les négociations avec leur date et leur prix de référence, et les achats
+  // d'un carnet (le détail d'un chiffre). Ouvertes AVANT l'écran (PR 3). Lecture seule ; pas ouvertes à l'assistant ; jamais n8n (elles RESTENT dans LECTURES_INTERDITES_N8N). Jamais ouvertes ici :
+  // la table des carnets, les réglages des négociations et la vue de contrôle (le passage du jour la lit, carnets-passage.js).
+  'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'carnets_hausses_lignes',
 ]);
 /**
  * Tables que l'ASSISTANT (serveur MCP d'une maison) peut lire : sous-ensemble strict de LECTURES_NAVIGATEUR (verrouillé par un test). Jamais : tickets, favoris, journal.
@@ -340,7 +344,9 @@ export const RPC_INTERDITES_N8N = Object.freeze(['poser_socle', 'poser_reflet', 
   'accepter_hausses', // 118 (NG1) : accepter les N hausses d'un coup, geste d'une personne ; fermé aussi à n8n par la base (revoke de robot_reflets)
   'ajouter_note_article_reference', 'changer_unite_reference', 'unite_reference_impact',
   // 149 et AD3 (152) : créer une agence (un clic d'une personne) et ranger l'agence trouvée (le robot des règles seulement) : jamais par /rpc pour n8n.
-  'creer_agence_avec_code_postal', 'proposer_agence_facture']); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
+  'creer_agence_avec_code_postal', 'proposer_agence_facture',
+  // 156 et 137 (machine à calculer les hausses, PR 2a) : proposer, ouvrir et régler une négociation (gestes d'une personne) ; refaire les carnets (la routine du jour) : jamais par /rpc pour n8n.
+  'suggerer_negociation', 'ouvrir_negociation', 'regler_reference_negociation', 'carnets_passage_du_jour', 'refaire_carnets_article', 'carnets_refaire_tout']); // 097 (C3-1) : notes et unité d'un article interne, gestes d'une personne ; fermées aussi à n8n par la base (revoke)
 /**
  * A1 (29/11/2026) : la voie de n8n FERMÉE. La marque est une fonction de la base (porte_n8n_fermee, créée par fermer_voie_n8n() de 023, retirée par
  * rouvrir_voie_n8n()) : la porte la voit dans le catalogue du rôle de n8n (cache de 5 minutes au plus). Avec la marque, n8n n'a plus que ces listes FERMÉES.
@@ -355,7 +361,8 @@ export const MARQUE_N8N_FERMEE = 'porte_n8n_fermee';
  */
 export const LECTURES_INTERDITES_N8N = Object.freeze(['factures_rejets', 'v_factures_a_reclamer', 'v_factures_meme_possible', 'v_factures_saisie_ecarts', 'factures_meme_confirmes', 'factures_saisie_ecarts_gardes', 'v_affectation_lignes', 'v_affectation_endroits', 'v_factures_destinations', 'v_factures_affectees', 'affectations_reparties', 'v_affectations_reparties_ecarts', 'v_factures_avancement',
   'v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus', // 136 (AF5a) : propositions et écritures retenues, jamais n8n
-  // 137 (machine à calculer les hausses, PR 1) : les trois tables et les cinq vues des carnets ne se lisent par AUCUNE voie dans cette PR (ni écran, ni assistant) ; n8n, jamais.
+  // 137 (machine à calculer les hausses) : les trois tables et les cinq vues des carnets : jamais n8n. Cinq d'entre elles se lisent à l'écran depuis la PR 2a (LECTURES_NAVIGATEUR) ;
+  // carnets_hausses, negociations_references et v_carnets_hausses_ecarts ne se lisent par aucune voie de la porte. L'assistant : aucune.
   'carnets_hausses', 'carnets_hausses_lignes', 'negociations_references', 'v_carnets_hausses', 'v_carnets_hausses_fournisseurs', 'v_carnets_hausses_mois', 'v_carnets_negociations', 'v_carnets_hausses_ecarts',
   // 142 (Acquitter 1) : les points acquittés (table et vues), jamais n8n. La vue « en vigueur » est ouverte à l'écran (LECTURES_NAVIGATEUR, « Acquitter 2 ») ;
   // le journal, seulement quand un écran le lira en direct ; à l'assistant avec « Acquitter 3 » : une table de la liste blanche doit être lue par un écran (test 3.1c de base-porte.test.js).
