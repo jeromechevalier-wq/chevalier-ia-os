@@ -130,6 +130,31 @@ function destinataire(rangs) {
   return { nom, adresse, siret, siren, ...(tva ? { tva } : {}) };
 }
 
+/**
+ * B3 (22/12/2026) : le contact du vendeur imprimé dans le même cadre que le client (entre « Date : » et « Identification CEE ») : « Chargé clientèle : | <nom> », « Tel : | <numéro> »,
+ * « Mail : <adresse> » (ou « Mail : | <adresse> »). Rend { nom, fonction, telephone, email } tels qu'imprimés (fonction = le libellé, sans les deux-points), ou null : cherché, rien d'écrit.
+ * Ces libellés restent retirés du client (`destinataire`) : ils ne sont jamais pris pour lui.
+ */
+function contactDuVendeur(rangs) {
+  const i = rangs.findIndex((r) => /^Date : \| \d{2}\/\d{2}\/\d{4}/.test(r));
+  const j = rangs.findIndex((r, k) => k > i && /^Identification CEE :/.test(r));
+  if (i < 0 || j < 0 || j - i > 15) return null;
+  const c = { nom: null, fonction: null, telephone: null, email: null };
+  for (const rang of rangs.slice(i, j)) {
+    const x = cellules(rang);
+    for (let k = 0; k < x.length; k += 1) {
+      const suivante = k + 1 < x.length && !/:$/.test(x[k + 1]) ? x[k + 1] : null;
+      const charge = /^(Charg[ée] client[èe]le) ?:$/i.exec(x[k]);
+      if (charge && suivante && !c.nom) { c.nom = suivante; c.fonction = charge[1]; k += 1; continue; }
+      if (/^T[ée]l ?:$/i.test(x[k]) && suivante && /^[0-9 +.()-]+$/.test(suivante) && !c.telephone) { c.telephone = suivante; k += 1; continue; }
+      const mail = /^Mail ?:\s*(\S+@\S+)$/i.exec(x[k]);
+      if (mail && !c.email) { c.email = mail[1]; continue; }
+      if (/^Mail ?:$/i.test(x[k]) && suivante && /@/.test(suivante) && !c.email) { c.email = suivante; k += 1; }
+    }
+  }
+  return c.nom || c.telephone || c.email ? c : null;
+}
+
 /** Le document du PDF (toutes ses pages) → ce que `mettreEnForme` attend, ou null (mise en page, SIREN du vendeur, titre ou type non reconnus : la lecture de tout le monde prend le relais). */
 function lireDocument(pages) {
   const premiere = pages[0] ?? [];
@@ -206,7 +231,7 @@ function lireDocument(pages) {
     lu: {
       fournisseur, adresse_fournisseur: siege ? siege.trim() : null, siret, numero,
       date: date ? iso(date[3], date[2], date[1]) : null, echeance: ech ? iso(ech[3], ech[2], ech[1]) : null, iban,
-      total_ht: ht, total_tva: tva, total_ttc: ttc, destinataire: destinataire(premiere),
+      total_ht: ht, total_tva: tva, total_ttc: ttc, destinataire: destinataire(premiere), contact_fournisseur: contactDuVendeur(premiere),
       lignes: lignes.map((l) => ({ ...l, taux_tva: unTaux })),
     },
   };
@@ -219,6 +244,7 @@ function lire(pages) {
 }
 
 const REF = 'PR 1291';
+const REF_CONTACT = 'PR 1306';
 export default Object.freeze({
   id: 'sylvestre',
   nom: 'Sylvestre',
@@ -252,6 +278,7 @@ export default Object.freeze({
     { code: 'montant_pied', nom: 'Montant fixe en pied', quoi: 'Le montant « Fact. » écrit sur la rangée du récapitulatif de TVA est une ligne à part, placée en dernier, comprise dans le total HT, pas un article.', depuis: '2026-12-22', ref: REF },
     { code: 'nom_vendeur', nom: 'Nom du vendeur', quoi: 'Le nom imprimé lettre par lettre en tête est recollé et lu en entier ; le client est lu dans le cadre de droite, jamais pris pour le vendeur.', depuis: '2026-12-22', ref: REF },
     { code: 'un_taux_tva', nom: 'Un seul taux de TVA', quoi: 'Un seul taux de TVA est attendu en pied ; s\'il y en a plusieurs, la facture est signalée et le taux des lignes reste vide.', depuis: '2026-12-22', ref: REF },
+    { code: 'contact_vendeur', nom: 'Contact du vendeur', quoi: 'Le « Chargé clientèle », son « Tel » et son « Mail » du cadre du client sont lus comme le contact du fournisseur, jamais comme le client.', depuis: '2026-12-22', ref: REF_CONTACT },
     { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'Quand l\'IA lit ses factures, elle reçoit une consigne propre : quantité avant le prix, prix sans éco-contribution, avoir négatif, groupes de bons.', depuis: '2026-12-22', ref: REF },
   ].map(Object.freeze)),
 });

@@ -45,6 +45,7 @@ Ajoute la clé "siren" : les 9 chiffres du SIREN du FOURNISSEUR, écrits sans es
 Ajoute la clé "tva" : le n° de TVA intracommunautaire du FOURNISSEUR, écrit sans espace (ex. FR12345678901 ou PL1234567890), jamais celui du client ni d'un tiers (affactureur, transporteur) ; null s'il ne figure pas sur la facture.
 Ajoute la clé "adresse_fournisseur" : l'adresse du FOURNISSEUR (de son agence) en une ligne, ou null.
 Ajoute la clé "destinataire" : {"nom":texte ou null,"adresse":texte ou null,"siren":9 chiffres ou null,"siret":14 chiffres ou null,"tva":n° de TVA intracommunautaire du client ou null}, le client à qui la facture est adressée (jamais le fournisseur) ; ce qui n'est pas écrit sur la facture est null.
+Ajoute la clé "contact_fournisseur" : {"nom":texte ou null,"fonction":texte ou null,"telephone":texte ou null,"email":texte ou null}, la personne que le VENDEUR désigne comme contact de ce client (chargé de clientèle, commercial, « votre contact », « affaire suivie par »), chaque valeur telle qu'imprimée ; jamais le client ni une personne du client, jamais le standard ou l'adresse générale du vendeur sans personne nommée ; si aucune personne n'est écrite, mets null ; n'invente rien.
 Le port, l'éco-participation, les autres frais et la remise globale sont chacun une ligne de "lignes" quand ils figurent dans le tableau, avec "frais": true, quantite, unite et prix_unitaire_ht à null ; une remise a un total_ht négatif.
 Colonnes de prix : "prix_unitaire_ht" est TOUJOURS le prix unitaire NET (celui réellement payé, après remise). Si le tableau a une colonne de prix brut / catalogue et une colonne de remise en %, mets le prix brut dans "prix_brut_ht", la remise dans "remise_pct" (nombre, ex. 38) et le prix net dans "prix_unitaire_ht" ; sans remise, "remise_pct" et "prix_brut_ht" sont null.
 Chaque ligne porte "bon_livraison" : le numéro du bon de livraison (BL) du bloc de lignes auquel elle appartient quand le bon est cité en tête du bloc (« BL n° … », « Bon de livraison … », « Votre livraison … ») ; null si la facture n'en cite pas ou si tu hésites entre deux numéros.
@@ -120,6 +121,17 @@ export function destinataireSur(v) {
   const tvaClient = siren ? null : lireTvaFrancaise(d.tva);
   if (tvaClient?.siren) return { nom: texteSur(d.nom, 200), adresse: texteSur(d.adresse, 300), siren: tvaClient.siren, siret: null, tva: tvaClient.tva, siren_origine: 'tva' };
   return { nom: texteSur(d.nom, 200), adresse: texteSur(d.adresse, 300), siren, siret };
+}
+const EMAIL_SIMPLE = /^[a-z0-9._%+'-]+@[a-z0-9-]+(\.[a-z0-9-]+)*\.[a-z]{2,}$/i;
+/**
+ * B3 (22/12/2026) : le contact du fournisseur lu sur la facture → { nom, fonction, telephone, email } (chacun texte ou null), ou null si rien n'est écrit. Nom 200 caractères au plus,
+ * fonction 80, téléphone 40 TEL QU'IMPRIMÉ (aucune mise en forme), e-mail gardé seulement s'il a une forme simple valide (même forme que `est_email` de la base). Rien d'inventé.
+ */
+export function contactSur(v) {
+  if (!v || typeof v !== 'object') return null;
+  const brut = texteSur(v.email ?? v.mail, 254);
+  const c = { nom: texteSur(v.nom, 200), fonction: texteSur(v.fonction, 80), telephone: texteSur(v.telephone ?? v.tel, 40), email: brut && EMAIL_SIMPLE.test(brut) ? brut : null };
+  return c.nom || c.fonction || c.telephone || c.email ? c : null;
 }
 const FORMES_JURIDIQUES = new Set(['sas', 'sasu', 'sarl', 'eurl', 'sa', 'sci', 'snc', 'scop', 'selarl', 'earl', 'gaec', 'ei', 'eirl', 'scea', 'sca', 'scm', 'sccv', 'sel', 'selas', 'association']);
 /**
@@ -274,6 +286,9 @@ export function mettreEnForme(lu, { typeAvoir = false, espace = null, parCode = 
     ...(inversion ? { inversion: { fournisseur_lu: { nom: nomLu, siret: siret.length === 14 ? siret : null, adresse: adresseLue }, destinataire_lu: { nom: destinataire.nom, adresse: destinataire.adresse, siren: destinataire.siren, siret: destinataire.siret } } } : {}),
     ...(doute && !inversion ? { fournisseur_doute: doute } : {}),
     destinataire: destinataireFinal,
+    // B3 : le contact du fournisseur, SEULEMENT si la lecture l'a cherché (clé présente, même à null : « cherché, rien d'écrit ») ; clé absente = « pas cherché ».
+    // Jamais pour une lecture inversée ou un fournisseur écarté : le contact lu peut être celui du client.
+    ...(Object.hasOwn(l, 'contact_fournisseur') && !inversion && !estLeClient ? { contact_fournisseur: contactSur(l.contact_fournisseur) } : {}),
     numero, date_facture: date, echeance: dateSur(l.echeance), iban, montant_ht: m(ht), montant_tva: m(tva), montant_ttc: m(ttc),
   };
   const forme = {
@@ -786,7 +801,9 @@ async function lireParCode({ regle, tri, commun, modele, espace, avertissements,
         relu = true;
         const consigne = `${consigneAvec(regle)}\nCe PDF peut contenir plusieurs documents : ne lis QUE le document numéro ${d.numero}.`;
         // Le fournisseur reconnu par le code n'est pas rejugé : l'IA ne relit que les montants et les lignes.
-        const avecFournisseur = (j) => (d.lu.fournisseur ? { ...j, fournisseur: d.lu.fournisseur, siret: d.lu.siret ?? j.siret, adresse_fournisseur: d.lu.adresse_fournisseur ?? j.adresse_fournisseur } : j);
+        // B3 : le contact lu par le code passe avant celui de l'IA (même « cherché, rien d'écrit »).
+        const avecContact = (j) => (Object.hasOwn(d.lu, 'contact_fournisseur') ? { ...j, contact_fournisseur: d.lu.contact_fournisseur } : j);
+        const avecFournisseur = (j) => avecContact(d.lu.fournisseur ? { ...j, fournisseur: d.lu.fournisseur, siret: d.lu.siret ?? j.siret, adresse_fournisseur: d.lu.adresse_fournisseur ?? j.adresse_fournisseur } : j);
         const enForme = (j) => { const f = mettreEnForme(avecFournisseur(j), { typeAvoir: d.avoir, espace }); const ttc = convertirLignesTtc(f); return { f, ttc }; };
         const juger = (j) => { const { f } = enForme(j); return f.scan.numero === d.numero && juste(f); };
         try {
