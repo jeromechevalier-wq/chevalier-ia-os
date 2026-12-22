@@ -12,7 +12,7 @@ import { filtresBaseDeLaVue, appliquerVue, VUE_A_VALIDER } from './vues.js';
 import { compterAExaminer } from './compteur-menu.js';
 import { lireAvancement, ETATS_AVANCEMENT, poserAvancement, marquerAttenteLecture, TABLE_FACTURES, TABLE_CHANTIERS, TABLE_AGENCES, TABLE_LIGNES, COLONNES_LIGNES_CONTENU, PAQUET_LIGNES, VUE_IBANS_RECONNUS, COLONNES_VUE_RECONNUS, PAQUET_ORIGINES_IBAN, COLONNES_ORIGINES_IBAN } from './logique.js';
 import { MAXIMUM_FACTURES } from './pastilles.js';
-import { lireEssais, lireFacturesTest } from '../achatscommun/essai.js';
+import { lireEssais, lireFacturesTest } from '../achatscommun/base-supabase.js';
 import { attendreNomsCourts, nomFournisseurParSiren, nomFournisseurParAgence } from '../achatscommun/noms-courts.js';
 import { factureDeFournisseurEssai } from './controles.js';
 import { estBaseSupabase } from '../achatscommun/base-supabase.js';

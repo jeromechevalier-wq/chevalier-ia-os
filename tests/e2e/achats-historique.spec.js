@@ -1,6 +1,6 @@
 // H2 (18/12/2026) : l'écran « Historique » du module Achats (gabarit commun js/os/historique-gabarit.js), dessin historique-4 (exemple seulement) et historique-5 (vide, erreur).
-// Un test par critère visible du brief (H2-<n>) et une capture par critère, format ordinateur seulement. Aucun réseau réel : la porte `historique_achats` et les deux gestes de « Défaire »
-// sont servis par un moteur dans Node (tests/e2e/_historique-achats-faux.js) qui utilise la VRAIE fonction du serveur. Dates au jour RÉEL du test (heure de Paris). Données inventées.
+// Un test par critère visible du brief (H2-<n>) et une capture par critère, format ordinateur seulement. Aucun réseau réel : la porte `historique_achats` est
+// servie par un moteur dans Node (tests/e2e/_historique-achats-faux.js) qui utilise la VRAIE fonction du serveur. Dates au jour RÉEL du test (heure de Paris). Données inventées.
 // Captures : dossier DOSSIER_CAPTURES (sinon tests/e2e/captures/achats-historique/, jamais commitées).
 import { fileURLToPath } from 'node:url';
 import { test, expect, connecter, JEROME, PROJET, FIRESTORE, ECRAN_PARCOURS } from './outils.js';
@@ -98,53 +98,36 @@ test('H2-6 l’avoir : « -100,00 € » ; le logiciel : « – ⓘ » à la pla
   await capturer(page, 'H2-6-avoir-logiciel');
 });
 
-test('H2-7 « Défaire » : sur un rejet (le dernier de sa facture) et sur la correction en vigueur ; ⓘ ailleurs', async ({ page }) => {
+// 22/12/2026 (décision du propriétaire : « l'historique montre ce qui s'est passé ») : plus de « Défaire » dans l'historique des Achats. Les anciens tests H2-7 à H2-10 (bouton
+// « Défaire », bulle de sa colonne, fenêtres « Annuler le rejet » et « Remettre la valeur lue » ouvertes depuis l'historique, refus de la porte) sont remplacés par H2 et H4 ci-dessous.
+// Annuler un rejet et remettre une valeur lue restent possibles dans la fiche de la facture (tests/e2e/achatsfactures-*.spec.js) ; les portes restent testées côté serveur.
+test('H2 aucun bouton « Défaire » ni colonne d’action dans l’historique des Achats : quatre colonnes, toutes les lignes restent', async ({ page }) => {
   await ouvrir(page, { journal: jeu().journal });
-  await expect(lignes(page).locator('[data-role="defaire"]')).toHaveCount(2);
-  const remplacee = ligneAvec(page, '205,00 € → 250,00 €');
-  await remplacee.locator('[data-role="info"]').first().hover();
-  await expect(remplacee.locator('[data-role="bulle-info"]').first()).toHaveText('Une correction plus récente a remplacé celle-ci sur le même champ.');
-  await capturer(page, 'H2-7-defaire-bulle');
+  await expect(lignes(page)).toHaveCount(8);
+  await expect(page.locator('[data-role="defaire"]')).toHaveCount(0);
+  await expect(page.locator('tr.historique-ligne [data-role="action"]')).toHaveCount(0);
+  await expect(page.locator('table.tableau-historique').getByRole('button', { name: /Défaire|Annuler le rejet|Remettre/ })).toHaveCount(0);
+  await expect(page.locator('table.tableau-historique thead th')).toHaveText(['Quand', 'Qui', 'Sur quoi', 'Ce qui s’est passé']);
+  await expect(ligneAvec(page, 'Doublon : reçue deux fois').locator('td')).toHaveCount(4);
+  await capturer(page, 'H2-sans-defaire');
+  expect(await page.evaluate(() => window.__defairesAchats)).toEqual([]);
 });
 
-test('H2-8 annuler un rejet : la fenêtre demande une raison ; « Annuler le rejet » écrit « Rejet annulé » et relit la liste', async ({ page }) => {
-  await ouvrir(page, { journal: jeu().journal });
-  await ligneAvec(page, 'Doublon : reçue deux fois').locator('[data-role="defaire"]').click();
-  const dlg = page.locator('.dialogue[role="dialog"]');
-  await expect(dlg).toBeVisible();
-  await capturer(page, 'H2-8-fenetre-annuler-rejet');
-  await dlg.locator('textarea').fill('Ce n’était pas un doublon');
-  await dlg.locator('.dialogue-pied button', { hasText: 'Annuler le rejet' }).click();
-  await expect(page.locator('.toast', { hasText: 'Rejet annulé' })).toBeVisible();
-  const faits = await page.evaluate(() => window.__defairesAchats);
-  expect(faits.map((f) => f.nom)).toEqual(['annuler_rejet_facture']);
-  await expect(ligneAvec(page, 'Rejet annulé')).toHaveCount(1);
-  await capturer(page, 'H2-8-apres');
-});
-
-test('H2-9 remettre la valeur lue : la confirmation dit la valeur lue ; la correction reste, barrée', async ({ page }) => {
-  await ouvrir(page, { journal: jeu().journal });
-  await lignes(page).filter({ hasText: '260,00' }).locator('[data-role="defaire"]').click();
-  const dlg = page.locator('.dialogue[role="dialog"]');
-  await expect(dlg).toContainText('Remettre la valeur lue');
-  await expect(dlg).toContainText('205,00');
-  await capturer(page, 'H2-9-confirmation');
-  await dlg.locator('.dialogue-pied button', { hasText: 'Remettre' }).click();
-  await expect(page.locator('.toast').first()).toBeVisible();
-  expect((await page.evaluate(() => window.__defairesAchats)).map((f) => f.nom)).toEqual(['revenir_valeur_lue']);
-  await expect(ligneAvec(page, 'remis').first().or(ligneAvec(page, 'valeur lue').first())).toBeVisible();
-});
-
-test('H2-10 le refus de la porte : « Rien n’a été défait. » + la raison, la liste ne change pas', async ({ page }) => {
-  await ouvrir(page, { journal: jeu().journal, refusDefaire: { statut: 409, code: 'defaire_impossible', message: 'La facture a changé : recharge la page.' } });
-  await ligneAvec(page, 'Doublon : reçue deux fois').locator('[data-role="defaire"]').click();
-  const dlg = page.locator('.dialogue[role="dialog"]');
-  await dlg.locator('textarea').fill('Ce n’était pas un doublon');
-  await dlg.locator('.dialogue-pied button', { hasText: 'Annuler le rejet' }).click();
-  // Dans la fenêtre « Annuler le rejet », le refus s'écrit avec la phrase de la fiche de la facture (messageErreurAnnulation, réutilisée) : le rejet n'est pas annulé, la fenêtre reste ouverte.
-  await expect(dlg).toContainText('Le rejet n’a pas pu être annulé.');
-  await expect(dlg).toContainText('La facture a changé : recharge la page.');
-  await capturer(page, 'H2-10-refus');
+test('H4 l’historique des Achats montre toujours qui, quand et quoi, y compris un rejet annulé et une valeur lue remise depuis la fiche', async ({ page }) => {
+  const j = jeu();
+  const annule = decision({ decision: 'rejet_annule', motif: 'Ce n’était pas un doublon', facture_id: 'F1', quand: quandParis(0, '15:00') });
+  const remise = correction({ genre: 'retour_lue', facture_id: 'F2', champ: 'montant_ttc', valeur_lue: '205', valeur: '205', quand: quandParis(0, '15:30') });
+  await ouvrir(page, { journal: [...j.journal, annule, remise] });
+  await expect(lignes(page)).toHaveCount(10);
+  const l = ligneAvec(page, 'Rejet annulé');
+  await expect(l.locator('[data-role="phrase"]')).toHaveText('Rejet annulé : Ce n’était pas un doublon');
+  await expect(l.locator('[data-role="quand"]')).toHaveText('15:00');
+  await expect(l.locator('[data-role="personne"]')).toHaveText('gestion@exemple.test');
+  await expect(l.locator('[data-role="nom"]')).toHaveText('Fournisseur A');
+  await expect(ligneAvec(page, 'remis à la valeur lue')).toHaveCount(1);
+  await expect(ligneAvec(page, 'Doublon : reçue deux fois')).toHaveCount(1);
+  await expect(page.locator('[data-role="defaire"]')).toHaveCount(0);
+  await capturer(page, 'H4-achats-lignes-gardees');
 });
 
 test('H2-11 la période : 92 jours au plus ; « 12 derniers mois » et « Année » ne sont pas proposés', async ({ page }) => {
