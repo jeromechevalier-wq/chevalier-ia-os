@@ -132,6 +132,8 @@ async function poser(page, options = {}) {
       window.__appels.push({ chemin: u.pathname, corps });
       const action = /^\/action\/(corriger_champ|corriger_ligne|ajouter_ligne|revenir_valeur_lue|lignes_semblables)$/.exec(u.pathname);
       if (action) return geste(action[1], corps);
+      // Relecture lente après une écriture (test « crayon ouvert pendant la relecture ») : chaque lecture attend `__lenteurRelecture` ms une fois un geste fait.
+      if (window.__lenteurRelecture && window.__appels.some((a) => a.chemin.startsWith('/action/'))) await new Promise((r) => setTimeout(r, window.__lenteurRelecture));
       // LF-a : la case « Article » du crayon (porte `suggestions_articles`, étape `choisir_nature`) ; le choix d'une personne gagne dans la vue.
       if (u.pathname === '/action/suggestions_articles') {
         if (faux.refusNature) return rep({ code: faux.refusNature.code, message: faux.refusNature.message }, faux.refusNature.statut ?? 409);
@@ -260,6 +262,21 @@ test('3 sur un champ déjà corrigé, « Remettre cette valeur » se voit dès l
   await suggestion.locator('[data-action="remettre-valeur"]').click();
   await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('FA-2026-0412');
   expect((await gestes(page)).at(-1)).toEqual({ nom: 'revenir_valeur_lue', facture_id: 'a1', champ: 'numero' });
+});
+
+// 22/12/2026 : un crayon ouvert juste après « Enregistrer », pendant que la fiche est relue, montrait l'ANCIENNE valeur (et l'enregistrer annulait la correction).
+// La page reste occupée (crayons grisés) jusqu'à la fin de la relecture ; le crayon rouvert montre la valeur corrigée.
+test('3 relecture lente après « Enregistrer » : crayons grisés pendant la relecture, puis le crayon rouvert montre la valeur corrigée', async ({ page }) => {
+  await ouvrir(page);
+  await page.evaluate(() => { window.__lenteurRelecture = 1500; });
+  await crayonChamp(page, 'numero').click();
+  await saisie(page, 'numero').fill('X-1');
+  await enregistrer(page);
+  await expect(crayonChamp(page, 'numero')).toBeDisabled();
+  await expect(crayonChamp(page, 'numero')).toBeEnabled({ timeout: 15000 });
+  await expect(champ(page, 'numero').locator('.valeur-lue')).toHaveText('X-1');
+  await crayonChamp(page, 'numero').click();
+  await expect(saisie(page, 'numero')).toHaveValue('X-1');
 });
 
 test('3 le type (Facture / Avoir) corrigé a aussi « Remettre cette valeur » ; un champ jamais corrigé n’en a pas', async ({ page }) => {
