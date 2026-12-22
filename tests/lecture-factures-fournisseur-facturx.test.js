@@ -231,10 +231,12 @@ describe('repères : départage des lignes par le bon', () => {
     const liste = rep({ pages, lignes, bons: [bons[0], bonDe('1000000009', 2, { chantier: null })], extraction: extraction([10, 10]) });
     assert.deepEqual(par(liste, 'ligne').map((r) => [r.position, Math.round(r.y * 100)]), [[1, 16]]);
   });
-  test('deux lignes du même bon sur le même article : aucune des deux n\'est posée sur une rangée devinée', () => {
+  // Modifié le 21/12/2026 (règle commune des cadres, critère C3 du brief) : deux lignes jumelles du MÊME bon prouvé sont départagées par l'ordre des lignes dans la zone de ce bon
+  // (avant : aucune des deux). La rangée jumelle du bon voisin n'est jamais prise.
+  test('deux lignes du même bon sur le même article : départagées par l\'ordre dans la zone de leur bon, jamais sur la rangée de l\'autre bon', () => {
     const p = [[pages[0][0], pages[0][1], pages[0][2], rangee(0.18, 'REF1', '1,0000', 'Article A', '10,00'), pages[0][3], pages[0][4], rangee(0.4, 'REF9', '1,0000', 'Autre', '5,00')]];
     const liste = rep({ pages: p, lignes: [lignePos(1, 'REF1', 10), lignePos(2, 'REF1', 10), lignePos(3, 'REF9', 5)], bons: [bonDe('1000000001', 1, { derniere_ligne: 2, chantier: null }), bonDe('1000000002', 3, { date: '2032-04-08', chantier: null })], extraction: extraction([10, 10, 5]) });
-    assert.deepEqual(par(liste, 'ligne').map((r) => r.position), [3]);
+    assert.deepEqual(par(liste, 'ligne').map((r) => [r.position, Math.round(r.y * 100)]).sort((x, y) => x[0] - y[0]), [[1, 16], [2, 18], [3, 40]]);
   });
   test('un cadre déjà posé n\'est jamais déplacé ni effacé', () => {
     const lignes2 = [lignePos(1, 'REF1', 10), lignePos(2, 'REF7', 7)];
