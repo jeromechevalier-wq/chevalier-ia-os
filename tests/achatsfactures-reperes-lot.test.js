@@ -128,6 +128,7 @@ function monde({ moteur = 'notre_code', installee = true, notesFaux = false, cou
       if (sql === S.images_suite) return { rows: [{ n: non(v[0]).filter((p) => ['image', 'pdf_scanne'].includes(p.genre)).length }] };
       if (sql === S.utilises_aujourdhui) return { rows: [{ n: e.passages.filter((p) => p.appel_le !== null && aujourdhui(p.appel_le)).length }] };
       if (sql === S.cout_connu) { const c = e.passages.filter((p) => p.cout_eur !== null); return { rows: [{ total: c.reduce((s, p) => s + p.cout_eur, 0), moyenne: c.length ? c.reduce((s, p) => s + p.cout_eur, 0) / c.length : null }] }; }
+      if (sql === S.cout_reservation) { const c = e.passages.filter((p) => p.cout_eur !== null); return { rows: [{ total: c.reduce((t, p) => t + p.cout_eur, 0), maximum: c.length ? Math.max(...c.map((p) => p.cout_eur)) : null, en_cours: e.passages.filter((p) => p.issue === 'en_cours' && e.horloge - p.appel_le <= 4 * 60 * 1000).length }] }; }
       if (sql === S.essai_factures) return { rows: choisies(v[0]).map((p) => { const f = e.factures.get(p.facture_id); return { facture_id: p.facture_id, numero: f.numero, date: f.date, genre: p.genre, issue: p.issue, nb_reperes: p.nb_reperes, cout_eur: p.cout_eur, ordre: f.date }; }).sort((a, b) => b.ordre.localeCompare(a.ordre) || a.facture_id.localeCompare(b.facture_id)) };
       if (sql === S.candidates) { const [lot, n] = v; return { rows: rattrapables().filter((f) => !non(lot).some((p) => p.facture_id === f.id)).slice(0, n).map((f) => ({ id: f.id })) }; }
       if (sql === S.restant) return { rows: [{ n: rattrapables().filter((f) => !non(v[0]).some((p) => p.facture_id === f.id)).length }] };
@@ -214,8 +215,10 @@ function fausseFiche({ fiche = { comptes_jerome_seul: [TITULAIRE] }, panne = fal
   return Object.assign(f, {
     async document(c, id) { f.lectures += 1; if (panne) throw new Error('panne'); const d = f.docs.get(`${c}/${id}`); return d ? { ...d, id } : null; },
     nouvelId() { f.ids += 1; return `audit-${f.ids}`; },
-    async appliquer(lot) {
+    async appliquer(lot, { attendus = [] } = {}) {
       if (panne) throw new Error('panne');
+      f.attendus = attendus;
+      for (const a of attendus) { if (JSON.stringify(f.docs.get(`${a.collection}/${a.id}`) ?? null) !== JSON.stringify(a.avant)) { const e = new Error('conflit'); e.code = 'conflit'; throw e; } }
       f.lots.push(lot);
       for (const e of lot) {
         const cle = `${e.collection}/${e.id}`;
@@ -1057,10 +1060,10 @@ describe('12d correctifs de relecture : deux lots, genre, annulation, coût, gar
       m.ajouterFacture(n, { fichier: PDF_TEXTE, lignes });
       f.lignes.forEach((l, j) => (l.r ?? []).forEach((nature) => m.reperes.push({ id: `g-${n}-${m.reperes.length}`, facture_id: uuid(n), archive: nature.endsWith('!'), nature: nature.replace('!', ''), position: j + 1 })));
       const actifs = m.reperes.filter((x) => x.facture_id === uuid(n) && !x.archive).length;
-      passageManuel(m, A, 'essai', n, { genre: f.genre ?? 'facturx', issue: actifs > 0 ? 'trouves' : 'aucun_cadre', nb_lignes: lignes.length, nb_reperes: actifs, traite_le: m.horloge });
+      passageManuel(m, A, 'suite', n, { genre: f.genre ?? 'facturx', issue: actifs > 0 ? 'trouves' : 'aucun_cadre', nb_lignes: lignes.length, nb_reperes: actifs, traite_le: m.horloge });
     });
     m.ajouterFacture(99, { fichier: PDF_TEXTE });
-    passageManuel(m, A, 'essai', 99, { genre: 'facturx', issue: 'prevu', nb_lignes: 2, nb_reperes: 0 });
+    passageManuel(m, A, 'suite', 99, { genre: 'facturx', issue: 'prevu', nb_lignes: 2, nb_reperes: 0 });
     return { m, r: await service(m).appeler('traiter', { lot_id: A }) };
   };
   const ECO = { d: 'Éco-contribution', r: [] };
@@ -1414,8 +1417,8 @@ describe('C5a l\'essai de dix scans, le plafond réglable, l\'arrêt qui dit pou
     assert.equal(m2.passages.filter((x) => x.issue === 'prevu').length, 10);
   });
 
-  test('C5a.2 plafond par défaut : 1 € (fiche sans champ, champ hors bornes, fiche illisible ou absente) ; l\'état le rend', async () => {
-    for (const donnees of [undefined, fausseFiche(), fausseFiche({ fiche: { [CHAMP_PLAFOND_IA]: 50 } }), fausseFiche({ fiche: { [CHAMP_PLAFOND_IA]: '3' } }), fausseFiche({ panne: true }), fausseFiche({ fiche: null })]) {
+  test('C5a.2 plafond par défaut : 1 € (fiche sans champ, champ hors bornes, fiche absente, accès non branché) ; l\'état le rend', async () => {
+    for (const donnees of [undefined, fausseFiche(), fausseFiche({ fiche: { [CHAMP_PLAFOND_IA]: 50 } }), fausseFiche({ fiche: { [CHAMP_PLAFOND_IA]: '3' } }), fausseFiche({ fiche: null })]) {
       const m = monde();
       m.ajouterFacture(1, { fichier: PDF_TEXTE });
       const etat = await service(m, { donnees }).appeler('etat');
@@ -1472,6 +1475,7 @@ describe('C5a l\'essai de dix scans, le plafond réglable, l\'arrêt qui dit pou
     assert.equal(ligne.donnees.via, 'ecran');
     assert.deepEqual(ligne.donnees.champsModifies, ['reperes_ia_plafond_eur']);
     assert.deepEqual([copie.donnees.avant, copie.donnees.apres], [{ reperes_ia_plafond_eur: null }, { reperes_ia_plafond_eur: 3 }]);
+    assert.deepEqual(fiche.attendus, [{ collection: 'reglages_maison', id: 'maison', avant: { comptes_jerome_seul: [TITULAIRE], comptes_autorises: [ADMIN] } }], 'la fiche lue est gardée en attendus : copie « avant » jamais périmée');
     assert.deepEqual(fiche.docs.get('reglages_maison/maison').comptes_jerome_seul, [TITULAIRE], 'les comptes restent');
     assert.equal((await appeler('etat')).plafond_ia_eur, 3);
     assert.equal(m.lectures, 1, 'le réglage n\'ouvre pas la base (seul l\'état l\'a lue)');
@@ -1513,11 +1517,11 @@ describe('C5a l\'essai de dix scans, le plafond réglable, l\'arrêt qui dit pou
       const lignes = Array.from({ length: 10 }, (_, j) => ({ position: j + 1, reference_fournisseur: `R-${j}`, designation: 'Tube cuivre 16 mm', quantite: 1, montant_ht: 10, ajoutee_a_la_main: false, cree_le: 0 }));
       m.ajouterFacture(n, { fichier: PDF_TEXTE, lignes });
       for (let j = 0; j < 6; j += 1) m.reperes.push({ id: `c-${n}-${j}`, facture_id: uuid(n), archive: false, nature: 'ligne', position: j + 1 });
-      m.passages.push({ id: `pc-${n}`, seq: 900 + n, lot: A, etape: 'essai', facture_id: uuid(n), genre: 'pdf_scanne', issue: 'trouves', tentatives: 1, appel_ia: true, appel_le: null, cout_eur: 0.002,
+      m.passages.push({ id: `pc-${n}`, seq: 900 + n, lot: A, etape: m.etapeC5a ?? 'suite', facture_id: uuid(n), genre: 'pdf_scanne', issue: 'trouves', tentatives: 1, appel_ia: true, appel_le: null, cout_eur: 0.002,
         nb_lignes: 10, nb_reperes: 6, reperes_ids: [], plan_appels: 6, plan_estimation_centimes: 1, lot_confirme_le: 1, verrou: null, traite_le: m.horloge });
     }
     m.ajouterFacture(99, { fichier: PDF_SCAN });
-    m.passages.push({ id: 'pc-99', seq: 999, lot: A, etape: 'essai', facture_id: uuid(99), genre: 'pdf_scanne', issue: 'prevu', tentatives: 0, appel_ia: false, appel_le: null, cout_eur: null,
+    m.passages.push({ id: 'pc-99', seq: 999, lot: A, etape: m.etapeC5a ?? 'suite', facture_id: uuid(99), genre: 'pdf_scanne', issue: 'prevu', tentatives: 0, appel_ia: false, appel_le: null, cout_eur: null,
       nb_lignes: null, nb_reperes: null, reperes_ids: [], plan_appels: 6, plan_estimation_centimes: 1, lot_confirme_le: 1, verrou: null });
     const avant = JSON.stringify({ p: m.passages, r: m.reperes });
     const r = await service(m).appeler('traiter', { lot_id: A, confirme: jetonDuPlan(A, 6, 1) });
@@ -1527,5 +1531,96 @@ describe('C5a l\'essai de dix scans, le plafond réglable, l\'arrêt qui dit pou
     assert.equal(JSON.stringify({ p: m.passages, r: m.reperes }), avant, 'rien n\'a bougé : ni repère, ni passage');
     assert.equal(m.appelsIA.length, 0);
     assert.equal(NON_RETROUVES_MAX, 0.3, 'le seuil reste 30 %');
+  });
+});
+
+describe('C5a correctifs de relecture : réservation, plafond illisible, essai qui mesure', () => {
+  const ancien = (m, cout, extra = {}) => m.passages.push({ id: `pa-${m.passages.length}`, seq: m.passages.length, lot: uuid(900), etape: 'essai', facture_id: uuid(1), genre: 'pdf_scanne', issue: 'annule', tentatives: 1, appel_ia: true,
+    appel_le: m.horloge - 86_400_000 * 3, cout_eur: cout, nb_lignes: 2, nb_reperes: 0, reperes_ids: [], plan_appels: 1, plan_estimation_centimes: 1, lot_confirme_le: 1, verrou: null, ...extra });
+
+  test('C5a.R1 réservation : le plafond se recontrôle sous le verrou du jour ; coût connu + l\'appel au plus cher déjà vu au-dessus du plafond : arrêt, aucun appel', async () => {
+    const m = monde();
+    m.ajouterFacture(2, { fichier: PDF_SCAN });
+    ancien(m, 0.95); ancien(m, 0.04);   // 0,99 € déjà dépensés ; le plus cher : 0,95 €
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.arret, 'cout_espace');
+    assert.match(r.message, /dépasserait 1 €/);
+    assert.equal(m.appelsIA.length, 0);
+    assert.equal(m.passages.find((x) => x.lot === p.lot_id && x.genre === 'pdf_scanne').issue, 'prevu', 'rien n\'est perdu : le passage reste à faire');
+    // Avec de la marge (plafond de 3 €), le même appel passe.
+    const m2 = monde();
+    m2.ajouterFacture(2, { fichier: PDF_SCAN });
+    ancien(m2, 0.95); ancien(m2, 0.04);
+    const t2 = service(m2, { donnees: fausseFiche({ fiche: { [CHAMP_PLAFOND_IA]: 3 } }) });
+    const p2 = await preparerTout(t2.appeler, 'essai');
+    await t2.appeler('traiter', { lot_id: p2.lot_id, confirme: p2.jeton_plan });
+    assert.equal(m2.appelsIA.length, 1);
+  });
+
+  test('C5a.R2 réservation : les appels EN COURS dans un autre lot comptent ; premier appel sans coût connu : il passe', async () => {
+    const m = monde();
+    m.ajouterFacture(2, { fichier: PDF_SCAN });
+    ancien(m, 0.3); ancien(m, 0.3, { issue: 'en_cours', appel_le: m.horloge - 60_000, cout_eur: null, lot: uuid(901), etape: 'suite', facture_id: uuid(3) });
+    ancien(m, 0.3, { issue: 'en_cours', appel_le: m.horloge - 60_000, cout_eur: null, lot: uuid(901), etape: 'suite', facture_id: uuid(4) });
+    // 0,30 € connus, deux appels en cours ailleurs : 0,30 + 0,30 × 3 = 1,20 € > 1 €
+    const t = service(m);
+    const p = await preparerTout(t.appeler, 'essai');
+    assert.equal((await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan })).arret, 'cout_espace');
+    assert.equal(m.appelsIA.length, 0);
+    const neuf = monde();
+    neuf.ajouterFacture(1, { fichier: PDF_SCAN });
+    const tn = service(neuf);
+    const pn = await preparerTout(tn.appeler, 'essai');
+    await tn.appeler('traiter', { lot_id: pn.lot_id, confirme: pn.jeton_plan });
+    assert.equal(neuf.appelsIA.length, 1, 'aucun coût connu : l\'appel passe');
+  });
+
+  test('C5a.R3 plafond illisible (erreur de lecture de la fiche) : l\'état le dit, le traitement s\'arrête par prudence, rien n\'est écrit ni effacé', async () => {
+    const m = monde();
+    m.ajouterFacture(1, { fichier: PDF_SCAN }); m.ajouterFacture(2, { fichier: PDF_TEXTE });
+    const t = service(m, { donnees: fausseFiche({ panne: true }) });
+    const etat = await t.appeler('etat');
+    assert.equal(etat.plafond_ia_eur, null);
+    assert.equal(etat.plafond_illisible, true);
+    const p = await preparerTout(t.appeler, 'essai');
+    const avant = JSON.stringify({ p: m.passages.map(({ lot_confirme_le, plan_appels, plan_estimation_centimes, ...x }) => x), r: m.reperes });
+    const r = await t.appeler('traiter', { lot_id: p.lot_id, confirme: p.jeton_plan });
+    assert.equal(r.arret, 'plafond_illisible');
+    assert.equal(r.message, 'Arrêté : le plafond d\'IA de cet espace est illisible pour l\'instant, je m\'arrête par prudence. Je ne reprends rien tout seul. Rien n\'est perdu.');
+    assert.equal(m.appelsIA.length, 0);
+    assert.equal(JSON.stringify({ p: m.passages.map(({ lot_confirme_le, plan_appels, plan_estimation_centimes, ...x }) => x), r: m.reperes }), avant);
+  });
+
+  test('C5a.R4 écriture du plafond : la fiche a changé entre la lecture et l\'écriture : refus, rien n\'est écrit', async () => {
+    const fiche = fausseFiche();
+    const document = fiche.document;
+    fiche.document = async (c, id) => { const d = await document(c, id); fiche.docs.set('reglages_maison/maison', { ...fiche.docs.get('reglages_maison/maison'), reperes_ia_plafond_eur: 2 }); return d; };
+    await refus(service(monde(), { donnees: fiche }).appeler('plafond', { plafond_eur: 3 }), 'plafond_indisponible');
+    assert.equal(fiche.lots.length, 0);
+  });
+
+  test('C5a.5 pendant l\'essai de dix, plus de 30 % de lignes sans cadre n\'arrête PAS le lot ; l\'état dit le taux (lignes sans cadre sur lignes mesurées)', async () => {
+    const m = monde();
+    m.etapeC5a = 'essai';
+    const A = uuid(801);
+    for (let n = 1; n <= 5; n += 1) {
+      const lignes = Array.from({ length: 10 }, (_, j) => ({ position: j + 1, reference_fournisseur: `R-${j}`, designation: 'Tube cuivre 16 mm', quantite: 1, montant_ht: 10, ajoutee_a_la_main: false, cree_le: 0 }));
+      m.ajouterFacture(n, { fichier: PDF_TEXTE, lignes });
+      for (let j = 0; j < 6; j += 1) m.reperes.push({ id: `c-${n}-${j}`, facture_id: uuid(n), archive: false, nature: 'ligne', position: j + 1 });
+      m.passages.push({ id: `pc-${n}`, seq: 900 + n, lot: A, etape: 'essai', facture_id: uuid(n), genre: 'pdf_texte', issue: 'trouves', tentatives: 0, appel_ia: false, appel_le: null, cout_eur: null,
+        nb_lignes: 10, nb_reperes: 6, reperes_ids: [], plan_appels: 0, plan_estimation_centimes: 0, lot_confirme_le: 1, verrou: null, traite_le: m.horloge });
+    }
+    m.ajouterFacture(99, { fichier: PDF_TEXTE });
+    m.passages.push({ id: 'pc-99', seq: 999, lot: A, etape: 'essai', facture_id: uuid(99), genre: 'pdf_texte', issue: 'prevu', tentatives: 0, appel_ia: false, appel_le: null, cout_eur: null,
+      nb_lignes: null, nb_reperes: null, reperes_ids: [], plan_appels: 0, plan_estimation_centimes: 0, lot_confirme_le: 1, verrou: null });
+    const t = service(m);
+    const r = await t.appeler('traiter', { lot_id: A, confirme: jetonDuPlan(A, 0, 0) });
+    assert.notEqual(r.arret, 'reperes_manquants');
+    assert.equal(r.fait, true);
+    const etat = await t.appeler('etat');
+    assert.equal(etat.essai.lignes_mesurees >= 50, true);
+    assert.equal(etat.essai.lignes_sans_cadre >= 20, true);
   });
 });

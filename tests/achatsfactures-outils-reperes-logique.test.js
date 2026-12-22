@@ -149,3 +149,11 @@ test('C5a.2 l’écran appelle l’action `plafond` par l’action directe, jama
   assert.match(src, /bouton\('Changer le plafond', 'changer-plafond', \(\) => changerPlafond\(\)\)/);
   assert.doesNotMatch(src, /appelerActionMetier/);
 });
+
+test('C5a.5 le bilan de l’essai dit le taux de lignes sans cadre ; rien mesuré : pas de phrase', async () => {
+  const { phraseCadresEssai } = await import('../js/modules/achatscommun/reglage-outils-reperes-logique.js');
+  assert.equal(phraseCadresEssai({ lignes_mesurees: 12, lignes_sans_cadre: 6 }), 'Cadres : 6 lignes sur 12 sans cadre (50 %). Au-delà de 30 %, « Continuer sur les autres » s’arrêtera.');
+  assert.equal(phraseCadresEssai({ lignes_mesurees: 12, lignes_sans_cadre: 0 }), 'Cadres : les 12 lignes mesurées ont leur cadre.');
+  assert.equal(phraseCadresEssai({ lignes_mesurees: 0 }), null);
+  assert.equal(phraseCadresEssai(null), null);
+});

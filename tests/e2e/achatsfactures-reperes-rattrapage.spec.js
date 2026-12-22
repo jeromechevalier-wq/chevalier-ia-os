@@ -28,7 +28,7 @@ async function ouvrir(page, o = {}) {
       if (c.panne) return rep({ message: 'panne' }, 503);
       if (c.moteur !== 'notre_code') return rep({ ok: true, moteur: 'moteur_n8n' });
       if (c.nonInstalle) return rep({ ok: true, moteur: 'notre_code', non_installe: true });
-      const essai = S.essai && !(S.suite && S.suite.plan_confirme) ? { lot_id: S.essai.lot_id, statut: S.essai.statut, factures: S.essai.factures, cout_eur: S.essai.factures.reduce((t, f) => t + (f.cout_eur ?? 0), 0), plan_appels: c.scans === 0 ? 0 : genres.filter((g) => g === 'pdf_scanne').length, plan_estimation_centimes: S.essai.coutConnu, jeton_plan: 'jeton-essai' } : null;
+      const essai = S.essai && !(S.suite && S.suite.plan_confirme) ? { lot_id: S.essai.lot_id, statut: S.essai.statut, factures: S.essai.factures, cout_eur: S.essai.factures.reduce((t, f) => t + (f.cout_eur ?? 0), 0), plan_appels: c.scans === 0 ? 0 : genres.filter((g) => g === 'pdf_scanne').length, plan_estimation_centimes: S.essai.coutConnu, jeton_plan: 'jeton-essai', lignes_mesurees: S.essai.statut === 'termine' ? 12 : 0, lignes_sans_cadre: S.essai.statut === 'termine' ? 6 : 0 } : null;
       const suite = S.suite ? { lot_id: S.suite.lot_id, total: S.suite.total, faits: S.suite.total - S.suite.reste, reste: S.suite.reste, cout_eur: 0, plan_appels: 2, plan_estimation_centimes: S.suite.estimation, jeton_plan: 'jeton-suite', plan_confirme: S.suite.plan_confirme } : null;
       return rep({ ok: true, moteur: 'notre_code', a_rattraper: S.suite ? S.suite.reste : S.aRattraper, avec_reperes: S.avec, sans_cadre_sur: 0, images: S.suite ? 2 : null, essai, suite, reste_aujourdhui: 196, cout_connu_eur: 0, plafond_ia_eur: S.plafond, plafond_ia_min_eur: 0.1, plafond_ia_max_eur: 10 });
     };
@@ -141,6 +141,7 @@ test('12d.22 la liste des dix reste affichée après l’essai, avec le lien ver
   await expect(bilan).toContainText(/0,04\s€/);
   const lignes = section(page).locator('[data-role="liste-essai"] tbody tr');
   await expect(lignes).toHaveCount(10);
+  await expect(section(page).locator('[data-role="cadres-essai"]')).toHaveText('Cadres : 6 lignes sur 12 sans cadre (50 %). Au-delà de 30 %, « Continuer sur les autres » s’arrêtera.');   // C5a.5
   await expect(lignes.first()).toContainText('A-10432');
   await expect(lignes.first()).toContainText('12 repères');
   await expect(lignes.first().locator('a')).toHaveText('Ouvrir la facture');

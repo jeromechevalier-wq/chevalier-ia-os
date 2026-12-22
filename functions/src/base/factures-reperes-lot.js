@@ -61,6 +61,7 @@ export const eurosEnClair = (centimes) => (centimes % 100 === 0 ? `${centimes / 
 /** Le message de l'arrêt « coût de l'espace » : il dit le plafond en vigueur. */
 export const messageCoutEspace = (centimes) => `Arrêté : le coût de l'IA dépasserait ${eurosEnClair(centimes)} pour cet espace. Je ne reprends rien tout seul. Rien n'est perdu.`;
 export const MESSAGE_PLAFOND_INVALIDE = `Le plafond doit être un montant de ${String(PLAFOND_IA_MIN_EUR).replace('.', ',')}0 € à ${PLAFOND_IA_MAX_EUR} €, au centime près.`;
+export const MESSAGE_PLAFOND_ILLISIBLE = 'Arrêté : le plafond d\'IA de cet espace est illisible pour l\'instant, je m\'arrête par prudence. Je ne reprends rien tout seul. Rien n\'est perdu.';
 export const MESSAGE_PLAFOND_INDISPONIBLE = 'Le plafond n\'a pas pu être enregistré : réessaie dans un instant. Rien n\'a changé.';
 // Valeur provisoire : un lot normal sur factures hétérogènes en donne facilement 15 à 30 % ; en dessous de 30 % on continue (seuil non encore tranché par le propriétaire).
 // Le taux est pondéré par lignes et se compte EN DIRECT (pas avec nb_lignes / nb_reperes du passage) : lignes lues actives, hors éco-contributions (jamais de cadre, décision du propriétaire) ;
@@ -111,6 +112,9 @@ const SQL = Object.freeze({
   images_suite: "select count(*)::int as n from public.factures_reperes_passages where lot = $1::uuid and issue <> 'annule' and genre in ('image', 'pdf_scanne')",
   utilises_aujourdhui: "select count(*)::int as n from public.factures_reperes_passages where appel_le >= date_trunc('day', now() at time zone 'Europe/Paris') at time zone 'Europe/Paris'",
   cout_connu: 'select coalesce(sum(cout_eur), 0)::float8 as total, avg(cout_eur)::float8 as moyenne from public.factures_reperes_passages where cout_eur is not null',
+  // C5a (relecture) : sous le verrou du jour, le plafond d'argent de l'espace se recontrôle avant chaque appel : coût connu, coût max d'un passage, appels en cours (tous lots).
+  cout_reservation: "select coalesce(sum(cout_eur) filter (where cout_eur is not null), 0)::float8 as total, max(cout_eur)::float8 as maximum, "
+    + "(count(*) filter (where issue = 'en_cours' and appel_le >= now() - interval '4 minutes'))::int as en_cours from public.factures_reperes_passages",
   essai_factures: 'select p.facture_id, f.numero, f.date_facture::text as date, p.genre, p.issue, p.nb_reperes, p.cout_eur::float8 as cout_eur from public.factures_reperes_passages p '
     + "join public.factures f on f.id = p.facture_id where p.lot = $1::uuid and p.issue not in ('recense', 'annule') order by f.date_facture desc nulls last, p.facture_id",
   candidates: `select x.id from (${SQL_RATTRAPABLES}) x where not exists (select 1 from public.factures_reperes_passages q where q.lot = $1::uuid and q.facture_id = x.id and q.issue <> 'annule') `
@@ -313,7 +317,9 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
               const p = (await cx.interroger(SQL.progression, [lot])).rows[0];
               const plan = await planAffiche(cx, lot);
               const statut = Number(p.reste) === 0 ? 'termine' : (Number(p.faits) > 0 || Number(p.appels_faits) > 0 ? 'en_cours' : 'prepare');
-              essai = { lot_id: lot, statut, factures, cout_eur: Number(p.cout), plan_appels: plan.appels, plan_estimation_centimes: plan.estimation_centimes, jeton_plan: plan.jeton_plan };
+              // C5a (relecture) : le taux de lignes sans cadre de l'essai, dit dans le bilan (l'essai mesure, il ne s'arrête pas à 30 %).
+              const nr = (await cx.interroger(SQL.non_retrouves, [lot, MOTIF_ECO])).rows[0];
+              essai = { lot_id: lot, statut, factures, cout_eur: Number(p.cout), lignes_mesurees: Number(nr?.lignes ?? 0), lignes_sans_cadre: Math.max(0, Number(nr?.lignes ?? 0) - Number(nr?.reperes ?? 0)), plan_appels: plan.appels, plan_estimation_centimes: plan.estimation_centimes, jeton_plan: plan.jeton_plan };
             }
           }
           const limite = await limiteDuJour();
@@ -322,7 +328,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
           return {
             moteur: 'notre_code', a_rattraper: aRattraper, avec_reperes: Number((await cx.interroger(SQL.avec_reperes)).rows[0]?.n ?? 0), sans_cadre_sur: Number((await cx.interroger(SQL.sans_cadre)).rows[0]?.n ?? 0),
             images, essai, suite, reste_aujourdhui: Math.max(0, limite - utilises), cout_connu_eur: Number(cout?.total ?? 0),
-            plafond_ia_eur: plafond / 100, plafond_ia_min_eur: PLAFOND_IA_MIN_EUR, plafond_ia_max_eur: PLAFOND_IA_MAX_EUR,
+            plafond_ia_eur: plafond === null ? null : plafond / 100, ...(plafond === null ? { plafond_illisible: true } : {}), plafond_ia_min_eur: PLAFOND_IA_MIN_EUR, plafond_ia_max_eur: PLAFOND_IA_MAX_EUR,
           };
         });
         noter('ok', r.non_installe ? 'non_installe' : (r.moteur === 'moteur_n8n' ? 'moteur_n8n' : 'etat'));
@@ -437,15 +443,17 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         // Garde-fous voulus par le propriétaire : jamais de reprise automatique, un message en français simple.
         const cc = (await cx.interroger(SQL.cout_connu)).rows[0];
         const coutEspace = Number(cc?.total ?? 0);
+        if (plafond === null) return { arret: 'plafond_illisible', reste: Number(p.reste), message: MESSAGE_PLAFOND_ILLISIBLE };
         if ((estimation ?? 0) > plafond || coutEspace * 100 > plafond) return { arret: 'cout_espace', reste: Number(p.reste), message: messageCoutEspace(plafond) };
-        const nr = (await cx.interroger(SQL.non_retrouves, [lot, MOTIF_ECO])).rows[0];
+        const etapeDuLot = (await cx.interroger(SQL.lot_etape, [lot])).rows[0]?.etape;
         // Le seuil : plus de 30 % de lignes sans repère (exactement 30 % : on continue), hors éco-contributions, compté en direct (voir NON_RETROUVES_MAX).
-        if (Number(nr?.n ?? 0) >= NON_RETROUVES_MIN_PASSAGES && Number(nr.lignes) > 0 && (Number(nr.lignes) - Number(nr.reperes)) / Number(nr.lignes) > NON_RETROUVES_MAX) {
+        // C5a (relecture, décision du pilote à montrer au propriétaire) : seulement pour la SUITE ; l'essai de dix sert à mesurer, son bilan dit le taux sans s'arrêter.
+        const nr = etapeDuLot === 'suite' ? (await cx.interroger(SQL.non_retrouves, [lot, MOTIF_ECO])).rows[0] : null;
+        if (nr && Number(nr?.n ?? 0) >= NON_RETROUVES_MIN_PASSAGES && Number(nr.lignes) > 0 && (Number(nr.lignes) - Number(nr.reperes)) / Number(nr.lignes) > NON_RETROUVES_MAX) {
           const genres = (await cx.interroger(SQL.non_retrouves_genres, [lot, MOTIF_ECO])).rows;
           return { arret: 'reperes_manquants', reste: Number(p.reste), message: messageNonRetrouves(Number(nr.lignes) - Number(nr.reperes), Number(nr.lignes), genres) };
         }
         const coutInconnu = cc?.moyenne === null || cc?.moyenne === undefined;
-        const etapeDuLot = (await cx.interroger(SQL.lot_etape, [lot])).rows[0]?.etape;
         const scansAttendent = etapeDuLot === 'suite' && coutInconnu && Number(p.appels_faits) >= SCANS_SANS_COUT_MAX;
         // Plafond d'argent : deux fois l'estimation figée (seulement si elle existe et n'est pas nulle).
         if (estimation && estimation > 0 && Number(p.cout) * 100 > 2 * estimation) return { arret: 'plafond_cout', reste: Number(p.reste), message: MESSAGE_PLAFOND_COUT };
@@ -584,6 +592,10 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         await cx.interroger(SQL.verrou, ['jour']);
         const limite = await limiteDuJour();
         if (Number((await cx.interroger(SQL.utilises_aujourdhui)).rows[0]?.n ?? 0) >= limite) { await cx.interroger(SQL.erreur, [passage.id, 'plafond']); return { refus: 'plafond' }; }
+        // C5a (relecture) : le plafond d'argent de l'espace, recontrôlé sous le même verrou : coût connu + (cet appel et ceux en cours) × le coût le plus haut déjà vu.
+        // Coût jamais vu (premier appel) : on ne peut rien prévoir, l'appel passe (le contrôle de (A) reste).
+        const c = (await cx.interroger(SQL.cout_reservation)).rows[0] ?? {};
+        if (c.maximum !== null && c.maximum !== undefined && (Number(c.total ?? 0) + Number(c.maximum) * (1 + Number(c.en_cours ?? 0))) * 100 > plafond) return { refus: 'cout_espace' };
         await cx.interroger(SQL.reserver, [passage.id]);
         return { tentative: Number(l.tentatives) + 1 };
       });
@@ -591,6 +603,7 @@ export function creerServiceRepereLot({ lireConfiguration, ouvrirConnexion, stoc
         const p = await resteApres();
         noter('ok', reservation.refus);
         if (reservation.refus === 'deja_fait') return sortie('trouves', { reste: p.reste, fini: p.fini, plafond_atteint: false });
+        if (reservation.refus === 'cout_espace') return { ok: true, lot_id: lot, fait: false, reste: p.reste, plafond_atteint: false, fini: true, arret: 'cout_espace', message: messageCoutEspace(plafond) };
         return { ok: true, lot_id: lot, fait: reservation.refus === 'abandon', ...(reservation.refus === 'abandon' ? { issue: 'abandon' } : {}), reste: p.reste, plafond_atteint: reservation.refus === 'plafond',
           fini: false, ...(reservation.refus === 'deja_en_cours' ? { deja_en_cours: true } : {}) };
       }

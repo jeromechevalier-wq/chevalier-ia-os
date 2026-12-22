@@ -11,7 +11,7 @@ import { estCompteTitulaire } from '../../os/comptes-maison.js';
 import {
   TITRE_SECTION, TITRE_BLOC, LIGNE_TRACE, TEXTE_AIDE, TEXTE_FIN, BULLE_IMAGES, BULLE_COUT_ESSAI, BULLE_COUT_INCONNU, TEXTE_ARRET_MANUEL, TEXTE_EFFACER, LIBELLES_GENRE,
   sectionVisible, rattrapageFini, phraseEtat, phraseEssai, phraseSansScan, rangeesEssai, resultatLigne, coutEssai, avancementEssai, planSuite, avancementRecensement, decisionApresTraiter,
-  eurosDepuisCentimes, dateFr, BULLE_PLAFOND, TEXTE_PLAFOND_AIDE, lignePlafond, bornesPlafond, lirePlafondSaisi, messagePlafondRefuse,
+  eurosDepuisCentimes, dateFr, BULLE_PLAFOND, TEXTE_PLAFOND_AIDE, lignePlafond, bornesPlafond, lirePlafondSaisi, messagePlafondRefuse, phraseCadresEssai,
 } from './reglage-outils-reperes-logique.js';
 
 export const ID_SECTION_OUTILS = 'reglages-outils-reperes';
@@ -95,7 +95,7 @@ export function reglagesOutilsReperes(page, { compte } = {}) {
           bouton('Effacer les repères de l’essai', 'effacer', () => effacer(essai))));
     } else if (essai && essai.statut === 'termine') {
       if (message) enfants.push(dit(message));
-      enfants.push(...vueEssaiTermine(essai, suite));
+      enfants.push(...vueEssaiTermine(essai, suite).filter(Boolean));
     } else {
       if (message) enfants.push(dit(message));
       enfants.push(...vueDepart(essai));
@@ -131,6 +131,7 @@ export function reglagesOutilsReperes(page, { compte } = {}) {
     });
     return [
       h('p', { dataset: { role: 'bilan' } }, `Essai terminé : ${essai.factures.length} factures regardées. Coût de l’essai : `, cout.inconnu ? caseManquante(BULLE_COUT_INCONNU, 'coût de l’essai') : (cout.eur ?? '0,00 €')),
+      phraseCadresEssai(essai) ? h('p', { dataset: { role: 'cadres-essai' } }, phraseCadresEssai(essai)) : null,
       h('div', { class: 'outils-reperes-defile' }, h('table', { class: 'outils-reperes-table', dataset: { role: 'liste-essai' } },
         h('thead', {}, h('tr', {}, h('th', {}, 'Numéro'), h('th', {}, 'Date'), h('th', {}, 'Genre'), h('th', {}, 'Résultat'), h('th', {}, ''))), h('tbody', {}, ...lignes))),
       h('p', { class: 'aide' }, 'Un clic sur « Ouvrir la facture » mène à l’Examiner de cette facture : on clique une ligne et on voit le cadre jaune.'),

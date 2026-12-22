@@ -133,7 +133,15 @@ export function planSuite(suite, genres = null) {
 /** C5a (22/12/2026) : le plafond d'argent de l'IA pour l'espace, réglable par le titulaire. Bornes par défaut (le serveur les rend aussi dans l'état et contrôle de son côté). */
 export const PLAFOND_MIN_EUR = 0.1;
 export const PLAFOND_MAX_EUR = 10;
-export const BULLE_PLAFOND = 'Le serveur n’a pas donné le plafond : le garde-fou de 1 € s’applique.';
+export const BULLE_PLAFOND = 'Plafond illisible pour l’instant : les scans s’arrêtent par prudence. Réessaie dans un instant.';
+/** C5a (relecture) : le taux de cadres de l'essai, dit dans le bilan (l'essai mesure, il ne s'arrête pas à 30 %). « 6 lignes sur 12 sans cadre », « toutes les lignes ont leur cadre », ou null (rien mesuré). */
+export function phraseCadresEssai(essai) {
+  const lignes = entier(essai?.lignes_mesurees);
+  const sans = Math.min(lignes, entier(essai?.lignes_sans_cadre));
+  if (lignes === 0) return null;
+  if (sans === 0) return `Cadres : les ${lignes} lignes mesurées ont leur cadre.`;
+  return `Cadres : ${sans} ${pluriel(sans, 'ligne', 'lignes')} sur ${lignes} sans cadre (${Math.round((sans * 100) / lignes)} %). Au-delà de 30 %, « Continuer sur les autres » s’arrêtera.`;
+}
 export const TEXTE_PLAFOND_AIDE = 'Au-delà de ce montant d’IA pour l’espace, le rattrapage s’arrête tout seul, sans rien perdre.';
 /** La ligne du plafond : { plafond: '3,00 €' | null, depense: '0,02 €' | null }. `plafond` null : l'écran écrit « – ⓘ ». */
 export function lignePlafond(etat) {
