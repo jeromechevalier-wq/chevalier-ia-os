@@ -382,18 +382,26 @@ describe('Contrôles 0 : le plan de la page lit aussi le « Doublon » ciblé d�
   const gros = () => {
     const t = tablesPlan();
     const histo = Array.from({ length: 600 }, (_, i) => ({ id: `g${i}`, statut: 'acceptee', fournisseur: 'Fournisseur Essai', fournisseur_siren: SIREN_ESSAI, numero: `H-${i}`, numero_normalise: `H-${i}`, montant_ht: 100, montant_ttc: 1000 + i }));
-    t.factures = [...t.factures.map((f) => (f.id === 'fa' ? { ...f, numero: 'FA-100', numero_normalise: 'FA-100' } : f)), ...histo];
+    // Données possibles en base (index unique SIREN + n° normalisé) : la jumelle « FA 100 » a la clé d'identité VIDE (numéro corrigé, 074) ; aucune autre facture ne porte « FA-100 ».
+    const jumelle = { id: 'jumelle', statut: 'a_valider', fournisseur: 'Fournisseur Essai', fournisseur_siren: SIREN_ESSAI, numero: 'FA 100', numero_normalise: null, montant_ht: 100, montant_ttc: 120 };
+    t.factures = [...t.factures.map((f) => (f.id === 'fa' ? { ...f, numero: 'FA-100', numero_normalise: 'FA-100' } : f)), ...histo, jumelle];
     return t;
   };
-  test('CG-5 mêmes lectures pour la page et pour le plan, dont UNE lecture ciblée (SIREN + n° normalisé)', async () => {
+  test('CG-5 mêmes lectures pour la page et pour le plan, dont les DEUX lectures ciblées (SIREN + n° normalisé ; SIREN + clé vide)', async () => {
     const page = clientPlan(gros());
     await lecturesDeLaPage(page.client, 'fa');
     const plan = clientPlan(gros());
-    const j = await jouerPlan(plan.client, 'fa');
+    const noms = new Set();
+    const j = await jouerPlan(plan.client, 'fa', { etape: (fid, res) => { const d = etapeSuivante(fid, res); d.forEach((x) => noms.add(x.nom)); return d; } });
     const duPlan = j.lectures.map((l) => cleDeLecture(l.table, l.options));
     expect([...compte(duPlan)].sort()).toEqual([...compte(page.appels)].sort());
     expect(j.omises).toBe(0);
     expect(page.appels.filter((k) => k.includes('numero_normalise') && k.includes('FA-100')).length).toBe(1);
+    expect(page.appels.filter((k) => k.includes('"numero_normalise","is.null"')).length).toBe(1);
+    expect(noms.has('voisines_doublon') && noms.has('voisines_doublon_vides')).toBe(true);
+    // la lecture « clé vide » rend bien la jumelle
+    const vides = j.lectures.find((l) => (l.options.filtres ?? []).some(([c, op]) => c === 'numero_normalise' && op === 'is'));
+    expect(vides.lignes.map((x) => x.id)).toContain('jumelle');
   });
   test('CG-7 moins de 500 factures : aucune lecture ciblée dans le plan', async () => {
     const { client } = clientPlan(tablesPlan());

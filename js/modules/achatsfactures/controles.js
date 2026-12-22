@@ -353,9 +353,6 @@ export function numeroNormalise(n) {
   return v || null;
 }
 
-/** Rouge : même fournisseur (SIREN) et même numéro qu'une facture déjà acceptée (la base refuserait d'ailleurs l'acceptation).
- *  Orange : même numéro qu'une facture encore à valider, ou, sans numéro lu, même montant TTC et même date qu'une facture non refusée.
- *  Gris : SIREN non lu, ou ni numéro ni repli possible. Les factures refusées ne comptent pas. */
 /**
  * Contrôles 0 (22/12/2026) : ce que le contrôle « Doublon » compare, pour LIRE seulement ces factures-là (fournisseur de 500 factures ou plus).
  * La MÊME lecture du numéro que `controleDoublon` : `{ numero }` (numéro normalisé), sinon `{ ttc, date }` (même TTC et même date), sinon null (rien à comparer : le contrôle ne lit aucune voisine).
@@ -372,6 +369,9 @@ export function cleDoublon(f) {
 export const numeroDeVoisine = (a) => a?.numero_normalise ?? numeroNormalise(a?.numero);
 export const ttcDateDeVoisine = (a) => (a?.montant_ttc != null && a?.date_facture ? `${Math.round(a.montant_ttc * 100)}|${a.date_facture}` : null);
 
+/** Rouge : même fournisseur (SIREN) et même numéro qu'une facture déjà acceptée (la base refuserait d'ailleurs l'acceptation).
+ *  Orange : même numéro qu'une facture encore à valider, ou, sans numéro lu, même montant TTC et même date qu'une facture non refusée.
+ *  Gris : SIREN non lu, ou ni numéro ni repli possible. Les factures refusées ne comptent pas. */
 export function controleDoublon(f, autres) {
   const base = { id: 'doublon', titre: 'Doublon' };
   const siren = f.fournisseur_siren ?? sirenDe(f.extraction);
