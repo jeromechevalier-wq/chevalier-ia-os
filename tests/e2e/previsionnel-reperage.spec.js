@@ -168,7 +168,8 @@ test('12b.2 balance Excel : rien ne change (tableau des comptes, ligne éclairé
   await expect(panneau.locator('.pdf-repere, [data-role="reperage-info"]')).toHaveCount(0);
 });
 
-test('12b.16 cohérence : le bulletin et la balance utilisent le même cadre (même classe, même jaune, même trait noir), lisible en mode clair et sombre', async ({ page }) => {
+// Modifié par la décision du 22/12/2026 (A9, D12 : « surligneur léger pour tous les cadres, partout, Prévisionnel compris »).
+test('12b.16 cohérence : le bulletin et la balance utilisent le même cadre (même classe, surligneur léger : jaune pâle, contour doré), lisible en mode clair et sombre', async ({ page }) => {
   await ouvrir(page, { preparer: deposerBalances });
   await caseDe(page, 'Produit 1', 2).locator('[data-action="ouvrir-origine"]').click();
   await attendreCanvas(page);
@@ -176,7 +177,7 @@ test('12b.16 cohérence : le bulletin et la balance utilisent le même cadre (m�
   for (const theme of ['sombre', 'clair']) {
     await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
     const s = await panneauDe(page).locator('.pdf-repere').first().evaluate((e) => { const c = getComputedStyle(e); return { fond: c.backgroundColor, trait: c.borderTopColor, largeur: c.borderTopWidth }; });
-    expect(s).toEqual({ fond: 'rgba(255, 221, 0, 0.55)', trait: 'rgb(0, 0, 0)', largeur: '2px' });
+    expect(s).toEqual({ fond: 'rgba(255, 214, 0, 0.25)', trait: 'rgb(200, 162, 0)', largeur: '1px' });   // A9 (22/12/2026, D12) : le surligneur léger, partout
   }
   await page.evaluate(() => { document.documentElement.dataset.theme = 'sombre'; });
 });

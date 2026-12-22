@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test'
 import { expect, espion } from './_expect-achatsfactures.js'
 import { positionApresGlissement } from '../js/modules/achatsfactures/pdf-deplacement.js'
+import { vueVersCadres } from '../js/modules/achatscommun/pdf-deplacement.js'
 
 const debut = { x: 100, y: 100, gauche: 200, haut: 300 }
 const max = { x: 500, y: 900 }
@@ -77,5 +78,50 @@ describe('zoom centré avec marge de centrage et espace entre pages', () => {
   })
   test('borné', () => {
     expect(defilementApresZoom({ zoom: 1, gauche: 0, haut: 0 }, { x: 600, y: 0 }, 2, { x: 300, y: 100 }, g).gauche).toBe(300)
+  })
+})
+
+// A9 (22/12/2026) : où va la vue au clic sur une ligne (D9 : jusqu'au cadre ; D10 et D15 : avec le numéro de son bon sur la page d'avant).
+// Vue de 600 px de haut et 500 de large ; pages de 1000 px de haut, l'une sous l'autre (page 2 commence à 1010).
+const vue = (haut = 0, gauche = 0) => ({ haut, gauche, hauteur: 600, largeur: 500, maxHaut: 2400, maxGauche: 400 })
+const r = (haut, bas, gauche = 50, droite = 450) => ({ haut, bas, gauche, droite })
+
+describe('V4 le PDF défile jusqu\'au cadre', () => {
+  test('V4 cadre déjà entièrement visible : rien ne bouge', () => {
+    expect(vueVersCadres({ vue: vue(100), cible: r(300, 330), hautPage: 0 })).toEqual({ haut: 100, gauche: 0, regle: 'visible' })
+  })
+  test('V4 cadre hors de la vue mais visible depuis le haut de sa page : la vue va au haut de la page (comme ‹ ›)', () => {
+    expect(vueVersCadres({ vue: vue(1500), cible: r(300, 330), hautPage: 0 })).toEqual({ haut: 0, gauche: 0, regle: 'page' })
+  })
+  test('V4 zoom fort, cadre en bas de page : la vue descend jusqu\'à lui (au tiers haut de la vue)', () => {
+    const v = vueVersCadres({ vue: vue(0), cible: r(900, 930), hautPage: 0 })
+    expect(v.regle).toBe('cadre')
+    expect(v.haut).toBe(700)
+    expect(900 >= v.haut && 930 <= v.haut + 600).toBe(true)
+  })
+  test('V4 cadre hors de la vue en largeur : la vue se décale pour le montrer entier ; bornée par le défilement possible', () => {
+    const v = vueVersCadres({ vue: vue(0), cible: r(100, 130, 700, 860), hautPage: 0 })
+    expect(v.gauche).toBe(400)
+    expect(vueVersCadres({ vue: vue(0), cible: r(2950, 2980), hautPage: null }).haut).toBe(2400)
+  })
+})
+
+describe('V5 deux cadres : où va la vue (a, b, c)', () => {
+  test('V5 (a) le bon en bas de la page 1 et la ligne en haut de la page 2 tiennent ensemble : les deux sont montrés', () => {
+    const v = vueVersCadres({ vue: vue(1400), cible: r(1100, 1130), avant: r(900, 930), hautPage: 1010 })
+    expect(v.regle).toBe('a')
+    expect(900 >= v.haut && 1130 <= v.haut + 600).toBe(true)
+  })
+  test('V5 (a) déjà tous deux visibles : rien ne bouge', () => {
+    expect(vueVersCadres({ vue: vue(850), cible: r(1100, 1130), avant: r(900, 930), hautPage: 1010 }).haut).toBe(850)
+  })
+  test('V5 (b) ils ne tiennent pas, la ligne est à moins de deux hauteurs visibles du bon : le bon d\'abord, en haut', () => {
+    const v = vueVersCadres({ vue: vue(0), cible: r(1500, 1530), avant: r(900, 930), hautPage: 1010 })
+    expect(v).toEqual({ haut: 888, gauche: 0, regle: 'b' })
+  })
+  test('V5 (c) la ligne est loin du bon (au-delà de deux hauteurs visibles) : la vue va sur la LIGNE cliquée', () => {
+    const v = vueVersCadres({ vue: vue(0), cible: r(2150, 2180), avant: r(900, 930), hautPage: 1010 })
+    expect(v.regle).toBe('c')
+    expect(2150 >= v.haut && 2180 <= v.haut + 600).toBe(true)
   })
 })

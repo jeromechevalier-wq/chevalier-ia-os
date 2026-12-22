@@ -3,7 +3,7 @@
 // Les pages sont dessinées en images (canvas) à la largeur de la zone, nettes sur écran dense ; zoom 50 à 300 %, glisser la feuille à la souris, double-clic (ou double-appui) pour zoomer.
 // Cas : lien impossible ou PDF illisible = message clair + « Réessayer » ; aucun PDF rattaché = message sans bouton. Les réponses tardives d'un lien ou d'un document remplacé sont ignorées (numéro de chargement).
 import { h, icone, remplir } from '../../os/ui.js';
-import { positionApresGlissement, defilementApresZoom, estDoubleAppui, zoomApresDoubleClic, ZOOM_MIN, ZOOM_MAX } from './pdf-deplacement.js';
+import { positionApresGlissement, defilementApresZoom, estDoubleAppui, zoomApresDoubleClic, vueVersCadres, ZOOM_MIN, ZOOM_MAX } from './pdf-deplacement.js';
 
 const PAS = 0.25;
 const RENOUVELLEMENT_MS = 8 * 60 * 1000;
@@ -28,13 +28,17 @@ function chargerPdfjs() {
  * `nom` : comment les lecteurs d'écran appellent le document (le Courrier réutilise ce lecteur pour ses pièces jointes).
  * `pageEntiere` (fiche facture, 07/12/2026) : le cadre a la forme d'une feuille A4, la page tient entière à 100 %, avec « Page x sur N » et ‹ › ; le Courrier aussi.
  * `flechesPages` : cadre en main, ← → changent de page (fiche facture). Le Courrier met false : ses flèches restent celles du changement de pièce.
- * `reperes` (PR 12, Prévisionnel) : un tableau (même vide) ; sans cette option RIEN ne change. Avec elle, chaque page est posée dans un bloc qui porte un calque de cadres (jaune, trait noir) en pourcentages de la page :
- * ils suivent donc le zoom et le redimensionnement sans recalcul. `poserReperes(liste, { page })` remplace les cadres sans recharger le PDF et ouvre la page du premier cadre (ou la page probable `page`).
- * `poserReperes(liste, { ouvrir: false })` (20/12/2026) : pose les cadres SANS changer de page (un cadre toujours affiché, comme le numéro de la facture, ne doit pas déplacer le lecteur à chaque clic).
- * Une liste : [{ page (à partir de 1), x, y, l, h (fractions 0 à 1, origine en haut à gauche), role, libelle }].
- * Renvoie { element, arreter, poserReperes }.
+ * `reperes` (PR 12, Prévisionnel) : un tableau (même vide) ; sans cette option RIEN ne change. Avec elle, chaque page est posée dans un bloc qui porte un calque de cadres (surligneur léger, A9 du 22/12/2026 :
+ * fond jaune pâle qui laisse lire le texte, contour doré fin ; couleurs de css/tokens.css) en pourcentages de la page : ils suivent donc le zoom et le redimensionnement sans recalcul.
+ * `poserReperes(liste, { page })` remplace les cadres sans recharger le PDF et ouvre la page du premier cadre (ou la page probable `page`).
+ * `poserReperes(liste, { ouvrir: false })` (20/12/2026) : pose les cadres SANS changer de page (un choix sans cadre ne doit pas déplacer le lecteur).
+ * `defilerAuCadre` (A9, fiche facture) : au lieu d'aller seulement en haut de la page, la vue va jusqu'au cadre (règle `vueVersCadres` de pdf-deplacement.js) ; un cadre `appui: true` (le numéro du bon
+ * posé sur la page juste avant celle de la ligne) est montré avec elle quand c'est possible. Sans cette option (Prévisionnel), rien ne change.
+ * Une liste : [{ page (à partir de 1), x, y, l, h (fractions 0 à 1, origine en haut à gauche), role, libelle, appui? }].
+ * `retablirPosition()` (A9, D6) : un élément retiré puis reposé dans la page perd sa position de défilement ; la fiche l'appelle après chaque redessin : même page, même zoom, même endroit.
+ * Renvoie { element, arreter, poserReperes, retablirPosition }.
  */
-export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' }, pageEntiere = false, flechesPages = true, reperes = undefined }) {
+export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', page: 'de la facture' }, pageEntiere = false, flechesPages = true, reperes = undefined, defilerAuCadre = false }) {
   const racine = h('div', { class: 'pdf-zone', dataset: { role: 'zone-pdf' } });
   let vivant = true;
   let numero = 0; // chaque (re)chargement prend un numéro : la réponse d'un chargement plus ancien est ignorée
@@ -133,6 +137,42 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
       colonne.scrollTop = hautPage(courante - 1);
       posee = colonne.scrollTop;
     }
+    // A9 (D6) : la dernière position connue tant que la feuille est dans la page ; reposée après un redessin de la fiche (l'élément retiré puis remis revient sinon tout en haut).
+    let memoire = null;
+    colonne.addEventListener('scroll', () => { if (colonne.isConnected && colonne.clientHeight > 0) memoire = { haut: colonne.scrollTop, gauche: colonne.scrollLeft }; }, { passive: true });
+    function retablirPosition() {
+      if (!memoire || !colonne.isConnected || colonne.clientHeight <= 0) return;
+      if (Math.abs(colonne.scrollTop - memoire.haut) < 1 && Math.abs(colonne.scrollLeft - memoire.gauche) < 1) return;
+      const m = memoire;
+      colonne.scrollTop = m.haut; colonne.scrollLeft = m.gauche;
+      posee = colonne.scrollTop;   // le numéro de page ne bouge pas : c'est la même vue
+      memoire = m;
+    }
+    /** A9 (D9, D10, D15) : la vue va jusqu'au(x) cadre(s) du choix (le cadre `appui`, le numéro du bon de la page d'avant, montré avec lui quand c'est possible). */
+    function allerCadres(liste) {
+      const choix = liste.filter((r) => !r.appui);
+      const appui = liste.find((r) => r.appui) ?? null;
+      const cr = colonne.getBoundingClientRect();
+      const rect = (r) => {
+        const b = blocs[r.page - 1];
+        if (!b) return null;
+        const br = b.getBoundingClientRect();
+        const haut = br.top - cr.top + colonne.scrollTop;
+        const gauche = br.left - cr.left + colonne.scrollLeft;
+        return { haut: haut + r.y * br.height, bas: haut + (r.y + r.h) * br.height, gauche: gauche + r.x * br.width, droite: gauche + (r.x + r.l) * br.width };
+      };
+      const rs = choix.map(rect).filter(Boolean);
+      if (!rs.length) return;
+      const cible = { haut: Math.min(...rs.map((r) => r.haut)), bas: Math.max(...rs.map((r) => r.bas)), gauche: Math.min(...rs.map((r) => r.gauche)), droite: Math.max(...rs.map((r) => r.droite)) };
+      const page = choix[0].page;
+      const vue = { haut: colonne.scrollTop, gauche: colonne.scrollLeft, hauteur: colonne.clientHeight, largeur: colonne.clientWidth, maxHaut: colonne.scrollHeight - colonne.clientHeight, maxGauche: colonne.scrollWidth - colonne.clientWidth };
+      const r = vueVersCadres({ vue, cible, avant: appui ? rect(appui) : null, hautPage: page >= 1 && page <= doc.numPages ? hautPage(page - 1) : null });
+      colonne.dataset.regleVue = r.regle;   // lu par les tests (a, b, c, visible, page, cadre)
+      if (r.regle === 'page') { allerPage(page); colonne.scrollLeft = r.gauche; return; }
+      colonne.scrollTop = r.haut; colonne.scrollLeft = r.gauche;
+    }
+    /** Ce que demande la dernière pose : une page (comme avant) ou des cadres (A9, `defilerAuCadre`). */
+    const allerA = (o) => (o.cadres ? allerCadres(o.cadres) : allerPage(o.page));
     if (pageEntiere) {
       majPage(1);
       colonne.addEventListener('scroll', () => {
@@ -176,7 +216,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
         }).catch((e) => { console.warn("PDF page illisible", e?.name); if (a && i === 0) surEchec(); });
       });
       // La page des cadres ne s'ouvre qu'une fois TOUTES les pages à leur taille : sinon le défilement viserait des pages encore vides.
-      if (avecReperes) Promise.all(prets).then(() => { if (a && ouvrirApres) { const p = ouvrirApres; ouvrirApres = null; allerPage(p); } });
+      if (avecReperes) Promise.all(prets).then(() => { if (a && ouvrirApres) { const p = ouvrirApres; ouvrirApres = null; allerA(p); } });
     }
 
     // Les cadres : des `div` en pourcentages de la page, dans le calque de leur page.
@@ -195,9 +235,11 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
         calque.append(h('div', { class: 'pdf-repere', role: 'img', 'aria-label': libelleDuRole(r), dataset: { role: 'repere', roleRepere: r.role ?? '' }, style: `left:${pct(r.x)};top:${pct(r.y)};width:${pct(r.l)};height:${pct(r.h)}` }));
       }
       const cible = ouvrir === false ? null : pageGardee ?? liste[0]?.page ?? page;
-      if (cible && cible >= 1 && cible <= doc.numPages) { ouvrirApres = cible; if (rendus.length >= canvas.length) allerPageApresMiseEnPage(cible); }
+      // A9 : avec `defilerAuCadre`, une liste de cadres fait aller la vue jusqu'à eux (une page gardée ou une liste vide : la page, comme avant).
+      const versCadres = defilerAuCadre && pageGardee === null && liste.some((r) => !r.appui);
+      if (cible && cible >= 1 && cible <= doc.numPages) { ouvrirApres = versCadres ? { cadres: liste } : { page: cible }; if (rendus.length >= canvas.length) allerPageApresMiseEnPage(ouvrirApres); }
     }
-    function allerPageApresMiseEnPage(n) { ouvrirApres = null; requestAnimationFrame(() => { if (a) allerPage(n); }); }
+    function allerPageApresMiseEnPage(o) { ouvrirApres = null; requestAnimationFrame(() => { if (a) allerA(o); }); }
 
     function definirZoom(z, point = null) {
       const avant = { zoom, gauche: colonne.scrollLeft, haut: colonne.scrollTop };
@@ -291,6 +333,7 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
     appliquer();
     return {
       poserReperes,
+      retablirPosition,
       arreter() {
         a = false; window.clearTimeout(delai); obs?.disconnect();
         for (const t of rendus) { try { t.cancel(); } catch { /* déjà fini */ } }
@@ -303,6 +346,8 @@ export function creerZonePdf({ chemin, lienPdf, nom = { zone: 'Facture en PDF', 
   return {
     element: racine,
     arreter() { vivant = false; window.clearInterval(minuteur); fermerSession(); },
+    /** A9 (D6) : après un redessin de la page qui a retiré puis reposé cet élément, la feuille revient à sa position (même page, même zoom, même endroit). */
+    retablirPosition() { session?.retablirPosition?.(); },
     /** PR 12 : remplace les cadres (sans recharger le PDF). Sans l'option `reperes`, ne fait rien. Posés avant la fin du chargement, ils sont appliqués dès que le document est prêt. */
     poserReperes(liste, options = {}) {
       if (!avecReperes) return;
