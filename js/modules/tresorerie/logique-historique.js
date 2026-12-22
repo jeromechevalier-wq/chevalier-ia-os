@@ -1,5 +1,5 @@
 // Module Trésorerie, H1 (17/12/2026) : les MOTS de l'écran « Historique » (gabarit commun js/os/historique-gabarit.js). Logique pure, testée sans navigateur
-// (tests/tresorerie-historique-logique.test.js). AUCUNE règle métier : « défaisable » et sa raison viennent du serveur (porte `tresorerie_lire_historique_global`).
+// (tests/tresorerie-historique-logique.test.js). AUCUNE règle métier (source : porte `tresorerie_lire_historique_global`). 22/12/2026 : plus de « Défaire » dans l'historique.
 // La phrase d'un changement est celle de la fenêtre « Modifier une facture » (resumeHistorique, la même partout) ; le montant signé s'écrit comme dans « Lignes retirées ».
 import { BULLES } from './logique.js';
 import { canalDe } from '../../os/historique-gabarit-logique.js';
@@ -14,9 +14,6 @@ export const TEXTES_HISTORIQUE_TRESO = Object.freeze({
   soldeBanque: 'Solde de la banque',
   reglage: 'Réglage du tableau',
   pasInstalle: 'L’historique n’est pas encore installé sur le serveur de cette maison : il arrivera avec la prochaine mise à jour.',
-  rienDefait: 'Rien n’a été défait.',
-  reessaieInstant: 'Réessaie dans un instant.',
-  reserve: 'Cet écran est réservé aux personnes autorisées.',
   colonnes: Object.freeze({ qui: 'Qui', societe: 'Société', numero: 'N° de facture', montant: 'Montant', surQuoi: 'Sur quoi' }),
 });
 const T = TEXTES_HISTORIQUE_TRESO;
@@ -29,14 +26,6 @@ export const BULLES_HISTORIQUE = Object.freeze({
   nonLue: BULLES.nonLue,
   ligneIntrouvable: 'La ligne de ce changement n’a pas été retrouvée.',
   montantSolde: BULLES.montant,
-  plusRecent: 'Un changement plus récent existe sur cette ligne : défais-le d’abord.',
-  plusRecentFixe: 'Un changement plus récent existe sur cette ligne ; il ne se défait pas d’ici.',
-  pasIci: 'Ce changement ne se défait pas d’ici.',
-  suiteCreer: 'Pour enlever la ligne, ouvre-la et choisis « Retirer ».',
-  suiteDecouper: 'Pour changer les parts, ouvre la ligne et choisis « Redécouper le reste ».',
-  suiteEcran: 'Il se corrige dans son écran.',
-  suiteDefaire: 'Pour revenir en arrière, refais le geste depuis l’Échéancier.',
-  suiteLogiciel: 'Il a été fait par le logiciel.',
 });
 
 // ————— Qui —————
@@ -84,35 +73,6 @@ export function surQuoi(e) {
 
 /** Ce que lit la recherche : société, numéro, phrase, adresse e-mail. */
 export const texteRechercheHistorique = (e) => [e.societe, e.numero, motsHistorique(e).phrase, e.qui].filter(Boolean).join(' ');
-
-// ————— Défaire —————
-/** « Défaire : <phrase>, <société>, <numéro>, <montant signé> ? » en sautant ce qui manque. */
-export function phraseDefaireHistorique(e) {
-  const morceaux = [resumeHistorique(e), e.societe, e.numero, montantSigne(e)].filter(Boolean);
-  return `Défaire : ${morceaux.join(', ')} ?`;
-}
-const ACTIONS_CREER = ['creer_ligne', 'generer_ligne', 'reprise'];
-const ACTIONS_DECOUPER = ['decouper', 'redecouper'];
-const ACTIONS_ECRAN = ['creer_societe', 'modifier_societe', 'fusionner_societes', 'repetition', 'arreter_repetition', 'modifier_repetition', 'solde', 'regler_depart'];
-/** La bulle du ⓘ de la dernière colonne (textes du dessin 3) ; null si le changement se défait ou s'il est déjà défait (phrase barrée). */
-export function bulleNonDefaisableHistorique(e) {
-  if (e.defaisable === true || e.defait === true || e.raison === 'deja_defait') return null;
-  if (e.raison === 'plus_recent') return BULLES_HISTORIQUE.plusRecent;
-  if (e.raison === 'plus_recent_fixe') return BULLES_HISTORIQUE.plusRecentFixe;
-  let suite = '';
-  if (ACTIONS_CREER.includes(e.action)) suite = BULLES_HISTORIQUE.suiteCreer;
-  else if (ACTIONS_DECOUPER.includes(e.action)) suite = BULLES_HISTORIQUE.suiteDecouper;
-  else if (ACTIONS_ECRAN.includes(e.action)) suite = BULLES_HISTORIQUE.suiteEcran;
-  else if (e.action === 'defaire') suite = BULLES_HISTORIQUE.suiteDefaire;
-  else if (parLeLogiciel(e)) suite = BULLES_HISTORIQUE.suiteLogiciel;
-  return suite ? `${BULLES_HISTORIQUE.pasIci} ${suite}` : BULLES_HISTORIQUE.pasIci;
-}
-/** Le refus de « Défaire » : « Rien n'a été défait. » + la raison de la porte (même lecture que messageEcriture). */
-export function refusDefaireHistorique(erreur) {
-  if (erreur?.codeServeur === 'tresorerie_droit_refuse') return T.reserve;
-  const raison = erreur?.code === 'refus' && typeof erreur?.message === 'string' && erreur.message ? erreur.message : T.reessaieInstant;
-  return `${T.rienDefait} ${raison}`;
-}
 
 // ————— Filtres (cases de la fenêtre « Filtres ») —————
 export const TYPES_CHANGEMENT = Object.freeze([
