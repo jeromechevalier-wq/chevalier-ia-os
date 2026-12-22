@@ -56,6 +56,8 @@ export const MESSAGE_A_NEGOCIER_PAS_INSTALLE = 'Ce geste n’est pas encore inst
 /** 053 : la base de cette maison n'a pas encore la note de suivi (la note seule, sans résultat). */
 export const MESSAGE_SUIVI_PAS_INSTALLE = 'La note seule n’est pas encore installée dans la base de cette maison.';
 /** 078 : la base de cette maison n'a pas encore les contacts des fournisseurs. */
+/** 136 (AF5a) : base sans la migration des noms de chantiers lus. */
+export const MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES = 'Les noms de chantiers lus ne sont pas encore installés dans la base de cette maison.';
 export const MESSAGE_CONTACTS_PAS_INSTALLES = 'Les contacts des fournisseurs ne sont pas encore installés dans la base de cette maison.';
 /** 079 : la base de cette maison n'a pas encore « noter un appel » ni « Annuler » un contact. */
 export const MESSAGE_APPEL_PAS_INSTALLE = 'La note d’appel n’est pas encore installée dans la base de cette maison.';
@@ -574,6 +576,12 @@ const DEFINITIONS = Object.freeze({
     fonction: 'retirer_iban_reconnu', personne: true, ecranSeulement: true, messageEcran: MESSAGE_IBAN_PAR_ECRAN, pasInstalle: MESSAGE_IBANS_RECONNUS_PAS_INSTALLES,
     cles: Object.freeze({ id: 'uuid' }), rend: 'iban_reconnu_id', args: (d) => ({ p_id: d.id }),
   }),
+  // 136 (AF5a, 20/12/2026) : « Supprimer » une écriture de chantier retenue (Réglages › Achats › « Noms de chantiers lus ») : la base l'archive. Une personne seulement, jamais n8n.
+  // Retenir une écriture n'est PAS une action : c'est la base qui la retient quand affecter_facture pose le chantier d'un bon (même porte pour l'écran et l'assistant).
+  retirer_nom_chantier_lu: Object.freeze({
+    fonction: 'retirer_nom_chantier_lu', personne: true, sansQui: true, rend: 'nom_chantier_lu_id', pasInstalle: MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES,
+    cles: Object.freeze({ id: 'uuid' }), args: (d) => ({ p_id: d.id }),
+  }),
   // 100 (AF1, 15/12/2026) : affecter une facture (« Où ? » et « Quoi ? » sur toute la facture, un bon de livraison ou une ligne). Une personne seulement (écran ou assistant),
   // jamais n8n (refusé ICI avant la base ; la base le refait). La base contrôle tout (endroit, chantiers, partage, « a changé ») ; la porte ne vérifie que la forme.
   // Base sans 100 : la fonction repère affectation_achats() est cherchée par to_regprocedure (jamais par le catalogue de la porte) : absente, « pas encore installée ».
@@ -773,6 +781,7 @@ export const ACTIONS_ACHATSBASE_A_BLANC = Object.freeze([
   'reconnaitre_iban', 'retirer_iban_reconnu', // 093 (A2-2)
   'ajouter_note_article_reference', 'changer_unite_reference', // 097 (C3-1)
   'affecter_facture', // 100 (AF1)
+  'retirer_nom_chantier_lu', // 136 (AF5a)
   'rejeter_facture', 'annuler_rejet_facture', // 113 (spec 10)
   'saisir_facture_main', 'refuser_meme_facture', // 121 (A1a)
   'confirmer_meme_facture', 'trancher_ecart_saisie_facture', // 128 (A1b)
@@ -864,8 +873,15 @@ export const REFUS_AFFECTATION = Object.freeze({
   // AF3b (16/12/2026) : la répartition rangée (108) est en panne : le geste est refusé avec sa phrase (jamais la phrase générale).
   repartition_non_rangee: [409, MESSAGES_AFFECTATION.repartition_non_rangee],
 });
+/** 136 (AF5a) : les refus de retirer_nom_chantier_lu. */
+export const REFUS_NOM_CHANTIER_LU = Object.freeze({
+  nom_introuvable: [404, 'Cette écriture n’existe plus. Recharge la page.'],
+  voie_refusee: [403, 'Une écriture se supprime à l’écran, par une personne.'],
+  personne_obligatoire: [403, 'Une écriture se supprime à l’écran, par une personne.'],
+});
 const DETAILS_PAR_ACTION = Object.freeze({
   affecter_facture: REFUS_AFFECTATION,
+  retirer_nom_chantier_lu: REFUS_NOM_CHANTIER_LU, // 136
   rejeter_facture: REFUS_REJET, // 113
   annuler_rejet_facture: REFUS_REJET, // 113
   saisir_facture_main: REFUS_SAISIE_MAIN, // 121

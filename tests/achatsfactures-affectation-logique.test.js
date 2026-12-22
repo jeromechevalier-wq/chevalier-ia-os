@@ -415,3 +415,82 @@ describe('AF4 la logique de l’étape « Catégories »', () => {
     assert.ok(!lire('js/modules/achatsfactures/lectures-page.js').includes("['question', 'eq', 'ou']"));
   });
 });
+
+// AF5a (20/12/2026, migration 136) : le chantier lu sur le bon de livraison, proposé. La base décide quoi proposer (v_chantiers_lus_bons) ; l'écran ne fait que montrer.
+describe('AF5a le chantier lu sur le bon, proposé', async () => {
+  const { propositionsParBon, chantierPropose, etatProposition, chantiersDuMenu, chantiersFermes } = await import('../js/modules/achatsfactures/affectation-logique.js');
+  const { MOTS_PROPOSITION } = await import('../js/modules/achatsfactures/affectation-mots.js');
+  const { creerDonneesAffectation, VUE_PROPOSITIONS, VUE_NOMS_LUS } = await import('../js/modules/achatsfactures/affectation-donnees.js');
+  const C = 'cccccccc-0000-4000-8000-00000000000c';
+  const ch = [{ id: A, nom: 'chantier A', statut: 'en_cours', archive: false }, { id: B, nom: 'chantier B', statut: 'en_preparation', archive: false },
+    { id: C, nom: 'chantier C', statut: 'termine', archive: false }, { id: 'd', nom: 'chantier D', statut: 'en_cours', archive: true }];
+
+  test('C12 les propositions par bon : seulement les bons où la base propose un chantier (dépôt, inconnu, ambigu, fermé : rien)', () => {
+    const m = propositionsParBon([{ bon_numero: ' 8812 ', chantier_lu: 'CHANTIER  a.', chantier_propose_id: A, source: 'nom', raison: null },
+      { bon_numero: '8813', chantier_lu: 'Dépôt', chantier_propose_id: null, raison: 'depot' }, { bon_numero: '8817', chantier_lu: 'Villa', chantier_propose_id: null, raison: 'inconnu' },
+      { bon_numero: '8820', chantier_lu: 'Double', chantier_propose_id: null, raison: 'ambigu' }, { bon_numero: '8812', chantier_lu: 'autre', chantier_propose_id: B }]);
+    assert.deepEqual([...m], [['8812', A]]);
+    assert.deepEqual([...propositionsParBon(null)], []);
+  });
+
+  test('C12 cas A, B et rien : à valider si la case est « À choisir » ; rappel si un autre choix s’applique ; rien si c’est déjà ce chantier, s’il est fermé ou si la liste est illisible', () => {
+    assert.deepEqual(etatProposition(A, { reponse: 'a_choisir', chantier_id: null, style: 'afaire' }, ch), { mode: 'a_valider', chantier: ch[0] });
+    assert.deepEqual(etatProposition(A, { reponse: 'chantier', chantier_id: B, style: 'ici' }, ch), { mode: 'rappel', chantier: ch[0] });
+    assert.deepEqual(etatProposition(A, { reponse: 'stock', chantier_id: null, style: 'dessus' }, ch), { mode: 'rappel', chantier: ch[0] });
+    assert.equal(etatProposition(A, { reponse: 'chantier', chantier_id: A, style: 'ici' }, ch), null);
+    assert.equal(etatProposition(C, { reponse: 'a_choisir' }, ch), null, 'un chantier fermé n’est jamais proposé');
+    assert.equal(etatProposition('d', { reponse: 'a_choisir' }, ch), null, 'un chantier archivé non plus');
+    assert.equal(etatProposition(null, { reponse: 'a_choisir' }, ch), null);
+    assert.equal(etatProposition(A, { reponse: 'a_choisir' }, null), null);
+    assert.equal(chantierPropose('inconnu', ch), null);
+  });
+
+  test('C12 cas C, la liste : la proposition en premier, puis les autres chantiers ouverts ; les fermés à part (barrés), jamais les archivés ; la recherche filtre tout', () => {
+    const l = chantiersDuMenu(ch, '', B);
+    assert.deepEqual([l.propose.nom, l.ouverts.map((c) => c.nom), l.fermes.map((c) => c.nom)], ['chantier B', ['chantier A'], ['chantier C']]);
+    const sans = chantiersDuMenu(ch, '', null);
+    assert.deepEqual([sans.propose, sans.ouverts.map((c) => c.nom)], [null, ['chantier A', 'chantier B']]);
+    const noms = [{ id: A, nom: 'Villa', statut: 'en_cours', archive: false }, { id: B, nom: 'Garage', statut: 'en_cours', archive: false }, { id: C, nom: 'Hangar', statut: 'termine', archive: false }];
+    const cherche = chantiersDuMenu(noms, 'vil', B);
+    assert.deepEqual([cherche.propose, cherche.ouverts.map((c) => c.nom), cherche.fermes], [null, ['Villa'], []]);
+    assert.deepEqual(chantiersFermes(noms, 'hang').map((c) => c.nom), ['Hangar']);
+    assert.deepEqual(chantiersOuverts(ch).map((c) => c.nom), ['chantier A', 'chantier B'], 'la liste des chantiers ouverts ne change pas');
+  });
+
+  test('C12 les mots du dessin validé, écrits une seule fois (affectation-mots.js)', () => {
+    assert.deepEqual({ ...MOTS_PROPOSITION }, { etoile: '✨', valider: '✓ Valider', luSurLeBon: 'Proposé, lu sur le bon.', propose: 'Proposé', marqueListe: '(lu sur le bon)', ferme: 'fermé' });
+    const etape = lire('js/modules/achatsfactures/affectation-etape.js');
+    for (const m of ['MOTS_PROPOSITION.valider', 'MOTS_PROPOSITION.luSurLeBon', 'MOTS_PROPOSITION.marqueListe', 'MOTS_PROPOSITION.ferme', 'MOTS_ETAPE.reprendre']) assert.ok(etape.includes(m), m);
+    // Aucune règle de rapprochement dans l'écran : ni comparaison de noms, ni « dépôt ».
+    for (const f of ['js/modules/achatsfactures/affectation-etape.js', 'js/modules/achatsfactures/affectation-logique.js']) {
+      const code = lire(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
+      assert.ok(!/depot|dépôt|chantier_lu/i.test(code), f);
+    }
+  });
+
+  test('C12 les lectures : les propositions sont lues avec l’affectation ; vue absente ou panne : aucune proposition, SANS erreur ; table des Réglages : absente ou lue', async () => {
+    const appels = [];
+    const client = (absentes = [], pannes = []) => ({ lire: async (t, o) => {
+      appels.push([t, o.filtres ?? null]);
+      if (absentes.includes(t)) throw Object.assign(new Error('inconnue'), { statut: 404, codeServeur: 'relation_inconnue' });
+      if (pannes.includes(t)) throw new Error('panne');
+      return { lignes: t === VUE_PROPOSITIONS ? [{ bon_numero: '8812', chantier_propose_id: A }] : t === VUE_NOMS_LUS ? [{ id: 'n1', ecrit: 'Villa' }] : [], tronque: false };
+    } });
+    const r = await creerDonneesAffectation({ client: client(), actions: {} }).lireAffectation('f1');
+    assert.deepEqual([r.absente, r.propositions], [false, [{ bon_numero: '8812', chantier_propose_id: A }]]);
+    assert.deepEqual(appels.find((a) => a[0] === VUE_PROPOSITIONS), [VUE_PROPOSITIONS, [['facture_id', 'eq', 'f1']]]);
+    const avertir = console.warn; console.warn = () => {};
+    try {
+      for (const c of [client([VUE_PROPOSITIONS]), client([], [VUE_PROPOSITIONS])]) {
+        const s = await creerDonneesAffectation({ client: c, actions: {} }).lireAffectation('f1');
+        assert.deepEqual([s.absente, s.propositions], [false, []]);
+      }
+    } finally { console.warn = avertir; }
+    assert.deepEqual(await creerDonneesAffectation({ client: client([VUE_NOMS_LUS]), actions: {} }).lireNomsLus(), { absente: true, noms: [] });
+    assert.deepEqual(await creerDonneesAffectation({ client: client(), actions: {} }).lireNomsLus(), { absente: false, noms: [{ id: 'n1', ecrit: 'Villa' }] });
+    await assert.rejects(creerDonneesAffectation({ client: client([], [VUE_NOMS_LUS]), actions: {} }).lireNomsLus());
+    const gestes = [];
+    await creerDonneesAffectation({ client: client(), actions: { appelerActionMetier: async (n, c) => { gestes.push([n, c]); } } }).retirerNomLu('n1');
+    assert.deepEqual(gestes, [['retirer_nom_chantier_lu', { id: 'n1' }]]);
+  });
+});

@@ -4,10 +4,11 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, RPC_INTERDITES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
+import { LECTURES_NAVIGATEUR, LECTURES_ASSISTANT, RPC_INTERDITES_N8N, LECTURES_INTERDITES_N8N, validerConfiguration } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import {
   creerServiceAchatsBase, ACTIONS_ACHATSBASE, ACTIONS_ACHATSBASE_A_BLANC, ACTIONS_ACHATSBASE_REFUSEES_A_BLANC, reponseAffectation, REFUS_AFFECTATION,
+  REFUS_NOM_CHANTIER_LU, MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES,
 } from '../functions/src/base/achats-base.js';
 import { REFUS_RELECTURE, relireFacture } from '../functions/src/base/relecture-facture.js';
 import { REFUS_FOND } from '../functions/src/base/relecture-fond.js';
@@ -277,5 +278,76 @@ describe('AF1 bons de livraison : la base et l’écran disent la même chose', 
       const obtenu = bonsDe(lectureQuiColle(c.extraction, c.lignes), nb).map((b) => ({ numero: b.numero, premiere_ligne: b.premiere_ligne, derniere_ligne: b.derniere_ligne }));
       assert.deepEqual(obtenu, c.attendu, c.nom);
     }
+  });
+});
+
+// AF5a (20/12/2026, migration 136) : le chantier lu sur le bon est proposé ; les écritures retenues. La base fait foi (outils/base/tests/AF5a_noms_chantiers_lus.sql : C1 à C10).
+describe('AF5a la porte : propositions lues, « Supprimer » une écriture retenue', () => {
+  const NOM = '00000000-0000-4000-8000-0000000000d1';
+  const M136 = lire('outils/base/migrations/136_noms_chantiers_lus.sql');
+  /** Faux pg : `installee` = la fonction existe dans le catalogue du rôle ; `refus` = un code P0001 levé par la base. */
+  function base136({ installee = true, refus = null } = {}) {
+    const journal = [];
+    const ouvrir = async () => ({
+      async interroger(sql, valeurs) {
+        journal.push({ sql, valeurs });
+        if (sql === SQL_CATALOGUE_RELATIONS) return { rows: [] };
+        if (sql === SQL_CATALOGUE_FONCTIONS) return { rows: installee ? [{ nom: 'retirer_nom_chantier_lu', ensemble: false, composite: false, vide: false, noms: ['p_id'], modes: [], types: ['uuid'] }] : [] };
+        if (sql.includes('"retirer_nom_chantier_lu"')) {
+          if (refus) throw Object.assign(new Error('texte interne de pg : ne sort jamais'), { code: 'P0001', detail: refus });
+          return { rows: [{ valeur: NOM }] };
+        }
+        return { rows: [] };
+      },
+      liberer() {},
+    });
+    return { ouvrir, journal, appels: () => journal.filter((j) => j.sql.includes('"retirer_nom_chantier_lu"')) };
+  }
+
+  test('C11 lectures : les deux vues sont ouvertes à l’écran, les propositions aussi à l’assistant, jamais à n8n ; la table n’est jamais ouverte', () => {
+    for (const v of ['v_chantiers_lus_bons', 'v_noms_chantiers_lus']) assert.ok(LECTURES_NAVIGATEUR.includes(v), v);
+    assert.ok(LECTURES_ASSISTANT.includes('v_chantiers_lus_bons'));
+    assert.ok(!LECTURES_ASSISTANT.includes('v_noms_chantiers_lus'));
+    for (const v of ['v_chantiers_lus_bons', 'v_noms_chantiers_lus', 'noms_chantiers_lus']) assert.ok(LECTURES_INTERDITES_N8N.includes(v), v);
+    assert.ok(!LECTURES_NAVIGATEUR.includes('noms_chantiers_lus') && !LECTURES_ASSISTANT.includes('noms_chantiers_lus'));
+    for (const v of ['v_chantiers_lus_bons', 'v_noms_chantiers_lus']) assert.match(M136, new RegExp(`view public\\.${v} with \\(security_invoker = true\\)`));
+  });
+
+  test('C11 « Supprimer » : une action d’une personne, à blanc, fermée à n8n ; la base reçoit le seul identifiant ; la réponse est en liste blanche', async () => {
+    assert.ok(ACTIONS_ACHATSBASE.includes('retirer_nom_chantier_lu'));
+    assert.ok(ACTIONS_ACHATSBASE_A_BLANC.includes('retirer_nom_chantier_lu') && !ACTIONS_ACHATSBASE_REFUSEES_A_BLANC.includes('retirer_nom_chantier_lu'));
+    assert.ok(RPC_INTERDITES_N8N.includes('retirer_nom_chantier_lu'));
+    const b = base136();
+    assert.deepEqual(await service(b).executer(ECRAN, { action: 'retirer_nom_chantier_lu', id: NOM }), { ok: true, nom_chantier_lu_id: NOM });
+    assert.equal(b.appels().length, 1);
+    assert.deepEqual(b.appels()[0].valeurs, [NOM]);
+    const n = base136();
+    const e = await refus(service(n).executer(N8N, { action: 'retirer_nom_chantier_lu', id: NOM }));
+    assert.deepEqual([e.statut, e.code], [403, 'personne_obligatoire']);
+    assert.equal(n.journal.length, 0, 'n8n est refusé avant d’ouvrir la base');
+    for (const corps of [{ action: 'retirer_nom_chantier_lu' }, { action: 'retirer_nom_chantier_lu', id: 'pas-un-uuid' }, { action: 'retirer_nom_chantier_lu', id: NOM, chantier_id: C1 }]) {
+      const x = await refus(service(base136()).executer(ECRAN, corps));
+      assert.deepEqual([x.statut, x.code], [400, 'demande_invalide'], JSON.stringify(corps));
+    }
+  });
+
+  test('C11 base sans 136 : « pas encore installés » ; un refus de la base sort avec sa phrase, jamais le texte de pg', async () => {
+    const e = await refus(service(base136({ installee: false })).executer(ECRAN, { action: 'retirer_nom_chantier_lu', id: NOM }));
+    assert.deepEqual([e.statut, e.code, e.message], [503, 'pas_installe', MESSAGE_NOMS_CHANTIERS_PAS_INSTALLES]);
+    for (const [code, [statut, phrase]] of Object.entries(REFUS_NOM_CHANTIER_LU)) {
+      const x = await refus(service(base136({ refus: code })).executer(ECRAN, { action: 'retirer_nom_chantier_lu', id: NOM }));
+      assert.deepEqual([x.statut, x.code, x.message], [statut, code, phrase], code);
+      assert.match(M136, new RegExp(`detail = '${code}'`), code);
+    }
+  });
+
+  test('C11 la migration 136 est additive : elle ne redéfinit ni affecter_facture ni les vues de 100, et ne dépend ni de 088 ni de 104', () => {
+    const definies = [...M136.matchAll(/create or replace (?:function|view) public\.([a-z_0-9]+)/g)].map((m) => m[1]).sort();
+    assert.deepEqual(definies, ['bons_chantiers_lus', 'nom_chantier_est_depot', 'noms_chantiers_lus_garde', 'noms_chantiers_lus_retenir', 'norme_nom_chantier', 'proposition_chantier_lu',
+      'retirer_nom_chantier_lu', 'v_chantiers_lus_bons', 'v_noms_chantiers_lus']);
+    assert.ok(!/security definer/i.test(M136.split('\n').filter((l) => !l.startsWith('--')).join('\n')));
+    assert.ok(!/propositions_ia|validations_ia|factures_etat_ia|regles_ia/.test(M136), 'aucun objet de 088 ni de 104');
+    assert.match(M136, /raise exception '136 demande les migrations 001, 002, 004, 050 et 100'/);
+    assert.ok(lire('outils/base/scripts/136-revenir.sql').includes('drop trigger if exists zz_noms_chantiers_lus_retenir'));
   });
 });
