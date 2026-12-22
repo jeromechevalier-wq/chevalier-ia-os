@@ -1075,7 +1075,7 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
   // Le texte de la rangée d'après est donné aussi : chez certains fournisseurs la référence de commande (le chantier) est écrite sur la rangée qui suit celle du bon.
   // La règle du fournisseur passe AVANT la règle commune (22/12/2026) : une rangée que la règle commune prend pour un en-tête (« BL N° … », même sans numéro lisible) est aussi proposée à la règle
   // du fournisseur, qui ne la reconnaît que si elle a SON format ; sinon rien ne change (null comme avant).
-  const lues = rs.map((r, i) => regle.rangeeDeBon(r.texte, rs[i + 1]?.texte ?? '') ?? null);
+  const lues = rs.map((r, i) => regle.rangeeDeBon(r.texte, rs[i + 1]?.texte ?? '', rs[i + 2]?.texte ?? '') ?? null);
   const meme = (a, b) => norm(a ?? '') === norm(b ?? '');
   // Toutes les rangées qui ouvrent un bon selon la règle, prouvé ou non : elles bornent la zone d'un bon (une rangée de bon non prouvé ne doit jamais être avalée par le bon d'avant).
   lues.forEach((x, i) => { if (x) ouvertures.add(i); });
@@ -1100,8 +1100,11 @@ function bonsParRangee(rs, entetes, bons, positions, regle, chantiers = new Map(
       // La référence de commande écrite sur la rangée suivante : son cadre à elle, seulement si cette rangée est bien celle d'après dans le PDF et n'ouvre pas un autre bon (le texte a été vérifié ci-dessus).
       if (lues[rangees[k]].chantierSurRangeeSuivante) {
         // -1 : le chantier de cette règle n'est jamais sur la rangée du bon ; pas de cadre de chantier sans preuve.
-        const preuve = norm(b.chantier) && meme(b.chantier, lues[rangees[k]].chantier) && rs[rangees[k] + 1] && !lues[rangees[k] + 1] && !entetes[rangees[k] + 1];
-        chantiers.set(b, preuve ? rangees[k] + 1 : -1);
+        // `chantierDecalage` (22/12/2026, dit par la règle du fournisseur) : 2 quand le chantier est écrit une rangée plus bas, sous la référence de commande ; 1 sinon, comme avant.
+        const decalage = lues[rangees[k]].chantierDecalage === 2 ? 2 : 1;
+        const dessous = Array.from({ length: decalage }, (_, n) => rangees[k] + 1 + n);
+        const preuve = norm(b.chantier) && meme(b.chantier, lues[rangees[k]].chantier) && dessous.every((i) => rs[i] && !lues[i] && !entetes[i]);
+        chantiers.set(b, preuve ? dessous.at(-1) : -1);
       } else if (lues[rangees[k]].commandeEtChantierAilleurs === true) chantiers.set(b, -1);   // le chantier est imprimé ailleurs : jamais de cadre de chantier sur la rangée du bon
     });
   }
