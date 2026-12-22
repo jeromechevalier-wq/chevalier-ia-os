@@ -280,6 +280,7 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     donnees: () => creerDonneesAffectation({ client: rapide.client(clientBase()), actions: actionsBase() }), redessiner: () => { void redessinerApresEtape(); },
     creerChantier: () => creerUnChantier(), reprise: () => (chantierRepris && choixChantier && d?.f?.statut === 'a_valider' ? choixChantier : null),
     actionFiche: () => boutonDesEtapes(), repere: () => repereEtape, controles: () => resumeDesControles(),
+    moi: () => moi, // A10 : « validée par toi »
   });
   // Relecture Opus du 17/12 (constat 2) : un geste de l'étape « Chantiers » change l'état calculé (104 : case « chantier ») ; l'étiquette d'état est relue avant de redessiner,
   // sinon elle resterait périmée jusqu'à la relecture suivante. Lecture en échec : `lireEtatIa` rend null (mot de repli), jamais d'erreur.
@@ -389,6 +390,8 @@ export function rendreExaminer(conteneur, factureId, options = {}) {
     if (!f) { d = null; lecture = 'introuvable'; rendre(); return; }
     void historique.charger(f.id, { silencieux });
     void etape.charger(f, { silencieux });
+    // A10 : l'adresse de la personne connectée, pour « validée par toi » sous un bon (lue une fois, sans attendre ; un échec laisse « par <début de l'adresse> »).
+    if (!moi) void obtenirBadge().then((b) => { if (!moi) moi = String(b?.claims?.email ?? ''); }).catch(() => {});
     // R4 : le contrôle du prix part tout de suite (il ne lève jamais). Première lecture de la page : rien de l'ancienne lecture n'est montré, une ligne
     // dit que le contrôle tourne ; relecture silencieuse : le bandeau déjà affiché reste jusqu'au nouveau.
     const c = ++numeroControle;

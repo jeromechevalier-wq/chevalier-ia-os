@@ -20,6 +20,8 @@ import { reglagesAliasClient } from '../achatscommun/alias-client-carte.js';
 import { reglagesNomsChantiersLus } from './noms-chantiers-lus-carte.js';
 import { noterCompte } from '../achatscommun/compte-lecteur.js';
 import { zoneSauvegardesAchats } from '../achatscommun/sauvegarde.js';
+import { jourDeParis } from '../achatscommun/sauvegarde-logique.js';
+import { inscriptionsRegles } from '../regles/export.js';
 import { clientBase, actionsBase } from '../../os/acces-base.js';
 import { creerDonnees } from './donnees.js';
 import { memoireFactures } from './memoire.js';
@@ -55,6 +57,8 @@ function ajouterFeuille() {
  */
 export function reglages(page, ctx) {
   reglagesExportFactures(zoneSauvegardesAchats(page, { module: 'achatsfactures', table: 'Factures', fabriquer: () => fichierFactures() }, ctx));
+  // A10 (S14) : les trois tables du moteur de règles « étoile IA » (réglages, propositions, validations) dans la Sauvegarde complète.
+  for (const i of inscriptionsRegles({ module: 'achatsfactures', jour: () => jourDeParis() })) zoneSauvegardesAchats(page, i, ctx);
   reglagesNomsChantiersLus(page, ctx); // AF5a (136) : « Noms de chantiers lus », au-dessus de « Noms du client sur les factures »
   reglagesAliasClient(page, ctx);
   reglagesLectureFactures(page, ctx);

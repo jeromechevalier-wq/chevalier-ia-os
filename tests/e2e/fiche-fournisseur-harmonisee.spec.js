@@ -456,9 +456,13 @@ test('E fiche étroite (volet de Factures) : toujours une colonne, Résumé et D
   const p = await bloc(page, 'surcout-fiche').boundingBox();
   expect(Math.round(dt.x)).toBe(Math.round(r.x)); // étroit : Résumé et Détails l'un sous l'autre
   expect(dt.y).toBeGreaterThan(r.y + r.height - 2);
-  expect(n.y).toBeGreaterThan(dt.y + dt.height - 2); // 20/12/2026 : la carte « Négociations » sous Résumé et Détails
+  // A10 (22/12/2026) : le bloc « Réglages de l’IA » juste sous Détails, puis la carte « Négociations » (20/12/2026).
+  const ia = await page.locator('section[data-role="reglages-ia-fournisseur"]').boundingBox();
+  expect(ia.y).toBeGreaterThan(dt.y + dt.height - 2);
+  expect(n.y).toBeGreaterThan(ia.y + ia.height - 2);
   expect(p.y).toBeGreaterThan(n.y + n.height - 2);
-  expect(Math.round(n.y - (dt.y + dt.height))).toBe(30); // l'espace commun des blocs (jeton --espace-blocs), pas un double
+  expect(Math.round(ia.y - (dt.y + dt.height))).toBe(30); // l'espace commun des blocs (jeton --espace-blocs), pas un double
+  expect(Math.round(n.y - (ia.y + ia.height))).toBe(30);
   expect(Math.round(dt.y - (r.y + r.height))).toBe(30);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1)).toBe(true);
   const cadre = await fiche(page).boundingBox();

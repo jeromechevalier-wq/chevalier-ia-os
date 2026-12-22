@@ -18,6 +18,14 @@ import { ErreurConnexionBase } from './cloudsql.js';
 
 export const ACTION_LIRE = 'regles_lire';
 export const ACTION_REGLER = 'regles_regler';
+/**
+ * A10 (22/12/2026) : l'EXPORT des trois tables du moteur (reglages_ia, propositions_ia, validations_ia) pour la « Sauvegarde complète des achats » (règle : chaque module exporte
+ * ses données). ÉCRAN SEULEMENT (une personne de la maison) : un assistant et n8n sont refusés avant la base. Lecture seule (transaction en lecture), au plus PLAFOND_EXPORT lignes
+ * par table (au-delà : `tronque`, l'écran le dit). Les tables propositions_ia et validations_ia restent fermées à la lecture directe du navigateur : seule cette porte les rend.
+ * Une table absente (migration 088 ou 104 pas jouée) : liste vide, `installe` faux si aucune des trois n'existe.
+ */
+export const ACTION_EXPORTER = 'regles_exporter';
+export const PLAFOND_EXPORT = 20000;
 export const MODES = Object.freeze(['auto', 'manuel', 'sans_ia']);
 export const MODE_PAR_DEFAUT = 'manuel';
 /** Le rang d'un mode : auto (2) > manuel (1) > sans_ia (0). « Baisser » = prendre un rang plus petit. */
@@ -66,6 +74,16 @@ const SQL_COURANT = 'select r.mode from public.reglages_ia r where r.module = $1
 const SQL_FOURNISSEUR = 'select 1 as existe from public.fournisseurs f where f.id::text = $1 limit 1';
 const SQL_AJOUT = 'insert into public.reglages_ia (module, case_code, cible_type, cible_cle, mode) values ($1, $2, $3, $4, $5)';
 const CIBLES_EXISTE = Object.freeze({ fournisseur: SQL_FOURNISSEUR });
+const SQL_TABLES_EXPORT = 'select to_regclass(\'public.reglages_ia\') is not null as reglages, to_regclass(\'public.propositions_ia\') is not null as propositions, '
+  + 'to_regclass(\'public.validations_ia\') is not null as validations';
+/** Les colonnes exportées (jamais `select *` : une colonne ajoutée plus tard ne sort pas sans être relue). */
+export const SQL_EXPORT = Object.freeze({
+  reglages: `select r.ordre, r.module, r.case_code, r.cible_type, r.cible_cle, r.mode, r.cree_par, r.par_ou, r.cree_le from public.reglages_ia r order by r.ordre limit ${PLAFOND_EXPORT + 1}`,
+  propositions: 'select p.id, p.ordre, p.module, p.case_code, p.objet_type, p.objet_cle, p.valeur_proposee, p.mode_lu, p.declencheur, p.pause_raison, p.cree_par, p.par_ou, p.cree_le '
+    + `from public.propositions_ia p order by p.ordre limit ${PLAFOND_EXPORT + 1}`,
+  validations: 'select v.ordre, v.proposition_id, v.valeur_retenue, v.origine, v.juste, v.valide_par, v.valide_le, v.par_ou '
+    + `from public.validations_ia v order by v.ordre limit ${PLAFOND_EXPORT + 1}`,
+});
 
 const dateIso = (v) => { const d = new Date(v ?? NaN); return Number.isNaN(d.getTime()) ? null : d.toISOString(); };
 const cleValide = (c) => typeof c === 'string' && c.length >= 1 && c.length <= 80 && c === c.trim() && !/[\u0000-\u001f\u007f]/.test(c);
@@ -173,7 +191,28 @@ export function creerServiceRegles({ lireConfiguration, ouvrirConnexion, mainten
     } catch (e) { throw enRefus(e); }
   }
 
+  /** `regles_exporter` : {} → { installe, reglages, propositions, validations, tronque }. Écran seulement ; lecture seule. */
+  async function exporter(appelant) {
+    if (genre(appelant) !== 'ecran') throw refus(403, 'voie_refusee');
+    const utilisateur = qui(appelant);
+    if (!utilisateur.includes('@')) throw refus(403, 'voie_refusee');
+    const config = await configuration();
+    try {
+      return await acces.dansTransaction(config, { voie: appelant.voie, utilisateur }, true, async (cx) => {
+        const presentes = (await cx.interroger(SQL_TABLES_EXPORT)).rows[0] ?? {};
+        const r = { installe: Boolean(presentes.reglages || presentes.propositions || presentes.validations), tronque: false };
+        for (const t of ['reglages', 'propositions', 'validations']) {
+          const lignes = presentes[t] ? (await cx.interroger(SQL_EXPORT[t])).rows : [];
+          if (lignes.length > PLAFOND_EXPORT) { r.tronque = true; lignes.length = PLAFOND_EXPORT; }
+          r[t] = lignes.map((l) => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v])));
+        }
+        return r;
+      });
+    } catch (e) { throw enRefus(e); }
+  }
+
   const CLES = Object.freeze({
+    [ACTION_EXPORTER]: Object.freeze(['action']),
     [ACTION_LIRE]: Object.freeze(['action', 'module', 'cible_type', 'cible_cle']),
     [ACTION_REGLER]: Object.freeze(['action', 'module', 'cible_type', 'cible_cle', 'case_code', 'mode', 'mode_attendu']),
   });
@@ -186,7 +225,7 @@ export function creerServiceRegles({ lireConfiguration, ouvrirConnexion, mainten
     try {
       if (!Object.hasOwn(CLES, d.action) || Object.keys(d).some((k) => !CLES[d.action].includes(k))) throw refus(400, 'demande_invalide');
       if (appelant?.aBlanc === true) throw refus(400, 'demande_invalide');
-      const r = d.action === ACTION_LIRE ? await lire(appelant, d) : await regler(appelant, d);
+      const r = d.action === ACTION_LIRE ? await lire(appelant, d) : d.action === ACTION_EXPORTER ? await exporter(appelant) : await regler(appelant, d);
       noter('ok');
       return { ok: true, ...r };
     } catch (e) {
@@ -196,7 +235,7 @@ export function creerServiceRegles({ lireConfiguration, ouvrirConnexion, mainten
     }
   }
 
-  return { actions: Object.freeze([ACTION_LIRE, ACTION_REGLER]), executer, lire, regler };
+  return { actions: Object.freeze([ACTION_LIRE, ACTION_REGLER, ACTION_EXPORTER]), executer, lire, regler, exporter };
 }
 
 export { PROFILS_LECTURE, PROFILS_ECRITURE };

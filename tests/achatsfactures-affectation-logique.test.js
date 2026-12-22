@@ -462,13 +462,14 @@ describe('AF5a le chantier lu sur le bon, proposé', async () => {
   });
 
   test('C12 les mots du dessin validé, écrits une seule fois (affectation-mots.js)', () => {
-    assert.deepEqual({ ...MOTS_PROPOSITION }, { etoile: '✨', valider: '✓ Valider', luSurLeBon: 'Proposé, lu sur le bon.', propose: 'Proposé', marqueListe: '(lu sur le bon)', ferme: 'fermé' });
+    // A10 (variante B du 22/12/2026) : plus de « ✓ Valider » par bon (un seul bouton par étape, textes dans js/modules/regles/textes.js).
+    assert.deepEqual({ ...MOTS_PROPOSITION }, { etoile: '✨', luSurLeBon: 'Proposé, lu sur le bon.', propose: 'Proposé', marqueListe: '(lu sur le bon)', ferme: 'fermé' });
     const etape = lire('js/modules/achatsfactures/affectation-etape.js');
-    for (const m of ['MOTS_PROPOSITION.valider', 'MOTS_PROPOSITION.luSurLeBon', 'MOTS_PROPOSITION.marqueListe', 'MOTS_PROPOSITION.ferme', 'MOTS_ETAPE.reprendre']) assert.ok(etape.includes(m), m);
-    // Aucune règle de rapprochement dans l'écran : ni comparaison de noms, ni « dépôt ».
+    for (const m of ['MOTS_PROPOSITION.luSurLeBon', 'MOTS_PROPOSITION.marqueListe', 'MOTS_PROPOSITION.ferme', 'MOTS_ETAPE.reprendre', 'TEXTES_VALIDER.bouton']) assert.ok(etape.includes(m), m);
+    // Aucune règle de rapprochement dans l'écran : ni comparaison de noms, ni « dépôt ». A10 : le texte lu sur le bon est MONTRÉ (lusParBon, affectation-donnees.js), jamais comparé.
     for (const f of ['js/modules/achatsfactures/affectation-etape.js', 'js/modules/achatsfactures/affectation-logique.js']) {
       const code = lire(f).split('\n').filter((l) => !/^\s*(\/\/|\*|\/\*\*)/.test(l)).join('\n');
-      assert.ok(!/depot|dépôt|chantier_lu/i.test(code), f);
+      assert.ok(!/depot|dépôt|chantier_lu|norme_nom/i.test(code), f);
     }
   });
 

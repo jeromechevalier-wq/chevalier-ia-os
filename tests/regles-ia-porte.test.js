@@ -10,7 +10,7 @@ import {
 } from '../functions/src/base/porte-base.js';
 import { SQL_CATALOGUE_RELATIONS, SQL_CATALOGUE_FONCTIONS } from '../functions/src/base/porte-requetes.js';
 import { ErreurConnexionBase } from '../functions/src/base/cloudsql.js';
-import { creerServiceRegles, DECLARATIONS, MODES, ACTION_LIRE, ACTION_REGLER, MESSAGES } from '../functions/src/base/regles-ia.js';
+import { creerServiceRegles, DECLARATIONS, MODES, ACTION_LIRE, ACTION_REGLER, ACTION_EXPORTER, SQL_EXPORT, PLAFOND_EXPORT, MESSAGES } from '../functions/src/base/regles-ia.js';
 
 const ESPACE = 'espace-essai';
 const ORIGINE = 'https://site-essai.web.app';
@@ -475,9 +475,9 @@ describe('R0.15 le branchement des deux actions', () => {
     });
     for (const nom of [ACTION_LIRE, ACTION_REGLER]) assert.equal((await appelerHttp(g, 'POST', `/action/${nom}`, { entetes: NAV, corps: {} })).statut, 404);
   });
-  test('R0.15 l\'ensemble du service : deux actions, dans l\'ordre, gelées', () => {
+  test('R0.15 l\'ensemble du service : trois actions (A10 : + regles_exporter), dans l\'ordre, gelées', () => {
     const s = service().s;
-    assert.deepEqual([...s.actions], [ACTION_LIRE, ACTION_REGLER]);
+    assert.deepEqual([...s.actions], [ACTION_LIRE, ACTION_REGLER, ACTION_EXPORTER]);
     assert.ok(Object.isFrozen(s.actions));
   });
 });
@@ -489,5 +489,65 @@ describe('R0.G chez les clients et le branchement du serveur', () => {
     assert.match(index, /import \{ creerServiceRegles \} from '\.\/base\/regles-ia\.js'/);
     const { existsSync } = await import('node:fs');
     assert.equal(existsSync(new URL('../functions-plateforme/src/base', import.meta.url)), false);
+  });
+});
+
+// A10 (22/12/2026) : l'export des trois tables du moteur pour la Sauvegarde des achats (critère S14 du brief « étoile IA à l'écran »). Écran seulement, lecture seule.
+describe('S14 export des réglages (regles_exporter)', () => {
+  /** Faux `pg` de l'export : les trois tables présentes ou non, quelques lignes inventées. */
+  function baseExport({ presentes = { reglages: true, propositions: true, validations: true }, lignes = {} } = {}) {
+    const journal = [];
+    const ouvrir = async () => ({
+      async interroger(sql, valeurs) {
+        journal.push({ sql, valeurs });
+        if (sql === SQL_CATALOGUE_RELATIONS || sql === SQL_CATALOGUE_FONCTIONS) return { rows: [] };
+        if (/^(begin|commit|rollback|set local role|set transaction)/.test(sql) || sql.startsWith("select set_config('app.espace_id'")) return { rows: [] };
+        if (sql.includes('to_regclass')) return { rows: [presentes] };
+        for (const t of ['reglages', 'propositions', 'validations']) if (sql === SQL_EXPORT[t]) return { rows: lignes[t] ?? [] };
+        throw new Error(`requête inattendue : ${sql}`);
+      },
+      liberer() {},
+    });
+    return { ouvrir, journal, sqls: () => journal.map((j) => j.sql), ouvertures: () => journal.filter((j) => /^begin/.test(j.sql)).length };
+  }
+  const R1 = { ordre: 1, module: 'achatsfactures', case_code: 'chantier', cible_type: 'fournisseur', cible_cle: F1, mode: 'sans_ia', cree_par: ALICE, par_ou: 'ecran', cree_le: new Date('2026-12-22T10:00:00Z') };
+  const P1 = { id: 'p1', ordre: 1, module: 'achatsfactures', case_code: 'chantier', objet_type: 'facture', objet_cle: 'f1', valeur_proposee: 'c1', mode_lu: 'manuel', declencheur: 'arrivee', pause_raison: null };
+  const V1 = { ordre: 1, proposition_id: 'p1', valeur_retenue: 'c1', origine: 'ia_validee', juste: true, valide_par: ALICE, valide_le: '2026-12-22T10:05:00Z', par_ou: 'ecran' };
+
+  test('S14 l\'écran reçoit les trois tables, dates en texte ISO, dans une transaction en lecture seule', async () => {
+    const base = baseExport({ lignes: { reglages: [R1], propositions: [P1], validations: [V1] } });
+    const { s } = service({ base });
+    const r = await s.executer(ECRAN, { action: ACTION_EXPORTER });
+    assert.equal(r.ok, true);
+    assert.equal(r.installe, true);
+    assert.equal(r.tronque, false);
+    assert.deepEqual(r.reglages, [{ ...R1, cree_le: '2026-12-22T10:00:00.000Z' }]);
+    assert.deepEqual(r.propositions, [P1]);
+    assert.deepEqual(r.validations, [V1]);
+    // Jamais « select * » ; aucune écriture.
+    for (const sql of Object.values(SQL_EXPORT)) { assert.ok(!/select \*/.test(sql)); assert.match(sql, /order by .*limit/); }
+    assert.ok(!base.sqls().some((q) => /^(insert|update|delete)/i.test(q)));
+    assert.ok(base.sqls().includes('begin read only'));
+  });
+  test('S14 un assistant, n8n et une demande avec un champ de trop sont refusés AVANT la base', async () => {
+    const base = baseExport();
+    const { s } = service({ base });
+    await assert.rejects(s.executer({ voie: 'assistant_claude', email: ALICE, profil: 'complet' }, { action: ACTION_EXPORTER }), refuse(403, 'voie_refusee'));
+    await assert.rejects(s.executer(N8N, { action: ACTION_EXPORTER }), refuse(403, 'voie_refusee'));
+    await assert.rejects(s.executer(ECRAN, { action: ACTION_EXPORTER, module: 'achatsfactures' }), refuse(400, 'demande_invalide'));
+    assert.equal(base.ouvertures(), 0);
+  });
+  test('S14 tables absentes : rien ne plante, listes vides, « installe » faux ; une seule table présente : installe vrai', async () => {
+    const vide = await service({ base: baseExport({ presentes: { reglages: false, propositions: false, validations: false } }) }).s.executer(ECRAN, { action: ACTION_EXPORTER });
+    assert.deepEqual([vide.installe, vide.reglages, vide.propositions, vide.validations], [false, [], [], []]);
+    const une = await service({ base: baseExport({ presentes: { reglages: true, propositions: false, validations: false }, lignes: { reglages: [R1] } }) }).s.executer(ECRAN, { action: ACTION_EXPORTER });
+    assert.equal(une.installe, true);
+    assert.equal(une.reglages.length, 1);
+  });
+  test('S14 au-delà du plafond : la liste est coupée au plafond et « tronque » le dit', async () => {
+    const trop = Array.from({ length: PLAFOND_EXPORT + 1 }, (_, i) => ({ ...R1, ordre: i + 1 }));
+    const r = await service({ base: baseExport({ lignes: { reglages: trop } }) }).s.executer(ECRAN, { action: ACTION_EXPORTER });
+    assert.equal(r.tronque, true);
+    assert.equal(r.reglages.length, PLAFOND_EXPORT);
   });
 });
