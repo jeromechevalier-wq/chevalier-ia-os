@@ -296,8 +296,7 @@ export function creerCorpsSimple(ctx) {
   }
   async function telechargerFacture(o, f, chemin) {
     if (o.telechargements.has(f.factureId)) return;
-    o.telechargements.add(f.factureId);
-    majFactures();
+    o.telechargements.add(f.factureId); // le bouton cliqué est « occupé » par h() (il rend sa promesse) ; cette liste garde éteint un bouton redessiné entre-temps
     try { telechargerBlob(nomFichier(f), await gestes.lireFichierFacture(chemin)); } catch (e) { toast(e?.message || TEXTES_FACTURES_CITEES.echec, { type: 'erreur' }); }
     o.telechargements.delete(f.factureId);
     if (vivant() && ui.message === o) majFactures();
@@ -312,7 +311,7 @@ export function creerCorpsSimple(ctx) {
     const chemin = chemins.get(f.factureId);
     if (!chemin) return valeurManquante(TEXTES_FACTURES_CITEES.sansFichier, nom);
     return h('button', { type: 'button', class: 'ct-lien', disabled: o.telechargements.has(f.factureId), 'aria-label': `${TEXTES_FACTURES_CITEES.telecharger} la facture ${numeroFacture(f.numero)}`,
-      dataset: { action: 'telecharger-facture', facture: f.factureId }, onclick: () => { void telechargerFacture(o, f, chemin); } }, TEXTES_FACTURES_CITEES.telecharger);
+      dataset: { action: 'telecharger-facture', facture: f.factureId }, onclick: () => telechargerFacture(o, f, chemin) }, TEXTES_FACTURES_CITEES.telecharger);
   }
   /** La liste, sous « Copier » : elle suit les cases cochées (jamais le texte retouché à la main) ; aucune facture citée : rien. */
   function blocFactures(o) {
