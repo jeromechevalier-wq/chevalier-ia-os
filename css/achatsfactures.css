@@ -82,6 +82,12 @@
 .champs-lus { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--esp-3) var(--esp-5); }
 .champ-lu { display: flex; flex-direction: column; min-width: 0; }
 .champ-lu .valeur-lue { overflow-wrap: anywhere; }
+/* B3 : le contact du fournisseur lu sur la facture, en bas de la carte, toute la largeur (dessins du 22/12) ; aucun crayon. */
+.contact-lu { display: flex; flex-direction: column; gap: var(--esp-1); margin-top: var(--esp-4); }
+.contact-lu .valeur-lue { overflow-wrap: anywhere; }
+.contact-lu-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--esp-3); margin-top: var(--esp-1); }
+.contact-lu-ok { color: var(--succes); font-size: var(--fs-menu); }
+.contact-lu-erreur { color: var(--retard); font-size: var(--fs-menu); }
 .examiner-bloc .zone-tableau { overflow-x: auto; }
 /* Titres de colonnes : même marge que les cases (sans bouton de tri, « .tableau th » n'en a aucune : les titres se touchaient). */
 .examiner-panneau .examiner-bloc[data-bloc='lignes'] { padding-inline: var(--esp-5); }
