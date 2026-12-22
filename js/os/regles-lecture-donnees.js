@@ -624,14 +624,14 @@ export default {
         {
           "code": "prix_pour_100",
           "nom": "Prix imprimé pour 100",
-          "quoi": "Un prix imprimé pour 100 pièces (colonne UP) est rangé à la pièce ; la quantité imprimée ne change pas ; la mention « … € les 100 » est gardée.",
+          "quoi": "Un prix imprimé pour 100 pièces (UP) est rangé à la pièce, la quantité ne change pas, la mention « … € les 100 » est gardée ; une autre UP : lecture commune.",
           "depuis": "2026-12-22",
           "ref": "PR F4"
         },
         {
           "code": "designation_dessous",
           "nom": "Désignation sous les chiffres",
-          "quoi": "La désignation est le texte des rangées du dessous, sans les positions, le poids, l'origine ni le tarif douanier ; aucune unité n'est imprimée.",
+          "quoi": "Le texte des rangées du dessous (4 au plus), sans positions, poids, origine ni tarif douanier ; une rangée de texte en plus y serait recollée.",
           "depuis": "2026-12-22",
           "ref": "PR F4"
         },
@@ -645,7 +645,7 @@ export default {
         {
           "code": "port_offert",
           "nom": "Port et lignes offertes",
-          "quoi": "Le forfait de port et une ligne offerte à 0,00 ne sont pas des articles ; leur quantité et leur prix imprimés restent visibles.",
+          "quoi": "Le port (égal au « PPE » du pied) et une ligne offerte à 0,00 ne sont pas des articles ; leur quantité et leur prix imprimés restent visibles.",
           "depuis": "2026-12-22",
           "ref": "PR F4"
         },
@@ -667,6 +667,20 @@ export default {
           "code": "cadres_bons",
           "nom": "Cadres jaunes des bons",
           "quoi": "Le bon est surligné sur sa rangée « <numéro>/ jj.mm.aaaa » ; les lignes gardent le cadre de leur rangée de chiffres.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "contact_vendeur",
+          "nom": "Contact du vendeur",
+          "quoi": "Le conseiller commercial imprimé en tête (nom, « M » ou « T », « E ») est lu comme le contact du fournisseur ; le nom et l'adresse du client ne sont pas lus.",
+          "depuis": "2026-12-22",
+          "ref": "PR F4"
+        },
+        {
+          "code": "echeance",
+          "nom": "Échéance",
+          "quoi": "L'échéance est la date de « Sans déduction jusqu'au » ou de « Sans esc. jusqu'au ».",
           "depuis": "2026-12-22",
           "ref": "PR F4"
         },

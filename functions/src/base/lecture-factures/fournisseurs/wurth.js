@@ -9,12 +9,13 @@
 //  - tableau : « N° pos. | Réf. Article | Boîtage | Quantité | Prix net | UP | Montant net », puis « Pos. liv. | Désignation Article | EUR | EUR » ;
 //  - « Livraison/Date | … » puis « 0000000000/ jj.mm.aaaa | <point d'expédition> | … » ouvre un bon (les rangées d'adresse qui suivent ne sont pas lues) ;
 //  - une ligne : « pos | réf | ccc | boîtage | quantité | prix | UP | montant » (8 cellules pour 7 intitulés : la cellule de 3 chiffres n'est pas identifiée, elle n'est pas rangée) ;
-//    « UP » dit pour combien est le prix (1 ou 100) : 600 pièces à « 72,00 » pour 100 = 432,00 ; une ligne offerte n'imprime pas de prix (7 cellules, montant 0,00) ;
+//    « UP » dit pour combien est le prix (1 ou 100) : 500 pièces à « 20,00 » pour 100 = 100,00 ; une ligne offerte n'imprime pas de prix (7 cellules, montant 0,00) ;
 //  - sous la ligne : « pos. liv. | désignation | [code TVA] | Poids brut | 0,000 | KG », ses suites (parfois précédées de « Votre pos. »), puis l'origine et le tarif douanier
 //    (« XX | / 00000000000 », ou le tarif seul) qui ferment le bloc ; l'éco-contribution est imprimée en trois morceaux : « … | ECO-Contribution », « … | 0,00 | 1 | 0,00 » (le dernier nombre
 //    est son montant), « (REP-PMCB)*** » ;
 //  - pied : « … | Montant net | <articles> », « … | ECO-Contribution (REP-PMCB) HT | <total éco> », « <code> | <base> | <taux> | % | <TVA> » par code, « … | Montant TTC en EUR | <TTC> »,
-//    « Sans déduction jusqu'au jj.mm.aaaa », puis les mentions du vendeur (siège, SIRET et n° de TVA, banque).
+//    « Code | EUR | EUR | PPE | <port> » quand il y a un forfait de port, « Sans déduction jusqu'au jj.mm.aaaa » (ou « Sans esc. jusqu'au … »), puis les mentions du vendeur (siège, SIRET et n° de TVA, banque) ;
+//  - en tête : « Votre conseiller commercial », son nom sur la rangée suivante, « M | <mobile> » (ou « T | … ») et « E | <e-mail> », avant « Votre contact Service Relation Clients ».
 // Dans le doute (rangée d'une forme jamais vue, montant qui ne tombe pas juste au centime, code de TVA inconnu), le code s'abstient : la lecture de tout le monde prend le relais.
 // L'entrée de `lire` : les pages, chacune étant la liste de ses rangées de texte, les cellules séparées par « | » (voir pdf.js).
 // ======================================================================================================
@@ -43,6 +44,7 @@ const RE_MONTANT = /^\d{1,3}(?: \d{3})*,\d{2}$/;
 const RE_REFERENCE = /^[0-9A-Z]{4,12}(?: [0-9A-Z]{1,6})?$/;
 const RE_CODE_TVA = /^[A-Z]\d$/;
 const RE_UN_NOMBRE = /^\d[\d ]*,\d+$/;
+const MAX_DESIGNATION = 4;
 
 const cellules = (rang) => String(rang ?? '').split('|').map((c) => c.trim()).filter((c) => c !== '');
 const sansBarres = (s) => String(s ?? '').replace(/\s*\|\s*/g, ' ').replace(/\s+/g, ' ').trim();
@@ -56,7 +58,7 @@ const exact = (s) => { const [e, d = ''] = String(s).replace(/\s/g, '').split(',
 /**
  * La rangée des chiffres d'une ligne → { position, reference, quantite, prix (à la pièce), prixImprime, up, total, offerte }, ou null (forme inconnue).
  * 8 cellules : « pos | réf | ccc | boîtage | quantité | prix | UP | montant », lues depuis la FIN (montant, UP, prix, quantité, boîtage) et depuis le début (position, référence).
- * 7 cellules : une ligne offerte, sans prix imprimé (« pos | réf | ccc | boîtage | quantité | UP | 0,00 ») : seulement si le montant est 0,00.
+ * 7 cellules : une ligne offerte, sans prix imprimé (« pos | réf | ccc | boîtage | quantité | UP | 0,00 ») : seulement si le montant est 0,00. UP vaut 1 ou 100 ; un montant 0,00 sur 8 cellules : null.
  * Contrôle : arrondi(quantité × prix ÷ UP) = montant, au centime ; sinon null.
  */
 function ligneDesChiffres(c) {
@@ -66,8 +68,11 @@ function ligneDesChiffres(c) {
   const offerte = c.length === 7;
   const [boitage, quantite, prix, up, montant] = offerte ? [c[3], c[4], null, c[5], c[6]] : c.slice(-5);
   if (!RE_ENTIER.test(boitage) || !RE_QUANTITE.test(quantite) || !/^[1-9]\d{0,3}$/.test(up) || !RE_MONTANT.test(montant)) return null;
+  // « UP » : seulement 1 ou 100, les deux seules valeurs vues sur ses factures ; toute autre : pas de supposition.
+  if (up !== '1' && up !== '100') return null;
   if (offerte) return montant === '0,00' ? { position, reference, quantite: nombre(quantite), prix: null, prixImprime: null, up: Number(up), total: 0, offerte } : null;
-  if (!RE_PRIX.test(prix)) return null;
+  // Une ligne à 0,00 AVEC un prix imprimé (8 cellules) n'a jamais été vue : ni article à 0 €, ni ligne offerte supposée.
+  if (!RE_PRIX.test(prix) || montant === '0,00') return null;
   const q = exact(quantite); const p = exact(prix); const m = exact(montant);
   // montant en centimes = arrondi( q × p ÷ (UP × 10^(décimales de q + décimales de p − 2)) ), au demi-centime supérieur ; tout en entiers.
   const num = q.entier * p.entier;
@@ -82,10 +87,11 @@ function bonDeLaRangee(rang) {
   return m ? { numero: m[1], jour: m[2], mois: m[3], annee: m[4] } : null;
 }
 
-/** Une rangée de désignation, sans la position (« Pos. liv. » ou « Votre pos. ») en tête, sans le poids, sans le code TVA en fin (il doit être dans le pied) ; null si elle n'a pas cette forme. */
-function texteDeDesignation(c, codes, premiere) {
+/** Une rangée de désignation (`rang` : 0 pour la 1re), sans la position (« Pos. liv. » ou « Votre pos. ») en tête, sans le poids, sans le code TVA en fin (il doit être dans le pied) ; null si elle n'a pas cette forme. */
+function texteDeDesignation(c, codes, premiere, rang) {
   let x = [...c];
-  if (x.length > 1 && /^\d{1,4}$/.test(x[0])) x = x.slice(1);
+  // La position en tête : « Pos. liv. » sur la 1re rangée, « Votre pos. » sur la 2e (vu sur ses factures) ; une cellule de chiffres en tête d'une rangée plus bas : forme jamais vue.
+  if (x.length > 1 && /^\d{1,4}$/.test(x[0])) { if (rang > 1) return null; x = x.slice(1); }
   const k = x.indexOf('Poids brut');
   let code = null;
   if (k >= 0) {
@@ -101,6 +107,26 @@ function texteDeDesignation(c, codes, premiere) {
   if (x.some((v) => RE_UN_NOMBRE.test(v)) || x.some((v) => /ECO-?Contribution|REP-PMCB/i.test(v))) return null;
   return { texte: sansBarres(x.join(' | ')), code };
 }
+
+/**
+ * Le contact du vendeur imprimé en tête : « Votre conseiller commercial », son nom seul sur la rangée suivante, puis « M | <mobile> » ou « T | <téléphone> » et « E | <e-mail> »
+ * (une cellule « Siège social » peut s'intercaler), avant « Votre contact Service Relation Clients ». Rend { nom, fonction, telephone, email } tels qu'imprimés, null (bloc trouvé, rien de sûr),
+ * ou undefined (bloc introuvable : la clé n'est pas posée). Deux valeurs différentes pour un même champ : ce champ reste vide.
+ */
+function contactDuVendeur(rangs) {
+  const i = rangs.findIndex((r) => r === 'Votre conseiller commercial');
+  const j = rangs.findIndex((r, k) => k > i && /^Votre contact Service Relation Clients\b/.test(r));
+  if (i < 0 || j < 0 || j - i > 8 || rangs.filter((r) => r === 'Votre conseiller commercial').length !== 1) return undefined;
+  const nomLu = rangs[i + 1] ?? '';
+  const nom = /^[A-Za-zÀ-ÿ]+(?:[ '-][A-Za-zÀ-ÿ]+){1,3}$/.test(nomLu) ? nomLu : null;
+  const bloc = rangs.slice(i + 2, j).map(cellules);
+  const telephone = unique(bloc.filter((c) => (c[0] === 'M' || c[0] === 'T') && /^\+?[0-9 .]{9,17}$/.test(c[1] ?? '')).map((c) => c[1]));
+  const email = unique(bloc.filter((c) => c[0] === 'E' && /^[^\s@|]+@[^\s@|]+\.[a-z]{2,}$/i.test(c[1] ?? '')).map((c) => c[1]));
+  return nom || telephone || email ? { nom, fonction: nom ? 'Conseiller commercial' : null, telephone, email } : null;
+}
+
+/** La clé `contact_fournisseur` seulement si le bloc a été trouvé (undefined : pas cherché, clé absente). */
+const contactPose = (c) => (c === undefined ? {} : { contact_fournisseur: c });
 
 /** Le montant écrit après un libellé de pied, le même partout où il est imprimé, ou null. */
 function montantApres(rangs, re) {
@@ -146,7 +172,7 @@ function lireDocument(pages) {
   const tvaClient = unique(rangs.map((r) => /^TVA intracommunautaire : (FR[0-9A-Z]{2}\d{9})$/.exec(r)?.[1]).filter(Boolean));
   const siretClient = unique(rangs.map((r) => /^Nr SIRET \| (\d{14})(?: \||$)/.exec(r)?.[1]).filter(Boolean));
   if (siretClient && siretClient.startsWith(SIREN)) return null;
-  // Le pied : un taux par code (« A8 | 796,33 | 20,00 | % | 159,27 »), le montant net des articles, le total des éco-contributions, le TTC.
+  // Le pied : un taux par code (« A8 | 100,00 | 20,00 | % | 20,00 »), le montant net des articles, le total des éco-contributions, le TTC.
   const codes = new Map();
   for (const r of rangs) {
     const m = /^([A-Z]\d) \| (\d{1,3}(?: \d{3})*,\d{2}) \| (\d{1,2},\d{2}) \| % \| (\d{1,3}(?: \d{3})*,\d{2})$/.exec(r);
@@ -158,6 +184,8 @@ function lireDocument(pages) {
   const net = montantApres(rangs, /\| Montant net \| (\d{1,3}(?: \d{3})*,\d{2})$/);
   const ecoPied = montantApres(rangs, /^(?:.* \| )?ECO-Contribution \(REP-PMCB\) HT \| (\d{1,3}(?: \d{3})*,\d{2})$/) ?? 0;
   const ttc = montantApres(rangs, /\| Montant TTC en EUR \| (\d{1,3}(?: \d{3})*,\d{2})$/);
+  // Le forfait de port imprimé au pied (« PPE »), 0 s'il n'est pas imprimé.
+  const ppe = montantApres(rangs, /^(?:.* \| )?PPE \| (\d{1,3}(?: \d{3})*,\d{2})$/) ?? 0;
   if (net === null || ttc === null) return null;
 
   const lignes = [];
@@ -250,7 +278,9 @@ function lireDocument(pages) {
         return null;
       }
       if (RE_ORIGINE.test(texte)) { bloc.etat = 'apres'; continue; }
-      const d = texteDeDesignation(reste, codes, bloc.premiere);
+      // Au plus 4 rangées de désignation (3 au plus vues sur ses factures) : au-delà, une rangée inconnue serait recollée.
+      if (bloc.textes.length >= MAX_DESIGNATION) return null;
+      const d = texteDeDesignation(reste, codes, bloc.premiere, bloc.textes.length);
       if (!d) return null;
       if (d.code) bloc.code = d.code;
       bloc.premiere = false;
@@ -259,14 +289,14 @@ function lireDocument(pages) {
     if (enteteBon || !fermer()) return null;
   }
   if (!lignes.length) return null;
-  // Juste au centime, sinon abstention : articles = montant net ; éco-contributions = total d'éco du pied ; chaque code : ses lignes = sa base ; HT + TVA = TTC.
+  // Juste au centime, sinon abstention : articles = montant net ; éco-contributions = total d'éco du pied ; port = « PPE » du pied ; chaque code : ses lignes = sa base ; HT + TVA = TTC.
   const somme = (f) => lignes.filter(f).reduce((t, l) => t + cts(l.total_ht), 0);
-  if (somme((l) => l._sorte === 'article') !== cts(net) || somme((l) => l._sorte === 'eco') !== cts(ecoPied)) return null;
+  if (somme((l) => l._sorte === 'article') !== cts(net) || somme((l) => l._sorte === 'eco') !== cts(ecoPied) || somme((l) => l._sorte === 'port') !== cts(ppe)) return null;
   for (const [code, v] of codes) if (somme((l) => l._code === code) !== cts(v.base)) return null;
   const ht = [...codes.values()].reduce((t, v) => t + cts(v.base), 0) / 100;
   const tva = [...codes.values()].reduce((t, v) => t + cts(v.tva), 0) / 100;
   if (cts(ht) + cts(tva) !== cts(ttc)) return null;
-  const echeance = unique(rangs.map((r) => /^Sans déduction jusqu'au (\d{2})\.(\d{2})\.(\d{4})$/.exec(r)).filter(Boolean).map((m) => iso(m[3], m[2], m[1])));
+  const echeance = unique(rangs.map((r) => /^Sans (?:déduction|esc\.) jusqu'au (\d{2})\.(\d{2})\.(\d{4})$/.exec(r)).filter(Boolean).map((m) => iso(m[3], m[2], m[1])));
   // Les mentions du vendeur : son siège (la rangée juste au-dessus de son SIRET, avec un code postal) et son IBAN (rangée « FR.. …. » sous « Relations bancaires »), jamais deviné ailleurs.
   const siege = /\b\d{5} [A-Z][A-Z' -]+$/.test(rangs[iSiret - 1] ?? '') && !rangs[iSiret - 1].includes('|') ? rangs[iSiret - 1] : null;
   const iRelations = rangs.findIndex((r, i) => i > iSiret && /^Relations bancaires\b/.test(r));
@@ -279,6 +309,7 @@ function lireDocument(pages) {
       total_ht: ht, total_tva: tva, total_ttc: ttc,
       // Le client : seulement son SIRET et son n° de TVA, imprimés en tête (son nom et son adresse sont mêlés aux contacts : rien n'est deviné).
       destinataire: { nom: null, adresse: null, siret: siretClient, siren: null, tva: tvaClient },
+      ...contactPose(contactDuVendeur(rangs)),
       lignes: lignes.map(({ _code, _sorte, ...l }) => l),
     },
   };
@@ -324,13 +355,15 @@ export default Object.freeze({
     { code: 'lecture_par_code', nom: 'Lecture par le code', quoi: 'Lues par le code, sans IA ; une rangée d\'une forme jamais vue ou des montants qui ne tombent pas juste : lecture commune.', depuis: DEPUIS, ref: REF },
     { code: 'nom_fixe', nom: 'Nom du fournisseur', quoi: 'Le fournisseur est toujours écrit de la même façon, avec son SIREN et son n° de TVA lus dans ses mentions ; ceux de l\'en-tête sont ceux du client.', depuis: DEPUIS, ref: REF },
     { code: 'colonnes', nom: 'Colonnes d\'une ligne', quoi: 'Rangée des chiffres : 8 cellules lues depuis la fin (montant, UP, prix, quantité, boîtage) ; la référence est la 2e ; le code de 3 chiffres n\'est pas rangé.', depuis: DEPUIS, ref: REF },
-    { code: 'prix_pour_100', nom: 'Prix imprimé pour 100', quoi: 'Un prix imprimé pour 100 pièces (colonne UP) est rangé à la pièce ; la quantité imprimée ne change pas ; la mention « … € les 100 » est gardée.', depuis: DEPUIS, ref: REF },
-    { code: 'designation_dessous', nom: 'Désignation sous les chiffres', quoi: 'La désignation est le texte des rangées du dessous, sans les positions, le poids, l\'origine ni le tarif douanier ; aucune unité n\'est imprimée.', depuis: DEPUIS, ref: REF },
+    { code: 'prix_pour_100', nom: 'Prix imprimé pour 100', quoi: 'Un prix imprimé pour 100 pièces (UP) est rangé à la pièce, la quantité ne change pas, la mention « … € les 100 » est gardée ; une autre UP : lecture commune.', depuis: DEPUIS, ref: REF },
+    { code: 'designation_dessous', nom: 'Désignation sous les chiffres', quoi: 'Le texte des rangées du dessous (4 au plus), sans positions, poids, origine ni tarif douanier ; une rangée de texte en plus y serait recollée.', depuis: DEPUIS, ref: REF },
     { code: 'eco_contribution', nom: 'Éco-contribution', quoi: 'L\'éco-contribution imprimée en morceaux sous un article est une ligne à part, avec son montant ; leur somme doit faire le total d\'éco du pied.', depuis: DEPUIS, ref: REF },
-    { code: 'port_offert', nom: 'Port et lignes offertes', quoi: 'Le forfait de port et une ligne offerte à 0,00 ne sont pas des articles ; leur quantité et leur prix imprimés restent visibles.', depuis: DEPUIS, ref: REF },
+    { code: 'port_offert', nom: 'Port et lignes offertes', quoi: 'Le port (égal au « PPE » du pied) et une ligne offerte à 0,00 ne sont pas des articles ; leur quantité et leur prix imprimés restent visibles.', depuis: DEPUIS, ref: REF },
     { code: 'taux_par_code', nom: 'Taux de TVA', quoi: 'Le taux vient du code TVA du pied ; avec plusieurs codes, chaque ligne doit imprimer le sien ; un code inconnu : pas de lecture par le code.', depuis: DEPUIS, ref: REF },
     { code: 'bons', nom: 'Bons de livraison', quoi: 'Chaque rangée « <numéro>/ jj.mm.aaaa » sous « Livraison/Date » ouvre un bon ; les lignes du dessous lui appartiennent.', depuis: DEPUIS, ref: REF },
     { code: 'cadres_bons', nom: 'Cadres jaunes des bons', quoi: 'Le bon est surligné sur sa rangée « <numéro>/ jj.mm.aaaa » ; les lignes gardent le cadre de leur rangée de chiffres.', depuis: DEPUIS, ref: REF },
+    { code: 'contact_vendeur', nom: 'Contact du vendeur', quoi: 'Le conseiller commercial imprimé en tête (nom, « M » ou « T », « E ») est lu comme le contact du fournisseur ; le nom et l\'adresse du client ne sont pas lus.', depuis: DEPUIS, ref: REF },
+    { code: 'echeance', nom: 'Échéance', quoi: 'L\'échéance est la date de « Sans déduction jusqu\'au » ou de « Sans esc. jusqu\'au ».', depuis: DEPUIS, ref: REF },
     { code: 'conditions', nom: 'Conditions générales', quoi: 'Une page de conditions générales de vente n\'est ni une facture ni une page inconnue.', depuis: DEPUIS, ref: REF },
     { code: 'consigne_ia', nom: 'Consigne à l\'IA', quoi: 'Quand l\'IA lit ses factures, elle reçoit une consigne propre : SIRET du client en tête, référence seule, prix pour UP pièces, éco-contributions, bons.', depuis: DEPUIS, ref: REF },
   ].map(Object.freeze)),

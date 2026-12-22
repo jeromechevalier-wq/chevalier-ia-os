@@ -32,8 +32,10 @@ const faux = (...reponses) => {
 };
 
 const DATE_LIGNE = 'Date de la facture | 15.01.2030';
-const ENTETE = (date = [DATE_LIGNE]) => ['FACTURE', 'CLIENT EXEMPLE', 'N° de facture | 9000000001', 'N° client | 0000000001', ...date, `Nr SIRET | ${SIRET_CLIENT}`,
-  `TVA intracommunautaire : ${tva(CLIENT)}`, 'Page | 1 / 2', 'Vos données | Nos données', 'Date de commande 10.01.2030 | Commande | 0000000002'];
+// Le bloc du contact du vendeur, à la forme de ses factures (nom, numéros et adresses inventés).
+const CONTACT_PAR_DEFAUT = ['Votre conseiller commercial', 'Prenom Exemple', 'M | 00 00 00 00 01', 'Siège social', 'E | contact@exemple.test', 'Votre contact Service Relation Clients', 'Autre Exemple', 'T | 0000000002', 'E | service@exemple.test | 00000 VILLE'];
+const ENTETE = (date = [DATE_LIGNE], CONTACT = CONTACT_PAR_DEFAUT) => ['FACTURE', 'CLIENT EXEMPLE', 'N° de facture | 9000000001', 'N° client | 0000000001', ...date, `Nr SIRET | ${SIRET_CLIENT}`,
+  `TVA intracommunautaire : ${tva(CLIENT)}`, 'Page | 1 / 2', ...CONTACT, 'Vos données | Nos données', 'Date de commande 10.01.2030 | Commande | 0000000002'];
 const TITRES = ['N° pos. | Réf. Article | Boîtage | Quantité | Prix net | UP | Montant net', 'Pos. liv. | Désignation Article | EUR | EUR', 'Votre pos. | Origine / N° tarif douanier'];
 const LIVRAISON = 'Livraison/Date | Point d\'expédition | Adresse de livraison | 0000000001';
 const BON1 = '1000000001/ 14.01.2030 | Entrepot exemple | CLIENT EXEMPLE';
@@ -50,9 +52,10 @@ const TABLEAU = [
   L3, 'Prestation', 'FORFAIT FRAIS DE PORT', '00000000000',
   '/ | 0000 | / | XXXX | / | 01 | Int.:000 | // | /XXX/ | 99',
 ];
-const PIED = ({ net = '150,00', eco = '0,05', codes = ['A8 | 160,05 | 20,00 | % | 32,01'], ttc = '192,06', echeance = 'Sans déduction jusqu\'au 28.02.2030' } = {}) => [
+const PIED = ({ net = '150,00', eco = '0,05', ppe = '10,00', codes = ['A8 | 160,05 | 20,00 | % | 32,01'], ttc = '192,06', echeance = 'Sans déduction jusqu\'au 28.02.2030' } = {}) => [
   'Poids total | 3,000 | KG',
   `TVA | Mont. de base | Taux TVA | Montant TVA | Montant net | ${net}`,
+  ...(ppe ? [`Code | EUR | EUR | PPE | ${ppe}`] : []),
   ...(eco ? [`Code | EUR | EUR | ECO-Contribution (REP-PMCB) HT | ${eco}`] : ['Code | EUR | EUR']),
   ...codes,
   `N° de TVA client: | ${tva(CLIENT)} | Montant TTC en EUR | ${ttc}`,
@@ -65,8 +68,8 @@ const MENTIONS = (siren = SIREN) => [
 ];
 const PAGE2 = ['N° de facture | 9000000001', 'N° client | 0000000001', 'Page | 2 / 2'];
 const CGV = ['CONDITIONS GENERALES DE VENTE', 'Texte des conditions exemple'];
-const FACTURE = ({ date, tableau = TABLEAU, pied = PIED(), mentions = MENTIONS(), cgv = true } = {}) => [
-  [...ENTETE(date), ...TITRES, ...tableau], [...PAGE2, ...pied, ...mentions], ...(cgv ? [CGV] : []),
+const FACTURE = ({ date, contact, tableau = TABLEAU, pied = PIED(), mentions = MENTIONS(), cgv = true } = {}) => [
+  [...ENTETE(date, contact), ...TITRES, ...tableau], [...PAGE2, ...pied, ...mentions], ...(cgv ? [CGV] : []),
 ];
 const lire = (rangees, client = faux()) => lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ rangees }) }, client });
 const doc = (rangees = FACTURE()) => REGLE.lire(rangees).documents[0];
@@ -104,8 +107,19 @@ describe('U2. En-tête : numéro, date, totaux, échéance ; vendeur et client',
     rien(FACTURE({ date: ['RUE EXEMPLE', 'Date de la facture'] }));
     rien(FACTURE({ date: [] }));
   });
-  test('U2.3 échéance seulement quand elle est imprimée', () => {
+  test('U2.3 échéance seulement quand elle est imprimée ; « Sans esc. jusqu\'au » est lue comme « Sans déduction jusqu\'au »', () => {
     assert.equal(doc(FACTURE({ pied: PIED({ echeance: null }) })).lu.echeance, null);
+    assert.equal(doc(FACTURE({ pied: PIED({ echeance: 'Sans esc. jusqu\'au 31.03.2030' }) })).lu.echeance, '2030-03-31');
+  });
+  test('U2.4 contact du vendeur : le conseiller commercial (nom, mobile, e-mail), jamais le contact du service ni le client ; bloc absent : clé absente', async () => {
+    assert.deepEqual(doc().lu.contact_fournisseur, { nom: 'Prenom Exemple', fonction: 'Conseiller commercial', telephone: '00 00 00 00 01', email: 'contact@exemple.test' });
+    const melange = ['Votre conseiller commercial', 'Prenom Exemple', 'M | 00 00 00 00 01', 'E | contact@exemple.test | Siège social', 'Votre contact Service Relation Clients', 'Autre Exemple | CLIENT EXEMPLE'];
+    assert.equal(doc(FACTURE({ contact: melange })).lu.contact_fournisseur.email, 'contact@exemple.test');
+    assert.ok(!Object.hasOwn(doc(FACTURE({ contact: [] })).lu, 'contact_fournisseur'));
+    const sansNom = ['Votre conseiller commercial', '00000 VILLE', 'Votre contact Service Relation Clients'];
+    assert.equal(doc(FACTURE({ contact: sansNom })).lu.contact_fournisseur, null);
+    const lu = await lire(FACTURE());
+    assert.equal(lu.scan.extraction.contact_fournisseur?.email, 'contact@exemple.test');
   });
 });
 
@@ -126,6 +140,12 @@ describe('U3 à U6. Lignes : référence, quantité, prix pour UP, mention, unit
   test('U4.1 UP = 100 : prix rangé = prix imprimé ÷ 100, la quantité imprimée ne change pas ; quantité × prix = montant', () => {
     const l2 = doc().lu.lignes[1];
     assert.deepEqual([l2.quantite, l2.prix_unitaire_ht, l2.total_ht], [500, 0.2, 100]);
+  });
+  test('U4.3 une UP autre que 1 ou 100, ou un montant 0,00 avec un prix imprimé : { documents: [] } (pas de supposition)', () => {
+    rien(FACTURE({ tableau: remplacer(L2, '2 | 0000000022 | 005 | 100 | 5 000 | 20,00 | 1000 | 100,00') }));
+    rien(FACTURE({ tableau: remplacer(L2, '2 | 0000000022 | 005 | 100 | 50 | 20,00 | 10 | 100,00') }));
+    const zero = [...TABLEAU.slice(0, -1), LIVRAISON, BON2, '4 | 0000000044 | 990 | 1 | 1 | 0,00 | 1 | 0,00', '10 | Cadeau exemple | Poids brut | 1,000 | KG', '00000000000', TABLEAU.at(-1)];
+    rien(FACTURE({ tableau: zero }));
   });
   test('U4.2 le montant arrondi au centime est accepté (250 × 10,05 ÷ 100 = 25,125 → 25,13) ; un montant qui ne tombe pas juste : { documents: [] }', () => {
     const l = '2 | 0000000022 | 005 | 100 | 250 | 10,05 | 100 | 25,13';
@@ -168,7 +188,8 @@ describe('U7. Éco-contributions', () => {
 });
 
 describe('U8. Port et lignes offertes : lignes encadrées, pas des articles', () => {
-  test('U8.1 le forfait de port est hors articles, sa quantité et son prix imprimés gardés par position', async () => {
+  test('U8.1 le forfait de port est hors articles (égal au « PPE » du pied), sa quantité et son prix imprimés gardés par position', async () => {
+    rien(FACTURE({ pied: PIED({ ppe: '11,00' }) }), 'port différent du PPE');
     const d = doc();
     assert.deepEqual([d.lu.lignes[3].designation, d.lu.lignes[3].frais, d.lu.lignes[3].total_ht], ['Prestation FORFAIT FRAIS DE PORT', true, 10]);
     assert.deepEqual(d.imprimes.frais_imprimes, { 4: { quantite: 1, prix_unitaire_ht: 10 } });
@@ -226,17 +247,22 @@ describe('U11 et U12. Totaux justes au centime, pages', () => {
   });
   test('U11.2 plusieurs codes de TVA : chaque ligne imprime le sien ; un code absent du pied ou une ligne sans code : { documents: [] }', () => {
     const t = TABLEAU.slice(0, 8).map((r) => (r.startsWith('10 | Article') ? '10 | Article exemple | A5 | Poids brut | 1,000 | KG' : r));
-    const pied = PIED({ net: '50,00', eco: null, codes: ['A5 | 50,00 | 5,50 | % | 2,75'], ttc: '52,75' });
+    const pied = PIED({ net: '50,00', eco: null, ppe: null, codes: ['A5 | 50,00 | 5,50 | % | 2,75'], ttc: '52,75' });
     assert.equal(doc(FACTURE({ tableau: [...t, TABLEAU.at(-1)], pied })).lu.lignes[0].taux_tva, 5.5);
     const deux = PIED({ codes: ['A5 | 50,00 | 5,50 | % | 2,75', 'A8 | 110,05 | 20,00 | % | 22,01'], ttc: '184,81' });
     rien(FACTURE({ pied: deux }), 'deux codes, lignes sans code');
     // Un seul code au pied, la ligne en imprime un autre : pas de taux supposé.
-    rien(FACTURE({ tableau: [...t.map((r) => r.replace('| A5 |', '| B9 |')), TABLEAU.at(-1)], pied: PIED({ net: '50,00', eco: null, codes: ['A8 | 50,00 | 20,00 | % | 10,00'], ttc: '60,00' }) }), 'code inconnu');
-    assert.equal(doc(FACTURE({ tableau: [...TABLEAU.slice(0, 8), TABLEAU.at(-1)], pied: PIED({ net: '50,00', eco: null, codes: ['A8 | 50,00 | 20,00 | % | 10,00'], ttc: '60,00' }) })).lu.lignes[0].taux_tva, 20, 'même facture sans code sur la ligne : le code unique du pied');
+    rien(FACTURE({ tableau: [...t.map((r) => r.replace('| A5 |', '| B9 |')), TABLEAU.at(-1)], pied: PIED({ net: '50,00', eco: null, ppe: null, codes: ['A8 | 50,00 | 20,00 | % | 10,00'], ttc: '60,00' }) }), 'code inconnu');
+    assert.equal(doc(FACTURE({ tableau: [...TABLEAU.slice(0, 8), TABLEAU.at(-1)], pied: PIED({ net: '50,00', eco: null, ppe: null, codes: ['A8 | 50,00 | 20,00 | % | 10,00'], ttc: '60,00' }) })).lu.lignes[0].taux_tva, 20, 'même facture sans code sur la ligne : le code unique du pied');
   });
   test('U11.3 une rangée inconnue après l\'origine d\'une ligne : { documents: [] } (jamais recollée) ; les mentions vues (« Offert », « REMPLACE ART N° … ») sont passées', () => {
     const apresOrigine = (texte) => TABLEAU.flatMap((r, i) => (i === 7 ? [r, texte] : [r]));
     rien(FACTURE({ tableau: apresOrigine('TEXTE INCONNU') }));
+    // Avant l'origine : une cellule de chiffres en tête plus bas que la 2e rangée, ou plus de 4 rangées de désignation : rien n'est recollé.
+    const avantOrigine = (...rangees) => TABLEAU.flatMap((r, i) => (i === 7 ? [...rangees, r] : [r]));
+    rien(FACTURE({ tableau: avantOrigine('300 | ML EXEMPLE') }));
+    rien(FACTURE({ tableau: avantOrigine('TEXTE A', 'TEXTE B', 'TEXTE C') }));
+    assert.equal(doc(FACTURE({ tableau: avantOrigine('TEXTE A', 'TEXTE B') })).lu.lignes[0].designation, 'Article exemple SUITE EXEMPLE TEXTE A TEXTE B');
     const vu = apresOrigine('REMPLACE ART N° 0000 000 000');
     assert.equal(doc(FACTURE({ tableau: vu })).lu.lignes[0].designation, 'Article exemple SUITE EXEMPLE');
   });
@@ -250,10 +276,10 @@ describe('U11 et U12. Totaux justes au centime, pages', () => {
 describe('U13. Branchement et Réglages', () => {
   test('U13.1 règle branchée avant la règle Factur-X, décrite, lecture par le code, consigne ; bons connus de l\'écran', () => {
     const ids = REGLES_FOURNISSEURS.map((r) => r.id);
-    assert.equal(ids.indexOf('wurth'), ids.indexOf('fournisseur-facturx') - 1);
+    assert.ok(ids.indexOf('wurth') >= 0 && ids.indexOf('wurth') < ids.indexOf('fournisseur-facturx'), 'avant la règle Factur-X');
     const x = decrireReglesFournisseurs().find((r) => r.id === 'wurth');
     assert.equal(x.lecture_par_code, true);
-    assert.ok(['reconnaissance', 'lecture_par_code', 'colonnes', 'prix_pour_100', 'eco_contribution', 'port_offert', 'bons', 'cadres_bons', 'conditions'].every((c) => x.regles.some((r) => r.code === c)));
+    assert.ok(['reconnaissance', 'lecture_par_code', 'colonnes', 'prix_pour_100', 'eco_contribution', 'port_offert', 'contact_vendeur', 'echeance', 'bons', 'cadres_bons', 'conditions'].every((c) => x.regles.some((r) => r.code === c)));
     assert.match(REGLE.consigne, /UP/);
     assert.ok(FOURNISSEURS_AVEC_BONS.regles.includes('wurth'));
   });
