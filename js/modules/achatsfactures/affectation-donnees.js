@@ -13,26 +13,57 @@ export const COLONNES_LIGNES_AFFECTEES = ['facture_id', 'rangee', 'ligne_id', 'p
 export const TRI_ENDROITS = ['niveau', 'bon_numero', 'ligne_id'];
 export const TRI_LIGNES_AFFECTEES = ['rangee', 'position', 'ligne_id'];
 
+// AF5a (20/12/2026, migration 136) : le chantier lu sur chaque bon et le chantier que la base propose. Base sans 136, vue fermée ou panne : AUCUNE proposition, sans erreur
+// (l'étape reste celle d'avant). Réglages › Achats › « Noms de chantiers lus » : la vue des écritures retenues et l'action « Supprimer » (archive).
+export const VUE_PROPOSITIONS = 'v_chantiers_lus_bons';
+export const COLONNES_PROPOSITIONS = ['facture_id', 'bon_numero', 'chantier_lu', 'chantier_propose_id', 'source', 'raison'];
+export const TRI_PROPOSITIONS = ['bon_numero'];
+export const VUE_NOMS_LUS = 'v_noms_chantiers_lus';
+export const COLONNES_NOMS_LUS = ['id', 'ecrit', 'chantier_id', 'chantier_nom', 'chantier_ferme', 'retenu_le', 'nb_proposes'];
+
 const valeur = (x) => (typeof x === 'function' ? x() : x);
 
 /** @param {{ client: object | (() => object), actions: object | (() => object) }} dep */
 export function creerDonneesAffectation({ client, actions }) {
   /** Ce qui est posé et ce que chaque ligne reçoit, pour UNE facture (les deux questions : « Où » et « Quoi »). { absente: true } si la base n'a pas ces vues. */
+  async function lirePropositions(c, factureId) {
+    try {
+      const r = await c.lire(VUE_PROPOSITIONS, { colonnes: COLONNES_PROPOSITIONS, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_PROPOSITIONS] });
+      return r.tronque ? [] : r.lignes ?? [];
+    } catch (err) {
+      if (!vueAbsente(err)) console.warn('Facture : propositions de chantier illisibles', err?.code ?? err?.message);
+      return [];
+    }
+  }
   async function lireAffectation(factureId) {
     const c = valeur(client);
     try {
-      const [e, l] = await Promise.all([
+      const [e, l, propositions] = await Promise.all([
         c.lire(VUE_ENDROITS, { colonnes: COLONNES_ENDROITS, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_ENDROITS] }),
         c.lire(VUE_LIGNES, { colonnes: COLONNES_LIGNES_AFFECTEES, filtres: [['facture_id', 'eq', factureId]], tri: [...TRI_LIGNES_AFFECTEES] }),
+        lirePropositions(c, factureId),
       ]);
       if (e.tronque || l.tronque) throw new Error(e.message || l.message || 'lecture coupée');
-      return { absente: false, endroits: e.lignes ?? [], lignes: l.lignes ?? [] };
+      return { absente: false, endroits: e.lignes ?? [], lignes: l.lignes ?? [], propositions };
     } catch (err) {
-      if (vueAbsente(err)) return { absente: true, endroits: [], lignes: [] };
+      if (vueAbsente(err)) return { absente: true, endroits: [], lignes: [], propositions: [] };
       throw err;
     }
   }
   /** Un geste « Où » (toute la facture ou un bon) : l'action existante de la porte. Lève ErreurAction (code, phrase de la porte) si la base refuse. */
   const affecter = (corps) => valeur(actions).appelerActionMetier('affecter_facture', corps);
-  return { lireAffectation, affecter };
+  /** Réglages : les écritures retenues en vigueur. { absente: true } si la base n'a pas la vue (136 pas installée). Une panne lève une erreur. */
+  async function lireNomsLus() {
+    try {
+      const r = await valeur(client).lire(VUE_NOMS_LUS, { colonnes: COLONNES_NOMS_LUS, tri: ['ecrit', 'id'] });
+      if (r.tronque) throw new Error(r.message || 'lecture coupée');
+      return { absente: false, noms: r.lignes ?? [] };
+    } catch (err) {
+      if (vueAbsente(err)) return { absente: true, noms: [] };
+      throw err;
+    }
+  }
+  /** Réglages : « Supprimer » une écriture retenue (la base l'archive). Lève ErreurAction si la porte refuse. */
+  const retirerNomLu = (id) => valeur(actions).appelerActionMetier('retirer_nom_chantier_lu', { id });
+  return { lireAffectation, affecter, lireNomsLus, retirerNomLu };
 }

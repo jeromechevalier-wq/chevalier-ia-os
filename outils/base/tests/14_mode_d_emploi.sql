@@ -353,6 +353,13 @@ begin
   insert into public.factures_saisie_ecarts_gardes (facture_id, champ, valeur_lue) values (v_a, 'montant_ttc', '1');
   perform set_config('app.facture_main_porte', '', true);
 end $$;
+-- 136 : une écriture de chantier retenue (donnée inventée), posée avec la marque de la base (seule façon d'y écrire).
+do $$
+begin
+  perform set_config('app.noms_chantiers_lus_porte', '1', true);
+  insert into public.noms_chantiers_lus (ecrit, chantier_id) values ('chantier essai lot 1', (select c.id from public.chantiers c order by c.cree_le, c.id limit 1));
+  perform set_config('app.noms_chantiers_lus_porte', '', true);
+end $$;
 -- La trésorerie (082) : une ligne dans chaque table, écrites PAR LES FONCTIONS du module (seule façon d'y écrire), sous le rôle de la porte, voie « écran » le temps du bloc
 -- (la règle de sécurité par ligne ne montre rien aux autres voies). Données inventées.
 do $$

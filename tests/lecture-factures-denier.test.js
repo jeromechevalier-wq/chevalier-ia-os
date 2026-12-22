@@ -39,7 +39,7 @@ const sans = (re) => [FACTURE[0].filter((r) => !re.test(r))];
 const lire = (rangees, client = faux(), plus = {}, image = false) => lireFacture({ fichier: { nom: 'f.pdf', octets: pdf({ rangees, image }) }, client, ...plus });
 
 describe('D1. Reconnaissance : par le SIREN, jamais par une mention de texte', () => {
-  test('D1.1 le fichier est branché après SIMC', () => assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc', 'denier', 'fournisseur-facturx']));
+  test('D1.1 le fichier est branché après SIMC', () => assert.deepEqual(REGLES_FOURNISSEURS.map((r) => r.id), ['simc', 'denier', 'sylvestre', 'fournisseur-facturx']));
   test('D1.2 SIREN écrit en cellules : reconnu ; le nom ou une mention seule ne suffit pas', () => {
     assert.equal(regleDuFournisseur({ texte: `TVA | : | FR | 04 | ${SIREN_ECRIT}` })?.id, 'denier');
     assert.equal(regleDuFournisseur({ nom: 'Denier Energies' }), null);
@@ -148,7 +148,7 @@ describe('D2. Lecture par code de la facture (aucun appel IA)', () => {
   });
 });
 
-describe('D3. Contrôle « Destinataire » : vert seulement pour un nom IDENTIQUE avec l\'adresse de la fiche', () => {
+describe('D3. Contrôle « Destinataire » : vert pour un nom IDENTIQUE ; « Nom et adresse concordants » seulement avec l\'adresse de la fiche (B7)', () => {
   const ADR = { rue: 'za les exemples', cp: '00000' };
   const ident = (o = {}) => ({ nom: 'Espace Exemple', noms: ['Espace Exemple'], siren: '123456782', siret: null, adresseMots: [], adresses: [ADR], ...o });
   const dest = (d, i = ident()) => controleDestinataire({ destinataire: { nom: null, siret: null, siren: null, adresse: null, ...d } }, i);
@@ -161,15 +161,15 @@ describe('D3. Contrôle « Destinataire » : vert seulement pour un nom IDENTIQU
     const court = ident({ noms: ['Espace 00'] });
     for (const n of ['ESPACE00', 'ESPACE 00', 'Espace-00']) assert.equal(dest({ nom: n, adresse: BONNE }, court).etat, 'ok', n);
   });
-  test('D3.2 nom identique sans adresse : orange comme avant', () => {
+  test('D3.2 nom identique sans adresse : vert « Nom concordant » (B7, 22/12/2026)', () => {
     const c = dest({ nom: 'ESPACE EXEMPLE' });
-    assert.deepEqual([c.etat, c.phrase], ['alerte', 'Sans SIREN ni SIRET : nom concordant']);
+    assert.deepEqual([c.etat, c.phrase], ['ok', 'Nom concordant']);
   });
   test('D3.3 un nom différent, même avec l\'adresse de l\'espace, n\'est jamais vert : sociétés sœurs, ajouts, personne', () => {
     for (const n of ['Espace Exemple Bureau d\'Etudes', 'SARL Espace Exemple Agence Immobiliere', 'Espace Exemple Annexe Nord', 'Espace Exemple Services', 'Espace Exemple Magasin Bio', 'Personne Fictive']) {
       const c = dest({ nom: n, adresse: BONNE });
       assert.equal(c.etat, 'alerte', n);
-      assert.equal(c.phrase, 'Sans SIREN ni SIRET : adresse concordante', n);
+      assert.equal(c.phrase, 'Destinataire à vérifier : l’adresse correspond, mais le nom lu est différent', n);
     }
   });
   test('D3.4 un ajout d\'établissement se déclare dans les noms acceptés de l\'espace (réglage), pas deviné', () => {
@@ -183,13 +183,14 @@ describe('D3. Contrôle « Destinataire » : vert seulement pour un nom IDENTIQU
     assert.equal(dest({ nom: 'SCOP Espace Exemple', adresse: BONNE }, scop).etat, 'ok');
     assert.equal(dest({ nom: 'Espace Exemple', adresse: BONNE }, scop).etat, 'ok', 'une forme d\'un seul côté ne contredit pas');
   });
-  test('D3.6 la ville seule ou un mot d\'adresse ne donne jamais le vert ; code postal ou rue manquants non plus', () => {
+  test('D3.6 la ville seule ou un mot d\'adresse ne donnent jamais « Nom et adresse concordants » ; code postal ou rue manquants non plus (B7 : le nom seul est vert « Nom concordant »)', () => {
     const ville = ident({ adresses: [], adresseMots: ['villetest'] });
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: '99 avenue Autre 13000 Villetest' }, ville).etat, 'alerte');
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: BONNE }, ville).etat, 'alerte');
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: '13000 Grandvilletestois' }, ville).etat, 'alerte');
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: 'ZA Les Exemples VILLETEST' }).etat, 'alerte', 'code postal absent');
-    assert.equal(dest({ nom: 'Espace Exemple', adresse: '99 avenue Autre 00000 VILLETEST' }).etat, 'alerte', 'autre rue');
+    const nomSeul = (c, m) => assert.deepEqual([c.etat, c.phrase], ['ok', 'Nom concordant'], m);
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: '99 avenue Autre 13000 Villetest' }, ville), 'ville seule');
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: BONNE }, ville), 'mot d\'adresse');
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: '13000 Grandvilletestois' }, ville), 'ville voisine');
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: 'ZA Les Exemples VILLETEST' }), 'code postal absent');
+    nomSeul(dest({ nom: 'Espace Exemple', adresse: '99 avenue Autre 00000 VILLETEST' }), 'autre rue');
   });
   test('D3.7 nom court dans les noms acceptés : « Sud Atelier Bois » n\'est pas « Sud »', () => {
     const sud = ident({ noms: ['Sud'] });
@@ -227,5 +228,170 @@ describe('D4. SIRET relu sur l\'image : alerte sauf si le numéro entier est dé
   });
   test('D4.5 le texte porte aussi le SIREN d\'un tiers (autre entreprise à la clé juste) : l\'alerte reste', async () => {
     assert.ok((await essai(`Vendeur ${SIRET} transporteur ${AUTRE_SIRET}`)).avertissements.includes('identite_completee_par_image'));
+  });
+});
+
+// ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Brief B4 (22/12/2026) : factures de CARBURANT du même fournisseur. Colonnes en TTC, colonne « Remise » = montant en € par litre ; sous chaque plein : véhicule, carte, heure.
+// Mise en page INVENTÉE (véhicules, cartes, numéros, montants fictifs), même forme que le PDF réel (caractères cassés compris).
+const CARBURANT = [[
+  'CLIENT EXEMPLE', 'ZA Les Exemples', '00000 | VILLETEST',
+  'Date | N∞ | Client | FACTURE | Mode | de RÈglement | EchÈance | Monnaie',
+  '31/01/2026 | 11111 | 900000002 | VIREMENT BANCAIRE | 25/02/2026 | Eur',
+  'Code | DÈsignation | QuantitÈ | Prix unit | Remise | Prix unit | TOTAL',
+  'Article | Brut TTC | % | Net | TTC | TTC',
+  'B.L | N∞ | 00000001 DU | 08/01/2026',
+  'VEHICULE1',
+  'GO | Gazole | moteur | 50,000 | 2,000 | 0,040 | 1,960 | 98,00',
+  'Carte: | 000001',
+  'H:†08:15',
+  'B.L | N∞ | 00000002 DU | 09/01/2026',
+  'AA-000-AA',
+  'BPMP | bp | moteurPro | B7 | (GnR) | 20,000 | 2,000 | 0,020 | 1,980 | 39,60',
+  'norme | NF | EN | 590',
+  'Carte: | 000002',
+  'H: | 17:05',
+  'TOTAL HT: | 114,67',
+  'Sarl | Exemple | DENIER | au | capital | de | 100 | 000Ä | TOTAL TVA: | 22,93',
+  'Montant | HT | Taux | Montant | TVA | RCS | VILLETEST | TOTAL TTC: | 137,60',
+  '114,67 | 20,00 | 22,93',
+  `SIRET | : | ${SIREN_ECRIT} | 00017 | REGLEMENT: | 0,00`,
+  'FACTURE | : | 900000002',
+]];
+const remplacer = (pages, avant, apres) => pages.map((p) => p.map((r) => (r === avant ? apres : r)));
+const document = (pages) => DENIER.lire(pages).documents[0] ?? null;
+
+describe('D10. Carburant : la remise est un montant par litre (colonnes TTC)', () => {
+  test('D10.1 rangée lue : quantité, prix net, remise_pct null, remise par litre gardée à part telle qu\'imprimée (TTC)', () => {
+    const d = document(CARBURANT);
+    assert.deepEqual(d.lu.lignes.map((l) => [l.quantite, l.prix_unitaire_ht, l.remise_pct, l.total_ht]), [[50, 1.6333, null, 81.67], [20, 1.65, null, 33]], 'ramenées en HT (conversion prouvée)');
+    assert.deepEqual(d.imprimes.remises_par_unite, { 1: 0.04, 2: 0.02 });
+    assert.deepEqual([d.imprimes.prix_nets_imprimes, d.imprimes.totaux_imprimes], [{ 1: 1.96, 2: 1.98 }, { 1: 98, 2: 39.6 }], 'valeurs imprimées (TTC) gardées à part');
+    assert.ok(d.lu.lignes.every((l) => !('remise_par_unite' in l) && !('prix_catalogue' in l)), 'jamais dans la ligne elle-même');
+  });
+  test('D10.2 de bout en bout, sans IA : un seul taux et totaux TTC = TOTAL TTC, la règle ramène en HT elle-même, la facture tombe juste SANS alerte ; remise par litre laissée TTC', async () => {
+    const lu = await lire(CARBURANT);
+    assert.deepEqual([lu.ok, lu.appels.length, lu.scan.extraction.lecture, lu.scan.montant_ht], [true, 0, 'code', 114.67]);
+    assert.deepEqual(lu.avertissements, [], 'ni « lus en TTC » ni « lecture propre au fournisseur en échec »');
+    assert.deepEqual(lu.scan.extraction.prix_nets_imprimes, { 1: 1.96, 2: 1.98 }, 'le prix net tel qu\'imprimé (TTC) est gardé');
+    assert.deepEqual(lu.lignes.map((l) => [l.quantite, l.prix_unitaire_ht, l.remise_pct, l.montant_ht]), [[50, 1.6333, null, 81.67], [20, 1.65, null, 33]]);
+    assert.deepEqual(lu.scan.extraction.remises_par_unite, { 1: 0.04, 2: 0.02 }, 'tel qu\'imprimé : TTC');
+    assert.deepEqual(lu.scan.extraction.prix_catalogue, { 1: 1.6667, 2: 1.6667 }, 'le prix brut suit le net (HT)');
+  });
+  test('D10.3 remise 0 : les deux conditions sont vraies, la remise reste 0 % comme aujourd\'hui, rien n\'est gardé à part', () => {
+    const d = document(remplacer(CARBURANT, 'GO | Gazole | moteur | 50,000 | 2,000 | 0,040 | 1,960 | 98,00', 'GO | Gazole | moteur | 49,000 | 2,000 | 0,000 | 2,000 | 98,00'));
+    assert.deepEqual([d.lu.lignes[0].remise_pct, d.imprimes.prix_nets_imprimes[1]], [0, 2]);
+    assert.deepEqual(d.imprimes.remises_par_unite, { 2: 0.02 });
+  });
+  test('D10.4 une rangée qui ne vérifie ni le % ni le montant par litre n\'est pas une ligne : la somme ne tombe plus juste et l\'IA relit (jamais une ligne perdue en silence)', async () => {
+    const fausse = remplacer(CARBURANT, 'GO | Gazole | moteur | 50,000 | 2,000 | 0,040 | 1,960 | 98,00', 'GO | Gazole | moteur | 50,000 | 2,000 | 0,050 | 1,960 | 98,00');
+    assert.equal(document(fausse).lu.lignes.length, 1);
+    const relu = { ...BASE, numero: 'Z9', lignes: [{ designation: 'x', total_ht: 1 }] };
+    const c = faux(relu, relu, relu);
+    const lu = await lire(fausse, c);
+    assert.ok(c.vus.length >= 1, 'la lecture habituelle par l\'IA a lieu');
+    assert.ok(lu.avertissements.includes('lecture_par_code_incomplete'));
+  });
+  test('D10.6 sans preuve (deux taux de TVA) : la règle ne convertit rien, le moteur convertit et le signale comme avant', async () => {
+    const deux = remplacer(remplacer(CARBURANT, '114,67 | 20,00 | 22,93', '101,67 | 20,00 | 20,33'), 'Montant | HT | Taux | Montant | TVA | RCS | VILLETEST | TOTAL TTC: | 137,60', 'Montant | HT | Taux | Montant | TVA | RCS | VILLETEST | TOTAL TTC: | 137,60\n13,00 | 0,00 | 0,00');
+    const pages = [deux[0].flatMap((r) => r.split('\n'))];
+    const d = document(pages);
+    assert.deepEqual(d.lu.lignes.map((l) => l.total_ht), [98, 39.6], 'lignes laissées telles qu\'imprimées');
+    assert.deepEqual(d.avertissements, ['taux_tva_multiples']);
+  });
+  test('D10.7 petite remise (0,010 € par litre) : rangée en € par litre, jamais comme un pourcentage', () => {
+    const d = document(remplacer(remplacer(CARBURANT, 'GO | Gazole | moteur | 50,000 | 2,000 | 0,040 | 1,960 | 98,00', 'GO | Gazole | moteur | 50,000 | 1,970 | 0,010 | 1,960 | 98,00'), 'B.L | N∞ | 00000001 DU | 08/01/2026', 'B.L | N∞ | 00000001 DU | 08/01/2026'));
+    assert.equal(d.lu.lignes[0].remise_pct, null);
+    assert.equal(d.imprimes.remises_par_unite[1], 0.01);
+  });
+  test('D10.5 colonnes HT : un montant par litre n\'est jamais accepté (seul le % compte, comme avant)', () => {
+    const ht = remplacer(remplacer(CARBURANT, 'Article | Brut TTC | % | Net | TTC | TTC', 'Article | Brut HT | % | Net | HT | HT'), 'TOTAL HT: | 114,67', 'TOTAL HT: | 137,60');
+    assert.equal(document(ht).lu.lignes.length, 0);
+  });
+});
+
+describe('D21. Total de chaque ligne tel qu\'imprimé (repérage des cadres sur une facture en TTC)', () => {
+  test('D21.1 carburant : le total TTC imprimé est gardé par position, intact après la conversion en HT ; matériaux (HT) : rien de plus', async () => {
+    const lu = await lire(CARBURANT);
+    assert.deepEqual(lu.scan.extraction.totaux_imprimes, { 1: 98, 2: 39.6 });
+    assert.deepEqual(lu.lignes.map((l) => l.montant_ht), [81.67, 33]);
+    assert.equal((await lire(FACTURE)).scan.extraction.totaux_imprimes, undefined);
+    assert.ok(DENIER.regles.some((r) => r.code === 'totaux_ttc_imprimes' && r.depuis === '2026-12-22'));
+  });
+});
+
+describe('D12. Véhicule, carte et heure : informations du plein, jamais des lignes', () => {
+  test('D12.1 sur le carburant, la rangée seule sous le bon est le véhicule ; « Carte: », « H: », « norme NF EN 590 » ne sont jamais des lignes ; la 2e rangée du GNR n\'entre pas dans la désignation', () => {
+    const d = document(CARBURANT);
+    assert.equal(d.lu.lignes.length, 2);
+    assert.deepEqual(d.bons.map((b) => b.vehicule), ['VEHICULE1', 'AA-000-AA']);
+    assert.equal(d.lu.lignes[1].designation, 'bp moteurPro B7 (GnR)');
+    assert.deepEqual(d.bons.map((b) => b.chantier), [null, null], 'jamais un chantier');
+  });
+  test('D12.2 matériaux (colonnes HT) : une rangée d\'un seul mot sous un bon n\'est jamais gardée', () => {
+    const f = [FACTURE[0].flatMap((r) => (r === 'B.L | N∞ | 0BD00001 DU | 08/01/2026' ? [r, 'MOTSEUL'] : [r]))];
+    const d = document(f);
+    assert.equal(d.lu.lignes.length, 3);
+    assert.ok(d.bons.every((b) => b.vehicule === undefined && b.carte === undefined && b.heure === undefined));
+  });
+  test('D12.3 rangée douteuse sous le bon (nombre décimal, plus de 3 mots, ponctuation) : véhicule vide, le logiciel ne suppose pas', () => {
+    for (const douteuse of ['Livraison | de | 12,5 | litres', 'UN DEUX TROIS QUATRE', 'Nom : exemple']) {
+      const d = document(remplacer(CARBURANT, 'VEHICULE1', douteuse));
+      assert.equal(d.bons[0].vehicule, undefined, douteuse);
+      assert.equal(d.lu.lignes.length, 2, douteuse);
+    }
+  });
+  test('D12.4 nom de véhicule en deux mots (« NOM 2 ») : gardé', () => {
+    assert.equal(document(remplacer(CARBURANT, 'VEHICULE1', 'NOM | 2')).bons[0].vehicule, 'NOM 2');
+  });
+});
+
+describe('D13. Référence du carburant', () => {
+  test('D13.1 la référence est le code article, jamais le véhicule', () => {
+    assert.deepEqual(document(CARBURANT).lu.lignes.map((l) => l.reference), ['GO', 'BPMP']);
+  });
+});
+
+describe('D20. Plein de carburant : véhicule, carte et heure rangés pour chaque plein (décision du 22/12)', () => {
+  test('D20.1 les trois valeurs imprimées sont rangées dans le bon de chaque plein, l\'heure en hh:mm même avec un caractère cassé', async () => {
+    const lu = await lire(CARBURANT);
+    assert.deepEqual(lu.scan.extraction.bons.map((b) => [b.numero, b.vehicule, b.carte, b.heure, b.premiere_ligne, b.derniere_ligne]),
+      [['00000001', 'VEHICULE1', '000001', '08:15', 1, 1], ['00000002', 'AA-000-AA', '000002', '17:05', 2, 2]]);
+  });
+  test('D20.2 ni le véhicule ni la carte ne sont dans les avertissements ni dans une ligne', async () => {
+    const lu = await lire(CARBURANT);
+    const ailleurs = JSON.stringify([lu.avertissements, lu.lignes, lu.scan.extraction.avertissements]);
+    for (const secret of ['VEHICULE1', 'AA-000-AA', '000001', '000002']) assert.ok(!ailleurs.includes(secret), secret);
+  });
+  test('D20.3 un bon en bas de page : son véhicule et sa ligne sont lus sur la page suivante, après l\'en-tête répété', () => {
+    const p1 = CARBURANT[0].slice(0, CARBURANT[0].indexOf('AA-000-AA'));
+    const entete = CARBURANT[0].slice(0, 7);
+    const p2 = [...entete, ...CARBURANT[0].slice(CARBURANT[0].indexOf('AA-000-AA'))];
+    const d = document([p1, p2]);
+    assert.deepEqual(d.bons.map((b) => [b.vehicule, b.carte, b.heure, b.premiere_ligne, b.derniere_ligne]), [['VEHICULE1', '000001', '08:15', 1, 1], ['AA-000-AA', '000002', '17:05', 2, 2]]);
+    assert.equal(d.lu.lignes.length, 2);
+  });
+});
+
+describe('D14. Rangée de bon propre au fournisseur (cadres)', () => {
+  test('D14.1 « B.L N° … DU … » (« ° » cassé toléré) ; le chantier vient de la rangée « CHANTIER … » qui suit ; sous un plein (véhicule), aucun chantier', () => {
+    assert.deepEqual(DENIER.rangeeDeBon('B.L | N° | 0BD00001 DU | 08/01/2026', 'CHANTIER | EXEMPLE'),
+      { type: 'BL', numero: '0BD00001', jour: '08', mois: '01', commande: null, chantier: 'EXEMPLE', chantierSurRangeeSuivante: true });
+    assert.equal(DENIER.rangeeDeBon('B.L | N∞ | 00000001 DU | 08/01/2026', 'VEHICULE1').chantier, null);
+    assert.equal(DENIER.rangeeDeBon('B.L | N∞ | 00000001 DU | 08/01/2026').numero, '00000001');
+    for (const autre of ['GO | Gazole | 1,000 | 2,000 | 2,000 | 2,00', 'CHANTIER | EXEMPLE', 'BL 1234 du 08/01/2026', '']) assert.equal(DENIER.rangeeDeBon(autre, ''), null, autre);
+  });
+});
+
+describe('D18. Réglages : règles déclarées et consigne', () => {
+  test('D18.1 les nouvelles règles sont décrites (remise par litre, véhicule du plein, cadres des bons) et la consigne dit le montant par litre', () => {
+    const codes = new Map(DENIER.regles.map((r) => [r.code, r]));
+    for (const c of ['remise_par_litre', 'plein_vehicule', 'cadres_bons']) {
+      assert.ok(codes.has(c), c);
+      assert.equal(codes.get(c).depuis, '2026-12-22', c);
+    }
+    assert.match(codes.get('remise_par_litre').quoi, /montant par litre/);
+    assert.match(codes.get('remise_par_litre').quoi, /TTC/);
+    assert.match(DENIER.consigne, /carburant.*« Remise » est un montant par litre/);
   });
 });
